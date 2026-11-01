@@ -13,6 +13,7 @@ import chalk from "@linxiraos/pi-utils/chalk";
 import { Args, CliUsageError, Command, Flags } from "@linxiraos/pi-utils/cli";
 import { sessionHelp as commandHelp } from "../cli/command-help";
 import { resolveSessionFileArg } from "../cli/session-arg";
+import { diffSessionFiles } from "../session/fork-diff";
 import { SessionMoveRefusedError } from "../session/session-manager";
 import { probeSessionLeases } from "../session/session-storage";
 import {
@@ -23,7 +24,7 @@ import {
 	type UnpackMode,
 } from "../session/session-transfer";
 
-const ACTIONS = ["pack", "unpack", "moved", "lease"] as const;
+const ACTIONS = ["pack", "unpack", "moved", "lease", "diff"] as const;
 type SessionAction = (typeof ACTIONS)[number];
 
 const USAGE: Record<SessionAction, string> = {
@@ -31,6 +32,7 @@ const USAGE: Record<SessionAction, string> = {
 	unpack: "zetacode session unpack <archive.tar> --cwd <dir>",
 	moved: "zetacode session moved <session> --to <label>",
 	lease: "zetacode session lease [--json] -- <session-id>...",
+	diff: "zetacode session diff <a.jsonl> <b.jsonl> [--json]",
 };
 
 const UNPACK_NOTE: Record<UnpackMode, string> = {
@@ -63,16 +65,17 @@ export default class Session extends Command {
 
 	static args = {
 		action: Args.string({
-			description: "pack, unpack, moved, or lease",
+			description: "pack, unpack, moved, lease, or diff",
 			required: true,
 			options: ACTIONS,
 		}),
 		source: Args.string({
-			description: "Session .jsonl path or id (pack, moved); archive path (unpack); session ids (lease)",
+			description:
+				"Session .jsonl path or id (pack, moved, diff side A); archive path (unpack); session ids (lease)",
 			required: false,
 		}),
 		output: Args.string({
-			description: "Archive file to write (pack)",
+			description: "Archive file to write (pack); session .jsonl path or id (diff side B)",
 			required: false,
 		}),
 	};
@@ -80,7 +83,7 @@ export default class Session extends Command {
 	static flags = {
 		cwd: Flags.string({ description: "Directory the session continues in on this machine (unpack)" }),
 		to: Flags.string({ description: "Where the session went, e.g. a machine name (moved)" }),
-		json: Flags.boolean({ description: "Print {held, unknown} session id lists as JSON (lease)" }),
+		json: Flags.boolean({ description: "Print JSON (lease: {held, unknown}; diff: full comparison object)" }),
 	};
 
 	static examples = [
@@ -88,6 +91,7 @@ export default class Session extends Command {
 		"# Unpack it on another machine; prints the session file path\n  zetacode session unpack /tmp/session.tar --cwd ~/src/project",
 		"# Mark the local copy stale; resuming it later forks it\n  zetacode session moved <file>.jsonl --to cloud",
 		"# List which of these sessions a running zetacode owns, without taking ownership (`--` keeps ids starting with `-` from parsing as options)\n  zetacode session lease --json -- <id> <id>",
+		"# Compare a fork with its parent: shared history, each side's own entries, and the branch point\n  zetacode session diff parent.jsonl branch.jsonl --json",
 	];
 
 	async run(): Promise<void> {
@@ -104,9 +108,29 @@ export default class Session extends Command {
 			printSessionLeases(sessionIds, flags.json === true);
 			return;
 		}
-		if (flags.json) throw new CliUsageError(`--json only applies to lease. Usage: ${usage}`);
-		if (argv.length > (action === "pack" ? 3 : 2)) {
+		if (flags.json && action !== "diff") throw new CliUsageError(`--json only applies to lease and diff. Usage: ${usage}`);
+		if (argv.length > (action === "pack" || action === "diff" ? 3 : 2)) {
 			throw new CliUsageError(`Unexpected argument "${argv.at(-1)}". Usage: ${usage}`);
+		}
+		if (action === "diff") {
+			if (flags.cwd !== undefined || flags.to !== undefined) {
+				throw new CliUsageError(`--cwd and --to do not apply to diff. Usage: ${usage}`);
+			}
+			const aFile = args.source;
+			const bFile = args.output;
+			if (!aFile || !bFile) throw new CliUsageError(`Missing two session files. Usage: ${usage}`);
+			const diff = await diffSessionFiles(await this.#resolveSession(aFile), await this.#resolveSession(bFile));
+			if (flags.json) {
+				process.stdout.write(`${JSON.stringify(diff)}\n`);
+				return;
+			}
+			process.stdout.write(`a: ${diff.a}\n`);
+			process.stdout.write(`b: ${diff.b}\n`);
+			process.stdout.write(`common ancestor: ${diff.commonAncestorEntryId ?? "(none)"}\n`);
+			process.stdout.write(
+				`a only: ${diff.aOnly.length}, b only: ${diff.bOnly.length}, changed: ${diff.changed.length}\n`,
+			);
+			return;
 		}
 		const source = args.source;
 		if (!source) throw new CliUsageError(`Missing ${action === "unpack" ? "archive" : "session"}. Usage: ${usage}`);

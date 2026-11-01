@@ -150,7 +150,7 @@ export const searchHelp = { description: "Test web search providers" } satisfies
 
 export const sessionHelp = {
 	description:
-		"Hand a session to another machine (pack, unpack, moved) or check which sessions a running omp owns (lease)",
+		"Hand a session to another machine (pack, unpack, moved), diff a fork against its parent (diff), or check which sessions a running omp owns (lease)",
 } satisfies CommandMetadata;
 
 export const shareHelp = {

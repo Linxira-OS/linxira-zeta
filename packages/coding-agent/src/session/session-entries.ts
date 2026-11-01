@@ -48,6 +48,23 @@ export const EPHEMERAL_MODEL_CHANGE_ROLE = "fallback";
 /** A prewalk or plan-yolo handoff: restored on resume, passed over when looking up the assigned role. */
 export const PREWALK_MODEL_CHANGE_ROLE = "prewalk";
 
+/**
+ * Role a super-agent runtime stamped on a session. Router, worker, watchdog and
+ * speculative sessions are ordinary persistent sessions; this only records who
+ * spawned them so resume, listings, and the scoped memory backend can tell them
+ * apart from an interactive session.
+ */
+export type SuperagentSessionRole = "router" | "worker" | "watchdog" | "speculative";
+
+/** Durable super-agent provenance carried on a session header. Display/routing metadata only. */
+export interface SuperagentSessionStamp {
+	role: SuperagentSessionRole;
+	/** Thread this router/worker/watchdog belongs to, when it has one. */
+	threadId?: string;
+	/** Worker record id (`wkr_*`) for worker and speculative sessions. */
+	workerId?: string;
+}
+
 export interface SessionHeader {
 	type: "session";
 	version?: number; // v1 sessions don't have this
@@ -92,6 +109,18 @@ export interface SessionHeader {
 	 * source: `history://`, `artifact://`, and `agent://` read them from there.
 	 */
 	seanceSource?: string;
+	/** Super-agent role this session plays; absent on ordinary sessions. */
+	superagent?: SuperagentSessionStamp;
+	/**
+	 * Entry id the session branched from. A full fork records the parent's leaf;
+	 * a branched session records the branch point.
+	 */
+	forkPointEntryId?: string;
+	/**
+	 * Parent session id, normalized from `parentSession` (which may hold a path
+	 * for session files that were moved or forked from disk).
+	 */
+	parentSessionId?: string;
 }
 
 export interface NewSessionOptions {
@@ -113,6 +142,12 @@ export interface NewSessionOptions {
 	additionalDirectories?: string[];
 	/** Directory for the new session file (and later `/new` sessions); defaults to the current session directory. */
 	sessionDir?: string;
+	/** Super-agent role stamp; omitted means "inherit the replaced session's stamp". */
+	superagent?: SuperagentSessionStamp;
+	/** Parent session id when the caller knows it (fork/branch pass the source id). */
+	parentSessionId?: string;
+	/** Entry id this session branched from. */
+	forkPointEntryId?: string;
 }
 
 export interface SessionEntryBase {

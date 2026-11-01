@@ -9,6 +9,7 @@ import { LRUCache } from "@linxiraos/pi-utils/lru";
 import { parseJsonlLenient } from "@linxiraos/pi-utils/stream";
 import { toError } from "@linxiraos/pi-utils/type-guards";
 import { EVAL_STATE_CONTEXT_TYPE } from "../eval/state";
+import type { SuperagentSessionStamp } from "./session-entries";
 import { visitEntriesFromFile } from "./session-loader";
 import { computeDefaultSessionDir } from "./session-paths";
 import { FileSessionStorage, type SessionStorage, type SessionStorageStat } from "./session-storage";
@@ -49,6 +50,12 @@ export interface SessionInfo {
 	agent?: string;
 	/** Id of the session whose conversation this one continues in a new file (header `continuationOf`). */
 	continuationOf?: string;
+	/** Super-agent role stamp (router/worker/watchdog/speculative), absent on ordinary sessions. */
+	superagent?: SuperagentSessionStamp;
+	/** Entry id this session branched from (header `forkPointEntryId`). */
+	forkPointEntryId?: string;
+	/** Normalized parent session id (header `parentSessionId`). */
+	parentSessionId?: string;
 	created: Date;
 	modified: Date;
 	messageCount: number;
@@ -356,6 +363,22 @@ interface SessionListHeader {
 	parentSession?: string;
 	continuationOf?: string;
 	timestamp?: string;
+	superagent?: SuperagentSessionStamp;
+	forkPointEntryId?: string;
+	parentSessionId?: string;
+}
+
+/** Read the super-agent stamp off a parsed header record, rejecting unknown roles. */
+function parseSuperagentStamp(value: unknown): SuperagentSessionStamp | undefined {
+	if (typeof value !== "object" || value === null || Array.isArray(value)) return undefined;
+	const record = value as Record<string, unknown>;
+	const role = record.role;
+	if (role !== "router" && role !== "worker" && role !== "watchdog" && role !== "speculative") return undefined;
+	return {
+		role,
+		threadId: typeof record.threadId === "string" ? record.threadId : undefined,
+		workerId: typeof record.workerId === "string" ? record.workerId : undefined,
+	};
 }
 
 function normalizeTitleOverride(title: string | undefined): string | null | undefined {
@@ -380,13 +403,31 @@ function sessionListHeaderFromRecord(
 		parentSession: typeof record.parentSession === "string" ? record.parentSession : undefined,
 		continuationOf: typeof record.continuationOf === "string" ? record.continuationOf : undefined,
 		timestamp: typeof record.timestamp === "string" ? record.timestamp : undefined,
+		superagent: parseSuperagentStamp(record.superagent),
+		forkPointEntryId: typeof record.forkPointEntryId === "string" ? record.forkPointEntryId : undefined,
+		parentSessionId: typeof record.parentSessionId === "string" ? record.parentSessionId : undefined,
 	};
+}
+
+/** Parse a raw header line for the nested super-agent stamp; malformed JSON yields undefined. */
+function parseRawHeaderRecord(line: string): Record<string, unknown> | undefined {
+	try {
+		const parsed: unknown = JSON.parse(line);
+		return typeof parsed === "object" && parsed !== null && !Array.isArray(parsed)
+			? (parsed as Record<string, unknown>)
+			: undefined;
+	} catch {
+		return undefined;
+	}
 }
 
 function parseSessionListHeaderLine(line: string, titleOverride?: string | null): SessionListHeader | undefined {
 	if (extractStringProperty(line, "type") !== "session") return undefined;
 	const id = extractStringProperty(line, "id");
 	if (!id) return undefined;
+	// The nested stamp has no flat property extractor; the header line is one
+	// JSON object, so fall back to parsing it only when it carries one.
+	const record = line.includes('"superagent"') || line.includes('"forkPointEntryId"') ? parseRawHeaderRecord(line) : undefined;
 	return {
 		type: "session",
 		id,
@@ -396,6 +437,9 @@ function parseSessionListHeaderLine(line: string, titleOverride?: string | null)
 		parentSession: extractStringProperty(line, "parentSession"),
 		continuationOf: extractStringProperty(line, "continuationOf"),
 		timestamp: extractStringProperty(line, "timestamp"),
+		superagent: parseSuperagentStamp(record?.superagent),
+		forkPointEntryId: extractStringProperty(line, "forkPointEntryId"),
+		parentSessionId: extractStringProperty(line, "parentSessionId"),
 	};
 }
 
@@ -560,6 +604,9 @@ async function scanSessionFile(
 			parentSessionPath: header.parentSession,
 			...(agent ? { agent } : {}),
 			continuationOf: header.continuationOf,
+			...(header.superagent ? { superagent: header.superagent } : {}),
+			...(header.forkPointEntryId ? { forkPointEntryId: header.forkPointEntryId } : {}),
+			...(header.parentSessionId ? { parentSessionId: header.parentSessionId } : {}),
 			created: new Date(header.timestamp ?? ""),
 			modified: mtime,
 			messageCount,

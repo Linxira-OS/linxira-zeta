@@ -2050,6 +2050,11 @@ export class SessionManager {
 			// passes one explicitly.
 			client: options?.client ?? this.#header?.client,
 			parentSession: options?.parentSession,
+			// A spawned session keeps its role across `/new`; only the creator that
+			// stamps a role passes one explicitly.
+			superagent: options?.superagent ?? this.#header?.superagent,
+			parentSessionId: options?.parentSessionId,
+			forkPointEntryId: options?.forkPointEntryId,
 			providerPromptCacheKey: options?.providerPromptCacheKey,
 			taskPromptCacheKey: options?.taskPromptCacheKey,
 		};
@@ -2504,6 +2509,10 @@ export class SessionManager {
 
 		const oldSessionFile = this.#sessionFile;
 		const parentSessionId = this.#sessionId;
+		// A whole-session fork branches from the current leaf, and a spawned
+		// (router/worker/watchdog) session stays that role after the fork.
+		const forkPointEntryId = this.#index.leafId() ?? undefined;
+		const superagent = this.#header.superagent;
 		await this.#drainAndCloseWriter();
 		this.#clearDiskError();
 		this.#reconcileSessionDirForFallback();
@@ -2526,6 +2535,9 @@ export class SessionManager {
 			// The fork is the same conversation read by the same client.
 			client: this.#header.client,
 			parentSession: parentSessionId,
+			parentSessionId,
+			forkPointEntryId,
+			superagent,
 			providerPromptCacheKey: SessionManager.getInheritedProviderPromptCacheKey(this.#header),
 			taskPromptCacheKey: this.#header.taskPromptCacheKey,
 		};
@@ -4119,6 +4131,8 @@ export class SessionManager {
 	 */
 	createBranchedSession(leafId: string, options?: { copyArtifacts?: boolean }): string | undefined {
 		const sourceSessionFile = this.#sessionFile;
+		const sourceSessionId = this.#sessionId;
+		const superagent = this.#header.superagent;
 		const branchPath = this.getBranch(leafId);
 		if (branchPath.length === 0) throw new Error(`Entry ${leafId} not found`);
 
@@ -4150,6 +4164,9 @@ export class SessionManager {
 			title: this.#sessionName,
 			titleSource: this.#titleSource,
 			parentSession: this.#persist ? sourceSessionFile : undefined,
+			parentSessionId: sourceSessionId,
+			forkPointEntryId: leafId,
+			superagent,
 			additionalDirectories: this.#additionalDirectories.length > 0 ? [...this.#additionalDirectories] : undefined,
 		};
 
