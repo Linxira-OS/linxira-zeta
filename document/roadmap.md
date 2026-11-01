@@ -615,6 +615,30 @@ LICENSE 的分层声明。新增 crate/包时若许可写错，该守卫即红�
 
 ## Deferred Queue(未开发的后期规划;开发启动时移入执行计划)
 
+- **DSH 内核 + DSH Desktop 外壳插件（2026-10-31 登记，暂缓）**：两件事拆开：
+  ① `DshKernel`（TS，DSH SDK `dsh --profile sdk` + `HarnessClient`），默认 Pi，DSH 显式 opt-in；
+  ② DSH Desktop 的第一方 shell plugin（TS/TSX client plugin），不是 Rust `zetawork-gui` 的插件 ABI，
+  也不在 desktop 里另起 Zeta DSH 内核。P0 估 **12k–21k 行**（生产 + 测试，含会话按内核隔离与
+  resume）；DSH Desktop 插件 ABI 未验证是最大不确定项。当前 **不进 work/TUI 批次**，待单独立项。
+
+- **TUI 侧栏 / IM server 接入：功能与风格迁移，不按整包代码算（2026-10-31 审计）**：
+  - TUI 右栏不是 `packages/tui/src`，而是 `packages/coding-agent/src/modes/components/sidebar.ts`
+    + `sidebar-git.ts`。已迁回/恢复并适配 OMP 新渲染架构的是 **36 列 right gutter**：
+    context、todos/plan、subagents、MCP、Git 五个内置 widget，另有
+    `ctx.ui.registerSidebarWidget` 扩展 registry。风格约束：36 列固定宽、图标/主题色、
+    dim 分隔线、`<100` 列或 overlay 时隐藏、不进入 scrollback、不可拖拽。
+    来源是 Zeta 旧 TUI 层（`c144ad1b`、`47ab7e7`、`0f6a9bbc`），不是 dsh-TUI 整包；
+    Git widget 是 `6831106`，见 `UPDATE-LOG.md:8,683` 与 `packages/coding-agent/CHANGELOG.md:9,726`。
+  - IM 已接入 server 的只有 **WeChat / Feishu / Telegram**：`zeta-server` 的
+    `#startChannelRuntime` + `startChannels`、`POST /api/channels/send`、
+    `POST /api/channels/credentials`、`GET /api/channels/status`、WeChat QR/reconnect/unbind；
+    另有 `zetacode channels status|login|logout|enable|disable`、GUI/网页面板、
+    `channel_send`/`im_control`/`workspace_run`、session/workspace router、plan approval。
+    这是功能/风格接入，不是 dsh-im 的 14 通道整包移植；group history、deferred delivery、
+    AI Office、入站媒体、streaming cards、多 bot、`/stop` 等仍未做。
+  - 结论：后续按 **功能/风格切片** 补；TUI 优先右栏与展示，IM 优先单通道能力。
+    不接第三方插件，不按上游代码行数做完成度。
+
 - **Attach 会话生命周期命令仍在 replica 上执行（2026-10-22 登记）**：附着 TUI 的控制面
   已走 RPC WebSocket（prompt/steer/follow-up/abort、对话框、plan_approve、模型/思考/
   plan-goal-vibe 镜像），但 `/new`、`/resume`、`/tree`、`/compact`、`/reload` 仍作用于
