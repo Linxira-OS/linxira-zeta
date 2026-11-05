@@ -26,7 +26,7 @@ import type {
 } from "@/lib/studio-protocol/contract";
 import type { CommandHandler, QueryHandler } from "@/lib/studio-client";
 import type { AgentMessage, SessionContext, SessionTreeNode } from "@/lib/types";
-import { projectEntry } from "@/lib/studio-client/events";
+import { projectEntries } from "@/lib/studio-client/events";
 
 /** The slice of `StudioClientImpl` the handlers use. */
 export interface HandlerClient {
@@ -81,27 +81,21 @@ function branchEntries(tree: readonly SessionTreeNode[] | undefined, leafId: str
     cursor = cursor.entry.parentId === null ? undefined : byId.get(cursor.entry.parentId);
   }
   ordered.reverse();
-  const items: ConversationItem[] = [];
-  for (const node of ordered) {
-    const item = projectEntry(node.entry);
-    if (item !== null) items.push(item);
-  }
-  return items;
+  return projectEntries(ordered.map((node) => node.entry));
 }
 
 /** Items from `messages`/`entryIds` when the gateway returned no tree (older sessions). */
 function flatEntries(context: SessionContextResponse): ConversationItem[] {
-  const items: ConversationItem[] = [];
   const messages = context.messages ?? [];
-  messages.forEach((message, index) => {
-    const itemId = context.entryIds?.[index] ?? `entry-${index}`;
-    const previous = items.at(-1);
-    const parentId = previous === undefined ? null : previous.itemId;
+  let parentId: string | null = null;
+  const entries = messages.map((message, index) => {
+    const id = context.entryIds?.[index] ?? `entry-${index}`;
     const timestamp = typeof message.timestamp === "number" ? new Date(message.timestamp).toISOString() : new Date(0).toISOString();
-    const item = projectEntry({ type: "message", id: itemId, parentId, timestamp, message });
-    if (item !== null) items.push(item);
+    const entry = { type: "message" as const, id, parentId, timestamp, message };
+    parentId = id;
+    return entry;
   });
-  return items;
+  return projectEntries(entries);
 }
 
 function headCursorOf(items: readonly ConversationItem[]): OpaqueCursor {

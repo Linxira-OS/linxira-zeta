@@ -27,7 +27,7 @@ import type {
   ConversationMessageItem,
   JsonValue,
 } from "@/lib/studio-protocol/contract";
-import { projectContentBlocks, projectMessageItem } from "@/lib/studio-client/events";
+import { projectContentBlocks, projectEntries, projectMessageItem } from "@/lib/studio-client/events";
 import type {
   ConversationIdentity,
   ConversationState,
@@ -173,28 +173,23 @@ export function buildConversationState(input: TranscriptInput): ConversationStat
   const items: ConversationItem[] = [];
   const branch = branchEntries(input.tree, input.leafId);
   if (branch.length > 0) {
-    for (const { entry } of branch) {
-      if (entry.type === "message") {
-        const item = messageItem(entry.id, entry.parentId, entry.timestamp, entry.message);
-        if (item !== undefined) items.push(item);
-      } else if (entry.type === "compaction") {
-        items.push({
-          kind: "compaction",
-          itemId: entry.id,
-          parentId: entry.parentId,
-          createdAt: entry.timestamp,
-          summary: entry.summary,
-        });
-      }
-    }
+    items.push(...projectEntries(branch.map(({ entry }) => entry)));
   } else {
     let parentId: string | null = null;
+    // A tool result whose call already produced an item is folded into that
+    // item further down; creating a row for it here would render it twice.
+    const seenCalls = new Set<string>();
     input.messages.forEach((message, index) => {
+      if (message.role === "toolResult" && seenCalls.has(message.toolCallId)) return;
       const itemId = input.entryIds[index] ?? `${input.sessionId}-${index}`;
       const item = messageItem(itemId, parentId, isoFromTimestamp(message.timestamp, index), message);
-      if (item !== undefined) {
-        items.push(item);
-        parentId = itemId;
+      if (item === undefined) return;
+      items.push(item);
+      parentId = itemId;
+      if (message.role === "assistant") {
+        for (const block of message.content) {
+          if (block.type === "toolCall") seenCalls.add(block.toolCallId);
+        }
       }
     });
   }

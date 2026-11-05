@@ -391,6 +391,47 @@ export function projectEntry(entry: SessionEntry): ConversationItem | null {
   return null;
 }
 
+/**
+ * Project an ordered branch into transcript items.
+ *
+ * Zeta stores a tool result as its own message, while the protocol carries it as
+ * a `toolResult` block inside the assistant item that made the call. Walking in
+ * order lets the result be folded into its owner instead of rendering twice:
+ * a result whose call has already been seen is skipped, and its block is
+ * appended to the owner's content.
+ */
+export function projectEntries(entries: readonly SessionEntry[]): ConversationItem[] {
+  const items: ConversationItem[] = [];
+  const owner = new Map<string, ConversationMessageItem>();
+  const folded = new Set<string>();
+  for (const entry of entries) {
+    if (entry.type !== "message") {
+      const item = projectEntry(entry);
+      if (item !== null) items.push(item);
+      continue;
+    }
+    const message = entry.message;
+    if (message.role === "toolResult") {
+      const target = owner.get(message.toolCallId);
+      if (target !== undefined) {
+        folded.add(message.toolCallId);
+        const block = projectContentBlocks(message)[0];
+        if (block !== undefined) (target.content as ConversationContentBlock[]).push(block);
+        continue;
+      }
+    }
+    const item = projectEntry(entry);
+    if (item === null || item.kind !== "message") continue;
+    items.push(item);
+    if (message.role === "assistant") {
+      for (const block of item.content) {
+        if (block.type === "toolCall") owner.set(block.toolCallId, item);
+      }
+    }
+  }
+  return items;
+}
+
 /** Clear the per-session counters; call when a session ends or is replaced. */
 export function resetFrameCursor(sessionId: string): void {
   cursors.delete(sessionId);
