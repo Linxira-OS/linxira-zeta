@@ -45,6 +45,8 @@
 @import "./plan-execution.css";
 @import "./secondary-interactions.css";
 @import "./services.css";
+@import "./chat.css";
+@import "./composer.css";
 
 /* The shell frame itself (grid, sidebar, tab strip, page frame, primitives).
    Loaded last so its frame rules win over the ported surface sheets. */

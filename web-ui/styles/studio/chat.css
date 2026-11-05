@@ -1,0 +1,117 @@
+/* Conversation surface — ported from OMP Studio (MIT), see THIRD-PARTY-NOTICES.txt.
+   Most of the transcript already lives in `workbench.css` (`.convo-*`, `.ev-*`,
+   `.tc-*`, `.cm-*`). This sheet carries only the rules whose upstream sheets are
+   not part of the port: the job-tile block from `conversation/jobs.css`, the
+   progress ring, result media, and numeric table alignment. */
+
+/* ---------- job tiles (conversation/jobs.css) ---------- */
+
+.studio-root .job-tile {
+  display: flex;
+  flex-direction: column;
+  gap: var(--studio-sp-4);
+  padding: var(--studio-sp-8) var(--studio-sp-10);
+  border: 1px solid var(--studio-border-subtle);
+  border-radius: var(--studio-r-8);
+  background: var(--studio-bg-subtle);
+  font-size: var(--studio-fs-12);
+}
+
+.studio-root .job-tile.is-failed,
+.studio-root .job-tile.is-cancelled {
+  border-color: var(--studio-danger);
+}
+
+.studio-root .job-tile.is-completed {
+  border-color: var(--studio-green);
+}
+
+.studio-root .jt-top {
+  display: flex;
+  align-items: center;
+  gap: var(--studio-sp-6);
+  min-width: 0;
+}
+
+.studio-root .jt-label {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--studio-text);
+  font-weight: var(--studio-fw-medium);
+}
+
+.studio-root .jt-type {
+  flex: none;
+  padding: 0 var(--studio-sp-4);
+  border-radius: var(--studio-r-4);
+  background: var(--studio-surface-2);
+  color: var(--studio-text-muted);
+  font-size: var(--studio-fs-10);
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+}
+
+.studio-root .jt-facts {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--studio-sp-8);
+  color: var(--studio-text-muted);
+  font-size: var(--studio-fs-11);
+}
+
+.studio-root .jt-status {
+  font-variant: small-caps;
+  letter-spacing: 0.04em;
+}
+
+.studio-root .jt-stage,
+.studio-root .jt-dur {
+  color: var(--studio-text-faint);
+}
+
+.studio-root .jt-exit.ok {
+  color: var(--studio-green);
+}
+
+.studio-root .jt-exit.bad {
+  color: var(--studio-danger);
+}
+
+/* ---------- progress ring ---------- */
+
+.studio-root .completion-ring {
+  flex: none;
+}
+
+.studio-root .completion-ring-track {
+  stroke: var(--studio-border);
+}
+
+.studio-root .completion-ring-value {
+  stroke: var(--studio-accent);
+  transition: stroke-dashoffset var(--studio-dur) var(--studio-ease-out);
+}
+
+/* ---------- tool result media ---------- */
+
+.studio-root .tool-media {
+  max-width: 100%;
+  max-height: 240px;
+  border: 1px solid var(--studio-border-subtle);
+  border-radius: var(--studio-r-6);
+  object-fit: contain;
+}
+
+/* ---------- tables ---------- */
+
+.studio-root .md-table-numeric {
+  font-variant-numeric: tabular-nums;
+}
+
+.studio-root .md-table-numeric .is-numeric {
+  text-align: right;
+}

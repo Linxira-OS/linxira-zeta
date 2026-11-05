@@ -1,0 +1,110 @@
+/* Composer container — ported from OMP Studio (MIT), see THIRD-PARTY-NOTICES.txt.
+   The chip editor itself (`.cm-*`) is styled in `workbench.css`; this sheet adds
+   the container the Zeta port wraps it in, plus the runtime queue strip that
+   replaces Studio's local draft queue (`composer/runtimeQueue.css`). */
+
+.studio-root .composer-shell {
+  display: flex;
+  flex-direction: column;
+  gap: var(--studio-sp-6);
+  flex: none;
+  padding: var(--studio-sp-8) var(--studio-sp-12) var(--studio-sp-10);
+  border-top: 1px solid var(--studio-border-subtle);
+  background: var(--studio-bg);
+}
+
+/* ---------- runtime queue ---------- */
+
+.studio-root .composer-queue {
+  display: flex;
+  flex-direction: column;
+  gap: var(--studio-sp-4);
+  padding: var(--studio-sp-6) var(--studio-sp-8);
+  border: 1px solid var(--studio-border-subtle);
+  border-radius: var(--studio-r-8);
+  background: var(--studio-bg-subtle);
+}
+
+.studio-root .cq-title {
+  color: var(--studio-text-muted);
+  font-size: var(--studio-fs-11);
+}
+
+.studio-root .cq-list {
+  display: flex;
+  flex-direction: column;
+  gap: var(--studio-sp-2);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.studio-root .cq-item {
+  display: flex;
+  align-items: baseline;
+  gap: var(--studio-sp-8);
+  min-width: 0;
+  font-size: var(--studio-fs-12);
+}
+
+.studio-root .cq-item.is-steering {
+  color: var(--studio-amber);
+}
+
+.studio-root .cq-item.is-follow-up {
+  color: var(--studio-text-2);
+}
+
+.studio-root .cq-text {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.studio-root .cq-kind {
+  flex: none;
+  color: var(--studio-text-faint);
+  font-size: var(--studio-fs-10);
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+}
+
+/* ---------- hint row ---------- */
+
+.studio-root .composer-hint {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--studio-sp-8);
+  min-height: var(--studio-sp-20);
+  color: var(--studio-text-faint);
+  font-size: var(--studio-fs-11);
+}
+
+.studio-root .ch-keys kbd {
+  padding: 0 var(--studio-sp-4);
+  border: 1px solid var(--studio-border-subtle);
+  border-radius: var(--studio-r-4);
+  background: var(--studio-surface-2);
+  color: var(--studio-text-muted);
+  font-family: var(--studio-font-mono);
+  font-size: var(--studio-fs-10);
+}
+
+.studio-root .composer-steer {
+  flex: none;
+}
+
+/* Studio's `.btn ghost` predates the ported `.btn-ghost` naming. */
+.studio-root .btn.ghost {
+  border-color: transparent;
+  background: transparent;
+  color: var(--studio-text-2);
+}
+
+.studio-root .btn.ghost:hover:not(:disabled) {
+  background: var(--studio-bg-hover);
+  color: var(--studio-text);
+}
