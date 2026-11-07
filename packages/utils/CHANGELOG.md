@@ -1,6 +1,6 @@
 ## [Unreleased]
 
-- Released as part of Zeta 1.4.12; no package-specific user-visible changes.
+- Removed the legacy OMP dotenv fallback (`applyLegacyOmpEnv`, `isOmpCompatEnabled`, `ZETA_OMP_COMPAT`) and the pre-rename plugin lockfile read path: `PLUGINS_LOCKFILE_LEGACY` / `pluginsLockfileReadOrder` are gone, and `getPluginsLockfile()` is the only reader/writer path (`zeta-plugins.lock.json`).
 
 ## [1.4.11] - 2026-11-06
 

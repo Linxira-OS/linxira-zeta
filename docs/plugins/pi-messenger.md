@@ -127,7 +127,7 @@ same lockfile), and activates the same way. This is also the route the built-in
 — with a scratch catalog it looks like:
 
 ```bash
-# a scratch catalog at <dir>/.omp-plugin/marketplace.json listing `pi-messenger`
+# a scratch catalog at <dir>/.claude-plugin/marketplace.json listing `pi-messenger`
 zetacode plugin marketplace add <dir>
 zetacode plugin install pi-messenger@local-test
 zetacode plugin list
@@ -214,25 +214,22 @@ instead of a user's session.
 | `✘ Failed to install plugins/official/pi-messenger: Error: Invalid package name: plugins/official/pi-messenger` | a relative path without `./` is classified as an npm package | `zetacode plugin install ./plugins/official/pi-messenger`, or use `zetacode plugin link plugins/official/pi-messenger` |
 | `Warning: --scope is only supported for marketplace installs (name@marketplace). Ignoring …` | `--scope` only applies to `name@marketplace` | project-scope npm/link plugins do not exist; use `<project>/.zeta/plugin-overrides.json` to disable one per project |
 | Plugin is listed and `doctor` is happy, but no skill/tool appears in a session | the plugin's extension module failed to import (a missing host export, a broken dependency, a syntax error) — the plugin stays listed, and only the extension-error list names the reason | read the extension error for that path; `plugin doctor` checks that entries exist on disk, not that they import |
-| `zetacode plugin list` says `No plugins installed` on an install that predates the lockfile rename | fixed: both lockfile spellings are read, and the pre-rename file is migrated on read | none needed; see [the lockfile name](./plugins.md#the-lockfile-name) |
+| `zetacode plugin list` says `No plugins installed` after the lockfile rename | the pre-rename `omp-plugins.lock.json` is no longer read (removed 2026-11-07) | recreate state with `zetacode plugin enable/install`; see [the lockfile name](./plugins.md#the-lockfile-name) |
 
 ### The lockfile name
 
-The lockfile is `zeta-plugins.lock.json`; `omp-plugins.lock.json` is the
-pre-rename spelling that is still *read* and migrated. A plugin root holding
-either file lists and loads its plugins, so the earlier "rename the file back by
-hand" recovery step no longer applies. `zetacode plugin disable`/`enable` on a
-pre-rename root writes the canonical file, and the stale legacy copy is dropped
-by the next session's migrating read.
+The lockfile is `zeta-plugins.lock.json`. Only that spelling is read; a
+pre-rename `omp-plugins.lock.json` is inert and ignored. A plugin root holding a
+legacy file therefore loads no plugins until its state is recreated
+(`zetacode plugin enable`/`install` writes the canonical file).
 
 ### Related: a plugin installed under a different manifest key
 
-A plugin directory whose `package.json` declares its manifest under `zeta`, `omp`,
-or `pi` loads either way: all three keys are read, `zeta` first. This used to be
-a real trap — a `zeta`-only package was listed by `zetacode plugin list` and
-`doctor` while the session loader read only the upstream keys, so no skill and no
-extension module loaded. `packages/coding-agent/test/plugin-extensions-discovery.test.ts`
-now installs a `zeta`-only fixture and requires both halves: listed *and* loaded.
+A plugin directory whose `package.json` declares its manifest under `zeta` or the
+legacy `pi` key loads either way: both keys are read, `zeta` first. The upstream
+`omp` key is no longer accepted (2026-11-07).
+`packages/coding-agent/test/plugin-extensions-discovery.test.ts` installs a
+`zeta`-only fixture and requires both halves: listed *and* loaded.
 
 ## What is not verified
 

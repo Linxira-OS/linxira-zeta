@@ -431,7 +431,7 @@ async function runIpcSubprocessWorker<In, Out>(
 
 /**
  * Hidden subcommand that boots the ONNX tiny-model worker for one model: a
- * detached process owning that model's socket (`OMP_TINY_WORKER_SOCKET`),
+ * detached process owning that model's socket (`ZETA_TINY_WORKER_SOCKET`),
  * shared by every zeta process on the machine and exiting on its own when
  * idle. It exists so `onnxruntime-node` (loaded transitively by
  * `@huggingface/transformers`) never runs in an zeta address space — its NAPI
@@ -454,22 +454,22 @@ export async function runCli(argv: string[]): Promise<void> {
 		if (extracted.profile !== undefined) {
 			setProfile(extracted.profile);
 		} else {
-			// No explicit --profile: activate any OMP_PROFILE/PI_PROFILE inherited
+			// No explicit --profile: activate any ZETA_PROFILE/PI_PROFILE inherited
 			// from the environment. Module-load resolution deliberately swallows an
 			// invalid value to avoid an uncaught throw before this try/catch is in
 			// scope (see `readProfileFromEnvSafe` in dirs.ts), and callers may set
-			// OMP_PROFILE after importing this module (profile aliases/tests). Surfacing
-			// validation here turns `OMP_PROFILE=.. zetacode --version` into a clean error;
+			// ZETA_PROFILE after importing this module (profile aliases/tests). Surfacing
+			// validation here turns `ZETA_PROFILE=.. zetacode --version` into a clean error;
 			// calling setProfile keeps every later path helper on the env-selected
 			// profile instead of the default agent directory.
-			setProfile(resolveProfileEnv(process.env.ZETA_PROFILE ?? process.env.OMP_PROFILE ?? process.env.PI_PROFILE));
+			setProfile(resolveProfileEnv(process.env.ZETA_PROFILE ?? process.env.PI_PROFILE));
 		}
 		if (extracted.aliasName !== undefined) {
 			// Command boundary: shell/path setup is used only by --alias.
 			const { installProfileAlias, resolveProfileAliasCommandFromProcess } = await import("./cli/profile-alias");
 			const profile = extracted.profile ?? getActiveProfile();
 			if (!profile) {
-				throw new Error("--alias requires --profile <name> or OMP_PROFILE");
+				throw new Error("--alias requires --profile <name> or ZETA_PROFILE");
 			}
 			const result = await installProfileAlias({
 				profile,

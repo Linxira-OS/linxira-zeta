@@ -4,6 +4,13 @@
 
 - Work Studio ships as a desktop application again, in two editions built from one staged runtime (compiled kernel + native addons + `web-app`): an Electron edition (bundled Chromium; Windows NSIS/zip, Linux AppImage/deb/tar.gz) and a browser edition with no bundled engine whose launcher starts `serve` and opens the default browser. Both carry the same `zeta` kernel, so the desktop shell no longer depends on the frozen `web-ui`; it points `serve` at the bundled `web-app` through `ZETA_WEB_APP_DIR`. `serve`/`web` help text and the desktop menu now say Work Studio.
 
+### Removed
+
+- Automatic upstream OMP compatibility is gone. Zeta no longer reads `~/.omp` models, credentials or dotenv files: `config/omp-compat.ts`, the `compat.importLegacyOmp` setting / `ZETA_OMP_COMPAT` switch, the model-registry overlay and its web-gateway mirrors, and the `POST /api/auth/copy-from-omp/:provider` endpoint were all removed. Explicit `copy-from-omp` imports are no longer offered; migrate by copying files into `~/.zeta/agent` yourself.
+- Legacy plugin discovery and naming were removed: `.omp-plugin` manifests/marketplaces are no longer read (root `marketplace.json`, `.claude-plugin/`, and Agent Plugins standard `plugin.json` remain), the `omp-plugins` provider alias is gone, the installer writes `zeta-plugins.lock.json` only (no legacy lockfile read/migration), and the `omp` package.json manifest key is no longer accepted (`zeta`/`pi` remain).
+- Upstream-named env vars were replaced with no fallback: `ZETA_AUTH_BROKER_*`, `ZETA_AUTORESEARCH_DB_DIR`, `ZETA_CONVERSATION_PARSER_REUSE`, `ZETA_HARMONY_DEBUG`, `ZETA_NO_WEBP`, `ZETA_PROFILE`, `ZETA_WORKTREE_DIR`. Internal `__omp*` markers, `.ompcast` legacy recording reads, `.omp-ready`, `.omp-retained-backend.json`, `ompMarkdown`/`ompExportViewer` and `.ompshare` were renamed to their Zeta forms.
+- Frozen external contracts are unchanged: the Stencil OIDC `client-id "omp"`, `catalog.stencil.so`, `docs.stencil.so/tern/protocol/`, `__omp_judgment_images`, `mcp__omp__*`, `icon.pi`/π, compiled native exports (`__ompInstallTokioRuntime`, `__ompSetGrammarDir`), and `${OMP_PLUGIN_ROOT}`.
+
 ## [1.4.11] - 2026-11-06
 
 ### Added

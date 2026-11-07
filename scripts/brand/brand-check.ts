@@ -126,7 +126,7 @@ for (const { file, full, tokenBan } of trackedFiles()) {
 	}
 
 	// .zeta path segments outside the interop allow-list. `.zeta` followed by a
-	// word char, dot or hyphen is a retained surface (.omp-plugin, .omp-tmp,
+	// word char, dot or hyphen is a retained surface (.omp-tmp,
 	// pkg.omp, theme.icon.omp); allow patterns match "file ⟶ line" so entries
 	// may scope by file path or content; test fixtures are exempt.
 	lines.forEach((line, index) => {

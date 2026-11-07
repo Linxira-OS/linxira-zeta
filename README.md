@@ -235,9 +235,9 @@ top. Per product surface:
   `python/*` and the TUI.
 - **Zeta changes**: product identity (`.zeta`, `zetacode`, `zeta://`,
   `@linxiraos/*`, `zeta-cli-*` assets, frozen splash art); internal `__zeta*`
-  markers; read-compatibility for legacy `OMP_*` variables and `.omp-plugin`;
-  foreign project-config sources gated behind explicit consent; tool exposure
-  tiers; telemetry hard-off; Zeta service ports.
+  markers; Zeta-named `ZETA_*` configuration (no upstream `OMP_*` fallbacks or
+  `.omp-plugin` discovery); foreign project-config sources gated behind explicit
+  consent; tool exposure tiers; telemetry hard-off; Zeta service ports.
 - **Zeta features on top of the runtime** (each documented in `docs/`):
   `zetacode serve` and the Web Gateway REST surface backing Work Studio
   ([serve](./docs/zeta-serve-web.md), [gateway API](./docs/web-ui/api.md));
@@ -656,8 +656,8 @@ Zeta 修改与新增的部分。按产品面说明：
 - **上游**：[OMP](https://github.com/can1357/oh-my-pi)，只在官方发布 tag 上整树合并（当前 `v18.16.0`）：
   `packages/*`、`crates/*`、`sdk/*`、`python/*` 与 TUI。
 - **Zeta 的改动**：产品身份（`.zeta`、`zetacode`、`zeta://`、`@linxiraos/*`、
-  `zeta-cli-*` 资产名、冻结的启动字符画）；内部 `__zeta*` 记号；旧 `OMP_*` 变量与
-  `.omp-plugin` 的读取兼容；外来项目配置来源需显式同意；工具暴露档位；遥测硬关闭；
+  `zeta-cli-*` 资产名、冻结的启动字符画）；内部 `__zeta*` 记号；`ZETA_*` 配置
+  （无上游 `OMP_*` 回退、不读 `.omp-plugin`）；外来项目配置来源需显式同意；工具暴露档位；遥测硬关闭；
   Zeta 服务端口。
 - **运行时之上的 Zeta 功能**（均在 `docs/` 有文档）：`zetacode serve` 与支撑
   Work Studio 的 Web Gateway REST 面（[serve](./docs/zeta-serve-web.md)、

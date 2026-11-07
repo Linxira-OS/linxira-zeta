@@ -1,8 +1,12 @@
 import * as path from "node:path";
 
 /**
- * Recursively substitute ${CLAUDE_PLUGIN_ROOT} and ${OMP_PLUGIN_ROOT}
+ * Recursively substitute `${CLAUDE_PLUGIN_ROOT}` and `${OMP_PLUGIN_ROOT}`
  * with the actual plugin root path in strings, arrays, and plain objects.
+ *
+ * `${OMP_PLUGIN_ROOT}` is a frozen external contract: plugin packages authored
+ * for the upstream ecosystem interpolate it in their MCP/tool config, so Zeta
+ * keeps providing and expanding it even though the product is Zeta-named.
  */
 // Use concatenation to avoid noTemplateCurlyInString lint rule on literal placeholder names
 const CLAUDE_VAR = "$" + "{CLAUDE_PLUGIN_ROOT}";
