@@ -30,7 +30,9 @@ import {
 	fetchImBindings,
 	fetchInstanceQr,
 	isValidInstanceId,
+	isValidBindingId,
 	isValidProfileId,
+	hasControlChars,
 	joinedLines,
 	putChannelInstances,
 	putImAgents,
@@ -955,12 +957,25 @@ function BindingEditor({
 		binding.chatId === form.chatId.trim() &&
 		(binding.threadId ?? "") === form.threadId.trim() &&
 		(binding.userId ?? "") === form.userId.trim());
+	const duplicateId = bindings.some(binding => binding.id === form.id && binding.id !== initial?.id) || !isValidBindingId(form.id);
+	const controlChar = hasControlChars(form.chatId) || hasControlChars(form.threadId) || hasControlChars(form.userId);
+	const partialModel = (form.provider.trim() === "") !== (form.model.trim() === "");
 	const answerConflict = form.role === "answer" && bindings.some(binding =>
 		binding.id !== form.id &&
 		binding.role === "answer" &&
 		binding.platform === instances.find(instance => instance.id === form.instanceId)?.platform &&
 		binding.chatId === form.chatId.trim());
-	const canSave = form.instanceId !== "" && form.chatId.trim() !== "" && form.agentProfileId !== "" && targetUsable && form.sessionId.trim() !== "" && !duplicate && !answerConflict;
+	const canSave =
+		form.instanceId !== "" &&
+		form.chatId.trim() !== "" &&
+		form.agentProfileId !== "" &&
+		targetUsable &&
+		form.sessionId.trim() !== "" &&
+		!duplicate &&
+		!duplicateId &&
+		!controlChar &&
+		!partialModel &&
+		!answerConflict;
 	return (
 		<SettingSection title={initial === null ? t("新增绑定", "New binding") : t("编辑绑定", "Edit binding")} desc={t("目标必须是后端解析出的可用 target；needsReview 的旧绑定要重新选择目标才能保存。", "The target must be a backend-resolved available target; a needs-review row must pick a target before it can be saved.")}>
 			<form
@@ -983,7 +998,8 @@ function BindingEditor({
 						...(form.provider.trim() !== "" && form.model.trim() !== ""
 							? { model: { provider: form.provider.trim(), model: form.model.trim() } }
 							: {}),
-						createdAt: initial?.createdAt ?? new Date().toISOString(),
+						// Omitted on create: the server stamps createdAt once.
+		createdAt: initial?.createdAt ?? "",
 					});
 				}}
 			>
@@ -1069,6 +1085,9 @@ function BindingEditor({
 					<button type="button" className="btn small" onClick={onCancel} disabled={busy}>{t("取消", "Cancel")}</button>
 				</div>
 				{duplicate ? <p className="imr-error">{t("同一实例/聊天/线程/用户已有绑定。", "A binding with this instance/chat/thread/user already exists.")}</p> : null}
+				{duplicateId ? <p className="imr-error">{t("绑定 ID 必须是 b_ + 16 位小写十六进制，且全局唯一。", "Binding id must be b_ + 16 lowercase hex and globally unique.")}</p> : null}
+				{controlChar ? <p className="imr-error">{t("聊天/线程/用户 ID 不能包含控制字符。", "Chat/thread/user ids must not contain control characters.")}</p> : null}
+				{partialModel ? <p className="imr-error">{t("模型必须同时填写 provider 与 model。", "A model override needs both provider and model.")}</p> : null}
 				{answerConflict ? <p className="imr-error">{t("该聊天已有一个 answer 绑定；其他行只能是 mention 或 observe。", "This chat already has an answer binding; other rows must be mention or observe.")}</p> : null}
 				{initial?.needsReview === true ? <p className="imr-hint">{t("旧绑定待复核：保存时会用所选 target 重建。", "Old binding needs review: saving rebuilds it with the selected target.")}</p> : null}
 			</form>

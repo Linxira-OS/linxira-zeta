@@ -493,6 +493,15 @@ export async function putImAgents(fetcher: ImFetch, profiles: readonly ImAgentPr
  * `needsReviewReason`) are read-only facts and must not be sent back as if they
  * were caller input.
  */
+/** The backend rejects control characters in chat/thread/user ids. */
+export function hasControlChars(value: string): boolean {
+	return /[\u0000-\u001f\u007f]/.test(value);
+}
+
+export function isValidBindingId(value: string): boolean {
+	return /^b_[0-9a-f]{16}$/.test(value);
+}
+
 export function bindingWire(binding: ImBinding): Record<string, unknown> {
 	return {
 		id: binding.id,
@@ -507,7 +516,7 @@ export function bindingWire(binding: ImBinding): Record<string, unknown> {
 		role: binding.role,
 		...(binding.lang !== undefined ? { lang: binding.lang } : {}),
 		...(binding.model !== undefined ? { model: binding.model } : {}),
-		createdAt: binding.createdAt,
+		...(binding.createdAt !== "" ? { createdAt: binding.createdAt } : {}),
 		...(binding.needsReview === true ? { needsReview: true } : {}),
 	};
 }

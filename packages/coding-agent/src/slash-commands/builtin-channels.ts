@@ -14,9 +14,7 @@
 import { Text } from "@linxiraos/pi-tui";
 import {
 	formatChannelsAdmin,
-	mergeAdminStatus,
 	parseAdminBindings,
-	parseAdminInstances,
 	type AdminTarget,
 	type ChannelsAdminSnapshot,
 } from "../channels/admin-view";
