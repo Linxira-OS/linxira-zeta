@@ -1,5 +1,15 @@
 ## [Unreleased]
 
+### Added
+
+- **Compaction as a service (dedicated agent + phase events)** — compaction now runs through one service that owns pass identity, progress, and the commit notification, while a dedicated compaction agent owns the summary artifact (extension context plus a deterministic fidelity ledger, then the summarizer call). Every real caller — manual `/compact`/RPC/`ctx.compact()`, automatic threshold/overflow/idle/incomplete passes, and background speculation — reports the same phases: `plan` → `summarize`/`archive` → `commit`, or a terminal `failed`/`aborted`. `compaction_phase` is forwarded on the RPC event wire and rendered by the existing TUI compaction loaders; the auto/manual start/end pairs and all five methods (`remote`, `snapcompact`, `handoff`, `shake`, `soft`) keep their current policy, order, and model sources.
+- **Compaction fidelity ledger** — exact paths, identifiers, constraints, unfinished work, and question/answer pairs from the discarded range are extracted deterministically (bounded, no model call) into the summarizer request and stored on the compaction entry as `preserveData["zeta.compactionFidelity"]`. Project-tracking references are included only when `tracking.enabled`; with tracking off no user file is read or written.
+
+### Changed
+
+- Compaction commit consumers can subscribe through `AgentSession.onCompactionCommit`, which fires exactly once per appended entry with the entry, the discarded-entry cut point, and the fidelity artifact. The listener is awaited, so it must snapshot or enqueue and return — model work belongs on the consumer's own queue.
+
+
 ## [1.5.1] - 2026-11-10
 
 ### Added
