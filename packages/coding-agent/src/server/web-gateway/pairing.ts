@@ -1,11 +1,14 @@
 /**
- * Remote-access settings surface exposed over REST: the pairing QR payload and
- * the token lifecycle (rotate / revoke).
+ * Remote-access settings surface exposed over REST: the pairing payload and the
+ * machine-token lifecycle (rotate / revoke).
  *
- * These are authenticated endpoints (the generic gate applies: loopback or a
- * valid token), and they are the only places the plaintext token is returned
- * after configuration — `GET /api/web-config` keeps masking it. A pairing
- * response therefore carries `Cache-Control: no-store`.
+ * `GET /api/remote/pairing` answers `{ url, code, expiresAt, payload, svg }` —
+ * the 60-second single-use **pairing code**, never the machine token. The token
+ * is only ever minted by `POST /api/remote/token/rotate`, which returns it once.
+ * Every response here is `Cache-Control: no-store`.
+ *
+ * Access: a genuinely local caller, or a `write` credential with a fresh
+ * step-up (see `handleRemotePairingGet`).
  */
 
 import { WebConfig } from "../../config/web-config";
