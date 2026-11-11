@@ -1,5 +1,9 @@
 ## [Unreleased]
 
+### Added
+
+- **Analysis MCP recognition and collision policy** — CodeGraph and other explicitly manifested analysis MCP servers are recognized from declared `mcpServers`, `package.json` dependencies, or project markers. A declared-but-unconfigured capability is shown as `detected`, never installed or spawned. `mcp.precedence` (`native` default, `mcp`, `ask`) resolves same-capability collisions; a disabled native tool cannot shadow an allowed MCP server, and `tools/list_changed`/reconnect recompute the decision without resurrecting a denied server.
+
 ## [1.5.1] - 2026-11-10
 
 ### Added
