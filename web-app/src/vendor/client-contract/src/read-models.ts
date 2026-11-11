@@ -1256,3 +1256,37 @@ export interface ConfigWriteResult {
   readonly message?: string;
   readonly contentHash?: string;
 }
+
+/** One html page a plugin declares in its manifest. */
+export interface PluginPageEntry {
+  readonly id: string;
+  readonly title: string;
+  /** Package-relative POSIX path of the html entry. */
+  readonly entry: string;
+  /** Gateway URL that serves the entry file. */
+  readonly url: string;
+}
+
+/** A plugin with at least one declared html page. */
+export interface PluginPageGroup {
+  readonly id: string;
+  readonly name: string;
+  readonly pages: ReadonlyArray<PluginPageEntry>;
+}
+
+/** Manifest-declared plugin html pages; absolute package paths never appear. */
+export interface PluginPagesReadModel {
+  readonly plugins: ReadonlyArray<PluginPageGroup>;
+}
+
+/** One text block returned by a plugin tool call. */
+export interface PluginCallToolTextContent {
+  readonly type: "text";
+  readonly text: string;
+}
+
+/** Renderer-safe plugin tool result; details is JSON-bounded by the Host. */
+export interface PluginCallToolResult {
+  readonly content: ReadonlyArray<PluginCallToolTextContent>;
+  readonly details?: unknown;
+}
