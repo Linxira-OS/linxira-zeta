@@ -40,9 +40,9 @@ the reason.
 | Open in editor / reveal file | show | hidden | hidden | hidden | pass-through |
 | IM channels (status, QR, default workspace) | pass-through | pass-through | pass-through | hidden | pass-through |
 | IM credentials | pass-through | pass-through | pass-through | hidden | pass-through |
-| Paired devices (list / revoke) | show | pass-through | pass-through | hidden | unavailable³ |
-| TOTP | show | pass-through | read-only⁴ | hidden | unavailable³ |
-| Remote pairing QR | show | pass-through | pass-through | hidden | pass-through |
+| Paired devices (list / revoke) | show | pass-through | pass-through | list only⁶ | unavailable³ |
+| TOTP | show | pass-through | read-only⁴ | read-only⁶ | unavailable³ |
+| Remote pairing QR | show | pass-through | pass-through | show⁶ | pass-through |
 | Remote token rotate / revoke | show | pass-through | pass-through | hidden | pass-through |
 | SSH execution targets | unavailable⁵ | unavailable⁵ | unavailable⁵ | hidden | pass-through |
 
@@ -56,6 +56,9 @@ the reason.
    would 403.
 5. The desktop SSH bridge (`window.zetaStudioRemote`) has not shipped; the picker
    already says so.
+6. A phone may **verify** a code (a remote write answers `totp_required`), but
+   enrollment, policy and disable stay on the machine; the pane hides them and
+   names why.
 
 ## Where the matrix is used
 
@@ -68,9 +71,10 @@ the reason.
   gates the sensitive mutations.
 - **Diagnostics**: the import-local-update, restart and log rows are disabled
   with the matrix reason outside the desktop app.
-- **Navigation**: a mobile surface may open `workbench` and `history` only. Any
-  other route (deep link or restored session) lands on chat with a notice.
-  Settings entries are not rendered in the mobile menus.
+- **Navigation**: a mobile surface may open `workbench`, `history` and
+  `settings`. Settings is what lets a phone pair another device and answer a
+  2FA challenge; actions inside it are still decided by the matrix, so only the
+  device list, pairing card and TOTP verification render there.
 
 ## Discoverability (2026-11-11)
 
@@ -80,6 +84,43 @@ which is why users could not find 2FA. They now live in **Settings → 身份与
 entry (`set-security`) and a desktop tray item (**Identity & Devices** →
 `app.settings:security`). IM channels kept its own group and palette entry
 (`set-channels`) and tray item (**IM Channels**).
+
+## Workspace and session identity (2026-11-11)
+
+Work Studio keeps three separate facts; conflating them was the source of the
+wrong-project header, Git and Explorer views:
+
+- **Host default/runtime** — `active` / `activeWorkspaceId` names the
+  coordinator workspace the gateway runs on. Opening a folder records a registry
+  preference; it does not move that runtime.
+- **Inventory order** — `projects.list` order is display order only. Every row
+  keeps its own `lastOpenedAt`; an empty or never-opened row stays listed with
+  `lastOpenedAt: null` and sorts after dated rows. `defaultWorkspaceId` names the
+  default even when its row is hidden.
+- **Viewer selection** — the renderer follows the viewed history session first,
+  then an explicit folder selection, then the default. A refresh updates the
+  selected row's name without replacing the identity; a hidden workspace keeps
+  its identity while it is being viewed.
+
+Session history rows and home recents carry the canonical `workspaceId` derived
+from the session cwd hash, plus a basename-only `workspaceName`. Recent chats
+label each row by its own workspace; a row from an older Host with no workspace
+facts shows no project label instead of the current project's name. Cold history
+opens the entry's workspace, not the default.
+
+`session.create` takes a mandatory `workspaceId`. The Host resolves it through
+the hidden-inclusive gateway inventory to the canonical cwd; there is no
+process/default fallback. The first prompt of a fresh project draft waits for
+that creation instead of being filed against the session the operator just left.
+File-tree and Git operations resolve the same opaque id, including hidden
+workspaces, and a workspace switch clears stale repository/branch/diff state.
+
+Long project names stay complete in data, DOM text, search and accessible names;
+CSS ellipsis constrains the sidebar, recent rows, menus and context strip, and
+`data-tip` exposes the full value. Dictation is only mounted when the Host
+advertises every `dictation.*` operation and the desktop provides the complete
+microphone transport; unsupported surfaces render nothing and do not poll.
+Full audio transport remains a separate change.
 
 ## Gaps
 

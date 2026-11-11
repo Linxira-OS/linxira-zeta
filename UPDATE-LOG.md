@@ -2,6 +2,23 @@
 
 ## 下一版本（Unreleased）
 
+### 报告完成列车（本地集成，未发布）
+- **执行记录恢复**：磁盘写满后从已提交版本恢复需求台账，保留原 REQ id；追加 REQ-078 记录经用户授权的旧 worktree/分支及保守缓存清理，退役 SHA 与实际删除状态记在分支登记簿。仅本地提交，公开 1.5.1 不变，不推送、不创建 PR、不打 tag、不发布。
+- **验收状态**：本轮 source integration 与独立验证分开。已合入的 TUI 输入修复、IM schema/API 与首批 IM UI 只记 IMPLEMENTED；Settings 真浏览器、Windows IME 和跨平台桌面验收仍需真实证据。Android 源码开发继续，Android build/device 验证单独暂停。
+
+### IM 运行时 UI（未发布）
+- **按实例管理 IM**：Studio 新增 IM 运行时页（`web-app/src/studio/settings/ImRuntimePage.tsx`，导出给 Studio 路由挂载），面向 `channels.instances` / `remote.imBindings` / `imAgents` 多实例契约（ADR-0008 预留，正式决策记录待落盘）。同一平台多实例、实例 id 命名空间、note、启用/停用、平台校验、每实例微信二维码/重连/解绑；密钥读取一律 `••••`，写入语义为“留空保留 / 显式清除写 null / 填值替换”，掩码不回传。
+- **绑定**：实例 + 聊天/线程/用户 + Agent Profile + target（workspace / team-pm / engineer）+ session + answer/observe，显示 needsReview 与 target-unavailable 原因并阻止保存到不可用目标；写回时剥离 UI 展示字段。
+- **Agent Profile**：persona（inline/file/workspace）、模型、位置、工具白名单（builtin/extensions/MCP/customTools/skills/commands，空=不允许、不继承环境工具）与记忆后端；`capabilities` 由后端执行，页面不提供权限开关也不代写；运行身份含 bindingId，由后端计算展示。
+- **Bot 状态**：读取当前绑定/会话/模型/answer-observe/语音能力与命令示例，实例级发送测试（409 ambiguous 待后端给候选实例）。
+- **TUI `/channels`**：新增只读管理页（instances/targets/bindings、needs-review/unknown-target、legacy 合成提示）与 `enable-instance`/`disable-instance`；任何 token/secret 不进入快照或 transcript。
+- **边界**：schema/API 已在本地集成分支，运行时隔离接线与新版 UI 适配仍按各自提交合入；App/Settings 路由与真实浏览器交互需独立验证，不把后端或导出页当作完整可用能力。
+### 模型可见性与三级 Fallback（未发布，本地草稿）
+- **共享 `hiddenModels`**：WebUI 模型配置新增「模型可见性」页签，按模型/Provider 搜索，按 catalog kind（chat/tiny/image/tts/stt/search/judge/embedding/rerank/video）与角色 tag 过滤；支持逐模型隐藏、按 Provider 批量隐藏，以及当前 kind/tag 筛选结果的批量隐藏/显示。隐藏只作用于 composer 与模型选择器，不删除模型，不改 `modelRoles` / `retry.fallbackChains`；设置页始终显示全部模型，TUI alt+p、`/models` 与 `@role` 读取同一份配置。
+- **固定三级 Fallback**：WebUI 与 TUI Roles 视图统一为 Primary → Fallback 1 → Fallback 2 三个槽；Fallback 2 可空，两槽都空时写入 `[]`（明确无 fallback）。`retry.fallbackChains` 中 Fallback 2 之后的既有条目会显示并保留，只有显式「清除额外 Fallback」才会删除，不会静默截断旧配置。
+- **Host 补齐**：Studio Host `models.get` 已实现（`/api/models` + `/api/models-config` + `/api/settings/values`），并补 `models.roles.create` / `models.roles.delete` / `models.roleStorage.set`；`models.get` 接受 `workspaceId` 并透传 `x-zeta-cwd`。`/api/models` 暴露 `kind`、`roles[]` 与展示能力字段。
+- **测试**：固定槽位组合（F2 可空、`[]`、保留 extras、显式清除）、隐藏模型与角色标签、以及 Host 角色创建/删除/存储往返。真实 Host + Web Settings 的浏览器场景与 100+ 候选搜索留给父窗口统一验证。
+
 ### Work Studio 诊断（未发布）
 - **系统 Runtime 不再被误报为未安装**：当 Host 自身就是运行中的 `compatible-system` Runtime（源码/开发构建）时，诊断页显示「系统 Runtime 运行正常（未托管）」、托管卡片「系统 Runtime（未托管）」、签名「不适用（无托管制品）」、上游「本机 Runtime · 无上游记录」；`runtime.install` 与 `runtime.ensure` 能力分开渲染，不再给出必败的 Install 按钮，也不再弹「无法确认 Runtime 工件通道」。运行中的托管 Runtime 缺少安装记录改为黄色提示，launch/handshake/断连失败保留自身错误文案。
 
@@ -28,11 +45,21 @@
 - **PM → 工程师技能分配**：Team 数据库新增 `agent_skills` 表（schema v4；`team_id`/`pm_id`/`engineer_id`/`skill_name`/`source`/`qualified_name`/`assigned_by`/`created_at`，按工程师+技能唯一）。Lead 模式新增 `engineer_skills` 工具（`list|assign|remove`），PM 只能操作自己名下的工程师，拒绝 PM 自身与其他 PM；只接受已发现技能名，无路径参数。分配在工程师会话启动/恢复时以隐藏 autoload 提示注入，每次转写只注入一次；运行中的工程师需 `/reload-skills` 或重启，不做热重载。插件/注册表来源（可带 hooks/tools）为高风险，需操作员在 `team.skillAllowlist` 放行；官方/自写技能默认允许。删除只停止后续注入，不回收已加载内容。
 
 ### Team 工作队列（未发布）
-- **持久任务队列**：Team 数据库升级到 schema v5，新增 `tasks` / `task_events`。PM 创建并指派任务，工程师（含 `execution = vibe`）用租约认领；`pending → claimed → review → done`，另有 `rejected → pending` 与 `cancelled`。认领以 `revision` 比较并交换，同一任务只能有一个 owner；租约过期可被同 PM 的其他工程师回收。任务与事件在同一 SQLite 事务提交，进程重启后状态、owner、租约与事件全部保留。
+- **持久任务队列**：Team 数据库升级到 schema v5（随后 v6 增加 bootstrap journal / room subscriptions），新增 `tasks` / `task_events`。PM 创建并指派任务，工程师（含 `execution = vibe`）用租约认领；`pending → claimed → review → done`，另有 `rejected → pending` 与 `cancelled`。认领以 `revision` 比较并交换，同一任务只能有一个 owner；租约过期可被同 PM 的其他工程师回收。任务与事件在同一 SQLite 事务提交，进程重启后状态、owner、租约与事件全部保留。
 - **REQ 关联**：任务标题/正文与 `--req` 中的 `REQ-*` 仓库台账 id 会合并到任务并在每个事件留存；`task comment` 可追加只读审计备注。
 - **CLI**：新增 `zetacode team task create|list|show|assign|claim|renew|release|submit|complete|reject|cancel|comment`；`task list` 显示状态、owner、租约与 REQ id。Lead 工具面与 Team Hub 本版不变（最小完整切片走 CLI）。
 - **doctor**：修复 `room.member` 对已登记 Secretary 的误报；新增任务 PM/assignee/owner/lease/event actor 校验，过期租约只告警。
-- **设计**：`document/team-task-queue.md` 记录 `/initzetateam` 的 plan/apply/journal/回滚/doctor 预检依赖顺序；Vibe worker 自动认领与 IM 每 Agent 绑定均未在本版实现。
+- **设计**：`document/team-task-queue.md` 记录 `/initzetateam` 的 plan/apply/journal/回滚/doctor 预检依赖顺序；IM 每 Agent 绑定未在本版实现。
+
+### Team 引导、实时房间与任务 worker（未发布）
+- **事务化 `/initzetateam`**：新增 schema v6 `team_bootstrap_runs`/`team_bootstrap_steps`。plan 在任何写入前校验无主根（非 Git、无 `AGENTS.md`、无嵌套 Git）、目录空、名称/路径/branch 冲突与 DB 冲突；apply 写前重新 preflight，每步写 journal，崩溃后以持久行/marker adopt；失败可 resume 或 rollback。只删除本 run 创建对象：dirty worktree、移动的 HEAD、增加文件的 clone 保留 DB 行并报 `rollback_failed`，不使用 force，不跨 junction。默认创建 coordination、PM 房间、binding 与指定工程师；`--engineer-only` 在既有 Team 上走同一流程。
+- **房间实时投递**：新增 `room_subscriptions(accepted_through, read_through)`。`room post` 通过既有 `IrcBus`/mesh 投递给已订阅的在线成员；按 seq 最旧优先、失败 seq 不跳过，accepted 用 CAS 单调推进；`read` 只由显式 ack 推进，`queued` 不当作 accepted。离线成员在会话启动时由 `deliverPendingRoomEvents` 补投。
+- **Team Hub**：新增 `TASKS` 列表/详情与 claim/renew/submit/complete/reject/cancel；房间 `m/M` 增删成员、`K` 切换 kind（pm/coordination/room）。
+- **任务 worker**：新增 `/teamworker on|off|status [normal|vibe]`，仅限 engineer worktree 会话；mode 必须与 DB `execution` 一致。会话忙时不认领；只在本会话 idle 后排队一次真实 follow-up turn，等 `agent_end` 终态后才 submit；租约丢失 aborts execution，不能 submit/release 新 owner；review 不自动 complete。无 Vibe 自动启动、无后台 daemon。
+- **文档**：`docs/team.md` 记录 runtime init/rollback、room accepted/read ack、task worker 与 Hub 动作；ADR 草稿 `local://team-adr-bootstrap-live-delivery.md` 由集成编号。
+
+### 自定义命令执行策略（未发布）
+- **命令级 agent/model/template（REQ-052）**：Markdown 与 TypeScript 自定义命令都接受 `agent`、`model`、`template`。执行时按名称解析已发现 agent，把其 persona 追加到本轮提示、把工具面收窄为「会话已有工具 ∩ agent 工具」；agent 声明 `spawns` 时把其允许名单交给 task 既有 spawn policy，名单外的子 agent 会被拒绝；`model` 走与 `--model` 相同的选择器解析，缺省时按 agent 的 model 列表依次尝试。未知 agent、无法解析的 model 在 handler 与模型请求之前明确报错；`template` 取代 Markdown 正文，TypeScript 命令可只给 template 不给 `execute`。优先级是命令 `model` > agent model 列表 > 当前会话 model，命令轮结束（含异常）恢复原 model、思考等级、persona 与工具面。流式运行及 plan/goal/vibe/lead 模式内拒绝带选择器的命令，不做隐式叠加。Codex/OpenCode 发现路径不再在剥离 frontmatter 后丢失这些字段。
 
 ### 自定义命令执行策略（未发布）
 - **命令级 agent/model/template（REQ-052）**：Markdown 与 TypeScript 自定义命令都接受 `agent`、`model`、`template`。执行时按名称解析已发现 agent，把其 persona 追加到本轮提示、把工具面收窄为「会话已有工具 ∩ agent 工具」；agent 声明 `spawns` 时把其允许名单交给 task 既有 spawn policy，名单外的子 agent 会被拒绝；`model` 走与 `--model` 相同的选择器解析，缺省时按 agent 的 model 列表依次尝试。未知 agent、无法解析的 model 在 handler 与模型请求之前明确报错；`template` 取代 Markdown 正文，TypeScript 命令可只给 template 不给 `execute`。优先级是命令 `model` > agent model 列表 > 当前会话 model，命令轮结束（含异常）恢复原 model、思考等级、persona 与工具面。流式运行及 plan/goal/vibe/lead 模式内拒绝带选择器的命令，不做隐式叠加。Codex/OpenCode 发现路径不再在剥离 frontmatter 后丢失这些字段。

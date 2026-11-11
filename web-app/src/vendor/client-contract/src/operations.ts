@@ -117,7 +117,7 @@ export interface QueryInputMap extends ContextViewQueryMap {
   "residents.list": EmptyInput;
   "session.state": EmptyInput;
   "home.get": EmptyInput;
-  "models.get": EmptyInput;
+  "models.get": { readonly workspaceId?: WorkspaceId };
   "models.adaptation.resolve": ModelAdaptationInput;
   "skills.get": EmptyInput;
   "mcp.get": EmptyInput;
@@ -526,8 +526,8 @@ interface CoreCommandInputMap {
    * `force: true` stops the live process and launches a new one.
    */
   "runtime.ensure": { readonly force?: boolean };
-  /** Start a fresh Runtime session in the active workspace. */
-  "session.create": { readonly noContextFiles?: boolean };
+  /** Start a fresh session in this registered workspace; never infer another cwd. */
+  "session.create": { readonly workspaceId: WorkspaceId; readonly noContextFiles?: boolean };
   /** Resume a thread from history or the home page. */
   "session.resume": { readonly threadId: ThreadId; readonly model?: string };
   /** Drop a thread. Destructive: the Host issues a one-time confirmation. */

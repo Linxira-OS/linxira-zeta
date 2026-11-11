@@ -83,6 +83,7 @@ import {
 	type TtsrInjectionEntry,
 	type UsageStatistics,
 } from "./session-entries";
+import type { ImMessageMetadata, ImSwitchControlMetadata } from "./session-im";
 import { currentRuntimeIdentity, type RuntimeIdentity } from "./runtime-identity";
 import {
 	findMostRecentNonEmptySession,
@@ -2094,6 +2095,7 @@ export class SessionManager {
 			// session created inside a resolved Team location is stamped from that
 			// location. A personal session outside a team never acquires one.
 			origin: options?.origin ?? this.#header?.origin ?? resolveTeamSessionOrigin(this.#cwd),
+			memoryNamespace: options?.memoryNamespace ?? this.#header?.memoryNamespace,
 			parentSession: options?.parentSession,
 			providerPromptCacheKey: options?.providerPromptCacheKey,
 			taskPromptCacheKey: options?.taskPromptCacheKey,
@@ -3616,8 +3618,20 @@ export class SessionManager {
 			| BashExecutionMessage
 			| PythonExecutionMessage
 			| FileMentionMessage,
+		metadata?: ImMessageMetadata,
 	): string {
-		const entry: SessionMessageEntry = { type: "message", ...this.#freshEntryFields(), message };
+		const entry: SessionMessageEntry = { type: "message", ...this.#freshEntryFields(), message, ...(metadata ? { metadata } : {}) };
+		this.#recordEntry(entry);
+		return entry.id;
+	}
+
+	/** Append an IM control handshake entry; context builders must skip it. */
+	appendImControl(metadata: ImSwitchControlMetadata): string {
+		const entry: import("./session-entries").ImControlEntry = {
+			type: "im_control",
+			...this.#freshEntryFields(),
+			metadata,
+		};
 		this.#recordEntry(entry);
 		return entry.id;
 	}
@@ -4059,6 +4073,25 @@ export class SessionManager {
 	/** The origin stamp on the header, or `undefined` for a personal session. */
 	getOrigin(): SessionOrigin | undefined {
 		return this.#header.origin;
+	}
+
+	/** This conversation's per-agent memory namespace, or `undefined` for project scope. */
+	getMemoryNamespace(): string | undefined {
+		return this.#header.memoryNamespace;
+	}
+
+	/**
+	 * Pin the per-agent memory namespace on the header. The SDK calls this once
+	 * at session creation (and on profile resume) so every memory backend and
+	 * restart resolves the same scope.
+	 */
+	async setMemoryNamespace(namespace: string | undefined): Promise<void> {
+		if (this.#header.memoryNamespace === namespace) return;
+		if (namespace === undefined) delete this.#header.memoryNamespace;
+		else this.#header.memoryNamespace = namespace;
+		if (!this.#persist || !this.#sessionFile || !this.#shouldHaveSessionFile()) return;
+		this.#rewriteRequired = true;
+		await this.#rewriteAtomically();
 	}
 
 	/**

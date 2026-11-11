@@ -55,11 +55,13 @@ import { getLatestRelease, isSourceCheckout, managedInstallName } from "./cli/up
 import { findConfigFile } from "./config";
 import { resolveChannelHosting } from "./channels/channel-status";
 import {
+	activeSessionChannelHost,
 	rememberSessionChannelContext,
 	sendFromSessionChannel,
 	startSessionChannels,
 	stopActiveSessionChannels,
 } from "./channels/session-host";
+import { SessionRouter } from "./channels/session-router";
 import { ModelRegistry } from "./config/model-registry";
 import { formatModelSelectorValue } from "@linxiraos/pi-tui/overlays/model-selector";
 import {
@@ -145,6 +147,8 @@ import {
 import { ForkSourceNotFoundError, SessionManager, SessionMoveRefusedError } from "./session/session-manager";
 import { forkIfMovedAway } from "./session/session-transfer";
 import { shouldShowStartupSplash } from "./startup-splash";
+import { AgentRegistry } from "./registry/agent-registry";
+import { deliverPendingRoomEvents } from "./team/room-delivery";
 import { isTeamHubEntry, resolveTeamEntry } from "./team/entry";
 import {
 	discoverSystemPromptOverride,
@@ -2649,6 +2653,17 @@ export async function runRootCommand(
 		const createAgentSessionImpl = deps.createAgentSession ?? createAgentSession;
 		const createSession = async (options: CreateAgentSessionOptions): Promise<CreateAgentSessionResult> => {
 			const result = await logger.time("createAgentSession", createAgentSessionImpl, options);
+			const teamRef = AgentRegistry.global()
+				.list()
+				.find(ref => ref.session === result.session && ref.status !== "aborted");
+			if (teamRef) {
+				void deliverPendingRoomEvents({ agentId: teamRef.id, cwd: options.cwd ?? process.cwd() }).catch(error => {
+					logger.debug("team: pending room delivery failed", {
+						agentId: teamRef.id,
+						error: error instanceof Error ? error.message : String(error),
+					});
+				});
+			}
 			// Kick off background model discovery only after createAgentSession finishes its parallel
 			// discovery arms; running these concurrently contends for the event loop and stretches
 			// every parallel arm by ~30ms. Interactive startup defers it further, behind the first
@@ -3042,12 +3057,26 @@ export async function runRootCommand(
 			// contract; the lock prevents a second session/serve from double-binding.
 			// Remember the request even when nothing is enabled yet: `/channels
 			// enable|login` starts the host from this same session after a write.
+			const sessionChannelRouter = sessionChannelsWebConfig
+				? new SessionRouter({
+						coordinator: session,
+						webConfig: sessionChannelsWebConfig,
+						getLastInbound: () => activeSessionChannelHost()?.lastInbound ?? null,
+						sendText: async (instanceId, to, text) => {
+							const host = activeSessionChannelHost();
+							if (!host) throw new Error("IM channels are not started in this session");
+							await host.runtime.sendText(instanceId, to, text);
+						},
+						defaultCwd: session.sessionManager.getCwd(),
+					})
+				: undefined;
 			if (sessionChannelsWebConfig) {
 				rememberSessionChannelContext({
 					session,
 					webConfig: sessionChannelsWebConfig,
 					flag: parsedArgs.channels === true,
 					sessionId: session.sessionManager.getSessionId(),
+					...(sessionChannelRouter ? { router: sessionChannelRouter } : {}),
 				});
 			}
 			const sessionChannels =
@@ -3057,6 +3086,7 @@ export async function runRootCommand(
 							webConfig: sessionChannelsWebConfig,
 							flag: parsedArgs.channels === true,
 							sessionId: session.sessionManager.getSessionId(),
+							...(sessionChannelRouter ? { router: sessionChannelRouter } : {}),
 						}).catch(error => ({
 							started: false as const,
 							reason: "start-failed" as const,

@@ -61,7 +61,9 @@ import {
 	ZETA_BIN_DIR_ENV,
 	type OpenProbeContext,
 } from "../../utils/bin-discovery";
-import { hostIsLoopback, isAllowedOrigin } from "../web-gateway";
+import { hostIsLoopback } from "../web-gateway";
+import { isAllowedRequestOrigin } from "./origin";
+import { credentialAllows, resolveCredential } from "./remote-access";
 import { ZETA_IDE_BINS, resolveTerminal, type ResolvedTerminal } from "./open";
 import {
 	findShellProfile,
@@ -1230,6 +1232,16 @@ export async function handleTerminalEnsure(req: Request): Promise<Response> {
 	return json(sessionPayload(result.session, result.ticket, { reused: result.reused, injected: result.injected }));
 }
 
+/**
+ * Real cwd of a live terminal, for binding attribution.
+ *
+ * A terminal is a shell on the host, so the only honest way to place it is the
+ * cwd it was actually created with — never a caller-declared workspace id.
+ */
+export function terminalCwd(id: string): string | undefined {
+	return manager.get(id)?.cwd;
+}
+
 export function handleTerminalList(): Response {
 	return json({ terminals: manager.list() });
 }
@@ -1318,11 +1330,16 @@ export async function handleTerminalWsUpgrade(
 	if (loopback) {
 		// CSRF parity with the REST gate: an unauthenticated loopback upgrade
 		// must not carry a cross-site Origin (a hostile page driving a WS).
-		authorized = isAllowedOrigin(req.headers.get("origin"));
+		authorized = isAllowedRequestOrigin(req.headers.get("origin"), req.url, true);
 	} else {
-		// Remote browsers cannot attach auth headers to a WebSocket; the
-		// one-time connect ticket from the authorized control plane vouches
-		// for them instead.
+		// A terminal is a shell: the upgrade is a write-grade surface even though
+		// it arrives as a GET. A credential that is present but read-only is
+		// refused, and a remote browser additionally needs the one-time connect
+		// ticket issued by the write-gated control plane.
+		const credential = await resolveCredential(req);
+		if (credential !== null && !credentialAllows(credential, "write")) {
+			return json({ error: "insufficient_scope" }, 403);
+		}
 		const ticket = url.searchParams.get("ticket") ?? "";
 		authorized = ticket.length > 0 && manager.consumeTicket(ticket, terminalId);
 	}
