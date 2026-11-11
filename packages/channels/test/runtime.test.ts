@@ -3,14 +3,15 @@ import { CHANNEL_PEER_REFUSED_TEXT } from "../src/auth";
 import type {
 	ChannelCapabilities,
 	ChannelHealth,
-	ChannelId,
+	ChannelInstanceId,
+	ChannelPlatform,
 	ChannelSendOptions,
 	ChatChannel,
 	ChatImage,
 	InboundMessage,
 } from "../src/channel";
 import { startChannels, type ChannelInboundHandler } from "../src/index";
-import type { ChannelSession, ChannelsWebConfig, IrcMessage } from "../src/types";
+import type { ChannelInstanceConfig, ChannelSession, ChannelsWebConfig, IrcMessage } from "../src/types";
 
 class FakeChannel implements ChatChannel {
 	readonly sent: Array<{ to: string; text: string; options?: ChannelSendOptions }> = [];
@@ -22,7 +23,8 @@ class FakeChannel implements ChatChannel {
 		supportsTyping: false,
 	};
 	constructor(
-		readonly id: ChannelId,
+		readonly id: ChannelInstanceId,
+		readonly platform: ChannelPlatform,
 		private readonly emit: (message: InboundMessage) => void,
 	) {}
 	async start(): Promise<void> {
@@ -52,32 +54,45 @@ function session(): ChannelSession {
 	};
 }
 
+function instance(overrides: Partial<ChannelInstanceConfig> & { platform: ChannelPlatform }): ChannelInstanceConfig {
+	return {
+		id: overrides.platform,
+		platform: overrides.platform,
+		label: overrides.platform,
+		enabled: false,
+		agentProfile: "companion",
+		allow: { peers: [] },
+		credentials: {},
+		...overrides,
+	};
+}
+
+/** One instance per platform account; the instance id is the runtime key. */
 function config(
-	overrides: { discord?: Record<string, unknown>; qq?: Record<string, unknown> } = {},
+	overrides: { discord?: Partial<ChannelInstanceConfig>; qq?: Partial<ChannelInstanceConfig> } = {},
 ): ChannelsWebConfig {
+	const instances: ChannelInstanceConfig[] = [
+		instance({
+			id: "discord",
+			platform: "discord",
+			label: "Discord",
+			allow: { peers: ["c1"] },
+			credentials: { botToken: "token", allowedChannels: ["c1"], allowedUsers: [] },
+			...overrides.discord,
+		}),
+		instance({
+			id: "qq",
+			platform: "qq",
+			label: "QQ",
+			allow: { peers: ["group:42"], users: ["900"] },
+			credentials: { mode: "forward", endpoint: "ws://127.0.0.1:3001", token: "t" },
+			...overrides.qq,
+		}),
+	];
 	const data = {
-		channels: {
-			wechat: { enabled: false },
-			feishu: { enabled: false },
-			telegram: { enabled: false },
-			discord: {
-				enabled: false,
-				botToken: "token",
-				allowedChannels: ["c1"],
-				allowedUsers: [],
-				...overrides.discord,
-			},
-			qq: {
-				enabled: false,
-				mode: "forward" as const,
-				endpoint: "ws://127.0.0.1:3001",
-				token: "t",
-				allowedGroups: ["42"],
-				allowedUsers: ["900"],
-				...overrides.qq,
-			},
-			allowedPeers: [],
-		},
+		channels: { instances },
+		imAgents: [],
+		remote: {},
 	};
 	return {
 		getData: () => structuredClone(data),
@@ -86,11 +101,11 @@ function config(
 }
 
 /** Build adapters with the runtime's handler so tests can drive inbound. */
-function createAdapters(created: Map<ChannelId, FakeChannel>) {
-	return (id: ChannelId, onMessage: (message: InboundMessage) => void): ChatChannel | undefined => {
-		if (id === "discord" || id === "qq") {
-			const channel = new FakeChannel(id, onMessage);
-			created.set(id, channel);
+function createAdapters(created: Map<ChannelInstanceId, FakeChannel>) {
+	return (instanceConfig: ChannelInstanceConfig, onMessage: (message: InboundMessage) => void) => {
+		if (instanceConfig.id === "discord" || instanceConfig.id === "qq") {
+			const channel = new FakeChannel(instanceConfig.id, instanceConfig.platform, onMessage);
+			created.set(instanceConfig.id, channel);
 			return channel;
 		}
 		return undefined;
@@ -101,7 +116,7 @@ describe("channel runtime — new platforms", () => {
 	test("refuses to start Discord without an allowlist and reports why", async () => {
 		const runtime = await startChannels(
 			session(),
-			config({ discord: { enabled: true, allowedChannels: [] } }),
+			config({ discord: { enabled: true, allow: { peers: [] } } }),
 			() => {},
 		);
 		expect(runtime.channels.has("discord")).toBe(false);
@@ -110,18 +125,18 @@ describe("channel runtime — new platforms", () => {
 				id: "discord",
 				running: false,
 				state: "auth-failed",
-				detail: expect.stringContaining("allowedChannels"),
+				detail: expect.stringContaining("allow.peers"),
 			}),
 		);
 		await runtime.stop();
 	});
 
 	test("routes an allowed Discord message, folds attachments into the body, and drops duplicates", async () => {
-		const received: Array<{ channelId: ChannelId; peer: string; body: string; messageId?: string }> = [];
-		const onInbound: ChannelInboundHandler = (channelId, peer, body, messageId) => {
-			received.push({ channelId, peer, body, ...(messageId ? { messageId } : {}) });
+		const received: Array<{ instanceId: ChannelInstanceId; peer: string; body: string; messageId?: string }> = [];
+		const onInbound: ChannelInboundHandler = (instanceId, peer, body, messageId) => {
+			received.push({ instanceId, peer, body, ...(messageId ? { messageId } : {}) });
 		};
-		const created = new Map<ChannelId, FakeChannel>();
+		const created = new Map<ChannelInstanceId, FakeChannel>();
 		const runtime = await startChannels(session(), config({ discord: { enabled: true } }), onInbound, undefined, {
 			createAdapter: createAdapters(created),
 		});
@@ -139,6 +154,7 @@ describe("channel runtime — new platforms", () => {
 		discord!.publish({ peer: "c1", chatType: "channel", senderId: "u1", body: "hello again", messageId: "m1" });
 
 		expect(received).toHaveLength(1);
+		expect(received[0]!.instanceId).toBe("discord");
 		expect(received[0]!.body).toContain("hello");
 		expect(received[0]!.body).toContain("[attachments]");
 		expect(received[0]!.body).toContain("/tmp/inbox/pic.png");
@@ -147,11 +163,11 @@ describe("channel runtime — new platforms", () => {
 
 	test("refuses a peer outside the Discord allowlist and sends the refusal once", async () => {
 		const received: string[] = [];
-		const created = new Map<ChannelId, FakeChannel>();
+		const created = new Map<ChannelInstanceId, FakeChannel>();
 		const runtime = await startChannels(
 			session(),
 			config({ discord: { enabled: true } }),
-			(_channelId, peer) => received.push(peer),
+			(_instanceId, peer) => received.push(peer),
 			undefined,
 			{ createAdapter: createAdapters(created) },
 		);
@@ -165,11 +181,11 @@ describe("channel runtime — new platforms", () => {
 
 	test("QQ allowlists hold bare numbers and match group:/user: peers", async () => {
 		const received: string[] = [];
-		const created = new Map<ChannelId, FakeChannel>();
+		const created = new Map<ChannelInstanceId, FakeChannel>();
 		const runtime = await startChannels(
 			session(),
 			config({ qq: { enabled: true } }),
-			(_channelId, peer) => received.push(peer),
+			(_instanceId, peer) => received.push(peer),
 			undefined,
 			{ createAdapter: createAdapters(created) },
 		);
@@ -185,7 +201,7 @@ describe("channel runtime — new platforms", () => {
 	test("QQ reverse mode requires a token", async () => {
 		const runtime = await startChannels(
 			session(),
-			config({ qq: { enabled: true, mode: "reverse", endpoint: undefined, token: "" } }),
+			config({ qq: { enabled: true, credentials: { mode: "reverse", token: "" } } }),
 			() => {},
 		);
 		expect(runtime.channels.has("qq")).toBe(false);
