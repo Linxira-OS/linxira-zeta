@@ -6,6 +6,7 @@ export {
 	resolveImAgentProfileRuntime,
 } from "./resolve";
 export { discoverAgentProfiles, loadMainAgentProfile } from "./load";
+export { cfgAgentProfile } from "./settings";
 export type {
 	AgentProfileApprovalMode,
 	AgentProfileMemoryBackend,
