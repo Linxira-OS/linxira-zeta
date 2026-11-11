@@ -6,8 +6,7 @@
  * this module builds a redacted snapshot from the file and the live runtime
  * and renders one page. Legacy `channels.<platform>` is deliberately NOT
  * synthesized: migration is a one-time backend step, and a UI second truth
- * would defeat the clean cutover. A missing instances array renders as
- * "migration required" with no rows.
+ * would defeat the clean cutover; the backend migration runs once on load.
  *
  * No secret (bot token, app secret, peer token) is ever put in the snapshot or
  * the transcript. This module performs no writes of its own.
@@ -59,8 +58,6 @@ export interface ChannelsAdminSnapshot {
 	configPath: string;
 	/** Human line for the hosting lock; empty when no host. */
 	host: string;
-	/** web.yml has no `channels.instances`; migration is backend-owned. */
-	migrationRequired?: boolean;
 	instances: readonly AdminInstance[];
 	bindings: readonly AdminBinding[];
 	targets: readonly AdminTarget[];
@@ -188,13 +185,6 @@ export function formatChannelsAdmin(snapshot: ChannelsAdminSnapshot, zh = false)
 		"",
 		`${zh ? "IM 运行时" : "IM runtime"} — ${snapshot.configPath}`,
 		`  ${snapshot.host}`,
-		...(snapshot.migrationRequired === true
-			? [
-					zh
-						? "  ! web.yml 尚未迁移到 channels.instances / remote.imBindings；请先执行后端迁移（UI 不提供旧 path）。"
-						: "  ! web.yml has no channels.instances / remote.imBindings; run the backend migration (the UI has no legacy path).",
-				]
-			: []),
 		"",
 		zh ? "实例" : "INSTANCES",
 		`  ${pad("id", 14)}${pad("platform", 10)}${pad("state", 14)}${pad("label", 20)}${zh ? "目标" : "target"}`,

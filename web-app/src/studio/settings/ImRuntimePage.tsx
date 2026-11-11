@@ -1069,7 +1069,7 @@ function BindingEditor({
 					<button type="button" className="btn small" onClick={onCancel} disabled={busy}>{t("取消", "Cancel")}</button>
 				</div>
 				{duplicate ? <p className="imr-error">{t("同一实例/聊天/线程/用户已有绑定。", "A binding with this instance/chat/thread/user already exists.")}</p> : null}
-				{answerConflict ? <p className="imr-error">{t("该聊天已有一个 answer 绑定；另一个必须是 observe。", "This chat already has an answer binding; another must be observe.")}</p> : null}
+				{answerConflict ? <p className="imr-error">{t("该聊天已有一个 answer 绑定；其他行只能是 mention 或 observe。", "This chat already has an answer binding; other rows must be mention or observe.")}</p> : null}
 				{initial?.needsReview === true ? <p className="imr-hint">{t("旧绑定待复核：保存时会用所选 target 重建。", "Old binding needs review: saving rebuilds it with the selected target.")}</p> : null}
 			</form>
 		</SettingSection>
@@ -1176,7 +1176,6 @@ function ProfileEditor({
 									? { kind: "team-pm", team: form.team.trim(), pm: form.pm.trim() }
 									: { kind: "engineer", team: form.team.trim(), pm: form.pm.trim(), engineer: form.engineer.trim(), ...(form.repo.trim() !== "" ? { repo: form.repo.trim() } : {}) },
 						tools: {
-							...(initial?.tools.capabilities !== undefined ? { capabilities: initial.tools.capabilities } : {}),
 							...(form.preset !== "" ? { preset: form.preset as NonNullable<ImAgentProfile["tools"]["preset"]> } : {}),
 							builtin: splitLines(form.tools.builtin ?? ""),
 							extensions: splitLines(form.tools.extensions ?? ""),
@@ -1306,8 +1305,8 @@ function ProfileEditor({
 				</label>
 				<p className="imr-note imr-field-wide">
 					{t(
-						"capabilities 由后端执行并校验；本页不提供权限开关，也不会把未执行的权限标成已开启。custom tools 默认为空，不继承环境工具。",
-						"capabilities are enforced and validated by the backend; this editor offers no permission toggles and never claims a permission it does not execute. Custom tools default to empty and do not inherit ambient tools.",
+						"capabilities 已从 schema 删除，本页不提供权限开关，也不会宣称任何未建模的权限。custom tools 默认为空，不继承环境工具。",
+						"capabilities were removed from the schema; this editor offers no permission toggles and never claims a permission that is not modelled. Custom tools default to empty and do not inherit ambient tools.",
 					)}
 				</p>
 				<div className="imr-actions imr-field-wide">

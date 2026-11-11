@@ -117,8 +117,6 @@ export interface ImAgentTools {
 	skills: string[];
 	commands: string[];
 	approvalMode?: ImApprovalMode;
-	/** Present only when the backend truly enforces it; the editor never writes it. */
-	capabilities?: unknown;
 }
 
 export interface ImAgentProfile {
@@ -290,7 +288,6 @@ function toolsOf(value: unknown): ImAgentTools {
 	if (record.approvalMode === "always-ask" || record.approvalMode === "write" || record.approvalMode === "yolo") {
 		tools.approvalMode = record.approvalMode;
 	}
-	if (record.capabilities !== undefined) tools.capabilities = record.capabilities;
 	return tools;
 }
 

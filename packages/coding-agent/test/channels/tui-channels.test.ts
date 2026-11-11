@@ -235,7 +235,6 @@ describe("/channels command", () => {
 			expect(output.at(-1)).toContain("mention");
 			expect(output.at(-1)).toContain("alpha");
 			expect(output.at(-1)).toContain("no live host");
-			expect(output.at(-1)).not.toContain("run the backend migration");
 		} finally {
 			if (previous === undefined) delete process.env.ZETA_CODING_AGENT_DIR;
 			else process.env.ZETA_CODING_AGENT_DIR = previous;
@@ -243,26 +242,4 @@ describe("/channels command", () => {
 		}
 	});
 
-	test("legacy shape shows migration-required and no synthesized rows", async () => {
-		const { dir } = await makeConfig({ channels: { wechat: { enabled: true, botToken: "tok" } } });
-		const previous = process.env.ZETA_CODING_AGENT_DIR;
-		process.env.ZETA_CODING_AGENT_DIR = dir;
-		refreshDirsFromEnv();
-		try {
-			const output: string[] = [];
-			const runtime = {
-				ctx: {
-					presentCommandOutput: (content: { getText: () => string }) => output.push(content.getText()),
-					showError: () => {},
-				} as unknown as InteractiveModeContext,
-			};
-			expect(await executeBuiltinSlashCommand("/channels status", runtime)).toBe(true);
-			expect(output.at(-1)).toContain("run the backend migration");
-			expect(output.at(-1)).not.toContain("wechat   ");
-		} finally {
-			if (previous === undefined) delete process.env.ZETA_CODING_AGENT_DIR;
-			else process.env.ZETA_CODING_AGENT_DIR = previous;
-			refreshDirsFromEnv();
-		}
-	});
 });

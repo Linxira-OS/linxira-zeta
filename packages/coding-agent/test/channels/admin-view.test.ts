@@ -105,7 +105,6 @@ describe("admin page rendering", () => {
 	const snapshot: ChannelsAdminSnapshot = {
 		configPath: "/home/me/.zeta/agent/web.yml",
 		host: "hosted by pid 42 (serve, started 2026-11-11)",
-		migrationRequired: true,
 		instances: [
 			{
 				id: "wechat-work",
@@ -147,7 +146,6 @@ describe("admin page rendering", () => {
 		expect(page).toContain("alpha · zeta");
 		expect(page).toContain("needs-review");
 		expect(page).toContain("target-unavailable");
-		expect(page).toContain("run the backend migration");
 		expect(page).toContain("Secrets are write-only");
 	});
 
