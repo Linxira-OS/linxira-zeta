@@ -270,7 +270,6 @@ export function ImRuntimePage({ visible = true, initialTab = "instances" }: ImRu
 			type="button"
 			className={`btn small imr-tab${tab === id ? " primary" : ""}`}
 			aria-pressed={tab === id}
-			data-tab={id}
 			onClick={() => setTab(id)}
 		>
 			{label}
@@ -278,7 +277,7 @@ export function ImRuntimePage({ visible = true, initialTab = "instances" }: ImRu
 	);
 
 	return (
-		<section className="imr" aria-label={t("IM 运行时", "IM runtime")} data-page="im-runtime">
+		<section className="imr" aria-label={t("IM 运行时", "IM runtime")}>
 			<header className="imr-head">
 				<div>
 					<h3>{t("IM 运行时", "IM runtime")}</h3>
@@ -354,7 +353,7 @@ export function ImRuntimePage({ visible = true, initialTab = "instances" }: ImRu
 																<div className="imr-error">{live.targetReason ?? t("目标不可用", "target unavailable")}</div>
 															) : null}
 														</td>
-														<td>{profileLabel(instance.agentProfile)}</td>
+														<td>{live?.agentProfileLabel ?? profileLabel(instance.agentProfile)}</td>
 														<td>
 															<Switch
 																checked={instance.enabled}
@@ -458,10 +457,15 @@ export function ImRuntimePage({ visible = true, initialTab = "instances" }: ImRu
 														{binding.targetDisplay ?? binding.target?.display ?? t("未知目标", "unknown target")}
 														{!target.available ? <div className="imr-error">{target.reason === "needsReview" ? t("待复核", "needs review") : target.reason}</div> : null}
 													</td>
-													<td>{profileLabel(binding.agentProfileId)}</td>
+													<td>{binding.agentProfileLabel ?? profileLabel(binding.agentProfileId)}</td>
 													<td className="imr-mono">{binding.sessionId}</td>
 													<td>{binding.model ? `${binding.model.provider} / ${binding.model.model}` : t("继承", "inherit")}</td>
-													<td><span className={`chip sm ${binding.role === "answer" ? "green" : "gray"}`}>{binding.role}</span></td>
+													<td>
+														<span className={`chip sm ${binding.role === "answer" ? "green" : binding.role === "mention" ? "blue" : "gray"}`}>
+															{binding.role}
+														</span>
+														{binding.role === "mention" ? <div className="imr-hint">{t("仅 @ 时回复", "replies only when mentioned")}</div> : null}
+													</td>
 													<td className="imr-row-actions">
 														<button type="button" className="btn small" onClick={() => setEditingBinding(binding)}>{t("编辑", "Edit")}</button>
 														<button type="button" className="btn small danger" onClick={() => removeBinding(binding)}>{t("删除", "Delete")}</button>
@@ -596,7 +600,10 @@ export function ImRuntimePage({ visible = true, initialTab = "instances" }: ImRu
 						<div className="imr-bot">
 							<div className="imr-facts">
 								<span className="chip sm blue">{botCommands.bot?.label ?? botInstance}</span>
-								<span className={`chip sm ${botCommands.binding?.role === "answer" ? "green" : "gray"}`}>{botCommands.binding?.role ?? t("未绑定", "unbound")}</span>
+								<span className={`chip sm ${botCommands.binding?.role === "answer" ? "green" : botCommands.binding?.role === "mention" ? "blue" : "gray"}`}>
+								{botCommands.binding?.role ?? t("未绑定", "unbound")}
+							</span>
+							{botCommands.binding?.role === "mention" ? <span className="chip sm gray">{t("不自动回复", "no auto-reply")}</span> : null}
 								<span className="chip sm gray">{botCommands.voice.supported ? t("语音可用", "voice supported") : t("语音不可用", "voice unsupported")}</span>
 							</div>
 							{!botCommands.voice.supported && botCommands.voice.reason !== undefined ? <p className="imr-hint">{botCommands.voice.reason}</p> : null}
@@ -898,7 +905,7 @@ interface BindingFormState {
 	agentProfileId: string;
 	targetKey: string;
 	sessionId: string;
-	role: "answer" | "observe";
+	role: "answer" | "mention" | "observe";
 	lang: "" | "zh" | "en";
 	provider: string;
 	model: string;
@@ -1022,10 +1029,24 @@ function BindingEditor({
 				</label>
 				<label className="imr-field">
 					<span>{t("角色", "Role")}</span>
-					<select className="select" value={form.role} onChange={event => setForm({ ...form, role: event.target.value === "observe" ? "observe" : "answer" })}>
+					<select
+						className="select"
+						value={form.role}
+						onChange={event => setForm({
+							...form,
+							role: event.target.value === "observe" ? "observe" : event.target.value === "mention" ? "mention" : "answer",
+						})}
+					>
 						<option value="answer">answer</option>
+						<option value="mention">mention</option>
 						<option value="observe">observe</option>
 					</select>
+					<small className="imr-hint">
+						{t(
+							"answer 自动回复该聊天；mention 只在本实例被 @ 时回复（多角色群）；observe 从不发送。",
+							"answer replies to the chat automatically; mention replies only when this instance is @mentioned (multi-role groups); observe never sends.",
+						)}
+					</small>
 				</label>
 				<label className="imr-field">
 					<span>{t("语言", "Language")}</span>

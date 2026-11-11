@@ -2,28 +2,29 @@
 
 > Status 2026-11-11. Consumes the frozen IM runtime contract
 > **ADR-IM-0007 / INT-IM-01** (`local://im-runtime-contract.md`). The backend
-> routes are landing separately; this page never falls back to
+> stage is `041e8c0` on `feat/report-im`; this UI branch is a local integration
+> slice (`feat/report-im-ui`, not pushed). It never falls back to
 > `channels.<platform>` or `remote.sessionMappings`, so a half-migrated backend
 > shows its error instead of a stale second truth.
 
 ## Studio page
 
-`web-app/src/studio/settings/ImRuntimePage.tsx` is exported for the Studio
-shell to mount (App routing is owned by the Studio lane; this slice does not
-edit `App.tsx`).
+`web-app/src/studio/settings/ImRuntimePage.tsx` is mounted by
+`SettingsPage.tsx` as the **IM 运行时** group (`imRuntime`), with a command
+palette entry; `App.tsx` is untouched. The page has no global state and needs
+no new App props.
 
 ```tsx
-// SettingsPage.tsx (Studio lane) — one group, one pane.
-import { ImRuntimePage } from "./settings/ImRuntimePage";
-<div {...pane("imRuntime")}>
+// SettingsPage.tsx — the real entry (already wired).
+["imRuntime", "message", t("settings.tabs.imRuntime")],
+<div {...pane("imRuntime")} id="set-imRuntime" role="tabpanel" aria-labelledby="setTab-imRuntime">
   <ImRuntimePage visible={group === "imRuntime"} />
 </div>
 ```
 
-Add `imRuntime` to `SettingsGroupId`/`GROUP_IDS` and a palette entry; the page
-itself has no global state and does not need settings providers. Do not add a
-second HTML entry: the temporary `im-runtime.html` harness used during
-development was removed, and verification runs through the real Settings page.
+Do not add a second HTML entry: the temporary `im-runtime.html` harness used
+during development was removed, and browser verification runs through this real
+Settings page.
 
 The page reads and writes:
 
@@ -33,7 +34,7 @@ The page reads and writes:
 | Runtime state | `GET /api/channels/status` (`instances[]`) |
 | Credential validation | `POST /api/channels/instances/:id/validate` |
 | Enable / disable | `POST /api/channels/instances/:id/{enable,disable}` |
-| WeChat | `POST /api/channels/instances/:id/wechat/{qrcode,reconnect,unbind}` |
+| WeChat | `GET /api/channels/instances/:id/wechat/qrcode`, `POST …/{reconnect,unbind}` |
 | Bindings | `GET/PUT /api/im/bindings` |
 | Profiles + targets | `GET /api/im/agents`, `PUT /api/im/agents` (write route requested from the backend) |
 | Bot state/commands | `GET /api/im/commands?instanceId=&chatId=` |
@@ -59,6 +60,12 @@ The page reads and writes:
   session, model and role. `needsReview` and unavailable targets are visible and
   block a save until a usable target is selected; an unknown target is never
   silently treated as valid.
+- Roles: `answer` replies to the chat automatically; **`mention` replies only
+  when this instance's bot identity is @mentioned** in a multi-role group and
+  never auto-replies; `observe` never sends. The backend enforces one `answer`
+  per `(platform, chatId)` and any number of `mention`/`observe` rows; the
+  editor pre-checks the answer rule and labels mention with "replies only when
+  mentioned / no auto-reply" in both the table and bot view.
 - At most one `answer` binding per chat; additional rows must be `observe`
   (client-side pre-check, backend enforces).
 - The write projection strips UI-only display facts (`targetDisplay`,
@@ -110,16 +117,16 @@ backend lands) shows the 404/405 message and leaves the editor open.
   `target-unavailable` marks; targets list availability and reasons.
 - No token, app secret or peer token ever enters the snapshot or the
   transcript; credential login stays in Studio or the CLI.
-- If `web.yml` still has the legacy platform shape, instances are synthesized
-  with `id = platform` and the page says migration is pending. The TUI
-  `enable-instance` write uses `channels.instances` and therefore starts working
-  once the backend adds that path; until then it reports the write error
-  verbatim rather than pretending it toggled something.
+- Legacy `channels.<platform>` is **not** synthesized. Migration is a one-time
+  backend step; a missing `channels.instances`/`remote.imBindings` renders
+  "run the backend migration" with no rows, and `enable-instance` reports that
+  instead of writing a legacy path.
 
 ## Gaps
 
-- The backend routes and `imAgents` write route are not on `main` yet; this
-  branch is a local integration slice with tests against the frozen shapes.
+- The backend is on `feat/report-im` (`041e8c0`), not `main`; integration
+  cherry-picks the source and runs one full check/green build. This branch is
+  not pushed.
 - Studio routing must mount `ImRuntimePage`; browser interaction is verified
   through the real Settings page in a build window, not an isolated demo.
 - Binding creation needs an existing bot session; the contract's session
