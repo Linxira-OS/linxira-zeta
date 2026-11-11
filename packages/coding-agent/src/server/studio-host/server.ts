@@ -185,14 +185,29 @@ export class StudioHost {
 		return this.#operations;
 	}
 
-	/** Single-use pairing code the operator types into the browser. */
+	/**
+	 * Current single-use pairing code.
+	 *
+	 * A used or expired code is replaced on read, so a settings panel (or a
+	 * desktop bridge that fetches the code just before pairing) always gets a
+	 * live one instead of a dead string from the last pairing.
+	 */
 	get pairingCode(): string {
+		this.#ensureLivePairingCode();
 		return this.#pairing.code;
 	}
 
 	/** When the current code stops working (`null` for a pinned dev code). */
 	get pairingExpiresAt(): number | null {
+		this.#ensureLivePairingCode();
 		return Number.isFinite(this.#pairing.expiresAt) ? this.#pairing.expiresAt : null;
+	}
+
+	/** Mint a fresh code when the current one was used or timed out. */
+	#ensureLivePairingCode(): void {
+		if (this.#pairingReusable) return;
+		if (!this.#pairing.used && this.#pairing.expiresAt > this.#now()) return;
+		this.#pairing = { code: token(8), expiresAt: this.#now() + PAIRING_TTL_MS, used: false };
 	}
 
 	#now(): number {
@@ -365,7 +380,12 @@ export class StudioHost {
 			return json({ error: "unauthenticated" }, 401);
 		}
 		limiter.clear(limiterKey);
-		if (!this.#pairingReusable) this.#pairing.used = true;
+		if (!this.#pairingReusable) {
+			this.#pairing.used = true;
+			// The next pairing (another device, or a retry after the cookie was
+			// lost) must not be handed the code that was just consumed.
+			this.#ensureLivePairingCode();
+		}
 		// Pairing is what turns "this phone knows the QR secret" into "this phone
 		// has its own revocable credential". The plaintext token leaves only in
 		// this response; the registry keeps its hash.
