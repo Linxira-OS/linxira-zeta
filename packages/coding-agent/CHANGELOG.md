@@ -1,5 +1,9 @@
 ## [Unreleased]
 
+### Fixed
+
+- Picker-only model hiding now matches a literal model id that itself ends in `:high`, `:low`, `:medium`, or `:thinking:*` before normalizing a copied role suffix. A per-provider bulk hide no longer leaves those real catalog rows visible, and "show model" clears the exact or bare rule again.
+
 ## [1.5.1] - 2026-11-10
 
 ### Added
