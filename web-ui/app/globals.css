@@ -1,0 +1,1806 @@
+@import "tailwindcss";
+@import "../styles/themes/zeta-static.css";
+/* Design-system token layer (v1.1.7 modernization, step 1 — additive).
+   See document/web-ui-modernization.md §2. */
+@import "../styles/design-system.css";
+@import "../styles/typography.css";
+@import "../styles/elevation.css";
+
+html.zeta-theme-switching *,
+html.zeta-theme-switching *::before,
+html.zeta-theme-switching *::after {
+	transition: none !important;
+}
+
+@theme {
+	--color-bg: var(--zeta-alias-bg);
+	--color-bg-panel: var(--zeta-alias-bg-panel);
+	--color-bg-hover: var(--zeta-alias-bg-hover);
+	--color-bg-selected: var(--zeta-alias-bg-selected);
+	--color-border: var(--zeta-alias-border);
+	--color-text: var(--zeta-alias-text);
+	--color-text-muted: var(--zeta-alias-text-muted);
+	--color-text-dim: var(--zeta-alias-text-dim);
+	--color-accent: var(--zeta-alias-accent);
+	--color-accent-hover: var(--zeta-alias-accent-hover);
+	--color-user-bg: var(--zeta-alias-user-bg);
+	--color-assistant-bg: var(--zeta-alias-assistant-bg);
+	--color-tool-bg: var(--zeta-alias-tool-bg);
+	--color-bg-subtle: var(--zeta-alias-bg-subtle);
+	--font-mono-font: var(--font-mono);
+}
+
+/* Theme colour variables are owned by ThemeSystemProvider. The generated
+   first-frame sheet above (`styles/themes/zeta-static.css`) carries all three
+   layers — L1 raw palette, L2 semantic aliases, L3 compat bridge — for the
+   default light theme, plus the single `[data-theme="dark"]` override table
+   for the default dark theme; the provider then injects the selected preset. */
+
+/* Starfield remains an explicit Zeta preset rather than a generic dark theme.
+   Its `--sf-*` brand palette lives in the L1 layer (`lib/theme/tokens.ts`
+   STATIC_CONSTANTS → `--zeta-static-sf-*`) and is consumed through the L2
+   aliases (`--zeta-alias-sf-*`); this file only styles with those aliases. */
+
+/* UI Chrome Typography: Orbitron for titles & Share Tech Mono for controls */
+html[data-theme-id="zeta-starfield"] .sidebar-container,
+html[data-theme-id="zeta-starfield"] .file-viewer-toolbar,
+html[data-theme-id="zeta-starfield"] button,
+html[data-theme-id="zeta-starfield"] input,
+html[data-theme-id="zeta-starfield"] select {
+	font-family: var(--font-mono) !important;
+}
+
+html[data-theme-id="zeta-starfield"] .brand-title,
+html[data-theme-id="zeta-starfield"] .section-title,
+html[data-theme-id="zeta-starfield"] .comp-title {
+	font-family: var(--font-display) !important;
+	letter-spacing: 0.12em !important;
+	text-transform: uppercase !important;
+}
+
+/* ── 2. Global background: deep-space dot-grid ─────────────────────────── */
+html[data-theme-id="zeta-starfield"] body {
+	background-color: var(--zeta-alias-bg);
+	background-image:
+		radial-gradient(circle, color-mix(in srgb, var(--zeta-alias-sf-gold) 6%, transparent) 1px, transparent 1px),
+		radial-gradient(circle, color-mix(in srgb, var(--zeta-alias-sf-navy) 18%, transparent) 1px, transparent 1px);
+	background-size:
+		40px 40px,
+		20px 20px;
+	background-position:
+		0 0,
+		10px 10px;
+}
+
+/* ── 3. Top 4-color mission stripe ─────────────────────────────────────── */
+html[data-theme-id="zeta-starfield"] body::before {
+	content: "";
+	position: fixed;
+	top: 0;
+	left: 0;
+	right: 0;
+	height: 3px;
+	background: var(--zeta-alias-sf-stripe);
+	z-index: 9999;
+	pointer-events: none;
+}
+
+/* ── 4. Sidebar ──────────────────────────────────────────────────────────── */
+html[data-theme-id="zeta-starfield"] .sidebar-container {
+	background: var(--zeta-alias-sf-void) !important;
+	border-right: 2px solid var(--zeta-alias-sf-navy) !important;
+	box-shadow: inset -8px 0 24px color-mix(in srgb, var(--zeta-alias-sf-navy) 12%, transparent) !important;
+	position: relative;
+}
+/* Gold accent bar on inner edge of sidebar */
+html[data-theme-id="zeta-starfield"] .sidebar-container::after {
+	content: "";
+	position: absolute;
+	top: 0;
+	right: -1px;
+	bottom: 0;
+	width: 1px;
+	background: linear-gradient(180deg, transparent 0%, var(--zeta-alias-sf-gold) 20%, var(--zeta-alias-sf-gold) 80%, transparent 100%);
+	opacity: 0.35;
+	pointer-events: none;
+}
+
+/* ── 5. Top bar ─────────────────────────────────────────────────────────── */
+html[data-theme-id="zeta-starfield"] [class*="top-bar"],
+html[data-theme-id="zeta-starfield"] [style*="height: 36"][style*="bg-panel"],
+html[data-theme-id="zeta-starfield"] div[style*="height: 36px"],
+html[data-theme-id="zeta-starfield"] div[style*="height:36px"] {
+	background: var(--zeta-alias-sf-void) !important;
+}
+
+/* ── 6. Scrollbars ──────────────────────────────────────────────────────── */
+html[data-theme-id="zeta-starfield"] ::-webkit-scrollbar {
+	width: 3px;
+	height: 3px;
+}
+html[data-theme-id="zeta-starfield"] ::-webkit-scrollbar-track {
+	background: transparent;
+}
+html[data-theme-id="zeta-starfield"] ::-webkit-scrollbar-thumb {
+	background: var(--zeta-alias-sf-navy);
+	border-radius: 0;
+}
+html[data-theme-id="zeta-starfield"] ::-webkit-scrollbar-thumb:hover {
+	background: var(--zeta-alias-sf-gold);
+}
+
+/* ── 7. Text selection ──────────────────────────────────────────────────── */
+html[data-theme-id="zeta-starfield"] ::selection {
+	background: color-mix(in srgb, var(--zeta-alias-sf-gold) 30%, transparent);
+	color: var(--zeta-alias-sf-ice);
+}
+
+/* ── 8. User message bubble ─────────────────────────────────────────────── */
+html[data-theme-id="zeta-starfield"] .sf-user-bubble {
+	border-radius: 0 !important;
+	clip-path: polygon(0 0, calc(100% - 10px) 0, 100% 10px, 100% 100%, 0 100%) !important;
+	border: 1px solid color-mix(in srgb, var(--zeta-alias-sf-gold) 35%, transparent) !important;
+	border-left: 3px solid var(--zeta-alias-sf-gold) !important;
+	background: linear-gradient(135deg, var(--zeta-alias-sf-navy-mid) 0%, var(--zeta-alias-sf-navy-dark) 100%) !important;
+	box-shadow:
+		inset 0 1px 0 color-mix(in srgb, var(--zeta-alias-sf-gold) 12%, transparent),
+		0 4px 20px color-mix(in srgb, var(--zeta-alias-sf-navy) 20%, transparent) !important;
+	position: relative;
+}
+/* Corner crosshair — top-right */
+html[data-theme-id="zeta-starfield"] .sf-user-bubble::before {
+	content: "";
+	position: absolute;
+	top: 4px;
+	right: 4px;
+	width: 8px;
+	height: 8px;
+	border-top: 1.5px solid var(--zeta-alias-sf-gold);
+	border-right: 1.5px solid var(--zeta-alias-sf-gold);
+	opacity: 0.6;
+	pointer-events: none;
+}
+/* Corner crosshair — bottom-left */
+html[data-theme-id="zeta-starfield"] .sf-user-bubble::after {
+	content: "";
+	position: absolute;
+	bottom: 4px;
+	left: 6px;
+	width: 8px;
+	height: 8px;
+	border-bottom: 1.5px solid var(--zeta-alias-sf-gold);
+	border-left: 1.5px solid var(--zeta-alias-sf-gold);
+	opacity: 0.4;
+	pointer-events: none;
+}
+
+/* ── 9. Tool call blocks ────────────────────────────────────────────────── */
+html[data-theme-id="zeta-starfield"] .sf-tool-block {
+	border-radius: 0 !important;
+	border: 1px solid color-mix(in srgb, var(--zeta-alias-sf-navy) 80%, transparent) !important;
+	border-left: 2px solid var(--zeta-alias-sf-orange) !important;
+	background: var(--zeta-alias-sf-deep) !important;
+	position: relative;
+	overflow: hidden;
+}
+html[data-theme-id="zeta-starfield"] .sf-tool-block.sf-tool-error {
+	border-left-color: var(--zeta-alias-sf-red) !important;
+	border-color: color-mix(in srgb, var(--zeta-alias-sf-red) 40%, transparent) !important;
+	background: color-mix(in srgb, var(--zeta-alias-sf-red) 4%, transparent) !important;
+}
+/* Scan-line shimmer on tool header hover */
+html[data-theme-id="zeta-starfield"] .sf-tool-block::before {
+	content: "";
+	position: absolute;
+	top: 0;
+	left: -100%;
+	right: 0;
+	bottom: 0;
+	background: linear-gradient(90deg, transparent, color-mix(in srgb, var(--zeta-alias-sf-gold) 4%, transparent), transparent);
+	transition: left 0.6s ease;
+	pointer-events: none;
+}
+html[data-theme-id="zeta-starfield"] .sf-tool-block:hover::before {
+	left: 100%;
+}
+
+/* ── 10. Code blocks ────────────────────────────────────────────────────── */
+html[data-theme-id="zeta-starfield"] .markdown-code-block {
+	border-radius: 0 !important;
+	border: 1px solid var(--zeta-alias-sf-navy) !important;
+	border-left: 3px solid var(--zeta-alias-sf-gold) !important;
+	background: var(--zeta-alias-sf-abyss) !important;
+	box-shadow: inset 0 0 30px color-mix(in srgb, var(--zeta-alias-sf-navy) 12%, transparent) !important;
+}
+html[data-theme-id="zeta-starfield"] .markdown-code-header {
+	background: linear-gradient(90deg, var(--zeta-alias-sf-navy), var(--zeta-alias-sf-navy-deep)) !important;
+	color: var(--zeta-alias-sf-gold) !important;
+	border-bottom: 1px solid color-mix(in srgb, var(--zeta-alias-sf-gold) 30%, transparent) !important;
+	font-family: var(--font-mono) !important;
+	letter-spacing: 0.08em !important;
+	border-radius: 0 !important;
+}
+html[data-theme-id="zeta-starfield"] .markdown-code-lang {
+	color: var(--zeta-alias-sf-orange) !important;
+	font-weight: 700 !important;
+	text-transform: uppercase !important;
+	letter-spacing: 0.12em !important;
+}
+html[data-theme-id="zeta-starfield"] .markdown-code-action {
+	color: var(--zeta-alias-sf-gold) !important;
+	border-radius: 0 !important;
+}
+html[data-theme-id="zeta-starfield"] .markdown-code-action:hover:not(:disabled) {
+	background: color-mix(in srgb, var(--zeta-alias-sf-gold) 12%, transparent) !important;
+	color: var(--zeta-alias-sf-amber) !important;
+}
+
+/* ── 11. Inline code ────────────────────────────────────────────────────── */
+html[data-theme-id="zeta-starfield"] .markdown-inline-code {
+	background: color-mix(in srgb, var(--zeta-alias-sf-navy) 50%, transparent) !important;
+	color: var(--zeta-alias-sf-gold) !important;
+	border-radius: 0 !important;
+	border: 1px solid color-mix(in srgb, var(--zeta-alias-sf-navy) 70%, transparent) !important;
+	padding: 1px 5px !important;
+	font-weight: 700 !important;
+}
+
+/* ── 12. Blockquote ─────────────────────────────────────────────────────── */
+html[data-theme-id="zeta-starfield"] .markdown-body blockquote {
+	border-left: 3px solid var(--zeta-alias-sf-orange) !important;
+	background: color-mix(in srgb, var(--zeta-alias-sf-orange) 6%, transparent) !important;
+	border-radius: 0 !important;
+}
+
+/* ── 13. Tables ─────────────────────────────────────────────────────────── */
+html[data-theme-id="zeta-starfield"] .markdown-body th {
+	background: var(--zeta-alias-sf-navy) !important;
+	color: var(--zeta-alias-sf-ice) !important;
+	border: 1px solid color-mix(in srgb, var(--zeta-alias-sf-gold) 30%, transparent) !important;
+	font-family: var(--font-mono) !important;
+	letter-spacing: 0.06em !important;
+	text-transform: uppercase !important;
+	font-size: 0.78em !important;
+}
+html[data-theme-id="zeta-starfield"] .markdown-body td {
+	border-color: var(--zeta-alias-sf-slate) !important;
+}
+html[data-theme-id="zeta-starfield"] .markdown-body tbody tr:nth-child(even) td {
+	background: color-mix(in srgb, var(--zeta-alias-sf-navy) 15%, transparent) !important;
+}
+html[data-theme-id="zeta-starfield"] .markdown-body table {
+	border: 1px solid var(--zeta-alias-sf-navy) !important;
+}
+
+/* ── 14. Headings in chat ───────────────────────────────────────────────── */
+html[data-theme-id="zeta-starfield"] .markdown-body h1,
+html[data-theme-id="zeta-starfield"] .markdown-body h2,
+html[data-theme-id="zeta-starfield"] .markdown-body h3 {
+	color: var(--zeta-alias-sf-gold) !important;
+	font-family: var(--font-mono) !important;
+	letter-spacing: 0.06em !important;
+	border-bottom: 1px solid color-mix(in srgb, var(--zeta-alias-sf-gold) 20%, transparent) !important;
+	padding-bottom: 4px !important;
+}
+html[data-theme-id="zeta-starfield"] .markdown-body h1::before {
+	content: "// ";
+	color: var(--zeta-alias-sf-orange);
+}
+html[data-theme-id="zeta-starfield"] .markdown-body h2::before {
+	content: "// ";
+	color: color-mix(in srgb, var(--zeta-alias-sf-gold) 60%, transparent);
+}
+html[data-theme-id="zeta-starfield"] .markdown-body h3::before {
+	content: "// ";
+	color: color-mix(in srgb, var(--zeta-alias-sf-gold) 35%, transparent);
+}
+
+/* ── 15. HR separator ───────────────────────────────────────────────────── */
+html[data-theme-id="zeta-starfield"] .markdown-body hr {
+	border: none !important;
+	height: 1px !important;
+	background: linear-gradient(
+		90deg,
+		transparent,
+		var(--zeta-alias-sf-gold),
+		var(--zeta-alias-sf-orange),
+		var(--zeta-alias-sf-red),
+		transparent
+	) !important;
+	opacity: 0.35 !important;
+}
+
+/* ── 16. Thinking block ─────────────────────────────────────────────────── */
+html[data-theme-id="zeta-starfield"] .sf-thinking-block {
+	border-left: 2px solid var(--zeta-alias-sf-cyan) !important;
+	background: color-mix(in srgb, var(--zeta-alias-sf-cyan) 4%, transparent) !important;
+	border-radius: 0 !important;
+}
+
+/* ── 17. Chat input area ─────────────────────────────────────────────────── */
+html[data-theme-id="zeta-starfield"] .sf-chat-input-wrap {
+	border-top: 1px solid var(--zeta-alias-sf-navy) !important;
+	background: var(--zeta-alias-sf-void) !important;
+	position: relative;
+}
+html[data-theme-id="zeta-starfield"] .sf-chat-input-wrap::before {
+	content: "";
+	position: absolute;
+	top: 0;
+	left: 0;
+	right: 0;
+	height: 1px;
+	background: linear-gradient(90deg, transparent 0%, var(--zeta-alias-sf-gold) 20%, var(--zeta-alias-sf-orange) 60%, transparent 100%);
+	opacity: 0.5;
+	pointer-events: none;
+}
+html[data-theme-id="zeta-starfield"] .sf-chat-input-box {
+	border: 1px solid var(--zeta-alias-sf-navy) !important;
+	border-radius: 0 !important;
+	background: var(--zeta-alias-sf-deep) !important;
+	clip-path: polygon(0 0, calc(100% - 14px) 0, 100% 14px, 100% 100%, 0 100%) !important;
+	transition:
+		border-color 0.2s,
+		box-shadow 0.2s !important;
+}
+html[data-theme-id="zeta-starfield"] .sf-chat-input-box:focus-within {
+	border-color: color-mix(in srgb, var(--zeta-alias-sf-gold) 60%, transparent) !important;
+	box-shadow:
+		0 0 0 1px color-mix(in srgb, var(--zeta-alias-sf-gold) 20%, transparent),
+		inset 0 0 20px color-mix(in srgb, var(--zeta-alias-sf-navy) 10%, transparent) !important;
+}
+
+/* ── 18. Send button ────────────────────────────────────────────────────── */
+html[data-theme-id="zeta-starfield"] .sf-send-btn {
+	border-radius: 0 !important;
+	background: var(--zeta-alias-sf-navy) !important;
+	border: 1px solid var(--zeta-alias-sf-gold) !important;
+	clip-path: polygon(0 0, calc(100% - 6px) 0, 100% 6px, 100% 100%, 0 100%) !important;
+	color: var(--zeta-alias-sf-gold) !important;
+	transition:
+		background 0.2s,
+		color 0.2s !important;
+}
+html[data-theme-id="zeta-starfield"] .sf-send-btn:hover:not(:disabled) {
+	background: var(--zeta-alias-sf-gold) !important;
+	color: var(--zeta-alias-sf-navy) !important;
+}
+html[data-theme-id="zeta-starfield"] .sf-send-btn:disabled {
+	opacity: 0.4 !important;
+}
+
+/* ── 19. Model/tool/control chips in input bar ───────────────────────────── */
+html[data-theme-id="zeta-starfield"] .sf-control-chip {
+	border-radius: 0 !important;
+	border: 1px solid color-mix(in srgb, var(--zeta-alias-sf-navy) 80%, transparent) !important;
+	background: color-mix(in srgb, var(--zeta-alias-sf-navy) 30%, transparent) !important;
+	color: var(--zeta-alias-sf-gold) !important;
+	font-family: var(--font-mono) !important;
+	letter-spacing: 0.04em !important;
+	font-size: 10px !important;
+	text-transform: uppercase !important;
+}
+html[data-theme-id="zeta-starfield"] .sf-control-chip:hover {
+	border-color: var(--zeta-alias-sf-gold) !important;
+	background: color-mix(in srgb, var(--zeta-alias-sf-gold) 10%, transparent) !important;
+}
+
+/* ── 20. Notice / alert shelf ───────────────────────────────────────────── */
+html[data-theme-id="zeta-starfield"] .sf-notice {
+	border-left: 3px solid var(--zeta-alias-sf-gold) !important;
+	border-radius: 0 !important;
+	background: color-mix(in srgb, var(--zeta-alias-sf-navy) 35%, transparent) !important;
+	font-family: var(--font-mono) !important;
+}
+html[data-theme-id="zeta-starfield"] .sf-notice.sf-notice-error {
+	border-left-color: var(--zeta-alias-sf-red) !important;
+	background: color-mix(in srgb, var(--zeta-alias-sf-red) 8%, transparent) !important;
+}
+html[data-theme-id="zeta-starfield"] .sf-notice.sf-notice-success {
+	border-left-color: var(--zeta-alias-sf-green) !important;
+	background: color-mix(in srgb, var(--zeta-alias-sf-green) 6%, transparent) !important;
+}
+
+/* ── 21. Diagram containers (Mermaid + ```svg figures) ───────────────────── */
+html[data-theme-id="zeta-starfield"] .figure-block {
+	border: 1px solid var(--zeta-alias-sf-navy) !important;
+	background: var(--zeta-alias-sf-abyss) !important;
+	border-left: 3px solid var(--zeta-alias-sf-cyan) !important;
+	border-radius: 0 !important;
+}
+
+/* ── 22. Session info / stats popover ───────────────────────────────────── */
+html[data-theme-id="zeta-starfield"] .session-info-popover {
+	border-radius: 0 !important;
+	border: 1px solid var(--zeta-alias-sf-navy) !important;
+	border-top: 2px solid var(--zeta-alias-sf-gold) !important;
+	box-shadow: 0 8px 40px color-mix(in srgb, var(--zeta-alias-sf-navy) 50%, transparent) !important;
+}
+
+/* ── 23. Branch navigator ───────────────────────────────────────────────── */
+html[data-theme-id="zeta-starfield"] .sf-branch-nav {
+	border-bottom: 1px solid var(--zeta-alias-sf-navy) !important;
+	background: var(--zeta-alias-sf-void) !important;
+}
+
+/* ── 24. Right Panel & File Viewer (NASA-punk Source Code & Preview) ─────── */
+html[data-theme-id="zeta-starfield"] .right-panel-container {
+	background: var(--zeta-alias-sf-abyss) !important;
+	border-left: 2px solid var(--zeta-alias-sf-navy) !important;
+	position: relative;
+}
+
+/* File viewer toolbar */
+html[data-theme-id="zeta-starfield"] .file-viewer-toolbar {
+	background: var(--zeta-alias-sf-void) !important;
+	border-bottom: 1px solid var(--zeta-alias-sf-navy) !important;
+	font-family: var(--font-mono) !important;
+}
+html[data-theme-id="zeta-starfield"] .file-viewer-path {
+	color: var(--zeta-alias-sf-gold) !important;
+	font-family: var(--font-mono) !important;
+	font-weight: 600 !important;
+}
+html[data-theme-id="zeta-starfield"] .file-viewer-meta {
+	color: var(--zeta-alias-text-dim) !important;
+	font-family: var(--font-mono) !important;
+}
+
+/* View mode switcher (Source / Preview / Diff) */
+html[data-theme-id="zeta-starfield"] .file-viewer-mode-switch {
+	background: var(--zeta-alias-sf-abyss) !important;
+	border: 1px solid var(--zeta-alias-sf-navy) !important;
+	border-radius: 0 !important;
+	padding: 1px !important;
+}
+html[data-theme-id="zeta-starfield"] .file-viewer-mode-button {
+	border-radius: 0 !important;
+	font-family: var(--font-mono) !important;
+	font-size: 10px !important;
+	letter-spacing: 0.08em !important;
+	text-transform: uppercase !important;
+	border: none !important;
+	padding: 2px 8px !important;
+}
+html[data-theme-id="zeta-starfield"] .file-viewer-mode-button[aria-pressed="true"] {
+	background: var(--zeta-alias-sf-navy) !important;
+	color: var(--zeta-alias-sf-gold) !important;
+	font-weight: 700 !important;
+	box-shadow: inset 0 0 8px color-mix(in srgb, var(--zeta-alias-sf-gold) 18%, transparent) !important;
+}
+
+/* Icon buttons in file viewer toolbar (word wrap, copy, download) */
+html[data-theme-id="zeta-starfield"] .file-viewer-icon-button {
+	border-radius: 0 !important;
+	color: var(--zeta-alias-text-muted) !important;
+	border: 1px solid transparent !important;
+}
+html[data-theme-id="zeta-starfield"] .file-viewer-icon-button:hover {
+	background: color-mix(in srgb, var(--zeta-alias-sf-navy) 40%, transparent) !important;
+	color: var(--zeta-alias-sf-gold) !important;
+	border-color: color-mix(in srgb, var(--zeta-alias-sf-gold) 30%, transparent) !important;
+}
+html[data-theme-id="zeta-starfield"] .file-viewer-icon-button[aria-pressed="true"] {
+	background: var(--zeta-alias-sf-navy) !important;
+	color: var(--zeta-alias-sf-gold) !important;
+}
+
+/* Source Code Container & Syntax Highlighter */
+html[data-theme-id="zeta-starfield"] .file-source-view,
+html[data-theme-id="zeta-starfield"] pre.file-source-view,
+html[data-theme-id="zeta-starfield"] div.file-source-view {
+	background: var(--zeta-alias-sf-abyss) !important;
+	color: var(--zeta-alias-sf-frost) !important;
+	font-family: var(--font-mono) !important;
+	border-radius: 0 !important;
+	font-size: 12.5px !important;
+	line-height: 1.6 !important;
+}
+
+/* Line numbers in source viewer */
+html[data-theme-id="zeta-starfield"] .file-source-view span.linenumber,
+html[data-theme-id="zeta-starfield"] span.linenumber {
+	background: var(--zeta-alias-sf-void) !important;
+	color: var(--zeta-alias-sf-steel) !important;
+	border-right: 1px solid var(--zeta-alias-sf-slate) !important;
+	font-family: var(--font-mono) !important;
+	font-size: 11px !important;
+	padding-right: 10px !important;
+}
+
+/* Custom NASA-punk Syntax Highlighting for source code preview.
+   The `[style*="color: …"]` selectors match the *inline* colours the file
+   highlighter writes into the DOM, so their literals are matching keys rather
+   than paint — each carries the colour guard's per-line escape marker. */
+html[data-theme-id="zeta-starfield"] .file-source-view .token.keyword,
+html[data-theme-id="zeta-starfield"] .file-source-view span[style*="color: rgb(0, 0, 255)"], /* zeta-style-literal-allow: highlighter inline colour, matched not painted */
+html[data-theme-id="zeta-starfield"] .file-source-view span[style*="color: rgb(86, 156, 214)"], /* zeta-style-literal-allow: highlighter inline colour, matched not painted */
+html[data-theme-id="zeta-starfield"] .file-source-view span[style*="color: #569cd6"] { /* zeta-style-literal-allow: highlighter inline colour, matched not painted */
+	color: var(--zeta-alias-sf-orange) !important; /* Starfield Orange for keywords */
+	font-weight: 700 !important;
+}
+html[data-theme-id="zeta-starfield"] .file-source-view .token.string,
+html[data-theme-id="zeta-starfield"] .file-source-view span[style*="color: rgb(163, 21, 21)"], /* zeta-style-literal-allow: highlighter inline colour, matched not painted */
+html[data-theme-id="zeta-starfield"] .file-source-view span[style*="color: rgb(206, 145, 120)"], /* zeta-style-literal-allow: highlighter inline colour, matched not painted */
+html[data-theme-id="zeta-starfield"] .file-source-view span[style*="color: #ce9178"] { /* zeta-style-literal-allow: highlighter inline colour, matched not painted */
+	color: var(--zeta-alias-sf-green) !important; /* Tactical Green for strings */
+}
+html[data-theme-id="zeta-starfield"] .file-source-view .token.function,
+html[data-theme-id="zeta-starfield"] .file-source-view span[style*="color: rgb(220, 220, 170)"], /* zeta-style-literal-allow: highlighter inline colour, matched not painted */
+html[data-theme-id="zeta-starfield"] .file-source-view span[style*="color: #dcdcaa"] { /* zeta-style-literal-allow: highlighter inline colour, matched not painted */
+	color: var(--zeta-alias-sf-gold) !important; /* Starfield Gold for functions */
+}
+html[data-theme-id="zeta-starfield"] .file-source-view .token.comment,
+html[data-theme-id="zeta-starfield"] .file-source-view span[style*="color: rgb(0, 128, 0)"], /* zeta-style-literal-allow: highlighter inline colour, matched not painted */
+html[data-theme-id="zeta-starfield"] .file-source-view span[style*="color: rgb(106, 153, 85)"], /* zeta-style-literal-allow: highlighter inline colour, matched not painted */
+html[data-theme-id="zeta-starfield"] .file-source-view span[style*="color: #6a9955"] { /* zeta-style-literal-allow: highlighter inline colour, matched not painted */
+	color: var(--zeta-alias-sf-mist) !important; /* Muted Space Slate for comments */
+	font-style: italic !important;
+}
+html[data-theme-id="zeta-starfield"] .file-source-view .token.number,
+html[data-theme-id="zeta-starfield"] .file-source-view .token.boolean,
+html[data-theme-id="zeta-starfield"] .file-source-view span[style*="color: rgb(181, 206, 168)"], /* zeta-style-literal-allow: highlighter inline colour, matched not painted */
+html[data-theme-id="zeta-starfield"] .file-source-view span[style*="color: #b5cea8"] { /* zeta-style-literal-allow: highlighter inline colour, matched not painted */
+	color: var(--zeta-alias-sf-cyan) !important; /* Telemetry Cyan for numbers/booleans */
+}
+html[data-theme-id="zeta-starfield"] .file-source-view .token.class-name,
+html[data-theme-id="zeta-starfield"] .file-source-view .token.type-name,
+html[data-theme-id="zeta-starfield"] .file-source-view span[style*="color: rgb(78, 201, 176)"], /* zeta-style-literal-allow: highlighter inline colour, matched not painted */
+html[data-theme-id="zeta-starfield"] .file-source-view span[style*="color: #4ec9b0"] { /* zeta-style-literal-allow: highlighter inline colour, matched not painted */
+	color: var(--zeta-alias-sf-ice) !important;
+	font-weight: 600 !important;
+}
+
+/* Markdown Document Preview in Right Panel */
+html[data-theme-id="zeta-starfield"] .markdown-file-preview {
+	background: var(--zeta-alias-sf-abyss) !important;
+	color: var(--zeta-alias-sf-frost) !important;
+}
+html[data-theme-id="zeta-starfield"] .markdown-file-preview h1,
+html[data-theme-id="zeta-starfield"] .markdown-file-preview h2,
+html[data-theme-id="zeta-starfield"] .markdown-file-preview h3,
+html[data-theme-id="zeta-starfield"] .markdown-file-preview h4 {
+	color: var(--zeta-alias-sf-gold) !important;
+	font-family: var(--font-mono) !important;
+	border-bottom: 1px solid color-mix(in srgb, var(--zeta-alias-sf-gold) 25%, transparent) !important;
+	padding-bottom: 6px !important;
+}
+html[data-theme-id="zeta-starfield"] .markdown-file-preview h1::before {
+	content: "// ";
+	color: var(--zeta-alias-sf-orange);
+}
+html[data-theme-id="zeta-starfield"] .markdown-file-preview h2::before {
+	content: "// ";
+	color: color-mix(in srgb, var(--zeta-alias-sf-gold) 70%, transparent);
+}
+html[data-theme-id="zeta-starfield"] .markdown-file-preview pre {
+	background: var(--zeta-alias-sf-deep) !important;
+	border: 1px solid var(--zeta-alias-sf-navy) !important;
+	border-left: 3px solid var(--zeta-alias-sf-gold) !important;
+	border-radius: 0 !important;
+}
+
+/* Git Diff View in Right Panel */
+html[data-theme-id="zeta-starfield"] .file-diff-view {
+	background: var(--zeta-alias-sf-abyss) !important;
+	font-family: var(--font-mono) !important;
+}
+html[data-theme-id="zeta-starfield"] .file-diff-line {
+	border-radius: 0 !important;
+}
+
+/* ── 25. Decorative ambient corner reticle on main chat panel ─────────────
+   The chat scroll container has no suitable class hook, so we use
+   a pure-CSS SVG background layered at low opacity in the top-right corner. */
+html[data-theme-id="zeta-starfield"] [style*="flex: 1"][style*="overflow: hidden"][style*="position: relative"]::after,
+html[data-theme-id="zeta-starfield"] div[style*="flex:1"][style*="overflow:hidden"]::after {
+	content: "";
+	position: absolute;
+	top: 12px;
+	right: 12px;
+	width: 48px;
+	height: 48px;
+	pointer-events: none;
+	opacity: 0.08;
+	background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 48 48' fill='none' stroke='%23d99b26' stroke-width='1.5'%3E%3Cline x1='0' y1='0' x2='12' y2='0'/%3E%3Cline x1='0' y1='0' x2='0' y2='12'/%3E%3Cline x1='48' y1='0' x2='36' y2='0'/%3E%3Cline x1='48' y1='0' x2='48' y2='12'/%3E%3Cline x1='0' y1='48' x2='12' y2='48'/%3E%3Cline x1='0' y1='48' x2='0' y2='36'/%3E%3Cline x1='48' y1='48' x2='36' y2='48'/%3E%3Cline x1='48' y1='48' x2='48' y2='36'/%3E%3Ccircle cx='24' cy='24' r='6'/%3E%3Ccircle cx='24' cy='24' r='2'/%3E%3Cline x1='18' y1='24' x2='14' y2='24'/%3E%3Cline x1='30' y1='24' x2='34' y2='24'/%3E%3Cline x1='24' y1='18' x2='24' y2='14'/%3E%3Cline x1='24' y1='30' x2='24' y2='34'/%3E%3C/svg%3E");
+	background-repeat: no-repeat;
+	background-size: contain;
+}
+
+/* ── 26. Animated scanline overlay on the whole page ─────────────────────── */
+html[data-theme-id="zeta-starfield"] body::after {
+	content: "";
+	position: fixed;
+	inset: 0;
+	background: repeating-linear-gradient(
+		0deg,
+		transparent,
+		transparent 2px,
+		color-mix(in srgb, var(--zeta-alias-neutral-1000) 6%, transparent) 2px,
+		color-mix(in srgb, var(--zeta-alias-neutral-1000) 6%, transparent) 4px
+	);
+	pointer-events: none;
+	z-index: 9998;
+}
+
+/* ── 27. Keyframes for starfield animations ─────────────────────────────── */
+@keyframes sf-pulse-gold {
+	0%,
+	100% {
+		opacity: 0.6;
+	}
+	50% {
+		opacity: 1;
+	}
+}
+@keyframes sf-scan {
+	0% {
+		transform: translateY(-100%);
+	}
+	100% {
+		transform: translateY(100vh);
+	}
+}
+
+/* Running agent indicator pulse in starfield */
+html[data-theme-id="zeta-starfield"] .sf-running-dot {
+	animation: sf-pulse-gold 1.2s ease-in-out infinite !important;
+	background: var(--zeta-alias-sf-gold) !important;
+	border-radius: 0 !important;
+}
+
+/* Theme toggle: circular wipe via View Transitions API.
+   Disable the UA cross-fade; the actual clip-path animation is driven by
+   Element.animate() in hooks/useTheme.ts after transition.ready resolves. */
+::view-transition-old(root),
+::view-transition-new(root) {
+	animation: none;
+	mix-blend-mode: normal;
+}
+::view-transition-old(root) {
+	z-index: 1;
+}
+::view-transition-new(root) {
+	z-index: 2;
+}
+
+* {
+	box-sizing: border-box;
+}
+
+html,
+body {
+	width: 100%;
+	height: 100vh;
+	height: 100dvh;
+	height: var(--app-viewport-height, 100dvh);
+	margin: 0;
+	padding: 0;
+	overflow: hidden;
+	background: var(--zeta-alias-bg);
+	color: var(--zeta-alias-text);
+	font-family: var(--font-display);
+	font-size: 14px;
+	overscroll-behavior: none;
+}
+
+body {
+	display: flex;
+	flex-direction: column;
+}
+
+/* Panel-mode page frame (components/shell/PageSurface.tsx). The host owns the
+   frame, so the surface is full-bleed and adds no chrome of its own; the page
+   inside decides how it scrolls. */
+.page-surface {
+	display: flex;
+	flex-direction: column;
+	width: 100%;
+	height: var(--app-viewport-height, 100dvh);
+	overflow: hidden;
+	background: var(--zeta-alias-bg);
+	color: var(--zeta-alias-text);
+}
+.page-surface > * {
+	flex: 1;
+	min-height: 0;
+}
+
+::-webkit-scrollbar {
+	width: 4px;
+	height: 4px;
+}
+::-webkit-scrollbar-track {
+	background: transparent;
+}
+::-webkit-scrollbar-thumb {
+	background: var(--zeta-alias-border);
+	border-radius: 2px;
+}
+::-webkit-scrollbar-thumb:hover {
+	background: var(--zeta-alias-text-dim);
+}
+
+:root {
+	--font-display: ui-sans-serif, system-ui, "Microsoft YaHei UI", "PingFang SC", "Noto Sans CJK SC", sans-serif;
+	--font-mono: ui-monospace, "Cascadia Code", "SFMono-Regular", Consolas, "Liberation Mono", monospace;
+}
+
+pre,
+code {
+	font-family: var(--font-mono);
+}
+
+/* react-markdown output styles */
+.markdown-body {
+	min-width: 0;
+	max-width: 100%;
+	overflow-x: hidden;
+	font-size: 14px;
+	line-height: 1.7;
+	color: var(--zeta-alias-text);
+	/* 中文按短语断行而不是逐字("简报"不被拆开、标点不落行首);
+	   Chromium 支持 auto-phrase 时启用短语级换行,其余环境保持逐词回退。 */
+	overflow-wrap: break-word;
+	word-break: normal;
+	line-break: strict;
+	text-wrap: pretty;
+}
+@supports (word-break: auto-phrase) {
+	.markdown-body {
+		word-break: auto-phrase;
+	}
+}
+.markdown-body p {
+	margin: 0 0 8px;
+}
+.markdown-body p:last-child {
+	margin-bottom: 0;
+}
+.markdown-body h1,
+.markdown-body h2,
+.markdown-body h3,
+.markdown-body h4,
+.markdown-body h5,
+.markdown-body h6 {
+	font-weight: 600;
+	margin: 10px 0 5px;
+	color: var(--zeta-alias-text);
+	line-height: 1.35;
+	letter-spacing: 0;
+}
+.markdown-body h1 {
+	font-size: 1.16em;
+}
+.markdown-body h2 {
+	font-size: 1.08em;
+}
+.markdown-body h3 {
+	font-size: 0.98em;
+	color: color-mix(in srgb, var(--zeta-alias-text) 88%, var(--zeta-alias-text-muted));
+}
+.markdown-body ul,
+.markdown-body ol {
+	padding-left: 22px;
+	margin: 5px 0 8px;
+	list-style-position: outside;
+}
+.markdown-body li {
+	margin: 3px 0;
+	padding-left: 2px;
+}
+.markdown-body ul > li {
+	list-style-type: disc;
+}
+.markdown-body ol > li {
+	list-style-type: decimal;
+}
+.markdown-body li > p {
+	margin: 0;
+}
+.markdown-body li::marker {
+	color: color-mix(in srgb, var(--zeta-alias-accent) 72%, var(--zeta-alias-text-muted));
+	font-weight: 600;
+}
+.markdown-body strong {
+	color: color-mix(in srgb, var(--zeta-alias-text) 88%, var(--zeta-alias-accent));
+	font-weight: 700;
+}
+.markdown-body em {
+	color: var(--zeta-alias-text-muted);
+}
+.markdown-body a {
+	color: var(--zeta-alias-accent);
+	text-decoration: underline;
+	text-decoration-thickness: 1px;
+	text-underline-offset: 3px;
+	text-decoration-color: color-mix(in srgb, var(--zeta-alias-accent) 45%, transparent);
+}
+.markdown-body a:hover {
+	text-decoration-color: var(--zeta-alias-accent);
+}
+.markdown-body img {
+	display: block;
+	max-width: 100%;
+	height: auto;
+	margin: 8px 0;
+	border-radius: 6px;
+}
+.markdown-body .markdown-inline-code {
+	background: var(--zeta-alias-bg-subtle);
+	border-radius: 5px;
+	padding: 1px 5px;
+	color: var(--zeta-alias-text);
+	font-family: var(--font-mono);
+	font-size: 0.92em;
+	box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--zeta-alias-border) 70%, transparent);
+}
+.markdown-body .contains-task-list {
+	padding-left: 0;
+	list-style: none;
+}
+.markdown-body .task-list-item {
+	display: block;
+	position: relative;
+	padding-left: 25px;
+}
+.markdown-body .task-list-item::marker {
+	content: "";
+}
+.markdown-body .task-list-item > input[type="checkbox"],
+.markdown-body .task-list-item > p:first-child > input[type="checkbox"]:first-child {
+	appearance: none;
+	position: absolute;
+	left: 0;
+	top: 0.35em;
+	width: 14px;
+	height: 14px;
+	margin: 0;
+	border: 1px solid var(--zeta-alias-border);
+	border-radius: 4px;
+	background: var(--zeta-alias-bg);
+	display: inline-grid;
+	place-content: center;
+}
+.markdown-body .task-list-item > input[type="checkbox"]:checked,
+.markdown-body .task-list-item > p:first-child > input[type="checkbox"]:first-child:checked {
+	border-color: color-mix(in srgb, var(--zeta-alias-accent) 55%, var(--zeta-alias-border));
+	background: color-mix(in srgb, var(--zeta-alias-accent) 10%, var(--zeta-alias-bg));
+}
+.markdown-body .task-list-item > input[type="checkbox"]:checked::before,
+.markdown-body .task-list-item > p:first-child > input[type="checkbox"]:first-child:checked::before {
+	content: "";
+	width: 4px;
+	height: 8px;
+	border: solid var(--zeta-alias-accent);
+	border-width: 0 1.5px 1.5px 0;
+	transform: rotate(45deg) translateY(-1px);
+}
+.markdown-body blockquote {
+	border-left: 3px solid color-mix(in srgb, var(--zeta-alias-border) 75%, var(--zeta-alias-text-muted));
+	border-radius: 0 6px 6px 0;
+	margin: 6px 0;
+	padding: 6px 11px;
+	background: var(--zeta-alias-bg-subtle);
+	color: var(--zeta-alias-text-muted);
+}
+.markdown-table-wrap {
+	width: 100%;
+	margin: 8px 0;
+	overflow-x: auto;
+	overflow-y: hidden;
+	border: 1px solid var(--zeta-alias-border);
+	border-radius: 7px;
+}
+.markdown-body table {
+	border-collapse: separate;
+	border-spacing: 0;
+	min-width: 100%;
+	font-size: 13px;
+}
+.markdown-body th,
+.markdown-body td {
+	border: 0;
+	border-bottom: 1px solid var(--zeta-alias-border);
+	padding: 6px 10px;
+	text-align: left;
+	vertical-align: top;
+}
+.markdown-body tr:last-child td {
+	border-bottom: 0;
+}
+.markdown-body th {
+	background: var(--zeta-alias-bg-panel);
+	color: color-mix(in srgb, var(--zeta-alias-text) 88%, var(--zeta-alias-text-muted));
+	font-weight: 650;
+}
+.markdown-body tbody tr:nth-child(even) td {
+	background: var(--zeta-alias-bg-subtle);
+}
+.markdown-body hr {
+	border: none;
+	height: 1px;
+	margin: 12px 0;
+	background: linear-gradient(90deg, transparent, var(--zeta-alias-border), transparent);
+}
+.markdown-body .katex-display {
+	margin: 0.6em 0;
+	overflow-x: auto;
+	overflow-y: hidden;
+	padding: 2px 0;
+}
+.markdown-body .katex {
+	font-size: 1.05em;
+}
+.markdown-user-message p {
+	white-space: pre-wrap;
+}
+
+.markdown-custom-message {
+	line-height: 1.32;
+}
+.markdown-custom-message p {
+	margin: 0;
+}
+.markdown-custom-message h1,
+.markdown-custom-message h2,
+.markdown-custom-message h3,
+.markdown-custom-message h4,
+.markdown-custom-message h5,
+.markdown-custom-message h6 {
+	margin: 4px 0 2px;
+	line-height: 1.18;
+}
+.markdown-custom-message ul,
+.markdown-custom-message ol {
+	margin: 2px 0 3px;
+}
+.markdown-custom-message li {
+	margin: 0;
+}
+.markdown-custom-message blockquote {
+	margin: 3px 0;
+	padding: 4px 8px;
+}
+.markdown-custom-message .markdown-table-wrap,
+.markdown-custom-message .markdown-code-block {
+	margin: 4px 0;
+}
+
+.markdown-compaction-message {
+	line-height: 1.5;
+}
+.markdown-compaction-message p {
+	margin: 0 0 7px;
+}
+.markdown-compaction-message h1,
+.markdown-compaction-message h2,
+.markdown-compaction-message h3,
+.markdown-compaction-message h4,
+.markdown-compaction-message h5,
+.markdown-compaction-message h6 {
+	margin: 8px 0 3px;
+	line-height: 1.25;
+}
+.markdown-compaction-message ul,
+.markdown-compaction-message ol {
+	margin: 4px 0 8px;
+}
+.markdown-compaction-message li {
+	margin: 2px 0;
+}
+.markdown-compaction-message .markdown-table-wrap,
+.markdown-compaction-message .markdown-code-block {
+	margin: 6px 0;
+}
+
+.compaction-file-details {
+	margin-top: 10px;
+	padding-top: 8px;
+	border-top: 1px solid var(--zeta-alias-border);
+	color: var(--zeta-alias-text-muted);
+	font-size: 12px;
+}
+.compaction-file-details summary {
+	cursor: pointer;
+	font-weight: 600;
+	line-height: 1.4;
+}
+.compaction-file-section {
+	margin-top: 8px;
+}
+.compaction-file-title {
+	margin-bottom: 4px;
+	color: var(--zeta-alias-text);
+	font-size: 11px;
+	font-weight: 650;
+}
+.compaction-file-list {
+	max-height: 180px;
+	margin: 0;
+	padding: 7px 8px;
+	overflow: auto;
+	border: 1px solid var(--zeta-alias-border);
+	border-radius: 6px;
+	background: var(--zeta-alias-bg-panel);
+	font-family: var(--font-mono);
+	font-size: 11px;
+	line-height: 1.45;
+	list-style: none;
+}
+.compaction-file-list li {
+	overflow-wrap: anywhere;
+}
+.compaction-file-list li + li {
+	margin-top: 3px;
+}
+
+.markdown-code-block {
+	position: relative;
+	width: 100%;
+	min-width: 0;
+	max-width: 100%;
+	margin: 6px 0;
+	border: 1px solid var(--zeta-alias-border);
+	border-radius: 7px;
+	overflow: hidden;
+	background: var(--zeta-alias-bg);
+	box-shadow: 0 1px 0 color-mix(in srgb, var(--zeta-alias-border) 42%, transparent);
+}
+.markdown-code-header {
+	padding: 5px 10px;
+	background: var(--zeta-alias-bg-panel);
+	border-bottom: 1px solid var(--zeta-alias-border);
+	color: var(--zeta-alias-text-dim);
+	font-size: 11px;
+	display: flex;
+	justify-content: space-between;
+	align-items: center;
+	gap: 8px;
+}
+.markdown-code-lang {
+	color: var(--zeta-alias-text-muted);
+	font-family: var(--font-mono);
+	font-weight: 650;
+}
+.markdown-code-actions {
+	display: flex;
+	align-items: center;
+	gap: 6px;
+}
+.markdown-code-action {
+	border: 1px solid var(--zeta-alias-border);
+	border-radius: 5px;
+	padding: 2px 7px;
+	background: var(--zeta-alias-bg);
+	color: var(--zeta-alias-text-muted);
+	cursor: pointer;
+	font: inherit;
+	font-size: 11px;
+	line-height: 1.25;
+}
+.markdown-code-action:hover:not(:disabled) {
+	color: var(--zeta-alias-text);
+	border-color: color-mix(in srgb, var(--zeta-alias-border) 70%, var(--zeta-alias-text-muted));
+}
+.markdown-code-action:disabled {
+	color: var(--zeta-alias-text-dim);
+	cursor: not-allowed;
+	opacity: 0.75;
+}
+.markdown-code-action.is-active {
+	background: var(--zeta-alias-bg-selected);
+	color: var(--zeta-alias-text);
+}
+
+.figure-block {
+	padding: 12px;
+	overflow-x: auto;
+	background: color-mix(in srgb, var(--zeta-alias-bg) 92%, var(--zeta-alias-bg-panel));
+}
+.figure-block svg {
+	display: block;
+	max-width: none;
+}
+.figure-block-loading {
+	min-height: 120px;
+}
+.figure-block-error {
+	color: var(--zeta-alias-text-muted);
+	font-family: var(--font-mono);
+	font-size: 12px;
+}
+
+.figure-preview-button {
+	width: 100%;
+	border: 0;
+	color: inherit;
+	cursor: zoom-in;
+	text-align: left;
+}
+.figure-preview-button:hover {
+	opacity: 0.85;
+}
+.figure-preview-button:focus-visible {
+	outline: 2px solid var(--zeta-alias-accent);
+	outline-offset: -2px;
+}
+
+/* A ```svg figure names theme colors as bare tokens — `var(--fg)`,
+   `var(--c1)`… — which only the interactive TUI defines natively (see
+   `packages/tui/src/chat/svg-figure.ts`). Alias them to web-ui's own variables
+   on the element that holds the figure, never globally: web-ui already means
+   `surface.muted` by `--muted` (lib/theme/cssGenerator.ts). `--accent` and
+   `--border` cannot alias their same-named variables — a custom property that
+   references itself is invalid — so they point at the identical
+   `--primary-base`/`--interactive-border`. */
+.svg-figure {
+	--fg: var(--zeta-alias-text);
+	--muted: var(--zeta-alias-text-muted);
+	--border: var(--zeta-alias-interactive-border);
+	--surface: var(--zeta-alias-bg-panel);
+	--accent: var(--zeta-alias-primary-base);
+	--success: var(--zeta-alias-status-success);
+	--warning: var(--zeta-alias-status-warning);
+	--error: var(--zeta-alias-status-error);
+	--c1: var(--zeta-alias-chart-1);
+	--c2: var(--zeta-alias-chart-2);
+	--c3: var(--zeta-alias-chart-3);
+	--c4: var(--zeta-alias-chart-4);
+	--c5: var(--zeta-alias-chart-5);
+	--c6: var(--zeta-alias-chart-6);
+}
+/* The prompt sizes a figure in user units (1 unit ≈ 1px, up to 1000 wide), so
+   unlike Mermaid's own fixed-width output it can be wider than the chat
+   column: let it shrink to fit instead of scrolling the block sideways. */
+.svg-figure svg {
+	max-width: 100%;
+	height: auto;
+}
+
+.figure-zoom-dialog {
+	width: 100vw;
+	max-width: none;
+	height: 100dvh;
+	max-height: none;
+	margin: 0;
+	padding: 0;
+	border: 0;
+	background: var(--zeta-alias-bg);
+	color: var(--zeta-alias-text);
+}
+.figure-zoom-dialog::backdrop {
+	background: color-mix(in srgb, var(--zeta-alias-neutral-1000) 35%, transparent);
+}
+.figure-zoom-layout {
+	display: grid;
+	grid-template-rows: auto minmax(0, 1fr);
+	height: 100%;
+}
+.figure-zoom-toolbar {
+	display: flex;
+	align-items: center;
+	gap: 10px;
+	min-height: 40px;
+	padding: 7px 10px;
+	background: var(--zeta-alias-bg-panel);
+	border-bottom: 1px solid var(--zeta-alias-border);
+}
+.figure-zoom-title {
+	min-width: 0;
+	overflow: hidden;
+	color: var(--zeta-alias-text-muted);
+	font-family: var(--font-mono);
+	font-size: 11px;
+	font-weight: 600;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+}
+.figure-zoom-actions {
+	display: flex;
+	align-items: center;
+	gap: 6px;
+	margin-left: auto;
+}
+.figure-zoom-stepper {
+	display: flex;
+	align-items: center;
+	height: 24px;
+	overflow: hidden;
+	border: 1px solid var(--zeta-alias-border);
+	border-radius: 5px;
+	background: var(--zeta-alias-bg);
+}
+.figure-zoom-stepper button,
+.figure-zoom-icon-button {
+	display: inline-flex;
+	align-items: center;
+	justify-content: center;
+	width: 24px;
+	height: 24px;
+	padding: 0;
+	border: 0;
+	background: transparent;
+	color: var(--zeta-alias-text-muted);
+	cursor: pointer;
+	touch-action: manipulation;
+}
+.figure-zoom-stepper button {
+	height: 22px;
+}
+.figure-zoom-stepper button + .figure-zoom-value,
+.figure-zoom-value + button {
+	border-left: 1px solid var(--zeta-alias-border);
+}
+.figure-zoom-icon-button {
+	flex: 0 0 24px;
+	border: 1px solid var(--zeta-alias-border);
+	border-radius: 5px;
+}
+.figure-zoom-stepper button:hover:not(:disabled),
+.figure-zoom-icon-button:hover {
+	background: var(--zeta-alias-bg-hover);
+	color: var(--zeta-alias-text);
+}
+.figure-zoom-stepper button:disabled {
+	opacity: 0.35;
+	cursor: default;
+}
+.figure-zoom-stepper button:focus-visible,
+.figure-zoom-icon-button:focus-visible {
+	outline: 2px solid var(--zeta-alias-accent);
+	outline-offset: -2px;
+}
+.figure-zoom-value {
+	min-width: 48px;
+	height: 22px;
+	color: var(--zeta-alias-text-muted);
+	font-family: var(--font-mono);
+	font-size: 12px;
+	line-height: 22px;
+	text-align: center;
+	user-select: none;
+}
+.figure-zoom-viewport {
+	min-width: 0;
+	min-height: 0;
+	overflow: auto;
+	padding: 24px;
+	background: var(--zeta-alias-bg);
+	-webkit-overflow-scrolling: touch;
+}
+.figure-zoom-canvas {
+	padding: 12px;
+	border: 1px solid var(--zeta-alias-border);
+	border-radius: 7px;
+	background: var(--zeta-alias-bg-panel);
+	margin: 0 auto;
+	transition: width 0.15s ease;
+}
+.figure-zoom-canvas svg {
+	display: block;
+	width: 100% !important;
+	height: auto;
+	max-width: none !important;
+}
+
+@media (max-width: 480px) {
+	.figure-zoom-toolbar {
+		padding-inline: 8px;
+	}
+
+	.figure-zoom-title {
+		font-size: 10px;
+	}
+
+	.figure-zoom-viewport {
+		padding: 12px;
+	}
+}
+
+/* File viewer toolbar */
+.file-viewer-toolbar {
+	min-width: 0;
+	min-height: 35px;
+}
+
+.file-viewer-path {
+	flex: 1 1 auto;
+	min-width: 48px;
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+}
+
+.file-viewer-meta {
+	flex: 0 1 auto;
+	min-width: 0;
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+}
+
+.file-viewer-live-indicator {
+	width: 7px;
+	height: 7px;
+	border-radius: 50%;
+	flex: 0 0 7px;
+}
+
+.file-viewer-controls {
+	display: flex;
+	align-items: center;
+	gap: 6px;
+	flex-shrink: 0;
+}
+
+.file-viewer-actions {
+	display: flex;
+	align-items: center;
+	height: 24px;
+	gap: 4px;
+	flex-shrink: 0;
+	order: -1;
+}
+
+.file-viewer-mode-switch {
+	display: flex;
+	height: 24px;
+	overflow: hidden;
+	border: 1px solid var(--zeta-alias-border);
+	border-radius: 5px;
+}
+
+.file-viewer-mode-button {
+	height: 22px;
+	padding: 0 8px;
+	border: 0;
+	border-left: 1px solid var(--zeta-alias-border);
+	font: inherit;
+	font-size: 11px;
+	font-weight: 500;
+	letter-spacing: 0;
+	cursor: pointer;
+	white-space: nowrap;
+}
+
+.file-viewer-mode-button:first-child {
+	border-left: 0;
+}
+
+.file-viewer-mode-button:hover {
+	filter: brightness(1.08);
+}
+
+.file-viewer-icon-button {
+	display: inline-flex;
+	align-items: center;
+	justify-content: center;
+	width: 24px;
+	height: 24px;
+	padding: 0;
+	box-sizing: border-box;
+	flex: 0 0 24px;
+	border: 1px solid var(--zeta-alias-border);
+	border-radius: 5px;
+	background: transparent;
+	color: var(--zeta-alias-text-muted);
+	cursor: pointer;
+	text-decoration: none;
+}
+
+.file-viewer-icon-button:hover {
+	background: var(--zeta-alias-bg-hover) !important;
+	color: var(--zeta-alias-text);
+}
+
+.file-viewer-icon-button:disabled {
+	color: var(--zeta-alias-text-dim);
+	cursor: not-allowed;
+	opacity: 0.55;
+}
+
+.file-viewer-icon-button:disabled:hover {
+	background: transparent !important;
+	color: var(--zeta-alias-text-dim);
+}
+
+.file-viewer-mode-button:focus-visible,
+.file-viewer-icon-button:focus-visible {
+	outline: 2px solid var(--zeta-alias-accent);
+	outline-offset: -2px;
+}
+
+.directory-picker-path:focus-visible {
+	border-color: var(--zeta-alias-accent) !important;
+	box-shadow: 0 0 0 3px color-mix(in srgb, var(--zeta-alias-accent) 18%, transparent);
+}
+
+@media (max-width: 640px) {
+	.file-viewer-meta {
+		display: none;
+	}
+}
+
+@media (max-width: 380px) {
+	.file-viewer-toolbar {
+		gap: 6px !important;
+		padding-inline: 8px !important;
+	}
+
+	.file-viewer-mode-button {
+		padding-inline: 6px;
+	}
+}
+
+/* File viewer markdown preview — larger headings */
+.markdown-file-preview h1 {
+	font-size: 1.8em;
+}
+.markdown-file-preview h2 {
+	font-size: 1.4em;
+}
+.markdown-file-preview h3 {
+	font-size: 1.15em;
+}
+.markdown-file-preview p {
+	margin: 0 0 12px;
+}
+.markdown-file-preview pre {
+	background: var(--zeta-alias-bg-panel);
+	border: 1px solid var(--zeta-alias-border);
+	border-radius: 6px;
+	padding: 12px 16px;
+	overflow-x: auto;
+	font-family: var(--font-mono);
+	font-size: 13px;
+	margin: 12px 0;
+}
+.markdown-file-preview code {
+	font-family: var(--font-mono);
+	font-size: 0.9em;
+	background: var(--zeta-alias-bg-panel);
+	padding: 1px 5px;
+	border-radius: 3px;
+}
+.markdown-file-preview pre code {
+	background: none;
+	padding: 0;
+}
+
+/* syntax highlighter line numbers */
+.markdown-body span.linenumber,
+span.linenumber {
+	color: var(--zeta-alias-text-dim) !important;
+	font-style: normal !important;
+}
+
+@keyframes drop-zone-in {
+	from {
+		opacity: 0;
+		transform: scale(0.97);
+	}
+	to {
+		opacity: 1;
+		transform: scale(1);
+	}
+}
+
+@keyframes drop-icon-float {
+	0%,
+	100% {
+		transform: translateY(0px);
+	}
+	50% {
+		transform: translateY(-6px);
+	}
+}
+
+@keyframes drop-ring-pulse {
+	0%,
+	100% {
+		opacity: 0.5;
+		transform: scale(1);
+	}
+	50% {
+		opacity: 1;
+		transform: scale(1.06);
+	}
+}
+
+@keyframes drop-ripple {
+	0% {
+		transform: scale(0);
+		opacity: 0.6;
+	}
+	100% {
+		transform: scale(1);
+		opacity: 0;
+	}
+}
+
+@keyframes blink {
+	0%,
+	100% {
+		opacity: 1;
+	}
+	50% {
+		opacity: 0.3;
+	}
+}
+
+@keyframes spin {
+	from {
+		transform: rotate(0deg);
+	}
+	to {
+		transform: rotate(360deg);
+	}
+}
+
+/* Rainbow shimmer for magic keywords (ultrathink / orchestrate / workflowz).
+   Period matches the CLI's SHIMMER_PERIOD_MS (1800). */
+@keyframes sf-rainbow-hue {
+	to {
+		filter: hue-rotate(360deg);
+	}
+}
+.sf-rainbow-flicker {
+	animation: sf-rainbow-hue 1.8s linear infinite;
+}
+
+@keyframes pulse {
+	0%,
+	100% {
+		opacity: 1;
+	}
+	50% {
+		opacity: 0.5;
+	}
+}
+
+@keyframes notice-shelf-in {
+	from {
+		opacity: 0;
+		height: 0;
+		max-height: 0;
+		min-height: 0;
+		margin-bottom: 0;
+		transform: translateY(-6px) scale(0.995);
+	}
+	to {
+		opacity: 1;
+		height: 60px;
+		max-height: 60px;
+		min-height: 60px;
+		transform: translateY(0) scale(1);
+	}
+}
+
+@keyframes notice-shelf-out {
+	from {
+		opacity: 1;
+		height: 60px;
+		max-height: 60px;
+		min-height: 60px;
+		transform: translateY(0) scale(1);
+	}
+	to {
+		opacity: 0;
+		height: 0;
+		max-height: 0;
+		min-height: 0;
+		margin-bottom: 0;
+		transform: translateY(-5px) scale(0.995);
+	}
+}
+
+@media (prefers-reduced-motion: reduce) {
+	.notice-shelf-item {
+		animation-duration: 0.001ms !important;
+	}
+}
+
+@keyframes saved-pop {
+	0% {
+		transform: scale(1);
+		box-shadow: 0 0 0 0 color-mix(in srgb, var(--zeta-alias-status-success) 55%, transparent);
+	}
+	40% {
+		transform: scale(1.08);
+		box-shadow: 0 0 0 6px color-mix(in srgb, var(--zeta-alias-status-success) 25%, transparent);
+	}
+	100% {
+		transform: scale(1);
+		box-shadow: 0 0 0 0 color-mix(in srgb, var(--zeta-alias-status-success) 0%, transparent);
+	}
+}
+
+@keyframes saved-check-draw {
+	from {
+		stroke-dashoffset: 18;
+		opacity: 0;
+	}
+	to {
+		stroke-dashoffset: 0;
+		opacity: 1;
+	}
+}
+
+/* Desktop sidebar: animate width */
+@media (min-width: 641px) {
+	.sidebar-overlay-backdrop {
+		display: none !important;
+	}
+	.sidebar-container {
+		position: relative;
+		overflow: hidden;
+		transition:
+			width 0.2s ease,
+			min-width 0.2s ease;
+	}
+	.sidebar-container.sidebar-open {
+		width: var(--sidebar-width, 260px);
+		min-width: var(--sidebar-width, 260px);
+	}
+	.sidebar-container.sidebar-closed {
+		width: 0;
+		min-width: 0;
+		border-right: none !important;
+	}
+	/* keep inner content at fixed width so it doesn't reflow during animation */
+	.sidebar-container > * {
+		width: var(--sidebar-width, 260px);
+		min-width: var(--sidebar-width, 260px);
+	}
+	.sidebar-container.sidebar-resizing,
+	.sidebar-container.sidebar-resizing > * {
+		transition: none !important;
+	}
+}
+
+/* Wide desktop file panel: participate in the split layout. */
+@media (min-width: 960px) {
+	.right-panel-container {
+		overflow: hidden;
+		transition:
+			width 0.2s ease,
+			min-width 0.2s ease;
+		flex-shrink: 0;
+	}
+	.right-panel-container.right-panel-open {
+		width: var(--right-panel-width, clamp(360px, 42vw, 640px));
+		min-width: 300px;
+	}
+	.right-panel-container.right-panel-closed {
+		width: 0;
+		min-width: 0;
+		border-left: none !important;
+	}
+	/* keep inner content at fixed width so it doesn't reflow during animation */
+	.right-panel-container > * {
+		width: var(--right-panel-width, clamp(360px, 42vw, 640px));
+		min-width: 300px;
+	}
+	.right-panel-container.right-panel-resizing,
+	.right-panel-container.right-panel-resizing > * {
+		transition: none !important;
+	}
+}
+
+/* Compact desktop file panel: overlay the chat instead of collapsing it. */
+@media (min-width: 641px) and (max-width: 959px) {
+	.right-panel-container {
+		overflow: hidden;
+		transition:
+			width 0.2s ease,
+			min-width 0.2s ease;
+		flex-shrink: 0;
+	}
+	.right-panel-container.right-panel-open {
+		width: var(--right-panel-width, clamp(360px, 42vw, 640px));
+		min-width: 300px;
+	}
+	.right-panel-container.right-panel-closed {
+		width: 0;
+		min-width: 0;
+		border-left: none !important;
+	}
+	.right-panel-container > * {
+		width: var(--right-panel-width, clamp(360px, 42vw, 640px));
+		min-width: 300px;
+	}
+	.right-panel-container.right-panel-resizing,
+	.right-panel-container.right-panel-resizing > * {
+		transition: none !important;
+	}
+}
+
+/* Mobile sidebar: slide in/out as overlay */
+@media (max-width: 640px) {
+	.chat-stats-center {
+		display: none !important;
+	}
+	.sidebar-container {
+		position: fixed !important;
+		top: 0;
+		left: env(safe-area-inset-left);
+		bottom: 0;
+		width: 280px;
+		max-width: 85vw;
+		height: var(--app-viewport-height, 100dvh);
+		transition:
+			transform 0.25s ease,
+			box-shadow 0.25s ease;
+	}
+	.sidebar-container.sidebar-open {
+		transform: translateX(0);
+		box-shadow: 4px 0 20px color-mix(in srgb, var(--zeta-alias-neutral-1000) 15%, transparent);
+	}
+	.sidebar-container.sidebar-closed {
+		transform: translateX(calc(-100% - env(safe-area-inset-left)));
+		box-shadow: none;
+	}
+
+	.right-panel-container {
+		position: fixed;
+		inset: 0 env(safe-area-inset-right) 0 env(safe-area-inset-left);
+		height: var(--app-viewport-height, 100dvh);
+		z-index: 250;
+		overflow: hidden;
+		transition: transform 0.2s ease;
+	}
+	.right-panel-container.right-panel-open {
+		width: auto;
+		min-width: 0;
+	}
+	.right-panel-container.right-panel-closed {
+		width: 0 !important;
+		min-width: 0 !important;
+		border-left: none !important;
+		display: none !important;
+	}
+	.right-panel-container > * {
+		width: 100%;
+		min-width: 0;
+	}
+	.panel-resize-handle,
+	.right-panel-overlay-backdrop {
+		display: none;
+	}
+
+	.directory-picker-back,
+	.directory-picker-entry,
+	.directory-picker-action {
+		min-height: 44px !important;
+	}
+	.directory-picker-back {
+		min-width: 44px !important;
+	}
+	.directory-picker-footer {
+		flex-wrap: wrap;
+		padding-bottom: max(10px, env(safe-area-inset-bottom)) !important;
+	}
+	textarea,
+	input,
+	select {
+		font-size: 16px !important;
+	}
+}
+
+/* Sidebar bottom icon bar — class-driven hover/pressed states (A1) */
+.sidebar-icon-btn {
+	transition:
+		background 0.12s,
+		color 0.12s,
+		transform 0.05s;
+}
+.sidebar-icon-btn:hover:not(:disabled) {
+	background: var(--zeta-alias-bg-hover);
+	color: var(--zeta-alias-text);
+}
+.sidebar-icon-btn:active:not(:disabled) {
+	background: var(--zeta-alias-bg-selected);
+	color: var(--zeta-alias-accent);
+	transform: scale(0.96);
+}

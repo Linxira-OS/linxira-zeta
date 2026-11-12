@@ -1,0 +1,4 @@
+{
+  "note": "Colour-literal ceilings for files still mid-migration, enforced by check-style-literals.mjs: any literal in a file absent here, and any count above its ceiling, fails the guard. Empty by design — every non-allow-listed file under web-ui is literal-free as of 2026-10-13. Adding an entry means accepting debt: state the owning branch/PR in the same commit, and tighten it again with `node scripts/check-style-literals.mjs --update-baseline` once migrated.",
+  "files": {}
+}
