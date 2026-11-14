@@ -113,9 +113,9 @@ export class StudioHttp {
 		await response.json().catch(() => null);
 	}
 
-	async bootstrap<T = unknown>(): Promise<T> {
+	async bootstrap<T = unknown>(contextId?: string): Promise<T> {
 		const response = await fetch(`${this.base}/api/v1/bootstrap`, {
-			headers: this.#headers(),
+			headers: this.#headers(false, contextId),
 			signal: AbortSignal.timeout(15_000),
 		});
 		this.#remember(response);
@@ -137,12 +137,22 @@ export class StudioHttp {
 		return (await response.json()) as T;
 	}
 
-	async query<T = unknown>(request: unknown): Promise<T> {
-		return this.#withSession(() => this.#studio<T>("/api/v1/query", request, false));
+	async openContext(scope: { workspaceId: string; sessionId?: string }): Promise<string> {
+		const result = await this.#studio<{ contextId: string }>("/api/v1/context/open", scope, true);
+		if (typeof result.contextId !== "string" || !result.contextId) throw new Error("Invalid Studio context response");
+		return result.contextId;
 	}
 
-	async command<T = unknown>(request: unknown): Promise<T> {
-		return this.#withSession(() => this.#studio<T>("/api/v1/command", request, true));
+	async closeContext(contextId: string): Promise<void> {
+		await this.#studio("/api/v1/context/close", {}, true, contextId);
+	}
+
+	async query<T = unknown>(request: unknown, contextId?: string): Promise<T> {
+		return contextId ? this.#studio<T>("/api/v1/query", request, false, contextId) : this.#withSession(() => this.#studio<T>("/api/v1/query", request, false));
+	}
+
+	async command<T = unknown>(request: unknown, contextId?: string): Promise<T> {
+		return contextId ? this.#studio<T>("/api/v1/command", request, true, contextId) : this.#withSession(() => this.#studio<T>("/api/v1/command", request, true));
 	}
 
 	/**
@@ -161,10 +171,10 @@ export class StudioHttp {
 		}
 	}
 
-	async #studio<T>(path: string, body: unknown, mutate: boolean): Promise<T> {
+	async #studio<T>(path: string, body: unknown, mutate: boolean, contextId?: string): Promise<T> {
 		const response = await fetch(`${this.base}${path}`, {
 			method: "POST",
-			headers: this.#headers(mutate),
+			headers: this.#headers(mutate, contextId),
 			body: JSON.stringify(body),
 			signal: AbortSignal.timeout(30_000),
 		});
@@ -176,9 +186,10 @@ export class StudioHttp {
 		return (await response.json()) as T;
 	}
 
-	#headers(mutate = false): Record<string, string> {
+	#headers(mutate = false, contextId?: string): Record<string, string> {
 		return {
 			accept: "application/json",
+			...(contextId ? { "X-Studio-Context": contextId } : {}),
 			...(this.#cookie ? { cookie: this.#cookie } : {}),
 			...(mutate && this.#csrf ? { [STUDIO_CSRF_HEADER]: this.#csrf } : {}),
 		};
@@ -189,8 +200,8 @@ export class StudioHttp {
 		this.#csrf = response.headers.get(STUDIO_CSRF_HEADER) ?? this.#csrf;
 	}
 
-	events(): StudioEventSocket {
-		return new StudioEventSocket(`${this.base.replace(/^http/, "ws")}/api/v1/events`, this.#cookie);
+	events(contextId?: string): StudioEventSocket {
+		return new StudioEventSocket(`${this.base.replace(/^http/, "ws")}/api/v1/events${contextId ? `?contextId=${encodeURIComponent(contextId)}` : ""}`, this.#cookie);
 	}
 }
 
