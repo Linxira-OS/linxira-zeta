@@ -790,8 +790,8 @@ export class RelayBridge {
 	// ---- extension self-update ------------------------------------------------
 
 	/**
-	 * The older zetacode version this extension runs, when the relay may replace it: the extension reloads on request,
-	 * its script carries a zetacode version older than this relay's, its socket named its Chrome id, and the relay has
+	 * The older Zeta version this extension runs, when the relay may replace it: the extension reloads on request,
+	 * its script carries a Zeta version older than this relay's, its socket named its Chrome id, and the relay has
 	 * not already reloaded it from that version (a reload that brings the same version back must not loop).
 	 */
 	#outdatedReloadable(inst: ExtInstance): string | null {
