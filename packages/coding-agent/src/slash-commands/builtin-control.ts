@@ -10,11 +10,20 @@ import type { SlashCommandSpec } from "./types";
 import { M } from "../i18n";
 import { agentPauseGate } from "@linxiraos/pi-agent-core";
 import { signal } from "@linxiraos/pi-tui";
+import type { Settings } from "../config/settings";
+import { cfgTuiSidebar } from "../modes/settings";
 import type { InteractiveModeContext } from "../modes/types";
 import { formatCoarseDuration } from "../modes/view-model/chrome/format";
 import type { PauseWorkStatus } from "../modes/view-model/overlays/pause-screen";
 import { presentFullscreen } from "../ui/apps/fullscreen";
 import { PAUSE_SHEET, PauseScreen } from "../ui/overlays/panels/pause-screen";
+
+/** Flip `tui.sidebar`, persisting the choice to the global config layer; returns the new value. */
+export function toggleSidebarSetting(settings: Settings): boolean {
+	const next = !cfgTuiSidebar.get(settings);
+	settings.writeValue(cfgTuiSidebar, next, "global");
+	return next;
+}
 
 /** Advisors with review work they can still run (not parked, yielded, or quota-paused). */
 function advisorUnsettledCount(session: AgentSessionHandle): number {
@@ -173,6 +182,17 @@ export const BUILTIN_CONTROL_SLASH_COMMANDS: ReadonlyArray<SlashCommandSpec> = [
 			clearApprovalGrants(runtime.settings.getAgentDir());
 			await runtime.output("Remembered approvals forgotten; the next read or write asks again.");
 			return commandConsumed();
+		},
+	},
+	{
+		name: "sidebar",
+		icon: "gauge",
+		description: () => M.cmdSidebar,
+		getTuiAutocompleteDescription: runtime =>
+			cfgTuiSidebar.get(runtime.ctx.settings) ? M.acSidebarOn : M.acSidebarOff,
+		handleTui: (_command, runtime) => {
+			clearSubmittedText(runtime);
+			toggleSidebarSetting(runtime.ctx.settings);
 		},
 	},
 	{

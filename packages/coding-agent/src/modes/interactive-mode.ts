@@ -337,6 +337,7 @@ import {
 	cfgTuiRenderEmbeds,
 	cfgTuiRenderSvg,
 	cfgTuiResizeScrollback,
+	cfgTuiSidebar,
 	cfgTuiTextSizing,
 	cfgTuiTight,
 	cfgTuiTitleSpinner,
@@ -435,6 +436,7 @@ import type { ExecRun } from "../ui/transcript/exec-run";
 import { applyFileLinkSetting } from "../utils/file-links";
 import { openPath } from "../utils/open";
 import { AppFrame } from "./interactive/frame";
+import { SidebarComponent } from "./components/sidebar";
 import { SessionStatusLine } from "./interactive/status-line";
 import type { MessageFaceEnv } from "./interactive/messages";
 import { type DisplayFlags, TranscriptPresenter } from "./interactive/transcript";
@@ -458,6 +460,7 @@ const cfgLiveUiSettings = combine({
 	"tui.maxInlineImages": cfgTuiMaxInlineImages,
 	"tui.resizeScrollback": cfgTuiResizeScrollback,
 	"tui.imeSafeCursor": cfgTuiImeSafeCursor,
+	"tui.sidebar": cfgTuiSidebar,
 	autocompleteMaxVisible: cfgAutocompleteMaxVisible,
 	"spelling.typoDetection": cfgSpellingTypoDetection,
 	"spelling.autocomplete": cfgSpellingAutocomplete,
@@ -1655,6 +1658,21 @@ export class InteractiveMode implements InteractiveModeContext {
 		this.collabController = new CollabController(this);
 		this.session.setPromptDropped?.(prompt => this.restoreDroppedPrompt(prompt));
 		this.#observerRegistry = new SessionObserverRegistry();
+		// The right rail: session todos, detached subagents and the live MCP
+		// health sets this mode already owns. Git stays unwired here: no cached
+		// SidebarGitSource exists at HEAD, and the rail must not start polling.
+		this.#frame.setSidebar(
+			new SidebarComponent({
+				session: this.session,
+				subagents: () => this.#observerRegistry.getSessions(),
+				mcp: {
+					pending: this.#mcpPendingServers,
+					connected: this.#mcpConnectedServers,
+					failed: this.#mcpFailedServers,
+				},
+			}),
+		);
+		this.#frame.setSidebarEnabled(cfgTuiSidebar.get(this.settings));
 		// The composer hint follows the ask above, running agents and the conversation's start.
 		this.#effect(() => this.composer.setPlaceholder(this.#composerHint()));
 		this.#effect(() => this.composer.setNativePlaceholder(this.#nativeComposerPlaceholder()));
@@ -1977,6 +1995,7 @@ export class InteractiveMode implements InteractiveModeContext {
 			connectedServers: this.#orderedMcpStatusServers(this.#mcpConnectedServers),
 			failedServers: this.#orderedMcpStatusFailures(),
 		});
+		this.#frame.refreshSidebar();
 		// Progress of every server connecting or failing: a toast per change
 		// is noise on a native terminal (Tern), so it stays in the ANSI transcript.
 		// Keyed so the line updates in place across notices shown meanwhile.
@@ -3530,6 +3549,7 @@ export class InteractiveMode implements InteractiveModeContext {
 		let rebuildChat = false;
 		let resetDisplay = false;
 
+		if (any("tui.sidebar")) this.#frame.setSidebarEnabled(next["tui.sidebar"]);
 		if (any("showHardwareCursor"))
 			this.composer.setCaret(cfgShowHardwareCursor.get(this.settings) ? "terminal" : "drawn");
 		if (any("autocompleteMaxVisible"))
@@ -4178,6 +4198,7 @@ export class InteractiveMode implements InteractiveModeContext {
 		});
 		// Collapsed transcript todo cards light the pending tasks the running subagents work on.
 		setActiveTodoDescriptions(descriptions);
+		this.#frame.refreshSidebar();
 	}
 
 	async #loadTodoList(source: AgentViewSession = this.session): Promise<void> {
@@ -4240,6 +4261,7 @@ export class InteractiveMode implements InteractiveModeContext {
 			hud.livePreview.set(cfgDisplaySubagentLivePreview.get(settings) && !agentPauseGate.paused);
 			hud.hubKey.set(actionKey("app.agents.hub", this.keybindings) || undefined);
 		});
+		this.#frame.refreshSidebar();
 	}
 
 	#vibeParentSession(): VibeParentSession {
