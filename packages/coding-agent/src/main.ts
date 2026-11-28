@@ -2623,7 +2623,16 @@ export async function runRootCommand(
 		const sdk = await import("./sdk");
 		const createAgentSessionImpl = deps.createAgentSession ?? sdk.createAgentSession;
 		const createSession = async (options: CreateAgentSessionOptions): Promise<CreateAgentSessionResult> => {
-			const result = await logger.time("createAgentSession", createAgentSessionImpl, options);
+			// Interactive startup must hand the first frame to the composer quickly.
+			// A cold-cache provider catalog fetch is useful but not worth blocking
+			// slash/Enter for ten seconds: cap it and let the refresh finish behind
+			// the live session.
+			const result = await logger.time("createAgentSession", createAgentSessionImpl, {
+				...options,
+				...(isInteractive && options.startupDiscoveryTimeoutMs === undefined
+					? { startupDiscoveryTimeoutMs: 1500 }
+					: {}),
+			});
 			// Kick off background model discovery only after createAgentSession finishes its parallel
 			// discovery arms; running these concurrently contends for the event loop and stretches
 			// every parallel arm by ~30ms. Interactive startup defers it further, behind the first
