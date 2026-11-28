@@ -43,27 +43,6 @@ const UpgradeOnboardingModal_v0_13_1_Content = () => {
 
             <div className="flex w-full items-start gap-4">
                 <div className="flex-shrink-0">
-                    <i className="text-[24px] text-accent fa-solid fa-sparkles"></i>
-                </div>
-                <div className="flex flex-col items-start gap-2 flex-1">
-                    <div className="text-foreground text-base font-semibold leading-[18px]">
-                        {t("upgrade.common.aiTitle")}
-                    </div>
-                    <div className="text-secondary leading-5">
-                        <ul className="list-disc list-outside space-y-1 pl-5">
-                            <li>
-                                <strong>{t("upgrade.v0131.visualTitle")}</strong> - {t("upgrade.v0131.visualDesc")}
-                            </li>
-                            <li>
-                                <strong>{t("upgrade.v0131.byokTitle")}</strong> - {t("upgrade.v0131.byokDesc")}
-                            </li>
-                        </ul>
-                    </div>
-                </div>
-            </div>
-
-            <div className="flex w-full items-start gap-4">
-                <div className="flex-shrink-0">
                     <i className="text-[24px] text-accent fa-solid fa-terminal"></i>
                 </div>
                 <div className="flex flex-col items-start gap-2 flex-1">

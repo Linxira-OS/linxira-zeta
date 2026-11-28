@@ -16,6 +16,13 @@ import { ElectronWshClient } from "./emain-wsh";
 
 export let updater: Updater;
 
+/**
+ * Zeta Terminal has no release channel yet. Keep the upstream electron-updater
+ * fully unreachable so no normal user can fetch a waveterm release by turning a
+ * setting on.
+ */
+const ZETA_UPDATER_DISABLED = true;
+
 function getUpdateChannel(settings: SettingsType): string {
     const updaterConfigPath = path.join(process.resourcesPath!, "app-update.yml");
     const updaterConfig = YAML.parse(readFileSync(updaterConfigPath, { encoding: "utf8" }).toString());
@@ -211,7 +218,7 @@ export class Updater {
 }
 
 export function getResolvedUpdateChannel(): string {
-    return isDev() ? "dev" : (autoUpdater.channel ?? "latest");
+    return ZETA_UPDATER_DISABLED ? "disabled" : isDev() ? "dev" : (autoUpdater.channel ?? "latest");
 }
 
 ipcMain.on("install-app-update", () => fireAndForget(updater?.promptToInstallUpdate.bind(updater)));
@@ -228,6 +235,10 @@ let autoUpdateLock = false;
  * Configures the auto-updater based on the user's preference
  */
 export async function configureAutoUpdater() {
+    if (ZETA_UPDATER_DISABLED) {
+        console.log("auto-updater disabled for Zeta Terminal");
+        return;
+    }
     if (isDev()) {
         console.log("skipping auto-updater in dev mode");
         return;
