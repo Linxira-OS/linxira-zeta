@@ -80,7 +80,7 @@
 				{
 					"section": "linxira",
 					"server": "https://linxira-os.github.io/linxira-packages/$arch",
-					"note": "Main system repository. Does not contain linxira-zeta (verified from the x86_64 index); the desktop package is only in linxira-zeta."
+					"note": "Main system repository. Does not contain linxira-zeta (verified from the x86_64 index); Zeta packages are only in linxira-zeta."
 				}
 			]
 		},
@@ -147,40 +147,49 @@
 			"name": "linxira-zeta",
 			"repository": "binary-packages",
 			"section": "linxira-zeta",
-			"version": "1.5.0-1",
-			"filename": "linxira-zeta-1.5.0-1-x86_64.pkg.tar.zst",
-			"size": 353927734,
-			"sha256": "a64fba61bf9ce60a495ddb84414ef42a4b2bae76f134ca90a92a74c52a2308d7",
-			"sourceAsset": "zeta-desktop-1.5.0-linux-x64.tar.gz",
-			"provides": [],
-			"replaces": ["linxira-zetawork"],
-			"conflicts": ["linxira-zetawork"],
-			"installs": [
-				"opt/linxira-zeta/",
-				"usr/bin/zeta-desktop",
-				"usr/share/applications/linxira-zeta.desktop",
-				"usr/share/icons/hicolor/512x512/apps/linxira-zeta.png"
-			],
-			"status": "current"
+			"version": "1.5.15-1",
+			"filename": "linxira-zeta-1.5.15-1-any.pkg.tar.zst",
+			"size": 2731,
+			"sha256": "5752efa6f150685cd3d17053792615dabf311737a415ccde81dd89af5feddd53",
+			"arch": "any",
+			"kind": "suite meta package",
+			"depends": ["linxira-zeta-c-bin>=1.5.15", "linxira-zeta-ide>=1.5.15"],
+			"optdepends": ["linxira-zeta-terminal: Zeta Terminal (AppImage/pacman)"],
+			"provides": ["zeta-suite"],
+			"replaces": ["linxira-zetawork", "zetabin", "linxira-zeta-desktop-bin", "linxira-zeta-editor"],
+			"conflicts": ["linxira-zetawork", "zetabin", "linxira-zeta-desktop-bin", "linxira-zeta-editor"],
+			"installs": [],
+			"status": "current",
+			"role": "dependency-only suite entry point: installs no files, pins linxira-zeta-c-bin and linxira-zeta-ide, and replaces the retired desktop/workbench names"
 		},
 		{
 			"ecosystem": "pacman",
 			"name": "linxira-zeta-c-bin",
 			"repository": "binary-packages",
 			"section": "linxira-zeta",
-			"version": "1.5.0-2",
+			"version": "1.5.16-2",
+			"filename": "linxira-zeta-c-bin-1.5.16-2-x86_64.pkg.tar.zst",
+			"size": 188765049,
+			"sha256": "8dd932e013aa50032e07f2b10cda81bdddff2549bc861c8bbe978cf4fffa4c18",
 			"provides": ["zetacode"],
 			"conflicts": ["zetacode-bin"],
-			"status": "current"
+			"installs": ["usr/bin/zetacode"],
+			"status": "current",
+			"role": "coding-agent CLI binary pinned by the suite meta package"
 		},
 		{
 			"ecosystem": "pacman",
 			"name": "linxira-zeta-ide",
 			"repository": "binary-packages",
 			"section": "linxira-zeta",
-			"version": "1.5.0-2",
+			"version": "1.5.16-1",
+			"filename": "linxira-zeta-ide-1.5.16-1-x86_64.pkg.tar.zst",
+			"size": 18700642,
+			"sha256": "3968df72d4f00161d5c5fa8efa448e2499ca21986b7be388d464e8a0ad70ad49",
 			"provides": ["zetaide"],
-			"status": "current"
+			"installs": ["usr/bin/zetaide"],
+			"status": "current",
+			"role": "terminal IDE binary pinned by the suite meta package"
 		},
 		{
 			"ecosystem": "pacman",
@@ -188,8 +197,8 @@
 			"repository": "binary-packages",
 			"section": "linxira-zeta",
 			"version": "1.4.10-1",
-			"status": "legacy",
-			"role": "zetawork-era desktop (TUI + GUI) under the same package name; replaced in place by 1.5.x",
+			"status": "historical",
+			"role": "retired zetawork-era desktop (TUI + GUI) under the same package name; its desktop payload is removed by the in-place upgrade to the dependency-only suite meta package (ADR-0100)",
 			"provides": ["zetawork", "linxira-zeta"],
 			"installs": [
 				"usr/bin/zetawork",
@@ -307,7 +316,7 @@
 				"requiresReplace": false,
 				"procedure": "pacman -Syu (with the linxira-zeta section configured) or pacman -U <linxira-zeta-1.5.x pkg>",
 				"verified": true,
-				"verificationNote": "2026-11-10: scripts/packaging/verify-linux-upgrade.sh installed the published linxira-zeta-1.4.10-1 into a clean pacman root and upgraded it to the published 1.5.0-1 (sha256 a64fba61...). Version 1.5.0-1, old /usr/bin/zetawork and /usr/lib/zetawork removed, new /opt layout present, bundled kernel reported 1.5.0, ~/.zeta byte-identical. The verify_linux_upgrade CI job repeats it."
+				"verificationNote": "2026-11-10: scripts/packaging/verify-linux-upgrade.sh installed the published linxira-zeta-1.4.10-1 into a clean pacman root and upgraded it to the published 1.5.0-1 (sha256 a64fba61...). Version 1.5.0-1, old /usr/bin/zetawork and /usr/lib/zetawork removed, ~/.zeta byte-identical. Since the 2026-11-26 desktop retirement (ADR-0100), linxira-zeta is a dependency-only suite meta package that installs no files and pins linxira-zeta-c-bin and linxira-zeta-ide; the verify_linux_upgrade CI job now asserts that current contract."
 			},
 			{
 				"platform": "linux-pacman",
@@ -435,16 +444,16 @@
 				"ciJob": "verify_linux_upgrade",
 				"runsOn": "archlinux:base container, disposable pacman roots",
 				"covers": [
-					"linxira-zeta 1.4.10-1 (published) -> 1.5.0-1 (published) in place",
-					"linxira-zeta 1.5.0-1 (rebuilt from the published upstream 1.5.0 archive) -> published 1.5.1-1 in place",
+					"linxira-zeta 1.4.10-1 (published, zetawork-era desktop) -> the current dependency-only suite meta package in place",
 					"installed version equals the target package version",
-					"old zetawork file set removed; new /opt layout present",
-					"bundled kernel starts and reports the target version",
+					"old zetawork file set removed; the suite package itself owns no files",
+					"suite .PKGINFO declares replaces/conflict linxira-zetawork and depend on linxira-zeta-c-bin and linxira-zeta-ide",
+					"supplied component packages provide zetacode/zetaide and carry non-empty /usr/bin payloads",
 					"~/.zeta byte-identical across the upgrade",
 					"linxira-zetawork replaced through the published Replaces/Conflicts"
 				],
 				"notCovered": [
-					"Electron window start under a display server (the bundled kernel is what the script executes)",
+					"installing the component dependency closure (the meta package installs no files; each component is verified from its own .PKGINFO and payload)",
 					"deb/dpkg transaction",
 					"Windows installer replacement"
 				]
@@ -472,14 +481,14 @@
 			{
 				"id": "new-package-drops-zetawork-provides",
 				"status": "verified",
-				"statement": "linxira-zeta 1.5.x no longer Provides zetawork and installs /opt/linxira-zeta + /usr/bin/zeta-desktop instead of /usr/bin/zetawork.",
-				"evidence": "Current PKGBUILD package() and the published repo DB entry (no %PROVIDES%)."
+				"statement": "linxira-zeta no longer Provides zetawork; the current package is a dependency-only suite meta package that installs no files and pins linxira-zeta-c-bin and linxira-zeta-ide.",
+				"evidence": "Linxira-OS/packages packages/linxira-zeta/PKGBUILD: arch=('any'), depends=('linxira-zeta-c-bin>=1.5.15' 'linxira-zeta-ide>=1.5.15'), empty package(); published linxira-zeta-1.5.15-1-any.pkg.tar.zst .PKGINFO: size = 0, depend = linxira-zeta-c-bin>=1.5.15, depend = linxira-zeta-ide>=1.5.15, replaces/conflict linxira-zetawork; tar payload is .PKGINFO/.BUILDINFO/.MTREE only."
 			},
 			{
 				"id": "same-pkgname-in-place",
 				"status": "verified",
 				"statement": "An existing linxira-zeta 1.4.x/1.5.0 install upgrades in place to 1.5.1 via pacman without uninstall.",
-				"evidence": "2026-11-10, Linxira OS (Arch) pacman in disposable roots: published 1.4.10-1 -> published 1.5.0-1, then published 1.5.1-1 (sha256 d173cda5...) over a 1.5.0-1 package rebuilt from the published upstream 1.5.0 archive (the rolling cleanup removed the published 1.5.0-1). Final version 1.5.1-1; /usr/bin/zetawork and /usr/lib/zetawork gone; /opt/linxira-zeta + /usr/bin/zeta-desktop present; bundled kernel printed zetacode/1.5.1; ~/.zeta byte-identical. Reproduce with scripts/packaging/verify-linux-upgrade.sh."
+				"evidence": "2026-11-10, Linxira OS (Arch) pacman in disposable roots: published 1.4.10-1 -> published 1.5.0-1, then published 1.5.1-1 (sha256 d173cda5...) over a 1.5.0-1 package rebuilt from the published upstream 1.5.0 archive (the rolling cleanup removed the published 1.5.0-1). That run used the then-current desktop payload: final version 1.5.1-1; /usr/bin/zetawork and /usr/lib/zetawork gone; /opt/linxira-zeta + /usr/bin/zeta-desktop present; bundled kernel printed zetacode/1.5.1; ~/.zeta byte-identical. After the 2026-11-26 desktop retirement (ADR-0100) the same-name upgrade installs the dependency-only suite meta package; scripts/packaging/verify-linux-upgrade.sh now reproduces that current contract instead of the retired desktop payload."
 			},
 			{
 				"id": "zetawork-replace-transaction",
