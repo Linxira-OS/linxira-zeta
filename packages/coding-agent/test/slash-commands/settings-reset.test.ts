@@ -45,16 +45,16 @@ function createRuntime() {
 
 describe("registry-driven settings reset", () => {
 	it("restores a single setting to its schema default across the persisted layer", () => {
-		expect(cfgTuiSidebar.get(settings)).toBe(false);
-		cfgTuiSidebar.set(settings, true);
+		expect(cfgTuiSidebar.get(settings)).toBe(true);
+		cfgTuiSidebar.set(settings, false);
 		expect(cfgTuiSidebar.isConfigured(settings)).toBe(true);
 
 		cfgTuiSidebar.unset(settings);
 
-		expect(cfgTuiSidebar.get(settings)).toBe(false);
+		expect(cfgTuiSidebar.get(settings)).toBe(true);
 		expect(cfgTuiSidebar.isConfigured(settings)).toBe(false);
 		cfgTuiSidebar.unset(settings);
-		expect(cfgTuiSidebar.get(settings)).toBe(false);
+		expect(cfgTuiSidebar.get(settings)).toBe(true);
 		expect(cfgTuiSidebar.isConfigured(settings)).toBe(false);
 	});
 
@@ -75,13 +75,13 @@ describe("registry-driven settings reset", () => {
 	});
 
 	it("resets every key back to its default when driven across the whole schema", () => {
-		cfgTuiSidebar.set(settings, true);
+		cfgTuiSidebar.set(settings, false);
 		cfgStatusLineTransparent.set(settings, true);
 		cfgTuiSidebarWidgets.override(settings, true);
 
 		for (const setting of TOUCHED_HANDLES) resetSetting(setting);
 
-		expect(cfgTuiSidebar.get(settings)).toBe(false);
+		expect(cfgTuiSidebar.get(settings)).toBe(true);
 		expect(cfgStatusLineTransparent.get(settings)).toBe(false);
 		expect(cfgTuiSidebarWidgets.get(settings)).toBe(false);
 	});
@@ -102,47 +102,47 @@ describe("/settings reset", () => {
 	});
 
 	it("requires an explicit confirm before touching any stored setting", async () => {
-		cfgTuiSidebar.set(settings, true);
+		cfgTuiSidebar.set(settings, false);
 		const harness = createRuntime();
 
 		await executeBuiltinSlashCommand("/settings reset", harness.runtime);
 
 		expect(harness.showStatus).toHaveBeenCalledWith(M.settingsResetConfirmHint.replace("%s", "1"));
-		expect(cfgTuiSidebar.get(settings)).toBe(true);
+		expect(cfgTuiSidebar.get(settings)).toBe(false);
 		expect(harness.setText).toHaveBeenCalledWith("");
 	});
 
 	it("resets every configured setting after /settings reset confirm", async () => {
-		cfgTuiSidebar.set(settings, true);
+		cfgTuiSidebar.set(settings, false);
 		cfgStatusLineTransparent.set(settings, true);
 		const harness = createRuntime();
 
 		await executeBuiltinSlashCommand("/settings reset confirm", harness.runtime);
 
 		expect(harness.showStatus).toHaveBeenCalledWith(M.settingsResetDoneFmt.replace("%s", "2"));
-		expect(cfgTuiSidebar.get(settings)).toBe(false);
+		expect(cfgTuiSidebar.get(settings)).toBe(true);
 		expect(cfgStatusLineTransparent.get(settings)).toBe(false);
 		expect(harness.invalidate).toHaveBeenCalled();
 	});
 
 	it("resets a single key directly", async () => {
-		cfgTuiSidebar.set(settings, true);
+		cfgTuiSidebar.set(settings, false);
 		const harness = createRuntime();
 
 		await executeBuiltinSlashCommand("/settings reset tui.sidebar", harness.runtime);
 
 		expect(harness.showStatus).toHaveBeenCalledWith(M.settingsResetKeyDoneFmt.replace("%s", "tui.sidebar"));
-		expect(cfgTuiSidebar.get(settings)).toBe(false);
+		expect(cfgTuiSidebar.get(settings)).toBe(true);
 	});
 
 	it("rejects unknown setting keys without touching stored state", async () => {
-		cfgTuiSidebar.set(settings, true);
+		cfgTuiSidebar.set(settings, false);
 		const harness = createRuntime();
 
 		await executeBuiltinSlashCommand("/settings reset not.a.real.key", harness.runtime);
 
 		expect(harness.showWarning).toHaveBeenCalledWith("Unknown setting: not.a.real.key");
-		expect(cfgTuiSidebar.get(settings)).toBe(true);
+		expect(cfgTuiSidebar.get(settings)).toBe(false);
 	});
 
 	it("reports nothing to reset when the confirmation preview finds no stored settings", async () => {
