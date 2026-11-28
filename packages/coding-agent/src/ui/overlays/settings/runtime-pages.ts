@@ -10,6 +10,7 @@
 import { type Accessor, computed, signal, type KeyEvent, type UiEvent } from "@linxiraos/pi-tui";
 import type { TspPrefsControl, TspPrefsRow } from "@linxiraos/pi-wire";
 import { targetKey, type ChannelInstanceConfig, type ImAgentProfile } from "../../../channels/im-config";
+import { M } from "../../../i18n";
 import { getKeybindings } from "../../../config/keybindings/keybindings";
 import { listKeyId } from "../../../config/keybindings/matchers";
 import {
@@ -94,12 +95,16 @@ abstract class RuntimePage implements SettingsHostPage {
 		this.client = client;
 		this.onClose = onClose;
 		this.prefs = computed((): SettingsPluginsPrefs => {
-			const view = this.#current() ?? { title: "Loading", lead: "Reading runtime settings…", sections: [] };
+			const view = this.#current() ?? {
+				title: M.settingsRuntimeLoading,
+				lead: M.settingsRuntimeReading,
+				sections: [],
+			};
 			const notice = this.#notice();
 			const busy = this.#busy();
 			const editor = this.#editor();
 			return {
-				lead: [view.lead, notice, busy ? "Working…" : undefined].filter(Boolean).join(" · "),
+				lead: [view.lead, notice, busy ? M.settingsRuntimeWorking : undefined].filter(Boolean).join(" · "),
 				sections: view.sections.map(section => ({
 					id: section.id,
 					title: rowLine(section.title),
@@ -145,7 +150,7 @@ abstract class RuntimePage implements SettingsHostPage {
 	/** Push a loading view, then replace it with the builder's view or an error page. */
 	protected async open(build: () => Promise<RuntimeView>): Promise<void> {
 		if (this.#disposed) return;
-		const loading: RuntimeView = { title: "Loading", lead: "Reading runtime settings…", sections: [] };
+		const loading: RuntimeView = { title: M.settingsRuntimeLoading, lead: M.settingsRuntimeReading, sections: [] };
 		this.#stack.update(list => [...list, loading]);
 		this.#editor.set(null);
 		this.#selected.set(undefined);
@@ -254,7 +259,7 @@ abstract class RuntimePage implements SettingsHostPage {
 			...(options.hint ? { hint: options.hint } : {}),
 			...(options.warning ? { warning: options.warning } : {}),
 			...(options.disabled ? { disabled: options.disabled } : {}),
-			control: { k: "action", label: options.shown ?? "Open", act: "open" },
+			control: { k: "action", label: options.shown ?? M.settingsRuntimeOpen, act: "open" },
 			run,
 		};
 	}
@@ -342,14 +347,14 @@ abstract class RuntimePage implements SettingsHostPage {
 
 	#errorView(build: () => Promise<RuntimeView>, error: unknown): RuntimeView {
 		return {
-			title: "Runtime settings",
+			title: M.settingsRuntimeTitle,
 			lead: runtimeErrorMessage(error),
 			sections: [
 				{
 					id: "error",
-					title: "Error",
+					title: M.settingsRuntimeError,
 					rows: [
-						this.action("retry", "Retry", async () => {
+						this.action("retry", M.settingsRuntimeRetry, async () => {
 							this.#stack.update(list => list.slice(0, -1));
 							await this.open(build);
 						}),
@@ -534,10 +539,8 @@ class TwoFactorRuntimePage extends RuntimePage {
 	async #root(): Promise<RuntimeView> {
 		const status = await this.client.twoFactorStatus();
 		return {
-			title: "Two-factor authentication",
-			lead: status.enrolled
-				? "The authenticator is enrolled. Secrets and recovery codes appear once, only while their page is open."
-				: "Enroll an authenticator to require a code for remote writes. Nothing is written to the transcript.",
+			title: M.settingsRuntimeTwoFactorTitle,
+			lead: status.enrolled ? M.settingsRuntimeTwoFactorLeadEnrolled : M.settingsRuntimeTwoFactorLeadPending,
 			sections: [
 				{ id: "status", title: "Status", rows: twoFactorStatusRows(status).map(spec => ({ ...spec })) },
 				{
@@ -565,6 +568,7 @@ class TwoFactorRuntimePage extends RuntimePage {
 							shown: "Enter code",
 						}),
 						this.action("refresh", "Refresh status", () => this.reset(), { shown: "Refresh" }),
+						this.action("back", M.settingsRuntimeBack, () => this.back(), { shown: M.settingsRuntimeBack }),
 					],
 				},
 			],
@@ -649,7 +653,11 @@ class TwoFactorRuntimePage extends RuntimePage {
 				{
 					id: "actions",
 					title: "Actions",
-					rows: [this.action("cancel", "Cancel", () => this.back(), { shown: "Back" })],
+					rows: [
+						this.action("cancel", M.settingsRuntimeBack, () => this.back(), {
+							shown: M.settingsRuntimeBack,
+						}),
+					],
 				},
 			],
 		};
@@ -729,9 +737,12 @@ class ImRuntimePage extends RuntimePage {
 		sections.push({
 			id: "actions",
 			title: "Actions",
-			rows: [this.action("refresh", "Refresh runtime", () => this.reset(), { shown: "Refresh" })],
+			rows: [
+				this.action("refresh", "Refresh runtime", () => this.reset(), { shown: "Refresh" }),
+				this.action("back", M.settingsRuntimeBack, () => this.back(), { shown: M.settingsRuntimeBack }),
+			],
 		});
-		return { title: "IM runtime", lead: overview.lead, sections };
+		return { title: M.settingsRuntimeIm, lead: overview.lead, sections };
 	}
 
 	async #openInstance(id: string): Promise<void> {
@@ -815,7 +826,7 @@ class ImRuntimePage extends RuntimePage {
 						this.action("refresh", "Refresh instance", () => this.open(() => this.#loadInstance(instance.id)), {
 							shown: "Refresh",
 						}),
-						this.action("back", "Back", () => this.back(), { shown: "Back" }),
+						this.action("back", M.settingsRuntimeBack, () => this.back(), { shown: M.settingsRuntimeBack }),
 					],
 				},
 			],
@@ -956,7 +967,7 @@ class ImRuntimePage extends RuntimePage {
 						this.action("refresh", "Refresh profile", () => this.open(() => this.#loadProfile(profile.id)), {
 							shown: "Refresh",
 						}),
-						this.action("back", "Back", () => this.back(), { shown: "Back" }),
+						this.action("back", M.settingsRuntimeBack, () => this.back(), { shown: M.settingsRuntimeBack }),
 					],
 				},
 			],
@@ -1151,7 +1162,7 @@ class ImRuntimePage extends RuntimePage {
 									),
 								]
 							: []),
-						this.action("back", "Back", () => this.back(), { shown: "Back" }),
+						this.action("back", M.settingsRuntimeBack, () => this.back(), { shown: M.settingsRuntimeBack }),
 					],
 				},
 			],
@@ -1273,23 +1284,23 @@ class RuntimeMenuPage implements SettingsHostPage {
 			const child = this.#child();
 			if (child) return child.prefs();
 			return {
-				lead: "Runtime identity and messaging authority from the live serve. Temporarily shown secrets leave when their page closes.",
+				lead: M.settingsRuntimeLead,
 				sections: [
 					{
 						id: "runtime",
-						title: "Runtime",
+						title: M.settingsRuntimeTitle,
 						rows: [
 							{
 								id: "identity",
-								label: "Identity & devices",
-								hint: "Authenticator enrollment, recovery codes, remote policy and devices",
-								control: { k: "action", label: "Open", act: "open" },
+								label: M.settingsRuntimeIdentity,
+								hint: M.settingsRuntimeIdentityHint,
+								control: { k: "action", label: M.settingsRuntimeOpen, act: "open" },
 							},
 							{
 								id: "im",
-								label: "IM runtime",
-								hint: "Bot instances, Agent Profiles and existing conversation bindings",
-								control: { k: "action", label: "Open", act: "open" },
+								label: M.settingsRuntimeIm,
+								hint: M.settingsRuntimeImHint,
+								control: { k: "action", label: M.settingsRuntimeOpen, act: "open" },
 							},
 						],
 					},
@@ -1388,15 +1399,37 @@ export function createRuntimeSettingsPage(
 	return new RuntimeMenuPage(options.onClose, clientFactory, options.initial);
 }
 
-/** The pages the SettingsWindow lists beside the schema tabs. */
+/**
+ * The runtime pages the SettingsWindow knows about.
+ *
+ * All of them are unlisted: a listed page would add a top-level strip entry.
+ * `identity` and `im` are reached from the Interaction tab's child rows and
+ * from their direct `/2fa`, `/channels` and `/im` routes; the menu page stays
+ * available to those routes but never appears as a tab of its own.
+ */
 export function createRuntimeSettingsPages(
 	clientFactory: () => RuntimeSettingsClient = () => new RuntimeSettingsClient(),
 ): readonly SettingsRuntimePage[] {
 	return [
 		{
 			id: RUNTIME_SETTINGS_PAGE_ID,
-			label: "Runtime",
+			label: M.settingsRuntimeTitle,
+			listed: false,
 			create: options => createRuntimeSettingsPage(options, clientFactory),
+		},
+		{
+			id: "identity",
+			label: M.settingsRuntimeIdentity,
+			description: M.settingsRuntimeIdentityHint,
+			listed: false,
+			create: options => new TwoFactorRuntimePage(options.onClose, clientFactory()),
+		},
+		{
+			id: "im",
+			label: M.settingsRuntimeIm,
+			description: M.settingsRuntimeImHint,
+			listed: false,
+			create: options => new ImRuntimePage(options.onClose, clientFactory()),
 		},
 	];
 }

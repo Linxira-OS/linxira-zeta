@@ -38,9 +38,11 @@ import {
 	type SubmenuOption,
 } from "../../../config/settings-defs";
 import { sanitizeDisplayLineField, sanitizeDisplaySingleLine } from "../../../extensibility/inventory/display-text";
+import { M } from "../../../i18n";
 import type { PluginSettingsHost } from "../../../modes/view-model/overlays/plugin-settings";
 import { fuzzyRank } from "../../../utils/fuzzy";
 import { editLine, type LineState } from "./line-edit";
+import type { SettingsPageRequest } from "./page-request";
 import { createProviderLimitsEditor, type ProviderLimitsEditor } from "./provider-limits";
 import { SETTINGS_PAGES } from "./pages";
 import "../../styles/settings/settings";
@@ -153,14 +155,30 @@ export interface SettingsPluginsPage extends SettingsHostPage {
 	readonly view: UiNode;
 }
 
-/** A host-supplied page the window lists beside the schema tabs. */
+/** A host-supplied runtime page. */
 export interface SettingsRuntimePage {
 	/** Page id; direct commands open it with `initialRuntimePage`. */
 	readonly id: string;
 	readonly label: string;
+	/** The hint shown when the page is offered as a child row of Interaction. */
+	readonly description?: string;
 	readonly icon?: string;
 	readonly group?: string;
+	/**
+	 * Whether the page takes a strip entry and part of the Tab cycle.
+	 * `false` keeps it off the strip; the runtime menu and its identity/IM
+	 * children are reached from Interaction or a direct route instead.
+	 */
+	readonly listed?: boolean;
 	create(options: { onClose(): void; initial?: string }): SettingsHostPage;
+}
+
+/** Runtime pages that appear as child rows at the end of Interaction. */
+const RUNTIME_CHILD_IDS: readonly SettingsPageRequest[] = ["identity", "im"];
+
+/** Whether `id` names one of the Interaction child pages. */
+function isRuntimeChildId(id: string): id is SettingsPageRequest {
+	return (RUNTIME_CHILD_IDS as readonly string[]).includes(id);
 }
 
 /** Builds the plugins page (the window passes its own close). */
@@ -185,6 +203,8 @@ interface Item {
 	readonly defaultLabel?: string;
 	/** Search results: the page of the row. */
 	readonly page?: SettingTab;
+	/** A synthetic row that opens a hidden runtime child page. */
+	readonly action?: SettingsPageRequest;
 }
 
 type Editing =
@@ -306,17 +326,26 @@ export function SettingsWindow(props: {
 	/** The active host-supplied page, and the id it was created for. */
 	const runtimePage = signal<SettingsHostPage | null>(null);
 	const runtimePageId = signal<string | undefined>(undefined);
+	/** The page the host page is drawn over (where Back/Esc returns). */
+	const runtimeParent = signal<PageId | undefined>(undefined);
 	const runtimePages = props.runtimePages ?? [];
-	/** A direct `/`-command's subpage, consumed when the runtime page first opens. */
+	/** Pages with a strip entry; the runtime menu and its children stay off it. */
+	const listedRuntimePages = runtimePages.filter(page => page.listed !== false);
+	/** Hidden children offered at the end of Interaction, in contract order. */
+	const runtimeChildPages = RUNTIME_CHILD_IDS.flatMap(id => {
+		const page = runtimePages.find(candidate => candidate.id === id && candidate.listed !== true);
+		return page ? [page] : [];
+	});
+	/** A direct `/`-command's subpage, opened once the window has its underlying page. */
 	let initialRuntimePending = props.initialRuntimePage;
 	/** Ids the window lists as pages, in strip order. */
-	const pageIds = (): PageId[] => [...runtimePages.map(page => page.id), ...SETTING_TABS, PLUGINS_PAGE];
+	const pageIds = (): PageId[] => [...listedRuntimePages.map(page => page.id), ...SETTING_TABS, PLUGINS_PAGE];
 	const isSettingTab = (id: string): id is SettingTab => (SETTING_TABS as readonly string[]).includes(id);
 	/** The active page that owns its own rows/keys, if any. */
 	const hostPage = (): SettingsHostPage | null => {
 		const id = tab();
 		if (id === PLUGINS_PAGE) return pluginsPage();
-		if (runtimePageId() === id) return runtimePage();
+		if (runtimePage() && runtimePageId() !== undefined && runtimeParent() === id) return runtimePage();
 		return null;
 	};
 	const searching = (): boolean => query().text !== "";
@@ -450,6 +479,18 @@ export function SettingsWindow(props: {
 				group = def.group;
 			}
 			items.push(item);
+		}
+		if (id === "interaction") {
+			for (const page of runtimeChildPages) {
+				if (!isRuntimeChildId(page.id)) continue;
+				items.push({
+					id: `runtime:${page.id}`,
+					label: page.label,
+					description: page.description,
+					shown: "",
+					action: page.id,
+				});
+			}
 		}
 		return items;
 	};
@@ -674,7 +715,12 @@ export function SettingsWindow(props: {
 	/** ⏎ on row `id`: a cycling row (boolean, plain enum) takes its next value, any other opens its editor. */
 	const enter = (id: string): void => {
 		const item = findItem(id);
-		if (!item?.def) return;
+		if (!item) return;
+		if (item.action) {
+			activate(id);
+			return;
+		}
+		if (!item.def) return;
 		const cycle = item.cycle;
 		if (!cycle) {
 			activate(id);
@@ -687,8 +733,13 @@ export function SettingsWindow(props: {
 	/** Open row `id`'s editor (a plain enum opens its choices as a menu; a switch has none). */
 	const activate = (id: string): void => {
 		const item = findItem(id);
-		if (!item?.def) return;
+		if (!item) return;
 		select(id);
+		if (item.action) {
+			openRuntimeChild(item.action);
+			return;
+		}
+		if (!item.def) return;
 		const def = item.def;
 		switch (def.type) {
 			case "boolean":
@@ -764,6 +815,30 @@ export function SettingsWindow(props: {
 
 	// ── Pages and search ────────────────────────────────────────────────
 
+	/** Close a hidden child and put its Interaction row back under the cursor. */
+	const closeRuntimeChild = (): void => {
+		const id = untrack(runtimePageId);
+		const page = untrack(runtimePage);
+		if (!page) return;
+		runtimePage.set(null);
+		runtimePageId.set(undefined);
+		runtimeParent.set(undefined);
+		page.dispose();
+		if (id !== undefined && isRuntimeChildId(id)) selected.set(`runtime:${id}`);
+	};
+
+	/** Draw a hidden child in place of its parent page's rows; Back returns to the parent. */
+	const openRuntimeChild = (id: SettingsPageRequest): void => {
+		const spec = runtimeChildPages.find(page => page.id === id);
+		if (!spec) return;
+		const previous = untrack(runtimePage);
+		const page = spec.create({ onClose: () => closeRuntimeChild() });
+		runtimePage.set(page);
+		runtimePageId.set(id);
+		runtimeParent.set(untrack(tab));
+		previous?.dispose();
+	};
+
 	const showTab = (id: PageId): void => {
 		batch(() => {
 			editing.set(null);
@@ -785,24 +860,29 @@ export function SettingsWindow(props: {
 				);
 			}
 			const currentRuntime = untrack(runtimePage);
-			if (untrack(runtimePageId) !== id && currentRuntime) {
+			const spec = listedRuntimePages.find(page => page.id === id);
+			// A hidden child never survives an explicit page change (including
+			// leaving search onto its Interaction row); a listed runtime page
+			// tab keeps its own page while it stays selected.
+			if (currentRuntime && !(spec && untrack(runtimePageId) === id)) {
 				currentRuntime.dispose();
 				runtimePage.set(null);
 				runtimePageId.set(undefined);
+				runtimeParent.set(undefined);
 			}
-			const spec = runtimePages.find(page => page.id === id);
 			if (spec && untrack(runtimePageId) !== id) {
 				const initial = initialRuntimePending;
 				initialRuntimePending = undefined;
 				runtimePage.set(spec.create({ onClose: () => callbacks.onCancel(), ...(initial ? { initial } : {}) }));
 				runtimePageId.set(id);
+				runtimeParent.set(id);
 			}
 		});
 	};
 
 	const showPage = (id: string): void => {
 		if (searching()) endSearch(false);
-		if (id !== tab() && (isSettingTab(id) || runtimePages.some(page => page.id === id) || id === PLUGINS_PAGE))
+		if (id !== tab() && (isSettingTab(id) || listedRuntimePages.some(page => page.id === id) || id === PLUGINS_PAGE))
 			showTab(id);
 	};
 
@@ -995,6 +1075,9 @@ export function SettingsWindow(props: {
 					else if (editing()?.row === event.value) cancelEditor();
 				} else if (event.act === "edit" && event.value) {
 					if (editing()?.row !== event.value && !editing()) activate(event.value);
+				} else if (event.act === "open" && event.value) {
+					const item = findItem(event.value);
+					if (item?.action) activate(item.id);
 				}
 				return;
 			}
@@ -1119,7 +1202,7 @@ export function SettingsWindow(props: {
 	};
 
 	const pages = computed((): TspPrefsProps["pages"] => {
-		const out: TspPrefsProps["pages"][number][] = runtimePages.map(page => ({
+		const out: TspPrefsProps["pages"][number][] = listedRuntimePages.map(page => ({
 			id: page.id,
 			label: page.label,
 			icon: page.icon,
@@ -1134,6 +1217,7 @@ export function SettingsWindow(props: {
 	});
 
 	const control = (item: Item): TspPrefsControl | undefined => {
+		if (item.action) return { k: "action", label: M.settingsRuntimeOpen, act: "open" };
 		const def = item.def!;
 		const value = settings.get(def.path);
 		switch (def.type) {
@@ -1205,8 +1289,10 @@ export function SettingsWindow(props: {
 			if (item.heading) continue;
 			const row = prefsRow(item);
 			if (!row) continue;
-			const group = item.def!.group ?? "General";
-			const slug = slugify(group);
+			const group = item.def?.group ?? (item.action ? M.settingsRuntimeTitle : "General");
+			// Synthetic runtime rows carry a localized title but keep an ASCII
+			// section id, so zh titles cannot collapse them into another section.
+			const slug = item.action ? "runtime" : slugify(group);
 			const ref = item.page
 				? { id: `${item.page}/${slug}`, title: group, page: item.page }
 				: { id: slug, title: group };
@@ -1261,7 +1347,7 @@ export function SettingsWindow(props: {
 				leading = false;
 				continue;
 			}
-			if (leading && !item.def!.group) headless.push(slugify("General"));
+			if (leading && !item.def?.group) headless.push(slugify("General"));
 			break;
 		}
 		const open = editing();
@@ -1332,6 +1418,11 @@ export function SettingsWindow(props: {
 	};
 
 	showTab(props.initialPage !== undefined && pageIds().includes(props.initialPage) ? props.initialPage : "appearance");
+	if (initialRuntimePending !== undefined) {
+		const initialChild = initialRuntimePending;
+		initialRuntimePending = undefined;
+		if (isRuntimeChildId(initialChild)) openRuntimeChild(initialChild);
+	}
 
 	return (
 		<prefs

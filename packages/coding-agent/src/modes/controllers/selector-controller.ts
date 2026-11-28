@@ -138,11 +138,7 @@ import { ThinkingSelector } from "../../ui/overlays/pickers/thinking-selector";
 import { TreeSelector } from "../../ui/overlays/pickers/tree-selector";
 import { PluginSelector } from "../../ui/overlays/plugins/selector";
 import { createPluginSettingsPage } from "../../ui/overlays/plugins/settings";
-import {
-	clearSettingsPageRequest,
-	RUNTIME_SETTINGS_PAGE_ID,
-	takeSettingsPageRequest,
-} from "../../ui/overlays/settings/page-request";
+import { clearSettingsPageRequest, takeSettingsPageRequest } from "../../ui/overlays/settings/page-request";
 import { createRuntimeSettingsPages } from "../../ui/overlays/settings/runtime-pages";
 import { SettingsWindow, type StatusLinePreview } from "../../ui/overlays/settings/settings";
 import type { OverlayHandle, OverlayOptions } from "../../ui/shell/overlays";
@@ -339,8 +335,7 @@ export class SelectorController {
 			clearSettingsPageRequest();
 			return;
 		}
-		const requestedPage = takeSettingsPageRequest();
-		const initialRuntimePage = requestedPage === "identity" || requestedPage === "im" ? requestedPage : undefined;
+		const initialRuntimePage = takeSettingsPageRequest();
 		const menu = this.#claimMenu("settings");
 		// Startup-deferred extensions bind first, so the todo backend row lists their backends.
 		const themes = this.ctx.session.hasPendingDeferredExtensions
@@ -374,8 +369,7 @@ export class SelectorController {
 							},
 							pluginsPage: createPluginSettingsPage,
 							runtimePages: createRuntimeSettingsPages(),
-							...(requestedPage === undefined ? {} : { initialPage: RUNTIME_SETTINGS_PAGE_ID }),
-							...(initialRuntimePage === undefined ? {} : { initialRuntimePage }),
+							...(initialRuntimePage === undefined ? {} : { initialPage: "interaction", initialRuntimePage }),
 							callbacks: {
 								onChange: (id, value) => {
 									this.handleSettingChange(id, value);

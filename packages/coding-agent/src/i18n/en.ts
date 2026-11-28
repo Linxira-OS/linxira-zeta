@@ -2501,6 +2501,26 @@ export const en = {
 	pluginSettingsInstalledAtFmt: "installed at  %s",
 	pluginSettingsLastUpdatedFmt: "last updated  %s",
 	pluginSettingsGitShaFmt: "git sha       %s",
+	// ── Settings window runtime pages (pi-tui overlays/settings/runtime-pages.ts) ──
+	settingsRuntimeTitle: "Runtime",
+	settingsRuntimeLead:
+		"Runtime identity and messaging authority from the live serve. Temporarily shown secrets leave when their page closes.",
+	settingsRuntimeIdentity: "Identity & devices",
+	settingsRuntimeIdentityHint: "Authenticator enrollment, recovery codes, remote policy and devices",
+	settingsRuntimeIm: "IM runtime",
+	settingsRuntimeImHint: "Bot instances, Agent Profiles and existing conversation bindings",
+	settingsRuntimeOpen: "Open",
+	settingsRuntimeBack: "Back",
+	settingsRuntimeLoading: "Loading",
+	settingsRuntimeReading: "Reading runtime settings…",
+	settingsRuntimeWorking: "Working…",
+	settingsRuntimeError: "Error",
+	settingsRuntimeRetry: "Retry",
+	settingsRuntimeTwoFactorTitle: "Two-factor authentication",
+	settingsRuntimeTwoFactorLeadEnrolled:
+		"The authenticator is enrolled. Secrets and recovery codes appear once, only while their page is open.",
+	settingsRuntimeTwoFactorLeadPending:
+		"Enroll an authenticator to require a code for remote writes. Nothing is written to the transcript.",
 	// ── Chat transcript render layer (pi-tui chat/*, status-line/*, tools/*, apps/*) ──
 	statusInterrupted: "Interrupted by user",
 	statusOperationAborted: "Operation aborted",
