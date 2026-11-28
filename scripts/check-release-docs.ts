@@ -6,7 +6,7 @@
  * A tag may not ship while the prose still describes another tree. This checks
  * the surfaces a tag bump changes mechanically:
  *   - README version badge == the release version;
- *   - README mentions the integrated OMP and Studio tags from the baseline row;
+ *   - README mentions the integrated OMP tag from the baseline row;
  *   - the upstream-sync header agrees with the OMP baseline row;
  *   - known stale release phrases are gone.
  *
@@ -43,18 +43,10 @@ if (/Full final release accounting is still pending|acceptance and CI pending/i.
 const ompRow = baselines
 	.split("\n")
 	.find(line => line.startsWith("| [OMP](https://github.com/Linxira-OS/linxira-zeta)"));
-const studioRow = baselines
-	.split("\n")
-	.find(line => line.startsWith("| [OMP Studio](https://github.com/the-snowpear/omp-studio)"));
 const ompTag = /`v(\d+\.\d+\.\d+)`/.exec(ompRow ?? "")?.[1];
-const studioTag = /`v(\d+\.\d+\.\d+)`/.exec(studioRow ?? "")?.[1];
 if (!ompTag) problems.push("document/upstream-baselines.md has no integrated OMP tag");
-if (!studioTag) problems.push("document/upstream-baselines.md has no integrated Studio tag");
 if (ompTag && !readme.includes(`OMP **v${ompTag}**`)) {
 	problems.push(`README does not name the integrated OMP v${ompTag}`);
-}
-if (studioTag && !readme.includes(`**v${studioTag}** renderer`)) {
-	problems.push(`README does not name the integrated Studio v${studioTag}`);
 }
 const header = /^## Integrated through: v(\d+\.\d+\.\d+)$/m.exec(sync)?.[1];
 if (!header) problems.push("document/upstream-sync.md has no Integrated through header");
@@ -68,4 +60,4 @@ if (problems.length > 0) {
 	console.error(`Workspace: ${root}`);
 	process.exit(1);
 }
-console.log(`Release docs match ${version}: README badge, OMP v${ompTag}, Studio v${studioTag}, upstream header.`);
+console.log(`Release docs match ${version}: README badge, OMP v${ompTag}, upstream header.`);

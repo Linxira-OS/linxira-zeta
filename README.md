@@ -3,7 +3,7 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/Linxira-OS/linxira-zeta/releases"><img src="https://img.shields.io/badge/zeta-1.5.16-8B5CF6?style=flat-square" alt="Zeta version"></a>
+  <a href="https://github.com/Linxira-OS/linxira-zeta/releases"><img src="https://img.shields.io/badge/zeta-1.5.17-8B5CF6?style=flat-square" alt="Zeta version"></a>
   <img src="https://img.shields.io/badge/runtime-Bun-black?style=flat-square&logo=bun&logoColor=white" alt="Runtime: Bun">
   <img src="https://img.shields.io/badge/language-TypeScript-3178C6?style=flat-square&logo=typescript&logoColor=white" alt="Language: TypeScript">
   <img src="https://img.shields.io/badge/native-Rust-dea584?style=flat-square&logo=rust&logoColor=white" alt="Native: Rust">
@@ -24,7 +24,7 @@ the session is the unit of work, and every panel is a surface the agent can
 use. Linux is the primary platform; Windows x64 is supported; macOS is not
 built. There is no Rust desktop UI.
 
-Zeta's runtime is a downstream fork of OMP (MIT), integrated at **v19.2.0**.
+Zeta's runtime is a downstream fork of OMP **v19.2.0** (MIT), the integrated baseline.
 `zetaide` vendors [TermIDE](https://github.com/termide/termide) **0.49.0**.
 Zeta Terminal is an Apache-2.0 fork of Wave Terminal and Zeta's **open-source
 implementation of the TSP presentation host**; the upstream closed-source
