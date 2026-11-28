@@ -40,6 +40,7 @@ import { syncOpenAIResponsesHistoryTexts } from "@linxiraos/pi-ai/utils";
 import { FALLBACK_DIALECT, preferredDialect } from "@linxiraos/pi-catalog/identity";
 import { $env, isInteractiveHost } from "@linxiraos/pi-utils/env";
 import { getAgentDir, getModelDbPath, getProjectDir } from "@linxiraos/pi-utils/dirs";
+import { withTimeout } from "@linxiraos/pi-utils/async";
 import * as logger from "@linxiraos/pi-utils/logger";
 import * as postmortem from "@linxiraos/pi-utils/postmortem";
 import * as prompt from "@linxiraos/pi-utils/prompt";
@@ -652,6 +653,13 @@ export interface CreateAgentSessionOptions {
 	authStorage?: AuthStorage;
 	/** Model registry. Default: constructed from <agentDir>/models.yml */
 	modelRegistry?: ModelRegistry;
+	/**
+	 * Cap one cold-cache online discovery refresh during session creation.
+	 * Interactive startup passes a short deadline so the prepaint composer hands
+	 * off promptly; the refresh continues in the background. Undefined keeps the
+	 * old unbounded wait (print, RPC, ACP).
+	 */
+	startupDiscoveryTimeoutMs?: number;
 	/**
 	 * Request credential resolver. Defaults to the model registry's normal
 	 * session-affine resolver. Security scans use this narrow seam to keep one
@@ -1993,6 +2001,28 @@ export function createAutoLearnCaptureRunner(
 		}
 	};
 }
+/**
+ * Cold-cache discovery for a configured default role: wait only as long as the
+ * caller allows. On timeout the refresh keeps running and writes its cache; the
+ * session creation continues with whatever static/cached models exist instead
+ * of holding the interactive first frame hostage.
+ */
+async function refreshForStartup(modelRegistry: ModelRegistry, timeoutMs: number | undefined): Promise<void> {
+	const refresh = modelRegistry.refresh("online-if-uncached");
+	if (timeoutMs === undefined || timeoutMs <= 0) {
+		await refresh;
+		return;
+	}
+	try {
+		await withTimeout(refresh, timeoutMs, `model discovery timed out after ${timeoutMs}ms`);
+	} catch (error) {
+		logger.warn("Startup model discovery timed out; continuing with cached models", {
+			timeoutMs,
+			error: error instanceof Error ? error.message : String(error),
+		});
+	}
+}
+
 /**
  * Create an AgentSession with the specified options.
  *
@@ -3463,7 +3493,7 @@ async function createAgentSessionScoped(options: CreateAgentSessionOptions): Pro
 			);
 			if (!runtimeResolved && modelRegistry.getDiscoverableProviders().length > 0) {
 				await logger.time("resolveModelDiscoveryFallbackNonRuntime", () =>
-					modelRegistry.refresh("online-if-uncached"),
+					refreshForStartup(modelRegistry, options.startupDiscoveryTimeoutMs),
 				);
 			}
 			const allEnabledModels =
@@ -3878,7 +3908,9 @@ async function createAgentSessionScoped(options: CreateAgentSessionOptions): Pro
 					(defaultRoleConfigured || !pick) &&
 					modelRegistry.getDiscoverableProviders().length > 0
 				) {
-					await logger.time("resolveModelDiscoveryFallback", () => modelRegistry.refresh("online-if-uncached"));
+					await logger.time("resolveModelDiscoveryFallback", () =>
+						refreshForStartup(modelRegistry, options.startupDiscoveryTimeoutMs),
+					);
 					if (!(await tryResolveDefaultRole()) && !model) {
 						fallbackCandidates = await resolveAllowedModels(modelRegistry, settings, modelMatchPreferences);
 						pick = pickDefaultAvailableModel(fallbackCandidates.filter(hasModelAuth), provider =>
