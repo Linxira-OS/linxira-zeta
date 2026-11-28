@@ -481,8 +481,13 @@ function RichText({ text, fallbackHref }: { text: TspText | undefined; fallbackH
 function ColView({ node, ctx, depth }: NodeProps) {
     const dom = domAttrs(node, ctx);
     const props = node.props;
+    const region = node.id === "main" || node.id === "dock" || node.id === "layer" ? node.id : undefined;
     return (
-        <div {...dom} className={clsx(dom.className, "tsp-col", gapClass(props.gap), alignClass(props.align))}>
+        <div
+            {...dom}
+            data-tsp-region={region}
+            className={clsx(dom.className, "tsp-col", gapClass(props.gap), alignClass(props.align))}
+        >
             {renderChildren(node, ctx, depth)}
         </div>
     );
@@ -4177,6 +4182,13 @@ export function TspSurface({ doc, onEvent, onResize, className }: TspSurfaceProp
     const ctx = useMemo<RenderContext>(() => ({ doc, emit: onEvent ?? NOOP_EMIT, tt }), [doc, onEvent, tt]);
     const rootRef = useRef<HTMLDivElement | null>(null);
     const directivesRef = useRef<Map<string, string>>(new Map());
+    const scrollerRef = useRef<HTMLElement | null>(null);
+    const markerElements = useRef<Map<string, HTMLElement>>(new Map());
+    const [scrollRail, setScrollRail] = useState<{
+        markers: readonly { id: string; pct: number }[];
+        canScroll: boolean;
+        atBottom: boolean;
+    }>({ markers: [], canScroll: false, atBottom: true });
 
     // A wire reveal/scroll op is a one-shot directive stored on its node. Act on
     // each directive value once, so a re-render or unrelated host revision does
@@ -4225,12 +4237,105 @@ export function TspSurface({ doc, onEvent, onResize, className }: TspSurfaceProp
         return () => observer.disconnect();
     }, [onResize]);
 
+    // The right-edge rail mirrors the transcript's user messages and gives a
+    // one-click return to the newest row. The surface itself never scrolls when
+    // the guest describes `main`/`dock` regions: `main` owns the transcript
+    // scroller and `dock` stays pinned.
+    useEffect(() => {
+        const root = rootRef.current;
+        if (!root) return;
+        const scroller = root.querySelector<HTMLElement>('[data-tsp-region="main"]') ?? root;
+        scrollerRef.current = scroller;
+        let frame = 0;
+        const update = (): void => {
+            frame = 0;
+            const base = scroller.getBoundingClientRect();
+            const height = scroller.scrollHeight;
+            const max = Math.max(0, height - scroller.clientHeight);
+            const elements = Array.from(scroller.querySelectorAll<HTMLElement>('[role="zeta.user"]'));
+            const elementsById = new Map<string, HTMLElement>();
+            const markers: { id: string; pct: number }[] = [];
+            for (const element of elements) {
+                const id = element.getAttribute("data-tsp-id");
+                if (!id) continue;
+                elementsById.set(id, element);
+                const top = element.getBoundingClientRect().top - base.top + scroller.scrollTop;
+                markers.push({ id, pct: Math.max(0, Math.min(1, top / Math.max(1, height))) });
+            }
+            markerElements.current = elementsById;
+            setScrollRail({
+                markers,
+                canScroll: max > 2,
+                atBottom: max <= 2 || scroller.scrollTop >= max - 4,
+            });
+        };
+        const schedule = (): void => {
+            if (frame !== 0) return;
+            frame =
+                typeof requestAnimationFrame === "function"
+                    ? requestAnimationFrame(update)
+                    : (setTimeout(update, 16) as unknown as number);
+        };
+        update();
+        scroller.addEventListener("scroll", schedule, { passive: true });
+        const resize = typeof ResizeObserver === "undefined" ? undefined : new ResizeObserver(schedule);
+        resize?.observe(scroller);
+        resize?.observe(root);
+        const mutation =
+            typeof MutationObserver === "undefined"
+                ? undefined
+                : new MutationObserver(schedule);
+        mutation?.observe(scroller, { childList: true, subtree: true });
+        return () => {
+            scroller.removeEventListener("scroll", schedule);
+            resize?.disconnect();
+            mutation?.disconnect();
+            if (frame !== 0) {
+                if (typeof cancelAnimationFrame === "function") cancelAnimationFrame(frame);
+                else clearTimeout(frame as unknown as ReturnType<typeof setTimeout>);
+            }
+        };
+    }, [doc]);
+
     const roots = doc.rootIds.map((id) => doc.nodes.get(id)).filter((node): node is TspNode => node !== undefined);
     return (
         <div ref={rootRef} className={clsx("tsp-surface", className)} data-tsp-surface="">
             {roots.map((node) => (
                 <NodeView key={node.id} node={node} ctx={ctx} depth={0} />
             ))}
+            {scrollRail.markers.length > 0 ? (
+                <div className="tsp-scroll-rail" role="navigation" aria-label={tt("tsp.scroll.toMessage")}>
+                    {scrollRail.markers.map(marker => (
+                        <button
+                            key={marker.id}
+                            type="button"
+                            className="tsp-scroll-marker"
+                            style={{ top: `${(marker.pct * 100).toFixed(3)}%` }}
+                            title={tt("tsp.scroll.toMessage")}
+                            aria-label={tt("tsp.scroll.toMessage")}
+                            onClick={() => {
+                                markerElements.current
+                                    .get(marker.id)
+                                    ?.scrollIntoView({ block: "center", behavior: "smooth" });
+                            }}
+                        />
+                    ))}
+                </div>
+            ) : null}
+            {scrollRail.canScroll && !scrollRail.atBottom ? (
+                <button
+                    type="button"
+                    className="tsp-scroll-bottom"
+                    title={tt("tsp.scroll.toBottom")}
+                    aria-label={tt("tsp.scroll.toBottom")}
+                    onClick={() => {
+                        const scroller = scrollerRef.current;
+                        scroller?.scrollTo({ top: scroller.scrollHeight, behavior: "smooth" });
+                    }}
+                >
+                    ↓
+                </button>
+            ) : null}
         </div>
     );
 }

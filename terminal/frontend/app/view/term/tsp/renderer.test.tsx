@@ -68,6 +68,19 @@ describe("TspSurface text and spans", () => {
 });
 
 describe("TspSurface layout", () => {
+    it("marks the main/dock/layer regions so the dock can stay pinned", () => {
+        const markup = render([
+            node("root", "col", {}, [
+                node("main", "col", {}, [node("t1", "text", { text: "transcript" })]),
+                node("dock", "col", {}, [node("t2", "text", { text: "composer" })]),
+                node("layer", "col", {}, []),
+            ]),
+        ]);
+        expect(markup).toContain('data-tsp-region="main"');
+        expect(markup).toContain('data-tsp-region="dock"');
+        expect(markup).toContain('data-tsp-region="layer"');
+    });
+
     it("keeps nested rows and columns with TSP spacing and growth", () => {
         const markup = render([
             node("col", "col", { gap: "md", grow: 1, align: "stretch" }, [
