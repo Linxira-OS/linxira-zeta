@@ -2064,9 +2064,9 @@ input.tsp-input {
     display: flex;
     flex-direction: column;
     gap: 1px;
-    width: 180px;
+    width: 150px;
     flex: 0 0 auto;
-    padding: 5px;
+    padding: 4px;
     border-right: 1px solid var(--border-color);
     overflow: auto;
 }

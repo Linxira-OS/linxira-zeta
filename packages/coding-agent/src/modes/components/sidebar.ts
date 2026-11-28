@@ -12,7 +12,7 @@
 import { type JSXNode, UiNode } from "@linxiraos/pi-tui";
 import { currentTheme } from "@linxiraos/pi-tui/theme/runtime";
 import type { TspTone } from "@linxiraos/pi-wire";
-import { pluralize } from "@linxiraos/pi-utils";
+import { M } from "../../i18n";
 import { settings } from "../../config/settings";
 import { isClosedTodo, selectCollapsedTodos, type TodoItem, type TodoPhase } from "../../tools/details/todo";
 import type { ObservableSession } from "../../task/session-observer-registry";
@@ -133,7 +133,7 @@ function todoPanel(
 	const closed = phases.reduce((sum, phase) => sum + phase.tasks.filter(isClosedTodo).length, 0);
 	const planMode = ctx.planMode?.enabled === true;
 	const symbols = currentTheme().symbols;
-	const header = `${symbols.icon("plan")} ${planMode ? "Plan Mode" : "Todos"} · ${closed}/${total}`;
+	const header = `${symbols.icon("plan")} ${planMode ? M.sidebarPlanMode : M.sidebarTodos} · ${closed}/${total}`;
 	// Preview the phase holding the current work: the one with an in-flight
 	// task, else the first with open work, else the last phase.
 	const active =
@@ -159,7 +159,7 @@ function subagentPanel(provider: (() => ObservableSession[]) | undefined): {
 	const ordered = [...subs.filter(s => s.status === "active"), ...subs.filter(s => s.status !== "active")];
 	const symbols = currentTheme().symbols;
 	return {
-		header: `${symbols.icon("agents")} Agents · ${running}/${subs.length} running`,
+		header: `${symbols.icon("agents")} ${M.sidebarAgents} · ${running}/${subs.length} ${M.sidebarRunning}`,
 		rows: ordered.slice(0, SUBAGENT_ROW_LIMIT),
 	};
 }
@@ -185,7 +185,7 @@ function mcpPanel(mcp: SidebarMcpSource | undefined): { header: string; counts: 
 	if (pending > 0) counts.push({ glyph: symbols.symbol("status.pending"), tone: "warning", count: pending });
 	if (failed > 0) counts.push({ glyph: symbols.symbol("status.error"), tone: "error", count: failed });
 	return {
-		header: `${symbols.icon("extensionMcp")} MCP · ${total} ${pluralize("server", total)}`,
+		header: `${symbols.icon("extensionMcp")} ${M.sidebarMcp} · ${M.sidebarMcpServersFmt(total)}`,
 		counts,
 	};
 }
@@ -202,7 +202,7 @@ function gitPanel(snapshot: SidebarGitSnapshot): {
 	counts: readonly GitCount[];
 	commits: SidebarGitSnapshot["commits"];
 } {
-	const header: string[] = [`${currentTheme().symbols.icon("branch")} ${snapshot.branch ?? "detached"}`];
+	const header: string[] = [`${currentTheme().symbols.icon("branch")} ${snapshot.branch ?? M.sidebarDetached}`];
 	if (snapshot.ahead > 0) header.push(`↑${snapshot.ahead}`);
 	if (snapshot.behind > 0) header.push(`↓${snapshot.behind}`);
 	const counts: GitCount[] = [];
@@ -217,7 +217,7 @@ function createBuiltinWidgets(sources: SidebarSources): SidebarWidget[] {
 	return [
 		{
 			id: "context",
-			title: "Context",
+			title: M.sidebarContext,
 			order: 0,
 			build: ctx => {
 				const line = contextGaugeLine(ctx);
@@ -226,7 +226,7 @@ function createBuiltinWidgets(sources: SidebarSources): SidebarWidget[] {
 		},
 		{
 			id: "todos",
-			title: "Todos",
+			title: M.sidebarTodos,
 			order: 10,
 			build: ctx => {
 				const panel = todoPanel(
@@ -246,7 +246,7 @@ function createBuiltinWidgets(sources: SidebarSources): SidebarWidget[] {
 		},
 		{
 			id: "subagents",
-			title: "Subagents",
+			title: M.sidebarSubagents,
 			order: 20,
 			build: () => {
 				const panel = subagentPanel(sources.subagents);
