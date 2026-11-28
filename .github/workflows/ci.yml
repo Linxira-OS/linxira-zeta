@@ -1694,7 +1694,7 @@ jobs:
    # job runs after the release is published and is advisory: a lagging package
    # repository must not fail a release, but a broken upgrade must be visible.
    verify_linux_upgrade:
-      name: Verify Linux upgrade (zwork -> Zeta)
+      name: Verify Linux upgrade (retired desktop -> suite meta)
       if: ${{ needs.release_metadata.outputs.is-release == 'true' && !cancelled() &&
          needs.release_github.result == 'success' }}
       needs: [release_metadata, release_github]
@@ -1704,7 +1704,7 @@ jobs:
          - uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10 # v6.0.3
          - name: Install libarchive tools
            run: sudo apt-get update && sudo apt-get install -y libarchive-tools
-         - name: Download the zwork-era package and the current repository package
+         - name: Download the retired package, the suite meta package and its components
            env:
               GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
            run: |
@@ -1717,42 +1717,55 @@ jobs:
               gh release download zeta-repo --repo Linxira-OS/packages \
                 --pattern 'linxira-zeta-*.pkg.tar.zst' --dir temp/upgrade --clobber
               old=$(ls temp/upgrade/linxira-zeta-1.4.10-*.pkg.tar.zst)
-              # The suite meta package is linxira-zeta-<version>-<rel>-any now that
-              # it only carries dependencies; c-bin/ide sort differently and are
-              # excluded by the name regex.
+              # The suite meta package is linxira-zeta-<version>-<rel>-any; it
+              # carries only depends/replaces/conflicts. Components are separate
+              # packages and are selected explicitly below.
               new=$(ls temp/upgrade/linxira-zeta-*.pkg.tar.zst |
                 grep -E '/linxira-zeta-[0-9]+\.[0-9]+\.[0-9]+-[0-9]+-(x86_64|any)\.pkg\.tar\.zst$' |
                 grep -v '/linxira-zeta-1\.4\.10-' | sort -V | tail -n1)
+              c_bin=$(ls temp/upgrade/linxira-zeta-c-bin-*.pkg.tar.zst | sort -V | tail -n1)
+              ide=$(ls temp/upgrade/linxira-zeta-ide-*.pkg.tar.zst | sort -V | tail -n1)
               old_ver=$(bsdtar -xOf "$old" .PKGINFO | sed -n 's/^pkgver = //p')
               new_ver=$(bsdtar -xOf "$new" .PKGINFO | sed -n 's/^pkgver = //p')
-              # The manifest version must describe what the signed index says it does.
-              db_sha=$(bsdtar -xOf temp/upgrade/linxira-zeta.db.tar.zst | awk '
-                /^%NAME%$/ { getline; name = $0; next }
-                /^%SHA256SUM%$/ { getline; if (name == "linxira-zeta") { print; exit } }')
-              actual_sha=$(sha256sum "$new" | awk '{print $1}')
-              if [ "$db_sha" != "$actual_sha" ]; then
-                echo "::error::package sha256 $actual_sha does not match the signed index $db_sha"
-                exit 1
-              fi
+              # Every downloaded package must describe what the signed index says
+              # it does.
+              index_sha() {
+                bsdtar -xOf temp/upgrade/linxira-zeta.db.tar.zst | awk -v want="$1" '
+                  /^%NAME%$/ { getline; name = $0; next }
+                  /^%SHA256SUM%$/ { getline; if (name == want) { print; exit } }'
+              }
+              for pair in "linxira-zeta:$new" "linxira-zeta-c-bin:$c_bin" "linxira-zeta-ide:$ide"; do
+                name=${pair%%:*}
+                file=${pair#*:}
+                db_sha=$(index_sha "$name")
+                actual_sha=$(sha256sum "$file" | awk '{print $1}')
+                if [ "$db_sha" != "$actual_sha" ]; then
+                  echo "::error::$name sha256 $actual_sha does not match the signed index $db_sha"
+                  exit 1
+                fi
+              done
               release_ver="${{ needs.release_metadata.outputs.release-tag }}"
               release_ver=${release_ver#v}
-              echo "old=$old_ver new=$new_ver release=$release_ver"
+              echo "old=$old_ver new=$new_ver components=$(basename "$c_bin") $(basename "$ide") release=$release_ver"
               if [ "${new_ver%-*}" != "$release_ver" ]; then
                 echo "::warning::[linxira-zeta] serves $new_ver while the release tag is $release_ver; the packages workflow has not rebuilt yet"
               fi
               {
                 echo "OLD_PKG=$old"
                 echo "NEW_PKG=$new"
+                echo "COMPONENT_C=$c_bin"
+                echo "COMPONENT_IDE=$ide"
                 echo "OLD_VER=$old_ver"
                 echo "NEW_VER=$new_ver"
               } >> "$GITHUB_ENV"
          - name: Upgrade in disposable pacman roots
            run: |
               docker run --rm -v "$PWD:/workspace" -w /workspace \
-                -e OLD_PKG -e NEW_PKG -e OLD_VER -e NEW_VER \
+                -e OLD_PKG -e NEW_PKG -e COMPONENT_C -e COMPONENT_IDE -e OLD_VER -e NEW_VER \
                 archlinux:base bash -euxo pipefail -c '
                   bash scripts/packaging/verify-linux-upgrade.sh \
                     --old "$OLD_PKG" --new "$NEW_PKG" \
+                    --component "$COMPONENT_C" --component "$COMPONENT_IDE" \
                     --expect-old "$OLD_VER" --expect-new "$NEW_VER"
                 '
 

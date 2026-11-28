@@ -1,21 +1,26 @@
 #!/usr/bin/env bash
-# Prove the Linux desktop upgrade path against real release packages.
+# Prove the Linux package upgrade path against real release packages.
+#
+# The current linxira-zeta package is the dependency-only suite meta package:
+# it carries no payload, pins the component packages with versioned depends, and
+# replaces/conflicts the retired names (including linxira-zetawork).
 #
 # Two transactions are exercised, each in its own pacman root (the host system
 # is never touched):
 #
-#   1. linxira-zeta <old> -> linxira-zeta <new>   (same package name, zwork era
-#      desktop to Zeta desktop). Asserts the installed version, that the old
-#      zetawork file set is gone, that the new layout exists, that the bundled
-#      kernel reports the new version, and that ~/.zeta is byte-identical.
+#   1. linxira-zeta <old> -> linxira-zeta <new>   (same package name). The old
+#      zetawork-era desktop payload is removed by the upgrade; the new suite
+#      package installs no files. Asserts the installed version, that the old
+#      zetawork file set is gone, the suite meta contract, and that ~/.zeta is
+#      byte-identical.
 #   2. linxira-zetawork (synthetic stub, the retired package name) -> the real
 #      new package through a file:// sync repository, so pacman applies the
 #      published Replaces/Conflicts rather than a bare -U.
 #
-# Usage:
-#   verify-linux-upgrade.sh --old <linxira-zeta-old.pkg.tar.zst> \
-#                           --new <linxira-zeta-new.pkg.tar.zst> \
-#                           [--expect-old X] [--expect-new Y] [--workdir DIR]
+# --component is optional. Each supplied package must be pinned by the suite
+# package's depends, must provide the matching virtual (zetacode/zetaide), and
+# must carry a non-empty /usr/bin payload. Components are not installed in the
+# meta transaction: the meta package has no files and no dependency closure.
 #
 # Requires: pacman, bsdtar (libarchive), sha256sum, root. Intended for an Arch
 # container (archlinux:base) and for a Linxira WSL/root environment.
@@ -28,9 +33,27 @@ NEW_PKG=""
 EXPECT_OLD=""
 EXPECT_NEW=""
 WORKDIR=""
+COMPONENT_PKGS=()
 
 usage() {
-	sed -n '2,25p' "$0" | sed 's/^# \{0,1\}//'
+	cat <<'EOF'
+Usage:
+  verify-linux-upgrade.sh --old <linxira-zeta-old.pkg.tar.zst> \
+                          --new <linxira-zeta-new.pkg.tar.zst> \
+                          [--component <component.pkg.tar.zst> ...] \
+                          [--expect-old X] [--expect-new Y] [--workdir DIR]
+
+Proves:
+  - the old linxira-zeta package upgrades in place to the new suite package;
+  - the new suite package is dependency-only (no payload), depends on
+    linxira-zeta-c-bin and linxira-zeta-ide, and replaces/conflicts
+    linxira-zetawork;
+  - the old zetawork file set is removed and ~/.zeta stays byte-identical;
+  - a retired linxira-zetawork package is replaced through pacman -Su.
+
+--component packages are optional; when supplied, their provides and non-empty
+/usr/bin payloads are verified. They are not installed in the meta transaction.
+EOF
 	exit "${1:-2}"
 }
 
@@ -42,6 +65,10 @@ while [[ $# -gt 0 ]]; do
 		;;
 	--new)
 		NEW_PKG=${2:?--new needs a package}
+		shift 2
+		;;
+	--component)
+		COMPONENT_PKGS+=("${2:?--component needs a package}")
 		shift 2
 		;;
 	--expect-old)
@@ -70,6 +97,12 @@ done
 	echo "missing new package: $NEW_PKG" >&2
 	exit 2
 }
+for component_pkg in "${COMPONENT_PKGS[@]}"; do
+	[[ -f $component_pkg ]] || {
+		echo "missing component package: $component_pkg" >&2
+		exit 2
+	}
+done
 if [[ $(id -u) -ne 0 ]]; then
 	echo "this test installs packages into a disposable root and needs root" >&2
 	exit 2
@@ -85,6 +118,10 @@ WORKDIR=${WORKDIR:-$(mktemp -d "${TMPDIR:-/tmp}/zeta-upgrade.XXXXXX")}
 mkdir -p "$WORKDIR"
 OLD_PKG=$(cd "$(dirname "$OLD_PKG")" && pwd)/$(basename "$OLD_PKG")
 NEW_PKG=$(cd "$(dirname "$NEW_PKG")" && pwd)/$(basename "$NEW_PKG")
+COMPONENTS=()
+for component_pkg in "${COMPONENT_PKGS[@]}"; do
+	COMPONENTS+=("$(cd "$(dirname "$component_pkg")" && pwd)/$(basename "$component_pkg")")
+done
 # Never read the host's repository configuration: these roots have no sync DBs.
 MIN_CONF="$WORKDIR/pacman-min.conf"
 cat >"$MIN_CONF" <<'EOF'
@@ -102,6 +139,9 @@ fail() {
 pkg_version() {
 	pacman --root "$1" --dbpath "$1/var/lib/pacman" -Q "$2" 2>/dev/null | awk '{print $2}' || true
 }
+pkg_files() {
+	pacman --root "$1" --dbpath "$1/var/lib/pacman" -Ql "$2" 2>/dev/null | awk 'NF > 1 {print $2}' || true
+}
 init_root() {
 	local root=$1
 	mkdir -p "$root/var/lib/pacman/local" "$root/var/cache/pacman/pkg" "$root/etc"
@@ -116,9 +156,10 @@ pacman_into() {
 }
 
 echo "== metadata =="
-OLD_VERSION=$(bsdtar -xOf "$OLD_PKG" .PKGINFO | sed -n 's/^pkgver = //p')
-NEW_VERSION=$(bsdtar -xOf "$NEW_PKG" .PKGINFO | sed -n 's/^pkgver = //p')
+OLD_PKGINFO=$(bsdtar -xOf "$OLD_PKG" .PKGINFO)
 NEW_PKGINFO=$(bsdtar -xOf "$NEW_PKG" .PKGINFO)
+OLD_VERSION=$(sed -n 's/^pkgver = //p' <<<"$OLD_PKGINFO")
+NEW_VERSION=$(sed -n 's/^pkgver = //p' <<<"$NEW_PKGINFO")
 pass "old package $OLD_VERSION, new package $NEW_VERSION"
 if [[ -n $EXPECT_OLD && $OLD_VERSION != "$EXPECT_OLD" ]]; then
 	fail "old package version $OLD_VERSION != $EXPECT_OLD"
@@ -126,11 +167,75 @@ fi
 if [[ -n $EXPECT_NEW && $NEW_VERSION != "$EXPECT_NEW" ]]; then
 	fail "new package version $NEW_VERSION != $EXPECT_NEW"
 fi
-grep -qx 'replaces = linxira-zetawork' <<<"$NEW_PKGINFO" || fail "new package does not declare Replaces linxira-zetawork"
-grep -Eqx 'conflicts? = linxira-zetawork' <<<"$NEW_PKGINFO" || fail "new package does not declare Conflicts linxira-zetawork"
+if grep -qx 'replaces = linxira-zetawork' <<<"$NEW_PKGINFO" &&
+	grep -Eqx 'conflicts? = linxira-zetawork' <<<"$NEW_PKGINFO"; then
+	pass "suite package replaces and conflicts linxira-zetawork"
+else
+	fail "suite package does not declare Replaces/Conflicts linxira-zetawork"
+fi
+for component_name in linxira-zeta-c-bin linxira-zeta-ide; do
+	if grep -Eqx "depend = ${component_name}([<>=].*)?" <<<"$NEW_PKGINFO"; then
+		pass "suite package depends on $component_name"
+	else
+		fail "suite package does not declare depend on $component_name"
+	fi
+done
+NEW_FILE_LIST=$(bsdtar -tf "$NEW_PKG")
+if grep -qv '^\.' <<<"$NEW_FILE_LIST"; then
+	fail "suite package carries installable files: $(grep -v '^\.' <<<"$NEW_FILE_LIST" | tr '\n' ' ')"
+else
+	pass "suite package carries no installable payload (metadata only)"
+fi
+if grep -qx 'size = 0' <<<"$NEW_PKGINFO"; then
+	pass "suite package installed size is 0"
+else
+	fail "suite package does not declare size = 0"
+fi
 [[ -n $EXPECT_NEW ]] || EXPECT_NEW=$NEW_VERSION
 
-echo "== transaction 1: same package name (zwork desktop -> Zeta desktop) =="
+echo "== component packages =="
+if [[ ${#COMPONENTS[@]} -eq 0 ]]; then
+	echo "note: no --component packages supplied; component payloads not inspected"
+else
+	for component_pkg in "${COMPONENTS[@]}"; do
+		COMPONENT_INFO=$(bsdtar -xOf "$component_pkg" .PKGINFO)
+		COMPONENT_NAME=$(sed -n 's/^pkgname = //p' <<<"$COMPONENT_INFO")
+		COMPONENT_VERSION=$(sed -n 's/^pkgver = //p' <<<"$COMPONENT_INFO")
+		case $COMPONENT_NAME in
+		linxira-zeta-c-bin)
+			COMPONENT_PROVIDES=zetacode
+			COMPONENT_PAYLOAD=usr/bin/zetacode
+			;;
+		linxira-zeta-ide)
+			COMPONENT_PROVIDES=zetaide
+			COMPONENT_PAYLOAD=usr/bin/zetaide
+			;;
+		*)
+			fail "unexpected component package '$COMPONENT_NAME'"
+			continue
+			;;
+		esac
+		if grep -Eqx "depend = ${COMPONENT_NAME}([<>=].*)?" <<<"$NEW_PKGINFO"; then
+			pass "suite package pins $COMPONENT_NAME $COMPONENT_VERSION"
+		else
+			fail "component $COMPONENT_NAME is not pinned by the suite package"
+		fi
+		if grep -qx "provides = $COMPONENT_PROVIDES" <<<"$COMPONENT_INFO"; then
+			pass "$COMPONENT_NAME provides $COMPONENT_PROVIDES"
+		else
+			fail "$COMPONENT_NAME does not provide $COMPONENT_PROVIDES"
+		fi
+		COMPONENT_LISTING=$(bsdtar -tvf "$component_pkg")
+		COMPONENT_SIZE=$(awk -v path="$COMPONENT_PAYLOAD" '$NF == path {print $5; exit}' <<<"$COMPONENT_LISTING")
+		if [[ $COMPONENT_SIZE =~ ^[0-9]+$ && $COMPONENT_SIZE -gt 0 ]]; then
+			pass "$COMPONENT_NAME carries /$COMPONENT_PAYLOAD ($COMPONENT_SIZE bytes)"
+		else
+			fail "$COMPONENT_NAME is missing a non-empty /$COMPONENT_PAYLOAD"
+		fi
+	done
+fi
+
+echo "== transaction 1: same package name (retired desktop -> dependency-only suite) =="
 ROOT_A="$WORKDIR/root-a"
 HOME_A="$WORKDIR/home-a"
 init_root "$ROOT_A"
@@ -152,34 +257,11 @@ INSTALLED_NEW=$(pkg_version "$ROOT_A" linxira-zeta)
 for stale in usr/bin/zetawork usr/lib/zetawork; do
 	[[ ! -e "$ROOT_A/$stale" ]] && pass "old path removed: /$stale" || fail "old path survived the upgrade: /$stale"
 done
-for fresh in opt/linxira-zeta/zeta-desktop usr/bin/zeta-desktop \
-	usr/share/applications/linxira-zeta.desktop \
-	usr/share/icons/hicolor/512x512/apps/linxira-zeta.png; do
-	# Absolute symlinks (the packaged /usr/bin/zeta-desktop) dangle inside a
-	# test root, so -L must count as present.
-	[[ -e "$ROOT_A/$fresh" || -L "$ROOT_A/$fresh" ]] && pass "new path present: /$fresh" || fail "missing new path: /$fresh"
-done
-[[ -L "$ROOT_A/usr/bin/zeta-desktop" ]] && pass "usr/bin/zeta-desktop is the packaged symlink" || fail "usr/bin/zeta-desktop is not a symlink"
+INSTALLED_FILES=$(pkg_files "$ROOT_A" linxira-zeta)
+[[ -z $INSTALLED_FILES ]] && pass "installed suite package owns no files" || fail "installed suite package owns files: $(tr '\n' ' ' <<<"$INSTALLED_FILES")"
 
 CONFIG_SUM_AFTER=$(cd "$HOME_A" && find .zeta -type f -print0 | sort -z | xargs -0 -r sha256sum)
 [[ $CONFIG_SUM == "$CONFIG_SUM_AFTER" ]] && pass "~/.zeta is byte-identical" || fail "~/.zeta changed during the upgrade"
-
-KERNEL="$ROOT_A/opt/linxira-zeta/resources/zeta/zeta"
-if [[ -x $KERNEL ]]; then
-	VERSION_OUT=$("$KERNEL" --version 2>&1 || true)
-	EXPECT_BASE=${EXPECT_NEW%%-*}
-	if [[ $VERSION_OUT == *"$EXPECT_BASE"* ]]; then
-		pass "bundled kernel starts and reports $EXPECT_BASE ($VERSION_OUT)"
-	else
-		fail "bundled kernel --version output was: ${VERSION_OUT:0:200}"
-	fi
-else
-	fail "bundled kernel missing: /opt/linxira-zeta/resources/zeta/zeta"
-fi
-if [[ -e "$ROOT_A/opt/linxira-zeta/zeta-desktop" ]]; then
-	ELF_OUT=$(head -c 4 "$ROOT_A/opt/linxira-zeta/zeta-desktop" 2>/dev/null | od -An -tx1 | tr -d ' \n')
-	[[ $ELF_OUT == "7f454c46" ]] && pass "desktop entry point is an ELF binary" || fail "desktop entry point is not ELF (magic $ELF_OUT)"
-fi
 
 echo "== transaction 2: retired linxira-zetawork is replaced =="
 ROOT_B="$WORKDIR/root-b"
@@ -236,5 +318,5 @@ if [[ $FAILS -ne 0 ]]; then
 	echo "Linux upgrade verification FAILED ($FAILS problem(s)); roots kept in $WORKDIR" >&2
 	exit 1
 fi
-echo "Linux upgrade verification passed: $OLD_VERSION -> $EXPECT_NEW in place, linxira-zetawork replaced, ~/.zeta preserved."
+echo "Linux upgrade verification passed: $OLD_VERSION -> $EXPECT_NEW in place, suite meta contract intact, linxira-zetawork replaced, ~/.zeta preserved."
 rm -rf "$WORKDIR"
