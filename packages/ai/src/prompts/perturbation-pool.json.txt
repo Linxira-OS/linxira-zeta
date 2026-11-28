@@ -21190,6 +21190,77 @@
 				"**Memory boundary.** Tracking records _process_ state only — phase, progress, blockers, plan mirrors, the action log. It is NEVER a store for learned knowledge facts: durable facts belong to the memory tools (`retain`, `recall`, `memory_edit`). Keep the two stores disjoint."
 			],
 			"manual": true
+		},
+		{
+			"source": "### Writing style: a human project log, not a status dump",
+			"origin": "tools/tracking.md",
+			"variants": [
+				"### Writing style: a human project log, not a status dump"
+			],
+			"manual": true
+		}
+,
+		{
+			"source": "Write for a teammate returning after a week. Every field should answer “what changed, why, what is still uncertain, what happens next”; never write a bare status code, a file inventory, or a machine report.",
+			"origin": "tools/tracking.md",
+			"variants": [
+				"Write for a teammate returning after a week. Every field should answer “what changed, why, what is still uncertain, what happens next”; never write a bare status code, a file inventory, or a machine report."
+			],
+			"manual": true
+		}
+,
+		{
+			"source": "- `progress`: one to three plain sentences. Say what is actually working and what is not. Prefer “The picker now opens on bare `/cd`; selection still goes through the old move path, so rollback is untested” over “implementation 70%”.",
+			"origin": "tools/tracking.md",
+			"variants": [
+				"- `progress`: one to three plain sentences. Say what is actually working and what is not. Prefer “The picker now opens on bare `/cd`; selection still goes through the old move path, so rollback is untested” over “implementation 70%”."
+			],
+			"manual": true
+		}
+,
+		{
+			"source": "- `phase`: a short human label (“wiring the picker”, “waiting on CI”), not a numeric percentage.",
+			"origin": "tools/tracking.md",
+			"variants": [
+				"- `phase`: a short human label (“wiring the picker”, “waiting on CI”), not a numeric percentage."
+			],
+			"manual": true
+		}
+,
+		{
+			"source": "- `log_action.detail`: the consequence or tradeoff, not “edited file X”. Name why the change matters and what to watch.",
+			"origin": "tools/tracking.md",
+			"variants": [
+				"- `log_action.detail`: the consequence or tradeoff, not “edited file X”. Name why the change matters and what to watch."
+			],
+			"manual": true
+		}
+,
+		{
+			"source": "- `update_index`: prose sections a person can read top to bottom; link the plan, do not paste raw JSON or tool output.",
+			"origin": "tools/tracking.md",
+			"variants": [
+				"- `update_index`: prose sections a person can read top to bottom; link the plan, do not paste raw JSON or tool output."
+			],
+			"manual": true
+		}
+,
+		{
+			"source": "- `decisions`: the choice, the reason, and the alternative rejected. One sentence each.",
+			"origin": "tools/tracking.md",
+			"variants": [
+				"- `decisions`: the choice, the reason, and the alternative rejected. One sentence each."
+			],
+			"manual": true
+		}
+,
+		{
+			"source": "- Keep secrets, credentials and customer data out of every field.",
+			"origin": "tools/tracking.md",
+			"variants": [
+				"- Keep secrets, credentials and customer data out of every field."
+			],
+			"manual": true
 		}
 	]
 }
