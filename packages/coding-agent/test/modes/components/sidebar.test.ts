@@ -2,11 +2,7 @@ import { afterEach, beforeAll, describe, expect, it } from "bun:test";
 import { UiNode } from "@linxiraos/pi-tui";
 import { Settings, settings } from "@linxiraos/zeta/config/settings";
 import { cfgTuiSidebarWidgets } from "@linxiraos/zeta/modes/settings";
-import {
-	SIDEBAR_WIDTH,
-	SidebarComponent,
-	type SidebarSources,
-} from "../../../src/modes/components/sidebar";
+import { SIDEBAR_WIDTH, SidebarComponent, type SidebarSources } from "../../../src/modes/components/sidebar";
 import type { ObservableSession } from "../../../src/task/session-observer-registry";
 import type { TodoPhase } from "../../../src/tools/details/todo";
 import type { SegmentContext } from "../../../src/modes/view-model/status-line/types";
@@ -19,7 +15,9 @@ afterEach(() => {
 	cfgTuiSidebarWidgets.clearOverride(settings);
 });
 
-function context(update: Partial<Pick<SegmentContext, "contextPercent" | "contextWindow" | "planMode">>): SegmentContext {
+function context(
+	update: Partial<Pick<SegmentContext, "contextPercent" | "contextWindow" | "planMode">>,
+): SegmentContext {
 	return {
 		contextPercent: null,
 		contextWindow: 0,
