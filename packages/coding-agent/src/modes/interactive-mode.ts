@@ -15,6 +15,7 @@ import type { KeyId } from "../config/keybindings/key-id";
 import type { AsyncJobManagerApi } from "../async/job-manager";
 import { stopAgentRun } from "../async/job-control";
 import { IrcBus } from "../irc/bus";
+import { M } from "../i18n";
 import { wireTuiTexts } from "../i18n/wire-tui";
 import { AgentLifecycleManager } from "../registry/agent-lifecycle";
 import { collectTrayInput, runsInlineAgent, TrayFeed, TrayMainActivity } from "./tray";
@@ -5877,17 +5878,12 @@ export class InteractiveMode implements InteractiveModeContext {
 			if (next) await this.session.enterTeamMode();
 			else await this.session.exitTeamMode();
 		} catch (error) {
-			this.showError(
-				`Could not ${next ? "enter" : "exit"} Team mode: ${error instanceof Error ? error.message : String(error)}`,
-			);
+			const reason = error instanceof Error ? error.message : String(error);
+			this.showError(next ? M.teamModeEnterFailedFmt(reason) : M.teamModeExitFailedFmt(reason));
 			return false;
 		}
 		this.lastAssistantUsage = undefined;
-		this.showStatus(
-			next
-				? "Team mode enabled. Workers take stable module roles; tracking is forced on for this session scope."
-				: "Team mode disabled.",
-		);
+		this.showStatus(next ? M.teamModeEnabled : M.teamModeDisabled);
 		return true;
 	}
 

@@ -11,6 +11,7 @@
  */
 import { type Accessor, type JSXNode, type KeyEvent, untrack } from "@linxiraos/pi-tui";
 import type { TspSpan, TspText } from "@linxiraos/pi-wire";
+import { M } from "../../../i18n";
 import { listKeyId } from "../../../config/keybindings/matchers";
 import type { TeamWorkspaceEntry, TeamWorkspaceModel } from "../../../modes/view-model/overlays/team-workspace";
 import "../../styles/panels/team-workspace";
@@ -58,8 +59,8 @@ function entryLabel(entry: TeamWorkspaceEntry): TspText {
 
 function detailLines(model: TeamWorkspaceModel): TspSpan[][] {
 	const snapshot = model.snapshot;
-	if (!snapshot) return [[{ s: "muted", t: model.loading ? "Loading Teams…" : "No Team database." }]];
-	if (!snapshot.team) return [[{ s: "muted", t: "Select a Team with Enter." }]];
+	if (!snapshot) return [[{ s: "muted", t: model.loading ? M.teamWorkspaceLoading : M.teamWorkspaceNoDb }]];
+	if (!snapshot.team) return [[{ s: "muted", t: M.teamWorkspaceSelectTeam }]];
 	const lines: TspSpan[][] = [
 		[
 			{ s: "strong", t: snapshot.team.name },
@@ -69,42 +70,44 @@ function detailLines(model: TeamWorkspaceModel): TspSpan[][] {
 		[
 			{
 				t: [
-					`${snapshot.personas.length} personas`,
-					`${snapshot.pms.length} PMs`,
-					`${snapshot.engineers.length} engineers`,
-					`${snapshot.rooms.length} rooms`,
-					`${snapshot.plans.length} plans`,
-					`${snapshot.taskCount} tasks`,
-					`${snapshot.memoryKeys.length} memory scopes`,
+					M.teamWorkspaceCountsFmt(
+						snapshot.personas.length,
+						snapshot.pms.length,
+						snapshot.engineers.length,
+						snapshot.rooms.length,
+						snapshot.plans.length,
+						snapshot.taskCount,
+						snapshot.memoryKeys.length,
+					),
 				].join(" · "),
 			},
 		],
 	];
 	if (snapshot.defaultPersonaId)
-		lines.push([{ s: "muted", t: `default persona · ${snapshot.defaultPersonaId}` }]);
+		lines.push([{ s: "muted", t: M.teamWorkspaceDefaultPersonaFmt(snapshot.defaultPersonaId) }]);
 	const selected = model.selection;
 	switch (selected.kind) {
 		case "team":
-			lines.push([{ s: "muted", t: "Enter loads this Team's detail." }]);
+			lines.push([{ s: "muted", t: M.teamWorkspaceEnterTeam }]);
 			break;
 		case "persona":
 			lines.push([
 				{
 					s: "strong",
-					t: `${selected.persona.name} · ${selected.persona.role} · revision ${selected.persona.revision}`,
+					t: M.teamWorkspacePersonaFmt(selected.persona.name, selected.persona.role, selected.persona.revision),
 				},
 			]);
 			break;
 		case "person":
 			lines.push([
-				{ s: "strong", t: `${selected.person.name} · ${selected.person.detail ?? selected.person.role}` },
+				{ s: "strong", t: M.teamWorkspacePersonFmt(selected.person.name, selected.person.detail ?? selected.person.role) },
 			]);
 			break;
 		case "room":
 			lines.push([
 				{
 					s: "strong",
-					t: `#${selected.room.name} · ${selected.room.kind} · ${selected.room.memberCount} members · #${selected.room.lastSeq}`,
+					t: M.teamWorkspaceRoomFmt(selected.room.name, selected.room.kind, selected.room.memberCount, selected.room.lastSeq),
 				},
 			]);
 			break;
@@ -112,19 +115,19 @@ function detailLines(model: TeamWorkspaceModel): TspSpan[][] {
 			lines.push([
 				{
 					s: "strong",
-					t: `Plan ${selected.plan.id} · ${selected.plan.status} · revision ${selected.plan.revision}`,
+					t: M.teamWorkspacePlanFmt(selected.plan.id, selected.plan.status, selected.plan.revision),
 				},
 			]);
-			lines.push([{ s: "muted", t: `${selected.plan.itemCount} items · ${selected.plan.title}` }]);
+			lines.push([{ s: "muted", t: M.teamWorkspaceItemsFmt(selected.plan.itemCount, selected.plan.title) }]);
 			break;
 		case "memory":
 			lines.push([{ s: "strong", t: selected.key }]);
-			lines.push([{ s: "muted", t: "Team memory scope" }]);
+			lines.push([{ s: "muted", t: M.teamWorkspaceMemoryScope }]);
 			break;
 		default:
 			break;
 	}
-	lines.push([{ s: "dim", t: "Use /team persona|plan|profile|memory to edit from the conversation." }]);
+	lines.push([{ s: "dim", t: M.teamWorkspaceEditHint }]);
 	return lines;
 }
 
@@ -146,8 +149,8 @@ function workspaceView(props: TeamWorkspacePanelProps): JSXNode {
 				key="head"
 				role="zeta.team.head"
 				spans={[
-					{ s: "strong accent", t: "Team" },
-					{ s: "dim", t: ` · ${snapshot?.teams.length ?? 0} teams` },
+					{ s: "strong accent", t: M.teamWorkspaceTitle },
+					{ s: "dim", t: ` · ${M.teamWorkspaceTeamsFmt(snapshot?.teams.length ?? 0)}` },
 				]}
 			/>
 			{model.error ? (
@@ -179,12 +182,12 @@ function workspaceView(props: TeamWorkspacePanelProps): JSXNode {
 			<text
 				key="hint"
 				role="zeta.team.hint"
-				spans={[{ s: "dim", t: "↑/↓ select · Enter open Team · r refresh · Esc back/close" }]}
+				spans={[{ s: "dim", t: M.teamWorkspaceKeyHint }]}
 			/>
 			<row key="actions" role="zeta.actions" align="center" gap="sm">
 				<spacer grow={1} />
-				<ActionButton id="close" label="Close" keys={["escape"]} />
-				<ActionButton id="refresh" label="Refresh" keys={["r"]} />
+				<ActionButton id="close" label={M.teamWorkspaceClose} keys={["escape"]} />
+				<ActionButton id="refresh" label={M.teamWorkspaceRefresh} keys={["r"]} />
 			</row>
 		</col>
 	);
