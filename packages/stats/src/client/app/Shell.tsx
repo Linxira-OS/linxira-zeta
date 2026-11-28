@@ -63,26 +63,6 @@ export function Shell({ section, onSectionChange, range, onRangeChange, children
 					<Menu size={16} />
 				</button>
 				<div className="topbar-brand">
-					<svg className="topbar-mark" viewBox="0 0 64 64" width="22" height="22" aria-hidden="true">
-						<defs>
-							<linearGradient id="zeta-mark-grad" x1="0" y1="0" x2="1" y2="1">
-								<stop offset="0" stopColor="oklch(0.7 0.24 340)" />
-								<stop offset=".5" stopColor="oklch(0.62 0.21 295)" />
-								<stop offset="1" stopColor="oklch(0.81 0.14 200)" />
-							</linearGradient>
-						</defs>
-						<text
-							x="32"
-							y="47"
-							textAnchor="middle"
-							fontSize="52"
-							fontWeight="700"
-							fontFamily="Georgia, 'Times New Roman', serif"
-							fill="url(#zeta-mark-grad)"
-						>
-							ζ
-						</text>
-					</svg>
 					<span>zeta</span>
 					<span className="topbar-slash">/</span>
 					<span className="topbar-title">{t("nav.breadcrumb-stats")}</span>
