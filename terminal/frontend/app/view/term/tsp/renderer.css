@@ -23,11 +23,103 @@
     height: 100%;
     min-height: 0;
     padding: 8px;
-    overflow: auto;
+    overflow: hidden;
     color: var(--main-text-color);
     background: var(--main-bg-color);
     font: var(--base-font);
     line-height: var(--tsp-line-height);
+}
+
+/* A guest that describes the three surface regions gets the native layout:
+   `main` scrolls, `dock` (the composer) stays pinned, `layer` floats above. */
+.tsp-surface > [data-tsp-region="main"] {
+    flex: 1 1 auto;
+    min-height: 0;
+    overflow-x: hidden;
+    overflow-y: auto;
+}
+
+.tsp-surface > [data-tsp-region="dock"] {
+    position: relative;
+    z-index: 2;
+    flex: 0 0 auto;
+    background: var(--main-bg-color);
+}
+
+.tsp-surface > [data-tsp-region="layer"] {
+    position: absolute;
+    inset: 8px;
+    z-index: 4;
+    pointer-events: none;
+}
+
+.tsp-surface > [data-tsp-region="layer"] * {
+    pointer-events: auto;
+}
+
+.tsp-surface:not(:has(> [data-tsp-region="main"])) {
+    overflow: auto;
+}
+
+/* Right-edge transcript rail: one tick per user message, plus a return to the
+   newest row when the user has scrolled away from the bottom. */
+.tsp-scroll-rail {
+    position: absolute;
+    top: 10px;
+    right: 2px;
+    bottom: 10px;
+    z-index: 5;
+    width: 10px;
+    pointer-events: none;
+}
+
+.tsp-scroll-marker {
+    position: absolute;
+    right: 0;
+    width: 7px;
+    height: 3px;
+    padding: 0;
+    border: 0;
+    border-radius: 2px;
+    background: var(--accent-color);
+    opacity: 0.65;
+    cursor: pointer;
+    pointer-events: auto;
+    transform: translateY(-50%);
+    transition: width 120ms ease, opacity 120ms ease;
+}
+
+.tsp-scroll-marker:hover,
+.tsp-scroll-marker:focus-visible {
+    width: 11px;
+    opacity: 1;
+    outline: none;
+}
+
+.tsp-scroll-bottom {
+    position: absolute;
+    right: 2px;
+    bottom: 12px;
+    z-index: 6;
+    display: grid;
+    place-items: center;
+    width: 22px;
+    height: 22px;
+    padding: 0;
+    border: 1px solid var(--border-color);
+    border-radius: 999px;
+    background: var(--main-bg-color);
+    color: var(--main-text-color);
+    box-shadow: 0 2px 8px rgb(0 0 0 / 25%);
+    cursor: pointer;
+    pointer-events: auto;
+}
+
+.tsp-scroll-bottom:hover,
+.tsp-scroll-bottom:focus-visible {
+    border-color: var(--accent-color);
+    color: var(--accent-color);
+    outline: none;
 }
 
 .tsp-surface *,

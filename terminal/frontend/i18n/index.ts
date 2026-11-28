@@ -133,6 +133,8 @@ export const en = {
 
     "tsp.unsupported": "Unsupported content: {kind}",
     "tsp.empty": "Nothing to show",
+    "tsp.scroll.toMessage": "Jump to your message",
+    "tsp.scroll.toBottom": "Jump to newest",
     "tsp.moreLines": "{count} more lines",
     "tsp.exit": "exit {code}",
     "tsp.role.button": "Button",
@@ -1457,6 +1459,8 @@ export const zhCN: Messages = {
 
     "tsp.unsupported": "不支持的内容：{kind}",
     "tsp.empty": "暂无内容",
+    "tsp.scroll.toMessage": "跳到你的消息",
+    "tsp.scroll.toBottom": "回到最新",
     "tsp.moreLines": "还有 {count} 行",
     "tsp.exit": "退出码 {code}",
     "tsp.role.button": "按钮",
