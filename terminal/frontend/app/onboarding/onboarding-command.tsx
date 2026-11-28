@@ -5,7 +5,7 @@ import { useCallback, useLayoutEffect, useRef, useState } from "react";
 import { useI18n } from "../../i18n";
 import { FakeBlock } from "./onboarding-layout";
 import { FakeTermBlock } from "./onboarding-layout-term";
-import waveLogo from "/logos/wave-logo.png";
+import zetaLogo from "@/app/asset/logo.svg?url";
 
 export type CommandRevealProps = {
     command: string;
@@ -102,8 +102,8 @@ export const ViewShortcutsCommand = ({ isMac, onComplete }: { isMac: boolean; on
 
 export const ViewLogoCommand = ({ onComplete }: { onComplete?: () => void }) => {
     return (
-        <FakeCommand command="wsh view public/wave-logo.png" onComplete={onComplete}>
-            <FakeBlock icon="image" name="wave-logo.png" imgsrc={waveLogo} />
+        <FakeCommand command="wsh view public/zeta-terminal.svg" onComplete={onComplete}>
+            <FakeBlock icon="image" name="zeta-terminal.svg" imgsrc={zetaLogo} />
         </FakeCommand>
     );
 };
