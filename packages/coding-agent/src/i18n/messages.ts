@@ -3302,6 +3302,31 @@ export interface Messages {
 	btwQueueDismiss: string; // Dismiss button
 	btwQueueInject: string; // Add to draft button
 	btwQueueOpen: string; // Open button
+	teamWorkspaceTitle: string;
+	teamWorkspaceTeamsFmt: (count: number) => string;
+	teamWorkspaceLoading: string;
+	teamWorkspaceNoDb: string;
+	teamWorkspaceSelectTeam: string;
+	teamWorkspaceCountsFmt: (personas: number, pms: number, engineers: number, rooms: number, plans: number, tasks: number, memory: number) => string;
+	teamWorkspaceDefaultPersonaFmt: (id: string) => string;
+	teamWorkspaceEnterTeam: string;
+	teamWorkspaceRevisionFmt: (revision: number) => string;
+	teamWorkspacePersonaFmt: (name: string, role: string, revision: number) => string;
+	teamWorkspacePersonFmt: (name: string, detail: string) => string;
+	teamWorkspaceRoomFmt: (name: string, kind: string, members: number, seq: number) => string;
+	teamWorkspacePlanFmt: (id: string, status: string, revision: number) => string;
+	teamWorkspaceItemsFmt: (count: number, title: string) => string;
+	teamWorkspaceMemoryScope: string;
+	teamWorkspaceEditHint: string;
+	teamWorkspaceKeyHint: string;
+	teamWorkspaceClose: string;
+	teamWorkspaceRefresh: string;
+
+	teamModeEnterFailedFmt: (reason: string) => string;
+	teamModeExitFailedFmt: (reason: string) => string;
+	teamModeEnabled: string;
+	teamModeDisabled: string;
+
 }
 
 export { M } from "./index";
