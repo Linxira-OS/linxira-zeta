@@ -12,6 +12,7 @@
 import { type JSXNode, untrack } from "@linxiraos/pi-tui";
 import type { TspSpan } from "@linxiraos/pi-wire";
 import type { BtwQueueItem } from "../../../session/btw-queue";
+import { M } from "../../../i18n";
 import { keyTitle } from "../../styles/panels/common";
 import "../../styles/panels/btw-queue-panel";
 import { actionKeyId, kbdOf } from "../../keys/hints";
@@ -25,7 +26,7 @@ export const BTW_QUEUE_SHEET: SheetAttributes = {
 	role: "zeta.overlay.btwQueue",
 	anchor: "center",
 	size: "md",
-	head: "Side questions",
+	head: M.btwQueueTitle,
 	modal: true,
 };
 
@@ -96,7 +97,7 @@ export function BtwQueuePanel(props: { readonly model: BtwQueueModel }): JSXNode
 						key="summary"
 						role="zeta.btwQueue.summary"
 						spans={[
-							{ s: "strong", t: unread > 0 ? `${unread} unread` : "No unread questions" },
+							{ s: "strong", t: unread > 0 ? M.btwQueueUnreadFmt(unread) : M.btwQueueNoUnread },
 							{ s: "dim", t: ` · ${model.items.length} recent` },
 						]}
 					/>
@@ -118,10 +119,15 @@ export function BtwQueuePanel(props: { readonly model: BtwQueueModel }): JSXNode
 					/>
 					<row key="actions" role="zeta.actions" align="center" gap="sm">
 						<spacer grow={1} />
-						<Button label="Close" act="close" shortcut={actionKeyId("tui.select.cancel", "escape")} />
-						<Button label="Dismiss" act="dismiss" shortcut="x" />
-						<Button label="Add to draft" act="inject" shortcut="i" />
-						<Button label="Open" act="open" shortcut={actionKeyId("tui.select.confirm", "enter")} accent />
+						<Button label={M.btwQueueClose} act="close" shortcut={actionKeyId("tui.select.cancel", "escape")} />
+						<Button label={M.btwQueueDismiss} act="dismiss" shortcut="x" />
+						<Button label={M.btwQueueInject} act="inject" shortcut="i" />
+						<Button
+							label={M.btwQueueOpen}
+							act="open"
+							shortcut={actionKeyId("tui.select.confirm", "enter")}
+							accent
+						/>
 					</row>
 				</col>
 			);

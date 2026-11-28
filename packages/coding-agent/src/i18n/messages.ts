@@ -3285,6 +3285,23 @@ export interface Messages {
 	modelsUnknownCompatKeyPlacesFmt: (key: string, count: number) => string; // <key> at <count> places
 	modelsUnknownCompatKeyMoreFmt: (count: number) => string; // , +<count> more
 	modelsUnknownCompatKeyOmittedFmt: (n: number, file: string) => string; // <n> more unknown compat key(s) in <file>; see the debug log for the full list.
+	// Right sidebar and side-question drawer (Zeta surfaces).
+	sidebarContext: string; // Context panel title
+	sidebarTodos: string; // Todos panel title
+	sidebarPlanMode: string; // Plan-mode todo header
+	sidebarSubagents: string; // Subagents panel title
+	sidebarAgents: string; // Agents header
+	sidebarRunning: string; // Running count label
+	sidebarMcp: string; // MCP panel title
+	sidebarMcpServersFmt: (count: number) => string; // N MCP servers
+	sidebarDetached: string; // Detached HEAD label
+	btwQueueTitle: string; // Side questions drawer title
+	btwQueueUnreadFmt: (count: number) => string; // N unread
+	btwQueueNoUnread: string; // No unread questions
+	btwQueueClose: string; // Close button
+	btwQueueDismiss: string; // Dismiss button
+	btwQueueInject: string; // Add to draft button
+	btwQueueOpen: string; // Open button
 }
 
 export { M } from "./index";

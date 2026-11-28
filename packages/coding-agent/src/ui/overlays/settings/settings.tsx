@@ -44,7 +44,7 @@ import { fuzzyRank } from "../../../utils/fuzzy";
 import { editLine, type LineState } from "./line-edit";
 import type { SettingsPageRequest } from "./page-request";
 import { createProviderLimitsEditor, type ProviderLimitsEditor } from "./provider-limits";
-import { SETTINGS_PAGES } from "./pages";
+import { settingsInstalledPage, settingsPage } from "./pages";
 import "../../styles/settings/settings";
 import { composerShape, composerShapeIds } from "../../styles/composer/shapes";
 import { listKeyId } from "../../../config/keybindings/matchers";
@@ -513,7 +513,7 @@ export function SettingsWindow(props: {
 		results.sort((a, b) => a.best - b.best || a.order - b.order);
 		const items: Item[] = [];
 		for (const result of results) {
-			const page = SETTINGS_PAGES[result.tab];
+			const page = settingsPage(result.tab);
 			items.push({ id: `__tab:${result.tab}`, label: page.label, heading: true, shown: "" });
 			items.push(...result.items);
 		}
@@ -1210,9 +1210,9 @@ export function SettingsWindow(props: {
 		}));
 		for (const id of SETTING_TABS) {
 			const changed = changedCount(id);
-			out.push({ id, label: SETTINGS_PAGES[id].label, icon: id, changed: changed > 0 ? changed : undefined });
+			out.push({ id, label: settingsPage(id).label, icon: id, changed: changed > 0 ? changed : undefined });
 		}
-		out.push({ id: PLUGINS_PAGE, label: "Installed", icon: "plugins", group: "Plugins" });
+		out.push({ id: PLUGINS_PAGE, label: settingsInstalledPage(), icon: "plugins", group: "Plugins" });
 		return out;
 	});
 
@@ -1436,7 +1436,7 @@ export function SettingsWindow(props: {
 				const host = hostPrefs();
 				if (host) return host.lead;
 				if (id === PLUGINS_PAGE) return "Loading installed plugins…";
-				return isSettingTab(id) ? SETTINGS_PAGES[id].lead : undefined;
+				return isSettingTab(id) ? settingsPage(id).lead : undefined;
 			}}
 			query={() => (searching() ? query().text : undefined)}
 			cursor={() => (searching() ? query().cursor : undefined)}
