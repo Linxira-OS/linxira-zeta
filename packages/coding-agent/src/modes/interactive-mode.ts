@@ -233,6 +233,7 @@ import { SelectorController } from "./controllers/selector-controller";
 import { SessionFocusController } from "./controllers/session-focus-controller";
 import { SSHCommandController } from "./controllers/ssh-command-controller";
 import { TanCommandController } from "./controllers/tan-command-controller";
+import { presentTeamWorkspace } from "./controllers/team-workspace";
 import { TodoCommandController } from "./controllers/todo-command-controller";
 import { describeLoopCondition, evaluateLoopCondition, type LoopConditionVerdict } from "./loop-condition";
 import {
@@ -5864,6 +5865,32 @@ export class InteractiveMode implements InteractiveModeContext {
 		this.showStatus("Lead mode disabled.");
 	}
 
+	/**
+	 * `/team on|off` (no argument toggles). Team mode reuses the Vibe worker
+	 * runtime with a module-role hierarchy and restores the prior toolset and
+	 * tracking state on exit. Errors stay visible in the conversation.
+	 */
+	async handleTeamModeCommand(enabled?: boolean): Promise<boolean> {
+		const active = this.session.getTeamModeState()?.enabled === true;
+		const next = enabled ?? !active;
+		try {
+			if (next) await this.session.enterTeamMode();
+			else await this.session.exitTeamMode();
+		} catch (error) {
+			this.showError(
+				`Could not ${next ? "enter" : "exit"} Team mode: ${error instanceof Error ? error.message : String(error)}`,
+			);
+			return false;
+		}
+		this.lastAssistantUsage = undefined;
+		this.showStatus(
+			next
+				? "Team mode enabled. Workers take stable module roles; tracking is forced on for this session scope."
+				: "Team mode disabled.",
+		);
+		return true;
+	}
+
 	async handlePlanModeCommand(
 		initialPrompt?: string,
 		input?: Pick<SubmittedUserInput, "images" | "imageLinks">,
@@ -8077,6 +8104,16 @@ export class InteractiveMode implements InteractiveModeContext {
 	async showDirectoryPicker(): Promise<void> {
 		if (this.#vibeSessionTransitionBlocked()) return;
 		await this.#selectorController.showDirectoryPicker();
+	}
+
+	/** Open the multi-Team workspace: every Team, its contacts, rooms and plans. */
+	showTeamWorkspace(): void {
+		presentTeamWorkspace(this);
+	}
+
+	/** `/team hub`: the same workspace focused on the active Team's rooms. */
+	showTeamHub(): void {
+		presentTeamWorkspace(this, { section: "rooms" });
 	}
 
 	async handleWorktreeCommand(branch?: string, options?: { keepChanges?: boolean }): Promise<void> {
