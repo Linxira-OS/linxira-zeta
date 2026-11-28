@@ -89,7 +89,7 @@ wsh editconfig
 | web:openlinksinternally              | bool     | set to false to open web links in external browser                                                                                                                                                                                                            |
 | web:defaulturl                       | string   | default web page to open in the web widget when no url is provided (homepage)                                                                                                                                                                                 |
 | web:defaultsearch                    | string   | search template for web searches. e.g. `https://www.google.com/search?q={query}`. "\{query}" gets replaced by search term                                                                                                                                     |
-| autoupdate:enabled                   | bool     | enable/disable checking for updates (requires app restart)                                                                                                                                                                                                    |
+| autoupdate:enabled                   | bool     | disabled in Zeta Terminal; the upstream update feed is not used                                                                                                                                                                                                    |
 | autoupdate:intervalms                | float64  | time in milliseconds to wait between update checks (requires app restart)                                                                                                                                                                                     |
 | autoupdate:installonquit             | bool     | whether to automatically install updates on quit (requires app restart)                                                                                                                                                                                       |
 | autoupdate:channel                   | string   | the auto update channel "latest" (stable builds), or "beta" (updated more frequently) (requires app restart)                                                                                                                                                  |
@@ -131,8 +131,8 @@ For reference, this is the current default configuration (v0.14.0):
     "app:disablectrlshiftarrows": false,
     "app:disablectrlshiftdisplay": false,
     "app:focusfollowscursor": "off",
-    "autoupdate:enabled": true,
-    "autoupdate:installonquit": true,
+    "autoupdate:enabled": false,
+    "autoupdate:installonquit": false,
     "autoupdate:intervalms": 3600000,
     "conn:askbeforewshinstall": true,
     "conn:wshenabled": true,
