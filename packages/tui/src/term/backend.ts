@@ -6,11 +6,13 @@
  * history exactly once, in order (only when the live tail no longer fits; a
  * streaming block's stable head may go ahead of it), the rest of `main` plus
  * `dock` form the mutable viewport, and `layer` nodes composite over it (or
- * take the alternate screen when fullscreen). A live tail taller than the
- * room is allocated: every unsettled block keeps a row, the newest take the
- * rest, a summary row stands for what does not fit. Replays (a lost display,
- * a block inserted above history, a streaming head whose history rows no
- * longer match) rewrite the ledger under a fresh id; {@link TermBackend.flush}
+ * take the alternate screen when fullscreen). The `side` region is not
+ * painted: plain ANSI scrollback cannot host a fixed right rail, so a program
+ * that declares one renders it only on a Tern surface. A live tail taller
+ * than the room is allocated: every unsettled block keeps a row, the newest
+ * take the rest, a summary row stands for what does not fit. Replays (a lost
+ * display, a block inserted above history, a streaming head whose history
+ * rows no longer match) rewrite the ledger under a fresh id; {@link TermBackend.flush}
  * writes everything into history at shutdown. The protocol, its invariants and
  * how they map here: docs/tui-core-renderer.md.
  *
@@ -711,6 +713,7 @@ export class TermBackend {
 
 		const dock: Placed[] = [];
 		let dockRows = 0;
+		// `side` is deliberately not painted: plain ANSI scrollback has no fixed right rail.
 		/** Dock rows drawn over the transcript (a completion popup): they take no room from `main`. */
 		let covering = 0;
 		for (const node of this.#surface.dock()) {
