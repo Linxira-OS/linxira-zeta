@@ -1,19 +1,11 @@
 // Copyright 2025, Command Line Inc.
 // SPDX-License-Identifier: Apache-2.0
 
-import { BlockModel } from "@/app/block/block-model";
-import { Modal } from "@/app/modals/modal";
-import { recordTEvent } from "@/app/store/global";
 import { useI18n } from "../../i18n";
-import { cn, fireAndForget } from "@/util/util";
-import { useAtomValue } from "jotai";
-import { memo, useEffect, useRef, useState } from "react";
+import { cn } from "@/util/util";
+import { memo, useState } from "react";
 import { WaveUIMessagePart } from "./aitypes";
-import { RestoreBackupModal } from "./restorebackupmodal";
 import { WaveAIModel } from "./waveai-model";
-
-// matches pkg/filebackup/filebackup.go
-const BackupRetentionDays = 5;
 
 interface ToolDescLineProps {
     text: string;
@@ -197,11 +189,6 @@ const AIToolUse = memo(({ part, isStreaming }: AIToolUseProps) => {
     const { t } = useI18n();
     const toolData = part.data;
     const [userApprovalOverride, setUserApprovalOverride] = useState<string | null>(null);
-    const model = WaveAIModel.getInstance();
-    const restoreModalToolCallId = useAtomValue(model.restoreBackupModalToolCallId);
-    const showRestoreModal = restoreModalToolCallId === toolData.toolcallid;
-    const highlightTimeoutRef = useRef<NodeJS.Timeout | null>(null);
-    const highlightedBlockIdRef = useRef<string | null>(null);
 
     const statusIcon = toolData.status === "completed" ? "✓" : toolData.status === "error" ? "✗" : "•";
     const statusColor =
@@ -209,16 +196,6 @@ const AIToolUse = memo(({ part, isStreaming }: AIToolUseProps) => {
 
     const baseApproval = userApprovalOverride || toolData.approval;
     const effectiveApproval = getEffectiveApprovalStatus(baseApproval, isStreaming);
-
-    const isFileWriteTool = toolData.toolname === "write_text_file" || toolData.toolname === "edit_text_file";
-
-    useEffect(() => {
-        return () => {
-            if (highlightTimeoutRef.current) {
-                clearTimeout(highlightTimeoutRef.current);
-            }
-        };
-    }, []);
 
     const handleApprove = () => {
         setUserApprovalOverride("user-approved");
@@ -230,83 +207,11 @@ const AIToolUse = memo(({ part, isStreaming }: AIToolUseProps) => {
         WaveAIModel.getInstance().toolUseSendApproval(toolData.toolcallid, "user-denied");
     };
 
-    const handleMouseEnter = () => {
-        if (!toolData.blockid) return;
-
-        if (highlightTimeoutRef.current) {
-            clearTimeout(highlightTimeoutRef.current);
-        }
-
-        highlightedBlockIdRef.current = toolData.blockid;
-        BlockModel.getInstance().setBlockHighlight({
-            blockId: toolData.blockid,
-            icon: "sparkles",
-        });
-
-        highlightTimeoutRef.current = setTimeout(() => {
-            if (highlightedBlockIdRef.current === toolData.blockid) {
-                BlockModel.getInstance().setBlockHighlight(null);
-                highlightedBlockIdRef.current = null;
-            }
-        }, 2000);
-    };
-
-    const handleMouseLeave = () => {
-        if (!toolData.blockid) return;
-
-        if (highlightTimeoutRef.current) {
-            clearTimeout(highlightTimeoutRef.current);
-            highlightTimeoutRef.current = null;
-        }
-
-        if (highlightedBlockIdRef.current === toolData.blockid) {
-            BlockModel.getInstance().setBlockHighlight(null);
-            highlightedBlockIdRef.current = null;
-        }
-    };
-
-    const handleOpenDiff = () => {
-        recordTEvent("waveai:showdiff");
-        fireAndForget(() => WaveAIModel.getInstance().openDiff(toolData.inputfilename, toolData.toolcallid));
-    };
-
     return (
-        <div
-            className={cn("flex flex-col gap-1 p-2 rounded bg-zinc-800/60 border border-zinc-700", statusColor)}
-            onMouseEnter={handleMouseEnter}
-            onMouseLeave={handleMouseLeave}
-        >
+        <div className={cn("flex flex-col gap-1 p-2 rounded bg-zinc-800/60 border border-zinc-700", statusColor)}>
             <div className="flex items-center gap-2">
                 <span className="font-bold">{statusIcon}</span>
                 <div className="font-semibold">{toolData.toolname}</div>
-                <div className="flex-1" />
-                {isFileWriteTool &&
-                    toolData.inputfilename &&
-                    toolData.writebackupfilename &&
-                    toolData.runts &&
-                    Date.now() - toolData.runts < BackupRetentionDays * 24 * 60 * 60 * 1000 && (
-                        <button
-                            onClick={() => {
-                                recordTEvent("waveai:revertfile", { "waveai:action": "revertfile:open" });
-                                model.openRestoreBackupModal(toolData.toolcallid);
-                            }}
-                            className="flex-shrink-0 px-1.5 py-0.5 border border-zinc-600 hover:border-zinc-500 hover:bg-zinc-700 rounded cursor-pointer transition-colors flex items-center gap-1 text-zinc-400"
-                            title={t("ai.restoreBackupFile")}
-                        >
-                            <span className="text-xs">{t("ai.revertFile")}</span>
-                            <i className="fa fa-clock-rotate-left text-xs"></i>
-                        </button>
-                    )}
-                {isFileWriteTool && toolData.inputfilename && (
-                    <button
-                        onClick={handleOpenDiff}
-                        className="flex-shrink-0 px-1.5 py-0.5 border border-zinc-600 hover:border-zinc-500 hover:bg-zinc-700 rounded cursor-pointer transition-colors flex items-center gap-1 text-zinc-400"
-                        title={t("ai.openInDiffViewer")}
-                    >
-                        <span className="text-xs">{t("ai.showDiff")}</span>
-                        <i className="fa fa-arrow-up-right-from-square text-xs"></i>
-                    </button>
-                )}
             </div>
             {toolData.tooldesc && <ToolDesc text={toolData.tooldesc} className="text-sm text-gray-400 pl-6" />}
             {(toolData.errormessage || effectiveApproval === "timeout") && (
@@ -317,7 +222,6 @@ const AIToolUse = memo(({ part, isStreaming }: AIToolUseProps) => {
                     <AIToolApprovalButtons count={1} onApprove={handleApprove} onDeny={handleDeny} />
                 </div>
             )}
-            {showRestoreModal && <RestoreBackupModal part={part} />}
         </div>
     );
 });

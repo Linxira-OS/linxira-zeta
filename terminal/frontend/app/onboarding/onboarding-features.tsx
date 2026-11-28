@@ -10,7 +10,6 @@ import { TabRpcClient } from "@/app/store/wshrpcutil";
 import { isMacOS } from "@/util/platformutil";
 import { useI18n } from "../../i18n";
 import { useEffect, useState } from "react";
-import { FakeChat } from "./fakechat";
 import { EditBashrcCommand, ViewLogoCommand, ViewShortcutsCommand } from "./onboarding-command";
 import { CurrentOnboardingVersion } from "./onboarding-common";
 import { DurableSessionPage } from "./onboarding-durable";
@@ -18,83 +17,6 @@ import { OnboardingFooter } from "./onboarding-features-footer";
 import { FakeLayout } from "./onboarding-layout";
 
 type FeaturePageName = "durable" | "magnify" | "files";
-
-export const WaveAIPage = ({ onNext, onSkip }: { onNext: () => void; onSkip: () => void }) => {
-    const { t } = useI18n();
-    const isMac = isMacOS();
-    const shortcutKey = isMac ? "⌘-Shift-A" : "Alt-Shift-A";
-    const [fireClicked, setFireClicked] = useState(false);
-
-    const handleFireClick = () => {
-        setFireClicked(!fireClicked);
-        if (!fireClicked) {
-            RpcApi.RecordTEventCommand(TabRpcClient, {
-                event: "onboarding:fire",
-                props: {
-                    "onboarding:feature": "waveai",
-                    "onboarding:version": CurrentOnboardingVersion,
-                },
-            });
-        }
-    };
-
-    return (
-        <div className="flex flex-col h-full">
-            <header className="flex items-center gap-4 mb-6 w-full unselectable flex-shrink-0">
-                <div>
-                    <Logo />
-                </div>
-                <div className="text-[25px] font-normal text-foreground">{t("onboarding.waveAiTitle")}</div>
-            </header>
-            <div className="flex-1 flex flex-row gap-0 min-h-0">
-                <div className="flex-1 flex flex-col items-center justify-center gap-8 pr-6 unselectable">
-                    <div className="flex flex-col items-start gap-6 max-w-md">
-                        <div className="flex h-[52px] px-3 items-center rounded-lg bg-hover text-accent text-[24px]">
-                            <i className="fa fa-sparkles" />
-                            <span className="font-bold ml-2 font-mono">AI</span>
-                        </div>
-
-                        <div className="flex flex-col items-start gap-4 text-secondary">
-                            <p>
-                                {t("onboarding.waveAiDesc")}
-                            </p>
-
-                            <div className="flex items-start gap-3 w-full">
-                                <i className="fa fa-sparkles text-accent text-lg mt-1 flex-shrink-0" />
-                                <p>
-                                    {t("onboarding.toggleAiHeader")}
-                                </p>
-                            </div>
-
-                            <div className="flex items-start gap-3 w-full">
-                                <i className="fa fa-keyboard text-accent text-lg mt-1 flex-shrink-0" />
-                                <p>
-                                    {t("onboarding.orShortcut", { key: shortcutKey })}
-                                </p>
-                            </div>
-
-                            <div className="flex items-start gap-3 w-full">
-                                <i className="fa fa-key text-accent text-lg mt-1 flex-shrink-0" />
-                                <p>
-                                    {t("onboarding.byokDesc")}
-                                </p>
-                            </div>
-
-                            <EmojiButton emoji="🔥" isClicked={fireClicked} onClick={handleFireClick} />
-                        </div>
-                    </div>
-                </div>
-                <div className="w-[2px] bg-border flex-shrink-0"></div>
-                <div className="flex items-center justify-center pl-6 flex-shrink-0 w-[400px]">
-                    <div className="w-full h-[400px] bg-background rounded border border-border/50 overflow-hidden">
-                        <FakeChat />
-                    </div>
-                </div>
-            </div>
-            <OnboardingFooter currentStep={1} totalSteps={4} onNext={onNext} onSkip={onSkip} />
-        </div>
-    );
-};
 
 export const MagnifyBlocksPage = ({
     onNext,

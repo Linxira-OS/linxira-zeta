@@ -23,7 +23,6 @@ import { AIPanelHeader } from "./aipanelheader";
 import { AIPanelInput } from "./aipanelinput";
 import { AIPanelMessages } from "./aipanelmessages";
 import { AIQueuedPrompts } from "./aiqueuedprompts";
-import { BYOKAnnouncement } from "./byokannouncement";
 import { useAcpChat } from "./useacpchat";
 import { WaveAIModel } from "./waveai-model";
 
@@ -87,8 +86,6 @@ KeyCap.displayName = "KeyCap";
 const AIWelcomeMessage = memo(() => {
     const { t } = useI18n();
     const modKey = isMacOS() ? "⌘" : "Alt";
-    const aiModeConfigs = jotai.useAtomValue(atoms.waveaiModeConfigAtom);
-    const hasCustomModes = Object.keys(aiModeConfigs).some((key) => !key.startsWith("waveai@"));
     return (
         <div className="text-secondary py-8">
             <div className="text-center">
@@ -102,16 +99,6 @@ const AIWelcomeMessage = memo(() => {
                 <div className="bg-accent/10 border border-accent/30 rounded-lg p-4">
                     <div className="text-sm font-semibold mb-3 text-accent">{t("ai.gettingStarted")}</div>
                     <div className="space-y-3 text-sm">
-                        <div className="flex items-start gap-3">
-                            <div className="w-4 text-center flex-shrink-0">
-                                <i className="fa-solid fa-plug text-accent"></i>
-                            </div>
-                            <div>
-                                <span className="font-bold">{t("ai.widgetContext")}</span>
-                                <div className="">{t("ai.widgetContextOn")}</div>
-                                <div className="">{t("ai.widgetContextOff")}</div>
-                            </div>
-                        </div>
                         <div className="flex items-start gap-3">
                             <div className="w-4 text-center flex-shrink-0">
                                 <i className="fa-solid fa-file-import text-accent"></i>
@@ -170,7 +157,6 @@ const AIWelcomeMessage = memo(() => {
                         </div>
                     </div>
                 </div>
-                {!hasCustomModes && <BYOKAnnouncement />}
                 <div className="mt-4 text-center text-[12px] text-muted">
                     {t("ai.betaNotice")}
                 </div>
@@ -252,9 +238,6 @@ const AIPanelComponentInner = memo(({ roundTopLeft }: AIPanelComponentInnerProps
     const isPanelVisible = jotai.useAtomValue(model.getPanelVisibleAtom());
     const tabModel = useTabModelMaybe();
     const [tabBorderColor, tabActiveBorderColor] = useTabBackground(waveEnv, tabModel?.tabId);
-    // The ACP panel runs Zeta Code locally; Wave cloud telemetry is not a
-    // prerequisite for it.
-    const allowAccess = true;
 
     const { messages, sendMessage, status, setMessages, stop, queuedPrompts, removeQueuedPrompt } = useAcpChat({
         onError: (error) => {
@@ -330,10 +313,6 @@ const AIPanelComponentInner = memo(({ roundTopLeft }: AIPanelComponentInnerProps
     };
 
     const handleDragOver = (e: React.DragEvent) => {
-        if (!allowAccess) {
-            return;
-        }
-
         const hasFiles = hasFilesDragged(e.dataTransfer);
 
         // Only handle native file drags here, let react-dnd handle FILE_ITEM drags
@@ -350,10 +329,6 @@ const AIPanelComponentInner = memo(({ roundTopLeft }: AIPanelComponentInnerProps
     };
 
     const handleDragEnter = (e: React.DragEvent) => {
-        if (!allowAccess) {
-            return;
-        }
-
         const hasFiles = hasFilesDragged(e.dataTransfer);
 
         // Only handle native file drags here, let react-dnd handle FILE_ITEM drags
@@ -368,10 +343,6 @@ const AIPanelComponentInner = memo(({ roundTopLeft }: AIPanelComponentInnerProps
     };
 
     const handleDragLeave = (e: React.DragEvent) => {
-        if (!allowAccess) {
-            return;
-        }
-
         const hasFiles = hasFilesDragged(e.dataTransfer);
 
         // Only handle native file drags here, let react-dnd handle FILE_ITEM drags
@@ -393,13 +364,6 @@ const AIPanelComponentInner = memo(({ roundTopLeft }: AIPanelComponentInnerProps
     };
 
     const handleDrop = async (e: React.DragEvent) => {
-        if (!allowAccess) {
-            e.preventDefault();
-            e.stopPropagation();
-            setIsDragOver(false);
-            return;
-        }
-
         // Check if this is a FILE_ITEM drag from react-dnd
         // If so, let react-dnd handle it instead
         if (!e.dataTransfer.files.length) {
@@ -434,12 +398,9 @@ const AIPanelComponentInner = memo(({ roundTopLeft }: AIPanelComponentInnerProps
 
     const handleFileItemDrop = useCallback(
         (draggedFile: DraggedFile) => {
-            if (!allowAccess) {
-                return;
-            }
             model.addFileFromRemoteUri(draggedFile);
         },
-        [model, allowAccess]
+        [model]
     );
 
     const [{ isOver, canDrop }, drop] = useDrop(
@@ -539,36 +500,32 @@ const AIPanelComponentInner = memo(({ roundTopLeft }: AIPanelComponentInnerProps
             inert={!isPanelVisible ? true : undefined}
             data-aipanel="true"
         >
-            {(isDragOver || isReactDndDragOver) && allowAccess && <AIDragOverlay />}
+            {(isDragOver || isReactDndDragOver) && <AIDragOverlay />}
             {showBlockMask && <AIBlockMask />}
             <AIPanelHeader />
 
             <div key="main-content" className="flex-1 flex flex-col min-h-0">
-                {allowAccess ? (
-                    <>
-                        {messages.length === 0 && initialLoadDone ? (
-                            <div
-                                className="flex-1 overflow-y-auto p-2 relative"
-                                onContextMenu={(e) => handleWaveAIContextMenu(e, true)}
-                            >
-                                <div className="absolute top-2 left-2 z-10">
-                                    <AIModeDropdown />
-                                </div>
-                                {model.inBuilder ? <AIBuilderWelcomeMessage /> : <AIWelcomeMessage />}
-                            </div>
-                        ) : (
-                            <AIPanelMessages
-                                messages={messages}
-                                status={status}
-                                onContextMenu={(e) => handleWaveAIContextMenu(e, true)}
-                            />
-                        )}
-                        <AIErrorMessage />
-                        <AIDroppedFiles model={model} />
-                        <AIQueuedPrompts prompts={queuedPrompts} onRemove={removeQueuedPrompt} />
-                        <AIPanelInput onSubmit={handleSubmit} status={status} model={model} />
-                    </>
-                ) : null}
+                {messages.length === 0 && initialLoadDone ? (
+                    <div
+                        className="flex-1 overflow-y-auto p-2 relative"
+                        onContextMenu={(e) => handleWaveAIContextMenu(e, true)}
+                    >
+                        <div className="absolute top-2 left-2 z-10">
+                            <AIModeDropdown />
+                        </div>
+                        {model.inBuilder ? <AIBuilderWelcomeMessage /> : <AIWelcomeMessage />}
+                    </div>
+                ) : (
+                    <AIPanelMessages
+                        messages={messages}
+                        status={status}
+                        onContextMenu={(e) => handleWaveAIContextMenu(e, true)}
+                    />
+                )}
+                <AIErrorMessage />
+                <AIDroppedFiles model={model} />
+                <AIQueuedPrompts prompts={queuedPrompts} onRemove={removeQueuedPrompt} />
+                <AIPanelInput onSubmit={handleSubmit} status={status} model={model} />
             </div>
         </div>
     );
