@@ -1,5 +1,10 @@
 ## [Unreleased]
 
+### Changed
+
+- Version 1.5.17 lockstep release; no package-specific source change.
+
+
 ## [1.5.16] - 2026-11-28
 
 ## [14.9.9] - 2026-05-12
