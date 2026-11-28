@@ -20,7 +20,7 @@
  *   kind's `text` travels as `text append` when it extends, else `replace`.
  * - Deletes are deferred to the end of the frame, so nodes moved out of a
  *   deleted subtree survive.
- * - `overlay` and `picker` nodes in `main`/`dock` are hoisted into `layer`
+ * - `overlay` and `picker` nodes in `main`/`dock`/`side` are hoisted into `layer`
  *   (ahead of the layer region's own nodes, in document order).
  *   An overlay's anchor keypath is relative to its structural parent, not
  *   its wire parent; the terminal receives the target's actual wire id.
@@ -68,7 +68,7 @@ function hoists(node: UiNode): boolean {
 /** Kinds whose wire props name a child by its wire id (see `#wireProps`). */
 const CHILD_REF_KINDS: Readonly<Record<string, true>> = { list: true, card: true, section: true };
 /** The document's top-level regions, children of the surface's root. */
-const REGION_IDS = ["main", "dock", "layer"] as const;
+const REGION_IDS = ["main", "dock", "layer", "side"] as const;
 type RegionId = (typeof REGION_IDS)[number];
 
 const NO_RECORDS: readonly Rec[] = Object.freeze([]);
@@ -226,6 +226,7 @@ export class Reconciler {
 	#main!: Rec;
 	#dock!: Rec;
 	#layer!: Rec;
+	#side!: Rec;
 	/** Regions the terminal's document lacks: the next frame adds them first (a fresh open, a keep-close). */
 	#missingRegions: readonly RegionId[] = REGION_IDS;
 	#layerHoists: readonly Hoist[] = NO_HOISTS;
@@ -251,7 +252,8 @@ export class Reconciler {
 
 	/** Whether a frame would have something to send. */
 	get dirty(): boolean {
-		for (const region of [this.#main, this.#dock, this.#layer]) if (region.dirty || region.childDirty) return true;
+		for (const region of [this.#main, this.#dock, this.#layer, this.#side])
+			if (region.dirty || region.childDirty) return true;
 		return this.#focusDirty || this.#missingRegions.length > 0;
 	}
 
@@ -277,7 +279,8 @@ export class Reconciler {
 		untrack(() => {
 			this.#visit(this.#main);
 			this.#visit(this.#dock);
-			const hoists = [...this.#main.hoists, ...this.#dock.hoists];
+			this.#visit(this.#side);
+			const hoists = [...this.#main.hoists, ...this.#dock.hoists, ...this.#side.hoists];
 			if (!sameHoists(hoists, this.#layerHoists)) {
 				this.#layerHoists = hoists;
 				this.#layer.dirty = true;
@@ -320,7 +323,8 @@ export class Reconciler {
 	 * describes the whole surface again.
 	 */
 	reset(): void {
-		for (const region of [this.#main, this.#dock, this.#layer]) for (const rec of region.kids) this.#release(rec);
+		for (const region of [this.#main, this.#dock, this.#layer, this.#side])
+			for (const rec of region.kids) this.#release(rec);
 		this.#disposeRegions?.();
 		this.#byNode.clear();
 		this.#byId.clear();
@@ -334,10 +338,10 @@ export class Reconciler {
 
 	/**
 	 * The terminal dropped the live regions (`x keep:true` keeps only `main`): the next frame adds
-	 * `dock` and `layer` again and describes their content afresh, and resends the focus.
+	 * `dock`, `layer` and `side` again and describes their content afresh, and resends the focus.
 	 */
 	dropLiveRegions(): void {
-		for (const region of [this.#dock, this.#layer]) {
+		for (const region of [this.#dock, this.#layer, this.#side]) {
 			for (const rec of region.kids) {
 				if (rec.parent !== region) continue;
 				this.#release(rec);
@@ -349,7 +353,7 @@ export class Reconciler {
 			region.dirty = true;
 		}
 		this.#layerHoists = NO_HOISTS;
-		this.#missingRegions = ["dock", "layer"];
+		this.#missingRegions = ["dock", "layer", "side"];
 		this.#sentFocus = null;
 		this.#focusDirty = true;
 	}
@@ -381,7 +385,8 @@ export class Reconciler {
 
 	/** Release every watcher. */
 	dispose(): void {
-		for (const region of [this.#main, this.#dock, this.#layer]) for (const rec of region.kids) this.#release(rec);
+		for (const region of [this.#main, this.#dock, this.#layer, this.#side])
+			for (const rec of region.kids) this.#release(rec);
 		this.#disposeRegions?.();
 		this.#disposeRegions = undefined;
 	}
@@ -418,6 +423,7 @@ export class Reconciler {
 		this.#main = this.#region("main");
 		this.#dock = this.#region("dock");
 		this.#layer = this.#region("layer");
+		this.#side = this.#region("side");
 		createRoot(dispose => {
 			this.#disposeRegions = dispose;
 			const watch = (rec: Rec, source: Accessor<readonly UiNode[]>): void => {
@@ -431,6 +437,7 @@ export class Reconciler {
 			watch(this.#main, surface.main);
 			watch(this.#dock, surface.dock);
 			watch(this.#layer, surface.layer);
+			watch(this.#side, surface.side);
 			let first = true;
 			effect(() => {
 				surface.focused();
@@ -506,6 +513,7 @@ export class Reconciler {
 		if (rec.node) return rec.node.children();
 		if (rec === this.#main) return this.#surface.main();
 		if (rec === this.#dock) return this.#surface.dock();
+		if (rec === this.#side) return this.#surface.side();
 		return this.#surface.layer();
 	}
 

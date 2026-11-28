@@ -61,6 +61,8 @@ interface NodeProps {
 const NOOP_EMIT = () => {};
 
 const MAX_DEPTH = 256;
+/** The surface's top-level regions; the host document root is their synthetic `col`. */
+const SURFACE_REGIONS: Readonly<Record<string, true>> = { main: true, dock: true, layer: true, side: true };
 const VALID_TONES: Readonly<Record<string, true>> = {
     neutral: true,
     accent: true,
@@ -481,7 +483,7 @@ function RichText({ text, fallbackHref }: { text: TspText | undefined; fallbackH
 function ColView({ node, ctx, depth }: NodeProps) {
     const dom = domAttrs(node, ctx);
     const props = node.props;
-    const region = node.id === "main" || node.id === "dock" || node.id === "layer" ? node.id : undefined;
+    const region = SURFACE_REGIONS[node.id] ? node.id : undefined;
     return (
         <div
             {...dom}
@@ -4174,6 +4176,18 @@ function NodeView({ node, ctx, depth }: NodeProps): ReactNode {
 }
 
 /**
+ * The nodes the surface lays out. The host document root is a synthetic `col`
+ * holding the top-level regions; flatten it so the region layout applies to
+ * `main`/`dock`/`layer`/`side` directly. A document that is not region-shaped
+ * renders its roots as they are.
+ */
+function surfaceRoots(roots: readonly TspNode[]): readonly TspNode[] {
+    const root = roots.length === 1 ? roots[0] : undefined;
+    if (!root || root.kind !== "col" || !root.children.some((child) => SURFACE_REGIONS[child.id])) return roots;
+    return root.children;
+}
+
+/**
  * Controlled TSP surface. Render it wherever the host wants a document; the
  * component owns no global state and paints exactly the document it is given.
  */
@@ -4281,10 +4295,7 @@ export function TspSurface({ doc, onEvent, onResize, className }: TspSurfaceProp
         const resize = typeof ResizeObserver === "undefined" ? undefined : new ResizeObserver(schedule);
         resize?.observe(scroller);
         resize?.observe(root);
-        const mutation =
-            typeof MutationObserver === "undefined"
-                ? undefined
-                : new MutationObserver(schedule);
+        const mutation = typeof MutationObserver === "undefined" ? undefined : new MutationObserver(schedule);
         mutation?.observe(scroller, { childList: true, subtree: true });
         return () => {
             scroller.removeEventListener("scroll", schedule);
@@ -4298,14 +4309,15 @@ export function TspSurface({ doc, onEvent, onResize, className }: TspSurfaceProp
     }, [doc]);
 
     const roots = doc.rootIds.map((id) => doc.nodes.get(id)).filter((node): node is TspNode => node !== undefined);
+    const laidOut = surfaceRoots(roots);
     return (
         <div ref={rootRef} className={clsx("tsp-surface", className)} data-tsp-surface="">
-            {roots.map((node) => (
+            {laidOut.map((node) => (
                 <NodeView key={node.id} node={node} ctx={ctx} depth={0} />
             ))}
             {scrollRail.markers.length > 0 ? (
                 <div className="tsp-scroll-rail" role="navigation" aria-label={tt("tsp.scroll.toMessage")}>
-                    {scrollRail.markers.map(marker => (
+                    {scrollRail.markers.map((marker) => (
                         <button
                             key={marker.id}
                             type="button"
