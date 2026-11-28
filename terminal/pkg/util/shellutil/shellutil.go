@@ -249,6 +249,10 @@ func WaveshellLocalEnvVars(termType string) map[string]string {
 	}
 	// these are not necessary since they should be set with the swap token, but no harm in setting them here
 	rtn["TERM_PROGRAM"] = "waveterm"
+	// The local Zeta Terminal host owns this pty: advertise in-band TSP support to
+	// programs. Advertisement only, and local-shell only: remote/SSH commands get
+	// their own environment.
+	rtn["ZETA_TSP"] = "1"
 	if os.Getenv("COLORTERM") == "" {
 		rtn["COLORTERM"] = "truecolor"
 	}
