@@ -12,6 +12,7 @@
 import { type Accessor, computed, type JSXNode, Show, type Signal, signal } from "@linxiraos/pi-tui";
 import { registerBlob } from "@linxiraos/pi-tui/native";
 import type { TspSpan, TspText } from "@linxiraos/pi-wire";
+import { M } from "../../i18n";
 import type { VersionUpdate } from "../../modes/view-model/prompt/welcome";
 import "../styles/welcome";
 import { INTRO_MS } from "./logo";
@@ -125,7 +126,7 @@ export function Welcome(props: WelcomeProps): JSXNode {
 						wrap="word"
 					/>
 					<Show when={() => isNewTip(props.tip() ?? "")}>
-						<shimmer role="zeta.welcome.new" text="New" />
+						<shimmer role="zeta.welcome.new" text={M.welcomeNewTag} />
 					</Show>
 				</row>
 			</Show>
