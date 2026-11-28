@@ -2,6 +2,7 @@ import { type AgentMessage, type AgentToolResult, ThinkingLevel } from "@linxira
 import type { CompactionOutcome } from "@linxiraos/pi-agent-core/compaction";
 import type { ImageContent, Model, UsageReport } from "@linxiraos/pi-ai";
 import type { OAuthProvider } from "@linxiraos/pi-ai/oauth/types";
+import * as os from "node:os";
 import * as path from "node:path";
 import * as vcs from "@linxiraos/pi-natives/vcs";
 import { type JSXNode, type KeyEvent, signal, type UiNode, untrack } from "@linxiraos/pi-tui";
@@ -102,6 +103,8 @@ import { listLiveToolRecords, liveToolRecordFromSession } from "../../extensibil
 import { createExtensionDashboardRuntime } from "../components/extensions/dashboard-runtime";
 import { type ModelRoleSelectionScope } from "../view-model/overlays/model-hub";
 import { createModelBrowserSource } from "../model-browser-source";
+import { loadDirectoryPickerSource } from "../directory-picker-source";
+import type { DirectoryPickerSource } from "../view-model/overlays/directory-picker";
 import { formatSessionContinuationNotice } from "../persistence-failure";
 import { type ResetUsageAccount } from "../view-model/overlays/reset-usage-selector";
 import { type BranchVariantPath } from "../view-model/overlays/rewind-selector";
@@ -124,6 +127,7 @@ import { UsageDashboardModel } from "../../ui/overlays/panels/usage-dashboard-mo
 import { AgentHub, type AgentHubHandle, type AgentHubProps } from "../../ui/overlays/pickers/agent-hub";
 import { AgentsHub } from "../../ui/overlays/pickers/agents-hub";
 import { CopySelector } from "../../ui/overlays/pickers/copy-selector";
+import { DirectoryPickerOverlay } from "../../ui/overlays/pickers/directory-picker";
 import { HistorySearch } from "../../ui/overlays/pickers/history-search";
 import { LogoutAccountSelector } from "../../ui/overlays/pickers/logout-account-selector";
 import { ModelHub, type ModelHubProps } from "../../ui/overlays/pickers/model-hub";
@@ -329,9 +333,16 @@ export class SelectorController {
 	 * Show a picker in the composer's place until it calls `done`; the composer
 	 * and its focus come back then. Keys go to the screen's first picker.
 	 */
-	#showInEditorArea(build: (done: () => void) => JSXNode, focus: OverlayOptions["focus"] = pickerFocus): void {
+	#showInEditorArea(
+		build: (done: () => void) => JSXNode,
+		focus: OverlayOptions["focus"] = pickerFocus,
+		onClose?: () => void,
+	): void {
 		const done = (): void => handle.close();
-		const handle = this.ctx.showEditorAreaDialog(() => build(done), { focus });
+		const handle = this.ctx.showEditorAreaDialog(() => build(done), {
+			focus,
+			...(onClose === undefined ? {} : { onClose }),
+		});
 	}
 
 	showSettingsSelector(): void {
@@ -1934,7 +1945,59 @@ export class SelectorController {
 		}
 	}
 
-	async showSessionSelector(source?: ForeignSessionSource): Promise<void> {
+	/**
+	 * `/cd` with no path: browse folders in the editor area and switch the
+	 * session to the chosen one through the `/move` relocation path.
+	 *
+	 * Ctrl+R (or the Resume action) opens the resume picker scoped to the
+	 * highlighted folder instead of switching. Esc closes without a change.
+	 */
+	async showDirectoryPicker(): Promise<void> {
+		if (this.ctx.session.isStreaming) {
+			this.ctx.showWarning("Wait for the current response to finish or abort it before changing directory.");
+			return;
+		}
+		const initialPath = this.ctx.sessionManager.getCwd();
+		let source: DirectoryPickerSource;
+		try {
+			source = await loadDirectoryPickerSource();
+		} catch (error) {
+			this.ctx.showError(
+				`Failed to load the folder picker: ${error instanceof Error ? error.message : String(error)}`,
+			);
+			return;
+		}
+		let picked: string | undefined;
+		let resumePath: string | undefined;
+		const closed = Promise.withResolvers<void>();
+		this.#showInEditorArea(
+			done =>
+				DirectoryPickerOverlay({
+					source,
+					initialPath,
+					home: os.homedir(),
+					onSelect: directory => {
+						picked = directory;
+						done();
+					},
+					onResume: directory => {
+						resumePath = directory;
+						done();
+					},
+					onCancel: done,
+				}),
+			root => firstOfKind(root, "list"),
+			closed.resolve,
+		);
+		await closed.promise;
+		if (resumePath) {
+			await this.showSessionSelector(undefined, { workspacePath: resumePath });
+			return;
+		}
+		if (picked) await this.ctx.handleMoveCommand(picked);
+	}
+
+	async showSessionSelector(source?: ForeignSessionSource, options?: { workspacePath?: string }): Promise<void> {
 		let sessions: SessionInfo[];
 		let onSelectSession: (session: SessionInfo) => Promise<boolean>;
 		let selectorOptions: Omit<SessionSelectorProps, "sessions" | "onSelect" | "onCancel" | "onExit">;
@@ -2012,10 +2075,17 @@ export class SelectorController {
 			};
 			selectorOptions = { title: "Resume Session", showCwd: true };
 		} else {
+			const workspacePath = options?.workspacePath;
+			const pickerCwd = workspacePath ?? this.ctx.sessionManager.getCwd();
+			const pickerSessionDir =
+				workspacePath !== undefined &&
+				normalizePathForComparison(workspacePath) !== normalizePathForComparison(this.ctx.sessionManager.getCwd())
+					? SessionManager.getDefaultSessionDir(workspacePath, undefined, new FileSessionStorage())
+					: this.ctx.sessionManager.getSessionDir();
 			const [listing, pinnedIds] = await Promise.all([
 				SessionManager.listForPicker(
-					this.ctx.sessionManager.getCwd(),
-					this.ctx.sessionManager.getSessionDir(),
+					pickerCwd,
+					pickerSessionDir,
 					undefined,
 					cfgSessionWorktreeScope.get(this.ctx.settings),
 					{ settings: this.ctx.settings },
@@ -2080,7 +2150,8 @@ export class SelectorController {
 					this.ctx.applySessionPin(session.id, pinned);
 				},
 				historyMatcher,
-				projectName: path.basename(getProjectDir()),
+				projectName: path.basename(pickerCwd),
+				...(workspacePath === undefined ? {} : { showCwd: true }),
 				completeSessions: listing.complete,
 				loadAllSessions: () => SessionManager.listAllForPicker(),
 				pinnedIds,

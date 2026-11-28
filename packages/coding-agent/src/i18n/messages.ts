@@ -1986,6 +1986,14 @@ export interface Messages {
 	cdPickerRetryHint: string;
 	cdPickerUnavailableFmt: string;
 	cdPickerAlreadyHereFmt: string;
+	cdPickerUnavailable: string;
+	cdPickerNoMatches: string;
+	cdPickerFilterLabel: string;
+	cdPickerOpenAction: string;
+	cdPickerPinAction: string;
+	cdPickerResumeAction: string;
+	cdPickerRefreshAction: string;
+	cdPickerCancelAction: string;
 	startupHomeTempNotice: string;
 	cmdMove: string;
 	cmdAddDir: string;

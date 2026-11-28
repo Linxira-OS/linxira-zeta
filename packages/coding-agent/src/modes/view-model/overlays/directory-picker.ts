@@ -207,11 +207,19 @@ export class DirectoryPickerModel {
 	get rows(): readonly DirectoryPickerRow[] {
 		return this.#rows;
 	}
+	/** Rows matching the filter, in display order; navigation and activation walk these. */
+	get visibleRows(): readonly DirectoryPickerRow[] {
+		const query = this.#filter.trim().toLocaleLowerCase();
+		if (!query) return this.#rows;
+		return this.#rows.filter(row =>
+			`${row.label}\n${row.description ?? ""}\n${row.entry.path}`.toLocaleLowerCase().includes(query),
+		);
+	}
 	get selectedIndex(): number {
 		return this.#selectedIndex;
 	}
 	get selectedRow(): DirectoryPickerRow | undefined {
-		return this.#rows[this.#selectedIndex];
+		return this.visibleRows[this.#selectedIndex];
 	}
 	/** Highlighted row's directory, when the row names one. */
 	get highlightedPath(): string | undefined {
@@ -237,10 +245,11 @@ export class DirectoryPickerModel {
 		return directoryPickerTitle(this.#current, this.#listing, this.#options.home);
 	}
 
-	/** Move the highlighted row by `delta`, clamped to the list. */
+	/** Move the highlighted row by `delta`, clamped to the filtered list. */
 	move(delta: number): void {
-		if (this.#rows.length === 0) return;
-		this.#selectedIndex = Math.max(0, Math.min(this.#rows.length - 1, this.#selectedIndex + delta));
+		const rows = this.visibleRows;
+		if (rows.length === 0) return;
+		this.#selectedIndex = Math.max(0, Math.min(rows.length - 1, this.#selectedIndex + delta));
 		this.#requestRender();
 	}
 
@@ -250,7 +259,7 @@ export class DirectoryPickerModel {
 		this.setFilter(query);
 	}
 
-	/** Replace the filter text; the host decides how rows are filtered for display. */
+	/** Replace the filter text; the highlighted row moves to the first match. */
 	setFilter(query: string): void {
 		this.#filter = query;
 		this.#selectedIndex = 0;
@@ -263,9 +272,9 @@ export class DirectoryPickerModel {
 		this.setFilter("");
 	}
 
-	/** Enter on row `index` (default: the highlighted row). Closed after a choice. */
+	/** Enter on row `index` of the filtered list (default: the highlighted row). Closed after a choice. */
 	activate(index = this.#selectedIndex): void {
-		const row = this.#rows[index];
+		const row = this.visibleRows[index];
 		if (!row || row.kind === "note") return;
 		switch (row.kind) {
 			case "use":
@@ -378,16 +387,17 @@ export class DirectoryPickerModel {
 		this.#filter = filter;
 		this.#filtering = filtering;
 		if (selectedPath) {
-			const index = this.#rows.findIndex(row => row.entry.path === selectedPath);
+			const index = this.visibleRows.findIndex(row => row.entry.path === selectedPath);
 			if (index >= 0) this.#selectedIndex = index;
 		}
+		this.#selectedIndex = Math.min(this.#selectedIndex, Math.max(0, this.visibleRows.length - 1));
 		this.#requestRender();
 	}
 
 	#rebuild(): void {
 		this.#listing = this.#options.source.list(this.#current);
 		this.#rows = buildDirectoryPickerRows(this.#listing, this.#current, this.#options.home);
-		this.#selectedIndex = Math.min(this.#selectedIndex, Math.max(0, this.#rows.length - 1));
+		this.#selectedIndex = Math.min(this.#selectedIndex, Math.max(0, this.visibleRows.length - 1));
 		this.#requestRender();
 	}
 

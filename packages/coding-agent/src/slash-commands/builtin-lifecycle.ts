@@ -739,7 +739,7 @@ export const BUILTIN_LIFECYCLE_SLASH_COMMANDS: ReadonlyArray<SlashCommandSpec> =
 			// `/cd <path>` moves directly; a bare `/cd` opens the folder picker.
 			// `/cd` never creates a directory: TUI, headless and ACP agree.
 			if (!target && !runtime.ctx.showDirectoryPicker) {
-				runtime.ctx.showError("This host has no directory picker; use /cd <path>.");
+				runtime.ctx.showError(M.cdPickerUnavailable);
 				return;
 			}
 			if (target) await runtime.ctx.handleMoveCommand(target);

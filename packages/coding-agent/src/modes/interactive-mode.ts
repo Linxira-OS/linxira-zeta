@@ -8033,6 +8033,11 @@ export class InteractiveMode implements InteractiveModeContext {
 		await this.#commandController.handleMoveCommand(targetPath);
 	}
 
+	async showDirectoryPicker(): Promise<void> {
+		if (this.#vibeSessionTransitionBlocked()) return;
+		await this.#selectorController.showDirectoryPicker();
+	}
+
 	async handleWorktreeCommand(branch?: string, options?: { keepChanges?: boolean }): Promise<void> {
 		if (this.#vibeSessionTransitionBlocked()) return;
 		const worktree = await this.#commandController.handleWorktreeCommand(branch, options);
