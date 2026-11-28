@@ -3,6 +3,7 @@
 ### Added
 
 - The right sidebar is back (`tui.sidebar`, now on by default, and `/sidebar`): the native TSP surface gets a side rail with the context gauge, todo/plan, detached agents and MCP health, while plain terminals keep those HUDs in the dock.
+- `/btw queue` (also `/btw list`) opens a side-question drawer: unread and recent questions with answer previews, Enter opens one in BTW history, `i` adds a bounded context pack to the draft, `x` dismisses, and `/btw open <id>` / `/btw dismiss <id>` work by id. The unread count is published as `btwQueueUnread` for a status-line or side-region BTW entry.
 
 ## [1.5.16] - 2026-11-28
 

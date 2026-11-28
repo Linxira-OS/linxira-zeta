@@ -13,6 +13,13 @@ import {
 	getBtwTurnKey,
 	getBtwTurns,
 } from "../../session/btw-history";
+import {
+	type BtwQueueCommand,
+	type BtwQueueItem,
+	BtwQuestionQueue,
+	buildBtwQueueContext,
+	parseBtwQueueCommand,
+} from "../../session/btw-queue";
 import { beginBtwTurn, patchLatestBtwTurn, runBtwTurn } from "../../session/btw-turn";
 import { btwBranchPointCurrent } from "../../session/session-entries";
 import { TRUNCATE_LENGTHS } from "../../utils/render-utils";
@@ -21,12 +28,15 @@ import { BtwHistoryPanel, btwHistorySheet } from "../../ui/overlays/panels/btw-h
 import { BtwHistoryModel } from "../../ui/overlays/panels/btw-history-panel-model";
 import { BtwPanel, BtwPanelState } from "../../ui/overlays/panels/btw-panel";
 import { BtwNote } from "../../ui/overlays/panels/btw-note";
+import { BTW_QUEUE_SHEET, BtwQueuePanel } from "../../ui/overlays/panels/btw-queue-panel";
+import { BtwQueueModel } from "../../ui/overlays/panels/btw-queue-panel-model";
 import type { OverlayHandle, TranscriptBlock } from "../../ui/shell";
 import { actionKey } from "../../ui/keys/hints";
 import { canonicalKeyId } from "../../config/keybindings/key-id";
 import "../../ui/styles/apps/screen/look";
 import { BTW_INJECT_LABEL, type BtwInjectState } from "../view-model/overlays/btw-inject";
 import { type BtwNoteAction, type BtwNoteHost } from "../view-model/overlays/btw-note";
+import { publishBtwQueueUnread } from "../view-model/overlays/btw-queue-badge";
 import { sanitizeErrorLine } from "../view-model/chrome/error-block";
 import type { AgentViewSession, AgentViewSessionManager } from "../../session/agent-session-handle";
 import type { DroppedPrompt } from "../../session/agent-session-types";
@@ -49,6 +59,8 @@ interface BtwRequest {
 	history?: readonly BtwHistoryTurn[];
 	/** At least one checkpoint belongs to this request; later failures must block lifecycle changes. */
 	persisted: boolean;
+	/** Start checkpoint, settled before the completion checkpoint so status cannot regress. */
+	queueStart?: Promise<void>;
 	conversationKey: string;
 	/**
 	 * `btw.inject` eligibility when the question was asked, fixed for the request's life so the
@@ -102,6 +114,9 @@ function isCopyable(panel: BtwPanelState): boolean {
 	return panel.status.peek() === "complete" && visibleAnswer(panel).length > 0;
 }
 
+/** Only the controller that published the unread count may clear the global badge. */
+let btwQueueBadgeOwner: object | undefined;
+
 export class BtwController {
 	#activeRequest: BtwRequest | undefined;
 	#lastQuestion: string | undefined;
@@ -124,6 +139,16 @@ export class BtwController {
 	#storeScope: string | undefined;
 	#historyPanel: BtwHistoryModel | undefined;
 	#historyOverlay: OverlayHandle | undefined;
+	#queue: BtwQuestionQueue | undefined;
+	#queuePromise: Promise<BtwQuestionQueue> | undefined;
+	#queueSessionId: string | undefined;
+	#queueArtifactsDir: string | undefined;
+	#queueScope: string | undefined;
+	#queuePanel: BtwQueueModel | undefined;
+	#queueOverlay: OverlayHandle | undefined;
+	readonly #badgeOwner = {};
+	/** Queue checkpoints still running; `flush()` waits for them before the session moves. */
+	readonly #queueTasks = new Set<Promise<void>>();
 	/** Tern's transcript notes of the store's topics on the shown branch, by topic id. */
 	readonly #notes = new Map<string, BtwNoteView>();
 	/** The topic whose note the composer talks to (Tern): drafts become its follow-ups (reactive: the composer follows). */
@@ -151,7 +176,11 @@ export class BtwController {
 	/** Turns whose send waits for startup-deferred extensions; `dispose()` cancels them back to ready. */
 	readonly #awaitingExtensions = new Set<string>();
 
-	constructor(private readonly ctx: InteractiveModeContext) {}
+	constructor(private readonly ctx: InteractiveModeContext) {
+		// Publish the persisted unread count for the status line/BTW entry as soon as this
+		// view exists. No timer: every queue mutation republishes it.
+		queueMicrotask(() => void this.#primeQueue());
+	}
 
 	/** /btw asks about the transcript on screen: the focused agent's session, else main. */
 	get #sessionManager(): AgentViewSessionManager {
@@ -492,6 +521,7 @@ export class BtwController {
 		request.panel.markAborted();
 		this.#updateNote(request.record);
 		this.#persist(request);
+		this.#scheduleQueueTrack(request, true);
 		this.#refreshHistory();
 		return true;
 	}
@@ -507,6 +537,7 @@ export class BtwController {
 			// Keep the current view/store available until outstanding writes settle.
 			await this.flush();
 			this.#closeHistory();
+			this.#closeQueueOverlay();
 			this.#hideInline();
 			this.#setFocus(undefined);
 			this.#notes.clear();
@@ -518,6 +549,12 @@ export class BtwController {
 			this.#storeSessionId = undefined;
 			this.#storeArtifactsDir = undefined;
 			this.#storeScope = undefined;
+			this.#queue = undefined;
+			this.#queuePromise = undefined;
+			this.#queueSessionId = undefined;
+			this.#queueArtifactsDir = undefined;
+			this.#queueScope = undefined;
+			this.#releaseQueueBadge();
 		} finally {
 			this.#transitionCount--;
 		}
@@ -525,10 +562,16 @@ export class BtwController {
 
 	async flush(timeoutMs = 10_000): Promise<void> {
 		await withTimeout(
-			this.#drainWrites(),
+			this.#drainAllWrites(),
 			timeoutMs,
 			"BTW history is still being saved. The session operation was stopped; retry when storage responds.",
 		);
+	}
+
+	async #drainAllWrites(): Promise<void> {
+		await this.#drainWrites();
+		while (this.#queueTasks.size > 0) await Promise.allSettled(this.#queueTasks);
+		await this.#queue?.flush();
 	}
 
 	async #drainWrites(): Promise<void> {
@@ -611,12 +654,263 @@ export class BtwController {
 		}
 	}
 
+	/** Whether the queue opened (or opening) is the current view's. */
+	#queueMatchesView(): boolean {
+		return (
+			this.#queueSessionId === this.#sessionManager.getSessionId() &&
+			this.#queueArtifactsDir === (this.#sessionManager.getArtifactsDir() ?? undefined) &&
+			this.#queueScope === this.#historyScope
+		);
+	}
+
+	async #loadQueue(): Promise<BtwQuestionQueue> {
+		const sessionId = this.#sessionManager.getSessionId();
+		const artifactsDir = this.#sessionManager.getArtifactsDir() ?? undefined;
+		const scope = this.#historyScope;
+		if (!this.#queueMatchesView()) {
+			this.#queue = undefined;
+			this.#queuePromise = undefined;
+			this.#queueSessionId = sessionId;
+			this.#queueArtifactsDir = artifactsDir;
+			this.#queueScope = scope;
+		}
+		this.#queuePromise ??= BtwQuestionQueue.open(artifactsDir, scope);
+		const pending = this.#queuePromise;
+		try {
+			const queue = await pending;
+			if (this.#queuePromise !== pending) return this.#loadQueue();
+			if (
+				this.#sessionManager.getSessionId() !== sessionId ||
+				(this.#sessionManager.getArtifactsDir() ?? undefined) !== artifactsDir ||
+				this.#historyScope !== scope
+			) {
+				this.#queuePromise = undefined;
+				return this.#loadQueue();
+			}
+			this.#queue = queue;
+			this.#publishQueueBadge(queue);
+			return queue;
+		} catch (error) {
+			if (this.#queuePromise === pending) this.#queuePromise = undefined;
+			throw error;
+		}
+	}
+
+	/** The history store the queue's records come from, without disposing this view's live question. */
+	async #queueHistoryStore(): Promise<BtwHistoryStore> {
+		if (this.#store && this.#storeMatchesView()) return this.#store;
+		return BtwHistoryStore.open(this.#sessionManager.getArtifactsDir() ?? undefined, this.#historyScope);
+	}
+
+	async #syncQueueFromHistory(queue: BtwQuestionQueue): Promise<void> {
+		const sessionId = this.#sessionManager.getSessionId();
+		const store = await this.#queueHistoryStore();
+		// A view switch while the store opened would put another session's questions in this queue.
+		if (sessionId !== this.#sessionManager.getSessionId()) return;
+		await queue.syncRecords(store.getRecords(), sessionId);
+	}
+
+	/** Publish the persisted unread count at startup, before the first queue command. */
+	async #primeQueue(): Promise<void> {
+		try {
+			const queue = await this.#loadQueue();
+			await this.#syncQueueFromHistory(queue);
+			this.#publishQueueBadge(queue);
+		} catch (error) {
+			logger.warn("Side-question queue not restored", { error: toError(error).message });
+		}
+	}
+
+	#publishQueueBadge(queue: BtwQuestionQueue): void {
+		btwQueueBadgeOwner = this.#badgeOwner;
+		publishBtwQueueUnread(queue.unreadCount());
+	}
+
+	#releaseQueueBadge(): void {
+		if (btwQueueBadgeOwner !== this.#badgeOwner) return;
+		btwQueueBadgeOwner = undefined;
+		publishBtwQueueUnread(0);
+	}
+
+	/** Unread side questions in this view; the cross-module seam is `btwQueueUnread`. */
+	unreadSideQuestionCount(): number {
+		return this.#queue?.unreadCount() ?? 0;
+	}
+
+	/**
+	 * Checkpoint a request's BTW record into the queue. Completion sets the
+	 * unread badge; starting (or a follow-up) clears the running status while
+	 * preserving read/dismissed flags.
+	 */
+	async #trackQueue(
+		request: BtwRequest,
+		completed: boolean,
+		record: BtwHistoryRecord = request.record,
+	): Promise<void> {
+		// A request parked in another view still persists through its own store; its
+		// queue is synced from history when that view opens.
+		if (request.store !== this.#store || request.sessionId !== this.#sessionManager.getSessionId()) return;
+		try {
+			const queue = await this.#loadQueue();
+			await queue.track(record, request.sessionId, { completed });
+			this.#publishQueueBadge(queue);
+			this.#queuePanel?.update(queue.getVisibleItems());
+		} catch (error) {
+			logger.warn("Side-question queue checkpoint failed", { error: toError(error).message });
+		}
+	}
+
+	#scheduleQueueTrack(request: BtwRequest, completed: boolean, record?: BtwHistoryRecord): Promise<void> {
+		// A completion must not overtake the running checkpoint it replaces; the start
+		// snapshot stays running even if the model answers before its write lands.
+		const previous = completed ? request.queueStart : undefined;
+		const task = (previous ?? Promise.resolve()).then(() => this.#trackQueue(request, completed, record));
+		this.#queueTasks.add(task);
+		void task.then(
+			() => this.#queueTasks.delete(task),
+			() => this.#queueTasks.delete(task),
+		);
+		return task;
+	}
+
 	/**
 	 * Ask a side question; resolves `false` when no question started and no history opened.
 	 * `title` heads the topic instead of the question, e.g. `/sitrep` rather than its expanded template.
+	 *
+	 * `/btw queue`, `/btw list`, `/btw open [id]` and `/btw dismiss <id>` drive the
+	 * side-question drawer; every other text (and every titled/file-command
+	 * question) stays a side question.
 	 */
 	start(question: string, images?: ImageContent[], title?: string): Promise<boolean> {
+		const command =
+			title === undefined && (images === undefined || images.length === 0)
+				? parseBtwQueueCommand(question)
+				: undefined;
+		if (command) return this.#runQueueCommand(command);
 		return this.#start(question, undefined, undefined, images, title);
+	}
+
+	async #runQueueCommand(command: BtwQueueCommand): Promise<boolean> {
+		try {
+			const queue = await this.#loadQueue();
+			await this.#syncQueueFromHistory(queue);
+			this.#publishQueueBadge(queue);
+			if (command.kind === "queue" || (command.kind === "open" && command.id === undefined)) {
+				this.#showQueue(queue);
+				return true;
+			}
+			if (command.kind === "dismiss") {
+				return this.#dismissQueueItem(queue, command.id);
+			}
+			const item = queue.resolve(command.id!);
+			if (!item) {
+				this.ctx.showStatus(`No side question matches ${command.id}.`, { dim: true });
+				return true;
+			}
+			return this.#openQueueItem(queue, item);
+		} catch (error) {
+			this.ctx.showError(sanitizeErrorLine(`Cannot open /btw queue: ${toError(error).message}`));
+			return false;
+		}
+	}
+
+	async #dismissQueueItem(queue: BtwQuestionQueue, id: string): Promise<boolean> {
+		const item = queue.resolve(id);
+		if (!item) {
+			this.ctx.showStatus(`No side question matches ${id}.`, { dim: true });
+			return true;
+		}
+		await queue.dismiss(item.id).catch(error => {
+			logger.warn("Side-question dismissal not saved", { error: toError(error).message });
+		});
+		this.#publishQueueBadge(queue);
+		this.#queuePanel?.update(queue.getVisibleItems());
+		this.ctx.showStatus("Side question dismissed · /btw queue to review the rest", { dim: true });
+		return true;
+	}
+
+	/** Open the drawer; a second call refreshes the open one instead of stacking another. */
+	#showQueue(queue: BtwQuestionQueue): void {
+		const items = queue.getVisibleItems();
+		if (this.#queuePanel !== undefined) {
+			this.#queuePanel.update(items);
+			return;
+		}
+		const panel = new BtwQueueModel({
+			items,
+			onClose: () => this.#closeQueueOverlay(),
+			onOpen: item => {
+				void this.#openQueueItem(queue, item);
+			},
+			onInject: item => this.#injectQueueItem(queue, item),
+			onDismiss: item => {
+				void queue.dismiss(item.id).catch(error => {
+					logger.warn("Side-question dismissal not saved", { error: toError(error).message });
+				});
+				this.#publishQueueBadge(queue);
+				this.#queuePanel?.update(queue.getVisibleItems());
+				this.ctx.showStatus("Side question dismissed", { dim: true });
+			},
+			terminalRows: () => this.ctx.shell.size().rows,
+		});
+		this.#queuePanel = panel;
+		// Same mount shape as BTW history: the overlay root holds focus and keys, its
+		// function child resolves reactively for Tern and terminal rows alike.
+		const handle = this.ctx.shell.overlays.show(
+			() =>
+				jsx("overlay", {
+					...(this.ctx.shell.native() ? BTW_QUEUE_SHEET : { size: "full", role: "zeta.app.screen" }),
+					onKey: (key: KeyEvent) => panel.key(key),
+					children: BtwQueuePanel({ model: panel }),
+				}),
+			{ onClose: () => this.#queueClosed(handle) },
+		);
+		this.#queueOverlay = handle;
+	}
+
+	#closeQueueOverlay(): void {
+		this.#queueOverlay?.close();
+	}
+
+	#queueClosed(handle: OverlayHandle): void {
+		if (this.#queueOverlay !== handle) return;
+		this.#queueOverlay = undefined;
+		this.#queuePanel = undefined;
+	}
+
+	/** Put a bounded question/answer pack in the draft, leaving submission to the user. */
+	#injectQueueItem(queue: BtwQuestionQueue, item: BtwQueueItem): void {
+		const pack = buildBtwQueueContext(item);
+		const draft = this.ctx.composer.text().trimEnd();
+		this.ctx.composer.setText(draft.length > 0 ? `${draft}\n\n${pack}` : pack);
+		void queue.markRead(item.id).catch(error => {
+			logger.warn("Side-question read state not saved", { error: toError(error).message });
+		});
+		this.#publishQueueBadge(queue);
+		this.#closeQueueOverlay();
+		this.ctx.showStatus("Side question context added to the draft", { dim: true });
+	}
+
+	/** Open one queue entry's BTW answer and mark it read; the main transcript is untouched. */
+	async #openQueueItem(queue: BtwQuestionQueue, item: BtwQueueItem): Promise<boolean> {
+		try {
+			const store = await this.#queueHistoryStore();
+			const record = store.getRecords().find(candidate => candidate.id === item.recordId);
+			if (!record) {
+				this.ctx.showStatus("This side question is no longer in BTW history.", { dim: true });
+				return true;
+			}
+			await queue.markRead(item.id).catch(error => {
+				logger.warn("Side-question read state not saved", { error: toError(error).message });
+			});
+			this.#publishQueueBadge(queue);
+			this.#closeQueueOverlay();
+			this.#showHistory(store).showRecord(record.id);
+			return true;
+		} catch (error) {
+			this.ctx.showError(sanitizeErrorLine(`Cannot open /btw answer: ${toError(error).message}`));
+			return false;
+		}
 	}
 
 	async startFollowUp(
@@ -751,6 +1045,7 @@ export class BtwController {
 			}
 			this.#refreshHistory();
 			if (native) this.#showNote(request.record, { append: !previous });
+			request.queueStart = this.#scheduleQueueTrack(request, false, record);
 			void this.#runRequest(request);
 			return true;
 		} catch (error) {
@@ -992,10 +1287,12 @@ export class BtwController {
 			}
 		}
 		this.#persist(request);
+		// Surface the settled answer before waiting on storage.
 		if (this.#isActiveRequest(request)) {
 			this.#refreshHistory();
 			this.#updateNote(request.record);
 		}
+		await this.#scheduleQueueTrack(request, true);
 	}
 
 	#hideInline(): void {
