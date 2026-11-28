@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 import { handleWaveAIContextMenu } from "@/app/aipanel/aipanel-contextmenu";
+import { PanelShortcuts } from "@/app/aipanel/panel-shortcuts";
 import { useI18n } from "../../i18n";
 import { useAtomValue } from "jotai";
 import { memo } from "react";
@@ -65,6 +66,8 @@ export const AIPanelHeader = memo(() => {
                         </button>
                     </div>
                 )}
+
+                <PanelShortcuts />
 
                 <button
                     onClick={handleKebabClick}
