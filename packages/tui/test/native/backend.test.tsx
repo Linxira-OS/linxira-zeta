@@ -77,12 +77,17 @@ async function mount(template: () => SurfaceTemplate, options: FakeTernOptions =
 	return harness;
 }
 
-const regions = (h: Harness, region: "main" | "dock" | "layer") => h.tern.doc("s:t").shape(region);
+const regions = (h: Harness, region: "main" | "dock" | "layer" | "side") => h.tern.doc("s:t").shape(region);
 
 /** The document a fresh backend builds for the same surface: the reference for incremental updates. */
 async function fresh(template: () => SurfaceTemplate): Promise<unknown> {
 	const h = await mount(template);
-	return { main: regions(h, "main"), dock: regions(h, "dock"), layer: regions(h, "layer") };
+	return {
+		main: regions(h, "main"),
+		dock: regions(h, "dock"),
+		layer: regions(h, "layer"),
+		side: regions(h, "side"),
+	};
 }
 
 describe("native handshake", () => {
@@ -578,6 +583,25 @@ describe("native reconciler", () => {
 		expect(h.tern.errors).toEqual([]);
 	});
 
+	it("describes, updates and removes the side region", async () => {
+		const rail = signal("idle");
+		const shown = signal(true);
+		const h = await mount(() => ({
+			main: <text>transcript</text>,
+			side: () => (shown() ? <text key="rail">{rail}</text> : null),
+		}));
+		expect(regions(h, "side")).toEqual([{ k: "text", p: { text: "idle" } }]);
+		rail.set("busy");
+		h.settle();
+		expect(h.ops()).toEqual([["text", "side/rail", "replace", "busy"]]);
+		expect(regions(h, "side")).toEqual([{ k: "text", p: { text: "busy" } }]);
+		shown.set(false);
+		h.settle();
+		expect(h.ops()).toEqual([["del", "side/rail"]]);
+		expect(regions(h, "side")).toEqual([]);
+		expect(h.tern.errors).toEqual([]);
+	});
+
 	it("sends focus from the surface focus", async () => {
 		let field: UiNode | undefined;
 		const h = await mount(() => ({ dock: <input ref={n => (field = n)} text="" /> }));
@@ -950,9 +974,12 @@ describe("native reconciler", () => {
 				main: snapshot.main.map(spec => renderFresh(spec)),
 				dock: snapshot.dock.map(spec => renderFresh(spec)),
 			}));
-			expect({ main: regions(h, "main"), dock: regions(h, "dock"), layer: regions(h, "layer") }).toEqual(
-				reference as never,
-			);
+			expect({
+				main: regions(h, "main"),
+				dock: regions(h, "dock"),
+				layer: regions(h, "layer"),
+				side: regions(h, "side"),
+			}).toEqual(reference as never);
 		}
 
 		function renderFresh(spec: Spec): JSXNode {
@@ -1080,7 +1107,7 @@ describe("native pacing and transport", () => {
 	});
 
 	it("adopts its surface after stop/start and reopens fresh when the terminal lost it", async () => {
-		const h = await mount(() => ({ main: <text>kept</text> }));
+		const h = await mount(() => ({ main: <text>kept</text>, side: <text>rail</text> }));
 		h.backend.stop();
 		h.backend.start(h.connection);
 		h.settle();
@@ -1090,8 +1117,11 @@ describe("native pacing and transport", () => {
 		expect(h.ops().map(op => op.slice(0, 3))).toEqual([
 			["add", "dock", "s:t"],
 			["add", "layer", "s:t"],
+			["add", "side", "s:t"],
+			["add", "side/0", "side"],
 		]);
 		expect(regions(h, "main")).toEqual([{ k: "text", p: { text: "kept" } }]);
+		expect(regions(h, "side")).toEqual([{ k: "text", p: { text: "rail" } }]);
 		h.backend.stop();
 		h.tern.docs.delete("s:t");
 		h.backend.start(h.connection);
@@ -1101,6 +1131,7 @@ describe("native pacing and transport", () => {
 			{ id: "s:t", mode: "inline" },
 		]);
 		expect(regions(h, "main")).toEqual([{ k: "text", p: { text: "kept" } }]);
+		expect(regions(h, "side")).toEqual([{ k: "text", p: { text: "rail" } }]);
 		// Only the live regions' frame, sent before the terminal said it lost the surface, was refused.
 		expect(h.tern.errors).toEqual(["frame for unopened surface s:t"]);
 	});

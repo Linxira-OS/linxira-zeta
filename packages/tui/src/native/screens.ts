@@ -136,6 +136,8 @@ export class NativeSurfaces {
 				const top = page();
 				return top ? bare(surface.layer().slice(top.index + 1)) : NONE;
 			}),
+			// A page fills the screen; the session's side rail stays on the inline surface.
+			side: computed(() => NONE),
 			focused: surface.focused,
 			focus: node => surface.focus(node),
 			dispose: () => {},
