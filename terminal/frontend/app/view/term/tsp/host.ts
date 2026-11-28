@@ -257,6 +257,11 @@ function applyOp(nodes: Map<string, TspHostNode>, op: unknown): string | null {
             if (existing.has(parentId)) {
                 return "add parent under replaced subtree";
             }
+            for (const node of built.nodes) {
+                if (node.id !== id && nodes.has(node.id) && !existing.has(node.id)) {
+                    return "duplicate add id";
+                }
+            }
             if (nodes.size - existing.size + built.nodes.length > TSP_MAX_NODES_PER_SURFACE) {
                 return "node limit";
             }
