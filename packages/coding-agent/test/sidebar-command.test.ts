@@ -22,10 +22,9 @@ describe("/sidebar", () => {
 		const command = lookupBuiltinSlashCommand("sidebar");
 		expect(command?.handleTui).toBeDefined();
 
-		await command!.handleTui!(
-			{ name: "sidebar", args: "", text: "/sidebar" },
-			{ ctx: { settings, composer: { setText } } } as unknown as TuiSlashCommandRuntime,
-		);
+		await command!.handleTui!({ name: "sidebar", args: "", text: "/sidebar" }, {
+			ctx: { settings, composer: { setText } },
+		} as unknown as TuiSlashCommandRuntime);
 
 		expect(setText).toHaveBeenCalledWith("");
 		expect(cfgTuiSidebar.get(settings)).toBe(false);
