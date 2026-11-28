@@ -29,34 +29,12 @@ export type ConfigFile = {
     docsUrl?: string;
     validator?: ConfigValidator;
     isSecrets?: boolean;
+    static?: boolean;
     hasJsonView?: boolean;
     visualComponent?: React.ComponentType<{ model: WaveConfigViewModel }>;
 };
 
 export const SecretNameRegex = /^[A-Za-z][A-Za-z0-9_]*$/;
-
-function validateAiJson(parsed: any): ValidationResult {
-    const keys = Object.keys(parsed);
-    for (const key of keys) {
-        if (!key.startsWith("ai@")) {
-            return { error: t("settings.invalidKeyAi", { key }) };
-        }
-    }
-    return { success: true };
-}
-
-function validateWaveAiJson(parsed: any): ValidationResult {
-    const keys = Object.keys(parsed);
-    const keyPattern = /^[a-zA-Z0-9_@.-]+$/;
-    for (const key of keys) {
-        if (!keyPattern.test(key)) {
-            return {
-                error: t("settings.invalidKey", { key }),
-            };
-        }
-    }
-    return { success: true };
-}
 
 function makeConfigFiles(isWindows: boolean): ConfigFile[] {
     return [
@@ -85,12 +63,10 @@ function makeConfigFiles(isWindows: boolean): ConfigFile[] {
         },
         {
             name: t("settings.zetaModels"),
-            path: "waveai.json",
-            language: "json",
+            path: "zetamodels",
             description: t("settings.zetaModelsDesc"),
-            docsUrl: "https://linxira-os.github.io/zh/docs/",
-            validator: validateWaveAiJson,
-            hasJsonView: true,
+            static: true,
+            hasJsonView: false,
             visualComponent: ZetaModelsSettings,
         },
         {
@@ -116,15 +92,6 @@ const deprecatedConfigFiles: ConfigFile[] = [
         path: "presets.json",
         language: "json",
         deprecated: true,
-        hasJsonView: true,
-    },
-    {
-        name: t("settings.aiPresets"),
-        path: "presets/ai.json",
-        language: "json",
-        deprecated: true,
-        docsUrl: "https://linxira-os.github.io/zh/docs/",
-        validator: validateAiJson,
         hasJsonView: true,
     },
 ];
@@ -303,6 +270,16 @@ export class WaveConfigViewModel implements ViewModel {
             return;
         }
 
+        if (file.static) {
+            globalStore.set(this.selectedFileAtom, file);
+            this.env.rpc.SetMetaCommand(TabRpcClient, {
+                oref: makeORef("block", this.blockId),
+                meta: { file: file.path },
+            });
+            globalStore.set(this.isLoadingAtom, false);
+            return;
+        }
+
         try {
             const fullPath = `${this.configDir}/${file.path}`;
             const fileData = await this.env.rpc.FileReadCommand(TabRpcClient, {
@@ -331,7 +308,7 @@ export class WaveConfigViewModel implements ViewModel {
 
     async saveFile() {
         const selectedFile = globalStore.get(this.selectedFileAtom);
-        if (!selectedFile) return;
+        if (!selectedFile || selectedFile.static) return;
 
         const fileContent = globalStore.get(this.fileContentAtom);
 

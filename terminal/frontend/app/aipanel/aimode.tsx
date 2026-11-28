@@ -122,12 +122,6 @@ export const AIModeDropdown = memo(() => {
         model.clearChat();
     };
 
-    const handleConfigureClick = () => {
-        fireAndForget(async () => {
-            await model.openWaveAIConfig();
-        });
-    };
-
     return (
         <div className="flex flex-wrap items-center gap-2">
             {config.model ? (
@@ -169,13 +163,6 @@ export const AIModeDropdown = memo(() => {
                 title={t("ai.newChat")}
             >
                 <i className="fa fa-plus text-[10px]"></i>
-            </button>
-            <button
-                onClick={handleConfigureClick}
-                className="flex items-center gap-1 px-1.5 py-1 text-xs text-gray-400 hover:text-white cursor-pointer transition-colors rounded hover:bg-zinc-700"
-                title={t("ai.configureModels")}
-            >
-                <i className="fa fa-gear text-[10px]"></i>
             </button>
         </div>
     );
