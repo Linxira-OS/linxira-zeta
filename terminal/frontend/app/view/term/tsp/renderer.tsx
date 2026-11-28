@@ -4184,7 +4184,10 @@ function NodeView({ node, ctx, depth }: NodeProps): ReactNode {
 function surfaceRoots(roots: readonly TspNode[]): readonly TspNode[] {
     const root = roots.length === 1 ? roots[0] : undefined;
     if (!root || root.kind !== "col" || !root.children.some((child) => SURFACE_REGIONS[child.id])) return roots;
-    return root.children;
+    // The reconciler always describes all four regions, including an empty
+    // `side`. The CSS reserves a right column for any side region, so drop an
+    // empty one here: a hidden sidebar must leave the single-column layout.
+    return root.children.filter((child) => child.id !== "side" || child.children.length > 0);
 }
 
 /**
