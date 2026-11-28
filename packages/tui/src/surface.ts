@@ -5,6 +5,8 @@
  *   settled main nodes into terminal history; a Tern terminal scrolls it.
  * - `dock`: live chrome under it (composer, status line, HUDs).
  * - `layer`: floating content (overlays, toasts, pickers, sheets).
+ * - `side`: a fixed right rail beside main and dock. A Tern terminal lays it
+ *   out as a column; plain ANSI scrollback cannot host one and ignores it.
  *
  * The program owns keyboard focus (`focus`) and finality (`settle`). Both
  * backends read the same surface; neither paints anything the program did not
@@ -20,6 +22,7 @@ export interface SurfaceTemplate {
 	readonly main?: JSXNode;
 	readonly dock?: JSXNode;
 	readonly layer?: JSXNode;
+	readonly side?: JSXNode;
 }
 
 const kSettled = Symbol("pi-tui.settled");
@@ -52,6 +55,8 @@ export interface Surface {
 	readonly main: Accessor<readonly UiNode[]>;
 	readonly dock: Accessor<readonly UiNode[]>;
 	readonly layer: Accessor<readonly UiNode[]>;
+	/** Fixed right rail; empty when the program declares none. */
+	readonly side: Accessor<readonly UiNode[]>;
 	/** The node holding keyboard focus (an `editor`, `input`, `list`, `picker`, …), or null. */
 	readonly focused: Accessor<UiNode | null>;
 	/** Move keyboard focus (both backends draw the caret/focus ring there and route keys to it). */
@@ -69,6 +74,7 @@ export function createSurface(template: () => SurfaceTemplate): Surface {
 			main: resolveChildren(regions.main),
 			dock: resolveChildren(regions.dock),
 			layer: resolveChildren(regions.layer),
+			side: resolveChildren(regions.side),
 			focused,
 			focus: node => focused.set(node),
 			dispose,

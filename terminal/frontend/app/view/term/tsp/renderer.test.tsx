@@ -68,7 +68,25 @@ describe("TspSurface text and spans", () => {
 });
 
 describe("TspSurface layout", () => {
-    it("marks the main/dock/layer regions so the dock can stay pinned", () => {
+    it("marks the main/dock/layer/side regions and flattens the document root", () => {
+        const markup = render([
+            node("root", "col", {}, [
+                node("main", "col", {}, [node("t1", "text", { text: "transcript" })]),
+                node("dock", "col", {}, [node("t2", "text", { text: "composer" })]),
+                node("side", "col", {}, [node("t3", "text", { text: "sidebar" })]),
+                node("layer", "col", {}, []),
+            ]),
+        ]);
+        expect(markup).toContain('data-tsp-region="main"');
+        expect(markup).toContain('data-tsp-region="dock"');
+        expect(markup).toContain('data-tsp-region="side"');
+        expect(markup).toContain('data-tsp-region="layer"');
+        expect(markup).toContain("sidebar");
+        // The synthetic document root is not a layout box of its own.
+        expect(markup).not.toContain('data-tsp-id="root"');
+    });
+
+    it("leaves a document without a side region in the single-column layout", () => {
         const markup = render([
             node("root", "col", {}, [
                 node("main", "col", {}, [node("t1", "text", { text: "transcript" })]),
@@ -77,8 +95,7 @@ describe("TspSurface layout", () => {
             ]),
         ]);
         expect(markup).toContain('data-tsp-region="main"');
-        expect(markup).toContain('data-tsp-region="dock"');
-        expect(markup).toContain('data-tsp-region="layer"');
+        expect(markup).not.toContain('data-tsp-region="side"');
     });
 
     it("keeps nested rows and columns with TSP spacing and growth", () => {

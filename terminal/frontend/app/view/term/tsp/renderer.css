@@ -12,6 +12,8 @@
     --tsp-gap-sm: 6px;
     --tsp-gap-md: 10px;
     --tsp-gap-lg: 16px;
+    --tsp-surface-pad: 8px;
+    --tsp-side-width: min(36ch, 30vw);
     --tsp-chart-color: var(--accent-color);
     --tsp-tone: var(--main-text-color);
     position: relative;
@@ -22,7 +24,7 @@
     width: 100%;
     height: 100%;
     min-height: 0;
-    padding: 8px;
+    padding: var(--tsp-surface-pad);
     overflow: hidden;
     color: var(--main-text-color);
     background: var(--main-bg-color);
@@ -30,7 +32,7 @@
     line-height: var(--tsp-line-height);
 }
 
-/* A guest that describes the three surface regions gets the native layout:
+/* A guest that describes the surface regions gets the native layout:
    `main` scrolls, `dock` (the composer) stays pinned, `layer` floats above. */
 .tsp-surface > [data-tsp-region="main"] {
     flex: 1 1 auto;
@@ -48,7 +50,7 @@
 
 .tsp-surface > [data-tsp-region="layer"] {
     position: absolute;
-    inset: 8px;
+    inset: var(--tsp-surface-pad);
     z-index: 4;
     pointer-events: none;
 }
@@ -57,8 +59,42 @@
     pointer-events: auto;
 }
 
-.tsp-surface:not(:has(> [data-tsp-region="main"])) {
+.tsp-surface:not(:has(> [data-tsp-region="main"])):not(:has(> [data-tsp-region="side"])) {
     overflow: auto;
+}
+
+/* A guest that also describes a `side` region lays out two columns: `main`
+   scrolls in the left column, `dock` stays pinned under it, `side` keeps its
+   own scrollable right rail, and `layer` still floats above both. Without
+   `side` the single-column rules above are unchanged. */
+.tsp-surface:has(> [data-tsp-region="side"]) {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) var(--tsp-side-width);
+    grid-template-rows: minmax(0, 1fr) auto;
+}
+
+.tsp-surface:has(> [data-tsp-region="side"]) > [data-tsp-region="main"] {
+    grid-row: 1;
+    grid-column: 1;
+}
+
+.tsp-surface:has(> [data-tsp-region="side"]) > [data-tsp-region="dock"] {
+    grid-row: 2;
+    grid-column: 1;
+}
+
+.tsp-surface > [data-tsp-region="side"] {
+    z-index: 1;
+    min-width: 0;
+    min-height: 0;
+    padding-left: var(--tsp-gap-md);
+    border-left: 1px solid var(--border-color);
+    overflow-y: auto;
+}
+
+.tsp-surface:has(> [data-tsp-region="side"]) > [data-tsp-region="side"] {
+    grid-row: 1 / span 2;
+    grid-column: 2;
 }
 
 /* Right-edge transcript rail: one tick per user message, plus a return to the
@@ -86,7 +122,9 @@
     cursor: pointer;
     pointer-events: auto;
     transform: translateY(-50%);
-    transition: width 120ms ease, opacity 120ms ease;
+    transition:
+        width 120ms ease,
+        opacity 120ms ease;
 }
 
 .tsp-scroll-marker:hover,
@@ -120,6 +158,13 @@
     border-color: var(--accent-color);
     color: var(--accent-color);
     outline: none;
+}
+
+/* With a side rail the transcript's markers and jump button stay on the
+   transcript's right edge, not over the side column. */
+.tsp-surface:has(> [data-tsp-region="side"]) .tsp-scroll-rail,
+.tsp-surface:has(> [data-tsp-region="side"]) .tsp-scroll-bottom {
+    right: calc(var(--tsp-surface-pad) + var(--tsp-side-width) + var(--tsp-gap-sm) + 2px);
 }
 
 .tsp-surface *,
