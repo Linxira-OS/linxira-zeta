@@ -417,7 +417,7 @@ export function SettingsWindow(props: {
 	const limitsValue = (value: unknown): string => {
 		const limits = settings.normalizeProviderLimits(value);
 		const pairs = Object.entries(limits).sort(([a], [b]) => a.localeCompare(b));
-		if (pairs.length === 0) return "Unlimited";
+		if (pairs.length === 0) return M.ssUnlimited;
 		return pairs.map(([provider, limit]) => `${provider}: ${limit}`).join(", ");
 	};
 
@@ -425,7 +425,7 @@ export function SettingsWindow(props: {
 		const value: unknown = def.defaultValue;
 		switch (def.type) {
 			case "boolean":
-				return value ? "On" : "Off";
+				return value ? M.settingsWhileOn : M.settingsWhileOff;
 			case "submenu": {
 				const raw = submenuValue(def.path, value);
 				return submenuOptions(def).find(option => option.value === raw)?.label ?? raw;
@@ -1212,7 +1212,7 @@ export function SettingsWindow(props: {
 			const changed = changedCount(id);
 			out.push({ id, label: settingsPage(id).label, icon: id, changed: changed > 0 ? changed : undefined });
 		}
-		out.push({ id: PLUGINS_PAGE, label: settingsInstalledPage(), icon: "plugins", group: "Plugins" });
+		out.push({ id: PLUGINS_PAGE, label: settingsInstalledPage(), icon: "plugins", group: M.settingsPlugins });
 		return out;
 	});
 
@@ -1252,7 +1252,7 @@ export function SettingsWindow(props: {
 					mono: !def.secret && MONO_TEXT_SETTING.test(def.path) ? true : undefined,
 				};
 			case "providerLimits":
-				return { k: "action", label: "Edit…", act: "edit" };
+				return { k: "action", label: M.settingsEdit, act: "edit" };
 			case "multiselect":
 				return {
 					k: "multi",
@@ -1289,7 +1289,7 @@ export function SettingsWindow(props: {
 			if (item.heading) continue;
 			const row = prefsRow(item);
 			if (!row) continue;
-			const group = item.def?.group ?? (item.action ? M.settingsRuntimeTitle : "General");
+			const group = item.def?.group ?? (item.action ? M.settingsRuntimeTitle : M.settingsGeneral);
 			// Section ids must stay ASCII and stable when display titles are
 			// localized: slugify("主题") is empty, which would merge every
 			// section into the first one and flatten the split layout. Synthetic
@@ -1354,7 +1354,7 @@ export function SettingsWindow(props: {
 		const open = editing();
 		const page = pluginsPage();
 		return {
-			title: "Settings",
+			title: M.settingsTitle,
 			values,
 			headless,
 			sidebar,

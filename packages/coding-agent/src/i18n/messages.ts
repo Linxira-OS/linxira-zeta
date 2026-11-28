@@ -3334,6 +3334,12 @@ export interface Messages {
 	teamModeExitFailedFmt: (reason: string) => string;
 	teamModeEnabled: string;
 	teamModeDisabled: string;
+	settingsTitle: string;
+	settingsGeneral: string;
+	settingsPlugins: string;
+	settingsWhileOn: string;
+	settingsWhileOff: string;
+	settingsEdit: string;
 }
 
 export { M } from "./index";
