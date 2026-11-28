@@ -17,7 +17,7 @@
     },
     "packages/agent": {
       "name": "@linxiraos/pi-agent-core",
-      "version": "1.5.16",
+      "version": "1.5.17",
       "dependencies": {
         "@linxiraos/pi-ai": "catalog:",
         "@linxiraos/pi-catalog": "catalog:",
@@ -36,7 +36,7 @@
     },
     "packages/ai": {
       "name": "@linxiraos/pi-ai",
-      "version": "1.5.16",
+      "version": "1.5.17",
       "dependencies": {
         "@linxiraos/pi-catalog": "catalog:",
         "@linxiraos/pi-natives": "catalog:",
@@ -71,7 +71,7 @@
     },
     "packages/catalog": {
       "name": "@linxiraos/pi-catalog",
-      "version": "1.5.16",
+      "version": "1.5.17",
       "dependencies": {
         "@linxiraos/pi-utils": "catalog:",
         "@linxiraos/zeta-schema": "catalog:",
@@ -84,7 +84,7 @@
     },
     "packages/channels": {
       "name": "@linxiraos/pi-channels",
-      "version": "1.5.16",
+      "version": "1.5.17",
       "dependencies": {
         "@larksuiteoapi/node-sdk": "^1.71.1",
         "@linxiraos/pi-utils": "catalog:",
@@ -99,7 +99,7 @@
     },
     "packages/coding-agent": {
       "name": "@linxiraos/zeta",
-      "version": "1.5.16",
+      "version": "1.5.17",
       "bin": {
         "zetacode": "src/cli.ts",
       },
@@ -200,7 +200,7 @@
     },
     "packages/mnemopi": {
       "name": "@linxiraos/pi-mnemopi",
-      "version": "1.5.16",
+      "version": "1.5.17",
       "bin": {
         "mnemopi": "src/cli.ts",
       },
@@ -226,7 +226,7 @@
     },
     "packages/natives": {
       "name": "@linxiraos/pi-natives",
-      "version": "1.5.16",
+      "version": "1.5.17",
       "devDependencies": {
         "@napi-rs/cli": "catalog:",
         "@types/bun": "catalog:",
@@ -240,7 +240,7 @@
     },
     "packages/omptype": {
       "name": "@linxiraos/zeta-schema",
-      "version": "1.5.16",
+      "version": "1.5.17",
       "devDependencies": {
         "@sinclair/typebox": "^0.34.0",
         "@types/bun": "catalog:",
@@ -250,7 +250,7 @@
     },
     "packages/snapcompact": {
       "name": "@linxiraos/zeta-compact",
-      "version": "1.5.16",
+      "version": "1.5.17",
       "dependencies": {
         "@linxiraos/pi-ai": "catalog:",
         "@linxiraos/pi-catalog": "catalog:",
@@ -265,7 +265,7 @@
     },
     "packages/stats": {
       "name": "@linxiraos/pi-stats",
-      "version": "1.5.16",
+      "version": "1.5.17",
       "bin": {
         "zeta-stats": "./src/index.ts",
       },
@@ -285,7 +285,7 @@
     },
     "packages/tui": {
       "name": "@linxiraos/pi-tui",
-      "version": "1.5.16",
+      "version": "1.5.17",
       "dependencies": {
         "@linxiraos/pi-agent-core": "catalog:",
         "@linxiraos/pi-ai": "catalog:",
@@ -325,7 +325,7 @@
     },
     "packages/utils": {
       "name": "@linxiraos/pi-utils",
-      "version": "1.5.16",
+      "version": "1.5.17",
       "dependencies": {
         "@linxiraos/pi-natives": "catalog:",
         "@linxiraos/zeta-schema": "catalog:",
@@ -336,7 +336,7 @@
     },
     "packages/wire": {
       "name": "@linxiraos/pi-wire",
-      "version": "1.5.16",
+      "version": "1.5.17",
       "devDependencies": {
         "@types/bun": "catalog:",
       },
@@ -368,19 +368,19 @@
     "@babel/parser": "^7.29.7",
     "@babel/traverse": "^7.29.7",
     "@babel/types": "^7.29.7",
-    "@linxiraos/pi-agent-core": "1.5.16",
-    "@linxiraos/pi-ai": "1.5.16",
-    "@linxiraos/pi-catalog": "1.5.16",
-    "@linxiraos/pi-channels": "1.5.16",
-    "@linxiraos/pi-mnemopi": "1.5.16",
-    "@linxiraos/pi-natives": "1.5.16",
-    "@linxiraos/pi-stats": "1.5.16",
-    "@linxiraos/pi-tui": "1.5.16",
-    "@linxiraos/pi-utils": "1.5.16",
-    "@linxiraos/pi-wire": "1.5.16",
-    "@linxiraos/zeta": "1.5.16",
-    "@linxiraos/zeta-compact": "1.5.16",
-    "@linxiraos/zeta-schema": "1.5.16",
+    "@linxiraos/pi-agent-core": "1.5.17",
+    "@linxiraos/pi-ai": "1.5.17",
+    "@linxiraos/pi-catalog": "1.5.17",
+    "@linxiraos/pi-channels": "1.5.17",
+    "@linxiraos/pi-mnemopi": "1.5.17",
+    "@linxiraos/pi-natives": "1.5.17",
+    "@linxiraos/pi-stats": "1.5.17",
+    "@linxiraos/pi-tui": "1.5.17",
+    "@linxiraos/pi-utils": "1.5.17",
+    "@linxiraos/pi-wire": "1.5.17",
+    "@linxiraos/zeta": "1.5.17",
+    "@linxiraos/zeta-compact": "1.5.17",
+    "@linxiraos/zeta-schema": "1.5.17",
     "@napi-rs/cli": "3.7.2",
     "@opentelemetry/api": "^1.9.1",
     "@opentelemetry/api-logs": "^0.220.0",
@@ -1146,7 +1146,7 @@
 
     "iconv-lite": ["iconv-lite@0.7.3", "", { "dependencies": { "safer-buffer": ">= 2.1.2 < 3.0.0" } }, "sha512-IKXpvIzjnC9XTAUbVBcMfGS0EPaIXtW6v+zr+RRp+hqULEpo0owZax6wyRwPOJbWbzjYspQwusTsfVr0ifh4uQ=="],
 
-    "ignore": ["ignore@7.0.16", "", {}, "sha512-52N+Y4HRMOJmbLmr+DqO4iSRyyB7N52gm7PWCT6h0p978+oKbqHCB7gIJIwZvBUsjlSdWbrBFqUSmIFNZMpn0A=="],
+    "ignore": ["ignore@7.0.17", "", {}, "sha512-0c3zcBRlWmcKhcIQWckzkYncJRv5HHB8O32wO/FcWL8DDXWDJgiEF6SX9ThbTv5h/eZ+xJK+VvDjjQ+cQJhp3Q=="],
 
     "is-fullwidth-code-point": ["is-fullwidth-code-point@5.1.0", "", { "dependencies": { "get-east-asian-width": "^1.3.1" } }, "sha512-5XHYaSyiqADb4RnZ1Bdad6cPp8Toise4TzEjcOYDHZkTCbKgiUl7WTUCpNWHuxmDt91wnsZBc9xinNzopv3JMQ=="],
 

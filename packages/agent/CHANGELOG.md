@@ -1,15 +1,10 @@
 ## [Unreleased]
 
+## [1.5.17] - 2026-11-28
+
 ### Changed
 
 - Version 1.5.17 lockstep release; no package-specific source change.
-
-
-## [1.5.16] - 2026-11-28
-
-### Changed
-
-- Version 1.5.16 lockstep release; no package-specific source change.
 
 ## [9.2.2] - 2026-01-31
 
@@ -136,6 +131,12 @@
 ## [1.337.0] - 2026-01-02
 
 Initial release under @linxiraos scope. See previous releases at [badlogic/pi-mono](https://github.com/badlogic/pi-mono).
+
+## [1.5.16] - 2026-11-28
+
+### Changed
+
+- Version 1.5.16 lockstep release; no package-specific source change.
 
 ## [1.5.15] - 2026-11-27
 
