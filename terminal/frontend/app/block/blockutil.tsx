@@ -34,9 +34,6 @@ export function blockViewToIcon(view: string): string {
     if (view == "web") {
         return "globe";
     }
-    if (view == "waveai") {
-        return "sparkles";
-    }
     if (view == "help") {
         return "circle-question";
     }
@@ -61,9 +58,6 @@ export function blockViewToName(view: string): string {
     }
     if (view == "web") {
         return t("block.view.web");
-    }
-    if (view == "waveai") {
-        return t("block.view.waveai");
     }
     if (view == "help") {
         return t("block.view.help");

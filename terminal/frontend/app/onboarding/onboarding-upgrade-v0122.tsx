@@ -48,11 +48,6 @@ const UpgradeOnboardingModal_v0_12_2_Content = () => {
                     <div className="text-secondary leading-5">
                         <ul className="list-disc list-outside space-y-1 pl-5">
                             <li>{t("upgrade.v0122.dragDrop")}</li>
-                            <li>
-                                {t("upgrade.v0122.dirListPrefix")}
-                                <span className="font-mono">`wsh ai`</span>
-                                {t("upgrade.v0122.dirListSuffix")}
-                            </li>
                             <li>{t("upgrade.v0122.thinking")}</li>
                             <li>{t("upgrade.v0122.toolDescriptions")}</li>
                         </ul>

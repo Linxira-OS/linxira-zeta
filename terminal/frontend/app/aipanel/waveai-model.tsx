@@ -3,10 +3,8 @@
 
 import { UseChatSendMessageType, UseChatSetMessagesType, WaveUIMessagePart } from "@/app/aipanel/aitypes";
 import { FocusManager } from "@/app/store/focusManager";
-import { atoms, createBlock, getOrefMetaKeyAtom } from "@/app/store/global";
 import { globalStore } from "@/app/store/jotaiStore";
 import { isBuilderWindow } from "@/app/store/windowtype";
-import * as WOS from "@/app/store/wos";
 import { RpcApi } from "@/app/store/wshclientapi";
 import { t } from "../../i18n";
 import { TabRpcClient } from "@/app/store/wshrpcutil";
@@ -42,13 +40,10 @@ export class WaveAIModel {
     useChatSendMessage: UseChatSendMessageType | null = null;
     useChatSetMessages: UseChatSetMessagesType | null = null;
     useChatStop: (() => void) | null = null;
-    orefContext: ORef;
     inBuilder: boolean = false;
     isAIStreaming = jotai.atom(false);
 
-    widgetAccessAtom!: jotai.Atom<boolean>;
     droppedFiles: jotai.PrimitiveAtom<DroppedFile[]> = jotai.atom([]);
-    chatId!: jotai.PrimitiveAtom<string>;
     errorMessage: jotai.PrimitiveAtom<string> = jotai.atom(null) as jotai.PrimitiveAtom<string>;
     containerWidth: jotai.PrimitiveAtom<number> = jotai.atom(0);
     codeBlockMaxWidth!: jotai.Atom<number>;
@@ -57,25 +52,9 @@ export class WaveAIModel {
     isChatEmptyAtom: jotai.PrimitiveAtom<boolean> = jotai.atom(true);
     isWaveAIFocusedAtom!: jotai.Atom<boolean>;
     panelVisibleAtom!: jotai.Atom<boolean>;
-    restoreBackupModalToolCallId: jotai.PrimitiveAtom<string | null> = jotai.atom(null) as jotai.PrimitiveAtom<
-        string | null
-    >;
-    restoreBackupStatus: jotai.PrimitiveAtom<"idle" | "processing" | "success" | "error"> = jotai.atom("idle");
-    restoreBackupError: jotai.PrimitiveAtom<string> = jotai.atom(null) as jotai.PrimitiveAtom<string>;
 
-    private constructor(orefContext: ORef, inBuilder: boolean) {
-        this.orefContext = orefContext;
+    private constructor(inBuilder: boolean) {
         this.inBuilder = inBuilder;
-        this.chatId = jotai.atom(null) as jotai.PrimitiveAtom<string>;
-
-        this.widgetAccessAtom = jotai.atom((get) => {
-            if (this.inBuilder) {
-                return true;
-            }
-            const widgetAccessMetaAtom = getOrefMetaKeyAtom(this.orefContext, "waveai:widgetcontext");
-            const value = get(widgetAccessMetaAtom);
-            return value ?? true;
-        });
 
         this.codeBlockMaxWidth = jotai.atom((get) => {
             const width = get(this.containerWidth);
@@ -103,15 +82,7 @@ export class WaveAIModel {
 
     static getInstance(): WaveAIModel {
         if (!WaveAIModel.instance) {
-            let orefContext: ORef;
-            if (isBuilderWindow()) {
-                const builderId = globalStore.get(atoms.builderId);
-                orefContext = WOS.makeORef("builder", builderId);
-            } else {
-                const tabId = globalStore.get(atoms.staticTabId);
-                orefContext = WOS.makeORef("tab", tabId);
-            }
-            WaveAIModel.instance = new WaveAIModel(orefContext, isBuilderWindow());
+            WaveAIModel.instance = new WaveAIModel(isBuilderWindow());
             (window as any).WaveAIModel = WaveAIModel.instance;
         }
         return WaveAIModel.instance;
@@ -219,14 +190,6 @@ export class WaveAIModel {
         this.clearFiles();
         this.clearError();
         globalStore.set(this.isChatEmptyAtom, true);
-        const newChatId = crypto.randomUUID();
-        globalStore.set(this.chatId, newChatId);
-
-        RpcApi.SetRTInfoCommand(TabRpcClient, {
-            oref: this.orefContext,
-            data: { "waveai:chatid": newChatId },
-        });
-
         this.useChatSetMessages?.([]);
     }
 
@@ -300,20 +263,6 @@ export class WaveAIModel {
         }
     }
 
-    setModel(model: string) {
-        RpcApi.SetMetaCommand(TabRpcClient, {
-            oref: this.orefContext,
-            meta: { "waveai:model": model },
-        });
-    }
-
-    setWidgetAccess(enabled: boolean) {
-        RpcApi.SetMetaCommand(TabRpcClient, {
-            oref: this.orefContext,
-            meta: { "waveai:widgetcontext": enabled },
-        });
-    }
-
     async handleSubmit() {
         const input = globalStore.get(this.inputAtom);
         const droppedFiles = globalStore.get(this.droppedFiles);
@@ -370,19 +319,6 @@ export class WaveAIModel {
         }, 100);
     }
 
-    handleAIFeedback(feedback: "good" | "bad") {
-        RpcApi.RecordTEventCommand(
-            TabRpcClient,
-            {
-                event: "waveai:feedback",
-                props: {
-                    "waveai:feedback": feedback,
-                },
-            },
-            { noresponse: true }
-        );
-    }
-
     requestWaveAIFocus() {
         if (this.inBuilder) {
             BuilderFocusManager.getInstance().setWaveAIFocused();
@@ -399,69 +335,8 @@ export class WaveAIModel {
         }
     }
 
-    getChatId(): string {
-        return globalStore.get(this.chatId);
-    }
-
     toolUseSendApproval(toolcallid: string, approval: string) {
         AcpPanelChat.getInstance().respondToToolApproval(toolcallid, approval);
-    }
-
-    async openDiff(fileName: string, toolcallid: string) {
-        const chatId = this.getChatId();
-
-        if (!chatId || !fileName) {
-            console.error("Missing chatId or fileName for opening diff", chatId, fileName);
-            return;
-        }
-
-        const blockDef: BlockDef = {
-            meta: {
-                view: "aifilediff",
-                file: fileName,
-                "aifilediff:chatid": chatId,
-                "aifilediff:toolcallid": toolcallid,
-            },
-        };
-        await createBlock(blockDef, false, true);
-    }
-
-    async openWaveAIConfig() {
-        const blockDef: BlockDef = {
-            meta: {
-                view: "waveconfig",
-                file: "waveai.json",
-            },
-        };
-        await createBlock(blockDef, false, true);
-    }
-
-    openRestoreBackupModal(toolcallid: string) {
-        globalStore.set(this.restoreBackupModalToolCallId, toolcallid);
-    }
-
-    closeRestoreBackupModal() {
-        globalStore.set(this.restoreBackupModalToolCallId, null);
-        globalStore.set(this.restoreBackupStatus, "idle");
-        globalStore.set(this.restoreBackupError, null);
-    }
-
-    async restoreBackup(toolcallid: string, backupFilePath: string, restoreToFileName: string) {
-        globalStore.set(this.restoreBackupStatus, "processing");
-        globalStore.set(this.restoreBackupError, null);
-        try {
-            await RpcApi.FileRestoreBackupCommand(TabRpcClient, {
-                backupfilepath: backupFilePath,
-                restoretofilename: restoreToFileName,
-            });
-            console.log("Backup restored successfully:", { toolcallid, backupFilePath, restoreToFileName });
-            globalStore.set(this.restoreBackupStatus, "success");
-        } catch (error) {
-            console.error("Failed to restore backup:", error);
-            const errorMsg = error?.message || String(error);
-            globalStore.set(this.restoreBackupError, errorMsg);
-            globalStore.set(this.restoreBackupStatus, "error");
-        }
     }
 
     canCloseWaveAIPanel(): boolean {

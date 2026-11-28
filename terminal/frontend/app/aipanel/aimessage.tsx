@@ -6,7 +6,6 @@ import { t, useI18n } from "../../i18n";
 import { cn } from "@/util/util";
 import { memo, useEffect, useRef } from "react";
 import { getFileIcon } from "./ai-utils";
-import { AIFeedbackButtons } from "./aifeedbackbuttons";
 import { AIToolUseGroup } from "./aitooluse";
 import { WaveUIMessage, WaveUIMessagePart } from "./aitypes";
 import { WaveAIModel } from "./waveai-model";
@@ -258,14 +257,6 @@ export const AIMessage = memo(({ message, isStreaming }: AIMessageProps) => {
                 )}
 
                 {message.role === "user" && <UserMessageFiles fileParts={fileParts} />}
-                {message.role === "assistant" && !isStreaming && displayParts.length > 0 && (
-                    <AIFeedbackButtons
-                        messageText={parts
-                            .filter((p) => p.type === "text")
-                            .map((p) => p.text || "")
-                            .join("\n\n")}
-                    />
-                )}
             </div>
         </div>
     );
