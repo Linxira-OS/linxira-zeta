@@ -1,7 +1,7 @@
 /** @jsxImportSource @linxiraos/pi-tui */
 import { describe, expect, it } from "bun:test";
 import { createRoot, isSettled, signal, type UiNode } from "@linxiraos/pi-tui";
-import { Overlays, Transcript, type TranscriptBlock } from "@linxiraos/zeta/ui/shell/index";
+import { Overlays, Shell, Transcript, type TranscriptBlock } from "@linxiraos/zeta/ui/shell/index";
 
 /** The node Tern receives for a single-node block. */
 const content = (block: TranscriptBlock): UiNode => block.native()[0]!;
@@ -88,6 +88,40 @@ describe("Transcript", () => {
 		expect(replays).toBe(1);
 		expect(transcript.length).toBe(0);
 		expect(blocks[0]!.node.disposed).toBe(true);
+	});
+});
+
+describe("Shell side region", () => {
+	it("mounts a sidebar view in the side slot and clears it", () => {
+		const shell = new Shell();
+		expect(shell.side.occupied()).toBe(false);
+		expect(shell.side.view()).toBeUndefined();
+
+		shell.setSidebar(() => <text text="rail" />);
+		expect(shell.side.occupied()).toBe(true);
+		const [mounted] = shell.surface.side();
+		expect(mounted?.kind).toBe("text");
+		expect(mounted?.props()).toMatchObject({ text: "rail" });
+
+		shell.setSidebar(undefined);
+		expect(shell.side.occupied()).toBe(false);
+		expect(shell.side.view()).toBeUndefined();
+		expect(shell.surface.side()).toEqual([]);
+	});
+
+	it("follows a reactive side view without remounting the slot", () => {
+		const shell = new Shell();
+		const shown = signal(true);
+		shell.setSidebar(() => () => (shown() ? <text text="rail" /> : undefined));
+		const view = shell.side.view() as () => UiNode | undefined;
+
+		expect(shell.surface.side().map(node => node.kind)).toEqual(["text"]);
+		expect(view()?.props()).toMatchObject({ text: "rail" });
+		shown.set(false);
+		expect(view()).toBeUndefined();
+		expect(shell.surface.side()).toEqual([]);
+		shell.setSidebar(undefined);
+		expect(shell.side.occupied()).toBe(false);
 	});
 });
 

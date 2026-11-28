@@ -429,7 +429,8 @@ export interface InteractiveModeContext {
 	/**
 	 * The UI shell (`src/ui/shell`): `shell.transcript` (blocks: append/insertBefore/settle/
 	 * remove/truncate/redraw/blocks()), `shell.dock.slot(name)` (live chrome; `set(factory)` /
-	 * `clear()`), `shell.overlays.show(factory, { focus, onClose })` (pickers, sheets, toasts),
+	 * `clear()`), `shell.setSidebar(factory)` / `shell.side` (the native right rail), and
+	 * `shell.overlays.show(factory, { focus, onClose })` (pickers, sheets, toasts),
 	 * `shell.focus(node)` / `shell.focused()`, `shell.native()` (Tern renders natively),
 	 * `shell.size()` (terminal cells, reactive) and `shell.host` (driver: capabilities, images,
 	 * title, notifications; `host.replayHistory()` rebuilds terminal scrollback).

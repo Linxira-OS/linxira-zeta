@@ -1,5 +1,9 @@
 ## [Unreleased]
 
+### Added
+
+- The right sidebar is back (`tui.sidebar`, now on by default, and `/sidebar`): the native TSP surface gets a side rail with the context gauge, todo/plan, detached agents and MCP health, while plain terminals keep those HUDs in the dock.
+
 ## [1.5.16] - 2026-11-28
 
 ## [1.5.16] - 2026-11-28
