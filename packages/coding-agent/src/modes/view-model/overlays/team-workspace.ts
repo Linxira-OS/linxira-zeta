@@ -284,14 +284,18 @@ export class TeamWorkspaceModel {
 	 * once the reload settles (immediately for non-team rows).
 	 */
 	select(id: string | undefined): Promise<void> {
-		if (!id || id === this.#selected) {
+		if (!id) {
+			this.#requestRender();
+			return Promise.resolve();
+		}
+		const entry = this.#entries.find(row => row.id === id);
+		if (!entry || entry.kind === "label") {
 			this.#requestRender();
 			return Promise.resolve();
 		}
 		this.#selected = id;
-		const entry = this.selectedEntry;
 		this.#requestRender();
-		if (entry?.kind === "team" && entry.teamId && entry.teamId !== this.#snapshot?.team?.id) {
+		if (entry.kind === "team" && entry.teamId && entry.teamId !== this.#snapshot?.team?.id) {
 			return this.refresh(entry.teamId);
 		}
 		return Promise.resolve();
@@ -310,7 +314,8 @@ export class TeamWorkspaceModel {
 
 	#rebuild(): void {
 		this.#entries = this.#snapshot ? buildTeamWorkspaceEntries(this.#snapshot) : [];
-		if (!this.#entries.some(entry => entry.id === this.#selected)) {
+		const selected = this.#entries.find(entry => entry.id === this.#selected);
+		if (!selected || selected.kind === "label") {
 			this.#selected = this.#entries.find(entry => entry.kind !== "label")?.id ?? "";
 		}
 	}
