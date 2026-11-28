@@ -49,6 +49,8 @@ export function presentTeamWorkspace(
 		return previous;
 	}
 	const rev = signal(0);
+	// Assigned once the overlay exists; the model callback closes it later.
+	// oxlint-disable-next-line prefer-const
 	let handle: OverlayHandle | undefined;
 	const model = new TeamWorkspaceModel({
 		source: options.source ?? createTeamWorkspaceSource(),
