@@ -3279,4 +3279,10 @@ export const zh = {
 	teamModeExitFailedFmt: (reason: string) => `无法退出团队模式：${reason}`,
 	teamModeEnabled: "团队模式已启用。工作代理使用稳定的模块角色；本会话范围强制开启跟踪。",
 	teamModeDisabled: "团队模式已关闭。",
+	settingsTitle: "设置",
+	settingsGeneral: "通用",
+	settingsPlugins: "插件",
+	settingsWhileOn: "开",
+	settingsWhileOff: "关",
+	settingsEdit: "编辑…",
 } satisfies Messages;

@@ -3336,4 +3336,10 @@ export const en = {
 	teamModeEnabled:
 		"Team mode enabled. Workers take stable module roles; tracking is forced on for this session scope.",
 	teamModeDisabled: "Team mode disabled.",
+	settingsTitle: "Settings",
+	settingsGeneral: "General",
+	settingsPlugins: "Plugins",
+	settingsWhileOn: "On",
+	settingsWhileOff: "Off",
+	settingsEdit: "Edit…",
 } satisfies Messages;
