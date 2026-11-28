@@ -51,6 +51,7 @@ import type { Theme } from "@linxiraos/pi-tui/theme/contract";
 import { Dock, type DockSlot, NATIVE_DOCK, NATIVE_TAIL, TERMINAL_DOCK } from "./dock";
 import { Overlays } from "./overlays";
 import { Transcript } from "./transcript";
+import { Slot, type ViewFactory } from "./views";
 
 /** Configuration of {@link Shell.start}. */
 export interface ShellStartOptions {
@@ -90,6 +91,12 @@ export interface TerminalSize {
 export class Shell {
 	readonly transcript = new Transcript();
 	readonly dock = new Dock();
+	/**
+	 * The right-hand rail: a fourth top-level region beside the transcript,
+	 * dock and overlays. Empty until {@link setSidebar} mounts a view; a plain
+	 * ANSI terminal ignores it rather than folding it into the dock.
+	 */
+	readonly side = new Slot();
 	readonly overlays: Overlays;
 	readonly surface: Surface;
 	readonly #native: Signal<boolean> = signal(false);
@@ -121,6 +128,7 @@ export class Shell {
 			main: () => (this.#native() ? [this.transcript.nativeNodes, nativeTail] : this.transcript.nodes),
 			dock: () => (this.#native() ? nativeDock : terminalDock),
 			layer: this.overlays.nodes,
+			side: this.side.view,
 		}));
 	}
 
@@ -141,6 +149,14 @@ export class Shell {
 	/** Set inline mouse reporting; a modal screen's override lasts until it closes. */
 	setInlineMouse(tracking: MouseTracking): void {
 		this.#inlineMouse.set(tracking);
+	}
+
+	/**
+	 * Mount the right-hand rail's view (a sidebar column); `undefined` empties
+	 * it. The view lives in the shell's own root and is disposed on replacement.
+	 */
+	setSidebar(view: ViewFactory | undefined): void {
+		this.side.set(view);
 	}
 
 	/** Start rendering on the process terminal. */

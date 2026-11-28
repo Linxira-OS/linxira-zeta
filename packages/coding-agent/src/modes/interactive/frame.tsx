@@ -50,7 +50,30 @@ import { createStatusLine, shapePlacement } from "../../ui/status/status-line";
 import { composerShape, type StatusAttachment } from "../../ui/styles/composer/shapes";
 import { welcomeTip } from "../../ui/welcome/tips";
 import { Welcome, WelcomeModel } from "../../ui/welcome/welcome";
+import type { StatusFacts } from "../../ui/status/facts";
+import { SIDEBAR_WIDTH, type SidebarComponent } from "../components/sidebar";
 import type { DockModels, StatusLineView } from "../types";
+import type { SegmentContext } from "../view-model/status-line/types";
+
+/**
+ * The side rail shows only when the main column keeps a usable width: the
+ * old gutter's 64-column main-area floor plus the rail's own 36 columns.
+ */
+const SIDEBAR_MIN_COLUMNS = SIDEBAR_WIDTH + 64;
+
+/**
+ * A sidebar build only reads the context gauge and plan mode from the status
+ * line. `SegmentContext` is otherwise a status-bar rendering snapshot, so the
+ * rail gets the narrow shape its built-in widgets consume instead of a
+ * synthesized full bar context (see {@link SidebarComponent}).
+ */
+function sidebarContext(facts: StatusFacts): SegmentContext {
+	return {
+		contextPercent: facts.context.percent,
+		contextWindow: facts.context.window,
+		planMode: facts.plan ? { enabled: facts.plan.enabled, paused: facts.plan.paused } : null,
+	} as unknown as SegmentContext;
+}
 
 /** How the frame starts. */
 export interface AppFrameOptions {
@@ -106,6 +129,23 @@ export class AppFrame {
 	/** A dialog shown in the composer's place (extension prompts, approvals); the composer while undefined. */
 	readonly editorArea: Signal<UiNode | undefined> = signal(undefined);
 	readonly #statusLine: Signal<StatusLineView | undefined> = signal(undefined);
+	readonly #sidebar = signal<SidebarComponent | undefined>(undefined);
+	readonly #sidebarEnabled = signal(false);
+	/** Bumped when a non-reactive sidebar source (observer registry, MCP sets) changes. */
+	readonly #sidebarRevision = signal(0);
+	/**
+	 * Whether the side rail is actually drawn this frame: `tui.sidebar` is on,
+	 * a session sidebar is mounted, the terminal renders TSP surfaces natively
+	 * (a plain ANSI terminal has no side region), and the terminal is wide
+	 * enough to keep the main column usable.
+	 */
+	readonly sidebarVisible: Accessor<boolean> = computed(
+		() =>
+			this.#sidebarEnabled() &&
+			this.#sidebar() !== undefined &&
+			this.shell.native() &&
+			this.shell.size().columns >= SIDEBAR_MIN_COLUMNS,
+	);
 	#barRoutes: ReadonlyMap<string, (value?: string) => void> | undefined;
 	/** Shortest gap between terminal frames, ms (`1000 / tui.maxFps`). */
 	readonly frameInterval: Signal<number> = signal(16);
@@ -188,6 +228,42 @@ export class AppFrame {
 		if (options.clearHistory) this.shell.host?.replayHistory();
 		// Tern draws omp's icons with its own Nerd Font: a native surface always uses those symbols.
 		if (this.shell.native()) await setSymbolPreset("nerd");
+	}
+
+	/** Mount the session's sidebar in the shell's `side` region; undefined empties it. */
+	setSidebar(sidebar: SidebarComponent | undefined): void {
+		this.#sidebar.set(sidebar);
+		this.shell.setSidebar(sidebar ? () => () => this.#sidebarNode() : undefined);
+	}
+
+	/** `tui.sidebar`: whether the rail may show (still gated by native rendering and width). */
+	setSidebarEnabled(enabled: boolean): void {
+		this.#sidebarEnabled.set(enabled);
+	}
+
+	/** A non-reactive source (detached agents, MCP sets) changed: rebuild the rail next frame. */
+	refreshSidebar(): void {
+		this.#sidebarRevision.update(revision => revision + 1);
+	}
+
+	/**
+	 * The side region's contents this frame. The mounted view is one reactive
+	 * accessor, so `tui.sidebar`, Tern's native flag and terminal resizes all
+	 * re-evaluate without remounting the rail's root.
+	 */
+	#sidebarNode(): JSXNode {
+		this.#sidebarRevision();
+		const sidebar = this.#sidebar();
+		if (!sidebar || !this.sidebarVisible()) return undefined;
+		const statusLine = this.#statusLine();
+		if (!statusLine) return undefined;
+		const tree = sidebar.build(sidebarContext(statusLine.facts()));
+		if (!tree) return undefined;
+		return (
+			<col role="zeta.sidebar.rail" basis={SIDEBAR_WIDTH} shrink={0}>
+				{tree}
+			</col>
+		);
 	}
 
 	/** The composer shape (`composer.shape`, or an extension's). */
@@ -398,8 +474,13 @@ export class AppFrame {
 		const hud = this.hud;
 		dock.slot("pendingShell").set(() => <PendingShellRuns runs={this.pendingShellRuns} />);
 		dock.slot("pendingMessages").set(() => <QueuedMessages model={hud.queue} />);
-		dock.slot("todo").set(() => <TodoHud model={hud.todo} />);
-		dock.slot("subagents").set(() => <SubagentHud model={hud.subagents} />);
+		// The side rail owns todos and agents while it is drawn; plain terminals
+		// (and narrow/native-off frames) keep the dock HUDs instead. The returned
+		// accessor keeps the visibility reactive without rebuilding either node.
+		const todoHud = <TodoHud model={hud.todo} />;
+		dock.slot("todo").set(() => () => (this.sidebarVisible() ? undefined : todoHud));
+		const subagentHud = <SubagentHud model={hud.subagents} />;
+		dock.slot("subagents").set(() => () => (this.sidebarVisible() ? undefined : subagentHud));
 		dock.slot("modelCycle").set(() => <ModelCycleTrack model={hud.modelCycle} />);
 		dock.slot("deferredCommand").set(() => <DeferredCommand model={hud.deferred} />);
 		dock.slot("progress").set(() => <ProgressHud model={hud.progress} />);
