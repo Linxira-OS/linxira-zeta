@@ -7,6 +7,7 @@ import { getFileSubject } from "@/app/store/wps";
 import { RpcApi } from "@/app/store/wshclientapi";
 import { TabRpcClient } from "@/app/store/wshrpcutil";
 import {
+    atoms,
     fetchWaveFile,
     getApi,
     getOverrideConfigAtom,
@@ -45,6 +46,7 @@ import {
     quoteForPosixShell,
     trimTerminalSelection,
 } from "./termutil";
+import { TspHost, type TspHostSnapshot } from "./tsp/host";
 
 const dlog = debug("wave:termwrap");
 
@@ -68,11 +70,55 @@ function detectWebGLSupport(): boolean {
 export const WebGLSupported = detectWebGLSupport();
 let loggedWebGL = false;
 
+/** Whether a CSS colour is dark, using WCAG relative luminance. */
+export function isDarkBackground(color?: string): boolean {
+    if (color) {
+        const hex = /^#([0-9a-f]{3,8})$/i.exec(color.trim());
+        if (hex) {
+            let digits = hex[1]!;
+            if (digits.length === 3 || digits.length === 4) {
+                digits = digits
+                    .slice(0, 3)
+                    .split("")
+                    .map((digit) => digit + digit)
+                    .join("");
+            }
+            if (digits.length === 6 || digits.length === 8) {
+                if (digits.length === 8 && digits.slice(6) === "00") {
+                    return prefersDarkScheme();
+                }
+                const r = parseInt(digits.slice(0, 2), 16);
+                const g = parseInt(digits.slice(2, 4), 16);
+                const b = parseInt(digits.slice(4, 6), 16);
+                return (0.2126 * r + 0.7152 * g + 0.0722 * b) / 255 < 0.5;
+            }
+        }
+        const rgb = /^rgba?\(\s*([\d.]+)[\s,]+([\d.]+)[\s,]+([\d.]+)/i.exec(color.trim());
+        if (rgb) {
+            const r = Number(rgb[1]);
+            const g = Number(rgb[2]);
+            const b = Number(rgb[3]);
+            return (0.2126 * r + 0.7152 * g + 0.0722 * b) / 255 < 0.5;
+        }
+    }
+    return prefersDarkScheme();
+}
+
+function prefersDarkScheme(): boolean {
+    try {
+        return globalThis.window?.matchMedia?.("(prefers-color-scheme: dark)").matches ?? true;
+    } catch {
+        return true;
+    }
+}
+
 type TermWrapOptions = {
     keydownHandler?: (e: KeyboardEvent) => boolean;
     useWebGl?: boolean;
     sendDataHandler?: (data: string) => void;
     nodeModel?: BlockNodeModel;
+    /** The terminal theme's opaque background, used for the TSP hello reply. */
+    themeBackground?: string;
 };
 
 export class TermWrap {
@@ -106,6 +152,15 @@ export class TermWrap {
     nodeModel: BlockNodeModel; // this can be null
     hoveredLinkUri: string | null = null;
     onLinkHover?: (uri: string | null, mouseX: number, mouseY: number, showUrl: boolean) => void;
+
+    /** TSP host: strips protocol messages from the pty stream and owns surface documents. */
+    tspHost: TspHost | null = null;
+    /** The host's latest immutable snapshot, for a later React surface renderer. */
+    tspSnapshotAtom: jotai.PrimitiveAtom<TspHostSnapshot>;
+    /** DOM container a renderer replaces the xterm viewport with once TSP is active. */
+    tspSurfaceHost: HTMLDivElement | null = null;
+    tspMotionSettingUnsub: (() => void) | null = null;
+    tspVisibilityListener: (() => void) | null = null;
 
     // Paste deduplication
     // xterm.js paste() method triggers onData event, which can cause duplicate sends
@@ -277,6 +332,26 @@ export class TermWrap {
         this.handleResize_debounced = debounce(50, this.handleResize.bind(this));
         this.terminal.open(this.connectElem);
 
+        this.tspHost = new TspHost({
+            send: (data) => this.sendDataHandler?.(data),
+            cols: () => this.terminal.cols,
+            dark: isDarkBackground(waveOptions.themeBackground),
+            reduceMotion: globalStore.get(atoms.prefersReducedMotionAtom),
+            visible: typeof document === "undefined" ? true : !document.hidden,
+        });
+        this.tspSnapshotAtom = jotai.atom(this.tspHost.getSnapshot());
+        this.tspHost.subscribe((snapshot) => {
+            globalStore.set(this.tspSnapshotAtom, snapshot);
+            this.syncTspSurface(snapshot);
+        });
+        this.tspMotionSettingUnsub = globalStore.sub(atoms.prefersReducedMotionAtom, () => {
+            this.tspHost?.setReduceMotion(globalStore.get(atoms.prefersReducedMotionAtom));
+        });
+        if (typeof document !== "undefined") {
+            this.tspVisibilityListener = () => this.tspHost?.setVisible(!document.hidden);
+            document.addEventListener("visibilitychange", this.tspVisibilityListener);
+        }
+
         const dragoverHandler = (e: DragEvent) => {
             e.preventDefault();
             if (e.dataTransfer) {
@@ -320,6 +395,49 @@ export class TermWrap {
 
     getZoneId(): string {
         return this.blockId;
+    }
+
+    /** Update the host's appearance without rebuilding the terminal. */
+    setTspTheme(background: string): void {
+        this.tspHost?.setTheme(isDarkBackground(background));
+    }
+
+    /** The container a later surface renderer mounts into; null until TSP is active. */
+    getTspSurfaceContainer(): HTMLDivElement | null {
+        return this.tspSurfaceHost;
+    }
+
+    private ensureTspSurfaceContainer(): HTMLDivElement {
+        if (this.tspSurfaceHost) {
+            return this.tspSurfaceHost;
+        }
+        const container = document.createElement("div");
+        container.className = "tsp-surface";
+        container.setAttribute("role", "presentation");
+        container.style.position = "absolute";
+        container.style.inset = "0";
+        container.style.overflow = "hidden";
+        container.style.zIndex = "2";
+        container.style.display = "none";
+        this.connectElem.style.position = "relative";
+        this.connectElem.appendChild(container);
+        this.tspSurfaceHost = container;
+        return container;
+    }
+
+    /** Hide xterm only once an open/frame proves a TSP guest owns the viewport. */
+    private syncTspSurface(snapshot: TspHostSnapshot): void {
+        if (snapshot.active && !snapshot.disposed) {
+            this.ensureTspSurfaceContainer().style.display = "block";
+            this.terminal.element?.style.setProperty("visibility", "hidden");
+            this.terminal.element?.style.setProperty("pointer-events", "none");
+            return;
+        }
+        if (this.tspSurfaceHost) {
+            this.tspSurfaceHost.style.display = "none";
+        }
+        this.terminal.element?.style.removeProperty("visibility");
+        this.terminal.element?.style.removeProperty("pointer-events");
     }
 
     setCursorStyle(cursorStyle: string) {
@@ -437,6 +555,19 @@ export class TermWrap {
     }
 
     dispose() {
+        this.tspMotionSettingUnsub?.();
+        this.tspMotionSettingUnsub = null;
+        if (this.tspVisibilityListener && typeof document !== "undefined") {
+            document.removeEventListener("visibilitychange", this.tspVisibilityListener);
+        }
+        this.tspVisibilityListener = null;
+        this.tspHost?.dispose();
+        this.tspHost = null;
+        this.tspSurfaceHost?.remove();
+        this.tspSurfaceHost = null;
+        this.connectElem.style.removeProperty("position");
+        this.terminal.element?.style.removeProperty("visibility");
+        this.terminal.element?.style.removeProperty("pointer-events");
         this.promptMarkers.forEach((marker) => {
             try {
                 marker.dispose();
@@ -476,6 +607,7 @@ export class TermWrap {
             this.terminal.clear();
             this.terminal.refresh(0, Math.max(0, this.terminal.rows - 1));
             this.heldData = [];
+            this.tspHost?.reset();
         } else if (msg.fileop == "append") {
             const decodedData = base64ToArray(msg.data64);
             if (this.loaded) {
@@ -501,7 +633,8 @@ export class TermWrap {
         const prtn = new Promise<void>((presolve, _) => {
             resolve = presolve;
         });
-        this.terminal.write(data, () => {
+        const writeData = this.tspHost ? this.tspHost.accept(data) : data;
+        const finishWrite = () => {
             if (setPtyOffset != null) {
                 this.ptyOffset = setPtyOffset;
             } else {
@@ -510,7 +643,12 @@ export class TermWrap {
             }
             this.lastUpdated = Date.now();
             resolve();
-        });
+        };
+        if (writeData instanceof Uint8Array && writeData.byteLength === 0) {
+            finishWrite();
+            return prtn;
+        }
+        this.terminal.write(writeData, finishWrite);
         return prtn;
     }
 
@@ -566,6 +704,7 @@ export class TermWrap {
         const oldRows = this.terminal.rows;
         const oldCols = this.terminal.cols;
         this.fitAddon.fit();
+        this.tspHost?.resize(this.terminal.cols);
         if (oldRows !== this.terminal.rows || oldCols !== this.terminal.cols) {
             // WebGL keeps a glyph atlas; a resize can leave stale cells at the old
             // right edge until the texture is discarded and every row repainted.
