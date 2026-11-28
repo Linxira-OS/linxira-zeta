@@ -3333,7 +3333,7 @@ export const en = {
 
 	teamModeEnterFailedFmt: (reason: string) => `Could not enter Team mode: ${reason}`,
 	teamModeExitFailedFmt: (reason: string) => `Could not exit Team mode: ${reason}`,
-	teamModeEnabled: "Team mode enabled. Workers take stable module roles; tracking is forced on for this session scope.",
+	teamModeEnabled:
+		"Team mode enabled. Workers take stable module roles; tracking is forced on for this session scope.",
 	teamModeDisabled: "Team mode disabled.",
-
 } satisfies Messages;
