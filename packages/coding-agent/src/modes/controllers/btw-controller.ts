@@ -303,6 +303,18 @@ export class BtwController {
 		return true;
 	}
 
+	/** Backspace leaves in one press: cancel a running side answer, then close. */
+	handleBackspace(): boolean {
+		if (this.#branchInFlight) {
+			this.ctx.showStatus("/btw branch is in progress", { dim: true });
+			return true;
+		}
+		if (!this.#visible) return false;
+		this.handleCancel();
+		this.#hideInline();
+		return true;
+	}
+
 	canFollowUp(): boolean {
 		const request = this.#activeRequest;
 		return (
@@ -878,6 +890,7 @@ export class BtwController {
 				canInject: request.injectEnabled ? () => this.canInject() : undefined,
 				onCancel: () => this.handleCancel(),
 				onClose: () => this.#hideInline(),
+				onBackspace: () => this.handleBackspace(),
 				onCopy: () => void this.handleCopy(),
 				onBranch: () => void this.handleBranch(),
 				onInject: () => this.handleInject(),

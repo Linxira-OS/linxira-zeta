@@ -82,6 +82,12 @@ export interface SessionSelectorProps {
 	now?(): number;
 	/** Local midnight of the day groups (default: from `now`). */
 	dayStart?(): number;
+	/**
+	 * Group “all projects” by workspace (folder → branch → conversations) and
+	 * cap each project at five conversations with a More row. Default: on
+	 * whenever `loadAllSessions` is available; an import picker turns it off.
+	 */
+	readonly groupByProject?: boolean;
 }
 
 const DAY_MS = 86_400_000;
@@ -90,6 +96,49 @@ const PREVIEW_SETTLE_MS = 60;
 /** Prompt-history lookups wait for typing to pause (they hit SQLite synchronously). */
 const HISTORY_MERGE_DEBOUNCE_MS = 150;
 const HISTORY_MERGE_MIN_QUERY = 2;
+
+/** Conversations shown per project before its More row. */
+export const PROJECT_CONVERSATION_LIMIT = 5;
+/** Synthetic row path/id prefix; a real session file can never start with NUL. */
+const MORE_PREFIX = "\u0000resume:more:";
+
+/** One project/workspace as the all-projects page renders it. */
+export interface SessionProjectSummary {
+	readonly key: string;
+	readonly name: string;
+	readonly path: string;
+	readonly branch: string | null;
+	readonly count: number;
+	readonly lastModified: number;
+}
+
+type SessionRow = SessionSelectorEntry & {
+	/** Present on the synthetic “More” row: the project it expands. */
+	moreProject?: string;
+	/** The workspace this row belongs to (grouping key). */
+	projectKey?: string;
+};
+
+/** The workspace identity of a session: its cwd, else the folder holding its file. */
+function sessionProjectKey(session: SessionSelectorEntry): string {
+	const cwd = session.cwd?.trim();
+	if (cwd) return cwd.replace(/[\\/]+$/, "") || cwd;
+	const file = session.path;
+	const cut = Math.max(file.lastIndexOf("/"), file.lastIndexOf("\\"));
+	return cut > 0 ? file.slice(0, cut) : file;
+}
+
+function projectBaseName(directory: string): string {
+	const cut = Math.max(directory.lastIndexOf("/"), directory.lastIndexOf("\\"));
+	return cut >= 0 ? directory.slice(cut + 1) || directory : directory;
+}
+
+/** A branch the session recorded; empty means detached HEAD, absent means none/legacy. */
+function sessionBranch(session: SessionSelectorEntry): string | null {
+	const branch = session.branch?.trim();
+	if (branch === undefined) return null;
+	return branch === "" ? "detached HEAD" : branch;
+}
 
 function statusTone(status: SessionSelectorStatus | undefined): TspTone | undefined {
 	switch (status) {
@@ -232,12 +281,92 @@ export function SessionSelector(props: SessionSelectorProps): JSXNode {
 		const trimmed = search().text.trim().toLowerCase();
 		return trimmed ? trimmed.split(/\s+/) : [];
 	};
-	const visible = computed(() => {
-		if (tokens().length === 0) return pinnedFirst(all());
-		const found = history();
-		const historyIds = found && found.query === search().text.trim() ? found.ids : [];
-		return pinnedFirst(rankSessionSearchMatches([...all()], search().text, historyIds));
+	/** Projects whose More row was opened (all conversations visible). */
+	const expandedProjects = signal<ReadonlySet<string>>(new Set());
+	const projectMode = (): boolean => props.groupByProject ?? props.loadAllSessions !== undefined;
+	/** The “All projects” page: one entry per workspace, newest activity first, pins first inside it. */
+	const projectGroups = computed(() => {
+		const groups = new Map<string, SessionSelectorEntry[]>();
+		for (const session of all()) {
+			const key = sessionProjectKey(session);
+			const list = groups.get(key);
+			if (list) list.push(session);
+			else groups.set(key, [session]);
+		}
+		const out: { summary: SessionProjectSummary; sessions: SessionSelectorEntry[] }[] = [];
+		for (const [key, list] of groups) {
+			const sessions = pinnedFirst(
+				[...list].sort((a, b) => b.modified.getTime() - a.modified.getTime() || a.path.localeCompare(b.path)),
+			);
+			const branch = sessions.map(sessionBranch).find(value => value !== null) ?? null;
+			out.push({
+				summary: {
+					key,
+					name: projectBaseName(key),
+					path: key,
+					branch,
+					count: sessions.length,
+					lastModified: sessions[0]?.modified.getTime() ?? 0,
+				},
+				sessions,
+			});
+		}
+		out.sort(
+			(a, b) =>
+				b.summary.lastModified - a.summary.lastModified ||
+				a.summary.name.localeCompare(b.summary.name) ||
+				a.summary.key.localeCompare(b.summary.key),
+		);
+		return out;
 	});
+	const moreRow = (summary: SessionProjectSummary, template: SessionSelectorEntry): SessionRow => ({
+		path: `${MORE_PREFIX}${summary.key}`,
+		id: `${MORE_PREFIX}${summary.key}`,
+		cwd: summary.path,
+		title: M.resumeMoreConversationsFmt.replace(
+			"%d",
+			String(Math.max(0, summary.count - PROJECT_CONVERSATION_LIMIT)),
+		),
+		modified: template.modified,
+		created: template.created,
+		size: 0,
+		firstMessage: "",
+		allMessagesText: "",
+		...(summary.branch === null ? {} : { branch: summary.branch }),
+		moreProject: summary.key,
+		projectKey: summary.key,
+	});
+	const visible = computed(() => {
+		if (tokens().length > 0) {
+			const found = history();
+			const historyIds = found && found.query === search().text.trim() ? found.ids : [];
+			return pinnedFirst(rankSessionSearchMatches([...all()], search().text, historyIds));
+		}
+		if (projectMode() && scope() === "all") {
+			const rows: SessionSelectorEntry[] = [];
+			for (const { summary, sessions } of projectGroups()) {
+				const expanded = expandedProjects().has(summary.key);
+				const shown = expanded ? sessions : sessions.slice(0, PROJECT_CONVERSATION_LIMIT);
+				for (const session of shown) rows.push({ ...session, projectKey: summary.key } as SessionRow);
+				if (!expanded && sessions.length > PROJECT_CONVERSATION_LIMIT && sessions[0])
+					rows.push(moreRow(summary, sessions[0]));
+			}
+			return rows;
+		}
+		return pinnedFirst(all());
+	});
+	/** Open one project's full conversation list (its More row), selecting its newest conversation. */
+	const expandProject = (key: string): void => {
+		batch(() => {
+			const next = new Set(expandedProjects());
+			next.add(key);
+			expandedProjects.set(next);
+			const first = all().find(session => sessionProjectKey(session) === key);
+			if (first) selectedPath.set(first.path);
+		});
+	};
+	const isMore = (session: SessionSelectorEntry | undefined): session is SessionRow =>
+		session !== undefined && (session as SessionRow).moreProject !== undefined;
 	/** Look the query up in prompt history once typing pauses. */
 	const scheduleHistory = (query: string): void => {
 		clearTimeout(historyTimer);
@@ -304,11 +433,16 @@ export function SessionSelector(props: SessionSelectorProps): JSXNode {
 	};
 	const resume = (): void => {
 		const session = selected();
-		if (session) props.onSelect(session);
+		if (!session) return;
+		if (isMore(session)) {
+			expandProject(session.moreProject!);
+			return;
+		}
+		props.onSelect(session);
 	};
 	const requestDelete = (): void => {
 		const session = selected();
-		if (!session || !props.onDelete) return;
+		if (!session || isMore(session) || !props.onDelete) return;
 		batch(() => {
 			deleteAnswer.set("yes");
 			confirmDelete.set(session);
@@ -339,7 +473,7 @@ export function SessionSelector(props: SessionSelectorProps): JSXNode {
 		});
 	const requestRename = (): void => {
 		const session = selected();
-		if (!session || !props.onRename || confirmDelete() || rename()) return;
+		if (!session || isMore(session) || !props.onRename || confirmDelete() || rename()) return;
 		const title = session.title ?? "";
 		rename.set({ session, line: { text: title, cursor: title.length } });
 	};
@@ -356,7 +490,7 @@ export function SessionSelector(props: SessionSelectorProps): JSXNode {
 	};
 	const setPinned = async (pinned?: boolean): Promise<void> => {
 		const session = selected();
-		if (!session || !props.onSetPinned) return;
+		if (!session || isMore(session) || !props.onSetPinned) return;
 		const next = pinned ?? !pins().has(session.id);
 		// Pin on a pinned session (unpin on an unpinned one) is a no-op, not a toggle.
 		if (next === pins().has(session.id)) return;
@@ -487,13 +621,28 @@ export function SessionSelector(props: SessionSelectorProps): JSXNode {
 	const items = computed<TspPickerItem[]>(() => {
 		const at = now();
 		const cwd = showCwd();
-		return all().map(session => {
+		return visible().map(session => {
+			const moreProject = (session as SessionRow).moreProject;
+			if (moreProject) {
+				const project = projectGroups().find(group => group.summary.key === moreProject)?.summary;
+				const item: TspPickerItem = {
+					id: session.path,
+					label: [{ t: session.title ?? session.id, s: "accent" }],
+					...(project ? { detail: cwdSpans(project.path) } : {}),
+					facts: { when: pickerAge(session.modified.getTime(), at) },
+					tone: "muted",
+					title: project ? `${project.count} conversations in ${project.path}` : (session.title ?? session.id),
+				};
+				return item;
+			}
 			const first = session.firstMessage.replace(/\s+/g, " ").trim();
 			const title = session.title?.trim() ?? "";
 			const badges: NonNullable<TspPickerItem["badges"]>[number][] = [];
 			if (session.parentSessionPath)
 				badges.push({ text: "fork", title: `Forked from “${parentLabel(session.parentSessionPath)}”` });
 			if (session.path === props.currentSessionPath) badges.push({ text: "current", tone: "accent" });
+			const branch = sessionBranch(session);
+			if (branch) badges.push({ text: branch, tone: "muted", title: "Branch" });
 			const when = pickerDate(session.modified.getTime());
 			const detail = cwd ? (session.cwd ? cwdSpans(session.cwd) : undefined) : title ? first : undefined;
 			const dot = statusTone(session.status);
@@ -512,6 +661,29 @@ export function SessionSelector(props: SessionSelectorProps): JSXNode {
 	const order = computed<(string | TspPickerGroup)[]>(() => {
 		const list = visible();
 		if (tokens().length > 0) return list.map(s => s.path);
+		if (projectMode() && scope() === "all") {
+			const summaries = new Map(projectGroups().map(group => [group.summary.key, group.summary]));
+			const out: (string | TspPickerGroup)[] = [];
+			let current: string | undefined;
+			for (const session of list) {
+				const key = (session as SessionRow).projectKey ?? sessionProjectKey(session);
+				if (key !== current) {
+					current = key;
+					const project = summaries.get(key);
+					const label: TspSpan[] = project
+						? [
+								{ t: project.name, s: "strong" },
+								{ t: `  ${shortenPath(project.path)}`, s: "path dim" },
+								...(project.branch ? [{ t: `  ${project.branch}`, s: "code dim" }] : []),
+								{ t: `  ${project.count}`, s: "muted" },
+							]
+						: [{ t: projectBaseName(key), s: "strong" }];
+					out.push({ group: `project:${key}`, label, count: project?.count ?? 1 });
+				}
+				out.push(session.path);
+			}
+			return out;
+		}
 		const start = props.dayStart?.() ?? new Date(new Date(now()).toDateString()).getTime();
 		const groups = list.map(s =>
 			pins().has(s.id) ? { id: "pinned", label: "Pinned" } : dayGroup(s.modified.getTime(), start),
@@ -540,11 +712,12 @@ export function SessionSelector(props: SessionSelectorProps): JSXNode {
 	};
 	const actions = (): TspPickerAction[] => {
 		const out = [pickerAction("resume", "Resume", confirmKbd(), { primary: true })];
+		const more = isMore(selected());
 		const [deleteKey] = getKeybindings().keysFor("app.session.delete");
-		if (props.onDelete && deleteKey) out.push(pickerAction("delete", "Delete", kbdOf(deleteKey)));
-		if (props.onRename) out.push(pickerAction("rename", "Rename", "f2"));
+		if (!more && props.onDelete && deleteKey) out.push(pickerAction("delete", "Delete", kbdOf(deleteKey)));
+		if (!more && props.onRename) out.push(pickerAction("rename", "Rename", "f2"));
 		const session = selected();
-		if (props.onSetPinned && session) {
+		if (!more && props.onSetPinned && session) {
 			const pinned = pins().has(session.id);
 			out.push(
 				pickerAction(
@@ -571,12 +744,32 @@ export function SessionSelector(props: SessionSelectorProps): JSXNode {
 	const preview = (): JSXNode => {
 		const rested = previewed();
 		if (!rested) return null;
+		const moreProject = (rested as SessionRow).moreProject;
+		if (moreProject) {
+			const project = projectGroups().find(group => group.summary.key === moreProject)?.summary;
+			if (!project) return null;
+			const facts: { k: TspSpan[]; v: string | TspSpan[] }[] = [
+				{ k: [{ t: "Folder", s: "muted" }], v: cwdSpans(project.path) },
+				{ k: [{ t: "Conversations", s: "muted" }], v: String(project.count) },
+			];
+			if (project.branch) facts.push({ k: [{ t: "Branch", s: "muted" }], v: [{ t: project.branch, s: "code" }] });
+			return [
+				<text
+					text={`${project.name} · ${M.resumeMoreConversationsFmt.replace("%d", String(Math.max(0, project.count - PROJECT_CONVERSATION_LIMIT)))}`}
+					role="zeta.picker.title"
+				/>,
+				<kv items={facts} />,
+			];
+		}
 		// The complete listing replaces the preliminary entries (it adds their folder, status and text).
 		const session = all().find(entry => entry.path === rested.path) ?? rested;
 		const shown = titles().has(session.path) ? { ...session, title: titles().get(session.path) } : session;
 		const status = statusSpan(shown.status);
 		const facts: { k: TspSpan[]; v: string | TspSpan[] }[] = [];
 		if (shown.cwd) facts.push({ k: [{ t: "Folder", s: "muted" }], v: cwdSpans(shown.cwd) });
+		const branch = sessionBranch(shown);
+		if (branch) facts.push({ k: [{ t: "Branch", s: "muted" }], v: [{ t: branch, s: "code" }] });
+		if (shown.model) facts.push({ k: [{ t: "Model", s: "muted" }], v: [{ t: shown.model, s: "code" }] });
 		if (shown.created && !Number.isNaN(shown.created.getTime()))
 			facts.push({ k: [{ t: "Created", s: "muted" }], v: pickerDate(shown.created.getTime()) });
 		facts.push({ k: [{ t: "Modified", s: "muted" }], v: pickerDate(shown.modified.getTime()) });

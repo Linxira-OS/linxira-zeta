@@ -1,7 +1,10 @@
 import { afterEach, beforeEach, describe, expect, it, spyOn, vi } from "bun:test";
 import type { KeyEvent } from "@linxiraos/pi-tui";
-import type { TspPrefsRow, TspPrefsSection } from "@linxiraos/pi-wire";
+import type { TestTerminal } from "@linxiraos/pi-tui/testing/terminal";
+import type { TspPrefsProps, TspPrefsRow, TspPrefsSection } from "@linxiraos/pi-wire";
 import type { ChannelInstanceConfig, ImAgentProfile, ImBinding } from "../src/channels/im-config";
+import { SETTING_TABS } from "../src/config/settings-defs";
+import { currentLanguage, setLanguage } from "../src/i18n";
 import type { InteractiveModeContext } from "../src/modes/types";
 import { getKeybindings, KeybindingsManager, setKeybindings } from "../src/config/keybindings/keybindings";
 import {
@@ -16,7 +19,6 @@ import { BUILTIN_TWO_FACTOR_SLASH_COMMAND } from "../src/slash-commands/builtin-
 import { clearSettingsPageRequest, takeSettingsPageRequest } from "../src/ui/overlays/settings/page-request";
 import {
 	createImRuntimeSettingsPage,
-	createRuntimeSettingsPage,
 	createRuntimeSettingsPages,
 	createTwoFactorRuntimeSettingsPage,
 } from "../src/ui/overlays/settings/runtime-pages";
@@ -27,7 +29,8 @@ import {
 	twoFactorStatusRows,
 	type RuntimeRowSpec,
 } from "../src/ui/overlays/settings/runtime-settings-view";
-import type { SettingsHostPage } from "../src/ui/overlays/settings/settings";
+import type { SettingsHostPage, SettingsRuntimePage } from "../src/ui/overlays/settings/settings";
+import { findKind } from "./helpers/overlay-terminal";
 import { settingsScreen, setupSettingsWindow } from "./helpers/settings-window";
 
 const STATUS: TwoFactorStatus = {
@@ -449,103 +452,197 @@ describe("runtime settings pages", () => {
 	});
 });
 
+function prefsProps(term: TestTerminal): TspPrefsProps {
+	const root = term.surface.layer()[0];
+	const node = root ? findKind(root, "prefs") : undefined;
+	if (!node) throw new Error("Settings prefs node is missing");
+	return node.props() as unknown as TspPrefsProps;
+}
+
+/** Left press on the first screen row carrying `label`. */
+function clickRow(term: TestTerminal, label: string): void {
+	const lines = settingsScreen(term).split("\n");
+	const row = lines.findIndex(line => line.includes(label));
+	if (row < 0) throw new Error(`Missing settings row: ${label}`);
+	const col = lines[row]!.indexOf(label) + 1;
+	term.mouse({ row, col, button: "left", action: "press", mods: [] });
+	term.mouse({ row, col, button: "left", action: "release", mods: [] });
+}
+
+/** Runtime pages whose created host pages are recorded by id. */
+function trackedPages(client: FakeClient): {
+	readonly pages: readonly SettingsRuntimePage[];
+	readonly opened: Map<string, SettingsHostPage>;
+} {
+	const opened = new Map<string, SettingsHostPage>();
+	const pages = createRuntimeSettingsPages(() => client).map(page => ({
+		...page,
+		create: (options: { onClose(): void; initial?: string }) => {
+			const created = page.create(options);
+			opened.set(page.id, created);
+			return created;
+		},
+	}));
+	return { pages, opened };
+}
+
 describe("settings window runtime pages", () => {
 	const mountSettingsWindow = setupSettingsWindow();
 
-	it("registers one Runtime page with the identity and IM entries", async () => {
-		const pages = createRuntimeSettingsPages(() => new FakeClient());
-		expect(pages.map(page => page.id)).toEqual(["runtime"]);
-		const runtime = createRuntimeSettingsPage({ onClose: () => {} }, () => new FakeClient());
-		await settle(runtime);
-		const rows = rowsOf(runtime.prefs().sections);
-		expect(rows.map(row => row.id)).toEqual(["identity", "im"]);
-		expect(rows.map(row => row.label)).toEqual(["Identity & devices", "IM runtime"]);
-		runtime.dispose();
-	});
-
-	it("opens the Runtime menu when initialPage is set", async () => {
-		let runtime: SettingsHostPage | undefined;
-		const term = mountSettingsWindow({
-			runtimePages: [
-				{
-					id: "runtime",
-					label: "Runtime",
-					create: options => {
-						runtime = createRuntimeSettingsPage(options, () => new FakeClient());
-						return runtime;
-					},
-				},
-			],
-			initialPage: "runtime",
-		});
-		if (!runtime) throw new Error("Runtime page was not created");
-		await settle(runtime);
+	it("keeps every runtime page off the strip and starts on Appearance", () => {
+		const { pages, opened } = trackedPages(new FakeClient());
+		expect(pages.map(page => [page.id, page.listed])).toEqual([
+			["runtime", false],
+			["identity", false],
+			["im", false],
+		]);
+		const term = mountSettingsWindow({ runtimePages: pages });
 		term.render();
-		const screen = settingsScreen(term);
-		expect(screen).toContain("Runtime");
-		expect(screen).toContain("Identity & devices");
-		expect(screen).toContain("IM runtime");
-		runtime.dispose();
+		const props = prefsProps(term);
+		expect(props.page).toBe("appearance");
+		expect(props.pages.map(page => page.id)).toEqual([...SETTING_TABS, "plugins"]);
+		expect(props.pages.map(page => page.label)).not.toContain("Runtime");
+		expect(settingsScreen(term)).not.toContain("Identity & devices");
+		expect(opened.size).toBe(0);
 	});
 
-	it("keeps Appearance for a plain /settings and never creates runtime pages", () => {
-		let runtime: SettingsHostPage | undefined;
-		const term = mountSettingsWindow({
-			runtimePages: [
-				{
-					id: "runtime",
-					label: "Runtime",
-					create: options => {
-						runtime = createRuntimeSettingsPage(options, () => new FakeClient());
-						return runtime;
-					},
-				},
-			],
+	it("appends the identity and IM entries to Interaction", () => {
+		const { pages } = trackedPages(new FakeClient());
+		const term = mountSettingsWindow({ runtimePages: pages, initialPage: "interaction" }, { rows: 200 });
+		const props = prefsProps(term);
+		expect(props.page).toBe("interaction");
+		const rows = props.sections.flatMap(section => [...section.rows]);
+		expect(rows.slice(-2).map(row => row.id)).toEqual(["runtime:identity", "runtime:im"]);
+		expect(rows.at(-2)).toMatchObject({
+			label: "Identity & devices",
+			hint: "Authenticator enrollment, recovery codes, remote policy and devices",
+			control: { k: "action", label: "Open", act: "open" },
 		});
-		term.render();
-		const screen = settingsScreen(term);
-		expect(screen).toContain("Appearance");
-		expect(screen).toContain("Runtime");
-		expect(screen).not.toContain("Identity & devices");
-		expect(runtime).toBeUndefined();
+		expect(rows.at(-1)).toMatchObject({
+			label: "IM runtime",
+			hint: "Bot instances, Agent Profiles and existing conversation bindings",
+			control: { k: "action", label: "Open", act: "open" },
+		});
+		expect(props.sections.at(-1)?.title).toBe("Runtime");
 	});
 
-	it("lands on Runtime and opens a direct /2fa child with Back to the menu", async () => {
+	it("keeps the hidden runtime pages out of search results", () => {
+		const { pages } = trackedPages(new FakeClient());
+		const term = mountSettingsWindow({ runtimePages: pages, initialPage: "interaction" }, { rows: 200 });
+		term.type("Identity & devices");
+		term.render();
+		const props = prefsProps(term);
+		expect(props.query).toBe("Identity & devices");
+		const ids = props.sections.flatMap(section => [...section.rows]).map(row => row.id);
+		expect(ids).not.toContain("runtime:identity");
+		expect(ids).not.toContain("runtime:im");
+	});
+
+	it("localizes the Interaction runtime rows", () => {
+		const previous = currentLanguage();
+		setLanguage("zh");
+		try {
+			const { pages } = trackedPages(new FakeClient());
+			const term = mountSettingsWindow({ runtimePages: pages, initialPage: "interaction" }, { rows: 200 });
+			const rows = prefsProps(term).sections.flatMap(section => [...section.rows]);
+			expect(rows.slice(-2).map(row => row.label)).toEqual(["身份与设备", "IM 运行时"]);
+			expect(rows.at(-2)?.hint).toBe("验证器注册、恢复码、远程策略与设备");
+			expect(rows.at(-1)?.hint).toBe("机器人实例、Agent Profile 与现有会话绑定");
+			expect(rows.at(-2)?.control).toMatchObject({ k: "action", label: "打开", act: "open" });
+		} finally {
+			setLanguage(previous);
+		}
+	});
+
+	it("opens each Interaction child and Back returns to the Interaction rows", async () => {
 		const client = new FakeClient();
 		client.status = { ...STATUS, enrolled: true, recoveryCodesRemaining: 3 };
-		let runtime: SettingsHostPage | undefined;
-		const term = mountSettingsWindow({
-			runtimePages: [
-				{
-					id: "runtime",
-					label: "Runtime",
-					create: options => {
-						runtime = createRuntimeSettingsPage(
-							{ onClose: options.onClose, ...(options.initial ? { initial: options.initial } : {}) },
-							() => client,
-						);
-						return runtime;
-					},
-				},
-			],
-			initialPage: "runtime",
-			initialRuntimePage: "identity",
-		});
-		if (!runtime) throw new Error("Runtime page was not created");
-		await settle(runtime);
-		term.render();
-		const screen = settingsScreen(term);
-		expect(screen).toContain("Runtime");
-		expect(screen).toContain("Authenticator");
-		expect(screen).toContain("Enrolled");
+		const { pages, opened } = trackedPages(client);
+		const term = mountSettingsWindow({ runtimePages: pages, initialPage: "interaction" }, { rows: 200 });
 
-		runtime.key(press("escape"));
-		await settle(runtime);
+		clickRow(term, "Identity & devices");
+		clickRow(term, "Identity & devices");
+		const identity = opened.get("identity");
+		if (!identity) throw new Error("Identity page did not open");
+		await settle(identity);
 		term.render();
-		const backAtMenu = settingsScreen(term);
-		expect(backAtMenu).toContain("IM runtime");
-		expect(backAtMenu).toContain("Identity & devices");
-		runtime.dispose();
+		expect(settingsScreen(term)).toContain("Authenticator");
+		expect(prefsProps(term).page).toBe("interaction");
+
+		clickRow(term, "Back");
+		clickRow(term, "Back");
+		term.render();
+		expect(prefsProps(term).focus).toBe("runtime:identity");
+		expect(
+			prefsProps(term)
+				.sections.flatMap(section => [...section.rows])
+				.map(row => row.id),
+		).toContain("runtime:im");
+
+		clickRow(term, "IM runtime");
+		clickRow(term, "IM runtime");
+		const im = opened.get("im");
+		if (!im) throw new Error("IM page did not open");
+		await settle(im);
+		term.render();
+		expect(settingsScreen(term)).toContain("Bot instances");
+		expect(prefsProps(term).page).toBe("interaction");
+
+		term.press("escape");
+		term.render();
+		expect(prefsProps(term).focus).toBe("runtime:im");
+	});
+
+	it.each(["identity", "im"] as const)("opens a direct /%s route over Interaction", async child => {
+		const client = new FakeClient();
+		client.status = { ...STATUS, enrolled: true, recoveryCodesRemaining: 3 };
+		const { pages, opened } = trackedPages(client);
+		let cancels = 0;
+		const term = mountSettingsWindow(
+			{
+				runtimePages: pages,
+				initialPage: "interaction",
+				initialRuntimePage: child,
+				callbacks: { onCancel: () => void cancels++ },
+			},
+			{ rows: 200 },
+		);
+		const page = opened.get(child);
+		if (!page) throw new Error(`Direct ${child} page did not open`);
+		await settle(page);
+		term.render();
+		const props = prefsProps(term);
+		expect(props.page).toBe("interaction");
+		expect(props.pages.map(candidate => candidate.id)).toEqual([...SETTING_TABS, "plugins"]);
+		expect(settingsScreen(term)).toContain(child === "identity" ? "Authenticator" : "Bot instances");
+		expect(cancels).toBe(0);
+
+		term.press("escape");
+		term.render();
+		expect(prefsProps(term).focus).toBe(`runtime:${child}`);
+		expect(cancels).toBe(0);
+
+		term.press("escape");
+		expect(cancels).toBe(1);
+	});
+
+	it("steps the Tab cycle over the hidden pages", async () => {
+		const { pages, opened } = trackedPages(new FakeClient());
+		const term = mountSettingsWindow(
+			{ runtimePages: pages, initialPage: "interaction", initialRuntimePage: "identity" },
+			{ rows: 200 },
+		);
+		const identity = opened.get("identity");
+		if (!identity) throw new Error("Identity page did not open");
+		await settle(identity);
+		term.render();
+		expect(prefsProps(term).page).toBe("interaction");
+
+		term.press("tab");
+		term.render();
+		const props = prefsProps(term);
+		expect(props.page).toBe("context");
+		expect(props.pages.map(page => page.id)).toEqual([...SETTING_TABS, "plugins"]);
 	});
 });
 

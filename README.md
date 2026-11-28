@@ -24,11 +24,12 @@ the session is the unit of work, and every panel is a surface the agent can
 use. Linux is the primary platform; Windows x64 is supported; macOS is not
 built. There is no Rust desktop UI.
 
-Zeta is a downstream fork of OMP,
-licensed MIT. The integrated runtime source is OMP **v19.2.0**. `zetaide`
-vendors [TermIDE](https://github.com/termide/termide) **0.49.0**. Zeta Terminal
-is an Apache-2.0 fork of Wave Terminal; its fork policy is in
-[`terminal/ZETA-FORK.md`](./terminal/ZETA-FORK.md).
+Zeta's runtime is a downstream fork of OMP (MIT), integrated at **v19.2.0**.
+`zetaide` vendors [TermIDE](https://github.com/termide/termide) **0.49.0**.
+Zeta Terminal is an Apache-2.0 fork of Wave Terminal and Zeta's **open-source
+implementation of the TSP presentation host**; the upstream closed-source
+Tern/Studio surface is a protocol reference, not a code upstream. Its fork
+policy is in [`terminal/ZETA-FORK.md`](./terminal/ZETA-FORK.md).
 Upstream copyright notices and licence texts remain in [`LICENSE`](./LICENSE)
 and [`NOTICE`](./NOTICE); per-tree modification records are in
 [`THIRD-PARTY-NOTICES.txt`](./THIRD-PARTY-NOTICES.txt).
@@ -132,14 +133,17 @@ Three projects make Zeta possible, and we thank their authors and contributors.
 
 | Project | Integrated source | What Zeta takes from it |
 | --- | --- | --- |
-| [OMP](https://github.com/Linxira-OS/linxira-zeta) (Zeta), MIT | `v19.2.0` | the runtime tree: agent, tools, TUI, model catalog, wire protocol |
-| [OMP Studio](https://github.com/the-snowpear/omp-studio), MIT | `v0.2.4` release tag (`v0.2.1` ancestry, 978 sync decisions accepted; v0.2.8 held on OMP 19) | the web UI: **v0.2.4** renderer, client, and the host contract it speaks |
+| [OMP](https://github.com/can1357/oh-my-pi) (Zeta), MIT | `v19.2.0` | the runtime tree: agent, tools, TUI, model catalog, wire protocol |
+| [Wave Terminal](https://github.com/wavetermdev/waveterm), Apache-2.0 | snapshot `9f1c9670` (upstream `0.14.5`), policy in [`terminal/ZETA-FORK.md`](./terminal/ZETA-FORK.md) | **Zeta Terminal**: the terminal host, panes, and the TSP surface renderer |
 | [TermIDE](https://github.com/termide/termide), MIT | `0.49.0` | `zetaide` and the built-in editor pane |
 
 Further upstreams shaped earlier work and stay credited:
 [Pi](https://github.com/earendil-works/pi) / [Pi Web](https://github.com/agegr/pi-web)
-as semantic port sources, and [OMP Web](https://github.com/17380936778/omp-web) as
-the origin of the frozen `retired/web-ui/` snapshot. Per-tree ledgers and the full fork
+as semantic port sources, [OMP Web](https://github.com/17380936778/omp-web) as
+the origin of the frozen `retired/web-ui/` snapshot, and
+[OMP Studio](https://github.com/the-snowpear/omp-studio) `v0.2.4` as the origin
+of the archived `web-app/` renderer. These are lineage and licence references;
+they are not current product inputs. Per-tree ledgers and the full fork
 declaration are in [`THIRD-PARTY-NOTICES.txt`](./THIRD-PARTY-NOTICES.txt).
 
 ## License

@@ -74,6 +74,7 @@ export function createSettingsHost(): SettingsHost {
 				type: setting.type,
 				defaultValue: setting.default,
 				ui: note ? { ...localized, description: `${localized.description}${note}` } : localized,
+				groupKey: ui.group,
 				enumValues: setting.enumValues,
 				credential: setting.isCredential,
 				condition: ui.condition ? CONDITIONS[ui.condition] : undefined,

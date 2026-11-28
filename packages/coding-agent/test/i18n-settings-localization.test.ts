@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, test } from "bun:test";
-import { SETTING_TABS } from "../src/config/settings-defs";
+import { getSettingsForTab, SETTING_TABS, TAB_GROUPS } from "../src/config/settings-defs";
 import { createSettingsHost } from "../src/config/settings-ui";
 import { resetSettingsForTest, Settings } from "../src/config/settings";
 import { currentLanguage, setLanguage } from "../src/i18n";
@@ -30,6 +30,25 @@ describe("settings page zh localization", () => {
 		for (const tab of SETTING_TABS) {
 			const forTab = host.entries.filter(entry => entry.ui?.tab === tab);
 			expect(forTab.length).toBeGreaterThan(0);
+		}
+	});
+
+	test("zh: section ordering still follows the raw TAB_GROUPS ids", () => {
+		setLanguage("zh");
+		const entries = createSettingsHost().entries;
+		for (const tab of SETTING_TABS) {
+			const defs = getSettingsForTab(entries, tab);
+			const seen: string[] = [];
+			for (const def of defs) {
+				const key = def.groupKey ?? def.group;
+				if (key && key !== seen.at(-1)) seen.push(key);
+			}
+			const rank = (group: string): number => {
+				const index = TAB_GROUPS[tab].indexOf(group);
+				return index < 0 ? TAB_GROUPS[tab].length : index;
+			};
+			const ranks = seen.map(rank);
+			expect(ranks, `${tab}: ${seen.join(" -> ")}`).toEqual([...ranks].sort((a, b) => a - b));
 		}
 	});
 

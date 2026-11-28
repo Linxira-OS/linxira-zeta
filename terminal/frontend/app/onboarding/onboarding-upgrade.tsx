@@ -1,41 +1,21 @@
-// Copyright 2025, Command Line Inc.
+// Copyright 2026, Linxira OS
 // SPDX-License-Identifier: Apache-2.0
 
-import { ClientModel } from "@/app/store/client-model";
 import { globalStore } from "@/app/store/global";
 import { modalsModel } from "@/app/store/modalmodel";
-import { useAtomValue } from "jotai";
-import { useEffect, useRef } from "react";
-import * as semver from "semver";
-import { CurrentOnboardingVersion } from "./onboarding-common";
-import { UpgradeOnboardingMinor } from "./onboarding-upgrade-minor";
-import { UpgradeOnboardingPatch } from "./onboarding-upgrade-patch";
+import { useEffect } from "react";
 
+/**
+ * Zeta Terminal does not replay Wave's upstream release tours. Showing
+ * v0.12–v0.14 upgrade notes inside a 1.5.x build is wrong product history and
+ * the feature pitches do not match this fork.
+ */
 const UpgradeOnboardingModal = () => {
-    const clientData = useAtomValue(ClientModel.getInstance().clientAtom);
-    const initialVersionRef = useRef<string | null>(null);
-
-    if (initialVersionRef.current == null) {
-        initialVersionRef.current = clientData.meta?.["onboarding:lastversion"] ?? "v0.0.0";
-    }
-
-    const lastVersion = initialVersionRef.current;
-
     useEffect(() => {
-        if (semver.gte(lastVersion, CurrentOnboardingVersion)) {
-            globalStore.set(modalsModel.upgradeOnboardingOpen, false);
-        }
-    }, [lastVersion]);
+        globalStore.set(modalsModel.upgradeOnboardingOpen, false);
+    }, []);
 
-    if (semver.gte(lastVersion, CurrentOnboardingVersion)) {
-        return null;
-    }
-
-    if (semver.gte(lastVersion, "v0.12.0")) {
-        return <UpgradeOnboardingPatch />;
-    }
-
-    return <UpgradeOnboardingMinor />;
+    return null;
 };
 
 UpgradeOnboardingModal.displayName = "UpgradeOnboardingModal";

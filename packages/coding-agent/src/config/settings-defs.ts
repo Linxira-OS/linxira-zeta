@@ -113,6 +113,8 @@ export interface SettingsDisplayEntry {
 	type: string;
 	defaultValue: unknown;
 	ui?: AnyUiMetadata;
+	/** Untranslated `ui.group`; ordering uses this when `ui.group` is localized. */
+	groupKey?: string;
 	enumValues?: readonly string[];
 	credential?: boolean;
 	condition?: () => boolean;
@@ -142,6 +144,8 @@ interface BaseSettingDef {
 	tab: SettingTab;
 	/** Section within the tab; items are ordered by TAB_GROUPS[tab] and rendered under a heading row. */
 	group?: string;
+	/** Untranslated group id used for ordering; `group` may be localized for display. */
+	groupKey?: string;
 	/**
 	 * Optional visibility predicate. When supplied and returning false, the
 	 * setting is hidden from the UI. Applies to every variant — booleans,
@@ -213,6 +217,7 @@ function entryToSettingDef(entry: SettingsDisplayEntry): SettingDef | null {
 		warning: ui.warning,
 		tab: ui.tab,
 		group: ui.group,
+		groupKey: entry.groupKey ?? ui.group,
 		condition,
 	};
 
@@ -289,7 +294,7 @@ export function getSettingsForTab(entries: readonly SettingsDisplayEntry[], tab:
 	const order = TAB_GROUPS[tab];
 	const rank = (def: SettingDef): number => {
 		if (!def.group) return -1;
-		const index = order.indexOf(def.group);
+		const index = order.indexOf(def.groupKey ?? def.group);
 		return index >= 0 ? index : order.length;
 	};
 	return defs.sort((a, b) => rank(a) - rank(b));

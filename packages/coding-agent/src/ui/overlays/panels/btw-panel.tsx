@@ -80,6 +80,8 @@ export interface BtwPanelProps {
 	canInject?(): boolean;
 	onCancel?(): void;
 	onClose?(): void;
+	/** Backspace: cancel a running side answer and leave the panel in one press. */
+	onBackspace?(): void;
 	onCopy?(): void;
 	onBranch?(): void;
 	onInject?(): void;
@@ -179,6 +181,9 @@ export function BtwPanel(props: BtwPanelProps): JSXNode {
 					return true;
 				}
 				switch (key.id) {
+					case "backspace":
+						props.onBackspace?.();
+						return true;
 					case "c":
 						if (status !== "complete") return false;
 						props.onCopy?.();

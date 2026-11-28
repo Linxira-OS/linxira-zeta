@@ -430,6 +430,24 @@ describe("BTW follow-up lifecycle", () => {
 		expect((await records(h.manager))[0]?.answer).toBe("Retained partial answer");
 	});
 
+	it("cancels a running inline answer and closes on Backspace in one press", async () => {
+		const h = await harness();
+		await h.controller.start("Cancelable inline question");
+		const running = h.requests.at(-1)!;
+		running.args.onTextDelta?.("Partial answer");
+		const view = h.ctx.shell.dock.slot("btw").view() as unknown as {
+			handlers: { onKey?: (key: ReturnType<typeof keyEvent>) => boolean };
+		};
+		expect(view).toBeDefined();
+		expect(view!.handlers.onKey?.(keyEvent("backspace"))).toBe(true);
+		expect(running.args.signal?.aborted).toBe(true);
+		expect(h.controller.hasActiveRequest()).toBe(false);
+		expect(inlineText(h.ctx.shell, 100)).toBe("");
+		running.resolve(answer("Late answer"));
+		await drain();
+		await h.controller.flush();
+	});
+
 	it("returns to the active follow-up when closing a different completed history entry", async () => {
 		const h = await harness();
 		const activeTopic = await h.root("Older topic", "Earlier answer");

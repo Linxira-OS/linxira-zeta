@@ -17,6 +17,17 @@ Update project tracking documents in `<project>/.zeta/tracking/`. Use this to ma
 
 ## Operations
 
+### Writing style: a human project log, not a status dump
+
+Write for a teammate returning after a week. Every field should answer “what changed, why, what is still uncertain, what happens next”; never write a bare status code, a file inventory, or a machine report.
+
+- `progress`: one to three plain sentences. Say what is actually working and what is not. Prefer “The picker now opens on bare `/cd`; selection still goes through the old move path, so rollback is untested” over “implementation 70%”.
+- `phase`: a short human label (“wiring the picker”, “waiting on CI”), not a numeric percentage.
+- `log_action.detail`: the consequence or tradeoff, not “edited file X”. Name why the change matters and what to watch.
+- `update_index`: prose sections a person can read top to bottom; link the plan, do not paste raw JSON or tool output.
+- `decisions`: the choice, the reason, and the alternative rejected. One sentence each.
+- Keep secrets, credentials and customer data out of every field.
+
 ### `update_status`
 
 Update the project status file (`status.json`). Fields are merged — only provide the fields you want to change.

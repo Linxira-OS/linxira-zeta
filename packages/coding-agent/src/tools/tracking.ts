@@ -16,10 +16,12 @@ import type { Settings } from "../config/settings";
 import { M } from "../i18n";
 import trackingDescription from "../prompts/tools/tracking.md" with { type: "text" };
 import indexTemplate from "../prompts/tracking/index-template.md" with { type: "text" };
+import { MAIN_AGENT_ID } from "../registry/agent-hub-types";
 import type { ToolSession } from "../sdk";
 import type { CompactionEntry } from "../session/session-entries";
 import { replaceFileAtomically } from "../utils/atomic-file";
 import { cfgTrackingEnabled } from "./settings";
+import { ToolError } from "./tool-errors";
 import { appendTrackingActionRow } from "./tracking-actions-log";
 
 // =============================================================================
@@ -481,6 +483,16 @@ export class TrackingTool implements AgentTool<typeof trackingSchema, TrackingTo
 		const sessionId = this.session.getSessionId?.() ?? null;
 
 		try {
+			// The Team lead (the main agent) owns the canonical documents. A worker
+			// may append activity through log_action, but must never overwrite the
+			// lead's status/index/plan state; the mode prompt says so, this enforces it.
+			const writerId = this.session.getAgentId?.() ?? null;
+			if (params.op !== "log_action" && writerId !== null && writerId !== MAIN_AGENT_ID) {
+				throw new ToolError(
+					`Only the main session (Team lead) may write canonical tracking documents; ` +
+						`use \`log_action\` to append activity from ${writerId}.`,
+				);
+			}
 			let message: string;
 			let op: TrackingOperation = params.op;
 			switch (params.op) {

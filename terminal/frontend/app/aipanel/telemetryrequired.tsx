@@ -73,7 +73,7 @@ const TelemetryRequiredMessage = ({ className }: TelemetryRequiredMessageProps) 
                                 <button
                                     onClick={handleEnableTelemetry}
                                     disabled
-                                    title="Zeta Terminal collects no telemetry and does not enable Wave AI cloud"
+                                    title="Zeta Terminal collects no telemetry and does not enable Zeta AI cloud"
                                     className="bg-accent/50 text-background px-4 py-2 rounded-lg font-medium cursor-not-allowed"
                                 >
                                     {t("onboarding.disabled")}

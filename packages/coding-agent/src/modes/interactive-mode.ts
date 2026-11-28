@@ -149,7 +149,7 @@ import { type ConfiguredThinkingLevel } from "../utils/render-utils";
 import { isMCPToolName } from "../tools/builtin-names";
 import type { LspStartupServerInfo } from "../tools";
 import { resolvePlanFilePath } from "../plan-mode/plan-files";
-import type { PlanWorkflow } from "../plan-mode/state";
+import { coercePlanWorkflow, type PlanWorkflow } from "../plan-mode/state";
 import { resolveToCwd } from "../tools/path-utils";
 import type { StreamFrameSource } from "../stream/paint-encoder";
 import { StreamPublisher } from "../stream/publisher";
@@ -716,6 +716,8 @@ export class InteractiveMode implements InteractiveModeContext {
 	todoExpanded = false;
 	planModeEnabled = false;
 	planModePaused = false;
+	/** Workflow of the paused plan; a later `/plan <task>` resumes under it. */
+	#planModePausedWorkflow: PlanWorkflow = "parallel";
 	goalModeEnabled = false;
 	goalModePaused = false;
 	vibeModeEnabled = false;
@@ -4618,6 +4620,7 @@ export class InteractiveMode implements InteractiveModeContext {
 			);
 			await this.#enterPlanMode({
 				planFilePath,
+				workflow: coercePlanWorkflow(sessionContext.modeData?.workflow),
 				preserveRestoredModel: true,
 				previousModelState:
 					typeof prePlanModelIdentity === "string"
@@ -4630,6 +4633,7 @@ export class InteractiveMode implements InteractiveModeContext {
 			});
 		} else if (sessionContext.mode === "plan_paused") {
 			this.planModePaused = true;
+			this.#planModePausedWorkflow = coercePlanWorkflow(sessionContext.modeData?.workflow);
 			this.#planModeHasEntered = true;
 			this.#updatePlanModeStatus();
 		}
@@ -4711,10 +4715,11 @@ export class InteractiveMode implements InteractiveModeContext {
 		// presents `propose` as a top-level tool while plan mode is on and `bash`
 		// does not carry it as a command.
 		const previousPlanModeState = this.session.getPlanModeState();
+		const workflow = options?.workflow ?? "parallel";
 		this.session.setPlanModeState({
 			enabled: true,
 			planFilePath,
-			workflow: options?.workflow ?? "parallel",
+			workflow,
 			reentry: this.#planModeHasEntered,
 			// Carried for the approved-plan execution round: approving a plan runs
 			// it under goal mode, and the operator's own task beats a summary
@@ -4742,16 +4747,17 @@ export class InteractiveMode implements InteractiveModeContext {
 			await this.#applyPlanModeModel();
 		}
 		this.#updatePlanModeStatus();
-		this.sessionManager.appendModeChange("plan", this.#planModeJournalData(planFilePath));
+		this.sessionManager.appendModeChange("plan", this.#planModeJournalData(planFilePath, workflow));
 		this.showStatus(`Plan mode enabled. Plan file: ${planFilePath}`);
 	}
 
-	#planModeJournalData(planFilePath: string): Record<string, unknown> {
+	#planModeJournalData(planFilePath: string, workflow: PlanWorkflow): Record<string, unknown> {
 		const previous = this.#planModePreviousModelState;
 		const identity =
 			previous?.identity ?? (previous?.model ? formatModelStringWithRouting(previous.model) : undefined);
 		return {
 			planFilePath,
+			workflow,
 			...(identity
 				? {
 						prePlanModelIdentity: identity,
@@ -4831,6 +4837,7 @@ export class InteractiveMode implements InteractiveModeContext {
 		deferModelRestore?: boolean;
 	}): Promise<void> {
 		const planModeState = this.session.getPlanModeState();
+		const planWorkflow = planModeState?.workflow ?? this.#planModePausedWorkflow;
 		const planModeTools = this.session.getEnabledToolNames();
 		const planModeMountedTools = this.session.getMountedToolCommandNames();
 		const planModeModelState = this.session.model
@@ -4899,6 +4906,7 @@ export class InteractiveMode implements InteractiveModeContext {
 		// prompt, which predictably invalidates the cache.
 		this.lastAssistantUsage = undefined;
 		this.planModePaused = options?.paused ?? false;
+		this.#planModePausedWorkflow = this.planModePaused ? planWorkflow : "parallel";
 		this.planModePlanFilePath = undefined;
 		this.#planModePreviousToolPresentation = undefined;
 		if (!options?.deferModelRestore || !this.#planModePreviousModelState?.model) {
@@ -4906,7 +4914,10 @@ export class InteractiveMode implements InteractiveModeContext {
 		}
 		this.#updatePlanModeStatus();
 		const paused = options?.paused ?? false;
-		this.sessionManager.appendModeChange(paused ? "plan_paused" : "none");
+		this.sessionManager.appendModeChange(
+			paused ? "plan_paused" : "none",
+			paused ? { planFilePath: planModeState?.planFilePath, workflow: planWorkflow } : undefined,
+		);
 		if (!options?.silent) {
 			this.showStatus(paused ? "Plan mode paused." : "Plan mode disabled.");
 		}
@@ -5757,6 +5768,7 @@ export class InteractiveMode implements InteractiveModeContext {
 	 */
 	#disablePausedPlanMode(): void {
 		this.planModePaused = false;
+		this.#planModePausedWorkflow = "parallel";
 		this.#planModeHasEntered = false;
 		this.#updatePlanModeStatus();
 		this.sessionManager.appendModeChange("none");
@@ -5868,7 +5880,9 @@ export class InteractiveMode implements InteractiveModeContext {
 			return false;
 		}
 		await this.#enterPlanMode({
-			workflow,
+			// A paused ultra/iterative plan resumes under its own workflow; an
+			// explicit `/plan-ultra` still wins.
+			workflow: this.planModePaused && workflow === "parallel" ? this.#planModePausedWorkflow : workflow,
 			// The supplied task is the operator's own statement of what the plan
 			// is for; approving it later runs the plan as a goal under it.
 			...(initialPrompt ? { objective: initialPrompt } : {}),
@@ -6593,7 +6607,10 @@ export class InteractiveMode implements InteractiveModeContext {
 		const planState = this.session.getPlanModeState();
 		if (planState?.enabled && planState.planFilePath !== planFilePath) {
 			this.session.setPlanModeState({ ...planState, planFilePath });
-			this.sessionManager.appendModeChange("plan", this.#planModeJournalData(planFilePath));
+			this.sessionManager.appendModeChange(
+				"plan",
+				this.#planModeJournalData(planFilePath, planState.workflow ?? "parallel"),
+			);
 			// Reported only once committed: the next planning turn reads this state.
 			this.#notifyModeChanged();
 		}
@@ -8031,6 +8048,11 @@ export class InteractiveMode implements InteractiveModeContext {
 	async handleMoveCommand(targetPath?: string): Promise<void> {
 		if (this.#vibeSessionTransitionBlocked()) return;
 		await this.#commandController.handleMoveCommand(targetPath);
+	}
+
+	async showDirectoryPicker(): Promise<void> {
+		if (this.#vibeSessionTransitionBlocked()) return;
+		await this.#selectorController.showDirectoryPicker();
 	}
 
 	async handleWorktreeCommand(branch?: string, options?: { keepChanges?: boolean }): Promise<void> {
