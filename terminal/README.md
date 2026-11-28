@@ -26,8 +26,9 @@ builds; arm64 is manual/nightly.
 ## What is different in this fork
 
 - Zeta branding, logo, icons, About window, and documentation links.
-- Built-in Wave AI will be disabled; the agent surface moves to Zeta Code over
-  ACP, with an optional TSP page on the right.
+- Built-in Wave cloud AI is removed; the agent surface is Zeta Code over ACP,
+  with an optional TSP page on the right. The ACP panel keeps the former
+  right-side slot.
 - Nushell is the recommended cross-platform default shell. Bash and Fish remain
   the common Linux choices. PowerShell 7+ is supported on Windows; Windows
   PowerShell 5.1 and `cmd.exe` are explicitly unsupported.

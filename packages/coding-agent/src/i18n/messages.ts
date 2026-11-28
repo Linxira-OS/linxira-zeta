@@ -1964,6 +1964,7 @@ export interface Messages {
 	cmdPause: string;
 	cmdForgetApprovals: string;
 	cmdQuit: string;
+	cmdSidebar: string;
 	cmdMemoryMmDelete: string;
 	cmdMemoryMmReload: string;
 	cmdCd: string;
@@ -2251,6 +2252,8 @@ export interface Messages {
 	acPlanOnFmt: string; // "Plan: on%s", %s = " (file)" when active
 	acPlanReviewAvailable: string; // "Plan review: available"
 	acPlanReviewInactive: string; // "Plan review: plan mode inactive"
+	acSidebarOn: string; // "Sidebar: on"
+	acSidebarOff: string; // "Sidebar: off"
 	acVibeOn: string; // "Vibe: on"
 	acVibeBlockedByPlanMode: string; // "Vibe: blocked by plan mode"
 	acVibeBlockedByGoalMode: string; // "Vibe: blocked by goal mode"
