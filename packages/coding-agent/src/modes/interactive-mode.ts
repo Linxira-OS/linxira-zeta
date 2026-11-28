@@ -15,6 +15,7 @@ import type { KeyId } from "../config/keybindings/key-id";
 import type { AsyncJobManagerApi } from "../async/job-manager";
 import { stopAgentRun } from "../async/job-control";
 import { IrcBus } from "../irc/bus";
+import { wireTuiTexts } from "../i18n/wire-tui";
 import { AgentLifecycleManager } from "../registry/agent-lifecycle";
 import { collectTrayInput, runsInlineAgent, TrayFeed, TrayMainActivity } from "./tray";
 import type { JobWidgetRegistry } from "../job-widgets/types";
@@ -1423,6 +1424,7 @@ export class InteractiveMode implements InteractiveModeContext {
 		frame?: AppFrame,
 		subagentEventBus?: EventBus,
 	) {
+		wireTuiTexts();
 		this.session = session;
 		this.sessionManager = session.sessionManager;
 		this.settings = session.settings;

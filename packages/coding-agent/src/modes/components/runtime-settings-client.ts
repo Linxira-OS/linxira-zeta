@@ -1,4 +1,5 @@
 import { randomBytes } from "node:crypto";
+import { ensureHost } from "../../backend/ensure-host";
 import { VERSION, ZETA_WEB_PORT } from "@linxiraos/pi-utils";
 import {
 	targetKey,
@@ -96,11 +97,25 @@ export class RuntimeSettingsClient {
 
 	async #origin(): Promise<string> {
 		this.#connection ??= (async () => {
-			const discovery = await discoverServeInstance({
-				targetUrl: this.options.baseUrl ?? `http://127.0.0.1:${ZETA_WEB_PORT}`,
+			const targetUrl = this.options.baseUrl ?? `http://127.0.0.1:${ZETA_WEB_PORT}`;
+			let discovery = await discoverServeInstance({
+				targetUrl,
 				...(this.options.registryFile ? { registryFile: this.options.registryFile } : {}),
 				fetchImpl: this.options.fetchImpl ?? fetch,
 			});
+			// `/2fa` and `/im` are explicit user requests for the live runtime
+			// settings. If no host is running, start the shared daemon instead of
+			// leaving the page on a dead-end error. Custom clients (tests/baseUrl)
+			// never get this side effect.
+			if (
+				(!discovery.identity || !discovery.probedUrl) &&
+				!this.options.baseUrl &&
+				!this.options.registryFile &&
+				!this.options.fetchImpl
+			) {
+				const host = await ensureHost({ cwd: process.cwd() });
+				discovery = await discoverServeInstance({ targetUrl: host.webUrl, fetchImpl: fetch });
+			}
 			if (!discovery.identity || !discovery.probedUrl)
 				throw new Error("Start zetacode serve, then retry / 请先启动 zetacode serve 后重试");
 			if (discovery.identity.version !== VERSION)
