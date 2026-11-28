@@ -7,22 +7,27 @@
 
 ## 1. 方向与上游
 
-Zeta 是 OMP 下游发行版。运行时树、包布局、Bun 工作流、内部 `@linxiraos/*` 包名
-刻意跟随 OMP，保证上游更新可合并。四个上游，角色固定：
+Zeta 的运行时是 OMP 下游发行版；终端呈现层是 Wave Terminal 下游，并以
+Zeta Terminal 作为 TSP 的开源实现。运行时树、包布局、Bun 工作流、内部
+`@linxiraos/*` 包名刻意跟随 OMP，保证上游更新可合并。上游角色固定：
 
 | 上游 | 角色 |
 |---|---|
-| OMP（`omp-upstream`） | 运行时树；**只按官方 release tag 集成**（§6） |
+| OMP（`omp-upstream`） | 运行时树；**只按官方 release tag 集成**（§6）；19.2.x 冻结见 ADR-0103 |
+| Wave Terminal（`wavetermdev/waveterm`） | **Zeta Terminal**：`terminal/` 的 Apache-2.0 快照；按 `terminal/ZETA-FORK.md` 的 named snapshot 导入，不复用其 Git 历史 |
+| TermIDE（`termide/termide`） | `zetaide` 与内置编辑器的 vendored 上游；按自己的 release tag 独立同步（`termide/VENDOR.md`） |
 | Pi（`pi-upstream`） | 语义移植来源；永不直接 merge（`port/pi/<scope>` 分支） |
-| OMP Web（`omp-web-upstream`） | **冻结**：`retired/web-ui/` 只作快照（2026-11-05 起非产品面），只手工 cherry-pick，记进 `document/upstream-sync.md`；产品终端面是 Zeta Terminal 的 TSP，不再构建浏览器渲染器 |
 | Pi Web（`pi-web-upstream`） | Web 特性的语义移植来源（`port/pi-web/<scope>` 分支） |
+| OMP Web（`omp-web-upstream`） | **冻结**：`retired/web-ui/` 只作快照（2026-11-05 起非产品面），不再同步 |
+| OMP Studio（`the-snowpear/omp-studio`） | **已退出产品面**：只作为 `web-app/` 归档渲染器的来源与 MIT 归属保留（`v0.2.4`）；不再同步，不再作为上游输入 |
 
 分支：`main` = 产品分支；`sync/omp` = 上游未改镜像（只快进，永不并入 `main`）；
 `retired/web-ui/` 是独立快照（自己的包管理器与 `AGENTS.md`，不是根 workspace 包，
 不得有自己的 GitHub workflow——根 `.github/workflows/ci.yml` 覆盖它）；**2026-11-05
 起冻结**（构建门禁 `web_ui_build` 同日退役），不再作为产品 UI。`web-app/` 与
-`desktop/` 也于 2026-11-26 退出发布面（ADR-0100），只作归档参考；`zeta serve`
-保留为 headless backend，不再服务 `web-app/dist`。
+`desktop/` 也于 2026-11-26 退出发布面（ADR-0100），只作归档参考；`zetacode serve`
+保留为 headless backend，不再服务 `web-app/dist`。呈现层的新实现是
+`terminal/frontend/app/view/term/tsp/`（开源 TSP host），不是 Studio fork。
 
 `temp/` = 仓库内 scratch（gitignore，永不提交）：外部参考克隆 + 自己的 worktree
 （`temp/<topic>`）。**必须在仓库路径内**，绝不用系统临时目录（重启即清空）。
@@ -141,14 +146,24 @@ Risks 之类填充是噪声。计划文件写进会话 artifacts（`local://` �
 只在需要具体修复 / 特性时同步，**没有定期同步**。用户必须点名确切 tag
 （如 `v17.2.11`）；不得推断"最新"，不得用 `omp-upstream/main`。
 
+> **2026-11-28 用户裁决（ADR-0103）：上游基线冻结在 19.2.x。**
+> `omp-upstream/main` 永不是合并源；不再做整树同步。若 `v19.2.2` 在等待窗口内发布，
+> 它是最后一次合并 tag；否则以 19.2.0/19.2.1 为基线。此后只接受**PR 级回移**
+> （模型/目录、provider、安全、会话兼容、自包含修复），commit 级、文件级、部分 diff
+> 一律不支持。呈现层（`packages/tui`、`packages/wire/src/tsp.ts`、
+> `coding-agent` 的 `src/ui/**` 与 `src/modes/**` 呈现控制器、`terminal` TSP host/renderer）
+> 归 Zeta 自有，只做语义移植，不接上游补丁。回移台账：
+> `document/upstream-backports.md`。用户目录（`C:\Users`/`~/.zeta`/凭据/会话）永不被读写。
+
 - 合并前与开始合并时各查一次远端：`git ls-remote --tags omp-upstream refs/tags/<tag>`。
   tag 被重切是正常的——以远端为准，`git fetch --force omp-upstream --no-filter tag <tag>`
   对齐，old→new SHA 记进台账。只有"已开始合并之后才移动"才停下报告，绝不悄悄合完。
 - 从 `main` 开短命 `sync/omp-release/<release>`（最好在独立 worktree），对已验证的
   tag 做**真 merge（禁 squash）**；完成后 `git merge-base --is-ancestor <tag-commit> HEAD`
   必须成立。
-- 禁止：上游原始 commit、任意 SHA、单文件、部分 diff、cherry-pick、rebase、squash；
-  禁止为省事跳过 incoming 文件。
+- 除 ADR-0103 的 PR 级回移外，禁止：上游原始 commit、任意 SHA、单文件、部分 diff、
+  cherry-pick、rebase、squash；禁止为省事跳过 incoming 文件。PR 级回移仍须保留
+  `cherry-pick -x`/`am -3` 的提交来源并登记台账。
 - 测试按**契约**合并：上游同时改实现与测试的，整对接受；不要保留 Zeta 旧断言配新行为。
 - **外部来源门禁是 Zeta-owned 覆盖层**：合并不得把「外来项目级配置默认加载」「外来
   `SYSTEM.md` 自动替换提示」带回。上游若改了 capability 默认值，按损伤类处理并在

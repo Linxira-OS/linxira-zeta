@@ -14,6 +14,7 @@ import * as usageDashboardModule from "../src/ui/overlays/panels/usage-dashboard
 import * as agentsHubModule from "../src/ui/overlays/pickers/agents-hub";
 import * as modelPickerModule from "../src/ui/overlays/pickers/model-picker";
 import * as settingsModule from "../src/ui/overlays/settings/settings";
+import { requestSettingsPage } from "../src/ui/overlays/settings/page-request";
 import type { TspPrefsSection } from "@linxiraos/pi-wire";
 import { cfgTerminalShowProgress } from "../src/modes/settings";
 import { Overlays } from "../src/ui/shell/overlays";
@@ -104,6 +105,38 @@ describe("single-instance menus", () => {
 		expect(windows).toHaveBeenCalledTimes(1);
 		expect(overlays.top()).toBe(menu);
 		expect(focused()?.kind).toBe("prefs");
+	});
+
+	it("rebuilds an open window on the requested runtime child instead of ignoring the command", async () => {
+		const themes = Promise.resolve(["dark"]);
+		spyOn(themeLoader, "listThemes").mockReturnValue(themes);
+		const windows = spyOn(settingsModule, "SettingsWindow").mockImplementation(() => jsx("prefs", {}));
+		const { ctx, overlays } = shellContext({
+			session: { getAvailableThinkingLevels: () => [], getAvailableModels: () => [] },
+		});
+		const controller = new SelectorController(ctx);
+		const show = spyOn(overlays, "show");
+
+		requestSettingsPage("identity");
+		controller.showSettingsSelector();
+		await themes;
+		await Promise.resolve();
+		expect(windows).toHaveBeenLastCalledWith(
+			expect.objectContaining({ initialPage: "interaction", initialRuntimePage: "identity" }),
+		);
+		const first = overlays.top();
+
+		requestSettingsPage("im");
+		controller.showSettingsSelector();
+		await Promise.resolve();
+		await Promise.resolve();
+		expect(windows).toHaveBeenCalledTimes(2);
+		expect(windows).toHaveBeenLastCalledWith(
+			expect.objectContaining({ initialPage: "interaction", initialRuntimePage: "im" }),
+		);
+		expect(show).toHaveBeenCalledTimes(2);
+		expect(overlays.top()).not.toBe(first);
+		expect(overlays.top()?.node.kind).toBe("overlay");
 	});
 
 	it("docks settings on an aside-capable terminal and returns the keys to the clicked field or prefs", async () => {

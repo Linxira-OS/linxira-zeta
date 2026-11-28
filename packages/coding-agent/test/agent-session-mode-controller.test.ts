@@ -9,6 +9,8 @@
  */
 
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from "bun:test";
+import * as fs from "node:fs";
+import * as path from "node:path";
 import { Agent, type AgentTool } from "@linxiraos/pi-agent-core";
 import { createMockModel, type MockModel } from "@linxiraos/pi-ai/providers/mock";
 import type { Message } from "@linxiraos/pi-ai";
@@ -249,6 +251,27 @@ describe("AgentSession ModeController (plan/goal/vibe)", () => {
 		expect(harness.session.getVibeModeState()).toBeUndefined();
 		expect(harness.session.getActiveToolNames()).toEqual(preVibeTools);
 		expect(harness.session.getActiveToolNames()).not.toContain("vibe_dir");
+	});
+
+	it("enterMode('team') does not seed the tracking skeleton or touch a custom INDEX", async () => {
+		const settings = Settings.isolated({ "compaction.enabled": false, "retry.enabled": false });
+		const harness = await createModeSession(settings);
+		const cwd = harness.session.sessionManager.getCwd();
+		const trackingDir = path.join(cwd, ".zeta", "tracking");
+		const customIndex = "# Lead's custom index\n\nDo not touch.\n";
+		fs.mkdirSync(trackingDir, { recursive: true });
+		fs.writeFileSync(path.join(trackingDir, "INDEX.md"), customIndex);
+
+		await harness.session.enterMode("team");
+		expect(fs.existsSync(trackingDir)).toBe(true);
+		expect(fs.readFileSync(path.join(trackingDir, "INDEX.md"), "utf8")).toBe(customIndex);
+		// Entering the mode forces the gate but performs no tracking write.
+		expect(cfgTrackingEnabled.get(settings)).toBe(true);
+		expect(fs.readdirSync(trackingDir)).toEqual(["INDEX.md"]);
+
+		await harness.session.exitMode("team");
+		expect(cfgTrackingEnabled.get(settings)).toBe(false);
+		expect(fs.readFileSync(path.join(trackingDir, "INDEX.md"), "utf8")).toBe(customIndex);
 	});
 
 	it("enterMode('team')/exitMode('team') activates Team tools, forces tracking, and restores both", async () => {

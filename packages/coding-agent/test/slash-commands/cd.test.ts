@@ -12,7 +12,7 @@ import * as os from "node:os";
 import * as path from "node:path";
 import * as piUtils from "@linxiraos/pi-utils";
 import { resetSettingsForTest, Settings } from "@linxiraos/zeta/config/settings";
-import { M } from "../../src/i18n";
+import { currentLanguage, M, setLanguage } from "../../src/i18n";
 import type { InteractiveModeContext } from "@linxiraos/zeta/modes/types";
 import { BUILTIN_SLASH_COMMANDS, executeBuiltinSlashCommand } from "@linxiraos/zeta/slash-commands/builtin-registry";
 
@@ -29,21 +29,24 @@ afterEach(() => {
 	fs.rmSync(tempDir, { recursive: true, force: true });
 });
 
-function runtime(overrides: { streaming?: boolean } = {}) {
+function runtime(overrides: { streaming?: boolean; withPicker?: boolean } = {}) {
 	const showDirectoryPicker = vi.fn(async () => {});
 	const handleMoveCommand = vi.fn(async () => {});
+	const showError = vi.fn();
+	const showWarning = vi.fn();
 	const ctx = {
 		session: { isStreaming: overrides.streaming ?? false },
 		composer: { setText: vi.fn(), addToHistory: vi.fn(), clearDraft: vi.fn(), text: () => "" },
 		settings: Settings.instance,
 		showDirectoryPicker,
 		handleMoveCommand,
-		showWarning: vi.fn(),
-		showError: vi.fn(),
+		showWarning,
+		showError,
 		showStatus: vi.fn(),
 		sessionManager: { getCwd: () => tempDir },
 	} as unknown as InteractiveModeContext;
-	return { ctx, showDirectoryPicker, handleMoveCommand };
+	if (overrides.withPicker === false) Reflect.deleteProperty(ctx, "showDirectoryPicker");
+	return { ctx, showDirectoryPicker, handleMoveCommand, showError, showWarning };
 }
 
 describe("/cd", () => {
@@ -74,10 +77,11 @@ describe("/cd", () => {
 	});
 
 	it("opens the folder picker when no path is given", async () => {
-		const { ctx, showDirectoryPicker, handleMoveCommand } = runtime();
+		const { ctx, showDirectoryPicker, handleMoveCommand, showError } = runtime();
 		expect(await executeBuiltinSlashCommand("/cd", { ctx })).toBe(true);
 		expect(showDirectoryPicker).toHaveBeenCalledTimes(1);
 		expect(handleMoveCommand).not.toHaveBeenCalled();
+		expect(showError).not.toHaveBeenCalled();
 	});
 
 	it("moves directly when a path is given", async () => {
@@ -92,5 +96,19 @@ describe("/cd", () => {
 		expect(await executeBuiltinSlashCommand("/cd", { ctx })).toBe(true);
 		expect(showDirectoryPicker).not.toHaveBeenCalled();
 		expect(handleMoveCommand).not.toHaveBeenCalled();
+	});
+
+	it("reports a localized error when the host has no directory picker", async () => {
+		const previous = currentLanguage();
+		try {
+			setLanguage("zh");
+			const { ctx, showDirectoryPicker, showError } = runtime({ withPicker: false });
+			expect(await executeBuiltinSlashCommand("/cd", { ctx })).toBe(true);
+			expect(showDirectoryPicker).not.toHaveBeenCalled();
+			expect(showError).toHaveBeenCalledWith(M.cdPickerUnavailable);
+			expect(M.cdPickerUnavailable).toContain("目录选择器");
+		} finally {
+			setLanguage(previous);
+		}
 	});
 });

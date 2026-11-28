@@ -10,7 +10,7 @@ import { useCallback } from "react";
 export class WaveAiModel implements ViewModel {
     viewType = "waveai";
     viewIcon = atom("sparkles");
-    viewName = atom("Wave AI");
+    viewName = atom("Zeta AI");
     noPadding = atom(true);
     viewComponent = WaveAiDeprecatedView;
 

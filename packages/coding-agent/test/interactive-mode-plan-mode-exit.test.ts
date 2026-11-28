@@ -120,4 +120,25 @@ describe("InteractiveMode plan mode exit", () => {
 		expect(session.getPlanModeState()).toBeUndefined();
 		expect(abortReason).toBe(USER_INTERRUPT_LABEL);
 	});
+
+	it("journals the ultra workflow and keeps it when plan mode pauses", async () => {
+		await mode.handlePlanModeCommand(undefined, undefined, "ultra");
+		expect(mode.planModeEnabled).toBe(true);
+		const planEntry = session.sessionManager
+			.getBranch()
+			.filter(entry => entry.type === "mode_change")
+			.at(-1);
+		expect(planEntry?.mode).toBe("plan");
+		expect((planEntry?.data as { workflow?: unknown } | undefined)?.workflow).toBe("ultra");
+
+		await mode.handlePlanModeCommand();
+		expect(mode.planModeEnabled).toBe(false);
+		expect(mode.planModePaused).toBe(true);
+		const pausedEntry = session.sessionManager
+			.getBranch()
+			.filter(entry => entry.type === "mode_change")
+			.at(-1);
+		expect(pausedEntry?.mode).toBe("plan_paused");
+		expect((pausedEntry?.data as { workflow?: unknown } | undefined)?.workflow).toBe("ultra");
+	});
 });

@@ -17,6 +17,10 @@ export interface SessionSelectorEntry {
 	status?: SessionSelectorStatus;
 	/** Path to the parent session when this one was forked. */
 	parentSessionPath?: string;
+	/** Git branch recorded when the session started; absent for legacy sessions and non-repos. */
+	branch?: string;
+	/** Last model recorded in the session, when one was persisted. */
+	model?: string;
 }
 
 /**

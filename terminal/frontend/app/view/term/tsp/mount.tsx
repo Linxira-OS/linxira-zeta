@@ -1,0 +1,65 @@
+// Copyright 2026, Linxira OS
+// SPDX-License-Identifier: Apache-2.0
+
+import { useEffect, useMemo, useState } from "react";
+import { createPortal } from "react-dom";
+import type { TermWrap } from "../termwrap";
+import type { TspHostNode, TspHostSnapshot, TspSurfaceSnapshot } from "./host";
+import type { TspDocument, TspNode, TspSurfaceEvent } from "./render-types";
+import { TspSurface } from "./renderer";
+import "./renderer.css";
+
+/** Adapt the host's compact node map to the renderer's view contract. */
+export function toTspDocument(surface: TspSurfaceSnapshot): TspDocument {
+    const nodes = new Map<string, TspNode>();
+    const build = (node: TspHostNode): TspNode => {
+        const existing = nodes.get(node.id);
+        if (existing) return existing;
+        const view: TspNode = { id: node.id, kind: node.k, props: node.p, children: [] };
+        // Reveal/scroll are node directives, not wire props: carry them so the
+        // surface can act on the host's last op for this node.
+        if (node.reveal !== undefined) view.reveal = node.reveal;
+        if (node.scroll !== undefined) view.scroll = node.scroll;
+        nodes.set(node.id, view);
+        for (const id of node.children) {
+            const child = surface.nodes.get(id);
+            if (child) (view.children as TspNode[]).push(build(child));
+        }
+        return view;
+    };
+    const root = surface.nodes.get(surface.rootId);
+    if (root) build(root);
+    return { rootIds: root ? [root.id] : [], nodes };
+}
+
+/** Mount TSP surfaces into the container TermWrap exposes once a guest engages. */
+export function TspSurfaceMount({ termWrap }: { termWrap: TermWrap | null }) {
+    const host = termWrap?.tspHost ?? null;
+    const [snapshot, setSnapshot] = useState<TspHostSnapshot | null>(host?.getSnapshot() ?? null);
+
+    useEffect(() => {
+        if (!host) {
+            setSnapshot(null);
+            return;
+        }
+        setSnapshot(host.getSnapshot());
+        return host.subscribe(setSnapshot);
+    }, [host]);
+
+    const active = snapshot?.active
+        ? (snapshot.surfaces.find((surface) => surface.id === snapshot.activeSurfaceId) ?? snapshot.surfaces.at(-1))
+        : undefined;
+    const doc = useMemo(() => (active ? toTspDocument(active) : null), [active]);
+    const container = termWrap?.getTspSurfaceContainer() ?? null;
+
+    if (!active || !doc || !container) return null;
+
+    const onEvent = (event: TspSurfaceEvent): void => {
+        host?.sendEvent({ ...event, ...(snapshot?.activeSurfaceId ? { sf: snapshot.activeSurfaceId } : {}) });
+        // The guest's native backend routes keyboard input from the pty; a
+        // pointer event must not leave focus on the DOM control.
+        termWrap?.focusTerminal();
+    };
+
+    return createPortal(<TspSurface doc={doc} onEvent={onEvent} />, container);
+}

@@ -1,0 +1,122 @@
+// Copyright 2026, Command Line Inc.
+// SPDX-License-Identifier: Apache-2.0
+
+/**
+ * The small view contract between a TSP host and this renderer.
+ *
+ * The host owns the wire protocol, the surface lifecycle and the mapping
+ * between wire ids and the nodes below. This module only describes what the
+ * renderer reads and what it reports back, so the host can adapt its parser
+ * without this view importing any terminal or protocol code.
+ */
+
+/** Semantic colour of a node's chrome. Unknown values are treated as `neutral`. */
+export type TspTone = "neutral" | "accent" | "info" | "success" | "warning" | "error" | "pending" | "muted" | "user";
+
+/** One styled run of text (`s` is space-separated semantic tokens). */
+export interface TspSpan {
+    /** Literal text. Rendered as a text node, never as markup. */
+    t: string;
+    /** Space-separated style tokens (`muted`, `strong`, `accent`, `code`, …). */
+    s?: string;
+    /** Per-span clock effect. */
+    fx?: "shimmer" | "pulse" | "none" | (string & {});
+    /** Destination of a link span. Unsafe schemes are ignored. */
+    href?: string;
+}
+
+/** Text given either as one plain string or as styled spans. */
+export type TspText = string | readonly TspSpan[];
+
+/** Scroll steps a scroller accepts (mirrors the wire `scroll` op). */
+export type TspScrollBy = "line-up" | "line-down" | "page-up" | "page-down" | "start" | "end";
+
+/** Where a revealed node lands inside its scroller (mirrors the wire `reveal` op). */
+export type TspRevealAt = "start" | "end" | "nearest";
+
+/** A node in a TSP document, already normalized by the host. */
+export interface TspNode {
+    /** Wire id, unique within the document. */
+    id: string;
+    /** Component kind (`text`, `button`, `editor`, …). Unknown kinds render a fallback. */
+    kind: string;
+    /** Kind-specific and common props. Unknown props are ignored. */
+    props: Readonly<Record<string, unknown>>;
+    /** Child nodes in document order. */
+    children: readonly TspNode[];
+    /**
+     * The last `reveal` directive for this node, from the wire. The surface acts
+     * on it when the document revision changes (or once when no revision is set).
+     */
+    reveal?: TspRevealAt;
+    /** The last `scroll` directive for this node, from the wire. */
+    scroll?: TspScrollBy;
+}
+
+/** A whole surface: roots plus an index of every reachable node. */
+export interface TspDocument {
+    /** Ids of the top-level nodes, in paint order. */
+    rootIds: readonly string[];
+    /** Node index; lookups of missing ids render nothing. */
+    nodes: ReadonlyMap<string, TspNode>;
+}
+
+/** A typed value carried by `change` events. */
+export type TspEventValue = boolean | number | string | readonly string[] | null;
+
+/**
+ * An event the renderer reports to the host.
+ *
+ * It mirrors the TSP event vocabulary minus `sf` (the host knows the surface)
+ * and adds `editor`, a full-value convenience for adapters that cannot apply
+ * range edits. A TSP host should forward `edit` and ignore `editor`.
+ */
+export type TspSurfaceEvent =
+    | {
+          ev: "action";
+          id: string;
+          act: string;
+          value?: string;
+          mods?: readonly string[];
+          checked?: boolean;
+      }
+    | { ev: "select"; id: string; item: string }
+    | { ev: "activate"; id: string; item: string }
+    | { ev: "toggle"; id: string; open?: boolean; item?: string; collapsed?: boolean }
+    | { ev: "change"; id: string; item: string; value: TspEventValue }
+    | {
+          ev: "edit";
+          id: string;
+          from: number;
+          to: number;
+          text: string;
+          cursor: number;
+          /** Length of the text the user edited; a mismatch makes the edit stale. */
+          len: number;
+      }
+    | {
+          ev: "editor";
+          id: string;
+          text: string;
+          cursor: number;
+          mode?: string;
+      }
+    | { ev: "focus"; id: string };
+
+/** Size of the surface's viewport, in CSS pixels. */
+export interface TspSurfaceSize {
+    width: number;
+    height: number;
+}
+
+/** Props of the controlled surface component. */
+export interface TspSurfaceProps {
+    /** The document to paint. The renderer never mutates it. */
+    doc: TspDocument;
+    /** Receives every user interaction; absent renders a read-only surface. */
+    onEvent?: (event: TspSurfaceEvent) => void;
+    /** Reports the surface's viewport after mount and whenever it changes. */
+    onResize?: (size: TspSurfaceSize) => void;
+    /** Extra class for the outer element (host theming/layout hooks). */
+    className?: string;
+}

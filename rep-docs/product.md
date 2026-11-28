@@ -2,6 +2,13 @@
 
 **English** · [简体中文](product.zh-CN.md)
 
+> **Product reset (2026-11-26, ADR-0100; upstream reset 2026-11-28, ADR-0105).**
+> Work Studio, its OMP Studio renderer lineage, and the Electron desktop shell
+> are archived and no longer built or released. The current product is
+> `zetacode`, `zetaide`, and **Zeta Terminal** (the Wave fork in `terminal/`).
+> Sections below that describe Z Work Studio are historical reference only.
+> The current presentation surface is Zeta Terminal's open-source TSP host.
+
 This page describes the public product surfaces and supported platforms. For
 install commands, see the [README](../README.md). For repository structure,
 build/test commands, and coverage, see
@@ -9,26 +16,28 @@ build/test commands, and coverage, see
 
 ## What Zeta is
 
-Zeta is an agent workspace suite: **Z Work Studio**, the browser workbench
-served by the CLI (`zetacode serve`), together with the coding agent
-(`zetacode`), the terminal IDE (`zetaide`), and the editor payload they share.
-It is an **agent development environment (ADE)**, not an IDE with a chat pane:
-the session is the unit of work, and every panel is a surface the agent can
-use.
+Zeta is a **terminal-first** agent workspace: the coding agent (`zetacode`),
+the terminal IDE (`zetaide`), and **Zeta Terminal** (the Wave fork in
+`terminal/`, and Zeta's open-source TSP presentation host). It is an **agent
+development environment (ADE)**, not an IDE with a chat pane: the session is
+the unit of work, and every panel is a surface the agent can use.
 
-The suite is a downstream distribution of [OMP](https://github.com/Linxira-OS/linxira-zeta)
-with a maintained [OMP Studio](https://github.com/the-snowpear/omp-studio)
-renderer fork and a vendored [TermIDE](https://github.com/termide/termide) tree.
-Attribution, integrated tags, and per-component differences are recorded in
-[Ownership and attribution](ownership.md) and
-[`NOTICE`](../NOTICE).
+The runtime is a downstream distribution of
+[OMP](https://github.com/can1357/oh-my-pi) (`v19.2.0`), the terminal is an
+Apache-2.0 fork of [Wave Terminal](https://github.com/wavetermdev/waveterm),
+and `zetaide` vendors [TermIDE](https://github.com/termide/termide) (`0.49.0`).
+OMP Studio is retained only as the MIT lineage of the archived `web-app/`
+renderer; it is not a current upstream. Attribution, integrated tags, and
+per-component differences are recorded in
+[Ownership and attribution](ownership.md) and [`NOTICE`](../NOTICE).
 
 ## The suite
 
 | Command    | Package           | What it is                                                |
 | ---------- | ----------------- | --------------------------------------------------------- |
-| `zetacode` | `@linxiraos/zeta` | Coding agent CLI; `zetacode serve` opens Z Work Studio    |
+| `zetacode` | `@linxiraos/zeta` | Coding agent CLI; `zetacode serve` is the headless backend |
 | `zetaide`  | `@linxiraos/ide`  | Terminal IDE (TermIDE, vendored Rust)                     |
+| Zeta Terminal | `terminal/`    | Terminal product line (Wave fork, open-source TSP host)   |
 
 Every command launches standalone with its own `--help`. The `zetawork` /
 `zeta` bins still exist in the paused `@linxiraos/main` package; the name is

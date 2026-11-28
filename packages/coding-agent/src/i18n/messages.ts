@@ -1986,6 +1986,14 @@ export interface Messages {
 	cdPickerRetryHint: string;
 	cdPickerUnavailableFmt: string;
 	cdPickerAlreadyHereFmt: string;
+	cdPickerUnavailable: string;
+	cdPickerNoMatches: string;
+	cdPickerFilterLabel: string;
+	cdPickerOpenAction: string;
+	cdPickerPinAction: string;
+	cdPickerResumeAction: string;
+	cdPickerRefreshAction: string;
+	cdPickerCancelAction: string;
 	startupHomeTempNotice: string;
 	cmdMove: string;
 	cmdAddDir: string;
@@ -2692,6 +2700,23 @@ export interface Messages {
 	pluginSettingsInstalledAtFmt: string; // "installed at  %s"
 	pluginSettingsLastUpdatedFmt: string; // "last updated  %s"
 	pluginSettingsGitShaFmt: string; // "git sha       %s"
+	// ── Settings window runtime pages (pi-tui overlays/settings/runtime-pages.ts) ──
+	settingsRuntimeTitle: string; // "Runtime" section/page title
+	settingsRuntimeLead: string; // lead above the runtime menu rows
+	settingsRuntimeIdentity: string; // "Identity & devices"
+	settingsRuntimeIdentityHint: string;
+	settingsRuntimeIm: string; // "IM runtime"
+	settingsRuntimeImHint: string;
+	settingsRuntimeOpen: string; // row action label
+	settingsRuntimeBack: string; // Back action on a runtime child page
+	settingsRuntimeLoading: string;
+	settingsRuntimeReading: string;
+	settingsRuntimeWorking: string;
+	settingsRuntimeError: string;
+	settingsRuntimeRetry: string;
+	settingsRuntimeTwoFactorTitle: string;
+	settingsRuntimeTwoFactorLeadEnrolled: string;
+	settingsRuntimeTwoFactorLeadPending: string;
 	// ── tui overlays & shared component chrome (overlays/*, components/*) ──
 	loginTitleFmt: string; // "Login to %s", %s = provider name
 	loginClickHintFmt: string; // "%s+click to open", %s = Cmd/Ctrl

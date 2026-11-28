@@ -40,6 +40,39 @@ describe("TrackingTool (part 1)", () => {
 		// `src/i18n/messages.test.ts` 的 "catalogue completeness" 守卫。
 	});
 
+	it("worker sessions cannot overwrite canonical tracking documents", async () => {
+		const cwd = path.join(tempDir, "worker-scope");
+		await fs.mkdir(path.join(cwd, ".zeta", "tracking"), { recursive: true });
+		const customIndex = "# Team Index\n\nCustom content owned by the lead.\n";
+		await Bun.write(path.join(cwd, ".zeta", "tracking", "INDEX.md"), customIndex);
+
+		const worker = new TrackingTool({
+			cwd,
+			hasUI: false,
+			getAgentId: () => "task-1",
+		} as ToolSession);
+		const overwrite = await worker.execute("w1", { op: "update_index", content: "# worker takeover" });
+		expect(overwrite.isError).toBe(true);
+		expect((overwrite.content[0] as TextContent).text).toContain("Only the main session");
+		expect(await Bun.file(path.join(cwd, ".zeta", "tracking", "INDEX.md")).text()).toBe(customIndex);
+
+		const status = await worker.execute("w2", { op: "update_status", phase: "worker" });
+		expect(status.isError).toBe(true);
+
+		// Activity logging is the worker's allowed path and leaves the canonical files alone.
+		const logged = await worker.execute("w3", { op: "log_action", action: "module note", detail: "api done" });
+		expect(logged.isError).toBeFalsy();
+		expect(await Bun.file(path.join(cwd, ".zeta", "tracking", "INDEX.md")).text()).toBe(customIndex);
+
+		const lead = new TrackingTool({
+			cwd,
+			hasUI: false,
+			getAgentId: () => "Main",
+		} as ToolSession);
+		const accepted = await lead.execute("w4", { op: "update_index", content: "# lead update" });
+		expect(accepted.isError).toBeFalsy();
+	});
+
 	it("update_status: creates status.json with all fields", async () => {
 		const cwd = path.join(tempDir, "p1");
 		await fs.mkdir(cwd, { recursive: true });
