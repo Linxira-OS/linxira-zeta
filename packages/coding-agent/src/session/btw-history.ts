@@ -103,7 +103,8 @@ async function readTitle(filePath: string): Promise<string | undefined> {
 	}
 }
 
-function historyDirectory(artifactsDir: string, scope: string | undefined): string {
+/** The directory a view's BTW history lives in; sidecars (the side-question queue) sit beside it. */
+export function btwHistoryDirectory(artifactsDir: string, scope: string | undefined): string {
 	const root = path.join(artifactsDir, "btw-history");
 	if (scope === undefined) return root;
 	// Session ids come from session headers; never let one escape the history root.
@@ -139,7 +140,9 @@ export class BtwHistoryStore {
 	 * each focused agent's side conversations apart from main and its siblings.
 	 */
 	static async open(artifactsDir: string | undefined, scope?: string): Promise<BtwHistoryStore> {
-		const store = new BtwHistoryStore(artifactsDir === undefined ? undefined : historyDirectory(artifactsDir, scope));
+		const store = new BtwHistoryStore(
+			artifactsDir === undefined ? undefined : btwHistoryDirectory(artifactsDir, scope),
+		);
 		if (store.#directory === undefined) return store;
 		let names: string[];
 		try {
