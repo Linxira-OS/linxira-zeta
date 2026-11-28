@@ -13,15 +13,15 @@ import * as os from "node:os";
 import * as path from "node:path";
 import { bubbleKey, pathTo } from "@linxiraos/pi-tui/dispatch";
 import { InteractiveMode } from "@linxiraos/zeta/modes/interactive-mode";
-import type { TeamWorkspaceSnapshot, TeamWorkspaceSource } from "@linxiraos/zeta/modes/view-model/overlays/team-workspace";
+import type {
+	TeamWorkspaceSnapshot,
+	TeamWorkspaceSource,
+} from "@linxiraos/zeta/modes/view-model/overlays/team-workspace";
 import { addPm, initTeam } from "@linxiraos/zeta/team/service";
 import { createRoom } from "@linxiraos/zeta/team/rooms";
 import { writeTeamPersona } from "@linxiraos/zeta/team/personas";
 import { createTeamWorkspaceSource } from "@linxiraos/zeta/vibe/team-workspace-data";
-import {
-	presentTeamWorkspace,
-	type TeamWorkspacePresentation,
-} from "../../../src/modes/controllers/team-workspace";
+import { presentTeamWorkspace, type TeamWorkspacePresentation } from "../../../src/modes/controllers/team-workspace";
 import { initTheme } from "../../../src/ui/theme/service";
 import { createInteractiveModeContext } from "../../helpers/interactive-mode-context";
 import { keyEvent } from "../../helpers/input-harness";
@@ -111,10 +111,7 @@ describe("Team workspace overlay", () => {
 		await term.start();
 		let presentation: TeamWorkspacePresentation | undefined;
 		try {
-			presentation = presentTeamWorkspace(
-				{ shell: term.frame.shell },
-				{ source: { load: async () => SNAPSHOT } },
-			);
+			presentation = presentTeamWorkspace({ shell: term.frame.shell }, { source: { load: async () => SNAPSHOT } });
 			await presentation.ready;
 			await term.waitFor(screen => screen.some(row => row.includes("Acme")));
 			expect(term.screen().join("\n")).toContain("Team");

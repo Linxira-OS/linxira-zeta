@@ -3307,7 +3307,15 @@ export interface Messages {
 	teamWorkspaceLoading: string;
 	teamWorkspaceNoDb: string;
 	teamWorkspaceSelectTeam: string;
-	teamWorkspaceCountsFmt: (personas: number, pms: number, engineers: number, rooms: number, plans: number, tasks: number, memory: number) => string;
+	teamWorkspaceCountsFmt: (
+		personas: number,
+		pms: number,
+		engineers: number,
+		rooms: number,
+		plans: number,
+		tasks: number,
+		memory: number,
+	) => string;
 	teamWorkspaceDefaultPersonaFmt: (id: string) => string;
 	teamWorkspaceEnterTeam: string;
 	teamWorkspaceRevisionFmt: (revision: number) => string;
@@ -3326,7 +3334,6 @@ export interface Messages {
 	teamModeExitFailedFmt: (reason: string) => string;
 	teamModeEnabled: string;
 	teamModeDisabled: string;
-
 }
 
 export { M } from "./index";

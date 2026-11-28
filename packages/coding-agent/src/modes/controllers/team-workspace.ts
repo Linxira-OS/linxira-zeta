@@ -8,10 +8,7 @@ import type { OverlayHandle } from "../../ui/shell";
 import { TeamWorkspacePanel, teamWorkspaceKey } from "../../ui/overlays/panels/team-workspace-panel";
 import { createTeamWorkspaceSource } from "../../vibe/team-workspace-data";
 import type { InteractiveModeContext } from "../types";
-import {
-	TeamWorkspaceModel,
-	type TeamWorkspaceSource,
-} from "../view-model/overlays/team-workspace";
+import { TeamWorkspaceModel, type TeamWorkspaceSource } from "../view-model/overlays/team-workspace";
 import { fullscreenMenuView } from "./selector-views";
 
 /** The host members the workspace needs (InteractiveMode passes itself). */
@@ -61,10 +58,8 @@ export function presentTeamWorkspace(
 	const close = (): void => handle?.close();
 	handle = host.shell.overlays.show(
 		() =>
-			fullscreenMenuView(
-				"team-workspace",
-				TeamWorkspacePanel({ model, rev, onClose: close }),
-				key => teamWorkspaceKey(model, key),
+			fullscreenMenuView("team-workspace", TeamWorkspacePanel({ model, rev, onClose: close }), key =>
+				teamWorkspaceKey(model, key),
 			),
 		{
 			mouse: "any",
@@ -79,8 +74,7 @@ export function presentTeamWorkspace(
 		await model.ready;
 		const target =
 			options.section === "rooms"
-				? (model.entries.find(entry => entry.kind === "room") ??
-					model.entries.find(entry => entry.kind === "team"))
+				? (model.entries.find(entry => entry.kind === "room") ?? model.entries.find(entry => entry.kind === "team"))
 				: undefined;
 		if (target) await model.select(target.id);
 	})();

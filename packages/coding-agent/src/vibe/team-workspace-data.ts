@@ -1,7 +1,4 @@
-import type {
-	TeamWorkspaceSnapshot,
-	TeamWorkspaceSource,
-} from "../modes/view-model/overlays/team-workspace";
+import type { TeamWorkspaceSnapshot, TeamWorkspaceSource } from "../modes/view-model/overlays/team-workspace";
 import { TeamDb } from "../team/db";
 import { listTeamMemory } from "../team/memory";
 import { listTeamPersonas } from "../team/personas";

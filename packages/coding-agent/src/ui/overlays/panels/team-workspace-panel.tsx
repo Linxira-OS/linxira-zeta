@@ -100,14 +100,22 @@ function detailLines(model: TeamWorkspaceModel): TspSpan[][] {
 			break;
 		case "person":
 			lines.push([
-				{ s: "strong", t: M.teamWorkspacePersonFmt(selected.person.name, selected.person.detail ?? selected.person.role) },
+				{
+					s: "strong",
+					t: M.teamWorkspacePersonFmt(selected.person.name, selected.person.detail ?? selected.person.role),
+				},
 			]);
 			break;
 		case "room":
 			lines.push([
 				{
 					s: "strong",
-					t: M.teamWorkspaceRoomFmt(selected.room.name, selected.room.kind, selected.room.memberCount, selected.room.lastSeq),
+					t: M.teamWorkspaceRoomFmt(
+						selected.room.name,
+						selected.room.kind,
+						selected.room.memberCount,
+						selected.room.lastSeq,
+					),
 				},
 			]);
 			break;
@@ -179,11 +187,7 @@ function workspaceView(props: TeamWorkspacePanelProps): JSXNode {
 					<text key={String(index)} spans={line} wrap="word" />
 				))}
 			</col>
-			<text
-				key="hint"
-				role="zeta.team.hint"
-				spans={[{ s: "dim", t: M.teamWorkspaceKeyHint }]}
-			/>
+			<text key="hint" role="zeta.team.hint" spans={[{ s: "dim", t: M.teamWorkspaceKeyHint }]} />
 			<row key="actions" role="zeta.actions" align="center" gap="sm">
 				<spacer grow={1} />
 				<ActionButton id="close" label={M.teamWorkspaceClose} keys={["escape"]} />

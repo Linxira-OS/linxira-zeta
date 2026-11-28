@@ -38,19 +38,14 @@ function entryRow(theme: Theme, entry: TeamWorkspaceEntry, selected: boolean, wi
 	return selected ? theme.bg("selectedBg", padded) : padded;
 }
 
-function sidebarRows(
-	theme: Theme,
-	model: TeamWorkspaceModel,
-	width: number,
-	height: number,
-): string[] {
+function sidebarRows(theme: Theme, model: TeamWorkspaceModel, width: number, height: number): string[] {
 	const entries = model.entries;
 	if (entries.length === 0) {
 		const text = model.loading ? "Loading Teams…" : model.snapshot ? "No Teams registered." : "No Team database.";
-		return [truncate(theme.fg("muted", text), width), ...Array.from({ length: Math.max(0, height - 1) }, () => "")].slice(
-			0,
-			height,
-		);
+		return [
+			truncate(theme.fg("muted", text), width),
+			...Array.from({ length: Math.max(0, height - 1) }, () => ""),
+		].slice(0, height);
 	}
 	const selected = entries.findIndex(entry => entry.id === model.selectedId);
 	const start =
