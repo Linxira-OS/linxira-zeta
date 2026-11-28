@@ -4,29 +4,21 @@
 import { ChatRequestOptions, FileUIPart, UIMessage, UIMessagePart } from "ai";
 
 type WaveUIDataTypes = {
-    // pkg/aiusechat/uctypes/uctypes.go UIMessageDataUserFile
+    // File attachment metadata carried by the ACP panel prompt.
     userfile: {
         filename: string;
         size: number;
         mimetype: string;
         previewurl?: string;
     };
-    // pkg/aiusechat/uctypes/uctypes.go UIMessageDataToolUse
+    // pkg/acp panel tool-use updates
     tooluse: {
         toolcallid: string;
         toolname: string;
         tooldesc: string;
         status: "pending" | "error" | "completed";
-        runts?: number;
         errormessage?: string;
         approval?: "needs-approval" | "user-approved" | "user-denied" | "auto-approved" | "timeout";
-        blockid?: string;
-        writebackupfilename?: string;
-        inputfilename?: string;
-        // ACP panel permission requests. requestid is the JSON-RPC request id
-        // used by AgentService.PanelRespondPermission.
-        requestid?: string;
-        permissionoptions?: PermissionOption[];
     };
 
     toolprogress: {

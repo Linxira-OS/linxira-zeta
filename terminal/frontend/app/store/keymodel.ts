@@ -157,10 +157,6 @@ function uxCloseBlock(blockId: string) {
         }
     }
 
-    const blockAtom = WOS.getWaveObjectAtom<Block>(WOS.makeORef("block", blockId));
-    const blockData = globalStore.get(blockAtom);
-    const isAIFileDiff = blockData?.meta?.view === "aifilediff";
-
     // If this is the last block, closing it will close the tab — route through simpleCloseStaticTab
     // so the tab:confirmclose setting is respected.
     if (getStaticTabBlockCount() === 1) {
@@ -172,10 +168,6 @@ function uxCloseBlock(blockId: string) {
     const node = layoutModel.getNodeByBlockId(blockId);
     if (node) {
         fireAndForget(() => layoutModel.closeNode(node.id));
-
-        if (isAIFileDiff && isAIPanelOpen) {
-            setTimeout(() => WaveAIModel.getInstance().focusInput(), 50);
-        }
     }
 }
 
@@ -216,16 +208,8 @@ function genericClose() {
 
     const layoutModel = getLayoutModelForStaticTab();
     const focusedNode = globalStore.get(layoutModel.focusedNode);
-    const blockId = focusedNode?.data?.blockId;
-    const blockAtom = blockId ? WOS.getWaveObjectAtom<Block>(WOS.makeORef("block", blockId)) : null;
-    const blockData = blockAtom ? globalStore.get(blockAtom) : null;
-    const isAIFileDiff = blockData?.meta?.view === "aifilediff";
 
     fireAndForget(layoutModel.closeFocusedNode.bind(layoutModel));
-
-    if (isAIFileDiff && isAIPanelOpen) {
-        setTimeout(() => WaveAIModel.getInstance().focusInput(), 50);
-    }
 }
 
 function switchBlockByBlockNum(index: number) {

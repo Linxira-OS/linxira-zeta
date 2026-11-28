@@ -3,10 +3,6 @@
 
 import { waveAIHasSelection } from "@/app/aipanel/waveai-focus-utils";
 import { ContextMenuModel } from "@/app/store/contextmenu";
-import { isDev } from "@/app/store/global";
-import { globalStore } from "@/app/store/jotaiStore";
-import { RpcApi } from "@/app/store/wshclientapi";
-import { TabRpcClient } from "@/app/store/wshrpcutil";
 import { t } from "../../i18n";
 import { WaveAIModel } from "./waveai-model";
 
@@ -31,117 +27,6 @@ export async function handleWaveAIContextMenu(e: React.MouseEvent, showCopy: boo
         label: t("ai.newChat"),
         click: () => {
             model.clearChat();
-        },
-    });
-
-    menu.push({ type: "separator" });
-
-    const rtInfo = await RpcApi.GetRTInfoCommand(TabRpcClient, {
-        oref: model.orefContext,
-    });
-
-    const defaultTokens = model.inBuilder ? 24576 : 4096;
-    const currentMaxTokens = rtInfo?.["waveai:maxoutputtokens"] ?? defaultTokens;
-
-    const maxTokensSubmenu: ContextMenuItem[] = [];
-
-    if (model.inBuilder) {
-        maxTokensSubmenu.push(
-            {
-                label: t("ai.token24k"),
-                type: "checkbox",
-                checked: currentMaxTokens === 24576,
-                click: () => {
-                    RpcApi.SetRTInfoCommand(TabRpcClient, {
-                        oref: model.orefContext,
-                        data: { "waveai:maxoutputtokens": 24576 },
-                    });
-                },
-            },
-            {
-                label: t("ai.token64kPro"),
-                type: "checkbox",
-                checked: currentMaxTokens === 65536,
-                click: () => {
-                    RpcApi.SetRTInfoCommand(TabRpcClient, {
-                        oref: model.orefContext,
-                        data: { "waveai:maxoutputtokens": 65536 },
-                    });
-                },
-            }
-        );
-    } else {
-        if (isDev()) {
-            maxTokensSubmenu.push({
-                label: t("ai.token1kDev"),
-                type: "checkbox",
-                checked: currentMaxTokens === 1024,
-                click: () => {
-                    RpcApi.SetRTInfoCommand(TabRpcClient, {
-                        oref: model.orefContext,
-                        data: { "waveai:maxoutputtokens": 1024 },
-                    });
-                },
-            });
-        }
-        maxTokensSubmenu.push(
-            {
-                label: t("ai.token4k"),
-                type: "checkbox",
-                checked: currentMaxTokens === 4096,
-                click: () => {
-                    RpcApi.SetRTInfoCommand(TabRpcClient, {
-                        oref: model.orefContext,
-                        data: { "waveai:maxoutputtokens": 4096 },
-                    });
-                },
-            },
-            {
-                label: t("ai.token16kPro"),
-                type: "checkbox",
-                checked: currentMaxTokens === 16384,
-                click: () => {
-                    RpcApi.SetRTInfoCommand(TabRpcClient, {
-                        oref: model.orefContext,
-                        data: { "waveai:maxoutputtokens": 16384 },
-                    });
-                },
-            },
-            {
-                label: t("ai.token64kPro"),
-                type: "checkbox",
-                checked: currentMaxTokens === 65536,
-                click: () => {
-                    RpcApi.SetRTInfoCommand(TabRpcClient, {
-                        oref: model.orefContext,
-                        data: { "waveai:maxoutputtokens": 65536 },
-                    });
-                },
-            }
-        );
-    }
-
-    menu.push({
-        label: t("ai.maxOutputTokens"),
-        submenu: maxTokensSubmenu,
-    });
-
-    menu.push({ type: "separator" });
-
-    menu.push({
-        label: t("ai.configureModes"),
-        click: () => {
-            RpcApi.RecordTEventCommand(
-                TabRpcClient,
-                {
-                    event: "action:other",
-                    props: {
-                        "action:type": "waveai:configuremodes:contextmenu",
-                    },
-                },
-                { noresponse: true }
-            );
-            model.openWaveAIConfig();
         },
     });
 

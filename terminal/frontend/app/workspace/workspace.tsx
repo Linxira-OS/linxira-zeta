@@ -10,7 +10,7 @@ import { TabContent } from "@/app/tab/tabcontent";
 import { VTabBar } from "@/app/tab/vtabbar";
 import { Widgets } from "@/app/workspace/widgets";
 import { WorkspaceLayoutModel } from "@/app/workspace/workspace-layout-model";
-import { atoms, getApi, getSettingsKeyAtom } from "@/store/global";
+import { atoms, getSettingsKeyAtom } from "@/store/global";
 import { useI18n } from "../../i18n";
 import { isMacOS } from "@/util/platformutil";
 import { useAtomValue } from "jotai";
@@ -82,11 +82,6 @@ const WorkspaceElem = memo(() => {
                 showLeftTabBar
             );
         }
-    }, []);
-
-    useEffect(() => {
-        const isVisible = workspaceLayoutModel.getAIPanelVisible();
-        getApi().setWaveAIOpen(isVisible);
     }, []);
 
     useEffect(() => {

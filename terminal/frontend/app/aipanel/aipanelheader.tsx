@@ -4,15 +4,10 @@
 import { handleWaveAIContextMenu } from "@/app/aipanel/aipanel-contextmenu";
 import { PanelShortcuts } from "@/app/aipanel/panel-shortcuts";
 import { useI18n } from "../../i18n";
-import { useAtomValue } from "jotai";
 import { memo } from "react";
-import { WaveAIModel } from "./waveai-model";
 
 export const AIPanelHeader = memo(() => {
     const { t } = useI18n();
-    const model = WaveAIModel.getInstance();
-    const widgetAccess = useAtomValue(model.widgetAccessAtom);
-    const inBuilder = model.inBuilder;
 
     const handleKebabClick = (e: React.MouseEvent) => {
         handleWaveAIContextMenu(e, false);
@@ -33,40 +28,6 @@ export const AIPanelHeader = memo(() => {
             </h2>
 
             <div className="flex items-center flex-shrink-0 whitespace-nowrap">
-                {!inBuilder && (
-                    <div className="flex items-center text-sm whitespace-nowrap">
-                        <span className="text-gray-300 @xs:hidden mr-1 text-[12px]">{t("ai.context")}</span>
-                        <span className="text-gray-300 hidden @xs:inline mr-2 text-[12px]">{t("ai.widgetContextLabel")}</span>
-                        <button
-                            onClick={() => {
-                                model.setWidgetAccess(!widgetAccess);
-                                setTimeout(() => {
-                                    model.focusInput();
-                                }, 0);
-                            }}
-                            className={`relative inline-flex h-6 w-14 items-center rounded-full transition-colors cursor-pointer ${
-                                widgetAccess ? "bg-accent-600" : "bg-zinc-600"
-                            }`}
-                            title={t("ai.widgetAccessTitle", {
-                                state: widgetAccess ? t("common.on") : t("common.off"),
-                            })}
-                        >
-                            <span
-                                className={`absolute inline-block h-4 w-4 transform rounded-full bg-white transition-transform ${
-                                    widgetAccess ? "translate-x-8" : "translate-x-1"
-                                }`}
-                            />
-                            <span
-                                className={`relative z-10 text-xs text-white transition-all ${
-                                    widgetAccess ? "ml-2.5 mr-6 text-left" : "ml-6 mr-1 text-right"
-                                }`}
-                            >
-                                {widgetAccess ? t("common.on") : t("common.off")}
-                            </span>
-                        </button>
-                    </div>
-                )}
-
                 <PanelShortcuts />
 
                 <button
