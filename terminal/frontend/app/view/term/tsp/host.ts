@@ -59,6 +59,7 @@ export interface TspSurfaceSnapshot {
 	readonly title?: string;
 	readonly role?: string;
 	readonly font?: "sans" | "mono";
+	readonly listen?: boolean;
 	readonly styles?: ReadonlyMap<string, string>;
 	readonly seq: number;
 	readonly focusedId: string | null;
@@ -120,6 +121,7 @@ interface SurfaceState {
 	title?: string;
 	role?: string;
 	font?: "sans" | "mono";
+	listen?: boolean;
 	styles: ReadonlyMap<string, string>;
 	seq: number;
 	focusedId: string | null;
@@ -694,6 +696,7 @@ export class TspHost {
 		const title = typeof open.title === "string" ? open.title : undefined;
 		const role = typeof open.role === "string" ? open.role : undefined;
 		const font = open.font === "sans" || open.font === "mono" ? open.font : undefined;
+		const listen = open.listen === false ? false : open.listen === true ? true : undefined;
 		const existing = this.#surfaces.get(open.id);
 		if (existing && open.adopt === true) {
 			this.#surfaces.set(open.id, {
@@ -702,6 +705,7 @@ export class TspHost {
 				title: title ?? existing.title,
 				role: role ?? existing.role,
 				font: font ?? existing.font,
+				listen: listen ?? existing.listen,
 				kept: false,
 			});
 		} else {
@@ -709,7 +713,9 @@ export class TspHost {
 			if (!created) {
 				return;
 			}
-			if (font) this.#surfaces.set(open.id, { ...created, font });
+			if (font || listen !== undefined) {
+				this.#surfaces.set(open.id, { ...created, ...(font ? { font } : {}), ...(listen !== undefined ? { listen } : {}) });
+			}
 		}
 		this.#activate(open.id);
 		this.#emit();

@@ -71,6 +71,7 @@ export function TspSurfaceMount({ termWrap }: { termWrap: TermWrap | null }) {
 	if (!active || !doc || !container) return null;
 
 	const onEvent = (event: TspSurfaceEvent): void => {
+		if (active.listen === false) return;
 		host?.sendEvent({ ...event, ...(snapshot?.activeSurfaceId ? { sf: snapshot.activeSurfaceId } : {}) });
 		// The guest's native backend routes keyboard input from the pty; a
 		// pointer event must not leave focus on the DOM control.
