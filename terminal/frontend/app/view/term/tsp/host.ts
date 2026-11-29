@@ -678,7 +678,9 @@ export class TspHost {
 					? "screen"
 					: open.mode === "inline"
 						? "inline"
-						: null;
+						: open.mode === "flow"
+							? "flow"
+							: null;
 		if (!mode) {
 			return;
 		}
