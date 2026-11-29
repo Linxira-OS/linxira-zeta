@@ -350,6 +350,7 @@ import {
 	cancelIdleCloseForOwner,
 	freezeTabsForOwner,
 	releaseIdleTabsForOwner,
+	releaseInternalTabsForOwner,
 	releaseTabsForOwner,
 } from "../tools/browser/tab-supervisor";
 import type { CheckpointState, CompletedRewindState } from "../tools/checkpoint";
@@ -709,7 +710,12 @@ import { TtsrCoordinator, type TtsrCoordinatorHost } from "./ttsr-coordinator";
 
 import { cfgAdvisorEnabled, cfgAdvisorMaxNotesPerUpdate } from "../advisor/settings";
 import { cfgDisasmBackend } from "../disasm/active";
-import { cfgBrowserEnabled, cfgBrowserFreezeOnTurnEnd, cfgBrowserIdleCloseSec } from "../tools/browser/settings";
+import {
+	cfgBrowserEnabled,
+	cfgBrowserFreezeOnTurnEnd,
+	cfgBrowserIdleCloseSec,
+	cfgBrowserRecycleInternalOnTurnEnd,
+} from "../tools/browser/settings";
 import {
 	cfgClaudeResets,
 	cfgCodexResets,
@@ -8935,6 +8941,16 @@ export class AgentSession implements SettingsScope, AgentViewSession {
 				// Idle close disabled at runtime: drop any deadline armed
 				// under a previous positive value so it cannot fire stale.
 				cancelIdleCloseForOwner(ownerId);
+			}
+			if (cfgBrowserRecycleInternalOnTurnEnd.get(this.settings)) {
+				const recycled = await withTimeout(
+					releaseInternalTabsForOwner(ownerId),
+					3_000,
+					"Timed out recycling embedded browser pages at turn settle",
+				);
+				if (recycled > 0) {
+					logger.debug("Recycled internal browser pages at turn settle", { ownerId, recycled });
+				}
 			}
 			if (cfgBrowserFreezeOnTurnEnd.get(this.settings)) {
 				const frozen = await withTimeout(

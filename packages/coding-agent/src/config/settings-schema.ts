@@ -4769,6 +4769,17 @@ export const SETTINGS_SCHEMA = {
 				"Freeze Zeta-owned headless browser tabs when a turn settles so animated pages stop burning CPU/GPU while idle. Tabs unfreeze automatically on next use; pass persist:true on open to opt a tab out.",
 		},
 	},
+	"browser.recycleInternalOnTurnEnd": {
+		type: "boolean",
+		default: true,
+		ui: {
+			tab: "tools",
+			group: "Grep & Browser",
+			label: "Recycle Agent Pages On Turn End",
+			description:
+				"Close non-persisted pages zetacode opened in Terminal's embedded Chromium when a turn settles. Pass persist:true on open to keep a page across turns.",
+		},
+	},
 	"browser.maxTabsPerOwner": {
 		type: "number",
 		default: 8,

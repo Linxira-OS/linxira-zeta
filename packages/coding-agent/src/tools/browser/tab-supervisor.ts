@@ -2263,6 +2263,35 @@ export function isIdleCloseCandidate(tab: TabSession, ownerId: string, nowMs: nu
 	);
 }
 /**
+ * Close agent-created pages in Terminal's embedded Chromium at turn settle.
+ * Only internal, non-persisted tabs with no in-flight run are eligible; the
+ * caller may protect the most recently opened tab.
+ */
+export async function releaseInternalTabsForOwner(
+	ownerId: string,
+	opts: { protectName?: string } & ReleaseTabOptions = {},
+): Promise<number> {
+	if (!ownerId) return 0;
+	const candidates = [...tabs.values()].filter(
+		tab =>
+			tab.ownerSessionId === ownerId &&
+			tab.internal === true &&
+			!tab.persist &&
+			tab.pending.size === 0 &&
+			tab.name !== opts.protectName,
+	);
+	let count = 0;
+	for (const tab of candidates) {
+		try {
+			if (await releaseTab(tab.name, opts)) count++;
+		} catch {
+			// A wedged page is retried by the idle sweep.
+		}
+	}
+	return count;
+}
+
+/**
  * Enforce the per-owner managed-tab cap. Tabs are ranked by last activity;
  * the least-recently-used non-persisted tab is closed first, never the tab
  * the caller just opened. Best-effort: a wedged close does not fail the open.
