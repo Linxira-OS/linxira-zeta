@@ -77,5 +77,5 @@ export function TspSurfaceMount({ termWrap }: { termWrap: TermWrap | null }) {
 		termWrap?.focusTerminal();
 	};
 
-	return createPortal(<TspSurface doc={doc} onEvent={onEvent} font={active.font} />, container);
+	return createPortal(<TspSurface doc={doc} onEvent={onEvent} font={active.font} styles={active.styles} />, container);
 }

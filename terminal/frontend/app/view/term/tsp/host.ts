@@ -59,6 +59,7 @@ export interface TspSurfaceSnapshot {
 	readonly title?: string;
 	readonly role?: string;
 	readonly font?: "sans" | "mono";
+	readonly styles?: ReadonlyMap<string, string>;
 	readonly seq: number;
 	readonly focusedId: string | null;
 	readonly nodes: ReadonlyMap<string, TspHostNode>;
@@ -119,6 +120,7 @@ interface SurfaceState {
 	title?: string;
 	role?: string;
 	font?: "sans" | "mono";
+	styles: ReadonlyMap<string, string>;
 	seq: number;
 	focusedId: string | null;
 	nodes: ReadonlyMap<string, TspHostNode>;
@@ -622,6 +624,9 @@ export class TspHost {
 			case "f":
 				this.#onFrame(message.body);
 				break;
+			case "s":
+				this.#onStylesheet(message.body);
+				break;
 			case "x":
 				this.#onClose(message.body);
 				break;
@@ -707,6 +712,24 @@ export class TspHost {
 			if (font) this.#surfaces.set(open.id, { ...created, font });
 		}
 		this.#activate(open.id);
+		this.#emit();
+	}
+
+	#onStylesheet(body: string): void {
+		const sheet = this.#parseObject(body);
+		if (!sheet || typeof sheet.name !== "string" || !sheet.name) {
+			return;
+		}
+		const sf = typeof sheet.sf === "string" ? sheet.sf : this.#activeSurfaceId;
+		const surface = sf ? this.#surfaces.get(sf) : undefined;
+		if (!sf || !surface) {
+			return;
+		}
+		const css = typeof sheet.css === "string" ? sheet.css.slice(0, 64 * 1024) : undefined;
+		const styles = new Map(surface.styles);
+		if (css === undefined || css === "") styles.delete(sheet.name);
+		else styles.set(sheet.name, css);
+		this.#surfaces.set(sf, { ...surface, styles, revision: surface.revision + 1 });
 		this.#emit();
 	}
 
@@ -867,6 +890,7 @@ export class TspHost {
 			mode,
 			title,
 			role,
+			styles: new Map(),
 			seq: 0,
 			focusedId: null,
 			nodes: new Map([[id, root]]),

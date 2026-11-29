@@ -121,4 +121,6 @@ export interface TspSurfaceProps {
     className?: string;
     /** Base face requested by the program's `open` font. */
     font?: "sans" | "mono";
+    /** Stylesheets installed by the program's `stylesheet` messages. */
+    styles?: ReadonlyMap<string, string>;
 }
