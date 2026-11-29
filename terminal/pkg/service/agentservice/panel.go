@@ -962,20 +962,28 @@ func resolvePanelCwd(cwd string) (string, error) {
 func resolvePanelCommand() (string, []string, error) {
 	if custom := os.Getenv("ZETACODE_PATH"); custom != "" {
 		if isPanelScriptWrapper(custom) {
-			return "", nil, fmt.Errorf("ZETACODE_PATH points at %q; a native zetacode executable is required (the ACP client never runs commands through a shell)", custom)
+			if command, args, err := acp.ResolveScriptCommand(custom); err == nil {
+				return command, args, nil
+			}
+			return "", nil, fmt.Errorf("ZETACODE_PATH points at %q, which is not a runnable Zeta Code npm launcher", custom)
 		}
 		return custom, []string{"acp"}, nil
 	}
 	for _, name := range []string{"zetacode", "zetacode.exe"} {
 		if path, err := exec.LookPath(name); err == nil {
 			if isPanelScriptWrapper(path) {
-				return "", nil, fmt.Errorf("found %q but a native zetacode executable is required (the ACP client never runs commands through a shell)", path)
+				if command, args, err := acp.ResolveScriptCommand(path); err == nil {
+					return command, args, nil
+				}
 			}
-			return path, []string{"acp"}, nil
+			return "", nil, fmt.Errorf("found %q but a native zetacode executable is required (the ACP client never runs commands through a shell)", path)
 		}
 	}
 	if path, err := exec.LookPath("zetacode.cmd"); err == nil {
-		return "", nil, fmt.Errorf("found %q but a native zetacode executable is required (the ACP client never runs commands through a shell)", path)
+		if command, args, err := acp.ResolveScriptCommand(path); err == nil {
+			return command, args, nil
+		}
+		return "", nil, fmt.Errorf("found %q but could not resolve its Zeta Code payload", path)
 	}
 	return "", nil, fmt.Errorf("zetacode CLI not found on PATH; install Zeta Code or set ZETACODE_PATH to the executable")
 }
