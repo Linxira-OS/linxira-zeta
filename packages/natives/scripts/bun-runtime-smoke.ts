@@ -98,10 +98,10 @@ async function checkAddon(addonPath: string): Promise<void> {
 	check(languages.includes("Rust"), "getSupportedLanguages lost the Rust grammar");
 
 	// 6. Async task through the addon's Tokio runtime (napi async_work path).
-	const htmlToMarkdown = addon.htmlToMarkdown;
-	check(typeof htmlToMarkdown === "function", "addon does not export htmlToMarkdown");
-	const markdown = await htmlToMarkdown("<h1>Bun</h1><p>native</p>");
-	check(typeof markdown === "string" && markdown.includes("Bun"), `htmlToMarkdown returned ${String(markdown)}`);
+	const renderHtml = addon.renderHtml;
+	check(typeof renderHtml === "function", "addon does not export renderHtml");
+	const markdown = await renderHtml("<h1>Bun</h1><p>native</p>");
+	check(typeof markdown === "string" && markdown.includes("Bun"), `renderHtml returned ${String(markdown)}`);
 
 	console.log(`OK ${path.basename(addonPath)} (stamp ${stamp ?? "unstamped"})`);
 }

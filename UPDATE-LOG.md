@@ -2,6 +2,13 @@
 
 ## 下一版本（Unreleased）
 
+### Zeta 1.5.19 发布候选
+
+- 完成 OMP v19.3.0 最终整树合并；保留 Zeta Team/IM、设置、TSP、终端与品牌层。
+- 接入 Google Gemini Interactions provider、Google API-key 登录与相关 catalog/provider 注册。
+- 恢复并补齐 Zeta 的 SessionManager、xd://、MCP、plugin/extension、vibe、artifact、browser relay 兼容契约。
+- 更新 19.3 API 迁移后的测试夹具、mock 与品牌标识。
+
 ### Zeta 1.5.18 发布候选
 
 - Team workspace/Hub 完成：`/team` 与 `/team hub` 恢复真实 TUI 交互，包含房间事件、composer、成员/任务操作。
