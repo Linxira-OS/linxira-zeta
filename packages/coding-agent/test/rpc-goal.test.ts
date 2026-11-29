@@ -48,12 +48,12 @@ describe("RPC goal command", () => {
 		persist?: boolean;
 		restrict?: boolean;
 	}): Promise<RpcClient> {
-		directory = await fs.mkdtemp(path.join(os.tmpdir(), "omp-rpc-goal-"));
+		directory = await fs.mkdtemp(path.join(os.tmpdir(), "zeta-rpc-goal-"));
 		client = new RpcClient({
 			command: [process.execPath, path.join(import.meta.dir, "fixtures", "goal-rpc-agent.ts")],
 			cwd: directory,
 			env: {
-				PI_CODING_AGENT_DIR: directory,
+				ZETA_CODING_AGENT_DIR: directory,
 				PI_NO_TITLE: "1",
 				GOAL_RPC_CONTINUATION: options.continuation ? "1" : "0",
 				GOAL_RPC_SCRIPT: options.script ?? "complete",

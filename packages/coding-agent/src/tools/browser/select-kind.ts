@@ -127,7 +127,7 @@ export function selectBrowserKind(
 		return { kind: "connected", cdpUrl: configuredCdpUrl.replace(/\/+$/, "") };
 	}
 	// Tern and cmux show the tab beside the omp drawn in that terminal. An omp started from that
-	// session's commands (`omp -p` from its bash tool, a script an eval cell runs) inherited the
+	// session's commands (`zetacode -p` from its bash tool, a script an eval cell runs) inherited the
 	// pane env, and its tabs would float over the other session's work. A subagent has no pane of
 	// its own either: its tabs would pile up over the parent's, so it skips both even when
 	// An explicit Tern or cmux pane request forces them for the parent.

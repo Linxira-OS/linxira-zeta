@@ -353,7 +353,7 @@ export interface ScanSkillsFromDirOptions {
 	 */
 	includeSelf?: boolean;
 	/**
-	 * Registry/CLI origin of the plugin root supplying these skills (`omp`, `plugin-dir`),
+	 * Registry/CLI origin of the plugin root supplying these skills (`zetacode`, `plugin-dir`),
 	 * forwarded to {@link SourceMeta.origin}.
 	 */
 	origin?: string;

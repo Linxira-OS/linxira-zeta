@@ -141,7 +141,7 @@ test("the native transcript picker previews the selected code block and hands of
 	const secondRow = picker().items![1]!;
 	ui.send({ ev: "select", sf: ui.sf, id: ui.node("picker").id, item: secondRow.id });
 	const preview = ui.node("section");
-	expect(preview.p.role).toBe("omp.picker.block.focused");
+	expect(preview.p.role).toBe("zeta.picker.block.focused");
 	const code = ui.children(preview).find(child => child.k === "code")!;
 	expect(code.p.text).toBe(second);
 	expect(code.p.lang).toBe("py");

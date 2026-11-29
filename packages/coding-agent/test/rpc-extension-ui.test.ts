@@ -33,7 +33,7 @@ function childEnv(temp: TempDir): Record<string, string | undefined> {
 	return {
 		PATH: Bun.env.PATH,
 		HOME: temp.join("home"),
-		PI_CODING_AGENT_DIR: temp.join("agent"),
+		ZETA_CODING_AGENT_DIR: temp.join("agent"),
 		XDG_CONFIG_HOME: temp.join("config"),
 		XDG_DATA_HOME: temp.join("data"),
 		XDG_CACHE_HOME: temp.join("cache"),

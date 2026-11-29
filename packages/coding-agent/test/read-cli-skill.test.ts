@@ -7,7 +7,7 @@ import { removeWithRetries } from "@linxiraos/pi-utils";
 
 const CLI_ENTRY = path.join(import.meta.dir, "..", "src", "cli.ts");
 
-describe("omp read skill resources", () => {
+describe("zetacode read skill resources", () => {
 	let root: string;
 	let projectDir: string;
 	let agentDir: string;
@@ -46,7 +46,7 @@ describe("omp read skill resources", () => {
 				HOME: root,
 				USERPROFILE: root,
 				NO_COLOR: "1",
-				PI_CODING_AGENT_DIR: agentDir,
+				ZETA_CODING_AGENT_DIR: agentDir,
 			},
 		});
 		const stdout = new Response(proc.stdout).text();

@@ -3,7 +3,7 @@
  *
  * In a compiled omp, Bun's shell resolves the bare command `bun` to the running
  * executable when PATH has none (oven-sh/bun#14459), and that executable is omp:
- * `` Bun.$`bun test x.ts` `` in a cell became the headless agent `omp test x.ts`.
+ * `` Bun.$`bun test x.ts` `` in a cell became the headless agent `zetacode test x.ts`.
  * Only `Bun.$` has that fallback; `Bun.spawn`, `child_process` and other
  * runtimes report `bun` as missing.
  *
@@ -49,7 +49,7 @@ export interface BunStubOptions {
  * needed or it cannot be published: a source run (the executable is bun), a PATH
  * that already resolves `bun`, or a cache that holds no stub and cannot take one.
  * The file is published by rename, so a kernel never sees a partial script; a
- * stub another omp version wrote stays usable when it cannot be replaced, since
+ * stub another zetacode version wrote stays usable when it cannot be replaced, since
  * every version's stub exits 127.
  */
 export function bunStubPathEntry(PATH: string | undefined, options: BunStubOptions = {}): string | undefined {

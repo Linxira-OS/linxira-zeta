@@ -43,9 +43,9 @@ describe("Transcript", () => {
 		const transcript = new Transcript();
 		transcript.append(
 			() => (
-				<col role="omp.welcome.block">
+				<col role="zeta.welcome.block">
 					<spacer size="sm" />
-					<card role="omp.welcome" />
+					<card role="zeta.welcome" />
 					<spacer size="sm" />
 				</col>
 			),

@@ -20,12 +20,12 @@ describe("RPC queued-message editing", () => {
 		return new RpcClient({
 			command: [process.execPath, path.join(import.meta.dir, "fixtures", "queued-message-rpc-agent.ts")],
 			cwd: directory,
-			env: { PI_CODING_AGENT_DIR: directory, PI_NO_TITLE: "1", QUEUED_RPC_SCRIPT: script ?? "" },
+			env: { ZETA_CODING_AGENT_DIR: directory, PI_NO_TITLE: "1", QUEUED_RPC_SCRIPT: script ?? "" },
 		});
 	}
 
 	beforeEach(async () => {
-		directory = await fs.mkdtemp(path.join(os.tmpdir(), "omp-rpc-queued-"));
+		directory = await fs.mkdtemp(path.join(os.tmpdir(), "zeta-rpc-queued-"));
 		client = createClient();
 	});
 
@@ -342,7 +342,7 @@ describe("RPC queued-message editing", () => {
 				[process.execPath, path.join(import.meta.dir, "fixtures", "queued-message-rpc-agent.ts")],
 				{
 					cwd: directory,
-					env: { ...Bun.env, PI_CODING_AGENT_DIR: directory, PI_NO_TITLE: "1", QUEUED_RPC_SCRIPT: "hold" },
+					env: { ...Bun.env, ZETA_CODING_AGENT_DIR: directory, PI_NO_TITLE: "1", QUEUED_RPC_SCRIPT: "hold" },
 					stdin: "pipe",
 					stdout: "pipe",
 					stderr: "ignore",

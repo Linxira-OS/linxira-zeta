@@ -309,7 +309,7 @@ describe("relayExtensionNotice", () => {
 });
 
 describe("isOlderOmpVersion", () => {
-	it("never calls a reported version older than an omp version it cannot rank, so restarts leave that relay alone", () => {
+	it("never calls a reported version older than an zetacode version it cannot rank, so restarts leave that relay alone", () => {
 		expect(isOlderOmpVersion("999.0.0", "18.8.7+build")).toBeFalse();
 		expect(isOlderOmpVersion("999.0.0", "18.8.7-canary-foo")).toBeFalse();
 	});

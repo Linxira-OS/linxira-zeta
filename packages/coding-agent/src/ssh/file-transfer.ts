@@ -220,7 +220,7 @@ export async function updateRemoteFileIfUnchanged(
 	opts: RemoteFileWriteOptions,
 ): Promise<void> {
 	const shell = await ensurePosixRemote(target);
-	const tmp = quotePosixArgument(`${remotePath}.omp-tmp.${crypto.randomUUID()}`);
+	const tmp = quotePosixArgument(`${remotePath}.zeta-tmp.${crypto.randomUUID()}`);
 	const command =
 		`p=${quotePosixArgument(remotePath)}; t=${tmp}; trap 'rm -f -- "$t"' 0; ` +
 		`umask 077; cat > "$t" || exit 1; ` +

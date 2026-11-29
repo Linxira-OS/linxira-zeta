@@ -117,7 +117,7 @@ describe("native loader candidate resolution", () => {
 	});
 
 	it("places embedded-extracted candidates ahead of build-host candidates for linux-x64 standalone", () => {
-		const versionedDir = "/home/u/.omp/natives/14.5.2";
+		const versionedDir = "/home/u/.zeta/natives/14.5.2";
 		const userDataDir = "/home/u/.local/bin";
 		const nativeDir = "/build-host/packages/natives/native";
 		const execDir = "/home/u/.local/bin";
@@ -136,8 +136,8 @@ describe("native loader candidate resolution", () => {
 		const buildHostModern = path.join(nativeDir, "pi_natives.linux-x64-modern.node");
 
 		// Versioned cache and user-data dir candidates must exist for compiled binaries —
-		// these are where the embedded-addon extraction lands (~/.omp/natives/<v>) and where
-		// `omp update` writes the standalone binary on linux (~/.local/bin).
+		// these are where the embedded-addon extraction lands (~/.zeta/natives/<v>) and where
+		// `zetacode update` writes the standalone binary on linux (~/.local/bin).
 		expect(candidates).toContain(versionedModern);
 		expect(candidates).toContain(versionedBaseline);
 		expect(candidates).toContain(userDataModern);
@@ -156,7 +156,7 @@ describe("native loader candidate resolution", () => {
 			leafPackageDir,
 			nativeDir,
 			execDir: "/app/node_modules/.bin",
-			versionedDir: "/home/u/.omp/natives/15.5.15",
+			versionedDir: "/home/u/.zeta/natives/15.5.15",
 			userDataDir: "/home/u/.local/bin",
 		});
 
@@ -175,7 +175,7 @@ describe("native loader candidate resolution", () => {
 			isCompiledBinary: false,
 			nativeDir,
 			execDir,
-			versionedDir: "/home/u/.omp/natives/15.5.15",
+			versionedDir: "/home/u/.zeta/natives/15.5.15",
 			userDataDir: "/home/u/.local/bin",
 		});
 
@@ -188,7 +188,7 @@ describe("native loader candidate resolution", () => {
 		// A file there may come from any build of this version and passes the
 		// release-version check, so falling back to it after a failed
 		// extraction would load another build's addon.
-		const versionedDir = "/home/u/.omp/natives/18.20.2";
+		const versionedDir = "/home/u/.zeta/natives/18.20.2";
 		const shared = path.join(versionedDir, "pi_natives.linux-x64-modern.node");
 		const userData = "/home/u/.local/bin/pi_natives.linux-x64-modern.node";
 		const own = path.join(versionedDir, "embedded-aaaa", "pi_natives.linux-x64-modern.node");

@@ -220,7 +220,7 @@ function providerIds(value: unknown): string[] {
 }
 
 /**
- * The foreign tools whose `~/` config these settings layers had omp read, limited to the
+ * The foreign tools whose `~/` config these settings layers had zetacode read, limited to the
  * sources they admitted; empty once the offer ran (marker present) or when nothing was
  * opted into. Called at interactive startup with the raw global and project layers.
  */
@@ -451,7 +451,7 @@ function display(text: string): string {
 
 /** The offer for one tool: what it held, what cannot be kept, and the question. */
 function describe(found: InheritedConfig, agentDir: string): string {
-	const lines = [`omp no longer reads ${found.tool.label} config from ${shortenPath(found.tool.root)}.`];
+	const lines = [`zetacode no longer reads ${found.tool.label} config from ${shortenPath(found.tool.root)}.`];
 	if (found.items.length > 0) {
 		// One line per kind: column padding only lines up in monospace, and Tern draws dialogs proportionally.
 		lines.push("You were inheriting:");

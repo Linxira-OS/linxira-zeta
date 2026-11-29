@@ -75,7 +75,7 @@ export interface SessionSelectorProps {
 	readonly terminalRows?: Reactive<number>;
 	/** Stretch the terminal frame to `terminalRows`, its key hints pinned at the bottom (the fullscreen picker). */
 	readonly fillHeight?: boolean;
-	/** The picker is the whole program (`omp --resume`): Tern draws it filling the screen, not as a sheet. */
+	/** The picker is the whole program (`zetacode --resume`): Tern draws it filling the screen, not as a sheet. */
 	readonly standalone?: boolean;
 	/** Host lock while a picked session resumes (input is ignored). */
 	readonly locked?: () => boolean;
@@ -615,7 +615,7 @@ export function SessionSelector(props: SessionSelectorProps): JSXNode {
 				<md text={rest.length > PREVIEW_EXCERPT_CHARS ? `…${rest.slice(-PREVIEW_EXCERPT_CHARS)}` : rest} />,
 			);
 		return [
-			<text text={sessionLabel(shown)} role="omp.picker.title" />,
+			<text text={sessionLabel(shown)} role="zeta.picker.title" />,
 			<kv items={facts} />,
 			conversation.length > 0 ? <section head="Conversation">{conversation}</section> : null,
 		];
@@ -707,7 +707,7 @@ export function SessionSelector(props: SessionSelectorProps): JSXNode {
 		return (
 			<card
 				head={props.title ?? (props.scopeLabel ? `Resume Session (${props.scopeLabel})` : "Resume Session")}
-				role="omp.overlay.sessions"
+				role="zeta.overlay.sessions"
 				term={term}
 				onKey={onKey}
 			>
@@ -721,8 +721,8 @@ export function SessionSelector(props: SessionSelectorProps): JSXNode {
 						active={scope}
 					/>
 				)}
-				<card head="Rename Session" role="omp.overlay">
-					<col gap="sm" role="omp.form.field">
+				<card head="Rename Session" role="zeta.overlay">
+					<col gap="sm" role="zeta.form.field">
 						<text spans={[{ t: "Rename session", s: "strong" }]} />
 						<input
 							text={() => rename()?.line.text ?? ""}
@@ -739,7 +739,7 @@ export function SessionSelector(props: SessionSelectorProps): JSXNode {
 						<text hidden={true} text="" />
 					</col>
 				</card>
-				<row key="hints" gap="md" role="omp.overlay.hints" wrap={true}>
+				<row key="hints" gap="md" role="zeta.overlay.hints" wrap={true}>
 					{hint(getKeybindings().keysFor("app.session.delete").map(kbdOf), "delete")}
 					{hint([["f2"]], "rename")}
 					{hint([actionKbd("app.session.pin", "alt+k")], "pin")}

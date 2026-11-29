@@ -603,12 +603,12 @@ describe.skipIf(!runtime)("Binary Ninja worker", () => {
 
 			// Metadata raises neither dirty flag, yet it came from an exec: the saving close keeps it.
 			worker = await open(storeLocation(dir, false));
-			expect((await exec(worker, "bv.store_metadata('omp.note', 'kept')")).error).toBeNull();
+			expect((await exec(worker, "bv.store_metadata('zeta.note', 'kept')")).error).toBeNull();
 			await worker.close({ save: true });
 			expect(await worker.exited).toBe(0);
 			expect(await digest()).not.toBe(created);
 			worker = await open(storeLocation(dir, false));
-			expect((await exec(worker, "bv.query_metadata('omp.note')")).value).toBe("'kept'");
+			expect((await exec(worker, "bv.query_metadata('zeta.note')")).value).toBe("'kept'");
 			await worker.close({ save: false });
 		},
 		TEST_TIMEOUT_MS,

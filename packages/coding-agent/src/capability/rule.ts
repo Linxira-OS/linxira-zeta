@@ -1,7 +1,7 @@
 /**
  * Rules Capability
  *
- * Rules from `.omp/rules`, `.agent(s)/rules`, and plugin rule directories
+ * Rules from `.zeta/rules`, `.agent(s)/rules`, and plugin rule directories
  * (Markdown with optional frontmatter), translated to a canonical shape.
  */
 import { logger } from "@linxiraos/pi-utils";

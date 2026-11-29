@@ -44,7 +44,7 @@ describe("contextFiles.extra", () => {
 		resetCapabilityForTests();
 		originalHome = process.env.HOME;
 		originalUserProfile = process.env.USERPROFILE;
-		originalAgentDir = process.env.PI_CODING_AGENT_DIR;
+		originalAgentDir = process.env.ZETA_CODING_AGENT_DIR;
 		tempHome = await fs.mkdtemp(path.join(os.tmpdir(), "omp-extra-ctx-home-"));
 		dirs.push(tempHome);
 		process.env.HOME = tempHome;
@@ -62,7 +62,7 @@ describe("contextFiles.extra", () => {
 		vi.restoreAllMocks();
 		restoreEnv("HOME", originalHome);
 		restoreEnv("USERPROFILE", originalUserProfile);
-		restoreEnv("PI_CODING_AGENT_DIR", originalAgentDir);
+		restoreEnv("ZETA_CODING_AGENT_DIR", originalAgentDir);
 		__resetDirsFromEnvForTests();
 		await Promise.all(dirs.splice(0).map(dir => removeWithRetries(dir)));
 	});

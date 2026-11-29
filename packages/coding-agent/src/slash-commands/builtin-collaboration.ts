@@ -1,6 +1,6 @@
 import * as fs from "node:fs/promises";
 import { clearSubmittedText } from "./helpers/draft";
-import { APP_NAME, errorMessage, formatAge } from "@linxiraos/pi-utils";
+import { CLI_BIN_NAME, errorMessage, formatAge } from "@linxiraos/pi-utils";
 import { formatKeyHint } from "../ui/keys/hints";
 import { CollabGuestLink } from "../collab/guest";
 import type { CollabHost } from "../collab/host";
@@ -43,7 +43,7 @@ function collabLinkHint(host: CollabHost, heading: string, view = false): string
 		// Keep the URL on the first row: under transcript pressure the status
 		// block is clipped to rendered[0], which used to drop the join link.
 		`${collabBrowserLink(webLink, "Join in browser")}  ${currentTheme().fg("success", heading)}`,
-		` ${bullet} ${currentTheme().fg("muted", view ? "Watch from another terminal:" : "Join from another terminal:")} ${APP_NAME} join "${link}"`,
+		` ${bullet} ${currentTheme().fg("muted", view ? "Watch from another terminal:" : "Join from another terminal:")} ${CLI_BIN_NAME} join "${link}"`,
 		` ${bullet} ${currentTheme().fg("muted", "or any web browser:")} ${collabBrowserLink(webLink)}`,
 		currentTheme().fg(
 			"dim",
@@ -343,7 +343,7 @@ export const BUILTIN_COLLABORATION_SLASH_COMMANDS: ReadonlyArray<SlashCommandSpe
 		inlineHint: "[start|view|list|stop|status] [relayUrl]",
 		subcommands: [
 			{ name: "view", description: "Share a read-only link (guests can watch, not prompt)" },
-			{ name: "list", description: "List active local Collab hosts (no links; use `omp collab link`)" },
+			{ name: "list", description: "List active local Collab hosts (no links; use `zetacode collab link`)" },
 			{ name: "status", description: "Show link + participants" },
 			{ name: "stop", description: "Stop sharing" },
 		],
@@ -387,11 +387,11 @@ export const BUILTIN_COLLABORATION_SLASH_COMMANDS: ReadonlyArray<SlashCommandSpe
 				return;
 			}
 			if (verb === "list") {
-				// Same registry as `omp collab list`: metadata only, never a link. A
-				// link is a deliberate per-host act (`omp collab link <id> [--view]`),
+				// Same registry as `zetacode collab list`: metadata only, never a link. A
+				// link is a deliberate per-host act (`zetacode collab link <id> [--view]`),
 				// so a listing can be shown or logged without granting anything.
 				if (rest.trim()) {
-					ctx.showError(`Usage: /collab list — for links or JSON use \`${APP_NAME} collab link|list\``);
+					ctx.showError(`Usage: /collab list — for links or JSON use \`${CLI_BIN_NAME} collab link|list\``);
 					return;
 				}
 				let hosts: CollabHostSnapshot[];
@@ -442,7 +442,7 @@ export const BUILTIN_COLLABORATION_SLASH_COMMANDS: ReadonlyArray<SlashCommandSpe
 							TRUNCATE_LENGTHS.LINE,
 						),
 						truncateToWidth(`   ${currentTheme().fg("muted", detail)}`, TRUNCATE_LENGTHS.LINE),
-						`   ${currentTheme().fg("dim", `${APP_NAME} collab link ${host.instanceId}${host.access === "view" ? " --view" : ""}`)}`,
+						`   ${currentTheme().fg("dim", `${CLI_BIN_NAME} collab link ${host.instanceId}${host.access === "view" ? " --view" : ""}`)}`,
 					);
 				}
 				ctx.showStatus(lines.join("\n"), { dim: false });

@@ -82,7 +82,7 @@ async function withCli(
 		PATH: process.env.PATH ?? "/usr/bin:/bin",
 		HOME: home,
 		USERPROFILE: home,
-		PI_CODING_AGENT_DIR: agentDir,
+		ZETA_CODING_AGENT_DIR: agentDir,
 		XDG_CONFIG_HOME: path.join(xdg, "config"),
 		XDG_CACHE_HOME: path.join(xdg, "cache"),
 		XDG_DATA_HOME: path.join(xdg, "data"),

@@ -95,7 +95,7 @@ function countFacts(text: string): number {
 
 describe("switch after an OpenAI remote compaction", () => {
 	const originalEnv = {
-		PI_CODING_AGENT_DIR: process.env.PI_CODING_AGENT_DIR,
+		ZETA_CODING_AGENT_DIR: process.env.ZETA_CODING_AGENT_DIR,
 		PI_PROFILE: process.env.PI_PROFILE,
 		OMP_PROFILE: process.env.OMP_PROFILE,
 	};

@@ -69,7 +69,7 @@ export function getChangelogPath(): string | undefined {
 
 /**
  * omp's config directories: user-level is the agent dir (`getAgentDir()`: profile,
- * `PI_CONFIG_DIR`, and `PI_CODING_AGENT_DIR` aware); project-level is `<cwd>/.zeta`.
+ * `PI_CONFIG_DIR`, and `ZETA_CODING_AGENT_DIR` aware); project-level is `<cwd>/.zeta`.
  */
 export interface ConfigDirEntry {
 	path: string;

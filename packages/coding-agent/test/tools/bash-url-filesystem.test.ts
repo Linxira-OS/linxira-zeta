@@ -148,7 +148,9 @@ describe("bash internal URLs through the shell filesystem", () => {
 			mode: 0o755,
 		});
 
-		const { text, isError } = await run(`PATH="$PWD:$PATH" omp read local://data.txt:1-1 --from=local://data.txt`);
+		const { text, isError } = await run(
+			`PATH="$PWD:$PATH" zetacode read local://data.txt:1-1 --from=local://data.txt`,
+		);
 
 		expect(isError).toBeUndefined();
 		expect(text).toContain("read\nlocal://data.txt:1-1\n--from=local://data.txt\n");
@@ -184,7 +186,7 @@ describe("bash internal URLs through the shell filesystem", () => {
 	});
 
 	it("fails a redirection into a read-only scheme", async () => {
-		const { isError } = await run("printf 'x' > omp://README.md");
+		const { isError } = await run("printf 'x' > zeta://README.md");
 
 		expect(isError).toBe(true);
 	});

@@ -231,7 +231,7 @@ export interface TspColProps {
 	folded?: boolean;
 	/** On `omp.tray`: a counter the program bumps to move keyboard focus into the tray (acted on a change, never on first sight). */
 	focus?: number;
-	/** On `omp.tray`: the `ref` of the card its `omp.tray.peek` child belongs to. */
+	/** On `omp.tray`: the `ref` of the card its `zeta.tray.peek` child belongs to. */
 	peek?: string;
 	/** On `omp.tray` (sent while it has cards): what the main agent is doing. */
 	main?: TspTrayMain;
@@ -240,25 +240,25 @@ export interface TspColProps {
 	 * quiet tray out of sight until the user asks for it.
 	 */
 	quiet?: boolean;
-	/** On `omp.tray.card`: what the card stands for. */
+	/** On `zeta.tray.card`: what the card stands for. */
 	item?: TspTrayItem;
-	/** On `omp.tray.card` and `omp.tray.peek`: the item's id (an agent id, a job id, or `done`). */
+	/** On `zeta.tray.card` and `zeta.tray.peek`: the item's id (an agent id, a job id, or `done`). */
 	ref?: string;
-	/** On `omp.tray.card`: the item's state. */
+	/** On `zeta.tray.card`: the item's state. */
 	status?: TspTrayStatus;
 	/**
-	 * On an agent's `omp.tray.card` while `running`: the call it is in only waits on its own agents or
+	 * On an agent's `zeta.tray.card` while `running`: the call it is in only waits on its own agents or
 	 * jobs (`wait`, `vibe_wait`), so it does no work of its own until that call returns.
 	 */
 	waiting?: boolean;
-	/** On an agent's `omp.tray.card`: epoch ms of its last operation (its latest tool call start, or when it settled). */
+	/** On an agent's `zeta.tray.card`: epoch ms of its last operation (its latest tool call start, or when it settled). */
 	acted?: number;
-	/** On `omp.tray.card`: `false` when its closer look would add nothing to its face (`tray.peek` on it is ignored). */
+	/** On `zeta.tray.card`: `false` when its closer look would add nothing to its face (`tray.peek` on it is ignored). */
 	look?: boolean;
 }
-/** What an `omp.tray.card` stands for. */
+/** What an `zeta.tray.card` stands for. */
 export type TspTrayItem = "agent" | "job" | "done";
-/** The state of an `omp.tray.card`. */
+/** The state of an `zeta.tray.card`. */
 export type TspTrayStatus = "queued" | "running" | "done" | "failed" | "stopped";
 /**
  * The main agent on `omp.tray`: `idle` once it has yielded (no turn runs, or the run waits only on
@@ -272,11 +272,11 @@ export interface TspRowProps {
 	align?: "start" | "center" | "baseline" | "end" | "stretch";
 	justify?: "start" | "center" | "between" | "end";
 	wrap?: boolean;
-	/** On `omp.tray.ev`: how the operation went, or `run` while it is in flight. */
+	/** On `zeta.tray.ev`: how the operation went, or `run` while it is in flight. */
 	state?: "ok" | "err" | "run";
-	/** On `omp.tray.done.item`: the finished agent's id. */
+	/** On `zeta.tray.done.item`: the finished agent's id. */
 	ref?: string;
-	/** On `omp.tray.done.item`: how the agent ended, which colors its dot. */
+	/** On `zeta.tray.done.item`: how the agent ended, which colors its dot. */
 	status?: "done" | "failed" | "stopped";
 }
 export interface TspCardProps {
@@ -291,9 +291,9 @@ export interface TspCardProps {
 	inset?: boolean;
 	/** `bare`: no ring, fill or insets — a plain head row over the body, for grouped/compact presentations inside another frame. */
 	variant?: "bare";
-	/** An attachment chip (`omp.composer.chip`): what it attaches. */
+	/** An attachment chip (`zeta.composer.chip`): what it attaches. */
 	kind?: "image" | "video" | "paste";
-	/** A pasted-text chip (`omp.composer.chip`): the full pasted text. */
+	/** A pasted-text chip (`zeta.composer.chip`): the full pasted text. */
 	expansion?: string;
 }
 export interface TspSectionProps {

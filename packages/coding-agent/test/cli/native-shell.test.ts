@@ -29,7 +29,7 @@ describe("omp zsh|bash|sh", () => {
 		const fish = await generateLiveCompletion("fish");
 		for (const shell of SHELLS) {
 			expect(zsh).toContain(`'${shell}:Run `);
-			expect(zsh).toContain(`_omp_cmd_${shell}()`);
+			expect(zsh).toContain(`_zeta_cmd_${shell}()`);
 			expect(bash).toMatch(new RegExp(`compgen -W "[^"]*\\b${shell}\\b`));
 			expect(fish).toContain(`-a '${shell}' -d 'Run `);
 		}

@@ -188,7 +188,7 @@ describe("SessionManager + RedisSessionStorage", () => {
 		await manager.close();
 
 		// Redis now contains the JSONL — title slot + header + one message entry.
-		const stored = redis.strings.get(`omp:sessions:file:${sessionFilePath}`);
+		const stored = redis.strings.get(`zeta:sessions:file:${sessionFilePath}`);
 		expect(stored).toBeDefined();
 		const lines = (stored as string).trim().split("\n");
 		expect(lines.length).toBeGreaterThanOrEqual(3);
@@ -270,7 +270,7 @@ describe("SessionManager + RedisSessionStorage", () => {
 		await second.close();
 
 		await expect(first.rewriteEntries()).rejects.toBeInstanceOf(SessionWriteConflictError);
-		expect(redis.strings.get(`omp:sessions:file:${sessionFile}`)).toContain("durable Redis peer turn");
+		expect(redis.strings.get(`zeta:sessions:file:${sessionFile}`)).toContain("durable Redis peer turn");
 	});
 
 	it("does not count a session as resumable while its Redis removal is in flight", async () => {
@@ -294,7 +294,7 @@ describe("SessionManager + RedisSessionStorage", () => {
 
 		const removal = manager.dropSession(sessionFile);
 		await hdelStarted.promise;
-		expect(redis.strings.has(`omp:sessions:file:${sessionFile}`)).toBe(false);
+		expect(redis.strings.has(`zeta:sessions:file:${sessionFile}`)).toBe(false);
 		expect(manager.isSessionConfirmedOnDisk()).toBe(false);
 
 		allowHdel.resolve();
@@ -316,7 +316,7 @@ describe("SessionManager + RedisSessionStorage", () => {
 		};
 
 		await expect(manager.dropSession(sessionFile)).rejects.toThrow("connection lost");
-		expect(redis.strings.has(`omp:sessions:file:${sessionFile}`)).toBe(false);
+		expect(redis.strings.has(`zeta:sessions:file:${sessionFile}`)).toBe(false);
 		expect(storage.existsSync(sessionFile)).toBe(true);
 		expect(manager.isSessionConfirmedOnDisk()).toBe(false);
 

@@ -131,7 +131,7 @@ async function withTern(
 				`PATH=${env.PATH}`,
 				`HOME=${home}`,
 				`LANG=${env.LANG}`,
-				`PI_CODING_AGENT_DIR=${agent}`,
+				`ZETA_CODING_AGENT_DIR=${agent}`,
 				"TERM=xterm-256color",
 				"TERM_PROGRAM=tern",
 				"OMP_SKIP_SETUP=1",
@@ -216,7 +216,7 @@ test.skipIf(!available && Bun.env.OMP_REQUIRE_TERN !== "1")(
 			await enterText("/annotate sample-source.ts");
 			await ctl("key", "Enter");
 
-			const reviewList = '.sf-list[data-role="omp.review.text"]';
+			const reviewList = '.sf-list[data-role="zeta.review.text"]';
 			await visible(`${reviewList} .sf-t-info`, node => node.text === "const", "highlighted TypeScript keyword");
 			await ctl("size", "850", "700", "2");
 			const isSecondLine = (node: Element) => node.text?.includes("const answer = 42;") === true;
@@ -230,13 +230,13 @@ test.skipIf(!available && Bun.env.OMP_REQUIRE_TERN !== "1")(
 			await visible(`${reviewList} .sf-item`, node => node.text?.includes(annotationNote) === true, "saved note");
 			await click(
 				await visible(
-					'[data-role="omp.actions"] [data-role="omp.btn"]',
+					'[data-role="zeta.actions"] [data-role="zeta.btn"]',
 					node => node.text === "Paste into prompt",
 					"paste annotations action",
 				),
 			);
 			await visible(
-				'.sf-card[data-role="omp.composer.chip"]',
+				'.sf-card[data-role="zeta.composer.chip"]',
 				node => node.text?.includes("Feedback on") === true,
 				"annotation feedback pasted into the composer",
 			);
@@ -316,7 +316,7 @@ test.skipIf(!available && Bun.env.OMP_REQUIRE_TERN !== "1")(
 					await visible(".sf-picker .pk-row.sel", isEarlierTurn, `${context}: earlier turn highlighted`, viewport);
 					await pressVisible('.sf-picker .pk-btn[title^="Blocks"]', () => true, `${context}: Blocks action`);
 
-					const preview = '.sf-section[data-role="omp.picker.block.focused"]';
+					const preview = '.sf-section[data-role="zeta.picker.block.focused"]';
 					if (mode === "desktop")
 						await visible(
 							preview,
@@ -354,7 +354,7 @@ test.skipIf(!available && Bun.env.OMP_REQUIRE_TERN !== "1")(
 							`${context}: click the second-block side preview`,
 						);
 					const source = await visible(
-						'.sf-list[data-role="omp.review.text"]',
+						'.sf-list[data-role="zeta.review.text"]',
 						node => node.text?.includes("sessionBlockTwo") === true,
 						`${context}: annotation contains the second snippet`,
 						viewport,

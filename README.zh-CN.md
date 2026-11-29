@@ -61,17 +61,17 @@ bun install -g @linxiraos/pi-coding-agent
 
 ```sh
 # Run without installing
-nix run github:can1357/oh-my-pi
+nix run github:Linxira-OS/linxira-zeta
 
 # Or install into the active profile (Nix < 2.30: `nix profile install`)
-nix profile add github:can1357/oh-my-pi
+nix profile add github:Linxira-OS/linxira-zeta
 ```
 
 Flake 使用者可以使用 `packages.<system>.zeta`、`overlays.default`、`nixosModules.default` 或 `homeManagerModules.default`。Home Manager 配置可以安装 OMP 并以声明式方式管理其设置：
 
 ```nix
 {
-  inputs.zeta.url = "github:can1357/oh-my-pi";
+  inputs.zeta.url = "github:Linxira-OS/linxira-zeta";
 
   # In your Home Manager module:
   imports = [ inputs.zeta.homeManagerModules.default ];
@@ -91,7 +91,7 @@ irm https://omp.sh/install.ps1 | iex
 **固定版本（mise）**
 
 ```sh
-mise use -g github:can1357/oh-my-pi
+mise use -g github:Linxira-OS/linxira-zeta
 ```
 
 macOS · Linux · Windows · bun ≥ 1.4.4
@@ -108,33 +108,33 @@ curl -fsSL https://omp.sh/install | sh -s -- --uninstall
 
 安装脚本当初装了什么，卸载程序就清什么：独立二进制（`~/.local/bin/omp`，或 `$PI_INSTALL_DIR/omp`；Windows 上是 `%LOCALAPPDATA%\omp\omp.exe`，以及安装程序加进用户 `PATH` 的条目），或者 bun 全局包。npm 全局安装的 `@linxiraos/pi-coding-agent` 也会一并移除。Homebrew 安装的，卸载程序会打印 `brew uninstall omp`，由你自己执行。
 
-omp 的状态都放在 `~/.zeta`（如果设置了 `$HOME/$PI_CONFIG_DIR`，就是那个目录；如果运行过 `omp config init-xdg`，还会用到 `$XDG_*_HOME/omp`）：会话、设置、凭据、缓存，还有 omp 创建的 git worktree。这些状态默认保留，只有你在提示里确认，才会删除；提示只在交互式运行时出现（PowerShell，或 `sh install.sh --uninstall`）。`curl … | sh` 这类运行从不弹提示，因此不会自行删掉状态。想卸载时把状态一并删掉、又不想被问，就加上 `--purge`（PowerShell：`-Purge`）。你自己添加的 shell 补全文件和 `PATH` 条目会原样保留。
+zetacode 的状态都放在 `~/.zeta`（如果设置了 `$HOME/$PI_CONFIG_DIR`，就是那个目录；如果运行过 `zetacode config init-xdg`，还会用到 `$XDG_*_HOME/omp`）：会话、设置、凭据、缓存，还有 zetacode 创建的 git worktree。这些状态默认保留，只有你在提示里确认，才会删除；提示只在交互式运行时出现（PowerShell，或 `sh install.sh --uninstall`）。`curl … | sh` 这类运行从不弹提示，因此不会自行删掉状态。想卸载时把状态一并删掉、又不想被问，就加上 `--purge`（PowerShell：`-Purge`）。你自己添加的 shell 补全文件和 `PATH` 条目会原样保留。
 
 ### Shell 补全
 
-`omp` 会根据实时的命令/参数元数据，为 **bash**、**zsh** 和 **fish** 生成自己的补全脚本，因此永远不会与实际 CLI 脱节。子命令、参数和枚举值是静态补全的；模型名（`--model`、`--smol`、`--slow`、`--plan`）会根据内置模型目录解析，`--resume` 则根据磁盘上的会话解析。
+`zetacode` 会根据实时的命令/参数元数据，为 **bash**、**zsh** 和 **fish** 生成自己的补全脚本，因此永远不会与实际 CLI 脱节。子命令、参数和枚举值是静态补全的；模型名（`--model`、`--smol`、`--slow`、`--plan`）会根据内置模型目录解析，`--resume` 则根据磁盘上的会话解析。
 
 ```sh
 # zsh — add to ~/.zshrc (or write the output into a file on your $fpath)
-eval "$(omp completions zsh)"
+eval "$(zetacode completions zsh)"
 
 # bash — add to ~/.bashrc
-eval "$(omp completions bash)"
+eval "$(zetacode completions bash)"
 
 # fish
-omp completions fish > ~/.config/fish/completions/omp.fish
+zetacode completions fish > ~/.config/fish/completions/omp.fish
 ```
 
 ## 每个工具，都 _调校到极致_。
 
-编辑一次成功。读取时给出文件摘要，而不是把整个文件倒出来。搜索即时返回。无论选哪个模型，omp 都能让它把事做好。
+编辑一次成功。读取时给出文件摘要，而不是把整个文件倒出来。搜索即时返回。无论选哪个模型，zetacode 都能让它把事做好。
 
-| 模型             | 指标         | 说明                                                 |
-| ---------------- | ------------ | ---------------------------------------------------- |
-| Grok Code Fast 1 | 6.7% → 68.3% | 编辑格式不再拖垮模型的那一刻，成功率提升十倍。       |
+| 模型             | 指标         | 说明                                                       |
+| ---------------- | ------------ | ---------------------------------------------------------- |
+| Grok Code Fast 1 | 6.7% → 68.3% | 编辑格式不再拖垮模型的那一刻，成功率提升十倍。             |
 | Gemini 3 Flash   | +5 pp        | 优于 str_replace——超过了 Google 自己在该格式上的最佳成绩。 |
-| Grok 4 Fast      | −61% tokens  | 不再因错误 diff 反复重试，输出量大幅下降。           |
-| MiniMax          | 2.1×         | 通过率翻倍有余。同样的权重，同样的提示词。           |
+| Grok 4 Fast      | −61% tokens  | 不再因错误 diff 反复重试，输出量大幅下降。                 |
+| MiniMax          | 2.1×         | 通过率翻倍有余。同样的权重，同样的提示词。                 |
 
 - `read`：摘要片段 · 合理的默认值 · 选择器命中率
 - `grep`：快到没有对手
@@ -145,19 +145,19 @@ omp completions fish > ~/.config/fish/completions/omp.fish
 
 ## 你 _喜爱_ 的 Pi，如今**全副武装**。
 
-omp 最初基于 [Mario Zechner](https://github.com/mariozechner) 出色的 [Pi](https://github.com/badlogic/pi-mono) 构建，补齐了你所缺少的一切。
+zetacode 最初基于 [Mario Zechner](https://github.com/mariozechner) 出色的 [Pi](https://github.com/badlogic/pi-mono) 构建，补齐了你所缺少的一切。
 
 ### 01 · 可调用工具的代码执行
 
 大多数智能体框架给智能体一个 Python 沙箱就算完事。我们运行持久化的 Python 和 Bun worker，而且两个内核都能通过本地回环桥接回调智能体自己的工具——read、search、task。智能体可以在 Python 里用 tool.read 加载 CSV，再用 JavaScript 绘图，全程不离开同一个单元格。
 
-![omp TUI 运行 Python 代码并渲染图表。](assets/python.webp)
+![zetacode TUI 运行 Python 代码并渲染图表。](assets/python.webp)
 
 ### 02 · 每次写入都接入 LSP
 
 要求重命名，得到的就是真正的重命名。调用会走 workspace/willRenameFiles，因此在文件移动之前，重导出、barrel 文件和带别名的导入都会先被更新。IDE 知道的一切，智能体都知道。
 
-![启用了 TypeScript 和 Biome 语言服务器的 omp TUI。](assets/lspv.webp)
+![启用了 TypeScript 和 Biome 语言服务器的 zetacode TUI。](assets/lspv.webp)
 
 _[阅读 LSP 配置文档](docs/lsp-config.md)_
 
@@ -165,7 +165,7 @@ _[阅读 LSP 配置文档](docs/lsp-config.md)_
 
 C 程序段错误：智能体挂上 lldb，单步到出错的指针，读取栈帧。Go 服务卡死：挂上 dlv，逐个查看 goroutine。Python 进程卡住：debugpy、暂停、检查、求值。而大多数智能体还在到处加 print 调试。
 
-![omp TUI：针对 /tmp/omp-native/demo 原生二进制的实时 lldb-dap 会话。Adapter=lldb-dap，Status=stopped，Frame=xorshift32，指令指针 0x10000055C，位置 demo.c:6:10。调试作用域和变量卡片显示局部变量（x = 57351），智能体验证了计算：x 从 7 变为 57351（= 7 ^ (7<<13)）。](https://omp.sh/clips/dap-poster.webp)
+![zetacode TUI：针对 /tmp/omp-native/demo 原生二进制的实时 lldb-dap 会话。Adapter=lldb-dap，Status=stopped，Frame=xorshift32，指令指针 0x10000055C，位置 demo.c:6:10。调试作用域和变量卡片显示局部变量（x = 57351），智能体验证了计算：x 从 7 变为 57351（= 7 ^ (7<<13)）。](https://omp.sh/clips/dap-poster.webp)
 
 _[观看录屏 ↗](https://omp.sh/clips/dap.mp4)_
 
@@ -173,7 +173,7 @@ _[观看录屏 ↗](https://omp.sh/clips/dap.mp4)_
 
 规则平时处于休眠状态，直到模型开始跑偏。一旦正则匹配，就在 token 输出到一半时中止流，把规则作为系统提醒注入，并从同一位置重试。你获得了纠偏能力，却不用每一轮都为规则付出上下文开销。注入内容在上下文压缩后依然保留，修正会持续生效。
 
-![omp TUI：智能体读取 src.rs，正要写下 Box::leak 时请求被中止（红色 `Error: Request was aborted`），琥珀色的 `⚠ Injecting rule: box-leak` 卡片注入规则内容 `Don't reach for Box::leak in production code paths`，随后智能体纠偏，提出改用 `Arc<str>` 并请用户确认。](https://omp.sh/clips/ttsr-poster.webp)
+![zetacode TUI：智能体读取 src.rs，正要写下 Box::leak 时请求被中止（红色 `Error: Request was aborted`），琥珀色的 `⚠ Injecting rule: box-leak` 卡片注入规则内容 `Don't reach for Box::leak in production code paths`，随后智能体纠偏，提出改用 `Arc<str>` 并请用户确认。](https://omp.sh/clips/ttsr-poster.webp)
 
 _[观看录屏 ↗](https://omp.sh/clips/ttsr.mp4)_
 
@@ -181,7 +181,7 @@ _[观看录屏 ↗](https://omp.sh/clips/ttsr.mp4)_
 
 把任务拆给多个 worker，拿回带类型的结果。task 会把任务分发到相互隔离的 worktree，每个 worker 拥有自己的工具集，最终产出一个经过 schema 校验的对象，供父智能体直接读取。无需解析大段文字，并行的子智能体之间不会产生合并冲突，也不会留下没人管的修改。
 
-![omp TUI：`task` 派生出两个子智能体 `ComponentsExports` 和 `RoutesExports`，约束块要求两者之间通过 IRC 私信协作，每个子智能体的状态卡片显示成本与耗时，最后的 Findings 部分列出两边的导出，并如实附上一条关于单向握手的“IRC coordination note”。](https://omp.sh/clips/irc-poster.webp)
+![zetacode TUI：`task` 派生出两个子智能体 `ComponentsExports` 和 `RoutesExports`，约束块要求两者之间通过 IRC 私信协作，每个子智能体的状态卡片显示成本与耗时，最后的 Findings 部分列出两边的导出，并如实附上一条关于单向握手的“IRC coordination note”。](https://omp.sh/clips/irc-poster.webp)
 
 _[观看录屏 ↗](https://omp.sh/clips/irc.mp4)_
 
@@ -191,15 +191,15 @@ _[观看录屏 ↗](https://omp.sh/clips/irc.mp4)_
 
 给 “advisor” 角色配一个审阅模型，它会读取主智能体的每一轮操作，并在行内插入注释——一句提醒、一个顾虑，或一个硬性阻断。它拥有独立的上下文和模型，因此能发现执行者匆忙略过的问题。主智能体看到注释后会纠偏，或者告诉你为什么不这么做。
 
-![omp TUI：/advisor status 显示 advisor 运行在 openai-codex/gpt-5.5 上；主智能体把 catch 范围缩小到 ENOENT 而不是吞掉所有错误后，一张琥珀色的 “Advisor 1 note (concern)” 卡片提醒该修复已不符合用户字面上的验收标准。](https://omp.sh/clips/advisor-poster.webp)
+![zetacode TUI：/advisor status 显示 advisor 运行在 openai-codex/gpt-5.5 上；主智能体把 catch 范围缩小到 ENOENT 而不是吞掉所有错误后，一张琥珀色的 “Advisor 1 note (concern)” 卡片提醒该修复已不符合用户字面上的验收标准。](https://omp.sh/clips/advisor-poster.webp)
 
 _[观看录屏 ↗](https://omp.sh/clips/advisor.mp4)_
 
 ### 07 · 把链接发给别人，他们就进来了。
 
-/collab 会把你的实时会话放到中继服务器上，并返回一个链接和二维码。队友可以在另一个终端用 omp join 加入，或者直接在浏览器中打开。以读写方式共享即可结对使用同一个智能体；/collab view 则生成只读链接，任何人都能观看但无法操控。数据帧在客户端加密，中继服务器永远拿不到你的密钥。
+/collab 会把你的实时会话放到中继服务器上，并返回一个链接和二维码。队友可以在另一个终端用 zetacode join 加入，或者直接在浏览器中打开。以读写方式共享即可结对使用同一个智能体；/collab view 则生成只读链接，任何人都能观看但无法操控。数据帧在客户端加密，中继服务器永远拿不到你的密钥。
 
-![omp TUI：/collab view 打印 “Collab session started!”，附带 omp join 命令、my.zeta.sh 浏览器链接、提示 “Anyone with this link can watch the session but cannot prompt the agent”，以及一个可扫描的大二维码。](https://omp.sh/clips/collab-poster.webp)
+![zetacode TUI：/collab view 打印 “Collab session started!”，附带 zetacode join 命令、my.zeta.sh 浏览器链接、提示 “Anyone with this link can watch the session but cannot prompt the agent”，以及一个可扫描的大二维码。](https://omp.sh/clips/collab-poster.webp)
 
 _[观看录屏 ↗](https://omp.sh/clips/collab.mp4)_
 
@@ -207,13 +207,13 @@ _[观看录屏 ↗](https://omp.sh/clips/collab.mp4)_
 
 web_search 串联了二十五个按优先级排列的搜索提供商，并把找到的 URL 直接交给 read。arXiv PDF、GitHub 页面、Stack Overflow 帖子都会以结构化 Markdown 返回，锚点完整保留——与处理本地文件使用同一套工具。引用、跟进、摘录，永远不会丢失出处。
 
-![omp TUI：web_search 针对推理时计算扩展返回 10 个按排名排列的 Perplexity 来源，智能体挑选了一篇 arXiv 论文，调用 read https://arxiv.org/pdf/2604.10739v1，并用真实数据总结论文的核心结论。](https://omp.sh/clips/web-poster.webp)
+![zetacode TUI：web_search 针对推理时计算扩展返回 10 个按排名排列的 Perplexity 来源，智能体挑选了一篇 arXiv 论文，调用 read https://arxiv.org/pdf/2604.10739v1，并用真实数据总结论文的核心结论。](https://omp.sh/clips/web-poster.webp)
 
 _[观看录屏 ↗](https://omp.sh/clips/web.mp4)_
 
 ### 09 · 毫不妥协的原生实现，Windows 上也一样。
 
-其他智能体会调用外部的 rg、grep、find 和 bash。很多机器上根本没有这些程序；即便有，每次调用也要付出一次 fork-exec 的往返开销。omp 把真正的实现直接链接进进程：ripgrep、glob、find 全部在进程内运行。bash 是我们自己的 bash 5.3 引擎——会话可跨调用保持，58 个命令行工具（ls、sed、sort、xargs，甚至 jq）被移植进 builtins crate 并在进程内运行，零 fork/exec。同一个 omp 二进制可运行于 macOS、Linux 和 Windows——无需 WSL 桥接。
+其他智能体会调用外部的 rg、grep、find 和 bash。很多机器上根本没有这些程序；即便有，每次调用也要付出一次 fork-exec 的往返开销。zetacode 把真正的实现直接链接进进程：ripgrep、glob、find 全部在进程内运行。bash 是我们自己的 bash 5.3 引擎——会话可跨调用保持，58 个命令行工具（ls、sed、sort、xargs，甚至 jq）被移植进 builtins crate 并在进程内运行，零 fork/exec。同一个 zetacode 二进制可运行于 macOS、Linux 和 Windows——无需 WSL 桥接。
 
 ### 10 · 带优先级和结论的代码评审
 
@@ -239,11 +239,11 @@ _[观看录屏 ↗](https://omp.sh/clips/web.mp4)_
 
 ### 15 · 直接用你仓库里现成的配置
 
-你们团队已经提交到仓库里的项目文件，omp 都会按原本的格式直接读取——`AGENTS.md`、`CLAUDE.md`、`.claude/` 下的技能、命令和 MCP 服务器、Codex 的 `.codex/config.toml` 和技能、OpenCode 的 `opencode.json`，以及 `.agents/`。主目录仍然是你自己的：omp 绝不读取其他工具的 `~/` 配置；如果你以前开过这个选项，omp 会弹一次提示，问你要不要把这些配置复制或软链接到 `~/.zeta/agent`。
+你们团队已经提交到仓库里的项目文件，zetacode 都会按原本的格式直接读取——`AGENTS.md`、`CLAUDE.md`、`.claude/` 下的技能、命令和 MCP 服务器、Codex 的 `.codex/config.toml` 和技能、OpenCode 的 `opencode.json`，以及 `.agents/`。主目录仍然是你自己的：zetacode 绝不读取其他工具的 `~/` 配置；如果你以前开过这个选项，zetacode 会弹一次提示，问你要不要把这些配置复制或软链接到 `~/.zeta/agent`。
 
-### 16 · omp commit：原子拆分，校验过的提交信息
+### 16 · zetacode commit：原子拆分，校验过的提交信息
 
-omp 通过 git_overview、git_file_diff 和 git_hunk 读取工作区，然后把不相关的修改拆分成原子提交，并按依赖关系排序。存在循环依赖时会在写入任何内容前拒绝。源代码文件的权重高于测试、文档和配置，因此首个提交就是最重要的那个。锁文件完全不参与分析。
+zetacode 通过 git_overview、git_file_diff 和 git_hunk 读取工作区，然后把不相关的修改拆分成原子提交，并按依赖关系排序。存在循环依赖时会在写入任何内容前拒绝。源代码文件的权重高于测试、文档和配置，因此首个提交就是最重要的那个。锁文件完全不参与分析。
 
 ### 17 · 读 PR。_遍历技能。_ 从子智能体中提取 JSON。
 
@@ -253,7 +253,7 @@ omp 通过 git_overview、git_file_diff 和 git_hunk 读取工作区，然后把
 
 每个合并冲突都对应一个 URL。智能体向 `conflict://N` 写入 `@theirs`、`@ours` 或 `@base`，冲突就干净利落地解决了。批量处理用 `conflict://*`。
 
-![omp TUI：✓ Read src/session.ts（⚠ 1 个冲突），然后 ✓ Write conflict://1 · 1 行，内容为 @theirs，最后确认 “Resolved.”](https://omp.sh/clips/conflict-poster.webp)
+![zetacode TUI：✓ Read src/session.ts（⚠ 1 个冲突），然后 ✓ Write conflict://1 · 1 行，内容为 @theirs，最后确认 “Resolved.”](https://omp.sh/clips/conflict-poster.webp)
 
 _[观看录屏 ↗](https://omp.sh/clips/conflict.mp4)_
 
@@ -261,7 +261,7 @@ _[观看录屏 ↗](https://omp.sh/clips/conflict.mp4)_
 
 `ast_edit` 会返回一张带替换数量的 _（proposed）_ 卡片，修改处于暂存状态。智能体运行 `resolve "<reason>"`；TUI 将其变为 **Accept** 卡片，随后才真正写入磁盘——原子操作，要么全部成功，要么全部不做。
 
-![omp TUI：✓ AST Edit: console.log($X)（proposed）3 处替换 · 1 个文件，然后 ✓ Accept: 1 个文件中 3 处替换（AST Edit），接着是 “Applied 3 replacements in src/auth.ts.”](https://omp.sh/clips/codemod-poster.webp)
+![zetacode TUI：✓ AST Edit: console.log($X)（proposed）3 处替换 · 1 个文件，然后 ✓ Accept: 1 个文件中 3 处替换（AST Edit），接着是 “Applied 3 replacements in src/auth.ts.”](https://omp.sh/clips/codemod-poster.webp)
 
 _[观看录屏 ↗](https://omp.sh/clips/codemod.mp4)_
 
@@ -388,7 +388,7 @@ providers:
            maxTokens: 32000
 ```
 
-运行 `omp models spark` 确认能发现该提供商的模型。然后运行 `omp setup` 并在选择默认模型的步骤中选中它，或在会话中打开 `/model` 将其分配给 `default` 角色。
+运行 `zetacode models spark` 确认能发现该提供商的模型。然后运行 `zetacode setup` 并在选择默认模型的步骤中选中它，或在会话中打开 `/model` 将其分配给 `default` 角色。
 
 如果不想通过选择器，也可以直接在 `~/.zeta/agent/config.yml` 中预先配置默认模型：
 
@@ -414,34 +414,34 @@ modelRoles:
 
 二十五个后端。固定使用其中之一，或让 `auto` 按顺序依次尝试。
 
-| 提供商       | 认证方式                                  |
-| ------------ | ----------------------------------------- |
-| `auto`       | 按顺序依次尝试                            |
-| `perplexity` | `PERPLEXITY_API_KEY`（可匿名回退）        |
-| `gemini`     | oauth                                     |
-| `anthropic`  | oauth                                     |
-| `codex`      | oauth                                     |
-| `xai`        | oauth 或 `XAI_API_KEY`                    |
-| `zai`        | `ZAI_API_KEY`                             |
-| `exa`        | `EXA_API_KEY`（或 mcp）                   |
-| `tinyfish`   | `TINYFISH_API_KEY`                        |
-| `keenable`   | `KEENABLE_API_KEY`（可无密钥回退）        |
-| `sofya`      | `SOFYA_API_KEY`                           |
-| `jina`       | `JINA_API_KEY`                            |
-| `kagi`       | `KAGI_API_KEY`                            |
-| `tavily`     | `TAVILY_API_KEY`                          |
-| `firecrawl`  | `FIRECRAWL_API_KEY`（可无密钥回退）       |
-| `brave`      | `BRAVE_API_KEY`                           |
-| `kimi`       | `/login kimi-code` 或搜索密钥             |
-| `parallel`   | `PARALLEL_API_KEY`                        |
-| `synthetic`  | `SYNTHETIC_API_KEY`                       |
-| `searxng`    | 自托管                                    |
-| `duckduckgo` | 无需密钥                                  |
-| `startpage`  | 无需密钥                                  |
-| `google`     | 无需密钥（浏览器）                        |
-| `ecosia`     | 无需密钥（浏览器）                        |
-| `mojeek`     | 无需密钥（浏览器）                        |
-| `public`     | 无需密钥（整合以上所有）                  |
+| 提供商       | 认证方式                            |
+| ------------ | ----------------------------------- |
+| `auto`       | 按顺序依次尝试                      |
+| `perplexity` | `PERPLEXITY_API_KEY`（可匿名回退）  |
+| `gemini`     | oauth                               |
+| `anthropic`  | oauth                               |
+| `codex`      | oauth                               |
+| `xai`        | oauth 或 `XAI_API_KEY`              |
+| `zai`        | `ZAI_API_KEY`                       |
+| `exa`        | `EXA_API_KEY`（或 mcp）             |
+| `tinyfish`   | `TINYFISH_API_KEY`                  |
+| `keenable`   | `KEENABLE_API_KEY`（可无密钥回退）  |
+| `sofya`      | `SOFYA_API_KEY`                     |
+| `jina`       | `JINA_API_KEY`                      |
+| `kagi`       | `KAGI_API_KEY`                      |
+| `tavily`     | `TAVILY_API_KEY`                    |
+| `firecrawl`  | `FIRECRAWL_API_KEY`（可无密钥回退） |
+| `brave`      | `BRAVE_API_KEY`                     |
+| `kimi`       | `/login kimi-code` 或搜索密钥       |
+| `parallel`   | `PARALLEL_API_KEY`                  |
+| `synthetic`  | `SYNTHETIC_API_KEY`                 |
+| `searxng`    | 自托管                              |
+| `duckduckgo` | 无需密钥                            |
+| `startpage`  | 无需密钥                            |
+| `google`     | 无需密钥（浏览器）                  |
+| `ecosia`     | 无需密钥（浏览器）                  |
+| `mojeek`     | 无需密钥（浏览器）                  |
+| `public`     | 无需密钥（整合以上所有）            |
 
 Exa 也可以通过 `/login exa` 存储 API 密钥；显式选择无密钥模式时使用公共 MCP 回退。
 
@@ -476,46 +476,46 @@ Exa 也可以通过 `/login exa` 存储 API 密钥；显式选择无密钥模式
 
 按 crate 统计（仅代码行）：
 
-| Crate      | 功能                                                                         | ~代码行 |
-| ---------- | ---------------------------------------------------------------------------- | ------: |
-| omp-shell   | 内嵌 bash 引擎 · 持久会话 · 进程内 coreutils 调度 · 输出精简器               |  38,000 |
-| omp-natives | N-API 接口层——下表中的所有模块                                               |  25,000 |
-| omp-xfs  | 并行遍历器 · 目录列表缓存 · glob · 为 natives 和 shell 的 rg/grep/fd 提供正则搜索 | 11,400 |
-| omp-iso     | 工作区隔离 · apfs · btrfs · zfs · reflink · overlayfs · projfs · rcopy        |   3,300 |
-| omp-ast     | tree-sitter + ast-grep 匹配、代码块解析、结构化摘要                          |   2,900 |
-| omp-voice   | 音频采集/播放 · Opus · 实时 WebRTC                                           |   1,000 |
+| Crate       | 功能                                                                              | ~代码行 |
+| ----------- | --------------------------------------------------------------------------------- | ------: |
+| omp-shell   | 内嵌 bash 引擎 · 持久会话 · 进程内 coreutils 调度 · 输出精简器                    |  38,000 |
+| omp-natives | N-API 接口层——下表中的所有模块                                                    |  25,000 |
+| omp-xfs     | 并行遍历器 · 目录列表缓存 · glob · 为 natives 和 shell 的 rg/grep/fd 提供正则搜索 |  11,400 |
+| omp-iso     | 工作区隔离 · apfs · btrfs · zfs · reflink · overlayfs · projfs · rcopy            |   3,300 |
+| omp-ast     | tree-sitter + ast-grep 匹配、代码块解析、结构化摘要                               |   2,900 |
+| omp-voice   | 音频采集/播放 · Opus · 实时 WebRTC                                                |   1,000 |
 
 `omp-natives` 内部的模块明细（省略胶水代码和测试）：
 
-| 模块          | 功能                                                                  | 基于                                      | ~代码行 |
-| ------------- | --------------------------------------------------------------------- | ----------------------------------------- | ------: |
-| desktop       | 为 `computer` 提供窗口/显示器枚举 · 截图 · 原生输入 · AX 树           | xcap · enigo · OS AX FFI                  |  10,600 |
-| grep          | 正则搜索 · 并行/串行 · glob 与类型过滤 · 模糊查找                     | grep-regex · grep-searcher                |   3,280 |
-| text          | ANSI 感知的宽度计算 · 截断 · 按列切片 · 保留 SGR 的换行               | unicode-width · segmentation              |   2,070 |
-| snapcompact   | 用于上下文压缩的位图帧光栅化 + PNG 编码                               | image · png                               |   1,760 |
-| keys          | Kitty 键盘协议，带 xterm 回退 · PHF 完美哈希查找                      | phf                                       |   1,740 |
-| ast           | ast-grep 模式匹配与结构化重写                                         | ast-grep-core                             |   1,510 |
-| diff          | 为工具和预览提供结构化文件 diff                                       | 自研                                      |   1,030 |
-| pty           | 为 sudo · ssh 交互式提示分配原生 PTY                                  | in-tree                                   |     630 |
-| crash_handler | 原生崩溃捕获与上报                                                    | 自研                                      |     610 |
-| highlight     | 语法高亮 · 11 种语义类别 · 30+ 个别名                                 | syntect                                   |     550 |
-| appearance    | Mode 2031 + 通过 CoreFoundation FFI 实现 macOS 原生深色/浅色检测      | core-foundation                           |     450 |
-| task          | 在 libuv 线程池上执行阻塞任务 · 取消 · 超时 · 性能分析                | tokio · napi                              |     440 |
-| glob          | 基于 glob 的发现 · 类型过滤 · 按 mtime 排序 · 遵循 gitignore          | ignore · globset                          |     430 |
-| fd            | 用于替代 find 工具的文件系统遍历器                                    | ignore                                    |     385 |
-| clipboard     | 系统剪贴板的文本复制与图片读取 · 无需 xclip/pbcopy                    | arboard                                   |     370 |
-| workspace     | 一次遍历完成 gitignore 处理和 AGENTS.md 发现的工作区遍历器            | ignore                                    |     275 |
-| power         | 用于阻止空闲/系统/显示器休眠的 macOS 电源断言 API                     | IOKit FFI                                 |     270 |
-| prof          | 环形缓冲区性能分析器，输出折叠栈和 SVG 火焰图                         | inferno                                   |     240 |
-| file_lock     | 跨进程建议性文件锁                                                    | 自研                                      |     210 |
-| ps            | 跨平台进程树终止与子孙进程列举                                        | libc · libproc · CreateToolhelp32Snapshot |     195 |
-| tokens        | O200k / Cl100k BPE token 计数 · 两张表均已内嵌                        | tiktoken-rs                               |      70 |
-| html          | HTML 转 Markdown，可选内容清理                                        | html-to-markdown-rs                       |      60 |
-| sixel         | 终端图像渲染 · 解码 PNG · JPEG · WebP · GIF · 缩放 · SIXEL 编码       | icy_sixel · image                         |      55 |
+| 模块          | 功能                                                             | 基于                                      | ~代码行 |
+| ------------- | ---------------------------------------------------------------- | ----------------------------------------- | ------: |
+| desktop       | 为 `computer` 提供窗口/显示器枚举 · 截图 · 原生输入 · AX 树      | xcap · enigo · OS AX FFI                  |  10,600 |
+| grep          | 正则搜索 · 并行/串行 · glob 与类型过滤 · 模糊查找                | grep-regex · grep-searcher                |   3,280 |
+| text          | ANSI 感知的宽度计算 · 截断 · 按列切片 · 保留 SGR 的换行          | unicode-width · segmentation              |   2,070 |
+| snapcompact   | 用于上下文压缩的位图帧光栅化 + PNG 编码                          | image · png                               |   1,760 |
+| keys          | Kitty 键盘协议，带 xterm 回退 · PHF 完美哈希查找                 | phf                                       |   1,740 |
+| ast           | ast-grep 模式匹配与结构化重写                                    | ast-grep-core                             |   1,510 |
+| diff          | 为工具和预览提供结构化文件 diff                                  | 自研                                      |   1,030 |
+| pty           | 为 sudo · ssh 交互式提示分配原生 PTY                             | in-tree                                   |     630 |
+| crash_handler | 原生崩溃捕获与上报                                               | 自研                                      |     610 |
+| highlight     | 语法高亮 · 11 种语义类别 · 30+ 个别名                            | syntect                                   |     550 |
+| appearance    | Mode 2031 + 通过 CoreFoundation FFI 实现 macOS 原生深色/浅色检测 | core-foundation                           |     450 |
+| task          | 在 libuv 线程池上执行阻塞任务 · 取消 · 超时 · 性能分析           | tokio · napi                              |     440 |
+| glob          | 基于 glob 的发现 · 类型过滤 · 按 mtime 排序 · 遵循 gitignore     | ignore · globset                          |     430 |
+| fd            | 用于替代 find 工具的文件系统遍历器                               | ignore                                    |     385 |
+| clipboard     | 系统剪贴板的文本复制与图片读取 · 无需 xclip/pbcopy               | arboard                                   |     370 |
+| workspace     | 一次遍历完成 gitignore 处理和 AGENTS.md 发现的工作区遍历器       | ignore                                    |     275 |
+| power         | 用于阻止空闲/系统/显示器休眠的 macOS 电源断言 API                | IOKit FFI                                 |     270 |
+| prof          | 环形缓冲区性能分析器，输出折叠栈和 SVG 火焰图                    | inferno                                   |     240 |
+| file_lock     | 跨进程建议性文件锁                                               | 自研                                      |     210 |
+| ps            | 跨平台进程树终止与子孙进程列举                                   | libc · libproc · CreateToolhelp32Snapshot |     195 |
+| tokens        | O200k / Cl100k BPE token 计数 · 两张表均已内嵌                   | tiktoken-rs                               |      70 |
+| html          | HTML 转 Markdown，可选内容清理                                   | html-to-markdown-rs                       |      60 |
+| sixel         | 终端图像渲染 · 解码 PNG · JPEG · WebP · GIF · 缩放 · SIXEL 编码  | icy_sixel · image                         |      55 |
 
 ## 四种入口：_交互式_、_单次执行_、RPC 和 ACP。
 
-同一个引擎，四种封装。`omp` 运行 TUI。`omp -p` 回答单个提示后退出。Node SDK 把会话嵌入你的进程。`omp --mode rpc` 和 `omp acp` 通过 stdio 把控制权交给另一个程序。
+同一个引擎，四种封装。`zetacode` 运行 TUI。`zetacode -p` 回答单个提示后退出。Node SDK 把会话嵌入你的进程。`zetacode --mode rpc` 和 `zetacode acp` 通过 stdio 把控制权交给另一个程序。
 
 ### 交互式——拿不准时，智能体会问你
 
@@ -523,7 +523,7 @@ TUI 是默认界面。工具调用渲染为卡片，编辑在写入磁盘前可�
 
 同样的表单也会以 elicitation 的形式通过 ACP 呈现，编辑器无需自己编写对话框。
 
-![omp TUI 显示 ask 表单中的一个多选字段。](assets/ask.webp)
+![zetacode TUI 显示 ask 表单中的一个多选字段。](assets/ask.webp)
 
 ### SDK——嵌入 Node
 
@@ -548,12 +548,12 @@ await session.prompt("list .ts files");
 
 ### RPC——通过 stdio 驱动
 
-`omp --mode rpc`
+`zetacode --mode rpc`
 
 适用于非 Node 的嵌入方，或需要进程隔离的场景。输入 NDJSON 命令，输出响应帧和事件帧；每个提示以各自的 `prompt_result` 结束。`--mode rpc-ui` 会额外以 `extension_ui_request` 帧的形式发送工具卡片、选择器和对话框，宿主必须应答；`--no-ui` 则连扩展对话框也不会发送，适用于没有 UI 的宿主。
 
 ```
-$ omp --mode rpc --no-session
+$ zetacode --mode rpc --no-session
 > {"id":"r1","type":"prompt","message":"list .ts files"}
 < {"id":"r1","type":"response", ...}
 > {"id":"r2","type":"set_model","provider":"anthropic","modelId":"sonnet-4.5"}
@@ -562,16 +562,16 @@ $ omp --mode rpc --no-session
 
 ### ACP——与编辑器对话
 
-`omp acp`
+`zetacode acp`
 
 基于 JSON-RPC 的 [Agent Client Protocol](https://github.com/zed-industries/agent-client-protocol)。当编辑器声明了相应能力时，工具 I/O 会经由编辑器路由，写入操作需通过 `session/request_permission` 授权。
 
-| omp 工具     | ACP 路由                            |
-| ------------ | ----------------------------------- |
-| `bash`       | `terminal/create + terminal/output` |
-| `read`       | `fs/read_text_file`                 |
-| `write`      | `fs/write_text_file`                |
-| `edit, bash` | `session/request_permission`        |
+| zetacode 工具 | ACP 路由                            |
+| ------------- | ----------------------------------- |
+| `bash`        | `terminal/create + terminal/output` |
+| `read`        | `fs/read_text_file`                 |
+| `write`       | `fs/write_text_file`                |
+| `edit, bash`  | `session/request_permission`        |
 
 完整参考：[omp.sh/docs/sdk](https://omp.sh/docs/sdk)。
 
@@ -579,7 +579,7 @@ $ omp --mode rpc --no-session
 
 前往 **[omp.sh](https://omp.sh)** 获取。
 
-omp 派生自 [Mario Zechner](https://github.com/mariozechner) 的 [Pi](https://github.com/badlogic/pi-mono)，并被重写为专注编程的智能体：会话、子智能体、斜杠命令、扩展——全部用 TypeScript 编写，全部采用 MIT 许可，全部开源在 [GitHub](https://github.com/can1357/oh-my-pi) 上。你可以通过配置定制它，从外部用钩子接入它，必要时直接阅读源码。
+zetacode 派生自 [Mario Zechner](https://github.com/mariozechner) 的 [Pi](https://github.com/badlogic/pi-mono)，并被重写为专注编程的智能体：会话、子智能体、斜杠命令、扩展——全部用 TypeScript 编写，全部采用 MIT 许可，全部开源在 [GitHub](https://github.com/can1357/oh-my-pi) 上。你可以通过配置定制它，从外部用钩子接入它，必要时直接阅读源码。
 
 ### 基本构件
 
@@ -587,15 +587,15 @@ omp 派生自 [Mario Zechner](https://github.com/mariozechner) 的 [Pi](https://
 
 ### 自动发现
 
-omp 会从 `.claude`、`.codex`、`.opencode`/`opencode.json`、`.agents`，以及单独的 `AGENTS.md`/`CLAUDE.md` 里读取项目级上下文、技能、命令和 MCP 服务器。其他工具放在主目录里的配置，omp 一概不读。
+zetacode 会从 `.claude`、`.codex`、`.opencode`/`opencode.json`、`.agents`，以及单独的 `AGENTS.md`/`CLAUDE.md` 里读取项目级上下文、技能、命令和 MCP 服务器。其他工具放在主目录里的配置，zetacode 一概不读。
 
 ### 可扩展性
 
-让 omp 写出你缺少的那部分，然后执行 `/reload-plugins`。可以只留在本地，也可以放进 `marketplace` 分发，或发布到 npm。
+让 zetacode 写出你缺少的那部分，然后执行 `/reload-plugins`。可以只留在本地，也可以放进 `marketplace` 分发，或发布到 npm。
 
 ## 理念
 
-omp 派生自 [Mario Zechner](https://github.com/mariozechner) 的 [pi-mono](https://github.com/badlogic/pi-mono)，并扩展为功能齐全的编程工作流。
+zetacode 派生自 [Mario Zechner](https://github.com/mariozechner) 的 [pi-mono](https://github.com/badlogic/pi-mono)，并扩展为功能齐全的编程工作流。
 
 核心理念：
 
@@ -605,7 +605,7 @@ omp 派生自 [Mario Zechner](https://github.com/mariozechner) 的 [pi-mono](htt
 
 ### 项目输入与信任
 
-打开一个仓库时，omp 会按设计加载该项目自带的输入：设置、扩展、钩子、工具、命令、技能、规则以及项目级 MCP 配置。若只想在某次运行中排除项目的 `.mcp.json`，可传入 `--config <file>`，指向一个使用嵌套键的 YAML 覆盖文件（扁平写法 `mcp.enableProjectConfig: false` 会被忽略）：
+打开一个仓库时，zetacode 会按设计加载该项目自带的输入：设置、扩展、钩子、工具、命令、技能、规则以及项目级 MCP 配置。若只想在某次运行中排除项目的 `.mcp.json`，可传入 `--config <file>`，指向一个使用嵌套键的 YAML 覆盖文件（扁平写法 `mcp.enableProjectConfig: false` 会被忽略）：
 
 ```yaml
 mcp:
@@ -665,37 +665,37 @@ bun dev -- --version
 
 ## Monorepo 包
 
-| 包                                                                            | 说明                                                       |
-| ----------------------------------------------------------------------------- | ---------------------------------------------------------- |
-| **[@linxiraos/collab-web](packages/collab-web)**                               | 协作实时会话的浏览器访客客户端、模拟宿主和本地中继         |
-| **[@linxiraos/pi-ai](packages/ai)**                                            | 支持流式输出和模型/提供商集成的多提供商 LLM 客户端         |
-| **[@linxiraos/pi-catalog](packages/catalog)**                                  | 模型目录：内置模型数据库、提供商描述符和模型身份识别       |
-| **[@linxiraos/pi-agent-core](packages/agent)**                                 | 支持工具调用和状态管理的智能体运行时                       |
-| **[@linxiraos/pi-coding-agent](packages/coding-agent)**                        | 交互式编程智能体 CLI 和 SDK                                |
-| **[@linxiraos/pi-tui](packages/tui)**                                            | 终端 UI 库：同一组件树，渲染为终端行或原生 TSP             |
-| **[@linxiraos/pi-natives](packages/natives)**                                  | 用于 grep、shell、图像、文本、语法高亮等功能的 N-API 绑定  |
-| **[@linxiraos/zeta-stats](packages/stats)**                                     | AI 使用统计的本地可观测性面板                              |
-| **[@linxiraos/zeta-schema](packages/omptype)**                                     | 兼容 ArkType、带惰性 JIT 编译的 schema 校验库              |
-| **[@linxiraos/pi-utils](packages/utils)**                                      | 共享工具库（日志、流、目录/环境/进程辅助函数）             |
-| **[@linxiraos/pi-wire](packages/wire)**                                        | 协作实时会话共享的协议类型和中继常量                       |
-| **[@linxiraos/pi-mnemopi](packages/mnemopi)**                                  | 面向 omp 智能体的本地 SQLite 记忆引擎                      |
-| **[@linxiraos/zeta-compact](packages/snapcompact)**                             | 位图帧上下文压缩包及 SQuAD 评测套件                        |
-| **[@linxiraos/browser-relay](packages/browser-relay)**                         | 让 Eval 浏览器 API 驱动你现有标签页的 Chrome 扩展          |
+| 包                                                                             | 说明                                                          |
+| ------------------------------------------------------------------------------ | ------------------------------------------------------------- |
+| **[@linxiraos/collab-web](packages/collab-web)**                               | 协作实时会话的浏览器访客客户端、模拟宿主和本地中继            |
+| **[@linxiraos/pi-ai](packages/ai)**                                            | 支持流式输出和模型/提供商集成的多提供商 LLM 客户端            |
+| **[@linxiraos/pi-catalog](packages/catalog)**                                  | 模型目录：内置模型数据库、提供商描述符和模型身份识别          |
+| **[@linxiraos/pi-agent-core](packages/agent)**                                 | 支持工具调用和状态管理的智能体运行时                          |
+| **[@linxiraos/pi-coding-agent](packages/coding-agent)**                        | 交互式编程智能体 CLI 和 SDK                                   |
+| **[@linxiraos/pi-tui](packages/tui)**                                          | 终端 UI 库：同一组件树，渲染为终端行或原生 TSP                |
+| **[@linxiraos/pi-natives](packages/natives)**                                  | 用于 grep、shell、图像、文本、语法高亮等功能的 N-API 绑定     |
+| **[@linxiraos/zeta-stats](packages/stats)**                                    | AI 使用统计的本地可观测性面板                                 |
+| **[@linxiraos/zeta-schema](packages/omptype)**                                 | 兼容 ArkType、带惰性 JIT 编译的 schema 校验库                 |
+| **[@linxiraos/pi-utils](packages/utils)**                                      | 共享工具库（日志、流、目录/环境/进程辅助函数）                |
+| **[@linxiraos/pi-wire](packages/wire)**                                        | 协作实时会话共享的协议类型和中继常量                          |
+| **[@linxiraos/pi-mnemopi](packages/mnemopi)**                                  | 面向 zetacode 智能体的本地 SQLite 记忆引擎                    |
+| **[@linxiraos/zeta-compact](packages/snapcompact)**                            | 位图帧上下文压缩包及 SQuAD 评测套件                           |
+| **[@linxiraos/browser-relay](packages/browser-relay)**                         | 让 Eval 浏览器 API 驱动你现有标签页的 Chrome 扩展             |
 | **[@linxiraos/pi-metaharness](packages/metaharness)**                          | 统一的基准测试运行器、Harbor 运行存储、REST/SSE API、实时面板 |
-| **[@linxiraos/typescript-edit-benchmark](packages/typescript-edit-benchmark)** | 基于 TypeScript 源码变异构建的编辑基准测试套件             |
+| **[@linxiraos/typescript-edit-benchmark](packages/typescript-edit-benchmark)** | 基于 TypeScript 源码变异构建的编辑基准测试套件                |
 
 ### Rust Crate
 
-| Crate                                      | 说明                                                                                     |
-| ------------------------------------------ | ---------------------------------------------------------------------------------------- |
-| **[omp-natives](crates/natives)**        | `@linxiraos/pi-natives` 使用的核心 Rust 原生插件（N-API `cdylib`）；聚合下列各 crate      |
-| **[omp-shell](crates/shell)**            | 内嵌的 bash 5.3 引擎（解析器、虚拟机、进程创建、会话）、PTY 和进程管理                   |
-| **[omp-ast](crates/ast)**                | 基于 tree-sitter 的代码摘要器和 AST 工具（50+ 种语言语法）                               |
-| **[omp-iso](crates/iso)**                | 任务隔离后端解析器：APFS 克隆、btrfs/zfs reflink、overlayfs、projfs、rcopy               |
-| **[omp-voice](crates/voice)**            | 音频采集/播放、Opus 编解码和实时 WebRTC 流式传输基础组件                                 |
-| **[omp-xfs](crates/xfs)**          | 为 natives 和 shell 提供并行的 ignore 感知遍历器、目录列表缓存、glob 和内容搜索          |
-| **[omp-edit](crates/edit)**              | `edit` 工具背后的编辑引擎：基于行锚点的 patch/hashline 模式、流式预览、原子化应用        |
-| **[omp-builtins](crates/builtins)**      | 67 个进程内命令行工具以及进程内建命令（ps、top、pgrep、pkill 等）                        |
+| Crate                               | 说明                                                                                 |
+| ----------------------------------- | ------------------------------------------------------------------------------------ |
+| **[omp-natives](crates/natives)**   | `@linxiraos/pi-natives` 使用的核心 Rust 原生插件（N-API `cdylib`）；聚合下列各 crate |
+| **[omp-shell](crates/shell)**       | 内嵌的 bash 5.3 引擎（解析器、虚拟机、进程创建、会话）、PTY 和进程管理               |
+| **[omp-ast](crates/ast)**           | 基于 tree-sitter 的代码摘要器和 AST 工具（50+ 种语言语法）                           |
+| **[omp-iso](crates/iso)**           | 任务隔离后端解析器：APFS 克隆、btrfs/zfs reflink、overlayfs、projfs、rcopy           |
+| **[omp-voice](crates/voice)**       | 音频采集/播放、Opus 编解码和实时 WebRTC 流式传输基础组件                             |
+| **[omp-xfs](crates/xfs)**           | 为 natives 和 shell 提供并行的 ignore 感知遍历器、目录列表缓存、glob 和内容搜索      |
+| **[omp-edit](crates/edit)**         | `edit` 工具背后的编辑引擎：基于行锚点的 patch/hashline 模式、流式预览、原子化应用    |
+| **[omp-builtins](crates/builtins)** | 67 个进程内命令行工具以及进程内建命令（ps、top、pgrep、pkill 等）                    |
 
 ## 参与贡献
 
@@ -707,7 +707,7 @@ Issue 和 Pull Request 向所有人开放。开放 PR 目前处于**试行**阶�
 
 OMP 基于 [MIT 许可证](LICENSE) 发布。
 
-第三方代码和内置（vendored）的上游代码，包括 `crates/builtins/LICENSE` 中标明的第三方部分，仍遵循各自上游的许可证。每个发布的组件都附带自己的 `THIRD-PARTY-NOTICES.txt`：CLI（`packages/coding-agent`）、原生插件（`packages/natives`）和 robomp（`python/robomp`）。`omp --license` 会打印 CLI 和原生插件的许可声明。
+第三方代码和内置（vendored）的上游代码，包括 `crates/builtins/LICENSE` 中标明的第三方部分，仍遵循各自上游的许可证。每个发布的组件都附带自己的 `THIRD-PARTY-NOTICES.txt`：CLI（`packages/coding-agent`）、原生插件（`packages/natives`）和 robomp（`python/robomp`）。`zetacode --license` 会打印 CLI 和原生插件的许可声明。
 
 © 2025 Mario Zechner  
 © 2025-2026 Can Bölük  

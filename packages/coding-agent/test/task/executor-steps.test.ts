@@ -2,7 +2,7 @@
  * Stepped spawns: the executor sends each step prompt only after the previous
  * one was delivered (a terminal `yield`, or without `yield` the final message),
  * returns the last step's result, reports each earlier step to the spawner, and
- * records progress `omp --restore` reads.
+ * records progress `zetacode --restore` reads.
  */
 import { afterEach, describe, expect, it, vi } from "bun:test";
 import type { AssistantMessage } from "@linxiraos/pi-ai";

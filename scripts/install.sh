@@ -592,7 +592,7 @@ assert_safe_state_root() {
 # Delete omp's state directories with --purge, or when an interactive user
 # confirms; otherwise keep them and say how to delete them. They are the config
 # root ($HOME/$PI_CONFIG_DIR, default ~/.zeta) and any $XDG_*_HOME/omp that
-# `omp config init-xdg` moved state to.
+# `zetacode config init-xdg` moved state to.
 remove_state() {
     set --
     state_root="$HOME/${PI_CONFIG_DIR:-.zeta}"
@@ -666,7 +666,7 @@ uninstall_omp() {
         echo ""
         echo "✓ Uninstalled omp"
     elif [ -z "$brewed" ]; then
-        echo "No omp install found in ${INSTALL_DIR} or in bun's or npm's global packages."
+        echo "No zetacode install found in ${INSTALL_DIR} or in bun's or npm's global packages."
     fi
 
     hash -r 2>/dev/null || true

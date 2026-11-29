@@ -316,7 +316,7 @@ describe("MCPManager on a scripted host", () => {
 	});
 
 	it("refreshes a token the era probe refuses on the first connect", async () => {
-		// The server rotated its token after omp read the old one.
+		// The server rotated its token after zetacode read the old one.
 		host.onResolve = () => fs.writeFileSync(tokenFile, "Bearer token-2");
 		host.resolveFailures.push(unauthorized());
 

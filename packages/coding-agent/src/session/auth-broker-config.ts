@@ -435,8 +435,8 @@ export async function describeAuthBrokerStartupError(error: unknown): Promise<st
 	return (
 		`Auth broker${target} is unreachable (${error.message}). ` +
 		"omp is configured to use this broker for credentials and will not fall back to local credentials automatically.\n" +
-		"Start the broker with `omp auth-broker serve`, or disable it with " +
-		"`omp config reset auth.broker.url` and `omp config reset auth.broker.token` " +
+		"Start the broker with `zetacode auth-broker serve`, or disable it with " +
+		"`zetacode config reset auth.broker.url` and `zetacode config reset auth.broker.token` " +
 		"(or unset ZETA_AUTH_BROKER_URL / ZETA_AUTH_BROKER_TOKEN)."
 	);
 }

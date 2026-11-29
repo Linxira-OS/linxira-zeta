@@ -3,7 +3,7 @@
  *
  * Uses the Kimi Code search API to retrieve web results. This is the Kimi Code
  * membership service, distinct from the Moonshot Open Platform — it requires a
- * Kimi Code Console credential (`omp /login kimi-code-global` / `kimi-code` or
+ * Kimi Code Console credential (`zetacode /login kimi-code-global` / `kimi-code` or
  * an explicit `MOONSHOT_SEARCH_API_KEY` / `KIMI_SEARCH_API_KEY`), not
  * `MOONSHOT_API_KEY`. Endpoint: POST <region base>/search, where the region
  * base is `https://api.kimi.ai/coding/v1` (global) or

@@ -1,7 +1,7 @@
 /**
  * Agent discovery from filesystem.
  *
- * Discovers agent definitions from OMP-native task-agent roots:
+ * Discovers agent definitions from Zeta-native task-agent roots:
  *   - ~/.zeta/agent/agents/*.md (user-level)
  *   - .zeta/agents/*.md (project-level)
  *   - <ext>/agents/*.md for every OMP extension package wired through

@@ -69,7 +69,7 @@ pub enum ExtrasOrder {
 	/// [`Callouts`](crate::process::Callouts).
 	BeforePath,
 	/// Only for a command `PATH` lacks ([`crate::bash::Host::fallback`]:
-	/// `omp zsh` on Windows, for the Unix tools it lacks); `type` answers
+	/// `zetacode zsh` on Windows, for the Unix tools it lacks); `type` answers
 	/// from `PATH`. Those that run command lines are not offered.
 	AfterPath,
 }

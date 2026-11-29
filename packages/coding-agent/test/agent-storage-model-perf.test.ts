@@ -283,7 +283,7 @@ describe("AgentStorage model perf aggregates", () => {
 		expect(stats?.ttftMs).toBeNull();
 	});
 
-	it("backfills perf aggregates from an omp stats database, excluding errored and stale turns", async () => {
+	it("backfills perf aggregates from an zetacode stats database, excluding errored and stale turns", async () => {
 		const storage = await openStorage();
 
 		// Minimal stats.db fixture: only the columns the backfill query reads.
@@ -382,7 +382,7 @@ describe("AgentStorage model perf aggregates", () => {
 			HOME: homeDir,
 			USERPROFILE: homeDir,
 			OMP_PROFILE: "",
-			PI_CODING_AGENT_DIR: agentDir,
+			ZETA_CODING_AGENT_DIR: agentDir,
 			PI_CONFIG_DIR: ".omp",
 			PI_PROFILE: "",
 			XDG_CACHE_HOME: tempDir.join("xdg-cache"),
@@ -444,7 +444,7 @@ describe("AgentStorage model perf aggregates", () => {
 			HOME: homeDir,
 			USERPROFILE: homeDir,
 			OMP_PROFILE: "",
-			PI_CODING_AGENT_DIR: agentDir,
+			ZETA_CODING_AGENT_DIR: agentDir,
 			PI_CONFIG_DIR: ".omp",
 			PI_PROFILE: "",
 			XDG_CACHE_HOME: tempDir.join("xdg-cache"),

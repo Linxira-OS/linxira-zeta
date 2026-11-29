@@ -117,7 +117,7 @@ describe("InteractiveMode native dock activity line", () => {
 	});
 
 	it("shows tok/s in the composer bar only with the setting on and a reading", async () => {
-		const rate = () => nodes(describeNode(mode.composer.node)).find(n => role(n) === "omp.composer.rate");
+		const rate = () => nodes(describeNode(mode.composer.node)).find(n => role(n) === "zeta.composer.rate");
 		session.tokenRate.seed(1_000, 10_000);
 		expect(rate()).toBeUndefined();
 

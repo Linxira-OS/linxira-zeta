@@ -1219,7 +1219,7 @@ describe("spawned app arguments", () => {
 		]);
 	});
 
-	test("bypasses the OS keystore only for omp-owned Chromium profiles", () => {
+	test("bypasses the OS keystore only for zeta-owned Chromium profiles", () => {
 		const owned = buildSpawnArgs("/usr/bin/google-chrome-stable", ["--password-store=gnome"]);
 		expect(owned).toContain("--use-mock-keychain");
 		expect(owned).toContain("--password-store=gnome");

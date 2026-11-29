@@ -1,14 +1,14 @@
 /**
  * Regression: user-level MCP discovery must follow the active profile.
  *
- * A named profile relocates the agent directory to ~/.omp/profiles/<name>/agent.
+ * A named profile relocates the agent directory to ~/.zeta/profiles/<name>/agent.
  * The native config provider used to read user-scope mcp.json from the literal
- * home (~/.omp/agent/mcp.json) via `ctx.home`, so a profile never saw its own
+ * home (~/.zeta/agent/mcp.json) via `ctx.home`, so a profile never saw its own
  * user-level servers while the default profile's servers leaked into every
  * profile. Discovery now resolves the user scope through getAgentDir(), matching
  * the /mcp config writer and getMCPConfigPath("user").
  *
- * `os.homedir()` is mocked so the *old* code path (ctx.home + ".omp/agent")
+ * `os.homedir()` is mocked so the *old* code path (ctx.home + ".zeta/agent")
  * points at the tempdir decoy below; without the fix the profile case fails
  * because it would load the decoy default server instead of the profile server.
  */
@@ -21,7 +21,7 @@ import { type MCPServer, mcpCapability } from "@linxiraos/zeta/capability/mcp";
 import { loadCapability } from "@linxiraos/zeta/discovery";
 import { getConfigRootDir, removeWithRetries, setAgentDir } from "@linxiraos/pi-utils";
 
-const originalAgentDirEnv = process.env.PI_CODING_AGENT_DIR;
+const originalAgentDirEnv = process.env.ZETA_CODING_AGENT_DIR;
 const fallbackAgentDir = path.join(getConfigRootDir(), "agent");
 
 async function writeMcpJson(dir: string, servers: Record<string, unknown>): Promise<void> {
@@ -56,7 +56,7 @@ describe("native user-level MCP discovery follows the active profile", () => {
 			setAgentDir(originalAgentDirEnv);
 		} else {
 			setAgentDir(fallbackAgentDir);
-			delete process.env.PI_CODING_AGENT_DIR;
+			delete process.env.ZETA_CODING_AGENT_DIR;
 		}
 		if (originalHome === undefined) delete process.env.HOME;
 		else process.env.HOME = originalHome;
@@ -65,7 +65,7 @@ describe("native user-level MCP discovery follows the active profile", () => {
 	});
 
 	test("active profile loads its own user server, not the default profile's", async () => {
-		// Active profile's agent dir (stand-in for ~/.omp/profiles/<name>/agent).
+		// Active profile's agent dir (stand-in for ~/.zeta/profiles/<name>/agent).
 		const profileAgentDir = await fs.mkdtemp(path.join(os.tmpdir(), "omp-mcp-profile-agent-"));
 		setAgentDir(profileAgentDir);
 
@@ -92,7 +92,7 @@ describe("native user-level MCP discovery follows the active profile", () => {
 		await removeWithRetries(profileAgentDir);
 	});
 
-	test("default profile loads the user server from ~/.omp/agent", async () => {
+	test("default profile loads the user server from ~/.zeta/agent", async () => {
 		const defaultAgentDir = path.join(tempHome, ".omp", "agent");
 		setAgentDir(defaultAgentDir);
 		await writeMcpJson(defaultAgentDir, {

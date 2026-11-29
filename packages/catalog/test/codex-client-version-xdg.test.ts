@@ -13,7 +13,7 @@ import { getAgentDir, setAgentDir } from "@linxiraos/pi-utils/dirs";
 const ENV_KEYS = [
 	"NODE_ENV",
 	"PI_CONFIG_DIR",
-	"PI_CODING_AGENT_DIR",
+	"ZETA_CODING_AGENT_DIR",
 	"XDG_CACHE_HOME",
 	"PI_AI_CODEX_CLIENT_VERSION",
 ] as const;
@@ -51,7 +51,7 @@ describe("Codex client version cache", () => {
 		const xdgCache = path.join(tempRoot, "cache");
 		await fs.mkdir(path.join(xdgCache, "omp"), { recursive: true });
 		process.env.PI_CONFIG_DIR = configDir;
-		delete process.env.PI_CODING_AGENT_DIR;
+		delete process.env.ZETA_CODING_AGENT_DIR;
 		delete process.env.PI_AI_CODEX_CLIENT_VERSION;
 		process.env.XDG_CACHE_HOME = xdgCache;
 		// bun test's NODE_ENV=test pins the version and would bypass the on-disk record.
@@ -68,9 +68,9 @@ describe("Codex client version cache", () => {
 			else process.env[key] = value;
 		}
 		setAgentDir(originalAgentDir);
-		const agentDirEnv = originalEnv.PI_CODING_AGENT_DIR;
-		if (agentDirEnv === undefined) delete process.env.PI_CODING_AGENT_DIR;
-		else process.env.PI_CODING_AGENT_DIR = agentDirEnv;
+		const agentDirEnv = originalEnv.ZETA_CODING_AGENT_DIR;
+		if (agentDirEnv === undefined) delete process.env.ZETA_CODING_AGENT_DIR;
+		else process.env.ZETA_CODING_AGENT_DIR = agentDirEnv;
 		__resetCodexClientVersionCacheForTests();
 		await fs.rm(tempRoot, { recursive: true, force: true });
 		await fs.rm(path.join(os.homedir(), configDir), { recursive: true, force: true });

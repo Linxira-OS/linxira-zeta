@@ -169,7 +169,7 @@ describe("relay extension self-update decisions", () => {
 		expect(calls).toEqual([]);
 	});
 
-	it("leaves an extension with no omp version stamp alone", () => {
+	it("leaves an extension with no zetacode version stamp alone", () => {
 		const { bridge, calls } = bridgeWithUpdater();
 		hello(bridge, new FakeExtSocket(), { zetaVersion: "" });
 		hello(bridge, new FakeExtSocket(), { zetaVersion: "dev" });
@@ -429,7 +429,7 @@ describe("reloading into the installed folder", () => {
 		return { bridge, installed, writes };
 	}
 
-	it("reloads an extension running another build of this omp version, once per running build", async () => {
+	it("reloads an extension running another build of this zetacode version, once per running build", async () => {
 		const { bridge, writes } = bridgeWithFolder({
 			zetaVersion: VERSION,
 			zetaBuild: "rebuilt",

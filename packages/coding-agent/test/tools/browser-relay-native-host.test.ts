@@ -20,7 +20,7 @@ import { discoverRelayEndpoints } from "../../src/tools/browser/relay/discovery"
 import * as wslNetworking from "../../src/tools/browser/relay/wsl-networking";
 
 /**
- * Stand-in for `omp --mode rpc`: announces protocol v2, answers negotiation, echoes `echo` commands with the protocol
+ * Stand-in for `zetacode --mode rpc`: announces protocol v2, answers negotiation, echoes `echo` commands with the protocol
  * they were answered under, emits one oversized line (`big`) and one rpc_chunk-split frame (`chunked`), and exits 3
  * with a stderr note on `quit`.
  */

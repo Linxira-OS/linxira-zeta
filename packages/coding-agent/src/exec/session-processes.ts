@@ -6,7 +6,7 @@
  * reparenting and `setsid`, so the environment is the membership test (`cmd &`, `(cmd &)`,
  * `nohup cmd &`), together with the externals the session's shells hold (macOS hides the
  * environment of Apple-signed binaries). The pid decides ownership ({@link ownedTagged}):
- * another live omp opening the same session id (`omp render` on a copy of a live session, a
+ * another live omp opening the same session id (`zetacode render` on a copy of a live session, a
  * second resume) never sees, reminds about, or reaps the processes of the one running it,
  * while the orphans of an omp that is gone (crashed or killed before its session-end reap)
  * pass to the process resuming the session. Only roots are reported: a member whose parent is

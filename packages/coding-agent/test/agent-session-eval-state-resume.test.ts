@@ -134,7 +134,7 @@ it("keeps the previous process's request as the resumed request prefix", async (
 	const file = seed.getSessionFile();
 	if (!file) throw new Error("Expected a persisted session");
 
-	/** One `omp -p --continue` process: prompt once, optionally record an eval call. */
+	/** One `zetacode -p --continue` process: prompt once, optionally record an eval call. */
 	const runProcess = async (text: string, evalCallId?: string): Promise<Message[]> => {
 		const proc = await openProcess(file, sessionDir, registry, text);
 		const request = await promptOnce(proc, text);

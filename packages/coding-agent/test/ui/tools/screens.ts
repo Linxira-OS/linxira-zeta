@@ -1,5 +1,5 @@
 /**
- * Corpus checks for `tools/<name>` screens painted by the `omp.tool.*` looks.
+ * Corpus checks for `tools/<name>` screens painted by the `zeta.tool.*` looks.
  *
  * A case records one renderer hook (call or result) driven through display
  * steps. Each stage is replayed as a {@link ToolViewState}; the presenter's

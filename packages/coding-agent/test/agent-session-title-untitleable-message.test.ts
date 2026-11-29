@@ -32,7 +32,7 @@ afterEach(async () => {
 });
 
 /**
- * How the fleet launches an agent: `omp "@brief.md"` sends the brief as one
+ * How the fleet launches an agent: `zetacode "@brief.md"` sends the brief as one
  * `<file>` attachment. `cleanTinyMessage` strips the XML envelope, so the whole
  * request cleans away to nothing and no title model ever sees it.
  */

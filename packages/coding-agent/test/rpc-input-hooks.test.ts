@@ -20,11 +20,11 @@ describe("RPC native input handlers", () => {
 	let directory: string;
 
 	beforeEach(async () => {
-		directory = await fs.mkdtemp(path.join(os.tmpdir(), "omp-rpc-input-hook-"));
+		directory = await fs.mkdtemp(path.join(os.tmpdir(), "zeta-rpc-input-hook-"));
 		client = new RpcClient({
 			command: [process.execPath, path.join(import.meta.dir, "fixtures", "input-hook-rpc-agent.ts")],
 			cwd: directory,
-			env: { PI_CODING_AGENT_DIR: directory, PI_NO_TITLE: "1" },
+			env: { ZETA_CODING_AGENT_DIR: directory, PI_NO_TITLE: "1" },
 		});
 		await client.start();
 	});

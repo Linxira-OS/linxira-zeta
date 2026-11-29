@@ -30,7 +30,7 @@ function alive(pid: number): boolean {
 }
 
 /**
- * `omp render` opens a copy of a live session: same session id, another omp process. Its
+ * `zetacode render` opens a copy of a live session: same session id, another omp process. Its
  * teardown must leave the live process's bash leftovers alone.
  */
 describe.skipIf(process.platform === "win32")("AgentSession leftovers of another omp process", () => {

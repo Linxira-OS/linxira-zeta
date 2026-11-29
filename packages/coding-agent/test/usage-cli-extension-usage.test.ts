@@ -1,5 +1,5 @@
 /**
- * Regression coverage for extension usage in `omp usage` (#13579) and
+ * Regression coverage for extension usage in `zetacode usage` (#13579) and
  * `models.yml`-only provider credentials (#16081).
  */
 import { Database } from "bun:sqlite";
@@ -72,7 +72,7 @@ async function usageJson(options: { extensions?: string[]; noExtensions?: boolea
 	return JSON.parse(chunks.join(""));
 }
 
-test("omp usage reports accounts through an extension-registered usage provider (issue #13579)", async () => {
+test("zetacode usage reports accounts through an extension-registered usage provider (issue #13579)", async () => {
 	const output = await usageJson({ extensions: [extPath], noExtensions: true });
 	expect(output.reports.map(report => [report.provider, report.limits.map(limit => limit.id)])).toEqual([
 		["ext-usage", ["credits"]],
@@ -80,9 +80,9 @@ test("omp usage reports accounts through an extension-registered usage provider 
 	expect(output.accountsWithoutUsage).toEqual([]);
 });
 
-test("omp usage fetches extension quota for a models.yml-only credential", async () => {
+test("zetacode usage fetches extension quota for a models.yml-only credential", async () => {
 	const previousAgentDir = utils.getAgentDir();
-	const previousAgentDirEnv = process.env.PI_CODING_AGENT_DIR;
+	const previousAgentDirEnv = process.env.ZETA_CODING_AGENT_DIR;
 	try {
 		utils.setAgentDir(tmp.path());
 		await Bun.write(
@@ -117,12 +117,12 @@ test("omp usage fetches extension quota for a models.yml-only credential", async
 		expect(output.accountsWithoutUsage).toEqual([]);
 	} finally {
 		utils.setAgentDir(previousAgentDir);
-		if (previousAgentDirEnv === undefined) delete process.env.PI_CODING_AGENT_DIR;
-		else process.env.PI_CODING_AGENT_DIR = previousAgentDirEnv;
+		if (previousAgentDirEnv === undefined) delete process.env.ZETA_CODING_AGENT_DIR;
+		else process.env.ZETA_CODING_AGENT_DIR = previousAgentDirEnv;
 	}
 });
 
-test("omp usage fetches extension usage without discovering the extension's model catalog", async () => {
+test("zetacode usage fetches extension usage without discovering the extension's model catalog", async () => {
 	const marker = tmp.join("catalog-fetched");
 	const catalogExtPath = tmp.join("catalog-ext.ts");
 	await Bun.write(
@@ -152,7 +152,7 @@ test("omp usage fetches extension usage without discovering the extension's mode
 	expect(await Bun.file(marker).exists()).toBe(false);
 });
 
-test("omp usage skips ambient hook factories but retains configured usage providers", async () => {
+test("zetacode usage skips ambient hook factories but retains configured usage providers", async () => {
 	const marker = tmp.join("hook-loaded");
 	const hookPath = path.join(getProjectAgentDir(tmp.path()), "hooks", "pre", "usage-hook.ts");
 	await Bun.write(hookPath, `await Bun.write(${JSON.stringify(marker)}, "loaded"); export default function () {}`);
@@ -164,7 +164,7 @@ test("omp usage skips ambient hook factories but retains configured usage provid
 	expect(await Bun.file(marker).exists()).toBe(false);
 });
 
-test("omp usage combines broker reports with locally registered extension usage", async () => {
+test("zetacode usage combines broker reports with locally registered extension usage", async () => {
 	authStorage.close();
 	authStorage = new AuthStorage(new BrokerUsageStore(new Database(":memory:")));
 	await authStorage.credentials.reload();

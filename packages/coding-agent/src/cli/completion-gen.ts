@@ -196,9 +196,9 @@ function bashValueBranch(bin: string, v: ValueSource): string {
 		case "sessions":
 			return `COMPREPLY=( $(compgen -W "$(command ${bin} __complete sessions -- "$cur" 2>/dev/null | cut -f1)" -- "$cur") ); return 0`;
 		case "file":
-			return "_omp_path -f; return 0";
+			return "_zeta_path -f; return 0";
 		case "dir":
-			return "_omp_path -d; return 0";
+			return "_zeta_path -d; return 0";
 	}
 }
 
@@ -243,7 +243,7 @@ function generateBash(spec: CompletionSpec): string {
 	parts.push("");
 
 	// Keep each path intact without relying on Bash 4's mapfile.
-	parts.push(`_omp_path() {
+	parts.push(`_zeta_path() {
 	local candidate
 	COMPREPLY=()
 	while IFS= read -r candidate; do
@@ -275,7 +275,7 @@ ${bashFlagCase(bin, spec.root.flags)}
 		const elseBranch = argWords
 			? `COMPREPLY=( $(compgen -W "${argWords}" -- "$cur") )`
 			: fileArg
-				? "_omp_path -f"
+				? "_zeta_path -f"
 				: ":";
 		parts.push(`_zeta_cmd_${bashFn(c.name)}() {
 	case "$prev" in

@@ -1,12 +1,12 @@
 /**
  * Shell CLI command handlers.
  *
- * Handles `omp shell` subcommand for testing the native embedded bash engine.
+ * Handles `zetacode shell` subcommand for testing the native embedded bash engine.
  */
 import * as path from "node:path";
 import { createInterface } from "node:readline/promises";
 import { Shell } from "@linxiraos/pi-natives";
-import { APP_NAME, getProjectDir } from "@linxiraos/pi-utils";
+import { CLI_BIN_NAME, getProjectDir } from "@linxiraos/pi-utils";
 import chalk from "@linxiraos/pi-utils/chalk";
 import { Settings } from "../config/settings";
 import { buildMinimizerOptions } from "../exec/bash-executor";
@@ -36,7 +36,7 @@ export async function runShellCommand(cmd: ShellCommandArgs): Promise<void> {
 	let lastChar: string | null = null;
 
 	const rl = createInterface({ input: process.stdin, output: process.stdout, terminal: true });
-	const prompt = chalk.cyan(`${APP_NAME} shell> `);
+	const prompt = chalk.cyan(`${CLI_BIN_NAME} shell> `);
 
 	const printHelp = () => {
 		process.stdout.write(

@@ -1,5 +1,5 @@
 /**
- * Regression for the Windows `bun install -g` update path: when an `omp`
+ * Regression for the Windows `bun install -g` update path: when an `zetacode`
  * process is running, bun cannot overwrite a locked
  * `node_modules/@linxiraos/pi-natives/native/pi_natives.win32-x64.node` during
  * package update and silently keeps the old binary next to the new ESM
@@ -8,7 +8,7 @@
  *
  * The fix has two halves, both pinned by this test:
  *   1. The loader stages `nativeDir/<filename>.node` → `versionedDir/<filename>.node`
- *      (per-package-version cache under `~/.omp/natives/<version>/`) so the
+ *      (per-package-version cache under `~/.zeta/natives/<version>/`) so the
  *      running process holds its OS-level handle on a path bun is never asked
  *      to overwrite. Gated to Windows + node_modules installs + non-compiled
  *      mode by `shouldStageNodeModulesAddon`.
@@ -117,7 +117,7 @@ describe("windows native addon staging", () => {
 	});
 
 	it("keeps Windows staging ahead of leaf package and core nativeDir candidates", () => {
-		const versionedDir = "/home/u/.omp/natives/15.5.15";
+		const versionedDir = "/home/u/.zeta/natives/15.5.15";
 		const leafPackageDir = "/app/node_modules/@linxiraos/pi-natives-win32-x64";
 		const nativeDir = "/app/node_modules/@linxiraos/pi-natives/native";
 		const candidates = resolveLoaderCandidates({
