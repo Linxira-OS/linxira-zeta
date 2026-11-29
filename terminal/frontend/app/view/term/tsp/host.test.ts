@@ -78,7 +78,7 @@ describe("TspHost hello", () => {
             expect(message.endsWith(`${ESC}\\`)).toBe(true);
         }
         expect(sentBodies(sent)).toMatchObject([
-            { r: "hello", v: 1, term: "zeta" },
+            { r: "hello", v: 1, term: "tern" },
             { ev: "resize", cols: 120 },
         ]);
         host.dispose();
@@ -94,7 +94,7 @@ describe("TspHost hello", () => {
         expect(bodyOf(replies[0])).toMatchObject({
             r: "hello",
             v: 1,
-            term: "zeta",
+            term: "tern",
             features: [],
             apc: 65536,
             credits: 2,
@@ -117,7 +117,7 @@ describe("TspHost hello", () => {
 
             const replies = decodeSent(sent);
             expect(replies, `split ${split}`).toHaveLength(1);
-            expect(bodyOf(replies[0]), `split ${split}`).toMatchObject({ r: "hello", v: 1, term: "zeta" });
+            expect(bodyOf(replies[0]), `split ${split}`).toMatchObject({ r: "hello", v: 1, term: "tern" });
             host.dispose();
         }
     });
@@ -133,7 +133,7 @@ describe("TspHost hello", () => {
         host.accept(firstChunk);
         expect(sent).toHaveLength(0);
         host.accept(secondChunk);
-        expect(bodyOf(decodeSent(sent)[0])).toMatchObject({ r: "hello", v: 1, term: "zeta" });
+        expect(bodyOf(decodeSent(sent)[0])).toMatchObject({ r: "hello", v: 1, term: "tern" });
         host.dispose();
     });
 });
