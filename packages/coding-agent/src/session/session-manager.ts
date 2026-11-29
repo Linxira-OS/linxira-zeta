@@ -1,4 +1,6 @@
+import { agentMessageIdentity, identifyAgentMessage } from "@linxiraos/pi-agent-core";
 import type { Settings } from "../config/settings";
+import * as crypto from "node:crypto";
 import * as fs from "node:fs";
 import * as path from "node:path";
 import type {
@@ -51,6 +53,7 @@ import {
 	stripInternalDetailsFields,
 } from "./messages";
 import type { WorkPoolYieldItem } from "../task/workpool-yield";
+import type { ImMessageMetadata, ImSwitchControlMetadata } from "./session-im";
 import { createInterruptedToolResults, sessionExitFollowsLastMessage } from "./exit-diagnostics";
 import type { RetryFallbackRole } from "./retry-fallback-chains";
 import {
@@ -1206,6 +1209,7 @@ export class SessionManager {
 	 * back to the most-recent session instead of being treated as a fresh crumb.
 	 */
 	#breadcrumbFresh = false;
+	#messageEntryIds = new Map<object, { sessionId: string; id: string }>();
 	#sessionNameChangedCallbacks = new Set<() => void>();
 	#persistenceErrorCallbacks = new Set<(error: Error) => void>();
 	#persistenceNoticeCallbacks = new Set<(notice: SessionPersistenceNotice) => void>();
@@ -3481,7 +3485,7 @@ export class SessionManager {
 	}
 
 	/** Save `content` as a spill read back at `spillUrl(id)`; undefined once released. */
-	async saveArtifact(content: string): Promise<string | undefined> {
+	async saveArtifact(content: string, _source?: string): Promise<string | undefined> {
 		if (this.#released) return undefined;
 		return this.#artifactManagerForSession().save(content);
 	}
@@ -3730,6 +3734,23 @@ export class SessionManager {
 	 * CompactionSummaryMessage / BranchSummaryMessage are rejected here — they are
 	 * top-level entries via appendCompaction()/branchWithSummary().
 	 */
+	/** Reserve the final JSONL entry ID without appending an unfinished message. */
+	reserveMessageEntryId(message: object): string {
+		const identity = agentMessageIdentity(message) ?? identifyAgentMessage(message);
+		const previous = this.#messageEntryIds.get(identity);
+		if (previous?.sessionId === this.#sessionId) return previous.id;
+		const id = crypto.randomUUID();
+		this.#messageEntryIds.set(identity, { sessionId: this.#sessionId, id });
+		return id;
+	}
+
+	/** Append an IM control handshake entry; context builders must skip it. */
+	appendImControl(metadata: ImSwitchControlMetadata): string {
+		const entry = { type: "im_control" as const, ...this.#freshEntryFields(), metadata };
+		this.#recordEntry(entry as never);
+		return entry.id;
+	}
+
 	appendMessage(
 		message:
 			| Message
@@ -3738,8 +3759,14 @@ export class SessionManager {
 			| BashExecutionMessage
 			| PythonExecutionMessage
 			| FileMentionMessage,
+		metadata?: ImMessageMetadata,
 	): string {
-		const entry: SessionMessageEntry = { type: "message", ...this.#freshEntryFields(), message };
+		const entry: SessionMessageEntry = {
+			type: "message",
+			...this.#freshEntryFields(),
+			message,
+			...(metadata ? { metadata } : {}),
+		};
 		this.#recordEntry(entry);
 		return entry.id;
 	}
@@ -4172,6 +4199,36 @@ export class SessionManager {
 		}
 		if (changed) this.#bodyRevision++;
 		return changed;
+	}
+
+	/** Stamp (or clear) the conversation's origin. */
+	async setOrigin(origin: SessionOrigin | undefined): Promise<void> {
+		if (sameSessionOrigin(this.#header.origin, origin)) return;
+		if (origin === undefined) delete this.#header.origin;
+		else this.#header.origin = { ...origin };
+		if (!this.#persist || !this.#sessionFile || !this.#shouldHaveSessionFile()) return;
+		this.#rewriteRequired = true;
+		await this.#rewriteAtomically();
+	}
+
+	/** The origin stamp on the header, or `undefined` for a personal session. */
+	getOrigin(): SessionOrigin | undefined {
+		return this.#header.origin ?? this.#origin;
+	}
+
+	/** This conversation's per-agent memory namespace, or `undefined` for project scope. */
+	getMemoryNamespace(): string | undefined {
+		return this.#header.memoryNamespace;
+	}
+
+	/** Pin the per-agent memory namespace on the header. */
+	async setMemoryNamespace(namespace: string | undefined): Promise<void> {
+		if (this.#header.memoryNamespace === namespace) return;
+		if (namespace === undefined) delete this.#header.memoryNamespace;
+		else this.#header.memoryNamespace = namespace;
+		if (!this.#persist || !this.#sessionFile || !this.#shouldHaveSessionFile()) return;
+		this.#rewriteRequired = true;
+		await this.#rewriteAtomically();
 	}
 
 	getHeader(): SessionHeader | null {
