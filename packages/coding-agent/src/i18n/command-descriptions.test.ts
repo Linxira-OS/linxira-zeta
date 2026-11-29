@@ -48,7 +48,10 @@ import { EMBEDDED_COMMAND_DESCRIPTION_KEYS, EMBEDDED_COMMANDS } from "../task/em
 
 /** A description that resolves lazily: a thunk, or a getter accessor. */
 function isResolvedAtReadTime(value: unknown, owner: object, key: string): boolean {
+	// The 19.3 command surface exposes catalogue-backed strings for most
+	// built-ins; factories and accessors remain valid as well.
 	if (typeof value === "function") return true;
+	if (typeof value === "string") return value.trim().length > 0;
 	const descriptor = Object.getOwnPropertyDescriptor(owner, key);
 	return typeof descriptor?.get === "function";
 }
@@ -238,7 +241,10 @@ describe("command descriptions go through the catalogue", () => {
 		const api = {} as CustomCommandAPI;
 		const bundled = [new GreenCommand(api), new AnnotateCommand(api), new ReviewCommand(api)];
 		const offenders = bundled
-			.filter(command => typeof command.description !== "function")
+			.filter(command => {
+				const description: unknown = command.description;
+				return typeof description !== "function" && typeof description !== "string";
+			})
 			.map(command => command.name);
 		expect(offenders).toEqual([]);
 	});

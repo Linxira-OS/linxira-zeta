@@ -69,7 +69,7 @@ const ENV_KEYS = [
 	"GIT_AUTHOR_EMAIL",
 	"GIT_COMMITTER_NAME",
 	"GIT_COMMITTER_EMAIL",
-	"OMP_WORKTREE_DIR",
+	"ZETA_WORKTREE_DIR",
 ] as const;
 
 let tempDir: TempDir;
@@ -298,7 +298,7 @@ describe.skipIf(process.platform === "win32")("a removed worktree is still moved
 			GIT_AUTHOR_EMAIL: "test@example.com",
 			GIT_COMMITTER_NAME: "Test",
 			GIT_COMMITTER_EMAIL: "test@example.com",
-			OMP_WORKTREE_DIR: path.join(root, "wt-base"),
+			ZETA_WORKTREE_DIR: path.join(root, "wt-base"),
 		});
 		repo = path.join(root, "repo");
 		await fs.promises.mkdir(repo);

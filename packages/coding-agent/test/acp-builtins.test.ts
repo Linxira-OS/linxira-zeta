@@ -1235,8 +1235,8 @@ describe("wave 3 commands", () => {
 		const repoDir = path.join(root, "repo");
 		const worktreeBase = path.join(root, "wt");
 		const originalProjectDir = process.cwd();
-		const originalWorktreeDir = process.env.OMP_WORKTREE_DIR;
-		process.env.OMP_WORKTREE_DIR = worktreeBase;
+		const originalWorktreeDir = process.env.ZETA_WORKTREE_DIR;
+		process.env.ZETA_WORKTREE_DIR = worktreeBase;
 		const git = async (...args: string[]) => {
 			const proc = Bun.spawn(["git", ...args], { cwd: repoDir, stdout: "pipe", stderr: "pipe" });
 			const [stdout, code] = await Promise.all([new Response(proc.stdout).text(), proc.exited]);
@@ -1277,8 +1277,8 @@ describe("wave 3 commands", () => {
 			expect(await git("symbolic-ref", "HEAD")).toBe("refs/heads/main");
 		} finally {
 			setProjectDir(originalProjectDir);
-			if (originalWorktreeDir === undefined) delete process.env.OMP_WORKTREE_DIR;
-			else process.env.OMP_WORKTREE_DIR = originalWorktreeDir;
+			if (originalWorktreeDir === undefined) delete process.env.ZETA_WORKTREE_DIR;
+			else process.env.ZETA_WORKTREE_DIR = originalWorktreeDir;
 			await fs.rm(root, { recursive: true, force: true });
 		}
 	});
@@ -1291,8 +1291,8 @@ describe("wave 3 commands", () => {
 		const repoDir = path.join(root, "repo");
 		const worktreeBase = path.join(root, "wt");
 		const originalProjectDir = process.cwd();
-		const originalWorktreeDir = process.env.OMP_WORKTREE_DIR;
-		process.env.OMP_WORKTREE_DIR = worktreeBase;
+		const originalWorktreeDir = process.env.ZETA_WORKTREE_DIR;
+		process.env.ZETA_WORKTREE_DIR = worktreeBase;
 		const git = async (...args: string[]) => {
 			const proc = Bun.spawn(["git", ...args], { cwd: repoDir, stdout: "pipe", stderr: "pipe" });
 			const [stdout, code] = await Promise.all([new Response(proc.stdout).text(), proc.exited]);
@@ -1338,8 +1338,8 @@ describe("wave 3 commands", () => {
 			expect(await git("status", "--porcelain")).toBe("");
 		} finally {
 			setProjectDir(originalProjectDir);
-			if (originalWorktreeDir === undefined) delete process.env.OMP_WORKTREE_DIR;
-			else process.env.OMP_WORKTREE_DIR = originalWorktreeDir;
+			if (originalWorktreeDir === undefined) delete process.env.ZETA_WORKTREE_DIR;
+			else process.env.ZETA_WORKTREE_DIR = originalWorktreeDir;
 			await fs.rm(root, { recursive: true, force: true });
 		}
 	});
@@ -1358,8 +1358,8 @@ describe("wave 3 commands", () => {
 			const repoDir = path.join(root, "repo");
 			const hook = path.join(root, "hooks", "post-checkout");
 			const originalProjectDir = process.cwd();
-			const originalWorktreeDir = process.env.OMP_WORKTREE_DIR;
-			process.env.OMP_WORKTREE_DIR = path.join(root, "wt");
+			const originalWorktreeDir = process.env.ZETA_WORKTREE_DIR;
+			process.env.ZETA_WORKTREE_DIR = path.join(root, "wt");
 			const git = async (...args: string[]) => {
 				const proc = Bun.spawn(["git", ...args], { cwd: repoDir, stdout: "ignore", stderr: "ignore" });
 				expect(await proc.exited).toBe(0);
@@ -1398,8 +1398,8 @@ describe("wave 3 commands", () => {
 				expect(await Bun.file(path.join(movedTo!, "untracked.txt")).text()).toBe("new\n");
 			} finally {
 				setProjectDir(originalProjectDir);
-				if (originalWorktreeDir === undefined) delete process.env.OMP_WORKTREE_DIR;
-				else process.env.OMP_WORKTREE_DIR = originalWorktreeDir;
+				if (originalWorktreeDir === undefined) delete process.env.ZETA_WORKTREE_DIR;
+				else process.env.ZETA_WORKTREE_DIR = originalWorktreeDir;
 				await fs.rm(root, { recursive: true, force: true });
 			}
 		},
@@ -1412,8 +1412,8 @@ describe("wave 3 commands", () => {
 		const repoDir = path.join(root, "repo");
 		const worktreeBase = path.join(root, "wt");
 		const originalProjectDir = process.cwd();
-		const originalWorktreeDir = process.env.OMP_WORKTREE_DIR;
-		process.env.OMP_WORKTREE_DIR = worktreeBase;
+		const originalWorktreeDir = process.env.ZETA_WORKTREE_DIR;
+		process.env.ZETA_WORKTREE_DIR = worktreeBase;
 		const git = async (...args: string[]) => {
 			const proc = Bun.spawn(["git", ...args], { cwd: repoDir, stdout: "pipe", stderr: "pipe" });
 			const [stdout, code] = await Promise.all([new Response(proc.stdout).text(), proc.exited]);
@@ -1446,8 +1446,8 @@ describe("wave 3 commands", () => {
 			expect(wtDirs).toEqual([]);
 		} finally {
 			setProjectDir(originalProjectDir);
-			if (originalWorktreeDir === undefined) delete process.env.OMP_WORKTREE_DIR;
-			else process.env.OMP_WORKTREE_DIR = originalWorktreeDir;
+			if (originalWorktreeDir === undefined) delete process.env.ZETA_WORKTREE_DIR;
+			else process.env.ZETA_WORKTREE_DIR = originalWorktreeDir;
 			await fs.rm(root, { recursive: true, force: true });
 		}
 	});
@@ -1783,6 +1783,7 @@ describe("wave 5 — adapters and polish", () => {
 		(session as unknown as Record<string, unknown>).skills = [];
 		(session as unknown as Record<string, unknown>).agent = { state: { tools: [] }, tokenizer: new Tokenizer() };
 		(session as unknown as Record<string, unknown>).systemPrompt = ["You are a helpful assistant."];
+		(session as unknown as Record<string, unknown>).getContextUsage = () => ({ contextWindow: 200_000, tokens: 20 });
 		session.messages = [
 			{ role: "user", content: "Hello, how are you?" },
 			{ role: "assistant", content: [{ type: "text", text: "I am doing well." }] },
