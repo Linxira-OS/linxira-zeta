@@ -8,7 +8,7 @@ describe("legacy pi AuthStorage shim", () => {
 		const projectDir = TempDir.createSync("@legacy-pi-auth-storage-");
 		const freshAgentDir = projectDir.join("fresh", "agent");
 		const originalDirEnv: Record<string, string | undefined> = {
-			PI_CODING_AGENT_DIR: process.env.PI_CODING_AGENT_DIR,
+			ZETA_CODING_AGENT_DIR: process.env.ZETA_CODING_AGENT_DIR,
 			OMP_PROFILE: process.env.OMP_PROFILE,
 			PI_PROFILE: process.env.PI_PROFILE,
 		};

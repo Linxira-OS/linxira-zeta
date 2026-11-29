@@ -10,7 +10,7 @@ interface ChatMessage {
 }
 
 /**
- * Runs `omp -p` against a scripted OpenAI-compatible server: the first request answers with one
+ * Runs `zetacode -p` against a scripted OpenAI-compatible server: the first request answers with one
  * foreground `bash` call that outlives the auto-background threshold, every later one with text.
  * Returns the bash tool result the model received.
  */

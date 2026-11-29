@@ -1,5 +1,5 @@
 /**
- * `omp models` listing entry point (`runModelsListing`).
+ * `zetacode models` listing entry point (`runModelsListing`).
  *
  * Contract under test: extensions (CLI `-e` paths and configured
  * `settings.extensions`) load before listing, so extension-registered
@@ -133,7 +133,7 @@ afterAll(async () => {
 	await tmp.remove();
 });
 
-test("omp models surfaces extension-registered providers", async () => {
+test("zetacode models surfaces extension-registered providers", async () => {
 	const authStorage = await AuthStorage.create(dbPath);
 	try {
 		const modelRegistry = new ModelRegistry(authStorage);
@@ -177,7 +177,7 @@ test("omp models surfaces extension-registered providers", async () => {
 	}
 });
 
-test("omp models does not execute ambient hooks while retaining explicit providers", async () => {
+test("zetacode models does not execute ambient hooks while retaining explicit providers", async () => {
 	const authStorage = await AuthStorage.create(":memory:");
 	try {
 		const modelRegistry = new ModelRegistry(authStorage);
@@ -209,7 +209,7 @@ test("omp models does not execute ambient hooks while retaining explicit provide
 	}
 });
 
-test("omp models emits extension shutdown after listing", async () => {
+test("zetacode models emits extension shutdown after listing", async () => {
 	const authStorage = await AuthStorage.create(":memory:");
 	try {
 		const modelRegistry = new ModelRegistry(authStorage);
@@ -228,7 +228,7 @@ test("omp models emits extension shutdown after listing", async () => {
 	}
 });
 
-test("omp models explicit-only mode resolves a package and excludes settings providers", async () => {
+test("zetacode models explicit-only mode resolves a package and excludes settings providers", async () => {
 	const authStorage = await AuthStorage.create(":memory:");
 	try {
 		const modelRegistry = new ModelRegistry(authStorage);
@@ -262,7 +262,7 @@ test("omp models explicit-only mode resolves a package and excludes settings pro
 	}
 });
 
-test("omp models prints invalid models.yml schema errors before listing output", async () => {
+test("zetacode models prints invalid models.yml schema errors before listing output", async () => {
 	const modelsPath = tmp.join("invalid-models.yml");
 	await fs.writeFile(
 		modelsPath,

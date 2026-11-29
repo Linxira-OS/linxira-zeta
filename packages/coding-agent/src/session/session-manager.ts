@@ -1315,7 +1315,7 @@ export class SessionManager {
 	/**
 	 * Hold this process's ownership claim on `#sessionId`, moving it off a
 	 * previous session. Only write paths claim, so the first process to write a
-	 * session owns it and inspection (`omp share`, `--export`, `render`) never
+	 * session owns it and inspection (`zetacode share`, `--export`, `render`) never
 	 * does. A failed claim is retried on the next write, so a writer takes over
 	 * once the owner closed the session or exited.
 	 */
@@ -4361,7 +4361,7 @@ export class SessionManager {
 	 * rewrite the journal, making the selected path durable.
 	 *
 	 * A removed assistant turn was still billed, so its usage is re-journaled as
-	 * an off-branch `model_usage` entry; session totals and `omp stats` keep
+	 * an off-branch `model_usage` entry; session totals and `zetacode stats` keep
 	 * counting it. A subtree preserved off-branch keeps its own usage.
 	 */
 	async discardEntryDurably(entryId: string): Promise<void> {

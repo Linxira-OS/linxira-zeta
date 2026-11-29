@@ -266,7 +266,7 @@ export const gitlabPresenter: ToolPresenter<GitlabArgs, GlToolDetails> = {
 				label: label(title, parts),
 				tone: "error",
 				preview: { lines: PREVIEW_LINES },
-				body: <text role="omp.tool.error" spans={[{ s: "error", t: message }]} wrap="word" />,
+				body: <text role="zeta.tool.error" spans={[{ s: "error", t: message }]} wrap="word" />,
 				term: {
 					look: "github",
 					icon: "tool.gl",

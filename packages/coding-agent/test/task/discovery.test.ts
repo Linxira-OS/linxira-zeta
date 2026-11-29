@@ -15,7 +15,7 @@ import { removeWithRetries } from "@linxiraos/pi-utils";
 const OMP_AGENT_MD = [
 	"---",
 	"name: omp-test-agent",
-	"description: OMP-native test agent.",
+	"description: Zeta-native test agent.",
 	"---",
 	"You are an OMP task agent.",
 ].join("\n");
@@ -40,7 +40,7 @@ const CLAUDE_AGENT_MD = [
 ].join("\n");
 
 async function writeOmpPluginAgent(home: string): Promise<void> {
-	const userPluginsRoot = path.join(home, ".omp", "plugins");
+	const userPluginsRoot = path.join(home, ".zeta", "plugins");
 	const pluginRoot = path.join(userPluginsRoot, "node_modules", "loom");
 	await fs.mkdir(path.join(pluginRoot, "agents"), { recursive: true });
 	await fs.writeFile(
@@ -66,9 +66,9 @@ function agentMd(name: string, model: string, tools?: string): string {
 }
 
 // Register an omp-installed marketplace plugin via the OMP plugin registry
-// (`~/.omp/plugins/installed_plugins.json`), the path listClaudePluginRoots
+// (`~/.zeta/plugins/installed_plugins.json`), the path listClaudePluginRoots
 // reads as origin "omp" — distinct from the node_modules path above. `manifest`
-// controls the declared plugin dialect: `.omp-plugin/plugin.json` (OMP-native),
+// controls the declared plugin dialect: `.omp-plugin/plugin.json` (Zeta-native),
 // `.claude-plugin/plugin.json` (Claude Code), `both` (OMP wins by precedence),
 // or `none` (bare directory).
 async function writeOmpMarketplacePlugin(
@@ -104,7 +104,7 @@ async function writeOmpMarketplacePlugin(
 		);
 	}
 
-	const registryDir = path.join(home, ".omp", "plugins");
+	const registryDir = path.join(home, ".zeta", "plugins");
 	await fs.mkdir(registryDir, { recursive: true });
 	await fs.writeFile(
 		path.join(registryDir, "installed_plugins.json"),
@@ -140,8 +140,8 @@ describe("discoverAgents", () => {
 	});
 
 	test("loads OMP agents but skips Claude Code custom agents", async () => {
-		await fs.mkdir(path.join(projectDir, ".omp", "agents"), { recursive: true });
-		await fs.writeFile(path.join(projectDir, ".omp", "agents", "omp-test-agent.md"), OMP_AGENT_MD);
+		await fs.mkdir(path.join(projectDir, ".zeta", "agents"), { recursive: true });
+		await fs.writeFile(path.join(projectDir, ".zeta", "agents", "omp-test-agent.md"), OMP_AGENT_MD);
 
 		await fs.mkdir(path.join(tempHome, ".claude", "agents"), { recursive: true });
 		await fs.writeFile(path.join(tempHome, ".claude", "agents", "user-cc-test-agent.md"), CLAUDE_AGENT_MD);
@@ -153,7 +153,7 @@ describe("discoverAgents", () => {
 
 		expect(names).toContain("omp-test-agent");
 		expect(names).not.toContain("cc-test-agent");
-		expect(projectAgentsDir).toBe(path.join(projectDir, ".omp", "agents"));
+		expect(projectAgentsDir).toBe(path.join(projectDir, ".zeta", "agents"));
 	});
 
 	test("reuses a persisted parse, but reparses a same-size edit with a restored mtime", async () => {
@@ -189,7 +189,7 @@ describe("discoverAgents", () => {
 	});
 
 	test("rescans additions and removals and promotes the next definition of the same name", async () => {
-		const dir = path.join(projectDir, ".omp", "agents");
+		const dir = path.join(projectDir, ".zeta", "agents");
 		const first = path.join(dir, "01-primary.md");
 		await fs.mkdir(dir, { recursive: true });
 		await fs.writeFile(first, OMP_AGENT_MD);
@@ -207,7 +207,7 @@ describe("discoverAgents", () => {
 		expect(after.agents.some(agent => agent.name === "omp-new-agent")).toBe(true);
 	});
 
-	test("loads agents from OMP npm plugins under <home>/.omp/plugins/node_modules", async () => {
+	test("loads agents from OMP npm plugins under <home>/.zeta/plugins/node_modules", async () => {
 		await writeOmpPluginAgent(tempHome);
 
 		const { agents } = await discoverAgents(projectDir, tempHome);
@@ -244,8 +244,8 @@ describe("discoverAgents", () => {
 			["---", "name: collide", "description: from-project-settings", "---", "project body"].join("\n"),
 		);
 
-		await fs.mkdir(path.join(projectDir, ".omp"), { recursive: true });
-		await fs.writeFile(path.join(projectDir, ".omp", "settings.json"), JSON.stringify({ extensions: [projectExt] }));
+		await fs.mkdir(path.join(projectDir, ".zeta"), { recursive: true });
+		await fs.writeFile(path.join(projectDir, ".zeta", "settings.json"), JSON.stringify({ extensions: [projectExt] }));
 		injectOmpExtensionCliRoots([cliExt], tempHome, projectDir);
 
 		const { agents } = await discoverAgents(projectDir, tempHome);
@@ -271,8 +271,11 @@ describe("discoverAgents", () => {
 				["---", `name: ${name}`, `description: ${name}`, "---", `${name} body`].join("\n"),
 			);
 		}
-		await fs.mkdir(path.join(projectDir, ".omp"), { recursive: true });
-		await fs.writeFile(path.join(projectDir, ".omp", "settings.json"), JSON.stringify({ extensions: [settingsExt] }));
+		await fs.mkdir(path.join(projectDir, ".zeta"), { recursive: true });
+		await fs.writeFile(
+			path.join(projectDir, ".zeta", "settings.json"),
+			JSON.stringify({ extensions: [settingsExt] }),
+		);
 		await writeOmpPluginAgent(tempHome);
 
 		injectOmpExtensionCliRoots([staleExt], tempHome, projectDir);
@@ -307,9 +310,9 @@ describe("discoverAgents", () => {
 		expect(names).toContain("plugin-dir-agent");
 	});
 
-	test("honors model frontmatter of OMP-native omp-installed marketplace plugin agents (#12028)", async () => {
+	test("honors model frontmatter of Zeta-native omp-installed marketplace plugin agents (#12028)", async () => {
 		// omp-installed marketplace plugins ride the shared plugin registry as
-		// origin "omp" roots. An OMP-native package (no Claude manifest) uses OMP
+		// origin "omp" roots. An Zeta-native package (no Claude manifest) uses OMP
 		// model selectors, so `model:` must survive discovery.
 		enableProvider("claude-plugins");
 		await writeOmpMarketplacePlugin(tempHome, {
@@ -379,8 +382,8 @@ describe("discoverAgents", () => {
 		expect(agent?.model).toBeUndefined();
 	});
 
-	test("leaves Claude Code tool names untouched on an OMP-native plugin agent", async () => {
-		// Same frontmatter under `.omp-plugin/plugin.json`: OMP-native agents use
+	test("leaves Claude Code tool names untouched on an Zeta-native plugin agent", async () => {
+		// Same frontmatter under `.omp-plugin/plugin.json`: Zeta-native agents use
 		// OMP names, so only legacy-alias normalization applies.
 		enableProvider("claude-plugins");
 		await writeOmpMarketplacePlugin(tempHome, {

@@ -6,7 +6,7 @@
  * call; Space toggles mute.
  *
  * The terminal draws a rounded box with a two-row spectrum animated by the
- * call's frame counter (the `omp.app.live` look); natively the host animates
+ * call's frame counter (the `zeta.app.live` look); natively the host animates
  * the wave meter, so the frame ticks leave the tree unchanged.
  */
 import type { JSXNode, KeyEvent } from "@linxiraos/pi-tui";
@@ -56,15 +56,15 @@ export function LiveVisualizer(props: LiveVisualizerProps): JSXNode {
 			return <spinner key="working" label={[{ s: color, t: phase }]} tone={PHASE_TONES[phase]} />;
 		}
 		return (
-			<row key="phase" role="omp.app.live.phase" gap="xs" align="center">
-				<text role="omp.app.live.dot" spans={[{ s: color, t: PHASE_ICONS[phase] }]} />
+			<row key="phase" role="zeta.app.live.phase" gap="xs" align="center">
+				<text role="zeta.app.live.dot" spans={[{ s: color, t: PHASE_ICONS[phase] }]} />
 				<text spans={[{ s: color, t: phase }]} />
 			</row>
 		);
 	};
 	return (
 		<card
-			role="omp.app.live"
+			role="zeta.app.live"
 			tone={() => PHASE_TONES[model.phase()]}
 			term={() => ({ phase: model.phase(), frame: model.frame(), energy: energy() }) satisfies LiveCardTerm}
 			onKey={onKey}
@@ -72,7 +72,7 @@ export function LiveVisualizer(props: LiveVisualizerProps): JSXNode {
 		>
 			<meter
 				key="wave"
-				role="omp.app.live.wave"
+				role="zeta.app.live.wave"
 				value={() => meterValue(energy())}
 				style="wave"
 				size="lg"
@@ -80,13 +80,13 @@ export function LiveVisualizer(props: LiveVisualizerProps): JSXNode {
 			/>
 			<text
 				key="transcript"
-				role="omp.app.live.transcript"
+				role="zeta.app.live.transcript"
 				spans={() => [{ s: "accent", t: model.transcript() }] satisfies TspSpan[]}
 				wrap="none"
 				truncate="start"
 				hidden={() => model.transcript() === ""}
 			/>
-			<row key="actions" role="omp.actions" gap="sm" align="center">
+			<row key="actions" role="zeta.actions" gap="sm" align="center">
 				{status}
 				<spacer grow={1} />
 				<ActionButton

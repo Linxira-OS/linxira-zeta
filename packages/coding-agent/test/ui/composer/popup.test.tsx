@@ -14,8 +14,8 @@ function mountPopup(
 ) {
 	return mountLayer(
 		() => (
-			<overlay key="complete" role="omp.autocomplete" term={{ columns: [12, 32], descriptionRows: 2, width }}>
-				<col role="omp.select">
+			<overlay key="complete" role="zeta.autocomplete" term={{ columns: [12, 32], descriptionRows: 2, width }}>
+				<col role="zeta.select">
 					<list key="list" max={{ lines: 10 }} selected={selected}>
 						{names.map(name => (
 							<item key={name} label={name} term={{ label: name, detail }} />

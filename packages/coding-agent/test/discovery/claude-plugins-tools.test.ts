@@ -41,7 +41,7 @@ describe("Claude Code marketplace plugin tool discovery", () => {
 	});
 
 	test("filters non-module files from marketplace plugin tools", async () => {
-		const pluginsDir = path.join(home, ".omp", "plugins");
+		const pluginsDir = path.join(home, ".zeta", "plugins");
 		const pluginPath = path.join(root, "fixture-plugin");
 		const toolsDir = path.join(pluginPath, "tools");
 		await fs.mkdir(pluginsDir, { recursive: true });

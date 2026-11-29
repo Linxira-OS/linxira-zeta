@@ -25,7 +25,7 @@ import { cleanupTempHome } from "./helpers/temp-home-cleanup";
 const SKILL = "upgrade-skill";
 
 /**
- * `omp plugin upgrade` installs a marketplace plugin's new version in a new
+ * `zetacode plugin upgrade` installs a marketplace plugin's new version in a new
  * cache directory (`<marketplace>___<plugin>___<version>`), points the
  * registry at it and deletes the old version's directory. A session that
  * discovered its skills before the upgrade must keep reading them.
@@ -57,12 +57,12 @@ describe("a plugin upgrade that replaces the plugin's version directory under a 
 		clearFsCache();
 		tempDir = fs.mkdtempSync(path.join(os.tmpdir(), "pi-skill-upgrade-project-"));
 		originalHome = process.env.HOME;
-		originalAgentDirEnv = process.env.PI_CODING_AGENT_DIR;
+		originalAgentDirEnv = process.env.ZETA_CODING_AGENT_DIR;
 		tempHomeDir = fs.mkdtempSync(path.join(os.tmpdir(), "pi-skill-upgrade-home-"));
 		process.env.HOME = tempHomeDir;
 		// Discovery reads `os.homedir()` and the agent dir; left alone they scan the real user's plugins and skills.
 		vi.spyOn(os, "homedir").mockReturnValue(tempHomeDir);
-		setAgentDir(path.join(tempHomeDir, ".omp", "agent"));
+		setAgentDir(path.join(tempHomeDir, ".zeta", "agent"));
 		installPluginVersion("1.0.0");
 	});
 
@@ -71,24 +71,24 @@ describe("a plugin upgrade that replaces the plugin's version directory under a 
 		discoveryHelpers.clearClaudePluginRootsCache();
 		clearFsCache();
 		vi.restoreAllMocks();
-		if (originalAgentDirEnv === undefined) delete process.env.PI_CODING_AGENT_DIR;
-		else process.env.PI_CODING_AGENT_DIR = originalAgentDirEnv;
+		if (originalAgentDirEnv === undefined) delete process.env.ZETA_CODING_AGENT_DIR;
+		else process.env.ZETA_CODING_AGENT_DIR = originalAgentDirEnv;
 		cleanupTempHome(() => ({ tempDir, tempHomeDir, originalHome }))();
 		for (const dir of extraDirs.splice(0)) removeSyncWithRetries(dir);
 		__resetDirsFromEnvForTests();
 	});
 
 	function pluginDir(version: string): string {
-		return path.join(tempHomeDir, ".omp", "plugins", "cache", "plugins", `market___upgrade-plugin___${version}`);
+		return path.join(tempHomeDir, ".zeta", "plugins", "cache", "plugins", `market___upgrade-plugin___${version}`);
 	}
 
 	function userRegistryPath(): string {
-		return path.join(tempHomeDir, ".omp", "plugins", "installed_plugins.json");
+		return path.join(tempHomeDir, ".zeta", "plugins", "installed_plugins.json");
 	}
 
 	/** The project-scope registry of a session whose cwd is `tempDir`. */
 	function projectRegistryPath(): string {
-		return path.join(tempDir, ".omp", "plugins", "installed_plugins.json");
+		return path.join(tempDir, ".zeta", "plugins", "installed_plugins.json");
 	}
 
 	function writePluginVersion(version: string): void {
@@ -113,7 +113,7 @@ describe("a plugin upgrade that replaces the plugin's version directory under a 
 	}
 
 	/**
-	 * What `omp plugin upgrade` leaves on disk: the new version installed and registered, and the old
+	 * What `zetacode plugin upgrade` leaves on disk: the new version installed and registered, and the old
 	 * one deleted when `previous` is given. Without it the old directory stays, as when another scope
 	 * still uses it or the installer keeps superseded versions for running sessions.
 	 */
@@ -134,13 +134,13 @@ describe("a plugin upgrade that replaces the plugin's version directory under a 
 	}
 
 	function otherPluginDir(): string {
-		return path.join(tempHomeDir, ".omp", "plugins", "cache", "plugins", "market___other-plugin___1.0.0");
+		return path.join(tempHomeDir, ".zeta", "plugins", "cache", "plugins", "market___other-plugin___1.0.0");
 	}
 
 	/**
 	 * Registers the plugin at `version` and another plugin with a different skill also named
 	 * {@link SKILL}. The plugin registered first keeps the bare name and the other one's skill is
-	 * namespaced. `upgradedLast` is the order `omp plugin upgrade` leaves: it rewrites the upgraded
+	 * namespaced. `upgradedLast` is the order `zetacode plugin upgrade` leaves: it rewrites the upgraded
 	 * plugin's entry, which moves it after the other plugin.
 	 */
 	function writeRegistryWithCollidingPlugin(version: string, upgradedLast = false): void {
@@ -162,9 +162,9 @@ describe("a plugin upgrade that replaces the plugin's version directory under a 
 		fs.writeFileSync(userRegistryPath(), JSON.stringify({ version: 2, plugins }));
 	}
 
-	/** A project skill at `<cwd>/.omp/skills/<name>/SKILL.md`. */
+	/** A project skill at `<cwd>/.zeta/skills/<name>/SKILL.md`. */
 	function writeProjectSkill(cwd: string, name: string, body: string): void {
-		const skillDir = path.join(cwd, ".omp", "skills", name);
+		const skillDir = path.join(cwd, ".zeta", "skills", name);
 		fs.mkdirSync(skillDir, { recursive: true });
 		fs.writeFileSync(
 			path.join(skillDir, "SKILL.md"),
@@ -179,7 +179,7 @@ describe("a plugin upgrade that replaces the plugin's version directory under a 
 		return dir;
 	}
 
-	/** What `omp plugin uninstall` leaves on disk: the plugin unregistered and its directory deleted. */
+	/** What `zetacode plugin uninstall` leaves on disk: the plugin unregistered and its directory deleted. */
 	function uninstallPlugin(version: string): void {
 		fs.writeFileSync(userRegistryPath(), JSON.stringify({ version: 2, plugins: {} }));
 		removeSyncWithRetries(pluginDir(version));

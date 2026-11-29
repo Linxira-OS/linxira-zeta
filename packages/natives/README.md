@@ -62,7 +62,7 @@ background RGB changes.
 Use `renderHtml` to convert HTML you already have to Markdown or plain text without making network requests.
 
 ```typescript
-import { renderHtml } from "@oh-my-pi/pi-natives";
+import { renderHtml } from "@linxira-zeta/pi-natives";
 
 const markdown = await renderHtml(html, {
 	baseUrl: "https://example.org/docs/",

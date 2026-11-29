@@ -19,7 +19,7 @@ describe("nested project roots", () => {
 	});
 
 	async function project(): Promise<string> {
-		tempDir = TempDir.createSync("@omp-lsp-nested-root-");
+		tempDir = TempDir.createSync("@zeta-lsp-nested-root-");
 		const root = tempDir.path();
 		await Bun.write(path.join(root, ".omp", "lsp.json"), JSON.stringify({ servers: { "xyz-ls": SERVER } }));
 		await Bun.write(path.join(root, "apps", "web", "xyz.project"), "");

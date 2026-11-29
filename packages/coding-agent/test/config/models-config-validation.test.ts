@@ -395,7 +395,7 @@ describe("models.yml input modality the catalog cannot express (#16342)", () => 
 		const authStorage = await AuthStorage.create(":memory:");
 		try {
 			const registry = new ModelRegistry(authStorage, file);
-			// `omp models refresh` force-reparses before draining. The warning
+			// `zetacode models refresh` force-reparses before draining. The warning
 			// from the constructor load must not be joined by a second copy.
 			await registry.refresh("offline", { refreshCommandCredentials: true });
 			expect(registry.getError()).toBeUndefined();

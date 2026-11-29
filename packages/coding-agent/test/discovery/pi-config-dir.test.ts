@@ -8,7 +8,7 @@ import { restoreEnvValue } from "../helpers/settings-test-state";
 
 describe("PI_CONFIG_DIR", () => {
 	const original = new Map<string, string | undefined>(
-		["PI_CONFIG_DIR", "PI_CODING_AGENT_DIR", "OMP_PROFILE", "PI_PROFILE"].map(key => [key, process.env[key]]),
+		["PI_CONFIG_DIR", "ZETA_CODING_AGENT_DIR", "OMP_PROFILE", "PI_PROFILE"].map(key => [key, process.env[key]]),
 	);
 	afterEach(() => {
 		for (const [key, value] of original) restoreEnvValue(key, value);
@@ -16,9 +16,9 @@ describe("PI_CONFIG_DIR", () => {
 	});
 
 	/** Applies directory env the way process startup does: set env, then rebuild the resolver. */
-	function startWith(env: { PI_CONFIG_DIR?: string; PI_CODING_AGENT_DIR?: string }): void {
+	function startWith(env: { PI_CONFIG_DIR?: string; ZETA_CODING_AGENT_DIR?: string }): void {
 		restoreEnvValue("PI_CONFIG_DIR", env.PI_CONFIG_DIR);
-		restoreEnvValue("PI_CODING_AGENT_DIR", env.PI_CODING_AGENT_DIR);
+		restoreEnvValue("ZETA_CODING_AGENT_DIR", env.ZETA_CODING_AGENT_DIR);
 		restoreEnvValue("OMP_PROFILE", undefined);
 		restoreEnvValue("PI_PROFILE", undefined);
 		__resetDirsFromEnvForTests();
@@ -31,11 +31,11 @@ describe("PI_CONFIG_DIR", () => {
 		expect(result[0]).toEqual({ path: expected, level: "user" });
 	});
 
-	// #18684: `omp agents unpack` writes to $PI_CODING_AGENT_DIR/agents; user agent
+	// #18684: `zetacode agents unpack` writes to $ZETA_CODING_AGENT_DIR/agents; user agent
 	// discovery and the agents hub must read and save under the same dir.
-	test("getConfigDirs places the native user base at PI_CODING_AGENT_DIR", () => {
+	test("getConfigDirs places the native user base at ZETA_CODING_AGENT_DIR", () => {
 		const agentDir = path.resolve(os.tmpdir(), "omp-custom-agent-dir");
-		startWith({ PI_CODING_AGENT_DIR: agentDir });
+		startWith({ ZETA_CODING_AGENT_DIR: agentDir });
 		const result = getConfigDirs("agents", { project: false });
 		expect(result[0]).toEqual({ path: path.join(agentDir, "agents"), level: "user" });
 	});

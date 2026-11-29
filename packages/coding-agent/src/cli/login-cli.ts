@@ -1,5 +1,5 @@
 /**
- * `omp login [provider]` — the terminal counterpart of the in-session `/login`.
+ * `zetacode login [provider]` — the terminal counterpart of the in-session `/login`.
  *
  * Authenticates against the same credential store sessions read (local
  * `agent.db`, or the configured auth broker), including OAuth providers
@@ -9,7 +9,7 @@
 import * as readline from "node:readline";
 import { getOAuthProviders } from "@linxiraos/pi-ai";
 import { LoginCancelledError } from "@linxiraos/pi-ai/error";
-import { APP_NAME, getProjectDir } from "@linxiraos/pi-utils";
+import { CLI_BIN_NAME, getProjectDir } from "@linxiraos/pi-utils";
 import chalk from "@linxiraos/pi-utils/chalk";
 import { connectedProviderName } from "../modes/view-model/chrome/format";
 import { ModelRegistry } from "../config/model-registry";
@@ -38,7 +38,7 @@ export async function runLoginCommand(provider: string | undefined): Promise<voi
 		const providerId = provider ?? (await pickOAuthProvider(rl, providers));
 		const info = providers.find(p => p.id === providerId);
 		if (!info) {
-			throw new Error(`Unknown OAuth provider '${providerId}'. Run \`${APP_NAME} login\` to pick one.`);
+			throw new Error(`Unknown OAuth provider '${providerId}'. Run \`${CLI_BIN_NAME} login\` to pick one.`);
 		}
 
 		const identity = await runTerminalOAuthLogin(rl, authStorage, info.id, { openBrowser: true });
@@ -55,7 +55,7 @@ export async function runLoginCommand(provider: string | undefined): Promise<voi
 		process.stdout.write(
 			chalk.green(`\nLogged in to ${connectedProviderName(info.id, info.name)}${who ? ` as ${who}` : ""}\n`),
 		);
-		for (const { tone, text } of loginFollowUps(info.id, identity, `\`${APP_NAME} login ${info.id}\``)) {
+		for (const { tone, text } of loginFollowUps(info.id, identity, `\`${CLI_BIN_NAME} login ${info.id}\``)) {
 			process.stdout.write(`${tone === "warning" ? chalk.yellow(text) : chalk.dim(text)}\n`);
 		}
 		const destination = await credentialStoreLabel(info.storeCredentialsAs ?? info.id);

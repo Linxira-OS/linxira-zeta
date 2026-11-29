@@ -75,7 +75,7 @@ function closedByExitRecovery(persisted: Message[]): Message[] {
 	return [...persisted, ...createInterruptedToolResults(branch), abort];
 }
 
-describe("AgentSession.restoreInterruptedTurn (omp --restore)", () => {
+describe("AgentSession.restoreInterruptedTurn (zetacode --restore)", () => {
 	let tempDir: TempDir;
 	let authStorage: AuthStorage;
 	let modelRegistry: ModelRegistry;

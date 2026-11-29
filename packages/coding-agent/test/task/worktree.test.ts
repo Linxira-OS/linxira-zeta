@@ -401,7 +401,7 @@ describe("worktree isolation helpers", () => {
 				await fs.writeFile(path.join(iso, fixtureName), `${isolatedLines.join("\n")}\n`);
 
 				const taskId = `dirty-context-${path.basename(isoRoot)}`;
-				let branchName = `omp/task/${taskId}`;
+				let branchName = `zeta/task/${taskId}`;
 				try {
 					const commitResult = await commitToBranch(iso, baseline, taskId, "dirty context merge");
 					if (!commitResult?.branchName) throw new Error("expected task branch");
@@ -442,7 +442,7 @@ describe("worktree isolation helpers", () => {
 				await fs.writeFile(path.join(iso, "leftover.txt"), "uncommitted\n");
 
 				const taskId = `older-parent-${path.basename(isoRoot)}`;
-				let branchName = `omp/task/${taskId}`;
+				let branchName = `zeta/task/${taskId}`;
 				try {
 					const commitResult = await commitToBranch(iso, baseline, taskId, "older parent");
 					if (!commitResult?.branchName) throw new Error("expected task branch");
@@ -475,7 +475,7 @@ describe("worktree isolation helpers", () => {
 				await fs.writeFile(path.join(iso, "agent.txt"), "uncommitted\n");
 
 				const taskId = `older-uncommitted-${path.basename(isoRoot)}`;
-				let branchName = `omp/task/${taskId}`;
+				let branchName = `zeta/task/${taskId}`;
 				try {
 					const commitResult = await commitToBranch(iso, baseline, taskId, "older parent, uncommitted");
 					if (!commitResult?.branchName) throw new Error("expected task branch");
@@ -1430,7 +1430,7 @@ describe("commitToBranch preserves agent commits", () => {
 		const aiMessage = vi.fn(async () => "fix: update line5 in clean commit example");
 		const result = await commitToBranch(isolation, baseline, taskId, undefined, aiMessage);
 
-		expect(result?.branchName).toBe(`omp/task/${taskId}`);
+		expect(result?.branchName).toBe(`zeta/task/${taskId}`);
 		expect(result?.baseSha).toBe(baseline.root.headCommit);
 		// commitMessage callback must NOT have been invoked — the agent's
 		// message is taken verbatim.
@@ -1558,7 +1558,7 @@ describe("commitToBranch preserves agent commits", () => {
 
 		const taskId = "dirty-parent-committed-agent";
 		const result = await commitToBranch(isolation, baseline, taskId, undefined);
-		expect(result?.branchName).toBe(`omp/task/${taskId}`);
+		expect(result?.branchName).toBe(`zeta/task/${taskId}`);
 
 		const merge = await mergeTaskBranches(parent, [
 			{ branchName: result!.branchName!, taskId, baseSha: result!.baseSha! },

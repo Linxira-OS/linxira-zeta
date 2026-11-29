@@ -44,7 +44,7 @@ describe("restricted sessions sharing extension providers", () => {
 	let providerRequests: number;
 	let settings: Settings;
 
-	const originalAgentDir = process.env.PI_CODING_AGENT_DIR;
+	const originalAgentDir = process.env.ZETA_CODING_AGENT_DIR;
 	const originalPiProfile = process.env.PI_PROFILE;
 	const originalOmpProfile = process.env.OMP_PROFILE;
 
@@ -66,7 +66,7 @@ describe("restricted sessions sharing extension providers", () => {
 			modelRegistry.clearSourceRegistrations(sourceId);
 			authStorage.close();
 		} finally {
-			restoreEnv("PI_CODING_AGENT_DIR", originalAgentDir);
+			restoreEnv("ZETA_CODING_AGENT_DIR", originalAgentDir);
 			restoreEnv("PI_PROFILE", originalPiProfile);
 			restoreEnv("OMP_PROFILE", originalOmpProfile);
 			__resetDirsFromEnvForTests();
@@ -75,7 +75,7 @@ describe("restricted sessions sharing extension providers", () => {
 	});
 
 	afterAll(() => {
-		restoreEnv("PI_CODING_AGENT_DIR", originalAgentDir);
+		restoreEnv("ZETA_CODING_AGENT_DIR", originalAgentDir);
 		restoreEnv("PI_PROFILE", originalPiProfile);
 		restoreEnv("OMP_PROFILE", originalOmpProfile);
 		__resetDirsFromEnvForTests();

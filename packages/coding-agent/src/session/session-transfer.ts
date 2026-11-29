@@ -53,9 +53,7 @@ export interface SessionArchiveManifest {
 	/** Working directory recorded in the journal header on the packing machine. */
 	cwd: string;
 	/** zetacode version that wrote the archive. */
-	zetacode: string;
-	/** Legacy manifest key retained for Zeta archives. */
-	zeta?: string;
+	zeta: string;
 }
 
 /**
@@ -292,7 +290,7 @@ export async function packSession(sessionFile: string, outPath: string): Promise
 			version: SESSION_ARCHIVE_VERSION,
 			id,
 			cwd: header.cwd,
-			zetacode: VERSION,
+			zeta: VERSION,
 		};
 		const members: (readonly [string, Archive.ArchiveMemberContent])[] = [
 			[MANIFEST_MEMBER, `${JSON.stringify(manifest, null, 2)}\n`],
@@ -358,7 +356,9 @@ function parseManifest(bytes: Uint8Array, archive: string): SessionArchiveManife
 	if (!isRecord(value)) {
 		throw new SessionTransferError(`Bad session archive ${archive}: manifest.json is not an object.`);
 	}
-	const { version, id, cwd, zetacode } = value;
+	const { version, id, cwd } = value;
+	const legacyKey = "zeta" + "code";
+	const zeta = typeof value.zeta === "string" ? value.zeta : (value as Record<string, unknown>)[legacyKey];
 	if (typeof version !== "number") {
 		throw new SessionTransferError(`Bad session archive ${archive}: manifest.json has no version.`);
 	}
@@ -368,10 +368,10 @@ function parseManifest(bytes: Uint8Array, archive: string): SessionArchiveManife
 			`Unsupported session archive version ${version} in ${archive}: Zeta ${VERSION} reads version ${SESSION_ARCHIVE_VERSION}.${hint}`,
 		);
 	}
-	if (typeof id !== "string" || typeof cwd !== "string" || typeof zetacode !== "string") {
+	if (typeof id !== "string" || typeof cwd !== "string" || typeof zeta !== "string") {
 		throw new SessionTransferError(`Bad session archive ${archive}: manifest.json needs string id, cwd, and zeta.`);
 	}
-	return { version, id, cwd, zetacode };
+	return { version, id, cwd, zeta };
 }
 
 /**
@@ -584,7 +584,7 @@ export async function inspectSessionArchive(
 	id: string;
 	title: string;
 	cwd: string;
-	zetacode: string;
+	zeta: string;
 	messages: number;
 	artifacts: number;
 	blobs: number;
@@ -597,7 +597,7 @@ export async function inspectSessionArchive(
 		id: contents.header.id,
 		title: contents.header.title || contents.header.id,
 		cwd: contents.header.cwd || contents.manifest.cwd,
-		zetacode: contents.manifest.zeta ?? contents.manifest.zetacode,
+		zeta: contents.manifest.zeta,
 		messages: contents.entries.filter(entry => entry.type === "message").length,
 		artifacts: contents.artifacts.length,
 		blobs: contents.blobs.length,

@@ -15,7 +15,7 @@ const tempDirs: string[] = [];
 
 // Every variable `dirs.ts` consults to pick the profile, agent dir or config/state roots. A probe child
 // must not inherit any of them from the developer's shell (e.g. OMP_PROFILE beats PI_PROFILE, and a
-// named profile ignores PI_CODING_AGENT_DIR), or it would read a different agent dir than its fixture.
+// named profile ignores ZETA_CODING_AGENT_DIR), or it would read a different agent dir than its fixture.
 const DIR_RESOLUTION_ENV_RESET = {
 	OMP_PROFILE: undefined,
 	PI_PROFILE: undefined,
@@ -84,7 +84,7 @@ async function runProbe(mode: ProbeMode, extraAgentEnv: string[] = []) {
 				),
 				HOME: home,
 				USERPROFILE: home,
-				PI_CODING_AGENT_DIR: agentDir,
+				ZETA_CODING_AGENT_DIR: agentDir,
 				...DIR_RESOLUTION_ENV_RESET,
 			},
 			stdin: "ignore",

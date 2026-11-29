@@ -62,7 +62,7 @@ export interface BlobBackend {
 	stop(): void;
 }
 
-/** `url` without userinfo (`user:password@`), for logs and the `omp ps` label. */
+/** `url` without userinfo (`user:password@`), for logs and the `zetacode ps` label. */
 export function redactUrl(url: string): string {
 	try {
 		const parsed = new URL(url);

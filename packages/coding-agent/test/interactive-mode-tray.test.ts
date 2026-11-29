@@ -412,7 +412,7 @@ describe("InteractiveMode tray", () => {
 		const widget = holding(node => JSON.stringify(node.p ?? {}).includes("usage: 42%"));
 		expect(widget).toBeGreaterThanOrEqual(0);
 		expect(widget).toBeLessThanOrEqual(activity);
-		const editor = holding(node => role(node) === "zeta.editor" || String(role(node)).startsWith("omp.editor."));
+		const editor = holding(node => role(node) === "zeta.editor" || String(role(node)).startsWith("zeta.editor."));
 		expect(editor).toBeGreaterThanOrEqual(tray);
 		const between = described.slice(widget, editor + 1);
 		expect(between.some(top => nodes(top).some(node => node.k === "spacer"))).toBe(false);

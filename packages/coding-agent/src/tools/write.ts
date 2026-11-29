@@ -344,7 +344,7 @@ function assertNotShorterReadProjection(
 	if (currentContent === undefined) {
 		// No source to discard, but the new file would be a silently incomplete copy ending in the notice.
 		throw new ToolError(
-			`Refusing to create '${displayPath}' from an incomplete read projection: the content ends with an omp read truncation notice, so the new file would be missing the omitted content and contain the notice. Re-read the omitted ranges and write the complete file.`,
+			`Refusing to create '${displayPath}' from an incomplete read projection: the content ends with an zetacode read truncation notice, so the new file would be missing the omitted content and contain the notice. Re-read the omitted ranges and write the complete file.`,
 		);
 	}
 	// A column-cap notice proves the page lossy at any length: a cut line ends in `…` in place of

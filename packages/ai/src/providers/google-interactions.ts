@@ -696,7 +696,7 @@ const streamGoogleInteractionsOnce = (
 			const headers: Record<string, string> = {
 				...model.headers,
 				...options.headers,
-				// The User-Agent stays this exact `omp/<semver>`; no header override may replace it.
+				// The User-Agent stays this exact `zeta/<semver>`; no header override may replace it.
 				"User-Agent": USER_AGENT,
 				Authorization: `Bearer ${apiKey}`,
 				"Content-Type": "application/json",

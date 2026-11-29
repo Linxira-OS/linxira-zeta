@@ -1861,7 +1861,7 @@ describe("usage command configuration", () => {
 			env: {
 				...process.env,
 				NO_COLOR: "1",
-				PI_CODING_AGENT_DIR: tempDir.path(),
+				ZETA_CODING_AGENT_DIR: tempDir.path(),
 				PI_CONFIG_FILES: overlayPath,
 			},
 		});
@@ -1877,7 +1877,7 @@ describe("usage command configuration", () => {
 	});
 });
 
-describe("omp usage accounts", () => {
+describe("zetacode usage accounts", () => {
 	afterEach(() => {
 		vi.restoreAllMocks();
 	});
@@ -1940,7 +1940,7 @@ describe("omp usage accounts", () => {
 	});
 });
 
-describe("omp usage account policy", () => {
+describe("zetacode usage account policy", () => {
 	let tempDir: TempDir;
 
 	beforeEach(() => {
@@ -2109,7 +2109,7 @@ describe("omp usage account policy", () => {
 	});
 });
 
-describe("omp usage reset", () => {
+describe("zetacode usage reset", () => {
 	interface ResetRequest {
 		method: string;
 		path: string;
@@ -2140,7 +2140,7 @@ describe("omp usage reset", () => {
 	let listed: PromiseWithResolvers<void>;
 	let tempDir: TempDir;
 	const originalEnv = {
-		PI_CODING_AGENT_DIR: process.env.PI_CODING_AGENT_DIR,
+		ZETA_CODING_AGENT_DIR: process.env.ZETA_CODING_AGENT_DIR,
 		OMP_PROFILE: process.env.OMP_PROFILE,
 		PI_PROFILE: process.env.PI_PROFILE,
 	};
@@ -2285,7 +2285,7 @@ describe("omp usage reset", () => {
 		expect(text).toContain(`[Codex · openai-codex/${team}]: 2 saved, 2 usable now, expires ${soon}`);
 		expect(text).toContain(`spare@example.test [Codex · openai-codex/${spare}]: 0 saved, 0 usable now`);
 		expect(text).toContain(`dev@example.test · Acme Corp [Claude · anthropic/${claude}]: 1 saved, 1 usable now`);
-		expect(text).toContain("omp usage reset <provider>/<credential id>");
+		expect(text).toContain("zetacode usage reset <provider>/<credential id>");
 		expect(consumes()).toEqual([]);
 		expect(process.exitCode).toBe(0);
 	});
@@ -2519,7 +2519,7 @@ describe("omp usage reset", () => {
 		["codex/active", "no account is active"],
 		["gemini/1", 'Unknown reset provider "gemini"'],
 		["codex/999", 'No stored account matches "codex/999"'],
-		["codex", "Choose an account with `omp usage reset <provider>/<credential id>`"],
+		["codex", "Choose an account with `zetacode usage reset <provider>/<credential id>`"],
 	])("refuses %s without spending", async (target, message) => {
 		await runUsageCommand({ action: "reset", target, noExtensions: true });
 
@@ -2634,7 +2634,7 @@ describe("omp usage reset", () => {
 	});
 });
 
-describe("omp usage saved-reset expiry banner", () => {
+describe("zetacode usage saved-reset expiry banner", () => {
 	afterEach(() => {
 		vi.restoreAllMocks();
 	});

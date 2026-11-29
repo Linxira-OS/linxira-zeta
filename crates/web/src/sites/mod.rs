@@ -86,7 +86,7 @@
 //! `{ site: "github", token: $GITHUB_TOKEN }`); a handler reads its token with
 //! [`Context::credential`] and adds it with [`Fetch::bearer`] or its own
 //! header. Every request without its own `User-Agent` gets
-//! `Options::api_user_agent` (`omp/<version>` from TS), which registries like
+//! `Options::api_user_agent` (`zeta/<version>` from TS), which registries like
 //! crates.io require.
 
 mod artifacthub;

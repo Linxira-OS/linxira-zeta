@@ -96,7 +96,7 @@ describe("Keenable web search provider", () => {
 		});
 
 		expect(captured[0].url).toBe("https://api.keenable.ai/v1/search/public");
-		expect(captured[0].headers.get("X-Keenable-Title")).toBe("oh-my-pi");
+		expect(captured[0].headers.get("X-Keenable-Title")).toBe("linxira-zeta");
 		expect(captured[0].headers.has("X-API-Key")).toBe(false);
 		expect(response.authMode).toBe("anonymous");
 	});

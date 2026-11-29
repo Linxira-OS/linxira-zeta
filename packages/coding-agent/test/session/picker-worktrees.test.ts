@@ -29,7 +29,7 @@ const TEST_ENV_KEYS = [
  * and a session whose worktree was removed must resume from the checkout.
  */
 describe.skipIf(process.platform === "win32")("resume picker across git worktrees", () => {
-	const originalAgentDir = process.env.PI_CODING_AGENT_DIR;
+	const originalAgentDir = process.env.ZETA_CODING_AGENT_DIR;
 	const originalEnv = Object.fromEntries(TEST_ENV_KEYS.map(key => [key, process.env[key]]));
 	let root: string;
 	let repo: string;
@@ -56,7 +56,7 @@ describe.skipIf(process.platform === "win32")("resume picker across git worktree
 			setAgentDir(originalAgentDir);
 		} else {
 			setAgentDir(path.join(getConfigRootDir(), "agent"));
-			delete process.env.PI_CODING_AGENT_DIR;
+			delete process.env.ZETA_CODING_AGENT_DIR;
 		}
 		for (const key of TEST_ENV_KEYS) {
 			if (originalEnv[key] === undefined) delete process.env[key];
@@ -133,7 +133,7 @@ describe.skipIf(process.platform === "win32")("resume picker across git worktree
 
 	it("keeps a removed worktree's session listed and relocates it into the checkout on resume", async () => {
 		const moved = await sessionMovedByWt("wt/gone");
-		// `omp worktree clear` removes and prunes: git no longer knows the worktree.
+		// `zetacode worktree clear` removes and prunes: git no longer knows the worktree.
 		await $`git worktree remove --force ${moved.worktree} && git worktree prune`.cwd(repo).quiet();
 
 		const listed = (await pickerSessions(repo)).find(s => s.id === moved.id);

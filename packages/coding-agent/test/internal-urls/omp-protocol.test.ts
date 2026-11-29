@@ -4,8 +4,8 @@ import { InternalUrlRouter } from "@linxiraos/zeta/internal-urls";
 import { getDocsDiskRoot } from "@linxiraos/zeta/internal-urls/docs-index";
 
 describe("OmpProtocolHandler", () => {
-	it("treats omp://docs as the documentation root", async () => {
-		const resource = await InternalUrlRouter.instance().resolve("omp://docs");
+	it("treats zeta://docs as the documentation root", async () => {
+		const resource = await InternalUrlRouter.instance().resolve("zeta://docs");
 
 		expect(resource.content).toContain("# Documentation");
 		expect(resource.content).toContain("tools/read.md");
@@ -13,8 +13,8 @@ describe("OmpProtocolHandler", () => {
 
 	it("resolves docs-prefixed documentation paths", async () => {
 		const router = InternalUrlRouter.instance();
-		const direct = await router.resolve("omp://tools/read.md");
-		const prefixed = await router.resolve("omp://docs/tools/read.md");
+		const direct = await router.resolve("zeta://tools/read.md");
+		const prefixed = await router.resolve("zeta://docs/tools/read.md");
 
 		expect(prefixed.content).toBe(direct.content);
 		expect(prefixed.content).toContain("# read");
@@ -29,22 +29,22 @@ describe("OmpProtocolHandler", () => {
 
 		// Both renderer entry points (sync read cards, async markdown links) must
 		// agree on the file, or a link opens a doc `read` never resolved.
-		expect(router.locateSync("omp://tools/read.md")).toBe(onDisk);
-		expect(router.locateSync("omp://docs/tools/read.md:1-20")).toBe(onDisk);
-		expect(await router.locate("omp://tools/read.md")).toBe(onDisk ?? null);
+		expect(router.locateSync("zeta://tools/read.md")).toBe(onDisk);
+		expect(router.locateSync("zeta://docs/tools/read.md:1-20")).toBe(onDisk);
+		expect(await router.locate("zeta://tools/read.md")).toBe(onDisk ?? null);
 	});
 
 	it("never locates a URL that names no doc on disk", async () => {
 		const router = InternalUrlRouter.instance();
 
 		// The docs root is a listing, and an unknown doc has no file: linking it
-		// would open something `omp://` does not serve.
-		expect(router.locateSync("omp://")).toBeUndefined();
-		expect(router.locateSync("omp://docs")).toBeUndefined();
-		expect(router.locateSync("omp://no-such-doc.md")).toBeUndefined();
-		expect(await router.locate("omp://no-such-doc.md")).toBeNull();
+		// would open something `zeta://` does not serve.
+		expect(router.locateSync("zeta://")).toBeUndefined();
+		expect(router.locateSync("zeta://docs")).toBeUndefined();
+		expect(router.locateSync("zeta://no-such-doc.md")).toBeUndefined();
+		expect(await router.locate("zeta://no-such-doc.md")).toBeNull();
 
 		// Render paths must survive a model-authored traversal URL.
-		expect(router.locateSync("omp://../AGENTS.md")).toBeUndefined();
+		expect(router.locateSync("zeta://../AGENTS.md")).toBeUndefined();
 	});
 });

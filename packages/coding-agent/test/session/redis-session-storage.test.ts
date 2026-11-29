@@ -230,7 +230,7 @@ describe("RedisSessionStorage", () => {
 
 		await expect(storage.writeTextAtomic(sessionPath, "new\n")).rejects.toThrow("EVAL transport failed");
 
-		expect(redis.strings.get(`omp:sessions:file:${sessionPath}`)).toBe("old\n");
+		expect(redis.strings.get(`zeta:sessions:file:${sessionPath}`)).toBe("old\n");
 		expect(redis.hashes.get("omp:sessions:meta")?.get(sessionPath)).toBe(oldMtime);
 		expect(storage.statSync(sessionPath).size).toBe(4);
 		expect(redis.calls.some(call => call.method === "send" && call.args[0] === "EVAL")).toBe(true);

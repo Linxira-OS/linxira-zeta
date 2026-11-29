@@ -10,7 +10,7 @@
  * same events. Keys only the program can interpret — typing into a search or
  * a draft, Tab between section headings, the provider-limits editor — are
  * handled here first (`onKey`). The search query is also an `input` child
- * (`omp.prefs.search`): Tern draws it as the search field and edits it
+ * (`zeta.prefs.search`): Tern draws it as the search field and edits it
  * natively (a click places the caret; ⇧-arrows, ⌘A and drags select), its
  * edits arriving as `edit` events (`onSearchEdit`).
  */

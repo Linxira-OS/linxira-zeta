@@ -1,12 +1,12 @@
 /**
- * `omp completions <bash|zsh|fish>` — print a shell completion script.
+ * `zetacode completions <bash|zsh|fish>` — print a shell completion script.
  *
  * The script is derived entirely from the declarative command/flag metadata
  * (see `cli/completion-gen.ts`), so it never drifts from the actual CLI surface.
  */
 
 import * as fs from "node:fs";
-import { APP_NAME, postmortem, VERSION } from "@linxiraos/pi-utils";
+import { APP_NAME, CLI_BIN_NAME, postmortem, VERSION } from "@linxiraos/pi-utils";
 import { Args, type CliConfig, Command, type CommandCtor } from "@linxiraos/pi-utils/cli";
 import { completionsHelp as commandHelp } from "../cli/command-help";
 import { buildSpec, generateCompletion, type Shell } from "../cli/completion-gen";
@@ -27,7 +27,7 @@ export async function generateLiveCompletion(shell: Shell): Promise<string> {
 		aliasMap.set(entry.name, [...merged]);
 	}
 
-	const config: CliConfig = { bin: APP_NAME, version: VERSION, commands: map };
+	const config: CliConfig = { bin: CLI_BIN_NAME, version: VERSION, commands: map };
 	return generateCompletion(shell, buildSpec(config, ROOT_COMMAND, aliasMap));
 }
 
@@ -42,15 +42,15 @@ export default class Completions extends Command {
 	};
 
 	static examples = [
-		`# zsh — eval at startup, or write to a file in $fpath\n  eval "$(${APP_NAME} completions zsh)"`,
-		`# bash\n  eval "$(${APP_NAME} completions bash)"`,
-		`# fish\n  ${APP_NAME} completions fish > ~/.config/fish/completions/${APP_NAME}.fish`,
+		`# zsh — eval at startup, or write to a file in $fpath\n  eval "$(${CLI_BIN_NAME} completions zsh)"`,
+		`# bash\n  eval "$(${CLI_BIN_NAME} completions bash)"`,
+		`# fish\n  ${CLI_BIN_NAME} completions fish > ~/.config/fish/completions/${CLI_BIN_NAME}.fish`,
 	];
 
 	async run(): Promise<void> {
 		const shell = this.argv[0];
 		if (!isShell(shell)) {
-			process.stderr.write(`Usage: ${APP_NAME} completions <${SHELLS.join("|")}>\n`);
+			process.stderr.write(`Usage: ${CLI_BIN_NAME} completions <${SHELLS.join("|")}>\n`);
 			process.exitCode = 1;
 			return;
 		}
@@ -63,7 +63,7 @@ export default class Completions extends Command {
 /**
  * Write all of `text` to fd 1, tracking the written offset across partial
  * writes and `EAGAIN`. `Bun.write(Bun.stdout, …)` can replay the first chunk
- * when fd 1 is a non-blocking pipe, corrupting `eval "$(omp completions zsh)"`.
+ * when fd 1 is a non-blocking pipe, corrupting `eval "$(zetacode completions zsh)"`.
  */
 function writeStdoutFully(text: string): void {
 	const buf = Buffer.from(text, "utf8");

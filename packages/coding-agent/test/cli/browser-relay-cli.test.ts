@@ -138,7 +138,7 @@ function runExtensionWorker(script: string, port: number, manifest: object): () 
 	};
 }
 
-describe("omp browser-relay install", () => {
+describe("zetacode browser-relay install", () => {
 	let dir: TempDir;
 	let relay: RelayServer | undefined;
 	let stopWorker: (() => void) | undefined;

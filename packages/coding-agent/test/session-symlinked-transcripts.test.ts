@@ -2,7 +2,7 @@
  * Regression for #15878: a transcript placed in a session directory as a
  * symlink — a launcher's, a supervisor's clean-up tool's — is a transcript
  * like any other. `Bun.Glob` walks no symlink unless it is asked to, so
- * `omp --session-dir <dir> --resume <id>` found nothing where a hardlink, or
+ * `zetacode --session-dir <dir> --resume <id>` found nothing where a hardlink, or
  * a copy, resumed the very same bytes.
  */
 import { afterEach, beforeEach, describe, expect, it } from "bun:test";

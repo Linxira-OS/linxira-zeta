@@ -11,7 +11,7 @@ import type { CliConfig, CommandCtor } from "@linxiraos/pi-utils/cli";
 // subcommand. The generators are pure functions of this shape, so pinning their
 // output here defends the exact bytes each shell parses without booting the CLI.
 const spec: CompletionSpec = {
-	bin: "omp",
+	bin: "zetacode",
 	root: {
 		flags: [
 			{ name: "model", description: "Model to use", value: { kind: "models", multiple: false }, repeatable: false },
@@ -52,21 +52,21 @@ describe("generateCompletion — bash", () => {
 	const out = generateCompletion("bash", spec);
 
 	it("registers the dispatcher and resolves alias arms to the canonical handler", () => {
-		expect(out).toContain("complete -F _omp omp");
-		expect(out).toContain("_omp_cmd_commit");
+		expect(out).toContain("complete -F _zeta zetacode");
+		expect(out).toContain("_zeta_cmd_commit");
 		// worktree + its alias dispatch to the same function
 		expect(out).toContain("worktree|wt)");
 	});
 
 	it("completes enum, dynamic, and comma-list flag values by previous flag", () => {
 		expect(out).toContain('--thinking)\n\t\t\tCOMPREPLY=( $(compgen -W "low high"');
-		expect(out).toContain('--model)\n\t\t\tCOMPREPLY=( $(compgen -W "$(command omp __complete models -- "$cur"');
+		expect(out).toContain('--model)\n\t\t\tCOMPREPLY=( $(compgen -W "$(command zetacode __complete models -- "$cur"');
 		expect(out).toContain("--resume|-r)");
-		expect(out).toContain("command omp __complete sessions");
+		expect(out).toContain("command zetacode __complete sessions");
 		// static comma list routes through the comma-aware helper
-		expect(out).toContain('--tools)\n\t\t\t_omp_comma "read bash"');
+		expect(out).toContain('--tools)\n\t\t\t_zeta_comma "read bash"');
 		// multiple-value models flag also uses the comma helper
-		expect(out).toContain("--models)\n\t\t\t_omp_comma");
+		expect(out).toContain("--models)\n\t\t\t_zeta_comma");
 	});
 
 	it("offers subcommand names and root flags at the top level", () => {
@@ -74,9 +74,9 @@ describe("generateCompletion — bash", () => {
 	});
 
 	it("completes a subcommand's positional enum and its own flags", () => {
-		expect(out).toContain("_omp_cmd_worktree()");
+		expect(out).toContain("_zeta_cmd_worktree()");
 		expect(out).toContain('compgen -W "list clear"');
-		expect(out).toContain("_omp_cmd_commit()");
+		expect(out).toContain("_zeta_cmd_commit()");
 		expect(out).toContain('compgen -W "--push"');
 	});
 });
@@ -134,20 +134,20 @@ const hasZsh = (() => {
 describe.skipIf(!hasZsh)("zsh action helper under _arguments' calling convention", () => {
 	it("reads the completion kind past the compadd options zsh prepends", () => {
 		const script = generateCompletion("zsh", spec);
-		const start = script.indexOf("_omp_call() {");
+		const start = script.indexOf("_zeta_call() {");
 		expect(start).toBeGreaterThanOrEqual(0);
 		const fn = script.slice(start, script.indexOf("\n}\n", start) + 3);
 
 		const dir = fs.mkdtempSync(path.join(os.tmpdir(), "omp-zsh-action-"));
 		try {
-			// `command omp` bypasses shell functions, so the stub must be an
+			// `command zetacode` bypasses shell functions, so the stub must be an
 			// executable on PATH.
 			const bin = path.join(dir, "omp");
 			fs.writeFileSync(bin, `#!/bin/sh\nprintf '%s\\n' "$*" >> "${dir}/argv.log"\n`, { mode: 0o755 });
 			fs.writeFileSync(
 				path.join(dir, "harness.zsh"),
 				// _describe only exists inside a completion context.
-				`_describe() { :; }\n${fn}\n_omp_call -n -J -default- sessions\n`,
+				`_describe() { :; }\n${fn}\n_zeta_call -n -J -default- sessions\n`,
 			);
 
 			const result = Bun.spawnSync(["zsh", "-f", path.join(dir, "harness.zsh")], {
@@ -174,26 +174,26 @@ describe("generateCompletion — zsh", () => {
 	const out = generateCompletion("zsh", spec);
 
 	it("emits the compdef header and dual-mode (autoload + eval) tail", () => {
-		expect(out.startsWith("#compdef omp")).toBe(true);
-		expect(out).toContain('if [ "$funcstack[1]" = "_omp" ]; then');
-		expect(out).toContain("compdef _omp omp");
+		expect(out.startsWith("#compdef zetacode")).toBe(true);
+		expect(out).toContain('if [ "$funcstack[1]" = "_zeta" ]; then');
+		expect(out).toContain("compdef _zeta zetacode");
 	});
 
 	it("maps value sources to the right _arguments actions", () => {
-		expect(out).toContain("'--model[Model to use]:model:_omp_call models'");
-		expect(out).toContain("'--models[Model list]:models:_omp_models_list'");
+		expect(out).toContain("'--model[Model to use]:model:_zeta_call models'");
+		expect(out).toContain("'--models[Model list]:models:_zeta_models_list'");
 		expect(out).toContain("'--thinking[Effort]:value:(low high)'");
-		expect(out).toContain("'--tools[Tools]:value:_omp_tools'");
-		expect(out).toContain("'(-r --resume)'{-r,--resume}'[Resume]:session:_omp_call sessions'");
+		expect(out).toContain("'--tools[Tools]:value:_zeta_tools'");
+		expect(out).toContain("'(-r --resume)'{-r,--resume}'[Resume]:session:_zeta_call sessions'");
 		expect(out).toContain("'--session-dir[Dir]:dir:_files -/'");
 		// repeatable short+long flag uses the `*{...}` form
 		expect(out).toContain("'*'{-e,--extension}'[Ext]:file:_files'");
 		// the static tool list helper is baked
-		expect(out).toContain("_omp_tools() { _values -s , 'tools' read bash }");
+		expect(out).toContain("_zeta_tools() { _values -s , 'tools' read bash }");
 	});
 
 	it("dispatches aliased subcommands and completes positional enums", () => {
-		expect(out).toContain("worktree|wt) _omp_cmd_worktree ;;");
+		expect(out).toContain("worktree|wt) _zeta_cmd_worktree ;;");
 		expect(out).toContain("':action:(list clear)'");
 	});
 });
@@ -202,7 +202,7 @@ describe("generateCompletion — fish", () => {
 	const out = generateCompletion("fish", spec);
 
 	it("declares the no-subcommand predicate over every command token", () => {
-		expect(out).toContain("function __fish_omp_no_subcommand");
+		expect(out).toContain("function __fish_zeta_no_subcommand");
 		expect(out).toContain("if contains -- $i commit worktree wt");
 	});
 
@@ -212,10 +212,12 @@ describe("generateCompletion — fish", () => {
 	});
 
 	it("maps value sources to fish completion args", () => {
-		expect(out).toContain("-l model -d 'Model to use' -x -a '(command omp __complete models -- (commandline -ct))'");
+		expect(out).toContain(
+			"-l model -d 'Model to use' -x -a '(command zetacode __complete models -- (commandline -ct))'",
+		);
 		expect(out).toContain("-l thinking -d 'Effort' -x -a 'low high'");
 		expect(out).toContain("-l tools -d 'Tools' -x -a 'read bash'");
-		expect(out).toContain("-s r -l resume -d 'Resume' -x -a '(command omp __complete sessions");
+		expect(out).toContain("-s r -l resume -d 'Resume' -x -a '(command zetacode __complete sessions");
 		// a bare boolean flag takes no value
 		expect(out).toContain("-s p -l print -d 'Print'");
 		expect(out).not.toContain("-l print -d 'Print' -x");
@@ -233,7 +235,7 @@ describe("buildSpec", () => {
 
 	it("lifts the root command's flags and excludes root + hidden from subcommands", () => {
 		const config: CliConfig = {
-			bin: "omp",
+			bin: "zetacode",
 			version: "0",
 			commands: new Map<string, CommandCtor>([
 				["launch", fakeCmd({ hidden: true, flags: { model: { kind: "string" } }, args: {} })],
@@ -251,7 +253,7 @@ describe("buildSpec", () => {
 
 	it("classifies flag value sources from descriptor metadata", () => {
 		const config: CliConfig = {
-			bin: "omp",
+			bin: "zetacode",
 			version: "0",
 			commands: new Map<string, CommandCtor>([
 				[
@@ -293,15 +295,15 @@ describe("live completion surface", () => {
 		expect(stdout).toContain(":value:(off minimal low medium high xhigh max auto)");
 		expect(stdout).toContain(":value:(always-ask always-ask-cached write yolo)");
 		// Real subcommands present; dynamic callbacks wired.
-		expect(stdout).toContain("_omp_cmd_commit");
+		expect(stdout).toContain("_zeta_cmd_commit");
 		expect(stdout).toContain("'completions:");
-		// zsh routes single-value dynamic flags through the _omp_call action, which
-		// itself shells out to `omp __complete $kind`.
-		expect(stdout).toContain("_omp_call models");
-		expect(stdout).toContain("_omp_call sessions");
-		expect(stdout).toContain("command omp __complete $kind");
+		// zsh routes single-value dynamic flags through the _zeta_call action, which
+		// itself shells out to `zetacode __complete $kind`.
+		expect(stdout).toContain("_zeta_call models");
+		expect(stdout).toContain("_zeta_call sessions");
+		expect(stdout).toContain("command zetacode __complete $kind");
 		// Hidden/default commands must NOT surface as completable subcommands.
-		expect(stdout).not.toContain("_omp_cmd_launch");
-		expect(stdout).not.toContain("_omp_cmd___complete");
+		expect(stdout).not.toContain("_zeta_cmd_launch");
+		expect(stdout).not.toContain("_zeta_cmd___complete");
 	}, 30_000);
 });

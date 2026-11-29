@@ -47,7 +47,7 @@ const GUEST_NAME = "chrome";
 /** chrome.storage.local key (panel-owned): directories recent panel sessions started in, newest first. */
 const RECENT_DIRS_KEY = "omp.recentDirs";
 /** chrome.storage.session key (panel-owned): tabs and tab group of each conversation, by session id. */
-const CONVERSATIONS_KEY = "omp.panel.conversations";
+const CONVERSATIONS_KEY = "zeta.panel.conversations";
 const TOAST_MS = 3000;
 const ERROR_TOAST_MS = 6000;
 const COMPACTION_NOTICE = /^(?:compacting context|context compacted|compaction (?:aborted|failed))/i;
@@ -568,7 +568,7 @@ export function App({ worker, windowId }: { worker: WorkerClient; windowId: numb
 				const tabIds = [...new Set([...(before?.tabIds ?? []), ...promptTabIds])];
 				updateConversation(target.id, { tabIds, groupId: before?.groupId });
 				if (tabIds.length > 0) {
-					const groupTitle = `omp · ${target.getSnapshot().state?.sessionName ?? target.title}`;
+					const groupTitle = `zetacode · ${target.getSnapshot().state?.sessionName ?? target.title}`;
 					worker.request("groupTabs", { tabIds, title: groupTitle, groupId: before?.groupId }).then(
 						({ groupId }) => updateConversation(target.id, { tabIds, groupId }),
 						error => notify("warning", `Couldn’t group the conversation’s tabs: ${errorMessage(error)}`),
@@ -805,7 +805,7 @@ export function App({ worker, windowId }: { worker: WorkerClient; windowId: numb
 			return {
 				key: `exit-${session.id}`,
 				tone: "error",
-				message: `omp exited${exited.code === null ? "" : ` (code ${exited.code})`}${detail === "" ? "." : `: ${detail}`}`,
+				message: `zetacode exited${exited.code === null ? "" : ` (code ${exited.code})`}${detail === "" ? "." : `: ${detail}`}`,
 				action: { label: "New chat", run: () => show(null, null) },
 			};
 		}
@@ -879,7 +879,7 @@ export function App({ worker, windowId }: { worker: WorkerClient; windowId: numb
 			meta: "copy command",
 			disabled: sessionId === undefined,
 			onSelect: () => {
-				const command = `omp --resume ${sessionId}`;
+				const command = `zetacode --resume ${sessionId}`;
 				void navigator.clipboard.writeText(command).then(
 					() => notify("info", `Copied “${command}”. Paste it in a terminal.`),
 					error => notify("error", `Couldn’t copy: ${errorMessage(error)}`),

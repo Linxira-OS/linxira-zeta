@@ -25,11 +25,11 @@ afterEach(async () => {
 
 /** Start the fixture and record every session event frame it writes. */
 async function start(): Promise<{ rpc: RpcClient; events: AgentSessionEvent[] }> {
-	directory = await fs.mkdtemp(path.join(os.tmpdir(), "omp-rpc-progress-"));
+	directory = await fs.mkdtemp(path.join(os.tmpdir(), "zeta-rpc-progress-"));
 	client = new RpcClient({
 		command: [process.execPath, FIXTURE],
 		cwd: directory,
-		env: { PI_CODING_AGENT_DIR: directory, PI_NO_TITLE: "1" },
+		env: { ZETA_CODING_AGENT_DIR: directory, PI_NO_TITLE: "1" },
 	});
 	const events: AgentSessionEvent[] = [];
 	client.onSessionEvent(event => events.push(event));

@@ -241,7 +241,7 @@ export class StudioSessionPortabilityService {
 						.slice(0, 1024) || info.id,
 				sourceDirectory: sanitizeText(info.cwd).replaceAll("\0", "").slice(0, 1024) || "—",
 				destinationDirectory: target.cwd,
-				upstreamVersion: sanitizeText(info.zetacode)
+				upstreamVersion: sanitizeText(info.zeta)
 					.replace(/[\x00-\x1f]/g, " ")
 					.slice(0, 256),
 				messages: info.messages,

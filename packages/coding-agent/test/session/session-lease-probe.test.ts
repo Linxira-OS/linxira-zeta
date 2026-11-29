@@ -123,7 +123,7 @@ describe("session lease probe", () => {
 		expect(probes).toBeGreaterThan(sawHeld);
 	}, 60_000);
 
-	it("`omp session lease --json` lists held ids and treats free and garbage ids as not held", async () => {
+	it("`zetacode session lease --json` lists held ids and treats free and garbage ids as not held", async () => {
 		using tempDir = TempDir.createSync("@omp-lease-cli-");
 		const heldId = uniqueId("held");
 		// Not a plain token, so claim and probe must agree on the hashed lease name.
@@ -133,7 +133,7 @@ describe("session lease probe", () => {
 		try {
 			const ids = [heldId, uniqueId("free"), "../../etc/passwd", "", "-dash", "x".repeat(300), hashedHeldId];
 			const result = Bun.spawnSync([process.execPath, CLI, "session", "lease", "--json", "--", ...ids], {
-				env: { ...process.env, PI_CODING_AGENT_DIR: tempDir.join("agent") },
+				env: { ...process.env, ZETA_CODING_AGENT_DIR: tempDir.join("agent") },
 			});
 			expect(result.exitCode, result.stderr.toString()).toBe(0);
 			expect(JSON.parse(result.stdout.toString())).toEqual({ held: [heldId, hashedHeldId], unknown: [] });

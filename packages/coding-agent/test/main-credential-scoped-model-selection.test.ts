@@ -23,7 +23,7 @@ import type { CreateAgentSessionOptions } from "@linxiraos/zeta/sdk";
 import { AuthStorage } from "@linxiraos/zeta/session/auth-storage";
 import { __resetDirsFromEnvForTests, getModelDbPath, setAgentDir } from "@linxiraos/pi-utils";
 
-const originalAgentDir = process.env.PI_CODING_AGENT_DIR;
+const originalAgentDir = process.env.ZETA_CODING_AGENT_DIR;
 let agentDirRoot: string | undefined;
 
 beforeEach(async () => {
@@ -38,9 +38,9 @@ afterEach(async () => {
 	clearOmpExtensionCliRoots();
 
 	if (originalAgentDir === undefined) {
-		delete process.env.PI_CODING_AGENT_DIR;
+		delete process.env.ZETA_CODING_AGENT_DIR;
 	} else {
-		process.env.PI_CODING_AGENT_DIR = originalAgentDir;
+		process.env.ZETA_CODING_AGENT_DIR = originalAgentDir;
 	}
 	__resetDirsFromEnvForTests();
 	if (agentDirRoot) {

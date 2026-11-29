@@ -34,7 +34,7 @@ describe("ACP /mcp config resolution", () => {
 	beforeEach(async () => {
 		outputs.length = 0;
 		originalProjectDir = getProjectDir();
-		originalAgentDir = process.env.PI_CODING_AGENT_DIR;
+		originalAgentDir = process.env.ZETA_CODING_AGENT_DIR;
 		originalPiProfile = process.env.PI_PROFILE;
 		originalOmpProfile = process.env.OMP_PROFILE;
 		projectDir = await fs.mkdtemp(path.join(os.tmpdir(), "omp-mcp-acp-project-"));
@@ -52,7 +52,7 @@ describe("ACP /mcp config resolution", () => {
 		setProjectDir(originalProjectDir);
 		restoreEnvValue("PI_PROFILE", originalPiProfile);
 		restoreEnvValue("OMP_PROFILE", originalOmpProfile);
-		restoreEnvValue("PI_CODING_AGENT_DIR", originalAgentDir);
+		restoreEnvValue("ZETA_CODING_AGENT_DIR", originalAgentDir);
 		__resetDirsFromEnvForTests();
 		await removeWithRetries(projectDir);
 		await removeWithRetries(processDir);

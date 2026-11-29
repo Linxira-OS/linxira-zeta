@@ -41,7 +41,7 @@ if ($PSVersionTable.PSVersion -lt [version]"5.1") {
     throw "Windows PowerShell 5.1 or newer is required (found $($PSVersionTable.PSVersion)). Install PowerShell 7 from https://aka.ms/powershell and re-run the installer."
 }
 
-$Repo = "can1357/oh-my-pi"
+$Repo = "can1357/linxira-zeta"
 $Package = "@linxiraos/pi-coding-agent"
 $InstallDir = if ($env:PI_INSTALL_DIR) { $env:PI_INSTALL_DIR } else { "$env:LOCALAPPDATA\omp" }
 $BuildUrl = if ($env:PI_BUILD_URL) { $env:PI_BUILD_URL.TrimEnd("/") } else { "https://build.stencil.so" }
@@ -376,7 +376,7 @@ function Remove-OmpPath {
     try {
         Remove-Item -LiteralPath $Path -Recurse -Force
     } catch {
-        throw "Could not remove ${Path}: $_`nClose any running omp sessions, then re-run the uninstall."
+        throw "Could not remove ${Path}: $_`nClose any running zetacode sessions, then re-run the uninstall."
     }
 }
 
@@ -542,7 +542,7 @@ function Uninstall-Omp {
         Write-Host ""
         Write-Host "[OK] Uninstalled omp" -ForegroundColor Green
     } else {
-        Write-Host "No omp install found in $InstallDir or in bun's or npm's global packages."
+        Write-Host "No zetacode install found in $InstallDir or in bun's or npm's global packages."
     }
 
     $Active = Get-Command omp -CommandType Application -ErrorAction SilentlyContinue | Select-Object -First 1

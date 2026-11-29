@@ -12,12 +12,12 @@ describe("RPC bash context exclusion", () => {
 	let command: string[];
 
 	beforeEach(async () => {
-		directory = await fs.mkdtemp(path.join(os.tmpdir(), "omp-rpc-bash-exclusion-"));
+		directory = await fs.mkdtemp(path.join(os.tmpdir(), "zeta-rpc-bash-exclusion-"));
 		command = [process.execPath, path.join(import.meta.dir, "fixtures", "bash-rpc-agent.ts")];
 		client = new RpcClient({
 			command,
 			cwd: directory,
-			env: { PI_CODING_AGENT_DIR: directory, PI_NO_TITLE: "1" },
+			env: { ZETA_CODING_AGENT_DIR: directory, PI_NO_TITLE: "1" },
 		});
 	});
 

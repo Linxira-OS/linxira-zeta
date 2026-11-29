@@ -8,7 +8,7 @@
  * transports read. A field missing from either step silently degrades to the
  * snowflake-string default, which is the hang the option exists to avoid.
  *
- * Both OMP-native loaders are covered: `.omp/mcp.json` (native provider) and a
+ * Both Zeta-native loaders are covered: `.zeta/mcp.json` (native provider) and a
  * standalone project-root `.mcp.json` (mcp-json provider).
  *
  * Separately, `isSameMCPConnection` treats two differently-named entries with the
@@ -27,7 +27,7 @@ import { loadAllMCPConfigs } from "@linxiraos/zeta/mcp/config";
 import { getConfigRootDir, logger, removeWithRetries, setAgentDir } from "@linxiraos/pi-utils";
 import mcpSchema from "../../src/config/mcp-schema.json" with { type: "json" };
 
-const originalAgentDirEnv = process.env.PI_CODING_AGENT_DIR;
+const originalAgentDirEnv = process.env.ZETA_CODING_AGENT_DIR;
 const fallbackAgentDir = path.join(getConfigRootDir(), "agent");
 
 let tempAgentDir = "";
@@ -52,7 +52,7 @@ afterEach(async () => {
 		setAgentDir(originalAgentDirEnv);
 	} else {
 		setAgentDir(fallbackAgentDir);
-		delete process.env.PI_CODING_AGENT_DIR;
+		delete process.env.ZETA_CODING_AGENT_DIR;
 	}
 	if (originalHome === undefined) delete process.env.HOME;
 	else process.env.HOME = originalHome;
@@ -69,7 +69,7 @@ async function loadFrom(file: string, mcpServers: Record<string, unknown>) {
 	return configs;
 }
 
-test("requestIdFormat from .omp/mcp.json reaches the transport config", async () => {
+test("requestIdFormat from .zeta/mcp.json reaches the transport config", async () => {
 	const configs = await loadFrom(path.join(".omp", "mcp.json"), {
 		xcode: { type: "stdio", command: "/usr/bin/xcrun", args: ["mcpbridge"], requestIdFormat: "number" },
 		plain: { type: "stdio", command: "/bin/echo" },
@@ -116,7 +116,7 @@ test('an explicit "number" is the default, so dedup collapses it with an unset a
 });
 
 for (const [provider, file] of [
-	["native", ".omp/mcp.json"],
+	["native", ".zeta/mcp.json"],
 	["standalone", ".mcp.json"],
 	["plugin", "plugin/.mcp.json"],
 ] as const) {
@@ -157,7 +157,7 @@ for (const [provider, file] of [
 }
 
 test("instructions does not split one endpoint into two connections", async () => {
-	const configs = await loadFrom(".omp/mcp.json", {
+	const configs = await loadFrom(".zeta/mcp.json", {
 		quiet: { command: "/bin/echo", instructions: false },
 		loud: { command: "/bin/echo" },
 	});

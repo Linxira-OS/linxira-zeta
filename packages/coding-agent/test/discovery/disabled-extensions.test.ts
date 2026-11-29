@@ -32,7 +32,7 @@ describe("disabledExtensions runtime filtering", () => {
 
 	beforeEach(async () => {
 		resetSettingsForTest();
-		originalAgentDirEnv = process.env.PI_CODING_AGENT_DIR;
+		originalAgentDirEnv = process.env.ZETA_CODING_AGENT_DIR;
 		originalOmpProfileEnv = process.env.OMP_PROFILE;
 		originalPiProfileEnv = process.env.PI_PROFILE;
 		originalHome = process.env.HOME;
@@ -62,7 +62,7 @@ describe("disabledExtensions runtime filtering", () => {
 		restoreEnvValue("HOME", originalHome);
 		restoreEnvValue("OMP_PROFILE", originalOmpProfileEnv);
 		restoreEnvValue("PI_PROFILE", originalPiProfileEnv);
-		restoreEnvValue("PI_CODING_AGENT_DIR", originalAgentDirEnv);
+		restoreEnvValue("ZETA_CODING_AGENT_DIR", originalAgentDirEnv);
 		restoreEnvValue("USERPROFILE", originalUserProfile);
 		__resetDirsFromEnvForTests();
 		await removeWithRetries(tempHomeDir);
@@ -140,7 +140,7 @@ describe("disabledExtensions runtime filtering", () => {
 	});
 
 	test("marks a disabled lower-priority row shadowed when an enabled higher-priority item owns the key", async () => {
-		// Enabled builtin .omp/AGENTS.md (priority 100) already exists at project
+		// Enabled builtin .zeta/AGENTS.md (priority 100) already exists at project
 		// depth 0 from beforeEach; add a lower-priority .claude/CLAUDE.md at the
 		// same depth and disable it.
 		await fs.mkdir(path.join(tempDir, ".claude"), { recursive: true });

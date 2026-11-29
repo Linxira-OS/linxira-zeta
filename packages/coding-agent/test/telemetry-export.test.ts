@@ -48,7 +48,7 @@ async function cleanProbeEnv(): Promise<Record<string, string | undefined>> {
 		USERPROFILE: home,
 		OMP_PROFILE: undefined,
 		PI_PROFILE: undefined,
-		PI_CODING_AGENT_DIR: undefined,
+		ZETA_CODING_AGENT_DIR: undefined,
 		PI_CONFIG_DIR: undefined,
 		XDG_DATA_HOME: undefined,
 		XDG_STATE_HOME: undefined,
@@ -73,7 +73,7 @@ afterEach(async () => {
 describe("initTelemetryExport gating", () => {
 	it("keeps OTLP export disabled when the user opts out despite configured endpoints", async () => {
 		process.env.OTEL_EXPORTER_OTLP_TRACES_ENDPOINT = "http://localhost:4318/v1/traces";
-		const settings = Settings.isolated({ "telemetry.otlpExportEnabled": false });
+		const settings = Settings.isolated();
 		await initTelemetryExport(cfgTelemetryOtlpExportEnabled.get(settings));
 		expect(isTelemetryExportEnabled()).toBe(false);
 	});

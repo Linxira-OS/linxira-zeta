@@ -186,7 +186,7 @@ export async function credentialVaultAvailable(): Promise<boolean> {
 
 /**
  * The master key in the OS vault, base64, for moving it to another machine
- * (`omp auth key`); `null` when the vault holds none.
+ * (`zetacode auth key`); `null` when the vault holds none.
  * @throws {Error} when the vault is unavailable, or in a test process.
  */
 export async function readCredentialMasterKey(): Promise<string | null> {

@@ -4,7 +4,7 @@ import { resolveBuiltinToolPlan, type ToolSession } from "@linxiraos/zeta/tools"
 import { BUILTIN_TOOL_HELP, BUILTIN_TOOL_NAMES } from "@linxiraos/zeta/tools/builtin-names";
 
 describe("BUILTIN_TOOL_HELP", () => {
-	// `omp --help` groups tools by this map; it must match what a default session actually gets.
+	// `zetacode --help` groups tools by this map; it must match what a default session actually gets.
 	test("matches the tools a top-level session allows under default settings", async () => {
 		const session: ToolSession = {
 			cwd: "/tmp",
