@@ -41,10 +41,10 @@ The most capable agent surface that ships. Continuously tuned by real-world use 
 **macOS · Linux**
 
 ```sh
-curl -fsSL https://omp.sh/install | sh
+curl -fsSL https://linxira-os.github.io/install.sh | sh
 ```
 
-The install scripts fetch the prebuilt binary from `build.stencil.so` and check its SHA-256 before installing it; pass `--source` (PowerShell: `-Source`) to install the package with bun instead. Pin a release with `curl -fsSL https://omp.sh/install | sh -s -- --binary --ref v<version>` (PowerShell: `-Binary -Ref v<version>`).
+The install scripts fetch the prebuilt binary from `build.stencil.so` and check its SHA-256 before installing it; pass `--source` (PowerShell: `-Source`) to install the package with bun instead. Pin a release with `curl -fsSL https://linxira-os.github.io/install.sh | sh -s -- --binary --ref v<version>` (PowerShell: `-Binary -Ref v<version>`).
 
 > **Alpine / musl:** the prebuilt musl binary links `libstdc++`/`libgcc` dynamically, which stock Alpine does not ship. Install them first: `apk add libstdc++ libgcc`.
 
@@ -88,7 +88,7 @@ Flake consumers can use `packages.<system>.zeta`, `overlays.default`, `nixosModu
 **Windows (PowerShell)**
 
 ```powershell
-irm https://omp.sh/install.ps1 | iex
+irm https://linxira-os.github.io/install.ps1 | iex
 ```
 
 **Pinned versions (mise)**
@@ -102,11 +102,11 @@ macOS · Linux · Windows · bun ≥ 1.4.4
 ### Uninstall
 
 ```sh
-curl -fsSL https://omp.sh/install | sh -s -- --uninstall
+curl -fsSL https://linxira-os.github.io/install.sh | sh -s -- --uninstall
 ```
 
 ```powershell
-& ([scriptblock]::Create((irm https://omp.sh/install.ps1))) -Uninstall
+& ([scriptblock]::Create((irm https://linxira-os.github.io/install.ps1))) -Uninstall
 ```
 
 The uninstaller removes what the install scripts installed: the standalone binary (`~/.local/bin/omp`, or `$PI_INSTALL_DIR/omp`; on Windows `%LOCALAPPDATA%\omp\omp.exe` and the user `PATH` entry the installer added) or the bun global package. It also removes an npm global install of `@linxiraos/pi-coding-agent`. For a Homebrew install it prints `brew uninstall omp` for you to run.
