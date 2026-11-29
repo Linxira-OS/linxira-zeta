@@ -118,6 +118,8 @@ export interface StatusFacts {
 	readonly worktree?: { readonly projectName: string; readonly worktreeName: string };
 	readonly git?: {
 		readonly branch: string | null;
+		/** Committed HEAD OID, so watchers see an amend or detached-HEAD move without a branch change. */
+		readonly head?: string | null;
 		readonly status: { readonly staged: number; readonly unstaged: number; readonly untracked: number } | null;
 		readonly pr: { readonly number: number; readonly url: string } | null;
 	};

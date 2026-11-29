@@ -18,6 +18,7 @@ import { isClosedTodo, selectCollapsedTodos, type TodoItem, type TodoPhase } fro
 import type { ObservableSession } from "../../task/session-observer-registry";
 import type { SegmentContext } from "../view-model/status-line/types";
 import { cfgTuiSidebarWidgets } from "../settings";
+import { btwQueueBadge, btwQueueUnread } from "../view-model/overlays/btw-queue-badge";
 import type { SidebarGitSnapshot } from "./sidebar-git";
 
 /** Fixed sidebar width in columns (v1: no drag resize). */
@@ -45,6 +46,8 @@ export interface SidebarSources {
 	mcp?: SidebarMcpSource;
 	/** Cached Git snapshot provider; `null` hides the Git widget (no repo / error). */
 	git?: () => SidebarGitSnapshot | null;
+	/** Open the side-question queue (`/btw queue`); the unread entry's click action. */
+	openBtwQueue?: () => void;
 }
 
 /**
@@ -64,6 +67,8 @@ export interface SidebarWidget {
 const SUBAGENT_ROW_LIMIT = 8;
 /** Todo rows previewed for the phase holding the current work. */
 const TODO_ROW_LIMIT = 4;
+/** Click action of the unread side-question entry. */
+const BTW_QUEUE_ACTION = "btw.queue";
 
 /** A one-line panel row: native truncation handles the width. */
 function row(text: string, tone: TspTone, role: string): UiNode {
@@ -242,6 +247,29 @@ function createBuiltinWidgets(sources: SidebarSources): SidebarWidget[] {
 				}
 				if (panel.summary) children.push(row(panel.summary, "muted", "zeta.sidebar.todos.summary"));
 				return new UiNode("col", { role: "zeta.sidebar.todos", children });
+			},
+		},
+		{
+			id: "btw",
+			title: M.btwQueueTitle,
+			order: 15,
+			build: () => {
+				const count = btwQueueUnread();
+				const badge = btwQueueBadge(count);
+				// The entry appears with the first unread question and leaves once
+				// the queue is read: it is a notification, not a permanent panel.
+				if (!badge) return null;
+				return new UiNode("text", {
+					text: `${badge} ${M.btwQueueTitle} · ${M.btwQueueUnreadFmt(count)}`,
+					tone: "accent",
+					role: "zeta.sidebar.btw",
+					truncate: "end",
+					title: M.btwQueueTitle,
+					actions: { click: BTW_QUEUE_ACTION },
+					onAction: (act: string) => {
+						if (act === BTW_QUEUE_ACTION) sources.openBtwQueue?.();
+					},
+				});
 			},
 		},
 		{

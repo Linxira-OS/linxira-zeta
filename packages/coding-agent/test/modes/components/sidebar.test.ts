@@ -2,6 +2,7 @@ import { afterEach, beforeAll, describe, expect, it } from "bun:test";
 import { UiNode } from "@linxiraos/pi-tui";
 import { Settings, settings } from "@linxiraos/zeta/config/settings";
 import { cfgTuiSidebarWidgets } from "@linxiraos/zeta/modes/settings";
+import { publishBtwQueueUnread } from "../../../src/modes/view-model/overlays/btw-queue-badge";
 import { SIDEBAR_WIDTH, SidebarComponent, type SidebarSources } from "../../../src/modes/components/sidebar";
 import type { ObservableSession } from "../../../src/task/session-observer-registry";
 import type { TodoPhase } from "../../../src/tools/details/todo";
@@ -13,6 +14,7 @@ beforeAll(async () => {
 
 afterEach(() => {
 	cfgTuiSidebarWidgets.clearOverride(settings);
+	publishBtwQueueUnread(0);
 });
 
 function context(
@@ -130,6 +132,32 @@ describe("SidebarComponent", () => {
 		});
 
 		expect(sidebar.build(context({ contextPercent: null, contextWindow: 0 }))).toBeNull();
+	});
+
+	it("shows unread side questions and opens the queue from the entry", () => {
+		let opened = 0;
+		const sidebar = new SidebarComponent({
+			session: { getTodoPhases: () => [] },
+			openBtwQueue: () => {
+				opened++;
+			},
+		});
+		expect(sidebar.build(context({}))).toBeNull();
+
+		publishBtwQueueUnread(3);
+		const tree = sidebar.build(context({}));
+		expect(tree).not.toBeNull();
+		expect(rolesOf(tree!)).toContain("zeta.sidebar.btw");
+		expect(textOf(tree!)).toContain("?3");
+		expect(textOf(tree!)).toContain("3 unread");
+
+		const entry = flatten(tree!).find(child => child.props().role === "zeta.sidebar.btw");
+		expect(entry).toBeDefined();
+		entry!.handlers.onAction?.("btw.queue", {} as never);
+		expect(opened).toBe(1);
+
+		publishBtwQueueUnread(0);
+		expect(sidebar.build(context({}))).toBeNull();
 	});
 
 	it("keeps its fixed rail width", () => {
