@@ -1,4 +1,5 @@
 <p align="center">
+  <a href="https://github.com/Linxira-OS/linxira-zeta/releases"><img src="https://img.shields.io/badge/zeta-1.5.18-blue?style=flat&colorA=222222&colorB=2F81F7" alt="Zeta version"></a>
   <img src="https://github.com/can1357/oh-my-pi/blob/main/assets/hero.png?raw=true" alt="omp">
 </p>
 
