@@ -42,7 +42,11 @@ export type PuppeteerBrowserKind =
 			insecure?: boolean;
 	  }
 	| { kind: "spawned"; path: string; args?: string[] }
-	| { kind: "connected"; cdpUrl: string }
+	| {
+			kind: "connected";
+			cdpUrl: string;
+			/** The Zeta Terminal embedded Chromium; idle/session cleanup applies. */ internal?: boolean;
+	  }
 	| RelayKind;
 
 export type BrowserKind = PuppeteerBrowserKind | CmuxKind | TernKind | WebKitKind;

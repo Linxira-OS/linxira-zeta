@@ -51,6 +51,13 @@ export function selectBrowserKind(
 	env: Record<string, string | undefined> = process.env,
 ): BrowserKind {
 	const app = params.app;
+	// Zeta Terminal owns an embedded Chromium and exports its CDP endpoint.
+	// When present it is the default browser: agent pages stay inside the
+	// product instead of launching a second Chrome.
+	const internalCdp = env.ZETA_BROWSER_CDP_URL?.trim();
+	if ((app === undefined || app === "auto") && internalCdp) {
+		return { kind: "connected", cdpUrl: internalCdp.replace(/\/+$/, ""), internal: true };
+	}
 	if (isRelayOnly(env)) {
 		if (app !== undefined && app !== "relay") {
 			throw new ToolError(

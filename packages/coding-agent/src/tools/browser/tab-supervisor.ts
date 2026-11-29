@@ -122,6 +122,8 @@ interface TabSessionBase<TBrowser extends BrowserHandle = BrowserHandle> {
 	/** Hostname patterns enforced by the worker across navigations and subresources. */
 	allowedDomains?: string[];
 	kindTag: BrowserKindTag;
+	/** Zeta Terminal embedded-browser tab: idle/session cleanup owns its page. */
+	internal?: boolean;
 	/**
 	 * Owner id (the agent's kernel owner id) of the caller that CREATED the tab. Preserved across reuse so
 	 * that dispose of the creating session can reap browser resources without
@@ -819,6 +821,7 @@ async function acquireTabImpl(
 		dialogPolicy: opts.dialogs,
 		allowedDomains: opts.allowedDomains ? [...opts.allowedDomains] : undefined,
 		kindTag: browser.kind.kind,
+		internal: browser.kind.kind === "connected" ? browser.kind.internal === true : false,
 		ownsPage: ownsPage(initPayload),
 		ownerSessionId: opts.ownerSessionId,
 		persist: opts.persist ?? false,
@@ -1001,6 +1004,7 @@ async function acquireCmuxTab(
 			pending: new Map(),
 			dialogPolicy: opts.dialogs,
 			kindTag: browser.kind.kind,
+			internal: false,
 			cmuxAttachedSurface: attachedSurface,
 			ownerSessionId: opts.ownerSessionId,
 			persist: opts.persist ?? false,
@@ -1093,6 +1097,7 @@ async function acquireTernTab(
 			dialogPolicy: opts.dialogs,
 			allowedDomains: opts.allowedDomains ? [...opts.allowedDomains] : undefined,
 			kindTag: browser.kind.kind,
+			internal: false,
 			ownerSessionId: opts.ownerSessionId,
 			persist: opts.persist ?? false,
 			lastActivityAt: Date.now(),
@@ -1188,6 +1193,7 @@ async function acquireWebKitTab(
 			dialogPolicy: opts.dialogs,
 			allowedDomains: opts.allowedDomains ? [...opts.allowedDomains] : undefined,
 			kindTag: browser.kind.kind,
+			internal: false,
 			ownerSessionId: opts.ownerSessionId,
 			persist: opts.persist ?? false,
 			lastActivityAt: Date.now(),
@@ -2079,6 +2085,7 @@ function isSettleManaged(tab: TabSession): boolean {
 function isIdleManaged(tab: TabSession): boolean {
 	return (
 		isSettleManaged(tab) ||
+		(tab.internal === true && !tab.persist) ||
 		((tab.backend === "tern" || tab.backend === "webkit") && tab.state === "alive" && !tab.persist)
 	);
 }

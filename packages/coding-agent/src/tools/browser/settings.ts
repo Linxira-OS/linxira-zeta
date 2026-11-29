@@ -136,7 +136,7 @@ export const cfgBrowserFreezeOnTurnEnd = register({
 export const cfgBrowserIdleCloseSec = register({
 	id: "browser.idleCloseSec",
 	type: "number",
-	default: 1800,
+	default: 300,
 	ui: {
 		tab: "tools",
 		group: "Grep & Browser",

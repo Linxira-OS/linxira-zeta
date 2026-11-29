@@ -4771,7 +4771,7 @@ export const SETTINGS_SCHEMA = {
 	},
 	"browser.idleCloseSec": {
 		type: "number",
-		default: 1800,
+		default: 300,
 		ui: {
 			tab: "tools",
 			group: "Grep & Browser",

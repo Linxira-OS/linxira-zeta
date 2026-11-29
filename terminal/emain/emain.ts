@@ -59,6 +59,11 @@ import { getLaunchSettings } from "./launchsettings";
 import { configureAutoUpdater, updater } from "./updater";
 
 const electronApp = electron.app;
+// The embedded Chromium is the product's browser. Expose its CDP endpoint so
+// zetacode drives these tabs instead of launching a separate Chrome.
+electronApp.commandLine.appendSwitch("remote-debugging-port", "43155");
+electronApp.commandLine.appendSwitch("remote-allow-origins", "*");
+
 
 let confirmQuit = true;
 
