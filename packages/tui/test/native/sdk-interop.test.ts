@@ -34,11 +34,17 @@ describe("upstream Tern SDK interop", () => {
 		expect(session).not.toBeNull();
 		const surface = session!.open({ id: "sdk", mode: "inline", title: "SDK" });
 		surface.render({ main: ui.text("hello from tern-sdk") });
+		surface.stylesheet("sdk-theme", ".sdk{color:red}");
+		const flow = session!.open({ id: "sdk-flow", mode: "flow", listen: false });
+		flow.render({ main: ui.text("flow") });
 		await Bun.sleep(20);
 		const snapshot = host.getSnapshot();
 		expect(snapshot.helloSeen).toBe(true);
-		expect(snapshot.surfaces).toHaveLength(1);
+		expect(snapshot.surfaces).toHaveLength(2);
 		expect(snapshot.surfaces[0]?.id).toBe("sdk");
+		expect(snapshot.surfaces[0]?.styles?.get("sdk-theme")).toBe(".sdk{color:red}");
+		expect(snapshot.surfaces[1]?.mode).toBe("flow");
+		expect(snapshot.surfaces[1]?.listen).toBe(false);
 		await session!.close();
 		host.dispose();
 	});
