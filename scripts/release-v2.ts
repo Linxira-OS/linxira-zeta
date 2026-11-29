@@ -687,6 +687,10 @@ async function cmdRelease(versionArg: string, watch: boolean, noCiWait: boolean,
 	// Step 7: pre-commit consistency gate.
 	console.log("Verifying consistency before commit...");
 	await assertConsistency(version);
+	// The release manifest gate above covers packages, catalog and desktop.
+	// Check the remaining line — crate BUILD.bazel versions, Cargo.lock,
+	// natives stamp and the README badge — with the same script CI runs.
+	await $`bun scripts/check-version-consistency.ts`;
 
 	// Step 8: full checks. `bun run check` also runs check:rs (Rust
 	// tests/clippy), which is environment-blocked on hosts without an MSVC
