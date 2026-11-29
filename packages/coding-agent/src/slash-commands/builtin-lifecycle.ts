@@ -742,7 +742,7 @@ export const BUILTIN_LIFECYCLE_SLASH_COMMANDS: ReadonlyArray<SlashCommandSpec> =
 				runtime.ctx.showError(M.cdPickerUnavailable);
 				return;
 			}
-			if (target) await runtime.ctx.handleMoveCommand(target);
+			if (target) await runtime.ctx.handleMoveCommand(target, { allowCreate: false });
 			else await runtime.ctx.showDirectoryPicker?.();
 		},
 	},
