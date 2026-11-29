@@ -1694,6 +1694,16 @@ export const ZH_SETTING_TEXTS: Partial<Record<SettingPath, { label: string; desc
 		description:
 			"空闲超过这么多秒的 Zeta 自有无头浏览器标签页将被关闭（0 = 从不；会话销毁时仍会回收）。仅对 Zeta 启动的无头标签页生效，不影响中继/CDP/手动启动的浏览器或其他会话的标签页。",
 	},
+	"browser.maxTabsPerOwner": {
+		label: "每个会话的浏览器标签上限",
+		description:
+			"一个智能体会话最多保留的托管浏览器标签页数。超过上限时关闭最久未使用且未持久化的标签页。0 表示不限制。",
+	},
+	"browser.recycleInternalOnTurnEnd": {
+		label: "轮结束时回收智能体页面",
+		description:
+			"轮次结束时关闭 zetacode 在终端内嵌 Chromium 中打开的未持久化页面。打开时传 persist:true 可跨轮保留页面。",
+	},
 	"browser.screenshotDir": {
 		label: "截图目录",
 		description:
@@ -2601,6 +2611,38 @@ export const ZH_SETTING_TEXTS: Partial<Record<SettingPath, { label: string; desc
 	"share.store": {
 		label: "分享存储",
 		description: "/share 把加密会话 blob 上传到哪里",
+	},
+	"display.toolActivity": {
+		label: "工具活动",
+		description: "模型发起的工具调用在转录中的显示方式",
+	},
+	"git.childRepoDiscovery": {
+		label: "发现子仓库",
+		description: "在仓库外扫描直接子目录，并采用唯一的子检出",
+	},
+	"tier.devin": {
+		label: "服务层级 — Devin",
+		description:
+			"Devin 请求的处理层级。`priority` 在模型支持时使用快速通道（`-fast`、`-priority`、`-lightning` 线路 id）；等同于 Devin 模型上的 `/fast`。",
+	},
+	"speech.cloud": {
+		label: "云端语音朗读",
+		description:
+			"通过 modelRoles.speech 及其回退中配置的云端语音模型（openai-speech/xai-tts）朗读，并把每个语音片段发送到该端点。关闭时使用本地 Phonon",
+	},
+	"codexResets.expirySalvage": {
+		label: "Codex 重置到期挽救",
+		description:
+			"花掉即将过期的已保存 Codex 重置，即使没有聊天窗口耗尽（完整重置会放弃剩余周额度并重启窗口）。关闭时，自动兑换只恢复已耗尽且被阻止的账户，即将过期的额度会失效，包括最后 5 分钟机会。",
+	},
+	"compaction.handoffTimeoutSeconds": {
+		label: "交接超时",
+		description: "交接文档生成多久后失败并让自动压缩尝试下一种方法；0 表示不限制",
+	},
+	"bash.reapBackground": {
+		label: "回收后台进程",
+		description:
+			"当智能体停止时提醒它 bash 调用遗留的进程（`cmd &`、`nohup`），并在会话结束时杀掉 `&` 启动的进程，除非注册为服务；RPC 模式关闭",
 	},
 };
 export type ZetaSettingsZhOverlay = typeof ZH_SETTING_TEXTS;
@@ -4005,6 +4047,10 @@ export const ZH_OPTION_TEXTS: Partial<Record<string, { label: string; descriptio
 		label: "MiniMax",
 		description: "使用 MiniMax 自有方言。",
 	},
+	"snapcompact.shape::cjk16-bw": {
+		label: "CJK 16x22，黑白",
+		description: "16 像素宽字符与额外行距；每个全角字符占一个单元格。",
+	},
 	"snapcompact.shape::auto": {
 		label: "Auto",
 		description: "为当前模型选择调优形状，回退到其服务商系列。",
@@ -4550,6 +4596,18 @@ export const ZH_OPTION_TEXTS: Partial<Record<string, { label: string; descriptio
 	},
 	"inspect_image.timeoutMs::300000": {
 		label: "5 分钟",
+	},
+	"browser.maxTabsPerOwner::0": {
+		label: "不限制",
+	},
+	"browser.maxTabsPerOwner::4": {
+		label: "4 个标签页",
+	},
+	"browser.maxTabsPerOwner::8": {
+		label: "8 个标签页",
+	},
+	"browser.maxTabsPerOwner::16": {
+		label: "16 个标签页",
 	},
 	"browser.idleCloseSec::0": {
 		label: "从不",
@@ -5189,6 +5247,57 @@ export const ZH_OPTION_TEXTS: Partial<Record<string, { label: string; descriptio
 	"providers.fireworksTier::priority": {
 		label: "Priority",
 		description: "优先级提供路径：更高可靠性，按 token 计费更高",
+	},
+	"live.voice::aube": {
+		label: "Aube",
+	},
+	"live.voice::bubbie": {
+		label: "Bubbie",
+	},
+	"live.voice::haetsal": {
+		label: "Haetsal",
+	},
+	"live.voice::hanul": {
+		label: "Hanul",
+	},
+	"live.voice::himari": {
+		label: "Himari",
+	},
+	"live.voice::leher": {
+		label: "Leher",
+	},
+	"live.voice::marin": {
+		label: "Marin",
+	},
+	"live.voice::miko": {
+		label: "Miko",
+	},
+	"live.voice::neer": {
+		label: "Neer",
+	},
+	"live.voice::porto": {
+		label: "Porto",
+	},
+	"live.voice::rindo": {
+		label: "Rindo",
+	},
+	"live.voice::rio": {
+		label: "Rio",
+	},
+	"live.voice::rivage": {
+		label: "Rivage",
+	},
+	"live.voice::selva": {
+		label: "Selva",
+	},
+	"live.voice::sonna": {
+		label: "Sonna",
+	},
+	"live.voice::tinta": {
+		label: "Tinta",
+	},
+	"live.voice::viola": {
+		label: "Viola",
 	},
 	"live.voice::arbor": {
 		label: "Arbor",
@@ -6033,6 +6142,43 @@ export const ZH_OPTION_TEXTS: Partial<Record<string, { label: string; descriptio
 	"share.store::gist": {
 		label: "GitHub Gist",
 		description: "推送到秘密 gist（需要已认证的 gh），失败时回退到分享服务器",
+	},
+	"providers.fetch::local": {
+		label: "本地",
+		description: "进程内读取引擎（始终可用）",
+	},
+	"display.toolActivity::detailed": {
+		label: "详细",
+		description: "完整的工具卡片，含参数与输出预览",
+	},
+	"display.toolActivity::concise": {
+		label: "简洁",
+		description: "每次调用一行：时间、状态、工具与意图；不显示参数或输出",
+	},
+	"display.toolActivity::hidden": {
+		label: "隐藏",
+		description: "从转录中隐藏工具调用与结果",
+	},
+	"tier.devin::none": {
+		label: "无",
+		description: "标准通道",
+	},
+	"tier.devin::priority": {
+		label: "Priority",
+		description: "模型支持时使用快速通道（`-fast`/`-priority`/`-lightning`）",
+	},
+	"compaction.handoffTimeoutSeconds::0": {
+		label: "关闭",
+		description: "无时间限制",
+	},
+	"compaction.handoffTimeoutSeconds::300": {
+		label: "5 分钟",
+	},
+	"compaction.handoffTimeoutSeconds::600": {
+		label: "10 分钟",
+	},
+	"compaction.handoffTimeoutSeconds::1800": {
+		label: "30 分钟",
 	},
 };
 

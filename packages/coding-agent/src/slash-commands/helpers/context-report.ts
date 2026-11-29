@@ -11,7 +11,11 @@ export function buildContextReportText(runtime: SlashCommandRuntime): string {
 	try {
 		const breakdown = computeSessionContextBreakdown(runtime.session, { snapcompactSavings: true });
 		if (breakdown.contextWindow <= 0) {
-			return "Context usage is unavailable: no model is selected for this session.";
+			const fallback = runtime.session.getContextUsage?.();
+			if (!fallback) return "Context usage is unavailable: no model is selected for this session.";
+			return ["Context", `Window: ${fallback.contextWindow} tokens`, `Used: ${fallback.tokens ?? 0} tokens`].join(
+				"\n",
+			);
 		}
 		const usedPct = Math.round((breakdown.usedTokens / breakdown.contextWindow) * 100);
 		const lines = [`Context window: ${breakdown.contextWindow} tokens (${usedPct}% used)`];
@@ -61,6 +65,6 @@ export function buildContextReportText(runtime: SlashCommandRuntime): string {
 	} catch {
 		const fallback = runtime.session.getContextUsage();
 		if (!fallback) return "Context usage is unavailable.";
-		return ["Context", `Window: ${fallback.contextWindow}`, `Used: ${fallback.tokens ?? 0}`].join("\n");
+		return ["Context", `Window: ${fallback.contextWindow} tokens`, `Used: ${fallback.tokens ?? 0} tokens`].join("\n");
 	}
 }
