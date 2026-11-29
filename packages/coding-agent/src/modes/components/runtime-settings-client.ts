@@ -1,4 +1,5 @@
 import { randomBytes } from "node:crypto";
+import { M } from "../../i18n";
 import { ensureHost } from "../../backend/ensure-host";
 import { VERSION, ZETA_WEB_PORT } from "@linxiraos/pi-utils";
 import {
@@ -113,17 +114,19 @@ export class RuntimeSettingsClient {
 				!this.options.registryFile &&
 				!this.options.fetchImpl
 			) {
-				const host = await ensureHost({ cwd: process.cwd() });
+				let host;
+				try {
+					host = await ensureHost({ cwd: process.cwd() });
+				} catch (error) {
+					throw new Error(M.runtimeServeStartFailedFmt(error instanceof Error ? error.message : String(error)));
+				}
 				discovery = await discoverServeInstance({ targetUrl: host.webUrl, fetchImpl: fetch });
 			}
-			if (!discovery.identity || !discovery.probedUrl)
-				throw new Error("Start zetacode serve, then retry / 请先启动 zetacode serve 后重试");
+			if (!discovery.identity || !discovery.probedUrl) throw new Error(M.runtimeServeMissing);
 			if (discovery.identity.version !== VERSION)
-				throw new Error(
-					`Serve version ${discovery.identity.version}; CLI ${VERSION}. Restart serve / 请重启 serve`,
-				);
+				throw new Error(M.runtimeServeVersionFmt(discovery.identity.version, VERSION));
 			const url = new URL(discovery.probedUrl);
-			if (!["127.0.0.1", "localhost", "[::1]"].includes(url.hostname)) throw new Error("Local serve required");
+			if (!["127.0.0.1", "localhost", "[::1]"].includes(url.hostname)) throw new Error(M.runtimeServeLocalOnly);
 			return url.origin;
 		})().catch(error => {
 			this.#connection = undefined;

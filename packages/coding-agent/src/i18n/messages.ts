@@ -3340,6 +3340,10 @@ export interface Messages {
 	settingsWhileOn: string;
 	settingsWhileOff: string;
 	settingsEdit: string;
+	runtimeServeMissing: string;
+	runtimeServeVersionFmt: (serve: string, cli: string) => string;
+	runtimeServeLocalOnly: string;
+	runtimeServeStartFailedFmt: (reason: string) => string;
 }
 
 export { M } from "./index";

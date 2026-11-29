@@ -3342,4 +3342,8 @@ export const en = {
 	settingsWhileOn: "On",
 	settingsWhileOff: "Off",
 	settingsEdit: "Edit…",
+	runtimeServeMissing: "Start zetacode serve, then retry / 请先启动 zetacode serve 后重试",
+	runtimeServeVersionFmt: (serve, cli) => `Serve version ${serve}; CLI ${cli}. Restart serve / 请重启 serve`,
+	runtimeServeLocalOnly: "Local serve required",
+	runtimeServeStartFailedFmt: reason => `Could not start zetacode serve: ${reason}`,
 } satisfies Messages;
