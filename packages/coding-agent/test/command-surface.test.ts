@@ -1,12 +1,11 @@
 /**
  * Command-surface guard: one product, one bin name.
  *
- * The registry (AGENTS.md: CLI bin 命名 / 伴侣产品 bin) declares exactly three
- * commands — `zetawork`, `zetacode`, `zetaide` — plus the bare `zeta` index
- * entry of the workbench package, where a bare invocation prints the suite
- * help. Every hyphenated compatibility name and the retired editor command
- * were deleted, so a bin map that grows one back silently ships a command the
- * docs, the installers and every resolver no longer know about.
+ * The registry (AGENTS.md: CLI bin 命名 / 伴侣产品 bin) declares the product
+ * commands `zetawork`, `zetacode`, `zetaide`, plus `zeta` as the local-first
+ * coding-agent alias. Every hyphenated compatibility name and the retired
+ * editor command were deleted, so a bin map that grows one back silently ships
+ * a command the docs, the installers and every resolver no longer know about.
  *
  * Two layers, because either alone is blind:
  *
@@ -26,7 +25,7 @@ const ROOT = path.resolve(import.meta.dir, "..", "..", "..");
 
 /** The published product bins, exact key sets (order-insensitive). */
 const PRODUCT_BINS: ReadonlyArray<{ file: string; bins: readonly string[] }> = [
-	{ file: "packages/coding-agent/package.json", bins: ["zetacode"] },
+	{ file: "packages/coding-agent/package.json", bins: ["zeta", "zetacode"] },
 	{ file: "termide/npm/ide/package.json", bins: ["zetaide"] },
 	// The reserved editor distribution (`@linxiraos/editor`) is deliberately
 	// absent: the vendored TTT payload was removed 2026-10-16, so there is no
@@ -46,14 +45,18 @@ const ALLOWED_ZETA_BINS: Record<string, true> = {
 };
 
 function manifest(rel: string): { bin?: Record<string, string> } {
-	return JSON.parse(fs.readFileSync(path.join(ROOT, rel), "utf-8")) as { bin?: Record<string, string> };
+	return JSON.parse(fs.readFileSync(path.join(ROOT, rel), "utf-8")) as {
+		bin?: Record<string, string>;
+	};
 }
 
 /** package.json files that can carry a bin map, shallow and deepest-first-safe. */
 function packageJsons(): string[] {
 	const found: string[] = [];
 	const visit = (rel: string): void => {
-		for (const entry of fs.readdirSync(path.join(ROOT, rel), { withFileTypes: true })) {
+		for (const entry of fs.readdirSync(path.join(ROOT, rel), {
+			withFileTypes: true,
+		})) {
 			if (!entry.isDirectory()) continue;
 			if (entry.name === "node_modules" || entry.name === "target" || entry.name.startsWith(".")) continue;
 			const child = rel === "." ? entry.name : `${rel}/${entry.name}`;
@@ -88,9 +91,9 @@ describe("published bin maps", () => {
 		expect(violations).toEqual([]);
 	});
 
-	it("the publish driver swaps the coding CLI to its one published bin", () => {
+	it("the publish driver maps both coding CLI bins to the bundle", () => {
 		const source = fs.readFileSync(path.join(ROOT, "scripts/ci-release-publish.ts"), "utf-8");
 		const override = /publishBin:\s*\{([^}]*)\}/.exec(source)?.[1] ?? "";
-		expect(override.replaceAll(/\s+/g, " ").trim()).toBe('zetacode: "dist/cli.js"');
+		expect(override.replaceAll(/\s+/g, " ").trim()).toBe('zetacode: "dist/cli.js", zeta: "dist/cli.js"');
 	});
 });

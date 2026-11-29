@@ -20,7 +20,8 @@
  *      that points at `./src/*.ts(x)` is repointed to `./dist/types/*.d.ts`,
  *      `dist/types` (plus `dist/client` for `stats`) is added to `files`,
  *      and packages with a `publishBin` override get their `bin` swapped to
- *      the prepack bundle (coding-agent: `src/cli.ts` → `dist/cli.js`).
+ *      the prepack bundle (coding-agent: `src/cli.ts` → `dist/cli.js`, both
+ *      `zetacode` and `zeta`).
  *      Packages flagged `publishJs` (omptype) additionally emit transpiled
  *      per-module JS into `dist/js/` and get their runtime entries (`main`,
  *      `exports[*]` import paths) repointed there, with a `bun` condition
@@ -224,7 +225,7 @@ export const packages: PublishPackage[] = [
 	{
 		dir: "packages/coding-agent",
 		kind: "typescript",
-		publishBin: { zetacode: "dist/cli.js" },
+		publishBin: { zetacode: "dist/cli.js", zeta: "dist/cli.js" },
 		packLock: STATS_CLIENT_LOCK,
 	},
 ];
@@ -250,7 +251,11 @@ function rewriteExports(exports: JsonValue, publishJs: boolean): JsonValue {
 		if (publishJs && typeof val === "string" && val.startsWith("./src/")) {
 			// String-form subpath (e.g. `"./*.js": "./src/*.ts"`): declarations
 			// for TS, TS source for Bun, transpiled JS for everything else.
-			out[key] = { types: rewriteSrcToTypes(val), bun: val, default: rewriteSrcToJs(val) };
+			out[key] = {
+				types: rewriteSrcToTypes(val),
+				bun: val,
+				default: rewriteSrcToJs(val),
+			};
 			continue;
 		}
 		if (
@@ -264,7 +269,11 @@ function rewriteExports(exports: JsonValue, publishJs: boolean): JsonValue {
 			if (publishJs) {
 				// Condition order matters: `types` is TS-only, `bun` must win
 				// over `default` for Bun consumers.
-				out[key] = { types: rewriteSrcToTypes(srcTypes), bun: srcTypes, default: rewriteSrcToJs(srcTypes) };
+				out[key] = {
+					types: rewriteSrcToTypes(srcTypes),
+					bun: srcTypes,
+					default: rewriteSrcToJs(srcTypes),
+				};
 			} else {
 				const next: JsonObject = { ...(val as JsonObject) };
 				next.types = rewriteSrcToTypes(srcTypes);
@@ -662,7 +671,11 @@ async function publishNativeLeafPackage(tag: string): Promise<string[]> {
 	});
 	const leaf = leaves[0];
 	if (!leaf) throw new Error(`No native leaf generated for ${tag}`);
-	const target: PublishTarget = { dir: leaf.dir, name: leaf.manifest.name, version: leaf.manifest.version };
+	const target: PublishTarget = {
+		dir: leaf.dir,
+		name: leaf.manifest.name,
+		version: leaf.manifest.version,
+	};
 	return runPublishJobs([publishTargetJob(target, createKeyedMutex())], 1);
 }
 
@@ -816,13 +829,24 @@ const MAIN_NPM_DIRS = ["main/npm/main-windows-x64", "main/npm/main-linux-x64", "
  * this tree does not carry installs with two silently missing commands,
  * because optionalDependencies never fail an install.
  */
-const MAIN_COMPANIONS: ReadonlyArray<{ dir: string; name: string; bin: string }> = [
-	{ dir: "packages/coding-agent", name: "@linxiraos/zeta", bin: "zetacode" },
-	{ dir: "termide/npm/ide", name: "@linxiraos/ide", bin: "zetaide" },
+const MAIN_COMPANIONS: ReadonlyArray<{
+	dir: string;
+	name: string;
+	bins: readonly string[];
+}> = [
+	{
+		dir: "packages/coding-agent",
+		name: "@linxiraos/zeta",
+		bins: ["zetacode", "zeta"],
+	},
+	{ dir: "termide/npm/ide", name: "@linxiraos/ide", bins: ["zetaide"] },
 ];
 
 /** Refuse a `--main` publish whose launcher cannot honour its companion pins. */
-async function assertMainCompanions(): Promise<{ version: string; dirs: string[] }> {
+async function assertMainCompanions(): Promise<{
+	version: string;
+	dirs: string[];
+}> {
 	const launcherRel = "main/npm/main/package.json";
 	const launcher = (await Bun.file(path.join(repoRoot, launcherRel)).json()) as PackageManifest;
 	if (typeof launcher.version !== "string") throw new Error(`Missing version in ${launcherRel}`);
@@ -842,8 +866,10 @@ async function assertMainCompanions(): Promise<{ version: string; dirs: string[]
 				`${launcherRel}: optionalDependencies ${companion.name} is ${launcher.optionalDependencies?.[companion.name]}, expected ${launcher.version}`,
 			);
 		}
-		if (typeof manifest.bin?.[companion.bin] !== "string") {
-			problems.push(`${rel}: bin.${companion.bin} is missing — installs would carry no ${companion.bin} command`);
+		for (const bin of companion.bins) {
+			if (typeof manifest.bin?.[bin] !== "string") {
+				problems.push(`${rel}: bin.${bin} is missing — installs would carry no ${bin} command`);
+			}
 		}
 	}
 	if (problems.length > 0) {
@@ -852,7 +878,10 @@ async function assertMainCompanions(): Promise<{ version: string; dirs: string[]
 				"The workbench installs zetacode and zetaide as same-line companions; publishing a launcher whose pins this tree cannot honour ships two missing commands.",
 		);
 	}
-	return { version: launcher.version, dirs: MAIN_COMPANIONS.map(companion => companion.dir) };
+	return {
+		version: launcher.version,
+		dirs: [...new Set(MAIN_COMPANIONS.map(companion => companion.dir))],
+	};
 }
 
 /** `--main` entry point: verify the companion payload, then publish leaves + launcher. */
@@ -867,7 +896,14 @@ async function prepareNativePackage(pkg: PublishPackage): Promise<PackageManifes
 	if (isDryRun) {
 		console.log(`DRY RUN native core manifest rewrite (${pkg.dir})`);
 		console.log(
-			JSON.stringify({ optionalDependencies: manifest.optionalDependencies, files: manifest.files }, null, "\t"),
+			JSON.stringify(
+				{
+					optionalDependencies: manifest.optionalDependencies,
+					files: manifest.files,
+				},
+				null,
+				"\t",
+			),
 		);
 	}
 	return manifest;
@@ -895,7 +931,11 @@ function workspaceDependencies(manifest: PackageManifest): string[] {
  */
 async function publishWorkspacePackages(): Promise<string[]> {
 	const failed: string[] = [];
-	const prepared: { target: PublishTarget; prepack: boolean; manifest: PackageManifest }[] = [];
+	const prepared: {
+		target: PublishTarget;
+		prepack: boolean;
+		manifest: PackageManifest;
+	}[] = [];
 	for (const pkg of packages) {
 		try {
 			const manifest = pkg.kind === "native" ? await prepareNativePackage(pkg) : await preparePackage(pkg);
@@ -907,7 +947,12 @@ async function publishWorkspacePackages(): Promise<string[]> {
 				continue;
 			}
 			prepared.push({
-				target: { dir: path.join(repoRoot, pkg.dir), name, version, packLock: pkg.packLock },
+				target: {
+					dir: path.join(repoRoot, pkg.dir),
+					name,
+					version,
+					packLock: pkg.packLock,
+				},
 				prepack: typeof (manifest.scripts as JsonObject | undefined)?.prepack === "string",
 				manifest,
 			});
