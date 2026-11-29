@@ -4171,7 +4171,7 @@ function surfaceRoots(roots: readonly TspNode[]): readonly TspNode[] {
  * Controlled TSP surface. Render it wherever the host wants a document; the
  * component owns no global state and paints exactly the document it is given.
  */
-export function TspSurface({ doc, onEvent, onResize, className, font, styles }: TspSurfaceProps) {
+export function TspSurface({ doc, onEvent, onResize, className, font, styles, closable, onClose }: TspSurfaceProps) {
 	const { t: tt } = useI18n();
 	const ctx = useMemo<RenderContext>(() => ({ doc, emit: onEvent ?? NOOP_EMIT, tt }), [doc, onEvent, tt]);
 	const rootRef = useRef<HTMLDivElement | null>(null);
@@ -4295,6 +4295,11 @@ export function TspSurface({ doc, onEvent, onResize, className, font, styles }: 
 			{styles
 				? [...styles].map(([name, css]) => <style key={name} data-tsp-sheet={name}>{css}</style>)
 				: null}
+			{closable && onClose ? (
+				<button type="button" className="tsp-surface-close" aria-label={tt("common.close")} onClick={onClose}>
+					×
+				</button>
+			) : null}
 			{laidOut.map(node => (
 				<NodeView key={node.id} node={node} ctx={ctx} depth={0} />
 			))}
