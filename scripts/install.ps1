@@ -1,20 +1,20 @@
 # OMP Coding Agent Installer for Windows
-# Usage: irm https://omp.sh/install.ps1 | iex
+# Usage: irm https://linxira-os.github.io/install.ps1 | iex
 #
 # Or with options:
-#   & ([scriptblock]::Create((irm https://omp.sh/install.ps1))) -Source
-#   & ([scriptblock]::Create((irm https://omp.sh/install.ps1))) -Binary
-#   & ([scriptblock]::Create((irm https://omp.sh/install.ps1))) -Source -Ref v18.8.9
-#   & ([scriptblock]::Create((irm https://omp.sh/install.ps1))) -Source -Ref main
-#   & ([scriptblock]::Create((irm https://omp.sh/install.ps1))) -Binary -Ref v18.8.9
-#   & ([scriptblock]::Create((irm https://omp.sh/install.ps1))) -Uninstall
-#   & ([scriptblock]::Create((irm https://omp.sh/install.ps1))) -Purge
+#   & ([scriptblock]::Create((irm https://linxira-os.github.io/install.ps1))) -Source
+#   & ([scriptblock]::Create((irm https://linxira-os.github.io/install.ps1))) -Binary
+#   & ([scriptblock]::Create((irm https://linxira-os.github.io/install.ps1))) -Source -Ref v18.8.9
+#   & ([scriptblock]::Create((irm https://linxira-os.github.io/install.ps1))) -Source -Ref main
+#   & ([scriptblock]::Create((irm https://linxira-os.github.io/install.ps1))) -Binary -Ref v18.8.9
+#   & ([scriptblock]::Create((irm https://linxira-os.github.io/install.ps1))) -Uninstall
+#   & ([scriptblock]::Create((irm https://linxira-os.github.io/install.ps1))) -Purge
 #
 # The prebuilt binary is the default, since it updates itself with delta
 # patches; -Source installs the package via bun and is implied by a bare -Ref.
 # -Ref takes any tag/commit/branch with -Source; binary installs take a release
 # tag (v<version>). Prebuilt binaries come from the build service
-# ($env:PI_BUILD_URL, default https://build.stencil.so) and are checked against
+# ($env:PI_BUILD_URL, default https://linxira-os.github.io) and are checked against
 # its sha256 before install.
 #
 # -Uninstall removes omp: the binary this script installs (and the user PATH
@@ -44,7 +44,7 @@ if ($PSVersionTable.PSVersion -lt [version]"5.1") {
 $Repo = "can1357/linxira-zeta"
 $Package = "@linxiraos/pi-coding-agent"
 $InstallDir = if ($env:PI_INSTALL_DIR) { $env:PI_INSTALL_DIR } else { "$env:LOCALAPPDATA\omp" }
-$BuildUrl = if ($env:PI_BUILD_URL) { $env:PI_BUILD_URL.TrimEnd("/") } else { "https://build.stencil.so" }
+$BuildUrl = if ($env:PI_BUILD_URL) { $env:PI_BUILD_URL.TrimEnd("/") } else { "https://linxira-os.github.io" }
 # Windows PowerShell 5.1 (.NET Framework) does not reliably resolve
 # [System.Runtime.InteropServices.RuntimeInformation] without an
 # assembly-qualified name, while PowerShell 7+ (Core) loads that type from a
