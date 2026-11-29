@@ -3319,7 +3319,6 @@ export const en = {
 		`${personas} personas · ${pms} PMs · ${engineers} engineers · ${rooms} rooms · ${plans} plans · ${tasks} tasks · ${memory} memory scopes`,
 	teamWorkspaceDefaultPersonaFmt: (id: string) => `default persona · ${id}`,
 	teamWorkspaceEnterTeam: "Enter loads this Team's detail.",
-	teamWorkspaceRevisionFmt: (revision: number) => `revision ${revision}`,
 	teamWorkspacePersonaFmt: (name, role, revision) => `${name} · ${role} · revision ${revision}`,
 	teamWorkspacePersonFmt: (name, detail) => `${name} · ${detail}`,
 	teamWorkspaceRoomFmt: (name, kind, members, seq) => `#${name} · ${kind} · ${members} members · #${seq}`,
