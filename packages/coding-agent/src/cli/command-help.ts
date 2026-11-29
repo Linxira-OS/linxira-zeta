@@ -220,11 +220,7 @@ export const usageHelp = {
 } satisfies CommandMetadata;
 
 export const serveHelp = {
-	description: "Start the Stats Dashboard and Work Studio services (no browser)",
-} satisfies CommandMetadata;
-
-export const webHelp = {
-	description: "Start the Work Studio server (no browser)",
+	description: "Start the Stats Dashboard and Zeta pages (no browser)",
 } satisfies CommandMetadata;
 
 export const teamHelp = {

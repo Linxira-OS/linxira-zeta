@@ -1,4 +1,4 @@
-# `zetacode serve` and `zetacode web` Commands
+# `zetacode serve` Command
 
 CLI commands for one-click startup of the Stats Dashboard and Web UI, backed by
 ZetaServer's unified reverse proxy.
@@ -207,31 +207,6 @@ zetacode serve --stats-only
 zetacode serve --no-browser
 ```
 
-## `zetacode web`
-
-Start only the Web UI. Equivalent to `zetacode serve --web-only`.
-
-```bash
-zetacode web
-```
-
-### Flags
-
-| Flag | Short | Default | Description |
-|---|---|---|---|
-| `--port` | `-p` | `43141` | Port for the Web UI |
-| `--no-browser` | — | `false` | Don't open browser automatically |
-
-### Examples
-
-```bash
-# Default port
-zetacode web
-
-# Custom port
-zetacode web --port 8080
-```
-
 ## Programmatic Equivalent
 
 ```typescript
@@ -240,16 +215,13 @@ import { startZetaServer } from "@linxiraos/zeta/server/zeta-server";
 // Equivalent to: zetacode serve
 await startZetaServer();
 
-// Equivalent to: zetacode web
-await startZetaServer({ webOnly: true });
-
 // Equivalent to: zetacode serve --stats-only
 await startZetaServer({ statsOnly: true });
 ```
 
 ## Architecture
 
-Both commands use `ZetaServer` under the hood. The server:
+`zetacode serve` uses `ZetaServer` under the hood. The server:
 
 1. Starts the Stats Dashboard on port 43147
 2. Starts the Web UI (Next.js) on a random internal port
