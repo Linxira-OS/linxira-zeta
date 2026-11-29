@@ -369,6 +369,14 @@ export interface FlushResult {
 	rejected?: number;
 	/** Last collector error (`HTTP <status>: <body>`), for CLI reporting. */
 	error?: string;
+	/** `html_url` of every issue created this flush, in send order. */
+	urls?: string[];
+	/** Set when no GitHub token was available: nothing was sent. */
+	unauthenticated?: boolean;
+	/** Prefilled new-issue URL for the first unsent row (unauthenticated only). */
+	manualUrl?: string;
+	/** Composed issue for the first unsent row (unauthenticated only). */
+	composed?: { title: string; labels: string[]; body: string };
 }
 
 /**

@@ -446,7 +446,7 @@ import { SidebarComponent } from "./components/sidebar";
 import { SidebarGitSource } from "./components/sidebar-git";
 import { SessionStatusLine } from "./interactive/status-line";
 import type { MessageFaceEnv } from "./interactive/messages";
-import { type DisplayFlags, TranscriptPresenter } from "./interactive/transcript";
+import { type DisplayFlags, TranscriptPresenter, type ToolActivityMode } from "./interactive/transcript";
 import { TranscriptReplica } from "./interactive/transcript-replica";
 import { WorkingRows } from "./interactive/working";
 import { resolveComposerHint } from "./view-model/prompt/composer-hints";
@@ -699,7 +699,7 @@ export class InteractiveMode implements InteractiveModeContext {
 	/** The view's display flags as signals the blocks read (the fields below write them). */
 	readonly #display: DisplayFlags = {
 		toolOutputExpanded: signal(false),
-		hideToolActivity: signal(false),
+		toolActivity: signal<ToolActivityMode>("full"),
 		hideThinking: signal(false),
 		proseOnlyThinking: signal(true),
 		expandThinkingBlocks: signal(false),
@@ -716,6 +716,14 @@ export class InteractiveMode implements InteractiveModeContext {
 	isInitialized = false;
 	initialChatRendered = false;
 	isBashMode = false;
+
+	/** Compatibility for the 19.3 context contract. */
+	dismissDeferredCommandOutput(): boolean {
+		return false;
+	}
+
+	/** Compatibility for the 19.3 context contract; native host owns the notice. */
+	showActiveModelNotice(): void {}
 	get toolOutputExpanded(): boolean {
 		return this.#display.toolOutputExpanded();
 	}
@@ -723,10 +731,15 @@ export class InteractiveMode implements InteractiveModeContext {
 		this.#display.toolOutputExpanded.set(expanded);
 	}
 	get hideToolActivity(): boolean {
-		return this.#display.hideToolActivity();
+		return this.#display.toolActivity() === "hidden";
 	}
 	set hideToolActivity(hidden: boolean) {
-		this.#display.hideToolActivity.set(hidden);
+		this.#display.toolActivity.set(hidden ? "hidden" : "full");
+	}
+
+	/** Reactive tool-activity mode used by the 19.3 transcript presenter. */
+	get toolActivity(): ToolActivityMode {
+		return this.#display.toolActivity();
 	}
 	todoExpanded = false;
 	planModeEnabled = false;
@@ -1460,7 +1473,12 @@ export class InteractiveMode implements InteractiveModeContext {
 		// An MCP sign-in can wait for the user mid-turn; like the auto-QA and cfg:// prompts below, it runs as a wait for
 		// the user (AgentSession.waitForUser).
 		this.mcpManager?.setAuthHandler((serverName, challenge) =>
-			this.session.waitForUser(() => new MCPCommandController(this).handleMCPAuthChallenge(serverName, challenge)),
+			this.session.waitForUser(() =>
+				new MCPCommandController(this as unknown as InteractiveModeContext).handleMCPAuthChallenge(
+					serverName,
+					challenge,
+				),
+			),
 		);
 		this.#eventBus = eventBus;
 		this.#subagentEventBus = subagentEventBus;
@@ -1538,7 +1556,7 @@ export class InteractiveMode implements InteractiveModeContext {
 		this.hud.status.onInterrupt = () => this.interruptFromPointer();
 		this.#messageEnv = {
 			expanded: () => this.#display.toolOutputExpanded(),
-			activityVisible: () => !this.#display.hideToolActivity(),
+			activityVisible: () => !this.#display.toolActivity() === "hidden",
 			advisorCollapsedLines: () => cfgDisplayAdvisorCollapsedLines.get(this.settings),
 			renderer: customType => this.viewSession.extensionRunner?.getMessageRenderer(customType),
 			onRenderError: (customType, error) =>
@@ -1655,20 +1673,20 @@ export class InteractiveMode implements InteractiveModeContext {
 		// Store pending commands for init() where file commands are loaded async
 		this.#pendingSlashCommands = this.#buildPendingSlashCommands();
 
-		this.#uiHelpers = new UiHelpers(this);
-		this.#btwController = new BtwController(this);
-		this.#tanCommandController = new TanCommandController(this);
-		this.#omfgController = new OmfgController(this);
-		this.#cleanseController = new CleanseCommandController(this);
-		this.#extensionUiController = new ExtensionUiController(this);
-		this.#eventController = new EventController(this);
-		this.#commandController = new CommandController(this);
-		this.#todoCommandController = new TodoCommandController(this);
-		this.#liveCommandController = new LiveCommandController(this);
-		this.#selectorController = new SelectorController(this);
-		this.#focusController = new SessionFocusController(this);
-		this.#inputController = new InputController(this);
-		this.collabController = new CollabController(this);
+		this.#uiHelpers = new UiHelpers(this as unknown as InteractiveModeContext);
+		this.#btwController = new BtwController(this as unknown as InteractiveModeContext);
+		this.#tanCommandController = new TanCommandController(this as unknown as InteractiveModeContext);
+		this.#omfgController = new OmfgController(this as unknown as InteractiveModeContext);
+		this.#cleanseController = new CleanseCommandController(this as unknown as InteractiveModeContext);
+		this.#extensionUiController = new ExtensionUiController(this as unknown as InteractiveModeContext);
+		this.#eventController = new EventController(this as unknown as InteractiveModeContext);
+		this.#commandController = new CommandController(this as unknown as InteractiveModeContext);
+		this.#todoCommandController = new TodoCommandController(this as unknown as InteractiveModeContext);
+		this.#liveCommandController = new LiveCommandController(this as unknown as InteractiveModeContext);
+		this.#selectorController = new SelectorController(this as unknown as InteractiveModeContext);
+		this.#focusController = new SessionFocusController(this as unknown as InteractiveModeContext);
+		this.#inputController = new InputController(this as unknown as InteractiveModeContext);
+		this.collabController = new CollabController(this as unknown as InteractiveModeContext);
 		this.session.setPromptDropped?.(prompt => this.restoreDroppedPrompt(prompt));
 		this.#observerRegistry = new SessionObserverRegistry();
 		// The right rail: session todos, detached subagents, the live MCP health
@@ -8382,12 +8400,12 @@ export class InteractiveMode implements InteractiveModeContext {
 	}
 
 	async handleMCPCommand(text: string): Promise<void> {
-		const controller = new MCPCommandController(this);
+		const controller = new MCPCommandController(this as unknown as InteractiveModeContext);
 		await controller.handle(text);
 	}
 
 	async handleSSHCommand(text: string): Promise<void> {
-		const controller = new SSHCommandController(this);
+		const controller = new SSHCommandController(this as unknown as InteractiveModeContext);
 		await controller.handle(text);
 	}
 
@@ -8455,8 +8473,8 @@ export class InteractiveMode implements InteractiveModeContext {
 		return this.#selectorController.showPluginSelector(mode);
 	}
 
-	showUserMessageSelector(startAt?: string): void {
-		this.#selectorController.showUserMessageSelector(startAt);
+	async showUserMessageSelector(startAt?: string): Promise<void> {
+		await this.#selectorController.showUserMessageSelector(startAt);
 	}
 
 	showCopySelector(): void {

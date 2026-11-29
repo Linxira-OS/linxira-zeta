@@ -11201,7 +11201,7 @@ export class AgentSession implements SettingsScope, AgentViewSession {
 	 * may ignore it; the Studio host reports it as `ContinueTurnOutcome.mode`.
 	 * @throws {Error} when there is no conversation to resume.
 	 */
-	async resume(): Promise<"restored" | "continue"> {
+	async resume(_options?: { onAdmitted?: () => void }): Promise<"restored" | "continue"> {
 		if (!this.isStreaming) return this.#resumeIdle();
 		// waitForIdle() reads a pending unwind as busy. Hold one from the interrupt
 		// until the continuation is live, so a host driving this session to a result

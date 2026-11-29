@@ -16,6 +16,7 @@ import {
 import { type } from "@linxiraos/zeta-schema";
 import { extractHttpStatusFromError, fetchWithRetry, readSseJson, type SseEventObserver } from "@linxiraos/pi-utils";
 import * as AIError from "../error";
+import { GeminiCliApiError } from "../error/classes";
 import { oauthAccountKey } from "../auth/types";
 import type {
 	AntigravityModelWireProfile,
@@ -594,7 +595,7 @@ export const streamGoogleGeminiCli: StreamFunction<"google-gemini-cli"> = (
 			// cost is one pass over the context, as on `anthropic-messages`: images
 			// already within bounds hit the per-image cache and are not decoded.
 			const requestContext =
-				model.compat.maxImageDimension !== undefined || model.compat.maxImagePayloadBytes !== undefined
+				model.compat?.maxImageDimension !== undefined || model.compat?.maxImagePayloadBytes !== undefined
 					? await prepareAnthropicImageContext(context, model)
 					: context;
 			// Multi-account discovery keys per-account request constants by this
@@ -618,7 +619,7 @@ export const streamGoogleGeminiCli: StreamFunction<"google-gemini-cli"> = (
 				...(isAntigravity
 					? getAntigravityHeaders()
 					: { Accept: "text/event-stream", ...getGeminiCliHeaders(model.id) }),
-				...(model.compat.claudeThinkingBetaHeader && model.identity.class === "anthropic" && model.reasoning
+				...(model.compat?.claudeThinkingBetaHeader && model.identity.class === "anthropic" && model.reasoning
 					? { "anthropic-beta": CLAUDE_THINKING_BETA_HEADER }
 					: {}),
 				...options?.headers,
@@ -641,11 +642,11 @@ export const streamGoogleGeminiCli: StreamFunction<"google-gemini-cli"> = (
 				options?.streamFirstEventTimeoutMs ??
 				getStreamFirstEventTimeoutMs(
 					undefined,
-					model.compat.streamFirstEventTimeoutMs ?? DEFAULT_FIRST_EVENT_TIMEOUT_MS,
+					model.compat?.streamFirstEventTimeoutMs ?? DEFAULT_FIRST_EVENT_TIMEOUT_MS,
 				);
 			const callerSignal = options?.signal;
 			const toolNames = new Set(context.tools?.map(t => t.name) ?? []);
-			const isFlashLeakModel = model.compat.flashStreamLeakWorkaround;
+			const isFlashLeakModel = model.compat?.flashStreamLeakWorkaround;
 
 			let started = false;
 			// Once any stream event starts, the endpoint is committed downstream.
@@ -790,7 +791,7 @@ export const streamGoogleGeminiCli: StreamFunction<"google-gemini-cli"> = (
 						});
 						if (!resumed.ok || !resumed.body) {
 							const errorText = await resumed.text();
-							throw new AIError.GeminiCliApiError(
+							throw new GeminiCliApiError(
 								`Cloud Code Assist API error (${resumed.status}) resuming a long generation: ${errorText}`,
 								resumed.status,
 								{ headers: resumed.headers },
@@ -829,7 +830,7 @@ export const streamGoogleGeminiCli: StreamFunction<"google-gemini-cli"> = (
 								: "";
 						const message = `Cloud Code Assist stream error: ${detail}${residue}`;
 						throw typeof chunk.error.code === "number" && chunk.error.code >= 400
-							? new AIError.GeminiCliApiError(message, chunk.error.code)
+							? new GeminiCliApiError(message, chunk.error.code)
 							: new AIError.ProviderResponseError(message, { provider: model.provider, kind: "runtime" });
 					}
 					const responseData = chunk.response;
@@ -989,7 +990,7 @@ export const streamGoogleGeminiCli: StreamFunction<"google-gemini-cli"> = (
 									parsedCredentials.email,
 								)
 							: errorText;
-						throw new AIError.GeminiCliApiError(
+						throw new GeminiCliApiError(
 							`Cloud Code Assist API error (${response.status}): ${errorMessage}`,
 							response.status,
 							{ headers: response.headers },
@@ -1025,7 +1026,7 @@ export const streamGoogleGeminiCli: StreamFunction<"google-gemini-cli"> = (
 
 							if (!currentResponse.ok) {
 								const retryErrorText = await currentResponse.text();
-								throw new AIError.GeminiCliApiError(
+								throw new GeminiCliApiError(
 									`Cloud Code Assist API error (${currentResponse.status}): ${retryErrorText}`,
 									currentResponse.status,
 									{ headers: currentResponse.headers },
@@ -1279,7 +1280,7 @@ function buildAntigravityRequestEnvelope(
 	labels.request_id = `${trajectoryId}-${requestIndex}`;
 	labels.root_cascade_id = agentId;
 	labels.trajectory_id = trajectoryId;
-	const usageLabel = model.compat.antigravityUsageLabel ?? String(isClaude);
+	const usageLabel = model.compat?.antigravityUsageLabel ?? String(isClaude);
 	labels.used_claude = usageLabel;
 	labels.used_claude_conservative = usageLabel;
 	labels.used_non_gemini_model = String(model.identity.class !== "gemini");
@@ -1296,7 +1297,7 @@ export function buildRequest(
 	accountKey?: string,
 ): CloudCodeAssistRequest {
 	const systemPrompts = normalizeSystemPrompts(context.systemPrompt);
-	const contents = convertMessages(model, context);
+	const contents = convertMessages(model as unknown as Model<"google-generative-ai">, context);
 	const generationConfig: CloudCodeAssistRequest["request"]["generationConfig"] = {};
 	if (options.temperature !== undefined) {
 		generationConfig.temperature = options.temperature;
@@ -1353,7 +1354,7 @@ export function buildRequest(
 	}
 
 	if (context.tools && context.tools.length > 0) {
-		const convertedTools = convertTools(context.tools, model);
+		const convertedTools = convertTools(context.tools);
 		request.tools = isAntigravity ? normalizeAntigravityTools(convertedTools) : convertedTools;
 		if (options.toolChoice) {
 			const choice = options.toolChoice;
@@ -1394,7 +1395,7 @@ export function buildRequest(
 	}
 
 	// Claude on Antigravity always forces VALIDATED, even with no tools declared.
-	if (isAntigravity && model.identity.class === "anthropic" && model.compat.antigravityClaudeToolMode) {
+	if (isAntigravity && model.identity.class === "anthropic" && model.compat?.antigravityClaudeToolMode) {
 		request.toolConfig = {
 			functionCallingConfig: {
 				mode: "VALIDATED" as FunctionCallingConfigMode,

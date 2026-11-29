@@ -1899,3 +1899,11 @@ export interface AnthropicFallbackCreditHandle {
 	/** How many of other models' reasoning blocks the refused request replayed as text. */
 	demotedReasoningBlocks?: number;
 }
+
+/** Legacy Antigravity wire profile retained for the compatibility provider. */
+export interface AntigravityModelWireProfile {
+	modelEnum?: string;
+	maxOutputTokens?: number;
+	thinkingLevel?: "LOW" | "MEDIUM" | "HIGH" | "xhigh";
+	thinkingBudget?: number;
+}

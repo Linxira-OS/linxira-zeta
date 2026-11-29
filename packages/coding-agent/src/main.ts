@@ -819,7 +819,12 @@ async function runInteractiveMode(
 			force: forceSetupWizard,
 		};
 		setupScenes = setupWizard
-			? await setupWizard.selectSetupScenes(storedSetupVersion, setupWizard.ALL_SCENES, mode, setupOptions)
+			? await setupWizard.selectSetupScenes(
+					storedSetupVersion,
+					setupWizard.ALL_SCENES,
+					mode as unknown as import("./modes/types").InteractiveModeContext,
+					setupOptions,
+				)
 			: [];
 		// Every newer scene declined to run here (the auto-update question in a
 		// source checkout or under Tern): record the version as seen, or every

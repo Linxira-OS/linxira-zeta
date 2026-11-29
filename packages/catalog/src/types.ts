@@ -1611,7 +1611,18 @@ export type ModelTokenizer =
 	| "o200k";
 
 /** One account's discovered entitlements on a model; see {@link Model.accountAccess}. */
+
+/** Legacy Antigravity wire profile retained for the compatibility provider. */
+export interface AntigravityModelWireProfile {
+	modelEnum?: string;
+	maxOutputTokens?: number;
+	thinkingLevel?: "LOW" | "MEDIUM" | "HIGH" | "xhigh";
+	thinkingBudget?: number;
+}
+
 export interface ModelAccountAccess {
+	/** Legacy Antigravity wire profile per routed id. */
+	antigravityWireProfiles?: Readonly<Record<string, AntigravityModelWireProfile>>;
 	/**
 	 * Codex `available_access_programs.cyber`: cyber access programs this account
 	 * may request on the model (`standard`, `daybreak_blue`, `daybreak_red`).
