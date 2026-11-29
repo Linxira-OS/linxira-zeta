@@ -10,7 +10,7 @@ import type { ThinkingLevel } from "@linxiraos/pi-agent-core/thinking";
 import type { ImageContent, Model } from "@linxiraos/pi-ai";
 import { getModelPricingStatus, modelsAreEqual, routedModelsAreEqual } from "@linxiraos/pi-catalog/models";
 import type { ModelKind } from "@linxiraos/pi-catalog/types";
-import { ensureSqliteLockShim, errorMessage, isEnoent, isEnotdir } from "@linxiraos/pi-utils";
+import { CLI_BIN_NAME, ensureSqliteLockShim, isEnoent, isEnotdir } from "@linxiraos/pi-utils";
 import { bindAgentMesh } from "./irc/mesh";
 import {
 	APP_NAME,
@@ -39,35 +39,33 @@ import {
 	validateToolNames,
 } from "./cli/args";
 import { applyExtensionFlags, type ExtensionFlagSink } from "./cli/extension-flags";
-import type * as FileProcessor from "./cli/file-processor";
+import { processFileArguments } from "./cli/file-processor";
+import { resolveStartupTransport, type ResolvedBackendTarget } from "./backend/attach-intent";
+import { cfgBackendEnabled } from "./backend/settings";
 import { buildInitialMessage } from "./cli/initial-message";
 import { KeybindingsManager } from "./config/keybindings/keybindings";
 import { formatKeyHint } from "./ui/keys/hints";
 import type { SessionPickerOptions } from "./modes/view-model/apps/session-picker";
-import type * as BuildService from "./cli/build-service";
-import type * as AutoUpdate from "./cli/auto-update";
-import type * as UpdateCli from "./cli/update-cli";
+import { fetchBuild } from "./cli/build-service";
 import { applyStartupCwd } from "./cli/startup-cwd";
-import { isSourceCheckout, managedInstallName } from "./cli/managed-install";
-import { findConfigFile } from "./config";
+import { runAutoUpdate } from "./cli/auto-update";
+import { managedInstallName } from "./cli/managed-install";
+import { getLatestRelease, isSourceCheckout } from "./cli/update-cli";
+import { discoverAppendSystemPromptPath } from "./config";
 import { cfgNoJudge, cfgNoSpotlight, cfgOffline } from "./config/auxiliary-model-policy";
-import { type HydrateStartupModelCaches, ModelRegistry } from "./config/model-registry";
-import { applyModelPresetOverrides, applyPresetLaunchThinkingLevel } from "./config/model-presets";
+import { ModelRegistry } from "./config/model-registry";
 import { formatModelSelectorValue } from "./config/model-selector";
-import { type ConfiguredThinkingLevel, sanitizeDisplayWarnings } from "./utils/render-utils";
 import {
 	disabledProviderIds,
 	expandRoleAlias,
 	formatModelStringWithRouting,
 	getModelMatchPreferences,
-	modelSelectorProviderHint,
 	resolveCliModel,
 	resolveConfiguredModelPatterns,
 	resolveModelRoleValue,
 	resolveModelScope,
 	type ScopedModel,
 	scopeAllowList,
-	tryResolveExplicitProviderCliModel,
 } from "./config/model-resolver";
 import { ModelsConfigFile } from "./config/models-config";
 import { serviceTierSettingToTier } from "./config/service-tier";
@@ -80,14 +78,10 @@ import {
 	preloadPluginRoots,
 	resolveActiveProjectRegistryPath,
 } from "./discovery/helpers";
-import { injectOmpExtensionCliRoots } from "./discovery/omp-extension-roots";
-import { aggregateExtensionFlags } from "./extensibility/extensions/flags";
+import { injectZetaExtensionCliRoots } from "./discovery/zeta-extension-roots";
 import { formatExtensionLoadNotifications } from "./extensibility/extensions/load-errors";
-import {
-	loadSessionExtensions,
-	loadTrustedSessionExtensions,
-	resolveTrustedExtensionPaths,
-} from "./extensibility/extensions/session-discovery";
+import { loadExtensions } from "./extensibility/extensions/loader";
+import { ExtensionRunner } from "./extensibility/extensions/runner";
 import type { ExtensionUIContext } from "./extensibility/extensions/types";
 import {
 	scheduleMarketplaceAutoUpdate,
@@ -95,12 +89,10 @@ import {
 } from "./extensibility/plugins/marketplace-auto-update";
 import type { MCPManager } from "./mcp";
 import type { InteractiveMode } from "./modes/interactive-mode";
-import { offerForeignConfigMigration, pendingForeignConfigMigration } from "./modes/foreign-config-migration";
 import { formatSessionContinuationNotice } from "./modes/persistence-failure";
 import type { PrintModeOptions } from "./modes/print-mode";
 import type { RpcModeOptions } from "./modes/rpc/rpc-mode";
 import { claimRpcInput } from "./modes/rpc/rpc-input";
-import type { NoticeEvent } from "./modes/rpc/wire/rpc-wire.generated";
 import { CURRENT_SETUP_VERSION } from "./config/setup-version";
 import type * as SetupWizardModule from "./modes/setup";
 import { invokeSkillCommandFromText, isKnownSkillCommand } from "./modes/skill-command";
@@ -109,7 +101,7 @@ import {
 	type ComposerLease,
 	stopPendingStartupComposer,
 	takeStartupComposerLease,
-} from "./modes/startup-frame";
+} from "./modes/startup-composer";
 import type { SubmittedUserInput } from "./modes/types";
 import { createWarpEventBridgeExtension } from "./modes/warp-events";
 import { AgentLifecycleManager, type PersistedSubagentReviverFactory } from "./registry/agent-lifecycle";
@@ -122,9 +114,12 @@ import {
 } from "./session/auth-broker-config";
 import type { AuthStorage } from "./session/auth-storage";
 import { describePendingToolCalls } from "./session/exit-diagnostics";
-import { SessionModelRestoreError } from "./session/model-restore-error";
-import { resolvePrewalkTarget } from "./session/prewalk-target";
-import type * as ForeignSessionImport from "./session/foreign-session-import";
+import {
+	createForeignSessionStore,
+	foreignSessionInfoToSessionInfo,
+	foreignSessionSourceName,
+	persistForeignSession,
+} from "./session/foreign-session-import";
 import type { ForeignSessionInfo, ForeignSessionSource, ForeignSessionStore } from "./session/foreign-session-store";
 import {
 	findSessionContinuation,
@@ -146,15 +141,15 @@ import {
 } from "./system-prompt";
 import type { RestoreOutcome } from "./task/restore";
 import { createTelemetryExportConfig, initTelemetryExport, isTelemetryExportEnabled } from "./telemetry-export";
-import { cfgTelemetryOtlpExportEnabled } from "./telemetry-settings";
 import { registerLocalInferenceApi } from "./tiny/local-inference-api";
 import { automaticThinkingLevel, concreteThinkingLevel, parseConfiguredThinkingLevel } from "./thinking/levels";
 import type { LspStartupServerInfo } from "./tools";
+import { sanitizeDisplayWarnings } from "./utils/render-utils";
 import { getChangelogPath, readLastChangelogVersion, resolveStartupChangelogForDisplay } from "./utils/changelog";
 import { EventBus } from "./utils/event-bus";
 import { resolveFirstLaunchPythonEvalWarning } from "./eval/startup-warning";
 import { CliUsageError } from "./cli/usage-error";
-import type * as GcAutoCompress from "./cli/gc-auto-compress";
+import { scheduleGcAutoCompress } from "./cli/gc-auto-compress";
 import { cfgGcAutoCompress } from "./cli/gc-settings";
 import { cfgGoalEnabled } from "./goals/settings";
 import { cfgPlanDefaultOnStartup, cfgPlanEnabled } from "./plan-mode/settings";
@@ -162,8 +157,7 @@ import { cfgPlanDefaultOnStartup, cfgPlanEnabled } from "./plan-mode/settings";
 import { cfgAdvisorEnabled } from "./advisor/settings";
 import { syncRelayInstallsOnStartup } from "./tools/browser/relay/installs";
 import { claimTerminal } from "./tools/browser/terminal-owner";
-import { cfgEvalAutoBackgroundEnabled } from "./eval/settings";
-import { cfgBashAutoBackgroundEnabled, cfgBashReapBackground } from "./exec/settings";
+import { cfgBashReapBackground } from "./exec/settings";
 import { cfgAsyncPrintWake, cfgLaunchPersist, cfgToolsApprovalMode } from "./tools/settings";
 import {
 	cfgAutocompleteMaxVisible,
@@ -175,16 +169,13 @@ import {
 	cfgSetupVersion,
 	cfgStartupChangelogMode,
 	cfgStartupCheckUpdate,
-	cfgStartupModelScopeNotice,
 	cfgStartupQuiet,
 	cfgStartupSetupWizard,
 	cfgStartupShowSplash,
 	cfgSymbolPreset,
 	cfgThemeDark,
 	cfgThemeLight,
-	cfgTuiImeSafeCursor,
 	cfgTuiResizeScrollback,
-	cfgTuiScreen,
 	cfgTuiSpinnerInterval,
 	cfgTuiVimMode,
 	cfgTuiMaxFps,
@@ -204,8 +195,7 @@ import {
 	cfgSessionWorktreeScope,
 } from "./session/settings";
 import { cfgDisabledProviders, cfgEnabledModels, cfgModelProviderOrder, cfgModelRoles } from "./config/model-settings";
-import { cfgTaskAgentIdleTtlMs, cfgTaskMaxRecursionDepth } from "./task/settings";
-import { canSpawnAtDepth } from "./task/types";
+import { cfgTaskAgentIdleTtlMs } from "./task/settings";
 import { cfgSkillsIncludeSkills } from "./extensibility/settings";
 import { cfgWorkspaceAdditionalDirectories } from "./session/context-settings";
 import { ensureTheme, getTerminalAppearance, initTheme, stopThemeWatcher } from "./ui/theme/service";
@@ -275,18 +265,6 @@ export function writeStartupNotice(parsedArgs: Pick<Args, "mode">, text: string)
 	(parsedArgs.mode === "json" ? process.stderr : process.stdout).write(text);
 }
 
-/**
- * An RPC startup that fails closed on a saved model exits before `ready`; without a
- * frame the host could only read stderr. Delivers the reason as a stdout `notice`.
- */
-async function writeRpcModelRestoreNotice(message: string): Promise<void> {
-	const frame: NoticeEvent = { type: "notice", level: "error", message, source: "session-model-restore" };
-	const { promise, resolve } = Promise.withResolvers<void>();
-	// The startup error ends the process either way; delivery failure only loses the frame.
-	process.stdout.write(`${JSON.stringify(frame)}\n`, () => resolve());
-	await promise;
-}
-
 /** Print a non-fatal startup warning, for launches without a UI to show it in. */
 function writeStartupWarning(warning: string): void {
 	process.stderr.write(`${chalk.yellow(`Warning: ${warning}`)}\n`);
@@ -297,20 +275,15 @@ async function checkForNewVersion(currentVersion: string): Promise<string | unde
 		return;
 	}
 	try {
-		// Checkouts update through git and a manager (Tern) updates its omp itself:
-		// "run omp update" would be wrong advice for both.
+		// Checkouts update through git and a manager (Tern) updates its zetacode itself:
+		// "run zetacode update" would be wrong advice for both.
 		if (isSourceCheckout() || (await managedInstallName(process.execPath))) return;
 		const channel = cfgUpdateChannel.get(settings);
 		// A compiled binary updates from the build service; naming the running
-		// version lets the service prepare the patch `omp update` will then use.
-		let version: string;
-		if (isCompiledBinary()) {
-			const { fetchBuild } = require("./cli/build-service") as typeof BuildService;
-			({ version } = await fetchBuild({ channel }, { timeoutMs: 5_000, fromVersion: currentVersion }));
-		} else {
-			const { getLatestRelease } = require("./cli/update-cli") as typeof UpdateCli;
-			({ version } = await getLatestRelease({ timeoutMs: 5_000, channel }));
-		}
+		// version lets the service prepare the patch `zetacode update` will then use.
+		const { version } = isCompiledBinary()
+			? await fetchBuild({ channel }, { timeoutMs: 5_000, fromVersion: currentVersion })
+			: await getLatestRelease({ timeoutMs: 5_000, channel });
 		return Bun.semver.order(version, currentVersion) > 0 ? version : undefined;
 	} catch {
 		return undefined;
@@ -339,7 +312,7 @@ function rejectNoUiWithoutRpc(args: Pick<Args, "noUi" | "mode">): void {
 function exitWithoutTerminal(): never {
 	process.stderr.write(
 		`${chalk.red("Error: interactive mode requires a terminal, but stdin is not a TTY.")}\n` +
-			`Pass a prompt (\`${APP_NAME} -p "…"\`), pipe one on stdin, or use \`--mode rpc\`.\n`,
+			`Pass a prompt (\`${CLI_BIN_NAME} -p "…"\`), pipe one on stdin, or use \`--mode rpc\`.\n`,
 	);
 	process.exit(2);
 }
@@ -376,6 +349,14 @@ export async function readPipedInput(): Promise<string | undefined> {
 // zero-output indefinite hangs (stuck discovery read, network wait, stdin
 // pipe) into self-diagnosing reports instead of "it just hangs" (see the
 // PI_DEBUG_STARTUP markers for the synchronous-hang counterpart).
+
+/**
+ * OTLP export is hard-off: Zeta runs no collector, so there is no switch that
+ * could turn it on. A merge must not replace this with a settings lookup.
+ */
+const TELEMETRY_EXPORT_ENABLED = false;
+
+const CLI_SESSION = { client: "cli" } as const;
 
 const STARTUP_WATCHDOG_INTERVAL_MS = 10_000;
 let startupWatchdogTimer: NodeJS.Timeout | undefined;
@@ -444,9 +425,9 @@ function postSetupModelFallback(
 
 export function buildModelScopeNotification(
 	scopedModelsForDisplay: readonly Pick<ScopedModel, "model" | "thinkingLevel" | "explicitThinkingLevel">[],
-	suppressed: boolean,
+	startupQuiet: boolean,
 ): InteractiveModeNotify | null {
-	if (suppressed || scopedModelsForDisplay.length === 0) {
+	if (startupQuiet || scopedModelsForDisplay.length === 0) {
 		return null;
 	}
 	const modelList = scopedModelsForDisplay
@@ -583,6 +564,26 @@ export interface AcpSessionFactoryOptions {
 	createSession: (options: CreateAgentSessionOptions) => Promise<CreateAgentSessionResult>;
 }
 
+async function loadTrustedSessionExtensions(
+	options: Pick<CreateAgentSessionOptions, "additionalExtensionPaths">,
+	cwd: string,
+	eventBus: EventBus,
+) {
+	const paths = options.additionalExtensionPaths ?? [];
+	for (const trustedPath of paths) {
+		let stat: fsSync.Stats;
+		try {
+			stat = fsSync.statSync(trustedPath);
+		} catch {
+			throw new Error(`Trusted extension must be an existing module file: ${trustedPath}`);
+		}
+		if (!stat.isFile()) {
+			throw new Error(`Trusted extension must be a module file, not a directory: ${trustedPath}`);
+		}
+	}
+	return loadExtensions(paths, cwd, eventBus);
+}
+
 /**
  * The provider an ACP `--api-key` belongs to when no launch model names one: the provider of the model the
  * launch scope starts on, else the one provider a declared launch scope names. Without a launch scope, or
@@ -592,14 +593,13 @@ async function resolveAcpApiKeyProvider(
 	parsed: Pick<Args, "model" | "models" | "thinking">,
 	modelRegistry: ModelRegistry,
 	settings: Settings,
-	hydrateModelCaches: HydrateStartupModelCaches,
 ): Promise<{ provider: string } | { error: string }> {
 	// The launch scope names the credential's provider, but must not select the workspace's model.
 	const keyTarget: CreateAgentSessionOptions = {};
 	applyStartupScopedModels(
 		keyTarget,
 		parsed,
-		await resolveScopedModels(parsed, modelRegistry, settings, hydrateModelCaches),
+		await resolveScopedModels(parsed, modelRegistry, settings),
 		settings,
 		false,
 	);
@@ -646,15 +646,9 @@ export function createAcpSessionFactory(args: AcpSessionFactoryOptions): AcpSess
 	};
 	return async (cwd, factoryOptions) => {
 		const nextSettings = await args.settings.cloneForCwd(cwd);
-		const hydrateStartupModelCaches = args.modelRegistry.createStartupModelCacheHydrator();
-		const nextOptions = { ...args.baseOptions, hydrateStartupModelCaches };
+		const nextOptions = { ...args.baseOptions };
 		if (args.parsedArgs.models === undefined) {
-			const scope = await resolveScopedModels(
-				args.parsedArgs,
-				args.modelRegistry,
-				nextSettings,
-				hydrateStartupModelCaches,
-			);
+			const scope = await resolveScopedModels(args.parsedArgs, args.modelRegistry, nextSettings);
 			applyStartupScopedModels(nextOptions, args.parsedArgs, scope, nextSettings, false);
 		}
 		if (apiKey) {
@@ -662,10 +656,7 @@ export function createAcpSessionFactory(args: AcpSessionFactoryOptions): AcpSess
 			if (nextOptions.model) bindApiKey(nextOptions.model.provider, apiKey);
 		}
 
-		const nextSessionManager = SessionManager.create(
-			cwd,
-			args.sessionDir ?? (await SessionManager.getDefaultSessionDirAsync(cwd)),
-		);
+		const nextSessionManager = SessionManager.create(cwd, args.sessionDir, undefined, CLI_SESSION);
 		const agentId = `acp:${nextSessionManager.getSessionId()}`;
 		// `baseOptions.titleSystemPrompt` is resolved from the launch cwd; an ACP
 		// host can open `session/new` for any client-supplied workspace, so
@@ -776,11 +767,18 @@ async function runInteractiveMode(
 	startupGoal?: string,
 	startupRestore?: () => Promise<RestoreOutcome>,
 	modelFallbackMessage?: string,
+	backendTarget?: ResolvedBackendTarget,
 ): Promise<void> {
 	// Captured before setup: the setup wizard may replace the model the fallback warning describes.
 	const modelBeforeSetup = session.model;
+	// Saved selectors are untrusted file content: strip control bytes before this
+	// warning can reach the terminal, and use the same string for setup comparison.
+	const safeModelFallbackMessage = modelFallbackMessage
+		? sanitizeDisplayWarnings([modelFallbackMessage])[0]
+		: undefined;
 	const InteractiveModeConstructor = await loadInteractiveModeConstructor();
 	let mode: InteractiveMode;
+	let backendLink: import("./backend/attach-link").BackendAttachLink | undefined;
 	try {
 		// The interactive mode adopts a started frame; a frame still starting would be started twice.
 		await startupLease?.ready;
@@ -836,28 +834,38 @@ async function runInteractiveMode(
 		}
 		playStartupSplash = showStartupSplash && setupScenes.length === 0;
 		const offersStartupWorktree = !resuming && joinLink === undefined;
-		const foreignConfigTools = await pendingForeignConfigMigration([
-			settings.getGlobalSettings(),
-			settings.getProjectSettings(),
-		]);
 
 		await logger.time("InteractiveMode.init", () =>
 			mode.init({
 				suppressWelcomeIntro: resuming || setupScenes.length > 0 || playStartupSplash,
 				clearInitialTerminalHistory: true,
 				autoStartCollab: joinLink === undefined,
-				startupBackgroundWork: startDeferredStartupWork && (() => startDeferredStartupWork(mode)),
-				// Setup scenes, the startup worktree question and the foreign-config offer wait on
-				// the user before any prompt runs, so they keep the boot `idle`. The worktree check
-				// runs before its async git check, so a folder where the question never shows also
-				// keeps `idle`.
+				// Setup scenes and the startup worktree question wait on the user before any
+				// prompt runs, so they keep the boot `idle`. The worktree check runs before its
+				// async git check, so a folder where the question never shows also keeps `idle`.
 				startupRun:
 					setupScenes.length === 0 &&
-					foreignConfigTools.length === 0 &&
 					!(offersStartupWorktree && mode.mayAskForStartupWorktree()) &&
 					(startupGoal !== undefined || initialMessage !== undefined || initialMessages.length > 0),
 			}),
 		);
+
+		// Attach after the TUI exists: the replica switch needs its renderer, and a
+		// backend failure must degrade to the already-created in-process session.
+		if (backendTarget) {
+			const { BackendAttachLink } = await import("./backend/attach-link");
+			const link = new BackendAttachLink(mode, backendTarget);
+			try {
+				await link.join();
+				backendLink = link;
+			} catch (error) {
+				await link.detach().catch(() => undefined);
+				mode.showWarning(
+					`Could not attach to the backend (${error instanceof Error ? error.message : String(error)}); continuing in-process.`,
+				);
+			}
+		}
+		startDeferredStartupWork?.(mode);
 
 		if (setupWizard && playStartupSplash) {
 			await setupWizard.runStartupSplash(mode);
@@ -882,7 +890,6 @@ async function runInteractiveMode(
 			if (cfgStartupCheckUpdate.get(settings)) mode.showNewVersionNotification(newVersion);
 		};
 		if (cfgUpdateAuto.get(settings)) {
-			const { runAutoUpdate } = require("./cli/auto-update") as typeof AutoUpdate;
 			void runAutoUpdate(checkedVersionPromise, {
 				show: update => mode.showVersionUpdate(update),
 				notify: notifyNewVersion,
@@ -904,9 +911,9 @@ async function runInteractiveMode(
 			if (!notify) {
 				continue;
 			}
-			if (notify.message === modelFallbackMessage) {
+			if (notify.message === safeModelFallbackMessage) {
 				// Setup may have replaced the model this fallback warning describes.
-				const postSetupFallback = postSetupModelFallback(modelFallbackMessage, modelBeforeSetup, session.model);
+				const postSetupFallback = postSetupModelFallback(safeModelFallbackMessage, modelBeforeSetup, session.model);
 				if (!postSetupFallback) {
 					continue;
 				}
@@ -925,15 +932,7 @@ async function runInteractiveMode(
 			await mode.maybeAutoCreateWorktree();
 		}
 
-		if (foreignConfigTools.length > 0) {
-			try {
-				await offerForeignConfigMigration(mode, foreignConfigTools);
-			} catch (error) {
-				mode.showWarning(`Could not offer to keep inherited config: ${errorMessage(error)}`);
-			}
-		}
-
-		// `omp join <link>`: dispatch through the same builtin path as a typed
+		// `zetacode join <link>`: dispatch through the same builtin path as a typed
 		// `/join` so collab guards and error rendering stay in one place.
 		if (joinLink !== undefined) {
 			const executeBuiltinSlashCommand = await loadBuiltinSlashCommandExecutor();
@@ -990,7 +989,8 @@ async function runInteractiveMode(
 			// before this dispatch runs (the composer accepts input as soon as the
 			// first turn starts): the CLI message queues into that turn instead of
 			// dying with AgentBusyError.
-			await session.prompt(initialMessage, { images: initialImages, streamingBehavior: "steer" });
+			if (backendLink) backendLink.sendPrompt(initialMessage, initialImages);
+			else await session.prompt(initialMessage, { images: initialImages, streamingBehavior: "steer" });
 		} catch (error: unknown) {
 			const errorMessage = error instanceof Error ? error.message : "Unknown error occurred";
 			mode.showError(errorMessage);
@@ -999,7 +999,8 @@ async function runInteractiveMode(
 
 	for (const message of initialMessages) {
 		try {
-			await session.prompt(message, { streamingBehavior: "steer" });
+			if (backendLink) backendLink.sendPrompt(message);
+			else await session.prompt(message, { streamingBehavior: "steer" });
 		} catch (error: unknown) {
 			const errorMessage = error instanceof Error ? error.message : "Unknown error occurred";
 			mode.showError(errorMessage);
@@ -1137,7 +1138,7 @@ async function openRelocatedSession(
 		// Its directory is gone, so it cannot be resumed in place either.
 		throw new SessionResolutionError(
 			err.message,
-			"Close the session in the other omp process, then resume it again.",
+			"Close the session in the other zetacode process, then resume it again.",
 		);
 	}
 }
@@ -1219,10 +1220,9 @@ function notifyResumeCwdFallback(
 
 /**
  * Resolve the effective model allow-list from an explicit `--models` scope or,
- * failing that, the active project's `enabledModels`. Hydrate credential-scoped
- * catalogs before matching so cached-only models can join the scope. A collapsed
- * scope gets one cache-aware discovery pass before session construction:
- * otherwise an all-discovery `--models` launch can select an unrelated static model before the
+ * failing that, the active project's `enabledModels`. A totally collapsed scope
+ * gets one cache-aware discovery pass before session construction: otherwise an
+ * all-discovery `--models` launch can select an unrelated static model before the
  * later background rebuild activates the requested scope. The pass only helps
  * providers already known to be discoverable (models.yml `discovery:`, runtime
  * managers); a scope naming only extension-supplied models stays empty here
@@ -1235,13 +1235,11 @@ export async function resolveScopedModels(
 	parsed: Pick<Args, "models">,
 	modelRegistry: Pick<ModelRegistry, "getAvailable" | "getDiscoverableProviders" | "refresh">,
 	activeSettings: Settings,
-	hydrateModelCaches?: HydrateStartupModelCaches,
 ): Promise<ScopedModel[]> {
 	const modelPatterns = parsed.models ?? cfgEnabledModels.get(activeSettings);
 	if (!modelPatterns || modelPatterns.length === 0) {
 		return [];
 	}
-	await hydrateModelCaches?.();
 	const preferences = getModelMatchPreferences(activeSettings);
 	const scopedModels = await resolveModelScope(modelPatterns, modelRegistry, preferences, activeSettings);
 	if (scopedModels.length > 0 || modelRegistry.getDiscoverableProviders().length === 0) {
@@ -1292,7 +1290,7 @@ export interface ScopedModelSink {
  * whose model first materializes through runtime discovery (e.g.
  * `opencode-go/ox-alpha-free` on a fresh launch with no cache row) is absent from
  * the frozen scoped `/models` list even though it is in `enabledModels`, invokable
- * via `--model`, and listed by `omp models find`. Once the initial refresh settles,
+ * via `--model`, and listed by `zetacode models find`. Once the initial refresh settles,
  * re-resolve the scope and, when the set changed, push the fuller list into the
  * session so the scoped picker and Ctrl+P cycle include it. A scope that resolved
  * to zero models may become active here when the startup discovery pass returned
@@ -1405,7 +1403,7 @@ export function normalizeContinueSessionArgs(parsed: Args, rawArgs?: readonly st
 	parsed.messages.splice(messageIndex, 1);
 }
 const SESSION_NOT_FOUND_HINT =
-	"Run `omp --resume` without an argument to pick from recent sessions, or `omp` to start a new one.";
+	"Run `zetacode --resume` without an argument to pick from recent sessions, or `zetacode` to start a new one.";
 
 function validateSessionPersistenceArgs(parsed: Pick<Args, "continue" | "noSession" | "resume">): void {
 	if (!parsed.noSession) return;
@@ -1525,6 +1523,7 @@ export async function createSessionManager(
 	if (parsed.continue) {
 		const manager = await forkIfMovedAway(
 			await SessionManager.continueRecent(cwd, parsed.sessionDir, undefined, {
+				...CLI_SESSION,
 				onSessionContinuation: options.onSessionContinuation,
 			}),
 			parsed.sessionDir,
@@ -1537,7 +1536,7 @@ export async function createSessionManager(
 	// --resume without value is handled separately (needs picker UI)
 	// If --session-dir provided without --continue/--resume, create new session there
 	if (parsed.sessionDir) {
-		return SessionManager.create(cwd, parsed.sessionDir);
+		return SessionManager.create(cwd, parsed.sessionDir, undefined, CLI_SESSION);
 	}
 	// Auto-resume: behave like --continue if the setting is enabled and a prior
 	// session exists. When a prior session is resumed, mark parsed.continue so
@@ -1547,6 +1546,7 @@ export async function createSessionManager(
 	if (parsed.goal === undefined && cfgAutoResume.get(activeSettings)) {
 		const manager = await forkIfMovedAway(
 			await SessionManager.continueRecent(cwd, parsed.sessionDir, undefined, {
+				...CLI_SESSION,
 				onSessionContinuation: options.onSessionContinuation,
 			}),
 			parsed.sessionDir,
@@ -1557,19 +1557,6 @@ export async function createSessionManager(
 		return manager;
 	}
 	// Default case (new session) returns undefined, SDK will create one
-	return undefined;
-}
-
-/** Discover APPEND_SYSTEM.md file if no CLI append system prompt was provided */
-function discoverAppendSystemPromptFile(): string | undefined {
-	const projectPath = findConfigFile("APPEND_SYSTEM.md", { user: false });
-	if (projectPath) {
-		return projectPath;
-	}
-	const globalPath = findConfigFile("APPEND_SYSTEM.md", { user: true });
-	if (globalPath) {
-		return globalPath;
-	}
 	return undefined;
 }
 
@@ -1694,7 +1681,6 @@ export async function buildSessionOptions(
 	modelRegistry: ModelRegistry,
 	activeSettings: Settings,
 	warn: (warning: string) => void = writeStartupWarning,
-	hydrateModelCaches: HydrateStartupModelCaches = modelRegistry.createStartupModelCacheHydrator(),
 ): Promise<CreateAgentSessionOptions> {
 	const options: CreateAgentSessionOptions = {
 		cwd: parsed.cwd ?? getProjectDir(),
@@ -1727,14 +1713,19 @@ export async function buildSessionOptions(
 		parsed.systemPrompt ?? (discoveredOverride?.kind === "text" ? discoveredOverride.path : undefined);
 	const templatePath =
 		parsed.systemPromptTemplate ?? (discoveredOverride?.kind === "template" ? discoveredOverride.path : undefined);
-	const appendPromptSource = parsed.appendSystemPrompt ?? discoverAppendSystemPromptFile();
+	// A discovered APPEND_SYSTEM.md passes its source path so the rebuild re-reads
+	// it; only an explicit CLI value is frozen into the session options.
+	const discoveredAppendSource =
+		parsed.appendSystemPrompt === undefined ? discoverAppendSystemPromptPath() : undefined;
 	const titleSystemPromptSource = discoverTitleSystemPromptFile(cwd);
 	const [resolvedSystemPrompt, resolvedAppendPrompt, titleSystemPrompt, resolvedSystemPromptTemplate] =
 		await Promise.all([
 			discoveredOverride?.kind === "text"
 				? Promise.resolve(discoveredOverride.content)
 				: resolvePromptInput(systemPromptSource, "system prompt"),
-			resolvePromptInput(appendPromptSource, "append system prompt"),
+			parsed.appendSystemPrompt === undefined
+				? Promise.resolve(undefined)
+				: resolvePromptInput(parsed.appendSystemPrompt, "append system prompt"),
 			resolvePromptInput(titleSystemPromptSource, "title system prompt"),
 			// Discovered templates arrive pre-loaded from the capability; only
 			// explicit CLI paths hit the strict file loader here.
@@ -1744,6 +1735,9 @@ export async function buildSessionOptions(
 					? Promise.resolve(undefined)
 					: loadSystemPromptTemplateFile(templatePath),
 		]);
+	if (discoveredAppendSource !== undefined) {
+		options.appendSystemPromptSource = discoveredAppendSource;
+	}
 
 	if (sessionManager) {
 		options.sessionManager = sessionManager;
@@ -1782,23 +1776,13 @@ export async function buildSessionOptions(
 	// against the value that existed when the CLI was invoked.
 	const preModelOverrideDefaultRole = activeSettings.getModelRole("default");
 	if (parsed.model) {
-		const provider = parsed.provider?.trim().toLowerCase() || modelSelectorProviderHint(parsed.model);
-		if (provider) await hydrateModelCaches(new Set([provider]));
-		const exact = provider
-			? tryResolveExplicitProviderCliModel(parsed.provider, parsed.model, modelRegistry, disabledProviders)
-			: undefined;
-		// A slash can also belong to a flat id (e.g. an aggregator roster);
-		// only an exact provider-local winner lets us skip the broad fallback.
-		if (!exact) await hydrateModelCaches();
-		const resolved =
-			exact ??
-			resolveCliModel({
-				cliProvider: parsed.provider,
-				cliModel: parsed.model,
-				modelRegistry,
-				settings: activeSettings,
-				preferences: modelMatchPreferences,
-			});
+		const resolved = resolveCliModel({
+			cliProvider: parsed.provider,
+			cliModel: parsed.model,
+			modelRegistry,
+			settings: activeSettings,
+			preferences: modelMatchPreferences,
+		});
 		if (resolved.warning) warn(resolved.warning);
 		if (resolved.disabledProvider !== undefined) {
 			// Deferring a disabled pin to post-extension resolution would let it
@@ -1884,7 +1868,7 @@ export async function buildSessionOptions(
 		const configuredPatterns = resolveConfiguredModelPatterns(targetSelector, roleLookup);
 		const targetPatterns = configuredPatterns.length > 0 ? configuredPatterns : [targetSelector];
 
-		await hydrateModelCaches();
+		const { resolvePrewalkTarget } = await import("./sdk");
 		const selection = await resolvePrewalkTarget(
 			targetPatterns,
 			target,
@@ -1906,7 +1890,6 @@ export async function buildSessionOptions(
 		throw new Error("--plan-yolo-into requires --plan-yolo");
 	}
 	if (parsed.planYolo) {
-		await hydrateModelCaches();
 		const rolePattern = expandRoleAlias(parsed.planYoloInto ?? "@smol", activeSettings);
 		const resolved = resolveCliModel({ cliModel: rolePattern, modelRegistry, preferences: modelMatchPreferences });
 		if (resolved.warning) warn(resolved.warning);
@@ -1978,8 +1961,22 @@ export async function buildSessionOptions(
 
 	// Trusted extension paths are an exact allowlist for extension modules.
 	if (parsed.trustedExtensions && parsed.trustedExtensions.length > 0) {
+		const trustedPaths = parsed.trustedExtensions.map(trustedPath => {
+			let resolvedPath: string;
+			let stat: fsSync.Stats;
+			try {
+				resolvedPath = fsSync.realpathSync.native(trustedPath);
+				stat = fsSync.statSync(resolvedPath);
+			} catch {
+				throw new Error(`Trusted extension must be an existing module file: ${trustedPath}`);
+			}
+			if (!stat.isFile()) {
+				throw new Error(`Trusted extension must be a module file, not a directory: ${trustedPath}`);
+			}
+			return resolvedPath;
+		});
 		options.disableExtensionDiscovery = true;
-		options.additionalExtensionPaths = resolveTrustedExtensionPaths(parsed.trustedExtensions);
+		options.additionalExtensionPaths = trustedPaths;
 	} else {
 		// Additional extension paths from CLI
 		const cliExtensionPaths = [...(parsed.extensions ?? []), ...(parsed.hooks ?? [])];
@@ -2093,12 +2090,12 @@ export async function runRootCommand(
 		// sibling hooks/tools/commands/MCP content could be discovered implicitly.
 		if (!parsedArgs.trustedExtensions?.length) {
 			// Register CLI-provided extension package paths (`--extension`, `--hook`) so
-			// the `omp-plugins` discovery provider can surface their `skills/`, `hooks/`,
+			// the `zeta-plugins` discovery provider can surface their `skills/`, `hooks/`,
 			// `tools/`, `commands/`, `rules/`, `prompts/`, and `.mcp.json` sub-trees.
 			// Explicit roots remain authorized under `--no-extensions`; only ambient
 			// extension discovery is disabled.
 			const cliExtensions = [...(parsedArgs.extensions ?? []), ...(parsedArgs.hooks ?? [])];
-			injectOmpExtensionCliRoots(cliExtensions, home, getProjectDir(), {
+			injectZetaExtensionCliRoots(cliExtensions, home, getProjectDir(), {
 				mode: parsedArgs.noExtensions ? "explicit-only" : "merge",
 				replace: true,
 			});
@@ -2119,7 +2116,7 @@ export async function runRootCommand(
 		const autoPrint =
 			(pipedInput !== undefined || !stdinIsTerminal) && !parsedArgs.print && parsedArgs.mode === undefined;
 		const isInteractive = !parsedArgs.print && !autoPrint && parsedArgs.mode === undefined;
-		// The TUI owns the Tern pane or cmux workspace it draws in; an omp its commands start sees the claim and
+		// The TUI owns the Tern pane or cmux workspace it draws in; an zetacode its commands start sees the claim and
 		// keeps its browser tabs out of this session's pane.
 		if (isInteractive) claimTerminal();
 		// Before session resolution: resume, fork, and import act on these same
@@ -2152,20 +2149,17 @@ export async function runRootCommand(
 		// Account routing must use the effective settings, including `--config` and
 		// `PI_CONFIG_FILES` overlays, rather than independently re-reading only the
 		// main config file during auth discovery.
-		let settingsInstance: Settings;
+		const settingsPromise = deps.settings
+			? Promise.resolve(deps.settings)
+			: logger.time("settings:init", Settings.init, { cwd, configFiles: parsedArgs.config });
+		settingsPromise.catch(() => {});
+		const authStoragePromise = logger.time("discoverAuthStorage", async () =>
+			(deps.discoverAuthStorage ?? discoverAuthStorage)(undefined, { settings: await settingsPromise }),
+		);
+		authStoragePromise.catch(() => {});
 		let authStorage: AuthStorage;
 		try {
-			settingsInstance =
-				deps.settings ??
-				(await logger.time("settings:init", Settings.init, { cwd, configFiles: parsedArgs.config }));
-			authStorage = await logger.time(
-				"discoverAuthStorage",
-				deps.discoverAuthStorage ?? discoverAuthStorage,
-				undefined,
-				{
-					settings: settingsInstance,
-				},
-			);
+			authStorage = await authStoragePromise;
 		} catch (error) {
 			const message = await describeAuthBrokerStartupError(error);
 			if (message === null) throw error;
@@ -2173,6 +2167,7 @@ export async function runRootCommand(
 			process.exit(1);
 		}
 
+		const settingsInstance = await settingsPromise;
 		if (parsedArgs.approvalMode) {
 			// Runtime override (not persisted): every `tools.approvalMode` read downstream
 			// sees this value. The wrapper still honours --auto-approve / --yolo on top of it.
@@ -2204,6 +2199,15 @@ export async function runRootCommand(
 		);
 		// Process-lifetime: broker/account-policy/paused-provider edits reconfigure the shared credential store.
 		createAuthStorageSettingsSync(settingsInstance, authStorage, modelRegistry);
+		// Credential-scoped catalogs (e.g. GitHub Copilot) load from their cache
+		// rows only after credentials resolve. `--model` and `enabledModels` below
+		// resolve against the registry before `createAgentSession` hydrates it, so
+		// without this a cached-only model is absent and its selector fuzzy-matches
+		// a bundled sibling (issue #14075). Local-only and never rejects; awaited
+		// right before the first catalog read so its I/O overlaps theme setup.
+		const credentialScopedCacheHydration = logger.time("hydrateCredentialScopedModelCaches", () =>
+			modelRegistry.hydrateCredentialScopedModelCaches(),
+		);
 		if (parsedArgs.noPty || parsedArgs.mode === "rpc-ui") {
 			Bun.env.PI_NO_PTY = "1";
 		}
@@ -2218,25 +2222,6 @@ export async function runRootCommand(
 
 		// Initialize discovery system with settings for provider persistence
 		logger.time("initializeWithSettings", initializeWithSettings, settingsInstance);
-
-		// Apply --preset first. A later --smol/--slow/--plan flag overrides the
-		// preset's value for that role (ephemeral).
-		let presetThinkingLevel: ConfiguredThinkingLevel | undefined;
-		if (parsedArgs.preset !== undefined) {
-			const presetResult = applyModelPresetOverrides(settingsInstance, parsedArgs.preset);
-			if (presetResult.kind !== "applied") {
-				const rawMessage =
-					presetResult.kind === "missing"
-						? `Model preset not found: ${parsedArgs.preset}`
-						: `Model preset "${parsedArgs.preset}" is malformed: ${presetResult.reason}`;
-				// Both the flag value and a malformed project-config role key reach this
-				// line verbatim, so strip terminal controls and stray whitespace before it
-				// reaches the terminal.
-				process.stderr.write(`${chalk.red(sanitizeDisplayWarnings([rawMessage])[0] ?? rawMessage)}\n`);
-				process.exit(1);
-			}
-			presetThinkingLevel = presetResult.defaultThinkingLevel;
-		}
 
 		// Apply model role overrides from CLI args or env vars (ephemeral, not persisted)
 		const smolModel = parsedArgs.smol ?? $env.PI_SMOL_MODEL;
@@ -2271,18 +2256,9 @@ export async function runRootCommand(
 		if (parsedArgs.advisor) {
 			cfgAdvisorEnabled.override(settingsInstance, true);
 		}
-		// Apply --wait-async CLI flag (ephemeral, not persisted); overrides `async.printWake: false`,
-		// and only print mode reads it
+		// Apply --wait-async CLI flag (ephemeral, not persisted); only print mode reads it
 		if (parsedArgs.waitAsync) {
 			cfgAsyncPrintWake.override(settingsInstance, true);
-		}
-		// With `async.printWake` off, print mode exits after its prompts and its disposal cancels
-		// background jobs, so no job result can reach the model. Keep long bash/eval calls in the
-		// foreground until their own timeout instead of promoting them to jobs whose promised
-		// follow-up never arrives (issue #20971). Explicit `async: true` calls still start jobs.
-		if (!isInteractive && !isProtocolMode && !cfgAsyncPrintWake.get(settingsInstance)) {
-			cfgBashAutoBackgroundEnabled.override(settingsInstance, false);
-			cfgEvalAutoBackgroundEnabled.override(settingsInstance, false);
 		}
 		// Apply --external-thinking CLI flag (ephemeral, not persisted)
 		if (parsedArgs.externalThinking) {
@@ -2315,8 +2291,6 @@ export async function runRootCommand(
 			resizeScrollback: cfgTuiResizeScrollback.get(settingsInstance),
 			autocompleteMaxVisible: cfgAutocompleteMaxVisible.get(settingsInstance),
 			vim: cfgTuiVimMode.get(settingsInstance),
-			imeSafeCursor: cfgTuiImeSafeCursor.get(settingsInstance),
-			screen: cfgTuiScreen.get(settingsInstance),
 			theme: {
 				symbolPreset: cfgSymbolPreset.get(settingsInstance),
 				colorBlindMode: cfgColorBlindMode.get(settingsInstance),
@@ -2325,12 +2299,12 @@ export async function runRootCommand(
 			},
 		});
 
-		let hydrateLaunchModelCaches = modelRegistry.createStartupModelCacheHydrator();
+		await credentialScopedCacheHydration;
 		// ACP's settings-derived scope belongs to each session/new workspace.
 		const resolveStartupScopedModels = () =>
 			mode === "acp" && parsedArgs.models === undefined
 				? Promise.resolve([])
-				: resolveScopedModels(parsedArgs, modelRegistry, settingsInstance, hydrateLaunchModelCaches);
+				: resolveScopedModels(parsedArgs, modelRegistry, settingsInstance);
 		let scopedModels = await logger.time("resolveModelScope", resolveStartupScopedModels);
 
 		// Resolve an explicit `--continue <id>` before extension flags are loaded.
@@ -2357,12 +2331,6 @@ export async function runRootCommand(
 				if (isProtocolMode) {
 					throw new SessionResolutionError(`--from-${foreignSource} is not supported in ${mode} mode`);
 				}
-				const {
-					createForeignSessionStore,
-					foreignSessionInfoToSessionInfo,
-					foreignSessionSourceName,
-					persistForeignSession,
-				} = require("./session/foreign-session-import") as typeof ForeignSessionImport;
 				const sourceName = foreignSessionSourceName(foreignSource);
 				const store = (deps.createForeignSessionStore ?? createForeignSessionStore)(foreignSource);
 				let foreignSessions: ForeignSessionInfo[];
@@ -2588,7 +2556,7 @@ export async function runRootCommand(
 		// read of a live store elsewhere in this process can corrupt it (issue #15586).
 		if (process.platform === "linux" && !ensureSqliteLockShim()) {
 			startupWarning(
-				"SQLite lock protection is unavailable with this Bun build: reading omp's own databases from inside omp (e.g. `grep -r ~/.zeta`, `cp ~/.zeta/agent/agent.db`) can corrupt them. Avoid it, and report this with your Bun version (#15586).",
+				"SQLite lock protection is unavailable with this Bun build: reading omp's own databases from inside zetacode (e.g. `grep -r ~/.zeta`, `cp ~/.zeta/agent/agent.db`) can corrupt them. Avoid it, and report this with your Bun version (#15586).",
 			);
 		}
 		const buildStartupSessionOptions = async (manager: SessionManager | undefined) => {
@@ -2601,12 +2569,10 @@ export async function runRootCommand(
 				modelRegistry,
 				settingsInstance,
 				startupWarning,
-				hydrateLaunchModelCaches,
 			);
 			options.authStorage = authStorage;
 			options.modelRegistry = modelRegistry;
 			options.hasUI = isInteractive || mode === "rpc-ui";
-			options.allowSessionModelFallback = isInteractive;
 			options.settingsApproval = isInteractive;
 			options.tuiTranscript = isInteractive;
 			options.autoTitle = isInteractive;
@@ -2617,23 +2583,16 @@ export async function runRootCommand(
 			options.onPrewalkWarning = startupWarning;
 			return options;
 		};
-		let sessionOptions = await buildStartupSessionOptions(sessionManager);
+		const sessionOptions = await buildStartupSessionOptions(sessionManager);
 		const marketplaceAutoUpdateOptions: MarketplaceAutoUpdateOptions = {
 			autoUpdate: cfgMarketplaceAutoUpdate.get(settingsInstance),
 			resolveActiveProjectRegistryPath,
 			clearPluginRootsCache: clearPluginRootsAndCaches,
 		};
 
-		// OTEL: unless `telemetry.otlpExportEnabled` is off, register global OTLP
-		// exporters when an endpoint is configured via env, then switch on the agent
-		// loop's telemetry hooks so traces, run-level metrics, and structured logs
-		// have source events to export. Content capture remains governed by
-		// OTEL_INSTRUMENTATION_GENAI_CAPTURE_MESSAGE_CONTENT.
-		await logger.time(
-			"initTelemetryExport",
-			initTelemetryExport,
-			cfgTelemetryOtlpExportEnabled.get(settingsInstance),
-		);
+		// OTEL: export is hard-off (see TELEMETRY_EXPORT_ENABLED); Zeta never
+		// registers a collector. Content capture settings cannot turn it on.
+		await logger.time("initTelemetryExport", initTelemetryExport, TELEMETRY_EXPORT_ENABLED);
 		if (isTelemetryExportEnabled()) {
 			// Chat telemetry reports each request's provider-computed cost. A model
 			// without a known rate card reports an unavailable reason instead of $0.
@@ -2651,12 +2610,7 @@ export async function runRootCommand(
 				// ACP sessions select their own workspace's model, so only the launch scope can name the provider.
 				const launchKey =
 					mode === "acp"
-						? await resolveAcpApiKeyProvider(
-								parsedArgs,
-								modelRegistry,
-								settingsInstance,
-								hydrateLaunchModelCaches,
-							)
+						? await resolveAcpApiKeyProvider(parsedArgs, modelRegistry, settingsInstance)
 						: { error: API_KEY_REQUIRES_MODEL };
 				if ("error" in launchKey) {
 					process.stderr.write(`${chalk.red(launchKey.error)}\n`);
@@ -2669,16 +2623,19 @@ export async function runRootCommand(
 			}
 		}
 
-		// Keep SDK evaluation off argv error paths and defer it to `session/new` in ACP.
-		let startupSessionCreator: Promise<typeof createAgentSession> | undefined;
-		const loadStartupSessionCreator = () =>
-			(startupSessionCreator ??= logger.time(
-				"loadStartupSdk",
-				async () => (await import("./sdk")).createAgentSession,
-			));
+		const sdk = await import("./sdk");
+		const createAgentSessionImpl = deps.createAgentSession ?? sdk.createAgentSession;
 		const createSession = async (options: CreateAgentSessionOptions): Promise<CreateAgentSessionResult> => {
-			const createAgentSessionImpl = deps.createAgentSession ?? (await loadStartupSessionCreator());
-			const result = await logger.time("createAgentSession", createAgentSessionImpl, options);
+			// Interactive startup must hand the first frame to the composer quickly.
+			// A cold-cache provider catalog fetch is useful but not worth blocking
+			// slash/Enter for ten seconds: cap it and let the refresh finish behind
+			// the live session.
+			const result = await logger.time("createAgentSession", createAgentSessionImpl, {
+				...options,
+				...(isInteractive && options.startupDiscoveryTimeoutMs === undefined
+					? { startupDiscoveryTimeoutMs: 1500 }
+					: {}),
+			});
 			// Kick off background model discovery only after createAgentSession finishes its parallel
 			// discovery arms; running these concurrently contends for the event loop and stretches
 			// every parallel arm by ~30ms. Interactive startup defers it further, behind the first
@@ -2749,11 +2706,11 @@ export async function runRootCommand(
 				!(parsedArgs.continue || parsedArgs.resume || parsedArgs.fork || parsedArgs.restore || foreignSource);
 			const extensionsResult = parsedArgs.trustedExtensions?.length
 				? { ...(await loadTrustedSessionExtensions(sessionOptions, cwd, eventBus)), deferredPaths: [] }
-				: await loadSessionExtensions(sessionOptions, cwd, settingsInstance, eventBus, {
+				: await sdk.loadSessionExtensions(sessionOptions, cwd, settingsInstance, eventBus, {
 						deferStartupSafe: deferStartupSafeExtensions,
 					});
 			const extensionFlagSink: ExtensionFlagSink = {
-				getFlags: () => aggregateExtensionFlags(extensionsResult.extensions),
+				getFlags: () => ExtensionRunner.aggregateFlags(extensionsResult.extensions),
 				setFlagValue: (name, value) => {
 					extensionsResult.runtime.flagValues.set(name, value);
 				},
@@ -2780,7 +2737,7 @@ export async function runRootCommand(
 					process.stderr.write(`${chalk.yellow(`${message}\n`)}`);
 				}
 			}
-			// Fail fast on stale/typo flags (e.g. `omp --list-models`) and invalid
+			// Fail fast on stale/typo flags (e.g. `zetacode --list-models`) and invalid
 			// built-in enum values now that we know the real extension flag set —
 			// an extension may shadow `--mode`/`--thinking`/`--approval-mode`, so
 			// neither can be judged by the pre-extension parse. Without this check
@@ -2808,12 +2765,11 @@ export async function runRootCommand(
 			}
 			const processedFiles =
 				initialArgs.fileArgs.length > 0
-					? await logger.time("processFileArguments", () => {
-							const { processFileArguments } = require("./cli/file-processor") as typeof FileProcessor;
-							return processFileArguments(initialArgs.fileArgs, {
+					? await logger.time("processFileArguments", () =>
+							processFileArguments(initialArgs.fileArgs, {
 								autoResizeImages: cfgImagesAutoResize.get(settingsInstance),
-							});
-						})
+							}),
+						)
 					: undefined;
 			const { initialMessage, initialImages } = buildInitialMessage({
 				parsed: initialArgs,
@@ -2840,9 +2796,6 @@ export async function runRootCommand(
 			let lastChangelogVersion: string | undefined;
 			let pythonEvalWarningPromise: Promise<string | undefined> | undefined;
 			if (isInteractive) {
-				// Args and files are settled. Overlap the SDK with the changelog read
-				// and probe; the cached promise still surfaces import errors at use.
-				if (!deps.createAgentSession) void loadStartupSessionCreator().catch(() => {});
 				lastChangelogVersion = await readLastChangelogVersion();
 				const pythonEvalProbeAbort = new AbortController();
 				const unregisterPythonEvalProbe = postmortem.register(
@@ -2862,8 +2815,6 @@ export async function runRootCommand(
 			const showsStartupChangelog =
 				isInteractive && !(parsedArgs.continue || parsedArgs.resume || isForeignSessionImport(parsedArgs));
 
-			const preloadProviderRegistrations =
-				isInteractive && autoResumed ? extensionsResult.runtime.pendingProviderRegistrations.slice() : [];
 			const startupContext = {
 				eventBus,
 				subagentEventBus,
@@ -2871,46 +2822,11 @@ export async function runRootCommand(
 				deferredExtensionPaths: extensionsResult.deferredPaths,
 				// Validation waits for background refresh and the first interactive frame.
 				deferRetryFallbackValidation: true,
-				deferInteractiveStartupWork: isInteractive,
-				deferStartupModelCacheHydration:
-					isInteractive &&
-					deps.createAgentSession === undefined &&
-					!(cfgPlanEnabled.get(settingsInstance) && cfgPlanDefaultOnStartup.get(settingsInstance)),
 			};
-			let createdSession: CreateAgentSessionResult;
-			try {
-				createdSession = await createSession({
-					...sessionOptions,
-					...startupContext,
-					hydrateStartupModelCaches: hydrateLaunchModelCaches,
-				});
-			} catch (error) {
-				if (!isInteractive || !autoResumed || !sessionManager || !(error instanceof SessionModelRestoreError)) {
-					if ((mode === "rpc" || mode === "rpc-ui") && error instanceof SessionModelRestoreError) {
-						await writeRpcModelRestoreNotice(error.message);
-					}
-					throw error;
-				}
-				await sessionManager.close();
-				sessionManager = undefined;
-				parsedArgs.continue = false;
-				// The failed SDK attempt consumed this queue; the fresh attempt clears
-				// source registrations again before applying it.
-				extensionsResult.runtime.pendingProviderRegistrations.unshift(...preloadProviderRegistrations);
-				const startupDeadline = sessionOptions.deadline;
-				hydrateLaunchModelCaches = modelRegistry.createStartupModelCacheHydrator();
-				sessionOptions = await buildStartupSessionOptions(undefined);
-				sessionOptions.deadline = startupDeadline;
-				createdSession = await createSession({
-					...sessionOptions,
-					...startupContext,
-					hydrateStartupModelCaches: hydrateLaunchModelCaches,
-				});
-				notifs.push({
-					kind: "warn",
-					message: `Auto resume skipped: ${sanitizeDisplayWarnings([error.message])[0]}. Started a new session without the saved history.`,
-				});
-			}
+			const createdSession: CreateAgentSessionResult = await createSession({
+				...sessionOptions,
+				...startupContext,
+			});
 			const {
 				session,
 				setToolUIContext,
@@ -2918,19 +2834,9 @@ export async function runRootCommand(
 				lspServers,
 				mcpManager,
 				startBackgroundModelDiscovery,
-				hydrateDeferredModelCaches,
-				startDeferredInteractiveWork,
 			} = createdSession;
-			if (isInteractive)
-				session.addDisposer(bindAgentMesh(sessionOptions.cwd ?? getProjectDir(), settingsInstance, session));
+			if (isInteractive) session.addDisposer(bindAgentMesh(sessionOptions.cwd ?? getProjectDir(), settingsInstance));
 			if (!isInteractive) session.validateRetryFallbackChains();
-			// The preset's thinking level seeds the session the way `/modelpreset switch`
-			// applies it, past the model's own default. An explicit `--thinking` or selector
-			// level already set `sessionOptions.thinkingLevel`; a resumed, imported or
-			// auto-resumed session keeps the effort it saved. Seed only a fresh session.
-			if (presetThinkingLevel !== undefined && !explicitSessionSelection && !autoResumed) {
-				applyPresetLaunchThinkingLevel(session, presetThinkingLevel, sessionOptions.thinkingLevel);
-			}
 
 			const sessionToolNames = session.getAllToolNames();
 			try {
@@ -2942,17 +2848,6 @@ export async function runRootCommand(
 				const evalWarning = sessionToolNames.includes("eval") ? undefined : await pythonEvalWarningPromise;
 				if (evalWarning && error instanceof CliUsageError) {
 					throw new CliUsageError(`${error.message}\n${evalWarning}`);
-				}
-				const maxRecursionDepth = cfgTaskMaxRecursionDepth.get(settingsInstance);
-				if (
-					error instanceof CliUsageError &&
-					initialArgs.tools?.includes("task") &&
-					!sessionToolNames.includes("task") &&
-					!canSpawnAtDepth(maxRecursionDepth, 0)
-				) {
-					throw new CliUsageError(
-						`${error.message}\n\`task\` is disabled by task.maxRecursionDepth: ${maxRecursionDepth}; set it to 1 or higher to allow subagents.`,
-					);
 				}
 				throw error;
 			}
@@ -3011,10 +2906,11 @@ export async function runRootCommand(
 			// /models list and Ctrl+P cycle, including scopes that initially resolved
 			// empty (issue #9220). Fire-and-forget: the prompt must never block on the
 			// background pass.
-			// Interactive-only warmup runs after the live composer has had time to handle input.
-			// First-turn dependencies (deferred extensions and MCP) also start on demand.
+			// Interactive-only work that must not delay the first session-bound frame:
+			// runInteractiveMode calls it once init has painted. None feeds the first
+			// prompt: fallback-chain validation and the startup changelog only add header
+			// rows, and the background refresh already raced the first prompt when it ran earlier.
 			const startDeferredStartupWork = (interactive: InteractiveMode): void => {
-				startDeferredInteractiveWork?.();
 				if (showsStartupChangelog) {
 					void resolveStartupChangelogForDisplay({
 						mode: cfgStartupChangelogMode.get(settingsInstance),
@@ -3026,31 +2922,17 @@ export async function runRootCommand(
 						.catch(error => logger.warn("Startup changelog failed", { error: String(error) }));
 				}
 				void session.loadDeferredExtensions();
-				const startCatalogDependentWork = () => {
-					session.startHintCompression();
-					session.validateRetryFallbackChains();
-					if (configuredScope.length > 0) {
-						// It waits on the tracked background refresh, including deferred offline reads.
-						void rebuildScopedModelsAfterDiscovery(session, parsedArgs, modelRegistry, settingsInstance).catch(
-							error => logger.warn("Scoped model rebuild after discovery failed", { error: String(error) }),
-						);
-					}
-					void startBackgroundModelDiscovery?.();
-				};
-				if (hydrateDeferredModelCaches) {
-					modelRegistry.refreshInBackgroundAfterStartup(async () => {
-						try {
-							await hydrateDeferredModelCaches();
-						} finally {
-							if (!session.isDisposed) startCatalogDependentWork();
-						}
-					});
-				} else {
-					modelRegistry.refreshInBackground();
-					startCatalogDependentWork();
+				session.startHintCompression();
+				modelRegistry.refreshInBackground();
+				session.validateRetryFallbackChains();
+				if (configuredScope.length > 0) {
+					// Must follow refreshInBackground: it waits on the in-flight refresh.
+					void rebuildScopedModelsAfterDiscovery(session, parsedArgs, modelRegistry, settingsInstance).catch(
+						error => logger.warn("Scoped model rebuild after discovery failed", { error: String(error) }),
+					);
 				}
+				void startBackgroundModelDiscovery?.();
 				if (cfgGcAutoCompress.get(settingsInstance)) {
-					const { scheduleGcAutoCompress } = require("./cli/gc-auto-compress") as typeof GcAutoCompress;
 					void scheduleGcAutoCompress(getAgentDir()).catch(error =>
 						logger.warn("Background session compression failed to start", { error: String(error) }),
 					);
@@ -3061,13 +2943,16 @@ export async function runRootCommand(
 			});
 			watchScopedModelSettings(session, parsedArgs, modelRegistry, settingsInstance);
 
-			if (modelFallbackMessage) {
-				notifs.push({ kind: "warn", message: modelFallbackMessage });
+			const safeModelFallbackMessage = modelFallbackMessage
+				? sanitizeDisplayWarnings([modelFallbackMessage])[0]
+				: undefined;
+			if (safeModelFallbackMessage) {
+				notifs.push({ kind: "warn", message: safeModelFallbackMessage });
 				// Non-interactive runs have no notification surface: a model that still
 				// started in place of the requested one is reported on stderr, keeping
 				// structured stdout clean. A run with no model reports it below.
 				if (!isInteractive && session.model) {
-					process.stderr.write(`${chalk.yellow(`Warning: ${modelFallbackMessage}`)}\n`);
+					process.stderr.write(`${chalk.yellow(`Warning: ${safeModelFallbackMessage}`)}\n`);
 				}
 			}
 
@@ -3114,7 +2999,7 @@ export async function runRootCommand(
 						for (const selector of suggestions) process.stderr.write(`  ${selector}\n`);
 					}
 					process.stderr.write(
-						`\nRun \`${APP_NAME} models find <pattern>\` to search, or \`${APP_NAME} models\` to list all.\n`,
+						`\nRun \`${CLI_BIN_NAME} models find <pattern>\` to search, or \`${CLI_BIN_NAME} models\` to list all.\n`,
 					);
 					process.exit(1);
 				}
@@ -3149,7 +3034,7 @@ export async function runRootCommand(
 
 				const modelScopeNotification = buildModelScopeNotification(
 					scopedModels,
-					cfgStartupQuiet.get(settingsInstance) || !cfgStartupModelScopeNotice.get(settingsInstance),
+					cfgStartupQuiet.get(settingsInstance),
 				);
 				if (modelScopeNotification) {
 					// Routed through the TUI (not stdout): the startup capture owns the
@@ -3164,12 +3049,18 @@ export async function runRootCommand(
 				}
 
 				if ($env.PI_TIMING) {
-					logger.printTimings("interactive handoff, before TUI");
+					logger.printTimings();
 					if (logger.shouldExitAfterTimings()) {
 						process.exit(0);
 					}
 				}
 				const startupLease = takeStartupComposerLease();
+				const transport = await resolveStartupTransport(parsedArgs, rawArgs, {
+					interactive: true,
+					backendEnabled: cfgBackendEnabled.get(settingsInstance),
+					cwd: process.cwd(),
+				});
+				const backendTarget = transport.kind === "backend" ? transport.target : undefined;
 				try {
 					stopStartupWatchdog();
 					logger.endTiming();
@@ -3200,6 +3091,7 @@ export async function runRootCommand(
 								}
 							: undefined,
 						modelFallbackMessage,
+						backendTarget,
 					);
 				} finally {
 					startupLease?.dispose();
@@ -3222,7 +3114,7 @@ export async function runRootCommand(
 					deadline: sessionOptions.deadline,
 				});
 				if ($env.PI_TIMING) {
-					logger.printTimings("print batch complete, including prompts");
+					logger.printTimings();
 				}
 				await disposeSessionQuietly(session);
 				stopThemeWatcher();

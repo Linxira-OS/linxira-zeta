@@ -1,7 +1,8 @@
 /**
- * Claude's image contract, enforced before an `anthropic-messages` request
- * leaves the client. Resolved policy may declare the host's limits
- * (`max-image-dimension` / `max-image-payload-bytes`).
+ * Claude's image contract, enforced before a request leaves the client. Every
+ * wire that delivers images to a Claude reader shares it: `anthropic-messages`
+ * always, and Google's Cloud Code Assist wire when resolved policy declares
+ * the host's limits (`max-image-dimension` / `max-image-payload-bytes`).
  */
 import { logger } from "@linxiraos/pi-utils";
 import type { Context, ImageContent, Message, Model, TextContent } from "../types";
@@ -224,19 +225,19 @@ async function resizeAnthropicImageMessage(
  */
 export async function prepareAnthropicImageContext(
 	context: Context,
-	model: Model<"anthropic-messages">,
+	model: Model<"anthropic-messages"> | Model<"google-gemini-cli">,
 ): Promise<Context> {
 	if (!model.input.includes("image")) return context;
 	const imageCount = countAnthropicImageBlocks(context.messages);
 	if (imageCount === 0) return context;
 	// Many images share one request size budget, so they get the tighter cap.
 	// A smaller set only has to clear the host's per-image limit.
-	const hostMaxDimension = model.compat.maxImageDimension ?? ANTHROPIC_MAX_IMAGE_DIMENSION;
+	const hostMaxDimension = model.compat?.maxImageDimension ?? ANTHROPIC_MAX_IMAGE_DIMENSION;
 	const maxDimension =
 		imageCount > ANTHROPIC_MANY_IMAGE_THRESHOLD
 			? Math.min(ANTHROPIC_MANY_IMAGE_MAX_DIMENSION, hostMaxDimension)
 			: hostMaxDimension;
-	const maxPayloadBytes = model.compat.maxImagePayloadBytes ?? ANTHROPIC_MAX_IMAGE_PAYLOAD_BYTES;
+	const maxPayloadBytes = model.compat?.maxImagePayloadBytes ?? ANTHROPIC_MAX_IMAGE_PAYLOAD_BYTES;
 	const caps: AnthropicImageCaps = {
 		maxDimension,
 		payloadBudget: Math.floor(maxPayloadBytes * ANTHROPIC_IMAGE_PAYLOAD_HEADROOM),
