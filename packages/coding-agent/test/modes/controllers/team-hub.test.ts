@@ -137,7 +137,9 @@ interface FakeSource {
 	readonly actions: { task: string; action: TeamHubTaskAction; agent?: string; pm?: string }[];
 }
 
-function createFakeSource(options: { warning?: string; postError?: string; onTaskAction?: () => void } = {}): FakeSource {
+function createFakeSource(
+	options: { warning?: string; postError?: string; onTaskAction?: () => void } = {},
+): FakeSource {
 	const loads: FakeSource["loads"] = [];
 	const posts: FakeSource["posts"] = [];
 	const actions: FakeSource["actions"] = [];
@@ -315,9 +317,7 @@ describe("Team Hub task actions and source failures", () => {
 
 		expect(teamHubKey(presentation.model, keyEvent("c"))).toBe(true);
 		await called.promise;
-		expect(fake.actions).toEqual([
-			{ task: "T-101", action: "claim", agent: "eng-alice", pm: "pm-core" },
-		]);
+		expect(fake.actions).toEqual([{ task: "T-101", action: "claim", agent: "eng-alice", pm: "pm-core" }]);
 		await presentation.model.runTaskAction("renew");
 		expect(presentation.model.notice).toBe("renew T-101");
 	});

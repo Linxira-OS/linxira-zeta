@@ -192,13 +192,7 @@ export function teamHubUnread(room: TeamHubRoom, baseline: ReadonlyMap<string, n
 
 function roomAnnotation(room: TeamHubRoom, unread: number): string {
 	const owner = room.kind === "pm" && room.pmName ? room.pmName : "";
-	return M.teamHubRoomAnnotationFmt(
-		teamHubRoomKindLabel(room.kind),
-		owner,
-		room.memberCount,
-		room.lastSeq,
-		unread,
-	);
+	return M.teamHubRoomAnnotationFmt(teamHubRoomKindLabel(room.kind), owner, room.memberCount, room.lastSeq, unread);
 }
 
 function engineerAnnotation(engineer: TeamHubEngineer): string {
@@ -424,14 +418,7 @@ export interface TeamHubMemberState {
 }
 
 /** A task mutation the Hub offers for the selected durable task. */
-export type TeamHubTaskAction =
-	| "claim"
-	| "renew"
-	| "release"
-	| "submit"
-	| "complete"
-	| "reject"
-	| "cancel";
+export type TeamHubTaskAction = "claim" | "renew" | "release" | "submit" | "complete" | "reject" | "cancel";
 
 /**
  * Selection, filtering, room timeline, composer and refresh state of the Team
