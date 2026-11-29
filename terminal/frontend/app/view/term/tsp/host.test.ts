@@ -205,6 +205,17 @@ describe("TspHost frames", () => {
         host.dispose();
     });
 
+    it("accepts flow surfaces from the upstream SDK", () => {
+        const { host } = createHost();
+        hello(host);
+        host.accept(guest("o", { id: "flow", mode: "flow", listen: false }));
+
+        const surface = host.getSnapshot().surfaces[0]!;
+        expect(surface.mode).toBe("flow");
+        expect(surface.arc).toBeUndefined();
+        host.dispose();
+    });
+
     it("adds the three regions under the surface root", () => {
         const { host } = createHost();
         hello(host);
