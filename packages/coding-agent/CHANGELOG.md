@@ -1,6 +1,13 @@
 ## [Unreleased]
 
+### Added
+
+- Zetacode defaults to Terminal's embedded Chromium through `ZETA_BROWSER_CDP_URL`; agent pages recycle at turn end, after 5 minutes idle, and at a per-owner tab cap unless `persist: true`.
+- TSP now advertises the Tern protocol identity and full v1 kind set, accepts flow, font, stylesheet, listen, and closable surface settings, and renders the added kinds.
+
 ### Fixed
+
+- Cleared upstream OMP residue across CLI names, roles, env keys, completion functions, and archive manifest identity.
 
 ## [19.3.0] - 2026-11-28
 

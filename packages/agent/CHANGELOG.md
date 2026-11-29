@@ -1,5 +1,10 @@
 ## [Unreleased]
 
+### Changed
+
+- Aligned agent session lifecycle and tool contracts with the OMP 19.3 runtime integration.
+
+
 ## [1.5.18] - 2026-11-29
 ## [19.3.0] - 2026-11-28
 

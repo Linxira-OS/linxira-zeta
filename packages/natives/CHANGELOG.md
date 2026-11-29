@@ -1,5 +1,10 @@
 ## [Unreleased]
 
+### Changed
+
+- Rebuilt native addon expectations against the 19.3 runtime and Zeta env keys.
+
+
 ## [1.5.18] - 2026-11-29
 
 ## [19.3.0] - 2026-11-28

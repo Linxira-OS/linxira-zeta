@@ -1,5 +1,10 @@
 ## [Unreleased]
 
+### Changed
+
+- Aligned provider, auth, and caching behavior with the OMP 19.3 runtime integration.
+
+
 ## [1.5.18] - 2026-11-29
 
 ### Changed
