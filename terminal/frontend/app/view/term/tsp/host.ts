@@ -107,6 +107,8 @@ export interface TspHostOptions {
 	 * both.
 	 */
 	readonly replyFraming?: "apc" | "osc";
+	/** ConPTY input drops a bare OSC; wrap replies in a bracketed paste the guest extracts TSP from. */
+	readonly wrapRepliesInPaste?: boolean;
 }
 
 interface SurfaceState {
@@ -431,6 +433,7 @@ export class TspHost {
 	#cell: CellSize | null = null;
 	#activationTimeoutMs: number;
 	#replyFraming: "apc" | "osc";
+	#wrapRepliesInPaste: boolean;
 	#activationTimer: ReturnType<typeof setTimeout> | null = null;
 	#fallback = false;
 	#helloSeen = false;
@@ -458,6 +461,7 @@ export class TspHost {
 				? Math.max(0, requestedTimeout)
 				: TSP_ACTIVATION_TIMEOUT_MS;
 		this.#replyFraming = options.replyFraming === "osc" ? "osc" : "apc";
+		this.#wrapRepliesInPaste = options.wrapRepliesInPaste === true;
 		this.#snapshot = this.#buildSnapshot();
 	}
 
@@ -900,7 +904,11 @@ export class TspHost {
 			return;
 		}
 		try {
-			this.#send(frameReply(encodeTspJson(verb, value), this.#replyFraming));
+			const payload = frameReply(encodeTspJson(verb, value), this.#replyFraming);
+			// ConPTY's input parser does not reliably forward a bare OSC/APC string
+			// to the child. Wrap it in a bracketed paste: the guest's tokenizer
+			// extracts TSP messages from paste content and routes the rest normally.
+			this.#send(this.#wrapRepliesInPaste ? `\x1b[200~${payload}\x1b[201~` : payload);
 		} catch (error) {
 			console.warn("[tsp] failed to write to the guest", error);
 		}

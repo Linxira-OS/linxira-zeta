@@ -10,7 +10,7 @@ import type { JobWidgetRegistry } from "@linxiraos/zeta/job-widgets/types";
 import { SelectorController } from "@linxiraos/zeta/modes/controllers/selector-controller";
 import { InteractiveMode } from "@linxiraos/zeta/modes/interactive-mode";
 import { SessionFocusController } from "@linxiraos/zeta/modes/controllers/session-focus-controller";
-import { cfgDisplayPinnedAgents } from "@linxiraos/zeta/modes/settings";
+import { cfgDisplayPinnedAgents, cfgTuiSidebar } from "@linxiraos/zeta/modes/settings";
 import { AgentRegistry } from "@linxiraos/zeta/registry/agent-registry";
 import { AgentSession } from "@linxiraos/zeta/session/agent-session";
 import { asyncJobSnapshot, asyncJobTree } from "@linxiraos/zeta/session/async-job-views";
@@ -821,6 +821,27 @@ describe("InteractiveMode tray", () => {
 		});
 		await traySynced();
 		expect(children(trayOf()).map(card => card.p?.ref)).toEqual(["TrayScan"]);
+	});
+
+	it("gates the TSP side rail on the tui.sidebar setting", async () => {
+		const side = (): NativeNode[] => {
+			const env = staticEnvironment(currentTheme());
+			return createRoot(dispose => {
+				try {
+					const view = mode.shell.side.view();
+					if (view === undefined) return [];
+					return resolveChildren(view)().map(node => describeTree(node, env, 120) as NativeNode);
+				} finally {
+					dispose();
+				}
+			});
+		};
+		mode.settings.writeValue(cfgTuiSidebar, false, "global");
+		await traySynced();
+		expect(side()).toHaveLength(0);
+		mode.settings.writeValue(cfgTuiSidebar, true, "global");
+		await traySynced();
+		expect(side().length).toBeGreaterThan(0);
 	});
 
 	it("keeps the status row as the tray's seat while it has cards, one row from working to idle and back", async () => {

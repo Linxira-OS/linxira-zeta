@@ -441,6 +441,18 @@ describe("ProcessTerminalInput probe replies", () => {
 		]);
 	});
 
+	it("extracts a TSP reply wrapped in a bracketed paste", () => {
+		const h = setup();
+		void h.input.start();
+		h.bytes('\x1b[200~\x1b]877;tsp;r;{"r":"hello","v":1,"term":"zeta","kinds":["col"]}\x1b\\\x1b[201~');
+		expect(h.received).toContainEqual({
+			type: "tsp",
+			verb: "r",
+			params: {},
+			body: '{"r":"hello","v":1,"term":"zeta","kinds":["col"]}',
+		});
+	});
+
 	it("answers cursor queries 0-based, and null when the terminal stays silent", async () => {
 		const h = setup();
 		void h.input.start();
