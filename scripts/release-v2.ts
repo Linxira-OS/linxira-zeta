@@ -563,8 +563,9 @@ async function cmdRelease(versionArg: string, watch: boolean, noCiWait: boolean,
 	// check-version-consistency.ts fails the release while they lag the line.
 	console.log("Updating crates/*/BUILD.bazel bazel-face versions...");
 	for (const buildFile of await Array.fromAsync(new Glob("crates/*/BUILD.bazel"))) {
-		const replacement = `\${1}${version}\${2}`;
-		await $`sd '^(\s{4}version = ")[^"]+(")' ${replacement} ${buildFile}`;
+		const text = await Bun.file(buildFile).text();
+		const next = text.replace(/^([ \t]+version = ")[^"]+(")/gm, `$1${version}$2`);
+		if (next !== text) await Bun.write(buildFile, next);
 	}
 
 	// Step 2f: vendored npm distributions (editor, termide/ide, the zeta
