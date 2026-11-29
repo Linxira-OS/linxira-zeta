@@ -3285,4 +3285,8 @@ export const zh = {
 	settingsWhileOn: "开",
 	settingsWhileOff: "关",
 	settingsEdit: "编辑…",
+	runtimeServeMissing: "请先启动 zetacode serve 后重试",
+	runtimeServeVersionFmt: (serve, cli) => `serve 版本 ${serve}；CLI ${cli}。请重启 serve`,
+	runtimeServeLocalOnly: "只允许本地 serve",
+	runtimeServeStartFailedFmt: reason => `无法启动 zetacode serve：${reason}`,
 } satisfies Messages;
