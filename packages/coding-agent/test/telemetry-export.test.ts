@@ -4,10 +4,10 @@ import * as os from "node:os";
 import * as path from "node:path";
 import { fileURLToPath } from "node:url";
 import type { CostEstimatorContext } from "@linxiraos/pi-agent-core";
-import { Settings } from "@linxiraos/pi-coding-agent/config/settings";
-import { initTelemetryExport, isTelemetryExportEnabled } from "@linxiraos/pi-coding-agent/telemetry-export";
-import { estimateProviderCost } from "@linxiraos/pi-coding-agent/telemetry-export-otlp";
-import { cfgTelemetryOtlpExportEnabled } from "@linxiraos/pi-coding-agent/telemetry-settings";
+import { Settings } from "@linxiraos/zeta/config/settings";
+import { initTelemetryExport, isTelemetryExportEnabled } from "@linxiraos/zeta/telemetry-export";
+import { estimateProviderCost } from "@linxiraos/zeta/telemetry-export-otlp";
+import { cfgTelemetryOtlpExportEnabled } from "@linxiraos/zeta/telemetry-settings";
 
 /**
  * Gating contract for the OTLP export bootstrap. These cases all short-circuit

@@ -7,10 +7,10 @@ const repoRoot = path.resolve(import.meta.dir, "../../../..");
 function probe(code: string): string {
 	return `
 import { spyOn } from "bun:test";
-import { Settings } from "@linxiraos/pi-coding-agent/config/settings";
-import { CmuxSocketClient } from "@linxiraos/pi-coding-agent/tools/browser/cmux/socket-client";
-import { acquireBrowser } from "@linxiraos/pi-coding-agent/tools/browser/registry";
-import { acquireTab, releaseTab, runInTab } from "@linxiraos/pi-coding-agent/tools/browser/tab-supervisor";
+import { Settings } from "@linxiraos/zeta/config/settings";
+import { CmuxSocketClient } from "@linxiraos/zeta/tools/browser/cmux/socket-client";
+import { acquireBrowser } from "@linxiraos/zeta/tools/browser/registry";
+import { acquireTab, releaseTab, runInTab } from "@linxiraos/zeta/tools/browser/tab-supervisor";
 
 const cwd = process.cwd();
 spyOn(CmuxSocketClient.prototype, "connect").mockResolvedValue(undefined);

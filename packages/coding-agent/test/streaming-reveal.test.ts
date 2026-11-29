@@ -10,7 +10,7 @@ import {
 	STREAMING_REVEAL_FRAME_MS,
 	StreamingRevealController,
 	visibleUnits,
-} from "@linxiraos/pi-coding-agent/modes/controllers/streaming-reveal";
+} from "@linxiraos/zeta/modes/controllers/streaming-reveal";
 import { segmentGraphemes } from "@linxiraos/pi-utils/graphemes";
 
 function makeUsage(): AssistantMessage["usage"] {

@@ -459,3 +459,8 @@ export class LocalBlobBackend implements BlobBackend {
 		this.#server?.stop(true);
 	}
 }
+
+/** Whether a configured destination bypasses local serving. */
+export function isUploaderKind(kind: string): boolean {
+	return kind !== "local";
+}

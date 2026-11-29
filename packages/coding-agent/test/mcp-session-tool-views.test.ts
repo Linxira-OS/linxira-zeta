@@ -2,9 +2,9 @@ import { afterEach, describe, expect, it } from "bun:test";
 import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
-import type { CustomTool, CustomToolContext } from "@linxiraos/pi-coding-agent/extensibility/custom-tools/types";
-import { MCPManager } from "@linxiraos/pi-coding-agent/mcp/manager";
-import { createMCPProxyTools } from "@linxiraos/pi-coding-agent/task/executor";
+import type { CustomTool, CustomToolContext } from "@linxiraos/zeta/extensibility/custom-tools/types";
+import { MCPManager } from "@linxiraos/zeta/mcp/manager";
+import { createMCPProxyTools } from "@linxiraos/zeta/task/executor";
 import { removeSyncWithRetries } from "@linxiraos/pi-utils";
 import { LATE_LOADER_TOOL, LIST_DELAY_ENV, LOADED_TOOL, LOADER_TOOL } from "./fixtures/lazy-loader-mcp";
 

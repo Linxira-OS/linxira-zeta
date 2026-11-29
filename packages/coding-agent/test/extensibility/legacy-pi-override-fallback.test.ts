@@ -2,7 +2,7 @@ import { afterAll, describe, expect, it } from "bun:test";
 import {
 	__resolveTypeBoxShimPath,
 	__validateLegacyPiPackageRootOverrides,
-} from "@linxiraos/pi-coding-agent/extensibility/plugins/legacy-pi-compat";
+} from "@linxiraos/zeta/extensibility/plugins/legacy-pi-compat";
 import { currentTheme, setCurrentTheme } from "@linxiraos/pi-tui/theme/runtime";
 
 const restoreTheme = currentTheme();
@@ -27,7 +27,7 @@ describe("legacy pi compat package-root override validation (issue #2168)", () =
 	it("drops overrides whose filesystem targets are missing on disk", () => {
 		const candidates = {
 			"@linxiraos/pi-ai": "/tmp/exists-ai.js",
-			"@linxiraos/pi-coding-agent": "/tmp/exists-shim.js",
+			"@linxiraos/zeta": "/tmp/exists-shim.js",
 			"@linxiraos/pi-utils": "/$bunfs/root/packages/utils/src/index.js",
 			"@linxiraos/pi-tui": "/$bunfs/root/packages/tui/src/index.js",
 		};
@@ -35,7 +35,7 @@ describe("legacy pi compat package-root override validation (issue #2168)", () =
 		const result = __validateLegacyPiPackageRootOverrides(candidates, p => !missing.has(p));
 		expect(result).toEqual({
 			"@linxiraos/pi-ai": "/tmp/exists-ai.js",
-			"@linxiraos/pi-coding-agent": "/tmp/exists-shim.js",
+			"@linxiraos/zeta": "/tmp/exists-shim.js",
 		});
 		// `pi-utils` and `pi-tui` are absent so the resolver falls through to
 		// `getResolvedSpecifier` (which throws under bunfs), which triggers
@@ -53,7 +53,7 @@ describe("legacy pi compat package-root override validation (issue #2168)", () =
 		let probed = false;
 		const candidates = {
 			"@linxiraos/pi-ai": "omp-legacy-pi-bundled:@linxiraos/pi-ai",
-			"@linxiraos/pi-coding-agent": "omp-legacy-pi-bundled:@linxiraos/pi-coding-agent",
+			"@linxiraos/zeta": "omp-legacy-pi-bundled:@linxiraos/zeta",
 			"@linxiraos/pi-agent-core": "omp-legacy-pi-bundled:@linxiraos/pi-agent-core",
 			"@linxiraos/pi-natives": "omp-legacy-pi-bundled:@linxiraos/pi-natives",
 			"@linxiraos/pi-tui": "omp-legacy-pi-bundled:@linxiraos/pi-tui",
@@ -70,14 +70,14 @@ describe("legacy pi compat package-root override validation (issue #2168)", () =
 	it("mixes virtual and filesystem entries: virtuals always pass, filesystems gated", () => {
 		const candidates = {
 			"@linxiraos/pi-ai": "omp-legacy-pi-bundled:@linxiraos/pi-ai",
-			"@linxiraos/pi-coding-agent": "/dev/source/legacy-pi-coding-agent-shim.ts",
+			"@linxiraos/zeta": "/dev/source/legacy-pi-coding-agent-shim.ts",
 			"@linxiraos/pi-tui": "/missing/path.ts",
 		};
 		const missing = new Set(["/missing/path.ts"]);
 		const result = __validateLegacyPiPackageRootOverrides(candidates, p => !missing.has(p));
 		expect(result).toEqual({
 			"@linxiraos/pi-ai": "omp-legacy-pi-bundled:@linxiraos/pi-ai",
-			"@linxiraos/pi-coding-agent": "/dev/source/legacy-pi-coding-agent-shim.ts",
+			"@linxiraos/zeta": "/dev/source/legacy-pi-coding-agent-shim.ts",
 		});
 	});
 });

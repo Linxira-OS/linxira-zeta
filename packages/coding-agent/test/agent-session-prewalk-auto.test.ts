@@ -9,15 +9,15 @@ import {
 	AUTO_PREWALK_ESCALATE_TIMEOUT_MS,
 	AUTO_PREWALK_TIMEOUT_MS,
 	type PrewalkRoute,
-} from "@linxiraos/pi-coding-agent/auto-prewalk/classifier";
-import { ModelRegistry } from "@linxiraos/pi-coding-agent/config/model-registry";
-import { formatModelStringWithRouting, parseModelPattern } from "@linxiraos/pi-coding-agent/config/model-resolver";
-import { Settings } from "@linxiraos/pi-coding-agent/config/settings";
-import type { InteractiveModeContext } from "@linxiraos/pi-coding-agent/modes/types";
-import { AgentSession } from "@linxiraos/pi-coding-agent/session/agent-session";
-import type { AuthStorage } from "@linxiraos/pi-coding-agent/session/auth-storage";
-import { convertToLlm } from "@linxiraos/pi-coding-agent/session/messages";
-import { SessionManager } from "@linxiraos/pi-coding-agent/session/session-manager";
+} from "@linxiraos/zeta/auto-prewalk/classifier";
+import { ModelRegistry } from "@linxiraos/zeta/config/model-registry";
+import { formatModelStringWithRouting, parseModelPattern } from "@linxiraos/zeta/config/model-resolver";
+import { Settings } from "@linxiraos/zeta/config/settings";
+import type { InteractiveModeContext } from "@linxiraos/zeta/modes/types";
+import { AgentSession } from "@linxiraos/zeta/session/agent-session";
+import type { AuthStorage } from "@linxiraos/zeta/session/auth-storage";
+import { convertToLlm } from "@linxiraos/zeta/session/messages";
+import { SessionManager } from "@linxiraos/zeta/session/session-manager";
 import {
 	cfgPrewalkAuto,
 	cfgPrewalkAutoTarget,
@@ -25,10 +25,10 @@ import {
 	cfgRetryBaseDelayMs,
 	cfgRetryFallbackChains,
 	cfgRetryFallbackRevertPolicy,
-} from "@linxiraos/pi-coding-agent/session/settings";
-import { EAGER_TODO_PRELUDE_MESSAGE_TYPE } from "@linxiraos/pi-coding-agent/session/todo-tracker";
-import { executeBuiltinSlashCommand } from "@linxiraos/pi-coding-agent/slash-commands/builtin-registry";
-import type { ConfiguredThinkingLevel } from "@linxiraos/pi-coding-agent/utils/render-utils";
+} from "@linxiraos/zeta/session/settings";
+import { EAGER_TODO_PRELUDE_MESSAGE_TYPE } from "@linxiraos/zeta/session/todo-tracker";
+import { executeBuiltinSlashCommand } from "@linxiraos/zeta/slash-commands/builtin-registry";
+import type { ConfiguredThinkingLevel } from "@linxiraos/zeta/utils/render-utils";
 import { TempDir } from "@linxiraos/pi-utils";
 import { createInMemoryAuthStorage } from "./helpers/agent-session-setup";
 import { asGlobalFetch } from "./helpers/fetch-mock";

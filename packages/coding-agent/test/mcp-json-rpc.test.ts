@@ -1,8 +1,8 @@
 import type { BodyInit } from "bun";
 import { afterEach, describe, expect, it, vi } from "bun:test";
 import type { FetchImpl } from "@linxiraos/pi-ai";
-import { fetchExaTools } from "@linxiraos/pi-coding-agent/exa/mcp-client";
-import { callMCP } from "@linxiraos/pi-coding-agent/mcp/json-rpc";
+import { fetchExaTools } from "@linxiraos/zeta/exa/mcp-client";
+import { callMCP } from "@linxiraos/zeta/mcp/json-rpc";
 import { isRecord } from "@linxiraos/pi-utils";
 import { asGlobalFetch } from "./helpers/fetch-mock";
 

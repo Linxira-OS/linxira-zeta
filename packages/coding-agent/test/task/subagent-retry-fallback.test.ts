@@ -8,23 +8,23 @@ import { unregisterCustomApis } from "@linxiraos/pi-ai/api-registry";
 import { createMockModel, registerMockApi } from "@linxiraos/pi-ai/providers/mock";
 import { buildModel } from "@linxiraos/pi-catalog/build";
 import { closeModelCache } from "@linxiraos/pi-catalog/model-cache";
-import { ModelRegistry } from "@linxiraos/pi-coding-agent/config/model-registry";
-import { Settings } from "@linxiraos/pi-coding-agent/config/settings";
-import * as sdkModule from "@linxiraos/pi-coding-agent/sdk";
-import { AgentLifecycleManager } from "@linxiraos/pi-coding-agent/registry/agent-lifecycle";
-import { AgentRegistry } from "@linxiraos/pi-coding-agent/registry/agent-registry";
-import { AgentStorage } from "@linxiraos/pi-coding-agent/session/agent-storage";
-import type { AgentSession } from "@linxiraos/pi-coding-agent/session/agent-session";
-import type { RetryFallbackRole, ServingModel } from "@linxiraos/pi-coding-agent/session/retry-fallback-chains";
-import { TurnRecovery, type TurnRecoveryHost } from "@linxiraos/pi-coding-agent/session/turn-recovery";
-import { runSubprocess } from "@linxiraos/pi-coding-agent/task/executor";
-import type { AgentDefinition } from "@linxiraos/pi-coding-agent/task/types";
-import type { AgentProgress } from "@linxiraos/pi-coding-agent/task/task-details";
+import { ModelRegistry } from "@linxiraos/zeta/config/model-registry";
+import { Settings } from "@linxiraos/zeta/config/settings";
+import * as sdkModule from "@linxiraos/zeta/sdk";
+import { AgentLifecycleManager } from "@linxiraos/zeta/registry/agent-lifecycle";
+import { AgentRegistry } from "@linxiraos/zeta/registry/agent-registry";
+import { AgentStorage } from "@linxiraos/zeta/session/agent-storage";
+import type { AgentSession } from "@linxiraos/zeta/session/agent-session";
+import type { RetryFallbackRole, ServingModel } from "@linxiraos/zeta/session/retry-fallback-chains";
+import { TurnRecovery, type TurnRecoveryHost } from "@linxiraos/zeta/session/turn-recovery";
+import { runSubprocess } from "@linxiraos/zeta/task/executor";
+import type { AgentDefinition } from "@linxiraos/zeta/task/types";
+import type { AgentProgress } from "@linxiraos/zeta/task/task-details";
 import { __resetDirsFromEnvForTests, removeWithRetries, setAgentDir } from "@linxiraos/pi-utils";
 import { createInMemoryAuthStorage } from "../helpers/agent-session-setup";
 import { createSessionDefaults } from "../helpers/session-defaults";
 
-import { cfgRetryFallbackChains } from "@linxiraos/pi-coding-agent/session/settings";
+import { cfgRetryFallbackChains } from "@linxiraos/zeta/session/settings";
 
 function model(provider: string, id: string): Model<Api> {
 	return buildModel({

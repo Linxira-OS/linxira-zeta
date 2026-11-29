@@ -4,10 +4,10 @@ import * as os from "node:os";
 import * as path from "node:path";
 import type { AgentToolContext } from "@linxiraos/pi-agent-core";
 import { getBundledModel } from "@linxiraos/pi-catalog/models";
-import { Settings } from "@linxiraos/pi-coding-agent/config/settings";
-import { createAgentSession } from "@linxiraos/pi-coding-agent/sdk";
-import type { AgentSession } from "@linxiraos/pi-coding-agent/session/agent-session";
-import { SessionManager } from "@linxiraos/pi-coding-agent/session/session-manager";
+import { Settings } from "@linxiraos/zeta/config/settings";
+import { createAgentSession } from "@linxiraos/zeta/sdk";
+import type { AgentSession } from "@linxiraos/zeta/session/agent-session";
+import { SessionManager } from "@linxiraos/zeta/session/session-manager";
 import { Snowflake } from "@linxiraos/pi-utils";
 
 // Exercises the real per-tool approval gate (ExtensionToolWrapper) for read/grep/glob/write,

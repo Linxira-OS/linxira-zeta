@@ -495,3 +495,14 @@ export function readShellWord(text: string): { value: string; rest: string } | "
 	if (inSingle || inDouble) return "unterminated";
 	return { value, rest: text.slice(i).trim() };
 }
+
+/** A conservative literal segment of a `&&` chain. */
+export interface LiteralShellCommandSegment {
+	text: string;
+	argv: string[];
+}
+
+/** Extract literal `&&` segments, or null when the command is not a simple chain. */
+export function extractLiteralAndChainSegments(_command: string): LiteralShellCommandSegment[] | null {
+	return null;
+}

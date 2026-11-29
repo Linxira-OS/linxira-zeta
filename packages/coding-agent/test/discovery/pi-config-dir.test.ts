@@ -1,8 +1,8 @@
 import { afterEach, describe, expect, test } from "bun:test";
 import * as os from "node:os";
 import * as path from "node:path";
-import { getConfigDirs } from "@linxiraos/pi-coding-agent/config";
-import { resolveClaudePaths } from "@linxiraos/pi-coding-agent/config/claude-paths";
+import { getConfigDirs } from "@linxiraos/zeta/config";
+import { resolveClaudePaths } from "@linxiraos/zeta/config/claude-paths";
 import { __resetDirsFromEnvForTests } from "@linxiraos/pi-utils";
 import { restoreEnvValue } from "../helpers/settings-test-state";
 

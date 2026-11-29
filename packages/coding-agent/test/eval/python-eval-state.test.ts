@@ -1,16 +1,16 @@
 import * as path from "node:path";
 
 import { afterEach, describe, expect, it, vi } from "bun:test";
-import { disposeAllKernelSessions, executePython } from "@linxiraos/pi-coding-agent/eval/py/executor";
+import { disposeAllKernelSessions, executePython } from "@linxiraos/zeta/eval/py/executor";
 import type {
 	KernelExecuteResult,
 	KernelShutdownResult,
 	PythonKernel as PythonKernelInstance,
-} from "@linxiraos/pi-coding-agent/eval/py/kernel";
-import * as pythonKernel from "@linxiraos/pi-coding-agent/eval/py/kernel";
-import { PythonKernel } from "@linxiraos/pi-coding-agent/eval/py/kernel";
-import { formatEvalStateContext, getEvalState } from "@linxiraos/pi-coding-agent/eval/state";
-import type { ToolSession } from "@linxiraos/pi-coding-agent/tools";
+} from "@linxiraos/zeta/eval/py/kernel";
+import * as pythonKernel from "@linxiraos/zeta/eval/py/kernel";
+import { PythonKernel } from "@linxiraos/zeta/eval/py/kernel";
+import { formatEvalStateContext, getEvalState } from "@linxiraos/zeta/eval/state";
+import type { ToolSession } from "@linxiraos/zeta/tools";
 
 const OK_RESULT: KernelExecuteResult = {
 	status: "ok",

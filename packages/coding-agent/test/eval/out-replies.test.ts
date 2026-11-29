@@ -1,16 +1,16 @@
 import { afterEach, beforeEach, describe, expect, it } from "bun:test";
 import * as path from "node:path";
-import { Settings } from "@linxiraos/pi-coding-agent/config/settings";
-import { disposeAllVmContexts } from "@linxiraos/pi-coding-agent/eval/js/context-manager";
-import { callSessionTool } from "@linxiraos/pi-coding-agent/eval/js/tool-bridge";
-import { disposeAllKernelSessions } from "@linxiraos/pi-coding-agent/eval/py/executor";
-import { disposePyToolBridge } from "@linxiraos/pi-coding-agent/eval/py/tool-bridge";
-import { AgentStorage } from "@linxiraos/pi-coding-agent/session/agent-storage";
-import type { Tool, ToolSession } from "@linxiraos/pi-coding-agent/tools";
-import { BashTool } from "@linxiraos/pi-coding-agent/tools/bash";
-import { EvalTool } from "@linxiraos/pi-coding-agent/tools/eval";
-import { WriteTool } from "@linxiraos/pi-coding-agent/tools/write";
-import type { EvalToolDetails } from "@linxiraos/pi-coding-agent/tools/details/eval";
+import { Settings } from "@linxiraos/zeta/config/settings";
+import { disposeAllVmContexts } from "@linxiraos/zeta/eval/js/context-manager";
+import { callSessionTool } from "@linxiraos/zeta/eval/js/tool-bridge";
+import { disposeAllKernelSessions } from "@linxiraos/zeta/eval/py/executor";
+import { disposePyToolBridge } from "@linxiraos/zeta/eval/py/tool-bridge";
+import { AgentStorage } from "@linxiraos/zeta/session/agent-storage";
+import type { Tool, ToolSession } from "@linxiraos/zeta/tools";
+import { BashTool } from "@linxiraos/zeta/tools/bash";
+import { EvalTool } from "@linxiraos/zeta/tools/eval";
+import { WriteTool } from "@linxiraos/zeta/tools/write";
+import type { EvalToolDetails } from "@linxiraos/zeta/tools/details/eval";
 import { $which, setAgentDir, TempDir } from "@linxiraos/pi-utils";
 import { beginSettingsTest, restoreSettingsTestState, type SettingsTestState } from "../helpers/settings-test-state";
 

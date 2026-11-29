@@ -15,11 +15,7 @@
  *   or `OTEL_SDK_DISABLED=true` in the agent `.env`, which omp itself must
  *   honor through `$otelEnv`.
  */
-import {
-	flushTelemetryExport,
-	initTelemetryExport,
-	isTelemetryExportEnabled,
-} from "@linxiraos/pi-coding-agent/telemetry-export";
+import { flushTelemetryExport, initTelemetryExport, isTelemetryExportEnabled } from "@linxiraos/zeta/telemetry-export";
 import { logger, withOmpOtelEnv } from "@linxiraos/pi-utils";
 import { metrics, trace } from "@opentelemetry/api";
 import { OTLPTraceExporter } from "@opentelemetry/exporter-trace-otlp-proto";

@@ -26,25 +26,25 @@ import {
 	WriteArgsSchema,
 } from "@linxiraos/pi-catalog/discovery/cursor-proto";
 import { create, fromBinary } from "@linxiraos/pi-catalog/discovery/protobuf";
-import { Settings } from "@linxiraos/pi-coding-agent/config/settings";
-import { CursorExecHandlers } from "@linxiraos/pi-coding-agent/cursor";
+import { Settings } from "@linxiraos/zeta/config/settings";
+import { CursorExecHandlers } from "@linxiraos/zeta/cursor";
 import {
 	bridgeToolMap,
 	createBridgeEditTool,
 	createBridgeGrepFactory,
 	cursorMcpPrefersReplaceEdit,
 	normalizeCursorReplaceArgs,
-} from "@linxiraos/pi-coding-agent/cursor-bridge-tools";
+} from "@linxiraos/zeta/cursor-bridge-tools";
 
-import { EditTool } from "@linxiraos/pi-coding-agent/edit";
-import type { ExtensionRunner } from "@linxiraos/pi-coding-agent/extensibility/extensions";
-import { ExtensionToolWrapper } from "@linxiraos/pi-coding-agent/extensibility/extensions";
-import { BUILTIN_TOOLS, GrepTool, ReadTool, type Tool, type ToolSession } from "@linxiraos/pi-coding-agent/tools";
-import { BashTool } from "@linxiraos/pi-coding-agent/tools/bash";
-import { TodoTool } from "@linxiraos/pi-coding-agent/tools/todo";
-import { WriteTool } from "@linxiraos/pi-coding-agent/tools/write";
-import type { TruncationMeta } from "@linxiraos/pi-coding-agent/tools/output-meta-format";
-import type { TodoPhase } from "@linxiraos/pi-coding-agent/tools/details/todo";
+import { EditTool } from "@linxiraos/zeta/edit";
+import type { ExtensionRunner } from "@linxiraos/zeta/extensibility/extensions";
+import { ExtensionToolWrapper } from "@linxiraos/zeta/extensibility/extensions";
+import { BUILTIN_TOOLS, GrepTool, ReadTool, type Tool, type ToolSession } from "@linxiraos/zeta/tools";
+import { BashTool } from "@linxiraos/zeta/tools/bash";
+import { TodoTool } from "@linxiraos/zeta/tools/todo";
+import { WriteTool } from "@linxiraos/zeta/tools/write";
+import type { TruncationMeta } from "@linxiraos/zeta/tools/output-meta-format";
+import type { TodoPhase } from "@linxiraos/zeta/tools/details/todo";
 import { initWorktreeFixture } from "./helpers/git-worktree";
 import { removeWithRetries, spillFileName, spillUrl, TempDir } from "@linxiraos/pi-utils";
 import { AdviseTool } from "../src/advisor/advise-tool";

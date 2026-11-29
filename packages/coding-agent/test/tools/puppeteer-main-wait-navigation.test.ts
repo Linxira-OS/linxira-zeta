@@ -1,9 +1,5 @@
 import { describe, expect, it } from "bun:test";
-import {
-	closeLaunchedBrowser,
-	launchHeadlessBrowser,
-	removeUserDataDir,
-} from "@linxiraos/pi-coding-agent/tools/browser/launch";
+import { closeLaunchedBrowser, launchHeadlessBrowser, removeUserDataDir } from "@linxiraos/zeta/tools/browser/launch";
 import { rejectionOf } from "../helpers/rejection";
 import { chromiumAvailable } from "./chromium-probe";
 

@@ -1,15 +1,15 @@
 import { describe, expect, test, vi } from "bun:test";
 import { AuthStorage } from "@linxiraos/pi-ai";
 import { getBundledModel } from "@linxiraos/pi-catalog/models";
-import { ModelRegistry } from "@linxiraos/pi-coding-agent/config/model-registry";
+import { ModelRegistry } from "@linxiraos/zeta/config/model-registry";
 import { Settings } from "../../src/config/settings";
 import { createAgentSession } from "../../src/sdk";
 import { SessionManager } from "../../src/session/session-manager";
 import { createTools, type ToolSession } from "../../src/tools";
 import { TempDir } from "@linxiraos/pi-utils";
 
-import { cfgAstGrepEnabled, cfgToolsCommands } from "@linxiraos/pi-coding-agent/tools/settings";
-import { cfgCompactionExperimentalContextManagement } from "@linxiraos/pi-coding-agent/session/context-settings";
+import { cfgAstGrepEnabled, cfgToolsCommands } from "@linxiraos/zeta/tools/settings";
+import { cfgCompactionExperimentalContextManagement } from "@linxiraos/zeta/session/context-settings";
 
 function createSession(enabled: boolean, restricted = false): ToolSession {
 	const settings = Settings.isolated();

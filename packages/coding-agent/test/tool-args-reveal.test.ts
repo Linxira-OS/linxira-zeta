@@ -1,10 +1,10 @@
 import { afterEach, describe, expect, it, vi } from "bun:test";
-import { STREAMING_REVEAL_FRAME_MS } from "@linxiraos/pi-coding-agent/modes/controllers/streaming-reveal";
+import { STREAMING_REVEAL_FRAME_MS } from "@linxiraos/zeta/modes/controllers/streaming-reveal";
 import {
 	decodeStreamedToolArgs,
 	streamingStringKeysForTool,
 	ToolArgsRevealController,
-} from "@linxiraos/pi-coding-agent/modes/controllers/tool-args-reveal";
+} from "@linxiraos/zeta/modes/controllers/tool-args-reveal";
 import { STREAMING_JSON_PARSE_MIN_GROWTH } from "@linxiraos/pi-utils";
 
 class RecordingArgsComponent {

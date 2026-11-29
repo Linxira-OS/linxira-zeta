@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from "bun:test";
 import { ThinkingLevel } from "@linxiraos/pi-agent-core";
-import type { AsyncJob } from "@linxiraos/pi-coding-agent/async/job-manager";
+import type { AsyncJob } from "@linxiraos/zeta/async/job-manager";
 import {
 	buildTrayItems,
 	runsInlineAgent,
@@ -11,11 +11,11 @@ import {
 	TrayMainActivity,
 	TrayMemory,
 	trayAgentDetail,
-} from "@linxiraos/pi-coding-agent/modes/tray";
-import type { AgentRecordLike } from "@linxiraos/pi-coding-agent/registry/agent-hub-types";
-import type { ObservableSession } from "@linxiraos/pi-coding-agent/task/session-observer-registry";
-import type { AgentProgress } from "@linxiraos/pi-coding-agent/task/task-details";
-import type { JobWidgetView } from "@linxiraos/pi-coding-agent/tools/details/job-widget";
+} from "@linxiraos/zeta/modes/tray";
+import type { AgentRecordLike } from "@linxiraos/zeta/registry/agent-hub-types";
+import type { ObservableSession } from "@linxiraos/zeta/task/session-observer-registry";
+import type { AgentProgress } from "@linxiraos/zeta/task/task-details";
+import type { JobWidgetView } from "@linxiraos/zeta/tools/details/job-widget";
 import { createRoot, resolveChildren } from "@linxiraos/pi-tui";
 import { staticEnvironment } from "@linxiraos/pi-tui/term/paint";
 import { describeTree } from "@linxiraos/pi-tui/testing/corpus";

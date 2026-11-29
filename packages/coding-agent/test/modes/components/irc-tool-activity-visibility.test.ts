@@ -1,9 +1,9 @@
 import { afterAll, describe, expect, it } from "bun:test";
 import type { UserMessage } from "@linxiraos/pi-ai";
-import { Settings } from "@linxiraos/pi-coding-agent/config/settings";
-import { EventController } from "@linxiraos/pi-coding-agent/modes/controllers/event-controller";
-import { UiHelpers } from "@linxiraos/pi-coding-agent/modes/utils/ui-helpers";
-import type { CustomMessage } from "@linxiraos/pi-coding-agent/session/transcript/messages";
+import { Settings } from "@linxiraos/zeta/config/settings";
+import { EventController } from "@linxiraos/zeta/modes/controllers/event-controller";
+import { UiHelpers } from "@linxiraos/zeta/modes/utils/ui-helpers";
+import type { CustomMessage } from "@linxiraos/zeta/session/transcript/messages";
 import { jsx } from "@linxiraos/pi-tui/jsx-runtime";
 import { corpusEnvironment, describeTree } from "@linxiraos/pi-tui/testing/corpus";
 import { contextDisplay, createInteractiveModeContext, renderTranscript } from "../../helpers/interactive-mode-context";

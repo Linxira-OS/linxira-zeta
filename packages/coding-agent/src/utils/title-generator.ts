@@ -17,6 +17,7 @@ import { StreamMarkupHealing } from "@linxiraos/pi-ai/utils/stream-markup-healin
 import { SPINNER_FRAMES } from "../modes/view-model/theme/symbols";
 import { $env, isTerminalHeadless, isWsl, logger, prompt } from "@linxiraos/pi-utils";
 import { cfgOffline } from "../config/auxiliary-model-policy";
+import { cfgLanguage } from "../zeta-settings";
 import type { ModelRegistry } from "../config/model-registry";
 import { roleCandidatePool } from "../config/model-roles";
 import { formatModelStringWithRouting } from "../config/model-resolver";
@@ -267,6 +268,7 @@ export async function generateSessionTitle(
 	signal?: AbortSignal,
 	credentialSourceSessionId?: string,
 	onUsage?: TitleUsageReporter,
+	_language?: string,
 ): Promise<string | null> {
 	// Defer titling for greetings / acknowledgements / empty input. The default
 	// tiny title model can't reliably decline trivial input, so this happens
@@ -1232,4 +1234,11 @@ export function popTerminalTitle(): void {
 		return;
 	}
 	writeTerminalSequence("\x1b]0;\x07\x1b[23;2t");
+}
+
+/** Language for automatic names and task labels. */
+export function generatedNameLanguage(
+	settings: Parameters<typeof cfgLanguage.get>[0],
+): ReturnType<typeof cfgLanguage.get> {
+	return cfgLanguage.get(settings);
 }

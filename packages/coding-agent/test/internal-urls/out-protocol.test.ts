@@ -1,5 +1,5 @@
 import { afterAll, describe, expect, it } from "bun:test";
-import { isReplyWrite } from "@linxiraos/pi-coding-agent/session/transcript/reply-write";
+import { isReplyWrite } from "@linxiraos/zeta/session/transcript/reply-write";
 import { Settings } from "../../src/config/settings";
 import { InternalUrlRouter } from "../../src/internal-urls";
 import type { SchemeHost } from "../../src/internal-urls/types";

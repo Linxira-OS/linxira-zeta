@@ -8,9 +8,9 @@ import {
 	validateSchemaCompatibility,
 	validateStrictSchemaEnforcement,
 } from "@linxiraos/pi-ai/utils/schema";
-import { Settings } from "@linxiraos/pi-coding-agent/config/settings";
-import { createTools, HIDDEN_TOOLS, type ToolSession } from "@linxiraos/pi-coding-agent/tools";
-import { createVibeTools } from "@linxiraos/pi-coding-agent/tools/vibe";
+import { Settings } from "@linxiraos/zeta/config/settings";
+import { createTools, HIDDEN_TOOLS, type ToolSession } from "@linxiraos/zeta/tools";
+import { createVibeTools } from "@linxiraos/zeta/tools/vibe";
 
 interface ToolSchemaEntry {
 	name: string;

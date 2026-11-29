@@ -1,12 +1,12 @@
 import { afterEach, describe, expect, it } from "bun:test";
 import * as fs from "node:fs/promises";
 import * as os from "node:os";
-import { RunOutput } from "@linxiraos/pi-coding-agent/tools/browser/run-output";
-import type { ScreenshotResult } from "@linxiraos/pi-coding-agent/tools/browser/tab-protocol";
-import { TernElementHandle, TernTab, userSourceFunction } from "@linxiraos/pi-coding-agent/tools/browser/tern/tern-tab";
-import { parseTernSelector } from "@linxiraos/pi-coding-agent/tools/browser/tern/selectors";
-import { TernError, TernSocketClient } from "@linxiraos/pi-coding-agent/tools/browser/tern/wire";
-import { encodeRawPng } from "@linxiraos/pi-coding-agent/utils/png-encode";
+import { RunOutput } from "@linxiraos/zeta/tools/browser/run-output";
+import type { ScreenshotResult } from "@linxiraos/zeta/tools/browser/tab-protocol";
+import { TernElementHandle, TernTab, userSourceFunction } from "@linxiraos/zeta/tools/browser/tern/tern-tab";
+import { parseTernSelector } from "@linxiraos/zeta/tools/browser/tern/selectors";
+import { TernError, TernSocketClient } from "@linxiraos/zeta/tools/browser/tern/wire";
+import { encodeRawPng } from "@linxiraos/zeta/utils/png-encode";
 import { isRecord } from "@linxiraos/pi-utils/type-guards";
 import { type FakeAnswer, type FakeDaemon, startFakeDaemon } from "./tern-fake-daemon";
 

@@ -13,14 +13,14 @@ import type {
 import { AssistantMessageEventStream } from "@linxiraos/pi-ai/utils/event-stream";
 import { createOpenAIResponsesHistoryPayload } from "@linxiraos/pi-ai/utils";
 import type { Model } from "@linxiraos/pi-catalog/types";
-import { ModelRegistry } from "@linxiraos/pi-coding-agent/config/model-registry";
-import { Settings } from "@linxiraos/pi-coding-agent/config/settings";
-import { createAgentSession } from "@linxiraos/pi-coding-agent/sdk";
-import type { AgentSession } from "@linxiraos/pi-coding-agent/session/agent-session";
-import { AuthStorage } from "@linxiraos/pi-coding-agent/session/auth-storage";
-import type { SessionEntry, SessionMessageEntry } from "@linxiraos/pi-coding-agent/session/session-entries";
-import { SessionManager } from "@linxiraos/pi-coding-agent/session/session-manager";
-import { VIBE_MODE_CONTEXT_MESSAGE_TYPE } from "@linxiraos/pi-coding-agent/session/transcript/messages";
+import { ModelRegistry } from "@linxiraos/zeta/config/model-registry";
+import { Settings } from "@linxiraos/zeta/config/settings";
+import { createAgentSession } from "@linxiraos/zeta/sdk";
+import type { AgentSession } from "@linxiraos/zeta/session/agent-session";
+import { AuthStorage } from "@linxiraos/zeta/session/auth-storage";
+import type { SessionEntry, SessionMessageEntry } from "@linxiraos/zeta/session/session-entries";
+import { SessionManager } from "@linxiraos/zeta/session/session-manager";
+import { VIBE_MODE_CONTEXT_MESSAGE_TYPE } from "@linxiraos/zeta/session/transcript/messages";
 import { removeSyncWithRetries, Snowflake } from "@linxiraos/pi-utils";
 import { getTestModel } from "./helpers/model-fixtures";
 

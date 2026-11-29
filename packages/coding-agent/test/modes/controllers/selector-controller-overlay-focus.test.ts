@@ -1,10 +1,10 @@
 import { afterEach, describe, expect, it, type Mock, vi } from "bun:test";
-import { Settings } from "@linxiraos/pi-coding-agent/config/settings";
-import { SelectorController } from "@linxiraos/pi-coding-agent/modes/controllers/selector-controller";
-import type { InteractiveModeContext } from "@linxiraos/pi-coding-agent/modes/types";
-import type { HistoryStorage } from "@linxiraos/pi-coding-agent/session/history-storage";
-import type { SessionInfo } from "@linxiraos/pi-coding-agent/session/session-listing";
-import { SessionManager } from "@linxiraos/pi-coding-agent/session/session-manager";
+import { Settings } from "@linxiraos/zeta/config/settings";
+import { SelectorController } from "@linxiraos/zeta/modes/controllers/selector-controller";
+import type { InteractiveModeContext } from "@linxiraos/zeta/modes/types";
+import type { HistoryStorage } from "@linxiraos/zeta/session/history-storage";
+import type { SessionInfo } from "@linxiraos/zeta/session/session-listing";
+import { SessionManager } from "@linxiraos/zeta/session/session-manager";
 import { createRoot } from "@linxiraos/pi-tui";
 import * as historySearchModule from "../../../src/ui/overlays/pickers/history-search";
 import * as sessionSelectorModule from "../../../src/ui/overlays/pickers/session-selector";

@@ -1,8 +1,8 @@
 import { describe, expect, it, vi } from "bun:test";
 import type { ToolCall } from "@linxiraos/pi-ai";
-import type { Rule } from "@linxiraos/pi-coding-agent/capability/rule";
-import { TtsrManager, type TtsrMatchContext } from "@linxiraos/pi-coding-agent/export/ttsr";
-import { type TtsrTool, TtsrToolInspector } from "@linxiraos/pi-coding-agent/session/ttsr-outputs";
+import type { Rule } from "@linxiraos/zeta/capability/rule";
+import { TtsrManager, type TtsrMatchContext } from "@linxiraos/zeta/export/ttsr";
+import { type TtsrTool, TtsrToolInspector } from "@linxiraos/zeta/session/ttsr-outputs";
 
 function rule(name: string, condition: string): Rule {
 	return {

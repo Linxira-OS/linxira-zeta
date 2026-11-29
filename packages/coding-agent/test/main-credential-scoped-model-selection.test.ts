@@ -15,12 +15,12 @@ import { getBundledModel } from "@linxiraos/pi-catalog/models";
 import { resolveModelCacheProviderId } from "@linxiraos/pi-catalog/provider-models";
 import type { ModelSpec } from "@linxiraos/pi-catalog/types";
 import { COPILOT_API_HEADERS } from "@linxiraos/pi-catalog/wire/github-copilot";
-import { parseArgs } from "@linxiraos/pi-coding-agent/cli/args";
-import { Settings } from "@linxiraos/pi-coding-agent/config/settings";
-import { clearOmpExtensionCliRoots } from "@linxiraos/pi-coding-agent/discovery/omp-extension-roots";
-import { runRootCommand } from "@linxiraos/pi-coding-agent/main";
-import type { CreateAgentSessionOptions } from "@linxiraos/pi-coding-agent/sdk";
-import { AuthStorage } from "@linxiraos/pi-coding-agent/session/auth-storage";
+import { parseArgs } from "@linxiraos/zeta/cli/args";
+import { Settings } from "@linxiraos/zeta/config/settings";
+import { clearOmpExtensionCliRoots } from "@linxiraos/zeta/discovery/omp-extension-roots";
+import { runRootCommand } from "@linxiraos/zeta/main";
+import type { CreateAgentSessionOptions } from "@linxiraos/zeta/sdk";
+import { AuthStorage } from "@linxiraos/zeta/session/auth-storage";
 import { __resetDirsFromEnvForTests, getModelDbPath, setAgentDir } from "@linxiraos/pi-utils";
 
 const originalAgentDir = process.env.PI_CODING_AGENT_DIR;

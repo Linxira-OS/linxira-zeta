@@ -26,7 +26,7 @@ export type VibeLifecycleClass = "resident" | "ephemeral";
 
 export interface VibeWorkerIdentity {
 	/** Stable module/persona identity; independent of the current task. */
-	role: string;
+	role?: string;
 	/** Collision-free generation within the owning parent session. */
 	generation: number;
 	lifecycle: VibeLifecycleClass;

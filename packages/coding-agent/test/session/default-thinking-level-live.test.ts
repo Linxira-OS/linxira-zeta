@@ -4,18 +4,14 @@ import * as os from "node:os";
 import * as path from "node:path";
 import { Effort } from "@linxiraos/pi-ai";
 import { getBundledModel } from "@linxiraos/pi-catalog/models";
-import { ModelRegistry } from "@linxiraos/pi-coding-agent/config/model-registry";
-import { Settings } from "@linxiraos/pi-coding-agent/config/settings";
-import { SelectorController } from "@linxiraos/pi-coding-agent/modes/controllers/selector-controller";
-import {
-	type CreateAgentSessionOptions,
-	createAgentSession,
-	discoverAuthStorage,
-} from "@linxiraos/pi-coding-agent/sdk";
-import type { AgentSession } from "@linxiraos/pi-coding-agent/session/agent-session";
-import { SessionManager } from "@linxiraos/pi-coding-agent/session/session-manager";
-import { cfgDefaultThinkingLevel } from "@linxiraos/pi-coding-agent/session/settings";
-import { createSubagentSettings } from "@linxiraos/pi-coding-agent/task/executor";
+import { ModelRegistry } from "@linxiraos/zeta/config/model-registry";
+import { Settings } from "@linxiraos/zeta/config/settings";
+import { SelectorController } from "@linxiraos/zeta/modes/controllers/selector-controller";
+import { type CreateAgentSessionOptions, createAgentSession, discoverAuthStorage } from "@linxiraos/zeta/sdk";
+import type { AgentSession } from "@linxiraos/zeta/session/agent-session";
+import { SessionManager } from "@linxiraos/zeta/session/session-manager";
+import { cfgDefaultThinkingLevel } from "@linxiraos/zeta/session/settings";
+import { createSubagentSettings } from "@linxiraos/zeta/task/executor";
 import { removeSyncWithRetries, Snowflake } from "@linxiraos/pi-utils";
 import { createInteractiveModeContext } from "../helpers/interactive-mode-context";
 

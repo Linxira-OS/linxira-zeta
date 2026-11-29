@@ -1,9 +1,9 @@
 import { afterEach, expect, it, setSystemTime, vi } from "bun:test";
 import * as fs from "node:fs/promises";
-import { Settings } from "@linxiraos/pi-coding-agent/config/settings";
-import type { ToolSession } from "@linxiraos/pi-coding-agent/tools";
-import { ReadTool } from "@linxiraos/pi-coding-agent/tools/read";
-import { RACY_STAMP_WINDOW_MS } from "@linxiraos/pi-coding-agent/tools/racy-stamp";
+import { Settings } from "@linxiraos/zeta/config/settings";
+import type { ToolSession } from "@linxiraos/zeta/tools";
+import { ReadTool } from "@linxiraos/zeta/tools/read";
+import { RACY_STAMP_WINDOW_MS } from "@linxiraos/zeta/tools/racy-stamp";
 import { TempDir } from "@linxiraos/pi-utils";
 import * as ar from "@linxiraos/pi-utils/ar";
 

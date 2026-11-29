@@ -13,7 +13,7 @@ import {
 	startAuthBroker,
 	writeAuthBrokerSnapshotCache,
 } from "@linxiraos/pi-ai/auth-broker";
-import { discoverAuthStorage } from "@linxiraos/pi-coding-agent/sdk";
+import { discoverAuthStorage } from "@linxiraos/zeta/sdk";
 import { removeWithRetries, setInteractiveHost } from "@linxiraos/pi-utils";
 import { flush } from "./helpers/fake-clock";
 import { rejectionOf } from "./helpers/rejection";

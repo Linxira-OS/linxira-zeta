@@ -8,8 +8,8 @@ import { writeModelCache } from "@linxiraos/pi-catalog/model-cache";
 import { resolveProviderModels } from "@linxiraos/pi-catalog/model-manager";
 import { kiroModelManagerOptions } from "@linxiraos/pi-catalog/provider-models";
 import { encodeKiroCredential } from "@linxiraos/pi-catalog/wire/kiro";
-import { ModelRegistry } from "@linxiraos/pi-coding-agent/config/model-registry";
-import { AuthStorage } from "@linxiraos/pi-coding-agent/session/auth-storage";
+import { ModelRegistry } from "@linxiraos/zeta/config/model-registry";
+import { AuthStorage } from "@linxiraos/zeta/session/auth-storage";
 import { removeSyncWithRetries, Snowflake } from "@linxiraos/pi-utils";
 
 const RUNTIME = "https://runtime.us-east-1.kiro.dev/";

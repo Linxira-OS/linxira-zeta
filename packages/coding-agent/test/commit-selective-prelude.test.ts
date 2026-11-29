@@ -1,8 +1,8 @@
 import { describe, expect, it } from "bun:test";
 import { createContext, runInContext } from "node:vm";
-import { createCommitPrelude } from "@linxiraos/pi-coding-agent/commit/selective/prelude-definition";
-import { Settings } from "@linxiraos/pi-coding-agent/config/settings";
-import type { ToolSession } from "@linxiraos/pi-coding-agent/sdk";
+import { createCommitPrelude } from "@linxiraos/zeta/commit/selective/prelude-definition";
+import { Settings } from "@linxiraos/zeta/config/settings";
+import type { ToolSession } from "@linxiraos/zeta/sdk";
 
 /** The shipped JS facade, wired to a host that records every call it receives and answers `diff` with `diff`. */
 function facade(diff: unknown = "patch") {

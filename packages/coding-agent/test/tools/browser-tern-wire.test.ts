@@ -5,7 +5,7 @@ import {
 	TernError,
 	TernFrameReader,
 	TernSocketClient,
-} from "@linxiraos/pi-coding-agent/tools/browser/tern/wire";
+} from "@linxiraos/zeta/tools/browser/tern/wire";
 import { type FakeDaemon, frame, jsonPayload, startFakeDaemon } from "./tern-fake-daemon";
 
 let daemon: FakeDaemon | undefined;

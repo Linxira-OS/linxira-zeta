@@ -5,22 +5,22 @@ import { Agent, type AgentMessage, type AgentTool } from "@linxiraos/pi-agent-co
 import type { AssistantMessage, ImageContent, Model } from "@linxiraos/pi-ai";
 import { createMockModel } from "@linxiraos/pi-ai/providers/mock";
 import { getBundledModel } from "@linxiraos/pi-catalog/models";
-import { AsyncJobManager, type AsyncJobRegisterOptions } from "@linxiraos/pi-coding-agent/async/job-manager";
-import { ModelRegistry } from "@linxiraos/pi-coding-agent/config/model-registry";
-import type { EffectiveExtensionRoots } from "@linxiraos/pi-coding-agent/capability/types";
-import { Settings } from "@linxiraos/pi-coding-agent/config/settings";
-import type { PreparedExtension } from "@linxiraos/pi-coding-agent/extensibility/extensions";
-import { resolveLocalRoot } from "@linxiraos/pi-coding-agent/internal-urls/local-protocol";
-import { TanCommandController } from "@linxiraos/pi-coding-agent/modes/controllers/tan-command-controller";
-import type { InteractiveModeContext } from "@linxiraos/pi-coding-agent/modes/types";
-import { AgentRegistry, MAIN_AGENT_ID } from "@linxiraos/pi-coding-agent/registry/agent-registry";
-import type { CreateAgentSessionOptions, CreateAgentSessionResult } from "@linxiraos/pi-coding-agent/sdk";
-import * as sdkModule from "@linxiraos/pi-coding-agent/sdk";
-import { AgentSession } from "@linxiraos/pi-coding-agent/session/agent-session";
-import { AuthStorage } from "@linxiraos/pi-coding-agent/session/auth-storage";
-import { convertToLlm } from "@linxiraos/pi-coding-agent/session/messages";
-import { SessionManager } from "@linxiraos/pi-coding-agent/session/session-manager";
-import * as nameGenerator from "@linxiraos/pi-coding-agent/task/name-generator";
+import { AsyncJobManager, type AsyncJobRegisterOptions } from "@linxiraos/zeta/async/job-manager";
+import { ModelRegistry } from "@linxiraos/zeta/config/model-registry";
+import type { EffectiveExtensionRoots } from "@linxiraos/zeta/capability/types";
+import { Settings } from "@linxiraos/zeta/config/settings";
+import type { PreparedExtension } from "@linxiraos/zeta/extensibility/extensions";
+import { resolveLocalRoot } from "@linxiraos/zeta/internal-urls/local-protocol";
+import { TanCommandController } from "@linxiraos/zeta/modes/controllers/tan-command-controller";
+import type { InteractiveModeContext } from "@linxiraos/zeta/modes/types";
+import { AgentRegistry, MAIN_AGENT_ID } from "@linxiraos/zeta/registry/agent-registry";
+import type { CreateAgentSessionOptions, CreateAgentSessionResult } from "@linxiraos/zeta/sdk";
+import * as sdkModule from "@linxiraos/zeta/sdk";
+import { AgentSession } from "@linxiraos/zeta/session/agent-session";
+import { AuthStorage } from "@linxiraos/zeta/session/auth-storage";
+import { convertToLlm } from "@linxiraos/zeta/session/messages";
+import { SessionManager } from "@linxiraos/zeta/session/session-manager";
+import * as nameGenerator from "@linxiraos/zeta/task/name-generator";
 import { TempDir } from "@linxiraos/pi-utils";
 
 interface CapturedJobRunContext {

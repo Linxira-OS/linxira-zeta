@@ -1,7 +1,7 @@
 import { Database } from "bun:sqlite";
 import { afterEach, beforeEach, expect, it, vi } from "bun:test";
 import * as fs from "node:fs";
-import { HistoryStorage } from "@linxiraos/pi-coding-agent/session/history-storage";
+import { HistoryStorage } from "@linxiraos/zeta/session/history-storage";
 import { TempDir } from "@linxiraos/pi-utils";
 import { readTableSql } from "./helpers/sqlite-inspect";
 

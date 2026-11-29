@@ -7,16 +7,16 @@ import { unregisterCustomApis } from "@linxiraos/pi-ai/api-registry";
 import { createMockModel, registerMockApi } from "@linxiraos/pi-ai/providers/mock";
 import { Effort } from "@linxiraos/pi-catalog/effort";
 import type { ThinkingConfig } from "@linxiraos/pi-catalog/types";
-import { ModelRegistry } from "@linxiraos/pi-coding-agent/config/model-registry";
-import { Settings } from "@linxiraos/pi-coding-agent/config/settings";
-import { AgentRegistry } from "@linxiraos/pi-coding-agent/registry/agent-registry";
-import * as sdk from "@linxiraos/pi-coding-agent/sdk";
-import { AuthStorage } from "@linxiraos/pi-coding-agent/session/auth-storage";
-import { SessionManager } from "@linxiraos/pi-coding-agent/session/session-manager";
-import * as discovery from "@linxiraos/pi-coding-agent/task/discovery";
-import { runStructuredSubagent } from "@linxiraos/pi-coding-agent/task/structured-subagent";
-import type { TaskEffort } from "@linxiraos/pi-coding-agent/thinking/levels";
-import type { ToolSession } from "@linxiraos/pi-coding-agent/tools";
+import { ModelRegistry } from "@linxiraos/zeta/config/model-registry";
+import { Settings } from "@linxiraos/zeta/config/settings";
+import { AgentRegistry } from "@linxiraos/zeta/registry/agent-registry";
+import * as sdk from "@linxiraos/zeta/sdk";
+import { AuthStorage } from "@linxiraos/zeta/session/auth-storage";
+import { SessionManager } from "@linxiraos/zeta/session/session-manager";
+import * as discovery from "@linxiraos/zeta/task/discovery";
+import { runStructuredSubagent } from "@linxiraos/zeta/task/structured-subagent";
+import type { TaskEffort } from "@linxiraos/zeta/thinking/levels";
+import type { ToolSession } from "@linxiraos/zeta/tools";
 
 const perCallSettings = (model: Model, extra: Record<string, unknown> = {}) =>
 	Settings.isolated({

@@ -14,8 +14,8 @@ import { afterEach, beforeAll, beforeEach, describe, expect, spyOn, test, vi } f
 import * as fs from "node:fs/promises";
 import * as os from "node:os";
 import * as path from "node:path";
-import { type PluginCommandArgs, runPluginCommand } from "@linxiraos/pi-coding-agent/cli/plugin-cli";
-import Update from "@linxiraos/pi-coding-agent/commands/update";
+import { type PluginCommandArgs, runPluginCommand } from "@linxiraos/zeta/cli/plugin-cli";
+import Update from "@linxiraos/zeta/commands/update";
 import * as piUtils from "@linxiraos/pi-utils";
 import { removeWithRetries } from "@linxiraos/pi-utils";
 import type { CliConfig } from "@linxiraos/pi-utils/cli";

@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it, vi } from "bun:test";
-import { Settings } from "@linxiraos/pi-coding-agent/config/settings";
-import { createTools, resolveBuiltinToolPlan, type ToolSession } from "@linxiraos/pi-coding-agent/tools";
-import { toolCommandNames } from "@linxiraos/pi-coding-agent/exec/tool-command-host";
+import { Settings } from "@linxiraos/zeta/config/settings";
+import { createTools, resolveBuiltinToolPlan, type ToolSession } from "@linxiraos/zeta/tools";
+import { toolCommandNames } from "@linxiraos/zeta/exec/tool-command-host";
 
 Bun.env.PI_PYTHON_SKIP_CHECK = "1";
 
@@ -157,10 +157,7 @@ describe("createTools", () => {
 
 	it("still exposes eval when python kernel is unavailable (dispatches to js)", async () => {
 		const session = createTestSession();
-		vi.spyOn(
-			await import("@linxiraos/pi-coding-agent/eval/py/kernel"),
-			"checkPythonKernelAvailability",
-		).mockResolvedValue({
+		vi.spyOn(await import("@linxiraos/zeta/eval/py/kernel"), "checkPythonKernelAvailability").mockResolvedValue({
 			ok: false,
 			reason: "missing python",
 		});

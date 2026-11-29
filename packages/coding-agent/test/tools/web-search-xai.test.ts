@@ -2,11 +2,11 @@ import { Database } from "bun:sqlite";
 import { afterEach, beforeEach, describe, expect, it, setSystemTime, vi } from "bun:test";
 import { AuthStorage, type FetchImpl, type Model, SqliteAuthCredentialStore } from "@linxiraos/pi-ai";
 import { buildModel } from "@linxiraos/pi-catalog/build";
-import { ModelRegistry } from "@linxiraos/pi-coding-agent/config/model-registry";
-import { cfgModelProviderOrder } from "@linxiraos/pi-coding-agent/config/model-settings";
-import { resetSettingsForTest, Settings } from "@linxiraos/pi-coding-agent/config/settings";
-import { rankXAIProviders, searchXAI, XAIProvider } from "@linxiraos/pi-coding-agent/web/search/providers/xai";
-import { SearchProviderError } from "@linxiraos/pi-coding-agent/web/search/types";
+import { ModelRegistry } from "@linxiraos/zeta/config/model-registry";
+import { cfgModelProviderOrder } from "@linxiraos/zeta/config/model-settings";
+import { resetSettingsForTest, Settings } from "@linxiraos/zeta/config/settings";
+import { rankXAIProviders, searchXAI, XAIProvider } from "@linxiraos/zeta/web/search/providers/xai";
+import { SearchProviderError } from "@linxiraos/zeta/web/search/types";
 
 type CapturedRequest = {
 	url: string;

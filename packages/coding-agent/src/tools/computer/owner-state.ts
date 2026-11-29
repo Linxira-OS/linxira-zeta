@@ -17,7 +17,7 @@ export function registerComputerController(ownerId: string | undefined, controll
 }
 
 /** Revoke task-scoped foreground ownership without resetting frames or the worker. */
-export async function revokeComputerControlForOwner(ownerId: string | undefined): Promise<void> {
+export async function revokeComputerControlForOwner(ownerId: string | undefined, _force?: boolean): Promise<void> {
 	if (!ownerId) return;
 	await Promise.allSettled(
 		Array.from(ownedSupervisors.get(ownerId) ?? [], controller => controller.revokeControl?.()),

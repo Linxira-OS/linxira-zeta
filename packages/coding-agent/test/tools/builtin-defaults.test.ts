@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test";
-import { Settings } from "@linxiraos/pi-coding-agent/config/settings";
-import { resolveBuiltinToolPlan, type ToolSession } from "@linxiraos/pi-coding-agent/tools";
-import { BUILTIN_TOOL_HELP, BUILTIN_TOOL_NAMES } from "@linxiraos/pi-coding-agent/tools/builtin-names";
+import { Settings } from "@linxiraos/zeta/config/settings";
+import { resolveBuiltinToolPlan, type ToolSession } from "@linxiraos/zeta/tools";
+import { BUILTIN_TOOL_HELP, BUILTIN_TOOL_NAMES } from "@linxiraos/zeta/tools/builtin-names";
 
 describe("BUILTIN_TOOL_HELP", () => {
 	// `omp --help` groups tools by this map; it must match what a default session actually gets.

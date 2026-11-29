@@ -1,9 +1,9 @@
 import { afterAll, describe, expect, it, vi } from "bun:test";
 import type { AuthStorage, FetchImpl } from "@linxiraos/pi-ai";
-import { ModelRegistry } from "@linxiraos/pi-coding-agent/config/model-registry";
-import { resolveFirecrawlUrl } from "@linxiraos/pi-coding-agent/web/firecrawl";
-import { FirecrawlProvider, searchFirecrawl } from "@linxiraos/pi-coding-agent/web/search/providers/firecrawl";
-import { SearchProviderError } from "@linxiraos/pi-coding-agent/web/search/types";
+import { ModelRegistry } from "@linxiraos/zeta/config/model-registry";
+import { resolveFirecrawlUrl } from "@linxiraos/zeta/web/firecrawl";
+import { FirecrawlProvider, searchFirecrawl } from "@linxiraos/zeta/web/search/providers/firecrawl";
+import { SearchProviderError } from "@linxiraos/zeta/web/search/types";
 import { createInMemoryAuthStorage } from "../helpers/agent-session-setup";
 
 const TEST_KEY = "test-firecrawl-key";

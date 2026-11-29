@@ -10,13 +10,13 @@
  */
 import { afterEach, beforeAll, describe, expect, it, vi } from "bun:test";
 import type { AssistantMessage } from "@linxiraos/pi-ai";
-import { resetSettingsForTest, Settings, settings } from "@linxiraos/pi-coding-agent/config/settings";
-import { EventController } from "@linxiraos/pi-coding-agent/modes/controllers/event-controller";
-import type { AgentSessionEvent } from "@linxiraos/pi-coding-agent/session/agent-session";
+import { resetSettingsForTest, Settings, settings } from "@linxiraos/zeta/config/settings";
+import { EventController } from "@linxiraos/zeta/modes/controllers/event-controller";
+import type { AgentSessionEvent } from "@linxiraos/zeta/session/agent-session";
 import { initTheme } from "../../../src/ui/theme/service";
 import { createInteractiveModeContext } from "../../helpers/interactive-mode-context";
 import { blockText } from "../../helpers/transcript-text";
-import { cfgDisplayShowTokenUsage } from "@linxiraos/pi-coding-agent/modes/settings";
+import { cfgDisplayShowTokenUsage } from "@linxiraos/zeta/modes/settings";
 
 beforeAll(() => {
 	initTheme();

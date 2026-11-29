@@ -1,12 +1,12 @@
 import { afterEach, describe, expect, it, spyOn, vi } from "bun:test";
 import { createContext, runInContext } from "node:vm";
-import { Settings } from "@linxiraos/pi-coding-agent/config/settings";
-import type { ToolSession } from "@linxiraos/pi-coding-agent/sdk";
-import { createBrowserPrelude } from "@linxiraos/pi-coding-agent/tools/browser";
-import { resolveWaitTimeout } from "@linxiraos/pi-coding-agent/tools/browser/op-timeouts";
-import { cfgBrowserEnabled } from "@linxiraos/pi-coding-agent/tools/browser/settings";
-import { renderTabCall } from "@linxiraos/pi-coding-agent/tools/browser/tab-call";
-import * as supervisor from "@linxiraos/pi-coding-agent/tools/browser/tab-supervisor";
+import { Settings } from "@linxiraos/zeta/config/settings";
+import type { ToolSession } from "@linxiraos/zeta/sdk";
+import { createBrowserPrelude } from "@linxiraos/zeta/tools/browser";
+import { resolveWaitTimeout } from "@linxiraos/zeta/tools/browser/op-timeouts";
+import { cfgBrowserEnabled } from "@linxiraos/zeta/tools/browser/settings";
+import { renderTabCall } from "@linxiraos/zeta/tools/browser/tab-call";
+import * as supervisor from "@linxiraos/zeta/tools/browser/tab-supervisor";
 
 afterEach(() => {
 	vi.restoreAllMocks();
@@ -161,10 +161,10 @@ describe("browser prelude", () => {
 		spyOn(supervisor, "runInTab").mockImplementation(async (_name, opts) => {
 			const waitForSelector = (_selector: string, options: { timeout: number }): object => {
 				actualWaitMs = resolveWaitTimeout(opts.timeoutMs, options.timeout);
-				return {};
+				return {} as any;
 			};
 			const tab = { waitForSelector };
-			const code = opts.callChain ? renderTabCall(opts.callChain) : opts.code;
+			const code = opts.callChain ? renderTabCall(opts.callChain as any) : opts.code;
 			const returnValue = await runInContext(`(async () => { ${code} })()`, createContext({ tab }));
 			return { displays: [], returnValue, screenshots: [] };
 		});

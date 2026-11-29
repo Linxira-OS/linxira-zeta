@@ -15,13 +15,13 @@ import {
 	getBundledProviders,
 	modelsAreEqual,
 } from "@linxiraos/pi-catalog/models";
-import { Type as TypeBoxShimType } from "@linxiraos/pi-coding-agent/extensibility/legacy-typebox";
-import { isRetryableAssistantError } from "@linxiraos/pi-coding-agent/extensibility/legacy-pi-ai-shim";
+import { Type as TypeBoxShimType } from "@linxiraos/zeta/extensibility/legacy-typebox";
+import { isRetryableAssistantError } from "@linxiraos/zeta/extensibility/legacy-pi-ai-shim";
 import {
 	__resetLegacyPiResolutionCache,
 	installLegacyPiSpecifierShim,
 	loadLegacyPiModule,
-} from "@linxiraos/pi-coding-agent/extensibility/plugins/legacy-pi-compat";
+} from "@linxiraos/zeta/extensibility/plugins/legacy-pi-compat";
 import { removeWithRetries } from "@linxiraos/pi-utils";
 
 // pi-ai 15.1.0 removed the runtime `Type` export from `@linxiraos/pi-ai`'s
@@ -193,10 +193,7 @@ describe("legacy pi package root remaps (issue #1474)", () => {
 	it("loads @earendil-works/pi-coding-agent root imports when host package resolution is unavailable", async () => {
 		const realResolveSync = Bun.resolveSync.bind(Bun);
 		vi.spyOn(Bun, "resolveSync").mockImplementation((specifier: string, from: string) => {
-			if (
-				specifier === "@linxiraos/pi-coding-agent" &&
-				from.endsWith(path.join("src", "extensibility", "plugins"))
-			) {
+			if (specifier === "@linxiraos/zeta" && from.endsWith(path.join("src", "extensibility", "plugins"))) {
 				throw new Error("compiled binary host package resolution unavailable");
 			}
 			return realResolveSync(specifier, from);

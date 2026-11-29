@@ -748,7 +748,11 @@ async function readExtensionModuleManifest(
 	const content = await readFile(packageJsonPath);
 	if (!content) return null;
 
-	const pkg = tryParseJson<{ omp?: ExtensionModuleManifest; pi?: ExtensionModuleManifest }>(content);
+	const pkg = tryParseJson<{
+		omp?: ExtensionModuleManifest;
+		pi?: ExtensionModuleManifest;
+		zeta?: ExtensionModuleManifest;
+	}>(content);
 	const manifest = pkg?.zeta ?? pkg?.pi;
 	if (manifest && typeof manifest === "object") {
 		return manifest;

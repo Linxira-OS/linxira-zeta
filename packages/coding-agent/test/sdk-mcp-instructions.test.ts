@@ -5,12 +5,12 @@ import * as path from "node:path";
 import { AuthStorage } from "@linxiraos/pi-ai";
 import { closeModelCache } from "@linxiraos/pi-catalog/model-cache";
 import { getBundledModel } from "@linxiraos/pi-catalog/models";
-import { ModelRegistry } from "@linxiraos/pi-coding-agent/config/model-registry";
-import { Settings } from "@linxiraos/pi-coding-agent/config/settings";
-import { MCPManager } from "@linxiraos/pi-coding-agent/mcp/manager";
-import type { MCPStdioServerConfig } from "@linxiraos/pi-coding-agent/mcp/types";
-import { createAgentSession } from "@linxiraos/pi-coding-agent/sdk";
-import { SessionManager } from "@linxiraos/pi-coding-agent/session/session-manager";
+import { ModelRegistry } from "@linxiraos/zeta/config/model-registry";
+import { Settings } from "@linxiraos/zeta/config/settings";
+import { MCPManager } from "@linxiraos/zeta/mcp/manager";
+import type { MCPStdioServerConfig } from "@linxiraos/zeta/mcp/types";
+import { createAgentSession } from "@linxiraos/zeta/sdk";
+import { SessionManager } from "@linxiraos/zeta/session/session-manager";
 import { removeSyncWithRetries, Snowflake } from "@linxiraos/pi-utils";
 import { getAgentDir, setAgentDir } from "@linxiraos/pi-utils/dirs";
 import {

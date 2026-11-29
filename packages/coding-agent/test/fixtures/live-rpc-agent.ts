@@ -3,19 +3,19 @@ import * as path from "node:path";
 import { Agent } from "@linxiraos/pi-agent-core";
 import { createMockModel } from "@linxiraos/pi-ai/providers/mock";
 import { getBundledModel } from "@linxiraos/pi-catalog/models";
-import { ModelRegistry } from "@linxiraos/pi-coding-agent/config/model-registry";
-import { Settings } from "@linxiraos/pi-coding-agent/config/settings";
-import { ExtensionRuntime, loadExtensionFromFactory } from "@linxiraos/pi-coding-agent/extensibility/extensions/loader";
-import { ExtensionRunner } from "@linxiraos/pi-coding-agent/extensibility/extensions/runner";
-import type { LiveSessionControllerOptions } from "@linxiraos/pi-coding-agent/live/controller";
-import type { RpcDictationController } from "@linxiraos/pi-coding-agent/modes/rpc/rpc-dictation";
-import type { RpcLiveSession } from "@linxiraos/pi-coding-agent/modes/rpc/rpc-live";
-import { runRpcMode } from "@linxiraos/pi-coding-agent/modes/rpc/rpc-mode";
-import { AgentSession } from "@linxiraos/pi-coding-agent/session/agent-session";
-import { AuthStorage } from "@linxiraos/pi-coding-agent/session/auth-storage";
-import { SessionManager } from "@linxiraos/pi-coding-agent/session/session-manager";
-import type { SttCallbacks, SttState, SttTarget } from "@linxiraos/pi-coding-agent/stt";
-import { EventBus } from "@linxiraos/pi-coding-agent/utils/event-bus";
+import { ModelRegistry } from "@linxiraos/zeta/config/model-registry";
+import { Settings } from "@linxiraos/zeta/config/settings";
+import { ExtensionRuntime, loadExtensionFromFactory } from "@linxiraos/zeta/extensibility/extensions/loader";
+import { ExtensionRunner } from "@linxiraos/zeta/extensibility/extensions/runner";
+import type { LiveSessionControllerOptions } from "@linxiraos/zeta/live/controller";
+import type { RpcDictationController } from "@linxiraos/zeta/modes/rpc/rpc-dictation";
+import type { RpcLiveSession } from "@linxiraos/zeta/modes/rpc/rpc-live";
+import { runRpcMode } from "@linxiraos/zeta/modes/rpc/rpc-mode";
+import { AgentSession } from "@linxiraos/zeta/session/agent-session";
+import { AuthStorage } from "@linxiraos/zeta/session/auth-storage";
+import { SessionManager } from "@linxiraos/zeta/session/session-manager";
+import type { SttCallbacks, SttState, SttTarget } from "@linxiraos/zeta/stt";
+import { EventBus } from "@linxiraos/zeta/utils/event-bus";
 
 // Real RPC dispatch with a scripted live controller (no audio or realtime socket).
 // Stopping the fake writes `live-stopped.json` (its options) so tests can observe teardown after stdin ends.

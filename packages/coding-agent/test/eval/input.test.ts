@@ -2,7 +2,7 @@ import { describe, expect, it, mock } from "bun:test";
 import * as fs from "node:fs/promises";
 import * as path from "node:path";
 import type { AgentTool } from "@linxiraos/pi-agent-core";
-import { ToolError } from "@linxiraos/pi-coding-agent/tools/tool-errors";
+import { ToolError } from "@linxiraos/zeta/tools/tool-errors";
 import { TempDir } from "@linxiraos/pi-utils";
 import { Settings } from "../../src/config/settings";
 import { CursorExecHandlers } from "../../src/cursor";

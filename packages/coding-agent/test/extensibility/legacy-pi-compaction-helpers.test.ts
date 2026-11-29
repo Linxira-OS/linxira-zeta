@@ -8,7 +8,7 @@ import {
 	type SessionEntry,
 	sessionEntryToContextMessages,
 	serializeConversation,
-} from "@linxiraos/pi-coding-agent/extensibility/legacy-pi-coding-agent-shim";
+} from "@linxiraos/zeta/extensibility/legacy-pi-coding-agent-shim";
 
 // Issue #6583: pi extensions import `estimateTokens` from
 // `@earendil-works/pi-coding-agent`, which aliases to this shim. Legacy pi

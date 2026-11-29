@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import { editDescription } from "@linxiraos/pi-natives";
-import { resolveEditToolDescription } from "@linxiraos/pi-coding-agent/edit";
+import { resolveEditToolDescription } from "@linxiraos/zeta/edit";
 
 describe("resolveEditToolDescription", () => {
 	test("renders the compact prompt for models whose catalog policy selects it", () => {

@@ -18,7 +18,7 @@ import {
 	setThemeSlot,
 	stopThemeWatcher,
 	type ThemeChange,
-} from "@linxiraos/pi-coding-agent/ui/theme/service";
+} from "@linxiraos/zeta/ui/theme/service";
 import { CONSERVATIVE_EMOJI } from "@linxiraos/pi-tui/theme/contract";
 import { currentTheme } from "@linxiraos/pi-tui/theme/runtime";
 

@@ -7,10 +7,10 @@
  * the first frame past the 64 KB high-water mark and the test decides when it
  * moves again by zeroing the field.
  */
-import { Settings } from "@linxiraos/pi-coding-agent/config/settings";
-import type { InteractiveModeContext } from "@linxiraos/pi-coding-agent/modes/types";
-import { unpackEnvelope } from "@linxiraos/pi-coding-agent/collab/protocol";
-import type { SessionEntry } from "@linxiraos/pi-coding-agent/session/session-entries";
+import { Settings } from "@linxiraos/zeta/config/settings";
+import type { InteractiveModeContext } from "@linxiraos/zeta/modes/types";
+import { unpackEnvelope } from "@linxiraos/zeta/collab/protocol";
+import type { SessionEntry } from "@linxiraos/zeta/session/session-entries";
 import type { FakeWebSocket, InMemoryRelay } from "./in-memory-relay";
 
 export const HIGH_WATER_MARK = 64 * 1024;

@@ -2,12 +2,12 @@ import { afterEach, beforeEach, describe, expect, it } from "bun:test";
 import * as fs from "node:fs/promises";
 import * as os from "node:os";
 import * as path from "node:path";
-import { Settings } from "@linxiraos/pi-coding-agent/config/settings";
-import { EditTool } from "@linxiraos/pi-coding-agent/edit";
-import { getActiveClients, shutdownAll } from "@linxiraos/pi-coding-agent/lsp/client";
-import { configCache } from "@linxiraos/pi-coding-agent/lsp/config";
-import type { ToolSession } from "@linxiraos/pi-coding-agent/tools";
-import { WriteTool } from "@linxiraos/pi-coding-agent/tools/write";
+import { Settings } from "@linxiraos/zeta/config/settings";
+import { EditTool } from "@linxiraos/zeta/edit";
+import { getActiveClients, shutdownAll } from "@linxiraos/zeta/lsp/client";
+import { configCache } from "@linxiraos/zeta/lsp/config";
+import type { ToolSession } from "@linxiraos/zeta/tools";
+import { WriteTool } from "@linxiraos/zeta/tools/write";
 import { removeWithRetries } from "@linxiraos/pi-utils";
 
 // Issue #18205: `write`/`edit` started language servers even with `lsp.enabled: false`.

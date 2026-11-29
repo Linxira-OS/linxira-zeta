@@ -3,13 +3,13 @@ import * as fs from "node:fs/promises";
 import * as os from "node:os";
 import * as path from "node:path";
 import * as natives from "@linxiraos/pi-natives";
-import { clearWorktrees } from "@linxiraos/pi-coding-agent/cli/worktree-cli";
+import { clearWorktrees } from "@linxiraos/zeta/cli/worktree-cli";
 import {
 	ISOLATION_OWNER_FILE,
 	RETAINED_BACKEND_FILE,
 	writeIsolationOwner,
 	writeRetainedBackend,
-} from "@linxiraos/pi-coding-agent/task/isolation-ownership";
+} from "@linxiraos/zeta/task/isolation-ownership";
 import { setWorktreesDir } from "@linxiraos/pi-utils";
 
 /**

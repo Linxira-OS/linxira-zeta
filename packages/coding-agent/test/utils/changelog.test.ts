@@ -36,7 +36,7 @@ import {
 	writeLastChangelogVersion,
 } from "../../src/utils/changelog";
 
-import { cfgStartupChangelogMode } from "@linxiraos/pi-coding-agent/modes/settings";
+import { cfgStartupChangelogMode } from "@linxiraos/zeta/modes/settings";
 
 const CURRENT_VERSION = "2.0.0";
 function release(major: number, minor: number, patch: number, body: string): ChangelogEntry {

@@ -12,7 +12,7 @@ const NPM_PACKAGES: readonly (readonly [npmDir: string, name: string])[] = [
 	["pi-agent-core", "@linxiraos/pi-agent-core"],
 	["pi-ai", "@linxiraos/pi-ai"],
 	["pi-catalog", "@linxiraos/pi-catalog"],
-	["pi-coding-agent", "@linxiraos/pi-coding-agent"],
+	["pi-coding-agent", "@linxiraos/zeta"],
 	["pi-natives", "@linxiraos/pi-natives"],
 	["pi-tui", "@linxiraos/pi-tui"],
 	["pi-utils", "@linxiraos/pi-utils"],
@@ -44,14 +44,14 @@ async function writeInstalledPackage(dir: string, name: string, marker: string =
 	await Bun.write(path.join(dir, "src/sub/helper.ts"), "export const helper = 1;\n");
 }
 
-/** The installed `@linxiraos/pi-coding-agent` package: manifest plus the shims it ships. */
+/** The installed `@linxiraos/zeta` package: manifest plus the shims it ships. */
 async function writeInstalledCodingAgent(packageDir: string): Promise<void> {
 	// The published package exports its root, which is also what lets Node
 	// resolve the package by its own name from inside itself.
 	await Bun.write(
 		path.join(packageDir, "package.json"),
 		JSON.stringify({
-			name: "@linxiraos/pi-coding-agent",
+			name: "@linxiraos/zeta",
 			version: "0.0.0",
 			exports: { ".": "./src/index.ts" },
 		}),

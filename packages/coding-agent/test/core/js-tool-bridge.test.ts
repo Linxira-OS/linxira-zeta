@@ -1,16 +1,16 @@
 import { describe, expect, it, vi } from "bun:test";
 import { type } from "@linxiraos/zeta-schema";
 import type { AgentTool, AgentToolContext, AgentToolResult } from "@linxiraos/pi-agent-core";
-import { Settings } from "@linxiraos/pi-coding-agent/config/settings";
+import { Settings } from "@linxiraos/zeta/config/settings";
 import {
 	EVAL_TIMEOUT_PAUSE_OP,
 	EVAL_TIMEOUT_RESUME_OP,
 	isEvalTimeoutControlEvent,
-} from "@linxiraos/pi-coding-agent/eval/bridge-timeout";
-import { callSessionTool } from "@linxiraos/pi-coding-agent/eval/js/tool-bridge";
-import { type TodoPhase } from "@linxiraos/pi-coding-agent/tools/details/todo";
-import { TodoTool, type ToolSession } from "@linxiraos/pi-coding-agent/tools";
-import { wrapToolWithMetaNotice } from "@linxiraos/pi-coding-agent/tools/output-meta";
+} from "@linxiraos/zeta/eval/bridge-timeout";
+import { callSessionTool } from "@linxiraos/zeta/eval/js/tool-bridge";
+import { type TodoPhase } from "@linxiraos/zeta/tools/details/todo";
+import { TodoTool, type ToolSession } from "@linxiraos/zeta/tools";
+import { wrapToolWithMetaNotice } from "@linxiraos/zeta/tools/output-meta";
 import { INTENT_FIELD } from "@linxiraos/pi-wire";
 
 function createTool(name: string, execute: AgentTool["execute"]): AgentTool {

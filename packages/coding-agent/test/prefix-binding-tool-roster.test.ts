@@ -4,12 +4,12 @@ import { Agent, type AgentTool } from "@linxiraos/pi-agent-core";
 import type { Message, Model } from "@linxiraos/pi-ai";
 import { createMockModel } from "@linxiraos/pi-ai/providers/mock";
 import { buildModel } from "@linxiraos/pi-catalog/build";
-import { Settings } from "@linxiraos/pi-coding-agent/config/settings";
-import type { ExtensionRunner } from "@linxiraos/pi-coding-agent/extensibility/extensions";
-import { AgentSession } from "@linxiraos/pi-coding-agent/session/agent-session";
-import { convertToLlm } from "@linxiraos/pi-coding-agent/session/messages";
-import { SessionMaintenance } from "@linxiraos/pi-coding-agent/session/session-maintenance";
-import { SessionManager } from "@linxiraos/pi-coding-agent/session/session-manager";
+import { Settings } from "@linxiraos/zeta/config/settings";
+import type { ExtensionRunner } from "@linxiraos/zeta/extensibility/extensions";
+import { AgentSession } from "@linxiraos/zeta/session/agent-session";
+import { convertToLlm } from "@linxiraos/zeta/session/messages";
+import { SessionMaintenance } from "@linxiraos/zeta/session/session-maintenance";
+import { SessionManager } from "@linxiraos/zeta/session/session-manager";
 
 function createPrefixBindingModel(): Model<"anthropic-messages"> {
 	return buildModel({

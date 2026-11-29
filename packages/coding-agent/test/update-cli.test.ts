@@ -3,9 +3,9 @@ import * as nodeFs from "node:fs";
 import * as fs from "node:fs/promises";
 import * as os from "node:os";
 import * as path from "node:path";
-import type { BuildAnswer, BuildPatch, Fetch } from "@linxiraos/pi-coding-agent/cli/build-service";
-import * as pluginCli from "@linxiraos/pi-coding-agent/cli/plugin-cli";
-import * as updateCli from "@linxiraos/pi-coding-agent/cli/update-cli";
+import type { BuildAnswer, BuildPatch, Fetch } from "@linxiraos/zeta/cli/build-service";
+import * as pluginCli from "@linxiraos/zeta/cli/plugin-cli";
+import * as updateCli from "@linxiraos/zeta/cli/update-cli";
 import {
 	type BinaryPatchApplier,
 	buildBunInstallArgs,
@@ -35,8 +35,8 @@ import {
 	updateViaManager,
 	updateViaShimTakeover,
 	verifyInstalledVersion,
-} from "@linxiraos/pi-coding-agent/cli/update-cli";
-import Update from "@linxiraos/pi-coding-agent/commands/update";
+} from "@linxiraos/zeta/cli/update-cli";
+import Update from "@linxiraos/zeta/commands/update";
 import { $which, removeSyncWithRetries, removeWithRetries } from "@linxiraos/pi-utils";
 import type { CliConfig } from "@linxiraos/pi-utils/cli";
 
@@ -641,7 +641,7 @@ describe("update-cli package manager commands", () => {
 
 		expect(args.slice(0, 2)).toEqual(["install", "-g"]);
 		expect(args).toContain("--registry=https://registry.npmjs.org/");
-		expect(args).toContain("@linxiraos/pi-coding-agent@16.3.15");
+		expect(args).toContain("@linxiraos/zeta@16.3.15");
 		expect(args).toContain("@linxiraos/pi-natives@16.3.15");
 		expect(args).toContain("@linxiraos/pi-natives-win32-x64@16.3.15");
 	});
@@ -652,11 +652,11 @@ describe("update-cli package manager commands", () => {
 		const legacy = buildBunInstallArgs(
 			"16.3.15",
 			"linux-x64",
-			{ pkg: "@linxiraos/pi-coding-agent", natives: "@linxiraos/pi-natives" },
+			{ pkg: "@linxiraos/zeta", natives: "@linxiraos/pi-natives" },
 			{ supportsReleaseAgeOverride: false },
 		);
 		expect(legacy).not.toContain("--minimum-release-age=0");
-		expect(legacy).toContain("@linxiraos/pi-coding-agent@16.3.15");
+		expect(legacy).toContain("@linxiraos/zeta@16.3.15");
 	});
 
 	it("overrides ambient npm release-age settings with the same key, never with before", () => {
@@ -793,20 +793,17 @@ describe("update-cli npm rename contract", () => {
 	it("removes the old agent package and its natives companions when both names moved", () => {
 		const packages = { pkg: "@new/omp", natives: "@new/natives" };
 		expect(buildRenameCleanupPackages(packages, "darwin-arm64")).toEqual([
-			"@linxiraos/pi-coding-agent",
+			"@linxiraos/zeta",
 			"@linxiraos/pi-natives",
 			"@linxiraos/pi-natives-darwin-arm64",
 		]);
-		expect(buildRenameCleanupPackages(packages, "linux-arm")).toEqual([
-			"@linxiraos/pi-coding-agent",
-			"@linxiraos/pi-natives",
-		]);
+		expect(buildRenameCleanupPackages(packages, "linux-arm")).toEqual(["@linxiraos/zeta", "@linxiraos/pi-natives"]);
 	});
 
 	it("keeps the natives packages on an agent-only rename so cleanup cannot strip the addon the new install pinned", () => {
 		const packages = { pkg: "@new/omp", natives: "@linxiraos/pi-natives" };
-		expect(buildRenameCleanupPackages(packages, "darwin-arm64")).toEqual(["@linxiraos/pi-coding-agent"]);
-		expect(buildRenameCleanupPackages(packages, "linux-arm")).toEqual(["@linxiraos/pi-coding-agent"]);
+		expect(buildRenameCleanupPackages(packages, "darwin-arm64")).toEqual(["@linxiraos/zeta"]);
+		expect(buildRenameCleanupPackages(packages, "linux-arm")).toEqual(["@linxiraos/zeta"]);
 	});
 });
 
@@ -925,7 +922,7 @@ describe("update-cli bun install command", () => {
 			"--no-cache",
 			"--minimum-release-age=0",
 			"--registry=https://registry.npmjs.org/",
-			"@linxiraos/pi-coding-agent@15.7.6",
+			"@linxiraos/zeta@15.7.6",
 		]);
 	});
 
@@ -1754,7 +1751,7 @@ describe("update-cli manager update recovery", () => {
 	const release: ReleaseInfo = {
 		tag: "v18.0.1",
 		version: "18.0.1",
-		packages: { pkg: "@linxiraos/pi-coding-agent", natives: "@linxiraos/pi-natives" },
+		packages: { pkg: "@linxiraos/zeta", natives: "@linxiraos/pi-natives" },
 		registry: "https://registry.npmjs.org/",
 	};
 	const launcherPath = "C:/Users/test/AppData/Roaming/npm/omp.cmd";

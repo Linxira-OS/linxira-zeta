@@ -27,7 +27,7 @@ import {
 	streamSimpleOpenAIResponses,
 	toToolDeclaration,
 	withoutInitialSystemMessage,
-} from "@linxiraos/pi-coding-agent/extensibility/legacy-pi-ai-shim";
+} from "@linxiraos/zeta/extensibility/legacy-pi-ai-shim";
 
 // Issue #6859: pi extensions import runtime helpers from the `@earendil-works/pi-ai`
 // (aliased to `@linxiraos/pi-ai`) package root that omp's barrel no longer forwards.

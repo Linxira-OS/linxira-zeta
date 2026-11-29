@@ -275,7 +275,7 @@ export interface InstalledPlugin {
 	/** Whether the plugin is enabled */
 	enabled: boolean;
 	/** Host-managed storage roots for this plugin (spec §4.3). */
-	storage: PluginStorage;
+	storage?: PluginStorage;
 }
 
 // =============================================================================

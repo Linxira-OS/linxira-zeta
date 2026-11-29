@@ -1,16 +1,9 @@
 import { describe, expect, it, spyOn } from "bun:test";
 import * as path from "node:path";
-import { BlobStore } from "@linxiraos/pi-coding-agent/session/blob-store";
-import type {
-	CompactionEntry,
-	FileEntry,
-	SessionMessageEntry,
-} from "@linxiraos/pi-coding-agent/session/session-entries";
-import { formatSessionHistoryMarkdown } from "@linxiraos/pi-coding-agent/session/session-history-format";
-import {
-	loadSessionMessagesReadOnly,
-	resolveBlobRefsInEntries,
-} from "@linxiraos/pi-coding-agent/session/session-loader";
+import { BlobStore } from "@linxiraos/zeta/session/blob-store";
+import type { CompactionEntry, FileEntry, SessionMessageEntry } from "@linxiraos/zeta/session/session-entries";
+import { formatSessionHistoryMarkdown } from "@linxiraos/zeta/session/session-history-format";
+import { loadSessionMessagesReadOnly, resolveBlobRefsInEntries } from "@linxiraos/zeta/session/session-loader";
 import { TempDir } from "@linxiraos/pi-utils";
 import * as snapcompact from "@linxiraos/zeta-compact";
 

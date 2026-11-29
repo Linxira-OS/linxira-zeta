@@ -5,7 +5,7 @@ import {
 	planClaudeResetRedemptions,
 	type ClaudeResetPlanInput,
 	type ClaudeResetSkipReason,
-} from "@linxiraos/pi-coding-agent/session/claude-auto-reset";
+} from "@linxiraos/zeta/session/claude-auto-reset";
 
 const NOW = 1_700_000_040_000;
 const HOUR = 3_600_000;

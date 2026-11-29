@@ -3,16 +3,16 @@ import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
 import type { ImageContent } from "@linxiraos/pi-ai";
-import { RpcClient } from "@linxiraos/pi-coding-agent/modes/rpc/rpc-client";
+import { RpcClient } from "@linxiraos/zeta/modes/rpc/rpc-client";
 import {
 	handleRpcSessionChange,
 	type RpcSessionChangeCommand,
 	type RpcSessionChangeResult,
 	type RpcSessionChangeSession,
-} from "@linxiraos/pi-coding-agent/modes/rpc/rpc-mode";
-import { RpcSubagentRegistry, readRpcSubagentTranscript } from "@linxiraos/pi-coding-agent/modes/rpc/rpc-subagents";
-import type { RpcSubagentFrame } from "@linxiraos/pi-coding-agent/modes/rpc/rpc-types";
-import { type AgentProgress } from "@linxiraos/pi-coding-agent/task/task-details";
+} from "@linxiraos/zeta/modes/rpc/rpc-mode";
+import { RpcSubagentRegistry, readRpcSubagentTranscript } from "@linxiraos/zeta/modes/rpc/rpc-subagents";
+import type { RpcSubagentFrame } from "@linxiraos/zeta/modes/rpc/rpc-types";
+import { type AgentProgress } from "@linxiraos/zeta/task/task-details";
 import {
 	type SubagentEventPayload,
 	type SubagentLifecyclePayload,
@@ -20,8 +20,8 @@ import {
 	TASK_SUBAGENT_EVENT_CHANNEL,
 	TASK_SUBAGENT_LIFECYCLE_CHANNEL,
 	TASK_SUBAGENT_PROGRESS_CHANNEL,
-} from "@linxiraos/pi-coding-agent/task";
-import { EventBus } from "@linxiraos/pi-coding-agent/utils/event-bus";
+} from "@linxiraos/zeta/task";
+import { EventBus } from "@linxiraos/zeta/utils/event-bus";
 import { removeSyncWithRetries } from "@linxiraos/pi-utils";
 
 const tempPaths: string[] = [];

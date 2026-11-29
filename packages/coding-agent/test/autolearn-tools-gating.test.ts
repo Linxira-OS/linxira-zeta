@@ -3,18 +3,14 @@ import * as fs from "node:fs/promises";
 import * as os from "node:os";
 import * as path from "node:path";
 import { type } from "@linxiraos/zeta-schema";
-import { getManagedSkillsDir } from "@linxiraos/pi-coding-agent/autolearn/managed-skills";
-import { Settings } from "@linxiraos/pi-coding-agent/config/settings";
-import {
-	resetActiveSkillsForTests,
-	type Skill,
-	setActiveSkills,
-} from "@linxiraos/pi-coding-agent/extensibility/skills";
-import type { HindsightSessionState } from "@linxiraos/pi-coding-agent/hindsight/state";
-import type { MnemopiSessionState } from "@linxiraos/pi-coding-agent/mnemopi/state";
-import { createTools, type ToolSession } from "@linxiraos/pi-coding-agent/tools";
-import { LearnTool } from "@linxiraos/pi-coding-agent/tools/learn";
-import { ManageSkillTool } from "@linxiraos/pi-coding-agent/tools/manage-skill";
+import { getManagedSkillsDir } from "@linxiraos/zeta/autolearn/managed-skills";
+import { Settings } from "@linxiraos/zeta/config/settings";
+import { resetActiveSkillsForTests, type Skill, setActiveSkills } from "@linxiraos/zeta/extensibility/skills";
+import type { HindsightSessionState } from "@linxiraos/zeta/hindsight/state";
+import type { MnemopiSessionState } from "@linxiraos/zeta/mnemopi/state";
+import { createTools, type ToolSession } from "@linxiraos/zeta/tools";
+import { LearnTool } from "@linxiraos/zeta/tools/learn";
+import { ManageSkillTool } from "@linxiraos/zeta/tools/manage-skill";
 import { removeWithRetries } from "@linxiraos/pi-utils";
 import { getAgentDir, setAgentDir } from "@linxiraos/pi-utils/dirs";
 

@@ -9,12 +9,12 @@ import type {
 	CreateBankOptions,
 	RetainOptions,
 	RetainResponse,
-} from "@linxiraos/pi-coding-agent/hindsight/client";
-import { HindsightApi } from "@linxiraos/pi-coding-agent/hindsight/client";
-import type { HindsightConfig } from "@linxiraos/pi-coding-agent/hindsight/config";
-import { HindsightSessionState } from "@linxiraos/pi-coding-agent/hindsight/state";
-import type { AgentSession } from "@linxiraos/pi-coding-agent/session/agent-session";
-import type { AgentSessionEvent } from "@linxiraos/pi-coding-agent/session/agent-session-events";
+} from "@linxiraos/zeta/hindsight/client";
+import { HindsightApi } from "@linxiraos/zeta/hindsight/client";
+import type { HindsightConfig } from "@linxiraos/zeta/hindsight/config";
+import { HindsightSessionState } from "@linxiraos/zeta/hindsight/state";
+import type { AgentSession } from "@linxiraos/zeta/session/agent-session";
+import type { AgentSessionEvent } from "@linxiraos/zeta/session/agent-session-events";
 
 const makeConfig = (overrides: Partial<HindsightConfig> = {}): HindsightConfig => ({
 	hindsightApiUrl: "http://localhost:8888",

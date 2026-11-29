@@ -1,5 +1,5 @@
 import { describe, expect, it } from "bun:test";
-import { readLimitedText } from "@linxiraos/pi-coding-agent/web/search/providers/utils";
+import { readLimitedText } from "@linxiraos/zeta/web/search/providers/utils";
 
 describe("readLimitedText", () => {
 	it("decodes a body in the charset its Content-Type declares", async () => {

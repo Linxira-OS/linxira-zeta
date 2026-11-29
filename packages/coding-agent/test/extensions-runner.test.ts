@@ -17,19 +17,19 @@ import {
 	kStreamingBlockIndex,
 } from "@linxiraos/pi-ai/utils/block-symbols";
 import { getBundledModel } from "@linxiraos/pi-catalog/models";
-import { convertToLlm, wrapSteeringForModel } from "@linxiraos/pi-coding-agent/session/messages";
-import { ModelRegistry } from "@linxiraos/pi-coding-agent/config/model-registry";
-import { Settings } from "@linxiraos/pi-coding-agent/config/settings";
-import { disposeVmContextsByOwner } from "@linxiraos/pi-coding-agent/eval/js/context-manager";
-import { disposeKernelSessionsByOwner } from "@linxiraos/pi-coding-agent/eval/py/executor";
-import { ExtensionRuntime, loadExtensions } from "@linxiraos/pi-coding-agent/extensibility/extensions/loader";
+import { convertToLlm, wrapSteeringForModel } from "@linxiraos/zeta/session/messages";
+import { ModelRegistry } from "@linxiraos/zeta/config/model-registry";
+import { Settings } from "@linxiraos/zeta/config/settings";
+import { disposeVmContextsByOwner } from "@linxiraos/zeta/eval/js/context-manager";
+import { disposeKernelSessionsByOwner } from "@linxiraos/zeta/eval/py/executor";
+import { ExtensionRuntime, loadExtensions } from "@linxiraos/zeta/extensibility/extensions/loader";
 import {
 	EXTENSION_HANDLER_TIMEOUT_MS,
 	ExtensionRunner,
 	SESSION_SHUTDOWN_HANDLER_TIMEOUT_MS,
 	testSetExtensionHandlerTimeoutMs,
 	testSetSessionShutdownHandlerTimeoutMs,
-} from "@linxiraos/pi-coding-agent/extensibility/extensions/runner";
+} from "@linxiraos/zeta/extensibility/extensions/runner";
 import type {
 	Extension,
 	ExtensionError,
@@ -37,13 +37,13 @@ import type {
 	ExtensionUIDialogOptions,
 	InputEvent,
 	InputEventResult,
-} from "@linxiraos/pi-coding-agent/extensibility/extensions/types";
-import { ExtensionToolWrapper } from "@linxiraos/pi-coding-agent/extensibility/extensions/wrapper";
-import { AuthStorage } from "@linxiraos/pi-coding-agent/session/auth-storage";
-import { SessionManager } from "@linxiraos/pi-coding-agent/session/session-manager";
-import { createEvalCustomTools, describeEvalTools } from "@linxiraos/pi-coding-agent/task/eval-tools";
-import type { ToolSession } from "@linxiraos/pi-coding-agent/tools";
-import { EvalTool } from "@linxiraos/pi-coding-agent/tools/eval";
+} from "@linxiraos/zeta/extensibility/extensions/types";
+import { ExtensionToolWrapper } from "@linxiraos/zeta/extensibility/extensions/wrapper";
+import { AuthStorage } from "@linxiraos/zeta/session/auth-storage";
+import { SessionManager } from "@linxiraos/zeta/session/session-manager";
+import { createEvalCustomTools, describeEvalTools } from "@linxiraos/zeta/task/eval-tools";
+import type { ToolSession } from "@linxiraos/zeta/tools";
+import { EvalTool } from "@linxiraos/zeta/tools/eval";
 import { getProjectAgentDir, logger, TempDir } from "@linxiraos/pi-utils";
 import { createAssistantMessage } from "./helpers/agent-session-setup";
 

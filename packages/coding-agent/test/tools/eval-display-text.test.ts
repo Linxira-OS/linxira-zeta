@@ -1,12 +1,12 @@
 import { afterEach, describe, expect, it, vi } from "bun:test";
-import { Settings } from "@linxiraos/pi-coding-agent/config/settings";
-import * as evalIndex from "@linxiraos/pi-coding-agent/eval";
-import type { EvalDisplayOutput } from "@linxiraos/pi-coding-agent/eval/types";
-import * as pyKernel from "@linxiraos/pi-coding-agent/eval/py/kernel";
-import type { ToolSession } from "@linxiraos/pi-coding-agent/tools";
-import { EvalTool } from "@linxiraos/pi-coding-agent/tools/eval";
-import { splitEvalOutput } from "@linxiraos/pi-coding-agent/tools/details/eval";
-import { OutputSink } from "@linxiraos/pi-coding-agent/tools/streaming-output";
+import { Settings } from "@linxiraos/zeta/config/settings";
+import * as evalIndex from "@linxiraos/zeta/eval";
+import type { EvalDisplayOutput } from "@linxiraos/zeta/eval/types";
+import * as pyKernel from "@linxiraos/zeta/eval/py/kernel";
+import type { ToolSession } from "@linxiraos/zeta/tools";
+import { EvalTool } from "@linxiraos/zeta/tools/eval";
+import { splitEvalOutput } from "@linxiraos/zeta/tools/details/eval";
+import { OutputSink } from "@linxiraos/zeta/tools/streaming-output";
 
 function makeSession(): ToolSession {
 	return {

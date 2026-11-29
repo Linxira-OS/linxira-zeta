@@ -1,10 +1,10 @@
 import { afterAll, describe, expect, test } from "bun:test";
-import { Settings } from "@linxiraos/pi-coding-agent/config/settings";
-import { disposeAllVmContexts } from "@linxiraos/pi-coding-agent/eval/js/context-manager";
-import { createBrowserPrelude } from "@linxiraos/pi-coding-agent/tools/browser";
-import type { BrowserA11yResult } from "@linxiraos/pi-coding-agent/tools/browser/a11y/audit";
-import { releaseAllTabs } from "@linxiraos/pi-coding-agent/tools/browser/tab-supervisor";
-import type { ToolSession } from "@linxiraos/pi-coding-agent/tools/index";
+import { Settings } from "@linxiraos/zeta/config/settings";
+import { disposeAllVmContexts } from "@linxiraos/zeta/eval/js/context-manager";
+import { createBrowserPrelude } from "@linxiraos/zeta/tools/browser";
+import type { BrowserA11yResult } from "@linxiraos/zeta/tools/browser/a11y/audit";
+import { releaseAllTabs } from "@linxiraos/zeta/tools/browser/tab-supervisor";
+import type { ToolSession } from "@linxiraos/zeta/tools/index";
 import { chromiumAvailable } from "./chromium-probe";
 
 const CHROMIUM_AVAILABLE = await chromiumAvailable();

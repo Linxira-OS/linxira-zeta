@@ -9,8 +9,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "bun:test";
 import * as fs from "node:fs/promises";
 import * as os from "node:os";
 import * as path from "node:path";
-import { Settings } from "@linxiraos/pi-coding-agent/config/settings";
-import { getOrFetchIssue, getOrFetchPr } from "@linxiraos/pi-coding-agent/tools/gh";
+import { Settings } from "@linxiraos/zeta/config/settings";
+import { getOrFetchIssue, getOrFetchPr } from "@linxiraos/zeta/tools/gh";
 import { Database } from "bun:sqlite";
 import {
 	getCached,
@@ -23,9 +23,9 @@ import {
 	resetForTests as resetCacheForTests,
 	resolveGitlabCacheAuthKey,
 	retainCachedGeneration,
-} from "@linxiraos/pi-coding-agent/tools/github-cache";
-import { ToolAbortError, throwIfAborted } from "@linxiraos/pi-coding-agent/tools/tool-errors";
-import { github } from "@linxiraos/pi-coding-agent/utils/github";
+} from "@linxiraos/zeta/tools/github-cache";
+import { ToolAbortError, throwIfAborted } from "@linxiraos/zeta/tools/tool-errors";
+import { github } from "@linxiraos/zeta/utils/github";
 import { removeWithRetries } from "@linxiraos/pi-utils";
 
 const TEST_REPO = "owner/example";

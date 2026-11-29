@@ -10,19 +10,15 @@ import {
 	getCustomApi,
 	type ToolCall,
 } from "@linxiraos/pi-ai";
-import { runCommitAgentSession } from "@linxiraos/pi-coding-agent/commit/agentic/agent";
-import * as commitTools from "@linxiraos/pi-coding-agent/commit/agentic/tools";
-import { ModelRegistry } from "@linxiraos/pi-coding-agent/config/model-registry";
-import { Settings } from "@linxiraos/pi-coding-agent/config/settings";
-import { initializeExtensions } from "@linxiraos/pi-coding-agent/modes/runtime-init";
-import {
-	type CreateAgentSessionOptions,
-	createAgentSession,
-	type ExtensionFactory,
-} from "@linxiraos/pi-coding-agent/sdk";
-import type { AuthStorage } from "@linxiraos/pi-coding-agent/session/auth-storage";
-import type { AgentSession } from "@linxiraos/pi-coding-agent/session/agent-session";
-import { SessionManager } from "@linxiraos/pi-coding-agent/session/session-manager";
+import { runCommitAgentSession } from "@linxiraos/zeta/commit/agentic/agent";
+import * as commitTools from "@linxiraos/zeta/commit/agentic/tools";
+import { ModelRegistry } from "@linxiraos/zeta/config/model-registry";
+import { Settings } from "@linxiraos/zeta/config/settings";
+import { initializeExtensions } from "@linxiraos/zeta/modes/runtime-init";
+import { type CreateAgentSessionOptions, createAgentSession, type ExtensionFactory } from "@linxiraos/zeta/sdk";
+import type { AuthStorage } from "@linxiraos/zeta/session/auth-storage";
+import type { AgentSession } from "@linxiraos/zeta/session/agent-session";
+import { SessionManager } from "@linxiraos/zeta/session/session-manager";
 import { __resetDirsFromEnvForTests, removeSyncWithRetries, setAgentDir, Snowflake } from "@linxiraos/pi-utils";
 
 function restoreEnv(key: string, value: string | undefined): void {
@@ -34,7 +30,7 @@ function restoreEnv(key: string, value: string | undefined): void {
 }
 import { createAssistantMessage, createInMemoryAuthStorage } from "./helpers/agent-session-setup";
 
-import { cfgExtensionHandlersToolCallTimeoutMs } from "@linxiraos/pi-coding-agent/extensibility/settings";
+import { cfgExtensionHandlersToolCallTimeoutMs } from "@linxiraos/zeta/extensibility/settings";
 
 const providerName = "restricted-session-provider";
 const modelId = "restricted-session-model";

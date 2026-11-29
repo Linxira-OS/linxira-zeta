@@ -25,15 +25,15 @@ import { base64ImageSize } from "@linxiraos/pi-agent-core/image-tokens";
 import { buildModel } from "@linxiraos/pi-catalog/build";
 import { getBundledModel } from "@linxiraos/pi-catalog/models";
 import { toModelSpec } from "@linxiraos/pi-catalog/provider-models/bundled-references";
-import { ModelRegistry } from "@linxiraos/pi-coding-agent/config/model-registry";
-import { Settings } from "@linxiraos/pi-coding-agent/config/settings";
-import type { ExtensionRunner } from "@linxiraos/pi-coding-agent/extensibility/extensions";
-import { encodeRpcFrame, MAX_RPC_FRAME_BYTES } from "@linxiraos/pi-coding-agent/modes/rpc/rpc-frame";
-import { computeNonMessageTokens } from "@linxiraos/pi-coding-agent/session/context-usage";
-import { AgentSession, type AgentSessionEvent } from "@linxiraos/pi-coding-agent/session/agent-session";
-import { AuthStorage } from "@linxiraos/pi-coding-agent/session/auth-storage";
-import { SessionManager } from "@linxiraos/pi-coding-agent/session/session-manager";
-import { cfgSnapcompactShape } from "@linxiraos/pi-coding-agent/session/context-settings";
+import { ModelRegistry } from "@linxiraos/zeta/config/model-registry";
+import { Settings } from "@linxiraos/zeta/config/settings";
+import type { ExtensionRunner } from "@linxiraos/zeta/extensibility/extensions";
+import { encodeRpcFrame, MAX_RPC_FRAME_BYTES } from "@linxiraos/zeta/modes/rpc/rpc-frame";
+import { computeNonMessageTokens } from "@linxiraos/zeta/session/context-usage";
+import { AgentSession, type AgentSessionEvent } from "@linxiraos/zeta/session/agent-session";
+import { AuthStorage } from "@linxiraos/zeta/session/auth-storage";
+import { SessionManager } from "@linxiraos/zeta/session/session-manager";
+import { cfgSnapcompactShape } from "@linxiraos/zeta/session/context-settings";
 import * as snapcompact from "@linxiraos/zeta-compact";
 
 describe("AgentSession snapcompact frame-budget sizing", () => {

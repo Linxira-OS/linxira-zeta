@@ -3,8 +3,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "bun:test";
 import { AuthStorage, type FetchImpl, type Model, SqliteAuthCredentialStore } from "@linxiraos/pi-ai";
 import { buildModel } from "@linxiraos/pi-catalog/build";
 import { serializeCloudflareCredential } from "@linxiraos/pi-catalog/wire/cloudflare";
-import { ModelRegistry } from "@linxiraos/pi-coding-agent/config/model-registry";
-import { GeminiProvider, searchGemini } from "@linxiraos/pi-coding-agent/web/search/providers/gemini";
+import { ModelRegistry } from "@linxiraos/zeta/config/model-registry";
+import { GeminiProvider, searchGemini } from "@linxiraos/zeta/web/search/providers/gemini";
 
 const SSE_RESPONSE =
 	'data: {"candidates":[{"content":{"role":"model","parts":[{"text":"Gemini answer"}]}}],"modelVersion":"gemini-2.5-flash"}\n\n';

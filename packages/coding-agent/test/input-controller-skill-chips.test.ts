@@ -4,7 +4,7 @@
  * Unknown skills and another command's text stay literal.
  */
 import { afterAll, beforeAll, describe, expect, it } from "bun:test";
-import { InputController } from "@linxiraos/pi-coding-agent/modes/controllers/input-controller";
+import { InputController } from "@linxiraos/zeta/modes/controllers/input-controller";
 import { currentTheme, setCurrentTheme } from "@linxiraos/pi-tui/theme/runtime";
 import type { Skill } from "../src/extensibility/skills";
 import { initTheme } from "../src/ui/theme/service";

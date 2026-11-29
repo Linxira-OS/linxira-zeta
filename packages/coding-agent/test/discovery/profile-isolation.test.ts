@@ -17,10 +17,10 @@ import { afterEach, beforeEach, describe, expect, test, vi } from "bun:test";
 import * as fs from "node:fs/promises";
 import * as os from "node:os";
 import * as path from "node:path";
-import { clearCache as clearFsCache } from "@linxiraos/pi-coding-agent/capability/fs";
-import { type Skill, skillCapability } from "@linxiraos/pi-coding-agent/capability/skill";
-import { type SlashCommand, slashCommandCapability } from "@linxiraos/pi-coding-agent/capability/slash-command";
-import { loadCapability } from "@linxiraos/pi-coding-agent/discovery";
+import { clearCache as clearFsCache } from "@linxiraos/zeta/capability/fs";
+import { type Skill, skillCapability } from "@linxiraos/zeta/capability/skill";
+import { type SlashCommand, slashCommandCapability } from "@linxiraos/zeta/capability/slash-command";
+import { loadCapability } from "@linxiraos/zeta/discovery";
 import { getConfigRootDir, removeWithRetries, setAgentDir } from "@linxiraos/pi-utils";
 
 const originalAgentDirEnv = process.env.PI_CODING_AGENT_DIR;

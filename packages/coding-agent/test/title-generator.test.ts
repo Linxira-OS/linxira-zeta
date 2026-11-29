@@ -3,10 +3,10 @@ import type { Api, Model } from "@linxiraos/pi-ai";
 import * as ai from "@linxiraos/pi-ai";
 import { buildModel } from "@linxiraos/pi-catalog/build";
 import { type GeneratedProvider, getBundledModel } from "@linxiraos/pi-catalog/models";
-import { formatModelStringWithRouting, resolveModelOverride } from "@linxiraos/pi-coding-agent/config/model-resolver";
-import { Settings } from "@linxiraos/pi-coding-agent/config/settings";
-import { DEFAULT_TITLE_SPINNER_INTERVAL_MS } from "@linxiraos/pi-coding-agent/config/spinner-interval";
-import { tinyTitleClient } from "@linxiraos/pi-coding-agent/tiny/title-client";
+import { formatModelStringWithRouting, resolveModelOverride } from "@linxiraos/zeta/config/model-resolver";
+import { Settings } from "@linxiraos/zeta/config/settings";
+import { DEFAULT_TITLE_SPINNER_INTERVAL_MS } from "@linxiraos/zeta/config/spinner-interval";
+import { tinyTitleClient } from "@linxiraos/zeta/tiny/title-client";
 import {
 	disposeTerminalTitleState,
 	generateSessionTitle,
@@ -18,7 +18,7 @@ import {
 	setTerminalTitleSpinnerStyle,
 	setTerminalTitleState,
 	TERMINAL_TITLE_SPINNER_STYLES,
-} from "@linxiraos/pi-coding-agent/utils/title-generator";
+} from "@linxiraos/zeta/utils/title-generator";
 import { setNativeRenderingForTest as setNativeRendering } from "@linxiraos/pi-tui";
 import { isWsl, logger, setTerminalHeadless } from "@linxiraos/pi-utils";
 import { mockWindowsConsoleTitle, type WindowsConsoleTitleMock } from "./terminal-title-test-utils";

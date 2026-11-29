@@ -13,7 +13,7 @@ import {
 	serializeWatchdogConfig,
 	slugifyAdvisorName,
 } from "../../src/advisor/config";
-import type { WatchdogConfigDoc } from "@linxiraos/pi-coding-agent/advisor/advisor-config-types";
+import type { WatchdogConfigDoc } from "@linxiraos/zeta/advisor/advisor-config-types";
 
 describe("discoverAdvisorConfigs", () => {
 	let tmp: string;

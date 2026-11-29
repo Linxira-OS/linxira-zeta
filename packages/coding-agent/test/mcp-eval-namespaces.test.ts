@@ -4,16 +4,16 @@ import * as path from "node:path";
 import * as vm from "node:vm";
 import { type } from "@linxiraos/zeta-schema";
 import type { AgentTool } from "@linxiraos/pi-agent-core";
-import { type DownloadActivity, onDownloadActivity } from "@linxiraos/pi-coding-agent/downloads/activity";
-import { SkillDescriptionStore } from "@linxiraos/pi-coding-agent/extensibility/skill-descriptions";
-import { resolveLocalUrlToPath } from "@linxiraos/pi-coding-agent/internal-urls/local-protocol";
+import { type DownloadActivity, onDownloadActivity } from "@linxiraos/zeta/downloads/activity";
+import { SkillDescriptionStore } from "@linxiraos/zeta/extensibility/skill-descriptions";
+import { resolveLocalUrlToPath } from "@linxiraos/zeta/internal-urls/local-protocol";
 import {
 	EVAL_MCP_BRIDGE_NAME,
 	groupMCPNamespaces,
 	MCPEvalNamespaceCatalog,
 	mcpNamespaceValue,
-} from "@linxiraos/pi-coding-agent/mcp/eval-namespaces";
-import { createMCPToolName } from "@linxiraos/pi-coding-agent/mcp/tool-bridge";
+} from "@linxiraos/zeta/mcp/eval-namespaces";
+import { createMCPToolName } from "@linxiraos/zeta/mcp/tool-bridge";
 import { removeSyncWithRetries, Snowflake } from "@linxiraos/pi-utils";
 
 function mcpTool(server: string, tool: string, description = `${tool} on ${server}`): AgentTool {

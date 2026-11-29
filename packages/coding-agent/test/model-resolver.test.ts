@@ -5,7 +5,7 @@ import { setRuntimeProviderRule } from "@linxiraos/pi-catalog/compat/cascade";
 import { getBundledModel } from "@linxiraos/pi-catalog/models";
 import { DEFAULT_MODEL_PER_PROVIDER } from "@linxiraos/pi-catalog/provider-models";
 import { logger } from "@linxiraos/pi-utils";
-import { parseModelString } from "@linxiraos/pi-coding-agent/config/model-selector";
+import { parseModelString } from "@linxiraos/zeta/config/model-selector";
 import {
 	expandRoleAlias,
 	extractExplicitThinkingSelector,
@@ -35,14 +35,11 @@ import {
 	scopeAllowList,
 	rolePriorityDefaults,
 	resolveProviderModelReference,
-} from "@linxiraos/pi-coding-agent/config/model-resolver";
-import {
-	DEFAULT_MODEL_ROLE_ALIAS,
-	LEGACY_MODEL_ROLE_ALIAS_PREFIX,
-} from "@linxiraos/pi-coding-agent/config/model-roles";
-import { kNoAuth, ModelRegistry } from "@linxiraos/pi-coding-agent/config/model-registry";
-import { Settings } from "@linxiraos/pi-coding-agent/config/settings";
-import { AuthStorage } from "@linxiraos/pi-coding-agent/session/auth-storage";
+} from "@linxiraos/zeta/config/model-resolver";
+import { DEFAULT_MODEL_ROLE_ALIAS, LEGACY_MODEL_ROLE_ALIAS_PREFIX } from "@linxiraos/zeta/config/model-roles";
+import { kNoAuth, ModelRegistry } from "@linxiraos/zeta/config/model-registry";
+import { Settings } from "@linxiraos/zeta/config/settings";
+import { AuthStorage } from "@linxiraos/zeta/session/auth-storage";
 
 // Mock models for testing
 const mockModels: Model<"anthropic-messages">[] = [

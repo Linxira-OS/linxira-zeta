@@ -4,7 +4,7 @@ import * as os from "node:os";
 import * as path from "node:path";
 import { readImageMetadata, removeSyncWithRetries } from "@linxiraos/pi-utils";
 import { loadImageAttachmentInput, loadImageInput } from "../src/utils/image-loading";
-import { InvalidImageDataError } from "@linxiraos/pi-coding-agent/utils/image-input";
+import { InvalidImageDataError } from "@linxiraos/zeta/utils/image-input";
 
 describe("readImageMetadata", () => {
 	let testDir: string;

@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it, vi } from "bun:test";
 import * as path from "node:path";
-import { disposeAllKernelSessions, executePythonWithKernel } from "@linxiraos/pi-coding-agent/eval/py/executor";
-import { DEFAULT_MAX_BYTES } from "@linxiraos/pi-coding-agent/tools/streaming-output";
+import { disposeAllKernelSessions, executePythonWithKernel } from "@linxiraos/zeta/eval/py/executor";
+import { DEFAULT_MAX_BYTES } from "@linxiraos/zeta/tools/streaming-output";
 import { TempDir } from "@linxiraos/pi-utils";
 import { spillTo } from "../helpers/spill";
 import { FakeKernel } from "./helpers";

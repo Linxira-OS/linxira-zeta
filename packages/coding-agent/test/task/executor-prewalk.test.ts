@@ -9,30 +9,30 @@ import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } 
 import * as path from "node:path";
 import type { Model } from "@linxiraos/pi-ai";
 import { getBundledModel } from "@linxiraos/pi-catalog/models";
-import type { PrewalkRoute } from "@linxiraos/pi-coding-agent/auto-prewalk/classifier";
-import { ModelRegistry } from "@linxiraos/pi-coding-agent/config/model-registry";
-import { Settings } from "@linxiraos/pi-coding-agent/config/settings";
-import type { LoadExtensionsResult } from "@linxiraos/pi-coding-agent/extensibility/extensions/types";
-import { AgentLifecycleManager } from "@linxiraos/pi-coding-agent/registry/agent-lifecycle";
-import { AgentRegistry } from "@linxiraos/pi-coding-agent/registry/agent-registry";
-import type { CreateAgentSessionResult } from "@linxiraos/pi-coding-agent/sdk";
-import * as sdkModule from "@linxiraos/pi-coding-agent/sdk";
-import type { AgentSession, AgentSessionEvent, PromptOptions } from "@linxiraos/pi-coding-agent/session/agent-session";
-import type { AuthStorage } from "@linxiraos/pi-coding-agent/session/auth-storage";
-import { TaskTool } from "@linxiraos/pi-coding-agent/task";
-import * as discoveryModule from "@linxiraos/pi-coding-agent/task/discovery";
-import * as executorModule from "@linxiraos/pi-coding-agent/task/executor";
-import { runSubprocess } from "@linxiraos/pi-coding-agent/task/executor";
-import type { AgentDefinition } from "@linxiraos/pi-coding-agent/task/types";
-import type { SingleResult } from "@linxiraos/pi-coding-agent/task/task-details";
-import type { ToolSession } from "@linxiraos/pi-coding-agent/tools";
-import { EventBus } from "@linxiraos/pi-coding-agent/utils/event-bus";
+import type { PrewalkRoute } from "@linxiraos/zeta/auto-prewalk/classifier";
+import { ModelRegistry } from "@linxiraos/zeta/config/model-registry";
+import { Settings } from "@linxiraos/zeta/config/settings";
+import type { LoadExtensionsResult } from "@linxiraos/zeta/extensibility/extensions/types";
+import { AgentLifecycleManager } from "@linxiraos/zeta/registry/agent-lifecycle";
+import { AgentRegistry } from "@linxiraos/zeta/registry/agent-registry";
+import type { CreateAgentSessionResult } from "@linxiraos/zeta/sdk";
+import * as sdkModule from "@linxiraos/zeta/sdk";
+import type { AgentSession, AgentSessionEvent, PromptOptions } from "@linxiraos/zeta/session/agent-session";
+import type { AuthStorage } from "@linxiraos/zeta/session/auth-storage";
+import { TaskTool } from "@linxiraos/zeta/task";
+import * as discoveryModule from "@linxiraos/zeta/task/discovery";
+import * as executorModule from "@linxiraos/zeta/task/executor";
+import { runSubprocess } from "@linxiraos/zeta/task/executor";
+import type { AgentDefinition } from "@linxiraos/zeta/task/types";
+import type { SingleResult } from "@linxiraos/zeta/task/task-details";
+import type { ToolSession } from "@linxiraos/zeta/tools";
+import { EventBus } from "@linxiraos/zeta/utils/event-bus";
 import { TempDir } from "@linxiraos/pi-utils";
 import { createInMemoryAuthStorage } from "../helpers/agent-session-setup";
 import { asGlobalFetch } from "../helpers/fetch-mock";
 import { createSessionDefaults } from "../helpers/session-defaults";
 
-import { cfgTaskAgentPrewalk, cfgTaskPrewalk } from "@linxiraos/pi-coding-agent/task/settings";
+import { cfgTaskAgentPrewalk, cfgTaskPrewalk } from "@linxiraos/zeta/task/settings";
 
 function yieldEmittingSession(
 	initialTools: string[] = ["read", "yield"],

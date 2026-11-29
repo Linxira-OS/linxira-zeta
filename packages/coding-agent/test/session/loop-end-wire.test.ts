@@ -4,8 +4,8 @@
  * External clients parse these exact fields.
  */
 import { describe, expect, it } from "bun:test";
-import type { AgentSessionEvent } from "@linxiraos/pi-coding-agent/session/agent-session";
-import { fromWireEvent, toWireEvent } from "@linxiraos/pi-coding-agent/session/loop-end-wire";
+import type { AgentSessionEvent } from "@linxiraos/zeta/session/agent-session";
+import { fromWireEvent, toWireEvent } from "@linxiraos/zeta/session/loop-end-wire";
 
 describe("loop-end wire codec", () => {
 	it("encodes a pause as a non-terminal agent_end and the run's end as a terminal one", () => {

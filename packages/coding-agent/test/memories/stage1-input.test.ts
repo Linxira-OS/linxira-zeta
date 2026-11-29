@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, it } from "bun:test";
 import * as fs from "node:fs/promises";
 import * as os from "node:os";
 import * as path from "node:path";
-import { buildStage1RolloutItems } from "@linxiraos/pi-coding-agent/memories";
+import { buildStage1RolloutItems } from "@linxiraos/zeta/memories";
 import { parseJsonlLenient } from "@linxiraos/pi-utils";
 
 /** Reference: the whole-file read + stringify + head/tail truncation the streaming builder replaces. */

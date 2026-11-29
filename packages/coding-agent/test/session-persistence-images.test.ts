@@ -3,17 +3,10 @@ import * as fs from "node:fs";
 import * as path from "node:path";
 import type { AgentMessage } from "@linxiraos/pi-agent-core";
 import type { ImageContent, TextContent } from "@linxiraos/pi-ai";
-import { BlobStore, isBlobRef, lazyImageDataSync, parseBlobRef } from "@linxiraos/pi-coding-agent/session/blob-store";
-import type {
-	CompactionEntry,
-	FileEntry,
-	SessionMessageEntry,
-} from "@linxiraos/pi-coding-agent/session/session-entries";
-import { resolveBlobRefsInEntries } from "@linxiraos/pi-coding-agent/session/session-loader";
-import {
-	forgetExternalizedImages,
-	prepareEntryForPersistence,
-} from "@linxiraos/pi-coding-agent/session/session-persistence";
+import { BlobStore, isBlobRef, lazyImageDataSync, parseBlobRef } from "@linxiraos/zeta/session/blob-store";
+import type { CompactionEntry, FileEntry, SessionMessageEntry } from "@linxiraos/zeta/session/session-entries";
+import { resolveBlobRefsInEntries } from "@linxiraos/zeta/session/session-loader";
+import { forgetExternalizedImages, prepareEntryForPersistence } from "@linxiraos/zeta/session/session-persistence";
 import { TempDir } from "@linxiraos/pi-utils";
 import type { Archive } from "@linxiraos/zeta-compact";
 import * as snapcompact from "@linxiraos/zeta-compact";

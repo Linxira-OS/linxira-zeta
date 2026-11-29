@@ -2,18 +2,18 @@ import { afterEach, beforeEach, describe, expect, it, spyOn } from "bun:test";
 import * as fs from "node:fs/promises";
 import * as os from "node:os";
 import * as path from "node:path";
-import { Settings } from "@linxiraos/pi-coding-agent/config/settings";
+import { Settings } from "@linxiraos/zeta/config/settings";
 import {
 	buildMemoryToolDeveloperInstructions,
 	getMemoryRoot,
 	refreshMemoryToolDeveloperInstructionsCacheAfterStartup,
 	saveLearnedLesson,
-} from "@linxiraos/pi-coding-agent/memories";
-import { localBackend } from "@linxiraos/pi-coding-agent/memory-backend/local-backend";
-import type { AgentSession } from "@linxiraos/pi-coding-agent/session/agent-session";
-import type { ToolSession } from "@linxiraos/pi-coding-agent/tools";
-import { LearnTool } from "@linxiraos/pi-coding-agent/tools/learn";
-import { getManagedSkillsDir, readManagedSkillProvenance } from "@linxiraos/pi-coding-agent/autolearn/managed-skills";
+} from "@linxiraos/zeta/memories";
+import { localBackend } from "@linxiraos/zeta/memory-backend/local-backend";
+import type { AgentSession } from "@linxiraos/zeta/session/agent-session";
+import type { ToolSession } from "@linxiraos/zeta/tools";
+import { LearnTool } from "@linxiraos/zeta/tools/learn";
+import { getManagedSkillsDir, readManagedSkillProvenance } from "@linxiraos/zeta/autolearn/managed-skills";
 import { parseFrontmatter, removeWithRetries } from "@linxiraos/pi-utils";
 import { getAgentDir, setAgentDir } from "@linxiraos/pi-utils/dirs";
 

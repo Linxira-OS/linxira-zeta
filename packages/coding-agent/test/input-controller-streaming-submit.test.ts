@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from "bun:test";
 import type { ImageContent } from "@linxiraos/pi-ai";
-import { InputController } from "@linxiraos/pi-coding-agent/modes/controllers/input-controller";
-import type { InteractiveModeContext } from "@linxiraos/pi-coding-agent/modes/types";
+import { InputController } from "@linxiraos/zeta/modes/controllers/input-controller";
+import type { InteractiveModeContext } from "@linxiraos/zeta/modes/types";
 import { draftComposer } from "./helpers/input-harness";
 
 function createContext(options?: {

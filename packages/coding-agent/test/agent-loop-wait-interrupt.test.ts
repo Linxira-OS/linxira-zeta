@@ -5,17 +5,17 @@ import { SpeculativeOperationCoordinator } from "@linxiraos/pi-agent-core/specul
 import type { AgentEvent, AgentLoopConfig, AgentMessage, AsideMessage } from "@linxiraos/pi-agent-core/types";
 import type { Message, UserMessage } from "@linxiraos/pi-ai";
 import { createMockModel } from "@linxiraos/pi-ai/providers/mock";
-import { AsyncJobManager } from "@linxiraos/pi-coding-agent/async/job-manager";
-import { Settings } from "@linxiraos/pi-coding-agent/config/settings";
-import * as daemonClient from "@linxiraos/pi-coding-agent/daemon/client";
-import type { DaemonClient } from "@linxiraos/pi-coding-agent/daemon/protocol";
-import { applyToolProxy } from "@linxiraos/pi-coding-agent/extensibility/tool-proxy";
-import { IrcBus } from "@linxiraos/pi-coding-agent/irc/bus";
-import { AgentRegistry } from "@linxiraos/pi-coding-agent/registry/agent-registry";
-import type { AgentSession } from "@linxiraos/pi-coding-agent/session/agent-session";
-import type { ToolSession } from "@linxiraos/pi-coding-agent/tools";
-import { WaitTool } from "@linxiraos/pi-coding-agent/tools/wait";
-import type { IrcMessage } from "@linxiraos/pi-coding-agent/irc/irc-types";
+import { AsyncJobManager } from "@linxiraos/zeta/async/job-manager";
+import { Settings } from "@linxiraos/zeta/config/settings";
+import * as daemonClient from "@linxiraos/zeta/daemon/client";
+import type { DaemonClient } from "@linxiraos/zeta/daemon/protocol";
+import { applyToolProxy } from "@linxiraos/zeta/extensibility/tool-proxy";
+import { IrcBus } from "@linxiraos/zeta/irc/bus";
+import { AgentRegistry } from "@linxiraos/zeta/registry/agent-registry";
+import type { AgentSession } from "@linxiraos/zeta/session/agent-session";
+import type { ToolSession } from "@linxiraos/zeta/tools";
+import { WaitTool } from "@linxiraos/zeta/tools/wait";
+import type { IrcMessage } from "@linxiraos/zeta/irc/irc-types";
 
 const sources = ["background", "peer", "parent"] as const;
 type Source = (typeof sources)[number];

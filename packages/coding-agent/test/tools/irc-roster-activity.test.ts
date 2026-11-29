@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, mock, spyOn } from "bun:test";
-import { IrcBus } from "@linxiraos/pi-coding-agent/irc/bus";
-import { AgentLifecycleManager } from "@linxiraos/pi-coding-agent/registry/agent-lifecycle";
-import { AgentRegistry, type AgentRegistryApi } from "@linxiraos/pi-coding-agent/registry/agent-registry";
+import { IrcBus } from "@linxiraos/zeta/irc/bus";
+import { AgentLifecycleManager } from "@linxiraos/zeta/registry/agent-lifecycle";
+import { AgentRegistry, type AgentRegistryApi } from "@linxiraos/zeta/registry/agent-registry";
 
 describe("IRC roster activity", () => {
 	let registry: AgentRegistryApi;

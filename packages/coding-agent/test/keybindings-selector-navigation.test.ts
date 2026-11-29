@@ -1,11 +1,11 @@
 import { afterEach, beforeAll, describe, expect, it, vi } from "bun:test";
 import type { AgentMessage } from "@linxiraos/pi-agent-core";
-import { KeybindingsManager, setKeybindings } from "@linxiraos/pi-coding-agent/config/keybindings/keybindings";
-import { resetSettingsForTest, Settings } from "@linxiraos/pi-coding-agent/config/settings";
-import type { Extension } from "@linxiraos/pi-coding-agent/extensibility/inventory/types";
-import { HistoryStorage } from "@linxiraos/pi-coding-agent/session/history-storage";
-import type { SessionMessageEntry, SessionTreeNode } from "@linxiraos/pi-coding-agent/session/session-entries";
-import type { SessionInfo } from "@linxiraos/pi-coding-agent/session/session-listing";
+import { KeybindingsManager, setKeybindings } from "@linxiraos/zeta/config/keybindings/keybindings";
+import { resetSettingsForTest, Settings } from "@linxiraos/zeta/config/settings";
+import type { Extension } from "@linxiraos/zeta/extensibility/inventory/types";
+import { HistoryStorage } from "@linxiraos/zeta/session/history-storage";
+import type { SessionMessageEntry, SessionTreeNode } from "@linxiraos/zeta/session/session-entries";
+import type { SessionInfo } from "@linxiraos/zeta/session/session-listing";
 import { TempDir } from "@linxiraos/pi-utils";
 import { ExtensionListModel } from "../src/ui/overlays/panels/extension-list-model";
 import { HistorySearch } from "../src/ui/overlays/pickers/history-search";

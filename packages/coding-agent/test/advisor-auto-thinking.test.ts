@@ -3,12 +3,12 @@ import { Agent, ThinkingLevel } from "@linxiraos/pi-agent-core";
 import { Effort, type Model } from "@linxiraos/pi-ai";
 import { createMockModel } from "@linxiraos/pi-ai/providers/mock";
 import { getBundledModel } from "@linxiraos/pi-catalog/models";
-import { ModelRegistry } from "@linxiraos/pi-coding-agent/config/model-registry";
-import { Settings } from "@linxiraos/pi-coding-agent/config/settings";
-import { AgentSession } from "@linxiraos/pi-coding-agent/session/agent-session";
-import type { AuthStorage } from "@linxiraos/pi-coding-agent/session/auth-storage";
-import { SessionManager } from "@linxiraos/pi-coding-agent/session/session-manager";
-import { AUTO_THINKING, toReasoningEffort } from "@linxiraos/pi-coding-agent/thinking/levels";
+import { ModelRegistry } from "@linxiraos/zeta/config/model-registry";
+import { Settings } from "@linxiraos/zeta/config/settings";
+import { AgentSession } from "@linxiraos/zeta/session/agent-session";
+import type { AuthStorage } from "@linxiraos/zeta/session/auth-storage";
+import { SessionManager } from "@linxiraos/zeta/session/session-manager";
+import { AUTO_THINKING, toReasoningEffort } from "@linxiraos/zeta/thinking/levels";
 import { createInMemoryAuthStorage } from "./helpers/agent-session-setup";
 
 // `auto` is a session-level selector: the per-turn difficulty classifier runs

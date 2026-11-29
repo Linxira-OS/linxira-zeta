@@ -1,8 +1,8 @@
 import { describe, expect, it, vi } from "bun:test";
 import * as path from "node:path";
 import { isRecord, readJsonl, TempDir } from "@linxiraos/pi-utils";
-import type { ExtensionAskDialogQuestion } from "@linxiraos/pi-coding-agent/extensibility/extensions";
-import { MAX_RPC_FRAME_BYTES } from "@linxiraos/pi-coding-agent/modes/rpc/rpc-frame";
+import type { ExtensionAskDialogQuestion } from "@linxiraos/zeta/extensibility/extensions";
+import { MAX_RPC_FRAME_BYTES } from "@linxiraos/zeta/modes/rpc/rpc-frame";
 import {
 	type PendingExtensionRequest,
 	type RpcExtensionUIResponse,
@@ -11,7 +11,7 @@ import {
 	requestRpcFormDialog,
 	requestRpcInput,
 	requestRpcSelect,
-} from "@linxiraos/pi-coding-agent/modes/rpc/rpc-mode";
+} from "@linxiraos/zeta/modes/rpc/rpc-mode";
 
 function requireRequest(frame: object | undefined): { id: string } {
 	if (!frame || !("id" in frame)) {

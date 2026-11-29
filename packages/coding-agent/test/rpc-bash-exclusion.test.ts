@@ -2,8 +2,8 @@ import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import * as fs from "node:fs/promises";
 import * as os from "node:os";
 import * as path from "node:path";
-import { RpcClient } from "@linxiraos/pi-coding-agent/modes/rpc/rpc-client";
-import { convertToLlm } from "@linxiraos/pi-coding-agent/session/messages";
+import { RpcClient } from "@linxiraos/zeta/modes/rpc/rpc-client";
+import { convertToLlm } from "@linxiraos/zeta/session/messages";
 import { removeWithRetries } from "@linxiraos/pi-utils";
 
 describe("RPC bash context exclusion", () => {

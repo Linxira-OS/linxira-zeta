@@ -1,5 +1,5 @@
 import { afterAll, beforeAll, describe, expect, it } from "bun:test";
-import { resetSettingsForTest, Settings } from "@linxiraos/pi-coding-agent/config/settings";
+import { resetSettingsForTest, Settings } from "@linxiraos/zeta/config/settings";
 import { createRoot, resolveChildren } from "@linxiraos/pi-tui";
 import { anchoredRows, RESERVED_ROW, reservedRows } from "@linxiraos/pi-tui/driver/images/anchor";
 import { textSized } from "@linxiraos/pi-tui/text/osc";

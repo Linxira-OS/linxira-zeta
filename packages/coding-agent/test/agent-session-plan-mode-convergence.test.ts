@@ -24,16 +24,16 @@ import {
 } from "@linxiraos/pi-agent-core";
 import { createMockModel, type MockCall, type MockModel, type MockResponse } from "@linxiraos/pi-ai/providers/mock";
 import { getBundledModel } from "@linxiraos/pi-catalog/models";
-import { ModelRegistry } from "@linxiraos/pi-coding-agent/config/model-registry";
-import { Settings } from "@linxiraos/pi-coding-agent/config/settings";
-import type { CustomTool } from "@linxiraos/pi-coding-agent/extensibility/custom-tools/types";
-import { resolveLocalUrlToPath } from "@linxiraos/pi-coding-agent/internal-urls";
-import { type IrcMessage } from "@linxiraos/pi-coding-agent/irc/irc-types";
-import { AgentSession } from "@linxiraos/pi-coding-agent/session/agent-session";
-import { AuthStorage } from "@linxiraos/pi-coding-agent/session/auth-storage";
-import { convertToLlm, PLAN_MODE_CONTEXT_MESSAGE_TYPE } from "@linxiraos/pi-coding-agent/session/messages";
-import { SessionManager } from "@linxiraos/pi-coding-agent/session/session-manager";
-import type { ToolCommandState } from "@linxiraos/pi-coding-agent/tools/tool-commands";
+import { ModelRegistry } from "@linxiraos/zeta/config/model-registry";
+import { Settings } from "@linxiraos/zeta/config/settings";
+import type { CustomTool } from "@linxiraos/zeta/extensibility/custom-tools/types";
+import { resolveLocalUrlToPath } from "@linxiraos/zeta/internal-urls";
+import { type IrcMessage } from "@linxiraos/zeta/irc/irc-types";
+import { AgentSession } from "@linxiraos/zeta/session/agent-session";
+import { AuthStorage } from "@linxiraos/zeta/session/auth-storage";
+import { convertToLlm, PLAN_MODE_CONTEXT_MESSAGE_TYPE } from "@linxiraos/zeta/session/messages";
+import { SessionManager } from "@linxiraos/zeta/session/session-manager";
+import type { ToolCommandState } from "@linxiraos/zeta/tools/tool-commands";
 import { TempDir } from "@linxiraos/pi-utils";
 import planModeReminderPrompt from "../src/prompts/system/plan-mode-tool-decision-reminder.md" with { type: "text" };
 

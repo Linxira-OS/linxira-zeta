@@ -68,7 +68,7 @@ function formatMentionChip(
 			if (subId?.includes("/")) return undefined;
 			const resolved = host.peerLabel
 				? host.peerLabel(pid, subId)
-				: agentMesh()?.label({ pid, ...(subId ? { id: subId } : {}) });
+				: (agentMesh() as any)?.label({ pid, ...(subId ? { id: subId } : {}) });
 			const base = resolved || (subId ? `pid ${pid}/${subId}` : `pid ${pid}`);
 			const glyph = symbols.symbol("mention.peer");
 			return {

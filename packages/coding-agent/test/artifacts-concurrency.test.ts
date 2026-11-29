@@ -2,7 +2,7 @@ import { afterEach, describe, expect, it } from "bun:test";
 import * as fs from "node:fs/promises";
 import * as os from "node:os";
 import * as path from "node:path";
-import { ArtifactManager } from "@linxiraos/pi-coding-agent/session/artifacts";
+import { ArtifactManager } from "@linxiraos/zeta/session/artifacts";
 import { removeSyncWithRetries, spillFileName } from "@linxiraos/pi-utils";
 
 describe("ArtifactManager spill ids", () => {

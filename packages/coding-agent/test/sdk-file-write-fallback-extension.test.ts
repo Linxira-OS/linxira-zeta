@@ -22,21 +22,17 @@ import * as os from "node:os";
 import * as path from "node:path";
 import type { AgentTool } from "@linxiraos/pi-agent-core";
 import { getBundledModel } from "@linxiraos/pi-catalog/models";
-import { ModelRegistry } from "@linxiraos/pi-coding-agent/config/model-registry";
-import { Settings } from "@linxiraos/pi-coding-agent/config/settings";
+import { ModelRegistry } from "@linxiraos/zeta/config/model-registry";
+import { Settings } from "@linxiraos/zeta/config/settings";
 import type {
 	ExtensionActions,
 	ExtensionContextActions,
 	ExtensionFactory,
 	ExtensionRunner,
-} from "@linxiraos/pi-coding-agent/extensibility/extensions";
-import {
-	type CreateAgentSessionOptions,
-	createAgentSession,
-	discoverAuthStorage,
-} from "@linxiraos/pi-coding-agent/sdk";
-import { SessionManager } from "@linxiraos/pi-coding-agent/session/session-manager";
-import type { FileWriteFallbackRequest } from "@linxiraos/pi-coding-agent/tools/file-write-fallback";
+} from "@linxiraos/zeta/extensibility/extensions";
+import { type CreateAgentSessionOptions, createAgentSession, discoverAuthStorage } from "@linxiraos/zeta/sdk";
+import { SessionManager } from "@linxiraos/zeta/session/session-manager";
+import type { FileWriteFallbackRequest } from "@linxiraos/zeta/tools/file-write-fallback";
 import { removeSyncWithRetries, Snowflake } from "@linxiraos/pi-utils";
 
 /**

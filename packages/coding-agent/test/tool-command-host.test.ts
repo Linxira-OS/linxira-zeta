@@ -8,17 +8,17 @@ import * as os from "node:os";
 import { type } from "@linxiraos/zeta-schema";
 import type { AgentTool, AgentToolResult } from "@linxiraos/pi-agent-core";
 import type { ImageContent } from "@linxiraos/pi-ai";
-import { Settings } from "@linxiraos/pi-coding-agent/config/settings";
-import { createToolCommandHandler, toolCommandNames } from "@linxiraos/pi-coding-agent/exec/tool-command-host";
-import type { Tool, ToolSession } from "@linxiraos/pi-coding-agent/tools";
+import { Settings } from "@linxiraos/zeta/config/settings";
+import { createToolCommandHandler, toolCommandNames } from "@linxiraos/zeta/exec/tool-command-host";
+import type { Tool, ToolSession } from "@linxiraos/zeta/tools";
 import {
 	resolveToolCommand,
 	type ToolCommandDispatch,
 	type ToolCommandState,
-} from "@linxiraos/pi-coding-agent/tools/tool-commands";
-import { TerminalGraphicsDecoder } from "@linxiraos/pi-coding-agent/utils/terminal-graphics";
+} from "@linxiraos/zeta/tools/tool-commands";
+import { TerminalGraphicsDecoder } from "@linxiraos/zeta/utils/terminal-graphics";
 import type { ShellCommandRequest } from "@linxiraos/pi-natives";
-import { convertImageToPng } from "@linxiraos/pi-coding-agent/utils/png-conversion";
+import { convertImageToPng } from "@linxiraos/zeta/utils/png-conversion";
 
 const PNG_1X1 = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAADElEQVR4nGP4z8AAAAMBAQDJ/pLvAAAAAElFTkSuQmCC";
 

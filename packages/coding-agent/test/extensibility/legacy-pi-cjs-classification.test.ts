@@ -2,7 +2,7 @@ import { afterAll, describe, expect, it } from "bun:test";
 import * as fs from "node:fs/promises";
 import * as os from "node:os";
 import * as path from "node:path";
-import { loadLegacyPiModule } from "@linxiraos/pi-coding-agent/extensibility/plugins/legacy-pi-compat";
+import { loadLegacyPiModule } from "@linxiraos/zeta/extensibility/plugins/legacy-pi-compat";
 import { removeWithRetries } from "@linxiraos/pi-utils";
 
 const tempRoots: string[] = [];

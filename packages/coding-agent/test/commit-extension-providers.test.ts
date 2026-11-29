@@ -1,8 +1,8 @@
 import { afterEach, beforeEach, describe, expect, test, vi } from "bun:test";
 import * as path from "node:path";
 import { closeModelCache } from "@linxiraos/pi-catalog/model-cache";
-import { runCommitCommand } from "@linxiraos/pi-coding-agent/commit";
-import { AgentStorage } from "@linxiraos/pi-coding-agent/session/agent-storage";
+import { runCommitCommand } from "@linxiraos/zeta/commit";
+import { AgentStorage } from "@linxiraos/zeta/session/agent-storage";
 import { getProjectAgentDir, setAgentDir, setProjectDir, TempDir } from "@linxiraos/pi-utils";
 import { $ } from "bun";
 import { beginSettingsTest, restoreSettingsTestState, type SettingsTestState } from "./helpers/settings-test-state";

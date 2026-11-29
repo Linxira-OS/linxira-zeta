@@ -5,9 +5,9 @@
  * snapshot's arrival, while a finished agent shows its final time.
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from "bun:test";
-import { resetSettingsForTest, Settings, settings } from "@linxiraos/pi-coding-agent/config/settings";
-import { agentTranscriptSource } from "@linxiraos/pi-coding-agent/modes/agent-hub-runtime";
-import { AgentRegistry } from "@linxiraos/pi-coding-agent/registry/agent-registry";
+import { resetSettingsForTest, Settings, settings } from "@linxiraos/zeta/config/settings";
+import { agentTranscriptSource } from "@linxiraos/zeta/modes/agent-hub-runtime";
+import { AgentRegistry } from "@linxiraos/zeta/registry/agent-registry";
 import { AgentTranscriptViewerModel } from "../src/ui/overlays/panels/agent-transcript-viewer-model";
 
 const AGENT_ID = "Main/worker";

@@ -5,17 +5,13 @@
  */
 
 import { describe, expect, it, vi } from "bun:test";
-import type {
-	HindsightApi,
-	MentalModelListResponse,
-	MentalModelSummary,
-} from "@linxiraos/pi-coding-agent/hindsight/client";
-import type { HindsightConfig } from "@linxiraos/pi-coding-agent/hindsight/config";
-import { Settings } from "@linxiraos/pi-coding-agent/config/settings";
-import { renderMentalModelsBlock } from "@linxiraos/pi-coding-agent/hindsight/mental-models";
-import type { AgentSessionEventListener } from "@linxiraos/pi-coding-agent/session/agent-session";
-import { HindsightSessionState } from "@linxiraos/pi-coding-agent/hindsight/state";
-import { SessionMemory, type SessionMemoryHost } from "@linxiraos/pi-coding-agent/session/session-memory";
+import type { HindsightApi, MentalModelListResponse, MentalModelSummary } from "@linxiraos/zeta/hindsight/client";
+import type { HindsightConfig } from "@linxiraos/zeta/hindsight/config";
+import { Settings } from "@linxiraos/zeta/config/settings";
+import { renderMentalModelsBlock } from "@linxiraos/zeta/hindsight/mental-models";
+import type { AgentSessionEventListener } from "@linxiraos/zeta/session/agent-session";
+import { HindsightSessionState } from "@linxiraos/zeta/hindsight/state";
+import { SessionMemory, type SessionMemoryHost } from "@linxiraos/zeta/session/session-memory";
 
 function makeConfig(overrides: Partial<HindsightConfig> = {}): HindsightConfig {
 	return {

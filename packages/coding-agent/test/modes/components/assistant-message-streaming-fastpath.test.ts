@@ -1,6 +1,6 @@
 import { afterAll, afterEach, beforeEach, describe, expect, it } from "bun:test";
 import type { AssistantMessage } from "@linxiraos/pi-ai";
-import { resetSettingsForTest, Settings } from "@linxiraos/pi-coding-agent/config/settings";
+import { resetSettingsForTest, Settings } from "@linxiraos/zeta/config/settings";
 import { type Signal, signal } from "@linxiraos/pi-tui";
 import { createTestTerminal, type TestTerminal } from "@linxiraos/pi-tui/testing/terminal";
 import { loadThemeSync } from "@linxiraos/pi-tui/theme/loader";

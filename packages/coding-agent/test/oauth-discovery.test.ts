@@ -8,7 +8,7 @@ import {
 	fetchResourceMetadataScopes,
 	OAuthIssuerMismatchError,
 	rfc9728ProtectedResourceMetadataUrl,
-} from "@linxiraos/pi-coding-agent/mcp/oauth-discovery";
+} from "@linxiraos/zeta/mcp/oauth-discovery";
 import { type FetchInput, mockFetch } from "./helpers/fetch-mock";
 
 describe("mcp oauth discovery", () => {

@@ -1,9 +1,9 @@
 import { afterAll, describe, expect, it, spyOn } from "bun:test";
-import { Settings } from "@linxiraos/pi-coding-agent/config/settings";
-import { BrowserNetworkManager } from "@linxiraos/pi-coding-agent/tools/browser/network";
-import { acquireBrowser, releaseBrowser } from "@linxiraos/pi-coding-agent/tools/browser/registry";
-import { acquireTab, releaseTab, runInTab } from "@linxiraos/pi-coding-agent/tools/browser/tab-supervisor";
-import type { ToolSession } from "@linxiraos/pi-coding-agent/tools/index";
+import { Settings } from "@linxiraos/zeta/config/settings";
+import { BrowserNetworkManager } from "@linxiraos/zeta/tools/browser/network";
+import { acquireBrowser, releaseBrowser } from "@linxiraos/zeta/tools/browser/registry";
+import { acquireTab, releaseTab, runInTab } from "@linxiraos/zeta/tools/browser/tab-supervisor";
+import type { ToolSession } from "@linxiraos/zeta/tools/index";
 import { chromiumAvailable } from "./chromium-probe";
 
 const CHROMIUM_AVAILABLE = await chromiumAvailable();

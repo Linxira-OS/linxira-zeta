@@ -2,7 +2,7 @@ import { describe, expect, it } from "bun:test";
 import * as fs from "node:fs";
 import * as path from "node:path";
 import { AuthStorage, SqliteAuthCredentialStore } from "@linxiraos/pi-ai";
-import { type MCPStoredOAuthCredential, mcpOAuthCredentialId } from "@linxiraos/pi-coding-agent/mcp/oauth-flow";
+import { type MCPStoredOAuthCredential, mcpOAuthCredentialId } from "@linxiraos/zeta/mcp/oauth-flow";
 import { TempDir } from "@linxiraos/pi-utils";
 
 const cliEntry = path.resolve(import.meta.dir, "../src/cli.ts");

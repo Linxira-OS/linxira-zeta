@@ -1,13 +1,9 @@
 import { describe, expect, it, jest } from "bun:test";
 import { createHash } from "node:crypto";
-import { BROWSER_PAGE_PROTOCOL_TIMEOUT_MS } from "@linxiraos/pi-coding-agent/tools/browser/launch";
-import { closeRelayTarget } from "@linxiraos/pi-coding-agent/tools/browser/orphan-registry";
-import { type FrontApp, RelayBridge, type RelaySocket } from "@linxiraos/pi-coding-agent/tools/browser/relay/bridge";
-import type {
-	RelayRpcRequest,
-	RelayToExtMessage,
-	TabSnapshot,
-} from "@linxiraos/pi-coding-agent/tools/browser/relay/protocol";
+import { BROWSER_PAGE_PROTOCOL_TIMEOUT_MS } from "@linxiraos/zeta/tools/browser/launch";
+import { closeRelayTarget } from "@linxiraos/zeta/tools/browser/orphan-registry";
+import { type FrontApp, RelayBridge, type RelaySocket } from "@linxiraos/zeta/tools/browser/relay/bridge";
+import type { RelayRpcRequest, RelayToExtMessage, TabSnapshot } from "@linxiraos/zeta/tools/browser/relay/protocol";
 import type { CDPSession } from "puppeteer-core";
 
 /** Same derivation as the bridge: target ids embed this per-instance code. */

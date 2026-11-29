@@ -81,12 +81,15 @@ export interface UnansweredSend {
 }
 
 /** A message awaiting delivery; local-only sends never fall through to a peer tunnel. */
-export type IrcSend = Omit<IrcMessage, "id" | "ts"> & { localOnly?: boolean };
+export type IrcSend = Omit<IrcMessage, "id" | "ts"> & { localOnly?: boolean; messageId?: string };
 
 /** Public surface of the process-global IRC bus, implemented locally on main and by a proxy in workers. */
 export interface IrcBusApi {
 	/** Fire-and-forget delivery; the receipt reports how the message reached the recipient. */
-	send(msg: IrcSend, options?: { messageId?: string }): Promise<IrcDeliveryReceipt>;
+	send(
+		msg: IrcSend,
+		options?: { messageId?: string; suppressRelay?: boolean; expectsReply?: boolean },
+	): Promise<IrcDeliveryReceipt>;
 	/** Whether `from` successfully sent `to` anything, progress included, at or after `sinceTs`. */
 	sentSince(from: string, to: string, sinceTs: number): boolean;
 	/** Agents `from` messaged directly at or after `sinceTs` that have not answered since. */
@@ -99,16 +102,26 @@ export interface IrcBusApi {
 		filter: IrcWaitFilter,
 		timeoutMs: number,
 		signal?: AbortSignal,
-		options?: { drainPending?: boolean },
+		options?: { drainPending?: boolean; liveness?: unknown },
 	): Promise<IrcMessage | null>;
 	/** Consume the oldest pending message for `agentId` (optionally from `from`). */
 	take(agentId: string, from?: string): IrcMessage | undefined;
+	/** Drain (or with `peek`, read) `agentId`'s buffered inbox. */
+	inbox(agentId: string, opts?: { peek?: boolean }): IrcMessage[];
 	/** Hold a direct message for a spawned agent that has not started yet; its run takes it on start. */
 	park(msg: Omit<IrcMessage, "id" | "ts">): IrcMessage;
 	/** Unread count for the local Agent Hub overlay. */
 	unreadCount(agentId: string): number;
 	/** Count a settled job of agent `from` owned by `to` as `from`'s reply to `to`. */
 	recordReply(from: string, to: string): void;
+}
+
+/** Raised when an awaited peer ran and stopped without replying. */
+export class IrcAwaitTargetStopped extends Error {
+	constructor(agentId: string) {
+		super(`Agent ${agentId} stopped before replying`);
+		this.name = "IrcAwaitTargetStopped";
+	}
 }
 
 export class IrcBus implements IrcBusApi {
@@ -185,7 +198,7 @@ export class IrcBus implements IrcBusApi {
 	 */
 	async send(
 		{ localOnly, messageId, ...msg }: IrcSend,
-		options?: { messageId?: string },
+		options?: { messageId?: string; suppressRelay?: boolean; expectsReply?: boolean },
 	): Promise<IrcDeliveryReceipt> {
 		const message: IrcMessage = { ...msg, id: options?.messageId ?? messageId ?? Snowflake.next(), ts: Date.now() };
 		// Taken before delivery: a reply sent while this message is still being
@@ -387,7 +400,7 @@ export class IrcBus implements IrcBusApi {
 		filter: IrcWaitFilter,
 		timeoutMs: number,
 		signal?: AbortSignal,
-		options?: { drainPending?: boolean },
+		options?: { drainPending?: boolean; liveness?: unknown },
 	): Promise<IrcMessage | null> {
 		if (signal?.aborted) {
 			throw signal.reason instanceof Error ? signal.reason : new Error("IRC wait aborted");
@@ -457,6 +470,14 @@ export class IrcBus implements IrcBusApi {
 	 * atomic step `wait` performs on entry, exposed for callers that must not
 	 * block without draining the entire backlog.
 	 */
+	inbox(agentId: string, opts?: { peek?: boolean }): IrcMessage[] {
+		const mailbox = this.#mailboxes.get(agentId);
+		if (!mailbox || mailbox.length === 0) return [];
+		if (opts?.peek) return [...mailbox];
+		this.#mailboxes.delete(agentId);
+		return mailbox;
+	}
+
 	take(agentId: string, from?: string): IrcMessage | undefined {
 		return this.#takeFromMailbox(agentId, msg => from === undefined || msg.from === from);
 	}

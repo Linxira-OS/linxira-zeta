@@ -644,7 +644,7 @@ export function SessionSelector(props: SessionSelectorProps): JSXNode {
 		const choice = confirmDelete();
 		const dialog = rename();
 		return {
-			look: "omp.sessions",
+			look: "zeta.sessions",
 			title:
 				props.title ??
 				`Resume Session (${props.scopeLabel ?? (scope() === "all" ? "all projects" : "current folder")})`,

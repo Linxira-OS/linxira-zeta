@@ -2,11 +2,11 @@ import { afterEach, expect, mock, spyOn, test } from "bun:test";
 import * as fs from "node:fs/promises";
 import * as os from "node:os";
 import * as path from "node:path";
-import { clearClaudePluginRootsCache } from "@linxiraos/pi-coding-agent/discovery/helpers";
+import { clearClaudePluginRootsCache } from "@linxiraos/zeta/discovery/helpers";
 import {
 	__resetLegacyPiResolutionCache,
 	__rewriteLegacyExtensionSourceForTests,
-} from "@linxiraos/pi-coding-agent/extensibility/plugins/legacy-pi-compat";
+} from "@linxiraos/zeta/extensibility/plugins/legacy-pi-compat";
 import { removeWithRetries } from "@linxiraos/pi-utils";
 
 const tempRoots: string[] = [];

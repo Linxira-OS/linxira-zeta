@@ -5,12 +5,12 @@ import type { AgentToolResult } from "@linxiraos/pi-agent-core";
 import { Settings } from "../../src/config/settings";
 import type { ToolSession } from "../../src/tools";
 import { GlobTool, type GlobToolInput } from "../../src/tools/glob";
-import type { GlobToolDetails } from "@linxiraos/pi-coding-agent/tools/details/glob";
+import type { GlobToolDetails } from "@linxiraos/zeta/tools/details/glob";
 import { findUniqueWorkspaceSuffixWithGlobForTest } from "../../src/tools/path-utils";
 import { ToolAbortError } from "../../src/tools/tool-errors";
-import { ToolError } from "@linxiraos/pi-coding-agent/tools/tool-errors";
-import { formatOutputNotice, type OutputMeta } from "@linxiraos/pi-coding-agent/tools/output-meta-format";
-import { postProcessToolResult } from "@linxiraos/pi-coding-agent/tools/output-meta";
+import { ToolError } from "@linxiraos/zeta/tools/tool-errors";
+import { formatOutputNotice, type OutputMeta } from "@linxiraos/zeta/tools/output-meta-format";
+import { postProcessToolResult } from "@linxiraos/zeta/tools/output-meta";
 
 function createSession(cwd = process.cwd()): ToolSession {
 	return {

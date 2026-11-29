@@ -3,7 +3,7 @@ import * as fs from "node:fs";
 import * as fsPromises from "node:fs/promises";
 import * as os from "node:os";
 import * as path from "node:path";
-import { ArtifactManager, writeArtifact } from "@linxiraos/pi-coding-agent/session/artifacts";
+import { ArtifactManager, writeArtifact } from "@linxiraos/zeta/session/artifacts";
 import { removeSyncWithRetries } from "@linxiraos/pi-utils";
 
 describe("ArtifactManager write integrity", () => {

@@ -2,12 +2,12 @@ import { afterEach, beforeEach, describe, expect, it, spyOn } from "bun:test";
 import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
-import { discoverAndLoadExtensions } from "@linxiraos/pi-coding-agent/extensibility/extensions/loader";
-import { __closeExtensionParseCacheForTests } from "@linxiraos/pi-coding-agent/extensibility/plugins/legacy-pi-compat";
+import { discoverAndLoadExtensions } from "@linxiraos/zeta/extensibility/extensions/loader";
+import { __closeExtensionParseCacheForTests } from "@linxiraos/zeta/extensibility/plugins/legacy-pi-compat";
 import { getAgentDir, getPluginsDir, removeSyncWithRetries, setAgentDir, TempDir } from "@linxiraos/pi-utils";
 
-const currentPiCodingAgentPath = Bun.resolveSync("@linxiraos/pi-coding-agent", import.meta.dir);
-const currentPiExtensionsPath = Bun.resolveSync("@linxiraos/pi-coding-agent/extensibility/extensions", import.meta.dir);
+const currentPiCodingAgentPath = Bun.resolveSync("@linxiraos/zeta", import.meta.dir);
+const currentPiExtensionsPath = Bun.resolveSync("@linxiraos/zeta/extensibility/extensions", import.meta.dir);
 
 describe("plugin extension discovery", () => {
 	let projectDir: TempDir;

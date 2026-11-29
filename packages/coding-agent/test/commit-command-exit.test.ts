@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from "bun:test";
-import CommitCommand from "@linxiraos/pi-coding-agent/commands/commit";
-import * as commitModule from "@linxiraos/pi-coding-agent/commit";
+import CommitCommand from "@linxiraos/zeta/commands/commit";
+import * as commitModule from "@linxiraos/zeta/commit";
 import * as themeService from "../src/ui/theme/service";
 import { postmortem } from "@linxiraos/pi-utils";
 

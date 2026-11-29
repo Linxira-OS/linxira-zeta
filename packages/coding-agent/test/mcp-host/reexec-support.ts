@@ -8,9 +8,9 @@
  * a newer install's client sends.
  */
 import * as fs from "node:fs/promises";
-import { daemonEndpoint, daemonTokenPath } from "@linxiraos/pi-coding-agent/daemon/paths";
-import { DAEMON_PROTOCOL_VERSION, type DaemonHello } from "@linxiraos/pi-coding-agent/daemon/protocol";
-import { resolveCliEntryCmd } from "@linxiraos/pi-coding-agent/subprocess/worker-client";
+import { daemonEndpoint, daemonTokenPath } from "@linxiraos/zeta/daemon/paths";
+import { DAEMON_PROTOCOL_VERSION, type DaemonHello } from "@linxiraos/zeta/daemon/protocol";
+import { resolveCliEntryCmd } from "@linxiraos/zeta/subprocess/worker-client";
 import { IpcConnection } from "@linxiraos/pi-natives";
 
 /** Newer than any build this checkout can report. */

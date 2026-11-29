@@ -5,16 +5,16 @@ import * as os from "node:os";
 import * as path from "node:path";
 import { installSqliteLockShim } from "@linxiraos/pi-natives/sqlite-locks";
 import { removeWithRetries } from "@linxiraos/pi-utils";
-import { Settings } from "@linxiraos/pi-coding-agent/config/settings";
-import { ReadTool } from "@linxiraos/pi-coding-agent/tools/read";
+import { Settings } from "@linxiraos/zeta/config/settings";
+import { ReadTool } from "@linxiraos/zeta/tools/read";
 import {
 	listTables,
 	parseSqlitePathCandidates,
 	parseSqliteSelector,
 	renderTable,
 	renderTableList,
-} from "@linxiraos/pi-coding-agent/tools/sqlite-reader";
-import { WriteTool } from "@linxiraos/pi-coding-agent/tools/write";
+} from "@linxiraos/zeta/tools/sqlite-reader";
+import { WriteTool } from "@linxiraos/zeta/tools/write";
 
 type ToolTextResult = {
 	content: Array<{ type: string; text?: string }>;

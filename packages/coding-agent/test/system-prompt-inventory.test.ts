@@ -3,16 +3,16 @@ import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
 import type { DelegationBias } from "@linxiraos/pi-catalog/compat/delegation";
-import { Settings } from "@linxiraos/pi-coding-agent/config/settings";
-import { buildSystemPrompt as buildSdkSystemPrompt } from "@linxiraos/pi-coding-agent/sdk";
+import { Settings } from "@linxiraos/zeta/config/settings";
+import { buildSystemPrompt as buildSdkSystemPrompt } from "@linxiraos/zeta/sdk";
 import {
 	buildSystemPrompt,
 	buildSystemPromptToolMetadata,
 	DEFAULT_SYSTEM_PROMPT_TOOL_NAMES,
 	projectSystemPromptToolMetadata,
 	type SystemPromptToolMetadata,
-} from "@linxiraos/pi-coding-agent/system-prompt";
-import { createTools, type Tool, type ToolSession } from "@linxiraos/pi-coding-agent/tools";
+} from "@linxiraos/zeta/system-prompt";
+import { createTools, type Tool, type ToolSession } from "@linxiraos/zeta/tools";
 import { cleanupTempHome } from "./helpers/temp-home-cleanup";
 
 const EMPTY_TREE = {

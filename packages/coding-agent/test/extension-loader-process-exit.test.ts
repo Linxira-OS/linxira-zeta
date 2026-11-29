@@ -9,9 +9,9 @@
 import { afterEach, beforeEach, describe, expect, it } from "bun:test";
 import * as fs from "node:fs";
 import * as path from "node:path";
-import { loadExtensions } from "@linxiraos/pi-coding-agent/extensibility/extensions/loader";
-import { loadHooks } from "@linxiraos/pi-coding-agent/extensibility/hooks/loader";
-import { ExtensionExitError, withHostGuard } from "@linxiraos/pi-coding-agent/extensibility/utils";
+import { loadExtensions } from "@linxiraos/zeta/extensibility/extensions/loader";
+import { loadHooks } from "@linxiraos/zeta/extensibility/hooks/loader";
+import { ExtensionExitError, withHostGuard } from "@linxiraos/zeta/extensibility/utils";
 import { TempDir } from "@linxiraos/pi-utils";
 
 describe("extension/hook loader process.exit guard (#3680)", () => {
@@ -68,7 +68,7 @@ describe("extension/hook loader process.exit guard (#3680)", () => {
 				: 'void Promise.reject(new Error("probe fatal"));';
 		return runProbe(`
 import { postmortem } from "@linxiraos/pi-utils";
-import { withHostGuard } from "@linxiraos/pi-coding-agent/extensibility/utils";
+import { withHostGuard } from "@linxiraos/zeta/extensibility/utils";
 postmortem.installProcessHandlers();
 
 postmortem.register("probe-cleanup", reason => {
@@ -154,7 +154,7 @@ void withHostGuard(async () => {
 	it("keeps postmortem.quit behind the extension exit guard", async () => {
 		const { exitCode, stdout, stderr } = await runProbe(`
 import { postmortem } from "@linxiraos/pi-utils";
-import { withHostGuard } from "@linxiraos/pi-coding-agent/extensibility/utils";
+import { withHostGuard } from "@linxiraos/zeta/extensibility/utils";
 
 try {
 	await withHostGuard(() => postmortem.quit(37));
@@ -172,14 +172,14 @@ try {
 		const { exitCode, stdout, stderr } = await runProbe(`
 import * as path from "node:path";
 import { Agent } from "@linxiraos/pi-agent-core";
-import { ModelRegistry } from "@linxiraos/pi-coding-agent/config/model-registry";
-import { Settings } from "@linxiraos/pi-coding-agent/config/settings";
-import { withHostGuard } from "@linxiraos/pi-coding-agent/extensibility/utils";
-import { InteractiveMode } from "@linxiraos/pi-coding-agent/modes/interactive-mode";
-import { AgentSession } from "@linxiraos/pi-coding-agent/session/agent-session";
-import { AuthStorage } from "@linxiraos/pi-coding-agent/session/auth-storage";
-import { SessionManager } from "@linxiraos/pi-coding-agent/session/session-manager";
-import { initTheme } from "@linxiraos/pi-coding-agent/ui/theme/service";
+import { ModelRegistry } from "@linxiraos/zeta/config/model-registry";
+import { Settings } from "@linxiraos/zeta/config/settings";
+import { withHostGuard } from "@linxiraos/zeta/extensibility/utils";
+import { InteractiveMode } from "@linxiraos/zeta/modes/interactive-mode";
+import { AgentSession } from "@linxiraos/zeta/session/agent-session";
+import { AuthStorage } from "@linxiraos/zeta/session/auth-storage";
+import { SessionManager } from "@linxiraos/zeta/session/session-manager";
+import { initTheme } from "@linxiraos/zeta/ui/theme/service";
 import { postmortem, TempDir } from "@linxiraos/pi-utils";
 
 const dir = TempDir.createSync("@omp-deferred-quit-");

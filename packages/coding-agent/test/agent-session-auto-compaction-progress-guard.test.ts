@@ -7,14 +7,14 @@ import { type CompactionPreparation, resolveThresholdTokens, shouldCompact } fro
 import type { AssistantMessage } from "@linxiraos/pi-ai";
 import { getBundledModel } from "@linxiraos/pi-catalog/models";
 import { TempDir } from "@linxiraos/pi-utils";
-import { ModelRegistry } from "@linxiraos/pi-coding-agent/config/model-registry";
-import { Settings } from "@linxiraos/pi-coding-agent/config/settings";
-import { runPrintMode } from "@linxiraos/pi-coding-agent/modes/print-mode";
-import { AgentSession } from "@linxiraos/pi-coding-agent/session/agent-session";
-import { AuthStorage } from "@linxiraos/pi-coding-agent/session/auth-storage";
-import type { CompactionEntry } from "@linxiraos/pi-coding-agent/session/session-entries";
-import { SessionManager } from "@linxiraos/pi-coding-agent/session/session-manager";
-import { INCOMPLETE_RECOVERY_MAX_RETRIES } from "@linxiraos/pi-coding-agent/session/session-maintenance";
+import { ModelRegistry } from "@linxiraos/zeta/config/model-registry";
+import { Settings } from "@linxiraos/zeta/config/settings";
+import { runPrintMode } from "@linxiraos/zeta/modes/print-mode";
+import { AgentSession } from "@linxiraos/zeta/session/agent-session";
+import { AuthStorage } from "@linxiraos/zeta/session/auth-storage";
+import type { CompactionEntry } from "@linxiraos/zeta/session/session-entries";
+import { SessionManager } from "@linxiraos/zeta/session/session-manager";
+import { INCOMPLETE_RECOVERY_MAX_RETRIES } from "@linxiraos/zeta/session/session-maintenance";
 import * as telemetryExport from "../src/telemetry-export";
 
 import {
@@ -30,7 +30,7 @@ import {
 	cfgCompactionThresholdPercent,
 	cfgCompactionThresholdTokens,
 	cfgContextPromotionEnabled,
-} from "@linxiraos/pi-coding-agent/session/context-settings";
+} from "@linxiraos/zeta/session/context-settings";
 
 it("clamps a reserve exceeding the window for small-window threshold recovery bands", () => {
 	const settings = {

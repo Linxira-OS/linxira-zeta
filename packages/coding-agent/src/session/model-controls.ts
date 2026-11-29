@@ -1344,11 +1344,11 @@ export class ModelControls {
 	 */
 	isFastModeConfiguredFor(model: Model): boolean {
 		const settings = this.#host.settings;
-		const tiers = buildServiceTierByFamily(
-			cfgTierOpenai.get(settings),
-			cfgTierAnthropic.get(settings),
-			cfgTierGoogle.get(settings),
-		);
+		const tiers = buildServiceTierByFamily({
+			openai: cfgTierOpenai.get(settings),
+			anthropic: cfgTierAnthropic.get(settings),
+			google: cfgTierGoogle.get(settings),
+		});
 		return this.#realizesFastTier(model, tiers);
 	}
 

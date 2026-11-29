@@ -1,5 +1,5 @@
 import { describe, expect, it } from "bun:test";
-import { dedupeContainedContextFiles } from "@linxiraos/pi-coding-agent/system-prompt";
+import { dedupeContainedContextFiles } from "@linxiraos/zeta/system-prompt";
 
 interface ContextFile {
 	path: string;

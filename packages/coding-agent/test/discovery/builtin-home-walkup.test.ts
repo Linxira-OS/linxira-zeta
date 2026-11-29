@@ -8,15 +8,15 @@ import { afterEach, beforeEach, expect, test, vi } from "bun:test";
 import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
-import { getCapability } from "@linxiraos/pi-coding-agent/capability";
-import { type ContextFile, contextFileCapability } from "@linxiraos/pi-coding-agent/capability/context-file";
-import { clearCache } from "@linxiraos/pi-coding-agent/capability/fs";
-import { type Skill, skillCapability } from "@linxiraos/pi-coding-agent/capability/skill";
-import { type Rule, ruleCapability } from "@linxiraos/pi-coding-agent/capability/rule";
-import { type SystemPrompt, systemPromptCapability } from "@linxiraos/pi-coding-agent/capability/system-prompt";
-import type { LoadContext } from "@linxiraos/pi-coding-agent/capability/types";
+import { getCapability } from "@linxiraos/zeta/capability";
+import { type ContextFile, contextFileCapability } from "@linxiraos/zeta/capability/context-file";
+import { clearCache } from "@linxiraos/zeta/capability/fs";
+import { type Skill, skillCapability } from "@linxiraos/zeta/capability/skill";
+import { type Rule, ruleCapability } from "@linxiraos/zeta/capability/rule";
+import { type SystemPrompt, systemPromptCapability } from "@linxiraos/zeta/capability/system-prompt";
+import type { LoadContext } from "@linxiraos/zeta/capability/types";
 // Importing discovery registers all providers as a side effect.
-import "@linxiraos/pi-coding-agent/discovery";
+import "@linxiraos/zeta/discovery";
 import { __resetDirsFromEnvForTests, removeSyncWithRetries, setAgentDir } from "@linxiraos/pi-utils";
 
 let tempDir: string;

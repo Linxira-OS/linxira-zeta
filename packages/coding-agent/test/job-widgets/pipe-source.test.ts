@@ -1,6 +1,6 @@
 import { describe, expect, it } from "bun:test";
 import * as os from "node:os";
-import { executeBash } from "@linxiraos/pi-coding-agent/exec/bash-executor";
+import { executeBash } from "@linxiraos/zeta/exec/bash-executor";
 import { PipeStreams } from "@linxiraos/pi-natives";
 import { JobWidgetRuntime, PipeTextSources } from "../../src/job-widgets";
 

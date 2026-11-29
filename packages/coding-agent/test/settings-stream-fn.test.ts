@@ -14,13 +14,10 @@ import { configureProviderStoreResponses } from "@linxiraos/pi-ai/providers/open
 import type { FetchImpl } from "@linxiraos/pi-ai/types";
 import { getBundledModel } from "@linxiraos/pi-catalog/models";
 import { AssistantMessageEventStream } from "@linxiraos/pi-ai/utils/event-stream";
-import { bindEffects } from "@linxiraos/pi-coding-agent/config/registry";
-import { Settings } from "@linxiraos/pi-coding-agent/config/settings";
-import { cfgProvidersMuseCodeStoreResponses } from "@linxiraos/pi-coding-agent/session/settings";
-import {
-	createSettingsAwareStreamFn,
-	resolveWebsocketPreference,
-} from "@linxiraos/pi-coding-agent/session/settings-stream-fn";
+import { bindEffects } from "@linxiraos/zeta/config/registry";
+import { Settings } from "@linxiraos/zeta/config/settings";
+import { cfgProvidersMuseCodeStoreResponses } from "@linxiraos/zeta/session/settings";
+import { createSettingsAwareStreamFn, resolveWebsocketPreference } from "@linxiraos/zeta/session/settings-stream-fn";
 
 /** Settings whose global (persisted) layer holds `storeResponses`; a runtime override would outrank the env var. */
 function persistedStore(value: boolean | undefined): Settings {

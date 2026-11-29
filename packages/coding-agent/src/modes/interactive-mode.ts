@@ -446,7 +446,8 @@ import { SidebarComponent } from "./components/sidebar";
 import { SidebarGitSource } from "./components/sidebar-git";
 import { SessionStatusLine } from "./interactive/status-line";
 import type { MessageFaceEnv } from "./interactive/messages";
-import { type DisplayFlags, TranscriptPresenter, type ToolActivityMode } from "./interactive/transcript";
+import { type DisplayFlags, TranscriptPresenter } from "./interactive/transcript";
+import type { ToolActivityMode } from "./settings";
 import { TranscriptReplica } from "./interactive/transcript-replica";
 import { WorkingRows } from "./interactive/working";
 import { resolveComposerHint } from "./view-model/prompt/composer-hints";
@@ -699,7 +700,8 @@ export class InteractiveMode implements InteractiveModeContext {
 	/** The view's display flags as signals the blocks read (the fields below write them). */
 	readonly #display: DisplayFlags = {
 		toolOutputExpanded: signal(false),
-		toolActivity: signal<ToolActivityMode>("full"),
+		toolActivity: signal<ToolActivityMode>("detailed"),
+		figureRows: signal<number | undefined>(undefined),
 		hideThinking: signal(false),
 		proseOnlyThinking: signal(true),
 		expandThinkingBlocks: signal(false),
@@ -734,12 +736,16 @@ export class InteractiveMode implements InteractiveModeContext {
 		return this.#display.toolActivity() === "hidden";
 	}
 	set hideToolActivity(hidden: boolean) {
-		this.#display.toolActivity.set(hidden ? "hidden" : "full");
+		this.#display.toolActivity.set(hidden ? "hidden" : "detailed");
 	}
 
 	/** Reactive tool-activity mode used by the 19.3 transcript presenter. */
 	get toolActivity(): ToolActivityMode {
 		return this.#display.toolActivity();
+	}
+
+	set toolActivity(mode: ToolActivityMode) {
+		this.#display.toolActivity.set(mode);
 	}
 	todoExpanded = false;
 	planModeEnabled = false;
@@ -1556,7 +1562,7 @@ export class InteractiveMode implements InteractiveModeContext {
 		this.hud.status.onInterrupt = () => this.interruptFromPointer();
 		this.#messageEnv = {
 			expanded: () => this.#display.toolOutputExpanded(),
-			activityVisible: () => !this.#display.toolActivity() === "hidden",
+			activityVisible: () => this.#display.toolActivity() !== "hidden",
 			advisorCollapsedLines: () => cfgDisplayAdvisorCollapsedLines.get(this.settings),
 			renderer: customType => this.viewSession.extensionRunner?.getMessageRenderer(customType),
 			onRenderError: (customType, error) =>
@@ -1625,7 +1631,7 @@ export class InteractiveMode implements InteractiveModeContext {
 		this.hud.subagents.onToggle = () => this.#togglePinnedHudExpanded();
 		this.hud.queue.onEdit = () => this.handleDequeue();
 
-		this.#display.hideToolActivity.set(cfgDisplayHideToolActivity.get(settings));
+		this.#display.toolActivity.set(cfgDisplayHideToolActivity.get(settings) ? "hidden" : "detailed");
 		this.#hideThinkingBlock = cfgHideThinkingBlock.get(settings);
 		this.#display.proseOnlyThinking.set(cfgProseOnlyThinking.get(settings));
 		this.#display.expandThinkingBlocks.set(cfgExpandThinkingBlocks.get(settings));
@@ -2486,7 +2492,7 @@ export class InteractiveMode implements InteractiveModeContext {
 	#buildPendingSlashCommands(): SlashCommand[] {
 		this.#slashIconPreset = currentTheme().symbols.preset;
 		const builtinCommands: SlashCommand[] = buildTuiBuiltinSlashCommands({
-			ctx: this,
+			ctx: this as unknown as InteractiveModeContext,
 		}).map(cmd => ({
 			...cmd,
 			description: cmd.description === undefined ? undefined : resolveCommandDescription(cmd.description),
@@ -2649,7 +2655,7 @@ export class InteractiveMode implements InteractiveModeContext {
 	 * a session from another project). The SessionManager's cwd MUST already
 	 * reflect `newCwd` before this is called.
 	 */
-	async applyCwdChange(newCwd: string): Promise<boolean> {
+	async applyCwdChange(newCwd: string, _options?: import("./types").CwdChangeOptions): Promise<boolean> {
 		const previousCwd = getProjectDir();
 		try {
 			setProjectDir(newCwd);
@@ -3593,6 +3599,7 @@ export class InteractiveMode implements InteractiveModeContext {
 		setMarkdownLook({
 			colorful: cfgTuiColorfulMarkdown.get(this.settings),
 			mermaid: cfgTuiRenderMermaid.get(this.settings),
+			linkUrls: true,
 		});
 	}
 
@@ -4004,7 +4011,7 @@ export class InteractiveMode implements InteractiveModeContext {
 				observers: this.#observerRegistry,
 				rootSessionFile,
 				sessionCosts: this.#subagentSessionCosts,
-			});
+			}).cost;
 		}
 		const costChanged = this.#subagentTreeCost !== treeCost;
 		this.#subagentTreeCost = treeCost;
@@ -7486,6 +7493,7 @@ export class InteractiveMode implements InteractiveModeContext {
 				replaySteps: (target, context) => this.#uiHelpers.replaySteps(target, context),
 			},
 			entries,
+			false,
 		);
 	}
 
@@ -8294,6 +8302,7 @@ export class InteractiveMode implements InteractiveModeContext {
 		return {
 			showWarning: (msg: string) => this.showWarning(msg),
 			showStatus: (msg: string) => this.showStatus(msg),
+			clearStatus: () => {},
 			onStateChange: (state: SttState) => {
 				// Duck assistant speech while the user is talking (push-to-talk); restore after.
 				if (state === "recording") vocalizer.duck();
@@ -8477,12 +8486,12 @@ export class InteractiveMode implements InteractiveModeContext {
 		await this.#selectorController.showUserMessageSelector(startAt);
 	}
 
-	showCopySelector(): void {
-		this.#selectorController.showCopySelector();
+	async showCopySelector(): Promise<void> {
+		await this.#selectorController.showCopySelector();
 	}
 
-	showTreeSelector(): void {
-		this.#selectorController.showTreeSelector();
+	async showTreeSelector(): Promise<void> {
+		await this.#selectorController.showTreeSelector();
 	}
 
 	showThinkingSelector(): void {

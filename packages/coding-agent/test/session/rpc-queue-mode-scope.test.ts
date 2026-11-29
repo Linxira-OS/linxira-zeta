@@ -3,18 +3,18 @@ import * as path from "node:path";
 import { Agent } from "@linxiraos/pi-agent-core";
 import type { Model } from "@linxiraos/pi-ai";
 import { getBundledModel } from "@linxiraos/pi-catalog/models";
-import { ModelRegistry } from "@linxiraos/pi-coding-agent/config/model-registry";
-import { Settings } from "@linxiraos/pi-coding-agent/config/settings";
-import { applyRpcQueueModeCommand } from "@linxiraos/pi-coding-agent/modes/rpc/rpc-mode";
-import { SecretObfuscator } from "@linxiraos/pi-coding-agent/secrets";
-import { AgentSession } from "@linxiraos/pi-coding-agent/session/agent-session";
-import { AuthStorage } from "@linxiraos/pi-coding-agent/session/auth-storage";
-import { SessionManager } from "@linxiraos/pi-coding-agent/session/session-manager";
+import { ModelRegistry } from "@linxiraos/zeta/config/model-registry";
+import { Settings } from "@linxiraos/zeta/config/settings";
+import { applyRpcQueueModeCommand } from "@linxiraos/zeta/modes/rpc/rpc-mode";
+import { SecretObfuscator } from "@linxiraos/zeta/secrets";
+import { AgentSession } from "@linxiraos/zeta/session/agent-session";
+import { AuthStorage } from "@linxiraos/zeta/session/auth-storage";
+import { SessionManager } from "@linxiraos/zeta/session/session-manager";
 import { TempDir } from "@linxiraos/pi-utils";
 
-import { cfgInterruptMode } from "@linxiraos/pi-coding-agent/modes/settings";
-import { cfgFollowUpMode } from "@linxiraos/pi-coding-agent/modes/settings";
-import { cfgSteeringMode } from "@linxiraos/pi-coding-agent/modes/settings";
+import { cfgInterruptMode } from "@linxiraos/zeta/modes/settings";
+import { cfgFollowUpMode } from "@linxiraos/zeta/modes/settings";
+import { cfgSteeringMode } from "@linxiraos/zeta/modes/settings";
 
 /**
  * Regression guard for #11555: the RPC queue-mode path (`persist: false`)

@@ -1,13 +1,10 @@
 import { afterAll, afterEach, describe, expect, it, spyOn } from "bun:test";
 import * as os from "node:os";
-import { PluginManager } from "@linxiraos/pi-coding-agent/extensibility/plugins";
-import {
-	type InstalledPluginSummary,
-	MarketplaceManager,
-} from "@linxiraos/pi-coding-agent/extensibility/plugins/marketplace";
-import { createPluginSettingsHost } from "@linxiraos/pi-coding-agent/extensibility/plugins/settings-host";
-import type { InstalledPlugin } from "@linxiraos/pi-coding-agent/extensibility/plugins/types";
-import type { PluginSettingsHost } from "@linxiraos/pi-coding-agent/modes/view-model/overlays/plugin-settings";
+import { PluginManager } from "@linxiraos/zeta/extensibility/plugins";
+import { type InstalledPluginSummary, MarketplaceManager } from "@linxiraos/zeta/extensibility/plugins/marketplace";
+import { createPluginSettingsHost } from "@linxiraos/zeta/extensibility/plugins/settings-host";
+import type { InstalledPlugin } from "@linxiraos/zeta/extensibility/plugins/types";
+import type { PluginSettingsHost } from "@linxiraos/zeta/modes/view-model/overlays/plugin-settings";
 import type { KeyEvent } from "@linxiraos/pi-tui";
 import { createTestTerminal } from "@linxiraos/pi-tui/testing/terminal";
 import { loadThemeSync } from "@linxiraos/pi-tui/theme/loader";

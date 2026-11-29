@@ -1,15 +1,15 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "bun:test";
 import type { AssistantMessage } from "@linxiraos/pi-ai";
-import { Settings } from "@linxiraos/pi-coding-agent/config/settings";
+import { Settings } from "@linxiraos/zeta/config/settings";
 import {
 	PRINT_MODE_ADVISOR_DRAIN_TIMEOUT_MS,
 	PRINT_MODE_ERROR_ADVISOR_DRAIN_TIMEOUT_MS,
 	runPrintMode,
-} from "@linxiraos/pi-coding-agent/modes/print-mode";
-import type { PlanModeState } from "@linxiraos/pi-coding-agent/plan-mode/state";
-import type { AgentSession, AgentSessionEvent } from "@linxiraos/pi-coding-agent/session/agent-session";
-import { CREDENTIAL_DISABLED_NOTICE_SOURCE } from "@linxiraos/pi-coding-agent/session/credential-disabled-notice";
-import type { PlanProposalHandler } from "@linxiraos/pi-coding-agent/tools/resolve";
+} from "@linxiraos/zeta/modes/print-mode";
+import type { PlanModeState } from "@linxiraos/zeta/plan-mode/state";
+import type { AgentSession, AgentSessionEvent } from "@linxiraos/zeta/session/agent-session";
+import { CREDENTIAL_DISABLED_NOTICE_SOURCE } from "@linxiraos/zeta/session/credential-disabled-notice";
+import type { PlanProposalHandler } from "@linxiraos/zeta/tools/resolve";
 
 function makeAssistantMessage(text: string): AssistantMessage {
 	const timestamp = Date.now();

@@ -3,19 +3,19 @@ import { Agent } from "@linxiraos/pi-agent-core";
 import type { ResetCreditAccountStatus, ResetCreditTarget, UsageReport } from "@linxiraos/pi-ai";
 import * as envApiKey from "@linxiraos/pi-ai/env-api-key";
 import { createMockModel } from "@linxiraos/pi-ai/providers/mock";
-import { ModelRegistry } from "@linxiraos/pi-coding-agent/config/model-registry";
-import { Settings } from "@linxiraos/pi-coding-agent/config/settings";
-import { ExtensionRuntime } from "@linxiraos/pi-coding-agent/extensibility/extensions/loader";
-import { ExtensionRunner } from "@linxiraos/pi-coding-agent/extensibility/extensions/runner";
-import { createAcpExtensionUiContext } from "@linxiraos/pi-coding-agent/modes/acp/acp-agent";
-import { initializeExtensions } from "@linxiraos/pi-coding-agent/modes/runtime-init";
-import { AgentSession } from "@linxiraos/pi-coding-agent/session/agent-session";
-import { AuthStorage } from "@linxiraos/pi-coding-agent/session/auth-storage";
+import { ModelRegistry } from "@linxiraos/zeta/config/model-registry";
+import { Settings } from "@linxiraos/zeta/config/settings";
+import { ExtensionRuntime } from "@linxiraos/zeta/extensibility/extensions/loader";
+import { ExtensionRunner } from "@linxiraos/zeta/extensibility/extensions/runner";
+import { createAcpExtensionUiContext } from "@linxiraos/zeta/modes/acp/acp-agent";
+import { initializeExtensions } from "@linxiraos/zeta/modes/runtime-init";
+import { AgentSession } from "@linxiraos/zeta/session/agent-session";
+import { AuthStorage } from "@linxiraos/zeta/session/auth-storage";
 import {
 	type CodexAutoRedeemCoordinator,
 	createCodexAutoRedeemCoordinator,
-} from "@linxiraos/pi-coding-agent/session/codex-auto-reset";
-import { SessionManager } from "@linxiraos/pi-coding-agent/session/session-manager";
+} from "@linxiraos/zeta/session/codex-auto-reset";
+import { SessionManager } from "@linxiraos/zeta/session/session-manager";
 import { TempDir } from "@linxiraos/pi-utils";
 import type { AgentSideConnection, CreateElicitationRequest } from "@linxiraos/pi-utils/acp";
 import { mockSchedulerWaitWithClock } from "./helpers/mock-scheduler-clock";

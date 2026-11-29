@@ -1,8 +1,8 @@
 import { describe, expect, it } from "bun:test";
 import * as os from "node:os";
 import * as path from "node:path";
-import { Settings } from "@linxiraos/pi-coding-agent/config/settings";
-import { loadMnemopiConfig, type MnemopiBackendConfig } from "@linxiraos/pi-coding-agent/mnemopi/config";
+import { Settings } from "@linxiraos/zeta/config/settings";
+import { loadMnemopiConfig, type MnemopiBackendConfig } from "@linxiraos/zeta/mnemopi/config";
 import { getMemoriesDir } from "@linxiraos/pi-utils";
 
 // `mnemopi.embeddingVariant` selects the concrete local embedding model, while an

@@ -11,10 +11,10 @@ import {
 } from "@linxiraos/pi-agent-core";
 import type { Message, ToolResultMessage } from "@linxiraos/pi-ai";
 import { createMockModel } from "@linxiraos/pi-ai/providers/mock";
-import { Settings } from "@linxiraos/pi-coding-agent/config/settings";
-import type { ToolSession } from "@linxiraos/pi-coding-agent/tools";
-import { BashTool } from "@linxiraos/pi-coding-agent/tools/bash";
-import { ReadTool } from "@linxiraos/pi-coding-agent/tools/read";
+import { Settings } from "@linxiraos/zeta/config/settings";
+import type { ToolSession } from "@linxiraos/zeta/tools";
+import { BashTool } from "@linxiraos/zeta/tools/bash";
+import { ReadTool } from "@linxiraos/zeta/tools/read";
 import { removeWithRetries } from "@linxiraos/pi-utils";
 
 const temporaryDirectories: string[] = [];

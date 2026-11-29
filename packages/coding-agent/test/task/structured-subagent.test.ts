@@ -13,52 +13,49 @@ import {
 	getDisabledProviders,
 	isProviderEnabled,
 	setDisabledProviders,
-} from "@linxiraos/pi-coding-agent/capability";
+} from "@linxiraos/zeta/capability";
 import { getBundledModel } from "@linxiraos/pi-catalog/models";
-import { parseModelPattern } from "@linxiraos/pi-coding-agent/config/model-resolver";
-import { ModelRegistry } from "@linxiraos/pi-coding-agent/config/model-registry";
-import { SessionManager } from "@linxiraos/pi-coding-agent/session/session-manager";
-import { AuthStorage } from "@linxiraos/pi-coding-agent/session/auth-storage";
-import { Settings } from "@linxiraos/pi-coding-agent/config/settings";
-import type { AgentCompactionThresholdOverride } from "@linxiraos/pi-coding-agent/config/compaction-threshold";
-import type {
-	BeforeSubagentSpawnEvent,
-	LoadExtensionsResult,
-} from "@linxiraos/pi-coding-agent/extensibility/extensions/types";
+import { parseModelPattern } from "@linxiraos/zeta/config/model-resolver";
+import { ModelRegistry } from "@linxiraos/zeta/config/model-registry";
+import { SessionManager } from "@linxiraos/zeta/session/session-manager";
+import { AuthStorage } from "@linxiraos/zeta/session/auth-storage";
+import { Settings } from "@linxiraos/zeta/config/settings";
+import type { AgentCompactionThresholdOverride } from "@linxiraos/zeta/config/compaction-threshold";
+import type { BeforeSubagentSpawnEvent, LoadExtensionsResult } from "@linxiraos/zeta/extensibility/extensions/types";
 import {
 	artifactsDirsFromRegistry,
 	resetRegisteredArtifactDirsForTests,
-} from "@linxiraos/pi-coding-agent/internal-urls/registry-helpers";
-import * as planHandoff from "@linxiraos/pi-coding-agent/plan-mode/plan-handoff";
-import { AgentLifecycleManager } from "@linxiraos/pi-coding-agent/registry/agent-lifecycle";
-import { AgentRegistry } from "@linxiraos/pi-coding-agent/registry/agent-registry";
-import { AgentStorage } from "@linxiraos/pi-coding-agent/session/agent-storage";
-import * as sdkModule from "@linxiraos/pi-coding-agent/sdk";
-import type { AgentSession, AgentSessionEvent } from "@linxiraos/pi-coding-agent/session/agent-session";
-import { EventBus } from "@linxiraos/pi-coding-agent/utils/event-bus";
+} from "@linxiraos/zeta/internal-urls/registry-helpers";
+import * as planHandoff from "@linxiraos/zeta/plan-mode/plan-handoff";
+import { AgentLifecycleManager } from "@linxiraos/zeta/registry/agent-lifecycle";
+import { AgentRegistry } from "@linxiraos/zeta/registry/agent-registry";
+import { AgentStorage } from "@linxiraos/zeta/session/agent-storage";
+import * as sdkModule from "@linxiraos/zeta/sdk";
+import type { AgentSession, AgentSessionEvent } from "@linxiraos/zeta/session/agent-session";
+import { EventBus } from "@linxiraos/zeta/utils/event-bus";
 
-import { TaskTool } from "@linxiraos/pi-coding-agent/task";
-import * as discoveryModule from "@linxiraos/pi-coding-agent/task/discovery";
-import { createEvalCustomTools } from "@linxiraos/pi-coding-agent/task/eval-tools";
-import * as executorModule from "@linxiraos/pi-coding-agent/task/executor";
-import * as isolationRunner from "@linxiraos/pi-coding-agent/task/isolation-runner";
+import { TaskTool } from "@linxiraos/zeta/task";
+import * as discoveryModule from "@linxiraos/zeta/task/discovery";
+import { createEvalCustomTools } from "@linxiraos/zeta/task/eval-tools";
+import * as executorModule from "@linxiraos/zeta/task/executor";
+import * as isolationRunner from "@linxiraos/zeta/task/isolation-runner";
 import {
 	buildStructuredSubagentRecoveryHint,
 	resolveEffectiveSubagentPolicy,
 	runStructuredSubagent,
 	StructuredSubagentError,
 	type StructuredSubagentRequest,
-} from "@linxiraos/pi-coding-agent/task/structured-subagent";
-import type { AgentDefinition } from "@linxiraos/pi-coding-agent/task/types";
-import type { SingleResult, TaskParams } from "@linxiraos/pi-coding-agent/task/task-details";
-import type { ToolSession } from "@linxiraos/pi-coding-agent/tools";
+} from "@linxiraos/zeta/task/structured-subagent";
+import type { AgentDefinition } from "@linxiraos/zeta/task/types";
+import type { SingleResult, TaskParams } from "@linxiraos/zeta/task/task-details";
+import type { ToolSession } from "@linxiraos/zeta/tools";
 import { __resetDirsFromEnvForTests, removeWithRetries, setAgentDir, TempDir } from "@linxiraos/pi-utils";
 import { createInMemoryAuthStorage } from "../helpers/agent-session-setup";
 import { createSessionDefaults } from "../helpers/session-defaults";
 
-import { cfgRetryModelFallback } from "@linxiraos/pi-coding-agent/session/settings";
-import { cfgEvalToolsEnabled } from "@linxiraos/pi-coding-agent/eval/settings";
-import { cfgTaskAgentModelOverrides, cfgTaskEnableEffort } from "@linxiraos/pi-coding-agent/task/settings";
+import { cfgRetryModelFallback } from "@linxiraos/zeta/session/settings";
+import { cfgEvalToolsEnabled } from "@linxiraos/zeta/eval/settings";
+import { cfgTaskAgentModelOverrides, cfgTaskEnableEffort } from "@linxiraos/zeta/task/settings";
 
 const AGENT: AgentDefinition = {
 	name: "worker",

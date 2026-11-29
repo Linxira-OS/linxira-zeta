@@ -1,5 +1,5 @@
 import { describe, expect, it } from "bun:test";
-import { whileDrawing } from "@linxiraos/pi-coding-agent/tools/browser/screenshot";
+import { whileDrawing } from "@linxiraos/zeta/tools/browser/screenshot";
 import type { CDPSession, Page } from "puppeteer-core";
 
 describe("whileDrawing", () => {

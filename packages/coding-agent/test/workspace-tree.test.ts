@@ -3,7 +3,7 @@ import * as fs from "node:fs/promises";
 import * as os from "node:os";
 import * as path from "node:path";
 import * as natives from "@linxiraos/pi-natives";
-import { buildDirectoryTree, buildWorkspaceTree } from "@linxiraos/pi-coding-agent/workspace-tree";
+import { buildDirectoryTree, buildWorkspaceTree } from "@linxiraos/zeta/workspace-tree";
 import { removeWithRetries } from "@linxiraos/pi-utils";
 
 const tempDirs: string[] = [];

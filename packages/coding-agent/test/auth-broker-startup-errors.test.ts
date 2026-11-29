@@ -12,10 +12,10 @@
 import { afterEach, describe, expect, it, vi } from "bun:test";
 import { AuthBrokerError } from "@linxiraos/pi-ai/auth-broker";
 import { MissingApiKeyError } from "@linxiraos/pi-ai/error";
-import { parseArgs } from "@linxiraos/pi-coding-agent/cli/args";
-import { clearOmpExtensionCliRoots } from "@linxiraos/pi-coding-agent/discovery/omp-extension-roots";
-import { runRootCommand } from "@linxiraos/pi-coding-agent/main";
-import { describeAuthBrokerStartupError } from "@linxiraos/pi-coding-agent/session/auth-broker-config";
+import { parseArgs } from "@linxiraos/zeta/cli/args";
+import { clearOmpExtensionCliRoots } from "@linxiraos/zeta/discovery/omp-extension-roots";
+import { runRootCommand } from "@linxiraos/zeta/main";
+import { describeAuthBrokerStartupError } from "@linxiraos/zeta/session/auth-broker-config";
 import { setInteractiveHost } from "@linxiraos/pi-utils";
 
 class ProcessExitSignal extends Error {

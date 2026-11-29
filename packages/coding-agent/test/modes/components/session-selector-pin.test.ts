@@ -1,5 +1,5 @@
 import { afterAll, describe, expect, it, vi } from "bun:test";
-import type { SessionSelectorEntry } from "@linxiraos/pi-coding-agent/modes/view-model/overlays/session-selector";
+import type { SessionSelectorEntry } from "@linxiraos/zeta/modes/view-model/overlays/session-selector";
 import { type MountedSessionSelector, mountSessionSelector, sessionEntry } from "../../helpers/session-selector";
 import { currentTheme, setCurrentTheme } from "@linxiraos/pi-tui/theme/runtime";
 

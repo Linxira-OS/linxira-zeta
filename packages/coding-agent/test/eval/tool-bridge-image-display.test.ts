@@ -1,6 +1,6 @@
 import { afterAll, beforeAll, describe, expect, it } from "bun:test";
-import { JsRuntime, type RuntimeHooks } from "@linxiraos/pi-coding-agent/eval/js/shared/runtime";
-import type { EvalDisplayOutput } from "@linxiraos/pi-coding-agent/eval/types";
+import { JsRuntime, type RuntimeHooks } from "@linxiraos/zeta/eval/js/shared/runtime";
+import type { EvalDisplayOutput } from "@linxiraos/zeta/eval/types";
 
 const PNG_BASE64 = Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]).toString("base64");
 

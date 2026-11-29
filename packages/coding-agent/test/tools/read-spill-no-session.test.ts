@@ -3,13 +3,13 @@ import * as fs from "node:fs/promises";
 import * as os from "node:os";
 import * as path from "node:path";
 import type { AgentToolContext, AgentToolResult } from "@linxiraos/pi-agent-core";
-import { ModelRegistry } from "@linxiraos/pi-coding-agent/config/model-registry";
-import { Settings } from "@linxiraos/pi-coding-agent/config/settings";
-import { AuthStorage } from "@linxiraos/pi-coding-agent/session/auth-storage";
-import { SessionManager } from "@linxiraos/pi-coding-agent/session/session-manager";
-import type { ToolSession } from "@linxiraos/pi-coding-agent/tools";
-import { postProcessToolResult } from "@linxiraos/pi-coding-agent/tools/output-meta";
-import { ReadTool } from "@linxiraos/pi-coding-agent/tools/read";
+import { ModelRegistry } from "@linxiraos/zeta/config/model-registry";
+import { Settings } from "@linxiraos/zeta/config/settings";
+import { AuthStorage } from "@linxiraos/zeta/session/auth-storage";
+import { SessionManager } from "@linxiraos/zeta/session/session-manager";
+import type { ToolSession } from "@linxiraos/zeta/tools";
+import { postProcessToolResult } from "@linxiraos/zeta/tools/output-meta";
+import { ReadTool } from "@linxiraos/zeta/tools/read";
 import { spillUrlIds, spillUrl } from "@linxiraos/pi-utils";
 
 function getTextOutput(result: AgentToolResult): string {

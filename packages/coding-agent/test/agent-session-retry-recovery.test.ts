@@ -5,14 +5,14 @@ import type { ApiKey, AssistantMessage, AssistantRetryRecovery, Model, Usage } f
 import { createMockModel, type MockResponse } from "@linxiraos/pi-ai/providers/mock";
 import * as envApiKey from "@linxiraos/pi-ai/env-api-key";
 import { getBundledModel } from "@linxiraos/pi-catalog/models";
-import { ModelRegistry } from "@linxiraos/pi-coding-agent/config/model-registry";
-import { Settings } from "@linxiraos/pi-coding-agent/config/settings";
-import { resolveAssistantErrorPresentation } from "@linxiraos/pi-coding-agent/session/transcript/transcript-render-helpers";
-import { AgentSession, type AgentSessionEvent } from "@linxiraos/pi-coding-agent/session/agent-session";
-import { AuthStorage } from "@linxiraos/pi-coding-agent/session/auth-storage";
-import { SILENT_ABORT_MARKER } from "@linxiraos/pi-coding-agent/session/messages";
-import type { SessionMessageEntry } from "@linxiraos/pi-coding-agent/session/session-entries";
-import { SessionManager } from "@linxiraos/pi-coding-agent/session/session-manager";
+import { ModelRegistry } from "@linxiraos/zeta/config/model-registry";
+import { Settings } from "@linxiraos/zeta/config/settings";
+import { resolveAssistantErrorPresentation } from "@linxiraos/zeta/session/transcript/transcript-render-helpers";
+import { AgentSession, type AgentSessionEvent } from "@linxiraos/zeta/session/agent-session";
+import { AuthStorage } from "@linxiraos/zeta/session/auth-storage";
+import { SILENT_ABORT_MARKER } from "@linxiraos/zeta/session/messages";
+import type { SessionMessageEntry } from "@linxiraos/zeta/session/session-entries";
+import { SessionManager } from "@linxiraos/zeta/session/session-manager";
 import { TempDir } from "@linxiraos/pi-utils";
 import { mockSchedulerWaitWithClock } from "./helpers/mock-scheduler-clock";
 

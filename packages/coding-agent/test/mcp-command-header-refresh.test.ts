@@ -13,9 +13,9 @@ import { afterEach, describe, expect, it } from "bun:test";
 import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
-import { MCPManager } from "@linxiraos/pi-coding-agent/mcp/manager";
-import type { MCPTool } from "@linxiraos/pi-coding-agent/mcp/tool-bridge";
-import type { MCPHttpServerConfig } from "@linxiraos/pi-coding-agent/mcp/types";
+import { MCPManager } from "@linxiraos/zeta/mcp/manager";
+import type { MCPTool } from "@linxiraos/zeta/mcp/tool-bridge";
+import type { MCPHttpServerConfig } from "@linxiraos/zeta/mcp/types";
 import { removeSyncWithRetries } from "@linxiraos/pi-utils";
 import { type FlakyHttpMcpServer, startFlakyHttpMcpServer } from "./fixtures/flaky-http-mcp";
 

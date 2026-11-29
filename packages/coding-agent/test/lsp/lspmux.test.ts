@@ -1,5 +1,5 @@
 import { describe, expect, it } from "bun:test";
-import { isLspmuxSupported, wrapWithLspmux } from "@linxiraos/pi-coding-agent/lsp/lspmux";
+import { isLspmuxSupported, wrapWithLspmux } from "@linxiraos/zeta/lsp/lspmux";
 
 const running = { available: true, running: true, binaryPath: "C:\\bin\\lspmux.exe", config: null };
 

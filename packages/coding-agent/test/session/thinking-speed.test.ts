@@ -3,7 +3,7 @@ import {
 	THINKING_SPEED_MAX,
 	ThinkingRateMeter,
 	ThinkingSpeedTracker,
-} from "@linxiraos/pi-coding-agent/session/transcript/thinking-speed";
+} from "@linxiraos/zeta/session/transcript/thinking-speed";
 import { currentTheme, setCurrentTheme } from "@linxiraos/pi-tui/theme/runtime";
 
 const restoreTheme = currentTheme();

@@ -1,19 +1,19 @@
 import { describe, expect, it, vi } from "bun:test";
 import { isRecord } from "@linxiraos/pi-utils";
-import { Settings } from "@linxiraos/pi-coding-agent/config/settings";
-import { JsRuntime } from "@linxiraos/pi-coding-agent/eval/js/shared/runtime";
-import { createBrowserPrelude } from "@linxiraos/pi-coding-agent/tools/browser";
+import { Settings } from "@linxiraos/zeta/config/settings";
+import { JsRuntime } from "@linxiraos/zeta/eval/js/shared/runtime";
+import { createBrowserPrelude } from "@linxiraos/zeta/tools/browser";
 import {
 	callInProcessTab,
 	type InProcessRunContext,
 	type InProcessRunTab,
 	runInProcessTab,
-} from "@linxiraos/pi-coding-agent/tools/browser/in-process-run";
-import { acquireBrowser } from "@linxiraos/pi-coding-agent/tools/browser/registry";
-import { acquireTab, releaseTab, runInTab } from "@linxiraos/pi-coding-agent/tools/browser/tab-supervisor";
-import type { SessionSnapshot } from "@linxiraos/pi-coding-agent/tools/browser/tab-protocol";
-import type { ToolSession } from "@linxiraos/pi-coding-agent/tools/index";
-import { ToolError } from "@linxiraos/pi-coding-agent/tools/tool-errors";
+} from "@linxiraos/zeta/tools/browser/in-process-run";
+import { acquireBrowser } from "@linxiraos/zeta/tools/browser/registry";
+import { acquireTab, releaseTab, runInTab } from "@linxiraos/zeta/tools/browser/tab-supervisor";
+import type { SessionSnapshot } from "@linxiraos/zeta/tools/browser/tab-protocol";
+import type { ToolSession } from "@linxiraos/zeta/tools/index";
+import { ToolError } from "@linxiraos/zeta/tools/tool-errors";
 import { type FakeAnswer, startFakeDaemon } from "./tern-fake-daemon";
 
 /** A backend tab (Tern, WebKit, cmux) whose `tab.run` code executes in this process. */

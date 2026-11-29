@@ -6,16 +6,12 @@ import { buildModel } from "@linxiraos/pi-catalog/build";
 import { factoryDroidRegistry } from "@linxiraos/pi-catalog/compat/factory-droid";
 import { buildFactoryDroidModel } from "@linxiraos/pi-catalog/discovery";
 import { modelKind } from "@linxiraos/pi-catalog/types";
-import { ModelRegistry } from "@linxiraos/pi-coding-agent/config/model-registry";
-import { Settings } from "@linxiraos/pi-coding-agent/config/settings";
-import type { CustomToolContext, CustomToolResult } from "@linxiraos/pi-coding-agent/extensibility/custom-tools";
-import { SessionManager } from "@linxiraos/pi-coding-agent/session/session-manager";
-import {
-	getImageGenTools,
-	getImageGenToolsWithRegistry,
-	imageGenTool,
-} from "@linxiraos/pi-coding-agent/tools/image-gen";
-import { encodeRawPng } from "@linxiraos/pi-coding-agent/utils/png-encode";
+import { ModelRegistry } from "@linxiraos/zeta/config/model-registry";
+import { Settings } from "@linxiraos/zeta/config/settings";
+import type { CustomToolContext, CustomToolResult } from "@linxiraos/zeta/extensibility/custom-tools";
+import { SessionManager } from "@linxiraos/zeta/session/session-manager";
+import { getImageGenTools, getImageGenToolsWithRegistry, imageGenTool } from "@linxiraos/zeta/tools/image-gen";
+import { encodeRawPng } from "@linxiraos/zeta/utils/png-encode";
 import { hasFsCode, removeWithRetries, TempDir } from "@linxiraos/pi-utils";
 import { createInMemoryAuthStorage } from "../helpers/agent-session-setup";
 

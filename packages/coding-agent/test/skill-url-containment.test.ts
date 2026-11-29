@@ -2,10 +2,10 @@ import { afterAll, beforeAll, describe, expect, it } from "bun:test";
 import * as fs from "node:fs/promises";
 import * as os from "node:os";
 import * as path from "node:path";
-import type { Skill } from "@linxiraos/pi-coding-agent/extensibility/skills";
-import { parseInternalUrl } from "@linxiraos/pi-coding-agent/internal-urls/parse";
-import { SkillProtocolHandler } from "@linxiraos/pi-coding-agent/internal-urls/skill-protocol";
-import { InternalUrlFilesystem } from "@linxiraos/pi-coding-agent/internal-urls/url-filesystem";
+import type { Skill } from "@linxiraos/zeta/extensibility/skills";
+import { parseInternalUrl } from "@linxiraos/zeta/internal-urls/parse";
+import { SkillProtocolHandler } from "@linxiraos/zeta/internal-urls/skill-protocol";
+import { InternalUrlFilesystem } from "@linxiraos/zeta/internal-urls/url-filesystem";
 import { ShellFsOp, type ShellFsResponse } from "@linxiraos/pi-natives";
 
 let tempDir: string;

@@ -8,15 +8,15 @@ import * as path from "node:path";
 import { Agent } from "@linxiraos/pi-agent-core";
 import { createMockModel } from "@linxiraos/pi-ai/providers/mock";
 import { getBundledModel } from "@linxiraos/pi-catalog/models";
-import { AsyncJobManager } from "@linxiraos/pi-coding-agent/async/job-manager";
-import { ModelRegistry } from "@linxiraos/pi-coding-agent/config/model-registry";
-import { Settings } from "@linxiraos/pi-coding-agent/config/settings";
-import { IrcBus } from "@linxiraos/pi-coding-agent/irc/bus";
-import { AgentRegistry } from "@linxiraos/pi-coding-agent/registry/agent-registry";
-import { AgentSession } from "@linxiraos/pi-coding-agent/session/agent-session";
-import type { AgentSessionHandle } from "@linxiraos/pi-coding-agent/session/agent-session-handle";
-import { AuthStorage } from "@linxiraos/pi-coding-agent/session/auth-storage";
-import { SessionManager } from "@linxiraos/pi-coding-agent/session/session-manager";
+import { AsyncJobManager } from "@linxiraos/zeta/async/job-manager";
+import { ModelRegistry } from "@linxiraos/zeta/config/model-registry";
+import { Settings } from "@linxiraos/zeta/config/settings";
+import { IrcBus } from "@linxiraos/zeta/irc/bus";
+import { AgentRegistry } from "@linxiraos/zeta/registry/agent-registry";
+import { AgentSession } from "@linxiraos/zeta/session/agent-session";
+import type { AgentSessionHandle } from "@linxiraos/zeta/session/agent-session-handle";
+import { AuthStorage } from "@linxiraos/zeta/session/auth-storage";
+import { SessionManager } from "@linxiraos/zeta/session/session-manager";
 import { TempDir } from "@linxiraos/pi-utils";
 
 describe("AgentSession run held open by a child agent", () => {

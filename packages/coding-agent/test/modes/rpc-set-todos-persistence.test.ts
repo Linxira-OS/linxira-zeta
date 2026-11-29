@@ -2,8 +2,8 @@ import { afterEach, beforeEach, expect, it } from "bun:test";
 import * as fs from "node:fs/promises";
 import * as os from "node:os";
 import * as path from "node:path";
-import { RpcClient } from "@linxiraos/pi-coding-agent/modes/rpc/rpc-client";
-import type { TodoPhase } from "@linxiraos/pi-coding-agent/tools/details/todo";
+import { RpcClient } from "@linxiraos/zeta/modes/rpc/rpc-client";
+import type { TodoPhase } from "@linxiraos/zeta/tools/details/todo";
 import { removeWithRetries } from "@linxiraos/pi-utils";
 
 let client: RpcClient;

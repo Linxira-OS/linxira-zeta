@@ -642,6 +642,23 @@ export interface ExtensionHostUIContext extends ExtensionUIContext {
 }
 
 export class ExtensionRunner {
+	/** The runtime handed to extension factories. */
+	getRuntime(): unknown {
+		return this.runtime;
+	}
+
+	/** Remove every extension matching `predicate` from the live set. */
+	removeExtensions(predicate: (extension: Extension) => boolean): Extension[] {
+		const removed: Extension[] = [];
+		for (let index = this.extensions.length - 1; index >= 0; index -= 1) {
+			const extension = this.extensions[index]!;
+			if (!predicate(extension)) continue;
+			this.extensions.splice(index, 1);
+			removed.unshift(extension);
+		}
+		return removed;
+	}
+
 	#uiContext: ExtensionHostUIContext;
 	#ownedUi = new Map<string, ExtensionUIContext>();
 	#mode: ExtensionMode = "print";
@@ -946,16 +963,18 @@ export class ExtensionRunner {
 		private readonly settings?: Settings,
 		private readonly localProtocolOptions?: LocalProtocolOptions,
 		/** The owning session's async jobs; absent outside a session. */
-		asyncJobs?: ExtensionAsyncJobAccess,
+		asyncJobs?: ExtensionAsyncJobAccess | (() => import("../../session/agent-session").AsyncJobSnapshot | null),
 		/** Identity of the agent this runner's session runs; defaults to the top-level agent. */
 		private readonly agent: ExtensionAgentIdentity = TOP_LEVEL_AGENT,
 		/** Builds `ctx.annotations`; supplied by the host that wires the bundled `/annotate` command. */
 		createAnnotations?: ExtensionAnnotationsFactory,
+		_agentRegistry?: unknown,
+		_ircBus?: unknown,
 	) {
 		this.#uiContext = noOpUIContext;
 		this.#getMemoryFn = getMemory;
 		this.#createAnnotations = createAnnotations;
-		this.#asyncJobs = asyncJobs;
+		this.#asyncJobs = typeof asyncJobs === "function" ? { getSnapshot: asyncJobs, cancel: () => false } : asyncJobs;
 		this.runtime.getShortcutConflict = (shortcut, extensionPath) => this.getShortcutConflict(shortcut, extensionPath);
 	}
 

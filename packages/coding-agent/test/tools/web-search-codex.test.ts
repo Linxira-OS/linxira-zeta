@@ -3,9 +3,9 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "bun:test";
 import { ThinkingLevel } from "@linxiraos/pi-agent-core";
 import { AuthStorage, type FetchImpl, type Model, SqliteAuthCredentialStore } from "@linxiraos/pi-ai";
 import { buildModel } from "@linxiraos/pi-catalog/build";
-import { ModelRegistry } from "@linxiraos/pi-coding-agent/config/model-registry";
-import type { SearchParams } from "@linxiraos/pi-coding-agent/web/search/providers/base";
-import { hasCodexSearch, searchCodex } from "@linxiraos/pi-coding-agent/web/search/providers/codex";
+import { ModelRegistry } from "@linxiraos/zeta/config/model-registry";
+import type { SearchParams } from "@linxiraos/zeta/web/search/providers/base";
+import { hasCodexSearch, searchCodex } from "@linxiraos/zeta/web/search/providers/codex";
 import { TempDir } from "@linxiraos/pi-utils";
 
 type CapturedRequest = {

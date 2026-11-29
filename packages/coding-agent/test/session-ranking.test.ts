@@ -2,13 +2,13 @@ import { Database } from "bun:sqlite";
 import { describe, expect, it } from "bun:test";
 import * as path from "node:path";
 import { gzipSync } from "node:zlib";
-import { runGcCommand } from "@linxiraos/pi-coding-agent/cli/gc-cli";
+import { runGcCommand } from "@linxiraos/zeta/cli/gc-cli";
 import {
 	mergeSessionRanking,
 	rankSessionSearchMatches,
-} from "@linxiraos/pi-coding-agent/modes/view-model/overlays/session-selector";
-import { listSessions, type SessionInfo } from "@linxiraos/pi-coding-agent/session/session-listing";
-import { MemorySessionStorage } from "@linxiraos/pi-coding-agent/session/session-storage";
+} from "@linxiraos/zeta/modes/view-model/overlays/session-selector";
+import { listSessions, type SessionInfo } from "@linxiraos/zeta/session/session-listing";
+import { MemorySessionStorage } from "@linxiraos/zeta/session/session-storage";
 import { getHistoryDbPath, getSessionsDir, TempDir } from "@linxiraos/pi-utils";
 
 function makeSession(id: string, overrides: Partial<SessionInfo> = {}): SessionInfo {

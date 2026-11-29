@@ -5,8 +5,8 @@ import { getOAuthProvider } from "@linxiraos/pi-ai/oauth";
 import { buildModel } from "@linxiraos/pi-catalog/build";
 import { writeModelCache } from "@linxiraos/pi-catalog/model-cache";
 import { resolveModelCacheProviderId, resolveOllamaModelCacheProviderId } from "@linxiraos/pi-catalog/provider-models";
-import { ModelRegistry, type ProviderConfigInput } from "@linxiraos/pi-coding-agent/config/model-registry";
-import { AuthStorage } from "@linxiraos/pi-coding-agent/session/auth-storage";
+import { ModelRegistry, type ProviderConfigInput } from "@linxiraos/zeta/config/model-registry";
+import { AuthStorage } from "@linxiraos/zeta/session/auth-storage";
 import { TempDir } from "@linxiraos/pi-utils";
 
 describe("ModelRegistry runtime source cleanup", () => {

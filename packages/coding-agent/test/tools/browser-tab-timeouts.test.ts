@@ -1,12 +1,9 @@
 import { describe, expect, it, vi } from "bun:test";
-import {
-	BROWSER_PAGE_PROTOCOL_TIMEOUT_MS,
-	BROWSER_PROTOCOL_TIMEOUT_MS,
-} from "@linxiraos/pi-coding-agent/tools/browser/launch";
-import { resolveOpTimeouts, resolveWaitTimeout } from "@linxiraos/pi-coding-agent/tools/browser/op-timeouts";
-import { parseRoleSelector } from "@linxiraos/pi-coding-agent/tools/browser/query-handlers";
-import { dispatchScroll, normalizeSelector } from "@linxiraos/pi-coding-agent/tools/browser/tab-worker";
-import { resolvePredicateTimeout } from "@linxiraos/pi-coding-agent/tools/run-scope";
+import { BROWSER_PAGE_PROTOCOL_TIMEOUT_MS, BROWSER_PROTOCOL_TIMEOUT_MS } from "@linxiraos/zeta/tools/browser/launch";
+import { resolveOpTimeouts, resolveWaitTimeout } from "@linxiraos/zeta/tools/browser/op-timeouts";
+import { parseRoleSelector } from "@linxiraos/zeta/tools/browser/query-handlers";
+import { dispatchScroll, normalizeSelector } from "@linxiraos/zeta/tools/browser/tab-worker";
+import { resolvePredicateTimeout } from "@linxiraos/zeta/tools/run-scope";
 import type { ConnectionTransport, Logger } from "puppeteer-core";
 import { Connection } from "puppeteer-core/lib/puppeteer/cdp/Connection.js";
 

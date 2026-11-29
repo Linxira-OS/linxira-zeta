@@ -3,16 +3,16 @@ import * as fs from "node:fs/promises";
 import * as path from "node:path";
 import type { Api, Model, ModelSpec } from "@linxiraos/pi-ai";
 import { buildModel } from "@linxiraos/pi-catalog/build";
-import * as capabilities from "@linxiraos/pi-coding-agent/capability";
-import { ModelRegistry } from "@linxiraos/pi-coding-agent/config/model-registry";
-import { Settings } from "@linxiraos/pi-coding-agent/config/settings";
-import { createAgentSession } from "@linxiraos/pi-coding-agent/sdk";
-import type { AgentSession } from "@linxiraos/pi-coding-agent/session/agent-session";
-import { AuthStorage } from "@linxiraos/pi-coding-agent/session/auth-storage";
-import { SessionManager } from "@linxiraos/pi-coding-agent/session/session-manager";
-import { buildSessionContextView } from "@linxiraos/pi-coding-agent/session/context-view";
-import * as repoContext from "@linxiraos/pi-coding-agent/utils/active-repo-context";
-import type { WorkspaceTree } from "@linxiraos/pi-coding-agent/workspace-tree";
+import * as capabilities from "@linxiraos/zeta/capability";
+import { ModelRegistry } from "@linxiraos/zeta/config/model-registry";
+import { Settings } from "@linxiraos/zeta/config/settings";
+import { createAgentSession } from "@linxiraos/zeta/sdk";
+import type { AgentSession } from "@linxiraos/zeta/session/agent-session";
+import { AuthStorage } from "@linxiraos/zeta/session/auth-storage";
+import { SessionManager } from "@linxiraos/zeta/session/session-manager";
+import { buildSessionContextView } from "@linxiraos/zeta/session/context-view";
+import * as repoContext from "@linxiraos/zeta/utils/active-repo-context";
+import type { WorkspaceTree } from "@linxiraos/zeta/workspace-tree";
 import { TempDir } from "@linxiraos/pi-utils";
 
 function buildLocalModel(api: string): Model<Api> {

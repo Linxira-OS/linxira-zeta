@@ -11,12 +11,12 @@ import { AssistantMessageEventStream } from "@linxiraos/pi-ai/utils/event-stream
 import { buildModel } from "@linxiraos/pi-catalog/build";
 import { getBundledModel } from "@linxiraos/pi-catalog/models";
 import { toModelSpec } from "@linxiraos/pi-catalog/provider-models/bundled-references";
-import { ModelRegistry } from "@linxiraos/pi-coding-agent/config/model-registry";
-import { Settings } from "@linxiraos/pi-coding-agent/config/settings";
-import { AgentSession } from "@linxiraos/pi-coding-agent/session/agent-session";
-import { AuthStorage } from "@linxiraos/pi-coding-agent/session/auth-storage";
-import { SessionManager } from "@linxiraos/pi-coding-agent/session/session-manager";
-import { computeNonMessageTokens } from "@linxiraos/pi-coding-agent/session/context-usage";
+import { ModelRegistry } from "@linxiraos/zeta/config/model-registry";
+import { Settings } from "@linxiraos/zeta/config/settings";
+import { AgentSession } from "@linxiraos/zeta/session/agent-session";
+import { AuthStorage } from "@linxiraos/zeta/session/auth-storage";
+import { SessionManager } from "@linxiraos/zeta/session/session-manager";
+import { computeNonMessageTokens } from "@linxiraos/zeta/session/context-usage";
 import * as snapcompact from "@linxiraos/zeta-compact";
 import { rejectionOf } from "./helpers/rejection";
 

@@ -10,11 +10,11 @@ import { afterEach, beforeEach, describe, expect, it, spyOn, vi } from "bun:test
 import * as fs from "node:fs/promises";
 import * as os from "node:os";
 import * as path from "node:path";
-import { CollabGuestLink } from "@linxiraos/pi-coding-agent/collab/guest";
-import { CollabHost } from "@linxiraos/pi-coding-agent/collab/host";
-import { collabHostsRuntimeDir, listCollabHosts } from "@linxiraos/pi-coding-agent/collab/registry";
-import { Settings } from "@linxiraos/pi-coding-agent/config/settings";
-import type { InteractiveModeContext } from "@linxiraos/pi-coding-agent/modes/types";
+import { CollabGuestLink } from "@linxiraos/zeta/collab/guest";
+import { CollabHost } from "@linxiraos/zeta/collab/host";
+import { collabHostsRuntimeDir, listCollabHosts } from "@linxiraos/zeta/collab/registry";
+import { Settings } from "@linxiraos/zeta/config/settings";
+import type { InteractiveModeContext } from "@linxiraos/zeta/modes/types";
 import * as utils from "@linxiraos/pi-utils";
 import {
 	directoryExists,

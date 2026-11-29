@@ -15,20 +15,20 @@ import {
 	NOTIFY_MAX_LINES,
 	type NotifyBatch,
 	OutputNotifier,
-} from "@linxiraos/pi-coding-agent/async";
-import { ModelRegistry } from "@linxiraos/pi-coding-agent/config/model-registry";
-import { Settings } from "@linxiraos/pi-coding-agent/config/settings";
-import { TextTap } from "@linxiraos/pi-coding-agent/job-widgets/text-tap";
-import { AgentRegistry } from "@linxiraos/pi-coding-agent/registry/agent-registry";
-import { AgentSession } from "@linxiraos/pi-coding-agent/session/agent-session";
-import { type AsyncNotifyEntry, buildAsyncNotifyBatchMessage } from "@linxiraos/pi-coding-agent/session/async-notify";
-import { AuthStorage } from "@linxiraos/pi-coding-agent/session/auth-storage";
-import { type CustomMessage, convertToLlm } from "@linxiraos/pi-coding-agent/session/messages";
-import { SessionManager } from "@linxiraos/pi-coding-agent/session/session-manager";
-import type { AsyncNotifyDetails } from "@linxiraos/pi-coding-agent/session/transcript/messages";
-import type { ToolSession } from "@linxiraos/pi-coding-agent/tools";
-import { BashTool } from "@linxiraos/pi-coding-agent/tools/bash";
-import { WaitTool } from "@linxiraos/pi-coding-agent/tools/wait";
+} from "@linxiraos/zeta/async";
+import { ModelRegistry } from "@linxiraos/zeta/config/model-registry";
+import { Settings } from "@linxiraos/zeta/config/settings";
+import { TextTap } from "@linxiraos/zeta/job-widgets/text-tap";
+import { AgentRegistry } from "@linxiraos/zeta/registry/agent-registry";
+import { AgentSession } from "@linxiraos/zeta/session/agent-session";
+import { type AsyncNotifyEntry, buildAsyncNotifyBatchMessage } from "@linxiraos/zeta/session/async-notify";
+import { AuthStorage } from "@linxiraos/zeta/session/auth-storage";
+import { type CustomMessage, convertToLlm } from "@linxiraos/zeta/session/messages";
+import { SessionManager } from "@linxiraos/zeta/session/session-manager";
+import type { AsyncNotifyDetails } from "@linxiraos/zeta/session/transcript/messages";
+import type { ToolSession } from "@linxiraos/zeta/tools";
+import { BashTool } from "@linxiraos/zeta/tools/bash";
+import { WaitTool } from "@linxiraos/zeta/tools/wait";
 import "../src/ui/styles/messages";
 import { TempDir } from "@linxiraos/pi-utils";
 import { printRows } from "../src/ui/print-rows";

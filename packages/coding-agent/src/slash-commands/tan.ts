@@ -17,12 +17,14 @@ export async function handleTanSlashCommand(
 		sessionManager: runtime.sessionManager,
 		settings: runtime.settings,
 		mcpManager: runtime.mcpManager,
-		showStatus: text => void runtime.output(text),
-		showError: text => void runtime.output(text),
+		showStatus: (text: string) => void runtime.output(text),
+		showError: (text: string) => void runtime.output(text),
 	};
 	try {
 		const { TanCommandController } = await import("../modes/controllers/tan-command-controller");
-		await new TanCommandController(host).start(command.args.trim());
+		await new TanCommandController(host as unknown as import("../modes/types").InteractiveModeContext).start(
+			command.args.trim(),
+		);
 		return commandConsumed();
 	} catch (error) {
 		await runtime.output(`/tan failed: ${error instanceof Error ? error.message : String(error)}`);

@@ -1,8 +1,8 @@
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "bun:test";
-import { resetSettingsForTest, Settings } from "@linxiraos/pi-coding-agent/config/settings";
-import { EventController } from "@linxiraos/pi-coding-agent/modes/controllers/event-controller";
-import type { AgentSessionEvent } from "@linxiraos/pi-coding-agent/session/agent-session";
-import { vocalizer } from "@linxiraos/pi-coding-agent/tts/vocalizer";
+import { resetSettingsForTest, Settings } from "@linxiraos/zeta/config/settings";
+import { EventController } from "@linxiraos/zeta/modes/controllers/event-controller";
+import type { AgentSessionEvent } from "@linxiraos/zeta/session/agent-session";
+import { vocalizer } from "@linxiraos/zeta/tts/vocalizer";
 import { createInteractiveModeContext } from "../../helpers/interactive-mode-context";
 import { initTheme } from "../../../src/ui/theme/service";
 

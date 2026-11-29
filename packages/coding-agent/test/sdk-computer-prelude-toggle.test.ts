@@ -5,16 +5,16 @@ import * as path from "node:path";
 import { AuthStorage, type Context } from "@linxiraos/pi-ai";
 import { createMockModel } from "@linxiraos/pi-ai/providers/mock";
 import { getBundledModel } from "@linxiraos/pi-catalog/models";
-import { ModelRegistry } from "@linxiraos/pi-coding-agent/config/model-registry";
-import { Settings } from "@linxiraos/pi-coding-agent/config/settings";
-import { MCPManager } from "@linxiraos/pi-coding-agent/mcp/manager";
-import { createAgentSession } from "@linxiraos/pi-coding-agent/sdk";
-import type { AgentSession } from "@linxiraos/pi-coding-agent/session/agent-session";
-import { SessionManager } from "@linxiraos/pi-coding-agent/session/session-manager";
+import { ModelRegistry } from "@linxiraos/zeta/config/model-registry";
+import { Settings } from "@linxiraos/zeta/config/settings";
+import { MCPManager } from "@linxiraos/zeta/mcp/manager";
+import { createAgentSession } from "@linxiraos/zeta/sdk";
+import type { AgentSession } from "@linxiraos/zeta/session/agent-session";
+import { SessionManager } from "@linxiraos/zeta/session/session-manager";
 import { removeSyncWithRetries, Snowflake } from "@linxiraos/pi-utils";
 
-import { cfgBrowserEnabled, cfgBrowserRelay } from "@linxiraos/pi-coding-agent/tools/browser/settings";
-import { cfgComputerEnabled } from "@linxiraos/pi-coding-agent/tools/settings";
+import { cfgBrowserEnabled, cfgBrowserRelay } from "@linxiraos/zeta/tools/browser/settings";
+import { cfgComputerEnabled } from "@linxiraos/zeta/tools/settings";
 
 // Guards the SDK/session boundary: browser and computer stay outside the tool
 // registry while their eval preludes follow live, session-local settings.

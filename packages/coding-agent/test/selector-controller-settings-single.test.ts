@@ -1,11 +1,11 @@
 import { afterAll, afterEach, beforeAll, describe, expect, it, spyOn, vi } from "bun:test";
-import { resetSettingsForTest, Settings } from "@linxiraos/pi-coding-agent/config/settings";
-import { ExtensionRuntime, loadExtensionFromFactory } from "@linxiraos/pi-coding-agent/extensibility/extensions/loader";
-import type { Extension, TodoBackendDefinition } from "@linxiraos/pi-coding-agent/extensibility/extensions/types";
-import { SelectorController } from "@linxiraos/pi-coding-agent/modes/controllers/selector-controller";
-import type { InteractiveModeContext } from "@linxiraos/pi-coding-agent/modes/types";
-import * as activityClient from "@linxiraos/pi-coding-agent/stats/activity-client";
-import { EventBus } from "@linxiraos/pi-coding-agent/utils/event-bus";
+import { resetSettingsForTest, Settings } from "@linxiraos/zeta/config/settings";
+import { ExtensionRuntime, loadExtensionFromFactory } from "@linxiraos/zeta/extensibility/extensions/loader";
+import type { Extension, TodoBackendDefinition } from "@linxiraos/zeta/extensibility/extensions/types";
+import { SelectorController } from "@linxiraos/zeta/modes/controllers/selector-controller";
+import type { InteractiveModeContext } from "@linxiraos/zeta/modes/types";
+import * as activityClient from "@linxiraos/zeta/stats/activity-client";
+import { EventBus } from "@linxiraos/zeta/utils/event-bus";
 import { type JSXNode, type KeyEvent, signal, type TextEdit, type UiNode } from "@linxiraos/pi-tui";
 import { jsx } from "@linxiraos/pi-tui/jsx-runtime";
 import * as themeLoader from "@linxiraos/pi-tui/theme/loader";

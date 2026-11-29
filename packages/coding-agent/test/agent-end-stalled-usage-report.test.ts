@@ -14,11 +14,11 @@ import * as envApiKey from "@linxiraos/pi-ai/env-api-key";
 import { createMockModel } from "@linxiraos/pi-ai/providers/mock";
 import { opencodeGoUsageProvider } from "@linxiraos/pi-ai/usage/opencode-go";
 import { getBundledModel } from "@linxiraos/pi-catalog/models";
-import { ModelRegistry } from "@linxiraos/pi-coding-agent/config/model-registry";
-import { Settings } from "@linxiraos/pi-coding-agent/config/settings";
-import { AgentSession, type AgentSessionEvent } from "@linxiraos/pi-coding-agent/session/agent-session";
-import { AuthStorage, SqliteAuthCredentialStore } from "@linxiraos/pi-coding-agent/session/auth-storage";
-import { SessionManager } from "@linxiraos/pi-coding-agent/session/session-manager";
+import { ModelRegistry } from "@linxiraos/zeta/config/model-registry";
+import { Settings } from "@linxiraos/zeta/config/settings";
+import { AgentSession, type AgentSessionEvent } from "@linxiraos/zeta/session/agent-session";
+import { AuthStorage, SqliteAuthCredentialStore } from "@linxiraos/zeta/session/auth-storage";
+import { SessionManager } from "@linxiraos/zeta/session/session-manager";
 import { TempDir } from "@linxiraos/pi-utils";
 
 /** Mirrors USAGE_LIMIT_BOOKKEEPING_TIMEOUT_MS in turn-recovery.ts. */

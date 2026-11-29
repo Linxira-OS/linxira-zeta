@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from "bun:test";
 import * as path from "node:path";
-import { FileSessionStorage } from "@linxiraos/pi-coding-agent/session/session-storage";
+import { FileSessionStorage } from "@linxiraos/zeta/session/session-storage";
 import { TempDir } from "@linxiraos/pi-utils";
 
 afterEach(() => {

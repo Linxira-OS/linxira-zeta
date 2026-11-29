@@ -4,15 +4,15 @@ import { AuthStorage, SqliteAuthCredentialStore } from "@linxiraos/pi-ai";
 import { setUnpausedProviders } from "@linxiraos/pi-ai/oauth";
 import * as compatAuth from "@linxiraos/pi-catalog/compat/auth";
 import { AuthBrokerError, type AuthBrokerServerHandle, startAuthBroker } from "@linxiraos/pi-ai/auth-broker";
-import { resetSettingsForTest, Settings } from "@linxiraos/pi-coding-agent/config/settings";
-import { discoverAuthStorage } from "@linxiraos/pi-coding-agent/sdk";
-import { AgentStorage } from "@linxiraos/pi-coding-agent/session/agent-storage";
+import { resetSettingsForTest, Settings } from "@linxiraos/zeta/config/settings";
+import { discoverAuthStorage } from "@linxiraos/zeta/sdk";
+import { AgentStorage } from "@linxiraos/zeta/session/agent-storage";
 import {
 	createAuthStorageSettingsSync,
 	describeAuthBrokerStartupError,
-} from "@linxiraos/pi-coding-agent/session/auth-broker-config";
+} from "@linxiraos/zeta/session/auth-broker-config";
 import { TempDir } from "@linxiraos/pi-utils";
-import { cfgAuthBrokerUrl, cfgAuthUnpausedProviders } from "@linxiraos/pi-coding-agent/config/model-settings";
+import { cfgAuthBrokerUrl, cfgAuthUnpausedProviders } from "@linxiraos/zeta/config/model-settings";
 
 const PROVIDER = "live-broker-test";
 const TOKEN = "live-broker-bearer";

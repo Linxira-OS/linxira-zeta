@@ -8,14 +8,14 @@
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from "bun:test";
 import * as fs from "node:fs";
 import * as path from "node:path";
-import { ModelRegistry } from "@linxiraos/pi-coding-agent/config/model-registry";
-import { resetSettingsForTest, Settings } from "@linxiraos/pi-coding-agent/config/settings";
-import { executeBash } from "@linxiraos/pi-coding-agent/exec/bash-executor";
-import { loadExtensions } from "@linxiraos/pi-coding-agent/extensibility/extensions/loader";
-import { ExtensionRunner } from "@linxiraos/pi-coding-agent/extensibility/extensions/runner";
-import type { ExtensionAgentIdentity } from "@linxiraos/pi-coding-agent/extensibility/extensions/types";
-import { AuthStorage } from "@linxiraos/pi-coding-agent/session/auth-storage";
-import { SessionManager } from "@linxiraos/pi-coding-agent/session/session-manager";
+import { ModelRegistry } from "@linxiraos/zeta/config/model-registry";
+import { resetSettingsForTest, Settings } from "@linxiraos/zeta/config/settings";
+import { executeBash } from "@linxiraos/zeta/exec/bash-executor";
+import { loadExtensions } from "@linxiraos/zeta/extensibility/extensions/loader";
+import { ExtensionRunner } from "@linxiraos/zeta/extensibility/extensions/runner";
+import type { ExtensionAgentIdentity } from "@linxiraos/zeta/extensibility/extensions/types";
+import { AuthStorage } from "@linxiraos/zeta/session/auth-storage";
+import { SessionManager } from "@linxiraos/zeta/session/session-manager";
 import { TempDir } from "@linxiraos/pi-utils";
 import { __resetShellConfigCacheForTests, getShellConfig } from "@linxiraos/pi-utils/procmgr";
 

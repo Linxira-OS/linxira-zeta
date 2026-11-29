@@ -3,28 +3,24 @@ import * as fs from "node:fs/promises";
 import * as os from "node:os";
 import * as path from "node:path";
 import type { AssistantMessage } from "@linxiraos/pi-ai";
-import type { ModelRegistry } from "@linxiraos/pi-coding-agent/config/model-registry";
-import { Settings } from "@linxiraos/pi-coding-agent/config/settings";
-import type { LoadExtensionsResult } from "@linxiraos/pi-coding-agent/extensibility/extensions/types";
-import {
-	cfgLspDiagnosticsOnEdit,
-	cfgLspDiagnosticsOnWrite,
-	cfgLspFormatOnWrite,
-} from "@linxiraos/pi-coding-agent/lsp/settings";
-import type { PlanModeState } from "@linxiraos/pi-coding-agent/plan-mode/state";
-import type { CreateAgentSessionOptions, CreateAgentSessionResult } from "@linxiraos/pi-coding-agent/sdk";
-import * as sdkModule from "@linxiraos/pi-coding-agent/sdk";
-import type { AgentSession, AgentSessionEvent, PromptOptions } from "@linxiraos/pi-coding-agent/session/agent-session";
-import { TaskTool } from "@linxiraos/pi-coding-agent/task";
-import * as discoveryModule from "@linxiraos/pi-coding-agent/task/discovery";
-import type { AgentDefinition } from "@linxiraos/pi-coding-agent/task/types";
-import type { TaskParams } from "@linxiraos/pi-coding-agent/task/task-details";
-import type { IsolationHandle, WorktreeBaseline } from "@linxiraos/pi-coding-agent/task/worktree";
-import * as worktreeModule from "@linxiraos/pi-coding-agent/task/worktree";
-import type { ToolSession } from "@linxiraos/pi-coding-agent/tools";
+import type { ModelRegistry } from "@linxiraos/zeta/config/model-registry";
+import { Settings } from "@linxiraos/zeta/config/settings";
+import type { LoadExtensionsResult } from "@linxiraos/zeta/extensibility/extensions/types";
+import { cfgLspDiagnosticsOnEdit, cfgLspDiagnosticsOnWrite, cfgLspFormatOnWrite } from "@linxiraos/zeta/lsp/settings";
+import type { PlanModeState } from "@linxiraos/zeta/plan-mode/state";
+import type { CreateAgentSessionOptions, CreateAgentSessionResult } from "@linxiraos/zeta/sdk";
+import * as sdkModule from "@linxiraos/zeta/sdk";
+import type { AgentSession, AgentSessionEvent, PromptOptions } from "@linxiraos/zeta/session/agent-session";
+import { TaskTool } from "@linxiraos/zeta/task";
+import * as discoveryModule from "@linxiraos/zeta/task/discovery";
+import type { AgentDefinition } from "@linxiraos/zeta/task/types";
+import type { TaskParams } from "@linxiraos/zeta/task/task-details";
+import type { IsolationHandle, WorktreeBaseline } from "@linxiraos/zeta/task/worktree";
+import * as worktreeModule from "@linxiraos/zeta/task/worktree";
+import type { ToolSession } from "@linxiraos/zeta/tools";
 import { removeWithRetries } from "@linxiraos/pi-utils";
-import "@linxiraos/pi-coding-agent/tools/yield";
-import { EventBus } from "@linxiraos/pi-coding-agent/utils/event-bus";
+import "@linxiraos/zeta/tools/yield";
+import { EventBus } from "@linxiraos/zeta/utils/event-bus";
 import { createSessionDefaults } from "../helpers/session-defaults";
 
 const TEST_TASK: TaskParams = { agent: "task", name: "CheckLsp", task: "Inspect LSP tools." };

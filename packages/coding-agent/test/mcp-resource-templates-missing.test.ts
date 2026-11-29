@@ -22,10 +22,10 @@ import {
 	disconnectServer,
 	type HostedMCPConnection,
 	listResourceTemplates,
-} from "@linxiraos/pi-coding-agent/mcp/client";
-import { disposeLocalMcpHost } from "@linxiraos/pi-coding-agent/mcp/host/local";
-import { MCPManager } from "@linxiraos/pi-coding-agent/mcp/manager";
-import type { MCPStdioServerConfig } from "@linxiraos/pi-coding-agent/mcp/types";
+} from "@linxiraos/zeta/mcp/client";
+import { disposeLocalMcpHost } from "@linxiraos/zeta/mcp/host/local";
+import { MCPManager } from "@linxiraos/zeta/mcp/manager";
+import type { MCPStdioServerConfig } from "@linxiraos/zeta/mcp/types";
 import { RESOURCE_URIS } from "./fixtures/resources-no-templates-mcp";
 import { rejectionOf } from "./helpers/rejection";
 import { FakeHost } from "./mcp-host/link-fake-host";

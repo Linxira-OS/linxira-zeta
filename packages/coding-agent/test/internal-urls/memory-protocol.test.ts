@@ -2,22 +2,22 @@ import { afterAll, afterEach, beforeEach, describe, expect, it } from "bun:test"
 import * as fs from "node:fs/promises";
 import * as os from "node:os";
 import * as path from "node:path";
-import { Settings } from "@linxiraos/pi-coding-agent/config/settings";
-import { InternalUrlRouter } from "@linxiraos/pi-coding-agent/internal-urls";
-import { getMemoryRoot } from "@linxiraos/pi-coding-agent/memories";
+import { Settings } from "@linxiraos/zeta/config/settings";
+import { InternalUrlRouter } from "@linxiraos/zeta/internal-urls";
+import { getMemoryRoot } from "@linxiraos/zeta/memories";
 import {
 	loadMnemopi,
 	loadMnemopiCore,
 	MnemopiSessionState,
 	setMnemopiSessionState,
-} from "@linxiraos/pi-coding-agent/mnemopi/state";
-import { getInternalUrlSuggestions } from "@linxiraos/pi-coding-agent/internal-urls/completion";
-import { AgentRegistry } from "@linxiraos/pi-coding-agent/registry/agent-registry";
-import type { AgentSession } from "@linxiraos/pi-coding-agent/session/agent-session";
-import { SessionManager } from "@linxiraos/pi-coding-agent/session/session-manager";
-import type { ToolSession } from "@linxiraos/pi-coding-agent/tools";
-import { GlobTool } from "@linxiraos/pi-coding-agent/tools/glob";
-import { ReadTool } from "@linxiraos/pi-coding-agent/tools/read";
+} from "@linxiraos/zeta/mnemopi/state";
+import { getInternalUrlSuggestions } from "@linxiraos/zeta/internal-urls/completion";
+import { AgentRegistry } from "@linxiraos/zeta/registry/agent-registry";
+import type { AgentSession } from "@linxiraos/zeta/session/agent-session";
+import { SessionManager } from "@linxiraos/zeta/session/session-manager";
+import type { ToolSession } from "@linxiraos/zeta/tools";
+import { GlobTool } from "@linxiraos/zeta/tools/glob";
+import { ReadTool } from "@linxiraos/zeta/tools/read";
 import { getAgentDir, removeWithRetries, setAgentDir, TempDir } from "@linxiraos/pi-utils";
 import { currentTheme, setCurrentTheme } from "@linxiraos/pi-tui/theme/runtime";
 
@@ -140,6 +140,7 @@ describe("MemoryProtocolHandler", () => {
 			const manager = SessionManager.inMemory(cwd);
 			const journal = {
 				appendCustomEntry: manager.appendCustomEntry.bind(manager),
+				getArtifactContent: async () => null,
 				ensureOnDisk: manager.ensureOnDisk.bind(manager),
 				flush: manager.flush.bind(manager),
 				getBranch: manager.getBranch.bind(manager),

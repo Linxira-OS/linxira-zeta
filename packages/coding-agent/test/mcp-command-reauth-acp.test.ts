@@ -13,14 +13,14 @@ import * as fs from "node:fs/promises";
 import * as os from "node:os";
 import * as path from "node:path";
 import { AuthStorage, SqliteAuthCredentialStore } from "@linxiraos/pi-ai";
-import { Settings } from "@linxiraos/pi-coding-agent/config/settings";
-import * as mcpClient from "@linxiraos/pi-coding-agent/mcp/client";
-import * as oauthDiscovery from "@linxiraos/pi-coding-agent/mcp/oauth-discovery";
-import * as oauthFlow from "@linxiraos/pi-coding-agent/mcp/oauth-flow";
-import * as openUtil from "@linxiraos/pi-coding-agent/utils/open";
-import { handleMcpAcp } from "@linxiraos/pi-coding-agent/slash-commands/helpers/mcp";
-import type { ParsedSlashCommand, SlashCommandRuntime } from "@linxiraos/pi-coding-agent/slash-commands/types";
-import { cfgMcpEnableProjectConfig } from "@linxiraos/pi-coding-agent/mcp/settings";
+import { Settings } from "@linxiraos/zeta/config/settings";
+import * as mcpClient from "@linxiraos/zeta/mcp/client";
+import * as oauthDiscovery from "@linxiraos/zeta/mcp/oauth-discovery";
+import * as oauthFlow from "@linxiraos/zeta/mcp/oauth-flow";
+import * as openUtil from "@linxiraos/zeta/utils/open";
+import { handleMcpAcp } from "@linxiraos/zeta/slash-commands/helpers/mcp";
+import type { ParsedSlashCommand, SlashCommandRuntime } from "@linxiraos/zeta/slash-commands/types";
+import { cfgMcpEnableProjectConfig } from "@linxiraos/zeta/mcp/settings";
 import {
 	getConfigRootDir,
 	getMCPConfigPath,

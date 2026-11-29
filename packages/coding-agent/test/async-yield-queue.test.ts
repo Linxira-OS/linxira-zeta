@@ -5,9 +5,9 @@ import {
 	ASIDE_MESSAGE_DISCARD,
 	type CommittableAsideMessage,
 } from "@linxiraos/pi-agent-core";
-import { type AsyncJob, AsyncJobManager, type AsyncJobType } from "@linxiraos/pi-coding-agent/async";
-import type { CustomMessage } from "@linxiraos/pi-coding-agent/session/messages";
-import { YieldQueue } from "@linxiraos/pi-coding-agent/session/yield-queue";
+import { type AsyncJob, AsyncJobManager, type AsyncJobType } from "@linxiraos/zeta/async";
+import type { CustomMessage } from "@linxiraos/zeta/session/messages";
+import { YieldQueue } from "@linxiraos/zeta/session/yield-queue";
 
 type AsyncEntry = {
 	jobId: string;

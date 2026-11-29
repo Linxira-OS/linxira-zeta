@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "bun:test";
-import { HistoryStorage } from "@linxiraos/pi-coding-agent/session/history-storage";
+import { HistoryStorage } from "@linxiraos/zeta/session/history-storage";
 import { TempDir } from "@linxiraos/pi-utils";
 
 let tempDir: TempDir | null = null;

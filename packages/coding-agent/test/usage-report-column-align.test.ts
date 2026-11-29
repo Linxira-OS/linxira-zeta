@@ -1,7 +1,7 @@
 import { beforeAll, describe, expect, it } from "bun:test";
 import { stripVTControlCharacters } from "node:util";
 import type { UsageReport } from "@linxiraos/pi-ai";
-import { renderUsageReports } from "@linxiraos/pi-coding-agent/modes/controllers/command-controller";
+import { renderUsageReports } from "@linxiraos/zeta/modes/controllers/command-controller";
 import { initTheme } from "../src/ui/theme/service";
 import { currentTheme } from "@linxiraos/pi-tui/theme/runtime";
 

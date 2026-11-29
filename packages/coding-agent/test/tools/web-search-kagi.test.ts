@@ -1,9 +1,9 @@
 import { afterAll, afterEach, beforeEach, describe, expect, it, setSystemTime, vi } from "bun:test";
 import type { AuthStorage, FetchImpl } from "@linxiraos/pi-ai";
-import { ModelRegistry } from "@linxiraos/pi-coding-agent/config/model-registry";
-import { type KagiSearchRequest, searchWithKagi } from "@linxiraos/pi-coding-agent/web/kagi";
-import { KagiProvider, searchKagi } from "@linxiraos/pi-coding-agent/web/search/providers/kagi";
-import { SearchProviderError } from "@linxiraos/pi-coding-agent/web/search/types";
+import { ModelRegistry } from "@linxiraos/zeta/config/model-registry";
+import { type KagiSearchRequest, searchWithKagi } from "@linxiraos/zeta/web/kagi";
+import { KagiProvider, searchKagi } from "@linxiraos/zeta/web/search/providers/kagi";
+import { SearchProviderError } from "@linxiraos/zeta/web/search/types";
 import { createInMemoryAuthStorage } from "../helpers/agent-session-setup";
 
 const providerAuthStorage = createInMemoryAuthStorage();

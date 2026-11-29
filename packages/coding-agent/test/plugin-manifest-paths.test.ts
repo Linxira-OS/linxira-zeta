@@ -6,8 +6,8 @@ import {
 	resolvePluginExtensionPaths,
 	resolvePluginManifestEntries,
 	resolvePluginToolPaths,
-} from "@linxiraos/pi-coding-agent/extensibility/plugins/loader";
-import type { InstalledPlugin, PluginManifest } from "@linxiraos/pi-coding-agent/extensibility/plugins/types";
+} from "@linxiraos/zeta/extensibility/plugins/loader";
+import type { InstalledPlugin, PluginManifest } from "@linxiraos/zeta/extensibility/plugins/types";
 import { removeSyncWithRetries } from "@linxiraos/pi-utils";
 
 function makePlugin(pluginPath: string, manifest: PluginManifest): InstalledPlugin {

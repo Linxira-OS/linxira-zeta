@@ -2,19 +2,19 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "bun:test";
 import * as fs from "node:fs/promises";
 import * as os from "node:os";
 import * as path from "node:path";
-import "@linxiraos/pi-coding-agent/discovery";
-import { clearCache as clearFsCache } from "@linxiraos/pi-coding-agent/capability/fs";
-import { loadSkillshareSkills } from "@linxiraos/pi-coding-agent/discovery/skillshare";
-import { loadSkills } from "@linxiraos/pi-coding-agent/extensibility/skills";
-import { SkillProtocolHandler } from "@linxiraos/pi-coding-agent/internal-urls/skill-protocol";
-import { parseInternalUrl } from "@linxiraos/pi-coding-agent/internal-urls/parse";
+import "@linxiraos/zeta/discovery";
+import { clearCache as clearFsCache } from "@linxiraos/zeta/capability/fs";
+import { loadSkillshareSkills } from "@linxiraos/zeta/discovery/skillshare";
+import { loadSkills } from "@linxiraos/zeta/extensibility/skills";
+import { SkillProtocolHandler } from "@linxiraos/zeta/internal-urls/skill-protocol";
+import { parseInternalUrl } from "@linxiraos/zeta/internal-urls/parse";
 import {
 	getSkillshareStoreDir,
 	getSkillStorePath,
 	STORE_INTEGRITY_FILE,
 	type SkillsLock,
 	writeSkillsLock,
-} from "@linxiraos/pi-coding-agent/skillshare/manifest";
+} from "@linxiraos/zeta/skillshare/manifest";
 import { removeWithRetries } from "@linxiraos/pi-utils";
 import { getAgentDir, setAgentDir } from "@linxiraos/pi-utils/dirs";
 

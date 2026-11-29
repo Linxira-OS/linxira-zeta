@@ -4,9 +4,9 @@ import * as ai from "@linxiraos/pi-ai";
 import { Effort, type Model } from "@linxiraos/pi-ai";
 import { buildModel } from "@linxiraos/pi-catalog/build";
 import { getBundledModel } from "@linxiraos/pi-catalog/models";
-import { classifyDifficulty } from "@linxiraos/pi-coding-agent/auto-thinking/classifier";
-import { ModelRegistry } from "@linxiraos/pi-coding-agent/config/model-registry";
-import { Settings } from "@linxiraos/pi-coding-agent/config/settings";
+import { classifyDifficulty } from "@linxiraos/zeta/auto-thinking/classifier";
+import { ModelRegistry } from "@linxiraos/zeta/config/model-registry";
+import { Settings } from "@linxiraos/zeta/config/settings";
 import {
 	AUTO_THINKING,
 	clampAutoThinkingEffort,
@@ -15,9 +15,9 @@ import {
 	parseThinkingLevel,
 	resolveProvisionalAutoLevel,
 	resolveTaskEffortLevel,
-} from "@linxiraos/pi-coding-agent/thinking/levels";
-import type { TinyMemoryLocalModelKey } from "@linxiraos/pi-coding-agent/tiny/models";
-import { tinyModelClient } from "@linxiraos/pi-coding-agent/tiny/title-client";
+} from "@linxiraos/zeta/thinking/levels";
+import type { TinyMemoryLocalModelKey } from "@linxiraos/zeta/tiny/models";
+import { tinyModelClient } from "@linxiraos/zeta/tiny/title-client";
 import { createInMemoryAuthStorage } from "./helpers/agent-session-setup";
 
 describe("auto thinking classifier helpers", () => {

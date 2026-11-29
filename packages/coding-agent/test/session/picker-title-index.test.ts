@@ -2,8 +2,8 @@ import { afterEach, beforeEach, describe, expect, it } from "bun:test";
 import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
-import { closeSessionIndex } from "@linxiraos/pi-coding-agent/session/session-index";
-import { SessionManager } from "@linxiraos/pi-coding-agent/session/session-manager";
+import { closeSessionIndex } from "@linxiraos/zeta/session/session-index";
+import { SessionManager } from "@linxiraos/zeta/session/session-manager";
 import { getConfigRootDir, removeSyncWithRetries, setAgentDir } from "@linxiraos/pi-utils";
 import { makeAssistantMessage } from "../session-manager/helpers";
 

@@ -5,14 +5,14 @@
  * appending to that tree for the life of the process.
  */
 import { afterEach, describe, expect, it, spyOn } from "bun:test";
-import { parseArgs, type Args } from "@linxiraos/pi-coding-agent/cli/args";
-import { Settings } from "@linxiraos/pi-coding-agent/config/settings";
-import { clearOmpExtensionCliRoots } from "@linxiraos/pi-coding-agent/discovery/omp-extension-roots";
-import { runRootCommand } from "@linxiraos/pi-coding-agent/main";
-import type { CreateAgentSessionResult } from "@linxiraos/pi-coding-agent/sdk";
-import type { AgentSession } from "@linxiraos/pi-coding-agent/session/agent-session";
-import { AuthStorage } from "@linxiraos/pi-coding-agent/session/auth-storage";
-import { SessionManager } from "@linxiraos/pi-coding-agent/session/session-manager";
+import { parseArgs, type Args } from "@linxiraos/zeta/cli/args";
+import { Settings } from "@linxiraos/zeta/config/settings";
+import { clearOmpExtensionCliRoots } from "@linxiraos/zeta/discovery/omp-extension-roots";
+import { runRootCommand } from "@linxiraos/zeta/main";
+import type { CreateAgentSessionResult } from "@linxiraos/zeta/sdk";
+import type { AgentSession } from "@linxiraos/zeta/session/agent-session";
+import { AuthStorage } from "@linxiraos/zeta/session/auth-storage";
+import { SessionManager } from "@linxiraos/zeta/session/session-manager";
 import { logger, postmortem, TempDir } from "@linxiraos/pi-utils";
 
 const tempDirs: TempDir[] = [];

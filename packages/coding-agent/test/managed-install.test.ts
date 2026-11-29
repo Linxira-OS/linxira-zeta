@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it } from "bun:test";
 import * as fs from "node:fs/promises";
 import * as path from "node:path";
-import { managedInstallName } from "@linxiraos/pi-coding-agent/cli/managed-install";
+import { managedInstallName } from "@linxiraos/zeta/cli/managed-install";
 import { TempDir } from "@linxiraos/pi-utils";
 
 let temp: TempDir;

@@ -18,16 +18,16 @@ import { resolveWireModelId } from "@linxiraos/pi-catalog/model-thinking";
 import * as catalogModels from "@linxiraos/pi-catalog/models";
 import { calculateUsageCost, getBundledModels } from "@linxiraos/pi-catalog/models";
 import { modelKind } from "@linxiraos/pi-catalog/types";
-import { finalizeCustomModel } from "@linxiraos/pi-coding-agent/config/custom-models";
-import { applyModelPatch, mergeDiscoveredModel } from "@linxiraos/pi-coding-agent/config/model-patch";
-import { ModelRegistry } from "@linxiraos/pi-coding-agent/config/model-registry";
-import { resolveRoleChain, resolveSessionModelSelector } from "@linxiraos/pi-coding-agent/config/model-resolver";
-import { roleCandidatePool } from "@linxiraos/pi-coding-agent/config/model-roles";
-import { resetSettingsForTest, Settings, settings } from "@linxiraos/pi-coding-agent/config/settings";
-import { AuthStorage } from "@linxiraos/pi-coding-agent/session/auth-storage";
+import { finalizeCustomModel } from "@linxiraos/zeta/config/custom-models";
+import { applyModelPatch, mergeDiscoveredModel } from "@linxiraos/zeta/config/model-patch";
+import { ModelRegistry } from "@linxiraos/zeta/config/model-registry";
+import { resolveRoleChain, resolveSessionModelSelector } from "@linxiraos/zeta/config/model-resolver";
+import { roleCandidatePool } from "@linxiraos/zeta/config/model-roles";
+import { resetSettingsForTest, Settings, settings } from "@linxiraos/zeta/config/settings";
+import { AuthStorage } from "@linxiraos/zeta/session/auth-storage";
 import { removeSyncWithRetries, Snowflake } from "@linxiraos/pi-utils";
 
-import { cfgCompactionModelThresholds, cfgExtendedContext } from "@linxiraos/pi-coding-agent/session/context-settings";
+import { cfgCompactionModelThresholds, cfgExtendedContext } from "@linxiraos/zeta/session/context-settings";
 
 describe("ModelRegistry", () => {
 	let tempDir: string;

@@ -6,18 +6,18 @@ import type { Api, AssistantMessage, Message, Model } from "@linxiraos/pi-ai";
 import { buildModel } from "@linxiraos/pi-catalog/build";
 import { TempDir } from "@linxiraos/pi-utils";
 import { createMockModel } from "@linxiraos/pi-ai/providers/mock";
-import { Settings } from "@linxiraos/pi-coding-agent/config/settings";
+import { Settings } from "@linxiraos/zeta/config/settings";
 import type {
 	ExtensionFormDialogResult,
 	ExtensionUIDialogOptions,
 	ExtensionUISelectItem,
-} from "@linxiraos/pi-coding-agent/extensibility/extensions";
-import type { ToolSession } from "@linxiraos/pi-coding-agent/tools";
-import { AskTool, recoverAskHtml } from "@linxiraos/pi-coding-agent/tools/ask";
-import { ToolAbortError } from "@linxiraos/pi-coding-agent/tools/tool-errors";
+} from "@linxiraos/zeta/extensibility/extensions";
+import type { ToolSession } from "@linxiraos/zeta/tools";
+import { AskTool, recoverAskHtml } from "@linxiraos/zeta/tools/ask";
+import { ToolAbortError } from "@linxiraos/zeta/tools/tool-errors";
 import * as terminalSession from "@linxiraos/pi-tui/driver/session";
-import { tagImageAttachmentSource } from "@linxiraos/pi-coding-agent/utils/image-source";
-import { ToolError } from "@linxiraos/pi-coding-agent/tools/tool-errors";
+import { tagImageAttachmentSource } from "@linxiraos/zeta/utils/image-source";
+import { ToolError } from "@linxiraos/zeta/tools/tool-errors";
 import { currentTheme, setCurrentTheme } from "@linxiraos/pi-tui/theme/runtime";
 
 const restoreTheme = currentTheme();

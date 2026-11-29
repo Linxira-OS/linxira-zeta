@@ -1,9 +1,9 @@
 import { afterAll, describe, expect, it, spyOn } from "bun:test";
 import * as registry from "@linxiraos/pi-ai/registry";
 import * as authRules from "@linxiraos/pi-catalog/compat/auth";
-import type { LogoutAccount } from "@linxiraos/pi-coding-agent/modes/view-model/overlays/logout-account-selector";
-import { AuthStorage, type StoredAuthCredential } from "@linxiraos/pi-coding-agent/session/auth-storage";
-import { logoutCredential, toLogoutAccounts } from "@linxiraos/pi-coding-agent/slash-commands/helpers/logout";
+import type { LogoutAccount } from "@linxiraos/zeta/modes/view-model/overlays/logout-account-selector";
+import { AuthStorage, type StoredAuthCredential } from "@linxiraos/zeta/session/auth-storage";
+import { logoutCredential, toLogoutAccounts } from "@linxiraos/zeta/slash-commands/helpers/logout";
 import { bubbleEvent, pathTo } from "@linxiraos/pi-tui/dispatch";
 import { currentTheme, setCurrentTheme } from "@linxiraos/pi-tui/theme/runtime";
 import type { TspPickerProps } from "@linxiraos/pi-wire";

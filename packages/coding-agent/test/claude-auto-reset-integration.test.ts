@@ -10,24 +10,24 @@ import { createMockModel } from "@linxiraos/pi-ai/providers/mock";
 import * as envApiKey from "@linxiraos/pi-ai/env-api-key";
 import { closeModelCache } from "@linxiraos/pi-catalog/model-cache";
 import { getBundledModel } from "@linxiraos/pi-catalog/models";
-import { runUsageCommand } from "@linxiraos/pi-coding-agent/cli/usage-cli";
-import { ModelRegistry } from "@linxiraos/pi-coding-agent/config/model-registry";
-import { Settings } from "@linxiraos/pi-coding-agent/config/settings";
-import { ExtensionRuntime } from "@linxiraos/pi-coding-agent/extensibility/extensions/loader";
-import { ExtensionRunner } from "@linxiraos/pi-coding-agent/extensibility/extensions/runner";
-import { initializeExtensions } from "@linxiraos/pi-coding-agent/modes/runtime-init";
-import * as sdkModule from "@linxiraos/pi-coding-agent/sdk";
-import { AgentSession } from "@linxiraos/pi-coding-agent/session/agent-session";
-import { AuthStorage } from "@linxiraos/pi-coding-agent/session/auth-storage";
+import { runUsageCommand } from "@linxiraos/zeta/cli/usage-cli";
+import { ModelRegistry } from "@linxiraos/zeta/config/model-registry";
+import { Settings } from "@linxiraos/zeta/config/settings";
+import { ExtensionRuntime } from "@linxiraos/zeta/extensibility/extensions/loader";
+import { ExtensionRunner } from "@linxiraos/zeta/extensibility/extensions/runner";
+import { initializeExtensions } from "@linxiraos/zeta/modes/runtime-init";
+import * as sdkModule from "@linxiraos/zeta/sdk";
+import { AgentSession } from "@linxiraos/zeta/session/agent-session";
+import { AuthStorage } from "@linxiraos/zeta/session/auth-storage";
 import {
 	type CodexAutoRedeemCoordinator,
 	createCodexAutoRedeemCoordinator,
-} from "@linxiraos/pi-coding-agent/session/codex-auto-reset";
-import { SessionManager } from "@linxiraos/pi-coding-agent/session/session-manager";
+} from "@linxiraos/zeta/session/codex-auto-reset";
+import { SessionManager } from "@linxiraos/zeta/session/session-manager";
 import { __resetDirsFromEnvForTests, setAgentDir, TempDir } from "@linxiraos/pi-utils";
 import { mockSchedulerWaitWithClock } from "./helpers/mock-scheduler-clock";
 
-import { resetWindowModes } from "@linxiraos/pi-coding-agent/session/settings";
+import { resetWindowModes } from "@linxiraos/zeta/session/settings";
 
 const ACCOUNT_ID = "claude-account";
 const EMAIL = "claude@example.com";

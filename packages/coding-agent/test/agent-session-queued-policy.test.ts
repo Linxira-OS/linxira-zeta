@@ -5,33 +5,33 @@ import { Agent, type AgentMessage, type AgentTool } from "@linxiraos/pi-agent-co
 import type { Context, ImageContent } from "@linxiraos/pi-ai";
 import { createMockModel, type MockResponseSource } from "@linxiraos/pi-ai/providers/mock";
 import { buildModel } from "@linxiraos/pi-catalog/build";
-import type { ModelRegistry } from "@linxiraos/pi-coding-agent/config/model-registry";
-import { Settings } from "@linxiraos/pi-coding-agent/config/settings";
-import { ExtensionRuntime } from "@linxiraos/pi-coding-agent/extensibility/extensions/loader";
-import { ExtensionRunner } from "@linxiraos/pi-coding-agent/extensibility/extensions/runner";
-import type { BeforeAgentStartEvent, Extension } from "@linxiraos/pi-coding-agent/extensibility/extensions/types";
-import { HindsightApi } from "@linxiraos/pi-coding-agent/hindsight/client";
-import { loadHindsightConfig } from "@linxiraos/pi-coding-agent/hindsight/config";
-import { HindsightSessionState } from "@linxiraos/pi-coding-agent/hindsight/state";
-import * as memoryBackend from "@linxiraos/pi-coding-agent/memory-backend";
-import type { MemoryBackend } from "@linxiraos/pi-coding-agent/memory-backend/types";
-import { loadMnemopiConfig } from "@linxiraos/pi-coding-agent/mnemopi/config";
+import type { ModelRegistry } from "@linxiraos/zeta/config/model-registry";
+import { Settings } from "@linxiraos/zeta/config/settings";
+import { ExtensionRuntime } from "@linxiraos/zeta/extensibility/extensions/loader";
+import { ExtensionRunner } from "@linxiraos/zeta/extensibility/extensions/runner";
+import type { BeforeAgentStartEvent, Extension } from "@linxiraos/zeta/extensibility/extensions/types";
+import { HindsightApi } from "@linxiraos/zeta/hindsight/client";
+import { loadHindsightConfig } from "@linxiraos/zeta/hindsight/config";
+import { HindsightSessionState } from "@linxiraos/zeta/hindsight/state";
+import * as memoryBackend from "@linxiraos/zeta/memory-backend";
+import type { MemoryBackend } from "@linxiraos/zeta/memory-backend/types";
+import { loadMnemopiConfig } from "@linxiraos/zeta/mnemopi/config";
 import {
 	getMnemopiSessionState,
 	loadMnemopi,
 	loadMnemopiCore,
 	MnemopiSessionState,
 	setMnemopiSessionState,
-} from "@linxiraos/pi-coding-agent/mnemopi/state";
-import { AgentSession } from "@linxiraos/pi-coding-agent/session/agent-session";
-import type { AgentSessionConfig } from "@linxiraos/pi-coding-agent/session/agent-session-types";
-import { convertToLlm } from "@linxiraos/pi-coding-agent/session/messages";
-import { SessionManager } from "@linxiraos/pi-coding-agent/session/session-manager";
-import { SessionProviderBoundary } from "@linxiraos/pi-coding-agent/session/session-provider-boundary";
+} from "@linxiraos/zeta/mnemopi/state";
+import { AgentSession } from "@linxiraos/zeta/session/agent-session";
+import type { AgentSessionConfig } from "@linxiraos/zeta/session/agent-session-types";
+import { convertToLlm } from "@linxiraos/zeta/session/messages";
+import { SessionManager } from "@linxiraos/zeta/session/session-manager";
+import { SessionProviderBoundary } from "@linxiraos/zeta/session/session-provider-boundary";
 import { TempDir } from "@linxiraos/pi-utils";
 import { createAssistantMessage } from "./helpers/agent-session-setup";
 
-import { cfgMnemopiInjectionTokenLimit } from "@linxiraos/pi-coding-agent/mnemopi/settings";
+import { cfgMnemopiInjectionTokenLimit } from "@linxiraos/zeta/mnemopi/settings";
 
 const BASE = ["base identity", "base tools"];
 

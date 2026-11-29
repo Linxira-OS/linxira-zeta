@@ -3,7 +3,7 @@ import * as fs from "node:fs/promises";
 import * as os from "node:os";
 import * as path from "node:path";
 import * as vcs from "@linxiraos/pi-natives/vcs";
-import { shortenPath, TRUNCATE_LENGTHS } from "@linxiraos/pi-coding-agent/utils/render-utils";
+import { shortenPath, TRUNCATE_LENGTHS } from "@linxiraos/zeta/utils/render-utils";
 import * as piUtils from "@linxiraos/pi-utils";
 import { setWorktreesDir } from "@linxiraos/pi-utils";
 import { clearWorktrees, listWorktrees } from "../../src/cli/worktree-cli";

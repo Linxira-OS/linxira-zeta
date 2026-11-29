@@ -1,9 +1,9 @@
 import { afterEach, describe, expect, it, vi } from "bun:test";
 import * as fs from "node:fs/promises";
 import * as path from "node:path";
-import { disposeAllKernelSessions, executePython } from "@linxiraos/pi-coding-agent/eval/py/executor";
-import type { KernelExecuteResult } from "@linxiraos/pi-coding-agent/eval/py/kernel";
-import * as pythonKernel from "@linxiraos/pi-coding-agent/eval/py/kernel";
+import { disposeAllKernelSessions, executePython } from "@linxiraos/zeta/eval/py/executor";
+import type { KernelExecuteResult } from "@linxiraos/zeta/eval/py/kernel";
+import * as pythonKernel from "@linxiraos/zeta/eval/py/kernel";
 import { getProjectDir, TempDir } from "@linxiraos/pi-utils";
 
 class FakeKernel {

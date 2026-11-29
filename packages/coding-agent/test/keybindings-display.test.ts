@@ -1,10 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it } from "bun:test";
-import {
-	getKeybindings,
-	KeybindingsManager,
-	setKeybindings,
-} from "@linxiraos/pi-coding-agent/config/keybindings/keybindings";
-import { keyText } from "@linxiraos/pi-coding-agent/extensibility/legacy-pi-coding-agent-shim";
+import { getKeybindings, KeybindingsManager, setKeybindings } from "@linxiraos/zeta/config/keybindings/keybindings";
+import { keyText } from "@linxiraos/zeta/extensibility/legacy-pi-coding-agent-shim";
 import { setKeyHintPlatform } from "@linxiraos/pi-tui/theme/keys";
 
 describe("legacy keyText", () => {

@@ -28,7 +28,7 @@ import {
 	resetOrphanRegistryForTest,
 	retryUnclosedSharedTargets,
 	type SharedTargetScope,
-} from "@linxiraos/pi-coding-agent/tools/browser/orphan-registry";
+} from "@linxiraos/zeta/tools/browser/orphan-registry";
 import { getDaemonRuntimeDir } from "@linxiraos/pi-utils";
 import type { Browser } from "puppeteer-core";
 

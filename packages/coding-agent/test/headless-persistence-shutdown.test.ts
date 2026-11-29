@@ -11,12 +11,12 @@
  */
 import { afterEach, describe, expect, it, spyOn } from "bun:test";
 import * as fs from "node:fs";
-import { parseArgs, type Args } from "@linxiraos/pi-coding-agent/cli/args";
-import { Settings } from "@linxiraos/pi-coding-agent/config/settings";
-import { clearOmpExtensionCliRoots } from "@linxiraos/pi-coding-agent/discovery/omp-extension-roots";
-import { runRootCommand } from "@linxiraos/pi-coding-agent/main";
-import type { CreateAgentSessionResult } from "@linxiraos/pi-coding-agent/sdk";
-import { AuthStorage } from "@linxiraos/pi-coding-agent/session/auth-storage";
+import { parseArgs, type Args } from "@linxiraos/zeta/cli/args";
+import { Settings } from "@linxiraos/zeta/config/settings";
+import { clearOmpExtensionCliRoots } from "@linxiraos/zeta/discovery/omp-extension-roots";
+import { runRootCommand } from "@linxiraos/zeta/main";
+import type { CreateAgentSessionResult } from "@linxiraos/zeta/sdk";
+import { AuthStorage } from "@linxiraos/zeta/session/auth-storage";
 import { TempDir, postmortem } from "@linxiraos/pi-utils";
 import type { AgentSession } from "../src/session/agent-session";
 import { SessionManager } from "../src/session/session-manager";

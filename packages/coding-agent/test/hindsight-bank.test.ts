@@ -2,9 +2,9 @@ import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, type 
 import * as fs from "node:fs/promises";
 import * as os from "node:os";
 import * as path from "node:path";
-import { computeBankScope, ensureBankExists } from "@linxiraos/pi-coding-agent/hindsight/bank";
-import { HindsightApi } from "@linxiraos/pi-coding-agent/hindsight/client";
-import type { HindsightConfig } from "@linxiraos/pi-coding-agent/hindsight/config";
+import { computeBankScope, ensureBankExists } from "@linxiraos/zeta/hindsight/bank";
+import { HindsightApi } from "@linxiraos/zeta/hindsight/client";
+import type { HindsightConfig } from "@linxiraos/zeta/hindsight/config";
 import { removeWithRetries } from "@linxiraos/pi-utils";
 
 // Isolate `git` invocations in this file from the host's global config —

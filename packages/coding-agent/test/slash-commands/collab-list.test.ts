@@ -1,13 +1,13 @@
 import { afterEach, beforeAll, describe, expect, it, vi } from "bun:test";
-import { CollabController } from "@linxiraos/pi-coding-agent/collab/controller";
-import type { CollabHostSnapshot } from "@linxiraos/pi-coding-agent/collab/registry";
-import * as registry from "@linxiraos/pi-coding-agent/collab/registry";
-import { resetSettingsForTest, Settings } from "@linxiraos/pi-coding-agent/config/settings";
-import type { InteractiveModeContext } from "@linxiraos/pi-coding-agent/modes/types";
+import { CollabController } from "@linxiraos/zeta/collab/controller";
+import type { CollabHostSnapshot } from "@linxiraos/zeta/collab/registry";
+import * as registry from "@linxiraos/zeta/collab/registry";
+import { resetSettingsForTest, Settings } from "@linxiraos/zeta/config/settings";
+import type { InteractiveModeContext } from "@linxiraos/zeta/modes/types";
 import {
 	type BuiltinSlashCommandRuntime,
 	executeBuiltinSlashCommand,
-} from "@linxiraos/pi-coding-agent/slash-commands/builtin-registry";
+} from "@linxiraos/zeta/slash-commands/builtin-registry";
 import { initTheme } from "../../src/ui/theme/service";
 
 beforeAll(async () => {

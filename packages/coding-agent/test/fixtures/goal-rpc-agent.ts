@@ -1,14 +1,14 @@
 import * as path from "node:path";
 import { createMockModel, type MockResponse } from "@linxiraos/pi-ai/providers/mock";
 import { getBundledModel } from "@linxiraos/pi-catalog/models";
-import { ModelRegistry } from "@linxiraos/pi-coding-agent/config/model-registry";
-import { Settings } from "@linxiraos/pi-coding-agent/config/settings";
-import { cfgGoalContinuationModes } from "@linxiraos/pi-coding-agent/goals/settings";
-import { runRpcMode } from "@linxiraos/pi-coding-agent/modes/rpc/rpc-mode";
-import { createAgentSession } from "@linxiraos/pi-coding-agent/sdk";
-import { AuthStorage } from "@linxiraos/pi-coding-agent/session/auth-storage";
-import { SessionManager } from "@linxiraos/pi-coding-agent/session/session-manager";
-import { cfgAsyncEnabled } from "@linxiraos/pi-coding-agent/tools/settings";
+import { ModelRegistry } from "@linxiraos/zeta/config/model-registry";
+import { Settings } from "@linxiraos/zeta/config/settings";
+import { cfgGoalContinuationModes } from "@linxiraos/zeta/goals/settings";
+import { runRpcMode } from "@linxiraos/zeta/modes/rpc/rpc-mode";
+import { createAgentSession } from "@linxiraos/zeta/sdk";
+import { AuthStorage } from "@linxiraos/zeta/session/auth-storage";
+import { SessionManager } from "@linxiraos/zeta/session/session-manager";
+import { cfgAsyncEnabled } from "@linxiraos/zeta/tools/settings";
 
 // Real SDK session (goal tool registered as in production), RPC dispatch and goal
 // runtime; only the model is scripted.

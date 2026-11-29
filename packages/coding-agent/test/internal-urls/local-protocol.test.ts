@@ -8,7 +8,7 @@ import {
 	resolveLocalRoot,
 	listLocalFiles,
 	resolveLocalUrlToPath,
-} from "@linxiraos/pi-coding-agent/internal-urls";
+} from "@linxiraos/zeta/internal-urls";
 import { removeWithRetries } from "@linxiraos/pi-utils";
 
 async function withTempDir<T>(fn: (dir: string) => Promise<T>): Promise<T> {

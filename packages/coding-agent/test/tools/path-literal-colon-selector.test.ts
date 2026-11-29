@@ -2,18 +2,18 @@ import { afterEach, beforeEach, describe, expect, it, spyOn } from "bun:test";
 import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
-import { resetSettingsForTest, Settings } from "@linxiraos/pi-coding-agent/config/settings";
-import { EditTool } from "@linxiraos/pi-coding-agent/edit";
-import type { ToolSession } from "@linxiraos/pi-coding-agent/tools";
+import { resetSettingsForTest, Settings } from "@linxiraos/zeta/config/settings";
+import { EditTool } from "@linxiraos/zeta/edit";
+import type { ToolSession } from "@linxiraos/zeta/tools";
 import {
 	expandPath,
 	probeLiteralPathExists,
 	resolveToCwd,
 	splitPathAndSelPreferringLiteral,
 	splitPathAndSelPreferringLiteralSync,
-} from "@linxiraos/pi-coding-agent/tools/path-utils";
-import { splitPathAndSel } from "@linxiraos/pi-coding-agent/tools/details/read";
-import { ReadTool } from "@linxiraos/pi-coding-agent/tools/read";
+} from "@linxiraos/zeta/tools/path-utils";
+import { splitPathAndSel } from "@linxiraos/zeta/tools/details/read";
+import { ReadTool } from "@linxiraos/zeta/tools/read";
 import { GrepOutputMode } from "@linxiraos/pi-natives";
 import { removeWithRetries } from "@linxiraos/pi-utils";
 import { runGrepCommand } from "../../src/cli/grep-cli";

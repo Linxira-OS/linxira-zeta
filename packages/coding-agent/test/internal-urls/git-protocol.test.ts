@@ -4,12 +4,7 @@ import * as os from "node:os";
 import * as path from "node:path";
 import type { VcsGitRepo } from "@linxiraos/pi-natives";
 import * as vcs from "@linxiraos/pi-natives/vcs";
-import {
-	GitProtocolHandler,
-	InternalUrlRouter,
-	listGitTags,
-	parseInternalUrl,
-} from "@linxiraos/pi-coding-agent/internal-urls";
+import { GitProtocolHandler, InternalUrlRouter, listGitTags, parseInternalUrl } from "@linxiraos/zeta/internal-urls";
 import { removeWithRetries } from "@linxiraos/pi-utils";
 
 function git(cwd: string, ...args: string[]): string {

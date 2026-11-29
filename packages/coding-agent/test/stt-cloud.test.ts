@@ -3,14 +3,14 @@ import * as transcription from "@linxiraos/pi-ai/transcription";
 import type { TranscriptionResult } from "@linxiraos/pi-ai/transcription";
 import { getBundledModel } from "@linxiraos/pi-catalog/models";
 import type { Model } from "@linxiraos/pi-catalog/types";
-import { cfgOffline } from "@linxiraos/pi-coding-agent/config/auxiliary-model-policy";
-import { Settings, settings } from "@linxiraos/pi-coding-agent/config/settings";
-import * as asrClient from "@linxiraos/pi-coding-agent/stt/asr-client";
-import * as downloader from "@linxiraos/pi-coding-agent/stt/downloader";
-import { STTController } from "@linxiraos/pi-coding-agent/stt/stt-controller";
+import { cfgOffline } from "@linxiraos/zeta/config/auxiliary-model-policy";
+import { Settings, settings } from "@linxiraos/zeta/config/settings";
+import * as asrClient from "@linxiraos/zeta/stt/asr-client";
+import * as downloader from "@linxiraos/zeta/stt/downloader";
+import { STTController } from "@linxiraos/zeta/stt/stt-controller";
 import { beginSettingsTest, restoreSettingsTestState, type SettingsTestState } from "./helpers/settings-test-state";
 
-import { cfgSttLanguage, cfgSttSubmitTrigger } from "@linxiraos/pi-coding-agent/stt/settings";
+import { cfgSttLanguage, cfgSttSubmitTrigger } from "@linxiraos/zeta/stt/settings";
 
 const ZERO_USAGE = {
 	input: 0,

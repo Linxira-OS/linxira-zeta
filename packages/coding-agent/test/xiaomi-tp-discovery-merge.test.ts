@@ -4,8 +4,8 @@ import * as os from "node:os";
 import * as path from "node:path";
 import type { Model } from "@linxiraos/pi-ai";
 import { buildModel } from "@linxiraos/pi-catalog/build";
-import { invalidateCommandConfig } from "@linxiraos/pi-coding-agent/config/resolve-config-value";
-import { mergeDiscoveredModel } from "@linxiraos/pi-coding-agent/config/model-registry";
+import { invalidateCommandConfig } from "@linxiraos/zeta/config/resolve-config-value";
+import { mergeDiscoveredModel } from "@linxiraos/zeta/config/model-registry";
 
 /**
  * Regression for v15.2.4 tp- key bug: when Xiaomi `tp-` token-plan keys hit

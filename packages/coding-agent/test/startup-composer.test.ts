@@ -1,26 +1,26 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "bun:test";
 import * as path from "node:path";
-import { parseArgs } from "@linxiraos/pi-coding-agent/cli/args";
-import { importRoomKey } from "@linxiraos/pi-coding-agent/collab/crypto";
-import { COLLAB_PROTO, type CollabFrame, parseCollabLink } from "@linxiraos/pi-coding-agent/collab/protocol";
-import * as registry from "@linxiraos/pi-coding-agent/collab/registry";
-import { CollabSocket } from "@linxiraos/pi-coding-agent/collab/relay-client";
-import { KeybindingsManager } from "@linxiraos/pi-coding-agent/config/keybindings/keybindings";
-import { ModelRegistry } from "@linxiraos/pi-coding-agent/config/model-registry";
-import { resetSettingsForTest, Settings } from "@linxiraos/pi-coding-agent/config/settings";
-import * as pluginHelpers from "@linxiraos/pi-coding-agent/discovery/helpers";
-import { clearOmpExtensionCliRoots } from "@linxiraos/pi-coding-agent/discovery/omp-extension-roots";
-import { runRootCommand } from "@linxiraos/pi-coding-agent/main";
-import { InteractiveMode } from "@linxiraos/pi-coding-agent/modes/interactive-mode";
-import { beginStartupComposer } from "@linxiraos/pi-coding-agent/modes/startup-composer";
+import { parseArgs } from "@linxiraos/zeta/cli/args";
+import { importRoomKey } from "@linxiraos/zeta/collab/crypto";
+import { COLLAB_PROTO, type CollabFrame, parseCollabLink } from "@linxiraos/zeta/collab/protocol";
+import * as registry from "@linxiraos/zeta/collab/registry";
+import { CollabSocket } from "@linxiraos/zeta/collab/relay-client";
+import { KeybindingsManager } from "@linxiraos/zeta/config/keybindings/keybindings";
+import { ModelRegistry } from "@linxiraos/zeta/config/model-registry";
+import { resetSettingsForTest, Settings } from "@linxiraos/zeta/config/settings";
+import * as pluginHelpers from "@linxiraos/zeta/discovery/helpers";
+import { clearOmpExtensionCliRoots } from "@linxiraos/zeta/discovery/omp-extension-roots";
+import { runRootCommand } from "@linxiraos/zeta/main";
+import { InteractiveMode } from "@linxiraos/zeta/modes/interactive-mode";
+import { beginStartupComposer } from "@linxiraos/zeta/modes/startup-composer";
 import {
 	applyStartupComposerPreferences,
 	type ComposerLease,
 	stopPendingStartupComposer,
 	takeStartupComposerLease,
-} from "@linxiraos/pi-coding-agent/modes/startup-frame";
-import { AgentLifecycleManager } from "@linxiraos/pi-coding-agent/registry/agent-lifecycle";
-import { AuthStorage } from "@linxiraos/pi-coding-agent/session/auth-storage";
+} from "@linxiraos/zeta/modes/startup-frame";
+import { AgentLifecycleManager } from "@linxiraos/zeta/registry/agent-lifecycle";
+import { AuthStorage } from "@linxiraos/zeta/session/auth-storage";
 import { memoryTerminal } from "@linxiraos/pi-tui/testing/memory-terminal";
 import { getProjectDir, isInteractiveHost, setInteractiveHost, setProjectDir } from "@linxiraos/pi-utils";
 import type { StartupPreferences } from "../src/modes/interactive/startup-cache";
@@ -44,7 +44,7 @@ import {
 	cfgTuiResizeScrollback,
 	cfgTuiScreen,
 	cfgTuiVimMode,
-} from "@linxiraos/pi-coding-agent/modes/settings";
+} from "@linxiraos/zeta/modes/settings";
 
 let savedInteractiveHost: boolean;
 beforeEach(() => {
@@ -67,9 +67,9 @@ describe("guarded prepaint shutdown", () => {
 				process.execPath,
 				"-e",
 				`import * as fs from "node:fs";
-				import { withHostGuard, ExtensionExitError } from "@linxiraos/pi-coding-agent/extensibility/utils";
-				import { beginStartupComposer } from "@linxiraos/pi-coding-agent/modes/startup-composer";
-				import { takeStartupComposerLease } from "@linxiraos/pi-coding-agent/modes/startup-frame";
+				import { withHostGuard, ExtensionExitError } from "@linxiraos/zeta/extensibility/utils";
+				import { beginStartupComposer } from "@linxiraos/zeta/modes/startup-composer";
+				import { takeStartupComposerLease } from "@linxiraos/zeta/modes/startup-frame";
 				import { memoryTerminal } from "@linxiraos/pi-tui/testing/memory-terminal";
 				const term = memoryTerminal({ columns: 80, rows: 24 });
 				beginStartupComposer({ driver: term.options, cache: false });

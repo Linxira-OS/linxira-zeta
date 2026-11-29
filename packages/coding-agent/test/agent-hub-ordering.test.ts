@@ -4,12 +4,12 @@
  */
 import { afterEach, describe, expect, it, setSystemTime, vi } from "bun:test";
 import { ThinkingLevel } from "@linxiraos/pi-agent-core";
-import { Settings } from "@linxiraos/pi-coding-agent/config/settings";
-import { IrcBus } from "@linxiraos/pi-coding-agent/irc/bus";
-import { createAgentHubRuntime } from "@linxiraos/pi-coding-agent/modes/agent-hub-runtime";
-import { type AgentRef, AgentRegistry } from "@linxiraos/pi-coding-agent/registry/agent-registry";
-import type { AgentSession } from "@linxiraos/pi-coding-agent/session/agent-session";
-import { SessionObserverRegistry } from "@linxiraos/pi-coding-agent/task/session-observer-registry";
+import { Settings } from "@linxiraos/zeta/config/settings";
+import { IrcBus } from "@linxiraos/zeta/irc/bus";
+import { createAgentHubRuntime } from "@linxiraos/zeta/modes/agent-hub-runtime";
+import { type AgentRef, AgentRegistry } from "@linxiraos/zeta/registry/agent-registry";
+import type { AgentSession } from "@linxiraos/zeta/session/agent-session";
+import { SessionObserverRegistry } from "@linxiraos/zeta/task/session-observer-registry";
 import { visibleWidth } from "@linxiraos/pi-tui/text/width";
 import { currentTheme } from "@linxiraos/pi-tui/theme/runtime";
 import { AgentActivityIndex, type AgentActivityRow } from "../src/activity";

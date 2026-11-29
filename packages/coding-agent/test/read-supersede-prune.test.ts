@@ -8,11 +8,11 @@ import {
 	readToolSupersedeKey,
 	type SessionEntry,
 } from "@linxiraos/pi-agent-core/compaction";
-import { Settings } from "@linxiraos/pi-coding-agent/config/settings";
-import type { ToolSession } from "@linxiraos/pi-coding-agent/tools";
-import { ReadTool } from "@linxiraos/pi-coding-agent/tools/read";
-import { isCompleteReadResult } from "@linxiraos/pi-coding-agent/tools/read-supersede";
-import type { ReadToolDetails } from "@linxiraos/pi-coding-agent/tools/details/read";
+import { Settings } from "@linxiraos/zeta/config/settings";
+import type { ToolSession } from "@linxiraos/zeta/tools";
+import { ReadTool } from "@linxiraos/zeta/tools/read";
+import { isCompleteReadResult } from "@linxiraos/zeta/tools/read-supersede";
+import type { ReadToolDetails } from "@linxiraos/zeta/tools/details/read";
 import { removeWithRetries } from "@linxiraos/pi-utils";
 
 // Real `ReadTool` results through the supersede pass with `isCompleteReadResult`,

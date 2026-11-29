@@ -4,13 +4,13 @@ import * as os from "node:os";
 import * as path from "node:path";
 import { inspect } from "node:util";
 import { createContext, runInContext } from "node:vm";
-import { Settings } from "@linxiraos/pi-coding-agent/config/settings";
-import type { EvalPreludeDefinition, HostEvalPreludeDefinition } from "@linxiraos/pi-coding-agent/eval/preludes";
-import { executeJs } from "@linxiraos/pi-coding-agent/eval/js/executor";
-import { disposeAllKernelSessions, executePython } from "@linxiraos/pi-coding-agent/eval/py/executor";
-import type { ToolSession } from "@linxiraos/pi-coding-agent/tools";
-import { computerApproval, createComputerPrelude } from "@linxiraos/pi-coding-agent/tools/computer";
-import { isReadOnlyComputerCall, renderComputerCall } from "@linxiraos/pi-coding-agent/tools/computer/call";
+import { Settings } from "@linxiraos/zeta/config/settings";
+import type { EvalPreludeDefinition, HostEvalPreludeDefinition } from "@linxiraos/zeta/eval/preludes";
+import { executeJs } from "@linxiraos/zeta/eval/js/executor";
+import { disposeAllKernelSessions, executePython } from "@linxiraos/zeta/eval/py/executor";
+import type { ToolSession } from "@linxiraos/zeta/tools";
+import { computerApproval, createComputerPrelude } from "@linxiraos/zeta/tools/computer";
+import { isReadOnlyComputerCall, renderComputerCall } from "@linxiraos/zeta/tools/computer/call";
 import {
 	type ComputerSessionSnapshot,
 	type ComputerWorkerInbound,
@@ -23,7 +23,7 @@ import {
 	ESCAPE_STOPPED_MESSAGE,
 	screenLockedCaptureNotice,
 	screenStateNotice,
-} from "@linxiraos/pi-coding-agent/tools/computer/protocol";
+} from "@linxiraos/zeta/tools/computer/protocol";
 import {
 	beginComputerTurnForOwner,
 	type ComputerController,
@@ -33,9 +33,9 @@ import {
 	endComputerTurnForOwner,
 	registerComputerController,
 	resumeComputerUseForOwner,
-} from "@linxiraos/pi-coding-agent/tools/computer/supervisor";
-import { ComputerWorkerCore, type NativeDesktopSession } from "@linxiraos/pi-coding-agent/tools/computer/worker";
-import * as clipboard from "@linxiraos/pi-coding-agent/utils/clipboard";
+} from "@linxiraos/zeta/tools/computer/supervisor";
+import { ComputerWorkerCore, type NativeDesktopSession } from "@linxiraos/zeta/tools/computer/worker";
+import * as clipboard from "@linxiraos/zeta/utils/clipboard";
 import { DesktopKeyboardReturn } from "@linxiraos/pi-natives";
 import type {
 	ApplicationOpenOptions,
@@ -58,7 +58,7 @@ import type {
 	PointerOptions,
 } from "@linxiraos/pi-natives";
 
-import { cfgComputerEnabled } from "@linxiraos/pi-coding-agent/tools/settings";
+import { cfgComputerEnabled } from "@linxiraos/zeta/tools/settings";
 
 /** Method name of the last step in a facade call chain, or "" when the chain is malformed. */
 function terminalMethod(chain: unknown): string {

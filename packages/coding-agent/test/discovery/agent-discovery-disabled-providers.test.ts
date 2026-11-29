@@ -6,11 +6,11 @@ import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
-import { disableProvider, enableProvider } from "@linxiraos/pi-coding-agent/capability";
-import { clearCache as clearFsCache } from "@linxiraos/pi-coding-agent/capability/fs";
-import { resolveAgentModelPatterns } from "@linxiraos/pi-coding-agent/config/model-resolver";
-import { clearClaudePluginRootsCache } from "@linxiraos/pi-coding-agent/discovery/helpers";
-import { discoverAgents } from "@linxiraos/pi-coding-agent/task/discovery";
+import { disableProvider, enableProvider } from "@linxiraos/zeta/capability";
+import { clearCache as clearFsCache } from "@linxiraos/zeta/capability/fs";
+import { resolveAgentModelPatterns } from "@linxiraos/zeta/config/model-resolver";
+import { clearClaudePluginRootsCache } from "@linxiraos/zeta/discovery/helpers";
+import { discoverAgents } from "@linxiraos/zeta/task/discovery";
 import { getPluginsDir, removeSyncWithRetries } from "@linxiraos/pi-utils";
 const PLUGIN_AGENT_MD = [
 	"---",

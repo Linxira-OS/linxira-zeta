@@ -26,29 +26,26 @@ import { writeModelCache } from "@linxiraos/pi-catalog/model-cache";
 import { getBundledModel } from "@linxiraos/pi-catalog/models";
 import { resolveModelCacheProviderId } from "@linxiraos/pi-catalog/provider-models";
 import type { ModelSpec } from "@linxiraos/pi-catalog/types";
-import { ModelRegistry } from "@linxiraos/pi-coding-agent/config/model-registry";
-import { parseModelString } from "@linxiraos/pi-coding-agent/config/model-selector";
-import { formatModelStringWithRouting, parseModelPattern } from "@linxiraos/pi-coding-agent/config/model-resolver";
-import { Settings } from "@linxiraos/pi-coding-agent/config/settings";
-import { editVariantForModel } from "@linxiraos/pi-coding-agent/utils/edit-mode";
-import { ExtensionRuntime, loadExtensionFromFactory } from "@linxiraos/pi-coding-agent/extensibility/extensions/loader";
-import { ExtensionRunner } from "@linxiraos/pi-coding-agent/extensibility/extensions/runner";
-import { AgentSession, type AgentSessionEvent } from "@linxiraos/pi-coding-agent/session/agent-session";
-import { AuthStorage } from "@linxiraos/pi-coding-agent/session/auth-storage";
-import {
-	type ServingModel,
-	validateRetryFallbackChains,
-} from "@linxiraos/pi-coding-agent/session/retry-fallback-chains";
-import { SessionManager } from "@linxiraos/pi-coding-agent/session/session-manager";
-import { computerTurnInFlight, registerComputerController } from "@linxiraos/pi-coding-agent/tools/computer/supervisor";
-import { convertToLlm, USER_INTERRUPT_LABEL } from "@linxiraos/pi-coding-agent/session/messages";
-import { EventBus } from "@linxiraos/pi-coding-agent/utils/event-bus";
+import { ModelRegistry } from "@linxiraos/zeta/config/model-registry";
+import { parseModelString } from "@linxiraos/zeta/config/model-selector";
+import { formatModelStringWithRouting, parseModelPattern } from "@linxiraos/zeta/config/model-resolver";
+import { Settings } from "@linxiraos/zeta/config/settings";
+import { editVariantForModel } from "@linxiraos/zeta/utils/edit-mode";
+import { ExtensionRuntime, loadExtensionFromFactory } from "@linxiraos/zeta/extensibility/extensions/loader";
+import { ExtensionRunner } from "@linxiraos/zeta/extensibility/extensions/runner";
+import { AgentSession, type AgentSessionEvent } from "@linxiraos/zeta/session/agent-session";
+import { AuthStorage } from "@linxiraos/zeta/session/auth-storage";
+import { type ServingModel, validateRetryFallbackChains } from "@linxiraos/zeta/session/retry-fallback-chains";
+import { SessionManager } from "@linxiraos/zeta/session/session-manager";
+import { computerTurnInFlight, registerComputerController } from "@linxiraos/zeta/tools/computer/supervisor";
+import { convertToLlm, USER_INTERRUPT_LABEL } from "@linxiraos/zeta/session/messages";
+import { EventBus } from "@linxiraos/zeta/utils/event-bus";
 import { __resetDirsFromEnvForTests, setAgentDir, TempDir, withTimeout } from "@linxiraos/pi-utils";
-import type { ConfiguredThinkingLevel } from "@linxiraos/pi-coding-agent/utils/render-utils";
+import type { ConfiguredThinkingLevel } from "@linxiraos/zeta/utils/render-utils";
 import { mockSchedulerWaitWithClock } from "./helpers/mock-scheduler-clock";
 import { restoreEnvValue } from "./helpers/settings-test-state";
 
-import { cfgRetryUsageReservePolicy } from "@linxiraos/pi-coding-agent/session/settings";
+import { cfgRetryUsageReservePolicy } from "@linxiraos/zeta/session/settings";
 import { initTheme } from "../src/ui/theme/service";
 
 type AutoRetryStartEvent = Extract<AgentSessionEvent, { type: "auto_retry_start" }>;

@@ -3,7 +3,7 @@ import { Database } from "bun:sqlite";
 import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
-import { closeSessionIndex, recordSessionTitle } from "@linxiraos/pi-coding-agent/session/session-index";
+import { closeSessionIndex, recordSessionTitle } from "@linxiraos/zeta/session/session-index";
 import { getHistoryDbPath, openSqliteDatabaseSync, removeSyncWithRetries, setAgentDir } from "@linxiraos/pi-utils";
 
 /**

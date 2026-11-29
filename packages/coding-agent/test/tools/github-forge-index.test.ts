@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, it } from "bun:test";
 import * as fs from "node:fs/promises";
 import * as os from "node:os";
 import * as path from "node:path";
-import { Settings } from "@linxiraos/pi-coding-agent/config/settings";
+import { Settings } from "@linxiraos/zeta/config/settings";
 import {
 	clearAll,
 	getCached,
@@ -15,7 +15,7 @@ import {
 	readForgeIndexSync,
 	resetForTests as resetCacheForTests,
 	upsertForgeIndex,
-} from "@linxiraos/pi-coding-agent/tools/github-cache";
+} from "@linxiraos/zeta/tools/github-cache";
 import { removeWithRetries } from "@linxiraos/pi-utils";
 
 const TEST_REPO = "Owner/Example";

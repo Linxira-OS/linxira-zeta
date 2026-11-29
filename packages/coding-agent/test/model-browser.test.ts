@@ -5,12 +5,9 @@ import { buildModel } from "@linxiraos/pi-catalog/build";
 import * as authRules from "@linxiraos/pi-catalog/compat/auth";
 import * as catalog from "@linxiraos/pi-catalog/compat/providers";
 import { Effort } from "@linxiraos/pi-catalog/effort";
-import {
-	createModelMentionSource,
-	getModelMentionSuggestions,
-} from "@linxiraos/pi-coding-agent/autocomplete/model-mention";
-import { ModelRegistry } from "@linxiraos/pi-coding-agent/config/model-registry";
-import { Settings } from "@linxiraos/pi-coding-agent/config/settings";
+import { createModelMentionSource, getModelMentionSuggestions } from "@linxiraos/zeta/autocomplete/model-mention";
+import { ModelRegistry } from "@linxiraos/zeta/config/model-registry";
+import { Settings } from "@linxiraos/zeta/config/settings";
 import {
 	buildBrowserItems,
 	buildSearchAffinity,
@@ -18,10 +15,10 @@ import {
 	rankModelItems,
 	resolveRoleAssignments,
 	sortModelItems,
-} from "@linxiraos/pi-coding-agent/modes/view-model/overlays/model-browser";
-import { AgentSession } from "@linxiraos/pi-coding-agent/session/agent-session";
-import { AuthStorage } from "@linxiraos/pi-coding-agent/session/auth-storage";
-import { SessionManager } from "@linxiraos/pi-coding-agent/session/session-manager";
+} from "@linxiraos/zeta/modes/view-model/overlays/model-browser";
+import { AgentSession } from "@linxiraos/zeta/session/agent-session";
+import { AuthStorage } from "@linxiraos/zeta/session/auth-storage";
+import { SessionManager } from "@linxiraos/zeta/session/session-manager";
 import { currentTheme } from "@linxiraos/pi-tui/theme/runtime";
 import { createModelBrowserSource } from "../src/modes/model-browser-source";
 import { ModelBrowser, modelPreview } from "../src/ui/overlays/pickers/model-browser";

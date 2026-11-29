@@ -2,7 +2,7 @@ import { describe, expect, it } from "bun:test";
 import * as fs from "node:fs/promises";
 import * as path from "node:path";
 import * as url from "node:url";
-import { __buildLegacyPiPackageRootOverrides } from "@linxiraos/pi-coding-agent/extensibility/plugins/legacy-pi-compat";
+import { __buildLegacyPiPackageRootOverrides } from "@linxiraos/zeta/extensibility/plugins/legacy-pi-compat";
 import { TempDir } from "@linxiraos/pi-utils";
 import { __renderLegacyPiVirtualModule, collectBundledPiEntries } from "../../scripts/legacy-pi-virtual-module";
 import type { BundledPiEntry } from "../../scripts/legacy-pi-virtual-module";
@@ -221,10 +221,10 @@ export const observed = buildModel({
 	it("expands web search provider wildcard exports for compiled plugin imports", () => {
 		const overrides = __buildLegacyPiPackageRootOverrides(true, bundledModuleKeys);
 		const providerKeys = [
-			"@linxiraos/pi-coding-agent/web/search/providers/xai",
-			"@linxiraos/pi-coding-agent/web/search/providers/tinyfish",
-			"@linxiraos/pi-coding-agent/web/search/providers/firecrawl",
-			"@linxiraos/pi-coding-agent/web/search/providers/duckduckgo",
+			"@linxiraos/zeta/web/search/providers/xai",
+			"@linxiraos/zeta/web/search/providers/tinyfish",
+			"@linxiraos/zeta/web/search/providers/firecrawl",
+			"@linxiraos/zeta/web/search/providers/duckduckgo",
 		] as const;
 
 		for (const key of providerKeys) {
@@ -234,7 +234,7 @@ export const observed = buildModel({
 	});
 
 	it("serves coding-agent registry wildcard exports in compiled mode", () => {
-		const key = "@linxiraos/pi-coding-agent/registry/agent-registry";
+		const key = "@linxiraos/zeta/registry/agent-registry";
 		const overrides = __buildLegacyPiPackageRootOverrides(true, bundledModuleKeys);
 		expect(bundledModuleKeys.has(key)).toBe(true);
 		expect(overrides[key]).toBe(`omp-legacy-pi-bundled:${key}`);
@@ -243,10 +243,10 @@ export const observed = buildModel({
 	it("keeps coding-agent's root catch-all wildcards (./* / ./*.js) out of the bundle", () => {
 		// coding-agent exposes CLI entrypoints at the root; importing one from
 		// the virtual registry would expand the binary entry's transitive graph.
-		expect(bundledModuleKeys.has("@linxiraos/pi-coding-agent/cli")).toBe(false);
-		expect(bundledModuleKeys.has("@linxiraos/pi-coding-agent/main")).toBe(false);
-		expect(bundledModuleKeys.has("@linxiraos/pi-coding-agent/cli.js")).toBe(false);
-		expect(bundledModuleKeys.has("@linxiraos/pi-coding-agent/main.js")).toBe(false);
+		expect(bundledModuleKeys.has("@linxiraos/zeta/cli")).toBe(false);
+		expect(bundledModuleKeys.has("@linxiraos/zeta/main")).toBe(false);
+		expect(bundledModuleKeys.has("@linxiraos/zeta/cli.js")).toBe(false);
+		expect(bundledModuleKeys.has("@linxiraos/zeta/main.js")).toBe(false);
 	});
 
 	it("does not bundle main-thread-unsafe worker entrypoints", () => {
@@ -254,7 +254,7 @@ export const observed = buildModel({
 		// The compiled legacy registry is imported on the main thread while
 		// validating plugin extensions, so enumerating these files recreates the
 		// `js worker-entry: missing parentPort` failure from #3508.
-		expect(bundledModuleKeys.has("@linxiraos/pi-coding-agent/eval/js/worker-entry")).toBe(false);
+		expect(bundledModuleKeys.has("@linxiraos/zeta/eval/js/worker-entry")).toBe(false);
 	});
 
 	it("maps every bundled key (minus shimmed roots + typebox) to its virtual specifier in compiled mode", () => {
@@ -264,7 +264,7 @@ export const observed = buildModel({
 			// pi-ai/pi-coding-agent roots intentionally use the legacy compat shims
 			// (they re-attach `Type`, `defineTool`, etc. dropped from the canonical
 			// package surfaces); typebox is served via TYPEBOX_SHIM_PATH.
-			if (key === "@linxiraos/pi-ai" || key === "@linxiraos/pi-coding-agent" || key === "typebox") continue;
+			if (key === "@linxiraos/pi-ai" || key === "@linxiraos/zeta" || key === "typebox") continue;
 			if (overrides[key] !== `omp-legacy-pi-bundled:${key}`) {
 				missing.push(key);
 			}
@@ -275,7 +275,7 @@ export const observed = buildModel({
 	it("does not register subpath overrides in dev/install mode", () => {
 		const overrides = __buildLegacyPiPackageRootOverrides(false);
 		expect(overrides).not.toHaveProperty("@linxiraos/pi-ai/oauth");
-		expect(overrides).not.toHaveProperty("@linxiraos/pi-coding-agent/tools");
+		expect(overrides).not.toHaveProperty("@linxiraos/zeta/tools");
 		// Dev keeps only the historical shim entries so canonical subpath
 		// imports continue to flow through `Bun.resolveSync` against the live
 		// monorepo / installed `node_modules` tree.
@@ -296,9 +296,7 @@ export const observed = buildModel({
 		// top level left every nested key out of the compiled registry, so the
 		// import resolved from source and failed inside a binary — which is how
 		// a real extension (`quota-hud.ts`) broke on this exact specifier.
-		expect(bundledModuleKeys.has("@linxiraos/pi-coding-agent/slash-commands/helpers/active-oauth-account")).toBe(
-			true,
-		);
+		expect(bundledModuleKeys.has("@linxiraos/zeta/slash-commands/helpers/active-oauth-account")).toBe(true);
 	});
 
 	it("serves pi-tui's root, JSX runtime and nested modules from the host graph", async () => {

@@ -3,10 +3,10 @@ import * as fsp from "node:fs/promises";
 import * as os from "node:os";
 import * as path from "node:path";
 import { getBundledModel } from "@linxiraos/pi-catalog/models";
-import { listSessions } from "@linxiraos/pi-coding-agent/session/session-listing";
-import { loadEntriesFromFile } from "@linxiraos/pi-coding-agent/session/session-loader";
-import { SessionManager } from "@linxiraos/pi-coding-agent/session/session-manager";
-import { MemorySessionStorage } from "@linxiraos/pi-coding-agent/session/session-storage";
+import { listSessions } from "@linxiraos/zeta/session/session-listing";
+import { loadEntriesFromFile } from "@linxiraos/zeta/session/session-loader";
+import { SessionManager } from "@linxiraos/zeta/session/session-manager";
+import { MemorySessionStorage } from "@linxiraos/zeta/session/session-storage";
 import * as snapcompact from "@linxiraos/zeta-compact";
 
 class CountingMemorySessionStorage extends MemorySessionStorage {

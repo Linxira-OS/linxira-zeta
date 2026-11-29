@@ -1,5 +1,5 @@
 import { describe, expect, it } from "bun:test";
-import { htmlToPaste } from "@linxiraos/pi-coding-agent/utils/html-paste";
+import { htmlToPaste } from "@linxiraos/zeta/utils/html-paste";
 
 const PNG = "iVBORw0KGgo=";
 

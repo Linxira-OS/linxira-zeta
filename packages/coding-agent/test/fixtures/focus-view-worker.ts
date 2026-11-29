@@ -11,7 +11,7 @@ import { Agent } from "@linxiraos/pi-agent-core";
 import type { Api, AssistantMessage, Context, Model, SimpleStreamOptions, TextContent } from "@linxiraos/pi-ai";
 import { getBundledModel } from "@linxiraos/pi-catalog/models";
 import { AssistantMessageEventStream } from "@linxiraos/pi-ai/utils/event-stream";
-import type { TodoPhase } from "@linxiraos/pi-coding-agent/tools/details/todo";
+import type { TodoPhase } from "@linxiraos/zeta/tools/details/todo";
 import { isRecord } from "@linxiraos/pi-utils";
 import type { ModelRegistry } from "../../src/config/model-registry";
 import { Settings } from "../../src/config/settings";

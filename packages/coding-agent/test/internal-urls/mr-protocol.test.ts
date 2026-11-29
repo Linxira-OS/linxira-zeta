@@ -9,10 +9,10 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "bun:test";
 import * as fs from "node:fs/promises";
 import * as os from "node:os";
 import * as path from "node:path";
-import { InternalUrlRouter } from "@linxiraos/pi-coding-agent/internal-urls";
-import { resetDefaultGitlabProjectMemoForTests } from "@linxiraos/pi-coding-agent/tools/glab-mr";
-import { resetForTests as resetCacheForTests } from "@linxiraos/pi-coding-agent/tools/github-cache";
-import { gitlab } from "@linxiraos/pi-coding-agent/utils/gitlab";
+import { InternalUrlRouter } from "@linxiraos/zeta/internal-urls";
+import { resetDefaultGitlabProjectMemoForTests } from "@linxiraos/zeta/tools/glab-mr";
+import { resetForTests as resetCacheForTests } from "@linxiraos/zeta/tools/github-cache";
+import { gitlab } from "@linxiraos/zeta/utils/gitlab";
 import { removeWithRetries } from "@linxiraos/pi-utils";
 
 const diffText = `diff --git a/src/one.ts b/src/one.ts

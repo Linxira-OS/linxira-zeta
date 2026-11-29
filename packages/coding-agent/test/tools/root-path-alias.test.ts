@@ -2,10 +2,10 @@ import { afterEach, beforeEach, describe, expect, it } from "bun:test";
 import * as fs from "node:fs/promises";
 import * as os from "node:os";
 import * as path from "node:path";
-import { Settings } from "@linxiraos/pi-coding-agent/config/settings";
-import { ToolChoiceQueue } from "@linxiraos/pi-coding-agent/session/tool-choice-queue";
-import { createTools, type ToolSession } from "@linxiraos/pi-coding-agent/tools";
-import { resolveToCwd } from "@linxiraos/pi-coding-agent/tools/path-utils";
+import { Settings } from "@linxiraos/zeta/config/settings";
+import { ToolChoiceQueue } from "@linxiraos/zeta/session/tool-choice-queue";
+import { createTools, type ToolSession } from "@linxiraos/zeta/tools";
+import { resolveToCwd } from "@linxiraos/zeta/tools/path-utils";
 import { removeWithRetries } from "@linxiraos/pi-utils";
 
 function createTestSession(cwd: string, overrides: Partial<ToolSession> = {}): ToolSession {

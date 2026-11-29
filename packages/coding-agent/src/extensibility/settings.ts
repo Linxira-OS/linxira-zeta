@@ -184,3 +184,27 @@ export const cfgExtensionTranscriptPresenters = register({
 			"Let extensions draw transcript blocks such as tool calls in full, as one compact row, or hidden; the session, exports and model context are unchanged",
 	},
 });
+
+export const cfgCommandsEnableClaudeUser = register({
+	id: "commands.enableClaudeUser",
+	type: "boolean",
+	default: false,
+	ui: {
+		tab: "tasks",
+		group: "Commands & Skills",
+		label: "Claude User Commands",
+		description: "Load commands from ~/.claude/commands/",
+	},
+});
+
+export const cfgCommandsEnableOpencodeUser = register({
+	id: "commands.enableOpencodeUser",
+	type: "boolean",
+	default: false,
+	ui: {
+		tab: "tasks",
+		group: "Commands & Skills",
+		label: "OpenCode User Commands",
+		description: "Load commands from ~/.config/opencode/commands/",
+	},
+});

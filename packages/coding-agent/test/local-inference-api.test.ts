@@ -10,12 +10,9 @@ import {
 } from "@linxiraos/pi-ai";
 import { unregisterCustomApis } from "@linxiraos/pi-ai/api-registry";
 import { getBundledModel } from "@linxiraos/pi-catalog/models";
-import {
-	buildLocalInferenceMessages,
-	registerLocalInferenceApi,
-} from "@linxiraos/pi-coding-agent/tiny/local-inference-api";
-import { type TinyModelChatOptions, tinyModelClient } from "@linxiraos/pi-coding-agent/tiny/title-client";
-import type { TinyChatMessage } from "@linxiraos/pi-coding-agent/tiny/title-protocol";
+import { buildLocalInferenceMessages, registerLocalInferenceApi } from "@linxiraos/zeta/tiny/local-inference-api";
+import { type TinyModelChatOptions, tinyModelClient } from "@linxiraos/zeta/tiny/title-client";
+import type { TinyChatMessage } from "@linxiraos/zeta/tiny/title-protocol";
 
 const SOURCE_ID = "omp/local-inference";
 const model = getBundledModel("local", "lfm2.5-230m")!;

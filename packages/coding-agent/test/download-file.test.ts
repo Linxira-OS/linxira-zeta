@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "bun:test";
-import { downloadFile } from "@linxiraos/pi-coding-agent/downloads/file";
+import { downloadFile } from "@linxiraos/zeta/downloads/file";
 import { TempDir } from "@linxiraos/pi-utils";
 
 function mockDownloadResponse(response: Response): void {

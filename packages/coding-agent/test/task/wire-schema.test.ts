@@ -1,11 +1,11 @@
 import { afterEach, describe, expect, it, vi } from "bun:test";
 import { type } from "@linxiraos/zeta-schema";
-import { Settings } from "@linxiraos/pi-coding-agent/config/settings";
-import { TaskTool, taskSchema } from "@linxiraos/pi-coding-agent/task";
-import * as discoveryModule from "@linxiraos/pi-coding-agent/task/discovery";
-import { getTaskSchema } from "@linxiraos/pi-coding-agent/task/types";
-import { oneLineLabel } from "@linxiraos/pi-coding-agent/task/task-details";
-import type { ToolSession } from "@linxiraos/pi-coding-agent/tools";
+import { Settings } from "@linxiraos/zeta/config/settings";
+import { TaskTool, taskSchema } from "@linxiraos/zeta/task";
+import * as discoveryModule from "@linxiraos/zeta/task/discovery";
+import { getTaskSchema } from "@linxiraos/zeta/task/types";
+import { oneLineLabel } from "@linxiraos/zeta/task/task-details";
+import type { ToolSession } from "@linxiraos/zeta/tools";
 
 // Contract: the task tool's wire shape is flat `{ name?, agent?, task, isolated? }`
 // (batch: `{ context, tasks[] }` of the same items). `agent` defaults to the

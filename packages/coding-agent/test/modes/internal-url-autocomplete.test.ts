@@ -1,19 +1,19 @@
 import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from "bun:test";
-import * as capability from "@linxiraos/pi-coding-agent/capability";
-import type { Rule } from "@linxiraos/pi-coding-agent/capability/rule";
-import { resetActiveRulesForTests, setActiveRules } from "@linxiraos/pi-coding-agent/capability/rule";
-import type { SSHHost } from "@linxiraos/pi-coding-agent/capability/ssh";
-import type { CapabilityResult } from "@linxiraos/pi-coding-agent/capability/types";
-import type { Skill } from "@linxiraos/pi-coding-agent/extensibility/skills";
-import { resetActiveSkillsForTests, setActiveSkills } from "@linxiraos/pi-coding-agent/extensibility/skills";
-import { InternalUrlRouter } from "@linxiraos/pi-coding-agent/internal-urls/router";
+import * as capability from "@linxiraos/zeta/capability";
+import type { Rule } from "@linxiraos/zeta/capability/rule";
+import { resetActiveRulesForTests, setActiveRules } from "@linxiraos/zeta/capability/rule";
+import type { SSHHost } from "@linxiraos/zeta/capability/ssh";
+import type { CapabilityResult } from "@linxiraos/zeta/capability/types";
+import type { Skill } from "@linxiraos/zeta/extensibility/skills";
+import { resetActiveSkillsForTests, setActiveSkills } from "@linxiraos/zeta/extensibility/skills";
+import { InternalUrlRouter } from "@linxiraos/zeta/internal-urls/router";
 import {
 	applyInternalUrlCompletion,
 	extractInternalUrlContext,
 	getInternalUrlSuggestions,
 	isInternalUrlPrefix,
-} from "@linxiraos/pi-coding-agent/internal-urls/completion";
-import { PromptActionAutocompleteProvider } from "@linxiraos/pi-coding-agent/autocomplete/prompt-actions";
+} from "@linxiraos/zeta/internal-urls/completion";
+import { PromptActionAutocompleteProvider } from "@linxiraos/zeta/autocomplete/prompt-actions";
 import { currentTheme, setCurrentTheme } from "@linxiraos/pi-tui/theme/runtime";
 
 const restoreTheme = currentTheme();

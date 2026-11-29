@@ -4,14 +4,14 @@ import * as os from "node:os";
 import * as path from "node:path";
 import * as transcription from "@linxiraos/pi-ai/transcription";
 import { getBundledModel } from "@linxiraos/pi-catalog/models";
-import { Settings } from "@linxiraos/pi-coding-agent/config/settings";
-import { RpcClient } from "@linxiraos/pi-coding-agent/modes/rpc/rpc-client";
-import { RpcDictationBridge, type RpcDictationController } from "@linxiraos/pi-coding-agent/modes/rpc/rpc-dictation";
-import type { RpcDictationFrame } from "@linxiraos/pi-coding-agent/modes/rpc/rpc-types";
-import type { AgentSession } from "@linxiraos/pi-coding-agent/session/agent-session";
-import * as asr from "@linxiraos/pi-coding-agent/stt/asr-client";
-import * as downloader from "@linxiraos/pi-coding-agent/stt/downloader";
-import { STTController, type SttCallbacks, type SttState, type SttTarget } from "@linxiraos/pi-coding-agent/stt";
+import { Settings } from "@linxiraos/zeta/config/settings";
+import { RpcClient } from "@linxiraos/zeta/modes/rpc/rpc-client";
+import { RpcDictationBridge, type RpcDictationController } from "@linxiraos/zeta/modes/rpc/rpc-dictation";
+import type { RpcDictationFrame } from "@linxiraos/zeta/modes/rpc/rpc-types";
+import type { AgentSession } from "@linxiraos/zeta/session/agent-session";
+import * as asr from "@linxiraos/zeta/stt/asr-client";
+import * as downloader from "@linxiraos/zeta/stt/downloader";
+import { STTController, type SttCallbacks, type SttState, type SttTarget } from "@linxiraos/zeta/stt";
 import { readLines, removeWithRetries } from "@linxiraos/pi-utils";
 
 class FakeController implements RpcDictationController {

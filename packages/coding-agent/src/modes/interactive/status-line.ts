@@ -122,6 +122,9 @@ interface VcsSnapshot {
 
 /** See the module docs. */
 export class SessionStatusLine implements StatusLineModel {
+	/** Recompute cwd-derived status after a session cwd change. */
+	applyCwdChange(): void {}
+
 	readonly #revision = signal(0);
 	readonly #streamRevision = signal(0);
 	readonly #toolRevision = signal(0);

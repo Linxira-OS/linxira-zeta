@@ -2,9 +2,9 @@ import { describe, expect, it } from "bun:test";
 import * as path from "node:path";
 import { getBundledModel } from "@linxiraos/pi-catalog/models";
 import { type ModelKind, modelKind } from "@linxiraos/pi-catalog/types";
-import { selectorCandidates, stdioModelResolver } from "@linxiraos/pi-coding-agent/cli/auth-gateway-stdio";
-import { Settings } from "@linxiraos/pi-coding-agent/config/settings";
-import { cfgRetryFallbackChains } from "@linxiraos/pi-coding-agent/session/settings";
+import { selectorCandidates, stdioModelResolver } from "@linxiraos/zeta/cli/auth-gateway-stdio";
+import { Settings } from "@linxiraos/zeta/config/settings";
+import { cfgRetryFallbackChains } from "@linxiraos/zeta/session/settings";
 import { TempDir } from "@linxiraos/pi-utils";
 
 const cliEntry = path.resolve(import.meta.dir, "../src/cli.ts");

@@ -1,12 +1,12 @@
 import { afterAll, describe, expect, it } from "bun:test";
-import { Settings } from "@linxiraos/pi-coding-agent/config/settings";
-import { all } from "@linxiraos/pi-coding-agent/config/registry";
+import { Settings } from "@linxiraos/zeta/config/settings";
+import { all } from "@linxiraos/zeta/config/registry";
 
-import { getSettingsForTab, SETTING_TABS, TAB_GROUPS } from "@linxiraos/pi-coding-agent/config/settings-defs";
-import { createSettingsHost } from "@linxiraos/pi-coding-agent/config/settings-ui";
+import { getSettingsForTab, SETTING_TABS, TAB_GROUPS } from "@linxiraos/zeta/config/settings-defs";
+import { createSettingsHost } from "@linxiraos/zeta/config/settings-ui";
 import { settingsScreen, setupSettingsWindow } from "../../helpers/settings-window";
-import { cfgRetryUsageAwareFallback } from "@linxiraos/pi-coding-agent/session/settings";
-import { cfgAdvisorEnabled } from "@linxiraos/pi-coding-agent/advisor/settings";
+import { cfgRetryUsageAwareFallback } from "@linxiraos/zeta/session/settings";
+import { cfgAdvisorEnabled } from "@linxiraos/zeta/advisor/settings";
 import { currentTheme, setCurrentTheme } from "@linxiraos/pi-tui/theme/runtime";
 
 const restoreTheme = currentTheme();

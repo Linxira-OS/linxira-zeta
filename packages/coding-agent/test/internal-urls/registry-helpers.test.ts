@@ -14,9 +14,9 @@ import {
 	hasResolvableTranscript,
 	registerArtifactsDir,
 	resetRegisteredArtifactDirsForTests,
-} from "@linxiraos/pi-coding-agent/internal-urls/registry-helpers";
-import { AgentRegistry } from "@linxiraos/pi-coding-agent/registry/agent-registry";
-import type { AgentSession } from "@linxiraos/pi-coding-agent/session/agent-session";
+} from "@linxiraos/zeta/internal-urls/registry-helpers";
+import { AgentRegistry } from "@linxiraos/zeta/registry/agent-registry";
+import type { AgentSession } from "@linxiraos/zeta/session/agent-session";
 import { removeWithRetries } from "@linxiraos/pi-utils";
 
 function fakeLiveSession(): AgentSession {

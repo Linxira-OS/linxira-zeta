@@ -2,13 +2,13 @@ import { afterEach, describe, expect, it } from "bun:test";
 import type { AgentTool } from "@linxiraos/pi-agent-core";
 import * as path from "node:path";
 import * as vm from "node:vm";
-import { Settings } from "@linxiraos/pi-coding-agent/config/settings";
+import { Settings } from "@linxiraos/zeta/config/settings";
 import {
 	registerArtifactsDir,
 	resetRegisteredArtifactDirsForTests,
-} from "@linxiraos/pi-coding-agent/internal-urls/registry-helpers";
-import type { ToolSession } from "@linxiraos/pi-coding-agent/tools";
-import { ReadTool } from "@linxiraos/pi-coding-agent/tools/read";
+} from "@linxiraos/zeta/internal-urls/registry-helpers";
+import type { ToolSession } from "@linxiraos/zeta/tools";
+import { ReadTool } from "@linxiraos/zeta/tools/read";
 import { TempDir } from "@linxiraos/pi-utils/temp";
 import { AgentRegistry } from "../../src/registry/agent-registry";
 import type { AgentSession } from "../../src/session/agent-session";

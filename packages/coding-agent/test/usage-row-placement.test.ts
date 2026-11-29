@@ -5,10 +5,10 @@
  */
 import { describe, expect, it } from "bun:test";
 import type { AgentMessage } from "@linxiraos/pi-agent-core";
-import { Settings } from "@linxiraos/pi-coding-agent/config/settings";
-import type { InteractiveModeContext } from "@linxiraos/pi-coding-agent/modes/types";
-import { UiHelpers } from "@linxiraos/pi-coding-agent/modes/utils/ui-helpers";
-import type { SessionContext } from "@linxiraos/pi-coding-agent/session/session-context";
+import { Settings } from "@linxiraos/zeta/config/settings";
+import type { InteractiveModeContext } from "@linxiraos/zeta/modes/types";
+import { UiHelpers } from "@linxiraos/zeta/modes/utils/ui-helpers";
+import type { SessionContext } from "@linxiraos/zeta/session/session-context";
 import { createTestTerminal } from "@linxiraos/pi-tui/testing/terminal";
 import { formatNumber } from "@linxiraos/pi-utils";
 import { createInteractiveModeContext } from "./helpers/interactive-mode-context";

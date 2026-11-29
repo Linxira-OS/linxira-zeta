@@ -1,6 +1,6 @@
 import { describe, expect, it } from "bun:test";
-import { executePythonWithKernel } from "@linxiraos/pi-coding-agent/eval/py/executor";
-import type { EvalDisplayOutput } from "@linxiraos/pi-coding-agent/eval/types";
+import { executePythonWithKernel } from "@linxiraos/zeta/eval/py/executor";
+import type { EvalDisplayOutput } from "@linxiraos/zeta/eval/types";
 import { FakeKernel } from "./helpers";
 
 describe("executePythonWithKernel display outputs", () => {

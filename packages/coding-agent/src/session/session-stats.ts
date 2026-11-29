@@ -49,6 +49,7 @@ export interface SessionStatsTrackerHost {
 	sessionManager: SessionManager;
 	modelRegistry: ModelRegistry;
 	model(): Model | undefined;
+	sessionId?(): string;
 }
 
 function correctedPromptTokens(assistant: AssistantMessage): number {

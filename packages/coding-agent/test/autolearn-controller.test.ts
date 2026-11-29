@@ -16,13 +16,13 @@ import { streamOpenAIResponses } from "@linxiraos/pi-ai/providers/openai-respons
 import type { ResponseInput, ResponseOutputItem } from "@linxiraos/pi-ai/providers/openai-responses-wire";
 import { createOpenAIResponsesHistoryPayload } from "@linxiraos/pi-ai/utils";
 import { buildModel } from "@linxiraos/pi-catalog/build";
-import { AutoLearnController, buildAutoLearnInstructions } from "@linxiraos/pi-coding-agent/autolearn/controller";
-import { Settings } from "@linxiraos/pi-coding-agent/config/settings";
-import { createAutoLearnCaptureRunner } from "@linxiraos/pi-coding-agent/sdk";
-import type { AgentSession, AgentSessionEvent } from "@linxiraos/pi-coding-agent/session/agent-session";
-import { convertToLlm } from "@linxiraos/pi-coding-agent/session/messages";
+import { AutoLearnController, buildAutoLearnInstructions } from "@linxiraos/zeta/autolearn/controller";
+import { Settings } from "@linxiraos/zeta/config/settings";
+import { createAutoLearnCaptureRunner } from "@linxiraos/zeta/sdk";
+import type { AgentSession, AgentSessionEvent } from "@linxiraos/zeta/session/agent-session";
+import { convertToLlm } from "@linxiraos/zeta/session/messages";
 
-import { cfgAutolearnEnabled } from "@linxiraos/pi-coding-agent/autolearn/settings";
+import { cfgAutolearnEnabled } from "@linxiraos/zeta/autolearn/settings";
 
 class FakeSession {
 	readonly listeners: Array<(event: AgentSessionEvent) => void> = [];

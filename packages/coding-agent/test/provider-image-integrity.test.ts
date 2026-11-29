@@ -18,7 +18,7 @@ import type {
 	UserMessage,
 } from "@linxiraos/pi-ai";
 import { buildModel } from "@linxiraos/pi-catalog/build";
-import { dropUnreadableContextImages } from "@linxiraos/pi-coding-agent/session/provider-image-budget";
+import { dropUnreadableContextImages } from "@linxiraos/zeta/session/provider-image-budget";
 
 /**
  * 1x1 PNG whose chunk framing does not land exactly on `IEND`, yet every

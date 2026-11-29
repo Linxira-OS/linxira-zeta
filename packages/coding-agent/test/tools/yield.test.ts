@@ -5,13 +5,13 @@ import { convertOpenAICodexResponsesTools } from "@linxiraos/pi-ai/providers/ope
 import type { Model, Tool, ToolCall } from "@linxiraos/pi-ai/types";
 import { validateToolArguments } from "@linxiraos/pi-ai/utils/validation";
 import { buildModel } from "@linxiraos/pi-catalog/build";
-import { Settings } from "@linxiraos/pi-coding-agent/config/settings";
-import type { ToolSession } from "@linxiraos/pi-coding-agent/tools";
-import { buildOutputValidator } from "@linxiraos/pi-coding-agent/tools/output-schema-validator";
-import { YieldTool } from "@linxiraos/pi-coding-agent/tools/yield";
+import { Settings } from "@linxiraos/zeta/config/settings";
+import type { ToolSession } from "@linxiraos/zeta/tools";
+import { buildOutputValidator } from "@linxiraos/zeta/tools/output-schema-validator";
+import { YieldTool } from "@linxiraos/zeta/tools/yield";
 import { buildWorkPoolOutputSchema } from "../../src/task/workpool-yield";
 import { yieldSectionShapes } from "../../src/task/yield-assembly";
-import { assembleYieldResult } from "@linxiraos/pi-coding-agent/task/yield-sections";
+import { assembleYieldResult } from "@linxiraos/zeta/task/yield-sections";
 
 function createSession(overrides: Partial<ToolSession> = {}): ToolSession {
 	return {

@@ -9,8 +9,8 @@ import {
 	setProgramStatusSupported,
 	setRunStatus,
 	settleStartupRun,
-} from "@linxiraos/pi-coding-agent/utils/run-status";
-import * as titleGenerator from "@linxiraos/pi-coding-agent/utils/title-generator";
+} from "@linxiraos/zeta/utils/run-status";
+import * as titleGenerator from "@linxiraos/zeta/utils/title-generator";
 import { setTerminalHeadless } from "@linxiraos/pi-utils";
 
 // OSC 7501 Program Status Protocol reports, as the terminal parses them:

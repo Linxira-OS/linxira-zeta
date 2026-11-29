@@ -3,11 +3,11 @@ import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
 import { TempDir } from "@linxiraos/pi-utils";
-import { Settings } from "@linxiraos/pi-coding-agent/config/settings";
-import type { ClientBridge, ClientBridgeTerminalHandle } from "@linxiraos/pi-coding-agent/session/client-bridge";
-import type { ToolSession } from "@linxiraos/pi-coding-agent/tools";
-import { BashTool } from "@linxiraos/pi-coding-agent/tools/bash";
-import { encodeTerminalImage } from "@linxiraos/pi-coding-agent/utils/terminal-graphics";
+import { Settings } from "@linxiraos/zeta/config/settings";
+import type { ClientBridge, ClientBridgeTerminalHandle } from "@linxiraos/zeta/session/client-bridge";
+import type { ToolSession } from "@linxiraos/zeta/tools";
+import { BashTool } from "@linxiraos/zeta/tools/bash";
+import { encodeTerminalImage } from "@linxiraos/zeta/utils/terminal-graphics";
 
 // `getShellConfig()` validates that `shellPath` exists, and `/bin/bash` does not
 // on Windows. The ACP route only forwards the path to the stubbed client

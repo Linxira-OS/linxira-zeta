@@ -1,5 +1,5 @@
 import { describe, expect, it } from "bun:test";
-import { createAcpClientBridge } from "@linxiraos/pi-coding-agent/modes/acp/acp-client-bridge";
+import { createAcpClientBridge } from "@linxiraos/zeta/modes/acp/acp-client-bridge";
 import {
 	RequestError,
 	type AgentSideConnection,

@@ -8,10 +8,10 @@ import type {
 	Context,
 	Model,
 } from "@linxiraos/pi-ai";
-import type { BenchModelRegistry } from "@linxiraos/pi-coding-agent/cli/bench-runtime";
-import { runIfBenchCommand } from "@linxiraos/pi-coding-agent/if-bench";
-import { applyActions, initialArray, makeActions } from "@linxiraos/pi-coding-agent/if-bench/actions";
-import { assessResponse, buildTurnPrompt } from "@linxiraos/pi-coding-agent/if-bench/protocol";
+import type { BenchModelRegistry } from "@linxiraos/zeta/cli/bench-runtime";
+import { runIfBenchCommand } from "@linxiraos/zeta/if-bench";
+import { applyActions, initialArray, makeActions } from "@linxiraos/zeta/if-bench/actions";
+import { assessResponse, buildTurnPrompt } from "@linxiraos/zeta/if-bench/protocol";
 
 const LENGTH = 24;
 const NYA_MAX = 8;

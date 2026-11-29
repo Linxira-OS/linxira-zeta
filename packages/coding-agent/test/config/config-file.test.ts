@@ -13,8 +13,8 @@ import { afterEach, describe, expect, test, vi } from "bun:test";
 import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
-import { ConfigFile } from "@linxiraos/pi-coding-agent/config/config-file";
-import { getModelsConfigSchema } from "@linxiraos/pi-coding-agent/config/models-config-schema-bundle";
+import { ConfigFile } from "@linxiraos/zeta/config/config-file";
+import { getModelsConfigSchema } from "@linxiraos/zeta/config/models-config-schema-bundle";
 import { removeSyncWithRetries } from "@linxiraos/pi-utils";
 
 const API_KEY = "sk-live-secret";

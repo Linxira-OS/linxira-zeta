@@ -2,7 +2,7 @@ import { afterEach, describe, expect, it } from "bun:test";
 import * as fs from "node:fs/promises";
 import * as os from "node:os";
 import * as path from "node:path";
-import { createReportBundle } from "@linxiraos/pi-coding-agent/debug/report-bundle";
+import { createReportBundle } from "@linxiraos/zeta/debug/report-bundle";
 import { getConfigRootDir, getLogsDir, localDay, logger, removeWithRetries, setAgentDir } from "@linxiraos/pi-utils";
 
 const originalAgentDir = process.env.PI_CODING_AGENT_DIR;

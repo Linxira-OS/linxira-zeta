@@ -6,27 +6,27 @@ import { createMockModel } from "@linxiraos/pi-ai/providers/mock";
 import { buildModel } from "@linxiraos/pi-catalog/build";
 import { factoryDroidRegistry } from "@linxiraos/pi-catalog/compat/factory-droid";
 import { buildFactoryDroidModel } from "@linxiraos/pi-catalog/discovery";
-import { getModelMatchPreferences, parseModelPattern } from "@linxiraos/pi-coding-agent/config/model-resolver";
-import { Settings } from "@linxiraos/pi-coding-agent/config/settings";
-import { AgentStorage } from "@linxiraos/pi-coding-agent/session/agent-storage";
+import { getModelMatchPreferences, parseModelPattern } from "@linxiraos/zeta/config/model-resolver";
+import { Settings } from "@linxiraos/zeta/config/settings";
+import { AgentStorage } from "@linxiraos/zeta/session/agent-storage";
 import type { Agent } from "@linxiraos/pi-agent-core";
-import { SessionManager } from "@linxiraos/pi-coding-agent/session/session-manager";
-import { SessionTools, type SessionToolsHost } from "@linxiraos/pi-coding-agent/session/session-tools";
-import { TaskTool } from "@linxiraos/pi-coding-agent/task";
-import * as discoveryModule from "@linxiraos/pi-coding-agent/task/discovery";
-import type { ToolSession } from "@linxiraos/pi-coding-agent/tools";
-import { EvalTool } from "@linxiraos/pi-coding-agent/tools/eval";
+import { SessionManager } from "@linxiraos/zeta/session/session-manager";
+import { SessionTools, type SessionToolsHost } from "@linxiraos/zeta/session/session-tools";
+import { TaskTool } from "@linxiraos/zeta/task";
+import * as discoveryModule from "@linxiraos/zeta/task/discovery";
+import type { ToolSession } from "@linxiraos/zeta/tools";
+import { EvalTool } from "@linxiraos/zeta/tools/eval";
 import { getProjectAgentDir, TempDir } from "@linxiraos/pi-utils";
-import { parseAgent } from "@linxiraos/pi-coding-agent/task/agents";
+import { parseAgent } from "@linxiraos/zeta/task/agents";
 import {
 	assertPerCallModelApproved,
 	getPerCallModelAdvertisement,
 	parentModelGrantPattern,
 	PerCallModelError,
 	type PerCallModelGrants,
-} from "@linxiraos/pi-coding-agent/task/model-approval";
-import { cfgTaskPerCallModelAllow, perCallModelEnabled } from "@linxiraos/pi-coding-agent/task/settings";
-import type { AgentSource } from "@linxiraos/pi-coding-agent/task/task-details";
+} from "@linxiraos/zeta/task/model-approval";
+import { cfgTaskPerCallModelAllow, perCallModelEnabled } from "@linxiraos/zeta/task/settings";
+import type { AgentSource } from "@linxiraos/zeta/task/task-details";
 import { YAML } from "bun";
 import { beginSettingsTest, restoreSettingsTestState, type SettingsTestState } from "../helpers/settings-test-state";
 

@@ -7,43 +7,32 @@ import { Database } from "bun:sqlite";
 import { AuthStorage, SqliteAuthCredentialStore } from "@linxiraos/pi-ai";
 import type { Model } from "@linxiraos/pi-ai";
 import { buildModel } from "@linxiraos/pi-catalog/build";
-import { resetSettingsForTest, Settings } from "@linxiraos/pi-coding-agent/config/settings";
-import type { ModelRegistry } from "@linxiraos/pi-coding-agent/config/model-registry";
-import type { ExtensionUIContext } from "@linxiraos/pi-coding-agent/extensibility/extensions";
-import { cfgExtensions } from "@linxiraos/pi-coding-agent/extensibility/settings";
-import { ExtensionRuntime } from "@linxiraos/pi-coding-agent/extensibility/extensions/loader";
-import { ExtensionRunner } from "@linxiraos/pi-coding-agent/extensibility/extensions/runner";
-import { buildSkillPromptMessage } from "@linxiraos/pi-coding-agent/extensibility/skills";
-import { resolveLocalUrlToPath } from "@linxiraos/pi-coding-agent/internal-urls";
-import * as oauthFlowModule from "@linxiraos/pi-coding-agent/mcp/oauth-flow";
+import { resetSettingsForTest, Settings } from "@linxiraos/zeta/config/settings";
+import type { ModelRegistry } from "@linxiraos/zeta/config/model-registry";
+import type { ExtensionUIContext } from "@linxiraos/zeta/extensibility/extensions";
+import { cfgExtensions } from "@linxiraos/zeta/extensibility/settings";
+import { ExtensionRuntime } from "@linxiraos/zeta/extensibility/extensions/loader";
+import { ExtensionRunner } from "@linxiraos/zeta/extensibility/extensions/runner";
+import { buildSkillPromptMessage } from "@linxiraos/zeta/extensibility/skills";
+import { resolveLocalUrlToPath } from "@linxiraos/zeta/internal-urls";
+import * as oauthFlowModule from "@linxiraos/zeta/mcp/oauth-flow";
 import {
 	ACP_BOOTSTRAP_RACE_GUARD_MS,
 	AcpAgent,
 	createAcpExtensionUiContext,
-} from "@linxiraos/pi-coding-agent/modes/acp/acp-agent";
-import type { PlanModeState } from "@linxiraos/pi-coding-agent/plan-mode/state";
-import { sumSubagentTreeCost } from "@linxiraos/pi-coding-agent/modes/agent-hub-runtime";
-import type {
-	AgentCostSnapshot,
-	AgentTreeSpend,
-} from "@linxiraos/pi-coding-agent/modes/view-model/overlays/agent-hub-projection";
-import { type AgentRef, AgentRegistry } from "@linxiraos/pi-coding-agent/registry/agent-registry";
-import { registerPersistedSubagents } from "@linxiraos/pi-coding-agent/registry/persisted-agents";
-import type {
-	AgentSession,
-	AgentSessionEvent,
-	UsageFallbackConfirmation,
-} from "@linxiraos/pi-coding-agent/session/agent-session";
-import {
-	type CustomMessage,
-	SILENT_ABORT_MARKER,
-	USER_INTERRUPT_LABEL,
-} from "@linxiraos/pi-coding-agent/session/messages";
-import type { ClientBridge } from "@linxiraos/pi-coding-agent/session/client-bridge";
-import { closeSessionIndex } from "@linxiraos/pi-coding-agent/session/session-index";
-import { SessionManager } from "@linxiraos/pi-coding-agent/session/session-manager";
-import { TaskTool } from "@linxiraos/pi-coding-agent/task";
-import type { ToolSession } from "@linxiraos/pi-coding-agent/tools";
+} from "@linxiraos/zeta/modes/acp/acp-agent";
+import type { PlanModeState } from "@linxiraos/zeta/plan-mode/state";
+import { sumSubagentTreeCost } from "@linxiraos/zeta/modes/agent-hub-runtime";
+import type { AgentCostSnapshot, AgentTreeSpend } from "@linxiraos/zeta/modes/view-model/overlays/agent-hub-projection";
+import { type AgentRef, AgentRegistry } from "@linxiraos/zeta/registry/agent-registry";
+import { registerPersistedSubagents } from "@linxiraos/zeta/registry/persisted-agents";
+import type { AgentSession, AgentSessionEvent, UsageFallbackConfirmation } from "@linxiraos/zeta/session/agent-session";
+import { type CustomMessage, SILENT_ABORT_MARKER, USER_INTERRUPT_LABEL } from "@linxiraos/zeta/session/messages";
+import type { ClientBridge } from "@linxiraos/zeta/session/client-bridge";
+import { closeSessionIndex } from "@linxiraos/zeta/session/session-index";
+import { SessionManager } from "@linxiraos/zeta/session/session-manager";
+import { TaskTool } from "@linxiraos/zeta/task";
+import type { ToolSession } from "@linxiraos/zeta/tools";
 import { getConfigRootDir, setAgentDir } from "@linxiraos/pi-utils";
 import type {
 	AgentSideConnection,
@@ -65,8 +54,8 @@ import {
 } from "@linxiraos/pi-utils/acp";
 import { TOOL_NAME as DELAYED_MCP_TOOL_NAME } from "./fixtures/delayed-tool-mcp";
 
-import { cfgMcpStartupTimeoutMs } from "@linxiraos/pi-coding-agent/mcp/settings";
-import { cfgPlanAutosave, cfgPlanAutosaveDir, cfgPlanEnabled } from "@linxiraos/pi-coding-agent/plan-mode/settings";
+import { cfgMcpStartupTimeoutMs } from "@linxiraos/zeta/mcp/settings";
+import { cfgPlanAutosave, cfgPlanAutosaveDir, cfgPlanEnabled } from "@linxiraos/zeta/plan-mode/settings";
 
 /** Validates an ACP wire payload against the in-house protocol schemas. */
 function expectAcpStructure(schema: Validator<unknown>, value: unknown): void {

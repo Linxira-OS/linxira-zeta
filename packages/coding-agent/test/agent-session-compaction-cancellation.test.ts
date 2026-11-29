@@ -3,19 +3,16 @@ import { scheduler } from "node:timers/promises";
 import { Agent, CompactionCancelledError } from "@linxiraos/pi-agent-core";
 import { getBundledModel } from "@linxiraos/pi-catalog/models";
 import { createMockModel } from "@linxiraos/pi-ai/providers/mock";
-import { ModelRegistry } from "@linxiraos/pi-coding-agent/config/model-registry";
-import { Settings } from "@linxiraos/pi-coding-agent/config/settings";
-import { ExtensionRuntime, loadExtensionFromFactory } from "@linxiraos/pi-coding-agent/extensibility/extensions/loader";
-import { ExtensionRunner } from "@linxiraos/pi-coding-agent/extensibility/extensions/runner";
-import { AgentSession } from "@linxiraos/pi-coding-agent/session/agent-session";
-import {
-	type AsyncResultEntry,
-	buildAsyncResultBatchMessage,
-} from "@linxiraos/pi-coding-agent/session/async-job-delivery";
-import { SessionMaintenance } from "@linxiraos/pi-coding-agent/session/session-maintenance";
-import { AuthStorage } from "@linxiraos/pi-coding-agent/session/auth-storage";
-import { convertToLlm, USER_INTERRUPT_LABEL } from "@linxiraos/pi-coding-agent/session/messages";
-import { SessionManager } from "@linxiraos/pi-coding-agent/session/session-manager";
+import { ModelRegistry } from "@linxiraos/zeta/config/model-registry";
+import { Settings } from "@linxiraos/zeta/config/settings";
+import { ExtensionRuntime, loadExtensionFromFactory } from "@linxiraos/zeta/extensibility/extensions/loader";
+import { ExtensionRunner } from "@linxiraos/zeta/extensibility/extensions/runner";
+import { AgentSession } from "@linxiraos/zeta/session/agent-session";
+import { type AsyncResultEntry, buildAsyncResultBatchMessage } from "@linxiraos/zeta/session/async-job-delivery";
+import { SessionMaintenance } from "@linxiraos/zeta/session/session-maintenance";
+import { AuthStorage } from "@linxiraos/zeta/session/auth-storage";
+import { convertToLlm, USER_INTERRUPT_LABEL } from "@linxiraos/zeta/session/messages";
+import { SessionManager } from "@linxiraos/zeta/session/session-manager";
 import {
 	ContextNotesTool,
 	GrepTool,
@@ -23,14 +20,14 @@ import {
 	ReadTool,
 	type Tool,
 	type ToolSession,
-} from "@linxiraos/pi-coding-agent/tools";
-import { EventBus } from "@linxiraos/pi-coding-agent/utils/event-bus";
+} from "@linxiraos/zeta/tools";
+import { EventBus } from "@linxiraos/zeta/utils/event-bus";
 import { TempDir, withTimeout } from "@linxiraos/pi-utils";
 
 import {
 	cfgCompactionAutoContinue,
 	cfgCompactionExperimentalContextManagement,
-} from "@linxiraos/pi-coding-agent/session/context-settings";
+} from "@linxiraos/zeta/session/context-settings";
 
 type HookMode = "extension-veto" | "park";
 

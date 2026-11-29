@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import * as path from "node:path";
-import { RpcClient } from "@linxiraos/pi-coding-agent/modes/rpc/rpc-client";
+import { RpcClient } from "@linxiraos/zeta/modes/rpc/rpc-client";
 import { TempDir } from "@linxiraos/pi-utils";
 import { rejectionOf } from "./helpers/rejection";
 

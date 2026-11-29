@@ -4,7 +4,7 @@ import {
 	readImageFromClipboard,
 	readMacFileUrlsFromClipboard,
 	readTextFromClipboard,
-} from "@linxiraos/pi-coding-agent/utils/clipboard";
+} from "@linxiraos/zeta/utils/clipboard";
 import * as native from "@linxiraos/pi-natives/clipboard";
 import * as logger from "@linxiraos/pi-utils/logger";
 import type { Subprocess } from "bun";

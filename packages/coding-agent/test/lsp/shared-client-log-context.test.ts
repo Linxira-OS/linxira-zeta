@@ -1,7 +1,7 @@
 import { afterEach, expect, it } from "bun:test";
 import * as fs from "node:fs/promises";
 import * as path from "node:path";
-import { getOrCreateClient, sendRequest, shutdownAll } from "@linxiraos/pi-coding-agent/lsp/client";
+import { getOrCreateClient, sendRequest, shutdownAll } from "@linxiraos/zeta/lsp/client";
 import { logger, TempDir } from "@linxiraos/pi-utils";
 
 const fixturePath = path.join(import.meta.dir, "..", "fixtures", "fake-lsp-server.ts");

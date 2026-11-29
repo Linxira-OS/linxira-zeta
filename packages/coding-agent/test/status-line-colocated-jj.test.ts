@@ -10,9 +10,9 @@
  * branch — a jj bookmark/change id must never become a GitHub head.
  */
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "bun:test";
-import { resetSettingsForTest, Settings } from "@linxiraos/pi-coding-agent/config/settings";
-import type { StatusLineSettings } from "@linxiraos/pi-coding-agent/modes/view-model/status-line/types";
-import { github } from "@linxiraos/pi-coding-agent/utils/github";
+import { resetSettingsForTest, Settings } from "@linxiraos/zeta/config/settings";
+import type { StatusLineSettings } from "@linxiraos/zeta/modes/view-model/status-line/types";
+import { github } from "@linxiraos/zeta/utils/github";
 import type { VcsGitRepo, VcsGitRepoInfo, VcsHeadState, VcsRepo } from "@linxiraos/pi-natives";
 import * as vcs from "@linxiraos/pi-natives/vcs";
 import { getProjectDir, setProjectDir } from "@linxiraos/pi-utils";

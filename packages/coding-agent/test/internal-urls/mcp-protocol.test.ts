@@ -3,17 +3,17 @@ import * as fs from "node:fs/promises";
 import * as os from "node:os";
 import * as path from "node:path";
 import type { AgentToolResult } from "@linxiraos/pi-agent-core";
-import { Settings } from "@linxiraos/pi-coding-agent/config/settings";
-import { loadSkillsFromDir } from "@linxiraos/pi-coding-agent/extensibility/skills";
-import { InternalUrlRouter } from "@linxiraos/pi-coding-agent/internal-urls";
-import { readMcpResource } from "@linxiraos/pi-coding-agent/internal-urls/mcp-protocol";
-import { parseInternalUrl } from "@linxiraos/pi-coding-agent/internal-urls/parse";
-import { InternalUrlFilesystem } from "@linxiraos/pi-coding-agent/internal-urls/url-filesystem";
-import { MCPManager } from "@linxiraos/pi-coding-agent/mcp/manager";
-import type { MCPResource, MCPResourceReadResult, MCPResourceTemplate } from "@linxiraos/pi-coding-agent/mcp/types";
-import type { ToolSession } from "@linxiraos/pi-coding-agent/tools";
-import { ReadTool } from "@linxiraos/pi-coding-agent/tools/read";
-import type { ReadToolDetails } from "@linxiraos/pi-coding-agent/tools/details/read";
+import { Settings } from "@linxiraos/zeta/config/settings";
+import { loadSkillsFromDir } from "@linxiraos/zeta/extensibility/skills";
+import { InternalUrlRouter } from "@linxiraos/zeta/internal-urls";
+import { readMcpResource } from "@linxiraos/zeta/internal-urls/mcp-protocol";
+import { parseInternalUrl } from "@linxiraos/zeta/internal-urls/parse";
+import { InternalUrlFilesystem } from "@linxiraos/zeta/internal-urls/url-filesystem";
+import { MCPManager } from "@linxiraos/zeta/mcp/manager";
+import type { MCPResource, MCPResourceReadResult, MCPResourceTemplate } from "@linxiraos/zeta/mcp/types";
+import type { ToolSession } from "@linxiraos/zeta/tools";
+import { ReadTool } from "@linxiraos/zeta/tools/read";
+import type { ReadToolDetails } from "@linxiraos/zeta/tools/details/read";
 import { withTimeout } from "@linxiraos/pi-utils";
 
 function createMockManager(opts: {

@@ -1,6 +1,6 @@
 import { afterAll, beforeAll, describe, expect, it } from "bun:test";
 import type { AgentTool } from "@linxiraos/pi-agent-core";
-import type { MCPToolDetails } from "@linxiraos/pi-coding-agent/tools/details/mcp";
+import type { MCPToolDetails } from "@linxiraos/zeta/tools/details/mcp";
 import { currentTheme, setCurrentTheme } from "@linxiraos/pi-tui/theme/runtime";
 import { Settings } from "../../../src/config/settings";
 import type { InteractiveModeContext } from "../../../src/modes/types";

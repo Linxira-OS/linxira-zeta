@@ -1,8 +1,8 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "bun:test";
-import { MCPTransportError } from "@linxiraos/pi-coding-agent/mcp/errors";
-import { encodeHostError } from "@linxiraos/pi-coding-agent/mcp/host/contract";
-import { HostLink } from "@linxiraos/pi-coding-agent/mcp/link";
-import type { MCPProgress } from "@linxiraos/pi-coding-agent/tools/mcp-progress";
+import { MCPTransportError } from "@linxiraos/zeta/mcp/errors";
+import { encodeHostError } from "@linxiraos/zeta/mcp/host/contract";
+import { HostLink } from "@linxiraos/zeta/mcp/link";
+import type { MCPProgress } from "@linxiraos/zeta/tools/mcp-progress";
 import { rejectionOf, trackUnhandled } from "../helpers/rejection";
 import { FakeHost, type Message, metaOf, paramsOf, REMOTE_SPEC, settled, unauthorized } from "./link-fake-host";
 

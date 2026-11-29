@@ -2,19 +2,19 @@ import { afterEach, beforeEach, describe, expect, test, vi } from "bun:test";
 import * as fs from "node:fs/promises";
 import * as os from "node:os";
 import * as path from "node:path";
-import { clearCache as clearFsCache } from "@linxiraos/pi-coding-agent/capability/fs";
-import { enableProvider, loadCapability } from "@linxiraos/pi-coding-agent/capability";
+import { clearCache as clearFsCache } from "@linxiraos/zeta/capability/fs";
+import { enableProvider, loadCapability } from "@linxiraos/zeta/capability";
 import {
 	clearClaudePluginRootsCache,
 	listClaudePluginRoots,
 	parseClaudePluginsRegistry,
-} from "@linxiraos/pi-coding-agent/discovery/helpers";
-import type { MCPServer } from "@linxiraos/pi-coding-agent/capability/mcp";
-import type { Skill } from "@linxiraos/pi-coding-agent/capability/skill";
-import { loadSkills, loadSkillPromptBody } from "@linxiraos/pi-coding-agent/extensibility/skills";
-import { loadSlashCommands } from "@linxiraos/pi-coding-agent/extensibility/slash-commands";
+} from "@linxiraos/zeta/discovery/helpers";
+import type { MCPServer } from "@linxiraos/zeta/capability/mcp";
+import type { Skill } from "@linxiraos/zeta/capability/skill";
+import { loadSkills, loadSkillPromptBody } from "@linxiraos/zeta/extensibility/skills";
+import { loadSlashCommands } from "@linxiraos/zeta/extensibility/slash-commands";
 import { __resetDirsFromEnvForTests, getPluginsDir, logger, removeWithRetries, setAgentDir } from "@linxiraos/pi-utils";
-import "@linxiraos/pi-coding-agent/discovery/claude-plugins";
+import "@linxiraos/zeta/discovery/claude-plugins";
 
 describe("parseClaudePluginsRegistry", () => {
 	test("returns null for invalid JSON", () => {

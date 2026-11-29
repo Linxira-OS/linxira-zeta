@@ -2,17 +2,17 @@ import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "bun:
 import { type } from "@linxiraos/zeta-schema";
 import type { AgentTool } from "@linxiraos/pi-agent-core";
 import type { AssistantMessage, ToolCall, ToolResultMessage, Usage } from "@linxiraos/pi-ai";
-import { resetSettingsForTest, Settings } from "@linxiraos/pi-coding-agent/config/settings";
-import { EventController } from "@linxiraos/pi-coding-agent/modes/controllers/event-controller";
+import { resetSettingsForTest, Settings } from "@linxiraos/zeta/config/settings";
+import { EventController } from "@linxiraos/zeta/modes/controllers/event-controller";
 import { initTheme } from "../src/ui/theme/service";
-import { UiHelpers } from "@linxiraos/pi-coding-agent/modes/utils/ui-helpers";
-import type { AgentSessionEvent } from "@linxiraos/pi-coding-agent/session/agent-session";
-import type { AssistantView, InteractiveModeContext, PendingTool } from "@linxiraos/pi-coding-agent/modes/types";
+import { UiHelpers } from "@linxiraos/zeta/modes/utils/ui-helpers";
+import type { AgentSessionEvent } from "@linxiraos/zeta/session/agent-session";
+import type { AssistantView, InteractiveModeContext, PendingTool } from "@linxiraos/zeta/modes/types";
 import { isSettled } from "@linxiraos/pi-tui";
 import { createInteractiveModeContext } from "./helpers/interactive-mode-context";
 import { blockText, transcriptText } from "./helpers/transcript-text";
 
-import { cfgTerminalShowImages, type ToolActivityMode } from "@linxiraos/pi-coding-agent/modes/settings";
+import { cfgTerminalShowImages, type ToolActivityMode } from "@linxiraos/zeta/modes/settings";
 
 const TOOL_CALL_A_ID = "toolu_mixed_text_order_a";
 const TOOL_CALL_B_ID = "toolu_mixed_text_order_b";

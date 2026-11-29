@@ -14,12 +14,12 @@
  */
 import { afterEach, describe, expect, it, spyOn, vi } from "bun:test";
 import type { AgentMessage } from "@linxiraos/pi-agent-core";
-import { Settings } from "@linxiraos/pi-coding-agent/config/settings";
-import { CommandController } from "@linxiraos/pi-coding-agent/modes/controllers/command-controller";
-import { InputController } from "@linxiraos/pi-coding-agent/modes/controllers/input-controller";
-import type { InteractiveModeContext } from "@linxiraos/pi-coding-agent/modes/types";
+import { Settings } from "@linxiraos/zeta/config/settings";
+import { CommandController } from "@linxiraos/zeta/modes/controllers/command-controller";
+import { InputController } from "@linxiraos/zeta/modes/controllers/input-controller";
+import type { InteractiveModeContext } from "@linxiraos/zeta/modes/types";
 import { Composer } from "../src/ui/composer/composer";
-import * as clipboard from "@linxiraos/pi-coding-agent/utils/clipboard";
+import * as clipboard from "@linxiraos/zeta/utils/clipboard";
 import { beginSettingsTest, restoreSettingsTestState } from "./helpers/settings-test-state";
 
 function createFocusedContext() {

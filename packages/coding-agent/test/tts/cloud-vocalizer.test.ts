@@ -4,12 +4,12 @@ import * as path from "node:path";
 import { afterEach, beforeEach, describe, expect, spyOn, test, vi } from "bun:test";
 import { ProviderHttpError, ValidationError } from "@linxiraos/pi-ai/error";
 import * as speech from "@linxiraos/pi-ai/speech";
-import { ModelRegistry } from "@linxiraos/pi-coding-agent/config/model-registry";
-import { Settings } from "@linxiraos/pi-coding-agent/config/settings";
-import { AuthStorage } from "@linxiraos/pi-coding-agent/session/auth-storage";
-import { AudioChunkChannel, ttsClient } from "@linxiraos/pi-coding-agent/tts/tts-client";
-import { resolveVocalizerSpeechChain, Vocalizer, type VocalizerPlayer } from "@linxiraos/pi-coding-agent/tts/vocalizer";
-import { encodeWav } from "@linxiraos/pi-coding-agent/tts/wav";
+import { ModelRegistry } from "@linxiraos/zeta/config/model-registry";
+import { Settings } from "@linxiraos/zeta/config/settings";
+import { AuthStorage } from "@linxiraos/zeta/session/auth-storage";
+import { AudioChunkChannel, ttsClient } from "@linxiraos/zeta/tts/tts-client";
+import { resolveVocalizerSpeechChain, Vocalizer, type VocalizerPlayer } from "@linxiraos/zeta/tts/vocalizer";
+import { encodeWav } from "@linxiraos/zeta/tts/wav";
 import { logger } from "@linxiraos/pi-utils";
 
 let authStorage: AuthStorage;

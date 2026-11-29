@@ -1,9 +1,9 @@
 import { afterEach, beforeEach, describe, expect, it } from "bun:test";
 import type { AgentToolResult } from "@linxiraos/pi-agent-core";
-import { Settings } from "@linxiraos/pi-coding-agent/config/settings";
-import type { ToolSession } from "@linxiraos/pi-coding-agent/tools";
-import { ReadTool } from "@linxiraos/pi-coding-agent/tools/read";
-import type { ReadToolDetails } from "@linxiraos/pi-coding-agent/tools/details/read";
+import { Settings } from "@linxiraos/zeta/config/settings";
+import type { ToolSession } from "@linxiraos/zeta/tools";
+import { ReadTool } from "@linxiraos/zeta/tools/read";
+import type { ReadToolDetails } from "@linxiraos/zeta/tools/details/read";
 import { TempDir } from "@linxiraos/pi-utils";
 import * as ar from "@linxiraos/pi-utils/ar";
 

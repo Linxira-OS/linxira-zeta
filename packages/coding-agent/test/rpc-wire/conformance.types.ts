@@ -14,11 +14,11 @@
 import type { AgentMessage } from "@linxiraos/pi-agent-core";
 import type { CompactionResult } from "@linxiraos/pi-agent-core/compaction";
 import type { AssistantMessageEvent, ImageContent, Model, Usage } from "@linxiraos/pi-ai";
-import type { BashResult } from "@linxiraos/pi-coding-agent/exec/bash-executor";
-import type { GoalModeState } from "@linxiraos/pi-coding-agent/goals/state";
-import type { RpcGoalResult } from "@linxiraos/pi-coding-agent/modes/rpc/rpc-goal";
-import type { RpcMessagesPage } from "@linxiraos/pi-coding-agent/modes/rpc/rpc-messages";
-import type { RpcModelPickerRole, RpcModelPickerRow } from "@linxiraos/pi-coding-agent/modes/rpc/rpc-model-picker";
+import type { BashResult } from "@linxiraos/zeta/exec/bash-executor";
+import type { GoalModeState } from "@linxiraos/zeta/goals/state";
+import type { RpcGoalResult } from "@linxiraos/zeta/modes/rpc/rpc-goal";
+import type { RpcMessagesPage } from "@linxiraos/zeta/modes/rpc/rpc-messages";
+import type { RpcModelPickerRole, RpcModelPickerRow } from "@linxiraos/zeta/modes/rpc/rpc-model-picker";
 import type {
 	RpcAbortAndRestoreQueueResult,
 	RpcAgentSessionEventFrame,
@@ -59,16 +59,16 @@ import type {
 	RpcSubagentMessagesResult,
 	RpcSubagentProgressFrame,
 	RpcSubagentSnapshot,
-} from "@linxiraos/pi-coding-agent/modes/rpc/rpc-types";
-import type * as Wire from "@linxiraos/pi-coding-agent/modes/rpc/wire/rpc-wire.generated";
-import type { RestoredQueuedMessage } from "@linxiraos/pi-coding-agent/session/agent-session-types";
-import type { SessionStats } from "@linxiraos/pi-coding-agent/session/agent-session";
-import type { BtwHistoryTurn } from "@linxiraos/pi-coding-agent/session/btw-history";
-import type { UsageLimitState } from "@linxiraos/pi-coding-agent/session/usage-limit";
-import type { ContextUsage } from "@linxiraos/pi-coding-agent/modes/view-model/status-line/types";
-import type { LogoutAccount } from "@linxiraos/pi-coding-agent/modes/view-model/overlays/logout-account-selector";
-import type { Goal } from "@linxiraos/pi-coding-agent/tools/details/goal";
-import type { TodoItem, TodoPhase } from "@linxiraos/pi-coding-agent/tools/details/todo";
+} from "@linxiraos/zeta/modes/rpc/rpc-types";
+import type * as Wire from "@linxiraos/zeta/modes/rpc/wire/rpc-wire.generated";
+import type { RestoredQueuedMessage } from "@linxiraos/zeta/session/agent-session-types";
+import type { SessionStats } from "@linxiraos/zeta/session/agent-session";
+import type { BtwHistoryTurn } from "@linxiraos/zeta/session/btw-history";
+import type { UsageLimitState } from "@linxiraos/zeta/session/usage-limit";
+import type { ContextUsage } from "@linxiraos/zeta/modes/view-model/status-line/types";
+import type { LogoutAccount } from "@linxiraos/zeta/modes/view-model/overlays/logout-account-selector";
+import type { Goal } from "@linxiraos/zeta/tools/details/goal";
+import type { TodoItem, TodoPhase } from "@linxiraos/zeta/tools/details/todo";
 
 type Assert<T extends true> = T;
 type Leaf = string | number | boolean | null;

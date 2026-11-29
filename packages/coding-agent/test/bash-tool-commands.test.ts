@@ -11,16 +11,16 @@ import * as path from "node:path";
 import { type } from "@linxiraos/zeta-schema";
 import type { AgentTool, AgentToolContext } from "@linxiraos/pi-agent-core";
 import type { ImageContent } from "@linxiraos/pi-ai";
-import { Settings } from "@linxiraos/pi-coding-agent/config/settings";
-import type { JsStatusEvent } from "@linxiraos/pi-coding-agent/eval/js/shared/types";
-import { runEvalShell } from "@linxiraos/pi-coding-agent/eval/shell-bridge";
-import { releaseShellSessions } from "@linxiraos/pi-coding-agent/exec/bash-executor";
-import type { ClientBridge, ClientBridgeTerminalHandle } from "@linxiraos/pi-coding-agent/session/client-bridge";
-import type { Tool, ToolSession } from "@linxiraos/pi-coding-agent/tools";
-import { BashTool } from "@linxiraos/pi-coding-agent/tools/bash";
-import { resolveToolCommand, type ToolCommandState } from "@linxiraos/pi-coding-agent/tools/tool-commands";
-import { convertImageToPng } from "@linxiraos/pi-coding-agent/utils/png-conversion";
-import { ToolError } from "@linxiraos/pi-coding-agent/tools/tool-errors";
+import { Settings } from "@linxiraos/zeta/config/settings";
+import type { JsStatusEvent } from "@linxiraos/zeta/eval/js/shared/types";
+import { runEvalShell } from "@linxiraos/zeta/eval/shell-bridge";
+import { releaseShellSessions } from "@linxiraos/zeta/exec/bash-executor";
+import type { ClientBridge, ClientBridgeTerminalHandle } from "@linxiraos/zeta/session/client-bridge";
+import type { Tool, ToolSession } from "@linxiraos/zeta/tools";
+import { BashTool } from "@linxiraos/zeta/tools/bash";
+import { resolveToolCommand, type ToolCommandState } from "@linxiraos/zeta/tools/tool-commands";
+import { convertImageToPng } from "@linxiraos/zeta/utils/png-conversion";
+import { ToolError } from "@linxiraos/zeta/tools/tool-errors";
 
 const PNG_1X1 = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAADElEQVR4nGP4z8AAAAMBAQDJ/pLvAAAAAElFTkSuQmCC";
 

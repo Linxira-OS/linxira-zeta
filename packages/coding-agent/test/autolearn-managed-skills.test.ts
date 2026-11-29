@@ -13,9 +13,9 @@ import {
 	sanitizeSkillName,
 	toSkillFrontmatter,
 	writeManagedSkill,
-} from "@linxiraos/pi-coding-agent/autolearn/managed-skills";
-import { BUILTIN_SKILLS_SLASH_COMMANDS } from "@linxiraos/pi-coding-agent/slash-commands/builtin-skills";
-import type { TuiSlashCommandRuntime } from "@linxiraos/pi-coding-agent/slash-commands/types";
+} from "@linxiraos/zeta/autolearn/managed-skills";
+import { BUILTIN_SKILLS_SLASH_COMMANDS } from "@linxiraos/zeta/slash-commands/builtin-skills";
+import type { TuiSlashCommandRuntime } from "@linxiraos/zeta/slash-commands/types";
 import { parseFrontmatter, removeWithRetries } from "@linxiraos/pi-utils";
 import { getAgentDir, setAgentDir } from "@linxiraos/pi-utils/dirs";
 

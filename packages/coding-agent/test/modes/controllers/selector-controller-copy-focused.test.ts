@@ -7,11 +7,11 @@
  */
 import { afterEach, beforeEach, describe, expect, it, spyOn, vi } from "bun:test";
 import type { AgentMessage } from "@linxiraos/pi-agent-core";
-import { resetSettingsForTest, Settings } from "@linxiraos/pi-coding-agent/config/settings";
-import { SelectorController } from "@linxiraos/pi-coding-agent/modes/controllers/selector-controller";
-import type { InteractiveModeContext } from "@linxiraos/pi-coding-agent/modes/types";
-import type { SessionMessageEntry } from "@linxiraos/pi-coding-agent/session/session-entries";
-import * as clipboard from "@linxiraos/pi-coding-agent/utils/clipboard";
+import { resetSettingsForTest, Settings } from "@linxiraos/zeta/config/settings";
+import { SelectorController } from "@linxiraos/zeta/modes/controllers/selector-controller";
+import type { InteractiveModeContext } from "@linxiraos/zeta/modes/types";
+import type { SessionMessageEntry } from "@linxiraos/zeta/session/session-entries";
+import * as clipboard from "@linxiraos/zeta/utils/clipboard";
 import { createRoot } from "@linxiraos/pi-tui";
 import * as copySelectorModule from "../../../src/ui/overlays/pickers/copy-selector";
 

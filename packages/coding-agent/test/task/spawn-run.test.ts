@@ -6,8 +6,8 @@
  */
 import { expect, it } from "bun:test";
 import type { AgentToolResult } from "@linxiraos/pi-agent-core";
-import { SpawnRun } from "@linxiraos/pi-coding-agent/task/spawn-run";
-import type { TaskToolDetails } from "@linxiraos/pi-coding-agent/task/task-details";
+import { SpawnRun } from "@linxiraos/zeta/task/spawn-run";
+import type { TaskToolDetails } from "@linxiraos/zeta/task/task-details";
 import { liveAfterGc } from "../helpers/gc";
 
 const permit = { acquire: async () => {}, release: () => {} };

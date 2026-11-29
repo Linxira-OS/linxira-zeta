@@ -2,7 +2,7 @@ import { afterEach, describe, expect, it } from "bun:test";
 import * as fs from "node:fs/promises";
 import * as os from "node:os";
 import * as path from "node:path";
-import { ChangeJournal, type ChangeRecord } from "@linxiraos/pi-coding-agent/commit/selective/journal";
+import { ChangeJournal, type ChangeRecord } from "@linxiraos/zeta/commit/selective/journal";
 import { removeWithRetries } from "@linxiraos/pi-utils";
 
 const FILE = "/repo/src/a.ts";

@@ -1,7 +1,7 @@
 import { afterAll, beforeAll, describe, expect, it } from "bun:test";
 import type { ImageContent } from "@linxiraos/pi-ai";
-import { JsRuntime, type RuntimeHooks } from "@linxiraos/pi-coding-agent/eval/js/shared/runtime";
-import type { EvalDisplayOutput } from "@linxiraos/pi-coding-agent/eval/types";
+import { JsRuntime, type RuntimeHooks } from "@linxiraos/zeta/eval/js/shared/runtime";
+import type { EvalDisplayOutput } from "@linxiraos/zeta/eval/types";
 
 let runtime: JsRuntime;
 const cellGlobals = ["found", "ompEchoItems", "ompA", "ompEchoParen", "ompEchoAfter", "await"];

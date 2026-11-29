@@ -3,8 +3,8 @@ import * as fs from "node:fs/promises";
 import * as os from "node:os";
 import * as path from "node:path";
 import { ThinkingLevel } from "@linxiraos/pi-agent-core";
-import { parseSessionEntries, type SessionHeader } from "@linxiraos/pi-coding-agent";
-import { RpcClient } from "@linxiraos/pi-coding-agent/modes/rpc/rpc-client";
+import { parseSessionEntries, type SessionHeader } from "@linxiraos/zeta";
+import { RpcClient } from "@linxiraos/zeta/modes/rpc/rpc-client";
 import { removeWithRetries, withTimeout } from "@linxiraos/pi-utils";
 import { rejectionOf } from "./helpers/rejection";
 

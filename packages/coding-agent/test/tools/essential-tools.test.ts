@@ -6,17 +6,14 @@
  */
 import { describe, expect, it } from "bun:test";
 import { type } from "@linxiraos/zeta-schema";
-import { Settings } from "@linxiraos/pi-coding-agent/config/settings";
-import { CustomToolAdapter } from "@linxiraos/pi-coding-agent/extensibility/custom-tools/wrapper";
-import { extensionToolSourceInfo } from "@linxiraos/pi-coding-agent/extensibility/extensions/loader";
-import type { ExtensionRunner } from "@linxiraos/pi-coding-agent/extensibility/extensions/runner";
-import { RegisteredToolAdapter } from "@linxiraos/pi-coding-agent/extensibility/extensions/wrapper";
-import { BUILTIN_TOOLS, type ToolSession } from "@linxiraos/pi-coding-agent/tools";
-import {
-	defaultLoadModeForToolName,
-	ESSENTIAL_BUILTIN_TOOL_NAMES,
-} from "@linxiraos/pi-coding-agent/tools/essential-tools";
-import { isMountableAsToolCommand } from "@linxiraos/pi-coding-agent/tools/tool-commands";
+import { Settings } from "@linxiraos/zeta/config/settings";
+import { CustomToolAdapter } from "@linxiraos/zeta/extensibility/custom-tools/wrapper";
+import { extensionToolSourceInfo } from "@linxiraos/zeta/extensibility/extensions/loader";
+import type { ExtensionRunner } from "@linxiraos/zeta/extensibility/extensions/runner";
+import { RegisteredToolAdapter } from "@linxiraos/zeta/extensibility/extensions/wrapper";
+import { BUILTIN_TOOLS, type ToolSession } from "@linxiraos/zeta/tools";
+import { defaultLoadModeForToolName, ESSENTIAL_BUILTIN_TOOL_NAMES } from "@linxiraos/zeta/tools/essential-tools";
+import { isMountableAsToolCommand } from "@linxiraos/zeta/tools/tool-commands";
 
 function makeSession(): ToolSession {
 	return {

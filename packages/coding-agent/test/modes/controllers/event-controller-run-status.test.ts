@@ -4,11 +4,11 @@
  */
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "bun:test";
 import type { AssistantMessage } from "@linxiraos/pi-ai";
-import { resetSettingsForTest, Settings } from "@linxiraos/pi-coding-agent/config/settings";
-import { EventController } from "@linxiraos/pi-coding-agent/modes/controllers/event-controller";
-import type { AgentSessionEvent } from "@linxiraos/pi-coding-agent/session/agent-session";
-import * as runStatus from "@linxiraos/pi-coding-agent/utils/run-status";
-import { USER_INTERRUPT_LABEL } from "@linxiraos/pi-coding-agent/session/messages";
+import { resetSettingsForTest, Settings } from "@linxiraos/zeta/config/settings";
+import { EventController } from "@linxiraos/zeta/modes/controllers/event-controller";
+import type { AgentSessionEvent } from "@linxiraos/zeta/session/agent-session";
+import * as runStatus from "@linxiraos/zeta/utils/run-status";
+import { USER_INTERRUPT_LABEL } from "@linxiraos/zeta/session/messages";
 import * as terminalSession from "@linxiraos/pi-tui/driver/session";
 import { initTheme } from "../../../src/ui/theme/service";
 import { createInteractiveModeContext } from "../../helpers/interactive-mode-context";

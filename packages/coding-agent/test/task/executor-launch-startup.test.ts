@@ -1,13 +1,13 @@
 import { afterEach, expect, it, vi } from "bun:test";
 import { AuthStorage } from "@linxiraos/pi-ai";
-import { ModelRegistry } from "@linxiraos/pi-coding-agent/config/model-registry";
-import { ExtensionRuntime } from "@linxiraos/pi-coding-agent/extensibility/extensions/loader";
-import type { CreateAgentSessionResult } from "@linxiraos/pi-coding-agent/sdk";
-import * as sdkModule from "@linxiraos/pi-coding-agent/sdk";
-import type { AgentSession, AgentSessionEvent } from "@linxiraos/pi-coding-agent/session/agent-session";
-import { SessionManager } from "@linxiraos/pi-coding-agent/session/session-manager";
-import { runSubprocess } from "@linxiraos/pi-coding-agent/task/executor";
-import { EventBus } from "@linxiraos/pi-coding-agent/utils/event-bus";
+import { ModelRegistry } from "@linxiraos/zeta/config/model-registry";
+import { ExtensionRuntime } from "@linxiraos/zeta/extensibility/extensions/loader";
+import type { CreateAgentSessionResult } from "@linxiraos/zeta/sdk";
+import * as sdkModule from "@linxiraos/zeta/sdk";
+import type { AgentSession, AgentSessionEvent } from "@linxiraos/zeta/session/agent-session";
+import { SessionManager } from "@linxiraos/zeta/session/session-manager";
+import { runSubprocess } from "@linxiraos/zeta/task/executor";
+import { EventBus } from "@linxiraos/zeta/utils/event-bus";
 import { TempDir } from "@linxiraos/pi-utils";
 import { createSessionDefaults } from "../helpers/session-defaults";
 

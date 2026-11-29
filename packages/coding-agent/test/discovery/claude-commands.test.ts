@@ -2,10 +2,10 @@ import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import * as fs from "node:fs/promises";
 import * as os from "node:os";
 import * as path from "node:path";
-import { clearCache as clearFsCache } from "@linxiraos/pi-coding-agent/capability/fs";
-import { type SlashCommand, slashCommandCapability } from "@linxiraos/pi-coding-agent/capability/slash-command";
-import { resetSettingsForTest } from "@linxiraos/pi-coding-agent/config/settings";
-import { loadCapability } from "@linxiraos/pi-coding-agent/discovery";
+import { clearCache as clearFsCache } from "@linxiraos/zeta/capability/fs";
+import { type SlashCommand, slashCommandCapability } from "@linxiraos/zeta/capability/slash-command";
+import { resetSettingsForTest } from "@linxiraos/zeta/config/settings";
+import { loadCapability } from "@linxiraos/zeta/discovery";
 import { removeWithRetries } from "@linxiraos/pi-utils";
 
 async function writeFile(filePath: string, content: string): Promise<void> {

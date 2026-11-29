@@ -1,9 +1,9 @@
 import { describe, expect, it, vi } from "bun:test";
 import type { AgentToolContext, AgentToolResult } from "@linxiraos/pi-agent-core";
-import { Settings } from "@linxiraos/pi-coding-agent/config/settings";
-import type { EvalPreludeDefinition } from "@linxiraos/pi-coding-agent/eval";
-import { getEnabledEvalPreludes, invokeEvalPrelude, noteEvalPreludesNamed } from "@linxiraos/pi-coding-agent/eval";
-import type { ToolSession } from "@linxiraos/pi-coding-agent/tools";
+import { Settings } from "@linxiraos/zeta/config/settings";
+import type { EvalPreludeDefinition } from "@linxiraos/zeta/eval";
+import { getEnabledEvalPreludes, invokeEvalPrelude, noteEvalPreludesNamed } from "@linxiraos/zeta/eval";
+import type { ToolSession } from "@linxiraos/zeta/tools";
 import { rejectionOf } from "./helpers/rejection";
 
 function makeSession(getEvalPreludes: () => EvalPreludeDefinition[]): ToolSession {

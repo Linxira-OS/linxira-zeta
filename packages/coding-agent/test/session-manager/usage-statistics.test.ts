@@ -1,7 +1,7 @@
 import { describe, expect, it } from "bun:test";
-import { buildSessionContext } from "@linxiraos/pi-coding-agent/session/session-context";
-import { resolveSessionLeafId } from "@linxiraos/pi-coding-agent/session/session-entries";
-import { SessionManager } from "@linxiraos/pi-coding-agent/session/session-manager";
+import { buildSessionContext } from "@linxiraos/zeta/session/session-context";
+import { resolveSessionLeafId } from "@linxiraos/zeta/session/session-entries";
+import { SessionManager } from "@linxiraos/zeta/session/session-manager";
 import { TempDir } from "@linxiraos/pi-utils";
 
 describe("SessionManager usage statistics", () => {

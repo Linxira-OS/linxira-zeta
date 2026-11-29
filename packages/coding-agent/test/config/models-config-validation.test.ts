@@ -4,14 +4,11 @@ import * as path from "node:path";
 import { AuthStorage } from "@linxiraos/pi-ai";
 import { AXES } from "@linxiraos/pi-catalog/compat/axes";
 import { OmpErrors } from "@linxiraos/zeta-schema";
-import { ModelsConfigFile } from "@linxiraos/pi-coding-agent/config/models-config";
-import { ModelRegistry } from "@linxiraos/pi-coding-agent/config/model-registry";
-import { getModelsConfigSchema } from "@linxiraos/pi-coding-agent/config/models-config-schema-bundle";
-import {
-	type ProviderValidationConfig,
-	validateProviderConfiguration,
-} from "@linxiraos/pi-coding-agent/config/models-config";
-import { type ModelsConfig, ModelsConfigSchema } from "@linxiraos/pi-coding-agent/config/models-config-schema";
+import { ModelsConfigFile } from "@linxiraos/zeta/config/models-config";
+import { ModelRegistry } from "@linxiraos/zeta/config/model-registry";
+import { getModelsConfigSchema } from "@linxiraos/zeta/config/models-config-schema-bundle";
+import { type ProviderValidationConfig, validateProviderConfiguration } from "@linxiraos/zeta/config/models-config";
+import { type ModelsConfig, ModelsConfigSchema } from "@linxiraos/zeta/config/models-config-schema";
 import { TempDir } from "@linxiraos/pi-utils";
 
 const models = [{ id: "grok-4", api: "openai-completions" as const }];

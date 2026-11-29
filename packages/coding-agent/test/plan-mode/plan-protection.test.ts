@@ -5,7 +5,7 @@ import { DEFAULT_PRUNE_CONFIG, pruneToolOutputs } from "@linxiraos/pi-agent-core
 import { AGGRESSIVE_SHAKE_CONFIG, collectShakeRegions } from "@linxiraos/pi-agent-core/compaction/shake";
 import type { ProtectedToolContext } from "@linxiraos/pi-agent-core/compaction/tool-protection";
 import type { AssistantMessage, TextContent, ToolResultMessage, Usage } from "@linxiraos/pi-ai";
-import { createPlanReadMatcher } from "@linxiraos/pi-coding-agent/plan-mode/plan-protection";
+import { createPlanReadMatcher } from "@linxiraos/zeta/plan-mode/plan-protection";
 
 const tokenizer = new Tokenizer();
 

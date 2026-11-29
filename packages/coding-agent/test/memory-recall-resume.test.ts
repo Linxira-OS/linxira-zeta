@@ -11,21 +11,18 @@
 import { afterEach, describe, expect, it, vi } from "bun:test";
 import type { Judge, Model } from "@linxiraos/pi-ai";
 import { getBundledModel } from "@linxiraos/pi-catalog/models";
-import { ModelRegistry } from "@linxiraos/pi-coding-agent/config/model-registry";
-import { Settings } from "@linxiraos/pi-coding-agent/config/settings";
-import type { HindsightApi } from "@linxiraos/pi-coding-agent/hindsight/client";
-import type { HindsightConfig } from "@linxiraos/pi-coding-agent/hindsight/config";
-import { HindsightSessionState } from "@linxiraos/pi-coding-agent/hindsight/state";
-import type { ChainJudge } from "@linxiraos/pi-coding-agent/judgment";
-import {
-	MEMORY_RECALL_CHANGES_MESSAGE_TYPE,
-	persistRecall,
-} from "@linxiraos/pi-coding-agent/memory-backend/recall-entry";
-import type { MemoryPromptPreparation } from "@linxiraos/pi-coding-agent/memory-backend/types";
-import { mnemopiBackend } from "@linxiraos/pi-coding-agent/mnemopi/backend";
-import { loadMnemopiConfig } from "@linxiraos/pi-coding-agent/mnemopi/config";
-import { filterRelevantMemories } from "@linxiraos/pi-coding-agent/mnemopi/relevance";
-import { cfgMnemopiRecallRelevance } from "@linxiraos/pi-coding-agent/mnemopi/settings";
+import { ModelRegistry } from "@linxiraos/zeta/config/model-registry";
+import { Settings } from "@linxiraos/zeta/config/settings";
+import type { HindsightApi } from "@linxiraos/zeta/hindsight/client";
+import type { HindsightConfig } from "@linxiraos/zeta/hindsight/config";
+import { HindsightSessionState } from "@linxiraos/zeta/hindsight/state";
+import type { ChainJudge } from "@linxiraos/zeta/judgment";
+import { MEMORY_RECALL_CHANGES_MESSAGE_TYPE, persistRecall } from "@linxiraos/zeta/memory-backend/recall-entry";
+import type { MemoryPromptPreparation } from "@linxiraos/zeta/memory-backend/types";
+import { mnemopiBackend } from "@linxiraos/zeta/mnemopi/backend";
+import { loadMnemopiConfig } from "@linxiraos/zeta/mnemopi/config";
+import { filterRelevantMemories } from "@linxiraos/zeta/mnemopi/relevance";
+import { cfgMnemopiRecallRelevance } from "@linxiraos/zeta/mnemopi/settings";
 import {
 	getMnemopiScopedDbPaths,
 	getMnemopiSessionState,
@@ -33,8 +30,8 @@ import {
 	loadMnemopiCore,
 	MnemopiSessionState,
 	setMnemopiSessionState,
-} from "@linxiraos/pi-coding-agent/mnemopi/state";
-import { SessionManager } from "@linxiraos/pi-coding-agent/session/session-manager";
+} from "@linxiraos/zeta/mnemopi/state";
+import { SessionManager } from "@linxiraos/zeta/session/session-manager";
 import { clipRecallContent } from "@linxiraos/pi-mnemopi";
 import { TempDir } from "@linxiraos/pi-utils";
 import { createInMemoryAuthStorage } from "./helpers/agent-session-setup";

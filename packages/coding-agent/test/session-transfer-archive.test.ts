@@ -4,17 +4,13 @@ import * as fsp from "node:fs/promises";
 import * as os from "node:os";
 import * as path from "node:path";
 import type { ImageContent } from "@linxiraos/pi-ai";
-import { BlobStore, isBlobRef } from "@linxiraos/pi-coding-agent/session/blob-store";
-import type { FileEntry, SessionHeader } from "@linxiraos/pi-coding-agent/session/session-entries";
-import { closeSessionIndex } from "@linxiraos/pi-coding-agent/session/session-index";
-import { findSessionFiles } from "@linxiraos/pi-coding-agent/session/session-listing";
-import { loadEntriesFromFile, resolveBlobRefsInEntries } from "@linxiraos/pi-coding-agent/session/session-loader";
-import { SessionManager } from "@linxiraos/pi-coding-agent/session/session-manager";
-import {
-	packSession,
-	SESSION_TRANSFER_MESSAGE_TYPE,
-	unpackSession,
-} from "@linxiraos/pi-coding-agent/session/session-transfer";
+import { BlobStore, isBlobRef } from "@linxiraos/zeta/session/blob-store";
+import type { FileEntry, SessionHeader } from "@linxiraos/zeta/session/session-entries";
+import { closeSessionIndex } from "@linxiraos/zeta/session/session-index";
+import { findSessionFiles } from "@linxiraos/zeta/session/session-listing";
+import { loadEntriesFromFile, resolveBlobRefsInEntries } from "@linxiraos/zeta/session/session-loader";
+import { SessionManager } from "@linxiraos/zeta/session/session-manager";
+import { packSession, SESSION_TRANSFER_MESSAGE_TYPE, unpackSession } from "@linxiraos/zeta/session/session-transfer";
 import { getBlobsDir, getConfigRootDir, setAgentDir } from "@linxiraos/pi-utils";
 import { readArchiveEntries, writeArchive } from "@linxiraos/pi-utils/ar";
 import { makeAssistantMessage } from "./session-manager/helpers";

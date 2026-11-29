@@ -2,7 +2,7 @@ import { afterEach, describe, expect, it } from "bun:test";
 import * as fs from "node:fs/promises";
 import * as os from "node:os";
 import * as path from "node:path";
-import { FileSessionStorage } from "@linxiraos/pi-coding-agent/session/session-storage";
+import { FileSessionStorage } from "@linxiraos/zeta/session/session-storage";
 
 describe("FileSessionStorage.deleteSessionWithArtifacts", () => {
 	let tmpRoot = "";

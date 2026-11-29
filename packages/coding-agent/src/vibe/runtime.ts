@@ -1246,7 +1246,7 @@ export class VibeSessionRegistry {
 		session: ToolSession,
 		args: {
 			cli: VibeCli;
-			role: string;
+			role?: string;
 			lifecycle?: VibeLifecycleClass;
 			name?: string;
 			prompt: string;
@@ -1263,7 +1263,7 @@ export class VibeSessionRegistry {
 		scope: VibeOwnerScope,
 		args: {
 			cli: VibeCli;
-			role: string;
+			role?: string;
 			lifecycle?: VibeLifecycleClass;
 			name?: string;
 			prompt: string;
@@ -1274,7 +1274,7 @@ export class VibeSessionRegistry {
 			throw new ToolError("Vibe mode has exited; enter Vibe mode again before spawning a worker.");
 		}
 		const manager = this.#manager(session);
-		const role = args.role.trim().toLowerCase();
+		const role = (args.role ?? "worker").trim().toLowerCase();
 		if (!/^[a-z][a-z0-9-]{0,31}$/.test(role)) {
 			throw new ToolError("Worker role must be a stable module slug (1-32 lowercase letters, digits, or hyphens).");
 		}

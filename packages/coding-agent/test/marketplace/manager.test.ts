@@ -4,16 +4,16 @@ import * as fsp from "node:fs/promises";
 import * as os from "node:os";
 import * as path from "node:path";
 
-import { listOmpExtensionRoots } from "@linxiraos/pi-coding-agent/discovery/omp-extension-roots";
-import { getEnabledPlugins } from "@linxiraos/pi-coding-agent/extensibility/plugins/loader";
-import { PluginManager } from "@linxiraos/pi-coding-agent/extensibility/plugins/manager";
+import { listOmpExtensionRoots } from "@linxiraos/zeta/discovery/omp-extension-roots";
+import { getEnabledPlugins } from "@linxiraos/zeta/extensibility/plugins/loader";
+import { PluginManager } from "@linxiraos/zeta/extensibility/plugins/manager";
 import {
 	getCachedPluginPath,
 	MarketplaceManager,
 	readInstalledPluginsRegistry,
 	readMarketplacesRegistry,
 	writeMarketplacesRegistry,
-} from "@linxiraos/pi-coding-agent/extensibility/plugins/marketplace";
+} from "@linxiraos/zeta/extensibility/plugins/marketplace";
 import * as piUtils from "@linxiraos/pi-utils";
 import { removeSyncWithRetries } from "@linxiraos/pi-utils";
 

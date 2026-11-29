@@ -3,8 +3,8 @@ import { EventEmitter } from "node:events";
 import * as fs from "node:fs/promises";
 import * as path from "node:path";
 import { LoginCancelledError } from "@linxiraos/pi-ai/error";
-import * as launchModule from "@linxiraos/pi-coding-agent/tools/browser/launch";
-import { captureBrowserSession } from "@linxiraos/pi-coding-agent/utils/browser-session";
+import * as launchModule from "@linxiraos/zeta/tools/browser/launch";
+import { captureBrowserSession } from "@linxiraos/zeta/utils/browser-session";
 import type { Browser, LaunchOptions, PuppeteerNode } from "puppeteer-core";
 
 const request = {

@@ -3,16 +3,16 @@ import * as fs from "node:fs/promises";
 import * as os from "node:os";
 import * as path from "node:path";
 import type { AgentToolResult } from "@linxiraos/pi-agent-core";
-import { Settings } from "@linxiraos/pi-coding-agent/config/settings";
-import { EditTool } from "@linxiraos/pi-coding-agent/edit";
-import { createTools, type ToolSession } from "@linxiraos/pi-coding-agent/tools";
-import { ReadTool, SNAPSHOT_MAX_BYTES } from "@linxiraos/pi-coding-agent/tools/read";
-import { wrapToolWithMetaNotice } from "@linxiraos/pi-coding-agent/tools/output-meta";
+import { Settings } from "@linxiraos/zeta/config/settings";
+import { EditTool } from "@linxiraos/zeta/edit";
+import { createTools, type ToolSession } from "@linxiraos/zeta/tools";
+import { ReadTool, SNAPSHOT_MAX_BYTES } from "@linxiraos/zeta/tools/read";
+import { wrapToolWithMetaNotice } from "@linxiraos/zeta/tools/output-meta";
 import {
 	cfgReadDefaultLimit,
 	cfgToolsArtifactSpillThreshold,
 	cfgToolsOutputMaxColumns,
-} from "@linxiraos/pi-coding-agent/tools/settings";
+} from "@linxiraos/zeta/tools/settings";
 import { hashlineFileHash } from "@linxiraos/pi-natives";
 import { removeWithRetries } from "@linxiraos/pi-utils";
 

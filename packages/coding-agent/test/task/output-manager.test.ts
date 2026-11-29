@@ -1,7 +1,7 @@
 import { describe, expect, it } from "bun:test";
 import * as path from "node:path";
-import { Settings } from "@linxiraos/pi-coding-agent/config/settings";
-import { AgentOutputManager, PINNED_HUD_TOGGLE_ID } from "@linxiraos/pi-coding-agent/task/output-manager";
+import { Settings } from "@linxiraos/zeta/config/settings";
+import { AgentOutputManager, PINNED_HUD_TOGGLE_ID } from "@linxiraos/zeta/task/output-manager";
 import { TempDir } from "@linxiraos/pi-utils";
 
 // Contract: subagent output ids are the requested name, used verbatim the first

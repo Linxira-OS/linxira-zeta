@@ -2,17 +2,17 @@ import { afterEach, describe, expect, it, vi } from "bun:test";
 import * as fs from "node:fs/promises";
 import * as os from "node:os";
 import * as path from "node:path";
-import { buildSkillPromptMessage, type Skill } from "@linxiraos/pi-coding-agent/extensibility/skills";
-import { parseArgs } from "@linxiraos/pi-coding-agent/cli/args";
-import { ModelRegistry } from "@linxiraos/pi-coding-agent/config/model-registry";
-import { Settings } from "@linxiraos/pi-coding-agent/config/settings";
-import { buildSessionOptions, readPipedInput, submitInteractiveInput } from "@linxiraos/pi-coding-agent/main";
-import type { SubmittedUserInput } from "@linxiraos/pi-coding-agent/modes/types";
-import { SKILL_PROMPT_MESSAGE_TYPE } from "@linxiraos/pi-coding-agent/session/messages";
-import { discoverTitleSystemPromptFile } from "@linxiraos/pi-coding-agent/system-prompt";
-import type { CreateAgentSessionOptions } from "@linxiraos/pi-coding-agent/sdk";
-import { AuthStorage } from "@linxiraos/pi-coding-agent/session/auth-storage";
-import { SessionManager } from "@linxiraos/pi-coding-agent/session/session-manager";
+import { buildSkillPromptMessage, type Skill } from "@linxiraos/zeta/extensibility/skills";
+import { parseArgs } from "@linxiraos/zeta/cli/args";
+import { ModelRegistry } from "@linxiraos/zeta/config/model-registry";
+import { Settings } from "@linxiraos/zeta/config/settings";
+import { buildSessionOptions, readPipedInput, submitInteractiveInput } from "@linxiraos/zeta/main";
+import type { SubmittedUserInput } from "@linxiraos/zeta/modes/types";
+import { SKILL_PROMPT_MESSAGE_TYPE } from "@linxiraos/zeta/session/messages";
+import { discoverTitleSystemPromptFile } from "@linxiraos/zeta/system-prompt";
+import type { CreateAgentSessionOptions } from "@linxiraos/zeta/sdk";
+import { AuthStorage } from "@linxiraos/zeta/session/auth-storage";
+import { SessionManager } from "@linxiraos/zeta/session/session-manager";
 import { removeWithRetries } from "@linxiraos/pi-utils";
 
 const cleanupDirs: string[] = [];
@@ -124,7 +124,7 @@ describe("submitInteractiveInput", () => {
 			...skillPromptBuilder,
 			prompt: vi.fn(async () => true),
 			promptCustomMessage: vi.fn(async () => true),
-			resume: vi.fn(async () => {}),
+			resume: vi.fn(async () => "continue" as const),
 			isStreaming: false,
 		};
 		const input = createInput({ text: ".", started: true, resume: true });
@@ -144,7 +144,7 @@ describe("submitInteractiveInput", () => {
 			...skillPromptBuilder,
 			prompt: vi.fn(async () => true),
 			promptCustomMessage: vi.fn(async () => true),
-			resume: vi.fn(async () => {}),
+			resume: vi.fn(async () => "continue" as const),
 			isStreaming: false,
 		};
 		const input = createInput();
@@ -163,7 +163,7 @@ describe("submitInteractiveInput", () => {
 			...skillPromptBuilder,
 			prompt: vi.fn(async () => true),
 			promptCustomMessage: vi.fn(async () => true),
-			resume: vi.fn(async () => {}),
+			resume: vi.fn(async () => "continue" as const),
 			isStreaming: false,
 		};
 		const input = createInput({ text: "continue goal", customType: "goal-continuation" });
@@ -192,7 +192,7 @@ describe("submitInteractiveInput", () => {
 			...skillPromptBuilder,
 			prompt: vi.fn(async () => true),
 			promptCustomMessage: vi.fn(async () => true),
-			resume: vi.fn(async () => {}),
+			resume: vi.fn(async () => "continue" as const),
 			isStreaming: false,
 		};
 		const input = createInput({ text: "loop prompt" });
@@ -209,7 +209,7 @@ describe("submitInteractiveInput", () => {
 			...skillPromptBuilder,
 			prompt: vi.fn(async () => true),
 			promptCustomMessage: vi.fn(async () => true),
-			resume: vi.fn(async () => {}),
+			resume: vi.fn(async () => "continue" as const),
 			isStreaming: true,
 		};
 		const input = createInput({ text: "interrupt now", streamingBehavior: "steer" });
@@ -233,7 +233,7 @@ describe("submitInteractiveInput", () => {
 			...skillPromptBuilder,
 			prompt: vi.fn(async () => false),
 			promptCustomMessage: vi.fn(async () => true),
-			resume: vi.fn(async () => {}),
+			resume: vi.fn(async () => "continue" as const),
 			isStreaming: false,
 		};
 		const input = createInput({ text: "/void-cmd" });
@@ -255,7 +255,7 @@ describe("submitInteractiveInput", () => {
 			...skillPromptBuilder,
 			prompt: vi.fn(async () => true),
 			promptCustomMessage: vi.fn(async () => true),
-			resume: vi.fn(async () => {}),
+			resume: vi.fn(async () => "continue" as const),
 			isStreaming: false,
 		};
 		const input = createInput({ text: "repeat me" });
@@ -276,7 +276,7 @@ describe("submitInteractiveInput", () => {
 			...skillPromptBuilder,
 			prompt: vi.fn(async () => false),
 			promptCustomMessage: vi.fn(async () => true),
-			resume: vi.fn(async () => {}),
+			resume: vi.fn(async () => "continue" as const),
 			isStreaming: false,
 		};
 		const input = createInput({ text: "/other-cmd" });
@@ -299,7 +299,7 @@ describe("submitInteractiveInput", () => {
 				throw new Error("attachment too large");
 			}),
 			promptCustomMessage: vi.fn(async () => true),
-			resume: vi.fn(async () => {}),
+			resume: vi.fn(async () => "continue" as const),
 			isStreaming: false,
 		};
 		const input = createInput({ text: "failing body" });
@@ -322,7 +322,7 @@ describe("submitInteractiveInput", () => {
 			...skillPromptBuilder,
 			prompt: vi.fn(async () => true),
 			promptCustomMessage: vi.fn(async () => true),
-			resume: vi.fn(async () => {}),
+			resume: vi.fn(async () => "continue" as const),
 			isStreaming: false,
 		};
 		const input = createInput({ text: "/skill:recap what changed" });

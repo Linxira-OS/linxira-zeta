@@ -55,9 +55,9 @@ export interface StartupPreferences {
 	readonly resizeScrollback: ResizeScrollback;
 	readonly autocompleteMaxVisible: number;
 	readonly vim: boolean;
-	readonly imeSafeCursor: boolean;
+	readonly imeSafeCursor?: boolean;
 	/** `tui.screen`: the first frame draws inline or on the alternate screen. */
-	readonly screen: ScreenMode;
+	readonly screen?: ScreenMode;
 }
 
 /** What the cache knows for a project. */

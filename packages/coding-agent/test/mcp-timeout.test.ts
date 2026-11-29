@@ -4,7 +4,7 @@ import {
 	isMCPTimeoutEnabled,
 	resolveMCPRequestDeadline,
 	resolveMCPTimeoutMs,
-} from "@linxiraos/pi-coding-agent/mcp/timeout";
+} from "@linxiraos/zeta/mcp/timeout";
 import { logger } from "@linxiraos/pi-utils";
 
 const ORIGINAL_TIMEOUT = process.env.OMP_MCP_TIMEOUT_MS;

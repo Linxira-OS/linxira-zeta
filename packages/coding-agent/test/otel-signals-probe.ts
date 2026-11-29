@@ -21,7 +21,7 @@ import {
 	flushTelemetryExport,
 	initTelemetryExport,
 	isTelemetryExportEnabled,
-} from "@linxiraos/pi-coding-agent/telemetry-export";
+} from "@linxiraos/zeta/telemetry-export";
 import { logger } from "@linxiraos/pi-utils";
 
 const seen = new Set<string>();

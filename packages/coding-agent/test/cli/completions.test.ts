@@ -2,8 +2,8 @@ import { describe, expect, it } from "bun:test";
 import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
-import { buildSpec, type CompletionSpec, generateCompletion } from "@linxiraos/pi-coding-agent/cli/completion-gen";
-import { generateLiveCompletion } from "@linxiraos/pi-coding-agent/commands/completions";
+import { buildSpec, type CompletionSpec, generateCompletion } from "@linxiraos/zeta/cli/completion-gen";
+import { generateLiveCompletion } from "@linxiraos/zeta/commands/completions";
 import { $which, TempDir } from "@linxiraos/pi-utils";
 import type { CliConfig, CommandCtor } from "@linxiraos/pi-utils/cli";
 

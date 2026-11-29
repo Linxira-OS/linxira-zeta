@@ -22,6 +22,16 @@ import type { InteractiveModeContext } from "../types";
 
 import { cfgTaskEnableLsp } from "../../task/settings";
 
+/** Host surface used by the tan slash command. */
+export interface TanCommandHost {
+	session: AgentSession;
+	sessionManager: SessionManager;
+	settings: import("../../config/settings").Settings;
+	mcpManager?: import("../../mcp").MCPManager;
+	showStatus(message: string, options?: import("../types").ShowStatusOptions): void;
+	showError(message: string): void;
+}
+
 const TAN_LABEL_PREVIEW_LENGTH = 80;
 const TAN_NAME_SYSTEM_PROMPT = prompt.render(tanNamePrompt);
 /** How long dispatch waits on the small model for a name before falling back to a random one. */

@@ -1,6 +1,6 @@
 import { describe, expect, it } from "bun:test";
 import type { AssistantMessage } from "@linxiraos/pi-ai";
-import { isEmptyErrorTurn, sanitizeAssistantForReparentedHistory } from "@linxiraos/pi-coding-agent/session/messages";
+import { isEmptyErrorTurn, sanitizeAssistantForReparentedHistory } from "@linxiraos/zeta/session/messages";
 
 type Turn = Pick<AssistantMessage, "stopReason" | "content">;
 

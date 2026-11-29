@@ -1,9 +1,6 @@
 import { describe, expect, it } from "bun:test";
-import { ExtensionRunner } from "@linxiraos/pi-coding-agent/extensibility/extensions/runner";
-import type {
-	ExtensionAsyncJobAccess,
-	ExtensionRuntime,
-} from "@linxiraos/pi-coding-agent/extensibility/extensions/types";
+import { ExtensionRunner } from "@linxiraos/zeta/extensibility/extensions/runner";
+import type { ExtensionAsyncJobAccess, ExtensionRuntime } from "@linxiraos/zeta/extensibility/extensions/types";
 
 function createRunner(asyncJobs?: ExtensionAsyncJobAccess): ExtensionRunner {
 	const runtime = {

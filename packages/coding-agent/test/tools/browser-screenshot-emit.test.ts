@@ -3,12 +3,12 @@ import * as fs from "node:fs/promises";
 import * as os from "node:os";
 import * as path from "node:path";
 import type { ImageTokenization } from "@linxiraos/pi-catalog/compat/image-tokenization";
-import { PointerSpace } from "@linxiraos/pi-coding-agent/tools/browser/pointer-space";
-import { RunOutput } from "@linxiraos/pi-coding-agent/tools/browser/run-output";
-import { emitScreenshot, type ScreenshotCapture } from "@linxiraos/pi-coding-agent/tools/browser/screenshot";
-import type { ScreenshotResult, SessionSnapshot } from "@linxiraos/pi-coding-agent/tools/browser/tab-protocol";
-import { encodeRawPng } from "@linxiraos/pi-coding-agent/utils/png-encode";
-import { ToolError } from "@linxiraos/pi-coding-agent/tools/tool-errors";
+import { PointerSpace } from "@linxiraos/zeta/tools/browser/pointer-space";
+import { RunOutput } from "@linxiraos/zeta/tools/browser/run-output";
+import { emitScreenshot, type ScreenshotCapture } from "@linxiraos/zeta/tools/browser/screenshot";
+import type { ScreenshotResult, SessionSnapshot } from "@linxiraos/zeta/tools/browser/tab-protocol";
+import { encodeRawPng } from "@linxiraos/zeta/utils/png-encode";
+import { ToolError } from "@linxiraos/zeta/tools/tool-errors";
 
 /** Claude's standard tier: images past 1,568 28px patches are shrunk by the API. */
 const STANDARD: ImageTokenization = { regime: "anthropic-patch", maxEdge: 1568, maxTokens: 1568 };

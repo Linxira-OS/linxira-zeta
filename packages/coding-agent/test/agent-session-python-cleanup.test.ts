@@ -1,16 +1,16 @@
 import { afterAll, afterEach, beforeEach, describe, expect, it, type Mock, vi } from "bun:test";
 import * as fs from "node:fs";
 import { getBundledModel } from "@linxiraos/pi-catalog/models";
-import { ModelRegistry } from "@linxiraos/pi-coding-agent/config/model-registry";
-import { Settings } from "@linxiraos/pi-coding-agent/config/settings";
-import * as pythonExecutor from "@linxiraos/pi-coding-agent/eval/py/executor";
-import type { PythonKernel as PythonKernelInstance } from "@linxiraos/pi-coding-agent/eval/py/kernel";
-import * as pythonKernel from "@linxiraos/pi-coding-agent/eval/py/kernel";
-import { AgentRegistry } from "@linxiraos/pi-coding-agent/registry/agent-registry";
-import { createAgentSession, type ExtensionFactory, type WorkspaceTree } from "@linxiraos/pi-coding-agent/sdk";
-import type { AgentSession } from "@linxiraos/pi-coding-agent/session/agent-session";
-import { AgentStorage } from "@linxiraos/pi-coding-agent/session/agent-storage";
-import { SessionManager } from "@linxiraos/pi-coding-agent/session/session-manager";
+import { ModelRegistry } from "@linxiraos/zeta/config/model-registry";
+import { Settings } from "@linxiraos/zeta/config/settings";
+import * as pythonExecutor from "@linxiraos/zeta/eval/py/executor";
+import type { PythonKernel as PythonKernelInstance } from "@linxiraos/zeta/eval/py/kernel";
+import * as pythonKernel from "@linxiraos/zeta/eval/py/kernel";
+import { AgentRegistry } from "@linxiraos/zeta/registry/agent-registry";
+import { createAgentSession, type ExtensionFactory, type WorkspaceTree } from "@linxiraos/zeta/sdk";
+import type { AgentSession } from "@linxiraos/zeta/session/agent-session";
+import { AgentStorage } from "@linxiraos/zeta/session/agent-storage";
+import { SessionManager } from "@linxiraos/zeta/session/session-manager";
 import { Snowflake, TempDir } from "@linxiraos/pi-utils";
 import { createInMemoryAuthStorage } from "./helpers/agent-session-setup";
 

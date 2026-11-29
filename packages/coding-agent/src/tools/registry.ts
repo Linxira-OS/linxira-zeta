@@ -41,7 +41,7 @@ import type { CostGateApi } from "../session/cost-gate";
 import type { CustomMessage } from "../session/messages";
 import type { UsageStatistics } from "../session/session-entries";
 import type { SessionManager } from "../session/session-manager";
-import type { XdevState } from "../session/agent-session-types";
+import type { XdevState } from "./xdev";
 import type { ToolChoiceQueue } from "../session/tool-choice-queue";
 import { TaskTool } from "../task";
 import type { PerCallModelAdvertisement } from "../task/model-approval";
@@ -166,6 +166,8 @@ export interface FileChangeReport {
 	tool: string;
 	before: string | null;
 	after: string | null;
+	/** Pre-change mtime in ms, when known. */
+	beforeMtimeMs?: number;
 	/** Agent whose work this is, when not the reporting session's own (isolated subagent merge-back). */
 	agent?: { agent: string; parent?: string };
 }
@@ -176,6 +178,34 @@ export interface ToolSession {
 	cwd: string;
 	/** Zeta xd:// dispatch state carried into tool calls. */
 	xdev?: XdevState;
+	/** Send a message to the channel that spawned this session. */
+	channelSend?: (opts: { text: string; to?: string; channel?: string }) => Promise<void>;
+	/** Run a task in a Team workspace. */
+	workspaceRun?: (opts: { workspace: string; task: string }) => Promise<{ reply: string }>;
+	/** IM control handshake callback. */
+	imControl?: (params: any) => Promise<any>;
+	/** Runtime tool enablement used by xd://enable. */
+	enableToolByName?: (name: string) => Promise<{ enabled: boolean; reason?: string }>;
+	/** Tool command presentation entries. */
+	getToolCommandEntries?: () => unknown;
+	/** Mounted xdev tool names. */
+	getMountedXdevToolNames?: () => readonly string[];
+	/** Toggle the think tool at runtime. */
+	setThinkToolEnabled?: (enabled: boolean) => void;
+	/** Analysis-MCP shadow reasons. */
+	getAnalysisMcpShadowReasons?: () => readonly string[];
+	devPlugins?: () => any;
+	consumePlanModeConsent?: () => boolean;
+	enterMode?: (...args: any[]) => any;
+	exitMode?: (...args: any[]) => any;
+	/** Whether the computer prelude is available for this session. */
+	computerPreludeAvailable?: () => boolean;
+	refreshSystemPrompt?: () => Promise<void> | void;
+	getLastUserPromptText?: () => string | undefined;
+	getComputerSessionId?: () => string;
+	getSessionInstanceKey?: () => string | undefined;
+	deviceOnlyWrite?: boolean;
+	pendingFullWriteDescription?: boolean;
 	/** Agent-owned database references, released independently from other sessions. */
 	[DSM_REFERENCES]?: DsmReferenceOwner;
 	/** Cost gate of the session tree, forwarded to subagents. */
@@ -330,7 +360,10 @@ export interface ToolSession {
 	 * Owning journal; full SDK managers also supply registered identity and the
 	 * cost ledger (`appendModelUsage`) without changing advisor-local IDs.
 	 */
-	sessionManager?: Pick<SessionManager, "appendCustomEntry" | "ensureOnDisk" | "flush" | "getBranch" | "getEntries"> &
+	sessionManager?: Pick<
+		SessionManager,
+		"appendCustomEntry" | "ensureOnDisk" | "flush" | "getArtifactContent" | "getBranch" | "getEntries"
+	> &
 		Partial<
 			Pick<
 				SessionManager,

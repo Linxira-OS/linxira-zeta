@@ -4,16 +4,16 @@ import { afterAll, beforeAll, describe, expect, it, spyOn } from "bun:test";
 declare const devicePixelRatio: number;
 declare const window: { open(url: string, target: string, features: string): unknown };
 
-import { Settings } from "@linxiraos/pi-coding-agent/config/settings";
+import { Settings } from "@linxiraos/zeta/config/settings";
 import {
 	acquireBrowser,
 	type BrowserHandle,
 	holdBrowser,
 	type PuppeteerBrowserHandle,
 	releaseBrowser,
-} from "@linxiraos/pi-coding-agent/tools/browser/registry";
-import { waitForDetached } from "@linxiraos/pi-coding-agent/tools/browser/selector-wait";
-import type { ReadyInfo, WorkerInbound, WorkerOutbound } from "@linxiraos/pi-coding-agent/tools/browser/tab-protocol";
+} from "@linxiraos/zeta/tools/browser/registry";
+import { waitForDetached } from "@linxiraos/zeta/tools/browser/selector-wait";
+import type { ReadyInfo, WorkerInbound, WorkerOutbound } from "@linxiraos/zeta/tools/browser/tab-protocol";
 import {
 	acquireTab,
 	freezeTabsForOwner,
@@ -21,8 +21,8 @@ import {
 	initializeTabWorkerForTest,
 	releaseTab,
 	runInTab,
-} from "@linxiraos/pi-coding-agent/tools/browser/tab-supervisor";
-import type { ToolSession } from "@linxiraos/pi-coding-agent/tools/index";
+} from "@linxiraos/zeta/tools/browser/tab-supervisor";
+import type { ToolSession } from "@linxiraos/zeta/tools/index";
 import type { CDPSession } from "puppeteer-core";
 import { chromiumAvailable, visibleBrowserAvailable } from "./chromium-probe";
 

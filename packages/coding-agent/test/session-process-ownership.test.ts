@@ -1,5 +1,5 @@
 import { describe, expect, it } from "bun:test";
-import { ownedTagged } from "@linxiraos/pi-coding-agent/exec/session-processes";
+import { ownedTagged } from "@linxiraos/zeta/exec/session-processes";
 import type { TaggedProcess } from "@linxiraos/pi-natives";
 
 function proc(pid: number, startedAt: number, envValue?: string): TaggedProcess {

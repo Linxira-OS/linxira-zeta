@@ -91,9 +91,9 @@ class MissingArtifactError extends Error {}
  * dir (`--no-session`, SDK). It wins over registry-backed files: ids are
  * per-session counters, so another session's `<id>.*` file is not this one.
  */
-function callerInMemoryArtifact(id: string, context?: ResolveContext): string | null {
+async function callerInMemoryArtifact(id: string, context?: ResolveContext): Promise<string | null> {
 	if (context?.localProtocolOptions?.getArtifactsDir?.()) return null;
-	return context?.session?.sessionManager?.getArtifactContent?.(id) ?? null;
+	return (await context?.session?.sessionManager?.getArtifactContent?.(id)) ?? null;
 }
 
 /** Resolve an `artifact://` URL to its backing file without reading artifact bytes. */
@@ -173,7 +173,7 @@ export class ArtifactProtocolHandler implements ProtocolHandler {
 	/** Backing artifact file; null for unknown ids, throws the resolve errors for malformed ones. */
 	async locate(url: InternalUrl, context?: ResolveContext): Promise<string | null> {
 		// No backing file: the read tool falls through to `resolve` and applies selectors in memory.
-		if (callerInMemoryArtifact(parseArtifactId(url), context) !== null) return null;
+		if ((await callerInMemoryArtifact(parseArtifactId(url), context)) !== null) return null;
 		try {
 			return (await resolveArtifactFile(url, context)).path;
 		} catch (error) {
@@ -188,7 +188,7 @@ export class ArtifactProtocolHandler implements ProtocolHandler {
 		// footer advertises must read that copy. The bytes are already resident,
 		// so the size gate below (which avoids loading a large file) does not
 		// apply; the read tool pages and limits the content it returns.
-		const inMemory = callerInMemoryArtifact(parseArtifactId(url), context);
+		const inMemory = await callerInMemoryArtifact(parseArtifactId(url), context);
 		if (inMemory !== null) {
 			return {
 				url: url.href,

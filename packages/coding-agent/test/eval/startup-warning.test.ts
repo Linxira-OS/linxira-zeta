@@ -1,12 +1,9 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "bun:test";
 import * as os from "node:os";
 import * as path from "node:path";
-import { Settings } from "@linxiraos/pi-coding-agent/config/settings";
-import * as pyKernel from "@linxiraos/pi-coding-agent/eval/py/kernel";
-import {
-	resolveFirstLaunchPythonEvalWarning,
-	resolvePythonEvalWarning,
-} from "@linxiraos/pi-coding-agent/eval/startup-warning";
+import { Settings } from "@linxiraos/zeta/config/settings";
+import * as pyKernel from "@linxiraos/zeta/eval/py/kernel";
+import { resolveFirstLaunchPythonEvalWarning, resolvePythonEvalWarning } from "@linxiraos/zeta/eval/startup-warning";
 
 const FIX_HINT = "Install Python 3.8+ or set python.interpreter, then verify with `omp setup python --check`.";
 const CWD = "/tmp/eval-startup-warning";

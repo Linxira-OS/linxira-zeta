@@ -15,28 +15,28 @@ import * as fs from "node:fs/promises";
 import * as os from "node:os";
 import * as path from "node:path";
 import { closeModelCache } from "@linxiraos/pi-catalog/model-cache";
-import { CollabController } from "@linxiraos/pi-coding-agent/collab/controller";
-import { importRoomKey } from "@linxiraos/pi-coding-agent/collab/crypto";
-import { CollabGuestLink } from "@linxiraos/pi-coding-agent/collab/guest";
-import { CollabHost, CollabHostStoppedError } from "@linxiraos/pi-coding-agent/collab/host";
-import { COLLAB_PROTO, type CollabFrame, parseCollabLink } from "@linxiraos/pi-coding-agent/collab/protocol";
-import * as registry from "@linxiraos/pi-coding-agent/collab/registry";
-import { CollabSocket } from "@linxiraos/pi-coding-agent/collab/relay-client";
-import { parseArgs } from "@linxiraos/pi-coding-agent/cli/args";
-import { ModelRegistry } from "@linxiraos/pi-coding-agent/config/model-registry";
-import { resetSettingsForTest, Settings } from "@linxiraos/pi-coding-agent/config/settings";
-import * as pluginHelpers from "@linxiraos/pi-coding-agent/discovery/helpers";
-import { clearOmpExtensionCliRoots } from "@linxiraos/pi-coding-agent/discovery/omp-extension-roots";
-import { runRootCommand } from "@linxiraos/pi-coding-agent/main";
-import { InteractiveMode } from "@linxiraos/pi-coding-agent/modes/interactive-mode";
-import { beginStartupComposer } from "@linxiraos/pi-coding-agent/modes/startup-composer";
-import { stopPendingStartupComposer } from "@linxiraos/pi-coding-agent/modes/startup-frame";
-import type { InteractiveModeContext } from "@linxiraos/pi-coding-agent/modes/types";
-import { AgentStorage } from "@linxiraos/pi-coding-agent/session/agent-storage";
-import { AuthStorage } from "@linxiraos/pi-coding-agent/session/auth-storage";
-import { HistoryStorage } from "@linxiraos/pi-coding-agent/session/history-storage";
-import { closeSessionIndex } from "@linxiraos/pi-coding-agent/session/session-index";
-import { executeBuiltinSlashCommand } from "@linxiraos/pi-coding-agent/slash-commands/builtin-registry";
+import { CollabController } from "@linxiraos/zeta/collab/controller";
+import { importRoomKey } from "@linxiraos/zeta/collab/crypto";
+import { CollabGuestLink } from "@linxiraos/zeta/collab/guest";
+import { CollabHost, CollabHostStoppedError } from "@linxiraos/zeta/collab/host";
+import { COLLAB_PROTO, type CollabFrame, parseCollabLink } from "@linxiraos/zeta/collab/protocol";
+import * as registry from "@linxiraos/zeta/collab/registry";
+import { CollabSocket } from "@linxiraos/zeta/collab/relay-client";
+import { parseArgs } from "@linxiraos/zeta/cli/args";
+import { ModelRegistry } from "@linxiraos/zeta/config/model-registry";
+import { resetSettingsForTest, Settings } from "@linxiraos/zeta/config/settings";
+import * as pluginHelpers from "@linxiraos/zeta/discovery/helpers";
+import { clearOmpExtensionCliRoots } from "@linxiraos/zeta/discovery/omp-extension-roots";
+import { runRootCommand } from "@linxiraos/zeta/main";
+import { InteractiveMode } from "@linxiraos/zeta/modes/interactive-mode";
+import { beginStartupComposer } from "@linxiraos/zeta/modes/startup-composer";
+import { stopPendingStartupComposer } from "@linxiraos/zeta/modes/startup-frame";
+import type { InteractiveModeContext } from "@linxiraos/zeta/modes/types";
+import { AgentStorage } from "@linxiraos/zeta/session/agent-storage";
+import { AuthStorage } from "@linxiraos/zeta/session/auth-storage";
+import { HistoryStorage } from "@linxiraos/zeta/session/history-storage";
+import { closeSessionIndex } from "@linxiraos/zeta/session/session-index";
+import { executeBuiltinSlashCommand } from "@linxiraos/zeta/slash-commands/builtin-registry";
 import { getProjectDir, isInteractiveHost, setInteractiveHost, setProjectDir } from "@linxiraos/pi-utils";
 import * as utils from "@linxiraos/pi-utils";
 import { memoryTerminal } from "@linxiraos/pi-tui/testing/memory-terminal";
@@ -47,18 +47,18 @@ import { initTheme } from "../../src/ui/theme/service";
 import { createTestSession, type TestSessionContext } from "../utilities";
 import { FakeWebSocket, installInMemoryRelay, uninstallInMemoryRelay } from "./helpers/in-memory-relay";
 
-import { cfgCollabAutoStart } from "@linxiraos/pi-coding-agent/collab/settings";
-import { cfgAdvisorEnabled } from "@linxiraos/pi-coding-agent/advisor/settings";
-import { CfgProtocolHandler } from "@linxiraos/pi-coding-agent/internal-urls/cfg-protocol";
-import { parseInternalUrl } from "@linxiraos/pi-coding-agent/internal-urls/parse";
-import type { ToolSession } from "@linxiraos/pi-coding-agent/tools";
+import { cfgCollabAutoStart } from "@linxiraos/zeta/collab/settings";
+import { cfgAdvisorEnabled } from "@linxiraos/zeta/advisor/settings";
+import { CfgProtocolHandler } from "@linxiraos/zeta/internal-urls/cfg-protocol";
+import { parseInternalUrl } from "@linxiraos/zeta/internal-urls/parse";
+import type { ToolSession } from "@linxiraos/zeta/tools";
 import {
 	cfgMarketplaceAutoUpdate,
 	cfgStartupChangelogMode,
 	cfgStartupCheckUpdate,
 	cfgStartupSetupWizard,
 	cfgStartupShowSplash,
-} from "@linxiraos/pi-coding-agent/modes/settings";
+} from "@linxiraos/zeta/modes/settings";
 import { currentTheme, setCurrentTheme } from "@linxiraos/pi-tui/theme/runtime";
 
 const restoreTheme = currentTheme();

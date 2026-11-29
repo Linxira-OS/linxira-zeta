@@ -3,13 +3,13 @@ import * as fs from "node:fs/promises";
 import * as os from "node:os";
 import * as path from "node:path";
 import { hashlineFileHash } from "@linxiraos/pi-natives";
-import { resetSettingsForTest, Settings } from "@linxiraos/pi-coding-agent/config/settings";
-import { EditTool } from "@linxiraos/pi-coding-agent/edit";
-import { type EditToolDetails } from "@linxiraos/pi-coding-agent/tools/details/edit";
-import { resolveLocalUrlToPath } from "@linxiraos/pi-coding-agent/internal-urls";
-import type { PlanModeState } from "@linxiraos/pi-coding-agent/plan-mode/state";
-import type { ClientBridge } from "@linxiraos/pi-coding-agent/session/client-bridge";
-import type { ToolSession } from "@linxiraos/pi-coding-agent/tools";
+import { resetSettingsForTest, Settings } from "@linxiraos/zeta/config/settings";
+import { EditTool } from "@linxiraos/zeta/edit";
+import { type EditToolDetails } from "@linxiraos/zeta/tools/details/edit";
+import { resolveLocalUrlToPath } from "@linxiraos/zeta/internal-urls";
+import type { PlanModeState } from "@linxiraos/zeta/plan-mode/state";
+import type { ClientBridge } from "@linxiraos/zeta/session/client-bridge";
+import type { ToolSession } from "@linxiraos/zeta/tools";
 import { removeWithRetries } from "@linxiraos/pi-utils";
 
 interface SessionOptions {

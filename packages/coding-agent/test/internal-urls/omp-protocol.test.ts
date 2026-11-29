@@ -1,7 +1,7 @@
 import { describe, expect, it } from "bun:test";
 import * as path from "node:path";
-import { InternalUrlRouter } from "@linxiraos/pi-coding-agent/internal-urls";
-import { getDocsDiskRoot } from "@linxiraos/pi-coding-agent/internal-urls/docs-index";
+import { InternalUrlRouter } from "@linxiraos/zeta/internal-urls";
+import { getDocsDiskRoot } from "@linxiraos/zeta/internal-urls/docs-index";
 
 describe("OmpProtocolHandler", () => {
 	it("treats omp://docs as the documentation root", async () => {

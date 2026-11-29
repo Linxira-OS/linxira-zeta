@@ -54,6 +54,8 @@ export interface SessionArchiveManifest {
 	cwd: string;
 	/** zetacode version that wrote the archive. */
 	zetacode: string;
+	/** Legacy manifest key retained for Zeta archives. */
+	zeta?: string;
 }
 
 /**
@@ -595,7 +597,7 @@ export async function inspectSessionArchive(
 		id: contents.header.id,
 		title: contents.header.title || contents.header.id,
 		cwd: contents.header.cwd || contents.manifest.cwd,
-		zetacode: contents.manifest.zeta,
+		zetacode: contents.manifest.zeta ?? contents.manifest.zetacode,
 		messages: contents.entries.filter(entry => entry.type === "message").length,
 		artifacts: contents.artifacts.length,
 		blobs: contents.blobs.length,

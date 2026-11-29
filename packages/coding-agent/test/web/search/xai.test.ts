@@ -2,10 +2,10 @@ import { afterAll, afterEach, describe, expect, it, vi } from "bun:test";
 import { generateOpenAIImage } from "@linxiraos/pi-ai/images/openai-images";
 import { resolveOpenAIRequestSetup } from "@linxiraos/pi-ai/providers/openai-shared";
 import type { FetchImpl } from "@linxiraos/pi-ai/types";
-import { ModelRegistry } from "@linxiraos/pi-coding-agent/config/model-registry";
+import { ModelRegistry } from "@linxiraos/zeta/config/model-registry";
 import { buildModel } from "@linxiraos/pi-catalog/build";
-import type { SearchParams } from "@linxiraos/pi-coding-agent/web/search/providers/base";
-import { searchXAI } from "@linxiraos/pi-coding-agent/web/search/providers/xai";
+import type { SearchParams } from "@linxiraos/zeta/web/search/providers/base";
+import { searchXAI } from "@linxiraos/zeta/web/search/providers/xai";
 import { createInMemoryAuthStorage } from "../../helpers/agent-session-setup";
 
 const SELECTED_MODEL_ID = "grok-selected-grounding";

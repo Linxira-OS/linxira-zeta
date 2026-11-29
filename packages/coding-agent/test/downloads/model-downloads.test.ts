@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from "bun:test";
-import { type DownloadActivity, onDownloadActivity } from "@linxiraos/pi-coding-agent/downloads/activity";
-import { ModelDownloadActivity } from "@linxiraos/pi-coding-agent/downloads/model-downloads";
+import { type DownloadActivity, onDownloadActivity } from "@linxiraos/zeta/downloads/activity";
+import { ModelDownloadActivity } from "@linxiraos/zeta/downloads/model-downloads";
 
 function record(): { activities: DownloadActivity[]; stop: () => void } {
 	const activities: DownloadActivity[] = [];

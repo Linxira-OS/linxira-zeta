@@ -1,8 +1,8 @@
 import { afterAll, describe, expect, it } from "bun:test";
-import { settings } from "@linxiraos/pi-coding-agent/config/settings";
-import { loadHindsightConfig } from "@linxiraos/pi-coding-agent/hindsight/config";
-import { cfgHindsightApiToken } from "@linxiraos/pi-coding-agent/hindsight/settings";
-import { cfgMemoryBackend } from "@linxiraos/pi-coding-agent/memory-backend/settings";
+import { settings } from "@linxiraos/zeta/config/settings";
+import { loadHindsightConfig } from "@linxiraos/zeta/hindsight/config";
+import { cfgHindsightApiToken } from "@linxiraos/zeta/hindsight/settings";
+import { cfgMemoryBackend } from "@linxiraos/zeta/memory-backend/settings";
 import type { TestTerminal } from "@linxiraos/pi-tui/testing/terminal";
 import { settingsScreen, setupSettingsWindow } from "../../helpers/settings-window";
 import { currentTheme, setCurrentTheme } from "@linxiraos/pi-tui/theme/runtime";

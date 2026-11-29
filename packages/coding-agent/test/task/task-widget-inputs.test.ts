@@ -6,16 +6,16 @@
  * background bash job, and the brief misses the agent's own stage and watch hint.
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from "bun:test";
-import { AsyncJobManager } from "@linxiraos/pi-coding-agent/async/job-manager";
-import { Settings } from "@linxiraos/pi-coding-agent/config/settings";
-import { TextTap } from "@linxiraos/pi-coding-agent/job-widgets/text-tap";
-import { AgentLifecycleManager } from "@linxiraos/pi-coding-agent/registry/agent-lifecycle";
-import { AgentRegistry } from "@linxiraos/pi-coding-agent/registry/agent-registry";
-import { TaskTool } from "@linxiraos/pi-coding-agent/task";
-import * as discoveryModule from "@linxiraos/pi-coding-agent/task/discovery";
-import * as executorModule from "@linxiraos/pi-coding-agent/task/executor";
-import type { ToolSession } from "@linxiraos/pi-coding-agent/tools";
-import type { AgentProgress, SingleResult, TaskParams } from "@linxiraos/pi-coding-agent/task/task-details";
+import { AsyncJobManager } from "@linxiraos/zeta/async/job-manager";
+import { Settings } from "@linxiraos/zeta/config/settings";
+import { TextTap } from "@linxiraos/zeta/job-widgets/text-tap";
+import { AgentLifecycleManager } from "@linxiraos/zeta/registry/agent-lifecycle";
+import { AgentRegistry } from "@linxiraos/zeta/registry/agent-registry";
+import { TaskTool } from "@linxiraos/zeta/task";
+import * as discoveryModule from "@linxiraos/zeta/task/discovery";
+import * as executorModule from "@linxiraos/zeta/task/executor";
+import type { ToolSession } from "@linxiraos/zeta/tools";
+import type { AgentProgress, SingleResult, TaskParams } from "@linxiraos/zeta/task/task-details";
 
 beforeEach(() => {
 	AgentRegistry.resetGlobalForTests();

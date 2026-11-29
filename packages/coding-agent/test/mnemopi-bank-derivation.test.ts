@@ -3,7 +3,7 @@ import { afterAll, beforeAll, describe, expect, it } from "bun:test";
 import * as fsSync from "node:fs";
 import * as fs from "node:fs/promises";
 import * as path from "node:path";
-import { computeMnemopiBankScope, extendRecallWithLegacyBanks } from "@linxiraos/pi-coding-agent/mnemopi/config";
+import { computeMnemopiBankScope, extendRecallWithLegacyBanks } from "@linxiraos/zeta/mnemopi/config";
 import { removeWithRetries, TempDir } from "@linxiraos/pi-utils";
 
 // Set up a fixture filesystem we can reuse across the two regression

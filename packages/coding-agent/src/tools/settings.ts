@@ -1,3 +1,4 @@
+import { IMAGE_PROVIDER_CHOICES, type ImageProvider } from "./image-providers";
 import { combine, register } from "../config/registry";
 import { cfgAutolearnEnabled } from "../autolearn/settings";
 import { cfgBashEnabled } from "../exec/settings";
@@ -310,6 +311,50 @@ export const cfgToolsApproval = register({
 //                         for a file or folder, this session or across sessions.
 //   "write"             — auto-approves read and write-tier tools; prompts for exec.
 //   "yolo"              — auto-approves every tier.
+/**
+ * Tool exposure tier. `full` keeps today's complete surface; the other tiers
+ * are the documented 4/5/12 presets and only constrain **built-in** tools.
+ * `tools.disabled` subtracts names on top of the tier.
+ */
+export const cfgToolsProfile = register({
+	id: "tools.profile",
+	type: "enum",
+	values: ["super-minimal", "minimal", "standard", "full"] as const,
+	default: "full",
+	ui: {
+		tab: "tools",
+		group: "Exposure",
+		label: "Tool Profile",
+		description:
+			"Which built-in tools this agent may use. Super minimal: read/write/edit/bash (4). Minimal adds web_search (5). Standard adds glob/grep/find/task/wait/todo/ask (12). Full exposes every enabled tool.",
+		options: [
+			{ value: "super-minimal", label: "Super minimal (4)", description: "read, write, edit, bash" },
+			{ value: "minimal", label: "Minimal (5)", description: "Super minimal + web_search" },
+			{
+				value: "standard",
+				label: "Standard (12)",
+				description: "Minimal + glob, grep, find, task, wait, todo, ask",
+			},
+			{ value: "full", label: "Full", description: "Every enabled built-in (current default)" },
+		],
+	},
+});
+
+/** Names subtracted from every tool surface after the profile expands. */
+export const cfgToolsDisabled = register({
+	id: "tools.disabled",
+	type: "array",
+	default: EMPTY_STRING_ARRAY,
+	ui: {
+		tab: "tools",
+		group: "Exposure",
+		label: "Disabled Tools",
+		editor: "json",
+		description:
+			'Tool names that are never registered for this agent, e.g. ["bash","plugin_manager"]. Applies to built-ins, extension tools, custom tools, and MCP tools; a denied tool is absent from the schema and the xd:// catalog.',
+	},
+});
+
 export const cfgToolsApprovalMode = register({
 	id: "tools.approvalMode",
 	type: "enum",
@@ -644,43 +689,6 @@ export const cfgFindHitThreshold = register({
 	},
 });
 
-/** Bounds for {@link cfgFindTimeoutMs}, in milliseconds. */
-const FIND_TIMEOUT_MIN_MS = 1_000;
-const FIND_TIMEOUT_MAX_MS = 600_000;
-
-/**
- * Wall-clock budget for one `find` tool call; a stalled judge ends it with the hits verified so far instead
- * of blocking the turn. A slow or serial judge (one request at a time) needs a longer one. `omp find` is unbounded.
- */
-export const cfgFindTimeoutMs = register({
-	id: "find.timeoutMs",
-	type: "number",
-	default: 20_000,
-	// The registry reads a non-number config value as the default, so quoted text must fail here.
-	validate: raw => {
-		if (raw === undefined || raw === null) return;
-		if (typeof raw !== "number" || !Number.isInteger(raw) || raw < FIND_TIMEOUT_MIN_MS || raw > FIND_TIMEOUT_MAX_MS) {
-			throw new Error(
-				`Invalid find.timeoutMs: expected an integer from ${FIND_TIMEOUT_MIN_MS} to ${FIND_TIMEOUT_MAX_MS} milliseconds, got ${Bun.inspect(raw)}.`,
-			);
-		}
-	},
-	ui: {
-		tab: "tools",
-		group: "Find",
-		label: "Find Timeout",
-		description:
-			"Wall-clock budget for one find tool call, in milliseconds (1000 to 600000). Raise it for a slow or serial judge; on expiry find returns the hits verified so far",
-		options: [
-			{ value: "20000", label: "20 seconds" },
-			{ value: "60000", label: "1 minute" },
-			{ value: "120000", label: "2 minutes" },
-			{ value: "300000", label: "5 minutes" },
-			{ value: "600000", label: "10 minutes" },
-		],
-	},
-});
-
 // Optional tools
 
 export const cfgDebugEnabled = register({
@@ -707,9 +715,9 @@ export const cfgLaunchEnabled = register({
 	},
 });
 
-// A service normally ends with the last omp process in its project: the broker shuts
+// A service normally ends with the last zetacode process in its project: the broker shuts
 // down once no client remains and stops every non-persistent service. Print, RPC and
-// ACP hosts override this on: their caller outlives the omp process and uses the
+// ACP hosts override this on: their caller outlives the zetacode process and uses the
 // servers a run left running.
 export const cfgLaunchPersist = register({
 	id: "launch.persist",
@@ -888,32 +896,6 @@ export const cfgImagesQuestionTimeoutMs = register({
 	},
 });
 
-export const cfgImagesQuestionRouting = register({
-	id: "images.questionRouting",
-	type: "enum",
-	values: ["auto", "active"] as const,
-	default: "auto",
-	ui: {
-		tab: "tools",
-		group: "Execution",
-		label: "Image Question Routing",
-		description:
-			"Which model answers read's ?q= image questions. Auto tries the vision role, the default role and the active model, then any available vision model, possibly on another provider. Active only uses the active model and fails if it cannot read images.",
-		options: [
-			{
-				value: "auto",
-				label: "Auto",
-				description: "Vision role, default role, active model, then any vision model.",
-			},
-			{
-				value: "active",
-				label: "Active Model Only",
-				description: "Never send images to another model or provider.",
-			},
-		],
-	},
-});
-
 export const cfgCheckpointEnabled = register({
 	id: "checkpoint.enabled",
 	type: "boolean",
@@ -952,6 +934,59 @@ export const cfgVaultEnabled = register({
 	},
 });
 
+export const cfgCanvasEnabled = register({
+	id: "canvas.enabled",
+	type: "boolean",
+	default: false,
+	ui: {
+		tab: "tools",
+		group: "Available Tools",
+		label: "Canvas Scenes",
+		description:
+			"Adds the canvas tool for .canvas/.excalidraw scenes under .canvas/ and enables their terminal rendering. Disabled by default.",
+	},
+});
+
+export const cfgSiyuanEnabled = register({
+	id: "siyuan.enabled",
+	type: "boolean",
+	default: false,
+	ui: {
+		tab: "tools",
+		group: "Available Tools",
+		label: "SiYuan Notes",
+		description:
+			"Enable the siyuan:// internal URL for reading, searching, and appending SiYuan notes through the kernel API. Requires siyuan.url and siyuan.token.",
+	},
+});
+
+export const cfgSiyuanUrl = register({
+	id: "siyuan.url",
+	type: "string",
+	default: "http://127.0.0.1:6806",
+	ui: {
+		tab: "tools",
+		group: "SiYuan",
+		label: "SiYuan Kernel URL",
+		description:
+			"Base URL of the SiYuan kernel, e.g. http://127.0.0.1:6806 locally or https://notes.example.com for a hosted server",
+	},
+});
+
+export const cfgSiyuanToken = register({
+	id: "siyuan.token",
+	type: "string",
+	default: "",
+	credential: true,
+	ui: {
+		tab: "tools",
+		group: "SiYuan",
+		label: "SiYuan API Token",
+		description:
+			"API token from SiYuan → Settings → About → API token. SIYUAN_TOKEN overrides this value; enable SiYuan Notes to activate the siyuan:// URL.",
+	},
+});
+
 export const cfgGithubEnabled = register({
 	id: "github.enabled",
 	type: "boolean",
@@ -965,16 +1000,16 @@ export const cfgGithubEnabled = register({
 	},
 });
 
-export const cfgGitlabEnabled = register({
-	id: "gitlab.enabled",
+export const cfgGiteaEnabled = register({
+	id: "gitea.enabled",
 	type: "boolean",
 	default: false,
 	ui: {
 		tab: "tools",
 		group: "Available Tools",
-		label: "GitLab CLI",
+		label: "Gitea CLI",
 		description:
-			"Enable the gitlab tool (op-based dispatch for project, file, issue, merge request, discussion, search, checkout, push, and CI pipeline workflows)",
+			"Enable the tea tool (op-based dispatch for self-hosted Gitea repositories, issues, pull requests, checkout, merge, and release workflows)",
 	},
 });
 
@@ -1036,7 +1071,7 @@ export const cfgSecurityEnabled = register({
 		group: "Available Tools",
 		label: "Security",
 		description:
-			"Enable OMP-native security scan planning, execution, and the read-only security:// resource namespace",
+			"Enable ZETA-native security scan planning, execution, and the read-only security:// resource namespace",
 	},
 });
 
@@ -1093,6 +1128,37 @@ export const cfgToolsAbortOnFabricatedResult = register({
 	},
 });
 
+export const cfgToolsSpeculativeExecutionEnabled = register({
+	id: "tools.speculativeExecution.enabled",
+	type: "boolean",
+	default: false,
+	ui: {
+		tab: "tools",
+		group: "Execution",
+		label: "Experimental Speculative Execution",
+		description:
+			"Enable the discard-safe first slice: validated local reads through direct read calls and nested eval. Network requests, provider completions, and live filesystem writes are not part of this baseline.",
+	},
+});
+
+export const cfgToolsSpeculativeExecutionMaxInFlight = register({
+	id: "tools.speculativeExecution.maxInFlight",
+	type: "number",
+	default: 2,
+	ui: {
+		tab: "tools",
+		group: "Execution",
+		label: "Speculative Execution Concurrency",
+		description: "Maximum number of validated local reads allowed to run before normal dispatch.",
+		options: [
+			{ value: "1", label: "1 operation" },
+			{ value: "2", label: "2 operations" },
+			{ value: "3", label: "3 operations" },
+			{ value: "4", label: "4 operations" },
+		],
+	},
+});
+
 export const cfgToolsMaxTimeout = register({
 	id: "tools.maxTimeout",
 	type: "number",
@@ -1135,20 +1201,19 @@ export const cfgAsyncMaxJobs = register({
 	default: 100,
 });
 
-// Print mode waits for the run's background jobs by default: each job's async-result wakes the
-// same session, as the TUI does, and `-p` exits once nothing can resume the run. Turning it off
-// makes `-p` single-shot again: it disposes after the last prompt, cancelling running jobs
-// (issues #10363, #20971).
+// Print mode is single-shot by default: it disposes after the last prompt, cancelling the
+// run's background jobs. Opting in keeps `-p` alive so each job's async-result wakes the same
+// session, as the TUI does, before exiting (issue #10363).
 export const cfgAsyncPrintWake = register({
 	id: "async.printWake",
 	type: "boolean",
-	default: true,
+	default: false,
 	ui: {
 		tab: "tools",
 		group: "Execution",
 		label: "Wake Print Mode on Job Results",
 		description:
-			"In print mode (-p, --mode json), keep running after the last prompt while this run's background jobs are active, and start another turn in the same session with each job's result; exits once no job or result is pending. Off: print mode exits after its prompts and cancels running jobs, and slow bash/eval calls are not auto-backgrounded",
+			"In print mode (-p, --mode json), keep running after the last prompt while this run's background jobs are active, and start another turn in the same session with each job's result; exits once no job or result is pending. Off: print mode exits after its prompts and cancels running jobs",
 	},
 });
 
@@ -1164,58 +1229,6 @@ export const cfgAsyncWidgets = register({
 			"Draw a live widget for each running background job (charts, bars, status grids derived from its output) in the wait card, the jobs pill and the jobs sheet, and caption long shell commands with one line on what they do. The `widget` model role (default: `smol`) writes one spec and at most one caption per job; updates need no further model calls",
 	},
 });
-
-/**
- * `wait.idleTimeout`: how long a wait on the caller's own background jobs or services blocks with
- * nothing new before it returns a still-running snapshot. `ladder` uses the wait tool's built-in
- * windows, a duration one fixed window (milliseconds), `none` no window at all.
- */
-export type WaitIdleTimeout = "ladder" | "none" | number;
-
-const WAIT_IDLE_DURATION = /^(?:(\d+)h)?(?:(\d+)m)?(?:(\d+)s)?$/;
-const WAIT_IDLE_TIMEOUT_USAGE = "wait.idleTimeout takes ladder, none, or a duration such as 90s, 30m or 1h30m";
-
-/** `ladder`, `none`, or a positive duration such as `90s`, `30m`, `1h30m` (in milliseconds); `undefined` for anything else. */
-function parseWaitIdleTimeout(text: string): WaitIdleTimeout | undefined {
-	const value = text.trim().toLowerCase();
-	if (value === "ladder" || value === "none") return value;
-	const match = WAIT_IDLE_DURATION.exec(value);
-	if (!match) return undefined;
-	const [, hours = "0", minutes = "0", seconds = "0"] = match;
-	const ms = (Number(hours) * 3600 + Number(minutes) * 60 + Number(seconds)) * 1000;
-	return ms > 0 && Number.isSafeInteger(ms) ? ms : undefined;
-}
-
-export const cfgWaitIdleTimeout = register({
-	id: "wait.idleTimeout",
-	type: "string",
-	default: "ladder",
-	validate: raw => {
-		if (raw === undefined || raw === null) return;
-		if (typeof raw !== "string" || parseWaitIdleTimeout(raw) === undefined) {
-			throw new Error(`${WAIT_IDLE_TIMEOUT_USAGE}, got ${Bun.inspect(raw)}`);
-		}
-	},
-	ui: {
-		tab: "tools",
-		group: "Execution",
-		label: "Wait Idle Timeout",
-		description:
-			"How long `wait` blocks on the agent's own background jobs and services with nothing new before it returns a still-running snapshot. Ladder: 5s, then 4m for back-to-back waits. A duration: that one window every time. None: only a finished job or service, a message, steering, or an interrupt ends it. Waits for a reply keep the ladder",
-		options: [
-			{ value: "ladder", label: "Ladder", description: "Default; 5s, then 4m back-to-back" },
-			{ value: "1m", label: "1 minute" },
-			{ value: "5m", label: "5 minutes" },
-			{ value: "15m", label: "15 minutes" },
-			{ value: "30m", label: "30 minutes" },
-			{ value: "1h", label: "1 hour" },
-			{ value: "none", label: "None", description: "Block until a job or service finishes, or a message arrives" },
-		],
-	},
-});
-
-/** {@link cfgWaitIdleTimeout} parsed; `validate` rejects malformed values before they reach it. */
-export const waitIdleTimeout = cfgWaitIdleTimeout.map(value => parseWaitIdleTimeout(value) ?? "ladder");
 
 export const cfgToolsCommands = register({
 	id: "tools.commands",
@@ -1269,7 +1282,7 @@ export const cfgToolsCommandInline = register({
 export const cfgToolsCommandNotices = register({
 	id: "tools.commandNotices",
 	type: "boolean",
-	default: false,
+	default: true,
 	ui: {
 		tab: "tools",
 		group: "Discovery & MCP",
@@ -1289,19 +1302,7 @@ export const cfgDevAutoqa = register({
 		group: "Developer",
 		label: "Auto QA",
 		description:
-			"Automated tool issue reporting (`report_issue`). On by default; the first report asks for consent, and denying it disables reporting until re-enabled explicitly",
-	},
-});
-
-export const cfgDevAutoqaPushEndpoint = register({
-	id: "dev.autoqaPush.endpoint",
-	type: "string",
-	default: "https://qa.zeta.sh/v1/grievances" as const,
-	ui: {
-		tab: "tools",
-		group: "Developer",
-		label: "Auto QA Push Endpoint",
-		description: "Full URL receiving Auto QA JSON reports (default https://qa.zeta.sh/v1/grievances)",
+			"Automated tool issue reporting (xd://report_issue). Reports are filed as GitHub issues on ZETA_ISSUE_REPO. On by default; the first report asks for consent, and denying it disables reporting until re-enabled explicitly",
 	},
 });
 
@@ -1332,14 +1333,73 @@ export const cfgDevAutoqaConsent = register({
 	default: "unset" as const,
 });
 
+/**
+ * Enabled dynamic tool categories (`/tool <name> on|off`), persisted as one
+ * record entry per tool. The entry gates the category's capability, not the
+ * tool's presence: `time` stays registered so the model can re-enable it, and
+ * the entry is removed when toggled off.
+ */
+export const cfgSessionDynamicTools = register({
+	id: "session.dynamicTools",
+	type: "record",
+	default: {} as Record<string, boolean>,
+});
+
+/**
+ * Tool-call count between periodic `time` injections while the dynamic `time`
+ * tool is enabled: every N finished tool calls the session injects the send
+ * instant as a hidden, time-only custom message. Integer >= 1; readers clamp.
+ */
+export const cfgSessionTimeInjectEvery = register({
+	id: "session.timeInjectEvery",
+	type: "number",
+	default: 50,
+	ui: {
+		tab: "tools",
+		group: "Available Tools",
+		label: "Time Injection Interval (tool calls)",
+		description:
+			"Inject the current time every N tool calls while the dynamic time tool is enabled; user time requirements take precedence",
+		options: [
+			{ value: "10", label: "10", description: "Frequent" },
+			{ value: "25", label: "25" },
+			{ value: "50", label: "50", description: "Default" },
+			{ value: "100", label: "100" },
+			{ value: "200", label: "200" },
+		],
+	},
+});
+
+/**
+ * Project tracking. Gates the `tracking_update` tool; the tracking layer
+ * mirrors session plan state into `<project>/.zeta/tracking/`.
+ *
+ * Declared before {@link cfgBuiltinToolGates} because that combine reads the
+ * registered handle eagerly: membership is what makes a live session reconcile
+ * its built-ins — and rebuild its prompt — when `/tracking on|off` writes it.
+ */
+export const cfgTrackingEnabled = register({
+	id: "tracking.enabled",
+	type: "boolean",
+	default: false,
+	ui: {
+		tab: "tools",
+		group: "Available Tools",
+		label: "Project Tracking",
+		description: "Enable the tracking_update tool so the agent maintains project tracking documents",
+	},
+});
+
 /** Settings read by `resolveBuiltinToolPlan` (`tools/index.ts`); a live session reconciles its built-ins when any changes. */
 export const cfgBuiltinToolGates = combine({
 	ask: cfgAskEnabled,
 	astEdit: cfgAstEditEnabled,
 	astGrep: cfgAstGrepEnabled,
 	async: cfgAsyncEnabled,
+	dynamicTools: cfgSessionDynamicTools,
 	autolearn: cfgAutolearnEnabled,
 	bash: cfgBashEnabled,
+	canvas: cfgCanvasEnabled,
 	checkpoint: cfgCheckpointEnabled,
 	contextManagement: cfgCompactionExperimentalContextManagement,
 	debug: cfgDebugEnabled,
@@ -1347,8 +1407,8 @@ export const cfgBuiltinToolGates = combine({
 	evalJs: cfgEvalJs,
 	evalPy: cfgEvalPy,
 	find: cfgFindEnabled,
+	gitea: cfgGiteaEnabled,
 	github: cfgGithubEnabled,
-	gitlab: cfgGitlabEnabled,
 	glob: cfgGlobEnabled,
 	grep: cfgGrepEnabled,
 	launch: cfgLaunchEnabled,
@@ -1356,6 +1416,7 @@ export const cfgBuiltinToolGates = combine({
 	security: cfgSecurityEnabled,
 	taskMaxRecursionDepth: cfgTaskMaxRecursionDepth,
 	todo: cfgTodoEnabled,
+	tracking: cfgTrackingEnabled,
 	webSearch: cfgWebSearchEnabled,
 });
 
@@ -1366,3 +1427,171 @@ export const cfgSessionToolGates = combine({
 	speechgen: cfgSpeechgenEnabled,
 	toolCommands: cfgToolsCommands,
 });
+
+/**
+ * Image-generation provider priority. Read at startup by `image-gen` to seed
+ * its module-level ordering state.
+ */
+export const cfgProvidersImageOrder = register({
+	id: "providers.imageOrder",
+	type: "array",
+	default: [] as ImageProvider[],
+	ui: {
+		tab: "providers",
+		group: "Services",
+		label: "Image Provider Order",
+		description:
+			"Prioritized providers for image generation; unlisted providers follow the active session provider and the built-in order",
+		options: IMAGE_PROVIDER_CHOICES,
+		ordered: true,
+	},
+});
+
+/**
+ * IM channel tools (web/desktop only; CLI sessions reject them regardless).
+ * Carried over from the pre-registry settings schema during the v18.3.1
+ * settings-registry migration.
+ */
+export const cfgChannelsEnabled = register({
+	id: "channels.enabled",
+	type: "boolean",
+	default: true,
+	ui: {
+		tab: "tools",
+		group: "Available Tools",
+		label: "IM Channels",
+		description:
+			"Enable channel_send / workspace_run so the agent can push progress to the remote IM user and delegate to other workspaces",
+	},
+});
+
+/**
+ * How the relay coordinator reports delegated work back to the IM user:
+ * `all` forwards every report, `summary` (default) only stage completions and
+ * failures, `silent` keeps reports in the session until the user asks.
+ */
+export const cfgChannelsReportPolicy = register({
+	id: "channels.reportPolicy",
+	type: "enum",
+	values: ["all", "summary", "silent"] as const,
+	default: "summary",
+	ui: {
+		tab: "tools",
+		group: "Available Tools",
+		label: "Report Policy",
+		description: "How the relay coordinator forwards delegated work to the IM user",
+		options: [
+			{ value: "all", label: "All", description: "Forward every delegated report" },
+			{
+				value: "summary",
+				label: "Summary",
+				description: "Forward one merged summary on stage completion or failure",
+			},
+			{ value: "silent", label: "Silent", description: "Keep reports in the session until the user asks" },
+		],
+	},
+});
+
+/**
+ * Window for a peer `await` in the hub messaging surface. 0 disables the
+ * timeout and waits for the peer to stop instead.
+ */
+export const cfgIrcTimeoutMs = register({
+	id: "irc.timeoutMs",
+	type: "number",
+	default: 120_000,
+	ui: {
+		tab: "tools",
+		group: "Execution",
+		label: "IRC Timeout",
+		description: "Timeout for hub send await:true in milliseconds; 0 disables the timeout",
+		options: [
+			{ value: "0", label: "Disabled" },
+			{ value: "30000", label: "30 seconds" },
+			{ value: "60000", label: "1 minute" },
+			{ value: "120000", label: "2 minutes" },
+			{ value: "300000", label: "5 minutes" },
+		],
+	},
+});
+
+/** Which mounted-device docs and schemas are inlined in the system prompt. */
+/** Mount rarely-used tools under `xd://` device URLs. */
+export const cfgToolsXdev = register({
+	id: "tools.xdev",
+	type: "boolean",
+	default: true,
+	ui: {
+		tab: "tools",
+		group: "Discovery & MCP",
+		label: "xd:// Tools",
+		description:
+			"Mount rarely-used (discoverable) tools under xd:// device URLs driven via read/write instead of shipping their schemas on every request.",
+	},
+});
+
+/** Show mount/unmount notices for `xd://` devices. */
+export const cfgToolsXdevNotices = register({
+	id: "tools.xdevNotices",
+	type: "boolean",
+	default: true,
+	ui: {
+		tab: "tools",
+		group: "Discovery & MCP",
+		label: "xd:// Mount Notices",
+		description: "Show a notice when MCP or extension tools are mounted or unmounted.",
+	},
+});
+
+export const cfgToolsXdevDocs = register({
+	id: "tools.xdevDocs",
+	type: "enum",
+	values: ["inline", "builtins", "catalog"] as const,
+	default: "catalog",
+	ui: {
+		tab: "tools",
+		group: "Discovery & MCP",
+		label: "xd:// Prompt Docs",
+		description:
+			"Choose which mounted-device docs and schemas are inlined in the system prompt. Built-ins keeps core tools inline while MCP and extension tools stay on-demand.",
+		options: [
+			{ value: "inline", label: "All Devices", description: "Inline docs and schemas for every mounted device." },
+			{
+				value: "builtins",
+				label: "Built-ins Only",
+				description: "Inline built-in docs; fetch MCP and extension docs on demand.",
+			},
+			{ value: "catalog", label: "Catalog Only", description: "List every device; fetch all docs on demand." },
+		],
+	},
+});
+
+/** Devices always inlined regardless of {@link cfgToolsXdevDocs}. */
+export const cfgToolsXdevInlineDevices = register({
+	id: "tools.xdevInlineDevices",
+	type: "array",
+	default: EMPTY_STRING_ARRAY,
+	ui: {
+		tab: "tools",
+		group: "Discovery & MCP",
+		label: "Inline Devices",
+		description: "Device names whose docs and schemas are always inlined in the system prompt.",
+	},
+});
+
+export const cfgFindTimeoutMs = { get: (_settings: unknown): number => 5000, default: 5000 };
+
+export const cfgImagesQuestionRouting = { get: (_settings: unknown): "active" => "active" as const };
+
+export const cfgGitlabEnabled = { get: (_settings: unknown): boolean => false };
+
+export const cfgDevAutoqaPushEndpoint = { get: (_settings: unknown): string | undefined => undefined };
+
+export type WaitIdleTimeout = "ladder" | "none" | number;
+
+export const waitIdleTimeout = { get: (_settings: unknown): WaitIdleTimeout => "ladder" as const };
+
+export const cfgWaitIdleTimeout = {
+	get: (_settings: unknown): WaitIdleTimeout => "ladder" as const,
+	override: (_settings: unknown, _value: WaitIdleTimeout) => {},
+};

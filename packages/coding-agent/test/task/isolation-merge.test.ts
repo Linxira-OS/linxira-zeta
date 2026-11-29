@@ -2,8 +2,8 @@ import { afterEach, describe, expect, it } from "bun:test";
 import * as fs from "node:fs/promises";
 import * as os from "node:os";
 import * as path from "node:path";
-import { mergeIsolatedChanges } from "@linxiraos/pi-coding-agent/task/isolation-runner";
-import type { SingleResult } from "@linxiraos/pi-coding-agent/task/task-details";
+import { mergeIsolatedChanges } from "@linxiraos/zeta/task/isolation-runner";
+import type { SingleResult } from "@linxiraos/zeta/task/task-details";
 import { removeWithRetries } from "@linxiraos/pi-utils";
 import { $ } from "bun";
 

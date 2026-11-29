@@ -55,7 +55,7 @@ import { currentTheme } from "@linxiraos/pi-tui/theme/runtime";
 
 export { isSourceCheckout };
 
-const PACKAGE = "@linxiraos/pi-coding-agent";
+const PACKAGE = "@linxiraos/zeta";
 const HOMEBREW_FORMULA = "can1357/tap/omp";
 const MISE_TOOL = "github:can1357/oh-my-pi";
 const NIX_STORE_DIR = "/nix/store";
@@ -1292,7 +1292,7 @@ function buildVersionedPackageInstallArgs(
  * does not reliably refresh transitive `optionalDependencies` when the
  * top-level package is the only one bumped, so the native addon and its
  * version sentinel can drift out of sync with the freshly installed
- * `@linxiraos/pi-coding-agent` and the loader aborts at
+ * `@linxiraos/zeta` and the loader aborts at
  * `validateLoadedBindings` on the next launch
  * (`The .node file on disk is from a different release than this loader`).
  * Listing the natives explicitly forces bun to replace them in lock-step.

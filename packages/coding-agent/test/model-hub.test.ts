@@ -8,19 +8,16 @@ import type { Model } from "@linxiraos/pi-ai";
 import { buildModel } from "@linxiraos/pi-catalog/build";
 import { getBundledModel } from "@linxiraos/pi-catalog/models";
 import type { ModelKind } from "@linxiraos/pi-catalog/types";
-import type { ModelRegistry } from "@linxiraos/pi-coding-agent/config/model-registry";
-import { cfgCycleOrder, cfgModelPresets } from "@linxiraos/pi-coding-agent/config/model-settings";
-import { Settings } from "@linxiraos/pi-coding-agent/config/settings";
-import type {
-	ModelHubCallbacks,
-	ModelHubOptions,
-} from "@linxiraos/pi-coding-agent/modes/view-model/overlays/model-hub";
-import { SelectorController } from "@linxiraos/pi-coding-agent/modes/controllers/selector-controller";
-import type { InteractiveModeContext } from "@linxiraos/pi-coding-agent/modes/types";
+import type { ModelRegistry } from "@linxiraos/zeta/config/model-registry";
+import { cfgCycleOrder, cfgModelPresets } from "@linxiraos/zeta/config/model-settings";
+import { Settings } from "@linxiraos/zeta/config/settings";
+import type { ModelHubCallbacks, ModelHubOptions } from "@linxiraos/zeta/modes/view-model/overlays/model-hub";
+import { SelectorController } from "@linxiraos/zeta/modes/controllers/selector-controller";
+import type { InteractiveModeContext } from "@linxiraos/zeta/modes/types";
 import type { TspPickerProps } from "@linxiraos/pi-wire";
 import { nativeShell } from "./helpers/native-shell";
-import { cfgRetryFallbackChains } from "@linxiraos/pi-coding-agent/session/settings";
-import { AUTO_THINKING } from "@linxiraos/pi-coding-agent/thinking/levels";
+import { cfgRetryFallbackChains } from "@linxiraos/zeta/session/settings";
+import { AUTO_THINKING } from "@linxiraos/zeta/thinking/levels";
 import { currentTheme } from "@linxiraos/pi-tui/theme/runtime";
 import { createModelBrowserSource } from "../src/modes/model-browser-source";
 import {

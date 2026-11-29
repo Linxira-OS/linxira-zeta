@@ -1,5 +1,5 @@
 import { afterAll, describe, expect, it } from "bun:test";
-import type { SessionTreeNode } from "@linxiraos/pi-coding-agent/session/session-entries";
+import type { SessionTreeNode } from "@linxiraos/zeta/session/session-entries";
 import { renderTreeSelector } from "../../helpers/tree-selector";
 import { currentTheme, setCurrentTheme } from "@linxiraos/pi-tui/theme/runtime";
 

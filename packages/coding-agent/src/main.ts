@@ -46,6 +46,7 @@ import { buildInitialMessage } from "./cli/initial-message";
 import { KeybindingsManager } from "./config/keybindings/keybindings";
 import { formatKeyHint } from "./ui/keys/hints";
 import type { SessionPickerOptions } from "./modes/view-model/apps/session-picker";
+import type { InteractiveModeContext } from "./modes/types";
 import { fetchBuild } from "./cli/build-service";
 import { applyStartupCwd } from "./cli/startup-cwd";
 import { runAutoUpdate } from "./cli/auto-update";
@@ -859,7 +860,7 @@ async function runInteractiveMode(
 		// backend failure must degrade to the already-created in-process session.
 		if (backendTarget) {
 			const { BackendAttachLink } = await import("./backend/attach-link");
-			const link = new BackendAttachLink(mode, backendTarget);
+			const link = new BackendAttachLink(mode as unknown as InteractiveModeContext, backendTarget);
 			try {
 				await link.join();
 				backendLink = link;
@@ -873,11 +874,11 @@ async function runInteractiveMode(
 		startDeferredStartupWork?.(mode);
 
 		if (setupWizard && playStartupSplash) {
-			await setupWizard.runStartupSplash(mode);
+			await setupWizard.runStartupSplash(mode as unknown as InteractiveModeContext);
 		}
 
 		if (setupWizard && setupScenes.length > 0) {
-			await setupWizard.runSetupWizard(mode, setupScenes);
+			await setupWizard.runSetupWizard(mode as unknown as InteractiveModeContext, setupScenes);
 		}
 
 		// Consume failures immediately, but defer any banner until the transcript is stable.
@@ -941,7 +942,7 @@ async function runInteractiveMode(
 		// `/join` so collab guards and error rendering stay in one place.
 		if (joinLink !== undefined) {
 			const executeBuiltinSlashCommand = await loadBuiltinSlashCommandExecutor();
-			await executeBuiltinSlashCommand(`/join ${joinLink}`, { ctx: mode });
+			await executeBuiltinSlashCommand(`/join ${joinLink}`, { ctx: mode as unknown as InteractiveModeContext });
 			// Join failure returns to the local session; success still needs the
 			// controller observing its eventual restoration without hosting replicas.
 			mode.collabController.autoStart();

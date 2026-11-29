@@ -3,11 +3,11 @@ import { unregisterCustomApis } from "@linxiraos/pi-ai/api-registry";
 import type { AssistantMessage } from "@linxiraos/pi-ai";
 import { createMockModel, registerMockApi } from "@linxiraos/pi-ai/providers/mock";
 import { getBundledModel } from "@linxiraos/pi-catalog/models";
-import { ModelRegistry } from "@linxiraos/pi-coding-agent/config/model-registry";
-import { Settings } from "@linxiraos/pi-coding-agent/config/settings";
-import { createAgentSession } from "@linxiraos/pi-coding-agent/sdk";
-import { kUsageLimitRequestProvider } from "@linxiraos/pi-coding-agent/session/turn-recovery";
-import { SessionManager } from "@linxiraos/pi-coding-agent/session/session-manager";
+import { ModelRegistry } from "@linxiraos/zeta/config/model-registry";
+import { Settings } from "@linxiraos/zeta/config/settings";
+import { createAgentSession } from "@linxiraos/zeta/sdk";
+import { kUsageLimitRequestProvider } from "@linxiraos/zeta/session/turn-recovery";
+import { SessionManager } from "@linxiraos/zeta/session/session-manager";
 import { TempDir } from "@linxiraos/pi-utils";
 import { createInMemoryAuthStorage } from "./helpers/agent-session-setup";
 

@@ -2,8 +2,8 @@ import { afterEach, describe, expect, spyOn, test } from "bun:test";
 import * as fs from "node:fs/promises";
 import * as os from "node:os";
 import * as path from "node:path";
-import { clearClaudePluginRootsCache } from "@linxiraos/pi-coding-agent/discovery/helpers";
-import { getEnabledPlugins, getPluginSettings } from "@linxiraos/pi-coding-agent/extensibility/plugins/loader";
+import { clearClaudePluginRootsCache } from "@linxiraos/zeta/discovery/helpers";
+import { getEnabledPlugins, getPluginSettings } from "@linxiraos/zeta/extensibility/plugins/loader";
 import * as piUtils from "@linxiraos/pi-utils";
 import { logger, removeWithRetries } from "@linxiraos/pi-utils";
 

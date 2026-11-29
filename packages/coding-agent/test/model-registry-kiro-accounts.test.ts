@@ -4,8 +4,8 @@ import * as os from "node:os";
 import * as path from "node:path";
 import type { FetchImpl } from "@linxiraos/pi-ai";
 import type { OAuthCredential } from "@linxiraos/pi-ai/auth-storage";
-import { ModelRegistry } from "@linxiraos/pi-coding-agent/config/model-registry";
-import { AuthStorage } from "@linxiraos/pi-coding-agent/session/auth-storage";
+import { ModelRegistry } from "@linxiraos/zeta/config/model-registry";
+import { AuthStorage } from "@linxiraos/zeta/session/auth-storage";
 import { removeSyncWithRetries, Snowflake } from "@linxiraos/pi-utils";
 
 const AUTO = { modelId: "auto", tokenLimits: { maxInputTokens: 1_000_000, maxOutputTokens: 64_000 } };

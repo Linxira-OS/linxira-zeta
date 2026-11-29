@@ -4,20 +4,20 @@ import { convertOpenAICodexResponsesTools } from "@linxiraos/pi-ai/providers/ope
 import { isJsonSchemaValueValid } from "@linxiraos/pi-ai/utils/schema";
 import { validateToolCall } from "@linxiraos/pi-ai/utils/validation";
 import { buildModel } from "@linxiraos/pi-catalog/build";
-import { Settings } from "@linxiraos/pi-coding-agent/config/settings";
+import { Settings } from "@linxiraos/zeta/config/settings";
 import {
 	CONTEXT_NOTES_ENTRY_TYPE,
 	getContextNotes,
 	MAX_CONTEXT_NOTES_BYTES,
-} from "@linxiraos/pi-coding-agent/session/context-notes";
-import type { ContextNotesEntry } from "@linxiraos/pi-coding-agent/session/context-notes";
-import type { CustomEntry, ResetBoundaryEntry, SessionEntry } from "@linxiraos/pi-coding-agent/session/session-entries";
-import { SessionManager } from "@linxiraos/pi-coding-agent/session/session-manager";
-import { ContextNotesTool, NewContextTool } from "@linxiraos/pi-coding-agent/tools/context-notes";
-import type { ToolSession } from "@linxiraos/pi-coding-agent/tools/index";
+} from "@linxiraos/zeta/session/context-notes";
+import type { ContextNotesEntry } from "@linxiraos/zeta/session/context-notes";
+import type { CustomEntry, ResetBoundaryEntry, SessionEntry } from "@linxiraos/zeta/session/session-entries";
+import { SessionManager } from "@linxiraos/zeta/session/session-manager";
+import { ContextNotesTool, NewContextTool } from "@linxiraos/zeta/tools/context-notes";
+import type { ToolSession } from "@linxiraos/zeta/tools/index";
 import { TempDir } from "@linxiraos/pi-utils";
 
-import { cfgCompactionExperimentalContextManagement } from "@linxiraos/pi-coding-agent/session/context-settings";
+import { cfgCompactionExperimentalContextManagement } from "@linxiraos/zeta/session/context-settings";
 
 const NOW = "2026-09-04T00:00:00.000Z";
 

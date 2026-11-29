@@ -4,17 +4,17 @@
  * Mnemopi instances -> `recallEnhanced`.
  */
 import { afterEach, describe, expect, it } from "bun:test";
-import { Settings } from "@linxiraos/pi-coding-agent/config/settings";
-import { loadMnemopiConfig } from "@linxiraos/pi-coding-agent/mnemopi/config";
+import { Settings } from "@linxiraos/zeta/config/settings";
+import { loadMnemopiConfig } from "@linxiraos/zeta/mnemopi/config";
 import {
 	loadMnemopi,
 	loadMnemopiCore,
 	MnemopiSessionState,
 	setMnemopiSessionState,
-} from "@linxiraos/pi-coding-agent/mnemopi/state";
-import type { ToolSession } from "@linxiraos/pi-coding-agent/tools/index";
-import { MemoryRecallTool } from "@linxiraos/pi-coding-agent/tools/memory-recall";
-import { MemoryRetainTool } from "@linxiraos/pi-coding-agent/tools/memory-retain";
+} from "@linxiraos/zeta/mnemopi/state";
+import type { ToolSession } from "@linxiraos/zeta/tools/index";
+import { MemoryRecallTool } from "@linxiraos/zeta/tools/memory-recall";
+import { MemoryRetainTool } from "@linxiraos/zeta/tools/memory-retain";
 import { TempDir } from "@linxiraos/pi-utils";
 
 // Mnemopi is lazy-loaded at runtime; preload it for synchronous state construction.

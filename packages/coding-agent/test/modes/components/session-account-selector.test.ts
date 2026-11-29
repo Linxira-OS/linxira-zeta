@@ -1,5 +1,5 @@
 import { afterAll, describe, expect, it } from "bun:test";
-import { toSessionPinAccounts } from "@linxiraos/pi-coding-agent/slash-commands/helpers/session-pin";
+import { toSessionPinAccounts } from "@linxiraos/zeta/slash-commands/helpers/session-pin";
 import { SessionAccountSelector } from "../../../src/ui/overlays/pickers/session-account-selector";
 import { mountOverlay } from "../../helpers/overlay-terminal";
 import { currentTheme, setCurrentTheme } from "@linxiraos/pi-tui/theme/runtime";

@@ -3,13 +3,13 @@ import * as fs from "node:fs/promises";
 import * as os from "node:os";
 import * as path from "node:path";
 import { removeWithRetries } from "@linxiraos/pi-utils";
-import { importExtensionModule } from "@linxiraos/pi-coding-agent/extensibility/extensions/loader";
+import { importExtensionModule } from "@linxiraos/zeta/extensibility/extensions/loader";
 import {
 	installLegacyPiSpecifierShim,
 	loadLegacyPiModule,
 	PI_TUI_MIGRATION_DOC,
 	PiTuiImportError,
-} from "@linxiraos/pi-coding-agent/extensibility/plugins/legacy-pi-compat";
+} from "@linxiraos/zeta/extensibility/plugins/legacy-pi-compat";
 import { currentTheme, setCurrentTheme } from "@linxiraos/pi-tui/theme/runtime";
 
 const restoreTheme = currentTheme();
@@ -145,7 +145,7 @@ describe("legacy aliased-scope roots resolve the upstream 1.1.0 bridges", () => 
 			].join("\n"),
 		);
 		const loaded = (await loadLegacyPiModule(entry)) as Record<string, unknown>;
-		const levels = await import("@linxiraos/pi-coding-agent/thinking/levels");
+		const levels = await import("@linxiraos/zeta/thinking/levels");
 		expect(loaded.concreteThinkingLevel).toBe(levels.concreteThinkingLevel);
 		expect(loaded.toReasoningEffort).toBe(levels.toReasoningEffort);
 		expect(typeof loaded.fuzzyMatch).toBe("function");

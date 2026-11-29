@@ -3,7 +3,7 @@ import {
 	SPACE_HOLD_MECHANICAL_RUN,
 	SPACE_HOLD_RELEASE_MS,
 	SpaceHoldGesture,
-} from "@linxiraos/pi-coding-agent/config/keybindings/space-hold";
+} from "@linxiraos/zeta/config/keybindings/space-hold";
 
 const REPEAT_GAP_MS = 33;
 

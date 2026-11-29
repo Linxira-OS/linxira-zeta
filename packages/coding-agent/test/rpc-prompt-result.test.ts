@@ -4,8 +4,8 @@ import {
 	RpcExtensionUserMessageTracker,
 	RpcPromptResults,
 	reportPromptResult,
-} from "@linxiraos/pi-coding-agent/modes/rpc/rpc-prompt-results";
-import { RpcSessionSettleWatcher } from "@linxiraos/pi-coding-agent/modes/rpc/rpc-session-settle";
+} from "@linxiraos/zeta/modes/rpc/rpc-prompt-results";
+import { RpcSessionSettleWatcher } from "@linxiraos/zeta/modes/rpc/rpc-session-settle";
 import type { ExtensionActions } from "../src/extensibility/extensions/types";
 import { initializeExtensions } from "../src/modes/runtime-init";
 import type { AgentSession, AgentSessionEvent } from "../src/session/agent-session";

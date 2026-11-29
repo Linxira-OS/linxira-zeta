@@ -1,18 +1,18 @@
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "bun:test";
 import * as path from "node:path";
 import { Agent } from "@linxiraos/pi-agent-core";
-import { ModelRegistry } from "@linxiraos/pi-coding-agent/config/model-registry";
-import { resetSettingsForTest, Settings } from "@linxiraos/pi-coding-agent/config/settings";
-import { InteractiveMode } from "@linxiraos/pi-coding-agent/modes/interactive-mode";
-import { AgentSession } from "@linxiraos/pi-coding-agent/session/agent-session";
-import { AuthStorage } from "@linxiraos/pi-coding-agent/session/auth-storage";
-import { SessionManager } from "@linxiraos/pi-coding-agent/session/session-manager";
-import { TASK_SUBAGENT_LIFECYCLE_CHANNEL } from "@linxiraos/pi-coding-agent/task";
-import type { TodoItem, TodoPhase } from "@linxiraos/pi-coding-agent/tools/details/todo";
-import { EventBus } from "@linxiraos/pi-coding-agent/utils/event-bus";
+import { ModelRegistry } from "@linxiraos/zeta/config/model-registry";
+import { resetSettingsForTest, Settings } from "@linxiraos/zeta/config/settings";
+import { InteractiveMode } from "@linxiraos/zeta/modes/interactive-mode";
+import { AgentSession } from "@linxiraos/zeta/session/agent-session";
+import { AuthStorage } from "@linxiraos/zeta/session/auth-storage";
+import { SessionManager } from "@linxiraos/zeta/session/session-manager";
+import { TASK_SUBAGENT_LIFECYCLE_CHANNEL } from "@linxiraos/zeta/task";
+import type { TodoItem, TodoPhase } from "@linxiraos/zeta/tools/details/todo";
+import { EventBus } from "@linxiraos/zeta/utils/event-bus";
 import { TempDir } from "@linxiraos/pi-utils";
 
-import { cfgTasksTodoClearDelay } from "@linxiraos/pi-coding-agent/tools/settings";
+import { cfgTasksTodoClearDelay } from "@linxiraos/zeta/tools/settings";
 import { getCurrentThemeName, initTheme, setTheme } from "../src/ui/theme/service";
 import { currentTheme } from "@linxiraos/pi-tui/theme/runtime";
 import { ThemeSymbols } from "@linxiraos/pi-tui/theme/symbols";

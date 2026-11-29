@@ -6,7 +6,7 @@ import {
 	exportAuthCredentials,
 	importAuthCredentials,
 	parseAuthExport,
-} from "@linxiraos/pi-coding-agent/commands/auth";
+} from "@linxiraos/zeta/commands/auth";
 import { TempDir } from "@linxiraos/pi-utils";
 
 const API_KEY: AuthCredential = { type: "api_key", key: "sk-laptop" };

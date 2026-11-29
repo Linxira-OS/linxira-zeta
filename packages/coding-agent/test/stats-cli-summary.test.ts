@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, spyOn } from "bun:test";
 import * as fs from "node:fs/promises";
 import * as os from "node:os";
 import * as path from "node:path";
-import { closeDb } from "@linxiraos/zeta-stats";
+import { closeDb } from "@linxiraos/pi-stats";
 import { getAgentDir, getSessionsDir, setAgentDir, TempDir } from "@linxiraos/pi-utils";
 import { runStatsCommand } from "../src/cli/stats-cli";
 

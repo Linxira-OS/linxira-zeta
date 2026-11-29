@@ -2,12 +2,12 @@ import { afterEach, describe, expect, it, vi } from "bun:test";
 import * as ai from "@linxiraos/pi-ai";
 import type { Api, AssistantMessage, Model, ModelSpec } from "@linxiraos/pi-ai";
 import { buildModel } from "@linxiraos/pi-catalog/build";
-import { cfgOffline } from "@linxiraos/pi-coding-agent/config/auxiliary-model-policy";
-import type { ModelRegistry } from "@linxiraos/pi-coding-agent/config/model-registry";
-import { Settings } from "@linxiraos/pi-coding-agent/config/settings";
-import { createModelJobWidgetAuthor } from "@linxiraos/pi-coding-agent/job-widgets/author";
-import { createModelJobCaptionWriter } from "@linxiraos/pi-coding-agent/job-widgets/caption";
-import { CostGate } from "@linxiraos/pi-coding-agent/session/cost-gate";
+import { cfgOffline } from "@linxiraos/zeta/config/auxiliary-model-policy";
+import type { ModelRegistry } from "@linxiraos/zeta/config/model-registry";
+import { Settings } from "@linxiraos/zeta/config/settings";
+import { createModelJobWidgetAuthor } from "@linxiraos/zeta/job-widgets/author";
+import { createModelJobCaptionWriter } from "@linxiraos/zeta/job-widgets/caption";
+import { CostGate } from "@linxiraos/zeta/session/cost-gate";
 import { createAssistantMessage } from "../helpers/agent-session-setup";
 import { rejectionOf } from "../helpers/rejection";
 

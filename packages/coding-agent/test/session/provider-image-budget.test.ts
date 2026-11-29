@@ -18,12 +18,12 @@ import { getBundledModel } from "@linxiraos/pi-catalog/models";
 import { toModelSpec } from "@linxiraos/pi-catalog/provider-models/bundled-references";
 import { DEVIN_DEFAULT_BASE_URL } from "@linxiraos/pi-catalog/wire/devin";
 import { factoryDroidWireBaseUrl } from "@linxiraos/pi-catalog/wire/factory-droid";
-import { decorateContextImages } from "@linxiraos/pi-coding-agent/blob-broker/context-images";
+import { decorateContextImages } from "@linxiraos/zeta/blob-broker/context-images";
 import {
 	capArchiveFrameBytes,
 	clampProviderContextImageBytes,
 	clampProviderContextImages,
-} from "@linxiraos/pi-coding-agent/session/provider-image-budget";
+} from "@linxiraos/zeta/session/provider-image-budget";
 import { isRecord } from "@linxiraos/pi-utils";
 
 const UMANS_MODEL = buildModel({

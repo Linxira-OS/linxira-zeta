@@ -9,8 +9,8 @@ import {
 	IndexedSessionStorage,
 	type SessionStorageBackend,
 	type SessionStorageIndexEntry,
-} from "@linxiraos/pi-coding-agent/session/indexed-session-storage";
-import { FileSessionStorage } from "@linxiraos/pi-coding-agent/session/session-storage";
+} from "@linxiraos/zeta/session/indexed-session-storage";
+import { FileSessionStorage } from "@linxiraos/zeta/session/session-storage";
 
 /**
  * Backend whose first removal fails and whose body disappears once removal

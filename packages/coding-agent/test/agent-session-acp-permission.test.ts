@@ -11,31 +11,31 @@ import { Agent, type AgentTool, type AgentToolContext } from "@linxiraos/pi-agen
 import { createMockModel, type MockModelOptions } from "@linxiraos/pi-ai/providers/mock";
 import { AssistantMessageEventStream } from "@linxiraos/pi-ai/utils/event-stream";
 import { getBundledModel } from "@linxiraos/pi-catalog/models";
-import { ModelRegistry } from "@linxiraos/pi-coding-agent/config/model-registry";
-import { Settings } from "@linxiraos/pi-coding-agent/config/settings";
-import { EditTool } from "@linxiraos/pi-coding-agent/edit";
-import { callSessionTool } from "@linxiraos/pi-coding-agent/eval/js/tool-bridge";
-import type { ExtensionRunner } from "@linxiraos/pi-coding-agent/extensibility/extensions/runner";
-import { ExtensionToolWrapper } from "@linxiraos/pi-coding-agent/extensibility/extensions/wrapper";
-import { createMCPToolName } from "@linxiraos/pi-coding-agent/mcp/tool-bridge";
-import { AgentSession } from "@linxiraos/pi-coding-agent/session/agent-session";
-import { AuthStorage } from "@linxiraos/pi-coding-agent/session/auth-storage";
+import { ModelRegistry } from "@linxiraos/zeta/config/model-registry";
+import { Settings } from "@linxiraos/zeta/config/settings";
+import { EditTool } from "@linxiraos/zeta/edit";
+import { callSessionTool } from "@linxiraos/zeta/eval/js/tool-bridge";
+import type { ExtensionRunner } from "@linxiraos/zeta/extensibility/extensions/runner";
+import { ExtensionToolWrapper } from "@linxiraos/zeta/extensibility/extensions/wrapper";
+import { createMCPToolName } from "@linxiraos/zeta/mcp/tool-bridge";
+import { AgentSession } from "@linxiraos/zeta/session/agent-session";
+import { AuthStorage } from "@linxiraos/zeta/session/auth-storage";
 import type {
 	ClientBridge,
 	ClientBridgePermissionOutcome,
 	ClientBridgePermissionToolCall,
-} from "@linxiraos/pi-coding-agent/session/client-bridge";
-import { convertToLlm } from "@linxiraos/pi-coding-agent/session/messages";
-import { SessionManager } from "@linxiraos/pi-coding-agent/session/session-manager";
-import type { ToolSession } from "@linxiraos/pi-coding-agent/tools";
-import { BashTool } from "@linxiraos/pi-coding-agent/tools/bash";
-import { EvalTool } from "@linxiraos/pi-coding-agent/tools/eval";
-import { computerTurnInFlight, registerComputerController } from "@linxiraos/pi-coding-agent/tools/computer/supervisor";
+} from "@linxiraos/zeta/session/client-bridge";
+import { convertToLlm } from "@linxiraos/zeta/session/messages";
+import { SessionManager } from "@linxiraos/zeta/session/session-manager";
+import type { ToolSession } from "@linxiraos/zeta/tools";
+import { BashTool } from "@linxiraos/zeta/tools/bash";
+import { EvalTool } from "@linxiraos/zeta/tools/eval";
+import { computerTurnInFlight, registerComputerController } from "@linxiraos/zeta/tools/computer/supervisor";
 import {
 	dispatchToolCommand,
 	resolveMountedToolCommandExecutable,
 	type ToolCommandState,
-} from "@linxiraos/pi-coding-agent/tools/tool-commands";
+} from "@linxiraos/zeta/tools/tool-commands";
 import { TempDir, withTimeout } from "@linxiraos/pi-utils";
 
 // ---------------------------------------------------------------------------

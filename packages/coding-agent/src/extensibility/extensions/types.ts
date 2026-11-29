@@ -1007,6 +1007,11 @@ export interface ExtensionContext {
 // extension commands additionally permit `switchSession` and `reload`,
 // which hooks must not call to avoid deadlocking the agent loop.
 export interface ExtensionCommandContext extends ExtensionContext {
+	/** Zeta i18n translate hook. */
+	t?: (key: string, fallback?: string) => string;
+	/** Zeta agent directory/messaging hooks. */
+	agents?: unknown;
+	messaging?: unknown;
 	/** Get current context usage for the active model. */
 	getContextUsage(): ContextUsage | undefined;
 
@@ -1900,7 +1905,7 @@ export interface RegisteredCommand {
 	name: string;
 	/** Path of the extension that registered the command. */
 	extensionPath: string;
-	description?: string;
+	description?: string | (() => string);
 	getArgumentCompletions?: (argumentPrefix: string) => AutocompleteItem[] | null;
 	handler: (args: string, ctx: ExtensionCommandContext) => Promise<void>;
 }
@@ -2678,6 +2683,8 @@ export interface Extension {
 	path: string;
 	resolvedPath: string;
 	label?: string;
+	/** Catalogues from the owning plugin, bound to this extension's `ctx.t()`. */
+	localeCatalog?: unknown;
 	handlers: Map<string, HandlerFn[]>;
 	tools: Map<string, RegisteredTool<any, any>>;
 	toolRegistrationListeners?: Set<ToolRegistrationListener>;

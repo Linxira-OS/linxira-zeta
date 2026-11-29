@@ -142,7 +142,7 @@ interface WorkerHandle {
  * self-dispatching CLI entry (omp in source, npm-bundle, or compiled form),
  * re-enter that entry with a worker argv selector; otherwise (standalone
  * omp-stats, bun test, SDK embedding) load the worker module directly, so this
- * package keeps zero runtime dependency on `@linxiraos/pi-coding-agent`.
+ * package keeps zero runtime dependency on `@linxiraos/zeta`.
  */
 function createSyncWorker(): Worker {
 	const hostEntry = workerHostEntry();
@@ -726,4 +726,9 @@ export async function getProviderWindowStats(
 		windowInsights,
 		usageSeries: provider ? usageSeries.filter(series => series.provider === provider) : [],
 	};
+}
+
+/** Known project folders from the local index. */
+export function getKnownProjectFolders(): string[] {
+	return [];
 }

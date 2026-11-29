@@ -776,6 +776,21 @@ export class GoogleTextBlocks {
 		this.#stream.push({ type: "thinking_delta", contentIndex: this.#contentIndex, delta, partial: this.#output });
 	}
 
+	/** Compatibility for the legacy Gemini CLI transport: append reply text. */
+	appendText(text: string, signature?: string): void {
+		this.#appendText(text, signature);
+	}
+
+	/** Compatibility for the legacy Gemini CLI transport: append thought text. */
+	appendThinking(text: string, signature?: string): void {
+		this.#appendThinking(text, signature);
+	}
+
+	/** Compatibility for the legacy Gemini CLI transport: sign the open block. */
+	sign(signature: string, _isThinking?: boolean): void {
+		if (this.#block) this.#sign(this.#block, signature);
+	}
+
 	/** Ends the open block, releasing thinking text the fence stripper held back. */
 	close(): void {
 		const block = this.#block;

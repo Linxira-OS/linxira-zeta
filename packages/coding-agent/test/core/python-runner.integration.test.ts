@@ -7,14 +7,10 @@
 import { afterEach, describe, expect, it } from "bun:test";
 import * as fs from "node:fs/promises";
 import * as path from "node:path";
-import { Settings } from "@linxiraos/pi-coding-agent/config/settings";
-import {
-	disposeAllKernelSessions,
-	executePython,
-	executePythonWithKernel,
-} from "@linxiraos/pi-coding-agent/eval/py/executor";
-import { PythonKernel } from "@linxiraos/pi-coding-agent/eval/py/kernel";
-import { filterEnv, resolvePythonRuntime } from "@linxiraos/pi-coding-agent/eval/py/runtime";
+import { Settings } from "@linxiraos/zeta/config/settings";
+import { disposeAllKernelSessions, executePython, executePythonWithKernel } from "@linxiraos/zeta/eval/py/executor";
+import { PythonKernel } from "@linxiraos/zeta/eval/py/kernel";
+import { filterEnv, resolvePythonRuntime } from "@linxiraos/zeta/eval/py/runtime";
 import { TempDir } from "@linxiraos/pi-utils";
 
 const SHOULD_RUN = Bun.env.PI_PYTHON_INTEGRATION === "1";

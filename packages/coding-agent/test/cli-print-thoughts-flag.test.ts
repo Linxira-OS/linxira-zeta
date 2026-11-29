@@ -1,5 +1,5 @@
 import { describe, expect, it } from "bun:test";
-import { parseArgs } from "@linxiraos/pi-coding-agent/cli/args";
+import { parseArgs } from "@linxiraos/zeta/cli/args";
 
 describe("parseArgs — --print-thoughts flag", () => {
 	it("does not consume the next argument", () => {

@@ -1,9 +1,9 @@
 /** Shared setup of the upstream tests: specs for fixture processes and a `spawn` that records pids. */
 import * as path from "node:path";
-import { spawnManagedChild } from "@linxiraos/pi-coding-agent/daemon/children";
-import type { ChildSpawn, ManagedChild } from "@linxiraos/pi-coding-agent/daemon/module";
-import type { McpRemoteSpec, McpStdioSpec } from "@linxiraos/pi-coding-agent/mcp/host/contract";
-import type { McpPeerDeps, McpRoot } from "@linxiraos/pi-coding-agent/mcp/host/peer";
+import { spawnManagedChild } from "@linxiraos/zeta/daemon/children";
+import type { ChildSpawn, ManagedChild } from "@linxiraos/zeta/daemon/module";
+import type { McpRemoteSpec, McpStdioSpec } from "@linxiraos/zeta/mcp/host/contract";
+import type { McpPeerDeps, McpRoot } from "@linxiraos/zeta/mcp/host/peer";
 
 export const FIXTURES = path.resolve(import.meta.dir, "../fixtures");
 export const ROOTS: McpRoot[] = [{ uri: "file:///work/project", name: "project" }];

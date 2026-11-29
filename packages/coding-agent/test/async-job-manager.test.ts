@@ -1,9 +1,9 @@
 import { afterEach, describe, expect, test, vi } from "bun:test";
 import { scheduler } from "node:timers/promises";
 import type { ImageContent } from "@linxiraos/pi-ai";
-import { AsyncJobError, AsyncJobManager } from "@linxiraos/pi-coding-agent/async/job-manager";
-import { buildAsyncResultBatchMessage } from "@linxiraos/pi-coding-agent/session/async-job-delivery";
-import { YieldQueue, yieldQueueStaleMessage } from "@linxiraos/pi-coding-agent/session/yield-queue";
+import { AsyncJobError, AsyncJobManager } from "@linxiraos/zeta/async/job-manager";
+import { buildAsyncResultBatchMessage } from "@linxiraos/zeta/session/async-job-delivery";
+import { YieldQueue, yieldQueueStaleMessage } from "@linxiraos/zeta/session/yield-queue";
 import { logger } from "@linxiraos/pi-utils";
 
 async function waitForJobEviction(manager: AsyncJobManager, jobId: string): Promise<void> {

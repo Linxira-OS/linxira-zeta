@@ -1,6 +1,6 @@
 import { describe, expect, it } from "bun:test";
-import { formatTextPatch } from "@linxiraos/pi-coding-agent/commit/selective/patch";
-import { formatPatchPreview } from "@linxiraos/pi-coding-agent/commit/selective/preview";
+import { formatTextPatch } from "@linxiraos/zeta/commit/selective/patch";
+import { formatPatchPreview } from "@linxiraos/zeta/commit/selective/preview";
 
 const HEADER = "diff --git a/f b/f\n--- a/f\n+++ b/f\n";
 const file = (text: string) => ({ mode: "100644", text });

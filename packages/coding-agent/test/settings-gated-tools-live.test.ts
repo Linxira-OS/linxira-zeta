@@ -4,16 +4,16 @@ import * as os from "node:os";
 import * as path from "node:path";
 import { AuthStorage } from "@linxiraos/pi-ai";
 import { getBundledModel } from "@linxiraos/pi-catalog/models";
-import { ModelRegistry } from "@linxiraos/pi-coding-agent/config/model-registry";
-import { Settings } from "@linxiraos/pi-coding-agent/config/settings";
-import { createAgentSession } from "@linxiraos/pi-coding-agent/sdk";
-import type { AgentSession } from "@linxiraos/pi-coding-agent/session/agent-session";
-import { SessionManager } from "@linxiraos/pi-coding-agent/session/session-manager";
+import { ModelRegistry } from "@linxiraos/zeta/config/model-registry";
+import { Settings } from "@linxiraos/zeta/config/settings";
+import { createAgentSession } from "@linxiraos/zeta/sdk";
+import type { AgentSession } from "@linxiraos/zeta/session/agent-session";
+import { SessionManager } from "@linxiraos/zeta/session/session-manager";
 import { removeSyncWithRetries, Snowflake } from "@linxiraos/pi-utils";
 
-import { cfgEditMode } from "@linxiraos/pi-coding-agent/edit/settings";
-import { cfgBashEnabled } from "@linxiraos/pi-coding-agent/exec/settings";
-import { cfgGithubEnabled, cfgGrepEnabled } from "@linxiraos/pi-coding-agent/tools/settings";
+import { cfgEditMode } from "@linxiraos/zeta/edit/settings";
+import { cfgBashEnabled } from "@linxiraos/zeta/exec/settings";
+import { cfgGithubEnabled, cfgGrepEnabled } from "@linxiraos/zeta/tools/settings";
 
 // Tool-gating settings (`grep.enabled`, `*.enabled`, ...) must reconcile a live
 // session's tools and prompt instead of waiting for the next session.

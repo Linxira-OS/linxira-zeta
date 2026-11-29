@@ -12,7 +12,7 @@
 import { afterEach, beforeEach, describe, expect, it } from "bun:test";
 import * as fs from "node:fs";
 import * as path from "node:path";
-import { DISASM_BACKENDS } from "@linxiraos/pi-coding-agent/disasm/backend";
+import { DISASM_BACKENDS } from "@linxiraos/zeta/disasm/backend";
 import { IpcConnection } from "@linxiraos/pi-natives";
 import { TempDir } from "@linxiraos/pi-utils";
 import type { Subprocess } from "bun";

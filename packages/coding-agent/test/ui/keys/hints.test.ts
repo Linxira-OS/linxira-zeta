@@ -1,7 +1,7 @@
 import { afterAll, afterEach, beforeAll, describe, expect, it } from "bun:test";
-import { KeybindingsManager } from "@linxiraos/pi-coding-agent/config/keybindings/keybindings";
+import { KeybindingsManager } from "@linxiraos/zeta/config/keybindings/keybindings";
 // Exercise the published formatter subpath that existing extensions still import.
-import { formatKey, kbdKeys, setKeyHintPlatform } from "@linxiraos/pi-coding-agent/ui/keys/format";
+import { formatKey, kbdKeys, setKeyHintPlatform } from "@linxiraos/zeta/ui/keys/format";
 import {
 	actionHintSpans,
 	actionKey,
@@ -12,7 +12,7 @@ import {
 	formatTooltipDoubleTap,
 	formatTooltipKey,
 	keyHintSpans,
-} from "@linxiraos/pi-coding-agent/ui/keys/hints";
+} from "@linxiraos/zeta/ui/keys/hints";
 import type { SymbolPreset } from "@linxiraos/pi-tui/theme/schema";
 import { loadThemeSync } from "@linxiraos/pi-tui/theme/loader";
 import { currentTheme, setCurrentTheme } from "@linxiraos/pi-tui/theme/runtime";

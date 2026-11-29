@@ -2,11 +2,11 @@ import { describe, expect, it } from "bun:test";
 import { ThinkingLevel } from "@linxiraos/pi-agent-core";
 import type { AuthStorage } from "@linxiraos/pi-ai";
 import type { Api, FetchImpl, Model } from "@linxiraos/pi-ai/types";
-import { ModelRegistry } from "@linxiraos/pi-coding-agent/config/model-registry";
+import { ModelRegistry } from "@linxiraos/zeta/config/model-registry";
 import { buildModel } from "@linxiraos/pi-catalog/build";
-import { getGroundedSearchProvider } from "@linxiraos/pi-coding-agent/web/search/provider";
-import type { SearchParams } from "@linxiraos/pi-coding-agent/web/search/providers/base";
-import { searchOpenAIResponses } from "@linxiraos/pi-coding-agent/web/search/providers/openai";
+import { getGroundedSearchProvider } from "@linxiraos/zeta/web/search/provider";
+import type { SearchParams } from "@linxiraos/zeta/web/search/providers/base";
+import { searchOpenAIResponses } from "@linxiraos/zeta/web/search/providers/openai";
 import { createInMemoryAuthStorage } from "../../helpers/agent-session-setup";
 
 const API_KEY = "selected-openai-api-key";

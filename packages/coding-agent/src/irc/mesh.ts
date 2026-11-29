@@ -205,7 +205,10 @@ class AgentMesh {
 				}
 			}
 		}
-		this.#emit({ t: "state", state: { sessionFile, status: main?.status ?? "unknown", agents } });
+		this.#emit({
+			t: "state",
+			state: { project: this.#projectDir, sessionFile, status: main?.status ?? "unknown", agents },
+		});
 	}
 
 	#emit(message: MeshUp): void {

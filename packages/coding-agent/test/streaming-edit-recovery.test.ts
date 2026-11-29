@@ -1,8 +1,8 @@
 import { describe, expect, test } from "bun:test";
 import type { Agent, AgentEvent } from "@linxiraos/pi-agent-core";
-import { Settings } from "@linxiraos/pi-coding-agent/config/settings";
-import { StreamingEditGuard } from "@linxiraos/pi-coding-agent/session/stream-guards";
-import type { SessionManager } from "@linxiraos/pi-coding-agent/session/session-manager";
+import { Settings } from "@linxiraos/zeta/config/settings";
+import { StreamingEditGuard } from "@linxiraos/zeta/session/stream-guards";
+import type { SessionManager } from "@linxiraos/zeta/session/session-manager";
 
 interface RecoveryHarnessOptions {
 	settings?: Settings;

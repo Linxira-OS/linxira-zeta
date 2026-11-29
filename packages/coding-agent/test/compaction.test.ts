@@ -18,16 +18,16 @@ import * as ai from "@linxiraos/pi-ai";
 import { encodeTextSignatureV1 } from "@linxiraos/pi-ai/providers/openai-shared";
 import type { AssistantMessage, Model, ProviderPayload, Usage } from "@linxiraos/pi-ai/types";
 import { getBundledModel } from "@linxiraos/pi-catalog/models";
-import { buildSessionContext } from "@linxiraos/pi-coding-agent/session/session-context";
+import { buildSessionContext } from "@linxiraos/zeta/session/session-context";
 import type {
 	CompactionEntry,
 	ModelChangeEntry,
 	SessionEntry,
 	SessionMessageEntry,
 	ThinkingLevelChangeEntry,
-} from "@linxiraos/pi-coding-agent/session/session-entries";
-import { parseSessionEntries } from "@linxiraos/pi-coding-agent/session/session-loader";
-import { migrateSessionEntries } from "@linxiraos/pi-coding-agent/session/session-migrations";
+} from "@linxiraos/zeta/session/session-entries";
+import { parseSessionEntries } from "@linxiraos/zeta/session/session-loader";
+import { migrateSessionEntries } from "@linxiraos/zeta/session/session-migrations";
 import { mockFetch } from "./helpers/fetch-mock";
 import { e2eApiKey } from "./utilities";
 

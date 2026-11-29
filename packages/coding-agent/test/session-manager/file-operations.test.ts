@@ -2,10 +2,10 @@ import { afterEach, beforeEach, describe, expect, it } from "bun:test";
 import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
-import type { FileEntry, SessionHeader } from "@linxiraos/pi-coding-agent/session/session-entries";
-import { findMostRecentSession, resolveResumableSession } from "@linxiraos/pi-coding-agent/session/session-listing";
-import { loadEntriesFromFile } from "@linxiraos/pi-coding-agent/session/session-loader";
-import { SessionManager } from "@linxiraos/pi-coding-agent/session/session-manager";
+import type { FileEntry, SessionHeader } from "@linxiraos/zeta/session/session-entries";
+import { findMostRecentSession, resolveResumableSession } from "@linxiraos/zeta/session/session-listing";
+import { loadEntriesFromFile } from "@linxiraos/zeta/session/session-loader";
+import { SessionManager } from "@linxiraos/zeta/session/session-manager";
 import {
 	getConfigRootDir,
 	getSessionsDir,

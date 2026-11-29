@@ -1,8 +1,8 @@
 import { describe, expect, it } from "bun:test";
 import type { FetchImpl } from "@linxiraos/pi-ai/types";
-import { ModelRegistry } from "@linxiraos/pi-coding-agent/config/model-registry";
+import { ModelRegistry } from "@linxiraos/zeta/config/model-registry";
 import { buildModel } from "@linxiraos/pi-catalog/build";
-import { searchOpenRouterGrounded } from "@linxiraos/pi-coding-agent/web/search/providers/openrouter";
+import { searchOpenRouterGrounded } from "@linxiraos/zeta/web/search/providers/openrouter";
 import { createInMemoryAuthStorage } from "../../helpers/agent-session-setup";
 
 function createFixture() {

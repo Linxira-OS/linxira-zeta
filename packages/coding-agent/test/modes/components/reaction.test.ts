@@ -1,9 +1,9 @@
 import { afterAll, describe, expect, it } from "bun:test";
 import type { AgentMessage } from "@linxiraos/pi-agent-core";
 import type { AssistantMessage } from "@linxiraos/pi-ai";
-import { Settings } from "@linxiraos/pi-coding-agent/config/settings";
-import type { AssistantView, InteractiveModeContext } from "@linxiraos/pi-coding-agent/modes/types";
-import { splitReaction } from "@linxiraos/pi-coding-agent/session/transcript/reaction";
+import { Settings } from "@linxiraos/zeta/config/settings";
+import type { AssistantView, InteractiveModeContext } from "@linxiraos/zeta/modes/types";
+import { splitReaction } from "@linxiraos/zeta/session/transcript/reaction";
 import { jsx } from "@linxiraos/pi-tui/jsx-runtime";
 import { createInteractiveModeContext, renderTranscript } from "../../helpers/interactive-mode-context";
 import { blockText } from "../../helpers/transcript-text";

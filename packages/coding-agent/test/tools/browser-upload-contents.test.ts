@@ -2,20 +2,20 @@ import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import * as fs from "node:fs/promises";
 import * as os from "node:os";
 import * as path from "node:path";
-import { Settings } from "@linxiraos/pi-coding-agent/config/settings";
-import { disposeAllVmContexts } from "@linxiraos/pi-coding-agent/eval/js/context-manager";
-import { createBrowserPrelude } from "@linxiraos/pi-coding-agent/tools/browser";
-import { findFreeCdpPort, gracefulKillTreeOnce, waitForCdp } from "@linxiraos/pi-coding-agent/tools/browser/attach";
-import { prepareElementUpload } from "@linxiraos/pi-coding-agent/tools/browser/interactions";
-import { ensureChromiumExecutable, RENDERER_PRIORITY_ARGS } from "@linxiraos/pi-coding-agent/tools/browser/launch";
-import { releaseAllTabs } from "@linxiraos/pi-coding-agent/tools/browser/tab-supervisor";
+import { Settings } from "@linxiraos/zeta/config/settings";
+import { disposeAllVmContexts } from "@linxiraos/zeta/eval/js/context-manager";
+import { createBrowserPrelude } from "@linxiraos/zeta/tools/browser";
+import { findFreeCdpPort, gracefulKillTreeOnce, waitForCdp } from "@linxiraos/zeta/tools/browser/attach";
+import { prepareElementUpload } from "@linxiraos/zeta/tools/browser/interactions";
+import { ensureChromiumExecutable, RENDERER_PRIORITY_ARGS } from "@linxiraos/zeta/tools/browser/launch";
+import { releaseAllTabs } from "@linxiraos/zeta/tools/browser/tab-supervisor";
 import {
 	openUploadSource,
 	sweepUploadStaging,
 	type UploadRoute,
 	UploadStaging,
-} from "@linxiraos/pi-coding-agent/tools/browser/upload-files";
-import type { ToolSession } from "@linxiraos/pi-coding-agent/tools/index";
+} from "@linxiraos/zeta/tools/browser/upload-files";
+import type { ToolSession } from "@linxiraos/zeta/tools/index";
 import type { ElementHandle, Page } from "puppeteer-core";
 import { rejectionOf } from "../helpers/rejection";
 import { chromiumAvailable } from "./chromium-probe";

@@ -2,8 +2,8 @@ import { afterEach, beforeEach, describe, expect, it } from "bun:test";
 import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
-import type { Personality } from "@linxiraos/pi-coding-agent/session/settings";
-import { buildSystemPrompt } from "@linxiraos/pi-coding-agent/system-prompt";
+import type { Personality } from "@linxiraos/zeta/session/settings";
+import { buildSystemPrompt } from "@linxiraos/zeta/system-prompt";
 import { __resetDirsFromEnvForTests, removeSyncWithRetries, setAgentDir } from "@linxiraos/pi-utils";
 import { restoreEnvValue } from "./helpers/settings-test-state";
 

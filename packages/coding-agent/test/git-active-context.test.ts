@@ -3,13 +3,10 @@ import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
 
-import {
-	resolveActiveRepoContext,
-	resolveActiveRepoContextSync,
-} from "@linxiraos/pi-coding-agent/utils/active-repo-context";
-import type { ActiveRepoContext } from "@linxiraos/pi-coding-agent/modes/view-model/status-line/host";
-import { resetSettingsForTest, Settings } from "@linxiraos/pi-coding-agent/config/settings";
-import { statusLineHost } from "@linxiraos/pi-coding-agent/modes/status-line-host";
+import { resolveActiveRepoContext, resolveActiveRepoContextSync } from "@linxiraos/zeta/utils/active-repo-context";
+import type { ActiveRepoContext } from "@linxiraos/zeta/modes/view-model/status-line/host";
+import { resetSettingsForTest, Settings } from "@linxiraos/zeta/config/settings";
+import { statusLineHost } from "@linxiraos/zeta/modes/status-line-host";
 
 const itWithSymlinkPrivilege = process.platform === "win32" ? it.skip : it;
 

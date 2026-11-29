@@ -14,11 +14,11 @@
  */
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "bun:test";
 import type { AssistantMessage, ImageContent, ToolResultMessage } from "@linxiraos/pi-ai";
-import { resetSettingsForTest, Settings, settings } from "@linxiraos/pi-coding-agent/config/settings";
-import { EventController } from "@linxiraos/pi-coding-agent/modes/controllers/event-controller";
-import type { AssistantView, InteractiveModeContext, PendingTool } from "@linxiraos/pi-coding-agent/modes/types";
-import { UiHelpers } from "@linxiraos/pi-coding-agent/modes/utils/ui-helpers";
-import type { AgentSessionEvent } from "@linxiraos/pi-coding-agent/session/agent-session";
+import { resetSettingsForTest, Settings, settings } from "@linxiraos/zeta/config/settings";
+import { EventController } from "@linxiraos/zeta/modes/controllers/event-controller";
+import type { AssistantView, InteractiveModeContext, PendingTool } from "@linxiraos/zeta/modes/types";
+import { UiHelpers } from "@linxiraos/zeta/modes/utils/ui-helpers";
+import type { AgentSessionEvent } from "@linxiraos/zeta/session/agent-session";
 import { isSettled, nativeSupports } from "@linxiraos/pi-tui";
 import { staticEnvironment } from "@linxiraos/pi-tui/term/paint";
 import { describeTree } from "@linxiraos/pi-tui/testing/corpus";
@@ -34,7 +34,7 @@ import {
 	cfgDisplayShowTokenUsage,
 	cfgTerminalShowImages,
 	cfgTuiMaxInlineImageRows,
-} from "@linxiraos/pi-coding-agent/modes/settings";
+} from "@linxiraos/zeta/modes/settings";
 
 beforeAll(() => {
 	initTheme();

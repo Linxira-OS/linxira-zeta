@@ -4,34 +4,30 @@ import * as os from "node:os";
 import * as path from "node:path";
 import type { AgentMessage, AgentTool, AgentToolContext, AgentToolResult } from "@linxiraos/pi-agent-core";
 import type { Message } from "@linxiraos/pi-ai";
-import { Settings } from "@linxiraos/pi-coding-agent/config/settings";
-import * as bashExecutor from "@linxiraos/pi-coding-agent/exec/bash-executor";
-import { resolveToolCallIntent } from "@linxiraos/pi-coding-agent/job-widgets/intent";
-import type { CustomEntry } from "@linxiraos/pi-coding-agent/session/session-entries";
-import { SessionManager } from "@linxiraos/pi-coding-agent/session/session-manager";
-import { SpotlightClient } from "@linxiraos/pi-coding-agent/spotlight/client";
-import { type CalledToolResult, shapeCalledTool } from "@linxiraos/pi-coding-agent/spotlight/index";
-import { buildCallContext, callSummary } from "@linxiraos/pi-coding-agent/spotlight/context";
-import { RecordingScorer } from "@linxiraos/pi-coding-agent/spotlight/scorer";
-import { readArtifactText } from "@linxiraos/pi-coding-agent/spotlight/sink";
+import { Settings } from "@linxiraos/zeta/config/settings";
+import * as bashExecutor from "@linxiraos/zeta/exec/bash-executor";
+import { resolveToolCallIntent } from "@linxiraos/zeta/job-widgets/intent";
+import type { CustomEntry } from "@linxiraos/zeta/session/session-entries";
+import { SessionManager } from "@linxiraos/zeta/session/session-manager";
+import { SpotlightClient } from "@linxiraos/zeta/spotlight/client";
+import { type CalledToolResult, shapeCalledTool } from "@linxiraos/zeta/spotlight/index";
+import { buildCallContext, callSummary } from "@linxiraos/zeta/spotlight/context";
+import { RecordingScorer } from "@linxiraos/zeta/spotlight/scorer";
+import { readArtifactText } from "@linxiraos/zeta/spotlight/sink";
 import {
 	SpotlightExperiment,
 	type SpotlightExperimentOptions,
 	startSpotlightExperiment,
-} from "@linxiraos/pi-coding-agent/spotlight/session";
-import { countTokens } from "@linxiraos/pi-coding-agent/spotlight/shape/shape";
-import { SPOTLIGHT_ENTRY } from "@linxiraos/pi-coding-agent/spotlight/types";
-import { StencilCredential } from "@linxiraos/pi-coding-agent/stencil/credential";
-import type { ToolSession } from "@linxiraos/pi-coding-agent/tools";
-import { BashTool } from "@linxiraos/pi-coding-agent/tools/bash";
-import { wrapToolWithMetaNotice } from "@linxiraos/pi-coding-agent/tools/output-meta";
-import { ReadTool } from "@linxiraos/pi-coding-agent/tools/read";
-import {
-	reasonShows,
-	type SpotlightReason,
-	spotlightDetails,
-} from "@linxiraos/pi-coding-agent/tools/details/spotlight";
-import { formatOutputNotice } from "@linxiraos/pi-coding-agent/tools/output-meta-format";
+} from "@linxiraos/zeta/spotlight/session";
+import { countTokens } from "@linxiraos/zeta/spotlight/shape/shape";
+import { SPOTLIGHT_ENTRY } from "@linxiraos/zeta/spotlight/types";
+import { StencilCredential } from "@linxiraos/zeta/stencil/credential";
+import type { ToolSession } from "@linxiraos/zeta/tools";
+import { BashTool } from "@linxiraos/zeta/tools/bash";
+import { wrapToolWithMetaNotice } from "@linxiraos/zeta/tools/output-meta";
+import { ReadTool } from "@linxiraos/zeta/tools/read";
+import { reasonShows, type SpotlightReason, spotlightDetails } from "@linxiraos/zeta/tools/details/spotlight";
+import { formatOutputNotice } from "@linxiraos/zeta/tools/output-meta-format";
 import { removeWithRetries } from "@linxiraos/pi-utils";
 import { mockFetch } from "../helpers/fetch-mock";
 

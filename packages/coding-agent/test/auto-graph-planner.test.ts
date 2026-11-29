@@ -6,11 +6,11 @@ import {
 	chosenChart,
 	pickTableChart,
 	readingQuestions,
-} from "@linxiraos/pi-coding-agent/auto-graph/planner";
-import type { ChainJudge, JudgeKind } from "@linxiraos/pi-coding-agent/judgment";
-import { planChart } from "@linxiraos/pi-coding-agent/auto-graph/chart-plan";
-import { analyzeTable } from "@linxiraos/pi-coding-agent/auto-graph/table-data";
-import type { TableChartRequest } from "@linxiraos/pi-coding-agent/session/transcript/table-chart";
+} from "@linxiraos/zeta/auto-graph/planner";
+import type { ChainJudge, JudgeKind } from "@linxiraos/zeta/judgment";
+import { planChart } from "@linxiraos/zeta/auto-graph/chart-plan";
+import { analyzeTable } from "@linxiraos/zeta/auto-graph/table-data";
+import type { TableChartRequest } from "@linxiraos/zeta/session/transcript/table-chart";
 
 /** A smart-mode request for a table given as rows of cells, header first. */
 function request(rows: string[][]): TableChartRequest {

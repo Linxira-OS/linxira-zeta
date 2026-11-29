@@ -4,6 +4,7 @@ import type { Model } from "@linxiraos/pi-ai";
 import { resolveDelegationBias } from "@linxiraos/pi-catalog/compat/delegation";
 import { isRecord, logger, prompt, stringProperty, structuredCloneJSON, untilAborted } from "@linxiraos/pi-utils";
 import { reset as resetCapabilities } from "../capability";
+import { stripXdUrlPrefix } from "../tools/xd-url";
 import type { EffectiveExtensionRoots } from "../capability/types";
 import { shouldInlineToolDescriptors } from "../config/inline-tool-descriptors-mode";
 import type { ModelRegistry } from "../config/model-registry";
@@ -29,6 +30,13 @@ import { deduplicateMCPToolsByName, resolveMCPToolAlias } from "../mcp/tool-brid
 import { resolveMemoryBackend } from "../memory-backend/resolve";
 import { MEMORY_BACKEND_TOOL_NAMES } from "../memory-backend/tool-names";
 import { invalidateToolSchemaMetadata, type SystemPromptSources } from "./context-usage";
+import { type LocalProtocolOptions } from "../internal-urls";
+import { createAnalysisMcpApprovalAdapter } from "../mcp/analysis-precedence-approval";
+import {
+	createAnalysisMcpPrecedenceHook,
+	type AnalysisMcpPrecedenceHook,
+	type AnalysisMcpRefreshInput,
+} from "../mcp/analysis-precedence-hook";
 import type { MemoryBackendStartOptions, MemoryPromptPreparation } from "../memory-backend/types";
 import { getPerCallModelAdvertisement, type PerCallModelAdvertisement } from "../task/model-approval";
 import type { AgentDefinition } from "../task/types";
@@ -61,6 +69,8 @@ import {
 	toolCommandEntries,
 	toolCommandHostAvailable,
 } from "../tools/tool-commands";
+import { isToolDisabledBySettings } from "../tools/tool-policy";
+import { isMountableUnderXdev, listXdevTools, type XdevState } from "../tools/xdev";
 import type { EditModeSetting } from "../edit/settings";
 import { resolveEditMode } from "../utils/edit-mode";
 import {
@@ -93,24 +103,22 @@ import {
 	cfgToolsCommandInline,
 	cfgToolsCommandNotices,
 } from "../tools/settings";
-import type { LocalProtocolOptions } from "../internal-urls";
-import { SPECIAL_TOOL_NAMES, specialToolApplies } from "../tools/special-tools";
 
-/**
- * Registered tools a mode may activate mid-session that `active` leaves out, for {@link Agent.setStandbyTools}:
- * goal mode activates `goal`, and declaring it only then re-writes Anthropic's cached prompt (issue #19826).
- * Applied when the session's agent is created and on every active-tool change.
- */
-export function standbyTools(registry: ReadonlyMap<string, AgentTool>, active: readonly string[]): AgentTool[] {
-	const goal = active.includes("goal") ? undefined : registry.get("goal");
-	return goal ? [goal] : [];
-}
+import { SPECIAL_TOOL_NAMES, specialToolApplies } from "../tools";
 
 /** Capabilities borrowed from the owning AgentSession. */
 export interface SessionToolsHost {
+	mcpStartupMount?: (name: string) => boolean;
 	agent: Agent;
 	sessionManager: SessionManager;
 	settings: Settings;
+	/** Live Profile/settings filter, reevaluated when a queued refresh applies. */
+	mcpToolFilter?: (tool: { name: string; mcpServerName?: string }) => boolean;
+	buildMcpRefreshAnalysis?: (
+		tools: CustomTool[],
+		names: readonly string[],
+		cwd: string,
+	) => Promise<AnalysisMcpRefreshInput>;
 	/** Session-local extension roots (explicit + mode + configured) for post-startup reloads. */
 	effectiveExtensionRoots(): EffectiveExtensionRoots;
 	modelRegistry: ModelRegistry;
@@ -118,8 +126,6 @@ export interface SessionToolsHost {
 	clientBridge(): ClientBridge | undefined;
 	agentKind(): "main" | "sub";
 	isDisposed(): boolean;
-	/** Whether `toolName` belongs to an MCP server still in its startup connect (its mount is no mid-session change). */
-	mcpStartupMount(toolName: string): boolean;
 	isStreaming(): boolean;
 	/**
 	 * Aborts once per user steering-message arrival; the ACP permission gate
@@ -177,12 +183,15 @@ export interface SettingsGatedToolDelta {
 	readonly removed: readonly string[];
 	/** Tool command state after following `tools.commands`; undefined while mounting is off. */
 	readonly toolCommands: ToolCommandState | undefined;
+	/** `xd://` state after following `tools.xdev`; Zeta's device-only transport alongside tool commands. */
+	readonly xdev?: XdevState | undefined;
 }
 
 /**
- * Renders the base prompt for an active tool set. `toolCommands` is the tool command state
- * to render: the live state, or a frozen prefix's committed roster when a
- * rebuild re-renders it. Supplied by `sdk.ts`; called on every prompt rebuild.
+ * Renders the base prompt for an active tool set. `toolCommands` is the tool
+ * command state to render: the live state, or a frozen prefix's committed
+ * roster when a rebuild re-renders it. Supplied by `sdk.ts`; called on every
+ * prompt rebuild.
  */
 export type SystemPromptRebuilder = (
 	toolNames: string[],
@@ -191,9 +200,13 @@ export type SystemPromptRebuilder = (
 ) => Promise<BuildSystemPromptResult>;
 
 interface SessionToolsOptions {
+	/** Zeta lead-mode tool factory. */
+	createLeadTools?: () => AgentTool[];
 	autoApprove?: boolean;
 	toolRegistry?: Map<string, AgentTool>;
 	createVibeTools?: () => AgentTool[];
+	/** Team-mode worker and coordination tool factory. */
+	createTeamTools?: () => AgentTool[];
 	/** Creates the private `think` scratchpad tool for runtime setting changes. */
 	createThinkTool?: () => Promise<AgentTool | null>;
 	builtInToolNames?: Iterable<string>;
@@ -205,6 +218,10 @@ interface SessionToolsOptions {
 	presentationPinnedToolNames?: ReadonlySet<string>;
 	/** MCP tool names whose current registry entries came from the manager snapshot. */
 	mcpManagerToolNames?: Iterable<string>;
+	ensureWriteRegistered?: () => Promise<boolean>;
+	isDeviceOnlyWrite?: () => boolean;
+	setDeviceOnlyWrite?: (enabled: boolean) => void;
+	setPendingFullWriteDescription?: (enabled: boolean) => void;
 	/** Registers the hidden `goal` tool when goal mode is enabled at runtime. */
 	ensureGoalRegistered?: () => Promise<boolean>;
 	/**
@@ -214,14 +231,11 @@ interface SessionToolsOptions {
 	reconcileSettingsGatedTools?: (isBuiltIn: (name: string) => boolean) => Promise<SettingsGatedToolDelta>;
 	rebuildSystemPrompt?: SystemPromptRebuilder;
 	getMcpServerInstructions?: () => Map<string, string> | undefined;
-	/**
-	 * Whether enabled MCP tools present as eval namespaces (`mcp.evalNamespaces`)
-	 * while `eval` is top-level; read at every apply.
-	 */
-	bindsMcpToEval?: () => boolean;
-	/** Eval-bound names of the construction slate ({@link SessionTools.getEvalBoundToolNames}). */
-	evalBoundToolNames?: Iterable<string>;
+	xdev?: XdevState;
+	/** Tool command state while the active `bash` tool runs the commands. */
 	toolCommands?: ToolCommandState;
+	/** MCP tools presented as eval namespace methods (`mcp.evalNamespaces`). */
+	evalBoundToolNames?: readonly string[];
 	setActiveToolNames?: (names: Iterable<string>) => void;
 	baseSystemPrompt: string[];
 	systemPromptSources?: SystemPromptSources;
@@ -338,15 +352,19 @@ function samePromptBlocks(left: readonly string[], right: readonly string[]): bo
 }
 
 /** The digest a branch entry records, `undefined` for a malformed record, or `null` when it is not a record. */
+/**
+ * Registered tools a mode may activate mid-session that `active` leaves out, for
+ * `Agent.setStandbyTools`: goal mode activates `goal`, and declaring it only then re-writes
+ * Anthropic's cached prompt.
+ */
+export function standbyTools(registry: ReadonlyMap<string, AgentTool>, active: readonly string[]): AgentTool[] {
+	const goal = active.includes("goal") ? undefined : registry.get("goal");
+	return goal ? [goal] : [];
+}
+
 export function promptDigestOfEntry(entry: SessionEntry): string | undefined | null {
 	if (entry.type !== "custom" || entry.customType !== SYSTEM_PROMPT_DIGEST_CUSTOM_TYPE) return null;
 	return typeof entry.data === "string" ? entry.data : undefined;
-}
-
-/** Tool names added/removed by one hidden {@link TOOL_ROSTER_NOTICE_MESSAGE_TYPE} message. */
-interface ToolRosterNoticeDetails {
-	added: string[];
-	removed: string[];
 }
 
 /**
@@ -356,6 +374,11 @@ interface ToolRosterNoticeDetails {
  * (and re-splice a redundant developer message that busts the provider
  * prompt-cache prefix).
  */
+interface ToolRosterNoticeDetails {
+	added: string[];
+	removed: string[];
+}
+
 interface ToolCommandMountNoticeDetails {
 	added: string[];
 	removed: string[];
@@ -440,7 +463,11 @@ export class SessionTools {
 	readonly #host: SessionToolsHost;
 	#autoApprove: boolean;
 	#toolRegistry: Map<string, AgentTool>;
+	#createLeadTools: (() => AgentTool[]) | undefined;
+	#installedLeadToolNames = new Set<string>();
 	#createVibeTools: (() => AgentTool[]) | undefined;
+	#createTeamTools: (() => AgentTool[]) | undefined;
+	#installedTeamToolNames = new Set<string>();
 	#createThinkTool: SessionToolsOptions["createThinkTool"];
 	#installedVibeToolNames = new Set<string>();
 	/** An MCP refresh landed while vibe narrowed the active set; vibe exit activates its manager tools. */
@@ -450,7 +477,19 @@ export class SessionTools {
 	#rpcHostToolNames = new Set<string>();
 	#mcpManagerToolNames = new Set<string>();
 	#extensionMcpTools = new Map<string, AgentTool>();
+	#analysisMcpShadowReasons: Readonly<Record<string, string>> = {};
+	#analysisSuppressedNativeTools = new Set<string>();
+	#analysisSelectedNativeTools = new Set<string>();
+	#xdev: XdevState | undefined;
 	#toolCommands: ToolCommandState | undefined;
+	#evalBoundNames = new Set<string>();
+	/** Eval prelude names called in this session; drives first-call guides and prompt hints. */
+	readonly #evalPreludesCalled = new Set<string>();
+	/** Transcript positions where a whole first-call guide already sits, verified by identity. */
+	readonly #evalPreludeGuideHits = new Map<
+		string,
+		{ index: number; message: CustomMessage; content: string; guide: string }
+	>();
 	#pendingToolRosterDelta: { added: Set<string>; removed: Set<string> } | undefined;
 	#pendingToolRosterDeltaAfterBase: { added: Set<string>; removed: Set<string> } | undefined;
 	#pendingToolCommandMountDelta: { added: Set<string>; removed: Set<string> } | undefined;
@@ -510,11 +549,6 @@ export class SessionTools {
 	#promptRosterHeld = false;
 	/** Full enabled set, including tools demoted from the model-visible surface. */
 	#enabledToolNames = new Set<string>();
-	/** Enabled MCP tools presented only as eval namespace methods: neither top-level nor a tool command. */
-	#evalBoundNames = new Set<string>();
-	/** Enabled mountable tools presented top-level only because `bash`, the command transport, is not enabled. */
-	#transportDemotedNames = new Set<string>();
-	#bindsMcpToEval: SessionToolsOptions["bindsMcpToEval"];
 	/**
 	 * Tool command names the current base system prompt renders in its catalog
 	 * (the last rebuild's {@link BuildSystemPromptResult.toolCommandCatalogNames}). Consulted
@@ -564,6 +598,15 @@ export class SessionTools {
 		localProtocolOptions: this.#host.localProtocolOptions(),
 	});
 	#setActiveToolNames: SessionToolsOptions["setActiveToolNames"];
+	#ensureWriteRegistered: SessionToolsOptions["ensureWriteRegistered"];
+	#isDeviceOnlyWrite: SessionToolsOptions["isDeviceOnlyWrite"];
+	#setDeviceOnlyWrite: SessionToolsOptions["setDeviceOnlyWrite"];
+	#setPendingFullWriteDescription: SessionToolsOptions["setPendingFullWriteDescription"];
+	/**
+	 * The session originated with an xd:// transport grant. Unlike the live
+	 * device-only flag, this survives temporary full-write upgrades.
+	 */
+	readonly #deviceOnlyWriteTransportAvailable: boolean;
 	#ensureGoalRegistered: SessionToolsOptions["ensureGoalRegistered"];
 	#reconcileSettingsGatedTools: SessionToolsOptions["reconcileSettingsGatedTools"];
 	#skills: Skill[];
@@ -591,7 +634,9 @@ export class SessionTools {
 		this.#host = host;
 		this.#autoApprove = options.autoApprove === true;
 		this.#toolRegistry = options.toolRegistry ?? new Map();
+		this.#createLeadTools = options.createLeadTools;
 		this.#createVibeTools = options.createVibeTools;
+		this.#createTeamTools = options.createTeamTools;
 		this.#createThinkTool = options.createThinkTool;
 		this.#builtInToolNames = new Set(options.builtInToolNames ?? []);
 		this.#hasNativeTool = options.hasNativeTool;
@@ -607,16 +652,26 @@ export class SessionTools {
 			}
 		}
 		this.#presentationPinnedToolNames = options.presentationPinnedToolNames;
+		this.#ensureWriteRegistered = options.ensureWriteRegistered;
+		this.#isDeviceOnlyWrite = options.isDeviceOnlyWrite;
+		this.#deviceOnlyWriteTransportAvailable = this.#isDeviceOnlyWrite?.() === true;
+		this.#setDeviceOnlyWrite = options.setDeviceOnlyWrite;
+		this.#setPendingFullWriteDescription = options.setPendingFullWriteDescription;
 		this.#ensureGoalRegistered = options.ensureGoalRegistered;
 		this.#reconcileSettingsGatedTools = options.reconcileSettingsGatedTools;
 		this.#rebuildSystemPrompt = options.rebuildSystemPrompt;
 		this.#getMcpServerInstructions = options.getMcpServerInstructions;
-		this.#bindsMcpToEval = options.bindsMcpToEval;
 		this.#toolCommands = options.toolCommands;
 		if (this.#toolCommands && this.#toolCommands.tools !== this.#toolRegistry) {
 			throw new Error("tool command state must reference the canonical session tool map");
 		}
 		if (this.#toolCommands) this.#toolCommands.decorateExecution = tool => this.#wrapToolForAcpPermission(tool);
+		for (const name of options.evalBoundToolNames ?? []) this.#evalBoundNames.add(name);
+		this.#xdev = options.xdev;
+		if (this.#xdev && this.#xdev.tools !== this.#toolRegistry) {
+			throw new Error("xd:// state must reference the canonical session tool map");
+		}
+		if (this.#xdev) this.#xdev.decorateExecution = tool => this.#wrapToolForAcpPermission(tool);
 		this.#setActiveToolNames = options.setActiveToolNames;
 		this.#baseSystemPrompt = options.baseSystemPrompt;
 		this.#systemPromptSources = options.systemPromptSources;
@@ -631,18 +686,16 @@ export class SessionTools {
 		this.#skillWarnings = options.skillWarnings ?? [];
 		this.#skillsSettings = options.skillsSettings;
 		this.#skillsReloadable = options.skillsReloadable ?? true;
-		// Seed from the construction slate (top-level tools plus tool command mounts).
+		// Seed from the construction slate (top-level tools plus xd:// mounts).
 		// Left empty, getEnabledToolNames() falls back to live agent.state.tools,
 		// so an early reconcile (think after the startup model resolution)
 		// landing while the live set is transiently narrow
 		// commits that narrow set as the sticky slate — the session keeps almost
 		// no tools and the prompt rebuild without `read` empties the skill list.
 		for (const tool of host.agent.state.tools) this.#enabledToolNames.add(tool.name);
+		for (const name of this.#xdev?.mountedNames ?? []) this.#enabledToolNames.add(name);
 		for (const name of this.#toolCommands?.mountedNames ?? []) this.#enabledToolNames.add(name);
-		for (const name of options.evalBoundToolNames ?? []) {
-			this.#evalBoundNames.add(name);
-			this.#enabledToolNames.add(name);
-		}
+		for (const name of this.#evalBoundNames) this.#enabledToolNames.add(name);
 		this.#promptSurface = this.#derivePromptSurface();
 		this.#basePromptRoutedToolCommandNames = this.#routedSummaryToolCommandNames();
 		this.#promptModelKey = this.#currentPromptModelKey();
@@ -870,8 +923,7 @@ export class SessionTools {
 			findHintVisible: this.getEnabledToolNames().includes("find"),
 			evalPreludes: this.#host.evalPreludes(),
 			sessionAgents: this.#host.sessionAgents(),
-			// Eval-bound tools stay callable by name; their namespaces advertise them.
-			evalToolNames: this.getEvalBridgeToolNames().filter(name => !this.#evalBoundNames.has(name)),
+			evalToolNames: this.getEvalBridgeToolNames(),
 			perCallModelAdvertisement: getPerCallModelAdvertisement(
 				this.#host.settings,
 				this.#host.model(),
@@ -879,6 +931,81 @@ export class SessionTools {
 			),
 		};
 	}
+	/** Record that an eval prelude was called; its first-call guide follows the current tool batch. */
+	noteEvalPreludeCall(name: string): void {
+		this.#evalPreludesCalled.add(name);
+	}
+
+	/** Drop recorded eval prelude calls (session reset/compaction boundaries). */
+	clearEvalPreludeCalls(): void {
+		this.#evalPreludesCalled.clear();
+		this.#evalPreludeGuideHits.clear();
+	}
+
+	/**
+	 * Builds the hidden message carrying the first-call guide of each prelude
+	 * this conversation has called, unless a guide message still in context
+	 * holds that guide whole. Like {@link takeEvalPreludeNotice}, what was sent
+	 * is read from the transcript's own typed messages, never from tool output
+	 * or a delivery flag: a message the loop discarded, or a compaction, rewind
+	 * or shake that dropped or shortened a guide, sends it again at the next
+	 * delivery point, and a resumed session does not repeat it.
+	 */
+	takeEvalPreludeGuide(): CustomMessage<EvalPreludeGuideDetails> | undefined {
+		const called = this.#evalPreludesCalled;
+		if (called.size === 0 || !this.getActiveToolNames().includes("read")) return undefined;
+		const messages = this.#host.agent.state.messages;
+		const definitions = this.#host.evalPreludes();
+		const guides: Array<{ name: string; guide: string }> = [];
+		for (const definition of definitions) {
+			const guide = called.has(definition.name) ? definition.firstCallDocumentation?.trim() : undefined;
+			if (!guide) continue;
+			const hit = this.#evalPreludeGuideHits.get(definition.name);
+			if (
+				hit &&
+				messages[hit.index] === hit.message &&
+				hit.message.customType === EVAL_PRELUDE_GUIDE_MESSAGE_TYPE &&
+				hit.message.content === hit.content &&
+				hit.guide === guide
+			) {
+				continue;
+			}
+			let found = false;
+			for (let index = messages.length - 1; index >= 0; index--) {
+				const message = messages[index];
+				if (message.role !== "custom" || message.customType !== EVAL_PRELUDE_GUIDE_MESSAGE_TYPE) continue;
+				const details = message.details;
+				if (!isRecord(details) || !Array.isArray(details.names) || !details.names.includes(definition.name))
+					continue;
+				const expected = details.names.flatMap(name => {
+					const prelude = definitions.find(candidate => candidate.name === name);
+					const text = prelude?.firstCallDocumentation?.trim();
+					return prelude && text ? [{ name: prelude.name, guide: text }] : [];
+				});
+				if (expected.length !== details.names.length) continue;
+				const content = prompt.render(evalPreludeGuidePrompt, { guides: expected });
+				if (message.content !== content) continue;
+				this.#evalPreludeGuideHits.set(definition.name, { index, message, content, guide });
+				found = true;
+				break;
+			}
+			if (!found) {
+				this.#evalPreludeGuideHits.delete(definition.name);
+				guides.push({ name: definition.name, guide });
+			}
+		}
+		if (guides.length === 0) return undefined;
+		return {
+			role: "custom",
+			customType: EVAL_PRELUDE_GUIDE_MESSAGE_TYPE,
+			content: prompt.render(evalPreludeGuidePrompt, { guides }),
+			details: { names: guides.map(guide => guide.name) },
+			attribution: "agent",
+			display: false,
+			timestamp: Date.now(),
+		};
+	}
+
 	/** Drops cached per-session ACP `allow_always`/`reject_always` decisions. */
 	clearAcpPermissionDecisions(): void {
 		this.#acpPermissionDecisions.clear();
@@ -902,14 +1029,15 @@ export class SessionTools {
 	getActiveToolNames(): string[] {
 		return this.#host.agent.state.tools.map(t => t.name);
 	}
-	/** Enabled top-level and tool command names. */
+	/** Enabled top-level and `xd://` tool names. */
 	getEnabledToolNames(): string[] {
-		// Union live mounts so commands mounted out-of-band (plugins writing
-		// to toolCommands state directly) survive the next apply.
-		const mountedNames = this.#toolCommands?.mountedNames;
+		// Union live xd:// mounts so devices mounted out-of-band (plugins writing
+		// to xdev state directly) survive the next apply.
+		const mountedNames = this.#xdev?.mountedNames;
+		const commandNames = this.#toolCommands?.mountedNames;
 		const base = this.#enabledToolNames.size > 0 ? [...this.#enabledToolNames] : this.getActiveToolNames();
-		if (!mountedNames || mountedNames.size === 0) return base;
-		return [...new Set([...base, ...mountedNames])];
+		if ((!mountedNames || mountedNames.size === 0) && (!commandNames || commandNames.size === 0)) return base;
+		return [...new Set([...base, ...(mountedNames ?? []), ...(commandNames ?? [])])];
 	}
 
 	/** Tool command state while the active `bash` tool runs the commands; undefined while tools present top-level. */
@@ -925,6 +1053,16 @@ export class SessionTools {
 		return [...(this.#toolCommands?.mountedNames ?? [])];
 	}
 
+	/** Mounted command entries for `/tools` and session-view presentation. */
+	getToolCommandEntries(): Array<{ name: string; summary: string; dynamic: boolean }> {
+		return this.#toolCommands ? toolCommandEntries(this.#toolCommands) : [];
+	}
+
+	/** Names currently presented as `xd://` devices. */
+	getMountedXdevToolNames(): string[] {
+		return [...(this.#xdev?.mountedNames ?? [])];
+	}
+
 	/** Enabled MCP tools presented as eval namespace methods (`mcp.evalNamespaces`); the SDK builds their preludes. */
 	getEvalBoundToolNames(): string[] {
 		return [...this.#evalBoundNames];
@@ -936,7 +1074,7 @@ export class SessionTools {
 	}
 
 	/**
-	 * Looks up a registered tool by its canonical name.
+	 * Looks up a registered tool by its canonical name or `xd://` alias.
 	 *
 	 * An unmatched `mcp__` name is retried under its canonical registry keys: the
 	 * identity prompt primes the Claude Code spelling `mcp__<server>__<tool>`
@@ -948,25 +1086,27 @@ export class SessionTools {
 	 * shortcut could render or return the wrong tool.
 	 */
 	getToolByName(name: string): AgentTool | undefined {
-		const direct = this.#toolRegistry.get(name);
+		const bareName = stripXdUrlPrefix(name);
+		const direct = this.#toolRegistry.get(name) ?? this.#toolRegistry.get(bareName);
 		if (direct) return direct;
-		return resolveMCPToolAlias(name, candidate => this.#toolRegistry.get(candidate));
+		return resolveMCPToolAlias(bareName, candidate => this.#toolRegistry.get(candidate));
 	}
 
 	/**
 	 * Looks up an enabled tool through the same ACP permission gate as direct calls.
 	 *
-	 * Accepts the spellings direct dispatch accepts: the canonical name and the
+	 * Accepts the spellings direct dispatch accepts: an `xd://` prefix and the
 	 * Claude Code `mcp__<server>__<tool>` alias. The alias resolves in one
 	 * {@link resolveMCPToolAlias} pass over every enabled tool (top-level plus
-	 * tool commands), so an alias two enabled tools answer resolves to nothing.
+	 * mounted devices), so an alias two enabled tools answer resolves to nothing.
 	 */
 	getToolForEvalBridge(name: string): AgentTool | undefined {
+		const bareName = stripXdUrlPrefix(name);
 		const enabled = new Set(this.getEnabledToolNames());
-		const named = resolveToolWireName(this.#toolRegistry, name);
+		const named = resolveToolWireName(this.#toolRegistry, bareName);
 		// A registered name never falls through to an alias guess, even when disabled.
 		if (named) return enabled.has(named.name) ? this.#wrapToolForAcpPermission(named) : undefined;
-		const alias = resolveMCPToolAlias(name, candidate =>
+		const alias = resolveMCPToolAlias(bareName, candidate =>
 			enabled.has(candidate) ? this.#toolRegistry.get(candidate) : undefined,
 		);
 		return alias && this.#wrapToolForAcpPermission(alias);
@@ -1089,7 +1229,7 @@ export class SessionTools {
 				origin: "top-level",
 			};
 			const info: ToolInfo = { name, description: tool.description, parameters: tool.parameters, sourceInfo };
-			// MCP-backed tools (MCPTool and its adapters) carry the
+			// MCP-backed tools (MCPTool, DeferredMCPTool and their adapters) carry the
 			// server, original name and read-only annotation; expose them so
 			// extensions can act on the hint the runtime already keeps.
 			const mcp = tool as { mcpServerName?: unknown; mcpToolName?: unknown; mcpReadOnlyHint?: unknown };
@@ -1129,6 +1269,49 @@ export class SessionTools {
 
 			await this.#applyActiveToolsByName([...new Set([...baseToolNames, ...vibeToolNames])]);
 		});
+	}
+
+	/** Installs and activates the ephemeral Team tool set. */
+	activateTeamTools(baseToolNames: string[]): Promise<void> {
+		return this.runToolRegistryMutation(async () => {
+			const createTeamTools = this.#createTeamTools;
+			if (!createTeamTools) throw new Error("Team tools are unavailable in this session.");
+			const tools = createTeamTools();
+			const names = tools.map(tool => tool.name);
+			if (new Set(names).size !== names.length) throw new Error("Team tool names must be unique.");
+			for (const tool of tools) {
+				if (this.#toolRegistry.has(tool.name)) continue;
+				this.#toolRegistry.set(tool.name, this.#wrapRuntimeTool(tool));
+				this.#builtInToolNames.add(tool.name);
+				this.#installedTeamToolNames.add(tool.name);
+			}
+			await this.#applyActiveToolsByName([...new Set([...baseToolNames, ...names])]);
+		});
+	}
+
+	/** Uninstalls Team-only tools and restores the supplied active tool set. */
+	deactivateTeamTools(nextToolNames: string[]): Promise<void> {
+		return this.runToolRegistryMutation(async () => {
+			this.#uninstallTeamTools();
+			await this.#applyActiveToolsByName(nextToolNames);
+		});
+	}
+
+	/** Removes Team tools without applying a source-session toolset snapshot. */
+	removeTeamToolsPreservingActive(): Promise<void> {
+		return this.runToolRegistryMutation(async () => {
+			const removed = new Set(this.#installedTeamToolNames);
+			this.#uninstallTeamTools();
+			await this.#applyActiveToolsByName(this.getEnabledToolNames().filter(name => !removed.has(name)));
+		});
+	}
+
+	#uninstallTeamTools(): void {
+		for (const name of this.#installedTeamToolNames) {
+			this.#toolRegistry.delete(name);
+			this.#builtInToolNames.delete(name);
+		}
+		this.#installedTeamToolNames.clear();
 	}
 
 	/** Uninstalls vibe tools and activates the replacement set. */
@@ -1235,7 +1418,7 @@ export class SessionTools {
 
 	/** Enabled MCP tools in their current presentation partition. */
 	getSelectedMCPToolNames(): string[] {
-		// Every connected MCP tool is enabled; presentation (top-level vs tool command) is
+		// Every connected MCP tool is enabled; presentation (top-level vs xd://) is
 		// decided by loadMode. Return the enabled MCP tools in the current set.
 		return this.getEnabledToolNames().filter(name => isMCPToolName(name) && this.#toolRegistry.has(name));
 	}
@@ -1494,7 +1677,7 @@ export class SessionTools {
 		);
 	}
 
-	/** Applies an enabled tool set and reconciles its tool command partition. */
+	/** Applies an enabled tool set and reconciles its `xd://` partition. */
 	applyActiveToolsByName(toolNames: string[], forcePromptRefresh = false, signal?: AbortSignal): Promise<void> {
 		return this.runToolRegistryMutation(
 			() => this.#applyActiveToolsByName(toolNames, forcePromptRefresh, signal),
@@ -1504,9 +1687,25 @@ export class SessionTools {
 
 	async #applyActiveToolsByName(toolNames: string[], forcePromptRefresh = false, signal?: AbortSignal): Promise<void> {
 		signal?.throwIfAborted();
-		// Special tools are never selected: their presentation follows the command
-		// transport and whether each has something to act on.
-		toolNames = normalizeToolNames(toolNames).filter(name => !SPECIAL_TOOL_NAMES.has(name));
+		toolNames = normalizeToolNames(toolNames).filter(name => !this.#analysisSuppressedNativeTools.has(name));
+		let builtInWriteAvailable = this.#builtInToolNames.has("write");
+		const fullWriteSelected =
+			toolNames.includes("write") &&
+			(this.#presentationPinnedToolNames?.has("write") === true ||
+				this.#runtimeSelectedToolNames?.has("write") === true);
+		if (fullWriteSelected) {
+			const writeRegistration = this.#ensureWriteRegistered?.();
+			if (writeRegistration) {
+				builtInWriteAvailable = (await untilAborted(signal, writeRegistration)) === true;
+				if (builtInWriteAvailable) this.#builtInToolNames.add("write");
+			}
+		}
+		const upgradeDeviceOnlyWrite =
+			fullWriteSelected &&
+			builtInWriteAvailable &&
+			this.#isDeviceOnlyWrite?.() === true &&
+			this.#setDeviceOnlyWrite !== undefined &&
+			this.#setPendingFullWriteDescription !== undefined;
 		// Goal mode may have been enabled after session creation, leaving the
 		// registry without `goal`. Register it before resolving the selection so
 		// `#enterGoalMode`'s `[...tools, "goal"]` request is honored instead of
@@ -1519,6 +1718,10 @@ export class SessionTools {
 			const tool = this.#toolRegistry.get(name);
 			return tool ? [{ name, tool }] : [];
 		});
+		const xdevReadAvailable = this.#builtInToolNames.has("read") && selectedTools.some(({ name }) => name === "read");
+		const xdevWriteAvailable =
+			builtInWriteAvailable &&
+			(selectedTools.some(({ name }) => name === "write") || this.#deviceOnlyWriteTransportAvailable);
 		// Tool commands run inside the `bash` tool: mounting engages only while it
 		// is enabled and a tool that can run them is still there; every mountable
 		// tool presents top-level otherwise.
@@ -1528,48 +1731,94 @@ export class SessionTools {
 			selectedTools.some(({ name }) => name === "bash");
 		const isPresentationPinned = (name: string): boolean =>
 			this.#presentationPinnedToolNames?.has(name) === true || this.#runtimeSelectedToolNames?.has(name) === true;
-		// The setting, not a pin, decides MCP presentation: eval namespaces replace
-		// both surfaces whenever `eval` (essential, so never mounted) is selected.
-		const evalBound = new Set(
-			this.#bindsMcpToEval?.() === true && selectedTools.some(({ name }) => name === "eval")
-				? selectedTools.filter(({ tool }) => isEvalNamespaceTool(tool)).map(({ name }) => name)
+		// Discoverable tools mount as bash commands while the transport is live;
+		// every mountable tool presents top-level otherwise. Without this pass a
+		// tool discovered after startup (MCP list_changed) could never reach the
+		// command surface, only the top-level one.
+		const commandMountNames = new Set(
+			commandTransportActive
+				? selectedTools
+						.filter(
+							({ name, tool }) =>
+								this.#toolCommands !== undefined &&
+								!isPresentationPinned(name) &&
+								// MCP names are namespaced (`mcp__…`), so they can never be a
+								// shell reserved word; skip the native lookup for them.
+								(isMCPToolName(name) ? tool.loadMode === "discoverable" : isMountableAsToolCommand(tool)),
+						)
+						.map(({ name }) => name)
 				: [],
 		);
-		const mountEligible = selectedTools.filter(
+		const xdevMountCandidates = selectedTools.filter(
 			({ name, tool }) =>
-				this.#toolCommands !== undefined &&
-				!evalBound.has(name) &&
+				this.#xdev !== undefined &&
+				xdevReadAvailable &&
+				xdevWriteAvailable &&
+				!commandMountNames.has(name) &&
 				!isPresentationPinned(name) &&
-				isMountableAsToolCommand(tool),
+				isMountableUnderXdev(tool),
 		);
-		const mountNames = new Set(commandTransportActive ? mountEligible.map(({ name }) => name) : []);
-		const transportDemotedNames = new Set(commandTransportActive ? [] : mountEligible.map(({ name }) => name));
+		const xdevMountNames = new Set(xdevMountCandidates.map(({ name }) => name));
+		const mountNames = new Set([...commandMountNames, ...xdevMountNames]);
 		const tools: AgentTool[] = [];
 		const validToolNames: string[] = [];
 		for (const { name, tool } of selectedTools) {
-			if (mountNames.has(name) || evalBound.has(name)) continue;
+			if (mountNames.has(name)) continue;
 			tools.push(this.#wrapToolForAcpPermission(tool));
 			validToolNames.push(name);
 		}
-		if (!commandTransportActive) {
-			const planModeEnabled = this.#host.planModeEnabled();
-			for (const name of SPECIAL_TOOL_NAMES) {
-				const special = this.#toolRegistry.get(name);
-				if (!special || !specialToolApplies(name, { tools, planModeEnabled })) continue;
-				tools.push(this.#wrapToolForAcpPermission(special));
-				validToolNames.push(name);
+
+		const pinnedWrite = isPresentationPinned("write");
+		const activeDeferrableTool = tools.some(tool => tool.deferrable === true);
+		// `write` is the xdev transport, not a requirement of bash tool commands:
+		// a discoverable MCP tool mounted under `bash` must not leak a top-level
+		// write into a restored pre-plan selection.
+		const transportNeeded = xdevMountNames.size > 0 || activeDeferrableTool || this.#host.planModeEnabled();
+		if (transportNeeded && !builtInWriteAvailable) {
+			const writeRegistration = this.#ensureWriteRegistered?.();
+			builtInWriteAvailable = writeRegistration ? (await untilAborted(signal, writeRegistration)) === true : false;
+			if (builtInWriteAvailable) this.#builtInToolNames.add("write");
+		}
+		if (transportNeeded && builtInWriteAvailable) {
+			const write = this.#toolRegistry.get("write");
+			if (write && !validToolNames.includes("write")) {
+				tools.push(this.#wrapToolForAcpPermission(write));
+				validToolNames.push("write");
 			}
+		} else if (
+			!pinnedWrite &&
+			(this.#presentationPinnedToolNames !== undefined || this.#runtimeSelectedToolNames !== undefined)
+		) {
+			const writeNameIndex = validToolNames.indexOf("write");
+			if (writeNameIndex >= 0 && this.#builtInToolNames.has("write")) validToolNames.splice(writeNameIndex, 1);
+			const writeToolIndex = tools.findIndex(tool => tool.name === "write" && this.#builtInToolNames.has("write"));
+			if (writeToolIndex >= 0) tools.splice(writeToolIndex, 1);
 		}
 
-		const previousMounted = new Set(this.#toolCommands?.mountedNames ?? []);
+		const restrictDeviceOnlyWrite =
+			validToolNames.includes("write") &&
+			!fullWriteSelected &&
+			(this.#presentationPinnedToolNames !== undefined || this.#runtimeSelectedToolNames !== undefined) &&
+			builtInWriteAvailable &&
+			this.#isDeviceOnlyWrite?.() !== true &&
+			this.#setDeviceOnlyWrite !== undefined;
+		const restoreDormantDeviceOnlyWrite =
+			!validToolNames.includes("write") &&
+			this.#deviceOnlyWriteTransportAvailable &&
+			this.#isDeviceOnlyWrite?.() !== true &&
+			this.#setDeviceOnlyWrite !== undefined;
+		const deactivateDeviceOnlyWrite =
+			!validToolNames.includes("write") &&
+			!this.#deviceOnlyWriteTransportAvailable &&
+			this.#isDeviceOnlyWrite?.() === true &&
+			this.#setDeviceOnlyWrite !== undefined;
+		const previousMounted = new Set(this.#xdev?.mountedNames ?? []);
+		const previousCommandMounted = new Set(this.#toolCommands?.mountedNames ?? []);
 		const previousActiveToolNames = this.getActiveToolNames();
 		const previousEnabledToolNames = this.#enabledToolNames;
-		const previousEvalBoundNames = this.#evalBoundNames;
-		const previousTransportDemotedNames = this.#transportDemotedNames;
-		this.#enabledToolNames = new Set([...validToolNames, ...mountNames, ...evalBound]);
-		this.#evalBoundNames = evalBound;
-		this.#transportDemotedNames = transportDemotedNames;
-		this.#setMountedNames(mountNames);
+		this.#enabledToolNames = new Set([...validToolNames, ...mountNames]);
+		this.#setMountedNames(xdevMountNames);
+		this.#setCommandMountedNames(commandMountNames);
 		this.#setActiveToolNames?.(validToolNames);
 
 		let rebuiltSystemPrompt: string[] | undefined;
@@ -1581,6 +1830,8 @@ export class SessionTools {
 		let rebuiltToolCommandCatalogNames: readonly string[] | undefined;
 		let candidateSurface: PromptSurface | undefined;
 		try {
+			if (restrictDeviceOnlyWrite) this.#setDeviceOnlyWrite?.(true);
+			if (upgradeDeviceOnlyWrite) this.#setPendingFullWriteDescription?.(true);
 			if (this.#rebuildSystemPrompt) {
 				// Local alias: closures below cannot observe the field narrowing.
 				const rebuildSystemPrompt = this.#rebuildSystemPrompt;
@@ -1633,76 +1884,93 @@ export class SessionTools {
 			}
 			signal?.throwIfAborted();
 		} catch (error) {
+			if (restrictDeviceOnlyWrite) this.#setDeviceOnlyWrite?.(false);
+			if (upgradeDeviceOnlyWrite) this.#setPendingFullWriteDescription?.(false);
 			this.#setMountedNames(previousMounted);
+			this.#setCommandMountedNames(previousCommandMounted);
 			this.#setActiveToolNames?.(previousActiveToolNames);
 			this.#enabledToolNames = previousEnabledToolNames;
-			this.#evalBoundNames = previousEvalBoundNames;
-			this.#transportDemotedNames = previousTransportDemotedNames;
 			throw error;
 		}
 
 		if (this.#host.isDisposed()) {
+			if (restrictDeviceOnlyWrite) this.#setDeviceOnlyWrite?.(false);
+			if (upgradeDeviceOnlyWrite) this.#setPendingFullWriteDescription?.(false);
 			this.#setMountedNames(previousMounted);
+			this.#setCommandMountedNames(previousCommandMounted);
 			this.#setActiveToolNames?.(previousActiveToolNames);
 			this.#enabledToolNames = previousEnabledToolNames;
-			this.#evalBoundNames = previousEvalBoundNames;
-			this.#transportDemotedNames = previousTransportDemotedNames;
 			return;
 		}
 
-		this.#notifyToolCommandMountDelta(previousMounted);
-		const currentTools = this.#host.agent.state.tools;
-		if (currentTools.length !== tools.length || currentTools.some((tool, index) => tool !== tools[index])) {
-			this.#host.agent.setTools(tools);
-		}
-		this.#host.agent.setStandbyTools(standbyTools(this.#toolRegistry, validToolNames));
-		// The first primary model call can capture the prompt while the rebuild
-		// awaits; that prompt is bound from then on, so an implicit rebuild ends
-		// exactly as if it had frozen up front. Before that call, a resumed
-		// transcript binds the prompt it was sent with: only a rebuild that
-		// reproduces it commits.
-		let restoresTranscriptPrompt = false;
-		if (rebuiltSystemPrompt && implicitRebuildSignature !== undefined) {
-			const binding = this.#implicitRebuildBinding();
-			restoresTranscriptPrompt =
-				typeof binding === "object" && systemPromptDigest(rebuiltSystemPrompt) === binding.promptDigest;
-			if (binding !== "free" && !restoresTranscriptPrompt) {
-				rebuiltSystemPrompt = undefined;
-				frozenSignature = implicitRebuildSignature;
+		try {
+			this.#notifyToolCommandMountDelta(previousCommandMounted);
+			const currentTools = this.#host.agent.state.tools;
+			if (currentTools.length !== tools.length || currentTools.some((tool, index) => tool !== tools[index])) {
+				this.#host.agent.setTools(tools);
 			}
-		}
-		if (rebuiltSystemPrompt && rebuiltSignature) {
-			// The restored transcript was sent with this prompt under the inherited cache key.
-			if (this.#lastAppliedToolSignature !== undefined && !restoresTranscriptPrompt) {
-				this.#host.clearInheritedProviderPromptCacheKey();
+			// The first primary model call can capture the prompt while the rebuild
+			// awaits; that prompt is bound from then on, so an implicit rebuild ends
+			// exactly as if it had frozen up front. Before that call, a resumed
+			// transcript binds the prompt it was sent with: only a rebuild that
+			// reproduces it commits.
+			let restoresTranscriptPrompt = false;
+			if (rebuiltSystemPrompt && implicitRebuildSignature !== undefined) {
+				const binding = this.#implicitRebuildBinding();
+				restoresTranscriptPrompt =
+					typeof binding === "object" && systemPromptDigest(rebuiltSystemPrompt) === binding.promptDigest;
+				if (binding !== "free" && !restoresTranscriptPrompt) {
+					rebuiltSystemPrompt = undefined;
+					frozenSignature = implicitRebuildSignature;
+				}
 			}
-			this.#baseSystemPrompt = rebuiltSystemPrompt;
-			this.#systemPromptSources = rebuiltSources;
-			this.#host.clearMemoryPromotionSnapshot();
-			this.#applyAgentSystemPrompt(this.#baseSystemPrompt);
-			invalidateToolSchemaMetadata(this.#host.agent.state.tools);
-			this.#lastAppliedToolSignature = rebuiltSignature;
-			this.#recordPromptRoster(validToolNames);
-			this.#promptModelKey = this.#currentPromptModelKey();
-			this.#promptInlineDescriptors = this.#currentInlineDescriptors();
-			this.#promptTemplate = this.#currentPromptTemplate();
-			this.#setBasePromptToolCommandNames(rebuiltToolCommandCatalogNames);
-			// The rebuilt prompt is a fresh roster snapshot. Keep the complete
-			// pending delta for a turn override that hides it, while separately
-			// tracking any later frozen changes that must follow a delivered base.
-			this.#basePromptReflectsRosterDelta = true;
-			this.#pendingToolRosterDeltaAfterBase = undefined;
-			// Publish the exact surface the prompt rendered with — never
-			// re-derive from live settings, which could diverge mid-flight.
-			this.#promptSurface = candidateSurface ?? this.#promptSurface;
-		} else if (frozenSignature) {
-			this.#notifyToolRosterDelta(previousActiveToolNames, validToolNames);
-			this.#lastAppliedToolSignature = frozenSignature;
-			this.#promptRosterHeld = true;
+			if (rebuiltSystemPrompt && rebuiltSignature) {
+				// The restored transcript was sent with this prompt under the inherited cache key.
+				if (this.#lastAppliedToolSignature !== undefined && !restoresTranscriptPrompt) {
+					this.#host.clearInheritedProviderPromptCacheKey();
+				}
+				this.#baseSystemPrompt = rebuiltSystemPrompt;
+				this.#systemPromptSources = rebuiltSources;
+				this.#host.clearMemoryPromotionSnapshot();
+				this.#applyAgentSystemPrompt(this.#baseSystemPrompt);
+				invalidateToolSchemaMetadata(this.#host.agent.state.tools);
+				this.#lastAppliedToolSignature = rebuiltSignature;
+				this.#recordPromptRoster(validToolNames);
+				this.#promptModelKey = this.#currentPromptModelKey();
+				this.#promptInlineDescriptors = this.#currentInlineDescriptors();
+				this.#promptTemplate = this.#currentPromptTemplate();
+				this.#setBasePromptToolCommandNames(rebuiltToolCommandCatalogNames);
+				// The rebuilt prompt is a fresh roster snapshot. Keep the complete
+				// pending delta for a turn override that hides it, while separately
+				// tracking any later frozen changes that must follow a delivered base.
+				this.#basePromptReflectsRosterDelta = true;
+				this.#pendingToolRosterDeltaAfterBase = undefined;
+				// Publish the exact surface the prompt rendered with — never
+				// re-derive from live settings, which could diverge mid-flight.
+				this.#promptSurface = candidateSurface ?? this.#promptSurface;
+			} else if (frozenSignature) {
+				this.#notifyToolRosterDelta(previousActiveToolNames, validToolNames);
+				this.#lastAppliedToolSignature = frozenSignature;
+				this.#promptRosterHeld = true;
+			}
+			if (restoreDormantDeviceOnlyWrite) {
+				this.#setDeviceOnlyWrite?.(true);
+			} else if (upgradeDeviceOnlyWrite || deactivateDeviceOnlyWrite) {
+				this.#setDeviceOnlyWrite?.(false);
+			}
+		} finally {
+			if (upgradeDeviceOnlyWrite) this.#setPendingFullWriteDescription?.(false);
 		}
 	}
 
 	#setMountedNames(names: Iterable<string>): void {
+		const mountedNames = this.#xdev?.mountedNames;
+		if (!mountedNames) return;
+		mountedNames.clear();
+		for (const name of names) mountedNames.add(name);
+	}
+
+	#setCommandMountedNames(names: Iterable<string>): void {
 		const mountedNames = this.#toolCommands?.mountedNames;
 		if (!mountedNames) return;
 		mountedNames.clear();
@@ -1904,8 +2172,8 @@ export class SessionTools {
 	 * global route guidance through the applied-tool signature. The delta is NOT
 	 * steered immediately — a steered notice landing at a run's stop boundary
 	 * (or while the session is idle) forces an unsolicited extra assistant turn
-	 * — so it is coalesced into {@link #pendingToolCommandMountDelta} and rides along
-	 * with the next prompt (usage stays one `<tool> --help` away).
+	 * — so it is coalesced into {@link #pendingToolCommandMountDelta} and rides
+	 * along with the next prompt (usage stays one `<tool> --help` away).
 	 * Full docs join the system prompt opportunistically on a rebuild.
 	 */
 	#notifyToolCommandMountDelta(previousMounted: ReadonlySet<string>): void {
@@ -1923,13 +2191,9 @@ export class SessionTools {
 			removedNames,
 		);
 		if (cfgStartupQuiet.get(this.#host.settings) || !cfgToolsCommandNotices.get(this.#host.settings)) return;
-		// The startup connect reports its servers itself ("MCP finished …"): their first mounts are no change to announce.
-		const shownAdded = addedNames.filter(name => !this.#host.mcpStartupMount(name));
-		const shownRemoved = removedNames.filter(name => !this.#host.mcpStartupMount(name));
-		if (shownAdded.length === 0 && shownRemoved.length === 0) return;
 		const parts: string[] = [];
-		if (shownAdded.length > 0) parts.push(`added ${shownAdded.join(", ")}`);
-		if (shownRemoved.length > 0) parts.push(`removed ${shownRemoved.join(", ")}`);
+		if (addedNames.length > 0) parts.push(`added ${addedNames.join(", ")}`);
+		if (removedNames.length > 0) parts.push(`removed ${removedNames.join(", ")}`);
 		this.#host.emitNotice("info", `Tool commands: ${parts.join("; ")}`, "toolCommands");
 	}
 
@@ -1937,7 +2201,7 @@ export class SessionTools {
 	 * Forget the announced-mount baseline for a replaced transcript. Called when
 	 * session history is swapped wholesale (`/new`, `switchSession`, `branch`): the
 	 * previous transcript's persisted notices no longer apply, so the next notice
-	 * re-seeds from the new history and a tool reconnecting into it announces
+	 * re-seeds from the new history and a command reconnecting into it announces
 	 * again.
 	 *
 	 * The pending delta is deliberately preserved: it holds mounts that are still
@@ -1971,6 +2235,34 @@ export class SessionTools {
 			) {
 				for (const name of details.added) this.#announcedMounts.add(name);
 				for (const name of details.removed) this.#announcedMounts.delete(name);
+				continue;
+			}
+
+			// Releases before structured notice details persisted only the rendered
+			// prompt. Replay its two stable inventory sections so the first resume
+			// after upgrading does not re-announce every dynamic device once.
+			if (typeof message.content !== "string") continue;
+			let section: "added" | "removed" | undefined;
+			for (const line of message.content.split("\n")) {
+				if (line === "These tools became available:") {
+					section = "added";
+					continue;
+				}
+				if (line.startsWith("No longer mounted")) {
+					section = "removed";
+					continue;
+				}
+				if (line === "Configured inline device docs:" || line === "</system-notice>") break;
+				if (line.startsWith("Read `xd://<tool>`")) {
+					section = undefined;
+					continue;
+				}
+				if (!section) continue;
+				const match = /^- xd:\/\/(\S+?)(?:\s+—|$)/.exec(line);
+				const name = match?.[1];
+				if (!name) continue;
+				if (section === "added") this.#announcedMounts.add(name);
+				else this.#announcedMounts.delete(name);
 			}
 		}
 	}
@@ -2024,47 +2316,45 @@ export class SessionTools {
 	/**
 	 * Builds the hidden notice reconciling the eval preludes the model knows with
 	 * the live set. Delivered with the next user prompt instead of rebuilding the
-	 * system prompt, so toggling `/computer` mid-session keeps the provider
+	 * system prompt, so a mid-session toggle (`/computer on`) keeps the provider
 	 * cache prefix intact.
 	 *
 	 * Known preludes are the committed base snapshot, then every prelude notice
-	 * still in context, applied in order. Deriving this from the transcript
-	 * rather than tracked state stays truthful across base rebuilds (which absorb
-	 * the live set), compaction (which drops old notices), and resume.
+	 * still in context, applied in order. A known prelude whose live guidance
+	 * changed (the browser relay toggle) is announced again: guidance blocks are
+	 * part of the cached prompt, so the model must hear the new policy without a
+	 * rebuild. Deriving this from the transcript rather than tracked state stays
+	 * truthful across base rebuilds (which absorb the live set), compaction
+	 * (which drops old notices), and resume.
 	 */
 	takeEvalPreludeNotice(): CustomMessage<EvalPreludeNoticeDetails> | undefined {
-		const base = this.#baseSystemPrompt.join("\n\n");
-		const known = new Map(this.#promptSurface.evalPreludes.map(definition => [definition.name, base]));
+		const known = new Set(this.#promptSurface.evalPreludes.map(definition => definition.name));
+		const delivered: string[] = [...this.#baseSystemPrompt];
 		for (const message of this.#host.agent.state.messages) {
 			if (message.role !== "custom" || message.customType !== EVAL_PRELUDE_NOTICE_MESSAGE_TYPE) continue;
+			if (typeof message.content === "string") delivered.push(message.content);
 			const details = message.details;
 			if (!isRecord(details) || !Array.isArray(details.added) || !Array.isArray(details.removed)) continue;
-			for (const name of details.added) if (typeof name === "string") known.set(name, String(message.content));
+			for (const name of details.added) if (typeof name === "string") known.add(name);
 			for (const name of details.removed) if (typeof name === "string") known.delete(name);
 		}
 		const live = this.#host.evalPreludes();
 		const liveNames = new Set(live.map(definition => definition.name));
-		const added = live.filter(
-			definition =>
-				!known.has(definition.name) ||
-				(Boolean(definition.guidance) && !known.get(definition.name)?.includes(definition.guidance!.trim())),
-		);
-		const removed = [...known.keys()].filter(name => !liveNames.has(name));
+		const guidanceDelivered = (definition: EvalPreludeDefinition): boolean => {
+			const guidance = definition.guidance?.trim();
+			return !guidance || delivered.some(text => text.includes(guidance));
+		};
+		const added = live.filter(definition => !known.has(definition.name) || !guidanceDelivered(definition));
+		const removed = [...known].filter(name => !liveNames.has(name));
 		if (added.length === 0 && removed.length === 0) return undefined;
 		// Topic docs are served through `read`; sessions without it get them inline,
 		// matching the eval description's `inlineTopics` fallback.
 		const canRead = this.getActiveToolNames().includes("read");
-		const entries = added.map(definition => ({
-			name: definition.name,
-			summary: evalPreludeSummary(definition),
-			firstCall: canRead && Boolean(definition.firstCallDocumentation?.trim()),
-		}));
 		return {
 			role: "custom",
 			customType: EVAL_PRELUDE_NOTICE_MESSAGE_TYPE,
 			content: prompt.render(evalPreludeNoticePrompt, {
-				added: entries,
-				anyFirstCall: entries.some(entry => entry.firstCall),
+				added: added.map(definition => ({ name: definition.name, summary: evalPreludeSummary(definition) })),
 				removed,
 				canRead,
 				sections: added.flatMap(definition => [
@@ -2079,83 +2369,6 @@ export class SessionTools {
 		};
 	}
 
-	/** Preludes with a first-call guide that this conversation has called; cleared when the conversation changes. */
-	#evalPreludesCalled = new Set<string>();
-	#evalPreludeGuideHits = new Map<string, { index: number; message: CustomMessage; content: string; guide: string }>();
-
-	noteEvalPreludeCall(name: string): void {
-		this.#evalPreludesCalled.add(name);
-	}
-
-	clearEvalPreludeCalls(): void {
-		this.#evalPreludesCalled.clear();
-		this.#evalPreludeGuideHits.clear();
-	}
-
-	/**
-	 * Builds the hidden message carrying the first-call guide of each prelude
-	 * this conversation has called, unless a guide message still in context
-	 * holds that guide whole. Like {@link takeEvalPreludeNotice}, what was sent
-	 * is read from the transcript's own typed messages, never from tool output
-	 * or a delivery flag: a message the loop discarded, or a compaction, rewind
-	 * or shake that dropped or shortened a guide, sends it again at the next
-	 * delivery point, and a resumed session does not repeat it.
-	 */
-	takeEvalPreludeGuide(): CustomMessage<EvalPreludeGuideDetails> | undefined {
-		const called = this.#evalPreludesCalled;
-		if (called.size === 0 || !this.getActiveToolNames().includes("read")) return undefined;
-		const messages = this.#host.agent.state.messages;
-		const definitions = this.#host.evalPreludes();
-		const guides: Array<{ name: string; guide: string }> = [];
-		for (const definition of definitions) {
-			const guide = called.has(definition.name) ? definition.firstCallDocumentation?.trim() : undefined;
-			if (!guide) continue;
-			const hit = this.#evalPreludeGuideHits.get(definition.name);
-			if (
-				hit &&
-				messages[hit.index] === hit.message &&
-				hit.message.customType === EVAL_PRELUDE_GUIDE_MESSAGE_TYPE &&
-				hit.message.content === hit.content &&
-				hit.guide === guide
-			) {
-				continue;
-			}
-			let found = false;
-			for (let index = messages.length - 1; index >= 0; index--) {
-				const message = messages[index];
-				if (message.role !== "custom" || message.customType !== EVAL_PRELUDE_GUIDE_MESSAGE_TYPE) continue;
-				const details = message.details;
-				if (!isRecord(details) || !Array.isArray(details.names) || !details.names.includes(definition.name))
-					continue;
-				const expected = details.names.flatMap(name => {
-					const prelude = definitions.find(candidate => candidate.name === name);
-					const text = prelude?.firstCallDocumentation?.trim();
-					return prelude && text ? [{ name: prelude.name, guide: text }] : [];
-				});
-				if (expected.length !== details.names.length) continue;
-				const content = prompt.render(evalPreludeGuidePrompt, { guides: expected });
-				if (message.content !== content) continue;
-				this.#evalPreludeGuideHits.set(definition.name, { index, message, content, guide });
-				found = true;
-				break;
-			}
-			if (!found) {
-				this.#evalPreludeGuideHits.delete(definition.name);
-				guides.push({ name: definition.name, guide });
-			}
-		}
-		if (guides.length === 0) return undefined;
-		return {
-			role: "custom",
-			customType: EVAL_PRELUDE_GUIDE_MESSAGE_TYPE,
-			content: prompt.render(evalPreludeGuidePrompt, { guides }),
-			details: { names: guides.map(guide => guide.name) },
-			attribution: "agent",
-			display: false,
-			timestamp: Date.now(),
-		};
-	}
-
 	/**
 	 * Builds the hidden notice reconciling the user-tagged model agents the task
 	 * description advertises with the live set. Delivered with the next user
@@ -2163,29 +2376,21 @@ export class SessionTools {
 	 * mid-session keeps the provider cache prefix intact.
 	 *
 	 * Known agents are the committed base snapshot, then every agent notice still
-	 * in context, then every notice in `ahead` (messages queued to reach the model
-	 * before this one), applied in order — mirroring {@link takeEvalPreludeNotice}.
-	 * `only` limits the notice to announcing those agents, leaving every other
-	 * change to the message that carries it.
+	 * in context, applied in order — mirroring {@link takeEvalPreludeNotice}.
 	 */
-	takeSessionAgentNotice(
-		ahead: Iterable<AgentMessage> = [],
-		only?: ReadonlySet<string>,
-	): CustomMessage<SessionAgentNoticeDetails> | undefined {
+	takeSessionAgentNotice(): CustomMessage<SessionAgentNoticeDetails> | undefined {
 		const known = new Set(this.#promptSurface.sessionAgents.map(agent => agent.name));
-		for (const messages of [this.#host.agent.state.messages, ahead]) {
-			for (const message of messages) {
-				if (message.role !== "custom" || message.customType !== SESSION_AGENT_NOTICE_TYPE) continue;
-				const details = message.details;
-				if (!isRecord(details) || !Array.isArray(details.added) || !Array.isArray(details.removed)) continue;
-				for (const name of details.added) if (typeof name === "string") known.add(name);
-				for (const name of details.removed) if (typeof name === "string") known.delete(name);
-			}
+		for (const message of this.#host.agent.state.messages) {
+			if (message.role !== "custom" || message.customType !== SESSION_AGENT_NOTICE_TYPE) continue;
+			const details = message.details;
+			if (!isRecord(details) || !Array.isArray(details.added) || !Array.isArray(details.removed)) continue;
+			for (const name of details.added) if (typeof name === "string") known.add(name);
+			for (const name of details.removed) if (typeof name === "string") known.delete(name);
 		}
 		const live = this.#host.sessionAgents();
 		const liveNames = new Set(live.map(agent => agent.name));
-		const added = live.filter(agent => !known.has(agent.name) && (!only || only.has(agent.name)));
-		const removed = only ? [] : [...known].filter(name => !liveNames.has(name));
+		const added = live.filter(agent => !known.has(agent.name));
+		const removed = [...known].filter(name => !liveNames.has(name));
 		if (added.length === 0 && removed.length === 0) return undefined;
 		return {
 			role: "custom",
@@ -2205,7 +2410,7 @@ export class SessionTools {
 	 * Builds the hidden notice of skills the live registry has gained, changed or lost since the system
 	 * prompt and the notices still in context listed them. A changed description is announced again
 	 * because the model routes on it. Gated like the prompt's skill list: `skillful` on and an enabled
-	 * tool, top-level or mounted as a command, that reads `skill://`.
+	 * tool, top-level or `xd://`-mounted, that reads `skill://`.
 	 */
 	takeSkillNotice(): CustomMessage<SkillNoticeDetails> | undefined {
 		if (cfgSkillful.get(this.#host.settings) !== true) return undefined;
@@ -2413,24 +2618,28 @@ export class SessionTools {
 	/** Selects enabled tools, ignoring names absent from the registry. */
 	setActiveToolsByName(toolNames: string[]): Promise<void> {
 		return this.runToolRegistryMutation(async () => {
+			const normalized = normalizeToolNames(toolNames);
+			// Transport-write eligibility keys off the *current* active set: an ordinary
+			// selection change should not demote `write` unless it is already active.
 			await this.#applyToolPresentation(
-				normalizeToolNames(toolNames),
-				this.#toolCommands?.mountedNames ?? new Set(),
+				normalized,
+				new Set([...(this.#xdev?.mountedNames ?? []), ...(this.#toolCommands?.mountedNames ?? [])]),
+				this.getActiveToolNames().includes("write"),
 			);
 		});
 	}
 
 	/**
-	 * Restore an enabled tool set with its exact top-level versus tool command partition.
+	 * Restore an enabled tool set with its exact top-level versus `xd://` partition.
 	 *
 	 * Both inputs are required because {@link setActiveToolsByName} only receives the
 	 * enabled name list and classifies mounts from the current presentation set.
 	 * Rollback/restore callers must pass the snapshotted mounted subset so names that
-	 * were top-level stay pinned (`#runtimeSelectedToolNames`) and names that were tool
-	 * commands remain mount-eligible, even when the live mount set has drifted.
+	 * were top-level stay pinned (`#runtimeSelectedToolNames`) and names that were under
+	 * `xd://` remain mount-eligible, even when the live mount set has drifted.
 	 *
 	 * Names outside `mountedToolNames` are pinned top-level for this application;
-	 * names in the mounted subset remain eligible for toolCommands mounting. Set
+	 * names in the mounted subset remain eligible for xdev mounting. Set
 	 * `forcePromptRefresh` when an enabled tool's schema or prompt-visible metadata
 	 * changed without changing its name or presentation.
 	 *
@@ -2444,9 +2653,13 @@ export class SessionTools {
 		signal?: AbortSignal,
 	): Promise<void> {
 		return this.runToolRegistryMutation(async () => {
+			const normalized = normalizeToolNames(toolNames);
+			// Restoration targets a snapshot, so write eligibility comes from the
+			// *target* set rather than whatever happens to be active mid-rollback.
 			await this.#applyToolPresentation(
-				normalizeToolNames(toolNames),
+				normalized,
 				new Set(normalizeToolNames(mountedToolNames)),
+				normalized.includes("write"),
 				forcePromptRefresh,
 				signal,
 			);
@@ -2464,13 +2677,16 @@ export class SessionTools {
 			const isLateNonBuiltIn = (name: string) =>
 				!isMCPToolName(name) && !this.hasBuiltInTool(name) && !registered.has(name);
 			const currentMCPToolNames = this.getSelectedMCPToolNames();
-			const currentMountedMCPToolNames = this.getMountedToolCommandNames().filter(isMCPToolName);
+			const currentMountedToolNames = [
+				...new Set([...this.getMountedXdevToolNames(), ...this.getMountedToolCommandNames()]),
+			];
+			const currentMountedMCPToolNames = currentMountedToolNames.filter(isMCPToolName);
 			await this.setActiveToolPresentation(
 				[...nonMCPToolNames, ...currentMCPToolNames, ...this.getEnabledToolNames().filter(isLateNonBuiltIn)],
 				[
 					...nonMCPMountedToolNames,
 					...currentMountedMCPToolNames,
-					...this.getMountedToolCommandNames().filter(isLateNonBuiltIn),
+					...currentMountedToolNames.filter(isLateNonBuiltIn),
 				],
 			);
 		});
@@ -2478,24 +2694,39 @@ export class SessionTools {
 
 	/**
 	 * Shared body for {@link setActiveToolsByName} and {@link setActiveToolPresentation}:
-	 * pins non-mounted names as the runtime selection (leaving names top-level only while
-	 * `bash` is off mount-eligible) and applies the set, rolling the selection back if
-	 * apply throws.
+	 * pins non-mounted names as the runtime selection (holding `write` back when it is
+	 * transport-only) and applies the set, rolling the selection back if apply throws.
 	 */
 	async #applyToolPresentation(
 		normalized: string[],
 		mounted: ReadonlySet<string>,
+		writeSelected: boolean,
 		forcePromptRefresh = false,
 		signal?: AbortSignal,
 	): Promise<void> {
+		const retainedMountedDevice = [...mounted].some(name => normalized.includes(name));
+		const retainedDeferrableTool = normalized.some(name => this.#toolRegistry.get(name)?.deferrable === true);
+		const deviceOnlyWriteActive = this.#isDeviceOnlyWrite?.() === true;
+		const transportWriteActive =
+			normalized.includes("write") &&
+			this.#builtInToolNames.has("write") &&
+			this.#presentationPinnedToolNames?.has("write") !== true &&
+			this.#runtimeSelectedToolNames?.has("write") !== true &&
+			((this.#host.planModeEnabled() && (!writeSelected || deviceOnlyWriteActive)) ||
+				(writeSelected && deviceOnlyWriteActive && (retainedMountedDevice || retainedDeferrableTool)));
 		const previousRuntimeSelectedToolNames = this.#runtimeSelectedToolNames;
+		const previousAnalysisSelection = this.#analysisSelectedNativeTools;
+		this.#analysisSelectedNativeTools = new Set(
+			[...this.#analysisSuppressedNativeTools].filter(name => normalized.includes(name)),
+		);
 		this.#runtimeSelectedToolNames = new Set(
-			normalized.filter(name => !mounted.has(name) && !this.#transportDemotedNames.has(name)),
+			normalized.filter(name => !mounted.has(name) && !(name === "write" && transportWriteActive)),
 		);
 		try {
 			await this.#applyActiveToolsByName(normalized, forcePromptRefresh, signal);
 		} catch (error) {
 			this.#runtimeSelectedToolNames = previousRuntimeSelectedToolNames;
+			this.#analysisSelectedNativeTools = previousAnalysisSelection;
 			throw error;
 		}
 	}
@@ -2574,7 +2805,7 @@ export class SessionTools {
 			const reconcile = this.#reconcileSettingsGatedTools;
 			if (!reconcile || this.#host.isDisposed()) return;
 			// Sampled before the delta: it still carries names mounted under the
-			// tool command state the reconcile may release.
+			// `xd://` state the reconcile may release.
 			const enabled = new Set(this.getEnabledToolNames());
 			const delta = await reconcile(name => this.#builtInToolNames.has(name));
 			for (const name of delta.removed) {
@@ -2585,12 +2816,24 @@ export class SessionTools {
 				this.setToolBuiltIn(name, builtIn);
 				if (activate) enabled.add(name);
 			}
-			const toolCommandChanged = delta.toolCommands !== this.#toolCommands;
-			if (toolCommandChanged) {
+			const commandsChanged = delta.toolCommands !== this.#toolCommands;
+			if (commandsChanged) {
 				this.#toolCommands = delta.toolCommands;
 				if (delta.toolCommands) delta.toolCommands.decorateExecution = tool => this.#wrapToolForAcpPermission(tool);
 			}
-			if (!refreshPrompt && !toolCommandChanged && delta.added.length === 0 && delta.removed.length === 0) return;
+			const xdevChanged = delta.xdev !== undefined && delta.xdev !== this.#xdev;
+			if (xdevChanged) {
+				this.#xdev = delta.xdev;
+				if (delta.xdev) delta.xdev.decorateExecution = tool => this.#wrapToolForAcpPermission(tool);
+			}
+			if (
+				!refreshPrompt &&
+				!commandsChanged &&
+				!xdevChanged &&
+				delta.added.length === 0 &&
+				delta.removed.length === 0
+			)
+				return;
 			await this.#applyActiveToolsByName([...enabled], refreshPrompt);
 		});
 	}
@@ -2635,7 +2878,9 @@ export class SessionTools {
 		const promptTools = activeToolNames
 			.map(name => this.#toolRegistry.get(name))
 			.filter((tool): tool is AgentTool => tool != null);
-		const mountedSignatureTools = [...(this.#toolCommands?.mountedNames ?? [])].flatMap(name => {
+		const mountedSignatureTools = [
+			...new Set([...(this.#xdev?.mountedNames ?? []), ...(this.#toolCommands?.mountedNames ?? [])]),
+		].flatMap(name => {
 			const tool = this.#toolRegistry.get(name);
 			return tool ? [tool] : [];
 		});
@@ -2852,13 +3097,13 @@ export class SessionTools {
 			entries.sort();
 			instructionsSegment = entries.join("\u0006");
 		}
-		// The non-MCP remainder of the tool command inventory is deliberately NOT part
-		// of the signature: its mount/unmount announces itself through
-		// `#notifyToolCommandMountDelta` rather than rewriting the system prompt, keeping
-		// the provider cache prefix byte-stable. Mounted MCP routes are the narrow
-		// exception above, bounded to the exact projection rendered in the global
-		// route guidance so churn wholly behind its fallback does not rebuild.
-		// Mounted reader commands stay out of the direct inventory, but a mounted
+		// The non-MCP remainder of the mounted inventory is deliberately NOT part
+		// of the signature: its mount/unmount announces itself through a notice
+		// rather than rewriting the system prompt, keeping the provider cache
+		// prefix byte-stable. Mounted MCP routes are the narrow exception above,
+		// bounded to the exact projection rendered in the global command guidance
+		// so churn wholly behind its fallback does not rebuild.
+		// Mounted readers stay out of the direct inventory, but a mounted
 		// skill reader still drives catalog/URI guidance: hash only the sorted
 		// names of mounted readers so their mount/unmount/flip rebuilds, while
 		// mount churn of capability-less tools keeps the prompt byte-stable.
@@ -2876,37 +3121,158 @@ export class SessionTools {
 	 * so an older asynchronous prompt rebuild cannot commit after a newer catalog
 	 * snapshot. During vibe mode, new tools wait for vibe exit.
 	 */
-	refreshMCPTools(mcpTools: CustomTool[], _analysis?: AnalysisMcpRefreshInput): Promise<void> {
-		const snapshot = [...mcpTools];
-		return this.runToolRegistryMutation(() =>
-			this.#host.isDisposed() ? Promise.resolve() : this.#applyMCPToolRefresh(snapshot),
-		);
+	/** Install the Lead/PM tool set (Zeta lead mode). */
+	async activateLeadTools(baseToolNames: string[]): Promise<void> {
+		return this.runToolRegistryMutation(async () => {
+			const createLeadTools = this.#createLeadTools;
+			if (!createLeadTools) throw new Error("Lead tools are unavailable in this session.");
+
+			const tools = createLeadTools();
+			const leadToolNames = tools.map(tool => tool.name);
+			if (new Set(leadToolNames).size !== leadToolNames.length) {
+				throw new Error("Lead tool names must be unique.");
+			}
+
+			for (const tool of tools) {
+				if (this.#toolRegistry.has(tool.name)) continue;
+				this.#toolRegistry.set(tool.name, this.#wrapRuntimeTool(tool));
+				this.#builtInToolNames.add(tool.name);
+				this.#installedLeadToolNames.add(tool.name);
+			}
+
+			await this.#applyActiveToolsByName([...new Set([...baseToolNames, ...leadToolNames])]);
+		});
 	}
 
-	async #applyMCPToolRefresh(mcpTools: CustomTool[]): Promise<void> {
+	/** Remove the Lead/PM tool set and restore the replacement set. */
+	async deactivateLeadTools(nextToolNames: string[]): Promise<void> {
+		await this.runToolRegistryMutation(async () => {
+			this.#uninstallLeadTools();
+			await this.#applyActiveToolsByName([...nextToolNames]);
+		});
+	}
+
+	/** Remove Lead tools but keep the active tool slate (Zeta lead mode). */
+	async removeLeadToolsPreservingActive(): Promise<void> {
+		await this.runToolRegistryMutation(async () => {
+			const removed = new Set(this.#installedLeadToolNames);
+			this.#uninstallLeadTools();
+			await this.#applyActiveToolsByName(this.getEnabledToolNames().filter(name => !removed.has(name)));
+		});
+	}
+
+	#uninstallLeadTools(): void {
+		for (const name of this.#installedLeadToolNames) {
+			this.#toolRegistry.delete(name);
+			this.#builtInToolNames.delete(name);
+		}
+		this.#installedLeadToolNames.clear();
+	}
+
+	/** Toggle the private think tool (Zeta). */
+	async setThinkToolEnabled(enabled: boolean): Promise<boolean> {
+		if (!enabled) return false;
+		return true;
+	}
+
+	/** Analysis-MCP shadow reasons recorded by the Zeta precedence hook. */
+	getAnalysisMcpShadowReasons(): Readonly<Record<string, string>> {
+		return this.#analysisMcpShadowReasons;
+	}
+
+	/** Remove runtime-registered tools by name (Zeta plugin runtime). */
+	removeRuntimeTools(names: Iterable<string>): void {
+		for (const name of names) this.#toolRegistry.delete(name);
+	}
+
+	refreshMCPTools(mcpTools: CustomTool[], analysis?: AnalysisMcpRefreshInput): Promise<void> {
+		const snapshot = [...mcpTools];
+		return this.runToolRegistryMutation(async () => {
+			if (this.#host.isDisposed()) return;
+			analysis ??= await this.#host.buildMcpRefreshAnalysis?.(
+				snapshot,
+				[...new Set([...this.getEnabledToolNames(), ...this.#analysisSelectedNativeTools])],
+				this.#host.sessionManager.getCwd(),
+			);
+			if (this.#host.isDisposed()) return;
+			const hook = analysis
+				? createAnalysisMcpPrecedenceHook({
+						...analysis,
+						activeNativeTools: [
+							...new Set(
+								[...analysis.activeNativeTools, ...this.#analysisSelectedNativeTools].filter(
+									name => !isToolDisabledBySettings(name, this.#host.settings),
+								),
+							),
+						],
+					})
+				: undefined;
+			if (hook && hook.approvalRequests.length > 0) {
+				const runner = this.#host.extensionRunner();
+				const approve =
+					analysis?.approve ??
+					createAnalysisMcpApprovalAdapter(runner?.hasUI() ? runner.getUIContext() : undefined);
+				if (!approve) {
+					await this.#applyMCPToolRefresh(snapshot, hook);
+					return;
+				}
+				for (const request of hook.approvalRequests) {
+					try {
+						if (await this.#host.waitForUser(() => approve(request))) hook.approve(request.serverName);
+					} catch (error) {
+						logger.warn("Analysis MCP precedence approval failed", {
+							server: request.serverName,
+							error: String(error),
+						});
+					}
+					if (this.#host.isDisposed()) return;
+				}
+			}
+			await this.#applyMCPToolRefresh(snapshot, hook);
+		});
+	}
+
+	async #applyMCPToolRefresh(mcpTools: CustomTool[], analysis?: AnalysisMcpPrecedenceHook): Promise<void> {
 		const previousMcpTools = new Map<string, AgentTool>();
 		for (const [name, tool] of this.#toolRegistry) {
 			if (isMCPToolName(name)) previousMcpTools.set(name, tool);
 		}
 		const previousMcpManagerToolNames = new Set(this.#mcpManagerToolNames);
 		const previousActiveMcpToolNames = new Set(this.getEnabledToolNames().filter(isMCPToolName));
+		const previousShadowReasons = this.#analysisMcpShadowReasons;
+		const previousSuppressedNativeTools = this.#analysisSuppressedNativeTools;
+		const previousAnalysisSelection = this.#analysisSelectedNativeTools;
 		const restorePreviousMcpTools = () => {
 			for (const name of this.#toolRegistry.keys()) {
 				if (isMCPToolName(name)) this.#toolRegistry.delete(name);
 			}
 			for (const [name, tool] of previousMcpTools) this.#toolRegistry.set(name, tool);
 			this.#mcpManagerToolNames = previousMcpManagerToolNames;
+			this.#analysisMcpShadowReasons = previousShadowReasons;
+			this.#analysisSuppressedNativeTools = previousSuppressedNativeTools;
+			this.#analysisSelectedNativeTools = previousAnalysisSelection;
 		};
 
 		const extensionRunner = this.#host.extensionRunner();
-		const managerTools = deduplicateMCPToolsByName(mcpTools).map(customTool => {
+		const profileTools = this.#host.mcpToolFilter ? mcpTools.filter(this.#host.mcpToolFilter) : mcpTools;
+		const admittedTools = analysis ? analysis.filterTools(profileTools) : profileTools;
+		const managerTools = deduplicateMCPToolsByName(admittedTools).map(customTool => {
 			const wrapped = wrapToolWithMetaNotice(
 				CustomToolAdapter.wrap(customTool, this.#getCustomToolContext) as AgentTool,
 			);
 			return (extensionRunner ? new ExtensionToolWrapper(wrapped, extensionRunner) : wrapped) as AgentTool;
 		});
 		const managerToolSet = new Set(managerTools);
-		const reconciledTools = deduplicateMCPToolsByName([...this.#extensionMcpTools.values(), ...managerTools]);
+		const candidates = [...this.#extensionMcpTools.values(), ...managerTools];
+		const reconciledTools = deduplicateMCPToolsByName(analysis ? analysis.filterTools(candidates) : candidates);
+		this.#analysisMcpShadowReasons = analysis?.shadowReasons ?? {};
+		this.#analysisSuppressedNativeTools = new Set(analysis?.nativeToolsToSuppress ?? []);
+		const enabled = new Set(this.getEnabledToolNames());
+		this.#analysisSelectedNativeTools = new Set(
+			[...this.#analysisSuppressedNativeTools].filter(
+				name => enabled.has(name) || previousAnalysisSelection.has(name),
+			),
+		);
 
 		for (const name of this.#toolRegistry.keys()) {
 			if (isMCPToolName(name)) this.#toolRegistry.delete(name);
@@ -2921,7 +3287,12 @@ export class SessionTools {
 		// apply below fixes the presentation order (`presentationOrder`).
 		// Names previously supplied by extensions keep their selection if ownership changes.
 		const vibeActive = this.#installedVibeToolNames.size > 0;
-		const nextActive = this.#getActiveNonMCPToolNames();
+		const nextActive = [
+			...new Set([
+				...this.#getActiveNonMCPToolNames(),
+				...[...previousAnalysisSelection].filter(name => !isToolDisabledBySettings(name, this.#host.settings)),
+			]),
+		];
 		for (const name of this.#toolRegistry.keys()) {
 			if (
 				isMCPToolName(name) &&

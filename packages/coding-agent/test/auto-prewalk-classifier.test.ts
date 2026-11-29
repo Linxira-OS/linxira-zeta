@@ -7,12 +7,12 @@ import {
 	type AutoPrewalkInput,
 	classifyAutoPrewalk,
 	type PrewalkRoute,
-} from "@linxiraos/pi-coding-agent/auto-prewalk/classifier";
-import { ModelRegistry } from "@linxiraos/pi-coding-agent/config/model-registry";
-import { Settings } from "@linxiraos/pi-coding-agent/config/settings";
-import { hasNativeJudge, resolveJudge } from "@linxiraos/pi-coding-agent/judgment";
-import { MAX_TINY_MESSAGE_CHARS } from "@linxiraos/pi-coding-agent/tiny/message-preproc";
-import { tinyModelClient } from "@linxiraos/pi-coding-agent/tiny/title-client";
+} from "@linxiraos/zeta/auto-prewalk/classifier";
+import { ModelRegistry } from "@linxiraos/zeta/config/model-registry";
+import { Settings } from "@linxiraos/zeta/config/settings";
+import { hasNativeJudge, resolveJudge } from "@linxiraos/zeta/judgment";
+import { MAX_TINY_MESSAGE_CHARS } from "@linxiraos/zeta/tiny/message-preproc";
+import { tinyModelClient } from "@linxiraos/zeta/tiny/title-client";
 import { createAssistantMessage, createInMemoryAuthStorage } from "./helpers/agent-session-setup";
 import { asGlobalFetch } from "./helpers/fetch-mock";
 

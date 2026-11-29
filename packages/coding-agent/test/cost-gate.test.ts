@@ -2,7 +2,7 @@ import { afterEach, describe, expect, it, vi } from "bun:test";
 import * as path from "node:path";
 import type { StreamFn } from "@linxiraos/pi-agent-core";
 import * as ai from "@linxiraos/pi-ai";
-import { createModelJobWidgetAuthor } from "@linxiraos/pi-coding-agent/job-widgets/author";
+import { createModelJobWidgetAuthor } from "@linxiraos/zeta/job-widgets/author";
 import {
 	type Api,
 	type AssistantMessage,
@@ -13,25 +13,20 @@ import {
 } from "@linxiraos/pi-ai";
 import { AssistantMessageEventStream } from "@linxiraos/pi-ai/utils/event-stream";
 import { buildModel } from "@linxiraos/pi-catalog/build";
-import { runCli } from "@linxiraos/pi-coding-agent/cli";
-import { parseArgs } from "@linxiraos/pi-coding-agent/cli/args";
-import { ModelRegistry } from "@linxiraos/pi-coding-agent/config/model-registry";
-import { Settings } from "@linxiraos/pi-coding-agent/config/settings";
-import { clearOmpExtensionCliRoots } from "@linxiraos/pi-coding-agent/discovery/omp-extension-roots";
-import { runRootCommand } from "@linxiraos/pi-coding-agent/main";
-import { PRINT_MODE_COST_CAP_EXIT_CODE, runPrintMode } from "@linxiraos/pi-coding-agent/modes/print-mode";
-import { type CreateAgentSessionOptions, createAgentSession } from "@linxiraos/pi-coding-agent/sdk";
-import type { AgentSession, AgentSessionEvent } from "@linxiraos/pi-coding-agent/session/agent-session";
-import { AuthStorage } from "@linxiraos/pi-coding-agent/session/auth-storage";
-import {
-	COST_GATE_NOTICE_SOURCE,
-	CostCapError,
-	CostGate,
-	guardStreamFn,
-} from "@linxiraos/pi-coding-agent/session/cost-gate";
-import { SessionManager } from "@linxiraos/pi-coding-agent/session/session-manager";
-import { wrapStreamFnWithProviderConcurrency } from "@linxiraos/pi-coding-agent/task/provider-concurrency";
-import { cfgSessionMaxCost, cfgSessionWarnCost } from "@linxiraos/pi-coding-agent/session/settings";
+import { runCli } from "@linxiraos/zeta/cli";
+import { parseArgs } from "@linxiraos/zeta/cli/args";
+import { ModelRegistry } from "@linxiraos/zeta/config/model-registry";
+import { Settings } from "@linxiraos/zeta/config/settings";
+import { clearOmpExtensionCliRoots } from "@linxiraos/zeta/discovery/omp-extension-roots";
+import { runRootCommand } from "@linxiraos/zeta/main";
+import { PRINT_MODE_COST_CAP_EXIT_CODE, runPrintMode } from "@linxiraos/zeta/modes/print-mode";
+import { type CreateAgentSessionOptions, createAgentSession } from "@linxiraos/zeta/sdk";
+import type { AgentSession, AgentSessionEvent } from "@linxiraos/zeta/session/agent-session";
+import { AuthStorage } from "@linxiraos/zeta/session/auth-storage";
+import { COST_GATE_NOTICE_SOURCE, CostCapError, CostGate, guardStreamFn } from "@linxiraos/zeta/session/cost-gate";
+import { SessionManager } from "@linxiraos/zeta/session/session-manager";
+import { wrapStreamFnWithProviderConcurrency } from "@linxiraos/zeta/task/provider-concurrency";
+import { cfgSessionMaxCost, cfgSessionWarnCost } from "@linxiraos/zeta/session/settings";
 import { TempDir } from "@linxiraos/pi-utils";
 import { createAssistantMessage } from "./helpers/agent-session-setup";
 import { rejectionOf } from "./helpers/rejection";

@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, it } from "bun:test";
 import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
-import { processFileArguments } from "@linxiraos/pi-coding-agent/cli/file-processor";
+import { processFileArguments } from "@linxiraos/zeta/cli/file-processor";
 import { removeSyncWithRetries } from "@linxiraos/pi-utils";
 
 // 1x1 red PNG image as base64 (smallest valid PNG)

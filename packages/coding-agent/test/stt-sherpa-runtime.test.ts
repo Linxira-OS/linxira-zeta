@@ -2,7 +2,7 @@ import { afterEach, describe, expect, it, mock, spyOn } from "bun:test";
 import * as fs from "node:fs/promises";
 import * as os from "node:os";
 import * as path from "node:path";
-import { loadSherpaRuntime, SHERPA_PACKAGE } from "@linxiraos/pi-coding-agent/stt/sherpa-runtime";
+import { loadSherpaRuntime, SHERPA_PACKAGE } from "@linxiraos/zeta/stt/sherpa-runtime";
 import * as utils from "@linxiraos/pi-utils";
 
 async function writeRuntime(runtimeDir: string, source: string): Promise<void> {

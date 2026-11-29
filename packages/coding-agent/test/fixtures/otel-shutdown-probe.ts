@@ -1,4 +1,4 @@
-import { initTelemetryExport } from "@linxiraos/pi-coding-agent/telemetry-export";
+import { initTelemetryExport } from "@linxiraos/zeta/telemetry-export";
 import { logger, postmortem } from "@linxiraos/pi-utils";
 
 const requested = Promise.withResolvers<void>();

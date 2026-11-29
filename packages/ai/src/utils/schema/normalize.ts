@@ -2137,3 +2137,7 @@ function resolveStrictRef(root: Record<string, unknown>, ref: string): Record<st
 	}
 	return isJsonObject(cursor) ? cursor : undefined;
 }
+
+export function normalizeSchemaForCCA(value: unknown): unknown {
+	return normalizeSchemaForMCP(value);
+}

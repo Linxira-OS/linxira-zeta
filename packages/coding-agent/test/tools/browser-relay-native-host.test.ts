@@ -2,7 +2,7 @@ import { afterEach, describe, expect, it, spyOn, test } from "bun:test";
 import * as fs from "node:fs/promises";
 import * as os from "node:os";
 import * as path from "node:path";
-import { findFreeCdpPort } from "@linxiraos/pi-coding-agent/tools/browser/attach";
+import { findFreeCdpPort } from "@linxiraos/zeta/tools/browser/attach";
 import {
 	encodeNativeFrame,
 	NATIVE_FRAME_LIMIT,
@@ -11,9 +11,9 @@ import {
 	resolveSessionCwd,
 	serveNativeHost,
 	spawnRpcChild,
-} from "@linxiraos/pi-coding-agent/tools/browser/relay/native-host";
-import { requestRelayRestart, waitForRelayExtension } from "@linxiraos/pi-coding-agent/tools/browser/relay/probe";
-import { RELAY_RESTART_PATH } from "@linxiraos/pi-coding-agent/tools/browser/relay/protocol";
+} from "@linxiraos/zeta/tools/browser/relay/native-host";
+import { requestRelayRestart, waitForRelayExtension } from "@linxiraos/zeta/tools/browser/relay/probe";
+import { RELAY_RESTART_PATH } from "@linxiraos/zeta/tools/browser/relay/protocol";
 import * as dirs from "@linxiraos/pi-utils/dirs";
 import type { FromNativeHost, ToNativeHost } from "../../../browser-relay/extension/messages";
 import { discoverRelayEndpoints } from "../../src/tools/browser/relay/discovery";

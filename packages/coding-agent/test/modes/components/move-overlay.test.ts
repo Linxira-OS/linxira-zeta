@@ -10,7 +10,7 @@ import { extensionOverlay } from "../../../src/modes/controllers/extension-ui-bl
 import { singleNode } from "../../../src/ui/extensions/render-output";
 import { nativeShell } from "../../helpers/native-shell";
 import { mountOverlay } from "../../helpers/overlay-terminal";
-import { type MoveOverlayResult } from "@linxiraos/pi-coding-agent/modes/view-model/overlays/move-overlay";
+import { type MoveOverlayResult } from "@linxiraos/zeta/modes/view-model/overlays/move-overlay";
 import {
 	moveDirectorySource,
 	resolveExistingDirectory,

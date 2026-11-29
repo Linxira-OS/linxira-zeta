@@ -1,10 +1,10 @@
 import { afterAll, afterEach, beforeEach, describe, expect, it, setSystemTime, vi } from "bun:test";
 import { AuthStorage, type FetchImpl } from "@linxiraos/pi-ai";
-import { ModelRegistry } from "@linxiraos/pi-coding-agent/config/model-registry";
-import { resolveConfigValue } from "@linxiraos/pi-coding-agent/config/resolve-config-value";
-import type { AgentStorage } from "@linxiraos/pi-coding-agent/session/agent-storage";
-import { searchWithParallel } from "@linxiraos/pi-coding-agent/web/parallel";
-import { ParallelProvider, searchParallel } from "@linxiraos/pi-coding-agent/web/search/providers/parallel";
+import { ModelRegistry } from "@linxiraos/zeta/config/model-registry";
+import { resolveConfigValue } from "@linxiraos/zeta/config/resolve-config-value";
+import type { AgentStorage } from "@linxiraos/zeta/session/agent-storage";
+import { searchWithParallel } from "@linxiraos/zeta/web/parallel";
+import { ParallelProvider, searchParallel } from "@linxiraos/zeta/web/search/providers/parallel";
 import { USER_AGENT } from "@linxiraos/pi-utils";
 import { createInMemoryAuthStorage } from "../helpers/agent-session-setup";
 

@@ -770,7 +770,7 @@ export function stripInternalDetailsFields<T>(details: T | undefined): T | undef
 	return cleaned as T;
 }
 
-type SteeringUserMessage = UserMessage & { steering: true };
+type SteeringUserMessage = UserMessage & { steering: true; details?: Record<string, unknown> };
 
 function isSteeringUserMessage(message: AgentMessage | undefined): message is SteeringUserMessage {
 	return message?.role === "user" && message.steering === true;

@@ -357,3 +357,5 @@ export class AnnotationRuntime {
 		return runAnnotateCommand(this.api, rawArgs ?? args.join(" "), ctx);
 	}
 }
+
+export { AnnotateCommand } from "./command";

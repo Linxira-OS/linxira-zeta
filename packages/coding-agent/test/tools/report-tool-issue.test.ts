@@ -2,10 +2,10 @@ import { Database } from "bun:sqlite";
 import * as os from "node:os";
 import { afterEach, beforeEach, describe, expect, it, vi } from "bun:test";
 import type { AgentTool } from "@linxiraos/pi-agent-core";
-import { Settings } from "@linxiraos/pi-coding-agent/config/settings";
-import type { Tool, ToolSession } from "@linxiraos/pi-coding-agent/tools";
-import { cfgDevAutoqa } from "@linxiraos/pi-coding-agent/tools/settings";
-import * as reportIssue from "@linxiraos/pi-coding-agent/tools/report-tool-issue";
+import { Settings } from "@linxiraos/zeta/config/settings";
+import type { Tool, ToolSession } from "@linxiraos/zeta/tools";
+import { cfgDevAutoqa } from "@linxiraos/zeta/tools/settings";
+import * as reportIssue from "@linxiraos/zeta/tools/report-tool-issue";
 import {
 	__awaitAutoQaRecordPipelineForTests,
 	__resetAutoQaConsentForTests,
@@ -13,10 +13,10 @@ import {
 	isReportIssueToolCall,
 	flushGrievances,
 	isAutoQaEnabled,
-} from "@linxiraos/pi-coding-agent/tools/report-tool-issue";
+} from "@linxiraos/zeta/tools/report-tool-issue";
 import * as piUtils from "@linxiraos/pi-utils";
-import { specialToolCommands } from "@linxiraos/pi-coding-agent/tools/resolve";
-import { REPORT_ISSUE_COMMAND_NAME } from "@linxiraos/pi-coding-agent/tools/report-issue-command";
+import { specialToolCommands } from "@linxiraos/zeta/tools/resolve";
+import { REPORT_ISSUE_COMMAND_NAME } from "@linxiraos/zeta/tools/report-issue-command";
 import { mockFetch } from "../helpers/fetch-mock";
 
 function openTempDb(): Database {

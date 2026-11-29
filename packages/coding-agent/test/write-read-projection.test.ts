@@ -3,24 +3,20 @@ import * as fs from "node:fs/promises";
 import * as os from "node:os";
 import * as path from "node:path";
 import type { AgentToolResult } from "@linxiraos/pi-agent-core";
-import * as capability from "@linxiraos/pi-coding-agent/capability";
-import { InternalUrlRouter } from "@linxiraos/pi-coding-agent/internal-urls/router";
-import type { ProtocolHandler } from "@linxiraos/pi-coding-agent/internal-urls/types";
-import { Settings } from "@linxiraos/pi-coding-agent/config/settings";
-import type { ClientBridge } from "@linxiraos/pi-coding-agent/session/client-bridge";
-import type { ToolSession } from "@linxiraos/pi-coding-agent/tools";
-import { wrapToolWithMetaNotice } from "@linxiraos/pi-coding-agent/tools/output-meta";
-import { ReadTool } from "@linxiraos/pi-coding-agent/tools/read";
-import { WriteTool } from "@linxiraos/pi-coding-agent/tools/write";
+import * as capability from "@linxiraos/zeta/capability";
+import { InternalUrlRouter } from "@linxiraos/zeta/internal-urls/router";
+import type { ProtocolHandler } from "@linxiraos/zeta/internal-urls/types";
+import { Settings } from "@linxiraos/zeta/config/settings";
+import type { ClientBridge } from "@linxiraos/zeta/session/client-bridge";
+import type { ToolSession } from "@linxiraos/zeta/tools";
+import { wrapToolWithMetaNotice } from "@linxiraos/zeta/tools/output-meta";
+import { ReadTool } from "@linxiraos/zeta/tools/read";
+import { WriteTool } from "@linxiraos/zeta/tools/write";
 import { readArchiveEntries, writeArchive } from "@linxiraos/pi-utils/ar";
 import { fakeSshTransport } from "./helpers/fake-ssh-transport";
 import { rejectionOf } from "./helpers/rejection";
 
-import {
-	cfgReadDefaultLimit,
-	cfgReadLineNumbers,
-	cfgToolsOutputMaxColumns,
-} from "@linxiraos/pi-coding-agent/tools/settings";
+import { cfgReadDefaultLimit, cfgReadLineNumbers, cfgToolsOutputMaxColumns } from "@linxiraos/zeta/tools/settings";
 
 function createSession(cwd: string, bridge?: ClientBridge, editMode: "replace" | "hashline" = "replace"): ToolSession {
 	return {

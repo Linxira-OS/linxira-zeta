@@ -3,25 +3,25 @@ import * as fs from "node:fs/promises";
 import * as os from "node:os";
 import * as path from "node:path";
 import { closeModelCache } from "@linxiraos/pi-catalog/model-cache";
-import { resetSettingsForTest, Settings } from "@linxiraos/pi-coding-agent/config/settings";
-import { CfgProtocolHandler, setCfgApprovalHost } from "@linxiraos/pi-coding-agent/internal-urls/cfg-protocol";
-import { parseInternalUrl } from "@linxiraos/pi-coding-agent/internal-urls/parse";
-import { type MCPAuthHandler, MCPManager } from "@linxiraos/pi-coding-agent/mcp/manager";
-import { ExtensionUiController } from "@linxiraos/pi-coding-agent/modes/controllers/extension-ui-controller";
-import { MCPCommandController } from "@linxiraos/pi-coding-agent/modes/controllers/mcp-command-controller";
-import { InteractiveMode } from "@linxiraos/pi-coding-agent/modes/interactive-mode";
-import { __resetAutoQaConsentForTests, resolveAutoQaConsent } from "@linxiraos/pi-coding-agent/tools/report-tool-issue";
+import { resetSettingsForTest, Settings } from "@linxiraos/zeta/config/settings";
+import { CfgProtocolHandler, setCfgApprovalHost } from "@linxiraos/zeta/internal-urls/cfg-protocol";
+import { parseInternalUrl } from "@linxiraos/zeta/internal-urls/parse";
+import { type MCPAuthHandler, MCPManager } from "@linxiraos/zeta/mcp/manager";
+import { ExtensionUiController } from "@linxiraos/zeta/modes/controllers/extension-ui-controller";
+import { MCPCommandController } from "@linxiraos/zeta/modes/controllers/mcp-command-controller";
+import { InteractiveMode } from "@linxiraos/zeta/modes/interactive-mode";
+import { __resetAutoQaConsentForTests, resolveAutoQaConsent } from "@linxiraos/zeta/tools/report-tool-issue";
 import {
 	cfgMarketplaceAutoUpdate,
 	cfgStartupChangelogMode,
 	cfgStartupCheckUpdate,
 	cfgStartupSetupWizard,
 	cfgStartupShowSplash,
-} from "@linxiraos/pi-coding-agent/modes/settings";
-import { AgentStorage } from "@linxiraos/pi-coding-agent/session/agent-storage";
-import { HistoryStorage } from "@linxiraos/pi-coding-agent/session/history-storage";
-import { closeSessionIndex } from "@linxiraos/pi-coding-agent/session/session-index";
-import type { ToolSession } from "@linxiraos/pi-coding-agent/tools";
+} from "@linxiraos/zeta/modes/settings";
+import { AgentStorage } from "@linxiraos/zeta/session/agent-storage";
+import { HistoryStorage } from "@linxiraos/zeta/session/history-storage";
+import { closeSessionIndex } from "@linxiraos/zeta/session/session-index";
+import type { ToolSession } from "@linxiraos/zeta/tools";
 import { initTheme } from "../src/ui/theme/service";
 import { getProjectDir, setProjectDir, Snowflake } from "@linxiraos/pi-utils";
 import * as utils from "@linxiraos/pi-utils";

@@ -1,8 +1,8 @@
 import { afterAll, describe, expect, it } from "bun:test";
 import type { FetchImpl } from "@linxiraos/pi-ai";
-import { ModelRegistry } from "@linxiraos/pi-coding-agent/config/model-registry";
-import { localeToKl, searchDuckDuckGo } from "@linxiraos/pi-coding-agent/web/search/providers/duckduckgo";
-import { parseSearchQuery } from "@linxiraos/pi-coding-agent/web/search/query";
+import { ModelRegistry } from "@linxiraos/zeta/config/model-registry";
+import { localeToKl, searchDuckDuckGo } from "@linxiraos/zeta/web/search/providers/duckduckgo";
+import { parseSearchQuery } from "@linxiraos/zeta/web/search/query";
 import { createInMemoryAuthStorage } from "../../helpers/agent-session-setup";
 
 const authStorage = createInMemoryAuthStorage();

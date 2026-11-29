@@ -1,6 +1,6 @@
 import { describe, expect, it } from "bun:test";
 import * as path from "node:path";
-import { hasFileAsPathComponent, loadSessionFile } from "@linxiraos/pi-coding-agent/session/session-loader";
+import { hasFileAsPathComponent, loadSessionFile } from "@linxiraos/zeta/session/session-loader";
 import { TempDir } from "@linxiraos/pi-utils";
 
 // Windows reports ENOENT (not ENOTDIR) when a path component is a regular

@@ -3,14 +3,14 @@ import * as fs from "node:fs/promises";
 import * as os from "node:os";
 import * as path from "node:path";
 import type { AgentToolResult } from "@linxiraos/pi-agent-core";
-import { Settings } from "@linxiraos/pi-coding-agent/config/settings";
-import { EditTool } from "@linxiraos/pi-coding-agent/edit";
-import type { ToolSession } from "@linxiraos/pi-coding-agent/tools";
-import { GrepTool } from "@linxiraos/pi-coding-agent/tools/grep";
-import { ReadTool } from "@linxiraos/pi-coding-agent/tools/read";
-import { getEditStore } from "@linxiraos/pi-coding-agent/edit/store";
-import { generateFileMentionMessages } from "@linxiraos/pi-coding-agent/utils/file-mentions";
-import { DEFAULT_MAX_BYTES, DEFAULT_MAX_LINES } from "@linxiraos/pi-coding-agent/tools/streaming-output";
+import { Settings } from "@linxiraos/zeta/config/settings";
+import { EditTool } from "@linxiraos/zeta/edit";
+import type { ToolSession } from "@linxiraos/zeta/tools";
+import { GrepTool } from "@linxiraos/zeta/tools/grep";
+import { ReadTool } from "@linxiraos/zeta/tools/read";
+import { getEditStore } from "@linxiraos/zeta/edit/store";
+import { generateFileMentionMessages } from "@linxiraos/zeta/utils/file-mentions";
+import { DEFAULT_MAX_BYTES, DEFAULT_MAX_LINES } from "@linxiraos/zeta/tools/streaming-output";
 import { removeWithRetries } from "@linxiraos/pi-utils";
 
 // A call whose arguments span several lines, so a structural read elides the

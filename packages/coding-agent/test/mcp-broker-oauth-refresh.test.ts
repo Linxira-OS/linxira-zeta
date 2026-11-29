@@ -31,10 +31,10 @@ import {
 	RemoteAuthCredentialStore,
 	startAuthBroker,
 } from "@linxiraos/pi-ai/auth-broker";
-import { createBrokerAuthStorage, refreshBrokerOAuthCredential } from "@linxiraos/pi-coding-agent/cli/auth-broker-cli";
-import { MCPManager } from "@linxiraos/pi-coding-agent/mcp/manager";
-import { mcpOAuthCredentialId } from "@linxiraos/pi-coding-agent/mcp/oauth-flow";
-import type { MCPServerConfig } from "@linxiraos/pi-coding-agent/mcp/types";
+import { createBrokerAuthStorage, refreshBrokerOAuthCredential } from "@linxiraos/zeta/cli/auth-broker-cli";
+import { MCPManager } from "@linxiraos/zeta/mcp/manager";
+import { mcpOAuthCredentialId } from "@linxiraos/zeta/mcp/oauth-flow";
+import type { MCPServerConfig } from "@linxiraos/zeta/mcp/types";
 import { removeWithRetries } from "@linxiraos/pi-utils";
 import type { Server } from "bun";
 

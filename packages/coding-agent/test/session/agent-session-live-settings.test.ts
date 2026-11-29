@@ -3,15 +3,11 @@ import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
 import { getBundledModel } from "@linxiraos/pi-catalog/models";
-import { ModelRegistry } from "@linxiraos/pi-coding-agent/config/model-registry";
-import { Settings } from "@linxiraos/pi-coding-agent/config/settings";
-import {
-	type CreateAgentSessionOptions,
-	createAgentSession,
-	discoverAuthStorage,
-} from "@linxiraos/pi-coding-agent/sdk";
-import type { AgentSession } from "@linxiraos/pi-coding-agent/session/agent-session";
-import { SessionManager } from "@linxiraos/pi-coding-agent/session/session-manager";
+import { ModelRegistry } from "@linxiraos/zeta/config/model-registry";
+import { Settings } from "@linxiraos/zeta/config/settings";
+import { type CreateAgentSessionOptions, createAgentSession, discoverAuthStorage } from "@linxiraos/zeta/sdk";
+import type { AgentSession } from "@linxiraos/zeta/session/agent-session";
+import { SessionManager } from "@linxiraos/zeta/session/session-manager";
 import { removeSyncWithRetries, Snowflake } from "@linxiraos/pi-utils";
 
 import {
@@ -21,11 +17,11 @@ import {
 	cfgTemperature,
 	cfgTierOpenai,
 	cfgTopP,
-} from "@linxiraos/pi-coding-agent/session/settings";
-import { cfgTtsrEnabled } from "@linxiraos/pi-coding-agent/export/ttsr-settings";
-import { cfgToolsFormat } from "@linxiraos/pi-coding-agent/session/context-settings";
-import { cfgInterruptMode } from "@linxiraos/pi-coding-agent/modes/settings";
-import { cfgSteeringMode } from "@linxiraos/pi-coding-agent/modes/settings";
+} from "@linxiraos/zeta/session/settings";
+import { cfgTtsrEnabled } from "@linxiraos/zeta/export/ttsr-settings";
+import { cfgToolsFormat } from "@linxiraos/zeta/session/context-settings";
+import { cfgInterruptMode } from "@linxiraos/zeta/modes/settings";
+import { cfgSteeringMode } from "@linxiraos/zeta/modes/settings";
 
 describe("AgentSession live settings", () => {
 	const tempDirs: string[] = [];

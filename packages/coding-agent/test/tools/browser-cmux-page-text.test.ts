@@ -1,7 +1,7 @@
 import { describe, expect, it, spyOn } from "bun:test";
-import { CmuxTab } from "@linxiraos/pi-coding-agent/tools/browser/cmux/cmux-tab";
-import { CmuxSocketClient } from "@linxiraos/pi-coding-agent/tools/browser/cmux/socket-client";
-import { acquireBrowser, releaseBrowser } from "@linxiraos/pi-coding-agent/tools/browser/registry";
+import { CmuxTab } from "@linxiraos/zeta/tools/browser/cmux/cmux-tab";
+import { CmuxSocketClient } from "@linxiraos/zeta/tools/browser/cmux/socket-client";
+import { acquireBrowser, releaseBrowser } from "@linxiraos/zeta/tools/browser/registry";
 import { chromiumAvailable } from "./chromium-probe";
 
 const CHROMIUM_AVAILABLE = await chromiumAvailable();
