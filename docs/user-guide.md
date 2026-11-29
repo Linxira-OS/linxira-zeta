@@ -171,7 +171,8 @@ Two display features live in the interactive TUI:
 
 - **Sidebar** (`/sidebar`, or the `tui.sidebar` setting): a 36-column right-hand
   gutter showing the context gauge, todo progress, detached subagents, MCP
-  server health, and a cached Git panel with the current branch, ahead/behind,
+  server health, unread side questions (click the entry to open `/btw queue`),
+  and a cached Git panel with the current branch, ahead/behind,
   staged/unstaged/untracked counts, and the last five commits. The Git panel
   hides itself outside a repository (or with Git integration disabled), and
   the sidebar needs at least 100 terminal columns; scrolled-back history never

@@ -109,6 +109,8 @@ export interface StatusModes {
 interface VcsSnapshot {
 	readonly cwd: string;
 	readonly branch: string | null;
+	/** Committed HEAD OID (null for a jj label or an unborn branch). */
+	readonly head: string | null;
 	readonly status: { staged: number; unstaged: number; untracked: number } | null;
 	readonly pr: { number: number; url: string } | null;
 	readonly worktree?: { projectName: string; worktreeName: string };
@@ -717,7 +719,9 @@ export class SessionStatusLine implements StatusLineModel {
 		}
 		if (!snapshot || snapshot.cwd !== cwd) return {};
 		return {
-			...(wantsGit ? { git: { branch: snapshot.branch, status: snapshot.status, pr: snapshot.pr } } : {}),
+			...(wantsGit
+				? { git: { branch: snapshot.branch, head: snapshot.head, status: snapshot.status, pr: snapshot.pr } }
+				: {}),
 			...(snapshot.worktree ? { worktree: snapshot.worktree } : {}),
 			...(snapshot.activeRepoRoot ? { activeRepoRoot: snapshot.activeRepoRoot } : {}),
 		};
@@ -758,12 +762,13 @@ export class SessionStatusLine implements StatusLineModel {
 			const gitCwd = active?.repoRoot ?? cwd;
 			const repository = vcs.repoForDisplay(gitCwd) ?? vcs.repo(gitCwd);
 			if (!repository) {
-				next = { cwd, branch: null, status: null, pr: null };
+				next = { cwd, branch: null, head: null, status: null, pr: null };
 			} else {
 				const git = repository.asGit();
 				const headBranch = (head: ReturnType<NonNullable<typeof git>["headSync"]> | undefined) =>
 					head?.kind === "ref" ? (head.branch ?? head.refName ?? "HEAD") : head ? "detached" : null;
-				const branch = git ? headBranch(git.headSync()) : ((await repository.label()) ?? null);
+				const head = git?.headSync();
+				const branch = git ? headBranch(head) : ((await repository.label()) ?? null);
 				// A colocated jj repository shows its own label; pull requests follow the git branch beneath it.
 				const operational = git ?? vcs.repo(gitCwd)?.asGit();
 				const prBranch = git ? branch : operational ? headBranch(operational.headSync()) : null;
@@ -777,6 +782,7 @@ export class SessionStatusLine implements StatusLineModel {
 				next = {
 					cwd,
 					branch,
+					head: (head ?? operational?.headSync())?.commit ?? null,
 					status: status && { staged: status.staged, unstaged: status.unstaged, untracked: status.untracked },
 					pr,
 					...(worktree ? { worktree } : {}),
@@ -784,7 +790,7 @@ export class SessionStatusLine implements StatusLineModel {
 				};
 			}
 		} catch {
-			next = { cwd, branch: null, status: null, pr: null };
+			next = { cwd, branch: null, head: null, status: null, pr: null };
 		} finally {
 			this.#vcsInFlight = false;
 		}

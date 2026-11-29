@@ -45,6 +45,30 @@ export interface SidebarGitStatusSummary {
 	untracked: number;
 }
 
+/**
+ * The status-line facts that force a cached Git refresh: the checked-out
+ * branch and the working-tree counts the status line already reads. The
+ * status line emits these whenever HEAD, the branch or the tree changes; the
+ * sidebar never polls for them itself.
+ */
+export interface SidebarGitStatusFacts {
+	readonly branch: string | null;
+	/** Committed HEAD OID; an amend or detached-HEAD move changes it without a branch change. */
+	readonly head?: string | null;
+	readonly status: {
+		readonly staged: number;
+		readonly unstaged: number;
+		readonly untracked: number;
+	} | null;
+}
+
+/** Stable key for {@link SidebarGitSource.syncStatus}; a changed key means a refresh is due. */
+export function sidebarGitStatusKey(git: SidebarGitStatusFacts | undefined, cwd = ""): string {
+	const status = git?.status;
+	const counts = status ? `${status.staged},${status.unstaged},${status.untracked}` : "-";
+	return `${cwd}\0${git?.branch ?? ""}\0${git?.head ?? ""}\0${counts}`;
+}
+
 const MINUTE_MS = 60_000;
 const HOUR_MS = 60 * MINUTE_MS;
 const DAY_MS = 24 * HOUR_MS;
@@ -255,6 +279,7 @@ export class SidebarGitSource {
 	#drain: Promise<void> | null = null;
 	#queued = false;
 	#disposed = false;
+	#statusKey: string | undefined;
 	#controller: AbortController | null = null;
 
 	constructor(options: SidebarGitSourceOptions) {
@@ -266,6 +291,19 @@ export class SidebarGitSource {
 	/** Last completed snapshot; `null` hides the Git widget. Never performs IO. */
 	snapshot(): SidebarGitSnapshot | null {
 		return this.#snapshot;
+	}
+
+	/**
+	 * Refresh only when the status line's Git facts changed since the last
+	 * call. The first call reads (so a repo opened with the session paints
+	 * once), and repeating the same HEAD/branch/status key performs no IO.
+	 * Include `cwd` so a session moving to another checkout still refreshes.
+	 */
+	syncStatus(git: SidebarGitStatusFacts | undefined, cwd = ""): Promise<void> | undefined {
+		const key = sidebarGitStatusKey(git, cwd);
+		if (key === this.#statusKey) return undefined;
+		this.#statusKey = key;
+		return this.refresh();
 	}
 
 	/** Refresh in the background; safe to call from any event callback. */
