@@ -119,4 +119,6 @@ export interface TspSurfaceProps {
     onResize?: (size: TspSurfaceSize) => void;
     /** Extra class for the outer element (host theming/layout hooks). */
     className?: string;
+    /** Base face requested by the program's `open` font. */
+    font?: "sans" | "mono";
 }
