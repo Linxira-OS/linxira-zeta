@@ -75,10 +75,13 @@ The guest side (`zetacode` / pi-tui) and the terminal side (Zeta Terminal's
 `TspHost`) expose independent evidence, so a failed native surface can be
 assigned to one side instead of guessed at:
 
-1. Start `zetacode` with `PI_TUI_NATIVE=1` (force the hello probe even inside a
-   multiplexer/test runtime) and `PI_TUI_TSP_RECORD=<path>.jsonl`. Every
-   outbound and inbound TSP message is appended with `ts`, `dir` (`send` or
-   `recv`), `verb`, parameters and body.
+1. Start `zetacode` normally: Zeta Terminal sets `TERM_PROGRAM=tern`
+   (Tern-compatible) and is detected automatically; no environment variable is
+   required. Older Zeta Terminal builds are recognized through their
+   `WAVETERM` executable path. Set `PI_TUI_TSP_RECORD=<path>.jsonl` to append
+   every outbound and inbound TSP message with `ts`, `dir` (`send` or `recv`),
+   `verb`, parameters and body. `PI_TUI_NATIVE=1` remains available to force
+   the probe inside a multiplexer or test runtime.
 2. In Zeta Terminal, open the block's developer console. The host logs
    `[tsp] hello received`, `[tsp] open surface`, or `[tsp] hello received but no
    surface opened before the activation timeout`.
@@ -94,7 +97,10 @@ assigned to one side instead of guessed at:
 
 A TSP reply may legitimately arrive just after the terminal answers the
 batch's DA1 sentinel; the guest waits a short grace period before falling back
-to the ANSI renderer. `TSP` handshake logs also say `hello confirmed`,
+to the ANSI renderer. On ConPTY, the guest advertises a private `paste`
+extension: the host wraps only those replies in a bracketed paste so the
+stock ConPTY forwards them; upstream Tern/OMP guests keep the standard raw
+OSC/APC transport. `TSP` handshake logs also say `hello confirmed`,
 `hello not confirmed`, or `unsupported protocol version`, so the recorder and
 the terminal log share the same decision point.
 
