@@ -22,7 +22,7 @@
 import { createTerminalDriver, type ProcessTerminalDriver, type TerminalDriverOptions } from "./driver";
 import { LoopWatchdog } from "./diag/loop-watchdog";
 import type { KeyEvent } from "./events";
-import { encodeHelloQuery, NativeSurfaces, TspConnection } from "./native";
+import { encodeHelloQuery, NativeSurfaces, TspConnection, type TspFraming } from "./native";
 import { isTernPane } from "./driver/caps/identity";
 import type { UiNode } from "./node";
 import type { Surface } from "./surface";
@@ -52,6 +52,8 @@ export interface HostOptions {
 	readonly intercept?: (event: InputEvent) => boolean;
 	/** Render natively when the terminal speaks TSP. Default true. */
 	readonly native?: boolean;
+	/** TSP output framing. Default: OSC 877 on ConPTY/Windows, APC elsewhere. */
+	readonly framing?: TspFraming;
 	/** Blank rows between two non-empty main blocks in the terminal renderer. Default 1. */
 	readonly separator?: (above: UiNode, below: UiNode) => number;
 	/** Frame-rate cap of the terminal renderer: shortest gap between frames in ms (may change). Default 16. */
@@ -243,6 +245,8 @@ type Renderer = Pick<
 export async function startHost(options: HostOptions): Promise<Host> {
 	const native = options.native ?? true;
 	const watchdog = new LoopWatchdog();
+	const framing: TspFraming =
+		options.framing ?? ((options.driver?.conpty ?? process.platform === "win32") ? "osc" : "apc");
 	let stopped = false;
 	let haltRenderer: (() => void) | undefined;
 	let cancelConfirmation: (() => void) | undefined;
@@ -250,7 +254,7 @@ export async function startHost(options: HostOptions): Promise<Host> {
 		{
 			isLoopStalled: () => watchdog.isStalled(),
 			...options.driver,
-			...(native ? { hello: encodeHelloQuery(options.version ? { ver: options.version } : {}) } : {}),
+			...(native ? { hello: encodeHelloQuery(options.version ? { ver: options.version } : {}, framing) } : {}),
 		},
 		() => {
 			if (stopped) return;
@@ -262,11 +266,15 @@ export async function startHost(options: HostOptions): Promise<Host> {
 	);
 	// Both read the reply to the driver's `hello` probe, so they exist before it starts.
 	const optimistic = native && isTernPane(options.driver?.env ?? Bun.env);
-	const assumed = optimistic ? TspConnection.assume(driver) : undefined;
+	const assumed = optimistic ? TspConnection.assume(driver, undefined, framing) : undefined;
 	// A terminal that answers the hello batch's DA1 first speaks no TSP: rows start without waiting out the deadline.
 	const connecting =
 		native && !optimistic
-			? TspConnection.connect(driver, { queried: true, settled: listener => driver.onHelloSettled(listener) })
+			? TspConnection.connect(driver, {
+					queried: true,
+					framing,
+					settled: listener => driver.onHelloSettled(listener),
+				})
 			: Promise.resolve(null);
 	// Keys typed while the driver probes and the renderer is chosen would reach no listener: hold them for it.
 	const early: InputEvent[] = [];

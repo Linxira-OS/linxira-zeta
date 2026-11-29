@@ -153,3 +153,12 @@ describe("TSP framing", () => {
 		} as never);
 	});
 });
+
+describe("TSP OSC framing", () => {
+	it("encodes guest output and hello as OSC 877 for ConPTY", () => {
+		const hello = encodeHelloQuery({ ver: "1.2" }, "osc");
+		expect(hello.startsWith("\x1b]877;tsp;q;")).toBe(true);
+		expect(hello.endsWith("\x1b\\")).toBe(true);
+		expect(encodeTsp("f", "{}", undefined, 1024, "osc")).toBe("\x1b]877;tsp;f;{}\x1b\\");
+	});
+});
