@@ -11,6 +11,7 @@ import { applyBinaryPatch } from "@linxiraos/pi-natives";
 import {
 	$which,
 	APP_NAME,
+	CLI_BIN_NAME,
 	compareVersions,
 	formatBytes,
 	getProjectDir,
