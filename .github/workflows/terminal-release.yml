@@ -1,0 +1,84 @@
+name: Terminal release assets
+
+# Terminal has its own npm/Go toolchain, so it packages independently and
+# attaches the resulting installers to the Zeta GitHub Release that triggered
+# this workflow. The upstream Wave publish workflow is intentionally not used:
+# Zeta ships its own product identity and release bucket.
+on:
+  release:
+    types: [published]
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Existing release tag to attach Terminal assets to
+        required: true
+        type: string
+
+permissions:
+  contents: write
+
+concurrency:
+  group: terminal-release-${{ github.event.release.tag_name || inputs.tag }}
+  cancel-in-progress: false
+
+jobs:
+  package:
+    name: Package Terminal (${{ matrix.platform }})
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - platform: linux-x64
+            runner: ubuntu-22.04
+            build_args: "--linux zip"
+          - platform: win-x64
+            runner: windows-latest
+            build_args: "--win zip"
+    env:
+      WAVETERM_SKIP_APP_DEPS: "1"
+      GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: terminal/package-lock.json
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: terminal/go.mod
+          cache-dependency-path: terminal/go.sum
+      - uses: arduino/setup-task@v2
+        with:
+          version: 3.x
+          repo-token: ${{ secrets.GITHUB_TOKEN }}
+      - name: Install dependencies
+        working-directory: terminal
+        run: npm ci --no-audit --no-fund
+      - name: Build frontend and backend
+        working-directory: terminal
+        run: |
+          npm run build:prod
+          task build:backend
+          task build:tsunamiscaffold
+        shell: bash
+      - name: Package
+        working-directory: terminal
+        run: npm exec electron-builder -- -c electron-builder.config.cjs -p never ${{ matrix.build_args }}
+        shell: bash
+      - name: Attach to release
+        working-directory: terminal
+        shell: bash
+        run: |
+          tag="${{ github.event.release.tag_name || inputs.tag }}"
+          shopt -s nullglob
+          assets=(make/*.zip make/*.exe make/*.AppImage)
+          if [ ${#assets[@]} -eq 0 ]; then
+            echo "no Terminal package artifacts produced" >&2
+            exit 1
+          fi
+          gh release upload "$tag" "${assets[@]}" --clobber
