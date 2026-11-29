@@ -12,14 +12,13 @@
 import * as fs from "node:fs/promises";
 import * as path from "node:path";
 import { ipcEndpoint } from "@linxiraos/pi-natives";
-import { acquireFileLock, type FileLockHandle, logger, tryAcquireFileLock } from "@linxiraos/pi-utils";
+import { acquireFileLock, errorMessage, type FileLockHandle, logger, tryAcquireFileLock } from "@linxiraos/pi-utils";
 import { ToolError } from "../../tools/tool-errors";
 import { DISASM_BACKENDS, type DisasmBackend } from "../../disasm/backend";
 import {
 	DISASM_UNIT_KIND,
 	type DisasmUnitParams,
 	type DisasmUnitState,
-	errorMessage,
 	formatDatabaseHandle,
 	type HostRequest,
 	type HostStatus,

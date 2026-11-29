@@ -3,6 +3,7 @@ import * as path from "node:path";
 
 import { RpcClient } from "@linxiraos/zeta/modes/rpc/rpc-client";
 
+import { errorMessage } from "@linxiraos/pi-utils";
 import { installAgent } from "./agent";
 import type { AgentBinaries, AgentConfig, GatewayConfig, TbTask, TrialResult, TrialUsage, VmonConfig } from "./types";
 import { TrialVm } from "./vmon";
@@ -26,10 +27,6 @@ const SERVICE_GRACE_ENV: Record<string, string> = { ZETA_DAEMON_IDLE_GRACE_MS: S
 
 function elapsedMs(startedAt: number): number {
 	return Math.round(performance.now() - startedAt);
-}
-
-function errorMessage(error: unknown): string {
-	return error instanceof Error ? error.message : String(error);
 }
 
 async function ensureHostDir(dir: string): Promise<void> {

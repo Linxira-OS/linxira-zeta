@@ -16,9 +16,8 @@ import * as path from "node:path";
 import { $ } from "bun";
 import { dlopen, FFIType, ptr } from "bun:ffi";
 import { COMPRESS_SCRATCH_PREFIX } from "@linxiraos/pi-stats/parser";
-import { isEnoent } from "@linxiraos/pi-utils";
+import { errorMessage, isEnoent } from "@linxiraos/pi-utils";
 import { FileSessionStorage } from "../session/session-storage";
-import { errorMessage } from "../slash-commands/helpers/parse";
 import { sha256File } from "../utils/file-hash";
 
 const SCRATCH_GLOB = new Bun.Glob(`**/${COMPRESS_SCRATCH_PREFIX}*`);
@@ -245,7 +244,7 @@ export async function compressionWorks(dir: string, method: CompressMethod): Pro
 	try {
 		await Bun.write(path.join(scratch, SCRATCH_OWNER_MARKER), "");
 		const probe = path.join(scratch, "probe.txt");
-		await Bun.write(probe, "zetacode gc compression probe\n".repeat(10_000));
+		await Bun.write(probe, "omp gc compression probe\n".repeat(10_000));
 		const candidate = await compressCandidate(probe);
 		if (!candidate) return false;
 		const batch = await compressFilesInPlace([candidate], method, new Set());
@@ -298,7 +297,7 @@ function unchangedSinceSelection(candidate: CompressCandidate): boolean {
 /**
  * Rename `copyPath` over `candidate.path` if the original is unchanged, checked
  * immediately before the rename. Transcripts swap under the session publish
- * lock, which serializes them against appends from any zetacode binary.
+ * lock, which serializes them against appends from any omp binary.
  */
 function swapIfUnchanged(
 	storage: FileSessionStorage,

@@ -417,7 +417,12 @@ import {
 } from "../vibe/runtime";
 import type { VibeModeState } from "../vibe/state";
 import type { AgentSessionEvent, AgentSessionEventListener, WakeSources } from "./agent-session-events";
-import { type AgentViewSession, isLocalAgentSession } from "./agent-session-handle";
+import {
+	type AgentModelChange,
+	type AgentModelSelectionState,
+	type AgentViewSession,
+	isLocalAgentSession,
+} from "./agent-session-handle";
 import {
 	asyncJobSnapshot,
 	asyncJobTree,
@@ -3571,6 +3576,7 @@ export class AgentSession implements SettingsScope, AgentViewSession {
 			getEnabledToolNames: () => this.getEnabledToolNames(),
 			toolRegistry: () => this.#tools.registry,
 			planModeEnabled: () => this.#planModeState?.enabled === true,
+			goalBudgetLimited: () => false,
 			prewalkWillHandoff: () => this.#prewalk.willHandoff,
 			consumeLastServedToolChoiceLabel: () => this.#toolChoiceQueue.consumeLastServedLabel(),
 			phasesChanged: () => this.#mirrorTodoPhases(),
@@ -15683,6 +15689,18 @@ export class AgentSession implements SettingsScope, AgentViewSession {
 		options?: { ephemeral?: boolean },
 	): Promise<void> {
 		await this.#models.setModelTemporary(model, thinkingLevel, options);
+	}
+
+	/** Apply an agent URL change using session-only controls. */
+	async applyAgentModelChange(change: AgentModelChange): Promise<AgentModelSelectionState> {
+		if (this.#isDisposed) throw new Error("Agent session is closed.");
+		if (!("effort" in change)) {
+			throw new Error(`Agent model change for kind "${change.kind}" is not supported by this session.`);
+		}
+		this.setThinkingLevel(change.effort);
+		const model = this.model;
+		if (!model) throw new Error("Agent session has no active model.");
+		return { model: formatModelStringWithRouting(model), effort: this.configuredThinkingLevel() };
 	}
 
 	/** Cycles the scoped model set, or all available models when no scope exists. */

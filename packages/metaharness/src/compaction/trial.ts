@@ -1,5 +1,5 @@
 /**
- * One compaction-benchmark trial: omp on one ProgramBench task inside an
+ * One compaction-benchmark trial: zetacode on one ProgramBench task inside an
  * offline Docker container on the bench host, with every turn's request size
  * recorded.
  *
@@ -9,7 +9,7 @@
  *   container, so the image holds the workspace and the session prefix with no
  *   tool mid-run.
  * - **Arm** (`resumeSession` set): starts from that fork image, resumes the
- *   captured session under the arm's context policy (`configYaml`: omp
+ *   captured session under the arm's context policy (`configYaml`: zetacode
  *   auto-compaction method, or `fresh` for the session-rebuild method), and stops
  *   at the baseline's final turn count so every arm is scored after equal work.
  *
@@ -17,14 +17,14 @@
  * continue prompt (as PaperBench's IterativeAgent does); ten minutes before the
  * deadline it is interrupted and gets ProgramBench's wrap-up instruction.
  *
- * Architecture: omp runs detached in the container (`--mode json`, one process
+ * Architecture: zetacode runs detached in the container (`--mode json`, one process
  * per segment, `--resume <session>` after the first) and writes its event stream
- * to a log the runner follows over SSH. The container has no network; omp reaches
+ * to a log the runner follows over SSH. The container has no network; zetacode reaches
  * the host's auth gateway through an SSH-forwarded unix socket and a relay.
  */
 import * as fs from "node:fs/promises";
 import * as path from "node:path";
-import { prompt } from "@linxiraos/pi-utils";
+import { errorMessage, prompt } from "@linxiraos/pi-utils";
 import { benchSettingsYaml } from "../bench-settings";
 import type { Subprocess } from "bun";
 import { type FreshStart, HISTORY_DIR } from "./fresh";
@@ -45,10 +45,10 @@ import {
 } from "./programbench";
 import { type RemoteHost, shq } from "./remote";
 
-const OMP_PATH = "/opt/omp/omp";
+const ZETA_PATH = "/opt/zetacode/zetacode";
 /** Read-only bind mount holding prompts, the relay, and Zeta config. */
 const SUPPORT_DIR = "/opt/cbench";
-const GATEWAY_SOCKET_DIR = "/run/omp-gw";
+const GATEWAY_SOCKET_DIR = "/run/zetacode-gw";
 const RELAY_PORT = 4000;
 /** Session directory inside the task container. */
 export const SESSION_DIR = `${AGENT_HOME}/sessions`;
@@ -82,7 +82,7 @@ export interface TrialConfig {
 	/** Run id; names the container, the fork image tag, and artifact directories. */
 	runName: string;
 	task: ProgramBenchTask;
-	/** `provider/model[@upstream]` passed to omp. */
+	/** `provider/model[@upstream]` passed to zetacode. */
 	model: string;
 	tools: string[];
 	host: RemoteHost;
@@ -90,7 +90,7 @@ export interface TrialConfig {
 	remoteRoot: string;
 	/** Local artifact directory for this run. */
 	localDir: string;
-	/** Local self-contained omp linux-x64 binary and its package version. */
+	/** Local self-contained zetacode linux-x64 binary and its package version. */
 	binary: { path: string; version: string };
 	/** Local auth gateway the container reaches through the forwarded socket. */
 	gatewayUrl: string;
@@ -159,7 +159,7 @@ export interface TrialSummary {
 	turns: number;
 	segments: number;
 	continues: number;
-	/** omp auto-compactions completed (`auto_compaction_end` events). */
+	/** zetacode auto-compactions completed (`auto_compaction_end` events). */
 	compactions: number;
 	/** Session rebuilds by the fresh-start arm. */
 	resets: number;
@@ -209,12 +209,12 @@ export async function runTrial(config: TrialConfig): Promise<TrialSummary> {
 	const remoteRun = path.posix.join(config.remoteRoot, "runs", config.runName);
 	const supportDir = path.posix.join(remoteRun, "support");
 	const socketDir = path.posix.join(remoteRun, "gw");
-	const remoteBinary = path.posix.join(config.remoteRoot, "bin", `omp-linux-x64-${config.binary.version}`);
+	const remoteBinary = path.posix.join(config.remoteRoot, "bin", `zetacode-linux-x64-${config.binary.version}`);
 	await fs.mkdir(config.localDir, { recursive: true });
 
 	await host.sh(`mkdir -p ${shq(supportDir)} ${shq(socketDir)} ${shq(path.posix.dirname(remoteBinary))}`);
 	if ((await host.sh(`test -x ${shq(remoteBinary)}`, { nothrow: true })).exitCode !== 0) {
-		log(`upload omp ${config.binary.version}`);
+		log(`upload zetacode ${config.binary.version}`);
 		await host.upload(config.binary.path, `${remoteBinary}.part`);
 		await host.sh(
 			`chmod 755 ${shq(`${remoteBinary}.part`)} && mv ${shq(`${remoteBinary}.part`)} ${shq(remoteBinary)}`,
@@ -551,7 +551,7 @@ async function applyFresh(
 	return target;
 }
 
-/** Launch one detached omp process for a segment and follow its event log until it exits. */
+/** Launch one detached zetacode process for a segment and follow its event log until it exits. */
 async function runSegment(
 	config: TrialConfig,
 	container: string,
@@ -564,7 +564,7 @@ async function runSegment(
 	const { host } = config;
 	await host.write(`${supportDir}/prompt-${index}.md`, text);
 	const argv = [
-		OMP_PATH,
+		ZETA_PATH,
 		"--mode",
 		"json",
 		"-p",
@@ -622,7 +622,7 @@ async function startContainer(
 			"-v",
 			shq(`${dirs.socketDir}:${GATEWAY_SOCKET_DIR}`),
 			"-v",
-			shq(`${dirs.remoteBinary}:${OMP_PATH}:ro`),
+			shq(`${dirs.remoteBinary}:${ZETA_PATH}:ro`),
 			shq(config.image),
 			"sleep infinity",
 		].join(" "),
@@ -725,7 +725,7 @@ function formatReport(summary: TrialSummary, turns: TurnRecord[], forkTokens: nu
 	const fork = summary.fork;
 	return `# Compaction trial: ${summary.runName}
 
-- Task: \`${summary.task}\` · model \`${summary.model}\` · omp ${summary.ompVersion} · image \`${summary.image}\`
+- Task: \`${summary.task}\` · model \`${summary.model}\` · zetacode ${summary.ompVersion} · image \`${summary.image}\`
 - Turns ${summary.startTurn}→${summary.turns} over ${summary.segments} segments (${summary.continues} continues, ${summary.compactions} compactions, ${summary.resets} resets), stopped: ${summary.stopReason}
 - Agent wall time ${formatDuration(summary.agentWallSec)} · cost $${summary.costUsd.toFixed(2)} · peak request ${summary.peakPromptTokens} tokens
 - First natural stop: ${summary.naturalStop ? `turn ${summary.naturalStop.turn} at ${summary.naturalStop.promptTokens} tokens (${formatDuration(summary.naturalStop.elapsedSec)})` : "none"}
@@ -743,8 +743,4 @@ function formatDuration(seconds: number): string {
 	return hours > 0
 		? `${hours}h${minutes.toString().padStart(2, "0")}m`
 		: `${minutes}m${(seconds % 60).toString().padStart(2, "0")}s`;
-}
-
-function errorMessage(error: unknown): string {
-	return error instanceof Error ? error.message : String(error);
 }

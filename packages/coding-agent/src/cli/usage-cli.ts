@@ -29,7 +29,7 @@ import { OAUTH_ORG_POLICY_BLOCK_SCOPE } from "@linxiraos/pi-ai/auth-storage";
 import type { ClientUsageClientSummary } from "@linxiraos/pi-ai/usage";
 import { formatProviderName } from "../modes/view-model/chrome/format";
 import { peakBuckets, sparkline } from "@linxiraos/pi-tui/term/painters/chart";
-import { formatDuration, formatNumber, getProjectDir, sanitizeText } from "@linxiraos/pi-utils";
+import { errorMessage, formatDuration, formatNumber, getProjectDir, sanitizeText } from "@linxiraos/pi-utils";
 import chalk from "@linxiraos/pi-utils/chalk";
 import { ModelRegistry } from "../config/model-registry";
 import { Settings } from "../config/settings";
@@ -46,7 +46,6 @@ import {
 	resetSpendVerdict,
 } from "../session/reset-expiry";
 import { formatCodexUsageReportLabel, usageReportIdentity } from "../slash-commands/helpers/active-oauth-account";
-import { errorMessage } from "../slash-commands/helpers/parse";
 import {
 	describeRedeemOutcome,
 	formatResetProviderName,
@@ -856,7 +855,7 @@ function formatResetExpiryBanner(
 		const command =
 			stored.length === 1 ? `/usage reset ${warning.provider}/${stored[0]!.credentialId}` : "/usage reset";
 		lines.push(
-			`    ${verdicts[index]!.kind === "off" ? "spend it" : "or now"}:  ${chalk.cyan(command)} ${chalk.dim("in omp")}`,
+			`    ${verdicts[index]!.kind === "off" ? "spend it" : "or now"}:  ${chalk.cyan(command)} ${chalk.dim("in zetacode")}`,
 		);
 	});
 	return lines;

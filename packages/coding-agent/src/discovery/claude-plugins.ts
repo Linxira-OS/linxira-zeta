@@ -6,7 +6,7 @@
  */
 import * as fs from "node:fs/promises";
 import * as path from "node:path";
-import { isRecord, logger } from "@linxiraos/pi-utils";
+import { isRecord, logger, pathIsWithinLexical } from "@linxiraos/pi-utils";
 import { isUserSourceEnabled, registerProvider } from "../capability";
 import { readFile } from "../capability/fs";
 import { type Hook, hookCapability } from "../capability/hook";
@@ -105,8 +105,8 @@ async function readMarketplaceRootManifest(root: ClaudePluginRoot): Promise<Clau
 	const catalogs = await Promise.all(
 		[
 			path.join(root.path, "marketplace.json"),
-			path.join(root.path, ".claude-plugin", "marketplace.json"),
 			path.join(root.path, ".zeta-plugin", "marketplace.json"),
+			path.join(root.path, ".claude-plugin", "marketplace.json"),
 		].map(catalogPath => readFile(catalogPath)),
 	);
 
@@ -130,11 +130,6 @@ async function readMarketplaceRootManifest(root: ClaudePluginRoot): Promise<Clau
 		}
 	}
 	return null;
-}
-
-function isWithinPluginRoot(rootPath: string, targetPath: string): boolean {
-	const relative = path.relative(rootPath, targetPath);
-	return relative === "" || (!relative.startsWith("..") && !path.isAbsolute(relative));
 }
 
 /**
@@ -194,7 +189,7 @@ async function resolvePluginDir(root: ClaudePluginRoot, options: ResolvePluginDi
 	}
 	for (const { entryPath, key } of configured) {
 		const resolved = path.resolve(root.path, entryPath);
-		if (!isWithinPluginRoot(root.path, resolved)) {
+		if (!pathIsWithinLexical(root.path, resolved)) {
 			warnings.push(
 				`[claude-plugins] Ignoring ${String(key)} path outside plugin root for ${root.id}: ${entryPath}`,
 			);
@@ -238,7 +233,7 @@ async function loadSkills(ctx: LoadContext): Promise<LoadResult<Skill>> {
 					}),
 				),
 			);
-			// Claude Code parity: `${CLAUDE_PLUGIN_ROOT}` / `${OMP_PLUGIN_ROOT}`
+			// Claude Code parity: `${CLAUDE_PLUGIN_ROOT}` / `${ZETA_PLUGIN_ROOT}`
 			// resolve in skill Markdown bodies (#20165) — substitute the plugin
 			// install path when the content is loaded, not in bash.
 			const substitutedResults = scanResults.map(result => ({
@@ -327,7 +322,7 @@ async function loadSlashCommands(ctx: LoadContext): Promise<LoadResult<SlashComm
 										name: root.plugin ? `${root.plugin}:${cmdName}` : cmdName,
 										path: dir,
 										// Claude Code parity: resolve ${CLAUDE_PLUGIN_ROOT} /
-										// ${OMP_PLUGIN_ROOT} in command Markdown bodies (#20165).
+										// ${ZETA_PLUGIN_ROOT} in command Markdown bodies (#20165).
 										content: substitutePluginRoot(content, root.path),
 										level: root.scope,
 										_source: createSourceMeta(PROVIDER_ID, dir, root.scope, root.origin),
@@ -348,7 +343,7 @@ async function loadSlashCommands(ctx: LoadContext): Promise<LoadResult<SlashComm
 								name: root.plugin ? `${root.plugin}:${cmdName}` : cmdName,
 								path: filePath,
 								// Claude Code parity: resolve ${CLAUDE_PLUGIN_ROOT} /
-								// ${OMP_PLUGIN_ROOT} in command Markdown bodies (#20165).
+								// ${ZETA_PLUGIN_ROOT} in command Markdown bodies (#20165).
 								content: substitutePluginRoot(content, root.path),
 								level: root.scope,
 								_source: source,
@@ -479,14 +474,69 @@ function extractServerMap(obj: Record<string, unknown>): Record<string, unknown>
  * Resolve where a plugin's MCP servers come from, honoring the manifest's
  * `mcpServers` field before the conventional root `.mcp.json`.
  *
- * `.claude-plugin/plugin.json` declares where an MCP config lives.
+ * `.zeta-plugin/plugin.json` takes precedence over `.claude-plugin/plugin.json`.
  * The field may be an inline object (the server map itself) or a string path to
  * a config file within the plugin root; a path escaping the root is rejected
  * with a warning. When no manifest declares the field, `<root>/.mcp.json` is the
  * fallback source.
  */
-function fallbackMCPConfig(root: ClaudePluginRoot): ResolvedMCPConfig {
+async function resolvePluginMCPConfig(root: ClaudePluginRoot): Promise<ResolvedMCPConfig> {
 	const fallback = path.join(root.path, ".mcp.json");
+	for (const manifestDir of [".zeta-plugin", ".claude-plugin"]) {
+		const manifestPath = path.join(root.path, manifestDir, "plugin.json");
+		const raw = await readFile(manifestPath);
+		if (raw === null) continue;
+
+		let parsed: unknown;
+		try {
+			parsed = JSON.parse(raw);
+		} catch {
+			continue;
+		}
+		if (!isRecord(parsed)) continue;
+		const pointer = parsed.mcpServers;
+
+		// Inline object form: the manifest value is the server map itself, rooted
+		// at the plugin directory (Claude's ${CLAUDE_PLUGIN_ROOT} base).
+		if (isRecord(pointer)) {
+			return {
+				path: null,
+				inlineServers: pointer,
+				sourcePath: manifestPath,
+				baseDir: root.path,
+				declared: true,
+				warnings: [],
+			};
+		}
+
+		// File-pointer form: resolve the named config file within the plugin root.
+		if (typeof pointer === "string") {
+			const configured = pointer.trim();
+			if (configured.length === 0) continue;
+			const resolved = path.resolve(root.path, configured);
+			if (!pathIsWithinLexical(root.path, resolved)) {
+				return {
+					path: null,
+					inlineServers: null,
+					sourcePath: manifestPath,
+					baseDir: root.path,
+					declared: true,
+					warnings: [
+						`[claude-plugins] Ignoring mcpServers path outside plugin root for ${root.id}: ${configured}`,
+					],
+				};
+			}
+			return {
+				path: resolved,
+				inlineServers: null,
+				sourcePath: resolved,
+				baseDir: path.dirname(resolved),
+				declared: true,
+				warnings: [],
+			};
+		}
+	}
+
 	return {
 		path: fallback,
 		inlineServers: null,
@@ -497,67 +547,11 @@ function fallbackMCPConfig(root: ClaudePluginRoot): ResolvedMCPConfig {
 	};
 }
 
-async function resolvePluginMCPConfig(root: ClaudePluginRoot): Promise<ResolvedMCPConfig> {
-	const manifestPath = path.join(root.path, ".claude-plugin", "plugin.json");
-	const raw = await readFile(manifestPath);
-	if (raw === null) return fallbackMCPConfig(root);
-
-	let parsed: unknown;
-	try {
-		parsed = JSON.parse(raw);
-	} catch {
-		return fallbackMCPConfig(root);
-	}
-	if (!isRecord(parsed)) return fallbackMCPConfig(root);
-	const pointer = parsed.mcpServers;
-
-	// Inline object form: the manifest value is the server map itself, rooted
-	// at the plugin directory (Claude's ${CLAUDE_PLUGIN_ROOT} base).
-	if (isRecord(pointer)) {
-		return {
-			path: null,
-			inlineServers: pointer,
-			sourcePath: manifestPath,
-			baseDir: root.path,
-			declared: true,
-			warnings: [],
-		};
-	}
-
-	// File-pointer form: resolve the named config file within the plugin root.
-	if (typeof pointer === "string") {
-		const configured = pointer.trim();
-		if (configured.length === 0) return fallbackMCPConfig(root);
-		const resolved = path.resolve(root.path, configured);
-		if (!isWithinPluginRoot(root.path, resolved)) {
-			return {
-				path: null,
-				inlineServers: null,
-				sourcePath: manifestPath,
-				baseDir: root.path,
-				declared: true,
-				warnings: [`[claude-plugins] Ignoring mcpServers path outside plugin root for ${root.id}: ${configured}`],
-			};
-		}
-		return {
-			path: resolved,
-			inlineServers: null,
-			sourcePath: resolved,
-			baseDir: path.dirname(resolved),
-			declared: true,
-			warnings: [],
-		};
-	}
-
-	return fallbackMCPConfig(root);
-}
-
 /**
  * Split a marketplace stdio env map into final values and legacy values.
  *
  * `${VAR}`/`${VAR:-default}` placeholders (and `${CLAUDE_PLUGIN_ROOT}` /
- * `${ZETA_PLUGIN_ROOT}` / the legacy `${OMP_PLUGIN_ROOT}` alias) are expanded
- * here and recorded as literal keys: the
+ * `${ZETA_PLUGIN_ROOT}`) are expanded here and recorded as literal keys: the
  * result is final package data and must never be reinterpreted later as a
  * bare env name or `!command` (a second resolution would execute expanded
  * values or substitute ambient variables). Values that contained no
@@ -575,13 +569,12 @@ async function resolveMarketplaceEnv(
 	const literalKeys: string[] = [];
 	for (const [key, rawValue] of Object.entries(env)) {
 		// Feed the reserved plugin-root names through extraEnv: expansion then
-		// cannot consume an ambient CLAUDE_PLUGIN_ROOT/ZETA_PLUGIN_ROOT/
-		// OMP_PLUGIN_ROOT, and the registered root inserted as the value is
-		// never re-scanned for `${...}`.
+		// cannot consume an ambient CLAUDE_PLUGIN_ROOT/ZETA_PLUGIN_ROOT, and
+		// the registered root inserted as the value is never re-scanned
+		// for `${...}`.
 		const final = expandEnvVarsDeep(rawValue, {
 			CLAUDE_PLUGIN_ROOT: rootPath,
 			ZETA_PLUGIN_ROOT: rootPath,
-			OMP_PLUGIN_ROOT: rootPath,
 		}) as string;
 		if (final !== rawValue) literalKeys.push(key);
 		resolved[key] = final;

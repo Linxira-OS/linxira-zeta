@@ -1,46 +1,43 @@
-import { SKILLS_REGISTRY_UNAVAILABLE } from "@linxiraos/pi-wire/skillshare";
-import { M } from "../i18n";
-import { Settings } from "../config/settings";
-import { cfgSkillsRegistryUrl } from "../extensibility/settings";
-import { getEmbeddedDoc } from "../internal-urls/docs-index";
+import { errorMessage } from "@linxiraos/pi-utils";
+import type { InteractiveModeContext } from "../modes/types";
 import { SkillshareClient } from "../skillshare/client";
-import { formatInstalledSkills, formatSkillSearch, listInstalledSkills } from "../skillshare/installer";
+import {
+	formatInstalledSkills,
+	formatScriptApproval,
+	formatSkillChanges,
+	formatSkillSearch,
+	installSkillPackages,
+	listInstalledSkills,
+	type SkillChange,
+	type SkillInstallHooks,
+	updateSkillPackages,
+} from "../skillshare/installer";
 import { clearSubmittedText } from "./helpers/draft";
-import { errorMessage, parseSubcommand } from "./helpers/parse";
+import { parseSubcommand } from "./helpers/parse";
 import type { SlashCommandSpec } from "./types";
 
 const USAGE = [
-	"No skill registry ships with Zeta. Extra skills come from the npm package",
-	"@linxiraos/linxira-skills (`npm i -g @linxiraos/linxira-skills`), or set",
-	"your own registry URL in skills.registryUrl.",
-	"",
-	"Skill registry commands:",
-	"  /skills search <query>                        Search the configured registry",
+	"Skill registry (skills.zeta.sh) commands:",
+	"  /skills search <query>                        Search the registry",
 	"  /skills install <@scope/name[@range]>… [-g]   Install into this project (-g: user-global)",
 	"  /skills installed                             List installed registry skills",
 	"  /skills update [@scope/name…] [-g]            Update within the ranges in skills.json",
 ].join("\n");
 
-/**
- * Prompt-only install/update: the agent reads the built-in skills guide and
- * performs the operation with the tools of the conversation it is running in.
- * There is no second installer implementation and no registry assumption.
- */
-async function buildSkillsDocPrompt(request: string): Promise<string> {
-	const doc = await getEmbeddedDoc("skills.md");
-	return [
-		"The user invoked `/skills`. Handle the request in this conversation using its own file and shell tools.",
-		"Do not assume a registry is configured. Read the built-in skills documentation below, then install to the project or user skill directory the user asked for; if the user gave a link, fetch and follow that link.",
-		"Built-in documentation: `zeta://docs/skills.md`.",
-		`Request: ${request}`,
-		"",
-		doc ?? "Built-in skills documentation is unavailable; read `zeta://docs/skills.md`.",
-	].join("\n");
+/** Split `<name…> [--global|-g]`; unknown flags are errors. */
+function parseTargets(rest: string): { names: string[]; global: boolean } | { error: string } {
+	const names: string[] = [];
+	let global = false;
+	for (const token of rest.split(/\s+/)) {
+		if (!token) continue;
+		if (token === "--global" || token === "-g") global = true;
+		else if (token.startsWith("-")) return { error: `Unknown option: ${token}\n\n${USAGE}` };
+		else names.push(token);
+	}
+	return { names, global };
 }
 
-async function withClient<T>(cwd: string, run: (client: SkillshareClient) => Promise<T>): Promise<T> {
-	const settings = await Settings.loadReadOnly({ cwd });
-	if (!cfgSkillsRegistryUrl.get(settings).trim()) throw new Error(SKILLS_REGISTRY_UNAVAILABLE);
+async function withClient<T>(run: (client: SkillshareClient) => Promise<T>): Promise<T> {
 	const client = await SkillshareClient.create();
 	try {
 		return await run(client);
@@ -49,55 +46,38 @@ async function withClient<T>(cwd: string, run: (client: SkillshareClient) => Pro
 	}
 }
 
+function tuiHooks(ctx: InteractiveModeContext): SkillInstallHooks {
+	return {
+		warn: message => ctx.showWarning(message),
+		confirmScripts: request => ctx.showHookConfirm("Install skill with scripts?", formatScriptApproval(request)),
+	};
+}
+
+async function reportChanges(ctx: InteractiveModeContext, changes: SkillChange[]): Promise<void> {
+	if (changes.length === 0) {
+		ctx.showStatus("Registry skills are already up to date.");
+		return;
+	}
+	await ctx.refreshSkillState();
+	ctx.showStatus(formatSkillChanges(changes));
+}
+
 export const BUILTIN_SKILLS_SLASH_COMMANDS: ReadonlyArray<SlashCommandSpec> = [
 	{
 		name: "skills",
 		icon: "skill",
-		description: () => M.cmdSkills,
+		description: "Search, install, and update skills from the skills.zeta.sh registry",
 		subcommands: [
-			{ name: "search", description: () => M.cmdSkillsSearch, usage: "<query>" },
-			{ name: "install", description: () => M.cmdSkillsInstall, usage: "<@scope/name[@range]>… [--global]" },
-			{ name: "installed", description: () => M.cmdSkillsInstalled },
+			{ name: "search", description: "Search the skill registry", usage: "<query>" },
+			{ name: "install", description: "Install registry skills", usage: "<@scope/name[@range]>… [--global]" },
+			{ name: "installed", description: "List installed registry skills" },
 			{
 				name: "update",
-				description: () => M.cmdSkillsUpdate,
+				description: "Update registry skills within their ranges",
 				usage: "[@scope/name…] [--global]",
 			},
 		],
 		allowArgs: true,
-		handle: async (command, runtime) => {
-			const { verb, rest } = parseSubcommand(command.args);
-			const cwd = runtime.sessionManager.getCwd();
-			try {
-				switch (verb) {
-					case "search": {
-						if (!rest) {
-							await runtime.output("Usage: /skills search <query>");
-							return;
-						}
-						const response = await withClient(cwd, client => client.search(rest));
-						await runtime.output(formatSkillSearch(response));
-						return;
-					}
-					case "installed": {
-						await runtime.output(formatInstalledSkills(await listInstalledSkills(cwd)));
-						return;
-					}
-					case "install":
-					case "update":
-						return { prompt: await buildSkillsDocPrompt(command.args) };
-					case "":
-					case "help":
-						await runtime.output(USAGE);
-						return;
-					default:
-						await runtime.output(`Unknown /skills subcommand: ${verb}\n\n${USAGE}`);
-						return;
-				}
-			} catch (error) {
-				await runtime.output(`Skills: ${errorMessage(error)}`);
-			}
-		},
 		handleTui: async (command, runtime) => {
 			const { ctx } = runtime;
 			clearSubmittedText(runtime);
@@ -110,18 +90,48 @@ export const BUILTIN_SKILLS_SLASH_COMMANDS: ReadonlyArray<SlashCommandSpec> = [
 							ctx.showError("Usage: /skills search <query>");
 							return;
 						}
-						const response = await withClient(cwd, client => client.search(rest));
+						const response = await withClient(client => client.search(rest));
 						ctx.showStatus(formatSkillSearch(response));
 						return;
 					}
-					case "install":
-					case "update":
-						return { prompt: await buildSkillsDocPrompt(command.args) };
+					case "install": {
+						const targets = parseTargets(rest);
+						if ("error" in targets) {
+							ctx.showError(targets.error);
+							return;
+						}
+						if (targets.names.length === 0) {
+							ctx.showError("Usage: /skills install <@scope/name[@range]>… [--global]");
+							return;
+						}
+						ctx.showStatus(`Installing ${targets.names.join(", ")}…`, { dim: true });
+						const changes = await withClient(client =>
+							installSkillPackages(
+								client,
+								{ specs: targets.names, global: targets.global, yes: false, cwd },
+								tuiHooks(ctx),
+							),
+						);
+						await reportChanges(ctx, changes);
+						return;
+					}
 					case "installed": {
 						ctx.showStatus(formatInstalledSkills(await listInstalledSkills(cwd)));
 						return;
 					}
-
+					case "update": {
+						const targets = parseTargets(rest);
+						if ("error" in targets) {
+							ctx.showError(targets.error);
+							return;
+						}
+						ctx.showStatus("Checking the registry for updates…", { dim: true });
+						const changes = await withClient(client =>
+							updateSkillPackages(client, { names: targets.names, global: targets.global, cwd }, tuiHooks(ctx)),
+						);
+						await reportChanges(ctx, changes);
+						return;
+					}
 					case "":
 					case "help":
 						ctx.showStatus(USAGE);
@@ -132,46 +142,6 @@ export const BUILTIN_SKILLS_SLASH_COMMANDS: ReadonlyArray<SlashCommandSpec> = [
 				}
 			} catch (error) {
 				ctx.showError(`Skills: ${errorMessage(error)}`);
-			}
-		},
-	},
-	{
-		name: "reload-skills",
-		icon: "skill",
-		description: () => M.cmdReloadSkills,
-		allowArgs: false,
-		handle: async (_command, runtime) => {
-			try {
-				const result = await runtime.session.reloadEngineerSkills();
-				const lines = [
-					result.applied.length === 0
-						? "Skills rediscovered; no new assigned skills were injected."
-						: `Injected assigned skills: ${result.applied.join(", ")}.`,
-				];
-				if (result.alreadyLoaded.length > 0) lines.push(`Already loaded: ${result.alreadyLoaded.join(", ")}.`);
-				if (result.missing.length > 0) lines.push(`Not discovered: ${result.missing.join(", ")}.`);
-				if (result.blocked.length > 0) lines.push(`Not operator-approved: ${result.blocked.join(", ")}.`);
-				await runtime.output(lines.join(" "));
-			} catch (error) {
-				await runtime.output(`Reload skills: ${errorMessage(error)}`);
-			}
-		},
-		handleTui: async (_command, runtime) => {
-			const { ctx } = runtime;
-			clearSubmittedText(runtime);
-			try {
-				const result = await ctx.session.reloadEngineerSkills();
-				const lines = [
-					result.applied.length === 0
-						? "Skills rediscovered; no new assigned skills were injected."
-						: `Injected assigned skills: ${result.applied.join(", ")}.`,
-				];
-				if (result.alreadyLoaded.length > 0) lines.push(`Already loaded: ${result.alreadyLoaded.join(", ")}.`);
-				if (result.missing.length > 0) lines.push(`Not discovered: ${result.missing.join(", ")}.`);
-				if (result.blocked.length > 0) lines.push(`Not operator-approved: ${result.blocked.join(", ")}.`);
-				ctx.showStatus(lines.join(" "));
-			} catch (error) {
-				ctx.showError(`Reload skills: ${errorMessage(error)}`);
 			}
 		},
 	},

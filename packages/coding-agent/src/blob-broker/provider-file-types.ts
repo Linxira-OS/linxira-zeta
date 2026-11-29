@@ -1,8 +1,8 @@
 import * as fs from "node:fs";
 import * as path from "node:path";
-import type { ProviderFileReference } from "@linxiraos/pi-ai";
 import { OmpErrors, type } from "@linxiraos/zeta-schema";
-import { isEnoent } from "@linxiraos/pi-utils";
+import type { ProviderFileReference } from "@linxiraos/pi-ai";
+import { errorMessage, isEnoent } from "@linxiraos/pi-utils";
 import type { RemoteDeleteAction } from "./publication";
 
 /** Model providers whose official APIs support reusable uploaded-file references. */
@@ -178,10 +178,6 @@ function normalizeContentHash(contentHash: string): string {
 		throw new Error("Provider file content hash must be a lowercase or uppercase SHA-256 hex digest");
 	}
 	return normalized;
-}
-
-function errorMessage(error: unknown): string {
-	return error instanceof Error ? error.message : String(error);
 }
 
 function containsCredential(value: string, credential: string): boolean {

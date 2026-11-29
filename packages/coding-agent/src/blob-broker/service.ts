@@ -3,15 +3,15 @@
  *
  * Owns policy and session state — provider gating, quarantine, and the
  * lazy-frame producer registry — and delegates URL minting to a
- * {@link BlobBackend}: a `blob` unit in the zetacode daemon per configured
+ * {@link BlobBackend}: a `blob` unit in the omp daemon per configured
  * destination when the daemon is reachable, in-process backends otherwise.
  * Every failure at any layer degrades to inline base64.
  */
 
 import * as path from "node:path";
 import type { Context, ImageContent, Model } from "@linxiraos/pi-ai";
+import { errorMessage, getBlobsDir, logger } from "@linxiraos/pi-utils";
 import * as snapcompact from "@linxiraos/zeta-compact";
-import { getBlobsDir, logger } from "@linxiraos/pi-utils";
 import type { Settings } from "../config/settings";
 import { daemonClient } from "../daemon/client";
 import { BLOB_APPEND_METHOD, BLOB_CALL_CHUNK_CHARS, BLOB_MODULE_VERSION } from "../daemon/modules/blob";
@@ -131,10 +131,6 @@ async function uploadBlob(
 		);
 	}
 	return client.call<EnsureBlobResponse>(BLOB_BROKER_KIND, "blob", { key, mimeType, upload }, { unit });
-}
-
-function errorMessage(error: unknown): string {
-	return error instanceof Error ? error.message : String(error);
 }
 
 /** Open (find-or-start) the project's `blob` unit for `config`, with a lease on this client's connection. */
@@ -376,12 +372,12 @@ async function blobDaemon(): Promise<DaemonClient | null> {
 	try {
 		const client = await daemonClient();
 		if (client.welcome.caps[BLOB_BROKER_KIND] !== BLOB_MODULE_VERSION) {
-			logger.debug("zetacode daemon has no compatible blob module; using in-process image URL backends");
+			logger.debug("omp daemon has no compatible blob module; using in-process image URL backends");
 			return null;
 		}
 		return client;
 	} catch (error) {
-		logger.debug("zetacode daemon unreachable; using in-process image URL backends", { error: errorMessage(error) });
+		logger.debug("omp daemon unreachable; using in-process image URL backends", { error: errorMessage(error) });
 		return null;
 	}
 }

@@ -101,6 +101,8 @@ export interface AgentRef {
 	 * workspace main instead of whichever root registered first.
 	 */
 	workspaceId?: string;
+	/** Upstream 19.x identity aliases the same root session; kept for URL/merge compatibility. */
+	parentSessionKey?: string;
 	/** Null exactly when parked/aborted. */
 	session: AgentSessionHandle | null;
 	sessionFile: string | null;

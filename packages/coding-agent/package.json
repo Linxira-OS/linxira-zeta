@@ -25,8 +25,8 @@
 		"directory": "packages/coding-agent"
 	},
 	"bin": {
-		"zetacode": "src/cli.ts",
-		"zeta": "src/cli.ts"
+		"zeta": "src/cli.ts",
+		"zetacode": "src/cli.ts"
 	},
 	"files": [
 		"src",

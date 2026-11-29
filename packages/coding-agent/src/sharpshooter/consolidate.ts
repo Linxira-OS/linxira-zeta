@@ -4,7 +4,7 @@ import { type } from "@linxiraos/zeta-schema";
 import { Tokenizer } from "@linxiraos/pi-agent-core";
 import { completeSimple, Effort, type Model, retryTransientCompletion } from "@linxiraos/pi-ai";
 import { clampThinkingLevelForModel } from "@linxiraos/pi-catalog/model-thinking";
-import { prompt, withFileLock } from "@linxiraos/pi-utils";
+import { errorMessage, prompt, withFileLock } from "@linxiraos/pi-utils";
 
 import { cfgOffline } from "../config/auxiliary-model-policy";
 import type { ModelRegistry } from "../config/model-registry";
@@ -397,8 +397,4 @@ async function recordConsolidationError(
 	} catch {
 		// The original consolidation error is more actionable than a secondary state-write failure.
 	}
-}
-
-function errorMessage(error: unknown): string {
-	return error instanceof Error ? error.message : String(error);
 }
