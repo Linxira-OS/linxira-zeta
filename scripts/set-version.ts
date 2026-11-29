@@ -207,6 +207,21 @@ async function main(): Promise<void> {
 		unchanged.push(cargoRel);
 	}
 
+	// 2b. Cargo.lock workspace members. Cargo does not rewrite local member
+	// versions from Cargo.toml alone, and the release consistency gate reads
+	// the lock; keep every omp-* workspace entry on the release line.
+	const cargoLockRel = "Cargo.lock";
+	if (fs.existsSync(path.join(repoRoot, cargoLockRel))) {
+		const lock = fs.readFileSync(path.join(repoRoot, cargoLockRel), "utf8");
+		const nextLock = lock.replace(/(name = "omp-[^"]+"\nversion = ")[^"]+(")/g, `$1${version}$2`);
+		if (nextLock !== lock) {
+			if (!DRY_RUN) fs.writeFileSync(path.join(repoRoot, cargoLockRel), nextLock);
+			changed.push(cargoLockRel);
+		} else {
+			unchanged.push(cargoLockRel);
+		}
+	}
+
 	// 3. Desktop shell.
 	for (const rel of ["desktop/package.json", "desktop/package-lock.json"]) {
 		const manifest = readJson(rel) as { version?: string; packages?: Record<string, { version?: string }> };
