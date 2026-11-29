@@ -3887,14 +3887,17 @@ function OverlayView({ node, ctx, depth }: NodeProps) {
 	const props = node.props;
 	const dom = domAttrs(node, ctx, { noClick: true });
 	const anchor = props.anchor;
+	const anchorRecord = asRecord(anchor);
 	const anchorName =
 		anchor === "center" || anchor === "top" || anchor === "bottom"
 			? anchor
 			: typeof anchor === "string"
 				? anchor
-				: asRecord(anchor).node !== undefined
+				: anchorRecord.node !== undefined
 					? "node"
-					: "center";
+					: anchorRecord.caret !== undefined
+						? "caret"
+						: "center";
 	const size = props.size === "sm" || props.size === "lg" || props.size === "full" ? props.size : "md";
 	const modal = props.modal === true;
 	const head = asText(props.head);

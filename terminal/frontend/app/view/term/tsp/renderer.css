@@ -3017,6 +3017,13 @@ input.tsp-input {
 .tsp-overlay[data-anchor="bottom"] {
     align-items: flex-end;
 }
+/* Autocomplete follows the composer rather than taking over the screen center. */
+.tsp-overlay[data-anchor="caret"] {
+    inset: auto auto 92px 16px;
+    display: block;
+    width: min(420px, calc(100% - 32px));
+    padding: 0;
+}
 
 .tsp-overlay-backdrop {
     position: absolute;
