@@ -1,5 +1,9 @@
 ## [Unreleased]
 
+### Fixed
+
+- TSP guest output uses OSC 877 on ConPTY/Windows, where APC framing is dropped; native surfaces now receive the hello and frame stream instead of leaking control bytes into the terminal renderer.
+
 ## [1.5.18] - 2026-11-29
 
 ### Changed
@@ -117,6 +121,7 @@ Initial release under @linxiraos scope. See previous releases at [badlogic/pi-mo
 - Added support for asynchronous `onSubmit` handlers by allowing the callback to return a `Promise<void>`
 
 Older entries are archived in [packages/tui/CHANGELOG.md@a95c0a0773af](https://github.com/Linxira-OS/linxira-zeta/blob/a95c0a0773afdfdc7f1f40ef21e79af46c86c11e/packages/tui/CHANGELOG.md).
+
 - Hosts now report when the terminal displays the checkout itself through `checkoutShown`.
 - Theme files are polled for changes, keeping live reload working when editors replace files during save.
 - Terminal animations now skip unchanged frames and share redraws with streaming content; shimmer motion runs at 20 fps.
