@@ -1,7 +1,7 @@
 /**
  * The Team workspace overlay: one fullscreen Team view per shell. `/team`
- * opens it on the Teams section, `/team hub` opens the same workspace on the
- * active Team's rooms, and Escape returns to the conversation.
+ * opens it on the Teams section; `/team hub` opens the separate Team Hub. Escape
+ * returns to the conversation.
  */
 import { signal } from "@linxiraos/pi-tui";
 import type { OverlayHandle } from "../../ui/shell";
