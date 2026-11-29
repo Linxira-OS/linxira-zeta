@@ -3329,6 +3329,63 @@ export interface Messages {
 	teamWorkspaceClose: string;
 	teamWorkspaceRefresh: string;
 
+	teamHubTitle: string;
+	teamHubLoading: string;
+	teamHubNoTeam: string;
+	teamHubNoRooms: string;
+	teamHubNoEvents: string;
+	teamHubNoMatchingEvents: string;
+	teamHubNoMatches: string;
+	teamHubEngineersFmt: (count: number) => string;
+	teamHubNoMembers: string;
+	teamHubFilterPrefix: string;
+	teamHubComposerPlaceholder: string;
+	teamHubComposerTargetFmt: (room: string, sender: string) => string;
+	teamHubKeyHint: string;
+	teamHubClose: string;
+	teamHubRefresh: string;
+	teamHubPost: string;
+	teamHubTaskKeyHint: string;
+	teamHubRoomsLabel: string;
+	teamHubTasksLabel: string;
+	teamHubPeopleLabel: string;
+	teamHubUnassigned: string;
+	teamHubNoWorktree: string;
+	teamHubRoomKindPm: string;
+	teamHubRoomKindShared: string;
+	teamHubRoomKindCustom: string;
+	teamHubRoomAnnotationFmt: (
+		kind: string,
+		owner: string,
+		members: number,
+		lastSeq: number | null,
+		unread: number,
+	) => string;
+	teamHubEngineerAnnotationFmt: (execution: string, worktrees: number) => string;
+	teamHubTaskAnnotationFmt: (status: string, owner: string, reqIds: readonly string[]) => string;
+	teamHubTaskLineFmt: (status: string, owner: string) => string;
+	teamHubTaskLeaseFmt: (expires: string) => string;
+	teamHubTaskReqsFmt: (reqIds: string) => string;
+	teamHubEngineerLineFmt: (pm: string, execution: string) => string;
+	teamHubWorktreeBranchFmt: (branch: string) => string;
+	teamHubNoticeNoSharedRoom: string;
+	teamHubNoticePmOwnsNoRoomFmt: (pm: string) => string;
+	teamHubNoticeNoPmRooms: string;
+	teamHubNoticeSelectRoom: string;
+	teamHubNoticeRoomNoMembersFmt: (room: string) => string;
+	teamHubNoticeEmptyBody: string;
+	teamHubNoticeSelectSender: string;
+	teamHubNoticePostedFmt: (seq: number, room: string, sender: string) => string;
+	teamHubNoticeSourceNoMembers: string;
+	teamHubMemberAddFmt: (room: string) => string;
+	teamHubMemberRemoveFmt: (room: string) => string;
+	teamHubNoticeMemberAdded: string;
+	teamHubNoticeMemberRemoved: string;
+	teamHubNoticeSourceNoTasks: string;
+	teamHubNoticeSelectTask: string;
+	teamHubNoticePmRoomNeedsOwner: string;
+	teamHubNoticeAgentHubStandalone: string;
+
 	teamModeEnterFailedFmt: (reason: string) => string;
 	teamModeExitFailedFmt: (reason: string) => string;
 	teamModeEnabled: string;

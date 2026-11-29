@@ -234,6 +234,7 @@ import { SelectorController } from "./controllers/selector-controller";
 import { SessionFocusController } from "./controllers/session-focus-controller";
 import { SSHCommandController } from "./controllers/ssh-command-controller";
 import { TanCommandController } from "./controllers/tan-command-controller";
+import { presentTeamHubFromCwd } from "./controllers/team-hub";
 import { presentTeamWorkspace } from "./controllers/team-workspace";
 import { TodoCommandController } from "./controllers/todo-command-controller";
 import { describeLoopCondition, evaluateLoopCondition, type LoopConditionVerdict } from "./loop-condition";
@@ -8128,9 +8129,20 @@ export class InteractiveMode implements InteractiveModeContext {
 		presentTeamWorkspace(this);
 	}
 
-	/** `/team hub`: the same workspace focused on the active Team's rooms. */
+	/** `/team hub`: the Hub for the Team this session runs inside. */
 	showTeamHub(): void {
-		presentTeamWorkspace(this, { section: "rooms" });
+		void this.#openTeamHub();
+	}
+
+	async #openTeamHub(): Promise<void> {
+		try {
+			const presentation = await presentTeamHubFromCwd(this, this.sessionManager.getCwd(), {
+				openAgentHub: () => this.showAgentHub(),
+			});
+			if (!presentation) this.showError(M.teamHubNoTeam);
+		} catch (error) {
+			this.showError(error instanceof Error ? error.message : String(error));
+		}
 	}
 
 	async handleWorktreeCommand(branch?: string, options?: { keepChanges?: boolean }): Promise<void> {
