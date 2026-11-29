@@ -1,5 +1,10 @@
 ## [Unreleased]
 
+### Changed
+
+- Kept local memory indexing on the Zeta session and agent-directory contracts.
+
+
 ## [1.5.18] - 2026-11-29
 
 ## [19.3.0] - 2026-11-28

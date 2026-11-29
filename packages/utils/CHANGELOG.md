@@ -1,5 +1,10 @@
 ## [Unreleased]
 
+### Changed
+
+- Aligned profile, agent-directory, and user-agent identity with Zeta configuration.
+
+
 ## [1.5.18] - 2026-11-29
 
 ## [19.3.0] - 2026-11-28

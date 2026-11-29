@@ -2,6 +2,11 @@
 
 ## [Unreleased]
 
+### Changed
+
+- Kept collaboration browser links on the Zeta room protocol after the 19.3 merge.
+
+
 ## [19.3.0] - 2026-11-28
 
 ### Added

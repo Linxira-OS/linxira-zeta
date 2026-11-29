@@ -1,5 +1,10 @@
 ## [Unreleased]
 
+### Changed
+
+- Kept usage aggregation and the overview copy on Zeta product identity.
+
+
 ## [1.5.18] - 2026-11-29
 
 ## [19.3.0] - 2026-11-28

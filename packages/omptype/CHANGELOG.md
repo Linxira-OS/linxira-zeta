@@ -1,5 +1,10 @@
 ## [Unreleased]
 
+### Changed
+
+- Kept schema compatibility for the 19.3 runtime API migration.
+
+
 ## [1.5.18] - 2026-11-29
 
 ### Changed
