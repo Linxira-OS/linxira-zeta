@@ -131,6 +131,7 @@ refactors. A refactor needs an ADR only when it changes one of the contracts abo
 | [0103](0103-freeze-19-2-and-fork-presentation.md) | Freeze on the upstream 19.2 line and fork the presentation layer | Accepted | 2026-11-28 | Supersedes the full-sync rule for the 19.2 baseline | [Backport ledger](../upstream-backports.md), [TSP host](../../terminal/frontend/app/view/term/tsp/host.ts) |
 | [0104](0104-upstream-matrix.md) | Upstream matrix: OMP frozen at 19.2, OMP Studio frozen, TermIDE on its own tags | Superseded | 2026-11-28 | [0105](0105-tsp-open-implementation.md) supersedes its OMP Studio row; extends [0103](0103-freeze-19-2-and-fork-presentation.md) | [README](../../README.md), [ownership](../../rep-docs/ownership.md) |
 | [0105](0105-tsp-open-implementation.md) | TSP is Zeta Terminal's open implementation; OMP Studio is not an upstream | Accepted | 2026-11-28 | Supersedes the OMP Studio row of [0104](0104-upstream-matrix.md); builds on [0100](0100-terminal-product-line-work-studio-retirement.md)/[0103](0103-freeze-19-2-and-fork-presentation.md) | [Wave fork](../../terminal/ZETA-FORK.md), [TSP host](../../terminal/frontend/app/view/term/tsp/host.ts) |
+| [0106](0106-omp-19-3-final-merge.md) | Merge OMP 19.3 as the final whole-tree sync | Accepted | 2026-11-29 | Supersedes the no-whole-tree-sync reading of [0103](0103-freeze-19-2-and-fork-presentation.md) for this one release | [Backport ledger](../upstream-backports.md), [v19.3.0](https://github.com/can1357/oh-my-pi/releases/tag/v19.3.0) |
 
 ## File and numbering rules
 
