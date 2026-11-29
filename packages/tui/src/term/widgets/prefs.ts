@@ -330,7 +330,7 @@ function pointer(
 	const hover = nodeState(node, PREFS_HOVER, () => undefined as string | undefined);
 	const tabHover = nodeState(node, PREFS_TAB_HOVER, () => undefined as string | undefined);
 	if (wheel !== 0) {
-		if (kind === "row" || kind === "content") moveRow(node, wheel, false, cx);
+		if (kind === "row" || kind === "content") moveRow(node, wheel, true, cx);
 		return true;
 	}
 	if (mouse.action === "move" || mouse.action === "drag") {

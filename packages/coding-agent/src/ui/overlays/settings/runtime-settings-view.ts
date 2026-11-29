@@ -19,6 +19,7 @@ import type {
 	RuntimeConversation,
 } from "../../../modes/components/runtime-settings-client";
 import type { TwoFactorStatus } from "../../../server/auth/two-factor-store";
+import { M } from "../../../i18n";
 
 /** One row a runtime page draws: the prefs row plus the page's private intent. */
 export interface RuntimeRowSpec {
@@ -60,7 +61,7 @@ function readOnly(value: string): TspPrefsControl {
 }
 
 function emptyRow(id: string, label: string, hint: string): RuntimeRowSpec {
-	return { id, label, hint, control: readOnly("None") };
+	return { id, label, hint, control: readOnly(M.settingsRuntimeNone) };
 }
 
 /** The 2FA page's status rows, before the page attaches its actions. */
@@ -112,7 +113,7 @@ function instanceRow(instance: ChannelInstanceConfig, statuses: readonly Record<
 		id: `instance:${instance.id}`,
 		label: `${instance.label} · ${instance.platform}`,
 		hint: `${instance.id} · ${instance.enabled ? "enabled" : "disabled"} · ${instanceState(instance, statuses)} · profile ${instance.agentProfile}`,
-		control: { k: "action", label: "Open", act: "open" },
+		control: { k: "action", label: M.settingsRuntimeOpen, act: "open" },
 	};
 }
 
@@ -121,7 +122,7 @@ function profileRow(profile: ImAgentProfile): RuntimeRowSpec {
 		id: `profile:${profile.id}`,
 		label: profile.label,
 		hint: `${profile.id} · ${targetKey(profile.location)}${profile.model ? ` · ${profile.model.provider}/${profile.model.model}` : ""}`,
-		control: { k: "action", label: "Open", act: "open" },
+		control: { k: "action", label: M.settingsRuntimeOpen, act: "open" },
 	};
 }
 
@@ -131,7 +132,7 @@ function bindingRow(binding: ImBinding, conversations: readonly RuntimeConversat
 		id: `binding:${binding.id}`,
 		label: `${binding.instanceId} · ${binding.chatId}`,
 		hint: `${binding.role} · ${conversation?.name ?? binding.sessionId} · ${targetKey(binding.target)}${binding.needsReview ? ` · needs review: ${binding.needsReviewReason ?? "unresolved"}` : ""}`,
-		control: { k: "action", label: "Open", act: "open" },
+		control: { k: "action", label: M.settingsRuntimeOpen, act: "open" },
 	};
 }
 
@@ -140,7 +141,7 @@ function conversationRow(conversation: RuntimeConversation): RuntimeRowSpec {
 		id: `conversation:${conversation.id}`,
 		label: conversation.name,
 		hint: `${conversation.targetDisplay} · ${conversation.attached ? "attached" : "not attached"} · ${conversation.available ? "available" : "unavailable"} · ${conversation.entrances} entrances${conversation.reason ? ` · ${conversation.reason}` : ""}`,
-		control: { k: "action", label: "View", act: "open" },
+		control: { k: "action", label: M.settingsRuntimeView, act: "open" },
 	};
 }
 
@@ -149,54 +150,46 @@ export function imRuntimeOverview(snapshot: ImRuntimeSnapshot): ImOverview {
 	const empty = snapshot.instances.length + snapshot.profiles.length + snapshot.bindings.length;
 	const lead =
 		empty === 0
-			? "No IM runtime is configured. Add bot instances and Agent Profiles in the serve gateway, then refresh."
-			: `${snapshot.instances.length} instances · ${snapshot.profiles.length} profiles · ${snapshot.bindings.length} bindings · ${snapshot.conversations.length} conversations. Secrets stay out of this page.`;
+			? M.settingsRuntimeImEmptyLead
+			: M.settingsRuntimeImLeadFmt
+					.replace("%s", String(snapshot.instances.length))
+					.replace("%s", String(snapshot.profiles.length))
+					.replace("%s", String(snapshot.bindings.length))
+					.replace("%s", String(snapshot.conversations.length));
 	return {
 		lead,
 		sections: [
 			{
 				id: "instances",
-				title: "Bot instances",
+				title: M.settingsRuntimeBotInstances,
 				rows:
 					snapshot.instances.length > 0
 						? snapshot.instances.map(instance => instanceRow(instance, snapshot.statuses))
-						: [emptyRow("instances-empty", "No bot instances configured", "Add one in the serve gateway")],
+						: [emptyRow("instances-empty", M.settingsRuntimeNoInstances, M.settingsRuntimeAddInGateway)],
 			},
 			{
 				id: "profiles",
-				title: "Agent Profiles",
+				title: M.settingsRuntimeAgentProfiles,
 				rows:
 					snapshot.profiles.length > 0
 						? snapshot.profiles.map(profileRow)
-						: [emptyRow("profiles-empty", "No Agent Profiles configured", "Add one in the serve gateway")],
+						: [emptyRow("profiles-empty", M.settingsRuntimeNoProfiles, M.settingsRuntimeAddInGateway)],
 			},
 			{
 				id: "bindings",
-				title: "Chat bindings",
+				title: M.settingsRuntimeChatBindings,
 				rows:
 					snapshot.bindings.length > 0
 						? snapshot.bindings.map(binding => bindingRow(binding, snapshot.conversations))
-						: [
-								emptyRow(
-									"bindings-empty",
-									"No chat bindings configured",
-									"Bindings attach a chat to an existing native conversation",
-								),
-							],
+						: [emptyRow("bindings-empty", M.settingsRuntimeNoBindings, M.settingsRuntimeBindHint)],
 			},
 			{
 				id: "conversations",
-				title: "Native conversations",
+				title: M.settingsRuntimeNativeConversations,
 				rows:
 					snapshot.conversations.length > 0
 						? snapshot.conversations.map(conversationRow)
-						: [
-								emptyRow(
-									"conversations-empty",
-									"No native conversations available",
-									"Start a session in zetacode serve first",
-								),
-							],
+						: [emptyRow("conversations-empty", M.settingsRuntimeNoConversations, M.settingsRuntimeStartSession)],
 			},
 		],
 	};
