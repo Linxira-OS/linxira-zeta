@@ -545,7 +545,7 @@ class TwoFactorRuntimePage extends RuntimePage {
 				{ id: "status", title: "Status", rows: twoFactorStatusRows(status).map(spec => ({ ...spec })) },
 				{
 					id: "actions",
-					title: "Actions",
+					title: M.settingsRuntimeActions,
 					rows: [
 						this.action(
 							"enroll",
@@ -613,7 +613,7 @@ class TwoFactorRuntimePage extends RuntimePage {
 				},
 				{
 					id: "actions",
-					title: "Actions",
+					title: M.settingsRuntimeActions,
 					rows: [
 						this.action("confirm-now", "Confirm enrollment…", () => this.#code("confirm"), {
 							hint: "Enter the first code from the authenticator",
@@ -652,7 +652,7 @@ class TwoFactorRuntimePage extends RuntimePage {
 				},
 				{
 					id: "actions",
-					title: "Actions",
+					title: M.settingsRuntimeActions,
 					rows: [
 						this.action("cancel", M.settingsRuntimeBack, () => this.back(), {
 							shown: M.settingsRuntimeBack,
@@ -697,7 +697,7 @@ class TwoFactorRuntimePage extends RuntimePage {
 				},
 				{
 					id: "actions",
-					title: "Actions",
+					title: M.settingsRuntimeActions,
 					rows: [this.action("done", "Done", () => this.reset(), { shown: "Done" })],
 				},
 			],
@@ -736,9 +736,9 @@ class ImRuntimePage extends RuntimePage {
 		}));
 		sections.push({
 			id: "actions",
-			title: "Actions",
+			title: M.settingsRuntimeActions,
 			rows: [
-				this.action("refresh", "Refresh runtime", () => this.reset(), { shown: "Refresh" }),
+				this.action("refresh", M.settingsRuntimeRefresh, () => this.reset(), { shown: M.settingsRuntimeRefresh }),
 				this.action("back", M.settingsRuntimeBack, () => this.back(), { shown: M.settingsRuntimeBack }),
 			],
 		});
@@ -821,7 +821,7 @@ class ImRuntimePage extends RuntimePage {
 				},
 				{
 					id: "actions",
-					title: "Actions",
+					title: M.settingsRuntimeActions,
 					rows: [
 						this.action("refresh", "Refresh instance", () => this.open(() => this.#loadInstance(instance.id)), {
 							shown: "Refresh",
@@ -962,7 +962,7 @@ class ImRuntimePage extends RuntimePage {
 				},
 				{
 					id: "actions",
-					title: "Actions",
+					title: M.settingsRuntimeActions,
 					rows: [
 						this.action("refresh", "Refresh profile", () => this.open(() => this.#loadProfile(profile.id)), {
 							shown: "Refresh",
@@ -1136,7 +1136,7 @@ class ImRuntimePage extends RuntimePage {
 				},
 				{
 					id: "actions",
-					title: "Actions",
+					title: M.settingsRuntimeActions,
 					rows: [
 						this.action(
 							"save",
@@ -1254,7 +1254,7 @@ class ImRuntimePage extends RuntimePage {
 				},
 				{
 					id: "actions",
-					title: "Actions",
+					title: M.settingsRuntimeActions,
 					rows: [this.action("back", "Back", () => this.back(), { shown: "Back" })],
 				},
 			],

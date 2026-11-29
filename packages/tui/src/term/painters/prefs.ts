@@ -310,30 +310,27 @@ export function settingRow(theme: Theme, row: SettingRowLook): string {
 	const prefix = row.selected ? cursor : "  ";
 	const warn = theme.symbols.symbol("status.warning");
 	const mark = row.warning && warn ? ` ${warn}` : "";
-	const labelRoom = Math.max(1, row.labelWidth - visibleWidth(mark));
-	const shownLabel = truncate(row.label, labelRoom, "…");
-	const pad = spaces(Math.max(0, row.labelWidth - visibleWidth(shownLabel) - visibleWidth(mark)));
-	const headWidth = visibleWidth(prefix) + row.labelWidth;
-	const valueRoom = Math.max(0, row.width - headWidth - 2);
-	const value = truncate(row.value, valueRoom, "…");
-	const gap = spaces(Math.max(2, row.width - headWidth - visibleWidth(value)));
+	const plainLabel = row.label + mark;
+	const pad = spaces(Math.max(0, row.labelWidth - visibleWidth(plainLabel)));
+	const valueRoom = row.width - visibleWidth(prefix) - row.labelWidth - 4;
+	const value = truncate(row.value, valueRoom, "");
 	const hovered = row.hovered && !row.selected;
 	if (row.dimmed && !row.selected) {
-		const text = theme.fg("dim", truncate(`  ${shownLabel}${mark}${pad}${gap}${value}`, Math.max(0, row.width)));
+		const text = theme.fg("dim", truncate(`  ${plainLabel}${pad}  ${value}`, Math.max(0, row.width)));
 		return hovered ? theme.bg("selectedBg", text) : text;
 	}
 	const label = row.changed
-		? theme.fg("statusLineGitDirty", shownLabel)
+		? theme.fg("statusLineGitDirty", row.label)
 		: row.selected
-			? theme.fg("accent", shownLabel)
-			: shownLabel;
+			? theme.fg("accent", row.label)
+			: row.label;
 	const valueText = row.changed
 		? theme.fg("statusLineGitDirty", value)
 		: row.selected
 			? theme.fg("accent", value)
 			: theme.fg("muted", value);
 	const text = truncate(
-		`${prefix}${label}${mark ? theme.fg("warning", mark) : ""}${pad}${gap}${valueText}`,
+		`${prefix}${label}${mark ? theme.fg("warning", mark) : ""}${pad}  ${valueText}`,
 		Math.max(0, row.width),
 	);
 	return hovered ? theme.bg("selectedBg", text) : text;
@@ -457,21 +454,14 @@ function splitList(
 	const rowWidth = Math.max(0, paneWidth - (items.length > height ? 1 : 0));
 	const itemRows: string[] = [];
 	const geometry: ListGeometry = { rows: [], hit: [], sidebarHit: [], sidebar };
-	// Align each section name with its heading row. The previous version put
-	// every name in the first N rows, leaving the rest of the sidebar blank and
-	// pairing e.g. "Composer" with "Dark Theme".
-	const sideRows = Array.from({ length: height }, () => spaces(sidebar));
-	for (let i = 0; i < runs.length; i++) {
-		const run = runs[i]!;
-		if (!run.name) continue;
-		const row = run.first - 1 - start;
-		if (row < 0 || row >= height) continue;
-		const label = truncate(run.name, sidebar - 4, "…");
+	// The section nav is a fixed directory, not a second copy of the scrolled
+	// rows: every section stays clickable even when its heading is off-screen.
+	const sideRows = names.map((name, i) => {
+		const label = truncate(name, sidebar - 4, "");
 		const prefix = sectionFocus && i === activeIndex ? cursor : "  ";
 		const styled = i === activeIndex ? theme.fg("accent", theme.style("strong", label)) : theme.fg("muted", label);
-		sideRows[row] = `${prefix}${styled}${spaces(sidebar - visibleWidth(prefix) - visibleWidth(label))}`;
-		geometry.sidebarHit[row] = items[run.first]?.id;
-	}
+		return `${prefix}${styled}${spaces(sidebar - visibleWidth(prefix) - visibleWidth(label))}`;
+	});
 	for (let r = 0; r < height; r++) {
 		const index = start + r;
 		const item = items[index];
@@ -489,8 +479,9 @@ function splitList(
 		geometry.hit[r] = item.heading ? undefined : item.id;
 	}
 	const pane = scrolled(theme, itemRows, items.length, start, paneWidth, height);
+	for (let i = 0; i < runs.length; i++) geometry.sidebarHit[i] = items[runs[i]!.first]?.id;
 	const separator = theme.fg("dim", "│ ");
-	const total = maxVisible;
+	const total = Math.max(maxVisible, sideRows.length);
 	for (let i = 0; i < total; i++) {
 		geometry.rows.push(truncate((sideRows[i] ?? spaces(sidebar)) + separator + (pane[i] ?? ""), width));
 	}
