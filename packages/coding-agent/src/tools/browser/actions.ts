@@ -38,6 +38,7 @@ import {
 	listTabs,
 	releaseAllTabs,
 	releaseTabsForOwner,
+	enforceTabCapForOwner,
 	releaseIdleTabsForOwner,
 	releaseTab,
 	runInTab,
@@ -53,7 +54,13 @@ import { ToolError } from "../tool-errors";
 import { toolResult } from "../tool-result";
 import { clampTimeout } from "../tool-timeouts";
 
-import { cfgBrowserHeadless, cfgBrowserIdleCloseSec, cfgBrowserWebKit, cfgBrowserWebKitPath } from "./settings";
+import {
+	cfgBrowserHeadless,
+	cfgBrowserIdleCloseSec,
+	cfgBrowserMaxTabsPerOwner,
+	cfgBrowserWebKit,
+	cfgBrowserWebKitPath,
+} from "./settings";
 import { cfgToolsMaxTimeout } from "../settings";
 
 import { chromiumKind, configuredRelayUrl, ownBrowserKind, resolveBrowserKind, selectBrowserKind } from "./select-kind";
@@ -592,6 +599,15 @@ async function openOnKind(
 		// in-flight run would stall it mid-execution, while turn_end is
 		// race-free by construction (all tool results are paired).
 		void sweepIdleOwnedTabs(session);
+		const tabOwner = tabOwnerId(session);
+		if (tabOwner) {
+			const maxTabs = cfgBrowserMaxTabsPerOwner.get(session.settings);
+			void enforceTabCapForOwner(tabOwner, maxTabs, { protectName: result.tab.name }).catch(error => {
+				logger.debug("Browser tab cap sweep failed", {
+					error: error instanceof Error ? error.message : String(error),
+				});
+			});
+		}
 
 		const tab = result.tab;
 		const url = tab.info.url;

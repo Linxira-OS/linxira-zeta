@@ -2263,6 +2263,39 @@ export function isIdleCloseCandidate(tab: TabSession, ownerId: string, nowMs: nu
 	);
 }
 /**
+ * Enforce the per-owner managed-tab cap. Tabs are ranked by last activity;
+ * the least-recently-used non-persisted tab is closed first, never the tab
+ * the caller just opened. Best-effort: a wedged close does not fail the open.
+ */
+export async function enforceTabCapForOwner(
+	ownerId: string,
+	maxTabs: number,
+	opts: { protectName?: string } & ReleaseTabOptions = {},
+): Promise<number> {
+	if (!ownerId || !(maxTabs > 0)) return 0;
+	const protect = opts.protectName;
+	const managed = [...tabs.values()]
+		.filter(tab => tab.ownerSessionId === ownerId && isIdleManaged(tab) && tab.name !== protect)
+		.sort((a, b) => a.lastActivityAt - b.lastActivityAt);
+	let over = managed.length + 1 - maxTabs;
+	let count = 0;
+	for (const tab of managed) {
+		if (over <= 0) break;
+		if (tab.pending.size > 0) continue;
+		try {
+			if (await releaseTab(tab.name, opts)) {
+				count++;
+				over--;
+			}
+		} catch {
+			// Keep closing the remaining candidates; a wedged tab is retried on
+			// the next open or idle sweep.
+		}
+	}
+	return count;
+}
+
+/**
  * Close managed tabs owned by `ownerId` idle longer than `idleMs` — the
  * memory backstop under settle-freeze (frozen tabs still hold their renderer
  * and worker). Never throws: a wedged tab counts as unclosed and the sweep
