@@ -4769,6 +4769,23 @@ export const SETTINGS_SCHEMA = {
 				"Freeze Zeta-owned headless browser tabs when a turn settles so animated pages stop burning CPU/GPU while idle. Tabs unfreeze automatically on next use; pass persist:true on open to opt a tab out.",
 		},
 	},
+	"browser.maxTabsPerOwner": {
+		type: "number",
+		default: 8,
+		ui: {
+			tab: "tools",
+			group: "Grep & Browser",
+			label: "Browser Tab Cap Per Owner",
+			description:
+				"Maximum managed browser tabs one agent session may keep open. Opening beyond the cap closes the least-recently-used non-persisted tab. 0 disables the cap.",
+			options: [
+				{ value: "0", label: "No cap" },
+				{ value: "4", label: "4 tabs" },
+				{ value: "8", label: "8 tabs" },
+				{ value: "16", label: "16 tabs" },
+			],
+		},
+	},
 	"browser.idleCloseSec": {
 		type: "number",
 		default: 300,
