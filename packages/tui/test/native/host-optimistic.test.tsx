@@ -182,6 +182,22 @@ describe("startHost optimistic native start in a Tern pane", () => {
 		expect(h.host.native).toBe(false);
 	});
 
+	it("recognizes the Tern-compatible Zeta Terminal through TERM_PROGRAM", async () => {
+		const h = await start({ TERM_PROGRAM: "tern", WAVETERM: "C:/Program Files/Zeta Terminal/Zeta Terminal.exe" });
+		expect(h.host.native).toBe(true);
+		expect(h.sent("o")).toBe(1);
+	});
+
+	it("auto-detects an existing Zeta Terminal build without ZETA_TERMINAL", async () => {
+		const h = await start({ TERM_PROGRAM: "waveterm", WAVETERM: "C:/Program Files/Zeta Terminal/Zeta Terminal.exe" });
+		expect(h.host.native).toBe(true);
+		expect(h.sent("o")).toBe(1);
+		h.feed(DA1 + DA1 + DA1);
+		await Bun.sleep(1100);
+		expect(h.host.native).toBe(true);
+		expect(h.sent("x")).toBe(0);
+	});
+
 	it("keeps the Zeta Terminal surface when the host's reply is not delivered", async () => {
 		const h = await start({ ZETA_TERMINAL: "1" });
 		expect(h.host.native).toBe(true);

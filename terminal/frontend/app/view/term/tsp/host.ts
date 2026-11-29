@@ -434,6 +434,7 @@ export class TspHost {
 	#activationTimeoutMs: number;
 	#replyFraming: "apc" | "osc";
 	#wrapRepliesInPaste: boolean;
+	#guestFeatures = new Set<string>();
 	#activationTimer: ReturnType<typeof setTimeout> | null = null;
 	#fallback = false;
 	#helloSeen = false;
@@ -908,7 +909,9 @@ export class TspHost {
 			// ConPTY's input parser does not reliably forward a bare OSC/APC string
 			// to the child. Wrap it in a bracketed paste: the guest's tokenizer
 			// extracts TSP messages from paste content and routes the rest normally.
-			this.#send(this.#wrapRepliesInPaste ? `\x1b[200~${payload}\x1b[201~` : payload);
+			this.#send(
+				this.#wrapRepliesInPaste && this.#guestFeatures.has("paste") ? `\x1b[200~${payload}\x1b[201~` : payload,
+			);
 		} catch (error) {
 			console.warn("[tsp] failed to write to the guest", error);
 		}

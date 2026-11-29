@@ -244,7 +244,16 @@ export function isTernPane(env: Env): boolean {
 	return env.TERM_PROGRAM?.toLowerCase() === "tern";
 }
 
-/** Zeta Terminal sets this marker for its PTY children; it always hosts a TSP surface. */
+/**
+ * Zeta Terminal always hosts a TSP surface. New builds set `ZETA_TERMINAL`;
+ * existing builds identify themselves as Wave (`TERM_PROGRAM=waveterm`,
+ * `WAVETERM` = the Zeta Terminal executable), which is still an unambiguous
+ * local terminal and must not require the user to set an environment variable.
+ */
 export function isZetaTerminalPane(env: Env): boolean {
-	return env.ZETA_TERMINAL === "1" || env.TERM_PROGRAM?.toLowerCase() === "zetaterm";
+	const program = env.TERM_PROGRAM?.toLowerCase();
+	if (env.ZETA_TERMINAL === "1" || program === "zetaterm") return true;
+	// Tern-compatible Zeta Terminal builds name the upstream program and keep
+	// the executable variable; actual Tern does not set WAVETERM.
+	return (program === "waveterm" || program === "tern") && /zeta/i.test(env.WAVETERM ?? "");
 }

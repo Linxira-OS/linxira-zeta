@@ -296,7 +296,7 @@ export function encodeHelloQuery(options: TspHelloOptions = {}, framing: TspFram
 		q: "hello",
 		v: [TSP_VERSION],
 		app: options.app ?? "zetacode",
-		features: options.features ?? ["edit", "undo", "send"],
+		features: options.features ?? ["edit", "undo", "send", "paste"],
 		...(options.ver === undefined ? {} : { ver: options.ver }),
 	};
 	return encodeTspJson("q", query, undefined, framing);
