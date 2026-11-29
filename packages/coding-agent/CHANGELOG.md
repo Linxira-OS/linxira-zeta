@@ -8,6 +8,9 @@
 
 ### Changed
 
+- `zeta` is now the local-first coding-agent binary; `zetacode` remains the shared-Host TUI.
+- The archived `web` command is retired. `serve` is the only headless backend.
+
 - Settings page titles/leads, sidebar/Team/BTW chrome and runtime host errors follow the active language.
 - `/2fa` and `/im` reuse or start the matching local serve host instead of dead-ending when none is running.
 
