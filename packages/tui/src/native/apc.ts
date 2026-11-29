@@ -15,8 +15,14 @@
 import { TSP_APC_ID, TSP_VERSION, type TspEvent, type TspQuery, type TspReply, type TspVerb } from "@linxiraos/pi-wire";
 
 const APC_START = "\x1b_";
+const OSC_START = "\x1b]877;";
 const ST = "\x1b\\";
-const PREFIX = `${APC_START}${TSP_APC_ID};`;
+const APC_PREFIX = `${APC_START}${TSP_APC_ID};`;
+const OSC_PREFIX = `${OSC_START}${TSP_APC_ID};`;
+const PREFIX = APC_PREFIX;
+
+/** Terminals on ConPTY drop APC from the child's output; OSC 877 is the safe framing. */
+export type TspFraming = "apc" | "osc";
 
 /** A TSP message as it travels: verb, parameters and the still-encoded body. */
 export interface RawTspMessage {
@@ -52,8 +58,8 @@ function canCut(bytes: Uint8Array, at: number): boolean {
 	return (bytes[at]! & 0xc0) !== 0x80 && !paramShapedAt(bytes, at);
 }
 
-function header(verb: string, params: Readonly<Record<string, string>> | undefined): string {
-	let out = `${PREFIX}${verb};`;
+function header(verb: string, params: Readonly<Record<string, string>> | undefined, framing: TspFraming): string {
+	let out = `${framing === "osc" ? OSC_PREFIX : APC_PREFIX}${verb};`;
 	if (params) for (const key in params) out += `${key}=${params[key]};`;
 	return out;
 }
@@ -67,9 +73,11 @@ export function encodeTsp(
 	body: string,
 	params?: Readonly<Record<string, string>>,
 	limit = Number.POSITIVE_INFINITY,
+	framing: TspFraming = "apc",
 ): string {
 	// Every UTF-16 unit is at most 3 UTF-8 bytes: short bodies skip the byte count.
-	if (body.length * 3 <= limit || Buffer.byteLength(body) <= limit) return `${header(verb, params)}${body}${ST}`;
+	if (body.length * 3 <= limit || Buffer.byteLength(body) <= limit)
+		return `${header(verb, params, framing)}${body}${ST}`;
 	const bytes = encoder.encode(body);
 	const id = (nextChunkId++).toString(36);
 	const step = Math.max(1, Math.floor(limit));
@@ -90,7 +98,7 @@ export function encodeTsp(
 		const last = end >= bytes.length;
 		const chunkParams: Record<string, string> = first && params ? { ...params, c: id } : { c: id };
 		if (!last) chunkParams.m = "1";
-		out += `${header(verb, chunkParams)}${decoder.decode(bytes.subarray(start, end))}${ST}`;
+		out += `${header(verb, chunkParams, framing)}${decoder.decode(bytes.subarray(start, end))}${ST}`;
 		first = false;
 		start = end;
 	}
@@ -98,8 +106,13 @@ export function encodeTsp(
 }
 
 /** Encode `value` as a JSON-bodied message. */
-export function encodeTspJson(verb: TspVerb | "t", value: unknown, limit?: number): string {
-	return encodeTsp(verb, JSON.stringify(value), undefined, limit);
+export function encodeTspJson(
+	verb: TspVerb | "t",
+	value: unknown,
+	limit?: number,
+	framing: TspFraming = "apc",
+): string {
+	return encodeTsp(verb, JSON.stringify(value), undefined, limit, framing);
 }
 
 const PARAM = /^([A-Za-z0-9_]+)=([^;]*);/;
@@ -268,7 +281,7 @@ export interface TspHelloOptions {
 }
 
 /** The `hello` query as an APC string (the driver may send it with its startup probes). */
-export function encodeHelloQuery(options: TspHelloOptions = {}): string {
+export function encodeHelloQuery(options: TspHelloOptions = {}, framing: TspFraming = "apc"): string {
 	const query: TspQuery = {
 		q: "hello",
 		v: [TSP_VERSION],
@@ -276,5 +289,5 @@ export function encodeHelloQuery(options: TspHelloOptions = {}): string {
 		features: options.features ?? ["edit", "undo", "send"],
 		...(options.ver === undefined ? {} : { ver: options.ver }),
 	};
-	return encodeTspJson("q", query);
+	return encodeTspJson("q", query, undefined, framing);
 }

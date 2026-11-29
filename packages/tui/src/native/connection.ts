@@ -33,6 +33,7 @@ import {
 	encodeTsp,
 	type RawTspMessage,
 	TspChunkReader,
+	type TspFraming,
 	type TspHelloOptions,
 	type TspHelloReply,
 } from "./apc";
@@ -88,6 +89,8 @@ export interface TspConnectOptions extends TspHelloOptions {
 	readonly queried?: boolean;
 	/** Reply deadline in ms. Default {@link HELLO_TIMEOUT_MS}. */
 	readonly timeout?: number;
+	/** Output framing; ConPTY drops APC, so Windows uses OSC 877. Default `apc`. */
+	readonly framing?: TspFraming;
 	readonly clock?: NativeClock;
 	/**
 	 * Subscribes to the moment no reply can come any more (the driver's
@@ -144,11 +147,18 @@ export class TspConnection {
 	#firstPass = true;
 	#cancelBlobWait: (() => void) | undefined;
 	#unsubscribe: (() => void) | undefined;
+	readonly #framing: TspFraming;
 
-	constructor(driver: TerminalDriver, hello: TspHelloReply, clock: NativeClock = SYSTEM_CLOCK) {
+	constructor(
+		driver: TerminalDriver,
+		hello: TspHelloReply,
+		clock: NativeClock = SYSTEM_CLOCK,
+		framing: TspFraming = "apc",
+	) {
 		this.driver = driver;
 		this.#hello = hello;
 		this.clock = clock;
+		this.#framing = framing;
 		this.#apcLimit = apcLimitOf(hello);
 		this.#credits = creditsOf(hello);
 		this.cols = signal(hello.cols ?? driver.columns);
@@ -179,7 +189,7 @@ export class TspConnection {
 			off();
 			cancel();
 			offSettled?.();
-			if (reply && reply.v === TSP_VERSION) resolve(new TspConnection(driver, reply, clock));
+			if (reply && reply.v === TSP_VERSION) resolve(new TspConnection(driver, reply, clock, options.framing));
 			else {
 				if (reply) logger.debug("TSP: unsupported protocol version", { version: reply.v, term: reply.term });
 				resolve(null);
@@ -194,7 +204,7 @@ export class TspConnection {
 		});
 		const cancel = clock.setTimeout(() => finish(null), options.timeout ?? HELLO_TIMEOUT_MS);
 		const offSettled = options.settled?.(() => finish(null));
-		if (!options.queried) driver.writeRaw(encodeHelloQuery(options));
+		if (!options.queried) driver.writeRaw(encodeHelloQuery(options, options.framing));
 		return promise;
 	}
 
@@ -205,8 +215,12 @@ export class TspConnection {
 	 * the driver's width and appearance; the reply then replaces everything
 	 * assumed ({@link onHello}).
 	 */
-	static assume(driver: TerminalDriver, clock: NativeClock = SYSTEM_CLOCK): TspConnection {
-		const connection = new TspConnection(driver, assumedHello(driver), clock);
+	static assume(
+		driver: TerminalDriver,
+		clock: NativeClock = SYSTEM_CLOCK,
+		framing: TspFraming = "apc",
+	): TspConnection {
+		const connection = new TspConnection(driver, assumedHello(driver), clock, framing);
 		connection.#confirmation = "assumed";
 		const offResize = driver.onResize(columns => {
 			if (!connection.#sawResize) connection.cols.set(columns);
@@ -272,7 +286,7 @@ export class TspConnection {
 
 	/** Send one message, chunked to the APC limit. */
 	send(verb: TspVerb, body: string, params?: Readonly<Record<string, string>>): void {
-		this.driver.writeRaw(encodeTsp(verb, body, params, this.apcLimit));
+		this.driver.writeRaw(encodeTsp(verb, body, params, this.apcLimit, this.#framing));
 	}
 
 	sendJson(verb: TspVerb, value: unknown): void {
