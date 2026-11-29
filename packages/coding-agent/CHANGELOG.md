@@ -1,5 +1,9 @@
 ## [Unreleased]
 
+### Fixed
+
+- `zetacode update` backs up a retired workbench `zeta` launcher before npm takes the bin, so upgrading from 1.5.x no longer fails with `EEXIST`; foreign launchers still fail closed.
+
 ## [1.5.18] - 2026-11-29
 
 ### Added
