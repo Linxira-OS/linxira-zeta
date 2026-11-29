@@ -1,20 +1,20 @@
 import { afterAll, afterEach, beforeAll, describe, expect, it, spyOn } from "bun:test";
-import { Settings } from "@linxiraos/pi-coding-agent/config/settings";
-import * as rewriteImports from "@linxiraos/pi-coding-agent/eval/js/shared/rewrite-imports";
-import * as toolBridge from "@linxiraos/pi-coding-agent/eval/js/tool-bridge";
-import { createBrowserPrelude } from "@linxiraos/pi-coding-agent/tools/browser";
-import { findFreeCdpPort } from "@linxiraos/pi-coding-agent/tools/browser/attach";
+import { Settings } from "@linxiraos/zeta/config/settings";
+import * as rewriteImports from "@linxiraos/zeta/eval/js/shared/rewrite-imports";
+import * as toolBridge from "@linxiraos/zeta/eval/js/tool-bridge";
+import { createBrowserPrelude } from "@linxiraos/zeta/tools/browser";
+import { findFreeCdpPort } from "@linxiraos/zeta/tools/browser/attach";
 import {
 	closeLaunchedBrowser,
 	ensureChromiumExecutable,
 	RENDERER_PRIORITY_ARGS,
-} from "@linxiraos/pi-coding-agent/tools/browser/launch";
-import { DISCARDED_TABS_PROTOCOL_VERSION } from "@linxiraos/pi-coding-agent/tools/browser/relay/protocol";
-import { type RelayServer, startRelayServer } from "@linxiraos/pi-coding-agent/tools/browser/relay/server";
-import * as tabSupervisor from "@linxiraos/pi-coding-agent/tools/browser/tab-supervisor";
-import { getTab, releaseTab, runInTab } from "@linxiraos/pi-coding-agent/tools/browser/tab-supervisor";
-import type { ToolSession } from "@linxiraos/pi-coding-agent/tools/index";
-import { ToolAbortError } from "@linxiraos/pi-coding-agent/tools/tool-errors";
+} from "@linxiraos/zeta/tools/browser/launch";
+import { DISCARDED_TABS_PROTOCOL_VERSION } from "@linxiraos/zeta/tools/browser/relay/protocol";
+import { type RelayServer, startRelayServer } from "@linxiraos/zeta/tools/browser/relay/server";
+import * as tabSupervisor from "@linxiraos/zeta/tools/browser/tab-supervisor";
+import { getTab, releaseTab, runInTab } from "@linxiraos/zeta/tools/browser/tab-supervisor";
+import type { ToolSession } from "@linxiraos/zeta/tools/index";
+import { ToolAbortError } from "@linxiraos/zeta/tools/tool-errors";
 import { isRecord } from "@linxiraos/pi-utils";
 import puppeteer, { type Browser, type Page } from "puppeteer-core";
 import { chromiumAvailable } from "./chromium-probe";

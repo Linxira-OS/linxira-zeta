@@ -4,12 +4,12 @@ import * as fs from "node:fs/promises";
 import * as os from "node:os";
 import * as path from "node:path";
 import { AuthStorage, SqliteAuthCredentialStore } from "@linxiraos/pi-ai";
-import * as mcpClient from "@linxiraos/pi-coding-agent/mcp/client";
-import * as oauthFlow from "@linxiraos/pi-coding-agent/mcp/oauth-flow";
-import type { SourceMeta } from "@linxiraos/pi-coding-agent/capability/types";
-import type { MCPServerConfig } from "@linxiraos/pi-coding-agent/mcp/types";
-import { MCPCommandController } from "@linxiraos/pi-coding-agent/modes/controllers/mcp-command-controller";
-import type { InteractiveModeContext } from "@linxiraos/pi-coding-agent/modes/types";
+import * as mcpClient from "@linxiraos/zeta/mcp/client";
+import * as oauthFlow from "@linxiraos/zeta/mcp/oauth-flow";
+import type { SourceMeta } from "@linxiraos/zeta/capability/types";
+import type { MCPServerConfig } from "@linxiraos/zeta/mcp/types";
+import { MCPCommandController } from "@linxiraos/zeta/modes/controllers/mcp-command-controller";
+import type { InteractiveModeContext } from "@linxiraos/zeta/modes/types";
 import {
 	getConfigRootDir,
 	getMCPConfigPath,

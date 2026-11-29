@@ -2,9 +2,9 @@ import { afterEach, beforeEach, describe, expect, it, spyOn } from "bun:test";
 import * as fs from "node:fs/promises";
 import * as os from "node:os";
 import * as path from "node:path";
-import { getManagedSkillsDir } from "@linxiraos/pi-coding-agent/autolearn/managed-skills";
-import "@linxiraos/pi-coding-agent/discovery";
-import { loadSkills } from "@linxiraos/pi-coding-agent/extensibility/skills";
+import { getManagedSkillsDir } from "@linxiraos/zeta/autolearn/managed-skills";
+import "@linxiraos/zeta/discovery";
+import { loadSkills } from "@linxiraos/zeta/extensibility/skills";
 import { removeWithRetries } from "@linxiraos/pi-utils";
 import { getAgentDir, setAgentDir } from "@linxiraos/pi-utils/dirs";
 

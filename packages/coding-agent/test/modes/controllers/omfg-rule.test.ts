@@ -1,7 +1,7 @@
 import { describe, expect, it } from "bun:test";
 import type { AgentMessage } from "@linxiraos/pi-agent-core";
 import type { AssistantMessage, Judge, JudgmentRequest, NoulAnswer, Usage } from "@linxiraos/pi-ai";
-import type { Rule } from "@linxiraos/pi-coding-agent/capability/rule";
+import type { Rule } from "@linxiraos/zeta/capability/rule";
 import {
 	historyOutputs,
 	type ParsedGeneratedRule,
@@ -9,8 +9,8 @@ import {
 	sanitizeRuleName,
 	validateParsedRuleAgainstAssistantHistory,
 	validateRuleAgainstAssistantHistory,
-} from "@linxiraos/pi-coding-agent/modes/controllers/omfg-rule";
-import { TtsrToolInspector } from "@linxiraos/pi-coding-agent/session/ttsr-outputs";
+} from "@linxiraos/zeta/modes/controllers/omfg-rule";
+import { TtsrToolInspector } from "@linxiraos/zeta/session/ttsr-outputs";
 
 const usage: Usage = {
 	input: 0,

@@ -2,13 +2,10 @@ import { describe, expect, test } from "bun:test";
 import * as fs from "node:fs/promises";
 import * as os from "node:os";
 import * as path from "node:path";
-import { buildSkillPromptMessage, renderSkillPromptMessage } from "@linxiraos/pi-coding-agent/extensibility/skills";
-import { dispatchRpcSkillPrompt, tryRunRpcSkillCommand } from "@linxiraos/pi-coding-agent/modes/rpc/rpc-mode";
-import {
-	RpcExtensionUserMessageTracker,
-	RpcPromptResults,
-} from "@linxiraos/pi-coding-agent/modes/rpc/rpc-prompt-results";
-import { type CustomMessage, SKILL_PROMPT_MESSAGE_TYPE } from "@linxiraos/pi-coding-agent/session/messages";
+import { buildSkillPromptMessage, renderSkillPromptMessage } from "@linxiraos/zeta/extensibility/skills";
+import { dispatchRpcSkillPrompt, tryRunRpcSkillCommand } from "@linxiraos/zeta/modes/rpc/rpc-mode";
+import { RpcExtensionUserMessageTracker, RpcPromptResults } from "@linxiraos/zeta/modes/rpc/rpc-prompt-results";
+import { type CustomMessage, SKILL_PROMPT_MESSAGE_TYPE } from "@linxiraos/zeta/session/messages";
 import { removeWithRetries, Snowflake } from "@linxiraos/pi-utils";
 
 const skillPromptBuilder = {

@@ -2,7 +2,7 @@ import { afterAll, beforeAll, describe, expect, it } from "bun:test";
 import * as fs from "node:fs";
 import * as path from "node:path";
 import type { WasmGrammarInfo } from "@linxiraos/pi-natives";
-import { installGrammar } from "@linxiraos/pi-coding-agent/utils/grammars";
+import { installGrammar } from "@linxiraos/zeta/utils/grammars";
 import { TempDir } from "@linxiraos/pi-utils";
 
 const RELEASE = "grammars-test";

@@ -3,12 +3,12 @@ import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
 import { type } from "@linxiraos/zeta-schema";
-import { AsyncJobManager } from "@linxiraos/pi-coding-agent/async/job-manager";
-import { ModelRegistry } from "@linxiraos/pi-coding-agent/config/model-registry";
-import { Settings } from "@linxiraos/pi-coding-agent/config/settings";
-import { createAgentSession, type ExtensionFactory } from "@linxiraos/pi-coding-agent/sdk";
-import type { AsyncJobSnapshot } from "@linxiraos/pi-coding-agent/session/agent-session";
-import { AuthStorage } from "@linxiraos/pi-coding-agent/session/auth-storage";
+import { AsyncJobManager } from "@linxiraos/zeta/async/job-manager";
+import { ModelRegistry } from "@linxiraos/zeta/config/model-registry";
+import { Settings } from "@linxiraos/zeta/config/settings";
+import { createAgentSession, type ExtensionFactory } from "@linxiraos/zeta/sdk";
+import type { AsyncJobSnapshot } from "@linxiraos/zeta/session/agent-session";
+import { AuthStorage } from "@linxiraos/zeta/session/auth-storage";
 import { removeSyncWithRetries, Snowflake } from "@linxiraos/pi-utils";
 
 describe("AsyncJobManager ownership across concurrent top-level sessions", () => {

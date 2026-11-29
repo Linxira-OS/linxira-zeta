@@ -21,7 +21,7 @@ import {
 	AdvisorTranscriptRecorder,
 	advisorTranscriptFilename,
 	loadAdvisorTranscriptCosts,
-} from "@linxiraos/pi-coding-agent/advisor/transcript-recorder";
+} from "@linxiraos/zeta/advisor/transcript-recorder";
 import { removeWithRetries } from "@linxiraos/pi-utils";
 
 interface AdvisorEntry {

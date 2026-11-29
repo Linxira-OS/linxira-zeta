@@ -4,11 +4,7 @@
  * attempt real exports without contaminating the test runner.
  */
 
-import {
-	flushTelemetryExport,
-	initTelemetryExport,
-	isTelemetryExportEnabled,
-} from "@linxiraos/pi-coding-agent/telemetry-export";
+import { flushTelemetryExport, initTelemetryExport, isTelemetryExportEnabled } from "@linxiraos/zeta/telemetry-export";
 import { logger } from "@linxiraos/pi-utils";
 import { metrics, trace } from "@opentelemetry/api";
 
@@ -43,7 +39,7 @@ const enabled = isTelemetryExportEnabled();
 const span = trace.getTracer("@linxiraos/pi-agent-core").startSpan("non-otlp-probe");
 span.end();
 logger.error("non-OTLP probe");
-metrics.getMeter("@linxiraos/pi-coding-agent").createCounter("non_otlp_probe").add(1);
+metrics.getMeter("@linxiraos/zeta").createCounter("non_otlp_probe").add(1);
 await flushTelemetryExport();
 await server.stop(true);
 

@@ -1,14 +1,14 @@
 import { afterEach, beforeEach, describe, expect, it } from "bun:test";
 import * as fs from "node:fs/promises";
 import * as path from "node:path";
-import { InternalUrlRouter, type LocalFileEntry, LocalProtocolHandler } from "@linxiraos/pi-coding-agent/internal-urls";
-import { buildLocalFileArgumentCompletions } from "@linxiraos/pi-coding-agent/slash-commands/builtin-completions";
+import { InternalUrlRouter, type LocalFileEntry, LocalProtocolHandler } from "@linxiraos/zeta/internal-urls";
+import { buildLocalFileArgumentCompletions } from "@linxiraos/zeta/slash-commands/builtin-completions";
 import {
 	openLocalFileInEditor,
 	resolveLocalEditorTarget,
 	revalidateLocalEditorEntry,
-} from "@linxiraos/pi-coding-agent/modes/local-file-editor";
-import type { InteractiveModeContext } from "@linxiraos/pi-coding-agent/modes/types";
+} from "@linxiraos/zeta/modes/local-file-editor";
+import type { InteractiveModeContext } from "@linxiraos/zeta/modes/types";
 import { TempDir } from "@linxiraos/pi-utils";
 import { vi } from "bun:test";
 

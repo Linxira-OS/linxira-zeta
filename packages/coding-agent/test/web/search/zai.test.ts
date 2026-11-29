@@ -1,7 +1,7 @@
 import { afterAll, describe, expect, it } from "bun:test";
 import type { FetchImpl } from "@linxiraos/pi-ai";
-import { ModelRegistry } from "@linxiraos/pi-coding-agent/config/model-registry";
-import { searchZai, ZaiProvider } from "@linxiraos/pi-coding-agent/web/search/providers/zai";
+import { ModelRegistry } from "@linxiraos/zeta/config/model-registry";
+import { searchZai, ZaiProvider } from "@linxiraos/zeta/web/search/providers/zai";
 import { createInMemoryAuthStorage } from "../../helpers/agent-session-setup";
 
 const authStorage = createInMemoryAuthStorage();

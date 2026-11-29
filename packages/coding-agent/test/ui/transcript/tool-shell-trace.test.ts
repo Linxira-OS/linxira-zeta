@@ -1,7 +1,7 @@
 /** A bash call's shell presentation across its result frames. */
 import { afterEach, beforeEach, describe, expect, it } from "bun:test";
-import { resetSettingsForTest, Settings } from "@linxiraos/pi-coding-agent/config/settings";
-import { executeBash } from "@linxiraos/pi-coding-agent/exec/bash-executor";
+import { resetSettingsForTest, Settings } from "@linxiraos/zeta/config/settings";
+import { executeBash } from "@linxiraos/zeta/exec/bash-executor";
 import { TempDir } from "@linxiraos/pi-utils";
 import type { ShellVizPresentation } from "@linxiraos/pi-wire";
 import "../../../src/ui/tools";

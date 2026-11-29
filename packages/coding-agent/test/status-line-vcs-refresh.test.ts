@@ -6,8 +6,8 @@
  * repository's facts.
  */
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "bun:test";
-import { resetSettingsForTest, Settings } from "@linxiraos/pi-coding-agent/config/settings";
-import type { StatusLineSettings } from "@linxiraos/pi-coding-agent/modes/view-model/status-line/types";
+import { resetSettingsForTest, Settings } from "@linxiraos/zeta/config/settings";
+import type { StatusLineSettings } from "@linxiraos/zeta/modes/view-model/status-line/types";
 import type { VcsGitRepo, VcsHeadState, VcsRepo } from "@linxiraos/pi-natives";
 import * as vcs from "@linxiraos/pi-natives/vcs";
 import * as utils from "@linxiraos/pi-utils";

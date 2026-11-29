@@ -22,7 +22,7 @@ import {
 import { create, toBinary } from "@linxiraos/pi-catalog/discovery/protobuf";
 import { getBundledModel, getBundledModels } from "@linxiraos/pi-catalog/models";
 import { DEFAULT_MODEL_PER_PROVIDER } from "@linxiraos/pi-catalog/provider-models";
-import { pickDefaultAvailableModel } from "@linxiraos/pi-coding-agent/config/model-resolver";
+import { pickDefaultAvailableModel } from "@linxiraos/zeta/config/model-resolver";
 
 /** One `GetCliModelConfigs` row; `effort` files it as a lane of a server-declared family. */
 function devinConfig(

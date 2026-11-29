@@ -1,13 +1,13 @@
 import * as path from "node:path";
 import { afterEach, beforeEach, describe, expect, it, spyOn } from "bun:test";
-import { Settings } from "@linxiraos/pi-coding-agent/config/settings";
-import { callTool } from "@linxiraos/pi-coding-agent/mcp/client";
-import { disposeLocalMcpHost } from "@linxiraos/pi-coding-agent/mcp/host/local";
-import { MCPManager } from "@linxiraos/pi-coding-agent/mcp/manager";
-import { resolveMCPStartupTimeoutMs } from "@linxiraos/pi-coding-agent/mcp/timeout";
-import type { MCPStdioServerConfig } from "@linxiraos/pi-coding-agent/mcp/types";
-import { runPrintMode } from "@linxiraos/pi-coding-agent/modes/print-mode";
-import type { AgentSession } from "@linxiraos/pi-coding-agent/session/agent-session";
+import { Settings } from "@linxiraos/zeta/config/settings";
+import { callTool } from "@linxiraos/zeta/mcp/client";
+import { disposeLocalMcpHost } from "@linxiraos/zeta/mcp/host/local";
+import { MCPManager } from "@linxiraos/zeta/mcp/manager";
+import { resolveMCPStartupTimeoutMs } from "@linxiraos/zeta/mcp/timeout";
+import type { MCPStdioServerConfig } from "@linxiraos/zeta/mcp/types";
+import { runPrintMode } from "@linxiraos/zeta/modes/print-mode";
+import type { AgentSession } from "@linxiraos/zeta/session/agent-session";
 import { TempDir } from "@linxiraos/pi-utils";
 
 const FIXTURE = path.join(import.meta.dir, "fixtures", "readiness-mcp.ts");

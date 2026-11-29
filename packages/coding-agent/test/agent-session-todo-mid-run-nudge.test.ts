@@ -2,13 +2,13 @@ import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from "bun:t
 import { Agent, type AgentTool, type AsideBoundary, type AsideMessage } from "@linxiraos/pi-agent-core";
 import type { AssistantMessage, TextContent, ToolCall } from "@linxiraos/pi-ai";
 import { getBundledModel } from "@linxiraos/pi-catalog/models";
-import { ModelRegistry } from "@linxiraos/pi-coding-agent/config/model-registry";
-import { Settings } from "@linxiraos/pi-coding-agent/config/settings";
-import { AgentSession, type AgentSessionEvent } from "@linxiraos/pi-coding-agent/session/agent-session";
-import type { CustomMessage } from "@linxiraos/pi-coding-agent/session/messages";
-import { SessionManager } from "@linxiraos/pi-coding-agent/session/session-manager";
-import { TodoTool, type ToolSession } from "@linxiraos/pi-coding-agent/tools";
-import { cfgTodoMidRunNudges } from "@linxiraos/pi-coding-agent/tools/settings";
+import { ModelRegistry } from "@linxiraos/zeta/config/model-registry";
+import { Settings } from "@linxiraos/zeta/config/settings";
+import { AgentSession, type AgentSessionEvent } from "@linxiraos/zeta/session/agent-session";
+import type { CustomMessage } from "@linxiraos/zeta/session/messages";
+import { SessionManager } from "@linxiraos/zeta/session/session-manager";
+import { TodoTool, type ToolSession } from "@linxiraos/zeta/tools";
+import { cfgTodoMidRunNudges } from "@linxiraos/zeta/tools/settings";
 import { TempDir } from "@linxiraos/pi-utils";
 import { createInMemoryAuthStorage } from "./helpers/agent-session-setup";
 

@@ -1,7 +1,7 @@
 /** @jsxImportSource @linxiraos/pi-tui */
 import { describe, expect, it } from "bun:test";
 import { createRoot, effect, isSettled, signal, type UiNode } from "@linxiraos/pi-tui";
-import { Overlays, Transcript, type TranscriptBlock } from "@linxiraos/pi-coding-agent/ui/shell/index";
+import { Overlays, Transcript, type TranscriptBlock } from "@linxiraos/zeta/ui/shell/index";
 
 /** The node Tern receives for a single-node block. */
 const content = (block: TranscriptBlock): UiNode => block.native()[0]!;

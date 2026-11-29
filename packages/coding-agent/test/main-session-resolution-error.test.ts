@@ -9,17 +9,14 @@ import { describe, expect, it, vi } from "bun:test";
 import * as fsp from "node:fs/promises";
 import * as os from "node:os";
 import * as path from "node:path";
-import type { Args } from "@linxiraos/pi-coding-agent/cli/args";
-import type { Settings } from "@linxiraos/pi-coding-agent/config/settings";
-import { createSessionManager, SessionResolutionError, writeStartupNotice } from "@linxiraos/pi-coding-agent/main";
-import {
-	collectPendingToolCalls,
-	TOOL_EXECUTION_START_CUSTOM_TYPE,
-} from "@linxiraos/pi-coding-agent/session/exit-diagnostics";
-import * as sessionListingModule from "@linxiraos/pi-coding-agent/session/session-listing";
-import { loadEntriesFromFile, loadSessionFile } from "@linxiraos/pi-coding-agent/session/session-loader";
-import { ForkSourceNotFoundError, SessionManager } from "@linxiraos/pi-coding-agent/session/session-manager";
-import { FileSessionStorage } from "@linxiraos/pi-coding-agent/session/session-storage";
+import type { Args } from "@linxiraos/zeta/cli/args";
+import type { Settings } from "@linxiraos/zeta/config/settings";
+import { createSessionManager, SessionResolutionError, writeStartupNotice } from "@linxiraos/zeta/main";
+import { collectPendingToolCalls, TOOL_EXECUTION_START_CUSTOM_TYPE } from "@linxiraos/zeta/session/exit-diagnostics";
+import * as sessionListingModule from "@linxiraos/zeta/session/session-listing";
+import { loadEntriesFromFile, loadSessionFile } from "@linxiraos/zeta/session/session-loader";
+import { ForkSourceNotFoundError, SessionManager } from "@linxiraos/zeta/session/session-manager";
+import { FileSessionStorage } from "@linxiraos/zeta/session/session-storage";
 
 function buildResumeArgs(resume: string, sessionDir?: string): Args {
 	return {

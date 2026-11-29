@@ -1,15 +1,15 @@
 import { afterEach, beforeEach, describe, expect, it, spyOn } from "bun:test";
 import * as fs from "node:fs";
 import * as path from "node:path";
-import { Settings } from "@linxiraos/pi-coding-agent/config/settings";
-import { AgentStorage } from "@linxiraos/pi-coding-agent/session/agent-storage";
+import { Settings } from "@linxiraos/zeta/config/settings";
+import { AgentStorage } from "@linxiraos/zeta/session/agent-storage";
 import { acquireFileLock, getProjectAgentDir, logger, TempDir } from "@linxiraos/pi-utils";
 import { YAML } from "bun";
 import { beginSettingsTest, restoreSettingsTestState, type SettingsTestState } from "../helpers/settings-test-state";
 
-import { cfgEditModelVariants } from "@linxiraos/pi-coding-agent/edit/settings";
-import { cfgCompactionEnabled } from "@linxiraos/pi-coding-agent/session/context-settings";
-import { cfgProvidersMaxInFlightRequests, cfgTemperature } from "@linxiraos/pi-coding-agent/session/settings";
+import { cfgEditModelVariants } from "@linxiraos/zeta/edit/settings";
+import { cfgCompactionEnabled } from "@linxiraos/zeta/session/context-settings";
+import { cfgProvidersMaxInFlightRequests, cfgTemperature } from "@linxiraos/zeta/session/settings";
 
 describe("Settings layer refresh", () => {
 	let state: SettingsTestState | undefined;

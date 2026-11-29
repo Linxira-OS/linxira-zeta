@@ -12,30 +12,27 @@ import { resolveThresholdTokens, shouldCompact } from "@linxiraos/pi-agent-core/
 import type { Model, ServiceTierByFamily } from "@linxiraos/pi-ai";
 import { Effort } from "@linxiraos/pi-catalog/effort";
 import { getBundledModel } from "@linxiraos/pi-catalog/models";
-import type { Rule } from "@linxiraos/pi-coding-agent/capability/rule";
-import type { ModelRegistry } from "@linxiraos/pi-coding-agent/config/model-registry";
-import { Settings } from "@linxiraos/pi-coding-agent/config/settings";
-import { cfgCompaction } from "@linxiraos/pi-coding-agent/session/context-settings";
-import { parseAgentFields } from "@linxiraos/pi-coding-agent/discovery/helpers";
-import type { ToolPathWithSource } from "@linxiraos/pi-coding-agent/extensibility/custom-tools";
-import type { CustomTool } from "@linxiraos/pi-coding-agent/extensibility/custom-tools/types";
-import type {
-	LoadExtensionsResult,
-	PreparedExtension,
-} from "@linxiraos/pi-coding-agent/extensibility/extensions/types";
-import { MCPManager } from "@linxiraos/pi-coding-agent/mcp/manager";
-import type { MCPStdioServerConfig } from "@linxiraos/pi-coding-agent/mcp/types";
-import type { CreateAgentSessionOptions, CreateAgentSessionResult } from "@linxiraos/pi-coding-agent/sdk";
-import * as sdkModule from "@linxiraos/pi-coding-agent/sdk";
-import type { AgentSession, AgentSessionEvent, PromptOptions } from "@linxiraos/pi-coding-agent/session/agent-session";
-import { runSubprocess } from "@linxiraos/pi-coding-agent/task/executor";
-import type { AgentDefinition } from "@linxiraos/pi-coding-agent/task/types";
-import { EventBus } from "@linxiraos/pi-coding-agent/utils/event-bus";
+import type { Rule } from "@linxiraos/zeta/capability/rule";
+import type { ModelRegistry } from "@linxiraos/zeta/config/model-registry";
+import { Settings } from "@linxiraos/zeta/config/settings";
+import { cfgCompaction } from "@linxiraos/zeta/session/context-settings";
+import { parseAgentFields } from "@linxiraos/zeta/discovery/helpers";
+import type { ToolPathWithSource } from "@linxiraos/zeta/extensibility/custom-tools";
+import type { CustomTool } from "@linxiraos/zeta/extensibility/custom-tools/types";
+import type { LoadExtensionsResult, PreparedExtension } from "@linxiraos/zeta/extensibility/extensions/types";
+import { MCPManager } from "@linxiraos/zeta/mcp/manager";
+import type { MCPStdioServerConfig } from "@linxiraos/zeta/mcp/types";
+import type { CreateAgentSessionOptions, CreateAgentSessionResult } from "@linxiraos/zeta/sdk";
+import * as sdkModule from "@linxiraos/zeta/sdk";
+import type { AgentSession, AgentSessionEvent, PromptOptions } from "@linxiraos/zeta/session/agent-session";
+import { runSubprocess } from "@linxiraos/zeta/task/executor";
+import type { AgentDefinition } from "@linxiraos/zeta/task/types";
+import { EventBus } from "@linxiraos/zeta/utils/event-bus";
 import { createSessionDefaults } from "../helpers/session-defaults";
 import { manyToolName } from "../fixtures/many-tools-mcp";
 import { removeSyncWithRetries } from "@linxiraos/pi-utils";
 
-import { cfgTierAnthropic, cfgTierGoogle, cfgTierOpenai } from "@linxiraos/pi-coding-agent/session/settings";
+import { cfgTierAnthropic, cfgTierGoogle, cfgTierOpenai } from "@linxiraos/zeta/session/settings";
 
 function createMockSession(
 	onPrompt: (params: { emit: (event: AgentSessionEvent) => void }) => void | Promise<void>,

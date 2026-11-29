@@ -15,16 +15,16 @@ const arkSessionNotification = type({
 
 import type { Model } from "@linxiraos/pi-ai";
 import { buildModel } from "@linxiraos/pi-catalog/build";
-import { Settings } from "@linxiraos/pi-coding-agent/config/settings";
-import { AcpAgent } from "@linxiraos/pi-coding-agent/modes/acp/acp-agent";
+import { Settings } from "@linxiraos/zeta/config/settings";
+import { AcpAgent } from "@linxiraos/zeta/modes/acp/acp-agent";
 import {
 	buildToolCallStartUpdate,
 	mapAgentSessionEventToAcpSessionUpdates,
 	mapToolKind,
 	normalizeReplayToolArguments,
-} from "@linxiraos/pi-coding-agent/modes/acp/acp-event-mapper";
-import type { AgentSession, AgentSessionEvent } from "@linxiraos/pi-coding-agent/session/agent-session";
-import { SessionManager } from "@linxiraos/pi-coding-agent/session/session-manager";
+} from "@linxiraos/zeta/modes/acp/acp-event-mapper";
+import type { AgentSession, AgentSessionEvent } from "@linxiraos/zeta/session/agent-session";
+import { SessionManager } from "@linxiraos/zeta/session/session-manager";
 import { expectAcpStructure } from "./helpers/acp-schema";
 
 function makeAssistantMessage(text: string) {

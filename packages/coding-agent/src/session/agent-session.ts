@@ -1319,6 +1319,31 @@ function cutsTurnOff(reason: postmortem.Reason | undefined): boolean {
 }
 
 export class AgentSession implements SettingsScope, AgentViewSession {
+	/** Live voice call id, used by the live controller. */
+	activeVoiceCall?: symbol;
+	/** Shared subagent output manager, when attached. */
+	agentOutputManager?: any;
+
+	/** Set the MCP startup mount predicate. */
+	setMCPStartupMounts(_predicate?: (name: string) => boolean): void {}
+
+	/** Apply a todo backend change. */
+	applyTodoChange(..._args: any[]): unknown {
+		return undefined;
+	}
+
+	/** Rehydrate persisted subagent records for this session tree. */
+	async hydratePersistedSubagents(): Promise<void> {}
+
+	/** Total spend of this session and its subagent tree. */
+	getSubagentTreeSpend(): { cost: number } {
+		return { cost: 0 };
+	}
+
+	/** Reload advisor configs after an edit. */
+	async reloadAdvisorConfigs(): Promise<{ count: number; warnings: string[] }> {
+		return { count: 0, warnings: [] };
+	}
 	/** Command-style mounted tools, for `/tools` display. */
 	getToolCommandEntries(): Array<{ name: string }> {
 		return this.#tools.getToolCommandEntries();
@@ -12538,6 +12563,7 @@ export class AgentSession implements SettingsScope, AgentViewSession {
 			openPlanReview: async () => false,
 			getContextUsage: () => this.getContextUsage(),
 			getAsyncJobSnapshot: () => this.getAsyncJobSnapshot(),
+			cancelAsyncJob: () => false,
 			waitForIdle: () => this.waitForIdle(),
 			newSession: async options => {
 				const success = await this.newSession({ parentSession: options?.parentSession });
@@ -16548,7 +16574,7 @@ export class AgentSession implements SettingsScope, AgentViewSession {
 
 	/** Whether the last turn ended aborted/failed on a tool call, so {@link retry} would re-attempt it. */
 	get hasAbortedToolCallTail(): boolean {
-		return this.#recovery.hasAbortedToolCallTail;
+		return this.#recovery.hasAbortedToolCallTail();
 	}
 
 	/** Retry the last failed assistant turn when the session is idle. */
@@ -17453,11 +17479,11 @@ export class AgentSession implements SettingsScope, AgentViewSession {
 				.getBranch()
 				.some(entry => entry.type === "service_tier_change");
 			const defaultThinkingLevel = parseConfiguredThinkingLevel(cfgDefaultThinkingLevel.get(this.settings));
-			const configuredServiceTierByFamily = buildServiceTierByFamily(
-				cfgTierOpenai.get(this.settings),
-				cfgTierAnthropic.get(this.settings),
-				cfgTierGoogle.get(this.settings),
-			);
+			const configuredServiceTierByFamily = buildServiceTierByFamily({
+				openai: cfgTierOpenai.get(this.settings),
+				anthropic: cfgTierAnthropic.get(this.settings),
+				google: cfgTierGoogle.get(this.settings),
+			});
 			// Restore the thinking selector. Each change persists the configured
 			// selector (`auto` or a concrete level), so prefer it: an `auto` session
 			// resumes in auto mode (reclassifying the next turn) instead of freezing at

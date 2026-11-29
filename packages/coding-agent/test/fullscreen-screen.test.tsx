@@ -6,7 +6,7 @@
  * screen without erasing the shell's scrollback.
  */
 import { afterEach, beforeAll, beforeEach, describe, expect, it } from "bun:test";
-import { resetSettingsForTest, Settings } from "@linxiraos/pi-coding-agent/config/settings";
+import { resetSettingsForTest, Settings } from "@linxiraos/zeta/config/settings";
 import { initTheme } from "../src/ui/theme/service";
 import { createModeTerminal, type ModeTerminal } from "./helpers/mode-terminal";
 

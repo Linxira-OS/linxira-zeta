@@ -2,9 +2,9 @@ import { Database } from "bun:sqlite";
 import { afterEach, beforeEach, expect, test, vi } from "bun:test";
 import { AuthStorage, SqliteAuthCredentialStore, type UsageHistoryEntry } from "@linxiraos/pi-ai";
 import { type AuthBrokerServerHandle, startAuthBroker } from "@linxiraos/pi-ai/auth-broker";
-import { runUsageCommand } from "@linxiraos/pi-coding-agent/cli/usage-cli";
-import { Settings } from "@linxiraos/pi-coding-agent/config/settings";
-import * as sdkModule from "@linxiraos/pi-coding-agent/sdk";
+import { runUsageCommand } from "@linxiraos/zeta/cli/usage-cli";
+import { Settings } from "@linxiraos/zeta/config/settings";
+import * as sdkModule from "@linxiraos/zeta/sdk";
 
 const BROKER_ENV = ["OMP_AUTH_BROKER_URL", "OMP_AUTH_BROKER_TOKEN"] as const;
 const HOUR_MS = 60 * 60 * 1000;

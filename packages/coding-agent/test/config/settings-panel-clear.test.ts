@@ -1,18 +1,18 @@
 import { afterAll, afterEach, beforeEach, expect, it } from "bun:test";
 import * as fs from "node:fs";
 import * as path from "node:path";
-import { Settings, settings } from "@linxiraos/pi-coding-agent/config/settings";
-import { createSettingsHost } from "@linxiraos/pi-coding-agent/config/settings-ui";
-import { createPluginSettingsHost } from "@linxiraos/pi-coding-agent/extensibility/plugins/settings-host";
-import { AgentStorage } from "@linxiraos/pi-coding-agent/session/agent-storage";
+import { Settings, settings } from "@linxiraos/zeta/config/settings";
+import { createSettingsHost } from "@linxiraos/zeta/config/settings-ui";
+import { createPluginSettingsHost } from "@linxiraos/zeta/extensibility/plugins/settings-host";
+import { AgentStorage } from "@linxiraos/zeta/session/agent-storage";
 import { TempDir } from "@linxiraos/pi-utils";
 import { createTestTerminal } from "@linxiraos/pi-tui/testing/terminal";
 import { SettingsWindow } from "../../src/ui/overlays/settings/settings";
 import { YAML } from "bun";
 import { beginSettingsTest, restoreSettingsTestState, type SettingsTestState } from "../helpers/settings-test-state";
 
-import { cfgTaskPerCallModelAllow } from "@linxiraos/pi-coding-agent/task/settings";
-import { cfgSearxngEndpoint } from "@linxiraos/pi-coding-agent/web/settings";
+import { cfgTaskPerCallModelAllow } from "@linxiraos/zeta/task/settings";
+import { cfgSearxngEndpoint } from "@linxiraos/zeta/web/settings";
 import { currentTheme, setCurrentTheme } from "@linxiraos/pi-tui/theme/runtime";
 
 const restoreTheme = currentTheme();

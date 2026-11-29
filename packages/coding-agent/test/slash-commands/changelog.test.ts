@@ -1,14 +1,14 @@
 import { describe, expect, it, vi } from "bun:test";
-import type { InteractiveModeContext } from "@linxiraos/pi-coding-agent/modes/types";
-import { executeAcpBuiltinSlashCommand } from "@linxiraos/pi-coding-agent/slash-commands/acp-builtins";
-import { executeBuiltinSlashCommand } from "@linxiraos/pi-coding-agent/slash-commands/builtin-registry";
-import type { SlashCommandRuntime } from "@linxiraos/pi-coding-agent/slash-commands/types";
+import type { InteractiveModeContext } from "@linxiraos/zeta/modes/types";
+import { executeAcpBuiltinSlashCommand } from "@linxiraos/zeta/slash-commands/acp-builtins";
+import { executeBuiltinSlashCommand } from "@linxiraos/zeta/slash-commands/builtin-registry";
+import type { SlashCommandRuntime } from "@linxiraos/zeta/slash-commands/types";
 import {
 	CHANGELOG_COMMAND_USAGE,
 	getChangelogPath,
 	parseChangelog,
 	RECENT_CHANGELOG_ENTRY_LIMIT,
-} from "@linxiraos/pi-coding-agent/utils/changelog";
+} from "@linxiraos/zeta/utils/changelog";
 
 function versionHeadings(markdown: string): string[] {
 	return markdown.match(/^## \[[^\]]+\]/gm) ?? [];

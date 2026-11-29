@@ -7,9 +7,9 @@ import { readModelCache, writeModelCache } from "@linxiraos/pi-catalog/model-cac
 import { fingerprintStaticModels } from "@linxiraos/pi-catalog/model-manager";
 import * as catalogModels from "@linxiraos/pi-catalog/models";
 import { EARLIEST_EFFECTIVE_FROM, NO_RECURRING_TARIFF } from "@linxiraos/pi-catalog/pricing";
-import { mergeDiscoveredModel } from "@linxiraos/pi-coding-agent/config/model-patch";
-import { ModelRegistry } from "@linxiraos/pi-coding-agent/config/model-registry";
-import { AuthStorage } from "@linxiraos/pi-coding-agent/session/auth-storage";
+import { mergeDiscoveredModel } from "@linxiraos/zeta/config/model-patch";
+import { ModelRegistry } from "@linxiraos/zeta/config/model-registry";
+import { AuthStorage } from "@linxiraos/zeta/session/auth-storage";
 import { TempDir } from "@linxiraos/pi-utils";
 
 function fixtureModel(id = "merge-fixture"): Model<"openai-completions"> {

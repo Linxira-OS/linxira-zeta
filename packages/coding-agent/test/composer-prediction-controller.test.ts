@@ -9,14 +9,14 @@ import {
 	MeterProvider,
 	PeriodicExportingMetricReader,
 } from "@opentelemetry/sdk-metrics";
-import { Settings } from "@linxiraos/pi-coding-agent/config/settings";
+import { Settings } from "@linxiraos/zeta/config/settings";
 import {
 	ComposerPredictionController,
 	parseComposerPrediction,
 	parseComposerPredictions,
-} from "@linxiraos/pi-coding-agent/modes/controllers/composer-prediction-controller";
-import type { EphemeralTurnOptions, EphemeralTurnResult } from "@linxiraos/pi-coding-agent/session/agent-session-types";
-import { SessionManager } from "@linxiraos/pi-coding-agent/session/session-manager";
+} from "@linxiraos/zeta/modes/controllers/composer-prediction-controller";
+import type { EphemeralTurnOptions, EphemeralTurnResult } from "@linxiraos/zeta/session/agent-session-types";
+import { SessionManager } from "@linxiraos/zeta/session/session-manager";
 import { createRoot, effect } from "@linxiraos/pi-tui";
 import { Composer } from "../src/ui/composer/composer";
 

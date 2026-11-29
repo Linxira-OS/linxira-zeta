@@ -14,21 +14,21 @@ import { afterEach, beforeEach, describe, expect, it, type Mock, spyOn, vi } fro
 import type { AgentMessage } from "@linxiraos/pi-agent-core";
 import type { AssistantMessage, ImageContent, Usage } from "@linxiraos/pi-ai";
 import { kStreamingPartialJson } from "@linxiraos/pi-ai/utils/block-symbols";
-import { resetSettingsForTest, Settings } from "@linxiraos/pi-coding-agent/config/settings";
+import { resetSettingsForTest, Settings } from "@linxiraos/zeta/config/settings";
 import type {
 	ExtensionActions,
 	ExtensionCommandContextActions,
 	ExtensionContextActions,
 	ExtensionRunner,
 	ExtensionUIContext,
-} from "@linxiraos/pi-coding-agent/extensibility/extensions";
-import { ExtensionUiController } from "@linxiraos/pi-coding-agent/modes/controllers/extension-ui-controller";
-import type { ToolActivityMode } from "@linxiraos/pi-coding-agent/modes/settings";
-import type { InteractiveModeContext } from "@linxiraos/pi-coding-agent/modes/types";
-import { UiHelpers } from "@linxiraos/pi-coding-agent/modes/utils/ui-helpers";
-import type { SessionContext, StrippedToolCallsMarker } from "@linxiraos/pi-coding-agent/session/session-context";
-import { SessionManager } from "@linxiraos/pi-coding-agent/session/session-manager";
-import { normalizeCustomMessagePayload } from "@linxiraos/pi-coding-agent/session/transcript/messages";
+} from "@linxiraos/zeta/extensibility/extensions";
+import { ExtensionUiController } from "@linxiraos/zeta/modes/controllers/extension-ui-controller";
+import type { ToolActivityMode } from "@linxiraos/zeta/modes/settings";
+import type { InteractiveModeContext } from "@linxiraos/zeta/modes/types";
+import { UiHelpers } from "@linxiraos/zeta/modes/utils/ui-helpers";
+import type { SessionContext, StrippedToolCallsMarker } from "@linxiraos/zeta/session/session-context";
+import { SessionManager } from "@linxiraos/zeta/session/session-manager";
+import { normalizeCustomMessagePayload } from "@linxiraos/zeta/session/transcript/messages";
 import { currentTheme, setCurrentTheme } from "@linxiraos/pi-tui/theme/runtime";
 import { TempDir } from "@linxiraos/pi-utils";
 import { contextDisplay, createInteractiveModeContext, renderTranscript } from "../../helpers/interactive-mode-context";

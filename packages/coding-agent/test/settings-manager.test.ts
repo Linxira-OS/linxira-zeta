@@ -8,19 +8,15 @@ import { clearCustomApis } from "@linxiraos/pi-ai/api-registry";
 import { createMockModel, registerMockApi } from "@linxiraos/pi-ai/providers/mock";
 import { streamSimple } from "@linxiraos/pi-ai/stream";
 import type { Context } from "@linxiraos/pi-ai/types";
-import {
-	__physicalTargetSegmentsForTesting,
-	resetSettingsForTest,
-	Settings,
-} from "@linxiraos/pi-coding-agent/config/settings";
-import { bindEffects } from "@linxiraos/pi-coding-agent/config/registry";
+import { __physicalTargetSegmentsForTesting, resetSettingsForTest, Settings } from "@linxiraos/zeta/config/settings";
+import { bindEffects } from "@linxiraos/zeta/config/registry";
 
-import * as discovery from "@linxiraos/pi-coding-agent/discovery";
-import { editVariantForModel } from "@linxiraos/pi-coding-agent/utils/edit-mode";
+import * as discovery from "@linxiraos/zeta/discovery";
+import { editVariantForModel } from "@linxiraos/zeta/utils/edit-mode";
 import { roleDefaultModels } from "@linxiraos/pi-catalog/compat/behavior";
 import { getBundledModels } from "@linxiraos/pi-catalog/models";
-import { resolveRoleChain } from "@linxiraos/pi-coding-agent/config/model-resolver";
-import { AgentStorage } from "@linxiraos/pi-coding-agent/session/agent-storage";
+import { resolveRoleChain } from "@linxiraos/zeta/config/model-resolver";
+import { AgentStorage } from "@linxiraos/zeta/session/agent-storage";
 import { getAgentDbPath, getProjectAgentDir, logger, TempDir } from "@linxiraos/pi-utils";
 import * as fileLock from "@linxiraos/pi-utils/file-lock";
 import { YAML } from "bun";
@@ -35,8 +31,8 @@ import {
 	cfgSetupVersion,
 	cfgStatusLineLeftSegments,
 	cfgSpellingAutocomplete,
-} from "@linxiraos/pi-coding-agent/modes/settings";
-import { cfgExtensions } from "@linxiraos/pi-coding-agent/extensibility/settings";
+} from "@linxiraos/zeta/modes/settings";
+import { cfgExtensions } from "@linxiraos/zeta/extensibility/settings";
 import {
 	cfgProvidersMaxInFlightRequests,
 	cfgPowerSleepPrevention,
@@ -46,7 +42,7 @@ import {
 	cfgDefaultThinkingLevel,
 	cfgInlineToolDescriptors,
 	cfgRetryModelFallback,
-} from "@linxiraos/pi-coding-agent/session/settings";
+} from "@linxiraos/zeta/session/settings";
 import {
 	cfgToolsCommands,
 	cfgTodoReminders,
@@ -62,7 +58,7 @@ import {
 	cfgComputerEnabled,
 	cfgComputerTakeover,
 	cfgImagesQuestionTimeoutMs,
-} from "@linxiraos/pi-coding-agent/tools/settings";
+} from "@linxiraos/zeta/tools/settings";
 import {
 	cfgTaskEager,
 	cfgIsolationBackend,
@@ -70,23 +66,16 @@ import {
 	cfgTaskMaxConcurrency,
 	cfgTaskEnableEffort,
 	cfgTaskAgentModelOverrides,
-} from "@linxiraos/pi-coding-agent/task/settings";
-import { cfgMnemopiDbPath, cfgMnemopiScoping } from "@linxiraos/pi-coding-agent/mnemopi/settings";
-import { cfgMemoryBackend } from "@linxiraos/pi-coding-agent/memory-backend/settings";
-import { cfgSpeechVoice, cfgTtsLocalVoice } from "@linxiraos/pi-coding-agent/tts/settings";
-import { cfgHindsightBankId, cfgHindsightScoping } from "@linxiraos/pi-coding-agent/hindsight/settings";
-import { cfgEditMode } from "@linxiraos/pi-coding-agent/edit/settings";
-import { cfgExaEnabled } from "@linxiraos/pi-coding-agent/web/settings";
-import {
-	cfgCompactionMethodOrder,
-	cfgSnapcompactSystemPrompt,
-} from "@linxiraos/pi-coding-agent/session/context-settings";
-import {
-	cfgModelRoles,
-	cfgDisabledProviders,
-	cfgEnabledModels,
-} from "@linxiraos/pi-coding-agent/config/model-settings";
-import { cfgShellPath } from "@linxiraos/pi-coding-agent/exec/settings";
+} from "@linxiraos/zeta/task/settings";
+import { cfgMnemopiDbPath, cfgMnemopiScoping } from "@linxiraos/zeta/mnemopi/settings";
+import { cfgMemoryBackend } from "@linxiraos/zeta/memory-backend/settings";
+import { cfgSpeechVoice, cfgTtsLocalVoice } from "@linxiraos/zeta/tts/settings";
+import { cfgHindsightBankId, cfgHindsightScoping } from "@linxiraos/zeta/hindsight/settings";
+import { cfgEditMode } from "@linxiraos/zeta/edit/settings";
+import { cfgExaEnabled } from "@linxiraos/zeta/web/settings";
+import { cfgCompactionMethodOrder, cfgSnapcompactSystemPrompt } from "@linxiraos/zeta/session/context-settings";
+import { cfgModelRoles, cfgDisabledProviders, cfgEnabledModels } from "@linxiraos/zeta/config/model-settings";
+import { cfgShellPath } from "@linxiraos/zeta/exec/settings";
 
 /** Lets microtask-coalesced setting listeners run. */
 const tick = () => Promise.resolve();

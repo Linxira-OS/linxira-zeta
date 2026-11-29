@@ -1,7 +1,7 @@
 import { afterAll, beforeAll, describe, expect, it } from "bun:test";
 import type { AgentTool, AgentToolContext } from "@linxiraos/pi-agent-core";
 import { TempDir } from "@linxiraos/pi-utils";
-import { type MCPToolDetails } from "@linxiraos/pi-coding-agent/tools/details/mcp";
+import { type MCPToolDetails } from "@linxiraos/zeta/tools/details/mcp";
 
 import { resetSettingsForTest, Settings } from "../../src/config/settings";
 import type { CustomToolContext, CustomToolResult } from "../../src/extensibility/custom-tools/types";

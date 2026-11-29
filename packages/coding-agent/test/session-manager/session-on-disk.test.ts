@@ -7,8 +7,8 @@
  */
 import { describe, expect, it } from "bun:test";
 import * as path from "node:path";
-import { SessionManager } from "@linxiraos/pi-coding-agent/session/session-manager";
-import { MemorySessionStorage } from "@linxiraos/pi-coding-agent/session/session-storage";
+import { SessionManager } from "@linxiraos/zeta/session/session-manager";
+import { MemorySessionStorage } from "@linxiraos/zeta/session/session-storage";
 
 function freshSession(): SessionManager {
 	const cwd = path.join("/tmp", `omp-on-disk-test-${Date.now()}-${Math.random().toString(36).slice(2)}`);

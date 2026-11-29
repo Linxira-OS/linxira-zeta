@@ -243,7 +243,7 @@ export class DevPluginRuntime {
 		allowedExistingToolNames: ReadonlySet<string>,
 	): Promise<Extension[]> {
 		const entry = validation.entry!;
-		const result = await loadExtensions([entry], this.cwd, undefined, runner.getRuntime());
+		const result = await loadExtensions([entry], this.cwd, undefined, runner.getRuntime() as never);
 		if (result.errors.length > 0) {
 			throw new Error(result.errors.map(error => `${error.path}: ${error.error}`).join("\n"));
 		}

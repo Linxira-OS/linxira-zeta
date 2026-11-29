@@ -1,14 +1,14 @@
 import { afterEach, beforeEach, describe, expect, it } from "bun:test";
-import { AsyncJobManager } from "@linxiraos/pi-coding-agent/async/job-manager";
-import { Settings } from "@linxiraos/pi-coding-agent/config/settings";
-import { IrcBus } from "@linxiraos/pi-coding-agent/irc/bus";
-import { AgentProtocolHandler } from "@linxiraos/pi-coding-agent/internal-urls/agent-protocol";
-import { AgentLifecycleManager } from "@linxiraos/pi-coding-agent/registry/agent-lifecycle";
-import { AgentRegistry, type AgentRegistryApi } from "@linxiraos/pi-coding-agent/registry/agent-registry";
-import type { AgentSession } from "@linxiraos/pi-coding-agent/session/agent-session";
-import type { ToolSession } from "@linxiraos/pi-coding-agent/tools";
-import { WriteTool } from "@linxiraos/pi-coding-agent/tools/write";
-import type { IrcMessage } from "@linxiraos/pi-coding-agent/irc/irc-types";
+import { AsyncJobManager } from "@linxiraos/zeta/async/job-manager";
+import { Settings } from "@linxiraos/zeta/config/settings";
+import { IrcBus } from "@linxiraos/zeta/irc/bus";
+import { AgentProtocolHandler } from "@linxiraos/zeta/internal-urls/agent-protocol";
+import { AgentLifecycleManager } from "@linxiraos/zeta/registry/agent-lifecycle";
+import { AgentRegistry, type AgentRegistryApi } from "@linxiraos/zeta/registry/agent-registry";
+import type { AgentSession } from "@linxiraos/zeta/session/agent-session";
+import type { ToolSession } from "@linxiraos/zeta/tools";
+import { WriteTool } from "@linxiraos/zeta/tools/write";
+import type { IrcMessage } from "@linxiraos/zeta/irc/irc-types";
 
 const received = new Map<string, IrcMessage[]>();
 let registry: AgentRegistryApi;

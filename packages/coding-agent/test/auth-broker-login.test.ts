@@ -1,6 +1,6 @@
 import { afterEach, expect, it } from "bun:test";
 import { BROKER_CALLBACK_PORT_ENV } from "@linxiraos/pi-ai/registry/engine/oauth-code";
-import { remoteLoginSshArgs } from "@linxiraos/pi-coding-agent/cli/auth-broker-cli";
+import { remoteLoginSshArgs } from "@linxiraos/zeta/cli/auth-broker-cli";
 import { restoreEnvValue } from "./helpers/settings-test-state";
 
 const env = "PI_ANTHROPIC_OAUTH_CALLBACK_PORT";

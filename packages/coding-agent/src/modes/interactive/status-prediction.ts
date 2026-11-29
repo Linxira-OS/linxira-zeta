@@ -45,7 +45,9 @@ export interface FreshSession {
 	/** The occupancy a fresh session starts with (system prompt and tools). */
 	readonly context: StatusContext;
 	/** The fast tier realized by the configured service tier, if any. */
-	readonly fastTier: StatusFacts["fastTier"];
+	readonly fastTier?: StatusFacts["fastTier"];
+	/** Zeta compatibility: fast mode toggle state. */
+	readonly fastMode?: boolean;
 }
 
 /** The prediction a live bar makes for the next launch's fresh session. */

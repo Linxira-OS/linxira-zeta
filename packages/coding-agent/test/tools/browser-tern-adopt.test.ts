@@ -1,15 +1,10 @@
 import { afterEach, beforeEach, describe, expect, it } from "bun:test";
-import { Settings } from "@linxiraos/pi-coding-agent/config/settings";
-import { createBrowserPrelude } from "@linxiraos/pi-coding-agent/tools/browser";
-import { acquireBrowser } from "@linxiraos/pi-coding-agent/tools/browser/registry";
-import {
-	acquireTab,
-	getTabsMapForTest,
-	releaseTab,
-	runInTab,
-} from "@linxiraos/pi-coding-agent/tools/browser/tab-supervisor";
-import { pickTernBlock, type TernBlockEntry } from "@linxiraos/pi-coding-agent/tools/browser/tern/blocks";
-import type { ToolSession } from "@linxiraos/pi-coding-agent/tools/index";
+import { Settings } from "@linxiraos/zeta/config/settings";
+import { createBrowserPrelude } from "@linxiraos/zeta/tools/browser";
+import { acquireBrowser } from "@linxiraos/zeta/tools/browser/registry";
+import { acquireTab, getTabsMapForTest, releaseTab, runInTab } from "@linxiraos/zeta/tools/browser/tab-supervisor";
+import { pickTernBlock, type TernBlockEntry } from "@linxiraos/zeta/tools/browser/tern/blocks";
+import type { ToolSession } from "@linxiraos/zeta/tools/index";
 import { type FakeAnswer, type FakeDaemon, startFakeDaemon } from "./tern-fake-daemon";
 
 const PANE = 3;

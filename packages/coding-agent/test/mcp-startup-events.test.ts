@@ -4,7 +4,7 @@ import {
 	formatMCPConnectingMessage,
 	formatMCPConnectionStatusMessage,
 	isMcpConnectionStatusEvent,
-} from "@linxiraos/pi-coding-agent/mcp/startup-events";
+} from "@linxiraos/zeta/mcp/startup-events";
 
 // Cross-module contract guard.
 //

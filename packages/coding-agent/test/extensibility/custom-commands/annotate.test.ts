@@ -7,46 +7,40 @@ import type { VcsRepo } from "@linxiraos/pi-natives";
 import * as vcs from "@linxiraos/pi-natives/vcs";
 import { createTestTerminal, type TestTerminal } from "@linxiraos/pi-tui/testing/terminal";
 import { currentTheme } from "@linxiraos/pi-tui/theme/runtime";
-import { KeybindingsManager } from "@linxiraos/pi-coding-agent/config/keybindings/keybindings";
-import type {
-	ExtensionRender,
-	ExtensionUiHost,
-} from "@linxiraos/pi-coding-agent/extensibility/extensions/render-types";
+import { KeybindingsManager } from "@linxiraos/zeta/config/keybindings/keybindings";
+import type { ExtensionRender, ExtensionUiHost } from "@linxiraos/zeta/extensibility/extensions/render-types";
 import type {
 	ExtensionCustomFactory,
 	ExtensionCustomOptions,
 	ExtensionUIContext,
-} from "@linxiraos/pi-coding-agent/extensibility/extensions/types";
+} from "@linxiraos/zeta/extensibility/extensions/types";
 import { extensionOutput, extensionTheme, singleNode } from "../../../src/ui/extensions/render-output";
-import type { SessionPick } from "@linxiraos/pi-coding-agent/extensibility/custom-commands/bundled/annotate/text-source";
-import { runAnnotateCommand } from "@linxiraos/pi-coding-agent/extensibility/custom-commands/bundled/annotate";
-import { AnnotateCommand } from "@linxiraos/pi-coding-agent/extensibility/custom-commands/bundled/annotate/command";
+import type { SessionPick } from "@linxiraos/zeta/extensibility/custom-commands/bundled/annotate/text-source";
+import { runAnnotateCommand } from "@linxiraos/zeta/extensibility/custom-commands/bundled/annotate";
+import { AnnotateCommand } from "@linxiraos/zeta/extensibility/custom-commands/bundled/annotate/command";
 import {
 	type AnnotationOverlayContext,
 	showCodeReviewOverlay,
 	showTextReviewOverlay,
-} from "@linxiraos/pi-coding-agent/extensibility/custom-commands/bundled/annotate/fullscreen";
-import { loadAnnotationDrafts } from "@linxiraos/pi-coding-agent/extensibility/custom-commands/bundled/annotate/draft-store";
-import * as externalEditor from "@linxiraos/pi-coding-agent/utils/external-editor";
-import type {
-	CustomCommandAPI,
-	CustomCommandContext,
-} from "@linxiraos/pi-coding-agent/extensibility/custom-commands/types";
-import type { ReviewPrRef } from "@linxiraos/pi-coding-agent/extensibility/custom-commands/bundled/review";
+} from "@linxiraos/zeta/extensibility/custom-commands/bundled/annotate/fullscreen";
+import { loadAnnotationDrafts } from "@linxiraos/zeta/extensibility/custom-commands/bundled/annotate/draft-store";
+import * as externalEditor from "@linxiraos/zeta/utils/external-editor";
+import type { CustomCommandAPI, CustomCommandContext } from "@linxiraos/zeta/extensibility/custom-commands/types";
+import type { ReviewPrRef } from "@linxiraos/zeta/extensibility/custom-commands/bundled/review";
 import {
 	createResolvedReviewTarget,
 	type ResolvedReviewTarget,
 	type ReviewTargetUI,
-} from "@linxiraos/pi-coding-agent/extensibility/custom-commands/bundled/review/target";
-import { buildTextReviewPrompt } from "@linxiraos/pi-coding-agent/extensibility/custom-commands/bundled/annotate/text-review";
-import type { SessionMessageEntry } from "@linxiraos/pi-coding-agent/session/session-entries";
+} from "@linxiraos/zeta/extensibility/custom-commands/bundled/review/target";
+import { buildTextReviewPrompt } from "@linxiraos/zeta/extensibility/custom-commands/bundled/annotate/text-review";
+import type { SessionMessageEntry } from "@linxiraos/zeta/session/session-entries";
 import type {
 	CodeReviewAnnotation,
 	TextReviewAnnotation,
 	TextReviewSource,
-} from "@linxiraos/pi-coding-agent/extensibility/custom-commands/bundled/annotate/annotation-types";
-import * as gh from "@linxiraos/pi-coding-agent/tools/gh";
-import { github } from "@linxiraos/pi-coding-agent/utils/github";
+} from "@linxiraos/zeta/extensibility/custom-commands/bundled/annotate/annotation-types";
+import * as gh from "@linxiraos/zeta/tools/gh";
+import { github } from "@linxiraos/zeta/utils/github";
 
 const ENTER = "\r";
 const UP = "\x1b[A";

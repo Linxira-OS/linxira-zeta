@@ -5,27 +5,27 @@ import { Agent, type AgentMessage, type AgentTool, ThinkingLevel } from "@linxir
 import { type Api, Effort, type Model } from "@linxiraos/pi-ai";
 import { createMockModel, type MockResponse } from "@linxiraos/pi-ai/providers/mock";
 import { getBundledModel } from "@linxiraos/pi-catalog/models";
-import { ModelRegistry } from "@linxiraos/pi-coding-agent/config/model-registry";
-import { parseModelPattern } from "@linxiraos/pi-coding-agent/config/model-resolver";
-import { CustomToolAdapter } from "@linxiraos/pi-coding-agent/extensibility/custom-tools/wrapper";
-import { MCPTool } from "@linxiraos/pi-coding-agent/mcp/tool-bridge";
-import type { MCPServerConnection } from "@linxiraos/pi-coding-agent/mcp/types";
+import { ModelRegistry } from "@linxiraos/zeta/config/model-registry";
+import { parseModelPattern } from "@linxiraos/zeta/config/model-resolver";
+import { CustomToolAdapter } from "@linxiraos/zeta/extensibility/custom-tools/wrapper";
+import { MCPTool } from "@linxiraos/zeta/mcp/tool-bridge";
+import type { MCPServerConnection } from "@linxiraos/zeta/mcp/types";
 import {
 	dispatchToolCommand,
 	type ToolCommandDispatch,
 	type ToolCommandState,
-} from "@linxiraos/pi-coding-agent/tools/tool-commands";
-import { WriteTool } from "@linxiraos/pi-coding-agent/tools/write";
-import { IrcBus } from "@linxiraos/pi-coding-agent/irc/bus";
-import { AgentRegistry } from "@linxiraos/pi-coding-agent/registry/agent-registry";
-import type { ToolSession } from "@linxiraos/pi-coding-agent/tools";
-import { Settings } from "@linxiraos/pi-coding-agent/config/settings";
-import type { InteractiveModeContext } from "@linxiraos/pi-coding-agent/modes/types";
-import { AgentSession } from "@linxiraos/pi-coding-agent/session/agent-session";
-import type { AuthStorage } from "@linxiraos/pi-coding-agent/session/auth-storage";
-import { convertToLlm } from "@linxiraos/pi-coding-agent/session/messages";
-import { getRestorableSessionModels } from "@linxiraos/pi-coding-agent/session/session-context";
-import { SessionManager } from "@linxiraos/pi-coding-agent/session/session-manager";
+} from "@linxiraos/zeta/tools/tool-commands";
+import { WriteTool } from "@linxiraos/zeta/tools/write";
+import { IrcBus } from "@linxiraos/zeta/irc/bus";
+import { AgentRegistry } from "@linxiraos/zeta/registry/agent-registry";
+import type { ToolSession } from "@linxiraos/zeta/tools";
+import { Settings } from "@linxiraos/zeta/config/settings";
+import type { InteractiveModeContext } from "@linxiraos/zeta/modes/types";
+import { AgentSession } from "@linxiraos/zeta/session/agent-session";
+import type { AuthStorage } from "@linxiraos/zeta/session/auth-storage";
+import { convertToLlm } from "@linxiraos/zeta/session/messages";
+import { getRestorableSessionModels } from "@linxiraos/zeta/session/session-context";
+import { SessionManager } from "@linxiraos/zeta/session/session-manager";
 import {
 	cfgPrewalkEnabled,
 	cfgPrewalkFrom,
@@ -33,10 +33,10 @@ import {
 	cfgRetryBaseDelayMs,
 	cfgRetryFallbackChains,
 	cfgRetryFallbackRevertPolicy,
-} from "@linxiraos/pi-coding-agent/session/settings";
-import { executeBuiltinSlashCommand } from "@linxiraos/pi-coding-agent/slash-commands/builtin-registry";
-import type { TuiSlashCommandRuntime } from "@linxiraos/pi-coding-agent/slash-commands/types";
-import { AUTO_THINKING } from "@linxiraos/pi-coding-agent/thinking/levels";
+} from "@linxiraos/zeta/session/settings";
+import { executeBuiltinSlashCommand } from "@linxiraos/zeta/slash-commands/builtin-registry";
+import type { TuiSlashCommandRuntime } from "@linxiraos/zeta/slash-commands/types";
+import { AUTO_THINKING } from "@linxiraos/zeta/thinking/levels";
 import { TempDir } from "@linxiraos/pi-utils";
 import { createInMemoryAuthStorage } from "./helpers/agent-session-setup";
 import { mockSchedulerWaitWithClock } from "./helpers/mock-scheduler-clock";

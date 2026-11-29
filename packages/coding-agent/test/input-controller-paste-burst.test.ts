@@ -6,10 +6,10 @@
  *   Enter right after Ctrl+V submits with the image attached.
  */
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "bun:test";
-import { isSettingsInitialized, Settings } from "@linxiraos/pi-coding-agent/config/settings";
-import { ExtensionUiController } from "@linxiraos/pi-coding-agent/modes/controllers/extension-ui-controller";
-import { InputController } from "@linxiraos/pi-coding-agent/modes/controllers/input-controller";
-import type { InteractiveModeContext } from "@linxiraos/pi-coding-agent/modes/types";
+import { isSettingsInitialized, Settings } from "@linxiraos/zeta/config/settings";
+import { ExtensionUiController } from "@linxiraos/zeta/modes/controllers/extension-ui-controller";
+import { InputController } from "@linxiraos/zeta/modes/controllers/input-controller";
+import type { InteractiveModeContext } from "@linxiraos/zeta/modes/types";
 import { currentTheme, setCurrentTheme } from "@linxiraos/pi-tui/theme/runtime";
 import { initTheme } from "../src/ui/theme/service";
 import { attachTerminal, createInteractiveModeContext } from "./helpers/interactive-mode-context";

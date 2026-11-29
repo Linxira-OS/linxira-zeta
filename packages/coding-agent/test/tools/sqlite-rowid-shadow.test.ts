@@ -1,10 +1,10 @@
 import { Database } from "bun:sqlite";
 import { afterEach, beforeEach, describe, expect, it } from "bun:test";
 import * as path from "node:path";
-import { Settings } from "@linxiraos/pi-coding-agent/config/settings";
-import type { ToolSession } from "@linxiraos/pi-coding-agent/tools";
-import { ReadTool } from "@linxiraos/pi-coding-agent/tools/read";
-import { WriteTool } from "@linxiraos/pi-coding-agent/tools/write";
+import { Settings } from "@linxiraos/zeta/config/settings";
+import type { ToolSession } from "@linxiraos/zeta/tools";
+import { ReadTool } from "@linxiraos/zeta/tools/read";
+import { WriteTool } from "@linxiraos/zeta/tools/write";
 import { TempDir } from "@linxiraos/pi-utils";
 
 describe("SQLite row selectors with shadowed rowid names", () => {

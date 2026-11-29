@@ -6,14 +6,14 @@
 import { afterEach, beforeEach, describe, expect, it } from "bun:test";
 import * as fs from "node:fs/promises";
 import * as path from "node:path";
-import { Settings } from "@linxiraos/pi-coding-agent/config/settings";
-import { InternalUrlRouter } from "@linxiraos/pi-coding-agent/internal-urls";
-import { resetRegisteredArtifactDirsForTests } from "@linxiraos/pi-coding-agent/internal-urls/registry-helpers";
-import { AgentRegistry } from "@linxiraos/pi-coding-agent/registry/agent-registry";
-import type { AgentSession } from "@linxiraos/pi-coding-agent/session/agent-session";
-import { CURRENT_SESSION_VERSION } from "@linxiraos/pi-coding-agent/session/session-entries";
-import type { ToolSession } from "@linxiraos/pi-coding-agent/tools";
-import { ReadTool } from "@linxiraos/pi-coding-agent/tools/read";
+import { Settings } from "@linxiraos/zeta/config/settings";
+import { InternalUrlRouter } from "@linxiraos/zeta/internal-urls";
+import { resetRegisteredArtifactDirsForTests } from "@linxiraos/zeta/internal-urls/registry-helpers";
+import { AgentRegistry } from "@linxiraos/zeta/registry/agent-registry";
+import type { AgentSession } from "@linxiraos/zeta/session/agent-session";
+import { CURRENT_SESSION_VERSION } from "@linxiraos/zeta/session/session-entries";
+import type { ToolSession } from "@linxiraos/zeta/tools";
+import { ReadTool } from "@linxiraos/zeta/tools/read";
 import { TempDir } from "@linxiraos/pi-utils";
 
 let tempDir: TempDir;

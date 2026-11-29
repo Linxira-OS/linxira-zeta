@@ -1,7 +1,7 @@
 import { describe, expect, it } from "bun:test";
 import * as path from "node:path";
 import type { AssistantMessage } from "@linxiraos/pi-ai";
-import { SessionManager } from "@linxiraos/pi-coding-agent/session/session-manager";
+import { SessionManager } from "@linxiraos/zeta/session/session-manager";
 import { TempDir } from "@linxiraos/pi-utils";
 
 async function writeSessionWithoutUsage(dir: string): Promise<string> {

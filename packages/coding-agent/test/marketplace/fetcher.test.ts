@@ -6,7 +6,7 @@ import {
 	classifySource,
 	fetchMarketplace,
 	parseMarketplaceCatalog,
-} from "@linxiraos/pi-coding-agent/extensibility/plugins/marketplace";
+} from "@linxiraos/zeta/extensibility/plugins/marketplace";
 import * as vcs from "@linxiraos/pi-natives/vcs";
 import { removeSyncWithRetries } from "@linxiraos/pi-utils";
 

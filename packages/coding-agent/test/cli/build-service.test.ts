@@ -8,7 +8,7 @@ import {
 	OMP_BUILD,
 	parseBuildAnswer,
 	resolveBuildHost,
-} from "@linxiraos/pi-coding-agent/cli/build-service";
+} from "@linxiraos/zeta/cli/build-service";
 import { TempDir, VERSION } from "@linxiraos/pi-utils";
 
 const fileName = "omp-darwin-arm64";

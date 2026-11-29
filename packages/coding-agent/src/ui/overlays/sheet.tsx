@@ -4,7 +4,7 @@
  * sized, anchored `overlay` in the surface's `layer`), and terminal rows draw
  * as the screen itself, with the look its painter gives it.
  */
-import { type Accessor, type JSX, type JSXNode, nativeRendering } from "@linxiraos/pi-tui";
+import { type Accessor, type JSX, type JSXNode, nativeRendering, type UiNode } from "@linxiraos/pi-tui";
 import type { OverlayHandle, OverlayOptions } from "../shell/overlays";
 import type { Shell } from "../shell/shell";
 
@@ -26,6 +26,10 @@ export function sheetView(native: boolean, sheet: SheetAttributes, screen: JSXNo
  * rows get `screen` as before. Keyboard focus goes to the screen (or to what
  * `options.focus` picks under it), never to the sheet around it.
  */
+export function sheetScreen(shell: Pick<Shell, "native">, handle: OverlayHandle): UiNode {
+	return shell.native() ? (handle.node.children()[0] ?? handle.node) : handle.node;
+}
+
 export function showSheet(
 	shell: Pick<Shell, "native" | "overlays">,
 	sheet: SheetAttributes,

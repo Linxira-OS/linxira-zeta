@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import * as fs from "node:fs/promises";
 import * as os from "node:os";
 import * as path from "node:path";
-import { RpcClient } from "@linxiraos/pi-coding-agent/modes/rpc/rpc-client";
+import { RpcClient } from "@linxiraos/zeta/modes/rpc/rpc-client";
 import { removeWithRetries } from "@linxiraos/pi-utils";
 import { rejectionOf } from "./helpers/rejection";
 

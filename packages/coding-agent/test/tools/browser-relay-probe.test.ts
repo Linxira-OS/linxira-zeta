@@ -1,16 +1,13 @@
 import { afterEach, describe, expect, it } from "bun:test";
 import { VERSION } from "@linxiraos/pi-utils/dirs";
-import { findFreeCdpPort } from "@linxiraos/pi-coding-agent/tools/browser/attach";
+import { findFreeCdpPort } from "@linxiraos/zeta/tools/browser/attach";
 import {
 	relayExtensionNotice,
 	UPDATE_RELAY_EXTENSION,
 	waitForRelayExtension,
-} from "@linxiraos/pi-coding-agent/tools/browser/relay/probe";
-import {
-	DISCARDED_TABS_PROTOCOL_VERSION,
-	isOlderOmpVersion,
-} from "@linxiraos/pi-coding-agent/tools/browser/relay/protocol";
-import { type RelayServer, startRelayServer } from "@linxiraos/pi-coding-agent/tools/browser/relay/server";
+} from "@linxiraos/zeta/tools/browser/relay/probe";
+import { DISCARDED_TABS_PROTOCOL_VERSION, isOlderOmpVersion } from "@linxiraos/zeta/tools/browser/relay/protocol";
+import { type RelayServer, startRelayServer } from "@linxiraos/zeta/tools/browser/relay/server";
 
 const EXTENSION_HELLO = {
 	t: "hello",

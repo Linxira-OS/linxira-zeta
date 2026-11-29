@@ -19,7 +19,7 @@
  */
 import { describe, expect, it } from "bun:test";
 import type { UsageReport } from "@linxiraos/pi-ai";
-import { Settings } from "@linxiraos/pi-coding-agent/config/settings";
+import { Settings } from "@linxiraos/zeta/config/settings";
 import {
 	ATTEMPT_COOLDOWN_MS,
 	blockedAttemptKey,
@@ -30,8 +30,8 @@ import {
 	resetWindowMode,
 	SALVAGE_MIN_USED_FRACTION,
 	salvageAttemptKey,
-} from "@linxiraos/pi-coding-agent/session/codex-auto-reset";
-import { resetWindowModes } from "@linxiraos/pi-coding-agent/session/settings";
+} from "@linxiraos/zeta/session/codex-auto-reset";
+import { resetWindowModes } from "@linxiraos/zeta/session/settings";
 
 // Epoch ms divisible by 60_000 so minute-boundary reset/expiry times let the
 // debounce-jitter cases reason about bucket crossings precisely.

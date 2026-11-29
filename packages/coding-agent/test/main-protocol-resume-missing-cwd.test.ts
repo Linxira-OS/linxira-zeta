@@ -13,16 +13,16 @@ import * as fs from "node:fs";
 import * as path from "node:path";
 import * as readlinePromises from "node:readline/promises";
 import { closeModelCache } from "@linxiraos/pi-catalog/model-cache";
-import { parseArgs } from "@linxiraos/pi-coding-agent/cli/args";
-import { Settings } from "@linxiraos/pi-coding-agent/config/settings";
-import { clearOmpExtensionCliRoots } from "@linxiraos/pi-coding-agent/discovery/omp-extension-roots";
-import { runRootCommand } from "@linxiraos/pi-coding-agent/main";
-import * as rpcInputModule from "@linxiraos/pi-coding-agent/modes/rpc/rpc-input";
-import { AuthStorage } from "@linxiraos/pi-coding-agent/session/auth-storage";
-import type { SessionHeader } from "@linxiraos/pi-coding-agent/session/session-entries";
-import { loadEntriesFromFile } from "@linxiraos/pi-coding-agent/session/session-loader";
-import { SessionManager } from "@linxiraos/pi-coding-agent/session/session-manager";
-import { createSessionWorktree } from "@linxiraos/pi-coding-agent/session/session-worktree";
+import { parseArgs } from "@linxiraos/zeta/cli/args";
+import { Settings } from "@linxiraos/zeta/config/settings";
+import { clearOmpExtensionCliRoots } from "@linxiraos/zeta/discovery/omp-extension-roots";
+import { runRootCommand } from "@linxiraos/zeta/main";
+import * as rpcInputModule from "@linxiraos/zeta/modes/rpc/rpc-input";
+import { AuthStorage } from "@linxiraos/zeta/session/auth-storage";
+import type { SessionHeader } from "@linxiraos/zeta/session/session-entries";
+import { loadEntriesFromFile } from "@linxiraos/zeta/session/session-loader";
+import { SessionManager } from "@linxiraos/zeta/session/session-manager";
+import { createSessionWorktree } from "@linxiraos/zeta/session/session-worktree";
 import * as themeService from "../src/ui/theme/service";
 import {
 	__resetDirsFromEnvForTests,

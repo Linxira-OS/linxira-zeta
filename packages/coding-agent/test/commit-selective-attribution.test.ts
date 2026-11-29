@@ -7,7 +7,7 @@ import {
 	historySteps,
 	type RecordedEdit,
 	toLines,
-} from "@linxiraos/pi-coding-agent/commit/selective/attribution";
+} from "@linxiraos/zeta/commit/selective/attribution";
 
 interface Edit {
 	actor: string;

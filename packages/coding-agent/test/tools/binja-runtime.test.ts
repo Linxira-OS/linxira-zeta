@@ -2,9 +2,9 @@ import { afterAll, beforeAll, describe, expect, it } from "bun:test";
 import * as fs from "node:fs/promises";
 import * as os from "node:os";
 import * as path from "node:path";
-import { buildBinjaEnv, probeBinjaRuntime, resolveBinjaRuntime } from "@linxiraos/pi-coding-agent/binja/runtime";
-import { Settings } from "@linxiraos/pi-coding-agent/config/settings";
-import type { ToolSession } from "@linxiraos/pi-coding-agent/sdk";
+import { buildBinjaEnv, probeBinjaRuntime, resolveBinjaRuntime } from "@linxiraos/zeta/binja/runtime";
+import { Settings } from "@linxiraos/zeta/config/settings";
+import type { ToolSession } from "@linxiraos/zeta/sdk";
 
 const LICENSE = "sentinel-license-text";
 const PYTHON_DIR = path.join("opt", "binaryninja", "python");

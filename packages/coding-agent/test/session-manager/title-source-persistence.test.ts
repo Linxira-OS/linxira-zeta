@@ -7,12 +7,12 @@ import {
 	SESSION_TITLE_SLOT_BYTES,
 	type SessionHeader,
 	TITLE_CHANGE_ENTRY_TYPE,
-} from "@linxiraos/pi-coding-agent/session/session-entries";
-import { closeSessionIndex } from "@linxiraos/pi-coding-agent/session/session-index";
-import { loadEntriesFromFile } from "@linxiraos/pi-coding-agent/session/session-loader";
-import { SessionManager } from "@linxiraos/pi-coding-agent/session/session-manager";
-import { FileSessionStorage, type WriteTextAtomicOptions } from "@linxiraos/pi-coding-agent/session/session-storage";
-import type { SessionTitleUpdate } from "@linxiraos/pi-coding-agent/session/session-title-slot";
+} from "@linxiraos/zeta/session/session-entries";
+import { closeSessionIndex } from "@linxiraos/zeta/session/session-index";
+import { loadEntriesFromFile } from "@linxiraos/zeta/session/session-loader";
+import { SessionManager } from "@linxiraos/zeta/session/session-manager";
+import { FileSessionStorage, type WriteTextAtomicOptions } from "@linxiraos/zeta/session/session-storage";
+import type { SessionTitleUpdate } from "@linxiraos/zeta/session/session-title-slot";
 import { getConfigRootDir, removeSyncWithRetries, setAgentDir } from "@linxiraos/pi-utils";
 
 import { makeAssistantMessage } from "./helpers";

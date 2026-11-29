@@ -1,12 +1,8 @@
 import { afterEach, beforeEach, describe, expect, it } from "bun:test";
 import * as fs from "node:fs/promises";
 import * as path from "node:path";
-import { currentBuildHost, type Fetch } from "@linxiraos/pi-coding-agent/cli/build-service";
-import {
-	ABKIT_BUILD,
-	ENGINE_VERSION_FILE,
-	installWebKitEngine,
-} from "@linxiraos/pi-coding-agent/tools/browser/webkit/install";
+import { currentBuildHost, type Fetch } from "@linxiraos/zeta/cli/build-service";
+import { ABKIT_BUILD, ENGINE_VERSION_FILE, installWebKitEngine } from "@linxiraos/zeta/tools/browser/webkit/install";
 import { TempDir, tryAcquireFileLock } from "@linxiraos/pi-utils";
 import { $ } from "bun";
 

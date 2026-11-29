@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import type { FetchImpl } from "@linxiraos/pi-ai";
-import { AuthStorage } from "@linxiraos/pi-coding-agent/session/auth-storage";
+import { AuthStorage } from "@linxiraos/zeta/session/auth-storage";
 
 describe("AuthStorage MiniMax login", () => {
 	let authStorage: AuthStorage;

@@ -1,10 +1,10 @@
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "bun:test";
 import { stripVTControlCharacters } from "node:util";
 import { AuthStorage, type UsageReport } from "@linxiraos/pi-ai";
-import { CommandController, renderUsageReports } from "@linxiraos/pi-coding-agent/modes/controllers/command-controller";
-import { SelectorController } from "@linxiraos/pi-coding-agent/modes/controllers/selector-controller";
-import * as activityClient from "@linxiraos/pi-coding-agent/stats/activity-client";
-import type { InteractiveModeContext } from "@linxiraos/pi-coding-agent/modes/types";
+import { CommandController, renderUsageReports } from "@linxiraos/zeta/modes/controllers/command-controller";
+import { SelectorController } from "@linxiraos/zeta/modes/controllers/selector-controller";
+import * as activityClient from "@linxiraos/zeta/stats/activity-client";
+import type { InteractiveModeContext } from "@linxiraos/zeta/modes/types";
 import { type JSXNode, type KeyEvent, signal, type UiNode } from "@linxiraos/pi-tui";
 import { renderBlock } from "@linxiraos/pi-tui/term/render";
 import { visibleWidth } from "@linxiraos/pi-tui/text/width";

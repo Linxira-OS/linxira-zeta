@@ -6,20 +6,20 @@ import * as path from "node:path";
 import type { AgentToolResult } from "@linxiraos/pi-agent-core";
 import { arkToWireSchema } from "@linxiraos/pi-ai/utils/schema";
 import { validateToolArguments } from "@linxiraos/pi-ai/utils/validation";
-import { Settings } from "@linxiraos/pi-coding-agent/config/settings";
-import { preloadPluginRoots } from "@linxiraos/pi-coding-agent/discovery/helpers";
+import { Settings } from "@linxiraos/zeta/config/settings";
+import { preloadPluginRoots } from "@linxiraos/zeta/discovery/helpers";
 import { rejectionOf, trackUnhandled } from "../helpers/rejection";
-import { createLspWritethrough, LspTool } from "@linxiraos/pi-coding-agent/lsp";
-import * as lspClient from "@linxiraos/pi-coding-agent/lsp/client";
-import * as lspConfig from "@linxiraos/pi-coding-agent/lsp/config";
-import { configCache, getServersForFile, type LspConfig, loadConfig } from "@linxiraos/pi-coding-agent/lsp/config";
-import { waitForDiagnostics } from "@linxiraos/pi-coding-agent/lsp/diagnostics";
+import { createLspWritethrough, LspTool } from "@linxiraos/zeta/lsp";
+import * as lspClient from "@linxiraos/zeta/lsp/client";
+import * as lspConfig from "@linxiraos/zeta/lsp/config";
+import { configCache, getServersForFile, type LspConfig, loadConfig } from "@linxiraos/zeta/lsp/config";
+import { waitForDiagnostics } from "@linxiraos/zeta/lsp/diagnostics";
 import {
 	applyTextEditsToString,
 	applyWorkspaceEdit,
 	type ExecutedWorkspaceChange,
 	sortAndValidateTextEdits,
-} from "@linxiraos/pi-coding-agent/lsp/edits";
+} from "@linxiraos/zeta/lsp/edits";
 import {
 	type CodeAction,
 	type CreateFile,
@@ -33,8 +33,8 @@ import {
 	type SymbolInformation,
 	type TextDocumentEdit,
 	type WorkspaceEdit,
-} from "@linxiraos/pi-coding-agent/lsp/types";
-import { type LspToolDetails } from "@linxiraos/pi-coding-agent/tools/details/lsp";
+} from "@linxiraos/zeta/lsp/types";
+import { type LspToolDetails } from "@linxiraos/zeta/tools/details/lsp";
 import {
 	applyCodeAction,
 	collectGlobMatches,
@@ -45,19 +45,19 @@ import {
 	readLocationContext,
 	resolveDiagnosticTargets,
 	resolveSymbolColumn,
-} from "@linxiraos/pi-coding-agent/lsp/utils";
-import { fileToUri, uriToFile } from "@linxiraos/pi-coding-agent/lsp/uri";
-import { initTheme } from "@linxiraos/pi-coding-agent/ui/theme/service";
-import type { ToolSession } from "@linxiraos/pi-coding-agent/tools";
-import { ToolAbortError } from "@linxiraos/pi-coding-agent/tools/tool-errors";
-import { clampTimeout } from "@linxiraos/pi-coding-agent/tools/tool-timeouts";
+} from "@linxiraos/zeta/lsp/utils";
+import { fileToUri, uriToFile } from "@linxiraos/zeta/lsp/uri";
+import { initTheme } from "@linxiraos/zeta/ui/theme/service";
+import type { ToolSession } from "@linxiraos/zeta/tools";
+import { ToolAbortError } from "@linxiraos/zeta/tools/tool-errors";
+import { clampTimeout } from "@linxiraos/zeta/tools/tool-timeouts";
 import * as piUtils from "@linxiraos/pi-utils";
 import { getPluginsDir, sanitizeText, TempDir } from "@linxiraos/pi-utils";
 import type { Subprocess } from "bun";
 import DEFAULTS from "../../src/lsp/defaults.json" with { type: "json" };
 import { ToolCall } from "../../src/ui/transcript/tool-block";
 import { toolCallText, toolText } from "../helpers/tool-text";
-import { getLanguageFromPath } from "@linxiraos/pi-coding-agent/utils/lang-from-path";
+import { getLanguageFromPath } from "@linxiraos/zeta/utils/lang-from-path";
 import { currentTheme, setCurrentTheme } from "@linxiraos/pi-tui/theme/runtime";
 
 const restoreTheme = currentTheme();

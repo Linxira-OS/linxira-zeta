@@ -1,5 +1,5 @@
 import { afterAll, beforeAll, describe, expect, it } from "bun:test";
-import type { PlanSaveOverlayResult } from "@linxiraos/pi-coding-agent/modes/view-model/overlays/plan-save-overlay";
+import type { PlanSaveOverlayResult } from "@linxiraos/zeta/modes/view-model/overlays/plan-save-overlay";
 import { signal } from "@linxiraos/pi-tui";
 import { Settings } from "../../../src/config/settings";
 import { PlanSave } from "../../../src/ui/overlays/panels/plan-save";

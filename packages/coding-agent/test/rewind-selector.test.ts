@@ -7,11 +7,11 @@
  */
 import { afterEach, beforeEach, describe, expect, it } from "bun:test";
 import type { AgentMessage } from "@linxiraos/pi-agent-core";
-import { KeybindingsManager, setKeybindings } from "@linxiraos/pi-coding-agent/config/keybindings/keybindings";
-import { resetSettingsForTest, Settings } from "@linxiraos/pi-coding-agent/config/settings";
-import type { BranchVariantPath } from "@linxiraos/pi-coding-agent/modes/view-model/overlays/rewind-selector";
-import type { SessionMessageEntry } from "@linxiraos/pi-coding-agent/session/session-entries";
-import type { BashExecutionMessage } from "@linxiraos/pi-coding-agent/session/transcript/messages";
+import { KeybindingsManager, setKeybindings } from "@linxiraos/zeta/config/keybindings/keybindings";
+import { resetSettingsForTest, Settings } from "@linxiraos/zeta/config/settings";
+import type { BranchVariantPath } from "@linxiraos/zeta/modes/view-model/overlays/rewind-selector";
+import type { SessionMessageEntry } from "@linxiraos/zeta/session/session-entries";
+import type { BashExecutionMessage } from "@linxiraos/zeta/session/transcript/messages";
 import { RewindSelector } from "../src/ui/overlays/pickers/rewind-selector";
 import { type LayerTerminal, mountLayer } from "./helpers/layer-terminal";
 

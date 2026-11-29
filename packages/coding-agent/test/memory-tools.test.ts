@@ -12,13 +12,13 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "bun:test";
 import { mkdirSync } from "node:fs";
 import * as fs from "node:fs/promises";
 import path from "node:path";
-import { getManagedSkillsDir } from "@linxiraos/pi-coding-agent/autolearn/managed-skills";
-import { resetSettingsForTest, Settings } from "@linxiraos/pi-coding-agent/config/settings";
-import { HindsightApi } from "@linxiraos/pi-coding-agent/hindsight/client";
-import type { HindsightConfig } from "@linxiraos/pi-coding-agent/hindsight/config";
-import { HindsightSessionState } from "@linxiraos/pi-coding-agent/hindsight/state";
-import { mnemopiBackend } from "@linxiraos/pi-coding-agent/mnemopi/backend";
-import { loadMnemopiConfig, type MnemopiBackendConfig } from "@linxiraos/pi-coding-agent/mnemopi/config";
+import { getManagedSkillsDir } from "@linxiraos/zeta/autolearn/managed-skills";
+import { resetSettingsForTest, Settings } from "@linxiraos/zeta/config/settings";
+import { HindsightApi } from "@linxiraos/zeta/hindsight/client";
+import type { HindsightConfig } from "@linxiraos/zeta/hindsight/config";
+import { HindsightSessionState } from "@linxiraos/zeta/hindsight/state";
+import { mnemopiBackend } from "@linxiraos/zeta/mnemopi/backend";
+import { loadMnemopiConfig, type MnemopiBackendConfig } from "@linxiraos/zeta/mnemopi/config";
 import {
 	getMnemopiScopedDbPaths,
 	getMnemopiSessionState,
@@ -26,14 +26,14 @@ import {
 	loadMnemopiCore,
 	MnemopiSessionState,
 	setMnemopiSessionState,
-} from "@linxiraos/pi-coding-agent/mnemopi/state";
-import type { AgentSessionEventListener } from "@linxiraos/pi-coding-agent/session/agent-session";
-import type { ToolSession } from "@linxiraos/pi-coding-agent/tools/index";
-import { LearnTool } from "@linxiraos/pi-coding-agent/tools/learn";
-import { MemoryEditTool } from "@linxiraos/pi-coding-agent/tools/memory-edit";
-import { MemoryRecallTool } from "@linxiraos/pi-coding-agent/tools/memory-recall";
-import { MemoryReflectTool } from "@linxiraos/pi-coding-agent/tools/memory-reflect";
-import { MemoryRetainTool } from "@linxiraos/pi-coding-agent/tools/memory-retain";
+} from "@linxiraos/zeta/mnemopi/state";
+import type { AgentSessionEventListener } from "@linxiraos/zeta/session/agent-session";
+import type { ToolSession } from "@linxiraos/zeta/tools/index";
+import { LearnTool } from "@linxiraos/zeta/tools/learn";
+import { MemoryEditTool } from "@linxiraos/zeta/tools/memory-edit";
+import { MemoryRecallTool } from "@linxiraos/zeta/tools/memory-recall";
+import { MemoryReflectTool } from "@linxiraos/zeta/tools/memory-reflect";
+import { MemoryRetainTool } from "@linxiraos/zeta/tools/memory-retain";
 import { resetMemoryForTests } from "@linxiraos/pi-mnemopi";
 import { currentLoopPhase, isEnoent, logger, TempDir } from "@linxiraos/pi-utils";
 import { getAgentDir, setAgentDir } from "@linxiraos/pi-utils/dirs";

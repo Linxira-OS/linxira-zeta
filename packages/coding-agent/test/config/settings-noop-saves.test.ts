@@ -1,10 +1,10 @@
 import { afterEach, beforeEach, describe, expect, it } from "bun:test";
 import * as fs from "node:fs";
 import * as path from "node:path";
-import { Settings } from "@linxiraos/pi-coding-agent/config/settings";
-import { cfgThemeDark } from "@linxiraos/pi-coding-agent/modes/settings";
-import { AgentStorage } from "@linxiraos/pi-coding-agent/session/agent-storage";
-import { cfgRetryFallbackChains } from "@linxiraos/pi-coding-agent/session/settings";
+import { Settings } from "@linxiraos/zeta/config/settings";
+import { cfgThemeDark } from "@linxiraos/zeta/modes/settings";
+import { AgentStorage } from "@linxiraos/zeta/session/agent-storage";
+import { cfgRetryFallbackChains } from "@linxiraos/zeta/session/settings";
 import { TempDir } from "@linxiraos/pi-utils";
 import { YAML } from "bun";
 import { beginSettingsTest, restoreSettingsTestState, type SettingsTestState } from "../helpers/settings-test-state";

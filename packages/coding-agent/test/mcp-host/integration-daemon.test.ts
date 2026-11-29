@@ -6,14 +6,14 @@
  */
 import { afterEach, beforeEach, describe, expect, it } from "bun:test";
 import * as path from "node:path";
-import { daemonClient } from "@linxiraos/pi-coding-agent/daemon/client";
-import type { UnitSnapshot } from "@linxiraos/pi-coding-agent/daemon/protocol";
-import { holdSharedMcp } from "@linxiraos/pi-coding-agent/mcp/host/access";
-import { MCP_MODULE_KIND } from "@linxiraos/pi-coding-agent/mcp/host/contract";
-import { disposeLocalMcpHost } from "@linxiraos/pi-coding-agent/mcp/host/local";
-import { MCPManager } from "@linxiraos/pi-coding-agent/mcp/manager";
-import type { MCPTool } from "@linxiraos/pi-coding-agent/mcp/tool-bridge";
-import type { MCPStdioServerConfig } from "@linxiraos/pi-coding-agent/mcp/types";
+import { daemonClient } from "@linxiraos/zeta/daemon/client";
+import type { UnitSnapshot } from "@linxiraos/zeta/daemon/protocol";
+import { holdSharedMcp } from "@linxiraos/zeta/mcp/host/access";
+import { MCP_MODULE_KIND } from "@linxiraos/zeta/mcp/host/contract";
+import { disposeLocalMcpHost } from "@linxiraos/zeta/mcp/host/local";
+import { MCPManager } from "@linxiraos/zeta/mcp/manager";
+import type { MCPTool } from "@linxiraos/zeta/mcp/tool-bridge";
+import type { MCPStdioServerConfig } from "@linxiraos/zeta/mcp/types";
 import { IsolatedDaemon, isAlive, waitFor } from "../fixtures/daemon-harness";
 import { TOOL_NAME as LEGACY_TOOL, TOOL_RESULT as LEGACY_RESULT } from "../fixtures/instructions-mcp";
 

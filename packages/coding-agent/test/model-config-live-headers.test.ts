@@ -1,8 +1,5 @@
 import { afterEach, describe, expect, it } from "bun:test";
-import {
-	createConfigHeaderResolver,
-	invalidateAllCommandConfigs,
-} from "@linxiraos/pi-coding-agent/config/resolve-config-value";
+import { createConfigHeaderResolver, invalidateAllCommandConfigs } from "@linxiraos/zeta/config/resolve-config-value";
 
 const TEMP_ENV_KEYS: string[] = [];
 

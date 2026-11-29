@@ -4,9 +4,9 @@ import {
 	createLoopLimitRuntime,
 	isLoopDurationExpired,
 	parseLoopArgs,
-} from "@linxiraos/pi-coding-agent/modes/loop-limit";
-import type { BuiltinSlashCommandRuntime } from "@linxiraos/pi-coding-agent/slash-commands/builtin-registry";
-import { executeBuiltinSlashCommand } from "@linxiraos/pi-coding-agent/slash-commands/builtin-registry";
+} from "@linxiraos/zeta/modes/loop-limit";
+import type { BuiltinSlashCommandRuntime } from "@linxiraos/zeta/slash-commands/builtin-registry";
+import { executeBuiltinSlashCommand } from "@linxiraos/zeta/slash-commands/builtin-registry";
 
 describe("/loop slash command", () => {
 	test("forwards a bare limit argument verbatim", async () => {

@@ -2,12 +2,9 @@ import { afterEach, describe, expect, it, vi } from "bun:test";
 import type { Api, AssistantMessage, Model } from "@linxiraos/pi-ai";
 import * as ai from "@linxiraos/pi-ai";
 import { getBundledModel } from "@linxiraos/pi-catalog/models";
-import { ModelRegistry } from "@linxiraos/pi-coding-agent/config/model-registry";
-import { Settings } from "@linxiraos/pi-coding-agent/config/settings";
-import {
-	classifyUnexpectedStop,
-	isUnexpectedStopCandidate,
-} from "@linxiraos/pi-coding-agent/session/unexpected-stop-classifier";
+import { ModelRegistry } from "@linxiraos/zeta/config/model-registry";
+import { Settings } from "@linxiraos/zeta/config/settings";
+import { classifyUnexpectedStop, isUnexpectedStopCandidate } from "@linxiraos/zeta/session/unexpected-stop-classifier";
 import { createInMemoryAuthStorage } from "./helpers/agent-session-setup";
 import { asGlobalFetch } from "./helpers/fetch-mock";
 

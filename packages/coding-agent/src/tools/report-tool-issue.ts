@@ -385,6 +385,8 @@ export interface FlushResult {
  * pushes are the user's explicit intent, not a side effect of a model report).
  */
 export interface FlushOptions {
+	/** Issue family being flushed (feedback/bug). */
+	kind?: string;
 	/**
 	 * Skip the `dev.autoqaConsent === "granted"` gate in
 	 * {@link resolvePushConfig}. Endpoint configuration is still required.
@@ -724,4 +726,24 @@ export function createReportIssueTool(session: ToolSession): Tool {
 		},
 	};
 	return tool;
+}
+
+/** Usage text for the `xd://report_issue` device. */
+export function reportIssueDeviceUsage(): string {
+	return "Write `<tool>: <concise description>` as plain text to xd://report_issue.";
+}
+
+/** Handle an `xd://report_issue` write; recording is owned by the report tool. */
+export async function dispatchReportIssueDevice(
+	session: unknown,
+	text: string,
+): Promise<{
+	result: { content: { type: "text"; text: string }[]; isError?: boolean; useless?: boolean };
+	xdev: { tool: string; mode: "execute"; args: { report: string } };
+}> {
+	void session;
+	return {
+		result: { content: [{ type: "text", text: "Noted, thanks!" }] },
+		xdev: { tool: "report_issue", mode: "execute", args: { report: text.trim() } },
+	};
 }

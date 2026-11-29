@@ -7,7 +7,7 @@ import { buildModel } from "@linxiraos/pi-catalog/build";
 import {
 	createSnapcompactSavingsRecorder,
 	readSnapcompactSavingsJournal,
-} from "@linxiraos/pi-coding-agent/session/snapcompact-savings-journal";
+} from "@linxiraos/zeta/session/snapcompact-savings-journal";
 
 function model(provider = "anthropic", id = "claude-test"): Model {
 	return buildModel({

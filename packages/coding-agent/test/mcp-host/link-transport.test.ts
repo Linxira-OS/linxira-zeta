@@ -1,14 +1,14 @@
 import { afterEach, beforeEach, describe, expect, it } from "bun:test";
-import type { MCPProgress } from "@linxiraos/pi-coding-agent/tools/mcp-progress";
-import { MCPTransportError } from "@linxiraos/pi-coding-agent/mcp/errors";
+import type { MCPProgress } from "@linxiraos/zeta/tools/mcp-progress";
+import { MCPTransportError } from "@linxiraos/zeta/mcp/errors";
 import {
 	encodeHostError,
 	MCP_ROOTS_METHOD,
 	MCP_STATUS_METHOD,
 	type McpUpstreamStatus,
-} from "@linxiraos/pi-coding-agent/mcp/host/contract";
-import { HostLink, type HostLinkOptions } from "@linxiraos/pi-coding-agent/mcp/link";
-import { MCP_CLIENT_INFO, MCP_PROTOCOL_VERSION, MCPMeta } from "@linxiraos/pi-coding-agent/mcp/protocol";
+} from "@linxiraos/zeta/mcp/host/contract";
+import { HostLink, type HostLinkOptions } from "@linxiraos/zeta/mcp/link";
+import { MCP_CLIENT_INFO, MCP_PROTOCOL_VERSION, MCPMeta } from "@linxiraos/zeta/mcp/protocol";
 import { rejectionOf } from "../helpers/rejection";
 import { FakeHost, metaOf, paramsOf, REMOTE_SPEC, settled } from "./link-fake-host";
 

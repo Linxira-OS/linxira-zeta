@@ -2,8 +2,8 @@ import { spyOn } from "bun:test";
 import * as path from "node:path";
 import * as buildModule from "@linxiraos/pi-catalog/build";
 import { writeModelCache } from "@linxiraos/pi-catalog/model-cache";
-import { ModelRegistry } from "@linxiraos/pi-coding-agent/config/model-registry";
-import { AuthStorage } from "@linxiraos/pi-coding-agent/session/auth-storage";
+import { ModelRegistry } from "@linxiraos/zeta/config/model-registry";
+import { AuthStorage } from "@linxiraos/zeta/session/auth-storage";
 import { TempDir } from "@linxiraos/pi-utils";
 
 const tempDir = TempDir.createSync("@model-registry-lazy-probe-");

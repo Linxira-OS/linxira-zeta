@@ -1,12 +1,12 @@
 import { describe, expect, it, vi } from "bun:test";
 import { CompactionCancelledError } from "@linxiraos/pi-agent-core/compaction";
-import type { CompactOptions } from "@linxiraos/pi-coding-agent/extensibility/extensions/types";
-import type { InteractiveModeContext } from "@linxiraos/pi-coding-agent/modes/types";
-import type { CompactMode } from "@linxiraos/pi-coding-agent/session/compact-modes";
-import { USER_INTERRUPT_LABEL } from "@linxiraos/pi-coding-agent/session/messages";
-import { executeAcpBuiltinSlashCommand } from "@linxiraos/pi-coding-agent/slash-commands/acp-builtins";
-import { executeBuiltinSlashCommand } from "@linxiraos/pi-coding-agent/slash-commands/builtin-registry";
-import type { SlashCommandRuntime } from "@linxiraos/pi-coding-agent/slash-commands/types";
+import type { CompactOptions } from "@linxiraos/zeta/extensibility/extensions/types";
+import type { InteractiveModeContext } from "@linxiraos/zeta/modes/types";
+import type { CompactMode } from "@linxiraos/zeta/session/compact-modes";
+import { USER_INTERRUPT_LABEL } from "@linxiraos/zeta/session/messages";
+import { executeAcpBuiltinSlashCommand } from "@linxiraos/zeta/slash-commands/acp-builtins";
+import { executeBuiltinSlashCommand } from "@linxiraos/zeta/slash-commands/builtin-registry";
+import type { SlashCommandRuntime } from "@linxiraos/zeta/slash-commands/types";
 
 function acpRuntime() {
 	const compact = vi.fn(async (_instructions?: string, _options?: CompactOptions) => {});

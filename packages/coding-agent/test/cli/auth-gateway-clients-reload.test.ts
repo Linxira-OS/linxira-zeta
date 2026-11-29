@@ -3,7 +3,7 @@ import * as fs from "node:fs/promises";
 import * as os from "node:os";
 import * as path from "node:path";
 import { hashAuthGatewayToken } from "@linxiraos/pi-ai/auth-gateway";
-import { createAuthGatewayClientsReloader } from "@linxiraos/pi-coding-agent/cli/auth-gateway-cli";
+import { createAuthGatewayClientsReloader } from "@linxiraos/zeta/cli/auth-gateway-cli";
 
 describe("auth-gateway serve --clients reload", () => {
 	let dir = "";

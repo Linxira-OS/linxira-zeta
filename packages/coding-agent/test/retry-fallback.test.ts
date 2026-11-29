@@ -11,9 +11,9 @@ import {
 	parseRetryFallbackSelector,
 	resolveRetryFallbackChainKey,
 	validateRetryFallbackChains,
-} from "@linxiraos/pi-coding-agent/session/retry-fallback-chains";
-import { resolveProviderModelReference } from "@linxiraos/pi-coding-agent/config/model-resolver";
-import { Settings } from "@linxiraos/pi-coding-agent/config/settings";
+} from "@linxiraos/zeta/session/retry-fallback-chains";
+import { resolveProviderModelReference } from "@linxiraos/zeta/config/model-resolver";
+import { Settings } from "@linxiraos/zeta/config/settings";
 
 function createContext(
 	chains: RetryFallbackResolutionContext["chains"],

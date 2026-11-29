@@ -1,5 +1,5 @@
 import { describe, expect, it, spyOn } from "bun:test";
-import { customToolToDefinition } from "@linxiraos/pi-coding-agent/sdk";
+import { customToolToDefinition } from "@linxiraos/zeta/sdk";
 import type { AgentTool, ToolApproval } from "@linxiraos/pi-agent-core";
 import {
 	type ApprovalMode,
@@ -11,10 +11,10 @@ import {
 	resolveApproval,
 	resolveApprovalFromContext,
 	truncateForPrompt,
-} from "@linxiraos/pi-coding-agent/tools/approval";
+} from "@linxiraos/zeta/tools/approval";
 import * as natives from "@linxiraos/pi-natives";
-import { BashTool } from "@linxiraos/pi-coding-agent/tools/bash";
-import { WriteTool } from "@linxiraos/pi-coding-agent/tools/write";
+import { BashTool } from "@linxiraos/zeta/tools/bash";
+import { WriteTool } from "@linxiraos/zeta/tools/write";
 import { MCPTool } from "../../src/mcp/tool-bridge";
 import type { MCPServerConnection, MCPToolDefinition } from "../../src/mcp/types";
 import { Settings } from "../../src/config/settings";

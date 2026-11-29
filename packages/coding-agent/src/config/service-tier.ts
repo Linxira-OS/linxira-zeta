@@ -170,10 +170,14 @@ export function serviceTierSettingToTier(value: string): ServiceTier | undefined
 }
 
 /** Assemble the per-family tier map from the `tier.<family>` setting values; read it through `cfgTiers`. */
-export function buildServiceTierByFamily(values: Readonly<Record<ServiceTierFamily, string>>): ServiceTierByFamily {
+export function buildServiceTierByFamily(
+	values: Readonly<Partial<Record<ServiceTierFamily, string>>>,
+): ServiceTierByFamily {
 	const out: ServiceTierByFamily = {};
 	for (const family of SERVICE_TIER_FAMILIES) {
-		const tier = serviceTierSettingToTier(values[family]);
+		const value = values[family];
+		if (value === undefined) continue;
+		const tier = serviceTierSettingToTier(value);
 		if (tier) out[family] = tier;
 	}
 	return out;

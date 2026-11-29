@@ -1,13 +1,13 @@
 import { afterEach, describe, expect, it, spyOn, vi } from "bun:test";
-import { DapClient } from "@linxiraos/pi-coding-agent/dap/client";
-import { DapSessionManager } from "@linxiraos/pi-coding-agent/dap/session";
+import { DapClient } from "@linxiraos/zeta/dap/client";
+import { DapSessionManager } from "@linxiraos/zeta/dap/session";
 import type {
 	DapCapabilities,
 	DapClientState,
 	DapEventMessage,
 	DapResolvedAdapter,
 	DapThread,
-} from "@linxiraos/pi-coding-agent/dap/types";
+} from "@linxiraos/zeta/dap/types";
 import { type ChildProcess, ptree } from "@linxiraos/pi-utils";
 
 const TEST_ADAPTER: DapResolvedAdapter = {

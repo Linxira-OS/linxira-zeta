@@ -9,8 +9,8 @@
  * and the regex pass was the dominant synchronous cost in a long session.
  */
 import { describe, expect, it } from "bun:test";
-import { builtinCredentialSecretEntries } from "@linxiraos/pi-coding-agent/secrets";
-import { type SecretEntry, SecretObfuscator } from "@linxiraos/pi-coding-agent/secrets/obfuscator";
+import { builtinCredentialSecretEntries } from "@linxiraos/zeta/secrets";
+import { type SecretEntry, SecretObfuscator } from "@linxiraos/zeta/secrets/obfuscator";
 
 const KEY = "prefilter-test-key";
 

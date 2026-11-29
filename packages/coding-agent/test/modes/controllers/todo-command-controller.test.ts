@@ -2,9 +2,9 @@ import { afterEach, describe, expect, it, type Mock, vi } from "bun:test";
 import * as fs from "node:fs/promises";
 import * as os from "node:os";
 import * as path from "node:path";
-import { TodoCommandController } from "@linxiraos/pi-coding-agent/modes/controllers/todo-command-controller";
-import type { InteractiveModeContext } from "@linxiraos/pi-coding-agent/modes/types";
-import { type TodoPhase } from "@linxiraos/pi-coding-agent/tools/details/todo";
+import { TodoCommandController } from "@linxiraos/zeta/modes/controllers/todo-command-controller";
+import type { InteractiveModeContext } from "@linxiraos/zeta/modes/types";
+import { type TodoPhase } from "@linxiraos/zeta/tools/details/todo";
 import { removeWithRetries } from "@linxiraos/pi-utils";
 
 function createContext(cwd: string, phases: TodoPhase[]): InteractiveModeContext {

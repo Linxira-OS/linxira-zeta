@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "bun:test";
 import * as fs from "node:fs";
 import * as path from "node:path";
-import { openPath } from "@linxiraos/pi-coding-agent/utils/open";
+import { openPath } from "@linxiraos/zeta/utils/open";
 import * as piUtils from "@linxiraos/pi-utils";
 import type { Subprocess } from "bun";
 

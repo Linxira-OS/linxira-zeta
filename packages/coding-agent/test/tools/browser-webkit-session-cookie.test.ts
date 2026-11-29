@@ -6,11 +6,11 @@
  * page. Runs on the installed engine (or `PI_BROWSER_WEBKIT_PATH`'s).
  */
 import { afterAll, describe, expect, test } from "bun:test";
-import { Settings } from "@linxiraos/pi-coding-agent/config/settings";
-import { createBrowserPrelude } from "@linxiraos/pi-coding-agent/tools/browser";
-import { releaseAllTabs } from "@linxiraos/pi-coding-agent/tools/browser/tab-supervisor";
-import { resolveWebKitKind } from "@linxiraos/pi-coding-agent/tools/browser/webkit/kind";
-import type { ToolSession } from "@linxiraos/pi-coding-agent/tools/index";
+import { Settings } from "@linxiraos/zeta/config/settings";
+import { createBrowserPrelude } from "@linxiraos/zeta/tools/browser";
+import { releaseAllTabs } from "@linxiraos/zeta/tools/browser/tab-supervisor";
+import { resolveWebKitKind } from "@linxiraos/zeta/tools/browser/webkit/kind";
+import type { ToolSession } from "@linxiraos/zeta/tools/index";
 
 const ENGINE_INSTALLED = resolveWebKitKind() !== null;
 const SESSION = "c0ffee";

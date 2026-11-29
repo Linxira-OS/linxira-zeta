@@ -1,12 +1,8 @@
 import { afterAll, afterEach, describe, expect, it, vi } from "bun:test";
 import type { AuthStorage } from "@linxiraos/pi-ai";
 import type { FetchImpl } from "@linxiraos/pi-ai/types";
-import { ModelRegistry } from "@linxiraos/pi-coding-agent/config/model-registry";
-import {
-	buildRequestBody,
-	searchTavily,
-	type TavilySearchParams,
-} from "@linxiraos/pi-coding-agent/web/search/providers/tavily";
+import { ModelRegistry } from "@linxiraos/zeta/config/model-registry";
+import { buildRequestBody, searchTavily, type TavilySearchParams } from "@linxiraos/zeta/web/search/providers/tavily";
 import { createInMemoryAuthStorage } from "../../helpers/agent-session-setup";
 
 const catalogAuthStorage = createInMemoryAuthStorage();

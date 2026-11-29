@@ -8,7 +8,7 @@
  *
  * Reported failures the test covers:
  *   - `@plannotator/pi-extension`         ⇒ `@linxiraos/pi-agent-core`
- *   - `@runfusion/fusion`                 ⇒ `@linxiraos/pi-coding-agent/...`
+ *   - `@runfusion/fusion`                 ⇒ `@linxiraos/zeta/...`
  *
  * Plus the upstream-only `pi-ai/oauth` subpath that turned up via real-plugin
  * E2E (used by runfusion's bundled extension).
@@ -16,14 +16,11 @@
 import { afterEach, beforeEach, describe, expect, it } from "bun:test";
 import * as fs from "node:fs";
 import * as path from "node:path";
-import { loadExtensions } from "@linxiraos/pi-coding-agent/extensibility/extensions/loader";
+import { loadExtensions } from "@linxiraos/zeta/extensibility/extensions/loader";
 import { TempDir } from "@linxiraos/pi-utils";
 
-const canonicalCodingAgent = Bun.resolveSync("@linxiraos/pi-coding-agent", import.meta.dir);
-const canonicalCodingAgentExtensions = Bun.resolveSync(
-	"@linxiraos/pi-coding-agent/extensibility/extensions",
-	import.meta.dir,
-);
+const canonicalCodingAgent = Bun.resolveSync("@linxiraos/zeta", import.meta.dir);
+const canonicalCodingAgentExtensions = Bun.resolveSync("@linxiraos/zeta/extensibility/extensions", import.meta.dir);
 const canonicalUtils = Bun.resolveSync("@linxiraos/pi-utils", import.meta.dir);
 // Subpath: upstream `pi-ai/oauth` re-exported `utils/oauth/index`; our pi-ai now
 // exposes the same surface at the real `@linxiraos/pi-ai/oauth` export, so the
@@ -48,7 +45,7 @@ const CASES: readonly AliasCase[] = [
 	},
 	{
 		id: "ohmypi-coding-agent",
-		aliasSpecifier: "@linxiraos/pi-coding-agent",
+		aliasSpecifier: "@linxiraos/zeta",
 		canonicalPath: canonicalCodingAgent,
 		symbol: "isToolCallEventType",
 	},

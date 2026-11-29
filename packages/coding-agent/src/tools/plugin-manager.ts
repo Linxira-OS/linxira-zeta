@@ -181,11 +181,15 @@ export class PluginManagerTool implements AgentTool<typeof pluginManagerSchema, 
 
 	async #listDev(): Promise<AgentToolResult<PluginManagerDetails>> {
 		const runtime = this.#devRuntime();
-		const loaded = new Map(runtime.list().map(plugin => [plugin.name, plugin]));
+		const loaded = new Map(runtime.list().map((plugin: any) => [plugin.name, plugin]));
 		const names = runtime.listAvailable();
-		const rows = names.map(name => {
+		const rows = names.map((name: string) => {
 			const plugin = loaded.get(name);
-			return { name, loaded: plugin !== undefined, toolNames: plugin ? [...plugin.toolNames] : [] };
+			return {
+				name,
+				loaded: plugin !== undefined,
+				toolNames: plugin ? [...((plugin as any).toolNames as string[])] : [],
+			};
 		});
 		return {
 			content: [
@@ -197,7 +201,7 @@ export class PluginManagerTool implements AgentTool<typeof pluginManagerSchema, 
 							: [
 									`Development plugins (${rows.length}, session root ${runtime.sessionRoot}):`,
 									...rows.map(
-										row =>
+										(row: { name: string; loaded: boolean; toolNames: string[] }) =>
 											`- ${row.name} [${row.loaded ? "loaded" : "validated"}] tools=${row.toolNames.join(",") || "none"}`,
 									),
 								].join("\n"),
@@ -232,7 +236,7 @@ export class PluginManagerTool implements AgentTool<typeof pluginManagerSchema, 
 					errors: [...validation.errors],
 					warnings: [...validation.warnings],
 					...(validation.entry === undefined ? {} : { entry: validation.entry }),
-					pages: validation.pages.map(page => ({ ...page })),
+					pages: validation.pages.map((page: any) => ({ ...page })),
 				},
 			},
 		};
@@ -256,7 +260,7 @@ export class PluginManagerTool implements AgentTool<typeof pluginManagerSchema, 
 					errors: [...validation.errors],
 					warnings: [...validation.warnings],
 					...(validation.entry === undefined ? {} : { entry: validation.entry }),
-					pages: validation.pages.map(page => ({ ...page })),
+					pages: validation.pages.map((page: any) => ({ ...page })),
 				},
 			},
 		};
@@ -281,7 +285,7 @@ export class PluginManagerTool implements AgentTool<typeof pluginManagerSchema, 
 					errors: [],
 					warnings: [...result.warnings],
 					...(result.validation.entry === undefined ? {} : { entry: result.validation.entry }),
-					pages: result.validation.pages.map(page => ({ ...page })),
+					pages: result.validation.pages.map((page: any) => ({ ...page })),
 				},
 			},
 		};

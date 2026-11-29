@@ -1,18 +1,15 @@
 import { afterEach, beforeEach, describe, expect, it, mock, spyOn } from "bun:test";
-import { Settings } from "@linxiraos/pi-coding-agent/config/settings";
-import { createBrowserPrelude } from "@linxiraos/pi-coding-agent/tools/browser";
-import { cdpTargets, findFreeCdpPort } from "@linxiraos/pi-coding-agent/tools/browser/attach";
-import * as discovery from "@linxiraos/pi-coding-agent/tools/browser/relay/discovery";
-import {
-	DISCARDED_TABS_PROTOCOL_VERSION,
-	type TabSnapshot,
-} from "@linxiraos/pi-coding-agent/tools/browser/relay/protocol";
-import { type RelayServer, startRelayServer } from "@linxiraos/pi-coding-agent/tools/browser/relay/server";
-import * as windowsDiscovery from "@linxiraos/pi-coding-agent/tools/browser/relay/windows-discovery";
-import * as networking from "@linxiraos/pi-coding-agent/tools/browser/relay/wsl-networking";
-import type { WorkerInbound, WorkerOutbound } from "@linxiraos/pi-coding-agent/tools/browser/tab-protocol";
-import { getTab, releaseTab } from "@linxiraos/pi-coding-agent/tools/browser/tab-supervisor";
-import type { ToolSession } from "@linxiraos/pi-coding-agent/tools/index";
+import { Settings } from "@linxiraos/zeta/config/settings";
+import { createBrowserPrelude } from "@linxiraos/zeta/tools/browser";
+import { cdpTargets, findFreeCdpPort } from "@linxiraos/zeta/tools/browser/attach";
+import * as discovery from "@linxiraos/zeta/tools/browser/relay/discovery";
+import { DISCARDED_TABS_PROTOCOL_VERSION, type TabSnapshot } from "@linxiraos/zeta/tools/browser/relay/protocol";
+import { type RelayServer, startRelayServer } from "@linxiraos/zeta/tools/browser/relay/server";
+import * as windowsDiscovery from "@linxiraos/zeta/tools/browser/relay/windows-discovery";
+import * as networking from "@linxiraos/zeta/tools/browser/relay/wsl-networking";
+import type { WorkerInbound, WorkerOutbound } from "@linxiraos/zeta/tools/browser/tab-protocol";
+import { getTab, releaseTab } from "@linxiraos/zeta/tools/browser/tab-supervisor";
+import type { ToolSession } from "@linxiraos/zeta/tools/index";
 import { isRecord } from "@linxiraos/pi-utils";
 import { type FakeAnswer, type FakeDaemon, startFakeDaemon } from "./tern-fake-daemon";
 

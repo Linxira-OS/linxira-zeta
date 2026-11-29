@@ -85,8 +85,8 @@ export function applyStartupComposerPreferences(update: PrepaintComposerPreferen
 	frame.setQuiet(preferences.quiet);
 	frame.composer.setVim(preferences.vim);
 	frame.composer.setAutocompleteMaxVisible(preferences.autocompleteMaxVisible);
-	frame.setImeSafeCursor(preferences.imeSafeCursor);
+	frame.setImeSafeCursor(preferences.imeSafeCursor ?? false);
 	// A stale cached mode switches live: the commit frontier keeps every block written once.
-	frame.screen.set(preferences.screen);
+	frame.screen.set(preferences.screen ?? "inline");
 	current.cache?.write(current.cwd, preferences, theme);
 }

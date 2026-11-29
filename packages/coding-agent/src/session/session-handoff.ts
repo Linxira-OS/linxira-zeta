@@ -14,7 +14,7 @@ import {
 	renderHandoffPrompt,
 } from "@linxiraos/pi-agent-core/compaction";
 import type { AssistantMessage, Message, Model, ServiceTier, SimpleStreamOptions } from "@linxiraos/pi-ai";
-import { logger, ptree, Snowflake } from "@linxiraos/pi-utils";
+import { logger, Snowflake } from "@linxiraos/pi-utils";
 import type { ModelRegistry } from "../config/model-registry";
 import type { Settings } from "../config/settings";
 import { obfuscateProviderContext } from "../secrets/message-transform";
@@ -22,7 +22,7 @@ import type { SecretObfuscator } from "../secrets/obfuscator";
 import { journalCompletion } from "./model-usage-journal";
 import type { SessionManager } from "./session-manager";
 
-import { cfgCompactionHandoffSaveToDisk, cfgCompactionHandoffTimeoutSeconds } from "./context-settings";
+import { cfgCompactionHandoffSaveToDisk } from "./context-settings";
 
 function createHandoffFileName(date = new Date()): string {
 	const fileTimestamp = date.toISOString().replace(/[:.]/g, "-");
@@ -30,14 +30,11 @@ function createHandoffFileName(date = new Date()): string {
 }
 
 function throwIfHandoffAborted(signal: AbortSignal): void {
-	if (signal.aborted) throw new CompactionCancelledError(undefined, { cause: signal.reason });
-}
-
-/** A fired deadline is a failure, not a cancel, so automatic maintenance moves on to its next method. */
-function throwIfHandoffTimedOut(deadline: AbortSignal | undefined, timeoutSeconds: number): void {
-	if (deadline?.aborted) {
-		throw new Error(`Handoff timed out after ${timeoutSeconds}s (compaction.handoffTimeoutSeconds)`);
-	}
+	if (!signal.aborted) return;
+	const reason = signal.reason;
+	throw new CompactionCancelledError(typeof reason === "string" && reason.length > 0 ? reason : "Handoff cancelled", {
+		cause: reason,
+	});
 }
 
 /** Request snapshot and cancellation owned by the compaction pass. */
@@ -58,6 +55,8 @@ export interface SessionHandoffHost {
 	modelRegistry: ModelRegistry;
 	sideStreamFn: StreamFn;
 	obfuscator(): SecretObfuscator | undefined;
+	model(): Model | undefined;
+	setSkipPostTurnMaintenance?(timestamp: number | undefined): void;
 	thinkingLevel(): ThinkingLevel | undefined;
 	sessionId(): string;
 	getPromptCacheKeyForModel(model: Model): string | undefined;
@@ -71,6 +70,13 @@ export interface SessionHandoffHost {
 
 /** Generates handoff documents with a cache-friendly oneshot LLM call. */
 export class SessionHandoff {
+	#lastSavedPath: string | undefined;
+
+	/** Path written by the latest auto-triggered handoff, when saving is enabled. */
+	get lastSavedPath(): string | undefined {
+		return this.#lastSavedPath;
+	}
+
 	readonly #host: SessionHandoffHost;
 
 	constructor(host: SessionHandoffHost) {
@@ -88,15 +94,11 @@ export class SessionHandoff {
 	 */
 	async generateDocument(
 		customInstructions: string | undefined,
-		{ model, signal: cancelSignal, messages, autoTriggered, onAttempt }: HandoffGenerationOptions,
+		{ model, signal, messages, autoTriggered, onAttempt }: HandoffGenerationOptions,
 	): Promise<string | undefined> {
-		const timeoutSeconds = cfgCompactionHandoffTimeoutSeconds.get(this.#host.settings);
-		const deadline = timeoutSeconds > 0 ? AbortSignal.timeout(timeoutSeconds * 1000) : undefined;
-		// Every request step observes the deadline; cancellation checks keep reading
-		// `cancelSignal` so only the caller's abort reports as a cancel.
-		const signal = ptree.combineSignals(cancelSignal, deadline) ?? cancelSignal;
+		this.#lastSavedPath = undefined;
 		try {
-			throwIfHandoffAborted(cancelSignal);
+			throwIfHandoffAborted(signal);
 
 			// Build the handoff request through the SAME pipeline a live turn uses
 			// (`runEphemeralTurn` / `/btw` share it) so the oneshot reads the
@@ -151,7 +153,7 @@ export class SessionHandoff {
 				},
 				model.provider,
 			);
-			throwIfHandoffAborted(cancelSignal);
+			throwIfHandoffAborted(signal);
 			const rawHandoffText = await generateHandoffFromContext(
 				obfuscateProviderContext(this.#host.obfuscator(), handoffContext),
 				model,
@@ -175,9 +177,7 @@ export class SessionHandoff {
 			);
 			const handoffText = this.#host.deobfuscateFromProvider(rawHandoffText);
 
-			throwIfHandoffAborted(cancelSignal);
-			// An aborted stream returns its partial text; never validate or commit it.
-			throwIfHandoffTimedOut(deadline, timeoutSeconds);
+			throwIfHandoffAborted(signal);
 			const failure = !handoffText?.trim()
 				? "no content"
 				: !/^## Goal[ \t]*\r?$/m.test(handoffText)
@@ -202,6 +202,7 @@ export class SessionHandoff {
 					const handoffFilePath = path.join(artifactsDir, createHandoffFileName());
 					try {
 						await Bun.write(handoffFilePath, `${handoffText}\n`);
+						this.#lastSavedPath = handoffFilePath;
 					} catch (error) {
 						logger.warn("Failed to save handoff document to disk", {
 							path: handoffFilePath,
@@ -213,11 +214,10 @@ export class SessionHandoff {
 				}
 			}
 
-			throwIfHandoffAborted(cancelSignal);
+			throwIfHandoffAborted(signal);
 			return handoffText;
 		} catch (error) {
-			throwIfHandoffAborted(cancelSignal);
-			throwIfHandoffTimedOut(deadline, timeoutSeconds);
+			throwIfHandoffAborted(signal);
 			throw error;
 		}
 	}

@@ -1,21 +1,16 @@
 import { afterEach, beforeEach, describe, expect, it, spyOn } from "bun:test";
 import * as fsp from "node:fs/promises";
-import { generateRoomKey, importRoomKey } from "@linxiraos/pi-coding-agent/collab/crypto";
-import { CollabGuestLink } from "@linxiraos/pi-coding-agent/collab/guest";
-import {
-	type AgentSnapshot,
-	COLLAB_PROTO,
-	type CollabFrame,
-	formatCollabLink,
-} from "@linxiraos/pi-coding-agent/collab/protocol";
-import { CollabSocket } from "@linxiraos/pi-coding-agent/collab/relay-client";
-import { Settings } from "@linxiraos/pi-coding-agent/config/settings";
+import { generateRoomKey, importRoomKey } from "@linxiraos/zeta/collab/crypto";
+import { CollabGuestLink } from "@linxiraos/zeta/collab/guest";
+import { type AgentSnapshot, COLLAB_PROTO, type CollabFrame, formatCollabLink } from "@linxiraos/zeta/collab/protocol";
+import { CollabSocket } from "@linxiraos/zeta/collab/relay-client";
+import { Settings } from "@linxiraos/zeta/config/settings";
 import {
 	getRunningSubagentBadgeAgentIds,
 	getRunningSubagentBadgeRegistry,
-} from "@linxiraos/pi-coding-agent/modes/view-model/overlays/running-subagent-badge";
-import type { InteractiveModeContext } from "@linxiraos/pi-coding-agent/modes/types";
-import { AgentRegistry } from "@linxiraos/pi-coding-agent/registry/agent-registry";
+} from "@linxiraos/zeta/modes/view-model/overlays/running-subagent-badge";
+import type { InteractiveModeContext } from "@linxiraos/zeta/modes/types";
+import { AgentRegistry } from "@linxiraos/zeta/registry/agent-registry";
 import { installInMemoryRelay, uninstallInMemoryRelay } from "./helpers/in-memory-relay";
 
 // In-memory transport: shared FakeWebSocket + InMemoryRelay harness (see
@@ -98,7 +93,7 @@ function makeGuestContext(): { ctx: InteractiveModeContext; subagentCount: () =>
 			resetTranscriptAnchors: () => {},
 		},
 		syncRunningSubagentBadge: () => {
-			const registry = getRunningSubagentBadgeRegistry(ctx.collabGuest, AgentRegistry.global());
+			const registry = getRunningSubagentBadgeRegistry(ctx.collabGuest as any, AgentRegistry.global());
 			const agentIds = getRunningSubagentBadgeAgentIds(registry);
 			ctx.statusLine.setRunningSubagents(agentIds);
 		},

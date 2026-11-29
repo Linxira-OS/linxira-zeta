@@ -1,12 +1,12 @@
 import { afterEach, describe, expect, it, vi } from "bun:test";
-import { initializeWithSettings } from "@linxiraos/pi-coding-agent/capability";
-import { cfgDisabledProviders } from "@linxiraos/pi-coding-agent/config/model-settings";
-import { Settings } from "@linxiraos/pi-coding-agent/config/settings";
-import { refreshAgentDiscovery, TaskTool } from "@linxiraos/pi-coding-agent/task";
-import * as discoveryModule from "@linxiraos/pi-coding-agent/task/discovery";
-import type { ToolSession } from "@linxiraos/pi-coding-agent/tools";
+import { initializeWithSettings } from "@linxiraos/zeta/capability";
+import { cfgDisabledProviders } from "@linxiraos/zeta/config/model-settings";
+import { Settings } from "@linxiraos/zeta/config/settings";
+import { refreshAgentDiscovery, TaskTool } from "@linxiraos/zeta/task";
+import * as discoveryModule from "@linxiraos/zeta/task/discovery";
+import type { ToolSession } from "@linxiraos/zeta/tools";
 
-import { cfgExtensions } from "@linxiraos/pi-coding-agent/extensibility/settings";
+import { cfgExtensions } from "@linxiraos/zeta/extensibility/settings";
 
 const TEST_AGENTS = [
 	{

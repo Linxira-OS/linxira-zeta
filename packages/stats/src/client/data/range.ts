@@ -16,6 +16,8 @@ export interface RangeMeta {
 	labelKey: MessageKey;
 	/** Prose label for subtitles ("the last 24 hours"). */
 	windowKey: MessageKey;
+	/** Rendered prose label when available. */
+	windowLabel?: string;
 	/** Span covered by the range; `null` for all time. */
 	spanMs: number | null;
 	/** Bucket size of the server's primary time series for this range. */

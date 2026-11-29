@@ -1,5 +1,5 @@
 import { describe, expect, it } from "bun:test";
-import { truncateToWidth } from "@linxiraos/pi-coding-agent/utils/text-width";
+import { truncateToWidth } from "@linxiraos/zeta/utils/text-width";
 import { visibleWidth } from "@linxiraos/pi-tui/text/width";
 
 /**

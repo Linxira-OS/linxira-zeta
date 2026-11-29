@@ -5,14 +5,14 @@ import {
 	readResource,
 	serverSupportsResourceSubscriptions,
 	serverSupportsResources,
-} from "@linxiraos/pi-coding-agent/mcp/client";
+} from "@linxiraos/zeta/mcp/client";
 import type {
 	MCPResource,
 	MCPResourceReadResult,
 	MCPResourcesListResult,
 	MCPResourceTemplate,
 	MCPResourceTemplatesListResult,
-} from "@linxiraos/pi-coding-agent/mcp/types";
+} from "@linxiraos/zeta/mcp/types";
 import { createMockConnection, createMockTransport } from "./mcp-test-utils";
 
 describe("listResources", () => {

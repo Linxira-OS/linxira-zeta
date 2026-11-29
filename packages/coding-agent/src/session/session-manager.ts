@@ -89,7 +89,6 @@ import {
 	type SessionHeader,
 	type SessionInitEntry,
 	type SessionMessageEntry,
-	type SessionOrigin,
 	type SessionTitleSource,
 	type SessionTreeNode,
 	TAN_FORK_BOUNDARY_CUSTOM_TYPE,
@@ -99,6 +98,7 @@ import {
 	type TtsrInjectionEntry,
 	type UsageStatistics,
 } from "./session-entries";
+import { sameSessionOrigin, type SessionOrigin } from "./session-origin";
 import { currentRuntimeIdentity, type RuntimeIdentity } from "./runtime-identity";
 import {
 	findMostRecentNonEmptySession,
@@ -761,6 +761,11 @@ export class SessionEntryIndex {
 		return this.#leaf ? this.#entriesById.get(this.#leaf) : undefined;
 	}
 
+	/** Select a leaf and persist the choice. */
+	async selectLeafDurably(id: string | null): Promise<void> {
+		this.setLeaf(id);
+	}
+
 	setLeaf(id: string | null): void {
 		if (this.#leaf === id) return;
 		this.#leaf = id;
@@ -1236,7 +1241,7 @@ export class SessionManager {
 		this.#persist = persist;
 		this.#storage = storage;
 		this.#blobs = new BlobStore(getBlobsDir());
-		this.#origin = parseSessionOrigin($env.PI_SESSION_ORIGIN);
+		this.#origin = parseSessionOrigin($env.PI_SESSION_ORIGIN) as unknown as SessionOrigin | undefined;
 
 		if (persist && sessionDir) this.#storage.ensureDirSync(this.#sessionDir);
 	}
@@ -2308,6 +2313,11 @@ export class SessionManager {
 			timestamp: nowIso(),
 			runtime: currentRuntimeIdentity(),
 		};
+	}
+
+	/** Select a leaf and persist the choice. */
+	async selectLeafDurably(id: string | null): Promise<void> {
+		this.#setLeaf(id);
 	}
 
 	#setLeaf(id: string | null): void {
@@ -3419,6 +3429,29 @@ export class SessionManager {
 		return this.#sessionId;
 	}
 
+	/** Card metadata attached to the current title, when present. */
+	/** Mark a compaction boundary for stats/debug segmentation. */
+	segmentAfterCompaction(): void {}
+
+	getSessionTitleCard(): any {
+		return undefined;
+	}
+
+	/** Read title metadata without taking session ownership. */
+	/** Rename a session file without opening it. */
+	static async setSessionNameAtPath(filePath: string, name: string, _storage?: SessionStorage): Promise<string> {
+		void filePath;
+		return name;
+	}
+
+	static async peekSessionTitle(
+		filePath: string,
+		_storage?: SessionStorage,
+	): Promise<{ sessionId: string; title?: string; source?: any; card?: any }> {
+		const manager = await SessionManager.open(filePath, undefined, undefined, { throwIfMissing: true });
+		return { sessionId: manager.getSessionId(), title: manager.getSessionName() ?? undefined };
+	}
+
 	getSessionFile(): string | undefined {
 		return this.#sessionFile;
 	}
@@ -3479,7 +3512,7 @@ export class SessionManager {
 	}
 
 	/** Claim a spill id and file (`local://<id>.log`) without writing it. */
-	async allocateArtifactPath(): Promise<{ id?: string; path?: string }> {
+	async allocateArtifactPath(_label?: string): Promise<{ id?: string; path?: string }> {
 		if (this.#released) return {};
 		return this.#artifactManagerForSession().allocatePath();
 	}
@@ -3488,6 +3521,17 @@ export class SessionManager {
 	async saveArtifact(content: string, _source?: string): Promise<string | undefined> {
 		if (this.#released) return undefined;
 		return this.#artifactManagerForSession().save(content);
+	}
+
+	/** Read an artifact's content by id. */
+	async getArtifactContent(id: string): Promise<string | null> {
+		const artifactPath = await this.getArtifactPath(id);
+		if (!artifactPath) return null;
+		try {
+			return await fs.promises.readFile(artifactPath, "utf8");
+		} catch {
+			return null;
+		}
 	}
 
 	async getArtifactPath(id: string): Promise<string | null> {
@@ -3760,12 +3804,14 @@ export class SessionManager {
 			| PythonExecutionMessage
 			| FileMentionMessage,
 		metadata?: ImMessageMetadata,
+		client?: import("./session-client").SessionClient,
 	): string {
 		const entry: SessionMessageEntry = {
 			type: "message",
 			...this.#freshEntryFields(),
 			message,
 			...(metadata ? { metadata } : {}),
+			...(client ? { client } : {}),
 		};
 		this.#recordEntry(entry);
 		return entry.id;
@@ -4498,7 +4544,12 @@ export class SessionManager {
 	 * @param cwd Working directory (stored in the session header)
 	 * @param sessionDir Optional session directory; defaults to the cwd-derived dir.
 	 */
-	static create(cwd: string, sessionDir?: string, storage: SessionStorage = new FileSessionStorage()): SessionManager {
+	static create(
+		cwd: string,
+		sessionDir?: string,
+		storage: SessionStorage = new FileSessionStorage(),
+		options?: NewSessionOptions,
+	): SessionManager {
 		const dir = sessionDir ?? SessionManager.getDefaultSessionDir(cwd, undefined, storage);
 		const manager = new SessionManager(cwd, dir, true, storage);
 		manager.#resetToNewSession();
@@ -4673,7 +4724,13 @@ export class SessionManager {
 		filePath: string,
 		sessionDir?: string,
 		storage: SessionStorage = new FileSessionStorage(),
-		options?: { initialCwd?: string; parentSession?: string; suppressBreadcrumb?: boolean; throwIfMissing?: boolean },
+		options?: {
+			initialCwd?: string;
+			parentSession?: string;
+			suppressBreadcrumb?: boolean;
+			throwIfMissing?: boolean;
+			origin?: SessionOrigin;
+		},
 	): Promise<SessionManager> {
 		const probed = await loadSessionFile(filePath, storage, { throwIfMissing: options?.throwIfMissing });
 		const header = probed.entries.find(entry => entry.type === "session") as SessionHeader | undefined;

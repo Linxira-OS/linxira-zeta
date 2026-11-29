@@ -9,15 +9,15 @@
 
 import { afterEach, beforeEach, describe, expect, it, vi } from "bun:test";
 import type { AgentMessage } from "@linxiraos/pi-agent-core";
-import { resetSettingsForTest, Settings } from "@linxiraos/pi-coding-agent/config/settings";
+import { resetSettingsForTest, Settings } from "@linxiraos/zeta/config/settings";
 import {
 	hindsightBackend,
 	rebindMemoryBackendForCwd,
 	reloadMentalModelsForSession,
-} from "@linxiraos/pi-coding-agent/hindsight/backend";
-import { HindsightApi } from "@linxiraos/pi-coding-agent/hindsight/client";
-import { HindsightRetainQueue, type HindsightSessionState } from "@linxiraos/pi-coding-agent/hindsight/state";
-import type { AgentSessionEventListener } from "@linxiraos/pi-coding-agent/session/agent-session";
+} from "@linxiraos/zeta/hindsight/backend";
+import { HindsightApi } from "@linxiraos/zeta/hindsight/client";
+import { HindsightRetainQueue, type HindsightSessionState } from "@linxiraos/zeta/hindsight/state";
+import type { AgentSessionEventListener } from "@linxiraos/zeta/session/agent-session";
 import { TempDir } from "@linxiraos/pi-utils";
 import { getAgentDir, setAgentDir } from "@linxiraos/pi-utils/dirs";
 
@@ -28,7 +28,7 @@ import {
 	cfgHindsightRecallBudget,
 	cfgHindsightRetainMission,
 	cfgHindsightScoping,
-} from "@linxiraos/pi-coding-agent/hindsight/settings";
+} from "@linxiraos/zeta/hindsight/settings";
 
 interface FakeSessionDeps {
 	sessionId: string | null;

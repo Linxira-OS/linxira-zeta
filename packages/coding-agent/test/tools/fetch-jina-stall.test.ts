@@ -2,10 +2,10 @@ import { describe, expect, it } from "bun:test";
 import * as path from "node:path";
 import { SqliteAuthCredentialStore } from "@linxiraos/pi-ai/auth-storage";
 import type { FetchImpl } from "@linxiraos/pi-ai/types";
-import { Settings } from "@linxiraos/pi-coding-agent/config/settings";
-import { AgentStorage } from "@linxiraos/pi-coding-agent/session/agent-storage";
-import type { ToolSession } from "@linxiraos/pi-coding-agent/tools";
-import { fetchReadUrl } from "@linxiraos/pi-coding-agent/tools/fetch";
+import { Settings } from "@linxiraos/zeta/config/settings";
+import { AgentStorage } from "@linxiraos/zeta/session/agent-storage";
+import type { ToolSession } from "@linxiraos/zeta/tools";
+import { fetchReadUrl } from "@linxiraos/zeta/tools/fetch";
 import { TempDir } from "@linxiraos/pi-utils";
 import { mockFetch } from "../helpers/fetch-mock";
 

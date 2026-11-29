@@ -912,7 +912,7 @@ export class PiTuiImportError extends Error {
 			`${importerPath} imports "${specifier}", which omp no longer provides: its component API was ` +
 				`replaced by the reactive @linxiraos/pi-tui. Return pi-tui nodes (JSX from "@linxiraos/pi-tui") or a { render(width): string[] } ` +
 				`rows object from renderers, ctx.ui.custom and ctx.ui.setWidget; replace ctx.ui.setEditorComponent ` +
-				`with the ctx.ui.composer hooks; import Theme types from "@linxiraos/pi-coding-agent". ` +
+				`with the ctx.ui.composer hooks; import Theme types from "@linxiraos/zeta". ` +
 				`See ${PI_TUI_MIGRATION_DOC}.`,
 		);
 		this.name = "PiTuiImportError";
@@ -1026,7 +1026,7 @@ const TYPEBOX_SPECIFIER_FILTER = /^(?:@sinclair\/typebox|typebox)$/;
  *
  * `bundle-dist.ts` defines `process.env.PI_BUNDLED="true"`; after bundling,
  * `import.meta.dir` points at `<package>/dist`. Do not resolve the package via
- * bare `@linxiraos/pi-coding-agent` here: from a global install Bun can pick an
+ * bare `@linxiraos/zeta` here: from a global install Bun can pick an
  * older cache entry, recreating mixed-runtime plugin loading.
  */
 export function __computeBundledSelfPackageRoot(metaDir: string, pathImpl: typeof path = path): string {

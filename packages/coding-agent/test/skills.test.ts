@@ -2,18 +2,18 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it, spyOn } from "bu
 import * as fs from "node:fs/promises";
 import * as os from "node:os";
 import * as path from "node:path";
-import "@linxiraos/pi-coding-agent/discovery";
-import { getWslWindowsHomeCandidate, runHostProbe } from "@linxiraos/pi-coding-agent/discovery/agents";
+import "@linxiraos/zeta/discovery";
+import { getWslWindowsHomeCandidate, runHostProbe } from "@linxiraos/zeta/discovery/agents";
 import {
 	type LoadSkillsResult,
 	loadSkills,
 	loadSkillsFromDir,
 	parseSkillInvocation,
-} from "@linxiraos/pi-coding-agent/extensibility/skills";
-import { parseInternalUrl } from "@linxiraos/pi-coding-agent/internal-urls/parse";
-import { SkillProtocolHandler } from "@linxiraos/pi-coding-agent/internal-urls/skill-protocol";
-import { buildSystemPrompt } from "@linxiraos/pi-coding-agent/system-prompt";
-import { CombinedAutocompleteProvider } from "@linxiraos/pi-coding-agent/autocomplete/autocomplete";
+} from "@linxiraos/zeta/extensibility/skills";
+import { parseInternalUrl } from "@linxiraos/zeta/internal-urls/parse";
+import { SkillProtocolHandler } from "@linxiraos/zeta/internal-urls/skill-protocol";
+import { buildSystemPrompt } from "@linxiraos/zeta/system-prompt";
+import { CombinedAutocompleteProvider } from "@linxiraos/zeta/autocomplete/autocomplete";
 import { __resetDirsFromEnvForTests, removeWithRetries, setAgentDir } from "@linxiraos/pi-utils";
 import { restoreEnvValue } from "./helpers/settings-test-state";
 const fixturesDir = path.resolve(import.meta.dirname, "fixtures/skills");

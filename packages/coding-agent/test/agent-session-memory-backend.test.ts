@@ -8,33 +8,29 @@ import type { Api, AssistantMessage, Model } from "@linxiraos/pi-ai";
 import { createMockModel } from "@linxiraos/pi-ai/providers/mock";
 import { buildModel } from "@linxiraos/pi-catalog/build";
 import { getBundledModel } from "@linxiraos/pi-catalog/models";
-import { ModelRegistry } from "@linxiraos/pi-coding-agent/config/model-registry";
-import { Settings } from "@linxiraos/pi-coding-agent/config/settings";
-import {
-	hindsightBackend,
-	memoryBeforeCwdMove,
-	rebindMemoryBackendForCwd,
-} from "@linxiraos/pi-coding-agent/hindsight/backend";
-import { MEMORY_BACKEND_TOOL_NAMES } from "@linxiraos/pi-coding-agent/memory-backend/tool-names";
-import { computeMnemopiBankScope } from "@linxiraos/pi-coding-agent/mnemopi/config";
-import { mnemopiBackend } from "@linxiraos/pi-coding-agent/mnemopi/backend";
-import { getMnemopiSessionState } from "@linxiraos/pi-coding-agent/mnemopi/state";
-import { AgentSession } from "@linxiraos/pi-coding-agent/session/agent-session";
-import { AgentStorage } from "@linxiraos/pi-coding-agent/session/agent-storage";
-import type { AuthStorage } from "@linxiraos/pi-coding-agent/session/auth-storage";
-import { SessionManager } from "@linxiraos/pi-coding-agent/session/session-manager";
-import { executeAcpBuiltinSlashCommand } from "@linxiraos/pi-coding-agent/slash-commands/acp-builtins";
-import { BUILTIN_TOOLS, type ToolSession } from "@linxiraos/pi-coding-agent/tools";
-import { tinyModelClient } from "@linxiraos/pi-coding-agent/tiny/title-client";
+import { ModelRegistry } from "@linxiraos/zeta/config/model-registry";
+import { Settings } from "@linxiraos/zeta/config/settings";
+import { hindsightBackend, memoryBeforeCwdMove, rebindMemoryBackendForCwd } from "@linxiraos/zeta/hindsight/backend";
+import { MEMORY_BACKEND_TOOL_NAMES } from "@linxiraos/zeta/memory-backend/tool-names";
+import { computeMnemopiBankScope } from "@linxiraos/zeta/mnemopi/config";
+import { mnemopiBackend } from "@linxiraos/zeta/mnemopi/backend";
+import { getMnemopiSessionState } from "@linxiraos/zeta/mnemopi/state";
+import { AgentSession } from "@linxiraos/zeta/session/agent-session";
+import { AgentStorage } from "@linxiraos/zeta/session/agent-storage";
+import type { AuthStorage } from "@linxiraos/zeta/session/auth-storage";
+import { SessionManager } from "@linxiraos/zeta/session/session-manager";
+import { executeAcpBuiltinSlashCommand } from "@linxiraos/zeta/slash-commands/acp-builtins";
+import { BUILTIN_TOOLS, type ToolSession } from "@linxiraos/zeta/tools";
+import { tinyModelClient } from "@linxiraos/zeta/tiny/title-client";
 import { resetMemoryForTests } from "@linxiraos/pi-mnemopi";
 import { getProjectAgentDir, getProjectDir, setProjectDir, TempDir } from "@linxiraos/pi-utils";
 import { shortenPath } from "../src/utils/render-utils";
 import { createInMemoryAuthStorage } from "./helpers/agent-session-setup";
 
-import { cfgAutolearnEnabled } from "@linxiraos/pi-coding-agent/autolearn/settings";
-import { cfgHindsightApiUrl, cfgHindsightMentalModelsEnabled } from "@linxiraos/pi-coding-agent/hindsight/settings";
-import { cfgMemoryBackend } from "@linxiraos/pi-coding-agent/memory-backend/settings";
-import { cfgMnemopiBank, cfgMnemopiRecallLimit, cfgMnemopiScoping } from "@linxiraos/pi-coding-agent/mnemopi/settings";
+import { cfgAutolearnEnabled } from "@linxiraos/zeta/autolearn/settings";
+import { cfgHindsightApiUrl, cfgHindsightMentalModelsEnabled } from "@linxiraos/zeta/hindsight/settings";
+import { cfgMemoryBackend } from "@linxiraos/zeta/memory-backend/settings";
+import { cfgMnemopiBank, cfgMnemopiRecallLimit, cfgMnemopiScoping } from "@linxiraos/zeta/mnemopi/settings";
 
 function createTool(name: string): AgentTool {
 	return {

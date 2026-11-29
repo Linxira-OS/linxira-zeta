@@ -1,6 +1,6 @@
 import { describe, expect, it } from "bun:test";
-import { loadSessionFile } from "@linxiraos/pi-coding-agent/session/session-loader";
-import { FileSessionStorage, MemorySessionStorage } from "@linxiraos/pi-coding-agent/session/session-storage";
+import { loadSessionFile } from "@linxiraos/zeta/session/session-loader";
+import { FileSessionStorage, MemorySessionStorage } from "@linxiraos/zeta/session/session-storage";
 import { TempDir } from "@linxiraos/pi-utils";
 
 /** Storage whose stat lags its content, simulating an interleaving appender. */

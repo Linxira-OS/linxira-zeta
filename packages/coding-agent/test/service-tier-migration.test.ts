@@ -6,9 +6,9 @@ import { getBundledModel } from "@linxiraos/pi-catalog/models";
 import {
 	resolveAgentServiceTierOverride,
 	validateAgentServiceTierOverrides,
-} from "@linxiraos/pi-coding-agent/config/service-tier";
-import { resetSettingsForTest, Settings } from "@linxiraos/pi-coding-agent/config/settings";
-import { AgentStorage } from "@linxiraos/pi-coding-agent/session/agent-storage";
+} from "@linxiraos/zeta/config/service-tier";
+import { resetSettingsForTest, Settings } from "@linxiraos/zeta/config/settings";
+import { AgentStorage } from "@linxiraos/zeta/session/agent-storage";
 import { getProjectAgentDir, TempDir } from "@linxiraos/pi-utils";
 import { YAML } from "bun";
 import { beginSettingsTest, restoreSettingsTestState, type SettingsTestState } from "./helpers/settings-test-state";
@@ -19,7 +19,7 @@ import {
 	cfgTierGoogle,
 	cfgTierOpenai,
 	cfgTierSubagent,
-} from "@linxiraos/pi-coding-agent/session/settings";
+} from "@linxiraos/zeta/session/settings";
 
 function requiredBundledModel(provider: "openai-codex" | "anthropic" | "google", id: string) {
 	const model = getBundledModel(provider, id);

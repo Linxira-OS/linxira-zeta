@@ -7,8 +7,8 @@ import {
 	type TtsrCommandArgs,
 	type TtsrScanArgs,
 	type TtsrTestArgs,
-} from "@linxiraos/pi-coding-agent/cli/ttsr-cli";
-import { resetSettingsForTest } from "@linxiraos/pi-coding-agent/config/settings";
+} from "@linxiraos/zeta/cli/ttsr-cli";
+import { resetSettingsForTest } from "@linxiraos/zeta/config/settings";
 import { getProjectAgentDir, getProjectDir, removeSyncWithRetries, setProjectDir } from "@linxiraos/pi-utils";
 
 let testTmpDir: string;

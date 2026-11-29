@@ -1,13 +1,13 @@
 import { beforeAll, describe, expect, it } from "bun:test";
 import * as os from "node:os";
-import { Settings } from "@linxiraos/pi-coding-agent/config/settings";
-import type { ToolSession } from "@linxiraos/pi-coding-agent/tools";
-import { AstGrepTool } from "@linxiraos/pi-coding-agent/tools/ast-grep";
-import { GlobTool } from "@linxiraos/pi-coding-agent/tools/glob";
-import { GrepTool } from "@linxiraos/pi-coding-agent/tools/grep";
-import { FindTool } from "@linxiraos/pi-coding-agent/tools/jfind";
-import { ReadTool } from "@linxiraos/pi-coding-agent/tools/read";
-import { WriteTool } from "@linxiraos/pi-coding-agent/tools/write";
+import { Settings } from "@linxiraos/zeta/config/settings";
+import type { ToolSession } from "@linxiraos/zeta/tools";
+import { AstGrepTool } from "@linxiraos/zeta/tools/ast-grep";
+import { GlobTool } from "@linxiraos/zeta/tools/glob";
+import { GrepTool } from "@linxiraos/zeta/tools/grep";
+import { FindTool } from "@linxiraos/zeta/tools/jfind";
+import { ReadTool } from "@linxiraos/zeta/tools/read";
+import { WriteTool } from "@linxiraos/zeta/tools/write";
 
 // Minimal ToolSession stub (block-images.test.ts shape). Approval functions are
 // pure over their args, and the write-execute selector reject throws before any

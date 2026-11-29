@@ -2,11 +2,11 @@ import { afterEach, describe, expect, test, vi } from "bun:test";
 import * as fs from "node:fs/promises";
 import * as os from "node:os";
 import * as path from "node:path";
-import { Settings } from "@linxiraos/pi-coding-agent/config/settings";
-import type { LiveSessionCallbacks, LiveSessionControllerOptions } from "@linxiraos/pi-coding-agent/live/controller";
-import { RpcLiveBridge, type RpcLiveSession } from "@linxiraos/pi-coding-agent/modes/rpc/rpc-live";
-import type { RpcLiveFrame } from "@linxiraos/pi-coding-agent/modes/rpc/rpc-types";
-import type { AgentSession } from "@linxiraos/pi-coding-agent/session/agent-session";
+import { Settings } from "@linxiraos/zeta/config/settings";
+import type { LiveSessionCallbacks, LiveSessionControllerOptions } from "@linxiraos/zeta/live/controller";
+import { RpcLiveBridge, type RpcLiveSession } from "@linxiraos/zeta/modes/rpc/rpc-live";
+import type { RpcLiveFrame } from "@linxiraos/zeta/modes/rpc/rpc-types";
+import type { AgentSession } from "@linxiraos/zeta/session/agent-session";
 import { readLines, removeWithRetries } from "@linxiraos/pi-utils";
 
 class FakeLiveSession implements RpcLiveSession {

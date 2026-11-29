@@ -2,15 +2,11 @@ import { afterEach, beforeEach, describe, expect, it } from "bun:test";
 import * as fs from "node:fs/promises";
 import * as os from "node:os";
 import * as path from "node:path";
-import { getDefaultPasteImageKeys } from "@linxiraos/pi-coding-agent/config/keybindings/app-keybindings";
-import type { KeybindingsConfig } from "@linxiraos/pi-coding-agent/config/keybindings/config-file";
-import { canonicalKeyId, type KeyId } from "@linxiraos/pi-coding-agent/config/keybindings/key-id";
-import {
-	getKeybindings,
-	KeybindingsManager,
-	setKeybindings,
-} from "@linxiraos/pi-coding-agent/config/keybindings/keybindings";
-import { appFollowUpKeys, matchesAnyKey } from "@linxiraos/pi-coding-agent/config/keybindings/matchers";
+import { getDefaultPasteImageKeys } from "@linxiraos/zeta/config/keybindings/app-keybindings";
+import type { KeybindingsConfig } from "@linxiraos/zeta/config/keybindings/config-file";
+import { canonicalKeyId, type KeyId } from "@linxiraos/zeta/config/keybindings/key-id";
+import { getKeybindings, KeybindingsManager, setKeybindings } from "@linxiraos/zeta/config/keybindings/keybindings";
+import { appFollowUpKeys, matchesAnyKey } from "@linxiraos/zeta/config/keybindings/matchers";
 import type { KeyEvent } from "@linxiraos/pi-tui";
 import { decodeKey } from "@linxiraos/pi-tui/driver/input/keys";
 import {

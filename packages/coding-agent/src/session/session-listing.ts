@@ -11,7 +11,10 @@ import { LRUCache } from "@linxiraos/pi-utils/lru";
 import { parseJsonlLenient } from "@linxiraos/pi-utils/stream";
 import { toError } from "@linxiraos/pi-utils/type-guards";
 import { EVAL_STATE_CONTEXT_TYPE } from "../eval/state";
-import { parseSessionOrigin, type SessionOrigin } from "./session-entries";
+import { parseSessionOrigin } from "./session-entries";
+import type { SessionClient } from "./session-client";
+import type { SessionOrigin } from "./session-origin";
+import type { SessionTaskSummary } from "./session-task-summary";
 import { visitEntriesFromFile } from "./session-loader";
 import { computeDefaultSessionDirAsync } from "./session-paths";
 import { FileSessionStorage, type SessionStorage, type SessionStorageStat } from "./session-storage";
@@ -60,6 +63,20 @@ export interface SessionInfo {
 	 * synthesized {@link SessionInfo}s (cross-project stubs, tests) leave it unset.
 	 */
 	status?: SessionStatus;
+	/** Client that created the session. */
+	client?: SessionClient;
+	/** Client that initiated the latest durable run. */
+	runClient?: SessionClient;
+	/** Default-space bot session tag. */
+	tag?: string;
+	/** Branch the session cwd sat on at creation. */
+	branch?: string;
+	/** Branch of a linked worktree. */
+	worktreeBranch?: string;
+	/** Subagent name stamped on a spawned session. */
+	agent?: string;
+	/** Deterministic latest-task projection from the bounded session window. */
+	taskSummary?: SessionTaskSummary;
 }
 
 export interface ResolvedSessionMatch {
@@ -366,7 +383,7 @@ function sessionListHeaderFromRecord(
 		type: "session",
 		id: record.id,
 		cwd: typeof record.cwd === "string" ? record.cwd : undefined,
-		origin: parseSessionOrigin(record.origin),
+		origin: parseSessionOrigin(record.origin) as unknown as SessionOrigin | undefined,
 		title:
 			titleOverride === null
 				? undefined
@@ -385,7 +402,7 @@ function parseSessionListHeaderLine(line: string, titleOverride?: string | null)
 		type: "session",
 		id,
 		cwd: extractStringProperty(line, "cwd"),
-		origin: parseSessionOrigin(extractStringProperty(line, "origin")),
+		origin: parseSessionOrigin(extractStringProperty(line, "origin")) as unknown as SessionOrigin | undefined,
 		title: titleOverride === null ? undefined : (titleOverride ?? extractStringProperty(line, "title")),
 		parentSession: extractStringProperty(line, "parentSession"),
 		continuationOf: extractStringProperty(line, "continuationOf"),

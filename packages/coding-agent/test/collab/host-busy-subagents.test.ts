@@ -8,13 +8,13 @@
  * uplink throttled by hand.
  */
 import { afterEach, expect, it } from "bun:test";
-import { importRoomKey } from "@linxiraos/pi-coding-agent/collab/crypto";
-import { CollabHost } from "@linxiraos/pi-coding-agent/collab/host";
-import { COLLAB_PROTO, type CollabFrame, parseCollabLink } from "@linxiraos/pi-coding-agent/collab/protocol";
-import { CollabSocket } from "@linxiraos/pi-coding-agent/collab/relay-client";
-import type { SessionEntry } from "@linxiraos/pi-coding-agent/session/session-entries";
-import { TASK_SUBAGENT_LIFECYCLE_CHANNEL, TASK_SUBAGENT_PROGRESS_CHANNEL } from "@linxiraos/pi-coding-agent/task/types";
-import { EventBus } from "@linxiraos/pi-coding-agent/utils/event-bus";
+import { importRoomKey } from "@linxiraos/zeta/collab/crypto";
+import { CollabHost } from "@linxiraos/zeta/collab/host";
+import { COLLAB_PROTO, type CollabFrame, parseCollabLink } from "@linxiraos/zeta/collab/protocol";
+import { CollabSocket } from "@linxiraos/zeta/collab/relay-client";
+import type { SessionEntry } from "@linxiraos/zeta/session/session-entries";
+import { TASK_SUBAGENT_LIFECYCLE_CHANNEL, TASK_SUBAGENT_PROGRESS_CHANNEL } from "@linxiraos/zeta/task/types";
+import { EventBus } from "@linxiraos/zeta/utils/event-bus";
 import type { FakeWebSocket } from "./helpers/in-memory-relay";
 import { installInMemoryRelay, uninstallInMemoryRelay } from "./helpers/in-memory-relay";
 import {

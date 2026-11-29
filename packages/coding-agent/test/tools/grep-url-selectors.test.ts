@@ -2,10 +2,10 @@ import { afterEach, beforeEach, describe, expect, it } from "bun:test";
 import * as fs from "node:fs/promises";
 import * as os from "node:os";
 import * as path from "node:path";
-import { Settings } from "@linxiraos/pi-coding-agent/config/settings";
-import type { ToolSession } from "@linxiraos/pi-coding-agent/tools";
-import { GrepTool } from "@linxiraos/pi-coding-agent/tools/grep";
-import { ReadTool } from "@linxiraos/pi-coding-agent/tools/read";
+import { Settings } from "@linxiraos/zeta/config/settings";
+import type { ToolSession } from "@linxiraos/zeta/tools";
+import { GrepTool } from "@linxiraos/zeta/tools/grep";
+import { ReadTool } from "@linxiraos/zeta/tools/read";
 import { removeWithRetries } from "@linxiraos/pi-utils";
 
 /** Minified JSON — the pretty-printed rendering of it does not contain `"needle":"x"`. */

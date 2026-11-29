@@ -15,8 +15,8 @@ import { describe, expect, test } from "bun:test";
 import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
-import { commands, isSubcommand, resolveCliArgv } from "@linxiraos/pi-coding-agent/cli-commands";
-import { looksLikeLocalPath } from "@linxiraos/pi-coding-agent/commands/install";
+import { commands, isSubcommand, resolveCliArgv } from "@linxiraos/zeta/cli-commands";
+import { looksLikeLocalPath } from "@linxiraos/zeta/commands/install";
 import { removeSyncWithRetries } from "@linxiraos/pi-utils";
 
 describe("install command is registered as a top-level subcommand", () => {

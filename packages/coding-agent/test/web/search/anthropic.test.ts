@@ -1,9 +1,9 @@
 import { describe, expect, it, vi } from "bun:test";
 import type { FetchImpl } from "@linxiraos/pi-ai";
-import { ModelRegistry } from "@linxiraos/pi-coding-agent/config/model-registry";
+import { ModelRegistry } from "@linxiraos/zeta/config/model-registry";
 import { buildDiscoveredModel, buildModel } from "@linxiraos/pi-catalog/build";
 import { COPILOT_API_HEADERS } from "@linxiraos/pi-catalog/wire/github-copilot";
-import { searchAnthropic } from "@linxiraos/pi-coding-agent/web/search/providers/anthropic";
+import { searchAnthropic } from "@linxiraos/zeta/web/search/providers/anthropic";
 import { createInMemoryAuthStorage } from "../../helpers/agent-session-setup";
 import { rejectionOf } from "../../helpers/rejection";
 

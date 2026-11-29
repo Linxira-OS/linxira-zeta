@@ -1,8 +1,8 @@
 import { afterAll, beforeAll, describe, expect, it } from "bun:test";
 import * as path from "node:path";
-import { resetSettingsForTest, Settings } from "@linxiraos/pi-coding-agent/config/settings";
-import { cfgMagicKeywordsEnabled } from "@linxiraos/pi-coding-agent/modes/settings";
-import { imageLinksForMessage } from "@linxiraos/pi-coding-agent/modes/utils/ui-helpers";
+import { resetSettingsForTest, Settings } from "@linxiraos/zeta/config/settings";
+import { cfgMagicKeywordsEnabled } from "@linxiraos/zeta/modes/settings";
+import { imageLinksForMessage } from "@linxiraos/zeta/modes/utils/ui-helpers";
 import { loadThemeSync } from "@linxiraos/pi-tui/theme/loader";
 import { currentTheme, setCurrentTheme } from "@linxiraos/pi-tui/theme/runtime";
 import { presetSymbols } from "@linxiraos/pi-tui/theme/symbols";

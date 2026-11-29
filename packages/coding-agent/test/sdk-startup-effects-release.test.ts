@@ -1,12 +1,12 @@
 import { afterEach, describe, expect, it } from "bun:test";
-import { isProviderEnabled } from "@linxiraos/pi-coding-agent/capability";
-import { ModelRegistry } from "@linxiraos/pi-coding-agent/config/model-registry";
-import { effectsSettings } from "@linxiraos/pi-coding-agent/config/registry";
-import { Settings } from "@linxiraos/pi-coding-agent/config/settings";
-import { initializeWithSettings } from "@linxiraos/pi-coding-agent/discovery";
-import { createAgentSession } from "@linxiraos/pi-coding-agent/sdk";
-import type { AgentSession } from "@linxiraos/pi-coding-agent/session/agent-session";
-import { SessionManager } from "@linxiraos/pi-coding-agent/session/session-manager";
+import { isProviderEnabled } from "@linxiraos/zeta/capability";
+import { ModelRegistry } from "@linxiraos/zeta/config/model-registry";
+import { effectsSettings } from "@linxiraos/zeta/config/registry";
+import { Settings } from "@linxiraos/zeta/config/settings";
+import { initializeWithSettings } from "@linxiraos/zeta/discovery";
+import { createAgentSession } from "@linxiraos/zeta/sdk";
+import type { AgentSession } from "@linxiraos/zeta/session/agent-session";
+import { SessionManager } from "@linxiraos/zeta/session/session-manager";
 import { TempDir } from "@linxiraos/pi-utils";
 import { createInMemoryAuthStorage } from "./helpers/agent-session-setup";
 

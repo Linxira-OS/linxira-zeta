@@ -2,16 +2,16 @@ import { afterEach, beforeEach, describe, expect, it } from "bun:test";
 import * as fs from "node:fs/promises";
 import * as os from "node:os";
 import * as path from "node:path";
-import { Settings } from "@linxiraos/pi-coding-agent/config/settings";
-import { InternalUrlRouter } from "@linxiraos/pi-coding-agent/internal-urls/router";
-import type { ProtocolHandler } from "@linxiraos/pi-coding-agent/internal-urls/types";
-import type { ClientBridge } from "@linxiraos/pi-coding-agent/session/client-bridge";
-import type { ToolSession } from "@linxiraos/pi-coding-agent/tools";
-import { getConflictHistory } from "@linxiraos/pi-coding-agent/tools/conflict-detect";
-import { wrapToolWithMetaNotice } from "@linxiraos/pi-coding-agent/tools/output-meta";
-import { ReadTool } from "@linxiraos/pi-coding-agent/tools/read";
-import { formatTruncationMetaNotice } from "@linxiraos/pi-coding-agent/tools/output-meta-format";
-import { DEFAULT_MAX_BYTES } from "@linxiraos/pi-coding-agent/tools/streaming-output";
+import { Settings } from "@linxiraos/zeta/config/settings";
+import { InternalUrlRouter } from "@linxiraos/zeta/internal-urls/router";
+import type { ProtocolHandler } from "@linxiraos/zeta/internal-urls/types";
+import type { ClientBridge } from "@linxiraos/zeta/session/client-bridge";
+import type { ToolSession } from "@linxiraos/zeta/tools";
+import { getConflictHistory } from "@linxiraos/zeta/tools/conflict-detect";
+import { wrapToolWithMetaNotice } from "@linxiraos/zeta/tools/output-meta";
+import { ReadTool } from "@linxiraos/zeta/tools/read";
+import { formatTruncationMetaNotice } from "@linxiraos/zeta/tools/output-meta-format";
+import { DEFAULT_MAX_BYTES } from "@linxiraos/zeta/tools/streaming-output";
 import { writeArchive } from "@linxiraos/pi-utils/ar";
 
 function getTextOutput(result: { content: Array<{ type: string; text?: string }> }): string {

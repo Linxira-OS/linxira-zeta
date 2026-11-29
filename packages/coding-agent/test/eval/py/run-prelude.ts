@@ -1,4 +1,4 @@
-import { PythonKernel } from "@linxiraos/pi-coding-agent/eval/py/kernel";
+import { PythonKernel } from "@linxiraos/zeta/eval/py/kernel";
 import { $which } from "@linxiraos/pi-utils";
 
 /** Run one cell with the same builtin injection and prelude initialization as eval. */

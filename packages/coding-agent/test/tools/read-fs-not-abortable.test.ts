@@ -2,10 +2,10 @@ import { afterEach, beforeEach, describe, expect, it } from "bun:test";
 import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
-import { Settings } from "@linxiraos/pi-coding-agent/config/settings";
-import type { ToolSession } from "@linxiraos/pi-coding-agent/tools";
-import { ReadTool } from "@linxiraos/pi-coding-agent/tools/read";
-import { ToolAbortError } from "@linxiraos/pi-coding-agent/tools/tool-errors";
+import { Settings } from "@linxiraos/zeta/config/settings";
+import type { ToolSession } from "@linxiraos/zeta/tools";
+import { ReadTool } from "@linxiraos/zeta/tools/read";
+import { ToolAbortError } from "@linxiraos/zeta/tools/tool-errors";
 import { removeSyncWithRetries, Snowflake } from "@linxiraos/pi-utils";
 
 function getTextOutput(result: { content: Array<{ type: string; text?: string }> }): string {

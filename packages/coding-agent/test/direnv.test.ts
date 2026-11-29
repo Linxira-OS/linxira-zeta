@@ -3,8 +3,8 @@ import { createHash } from "node:crypto";
 import { realpathSync } from "node:fs";
 import * as fs from "node:fs/promises";
 import * as path from "node:path";
-import { applyDirenvPreflight, executeBash } from "@linxiraos/pi-coding-agent/exec/bash-executor";
-import { clearDirenvCachesForTests, findEnvrc, loadDirenvEnv } from "@linxiraos/pi-coding-agent/exec/direnv";
+import { applyDirenvPreflight, executeBash } from "@linxiraos/zeta/exec/bash-executor";
+import { clearDirenvCachesForTests, findEnvrc, loadDirenvEnv } from "@linxiraos/zeta/exec/direnv";
 import { TempDir } from "@linxiraos/pi-utils";
 
 const savedEnv: Record<string, string | undefined> = {};

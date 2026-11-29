@@ -1,6 +1,6 @@
 import { afterAll, beforeAll, describe, expect, it } from "bun:test";
-import { Settings } from "@linxiraos/pi-coding-agent/config/settings";
-import type { AgentProgress, SingleResult, TaskToolDetails } from "@linxiraos/pi-coding-agent/task/task-details";
+import { Settings } from "@linxiraos/zeta/config/settings";
+import type { AgentProgress, SingleResult, TaskToolDetails } from "@linxiraos/zeta/task/task-details";
 import { currentTheme, setCurrentTheme } from "@linxiraos/pi-tui/theme/runtime";
 import type { ToolCall } from "../../../src/ui/transcript/tool-block";
 import { toolCall, toolCallText } from "../../helpers/tool-text";

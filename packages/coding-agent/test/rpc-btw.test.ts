@@ -2,8 +2,8 @@ import { afterEach, describe, expect, test } from "bun:test";
 import * as fs from "node:fs/promises";
 import * as os from "node:os";
 import * as path from "node:path";
-import { RpcClient, RpcCommandError } from "@linxiraos/pi-coding-agent/modes/rpc/rpc-client";
-import type { BtwHistoryRecord } from "@linxiraos/pi-coding-agent/session/btw-history";
+import { RpcClient, RpcCommandError } from "@linxiraos/zeta/modes/rpc/rpc-client";
+import type { BtwHistoryRecord } from "@linxiraos/zeta/session/btw-history";
 import { isRecord, readJsonl, removeWithRetries } from "@linxiraos/pi-utils";
 
 /** Settle a request before `expect` sees it (see rpc-goal.test.ts). */

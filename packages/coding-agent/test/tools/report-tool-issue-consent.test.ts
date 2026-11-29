@@ -10,14 +10,14 @@
  * 4. A persisted `"denied"` short-circuits the handler AND no-ops the tool.
  */
 import { afterEach, describe, expect, it } from "bun:test";
-import { Settings } from "@linxiraos/pi-coding-agent/config/settings";
+import { Settings } from "@linxiraos/zeta/config/settings";
 import {
 	__resetAutoQaConsentForTests,
 	resolveAutoQaConsent,
 	setAutoQaConsentHandler,
-} from "@linxiraos/pi-coding-agent/tools/report-tool-issue";
+} from "@linxiraos/zeta/tools/report-tool-issue";
 
-import { cfgDevAutoqaConsent } from "@linxiraos/pi-coding-agent/tools/settings";
+import { cfgDevAutoqaConsent } from "@linxiraos/zeta/tools/settings";
 
 afterEach(() => {
 	__resetAutoQaConsentForTests();

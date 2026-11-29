@@ -8,14 +8,14 @@
 import { afterEach, beforeEach, describe, expect, it, type Mock, vi } from "bun:test";
 import type { AssistantMessage } from "@linxiraos/pi-ai";
 import * as AIError from "@linxiraos/pi-ai/error";
-import { Settings } from "@linxiraos/pi-coding-agent/config/settings";
-import { runPrintMode } from "@linxiraos/pi-coding-agent/modes/print-mode";
+import { Settings } from "@linxiraos/zeta/config/settings";
+import { runPrintMode } from "@linxiraos/zeta/modes/print-mode";
 import {
 	type AgentSession,
 	type AgentSessionDisposeOptions,
 	SHUTDOWN_CONSOLIDATE_BUDGET_MS,
-} from "@linxiraos/pi-coding-agent/session/agent-session";
-import { SILENT_ABORT_MARKER } from "@linxiraos/pi-coding-agent/session/messages";
+} from "@linxiraos/zeta/session/agent-session";
+import { SILENT_ABORT_MARKER } from "@linxiraos/zeta/session/messages";
 import * as telemetryExport from "../src/telemetry-export";
 
 function makeAssistantMessage(overrides: Partial<AssistantMessage> = {}): AssistantMessage {

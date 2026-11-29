@@ -2,31 +2,27 @@ import { describe, expect, it } from "bun:test";
 import * as fs from "node:fs/promises";
 import * as os from "node:os";
 import * as path from "node:path";
-import { Settings } from "@linxiraos/pi-coding-agent/config/settings";
-import type { BrowserDownload } from "@linxiraos/pi-coding-agent/tools/browser/downloads";
+import { Settings } from "@linxiraos/zeta/config/settings";
+import type { BrowserDownload } from "@linxiraos/zeta/tools/browser/downloads";
 import {
 	closeLaunchedBrowser,
 	ensureChromiumExecutable,
 	RENDERER_PRIORITY_ARGS,
-} from "@linxiraos/pi-coding-agent/tools/browser/launch";
-import { acquireBrowser, releaseBrowser } from "@linxiraos/pi-coding-agent/tools/browser/registry";
-import { unpackedExtensionId } from "@linxiraos/pi-coding-agent/tools/browser/relay/extension-files";
-import { waitForRelayExtension } from "@linxiraos/pi-coding-agent/tools/browser/relay/probe";
-import { type RelayServer, startRelayServer } from "@linxiraos/pi-coding-agent/tools/browser/relay/server";
-import type {
-	WorkerInbound,
-	WorkerInitPayload,
-	WorkerOutbound,
-} from "@linxiraos/pi-coding-agent/tools/browser/tab-protocol";
+} from "@linxiraos/zeta/tools/browser/launch";
+import { acquireBrowser, releaseBrowser } from "@linxiraos/zeta/tools/browser/registry";
+import { unpackedExtensionId } from "@linxiraos/zeta/tools/browser/relay/extension-files";
+import { waitForRelayExtension } from "@linxiraos/zeta/tools/browser/relay/probe";
+import { type RelayServer, startRelayServer } from "@linxiraos/zeta/tools/browser/relay/server";
+import type { WorkerInbound, WorkerInitPayload, WorkerOutbound } from "@linxiraos/zeta/tools/browser/tab-protocol";
 import {
 	acquireTab,
 	getTabsMapForTest,
 	releaseTab,
 	releaseTabsForOwner,
 	runInTab,
-} from "@linxiraos/pi-coding-agent/tools/browser/tab-supervisor";
-import { WorkerCore } from "@linxiraos/pi-coding-agent/tools/browser/tab-worker";
-import type { ToolSession } from "@linxiraos/pi-coding-agent/tools/index";
+} from "@linxiraos/zeta/tools/browser/tab-supervisor";
+import { WorkerCore } from "@linxiraos/zeta/tools/browser/tab-worker";
+import type { ToolSession } from "@linxiraos/zeta/tools/index";
 import { getPuppeteerDir } from "@linxiraos/pi-utils";
 import puppeteer, { type Browser, type Page, type Protocol } from "puppeteer-core";
 import { type FixtureRelayExtension, prepareRelayExtension } from "./browser-relay-fixture";

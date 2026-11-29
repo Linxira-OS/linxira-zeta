@@ -9,12 +9,9 @@
 import { describe, expect, it } from "bun:test";
 import * as path from "node:path";
 import type { Usage } from "@linxiraos/pi-ai";
-import { SessionManager } from "@linxiraos/pi-coding-agent/session/session-manager";
-import {
-	SqlSessionStorage,
-	type SqlSessionStorageClient,
-} from "@linxiraos/pi-coding-agent/session/sql-session-storage";
-import { SessionWriteConflictError } from "@linxiraos/pi-coding-agent/session/session-storage";
+import { SessionManager } from "@linxiraos/zeta/session/session-manager";
+import { SqlSessionStorage, type SqlSessionStorageClient } from "@linxiraos/zeta/session/sql-session-storage";
+import { SessionWriteConflictError } from "@linxiraos/zeta/session/session-storage";
 import { SQL } from "bun";
 
 // Storage keys are platform paths; `/sessions/...` is only drive-relative on Windows,

@@ -1,10 +1,10 @@
 import { afterAll, describe, expect, it } from "bun:test";
 import type { ImageContent } from "@linxiraos/pi-ai";
 import { createRoot } from "@linxiraos/pi-tui";
-import { Settings } from "@linxiraos/pi-coding-agent/config/settings";
-import { cfgComposerRecallClearedDrafts } from "@linxiraos/pi-coding-agent/modes/settings";
-import type { InteractiveModeContext } from "@linxiraos/pi-coding-agent/modes/types";
-import { UiHelpers } from "@linxiraos/pi-coding-agent/modes/utils/ui-helpers";
+import { Settings } from "@linxiraos/zeta/config/settings";
+import { cfgComposerRecallClearedDrafts } from "@linxiraos/zeta/modes/settings";
+import type { InteractiveModeContext } from "@linxiraos/zeta/modes/types";
+import { UiHelpers } from "@linxiraos/zeta/modes/utils/ui-helpers";
 import { Composer, type ComposerOptions, chipLabel } from "../../../src/ui/composer";
 import { KEYS, key, sendKey, sendPaste } from "../../ui/composer/harness";
 import { currentTheme, setCurrentTheme } from "@linxiraos/pi-tui/theme/runtime";

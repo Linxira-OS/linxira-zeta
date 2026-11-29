@@ -3,12 +3,9 @@ import {
 	canonicalMCPToolNameCandidates,
 	createMCPToolName,
 	resolveMCPToolAlias,
-} from "@linxiraos/pi-coding-agent/mcp/tool-bridge";
-import {
-	resolveMountedToolCommandExecutable,
-	type ToolCommandState,
-} from "@linxiraos/pi-coding-agent/tools/tool-commands";
-import type { Tool } from "@linxiraos/pi-coding-agent/tools/index";
+} from "@linxiraos/zeta/mcp/tool-bridge";
+import { resolveMountedToolCommandExecutable, type ToolCommandState } from "@linxiraos/zeta/tools/tool-commands";
+import type { Tool } from "@linxiraos/zeta/tools/index";
 
 // `createMCPToolName` joins the sanitized server and tool with a SINGLE
 // underscore, but the harness identifies itself to the model as Claude Code,

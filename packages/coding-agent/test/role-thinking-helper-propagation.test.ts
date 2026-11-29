@@ -2,9 +2,9 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "bun:test";
 import * as ai from "@linxiraos/pi-ai";
 import { type Api, Effort, type Model } from "@linxiraos/pi-ai";
 import { getBundledModel } from "@linxiraos/pi-catalog/models";
-import { Settings } from "@linxiraos/pi-coding-agent/config/settings";
-import { generateCommitMessage } from "@linxiraos/pi-coding-agent/utils/commit-message-generator";
-import { generateSessionTitle } from "@linxiraos/pi-coding-agent/utils/title-generator";
+import { Settings } from "@linxiraos/zeta/config/settings";
+import { generateCommitMessage } from "@linxiraos/zeta/utils/commit-message-generator";
+import { generateSessionTitle } from "@linxiraos/zeta/utils/title-generator";
 
 function getModelOrThrow(id: string) {
 	const model = getBundledModel("anthropic", id);

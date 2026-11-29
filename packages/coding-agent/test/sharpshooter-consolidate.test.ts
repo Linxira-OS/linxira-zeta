@@ -1,26 +1,26 @@
 import { afterEach, describe, expect, it, vi } from "bun:test";
 import * as path from "node:path";
 import * as ai from "@linxiraos/pi-ai";
-import { ModelRegistry } from "@linxiraos/pi-coding-agent/config/model-registry";
-import { Settings } from "@linxiraos/pi-coding-agent/config/settings";
+import { ModelRegistry } from "@linxiraos/zeta/config/model-registry";
+import { Settings } from "@linxiraos/zeta/config/settings";
 import {
 	renderSharpshooterSessions,
 	runSharpshooterConsolidation,
 	sharpshooterConsolidationMaxTokens,
 	sharpshooterNextConsolidationAt,
-} from "@linxiraos/pi-coding-agent/sharpshooter/consolidate";
+} from "@linxiraos/zeta/sharpshooter/consolidate";
 import {
 	readSharpshooterState,
 	sharpshooterBankDir,
 	sharpshooterMemoryFilePath,
 	writeSharpshooterState,
-} from "@linxiraos/pi-coding-agent/sharpshooter/paths";
+} from "@linxiraos/zeta/sharpshooter/paths";
 import {
 	appendSharpshooterDelta,
 	listSharpshooterDeltas,
 	type SharpshooterSessionDeltas,
-} from "@linxiraos/pi-coding-agent/sharpshooter/queue";
-import type { SharpshooterDelta } from "@linxiraos/pi-coding-agent/sharpshooter/types";
+} from "@linxiraos/zeta/sharpshooter/queue";
+import type { SharpshooterDelta } from "@linxiraos/zeta/sharpshooter/types";
 import { TempDir } from "@linxiraos/pi-utils";
 import { createInMemoryAuthStorage } from "./helpers/agent-session-setup";
 

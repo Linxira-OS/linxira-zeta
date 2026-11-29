@@ -3,7 +3,7 @@ import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
 import type { ImageContent } from "@linxiraos/pi-ai";
-import { resetSettingsForTest, Settings } from "@linxiraos/pi-coding-agent/config/settings";
+import { resetSettingsForTest, Settings } from "@linxiraos/zeta/config/settings";
 import {
 	applyDirenvPreflight,
 	type BashResult,
@@ -11,16 +11,16 @@ import {
 	executeBash,
 	isPersistentShellCdCommand,
 	releaseShellSessions,
-} from "@linxiraos/pi-coding-agent/exec/bash-executor";
-import * as direnvModule from "@linxiraos/pi-coding-agent/exec/direnv";
-import type { ShellMinimizerSettings } from "@linxiraos/pi-coding-agent/exec/settings";
-import { cfgBashDirenvLoadTimeoutMs, cfgShellPath } from "@linxiraos/pi-coding-agent/exec/settings";
-import { evaluateLoopCondition } from "@linxiraos/pi-coding-agent/modes/loop-condition";
-import { defaultShellVizPreferences, readShellPresentation } from "@linxiraos/pi-coding-agent/tools/shell-viz";
-import { DEFAULT_MAX_BYTES } from "@linxiraos/pi-coding-agent/tools/streaming-output";
-import { saveImagesToTemp } from "@linxiraos/pi-coding-agent/utils/image-temp";
-import * as shellSnapshot from "@linxiraos/pi-coding-agent/utils/shell-snapshot";
-import { encodeTerminalImage } from "@linxiraos/pi-coding-agent/utils/terminal-graphics";
+} from "@linxiraos/zeta/exec/bash-executor";
+import * as direnvModule from "@linxiraos/zeta/exec/direnv";
+import type { ShellMinimizerSettings } from "@linxiraos/zeta/exec/settings";
+import { cfgBashDirenvLoadTimeoutMs, cfgShellPath } from "@linxiraos/zeta/exec/settings";
+import { evaluateLoopCondition } from "@linxiraos/zeta/modes/loop-condition";
+import { defaultShellVizPreferences, readShellPresentation } from "@linxiraos/zeta/tools/shell-viz";
+import { DEFAULT_MAX_BYTES } from "@linxiraos/zeta/tools/streaming-output";
+import { saveImagesToTemp } from "@linxiraos/zeta/utils/image-temp";
+import * as shellSnapshot from "@linxiraos/zeta/utils/shell-snapshot";
+import { encodeTerminalImage } from "@linxiraos/zeta/utils/terminal-graphics";
 import type { Shell, ShellRunResult } from "@linxiraos/pi-natives";
 import * as piNatives from "@linxiraos/pi-natives";
 import { $which, removeSyncWithRetries } from "@linxiraos/pi-utils";

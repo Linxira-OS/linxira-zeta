@@ -10,8 +10,8 @@ import type {
 	SimpleStreamOptions,
 } from "@linxiraos/pi-ai";
 import { buildModel } from "@linxiraos/pi-catalog/build";
-import { runBenchCommand } from "@linxiraos/pi-coding-agent/cli/bench-cli";
-import type { BenchModelRegistry } from "@linxiraos/pi-coding-agent/cli/bench-runtime";
+import { runBenchCommand } from "@linxiraos/zeta/cli/bench-cli";
+import type { BenchModelRegistry } from "@linxiraos/zeta/cli/bench-runtime";
 
 const model: Model<Api> = buildModel({
 	provider: "acme",

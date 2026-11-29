@@ -67,6 +67,8 @@ export interface AgentRunLifecycle {
 
 /** Historical identity and telemetry that remain available after the live session is disposed. */
 export interface AgentHistorySummary {
+	/** Direct AIU spend attributed to this agent. */
+	directAiu?: { nano: number; unknownCalls: number };
 	agent?: string;
 	modelRole?: string;
 	resolvedModel?: string;
@@ -162,6 +164,8 @@ export function isMainAgentAlias(id: string): boolean {
 }
 
 export interface RegisterInput {
+	/** Zeta parent session key. */
+	parentSessionKey?: string;
 	id: string;
 	displayName: string;
 	kind: AgentKind;
@@ -208,7 +212,7 @@ export interface AgentRegistryApi {
 	/** Accepted-but-running refs whose run already finished. */
 	staleAcceptedRuns(): AgentRef[];
 	/** Record a short activity gist for the work-aware roster. */
-	setActivity(id: string, activity: string): void;
+	setActivity(id: string, activity: string, session?: unknown): void;
 	/** Attach a live session to `id` when it still matches `expected`. */
 	attachSession(
 		id: string,
@@ -520,7 +524,7 @@ export class AgentRegistry implements AgentRegistryApi {
 	 * intent text can neither break the roster nor smuggle terminal escapes —
 	 * every caller is safe without sanitizing at its own call site.
 	 */
-	setActivity(id: string, activity: string): void {
+	setActivity(id: string, activity: string, _session?: unknown): void {
 		const ref = this.#refs.get(id);
 		if (!ref) return;
 		if (ref.status !== "running") return;

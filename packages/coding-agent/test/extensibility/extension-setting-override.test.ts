@@ -1,18 +1,18 @@
 import { afterEach, beforeEach, describe, expect, it } from "bun:test";
 import * as path from "node:path";
-import { lookup } from "@linxiraos/pi-coding-agent/config/registry";
-import { Settings } from "@linxiraos/pi-coding-agent/config/settings";
-import { loadExtensions } from "@linxiraos/pi-coding-agent/extensibility/extensions/loader";
-import { AgentStorage } from "@linxiraos/pi-coding-agent/session/agent-storage";
+import { lookup } from "@linxiraos/zeta/config/registry";
+import { Settings } from "@linxiraos/zeta/config/settings";
+import { loadExtensions } from "@linxiraos/zeta/extensibility/extensions/loader";
+import { AgentStorage } from "@linxiraos/zeta/session/agent-storage";
 import { TempDir } from "@linxiraos/pi-utils";
 import { beginSettingsTest, restoreSettingsTestState, type SettingsTestState } from "../helpers/settings-test-state";
 
 // Issue #13326: 18.3 removed `settings.override(path, value)`. Extensions reach the
-// replacement through the `@linxiraos/pi-coding-agent/config/registry` subpath
+// replacement through the `@linxiraos/zeta/config/registry` subpath
 // (documented in docs/extensions.md § Runtime setting overrides); the override only
 // lands if that import resolves to the host's registry, not a second copy.
 const EXTENSION_SOURCE = `
-import { lookup } from "@linxiraos/pi-coding-agent/config/registry";
+import { lookup } from "@linxiraos/zeta/config/registry";
 
 export default function (pi) {
 	const recap = lookup("recap.enabled");

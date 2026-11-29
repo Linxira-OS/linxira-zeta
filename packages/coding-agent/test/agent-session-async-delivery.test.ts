@@ -10,34 +10,34 @@ import { Agent } from "@linxiraos/pi-agent-core";
 import type { ImageContent } from "@linxiraos/pi-ai";
 import { createMockModel, type MockModel } from "@linxiraos/pi-ai/providers/mock";
 import { getBundledModel } from "@linxiraos/pi-catalog/models";
-import { AsyncJobManager } from "@linxiraos/pi-coding-agent/async";
-import type { AsyncJob } from "@linxiraos/pi-coding-agent/async/job-manager";
-import { ModelRegistry } from "@linxiraos/pi-coding-agent/config/model-registry";
-import { Settings } from "@linxiraos/pi-coding-agent/config/settings";
-import type { DaemonCompletionEvent } from "@linxiraos/pi-coding-agent/daemon/protocol";
-import { ExtensionRuntime, loadExtensionFromFactory } from "@linxiraos/pi-coding-agent/extensibility/extensions/loader";
-import { ExtensionRunner } from "@linxiraos/pi-coding-agent/extensibility/extensions/runner";
-import type { ExtensionAPI } from "@linxiraos/pi-coding-agent/extensibility/extensions/types";
-import { AcpAgent } from "@linxiraos/pi-coding-agent/modes/acp/acp-agent";
-import { MAIN_AGENT_ID } from "@linxiraos/pi-coding-agent/registry/agent-registry";
-import { AgentSession } from "@linxiraos/pi-coding-agent/session/agent-session";
-import { ArtifactManager } from "@linxiraos/pi-coding-agent/session/artifacts";
+import { AsyncJobManager } from "@linxiraos/zeta/async";
+import type { AsyncJob } from "@linxiraos/zeta/async/job-manager";
+import { ModelRegistry } from "@linxiraos/zeta/config/model-registry";
+import { Settings } from "@linxiraos/zeta/config/settings";
+import type { DaemonCompletionEvent } from "@linxiraos/zeta/daemon/protocol";
+import { ExtensionRuntime, loadExtensionFromFactory } from "@linxiraos/zeta/extensibility/extensions/loader";
+import { ExtensionRunner } from "@linxiraos/zeta/extensibility/extensions/runner";
+import type { ExtensionAPI } from "@linxiraos/zeta/extensibility/extensions/types";
+import { AcpAgent } from "@linxiraos/zeta/modes/acp/acp-agent";
+import { MAIN_AGENT_ID } from "@linxiraos/zeta/registry/agent-registry";
+import { AgentSession } from "@linxiraos/zeta/session/agent-session";
+import { ArtifactManager } from "@linxiraos/zeta/session/artifacts";
 import {
 	type AsyncResultDetails,
 	type AsyncResultEntry,
 	buildAsyncResultBatchMessage,
 	buildTanResultMessages,
-} from "@linxiraos/pi-coding-agent/session/async-job-delivery";
-import { AuthStorage } from "@linxiraos/pi-coding-agent/session/auth-storage";
-import { type CustomMessage, convertToLlm } from "@linxiraos/pi-coding-agent/session/messages";
-import { SessionManager } from "@linxiraos/pi-coding-agent/session/session-manager";
-import { formatTaskResultSummary, INLINE_OUTPUT_CHARS } from "@linxiraos/pi-coding-agent/task/result-summary";
+} from "@linxiraos/zeta/session/async-job-delivery";
+import { AuthStorage } from "@linxiraos/zeta/session/auth-storage";
+import { type CustomMessage, convertToLlm } from "@linxiraos/zeta/session/messages";
+import { SessionManager } from "@linxiraos/zeta/session/session-manager";
+import { formatTaskResultSummary, INLINE_OUTPUT_CHARS } from "@linxiraos/zeta/task/result-summary";
 
-import type { ToolSession } from "@linxiraos/pi-coding-agent/tools";
-import { BashTool } from "@linxiraos/pi-coding-agent/tools/bash";
-import { formatOutputNotice, type OutputMeta } from "@linxiraos/pi-coding-agent/tools/output-meta-format";
-import { ReadTool } from "@linxiraos/pi-coding-agent/tools/read";
-import { EventBus } from "@linxiraos/pi-coding-agent/utils/event-bus";
+import type { ToolSession } from "@linxiraos/zeta/tools";
+import { BashTool } from "@linxiraos/zeta/tools/bash";
+import { formatOutputNotice, type OutputMeta } from "@linxiraos/zeta/tools/output-meta-format";
+import { ReadTool } from "@linxiraos/zeta/tools/read";
+import { EventBus } from "@linxiraos/zeta/utils/event-bus";
 import { TempDir } from "@linxiraos/pi-utils";
 import type { AgentSideConnection, SessionNotification } from "@linxiraos/pi-utils/acp";
 

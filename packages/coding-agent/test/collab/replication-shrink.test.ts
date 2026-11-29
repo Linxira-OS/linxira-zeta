@@ -30,16 +30,16 @@
  */
 import { afterEach, beforeEach, describe, expect, it } from "bun:test";
 import type { ImageContent } from "@linxiraos/pi-ai";
-import { importRoomKey } from "@linxiraos/pi-coding-agent/collab/crypto";
-import { CollabHost } from "@linxiraos/pi-coding-agent/collab/host";
+import { importRoomKey } from "@linxiraos/zeta/collab/crypto";
+import { CollabHost } from "@linxiraos/zeta/collab/host";
 import {
 	COLLAB_PROTO,
 	type CollabFrame,
 	parseCollabLink,
 	rewriteEnvelopePeer,
 	unpackEnvelope,
-} from "@linxiraos/pi-coding-agent/collab/protocol";
-import { CollabSocket } from "@linxiraos/pi-coding-agent/collab/relay-client";
+} from "@linxiraos/zeta/collab/protocol";
+import { CollabSocket } from "@linxiraos/zeta/collab/relay-client";
 import {
 	COLLAB_ENTRY_OMITTED_CUSTOM_TYPE,
 	copyForReplication,
@@ -48,12 +48,12 @@ import {
 	replicationByteLength,
 	serializeReplicatedEntry,
 	serializeReplicatedEvent,
-} from "@linxiraos/pi-coding-agent/collab/replication-shrink";
-import { Settings } from "@linxiraos/pi-coding-agent/config/settings";
-import type { InteractiveModeContext } from "@linxiraos/pi-coding-agent/modes/types";
-import type { AgentSessionEvent } from "@linxiraos/pi-coding-agent/session/agent-session";
-import { SessionManager } from "@linxiraos/pi-coding-agent/session/session-manager";
-import type { SessionEntry } from "@linxiraos/pi-coding-agent/session/session-entries";
+} from "@linxiraos/zeta/collab/replication-shrink";
+import { Settings } from "@linxiraos/zeta/config/settings";
+import type { InteractiveModeContext } from "@linxiraos/zeta/modes/types";
+import type { AgentSessionEvent } from "@linxiraos/zeta/session/agent-session";
+import { SessionManager } from "@linxiraos/zeta/session/session-manager";
+import type { SessionEntry } from "@linxiraos/zeta/session/session-entries";
 import { installTestCollabHome, uninstallTestCollabHome } from "./helpers/in-memory-relay";
 
 interface RelayData {

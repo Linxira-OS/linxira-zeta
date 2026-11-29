@@ -6,12 +6,12 @@
  */
 import { afterEach, beforeAll, describe, expect, it } from "bun:test";
 import * as path from "node:path";
-import { resetSettingsForTest } from "@linxiraos/pi-coding-agent/config/settings";
-import { SelectorController } from "@linxiraos/pi-coding-agent/modes/controllers/selector-controller";
-import type { InteractiveModeContext } from "@linxiraos/pi-coding-agent/modes/types";
-import { AgentRegistry } from "@linxiraos/pi-coding-agent/registry/agent-registry";
-import type { AgentSession } from "@linxiraos/pi-coding-agent/session/agent-session";
-import { SessionObserverRegistry } from "@linxiraos/pi-coding-agent/task/session-observer-registry";
+import { resetSettingsForTest } from "@linxiraos/zeta/config/settings";
+import { SelectorController } from "@linxiraos/zeta/modes/controllers/selector-controller";
+import type { InteractiveModeContext } from "@linxiraos/zeta/modes/types";
+import { AgentRegistry } from "@linxiraos/zeta/registry/agent-registry";
+import type { AgentSession } from "@linxiraos/zeta/session/agent-session";
+import { SessionObserverRegistry } from "@linxiraos/zeta/task/session-observer-registry";
 import { type KeyEvent, signal, type UiNode } from "@linxiraos/pi-tui";
 import { bubbleKey, pathTo } from "@linxiraos/pi-tui/dispatch";
 import { jsx } from "@linxiraos/pi-tui/jsx-runtime";

@@ -1,9 +1,9 @@
 import { describe, expect, it } from "bun:test";
-import { Settings } from "@linxiraos/pi-coding-agent/config/settings";
-import { acquireBrowser, releaseBrowser } from "@linxiraos/pi-coding-agent/tools/browser/registry";
-import { CmuxTab } from "@linxiraos/pi-coding-agent/tools/browser/cmux/cmux-tab";
-import { acquireTab, releaseTab, runInTab } from "@linxiraos/pi-coding-agent/tools/browser/tab-supervisor";
-import type { ToolSession } from "@linxiraos/pi-coding-agent/tools/index";
+import { Settings } from "@linxiraos/zeta/config/settings";
+import { acquireBrowser, releaseBrowser } from "@linxiraos/zeta/tools/browser/registry";
+import { CmuxTab } from "@linxiraos/zeta/tools/browser/cmux/cmux-tab";
+import { acquireTab, releaseTab, runInTab } from "@linxiraos/zeta/tools/browser/tab-supervisor";
+import type { ToolSession } from "@linxiraos/zeta/tools/index";
 import { chromiumAvailable } from "./chromium-probe";
 
 const CHROMIUM_AVAILABLE = await chromiumAvailable();

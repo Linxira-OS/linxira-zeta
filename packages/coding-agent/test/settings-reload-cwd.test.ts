@@ -2,14 +2,14 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "bun:test";
 import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
-import { resetSettingsForTest, Settings } from "@linxiraos/pi-coding-agent/config/settings";
-import { AgentStorage } from "@linxiraos/pi-coding-agent/session/agent-storage";
+import { resetSettingsForTest, Settings } from "@linxiraos/zeta/config/settings";
+import { AgentStorage } from "@linxiraos/zeta/session/agent-storage";
 import { getProjectAgentDir, removeSyncWithRetries, Snowflake } from "@linxiraos/pi-utils";
 import { YAML } from "bun";
 import { beginSettingsTest, restoreSettingsTestState, type SettingsTestState } from "./helpers/settings-test-state";
 
-import { cfgCompactionEnabled } from "@linxiraos/pi-coding-agent/session/context-settings";
-import { cfgEnabledModels, cfgModelRoleStorage } from "@linxiraos/pi-coding-agent/config/model-settings";
+import { cfgCompactionEnabled } from "@linxiraos/zeta/session/context-settings";
+import { cfgEnabledModels, cfgModelRoleStorage } from "@linxiraos/zeta/config/model-settings";
 
 it("applies project role mutations over active runtime overrides", () => {
 	const settings = Settings.isolated({});

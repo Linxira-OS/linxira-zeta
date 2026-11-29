@@ -16,7 +16,7 @@ import { afterAll, beforeAll, describe, expect, it } from "bun:test";
 import * as fs from "node:fs/promises";
 import * as os from "node:os";
 import * as path from "node:path";
-import { type CustomToolAPI, loadCustomTools } from "@linxiraos/pi-coding-agent/extensibility/custom-tools";
+import { type CustomToolAPI, loadCustomTools } from "@linxiraos/zeta/extensibility/custom-tools";
 import { removeWithRetries } from "@linxiraos/pi-utils";
 import { createNoOpUIContext } from "../src/extensibility/utils";
 

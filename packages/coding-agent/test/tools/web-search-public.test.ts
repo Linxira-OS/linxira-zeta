@@ -1,9 +1,9 @@
 import { afterAll, describe, expect, it } from "bun:test";
 import type { FetchImpl } from "@linxiraos/pi-ai";
-import { ModelRegistry } from "@linxiraos/pi-coding-agent/config/model-registry";
-import type { SearchParams } from "@linxiraos/pi-coding-agent/web/search/providers/base";
-import { searchPublicWeb } from "@linxiraos/pi-coding-agent/web/search/providers/public";
-import { SearchProviderError } from "@linxiraos/pi-coding-agent/web/search/types";
+import { ModelRegistry } from "@linxiraos/zeta/config/model-registry";
+import type { SearchParams } from "@linxiraos/zeta/web/search/providers/base";
+import { searchPublicWeb } from "@linxiraos/zeta/web/search/providers/public";
+import { SearchProviderError } from "@linxiraos/zeta/web/search/types";
 import { createInMemoryAuthStorage } from "../helpers/agent-session-setup";
 
 const authStorage = createInMemoryAuthStorage();

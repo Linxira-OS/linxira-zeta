@@ -1,7 +1,7 @@
 import { describe, expect, it } from "bun:test";
-import { validateAgentAccountPools } from "@linxiraos/pi-coding-agent/config/account-pools";
-import { Settings } from "@linxiraos/pi-coding-agent/config/settings";
-import { cfgTaskAgentAccountPools } from "@linxiraos/pi-coding-agent/task/settings";
+import { validateAgentAccountPools } from "@linxiraos/zeta/config/account-pools";
+import { Settings } from "@linxiraos/zeta/config/settings";
+import { cfgTaskAgentAccountPools } from "@linxiraos/zeta/task/settings";
 import { TempDir } from "@linxiraos/pi-utils";
 
 describe("task.agentAccountPools", () => {

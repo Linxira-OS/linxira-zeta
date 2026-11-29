@@ -1,8 +1,8 @@
 import { describe, expect, it, vi } from "bun:test";
-import type { InteractiveModeContext } from "@linxiraos/pi-coding-agent/modes/types";
-import { executeAcpBuiltinSlashCommand } from "@linxiraos/pi-coding-agent/slash-commands/acp-builtins";
-import { executeBuiltinSlashCommand } from "@linxiraos/pi-coding-agent/slash-commands/builtin-registry";
-import type { SlashCommandRuntime } from "@linxiraos/pi-coding-agent/slash-commands/types";
+import type { InteractiveModeContext } from "@linxiraos/zeta/modes/types";
+import { executeAcpBuiltinSlashCommand } from "@linxiraos/zeta/slash-commands/acp-builtins";
+import { executeBuiltinSlashCommand } from "@linxiraos/zeta/slash-commands/builtin-registry";
+import type { SlashCommandRuntime } from "@linxiraos/zeta/slash-commands/types";
 
 function createRuntime(didRetry: boolean) {
 	const retry = vi.fn(async () => didRetry);

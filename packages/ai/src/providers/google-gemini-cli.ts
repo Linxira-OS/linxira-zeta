@@ -595,7 +595,8 @@ export const streamGoogleGeminiCli: StreamFunction<"google-gemini-cli"> = (
 			// cost is one pass over the context, as on `anthropic-messages`: images
 			// already within bounds hit the per-image cache and are not decoded.
 			const requestContext =
-				model.compat?.maxImageDimension !== undefined || model.compat?.maxImagePayloadBytes !== undefined
+				(model as any).compat?.maxImageDimension !== undefined ||
+				(model as any).compat?.maxImagePayloadBytes !== undefined
 					? await prepareAnthropicImageContext(context, model)
 					: context;
 			// Multi-account discovery keys per-account request constants by this
@@ -619,7 +620,9 @@ export const streamGoogleGeminiCli: StreamFunction<"google-gemini-cli"> = (
 				...(isAntigravity
 					? getAntigravityHeaders()
 					: { Accept: "text/event-stream", ...getGeminiCliHeaders(model.id) }),
-				...(model.compat?.claudeThinkingBetaHeader && model.identity.class === "anthropic" && model.reasoning
+				...((model as any).compat?.claudeThinkingBetaHeader &&
+				model.identity.class === "anthropic" &&
+				model.reasoning
 					? { "anthropic-beta": CLAUDE_THINKING_BETA_HEADER }
 					: {}),
 				...options?.headers,
@@ -642,11 +645,11 @@ export const streamGoogleGeminiCli: StreamFunction<"google-gemini-cli"> = (
 				options?.streamFirstEventTimeoutMs ??
 				getStreamFirstEventTimeoutMs(
 					undefined,
-					model.compat?.streamFirstEventTimeoutMs ?? DEFAULT_FIRST_EVENT_TIMEOUT_MS,
+					(model as any).compat?.streamFirstEventTimeoutMs ?? DEFAULT_FIRST_EVENT_TIMEOUT_MS,
 				);
 			const callerSignal = options?.signal;
 			const toolNames = new Set(context.tools?.map(t => t.name) ?? []);
-			const isFlashLeakModel = model.compat?.flashStreamLeakWorkaround;
+			const isFlashLeakModel = (model as any).compat?.flashStreamLeakWorkaround;
 
 			let started = false;
 			// Once any stream event starts, the endpoint is committed downstream.
@@ -1280,7 +1283,7 @@ function buildAntigravityRequestEnvelope(
 	labels.request_id = `${trajectoryId}-${requestIndex}`;
 	labels.root_cascade_id = agentId;
 	labels.trajectory_id = trajectoryId;
-	const usageLabel = model.compat?.antigravityUsageLabel ?? String(isClaude);
+	const usageLabel = (model as any).compat?.antigravityUsageLabel ?? String(isClaude);
 	labels.used_claude = usageLabel;
 	labels.used_claude_conservative = usageLabel;
 	labels.used_non_gemini_model = String(model.identity.class !== "gemini");
@@ -1395,7 +1398,7 @@ export function buildRequest(
 	}
 
 	// Claude on Antigravity always forces VALIDATED, even with no tools declared.
-	if (isAntigravity && model.identity.class === "anthropic" && model.compat?.antigravityClaudeToolMode) {
+	if (isAntigravity && model.identity.class === "anthropic" && (model as any).compat?.antigravityClaudeToolMode) {
 		request.toolConfig = {
 			functionCallingConfig: {
 				mode: "VALIDATED" as FunctionCallingConfigMode,
@@ -1413,7 +1416,7 @@ export function buildRequest(
 		const profile = getAntigravityModelWireProfile(
 			wireModelId,
 			accountKey === undefined ? undefined : model.accountAccess?.[accountKey]?.antigravityWireProfiles,
-			model.antigravityWireProfiles,
+			(model as any).antigravityWireProfiles,
 		);
 		if (profile?.maxOutputTokens !== undefined) {
 			generationConfig.maxOutputTokens = profile.maxOutputTokens;

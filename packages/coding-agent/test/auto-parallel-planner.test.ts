@@ -1,6 +1,6 @@
 import { describe, expect, it } from "bun:test";
 import type { Answer } from "@linxiraos/pi-ai";
-import { COUPLED_AT, planFromAnswers, segmentRequest } from "@linxiraos/pi-coding-agent/auto-parallel/planner";
+import { COUPLED_AT, planFromAnswers, segmentRequest } from "@linxiraos/zeta/auto-parallel/planner";
 
 type Role = "context" | "task" | "wrapup";
 

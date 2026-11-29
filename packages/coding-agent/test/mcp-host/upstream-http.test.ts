@@ -3,21 +3,16 @@ import { Database } from "bun:sqlite";
 import * as fs from "node:fs/promises";
 import * as os from "node:os";
 import * as path from "node:path";
-import { MCPTransportError } from "@linxiraos/pi-coding-agent/mcp/errors";
-import { type McpRemoteSpec, mcpIdentity, mcpPublicIdentity } from "@linxiraos/pi-coding-agent/mcp/host/contract";
-import { encodeMcpHeaderValue, HttpUpstream } from "@linxiraos/pi-coding-agent/mcp/host/http-upstream";
-import { LocalMcpHost } from "@linxiraos/pi-coding-agent/mcp/host/local";
-import type { McpPeer } from "@linxiraos/pi-coding-agent/mcp/host/peer";
-import { mcpUpstreams } from "@linxiraos/pi-coding-agent/mcp/host/peers";
-import { McpStore } from "@linxiraos/pi-coding-agent/mcp/host/store";
-import { HostLink } from "@linxiraos/pi-coding-agent/mcp/link";
-import { analyzeAuthError } from "@linxiraos/pi-coding-agent/mcp/oauth-discovery";
-import {
-	MCP_LEGACY_PROTOCOL_VERSION,
-	MCP_PROTOCOL_VERSION,
-	MCPMeta,
-	requestMeta,
-} from "@linxiraos/pi-coding-agent/mcp/protocol";
+import { MCPTransportError } from "@linxiraos/zeta/mcp/errors";
+import { type McpRemoteSpec, mcpIdentity, mcpPublicIdentity } from "@linxiraos/zeta/mcp/host/contract";
+import { encodeMcpHeaderValue, HttpUpstream } from "@linxiraos/zeta/mcp/host/http-upstream";
+import { LocalMcpHost } from "@linxiraos/zeta/mcp/host/local";
+import type { McpPeer } from "@linxiraos/zeta/mcp/host/peer";
+import { mcpUpstreams } from "@linxiraos/zeta/mcp/host/peers";
+import { McpStore } from "@linxiraos/zeta/mcp/host/store";
+import { HostLink } from "@linxiraos/zeta/mcp/link";
+import { analyzeAuthError } from "@linxiraos/zeta/mcp/oauth-discovery";
+import { MCP_LEGACY_PROTOCOL_VERSION, MCP_PROTOCOL_VERSION, MCPMeta, requestMeta } from "@linxiraos/zeta/mcp/protocol";
 import { postmortem, removeWithRetries, withTimeout } from "@linxiraos/pi-utils";
 import { rejectionOf, trackUnhandled } from "../helpers/rejection";
 import { httpSpec, realDeps } from "./upstream-support";

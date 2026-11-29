@@ -1,17 +1,17 @@
 import { afterEach, beforeEach, describe, expect, it, type Mock, vi } from "bun:test";
 import type { ImageContent } from "@linxiraos/pi-ai";
-import { resetSettingsForTest, Settings } from "@linxiraos/pi-coding-agent/config/settings";
-import { InputController } from "@linxiraos/pi-coding-agent/modes/controllers/input-controller";
-import type { InteractiveModeContext, SubmittedUserInput } from "@linxiraos/pi-coding-agent/modes/types";
-import { KeybindingsManager } from "@linxiraos/pi-coding-agent/config/keybindings/keybindings";
+import { resetSettingsForTest, Settings } from "@linxiraos/zeta/config/settings";
+import { InputController } from "@linxiraos/zeta/modes/controllers/input-controller";
+import type { InteractiveModeContext, SubmittedUserInput } from "@linxiraos/zeta/modes/types";
+import { KeybindingsManager } from "@linxiraos/zeta/config/keybindings/keybindings";
 import { Composer } from "../src/ui/composer/composer";
 import { createInputHarness, type InputHarness } from "./helpers/input-harness";
-import { USER_INTERRUPT_LABEL } from "@linxiraos/pi-coding-agent/session/messages";
-import { vocalizer } from "@linxiraos/pi-coding-agent/tts/vocalizer";
+import { USER_INTERRUPT_LABEL } from "@linxiraos/zeta/session/messages";
+import { vocalizer } from "@linxiraos/zeta/tts/vocalizer";
 import * as logger from "@linxiraos/pi-utils/logger";
-import type { FileSlashCommand } from "@linxiraos/pi-coding-agent/extensibility/slash-commands";
+import type { FileSlashCommand } from "@linxiraos/zeta/extensibility/slash-commands";
 
-import { cfgDoubleEscapeAction } from "@linxiraos/pi-coding-agent/modes/settings";
+import { cfgDoubleEscapeAction } from "@linxiraos/zeta/modes/settings";
 
 type Spy = Mock<(...args: unknown[]) => unknown>;
 type StartPendingSubmissionSpy = Mock<InteractiveModeContext["startPendingSubmission"]>;

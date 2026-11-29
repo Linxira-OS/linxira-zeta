@@ -12,11 +12,11 @@
  */
 import { afterEach, describe, expect, it, vi } from "bun:test";
 import * as path from "node:path";
-import { parseArgs } from "@linxiraos/pi-coding-agent/cli/args";
-import { Settings } from "@linxiraos/pi-coding-agent/config/settings";
-import { clearOmpExtensionCliRoots } from "@linxiraos/pi-coding-agent/discovery/omp-extension-roots";
-import { runRootCommand } from "@linxiraos/pi-coding-agent/main";
-import { AuthStorage } from "@linxiraos/pi-coding-agent/session/auth-storage";
+import { parseArgs } from "@linxiraos/zeta/cli/args";
+import { Settings } from "@linxiraos/zeta/config/settings";
+import { clearOmpExtensionCliRoots } from "@linxiraos/zeta/discovery/omp-extension-roots";
+import { runRootCommand } from "@linxiraos/zeta/main";
+import { AuthStorage } from "@linxiraos/zeta/session/auth-storage";
 import { TempDir } from "@linxiraos/pi-utils";
 
 class ProcessExitSignal extends Error {

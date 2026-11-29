@@ -5,11 +5,11 @@ import {
 	resolveAgentModelPatterns,
 	resolveAgentModelSelection,
 	resolveModelOverride,
-} from "@linxiraos/pi-coding-agent/config/model-resolver";
-import { Settings } from "@linxiraos/pi-coding-agent/config/settings";
-import { getBundledAgent } from "@linxiraos/pi-coding-agent/task/agents";
-import { buildOutputValidator } from "@linxiraos/pi-coding-agent/tools/output-schema-validator";
-import { AUTO_THINKING } from "@linxiraos/pi-coding-agent/thinking/levels";
+} from "@linxiraos/zeta/config/model-resolver";
+import { Settings } from "@linxiraos/zeta/config/settings";
+import { getBundledAgent } from "@linxiraos/zeta/task/agents";
+import { buildOutputValidator } from "@linxiraos/zeta/tools/output-schema-validator";
+import { AUTO_THINKING } from "@linxiraos/zeta/thinking/levels";
 
 describe("bundled agent parsing", () => {
 	it("defaults the task agent to the auto thinking selector", () => {

@@ -13,23 +13,20 @@
  */
 import { afterEach, describe, expect, it, vi } from "bun:test";
 import type { AuthStorage, FetchImpl } from "@linxiraos/pi-ai";
-import { ModelRegistry } from "@linxiraos/pi-coding-agent/config/model-registry";
-import { resetSettingsForTest, Settings } from "@linxiraos/pi-coding-agent/config/settings";
-import { ToolAbortError } from "@linxiraos/pi-coding-agent/tools/tool-errors";
-import { runSearchQuery } from "@linxiraos/pi-coding-agent/web/search";
-import * as provider from "@linxiraos/pi-coding-agent/web/search/provider";
-import { searchAnthropic } from "@linxiraos/pi-coding-agent/web/search/providers/anthropic";
-import type { SearchParams } from "@linxiraos/pi-coding-agent/web/search/providers/base";
-import { searchBrave } from "@linxiraos/pi-coding-agent/web/search/providers/brave";
-import { withHardTimeout } from "@linxiraos/pi-coding-agent/web/search/providers/utils";
-import { SearchProviderError } from "@linxiraos/pi-coding-agent/web/search/types";
-import { type SearchProviderId, type SearchResponse } from "@linxiraos/pi-coding-agent/web/search/types";
+import { ModelRegistry } from "@linxiraos/zeta/config/model-registry";
+import { resetSettingsForTest, Settings } from "@linxiraos/zeta/config/settings";
+import { ToolAbortError } from "@linxiraos/zeta/tools/tool-errors";
+import { runSearchQuery } from "@linxiraos/zeta/web/search";
+import * as provider from "@linxiraos/zeta/web/search/provider";
+import { searchAnthropic } from "@linxiraos/zeta/web/search/providers/anthropic";
+import type { SearchParams } from "@linxiraos/zeta/web/search/providers/base";
+import { searchBrave } from "@linxiraos/zeta/web/search/providers/brave";
+import { withHardTimeout } from "@linxiraos/zeta/web/search/providers/utils";
+import { SearchProviderError } from "@linxiraos/zeta/web/search/types";
+import { type SearchProviderId, type SearchResponse } from "@linxiraos/zeta/web/search/types";
 import { createInMemoryAuthStorage } from "../../helpers/agent-session-setup";
 
-import {
-	cfgProvidersWebSearchTimeoutSeconds,
-	cfgRetryFallbackChains,
-} from "@linxiraos/pi-coding-agent/session/settings";
+import { cfgProvidersWebSearchTimeoutSeconds, cfgRetryFallbackChains } from "@linxiraos/zeta/session/settings";
 
 const openAuthStorages: AuthStorage[] = [];
 

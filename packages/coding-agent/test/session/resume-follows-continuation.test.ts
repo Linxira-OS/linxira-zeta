@@ -1,17 +1,17 @@
 import { afterEach, beforeEach, describe, expect, it } from "bun:test";
 import * as fs from "node:fs/promises";
 import * as path from "node:path";
-import type { Args } from "@linxiraos/pi-coding-agent/cli/args";
-import type { Settings } from "@linxiraos/pi-coding-agent/config/settings";
-import { EVAL_STATE_CONTEXT_TYPE } from "@linxiraos/pi-coding-agent/eval/state";
-import { createSessionManager } from "@linxiraos/pi-coding-agent/main";
-import { openRpcSession, type RpcOpenSessionSession } from "@linxiraos/pi-coding-agent/modes/rpc/rpc-mode";
-import { SESSION_EXIT_CUSTOM_TYPE } from "@linxiraos/pi-coding-agent/session/exit-diagnostics";
-import { findSessionContinuation, type SessionContinuation } from "@linxiraos/pi-coding-agent/session/session-listing";
-import { readSessionHeaderId } from "@linxiraos/pi-coding-agent/session/session-loader";
-import { SessionManager, type SessionPersistenceNotice } from "@linxiraos/pi-coding-agent/session/session-manager";
-import { writeTerminalBreadcrumb } from "@linxiraos/pi-coding-agent/session/session-paths";
-import { FileSessionStorage } from "@linxiraos/pi-coding-agent/session/session-storage";
+import type { Args } from "@linxiraos/zeta/cli/args";
+import type { Settings } from "@linxiraos/zeta/config/settings";
+import { EVAL_STATE_CONTEXT_TYPE } from "@linxiraos/zeta/eval/state";
+import { createSessionManager } from "@linxiraos/zeta/main";
+import { openRpcSession, type RpcOpenSessionSession } from "@linxiraos/zeta/modes/rpc/rpc-mode";
+import { SESSION_EXIT_CUSTOM_TYPE } from "@linxiraos/zeta/session/exit-diagnostics";
+import { findSessionContinuation, type SessionContinuation } from "@linxiraos/zeta/session/session-listing";
+import { readSessionHeaderId } from "@linxiraos/zeta/session/session-loader";
+import { SessionManager, type SessionPersistenceNotice } from "@linxiraos/zeta/session/session-manager";
+import { writeTerminalBreadcrumb } from "@linxiraos/zeta/session/session-paths";
+import { FileSessionStorage } from "@linxiraos/zeta/session/session-storage";
 import { __resetDirsFromEnvForTests, getTerminalSessionsDir, setAgentDir, TempDir } from "@linxiraos/pi-utils";
 
 const SESSION_MANAGER_MODULE = path.join(import.meta.dir, "../../src/session/session-manager.ts");

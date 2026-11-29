@@ -8,14 +8,14 @@ import {
 	loadSystemPromptFiles,
 	type BuildSystemPromptOptions,
 	type BuildSystemPromptResult,
-} from "@linxiraos/pi-coding-agent/system-prompt";
+} from "@linxiraos/zeta/system-prompt";
 import eagerTasksTemplate from "./fixtures/system-prompt-template/eager-tasks.md" with { type: "text" };
 import literalDataTemplate from "./fixtures/system-prompt-template/literal-data.md" with { type: "text" };
 import liveDataTemplate from "./fixtures/system-prompt-template/live-data.md" with { type: "text" };
-import { Settings } from "@linxiraos/pi-coding-agent/config/settings";
-import { AgentStorage } from "@linxiraos/pi-coding-agent/session/agent-storage";
-import { cfgSystemPromptTemplates } from "@linxiraos/pi-coding-agent/session/settings";
-import { compileModelPatterns } from "@linxiraos/pi-coding-agent/utils/model-patterns";
+import { Settings } from "@linxiraos/zeta/config/settings";
+import { AgentStorage } from "@linxiraos/zeta/session/agent-storage";
+import { cfgSystemPromptTemplates } from "@linxiraos/zeta/session/settings";
+import { compileModelPatterns } from "@linxiraos/zeta/utils/model-patterns";
 import { YAML } from "bun";
 import { beginSettingsTest, restoreEnvValue, restoreSettingsTestState } from "./helpers/settings-test-state";
 

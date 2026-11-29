@@ -8,7 +8,7 @@ import { memoryStatsUnavailableMessage, resolveMemoryBackend } from "../memory-b
 import { continuesConversation } from "../modes/utils/conversation-position";
 import type { FreshSessionResult } from "../session/agent-session";
 import { COMPACT_MODES, findCompactMode, type ParsedCompactArgs, parseCompactArgs } from "../session/compact-modes";
-import { isInterruptReason } from "../session/messages";
+import { isInterruptReason } from "../session/transcript/messages";
 import { resolveResumableSession, resolveResumeTarget } from "../session/session-listing";
 import { toggleSessionPin, unpinSession } from "../session/session-pins";
 import {

@@ -1,7 +1,7 @@
 import type { AssistantMessage, completeSimple } from "@linxiraos/pi-ai";
-import type { ModelRegistry } from "@linxiraos/pi-coding-agent/config/model-registry";
-import type { Settings } from "@linxiraos/pi-coding-agent/config/settings";
-import { ImageDescriptions } from "@linxiraos/pi-coding-agent/utils/image-vision-fallback";
+import type { ModelRegistry } from "@linxiraos/zeta/config/model-registry";
+import type { Settings } from "@linxiraos/zeta/config/settings";
+import { ImageDescriptions } from "@linxiraos/zeta/utils/image-vision-fallback";
 
 /**
  * The image descriptions the SDK installs, for tests that build `Agent` and `AgentSession` directly: pass

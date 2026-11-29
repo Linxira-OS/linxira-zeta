@@ -2,20 +2,20 @@ import { describe, expect, it } from "bun:test";
 import { ThinkingLevel } from "@linxiraos/pi-agent-core/thinking";
 import { Effort } from "@linxiraos/pi-catalog/effort";
 import type { Model } from "@linxiraos/pi-catalog/types";
-import type { AgentSession } from "@linxiraos/pi-coding-agent/session/agent-session";
-import { ModelControls, type ModelControlsHost } from "@linxiraos/pi-coding-agent/session/model-controls";
-import type { InteractiveModeContext } from "@linxiraos/pi-coding-agent/modes/types";
+import type { AgentSession } from "@linxiraos/zeta/session/agent-session";
+import { ModelControls, type ModelControlsHost } from "@linxiraos/zeta/session/model-controls";
+import type { InteractiveModeContext } from "@linxiraos/zeta/modes/types";
 import {
 	BUILTIN_SLASH_COMMANDS,
 	buildTuiBuiltinSlashCommands,
 	executeBuiltinSlashCommand,
 	lookupBuiltinSlashCommand,
 	type SlashCommandRuntime,
-} from "@linxiraos/pi-coding-agent/slash-commands/builtin-registry";
-import type { TuiSlashCommandRuntime } from "@linxiraos/pi-coding-agent/slash-commands/types";
-import { CombinedAutocompleteProvider } from "@linxiraos/pi-coding-agent/autocomplete/autocomplete";
-import { AUTO_THINKING } from "@linxiraos/pi-coding-agent/thinking/levels";
-import { type ConfiguredThinkingLevel } from "@linxiraos/pi-coding-agent/utils/render-utils";
+} from "@linxiraos/zeta/slash-commands/builtin-registry";
+import type { TuiSlashCommandRuntime } from "@linxiraos/zeta/slash-commands/types";
+import { CombinedAutocompleteProvider } from "@linxiraos/zeta/autocomplete/autocomplete";
+import { AUTO_THINKING } from "@linxiraos/zeta/thinking/levels";
+import { type ConfiguredThinkingLevel } from "@linxiraos/zeta/utils/render-utils";
 
 const command = lookupBuiltinSlashCommand("effort");
 

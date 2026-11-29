@@ -11,18 +11,18 @@ import * as fs from "node:fs";
 import * as fsp from "node:fs/promises";
 import * as os from "node:os";
 import * as path from "node:path";
-import { type Args, parseArgs } from "@linxiraos/pi-coding-agent/cli/args";
-import * as modelResolverModule from "@linxiraos/pi-coding-agent/config/model-resolver";
-import { Settings } from "@linxiraos/pi-coding-agent/config/settings";
-import * as pluginHelpers from "@linxiraos/pi-coding-agent/discovery/helpers";
-import { clearOmpExtensionCliRoots } from "@linxiraos/pi-coding-agent/discovery/omp-extension-roots";
-import { createSessionManager, runRootCommand } from "@linxiraos/pi-coding-agent/main";
-import { AuthStorage } from "@linxiraos/pi-coding-agent/session/auth-storage";
-import type { SessionHeader } from "@linxiraos/pi-coding-agent/session/session-entries";
-import type { SessionInfo } from "@linxiraos/pi-coding-agent/session/session-listing";
-import * as sessionListingModule from "@linxiraos/pi-coding-agent/session/session-listing";
-import { loadEntriesFromFile } from "@linxiraos/pi-coding-agent/session/session-loader";
-import { SessionManager } from "@linxiraos/pi-coding-agent/session/session-manager";
+import { type Args, parseArgs } from "@linxiraos/zeta/cli/args";
+import * as modelResolverModule from "@linxiraos/zeta/config/model-resolver";
+import { Settings } from "@linxiraos/zeta/config/settings";
+import * as pluginHelpers from "@linxiraos/zeta/discovery/helpers";
+import { clearOmpExtensionCliRoots } from "@linxiraos/zeta/discovery/omp-extension-roots";
+import { createSessionManager, runRootCommand } from "@linxiraos/zeta/main";
+import { AuthStorage } from "@linxiraos/zeta/session/auth-storage";
+import type { SessionHeader } from "@linxiraos/zeta/session/session-entries";
+import type { SessionInfo } from "@linxiraos/zeta/session/session-listing";
+import * as sessionListingModule from "@linxiraos/zeta/session/session-listing";
+import { loadEntriesFromFile } from "@linxiraos/zeta/session/session-loader";
+import { SessionManager } from "@linxiraos/zeta/session/session-manager";
 import {
 	__resetDirsFromEnvForTests,
 	getProjectDir,

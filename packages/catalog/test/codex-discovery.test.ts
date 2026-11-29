@@ -12,7 +12,7 @@ import { resolveProviderModels } from "@linxiraos/pi-catalog/model-manager";
 import { getSupportedEfforts } from "@linxiraos/pi-catalog/model-thinking";
 import { openaiCodexModelManagerOptions } from "@linxiraos/pi-catalog/provider-models/special";
 import { type Model, modelKind, type ModelSpec } from "@linxiraos/pi-catalog/types";
-import { resolveProviderModelReference } from "@linxiraos/pi-coding-agent/config/model-resolver";
+import { resolveProviderModelReference } from "@linxiraos/zeta/config/model-resolver";
 
 describe("Codex model discovery", () => {
 	it("normalizes optional maximum context windows separately from the default window", async () => {

@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it } from "bun:test";
-import { Settings } from "@linxiraos/pi-coding-agent/config/settings";
-import { loadHindsightConfig } from "@linxiraos/pi-coding-agent/hindsight/config";
+import { Settings } from "@linxiraos/zeta/config/settings";
+import { loadHindsightConfig } from "@linxiraos/zeta/hindsight/config";
 
 const TOUCHED = [
 	"HINDSIGHT_AUTO_RECALL",

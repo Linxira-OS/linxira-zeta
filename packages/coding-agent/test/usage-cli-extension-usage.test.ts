@@ -6,9 +6,9 @@ import { Database } from "bun:sqlite";
 import * as path from "node:path";
 import { afterEach, beforeEach, expect, test, vi } from "bun:test";
 import { AuthStorage, SqliteAuthCredentialStore, type UsageReport } from "@linxiraos/pi-ai";
-import { runUsageCommand } from "@linxiraos/pi-coding-agent/cli/usage-cli";
-import { Settings } from "@linxiraos/pi-coding-agent/config/settings";
-import * as sdkModule from "@linxiraos/pi-coding-agent/sdk";
+import { runUsageCommand } from "@linxiraos/zeta/cli/usage-cli";
+import { Settings } from "@linxiraos/zeta/config/settings";
+import * as sdkModule from "@linxiraos/zeta/sdk";
 import * as utils from "@linxiraos/pi-utils";
 import { getProjectAgentDir, TempDir } from "@linxiraos/pi-utils";
 

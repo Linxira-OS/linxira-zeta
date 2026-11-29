@@ -1,11 +1,11 @@
 import { afterAll, describe, expect, it, vi } from "bun:test";
-import type { InteractiveModeContext } from "@linxiraos/pi-coding-agent/modes/types";
+import type { InteractiveModeContext } from "@linxiraos/zeta/modes/types";
 import {
 	BUILTIN_SLASH_COMMANDS,
 	executeBuiltinSlashCommand,
 	type BuiltinSlashCommandRuntime,
-} from "@linxiraos/pi-coding-agent/slash-commands/builtin-registry";
-import { CombinedAutocompleteProvider } from "@linxiraos/pi-coding-agent/autocomplete/autocomplete";
+} from "@linxiraos/zeta/slash-commands/builtin-registry";
+import { CombinedAutocompleteProvider } from "@linxiraos/zeta/autocomplete/autocomplete";
 import { createRoot } from "@linxiraos/pi-tui";
 import { Composer } from "../../src/ui/composer";
 import { key, sendKey } from "../ui/composer/harness";

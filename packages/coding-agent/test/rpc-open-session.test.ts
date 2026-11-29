@@ -3,8 +3,8 @@ import * as fs from "node:fs/promises";
 import * as os from "node:os";
 import * as path from "node:path";
 import type { AgentMessage } from "@linxiraos/pi-agent-core";
-import { openRpcSession, type RpcOpenSessionSession } from "@linxiraos/pi-coding-agent/modes/rpc/rpc-mode";
-import { SessionManager } from "@linxiraos/pi-coding-agent/session/session-manager";
+import { openRpcSession, type RpcOpenSessionSession } from "@linxiraos/zeta/modes/rpc/rpc-mode";
+import { SessionManager } from "@linxiraos/zeta/session/session-manager";
 import { getConfigRootDir, setAgentDir } from "@linxiraos/pi-utils";
 import { makeAssistantMessage } from "./session-manager/helpers";
 

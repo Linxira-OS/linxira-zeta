@@ -9,8 +9,8 @@ import {
 	reportProgramResume,
 	resendProgramResume,
 	resetProgramResumeForTests,
-} from "@linxiraos/pi-coding-agent/utils/program-resume";
-import { getProgramResumeToken, OSC_7577_TOKEN_ENV } from "@linxiraos/pi-coding-agent/utils/program-resume-token";
+} from "@linxiraos/zeta/utils/program-resume";
+import { getProgramResumeToken, OSC_7577_TOKEN_ENV } from "@linxiraos/zeta/utils/program-resume-token";
 import { setTerminalHeadless } from "@linxiraos/pi-utils";
 
 const SPEC_TOKEN = "dummy-token-replace-me";

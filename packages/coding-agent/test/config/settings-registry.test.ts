@@ -1,29 +1,24 @@
 import { describe, expect, it, vi } from "bun:test";
 import * as fs from "node:fs";
 import * as path from "node:path";
-import { orderedSettings } from "@linxiraos/pi-coding-agent/config/all-settings";
-import { all, bindEffects, combine, effect, lookup } from "@linxiraos/pi-coding-agent/config/registry";
-import { resetSettingsForTest, Settings } from "@linxiraos/pi-coding-agent/config/settings";
+import { orderedSettings } from "@linxiraos/zeta/config/all-settings";
+import { all, bindEffects, combine, effect, lookup } from "@linxiraos/zeta/config/registry";
+import { resetSettingsForTest, Settings } from "@linxiraos/zeta/config/settings";
 import { logger, TempDir } from "@linxiraos/pi-utils";
 import { YAML } from "bun";
 
-import {
-	cfgProvidersMaxInFlightRequests,
-	cfgTemperature,
-	cfgTopK,
-	cfgTopP,
-} from "@linxiraos/pi-coding-agent/session/settings";
-import { cfgSteeringMode } from "@linxiraos/pi-coding-agent/modes/settings";
-import { cfgEditFuzzyMatch, cfgEditModelVariants } from "@linxiraos/pi-coding-agent/edit/settings";
-import { cfgTaskMaxConcurrency } from "@linxiraos/pi-coding-agent/task/settings";
-import { cfgEvalPy } from "@linxiraos/pi-coding-agent/eval/settings";
-import { cfgModelRoles } from "@linxiraos/pi-coding-agent/config/model-settings";
-import { cfgSearxngBasicPassword, cfgSearxngEndpoint } from "@linxiraos/pi-coding-agent/web/settings";
+import { cfgProvidersMaxInFlightRequests, cfgTemperature, cfgTopK, cfgTopP } from "@linxiraos/zeta/session/settings";
+import { cfgSteeringMode } from "@linxiraos/zeta/modes/settings";
+import { cfgEditFuzzyMatch, cfgEditModelVariants } from "@linxiraos/zeta/edit/settings";
+import { cfgTaskMaxConcurrency } from "@linxiraos/zeta/task/settings";
+import { cfgEvalPy } from "@linxiraos/zeta/eval/settings";
+import { cfgModelRoles } from "@linxiraos/zeta/config/model-settings";
+import { cfgSearxngBasicPassword, cfgSearxngEndpoint } from "@linxiraos/zeta/web/settings";
 import {
 	cfgBashInterceptorPatterns,
 	cfgBashPatterns,
 	DEFAULT_BASH_INTERCEPTOR_RULES,
-} from "@linxiraos/pi-coding-agent/exec/settings";
+} from "@linxiraos/zeta/exec/settings";
 
 const tick = () => Promise.resolve();
 

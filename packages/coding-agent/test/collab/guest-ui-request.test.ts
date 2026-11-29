@@ -13,26 +13,26 @@
  */
 import { afterEach, beforeEach, describe, expect, it, spyOn } from "bun:test";
 import * as fsp from "node:fs/promises";
-import { generateRoomKey, importRoomKey } from "@linxiraos/pi-coding-agent/collab/crypto";
-import { CollabGuestLink } from "@linxiraos/pi-coding-agent/collab/guest";
+import { generateRoomKey, importRoomKey } from "@linxiraos/zeta/collab/crypto";
+import { CollabGuestLink } from "@linxiraos/zeta/collab/guest";
 import { MAX_AUTO_REJOINS } from "@linxiraos/pi-wire";
-import { CollabHost } from "@linxiraos/pi-coding-agent/collab/host";
+import { CollabHost } from "@linxiraos/zeta/collab/host";
 import {
 	COLLAB_PROTO,
 	type CollabFrame,
 	type CollabSessionState,
 	formatCollabLink,
 	parseCollabLink,
-} from "@linxiraos/pi-coding-agent/collab/protocol";
-import { CollabSocket } from "@linxiraos/pi-coding-agent/collab/relay-client";
-import { Settings } from "@linxiraos/pi-coding-agent/config/settings";
+} from "@linxiraos/zeta/collab/protocol";
+import { CollabSocket } from "@linxiraos/zeta/collab/relay-client";
+import { Settings } from "@linxiraos/zeta/config/settings";
 import type {
 	ExtensionAskDialogQuestion,
 	ExtensionUIDialogOptions,
 	ExtensionUISelectItem,
-} from "@linxiraos/pi-coding-agent/extensibility/extensions/types";
-import { ExtensionUiController } from "@linxiraos/pi-coding-agent/modes/controllers/extension-ui-controller";
-import type { InteractiveModeContext, InteractiveSelectorDialogOptions } from "@linxiraos/pi-coding-agent/modes/types";
+} from "@linxiraos/zeta/extensibility/extensions/types";
+import { ExtensionUiController } from "@linxiraos/zeta/modes/controllers/extension-ui-controller";
+import type { InteractiveModeContext, InteractiveSelectorDialogOptions } from "@linxiraos/zeta/modes/types";
 import { createInteractiveModeContext } from "../helpers/interactive-mode-context";
 import { installInMemoryRelay, uninstallInMemoryRelay } from "./helpers/in-memory-relay";
 import { instrumentRelay, waitFor } from "./helpers/throttled-host";

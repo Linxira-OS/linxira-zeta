@@ -42,12 +42,12 @@ export type RelayWaitOutcome =
 
 /** The OMP version a parsed `/json/version` body (ready or waiting) reports; empty when it reports none. */
 export function relayVersionOf(parsed: object): string {
-	return "ompRelayVersion" in parsed && typeof parsed.zetaRelayVersion === "string" ? parsed.zetaRelayVersion : "";
+	return "zetaRelayVersion" in parsed && typeof parsed.zetaRelayVersion === "string" ? parsed.zetaRelayVersion : "";
 }
 
 /** CDP clients a parsed `/json/version` body (ready or waiting) reports; null for a relay too old to report them. */
 export function relayCdpClientsOf(parsed: object): number | null {
-	return "ompRelayCdpClients" in parsed && typeof parsed.zetaRelayCdpClients === "number"
+	return "zetaRelayCdpClients" in parsed && typeof parsed.zetaRelayCdpClients === "number"
 		? parsed.zetaRelayCdpClients
 		: null;
 }
@@ -63,7 +63,7 @@ function parseVersionBody(body: string): object | null {
 }
 
 function reportedRelayInstance(info: object | null): string | undefined {
-	if (info && relayVersionOf(info) && "ompRelayInstance" in info && typeof info.zetaRelayInstance === "string") {
+	if (info && relayVersionOf(info) && "zetaRelayInstance" in info && typeof info.zetaRelayInstance === "string") {
 		return info.zetaRelayInstance;
 	}
 }
@@ -136,7 +136,7 @@ async function relayInstanceAt(cdpUrl: string, signal?: AbortSignal): Promise<st
 	const response = await probeCdpResponse(`${cdpUrl}/json/version`, { timeoutMs: PROBE_TIMEOUT_MS, signal });
 	if (response === null) return null;
 	const parsed = parseVersionBody(response.body);
-	return parsed !== null && "ompRelayInstance" in parsed && typeof parsed.zetaRelayInstance === "string"
+	return parsed !== null && "zetaRelayInstance" in parsed && typeof parsed.zetaRelayInstance === "string"
 		? parsed.zetaRelayInstance
 		: "";
 }
@@ -144,13 +144,13 @@ async function relayInstanceAt(cdpUrl: string, signal?: AbortSignal): Promise<st
 function readyOutcome(parsed: object | null, windowsRelay: boolean): RelayWaitOutcome {
 	if (
 		parsed === null ||
-		!("ompRelayDiscardedTabsProtocol" in parsed) ||
+		!("zetaRelayDiscardedTabsProtocol" in parsed) ||
 		parsed.zetaRelayDiscardedTabsProtocol !== String(DISCARDED_TABS_PROTOCOL_VERSION)
 	) {
 		return "outdated-relay";
 	}
 	if (
-		!("ompExtensionDiscardedTabsProtocol" in parsed) ||
+		!("zetaExtensionDiscardedTabsProtocol" in parsed) ||
 		parsed.zetaExtensionDiscardedTabsProtocol !== String(DISCARDED_TABS_PROTOCOL_VERSION)
 	) {
 		// A local relay from another OMP version is the likelier culprit than the extension.
@@ -244,7 +244,7 @@ export async function relayExtensionNotice(cdpUrl: string, signal?: AbortSignal)
 	let installedBy: unknown;
 	try {
 		const parsed: unknown = JSON.parse(response.body);
-		if (typeof parsed !== "object" || parsed === null || !("ompExtensionVersion" in parsed)) return null;
+		if (typeof parsed !== "object" || parsed === null || !("zetaExtensionVersion" in parsed)) return null;
 		installedBy = parsed.zetaExtensionVersion;
 	} catch {
 		return null;

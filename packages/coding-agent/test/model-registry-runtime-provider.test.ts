@@ -13,11 +13,11 @@ import {
 } from "@linxiraos/pi-ai";
 import { getOAuthProviders, unregisterOAuthProviders } from "@linxiraos/pi-ai/oauth";
 import type { OAuthCredentials } from "@linxiraos/pi-ai/oauth/types";
-import { ModelRegistry, type ProviderConfigInput } from "@linxiraos/pi-coding-agent/config/model-registry";
-import { resolveCliModel } from "@linxiraos/pi-coding-agent/config/model-resolver";
-import { Settings } from "@linxiraos/pi-coding-agent/config/settings";
-import { AuthStorage } from "@linxiraos/pi-coding-agent/session/auth-storage";
-import { cfgExtendedContext } from "@linxiraos/pi-coding-agent/session/context-settings";
+import { ModelRegistry, type ProviderConfigInput } from "@linxiraos/zeta/config/model-registry";
+import { resolveCliModel } from "@linxiraos/zeta/config/model-resolver";
+import { Settings } from "@linxiraos/zeta/config/settings";
+import { AuthStorage } from "@linxiraos/zeta/session/auth-storage";
+import { cfgExtendedContext } from "@linxiraos/zeta/session/context-settings";
 import { logger, removeSyncWithRetries, Snowflake } from "@linxiraos/pi-utils";
 
 describe("ModelRegistry runtime provider registration", () => {

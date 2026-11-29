@@ -2,17 +2,14 @@ import { afterEach, beforeEach, describe, expect, spyOn, test } from "bun:test";
 import * as fs from "node:fs/promises";
 import * as os from "node:os";
 import * as path from "node:path";
-import { disableProvider, enableProvider } from "@linxiraos/pi-coding-agent/capability";
-import { clearCache as clearFsCache } from "@linxiraos/pi-coding-agent/capability/fs";
-import { clearAgentPluginRootCache } from "@linxiraos/pi-coding-agent/discovery/agent-plugin-format";
-import { clearClaudePluginRootsCache, injectPluginDirRoots } from "@linxiraos/pi-coding-agent/discovery/helpers";
-import {
-	clearOmpExtensionCliRoots,
-	injectOmpExtensionCliRoots,
-} from "@linxiraos/pi-coding-agent/discovery/omp-extension-roots";
-import * as agentParser from "@linxiraos/pi-coding-agent/task/agents";
-import { discoverAgents } from "@linxiraos/pi-coding-agent/task/discovery";
-import { createAgentFileCache } from "@linxiraos/pi-coding-agent/task/discovery-cache";
+import { disableProvider, enableProvider } from "@linxiraos/zeta/capability";
+import { clearCache as clearFsCache } from "@linxiraos/zeta/capability/fs";
+import { clearAgentPluginRootCache } from "@linxiraos/zeta/discovery/agent-plugin-format";
+import { clearClaudePluginRootsCache, injectPluginDirRoots } from "@linxiraos/zeta/discovery/helpers";
+import { clearOmpExtensionCliRoots, injectOmpExtensionCliRoots } from "@linxiraos/zeta/discovery/omp-extension-roots";
+import * as agentParser from "@linxiraos/zeta/task/agents";
+import { discoverAgents } from "@linxiraos/zeta/task/discovery";
+import { createAgentFileCache } from "@linxiraos/zeta/task/discovery-cache";
 import { removeWithRetries } from "@linxiraos/pi-utils";
 
 const OMP_AGENT_MD = [

@@ -1,9 +1,9 @@
 import { afterEach, expect, it, vi } from "bun:test";
-import { Settings } from "@linxiraos/pi-coding-agent/config/settings";
-import { TaskTool } from "@linxiraos/pi-coding-agent/task";
-import * as discoveryModule from "@linxiraos/pi-coding-agent/task/discovery";
-import type { ToolSession } from "@linxiraos/pi-coding-agent/tools";
-import { cfgAsyncEnabled } from "@linxiraos/pi-coding-agent/tools/settings";
+import { Settings } from "@linxiraos/zeta/config/settings";
+import { TaskTool } from "@linxiraos/zeta/task";
+import * as discoveryModule from "@linxiraos/zeta/task/discovery";
+import type { ToolSession } from "@linxiraos/zeta/tools";
+import { cfgAsyncEnabled } from "@linxiraos/zeta/tools/settings";
 
 afterEach(() => vi.restoreAllMocks());
 

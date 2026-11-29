@@ -1,9 +1,5 @@
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "bun:test";
-import {
-	getKeybindings,
-	KeybindingsManager,
-	setKeybindings,
-} from "@linxiraos/pi-coding-agent/config/keybindings/keybindings";
+import { getKeybindings, KeybindingsManager, setKeybindings } from "@linxiraos/zeta/config/keybindings/keybindings";
 import { loadThemeSync } from "@linxiraos/pi-tui/theme/loader";
 import { Settings } from "../../../src/config/settings";
 import { SessionInfo } from "../../../src/ui/overlays/panels/session-info";

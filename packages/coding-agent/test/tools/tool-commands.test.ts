@@ -7,13 +7,13 @@ import { afterAll, beforeAll, describe, expect, it } from "bun:test";
 import * as path from "node:path";
 import { type } from "@linxiraos/zeta-schema";
 import type { AgentTool, AgentToolContext } from "@linxiraos/pi-agent-core";
-import { ModelRegistry } from "@linxiraos/pi-coding-agent/config/model-registry";
-import { Settings } from "@linxiraos/pi-coding-agent/config/settings";
-import { withEvalBridgeToolCall } from "@linxiraos/pi-coding-agent/eval/tool-bridge-policy";
-import { AuthStorage } from "@linxiraos/pi-coding-agent/session/auth-storage";
-import { SessionManager } from "@linxiraos/pi-coding-agent/session/session-manager";
-import type { Tool } from "@linxiraos/pi-coding-agent/tools";
-import { ToolAbortError } from "@linxiraos/pi-coding-agent/tools/tool-errors";
+import { ModelRegistry } from "@linxiraos/zeta/config/model-registry";
+import { Settings } from "@linxiraos/zeta/config/settings";
+import { withEvalBridgeToolCall } from "@linxiraos/zeta/eval/tool-bridge-policy";
+import { AuthStorage } from "@linxiraos/zeta/session/auth-storage";
+import { SessionManager } from "@linxiraos/zeta/session/session-manager";
+import type { Tool } from "@linxiraos/zeta/tools";
+import { ToolAbortError } from "@linxiraos/zeta/tools/tool-errors";
 import {
 	dispatchToolCommand,
 	isMountableAsToolCommand,
@@ -32,7 +32,7 @@ import {
 	toolCommandDispatches,
 	toolCommandEntries,
 	toolCommandHelp,
-} from "@linxiraos/pi-coding-agent/tools/tool-commands";
+} from "@linxiraos/zeta/tools/tool-commands";
 import { TempDir } from "@linxiraos/pi-utils";
 
 const querySchema = type({ q: "string" });

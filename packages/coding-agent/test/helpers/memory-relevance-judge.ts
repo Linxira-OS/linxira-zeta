@@ -7,7 +7,7 @@ import {
 	type Questions,
 	tokenUsage,
 } from "@linxiraos/pi-ai";
-import type { ChainJudge, JudgeKind } from "@linxiraos/pi-coding-agent/judgment";
+import type { ChainJudge, JudgeKind } from "@linxiraos/zeta/judgment";
 
 /** Present `judge` as the judge-role chain's only candidate, of `kind`. */
 export function judgeChain(judge: Judge, kind: JudgeKind = "native"): Pick<ChainJudge, "withCandidate"> {

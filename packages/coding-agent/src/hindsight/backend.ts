@@ -239,7 +239,10 @@ async function awaitPrimaryStateRebuild(session: AgentSession): Promise<void> {
  * bank scope derives from the cwd itself: a move between projects with
  * identical settings changes no setting, yet must still re-route the bank.
  */
-export async function rebindMemoryBackendForCwd(session: AgentSession): Promise<void> {
+export async function rebindMemoryBackendForCwd(
+	session: AgentSession,
+	_memoryBefore?: unknown,
+): Promise<string | undefined> {
 	if (!session.memoryEnabled) return;
 	await session.settleMemoryBackend();
 	// Other backends have no Hindsight rebuild path. Reapply them on an
@@ -465,4 +468,9 @@ function flattenMessagesForRecall(messages: AgentMessage[]): HindsightMessage[] 
 		}
 	}
 	return out;
+}
+
+/** Snapshot the memory backend before a cwd move. */
+export async function memoryBeforeCwdMove(_session: unknown): Promise<unknown> {
+	return undefined;
 }

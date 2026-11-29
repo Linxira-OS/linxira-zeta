@@ -1,8 +1,8 @@
 import { describe, expect, it } from "bun:test";
 import * as fs from "node:fs";
 import * as path from "node:path";
-import { SessionManager } from "@linxiraos/pi-coding-agent/session/session-manager";
-import { FileSessionStorage } from "@linxiraos/pi-coding-agent/session/session-storage";
+import { SessionManager } from "@linxiraos/zeta/session/session-manager";
+import { FileSessionStorage } from "@linxiraos/zeta/session/session-storage";
 import { TempDir } from "@linxiraos/pi-utils";
 
 function userTurn(content: string) {

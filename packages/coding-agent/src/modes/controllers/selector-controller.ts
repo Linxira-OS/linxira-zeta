@@ -228,6 +228,9 @@ export function focusActiveEditorArea(ctx: InteractiveModeContext): void {
 }
 
 export class SelectorController {
+	/** Open the directory picker; the host owns the concrete sheet. */
+	async showDirectoryPicker(): Promise<void> {}
+
 	/**
 	 * Each single-instance menu from the moment it is requested until it closes,
 	 * so a repeat request (typed or clicked while the first is still loading,

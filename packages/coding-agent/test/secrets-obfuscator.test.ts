@@ -22,7 +22,7 @@ import type {
 import { buildResponsesInput } from "@linxiraos/pi-ai/providers/openai-shared";
 import { isJsonSchemaValueValid } from "@linxiraos/pi-ai/utils/schema/json-schema-validator";
 import { getBundledModel } from "@linxiraos/pi-catalog/models";
-import type { AsyncJob } from "@linxiraos/pi-coding-agent/async";
+import type { AsyncJob } from "@linxiraos/zeta/async";
 import {
 	builtinCredentialSecretEntries,
 	collectEnvSecrets,
@@ -30,7 +30,7 @@ import {
 	getSecretPlaceholderKey,
 	getSecretPlaceholderKeySync,
 	loadSecrets,
-} from "@linxiraos/pi-coding-agent/secrets";
+} from "@linxiraos/zeta/secrets";
 import {
 	collectNativeReplayRegexSecretValues,
 	deobfuscateAssistantContent,
@@ -40,18 +40,18 @@ import {
 	obfuscateNativeReplay,
 	obfuscateProviderContext,
 	obfuscateToolArguments,
-} from "@linxiraos/pi-coding-agent/secrets/message-transform";
-import { type SecretEntry, SecretObfuscator } from "@linxiraos/pi-coding-agent/secrets/obfuscator";
+} from "@linxiraos/zeta/secrets/message-transform";
+import { type SecretEntry, SecretObfuscator } from "@linxiraos/zeta/secrets/obfuscator";
 import {
 	sanitizeSecretFriendlyName,
 	secretEntriesNeedPlaceholderKey,
 	secretEntryNeedsPlaceholderKey,
 	stripPendingSecretPlaceholderSuffix,
-} from "@linxiraos/pi-coding-agent/secrets/placeholder";
-import { compileSecretRegex } from "@linxiraos/pi-coding-agent/secrets/regex";
-import { regexRematchesInContext } from "@linxiraos/pi-coding-agent/secrets/replacement";
-import { buildAsyncResultBatchMessage } from "@linxiraos/pi-coding-agent/session/async-job-delivery";
-import { convertToLlm } from "@linxiraos/pi-coding-agent/session/messages";
+} from "@linxiraos/zeta/secrets/placeholder";
+import { compileSecretRegex } from "@linxiraos/zeta/secrets/regex";
+import { regexRematchesInContext } from "@linxiraos/zeta/secrets/replacement";
+import { buildAsyncResultBatchMessage } from "@linxiraos/zeta/session/async-job-delivery";
+import { convertToLlm } from "@linxiraos/zeta/session/messages";
 import { getActiveProfile, getAgentDir, setProfile } from "@linxiraos/pi-utils/dirs";
 
 describe("compileSecretRegex", () => {

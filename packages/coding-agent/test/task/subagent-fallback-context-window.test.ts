@@ -9,12 +9,12 @@
 import { afterEach, describe, expect, it, vi } from "bun:test";
 import type { AssistantMessage, Model } from "@linxiraos/pi-ai";
 import { buildModel } from "@linxiraos/pi-catalog/build";
-import { Settings } from "@linxiraos/pi-coding-agent/config/settings";
-import * as sdkModule from "@linxiraos/pi-coding-agent/sdk";
-import type { AgentSession } from "@linxiraos/pi-coding-agent/session/agent-session";
-import { TurnRecovery, type TurnRecoveryHost } from "@linxiraos/pi-coding-agent/session/turn-recovery";
-import { runSubprocess } from "@linxiraos/pi-coding-agent/task/executor";
-import type { AgentProgress } from "@linxiraos/pi-coding-agent/task/task-details";
+import { Settings } from "@linxiraos/zeta/config/settings";
+import * as sdkModule from "@linxiraos/zeta/sdk";
+import type { AgentSession } from "@linxiraos/zeta/session/agent-session";
+import { TurnRecovery, type TurnRecoveryHost } from "@linxiraos/zeta/session/turn-recovery";
+import { runSubprocess } from "@linxiraos/zeta/task/executor";
+import type { AgentProgress } from "@linxiraos/zeta/task/task-details";
 import { createSessionDefaults } from "../helpers/session-defaults";
 
 function model(provider: string, id: string, contextWindow: number): Model {

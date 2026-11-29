@@ -1,6 +1,6 @@
 import { describe, expect, it } from "bun:test";
 import * as path from "node:path";
-import { FileSessionStorage, isSessionLeaseHeld } from "@linxiraos/pi-coding-agent/session/session-storage";
+import { FileSessionStorage, isSessionLeaseHeld } from "@linxiraos/zeta/session/session-storage";
 import { TempDir } from "@linxiraos/pi-utils";
 
 const SESSION_STORAGE_MODULE = path.join(import.meta.dir, "../../src/session/session-storage.ts");

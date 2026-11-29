@@ -1,10 +1,10 @@
 import { describe, expect, it, vi } from "bun:test";
 import type { Agent, AgentEvent, AgentMessage } from "@linxiraos/pi-agent-core";
 import type { AssistantMessage } from "@linxiraos/pi-ai";
-import { buildRuleFromMarkdown, createSourceMeta } from "@linxiraos/pi-coding-agent/discovery/helpers";
-import { TtsrManager, type TtsrMatchContext } from "@linxiraos/pi-coding-agent/export/ttsr";
-import type { SessionManager } from "@linxiraos/pi-coding-agent/session/session-manager";
-import { TtsrCoordinator, type TtsrCoordinatorHost } from "@linxiraos/pi-coding-agent/session/ttsr-coordinator";
+import { buildRuleFromMarkdown, createSourceMeta } from "@linxiraos/zeta/discovery/helpers";
+import { TtsrManager, type TtsrMatchContext } from "@linxiraos/zeta/export/ttsr";
+import type { SessionManager } from "@linxiraos/zeta/session/session-manager";
+import { TtsrCoordinator, type TtsrCoordinatorHost } from "@linxiraos/zeta/session/ttsr-coordinator";
 
 const TEXT: TtsrMatchContext = { source: "text" };
 

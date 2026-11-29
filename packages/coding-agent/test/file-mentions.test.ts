@@ -4,7 +4,7 @@ import * as os from "node:os";
 import * as path from "node:path";
 import { EditStore } from "@linxiraos/pi-natives";
 import { encodeArchive } from "@linxiraos/pi-utils/ar";
-import { extractFileMentions, generateFileMentionMessages } from "@linxiraos/pi-coding-agent/utils/file-mentions";
+import { extractFileMentions, generateFileMentionMessages } from "@linxiraos/zeta/utils/file-mentions";
 import { __resetDirsFromEnvForTests, removeWithRetries, setAgentDir } from "@linxiraos/pi-utils";
 import { restoreEnvValue } from "./helpers/settings-test-state";
 

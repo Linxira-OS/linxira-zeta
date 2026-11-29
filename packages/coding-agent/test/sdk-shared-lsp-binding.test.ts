@@ -1,16 +1,16 @@
 import { afterEach, describe, expect, it, vi } from "bun:test";
 import type { Api, ModelSpec } from "@linxiraos/pi-ai";
 import { buildModel } from "@linxiraos/pi-catalog/build";
-import { resetCapabilityForTests } from "@linxiraos/pi-coding-agent/capability";
-import { ModelRegistry } from "@linxiraos/pi-coding-agent/config/model-registry";
-import { Settings } from "@linxiraos/pi-coding-agent/config/settings";
-import * as lspClient from "@linxiraos/pi-coding-agent/lsp/client";
-import { cfgLspShared } from "@linxiraos/pi-coding-agent/lsp/settings";
-import { type CreateAgentSessionOptions, createAgentSession } from "@linxiraos/pi-coding-agent/sdk";
-import type { AgentSession } from "@linxiraos/pi-coding-agent/session/agent-session";
-import { AuthStorage } from "@linxiraos/pi-coding-agent/session/auth-storage";
-import { SessionManager } from "@linxiraos/pi-coding-agent/session/session-manager";
-import { createSubagentSettings } from "@linxiraos/pi-coding-agent/task/executor";
+import { resetCapabilityForTests } from "@linxiraos/zeta/capability";
+import { ModelRegistry } from "@linxiraos/zeta/config/model-registry";
+import { Settings } from "@linxiraos/zeta/config/settings";
+import * as lspClient from "@linxiraos/zeta/lsp/client";
+import { cfgLspShared } from "@linxiraos/zeta/lsp/settings";
+import { type CreateAgentSessionOptions, createAgentSession } from "@linxiraos/zeta/sdk";
+import type { AgentSession } from "@linxiraos/zeta/session/agent-session";
+import { AuthStorage } from "@linxiraos/zeta/session/auth-storage";
+import { SessionManager } from "@linxiraos/zeta/session/session-manager";
+import { createSubagentSettings } from "@linxiraos/zeta/task/executor";
 import { TempDir } from "@linxiraos/pi-utils";
 
 const modelSpec: ModelSpec<Api> = {

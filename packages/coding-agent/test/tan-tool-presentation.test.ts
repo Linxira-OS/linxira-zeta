@@ -2,11 +2,11 @@ import { describe, expect, it } from "bun:test";
 import { type } from "@linxiraos/zeta-schema";
 import { createMockModel } from "@linxiraos/pi-ai/providers/mock";
 import { getBundledModel } from "@linxiraos/pi-catalog/models";
-import { ModelRegistry } from "@linxiraos/pi-coding-agent/config/model-registry";
-import { Settings } from "@linxiraos/pi-coding-agent/config/settings";
-import { type CustomTool, createAgentSession } from "@linxiraos/pi-coding-agent/sdk";
-import { SessionManager } from "@linxiraos/pi-coding-agent/session/session-manager";
-import { createSubagentSettings } from "@linxiraos/pi-coding-agent/task/executor";
+import { ModelRegistry } from "@linxiraos/zeta/config/model-registry";
+import { Settings } from "@linxiraos/zeta/config/settings";
+import { type CustomTool, createAgentSession } from "@linxiraos/zeta/sdk";
+import { SessionManager } from "@linxiraos/zeta/session/session-manager";
+import { createSubagentSettings } from "@linxiraos/zeta/task/executor";
 import { TempDir } from "@linxiraos/pi-utils";
 import { createInMemoryAuthStorage } from "./helpers/agent-session-setup";
 

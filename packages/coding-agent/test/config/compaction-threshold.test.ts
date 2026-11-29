@@ -9,18 +9,18 @@ import {
 	matchModelCompactionThreshold,
 	parseCompactionPointInput,
 	validateAgentCompactionThresholdOverrides,
-} from "@linxiraos/pi-coding-agent/config/compaction-threshold";
-import { Settings } from "@linxiraos/pi-coding-agent/config/settings";
-import { cfgCompactionModelThresholds } from "@linxiraos/pi-coding-agent/session/context-settings";
+} from "@linxiraos/zeta/config/compaction-threshold";
+import { Settings } from "@linxiraos/zeta/config/settings";
+import { cfgCompactionModelThresholds } from "@linxiraos/zeta/session/context-settings";
 import {
 	describeModelCompactionPoint,
 	planModelCompactionPoint,
 	previewModelCompactionPoint,
 	resolveModelCompactionSettings,
 	setModelCompactionPoint,
-} from "@linxiraos/pi-coding-agent/session/model-compaction-threshold";
-import { compactionThresholdSettings, createSubagentSettings } from "@linxiraos/pi-coding-agent/task/executor";
-import { cfgTaskAgentCompactionThresholdOverrides } from "@linxiraos/pi-coding-agent/task/settings";
+} from "@linxiraos/zeta/session/model-compaction-threshold";
+import { compactionThresholdSettings, createSubagentSettings } from "@linxiraos/zeta/task/executor";
+import { cfgTaskAgentCompactionThresholdOverrides } from "@linxiraos/zeta/task/settings";
 
 async function withConfigDirs(run: (dirs: { root: string; agentDir: string; cwd: string }) => Promise<void>) {
 	const root = await fs.mkdtemp(path.join(os.tmpdir(), "omp-compaction-threshold-"));

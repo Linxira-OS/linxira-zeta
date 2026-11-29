@@ -1,6 +1,6 @@
 import { describe, expect, it } from "bun:test";
 import type { Judge, JudgmentRequest } from "@linxiraos/pi-ai";
-import { classifyTitleDrift } from "@linxiraos/pi-coding-agent/session/title-drift-classifier";
+import { classifyTitleDrift } from "@linxiraos/zeta/session/title-drift-classifier";
 
 /** A judge answering `fits` with `noul`, recording each request's state. */
 function fitsJudge(noul: number, states: unknown[] = []): Judge {

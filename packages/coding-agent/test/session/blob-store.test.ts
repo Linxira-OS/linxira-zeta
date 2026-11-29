@@ -1,13 +1,8 @@
 import { describe, expect, it, vi } from "bun:test";
 import * as fs from "node:fs";
 import * as path from "node:path";
-import {
-	BlobStore,
-	externalizeImageData,
-	parseBlobRef,
-	resolveImageData,
-} from "@linxiraos/pi-coding-agent/session/blob-store";
-import { blobExtensionForImageMimeType } from "@linxiraos/pi-coding-agent/utils/image-format";
+import { BlobStore, externalizeImageData, parseBlobRef, resolveImageData } from "@linxiraos/zeta/session/blob-store";
+import { blobExtensionForImageMimeType } from "@linxiraos/zeta/utils/image-format";
 import { TempDir } from "@linxiraos/pi-utils";
 
 describe("BlobStore image display paths", () => {

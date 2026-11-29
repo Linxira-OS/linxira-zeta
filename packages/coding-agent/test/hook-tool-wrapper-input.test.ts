@@ -6,11 +6,11 @@ import { afterAll, beforeAll, describe, expect, it } from "bun:test";
 import * as path from "node:path";
 import { Type } from "@linxiraos/zeta-schema/typebox";
 import type { AgentTool, AgentToolContext } from "@linxiraos/pi-agent-core";
-import { ModelRegistry } from "@linxiraos/pi-coding-agent/config/model-registry";
-import { HookRunner, type LoadedHook } from "@linxiraos/pi-coding-agent/extensibility/hooks";
-import { HookToolWrapper } from "@linxiraos/pi-coding-agent/extensibility/hooks/tool-wrapper";
-import { AuthStorage } from "@linxiraos/pi-coding-agent/session/auth-storage";
-import { SessionManager } from "@linxiraos/pi-coding-agent/session/session-manager";
+import { ModelRegistry } from "@linxiraos/zeta/config/model-registry";
+import { HookRunner, type LoadedHook } from "@linxiraos/zeta/extensibility/hooks";
+import { HookToolWrapper } from "@linxiraos/zeta/extensibility/hooks/tool-wrapper";
+import { AuthStorage } from "@linxiraos/zeta/session/auth-storage";
+import { SessionManager } from "@linxiraos/zeta/session/session-manager";
 import { TempDir } from "@linxiraos/pi-utils";
 
 describe("HookToolWrapper tool_call contract", () => {

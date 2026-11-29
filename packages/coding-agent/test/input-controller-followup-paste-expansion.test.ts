@@ -6,8 +6,8 @@
  * (issue #3737).
  */
 import { afterEach, describe, expect, it, vi } from "bun:test";
-import { InputController } from "@linxiraos/pi-coding-agent/modes/controllers/input-controller";
-import type { InteractiveModeContext } from "@linxiraos/pi-coding-agent/modes/types";
+import { InputController } from "@linxiraos/zeta/modes/controllers/input-controller";
+import type { InteractiveModeContext } from "@linxiraos/zeta/modes/types";
 import { chipLabel } from "../src/ui/composer/attachments";
 import { Composer } from "../src/ui/composer/composer";
 

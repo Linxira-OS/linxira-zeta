@@ -1,12 +1,12 @@
 import { afterEach, beforeEach, describe, expect, it, mock, spyOn } from "bun:test";
 import { TempDir } from "@linxiraos/pi-utils";
 import { VERSION } from "@linxiraos/pi-utils/dirs";
-import { relayExtensionFiles } from "@linxiraos/pi-coding-agent/tools/browser/relay/extension-files";
-import { installRelayExtension } from "@linxiraos/pi-coding-agent/tools/browser/relay/installs";
-import { serveRelayLink } from "@linxiraos/pi-coding-agent/tools/browser/relay/native-relay";
-import { findFreeCdpPort } from "@linxiraos/pi-coding-agent/tools/browser/attach";
-import { relayExtensionNotice } from "@linxiraos/pi-coding-agent/tools/browser/relay/probe";
-import { type RelayServer, startRelayServer } from "@linxiraos/pi-coding-agent/tools/browser/relay/server";
+import { relayExtensionFiles } from "@linxiraos/zeta/tools/browser/relay/extension-files";
+import { installRelayExtension } from "@linxiraos/zeta/tools/browser/relay/installs";
+import { serveRelayLink } from "@linxiraos/zeta/tools/browser/relay/native-relay";
+import { findFreeCdpPort } from "@linxiraos/zeta/tools/browser/attach";
+import { relayExtensionNotice } from "@linxiraos/zeta/tools/browser/relay/probe";
+import { type RelayServer, startRelayServer } from "@linxiraos/zeta/tools/browser/relay/server";
 import type { FromNativeHost, ToNativeHost } from "../../../browser-relay/extension/messages";
 
 /**

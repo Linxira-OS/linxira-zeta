@@ -14,14 +14,14 @@
  */
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "bun:test";
 import type { AgentMessage } from "@linxiraos/pi-agent-core";
-import { resetSettingsForTest, Settings, settings } from "@linxiraos/pi-coding-agent/config/settings";
-import { EventController } from "@linxiraos/pi-coding-agent/modes/controllers/event-controller";
-import { cfgDisplayShowTokenUsage } from "@linxiraos/pi-coding-agent/modes/settings";
-import type { InteractiveModeContext, PendingTool } from "@linxiraos/pi-coding-agent/modes/types";
-import { displaceableBy } from "@linxiraos/pi-coding-agent/modes/utils/displaceable";
-import { UiHelpers } from "@linxiraos/pi-coding-agent/modes/utils/ui-helpers";
-import type { AgentSessionEvent } from "@linxiraos/pi-coding-agent/session/agent-session";
-import type { SessionContext } from "@linxiraos/pi-coding-agent/session/session-context";
+import { resetSettingsForTest, Settings, settings } from "@linxiraos/zeta/config/settings";
+import { EventController } from "@linxiraos/zeta/modes/controllers/event-controller";
+import { cfgDisplayShowTokenUsage } from "@linxiraos/zeta/modes/settings";
+import type { InteractiveModeContext, PendingTool } from "@linxiraos/zeta/modes/types";
+import { displaceableBy } from "@linxiraos/zeta/modes/utils/displaceable";
+import { UiHelpers } from "@linxiraos/zeta/modes/utils/ui-helpers";
+import type { AgentSessionEvent } from "@linxiraos/zeta/session/agent-session";
+import type { SessionContext } from "@linxiraos/zeta/session/session-context";
 import { isSettled } from "@linxiraos/pi-tui";
 import { createTestTerminal, type TestTerminal } from "@linxiraos/pi-tui/testing/terminal";
 import { stripEscapes } from "@linxiraos/pi-tui/text/ansi";

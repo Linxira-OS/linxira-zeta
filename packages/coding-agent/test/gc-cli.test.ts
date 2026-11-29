@@ -4,20 +4,20 @@ import * as fs from "node:fs/promises";
 import * as os from "node:os";
 import * as path from "node:path";
 import { gunzipSync, gzipSync } from "node:zlib";
-import { withStatsSyncLock } from "@linxiraos/zeta-stats/aggregator";
+import { withStatsSyncLock } from "@linxiraos/pi-stats/aggregator";
 import {
 	GC_AUTO_COMPRESS_INTERVAL_MS,
 	GC_AUTO_COMPRESS_LOG,
 	scheduleGcAutoCompress,
-} from "@linxiraos/pi-coding-agent/cli/gc-auto-compress";
-import { type GcResult, runGcCommand } from "@linxiraos/pi-coding-agent/cli/gc-cli";
-import * as gcCompress from "@linxiraos/pi-coding-agent/cli/gc-compress";
-import { Settings } from "@linxiraos/pi-coding-agent/config/settings";
-import { AgentStorage } from "@linxiraos/pi-coding-agent/session/agent-storage";
-import { BlobStore, blobStagingPath } from "@linxiraos/pi-coding-agent/session/blob-store";
-import { SessionManager } from "@linxiraos/pi-coding-agent/session/session-manager";
-import * as sessionContext from "@linxiraos/pi-coding-agent/session/session-context";
-import { FileSessionStorage, sessionStagingPath } from "@linxiraos/pi-coding-agent/session/session-storage";
+} from "@linxiraos/zeta/cli/gc-auto-compress";
+import { type GcResult, runGcCommand } from "@linxiraos/zeta/cli/gc-cli";
+import * as gcCompress from "@linxiraos/zeta/cli/gc-compress";
+import { Settings } from "@linxiraos/zeta/config/settings";
+import { AgentStorage } from "@linxiraos/zeta/session/agent-storage";
+import { BlobStore, blobStagingPath } from "@linxiraos/zeta/session/blob-store";
+import { SessionManager } from "@linxiraos/zeta/session/session-manager";
+import * as sessionContext from "@linxiraos/zeta/session/session-context";
+import { FileSessionStorage, sessionStagingPath } from "@linxiraos/zeta/session/session-storage";
 import {
 	getAgentDir,
 	getBlobsDir,

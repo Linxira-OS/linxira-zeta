@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
-import { RpcSessionSettleWatcher } from "@linxiraos/pi-coding-agent/modes/rpc/rpc-session-settle";
-import type { AgentSessionEvent } from "@linxiraos/pi-coding-agent/session/agent-session";
+import { RpcSessionSettleWatcher } from "@linxiraos/zeta/modes/rpc/rpc-session-settle";
+import type { AgentSessionEvent } from "@linxiraos/zeta/session/agent-session";
 
 const agentStart: AgentSessionEvent = { type: "agent_start" };
 const yieldedPause: AgentSessionEvent = { type: "agent_pause", messages: [], yielded: true, awaiting: true };

@@ -3,8 +3,8 @@ import { expect, test } from "bun:test";
 import * as fs from "node:fs/promises";
 import * as path from "node:path";
 import { SqliteAuthCredentialStore } from "@linxiraos/pi-ai";
-import { AgentStorage } from "@linxiraos/pi-coding-agent/session/agent-storage";
-import { HistoryStorage } from "@linxiraos/pi-coding-agent/session/history-storage";
+import { AgentStorage } from "@linxiraos/zeta/session/agent-storage";
+import { HistoryStorage } from "@linxiraos/zeta/session/history-storage";
 import { TempDir } from "@linxiraos/pi-utils";
 
 async function corruptDatabase(dbPath: string): Promise<Uint8Array<ArrayBuffer>> {

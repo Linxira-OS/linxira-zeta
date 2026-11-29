@@ -1,9 +1,9 @@
 import * as fs from "node:fs/promises";
 import * as os from "node:os";
 import * as path from "node:path";
-import { findFreeCdpPort, waitForCdp } from "@linxiraos/pi-coding-agent/tools/browser/attach";
+import { findFreeCdpPort, waitForCdp } from "@linxiraos/zeta/tools/browser/attach";
 import { type ChildProcess, ptree } from "@linxiraos/pi-utils";
-import { ensureChromiumExecutable } from "@linxiraos/pi-coding-agent/tools/browser/launch";
+import { ensureChromiumExecutable } from "@linxiraos/zeta/tools/browser/launch";
 
 /**
  * Whether the Chromium puppeteer resolves can actually execute on this host.

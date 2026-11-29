@@ -3,10 +3,10 @@ import * as fs from "node:fs/promises";
 import * as os from "node:os";
 import * as path from "node:path";
 import { adaptSchemaForStrict, toolWireSchema } from "@linxiraos/pi-ai/utils/schema";
-import { Settings } from "@linxiraos/pi-coding-agent/config/settings";
-import { resolveLocalUrlToPath } from "@linxiraos/pi-coding-agent/internal-urls";
-import { ToolChoiceQueue } from "@linxiraos/pi-coding-agent/session/tool-choice-queue";
-import { createTools, type ToolSession } from "@linxiraos/pi-coding-agent/tools";
+import { Settings } from "@linxiraos/zeta/config/settings";
+import { resolveLocalUrlToPath } from "@linxiraos/zeta/internal-urls";
+import { ToolChoiceQueue } from "@linxiraos/zeta/session/tool-choice-queue";
+import { createTools, type ToolSession } from "@linxiraos/zeta/tools";
 import { removeWithRetries } from "@linxiraos/pi-utils";
 
 type InvokedToolResult = {

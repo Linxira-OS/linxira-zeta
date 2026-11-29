@@ -1,13 +1,13 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "bun:test";
 import * as os from "node:os";
 import { isRecord } from "@linxiraos/pi-utils";
-import { RunOutput } from "@linxiraos/pi-coding-agent/tools/browser/run-output";
-import { TernTab } from "@linxiraos/pi-coding-agent/tools/browser/tern/tern-tab";
+import { RunOutput } from "@linxiraos/zeta/tools/browser/run-output";
+import { TernTab } from "@linxiraos/zeta/tools/browser/tern/tern-tab";
 import {
 	TernSocketClient,
 	type TernTransport,
 	type TernTransportEvents,
-} from "@linxiraos/pi-coding-agent/tools/browser/tern/wire";
+} from "@linxiraos/zeta/tools/browser/tern/wire";
 import { type FakeAnswer, frame, jsonPayload } from "./tern-fake-daemon";
 
 const IMAGE = Buffer.from("captured pixels");

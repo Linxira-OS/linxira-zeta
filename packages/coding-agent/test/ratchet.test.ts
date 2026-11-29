@@ -3,15 +3,15 @@ import * as fs from "node:fs/promises";
 import * as os from "node:os";
 import * as path from "node:path";
 import type { AgentToolContext } from "@linxiraos/pi-agent-core";
-import { Settings } from "@linxiraos/pi-coding-agent/config/settings";
-import type { HostEvalPreludeDefinition } from "@linxiraos/pi-coding-agent/eval";
-import { type ApprovalOutcome, createRatchetPrelude } from "@linxiraos/pi-coding-agent/ratchet/prelude-definition";
-import type { ApprovalStatus, GateResult, RatchetState } from "@linxiraos/pi-coding-agent/ratchet/ratchet";
-import type { ToolSession } from "@linxiraos/pi-coding-agent/tools";
+import { Settings } from "@linxiraos/zeta/config/settings";
+import type { HostEvalPreludeDefinition } from "@linxiraos/zeta/eval";
+import { type ApprovalOutcome, createRatchetPrelude } from "@linxiraos/zeta/ratchet/prelude-definition";
+import type { ApprovalStatus, GateResult, RatchetState } from "@linxiraos/zeta/ratchet/ratchet";
+import type { ToolSession } from "@linxiraos/zeta/tools";
 import type {
 	ExtensionAskDialogQuestion,
 	ExtensionAskDialogResult,
-} from "@linxiraos/pi-coding-agent/modes/view-model/overlays/ask-dialog";
+} from "@linxiraos/zeta/modes/view-model/overlays/ask-dialog";
 
 const FLOW = "router";
 const CASES = Array.from({ length: 10 }, (_, index) => `case_${index}`);

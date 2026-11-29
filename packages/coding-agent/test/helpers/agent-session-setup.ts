@@ -1,10 +1,10 @@
 import { Database } from "bun:sqlite";
 import type { AgentTool } from "@linxiraos/pi-agent-core";
 import type { AssistantMessage } from "@linxiraos/pi-ai";
-import type { AgentSession } from "@linxiraos/pi-coding-agent/session/agent-session";
-import { AuthStorage, SqliteAuthCredentialStore } from "@linxiraos/pi-coding-agent/session/auth-storage";
-import type { AdvisorToolFactory } from "@linxiraos/pi-coding-agent/session/session-advisors";
-import { TodoTool } from "@linxiraos/pi-coding-agent/tools";
+import type { AgentSession } from "@linxiraos/zeta/session/agent-session";
+import { AuthStorage, SqliteAuthCredentialStore } from "@linxiraos/zeta/session/auth-storage";
+import type { AdvisorToolFactory } from "@linxiraos/zeta/session/session-advisors";
+import { TodoTool } from "@linxiraos/zeta/tools";
 
 /**
  * Shared factory for building a minimal mock `AssistantMessage`

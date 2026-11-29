@@ -1,5 +1,5 @@
 import { describe, expect, it } from "bun:test";
-import { toJsonRpcError } from "@linxiraos/pi-coding-agent/mcp/types";
+import { toJsonRpcError } from "@linxiraos/zeta/mcp/types";
 
 describe("toJsonRpcError", () => {
 	it("extracts code from Error with .code property", () => {

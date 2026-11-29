@@ -7,16 +7,16 @@ import type { AssistantMessage, Model } from "@linxiraos/pi-ai";
 import * as AIError from "@linxiraos/pi-ai/error";
 import { createMockModel } from "@linxiraos/pi-ai/providers/mock";
 import { getBundledModel } from "@linxiraos/pi-catalog/models";
-import { loadAdvisorTranscriptCosts } from "@linxiraos/pi-coding-agent/advisor/transcript-recorder";
-import { ModelRegistry } from "@linxiraos/pi-coding-agent/config/model-registry";
-import { Settings } from "@linxiraos/pi-coding-agent/config/settings";
-import type { ExtensionRunner } from "@linxiraos/pi-coding-agent/extensibility/extensions";
-import { createAgentSession } from "@linxiraos/pi-coding-agent/sdk";
-import { AgentSession } from "@linxiraos/pi-coding-agent/session/agent-session";
-import { AgentStorage } from "@linxiraos/pi-coding-agent/session/agent-storage";
-import type { AuthStorage } from "@linxiraos/pi-coding-agent/session/auth-storage";
-import { SessionManager } from "@linxiraos/pi-coding-agent/session/session-manager";
-import { executeAcpBuiltinSlashCommand } from "@linxiraos/pi-coding-agent/slash-commands/acp-builtins";
+import { loadAdvisorTranscriptCosts } from "@linxiraos/zeta/advisor/transcript-recorder";
+import { ModelRegistry } from "@linxiraos/zeta/config/model-registry";
+import { Settings } from "@linxiraos/zeta/config/settings";
+import type { ExtensionRunner } from "@linxiraos/zeta/extensibility/extensions";
+import { createAgentSession } from "@linxiraos/zeta/sdk";
+import { AgentSession } from "@linxiraos/zeta/session/agent-session";
+import { AgentStorage } from "@linxiraos/zeta/session/agent-storage";
+import type { AuthStorage } from "@linxiraos/zeta/session/auth-storage";
+import { SessionManager } from "@linxiraos/zeta/session/session-manager";
+import { executeAcpBuiltinSlashCommand } from "@linxiraos/zeta/slash-commands/acp-builtins";
 import { __resetDirsFromEnvForTests, getProjectAgentDir, setAgentDir, TempDir } from "@linxiraos/pi-utils";
 
 function restoreEnv(key: string, value: string | undefined): void {
@@ -29,8 +29,8 @@ function restoreEnv(key: string, value: string | undefined): void {
 import * as advisorModule from "../src/advisor";
 import { createInMemoryAuthStorage } from "./helpers/agent-session-setup";
 
-import { cfgAdvisorEnabled, cfgAdvisorMaxNotesPerUpdate } from "@linxiraos/pi-coding-agent/advisor/settings";
-import { cfgCompactionKeepRecentTokens } from "@linxiraos/pi-coding-agent/session/context-settings";
+import { cfgAdvisorEnabled, cfgAdvisorMaxNotesPerUpdate } from "@linxiraos/zeta/advisor/settings";
+import { cfgCompactionKeepRecentTokens } from "@linxiraos/zeta/session/context-settings";
 
 describe("AgentSession advisor toggle", () => {
 	let authStorage: AuthStorage;

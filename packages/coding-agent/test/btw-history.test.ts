@@ -3,7 +3,7 @@ import * as fs from "node:fs/promises";
 import * as os from "node:os";
 import * as path from "node:path";
 import { scheduler } from "node:timers/promises";
-import { type BtwHistoryRecord, BtwHistoryStore, getBtwCopyText } from "@linxiraos/pi-coding-agent/session/btw-history";
+import { type BtwHistoryRecord, BtwHistoryStore, getBtwCopyText } from "@linxiraos/zeta/session/btw-history";
 import { acquireFileLock, withFileLock } from "@linxiraos/pi-utils";
 
 describe("BtwHistoryStore", () => {

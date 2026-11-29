@@ -8,12 +8,12 @@ import { convertAnthropicMessages } from "@linxiraos/pi-ai/providers/anthropic";
 import { createMockModel, type MockModel, registerMockApi } from "@linxiraos/pi-ai/providers/mock";
 import { buildParams } from "@linxiraos/pi-ai/providers/openai-responses";
 import { getBundledModel } from "@linxiraos/pi-catalog/models";
-import { ModelRegistry } from "@linxiraos/pi-coding-agent/config/model-registry";
-import { Settings } from "@linxiraos/pi-coding-agent/config/settings";
-import { estimateToolSchemaTokens } from "@linxiraos/pi-coding-agent/session/context-usage";
-import { AgentSession } from "@linxiraos/pi-coding-agent/session/agent-session";
-import type { AuthStorage } from "@linxiraos/pi-coding-agent/session/auth-storage";
-import { SessionManager } from "@linxiraos/pi-coding-agent/session/session-manager";
+import { ModelRegistry } from "@linxiraos/zeta/config/model-registry";
+import { Settings } from "@linxiraos/zeta/config/settings";
+import { estimateToolSchemaTokens } from "@linxiraos/zeta/session/context-usage";
+import { AgentSession } from "@linxiraos/zeta/session/agent-session";
+import type { AuthStorage } from "@linxiraos/zeta/session/auth-storage";
+import { SessionManager } from "@linxiraos/zeta/session/session-manager";
 import { TempDir } from "@linxiraos/pi-utils";
 import { createInMemoryAuthStorage } from "./helpers/agent-session-setup";
 import { asGlobalFetch } from "./helpers/fetch-mock";
@@ -22,7 +22,7 @@ import {
 	cfgCompaction,
 	cfgCompactionKeepRecentTokens,
 	cfgCompactionThresholdTokens,
-} from "@linxiraos/pi-coding-agent/session/context-settings";
+} from "@linxiraos/zeta/session/context-settings";
 
 const CONTEXT_WINDOW = 372_000;
 const CACHE_READ_TOKENS = 371_200;

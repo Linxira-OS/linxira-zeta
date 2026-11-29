@@ -5,57 +5,57 @@ import type { Model } from "@linxiraos/pi-ai";
 import { createMockModel, type MockResponse, type MockResponseSource } from "@linxiraos/pi-ai/providers/mock";
 import { buildModel } from "@linxiraos/pi-catalog/build";
 import { Effort } from "@linxiraos/pi-catalog/effort";
-import type { ExtensionRunner } from "@linxiraos/pi-coding-agent/extensibility/extensions";
+import type { ExtensionRunner } from "@linxiraos/zeta/extensibility/extensions";
 import { resolveThresholdTokens, shouldCompact } from "@linxiraos/pi-agent-core/compaction";
 import * as fs from "node:fs";
 import * as path from "node:path";
-import type { EffectiveExtensionRoots } from "@linxiraos/pi-coding-agent/capability/types";
-import { ModelRegistry } from "@linxiraos/pi-coding-agent/config/model-registry";
-import { parseModelPattern } from "@linxiraos/pi-coding-agent/config/model-resolver";
-import { Settings } from "@linxiraos/pi-coding-agent/config/settings";
-import { cfgCompaction } from "@linxiraos/pi-coding-agent/session/context-settings";
-import type { PreparedExtension } from "@linxiraos/pi-coding-agent/extensibility/extensions/types";
-import { MCPManager } from "@linxiraos/pi-coding-agent/mcp/manager";
-import { RpcSubagentRegistry } from "@linxiraos/pi-coding-agent/modes/rpc/rpc-subagents";
-import type { RpcSubagentFrame } from "@linxiraos/pi-coding-agent/modes/rpc/rpc-types";
-import { AgentLifecycleManager } from "@linxiraos/pi-coding-agent/registry/agent-lifecycle";
-import type { AgentRef } from "@linxiraos/pi-coding-agent/registry/agent-registry";
-import { AgentRegistry } from "@linxiraos/pi-coding-agent/registry/agent-registry";
-import { registerPersistedSubagents } from "@linxiraos/pi-coding-agent/registry/persisted-agents";
-import type { CreateAgentSessionOptions, CreateAgentSessionResult } from "@linxiraos/pi-coding-agent/sdk";
-import * as sdkModule from "@linxiraos/pi-coding-agent/sdk";
-import { AgentSession, type AgentSessionEvent } from "@linxiraos/pi-coding-agent/session/agent-session";
-import { AuthStorage } from "@linxiraos/pi-coding-agent/session/auth-storage";
-import type { CustomMessage } from "@linxiraos/pi-coding-agent/session/messages";
-import { convertToLlm } from "@linxiraos/pi-coding-agent/session/messages";
-import { SessionManager } from "@linxiraos/pi-coding-agent/session/session-manager";
-import { ModelMentionRegistry } from "@linxiraos/pi-coding-agent/session/model-mentions";
+import type { EffectiveExtensionRoots } from "@linxiraos/zeta/capability/types";
+import { ModelRegistry } from "@linxiraos/zeta/config/model-registry";
+import { parseModelPattern } from "@linxiraos/zeta/config/model-resolver";
+import { Settings } from "@linxiraos/zeta/config/settings";
+import { cfgCompaction } from "@linxiraos/zeta/session/context-settings";
+import type { PreparedExtension } from "@linxiraos/zeta/extensibility/extensions/types";
+import { MCPManager } from "@linxiraos/zeta/mcp/manager";
+import { RpcSubagentRegistry } from "@linxiraos/zeta/modes/rpc/rpc-subagents";
+import type { RpcSubagentFrame } from "@linxiraos/zeta/modes/rpc/rpc-types";
+import { AgentLifecycleManager } from "@linxiraos/zeta/registry/agent-lifecycle";
+import type { AgentRef } from "@linxiraos/zeta/registry/agent-registry";
+import { AgentRegistry } from "@linxiraos/zeta/registry/agent-registry";
+import { registerPersistedSubagents } from "@linxiraos/zeta/registry/persisted-agents";
+import type { CreateAgentSessionOptions, CreateAgentSessionResult } from "@linxiraos/zeta/sdk";
+import * as sdkModule from "@linxiraos/zeta/sdk";
+import { AgentSession, type AgentSessionEvent } from "@linxiraos/zeta/session/agent-session";
+import { AuthStorage } from "@linxiraos/zeta/session/auth-storage";
+import type { CustomMessage } from "@linxiraos/zeta/session/messages";
+import { convertToLlm } from "@linxiraos/zeta/session/messages";
+import { SessionManager } from "@linxiraos/zeta/session/session-manager";
+import { ModelMentionRegistry } from "@linxiraos/zeta/session/model-mentions";
 import {
 	findRetryFallbackCandidates,
 	getRetryFallbackChains,
 	type RetryFallbackResolutionContext,
 	type RetryFallbackRole,
 	resolveRetryFallbackChainKey,
-} from "@linxiraos/pi-coding-agent/session/retry-fallback-chains";
+} from "@linxiraos/zeta/session/retry-fallback-chains";
 import { getBundledModel } from "@linxiraos/pi-catalog/models";
-import { FileSessionStorage } from "@linxiraos/pi-coding-agent/session/session-storage";
-import * as executorModule from "@linxiraos/pi-coding-agent/task/executor";
-import { createPersistedSubagentReviverFactory } from "@linxiraos/pi-coding-agent/task/persisted-revive";
-import { PerCallModelError, PerCallModelUnavailableError } from "@linxiraos/pi-coding-agent/task/model-approval";
-import { cfgTaskMaxEffort } from "@linxiraos/pi-coding-agent/task/settings";
-import * as discoveryModule from "@linxiraos/pi-coding-agent/task/discovery";
-import type { AgentDefinition } from "@linxiraos/pi-coding-agent/task/types";
-import { buildWakeRelayBody } from "@linxiraos/pi-coding-agent/task/executor";
-import type { SingleResult } from "@linxiraos/pi-coding-agent/task/task-details";
-import type { ConfiguredThinkingLevel } from "@linxiraos/pi-coding-agent/utils/render-utils";
-import { EventBus } from "@linxiraos/pi-coding-agent/utils/event-bus";
-import { IrcBus } from "@linxiraos/pi-coding-agent/irc/bus";
-import { type IrcMessage } from "@linxiraos/pi-coding-agent/irc/irc-types";
+import { FileSessionStorage } from "@linxiraos/zeta/session/session-storage";
+import * as executorModule from "@linxiraos/zeta/task/executor";
+import { createPersistedSubagentReviverFactory } from "@linxiraos/zeta/task/persisted-revive";
+import { PerCallModelError, PerCallModelUnavailableError } from "@linxiraos/zeta/task/model-approval";
+import { cfgTaskMaxEffort } from "@linxiraos/zeta/task/settings";
+import * as discoveryModule from "@linxiraos/zeta/task/discovery";
+import type { AgentDefinition } from "@linxiraos/zeta/task/types";
+import { buildWakeRelayBody } from "@linxiraos/zeta/task/executor";
+import type { SingleResult } from "@linxiraos/zeta/task/task-details";
+import type { ConfiguredThinkingLevel } from "@linxiraos/zeta/utils/render-utils";
+import { EventBus } from "@linxiraos/zeta/utils/event-bus";
+import { IrcBus } from "@linxiraos/zeta/irc/bus";
+import { type IrcMessage } from "@linxiraos/zeta/irc/irc-types";
 import { TempDir } from "@linxiraos/pi-utils";
 import { localSession } from "../helpers/local-session";
 import { createSessionDefaults } from "../helpers/session-defaults";
 
-import { cfgAdvisorEnabled } from "@linxiraos/pi-coding-agent/advisor/settings";
+import { cfgAdvisorEnabled } from "@linxiraos/zeta/advisor/settings";
 
 const tempDirs: TempDir[] = [];
 

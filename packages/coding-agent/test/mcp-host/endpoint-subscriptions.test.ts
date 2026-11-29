@@ -1,8 +1,8 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "bun:test";
-import { MCP_RESTART_METHOD, mcpIdentity } from "@linxiraos/pi-coding-agent/mcp/host/contract";
-import type { McpEndpoint } from "@linxiraos/pi-coding-agent/mcp/host/endpoint";
-import { cacheParamsKey, McpStore } from "@linxiraos/pi-coding-agent/mcp/host/store";
-import { MCP_SUBSCRIPTION_ACKNOWLEDGED, MCPMeta } from "@linxiraos/pi-coding-agent/mcp/protocol";
+import { MCP_RESTART_METHOD, mcpIdentity } from "@linxiraos/zeta/mcp/host/contract";
+import type { McpEndpoint } from "@linxiraos/zeta/mcp/host/endpoint";
+import { cacheParamsKey, McpStore } from "@linxiraos/zeta/mcp/host/store";
+import { MCP_SUBSCRIPTION_ACKNOWLEDGED, MCPMeta } from "@linxiraos/zeta/mcp/protocol";
 import { attachLink, ScriptedUpstreams, scriptedEndpoint, settle, stdioSpec, until } from "./scripted";
 
 const ALL_LISTS = { toolsListChanged: true, promptsListChanged: true, resourcesListChanged: true };

@@ -1,19 +1,19 @@
 import { afterEach, describe, expect, it, vi } from "bun:test";
 import * as path from "node:path";
 import type { AgentToolResult } from "@linxiraos/pi-agent-core";
-import { Settings } from "@linxiraos/pi-coding-agent/config/settings";
-import { EditTool } from "@linxiraos/pi-coding-agent/edit";
+import { Settings } from "@linxiraos/zeta/config/settings";
+import { EditTool } from "@linxiraos/zeta/edit";
 import {
 	InternalUrlRouter,
 	posixCksum,
 	RemoteEditConflictError,
 	RemoteEditMissingError,
-} from "@linxiraos/pi-coding-agent/internal-urls";
-import type { InternalResource, InternalUrl, ProtocolHandler } from "@linxiraos/pi-coding-agent/internal-urls/types";
-import { StreamingEditGuard, type StreamGuardsHost } from "@linxiraos/pi-coding-agent/session/stream-guards";
-import type { ToolSession } from "@linxiraos/pi-coding-agent/tools";
-import { ReadTool } from "@linxiraos/pi-coding-agent/tools/read";
-import type { EditMode } from "@linxiraos/pi-coding-agent/edit";
+} from "@linxiraos/zeta/internal-urls";
+import type { InternalResource, InternalUrl, ProtocolHandler } from "@linxiraos/zeta/internal-urls/types";
+import { StreamingEditGuard, type StreamGuardsHost } from "@linxiraos/zeta/session/stream-guards";
+import type { ToolSession } from "@linxiraos/zeta/tools";
+import { ReadTool } from "@linxiraos/zeta/tools/read";
+import type { EditMode } from "@linxiraos/zeta/edit";
 import { TempDir } from "@linxiraos/pi-utils";
 
 const text = (result: AgentToolResult<unknown>): string =>

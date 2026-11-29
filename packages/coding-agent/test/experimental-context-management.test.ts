@@ -5,28 +5,24 @@ import type { AssistantMessage, UserMessage } from "@linxiraos/pi-ai";
 import { createMockModel } from "@linxiraos/pi-ai/providers/mock";
 import { AssistantMessageEventStream } from "@linxiraos/pi-ai/utils/event-stream";
 import { getBundledModel } from "@linxiraos/pi-catalog/models";
-import { ModelRegistry } from "@linxiraos/pi-coding-agent/config/model-registry";
-import { Settings } from "@linxiraos/pi-coding-agent/config/settings";
-import { AgentSession, type AgentSessionEvent } from "@linxiraos/pi-coding-agent/session/agent-session";
-import { CONTEXT_NOTES_ENTRY_TYPE, getContextNotes } from "@linxiraos/pi-coding-agent/session/context-notes";
-import {
-	createCustomMessage,
-	convertToLlm,
-	SKILL_PROMPT_MESSAGE_TYPE,
-} from "@linxiraos/pi-coding-agent/session/messages";
-import type { CompactionEntry } from "@linxiraos/pi-coding-agent/session/session-entries";
-import { ExtensionRuntime, loadExtensionFromFactory } from "@linxiraos/pi-coding-agent/extensibility/extensions/loader";
-import { ExtensionRunner } from "@linxiraos/pi-coding-agent/extensibility/extensions/runner";
-import { EventBus } from "@linxiraos/pi-coding-agent/utils/event-bus";
-import { SessionManager } from "@linxiraos/pi-coding-agent/session/session-manager";
+import { ModelRegistry } from "@linxiraos/zeta/config/model-registry";
+import { Settings } from "@linxiraos/zeta/config/settings";
+import { AgentSession, type AgentSessionEvent } from "@linxiraos/zeta/session/agent-session";
+import { CONTEXT_NOTES_ENTRY_TYPE, getContextNotes } from "@linxiraos/zeta/session/context-notes";
+import { createCustomMessage, convertToLlm, SKILL_PROMPT_MESSAGE_TYPE } from "@linxiraos/zeta/session/messages";
+import type { CompactionEntry } from "@linxiraos/zeta/session/session-entries";
+import { ExtensionRuntime, loadExtensionFromFactory } from "@linxiraos/zeta/extensibility/extensions/loader";
+import { ExtensionRunner } from "@linxiraos/zeta/extensibility/extensions/runner";
+import { EventBus } from "@linxiraos/zeta/utils/event-bus";
+import { SessionManager } from "@linxiraos/zeta/session/session-manager";
 import { TempDir } from "@linxiraos/pi-utils";
-import { computeNonMessageTokens } from "@linxiraos/pi-coding-agent/session/context-usage";
-import { mnemopiBackend } from "@linxiraos/pi-coding-agent/mnemopi/backend";
-import type { Tool, ToolSession } from "@linxiraos/pi-coding-agent/tools";
-import { ContextNotesTool, NewContextTool } from "@linxiraos/pi-coding-agent/tools/context-notes";
-import { BUILTIN_TOOL_NAMES } from "@linxiraos/pi-coding-agent/tools/builtin-names";
-import { GrepTool } from "@linxiraos/pi-coding-agent/tools/grep";
-import { ReadTool } from "@linxiraos/pi-coding-agent/tools/read";
+import { computeNonMessageTokens } from "@linxiraos/zeta/session/context-usage";
+import { mnemopiBackend } from "@linxiraos/zeta/mnemopi/backend";
+import type { Tool, ToolSession } from "@linxiraos/zeta/tools";
+import { ContextNotesTool, NewContextTool } from "@linxiraos/zeta/tools/context-notes";
+import { BUILTIN_TOOL_NAMES } from "@linxiraos/zeta/tools/builtin-names";
+import { GrepTool } from "@linxiraos/zeta/tools/grep";
+import { ReadTool } from "@linxiraos/zeta/tools/read";
 import { createInMemoryAuthStorage } from "./helpers/agent-session-setup";
 
 const authStorage = createInMemoryAuthStorage();

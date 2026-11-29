@@ -1,8 +1,8 @@
 import { describe, expect, test } from "bun:test";
 import type { Model } from "@linxiraos/pi-ai";
 import { buildModel } from "@linxiraos/pi-catalog/build";
-import { getRoleInfo } from "@linxiraos/pi-coding-agent/config/model-roles";
-import { Settings } from "@linxiraos/pi-coding-agent/config/settings";
+import { getRoleInfo } from "@linxiraos/zeta/config/model-roles";
+import { Settings } from "@linxiraos/zeta/config/settings";
 
 function makeModel(id: string, metadata: Partial<Pick<Model, "api" | "kind" | "webSearch">> = {}): Model {
 	return buildModel({

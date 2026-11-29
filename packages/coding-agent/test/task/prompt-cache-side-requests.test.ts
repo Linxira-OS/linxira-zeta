@@ -4,13 +4,13 @@ import { createMockModel } from "@linxiraos/pi-ai/providers/mock";
 import { buildTransformedCodexRequestBody } from "@linxiraos/pi-ai/providers/openai-codex-responses";
 import { buildParams } from "@linxiraos/pi-ai/providers/openai-responses";
 import { getBundledModel } from "@linxiraos/pi-catalog/models";
-import { Settings } from "@linxiraos/pi-coding-agent/config/settings";
-import { AgentLifecycleManager } from "@linxiraos/pi-coding-agent/registry/agent-lifecycle";
-import { AgentRegistry } from "@linxiraos/pi-coding-agent/registry/agent-registry";
-import { createAgentSession } from "@linxiraos/pi-coding-agent/sdk";
-import { AuthStorage } from "@linxiraos/pi-coding-agent/session/auth-storage";
-import { SessionManager } from "@linxiraos/pi-coding-agent/session/session-manager";
-import * as settingsStream from "@linxiraos/pi-coding-agent/session/settings-stream-fn";
+import { Settings } from "@linxiraos/zeta/config/settings";
+import { AgentLifecycleManager } from "@linxiraos/zeta/registry/agent-lifecycle";
+import { AgentRegistry } from "@linxiraos/zeta/registry/agent-registry";
+import { createAgentSession } from "@linxiraos/zeta/sdk";
+import { AuthStorage } from "@linxiraos/zeta/session/auth-storage";
+import { SessionManager } from "@linxiraos/zeta/session/session-manager";
+import * as settingsStream from "@linxiraos/zeta/session/settings-stream-fn";
 import { TempDir } from "@linxiraos/pi-utils";
 
 interface Request {

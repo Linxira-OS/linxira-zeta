@@ -2,15 +2,15 @@ import { afterEach, describe, expect, it, vi } from "bun:test";
 import * as fs from "node:fs/promises";
 import * as path from "node:path";
 import type { AssistantMessage, Message } from "@linxiraos/pi-ai";
-import { AsyncJobManager } from "@linxiraos/pi-coding-agent/async";
-import { Settings } from "@linxiraos/pi-coding-agent/config/settings";
-import { AgentRegistry, MAIN_AGENT_ID } from "@linxiraos/pi-coding-agent/registry/agent-registry";
-import { getAgentTombstonePath } from "@linxiraos/pi-coding-agent/registry/agent-tombstone";
-import type { AgentSession } from "@linxiraos/pi-coding-agent/session/agent-session";
-import { SessionManager } from "@linxiraos/pi-coding-agent/session/session-manager";
-import * as executorModule from "@linxiraos/pi-coding-agent/task/executor";
-import { restoreSession } from "@linxiraos/pi-coding-agent/task/restore";
-import type { SingleResult } from "@linxiraos/pi-coding-agent/task/task-details";
+import { AsyncJobManager } from "@linxiraos/zeta/async";
+import { Settings } from "@linxiraos/zeta/config/settings";
+import { AgentRegistry, MAIN_AGENT_ID } from "@linxiraos/zeta/registry/agent-registry";
+import { getAgentTombstonePath } from "@linxiraos/zeta/registry/agent-tombstone";
+import type { AgentSession } from "@linxiraos/zeta/session/agent-session";
+import { SessionManager } from "@linxiraos/zeta/session/session-manager";
+import * as executorModule from "@linxiraos/zeta/task/executor";
+import { restoreSession } from "@linxiraos/zeta/task/restore";
+import type { SingleResult } from "@linxiraos/zeta/task/task-details";
 import { TempDir } from "@linxiraos/pi-utils";
 
 const zeroUsage = {

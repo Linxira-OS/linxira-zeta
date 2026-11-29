@@ -1,6 +1,6 @@
 import { describe, expect, it } from "bun:test";
-import { isIdleClient, sendRequest } from "@linxiraos/pi-coding-agent/lsp/client";
-import type { LspClient } from "@linxiraos/pi-coding-agent/lsp/types";
+import { isIdleClient, sendRequest } from "@linxiraos/zeta/lsp/client";
+import type { LspClient } from "@linxiraos/zeta/lsp/types";
 
 const IDLE_TIMEOUT_MS = 60_000;
 

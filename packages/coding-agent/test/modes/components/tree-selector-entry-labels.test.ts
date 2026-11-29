@@ -1,6 +1,6 @@
 import { afterAll, describe, expect, it } from "bun:test";
 import type { AgentMessage } from "@linxiraos/pi-agent-core";
-import type { SessionEntry, SessionTreeNode } from "@linxiraos/pi-coding-agent/session/session-entries";
+import type { SessionEntry, SessionTreeNode } from "@linxiraos/zeta/session/session-entries";
 import type { TestTerminal } from "@linxiraos/pi-tui/testing/terminal";
 import { mountTreeSelector } from "../../helpers/tree-selector";
 import { currentTheme, setCurrentTheme } from "@linxiraos/pi-tui/theme/runtime";

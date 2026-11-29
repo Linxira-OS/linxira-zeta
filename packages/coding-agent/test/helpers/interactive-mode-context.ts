@@ -44,29 +44,24 @@
  */
 import { vi } from "bun:test";
 import type { FigureCell } from "../../src/ui/transcript/figures/svg";
-import { isSettingsInitialized, Settings, settings } from "@linxiraos/pi-coding-agent/config/settings";
-import { KeybindingsManager } from "@linxiraos/pi-coding-agent/config/keybindings/keybindings";
-import type { MCPManager } from "@linxiraos/pi-coding-agent/mcp/manager";
-import type { MCPDroppedServer } from "@linxiraos/pi-coding-agent/mcp/transforms";
-import type { MCPServerConnection } from "@linxiraos/pi-coding-agent/mcp/types";
+import { isSettingsInitialized, Settings, settings } from "@linxiraos/zeta/config/settings";
+import { KeybindingsManager } from "@linxiraos/zeta/config/keybindings/keybindings";
+import type { MCPManager } from "@linxiraos/zeta/mcp/manager";
+import type { MCPDroppedServer } from "@linxiraos/zeta/mcp/transforms";
+import type { MCPServerConnection } from "@linxiraos/zeta/mcp/types";
 import { AppFrame } from "../../src/modes/interactive/frame";
 import { TranscriptPresenter } from "../../src/modes/interactive/transcript";
-import { OAuthManualInputManager } from "@linxiraos/pi-coding-agent/modes/oauth-manual-input";
-import { cfgTerminalShowImages, type ToolActivityMode } from "@linxiraos/pi-coding-agent/modes/settings";
-import type {
-	InteractiveModeContext,
-	PresentOptions,
-	StatusLineModel,
-	WorkingKind,
-} from "@linxiraos/pi-coding-agent/modes/types";
-import type { AgentSession } from "@linxiraos/pi-coding-agent/session/agent-session";
-import { SessionManager } from "@linxiraos/pi-coding-agent/session/session-manager";
-import { ServedModelTracker } from "@linxiraos/pi-coding-agent/session/transcript/served-model-marker";
+import { OAuthManualInputManager } from "@linxiraos/zeta/modes/oauth-manual-input";
+import { cfgTerminalShowImages, type ToolActivityMode } from "@linxiraos/zeta/modes/settings";
+import type { InteractiveModeContext, PresentOptions, StatusLineModel, WorkingKind } from "@linxiraos/zeta/modes/types";
+import type { AgentSession } from "@linxiraos/zeta/session/agent-session";
+import { SessionManager } from "@linxiraos/zeta/session/session-manager";
+import { ServedModelTracker } from "@linxiraos/zeta/session/transcript/served-model-marker";
 import { getAssistantMessageLinkTargets } from "../../src/session/transcript/link-targets";
 import type { BlockOptions, InputInterceptor, OverlayOptions } from "../../src/ui/shell";
 import { ViewList } from "../../src/ui/shell/views";
-import type { StatusFacts, StatusLineSettings } from "@linxiraos/pi-coding-agent/ui/status/facts";
-import { TokenRateMeter } from "@linxiraos/pi-coding-agent/utils/token-rate";
+import type { StatusFacts, StatusLineSettings } from "@linxiraos/zeta/ui/status/facts";
+import { TokenRateMeter } from "@linxiraos/zeta/utils/token-rate";
 import { type JSXNode, type KeyEvent, type Signal, signal } from "@linxiraos/pi-tui";
 import type { InputEvent } from "@linxiraos/pi-tui/driver/index";
 import { createTestTerminal, type TestTerminal } from "@linxiraos/pi-tui/testing/terminal";

@@ -3,7 +3,7 @@ import * as fsp from "node:fs/promises";
 import * as os from "node:os";
 import * as path from "node:path";
 import type { Message } from "@linxiraos/pi-ai";
-import { SessionManager } from "@linxiraos/pi-coding-agent/session/session-manager";
+import { SessionManager } from "@linxiraos/zeta/session/session-manager";
 import { getAgentDir, setAgentDir } from "@linxiraos/pi-utils";
 import * as snapcompact from "@linxiraos/zeta-compact";
 

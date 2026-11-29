@@ -1,6 +1,6 @@
 import { type AgentHubRegistry, MAIN_AGENT_ID } from "../../../registry/agent-hub-types";
 
-export function getRunningSubagentBadgeRegistry<T extends AgentHubRegistry>(localRegistry: T): T {
+export function getRunningSubagentBadgeRegistry<T extends AgentHubRegistry>(localRegistry: T, _globalRegistry?: T): T {
 	return localRegistry;
 }
 

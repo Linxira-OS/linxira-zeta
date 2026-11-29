@@ -9,16 +9,16 @@
 import { afterEach, describe, expect, it, vi } from "bun:test";
 import { createMockModel } from "@linxiraos/pi-ai/providers/mock";
 import { getBundledModel } from "@linxiraos/pi-catalog/models";
-import { Settings } from "@linxiraos/pi-coding-agent/config/settings";
-import { mnemopiBackend } from "@linxiraos/pi-coding-agent/mnemopi/backend";
-import { getMnemopiSessionState } from "@linxiraos/pi-coding-agent/mnemopi/state";
-import { AgentLifecycleManager } from "@linxiraos/pi-coding-agent/registry/agent-lifecycle";
-import { AgentRegistry } from "@linxiraos/pi-coding-agent/registry/agent-registry";
-import * as sdk from "@linxiraos/pi-coding-agent/sdk";
-import type { AgentSession } from "@linxiraos/pi-coding-agent/session/agent-session";
-import { AuthStorage } from "@linxiraos/pi-coding-agent/session/auth-storage";
-import { SessionManager } from "@linxiraos/pi-coding-agent/session/session-manager";
-import * as settingsStream from "@linxiraos/pi-coding-agent/session/settings-stream-fn";
+import { Settings } from "@linxiraos/zeta/config/settings";
+import { mnemopiBackend } from "@linxiraos/zeta/mnemopi/backend";
+import { getMnemopiSessionState } from "@linxiraos/zeta/mnemopi/state";
+import { AgentLifecycleManager } from "@linxiraos/zeta/registry/agent-lifecycle";
+import { AgentRegistry } from "@linxiraos/zeta/registry/agent-registry";
+import * as sdk from "@linxiraos/zeta/sdk";
+import type { AgentSession } from "@linxiraos/zeta/session/agent-session";
+import { AuthStorage } from "@linxiraos/zeta/session/auth-storage";
+import { SessionManager } from "@linxiraos/zeta/session/session-manager";
+import * as settingsStream from "@linxiraos/zeta/session/settings-stream-fn";
 import { TempDir } from "@linxiraos/pi-utils";
 
 const model = getBundledModel("muse-code", "muse-spark-1.3-contributor");

@@ -6,7 +6,7 @@ import {
 	findInheritedConfig,
 	keepInheritedConfig,
 	pendingForeignConfigMigration,
-} from "@linxiraos/pi-coding-agent/modes/foreign-config-migration";
+} from "@linxiraos/zeta/modes/foreign-config-migration";
 
 let root: string;
 let home: string;

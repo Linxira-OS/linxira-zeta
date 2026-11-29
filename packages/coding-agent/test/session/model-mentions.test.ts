@@ -7,25 +7,22 @@ import { Agent } from "@linxiraos/pi-agent-core";
 import { createMockModel } from "@linxiraos/pi-ai/providers/mock";
 import { buildModel } from "@linxiraos/pi-catalog/build";
 import { Effort } from "@linxiraos/pi-catalog/effort";
-import { ModelRegistry } from "@linxiraos/pi-coding-agent/config/model-registry";
-import { Settings } from "@linxiraos/pi-coding-agent/config/settings";
-import { dispatchRpcSkillPrompt } from "@linxiraos/pi-coding-agent/modes/rpc/rpc-mode";
-import {
-	RpcExtensionUserMessageTracker,
-	RpcPromptResults,
-} from "@linxiraos/pi-coding-agent/modes/rpc/rpc-prompt-results";
-import { AgentSession } from "@linxiraos/pi-coding-agent/session/agent-session";
-import { AuthStorage } from "@linxiraos/pi-coding-agent/session/auth-storage";
-import { SKILL_PROMPT_MESSAGE_TYPE } from "@linxiraos/pi-coding-agent/session/messages";
-import type { CustomMessage } from "@linxiraos/pi-coding-agent/session/messages";
-import { expandModelMentionTags } from "@linxiraos/pi-coding-agent/session/model-mention-syntax";
+import { ModelRegistry } from "@linxiraos/zeta/config/model-registry";
+import { Settings } from "@linxiraos/zeta/config/settings";
+import { dispatchRpcSkillPrompt } from "@linxiraos/zeta/modes/rpc/rpc-mode";
+import { RpcExtensionUserMessageTracker, RpcPromptResults } from "@linxiraos/zeta/modes/rpc/rpc-prompt-results";
+import { AgentSession } from "@linxiraos/zeta/session/agent-session";
+import { AuthStorage } from "@linxiraos/zeta/session/auth-storage";
+import { SKILL_PROMPT_MESSAGE_TYPE } from "@linxiraos/zeta/session/messages";
+import type { CustomMessage } from "@linxiraos/zeta/session/messages";
+import { expandModelMentionTags } from "@linxiraos/zeta/session/model-mention-syntax";
 import {
 	MODEL_MENTION_ENTRY_TYPE,
 	ModelMentionRegistry,
 	readModelMentions,
-} from "@linxiraos/pi-coding-agent/session/model-mentions";
-import { SessionManager } from "@linxiraos/pi-coding-agent/session/session-manager";
-import { getBundledAgent } from "@linxiraos/pi-coding-agent/task/agents";
+} from "@linxiraos/zeta/session/model-mentions";
+import { SessionManager } from "@linxiraos/zeta/session/session-manager";
+import { getBundledAgent } from "@linxiraos/zeta/task/agents";
 import { removeWithRetries } from "@linxiraos/pi-utils";
 
 function model(provider: string, id: string, name: string, efforts?: readonly Effort[]): Model {

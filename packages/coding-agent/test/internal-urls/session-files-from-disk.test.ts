@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it } from "bun:test";
 import * as path from "node:path";
 import { TempDir } from "@linxiraos/pi-utils";
-import { registerArtifactsDir, sessionFilesFromDisk } from "@linxiraos/pi-coding-agent/internal-urls/registry-helpers";
+import { registerArtifactsDir, sessionFilesFromDisk } from "@linxiraos/zeta/internal-urls/registry-helpers";
 
 const cleanups: Array<() => void> = [];
 

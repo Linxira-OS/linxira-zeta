@@ -1556,6 +1556,7 @@ export function registerRpcPersistenceSurface(
 
 /** Startup options for {@link runRpcMode}. */
 export interface RpcModeOptions {
+	[key: string]: unknown;
 	/** `--mode rpc-ui`: route tool UI (e.g. ask) over the protocol, independently of headless extensions. */
 	setToolUIContext?: (uiContext: ExtensionUIContext, hasUI: boolean) => void;
 	/** `--no-ui`: extensions run with `hasUI=false` and no UI frames; tool UI and host-issued login are unaffected. */
@@ -1566,6 +1567,9 @@ export interface RpcModeOptions {
 	createLiveSession?: RpcLiveSessionFactory;
 	/** Builds the native speech controller; tests may substitute the capture boundary. */
 	createDictationController?: RpcDictationControllerFactory;
+	/** Zeta: client that owns this RPC channel. */
+	client?: unknown;
+	sink?: unknown;
 	/** The session's MCP manager, so `/mcp` builtins resolve and reconnect live servers. */
 	mcpManager?: MCPManager;
 }

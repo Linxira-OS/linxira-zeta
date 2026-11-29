@@ -4,9 +4,9 @@ import { Agent, type StreamFn, ThinkingLevel } from "@linxiraos/pi-agent-core";
 import type { Context, FetchImpl, Message, Model, ProviderSessionState } from "@linxiraos/pi-ai";
 import { streamOpenAIResponses } from "@linxiraos/pi-ai/providers/openai-responses";
 import { getBundledModel } from "@linxiraos/pi-catalog/models";
-import { Settings } from "@linxiraos/pi-coding-agent/config/settings";
-import { AgentSession } from "@linxiraos/pi-coding-agent/session/agent-session";
-import { SessionManager } from "@linxiraos/pi-coding-agent/session/session-manager";
+import { Settings } from "@linxiraos/zeta/config/settings";
+import { AgentSession } from "@linxiraos/zeta/session/agent-session";
+import { SessionManager } from "@linxiraos/zeta/session/session-manager";
 
 const model = getBundledModel("openai", "gpt-5-mini") as Model<"openai-responses">;
 

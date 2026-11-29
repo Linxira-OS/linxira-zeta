@@ -2,9 +2,9 @@ import { afterEach, describe, expect, it } from "bun:test";
 import * as fs from "node:fs/promises";
 import * as os from "node:os";
 import * as path from "node:path";
-import { generateThemeVars } from "@linxiraos/pi-coding-agent/export/html";
-import { sessionAccentHex } from "@linxiraos/pi-coding-agent/ui/status/accent";
-import { getResolvedThemeColors, getThemeByName, isLightTheme } from "@linxiraos/pi-coding-agent/ui/theme/service";
+import { generateThemeVars } from "@linxiraos/zeta/export/html";
+import { sessionAccentHex } from "@linxiraos/zeta/ui/status/accent";
+import { getResolvedThemeColors, getThemeByName, isLightTheme } from "@linxiraos/zeta/ui/theme/service";
 import { builtinThemes } from "@linxiraos/pi-tui/theme/loader";
 import { getAgentDir, getCustomThemesDir, removeWithRetries, setAgentDir } from "@linxiraos/pi-utils";
 

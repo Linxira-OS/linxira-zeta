@@ -5,9 +5,9 @@ import {
 	goalTokenDelta,
 	renderGoalPrompt,
 	renderTrustedObjective,
-} from "@linxiraos/pi-coding-agent/goals/runtime";
-import type { Goal } from "@linxiraos/pi-coding-agent/tools/details/goal";
-import type { GoalModeState, GoalRuntimeEvent, GoalTokenUsage } from "@linxiraos/pi-coding-agent/goals/state";
+} from "@linxiraos/zeta/goals/runtime";
+import type { Goal } from "@linxiraos/zeta/tools/details/goal";
+import type { GoalModeState, GoalRuntimeEvent, GoalTokenUsage } from "@linxiraos/zeta/goals/state";
 import { escapeXmlText } from "@linxiraos/pi-utils";
 
 function createUsage(overrides: Partial<GoalTokenUsage> = {}): GoalTokenUsage {

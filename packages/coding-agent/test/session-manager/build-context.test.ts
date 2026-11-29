@@ -2,8 +2,8 @@ import { describe, expect, it, spyOn } from "bun:test";
 import { defaultConvertToLlm } from "@linxiraos/pi-agent-core/compaction";
 import type { AssistantMessage, Model } from "@linxiraos/pi-ai";
 import { getBundledModel } from "@linxiraos/pi-catalog/models";
-import { convertToLlm, LIVE_DELEGATION_MESSAGE_TYPE } from "@linxiraos/pi-coding-agent/session/messages";
-import { buildSessionContext } from "@linxiraos/pi-coding-agent/session/session-context";
+import { convertToLlm, LIVE_DELEGATION_MESSAGE_TYPE } from "@linxiraos/zeta/session/messages";
+import { buildSessionContext } from "@linxiraos/zeta/session/session-context";
 import type {
 	BranchSummaryEntry,
 	CompactionEntry,
@@ -11,7 +11,7 @@ import type {
 	SessionEntry,
 	SessionMessageEntry,
 	ThinkingLevelChangeEntry,
-} from "@linxiraos/pi-coding-agent/session/session-entries";
+} from "@linxiraos/zeta/session/session-entries";
 import * as snapcompact from "@linxiraos/zeta-compact";
 
 function msg(id: string, parentId: string | null, role: "user" | "assistant", text: string): SessionMessageEntry {

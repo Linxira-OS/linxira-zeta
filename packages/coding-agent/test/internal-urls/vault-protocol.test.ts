@@ -7,8 +7,8 @@ import {
 	parseInternalUrl,
 	parseVaultUrl,
 	VaultProtocolHandler,
-} from "@linxiraos/pi-coding-agent/internal-urls";
-import * as vaultProtocol from "@linxiraos/pi-coding-agent/internal-urls/vault-protocol";
+} from "@linxiraos/zeta/internal-urls";
+import * as vaultProtocol from "@linxiraos/zeta/internal-urls/vault-protocol";
 import { $which, removeWithRetries } from "@linxiraos/pi-utils";
 
 async function withTempDir<T>(fn: (dir: string) => Promise<T>): Promise<T> {

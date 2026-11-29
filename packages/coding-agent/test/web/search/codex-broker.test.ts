@@ -3,10 +3,10 @@ import type { FetchImpl } from "@linxiraos/pi-ai/types";
 import { resolveCodexResponsesUrl } from "@linxiraos/pi-ai/providers/openai-codex-responses";
 import { CODEX_BASE_URL } from "@linxiraos/pi-catalog/wire/codex";
 import { buildModel } from "@linxiraos/pi-catalog/build";
-import { ModelRegistry } from "@linxiraos/pi-coding-agent/config/model-registry";
-import { AgentStorage } from "@linxiraos/pi-coding-agent/session/agent-storage";
-import type { SearchParams } from "@linxiraos/pi-coding-agent/web/search/providers/base";
-import { searchCodex } from "@linxiraos/pi-coding-agent/web/search/providers/codex";
+import { ModelRegistry } from "@linxiraos/zeta/config/model-registry";
+import { AgentStorage } from "@linxiraos/zeta/session/agent-storage";
+import type { SearchParams } from "@linxiraos/zeta/web/search/providers/base";
+import { searchCodex } from "@linxiraos/zeta/web/search/providers/codex";
 import { createInMemoryAuthStorage } from "../../helpers/agent-session-setup";
 
 function makeSseResponse(): string {

@@ -22,7 +22,7 @@
  */
 
 import { describe, expect, it } from "bun:test";
-import { SessionManager } from "@linxiraos/pi-coding-agent/session/session-manager";
+import { SessionManager } from "@linxiraos/zeta/session/session-manager";
 import {
 	SessionWriteConflictError,
 	type SessionStorage,
@@ -30,7 +30,7 @@ import {
 	type SessionStorageWriteOptions,
 	type SessionStorageWriter,
 	type WriteTextAtomicOptions,
-} from "@linxiraos/pi-coding-agent/session/session-storage";
+} from "@linxiraos/zeta/session/session-storage";
 
 /**
  * Minimal in-memory `SessionStorage` whose `openWriter()` captures the

@@ -2,13 +2,13 @@ import { afterAll, afterEach, beforeEach, describe, expect, it } from "bun:test"
 import * as fs from "node:fs/promises";
 import * as os from "node:os";
 import * as path from "node:path";
-import { InternalUrlFilesystem } from "@linxiraos/pi-coding-agent/internal-urls/url-filesystem";
+import { InternalUrlFilesystem } from "@linxiraos/zeta/internal-urls/url-filesystem";
 import {
 	expandDelimitedPathEntries,
 	parseFindPattern,
 	resolveToolSearchScope,
 	splitDelimitedPathEntry,
-} from "@linxiraos/pi-coding-agent/tools/path-utils";
+} from "@linxiraos/zeta/tools/path-utils";
 import { removeWithRetries } from "@linxiraos/pi-utils";
 import { ToolCall } from "../../src/ui/transcript/tool-block";
 import { toolCallText, toolText } from "../helpers/tool-text";

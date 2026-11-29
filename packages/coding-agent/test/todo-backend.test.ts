@@ -8,33 +8,33 @@ import { getBundledModel } from "@linxiraos/pi-catalog/models";
 import { afterEach, beforeEach, describe, expect, it, spyOn, vi } from "bun:test";
 import * as fs from "node:fs";
 import * as path from "node:path";
-import { ModelRegistry } from "@linxiraos/pi-coding-agent/config/model-registry";
-import { resetSettingsForTest, Settings } from "@linxiraos/pi-coding-agent/config/settings";
+import { ModelRegistry } from "@linxiraos/zeta/config/model-registry";
+import { resetSettingsForTest, Settings } from "@linxiraos/zeta/config/settings";
 import {
 	EXTENSION_HANDLER_TIMEOUT_MS,
 	SESSION_SHUTDOWN_HANDLER_TIMEOUT_MS,
 	testSetExtensionHandlerTimeoutMs,
 	testSetSessionShutdownHandlerTimeoutMs,
-} from "@linxiraos/pi-coding-agent/extensibility/extensions/runner";
+} from "@linxiraos/zeta/extensibility/extensions/runner";
 import type {
 	ExtensionFactory,
 	ExtensionUIContext,
 	TodoBackendChange,
 	TodoBackendDefinition,
-} from "@linxiraos/pi-coding-agent/extensibility/extensions/types";
-import { SelectorController } from "@linxiraos/pi-coding-agent/modes/controllers/selector-controller";
-import { initializeExtensions } from "@linxiraos/pi-coding-agent/modes/runtime-init";
-import { type CreateAgentSessionOptions, createAgentSession } from "@linxiraos/pi-coding-agent/sdk";
-import type { AgentSession } from "@linxiraos/pi-coding-agent/session/agent-session";
-import { SessionManager } from "@linxiraos/pi-coding-agent/session/session-manager";
-import { cfgTodoBackend } from "@linxiraos/pi-coding-agent/tools/settings";
-import { TodoTool, USER_TODO_EDIT_CUSTOM_TYPE } from "@linxiraos/pi-coding-agent/tools/todo";
-import type { InteractiveModeContext } from "@linxiraos/pi-coding-agent/modes/types";
+} from "@linxiraos/zeta/extensibility/extensions/types";
+import { SelectorController } from "@linxiraos/zeta/modes/controllers/selector-controller";
+import { initializeExtensions } from "@linxiraos/zeta/modes/runtime-init";
+import { type CreateAgentSessionOptions, createAgentSession } from "@linxiraos/zeta/sdk";
+import type { AgentSession } from "@linxiraos/zeta/session/agent-session";
+import { SessionManager } from "@linxiraos/zeta/session/session-manager";
+import { cfgTodoBackend } from "@linxiraos/zeta/tools/settings";
+import { TodoTool, USER_TODO_EDIT_CUSTOM_TYPE } from "@linxiraos/zeta/tools/todo";
+import type { InteractiveModeContext } from "@linxiraos/zeta/modes/types";
 import { createRoot } from "@linxiraos/pi-tui";
 import { jsx } from "@linxiraos/pi-tui/jsx-runtime";
 import * as themeLoader from "@linxiraos/pi-tui/theme/loader";
 import * as settingsWindowModule from "../src/ui/overlays/settings/settings";
-import type { TodoPhase, TodoToolDetails } from "@linxiraos/pi-coding-agent/tools/details/todo";
+import type { TodoPhase, TodoToolDetails } from "@linxiraos/zeta/tools/details/todo";
 import { TempDir } from "@linxiraos/pi-utils";
 import { createAssistantMessage, createInMemoryAuthStorage } from "./helpers/agent-session-setup";
 import { createInteractiveModeContext } from "./helpers/interactive-mode-context";
@@ -817,7 +817,8 @@ describe("todo backend", () => {
 					settings: session.settings,
 					getTodoPhases: () => session.getTodoPhases(),
 					setTodoPhases: phases => session.setTodoPhases(phases),
-					applyTodoChange: (change, commit, signal) => session.applyTodoChange(change, commit, signal),
+					applyTodoChange: (change: any, commit: any, signal: any) =>
+						session.applyTodoChange(change, commit, signal) as any,
 				}).execute("call", { op: "init", items: ["a"] });
 				expect(contents(session)).toEqual(["a"]);
 				await result;

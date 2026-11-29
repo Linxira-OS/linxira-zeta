@@ -1,12 +1,12 @@
 import { describe, expect, it } from "bun:test";
-import { Settings } from "@linxiraos/pi-coding-agent/config/settings";
+import { Settings } from "@linxiraos/zeta/config/settings";
 import {
 	redactMemorySecrets,
 	redactMemoryTextFields,
 	redactRememberWrite,
-} from "@linxiraos/pi-coding-agent/memory-backend/redact";
-import { loadMnemopiConfig } from "@linxiraos/pi-coding-agent/mnemopi/config";
-import { loadMnemopi, loadMnemopiCore, MnemopiSessionState } from "@linxiraos/pi-coding-agent/mnemopi/state";
+} from "@linxiraos/zeta/memory-backend/redact";
+import { loadMnemopiConfig } from "@linxiraos/zeta/mnemopi/config";
+import { loadMnemopi, loadMnemopiCore, MnemopiSessionState } from "@linxiraos/zeta/mnemopi/state";
 import { TempDir } from "@linxiraos/pi-utils";
 
 const NPM_TOKEN = `npm_${"a1B2c3D4e5F6g7H8i9J0kLmNoPqRsTuVwXy".slice(0, 36)}`;

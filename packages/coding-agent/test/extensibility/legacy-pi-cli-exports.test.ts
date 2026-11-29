@@ -6,8 +6,8 @@ import {
 	CONFIG_DIR_NAME,
 	createReadToolDefinition,
 	parseArgs,
-} from "@linxiraos/pi-coding-agent/extensibility/legacy-pi-coding-agent-shim";
-import { toolReadsSkillUris } from "@linxiraos/pi-coding-agent/system-prompt";
+} from "@linxiraos/zeta/extensibility/legacy-pi-coding-agent-shim";
+import { toolReadsSkillUris } from "@linxiraos/zeta/system-prompt";
 
 describe("legacy shim CLI exports", () => {
 	it("re-exports parseArgs and CONFIG_DIR_NAME from the legacy package root", () => {

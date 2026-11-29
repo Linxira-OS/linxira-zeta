@@ -10,10 +10,10 @@ import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
-import { clearCache } from "@linxiraos/pi-coding-agent/capability/fs";
-import type { LoadContext } from "@linxiraos/pi-coding-agent/capability/types";
-import { getProjectPathCandidates } from "@linxiraos/pi-coding-agent/discovery/agents";
-import { scanSkillsFromDir } from "@linxiraos/pi-coding-agent/discovery/helpers";
+import { clearCache } from "@linxiraos/zeta/capability/fs";
+import type { LoadContext } from "@linxiraos/zeta/capability/types";
+import { getProjectPathCandidates } from "@linxiraos/zeta/discovery/agents";
+import { scanSkillsFromDir } from "@linxiraos/zeta/discovery/helpers";
 import { removeSyncWithRetries } from "@linxiraos/pi-utils";
 
 const PROVIDER_ID = "agents";

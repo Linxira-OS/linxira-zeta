@@ -421,3 +421,6 @@ export async function downloadBuildFile(options: BuildFileDownloadOptions): Prom
 		throw err;
 	}
 }
+
+/** Legacy build identity alias. */
+export const OMP_BUILD = ZETA_BUILD;

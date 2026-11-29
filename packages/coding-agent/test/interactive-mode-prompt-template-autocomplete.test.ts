@@ -11,17 +11,17 @@ import * as path from "node:path";
 import { type } from "@linxiraos/zeta-schema";
 import { Agent, type AgentTool } from "@linxiraos/pi-agent-core";
 import { type Api, Effort, type Model } from "@linxiraos/pi-ai";
-import { ModelRegistry } from "@linxiraos/pi-coding-agent/config/model-registry";
-import type { PromptTemplate } from "@linxiraos/pi-coding-agent/config/prompt-templates";
-import { resetSettingsForTest, Settings } from "@linxiraos/pi-coding-agent/config/settings";
-import { InteractiveMode } from "@linxiraos/pi-coding-agent/modes/interactive-mode";
-import { AgentSession } from "@linxiraos/pi-coding-agent/session/agent-session";
-import { AuthStorage } from "@linxiraos/pi-coding-agent/session/auth-storage";
-import { SessionManager } from "@linxiraos/pi-coding-agent/session/session-manager";
-import type { AutocompleteProvider } from "@linxiraos/pi-coding-agent/autocomplete/autocomplete";
+import { ModelRegistry } from "@linxiraos/zeta/config/model-registry";
+import type { PromptTemplate } from "@linxiraos/zeta/config/prompt-templates";
+import { resetSettingsForTest, Settings } from "@linxiraos/zeta/config/settings";
+import { InteractiveMode } from "@linxiraos/zeta/modes/interactive-mode";
+import { AgentSession } from "@linxiraos/zeta/session/agent-session";
+import { AuthStorage } from "@linxiraos/zeta/session/auth-storage";
+import { SessionManager } from "@linxiraos/zeta/session/session-manager";
+import type { AutocompleteProvider } from "@linxiraos/zeta/autocomplete/autocomplete";
 import { logger, TempDir } from "@linxiraos/pi-utils";
 
-import { cfgStartupQuiet } from "@linxiraos/pi-coding-agent/modes/settings";
+import { cfgStartupQuiet } from "@linxiraos/zeta/modes/settings";
 import { initTheme } from "../src/ui/theme/service";
 import { createModeTerminal } from "./helpers/mode-terminal";
 

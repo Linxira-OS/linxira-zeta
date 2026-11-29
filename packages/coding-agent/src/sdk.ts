@@ -98,8 +98,8 @@ import type { CursorMcpResourceAdapter } from "./cursor";
 import type * as CursorBridgeTools from "./cursor-bridge-tools";
 import { daemonMutex } from "./daemon/modules/mutex";
 import "./discovery";
-import { resolveProviderFileCredential } from "./blob-broker/provider-files";
-import { LiveImageUrlService } from "./blob-broker/service";
+import { resolveProviderFileCredential } from "./blob-broker/provider-file-credential";
+import { LiveImageUrlService } from "./blob-broker/live-service";
 import { wrapStreamFnWithBlobUrlFallback } from "./blob-broker/stream-fallback";
 import { initializeWithSettings } from "./discovery";
 import { setInvocationConfiguredExtensions, withZetaExtensionRootScope } from "./discovery/zeta-extension-roots";
@@ -638,6 +638,9 @@ function applyMCPEnvironment(result: { exaApiKeys: string[] }): void {
 
 // Types
 export interface CreateAgentSessionOptions {
+	deferInteractiveStartupWork?: boolean;
+	deferStartupModelCacheHydration?: boolean;
+	hydrateStartupModelCaches?: (providers?: ReadonlySet<string>) => Promise<void> | void;
 	/** Working directory for project-local discovery. Default: getProjectDir() */
 	cwd?: string;
 	/** Additional workspace directories beyond cwd (multi-root), absolute or cwd-relative. */
@@ -1148,6 +1151,13 @@ export interface CreateAgentSessionResult {
 	lspServers?: LspStartupServerInfo[];
 	/** Start cache-aware online runtime model discovery after the first UI paint. */
 	startBackgroundModelDiscovery?: () => Promise<void>;
+	deferInteractiveStartupWork?: boolean;
+	deferStartupModelCacheHydration?: boolean;
+	hydrateStartupModelCaches?: (providers?: ReadonlySet<string>) => Promise<void> | void;
+	/** Zeta: start work deferred until the interactive surface is ready. */
+	startDeferredInteractiveWork?: () => void;
+	/** Zeta: hydrate deferred model caches. */
+	hydrateDeferredModelCaches?: () => void;
 	/** Shared event bus for tool/extension communication */
 	eventBus: EventBus;
 	/** Root-scoped bus carrying this session tree's `task:subagent:*` frames. */
@@ -5113,11 +5123,11 @@ async function createAgentSessionScoped(options: CreateAgentSessionOptions): Pro
 			resolvedServiceTierByFamily ??
 			(hasServiceTierEntry
 				? (existingSession.serviceTier ?? {})
-				: buildServiceTierByFamily(
-						cfgTierOpenai.get(settings),
-						cfgTierAnthropic.get(settings),
-						cfgTierGoogle.get(settings),
-					));
+				: buildServiceTierByFamily({
+						openai: cfgTierOpenai.get(settings),
+						anthropic: cfgTierAnthropic.get(settings),
+						google: cfgTierGoogle.get(settings),
+					}));
 		const persistInitialServiceTier =
 			options.openAIServiceTier !== undefined || resolvedServiceTierByFamily !== undefined;
 		const initialServiceTierByFamily = { ...configuredServiceTierByFamily };

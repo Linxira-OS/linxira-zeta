@@ -1,8 +1,8 @@
 import { afterEach, describe, expect, it } from "bun:test";
 import * as path from "node:path";
-import { isBlobRef } from "@linxiraos/pi-coding-agent/session/blob-store";
-import type { SessionEntry } from "@linxiraos/pi-coding-agent/session/session-entries";
-import { SessionManager } from "@linxiraos/pi-coding-agent/session/session-manager";
+import { isBlobRef } from "@linxiraos/zeta/session/blob-store";
+import type { SessionEntry } from "@linxiraos/zeta/session/session-entries";
+import { SessionManager } from "@linxiraos/zeta/session/session-manager";
 import { TempDir } from "@linxiraos/pi-utils";
 
 const tempDirs: TempDir[] = [];

@@ -2,7 +2,7 @@
 // serves files under that marker instead of reporting "no language server".
 import { afterEach, describe, expect, test } from "bun:test";
 import * as path from "node:path";
-import { describeMissingServers, getServersForFile, loadConfig } from "@linxiraos/pi-coding-agent/lsp/config";
+import { describeMissingServers, getServersForFile, loadConfig } from "@linxiraos/zeta/lsp/config";
 import { TempDir } from "@linxiraos/pi-utils";
 
 const SERVER = {

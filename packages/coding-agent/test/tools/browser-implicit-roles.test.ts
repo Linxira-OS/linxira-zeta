@@ -1,7 +1,7 @@
 import { describe, expect, it } from "bun:test";
-import { ensureChromiumExecutable } from "@linxiraos/pi-coding-agent/tools/browser/launch";
-import { registerSemanticQueryHandlers } from "@linxiraos/pi-coding-agent/tools/browser/query-handlers";
-import { TERN_KIT_SOURCE } from "@linxiraos/pi-coding-agent/tools/browser/tern/page-kit";
+import { ensureChromiumExecutable } from "@linxiraos/zeta/tools/browser/launch";
+import { registerSemanticQueryHandlers } from "@linxiraos/zeta/tools/browser/query-handlers";
+import { TERN_KIT_SOURCE } from "@linxiraos/zeta/tools/browser/tern/page-kit";
 import puppeteer from "puppeteer-core";
 import { chromiumAvailable } from "./chromium-probe";
 

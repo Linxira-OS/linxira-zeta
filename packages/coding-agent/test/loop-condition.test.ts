@@ -1,10 +1,10 @@
 import { afterAll, beforeAll, describe, expect, it } from "bun:test";
-import { resetSettingsForTest, Settings } from "@linxiraos/pi-coding-agent/config/settings";
+import { resetSettingsForTest, Settings } from "@linxiraos/zeta/config/settings";
 import {
 	describeLoopCondition,
 	evaluateLoopCondition,
 	type LoopConditionVerdict,
-} from "@linxiraos/pi-coding-agent/modes/loop-condition";
+} from "@linxiraos/zeta/modes/loop-condition";
 import { TempDir } from "@linxiraos/pi-utils";
 
 describe("evaluateLoopCondition", () => {

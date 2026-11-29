@@ -3,8 +3,8 @@ import * as fs from "node:fs/promises";
 import * as os from "node:os";
 import * as path from "node:path";
 import type { AgentMessage } from "@linxiraos/pi-agent-core";
-import { RpcClient } from "@linxiraos/pi-coding-agent/modes/rpc/rpc-client";
-import type { RpcPromptResultFrame } from "@linxiraos/pi-coding-agent/modes/rpc/rpc-types";
+import { RpcClient } from "@linxiraos/zeta/modes/rpc/rpc-client";
+import type { RpcPromptResultFrame } from "@linxiraos/zeta/modes/rpc/rpc-types";
 import { removeWithRetries } from "@linxiraos/pi-utils";
 
 function userTexts(messages: AgentMessage[]): string[] {

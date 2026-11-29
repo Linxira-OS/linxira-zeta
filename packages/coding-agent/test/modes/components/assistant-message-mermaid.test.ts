@@ -1,7 +1,7 @@
 import { afterAll, afterEach, beforeEach, describe, expect, it } from "bun:test";
 import type { AssistantMessage } from "@linxiraos/pi-ai";
-import { resetSettingsForTest, Settings } from "@linxiraos/pi-coding-agent/config/settings";
-import type { AssistantThinkingRenderer } from "@linxiraos/pi-coding-agent/extensibility/extensions/render-types";
+import { resetSettingsForTest, Settings } from "@linxiraos/zeta/config/settings";
+import type { AssistantThinkingRenderer } from "@linxiraos/zeta/extensibility/extensions/render-types";
 import { signal } from "@linxiraos/pi-tui";
 import { createTestTerminal } from "@linxiraos/pi-tui/testing/terminal";
 import "../../../src/ui/styles/messages";

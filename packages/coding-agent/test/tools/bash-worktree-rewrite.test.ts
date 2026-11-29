@@ -1,5 +1,5 @@
 import { describe, expect, it } from "bun:test";
-import { rewriteGitWorktreeAdd } from "@linxiraos/pi-coding-agent/tools/bash-worktree-rewrite";
+import { rewriteGitWorktreeAdd } from "@linxiraos/zeta/tools/bash-worktree-rewrite";
 
 const OMP = ["bun", "/opt/omp cli.ts"] as const;
 

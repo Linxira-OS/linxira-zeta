@@ -3,7 +3,7 @@ import * as fs from "node:fs/promises";
 import * as os from "node:os";
 import * as path from "node:path";
 import * as url from "node:url";
-import { __rewriteLegacyExtensionSourceForTests } from "@linxiraos/pi-coding-agent/extensibility/plugins/legacy-pi-compat";
+import { __rewriteLegacyExtensionSourceForTests } from "@linxiraos/zeta/extensibility/plugins/legacy-pi-compat";
 import { removeWithRetries } from "@linxiraos/pi-utils";
 
 interface RewriteCase {

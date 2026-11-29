@@ -13,21 +13,17 @@ import {
 	type AgentToolResult,
 	type ToolApproval,
 } from "@linxiraos/pi-agent-core";
-import { ModelRegistry } from "@linxiraos/pi-coding-agent/config/model-registry";
-import { Settings } from "@linxiraos/pi-coding-agent/config/settings";
-import { ExtensionRuntime } from "@linxiraos/pi-coding-agent/extensibility/extensions/loader";
-import { ExtensionRunner } from "@linxiraos/pi-coding-agent/extensibility/extensions/runner";
-import type { ExtensionUIContext } from "@linxiraos/pi-coding-agent/extensibility/extensions/types";
-import { ExtensionToolWrapper } from "@linxiraos/pi-coding-agent/extensibility/extensions/wrapper";
-import { AuthStorage } from "@linxiraos/pi-coding-agent/session/auth-storage";
-import { SessionManager } from "@linxiraos/pi-coding-agent/session/session-manager";
-import type { Tool, ToolSession } from "@linxiraos/pi-coding-agent/tools";
-import { BashTool } from "@linxiraos/pi-coding-agent/tools/bash";
-import {
-	dispatchToolCommand,
-	resolveToolCommand,
-	type ToolCommandState,
-} from "@linxiraos/pi-coding-agent/tools/tool-commands";
+import { ModelRegistry } from "@linxiraos/zeta/config/model-registry";
+import { Settings } from "@linxiraos/zeta/config/settings";
+import { ExtensionRuntime } from "@linxiraos/zeta/extensibility/extensions/loader";
+import { ExtensionRunner } from "@linxiraos/zeta/extensibility/extensions/runner";
+import type { ExtensionUIContext } from "@linxiraos/zeta/extensibility/extensions/types";
+import { ExtensionToolWrapper } from "@linxiraos/zeta/extensibility/extensions/wrapper";
+import { AuthStorage } from "@linxiraos/zeta/session/auth-storage";
+import { SessionManager } from "@linxiraos/zeta/session/session-manager";
+import type { Tool, ToolSession } from "@linxiraos/zeta/tools";
+import { BashTool } from "@linxiraos/zeta/tools/bash";
+import { dispatchToolCommand, resolveToolCommand, type ToolCommandState } from "@linxiraos/zeta/tools/tool-commands";
 import { TempDir } from "@linxiraos/pi-utils";
 
 const COMMENT_TOOL = "jira_addcomment";

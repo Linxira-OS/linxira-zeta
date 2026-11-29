@@ -3,13 +3,13 @@ import * as fs from "node:fs/promises";
 import * as os from "node:os";
 import * as path from "node:path";
 import { pathToFileURL } from "node:url";
-import { WorkerCore } from "@linxiraos/pi-coding-agent/eval/js/worker-core";
+import { WorkerCore } from "@linxiraos/zeta/eval/js/worker-core";
 import type {
 	SessionSnapshot,
 	Transport,
 	WorkerInbound,
 	WorkerOutbound,
-} from "@linxiraos/pi-coding-agent/eval/js/worker-protocol";
+} from "@linxiraos/zeta/eval/js/worker-protocol";
 import { postmortem } from "@linxiraos/pi-utils";
 
 interface WorkerHarness {

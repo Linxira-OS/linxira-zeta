@@ -12,8 +12,8 @@ import type {
 	Model,
 	SimpleStreamOptions,
 } from "@linxiraos/pi-ai";
-import { runBenchCommand } from "@linxiraos/pi-coding-agent/cli/bench-cli";
-import type { BenchModelRegistry } from "@linxiraos/pi-coding-agent/cli/bench-runtime";
+import { runBenchCommand } from "@linxiraos/zeta/cli/bench-cli";
+import type { BenchModelRegistry } from "@linxiraos/zeta/cli/bench-runtime";
 
 const model = {
 	provider: "openai",

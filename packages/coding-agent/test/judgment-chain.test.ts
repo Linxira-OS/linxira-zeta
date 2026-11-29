@@ -13,9 +13,9 @@ import type {
 } from "@linxiraos/pi-ai";
 import * as ai from "@linxiraos/pi-ai";
 import { getBundledModel } from "@linxiraos/pi-catalog/models";
-import { cfgJudgmentAttemptTimeoutMs, cfgModelRoles } from "@linxiraos/pi-coding-agent/config/model-settings";
-import { ModelRegistry } from "@linxiraos/pi-coding-agent/config/model-registry";
-import { Settings } from "@linxiraos/pi-coding-agent/config/settings";
+import { cfgJudgmentAttemptTimeoutMs, cfgModelRoles } from "@linxiraos/zeta/config/model-settings";
+import { ModelRegistry } from "@linxiraos/zeta/config/model-registry";
+import { Settings } from "@linxiraos/zeta/config/settings";
 import {
 	ChainJudge,
 	hasNativeJudge,
@@ -23,13 +23,13 @@ import {
 	journalJudgmentUsage,
 	nativeJudgeRejection,
 	onJudgeRejection,
-} from "@linxiraos/pi-coding-agent/judgment";
-import type { ModelUsageEntry } from "@linxiraos/pi-coding-agent/session/session-entries";
-import { SessionManager } from "@linxiraos/pi-coding-agent/session/session-manager";
-import { tinyModelClient } from "@linxiraos/pi-coding-agent/tiny/title-client";
-import { FindTool, isFindEnabled } from "@linxiraos/pi-coding-agent/tools/jfind";
-import * as imageResize from "@linxiraos/pi-coding-agent/utils/image-resize";
-import { encodeRawPng } from "@linxiraos/pi-coding-agent/utils/png-encode";
+} from "@linxiraos/zeta/judgment";
+import type { ModelUsageEntry } from "@linxiraos/zeta/session/session-entries";
+import { SessionManager } from "@linxiraos/zeta/session/session-manager";
+import { tinyModelClient } from "@linxiraos/zeta/tiny/title-client";
+import { FindTool, isFindEnabled } from "@linxiraos/zeta/tools/jfind";
+import * as imageResize from "@linxiraos/zeta/utils/image-resize";
+import { encodeRawPng } from "@linxiraos/zeta/utils/png-encode";
 import { TempDir } from "@linxiraos/pi-utils";
 import { createInMemoryAuthStorage } from "./helpers/agent-session-setup";
 import { asGlobalFetch } from "./helpers/fetch-mock";

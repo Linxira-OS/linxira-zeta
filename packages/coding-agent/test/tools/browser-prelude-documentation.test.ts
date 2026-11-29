@@ -1,11 +1,8 @@
 import { describe, expect, it } from "bun:test";
-import { Settings } from "@linxiraos/pi-coding-agent/config/settings";
-import type { ToolSession } from "@linxiraos/pi-coding-agent/sdk";
-import {
-	browserDocumentation,
-	createBrowserPreludeDefinition,
-} from "@linxiraos/pi-coding-agent/tools/browser/prelude-definition";
-import { cfgBrowserCdpUrl } from "@linxiraos/pi-coding-agent/tools/browser/settings";
+import { Settings } from "@linxiraos/zeta/config/settings";
+import type { ToolSession } from "@linxiraos/zeta/sdk";
+import { browserDocumentation, createBrowserPreludeDefinition } from "@linxiraos/zeta/tools/browser/prelude-definition";
+import { cfgBrowserCdpUrl } from "@linxiraos/zeta/tools/browser/settings";
 
 const X11_NOTE = "On Linux under X11";
 

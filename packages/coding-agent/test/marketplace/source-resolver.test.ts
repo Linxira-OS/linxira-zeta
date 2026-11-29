@@ -2,11 +2,8 @@ import { afterEach, beforeEach, describe, expect, it } from "bun:test";
 import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
-import type { MarketplacePluginEntry } from "@linxiraos/pi-coding-agent/extensibility/plugins/marketplace";
-import {
-	resolvePluginSource,
-	validatePluginSource,
-} from "@linxiraos/pi-coding-agent/extensibility/plugins/marketplace";
+import type { MarketplacePluginEntry } from "@linxiraos/zeta/extensibility/plugins/marketplace";
+import { resolvePluginSource, validatePluginSource } from "@linxiraos/zeta/extensibility/plugins/marketplace";
 import { removeSyncWithRetries } from "@linxiraos/pi-utils";
 
 // Fixture: a cloned marketplace with a single plugin at ./plugins/hello-plugin

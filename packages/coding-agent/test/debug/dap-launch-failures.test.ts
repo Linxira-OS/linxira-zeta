@@ -2,19 +2,14 @@ import { afterEach, describe, expect, it, spyOn, vi } from "bun:test";
 import * as fs from "node:fs/promises";
 import * as os from "node:os";
 import * as path from "node:path";
-import { Settings } from "@linxiraos/pi-coding-agent/config/settings";
-import * as dapModule from "@linxiraos/pi-coding-agent/dap";
-import { connectSocket, DapClient, waitForTcpServerListening } from "@linxiraos/pi-coding-agent/dap/client";
-import { DapSessionManager } from "@linxiraos/pi-coding-agent/dap/session";
-import type {
-	DapCapabilities,
-	DapClientState,
-	DapEventMessage,
-	DapResolvedAdapter,
-} from "@linxiraos/pi-coding-agent/dap/types";
-import type { ToolSession } from "@linxiraos/pi-coding-agent/tools";
-import { DebugTool } from "@linxiraos/pi-coding-agent/tools/debug";
-import { cfgDebugEnabled } from "@linxiraos/pi-coding-agent/tools/settings";
+import { Settings } from "@linxiraos/zeta/config/settings";
+import * as dapModule from "@linxiraos/zeta/dap";
+import { connectSocket, DapClient, waitForTcpServerListening } from "@linxiraos/zeta/dap/client";
+import { DapSessionManager } from "@linxiraos/zeta/dap/session";
+import type { DapCapabilities, DapClientState, DapEventMessage, DapResolvedAdapter } from "@linxiraos/zeta/dap/types";
+import type { ToolSession } from "@linxiraos/zeta/tools";
+import { DebugTool } from "@linxiraos/zeta/tools/debug";
+import { cfgDebugEnabled } from "@linxiraos/zeta/tools/settings";
 import { removeWithRetries, withTimeout } from "@linxiraos/pi-utils";
 
 const TEST_ADAPTER: DapResolvedAdapter = {

@@ -11,7 +11,7 @@ import type { SlashCommandRuntime } from "../../src/slash-commands/types";
 import type { ToolSession } from "../../src/tools";
 import { SecurityScanTool } from "../../src/tools/security-scan";
 
-import { cfgSecurityEnabled } from "@linxiraos/pi-coding-agent/tools/settings";
+import { cfgSecurityEnabled } from "@linxiraos/zeta/tools/settings";
 import { createInMemoryAuthStorage } from "../helpers/agent-session-setup";
 
 const SARIF_FIXTURE = path.join(import.meta.dir, "..", "fixtures", "security", "generic-results.sarif");

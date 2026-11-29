@@ -9,15 +9,15 @@ import type {
 	BlobBrokerPurgeRequest,
 	BlobBrokerPurgeResponse,
 	BlobBrokerStatus,
-} from "@linxiraos/pi-coding-agent/blob-broker/protocol";
-import { ProviderFileCache } from "@linxiraos/pi-coding-agent/blob-broker/provider-file-types";
+} from "@linxiraos/zeta/blob-broker/protocol";
+import { ProviderFileCache } from "@linxiraos/zeta/blob-broker/provider-file-types";
 import {
 	type ImagesCliDependencies,
 	type ImagesCommandArgs,
 	type ImagesResolvedConfig,
 	runImagesCommand,
-} from "@linxiraos/pi-coding-agent/cli/images-cli";
-import { Settings } from "@linxiraos/pi-coding-agent/config/settings";
+} from "@linxiraos/zeta/cli/images-cli";
+import { Settings } from "@linxiraos/zeta/config/settings";
 import type { FetchImpl } from "@linxiraos/pi-utils";
 
 interface CapturedRequest {

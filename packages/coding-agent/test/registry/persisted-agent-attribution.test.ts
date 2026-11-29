@@ -1,10 +1,10 @@
 import { describe, expect, it } from "bun:test";
 import * as fs from "node:fs/promises";
 import * as path from "node:path";
-import { AgentLifecycleManager } from "@linxiraos/pi-coding-agent/registry/agent-lifecycle";
-import { AgentRegistry } from "@linxiraos/pi-coding-agent/registry/agent-registry";
-import type { AgentSession } from "@linxiraos/pi-coding-agent/session/agent-session";
-import { registerPersistedSubagents } from "@linxiraos/pi-coding-agent/registry/persisted-agents";
+import { AgentLifecycleManager } from "@linxiraos/zeta/registry/agent-lifecycle";
+import { AgentRegistry } from "@linxiraos/zeta/registry/agent-registry";
+import type { AgentSession } from "@linxiraos/zeta/session/agent-session";
+import { registerPersistedSubagents } from "@linxiraos/zeta/registry/persisted-agents";
 import { TempDir } from "@linxiraos/pi-utils";
 
 const SONNET = { provider: "anthropic", model: "claude-sonnet-5" };

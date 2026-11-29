@@ -6,10 +6,10 @@
 import { afterAll, afterEach, beforeEach, describe, expect, it } from "bun:test";
 import type { AgentMessage } from "@linxiraos/pi-agent-core";
 import type { AssistantMessage } from "@linxiraos/pi-ai";
-import { resetSettingsForTest, Settings } from "@linxiraos/pi-coding-agent/config/settings";
-import type { PendingTool } from "@linxiraos/pi-coding-agent/modes/types";
-import { UiHelpers } from "@linxiraos/pi-coding-agent/modes/utils/ui-helpers";
-import type { SessionContext } from "@linxiraos/pi-coding-agent/session/session-context";
+import { resetSettingsForTest, Settings } from "@linxiraos/zeta/config/settings";
+import type { PendingTool } from "@linxiraos/zeta/modes/types";
+import { UiHelpers } from "@linxiraos/zeta/modes/utils/ui-helpers";
+import type { SessionContext } from "@linxiraos/zeta/session/session-context";
 import { createInteractiveModeContext } from "../../helpers/interactive-mode-context";
 import { currentTheme, setCurrentTheme } from "@linxiraos/pi-tui/theme/runtime";
 

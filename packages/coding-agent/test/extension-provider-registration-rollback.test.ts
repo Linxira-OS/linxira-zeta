@@ -1,13 +1,13 @@
 import { describe, expect, test } from "bun:test";
 import type { UsageProvider, UsageReport } from "@linxiraos/pi-ai";
 import { unregisterOAuthProvider } from "@linxiraos/pi-ai/oauth";
-import { ModelRegistry } from "@linxiraos/pi-coding-agent/config/model-registry";
-import { ExtensionRuntime, loadExtensionFromFactory } from "@linxiraos/pi-coding-agent/extensibility/extensions/loader";
-import { ExtensionRunner } from "@linxiraos/pi-coding-agent/extensibility/extensions/runner";
-import type { ProviderConfig } from "@linxiraos/pi-coding-agent/extensibility/extensions/types";
-import { AuthStorage } from "@linxiraos/pi-coding-agent/session/auth-storage";
-import { SessionManager } from "@linxiraos/pi-coding-agent/session/session-manager";
-import { EventBus } from "@linxiraos/pi-coding-agent/utils/event-bus";
+import { ModelRegistry } from "@linxiraos/zeta/config/model-registry";
+import { ExtensionRuntime, loadExtensionFromFactory } from "@linxiraos/zeta/extensibility/extensions/loader";
+import { ExtensionRunner } from "@linxiraos/zeta/extensibility/extensions/runner";
+import type { ProviderConfig } from "@linxiraos/zeta/extensibility/extensions/types";
+import { AuthStorage } from "@linxiraos/zeta/session/auth-storage";
+import { SessionManager } from "@linxiraos/zeta/session/session-manager";
+import { EventBus } from "@linxiraos/zeta/utils/event-bus";
 import { TempDir } from "@linxiraos/pi-utils";
 
 const testProviderConfig: ProviderConfig = {

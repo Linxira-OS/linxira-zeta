@@ -2,8 +2,8 @@ import { describe, expect, it } from "bun:test";
 import * as fs from "node:fs/promises";
 import * as os from "node:os";
 import * as path from "node:path";
-import { Settings } from "@linxiraos/pi-coding-agent/config/settings";
-import { buildMemoryToolDeveloperInstructions, getMemoryRoot } from "@linxiraos/pi-coding-agent/memories";
+import { Settings } from "@linxiraos/zeta/config/settings";
+import { buildMemoryToolDeveloperInstructions, getMemoryRoot } from "@linxiraos/zeta/memories";
 import { removeWithRetries } from "@linxiraos/pi-utils";
 
 async function withTempDir<T>(fn: (dir: string) => Promise<T>): Promise<T> {

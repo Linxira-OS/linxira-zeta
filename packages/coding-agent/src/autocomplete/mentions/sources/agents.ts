@@ -274,7 +274,13 @@ export class AgentsMentionSource implements MentionSource {
 
 		for (const peer of livePeers) {
 			const peerTitle = compactTitle(peer.title, `pid ${peer.pid}`);
-			const folder = peer.project === mesh?.project ? undefined : path.basename(peer.project);
+			const peerProject = "project" in peer ? peer.project : undefined;
+			const folder =
+				peerProject === (mesh as { project?: string } | undefined)?.project
+					? undefined
+					: peerProject
+						? path.basename(peerProject)
+						: undefined;
 			const distance = folder ? 2 : 1;
 			const where = `peer ${peer.pid}${folder ? ` ${folder}` : ""}`;
 			if (explicit || isLiveStatus(peer.status)) {

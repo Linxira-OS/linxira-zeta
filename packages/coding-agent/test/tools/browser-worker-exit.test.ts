@@ -1,18 +1,12 @@
 import { afterAll, describe, expect, it, spyOn } from "bun:test";
 import type { ImageContent, TextContent } from "@linxiraos/pi-ai";
-import { Settings } from "@linxiraos/pi-coding-agent/config/settings";
-import { disposeAllVmContexts } from "@linxiraos/pi-coding-agent/eval/js/context-manager";
-import * as toolBridge from "@linxiraos/pi-coding-agent/eval/js/tool-bridge";
-import { createBrowserPrelude } from "@linxiraos/pi-coding-agent/tools/browser";
-import {
-	getTab,
-	listTabs,
-	releaseAllTabs,
-	releaseTab,
-	runInTab,
-} from "@linxiraos/pi-coding-agent/tools/browser/tab-supervisor";
-import type { WorkerInbound } from "@linxiraos/pi-coding-agent/tools/browser/tab-protocol";
-import type { ToolSession } from "@linxiraos/pi-coding-agent/tools/index";
+import { Settings } from "@linxiraos/zeta/config/settings";
+import { disposeAllVmContexts } from "@linxiraos/zeta/eval/js/context-manager";
+import * as toolBridge from "@linxiraos/zeta/eval/js/tool-bridge";
+import { createBrowserPrelude } from "@linxiraos/zeta/tools/browser";
+import { getTab, listTabs, releaseAllTabs, releaseTab, runInTab } from "@linxiraos/zeta/tools/browser/tab-supervisor";
+import type { WorkerInbound } from "@linxiraos/zeta/tools/browser/tab-protocol";
+import type { ToolSession } from "@linxiraos/zeta/tools/index";
 import { rejectionOf } from "../helpers/rejection";
 import { chromiumAvailable } from "./chromium-probe";
 

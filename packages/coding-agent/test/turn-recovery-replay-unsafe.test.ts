@@ -5,15 +5,15 @@ import * as AIError from "@linxiraos/pi-ai/error";
 import { kCursorExecResolved } from "@linxiraos/pi-ai/utils/block-symbols";
 import { getBundledModel } from "@linxiraos/pi-catalog/models";
 import type { Model, Usage } from "@linxiraos/pi-catalog/types";
-import { ModelRegistry } from "@linxiraos/pi-coding-agent/config/model-registry";
-import { Settings } from "@linxiraos/pi-coding-agent/config/settings";
-import { AuthStorage } from "@linxiraos/pi-coding-agent/session/auth-storage";
+import { ModelRegistry } from "@linxiraos/zeta/config/model-registry";
+import { Settings } from "@linxiraos/zeta/config/settings";
+import { AuthStorage } from "@linxiraos/zeta/session/auth-storage";
 import {
 	type RecoveryCompactionResult,
 	kUsageLimitRequestProvider,
 	TurnRecovery,
 	type TurnRecoveryHost,
-} from "@linxiraos/pi-coding-agent/session/turn-recovery";
+} from "@linxiraos/zeta/session/turn-recovery";
 import { TempDir } from "@linxiraos/pi-utils";
 import { createProviderErrorMessage } from "../../ai/src/providers/error-message";
 import { streamFactoryDroidGemini } from "../../ai/src/providers/factory-droid/gemini";

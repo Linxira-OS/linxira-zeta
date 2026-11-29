@@ -1,10 +1,10 @@
 import { afterAll, afterEach, describe, expect, it, vi } from "bun:test";
 import type { AuthStorage } from "@linxiraos/pi-ai";
 import type { FetchImpl } from "@linxiraos/pi-ai/types";
-import { ModelRegistry } from "@linxiraos/pi-coding-agent/config/model-registry";
-import type { SearchParams } from "@linxiraos/pi-coding-agent/web/search/providers/base";
-import { searchOllama } from "@linxiraos/pi-coding-agent/web/search/providers/ollama";
-import { parseSearchQuery } from "@linxiraos/pi-coding-agent/web/search/query";
+import { ModelRegistry } from "@linxiraos/zeta/config/model-registry";
+import type { SearchParams } from "@linxiraos/zeta/web/search/providers/base";
+import { searchOllama } from "@linxiraos/zeta/web/search/providers/ollama";
+import { parseSearchQuery } from "@linxiraos/zeta/web/search/query";
 import { createInMemoryAuthStorage } from "../../helpers/agent-session-setup";
 
 const OLLAMA_SEARCH_URL = "https://ollama.com/api/web_search";

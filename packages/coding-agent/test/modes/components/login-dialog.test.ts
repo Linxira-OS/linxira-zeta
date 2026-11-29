@@ -1,6 +1,6 @@
 import { afterAll, beforeAll, describe, expect, it, spyOn } from "bun:test";
 import * as oauth from "@linxiraos/pi-ai/oauth";
-import { resetSettingsForTest, Settings } from "@linxiraos/pi-coding-agent/config/settings";
+import { resetSettingsForTest, Settings } from "@linxiraos/zeta/config/settings";
 import { cellGrid } from "@linxiraos/pi-tui/testing/cells";
 import { createTestTerminal } from "@linxiraos/pi-tui/testing/terminal";
 import { loadThemeSync } from "@linxiraos/pi-tui/theme/loader";

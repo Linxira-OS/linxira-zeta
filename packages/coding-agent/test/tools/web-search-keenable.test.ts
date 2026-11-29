@@ -1,8 +1,8 @@
 import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from "bun:test";
 import type { AuthStorage, FetchImpl } from "@linxiraos/pi-ai";
-import { ModelRegistry } from "@linxiraos/pi-coding-agent/config/model-registry";
-import { getSearchProvider } from "@linxiraos/pi-coding-agent/web/search/provider";
-import { searchKeenable } from "@linxiraos/pi-coding-agent/web/search/providers/keenable";
+import { ModelRegistry } from "@linxiraos/zeta/config/model-registry";
+import { getSearchProvider } from "@linxiraos/zeta/web/search/provider";
+import { searchKeenable } from "@linxiraos/zeta/web/search/providers/keenable";
 import { createInMemoryAuthStorage } from "../helpers/agent-session-setup";
 
 const TEST_KEY = "keen_test_key";

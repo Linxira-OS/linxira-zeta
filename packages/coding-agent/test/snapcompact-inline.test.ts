@@ -18,8 +18,8 @@ import {
 	planInlineSwaps,
 	type SnapcompactInlineOptions,
 	SnapcompactInlineTransformer,
-} from "@linxiraos/pi-coding-agent/session/snapcompact-inline";
-import type { ReadToolDetails } from "@linxiraos/pi-coding-agent/tools/details/read";
+} from "@linxiraos/zeta/session/snapcompact-inline";
+import type { ReadToolDetails } from "@linxiraos/zeta/tools/details/read";
 import * as snapcompact from "@linxiraos/zeta-compact";
 import { createAssistantMessage } from "./helpers/agent-session-setup";
 

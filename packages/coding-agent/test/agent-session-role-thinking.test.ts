@@ -6,23 +6,19 @@ import { createMockModel } from "@linxiraos/pi-ai/providers/mock";
 import { buildModel } from "@linxiraos/pi-catalog/build";
 import { THINKING_EFFORTS } from "@linxiraos/pi-catalog/effort";
 import { getBundledModel } from "@linxiraos/pi-catalog/models";
-import * as autoThinkingClassifier from "@linxiraos/pi-coding-agent/auto-thinking/classifier";
-import { ModelRegistry } from "@linxiraos/pi-coding-agent/config/model-registry";
-import { Settings } from "@linxiraos/pi-coding-agent/config/settings";
-import { AgentSession } from "@linxiraos/pi-coding-agent/session/agent-session";
-import { AuthStorage } from "@linxiraos/pi-coding-agent/session/auth-storage";
-import { SKILL_PROMPT_MESSAGE_TYPE } from "@linxiraos/pi-coding-agent/session/messages";
-import { SessionManager } from "@linxiraos/pi-coding-agent/session/session-manager";
-import { thinkingLevelWord } from "@linxiraos/pi-coding-agent/modes/view-model/status-line/segments";
-import {
-	AUTO_THINKING,
-	clampAutoThinkingEffort,
-	resolveProvisionalAutoLevel,
-} from "@linxiraos/pi-coding-agent/thinking/levels";
+import * as autoThinkingClassifier from "@linxiraos/zeta/auto-thinking/classifier";
+import { ModelRegistry } from "@linxiraos/zeta/config/model-registry";
+import { Settings } from "@linxiraos/zeta/config/settings";
+import { AgentSession } from "@linxiraos/zeta/session/agent-session";
+import { AuthStorage } from "@linxiraos/zeta/session/auth-storage";
+import { SKILL_PROMPT_MESSAGE_TYPE } from "@linxiraos/zeta/session/messages";
+import { SessionManager } from "@linxiraos/zeta/session/session-manager";
+import { thinkingLevelWord } from "@linxiraos/zeta/modes/view-model/status-line/segments";
+import { AUTO_THINKING, clampAutoThinkingEffort, resolveProvisionalAutoLevel } from "@linxiraos/zeta/thinking/levels";
 import { TempDir } from "@linxiraos/pi-utils";
 import { createAssistantMessage } from "./helpers/agent-session-setup";
 
-import { cfgDefaultThinkingLevel } from "@linxiraos/pi-coding-agent/session/settings";
+import { cfgDefaultThinkingLevel } from "@linxiraos/zeta/session/settings";
 
 describe("AgentSession role model thinking behavior", () => {
 	let tempDir: TempDir;

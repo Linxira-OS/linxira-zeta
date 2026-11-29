@@ -1,6 +1,6 @@
 import { describe, expect, it } from "bun:test";
 import type { UsageReport } from "@linxiraos/pi-ai";
-import { buildUsageReportText } from "@linxiraos/pi-coding-agent/slash-commands/helpers/usage-report";
+import { buildUsageReportText } from "@linxiraos/zeta/slash-commands/helpers/usage-report";
 
 describe("buildUsageReportText", () => {
 	it("falls back to scoped account when metadata identities are empty strings", async () => {

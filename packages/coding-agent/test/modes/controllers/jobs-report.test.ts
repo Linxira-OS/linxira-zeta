@@ -1,7 +1,7 @@
 import { describe, expect, it } from "bun:test";
-import { CommandController } from "@linxiraos/pi-coding-agent/modes/controllers/command-controller";
-import type { InteractiveModeContext } from "@linxiraos/pi-coding-agent/modes/types";
-import type { AsyncJobSnapshotItem } from "@linxiraos/pi-coding-agent/session/agent-session";
+import { CommandController } from "@linxiraos/zeta/modes/controllers/command-controller";
+import type { InteractiveModeContext } from "@linxiraos/zeta/modes/types";
+import type { AsyncJobSnapshotItem } from "@linxiraos/zeta/session/agent-session";
 import type { JSXNode } from "@linxiraos/pi-tui";
 import { printRows } from "../../../src/ui/print-rows";
 

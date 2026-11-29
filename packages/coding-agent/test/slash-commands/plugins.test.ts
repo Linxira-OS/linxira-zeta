@@ -3,18 +3,15 @@ import * as fs from "node:fs/promises";
 import * as os from "node:os";
 import * as path from "node:path";
 import { stripVTControlCharacters } from "node:util";
-import type { EffectiveExtensionRoots } from "@linxiraos/pi-coding-agent/capability/types";
-import { Settings } from "@linxiraos/pi-coding-agent/config/settings";
-import { PluginManager } from "@linxiraos/pi-coding-agent/extensibility/plugins";
-import {
-	MarketplaceManager,
-	writeInstalledPluginsRegistry,
-} from "@linxiraos/pi-coding-agent/extensibility/plugins/marketplace";
-import { loadSkills } from "@linxiraos/pi-coding-agent/extensibility/skills";
-import type { InteractiveModeContext } from "@linxiraos/pi-coding-agent/modes/types";
-import { executeBuiltinSlashCommand } from "@linxiraos/pi-coding-agent/slash-commands/builtin-registry";
+import type { EffectiveExtensionRoots } from "@linxiraos/zeta/capability/types";
+import { Settings } from "@linxiraos/zeta/config/settings";
+import { PluginManager } from "@linxiraos/zeta/extensibility/plugins";
+import { MarketplaceManager, writeInstalledPluginsRegistry } from "@linxiraos/zeta/extensibility/plugins/marketplace";
+import { loadSkills } from "@linxiraos/zeta/extensibility/skills";
+import type { InteractiveModeContext } from "@linxiraos/zeta/modes/types";
+import { executeBuiltinSlashCommand } from "@linxiraos/zeta/slash-commands/builtin-registry";
 import * as piUtils from "@linxiraos/pi-utils";
-import { printRows } from "@linxiraos/pi-coding-agent/ui/print-rows";
+import { printRows } from "@linxiraos/zeta/ui/print-rows";
 import type { JSXNode } from "@linxiraos/pi-tui";
 import { removeWithRetries } from "@linxiraos/pi-utils";
 

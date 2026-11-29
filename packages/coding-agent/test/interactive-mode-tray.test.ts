@@ -3,32 +3,32 @@ import * as path from "node:path";
 import { type } from "@linxiraos/zeta-schema";
 import { Agent, type AgentTool, ThinkingLevel } from "@linxiraos/pi-agent-core";
 import { createMockModel } from "@linxiraos/pi-ai/providers/mock";
-import { AsyncJobManager } from "@linxiraos/pi-coding-agent/async/job-manager";
-import { ModelRegistry } from "@linxiraos/pi-coding-agent/config/model-registry";
-import { resetSettingsForTest, Settings } from "@linxiraos/pi-coding-agent/config/settings";
-import type { JobWidgetRegistry } from "@linxiraos/pi-coding-agent/job-widgets/types";
-import { SelectorController } from "@linxiraos/pi-coding-agent/modes/controllers/selector-controller";
-import { InteractiveMode } from "@linxiraos/pi-coding-agent/modes/interactive-mode";
-import { SessionFocusController } from "@linxiraos/pi-coding-agent/modes/controllers/session-focus-controller";
-import { cfgDisplayPinnedAgents } from "@linxiraos/pi-coding-agent/modes/settings";
-import { AgentRegistry } from "@linxiraos/pi-coding-agent/registry/agent-registry";
-import { AgentSession } from "@linxiraos/pi-coding-agent/session/agent-session";
-import { asyncJobSnapshot, asyncJobTree } from "@linxiraos/pi-coding-agent/session/async-job-views";
-import { AuthStorage } from "@linxiraos/pi-coding-agent/session/auth-storage";
-import { SessionManager } from "@linxiraos/pi-coding-agent/session/session-manager";
+import { AsyncJobManager } from "@linxiraos/zeta/async/job-manager";
+import { ModelRegistry } from "@linxiraos/zeta/config/model-registry";
+import { resetSettingsForTest, Settings } from "@linxiraos/zeta/config/settings";
+import type { JobWidgetRegistry } from "@linxiraos/zeta/job-widgets/types";
+import { SelectorController } from "@linxiraos/zeta/modes/controllers/selector-controller";
+import { InteractiveMode } from "@linxiraos/zeta/modes/interactive-mode";
+import { SessionFocusController } from "@linxiraos/zeta/modes/controllers/session-focus-controller";
+import { cfgDisplayPinnedAgents } from "@linxiraos/zeta/modes/settings";
+import { AgentRegistry } from "@linxiraos/zeta/registry/agent-registry";
+import { AgentSession } from "@linxiraos/zeta/session/agent-session";
+import { asyncJobSnapshot, asyncJobTree } from "@linxiraos/zeta/session/async-job-views";
+import { AuthStorage } from "@linxiraos/zeta/session/auth-storage";
+import { SessionManager } from "@linxiraos/zeta/session/session-manager";
 import {
 	type SubagentLifecyclePayload,
 	type SubagentProgressPayload,
 	TASK_SUBAGENT_LIFECYCLE_CHANNEL,
 	TASK_SUBAGENT_PROGRESS_CHANNEL,
-} from "@linxiraos/pi-coding-agent/task";
-import { EventBus } from "@linxiraos/pi-coding-agent/utils/event-bus";
+} from "@linxiraos/zeta/task";
+import { EventBus } from "@linxiraos/zeta/utils/event-bus";
 import { createRoot, isUiNode, resolveChildren, type Signal, signal, type UiNode } from "@linxiraos/pi-tui";
 import { staticEnvironment } from "@linxiraos/pi-tui/term/paint";
 import { describeTree } from "@linxiraos/pi-tui/testing/corpus";
 import { currentTheme } from "@linxiraos/pi-tui/theme/runtime";
-import type { JobWidgetView } from "@linxiraos/pi-coding-agent/tools/details/job-widget";
-import type { AgentProgress } from "@linxiraos/pi-coding-agent/task/task-details";
+import type { JobWidgetView } from "@linxiraos/zeta/tools/details/job-widget";
+import type { AgentProgress } from "@linxiraos/zeta/task/task-details";
 import { TempDir } from "@linxiraos/pi-utils";
 import { NATIVE_DOCK } from "../src/ui/shell/dock";
 import { initTheme } from "../src/ui/theme/service";

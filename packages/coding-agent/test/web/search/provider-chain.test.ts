@@ -1,10 +1,10 @@
 import { afterEach, describe, expect, it } from "bun:test";
-import { ModelRegistry } from "@linxiraos/pi-coding-agent/config/model-registry";
-import { resolveModelRoleValue, resolveRoleChain } from "@linxiraos/pi-coding-agent/config/model-resolver";
-import { roleCandidatePool } from "@linxiraos/pi-coding-agent/config/model-roles";
-import { Settings } from "@linxiraos/pi-coding-agent/config/settings";
-import type { AuthStorage } from "@linxiraos/pi-coding-agent/session/auth-storage";
-import { getSearchProvider } from "@linxiraos/pi-coding-agent/web/search/provider";
+import { ModelRegistry } from "@linxiraos/zeta/config/model-registry";
+import { resolveModelRoleValue, resolveRoleChain } from "@linxiraos/zeta/config/model-resolver";
+import { roleCandidatePool } from "@linxiraos/zeta/config/model-roles";
+import { Settings } from "@linxiraos/zeta/config/settings";
+import type { AuthStorage } from "@linxiraos/zeta/session/auth-storage";
+import { getSearchProvider } from "@linxiraos/zeta/web/search/provider";
 import { createInMemoryAuthStorage } from "../../helpers/agent-session-setup";
 
 const originalPerplexityApiKey = process.env.PERPLEXITY_API_KEY;

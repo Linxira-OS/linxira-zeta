@@ -15,9 +15,9 @@ import * as fs from "node:fs/promises";
 import * as os from "node:os";
 import * as path from "node:path";
 import { AuthStorage, SqliteAuthCredentialStore } from "@linxiraos/pi-ai";
-import { MCPManager } from "@linxiraos/pi-coding-agent/mcp/manager";
-import * as oauthFlow from "@linxiraos/pi-coding-agent/mcp/oauth-flow";
-import type { MCPServerConfig } from "@linxiraos/pi-coding-agent/mcp/types";
+import { MCPManager } from "@linxiraos/zeta/mcp/manager";
+import * as oauthFlow from "@linxiraos/zeta/mcp/oauth-flow";
+import type { MCPServerConfig } from "@linxiraos/zeta/mcp/types";
 import { removeWithRetries } from "@linxiraos/pi-utils";
 
 const CREDENTIAL_ID = "mcp_oauth_test_1908";

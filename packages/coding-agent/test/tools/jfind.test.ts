@@ -4,32 +4,22 @@ import * as os from "node:os";
 import * as path from "node:path";
 import type { Judge, JudgmentRequest, JudgmentResult, NoulAnswer, Questions } from "@linxiraos/pi-ai";
 import { tokenUsage } from "@linxiraos/pi-ai";
-import { ModelRegistry } from "@linxiraos/pi-coding-agent/config/model-registry";
-import { Settings } from "@linxiraos/pi-coding-agent/config/settings";
-import { InternalUrlRouter } from "@linxiraos/pi-coding-agent/internal-urls/router";
-import { InternalUrlFilesystem } from "@linxiraos/pi-coding-agent/internal-urls/url-filesystem";
-import { ChainJudge } from "@linxiraos/pi-coding-agent/judgment";
-import { FindTool } from "@linxiraos/pi-coding-agent/tools/jfind";
-import {
-	type SpotlightClient,
-	SpotlightError,
-	type SpotlightRequest,
-} from "@linxiraos/pi-coding-agent/spotlight/client";
-import { type CascadeSpotlight, runCascade } from "@linxiraos/pi-coding-agent/tools/jfind/cascade";
-import { keywordsFromQuery } from "@linxiraos/pi-coding-agent/tools/jfind/keywords";
-import { grepIndex } from "@linxiraos/pi-coding-agent/tools/jfind/lexical";
-import {
-	mergeHeat,
-	type Passage,
-	selectWindows,
-	sketch,
-	windows,
-} from "@linxiraos/pi-coding-agent/tools/jfind/passages";
-import { readText, ReadTextError } from "@linxiraos/pi-coding-agent/tools/jfind/text";
-import { eligibleFile, renderTree, resolveSearchRoot } from "@linxiraos/pi-coding-agent/tools/jfind/tree";
-import { cfgFindTimeoutMs } from "@linxiraos/pi-coding-agent/tools/settings";
-import { ToolAbortError } from "@linxiraos/pi-coding-agent/tools/tool-errors";
-import { resolveSearchResultPath } from "@linxiraos/pi-coding-agent/tools/path-utils";
+import { ModelRegistry } from "@linxiraos/zeta/config/model-registry";
+import { Settings } from "@linxiraos/zeta/config/settings";
+import { InternalUrlRouter } from "@linxiraos/zeta/internal-urls/router";
+import { InternalUrlFilesystem } from "@linxiraos/zeta/internal-urls/url-filesystem";
+import { ChainJudge } from "@linxiraos/zeta/judgment";
+import { FindTool } from "@linxiraos/zeta/tools/jfind";
+import { type SpotlightClient, SpotlightError, type SpotlightRequest } from "@linxiraos/zeta/spotlight/client";
+import { type CascadeSpotlight, runCascade } from "@linxiraos/zeta/tools/jfind/cascade";
+import { keywordsFromQuery } from "@linxiraos/zeta/tools/jfind/keywords";
+import { grepIndex } from "@linxiraos/zeta/tools/jfind/lexical";
+import { mergeHeat, type Passage, selectWindows, sketch, windows } from "@linxiraos/zeta/tools/jfind/passages";
+import { readText, ReadTextError } from "@linxiraos/zeta/tools/jfind/text";
+import { eligibleFile, renderTree, resolveSearchRoot } from "@linxiraos/zeta/tools/jfind/tree";
+import { cfgFindTimeoutMs } from "@linxiraos/zeta/tools/settings";
+import { ToolAbortError } from "@linxiraos/zeta/tools/tool-errors";
+import { resolveSearchResultPath } from "@linxiraos/zeta/tools/path-utils";
 import { formatDuration, removeWithRetries } from "@linxiraos/pi-utils";
 import { createInMemoryAuthStorage } from "../helpers/agent-session-setup";
 import { rejectionOf } from "../helpers/rejection";

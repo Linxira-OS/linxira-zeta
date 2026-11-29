@@ -2,13 +2,8 @@ import { afterEach, beforeEach, describe, expect, it } from "bun:test";
 import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
-import type {
-	ArchiveCall,
-	ArchiveGrepHit,
-	ArchiveMessage,
-	ArchiveStat,
-} from "@linxiraos/pi-coding-agent/archive/activity";
-import type { ArchiveTranscript } from "@linxiraos/pi-coding-agent/archive/transcript";
+import type { ArchiveCall, ArchiveGrepHit, ArchiveMessage, ArchiveStat } from "@linxiraos/zeta/archive/activity";
+import type { ArchiveTranscript } from "@linxiraos/zeta/archive/transcript";
 import type {
 	ArchiveProject,
 	ArchivePrompt,
@@ -16,18 +11,14 @@ import type {
 	ArchiveSearchHit,
 	ArchiveSession,
 	ArchiveSessionDetail,
-} from "@linxiraos/pi-coding-agent/archive/archive";
-import { createArchivePrelude } from "@linxiraos/pi-coding-agent/archive/prelude-definition";
-import { Settings } from "@linxiraos/pi-coding-agent/config/settings";
-import { HistoryStorage } from "@linxiraos/pi-coding-agent/session/history-storage";
-import {
-	closeSessionIndex,
-	recordSessionRecap,
-	recordSessionTitle,
-} from "@linxiraos/pi-coding-agent/session/session-index";
-import { sessionDirForCwd } from "@linxiraos/pi-coding-agent/session/session-paths";
-import { syncTranscripts } from "@linxiraos/pi-coding-agent/daemon/modules/transcripts";
-import type { ToolSession } from "@linxiraos/pi-coding-agent/tools";
+} from "@linxiraos/zeta/archive/archive";
+import { createArchivePrelude } from "@linxiraos/zeta/archive/prelude-definition";
+import { Settings } from "@linxiraos/zeta/config/settings";
+import { HistoryStorage } from "@linxiraos/zeta/session/history-storage";
+import { closeSessionIndex, recordSessionRecap, recordSessionTitle } from "@linxiraos/zeta/session/session-index";
+import { sessionDirForCwd } from "@linxiraos/zeta/session/session-paths";
+import { syncTranscripts } from "@linxiraos/zeta/daemon/modules/transcripts";
+import type { ToolSession } from "@linxiraos/zeta/tools";
 import { getConfigRootDir, removeSyncWithRetries, setAgentDir } from "@linxiraos/pi-utils";
 import { makeAssistantMessage } from "./session-manager/helpers";
 

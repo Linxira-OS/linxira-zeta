@@ -1,12 +1,12 @@
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "bun:test";
-import { CollabController } from "@linxiraos/pi-coding-agent/collab/controller";
-import { CollabHost } from "@linxiraos/pi-coding-agent/collab/host";
-import { resetSettingsForTest, Settings } from "@linxiraos/pi-coding-agent/config/settings";
-import type { InteractiveModeContext } from "@linxiraos/pi-coding-agent/modes/types";
+import { CollabController } from "@linxiraos/zeta/collab/controller";
+import { CollabHost } from "@linxiraos/zeta/collab/host";
+import { resetSettingsForTest, Settings } from "@linxiraos/zeta/config/settings";
+import type { InteractiveModeContext } from "@linxiraos/zeta/modes/types";
 import {
 	type BuiltinSlashCommandRuntime,
 	executeBuiltinSlashCommand,
-} from "@linxiraos/pi-coding-agent/slash-commands/builtin-registry";
+} from "@linxiraos/zeta/slash-commands/builtin-registry";
 import type { JSXNode } from "@linxiraos/pi-tui";
 import { createTestTerminal } from "@linxiraos/pi-tui/testing/terminal";
 import { visibleWidth } from "@linxiraos/pi-tui/text/width";

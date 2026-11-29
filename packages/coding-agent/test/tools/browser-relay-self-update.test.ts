@@ -1,18 +1,14 @@
 import { afterEach, beforeEach, describe, expect, it, spyOn, vi } from "bun:test";
 import * as nodeFs from "node:fs";
 import * as fs from "node:fs/promises";
-import { RelayBridge, type RelaySocket } from "@linxiraos/pi-coding-agent/tools/browser/relay/bridge";
+import { RelayBridge, type RelaySocket } from "@linxiraos/zeta/tools/browser/relay/bridge";
 import {
 	extensionIdForPath,
 	installedRelayExtensionVersion,
 	relayExtensionFiles,
 	writeRelayExtension,
-} from "@linxiraos/pi-coding-agent/tools/browser/relay/extension-files";
-import type {
-	RelayExtensionStamp,
-	RelayToExtMessage,
-	TabSnapshot,
-} from "@linxiraos/pi-coding-agent/tools/browser/relay/protocol";
+} from "@linxiraos/zeta/tools/browser/relay/extension-files";
+import type { RelayExtensionStamp, RelayToExtMessage, TabSnapshot } from "@linxiraos/zeta/tools/browser/relay/protocol";
 import { TempDir } from "@linxiraos/pi-utils";
 import { VERSION } from "@linxiraos/pi-utils/dirs";
 
@@ -50,8 +46,8 @@ function tab(tabId: number): TabSnapshot {
 
 interface Hello {
 	instanceId?: string;
-	ompVersion?: string;
-	ompBuild?: string;
+	zetaVersion?: string;
+	zetaBuild?: string;
 	reloadProtocol?: number;
 	extensionId?: string;
 	attachedTabIds?: number[];
@@ -60,8 +56,8 @@ interface Hello {
 function hello(bridge: RelayBridge, socket: FakeExtSocket, opts: Hello = {}): void {
 	const {
 		instanceId = "chrome",
-		ompVersion = OLD,
-		ompBuild,
+		zetaVersion = OLD,
+		zetaBuild,
 		reloadProtocol = 1,
 		extensionId = EXTENSION_ID,
 		attachedTabIds = [],
@@ -75,8 +71,8 @@ function hello(bridge: RelayBridge, socket: FakeExtSocket, opts: Hello = {}): vo
 			userAgent: "test",
 			browserVersion: "Chrome/155.0.0.0",
 			discardedTabsProtocol: 1,
-			ompVersion,
-			ompBuild,
+			zetaVersion,
+			zetaBuild,
 			reloadProtocol,
 			tabs: [tab(1)],
 			attachedTabIds,
@@ -127,7 +123,7 @@ describe("relay extension self-update decisions", () => {
 		expect(socket.closed).toBe(true);
 		expect(bridge.ready).toBe(false);
 		const reloaded = new FakeExtSocket();
-		hello(bridge, reloaded, { ompVersion: VERSION });
+		hello(bridge, reloaded, { zetaVersion: VERSION });
 		expect(bridge.ready).toBe(true);
 		expect(bridge.versionInfo("ws://x/cdp").ompExtensionVersion).toBe(VERSION);
 		expect(calls).toHaveLength(1);
@@ -139,7 +135,7 @@ describe("relay extension self-update decisions", () => {
 		hello(bridge, reloading, { instanceId: "chrome" });
 		hello(bridge, new FakeExtSocket(), {
 			instanceId: "edge",
-			ompVersion: VERSION,
+			zetaVersion: VERSION,
 		});
 		await finish(true);
 		expect(reloading.reloads).toBe(1);
@@ -168,15 +164,15 @@ describe("relay extension self-update decisions", () => {
 
 	it("leaves an extension installed by this omp or a newer one alone", () => {
 		const { bridge, calls } = bridgeWithUpdater();
-		hello(bridge, new FakeExtSocket(), { ompVersion: VERSION });
-		hello(bridge, new FakeExtSocket(), { ompVersion: "999.0.0" });
+		hello(bridge, new FakeExtSocket(), { zetaVersion: VERSION });
+		hello(bridge, new FakeExtSocket(), { zetaVersion: "999.0.0" });
 		expect(calls).toEqual([]);
 	});
 
 	it("leaves an extension with no omp version stamp alone", () => {
 		const { bridge, calls } = bridgeWithUpdater();
-		hello(bridge, new FakeExtSocket(), { ompVersion: "" });
-		hello(bridge, new FakeExtSocket(), { ompVersion: "dev" });
+		hello(bridge, new FakeExtSocket(), { zetaVersion: "" });
+		hello(bridge, new FakeExtSocket(), { zetaVersion: "dev" });
 		expect(calls).toEqual([]);
 	});
 
@@ -402,7 +398,7 @@ describe("relay extension self-update decisions", () => {
 		expect(again.reloads).toBe(0);
 		bridge.extClosed(again);
 		const newer = new FakeExtSocket();
-		hello(bridge, newer, { ompVersion: "18.7.0" });
+		hello(bridge, newer, { zetaVersion: "18.7.0" });
 		await finish(true);
 		expect(newer.reloads).toBe(1);
 		const back = new FakeExtSocket();
@@ -435,17 +431,17 @@ describe("reloading into the installed folder", () => {
 
 	it("reloads an extension running another build of this omp version, once per running build", async () => {
 		const { bridge, writes } = bridgeWithFolder({
-			ompVersion: VERSION,
-			ompBuild: "rebuilt",
+			zetaVersion: VERSION,
+			zetaBuild: "rebuilt",
 		});
 		const socket = new FakeExtSocket();
-		hello(bridge, socket, { ompVersion: VERSION, ompBuild: "stale" });
+		hello(bridge, socket, { zetaVersion: VERSION, zetaBuild: "stale" });
 		await flushMicrotasks();
 		expect(socket.reloads).toBe(1);
 		expect(socket.closed).toBe(true);
 		// Chrome kept the old service worker: the same build is back, and asking again would loop.
 		const back = new FakeExtSocket();
-		hello(bridge, back, { ompVersion: VERSION, ompBuild: "stale" });
+		hello(bridge, back, { zetaVersion: VERSION, zetaBuild: "stale" });
 		await flushMicrotasks();
 		expect(back.reloads).toBe(0);
 		expect(writes).toEqual([]);
@@ -453,14 +449,14 @@ describe("reloading into the installed folder", () => {
 
 	it("leaves an extension running its folder's build alone until a recheck finds the folder changed", async () => {
 		const { bridge, installed } = bridgeWithFolder({
-			ompVersion: VERSION,
-			ompBuild: "current",
+			zetaVersion: VERSION,
+			zetaBuild: "current",
 		});
 		const socket = new FakeExtSocket();
-		hello(bridge, socket, { ompVersion: VERSION, ompBuild: "current" });
+		hello(bridge, socket, { zetaVersion: VERSION, zetaBuild: "current" });
 		await flushMicrotasks();
 		expect(socket.reloads).toBe(0);
-		installed.stamp = { ompVersion: VERSION, ompBuild: "rebuilt" };
+		installed.stamp = { zetaVersion: VERSION, zetaBuild: "rebuilt" };
 		bridge.recheckExtensions();
 		await flushMicrotasks();
 		expect(socket.reloads).toBe(1);
@@ -468,12 +464,12 @@ describe("reloading into the installed folder", () => {
 
 	it("waits for the last CDP client to leave before reloading", async () => {
 		const { bridge } = bridgeWithFolder({
-			ompVersion: VERSION,
-			ompBuild: "rebuilt",
+			zetaVersion: VERSION,
+			zetaBuild: "rebuilt",
 		});
 		const conn = bridge.cdpConnected(FAKE_CDP);
 		const socket = new FakeExtSocket();
-		hello(bridge, socket, { ompVersion: VERSION, ompBuild: "stale" });
+		hello(bridge, socket, { zetaVersion: VERSION, zetaBuild: "stale" });
 		await flushMicrotasks();
 		expect(socket.reloads).toBe(0);
 		bridge.cdpClosed(conn);
@@ -484,7 +480,7 @@ describe("reloading into the installed folder", () => {
 	it("never reloads an extension whose folder omp does not manage", async () => {
 		const { bridge } = bridgeWithFolder(null);
 		const socket = new FakeExtSocket();
-		hello(bridge, socket, { ompVersion: VERSION, ompBuild: "anything" });
+		hello(bridge, socket, { zetaVersion: VERSION, zetaBuild: "anything" });
 		await flushMicrotasks();
 		expect(socket.reloads).toBe(0);
 	});

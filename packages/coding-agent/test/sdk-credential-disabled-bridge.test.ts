@@ -4,15 +4,15 @@ import * as os from "node:os";
 import * as path from "node:path";
 import { AuthStorage, type CredentialDisabledEvent, getOAuthProviders } from "@linxiraos/pi-ai";
 import * as oauthUtils from "@linxiraos/pi-ai/oauth";
-import { ModelRegistry } from "@linxiraos/pi-coding-agent/config/model-registry";
-import { Settings } from "@linxiraos/pi-coding-agent/config/settings";
-import type { Extension, ExtensionError, ExtensionFactory } from "@linxiraos/pi-coding-agent/extensibility/extensions";
-import { ExtensionRunner } from "@linxiraos/pi-coding-agent/extensibility/extensions";
-import { ExtensionRuntime } from "@linxiraos/pi-coding-agent/extensibility/extensions/loader";
-import { createAgentSession } from "@linxiraos/pi-coding-agent/sdk";
-import type { AgentSession, AgentSessionEvent } from "@linxiraos/pi-coding-agent/session/agent-session";
-import { CREDENTIAL_DISABLED_NOTICE_SOURCE } from "@linxiraos/pi-coding-agent/session/credential-disabled-notice";
-import { SessionManager } from "@linxiraos/pi-coding-agent/session/session-manager";
+import { ModelRegistry } from "@linxiraos/zeta/config/model-registry";
+import { Settings } from "@linxiraos/zeta/config/settings";
+import type { Extension, ExtensionError, ExtensionFactory } from "@linxiraos/zeta/extensibility/extensions";
+import { ExtensionRunner } from "@linxiraos/zeta/extensibility/extensions";
+import { ExtensionRuntime } from "@linxiraos/zeta/extensibility/extensions/loader";
+import { createAgentSession } from "@linxiraos/zeta/sdk";
+import type { AgentSession, AgentSessionEvent } from "@linxiraos/zeta/session/agent-session";
+import { CREDENTIAL_DISABLED_NOTICE_SOURCE } from "@linxiraos/zeta/session/credential-disabled-notice";
+import { SessionManager } from "@linxiraos/zeta/session/session-manager";
 import { removeSyncWithRetries, Snowflake } from "@linxiraos/pi-utils";
 
 interface SessionDirs {

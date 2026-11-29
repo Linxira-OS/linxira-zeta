@@ -4,8 +4,8 @@ import * as os from "node:os";
 import * as path from "node:path";
 import type { ToolCall } from "@linxiraos/pi-ai";
 import { validateToolArguments } from "@linxiraos/pi-ai/utils/validation";
-import { Settings } from "@linxiraos/pi-coding-agent/config/settings";
-import type { ToolSession } from "@linxiraos/pi-coding-agent/tools";
+import { Settings } from "@linxiraos/zeta/config/settings";
+import type { ToolSession } from "@linxiraos/zeta/tools";
 import {
 	buildSearchDateQualifier,
 	GithubTool,
@@ -13,18 +13,14 @@ import {
 	parsePrUnifiedDiff,
 	parseSearchDateBound,
 	resolveDefaultRepoMemoized,
-} from "@linxiraos/pi-coding-agent/tools/gh";
-import {
-	parseIssueUrl,
-	parsePullRequestUrl,
-	tryResolveCurrentRepoFresh,
-} from "@linxiraos/pi-coding-agent/tools/gh-common";
-import { sanitizeRemoteName } from "@linxiraos/pi-coding-agent/tools/gh-pr-checkout";
-import { resetForTests as resetGithubCache } from "@linxiraos/pi-coding-agent/tools/github-cache";
-import { github } from "@linxiraos/pi-coding-agent/utils/github";
-import { ToolError } from "@linxiraos/pi-coding-agent/tools/tool-errors";
-import type { GhToolDetails } from "@linxiraos/pi-coding-agent/tools/details/github";
-import { withRepoLock } from "@linxiraos/pi-coding-agent/utils/repo-lock";
+} from "@linxiraos/zeta/tools/gh";
+import { parseIssueUrl, parsePullRequestUrl, tryResolveCurrentRepoFresh } from "@linxiraos/zeta/tools/gh-common";
+import { sanitizeRemoteName } from "@linxiraos/zeta/tools/gh-pr-checkout";
+import { resetForTests as resetGithubCache } from "@linxiraos/zeta/tools/github-cache";
+import { github } from "@linxiraos/zeta/utils/github";
+import { ToolError } from "@linxiraos/zeta/tools/tool-errors";
+import type { GhToolDetails } from "@linxiraos/zeta/tools/details/github";
+import { withRepoLock } from "@linxiraos/zeta/utils/repo-lock";
 import type { VcsGitRepo } from "@linxiraos/pi-natives";
 import * as vcs from "@linxiraos/pi-natives/vcs";
 import { hashPath, normalizePathForComparison, removeWithRetries, spillFileName } from "@linxiraos/pi-utils";

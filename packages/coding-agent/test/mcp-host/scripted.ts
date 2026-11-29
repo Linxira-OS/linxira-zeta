@@ -3,8 +3,8 @@
  * peers the test drives (pid, results, notifications, exit) and a session-side
  * link that speaks raw tunnel JSON-RPC.
  */
-import type { ModuleTunnel } from "@linxiraos/pi-coding-agent/daemon/module";
-import { createMCPJsonRpcError, MCPTransportError } from "@linxiraos/pi-coding-agent/mcp/errors";
+import type { ModuleTunnel } from "@linxiraos/zeta/daemon/module";
+import { createMCPJsonRpcError, MCPTransportError } from "@linxiraos/zeta/mcp/errors";
 import {
 	encodeJsonLine,
 	JsonLineDecoder,
@@ -14,8 +14,8 @@ import {
 	type McpStdioSpec,
 	type McpTunnel,
 	type McpUpstreamExit,
-} from "@linxiraos/pi-coding-agent/mcp/host/contract";
-import { McpEndpoint } from "@linxiraos/pi-coding-agent/mcp/host/endpoint";
+} from "@linxiraos/zeta/mcp/host/contract";
+import { McpEndpoint } from "@linxiraos/zeta/mcp/host/endpoint";
 import type {
 	McpPeer,
 	McpPeerDeps,
@@ -23,9 +23,9 @@ import type {
 	McpPeerSubscription,
 	McpProbeResult,
 	McpUpstreams,
-} from "@linxiraos/pi-coding-agent/mcp/host/peer";
-import type { McpStore } from "@linxiraos/pi-coding-agent/mcp/host/store";
-import { MCP_PROTOCOL_VERSION, type MCPSubscriptionFilter, requestMeta } from "@linxiraos/pi-coding-agent/mcp/protocol";
+} from "@linxiraos/zeta/mcp/host/peer";
+import type { McpStore } from "@linxiraos/zeta/mcp/host/store";
+import { MCP_PROTOCOL_VERSION, type MCPSubscriptionFilter, requestMeta } from "@linxiraos/zeta/mcp/protocol";
 
 export type Message = Record<string, unknown>;
 export type Handler = (

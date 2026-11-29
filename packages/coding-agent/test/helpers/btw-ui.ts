@@ -4,12 +4,12 @@
  */
 import type { UiNode } from "@linxiraos/pi-tui";
 import { keyEvent } from "./input-harness";
-import type { BtwNoteAction } from "@linxiraos/pi-coding-agent/modes/view-model/overlays/btw-note";
-import type { InteractiveModeContext, PresentOptions } from "@linxiraos/pi-coding-agent/modes/types";
-import { printRows } from "@linxiraos/pi-coding-agent/ui/print-rows";
-import type { BtwHistoryModel } from "@linxiraos/pi-coding-agent/ui/overlays/panels/btw-history-panel-model";
-import type { Shell, TranscriptBlock } from "@linxiraos/pi-coding-agent/ui/shell/index";
-import { propsOf, termOf } from "@linxiraos/pi-coding-agent/ui/styles/panels/common";
+import type { BtwNoteAction } from "@linxiraos/zeta/modes/view-model/overlays/btw-note";
+import type { InteractiveModeContext, PresentOptions } from "@linxiraos/zeta/modes/types";
+import { printRows } from "@linxiraos/zeta/ui/print-rows";
+import type { BtwHistoryModel } from "@linxiraos/zeta/ui/overlays/panels/btw-history-panel-model";
+import type { Shell, TranscriptBlock } from "@linxiraos/zeta/ui/shell/index";
+import { propsOf, termOf } from "@linxiraos/zeta/ui/styles/panels/common";
 import type { TspMenuEntry } from "@linxiraos/pi-wire";
 
 /** The fake-context members the btw controller reaches on the shell. */

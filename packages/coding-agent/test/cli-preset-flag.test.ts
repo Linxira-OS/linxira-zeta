@@ -1,5 +1,5 @@
 import { describe, expect, it } from "bun:test";
-import { parseArgs } from "@linxiraos/pi-coding-agent/cli/args";
+import { parseArgs } from "@linxiraos/zeta/cli/args";
 import { TempDir } from "@linxiraos/pi-utils";
 import * as path from "node:path";
 

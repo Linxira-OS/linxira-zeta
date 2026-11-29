@@ -22,8 +22,8 @@ import * as fs from "node:fs/promises";
 import * as os from "node:os";
 import * as path from "node:path";
 import { validateJsonSchemaValue } from "@linxiraos/pi-ai/utils/schema/json-schema-validator";
-import { clearCache as clearFsCache } from "@linxiraos/pi-coding-agent/capability/fs";
-import { loadAllMCPConfigs } from "@linxiraos/pi-coding-agent/mcp/config";
+import { clearCache as clearFsCache } from "@linxiraos/zeta/capability/fs";
+import { loadAllMCPConfigs } from "@linxiraos/zeta/mcp/config";
 import { getConfigRootDir, logger, removeWithRetries, setAgentDir } from "@linxiraos/pi-utils";
 import mcpSchema from "../../src/config/mcp-schema.json" with { type: "json" };
 

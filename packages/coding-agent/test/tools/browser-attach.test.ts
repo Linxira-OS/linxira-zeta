@@ -11,9 +11,9 @@ import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, test,
 import * as fs from "node:fs/promises";
 import * as os from "node:os";
 import * as path from "node:path";
-import { Settings } from "@linxiraos/pi-coding-agent/config/settings";
-import type { ToolSession } from "@linxiraos/pi-coding-agent/sdk";
-import { createBrowserPrelude, resolveBrowserKind } from "@linxiraos/pi-coding-agent/tools/browser";
+import { Settings } from "@linxiraos/zeta/config/settings";
+import type { ToolSession } from "@linxiraos/zeta/sdk";
+import { createBrowserPrelude, resolveBrowserKind } from "@linxiraos/zeta/tools/browser";
 import {
 	attachPageWithTimeout,
 	buildSpawnArgs,
@@ -25,20 +25,20 @@ import {
 	probeCdpStatus,
 	waitForCdp,
 	waitForMainFrame,
-} from "@linxiraos/pi-coding-agent/tools/browser/attach";
+} from "@linxiraos/zeta/tools/browser/attach";
 import {
 	ensureChromiumExecutable,
 	loadPuppeteer,
 	privateTargetId,
 	RENDERER_PRIORITY_ARGS,
-} from "@linxiraos/pi-coding-agent/tools/browser/launch";
+} from "@linxiraos/zeta/tools/browser/launch";
 import {
 	acquireBrowser,
 	type BrowserHandle,
 	normalizeConnectedCdpUrl,
 	releaseBrowser,
-} from "@linxiraos/pi-coding-agent/tools/browser/registry";
-import { acquireTab, getTab, listTabs } from "@linxiraos/pi-coding-agent/tools/browser/tab-supervisor";
+} from "@linxiraos/zeta/tools/browser/registry";
+import { acquireTab, getTab, listTabs } from "@linxiraos/zeta/tools/browser/tab-supervisor";
 import { Process, ProcessStatus } from "@linxiraos/pi-natives";
 import {
 	type Browser,

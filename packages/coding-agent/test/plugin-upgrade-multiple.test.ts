@@ -11,7 +11,7 @@ import { afterEach, beforeEach, expect, test, vi } from "bun:test";
 import * as fs from "node:fs/promises";
 import * as os from "node:os";
 import * as path from "node:path";
-import Plugin from "@linxiraos/pi-coding-agent/commands/plugin";
+import Plugin from "@linxiraos/zeta/commands/plugin";
 import * as piUtils from "@linxiraos/pi-utils";
 import type { CliConfig } from "@linxiraos/pi-utils/cli";
 

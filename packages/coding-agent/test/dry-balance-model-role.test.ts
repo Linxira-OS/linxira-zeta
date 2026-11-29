@@ -3,8 +3,8 @@ import { type Api, type FetchImpl, type Model, type OAuthAccess, streamSimple } 
 import { AuthStorage, SqliteAuthCredentialStore } from "@linxiraos/pi-ai/auth-storage";
 import { buildModel } from "@linxiraos/pi-catalog/build";
 import { getBundledModel } from "@linxiraos/pi-catalog/models";
-import { type DryBalanceModelRegistry, runDryBalanceCommand } from "@linxiraos/pi-coding-agent/cli/dry-balance-cli";
-import { Settings } from "@linxiraos/pi-coding-agent/config/settings";
+import { type DryBalanceModelRegistry, runDryBalanceCommand } from "@linxiraos/zeta/cli/dry-balance-cli";
+import { Settings } from "@linxiraos/zeta/config/settings";
 
 function fakeModel(provider: string, id: string): Model<Api> {
 	return {

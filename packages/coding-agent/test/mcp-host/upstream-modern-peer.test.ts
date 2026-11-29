@@ -1,9 +1,9 @@
 import { afterEach, describe, expect, it } from "bun:test";
 import * as path from "node:path";
-import { MCPTransportError } from "@linxiraos/pi-coding-agent/mcp/errors";
-import type { McpPeer } from "@linxiraos/pi-coding-agent/mcp/host/peer";
-import { mcpUpstreams } from "@linxiraos/pi-coding-agent/mcp/host/peers";
-import { MCPMeta, requestMeta } from "@linxiraos/pi-coding-agent/mcp/protocol";
+import { MCPTransportError } from "@linxiraos/zeta/mcp/errors";
+import type { McpPeer } from "@linxiraos/zeta/mcp/host/peer";
+import { mcpUpstreams } from "@linxiraos/zeta/mcp/host/peers";
+import { MCPMeta, requestMeta } from "@linxiraos/zeta/mcp/protocol";
 import { FIXTURES, isAlive, realDeps, stdioSpec, toolJson } from "./upstream-support";
 
 const MODERN = path.join(FIXTURES, "modern-mcp.ts");

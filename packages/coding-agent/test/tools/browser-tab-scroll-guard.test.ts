@@ -1,8 +1,8 @@
 import { afterEach, describe, expect, it } from "bun:test";
 import * as os from "node:os";
-import { RunOutput } from "@linxiraos/pi-coding-agent/tools/browser/run-output";
-import { TernTab } from "@linxiraos/pi-coding-agent/tools/browser/tern/tern-tab";
-import { TernSocketClient } from "@linxiraos/pi-coding-agent/tools/browser/tern/wire";
+import { RunOutput } from "@linxiraos/zeta/tools/browser/run-output";
+import { TernTab } from "@linxiraos/zeta/tools/browser/tern/tern-tab";
+import { TernSocketClient } from "@linxiraos/zeta/tools/browser/tern/wire";
 import { isRecord } from "@linxiraos/pi-utils/type-guards";
 import { type FakeDaemon, startFakeDaemon } from "./tern-fake-daemon";
 

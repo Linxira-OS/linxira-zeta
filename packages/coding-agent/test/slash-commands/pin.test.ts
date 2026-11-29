@@ -2,11 +2,11 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "bun:test";
 import * as fs from "node:fs/promises";
 import * as os from "node:os";
 import * as path from "node:path";
-import type { InteractiveModeContext } from "@linxiraos/pi-coding-agent/modes/types";
-import { computeDefaultSessionDir } from "@linxiraos/pi-coding-agent/session/session-paths";
-import { loadPinnedSessionIds } from "@linxiraos/pi-coding-agent/session/session-pins";
-import { FileSessionStorage } from "@linxiraos/pi-coding-agent/session/session-storage";
-import { executeBuiltinSlashCommand } from "@linxiraos/pi-coding-agent/slash-commands/builtin-registry";
+import type { InteractiveModeContext } from "@linxiraos/zeta/modes/types";
+import { computeDefaultSessionDir } from "@linxiraos/zeta/session/session-paths";
+import { loadPinnedSessionIds } from "@linxiraos/zeta/session/session-pins";
+import { FileSessionStorage } from "@linxiraos/zeta/session/session-storage";
+import { executeBuiltinSlashCommand } from "@linxiraos/zeta/slash-commands/builtin-registry";
 import { getConfigRootDir, setAgentDir } from "@linxiraos/pi-utils";
 
 let tempDir: string;

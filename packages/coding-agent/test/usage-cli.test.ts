@@ -24,16 +24,16 @@ import {
 	runUsageCommand,
 	type UsagePolicyDiagnosticsOptions,
 	type UsageResetExpiryOptions,
-} from "@linxiraos/pi-coding-agent/cli/usage-cli";
-import { Settings } from "@linxiraos/pi-coding-agent/config/settings";
-import * as sdkModule from "@linxiraos/pi-coding-agent/sdk";
-import { resetAccountLockKey } from "@linxiraos/pi-coding-agent/session/codex-auto-reset";
-import { claimResetExpiryNotice } from "@linxiraos/pi-coding-agent/session/reset-expiry";
-import { resetLockPath } from "@linxiraos/pi-coding-agent/session/reset-fence";
+} from "@linxiraos/zeta/cli/usage-cli";
+import { Settings } from "@linxiraos/zeta/config/settings";
+import * as sdkModule from "@linxiraos/zeta/sdk";
+import { resetAccountLockKey } from "@linxiraos/zeta/session/codex-auto-reset";
+import { claimResetExpiryNotice } from "@linxiraos/zeta/session/reset-expiry";
+import { resetLockPath } from "@linxiraos/zeta/session/reset-fence";
 import {
 	collectUnreportedAccounts,
 	type UsageAccountIdentity,
-} from "@linxiraos/pi-coding-agent/slash-commands/helpers/usage-accounts";
+} from "@linxiraos/zeta/slash-commands/helpers/usage-accounts";
 import { CONSERVATIVE_EMOJI } from "@linxiraos/pi-tui/theme/contract";
 import { builtinThemes } from "@linxiraos/pi-tui/theme/loader";
 import { currentTheme, setCurrentTheme } from "@linxiraos/pi-tui/theme/runtime";

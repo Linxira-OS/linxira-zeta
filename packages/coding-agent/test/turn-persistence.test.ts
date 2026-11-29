@@ -16,7 +16,7 @@
  */
 import { describe, expect, test } from "bun:test";
 import type { AgentMessage } from "@linxiraos/pi-agent-core";
-import { planTurnPersistence, sessionMessagePersistenceKey } from "@linxiraos/pi-coding-agent/session/turn-persistence";
+import { planTurnPersistence, sessionMessagePersistenceKey } from "@linxiraos/zeta/session/turn-persistence";
 
 function assistant(overrides: Partial<Extract<AgentMessage, { role: "assistant" }>> = {}) {
 	return {

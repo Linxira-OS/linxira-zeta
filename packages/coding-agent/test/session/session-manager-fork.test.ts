@@ -10,18 +10,18 @@ import {
 	describePendingToolCalls,
 	SESSION_EXIT_CUSTOM_TYPE,
 	TOOL_EXECUTION_START_CUSTOM_TYPE,
-} from "@linxiraos/pi-coding-agent/session/exit-diagnostics";
+} from "@linxiraos/zeta/session/exit-diagnostics";
 import {
 	CURRENT_SESSION_VERSION,
 	type SessionEntry,
 	type SessionHeader,
 	type SessionMessageEntry,
-} from "@linxiraos/pi-coding-agent/session/session-entries";
-import { loadEntriesFromFile } from "@linxiraos/pi-coding-agent/session/session-loader";
-import { SessionManager } from "@linxiraos/pi-coding-agent/session/session-manager";
-import { FileSessionStorage, MemorySessionStorage } from "@linxiraos/pi-coding-agent/session/session-storage";
-import { getTerminalId } from "@linxiraos/pi-coding-agent/utils/ttyid";
-import { isTaskToolDetails, type TaskToolDetails } from "@linxiraos/pi-coding-agent/task/task-details";
+} from "@linxiraos/zeta/session/session-entries";
+import { loadEntriesFromFile } from "@linxiraos/zeta/session/session-loader";
+import { SessionManager } from "@linxiraos/zeta/session/session-manager";
+import { FileSessionStorage, MemorySessionStorage } from "@linxiraos/zeta/session/session-storage";
+import { getTerminalId } from "@linxiraos/zeta/utils/ttyid";
+import { isTaskToolDetails, type TaskToolDetails } from "@linxiraos/zeta/task/task-details";
 import { getAgentDir, getTerminalSessionsDir, removeWithRetries, setAgentDir, TempDir } from "@linxiraos/pi-utils";
 
 interface JsonlMessageEntry {

@@ -14,7 +14,7 @@
  */
 import { type Mock, spyOn } from "bun:test";
 import * as os from "node:os";
-import { rewriteEnvelopePeer, unpackEnvelope } from "@linxiraos/pi-coding-agent/collab/protocol";
+import { rewriteEnvelopePeer, unpackEnvelope } from "@linxiraos/zeta/collab/protocol";
 import { refreshDirsFromEnv, TempDir } from "@linxiraos/pi-utils";
 
 /** Active relay the fake transport routes through; set between install/uninstall. */

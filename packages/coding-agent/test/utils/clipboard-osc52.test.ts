@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "bun:test";
 import { Buffer } from "node:buffer";
-import { copyToClipboard } from "@linxiraos/pi-coding-agent/utils/clipboard";
+import { copyToClipboard } from "@linxiraos/zeta/utils/clipboard";
 import * as natives from "@linxiraos/pi-natives/clipboard";
 import { type ActiveTerminalHarness, startActiveTerminal } from "../helpers/active-terminal";
 

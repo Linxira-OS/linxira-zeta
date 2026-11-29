@@ -6,16 +6,13 @@ import {
 	ProviderFileCache,
 	type ProviderFileClient,
 	type ProviderFileHandle,
-} from "@linxiraos/pi-coding-agent/blob-broker/provider-file-types";
-import { resolveProviderFileCredential } from "@linxiraos/pi-coding-agent/blob-broker/provider-file-credential";
-import {
-	type ProviderFileClientFactory,
-	ProviderFileManager,
-} from "@linxiraos/pi-coding-agent/blob-broker/provider-files";
-import { createAnthropicFileClient } from "@linxiraos/pi-coding-agent/blob-broker/provider-files-anthropic";
-import { createGeminiProviderFileClient } from "@linxiraos/pi-coding-agent/blob-broker/provider-files-gemini";
-import { createOpenAIFileClient } from "@linxiraos/pi-coding-agent/blob-broker/provider-files-openai";
-import type { FetchImpl } from "@linxiraos/pi-coding-agent/blob-broker/uploader-runtime";
+} from "@linxiraos/zeta/blob-broker/provider-file-types";
+import { resolveProviderFileCredential } from "@linxiraos/zeta/blob-broker/provider-file-credential";
+import { type ProviderFileClientFactory, ProviderFileManager } from "@linxiraos/zeta/blob-broker/provider-files";
+import { createAnthropicFileClient } from "@linxiraos/zeta/blob-broker/provider-files-anthropic";
+import { createGeminiProviderFileClient } from "@linxiraos/zeta/blob-broker/provider-files-gemini";
+import { createOpenAIFileClient } from "@linxiraos/zeta/blob-broker/provider-files-openai";
+import type { FetchImpl } from "@linxiraos/zeta/blob-broker/uploader-runtime";
 import { TempDir } from "@linxiraos/pi-utils";
 
 interface RecordedRequest {

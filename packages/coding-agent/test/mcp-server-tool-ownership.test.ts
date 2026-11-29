@@ -22,8 +22,8 @@ import { afterEach, beforeEach, describe, expect, it } from "bun:test";
 import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
-import { MCPManager } from "@linxiraos/pi-coding-agent/mcp/manager";
-import type { MCPStdioServerConfig } from "@linxiraos/pi-coding-agent/mcp/types";
+import { MCPManager } from "@linxiraos/zeta/mcp/manager";
+import type { MCPStdioServerConfig } from "@linxiraos/zeta/mcp/types";
 import { removeSyncWithRetries } from "@linxiraos/pi-utils";
 import { MANY_TOOL_COUNT, manyToolName } from "./fixtures/many-tools-mcp";
 

@@ -5,7 +5,7 @@ import {
 	estimateToolSchemaTokens,
 	invalidateToolSchemaMetadata,
 	toolSchemaFragments,
-} from "@linxiraos/pi-coding-agent/session/context-usage";
+} from "@linxiraos/zeta/session/context-usage";
 import { applyToolProxy } from "../../src/extensibility/tool-proxy";
 
 const tokenizer = new Tokenizer();

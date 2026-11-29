@@ -17,16 +17,16 @@ import {
 	listClaudePluginRoots,
 	resolveActiveProjectRegistryPath,
 	resolveOrDefaultProjectRegistryPath,
-} from "@linxiraos/pi-coding-agent/discovery/helpers";
-import { MarketplaceManager } from "@linxiraos/pi-coding-agent/extensibility/plugins/marketplace/manager";
-import { getEnabledPlugins } from "@linxiraos/pi-coding-agent/extensibility/plugins/loader";
-import type { InstalledPluginEntry } from "@linxiraos/pi-coding-agent/extensibility/plugins/marketplace";
+} from "@linxiraos/zeta/discovery/helpers";
+import { MarketplaceManager } from "@linxiraos/zeta/extensibility/plugins/marketplace/manager";
+import { getEnabledPlugins } from "@linxiraos/zeta/extensibility/plugins/loader";
+import type { InstalledPluginEntry } from "@linxiraos/zeta/extensibility/plugins/marketplace";
 import {
 	addInstalledPlugin,
 	buildPluginId,
 	readInstalledPluginsRegistry,
 	writeInstalledPluginsRegistry,
-} from "@linxiraos/pi-coding-agent/extensibility/plugins/marketplace";
+} from "@linxiraos/zeta/extensibility/plugins/marketplace";
 import { removeSyncWithRetries } from "@linxiraos/pi-utils";
 import * as piUtils from "@linxiraos/pi-utils";
 import { restoreEnvValue } from "../helpers/settings-test-state";

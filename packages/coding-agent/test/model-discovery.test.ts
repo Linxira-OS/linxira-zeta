@@ -31,12 +31,12 @@ import {
 	discoverOpenAIModelsList,
 	discoverProxyModels,
 	discoveryProbeTimeoutMs,
-} from "@linxiraos/pi-coding-agent/config/model-discovery";
-import { kNoAuth, ModelRegistry } from "@linxiraos/pi-coding-agent/config/model-registry";
-import { resolveCliModel } from "@linxiraos/pi-coding-agent/config/model-resolver";
-import { ProviderDiscoverySchema } from "@linxiraos/pi-coding-agent/config/models-config-schema";
-import { resetSettingsForTest } from "@linxiraos/pi-coding-agent/config/settings";
-import { AuthStorage } from "@linxiraos/pi-coding-agent/session/auth-storage";
+} from "@linxiraos/zeta/config/model-discovery";
+import { kNoAuth, ModelRegistry } from "@linxiraos/zeta/config/model-registry";
+import { resolveCliModel } from "@linxiraos/zeta/config/model-resolver";
+import { ProviderDiscoverySchema } from "@linxiraos/zeta/config/models-config-schema";
+import { resetSettingsForTest } from "@linxiraos/zeta/config/settings";
+import { AuthStorage } from "@linxiraos/zeta/session/auth-storage";
 import { removeSyncWithRetries, Snowflake } from "@linxiraos/pi-utils";
 
 describe("ModelRegistry runtime discovery", () => {

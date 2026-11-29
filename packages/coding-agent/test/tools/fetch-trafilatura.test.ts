@@ -1,7 +1,7 @@
 import { describe, expect, it } from "bun:test";
-import { Settings } from "@linxiraos/pi-coding-agent/config/settings";
-import type { ToolSession } from "@linxiraos/pi-coding-agent/tools";
-import { fetchReadUrl } from "@linxiraos/pi-coding-agent/tools/fetch";
+import { Settings } from "@linxiraos/zeta/config/settings";
+import type { ToolSession } from "@linxiraos/zeta/tools";
+import { fetchReadUrl } from "@linxiraos/zeta/tools/fetch";
 import { mockFetch } from "../helpers/fetch-mock";
 
 const ARTICLE = `<article>

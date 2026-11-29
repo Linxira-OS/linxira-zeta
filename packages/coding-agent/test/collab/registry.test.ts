@@ -12,7 +12,7 @@ import {
 	listCollabHosts,
 	publishCollabHost,
 	resolveCollabHostLink,
-} from "@linxiraos/pi-coding-agent/collab/registry";
+} from "@linxiraos/zeta/collab/registry";
 import { IpcConnection, IpcServer, ipcEndpoint } from "@linxiraos/pi-natives";
 
 const cleanupDirs: string[] = [];

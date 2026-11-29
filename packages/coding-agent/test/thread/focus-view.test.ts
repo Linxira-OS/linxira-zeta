@@ -8,7 +8,7 @@ import * as fs from "node:fs/promises";
 import * as os from "node:os";
 import * as path from "node:path";
 import { type AgentMessage, ThinkingLevel } from "@linxiraos/pi-agent-core";
-import type { TodoPhase } from "@linxiraos/pi-coding-agent/tools/details/todo";
+import type { TodoPhase } from "@linxiraos/zeta/tools/details/todo";
 import { isRecord } from "@linxiraos/pi-utils";
 import { ModelRegistry } from "../../src/config/model-registry";
 import { Settings } from "../../src/config/settings";

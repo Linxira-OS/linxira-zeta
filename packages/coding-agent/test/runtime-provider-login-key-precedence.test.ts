@@ -4,8 +4,8 @@ import * as os from "node:os";
 import * as path from "node:path";
 import { clearCustomApis, type FetchImpl } from "@linxiraos/pi-ai";
 import { unregisterOAuthProviders } from "@linxiraos/pi-ai/oauth";
-import { ModelRegistry, type ProviderConfigInput } from "@linxiraos/pi-coding-agent/config/model-registry";
-import { AuthStorage } from "@linxiraos/pi-coding-agent/session/auth-storage";
+import { ModelRegistry, type ProviderConfigInput } from "@linxiraos/zeta/config/model-registry";
+import { AuthStorage } from "@linxiraos/zeta/session/auth-storage";
 import { removeSyncWithRetries, Snowflake } from "@linxiraos/pi-utils";
 
 // Extension providers (e.g. nexos-pi-provider) register `apiKey: "<ENV_NAME>"`

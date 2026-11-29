@@ -3,10 +3,10 @@ import * as fs from "node:fs/promises";
 import * as os from "node:os";
 import * as path from "node:path";
 import { getBundledModel } from "@linxiraos/pi-catalog/models";
-import { Settings, settings } from "@linxiraos/pi-coding-agent/config/settings";
-import * as asrClient from "@linxiraos/pi-coding-agent/stt/asr-client";
-import * as downloader from "@linxiraos/pi-coding-agent/stt/downloader";
-import { STTController, type STTControllerDependencies } from "@linxiraos/pi-coding-agent/stt/stt-controller";
+import { Settings, settings } from "@linxiraos/zeta/config/settings";
+import * as asrClient from "@linxiraos/zeta/stt/asr-client";
+import * as downloader from "@linxiraos/zeta/stt/downloader";
+import { STTController, type STTControllerDependencies } from "@linxiraos/zeta/stt/stt-controller";
 import { getTinyModelsCacheDir, removeWithRetries, setAgentDir } from "@linxiraos/pi-utils";
 import { beginSettingsTest, restoreSettingsTestState, type SettingsTestState } from "./helpers/settings-test-state";
 

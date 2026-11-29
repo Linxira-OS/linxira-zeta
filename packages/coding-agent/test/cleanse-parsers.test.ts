@@ -4,9 +4,9 @@ import {
 	type CleanseParserKind,
 	CleanseStreamParser,
 	parseCleanseDiagnostics,
-} from "@linxiraos/pi-coding-agent/cleanse/parsers";
-import { diagnosticKey } from "@linxiraos/pi-coding-agent/cleanse/checkers";
-import type { CleanseDiagnostic } from "@linxiraos/pi-coding-agent/cleanse/types";
+} from "@linxiraos/zeta/cleanse/parsers";
+import { diagnosticKey } from "@linxiraos/zeta/cleanse/checkers";
+import type { CleanseDiagnostic } from "@linxiraos/zeta/cleanse/types";
 
 interface ParserFixture {
 	kind: CleanseParserKind;

@@ -5,7 +5,7 @@ import { Settings } from "../../../src/config/settings";
 import {
 	type CodexResetFireworksEvent,
 	detectCodexResetFireworks,
-} from "@linxiraos/pi-coding-agent/modes/view-model/overlays/codex-reset-fireworks";
+} from "@linxiraos/zeta/modes/view-model/overlays/codex-reset-fireworks";
 import { CodexResetFireworks } from "../../../src/ui/overlays/panels/codex-reset-fireworks";
 import { currentTheme, setCurrentTheme } from "@linxiraos/pi-tui/theme/runtime";
 

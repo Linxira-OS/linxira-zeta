@@ -8,8 +8,8 @@ import {
 	type MCPConnectOptions,
 	subscribeToResources,
 	unsubscribeFromResources,
-} from "@linxiraos/pi-coding-agent/mcp/client";
-import { MCPMeta } from "@linxiraos/pi-coding-agent/mcp/protocol";
+} from "@linxiraos/zeta/mcp/client";
+import { MCPMeta } from "@linxiraos/zeta/mcp/protocol";
 import { rejectionOf } from "../helpers/rejection";
 import { FakeHost, type FakeTunnel, type Message, metaOf, paramsOf, settled } from "./link-fake-host";
 

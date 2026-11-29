@@ -6,17 +6,13 @@ import type { Model } from "@linxiraos/pi-ai";
 import { MissingApiKeyError } from "@linxiraos/pi-ai/error";
 import type { SpeechRequest, SpeechResult } from "@linxiraos/pi-ai/speech";
 import { type GeneratedProvider, getBundledModel } from "@linxiraos/pi-catalog/models";
-import { ModelRegistry } from "@linxiraos/pi-coding-agent/config/model-registry";
-import { Settings } from "@linxiraos/pi-coding-agent/config/settings";
-import { AuthStorage } from "@linxiraos/pi-coding-agent/session/auth-storage";
-import {
-	ShellSpeechHost,
-	type ShellSpeechServices,
-	type ShellSpeechSession,
-} from "@linxiraos/pi-coding-agent/tts/shell-speech";
-import type { TtsStreamHandle, TtsStreamOptions } from "@linxiraos/pi-coding-agent/tts/tts-client";
-import type { VocalizerPlayer } from "@linxiraos/pi-coding-agent/tts/vocalizer";
-import { encodeWav } from "@linxiraos/pi-coding-agent/tts/wav";
+import { ModelRegistry } from "@linxiraos/zeta/config/model-registry";
+import { Settings } from "@linxiraos/zeta/config/settings";
+import { AuthStorage } from "@linxiraos/zeta/session/auth-storage";
+import { ShellSpeechHost, type ShellSpeechServices, type ShellSpeechSession } from "@linxiraos/zeta/tts/shell-speech";
+import type { TtsStreamHandle, TtsStreamOptions } from "@linxiraos/zeta/tts/tts-client";
+import type { VocalizerPlayer } from "@linxiraos/zeta/tts/vocalizer";
+import { encodeWav } from "@linxiraos/zeta/tts/wav";
 import { ShellSpeechOp } from "@linxiraos/pi-natives";
 
 function requireModel(provider: GeneratedProvider, id: string): Model {

@@ -4,21 +4,21 @@ import { Agent } from "@linxiraos/pi-agent-core";
 import type { AssistantMessage, Model } from "@linxiraos/pi-ai";
 import { buildModel } from "@linxiraos/pi-catalog/build";
 import { getBundledModel } from "@linxiraos/pi-catalog/models";
-import { ModelRegistry } from "@linxiraos/pi-coding-agent/config/model-registry";
-import { Settings } from "@linxiraos/pi-coding-agent/config/settings";
-import { SecretObfuscator } from "@linxiraos/pi-coding-agent/secrets";
-import { AgentSession, type AgentSessionEvent } from "@linxiraos/pi-coding-agent/session/agent-session";
-import { CacheWarmer } from "@linxiraos/pi-coding-agent/session/cache-warmer";
-import { AuthStorage } from "@linxiraos/pi-coding-agent/session/auth-storage";
-import { SessionManager } from "@linxiraos/pi-coding-agent/session/session-manager";
+import { ModelRegistry } from "@linxiraos/zeta/config/model-registry";
+import { Settings } from "@linxiraos/zeta/config/settings";
+import { SecretObfuscator } from "@linxiraos/zeta/secrets";
+import { AgentSession, type AgentSessionEvent } from "@linxiraos/zeta/session/agent-session";
+import { CacheWarmer } from "@linxiraos/zeta/session/cache-warmer";
+import { AuthStorage } from "@linxiraos/zeta/session/auth-storage";
+import { SessionManager } from "@linxiraos/zeta/session/session-manager";
 import { TempDir } from "@linxiraos/pi-utils";
 
-import { cfgCompactionEnabled } from "@linxiraos/pi-coding-agent/session/context-settings";
+import { cfgCompactionEnabled } from "@linxiraos/zeta/session/context-settings";
 import {
 	cfgProvidersCacheRetention,
 	cfgProvidersCacheWarming,
 	cfgRetryEnabled,
-} from "@linxiraos/pi-coding-agent/session/settings";
+} from "@linxiraos/zeta/session/settings";
 
 function makeConverseModel(): Model {
 	return buildModel({

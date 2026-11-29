@@ -5,8 +5,8 @@ import { reachesBudgetedHost } from "@linxiraos/pi-ai";
 import { AssistantMessageEventStream } from "@linxiraos/pi-ai/utils/event-stream";
 import { buildModel } from "@linxiraos/pi-catalog/build";
 import { resolveInlineImageByteBudget } from "@linxiraos/pi-catalog/compat/request-size";
-import { ImageUrlService } from "@linxiraos/pi-coding-agent/blob-broker/service";
-import { wrapStreamFnWithBlobUrlFallback } from "@linxiraos/pi-coding-agent/blob-broker/stream-fallback";
+import { ImageUrlService } from "@linxiraos/zeta/blob-broker/service";
+import { wrapStreamFnWithBlobUrlFallback } from "@linxiraos/zeta/blob-broker/stream-fallback";
 
 const model: Model = buildModel({
 	id: "gpt-4.1",

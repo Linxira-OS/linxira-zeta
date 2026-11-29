@@ -125,7 +125,7 @@ export function destructiveTargets(segment: LiteralShellCommandSegment, cwd: str
 			// regular file is as likely to be the agent cleaning up a temp file as
 			// it is the agent destroying work.
 			const recursive = rest.some(
-				arg => arg.startsWith("-") && (RM_BOOLEAN_FLAGS[arg] === true || /^-[a-zA-Z]*[rR]/.test(arg)),
+				(arg: string) => arg.startsWith("-") && (RM_BOOLEAN_FLAGS[arg] === true || /^-[a-zA-Z]*[rR]/.test(arg)),
 			);
 			if (!recursive) break;
 			for (const arg of rest as string[]) {
@@ -151,7 +151,7 @@ export function destructiveTargets(segment: LiteralShellCommandSegment, cwd: str
 			}
 			break;
 		case "dd": {
-			const of = rest.find(arg => arg.startsWith("of="));
+			const of = rest.find((arg: string) => arg.startsWith("of="));
 			if (of) add(of.slice(3), "overwrite-dd");
 			break;
 		}

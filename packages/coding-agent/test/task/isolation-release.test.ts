@@ -3,14 +3,14 @@ import * as fs from "node:fs/promises";
 import * as os from "node:os";
 import * as path from "node:path";
 import { postmortem } from "@linxiraos/pi-utils";
-import { AgentLifecycleManager } from "@linxiraos/pi-coding-agent/registry/agent-lifecycle";
-import { AgentRegistry } from "@linxiraos/pi-coding-agent/registry/agent-registry";
-import type { AgentSession } from "@linxiraos/pi-coding-agent/session/agent-session";
-import * as executorModule from "@linxiraos/pi-coding-agent/task/executor";
-import { nativeWorkspace, runIsolatedSubprocess } from "@linxiraos/pi-coding-agent/task/isolation-runner";
-import * as worktreeModule from "@linxiraos/pi-coding-agent/task/worktree";
+import { AgentLifecycleManager } from "@linxiraos/zeta/registry/agent-lifecycle";
+import { AgentRegistry } from "@linxiraos/zeta/registry/agent-registry";
+import type { AgentSession } from "@linxiraos/zeta/session/agent-session";
+import * as executorModule from "@linxiraos/zeta/task/executor";
+import { nativeWorkspace, runIsolatedSubprocess } from "@linxiraos/zeta/task/isolation-runner";
+import * as worktreeModule from "@linxiraos/zeta/task/worktree";
 import * as natives from "@linxiraos/pi-natives";
-import type { SingleResult } from "@linxiraos/pi-coding-agent/task/task-details";
+import type { SingleResult } from "@linxiraos/zeta/task/task-details";
 
 const tempRoots: string[] = [];
 /** Order of worktree captures and the run's IRC wake release. */

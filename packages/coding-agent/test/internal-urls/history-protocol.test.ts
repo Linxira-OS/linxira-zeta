@@ -14,24 +14,21 @@ import * as os from "node:os";
 import * as path from "node:path";
 import type { Model } from "@linxiraos/pi-ai";
 import { getBundledModel } from "@linxiraos/pi-catalog/models";
-import { Settings } from "@linxiraos/pi-coding-agent/config/settings";
-import { InternalUrlRouter } from "@linxiraos/pi-coding-agent/internal-urls";
-import {
-	formatCurrentBranchFullHistory,
-	HistoryProtocolHandler,
-} from "@linxiraos/pi-coding-agent/internal-urls/history-protocol";
+import { Settings } from "@linxiraos/zeta/config/settings";
+import { InternalUrlRouter } from "@linxiraos/zeta/internal-urls";
+import { formatCurrentBranchFullHistory, HistoryProtocolHandler } from "@linxiraos/zeta/internal-urls/history-protocol";
 import {
 	registerArtifactsDir,
 	resetRegisteredArtifactDirsForTests,
-} from "@linxiraos/pi-coding-agent/internal-urls/registry-helpers";
-import { AgentRegistry } from "@linxiraos/pi-coding-agent/registry/agent-registry";
-import type { AgentSession } from "@linxiraos/pi-coding-agent/session/agent-session";
-import { CURRENT_SESSION_VERSION, type SessionEntry } from "@linxiraos/pi-coding-agent/session/session-entries";
-import type { ToolSession } from "@linxiraos/pi-coding-agent/tools";
-import { ReadTool } from "@linxiraos/pi-coding-agent/tools/read";
+} from "@linxiraos/zeta/internal-urls/registry-helpers";
+import { AgentRegistry } from "@linxiraos/zeta/registry/agent-registry";
+import type { AgentSession } from "@linxiraos/zeta/session/agent-session";
+import { CURRENT_SESSION_VERSION, type SessionEntry } from "@linxiraos/zeta/session/session-entries";
+import type { ToolSession } from "@linxiraos/zeta/tools";
+import { ReadTool } from "@linxiraos/zeta/tools/read";
 import { removeWithRetries } from "@linxiraos/pi-utils";
 
-import { cfgCompactionExperimentalContextManagement } from "@linxiraos/pi-coding-agent/session/context-settings";
+import { cfgCompactionExperimentalContextManagement } from "@linxiraos/zeta/session/context-settings";
 import { resourceText } from "../helpers/resource-text";
 
 async function withTempDir<T>(fn: (dir: string) => Promise<T>): Promise<T> {

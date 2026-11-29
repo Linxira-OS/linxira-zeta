@@ -8,10 +8,10 @@ import {
 	hasPositiveMovedProjectEvidence,
 	readCwdIdentity,
 	writeTerminalBreadcrumb,
-} from "@linxiraos/pi-coding-agent/session/session-paths";
-import { SessionManager } from "@linxiraos/pi-coding-agent/session/session-manager";
-import { FileSessionStorage, MemorySessionStorage } from "@linxiraos/pi-coding-agent/session/session-storage";
-import { getTerminalId } from "@linxiraos/pi-coding-agent/utils/ttyid";
+} from "@linxiraos/zeta/session/session-paths";
+import { SessionManager } from "@linxiraos/zeta/session/session-manager";
+import { FileSessionStorage, MemorySessionStorage } from "@linxiraos/zeta/session/session-storage";
+import { getTerminalId } from "@linxiraos/zeta/utils/ttyid";
 import {
 	getAgentDir,
 	getCustomSessionFilesDir,

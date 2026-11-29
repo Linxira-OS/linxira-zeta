@@ -1,11 +1,11 @@
 import { afterEach, beforeEach, describe, expect, it, type Mock, spyOn } from "bun:test";
 import * as fs from "node:fs";
 import * as path from "node:path";
-import { loadExtensions } from "@linxiraos/pi-coding-agent/extensibility/extensions/loader";
+import { loadExtensions } from "@linxiraos/zeta/extensibility/extensions/loader";
 import {
 	__collectLegacyPiExtensionSourcesForTests,
 	loadLegacyPiModule,
-} from "@linxiraos/pi-coding-agent/extensibility/plugins/legacy-pi-compat";
+} from "@linxiraos/zeta/extensibility/plugins/legacy-pi-compat";
 import { TempDir } from "@linxiraos/pi-utils";
 import type { BunFile } from "bun";
 

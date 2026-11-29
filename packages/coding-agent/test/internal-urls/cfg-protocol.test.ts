@@ -2,22 +2,22 @@ import { afterEach, describe, expect, it } from "bun:test";
 import * as path from "node:path";
 import { TempDir } from "@linxiraos/pi-utils";
 import { YAML } from "bun";
-import { Settings } from "@linxiraos/pi-coding-agent/config/settings";
+import { Settings } from "@linxiraos/zeta/config/settings";
 import {
 	type CfgAppliedChange,
 	type CfgChangeRequest,
 	CfgProtocolHandler,
 	setCfgApprovalHost,
-} from "@linxiraos/pi-coding-agent/internal-urls/cfg-protocol";
-import { parseInternalUrl } from "@linxiraos/pi-coding-agent/internal-urls/parse";
-import type { ToolSession } from "@linxiraos/pi-coding-agent/tools";
+} from "@linxiraos/zeta/internal-urls/cfg-protocol";
+import { parseInternalUrl } from "@linxiraos/zeta/internal-urls/parse";
+import type { ToolSession } from "@linxiraos/zeta/tools";
 
-import { cfgAdvisorEnabled, cfgAdvisorSyncBacklog } from "@linxiraos/pi-coding-agent/advisor/settings";
-import { cfgEditFuzzyMatch } from "@linxiraos/pi-coding-agent/edit/settings";
-import { cfgBashPatterns } from "@linxiraos/pi-coding-agent/exec/settings";
-import { cfgModelRoles } from "@linxiraos/pi-coding-agent/config/model-settings";
-import { cfgSearxngEndpoint } from "@linxiraos/pi-coding-agent/web/settings";
-import type { InternalWriteResult } from "@linxiraos/pi-coding-agent/internal-urls/types";
+import { cfgAdvisorEnabled, cfgAdvisorSyncBacklog } from "@linxiraos/zeta/advisor/settings";
+import { cfgEditFuzzyMatch } from "@linxiraos/zeta/edit/settings";
+import { cfgBashPatterns } from "@linxiraos/zeta/exec/settings";
+import { cfgModelRoles } from "@linxiraos/zeta/config/model-settings";
+import { cfgSearxngEndpoint } from "@linxiraos/zeta/web/settings";
+import type { InternalWriteResult } from "@linxiraos/zeta/internal-urls/types";
 
 function sessionWith(settings: Settings, caller: Partial<ToolSession> = {}): ToolSession {
 	return { settings, hasUI: true, settingsApproval: true, taskDepth: 0, ...caller } as unknown as ToolSession;

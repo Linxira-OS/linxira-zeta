@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { parseFileDiffs } from "@linxiraos/pi-coding-agent/commit/git/diff";
+import { parseFileDiffs } from "@linxiraos/zeta/commit/git/diff";
 import * as vcs from "@linxiraos/pi-natives/vcs";
 
 describe("joinPatch", () => {

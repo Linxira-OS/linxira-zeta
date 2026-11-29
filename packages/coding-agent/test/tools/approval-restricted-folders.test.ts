@@ -7,25 +7,17 @@ import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
 import type { AgentTool, AgentToolContext, ToolTier } from "@linxiraos/pi-agent-core";
-import { ModelRegistry } from "@linxiraos/pi-coding-agent/config/model-registry";
-import { Settings } from "@linxiraos/pi-coding-agent/config/settings";
-import { ExtensionRuntime } from "@linxiraos/pi-coding-agent/extensibility/extensions/loader";
-import { ExtensionRunner } from "@linxiraos/pi-coding-agent/extensibility/extensions/runner";
-import type { ExtensionUIContext } from "@linxiraos/pi-coding-agent/extensibility/extensions/types";
-import { ExtensionToolWrapper } from "@linxiraos/pi-coding-agent/extensibility/extensions/wrapper";
-import { AuthStorage } from "@linxiraos/pi-coding-agent/session/auth-storage";
-import { SessionManager } from "@linxiraos/pi-coding-agent/session/session-manager";
-import {
-	type ApprovalRestrictions,
-	resolveApproval,
-	sessionApprovalScope,
-} from "@linxiraos/pi-coding-agent/tools/approval";
-import {
-	approvalDirectoryKey,
-	approvalGrantKey,
-	getApprovalGrants,
-} from "@linxiraos/pi-coding-agent/tools/approval-cache";
-import { approvalTargetKey, approvalTreeSearchKey } from "@linxiraos/pi-coding-agent/tools/approval-targets";
+import { ModelRegistry } from "@linxiraos/zeta/config/model-registry";
+import { Settings } from "@linxiraos/zeta/config/settings";
+import { ExtensionRuntime } from "@linxiraos/zeta/extensibility/extensions/loader";
+import { ExtensionRunner } from "@linxiraos/zeta/extensibility/extensions/runner";
+import type { ExtensionUIContext } from "@linxiraos/zeta/extensibility/extensions/types";
+import { ExtensionToolWrapper } from "@linxiraos/zeta/extensibility/extensions/wrapper";
+import { AuthStorage } from "@linxiraos/zeta/session/auth-storage";
+import { SessionManager } from "@linxiraos/zeta/session/session-manager";
+import { type ApprovalRestrictions, resolveApproval, sessionApprovalScope } from "@linxiraos/zeta/tools/approval";
+import { approvalDirectoryKey, approvalGrantKey, getApprovalGrants } from "@linxiraos/zeta/tools/approval-cache";
+import { approvalTargetKey, approvalTreeSearchKey } from "@linxiraos/zeta/tools/approval-targets";
 import { getAgentDir, isRecord, setAgentDir, TempDir } from "@linxiraos/pi-utils";
 
 /** Tool whose targets come from `args.path`, like read/write/edit. */

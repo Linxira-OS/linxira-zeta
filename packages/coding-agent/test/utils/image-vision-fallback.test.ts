@@ -5,15 +5,15 @@ import * as path from "node:path";
 import type { Api, AssistantMessage, Context, completeSimple, Model } from "@linxiraos/pi-ai";
 import type { ModelSpec } from "@linxiraos/pi-ai/types";
 import { buildModel } from "@linxiraos/pi-catalog/build";
-import { cfgOffline } from "@linxiraos/pi-coding-agent/config/auxiliary-model-policy";
-import { Settings } from "@linxiraos/pi-coding-agent/config/settings";
+import { cfgOffline } from "@linxiraos/zeta/config/auxiliary-model-policy";
+import { Settings } from "@linxiraos/zeta/config/settings";
 import {
 	ImageDescriptions,
 	type DescribeAttachedImagesDeps,
 	describeAttachedImagesForTextModel,
-} from "@linxiraos/pi-coding-agent/utils/image-vision-fallback";
-import { CostGate } from "@linxiraos/pi-coding-agent/session/cost-gate";
-import { SessionManager } from "@linxiraos/pi-coding-agent/session/session-manager";
+} from "@linxiraos/zeta/utils/image-vision-fallback";
+import { CostGate } from "@linxiraos/zeta/session/cost-gate";
+import { SessionManager } from "@linxiraos/zeta/session/session-manager";
 import { removeWithRetries } from "@linxiraos/pi-utils";
 
 // 1x1 transparent PNG.

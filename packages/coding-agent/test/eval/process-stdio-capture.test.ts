@@ -1,6 +1,6 @@
 import { describe, expect, it } from "bun:test";
-import { JsRuntime, type RuntimeHooks } from "@linxiraos/pi-coding-agent/eval/js/shared/runtime";
-import type { EvalDisplayOutput } from "@linxiraos/pi-coding-agent/eval/types";
+import { JsRuntime, type RuntimeHooks } from "@linxiraos/zeta/eval/js/shared/runtime";
+import type { EvalDisplayOutput } from "@linxiraos/zeta/eval/types";
 
 function makeRuntime(): { runtime: JsRuntime; hooks: RuntimeHooks; texts: string[] } {
 	const texts: string[] = [];

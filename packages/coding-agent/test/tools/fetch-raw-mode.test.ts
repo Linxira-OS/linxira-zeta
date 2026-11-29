@@ -2,12 +2,12 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "bun:test";
 import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
-import { Settings } from "@linxiraos/pi-coding-agent/config/settings";
-import type { ToolSession } from "@linxiraos/pi-coding-agent/tools";
-import { materializeReadUrlToFile } from "@linxiraos/pi-coding-agent/tools/fetch";
-import { ReadTool } from "@linxiraos/pi-coding-agent/tools/read";
-import { DEFAULT_MAX_BYTES } from "@linxiraos/pi-coding-agent/tools/streaming-output";
-import { HttpSession } from "@linxiraos/pi-coding-agent/web/http-session";
+import { Settings } from "@linxiraos/zeta/config/settings";
+import type { ToolSession } from "@linxiraos/zeta/tools";
+import { materializeReadUrlToFile } from "@linxiraos/zeta/tools/fetch";
+import { ReadTool } from "@linxiraos/zeta/tools/read";
+import { DEFAULT_MAX_BYTES } from "@linxiraos/zeta/tools/streaming-output";
+import { HttpSession } from "@linxiraos/zeta/web/http-session";
 import { removeSyncWithRetries, Snowflake, spillFileName } from "@linxiraos/pi-utils";
 import { mockFetch } from "../helpers/fetch-mock";
 

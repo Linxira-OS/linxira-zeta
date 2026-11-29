@@ -3,8 +3,8 @@ import * as fs from "node:fs/promises";
 import * as path from "node:path";
 import type { AssistantMessage, Model } from "@linxiraos/pi-ai";
 import * as ai from "@linxiraos/pi-ai";
-import { Settings } from "@linxiraos/pi-coding-agent/config/settings";
-import { startMemoryStartupTask } from "@linxiraos/pi-coding-agent/memories";
+import { Settings } from "@linxiraos/zeta/config/settings";
+import { startMemoryStartupTask } from "@linxiraos/zeta/memories";
 import {
 	claimStage1Jobs,
 	clearMemoryData,
@@ -15,7 +15,7 @@ import {
 	openMemoryDb,
 	tryClaimGlobalPhase2Job,
 	upsertThreads,
-} from "@linxiraos/pi-coding-agent/memories/storage";
+} from "@linxiraos/zeta/memories/storage";
 import { getAgentDbPath, TempDir } from "@linxiraos/pi-utils";
 
 const GLOBAL_KIND = "memory_consolidate_global";

@@ -2,14 +2,14 @@ import { afterEach, beforeEach, describe, expect, it } from "bun:test";
 import * as fs from "node:fs/promises";
 import * as os from "node:os";
 import * as path from "node:path";
-import { resetSettingsForTest, Settings } from "@linxiraos/pi-coding-agent/config/settings";
-import { EditTool } from "@linxiraos/pi-coding-agent/edit";
+import { resetSettingsForTest, Settings } from "@linxiraos/zeta/config/settings";
+import { EditTool } from "@linxiraos/zeta/edit";
 import {
 	registerArtifactsDir,
 	resetRegisteredArtifactDirsForTests,
-} from "@linxiraos/pi-coding-agent/internal-urls/registry-helpers";
-import type { ToolSession } from "@linxiraos/pi-coding-agent/tools";
-import { AstEditTool } from "@linxiraos/pi-coding-agent/tools/ast-edit";
+} from "@linxiraos/zeta/internal-urls/registry-helpers";
+import type { ToolSession } from "@linxiraos/zeta/tools";
+import { AstEditTool } from "@linxiraos/zeta/tools/ast-edit";
 import { removeWithRetries } from "@linxiraos/pi-utils";
 
 let tmpDir: string;

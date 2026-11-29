@@ -3,7 +3,7 @@ import { describe, expect, it, onTestFinished } from "bun:test";
 import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
-import { findFreeCdpPort, gracefulKillTreeOnce } from "@linxiraos/pi-coding-agent/tools/browser/attach";
+import { findFreeCdpPort, gracefulKillTreeOnce } from "@linxiraos/zeta/tools/browser/attach";
 import {
 	chromiumExecutableProbeForTest,
 	closeLaunchedBrowser,
@@ -13,7 +13,7 @@ import {
 	resolveSharedBrowserLaunchSpec,
 	stealthIgnoreDefaultArgs,
 	systemChromiumCandidatesForTest,
-} from "@linxiraos/pi-coding-agent/tools/browser/launch";
+} from "@linxiraos/zeta/tools/browser/launch";
 import { readJsonl, TempDir } from "@linxiraos/pi-utils";
 import { BrowserPlatform, computeExecutablePath, detectBrowserPlatform } from "@linxiraos/pi-utils/browsers";
 import { APP_NAME } from "@linxiraos/pi-utils/dirs";

@@ -4,18 +4,18 @@ import * as path from "node:path";
 import { Agent } from "@linxiraos/pi-agent-core";
 import { createMockModel } from "@linxiraos/pi-ai/providers/mock";
 import { getBundledModel } from "@linxiraos/pi-catalog/models";
-import { ModelRegistry } from "@linxiraos/pi-coding-agent/config/model-registry";
-import { resetSettingsForTest, Settings } from "@linxiraos/pi-coding-agent/config/settings";
-import * as bashExecutor from "@linxiraos/pi-coding-agent/exec/bash-executor";
-import type { ExtensionRunner } from "@linxiraos/pi-coding-agent/extensibility/extensions";
-import { createBashTool } from "@linxiraos/pi-coding-agent/extensibility/legacy-pi-coding-agent-shim";
-import { AgentSession } from "@linxiraos/pi-coding-agent/session/agent-session";
-import type { AuthStorage } from "@linxiraos/pi-coding-agent/session/auth-storage";
-import { SessionManager } from "@linxiraos/pi-coding-agent/session/session-manager";
+import { ModelRegistry } from "@linxiraos/zeta/config/model-registry";
+import { resetSettingsForTest, Settings } from "@linxiraos/zeta/config/settings";
+import * as bashExecutor from "@linxiraos/zeta/exec/bash-executor";
+import type { ExtensionRunner } from "@linxiraos/zeta/extensibility/extensions";
+import { createBashTool } from "@linxiraos/zeta/extensibility/legacy-pi-coding-agent-shim";
+import { AgentSession } from "@linxiraos/zeta/session/agent-session";
+import type { AuthStorage } from "@linxiraos/zeta/session/auth-storage";
+import { SessionManager } from "@linxiraos/zeta/session/session-manager";
 import { $which, TempDir } from "@linxiraos/pi-utils";
 import { createAssistantMessage, createInMemoryAuthStorage } from "./helpers/agent-session-setup";
 
-import { cfgShellPath } from "@linxiraos/pi-coding-agent/exec/settings";
+import { cfgShellPath } from "@linxiraos/zeta/exec/settings";
 
 const bashResult = {
 	output: "old-output",

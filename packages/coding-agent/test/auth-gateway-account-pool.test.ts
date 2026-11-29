@@ -4,8 +4,8 @@ import * as os from "node:os";
 import * as path from "node:path";
 import { AuthStorage, SqliteAuthCredentialStore } from "@linxiraos/pi-ai";
 import { type AuthBrokerServerHandle, startAuthBroker } from "@linxiraos/pi-ai/auth-broker";
-import { runAuthGatewayCommand } from "@linxiraos/pi-coding-agent/cli/auth-gateway-cli";
-import { resetSettingsForTest } from "@linxiraos/pi-coding-agent/config/settings";
+import { runAuthGatewayCommand } from "@linxiraos/zeta/cli/auth-gateway-cli";
+import { resetSettingsForTest } from "@linxiraos/zeta/config/settings";
 import { getAgentDir, removeWithRetries, setAgentDir } from "@linxiraos/pi-utils";
 
 const BROKER_TOKEN = "gateway-account-pool-token";

@@ -1,16 +1,12 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "bun:test";
-import type { ModelRegistry } from "@linxiraos/pi-coding-agent/config/model-registry";
-import { ExtensionRuntime, loadExtensionFromFactory } from "@linxiraos/pi-coding-agent/extensibility/extensions/loader";
-import { ExtensionRunner } from "@linxiraos/pi-coding-agent/extensibility/extensions/runner";
-import type { Extension, ExtensionAPI } from "@linxiraos/pi-coding-agent/extensibility/extensions/types";
-import { SessionManager } from "@linxiraos/pi-coding-agent/session/session-manager";
-import { EventBus } from "@linxiraos/pi-coding-agent/utils/event-bus";
-import { type KeyId } from "@linxiraos/pi-coding-agent/config/keybindings/key-id";
-import {
-	getKeybindings,
-	KeybindingsManager,
-	setKeybindings,
-} from "@linxiraos/pi-coding-agent/config/keybindings/keybindings";
+import type { ModelRegistry } from "@linxiraos/zeta/config/model-registry";
+import { ExtensionRuntime, loadExtensionFromFactory } from "@linxiraos/zeta/extensibility/extensions/loader";
+import { ExtensionRunner } from "@linxiraos/zeta/extensibility/extensions/runner";
+import type { Extension, ExtensionAPI } from "@linxiraos/zeta/extensibility/extensions/types";
+import { SessionManager } from "@linxiraos/zeta/session/session-manager";
+import { EventBus } from "@linxiraos/zeta/utils/event-bus";
+import { type KeyId } from "@linxiraos/zeta/config/keybindings/key-id";
+import { getKeybindings, KeybindingsManager, setKeybindings } from "@linxiraos/zeta/config/keybindings/keybindings";
 import { logger } from "@linxiraos/pi-utils";
 
 const noop = (): void => {};

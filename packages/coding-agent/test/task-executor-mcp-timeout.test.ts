@@ -1,16 +1,16 @@
 import { expect, test, vi } from "bun:test";
-import type { CustomToolContext } from "@linxiraos/pi-coding-agent/extensibility/custom-tools/types";
-import { HostLink } from "@linxiraos/pi-coding-agent/mcp/link";
-import { MCPManager } from "@linxiraos/pi-coding-agent/mcp/manager";
-import { MCPTool } from "@linxiraos/pi-coding-agent/mcp/tool-bridge";
+import type { CustomToolContext } from "@linxiraos/zeta/extensibility/custom-tools/types";
+import { HostLink } from "@linxiraos/zeta/mcp/link";
+import { MCPManager } from "@linxiraos/zeta/mcp/manager";
+import { MCPTool } from "@linxiraos/zeta/mcp/tool-bridge";
 import type {
 	MCPRequestOptions,
 	MCPServerConnection,
 	MCPToolDefinition,
 	MCPTransport,
-} from "@linxiraos/pi-coding-agent/mcp/types";
-import { createMCPProxyTools } from "@linxiraos/pi-coding-agent/task/executor";
-import { ToolAbortError } from "@linxiraos/pi-coding-agent/tools/tool-errors";
+} from "@linxiraos/zeta/mcp/types";
+import { createMCPProxyTools } from "@linxiraos/zeta/task/executor";
+import { ToolAbortError } from "@linxiraos/zeta/tools/tool-errors";
 import { FakeHost, REMOTE_SPEC } from "./mcp-host/link-fake-host";
 
 function createFakeConnection() {

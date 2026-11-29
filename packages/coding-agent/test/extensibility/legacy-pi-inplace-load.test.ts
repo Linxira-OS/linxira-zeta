@@ -9,7 +9,7 @@ import {
 	__rewriteLegacyExtensionSourceForTests,
 	ensureGraphCommonJsRequireRegistered,
 	loadLegacyPiModule,
-} from "@linxiraos/pi-coding-agent/extensibility/plugins/legacy-pi-compat";
+} from "@linxiraos/zeta/extensibility/plugins/legacy-pi-compat";
 import { isRecord, removeWithRetries } from "@linxiraos/pi-utils";
 
 // Issue #1674: legacy Pi extensions load browser-UI assets (HTML/CSS) at module

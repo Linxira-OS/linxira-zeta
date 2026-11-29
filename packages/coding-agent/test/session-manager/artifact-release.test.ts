@@ -1,8 +1,8 @@
 import { afterEach, beforeEach, describe, expect, it } from "bun:test";
 import * as fs from "node:fs/promises";
 import * as path from "node:path";
-import { ArtifactManager } from "@linxiraos/pi-coding-agent/session/artifacts";
-import { SessionManager } from "@linxiraos/pi-coding-agent/session/session-manager";
+import { ArtifactManager } from "@linxiraos/zeta/session/artifacts";
+import { SessionManager } from "@linxiraos/zeta/session/session-manager";
 import { TempDir } from "@linxiraos/pi-utils";
 
 describe("SessionManager artifact terminal release", () => {

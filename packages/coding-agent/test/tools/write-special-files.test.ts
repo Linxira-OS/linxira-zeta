@@ -2,10 +2,10 @@ import { afterEach, beforeEach, describe, expect, it } from "bun:test";
 import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
-import { Settings } from "@linxiraos/pi-coding-agent/config/settings";
-import type { ToolSession } from "@linxiraos/pi-coding-agent/tools";
-import { WriteTool } from "@linxiraos/pi-coding-agent/tools/write";
-import { ToolError } from "@linxiraos/pi-coding-agent/tools/tool-errors";
+import { Settings } from "@linxiraos/zeta/config/settings";
+import type { ToolSession } from "@linxiraos/zeta/tools";
+import { WriteTool } from "@linxiraos/zeta/tools/write";
+import { ToolError } from "@linxiraos/zeta/tools/tool-errors";
 import { hasFsCode, removeWithRetries, Snowflake } from "@linxiraos/pi-utils";
 
 function createSession(cwd: string): ToolSession {
@@ -29,8 +29,8 @@ async function writeInChild(
 	cwd: string,
 ): Promise<{ code: number | null; signal: NodeJS.Signals | number | null; output: string }> {
 	const script = `
-		import { Settings } from "@linxiraos/pi-coding-agent/config/settings";
-		import { WriteTool } from "@linxiraos/pi-coding-agent/tools/write";
+		import { Settings } from "@linxiraos/zeta/config/settings";
+		import { WriteTool } from "@linxiraos/zeta/tools/write";
 		const tool = new WriteTool({ cwd: ${JSON.stringify(cwd)}, settings: Settings.isolated() });
 		try {
 			await tool.execute("special-write", { path: ${JSON.stringify(target)}, content: "blocked\\n" });

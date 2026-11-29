@@ -1,10 +1,10 @@
 import { describe, expect, it } from "bun:test";
 import * as os from "node:os";
-import { LiveImageUrlService } from "@linxiraos/pi-coding-agent/blob-broker/live-service";
-import { ImageUrlService } from "@linxiraos/pi-coding-agent/blob-broker/service";
-import { Settings } from "@linxiraos/pi-coding-agent/config/settings";
+import { LiveImageUrlService } from "@linxiraos/zeta/blob-broker/live-service";
+import { ImageUrlService } from "@linxiraos/zeta/blob-broker/service";
+import { Settings } from "@linxiraos/zeta/config/settings";
 
-import { cfgImagesUrlsEnabled, cfgImagesUrlsTtlHours } from "@linxiraos/pi-coding-agent/blob-broker/settings";
+import { cfgImagesUrlsEnabled, cfgImagesUrlsTtlHours } from "@linxiraos/zeta/blob-broker/settings";
 
 describe("LiveImageUrlService", () => {
 	it("follows images.urls.* changes made after construction", async () => {

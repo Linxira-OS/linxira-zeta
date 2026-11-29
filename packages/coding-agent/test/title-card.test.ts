@@ -1,10 +1,5 @@
 import { describe, expect, it } from "bun:test";
-import {
-	keepTitleCard,
-	parseCardReply,
-	parseCardTitleReply,
-	splitCardTitle,
-} from "@linxiraos/pi-coding-agent/utils/title-card";
+import { keepTitleCard, parseCardReply, parseCardTitleReply, splitCardTitle } from "@linxiraos/zeta/utils/title-card";
 
 describe("parseCardTitleReply", () => {
 	const reply = '<title nf="nf-md-flask" emoji="🧪" code="FLAKY">Fix flaky park tests</title>';

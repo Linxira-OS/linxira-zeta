@@ -7,20 +7,20 @@
  */
 import { afterEach, describe, expect, it, vi } from "bun:test";
 import type { AuthStorage } from "@linxiraos/pi-ai";
-import { ModelRegistry } from "@linxiraos/pi-coding-agent/config/model-registry";
-import { resetSettingsForTest, Settings, settings } from "@linxiraos/pi-coding-agent/config/settings";
-import { runSearchQuery, type SearchQueryParams } from "@linxiraos/pi-coding-agent/web/search";
-import type { SearchParams } from "@linxiraos/pi-coding-agent/web/search/provider";
-import * as provider from "@linxiraos/pi-coding-agent/web/search/provider";
+import { ModelRegistry } from "@linxiraos/zeta/config/model-registry";
+import { resetSettingsForTest, Settings, settings } from "@linxiraos/zeta/config/settings";
+import { runSearchQuery, type SearchQueryParams } from "@linxiraos/zeta/web/search";
+import type { SearchParams } from "@linxiraos/zeta/web/search/provider";
+import * as provider from "@linxiraos/zeta/web/search/provider";
 import {
 	type SearchProviderId,
 	SearchProviderError,
 	type SearchResponse,
 	type SearchSource,
-} from "@linxiraos/pi-coding-agent/web/search/types";
+} from "@linxiraos/zeta/web/search/types";
 import { createInMemoryAuthStorage } from "../../helpers/agent-session-setup";
 
-import { cfgRetryFallbackChains } from "@linxiraos/pi-coding-agent/session/settings";
+import { cfgRetryFallbackChains } from "@linxiraos/zeta/session/settings";
 
 const SOURCES: SearchSource[] = [
 	{ title: "Docs page", url: "https://docs.example.com/guide" },

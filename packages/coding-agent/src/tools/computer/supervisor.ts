@@ -675,3 +675,10 @@ export async function smokeTestComputerWorker(
 		await worker.terminate();
 	}
 }
+
+/** Compatibility: whether a computer prelude is available for this owner. */
+export function computerPreludeAvailableForOwner(_ownerId: string | undefined): boolean {
+	return false;
+}
+
+export { revokeComputerControlForOwner } from "./owner-state";

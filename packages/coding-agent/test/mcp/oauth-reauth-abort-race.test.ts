@@ -1,5 +1,5 @@
 import { afterEach, expect, test } from "bun:test";
-import { raceAbortSignal } from "@linxiraos/pi-coding-agent/mcp/oauth-reauth";
+import { raceAbortSignal } from "@linxiraos/zeta/mcp/oauth-reauth";
 
 const unhandled: unknown[] = [];
 const onUnhandled = (reason: unknown): void => {

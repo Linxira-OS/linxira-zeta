@@ -1,5 +1,5 @@
 import { describe, expect, it } from "bun:test";
-import Plugin from "@linxiraos/pi-coding-agent/commands/plugin";
+import Plugin from "@linxiraos/zeta/commands/plugin";
 import type { CliConfig } from "@linxiraos/pi-utils/cli";
 
 const TEST_CONFIG: CliConfig = {

@@ -4,7 +4,7 @@ import * as fs from "node:fs/promises";
 import * as os from "node:os";
 import * as path from "node:path";
 import { procmgr } from "@linxiraos/pi-utils";
-import { getOrCreateSnapshot } from "@linxiraos/pi-coding-agent/utils/shell-snapshot";
+import { getOrCreateSnapshot } from "@linxiraos/zeta/utils/shell-snapshot";
 import fnEnvHelper from "../src/utils/shell-snapshot-fn-env.sh" with { type: "text" };
 
 // macOS ships bash at `/bin/bash`, not `/usr/bin/bash`; resolve a real bash the

@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, test, vi } from "bun:test";
 import * as fs from "node:fs/promises";
 import * as os from "node:os";
 import * as path from "node:path";
-import { PluginManager } from "@linxiraos/pi-coding-agent/extensibility/plugins/manager";
+import { PluginManager } from "@linxiraos/zeta/extensibility/plugins/manager";
 import * as piUtils from "@linxiraos/pi-utils";
 import { removeWithRetries } from "@linxiraos/pi-utils";
 import type { Subprocess } from "bun";

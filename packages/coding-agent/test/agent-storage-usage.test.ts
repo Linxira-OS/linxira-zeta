@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it } from "bun:test";
 import * as path from "node:path";
-import { AgentStorage } from "@linxiraos/pi-coding-agent/session/agent-storage";
+import { AgentStorage } from "@linxiraos/zeta/session/agent-storage";
 import { TempDir } from "@linxiraos/pi-utils";
 
 describe("AgentStorage usage counters", () => {

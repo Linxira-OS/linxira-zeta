@@ -7,13 +7,8 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import * as fs from "node:fs/promises";
 import * as path from "node:path";
-import { clearMemoryData, getMemoryRoot } from "@linxiraos/pi-coding-agent/memories";
-import {
-	closeMemoryDb,
-	enqueueGlobalWatermark,
-	openMemoryDb,
-	upsertThreads,
-} from "@linxiraos/pi-coding-agent/memories/storage";
+import { clearMemoryData, getMemoryRoot } from "@linxiraos/zeta/memories";
+import { closeMemoryDb, enqueueGlobalWatermark, openMemoryDb, upsertThreads } from "@linxiraos/zeta/memories/storage";
 import { getAgentDbPath, TempDir } from "@linxiraos/pi-utils";
 
 const CWD_A = "/projects/alpha";

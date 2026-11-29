@@ -1,5 +1,5 @@
 import { afterAll, beforeAll, describe, expect, it } from "bun:test";
-import { JsRuntime, type RuntimeHooks } from "@linxiraos/pi-coding-agent/eval/js/shared/runtime";
+import { JsRuntime, type RuntimeHooks } from "@linxiraos/zeta/eval/js/shared/runtime";
 
 // `help://eval/agents` and `help://eval/judge` tell JS sessions that `workpool()`, `judgeBatch()`,
 // `judgeBatch.attach()` and every handle, pool and batch method except `drainIter` return

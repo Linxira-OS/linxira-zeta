@@ -3,8 +3,8 @@ import { afterEach, describe, expect, it, vi } from "bun:test";
 import * as fs from "node:fs/promises";
 import * as os from "node:os";
 import * as path from "node:path";
-import { collectMemoryStats } from "@linxiraos/pi-coding-agent/debug/profiler";
-import { createReportBundle } from "@linxiraos/pi-coding-agent/debug/report-bundle";
+import { collectMemoryStats } from "@linxiraos/zeta/debug/profiler";
+import { createReportBundle } from "@linxiraos/zeta/debug/report-bundle";
 import { getConfigRootDir, removeWithRetries, setAgentDir } from "@linxiraos/pi-utils";
 
 const originalAgentDir = process.env.PI_CODING_AGENT_DIR;

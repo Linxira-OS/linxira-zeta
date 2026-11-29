@@ -1,6 +1,6 @@
 import { describe, expect, it } from "bun:test";
 import * as path from "node:path";
-import { loadExtensions } from "@linxiraos/pi-coding-agent/extensibility/extensions/loader";
+import { loadExtensions } from "@linxiraos/zeta/extensibility/extensions/loader";
 import { __resetDirsFromEnvForTests, setAgentDir, TempDir } from "@linxiraos/pi-utils";
 
 describe("legacy pi AuthStorage shim", () => {

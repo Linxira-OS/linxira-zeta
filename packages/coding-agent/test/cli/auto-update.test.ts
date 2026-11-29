@@ -4,7 +4,7 @@ import {
 	describeAutoUpdate,
 	RETRY_AFTER_MS,
 	shouldStartWorker,
-} from "@linxiraos/pi-coding-agent/cli/auto-update";
+} from "@linxiraos/zeta/cli/auto-update";
 import { VERSION } from "@linxiraos/pi-utils";
 
 /** A version newer than the running build. */

@@ -7,10 +7,10 @@ import { isPerCallContextMessage, markPerCallContextMessage } from "@linxiraos/p
 import { AssistantMessageEventStream } from "@linxiraos/pi-ai/utils/event-stream";
 import { requestBodyText } from "@linxiraos/pi-ai/utils/request-body";
 import { buildModel } from "@linxiraos/pi-catalog/build";
-import { ModelRegistry } from "@linxiraos/pi-coding-agent/config/model-registry";
-import { Settings } from "@linxiraos/pi-coding-agent/config/settings";
-import { createAgentSession, type ExtensionFactory } from "@linxiraos/pi-coding-agent/sdk";
-import { AuthStorage } from "@linxiraos/pi-coding-agent/session/auth-storage";
+import { ModelRegistry } from "@linxiraos/zeta/config/model-registry";
+import { Settings } from "@linxiraos/zeta/config/settings";
+import { createAgentSession, type ExtensionFactory } from "@linxiraos/zeta/sdk";
+import { AuthStorage } from "@linxiraos/zeta/session/auth-storage";
 import {
 	createSessionDateCwdReminderJournal,
 	DateCwdReminderInjector,
@@ -18,10 +18,10 @@ import {
 	type DateCwdReminderPlacement,
 	isDateCwdReminderControl,
 	renderDateCwdReminder,
-} from "@linxiraos/pi-coding-agent/session/date-cwd-reminder";
-import { SessionManager } from "@linxiraos/pi-coding-agent/session/session-manager";
-import { formatLocalCalendarDate } from "@linxiraos/pi-coding-agent/utils/local-date";
-import { normalizePromptPath } from "@linxiraos/pi-coding-agent/utils/prompt-path";
+} from "@linxiraos/zeta/session/date-cwd-reminder";
+import { SessionManager } from "@linxiraos/zeta/session/session-manager";
+import { formatLocalCalendarDate } from "@linxiraos/zeta/utils/local-date";
+import { normalizePromptPath } from "@linxiraos/zeta/utils/prompt-path";
 import { TempDir } from "@linxiraos/pi-utils";
 import { createAssistantMessage } from "./helpers/agent-session-setup";
 

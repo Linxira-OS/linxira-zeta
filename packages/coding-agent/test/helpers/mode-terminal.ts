@@ -5,7 +5,7 @@
  * writes feed kitty's VT engine, so assertions read the screen and scrollback a
  * user would see.
  */
-import type { Settings } from "@linxiraos/pi-coding-agent/config/settings";
+import type { Settings } from "@linxiraos/zeta/config/settings";
 import type { JSXNode } from "@linxiraos/pi-tui";
 import { memoryTerminal, type MemoryTerminal } from "@linxiraos/pi-tui/testing/memory-terminal";
 import { createTestTerminal } from "@linxiraos/pi-tui/testing/terminal";

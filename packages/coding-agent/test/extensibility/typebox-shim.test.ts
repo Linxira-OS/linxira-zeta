@@ -2,7 +2,7 @@ import { describe, expect, it } from "bun:test";
 import type { Tool } from "@linxiraos/pi-ai/types";
 import { isValidJsonSchema, toolWireSchema } from "@linxiraos/pi-ai/utils/schema";
 import { validateToolArguments } from "@linxiraos/pi-ai/utils/validation";
-import { type TSchema, Type } from "@linxiraos/pi-coding-agent/extensibility/legacy-typebox";
+import { type TSchema, Type } from "@linxiraos/zeta/extensibility/legacy-typebox";
 
 /**
  * Exercise the legacy `__validator` failure-marker contract independently of

@@ -5,21 +5,21 @@ import { type Api, type AssistantMessage, type Context, Effort, type ImageConten
 import { AssistantMessageEventStream } from "@linxiraos/pi-ai/utils/event-stream";
 import { buildModel } from "@linxiraos/pi-catalog/build";
 import { getBundledModel } from "@linxiraos/pi-catalog/models";
-import { ModelRegistry } from "@linxiraos/pi-coding-agent/config/model-registry";
-import { formatModelStringWithRouting, parseModelPattern } from "@linxiraos/pi-coding-agent/config/model-resolver";
-import { Settings } from "@linxiraos/pi-coding-agent/config/settings";
-import { type CreateAgentSessionResult, createAgentSession } from "@linxiraos/pi-coding-agent/sdk";
-import { AgentSession } from "@linxiraos/pi-coding-agent/session/agent-session";
-import { AuthStorage } from "@linxiraos/pi-coding-agent/session/auth-storage";
-import { getRestorableSessionModels } from "@linxiraos/pi-coding-agent/session/session-context";
+import { ModelRegistry } from "@linxiraos/zeta/config/model-registry";
+import { formatModelStringWithRouting, parseModelPattern } from "@linxiraos/zeta/config/model-resolver";
+import { Settings } from "@linxiraos/zeta/config/settings";
+import { type CreateAgentSessionResult, createAgentSession } from "@linxiraos/zeta/sdk";
+import { AgentSession } from "@linxiraos/zeta/session/agent-session";
+import { AuthStorage } from "@linxiraos/zeta/session/auth-storage";
+import { getRestorableSessionModels } from "@linxiraos/zeta/session/session-context";
 import {
 	EPHEMERAL_MODEL_CHANGE_ROLE,
 	PREWALK_MODEL_CHANGE_ROLE,
 	TEMPORARY_MODEL_CHANGE_ROLE,
-} from "@linxiraos/pi-coding-agent/session/session-entries";
-import { SessionManager } from "@linxiraos/pi-coding-agent/session/session-manager";
-import { encodeRawPng } from "@linxiraos/pi-coding-agent/utils/png-encode";
-import { AUTO_THINKING, resolveProvisionalAutoLevel } from "@linxiraos/pi-coding-agent/thinking/levels";
+} from "@linxiraos/zeta/session/session-entries";
+import { SessionManager } from "@linxiraos/zeta/session/session-manager";
+import { encodeRawPng } from "@linxiraos/zeta/utils/png-encode";
+import { AUTO_THINKING, resolveProvisionalAutoLevel } from "@linxiraos/zeta/thinking/levels";
 import { TempDir } from "@linxiraos/pi-utils";
 import * as snapcompact from "@linxiraos/zeta-compact";
 import { createAssistantMessage } from "./helpers/agent-session-setup";

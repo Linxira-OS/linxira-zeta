@@ -1,6 +1,6 @@
 import { describe, expect, it, type Mock, vi } from "bun:test";
-import { executeBuiltinSlashCommand } from "@linxiraos/pi-coding-agent/slash-commands/builtin-registry";
-import type { InteractiveModeContext } from "@linxiraos/pi-coding-agent/modes/types";
+import { executeBuiltinSlashCommand } from "@linxiraos/zeta/slash-commands/builtin-registry";
+import type { InteractiveModeContext } from "@linxiraos/zeta/modes/types";
 import { createInteractiveModeContext } from "../helpers/interactive-mode-context";
 
 interface Harness {

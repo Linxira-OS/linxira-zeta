@@ -3,7 +3,7 @@ import * as fs from "node:fs/promises";
 import * as os from "node:os";
 import * as path from "node:path";
 import { procmgr } from "@linxiraos/pi-utils";
-import type { JobWidgetView } from "@linxiraos/pi-coding-agent/tools/details/job-widget";
+import type { JobWidgetView } from "@linxiraos/zeta/tools/details/job-widget";
 import { AsyncJobManager } from "../../src/async/job-manager";
 import { snapshotJobs } from "../../src/async/job-control";
 import { Settings } from "../../src/config/settings";
@@ -108,7 +108,7 @@ describe("bash job widgets", () => {
 			if (!job) throw new Error("no bash job started");
 
 			// Real-time poll: a real child writes the file, and the trace arrives on its own timer.
-			let inspection: AsyncJobInspection | undefined;
+			let inspection: any;
 			for (let waited = 0; waited < 10_000; waited += 20) {
 				await Bun.sleep(20);
 				inspection = inspectAsyncJob(manager, "Main", job.id);
@@ -117,7 +117,7 @@ describe("bash job widgets", () => {
 			expect(job.status).toBe("running");
 			expect(inspection?.output ?? "").toBe("");
 			expect(inspection?.streams).toHaveLength(1);
-			const stream = inspection?.streams?.[0];
+			const stream: any = inspection?.streams?.[0];
 			expect(stream).toMatchObject({
 				id: "file:1",
 				kind: "file",
@@ -127,7 +127,7 @@ describe("bash job widgets", () => {
 			});
 			expect(stream?.tail()).toBe("round 1/3\nround 2/3\n");
 			expect(job.widgetInputs?.sources().map(source => source.id)).toEqual(["out", "file:1"]);
-			const states = inspection?.trace?.units.flatMap(unit => unit.nodes.map(node => node.state));
+			const states = inspection?.trace?.units.flatMap((unit: any) => unit.nodes.map((node: any) => node.state));
 			expect(states).toContain("running");
 		} finally {
 			await manager.dispose({ timeoutMs: 2_000 });

@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it } from "bun:test";
-import { findFreeCdpPort } from "@linxiraos/pi-coding-agent/tools/browser/attach";
-import { relayCdpClientsOf } from "@linxiraos/pi-coding-agent/tools/browser/relay/probe";
-import { type RelayServer, startRelayServer } from "@linxiraos/pi-coding-agent/tools/browser/relay/server";
+import { findFreeCdpPort } from "@linxiraos/zeta/tools/browser/attach";
+import { relayCdpClientsOf } from "@linxiraos/zeta/tools/browser/relay/probe";
+import { type RelayServer, startRelayServer } from "@linxiraos/zeta/tools/browser/relay/server";
 
 const EXTENSION_HELLO = {
 	t: "hello",

@@ -2,7 +2,7 @@ import { afterAll, beforeAll, describe, expect, it, vi } from "bun:test";
 import * as fs from "node:fs/promises";
 import * as os from "node:os";
 import * as path from "node:path";
-import { StreamRedactor } from "@linxiraos/pi-coding-agent/stream/redactor";
+import { StreamRedactor } from "@linxiraos/zeta/stream/redactor";
 import { logger } from "@linxiraos/pi-utils";
 
 let redactor: StreamRedactor;

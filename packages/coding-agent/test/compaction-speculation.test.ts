@@ -5,18 +5,15 @@ import * as compactionModule from "@linxiraos/pi-agent-core/compaction";
 import type { AssistantMessage, Context, Model, ToolResultMessage, UserMessage } from "@linxiraos/pi-ai";
 import * as AIError from "@linxiraos/pi-ai/error";
 import { getBundledModel } from "@linxiraos/pi-catalog/models";
-import { ModelRegistry } from "@linxiraos/pi-coding-agent/config/model-registry";
-import { Settings } from "@linxiraos/pi-coding-agent/config/settings";
-import { AuthStorage } from "@linxiraos/pi-coding-agent/session/auth-storage";
-import { type CompactionMethod, resolveSpeculationMethod } from "@linxiraos/pi-coding-agent/session/compaction-methods";
-import { convertToLlm } from "@linxiraos/pi-coding-agent/session/messages";
-import {
-	SessionMaintenance,
-	type SessionMaintenanceHost,
-} from "@linxiraos/pi-coding-agent/session/session-maintenance";
-import { SessionManager } from "@linxiraos/pi-coding-agent/session/session-manager";
-import { cfgMemoryBackend } from "@linxiraos/pi-coding-agent/memory-backend/settings";
-import { hindsightBackend } from "@linxiraos/pi-coding-agent/hindsight/backend";
+import { ModelRegistry } from "@linxiraos/zeta/config/model-registry";
+import { Settings } from "@linxiraos/zeta/config/settings";
+import { AuthStorage } from "@linxiraos/zeta/session/auth-storage";
+import { type CompactionMethod, resolveSpeculationMethod } from "@linxiraos/zeta/session/compaction-methods";
+import { convertToLlm } from "@linxiraos/zeta/session/messages";
+import { SessionMaintenance, type SessionMaintenanceHost } from "@linxiraos/zeta/session/session-maintenance";
+import { SessionManager } from "@linxiraos/zeta/session/session-manager";
+import { cfgMemoryBackend } from "@linxiraos/zeta/memory-backend/settings";
+import { hindsightBackend } from "@linxiraos/zeta/hindsight/backend";
 import * as snapcompactModule from "@linxiraos/zeta-compact";
 
 import {
@@ -25,7 +22,7 @@ import {
 	cfgCompactionKeepRecentTokens,
 	cfgCompactionMethodOrder,
 	cfgCompactionRemoteEndpoint,
-} from "@linxiraos/pi-coding-agent/session/context-settings";
+} from "@linxiraos/zeta/session/context-settings";
 
 const CONTEXT_WINDOW = 100_000;
 const THRESHOLD = 50_000;
@@ -682,7 +679,7 @@ describe("async speculative compaction", () => {
 		expect(compactSpy).toHaveBeenCalledTimes(1);
 		cfgCompactionAsyncEnabled.override(maintenanceSettings, true);
 		await maintenance.maintainContextMidRun(activeMessages, undefined, context);
-		await maintenance.speculationCompletion();
+		await maintenance.speculationCompletion;
 		expect(compactSpy).toHaveBeenCalledTimes(1);
 		expect(sessionManager.getEntries().filter(entry => entry.type === "compaction")).toHaveLength(0);
 
@@ -690,7 +687,7 @@ describe("async speculative compaction", () => {
 		sessionManager.appendMessage(nextRequest);
 		activeMessages.push(nextRequest);
 		await maintenance.maintainContextMidRun(activeMessages, undefined, context);
-		await maintenance.speculationCompletion();
+		await maintenance.speculationCompletion;
 		expect(compactSpy).toHaveBeenCalledTimes(2);
 	});
 
@@ -956,7 +953,7 @@ describe("async speculative compaction", () => {
 		}));
 
 		maintenance.maybeStartSpeculativeCompaction(SPECULATION_BAND_START, CONTEXT_WINDOW);
-		await maintenance.speculationCompletion();
+		await maintenance.speculationCompletion;
 		expect(compactSpy).toHaveBeenCalledTimes(1);
 
 		// Later boundaries neither re-send it nor hold the threshold pass for it.
@@ -976,7 +973,7 @@ describe("async speculative compaction", () => {
 		appendSummarizableConversation();
 		maintenance.maybeStartSpeculativeCompaction(SPECULATION_BAND_START, CONTEXT_WINDOW);
 		expect(maintenance.speculationState).toBe("running");
-		await maintenance.speculationCompletion();
+		await maintenance.speculationCompletion;
 		expect(compactSpy).toHaveBeenCalledTimes(2);
 	});
 
@@ -998,7 +995,7 @@ describe("async speculative compaction", () => {
 			}));
 
 		maintenance.maybeStartSpeculativeCompaction(SPECULATION_BAND_START, CONTEXT_WINDOW);
-		await maintenance.speculationCompletion();
+		await maintenance.speculationCompletion;
 		expect(compactSpy).toHaveBeenCalledTimes(1);
 
 		// The failed native method is skipped; soft still runs in the background
@@ -1028,10 +1025,10 @@ describe("async speculative compaction", () => {
 			);
 
 		maintenance.maybeStartSpeculativeCompaction(SPECULATION_BAND_START, CONTEXT_WINDOW);
-		await maintenance.speculationCompletion();
+		await maintenance.speculationCompletion;
 		maintenance.maybeStartSpeculativeCompaction(SPECULATION_BAND_START + 500, CONTEXT_WINDOW);
 		expect(maintenance.speculationState).toBe("running");
-		await maintenance.speculationCompletion();
+		await maintenance.speculationCompletion;
 		expect(compactSpy).toHaveBeenCalledTimes(2);
 	});
 
@@ -1046,12 +1043,12 @@ describe("async speculative compaction", () => {
 			);
 
 		maintenance.maybeStartSpeculativeCompaction(SPECULATION_BAND_START, CONTEXT_WINDOW);
-		await maintenance.speculationCompletion();
+		await maintenance.speculationCompletion;
 		await sessionManager.newSession();
 		appendSummarizableConversation();
 		maintenance.maybeStartSpeculativeCompaction(SPECULATION_BAND_START, CONTEXT_WINDOW);
 		expect(maintenance.speculationState).toBe("running");
-		await maintenance.speculationCompletion();
+		await maintenance.speculationCompletion;
 		expect(compactSpy).toHaveBeenCalledTimes(2);
 	});
 
@@ -1087,14 +1084,14 @@ describe("async speculative compaction", () => {
 			const endpointCalls = stubRemoteEndpoint(status);
 
 			expect(maintenance.deferThresholdCompactionToSpeculation(THRESHOLD + 1_000, CONTEXT_WINDOW)).toBe(true);
-			await maintenance.speculationCompletion();
+			await maintenance.speculationCompletion;
 			const rejected = endpointCalls();
 			expect(rejected).toBeGreaterThan(0);
 			expect(maintenance.speculationState).toBe("idle");
 
 			// The next deferral speculates the next configured method instead of re-sending the request.
 			expect(maintenance.deferThresholdCompactionToSpeculation(THRESHOLD + 2_000, CONTEXT_WINDOW)).toBe(true);
-			await maintenance.speculationCompletion();
+			await maintenance.speculationCompletion;
 			expect(endpointCalls()).toBe(rejected);
 			expect(generateHandoffDocument).toHaveBeenCalledTimes(1);
 			expect(maintenance.speculationState).toBe("armed");
@@ -1113,12 +1110,12 @@ describe("async speculative compaction", () => {
 		const endpointCalls = stubRemoteEndpoint(429);
 
 		expect(maintenance.deferThresholdCompactionToSpeculation(THRESHOLD + 1_000, CONTEXT_WINDOW)).toBe(true);
-		await maintenance.speculationCompletion();
+		await maintenance.speculationCompletion;
 		expect(endpointCalls()).toBe(1);
 
 		// A rate limit clears with time, so the next deferral sends the remote request again.
 		expect(maintenance.deferThresholdCompactionToSpeculation(THRESHOLD + 2_000, CONTEXT_WINDOW)).toBe(true);
-		await maintenance.speculationCompletion();
+		await maintenance.speculationCompletion;
 		expect(endpointCalls()).toBe(2);
 		expect(generateHandoffDocument).not.toHaveBeenCalled();
 	});
@@ -1251,7 +1248,7 @@ describe("async speculative compaction", () => {
 		sessionManager.appendMessage(assistantMessage("post-snapshot reply", model));
 		agent.replaceMessages(sessionManager.buildSessionContext().messages);
 		maintenance.maybeStartSpeculativeCompaction(193_613, contextWindow);
-		await maintenance.speculationCompletion();
+		await maintenance.speculationCompletion;
 
 		await maintenance.runAutoCompaction("threshold", false, { triggerContextTokens: threshold });
 
@@ -1277,7 +1274,7 @@ describe("async speculative compaction", () => {
 		sessionManager.appendMessage(assistantMessage("rewritten reply", model));
 		agent.replaceMessages(sessionManager.buildSessionContext().messages);
 		maintenance.maybeStartSpeculativeCompaction(SPECULATION_BAND_START, CONTEXT_WINDOW);
-		await maintenance.speculationCompletion();
+		await maintenance.speculationCompletion;
 		expect(generateHandoffDocument).toHaveBeenCalledTimes(2);
 
 		await maintenance.runAutoCompaction("threshold", false, { triggerContextTokens: THRESHOLD });

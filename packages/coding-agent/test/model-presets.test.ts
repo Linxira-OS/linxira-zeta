@@ -15,20 +15,20 @@ import {
 	modelPresetSavedMessage,
 	modelPresetShadowOwner,
 	saveModelPreset,
-} from "@linxiraos/pi-coding-agent/config/model-presets";
-import { ModelRegistry } from "@linxiraos/pi-coding-agent/config/model-registry";
+} from "@linxiraos/zeta/config/model-presets";
+import { ModelRegistry } from "@linxiraos/zeta/config/model-registry";
 import {
 	formatModelString,
 	formatModelStringWithRouting,
 	resolveModelScope,
-} from "@linxiraos/pi-coding-agent/config/model-resolver";
-import { cfgModelPresets } from "@linxiraos/pi-coding-agent/config/model-settings";
-import { Settings } from "@linxiraos/pi-coding-agent/config/settings";
-import { AgentSession } from "@linxiraos/pi-coding-agent/session/agent-session";
-import type { AgentSessionConfig } from "@linxiraos/pi-coding-agent/session/agent-session-types";
-import { AuthStorage } from "@linxiraos/pi-coding-agent/session/auth-storage";
-import { SessionManager } from "@linxiraos/pi-coding-agent/session/session-manager";
-import { cfgDefaultThinkingLevel } from "@linxiraos/pi-coding-agent/session/settings";
+} from "@linxiraos/zeta/config/model-resolver";
+import { cfgModelPresets } from "@linxiraos/zeta/config/model-settings";
+import { Settings } from "@linxiraos/zeta/config/settings";
+import { AgentSession } from "@linxiraos/zeta/session/agent-session";
+import type { AgentSessionConfig } from "@linxiraos/zeta/session/agent-session-types";
+import { AuthStorage } from "@linxiraos/zeta/session/auth-storage";
+import { SessionManager } from "@linxiraos/zeta/session/session-manager";
+import { cfgDefaultThinkingLevel } from "@linxiraos/zeta/session/settings";
 import { TempDir } from "@linxiraos/pi-utils";
 
 const SONNET = "anthropic/claude-sonnet-4-5";

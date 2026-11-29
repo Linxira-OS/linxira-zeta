@@ -1,12 +1,9 @@
 import { afterEach, describe, expect, it, vi } from "bun:test";
 import * as fs from "node:fs/promises";
 import type { ImageContent } from "@linxiraos/pi-ai";
-import { BlobStore } from "@linxiraos/pi-coding-agent/session/blob-store";
-import type { SessionMessageEntry } from "@linxiraos/pi-coding-agent/session/session-entries";
-import {
-	resolveBlobRefsInEntries,
-	resolveBlobRefsInEntriesSync,
-} from "@linxiraos/pi-coding-agent/session/session-loader";
+import { BlobStore } from "@linxiraos/zeta/session/blob-store";
+import type { SessionMessageEntry } from "@linxiraos/zeta/session/session-entries";
+import { resolveBlobRefsInEntries, resolveBlobRefsInEntriesSync } from "@linxiraos/zeta/session/session-loader";
 import { TempDir } from "@linxiraos/pi-utils";
 
 function image(data: string): ImageContent {

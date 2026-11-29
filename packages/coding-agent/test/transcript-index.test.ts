@@ -2,14 +2,14 @@ import { afterEach, beforeEach, expect, it } from "bun:test";
 import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
-import { wordQuery } from "@linxiraos/pi-coding-agent/session/search-query";
+import { wordQuery } from "@linxiraos/zeta/session/search-query";
 import {
 	closeTranscriptIndex,
 	indexedMessageCounts,
 	isTranscriptIndexFresh,
 	syncTranscriptIndex,
 	transcriptSessionIds,
-} from "@linxiraos/pi-coding-agent/session/transcript-index";
+} from "@linxiraos/zeta/session/transcript-index";
 import { getConfigRootDir, getSessionsDir, removeSyncWithRetries, setAgentDir } from "@linxiraos/pi-utils";
 
 const originalAgentDir = process.env.PI_CODING_AGENT_DIR;

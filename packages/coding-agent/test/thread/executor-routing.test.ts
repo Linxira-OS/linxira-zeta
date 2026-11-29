@@ -11,7 +11,7 @@ import * as path from "node:path";
 import { Agent } from "@linxiraos/pi-agent-core";
 import { closeModelCache } from "@linxiraos/pi-catalog/model-cache";
 import { __resetDirsFromEnvForTests, logger, removeWithRetries } from "@linxiraos/pi-utils";
-import type { AgentProgress } from "@linxiraos/pi-coding-agent/task/task-details";
+import type { AgentProgress } from "@linxiraos/zeta/task/task-details";
 import { AsyncJobManager } from "../../src/async/job-manager";
 import { ModelRegistry } from "../../src/config/model-registry";
 import { Settings } from "../../src/config/settings";

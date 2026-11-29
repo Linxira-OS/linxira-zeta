@@ -12,11 +12,11 @@ import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
 import * as AIError from "@linxiraos/pi-ai/error";
-import { resetSettingsForTest, Settings } from "@linxiraos/pi-coding-agent/config/settings";
-import { agentTranscriptSource } from "@linxiraos/pi-coding-agent/modes/agent-hub-runtime";
-import { AgentRegistry } from "@linxiraos/pi-coding-agent/registry/agent-registry";
-import { SILENT_ABORT_MARKER } from "@linxiraos/pi-coding-agent/session/messages";
-import type { ObservableSession } from "@linxiraos/pi-coding-agent/task/session-observer-registry";
+import { resetSettingsForTest, Settings } from "@linxiraos/zeta/config/settings";
+import { agentTranscriptSource } from "@linxiraos/zeta/modes/agent-hub-runtime";
+import { AgentRegistry } from "@linxiraos/zeta/registry/agent-registry";
+import { SILENT_ABORT_MARKER } from "@linxiraos/zeta/session/messages";
+import type { ObservableSession } from "@linxiraos/zeta/task/session-observer-registry";
 import { removeSyncWithRetries } from "@linxiraos/pi-utils";
 import { AgentTranscriptViewer } from "../src/ui/overlays/panels/agent-transcript-viewer";
 import { AgentTranscriptViewerModel } from "../src/ui/overlays/panels/agent-transcript-viewer-model";
@@ -38,7 +38,7 @@ function makeSubagentRegistry(sessions: ObservableSession[]) {
 		onChange: () => () => {},
 		setMainSession: () => {},
 		getActiveSubagentCount: () => sessions.filter(s => s.status === "active").length,
-	} as unknown as import("@linxiraos/pi-coding-agent/task/session-observer-registry").SessionObserverRegistry;
+	} as unknown as import("@linxiraos/zeta/task/session-observer-registry").SessionObserverRegistry;
 }
 
 function makeViewer(sessionFile: string, observed: ObservableSession[]): LayerTerminal {

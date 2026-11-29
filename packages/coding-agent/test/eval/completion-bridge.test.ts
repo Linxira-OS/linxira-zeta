@@ -27,12 +27,12 @@ import { disposeAllKernelSessions, type PythonResult } from "../../src/eval/py/e
 import type { ToolSession } from "../../src/tools";
 import { getBundledAgent } from "../../src/task/agents";
 import type { AgentDefinition } from "../../src/task/types";
-import { ToolError } from "@linxiraos/pi-coding-agent/tools/tool-errors";
+import { ToolError } from "@linxiraos/zeta/tools/tool-errors";
 import { CostGate } from "../../src/session/cost-gate";
 import { SessionManager } from "../../src/session/session-manager";
 import { rejectionOf } from "../helpers/rejection";
 
-import { cfgRetryFallbackChains, cfgRetryMaxRetries } from "@linxiraos/pi-coding-agent/session/settings";
+import { cfgRetryFallbackChains, cfgRetryMaxRetries } from "@linxiraos/zeta/session/settings";
 
 async function runEvalCompletionAndWait(
 	args: unknown,

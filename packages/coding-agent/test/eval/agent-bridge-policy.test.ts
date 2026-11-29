@@ -22,11 +22,7 @@ import * as taskExecutor from "../../src/task/executor";
 import * as isolationRunner from "../../src/task/isolation-runner";
 import { AgentOutputManager } from "../../src/task/output-manager";
 import type { AgentDefinition } from "../../src/task/types";
-import type {
-	AgentProgress,
-	SingleResult,
-	StructuredSubagentOutput,
-} from "@linxiraos/pi-coding-agent/task/task-details";
+import type { AgentProgress, SingleResult, StructuredSubagentOutput } from "@linxiraos/zeta/task/task-details";
 import type { ToolSession } from "../../src/tools";
 
 const taskAgent = {

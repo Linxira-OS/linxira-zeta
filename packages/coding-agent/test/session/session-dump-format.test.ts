@@ -10,7 +10,7 @@
 import { describe, expect, it } from "bun:test";
 import { type } from "@linxiraos/zeta-schema";
 import type { Model, Usage } from "@linxiraos/pi-ai";
-import { formatSessionDumpText, formatSubagentDumpText } from "@linxiraos/pi-coding-agent/session/session-dump-format";
+import { formatSessionDumpText, formatSubagentDumpText } from "@linxiraos/zeta/session/session-dump-format";
 import { INTENT_FIELD } from "@linxiraos/pi-wire";
 
 const ZERO_USAGE: Usage = {

@@ -1,10 +1,10 @@
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "bun:test";
 import { agentPauseGate } from "@linxiraos/pi-agent-core";
-import type { InteractiveModeContext } from "@linxiraos/pi-coding-agent/modes/types";
-import { AgentRegistry } from "@linxiraos/pi-coding-agent/registry/agent-registry";
-import type { AgentSession } from "@linxiraos/pi-coding-agent/session/agent-session";
-import { BUILTIN_CONTROL_SLASH_COMMANDS } from "@linxiraos/pi-coding-agent/slash-commands/builtin-control";
-import type { TuiSlashCommandRuntime } from "@linxiraos/pi-coding-agent/slash-commands/types";
+import type { InteractiveModeContext } from "@linxiraos/zeta/modes/types";
+import { AgentRegistry } from "@linxiraos/zeta/registry/agent-registry";
+import type { AgentSession } from "@linxiraos/zeta/session/agent-session";
+import { BUILTIN_CONTROL_SLASH_COMMANDS } from "@linxiraos/zeta/slash-commands/builtin-control";
+import type { TuiSlashCommandRuntime } from "@linxiraos/zeta/slash-commands/types";
 import type { TestTerminal } from "@linxiraos/pi-tui/testing/terminal";
 import { Settings } from "../../../src/config/settings";
 import { attachTerminal, createInteractiveModeContext } from "../../helpers/interactive-mode-context";

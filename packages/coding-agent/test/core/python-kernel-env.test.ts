@@ -7,7 +7,7 @@ import {
 	filterEnv,
 	resolveExplicitPythonRuntime,
 	resolvePythonRuntime,
-} from "@linxiraos/pi-coding-agent/eval/py/runtime";
+} from "@linxiraos/zeta/eval/py/runtime";
 import * as piUtils from "@linxiraos/pi-utils";
 
 describe("Python gateway environment filtering", () => {

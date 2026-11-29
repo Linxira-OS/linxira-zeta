@@ -279,6 +279,11 @@ export class BedrockApiError extends ProviderHttpError {
 }
 
 /** Non-2xx response (or in-stream error chunk) from the Google Generative Language / Vertex API. */
+/** Legacy Cloud Code Assist API error retained for the compatibility provider. */
+export class GeminiCliApiError extends ProviderHttpError {
+	override readonly name = "GeminiCliApiError";
+}
+
 export class GoogleApiError extends ProviderHttpError {
 	override readonly name = "GoogleApiError";
 }

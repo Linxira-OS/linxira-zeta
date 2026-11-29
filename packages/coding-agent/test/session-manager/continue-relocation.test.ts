@@ -3,12 +3,12 @@ import * as fs from "node:fs";
 import * as fsp from "node:fs/promises";
 import * as os from "node:os";
 import * as path from "node:path";
-import type { SessionHeader } from "@linxiraos/pi-coding-agent/session/session-entries";
-import { loadEntriesFromFile } from "@linxiraos/pi-coding-agent/session/session-loader";
-import { SessionManager } from "@linxiraos/pi-coding-agent/session/session-manager";
-import { writeTerminalBreadcrumb } from "@linxiraos/pi-coding-agent/session/session-paths";
-import { FileSessionStorage } from "@linxiraos/pi-coding-agent/session/session-storage";
-import { getTerminalId } from "@linxiraos/pi-coding-agent/utils/ttyid";
+import type { SessionHeader } from "@linxiraos/zeta/session/session-entries";
+import { loadEntriesFromFile } from "@linxiraos/zeta/session/session-loader";
+import { SessionManager } from "@linxiraos/zeta/session/session-manager";
+import { writeTerminalBreadcrumb } from "@linxiraos/zeta/session/session-paths";
+import { FileSessionStorage } from "@linxiraos/zeta/session/session-storage";
+import { getTerminalId } from "@linxiraos/zeta/utils/ttyid";
 import { getConfigRootDir, getTerminalSessionsDir, setAgentDir } from "@linxiraos/pi-utils";
 
 import { makeAssistantMessage } from "./helpers";
