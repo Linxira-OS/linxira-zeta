@@ -1,6 +1,15 @@
 ## [Unreleased]
 
-## [1.5.17] - 2026-11-28
+### Added
+
+- `/team` opens the full Team workspace and `/team hub` opens the dedicated Hub with rooms, events, composer, roster and task actions.
+- `/cd` completion and the directory picker cover POSIX `/`, refreshed mounts, pins and roots; directory caching is bounded and invalidatable.
+- The sidebar includes cached Git status and an unread BTW entry; third-party widgets stay opt-in.
+
+### Changed
+
+- Settings page titles/leads, sidebar/Team/BTW chrome and runtime host errors follow the active language.
+- `/2fa` and `/im` reuse or start the matching local serve host instead of dead-ending when none is running.
 
 ## [1.5.17] - 2026-11-28
 
