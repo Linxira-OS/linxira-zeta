@@ -32,7 +32,7 @@ describe("document conversion cache", () => {
 
 	beforeEach(async () => {
 		originalPiCodingAgentDir = process.env.ZETA_CODING_AGENT_DIR;
-		originalOmpProfile = process.env.OMP_PROFILE;
+		originalOmpProfile = process.env.ZETA_PROFILE;
 		originalPiProfile = process.env.PI_PROFILE;
 		originalXdgCacheHome = process.env.XDG_CACHE_HOME;
 		testDir = path.join(os.tmpdir(), `markit-cache-${Snowflake.next()}`);
@@ -43,7 +43,7 @@ describe("document conversion cache", () => {
 	afterEach(async () => {
 		vi.restoreAllMocks();
 		restoreEnv("ZETA_CODING_AGENT_DIR", originalPiCodingAgentDir);
-		restoreEnv("OMP_PROFILE", originalOmpProfile);
+		restoreEnv("ZETA_PROFILE", originalOmpProfile);
 		restoreEnv("PI_PROFILE", originalPiProfile);
 		restoreEnv("XDG_CACHE_HOME", originalXdgCacheHome);
 		__resetDirsFromEnvForTests();

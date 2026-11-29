@@ -127,7 +127,7 @@ afterEach(async () => {
 	await Promise.all(tempDirs.splice(0).map(dir => removeWithRetries(dir)));
 });
 const TEST_CONFIG: CliConfig = {
-	bin: "omp",
+	bin: "zetacode",
 	version: "0.0.0-test",
 	commands: new Map(),
 };

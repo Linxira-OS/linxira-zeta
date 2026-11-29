@@ -44,7 +44,7 @@ describe("run() per-command help", () => {
 			return true;
 		});
 		try {
-			await run({ bin: "omp", version: "0.0.0", argv: ["good", "--help"], commands });
+			await run({ bin: "zetacode", version: "0.0.0", argv: ["good", "--help"], commands });
 		} finally {
 			stdoutSpy.mockRestore();
 		}
@@ -87,7 +87,7 @@ describe("run() root help", () => {
 			return true;
 		});
 		try {
-			await run({ bin: "omp", version: "0.0.0", argv: ["--help"], commands });
+			await run({ bin: "zetacode", version: "0.0.0", argv: ["--help"], commands });
 		} finally {
 			stdoutSpy.mockRestore();
 		}
@@ -104,7 +104,7 @@ describe("run() root help", () => {
 		let receivedConstructor = false;
 
 		await run({
-			bin: "omp",
+			bin: "zetacode",
 			version: "0.0.0",
 			argv: ["--help"],
 			commands,
@@ -134,7 +134,7 @@ describe("run() usage errors", () => {
 		});
 		const prevExitCode = process.exitCode;
 		try {
-			await expect(run({ bin: "omp", version: "0.0.0", argv: ["bench"], commands })).resolves.toBeUndefined();
+			await expect(run({ bin: "zetacode", version: "0.0.0", argv: ["bench"], commands })).resolves.toBeUndefined();
 		} finally {
 			stderrSpy.mockRestore();
 			process.exitCode = prevExitCode ?? 0;
@@ -155,7 +155,7 @@ describe("run() usage errors", () => {
 			return true;
 		});
 		try {
-			await run({ bin: "omp", version: "0.0.0", argv: ["bench", "--help"], commands });
+			await run({ bin: "zetacode", version: "0.0.0", argv: ["bench", "--help"], commands });
 		} finally {
 			stdoutSpy.mockRestore();
 		}
@@ -174,7 +174,7 @@ describe("run() usage errors", () => {
 		const prevExitCode = process.exitCode;
 		try {
 			await expect(
-				run({ bin: "omp", version: "0.0.0", argv: ["bench", "--unknown"], commands }),
+				run({ bin: "zetacode", version: "0.0.0", argv: ["bench", "--unknown"], commands }),
 			).resolves.toBeUndefined();
 		} finally {
 			stderrSpy.mockRestore();

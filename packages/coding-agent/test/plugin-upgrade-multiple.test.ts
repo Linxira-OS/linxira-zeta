@@ -15,7 +15,7 @@ import Plugin from "@linxiraos/zeta/commands/plugin";
 import * as piUtils from "@linxiraos/pi-utils";
 import type { CliConfig } from "@linxiraos/pi-utils/cli";
 
-const CLI_CONFIG: CliConfig = { bin: "omp", version: "0.0.0-test", commands: new Map() };
+const CLI_CONFIG: CliConfig = { bin: "zetacode", version: "0.0.0-test", commands: new Map() };
 
 const plugins = ["a", "b", "c"];
 let root: string;

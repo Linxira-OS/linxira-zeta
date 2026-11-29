@@ -50,14 +50,14 @@ describe("resolveActiveProjectRegistryPath", () => {
 	let originalConfigDir: string | undefined;
 
 	beforeEach(() => {
-		originalConfigDir = process.env.PI_CONFIG_DIR;
+		originalConfigDir = process.env.ZETA_CONFIG_DIR;
 		tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "omp-proj-scope-"));
 	});
 
 	afterEach(() => {
 		clearClaudePluginRootsCache();
 		vi.restoreAllMocks();
-		restoreEnvValue("PI_CONFIG_DIR", originalConfigDir);
+		restoreEnvValue("ZETA_CONFIG_DIR", originalConfigDir);
 		removeSyncWithRetries(tmpDir);
 	});
 
@@ -312,7 +312,7 @@ describe("resolveActiveProjectRegistryPath", () => {
 		const home = path.join(tmpDir, "home");
 		const project = path.join(home, "work");
 		const userConfigDir = path.join(".config", "omp");
-		restoreEnvValue("PI_CONFIG_DIR", userConfigDir);
+		restoreEnvValue("ZETA_CONFIG_DIR", userConfigDir);
 		fs.mkdirSync(path.join(home, userConfigDir), { recursive: true });
 		fs.mkdirSync(path.join(project, ".git"), { recursive: true });
 		fs.symlinkSync(path.join(home, userConfigDir), path.join(project, ".zeta"), "dir");
@@ -325,7 +325,7 @@ describe("resolveActiveProjectRegistryPath", () => {
 	it("defaults a fresh directory's project registry to .omp with a relocated user root", async () => {
 		const cwd = path.join(tmpDir, "fresh");
 		fs.mkdirSync(cwd, { recursive: true });
-		restoreEnvValue("PI_CONFIG_DIR", path.join(".config", "omp"));
+		restoreEnvValue("ZETA_CONFIG_DIR", path.join(".config", "omp"));
 		vi.spyOn(os, "tmpdir").mockReturnValue(tmpDir);
 		vi.spyOn(os, "homedir").mockReturnValue(path.join(tmpDir, "isolated-home"));
 
@@ -339,7 +339,7 @@ describe("resolveActiveProjectRegistryPath", () => {
 		const project = path.join(tmpDir, "legacy-project");
 		const userConfigDir = path.join(".config", "omp");
 		fs.mkdirSync(path.join(project, ".git"), { recursive: true });
-		restoreEnvValue("PI_CONFIG_DIR", userConfigDir);
+		restoreEnvValue("ZETA_CONFIG_DIR", userConfigDir);
 		vi.spyOn(os, "homedir").mockReturnValue(path.join(tmpDir, "isolated-home"));
 		const legacy = path.join(project, userConfigDir, "plugins", "installed_plugins.json");
 		const current = path.join(project, ".zeta", "plugins", "installed_plugins.json");
@@ -356,7 +356,7 @@ describe("resolveActiveProjectRegistryPath", () => {
 		const home = path.join(tmpDir, "sdk-home");
 		const cwd = path.join(home, "work");
 		const userConfigDir = path.join(".config", "omp");
-		restoreEnvValue("PI_CONFIG_DIR", userConfigDir);
+		restoreEnvValue("ZETA_CONFIG_DIR", userConfigDir);
 		const registryPath = path.join(home, userConfigDir, "plugins", "installed_plugins.json");
 		fs.mkdirSync(cwd, { recursive: true });
 		await writeInstalledPluginsRegistry(registryPath, {

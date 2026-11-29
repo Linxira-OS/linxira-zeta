@@ -49,7 +49,7 @@ const DISABLE_ALL_BUILTIN_SKILLS = {
 // so real `~/.zeta/plugins` and `~/.agents/skills`
 // installs never leak into these tests. On POSIX, Bun fixes `os.homedir()` at
 // process start, so setting HOME alone is not enough; spy on it as well.
-const isolatedEnvKeys = ["HOME", "USERPROFILE", "ZETA_CODING_AGENT_DIR", "OMP_PROFILE", "PI_PROFILE"] as const;
+const isolatedEnvKeys = ["HOME", "USERPROFILE", "ZETA_CODING_AGENT_DIR", "ZETA_PROFILE", "PI_PROFILE"] as const;
 const originalEnv: Record<string, string | undefined> = Object.fromEntries(
 	isolatedEnvKeys.map(key => [key, process.env[key]]),
 );

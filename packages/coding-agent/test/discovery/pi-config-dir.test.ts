@@ -6,9 +6,9 @@ import { resolveClaudePaths } from "@linxiraos/zeta/config/claude-paths";
 import { __resetDirsFromEnvForTests } from "@linxiraos/pi-utils";
 import { restoreEnvValue } from "../helpers/settings-test-state";
 
-describe("PI_CONFIG_DIR", () => {
+describe("ZETA_CONFIG_DIR", () => {
 	const original = new Map<string, string | undefined>(
-		["PI_CONFIG_DIR", "ZETA_CODING_AGENT_DIR", "OMP_PROFILE", "PI_PROFILE"].map(key => [key, process.env[key]]),
+		["ZETA_CONFIG_DIR", "ZETA_CODING_AGENT_DIR", "ZETA_PROFILE", "PI_PROFILE"].map(key => [key, process.env[key]]),
 	);
 	afterEach(() => {
 		for (const [key, value] of original) restoreEnvValue(key, value);
@@ -16,16 +16,16 @@ describe("PI_CONFIG_DIR", () => {
 	});
 
 	/** Applies directory env the way process startup does: set env, then rebuild the resolver. */
-	function startWith(env: { PI_CONFIG_DIR?: string; ZETA_CODING_AGENT_DIR?: string }): void {
-		restoreEnvValue("PI_CONFIG_DIR", env.PI_CONFIG_DIR);
+	function startWith(env: { ZETA_CONFIG_DIR?: string; ZETA_CODING_AGENT_DIR?: string }): void {
+		restoreEnvValue("ZETA_CONFIG_DIR", env.ZETA_CONFIG_DIR);
 		restoreEnvValue("ZETA_CODING_AGENT_DIR", env.ZETA_CODING_AGENT_DIR);
-		restoreEnvValue("OMP_PROFILE", undefined);
+		restoreEnvValue("ZETA_PROFILE", undefined);
 		restoreEnvValue("PI_PROFILE", undefined);
 		__resetDirsFromEnvForTests();
 	}
 
-	test("getConfigDirs respects PI_CONFIG_DIR for user base", () => {
-		startWith({ PI_CONFIG_DIR: ".config/omp" });
+	test("getConfigDirs respects ZETA_CONFIG_DIR for user base", () => {
+		startWith({ ZETA_CONFIG_DIR: ".config/omp" });
 		const result = getConfigDirs("commands", { project: false });
 		const expected = path.resolve(path.join(os.homedir(), ".config/omp", "agent", "commands"));
 		expect(result[0]).toEqual({ path: expected, level: "user" });

@@ -19,7 +19,7 @@ import { __resetDirsFromEnvForTests, getAgentDir, setAgentDir, TempDir } from "@
 const EXPLICIT_AGENT = "explicit-root-agent";
 /** The agent supplied only through the second session's extension-roots provider. */
 const CALLBACK_AGENT = "callback-root-agent";
-const ENV_KEYS = ["ZETA_CODING_AGENT_DIR", "OMP_PROFILE", "PI_PROFILE"] as const;
+const ENV_KEYS = ["ZETA_CODING_AGENT_DIR", "ZETA_PROFILE", "PI_PROFILE"] as const;
 
 /**
  * Whether a session's task tool lists the explicit root's agent, its callback-supplied agent, and what a task call

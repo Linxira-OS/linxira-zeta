@@ -12,7 +12,7 @@ describe("Completions command exit contract", () => {
 		const quitSpy = spyOn(postmortem, "quit").mockResolvedValue(undefined);
 		// Report every write as complete so the script goes out in one call to fd 1.
 		const writeSpy = spyOn(fs, "writeSync").mockReturnValue(Number.MAX_SAFE_INTEGER);
-		const config = { bin: "omp", version: "0.0.0", commands: new Map() };
+		const config = { bin: "zetacode", version: "0.0.0", commands: new Map() };
 		const cmd = new Completions(["zsh"], config);
 		await cmd.run();
 

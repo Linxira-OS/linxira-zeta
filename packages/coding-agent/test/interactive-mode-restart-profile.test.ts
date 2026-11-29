@@ -11,11 +11,11 @@ async function runRestart(scenario: "profile" | "deleted-cwd"): Promise<string> 
 			// os.homedir() reads USERPROFILE on Windows, HOME elsewhere.
 			HOME: tempDir.path(),
 			USERPROFILE: tempDir.path(),
-			OMP_PROFILE: undefined,
+			ZETA_PROFILE: undefined,
 			PI_PROFILE: undefined,
 			ZETA_CODING_AGENT_DIR: undefined,
 			PI_CODING_AGENT_SESSION_DIR: undefined,
-			PI_CONFIG_DIR: ".omp",
+			ZETA_CONFIG_DIR: ".omp",
 			XDG_DATA_HOME: undefined,
 			XDG_STATE_HOME: undefined,
 			XDG_CACHE_HOME: undefined,

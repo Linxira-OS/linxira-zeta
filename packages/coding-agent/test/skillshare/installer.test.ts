@@ -179,7 +179,7 @@ describe("installer", () => {
 
 	beforeEach(async () => {
 		originalAgentDir = getAgentDir();
-		originalConfigDir = process.env.PI_CONFIG_DIR;
+		originalConfigDir = process.env.ZETA_CONFIG_DIR;
 		tempHome = await fs.mkdtemp(path.join(os.tmpdir(), "omp-skillshare-install-"));
 		project = path.join(tempHome, "work", "proj");
 		await fs.mkdir(path.join(project, ".git"), { recursive: true });
@@ -211,13 +211,13 @@ describe("installer", () => {
 
 	afterEach(async () => {
 		vi.restoreAllMocks();
-		restoreEnvValue("PI_CONFIG_DIR", originalConfigDir);
+		restoreEnvValue("ZETA_CONFIG_DIR", originalConfigDir);
 		setAgentDir(originalAgentDir);
 		await removeWithRetries(tempHome);
 	});
 
 	it("installs latest into the project with a caret range, lock, and exec bits when the user root is relocated", async () => {
-		restoreEnvValue("PI_CONFIG_DIR", path.join("..", "user-config"));
+		restoreEnvValue("ZETA_CONFIG_DIR", path.join("..", "user-config"));
 		const tgz = skillTgz("1.1.0", { "scripts/run.sh": "#!/bin/sh\necho hi\n" }, ["scripts/run.sh"]);
 		registry = {
 			pk: packument([summary("1.1.0", tgz, { hasScripts: true })], { latest: "1.1.0" }),
