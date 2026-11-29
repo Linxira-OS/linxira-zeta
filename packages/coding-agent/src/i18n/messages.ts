@@ -3318,7 +3318,6 @@ export interface Messages {
 	) => string;
 	teamWorkspaceDefaultPersonaFmt: (id: string) => string;
 	teamWorkspaceEnterTeam: string;
-	teamWorkspaceRevisionFmt: (revision: number) => string;
 	teamWorkspacePersonaFmt: (name: string, role: string, revision: number) => string;
 	teamWorkspacePersonFmt: (name: string, detail: string) => string;
 	teamWorkspaceRoomFmt: (name: string, kind: string, members: number, seq: number) => string;

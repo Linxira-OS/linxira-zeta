@@ -3263,7 +3263,6 @@ export const zh = {
 		`${personas} 个角色 · ${pms} 个 PM · ${engineers} 个工程师 · ${rooms} 个房间 · ${plans} 个计划 · ${tasks} 个任务 · ${memory} 个记忆范围`,
 	teamWorkspaceDefaultPersonaFmt: (id: string) => `默认角色 · ${id}`,
 	teamWorkspaceEnterTeam: "按 Enter 加载此团队的详情。",
-	teamWorkspaceRevisionFmt: (revision: number) => `修订 ${revision}`,
 	teamWorkspacePersonaFmt: (name, role, revision) => `${name} · ${role} · 修订 ${revision}`,
 	teamWorkspacePersonFmt: (name, detail) => `${name} · ${detail}`,
 	teamWorkspaceRoomFmt: (name, kind, members, seq) => `#${name} · ${kind} · ${members} 名成员 · #${seq}`,
