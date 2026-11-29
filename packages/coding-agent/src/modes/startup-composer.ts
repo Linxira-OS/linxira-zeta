@@ -8,6 +8,7 @@ import { untrack } from "@linxiraos/pi-tui";
 import type { TerminalCapabilities } from "@linxiraos/pi-tui/driver/contract";
 import type { TerminalDriverOptions } from "@linxiraos/pi-tui/driver/index";
 import { getProjectDir } from "@linxiraos/pi-utils/dirs";
+import { wireTuiTexts } from "../i18n/wire-tui";
 import { initTheme } from "../ui/theme/service";
 import { composerBorderColor } from "./interactive/border-color";
 import { AppFrame } from "./interactive/frame";
@@ -96,6 +97,7 @@ export function beginStartupComposer(options: PrepaintComposerOptions = {}): voi
 	if (pending) throw new Error("A prepaint composer is already active");
 	// The project dir the session will report (macOS `/private/tmp` → `/tmp`): the cache key the
 	// live bar writes under, and the path the predicted bar shows.
+	wireTuiTexts();
 	const cwd = options.cwd ?? getProjectDir();
 	const cache = options.cache === false ? undefined : sharedStartupCache();
 	const cached = cache?.read(cwd) ?? {};
