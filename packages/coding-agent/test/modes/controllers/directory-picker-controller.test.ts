@@ -76,7 +76,7 @@ describe("SelectorController.showDirectoryPicker", () => {
 		overlay.onSelect("/work/beta");
 		await run;
 		expect(close).toHaveBeenCalledTimes(1);
-		expect(ctx.handleMoveCommand).toHaveBeenCalledWith("/work/beta");
+		expect(ctx.handleMoveCommand).toHaveBeenCalledWith("/work/beta", { allowCreate: false });
 	});
 
 	it("cancels without moving", async () => {

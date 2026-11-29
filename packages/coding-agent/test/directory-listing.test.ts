@@ -5,7 +5,7 @@
  * a removable phone, an internal disk, a network share and an optical drive are
  * told apart — and a machine without A: never shows A:.
  */
-import { afterEach, beforeEach, describe, expect, it } from "bun:test";
+import { afterEach, beforeEach, describe, expect, it, vi } from "bun:test";
 import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
@@ -21,6 +21,8 @@ import {
 	listWindowsDrives,
 	parentDirectory,
 	parseLinuxMounts,
+	refreshLinuxMounts,
+	refreshWindowsDrives,
 	WINDOWS_DRIVE_QUERY,
 	parseWindowsLogicalDisks,
 	volumeKindLabel,
@@ -100,6 +102,31 @@ describe("Windows volumes", () => {
 			expect(fs.existsSync(drive.path)).toBe(true);
 		}
 	});
+
+	it("refreshes cached volumes after the TTL and on an explicit force", async () => {
+		vi.useFakeTimers();
+		try {
+			let queries = 0;
+			const query = () => {
+				queries += 1;
+				const deviceId = queries === 1 ? "C:" : queries === 2 ? "Q:" : "R:";
+				return JSON.stringify({ DeviceID: deviceId, DriveType: 3 });
+			};
+
+			expect((await refreshWindowsDrives({ query })).map(drive => drive.path)).toEqual(["C:\\"]);
+			expect((await refreshWindowsDrives({ query })).map(drive => drive.path)).toEqual(["C:\\"]);
+			expect(queries).toBe(1);
+
+			vi.advanceTimersByTime(60_000);
+			expect((await refreshWindowsDrives({ query })).map(drive => drive.path)).toEqual(["Q:\\"]);
+			expect(queries).toBe(2);
+
+			expect((await refreshWindowsDrives({ query, force: true })).map(drive => drive.path)).toEqual(["R:\\"]);
+			expect(queries).toBe(3);
+		} finally {
+			vi.useRealTimers();
+		}
+	});
 });
 
 describe("POSIX mounts", () => {
@@ -137,6 +164,34 @@ describe("POSIX mounts", () => {
 		const mounts = listLinuxMounts({ read: () => null });
 		expect(mounts.map(mount => mount.path)).toEqual(["/"]);
 	});
+
+	it("refreshes cached mounts after the TTL and on an explicit force", async () => {
+		vi.useFakeTimers();
+		try {
+			let reads = 0;
+			const read = () => {
+				reads += 1;
+				if (reads === 1) return "/dev/a / ext4 rw 0 0";
+				if (reads === 2) return "/dev/b /mnt/b ext4 rw 0 0";
+				return "/dev/c /mnt/c ext4 rw 0 0";
+			};
+
+			expect((await refreshLinuxMounts({ read, validate: false })).map(mount => mount.path)).toEqual(["/"]);
+			expect((await refreshLinuxMounts({ read, validate: false })).map(mount => mount.path)).toEqual(["/"]);
+			expect(reads).toBe(1);
+
+			vi.advanceTimersByTime(60_000);
+			expect((await refreshLinuxMounts({ read, validate: false })).map(mount => mount.path)).toEqual(["/mnt/b"]);
+			expect(reads).toBe(2);
+
+			expect((await refreshLinuxMounts({ read, validate: false, force: true })).map(mount => mount.path)).toEqual([
+				"/mnt/c",
+			]);
+			expect(reads).toBe(3);
+		} finally {
+			vi.useRealTimers();
+		}
+	});
 });
 
 describe("folder listing", () => {
@@ -166,6 +221,11 @@ describe("folder listing", () => {
 
 	it("returns an empty list for an unreadable directory", () => {
 		expect(listChildDirectories(path.join(tempDir, "missing"))).toEqual([]);
+	});
+
+	it("bounds a single level's listing to the requested maximum", () => {
+		for (const name of ["a", "b", "c"]) fs.mkdirSync(path.join(tempDir, name));
+		expect(listChildDirectories(tempDir, { max: 2 }).map(entry => entry.name)).toEqual(["a", "b"]);
 	});
 
 	it("resolves parents and the filesystem root", () => {

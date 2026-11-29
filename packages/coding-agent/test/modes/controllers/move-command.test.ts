@@ -507,3 +507,37 @@ describe("CommandController /move", () => {
 		}
 	});
 });
+
+describe("CommandController filesystem root semantics", () => {
+	afterEach(() => vi.restoreAllMocks());
+
+	it.if(process.platform !== "win32")("moves a bare / to the filesystem root on POSIX", async () => {
+		const sourceDir = await fs.mkdtemp(path.join(os.tmpdir(), "omp-move-root-"));
+		try {
+			const { ctx, state } = createMoveContext(sourceDir);
+			await new CommandController(ctx).handleMoveCommand("/");
+
+			expect(ctx.showError).not.toHaveBeenCalled();
+			expect(state.movedTo).toBe("/");
+			expect(ctx.applyCwdChange).toHaveBeenCalledWith("/");
+		} finally {
+			await fs.rm(sourceDir, { recursive: true, force: true });
+		}
+	});
+
+	it("refuses to create a missing directory when creation is disabled", async () => {
+		const sourceDir = await fs.mkdtemp(path.join(os.tmpdir(), "omp-move-existing-"));
+		const missing = path.join(sourceDir, "missing");
+		try {
+			const { ctx, state, withBtwSessionMove } = createMoveContext(sourceDir);
+			await new CommandController(ctx).handleMoveCommand(missing, { allowCreate: false });
+
+			expect(ctx.showError).toHaveBeenCalledWith(`Directory does not exist: ${missing}`);
+			expect(await fs.stat(missing).catch(() => null)).toBeNull();
+			expect(withBtwSessionMove).not.toHaveBeenCalled();
+			expect(state.cwd).toBe(sourceDir);
+		} finally {
+			await fs.rm(sourceDir, { recursive: true, force: true });
+		}
+	});
+});

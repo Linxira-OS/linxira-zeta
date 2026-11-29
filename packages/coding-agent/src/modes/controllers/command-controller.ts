@@ -77,7 +77,7 @@ import { formatCompactQuota } from "../../advisor/advisor-config-types";
 import { resolveTernPane, type TernPane } from "../../tools/browser/tern/kind";
 import { TernError, type TernErrorKind, type TernForked, TernSocketClient } from "../../tools/browser/tern/wire";
 import { outputMeta } from "../../tools/output-meta";
-import { resolveToCwd, stripOuterDoubleQuotes } from "../../tools/path-utils";
+import { resolveShellDirectory, stripOuterDoubleQuotes } from "../../tools/path-utils";
 import { replaceTabs, truncateToWidth, wrapTextWithAnsi } from "../../utils/text-width";
 import { shortenEmbeddedPaths } from "../../utils/render-utils";
 import {
@@ -1698,14 +1698,18 @@ export class CommandController {
 	 * With no `targetPath` (TUI only), opens an autocomplete overlay so the user
 	 * can pick or type a directory. With a `targetPath`, resolves it directly.
 	 * If the target directory does not exist, the user is asked whether to create
-	 * it. The active session file and artifacts are moved into the target
-	 * directory's session bucket so `/resume` from that directory can find it.
+	 * it unless `allowCreate` is false (`/cd` is existing-directory-only). A bare
+	 * `/` resolves to the filesystem root on POSIX, not the workspace alias used
+	 * for tool path inputs. The active session file and artifacts are moved into
+	 * the target directory's session bucket so `/resume` from that directory can
+	 * find it.
 	 */
-	async handleMoveCommand(targetPath?: string): Promise<void> {
+	async handleMoveCommand(targetPath?: string, options: { allowCreate?: boolean } = {}): Promise<void> {
 		if (this.ctx.session.isStreaming) {
 			this.ctx.showWarning("Wait for the current response to finish or abort it before moving.");
 			return;
 		}
+		const allowCreate = options.allowCreate !== false;
 
 		let input: string | undefined = targetPath?.trim() || undefined;
 
@@ -1727,17 +1731,37 @@ export class CommandController {
 		}
 
 		const cwd = this.ctx.sessionManager.getCwd();
-		const resolvedPath = resolveToCwd(unquoted, cwd);
+		// A shell `cd` target: a bare `/` is the filesystem root, not the
+		// workspace-root alias used for read/write tool paths.
+		const resolvedPath = resolveShellDirectory(unquoted, cwd);
+		const targetKey = process.platform === "win32" ? resolvedPath.toLowerCase() : resolvedPath;
+		const cwdKey = process.platform === "win32" ? path.resolve(cwd).toLowerCase() : path.resolve(cwd);
+		if (targetKey === cwdKey) {
+			this.ctx.showStatus(`Already in ${resolvedPath}`);
+			return;
+		}
 
-		// If the directory doesn't exist, offer to create it.
-		let isDirectory: boolean;
+		let isDirectory = false;
+		let exists = false;
 		try {
-			isDirectory = (await fs.stat(resolvedPath)).isDirectory();
+			const stat = await fs.stat(resolvedPath);
+			exists = true;
+			isDirectory = stat.isDirectory();
 		} catch {
 			isDirectory = false;
 		}
 
 		if (!isDirectory) {
+			if (!allowCreate) {
+				this.ctx.showError(
+					exists ? `Not a directory: ${resolvedPath}` : `Directory does not exist: ${resolvedPath}`,
+				);
+				return;
+			}
+			if (exists) {
+				this.ctx.showError(`Not a directory: ${resolvedPath}`);
+				return;
+			}
 			const parentDir = path.dirname(resolvedPath);
 			let parentExists = false;
 			try {
