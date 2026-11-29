@@ -2,6 +2,14 @@
 
 ## 下一版本（Unreleased）
 
+### Zeta 1.5.18 发布候选
+
+- Team workspace/Hub 完成：`/team` 与 `/team hub` 恢复真实 TUI 交互，包含房间事件、composer、成员/任务操作。
+- `/cd` 完成 POSIX 根目录、挂载缓存刷新、pins/roots 补全；目录列表有界。
+- 右侧栏接入缓存的 Git 状态和 BTW 未读入口；设置页、侧栏、Team 与侧问界面完成汉化。
+- `zeta` 收归本地 zeta code 二进制；`zetacode` 保持共享 Host；退役归档的 `zetacode web`，`serve` 为唯一 headless 后端。
+- `/2fa`、`/im` 在无匹配 serve 时自动复用/启动本地 Host。
+
 ### Zeta 1.5.13 热修候选
 
 - Serve 与 TUI 分家：serve 作为机器级长期后台进程，由安装形态和 autostart 管理；`zetacode` TUI 每次启动仍是独立本地进程，不启动、不探测、不接管 serve；只有显式 attach/backend URL 或 print/protocol 的 backend mode 才连接已有服务。
