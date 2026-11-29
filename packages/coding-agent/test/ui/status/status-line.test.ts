@@ -4,11 +4,11 @@
  * composer placements, extension statuses and live modes.
  */
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
-import { createRoot, jsx, signal } from "@linxiraos/pi-tui";
-import { paintNode, staticEnvironment } from "@linxiraos/pi-tui/term/paint";
-import { loadThemeSync } from "@linxiraos/pi-tui/theme/loader";
-import { currentTheme, setCurrentTheme } from "@linxiraos/pi-tui/theme/runtime";
-import type { SymbolPreset } from "@linxiraos/pi-tui/theme/schema";
+import { createRoot, jsx, signal } from "@oh-my-pi/pi-tui";
+import { paintNode, staticEnvironment } from "@oh-my-pi/pi-tui/term/paint";
+import { loadThemeSync } from "@oh-my-pi/pi-tui/theme/loader";
+import { currentTheme, setCurrentTheme } from "@oh-my-pi/pi-tui/theme/runtime";
+import type { SymbolPreset } from "@oh-my-pi/pi-tui/theme/schema";
 import { getSegmentGalleryEntries } from "../../../src/cli/gallery-fixtures/segments";
 import type { StatusLineSegmentId } from "../../../src/config/status-line-schema";
 import type { StatusFacts, StatusPlacement } from "../../../src/ui/status/facts";
@@ -61,12 +61,42 @@ describe("status segment gallery", () => {
 
 	test("shows the selected child repository beside the workspace path", async () => {
 		const { symbols } = loadThemeSync("dark", { symbolPreset: "nerd" });
-		expect(await rows("path", 0, "nerd")).toEqual([`${symbols.icon("folder")} /workspace/zeta ↳ zeta`]);
+		expect(await rows("path", 0, "nerd")).toEqual([`${symbols.icon("folder")} /workspace/oh-my-pi ↳ oh-my-pi`]);
 	});
 
 	test("shows extension statuses only in the isolated segment", async () => {
 		const { symbols } = loadThemeSync("dark", { symbolPreset: "nerd" });
 		expect(await rows("status", 0, "nerd")).toEqual([`Indexer ready${symbols.symbol("sep.dot")}Tests passing`]);
+	});
+});
+
+test("compact automatic thinking distinguishes pending, low and high in the model prefix", () => {
+	const env = staticEnvironment(loadThemeSync("dark", { symbolPreset: "unicode" }));
+	const { symbols } = env.theme();
+	const auto = symbols.symbol("thinking.autoPending");
+	const settings: StatusLineSettings = {
+		preset: "custom",
+		leftSegments: ["model"],
+		rightSegments: [],
+		compactThinkingLevel: true,
+	};
+	createRoot(dispose => {
+		try {
+			const facts = signal<StatusFacts>({ ...corpusStatusFacts(), autoThinking: true });
+			const { preview } = createStatusLine({
+				settings: () => settings,
+				facts,
+				placement: () => ({ bar: "full", gap: false, autocomplete: false }),
+			});
+			const bar = preview(undefined);
+			for (const level of [undefined, "low", "high"]) {
+				facts.set({ ...facts(), autoResolvedLevel: level });
+				const effort = level ? symbols.symbol(`thinking.${level}`).split(" ")[0] : "";
+				expect(Bun.stripANSI(paintNode(env, bar, 40).rows[0] ?? "").trim()).toBe(`${auto}${effort} Opus`);
+			}
+		} finally {
+			dispose();
+		}
 	});
 });
 

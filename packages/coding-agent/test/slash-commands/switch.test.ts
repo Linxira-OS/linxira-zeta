@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from "bun:test";
-import { Settings } from "@linxiraos/zeta/config/settings";
-import type { InteractiveModeContext } from "@linxiraos/zeta/modes/types";
-import { executeBuiltinSlashCommand } from "@linxiraos/zeta/slash-commands/builtin-registry";
+import { Settings } from "@oh-my-pi/pi-coding-agent/config/settings";
+import type { InteractiveModeContext } from "@oh-my-pi/pi-coding-agent/modes/types";
+import { executeBuiltinSlashCommand } from "@oh-my-pi/pi-coding-agent/slash-commands/builtin-registry";
 
 const MODELS = [
 	{ provider: "anthropic", id: "claude-opus-4-5", contextWindow: 200_000 },
@@ -80,6 +80,15 @@ describe("/switch slash command", () => {
 		await executeBuiltinSlashCommand("/switch @smol", harness.runtime);
 
 		expect(harness.switchSessionModel).toHaveBeenCalledWith(MODELS[2], undefined);
+	});
+
+	it("/switch ^provider/id:level resolves a ^ model reference like the bare selector", async () => {
+		const harness = createRuntime();
+
+		await executeBuiltinSlashCommand("/switch ^anthropic/claude-sonnet-4-5:high", harness.runtime);
+
+		expect(harness.showError).not.toHaveBeenCalled();
+		expect(harness.switchSessionModel).toHaveBeenCalledWith(MODELS[1], "high");
 	});
 
 	it("/switch unknown surfaces an error without opening the picker or switching", async () => {

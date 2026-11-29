@@ -8,6 +8,7 @@ import type {
 	CompiledCallback,
 	CompiledOAuthCodeLogin,
 } from "@linxiraos/pi-catalog/compat/types";
+import { $env } from "@linxiraos/pi-utils";
 import * as AIError from "../../error";
 import type { FetchImpl } from "../../types";
 import { validateApiKeyAgainstModelsEndpoint } from "../api-key-validation";
@@ -21,13 +22,34 @@ import {
 	NEVER_EXPIRES,
 	postTokenRequest,
 	resolveValue,
-	type TemplateVars,
 	template,
+	type TemplateVars,
 	throwIfCancelled,
 } from "./common";
 
 function isLoopbackHost(hostname: string): boolean {
 	return hostname === "localhost" || hostname === "127.0.0.1" || hostname === "[::1]";
+}
+
+/** Set on the remote command by `auth-broker login --via` to pin a configurable listener to its SSH tunnel. */
+export const BROKER_CALLBACK_PORT_ENV = "ZETA_AUTH_BROKER_CALLBACK_PORT";
+
+function portFromEnv(name: string | undefined, provider: string, min: number): number | undefined {
+	const raw = name && $env[name]?.trim();
+	if (!raw) return undefined;
+	const port = /^\d+$/.test(raw) ? Number(raw) : Number.NaN;
+	if (!(port >= min && port <= 65535)) {
+		throw new AIError.OAuthError(`${name} must be a port number between ${min} and 65535, got: ${raw}`, {
+			kind: "configuration",
+			provider,
+		});
+	}
+	return port;
+}
+
+/** Rule port, or the `port-env` override when set (`0` binds a random free port for a local login). */
+export function resolveCallbackPort(callback: CompiledCallback, provider: string): number {
+	return portFromEnv(callback.portEnv, provider, 0) ?? callback.port;
 }
 
 /**
@@ -40,11 +62,12 @@ export async function resolveCallbackOptions(
 	provider: string,
 	signal?: AbortSignal,
 ): Promise<OAuthCallbackFlowOptions> {
+	const forwardedPort = callback.portEnv ? portFromEnv(BROKER_CALLBACK_PORT_ENV, provider, 1) : undefined;
 	const base: OAuthCallbackFlowOptions = {
-		preferredPort: callback.port,
+		preferredPort: forwardedPort ?? resolveCallbackPort(callback, provider),
 		callbackPath: callback.path,
 		callbackHostname: callback.hostname,
-		allowPortFallback: callback.portFallback,
+		allowPortFallback: forwardedPort === undefined && callback.portFallback,
 		manualInputOnly: callback.manualOnly,
 		nativeScheme: callback.nativeScheme,
 	};

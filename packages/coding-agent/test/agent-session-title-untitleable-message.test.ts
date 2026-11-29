@@ -1,14 +1,14 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "bun:test";
-import { type } from "@linxiraos/zeta-schema";
-import { Agent, type AgentTool } from "@linxiraos/pi-agent-core";
-import * as ai from "@linxiraos/pi-ai";
-import { createMockModel, type MockModel } from "@linxiraos/pi-ai/providers/mock";
-import { getBundledModel } from "@linxiraos/pi-catalog/models";
-import { ModelRegistry } from "@linxiraos/zeta/config/model-registry";
-import { Settings } from "@linxiraos/zeta/config/settings";
-import { AgentSession } from "@linxiraos/zeta/session/agent-session";
-import { AuthStorage } from "@linxiraos/zeta/session/auth-storage";
-import { SessionManager } from "@linxiraos/zeta/session/session-manager";
+import { type } from "@oh-my-pi/omptype";
+import { Agent, type AgentTool } from "@oh-my-pi/pi-agent-core";
+import * as ai from "@oh-my-pi/pi-ai";
+import { createMockModel, type MockModel } from "@oh-my-pi/pi-ai/providers/mock";
+import { getBundledModel } from "@oh-my-pi/pi-catalog/models";
+import { ModelRegistry } from "@oh-my-pi/pi-coding-agent/config/model-registry";
+import { Settings } from "@oh-my-pi/pi-coding-agent/config/settings";
+import { AgentSession } from "@oh-my-pi/pi-coding-agent/session/agent-session";
+import { AuthStorage } from "@oh-my-pi/pi-coding-agent/session/auth-storage";
+import { SessionManager } from "@oh-my-pi/pi-coding-agent/session/session-manager";
 import { createAssistantMessage } from "./helpers/agent-session-setup";
 
 let session: AgentSession | undefined;
@@ -32,7 +32,7 @@ afterEach(async () => {
 });
 
 /**
- * How the fleet launches an agent: `zetacode "@brief.md"` sends the brief as one
+ * How the fleet launches an agent: `omp "@brief.md"` sends the brief as one
  * `<file>` attachment. `cleanTinyMessage` strips the XML envelope, so the whole
  * request cleans away to nothing and no title model ever sees it.
  */
@@ -137,23 +137,6 @@ describe("AgentSession titles a session whose operator message cannot be titled"
 		// One request, and it names the conversation rather than the stripped brief.
 		expect(titleInputs).toHaveLength(1);
 		expect(titleInputs[0]).toContain("ShellPortAudit");
-	});
-
-	it("uses the deferred prompt's Chinese language when retitling from the assistant's reading", async () => {
-		const main = createMockModel({ responses: [{ content: [AUDIT_REPLY] }] });
-		const target = await createSession(main, [], { language: "en" });
-		let systemText = "";
-		vi.spyOn(ai, "completeSimple").mockImplementation(async (_model, context) => {
-			systemText = context.systemPrompt?.join("\n") ?? "";
-			return createAssistantMessage("<title>梳理 ShellPortAudit 审计</title>");
-		});
-		const titled = nextTitle(target);
-
-		await target.prompt("hi", { language: "zh" });
-		await titled;
-
-		expect(target.sessionName).toBe("梳理 ShellPortAudit 审计");
-		expect(systemText).toContain("简体中文");
 	});
 
 	it("asks the title model once per operator message, however many assistant turns follow", async () => {

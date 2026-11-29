@@ -3,8 +3,8 @@
  * peers the test drives (pid, results, notifications, exit) and a session-side
  * link that speaks raw tunnel JSON-RPC.
  */
-import type { ModuleTunnel } from "@linxiraos/zeta/daemon/module";
-import { createMCPJsonRpcError, MCPTransportError } from "@linxiraos/zeta/mcp/errors";
+import type { ModuleTunnel } from "@oh-my-pi/pi-coding-agent/daemon/module";
+import { createMCPJsonRpcError, MCPTransportError } from "@oh-my-pi/pi-coding-agent/mcp/errors";
 import {
 	encodeJsonLine,
 	JsonLineDecoder,
@@ -14,8 +14,8 @@ import {
 	type McpStdioSpec,
 	type McpTunnel,
 	type McpUpstreamExit,
-} from "@linxiraos/zeta/mcp/host/contract";
-import { McpEndpoint } from "@linxiraos/zeta/mcp/host/endpoint";
+} from "@oh-my-pi/pi-coding-agent/mcp/host/contract";
+import { McpEndpoint } from "@oh-my-pi/pi-coding-agent/mcp/host/endpoint";
 import type {
 	McpPeer,
 	McpPeerDeps,
@@ -23,9 +23,9 @@ import type {
 	McpPeerSubscription,
 	McpProbeResult,
 	McpUpstreams,
-} from "@linxiraos/zeta/mcp/host/peer";
-import type { McpStore } from "@linxiraos/zeta/mcp/host/store";
-import { MCP_PROTOCOL_VERSION, type MCPSubscriptionFilter, requestMeta } from "@linxiraos/zeta/mcp/protocol";
+} from "@oh-my-pi/pi-coding-agent/mcp/host/peer";
+import type { McpStore } from "@oh-my-pi/pi-coding-agent/mcp/host/store";
+import { MCP_PROTOCOL_VERSION, type MCPSubscriptionFilter, requestMeta } from "@oh-my-pi/pi-coding-agent/mcp/protocol";
 
 export type Message = Record<string, unknown>;
 export type Handler = (
@@ -383,7 +383,7 @@ export class TestLink {
 		return this.messages.filter(message => message.method === method);
 	}
 
-	/** Wait for an `zeta/status` whose params contain `expected`. */
+	/** Wait for an `omp/status` whose params contain `expected`. */
 	async status(expected: Record<string, unknown>): Promise<Message> {
 		return await this.next(
 			message => {

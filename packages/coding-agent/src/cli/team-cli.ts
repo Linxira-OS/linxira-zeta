@@ -792,9 +792,7 @@ async function runPlan(options: TeamCliOptions, rest: string[]): Promise<void> {
 		) as TeamPlanAction;
 		const plan = await readTeamPlan(root, id);
 		if (!plan) throw new TeamError(`Unknown TeamPlan "${id}"`);
-		const next = advanceTeamPlan(plan, verb, options.agent ?? "Main", {
-			...(options.body ? { reason: options.body } : {}),
-		});
+		const next = advanceTeamPlan(plan, verb, options.agent ?? "Main", options.body ? { reason: options.body } : {});
 		await writeTeamPlan(root, next);
 		if (options.json) writeJson(next);
 		else process.stdout.write(`TeamPlan ${next.id} is now ${next.status}.\n`);

@@ -11,12 +11,12 @@
 import { Database } from "bun:sqlite";
 import { describe, expect, it } from "bun:test";
 
-import { type BeamMemoryState, initBeam } from "@linxiraos/pi-mnemopi/core/beam";
-import { recall } from "@linxiraos/pi-mnemopi/core/beam/recall";
-import { currentEmbeddingModel } from "@linxiraos/pi-mnemopi/core/embeddings";
-import { Mnemopi } from "@linxiraos/pi-mnemopi/core/memory";
-import { PolyphonicRecallEngine } from "@linxiraos/pi-mnemopi/core/polyphonic-recall";
-import { closeQuietly, openDatabase } from "@linxiraos/pi-mnemopi/db";
+import { type BeamMemoryState, initBeam } from "@oh-my-pi/pi-mnemopi/core/beam";
+import { recall } from "@oh-my-pi/pi-mnemopi/core/beam/recall";
+import { currentEmbeddingModel } from "@oh-my-pi/pi-mnemopi/core/embeddings";
+import { Mnemopi } from "@oh-my-pi/pi-mnemopi/core/memory";
+import { PolyphonicRecallEngine } from "@oh-my-pi/pi-mnemopi/core/polyphonic-recall";
+import { closeQuietly, openDatabase } from "@oh-my-pi/pi-mnemopi/db";
 
 const OLD_MODEL = "BAAI/bge-small-en-v1.5";
 const NEW_MODEL = "intfloat/multilingual-e5-large";

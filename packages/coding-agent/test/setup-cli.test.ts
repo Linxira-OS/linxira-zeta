@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it, vi } from "bun:test";
 import * as fs from "node:fs/promises";
 import * as path from "node:path";
-import { TempDir } from "@linxiraos/pi-utils";
+import { TempDir } from "@oh-my-pi/pi-utils";
 import { checkPythonSetup } from "../src/cli/setup-cli";
 import { Settings } from "../src/config/settings";
 import { restoreEnvValue } from "./helpers/settings-test-state";
@@ -23,7 +23,7 @@ async function runSetupPython(cwd: string): Promise<CliProcessResult> {
 	const env: NodeJS.ProcessEnv = {
 		...process.env,
 		NO_COLOR: "1",
-		ZETA_CODING_AGENT_DIR: path.join(cwd, "agent"),
+		PI_CODING_AGENT_DIR: path.join(cwd, "agent"),
 	};
 	delete env.VIRTUAL_ENV;
 	delete env.CONDA_DEFAULT_ENV;
@@ -44,7 +44,7 @@ async function runSetup(cwd: string, ...setupArgs: string[]): Promise<CliProcess
 	const env: NodeJS.ProcessEnv = {
 		...process.env,
 		NO_COLOR: "1",
-		ZETA_CODING_AGENT_DIR: path.join(cwd, "agent"),
+		PI_CODING_AGENT_DIR: path.join(cwd, "agent"),
 	};
 	const proc = Bun.spawn([process.execPath, cliEntry, "setup", ...setupArgs], {
 		cwd,
@@ -79,7 +79,7 @@ function hideActivePythonEnv(): () => void {
 	};
 }
 
-describe("zetacode setup python", () => {
+describe("omp setup python", () => {
 	let projectDir: TempDir | undefined;
 
 	afterEach(async () => {
@@ -96,7 +96,7 @@ describe("zetacode setup python", () => {
 			const interpreter = path.join(cwd, "configured-python");
 			await Bun.write(interpreter, "#!/bin/sh\nexit 0\n");
 			await fs.chmod(interpreter, 0o755);
-			await Bun.write(path.join(cwd, ".zeta", "config.yml"), `python:\n  interpreter: ${interpreter}\n`);
+			await Bun.write(path.join(cwd, ".omp", "config.yml"), `python:\n  interpreter: ${interpreter}\n`);
 
 			const result = await runSetupPython(cwd);
 
@@ -152,7 +152,7 @@ describe("zetacode setup python", () => {
 	});
 });
 
-describe("zetacode setup without a component", () => {
+describe("omp setup without a component", () => {
 	let projectDir: TempDir | undefined;
 
 	afterEach(async () => {

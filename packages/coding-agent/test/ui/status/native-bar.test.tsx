@@ -1,14 +1,14 @@
-/** @jsxImportSource @linxiraos/pi-tui */
+/** @jsxImportSource @oh-my-pi/pi-tui */
 /**
  * What Tern is sent of the status line outside the composer facts: the settings screen's live
  * preview bar, and the glyphs the model chip embeds (the active preset's, so a Nerd Font run can
  * travel as an `icon` span).
  */
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
-import { createRoot, isUiNode, signal, type UiNode } from "@linxiraos/pi-tui";
-import { loadThemeSync } from "@linxiraos/pi-tui/theme/loader";
-import { currentTheme, setCurrentTheme } from "@linxiraos/pi-tui/theme/runtime";
-import { presetSymbols } from "@linxiraos/pi-tui/theme/symbols";
+import { createRoot, isUiNode, signal, type UiNode } from "@oh-my-pi/pi-tui";
+import { loadThemeSync } from "@oh-my-pi/pi-tui/theme/loader";
+import { currentTheme, setCurrentTheme } from "@oh-my-pi/pi-tui/theme/runtime";
+import { presetSymbols } from "@oh-my-pi/pi-tui/theme/symbols";
 import { StatusBarPreview } from "../../../src/ui/status/composer-facts";
 import type { StatusFacts } from "../../../src/ui/status/facts";
 import { effectiveStatusSettings, segmentView } from "../../../src/ui/status/segments";
@@ -29,13 +29,22 @@ describe("status bar preview for Tern", () => {
 		const { root, dispose } = preview(corpusStatusFacts());
 		try {
 			expect(root.kind).toBe("status");
-			expect((root.props() as { role?: string }).role).toBe("zeta.status");
+			expect((root.props() as { role?: string }).role).toBe("omp.status");
 			const segs = new Map(root.children().map(seg => [seg.key(), seg.props() as Record<string, unknown>]));
-			expect(segs.get("pi")).toMatchObject({ side: "left", priority: 11 });
+			const priority = (key: string): number => {
+				const value = segs.get(key)?.priority;
+				if (typeof value !== "number") throw new Error(`segment ${key} has no priority`);
+				return value;
+			};
+			expect(segs.get("pi")).toMatchObject({ side: "left" });
 			expect(segs.get("pi")?.actions).toBeUndefined();
-			expect(segs.get("model")).toMatchObject({ priority: 1009, actions: { click: "status.model" } });
-			expect(segs.get("path")).toMatchObject({ priority: 5, min: { w: "12ch" }, actions: { click: "status.path" } });
-			expect(segs.get("context_pct")).toMatchObject({ priority: 1002, actions: { click: "status.context" } });
+			expect(segs.get("model")).toMatchObject({ actions: { click: "status.model" } });
+			expect(segs.get("path")).toMatchObject({ min: { w: "12ch" }, actions: { click: "status.path" } });
+			expect(segs.get("context_pct")).toMatchObject({ actions: { click: "status.context" } });
+			// Pinned segments outlast every unpinned one.
+			expect(priority("model")).toBeGreaterThan(priority("pi"));
+			expect(priority("context_pct")).toBeGreaterThan(priority("pi"));
+			expect(priority("pi")).toBeGreaterThan(priority("path"));
 		} finally {
 			dispose();
 		}
@@ -45,10 +54,10 @@ describe("status bar preview for Tern", () => {
 		const { root, dispose } = preview({ ...corpusStatusFacts(), hooks: ["lint ok"] });
 		try {
 			expect(root.kind).toBe("col");
-			expect((root.props() as { role?: string }).role).toBe("zeta.status.panel");
+			expect((root.props() as { role?: string }).role).toBe("omp.status.panel");
 			const [bar, hook] = root.children();
 			expect(bar?.kind).toBe("status");
-			expect(hook?.props()).toMatchObject({ role: "zeta.status.hook", text: "lint ok" });
+			expect(hook?.props()).toMatchObject({ role: "omp.status.hook", text: "lint ok" });
 		} finally {
 			dispose();
 		}

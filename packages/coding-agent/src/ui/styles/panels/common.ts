@@ -4,13 +4,13 @@
  */
 import type { UiNode } from "@linxiraos/pi-tui";
 import type { PaintContext } from "@linxiraos/pi-tui/term/paint";
-import { SPINNER_INTERVAL_MS } from "@linxiraos/pi-tui/term/painters/spinner";
+import { spinnerIndex } from "@linxiraos/pi-tui/term/painters/spinner";
 import type { Theme } from "@linxiraos/pi-tui/theme/contract";
 import { padTo, truncate, visibleWidth } from "@linxiraos/pi-tui/text/width";
 import type { TspKbdProps, TspSpan, TspText, TspTextProps } from "@linxiraos/pi-wire";
 import type { Keybinding } from "../../../config/keybindings/app-keybindings";
 import { canonicalKeyId } from "../../../config/keybindings/key-id";
-import { formatKeys, keyHintPlatform } from "../../keys/format";
+import { formatKeys, keyHintPlatform } from "@linxiraos/pi-tui/theme/keys";
 import { formatKeyHint, formatTooltipKey, keyLabel } from "../../keys/hints";
 import { getKeybindings } from "../../../config/keybindings/keybindings";
 
@@ -120,8 +120,7 @@ export function hintText(hints: UiNode, separator = "  "): string {
 export function activityFrame(cx: PaintContext): string {
 	const frames = cx.theme.symbols.activityFrames;
 	if (frames.length === 0) return "";
-	if (cx.reduceMotion) return frames[0]!;
-	return frames[Math.floor(cx.now() / SPINNER_INTERVAL_MS) % frames.length]!;
+	return frames[spinnerIndex(cx, frames.length)]!;
 }
 
 /**

@@ -1,5 +1,5 @@
-import { initTelemetryExport } from "@linxiraos/zeta/telemetry-export";
-import { logger, postmortem } from "@linxiraos/pi-utils";
+import { initTelemetryExport } from "@oh-my-pi/pi-coding-agent/telemetry-export";
+import { logger, postmortem } from "@oh-my-pi/pi-utils";
 
 const requested = Promise.withResolvers<void>();
 const server = Bun.serve({

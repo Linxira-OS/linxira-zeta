@@ -1,31 +1,30 @@
-// @ts-nocheck — merge checkpoint: test callsites lag the OMP 19.1 API migration
 import { afterEach, beforeAll, beforeEach, describe, expect, it, setSystemTime, vi } from "bun:test";
 import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
 import * as url from "node:url";
 import * as zlib from "node:zlib";
-import type { AgentTool, AgentToolContext } from "@linxiraos/pi-agent-core";
-import { createMockModel } from "@linxiraos/pi-ai/providers/mock";
-import { AsyncJobManager } from "@linxiraos/zeta/async";
-import { Settings } from "@linxiraos/zeta/config/settings";
-import { EditTool } from "@linxiraos/zeta/edit";
-import * as bashExecutor from "@linxiraos/zeta/exec/bash-executor";
-import { SessionManager } from "@linxiraos/zeta/session/session-manager";
-import type { ToolSession } from "@linxiraos/zeta/tools";
-import { BashTool } from "@linxiraos/zeta/tools/bash";
-import { wrapToolWithMetaNotice } from "@linxiraos/zeta/tools/output-meta";
-import { ReadTool } from "@linxiraos/zeta/tools/read";
-import { RACY_STAMP_WINDOW_MS } from "@linxiraos/zeta/tools/racy-stamp";
-import * as toolTimeouts from "@linxiraos/zeta/tools/tool-timeouts";
-import { WriteTool } from "@linxiraos/zeta/tools/write";
-import { $which, removeSyncWithRetries, Snowflake, spillFileName, spillUrl } from "@linxiraos/pi-utils";
-import { openArchive, readArchiveEntries } from "@linxiraos/pi-utils/ar";
+import type { AgentTool, AgentToolContext } from "@oh-my-pi/pi-agent-core";
+import { createMockModel } from "@oh-my-pi/pi-ai/providers/mock";
+import { AsyncJobManager } from "@oh-my-pi/pi-coding-agent/async";
+import { Settings } from "@oh-my-pi/pi-coding-agent/config/settings";
+import { EditTool } from "@oh-my-pi/pi-coding-agent/edit";
+import * as bashExecutor from "@oh-my-pi/pi-coding-agent/exec/bash-executor";
+import { SessionManager } from "@oh-my-pi/pi-coding-agent/session/session-manager";
+import type { ToolSession } from "@oh-my-pi/pi-coding-agent/tools";
+import { BashTool } from "@oh-my-pi/pi-coding-agent/tools/bash";
+import { wrapToolWithMetaNotice } from "@oh-my-pi/pi-coding-agent/tools/output-meta";
+import { ReadTool } from "@oh-my-pi/pi-coding-agent/tools/read";
+import { RACY_STAMP_WINDOW_MS } from "@oh-my-pi/pi-coding-agent/tools/racy-stamp";
+import * as toolTimeouts from "@oh-my-pi/pi-coding-agent/tools/tool-timeouts";
+import { WriteTool } from "@oh-my-pi/pi-coding-agent/tools/write";
+import { $which, removeSyncWithRetries, Snowflake, spillFileName, spillUrl } from "@oh-my-pi/pi-utils";
+import { openArchive, readArchiveEntries } from "@oh-my-pi/pi-utils/ar";
 import { GlobTool } from "../src/tools/glob";
 import { DEFAULT_FILE_LIMIT, GrepTool, MULTI_FILE_PER_FILE_MATCHES } from "../src/tools/grep";
 
-import { cfgEditFuzzyMatch, cfgEditFuzzyThreshold } from "@linxiraos/zeta/edit/settings";
-import { cfgReadDefaultLimit } from "@linxiraos/zeta/tools/settings";
+import { cfgEditFuzzyMatch, cfgEditFuzzyThreshold } from "@oh-my-pi/pi-coding-agent/edit/settings";
+import { cfgReadDefaultLimit } from "@oh-my-pi/pi-coding-agent/tools/settings";
 
 // Helper to extract text from content blocks
 function getTextOutput(result: any): string {
@@ -937,7 +936,7 @@ describe("Coding Agent Tools", () => {
 		});
 
 		it("should reject malformed internal-URL selectors instead of dumping the whole resource", async () => {
-			await expect(readTool.execute("test-call-bad-internal-sel", { path: "artifact://3:-100-5" })).rejects.toThrow(
+			await expect(readTool.execute("test-call-bad-internal-sel", { path: "local://3.log:-100-5" })).rejects.toThrow(
 				/Invalid selector ':-100-5'/,
 			);
 		});
@@ -1035,8 +1034,11 @@ describe("Coding Agent Tools", () => {
 
 		it("reports the artifact byte budget that truncated a ranged read", async () => {
 			const artifactsDir = path.join(testDir, "artifact-limit-session");
-			fs.mkdirSync(artifactsDir, { recursive: true });
-			fs.writeFileSync(path.join(artifactsDir, "7.mcp.log"), `skip\n{\n${"x".repeat(60 * 1024)}\ntail`);
+			fs.mkdirSync(path.join(artifactsDir, "local"), { recursive: true });
+			fs.writeFileSync(
+				path.join(artifactsDir, "local", spillFileName(7)),
+				`skip\n{\n${"x".repeat(60 * 1024)}\ntail`,
+			);
 			// Uncapped, so the 60KB line is charged its full size rather than its cut display.
 			const artifactSession = createTestToolSession(testDir, Settings.isolated({ "tools.outputMaxColumns": 0 }), {
 				localProtocolOptions: {
@@ -1047,13 +1049,29 @@ describe("Coding Agent Tools", () => {
 			const artifactReadTool = wrapToolWithMetaNotice(new ReadTool(artifactSession));
 
 			const result = await artifactReadTool.execute("test-call-artifact-byte-limit", {
-				path: "artifact://7:3-4",
+				path: "local://7.log:3-4",
 			});
 			const output = getTextOutput(result);
 			expect(output).toContain("[Showing lines 2-2 of 4 (50.0KB limit)]");
 			expect(output).toContain("Line 3 is 60.0KB");
-			expect(output).toContain("artifact://7:raw:3-3");
+			expect(output).toContain("local://7.log:raw:3-3");
 			expect(output).not.toContain("Use :3- to continue");
+		});
+
+		it("keeps an oversized jq line a partial preview below the spill threshold", async () => {
+			const target = path.join(testDir, "large.json");
+			await Bun.write(target, JSON.stringify("x".repeat(100 * 1024)));
+			const settings = Settings.isolated({ "tools.artifactSpillThreshold": 20 });
+			const tool = wrapToolWithMetaNotice(new ReadTool(createTestToolSession(testDir, settings)));
+			const context = { ...createTestToolContext(["read"]), settings };
+			const result = await tool.execute("query", { path: `${target}?q=.&raw=true` }, undefined, undefined, context);
+			expect(result.details?.meta?.truncation).toMatchObject({
+				partialLine: true,
+				outputBytes: 20 * 1024,
+				totalBytes: 100 * 1024,
+			});
+			expect(result.details?.meta?.truncation?.artifactId).toBeUndefined();
+			expect(getTextOutput(result)).toContain("partial, 20.0KB of 100.0KB");
 		});
 
 		it("pages oversized file reads at the spill threshold instead of eliding their middle (#16277)", async () => {
@@ -1239,7 +1257,7 @@ describe("Coding Agent Tools", () => {
 
 				// local:// files (spills included) are re-readable with selectors: a page keeps
 				// the full budget and is never copied into another spill.
-				const artifactId = await spillManager.saveArtifact(payload, "read");
+				const artifactId = await spillManager.saveArtifact(payload);
 				const saveArtifact = vi.spyOn(spillManager, "saveArtifact");
 				for (const url of [`${spillUrl(artifactId!)}:1-3000`, "local://big.md:1-3000"]) {
 					const page = await spillReadTool.execute(`page-${url}`, { path: url }, undefined, undefined, context);
@@ -2462,7 +2480,7 @@ function b() {
 		it("retains wall time and exit status for slow failed commands", async () => {
 			const result = await bashTool.execute("test-call-walltime-slow", { command: "sleep 1.1; echo wt; exit 7" });
 			expect(getTextOutput(result)).toContain("wt");
-			expect(getTextOutput(result)).toMatch(/Wall time: \d+\.\d{2} seconds/);
+			expect(getTextOutput(result)).toMatch(/\[took \d+\.\d{2}s\]/);
 			expect(result.details?.wallTimeMs).toBeGreaterThanOrEqual(1000);
 			expect(result.details?.exitCode).toBe(7);
 			expect(result.isError).toBe(true);
@@ -2603,7 +2621,7 @@ function b() {
 			const result = await bashTool.execute("test-call-9", { command: "exit 1" });
 			expect(result.isError).toBe(true);
 			expect(result.details?.exitCode).toBe(1);
-			expect(getTextOutput(result)).toContain("Command exited with code 1");
+			expect(getTextOutput(result)).toContain("[exit code 1]");
 		});
 
 		it("should keep short commands inline when auto-background is enabled", async () => {
@@ -2685,10 +2703,8 @@ function b() {
 			expect(result.details?.async?.state).toBe("running");
 			expect(result.details?.async?.type).toBe("bash");
 			// Auto-backgrounded after its foreground wait: the deadline counts the job's whole run, not time left.
-			expect(getTextOutput(result)).toContain("Backgrounded as job");
-			expect(getTextOutput(result)).toContain(
-				"(killed once it has run 3600s in total; `timeout: 0` disables the deadline)",
-			);
+			expect(getTextOutput(result)).toContain("[backgrounded as ");
+			expect(getTextOutput(result)).toContain("killed at 3600s total");
 
 			const jobId = result.details?.async?.jobId;
 			if (!jobId) {
@@ -2752,7 +2768,7 @@ function b() {
 			// The steer backgrounds the command instead of killing it: the call
 			// returns a running job and the command finishes on its own.
 			expect(result.details?.async?.state).toBe("running");
-			expect(getTextOutput(result)).toContain("Backgrounded early to handle an incoming message");
+			expect(getTextOutput(result)).toContain("(incoming message)");
 			const jobId = result.details?.async?.jobId;
 			if (!jobId) {
 				throw new Error("expected a steer-backgrounded job id");
@@ -2790,8 +2806,7 @@ function b() {
 			// backgrounded job hits its timeout in ~0.1s instead of a real
 			// wall-clock second. The auto-background-on-timeout decision path is
 			// unchanged; we assert the timeout-notice prefix rather than the
-			// rounded seconds (it reads "0" here only because the seam
-			// deliberately undercuts the 1s production floor).
+			// seconds (the seam deliberately undercuts the 1s production floor).
 			vi.spyOn(toolTimeouts, "clampTimeout").mockReturnValue(0.05);
 
 			const result = await autoBackgroundBashTool.execute("test-call-9-auto-timeout-background", {
@@ -2801,7 +2816,7 @@ function b() {
 
 			expect(result.details?.timeoutSeconds).toBe(0.05);
 			expect(result.details?.async?.state).toBe("running");
-			expect(getTextOutput(result)).toContain("Backgrounded as job");
+			expect(getTextOutput(result)).toContain("[backgrounded as ");
 			const jobId = result.details?.async?.jobId;
 			if (!jobId) {
 				throw new Error("expected an auto-backgrounded job id");
@@ -2812,7 +2827,7 @@ function b() {
 			await asyncJobManager.drainDeliveries({ timeoutMs: 1 });
 			expect(deliveries).toHaveLength(1);
 			expect(deliveries[0]?.jobId).toBe(jobId);
-			expect(deliveries[0]?.text).toContain("Command timed out after");
+			expect(deliveries[0]?.text).toContain("[timed out after");
 			await asyncJobManager.dispose();
 		});
 
@@ -2821,7 +2836,7 @@ function b() {
 
 			const output = getTextOutput(result);
 			expect(output).toContain("ok");
-			expect(output).toContain("Timeout clamped to 3600s (requested 7200s; allowed range 1-3600s).");
+			expect(output).toContain("[timeout clamped: 7200s → 3600s]");
 			expect(result.details?.timeoutSeconds).toBe(3600);
 			expect(result.details?.requestedTimeoutSeconds).toBe(7200);
 		});

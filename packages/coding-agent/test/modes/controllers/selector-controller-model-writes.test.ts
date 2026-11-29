@@ -1,25 +1,25 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "bun:test";
 import * as path from "node:path";
-import { Agent } from "@linxiraos/pi-agent-core";
-import { Effort, type Model } from "@linxiraos/pi-ai";
-import { getBundledModel } from "@linxiraos/pi-catalog/models";
-import * as autoThinkingClassifier from "@linxiraos/zeta/auto-thinking/classifier";
-import { ModelRegistry } from "@linxiraos/zeta/config/model-registry";
-import { formatModelStringWithRouting, parseModelPattern } from "@linxiraos/zeta/config/model-resolver";
-import { type RawSettings, Settings } from "@linxiraos/zeta/config/settings";
-import { SelectorController } from "@linxiraos/zeta/modes/controllers/selector-controller";
-import { SecretObfuscator } from "@linxiraos/zeta/secrets";
-import { AgentSession } from "@linxiraos/zeta/session/agent-session";
-import type { AgentSessionConfig } from "@linxiraos/zeta/session/agent-session-types";
-import { AgentStorage } from "@linxiraos/zeta/session/agent-storage";
-import { AuthStorage } from "@linxiraos/zeta/session/auth-storage";
-import { SessionManager } from "@linxiraos/zeta/session/session-manager";
-import { AUTO_THINKING } from "@linxiraos/zeta/thinking/levels";
-import { TempDir } from "@linxiraos/pi-utils";
+import { Agent } from "@oh-my-pi/pi-agent-core";
+import { Effort, type Model } from "@oh-my-pi/pi-ai";
+import { getBundledModel } from "@oh-my-pi/pi-catalog/models";
+import * as autoThinkingClassifier from "@oh-my-pi/pi-coding-agent/auto-thinking/classifier";
+import { ModelRegistry } from "@oh-my-pi/pi-coding-agent/config/model-registry";
+import { formatModelStringWithRouting, parseModelPattern } from "@oh-my-pi/pi-coding-agent/config/model-resolver";
+import { type RawSettings, Settings } from "@oh-my-pi/pi-coding-agent/config/settings";
+import { SelectorController } from "@oh-my-pi/pi-coding-agent/modes/controllers/selector-controller";
+import { SecretObfuscator } from "@oh-my-pi/pi-coding-agent/secrets";
+import { AgentSession } from "@oh-my-pi/pi-coding-agent/session/agent-session";
+import type { AgentSessionConfig } from "@oh-my-pi/pi-coding-agent/session/agent-session-types";
+import { AgentStorage } from "@oh-my-pi/pi-coding-agent/session/agent-storage";
+import { AuthStorage } from "@oh-my-pi/pi-coding-agent/session/auth-storage";
+import { SessionManager } from "@oh-my-pi/pi-coding-agent/session/session-manager";
+import { AUTO_THINKING } from "@oh-my-pi/pi-coding-agent/thinking/levels";
+import { TempDir } from "@oh-my-pi/pi-utils";
 import { YAML } from "bun";
-import type { InteractiveModeContext } from "@linxiraos/zeta/modes/types";
-import { signal, type UiNode } from "@linxiraos/pi-tui";
-import { jsx } from "@linxiraos/pi-tui/jsx-runtime";
+import type { InteractiveModeContext } from "@oh-my-pi/pi-coding-agent/modes/types";
+import { signal, type UiNode } from "@oh-my-pi/pi-tui";
+import { jsx } from "@oh-my-pi/pi-tui/jsx-runtime";
 import * as modelHubModule from "../../../src/ui/overlays/pickers/model-hub";
 import type { ModelHubState } from "../../../src/ui/overlays/pickers/model-hub-state";
 import * as modelPickerModule from "../../../src/ui/overlays/pickers/model-picker";
@@ -256,7 +256,7 @@ describe("SelectorController model selector writes", () => {
 	it("switches the session to the project default when its already-assigned chip is picked", async () => {
 		const agentDir = tempDir.join("agent");
 		await Bun.write(
-			tempDir.join(".zeta", "config.yml"),
+			tempDir.join(".omp", "config.yml"),
 			YAML.stringify({ modelRoles: { default: "anthropic/claude-opus-4-5" } }),
 		);
 		const settings = await Settings.init({ agentDir, cwd: tempDir.path() });
@@ -272,7 +272,7 @@ describe("SelectorController model selector writes", () => {
 
 	it("ignores a stale settings-derived scope when falling back to the persisted default", async () => {
 		await Bun.write(
-			tempDir.join(".zeta", "config.yml"),
+			tempDir.join(".omp", "config.yml"),
 			YAML.stringify({ modelRoles: { default: "anthropic/claude-opus-4-5" } }),
 		);
 		const settings = await Settings.init({ agentDir: tempDir.join("agent"), cwd: tempDir.path() });
@@ -293,7 +293,7 @@ describe("SelectorController model selector writes", () => {
 		const base = "openrouter/z-ai/glm-4.7";
 		const allowed = `${base}@cerebras`;
 		await Bun.write(
-			tempDir.join(".zeta", "config.yml"),
+			tempDir.join(".omp", "config.yml"),
 			YAML.stringify({
 				modelRoles: { default: `${base}@sambanova` },
 				enabledModels: scope === "settings" ? [allowed] : [],
@@ -318,7 +318,7 @@ describe("SelectorController model selector writes", () => {
 		authStorage.keys.setRuntime("openrouter", "test-key");
 		const base = "openrouter/z-ai/glm-4.7";
 		const fallback = `${base}@sambanova`;
-		await Bun.write(tempDir.join(".zeta", "config.yml"), YAML.stringify({ modelRoles: { default: fallback } }));
+		await Bun.write(tempDir.join(".omp", "config.yml"), YAML.stringify({ modelRoles: { default: fallback } }));
 		const settings = await Settings.init({ agentDir: tempDir.join("agent"), cwd: tempDir.path() });
 		const { model: initial } = parseModelPattern(`${base}@cerebras`, [
 			getBundledModel("openrouter", "z-ai/glm-4.7") as Model,

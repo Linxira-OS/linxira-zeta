@@ -713,13 +713,13 @@ export function getTestTempDir(prefix: string): string {
 
 /**
  * Get the logs directory (~/.zeta/logs). `bun test` processes get
- * `<tmpdir>/omp-test-logs-<uid>` instead, so suites never write into the
+ * `<tmpdir>/zetacode-test-logs-<uid>` instead, so suites never write into the
  * developer's real logs; the uid suffix (as for the test session-owners dir)
  * keeps users of a shared `/tmp` from owning each other's directory.
  */
 export function getLogsDir(): string {
 	if (isBunTestRuntime()) {
-		return getTestTempDir("omp-test-logs");
+		return getTestTempDir("zetacode-test-logs");
 	}
 	return dirs.rootSubdir("logs", "state");
 }
@@ -1007,33 +1007,33 @@ export function getWorktreeDir(segment: string): string {
 
 /**
  * Get the GitHub view cache database path (~/.zeta/cache/github-cache.db).
- * Honors the `ZETA_GITHUB_CACHE_DB` env var (`OMP_GITHUB_CACHE_DB` kept as a
+ * Honors the `ZETA_GITHUB_CACHE_DB` env var (`ZETA_GITHUB_CACHE_DB` kept as a
  * read alias) when set so tests can isolate the cache file without touching
  * the rest of the config root.
  */
 export function getGithubCacheDbPath(): string {
-	const override = readAliasedEnv("ZETA_GITHUB_CACHE_DB", "OMP_GITHUB_CACHE_DB");
+	const override = readAliasedEnv("ZETA_GITHUB_CACHE_DB", "ZETA_GITHUB_CACHE_DB");
 	if (override) return override;
 	return dirs.rootSubdir(path.join("cache", "github-cache.db"), "cache");
 }
 /**
  * Get the conventional commit inference cache database path (~/.zeta/cache/commit-inference.db).
- * Honors `ZETA_COMMIT_CACHE_DB` (`OMP_COMMIT_CACHE_DB` kept as a read alias)
+ * Honors `ZETA_COMMIT_CACHE_DB` (`ZETA_COMMIT_CACHE_DB` kept as a read alias)
  * so tests and operators can isolate the cache.
  */
 export function getCommitCacheDbPath(): string {
-	const override = readAliasedEnv("ZETA_COMMIT_CACHE_DB", "OMP_COMMIT_CACHE_DB");
+	const override = readAliasedEnv("ZETA_COMMIT_CACHE_DB", "ZETA_COMMIT_CACHE_DB");
 	if (override) return override;
 	return dirs.rootSubdir(path.join("cache", "commit-inference.db"), "cache");
 }
 
 /**
  * Get the judgment answer cache database path (~/.zeta/cache/judgment-cache.db).
- * Honors `ZETA_JUDGMENT_CACHE_DB` (`OMP_JUDGMENT_CACHE_DB` kept as a read
+ * Honors `ZETA_JUDGMENT_CACHE_DB` (`ZETA_JUDGMENT_CACHE_DB` kept as a read
  * alias) so tests and operators can isolate the cache.
  */
 export function getJudgmentCacheDbPath(): string {
-	const override = readAliasedEnv("ZETA_JUDGMENT_CACHE_DB", "OMP_JUDGMENT_CACHE_DB");
+	const override = readAliasedEnv("ZETA_JUDGMENT_CACHE_DB", "ZETA_JUDGMENT_CACHE_DB");
 	if (override) return override;
 	return dirs.rootSubdir(path.join("cache", "judgment-cache.db"), "cache");
 }
@@ -1066,6 +1066,11 @@ export function getCodexClientVersionPath(agentDir?: string): string {
 /** Get the commit-author avatar cache directory (~/.zeta/cache/avatars). */
 export function getAvatarCacheDir(): string {
 	return dirs.rootSubdir(path.join("cache", "avatars"), "cache");
+}
+
+/** Get the directory holding the `bun` stub a compiled zetacode appends to its JS eval kernel's PATH (~/.zeta/cache/bun-stub). */
+export function getBunStubDir(): string {
+	return dirs.rootSubdir(path.join("cache", "bun-stub"), "cache");
 }
 
 /** Get the local FastEmbed model cache directory (~/.zeta/cache/fastembed). */
@@ -1208,11 +1213,6 @@ export function getCustomThemesDir(agentDir?: string): string {
 	return dirs.agentSubdir(agentDir, "themes");
 }
 
-/** Get the tools directory (~/.zeta/agent/tools). */
-export function getToolsDir(agentDir?: string): string {
-	return dirs.agentSubdir(agentDir, "tools");
-}
-
 /** Get the slash commands directory (~/.zeta/agent/commands). */
 export function getCommandsDir(agentDir?: string): string {
 	return dirs.agentSubdir(agentDir, "commands");
@@ -1349,7 +1349,7 @@ export function getGlobalDaemonRuntimeDir(service: string): string {
 /**
  * Directory naming session ownership leases (~/.zeta/run/session-owners; XDG
  * default: $XDG_STATE_HOME/zeta/run/session-owners). Shared across profiles:
- * every omp process that opens a session must meet the same lease.
+ * every zetacode process that opens a session must meet the same lease.
  */
 export function getSessionOwnersDir(): string {
 	return dirs.baseRootSubdir(path.join("run", "session-owners"), "state");
@@ -1425,13 +1425,13 @@ let cachedInstallId: string | null = null;
 const INSTALL_ID_FILE = "install-id";
 /**
  * Application label for usage attribution (`ZETA_APP_NAME`, with
- * `OMP_APP_NAME` kept as a read alias), defaulting to `zeta`. Embedders that
+ * `ZETA_APP_NAME` kept as a read alias), defaulting to `zeta`. Embedders that
  * drive zeta programmatically (robomp, CI bots, …) set the env var so
  * broker-side per-client burn tracking can answer "what did app X use" instead
  * of folding everything into one install-wide bucket.
  */
 export function getAppName(): string {
-	const value = readAliasedEnv("ZETA_APP_NAME", "OMP_APP_NAME");
+	const value = readAliasedEnv("ZETA_APP_NAME", "ZETA_APP_NAME");
 	return value ? value : "zeta";
 }
 

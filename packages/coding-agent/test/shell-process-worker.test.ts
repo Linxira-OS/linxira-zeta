@@ -4,11 +4,10 @@
  * these.
  */
 import { describe, expect, it } from "bun:test";
-import { readFileSync } from "node:fs";
 import * as fs from "node:fs/promises";
 import * as path from "node:path";
-import { PtySession } from "@linxiraos/pi-natives";
-import { TempDir } from "@linxiraos/pi-utils";
+import { PtySession } from "@oh-my-pi/pi-natives";
+import { TempDir } from "@oh-my-pi/pi-utils";
 import { shellMounts, shellProcessCommand } from "../src/exec/shell-process";
 import type { ShellProcessSpec } from "../src/exec/shell-process-protocol";
 import type { Skill } from "../src/extensibility/skills";
@@ -43,10 +42,6 @@ async function terminate(command: string, signal: NodeJS.Signals): Promise<{ exi
 		printed += decoder.decode(value, { stream: true });
 	}
 
-	// Let the shell reach `exec` before signalling; a signal in the echo->exec
-	// window kills the shell but lets the queued `after` run, which is not what
-	// this test is about.
-	await Bun.sleep(100);
 	child.kill(signal);
 	const exitCode = await child.exited;
 	for (let read = await reader.read(); !read.done; read = await reader.read()) {
@@ -95,20 +90,6 @@ function onTerminal(
 		},
 		done,
 	};
-}
-
-// A killed grandchild can outlive its shell as a zombie until PID 1 reaps it.
-function isGoneOrZombie(pid: number): boolean {
-	try {
-		process.kill(pid, 0);
-	} catch {
-		return true;
-	}
-	try {
-		return /^State:\s+Z/m.test(readFileSync(`/proc/${pid}/status`, "utf8"));
-	} catch {
-		return true;
-	}
 }
 
 describe("shell process on pipes", () => {
@@ -165,7 +146,7 @@ describe("shell process on pipes", () => {
 			expect(exitCode).toBe(143);
 			// Nothing after the program ran, and the program is gone with its shell.
 			expect(printed).toMatch(/^\d+\n$/);
-			expect(isGoneOrZombie(Number(printed))).toBe(true);
+			expect(() => process.kill(Number(printed), 0)).toThrow();
 		},
 		60_000,
 	);

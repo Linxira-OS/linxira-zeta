@@ -1,4 +1,4 @@
-/** @jsxImportSource @linxiraos/pi-tui */
+/** @jsxImportSource @oh-my-pi/pi-tui */
 /**
  * What the inline selectors and hook dialogs send a Tern terminal: each replaces the composer in
  * the dock, as a card there or as a `picker` Tern hoists into `layer`, and the composer comes back
@@ -6,15 +6,15 @@
  */
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "bun:test";
 import * as path from "node:path";
-import { Agent } from "@linxiraos/pi-agent-core";
-import { ModelRegistry } from "@linxiraos/zeta/config/model-registry";
-import { resetSettingsForTest, Settings } from "@linxiraos/zeta/config/settings";
-import { InteractiveMode } from "@linxiraos/zeta/modes/interactive-mode";
-import { AgentSession } from "@linxiraos/zeta/session/agent-session";
-import { AuthStorage } from "@linxiraos/zeta/session/auth-storage";
-import { SessionManager } from "@linxiraos/zeta/session/session-manager";
-import type { TspPickerProps } from "@linxiraos/pi-wire";
-import { TempDir } from "@linxiraos/pi-utils";
+import { Agent } from "@oh-my-pi/pi-agent-core";
+import { ModelRegistry } from "@oh-my-pi/pi-coding-agent/config/model-registry";
+import { resetSettingsForTest, Settings } from "@oh-my-pi/pi-coding-agent/config/settings";
+import { InteractiveMode } from "@oh-my-pi/pi-coding-agent/modes/interactive-mode";
+import { AgentSession } from "@oh-my-pi/pi-coding-agent/session/agent-session";
+import { AuthStorage } from "@oh-my-pi/pi-coding-agent/session/auth-storage";
+import { SessionManager } from "@oh-my-pi/pi-coding-agent/session/session-manager";
+import type { TspPickerProps } from "@oh-my-pi/pi-wire";
+import { TempDir } from "@oh-my-pi/pi-utils";
 import { HistorySearch } from "../src/ui/overlays/pickers/history-search";
 import { ResetUsageSelector } from "../src/ui/overlays/pickers/reset-usage-selector";
 import { TreeSelector, type TreeSelectorNode } from "../src/ui/overlays/pickers/tree-selector";
@@ -99,7 +99,7 @@ describe("inline selectors in a Tern terminal", () => {
 
 		const card = ui.node("card");
 		expect(card.id.startsWith("dock/")).toBe(true);
-		expect(card.p).toMatchObject({ role: "zeta.overlay", head: "Debug Tools" });
+		expect(card.p).toMatchObject({ role: "omp.overlay", head: "Debug Tools" });
 		expect(has(ui, "picker")).toBe(false);
 		expect(has(ui, "editor")).toBe(false);
 		const list = () => ui.node("list", "list");
@@ -293,7 +293,7 @@ describe("inline selectors in a Tern terminal", () => {
 		]);
 		// The selected tool result previews as what `/copy` would take: named by its tool, output as code.
 		expect(treeSheet.selected).toBe("result");
-		expect(ui.node("text").p).toMatchObject({ role: "zeta.picker.title", text: "Bash result" });
+		expect(ui.node("text").p).toMatchObject({ role: "omp.picker.title", text: "Bash result" });
 		expect(ui.node("code").p).toMatchObject({ text: "alpha\nbeta", wrap: true });
 		tree.close();
 
@@ -332,7 +332,7 @@ describe("inline selectors in a Tern terminal", () => {
 		const inline = mode.showHookSelector("Save where?", ["Project", "Global"], { inline: true });
 		const card = ui.node("card");
 		expect(card.id.startsWith("dock/")).toBe(true);
-		expect(card.p).toMatchObject({ role: "zeta.overlay.hook-select", head: "Save where?" });
+		expect(card.p).toMatchObject({ role: "omp.overlay.hook-select", head: "Save where?" });
 		expect(has(ui, "picker")).toBe(false);
 		expect(has(ui, "editor")).toBe(false);
 		ui.send({ ev: "select", sf: ui.sf, id: ui.node("list", "list").id, item: "1" });

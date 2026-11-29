@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, test, vi } from "bun:test";
-import { attachMuseCodeApiKey, parseMuseCodeCredential } from "../../../src/registry/oauth/muse-code";
 import { getProviderDefinition } from "../../../src/registry/registry";
+import { attachMuseCodeApiKey, parseMuseCodeCredential } from "../../../src/registry/oauth/muse-code";
 import type { FetchImpl } from "../../../src/types";
 
 const DEVICE_URL = "https://auth.meta.com/oidc/device/authorization/";

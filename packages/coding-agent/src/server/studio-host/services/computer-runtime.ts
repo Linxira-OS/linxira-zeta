@@ -59,7 +59,7 @@ export function releaseComputerPrivateOwner(owner: string): void {
 }
 /** The caller awaits this after its last owner release on server shutdown. */
 export async function settleComputerPrivateResources(): Promise<void> {
-	while (pending.size) await Promise.allSettled([...pending]);
+	while (pending.size) await Promise.allSettled(pending);
 }
 export async function shutdownComputerPrivateResources(): Promise<void> {
 	for (const owner of [...views.keys()]) releaseComputerPrivateOwner(owner);

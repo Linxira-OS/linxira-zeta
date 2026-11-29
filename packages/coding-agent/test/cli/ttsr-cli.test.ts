@@ -2,19 +2,19 @@ import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from
 import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
-import { getProjectAgentDir, getProjectDir, removeSyncWithRetries, setProjectDir } from "@linxiraos/pi-utils";
 import {
 	runTtsrCommand,
 	type TtsrCommandArgs,
 	type TtsrScanArgs,
 	type TtsrTestArgs,
-} from "@linxiraos/zeta/cli/ttsr-cli";
-import { resetSettingsForTest } from "@linxiraos/zeta/config/settings";
+} from "@oh-my-pi/pi-coding-agent/cli/ttsr-cli";
+import { resetSettingsForTest } from "@oh-my-pi/pi-coding-agent/config/settings";
+import { getProjectAgentDir, getProjectDir, removeSyncWithRetries, setProjectDir } from "@oh-my-pi/pi-utils";
 
 let testTmpDir: string;
 
 beforeAll(() => {
-	testTmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "zeta-ttsr-tests-"));
+	testTmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "omp-ttsr-tests-"));
 });
 
 afterAll(() => {
@@ -100,7 +100,7 @@ function cleanupTmp(): void {
 	}
 }
 
-describe("zetacode ttsr", () => {
+describe("omp ttsr", () => {
 	afterEach(() => {
 		restoreStreams();
 		cleanupTmp();
@@ -110,7 +110,7 @@ describe("zetacode ttsr", () => {
 		it("infers tool/edit context when a positional resolves to a .ts file and --source is omitted", async () => {
 			captureStreams();
 			const rulePath = await writeTempRule(": any", ["tool:edit(*.ts)"]);
-			// Simulate `zetacode ttsr test --rule <rule> src/foo.ts`: the command layer
+			// Simulate `omp ttsr test --rule <rule> src/foo.ts`: the command layer
 			// resolves a file positional into `file`, but the CLI handler's own
 			// inference (source from file extension) is exercised when source is
 			// unset. Pass file + filePath so the handler infers tool context.

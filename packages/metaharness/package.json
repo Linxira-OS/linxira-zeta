@@ -37,12 +37,12 @@
 		"@linxiraos/typescript-edit-benchmark": "workspace:*",
 		"@linxiraos/zeta": "catalog:",
 		"@stencil-hq/vibemon": "^0.3.2",
-		"react": "^19.1.0",
-		"react-dom": "^19.1.0"
+		"react": "^19.3.1",
+		"react-dom": "^19.3.1"
 	},
 	"devDependencies": {
 		"@types/bun": "catalog:",
-		"@types/react": "^19.1.0",
+		"@types/react": "^19.3.1",
 		"@types/react-dom": "^19.1.0"
 	},
 	"engines": {

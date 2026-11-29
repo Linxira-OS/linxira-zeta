@@ -36,7 +36,7 @@ export async function resolveTarget(name: string): Promise<SSHConnectionTarget |
 	const projectPath = getSSHConfigPath("project");
 	const userPath = getSSHConfigPath("user");
 	const [projectConfig, userConfig] = await Promise.all([readSSHConfigFile(projectPath), readSSHConfigFile(userPath)]);
-	const merged = { ...(userConfig.hosts ?? {}), ...(projectConfig.hosts ?? {}) };
+	const merged = { ...userConfig.hosts, ...projectConfig.hosts };
 	const host = merged[name];
 	if (!host) return undefined;
 	return {

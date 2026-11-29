@@ -1,13 +1,12 @@
 import { describe, expect, it } from "bun:test";
-import * as AIError from "@linxiraos/pi-ai/error";
-import { streamGoogle } from "@linxiraos/pi-ai/providers/google";
-import type { GoogleGeminiCliOptions } from "@linxiraos/pi-ai/providers/google-gemini-cli";
-import { buildGoogleGenerateContentParams, mapGoogleUsage } from "@linxiraos/pi-ai/providers/google-shared";
-import { streamGoogleVertex } from "@linxiraos/pi-ai/providers/google-vertex";
-import { parseRequest as parsePiNativeRequest } from "@linxiraos/pi-ai/providers/pi-native-server";
-import { streamSimple } from "@linxiraos/pi-ai/stream";
-import type { ApiOptionsMap, AssistantMessageEvent, Context, FetchImpl, Model, Tool } from "@linxiraos/pi-ai/types";
-import { buildModel } from "@linxiraos/pi-catalog/build";
+import * as AIError from "@oh-my-pi/pi-ai/error";
+import { streamGoogle } from "@oh-my-pi/pi-ai/providers/google";
+import { buildGoogleGenerateContentParams, mapGoogleUsage } from "@oh-my-pi/pi-ai/providers/google-shared";
+import { streamGoogleVertex } from "@oh-my-pi/pi-ai/providers/google-vertex";
+import { parseRequest as parsePiNativeRequest } from "@oh-my-pi/pi-ai/providers/pi-native-server";
+import { streamSimple } from "@oh-my-pi/pi-ai/stream";
+import type { ApiOptionsMap, AssistantMessageEvent, Context, FetchImpl, Model, Tool } from "@oh-my-pi/pi-ai/types";
+import { buildModel } from "@oh-my-pi/pi-catalog/build";
 
 const CACHE_NAME = "cachedContents/caller-owned-corpus-abc";
 const VERTEX_CACHE_NAME = "projects/demo-project/locations/us-central1/cachedContents/caller-owned-corpus-abc";
@@ -139,12 +138,7 @@ function capturingFetch(response: Response = sseStop()): {
 	return { fetch, calls: () => calls };
 }
 
-// Compile-time: cachedContent is only on GenerateContent / Vertex options, not Gemini CLI /
-// Antigravity (google-gemini-cli) or any other Google transport registration.
-type _GeminiCliLacksCachedContent = "cachedContent" extends keyof GoogleGeminiCliOptions ? never : true;
-true satisfies _GeminiCliLacksCachedContent;
-type _CliApiLacksCachedContent = "cachedContent" extends keyof ApiOptionsMap["google-gemini-cli"] ? never : true;
-true satisfies _CliApiLacksCachedContent;
+// Compile-time: cachedContent is on GenerateContent / Vertex options.
 type _GenerativeAiHasCachedContent = "cachedContent" extends keyof ApiOptionsMap["google-generative-ai"] ? true : never;
 true satisfies _GenerativeAiHasCachedContent;
 type _VertexHasCachedContent = "cachedContent" extends keyof ApiOptionsMap["google-vertex"] ? true : never;
@@ -357,7 +351,7 @@ describe("Google caller-owned cachedContent", () => {
 
 describe("mapGoogleUsage", () => {
 	it("never reports negative input when promptTokenCount is missing or below the cache count", () => {
-		// Antigravity usage seen in the wild: no promptTokenCount and a cache
+		// Usage seen in the wild: no promptTokenCount and a cache
 		// count larger than the prompt implied by the total.
 		const usage = mapGoogleUsage({
 			cachedContentTokenCount: 303_104,

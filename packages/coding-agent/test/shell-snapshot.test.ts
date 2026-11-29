@@ -3,8 +3,8 @@ import { existsSync } from "node:fs";
 import * as fs from "node:fs/promises";
 import * as os from "node:os";
 import * as path from "node:path";
-import { procmgr } from "@linxiraos/pi-utils";
-import { getOrCreateSnapshot } from "@linxiraos/zeta/utils/shell-snapshot";
+import { procmgr } from "@oh-my-pi/pi-utils";
+import { getOrCreateSnapshot } from "@oh-my-pi/pi-coding-agent/utils/shell-snapshot";
 import fnEnvHelper from "../src/utils/shell-snapshot-fn-env.sh" with { type: "text" };
 
 // macOS ships bash at `/bin/bash`, not `/usr/bin/bash`; resolve a real bash the
@@ -24,10 +24,10 @@ const HELPER_BASH = process.platform === "win32" ? procmgr.resolveWindowsShell()
 /** Mirrors the per-uid snapshot dir name computed in `getOrCreateSnapshot`. */
 function snapshotDirIn(tmpRoot: string): string {
 	const uid = process.getuid?.();
-	return path.join(tmpRoot, uid === undefined ? "omp-shell-snapshots" : `zetacode-shell-snapshots-${uid}`);
+	return path.join(tmpRoot, uid === undefined ? "omp-shell-snapshots" : `omp-shell-snapshots-${uid}`);
 }
 
-// `__zeta_emit_referenced_exports` (shell-snapshot-fn-env.sh) re-exports env
+// `__omp_emit_referenced_exports` (shell-snapshot-fn-env.sh) re-exports env
 // vars that snapshotted functions reference. mise activates a `mise()` shell
 // function whose body expands `$__MISE_EXE`; the snapshot used to persist the
 // function but discard the sidecar var, so the replay shell ran
@@ -50,7 +50,7 @@ describe("shell-snapshot fn-env helper", () => {
 			``,
 		].join("\n");
 
-		const child = Bun.spawn([HELPER_BASH, "-c", `${fnEnvHelper}\n__zeta_emit_referenced_exports`], {
+		const child = Bun.spawn([HELPER_BASH, "-c", `${fnEnvHelper}\n__omp_emit_referenced_exports`], {
 			env: {
 				PATH: process.env.PATH ?? "/usr/bin:/bin",
 				__MISE_EXE: "/opt/echo",
@@ -74,7 +74,7 @@ describe("shell-snapshot fn-env helper", () => {
 		expect(out).not.toMatch(/^export LC_ALL=/m);
 		// Unset names produce no line.
 		expect(out).not.toContain("NEVER_SET_TEST_VAR");
-	}, 20000);
+	});
 
 	it("never emits export lines for likely-secret env var names", async () => {
 		const funcs = [
@@ -91,7 +91,7 @@ describe("shell-snapshot fn-env helper", () => {
 			``,
 		].join("\n");
 
-		const child = Bun.spawn([HELPER_BASH, "-c", `${fnEnvHelper}\n__zeta_emit_referenced_exports`], {
+		const child = Bun.spawn([HELPER_BASH, "-c", `${fnEnvHelper}\n__omp_emit_referenced_exports`], {
 			env: {
 				PATH: process.env.PATH ?? "/usr/bin:/bin",
 				GITHUB_TOKEN: "ghp_REDACTED",
@@ -137,7 +137,7 @@ describe("shell-snapshot fn-env helper", () => {
 
 	it("single-quote-escapes values containing apostrophes and preserves newlines", async () => {
 		const funcs = `shout () { echo "$TRICKY_VAL $NL_VAL"; }\n`;
-		const child = Bun.spawn([HELPER_BASH, "-c", `${fnEnvHelper}\n__zeta_emit_referenced_exports`], {
+		const child = Bun.spawn([HELPER_BASH, "-c", `${fnEnvHelper}\n__omp_emit_referenced_exports`], {
 			env: {
 				PATH: process.env.PATH ?? "/usr/bin:/bin",
 				TRICKY_VAL: "it's 'tricky'",
@@ -163,7 +163,7 @@ describe("shell-snapshot fn-env helper", () => {
 		const echoed = await readStream(round.stdout as ReadableStream<Uint8Array> | null);
 		await round.exited;
 		expect(echoed).toBe("it's 'tricky'\nline1\nline2\n");
-	}, 20000);
+	});
 });
 
 describe("getOrCreateSnapshot", () => {
@@ -467,7 +467,7 @@ describe("getOrCreateSnapshot", () => {
 	});
 
 	it.skipIf(onWindows)("keeps snapshots in a uid-scoped dir so accounts sharing /tmp cannot collide", async () => {
-		// Regression: the dir used to be a single fixed `zetacode-shell-snapshots` name
+		// Regression: the dir used to be a single fixed `omp-shell-snapshots` name
 		// under the shared `os.tmpdir()`, created 0700. The first account to run omp
 		// owned it and every other account's pre-create write died with EACCES.
 		const realBash = REAL_BASH;

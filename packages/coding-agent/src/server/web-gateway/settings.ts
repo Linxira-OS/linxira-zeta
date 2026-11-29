@@ -41,7 +41,6 @@ import {
 	getPathsForTab,
 	getType,
 	getUi,
-	hasUi,
 	isCredential,
 	SETTINGS_SCHEMA,
 	type SettingPath,

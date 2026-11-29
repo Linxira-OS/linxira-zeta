@@ -1,18 +1,18 @@
 import { describe, expect, it } from "bun:test";
 import * as fs from "node:fs";
 import * as path from "node:path";
-import { TempDir } from "@linxiraos/pi-utils";
+import { TempDir } from "@oh-my-pi/pi-utils";
 
-// Regression: `zetacode config set recap.idleSeconds 600` on a fresh Windows profile over WinRM
+// Regression: `omp config set collab.autoStart control` on a fresh Windows profile over WinRM
 // exited 0 with no output and never wrote config.yml. The CLI entry is a floating `runCli()`
 // call (top-level await breaks `--bytecode` builds), so a one-shot command whose await never
 // settles and holds no live handle let the event loop drain, and Bun exited 0: an unfinished
 // command reported as success. The process entry now fails that drain with exit 1 and a
 // diagnostic. A preload makes `Settings.init` never settle to reach the same state. #12441
-// reports the same silent exit 0 for `zetacode auth-broker token` on a fresh Windows profile; the
+// reports the same silent exit 0 for `omp auth-broker token` on a fresh Windows profile; the
 // stalled await itself is still unidentified.
 //
-// Regression #13470: on Windows Bun emits `beforeExit` while `zetacode update` still has I/O in
+// Regression #13470: on Windows Bun emits `beforeExit` while `omp update` still has I/O in
 // flight, then keeps running the loop; the command completed but exited 1 with the diagnostic.
 // Preloads that resume work from a `beforeExit` listener reproduce that runtime state.
 
@@ -70,27 +70,24 @@ async function runConfigSet(tempDir: TempDir, settingsInit: SettingsInitMode): P
 	}
 	// The child must resolve its agent dir from the isolated home, not an inherited override or profile.
 	const env: Record<string, string | undefined> = { ...process.env, HOME: home, USERPROFILE: home, NO_COLOR: "1" };
-	delete env.ZETA_CODING_AGENT_DIR;
-	delete env.ZETA_CONFIG_DIR;
-	delete env.ZETA_PROFILE;
-	delete env.ZETA_PROFILE;
+	delete env.PI_CODING_AGENT_DIR;
+	delete env.PI_CONFIG_DIR;
+	delete env.OMP_PROFILE;
+	delete env.PI_PROFILE;
 	delete env.XDG_CACHE_HOME;
 	delete env.XDG_CONFIG_HOME;
 	delete env.XDG_DATA_HOME;
 	delete env.XDG_STATE_HOME;
-	const proc = Bun.spawn([process.execPath, ...preloadArgs, cliEntry, "config", "set", "recap.idleSeconds", "600"], {
-		cwd: tempDir.path(),
-		env,
-		stdin: "ignore",
-		stdout: "pipe",
-		stderr: "pipe",
-	});
+	const proc = Bun.spawn(
+		[process.execPath, ...preloadArgs, cliEntry, "config", "set", "collab.autoStart", "control"],
+		{ cwd: tempDir.path(), env, stdin: "ignore", stdout: "pipe", stderr: "pipe" },
+	);
 	const [exitCode, stdout, stderr] = await Promise.all([
 		proc.exited,
 		new Response(proc.stdout).text(),
 		new Response(proc.stderr).text(),
 	]);
-	return { exitCode, stdout, stderr, configPath: path.join(home, ".zeta", "agent", "config.yml") };
+	return { exitCode, stdout, stderr, configPath: path.join(home, ".omp", "agent", "config.yml") };
 }
 
 // Each case cold-starts the CLI graph in a child process; the budget covers that transpile.
@@ -101,8 +98,8 @@ describe("one-shot CLI command settlement", () => {
 
 		expect(run.exitCode, run.stderr).toBe(1);
 		// Names the stalled subcommand so automation logs show what failed, without its arguments.
-		expect(run.stderr).toContain(`\`zetacode config\` ${DIAGNOSTIC}`);
-		expect(run.stderr).not.toContain("recap.idleSeconds");
+		expect(run.stderr).toContain(`\`omp config\` ${DIAGNOSTIC}`);
+		expect(run.stderr).not.toContain("collab.autoStart");
 		expect(run.stdout).toBe("");
 		expect(fs.existsSync(run.configPath)).toBe(false);
 	}, 30_000);
@@ -112,9 +109,9 @@ describe("one-shot CLI command settlement", () => {
 		const run = await runConfigSet(tempDir, "real");
 
 		expect(run.exitCode, run.stderr).toBe(0);
-		expect(run.stdout).toContain("Set recap.idleSeconds = 600");
+		expect(run.stdout).toContain("Set collab.autoStart = control");
 		expect(run.stderr).not.toContain(DIAGNOSTIC);
-		expect(Bun.YAML.parse(await Bun.file(run.configPath).text())).toMatchObject({ recap: { idleSeconds: 600 } });
+		expect(Bun.YAML.parse(await Bun.file(run.configPath).text())).toMatchObject({ collab: { autoStart: "control" } });
 	}, 30_000);
 
 	it("keeps exit 0 when the loop resumes after a premature beforeExit and the command completes", async () => {
@@ -122,9 +119,9 @@ describe("one-shot CLI command settlement", () => {
 		const run = await runConfigSet(tempDir, "resume-after-drain");
 
 		expect(run.exitCode, run.stderr).toBe(0);
-		expect(run.stdout).toContain("Set recap.idleSeconds = 600");
+		expect(run.stdout).toContain("Set collab.autoStart = control");
 		expect(run.stderr).not.toContain(DIAGNOSTIC);
-		expect(Bun.YAML.parse(await Bun.file(run.configPath).text())).toMatchObject({ recap: { idleSeconds: 600 } });
+		expect(Bun.YAML.parse(await Bun.file(run.configPath).text())).toMatchObject({ collab: { autoStart: "control" } });
 	}, 30_000);
 
 	it("keeps an explicit exit's code when the loop resumed after a premature beforeExit", async () => {

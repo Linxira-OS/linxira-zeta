@@ -1,22 +1,23 @@
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "bun:test";
 import * as fs from "node:fs/promises";
 import * as path from "node:path";
-import { Agent, type AgentMessage } from "@linxiraos/pi-agent-core";
-import * as compactionModule from "@linxiraos/pi-agent-core/compaction";
-import type { AssistantMessage, Model } from "@linxiraos/pi-ai";
-import * as AIError from "@linxiraos/pi-ai/error";
-import { createMockModel } from "@linxiraos/pi-ai/providers/mock";
-import { getBundledModel } from "@linxiraos/pi-catalog/models";
-import { loadAdvisorTranscriptCosts } from "@linxiraos/zeta/advisor/transcript-recorder";
-import { ModelRegistry } from "@linxiraos/zeta/config/model-registry";
-import { Settings } from "@linxiraos/zeta/config/settings";
-import type { ExtensionRunner } from "@linxiraos/zeta/extensibility/extensions";
-import { createAgentSession } from "@linxiraos/zeta/sdk";
-import { AgentSession } from "@linxiraos/zeta/session/agent-session";
-import { AgentStorage } from "@linxiraos/zeta/session/agent-storage";
-import type { AuthStorage } from "@linxiraos/zeta/session/auth-storage";
-import { SessionManager } from "@linxiraos/zeta/session/session-manager";
-import { __resetDirsFromEnvForTests, getProjectAgentDir, setAgentDir, TempDir } from "@linxiraos/pi-utils";
+import { Agent, type AgentMessage } from "@oh-my-pi/pi-agent-core";
+import * as compactionModule from "@oh-my-pi/pi-agent-core/compaction";
+import type { AssistantMessage, Model } from "@oh-my-pi/pi-ai";
+import * as AIError from "@oh-my-pi/pi-ai/error";
+import { createMockModel } from "@oh-my-pi/pi-ai/providers/mock";
+import { getBundledModel } from "@oh-my-pi/pi-catalog/models";
+import { loadAdvisorTranscriptCosts } from "@oh-my-pi/pi-coding-agent/advisor/transcript-recorder";
+import { ModelRegistry } from "@oh-my-pi/pi-coding-agent/config/model-registry";
+import { Settings } from "@oh-my-pi/pi-coding-agent/config/settings";
+import type { ExtensionRunner } from "@oh-my-pi/pi-coding-agent/extensibility/extensions";
+import { createAgentSession } from "@oh-my-pi/pi-coding-agent/sdk";
+import { AgentSession } from "@oh-my-pi/pi-coding-agent/session/agent-session";
+import { AgentStorage } from "@oh-my-pi/pi-coding-agent/session/agent-storage";
+import type { AuthStorage } from "@oh-my-pi/pi-coding-agent/session/auth-storage";
+import { SessionManager } from "@oh-my-pi/pi-coding-agent/session/session-manager";
+import { executeAcpBuiltinSlashCommand } from "@oh-my-pi/pi-coding-agent/slash-commands/acp-builtins";
+import { __resetDirsFromEnvForTests, getProjectAgentDir, setAgentDir, TempDir } from "@oh-my-pi/pi-utils";
 
 function restoreEnv(key: string, value: string | undefined): void {
 	if (value === undefined) {
@@ -28,8 +29,8 @@ function restoreEnv(key: string, value: string | undefined): void {
 import * as advisorModule from "../src/advisor";
 import { createInMemoryAuthStorage } from "./helpers/agent-session-setup";
 
-import { cfgAdvisorEnabled, cfgAdvisorMaxNotesPerUpdate } from "@linxiraos/zeta/advisor/settings";
-import { cfgCompactionKeepRecentTokens } from "@linxiraos/zeta/session/context-settings";
+import { cfgAdvisorEnabled, cfgAdvisorMaxNotesPerUpdate } from "@oh-my-pi/pi-coding-agent/advisor/settings";
+import { cfgCompactionKeepRecentTokens } from "@oh-my-pi/pi-coding-agent/session/context-settings";
 
 describe("AgentSession advisor toggle", () => {
 	let authStorage: AuthStorage;
@@ -37,9 +38,9 @@ describe("AgentSession advisor toggle", () => {
 	let model: Model;
 	let replacementModel: Model;
 
-	const originalAgentDir = process.env.ZETA_CODING_AGENT_DIR;
-	const originalPiProfile = process.env.ZETA_PROFILE;
-	const originalOmpProfile = process.env.ZETA_PROFILE;
+	const originalAgentDir = process.env.PI_CODING_AGENT_DIR;
+	const originalPiProfile = process.env.PI_PROFILE;
+	const originalOmpProfile = process.env.OMP_PROFILE;
 
 	beforeAll(() => {
 		authStorage = createInMemoryAuthStorage();
@@ -57,9 +58,9 @@ describe("AgentSession advisor toggle", () => {
 
 	afterAll(() => {
 		authStorage.close();
-		restoreEnv("ZETA_CODING_AGENT_DIR", originalAgentDir);
-		restoreEnv("ZETA_PROFILE", originalPiProfile);
-		restoreEnv("ZETA_PROFILE", originalOmpProfile);
+		restoreEnv("PI_CODING_AGENT_DIR", originalAgentDir);
+		restoreEnv("PI_PROFILE", originalPiProfile);
+		restoreEnv("OMP_PROFILE", originalOmpProfile);
 		__resetDirsFromEnvForTests();
 	});
 
@@ -94,9 +95,9 @@ describe("AgentSession advisor toggle", () => {
 		try {
 			await session?.dispose();
 		} finally {
-			restoreEnv("ZETA_CODING_AGENT_DIR", originalAgentDir);
-			restoreEnv("ZETA_PROFILE", originalPiProfile);
-			restoreEnv("ZETA_PROFILE", originalOmpProfile);
+			restoreEnv("PI_CODING_AGENT_DIR", originalAgentDir);
+			restoreEnv("PI_PROFILE", originalPiProfile);
+			restoreEnv("OMP_PROFILE", originalOmpProfile);
 			__resetDirsFromEnvForTests();
 			try {
 				await tempDir?.remove();
@@ -184,6 +185,63 @@ describe("AgentSession advisor toggle", () => {
 		expect(session.isAdvisorActive()).toBe(true);
 		expect(session.isAdvisorEnabled()).toBe(true);
 		expect(session.formatAdvisorStatus()).toContain("Advisor is enabled (anthropic/claude-sonnet-4-5)");
+	});
+
+	it("uses current WATCHDOG.yml imports after /advisor off and on", async () => {
+		const cwd = tempDir.path();
+		const agentDir = tempDir.join("watchdog-agent");
+		const config = path.join(agentDir, "WATCHDOG.yml");
+		const rule = path.join(agentDir, "rule.md");
+		const settings = Settings.isolated({ "advisor.enabled": true, "async.enabled": false });
+		settings.setModelRole("advisor", `${model.provider}/${model.id}`);
+		await Bun.write(config, "instructions: '@./rule.md'\nadvisors:\n  - name: Reviewer\n");
+		await Bun.write(rule, "Original shared watchdog rule.");
+
+		const { session: watchdogSession } = await createAgentSession({
+			cwd,
+			agentDir,
+			sessionManager: SessionManager.inMemory(cwd),
+			authStorage,
+			modelRegistry,
+			settings,
+			model,
+			disableExtensionDiscovery: true,
+			contextFiles: [],
+			skills: [],
+			enableMCP: false,
+			enableLsp: false,
+		});
+		try {
+			let output = "";
+			const runtime = {
+				session: watchdogSession,
+				sessionManager: watchdogSession.sessionManager,
+				settings,
+				cwd,
+				output: (text: string) => {
+					output = text;
+				},
+				refreshCommands: () => {},
+				reloadPlugins: async () => {},
+			};
+			await executeAcpBuiltinSlashCommand("/advisor dump raw", runtime);
+			expect(output).toContain("Original shared watchdog rule.");
+
+			await executeAcpBuiltinSlashCommand("/advisor off", runtime);
+			await Bun.write(rule, "Updated shared watchdog rule.");
+			await Bun.write(path.join(agentDir, "specialization.md"), "New advisor-specific rule.");
+			await Bun.write(
+				config,
+				"instructions: '@./rule.md'\nadvisors:\n  - name: Reviewer\n    instructions: '@./specialization.md'\n",
+			);
+			await executeAcpBuiltinSlashCommand("/advisor on", runtime);
+			await executeAcpBuiltinSlashCommand("/advisor dump raw", runtime);
+			expect(output).toContain("Updated shared watchdog rule.");
+			expect(output).toContain("New advisor-specific rule.");
+			expect(output).not.toContain("Original shared watchdog rule.");
+		} finally {
+			await watchdogSession.dispose();
+		}
 	});
 
 	it("explicit enable rebuilds the runtime when the advisor role changes", () => {
@@ -914,8 +972,7 @@ describe("AgentSession advisor toggle", () => {
 		// conversation continues under a new file and its spend continues with it.
 		expect(sessionManager.getSessionFile()).not.toBe(previousSessionFile);
 		expect(session.getAdvisorCost()).toBeCloseTo(0.5, 8);
-		// The agent stamps its live messages with a process-local identity.
-		expect(structuredClone(advisor.state.messages)).toContainEqual(advisorMessage(0.5, 1));
+		expect(advisor.state.messages).toContainEqual(advisorMessage(0.5, 1));
 		const forkedSessionFile = sessionManager.getSessionFile();
 		if (!forkedSessionFile) throw new Error("Expected the forked session to be persisted");
 		await session.dispose();
@@ -938,21 +995,23 @@ describe("AgentSession advisor toggle", () => {
 		await session.dispose();
 		expect((await loadAdvisorTranscriptCosts(previousSessionFile)).get("")).toBeCloseTo(0.75, 8);
 	});
-	it("resets advisor runtimes after an in-place handoff compaction", async () => {
-		vi.spyOn(compactionModule, "generateHandoffFromContext").mockResolvedValue("## Goal\nContinue from here");
-		const advisor = enableAdvisor();
-		prepareHandoffConversation(advisor);
-		cfgCompactionKeepRecentTokens.set(session.settings, 1);
-		const sessionFile = session.sessionFile;
+	it("commits a handoff on the same branch while an advisor is attached", async () => {
+		const generate = vi.spyOn(compactionModule, "generateHandoffFromContext");
+		generate.mockResolvedValue("## Goal\nContinue from here");
+		try {
+			const advisor = enableAdvisor();
+			prepareHandoffConversation(advisor);
+			cfgCompactionKeepRecentTokens.set(session.settings, 1);
+			const sessionFile = session.sessionFile;
 
-		const result = await session.handoff();
-
-		expect(result?.document).toContain("Continue from here");
-		expect(session.sessionFile).toBe(sessionFile);
-		const compaction = sessionManager.getBranch().at(-1);
-		expect(compaction).toMatchObject({ type: "compaction" });
-		if (compaction?.type !== "compaction") throw new Error("Expected handoff compaction entry");
-		expect(compaction.summary).toContain("Continue from here");
+			await session.compact(undefined, { mode: "handoff" });
+			expect(session.sessionFile).toBe(sessionFile);
+			const compaction = sessionManager.getBranch().at(-1);
+			if (compaction?.type !== "compaction") throw new Error("Expected handoff compaction entry");
+			expect(compaction.summary).toContain("Continue from here");
+		} finally {
+			generate.mockRestore();
+		}
 	});
 	it("clears advisor cost when a branch skips conversation restore", async () => {
 		const extensionRunner = {

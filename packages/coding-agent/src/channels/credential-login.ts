@@ -356,7 +356,7 @@ function readStored(
 }
 
 function storedCredentials(webConfig: WebConfig, instanceId: string): Record<string, unknown> {
-	return { ...(webConfig.getChannelInstance(instanceId)?.credentials ?? {}) };
+	return { ...webConfig.getChannelInstance(instanceId)?.credentials };
 }
 
 /**

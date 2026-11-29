@@ -2,10 +2,10 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "bun:test";
 import * as fs from "node:fs/promises";
 import * as os from "node:os";
 import * as path from "node:path";
-import * as capability from "@linxiraos/zeta/capability";
-import type { CapabilityResult } from "@linxiraos/zeta/capability/types";
-import { Settings } from "@linxiraos/zeta/config/settings";
-import { resetActiveSkillsForTests, setActiveSkills } from "@linxiraos/zeta/extensibility/skills";
+import * as capability from "@oh-my-pi/pi-coding-agent/capability";
+import type { CapabilityResult } from "@oh-my-pi/pi-coding-agent/capability/types";
+import { Settings } from "@oh-my-pi/pi-coding-agent/config/settings";
+import { resetActiveSkillsForTests, setActiveSkills } from "@oh-my-pi/pi-coding-agent/extensibility/skills";
 import {
 	type InternalResource,
 	type InternalUrl,
@@ -13,22 +13,22 @@ import {
 	LocalProtocolHandler,
 	type ProtocolHandler,
 	sessionResolveContext,
-} from "@linxiraos/zeta/internal-urls";
-import { InternalUrlFilesystem } from "@linxiraos/zeta/internal-urls/url-filesystem";
-import { AgentRegistry } from "@linxiraos/zeta/registry/agent-registry";
-import type { SessionEntry } from "@linxiraos/zeta/session/session-entries";
-import * as sshFileTransfer from "@linxiraos/zeta/ssh/file-transfer";
-import type { ToolSession } from "@linxiraos/zeta/tools";
-import { ShellFsOp } from "@linxiraos/pi-natives";
-import { formatOutputNotice } from "@linxiraos/zeta/tools/output-meta-format";
-import { ReadTool } from "@linxiraos/zeta/tools/read";
-import { removeWithRetries } from "@linxiraos/pi-utils";
+} from "@oh-my-pi/pi-coding-agent/internal-urls";
+import { InternalUrlFilesystem } from "@oh-my-pi/pi-coding-agent/internal-urls/url-filesystem";
+import { AgentRegistry } from "@oh-my-pi/pi-coding-agent/registry/agent-registry";
+import type { SessionEntry } from "@oh-my-pi/pi-coding-agent/session/session-entries";
+import * as sshFileTransfer from "@oh-my-pi/pi-coding-agent/ssh/file-transfer";
+import type { ToolSession } from "@oh-my-pi/pi-coding-agent/tools";
+import { ShellFsOp } from "@oh-my-pi/pi-natives";
+import { formatOutputNotice } from "@oh-my-pi/pi-coding-agent/tools/output-meta-format";
+import { ReadTool } from "@oh-my-pi/pi-coding-agent/tools/read";
+import { removeWithRetries } from "@oh-my-pi/pi-utils";
 import { AstGrepTool } from "../../src/tools/ast-grep";
 import { GlobTool } from "../../src/tools/glob";
 import { GrepTool } from "../../src/tools/grep";
 
-import { cfgCompactionExperimentalContextManagement } from "@linxiraos/zeta/session/context-settings";
-import { cfgReadSummarizeEnabled } from "@linxiraos/zeta/tools/settings";
+import { cfgCompactionExperimentalContextManagement } from "@oh-my-pi/pi-coding-agent/session/context-settings";
+import { cfgReadSummarizeEnabled } from "@oh-my-pi/pi-coding-agent/tools/settings";
 
 function getResultText(result: { content: Array<{ type: string; text?: string }> }): string {
 	return result.content
@@ -653,42 +653,40 @@ describe("GrepTool internal URL resolution", () => {
 		);
 	});
 
-	it("expands zeta:// root to grep embedded documentation files", async () => {
+	it("expands omp:// root to grep embedded documentation files", async () => {
 		const session = createSession();
 		const tool = new GrepTool(session);
 
 		const result = await tool.execute("test-call", {
 			pattern: "Grep file contents with a regex across files",
-			path: "zeta://",
+			path: "omp://",
 		});
 
 		const text = getResultText(result);
-		expect(text).toContain("# zeta://tools/grep.md");
+		expect(text).toContain("# omp://tools/grep.md");
 		expect(text).toContain("Grep file contents with a regex across files");
 	});
 
-	it("walks an zeta:// docs subdirectory and names hits by URL without edit anchors", async () => {
+	it("walks an omp:// docs subdirectory and names hits by URL without edit anchors", async () => {
 		const session = createSession({ hasEditTool: true });
 		const tool = new GrepTool(session);
 
 		const result = await tool.execute("test-call", {
 			pattern: "Read files, directories, archives",
-			path: "zeta://tools",
+			path: "omp://tools",
 		});
 
 		const text = getResultText(result);
-		expect(result.details?.files).toContain("zeta://tools/read.md");
+		expect(result.details?.files).toContain("omp://tools/read.md");
 		expect(text).toContain("Read files, directories, archives");
 		expect(text).not.toMatch(/omp:\/\/tools\/read\.md#[0-9A-F]{4}/);
 	});
 
-	it("globs zeta:// docs by URL pattern", async () => {
-		const text = getResultText(
-			await new GlobTool(createSession()).execute("glob-omp", { path: "zeta://tools/*.md" }),
-		);
+	it("globs omp:// docs by URL pattern", async () => {
+		const text = getResultText(await new GlobTool(createSession()).execute("glob-omp", { path: "omp://tools/*.md" }));
 
-		expect(text).toContain("zeta://tools/read.md");
-		expect(text).toContain("zeta://tools/grep.md");
+		expect(text).toContain("omp://tools/read.md");
+		expect(text).toContain("omp://tools/grep.md");
 	});
 
 	it("resolves local:// URLs before file-name lookup", async () => {

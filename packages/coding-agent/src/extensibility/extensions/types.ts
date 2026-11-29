@@ -19,9 +19,6 @@ import type {
 	MessageRenderer,
 	TranscriptPresenter,
 } from "./render-types";
-import type { PluginLocaleCatalog } from "../plugins/locales";
-import type { AgentMessenger } from "../../irc/facade";
-import type { AgentDirectory } from "../../registry/agent-directory";
 export type {
 	AssistantThinkingRenderer,
 	ExtensionRender,
@@ -78,6 +75,7 @@ import type {
 } from "@linxiraos/pi-ai";
 import type { OAuthCredentials, OAuthLoginCallbacks } from "@linxiraos/pi-ai/oauth/types";
 import type { KeyEvent } from "@linxiraos/pi-tui";
+import type { MouseTracking } from "@linxiraos/pi-tui/driver/io";
 import type { Theme } from "@linxiraos/pi-tui/theme/contract";
 import type { Keybinding } from "../../config/keybindings/app-keybindings";
 import type { AutocompleteItem, AutocompleteProvider } from "../../autocomplete/autocomplete";
@@ -88,7 +86,12 @@ import type { ComposerDecorator, SubmitTransform } from "../../ui/composer/compo
 import type { ComposerShape } from "../../ui/styles/composer/shapes";
 import type { CodeReviewAnnotation, TextReviewAnnotation } from "../custom-commands/bundled/annotate/annotation-types";
 export type { ComposerDecoration, ComposerDecorator, SubmitTransform } from "../../ui/composer/composer";
-export type { ComposerChromeContext, ComposerRowContext, ComposerShape } from "../../ui/styles/composer/shapes";
+export type {
+	ComposerChromeContext,
+	ComposerRowContext,
+	ComposerRowRender,
+	ComposerShape,
+} from "../../ui/styles/composer/shapes";
 import type { ModelRegistry, ProviderConfigInput } from "../../config/model-registry";
 import type { EditToolDetails } from "../../tools/details/edit";
 import type { PythonResult } from "../../eval/py/executor";
@@ -108,7 +111,7 @@ import type { BashToolInput, GlobToolInput, GrepToolInput, ReadToolInput, WriteT
 import type { GlobToolDetails } from "../../tools/details/glob";
 import type { GrepToolDetails } from "../../tools/details/grep";
 import type { ReadToolDetails } from "../../tools/details/read";
-import type { TodoPhase } from "../../tools/details/todo";
+import type { TodoOperation, TodoPhase } from "../../tools/details/todo";
 import type { ApprovalMode } from "../../tools/approval";
 import type { BashToolDetails } from "../../tools/details/bash";
 import type { FileDeleteFallbackHandler, FileWriteFallbackHandler } from "../../tools/file-write-fallback";
@@ -293,6 +296,8 @@ export interface ExtensionOverlayHandle {
 	readonly closed: boolean;
 	/** Close the overlay (idempotent); the `custom()` promise stays pending until `done` is called. */
 	close(): void;
+	/** Whether keyboard focus is on the overlay or a node inside it (false once closed). */
+	isFocused(): boolean;
 }
 
 /** Options for `ExtensionUIContext.custom()`. */
@@ -301,6 +306,8 @@ export interface ExtensionCustomOptions {
 	overlay?: boolean;
 	/** Take the whole screen (the terminal's alternate screen) while the overlay is open. */
 	fullscreen?: boolean;
+	/** Terminal mouse reporting while the overlay is open; omitted inherits the underlying mode. */
+	mouse?: MouseTracking;
 	/** Invoked with the overlay handle once the overlay is open (overlay mode only). */
 	onHandle?: (handle: ExtensionOverlayHandle) => void;
 	/** Abort the custom UI and reject its promise. */
@@ -441,7 +448,7 @@ export interface ExtensionUIContext {
 
 	/**
 	 * Ask the transcript presenters again for the blocks with these ids (`TranscriptBlock.id`)
-	 * and redraw those whose display changed. zetacode re-asks on its own only when a block's data
+	 * and redraw those whose display changed. omp re-asks on its own only when a block's data
 	 * changes; call this when the presenter's own state changes (an `agent_end` handler marking a
 	 * run's calls done, say). A changed block with rows already in terminal scrollback replays the
 	 * transcript once. Interactive mode only; a no-op elsewhere.
@@ -623,6 +630,12 @@ export interface ExtensionModelQuery {
 
 /** Runtime host mode exposed to Pi-compatible extensions. */
 export type ExtensionMode = "tui" | "rpc" | "json" | "print";
+
+/** Host wiring for the owning session's async jobs, backing `ctx.getAsyncJobSnapshot`/`ctx.cancelAsyncJob`. */
+export interface ExtensionAsyncJobAccess {
+	getSnapshot(): AsyncJobSnapshot | null;
+	cancel(id: string): boolean;
+}
 
 /**
  * The agent a session runs. Extension factories are rebound to every subagent session
@@ -826,10 +839,6 @@ export interface ExtensionLiveSession {
 }
 
 export interface ExtensionContext {
-	/** Cross-agent roster (Zeta extension peer API). */
-	readonly agents: AgentDirectory;
-	/** Cross-agent messaging over the existing IRC bus (Zeta extension peer API). */
-	readonly messaging: AgentMessenger;
 	/** UI methods for user interaction */
 	ui: ExtensionUIContext;
 	/** Current run mode. Use `"tui"` to guard terminal-only UI such as custom components. */
@@ -838,18 +847,17 @@ export interface ExtensionContext {
 	getContextUsage(): ContextUsage | undefined;
 	/** Get a read-only snapshot of async jobs owned by this session. */
 	getAsyncJobSnapshot(): AsyncJobSnapshot | null;
+	/**
+	 * Cancel a running async job this session owns (an id from {@link getAsyncJobSnapshot}), as `/jobs kill <id>`
+	 * does. Returns false when this session owns no running job by that id, or no session owns the context.
+	 */
+	cancelAsyncJob(id: string): boolean;
 	/** Compact the session context (interactive mode shows UI). */
 	compact(instructionsOrOptions?: string | CompactOptions): Promise<void>;
 	/** Whether UI is available (false in print/RPC mode) */
 	hasUI: boolean;
 	/** Current working directory */
 	cwd: string;
-	/**
-	 * Translate a plugin-owned message key through the owning plugin's locale
-	 * catalogue, falling back to the host language and then `fallback ?? key`.
-	 * Loose extensions without a catalogue always return `fallback ?? key`.
-	 */
-	t(key: string, fallback?: string): string;
 	/** Session manager (read-only) */
 	sessionManager: ReadonlySessionManager;
 	/** Model registry for API key resolution */
@@ -1277,6 +1285,10 @@ export interface BeforeSubagentSpawnEvent {
 	patterns: string[];
 	/** Stable per-spawn key for deterministic selection, when the caller supplies one. */
 	spawnKey?: string;
+	/** ID of the `task` tool call that dispatched this child; absent for eval and direct SDK spawns. */
+	parentToolCallId?: string;
+	/** Position of this child's item in that call's `tasks[]` (0 for the flat shape); set with `parentToolCallId`. */
+	itemIndex?: number;
 }
 
 export type {
@@ -1595,6 +1607,20 @@ export interface ModeChangedEvent {
 	state: SessionModeState;
 }
 
+/**
+ * The interactive TUI switched the session it shows: focused a subagent, hopped to another one,
+ * or returned to the main session. Fires on the main session once the new view is attached.
+ */
+export interface AgentViewChangedEvent {
+	type: "agent_view_changed";
+	/** Agent now shown; undefined for the main session. */
+	agentId: string | undefined;
+	/** Agent shown before; undefined for the main session. */
+	previousAgentId: string | undefined;
+	/** Session id of the session now shown. */
+	sessionId: string;
+}
+
 interface ToolEventIdentity {
 	toolCallId: string;
 	/** ID of the eval or kernel-defined tool invocation that dispatched this call. Absent for direct calls. */
@@ -1779,7 +1805,8 @@ export type ExtensionEvent =
 	| ToolApprovalResolvedEvent
 	| PlanReviewRequestedEvent
 	| PlanReviewResolvedEvent
-	| ModeChangedEvent;
+	| ModeChangedEvent
+	| AgentViewChangedEvent;
 
 // ============================================================================
 // Event Results
@@ -1871,14 +1898,31 @@ export type {
 // `getArgumentCompletions` and bind handlers to ExtensionCommandContext.
 export interface RegisteredCommand {
 	name: string;
-	/** Resolved lazily when a function so localized copy follows `/language`. */
-	description?: string | (() => string);
+	/** Path of the extension that registered the command. */
+	extensionPath: string;
+	description?: string;
 	getArgumentCompletions?: (argumentPrefix: string) => AutocompleteItem[] | null;
 	handler: (args: string, ctx: ExtensionCommandContext) => Promise<void>;
 }
 
+/** What a `todo` tool call is about to change, as handed to {@link TodoBackendDefinition.apply}. */
+export interface TodoBackendChange {
+	op: Exclude<TodoOperation, "view">;
+	/** The list omp holds now. */
+	previous: TodoPhase[];
+	/** The list omp commits if the backend accepts. */
+	next: TodoPhase[];
+}
+
+/** What {@link TodoBackendDefinition.apply} returns: `{ block: true, reason }` refuses the call, as a `tool_call` handler blocks one. */
+export interface TodoBackendApplyResult {
+	block?: boolean;
+	/** Shown to the model on one line. */
+	reason?: string;
+}
+
 /**
- * A todo backend registered with `pi.registerTodoBackend()`. zetacode keeps the todo list; the backend
+ * A todo backend registered with `pi.registerTodoBackend()`. omp keeps the todo list; the backend
  * the `todo.backend` setting selects is told about every change to it.
  */
 export interface TodoBackendDefinition {
@@ -1889,19 +1933,30 @@ export interface TodoBackendDefinition {
 	/** One line shown beside the label in Settings. */
 	description?: string;
 	/**
-	 * Called in the main session with the whole todo list after zetacode committed a change to it:
+	 * Called in the main session with the whole todo list after omp committed a change to it:
 	 * a `todo` call, a `/todo` edit, RPC `set_todos`, `/new`, or a resume, rewind, branch, fork or
 	 * move to another session file that left another list or session id. An empty list is sent
-	 * only once zetacode has called a todo backend for this session; `/new`, a resume, a branch and a
+	 * only once omp has called a todo backend for this session; `/new`, a resume, a branch and a
 	 * fork carry that over. Tasks carry `content` and `status` only.
 	 * A backend the user picks in Settings is sent the current list then, without a change.
 	 * One call runs at a time, and lists that change meanwhile collapse into the newest. A throw,
 	 * or no answer within the extension handler timeout, is reported as an extension error and
 	 * leaves omp's list as it is; the next change sends the whole list again, even while a call
-	 * zetacode gave up on is still running. A call still running when the session is disposed is given
+	 * omp gave up on is still running. A call still running when the session is disposed is given
 	 * up after the `session_shutdown` handler timeout, without an error.
 	 */
 	replace(phases: TodoPhase[], ctx: ExtensionContext): void | Promise<void>;
+	/**
+	 * Optional veto, asked before the main session's model commits a change with a `todo` call,
+	 * eval cells included. Return `{ block: true, reason }` to refuse; a throw is an extension
+	 * error and fails the call without refusing it. omp commits `next` only on an accept within
+	 * `min(10s, the extension handler timeout)` of an unchanged list. Writes here are tolerated:
+	 * omp resyncs through `replace` after every outcome. Full contract: `docs/extensions.md`.
+	 */
+	apply?(
+		change: TodoBackendChange,
+		ctx: ExtensionContext,
+	): TodoBackendApplyResult | void | Promise<TodoBackendApplyResult | void>;
 }
 
 // ============================================================================
@@ -1912,7 +1967,7 @@ export interface TodoBackendDefinition {
 export type ExtensionHandler<E, R = undefined> = (event: E, ctx: ExtensionContext) => Promise<R | void> | R | void;
 
 /** Service tiers accepted by each provider family. */
-export type ExtensionServiceTier<Family extends ServiceTierFamily> = Family extends "anthropic"
+export type ExtensionServiceTier<Family extends ServiceTierFamily> = Family extends "anthropic" | "devin"
 	? "priority"
 	: Family extends "google"
 		? "flex" | "priority"
@@ -1921,7 +1976,7 @@ export type ExtensionServiceTier<Family extends ServiceTierFamily> = Family exte
 /**
  * What holds a keyboard chord, as reported by {@link ExtensionAPI.getShortcutConflict}.
  *
- * - `reserved`: zetacode keeps the chord; a shortcut on it is never bound.
+ * - `reserved`: omp keeps the chord; a shortcut on it is never bound.
  * - `keybinding`: these keymap actions are bound to it in the main editor: `app.*` actions, which
  *   usually take the key first where they apply, and `tui.editor.*` / `tui.input.*` editing keys,
  *   which a shortcut on the chord would take over.
@@ -2033,6 +2088,7 @@ export interface ExtensionAPI {
 	on(event: "plan_review_requested", handler: ExtensionHandler<PlanReviewRequestedEvent>): void;
 	on(event: "plan_review_resolved", handler: ExtensionHandler<PlanReviewResolvedEvent>): void;
 	on(event: "mode_changed", handler: ExtensionHandler<ModeChangedEvent>): void;
+	on(event: "agent_view_changed", handler: ExtensionHandler<AgentViewChangedEvent>): void;
 	on(event: "tool_call", handler: ExtensionHandler<ToolCallEvent, ToolCallEventResult>): void;
 	on(event: "tool_result", handler: ExtensionHandler<ToolResultEvent, ToolResultEventResult>): void;
 	on(event: "user_bash", handler: ExtensionHandler<UserBashEvent, UserBashEventResult>): void;
@@ -2180,11 +2236,12 @@ export interface ExtensionAPI {
 	 * Presenters are asked in extension load order, the first answer other than `undefined` wins;
 	 * a suspended extension's presenter is skipped. One that throws or answers anything but a
 	 * {@link TranscriptPresentation} (a Promise included) is reported once and draws the block in
-	 * full. Never mutate the block's `args` or `result`: they are omp's live objects. zetacode may ask
+	 * full. Never mutate the block's `args` or `result`: they are omp's live objects. omp may ask
 	 * again at any time (a transcript rebuild, a data change) and keeps no earlier answer: answer
 	 * from the block and the extension's own state only, keyed by block id rather than by run. A
-	 * block the user expanded is always drawn in full, and `display.hideToolActivity` still hides
-	 * tool activity. A focused subagent, a collab guest and the transcript overlays draw stock
+	 * block the user expanded is always drawn in full, and `display.toolActivity: hidden` still hides
+	 * tool activity; a tool call no presenter answers for draws as `display.toolActivity` says (one
+	 * activity row under `concise`). A focused subagent, a collab guest and the transcript overlays draw stock
 	 * cards. Display only: the session, exports and model context are unchanged. Returns a
 	 * disposer that removes the presenter. Presenters run synchronously while the transcript draws,
 	 * so keep them cheap. Interactive mode only, and only while the
@@ -2274,7 +2331,11 @@ export interface ExtensionAPI {
 	/** Set the current model. Returns false if no API key available. */
 	setModel(model: Model): Promise<boolean>;
 
-	/** Get current thinking level. */
+	/**
+	 * Get current thinking level.
+	 * Returns `undefined` when the active model has no concrete effort to report
+	 * (e.g. a model limited to off/auto with `auto` selected), or before a session model is initialized.
+	 */
 	getThinkingLevel(): ThinkingLevel | undefined;
 
 	/** Set thinking level for the current session. */
@@ -2314,7 +2375,7 @@ export interface ExtensionAPI {
 	 * // Own an existing provider's wire requests and flip a KDL rule for its models
 	 * pi.registerProvider("google-generative-ai", {
 	 *   stream: myGeminiStream,
-	 *   rules: { "prompt-perturbation": true },
+	 *   rules: { "requires-native-tools": true },
 	 * });
 	 *
 	 * @example
@@ -2617,8 +2678,6 @@ export interface Extension {
 	path: string;
 	resolvedPath: string;
 	label?: string;
-	/** Catalogues from the owning plugin, bound to this extension's `ctx.t()`; absent for loose extensions. */
-	localeCatalog?: PluginLocaleCatalog;
 	handlers: Map<string, HandlerFn[]>;
 	tools: Map<string, RegisteredTool<any, any>>;
 	toolRegistrationListeners?: Set<ToolRegistrationListener>;

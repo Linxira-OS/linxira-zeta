@@ -1,7 +1,6 @@
 import type { ImageContent } from "@linxiraos/pi-ai";
 import type { AgentSession } from "../../../session/agent-session.js";
 import { cfgBtwInject } from "../../../modes/settings.js";
-import { StudioOpError } from "../errors.js";
 import type { BtwHistoryTurn, BtwTopicSummary } from "../protocol/contracts/runtime-upgrade.js";
 import { StudioBtwService, StudioBtwError, type StudioBtwSnapshot } from "./btw-service.js";
 

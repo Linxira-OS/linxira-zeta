@@ -2,30 +2,31 @@ import { afterEach, beforeEach, describe, expect, it, spyOn, vi } from "bun:test
 import * as fs from "node:fs/promises";
 import * as os from "node:os";
 import * as path from "node:path";
-import type { AgentState } from "@linxiraos/pi-agent-core";
-import type { Model } from "@linxiraos/pi-ai";
-import { buildModel } from "@linxiraos/pi-catalog/build";
-import { closeModelCache } from "@linxiraos/pi-catalog/model-cache";
-import { parseArgs } from "@linxiraos/zeta/cli/args";
-import type { ScopedModel } from "@linxiraos/zeta/config/model-resolver";
-import { ModelRegistry } from "@linxiraos/zeta/config/model-registry";
-import { resetSettingsForTest, Settings } from "@linxiraos/zeta/config/settings";
-import * as pluginHelpers from "@linxiraos/zeta/discovery/helpers";
-import { clearOmpExtensionCliRoots } from "@linxiraos/zeta/discovery/omp-extension-roots";
-import { buildModelScopeNotification, runRootCommand } from "@linxiraos/zeta/main";
-import { InteractiveMode } from "@linxiraos/zeta/modes/interactive-mode";
-import { beginStartupComposer, stopPendingStartupComposer } from "@linxiraos/zeta/modes/startup-composer";
+import type { AgentState } from "@oh-my-pi/pi-agent-core";
+import type { Model } from "@oh-my-pi/pi-ai";
+import { buildModel } from "@oh-my-pi/pi-catalog/build";
+import { closeModelCache } from "@oh-my-pi/pi-catalog/model-cache";
+import { parseArgs } from "@oh-my-pi/pi-coding-agent/cli/args";
+import type { ScopedModel } from "@oh-my-pi/pi-coding-agent/config/model-resolver";
+import { ModelRegistry } from "@oh-my-pi/pi-coding-agent/config/model-registry";
+import { resetSettingsForTest, Settings } from "@oh-my-pi/pi-coding-agent/config/settings";
+import * as pluginHelpers from "@oh-my-pi/pi-coding-agent/discovery/helpers";
+import { clearOmpExtensionCliRoots } from "@oh-my-pi/pi-coding-agent/discovery/omp-extension-roots";
+import { buildModelScopeNotification, runRootCommand } from "@oh-my-pi/pi-coding-agent/main";
+import { InteractiveMode } from "@oh-my-pi/pi-coding-agent/modes/interactive-mode";
+import { beginStartupComposer } from "@oh-my-pi/pi-coding-agent/modes/startup-composer";
+import { stopPendingStartupComposer } from "@oh-my-pi/pi-coding-agent/modes/startup-frame";
 import {
 	cfgMarketplaceAutoUpdate,
 	cfgStartupChangelogMode,
 	cfgStartupCheckUpdate,
 	cfgStartupSetupWizard,
 	cfgStartupShowSplash,
-} from "@linxiraos/zeta/modes/settings";
-import { AgentStorage } from "@linxiraos/zeta/session/agent-storage";
-import { AuthStorage } from "@linxiraos/zeta/session/auth-storage";
-import { HistoryStorage } from "@linxiraos/zeta/session/history-storage";
-import { closeSessionIndex } from "@linxiraos/zeta/session/session-index";
+} from "@oh-my-pi/pi-coding-agent/modes/settings";
+import { AgentStorage } from "@oh-my-pi/pi-coding-agent/session/agent-storage";
+import { AuthStorage } from "@oh-my-pi/pi-coding-agent/session/auth-storage";
+import { HistoryStorage } from "@oh-my-pi/pi-coding-agent/session/history-storage";
+import { closeSessionIndex } from "@oh-my-pi/pi-coding-agent/session/session-index";
 import {
 	__resetDirsFromEnvForTests,
 	getProjectDir,
@@ -33,8 +34,8 @@ import {
 	setAgentDir,
 	setInteractiveHost,
 	setProjectDir,
-} from "@linxiraos/pi-utils";
-import { memoryTerminal } from "@linxiraos/pi-tui/testing/memory-terminal";
+} from "@oh-my-pi/pi-utils";
+import { memoryTerminal } from "@oh-my-pi/pi-tui/testing/memory-terminal";
 import { createTestSession, type TestSessionContext } from "./utilities";
 import { initTheme } from "../src/ui/theme/service";
 
@@ -62,14 +63,14 @@ function setSessionModel(session: TestSessionContext["session"], model: Model | 
 }
 
 describe("buildModelScopeNotification", () => {
-	it("does not emit startup model scope chrome while startup.quiet is enabled", () => {
+	it("does not emit startup model scope chrome while suppressed", () => {
 		expect(buildModelScopeNotification([scopedModel("claude-sonnet-4-5")], true)).toBeNull();
 	});
 });
 
 const NO_MODEL_WARNING = "No default model selected. Use /login.";
 const FALLBACK_NOTICE = "Model claude-missing not found. Using anthropic/claude-3-5-haiku";
-const ENV_KEYS = ["ZETA_CODING_AGENT_DIR", "PI_PROFILE", "ZETA_PROFILE"] as const;
+const ENV_KEYS = ["PI_CODING_AGENT_DIR", "PI_PROFILE", "OMP_PROFILE"] as const;
 
 // The startup model fallback notice is computed before the first-run setup runs; the setup
 // may select a model before the startup notices are shown (issue #8053).
@@ -152,18 +153,19 @@ describe("startup model fallback notice after first-run setup", () => {
 			return showWarning.call(this, message, ...rest);
 		});
 		const renderInitialMessages = InteractiveMode.prototype.renderInitialMessages;
-		spyOn(InteractiveMode.prototype, "renderInitialMessages").mockImplementation(
-			async function (this: InteractiveMode, options) {
-				// Stubbed setup step: runs before the startup notices are shown.
-				if (setupModelId) {
-					const model = scopedModel(setupModelId).model;
-					// Sign-in stores a credential for the provider before the model it selects.
-					this.session.modelRegistry.authStorage.keys.setRuntime(model.provider, "setup-test-key");
-					await this.session.setModel(model, "default", { persist: false });
-				}
-				await renderInitialMessages.call(this, options);
-			},
-		);
+		spyOn(InteractiveMode.prototype, "renderInitialMessages").mockImplementation(async function (
+			this: InteractiveMode,
+			options,
+		) {
+			// Stubbed setup step: runs before the startup notices are shown.
+			if (setupModelId) {
+				const model = scopedModel(setupModelId).model;
+				// Sign-in stores a credential for the provider before the model it selects.
+				this.session.modelRegistry.authStorage.keys.setRuntime(model.provider, "setup-test-key");
+				await this.session.setModel(model, "default", { persist: false });
+			}
+			await renderInitialMessages.call(this, options);
+		});
 		spyOn(InteractiveMode.prototype, "getUserInput").mockImplementation(async function (this: InteractiveMode) {
 			mode = this;
 			throw interrupted;

@@ -2,11 +2,11 @@ import { afterEach, describe, expect, it } from "bun:test";
 import * as fs from "node:fs/promises";
 import * as os from "node:os";
 import * as path from "node:path";
-import { generateThemeVars } from "@linxiraos/zeta/export/html";
-import { sessionAccentHex } from "@linxiraos/zeta/ui/status/accent";
-import { getResolvedThemeColors, getThemeByName, isLightTheme } from "@linxiraos/zeta/ui/theme/service";
-import { builtinThemes } from "@linxiraos/pi-tui/theme/loader";
-import { getAgentDir, getCustomThemesDir, removeWithRetries, setAgentDir } from "@linxiraos/pi-utils";
+import { generateThemeVars } from "@oh-my-pi/pi-coding-agent/export/html";
+import { sessionAccentHex } from "@oh-my-pi/pi-coding-agent/ui/status/accent";
+import { getResolvedThemeColors, getThemeByName, isLightTheme } from "@oh-my-pi/pi-coding-agent/ui/theme/service";
+import { builtinThemes } from "@oh-my-pi/pi-tui/theme/loader";
+import { getAgentDir, getCustomThemesDir, removeWithRetries, setAgentDir } from "@oh-my-pi/pi-utils";
 
 describe("theme lightness", () => {
 	it("classifies built-in themes by their status-line surface", async () => {
@@ -61,6 +61,20 @@ describe("getResolvedThemeColors HTML export defaults", () => {
 		expect(colors.text).toBe("#e5e5e7");
 		expect(colors.userMessageText).toBe("#e5e5e7");
 	});
+
+	// Regression for #16374: these palettes define `text` but left the slots
+	// empty, so composer and message text fell back to the generic grey/black.
+	it.each([
+		["dark-catppuccin", "#cdd6f4"],
+		["light-catppuccin", "#4c4f69"],
+		["dark-rose-pine", "#e0def4"],
+		["dark-github", "#c9d1d9"],
+		["dark-celestial", "#d5d8da"],
+	])("uses the %s palette text color", async (name, hex) => {
+		const colors = await getResolvedThemeColors(name);
+		expect(colors.text.toLowerCase()).toBe(hex);
+		expect(colors.userMessageText.toLowerCase()).toBe(hex);
+	});
 	let tempAgentDir: string | undefined;
 	let originalAgentDir = "";
 	let originalAgentDirEnv: string | undefined;
@@ -69,9 +83,9 @@ describe("getResolvedThemeColors HTML export defaults", () => {
 		if (tempAgentDir === undefined) return;
 		setAgentDir(originalAgentDir);
 		if (originalAgentDirEnv === undefined) {
-			delete process.env.ZETA_CODING_AGENT_DIR;
+			delete process.env.PI_CODING_AGENT_DIR;
 		} else {
-			process.env.ZETA_CODING_AGENT_DIR = originalAgentDirEnv;
+			process.env.PI_CODING_AGENT_DIR = originalAgentDirEnv;
 		}
 		await removeWithRetries(tempAgentDir);
 		tempAgentDir = undefined;
@@ -79,15 +93,20 @@ describe("getResolvedThemeColors HTML export defaults", () => {
 
 	it("uses light text when a light-status custom theme derives dark export surfaces from userMessageBg", async () => {
 		originalAgentDir = getAgentDir();
-		originalAgentDirEnv = process.env.ZETA_CODING_AGENT_DIR;
+		originalAgentDirEnv = process.env.PI_CODING_AGENT_DIR;
 		tempAgentDir = await fs.mkdtemp(path.join(os.tmpdir(), "omp-theme-export-"));
 		setAgentDir(tempAgentDir);
 
 		const { export: _ignoredExport, ...themeWithoutExport } = builtinThemes().porcelain;
 		const customThemeName = "light-status-dark-export-derived";
+		// A light theme whose user-message background is dark enough to derive dark export surfaces.
 		await Bun.write(
 			path.join(getCustomThemesDir(), `${customThemeName}.json`),
-			JSON.stringify({ ...themeWithoutExport, name: customThemeName }),
+			JSON.stringify({
+				...themeWithoutExport,
+				name: customThemeName,
+				colors: { ...themeWithoutExport.colors, userMessageBg: "#5070a0" },
+			}),
 		);
 
 		const vars = await generateThemeVars(customThemeName);

@@ -7,11 +7,11 @@ import {
 	synthesizeCursorExecToolCall,
 	type ToolCallState,
 	type UsageState,
-} from "@linxiraos/pi-ai/providers/cursor";
-import type { AssistantMessage, AssistantMessageEvent } from "@linxiraos/pi-ai/types";
-import { getStreamingPartialJson, kCursorExecResolved } from "@linxiraos/pi-ai/utils/block-symbols";
-import { AssistantMessageEventStream } from "@linxiraos/pi-ai/utils/event-stream";
-import { validateToolArguments } from "@linxiraos/pi-ai/utils/validation";
+} from "@oh-my-pi/pi-ai/providers/cursor";
+import type { AssistantMessage, AssistantMessageEvent } from "@oh-my-pi/pi-ai/types";
+import { getStreamingPartialJson, kCursorExecResolved } from "@oh-my-pi/pi-ai/utils/block-symbols";
+import { AssistantMessageEventStream } from "@oh-my-pi/pi-ai/utils/event-stream";
+import { validateToolArguments } from "@oh-my-pi/pi-ai/utils/validation";
 
 interface Harness {
 	output: AssistantMessage;

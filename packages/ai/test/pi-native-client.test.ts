@@ -1,8 +1,8 @@
 import { afterEach, describe, expect, it, type Mock, mock, spyOn } from "bun:test";
-import * as AIError from "@linxiraos/pi-ai/error";
-import { streamPiNative } from "@linxiraos/pi-ai/providers/pi-native-client";
-import { encodeStream } from "@linxiraos/pi-ai/providers/pi-native-server";
-import { streamSimple } from "@linxiraos/pi-ai/stream";
+import * as AIError from "@oh-my-pi/pi-ai/error";
+import { streamPiNative } from "@oh-my-pi/pi-ai/providers/pi-native-client";
+import { encodeStream } from "@oh-my-pi/pi-ai/providers/pi-native-server";
+import { streamSimple } from "@oh-my-pi/pi-ai/stream";
 import type {
 	AssistantMessage,
 	AssistantMessageEvent,
@@ -12,8 +12,8 @@ import type {
 	Model,
 	ModelSpec,
 	ProviderResponseMetadata,
-} from "@linxiraos/pi-ai/types";
-import { buildModel } from "@linxiraos/pi-catalog/build";
+} from "@oh-my-pi/pi-ai/types";
+import { buildModel } from "@oh-my-pi/pi-catalog/build";
 
 function sseBytes(events: AssistantMessageEvent[]): Uint8Array {
 	const encoder = new TextEncoder();
@@ -168,6 +168,23 @@ afterEach(() => {
 });
 
 describe("streamPiNative request shape", () => {
+	it.each([
+		["Bearer from-headers", "Bearer from-headers"],
+		["", "Bearer gw-bearer"],
+	])("sends one credential for lowercase authorization %j and an API key", async (authorization, expected) => {
+		const captured: { headers?: Headers } = {};
+		const fetchImpl: FetchImpl = (async (_input, init) => {
+			captured.headers = new Headers(init?.headers);
+			return fakeResponse([{ type: "done", reason: "stop", message: baseAssistant() }]);
+		}) as FetchImpl;
+
+		await streamPiNative(fakeModel({ headers: { authorization } }), baseContext, {
+			apiKey: "gw-bearer",
+			fetch: fetchImpl,
+		}).result();
+
+		expect(captured.headers?.get("authorization")).toBe(expected);
+	});
 	it("POSTs `{modelId, context, options, stream:true}` to `<baseUrl>/v1/pi/stream`", async () => {
 		const final = baseAssistant();
 		const captured: { url?: string; init?: RequestInit } = {};
@@ -276,10 +293,11 @@ describe("streamPiNative request shape", () => {
 		expect(body.options.headers).toEqual({ "user-agent": "from-caller" });
 	});
 
-	it("strips non-wire fields (signal, apiKey, fetch, callbacks) from `options`", async () => {
+	it("sends only gateway-accepted fields in `options`", async () => {
 		// `apiKey` must ride in the Authorization header, never the body — sending
-		// it twice would let a logged request leak the gateway bearer. The other
-		// fields are non-serializable function/runtime handles.
+		// it twice would let a logged request leak the gateway bearer. Callbacks are
+		// runtime handles; server-tier data (`providerOptions`, `cwd`) the gateway
+		// drops anyway, so shipping it only inflates every request.
 		const captured: { init?: RequestInit } = {};
 		let responseMetadata: ProviderResponseMetadata | undefined;
 		const fetchImpl: FetchImpl = (async (_input, init) => {
@@ -306,6 +324,8 @@ describe("streamPiNative request shape", () => {
 			},
 			onSseEvent: () => undefined,
 			providerSessionState: new Map(),
+			providerOptions: { region: "eu" },
+			cwd: "/repo",
 			maxTokens: 1024,
 		});
 		await stream.result();
@@ -318,6 +338,8 @@ describe("streamPiNative request shape", () => {
 		expect("onResponse" in body.options).toBe(false);
 		expect("onSseEvent" in body.options).toBe(false);
 		expect("providerSessionState" in body.options).toBe(false);
+		expect("providerOptions" in body.options).toBe(false);
+		expect("cwd" in body.options).toBe(false);
 		// And the legitimate options survive
 		expect(body.options.maxTokens).toBe(1024);
 		expect(responseMetadata).toMatchObject({

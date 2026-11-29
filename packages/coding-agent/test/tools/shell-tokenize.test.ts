@@ -1,5 +1,5 @@
 import { describe, expect, it } from "bun:test";
-import { extractLeadingCdTarget, lexShellCommand, readShellWord } from "@linxiraos/zeta/tools/shell-tokenize";
+import { extractLeadingCdTarget, lexShellCommand, readShellWord } from "@oh-my-pi/pi-coding-agent/tools/shell-tokenize";
 
 describe("lexShellCommand", () => {
 	it("splits words from separators, keeping verbatim spelling beside the quote-removed value", () => {
@@ -70,6 +70,46 @@ describe("extractLeadingCdTarget", () => {
 		expect(extractLeadingCdTarget("cd $HOME && ls")).toBeNull();
 		expect(extractLeadingCdTarget('cd "$(git rev-parse --show-toplevel)" && make')).toBeNull();
 		expect(extractLeadingCdTarget("cd `pwd` && ls")).toBeNull();
+	});
+
+	it("leaves glob, brace, and special cd targets to the shell", () => {
+		expect(extractLeadingCdTarget("cd /tmp/demo/*/ && pwd")).toBeNull();
+		expect(extractLeadingCdTarget("cd /tmp/demo/? && pwd")).toBeNull();
+		expect(extractLeadingCdTarget("cd /tmp/demo/[ab] && pwd")).toBeNull();
+		expect(extractLeadingCdTarget("cd /tmp/demo/{a,b} && pwd")).toBeNull();
+		expect(extractLeadingCdTarget("cd - && pwd")).toBeNull();
+		expect(extractLeadingCdTarget("cd +1 && pwd")).toBeNull();
+		expect(extractLeadingCdTarget("cd -1 && pwd")).toBeNull();
+		expect(extractLeadingCdTarget("cd ~other/project && pwd")).toBeNull();
+	});
+
+	it("keeps quoted and escaped expansion characters literal", () => {
+		expect(extractLeadingCdTarget("cd '/tmp/*?[abc]{x,y}' && ls")).toEqual({
+			path: "/tmp/*?[abc]{x,y}",
+			rest: "ls",
+			separator: "&&",
+		});
+		expect(extractLeadingCdTarget('cd "/tmp/*?[abc]{x,y}" && ls')).toEqual({
+			path: "/tmp/*?[abc]{x,y}",
+			rest: "ls",
+			separator: "&&",
+		});
+		expect(extractLeadingCdTarget(String.raw`cd /tmp/\*\?\[abc\]\{x,y\} && ls`)).toEqual({
+			path: "/tmp/*?[abc]{x,y}",
+			rest: "ls",
+			separator: "&&",
+		});
+		expect(extractLeadingCdTarget("cd '$HOME' && ls")).toEqual({ path: "$HOME", rest: "ls", separator: "&&" });
+		expect(extractLeadingCdTarget(String.raw`cd \$HOME && ls`)).toEqual({
+			path: "$HOME",
+			rest: "ls",
+			separator: "&&",
+		});
+		expect(extractLeadingCdTarget('cd "\\$HOME" && ls')).toEqual({
+			path: "$HOME",
+			rest: "ls",
+			separator: "&&",
+		});
 	});
 
 	it("requires a top-level && or ; separator", () => {

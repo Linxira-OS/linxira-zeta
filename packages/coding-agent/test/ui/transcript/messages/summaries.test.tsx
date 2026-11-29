@@ -1,11 +1,11 @@
-/** @jsxImportSource @linxiraos/pi-tui */
+/** @jsxImportSource @oh-my-pi/pi-tui */
 import { afterEach, expect, test } from "bun:test";
-import { signal } from "@linxiraos/pi-tui";
-import { paintNode, staticEnvironment } from "@linxiraos/pi-tui/term/paint";
-import { stripEscapes } from "@linxiraos/pi-tui/text/ansi";
-import { loadThemeSync } from "@linxiraos/pi-tui/theme/loader";
+import { signal } from "@oh-my-pi/pi-tui";
+import { paintNode, staticEnvironment } from "@oh-my-pi/pi-tui/term/paint";
+import { stripEscapes } from "@oh-my-pi/pi-tui/text/ansi";
+import { loadThemeSync } from "@oh-my-pi/pi-tui/theme/loader";
 import { getKeybindings, KeybindingsManager, setKeybindings } from "../../../../src/config/keybindings/keybindings";
-import { setKeyHintPlatform } from "../../../../src/ui/keys/format";
+import { setKeyHintPlatform } from "@oh-my-pi/pi-tui/theme/keys";
 import {
 	BranchSummaryBlock,
 	type CompactionSummary,

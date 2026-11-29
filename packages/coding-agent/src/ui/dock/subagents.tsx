@@ -21,9 +21,8 @@ import { type JSXNode, signal } from "@linxiraos/pi-tui";
 import { replaceTabs } from "@linxiraos/pi-tui/text/width";
 import { sanitizeText } from "@linxiraos/pi-utils";
 import { toolIntentLabel } from "@linxiraos/pi-wire";
-import { labelEchoesHandle } from "../../task/label";
 import type { ObservableSession } from "../../task/session-observer-registry";
-import { formatTaskId, isWaitingOnOwnWork } from "../../task/task-details";
+import { formatTaskId, isWaitingOnOwnWork, labelEchoesHandle } from "../../task/task-details";
 import { shortenEmbeddedPaths, shortenToolArgumentPaths } from "../../utils/render-utils";
 import "../styles/dock";
 

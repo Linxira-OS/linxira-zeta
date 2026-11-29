@@ -1,7 +1,7 @@
 import { afterAll, describe, expect, it } from "bun:test";
-import type { SessionSelectorEntry } from "@linxiraos/zeta/modes/view-model/overlays/session-selector";
+import type { SessionSelectorEntry } from "@oh-my-pi/pi-coding-agent/modes/view-model/overlays/session-selector";
 import { mountSessionSelector, sessionEntry } from "../../helpers/session-selector";
-import { currentTheme, setCurrentTheme } from "@linxiraos/pi-tui/theme/runtime";
+import { currentTheme, setCurrentTheme } from "@oh-my-pi/pi-tui/theme/runtime";
 
 const restoreTheme = currentTheme();
 afterAll(() => setCurrentTheme(restoreTheme));
@@ -68,6 +68,31 @@ describe("session selector complete listing", () => {
 			const rendered = picker.screen();
 			expect(rendered).not.toContain("Alpha");
 			expect(rendered).toContain("Beta");
+		} finally {
+			picker.term.dispose();
+		}
+	});
+
+	it("swaps the complete all-projects listing in, restoring each session's folder", async () => {
+		const complete = Promise.withResolvers<SessionSelectorEntry[]>();
+		const cwd = "/work/far-project";
+		const scanned = sessionEntry("far", "Far", "2024-01-03T00:00:00Z", { path: "/sessions/far.jsonl", cwd });
+		const picker = mountSessionSelector({
+			sessions: [],
+			// history.db rows carry no cwd until the full scan lands.
+			loadAllSessions: async () => ({ sessions: [{ ...scanned, cwd: "" }], complete: complete.promise }),
+		});
+		try {
+			picker.press("tab");
+			for (let i = 0; i < 5; i++) await Promise.resolve();
+			expect(picker.screen()).not.toContain(cwd);
+
+			complete.resolve([scanned]);
+			await complete.promise;
+
+			expect(picker.screen()).toContain(cwd);
+			picker.press(..."far-project");
+			expect(picker.enter()?.id).toBe("far");
 		} finally {
 			picker.term.dispose();
 		}

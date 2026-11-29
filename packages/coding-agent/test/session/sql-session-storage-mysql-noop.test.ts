@@ -21,8 +21,8 @@ import {
 	SqlSessionStorage,
 	type SqlSessionStorageClient,
 	type SqlSessionStorageResult,
-} from "@linxiraos/zeta/session/sql-session-storage";
-import { SessionWriteConflictError } from "@linxiraos/zeta/session/session-storage";
+} from "@oh-my-pi/pi-coding-agent/session/sql-session-storage";
+import { SessionWriteConflictError } from "@oh-my-pi/pi-coding-agent/session/session-storage";
 
 interface FakeRow {
 	content: string;

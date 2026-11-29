@@ -1,7 +1,7 @@
 import { previewModelAdaptation } from "./preview/modelAdaptationPreview";
 import { dragList } from "./test/drag-list";
 import { selectOption } from "./test/selectOption";
-import { act, cleanup, fireEvent, render, screen, waitFor, within, type RenderResult } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, waitFor, within, type RenderResult } from "@testing-library/react";
 import { I18nProvider } from "./i18n";
 import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import type {

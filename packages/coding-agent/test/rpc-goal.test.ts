@@ -2,19 +2,18 @@ import { afterEach, describe, expect, test } from "bun:test";
 import * as fs from "node:fs/promises";
 import * as os from "node:os";
 import * as path from "node:path";
-import { Settings } from "@linxiraos/zeta/config/settings";
-import { RpcClient } from "@linxiraos/zeta/modes/rpc/rpc-client";
+import { Settings } from "@oh-my-pi/pi-coding-agent/config/settings";
+import { RpcClient } from "@oh-my-pi/pi-coding-agent/modes/rpc/rpc-client";
+import { RpcGoalController, type RpcGoalSession } from "@oh-my-pi/pi-coding-agent/modes/rpc/rpc-goal";
 import {
-	RPC_GOAL_CONTINUATION_MODE,
-	RpcGoalController,
-	type RpcGoalSession,
-} from "@linxiraos/zeta/goals/continuation-controller";
-import { RpcSessionSettleWatcher, watchedScheduledTurnProbe } from "@linxiraos/zeta/modes/rpc/rpc-session-settle";
-import type { RpcSessionState } from "@linxiraos/zeta/modes/rpc/rpc-types";
-import type { AgentSessionEvent } from "@linxiraos/zeta/session/agent-session";
-import { isSessionSettled, type SessionSettleState } from "@linxiraos/zeta/session/session-settle";
-import type { GoalModeState } from "@linxiraos/zeta/goals/state";
-import { removeWithRetries, withTimeout } from "@linxiraos/pi-utils";
+	RpcSessionSettleWatcher,
+	watchedScheduledTurnProbe,
+} from "@oh-my-pi/pi-coding-agent/modes/rpc/rpc-session-settle";
+import type { RpcSessionState } from "@oh-my-pi/pi-coding-agent/modes/rpc/rpc-types";
+import type { AgentSessionEvent } from "@oh-my-pi/pi-coding-agent/session/agent-session";
+import { isSessionSettled, type SessionSettleState } from "@oh-my-pi/pi-coding-agent/session/session-settle";
+import type { GoalModeState } from "@oh-my-pi/pi-coding-agent/goals/state";
+import { removeWithRetries, withTimeout } from "@oh-my-pi/pi-utils";
 
 function nextMacrotask(): Promise<void> {
 	const { promise, resolve } = Promise.withResolvers<void>();
@@ -52,12 +51,12 @@ describe("RPC goal command", () => {
 		persist?: boolean;
 		restrict?: boolean;
 	}): Promise<RpcClient> {
-		directory = await fs.mkdtemp(path.join(os.tmpdir(), "zeta-rpc-goal-"));
+		directory = await fs.mkdtemp(path.join(os.tmpdir(), "omp-rpc-goal-"));
 		client = new RpcClient({
 			command: [process.execPath, path.join(import.meta.dir, "fixtures", "goal-rpc-agent.ts")],
 			cwd: directory,
 			env: {
-				ZETA_CODING_AGENT_DIR: directory,
+				PI_CODING_AGENT_DIR: directory,
 				PI_NO_TITLE: "1",
 				GOAL_RPC_CONTINUATION: options.continuation ? "1" : "0",
 				GOAL_RPC_SCRIPT: options.script ?? "complete",
@@ -85,14 +84,6 @@ describe("RPC goal command", () => {
 		// Continuation is off: nothing ran, so no model turn happened.
 		expect(state.messageCount).toBe(0);
 		expect(state.isStreaming).toBe(false);
-	}, 30_000);
-
-	test("guided_goal starts the backend interview and exposes the goal tool", async () => {
-		const rpc = await start({ continuation: false, script: "idle" });
-		expect(await rpc.guidedGoal("ship it")).toBe(true);
-		const state = await rpc.getState();
-		expect(state.guidedGoalInterview).toBe(true);
-		expect(state.dumpTools?.map(tool => tool.name)).toContain("goal");
 	}, 30_000);
 
 	test("plan mode refuses create and resume", async () => {
@@ -160,6 +151,109 @@ describe("RPC goal command", () => {
 		expect(dropped.goal).toBeNull();
 		expect((await rpc.getState()).dumpTools?.map(tool => tool.name)).toEqual(toolsBefore);
 		expect((await rpc.goal("create", { objective: "again" })).goal?.status).toBe("active");
+	}, 30_000);
+
+	test("a tool enabled during goal mode stays available after pause, resume and drop", async () => {
+		// Drive the in-process RpcGoalController and read its live tool roster directly:
+		// the RPC client's get_state -> dumpTools path needs the native shellBuiltins export.
+		const makeGoal = (objective: string, status: "active" | "paused" = "active"): GoalModeState => ({
+			enabled: status === "active",
+			mode: "active",
+			goal: {
+				id: "g1",
+				objective,
+				status,
+				tokensUsed: 0,
+				timeUsedSeconds: 0,
+				createdAt: 0,
+				updatedAt: 0,
+			},
+		});
+
+		let goalState: GoalModeState | undefined;
+		let tools: string[] = ["read"];
+		const session = {
+			settings: Settings.isolated({ "goal.continuationModes": [] }),
+			sessionManager: {
+				getSessionId: () => "t1",
+				buildSessionContext: () => ({ mode: "none" }),
+				appendModeChange: () => {},
+				appendCustomEntry: () => {},
+			},
+			isDisposed: false,
+			isSessionTransitioning: false,
+			isStreaming: false,
+			hasAdmittedSubmission: false,
+			queuedMessageCount: 0,
+			getPlanModeState: () => undefined,
+			getGoalModeState: () => goalState,
+			setGoalModeState: (state: GoalModeState | undefined) => {
+				goalState = state;
+			},
+			getEnabledToolNames: () => [...tools],
+			setActiveToolsByName: async (names: string[]) => {
+				tools = [...names];
+			},
+			getTodoPhases: () => [],
+			promptCustomMessage: async () => true,
+			waitForIdle: async () => {},
+			goalRuntime: {
+				buildContinuationPrompt: () => "continue",
+				clearAccounting: () => {},
+				createGoal: async ({ objective }: { objective: string }) => {
+					goalState = makeGoal(objective);
+					return goalState;
+				},
+				resumeGoal: async () => {
+					if (goalState?.goal.status !== "paused") throw new Error("No paused goal.");
+					goalState = makeGoal(goalState.goal.objective);
+					return goalState;
+				},
+				pauseGoal: async () => {
+					if (!goalState) return undefined;
+					goalState = makeGoal(goalState.goal.objective, "paused");
+					return goalState;
+				},
+				dropGoal: async () => {
+					if (!goalState) return undefined;
+					const dropped = { ...goalState.goal, status: "dropped" as const };
+					const droppedState: GoalModeState = { ...goalState, enabled: false, goal: dropped };
+					// Mirror the runtime's goal_updated(dropped): observe() queues #exit,
+					// which handle("drop") then awaits before reporting state.
+					controller.observe({
+						type: "goal_updated",
+						goal: dropped,
+						state: droppedState,
+					} as unknown as AgentSessionEvent);
+					goalState = undefined;
+					return dropped;
+				},
+			},
+		};
+		const controller = new RpcGoalController(session as unknown as RpcGoalSession);
+		const toolNames = (): string[] => [...tools];
+
+		expect(toolNames()).not.toContain("goaltest_late_tool");
+		await controller.handle({ op: "create", objective: "keep the late tool" });
+		expect(toolNames()).toContain("goal");
+		expect(toolNames()).not.toContain("goaltest_late_tool");
+
+		// A deferred extension enables its tool only after goal entry.
+		await session.setActiveToolsByName([...session.getEnabledToolNames(), "goaltest_late_tool"]);
+		expect(toolNames()).toContain("goaltest_late_tool");
+		expect(toolNames()).toContain("goal");
+
+		await controller.handle({ op: "pause" });
+		expect(toolNames()).toContain("goaltest_late_tool");
+		expect(toolNames()).not.toContain("goal");
+
+		await controller.handle({ op: "resume" });
+		expect(toolNames()).toContain("goaltest_late_tool");
+		expect(toolNames()).toContain("goal");
+
+		await controller.handle({ op: "drop" });
+		expect(toolNames()).toContain("goaltest_late_tool");
+		expect(toolNames()).not.toContain("goal");
 	}, 30_000);
 
 	test("with rpc continuation opted in, create drives turns until the agent completes the goal", async () => {
@@ -532,10 +626,7 @@ describe("RpcGoalController continuation gate", () => {
 			waitForIdle: () => idle.promise,
 		};
 		let dropped = 0;
-		const controller = new RpcGoalController(session as unknown as RpcGoalSession, {
-			continuationMode: RPC_GOAL_CONTINUATION_MODE,
-			onContinuationDropped: () => dropped++,
-		});
+		const controller = new RpcGoalController(session as unknown as RpcGoalSession, () => dropped++);
 		return {
 			session,
 			controller,

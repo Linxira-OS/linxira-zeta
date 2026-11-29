@@ -1,5 +1,9 @@
 import { describe, expect, it } from "bun:test";
-import { diffAriaSnapshot, parseAriaRefSelector, postProcessAriaSnapshot } from "@linxiraos/zeta/tools/browser";
+import {
+	diffAriaSnapshot,
+	parseAriaRefSelector,
+	postProcessAriaSnapshot,
+} from "@oh-my-pi/pi-coding-agent/tools/browser";
 
 describe("parseAriaRefSelector", () => {
 	it("accepts the explicit aria-ref prefixes and returns the bare id", () => {
@@ -37,6 +41,9 @@ describe("parseAriaRefSelector", () => {
 		};
 		expect(() => parseAriaRefSelector(handle as never)).toThrow(/must be a string; got an element handle/);
 		expect(() => parseAriaRefSelector(handle as never)).toThrow(/tab\.id\(n\)\.click\(\)/);
+		expect(() => parseAriaRefSelector({ timeout: 8000 } as never)).toThrow(/got an options object/);
+		expect(() => parseAriaRefSelector(undefined as never)).toThrow(/got no selector \(null\/undefined passed\)/);
+		expect(() => parseAriaRefSelector(null as never)).toThrow(/got no selector \(null\/undefined passed\)/);
 		const promise = Promise.resolve(handle);
 		expect(() => parseAriaRefSelector(promise as never)).toThrow(/got a Promise \(missing await\?\)/);
 		promise.catch(() => {});

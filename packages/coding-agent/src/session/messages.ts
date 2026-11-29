@@ -4,7 +4,7 @@
  * Extends the base AgentMessage type with coding-agent specific message types,
  * and provides a transformer to convert them to LLM-compatible messages.
  */
-import { type AgentMessage, isProviderRefusalMessage } from "@linxiraos/pi-agent-core";
+import { type AgentMessage } from "@linxiraos/pi-agent-core";
 import { toProviderReplayMessage } from "@linxiraos/pi-agent-core/replay-policy";
 import {
 	isUserInterruptAbort,
@@ -12,6 +12,8 @@ import {
 	type BashExecutionMessage,
 	type PythonExecutionMessage,
 	type CustomMessage,
+	LIVE_DELEGATION_MESSAGE_TYPE,
+	LIVE_ENDED_MESSAGE_TYPE,
 	type HookMessage,
 	type FileMentionMessage,
 	isUserInvokedSkillPrompt,
@@ -25,15 +27,18 @@ export {
 	SKILL_PROMPT_MESSAGE_TYPE,
 	LSP_LATE_DIAGNOSTIC_MESSAGE_TYPE,
 	BACKGROUND_TAN_DISPATCH_MESSAGE_TYPE,
+	TAN_RESULT_MESSAGE_TYPE,
 	PREWALK_PLAN_MESSAGE_TYPE,
 	VIBE_MODE_CONTEXT_MESSAGE_TYPE,
 	PLAN_MODE_CONTEXT_MESSAGE_TYPE,
 	DEFAULT_CUSTOM_MESSAGE_TYPE,
 	LIVE_DELEGATION_MESSAGE_TYPE,
+	LIVE_ENDED_MESSAGE_TYPE,
 	type CustomMessageContent,
 	type CustomMessagePayload,
 	type NormalizedCustomMessagePayload,
 	type BackgroundTanDispatchDetails,
+	type TanResultDetails,
 	type SkillPromptDetails,
 	SILENT_ABORT_MARKER,
 	isSilentAbort,
@@ -63,6 +68,8 @@ import { copyPerCallContextMessage } from "@linxiraos/pi-ai/utils/block-symbols"
 import { isRecord, logger, prompt } from "@linxiraos/pi-utils";
 import { COLLAB_PROMPT_MESSAGE_TYPE } from "@linxiraos/pi-wire";
 import { readerIncludesThinking } from "@linxiraos/zeta-compact";
+import liveEndedTemplate from "../live/prompts/live-ended.md" with { type: "text" };
+import voiceRequestTemplate from "../live/prompts/voice-request.md" with { type: "text" };
 import userInterjectionTemplate from "../prompts/steering/user-interjection.md" with { type: "text" };
 import { cleanTinyMessage, formatTitleConversationContext, type TitleConversationTurn } from "../tiny/message-preproc";
 import { stripXdUrlPrefix } from "../tools/xd-url";
@@ -76,6 +83,7 @@ export {
 	createCustomMessage,
 } from "@linxiraos/pi-agent-core/compaction/messages";
 
+import { formatExitCodeNotice } from "../tools/details/bash";
 import { formatOutputNotice } from "../tools/output-meta-format";
 import { titleTextFromSkillPrompt } from "./transcript/skill-title-input";
 
@@ -812,6 +820,9 @@ function wrapSteeringUserMessage(message: SteeringUserMessage): UserMessage {
 			: {
 					role: "user",
 					content: message.content,
+					...(isRecord(message.details) && message.details.duringLiveCall === true
+						? { duringLiveCall: true as const }
+						: {}),
 					attribution: "user",
 					timestamp: message.timestamp,
 				};
@@ -1014,7 +1025,7 @@ export function bashExecutionToText(msg: BashExecutionMessage): string {
 	if (msg.cancelled) {
 		text += "\n\n(command cancelled)";
 	} else if (msg.exitCode !== null && msg.exitCode !== undefined && msg.exitCode !== 0) {
-		text += `\n\nCommand exited with code ${msg.exitCode}`;
+		text += `\n\n${formatExitCodeNotice(msg.exitCode)}`;
 	}
 	text += formatOutputNotice(msg.meta);
 	return text;
@@ -1145,6 +1156,8 @@ interface ConvertArrayMemo {
 	output: Message[];
 	tail: AgentMessage | undefined;
 	prefixOutputLen: number;
+	/** {@link VoiceScope} state before the tail, so growth resumes the scan at the old tail. */
+	prefixVoiceOpen: boolean;
 }
 
 let convertGeneration = 0;
@@ -1249,6 +1262,14 @@ function convertOne(m: AgentMessage, interruptedNext: boolean): Message[] {
 					},
 				];
 			}
+			// A spoken request: the model sees how its answer will reach the user; transcripts keep the request alone.
+			if (m.customType === LIVE_DELEGATION_MESSAGE_TYPE && typeof m.content === "string") {
+				const converted = convertMessageToLlm({
+					...m,
+					content: prompt.render(voiceRequestTemplate, { request: m.content }),
+				});
+				return converted ? [converted] : [];
+			}
 			const split = convertImageBearingCustomMessage(m);
 			if (split) return split;
 			const converted = convertMessageToLlm(m);
@@ -1300,6 +1321,54 @@ function convertOne(m: AgentMessage, interruptedNext: boolean): Message[] {
 
 const NO_LLM_MESSAGES: readonly Message[] = [];
 
+/** Spoken-request state carried through one history conversion by {@link convertMessageAt}. */
+interface VoiceScope {
+	/** A converted spoken request (`live-delegation`) no live-ended notice has closed yet. */
+	open: boolean;
+}
+
+/** A prompt the user wrote: typed, a `/skill:` invocation, or a collab peer's prompt; never agent-sent or synthetic. */
+function isUserWrittenPrompt(m: AgentMessage): boolean {
+	if (m.role === "user") return m.attribution !== "agent" && m.synthetic !== true;
+	return m.role === "custom" && !m.excludeFromContext && isUserTurnInitiator(m);
+}
+
+/** Stamp new written input at admission, not during conversion: replay cannot consult a live controller. */
+export function markDuringLiveCall(m: AgentMessage): void {
+	if (!isUserWrittenPrompt(m)) return;
+	if (m.role === "user") m.duringLiveCall = true;
+	else if (m.role === "custom") m.details = { ...(isRecord(m.details) ? m.details : {}), duringLiveCall: true };
+}
+
+/** Change to the spoken-answer scope; `undefined` leaves the preceding scope intact. */
+export function liveVoiceScopeChange(m: AgentMessage): boolean | undefined {
+	if (m.role === "compactionSummary") return m.liveVoiceOpen;
+	if (m.role === "custom" && !m.excludeFromContext) {
+		if (m.customType === LIVE_DELEGATION_MESSAGE_TYPE) return true;
+		if (m.customType === LIVE_ENDED_MESSAGE_TYPE) return false;
+	}
+	if (!isUserWrittenPrompt(m)) return undefined;
+	const inCall =
+		m.role === "user"
+			? m.duringLiveCall
+			: m.role === "custom" && isRecord(m.details) && m.details.duringLiveCall === true;
+	return inCall ? undefined : false;
+}
+
+/** The notice that the live voice call is over, placed right before the user's prompt `next`. */
+function liveEndedNotice(next: AgentMessage): Message | undefined {
+	const notice = convertMessageToLlm({
+		role: "custom",
+		customType: LIVE_ENDED_MESSAGE_TYPE,
+		content: prompt.render(liveEndedTemplate),
+		display: false,
+		attribution: "agent",
+		timestamp: next.timestamp,
+	});
+	if (notice) copyPerCallContextMessage(notice, next);
+	return notice;
+}
+
 /**
  * Converts `messages[index]` with its neighbor-sensitive state.
  * {@link convertToLlm} and {@link convertMessagesForContextView} both go
@@ -1311,6 +1380,7 @@ function convertMessageAt(
 	messages: AgentMessage[],
 	index: number,
 	includeInterruptedThinking: boolean,
+	voice: VoiceScope,
 	convert: (m: AgentMessage, interruptedNext: boolean) => Message[],
 ): readonly Message[] {
 	const m = messages[index];
@@ -1322,6 +1392,18 @@ function convertMessageAt(
 	}
 	if (!includeInterruptedThinking && m.role === "custom" && m.customType === INTERRUPTED_THINKING_MESSAGE_TYPE) {
 		return NO_LLM_MESSAGES;
+	}
+	const change = liveVoiceScopeChange(m);
+	if (change !== undefined) {
+		const wasOpen = voice.open;
+		voice.open = change;
+		if (m.role === "custom" && m.customType === LIVE_ENDED_MESSAGE_TYPE) {
+			// A saved notice with no open scope would repeat one already sent.
+			if (!wasOpen) return NO_LLM_MESSAGES;
+		} else if (wasOpen && !change) {
+			const notice = liveEndedNotice(m);
+			if (notice) return [notice, ...convert(m, false)];
+		}
 	}
 	return convert(m, false);
 }
@@ -1351,8 +1433,15 @@ export function convertMessagesForContextView(messages: AgentMessage[], model?: 
 	const modelMessages = wrapSteeringForModel(messages);
 	const includeInterruptedThinking = model !== undefined && readerIncludesThinking(model);
 	const result: ContextViewMessage[] = [];
+	const voice: VoiceScope = { open: false };
 	for (let sourceIndex = 0; sourceIndex < modelMessages.length; sourceIndex++) {
-		for (const message of convertMessageAt(modelMessages, sourceIndex, includeInterruptedThinking, convertOne)) {
+		for (const message of convertMessageAt(
+			modelMessages,
+			sourceIndex,
+			includeInterruptedThinking,
+			voice,
+			convertOne,
+		)) {
 			const replay = toProviderReplayMessage(message);
 			if (replay) result.push({ message: replay, sourceIndex, convertedIndex: result.length });
 		}
@@ -1422,6 +1511,7 @@ export function convertToLlm(messages: AgentMessage[], model?: Model): Message[]
 	// array while swapping earlier identities, forcing a full rebuild.
 	let out: Message[];
 	let start: number;
+	const voice: VoiceScope = { open: false };
 	if (
 		reusable &&
 		len > memo.length &&
@@ -1431,6 +1521,7 @@ export function convertToLlm(messages: AgentMessage[], model?: Model): Message[]
 	) {
 		out = memo.output.slice(0, memo.prefixOutputLen);
 		start = memo.length - 1;
+		voice.open = memo.prefixVoiceOpen;
 	} else {
 		out = [];
 		start = 0;
@@ -1439,9 +1530,13 @@ export function convertToLlm(messages: AgentMessage[], model?: Model): Message[]
 	// Output length contributed by messages[0 .. len-1), captured when the loop
 	// reaches the final index so the next growth can reuse this prefix.
 	let prefixOutputLen = 0;
+	let prefixVoiceOpen = false;
 	for (let i = start; i < len; i++) {
-		if (i === len - 1) prefixOutputLen = out.length;
-		const fragment = convertMessageAt(messages, i, includeInterruptedThinking, convertOneCached);
+		if (i === len - 1) {
+			prefixOutputLen = out.length;
+			prefixVoiceOpen = voice.open;
+		}
+		const fragment = convertMessageAt(messages, i, includeInterruptedThinking, voice, convertOneCached);
 		for (const msg of fragment) out.push(msg);
 	}
 	if (len === 0) prefixOutputLen = 0;
@@ -1455,6 +1550,7 @@ export function convertToLlm(messages: AgentMessage[], model?: Model): Message[]
 		output: out,
 		tail,
 		prefixOutputLen,
+		prefixVoiceOpen,
 	});
 	return out;
 }

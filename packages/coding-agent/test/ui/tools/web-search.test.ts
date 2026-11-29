@@ -1,8 +1,8 @@
 import { expect, test } from "bun:test";
-import { createRoot } from "@linxiraos/pi-tui";
-import { paintNode, staticEnvironment } from "@linxiraos/pi-tui/term/paint";
-import { describeTree } from "@linxiraos/pi-tui/testing/corpus";
-import { currentTheme } from "@linxiraos/pi-tui/theme/runtime";
+import { createRoot } from "@oh-my-pi/pi-tui";
+import { paintNode, staticEnvironment } from "@oh-my-pi/pi-tui/term/paint";
+import { describeTree } from "@oh-my-pi/pi-tui/testing/corpus";
+import { currentTheme } from "@oh-my-pi/pi-tui/theme/runtime";
 import "../../../src/ui/styles/tools/web-search";
 import { type WebSearchResponse, webSearchPresenter } from "../../../src/ui/tools/web-search";
 import { bodyNodes, toolNode, toolScreenSuite } from "./presenter-corpus";
@@ -42,11 +42,11 @@ test("a source card sends a muted excerpt to the native host only without a synt
 				c: [
 					{
 						k: "col",
-						p: { role: "zeta.tool.sources" },
+						p: { role: "omp.tool.sources" },
 						c: [
 							{
 								k: "row",
-								p: { role: "zeta.tool.source", href: URL },
+								p: { role: "omp.tool.source", href: URL },
 								c: [
 									{ k: "badge" },
 									{ k: "text", p: { spans: [{ t: URL, s: "link", href: URL }] } },
@@ -54,7 +54,7 @@ test("a source card sends a muted excerpt to the native host only without a synt
 									{
 										k: "text",
 										p: {
-											role: "zeta.tool.excerpt",
+											role: "omp.tool.excerpt",
 											wrap: "word",
 											lines: 3,
 											spans: [{ t: EXCERPT.join("\n"), s: "muted" }],

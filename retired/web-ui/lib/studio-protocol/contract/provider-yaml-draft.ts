@@ -86,7 +86,7 @@ function isPlainRecord(value: unknown): value is Record<string, unknown> {
 
 /** Shallow copy so callers can hand in a parsed document node without mutation. */
 function copyNode(value: Record<string, unknown> | undefined): YamlNode {
-  return { ...(value ?? {}) };
+  return { ...value };
 }
 
 function nestedNode(value: unknown): Record<string, unknown> | undefined {

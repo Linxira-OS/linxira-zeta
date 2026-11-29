@@ -2,6 +2,12 @@ import { afterEach, beforeEach, describe, expect, test, vi } from "bun:test";
 import * as fs from "node:fs/promises";
 import * as os from "node:os";
 import * as path from "node:path";
+import type { SourceMeta } from "@oh-my-pi/pi-coding-agent/capability/types";
+import type { MCPServerConfig } from "@oh-my-pi/pi-coding-agent/mcp/types";
+import { collectMcpServerNames } from "@oh-my-pi/pi-coding-agent/modes/controllers/mcp-command-controller";
+import type { InteractiveModeContext } from "@oh-my-pi/pi-coding-agent/modes/types";
+import { buildTuiBuiltinSlashCommands } from "@oh-my-pi/pi-coding-agent/slash-commands/builtin-registry";
+import type { TuiSlashCommandRuntime } from "@oh-my-pi/pi-coding-agent/slash-commands/types";
 import {
 	getConfigRootDir,
 	getMCPConfigPath,
@@ -9,29 +15,22 @@ import {
 	removeWithRetries,
 	setAgentDir,
 	setProjectDir,
-} from "@linxiraos/pi-utils";
-import type { SourceMeta } from "@linxiraos/zeta/capability/types";
-import type { MCPServerConfig } from "@linxiraos/zeta/mcp/types";
-import { collectMcpServerNames } from "@linxiraos/zeta/modes/controllers/mcp-command-controller";
-import { Settings } from "@linxiraos/zeta/config/settings";
-import type { InteractiveModeContext } from "@linxiraos/zeta/modes/types";
-import { buildTuiBuiltinSlashCommands } from "@linxiraos/zeta/slash-commands/builtin-registry";
-import type { TuiSlashCommandRuntime } from "@linxiraos/zeta/slash-commands/types";
+} from "@oh-my-pi/pi-utils";
 
 const originalProjectDir = getProjectDir();
-const originalAgentDir = process.env.ZETA_CODING_AGENT_DIR;
+const originalAgentDir = process.env.PI_CODING_AGENT_DIR;
 const fallbackAgentDir = path.join(getConfigRootDir(), "agent");
 
 function restoreAgentDir(): void {
 	if (originalAgentDir) {
 		setAgentDir(originalAgentDir);
-		process.env.ZETA_CODING_AGENT_DIR = originalAgentDir;
-		Bun.env.ZETA_CODING_AGENT_DIR = originalAgentDir;
+		process.env.PI_CODING_AGENT_DIR = originalAgentDir;
+		Bun.env.PI_CODING_AGENT_DIR = originalAgentDir;
 		return;
 	}
 	setAgentDir(fallbackAgentDir);
-	delete process.env.ZETA_CODING_AGENT_DIR;
-	delete Bun.env.ZETA_CODING_AGENT_DIR;
+	delete process.env.PI_CODING_AGENT_DIR;
+	delete Bun.env.PI_CODING_AGENT_DIR;
 }
 
 async function writeConfig(
@@ -43,15 +42,14 @@ async function writeConfig(
 }
 
 /** Fake ctx carrying only the mcpManager surface `collectMcpServerNames` reads. */
-function createFakeCtx(discoveredNames: string[]) {
+function createFakeCtx(discoveredNames: string[], droppedNames: string[] = []) {
 	const mcpManager = {
 		getAllServerNames: vi.fn((): string[] => discoveredNames),
+		getBuiltinDrops: vi.fn(() => new Map(droppedNames.map(name => [name, { reason: "replaced" }]))),
 		getSource: vi.fn((): SourceMeta | undefined => undefined),
 		getConnectionStatus: vi.fn(() => "connected" as const),
-		getBuiltinDrops: vi.fn(() => new Map()),
 	};
-	// Real settings: the palette applies per-command configuration gates.
-	const ctx = { mcpManager, settings: Settings.isolated({}) } as never as InteractiveModeContext;
+	const ctx = { mcpManager } as never as InteractiveModeContext;
 	return { ctx, mcpManager };
 }
 
@@ -60,8 +58,8 @@ describe("MCP server-name autocomplete", () => {
 	let agentDir = "";
 
 	beforeEach(async () => {
-		projectDir = await fs.mkdtemp(path.join(os.tmpdir(), "zeta-mcp-autocomplete-project-"));
-		agentDir = await fs.mkdtemp(path.join(os.tmpdir(), "zeta-mcp-autocomplete-agent-"));
+		projectDir = await fs.mkdtemp(path.join(os.tmpdir(), "omp-mcp-autocomplete-project-"));
+		agentDir = await fs.mkdtemp(path.join(os.tmpdir(), "omp-mcp-autocomplete-agent-"));
 		setProjectDir(projectDir);
 		setAgentDir(agentDir);
 	});
@@ -145,6 +143,19 @@ describe("MCP server-name autocomplete", () => {
 		expect(await mcp.getArgumentCompletions("reconnect ")).toBeNull();
 		expect(await mcp.getArgumentCompletions("reauth ")).toBeNull();
 		expect(await mcp.getArgumentCompletions("unauth ")).toBeNull();
+	});
+
+	test("/mcp offers a server a built-in transform dropped to enable, not to subcommands that need it running", async () => {
+		await writeConfig("user", projectDir, {});
+		await writeConfig("project", projectDir, {});
+		const { ctx } = createFakeCtx([], ["codex-repl"]);
+		const runtime: TuiSlashCommandRuntime = { ctx };
+		const mcp = buildTuiBuiltinSlashCommands(runtime).find(c => c.name === "mcp");
+		if (!mcp?.getArgumentCompletions) throw new Error("expected /mcp command with getArgumentCompletions");
+
+		expect((await mcp.getArgumentCompletions("enable "))?.map(item => item.label)).toEqual(["codex-repl"]);
+		expect(await mcp.getArgumentCompletions("test ")).toBeNull();
+		expect(await mcp.getArgumentCompletions("reconnect ")).toBeNull();
 	});
 
 	test("/mcp only offers disabled configured servers to subcommands that can accept them", async () => {

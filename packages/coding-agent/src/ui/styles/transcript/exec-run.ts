@@ -12,7 +12,7 @@
 import type { UiNode } from "@linxiraos/pi-tui";
 import { type Block, defineRolePainter, type PaintContext } from "@linxiraos/pi-tui/term/paint";
 import { imageRows } from "@linxiraos/pi-tui/term/painters/image";
-import { SPINNER_INTERVAL_MS } from "@linxiraos/pi-tui/term/painters/spinner";
+import { spinnerIndex } from "@linxiraos/pi-tui/term/painters/spinner";
 import { highlightCode } from "@linxiraos/pi-tui/text/highlight";
 import { truncate, visibleWidth, wrap } from "@linxiraos/pi-tui/text/width";
 import type { Theme } from "@linxiraos/pi-tui/theme/contract";
@@ -84,7 +84,7 @@ function paintExecRun(node: UiNode, cx: PaintContext): Block {
 	let label: string | undefined;
 	if (running) {
 		const frames = theme.symbols.spinnerFrames;
-		const frame = cx.reduceMotion ? frames[0]! : frames[Math.floor(cx.now() / SPINNER_INTERVAL_MS) % frames.length]!;
+		const frame = frames[spinnerIndex(cx, frames.length)]!;
 		const interrupt = keyLabel(theme, appInterruptKeys()[0] ?? "escape");
 		label = `${theme.fg(color, frame)} ${theme.fg("muted", `Running… (${interrupt} to cancel)`)}`;
 	} else if (props.status === "cancelled") label = theme.fg("warning", "cancelled");

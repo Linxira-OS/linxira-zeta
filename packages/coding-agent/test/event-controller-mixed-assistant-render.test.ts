@@ -1,18 +1,18 @@
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "bun:test";
-import { type } from "@linxiraos/zeta-schema";
-import type { AgentTool } from "@linxiraos/pi-agent-core";
-import type { AssistantMessage, ToolCall, ToolResultMessage, Usage } from "@linxiraos/pi-ai";
-import { resetSettingsForTest, Settings } from "@linxiraos/zeta/config/settings";
-import { EventController } from "@linxiraos/zeta/modes/controllers/event-controller";
+import { type } from "@oh-my-pi/omptype";
+import type { AgentTool } from "@oh-my-pi/pi-agent-core";
+import type { AssistantMessage, ToolCall, ToolResultMessage, Usage } from "@oh-my-pi/pi-ai";
+import { resetSettingsForTest, Settings } from "@oh-my-pi/pi-coding-agent/config/settings";
+import { EventController } from "@oh-my-pi/pi-coding-agent/modes/controllers/event-controller";
 import { initTheme } from "../src/ui/theme/service";
-import { UiHelpers } from "@linxiraos/zeta/modes/utils/ui-helpers";
-import type { AgentSessionEvent } from "@linxiraos/zeta/session/agent-session";
-import type { AssistantView, InteractiveModeContext, PendingTool } from "@linxiraos/zeta/modes/types";
-import { isSettled } from "@linxiraos/pi-tui";
+import { UiHelpers } from "@oh-my-pi/pi-coding-agent/modes/utils/ui-helpers";
+import type { AgentSessionEvent } from "@oh-my-pi/pi-coding-agent/session/agent-session";
+import type { AssistantView, InteractiveModeContext, PendingTool } from "@oh-my-pi/pi-coding-agent/modes/types";
+import { isSettled } from "@oh-my-pi/pi-tui";
 import { createInteractiveModeContext } from "./helpers/interactive-mode-context";
 import { blockText, transcriptText } from "./helpers/transcript-text";
 
-import { cfgTerminalShowImages } from "@linxiraos/zeta/modes/settings";
+import { cfgTerminalShowImages, type ToolActivityMode } from "@oh-my-pi/pi-coding-agent/modes/settings";
 
 const TOOL_CALL_A_ID = "toolu_mixed_text_order_a";
 const TOOL_CALL_B_ID = "toolu_mixed_text_order_b";
@@ -79,7 +79,7 @@ function assistantViews(ctx: InteractiveModeContext): AssistantView[] {
 }
 
 function createFixture(
-	hideToolActivity = false,
+	toolActivity: ToolActivityMode = "detailed",
 	toolByName: (name: string) => AgentTool | undefined = () => undefined,
 ) {
 	let hasDisplayableThinkingContent = false;
@@ -95,7 +95,7 @@ function createFixture(
 		}),
 		lastAssistantUsage: zeroUsage(),
 	});
-	ctx.hideToolActivity = hideToolActivity;
+	ctx.toolActivity = toolActivity;
 	return { controller: new EventController(ctx), ctx };
 }
 
@@ -261,7 +261,7 @@ describe("EventController mixed assistant text/tool rendering", () => {
 		};
 		const streaming = assistantMessage([toolCall]);
 
-		const live = createFixture(false, toolByName);
+		const live = createFixture("detailed", toolByName);
 		await live.controller.handleEvent({ type: "message_start", message: assistantMessage([]) } as Extract<
 			AgentSessionEvent,
 			{ type: "message_start" }
@@ -278,7 +278,7 @@ describe("EventController mixed assistant text/tool rendering", () => {
 		} as Extract<AgentSessionEvent, { type: "message_update" }>);
 		expect(transcriptText(live.ctx.shell, 120)).toContain("GitHub Repo can1357/oh-my-pi");
 
-		const executionOnly = createFixture(false, toolByName);
+		const executionOnly = createFixture("detailed", toolByName);
 		await executionOnly.controller.handleEvent({
 			type: "tool_execution_start",
 			toolCallId: toolCall.id,
@@ -287,7 +287,7 @@ describe("EventController mixed assistant text/tool rendering", () => {
 		} as Extract<AgentSessionEvent, { type: "tool_execution_start" }>);
 		expect(transcriptText(executionOnly.ctx.shell, 120)).toContain("GitHub Repo can1357/oh-my-pi");
 
-		const rebuilt = createFixture(false, toolByName);
+		const rebuilt = createFixture("detailed", toolByName);
 		const rebuiltHelpers = new UiHelpers(rebuilt.ctx);
 		rebuilt.ctx.addMessageToChat = (message, options) => rebuiltHelpers.addMessageToChat(message, options);
 		rebuiltHelpers.renderSessionContext({
@@ -303,7 +303,7 @@ describe("EventController mixed assistant text/tool rendering", () => {
 	});
 
 	it("keeps assistant text streaming while hiding bash failures and grouped read activity", async () => {
-		const { controller, ctx } = createFixture(true);
+		const { controller, ctx } = createFixture("hidden");
 		const bashCall: ToolCall = {
 			type: "toolCall",
 			id: TOOL_CALL_A_ID,

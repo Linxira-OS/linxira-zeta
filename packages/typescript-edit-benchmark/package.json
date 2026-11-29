@@ -44,8 +44,6 @@
 		"regexp-tree": "catalog:"
 	},
 	"devDependencies": {
-		"@types/babel__generator": "catalog:",
-		"@types/babel__traverse": "catalog:",
 		"@types/bun": "catalog:"
 	},
 	"engines": {

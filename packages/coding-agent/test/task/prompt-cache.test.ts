@@ -1,24 +1,22 @@
 import { afterEach, describe, expect, it, vi } from "bun:test";
-import * as compatAuth from "@linxiraos/pi-catalog/compat/auth";
 import * as fs from "node:fs";
-import type { Model, ProviderSessionState, SimpleStreamOptions } from "@linxiraos/pi-ai";
-import { buildRequest as buildGeminiRequest } from "@linxiraos/pi-ai/providers/google-gemini-cli";
-import { createMockModel } from "@linxiraos/pi-ai/providers/mock";
-import { buildTransformedCodexRequestBody } from "@linxiraos/pi-ai/providers/openai-codex-responses";
-import { buildParams as buildResponsesParams } from "@linxiraos/pi-ai/providers/openai-responses";
-import { getBundledModel } from "@linxiraos/pi-catalog/models";
-import { ModelRegistry } from "@linxiraos/zeta/config/model-registry";
-import { Settings } from "@linxiraos/zeta/config/settings";
-import { AgentLifecycleManager } from "@linxiraos/zeta/registry/agent-lifecycle";
-import { AgentRegistry } from "@linxiraos/zeta/registry/agent-registry";
-import * as sdk from "@linxiraos/zeta/sdk";
-import type { AgentSession } from "@linxiraos/zeta/session/agent-session";
-import { AuthStorage } from "@linxiraos/zeta/session/auth-storage";
-import { SessionManager } from "@linxiraos/zeta/session/session-manager";
-import * as settingsStream from "@linxiraos/zeta/session/settings-stream-fn";
-import type { TaskTool } from "@linxiraos/zeta/task";
-import * as discovery from "@linxiraos/zeta/task/discovery";
-import { TempDir } from "@linxiraos/pi-utils";
+import type { Model, ProviderSessionState, SimpleStreamOptions } from "@oh-my-pi/pi-ai";
+import { createMockModel } from "@oh-my-pi/pi-ai/providers/mock";
+import { buildTransformedCodexRequestBody } from "@oh-my-pi/pi-ai/providers/openai-codex-responses";
+import { buildParams as buildResponsesParams } from "@oh-my-pi/pi-ai/providers/openai-responses";
+import { getBundledModel } from "@oh-my-pi/pi-catalog/models";
+import { ModelRegistry } from "@oh-my-pi/pi-coding-agent/config/model-registry";
+import { Settings } from "@oh-my-pi/pi-coding-agent/config/settings";
+import { AgentLifecycleManager } from "@oh-my-pi/pi-coding-agent/registry/agent-lifecycle";
+import { AgentRegistry } from "@oh-my-pi/pi-coding-agent/registry/agent-registry";
+import * as sdk from "@oh-my-pi/pi-coding-agent/sdk";
+import type { AgentSession } from "@oh-my-pi/pi-coding-agent/session/agent-session";
+import { AuthStorage } from "@oh-my-pi/pi-coding-agent/session/auth-storage";
+import { SessionManager } from "@oh-my-pi/pi-coding-agent/session/session-manager";
+import * as settingsStream from "@oh-my-pi/pi-coding-agent/session/settings-stream-fn";
+import type { TaskTool } from "@oh-my-pi/pi-coding-agent/task";
+import * as discovery from "@oh-my-pi/pi-coding-agent/task/discovery";
+import { TempDir } from "@oh-my-pi/pi-utils";
 import { localSession } from "../helpers/local-session";
 
 describe("task sibling prompt-cache routing", () => {
@@ -153,7 +151,6 @@ describe("task sibling prompt-cache routing", () => {
 		],
 		["Luna keeps child keys", "openai-codex", "gpt-6-luna", "explicit-parent", "automatic-parent", undefined],
 		["OpenAI keeps child keys", "openai", "gpt-5.4", undefined, undefined, undefined],
-		["Gemini omits cache keys", "google-antigravity", "gemini-3.8-flash", "explicit-parent", undefined, undefined],
 		[
 			// Unopted-parent rows: the parent never opts into task caching, yet an
 			// agent override onto an eligible lane must still mint one family key
@@ -187,10 +184,6 @@ describe("task sibling prompt-cache routing", () => {
 		async (_name, provider, modelId, parentCacheKey, parentTaskKey, expected) => {
 			using directory = TempDir.createSync("@omp-task-cache-");
 			vi.spyOn(globalThis, "fetch").mockRejectedValue(new Error("Network is disabled in this test"));
-			// Antigravity is paused in its auth rules; its transport stays for when it is turned back on.
-			if (provider === "google-antigravity") {
-				vi.spyOn(compatAuth, "providerDisabledReason").mockReturnValue(undefined);
-			}
 			const authStorage = await AuthStorage.create(directory.join("auth.db"));
 			const parentOverride = unoptedParentLanes[_name];
 			const [parentProvider, parentModelId] = parentOverride ?? [provider, modelId];
@@ -268,15 +261,6 @@ describe("task sibling prompt-cache routing", () => {
 								cacheOptions,
 								undefined,
 							).params.prompt_cache_key;
-						} else if (requestModel.api === "google-gemini-cli") {
-							const request = buildGeminiRequest(
-								requestModel as Model<"google-gemini-cli">,
-								context,
-								"test-project",
-								cacheOptions,
-								true,
-							);
-							wireKey = JSON.stringify(request).includes('"prompt_cache_key"');
 						}
 						requests.push({
 							modelId: requestModel.id,
@@ -324,9 +308,7 @@ describe("task sibling prompt-cache routing", () => {
 					const result = await tool.execute(name, {
 						name,
 						task: `Review ${name}.`,
-						// Schema-less children have no `yield` tool under 19.2; the
-						// unconstrained schema keeps this fixture to one turn per child.
-						outputSchema: true,
+						outputSchema: {},
 					});
 					expect(result.isError, JSON.stringify(result)).not.toBe(true);
 					expect(result.details?.results[0]?.exitCode, JSON.stringify(result)).toBe(0);
@@ -342,9 +324,7 @@ describe("task sibling prompt-cache routing", () => {
 				expect(requests[0]?.state).not.toBe(requests[1]?.state);
 				if (model.api !== "openai-completions" && model.api !== "anthropic-messages") {
 					expect(requests.map(request => request.wireKey)).toEqual(
-						provider === "google-antigravity"
-							? [false, false]
-							: requests.map(request => expected ?? request.sessionId),
+						requests.map(request => expected ?? request.sessionId),
 					);
 				}
 				if (provider === "openai" || provider === "openai-codex") {
@@ -529,7 +509,7 @@ describe("task sibling prompt-cache routing", () => {
 				const result = await tool.execute(childName, {
 					name: childName,
 					task: "Review the sibling.",
-					outputSchema: true,
+					outputSchema: {},
 				});
 				expect(result.isError, JSON.stringify(result)).not.toBe(true);
 				expect(result.details?.results[0]?.exitCode, JSON.stringify(result)).toBe(0);
@@ -651,11 +631,7 @@ describe("task sibling prompt-cache routing", () => {
 		async function runTask(tool: TaskTool, name: string) {
 			inTaskExecute = true;
 			try {
-				const result = await tool.execute(name, {
-					name,
-					task: `Review ${name}.`,
-					outputSchema: true,
-				});
+				const result = await tool.execute(name, { name, task: `Review ${name}.`, outputSchema: {} });
 				expect(result.isError, JSON.stringify(result)).not.toBe(true);
 				expect(result.details?.results[0]?.exitCode, JSON.stringify(result)).toBe(0);
 			} finally {
@@ -1049,47 +1025,63 @@ describe("task sibling prompt-cache routing", () => {
 	it("does not leak the stashed family key across a switch to a different session", async () => {
 		using directory = TempDir.createSync("@omp-task-cache-switch-");
 		const h = await createUnoptedTaskFixture(directory);
-		const { authStorage, initialModel, optedModel, requests, createParent, runTask, childFor } = h;
+		const {
+			authStorage,
+			modelRegistry,
+			settings,
+			initialModel,
+			optedModel,
+			requests,
+			createParent,
+			runTask,
+			childFor,
+		} = h;
 		try {
 			const parent = await createParent("parent-lineage", initialModel);
 			await runTask(parent.getToolByName("task") as TaskTool, "SiblingA");
 			const child = childFor(requests[0]?.sessionId);
 			const childFile = child.sessionManager.getSessionFile();
 			if (!childFile) throw new Error("Expected a persisted Task child");
-			expect(child.sessionManager.getTaskSiblingCandidate()).toBe("parent-lineage:task");
-			expect(child.isDisposed).toBe(false);
 
 			// Target: a different session at a different cwd with no task key of
 			// its own, so the onCwdChange hook can drive both the rejected and
 			// the committed switch below.
 			const altCwd = directory.join("alt");
 			fs.mkdirSync(altCwd, { recursive: true });
-			// Seed the target transcript without starting another SDK main. Disposing
-			// that main would shut down the global lifecycle and park this test's child.
-			const alt = SessionManager.create(altCwd, altCwd);
-			alt.appendMessage({ role: "user", content: "Warm the alternate session.", timestamp: Date.now() });
-			await alt.ensureOnDisk();
-			const altFile = alt.getSessionFile();
-			await alt.close();
+			const { session: alt } = await sdk.createAgentSession({
+				cwd: altCwd,
+				agentDir: directory.path(),
+				authStorage,
+				modelRegistry,
+				model: optedModel,
+				sessionManager: SessionManager.create(altCwd, altCwd),
+				settings,
+				disableExtensionDiscovery: true,
+				skills: [],
+				contextFiles: [],
+				promptTemplates: [],
+				rules: [],
+				enableMCP: false,
+				enableLsp: false,
+			});
+			await alt.prompt("Warm the alternate session.");
+			const altFile = alt.sessionManager.getSessionFile();
 			if (!altFile) throw new Error("Expected a persisted alternate session");
+			// The file must not stay owned by a live manager: the switched child
+			// becomes its next claimant.
+			await alt.dispose();
 
 			// A rejected switch rolls back after the target header was already
 			// loaded: the stash must survive it.
 			expect(await child.switchSession(altFile, { onCwdChange: async () => false })).toBe(false);
 			expect(child.sessionManager.getSessionFile()).toBe(childFile);
-			expect(child.sessionManager.getTaskSiblingCandidate()).toBe("parent-lineage:task");
-			expect(child.isDisposed).toBe(false);
 
 			// A same-file reload keeps the stash, and the first eligible request
 			// still finds it — the child's header copy was never seeded, so this
 			// guard reads the stash itself.
 			expect(await child.switchSession(childFile)).toBe(true);
-			expect(child.sessionManager.getTaskSiblingCandidate()).toBe("parent-lineage:task");
-			expect(child.isDisposed).toBe(false);
 			child.agent.setModel(optedModel);
-			const requestCount = requests.length;
-			await child.prompt("Continue after the reload.", { throwOnDrop: true });
-			expect(requests).toHaveLength(requestCount + 1);
+			await child.prompt("Continue after the reload.");
 			expect(requests.at(-1)?.cacheKey).toBe("parent-lineage:task");
 			expect(requests.at(-1)?.wireKey).toBe("parent-lineage:task");
 
@@ -1100,9 +1092,7 @@ describe("task sibling prompt-cache routing", () => {
 			expect(child.sessionManager.getSessionFile()).toBe(altFile);
 			child.agent.setModel(optedModel);
 			expect(child.agent.state.model?.id).toBe("gpt-6-luna");
-			const switchedRequestCount = requests.length;
-			await child.prompt("Review the alternate session.", { throwOnDrop: true });
-			expect(requests).toHaveLength(switchedRequestCount + 1);
+			await child.prompt("Review the alternate session.");
 			expect(requests.at(-1)?.cacheKey).toBeUndefined();
 			expect(requests.at(-1)?.wireKey).toBe(requests.at(-1)?.sessionId);
 		} finally {

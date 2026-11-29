@@ -1,5 +1,5 @@
 import { describe, expect, it } from "bun:test";
-import type { ApiKeyResolveContext, OAuthAccess, OAuthAccessSource } from "@linxiraos/pi-ai";
+import type { ApiKeyResolveContext, OAuthAccess, OAuthAccessSource } from "@oh-my-pi/pi-ai";
 import {
 	AUTH_RETRY_MAX_ATTEMPTS,
 	isApiKeyResolver,
@@ -8,8 +8,8 @@ import {
 	resolveApiKeyOnce,
 	withAuth,
 	withOAuthAccess,
-} from "@linxiraos/pi-ai";
-import { MissingApiKeyError, OAuthError, ProviderHttpError } from "@linxiraos/pi-ai/error";
+} from "@oh-my-pi/pi-ai";
+import { MissingApiKeyError, OAuthError, ProviderHttpError } from "@oh-my-pi/pi-ai/error";
 
 function authError(status = 401): Error & { status: number } {
 	return Object.assign(new Error(`${status} authentication_error`), { status });
@@ -51,7 +51,7 @@ describe("isAuthRetryableError", () => {
 			isAuthRetryableError(
 				new OAuthError("OAuth token expired before request", {
 					kind: "token-refresh",
-					provider: "google-antigravity",
+					provider: "openai-codex",
 				}),
 			),
 		).toBe(true);
@@ -59,7 +59,7 @@ describe("isAuthRetryableError", () => {
 			isAuthRetryableError(
 				new OAuthError("OAuth provider is misconfigured", {
 					kind: "configuration",
-					provider: "google-antigravity",
+					provider: "openai-codex",
 				}),
 			),
 		).toBe(false);

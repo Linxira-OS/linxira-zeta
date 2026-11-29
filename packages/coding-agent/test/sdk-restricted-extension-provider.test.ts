@@ -3,28 +3,33 @@ import { $ } from "bun";
 import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
-import { type } from "@linxiraos/zeta-schema";
+import { type } from "@oh-my-pi/omptype";
+import { type AssistantMessage, createAssistantMessageEventStream, getCustomApi, type ToolCall } from "@oh-my-pi/pi-ai";
+import { runCommitAgentSession } from "@oh-my-pi/pi-coding-agent/commit/agentic/agent";
+import * as commitTools from "@oh-my-pi/pi-coding-agent/commit/agentic/tools";
+import { ModelRegistry } from "@oh-my-pi/pi-coding-agent/config/model-registry";
+import { Settings } from "@oh-my-pi/pi-coding-agent/config/settings";
+import { initializeExtensions } from "@oh-my-pi/pi-coding-agent/modes/runtime-init";
 import {
-	type AssistantMessage,
-	createAssistantMessageEventStream,
-	getCustomApi,
-	type ToolCall,
-} from "@linxiraos/pi-ai";
-import { runCommitAgentSession } from "@linxiraos/zeta/commit/agentic/agent";
-import * as commitTools from "@linxiraos/zeta/commit/agentic/tools";
-import { ModelRegistry } from "@linxiraos/zeta/config/model-registry";
-import { Settings } from "@linxiraos/zeta/config/settings";
-import { initializeExtensions } from "@linxiraos/zeta/modes/runtime-init";
-import { type CreateAgentSessionOptions, createAgentSession, type ExtensionFactory } from "@linxiraos/zeta/sdk";
-import type { AuthStorage } from "@linxiraos/zeta/session/auth-storage";
-import type { AgentSession } from "@linxiraos/zeta/session/agent-session";
-import { SessionManager } from "@linxiraos/zeta/session/session-manager";
-import { removeSyncWithRetries, Snowflake } from "@linxiraos/pi-utils";
-import { __resetDirsFromEnvForTests, setAgentDir } from "@linxiraos/pi-utils";
-import { createAssistantMessage, createInMemoryAuthStorage } from "./helpers/agent-session-setup";
-import { restoreEnvValue as restoreEnv } from "./helpers/settings-test-state";
+	type CreateAgentSessionOptions,
+	createAgentSession,
+	type ExtensionFactory,
+} from "@oh-my-pi/pi-coding-agent/sdk";
+import type { AuthStorage } from "@oh-my-pi/pi-coding-agent/session/auth-storage";
+import type { AgentSession } from "@oh-my-pi/pi-coding-agent/session/agent-session";
+import { SessionManager } from "@oh-my-pi/pi-coding-agent/session/session-manager";
+import { __resetDirsFromEnvForTests, removeSyncWithRetries, setAgentDir, Snowflake } from "@oh-my-pi/pi-utils";
 
-import { cfgExtensionHandlersToolCallTimeoutMs } from "@linxiraos/zeta/extensibility/settings";
+function restoreEnv(key: string, value: string | undefined): void {
+	if (value === undefined) {
+		delete process.env[key];
+	} else {
+		process.env[key] = value;
+	}
+}
+import { createAssistantMessage, createInMemoryAuthStorage } from "./helpers/agent-session-setup";
+
+import { cfgExtensionHandlersToolCallTimeoutMs } from "@oh-my-pi/pi-coding-agent/extensibility/settings";
 
 const providerName = "restricted-session-provider";
 const modelId = "restricted-session-model";
@@ -38,9 +43,9 @@ describe("restricted sessions sharing extension providers", () => {
 	let providerRequests: number;
 	let settings: Settings;
 
-	const originalAgentDir = process.env.ZETA_CODING_AGENT_DIR;
-	const originalPiProfile = process.env.ZETA_PROFILE;
-	const originalOmpProfile = process.env.ZETA_PROFILE;
+	const originalAgentDir = process.env.PI_CODING_AGENT_DIR;
+	const originalPiProfile = process.env.PI_PROFILE;
+	const originalOmpProfile = process.env.OMP_PROFILE;
 
 	beforeEach(() => {
 		tempDir = path.join(os.tmpdir(), `pi-sdk-restricted-provider-${Snowflake.next()}`);
@@ -60,18 +65,18 @@ describe("restricted sessions sharing extension providers", () => {
 			modelRegistry.clearSourceRegistrations(sourceId);
 			authStorage.close();
 		} finally {
-			restoreEnv("ZETA_CODING_AGENT_DIR", originalAgentDir);
-			restoreEnv("ZETA_PROFILE", originalPiProfile);
-			restoreEnv("ZETA_PROFILE", originalOmpProfile);
+			restoreEnv("PI_CODING_AGENT_DIR", originalAgentDir);
+			restoreEnv("PI_PROFILE", originalPiProfile);
+			restoreEnv("OMP_PROFILE", originalOmpProfile);
 			__resetDirsFromEnvForTests();
 			removeSyncWithRetries(tempDir);
 		}
 	});
 
 	afterAll(() => {
-		restoreEnv("ZETA_CODING_AGENT_DIR", originalAgentDir);
-		restoreEnv("ZETA_PROFILE", originalPiProfile);
-		restoreEnv("ZETA_PROFILE", originalOmpProfile);
+		restoreEnv("PI_CODING_AGENT_DIR", originalAgentDir);
+		restoreEnv("PI_PROFILE", originalPiProfile);
+		restoreEnv("OMP_PROFILE", originalOmpProfile);
 		__resetDirsFromEnvForTests();
 	});
 

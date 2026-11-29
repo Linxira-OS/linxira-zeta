@@ -1,6 +1,6 @@
-/** @jsxImportSource @linxiraos/pi-tui */
-import type { UiEvent } from "@linxiraos/pi-tui";
-import { corpusEnvironment } from "@linxiraos/pi-tui/testing/corpus";
+/** @jsxImportSource @oh-my-pi/pi-tui */
+import type { UiEvent } from "@oh-my-pi/pi-tui";
+import { corpusEnvironment } from "@oh-my-pi/pi-tui/testing/corpus";
 import { MCPAddWizard } from "../../../../src/ui/overlays/panels/mcp-add-wizard";
 import {
 	type MCPAddWizardDeps,
@@ -133,7 +133,7 @@ panelSuite({
 						};
 					},
 				},
-				configPathLabel: scope => (scope === "user" ? "~/.zeta/agent/mcp.json" : ".zeta/mcp.json"),
+				configPathLabel: scope => (scope === "user" ? "~/.omp/agent/mcp.json" : ".omp/mcp.json"),
 			},
 		);
 		const run = (act: (d: Driver) => void) => async (d: Driver) => {

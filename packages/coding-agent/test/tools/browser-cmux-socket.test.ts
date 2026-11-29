@@ -3,10 +3,10 @@ import * as fs from "node:fs/promises";
 import * as net from "node:net";
 import * as os from "node:os";
 import * as path from "node:path";
-import { CmuxTab } from "@linxiraos/zeta/tools/browser/cmux/cmux-tab";
-import { CmuxSocketClient } from "@linxiraos/zeta/tools/browser/cmux/socket-client";
-import { RunOutput } from "@linxiraos/zeta/tools/browser/run-output";
-import { ToolError } from "@linxiraos/zeta/tools/tool-errors";
+import { CmuxTab } from "@oh-my-pi/pi-coding-agent/tools/browser/cmux/cmux-tab";
+import { CmuxSocketClient } from "@oh-my-pi/pi-coding-agent/tools/browser/cmux/socket-client";
+import { RunOutput } from "@oh-my-pi/pi-coding-agent/tools/browser/run-output";
+import { ToolError } from "@oh-my-pi/pi-coding-agent/tools/tool-errors";
 
 type RequestLine = {
 	id?: unknown;
@@ -194,7 +194,7 @@ describe("CmuxSocketClient", () => {
 					);
 					const socket = await received.promise;
 					vi.advanceTimersByTime(35_000);
-					socket.write(`${JSON.stringify({ ok: true, result: { value: { __zetaOk: 42 } } })}\n`);
+					socket.write(`${JSON.stringify({ ok: true, result: { value: { __ompOk: 42 } } })}\n`);
 					expect(await outcome).toEqual({ value: 42 });
 				} finally {
 					client.close();

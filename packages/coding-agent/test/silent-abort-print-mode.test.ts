@@ -6,16 +6,16 @@
  * (and exit with code 1). This test verifies the guard skips silent-abort.
  */
 import { afterEach, beforeEach, describe, expect, it, type Mock, vi } from "bun:test";
-import type { AssistantMessage } from "@linxiraos/pi-ai";
-import * as AIError from "@linxiraos/pi-ai/error";
-import { Settings } from "@linxiraos/zeta/config/settings";
-import { runPrintMode } from "@linxiraos/zeta/modes/print-mode";
+import type { AssistantMessage } from "@oh-my-pi/pi-ai";
+import * as AIError from "@oh-my-pi/pi-ai/error";
+import { Settings } from "@oh-my-pi/pi-coding-agent/config/settings";
+import { runPrintMode } from "@oh-my-pi/pi-coding-agent/modes/print-mode";
 import {
 	type AgentSession,
 	type AgentSessionDisposeOptions,
 	SHUTDOWN_CONSOLIDATE_BUDGET_MS,
-} from "@linxiraos/zeta/session/agent-session";
-import { SILENT_ABORT_MARKER } from "@linxiraos/zeta/session/messages";
+} from "@oh-my-pi/pi-coding-agent/session/agent-session";
+import { SILENT_ABORT_MARKER } from "@oh-my-pi/pi-coding-agent/session/messages";
 import * as telemetryExport from "../src/telemetry-export";
 
 function makeAssistantMessage(overrides: Partial<AssistantMessage> = {}): AssistantMessage {
@@ -59,6 +59,7 @@ function createMockSession(
 		subscribe: () => () => {},
 		prompt: async () => {},
 		disableStopTimeTodoReminders: () => {},
+		waitForRunEnd: async () => {},
 		prepareForHeadlessAdvisorDrain: () => {},
 		setTextOutputCommitted: () => {},
 		waitForAdvisorCatchup: async () => true,

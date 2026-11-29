@@ -6,7 +6,7 @@ import type {
 } from "@linxiraos/studio-protocol";
 import { choiceValue, fieldError, textValue } from "./formHelpers";
 import { spansText } from "./formHelpers";
-import { isZh, pickLocale, useI18n } from "../i18n";
+import { pickLocale, useI18n } from "../i18n";
 
 export type FormInteraction = Extract<ClientInteraction, { kind: "form" }>;
 export type ReadInteractionForm = (interaction: FormInteraction, signal: AbortSignal) => Promise<InteractionForm>;

@@ -1,5 +1,5 @@
 /**
- * Real package-manager seam for `zetacode.rename` migrations.
+ * Real package-manager seam for `omp.rename` migrations.
  *
  * The unit tests in test/update-cli.test.ts prove the orchestration order of
  * migrateRenamedInstall with injected steps; these fixtures prove the two
@@ -20,7 +20,7 @@
 import { afterAll, beforeAll, describe, expect, it, vi } from "bun:test";
 import * as fs from "node:fs/promises";
 import * as path from "node:path";
-import { $which, TempDir } from "@linxiraos/pi-utils";
+import { $which, TempDir } from "@oh-my-pi/pi-utils";
 import { $ } from "bun";
 import {
 	type InstalledVersionVerification,
@@ -53,7 +53,7 @@ afterAll(async () => {
 	await fixtureDir.remove();
 });
 
-/** Two shared, read-only packages that expose the same `zetacode` bin. */
+/** Two shared, read-only packages that expose the same `omp` bin. */
 async function makeFixtures(root: string): Promise<{ oldDir: string; newDir: string }> {
 	const mkpkg = async (name: string, version: string): Promise<string> => {
 		const dir = path.join(root, name);
@@ -85,7 +85,7 @@ async function verifyLauncher(binDir: string, expectedVersion: string): Promise<
 const RELEASE: ReleaseInfo = {
 	tag: `v${NEW_VERSION}`,
 	version: NEW_VERSION,
-	packages: { pkg: NEW_PKG, natives: "@linxiraos/pi-natives" },
+	packages: { pkg: NEW_PKG, natives: "@oh-my-pi/pi-natives" },
 	registry: "https://registry.npmjs.org/",
 };
 

@@ -3,20 +3,20 @@ import { afterEach, beforeEach, describe, expect, it } from "bun:test";
 import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { buildModel } from "@linxiraos/pi-catalog/build";
-import { fetchOpenAICompatibleModels } from "@linxiraos/pi-catalog/discovery/openai-compatible";
-import { Effort, THINKING_EFFORTS } from "@linxiraos/pi-catalog/effort";
-import { resolveProviderModels } from "@linxiraos/pi-catalog/model-manager";
-import { clampThinkingLevelForModel, withoutUnverifiedThinking } from "@linxiraos/pi-catalog/model-thinking";
-import { toModelSpec } from "@linxiraos/pi-catalog/provider-models/bundled-references";
+import { buildModel } from "@oh-my-pi/pi-catalog/build";
+import { fetchOpenAICompatibleModels } from "@oh-my-pi/pi-catalog/discovery/openai-compatible";
+import { Effort, THINKING_EFFORTS } from "@oh-my-pi/pi-catalog/effort";
+import { resolveProviderModels } from "@oh-my-pi/pi-catalog/model-manager";
+import { clampThinkingLevelForModel, withoutUnverifiedThinking } from "@oh-my-pi/pi-catalog/model-thinking";
+import { toModelSpec } from "@oh-my-pi/pi-catalog/provider-models/bundled-references";
 import {
 	applyThinkingCapability,
 	readThinkingCapability,
 	type ThinkingCapability,
 	withThinkingCapability,
 	writeThinkingCapability,
-} from "@linxiraos/pi-catalog/thinking-capability";
-import type { Api, ModelSpec } from "@linxiraos/pi-catalog/types";
+} from "@oh-my-pi/pi-catalog/thinking-capability";
+import type { Api, ModelSpec } from "@oh-my-pi/pi-catalog/types";
 
 function spec(overrides: Partial<ModelSpec<"openai-completions">> = {}): ModelSpec<"openai-completions"> {
 	return {
@@ -58,7 +58,6 @@ describe("unknown reasoning capability", () => {
 			"anthropic-messages",
 			"google-generative-ai",
 			"google-vertex",
-			"google-gemini-cli",
 		];
 		for (const api of supported) {
 			const model = buildModel({ ...spec(), api, compat: undefined });

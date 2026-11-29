@@ -690,7 +690,7 @@ function WechatQrBlock({
 			<div className="imr-qr-frame">
 				{pending && svg !== "" ? (
 					<div className="imr-qr-svg" data-qr="svg" dangerouslySetInnerHTML={{ __html: svg }} />
-				) : pending && /^data:image\//.test(url) ? (
+				) : pending && url.startsWith('data:image/') ? (
 					<img className="imr-qr-image" src={url} alt={zh ? "微信登录二维码" : "WeChat login QR"} />
 				) : (
 					<span className="imr-qr-placeholder">{stage}</span>
@@ -698,7 +698,7 @@ function WechatQrBlock({
 			</div>
 			<div className="imr-qr-copy">
 				<p>{stage}</p>
-				{pending && url !== "" && svg === "" && !/^data:image\//.test(url) ? <code className="imr-mono">{url}</code> : null}
+				{pending && url !== "" && svg === "" && !url.startsWith('data:image/') ? <code className="imr-mono">{url}</code> : null}
 				<div className="imr-actions">
 					<button type="button" className="btn small" onClick={onReconnect} disabled={busy !== null}>{zh ? "重新连接" : "Reconnect"}</button>
 					<button type="button" className="btn small danger" onClick={onUnbind} disabled={busy !== null}>{zh ? "解绑" : "Unbind"}</button>

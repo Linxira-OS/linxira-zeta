@@ -12,7 +12,6 @@ import {
 	sendNotification,
 	sendRequest,
 	setIdleTimeout,
-	shutdownClientInstance,
 	shutdownClientServer,
 	syncContent,
 	WARMUP_TIMEOUT_MS,

@@ -1,5 +1,5 @@
 /**
- * `zetacode --resume <id>` of a session whose recorded directory no longer exists.
+ * `omp --resume <id>` of a session whose recorded directory no longer exists.
  *
  * The protocol modes (`--mode rpc`, `--mode rpc-ui`, `--mode acp`) own standard
  * input and standard output, so no question can be asked there: they open the
@@ -12,17 +12,17 @@ import { afterEach, beforeEach, describe, expect, it, type Mock, vi } from "bun:
 import * as fs from "node:fs";
 import * as path from "node:path";
 import * as readlinePromises from "node:readline/promises";
-import { closeModelCache } from "@linxiraos/pi-catalog/model-cache";
-import { parseArgs } from "@linxiraos/zeta/cli/args";
-import { Settings } from "@linxiraos/zeta/config/settings";
-import { clearOmpExtensionCliRoots } from "@linxiraos/zeta/discovery/omp-extension-roots";
-import { runRootCommand } from "@linxiraos/zeta/main";
-import * as rpcInputModule from "@linxiraos/zeta/modes/rpc/rpc-input";
-import { AuthStorage } from "@linxiraos/zeta/session/auth-storage";
-import type { SessionHeader } from "@linxiraos/zeta/session/session-entries";
-import { loadEntriesFromFile } from "@linxiraos/zeta/session/session-loader";
-import { SessionManager } from "@linxiraos/zeta/session/session-manager";
-import { createSessionWorktree } from "@linxiraos/zeta/session/session-worktree";
+import { closeModelCache } from "@oh-my-pi/pi-catalog/model-cache";
+import { parseArgs } from "@oh-my-pi/pi-coding-agent/cli/args";
+import { Settings } from "@oh-my-pi/pi-coding-agent/config/settings";
+import { clearOmpExtensionCliRoots } from "@oh-my-pi/pi-coding-agent/discovery/omp-extension-roots";
+import { runRootCommand } from "@oh-my-pi/pi-coding-agent/main";
+import * as rpcInputModule from "@oh-my-pi/pi-coding-agent/modes/rpc/rpc-input";
+import { AuthStorage } from "@oh-my-pi/pi-coding-agent/session/auth-storage";
+import type { SessionHeader } from "@oh-my-pi/pi-coding-agent/session/session-entries";
+import { loadEntriesFromFile } from "@oh-my-pi/pi-coding-agent/session/session-loader";
+import { SessionManager } from "@oh-my-pi/pi-coding-agent/session/session-manager";
+import { createSessionWorktree } from "@oh-my-pi/pi-coding-agent/session/session-worktree";
 import * as themeService from "../src/ui/theme/service";
 import {
 	__resetDirsFromEnvForTests,
@@ -34,7 +34,7 @@ import {
 	setInteractiveHost,
 	setProjectDir,
 	TempDir,
-} from "@linxiraos/pi-utils";
+} from "@oh-my-pi/pi-utils";
 import { $ } from "bun";
 import { restoreEnvValue } from "./helpers/settings-test-state";
 import { makeAssistantMessage } from "./session-manager/helpers";
@@ -58,9 +58,9 @@ const QUIET_FLAGS = ["--no-extensions", "--no-skills", "--no-rules", "--no-tools
 
 /** Variables a test or `runRootCommand` sets; each is put back after every test. */
 const ENV_KEYS = [
-	"ZETA_CODING_AGENT_DIR",
+	"PI_CODING_AGENT_DIR",
 	"PI_PROFILE",
-	"ZETA_PROFILE",
+	"OMP_PROFILE",
 	"PI_NO_PTY",
 	"PI_NO_TITLE",
 	"GIT_CONFIG_GLOBAL",
@@ -303,7 +303,7 @@ describe.skipIf(process.platform === "win32")("a removed worktree is still moved
 		repo = path.join(root, "repo");
 		await fs.promises.mkdir(repo);
 		await $`git init -q && git commit -q --allow-empty -m init`.cwd(repo).quiet();
-		// `/wt` moves a session into a new worktree's session directory; `zetacode worktree clear` removes and prunes it.
+		// `/wt` moves a session into a new worktree's session directory; `omp worktree clear` removes and prunes it.
 		const manager = await answeredManager(repo);
 		// Pin the git backend: an installed ovnfs would otherwise create a checkout `git worktree remove` cannot see.
 		const { path: worktree } = await createSessionWorktree(

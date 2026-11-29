@@ -1,19 +1,20 @@
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "bun:test";
 import * as path from "node:path";
-import { Agent } from "@linxiraos/pi-agent-core";
-import { ModelRegistry } from "@linxiraos/zeta/config/model-registry";
-import { resetSettingsForTest, Settings } from "@linxiraos/zeta/config/settings";
-import type { ReviewDiffFile } from "@linxiraos/zeta/extensibility/custom-commands/bundled/annotate/annotation-types";
-import type { ExtensionRows } from "@linxiraos/zeta/extensibility/extensions/render-types";
-import { resolveLocalUrlToPath } from "@linxiraos/zeta/internal-urls";
-import { InteractiveMode } from "@linxiraos/zeta/modes/interactive-mode";
-import { AgentSession } from "@linxiraos/zeta/session/agent-session";
-import { AuthStorage } from "@linxiraos/zeta/session/auth-storage";
-import { SessionManager } from "@linxiraos/zeta/session/session-manager";
-import type { SpotlightDetails, SpotlightOriginal } from "@linxiraos/zeta/tools/details/spotlight";
-import { nativeRendering, signal } from "@linxiraos/pi-tui";
-import { currentTheme } from "@linxiraos/pi-tui/theme/runtime";
-import { TempDir } from "@linxiraos/pi-utils";
+import { Agent } from "@oh-my-pi/pi-agent-core";
+import { ModelRegistry } from "@oh-my-pi/pi-coding-agent/config/model-registry";
+import { resetSettingsForTest, Settings } from "@oh-my-pi/pi-coding-agent/config/settings";
+import type { ReviewDiffFile } from "@oh-my-pi/pi-coding-agent/extensibility/custom-commands/bundled/annotate/annotation-types";
+import type { ExtensionRows } from "@oh-my-pi/pi-coding-agent/extensibility/extensions/render-types";
+import { resolveLocalUrlToPath } from "@oh-my-pi/pi-coding-agent/internal-urls";
+import { InteractiveMode } from "@oh-my-pi/pi-coding-agent/modes/interactive-mode";
+import { AgentSession } from "@oh-my-pi/pi-coding-agent/session/agent-session";
+import { AuthStorage } from "@oh-my-pi/pi-coding-agent/session/auth-storage";
+import { SessionManager } from "@oh-my-pi/pi-coding-agent/session/session-manager";
+import { executeBuiltinSlashCommand } from "@oh-my-pi/pi-coding-agent/slash-commands/builtin-registry";
+import type { SpotlightDetails, SpotlightOriginal } from "@oh-my-pi/pi-coding-agent/tools/details/spotlight";
+import { createRoot, effect, nativeRendering, signal } from "@oh-my-pi/pi-tui";
+import { currentTheme } from "@oh-my-pi/pi-tui/theme/runtime";
+import { TempDir, withTimeout } from "@oh-my-pi/pi-utils";
 import { createDashboardController } from "../../src/autoresearch/dashboard";
 import { createExperimentState } from "../../src/autoresearch/state";
 import type { AutoresearchDashboardRuntime } from "../../src/ui/apps/autoresearch";
@@ -124,7 +125,7 @@ describe("sheets Tern draws", () => {
 
 		const { props, screen } = sheetOf(ui);
 		expect(props).toEqual({
-			role: "zeta.overlay.sessionInfo",
+			role: "omp.overlay.sessionInfo",
 			size: "md",
 			anchor: "center",
 			head: "Session info",
@@ -136,7 +137,7 @@ describe("sheets Tern draws", () => {
 		const [identity] = ui.children(screen);
 		expect(ui.children(identity!).map(field => field.id.split("/").at(-1))).toEqual(["id", "file"]);
 		expect(ui.node("kv").p).toMatchObject({
-			role: "zeta.info.kv",
+			role: "omp.info.kv",
 			items: [
 				{ k: "Name", v: [{ s: "mono", t: "parity" }] },
 				{ k: "Append-only", v: [{ s: "mono", t: "on" }] },
@@ -146,11 +147,44 @@ describe("sheets Tern draws", () => {
 		const servers = ui.children(screen).at(-2)!;
 		expect(servers.p.head).toBe("MCP servers");
 		expect(ui.children(servers).map(note => [note.k, note.p.role, note.p.spans])).toEqual([
-			["text", "zeta.info.note", [{ s: "dim", t: "None connected" }]],
+			["text", "omp.info.note", [{ s: "dim", t: "None connected" }]],
 		]);
 
 		ui.type(ESCAPE);
 		closed();
+	});
+
+	it("shows Fast and computer use together in the native /session info sheet", async () => {
+		await using ui = await nativeShell(mode.shell);
+		await executeBuiltinSlashCommand("/fast on", { ctx: mode });
+		await executeBuiltinSlashCommand("/session info", { ctx: mode });
+
+		const { screen } = sheetOf(ui);
+		const modes = ui.children(screen).find(section => section.p.head === "Modes");
+		if (!modes) throw new Error("Session info is missing its Modes section");
+		const rows = ui.children(modes).find(row => row.k === "kv")?.p.items;
+		expect(rows).toEqual(
+			expect.arrayContaining([
+				{ k: "Fast tier", v: [{ t: "Fast (priority)" }] },
+				{ k: "Computer use", v: [{ t: "disabled" }] },
+				{ k: "Computer prelude", v: [{ t: "inactive" }] },
+			]),
+		);
+	});
+
+	it("sends the native rocket icon with the Ultrafast completion", async () => {
+		await using ui = await nativeShell(mode.shell);
+		mode.composer.setText("/ult");
+		await mode.refreshSlashCommandState(undefined, []);
+		const ready = Promise.withResolvers<void>();
+		const dispose = createRoot(stop => {
+			effect(() => {
+				if (mode.composer.completing()) ready.resolve();
+			});
+			return stop;
+		});
+		await withTimeout(ready.promise, 1000, "Ultrafast completion did not open").finally(dispose);
+		expect(ui.node("item", "ultrafast").p.icon).toBe("rocket");
 	});
 
 	it("mounts the jobs sheet as Background jobs and closes it from its Close control", async () => {
@@ -160,7 +194,7 @@ describe("sheets Tern draws", () => {
 
 		const { props, screen } = sheetOf(ui);
 		expect(props).toEqual({
-			role: "zeta.overlay.jobs",
+			role: "omp.overlay.jobs",
 			size: "lg",
 			anchor: "center",
 			head: "Background jobs",
@@ -187,7 +221,7 @@ describe("sheets Tern draws", () => {
 
 		const { props, screen } = sheetOf(ui);
 		expect(props).toEqual({
-			role: "zeta.overlay.planReview",
+			role: "omp.overlay.planReview",
 			size: "lg",
 			anchor: "center",
 			head: "Ship the sheets",
@@ -228,7 +262,7 @@ describe("sheets Tern draws", () => {
 
 		const { props, screen } = sheetOf(ui);
 		expect(props).toEqual({
-			role: "zeta.overlay.planSave",
+			role: "omp.overlay.planSave",
 			size: "sm",
 			anchor: "bottom",
 			head: "Save plan",
@@ -275,7 +309,7 @@ describe("sheets Tern draws", () => {
 		});
 
 		const { props, screen } = sheetOf(ui);
-		expect(props).toMatchObject({ role: "zeta.overlay.spotlight", size: "lg", anchor: "center", modal: true });
+		expect(props).toMatchObject({ role: "omp.overlay.spotlight", size: "lg", anchor: "center", modal: true });
 		expect(props.head).toStartWith("⭐ Spotlight · bash · ");
 		expect(screen.p.role).toBeUndefined();
 
@@ -296,7 +330,7 @@ describe("sheets Tern draws", () => {
 		});
 
 		const { props, screen } = sheetOf(ui);
-		expect(props).toEqual({ role: "zeta.overlay.fireworks", anchor: "top", size: "md", modal: true });
+		expect(props).toEqual({ role: "omp.overlay.fireworks", anchor: "top", size: "md", modal: true });
 		expect(screen.p.role).toBeUndefined();
 		expect(ui.node("shimmer").p.text).toBe("OpenAI reset");
 
@@ -323,7 +357,7 @@ describe("sheets Tern draws", () => {
 
 		const { props, screen } = sheetOf(ui);
 		expect(props).toEqual({
-			role: "zeta.overlay.pause",
+			role: "omp.overlay.pause",
 			size: "md",
 			anchor: "center",
 			head: "Paused",
@@ -412,7 +446,7 @@ describe("sheets Tern draws", () => {
 
 		const { props, screen } = sheetOf(ui);
 		expect(props).toEqual({
-			role: "zeta.overlay.console",
+			role: "omp.overlay.console",
 			anchor: "bottom",
 			size: "full",
 			head: "Console",
@@ -457,13 +491,13 @@ describe("sheets Tern draws", () => {
 
 		const { props, screen } = sheetOf(ui);
 		expect(props).toEqual({
-			role: "zeta.overlay.autoresearch",
+			role: "omp.overlay.autoresearch",
 			anchor: "bottom",
 			size: "lg",
 			head: [{ t: "Speed up the parser" }, { s: "muted", t: " · Autoresearch" }],
 			modal: true,
 		});
-		expect(screen.p.role).toBe("zeta.app.autoresearch");
+		expect(screen.p.role).toBe("omp.app.autoresearch");
 
 		ui.type("q");
 		await shown;
@@ -512,7 +546,7 @@ describe("sheets Tern draws", () => {
 
 		const { props, screen } = sheetOf(ui);
 		expect(props).toEqual({
-			role: "zeta.overlay.codeReview",
+			role: "omp.overlay.codeReview",
 			anchor: "center",
 			size: "full",
 			head: [{ t: "Code review" }, { s: "muted", t: "Uncommitted changes against " }, { s: "code", t: "main" }],
@@ -543,13 +577,13 @@ describe("sheets Tern draws", () => {
 		const { props, screen } = sheetOf(ui);
 		// A large sheet whose shortcut tables are taller than this narrow pane fills it.
 		expect(props).toEqual({
-			role: "zeta.overlay.hotkeys",
+			role: "omp.overlay.hotkeys",
 			head: "Keyboard shortcuts",
 			anchor: "center",
 			size: "full",
 			modal: true,
 		});
-		expect(screen.p.role).toBe("zeta.app.git.help");
+		expect(screen.p.role).toBe("omp.app.git.help");
 
 		ui.type("q");
 		closed();

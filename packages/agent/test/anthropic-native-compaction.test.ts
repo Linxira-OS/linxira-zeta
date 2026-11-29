@@ -14,10 +14,10 @@ import {
 	shouldUseAnthropicNativeCompaction,
 	shouldUseProviderNativeCompaction,
 	withAnthropicCompactionPreserveData,
-} from "@linxiraos/pi-agent-core/compaction";
-import type { AgentMessage } from "@linxiraos/pi-agent-core";
-import * as ai from "@linxiraos/pi-ai";
-import * as AIError from "@linxiraos/pi-ai/error";
+} from "@oh-my-pi/pi-agent-core/compaction";
+import type { AgentMessage } from "@oh-my-pi/pi-agent-core";
+import * as ai from "@oh-my-pi/pi-ai";
+import * as AIError from "@oh-my-pi/pi-ai/error";
 import type {
 	AnthropicRequestControls,
 	AssistantMessage,
@@ -26,12 +26,12 @@ import type {
 	Model,
 	SimpleStreamOptions,
 	Usage,
-} from "@linxiraos/pi-ai/types";
-import { buildModel } from "@linxiraos/pi-catalog/build";
-import { Effort } from "@linxiraos/pi-catalog/effort";
-import { getBundledModel } from "@linxiraos/pi-catalog/models";
-import type { ModelSpec } from "@linxiraos/pi-catalog/types";
-import * as snapcompact from "@linxiraos/zeta-compact";
+} from "@oh-my-pi/pi-ai/types";
+import { buildModel } from "@oh-my-pi/pi-catalog/build";
+import { Effort } from "@oh-my-pi/pi-catalog/effort";
+import { getBundledModel } from "@oh-my-pi/pi-catalog/models";
+import type { ModelSpec } from "@oh-my-pi/pi-catalog/types";
+import * as snapcompact from "@oh-my-pi/snapcompact";
 
 const ZERO_USAGE: Usage = {
 	input: 0,

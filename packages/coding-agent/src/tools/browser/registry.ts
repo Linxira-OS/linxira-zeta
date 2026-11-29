@@ -1,10 +1,17 @@
 import * as path from "node:path";
 import { isCompiledBinary, logger, untilAborted, workerHostEntry } from "@linxiraos/pi-utils";
 import type { Subprocess } from "bun";
-import type { Browser, CDPSession } from "puppeteer-core";
+import type { Browser } from "puppeteer-core";
 import { ToolAbortError } from "../tool-errors";
 import { ToolError } from "../tool-errors";
-import { findFreeCdpPort, findReusableCdp, gracefulKillTreeOnce, resolveSpawnArgs, waitForCdp } from "./attach";
+import {
+	buildSpawnArgs,
+	findFreeCdpPort,
+	findReusableCdp,
+	gracefulKillTreeOnce,
+	normalizeAppArgs,
+	waitForCdp,
+} from "./attach";
 import { type CmuxKind, CmuxUnavailableError } from "./cmux/rpc";
 import { CmuxSocketClient } from "./cmux/socket-client";
 import {
@@ -15,7 +22,7 @@ import {
 	launchHeadlessBrowser,
 	loadPuppeteer,
 	removeUserDataDir,
-	type UserAgentOverride,
+	type StealthState,
 } from "./launch";
 import { reapOrphanSharedTargets, type SharedTargetScope } from "./orphan-registry";
 import type { RelayKind } from "./relay/kind";
@@ -63,7 +70,7 @@ export interface PuppeteerBrowserHandle extends BrowserHandleCommon {
 	/** Lease on the shared Chromium daemon unit this handle uses; released on dispose. */
 	daemonLease?: UnitLease;
 	subprocess?: Subprocess;
-	stealth: { browserSession: CDPSession | null; override: UserAgentOverride | null };
+	stealth: StealthState;
 }
 
 export interface CmuxBrowserHandle extends BrowserHandleCommon {
@@ -82,7 +89,7 @@ export interface TernBrowserHandle extends BrowserHandleCommon {
 /** omp's own WebKit host process, whose headless web views (one block each) are this handle's tabs. */
 export interface WebKitBrowserHandle extends BrowserHandleCommon {
 	kind: WebKitKind;
-	/** The host process zetacode started and stops with the handle. */
+	/** The host process omp started and stops with the handle. */
 	webkit: WebKitHost;
 }
 
@@ -122,7 +129,9 @@ export function browserKey(kind: BrowserKind): string {
 		case "connected":
 			return `connected:${kind.cdpUrl}`;
 		case "relay":
-			return `relay:${kind.cdpUrl}`;
+			return kind.windowsInstance === undefined
+				? `relay:${kind.cdpUrl}`
+				: `relay-windows:${kind.cdpUrl}:${kind.windowsInstance}`;
 		case "cmux":
 			return `cmux:${kind.socketPath}`;
 		case "tern":
@@ -136,12 +145,12 @@ export interface AcquireBrowserOptions {
 	cwd: string;
 	viewport?: { width: number; height: number; deviceScaleFactor?: number };
 	signal?: AbortSignal;
-	/** Ask a relay served by an older zetacode to restart from the installed one. Default true. */
+	/** Ask a relay served by an older omp to restart from the installed one. Default true. */
 	restartRelay?: boolean;
 }
 
 export async function acquireBrowser(kind: BrowserKind, opts: AcquireBrowserOptions): Promise<BrowserHandle> {
-	if (kind.kind === "spawned") kind = { ...kind, args: resolveSpawnArgs(kind.path, kind.args, opts.cwd) };
+	if (kind.kind === "spawned") kind = { ...kind, args: normalizeAppArgs(kind.path, kind.args, opts.cwd) };
 	const key = browserKey(kind);
 	for (;;) {
 		const existing = browsers.get(key);
@@ -262,11 +271,11 @@ async function openBrowserHandle(kind: BrowserKind, opts: AcquireBrowserOptions)
 		};
 	}
 	if (kind.kind === "headless") {
-		// Every real zetacode process (session, subagent, worker — anything with a CLI
+		// Every real omp process (session, subagent, worker — anything with a CLI
 		// worker host) MUST go through the project-shared daemon-supervised Chromium:
 		// per-process launches are what produced launch storms and orphaned
 		// process trees. The process-local launch survives only for hosts that
-		// cannot spawn the zetacode daemon (bun test, SDK embedding without a CLI entry).
+		// cannot spawn the omp daemon (bun test, SDK embedding without a CLI entry).
 		if (isCompiledBinary() || workerHostEntry() !== null) {
 			return await openSharedHeadlessHandle(kind, opts);
 		}
@@ -280,7 +289,7 @@ async function openBrowserHandle(kind: BrowserKind, opts: AcquireBrowserOptions)
 			kind,
 			browser,
 			wsEndpoint,
-			pid: browser.process?.()?.pid,
+			pid: browser.process()?.pid,
 			userDataDir,
 			refCount: 0,
 			stealth: { browserSession: null, override: null },
@@ -308,12 +317,22 @@ async function openBrowserHandle(kind: BrowserKind, opts: AcquireBrowserOptions)
 	if (kind.kind === "relay") {
 		if (!kind.cdpUrl)
 			throw new ToolError(
-				"No local zetacode browser relay found. Open Chrome with the zetacode extension, or configure browser.relayUrl.",
+				"No local omp browser relay found. Open Chrome with the omp extension, or configure browser.relayUrl.",
 			);
 		const cdpUrl = normalizeConnectedCdpUrl(kind.cdpUrl);
-		// The zetacode extension's native host serves the relay while Chrome runs; nothing here starts it.
-		let outcome = await waitForRelayExtension(cdpUrl, opts.signal);
-		// A host from an older zetacode keeps serving across upgrades. Restart an incompatible one from the installed omp,
+		// The omp extension's native host serves the relay while Chrome runs; nothing here starts it.
+		const { windowsInstance } = kind;
+		let outcome = await waitForRelayExtension(cdpUrl, opts.signal, { windowsInstance });
+		if (windowsInstance !== undefined && outcome !== "ready") {
+			const reason =
+				outcome === "unreachable"
+					? "the verified Windows relay did not answer from WSL"
+					: outcome === "no-extension"
+						? "the Windows relay has not heard from Chrome"
+						: "the Windows relay or Chrome extension is incompatible";
+			throw new ToolError(`Cannot connect to the Windows omp browser relay at ${cdpUrl}: ${reason}.`);
+		}
+		// A host from an older omp keeps serving across upgrades. Restart an incompatible one from the installed omp,
 		// and a compatible older one only while no CDP client uses it; an older one that stays is still usable.
 		if ((outcome === "outdated-relay" || outcome === "idle-older-relay") && opts.restartRelay !== false) {
 			const idleOnly = outcome === "idle-older-relay";
@@ -322,25 +341,27 @@ async function openBrowserHandle(kind: BrowserKind, opts: AcquireBrowserOptions)
 		}
 		if (outcome === "unreachable") {
 			throw new ToolError(
-				`Nothing serves the zetacode browser relay at ${cdpUrl}: Chrome is not running with the zetacode extension. Open Chrome; if the extension is loaded, run \`zetacode browser-relay install\` to register its native host.`,
+				`Nothing serves the omp browser relay at ${cdpUrl}: Chrome is not running with the omp extension. Open Chrome; if the extension is loaded, run \`omp browser-relay install\` to register its native host.`,
 			);
 		}
 		if (outcome === "no-extension") {
 			throw new ToolError(
-				`The zetacode browser relay at ${cdpUrl} is up, but its browser never said hello. Reload the zetacode extension in Chrome.`,
+				`The omp browser relay at ${cdpUrl} is up, but its browser never said hello. Reload the omp extension in Chrome.`,
 			);
 		}
 		if (outcome === "outdated-relay") {
 			throw new ToolError(
-				`The browser relay at ${cdpUrl} comes from an older zeta. Run \`zetacode browser-relay install\` with this omp, then reload the zetacode extension in Chrome.`,
+				`The browser relay at ${cdpUrl} comes from an older omp. Run \`omp browser-relay install\` with this omp, then reload the omp extension in Chrome.`,
 			);
 		}
 		if (outcome === "outdated-extension") {
-			throw new ToolError(`The zetacode extension is out of date. ${UPDATE_RELAY_EXTENSION}`);
+			throw new ToolError(`The omp extension is out of date. ${UPDATE_RELAY_EXTENSION}`);
 		}
 		const puppeteer = await loadPuppeteer();
 		const browser = await connectPuppeteer(puppeteer, {
-			browserURL: cdpUrl,
+			...(windowsInstance === undefined
+				? { browserURL: cdpUrl }
+				: { browserWSEndpoint: `ws://${new URL(cdpUrl).host}/cdp` }),
 			defaultViewport: null,
 			protocolTimeout: BROWSER_PROTOCOL_TIMEOUT_MS,
 		});
@@ -372,7 +393,8 @@ async function openBrowserHandle(kind: BrowserKind, opts: AcquireBrowserOptions)
 		pid = reused.pid;
 	} else {
 		const port = await findFreeCdpPort();
-		const launchArgs = [...appArgs, `--remote-debugging-port=${port}`];
+		const launchArgs = buildSpawnArgs(exe, appArgs);
+		launchArgs.push(`--remote-debugging-port=${port}`);
 		const child = Bun.spawn([exe, ...launchArgs], {
 			cwd: opts.cwd,
 			stdout: "ignore",
@@ -452,7 +474,7 @@ async function disposeBrowserHandle(handle: BrowserHandle, opts: ReleaseBrowserO
 			// The daemon owns the Chromium; this process only drops its CDP
 			// connection and its lease. `kill` is scoped to spawned-app browsers —
 			// stopping the shared unit here would tear down every other session's
-			// tabs. Chrome dies shortly after the last zetacode client in the project
+			// tabs. Chrome dies shortly after the last omp client in the project
 			// releases its lease (unit idle policy), when its CDP endpoint stops
 			// answering after a failed tab cleanup
 			// (`stopSharedBrowserIfUnreachable`), or via an explicit stop
@@ -534,7 +556,7 @@ async function openSharedHeadlessHandle(
 			protocolTimeout: BROWSER_PROTOCOL_TIMEOUT_MS,
 		});
 		// Attaching to the shared daemon is the natural point to sweep targets
-		// left behind by zetacode processes that died without teardown — bounds
+		// left behind by omp processes that died without teardown — bounds
 		// accumulation without a background timer. Best-effort and detached so a
 		// slow reap never delays the open (issue #10022).
 		void reapOrphanSharedTargets(browser, { projectDir: shared.projectDir, daemonName: shared.daemonName });

@@ -5,8 +5,8 @@ import {
 	type LoopSampleFrame,
 	type LoopSampler,
 	summarizeBlock,
-} from "@linxiraos/pi-tui/diag/loop-sampler";
-import { LoopWatchdog } from "@linxiraos/pi-tui/diag/loop-watchdog";
+} from "@oh-my-pi/pi-tui/diag/loop-sampler";
+import { LoopWatchdog } from "@oh-my-pi/pi-tui/diag/loop-watchdog";
 import {
 	currentLoopPhase,
 	logger,
@@ -14,7 +14,7 @@ import {
 	pushLoopPhase,
 	resetLoopPhaseWindow,
 	takeLoopPhaseAttribution,
-} from "@linxiraos/pi-utils";
+} from "@oh-my-pi/pi-utils";
 
 /**
  * Contract: LoopWatchdog turns event-loop lag into exactly one
@@ -697,6 +697,28 @@ function blockLoopInSamplerProbe(ms: number): number {
 }
 
 describe("LoopWatchdog with the JSC sampler", () => {
+	test("keeps the sampling interval when the last watchdog pauses the profiler", async () => {
+		const samplerModule = Bun.resolveSync("@oh-my-pi/pi-tui/diag/loop-sampler", import.meta.dir);
+		const script = [
+			'import { spyOn } from "bun:test";',
+			'import * as jsc from "bun:jsc";',
+			`import { createJscLoopSampler } from ${JSON.stringify(samplerModule)};`,
+			'const start = spyOn(jsc, "startSamplingProfiler");',
+			'const pause = spyOn(jsc, "profile");',
+			"const first = createJscLoopSampler();",
+			"const second = createJscLoopSampler();",
+			"first.start(); second.start(); first.stop(); second.stop();",
+			"console.log(JSON.stringify([start.mock.calls, pause.mock.calls.map(call => call[1])]));",
+		].join("\n");
+		const proc = Bun.spawnSync([process.execPath, "--no-env-file", "--no-install", "--eval", script], {
+			env: { ...process.env, PI_LOOP_SAMPLER: "1" },
+		});
+		expect(proc.exitCode, proc.stderr.toString()).toBe(0);
+		const [starts, pauses] = JSON.parse(proc.stdout.toString());
+		expect(starts).toHaveLength(1);
+		expect(pauses).toEqual([starts[0][1]]);
+	});
+
 	test.skipIf(createJscLoopSampler() === null)("names the function that blocked the loop", () => {
 		const warnSpy = vi.spyOn(logger, "warn").mockImplementation(() => {});
 		let scheduled: (() => void) | undefined;
@@ -727,7 +749,7 @@ describe("LoopWatchdog with the JSC sampler", () => {
 		async () => {
 			// The profiler and the count of running samplers are process-wide, and a watchdog
 			// another test file left running would keep it sampling: run in a fresh process.
-			const watchdogModule = Bun.resolveSync("@linxiraos/pi-tui/diag/loop-watchdog", import.meta.dir);
+			const watchdogModule = Bun.resolveSync("@oh-my-pi/pi-tui/diag/loop-watchdog", import.meta.dir);
 			const script = [
 				'import { samplingProfilerStackTraces } from "bun:jsc";',
 				`import { LoopWatchdog } from ${JSON.stringify(watchdogModule)};`,

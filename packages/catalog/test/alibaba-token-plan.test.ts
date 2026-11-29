@@ -1,13 +1,13 @@
 import { describe, expect, test } from "bun:test";
-import { buildModel } from "@linxiraos/pi-catalog/build";
-import { Effort } from "@linxiraos/pi-catalog/effort";
-import { getBundledModel } from "@linxiraos/pi-catalog/models";
+import { buildModel } from "@oh-my-pi/pi-catalog/build";
+import { Effort } from "@oh-my-pi/pi-catalog/effort";
+import { getBundledModel } from "@oh-my-pi/pi-catalog/models";
 import {
 	ALIBABA_TOKEN_PLAN_BASE_URL,
 	alibabaTokenPlanModelManagerOptions,
-} from "@linxiraos/pi-catalog/provider-models/openai-compat";
-import type { FetchImpl } from "@linxiraos/pi-catalog/types";
-import { serializeAlibabaTokenPlanCredential } from "@linxiraos/pi-catalog/wire/alibaba-token-plan";
+} from "@oh-my-pi/pi-catalog/provider-models/openai-compat";
+import type { FetchImpl } from "@oh-my-pi/pi-catalog/types";
+import { serializeAlibabaTokenPlanCredential } from "@oh-my-pi/pi-catalog/wire/alibaba-token-plan";
 
 describe("QwenCloud Token Plan provider", () => {
 	test("bundles curated capabilities before dynamic discovery", () => {
@@ -190,6 +190,28 @@ describe("QwenCloud Token Plan provider", () => {
 			});
 		}
 		expect(options.dynamicModelsAuthoritative).toBe(true);
+	});
+
+	test("declares image input for DeepSeek V4.1 Flash from ID-only discovery (#20773)", async () => {
+		const fetchMock: FetchImpl = () =>
+			Promise.resolve(
+				Response.json({
+					data: [
+						{ id: "deepseek-v4.1-flash", owned_by: "qwencloud" },
+						{ id: "deepseek-v4.1-flash-1017", owned_by: "qwencloud" },
+					],
+				}),
+			);
+		const options = alibabaTokenPlanModelManagerOptions({
+			apiKey: serializeAlibabaTokenPlanCredential("sk-sp-test", ""),
+			fetch: fetchMock,
+		});
+		const models = await options.fetchDynamicModels?.();
+		for (const id of ["deepseek-v4.1-flash", "deepseek-v4.1-flash-1017"]) {
+			const discovered = models?.find(model => model.id === id);
+			if (!discovered) throw new Error(`${id} missing from discovery`);
+			expect(buildModel(discovered).input).toEqual(["text", "image"]);
+		}
 	});
 
 	test("routes discovery to the credential's region when it is China (Beijing)", async () => {

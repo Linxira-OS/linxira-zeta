@@ -1,12 +1,12 @@
 import { describe, expect, test } from "bun:test";
-import { Tokenizer } from "@linxiraos/pi-agent-core";
+import { Tokenizer } from "@oh-my-pi/pi-agent-core";
 import {
 	countResponsesHistoryTokens,
 	trimRemoteCompactionInputToContextWindow,
-} from "@linxiraos/pi-agent-core/compaction/openai";
-import { estimateImageTokens } from "@linxiraos/pi-agent-core/image-tokens";
-import type { Model, UserMessage } from "@linxiraos/pi-ai/types";
-import { getBundledModel } from "@linxiraos/pi-catalog/models";
+} from "@oh-my-pi/pi-agent-core/compaction/openai";
+import { estimateImageTokens } from "@oh-my-pi/pi-agent-core/image-tokens";
+import type { Model, UserMessage } from "@oh-my-pi/pi-ai/types";
+import { getBundledModel } from "@oh-my-pi/pi-catalog/models";
 
 /** Base64 PNG whose IHDR declares `width`x`height`; the pixel data is irrelevant to sizing. */
 function pngWithSize(width: number, height: number): string {

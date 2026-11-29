@@ -1,11 +1,16 @@
-import { describe, expect, setSystemTime, test } from "bun:test";
-import { Agent, ThinkingLevel } from "@linxiraos/pi-agent-core";
-import type { Model } from "@linxiraos/pi-ai";
-import { buildModel } from "@linxiraos/pi-catalog/build";
-import { Effort } from "@linxiraos/pi-catalog/effort";
-import { createModelMentionSource, getModelMentionSuggestions } from "@linxiraos/zeta/autocomplete/model-mention";
-import { ModelRegistry } from "@linxiraos/zeta/config/model-registry";
-import { Settings } from "@linxiraos/zeta/config/settings";
+import { describe, expect, setSystemTime, spyOn, test } from "bun:test";
+import { Agent, ThinkingLevel } from "@oh-my-pi/pi-agent-core";
+import type { Model } from "@oh-my-pi/pi-ai";
+import { buildModel } from "@oh-my-pi/pi-catalog/build";
+import * as authRules from "@oh-my-pi/pi-catalog/compat/auth";
+import * as catalog from "@oh-my-pi/pi-catalog/compat/providers";
+import { Effort } from "@oh-my-pi/pi-catalog/effort";
+import {
+	createModelMentionSource,
+	getModelMentionSuggestions,
+} from "@oh-my-pi/pi-coding-agent/autocomplete/model-mention";
+import { ModelRegistry } from "@oh-my-pi/pi-coding-agent/config/model-registry";
+import { Settings } from "@oh-my-pi/pi-coding-agent/config/settings";
 import {
 	buildBrowserItems,
 	buildSearchAffinity,
@@ -13,11 +18,11 @@ import {
 	rankModelItems,
 	resolveRoleAssignments,
 	sortModelItems,
-} from "@linxiraos/zeta/modes/view-model/overlays/model-browser";
-import { AgentSession } from "@linxiraos/zeta/session/agent-session";
-import { AuthStorage } from "@linxiraos/zeta/session/auth-storage";
-import { SessionManager } from "@linxiraos/zeta/session/session-manager";
-import { currentTheme } from "@linxiraos/pi-tui/theme/runtime";
+} from "@oh-my-pi/pi-coding-agent/modes/view-model/overlays/model-browser";
+import { AgentSession } from "@oh-my-pi/pi-coding-agent/session/agent-session";
+import { AuthStorage } from "@oh-my-pi/pi-coding-agent/session/auth-storage";
+import { SessionManager } from "@oh-my-pi/pi-coding-agent/session/session-manager";
+import { currentTheme } from "@oh-my-pi/pi-tui/theme/runtime";
 import { createModelBrowserSource } from "../src/modes/model-browser-source";
 import { ModelBrowser, modelPreview } from "../src/ui/overlays/pickers/model-browser";
 import { isSeparator, ModelBrowserState } from "../src/ui/overlays/pickers/model-browser-state";
@@ -26,7 +31,7 @@ import { mountLayer } from "./helpers/layer-terminal";
 
 /** Optional presentation metadata a catalog or discovery source may attach. */
 type NativeMetadata = Pick<Model, "description" | "isNew" | "isBeta" | "isRecommended" | "int" | "tps"> &
-	Partial<Pick<Model, "cost" | "kind" | "pricingStatus">>;
+	Partial<Pick<Model, "cost" | "kind" | "name" | "pricingStatus">>;
 
 function makeModel(provider: string, id: string, metadata?: NativeMetadata): Model {
 	return buildModel({
@@ -222,6 +227,41 @@ describe("createModelMentionSource", () => {
 });
 
 describe("ModelBrowser search ranking", () => {
+	test("the picker uses an opted-in display name without changing the model selector", () => {
+		const id = "example-v4";
+		const model = makeModel("example", id, { name: "Example Four" });
+		const provider = spyOn(catalog, "providerEntry").mockImplementation(key =>
+			key === model.provider ? { id: model.provider, defaultModel: id, useModelNamesInPicker: true } : undefined,
+		);
+		try {
+			const browser = makeBrowser([model], []);
+			const item = browser.selected()!;
+			expect(item.selector).toBe(`example/${id}`);
+			const row = firstRow(browser, 120);
+			expect(row).toContain(model.name);
+			expect(row).not.toContain(model.id);
+		} finally {
+			provider.mockRestore();
+		}
+	});
+
+	test("searching a connected account name finds its model rather than the same ID on another provider", () => {
+		const id = "example-v4";
+		const name = "Example Cloud subscription";
+		const connected = spyOn(authRules, "providerConnectedName").mockImplementation(key =>
+			key === "example-cloud" ? name : undefined,
+		);
+		try {
+			const browser = makeBrowser([makeModel("example-key", id), makeModel("example-cloud", id)], []);
+			browser.setQuery(name);
+			expect(browser.visible.flatMap(row => (isSeparator(row) ? [] : [row.selector]))).toEqual([
+				`example-cloud/${id}`,
+			]);
+		} finally {
+			connected.mockRestore();
+		}
+	});
+
 	test("headless candidates preserve picker relevance and affinity ordering", () => {
 		const models = [makeModel("a", "example-2"), makeModel("b", "example-2"), makeModel("a", "other")];
 		const roles: RoleAssignments = {};
@@ -882,7 +922,7 @@ describe("Factory Droid dated credit rates over time", () => {
 
 describe("serviceTierFor", () => {
 	test("labels the live session tier rather than the configured setting", async () => {
-		// The setting asks for ultrafast, but `/fast ultra` and `/slow` act on the
+		// The setting asks for ultrafast, but `/ultrafast` and `/slow` act on the
 		// session's per-family map; the browser must follow the session.
 		const settings = Settings.isolated({ "tier.openai": "ultrafast" });
 		const astra = makeModel("openai", "gpt-6-astra");

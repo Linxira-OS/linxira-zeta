@@ -1,6 +1,4 @@
 import type { IsoBackendKind } from "@linxiraos/pi-natives";
-import type { IsolationContext } from "../task/isolation-runner";
-import { prepareIsolationContext } from "../task/isolation-runner";
 import type { IsolationHandle, WorktreeBaseline } from "../task/worktree";
 import { captureBaseline, cleanupIsolation, ensureIsolation, getRepoRoot } from "../task/worktree";
 

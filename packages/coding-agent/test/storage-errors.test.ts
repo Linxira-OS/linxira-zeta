@@ -2,10 +2,10 @@ import { Database } from "bun:sqlite";
 import { expect, test } from "bun:test";
 import * as fs from "node:fs/promises";
 import * as path from "node:path";
-import { SqliteAuthCredentialStore } from "@linxiraos/pi-ai";
-import { AgentStorage } from "@linxiraos/zeta/session/agent-storage";
-import { HistoryStorage } from "@linxiraos/zeta/session/history-storage";
-import { TempDir } from "@linxiraos/pi-utils";
+import { SqliteAuthCredentialStore } from "@oh-my-pi/pi-ai";
+import { AgentStorage } from "@oh-my-pi/pi-coding-agent/session/agent-storage";
+import { HistoryStorage } from "@oh-my-pi/pi-coding-agent/session/history-storage";
+import { TempDir } from "@oh-my-pi/pi-utils";
 
 async function corruptDatabase(dbPath: string): Promise<Uint8Array<ArrayBuffer>> {
 	const db = new Database(dbPath);
@@ -136,7 +136,7 @@ test("concurrent agent and auth startup share one private recovered database", a
 		agent.recordModelUsage("openai/concurrent-recovery");
 		await auth.saveApiKey("concurrent-provider", "concurrent-secret");
 		expect(agent.getModelUsageOrder()).toEqual(["openai/concurrent-recovery"]);
-		expect(agent.listAuthCredentials("concurrent-provider")).toMatchObject([
+		expect(await agent.listAuthCredentials("concurrent-provider")).toMatchObject([
 			{ credential: { type: "api_key", key: "concurrent-secret" } },
 		]);
 		if (process.platform !== "win32") {

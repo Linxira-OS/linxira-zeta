@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "bun:test";
-import { TempDir } from "@linxiraos/pi-utils";
-import { HistoryStorage } from "@linxiraos/zeta/session/history-storage";
+import { HistoryStorage } from "@oh-my-pi/pi-coding-agent/session/history-storage";
+import { TempDir } from "@oh-my-pi/pi-utils";
 
 let tempDir: TempDir | null = null;
 
@@ -39,9 +39,7 @@ describe("HistoryStorage.search", () => {
 		storage.delete(deleted.id);
 		expect(storage.getRecent(10).map(entry => entry.prompt)).toEqual(["commit two"]);
 		expect(storage.search("commit", 10).map(entry => entry.prompt)).toEqual(["commit two"]);
-		const reinsert = storage.add("commit one");
-		vi.advanceTimersByTime(100);
-		await reinsert;
+		await seed(storage, ["commit one"]);
 		expect(storage.search("commit", 10).map(entry => entry.prompt)).toEqual(["commit one", "commit two"]);
 	});
 

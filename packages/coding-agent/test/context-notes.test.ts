@@ -1,23 +1,23 @@
 import { describe, expect, it, vi } from "bun:test";
 import * as path from "node:path";
-import { convertOpenAICodexResponsesTools } from "@linxiraos/pi-ai/providers/openai-codex-responses";
-import { isJsonSchemaValueValid } from "@linxiraos/pi-ai/utils/schema";
-import { validateToolCall } from "@linxiraos/pi-ai/utils/validation";
-import { buildModel } from "@linxiraos/pi-catalog/build";
-import { Settings } from "@linxiraos/zeta/config/settings";
+import { convertOpenAICodexResponsesTools } from "@oh-my-pi/pi-ai/providers/openai-codex-responses";
+import { isJsonSchemaValueValid } from "@oh-my-pi/pi-ai/utils/schema";
+import { validateToolCall } from "@oh-my-pi/pi-ai/utils/validation";
+import { buildModel } from "@oh-my-pi/pi-catalog/build";
+import { Settings } from "@oh-my-pi/pi-coding-agent/config/settings";
 import {
 	CONTEXT_NOTES_ENTRY_TYPE,
 	getContextNotes,
 	MAX_CONTEXT_NOTES_BYTES,
-} from "@linxiraos/zeta/session/context-notes";
-import type { ContextNotesEntry } from "@linxiraos/zeta/session/context-notes";
-import type { CustomEntry, ResetBoundaryEntry, SessionEntry } from "@linxiraos/zeta/session/session-entries";
-import { SessionManager } from "@linxiraos/zeta/session/session-manager";
-import { ContextNotesTool, NewContextTool } from "@linxiraos/zeta/tools/context-notes";
-import type { ToolSession } from "@linxiraos/zeta/tools/index";
-import { TempDir } from "@linxiraos/pi-utils";
+} from "@oh-my-pi/pi-coding-agent/session/context-notes";
+import type { ContextNotesEntry } from "@oh-my-pi/pi-coding-agent/session/context-notes";
+import type { CustomEntry, ResetBoundaryEntry, SessionEntry } from "@oh-my-pi/pi-coding-agent/session/session-entries";
+import { SessionManager } from "@oh-my-pi/pi-coding-agent/session/session-manager";
+import { ContextNotesTool, NewContextTool } from "@oh-my-pi/pi-coding-agent/tools/context-notes";
+import type { ToolSession } from "@oh-my-pi/pi-coding-agent/tools/index";
+import { TempDir } from "@oh-my-pi/pi-utils";
 
-import { cfgCompactionExperimentalContextManagement } from "@linxiraos/zeta/session/context-settings";
+import { cfgCompactionExperimentalContextManagement } from "@oh-my-pi/pi-coding-agent/session/context-settings";
 
 const NOW = "2026-09-04T00:00:00.000Z";
 
@@ -189,6 +189,25 @@ describe("experimental context notes", () => {
 		const advisorBound = toolSession(settings, SessionManager.inMemory(), "advisor-session");
 		expect(ContextNotesTool.createIf(advisorBound)).toBeNull();
 	});
+	it("saves notes when the same branch advances while disk preparation is pending", async () => {
+		const sessionManager = SessionManager.inMemory();
+		const settings = Settings.isolated({ "compaction.experimentalContextManagement": true });
+		const tool = ContextNotesTool.createIf(toolSession(settings, sessionManager));
+		if (!tool) throw new Error("expected context notes tool");
+		const pendingEnsure = Promise.withResolvers<void>();
+		const ensureSpy = vi.spyOn(sessionManager, "ensureOnDisk").mockImplementation(() => pendingEnsure.promise);
+		try {
+			const pendingWrite = tool.execute("same-branch", { text: "keep me" });
+			await Promise.resolve();
+			sessionManager.appendCustomEntry("test_branch_advance");
+			pendingEnsure.resolve();
+			await pendingWrite;
+			expect(getContextNotes(sessionManager.getBranch())).toMatchObject({ text: "keep me" });
+		} finally {
+			ensureSpy.mockRestore();
+		}
+	});
+
 	it("does not append notes when the branch changes while disk preparation is pending", async () => {
 		const sessionManager = SessionManager.inMemory();
 		const settings = Settings.isolated({ "compaction.experimentalContextManagement": true });
@@ -197,14 +216,37 @@ describe("experimental context notes", () => {
 		const pendingEnsure = Promise.withResolvers<void>();
 		const ensureSpy = vi.spyOn(sessionManager, "ensureOnDisk").mockImplementation(() => pendingEnsure.promise);
 		try {
+			const rootId = sessionManager.appendCustomEntry("test_root");
+			sessionManager.appendCustomEntry("test_leaf");
 			const pendingWrite = tool.execute("stale-branch", { text: "must not persist" });
 			await Promise.resolve();
+			sessionManager.branch(rootId);
 			sessionManager.appendCustomEntry("test_branch_change");
 			pendingEnsure.resolve();
 			await expect(pendingWrite).rejects.toThrow("session branch changed");
 			expect(getContextNotes(sessionManager.getBranch())).toBeUndefined();
 		} finally {
 			ensureSpy.mockRestore();
+		}
+	});
+
+	it("rejects a pending save when navigation selects an existing descendant", async () => {
+		const manager = SessionManager.inMemory();
+		const settings = Settings.isolated({ "compaction.experimentalContextManagement": true });
+		const tool = new ContextNotesTool(toolSession(settings, manager));
+		const root = manager.appendCustomEntry("root");
+		const child = manager.appendCustomEntry("child");
+		manager.branch(root);
+		const disk = Promise.withResolvers<void>();
+		const ensure = vi.spyOn(manager, "ensureOnDisk").mockReturnValue(disk.promise);
+		try {
+			const save = tool.execute("save", { text: "belongs to root" });
+			manager.branch(child);
+			disk.resolve();
+			await expect(save).rejects.toThrow("session branch changed");
+			expect(getContextNotes(manager.getBranch())).toBeUndefined();
+		} finally {
+			ensure.mockRestore();
 		}
 	});
 

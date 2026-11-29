@@ -8,18 +8,18 @@
  */
 
 import { afterEach, beforeEach, describe, expect, it, vi } from "bun:test";
-import type { AgentMessage } from "@linxiraos/pi-agent-core";
-import { resetSettingsForTest, Settings } from "@linxiraos/zeta/config/settings";
+import type { AgentMessage } from "@oh-my-pi/pi-agent-core";
+import { resetSettingsForTest, Settings } from "@oh-my-pi/pi-coding-agent/config/settings";
 import {
 	hindsightBackend,
 	rebindMemoryBackendForCwd,
 	reloadMentalModelsForSession,
-} from "@linxiraos/zeta/hindsight/backend";
-import { HindsightApi } from "@linxiraos/zeta/hindsight/client";
-import { HindsightRetainQueue, type HindsightSessionState } from "@linxiraos/zeta/hindsight/state";
-import type { AgentSessionEventListener } from "@linxiraos/zeta/session/agent-session";
-import { TempDir } from "@linxiraos/pi-utils";
-import { getAgentDir, setAgentDir } from "@linxiraos/pi-utils/dirs";
+} from "@oh-my-pi/pi-coding-agent/hindsight/backend";
+import { HindsightApi } from "@oh-my-pi/pi-coding-agent/hindsight/client";
+import { HindsightRetainQueue, type HindsightSessionState } from "@oh-my-pi/pi-coding-agent/hindsight/state";
+import type { AgentSessionEventListener } from "@oh-my-pi/pi-coding-agent/session/agent-session";
+import { TempDir } from "@oh-my-pi/pi-utils";
+import { getAgentDir, setAgentDir } from "@oh-my-pi/pi-utils/dirs";
 
 import {
 	cfgHindsightBankId,
@@ -28,14 +28,13 @@ import {
 	cfgHindsightRecallBudget,
 	cfgHindsightRetainMission,
 	cfgHindsightScoping,
-} from "@linxiraos/zeta/hindsight/settings";
+} from "@oh-my-pi/pi-coding-agent/hindsight/settings";
 
 interface FakeSessionDeps {
 	sessionId: string | null;
 	cwd?: string;
 	entries?: Array<{ role: "user" | "assistant"; text: string }>;
 	settings?: Settings;
-	xdevEntries?: Array<{ name: string; summary: string }>;
 }
 
 // Primary states resolve their retain outbox under the agent dir.
@@ -99,14 +98,13 @@ function makeFakeSession(deps: FakeSessionDeps) {
 		emitNotice: () => {},
 		settleMemoryBackend: async () => {},
 		getHindsightSessionState: () => hindsightState,
-		getXdevToolEntries: () => deps.xdevEntries ?? [],
 		setHindsightSessionState(state: HindsightSessionState | undefined) {
 			const previous = hindsightState;
 			hindsightState = state;
 			return previous;
 		},
 		emit(event: Parameters<AgentSessionEventListener>[0]) {
-			//DISABLED(biome-unknown-rule) lint/complexity/noUselessSpread: listeners may change during dispatch
+			// oxlint-disable-next-line unicorn/no-useless-spread -- listeners may change during dispatch
 			for (const l of [...listeners]) l(event);
 		},
 		listenerCount: () => listeners.size,
@@ -422,28 +420,6 @@ describe("hindsightBackend first-turn injection", () => {
 		expect(session.getHindsightSessionState()?.hasRecalledForFirstTurn).toBe(false);
 	});
 
-	it("names memory tools by their xd:// URL only when they are mounted as devices", async () => {
-		const settings = Settings.isolated({
-			"memory.backend": "hindsight",
-			"hindsight.apiUrl": "http://localhost:8888",
-		});
-		const session = makeFakeSession({
-			sessionId: "s-xd",
-			xdevEntries: [{ name: "recall", summary: "Search memory" }],
-		});
-		await hindsightBackend.start({
-			session: session as never,
-			settings,
-			modelRegistry: {} as never,
-			agentDir: "/tmp",
-			taskDepth: 0,
-		});
-
-		const prompt = await hindsightBackend.buildDeveloperInstructions("/tmp", "/tmp", settings, session as never);
-		expect(prompt).toContain("Use `xd://recall` proactively");
-		expect(prompt).toContain("Use `retain` to store");
-	});
-
 	it("places the <mental_models> block above the <memories> recall block in developer instructions", async () => {
 		// Stable, curated semantic memory must come first so the LLM's prior is
 		// anchored on it; the volatile per-turn recall block follows. Ordering
@@ -682,15 +658,14 @@ describe("hindsightBackend live bank routing", () => {
 		});
 
 		const initial = session.getHindsightSessionState();
-		// No bankId is configured, so the default bank base ("zeta") applies.
-		expect(initial?.bankId).toBe("zeta");
+		expect(initial?.bankId).toBe("omp");
 		expect(initial?.retainTags).toBeUndefined();
 
 		cfgHindsightScoping.set(settings, "per-project");
 		await hindsightBackend.applySettings!(session as never, ["hindsight.scoping"]);
 
 		const next = session.getHindsightSessionState();
-		expect(next?.bankId).toBe("zeta-proj");
+		expect(next?.bankId).toBe("omp-proj");
 		expect(next).not.toBe(initial);
 	});
 
@@ -780,21 +755,21 @@ describe("hindsightBackend live bank routing", () => {
 
 		const next = session.getHindsightSessionState();
 		expect(next).not.toBe(initial);
-		// With scoping=per-project the base falls back to the default ("zeta"),
+		// With scoping=per-project the base falls back to the default ("omp"),
 		// so the reset bank id picks up the project suffix from cwd.
-		expect(next?.bankId).toBe("zeta-_new_xengamekit");
+		expect(next?.bankId).toBe("omp-_new_xengamekit");
 
 		await next!.enqueueRetain("call-reset", [{ content: "post-reset fact", context: "reset routing" }]);
 		await next!.flushRetainQueue();
 
 		expect(retainBatchSpy).toHaveBeenCalledTimes(1);
-		expect(retainBatchSpy.mock.calls[0][0]).toBe("zeta-_new_xengamekit");
+		expect(retainBatchSpy.mock.calls[0][0]).toBe("omp-_new_xengamekit");
 	});
 
 	// Companion case: when `hindsight.scoping` is `global`, clearing the
-	// non-empty bankId should restore the bare `zetacode` default — the operator's
+	// non-empty bankId should restore the bare `omp` default — the operator's
 	// stated expectation in the live repro from #1902.
-	it("routes future retains to the bare zetacode bank when bankId is cleared in global scoping", async () => {
+	it("routes future retains to the bare omp bank when bankId is cleared in global scoping", async () => {
 		const retainBatchSpy = vi.spyOn(HindsightApi.prototype, "retainBatch").mockResolvedValue({} as never);
 		vi.spyOn(HindsightApi.prototype, "createBank").mockResolvedValue({} as never);
 		const settings = Settings.isolated({
@@ -818,13 +793,13 @@ describe("hindsightBackend live bank routing", () => {
 		await hindsightBackend.applySettings!(session as never, ["hindsight.bankId"]);
 
 		const next = session.getHindsightSessionState();
-		expect(next?.bankId).toBe("zeta");
+		expect(next?.bankId).toBe("omp");
 
 		await next!.enqueueRetain("call-reset-global", [{ content: "post-reset global fact" }]);
 		await next!.flushRetainQueue();
 
 		expect(retainBatchSpy).toHaveBeenCalledTimes(1);
-		expect(retainBatchSpy.mock.calls[0][0]).toBe("zeta");
+		expect(retainBatchSpy.mock.calls[0][0]).toBe("omp");
 	});
 
 	it("coalesces synchronous routing edits so rebuilt states do not leak agent listeners", async () => {
@@ -930,6 +905,9 @@ describe("hindsightBackend live bank routing", () => {
 });
 
 describe("hindsightBackend cwd rebind", () => {
+	// Every move here starts from a running Hindsight state.
+	const hindsightRan = { memoryRan: true };
+
 	beforeEach(() => {
 		resetSettingsForTest();
 	});
@@ -957,18 +935,18 @@ describe("hindsightBackend cwd rebind", () => {
 			agentDir: "/tmp",
 			taskDepth: 0,
 		});
-		expect(session.getHindsightSessionState()?.bankId).toBe("zeta-source");
+		expect(session.getHindsightSessionState()?.bankId).toBe("omp-source");
 
 		deps.cwd = "/work/destination";
-		await rebindMemoryBackendForCwd(session as never);
+		await rebindMemoryBackendForCwd(session as never, hindsightRan);
 
 		const next = session.getHindsightSessionState();
-		expect(next?.bankId).toBe("zeta-destination");
+		expect(next?.bankId).toBe("omp-destination");
 
 		await next!.enqueueRetain("call-destination", [{ content: "fact from the destination project" }]);
 		await next!.flushRetainQueue();
 		expect(retainBatchSpy).toHaveBeenCalledTimes(1);
-		expect(retainBatchSpy.mock.calls[0][0]).toBe("zeta-destination");
+		expect(retainBatchSpy.mock.calls[0][0]).toBe("omp-destination");
 	});
 
 	it.each([
@@ -1001,7 +979,7 @@ describe("hindsightBackend cwd rebind", () => {
 			expect(createBank).toHaveBeenCalledTimes(1);
 
 			missionSetting.override(settings, "destination mission");
-			await rebindMemoryBackendForCwd(session as never);
+			await rebindMemoryBackendForCwd(session as never, hindsightRan);
 			const rebound = session.getHindsightSessionState();
 			if (!rebound) throw new Error("Hindsight fixture lost its state");
 			await rebound.enqueueRetain("call-rebound", [{ content: "destination fact" }]);
@@ -1054,7 +1032,7 @@ describe("hindsightBackend cwd rebind", () => {
 		const secondEdit = hindsightBackend.applySettings!(session as never, ["hindsight.bankId"]);
 		gate.resolve();
 
-		await rebindMemoryBackendForCwd(session as never);
+		await rebindMemoryBackendForCwd(session as never, hindsightRan);
 
 		await Promise.all([firstEdit, secondEdit]);
 		expect(session.getHindsightSessionState()?.bankId).toBe("second");
@@ -1073,7 +1051,7 @@ describe("hindsightBackend cwd rebind", () => {
 			);
 			return settledState;
 		});
-		await rebindMemoryBackendForCwd(session as never);
+		await rebindMemoryBackendForCwd(session as never, hindsightRan);
 		expect(session.getHindsightSessionState()?.bankId).toBe("third");
 		await thirdEdit;
 		session.getHindsightSessionState()?.dispose();
@@ -1115,7 +1093,7 @@ describe("hindsightBackend cwd rebind", () => {
 			await parked.promise;
 			// Requested while the doomed attempt is still in flight, so it
 			// coalesces onto the same task; the retry clears the failure for both.
-			const move = rebindMemoryBackendForCwd(session as never);
+			const move = rebindMemoryBackendForCwd(session as never, hindsightRan);
 			gate.resolve();
 			await Promise.all([edit, move]);
 

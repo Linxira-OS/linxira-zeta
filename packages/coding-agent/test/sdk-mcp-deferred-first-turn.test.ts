@@ -1,14 +1,13 @@
-// @ts-nocheck — merge checkpoint: test callsites lag the OMP 19.1 API migration
 import { afterEach, describe, expect, it, vi } from "bun:test";
-import { type } from "@linxiraos/zeta-schema";
-import { createMockModel } from "@linxiraos/pi-ai/providers/mock";
-import { ModelRegistry } from "@linxiraos/zeta/config/model-registry";
-import { Settings } from "@linxiraos/zeta/config/settings";
-import { type MCPLoadResult, MCPManager, type MCPStartupStatus } from "@linxiraos/zeta/mcp/manager";
-import { createAgentSession } from "@linxiraos/zeta/sdk";
-import { MCP_DISCOVERY_TURN_WAIT_MS } from "@linxiraos/zeta/session/agent-session";
-import { SessionManager } from "@linxiraos/zeta/session/session-manager";
-import { TempDir } from "@linxiraos/pi-utils";
+import { type } from "@oh-my-pi/omptype";
+import { createMockModel } from "@oh-my-pi/pi-ai/providers/mock";
+import { ModelRegistry } from "@oh-my-pi/pi-coding-agent/config/model-registry";
+import { Settings } from "@oh-my-pi/pi-coding-agent/config/settings";
+import { type MCPLoadResult, MCPManager, type MCPStartupStatus } from "@oh-my-pi/pi-coding-agent/mcp/manager";
+import { createAgentSession } from "@oh-my-pi/pi-coding-agent/sdk";
+import { MCP_DISCOVERY_TURN_WAIT_MS } from "@oh-my-pi/pi-coding-agent/session/agent-session";
+import { SessionManager } from "@oh-my-pi/pi-coding-agent/session/session-manager";
+import { TempDir } from "@oh-my-pi/pi-utils";
 import { createInMemoryAuthStorage } from "./helpers/agent-session-setup";
 
 // Contract: UI/RPC sessions (`hasUI`) defer MCP discovery off startup. A prompt that
@@ -94,9 +93,10 @@ function probeTools(): MCPTools {
 function fakeServers() {
 	let connected: MCPTools = [];
 	const discovery = Promise.withResolvers<MCPLoadResult>();
-	vi.spyOn(MCPManager.prototype, "discoverAndConnect").mockImplementation(() => discovery.promise);
+	const connect = vi.spyOn(MCPManager.prototype, "discoverAndConnect").mockImplementation(() => discovery.promise);
 	vi.spyOn(MCPManager.prototype, "getTools").mockImplementation(() => connected);
 	return {
+		connect,
 		/** Closes discovery's startup window with `tools` connected. */
 		closeStartupWindow(tools: MCPTools): void {
 			connected = tools;
@@ -114,7 +114,7 @@ function fakeServers() {
 	};
 }
 
-async function createDeferredSession() {
+async function createDeferredSession(options?: { deferStartupWork?: boolean }) {
 	const servers = fakeServers();
 	const root = TempDir.createSync("@pi-mcp-first-turn-");
 	cleanups.push(() => root.removeSync());
@@ -123,8 +123,9 @@ async function createDeferredSession() {
 	cleanups.push(() => auth.close());
 	const mock = createMockModel({ handler: { content: ["done"] } });
 	let turnsStarted = 0;
-	const { session } = await createAgentSession({
+	const { session, startDeferredInteractiveWork } = await createAgentSession({
 		cwd: root.path(),
+		deferInteractiveStartupWork: options?.deferStartupWork,
 		agentDir: root.path(),
 		modelRegistry: new ModelRegistry(auth),
 		model: mock,
@@ -157,16 +158,22 @@ async function createDeferredSession() {
 		systemPrompts.push((context.systemPrompt ?? []).join("\n"));
 		return mock.stream(model, context, options);
 	};
-	return { session, servers, systemPrompts, turnsStarted: () => turnsStarted };
+	return { session, servers, startDeferredInteractiveWork, systemPrompts, turnsStarted: () => turnsStarted };
 }
 
 describe("createAgentSession deferred MCP discovery and the first turn", () => {
-	it("holds the first turn until in-flight discovery lands so its request carries the MCP routes", async () => {
-		const { session, servers, systemPrompts, turnsStarted } = await createDeferredSession();
+	it("an early first turn starts MCP discovery without waiting for interactive warmup", async () => {
+		const { session, servers, startDeferredInteractiveWork, systemPrompts, turnsStarted } =
+			await createDeferredSession({
+				deferStartupWork: true,
+			});
 		const started = () => turnsStarted() > 0;
+		expect(servers.connect).not.toHaveBeenCalled();
 		vi.useFakeTimers();
 		const prompted = session.prompt("hello");
 		await parkOnFirstTimer(started);
+		expect(servers.connect).toHaveBeenCalledTimes(1);
+		startDeferredInteractiveWork?.();
 		// Without the wait the turn starts within this window, still lacking MCP.
 		await stepUntil(started, MCP_DISCOVERY_TURN_WAIT_MS - DEADLINE_SLACK_MS);
 		expect(turnsStarted()).toBe(0);
@@ -174,6 +181,7 @@ describe("createAgentSession deferred MCP discovery and the first turn", () => {
 		vi.useRealTimers();
 		await prompted;
 		expect(systemPrompts[0]).toContain(MCP_TOOL_NAME);
+		expect(servers.connect).toHaveBeenCalledTimes(1);
 	});
 
 	it("holds the first turn for servers still connecting after discovery's startup window", async () => {

@@ -1,8 +1,7 @@
 import { type AgentMessage, type AgentToolResult, ThinkingLevel } from "@linxiraos/pi-agent-core";
 import type { CompactionOutcome } from "@linxiraos/pi-agent-core/compaction";
 import type { ImageContent, Model, UsageReport } from "@linxiraos/pi-ai";
-import type { OAuthProvider } from "@linxiraos/pi-ai/oauth/types";
-import * as os from "node:os";
+import { LoginCancelledError } from "@linxiraos/pi-ai/error";
 import * as path from "node:path";
 import * as vcs from "@linxiraos/pi-natives/vcs";
 import { type JSXNode, type KeyEvent, signal, type UiNode, untrack } from "@linxiraos/pi-tui";
@@ -10,16 +9,11 @@ import type { TspSpan } from "@linxiraos/pi-wire";
 import { actionKey, formatKeyHint } from "../../ui/keys/hints";
 import { getAgentDir, getProjectDir, logger, normalizePathForComparison, sanitizeText } from "@linxiraos/pi-utils";
 import { ADVISOR_DEFAULT_TOOL_NAMES } from "../../advisor/advise-tool";
-import {
-	discoverAdvisorConfigs,
-	loadWatchdogConfigFile,
-	resolveAdvisorConfigEditPath,
-	saveWatchdogConfigFile,
-} from "../../advisor/config";
+import { loadWatchdogConfigFile, resolveAdvisorConfigEditPath, saveWatchdogConfigFile } from "../../advisor/config";
 import { reset as resetCapabilities } from "../../capability";
 import type { AdvisorConfigScope } from "../../advisor/advisor-config-types";
 import { showGitOverlay } from "../../cli/git-tui";
-import { formatLoginIdentity } from "../../cli/oauth-terminal";
+import { formatLoginIdentity, loginFollowUps } from "../../cli/oauth-terminal";
 import {
 	acquireModelRoleMutation,
 	applyModelPreset,
@@ -51,6 +45,7 @@ import type {
 	SubmittedUserInput,
 } from "../../modes/types";
 import type { SessionOAuthAccountList } from "../../session/agent-session-types";
+import type { AiuTotals } from "../../session/aiu-billing";
 import type { ResetCreditAccountStatus, ResetCreditRedeemOutcome } from "../../session/auth-storage";
 import { credentialStoreLabel } from "../../session/auth-broker-config";
 import {
@@ -70,12 +65,14 @@ import { SessionManager } from "../../session/session-manager";
 import { loadPinnedSessionIds, setSessionPinned } from "../../session/session-pins";
 import { FileSessionStorage } from "../../session/session-storage";
 import { listLogoutAccounts, logoutCredential } from "../../slash-commands/helpers/logout";
-import type { LogoutAccount } from "../view-model/overlays/logout-account-selector";
+import { connectedProviderName } from "../view-model/chrome/format";
+import type { LogoutAccount, LogoutAccountAction } from "../view-model/overlays/logout-account-selector";
 import { describeRedeemOutcome, toResetUsageAccounts } from "../../slash-commands/helpers/reset-usage";
 import { toSessionPinAccounts } from "../../slash-commands/helpers/session-pin";
 import {
 	accountIdentityLabel,
 	collectStoredAccounts,
+	usageAuthRejectedHint,
 	collectUnreportedAccounts,
 	selectReportableAccounts,
 } from "../../slash-commands/helpers/usage-accounts";
@@ -103,8 +100,6 @@ import { listLiveToolRecords, liveToolRecordFromSession } from "../../extensibil
 import { createExtensionDashboardRuntime } from "../components/extensions/dashboard-runtime";
 import { type ModelRoleSelectionScope } from "../view-model/overlays/model-hub";
 import { createModelBrowserSource } from "../model-browser-source";
-import { loadDirectoryPickerSource } from "../directory-picker-source";
-import type { DirectoryPickerSource } from "../view-model/overlays/directory-picker";
 import { formatSessionContinuationNotice } from "../persistence-failure";
 import { type ResetUsageAccount } from "../view-model/overlays/reset-usage-selector";
 import { type BranchVariantPath } from "../view-model/overlays/rewind-selector";
@@ -125,9 +120,8 @@ import { LoginDialog, LoginDialogState } from "../../ui/overlays/panels/login-di
 import { UsageDashboard } from "../../ui/overlays/panels/usage-dashboard";
 import { UsageDashboardModel } from "../../ui/overlays/panels/usage-dashboard-model";
 import { AgentHub, type AgentHubHandle, type AgentHubProps } from "../../ui/overlays/pickers/agent-hub";
-import { AgentsHub } from "../../ui/overlays/pickers/agents-hub";
+import { AgentsHub, type AgentsHubHandle } from "../../ui/overlays/pickers/agents-hub";
 import { CopySelector } from "../../ui/overlays/pickers/copy-selector";
-import { DirectoryPickerOverlay } from "../../ui/overlays/pickers/directory-picker";
 import { HistorySearch } from "../../ui/overlays/pickers/history-search";
 import { LogoutAccountSelector } from "../../ui/overlays/pickers/logout-account-selector";
 import { ModelHub, type ModelHubProps } from "../../ui/overlays/pickers/model-hub";
@@ -135,15 +129,17 @@ import type { ModelHubState } from "../../ui/overlays/pickers/model-hub-state";
 import { ModelPicker, type ModelPickerProps, prewarmModelPicker } from "../../ui/overlays/pickers/model-picker";
 import { type OAuthAuthState, OAuthSelector } from "../../ui/overlays/pickers/oauth-selector";
 import { ResetUsageSelector } from "../../ui/overlays/pickers/reset-usage-selector";
-import { RewindSelector, rewindTargets } from "../../ui/overlays/pickers/rewind-selector";
+import { hasRewindPoint, RewindSelector } from "../../ui/overlays/pickers/rewind-selector";
 import { SessionAccountSelector } from "../../ui/overlays/pickers/session-account-selector";
-import { SessionSelector, type SessionSelectorProps } from "../../ui/overlays/pickers/session-selector";
+import {
+	SessionSelector,
+	sessionSelectorFocus,
+	type SessionSelectorProps,
+} from "../../ui/overlays/pickers/session-selector";
 import { ThinkingSelector } from "../../ui/overlays/pickers/thinking-selector";
 import { TreeSelector } from "../../ui/overlays/pickers/tree-selector";
 import { PluginSelector } from "../../ui/overlays/plugins/selector";
 import { createPluginSettingsPage } from "../../ui/overlays/plugins/settings";
-import { takeSettingsPageRequest } from "../../ui/overlays/settings/page-request";
-import { createRuntimeSettingsPages } from "../../ui/overlays/settings/runtime-pages";
 import { SettingsWindow, type StatusLinePreview } from "../../ui/overlays/settings/settings";
 import type { OverlayHandle, OverlayOptions } from "../../ui/shell/overlays";
 import { StatusBarPreview } from "../../ui/status/composer-facts";
@@ -158,6 +154,7 @@ import {
 	outcomeLinesView,
 	REWIND_PAGE,
 	successText,
+	transcriptFocus,
 	usageDashboardView,
 } from "./selector-views";
 
@@ -192,6 +189,25 @@ function statusLinePreview(preview: StatusLinePreview): Partial<StatusLineSettin
 /** Keys of a select sheet go to its `picker`. */
 const pickerFocus = (root: UiNode): UiNode => firstOfKind(root, "picker");
 
+/**
+ * History sizes from which a picker's first terminal paint takes about 100 ms (headless profiles:
+ * a /copy or /rewind tail of 600 entries 130–220 ms, a /tree of 5,814 entries 27 ms). A smaller
+ * history opens at once: a loading notice would only flash.
+ */
+const SLOW_TRANSCRIPT_PICKER_ENTRIES = 300;
+const SLOW_TREE_PICKER_ENTRIES = 20_000;
+
+/** The entries under `roots`, counted without recursion: a long session nests thousands deep. */
+function treeSize(roots: readonly SessionTreeNode[]): number {
+	let size = 0;
+	const pending = [...roots];
+	for (let node = pending.pop(); node; node = pending.pop()) {
+		size++;
+		for (const child of node.children) pending.push(child);
+	}
+	return size;
+}
+
 /** Menus that open at most once: a repeat request focuses the open one. */
 type MenuKind = "settings" | "model-picker" | "model-hub" | "agents-dashboard" | "agent-hub" | "usage-dashboard";
 
@@ -221,6 +237,8 @@ export class SelectorController {
 	#openMenus = new Map<MenuKind, OpenMenu>();
 	/** The open agent hub's handle (deep links into the open hub). */
 	#agentHub: AgentHubHandle | undefined;
+	/** A history picker waiting for its loading notice's frame. */
+	#historyPickerOpening: Promise<void> | undefined;
 
 	constructor(private ctx: InteractiveModeContext) {}
 
@@ -242,11 +260,6 @@ export class SelectorController {
 		const handle = this.ctx.shell.overlays.show(
 			sheet ? view : () => fullscreenMenuView(kind, view(), options.onKey),
 			{
-				// Fullscreen menus (Settings, Model Hub, dashboards) own the pointer while
-				// open, as the pre-pi-tui TUI did (1000+1003+1006: click, hover and wheel).
-				// Without this they inherited the composer's "off" and ANSI terminals never
-				// reported pointer input, though the prefs/picker widgets already handle it.
-				mouse: "any",
 				focus: root => {
 					const screen = sheet ? root : layerContent(root);
 					menu.focus = options.onKey ? root : (options.focus?.(screen) ?? screen);
@@ -329,30 +342,52 @@ export class SelectorController {
 	 * Show a picker in the composer's place until it calls `done`; the composer
 	 * and its focus come back then. Keys go to the screen's first picker.
 	 */
-	#showInEditorArea(
-		build: (done: () => void) => JSXNode,
-		focus: OverlayOptions["focus"] = pickerFocus,
-		onClose?: () => void,
-	): void {
+	#showInEditorArea(build: (done: () => void) => JSXNode, focus: OverlayOptions["focus"] = pickerFocus): void {
 		const done = (): void => handle.close();
-		const handle = this.ctx.showEditorAreaDialog(() => build(done), {
-			focus,
-			...(onClose === undefined ? {} : { onClose }),
-		});
+		const handle = this.ctx.showEditorAreaDialog(() => build(done), { focus });
+	}
+
+	/**
+	 * Say the history is loading before a picker that draws it: the terminal paints such a picker in
+	 * one frame that takes a while on a long session, and until then the keypress showed nothing.
+	 * The notice takes the composer hint's place, so nothing on screen moves.
+	 */
+	async #presentHistoryLoader(): Promise<void> {
+		const composer = this.ctx.composer;
+		const symbols = currentTheme().symbols;
+		composer.setNotice([
+			{ t: symbols.symbol("status.pending"), s: "accent" },
+			{ t: " " },
+			{ t: "Loading the session history…", s: "dim em" },
+		]);
+		await this.ctx.shell.nextFrame();
+		// The caller opens its picker before the next frame: the notice stays on screen while that frame paints.
+		composer.setNotice(undefined);
+	}
+
+	/**
+	 * Open a history picker with `open`: at once, or, when the terminal renderer would take a while
+	 * to paint its `slow` history, after a frame showing the loading notice. A request while one
+	 * waits joins it and opens nothing of its own: the composer still holds the keys then, and a
+	 * second picker would stack on the first.
+	 */
+	#openHistoryPicker(slow: boolean, open: () => void): Promise<void> {
+		if (this.#historyPickerOpening) return this.#historyPickerOpening;
+		if (!slow || this.ctx.shell.native()) {
+			open();
+			return Promise.resolve();
+		}
+		const opening = this.#presentHistoryLoader()
+			.then(open)
+			.finally(() => {
+				this.#historyPickerOpening = undefined;
+			});
+		this.#historyPickerOpening = opening;
+		return opening;
 	}
 
 	showSettingsSelector(): void {
-		const requestedPage = takeSettingsPageRequest();
-		if (this.#focusOpenMenu("settings")) {
-			if (requestedPage === undefined) return;
-			// A direct command (/2fa, /channels, /im) while Settings is open must
-			// land on its child page, not merely raise the existing window. Close
-			// and rebuild it with the request; the pending `themes` continuation
-			// for the old menu aborts on the menu identity check below.
-			const open = this.#openMenus.get("settings");
-			if (open?.handle && !open.handle.closed) open.handle.close();
-		}
-		const initialRuntimePage = requestedPage;
+		if (this.#focusOpenMenu("settings")) return;
 		const menu = this.#claimMenu("settings");
 		// Startup-deferred extensions bind first, so the todo backend row lists their backends.
 		const themes = this.ctx.session.hasPendingDeferredExtensions
@@ -385,8 +420,6 @@ export class SelectorController {
 								graphics: this.ctx.shell.host?.driver.capabilities.images != null,
 							},
 							pluginsPage: createPluginSettingsPage,
-							runtimePages: createRuntimeSettingsPages(),
-							...(initialRuntimePage === undefined ? {} : { initialPage: "interaction", initialRuntimePage }),
 							callbacks: {
 								onChange: (id, value) => {
 									this.handleSettingChange(id, value);
@@ -450,24 +483,28 @@ export class SelectorController {
 	 * idiom): compact subscriptions grid + daily activity heatmap, with the
 	 * classic full report one keypress away. Takes no transcript space.
 	 */
-	showUsageDashboard(reports: UsageReport[]): void {
+	showUsageDashboard(reports: UsageReport[], sessionAiu?: AiuTotals): void {
 		// Checked here, not before the fetch: a repeat `/usage` whose fetch lands
 		// while the first dashboard is open focuses it instead of stacking a copy.
 		const kind = "usage-dashboard";
 		if (this.#focusOpenMenu(kind)) return;
 		const authStorage = this.ctx.session.modelRegistry.authStorage;
-		const accounts = selectReportableAccounts(
-			collectStoredAccounts(authStorage),
-			provider => authStorage.usage.providerFor(provider) !== undefined,
-		);
-		if (reports.length === 0 && accounts.length === 0) {
+		const dashboardData = (reports: UsageReport[]) => {
+			const accounts = selectReportableAccounts(
+				collectStoredAccounts(authStorage),
+				provider => authStorage.usage.providerFor(provider) !== undefined,
+			);
+			const unavailableAccounts = collectUnreportedAccounts(reports, accounts).map(account => ({
+				provider: account.provider,
+				label: [accountIdentityLabel(account), usageAuthRejectedHint(account)].filter(Boolean).join(" — "),
+			}));
+			return { reports, unavailableAccounts };
+		};
+		const data = dashboardData(reports);
+		if (reports.length === 0 && data.unavailableAccounts.length === 0 && sessionAiu === undefined) {
 			this.ctx.showWarning("No usage data available.");
 			return;
 		}
-		const unavailableAccounts = collectUnreportedAccounts(reports, accounts).map(account => ({
-			provider: account.provider,
-			label: accountIdentityLabel(account),
-		}));
 		const currentProvider = this.ctx.session.model?.provider;
 		const activeAccount = currentProvider
 			? this.ctx.session.modelRegistry.authStorage.oauth.identity(currentProvider, this.ctx.session.sessionId)
@@ -476,9 +513,9 @@ export class SelectorController {
 		const menu = this.#claimMenu(kind);
 		const size = this.ctx.shell.size;
 		const dashboard = new UsageDashboardModel({
-			reports,
-			unavailableAccounts,
-			renderDetail: (width, current) =>
+			...data,
+			sessionAiu,
+			renderDetail: (width, { reports: current, unavailableAccounts }) =>
 				renderUsageReports(
 					current,
 					currentTheme(),
@@ -499,7 +536,10 @@ export class SelectorController {
 					throw error;
 				}
 			},
-			refresh: () => this.ctx.session.fetchUsageReports(),
+			refresh: async () => {
+				const refreshed = await this.ctx.session.fetchUsageReports();
+				return refreshed && dashboardData(refreshed);
+			},
 			terminalRows: () => size().rows,
 			onClose: () => this.#closeMenu(menu),
 		});
@@ -555,7 +595,7 @@ export class SelectorController {
 				defaultToolNames: ADVISOR_DEFAULT_TOOL_NAMES,
 				externalEditor: text => {
 					const command = getEditorCommand();
-					return command ? openInEditor(command, text) : Promise.resolve(null);
+					return command ? this.ctx.suspend(() => openInEditor(command, text)) : Promise.resolve(null);
 				},
 				scopedModels: this.ctx.session.scopedModels,
 				availableToolNames: this.ctx.session.getAdvisorAvailableToolNames(),
@@ -568,17 +608,10 @@ export class SelectorController {
 				loadDoc: async scope => loadWatchdogConfigFile(await resolveAdvisorConfigEditPath(scope, dirs)),
 				save: async (scope, doc) => {
 					await saveWatchdogConfigFile(await resolveAdvisorConfigEditPath(scope, dirs), doc);
-					// Re-discover the merged roster (project + user) so the live advisors
-					// reflect cross-level precedence, not just the edited file.
-					const discovered = await discoverAdvisorConfigs(cwd, agentDir);
-					const count = this.ctx.session.applyAdvisorConfigs(
-						discovered.advisors,
-						discovered.sharedInstructions,
-						discovered.sharedMaxNotesPerUpdate,
-					);
+					const { count, warnings } = await this.ctx.session.reloadAdvisorConfigs();
 					this.ctx.statusLine.refresh();
-					if (discovered.warnings.length > 0) {
-						this.ctx.showWarning(`WATCHDOG.yml: ${sanitizeDisplayWarnings(discovered.warnings).join("; ")}`);
+					if (warnings.length > 0) {
+						this.ctx.showWarning(`WATCHDOG.yml: ${sanitizeDisplayWarnings(warnings).join("; ")}`);
 					}
 					this.ctx.showStatus(
 						count > 0
@@ -708,19 +741,24 @@ export class SelectorController {
 			model => this.ctx.session.effectiveServiceTier(model),
 		);
 		const size = this.ctx.shell.size;
-		let reload: (() => Promise<void>) | undefined;
-		const handle = this.#showFullscreenMenu("agents-dashboard", menu, () =>
-			AgentsHub({
-				deps,
-				rows: () => size().rows,
-				onCancel: () => this.#closeMenu(menu),
-				ref: hub => {
-					reload = hub.reload;
-				},
-			}),
+		let hub: AgentsHubHandle | undefined;
+		const handle = this.#showFullscreenMenu(
+			"agents-dashboard",
+			menu,
+			() =>
+				AgentsHub({
+					deps,
+					rows: () => size().rows,
+					onCancel: () => this.#closeMenu(menu),
+					ref: instance => {
+						hub = instance;
+					},
+				}),
+			// The hub swaps its root (picker ↔ card): keys go through the layer, not a node it replaces.
+			{ onKey: key => hub?.onKey(key) ?? false },
 		);
 		try {
-			await reload?.();
+			await hub?.reload();
 		} catch (error) {
 			// A dashboard that never loaded must not block the next `/agents`.
 			handle.close();
@@ -1194,6 +1232,7 @@ export class SelectorController {
 				done();
 				void this.#loginThenReopenModelHub(providerId);
 			},
+			onManageAccess: url => openPath(url),
 			onCatalogRefreshed: async () => {
 				await this.ctx.session.refreshScopedModels();
 				return this.ctx.session.scopedModels;
@@ -1390,43 +1429,43 @@ export class SelectorController {
 	}
 
 	/** The rewind selector (Esc Esc), its outline on the latest turn, or on entry `startAt` (a turn's Rewind to here…). */
-	showUserMessageSelector(startAt?: string): void {
+	async showUserMessageSelector(startAt?: string): Promise<void> {
 		const entries = this.ctx.sessionManager.getBranch().filter(isTranscriptEntry);
-		if (entries.length === 0) {
+		if (!hasRewindPoint(entries)) {
 			this.ctx.showStatus("No messages to branch from");
 			return;
 		}
 
-		if (rewindTargets(entries).length === 0) {
-			this.ctx.showStatus("No messages to branch from");
-			return;
-		}
-		const done = () => {
-			overlay?.close();
-			this.focusActiveEditorArea();
-		};
-		// Fullscreen alternate-screen overlay: the replica draws over the live
-		// transcript, and the normal screen stays untouched until the rewind
-		// itself rewrites it.
-		const native = this.ctx.shell.native();
-		const overlay = this.ctx.shell.overlays.show(
-			() =>
-				fullscreenMenuView(
-					"rewind",
-					RewindSelector({
-						entries,
-						siblingPaths: entryId => this.#siblingBranchPaths(entryId),
-						startAt,
-						terminalRows: () => this.ctx.shell.size().rows,
-						...(native ? { replica: turns => this.ctx.createTranscriptReplica(turns) } : {}),
-						onSelect: entryId => void this.#rewindFromTranscript(entryId, done),
-						onCancel: done,
-					}),
-					undefined,
-					REWIND_PAGE,
-				),
-			{ focus: layerDock },
-		);
+		return this.#openHistoryPicker(entries.length >= SLOW_TRANSCRIPT_PICKER_ENTRIES, () => {
+			const done = () => {
+				overlay?.close();
+				this.focusActiveEditorArea();
+			};
+			// Fullscreen alternate-screen overlay: the replica draws over the live
+			// transcript, and the normal screen stays untouched until the rewind
+			// itself rewrites it.
+			const native = this.ctx.shell.native();
+			const overlay = this.ctx.shell.overlays.show(
+				() =>
+					fullscreenMenuView(
+						"rewind",
+						RewindSelector({
+							entries,
+							siblingPaths: entryId => this.#siblingBranchPaths(entryId),
+							startAt,
+							terminalRows: () => this.ctx.shell.size().rows,
+							...(native
+								? { replica: (turns, clipped) => this.ctx.createTranscriptReplica(turns, clipped) }
+								: {}),
+							onSelect: entryId => void this.#rewindFromTranscript(entryId, done),
+							onCancel: done,
+						}),
+						undefined,
+						REWIND_PAGE,
+					),
+				{ focus: layerDock },
+			);
+		});
 	}
 
 	/**
@@ -1627,7 +1666,7 @@ export class SelectorController {
 			return;
 		}
 		if (turn === "rewind") {
-			this.showUserMessageSelector(entry.id);
+			await this.showUserMessageSelector(entry.id);
 			return;
 		}
 		if (turn === "fork") {
@@ -1665,7 +1704,7 @@ export class SelectorController {
 		);
 	}
 
-	showCopySelector(): void {
+	async showCopySelector(): Promise<void> {
 		// The session on screen: a focused subagent's transcript, else the main one.
 		const session = this.ctx.viewSession;
 		const entries = session.sessionManager.getBranch().filter(isTranscriptEntry);
@@ -1674,39 +1713,41 @@ export class SelectorController {
 			return;
 		}
 
-		const done = () => {
-			overlay?.close();
-			this.focusActiveEditorArea();
-		};
-		const overlay = this.ctx.shell.overlays.show(
-			() =>
-				fullscreenMenuView(
-					"copy",
-					CopySelector({
-						entries,
-						onPick: (content, label) => {
-							done();
-							if (!content.trim()) {
-								this.ctx.showStatus("Nothing to copy in that item");
-								return;
-							}
-							void copyToClipboard(content);
-							this.ctx.showStatus(`Copied ${label} to clipboard`);
-						},
-						onOpen: (href, label) => {
-							done();
-							openPath(href);
-							this.ctx.showStatus(`Opening ${label}: ${href}`);
-						},
-						onCancel: done,
-						terminalRows: () => this.ctx.shell.size().rows,
-					}),
-				),
-			{ focus: layerContent },
-		);
+		return this.#openHistoryPicker(entries.length >= SLOW_TRANSCRIPT_PICKER_ENTRIES, () => {
+			const done = () => {
+				overlay?.close();
+				this.focusActiveEditorArea();
+			};
+			const overlay = this.ctx.shell.overlays.show(
+				() =>
+					fullscreenMenuView(
+						"copy",
+						CopySelector({
+							entries,
+							onPick: (content, label) => {
+								done();
+								if (!content.trim()) {
+									this.ctx.showStatus("Nothing to copy in that item");
+									return;
+								}
+								void copyToClipboard(content);
+								this.ctx.showStatus(`Copied ${label} to clipboard`);
+							},
+							onOpen: (href, label) => {
+								done();
+								openPath(href);
+								this.ctx.showStatus(`Opening ${label}: ${href}`);
+							},
+							onCancel: done,
+							terminalRows: () => this.ctx.shell.size().rows,
+						}),
+					),
+				{ focus: layerContent },
+			);
+		});
 	}
 
-	showTreeSelector(): void {
+	async showTreeSelector(): Promise<void> {
 		const tree = this.ctx.sessionManager.getTree();
 		const realLeafId = this.ctx.sessionManager.getLeafId();
 
@@ -1715,6 +1756,12 @@ export class SelectorController {
 			return;
 		}
 
+		return this.#openHistoryPicker(treeSize(tree) >= SLOW_TREE_PICKER_ENTRIES, () =>
+			this.#mountTreeSelector(tree, realLeafId),
+		);
+	}
+
+	#mountTreeSelector(tree: readonly SessionTreeNode[], realLeafId: string | null): void {
 		this.#showInEditorArea(done =>
 			TreeSelector({
 				roots: tree,
@@ -1764,7 +1811,7 @@ export class SelectorController {
 
 						if (summaryChoice === undefined) {
 							// User pressed escape - re-show tree selector
-							this.showTreeSelector();
+							void this.showTreeSelector();
 							return;
 						}
 
@@ -1824,7 +1871,7 @@ export class SelectorController {
 						if (result.aborted) {
 							// Summarization aborted - re-show tree selector
 							this.ctx.showStatus("Branch summarization cancelled");
-							this.showTreeSelector();
+							void this.showTreeSelector();
 							return;
 						}
 						if (result.cancelled) {
@@ -1945,59 +1992,7 @@ export class SelectorController {
 		}
 	}
 
-	/**
-	 * `/cd` with no path: browse folders in the editor area and switch the
-	 * session to the chosen one through the `/move` relocation path.
-	 *
-	 * Ctrl+R (or the Resume action) opens the resume picker scoped to the
-	 * highlighted folder instead of switching. Esc closes without a change.
-	 */
-	async showDirectoryPicker(): Promise<void> {
-		if (this.ctx.session.isStreaming) {
-			this.ctx.showWarning("Wait for the current response to finish or abort it before changing directory.");
-			return;
-		}
-		const initialPath = this.ctx.sessionManager.getCwd();
-		let source: DirectoryPickerSource;
-		try {
-			source = await loadDirectoryPickerSource();
-		} catch (error) {
-			this.ctx.showError(
-				`Failed to load the folder picker: ${error instanceof Error ? error.message : String(error)}`,
-			);
-			return;
-		}
-		let picked: string | undefined;
-		let resumePath: string | undefined;
-		const closed = Promise.withResolvers<void>();
-		this.#showInEditorArea(
-			done =>
-				DirectoryPickerOverlay({
-					source,
-					initialPath,
-					home: os.homedir(),
-					onSelect: directory => {
-						picked = directory;
-						done();
-					},
-					onResume: directory => {
-						resumePath = directory;
-						done();
-					},
-					onCancel: done,
-				}),
-			root => firstOfKind(root, "list"),
-			closed.resolve,
-		);
-		await closed.promise;
-		if (resumePath) {
-			await this.showSessionSelector(undefined, { workspacePath: resumePath });
-			return;
-		}
-		if (picked) await this.ctx.handleMoveCommand(picked, { allowCreate: false });
-	}
-
-	async showSessionSelector(source?: ForeignSessionSource, options?: { workspacePath?: string }): Promise<void> {
+	async showSessionSelector(source?: ForeignSessionSource): Promise<void> {
 		let sessions: SessionInfo[];
 		let onSelectSession: (session: SessionInfo) => Promise<boolean>;
 		let selectorOptions: Omit<SessionSelectorProps, "sessions" | "onSelect" | "onCancel" | "onExit">;
@@ -2044,51 +2039,14 @@ export class SelectorController {
 				title: `Import ${sourceName} Session`,
 				showCwd: true,
 			};
-		} else if (this.ctx.backendAttach) {
-			// Attached TUI: list the Host's sessions, not this process's replica
-			// files. Selecting one reattaches the same backend session id.
-			const attached = this.ctx.backendAttach;
-			const { sessions: backendSessions } = await attached.client.listSessions();
-			sessions = backendSessions.map(info => ({
-				path: `backend:${info.id}`,
-				id: info.id,
-				cwd: info.cwd,
-				branch: info.branch,
-				title: info.name,
-				created: new Date(info.created ?? 0),
-				modified: new Date(info.modified ?? 0),
-				messageCount: info.messageCount ?? 0,
-				size: 0,
-				firstMessage: info.firstMessage ?? "",
-				allMessagesText: "",
-			}));
-			onSelectSession = async session => {
-				try {
-					await attached.reattach(session.id);
-					return true;
-				} catch (error) {
-					this.ctx.showError(
-						`Could not attach to ${session.id}: ${error instanceof Error ? error.message : String(error)}`,
-					);
-					return false;
-				}
-			};
-			selectorOptions = { title: "Resume Session", showCwd: true };
 		} else {
-			const workspacePath = options?.workspacePath;
-			const pickerCwd = workspacePath ?? this.ctx.sessionManager.getCwd();
-			const pickerSessionDir =
-				workspacePath !== undefined &&
-				normalizePathForComparison(workspacePath) !== normalizePathForComparison(this.ctx.sessionManager.getCwd())
-					? SessionManager.getDefaultSessionDir(workspacePath, undefined, new FileSessionStorage())
-					: this.ctx.sessionManager.getSessionDir();
 			const [listing, pinnedIds] = await Promise.all([
 				SessionManager.listForPicker(
-					pickerCwd,
-					pickerSessionDir,
+					this.ctx.sessionManager.getCwd(),
+					this.ctx.sessionManager.getSessionDir(),
 					undefined,
 					cfgSessionWorktreeScope.get(this.ctx.settings),
-					{ settings: this.ctx.settings },
+					this.ctx.settings,
 				),
 				loadPinnedSessionIds(),
 			]);
@@ -2117,7 +2075,7 @@ export class SelectorController {
 				onRename: async (session, title): Promise<string | undefined> => {
 					if (this.ctx.sessionManager.getSessionFile() === session.path) {
 						// A session that has only been read does not hold
-						// its ownership lease, so another zetacode process can
+						// its ownership lease, so another omp process can
 						// claim it; the live rename would then fork onto
 						// a sibling and still report success, leaving the
 						// row here pointing at the old path. Claim the
@@ -2125,7 +2083,7 @@ export class SelectorController {
 						// someone else.
 						const claim = new FileSessionStorage().claimSession(session.id, session.path);
 						if (!claim) {
-							throw new Error("Failed to rename session: it is currently in use by another zetacode process");
+							throw new Error("Failed to rename session: it is currently in use by another omp process");
 						}
 						try {
 							const renamed = await this.ctx.sessionManager.setSessionName(title, "user");
@@ -2150,8 +2108,7 @@ export class SelectorController {
 					this.ctx.applySessionPin(session.id, pinned);
 				},
 				historyMatcher,
-				projectName: path.basename(pickerCwd),
-				...(workspacePath === undefined ? {} : { showCwd: true }),
+				projectName: path.basename(getProjectDir()),
 				completeSessions: listing.complete,
 				loadAllSessions: () => SessionManager.listAllForPicker(),
 				pinnedIds,
@@ -2201,7 +2158,7 @@ export class SelectorController {
 						},
 					}),
 				),
-			{ focus: layerContent },
+			{ focus: sessionSelectorFocus },
 		);
 	}
 
@@ -2259,23 +2216,38 @@ export class SelectorController {
 			(options?.followContinuation ? await findSessionContinuation(sessionPath) : undefined);
 		const target = await this.#relocateStranded(continuation?.session.path ?? sessionPath);
 		await this.ctx.prepareSessionSwitch();
-		this.ctx.resetObserverRegistry();
 		// AgentSession owns the transaction. It restores the complete source state
 		// if applying the target project's cwd fails, including in-memory sessions.
 		let modelFallbackWarning: string | undefined;
-		if (
-			(await this.ctx.session.switchSession(target.sessionPath, {
+		// The warning of the last cwd application, which names where the session ends up. Shown after the
+		// re-render below, which would clear it; a switch that does not commit renders nothing more, so a
+		// rollback's warning shows at once.
+		let memoryWarning: string | undefined;
+		let switched = false;
+		try {
+			switched = await this.ctx.session.switchSession(target.sessionPath, {
 				onCwdChange: async (newCwd, sourceCwd) => {
+					memoryWarning = undefined;
 					if (normalizePathForComparison(newCwd) === normalizePathForComparison(sourceCwd)) return true;
-					return this.ctx.applyCwdChange(newCwd);
+					return this.ctx.applyCwdChange(newCwd, {
+						// The switch calls back with the directory this resume started in only to roll back to it.
+						restore: normalizePathForComparison(newCwd) === normalizePathForComparison(previousCwd),
+						onWarning: warning => {
+							memoryWarning = warning;
+						},
+					});
 				},
 				onModelFallback: warning => {
 					modelFallbackWarning = warning;
 				},
-			})) === false
-		) {
-			return false;
+			});
+		} finally {
+			if (!switched && memoryWarning) this.ctx.showWarning(memoryWarning);
 		}
+		if (!switched) return false;
+		// Only now does the session manager name the resumed file: the reset points the main
+		// session at it and rebuilds the subagent tray from it. A failed switch keeps both.
+		this.ctx.resetObserverRegistry();
 		this.ctx.clearTransientSessionUi();
 		const newCwd = this.ctx.sessionManager.getCwd();
 		const movedProject = normalizePathForComparison(newCwd) !== normalizePathForComparison(previousCwd);
@@ -2302,6 +2274,7 @@ export class SelectorController {
 		}
 		if (continuation) this.ctx.showWarning(formatSessionContinuationNotice(continuation));
 		if (modelFallbackWarning) this.ctx.showWarning(modelFallbackWarning);
+		if (memoryWarning) this.ctx.showWarning(memoryWarning);
 		return true;
 	}
 
@@ -2310,7 +2283,7 @@ export class SelectorController {
 	 * {@link SessionManager.isStrandedIn}) into it before resuming: its recorded
 	 * directory is gone and cannot be entered.
 	 * Returns the session file to switch to.
-	 * @throws when the move fails, e.g. another zetacode process writes the session.
+	 * @throws when the move fails, e.g. another omp process writes the session.
 	 */
 	async #relocateStranded(sessionPath: string): Promise<{ sessionPath: string; movedFrom?: string }> {
 		const sessionManager = this.ctx.sessionManager;
@@ -2379,8 +2352,9 @@ export class SelectorController {
 	 * comes back at once. Returns true when credentials were stored.
 	 */
 	async #handleOAuthLogin(providerId: string): Promise<boolean> {
-		this.ctx.showStatus(`Logging in to ${providerId}…`);
-		const { getOAuthCredentialProvider, PASTE_CODE_LOGIN_PROVIDERS } = await loadProviderAuthUi();
+		const { getOAuthCredentialProvider, getOAuthProviders, PASTE_CODE_LOGIN_PROVIDERS } = await loadProviderAuthUi();
+		const provider = getOAuthProviders().find(candidate => candidate.id === providerId);
+		this.ctx.showStatus(provider ? `Starting sign-in: ${provider.name}…` : "Starting sign-in…");
 		const useManualInput = PASTE_CODE_LOGIN_PROVIDERS.has(providerId);
 		const restoreEditor = () => handle.close();
 		const dialog = new LoginDialogState(
@@ -2395,7 +2369,7 @@ export class SelectorController {
 		);
 		const handle = this.ctx.showEditorAreaDialog(() => LoginDialog({ state: dialog }));
 		try {
-			const identity = await this.ctx.session.modelRegistry.authStorage.oauth.login(providerId as OAuthProvider, {
+			const identity = await this.ctx.session.modelRegistry.authStorage.oauth.login(providerId, {
 				signal: dialog.signal,
 				onBrowserSession: captureBrowserSession,
 				onAuth: (info: { url: string; launchUrl?: string; instructions?: string }) => {
@@ -2415,7 +2389,7 @@ export class SelectorController {
 				onManualCodeInput: useManualInput
 					? signal =>
 							dialog.showManualInput(
-								`Paste the authorization code (or full redirect URL), then press ${formatKeyHint("enter")}:`,
+								`If sign-in didn’t finish, paste the address from your browser (or the code it shows), then press ${formatKeyHint("enter")}:`,
 								signal,
 							)
 					: undefined,
@@ -2436,7 +2410,17 @@ export class SelectorController {
 			const destination = await credentialStoreLabel(getOAuthCredentialProvider(providerId));
 			this.ctx.present(() =>
 				outcomeLinesView([
-					["success", successText(`Successfully logged in to ${providerId}${who ? ` as ${who}` : ""}`)],
+					[
+						"success",
+						successText(
+							`Successfully logged in to ${connectedProviderName(providerId)}${who ? ` as ${who}` : ""}`,
+						),
+					],
+					...(identity
+						? loginFollowUps(providerId, identity, `/login ${providerId}`).map(
+								({ tone, text }) => [tone, text] as const,
+							)
+						: []),
 					["dim", `Credentials saved to ${destination}`],
 				]),
 			);
@@ -2447,6 +2431,11 @@ export class SelectorController {
 				// surfaced "Login cancelled".
 				return false;
 			}
+			if (error instanceof LoginCancelledError) {
+				// Declining the provider's consent screen is a choice, not a failure.
+				this.ctx.showStatus(error.message);
+				return false;
+			}
 			this.ctx.showError(`Login failed: ${error instanceof Error ? error.message : String(error)}`);
 			return false;
 		} finally {
@@ -2454,25 +2443,50 @@ export class SelectorController {
 		}
 	}
 
-	async #handleCredentialLogout(providerId: string, account: LogoutAccount): Promise<void> {
+	async #handleCredentialLogout(
+		providerId: string,
+		account: LogoutAccount,
+		action: LogoutAccountAction,
+	): Promise<void> {
+		const providerName = connectedProviderName(providerId);
 		try {
 			// Before the logout: removing a broker-unserved provider's last local login hands it back to the broker.
 			const source = await credentialStoreLabel(providerId);
-			const { removed, remainingSource } = await logoutCredential(
+			const { removed, remainingSource, signOutError } = await logoutCredential(
 				this.ctx.session,
 				providerId,
 				account.credentialId,
+				action,
 			);
 			if (!removed) {
-				this.ctx.showError(`Logout skipped: ${account.label} is no longer stored for ${providerId}.`);
+				this.ctx.showError(`Logout skipped: ${account.label} is no longer stored for ${providerName}.`);
 				return;
 			}
 
+			const signedOut = account.connection
+				? action === "sign-out-local" || signOutError !== undefined
+					? `Signed out ${account.label} on this device`
+					: `Disconnected ${account.label} from ${providerName}`
+				: `Successfully logged out ${account.label} from ${providerName}`;
 			const lines: [string, string][] = [
-				["success", successText(`Successfully logged out ${account.label} from ${providerId}`)],
+				["success", successText(signedOut)],
 				["dim", `Credential removed from ${source}`],
 			];
-			if (remainingSource) lines.push(["warning", `${providerId} is still authenticated via ${remainingSource}`]);
+			if (signOutError !== undefined) {
+				const manage = account.connection?.manage;
+				lines.push([
+					"warning",
+					manage ? `Could not disconnect the account. Finish at ${manage.label}: ${manage.url}` : signOutError,
+				]);
+			}
+			if (remainingSource) {
+				lines.push([
+					"warning",
+					account.connection
+						? `${providerName} is still available through another sign-in or key.`
+						: `${providerName} is still authenticated via ${remainingSource}`,
+				]);
+			}
 			this.ctx.present(() => outcomeLinesView(lines));
 		} catch (error: unknown) {
 			this.ctx.showError(`Logout failed: ${error instanceof Error ? error.message : String(error)}`);
@@ -2492,24 +2506,26 @@ export class SelectorController {
 		}
 		const { getOAuthProviders } = await loadProviderAuthUi();
 		const provider = getOAuthProviders().find(candidate => candidate.id === providerId);
+		const providerName = connectedProviderName(providerId, provider?.name ?? providerId);
 		if (accounts.length === 0) {
 			const source = authStorage.keys.describe(
 				provider?.storeCredentialsAs ?? providerId,
 				this.ctx.session.sessionId,
 			);
 			const suffix = source ? ` Current auth comes from ${source}; remove that source to log out.` : "";
-			this.ctx.showError(`Logout skipped: no stored credentials for ${providerId}.${suffix}`);
+			this.ctx.showError(`Logout skipped: no stored credentials for ${providerName}.${suffix}`);
 			return;
 		}
 
 		this.#showInEditorArea(done =>
 			LogoutAccountSelector({
-				provider: provider?.name ?? providerId,
+				provider: providerName,
 				accounts,
-				onSelect: account => {
+				onSelect: (account, action) => {
 					done();
-					void this.#handleCredentialLogout(providerId, account);
+					void this.#handleCredentialLogout(providerId, account, action);
 				},
+				onOpenConnection: openPath,
 				onCancel: done,
 			}),
 		);
@@ -2602,7 +2618,7 @@ export class SelectorController {
 		}
 		const { getOAuthProviders } = await loadProviderAuthUi();
 		const provider = getOAuthProviders().find(candidate => candidate.id === accountList.provider);
-		const providerName = provider?.name ?? accountList.provider;
+		const providerName = connectedProviderName(accountList.provider, provider?.name ?? accountList.provider);
 		const accounts = toSessionPinAccounts(accountList.accounts);
 		if (accounts.length === 0) {
 			const source = session.modelRegistry.authStorage.keys.describe(accountList.provider, session.sessionId);
@@ -2707,7 +2723,8 @@ export class SelectorController {
 		const { DebugSelector } = await import("../../debug");
 		this.#showInEditorArea(
 			done => DebugSelector({ host: this.ctx, onDone: done }),
-			root => firstOfKind(root, "list"),
+			// A card's `list` in Tern, the sheet's `picker` on terminal rows.
+			root => firstOfKind(root, "list", "picker"),
 		);
 	}
 
@@ -2788,7 +2805,7 @@ export class SelectorController {
 				viewer = this.ctx.shell.overlays.show(
 					() => fullscreenMenuView("agent-transcript", AgentTranscriptViewer({ model })),
 					{
-						focus: root => firstOfKind(root, "editor"),
+						focus: transcriptFocus,
 						onClose: () => {
 							viewer = undefined;
 							model.dispose();

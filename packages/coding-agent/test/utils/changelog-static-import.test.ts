@@ -3,7 +3,6 @@ import * as fs from "node:fs/promises";
 import * as os from "node:os";
 import * as path from "node:path";
 import type { BunPlugin } from "bun";
-import * as piUtilsExports from "@linxiraos/pi-utils";
 import { resolveBundledChangelogPath } from "../../src/utils/changelog";
 
 interface HeapProbeResult {
@@ -36,64 +35,20 @@ async function runProbe(command: string[], cwd?: string): Promise<BundleProbeRes
 }
 
 /**
- * Swap `@linxiraos/pi-utils` and the changelog module's `../config` import for a
+ * Swap `@oh-my-pi/pi-utils` and the changelog module's `../config` import for a
  * dependency-free stub. Both pull the native addon loader into the bundle graph, and
  * that loader resolves `pi_natives.<platform>.node` relative to the emitted artifact,
  * so any probe written outside the repo fails to start. The subject under test is
  * emitted-asset resolution, not native loading.
- *
- * The stub module = the hand-tuned fixture file PLUS generated `undefined`
- * exports for every other real pi-utils export (upstream moves names between
- * modules release-to-release; the generated tail keeps the probe graph
- * resolvable without chasing each rename).
  */
-// Hand-tuned stub names (real shapes live in the fixture file). Everything
-// else that the real pi-utils module exports gets a generated `undefined`
-// export so upstream renames between modules keep the probe graph resolvable
-// without chasing each rename.
-const HAND_TUNED_STUB_NAMES: Record<string, true> = {
-	VERSION: true,
-	getLastChangelogVersionPath: true,
-	getChangelogPath: true,
-	$env: true,
-	$envExact: true,
-	directoryIsEnterable: true,
-	getAgentDir: true,
-	getProjectDir: true,
-	isBunTestRuntime: true,
-	isRecord: true,
-	once: true,
-	parseFlag: true,
-	ptree: true,
-	stringifyYamlConfig: true,
-	untilAborted: true,
-	withFileLock: true,
-	wrapFetchForExtraCa: true,
-	extractHttpStatusFromError: true,
-	extractRetryHint: true,
-	isEnoent: true,
-	logger: true,
-};
-
 function changelogUtilsStubPlugin(): BunPlugin {
 	return {
 		name: "changelog-utils-stub",
 		setup(build) {
-			build.onResolve({ filter: /^@linxiraos\/pi-utils$/ }, () => ({ path: utilsStubPath }));
+			build.onResolve({ filter: /^@oh-my-pi\/pi-utils$/ }, () => ({ path: utilsStubPath }));
 			build.onResolve({ filter: /^\.\.\/config$/ }, args =>
 				args.importer.replaceAll("\\", "/").endsWith("/utils/changelog.ts") ? { path: utilsStubPath } : undefined,
 			);
-			build.onLoad({ filter: /changelog-utils-stub\.ts$/ }, async () => {
-				const handTuned = await Bun.file(utilsStubPath).text();
-				const generated = Object.keys(piUtilsExports)
-					.filter(name => !HAND_TUNED_STUB_NAMES[name])
-					.map(name => `export const ${name} = undefined;`)
-					.join("\n");
-				return {
-					contents: `${handTuned}\n// Generated catch-all (real pi-utils exports not hand-tuned above):\n${generated}\n`,
-					loader: "ts",
-				};
-			});
 		},
 	};
 }
@@ -133,7 +88,7 @@ describe("changelog static import resources", () => {
 	}, 30_000);
 
 	test("reads the emitted changelog asset when run outside the bundle directory", async () => {
-		const tempDir = await fs.mkdtemp(path.join(os.tmpdir(), "zeta-changelog-bundle-"));
+		const tempDir = await fs.mkdtemp(path.join(os.tmpdir(), "omp-changelog-bundle-"));
 		try {
 			const bundleDir = path.join(tempDir, "bundle");
 			const unrelatedCwd = path.join(tempDir, "cwd");
@@ -145,7 +100,7 @@ describe("changelog static import resources", () => {
 				entrypoints: [bundleProbePath],
 				outdir: bundleDir,
 				target: "bun",
-				external: ["zeta-legacy-pi-modules"],
+				external: ["omp-legacy-pi-modules"],
 				plugins: [changelogUtilsStubPlugin()],
 			});
 			expect(buildOutput.success, buildOutput.logs.map(log => log.message).join("\n")).toBe(true);
@@ -167,7 +122,7 @@ describe("changelog static import resources", () => {
 	}, 30_000);
 
 	test("reads the emitted changelog asset from a compiled binary", async () => {
-		const tempDir = await fs.mkdtemp(path.join(os.tmpdir(), "zeta-changelog-compiled-"));
+		const tempDir = await fs.mkdtemp(path.join(os.tmpdir(), "omp-changelog-compiled-"));
 		try {
 			const binaryPath = path.join(
 				tempDir,
@@ -181,7 +136,7 @@ describe("changelog static import resources", () => {
 			const buildOutput = await Bun.build({
 				entrypoints: [bundleProbePath],
 				root: repoRoot,
-				external: ["zeta-legacy-pi-modules"],
+				external: ["omp-legacy-pi-modules"],
 				plugins: [changelogUtilsStubPlugin()],
 				compile: {
 					outfile: binaryPath,

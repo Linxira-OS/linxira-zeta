@@ -1,16 +1,16 @@
 import { afterAll, afterEach, describe, expect, it, vi } from "bun:test";
-import type { AgentToolContext } from "@linxiraos/pi-agent-core";
+import type { AgentToolContext } from "@oh-my-pi/pi-agent-core";
 import * as os from "node:os";
 import * as path from "node:path";
 import { inspect } from "node:util";
 import { createContext, runInContext } from "node:vm";
-import { Settings } from "@linxiraos/zeta/config/settings";
-import type { EvalPreludeDefinition, HostEvalPreludeDefinition } from "@linxiraos/zeta/eval/preludes";
-import { executeJs } from "@linxiraos/zeta/eval/js/executor";
-import { disposeAllKernelSessions, executePython } from "@linxiraos/zeta/eval/py/executor";
-import type { ToolSession } from "@linxiraos/zeta/tools";
-import { computerApproval, createComputerPrelude } from "@linxiraos/zeta/tools/computer";
-import { isReadOnlyComputerCall, renderComputerCall } from "@linxiraos/zeta/tools/computer/call";
+import { Settings } from "@oh-my-pi/pi-coding-agent/config/settings";
+import type { EvalPreludeDefinition, HostEvalPreludeDefinition } from "@oh-my-pi/pi-coding-agent/eval/preludes";
+import { executeJs } from "@oh-my-pi/pi-coding-agent/eval/js/executor";
+import { disposeAllKernelSessions, executePython } from "@oh-my-pi/pi-coding-agent/eval/py/executor";
+import type { ToolSession } from "@oh-my-pi/pi-coding-agent/tools";
+import { computerApproval, createComputerPrelude } from "@oh-my-pi/pi-coding-agent/tools/computer";
+import { isReadOnlyComputerCall, renderComputerCall } from "@oh-my-pi/pi-coding-agent/tools/computer/call";
 import {
 	type ComputerSessionSnapshot,
 	type ComputerWorkerInbound,
@@ -23,7 +23,7 @@ import {
 	ESCAPE_STOPPED_MESSAGE,
 	screenLockedCaptureNotice,
 	screenStateNotice,
-} from "@linxiraos/zeta/tools/computer/protocol";
+} from "@oh-my-pi/pi-coding-agent/tools/computer/protocol";
 import {
 	beginComputerTurnForOwner,
 	type ComputerController,
@@ -33,10 +33,10 @@ import {
 	endComputerTurnForOwner,
 	registerComputerController,
 	resumeComputerUseForOwner,
-} from "@linxiraos/zeta/tools/computer/supervisor";
-import { ComputerWorkerCore, type NativeDesktopSession } from "@linxiraos/zeta/tools/computer/worker";
-import * as clipboard from "@linxiraos/zeta/utils/clipboard";
-import { DesktopKeyboardReturn } from "@linxiraos/pi-natives";
+} from "@oh-my-pi/pi-coding-agent/tools/computer/supervisor";
+import { ComputerWorkerCore, type NativeDesktopSession } from "@oh-my-pi/pi-coding-agent/tools/computer/worker";
+import * as clipboard from "@oh-my-pi/pi-coding-agent/utils/clipboard";
+import { DesktopKeyboardReturn } from "@oh-my-pi/pi-natives";
 import type {
 	ApplicationOpenOptions,
 	AxNode,
@@ -56,9 +56,9 @@ import type {
 	DesktopWindow,
 	HoldOptions as NativeHoldOptions,
 	PointerOptions,
-} from "@linxiraos/pi-natives";
+} from "@oh-my-pi/pi-natives";
 
-import { cfgComputerEnabled } from "@linxiraos/zeta/tools/settings";
+import { cfgComputerEnabled } from "@oh-my-pi/pi-coding-agent/tools/settings";
 
 /** Method name of the last step in a facade call chain, or "" when the chain is malformed. */
 function terminalMethod(chain: unknown): string {
@@ -821,8 +821,8 @@ describe("computer prelude", () => {
 			"clipboard.read": "copied",
 		};
 		const realm = createContext({
-			__zeta_log__: (_level: string, value: unknown) => displays.push(value),
-			__zeta_prelude__: async (name: unknown, parameters: unknown) => {
+			__omp_log__: (_level: string, value: unknown) => displays.push(value),
+			__omp_prelude__: async (name: unknown, parameters: unknown) => {
 				expect(name).toBe("computer");
 				calls.push(parameters);
 				if (parameters === null || typeof parameters !== "object" || !("action" in parameters)) return undefined;
@@ -873,7 +873,7 @@ describe("computer prelude", () => {
 			{
 				action: "run",
 				fn: String(fn),
-				args: [7, { __zeta_re: { source: "save", flags: "gi" } }, { __zeta_fn: String(argFn) }],
+				args: [7, { __omp_re: { source: "save", flags: "gi" } }, { __omp_fn: String(argFn) }],
 				read_only: true,
 				timeout: 5,
 			},
@@ -959,8 +959,8 @@ describe("computer prelude", () => {
 		}));
 		const calls: unknown[] = [];
 		const realm = createContext({
-			__zeta_log__: () => {},
-			__zeta_prelude__: async (_name: unknown, parameters: unknown) => {
+			__omp_log__: () => {},
+			__omp_prelude__: async (_name: unknown, parameters: unknown) => {
 				calls.push(parameters);
 				return { text: "", details: { value: "ran" } };
 			},
@@ -1009,8 +1009,8 @@ describe("computer prelude", () => {
 		const prelude = workerPrelude(session, new GatedSession());
 		const context = { session, toolCallId: "parallel-direct-js" };
 		const realm = createContext({
-			__zeta_log__: () => {},
-			__zeta_prelude__: async (_name: string, parameters: unknown) => {
+			__omp_log__: () => {},
+			__omp_prelude__: async (_name: string, parameters: unknown) => {
 				const result = await prelude.invoke(parameters, context);
 				return { text: "", details: result.details };
 			},
@@ -1174,8 +1174,8 @@ describe("computer prelude", () => {
 		const emitted: unknown[] = [];
 		const context = { session, toolCallId: "zoom-js" };
 		const realm = createContext({
-			__zeta_log__: () => {},
-			__zeta_prelude__: async (_name: string, parameters: unknown) => {
+			__omp_log__: () => {},
+			__omp_prelude__: async (_name: string, parameters: unknown) => {
 				const result = await prelude.invoke(parameters, context);
 				emitted.push(...result.content);
 				return {
@@ -1210,7 +1210,7 @@ describe("computer prelude", () => {
 				realm,
 			);
 			for (const zoom of zooms) {
-				expect(zoom.path).toMatch(/zetacode-computer-.*\.png$/);
+				expect(zoom.path).toMatch(/omp-computer-.*\.png$/);
 				expect(zoom).toMatchObject({
 					width: 128,
 					height: 64,
@@ -1326,8 +1326,8 @@ describe("computer prelude", () => {
 		const prelude = workerPrelude(session, native);
 		const context = { session, toolCallId: "ref-chain-js" };
 		const realm = createContext({
-			__zeta_log__: () => {},
-			__zeta_prelude__: async (_name: string, parameters: unknown) => {
+			__omp_log__: () => {},
+			__omp_prelude__: async (_name: string, parameters: unknown) => {
 				const result = await prelude.invoke(parameters, context);
 				return { text: "", details: result.details };
 			},
@@ -1375,8 +1375,8 @@ describe("computer prelude", () => {
 		const prelude = workerPrelude(session, native);
 		const context = { session, toolCallId: "element-keys-js" };
 		const realm = createContext({
-			__zeta_display__: () => {},
-			__zeta_prelude__: async (_name: string, parameters: unknown) => {
+			__omp_display__: () => {},
+			__omp_prelude__: async (_name: string, parameters: unknown) => {
 				const result = await prelude.invoke(parameters, context);
 				return { text: "", details: result.details };
 			},
@@ -1449,8 +1449,8 @@ describe("computer prelude", () => {
 		const prelude = workerPrelude(session, native);
 		const context = { session, toolCallId: "element-shape-js" };
 		const realm = createContext({
-			__zeta_log__: () => {},
-			__zeta_prelude__: async (_name: string, parameters: unknown) => {
+			__omp_log__: () => {},
+			__omp_prelude__: async (_name: string, parameters: unknown) => {
 				const result = await prelude.invoke(parameters, context);
 				return { text: "", details: result.details };
 			},
@@ -1736,12 +1736,12 @@ describe("computer worker round trips", () => {
 		const images = result.payload.displays.filter(block => block.type === "image");
 		expect(texts).toHaveLength(1);
 		expect(texts[0]?.text).toMatch(
-			/^screenshot desktop 64×32; coordinateWidth=64 coordinateHeight=32 → .*zetacode-computer-.*\.png$/,
+			/^screenshot desktop 64×32; coordinateWidth=64 coordinateHeight=32 → .*omp-computer-.*\.png$/,
 		);
 		expect(images).toEqual([{ type: "image", data: "iVBORw==", mimeType: "image/png", detail: "original" }]);
 		expect(result.payload.screenshots).toHaveLength(1);
 		expect(result.payload.screenshots[0]).toMatchObject({ width: 64, height: 32, target: "desktop" });
-		expect(result.payload.screenshots[0]?.path).toMatch(/zetacode-computer-.*\.png$/);
+		expect(result.payload.screenshots[0]?.path).toMatch(/omp-computer-.*\.png$/);
 	});
 
 	it("reports source dimensions when a screenshot is scaled", async () => {
@@ -1758,7 +1758,7 @@ describe("computer worker round trips", () => {
 			expect.objectContaining({
 				type: "text",
 				text: expect.stringMatching(
-					/^screenshot desktop 64×32 \(scaled from 128×64\); coordinateWidth=64 coordinateHeight=32 → .*zetacode-computer-.*\.png$/,
+					/^screenshot desktop 64×32 \(scaled from 128×64\); coordinateWidth=64 coordinateHeight=32 → .*omp-computer-.*\.png$/,
 				),
 			}),
 		);
@@ -3619,7 +3619,7 @@ describe("expanded computer APIs", () => {
 			{
 				read: () => {
 					// The stale-addon stub `desktopEscapeStops` falls back to.
-					if (unreadable) throw new Error("@linxiraos/pi-natives export `desktopEscapeStops` is missing");
+					if (unreadable) throw new Error("@oh-my-pi/pi-natives export `desktopEscapeStops` is missing");
 					return stops;
 				},
 				forget: () => {},
@@ -3661,7 +3661,7 @@ describe("expanded computer APIs", () => {
 			{
 				read: () => 0,
 				forget: () => {
-					throw new Error("@linxiraos/pi-natives export `forgetDesktopEscapeStops` is missing");
+					throw new Error("@oh-my-pi/pi-natives export `forgetDesktopEscapeStops` is missing");
 				},
 			},
 		);
@@ -3677,8 +3677,8 @@ describe("expanded computer APIs", () => {
 		const context = { session, toolCallId: "expanded-js" };
 		const images: unknown[] = [];
 		const realm = createContext({
-			__zeta_log__: () => {},
-			__zeta_prelude__: async (_name: string, parameters: unknown) => {
+			__omp_log__: () => {},
+			__omp_prelude__: async (_name: string, parameters: unknown) => {
 				const result = await prelude.invoke(parameters, context);
 				images.push(...result.content.filter(block => block.type === "image"));
 				return { details: result.details };
@@ -3788,8 +3788,8 @@ describe("expanded computer APIs", () => {
 		const prelude = workerPrelude(session, native);
 		const context = { session, toolCallId: "menu-path-js" };
 		const realm = createContext({
-			__zeta_log__: () => {},
-			__zeta_prelude__: async (_name: string, parameters: unknown) => {
+			__omp_log__: () => {},
+			__omp_prelude__: async (_name: string, parameters: unknown) => {
 				const result = await prelude.invoke(parameters, context);
 				return { text: "", details: result.details };
 			},
@@ -3949,8 +3949,8 @@ describe("expanded computer APIs", () => {
 		const prelude = workerPrelude(session, native);
 		const context = { session, toolCallId: "argument-facade" };
 		const realm = createContext({
-			__zeta_log__: () => {},
-			__zeta_prelude__: async (_name: string, parameters: unknown) => {
+			__omp_log__: () => {},
+			__omp_prelude__: async (_name: string, parameters: unknown) => {
 				const result = await prelude.invoke(parameters, context);
 				return { text: "", details: result.details };
 			},
@@ -4036,8 +4036,8 @@ describe("expanded computer APIs", () => {
 		const context = { session, toolCallId: "observe-once-js" };
 		const printed: string[] = [];
 		const realm = createContext({
-			__zeta_log__: (_level: string, text: string) => printed.push(text),
-			__zeta_prelude__: async (_name: string, parameters: unknown) => {
+			__omp_log__: (_level: string, text: string) => printed.push(text),
+			__omp_prelude__: async (_name: string, parameters: unknown) => {
 				const result = await prelude.invoke(parameters, context);
 				const text = result.content.flatMap(block => (block.type === "text" ? [block.text] : [])).join("\n");
 				return { text, details: result.details };
@@ -4719,7 +4719,7 @@ describe("menu.items beneath a named menu", () => {
 	});
 });
 
-describe("computer.takeover opt-in modes, where zetacode decides", () => {
+describe("computer.takeover opt-in modes, where omp decides", () => {
 	/** Records each input call as `method:target:delivery`; window 42 holds input focus while `front` is set. */
 	class DecidingSession extends FakeNativeSession {
 		readonly sent: string[] = [];
@@ -4886,7 +4886,7 @@ describe("computer.takeover opt-in modes, where zetacode decides", () => {
 				expect(result.ok, `${mode}: ${code}`).toBe(false);
 				if (result.ok) continue;
 				expect(result.error.message, code).toContain(`computer.takeover setting is "${mode}"`);
-				expect(result.error.message, code).toContain("zetacode decides when input takes over; nothing was sent");
+				expect(result.error.message, code).toContain("omp decides when input takes over; nothing was sent");
 				expect(native.sent, code).toEqual([]);
 			}
 		}
@@ -4920,7 +4920,7 @@ describe("computer.takeover opt-in modes, where zetacode decides", () => {
 		if (!result.ok) throw new Error(result.error.message);
 		const [note] = result.payload.displays.flatMap(block => (block.type === "text" ? [block.text] : []));
 		expect(note).toStartWith("move ran in the background, which gives the app no hover");
-		expect(note).toEndWith("where zetacode takes over its input so a click reaches the control");
+		expect(note).toEndWith("where omp takes over its input so a click reaches the control");
 		expect(note).not.toContain("takeover: true");
 	});
 });

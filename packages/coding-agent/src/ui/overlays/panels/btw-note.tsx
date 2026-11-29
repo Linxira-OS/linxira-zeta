@@ -3,6 +3,8 @@
  * A side-question note in the transcript (native face): the topic head
  * (`btw` tag, question, copy/fold tools), one column per turn, and the
  * latest turn's status; folded, a one-line topic that opens on click.
+ * Only a click on the head points the composer at the note: a click in an
+ * answer (reading, selecting) leaves the composer where it is.
  *
  * The host supplies the right-click menu, how each turn's `<inject>` block
  * shows, and runs presses. Host answers are read when the note renders:
@@ -60,12 +62,11 @@ export function BtwTurnBody(props: {
 	const out: JSXNode[] = [];
 	if (hasAnswer)
 		out.push(<BtwAnswerBody answer={turn.answer} inject={props.inject} stream={turn.status === "running"} />);
-	else if (turn.status === "running")
-		out.push(<text role="zeta.btw.pending" spans={[{ s: "dim", t: "Thinking…" }]} />);
+	else if (turn.status === "running") out.push(<text role="omp.btw.pending" spans={[{ s: "dim", t: "Thinking…" }]} />);
 	if (turn.status === "error") {
-		out.push(<text role="zeta.btw.error" wrap="word" spans={[{ s: "error", t: flatError(turn.error) }]} />);
+		out.push(<text role="omp.btw.error" wrap="word" spans={[{ s: "error", t: flatError(turn.error) }]} />);
 	} else if (!hasAnswer && turn.status !== "running") {
-		out.push(<text role="zeta.btw.pending" spans={[{ s: "dim", t: "No answer text." }]} />);
+		out.push(<text role="omp.btw.pending" spans={[{ s: "dim", t: "No answer text." }]} />);
 	}
 	return out;
 }
@@ -98,7 +99,7 @@ export function BtwNote(props: BtwNoteProps): JSXNode {
 			if (folded) {
 				return (
 					<row
-						role="zeta.btw.note.folded"
+						role="omp.btw.note.folded"
 						align="center"
 						gap="sm"
 						title="Show this side answer"
@@ -107,7 +108,7 @@ export function BtwNote(props: BtwNoteProps): JSXNode {
 					>
 						<icon key="chev" name="chev-r" />
 						<text
-							role="zeta.btw.note.topic"
+							role="omp.btw.note.topic"
 							lines={1}
 							truncate="end"
 							spans={[{ s: "accent", t: "btw" }, { t: "  " }, ...topicSpans(topic)]}
@@ -119,23 +120,19 @@ export function BtwNote(props: BtwNoteProps): JSXNode {
 			const status = turnStatusSpans(latest);
 			return (
 				<col
-					role={active ? "zeta.btw.note.active" : "zeta.btw.note"}
+					role={active ? "omp.btw.note.active" : "omp.btw.note"}
 					gap="sm"
-					actions={
-						active
-							? { click: "btw-focus", menu, hold: menu, outside: "btw-blur" }
-							: { click: "btw-focus", menu, hold: menu }
-					}
+					actions={active ? { menu, hold: menu, outside: "btw-blur" } : { menu, hold: menu }}
 					onAction={run}
 				>
-					<row key="head" role="zeta.btw.note.head" align="start" gap="sm">
-						<text role="zeta.btw.note.tag" spans={[{ s: "accent", t: "btw" }]} />
-						<md role="zeta.btw.note.question" text={topic} />
-						<row role="zeta.btw.note.tools" align="center" gap="xs">
+					<row key="head" role="omp.btw.note.head" align="start" gap="sm" actions={{ click: "btw-focus" }}>
+						<text role="omp.btw.note.tag" spans={[{ s: "accent", t: "btw" }]} />
+						<md role="omp.btw.note.question" text={topic} />
+						<row role="omp.btw.note.tools" align="center" gap="xs">
 							{getBtwCopyText(record) !== undefined && (
 								<icon
 									key="copy"
-									role="zeta.btw.note.tool"
+									role="omp.btw.note.tool"
 									name="copy"
 									title="Copy answer"
 									actions={{ click: "btw-copy" }}
@@ -143,7 +140,7 @@ export function BtwNote(props: BtwNoteProps): JSXNode {
 							)}
 							<icon
 								key="fold"
-								role="zeta.btw.note.tool"
+								role="omp.btw.note.tool"
 								name="x"
 								title="Fold to one line"
 								actions={{ click: "btw-fold" }}
@@ -151,12 +148,12 @@ export function BtwNote(props: BtwNoteProps): JSXNode {
 						</row>
 					</row>
 					{getBtwTurns(record).map((turn, index) => (
-						<col key={`turn-${index}`} role="zeta.btw.note.turn" gap="sm">
-							{index > 0 && <md role="zeta.btw.followup" text={turn.question} />}
+						<col key={`turn-${index}`} role="omp.btw.note.turn" gap="sm">
+							{index > 0 && <md role="omp.btw.followup" text={turn.question} />}
 							<BtwTurnBody turn={turn} inject={props.host.injectState(record, index)} />
 						</col>
 					))}
-					{status && <text key="status" role="zeta.btw.note.status" spans={status} />}
+					{status && <text key="status" role="omp.btw.note.status" spans={status} />}
 				</col>
 			);
 		});

@@ -3,24 +3,24 @@ import * as fs from "node:fs";
 import * as fsp from "node:fs/promises";
 import * as os from "node:os";
 import * as path from "node:path";
-import { parseArgs } from "@linxiraos/zeta/cli/args";
-import { Settings } from "@linxiraos/zeta/config/settings";
-import { createSessionManager } from "@linxiraos/zeta/main";
-import { closeSessionIndex } from "@linxiraos/zeta/session/session-index";
-import { loadEntriesFromFile } from "@linxiraos/zeta/session/session-loader";
-import { SessionManager } from "@linxiraos/zeta/session/session-manager";
+import { parseArgs } from "@oh-my-pi/pi-coding-agent/cli/args";
+import { Settings } from "@oh-my-pi/pi-coding-agent/config/settings";
+import { createSessionManager } from "@oh-my-pi/pi-coding-agent/main";
+import { closeSessionIndex } from "@oh-my-pi/pi-coding-agent/session/session-index";
+import { loadEntriesFromFile } from "@oh-my-pi/pi-coding-agent/session/session-loader";
+import { SessionManager } from "@oh-my-pi/pi-coding-agent/session/session-manager";
 import {
 	lastSessionTransfer,
 	markSessionMoved,
 	SESSION_TRANSFER_MESSAGE_TYPE,
-} from "@linxiraos/zeta/session/session-transfer";
-import { getConfigRootDir, setAgentDir } from "@linxiraos/pi-utils";
+} from "@oh-my-pi/pi-coding-agent/session/session-transfer";
+import { getConfigRootDir, setAgentDir } from "@oh-my-pi/pi-utils";
 import { makeAssistantMessage } from "./session-manager/helpers";
 
 describe("resuming a session that moved away", () => {
 	let root: string;
 	let cwd: string;
-	const originalAgentDir = process.env.ZETA_CODING_AGENT_DIR;
+	const originalAgentDir = process.env.PI_CODING_AGENT_DIR;
 
 	beforeEach(async () => {
 		root = await fsp.mkdtemp(path.join(os.tmpdir(), "omp-session-moved-resume-"));
@@ -35,7 +35,7 @@ describe("resuming a session that moved away", () => {
 			setAgentDir(originalAgentDir);
 		} else {
 			setAgentDir(path.join(getConfigRootDir(), "agent"));
-			delete process.env.ZETA_CODING_AGENT_DIR;
+			delete process.env.PI_CODING_AGENT_DIR;
 		}
 		await fsp.rm(root, { recursive: true, force: true });
 	});

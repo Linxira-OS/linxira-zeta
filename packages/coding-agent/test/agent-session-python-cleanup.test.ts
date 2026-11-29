@@ -1,17 +1,17 @@
 import { afterAll, afterEach, beforeEach, describe, expect, it, type Mock, vi } from "bun:test";
 import * as fs from "node:fs";
-import { getBundledModel } from "@linxiraos/pi-catalog/models";
-import { ModelRegistry } from "@linxiraos/zeta/config/model-registry";
-import { Settings } from "@linxiraos/zeta/config/settings";
-import * as pythonExecutor from "@linxiraos/zeta/eval/py/executor";
-import type { PythonKernel as PythonKernelInstance } from "@linxiraos/zeta/eval/py/kernel";
-import * as pythonKernel from "@linxiraos/zeta/eval/py/kernel";
-import { AgentRegistry } from "@linxiraos/zeta/registry/agent-registry";
-import { createAgentSession, type ExtensionFactory, type WorkspaceTree } from "@linxiraos/zeta/sdk";
-import type { AgentSession } from "@linxiraos/zeta/session/agent-session";
-import { AgentStorage } from "@linxiraos/zeta/session/agent-storage";
-import { SessionManager } from "@linxiraos/zeta/session/session-manager";
-import { Snowflake, TempDir } from "@linxiraos/pi-utils";
+import { getBundledModel } from "@oh-my-pi/pi-catalog/models";
+import { ModelRegistry } from "@oh-my-pi/pi-coding-agent/config/model-registry";
+import { Settings } from "@oh-my-pi/pi-coding-agent/config/settings";
+import * as pythonExecutor from "@oh-my-pi/pi-coding-agent/eval/py/executor";
+import type { PythonKernel as PythonKernelInstance } from "@oh-my-pi/pi-coding-agent/eval/py/kernel";
+import * as pythonKernel from "@oh-my-pi/pi-coding-agent/eval/py/kernel";
+import { AgentRegistry } from "@oh-my-pi/pi-coding-agent/registry/agent-registry";
+import { createAgentSession, type ExtensionFactory, type WorkspaceTree } from "@oh-my-pi/pi-coding-agent/sdk";
+import type { AgentSession } from "@oh-my-pi/pi-coding-agent/session/agent-session";
+import { AgentStorage } from "@oh-my-pi/pi-coding-agent/session/agent-storage";
+import { SessionManager } from "@oh-my-pi/pi-coding-agent/session/session-manager";
+import { Snowflake, TempDir } from "@oh-my-pi/pi-utils";
 import { createInMemoryAuthStorage } from "./helpers/agent-session-setup";
 
 const OK_EXECUTION = { status: "ok", cancelled: false, timedOut: false, stdinRequested: false } as const;
@@ -125,7 +125,6 @@ const expectSleepNear = (sleepSpy: Mock<typeof Bun.sleep>, targetMs: number) => 
 		),
 	).toBe(true);
 };
-let sessionSequence = 0;
 const createSession = async (
 	_tempDir: TempDir,
 	cwd: string,
@@ -134,7 +133,6 @@ const createSession = async (
 	(
 		await createAgentSession({
 			cwd,
-			agentId: `python-cleanup-${++sessionSequence}`,
 			agentDir: createAgentDir(),
 			authStorage,
 			modelRegistry,
@@ -175,7 +173,6 @@ describe("AgentSession python cleanup", () => {
 	let originalNullPrompt: string | undefined;
 
 	beforeEach(() => {
-		AgentRegistry.resetGlobalForTests();
 		originalNullPrompt = Bun.env.NULL_PROMPT;
 		Bun.env.NULL_PROMPT = "true";
 	});
@@ -189,7 +186,6 @@ describe("AgentSession python cleanup", () => {
 		originalNullPrompt = undefined;
 		vi.restoreAllMocks();
 		AgentStorage.close();
-		AgentRegistry.resetGlobalForTests();
 		await pythonExecutor.disposeAllKernelSessions();
 		await Bun.sleep(0);
 		// Best-effort cleanup: createAgentSession opens AgentStorage
@@ -685,50 +681,6 @@ describe("AgentSession python cleanup", () => {
 		await expect(
 			EvalTool!.execute("call-id", { language: "py", code: "print('late')" }, undefined, undefined, undefined),
 		).rejects.toThrow("Python execution is unavailable while session disposal is in progress");
-		await disposeSession;
-		expect(executeSpy).not.toHaveBeenCalled();
-	});
-
-	it("rejects eval starts that reach async preflight after dispose begins", async () => {
-		const { tempDir, cwd } = createTempProject();
-		tempDirs.push(tempDir);
-		const executeSpy = vi.spyOn(pythonExecutor, "executePython").mockResolvedValue({
-			output: "late",
-			exitCode: 0,
-			cancelled: false,
-			truncated: false,
-			totalLines: 1,
-			totalBytes: 4,
-			outputLines: 1,
-			outputBytes: 4,
-			displayOutputs: [],
-			stdinRequested: false,
-		});
-		// Backend availability is the async preflight an eval start passes before
-		// execution; hold it open to dispose the session in that window.
-		const availabilityStarted = Promise.withResolvers<void>();
-		const releaseAvailability = Promise.withResolvers<void>();
-		vi.spyOn(pythonKernel, "checkPythonKernelAvailability").mockImplementation(async () => {
-			availabilityStarted.resolve();
-			await releaseAvailability.promise;
-			return { ok: true };
-		});
-		const sessionManager = SessionManager.inMemory(cwd);
-
-		const session = await createSession(tempDir, cwd, { sessionManager });
-		const EvalTool = session.getToolByName("eval");
-		expect(EvalTool).toBeDefined();
-		const execution = EvalTool!.execute(
-			"call-id",
-			{ language: "py", code: "print('late after preflight')" },
-			undefined,
-			undefined,
-			undefined,
-		);
-		await availabilityStarted.promise;
-		const disposeSession = session.dispose();
-		releaseAvailability.resolve();
-		await expect(execution).rejects.toThrow("Python execution is unavailable while session disposal is in progress");
 		await disposeSession;
 		expect(executeSpy).not.toHaveBeenCalled();
 	});

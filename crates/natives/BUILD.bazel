@@ -163,7 +163,6 @@ rust_shared_library(
         ":syntax_set",
     ] + glob([
         "src/syntaxes/*.sublime-syntax",
-        "src/fonts/*",
         "data/*.bin.zst",
         "src/utok/claude/testdata/*.json",
         "src/desktop/linux/wayland/testdata/*.xkb",
@@ -256,6 +255,7 @@ rust_shared_library(
         "//crates/vcs",
         "//crates/vfs",
         "//crates/voice",
+        "//crates/web",
         "//crates/vendor/napi",
     ],
 )

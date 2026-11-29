@@ -1,18 +1,18 @@
 import { afterEach, expect, it, spyOn } from "bun:test";
 import * as path from "node:path";
-import { Agent } from "@linxiraos/pi-agent-core";
-import type { Message } from "@linxiraos/pi-ai";
-import { createMockModel } from "@linxiraos/pi-ai/providers/mock";
-import { getBundledModel } from "@linxiraos/pi-catalog/models";
-import { ModelRegistry } from "@linxiraos/zeta/config/model-registry";
-import { Settings } from "@linxiraos/zeta/config/settings";
-import { AgentSession } from "@linxiraos/zeta/session/agent-session";
-import { AuthStorage } from "@linxiraos/zeta/session/auth-storage";
-import { SessionManager } from "@linxiraos/zeta/session/session-manager";
-import { SessionMemory } from "@linxiraos/zeta/session/session-memory";
-import type { ToolSession } from "@linxiraos/zeta/tools";
-import { convertToLlm } from "@linxiraos/zeta/session/messages";
-import { TempDir } from "@linxiraos/pi-utils";
+import { Agent } from "@oh-my-pi/pi-agent-core";
+import type { Message } from "@oh-my-pi/pi-ai";
+import { createMockModel } from "@oh-my-pi/pi-ai/providers/mock";
+import { getBundledModel } from "@oh-my-pi/pi-catalog/models";
+import { ModelRegistry } from "@oh-my-pi/pi-coding-agent/config/model-registry";
+import { Settings } from "@oh-my-pi/pi-coding-agent/config/settings";
+import { AgentSession } from "@oh-my-pi/pi-coding-agent/session/agent-session";
+import { AuthStorage } from "@oh-my-pi/pi-coding-agent/session/auth-storage";
+import { SessionManager } from "@oh-my-pi/pi-coding-agent/session/session-manager";
+import { SessionMemory } from "@oh-my-pi/pi-coding-agent/session/session-memory";
+import type { ToolSession } from "@oh-my-pi/pi-coding-agent/tools";
+import { convertToLlm } from "@oh-my-pi/pi-coding-agent/session/messages";
+import { TempDir } from "@oh-my-pi/pi-utils";
 
 const temp = TempDir.createSync("@pi-eval-resume-");
 const sessions: AgentSession[] = [];
@@ -60,7 +60,7 @@ interface Process {
 	requests: Message[][];
 }
 
-/** One zetacode process on the session file: reopen it and wire an eval-capable session. */
+/** One omp process on the session file: reopen it and wire an eval-capable session. */
 async function openProcess(file: string, sessionDir: string, registry: ModelRegistry, label: string): Promise<Process> {
 	const bundled = getBundledModel("anthropic", "claude-sonnet-4-5");
 	if (!bundled) throw new Error("Expected bundled model");
@@ -134,7 +134,7 @@ it("keeps the previous process's request as the resumed request prefix", async (
 	const file = seed.getSessionFile();
 	if (!file) throw new Error("Expected a persisted session");
 
-	/** One `zetacode -p --continue` process: prompt once, optionally record an eval call. */
+	/** One `omp -p --continue` process: prompt once, optionally record an eval call. */
 	const runProcess = async (text: string, evalCallId?: string): Promise<Message[]> => {
 		const proc = await openProcess(file, sessionDir, registry, text);
 		const request = await promptOnce(proc, text);

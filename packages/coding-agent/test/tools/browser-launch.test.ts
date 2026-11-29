@@ -1,10 +1,9 @@
-// @ts-nocheck — merge checkpoint: test callsites lag the OMP 19.1 API migration
 import { describe, expect, it, onTestFinished } from "bun:test";
 
 import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
-import { findFreeCdpPort, gracefulKillTreeOnce } from "@linxiraos/zeta/tools/browser/attach";
+import { findFreeCdpPort, gracefulKillTreeOnce } from "@oh-my-pi/pi-coding-agent/tools/browser/attach";
 import {
 	chromiumExecutableProbeForTest,
 	closeLaunchedBrowser,
@@ -14,10 +13,10 @@ import {
 	resolveSharedBrowserLaunchSpec,
 	stealthIgnoreDefaultArgs,
 	systemChromiumCandidatesForTest,
-} from "@linxiraos/zeta/tools/browser/launch";
-import { readJsonl, TempDir } from "@linxiraos/pi-utils";
-import { BrowserPlatform, computeExecutablePath, detectBrowserPlatform } from "@linxiraos/pi-utils/browsers";
-import { APP_NAME } from "@linxiraos/pi-utils/dirs";
+} from "@oh-my-pi/pi-coding-agent/tools/browser/launch";
+import { readJsonl, TempDir } from "@oh-my-pi/pi-utils";
+import { BrowserPlatform, computeExecutablePath, detectBrowserPlatform } from "@oh-my-pi/pi-utils/browsers";
+import { APP_NAME } from "@oh-my-pi/pi-utils/dirs";
 import type { Browser } from "puppeteer-core";
 import { PUPPETEER_REVISIONS } from "puppeteer-core/internal/revisions.js";
 import { chromiumAvailable } from "./chromium-probe";
@@ -30,7 +29,7 @@ const CHROMIUM_AVAILABLE = await chromiumAvailable();
 
 /**
  * The parent's environment without the variables that relocate omp's directories or pick a browser.
- * `setAgentDir()` exports `ZETA_CODING_AGENT_DIR` for the rest of the process, and an agent-dir or
+ * `setAgentDir()` exports `PI_CODING_AGENT_DIR` for the rest of the process, and an agent-dir or
  * profile override disables the XDG roots the tests below pin the child's puppeteer cache with, so
  * an inherited one would point the child at a cache without the seeded Chrome for Testing.
  */
@@ -39,7 +38,7 @@ function probeEnv(): Record<string, string | undefined> {
 	for (const key in env) {
 		if (key.startsWith("XDG_") || key.startsWith("PUPPETEER_")) delete env[key];
 	}
-	for (const key of ["ZETA_CODING_AGENT_DIR", "PI_CONFIG_DIR", "ZETA_PROFILE", "ZETA_PROFILE"]) delete env[key];
+	for (const key of ["PI_CODING_AGENT_DIR", "PI_CONFIG_DIR", "OMP_PROFILE", "PI_PROFILE"]) delete env[key];
 	return env;
 }
 

@@ -1,27 +1,21 @@
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "bun:test";
 import * as path from "node:path";
-import { type } from "@linxiraos/zeta-schema";
-import {
-	Agent,
-	AGENT_MESSAGE_IDENTITY,
-	type AgentMessage,
-	type AgentTool,
-	type IdentifiedAgentMessage,
-} from "@linxiraos/pi-agent-core";
-import { type Api, Effort, type Message, type Model } from "@linxiraos/pi-ai";
-import { createMockModel, type MockResponse } from "@linxiraos/pi-ai/providers/mock";
-import { getBundledModel } from "@linxiraos/pi-catalog/models";
-import { ModelRegistry } from "@linxiraos/zeta/config/model-registry";
-import { Settings } from "@linxiraos/zeta/config/settings";
-import type { InteractiveModeContext } from "@linxiraos/zeta/modes/types";
-import { AgentSession } from "@linxiraos/zeta/session/agent-session";
-import type { AuthStorage } from "@linxiraos/zeta/session/auth-storage";
-import { convertToLlm } from "@linxiraos/zeta/session/messages";
-import { SessionManager } from "@linxiraos/zeta/session/session-manager";
-import { cfgPrewalkEnabled } from "@linxiraos/zeta/session/settings";
-import { executeBuiltinSlashCommand } from "@linxiraos/zeta/slash-commands/builtin-registry";
-import type { TuiSlashCommandRuntime } from "@linxiraos/zeta/slash-commands/types";
-import { TempDir } from "@linxiraos/pi-utils";
+import { type } from "@oh-my-pi/omptype";
+import { Agent, type AgentMessage, type AgentTool } from "@oh-my-pi/pi-agent-core";
+import { type Api, Effort, type Message, type Model } from "@oh-my-pi/pi-ai";
+import { createMockModel, type MockResponse } from "@oh-my-pi/pi-ai/providers/mock";
+import { getBundledModel } from "@oh-my-pi/pi-catalog/models";
+import { ModelRegistry } from "@oh-my-pi/pi-coding-agent/config/model-registry";
+import { Settings } from "@oh-my-pi/pi-coding-agent/config/settings";
+import type { InteractiveModeContext } from "@oh-my-pi/pi-coding-agent/modes/types";
+import { AgentSession } from "@oh-my-pi/pi-coding-agent/session/agent-session";
+import type { AuthStorage } from "@oh-my-pi/pi-coding-agent/session/auth-storage";
+import { convertToLlm } from "@oh-my-pi/pi-coding-agent/session/messages";
+import { SessionManager } from "@oh-my-pi/pi-coding-agent/session/session-manager";
+import { cfgPrewalkEnabled } from "@oh-my-pi/pi-coding-agent/session/settings";
+import { executeBuiltinSlashCommand } from "@oh-my-pi/pi-coding-agent/slash-commands/builtin-registry";
+import type { TuiSlashCommandRuntime } from "@oh-my-pi/pi-coding-agent/slash-commands/types";
+import { TempDir } from "@oh-my-pi/pi-utils";
 import { createInMemoryAuthStorage } from "./helpers/agent-session-setup";
 
 describe("AgentSession /prewalk off", () => {
@@ -205,11 +199,7 @@ describe("AgentSession /prewalk off", () => {
 		await fixture.session.prompt("first task");
 		const delivered = fixture.agent.state.messages.filter(isContinuation);
 		expect(delivered).toHaveLength(1);
-		// The transcript keeps every custom message field but not its live identity symbol.
-		const persisted = delivered.map(
-			({ [AGENT_MESSAGE_IDENTITY]: _identity, ...message }: IdentifiedAgentMessage) => message,
-		);
-		expect(fixture.sessionManager.buildSessionContext().messages.filter(isContinuation)).toEqual(persisted);
+		expect(fixture.sessionManager.buildSessionContext().messages.filter(isContinuation)).toEqual(delivered);
 		expect(fixture.session.model?.id).toBe(fixture.target.id);
 
 		fixture.settings.setModelRole("smol", `${fixture.primary.provider}/${fixture.primary.id}:medium`);
@@ -250,7 +240,7 @@ describe("AgentSession /prewalk off", () => {
 			),
 		).toBe(false);
 		const rebuilt = fixture.sessionManager.buildSessionContext().messages;
-		expect(rebuilt.filter(isContinuation)).toEqual(persisted);
+		expect(rebuilt.filter(isContinuation)).toEqual(delivered);
 		expect(convertToLlm(fixture.agent.state.messages)).toEqual(convertToLlm(rebuilt));
 		expect(rebuilt).not.toContainEqual(pendingContinuation);
 		expect(fixture.session.model).toEqual(activeModel);
@@ -274,7 +264,7 @@ describe("AgentSession /prewalk off", () => {
 		);
 		expect(fixture.session.model).toEqual(activeModel);
 		expect(fixture.session.thinkingLevel).toBe(thinkingLevel);
-		expect(fixture.sessionManager.buildSessionContext().messages.filter(isContinuation)).toEqual(persisted);
+		expect(fixture.sessionManager.buildSessionContext().messages.filter(isContinuation)).toEqual(delivered);
 	});
 
 	it("cancels an existing arm even when @smol no longer resolves", async () => {

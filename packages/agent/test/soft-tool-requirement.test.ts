@@ -1,17 +1,17 @@
 import { describe, expect, it } from "bun:test";
-import { Agent } from "@linxiraos/pi-agent-core";
-import { agentLoop } from "@linxiraos/pi-agent-core/agent-loop";
+import { type } from "@oh-my-pi/omptype";
+import { Agent } from "@oh-my-pi/pi-agent-core";
+import { agentLoop } from "@oh-my-pi/pi-agent-core/agent-loop";
 import type {
 	AgentContext,
 	AgentLoopConfig,
 	AgentMessage,
 	AgentTool,
 	SoftToolRequirement,
-} from "@linxiraos/pi-agent-core/types";
-import type { Message, ToolChoice } from "@linxiraos/pi-ai";
-import { createMockModel } from "@linxiraos/pi-ai/providers/mock";
+} from "@oh-my-pi/pi-agent-core/types";
+import type { Message, ToolChoice } from "@oh-my-pi/pi-ai";
+import { createMockModel } from "@oh-my-pi/pi-ai/providers/mock";
 import { createHarmonyMitigationModel, createUserMessage } from "./helpers";
-import { type } from "@linxiraos/zeta-schema";
 
 function identityConverter(messages: AgentMessage[]): Message[] {
 	return messages.filter(m => m.role === "user" || m.role === "assistant" || m.role === "toolResult") as Message[];

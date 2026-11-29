@@ -1,8 +1,8 @@
 /**
  * Update CLI command handler.
  *
- * Handles `zetacode update` to check for and install updates.
- * Uses the installer that owns the active zetacode executable when it can be detected.
+ * Handles `omp update` to check for and install updates.
+ * Uses the installer that owns the active omp executable when it can be detected.
  */
 import * as fs from "node:fs";
 import * as os from "node:os";
@@ -12,12 +12,10 @@ import {
 	$which,
 	APP_NAME,
 	compareVersions,
-	CLI_BIN_NAME,
 	formatBytes,
 	getProjectDir,
 	getUpdateStateDir,
 	isCompiledBinary,
-	shippedCliAssetName,
 	isEnoent,
 	logger,
 	pathIsWithinLexical,
@@ -41,11 +39,9 @@ import {
 	downloadBuildFile,
 	type Fetch,
 	fetchBuild,
-	type BuildSelector,
-	currentBuildHost,
 	type UpdateChannel,
 } from "./build-service";
-import { managedInstallName } from "./managed-install";
+import { isSourceCheckout, managedInstallName } from "./managed-install";
 import {
 	DEFAULT_NPM_REGISTRY,
 	loadNpmRegistryResolver,
@@ -57,7 +53,9 @@ import {
 import { cfgUpdateChannel } from "../modes/settings";
 import { currentTheme } from "@linxiraos/pi-tui/theme/runtime";
 
-const PACKAGE = "@linxiraos/zeta";
+export { isSourceCheckout };
+
+const PACKAGE = "@linxiraos/pi-coding-agent";
 const HOMEBREW_FORMULA = "can1357/tap/omp";
 const MISE_TOOL = "github:can1357/oh-my-pi";
 const NIX_STORE_DIR = "/nix/store";
@@ -78,7 +76,14 @@ const NATIVES_PACKAGE = "@linxiraos/pi-natives";
  * `packages/natives/scripts/gen-npm-packages.ts`; kept here as the local
  * source of truth so the update path stays free of cross-package imports.
  */
-const SHIPPED_NATIVE_TAGS: ReadonlySet<string> = new Set(["linux-x64", "win32-x64"]);
+const SUPPORTED_NATIVE_TAGS: ReadonlySet<string> = new Set([
+	"linux-x64",
+	"linux-arm64",
+	"darwin-x64",
+	"darwin-arm64",
+	"win32-x64",
+	"win32-arm64",
+]);
 
 function currentNativeTag(): string {
 	return `${process.platform}-${process.arch}`;
@@ -105,7 +110,7 @@ export interface ReleasePackages {
 	natives: string;
 }
 
-/** Parsed `zetacode.rename` pointer: the new agent package name and optional new natives name. */
+/** Parsed `omp.rename` pointer: the new agent package name and optional new natives name. */
 export interface ReleaseRename {
 	pkg: string;
 	natives?: string;
@@ -116,9 +121,9 @@ const CURRENT_PACKAGES: ReleasePackages = { pkg: PACKAGE, natives: NATIVES_PACKA
 export interface ReleaseInfo {
 	tag: string;
 	version: string;
-	/** Parsed `zetacode.dist` from the registry manifest; undefined when absent. */
+	/** Parsed `omp.dist` from the registry manifest; undefined when absent. */
 	dist?: ReleaseDist;
-	/** npm names to install, resolved after following any `zetacode.rename` pointers. */
+	/** npm names to install, resolved after following any `omp.rename` pointers. */
 	packages: ReleasePackages;
 	/**
 	 * Registry URL the version was resolved from; bun/npm installs pin to it
@@ -132,7 +137,7 @@ function isRecord(value: unknown): value is Record<string, unknown> {
 }
 
 /**
- * Parse the `zetacode.dist` field from a published package manifest.
+ * Parse the `omp.dist` field from a published package manifest.
  *
  * Forward-compatibility contract with future releases: a release that is not
  * installable as an npm package (e.g. a native rewrite) publishes
@@ -142,14 +147,14 @@ function isRecord(value: unknown): value is Record<string, unknown> {
  * release that no longer supports it.
  */
 export function resolveReleaseDist(manifest: unknown): ReleaseDist | undefined {
-	if (!isRecord(manifest) || !isRecord(manifest.omp)) return undefined;
-	const dist = manifest.omp.dist;
+	if (!isRecord(manifest) || !isRecord(manifest.zeta)) return undefined;
+	const dist = manifest.zeta.dist;
 	if (dist === undefined) return undefined;
 	return dist === "npm" ? "npm" : "binary";
 }
 
 /**
- * Parse the `zetacode.rename` pointer from a published package manifest.
+ * Parse the `omp.rename` pointer from a published package manifest.
  *
  * Forward-compatibility contract for renaming the npm package: the final
  * version published under an old name is a stub whose manifest carries
@@ -166,8 +171,8 @@ export function resolveReleaseDist(manifest: unknown): ReleaseDist | undefined {
  * "already up to date" against the running build).
  */
 export function resolveReleaseRename(manifest: unknown): ReleaseRename | undefined {
-	if (!isRecord(manifest) || !isRecord(manifest.omp)) return undefined;
-	const rename = manifest.omp.rename;
+	if (!isRecord(manifest) || !isRecord(manifest.zeta)) return undefined;
+	const rename = manifest.zeta.rename;
 	if (!isRecord(rename) || typeof rename.package !== "string" || rename.package.length === 0) return undefined;
 	const natives = rename.natives;
 	return {
@@ -184,7 +189,7 @@ function majorVersion(version: string): number {
 /**
  * Whether the update must bypass bun/npm and install the release binary.
  *
- * An explicit `zetacode.dist` wins in both directions. Without one, a release with
+ * An explicit `omp.dist` wins in both directions. Without one, a release with
  * a higher major than the running build is assumed not npm-installable: the
  * runtime may have changed out from under the package layout, and the pinned
  * `@linxiraos/pi-natives*` companions ({@link buildBunInstallArgs}) may not
@@ -214,29 +219,6 @@ export interface BinaryReplacementOptions {
 	backupPath: string;
 	expectedVersion: string;
 	verifyInstalledVersion: (expectedVersion: string) => Promise<InstalledVersionVerification>;
-}
-
-/**
- * Parse update subcommand arguments.
- * Returns undefined if not an update command.
- */
-export function parseUpdateArgs(
-	args: string[],
-): { force: boolean; check: boolean; plugins: boolean; channel?: UpdateChannel } | undefined {
-	if (args.length === 0 || args[0] !== "update") {
-		return undefined;
-	}
-
-	const canary = args.includes("--canary");
-	const stable = args.includes("--stable");
-	if (canary && stable) throw new Error("--canary and --stable are mutually exclusive");
-
-	return {
-		force: args.includes("--force") || args.includes("-f"),
-		check: args.includes("--check") || args.includes("-c"),
-		plugins: args.includes("--plugins") || args.includes("-l"),
-		channel: canary ? "canary" : stable ? "stable" : undefined,
-	};
 }
 
 async function getBunGlobalBinDir(): Promise<string | undefined> {
@@ -319,20 +301,10 @@ function tryRealpath(p: string): string | undefined {
 }
 
 /**
- * Whether this zetacode runs from a source checkout (the dev launcher or a `bun link` of
- * `src/cli.ts`) rather than a compiled binary or a package-manager install, which
- * always lives under `node_modules`. Checkouts update through git, so update
- * prompts are noise there.
- */
-export function isSourceCheckout(): boolean {
-	return !isCompiledBinary() && !import.meta.dir.split(path.sep).includes("node_modules");
-}
-
-/**
- * Whether the running zetacode may install its own updates: not a source checkout
- * (git updates it), not kept by a managing app (Tern updates its zetacode itself),
+ * Whether the running omp may install its own updates: not a source checkout
+ * (git updates it), not kept by a managing app (Tern updates its omp itself),
  * and not in the Nix store. Judged from the running build alone, without the
- * package-manager probes `zetacode update` runs.
+ * package-manager probes `omp update` runs.
  */
 export async function canSelfUpdate(): Promise<boolean> {
 	if (isSourceCheckout()) return false;
@@ -373,10 +345,10 @@ function isPathInDirectory(filePath: string, directoryPath: string): boolean {
 	if (isPathInDirectoryLexical(filePath, directoryPath)) return true;
 	// Layer realpath resolution on top of the lexical guard. On Windows, ~/.bun
 	// is a junction when Bun is installed via Scoop, so `bun pm bin -g` and the
-	// PATH-resolved zetacode path can refer to the same directory through different
+	// PATH-resolved omp path can refer to the same directory through different
 	// strings. path.resolve does not traverse junctions/symlinks; realpath does.
 	// Resolve both the file and its parent directory: the file catches manager
-	// links like Homebrew's `bin/zetacode -> Cellar/.../bin/omp`; the parent fallback
+	// links like Homebrew's `bin/omp -> Cellar/.../bin/omp`; the parent fallback
 	// still tolerates fresh install paths where the file does not exist yet.
 	const dirReal = tryRealpath(path.resolve(directoryPath));
 	if (!dirReal) return false;
@@ -419,7 +391,7 @@ interface UpdateMethodResolutionOptions {
 	/** Bun's configured global package directory, independent of its bin directory. */
 	bunGlobalDir?: string;
 	/**
-	 * Whether the resolved zetacode path is a plain file (the standalone binary)
+	 * Whether the resolved omp path is a plain file (the standalone binary)
 	 * rather than a package-manager symlink. Stops a binary install from being
 	 * misrouted to npm/bun when the global bin dir overlaps the installer's
 	 * target directory.
@@ -484,8 +456,8 @@ function resolveUpdateMethod(
 	// a binary install through npm/bun, whose reinstall then collides with the
 	// existing file (npm EEXIST). Fall through to binary replacement instead.
 	// On Windows every launcher is a regular file, so ownership keys off the
-	// manager's own artifacts instead: npm's script shims (`zetacode`, `zetacode.cmd`,
-	// `zetacode.ps1`) and bun's `zeta.bunx` sidecar. A bare `.exe` with neither is the
+	// manager's own artifacts instead: npm's script shims (`omp`, `omp.cmd`,
+	// `omp.ps1`) and bun's `omp.bunx` sidecar. A bare `.exe` with neither is the
 	// standalone binary a binary-only release installed over the launcher —
 	// routing that back through bun reinstalls a package which no longer owns
 	// the launcher, and bun silently tolerates failing to overwrite the running
@@ -628,10 +600,10 @@ async function resolveUpdateTarget(options: { allowPackageManagers: boolean }): 
 
 	if (bunBinDir) return { method: "bun" };
 
-	throw new Error(`Could not resolve ${CLI_BIN_NAME} binary path in PATH`);
+	throw new Error(`Could not resolve ${APP_NAME} binary path in PATH`);
 }
 
-/** Bound on `zetacode.rename` hops so a broken pointer chain cannot loop forever. */
+/** Bound on `omp.rename` hops so a broken pointer chain cannot loop forever. */
 const MAX_RENAME_HOPS = 3;
 
 async function fetchLatestManifest(
@@ -659,7 +631,7 @@ async function fetchLatestManifest(
 		}
 	};
 	const noCanary = () =>
-		new Error(`No canary release has been published for ${pkg} yet. Try \`${CLI_BIN_NAME} update --stable\`.`);
+		new Error(`No canary release has been published for ${pkg} yet. Try \`${APP_NAME} update --stable\`.`);
 
 	const fromPackument = (packument: unknown): Record<string, unknown> => {
 		const distTags = isRecord(packument) ? packument["dist-tags"] : undefined;
@@ -725,7 +697,7 @@ async function fetchLatestManifest(
 }
 
 /**
- * Get the latest release info from the npm registry, following `zetacode.rename`
+ * Get the latest release info from the npm registry, following `omp.rename`
  * pointers ({@link resolveReleaseRename}) when the package has moved to a new
  * npm name. Version, dist, and install names all come from the final manifest
  * in the chain. This is the version source of package-manager installs (bun,
@@ -887,7 +859,7 @@ async function removeCacheEntries(paths: string[]): Promise<number> {
  *
  * Bun stores package cache entries as both a package marker directory
  * (`react/19.2.6@@@1`) and a materialized package directory
- * (`react@19.2.6@@@1`). Global `zetacode` updates can leave one full copy per
+ * (`react@19.2.6@@@1`). Global `omp` updates can leave one full copy per
  * release. The marker and materialized entries are removed together so the
  * cache stays internally consistent.
  */
@@ -993,23 +965,23 @@ async function pruneBunCacheAfterGlobalInstall(): Promise<BunInstallCachePruneRe
 }
 
 /**
- * Resolve the path that `zetacode` maps to in the user's PATH.
+ * Resolve the path that `omp` maps to in the user's PATH.
  */
 function resolveOmpPath(): string | undefined {
-	return $which(CLI_BIN_NAME) ?? undefined;
+	return $which(APP_NAME) ?? undefined;
 }
 
 /**
- * Parse the version a launcher reports from `zetacode --version` output
- * (`zetacode/X.Y.Z`, or a prerelease such as `zetacode/X.Y.Z-canary.1`).
+ * Parse the version a launcher reports from `omp --version` output
+ * (`omp/X.Y.Z`, or a prerelease such as `omp/X.Y.Z-canary.1`).
  *
  * The prerelease suffix is preserved so a correctly installed canary build
  * verifies as up to date instead of appearing to report a stale `X.Y.Z` and
  * being mistaken for an unreplaced launcher.
  */
 export function parseReportedVersion(output: string): string | undefined {
-	if (!output.startsWith(`${CLI_BIN_NAME}/`)) return undefined;
-	return output.slice(CLI_BIN_NAME.length + 1).match(/^(\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?)$/)?.[1];
+	if (!output.startsWith(`${APP_NAME}/`)) return undefined;
+	return output.slice(APP_NAME.length + 1).match(/^(\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?)$/)?.[1];
 }
 
 async function reportedVersionAtPath(binaryPath: string): Promise<string | undefined> {
@@ -1071,19 +1043,19 @@ async function validateExistingUpdateTarget(targetPath: string): Promise<void> {
 
 	const reason = hasShebang
 		? "is a shebang script, not an OMP binary"
-		: `does not report a ${CLI_BIN_NAME} version when run directly`;
+		: "does not report an OMP version when run directly";
 	throw new Error(
 		`Refusing to replace ${targetPath}: the resolved foreign symlink target ${reason}. Point PATH directly at the OMP binary you want to update, or reinstall with: ${installerHint()}`,
 	);
 }
 
 /**
- * Run the PATH-resolved zetacode binary and check if it reports the expected version.
+ * Run the PATH-resolved omp binary and check if it reports the expected version.
  */
 export async function verifyInstalledVersion(expectedVersion: string): Promise<InstalledVersionVerification> {
 	// A fresh lookup: the install may have moved what PATH resolves to (a Windows
-	// shim takeover retires `zetacode.cmd` for `zetacode.exe`) since the target was resolved.
-	const ompPath = $which(CLI_BIN_NAME, { cache: WhichCachePolicy.Fresh }) ?? undefined;
+	// shim takeover retires `omp.cmd` for `omp.exe`) since the target was resolved.
+	const ompPath = $which(APP_NAME, { cache: WhichCachePolicy.Fresh }) ?? undefined;
 	if (!ompPath) return { ok: false };
 	const binaryPath = tryRealpath(ompPath) ?? ompPath;
 	return await verifyBinaryAtPath(binaryPath, expectedVersion);
@@ -1097,7 +1069,7 @@ function printVerifiedVersion(expectedVersion: string, binaryPath?: string): voi
 
 function formatVerificationFailure(result: InstalledVersionVerification, expectedVersion: string): string {
 	if (result.actual) {
-		return `${CLI_BIN_NAME} at ${result.path} still reports ${result.actual} (expected ${expectedVersion})`;
+		return `${APP_NAME} at ${result.path} still reports ${result.actual} (expected ${expectedVersion})`;
 	}
 	return `could not verify updated version${result.path ? ` at ${result.path}` : ""}`;
 }
@@ -1123,30 +1095,6 @@ export async function syncRelayAfterVerifiedUpdate(launcher: string | undefined)
 async function finishVerifiedUpdate(result: InstalledVersionVerification, expectedVersion: string): Promise<void> {
 	if (result.ok) {
 		printVerifiedVersion(expectedVersion, result.path);
-		// A running serve process still owns the old code. Restart each live
-		// gateway so the next TUI attach/API call lands on the installed version.
-		// This is best-effort: an embed/library listener may refuse, and that
-		// must not turn a verified update into a failure.
-		const { listServeRegistrations } = await import("../server/serve-registry");
-		const { BackendClient } = await import("../backend/client");
-		for (const registration of listServeRegistrations()) {
-			const gatewayUrl = registration.gatewayUrl;
-			if (!gatewayUrl) continue;
-			try {
-				const restarted = await new BackendClient(gatewayUrl).restartServer();
-				if (restarted.accepted) {
-					console.log(chalk.dim(`Restarting backend at ${gatewayUrl} on ${expectedVersion}`));
-				} else {
-					console.log(
-						chalk.yellow(
-							`Backend at ${gatewayUrl} did not accept the restart${restarted.reason ? `: ${restarted.reason}` : ""}; restart it manually.`,
-						),
-					);
-				}
-			} catch (error) {
-				logger.warn("backend restart after update failed", { gatewayUrl, error: String(error) });
-			}
-		}
 		await syncRelayAfterVerifiedUpdate(result.path);
 		return;
 	}
@@ -1287,7 +1235,7 @@ export async function replaceBinaryForUpdate(options: BinaryReplacementOptions):
 		const verification = await options.verifyInstalledVersion(options.expectedVersion);
 		if (!verification.ok) {
 			throw new Error(
-				`${formatVerificationFailure(verification, options.expectedVersion)}; restored previous ${CLI_BIN_NAME} binary`,
+				`${formatVerificationFailure(verification, options.expectedVersion)}; restored previous ${APP_NAME} binary`,
 			);
 		}
 
@@ -1315,14 +1263,14 @@ function buildVersionedPackageInstallArgs(
 	packages: ReleasePackages,
 ): string[] {
 	const args = [`${packages.pkg}@${expectedVersion}`, `${packages.natives}@${expectedVersion}`];
-	if (SHIPPED_NATIVE_TAGS.has(nativeTag)) {
+	if (SUPPORTED_NATIVE_TAGS.has(nativeTag)) {
 		args.push(`${packages.natives}-${nativeTag}@${expectedVersion}`);
 	}
 	return args;
 }
 
 /**
- * Build the bun argv used to globally install a specific zetacode version.
+ * Build the bun argv used to globally install a specific omp version.
  *
  * The version is selected by querying the resolved registry in
  * {@link getLatestRelease} ({@link ReleaseInfo.registry}), so the install
@@ -1336,7 +1284,7 @@ function buildVersionedPackageInstallArgs(
  * - `--no-cache` tells bun to ignore its on-disk manifest snapshot so it
  *   re-fetches metadata from that registry on every invocation.
  *
- * Together these two flags make `zetacode update` produce exactly the registry
+ * Together these two flags make `omp update` produce exactly the registry
  * lookup the version check just performed. See #1686.
  *
  * Also pins {@link NATIVES_PACKAGE} and the platform-specific
@@ -1344,12 +1292,12 @@ function buildVersionedPackageInstallArgs(
  * does not reliably refresh transitive `optionalDependencies` when the
  * top-level package is the only one bumped, so the native addon and its
  * version sentinel can drift out of sync with the freshly installed
- * `@linxiraos/zeta` and the loader aborts at
+ * `@linxiraos/pi-coding-agent` and the loader aborts at
  * `validateLoadedBindings` on the next launch
  * (`The .node file on disk is from a different release than this loader`).
  * Listing the natives explicitly forces bun to replace them in lock-step.
  * The leaf is added only on tags the release pipeline actually publishes
- * ({@link SHIPPED_NATIVE_TAGS}) so unsupported platforms still fail with
+ * ({@link SUPPORTED_NATIVE_TAGS}) so unsupported platforms still fail with
  * the original "no matching version" message instead of `EBADPLATFORM`.
  * See #1824.
  *
@@ -1381,10 +1329,10 @@ export function buildBunInstallArgs(
  * Pins `--registry` to the checked registry for the same reason as
  * {@link buildBunInstallArgs}.
  *
- * `force` is set only for rename migrations: npm refuses to write the `zetacode`
+ * `force` is set only for rename migrations: npm refuses to write the `omp`
  * bin while the old package still owns it (`EEXIST`), and the migration
  * installs the new package BEFORE removing the old one so a failed install
- * never leaves the user without a working `zetacode`.
+ * never leaves the user without a working `omp`.
  */
 export function buildNpmInstallArgs(
 	expectedVersion: string,
@@ -1482,7 +1430,7 @@ export function buildRenameCleanupPackages(
 	nativeTag: string = currentNativeTag(),
 ): string[] {
 	const old = [PACKAGE, NATIVES_PACKAGE];
-	if (SHIPPED_NATIVE_TAGS.has(nativeTag)) {
+	if (SUPPORTED_NATIVE_TAGS.has(nativeTag)) {
 		old.push(`${NATIVES_PACKAGE}-${nativeTag}`);
 	}
 	const newLeaf = `${packages.natives}-${nativeTag}`;
@@ -1491,11 +1439,11 @@ export function buildRenameCleanupPackages(
 
 /** Injectable shell steps for {@link migrateRenamedInstall}; commands return process exit codes. */
 export interface RenameMigrationSteps {
-	/** Globally install the new package names. MUST be idempotent: re-running re-links the `zetacode` bin. */
+	/** Globally install the new package names. MUST be idempotent: re-running re-links the `omp` bin. */
 	install(): Promise<number>;
 	/** Remove the old-name globals. */
 	removeOld(): Promise<number>;
-	/** Check the PATH-resolved `zetacode` against the expected version. */
+	/** Check the PATH-resolved `omp` against the expected version. */
 	verify(): Promise<InstalledVersionVerification>;
 }
 
@@ -1539,14 +1487,14 @@ function packageManagerMigrationSteps(manager: "bun" | "npm", release: ReleaseIn
 }
 
 /**
- * Migrate a package-manager install across an `zetacode.rename` hop without a
- * window where no working `zetacode` exists:
+ * Migrate a package-manager install across an `omp.rename` hop without a
+ * window where no working `omp` exists:
  *
  * 1. Install the new package FIRST. Nothing has been removed yet, so a
  *    failure here leaves the old install fully functional.
  * 2. Remove the old-name globals. Failure is non-fatal: a stale package
  *    wastes disk, but the bin already points at the new install.
- * 3. Verify the PATH-resolved `zetacode`. If the removal deleted the shared bin
+ * 3. Verify the PATH-resolved `omp`. If the removal deleted the shared bin
  *    link (manager-dependent), re-run the idempotent install to restore it
  *    and verify again; only a repeated failure aborts, with a recovery hint.
  */
@@ -1631,69 +1579,8 @@ async function updateViaBun(release: ReleaseInfo): Promise<InstalledVersionVerif
 	return verification;
 }
 
-/**
- * The retired workbench owned the `zeta` bin before the coding agent reclaimed
- * it. npm refuses to overwrite a bin owned by another global package (EEXIST),
- * so the first npm update after the reclamation must move those old shims aside.
- * Only a shim that names the retired package is touched; a foreign `zeta`
- * executable is left in place with an actionable error instead of being
- * clobbered.
- */
-const LEGACY_ZETA_BIN_NAMES = ["zeta", "zeta.cmd", "zeta.ps1", "zeta.bat"] as const;
-const LEGACY_ZETA_BIN_CONTENT = /(?:@linxiraos[\\/]main|@linxiraos[\\/]zetawork|zetawork[\\/]bin[\\/]zeta\.js)/i;
-
-/** Whether `content` is a launcher written by the retired zeta/zetawork packages. */
-export function isLegacyZetaBin(content: string): boolean {
-	return LEGACY_ZETA_BIN_CONTENT.test(content);
-}
-
-/** The npm global bin directory, or undefined when npm is unavailable. */
-async function npmGlobalBinDir(): Promise<string | undefined> {
-	const prefix = await $`npm prefix -g`.quiet().nothrow();
-	if (prefix.exitCode !== 0) return undefined;
-	const root = prefix.text().trim();
-	if (!root) return undefined;
-	return process.platform === "win32" ? root : path.join(root, "bin");
-}
-
-/**
- * Move the retired workbench's `zeta` shims out of the npm global bin dir.
- * The backup lives under the update state dir, so a failed update can be
- * inspected/restored without keeping the old command on PATH.
- */
-export async function retireLegacyZetaBins(options: { binDir?: string; backupRoot?: string } = {}): Promise<string[]> {
-	const binDir = options.binDir ?? (await npmGlobalBinDir());
-	if (!binDir) return [];
-	const retired: string[] = [];
-	let backupRoot = options.backupRoot;
-	for (const name of LEGACY_ZETA_BIN_NAMES) {
-		const file = path.join(binDir, name);
-		let content: string;
-		try {
-			content = await fs.promises.readFile(file, "utf8");
-		} catch (err) {
-			if (isEnoent(err)) continue;
-			throw err;
-		}
-		if (!isLegacyZetaBin(content)) {
-			throw new Error(
-				`Refusing to update: ${file} exists and is not a retired zeta/zetawork launcher. ` +
-					`Remove it or reinstall with: npm install -g ${PACKAGE} --force`,
-			);
-		}
-		backupRoot ??= path.join(getUpdateStateDir(), "legacy-bins", `${Date.now()}`);
-		const backup = path.join(backupRoot, name);
-		await fs.promises.mkdir(backupRoot, { recursive: true });
-		await fs.promises.rename(file, backup);
-		retired.push(file);
-		console.log(chalk.dim(`Retired legacy ${name} launcher (backup: ${backup})`));
-	}
-	return retired;
-}
-
 async function updateViaNpm(release: ReleaseInfo): Promise<InstalledVersionVerification | undefined> {
 	console.log(chalk.dim("Updating via npm..."));
-	await retireLegacyZetaBins();
 	if (release.packages.pkg !== PACKAGE) {
 		await migrateRenamedInstall(release, packageManagerMigrationSteps("npm", release));
 		return undefined;
@@ -1743,7 +1630,7 @@ function packageManagerUpdateSteps(
 		repair: async launcherPath => {
 			// The launcher is a manager's script or shim, never a build a patch
 			// could start from, so the check names no installed version.
-			const build = await resolveBuild({ version: release.version });
+			const build = await fetchBuild({ version: release.version });
 			// npm's script shims outrank `.exe` in PowerShell and Git Bash, so
 			// they must be retired rather than merely shadowed.
 			if (isWindowsScriptLauncherPath(launcherPath)) {
@@ -1801,7 +1688,7 @@ export async function updateViaManager(
 	}
 	console.log(
 		chalk.yellow(
-			`\n${steps.manager} did not install a working ${CLI_BIN_NAME} ${release.version} launcher (${formatVerificationFailure(result, release.version)}); installing the standalone binary at ${launcherPath}.`,
+			`\n${steps.manager} did not install a working ${APP_NAME} ${release.version} launcher (${formatVerificationFailure(result, release.version)}); installing the standalone binary at ${launcherPath}.`,
 		),
 	);
 	try {
@@ -1982,7 +1869,7 @@ export async function updateViaBinaryAt(
 	} = {},
 ): Promise<void> {
 	if (options.validateExistingTarget) await validateExistingUpdateTarget(targetPath);
-	// Unique per attempt so two overlapping `zetacode update` runs never share a temp
+	// Unique per attempt so two overlapping `omp update` runs never share a temp
 	// or backup path. A fixed temp name (`<binary>.new`) let the second run's
 	// pre-download unlink delete the first run's still-downloading temp file; the
 	// first kept writing to its open fd (size + digest still passed), then chmod
@@ -1998,7 +1885,7 @@ export async function updateViaBinaryAt(
 	options.onProgress?.({ phase: "installing", version: build.version });
 
 	// Serialize the target swap and stale-artifact sweep per target so two
-	// overlapping `zetacode update` runs never replace the same binary concurrently
+	// overlapping `omp update` runs never replace the same binary concurrently
 	// or reclaim each other's live backup/temp files. The download above writes
 	// to a unique temp path and is safe to overlap; only the swap is shared.
 	const verification = await withFileLock(targetPath, async () => {
@@ -2025,30 +1912,30 @@ export async function updateViaBinaryAt(
 		return result;
 	});
 	await finishVerifiedUpdate({ ...verification, path: verification.path ?? targetPath }, build.version);
-	console.log(chalk.dim(`Restart ${CLI_BIN_NAME} to use the new version`));
+	console.log(chalk.dim(`Restart ${APP_NAME} to use the new version`));
 }
 
 /**
  * In-place forwarder bodies, by shim extension, for launchers that cannot be
  * renamed aside during a script-shim takeover; each execs the sibling
- * `zetacode.exe`. Rewriting matters for the shims that outrank `.exe` at command
+ * `omp.exe`. Rewriting matters for the shims that outrank `.exe` at command
  * resolution: PowerShell prefers `.ps1` and Git Bash resolves the
  * extensionless sh shim first, so leaving the old body behind would keep
  * launching the replaced install.
  */
 const SHIM_FORWARDERS: Record<string, string> = {
-	"": `#!/bin/sh\nexec "$(dirname "$0")/${CLI_BIN_NAME}.exe" "$@"\n`,
-	".cmd": `@"%~dp0${CLI_BIN_NAME}.exe" %*\r\n`,
-	".bat": `@"%~dp0${CLI_BIN_NAME}.exe" %*\r\n`,
-	".ps1": `& "$PSScriptRoot\\${CLI_BIN_NAME}.exe" @args\nexit $LASTEXITCODE\n`,
+	"": `#!/bin/sh\nexec "$(dirname "$0")/${APP_NAME}.exe" "$@"\n`,
+	".cmd": `@"%~dp0${APP_NAME}.exe" %*\r\n`,
+	".bat": `@"%~dp0${APP_NAME}.exe" %*\r\n`,
+	".ps1": `& "$PSScriptRoot\\${APP_NAME}.exe" @args\nexit $LASTEXITCODE\n`,
 };
 
 /**
  * Take over a Windows script-launcher install for a binary-only release.
  *
  * npm-managed Windows installs are launched through script shims
- * (`zetacode`/`zetacode.cmd`/`zetacode.ps1`) that cannot be overwritten with a native
- * executable. The release binary is installed as `zetacode.exe` beside them and
+ * (`omp`/`omp.cmd`/`omp.ps1`) that cannot be overwritten with a native
+ * executable. The release binary is installed as `omp.exe` beside them and
  * the shims are then renamed aside: cmd.exe would already prefer `.exe` via
  * PATHEXT, but PowerShell resolves `.ps1` first, so the takeover only sticks
  * once the shims are out of the way. A working launcher exists at every
@@ -2063,7 +1950,7 @@ export async function updateViaShimTakeover(
 	options: BuildDownloadOptions & { verifyBinary?: typeof verifyBinaryAtPath } = {},
 ): Promise<void> {
 	const launcherDir = path.dirname(shimPath);
-	const exePath = path.join(launcherDir, `${CLI_BIN_NAME}.exe`);
+	const exePath = path.join(launcherDir, `${APP_NAME}.exe`);
 	const attempt = `${Date.now()}.${process.pid}.${updateAttemptSeq++}`;
 	const tempPath = `${exePath}.${attempt}.new`;
 	await downloadBuild(build, { basePath: exePath, patchPath: `${exePath}.${attempt}.patch`, tempPath }, options);
@@ -2074,7 +1961,7 @@ export async function updateViaShimTakeover(
 	// never retire the same shims or reclaim a live run's backup before its
 	// verification can roll it back.
 	const verification = await withFileLock(exePath, async () => {
-		console.log(chalk.dim(`Installing ${CLI_BIN_NAME}.exe beside the script launcher...`));
+		console.log(chalk.dim(`Installing ${APP_NAME}.exe beside the script launcher...`));
 		await fs.promises.rename(tempPath, exePath);
 		// Retire the shims so PATH resolution lands on the new exe. Renamed, not
 		// deleted: restorable on verification failure, and Windows permits
@@ -2085,7 +1972,7 @@ export async function updateViaShimTakeover(
 		const backupSuffix = `${attempt}.bak`;
 		const retired: Array<{ launcher: string; backup: string }> = [];
 		for (const ext of ["", ".cmd", ".ps1", ".bat"]) {
-			const launcher = path.join(launcherDir, `${CLI_BIN_NAME}${ext}`);
+			const launcher = path.join(launcherDir, `${APP_NAME}${ext}`);
 			const backup = `${launcher}.${backupSuffix}`;
 			try {
 				await fs.promises.rename(launcher, backup);
@@ -2120,7 +2007,7 @@ export async function updateViaShimTakeover(
 			}
 			await unlinkIfExists(exePath);
 			throw new Error(
-				`${formatVerificationFailure(verification, build.version)}; restored previous ${CLI_BIN_NAME} launcher`,
+				`${formatVerificationFailure(verification, build.version)}; restored previous ${APP_NAME} launcher`,
 			);
 		}
 		for (const { backup } of retired) {
@@ -2128,7 +2015,7 @@ export async function updateViaShimTakeover(
 		}
 		// Reclaim exe backups and retired-shim leftovers from earlier attempts.
 		for (const ext of [".exe", "", ".cmd", ".ps1", ".bat"]) {
-			await sweepStaleUpdateArtifacts(path.join(launcherDir, `${CLI_BIN_NAME}${ext}`));
+			await sweepStaleUpdateArtifacts(path.join(launcherDir, `${APP_NAME}${ext}`));
 		}
 		return verification;
 	});
@@ -2143,7 +2030,7 @@ export async function updateViaShimTakeover(
 		);
 	}
 	await finishVerifiedUpdate({ ...verification, path: exePath }, build.version);
-	console.log(chalk.dim(`Restart ${CLI_BIN_NAME} to use the new version`));
+	console.log(chalk.dim(`Restart ${APP_NAME} to use the new version`));
 }
 
 /**
@@ -2155,8 +2042,8 @@ export async function updateViaShimTakeover(
  */
 function installerHint(): string {
 	return process.platform === "win32"
-		? "& ([scriptblock]::Create((irm https://linxira-os.github.io/install.ps1))) -Binary"
-		: "curl -fsSL https://linxira-os.github.io/install.sh | sh -s -- --binary";
+		? "& ([scriptblock]::Create((irm https://omp.sh/install.ps1))) -Binary"
+		: "curl -fsSL https://omp.sh/install | sh -s -- --binary";
 }
 
 /** Persisted channel, or undefined when settings are unavailable (SDK/test embedding without `Settings.init()`). */
@@ -2180,7 +2067,7 @@ function persistChannel(channel: UpdateChannel): void {
 type BinaryUpdateTarget = Extract<UpdateTarget, { method: "binary" }>;
 type ManagedUpdateTarget = Exclude<UpdateTarget, { method: "binary" }>;
 
-/** What `zetacode update` was asked to do, after resolving the channel. */
+/** What `omp update` was asked to do, after resolving the channel. */
 interface UpdateRequest {
 	force: boolean;
 	check: boolean;
@@ -2192,7 +2079,7 @@ interface UpdateRequest {
 	onProgress?: UpdateProgressListener;
 }
 
-/** Options for {@link runUpdateCommand}: the `zetacode update` flags, plus a progress listener for background runs. */
+/** Options for {@link runUpdateCommand}: the `omp update` flags, plus a progress listener for background runs. */
 export interface UpdateOptions {
 	force: boolean;
 	check: boolean;
@@ -2218,7 +2105,7 @@ function updateError(what: string, err: unknown): Error {
 }
 
 /**
- * Lock held while an update installs, so `zetacode update` and the background
+ * Lock held while an update installs, so `omp update` and the background
  * auto-update never run two installers (two `bun install -g`, or a package
  * manager racing a binary swap) against the same install.
  */
@@ -2226,7 +2113,7 @@ function acquireInstallLock(): FileLockHandle {
 	const dir = getUpdateStateDir();
 	fs.mkdirSync(dir, { recursive: true });
 	const lock = tryAcquireFileLock(path.join(dir, "install"));
-	if (!lock) throw new Error(`Another ${CLI_BIN_NAME} update is already running; try again once it finishes.`);
+	if (!lock) throw new Error(`Another ${APP_NAME} update is already running; try again once it finishes.`);
 	return lock;
 }
 
@@ -2256,96 +2143,6 @@ function announceOffer(version: string, request: UpdateRequest): boolean {
 	return true;
 }
 
-const GITHUB_API = "https://api.github.com";
-const GITHUB_REPO = "Linxira-OS/linxira-zeta";
-const GITHUB_RELEASE_TIMEOUT_MS = 30_000;
-
-interface GitHubReleaseAsset {
-	name: string;
-	size: number;
-	browser_download_url: string;
-	digest?: string | null;
-}
-interface GitHubRelease {
-	tag_name: string;
-	prerelease: boolean;
-	draft: boolean;
-	assets: GitHubReleaseAsset[];
-}
-
-async function githubReleaseJson(url: string): Promise<unknown> {
-	const token = process.env.GITHUB_TOKEN ?? process.env.GH_TOKEN;
-	const headers: Record<string, string> = {
-		Accept: "application/vnd.github+json",
-		"X-GitHub-Api-Version": "2022-11-28",
-	};
-	if (token) headers.Authorization = `Bearer ${token}`;
-	const response = await fetch(url, {
-		headers,
-		signal: AbortSignal.timeout(GITHUB_RELEASE_TIMEOUT_MS),
-	});
-	if (!response.ok) throw new Error(`GitHub release request failed: HTTP ${response.status}`);
-	return response.json();
-}
-
-/** Zeta releases are GitHub releases; the build service is optional and never the default. */
-async function fetchGitHubBuild(selector: BuildSelector): Promise<BuildAnswer> {
-	const host = await currentBuildHost();
-	const binaryName = `zeta-cli-${host.asset}${host.windows ? ".exe" : ""}`;
-	if (
-		shippedCliAssetName(process.platform, process.arch, {
-			musl: host.asset.includes("-musl"),
-		}) === undefined
-	) {
-		throw new Error(`No standalone ${CLI_BIN_NAME} binary is published for ${process.platform}-${process.arch}.`);
-	}
-	let release: GitHubRelease;
-	if ("version" in selector) {
-		release = (await githubReleaseJson(
-			`${GITHUB_API}/repos/${GITHUB_REPO}/releases/tags/v${encodeURIComponent(selector.version)}`,
-		)) as GitHubRelease;
-	} else {
-		const releases = (await githubReleaseJson(
-			`${GITHUB_API}/repos/${GITHUB_REPO}/releases?per_page=30`,
-		)) as GitHubRelease[];
-		const wanted = releases.find(
-			item => !item.draft && (selector.channel === "canary" ? item.prerelease : !item.prerelease),
-		);
-		if (!wanted) throw new Error(`No ${selector.channel} GitHub release is published.`);
-		release = wanted;
-	}
-	const version = release.tag_name.replace(/^v/, "");
-	const asset = release.assets.find(item => item.name === binaryName);
-	if (!asset) throw new Error(`GitHub release ${release.tag_name} has no ${binaryName}.`);
-	if (!Number.isSafeInteger(asset.size) || asset.size <= 0) throw new Error(`${binaryName} has an invalid size.`);
-	let sha256 = asset.digest?.replace(/^sha256:/, "");
-	if (!sha256 || !/^[0-9a-f]{64}$/i.test(sha256)) {
-		const sums = release.assets.find(item => item.name === "SHA256SUMS.txt");
-		if (!sums) throw new Error(`GitHub release ${release.tag_name} has no SHA256SUMS.txt.`);
-		const response = await fetch(sums.browser_download_url, {
-			signal: AbortSignal.timeout(GITHUB_RELEASE_TIMEOUT_MS),
-		});
-		if (!response.ok) throw new Error(`Could not read SHA256SUMS.txt: HTTP ${response.status}`);
-		const line = (await response.text()).split(/\r?\n/).find(entry => entry.trim().endsWith(`  ${binaryName}`));
-		sha256 = line?.trim().split(/\s+/)[0];
-	}
-	if (!sha256 || !/^[0-9a-f]{64}$/i.test(sha256)) throw new Error(`${binaryName} has no valid SHA-256.`);
-	return {
-		version,
-		file: { name: binaryName, size: asset.size, sha256: sha256.toLowerCase() },
-		download: asset.browser_download_url,
-	};
-}
-
-async function resolveBuild(selector: BuildSelector, options?: { fromVersion?: string }): Promise<BuildAnswer> {
-	try {
-		return await fetchBuild(selector, options);
-	} catch (error) {
-		if ((process.env.PI_BUILD_URL ?? "").trim().length > 0) throw error;
-		return fetchGitHubBuild(selector);
-	}
-}
-
 /**
  * Update a standalone binary install from the build service: the newest build
  * on the channel, asked with the installed version so the answer can carry a
@@ -2359,7 +2156,7 @@ async function runBinaryUpdate(
 	let build: BuildAnswer;
 	try {
 		const fromVersion = target ? await installedBuildVersion(target.path) : VERSION;
-		build = await resolveBuild({ channel: request.channel }, { fromVersion });
+		build = await fetchBuild({ channel: request.channel }, { fromVersion });
 	} catch (err) {
 		throw updateError("Failed to check for updates", err);
 	}
@@ -2384,7 +2181,7 @@ async function runBinaryUpdate(
  * release is binary-only ({@link shouldForceBinaryUpdate}).
  *
  * The launcher is resolved again without package-manager routing: a manager
- * symlink is taken over in place, a Windows script launcher gets `zetacode.exe`
+ * symlink is taken over in place, a Windows script launcher gets `omp.exe`
  * beside it. The binary is the build service's newest on the channel. A build
  * older than npm's release that would not move the install forward means the
  * release is still uploading, so the update stops instead of reinstalling or
@@ -2398,7 +2195,7 @@ async function updateToStandaloneBinary(
 ): Promise<string> {
 	const target = await resolveUpdateTarget({ allowPackageManagers: false });
 	const fromVersion = target.method === "binary" ? await installedBuildVersion(target.path) : VERSION;
-	const build = await resolveBuild({ channel }, { fromVersion });
+	const build = await fetchBuild({ channel }, { fromVersion });
 	if (compareVersions(build.version, release.version) < 0 && compareVersions(build.version, VERSION) <= 0) {
 		throw new Error(
 			`${release.version} ships as a standalone binary, but the newest ${channel} build of it published for this platform is ${build.version}; retry in a few minutes once it finishes uploading, or reinstall with: ${installerHint()}`,
@@ -2421,8 +2218,7 @@ async function updateToStandaloneBinary(
 	}
 	// Without package-manager routing only a Windows script launcher resolves
 	// to a manager (the bun/npm bin-dir probes are skipped), so its path is known.
-	if (target.method !== "npm" || !target.path)
-		throw new Error(`Could not resolve ${CLI_BIN_NAME} launcher path in PATH`);
+	if (target.method !== "npm" || !target.path) throw new Error(`Could not resolve ${APP_NAME} launcher path in PATH`);
 	console.log(chalk.dim("This release ships as a standalone binary; replacing the script launcher."));
 	await updateViaShimTakeover(target.path, build, { onProgress });
 	console.log(chalk.yellow(unmanaged));
@@ -2494,7 +2290,7 @@ async function runManagedUpdate(
 /**
  * Run the update command.
  *
- * The installer that owns the PATH `zetacode` decides where the version comes
+ * The installer that owns the PATH `omp` decides where the version comes
  * from: a standalone binary asks the build service, a package-manager install
  * asks npm. When no target resolves, the running build's kind decides, so
  * `--check` still answers; installing then fails on the unresolved target.
@@ -2540,29 +2336,4 @@ export async function runUpdateCommand(opts: UpdateOptions): Promise<UpdateOutco
 	} finally {
 		lock?.release();
 	}
-}
-
-/**
- * Print update command help.
- */
-export function printUpdateHelp(): void {
-	console.log(`${chalk.bold(`${CLI_BIN_NAME} update`)} - Check for and install updates
-
-${chalk.bold("Usage:")}
-  ${CLI_BIN_NAME} update [options]
-
-${chalk.bold("Options:")}
-  -c, --check     Check for updates without installing
-  -f, --force     Force reinstall even if up to date
-  -l, --plugins   Update installed plugins
-  --canary        Switch to the canary channel and update
-  --stable        Switch back to the stable channel
-
-${chalk.bold("Examples:")}
-  ${CLI_BIN_NAME} update              Update to latest version
-  ${CLI_BIN_NAME} update --check      Check if updates are available
-  ${CLI_BIN_NAME} update --force      Force reinstall
-  ${CLI_BIN_NAME} update -l           Update installed plugins
-  ${CLI_BIN_NAME} update --canary    Switch to the canary channel and update
-`);
 }

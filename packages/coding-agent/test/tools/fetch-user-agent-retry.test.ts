@@ -1,9 +1,9 @@
 import { afterEach, describe, expect, it } from "bun:test";
 import * as path from "node:path";
-import { Settings } from "@linxiraos/zeta/config/settings";
-import type { ToolSession } from "@linxiraos/zeta/tools";
-import { ReadTool } from "@linxiraos/zeta/tools/read";
-import { loadPage } from "@linxiraos/zeta/web/scrapers/types";
+import { Settings } from "@oh-my-pi/pi-coding-agent/config/settings";
+import type { ToolSession } from "@oh-my-pi/pi-coding-agent/tools";
+import { ReadTool } from "@oh-my-pi/pi-coding-agent/tools/read";
+import { loadPage } from "@oh-my-pi/pi-coding-agent/web/scrapers/types";
 
 function makeSession(): ToolSession {
 	const cwd = process.cwd();
@@ -14,7 +14,7 @@ function makeSession(): ToolSession {
 		getSessionFile: () => path.join(cwd, "session.jsonl"),
 		getArtifactsDir: () => artifactsDir,
 		getSessionSpawns: () => null,
-		allocateOutputArtifact: async toolType => ({ id: "test", path: path.join(artifactsDir, `test.${toolType}.log`) }),
+		allocateOutputArtifact: async () => ({ id: "test", path: path.join(artifactsDir, `test.log`) }),
 		settings: Settings.isolated({ "fetch.enabled": true }),
 	};
 }

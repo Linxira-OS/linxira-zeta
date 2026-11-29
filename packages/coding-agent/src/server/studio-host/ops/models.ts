@@ -1065,7 +1065,7 @@ async function createRole(input: CommandInput<"models.roles.create">): Promise<C
 	const existing = isRecord(tags[id]) ? tags[id] : undefined;
 	const color = optionalString(input, "color")?.trim();
 	tags[id] = {
-		...(existing ?? {}),
+		...existing,
 		name,
 		...(color ? { color } : {}),
 	};

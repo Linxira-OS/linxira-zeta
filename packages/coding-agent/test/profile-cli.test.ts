@@ -3,7 +3,7 @@ import * as fs from "node:fs/promises";
 import * as os from "node:os";
 import * as path from "node:path";
 import * as url from "node:url";
-import { removeWithRetries } from "@linxiraos/pi-utils";
+import { removeWithRetries } from "@oh-my-pi/pi-utils";
 import {
 	__resetProfileSnapshotForTests,
 	APP_NAME,
@@ -13,8 +13,8 @@ import {
 	setAgentDir,
 	setProfile,
 	VERSION,
-} from "@linxiraos/pi-utils/dirs";
-import { Snowflake } from "@linxiraos/pi-utils/snowflake";
+} from "@oh-my-pi/pi-utils/dirs";
+import { Snowflake } from "@oh-my-pi/pi-utils/snowflake";
 import { runCli } from "../src/cli";
 import * as profileAliasCli from "../src/cli/profile-alias";
 
@@ -49,12 +49,12 @@ describe("global --profile flag", () => {
 	beforeEach(() => {
 		originalProfile = getActiveProfile();
 		originalAgentDir = getAgentDir();
-		originalAgentDirEnv = process.env.ZETA_CODING_AGENT_DIR;
-		originalOmpProfileEnv = process.env.ZETA_PROFILE;
+		originalAgentDirEnv = process.env.PI_CODING_AGENT_DIR;
+		originalOmpProfileEnv = process.env.OMP_PROFILE;
 		originalPiProfileEnv = process.env.PI_PROFILE;
-		originalConfigDir = process.env.ZETA_CONFIG_DIR;
-		configDir = `.zeta-profile-cli-test-${Snowflake.next()}`;
-		process.env.ZETA_CONFIG_DIR = configDir;
+		originalConfigDir = process.env.PI_CONFIG_DIR;
+		configDir = `.omp-profile-cli-test-${Snowflake.next()}`;
+		process.env.PI_CONFIG_DIR = configDir;
 		process.exitCode = 0;
 	});
 
@@ -62,9 +62,9 @@ describe("global --profile flag", () => {
 		vi.restoreAllMocks();
 		setProfile(undefined);
 		if (originalConfigDir === undefined) {
-			delete process.env.ZETA_CONFIG_DIR;
+			delete process.env.PI_CONFIG_DIR;
 		} else {
-			process.env.ZETA_CONFIG_DIR = originalConfigDir;
+			process.env.PI_CONFIG_DIR = originalConfigDir;
 		}
 		if (originalProfile) {
 			setProfile(originalProfile);
@@ -74,9 +74,9 @@ describe("global --profile flag", () => {
 			setProfile(undefined);
 		}
 		if (originalOmpProfileEnv === undefined) {
-			delete process.env.ZETA_PROFILE;
+			delete process.env.OMP_PROFILE;
 		} else {
-			process.env.ZETA_PROFILE = originalOmpProfileEnv;
+			process.env.OMP_PROFILE = originalOmpProfileEnv;
 		}
 		if (originalPiProfileEnv === undefined) {
 			delete process.env.PI_PROFILE;
@@ -84,9 +84,9 @@ describe("global --profile flag", () => {
 			process.env.PI_PROFILE = originalPiProfileEnv;
 		}
 		if (originalAgentDirEnv === undefined) {
-			delete process.env.ZETA_CODING_AGENT_DIR;
+			delete process.env.PI_CODING_AGENT_DIR;
 		} else {
-			process.env.ZETA_CODING_AGENT_DIR = originalAgentDirEnv;
+			process.env.PI_CODING_AGENT_DIR = originalAgentDirEnv;
 		}
 		__resetProfileSnapshotForTests();
 		process.exitCode = 0;
@@ -104,10 +104,10 @@ describe("global --profile flag", () => {
 		expect(getAgentDir()).toBe(path.join(os.homedir(), configDir, "profiles", "work", "agent"));
 	});
 
-	it("activates a profile inherited from ZETA_PROFILE at run time", async () => {
+	it("activates a profile inherited from OMP_PROFILE at run time", async () => {
 		const writeSpy = vi.spyOn(process.stdout, "write").mockImplementation(() => true);
 		setProfile(undefined);
-		process.env.ZETA_PROFILE = "work";
+		process.env.OMP_PROFILE = "work";
 		delete process.env.PI_PROFILE;
 
 		await runCli(["--version"]);
@@ -125,7 +125,7 @@ describe("global --profile flag", () => {
 			configPath: "/home/me/.bashrc",
 			aliasName: "omp-work",
 			profile: "work",
-			command: "zetacode --profile=work",
+			command: "omp --profile=work",
 			reloadedWith: ". '/home/me/.bashrc'",
 		});
 		const outSpy = vi.spyOn(process.stdout, "write").mockImplementation(() => true);
@@ -166,8 +166,8 @@ describe("global --profile flag", () => {
 			const profileAgentDir = path.join(home, configDir, "profiles", "work", "agent");
 			await fs.mkdir(defaultAgentDir, { recursive: true });
 			await fs.mkdir(profileAgentDir, { recursive: true });
-			await Bun.write(path.join(defaultAgentDir, ".env"), "ZETA_PROFILE_BOOTSTRAP_SENTINEL=default\n");
-			await Bun.write(path.join(profileAgentDir, ".env"), "ZETA_PROFILE_BOOTSTRAP_SENTINEL=work\n");
+			await Bun.write(path.join(defaultAgentDir, ".env"), "OMP_PROFILE_BOOTSTRAP_SENTINEL=default\n");
+			await Bun.write(path.join(profileAgentDir, ".env"), "OMP_PROFILE_BOOTSTRAP_SENTINEL=work\n");
 
 			const probePath = path.join(root, "probe.ts");
 			await Bun.write(
@@ -175,7 +175,7 @@ describe("global --profile flag", () => {
 				[
 					`import { runCli } from ${JSON.stringify(url.pathToFileURL(cliEntry).href)};`,
 					'await runCli(["--profile", "work", "--help"]);',
-					'process.stdout.write("\\nSENTINEL=" + (Bun.env.ZETA_PROFILE_BOOTSTRAP_SENTINEL ?? ""));',
+					'process.stdout.write("\\nSENTINEL=" + (Bun.env.OMP_PROFILE_BOOTSTRAP_SENTINEL ?? ""));',
 				].join("\n"),
 			);
 
@@ -184,14 +184,14 @@ describe("global --profile flag", () => {
 				HOME: home,
 				// os.homedir() reads USERPROFILE on Windows, HOME elsewhere.
 				USERPROFILE: home,
-				ZETA_CONFIG_DIR: configDir,
+				PI_CONFIG_DIR: configDir,
 				PI_NO_TITLE: "1",
 				NO_COLOR: "1",
 			};
-			delete childEnv.ZETA_PROFILE;
+			delete childEnv.OMP_PROFILE;
 			delete childEnv.PI_PROFILE;
-			delete childEnv.ZETA_CODING_AGENT_DIR;
-			delete childEnv.ZETA_PROFILE_BOOTSTRAP_SENTINEL;
+			delete childEnv.PI_CODING_AGENT_DIR;
+			delete childEnv.OMP_PROFILE_BOOTSTRAP_SENTINEL;
 
 			const proc = Bun.spawn([process.execPath, probePath], {
 				cwd: repoRoot,
@@ -215,7 +215,7 @@ describe("global --profile flag", () => {
 		// transpile of the CLI graph, not latency under test.
 	}, 30_000);
 
-	it("surfaces an invalid ZETA_PROFILE env as a clean error, not an import crash", async () => {
+	it("surfaces an invalid OMP_PROFILE env as a clean error, not an import crash", async () => {
 		const root = await fs.mkdtemp(path.join(os.tmpdir(), "omp-profile-cli-env-bad-"));
 		try {
 			const home = path.join(root, "home");
@@ -238,12 +238,12 @@ describe("global --profile flag", () => {
 				...process.env,
 				HOME: home,
 				USERPROFILE: home,
-				ZETA_CONFIG_DIR: ".omp-profile-cli-env-bad",
-				ZETA_PROFILE: "..",
+				PI_CONFIG_DIR: ".omp-profile-cli-env-bad",
+				OMP_PROFILE: "..",
 				NO_COLOR: "1",
 			};
 			delete childEnv.PI_PROFILE;
-			delete childEnv.ZETA_CODING_AGENT_DIR;
+			delete childEnv.PI_CODING_AGENT_DIR;
 
 			const proc = Bun.spawn([process.execPath, probePath], {
 				cwd: repoRoot,
@@ -258,7 +258,7 @@ describe("global --profile flag", () => {
 			]);
 
 			expect(stdout, stderr).toContain("HANDLED");
-			expect(stderr).toContain("Invalid Zeta profile");
+			expect(stderr).toContain("Invalid OMP profile");
 			expect(exitCode).toBe(1);
 		} finally {
 			await removeWithRetries(root);

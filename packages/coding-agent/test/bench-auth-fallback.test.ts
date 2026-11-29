@@ -1,4 +1,4 @@
-import { describe, expect, it, vi } from "bun:test";
+import { describe, expect, it } from "bun:test";
 import * as fs from "node:fs/promises";
 import * as path from "node:path";
 import type {
@@ -8,18 +8,17 @@ import type {
 	AssistantMessageEvent,
 	Model,
 	SimpleStreamOptions,
-} from "@linxiraos/pi-ai";
-import { AssistantMessageEventStream } from "@linxiraos/pi-ai/utils/event-stream";
-import { buildModel } from "@linxiraos/pi-catalog/build";
-import * as compatAuth from "@linxiraos/pi-catalog/compat/auth";
-import type { ModelSpec } from "@linxiraos/pi-catalog/types";
-import { writeModelCache } from "@linxiraos/pi-catalog/model-cache";
-import { resolveModelCacheProviderId } from "@linxiraos/pi-catalog/provider-models";
-import { getBundledModel } from "@linxiraos/pi-catalog/models";
-import { type BenchSummary, runBenchCommand } from "@linxiraos/zeta/cli/bench-cli";
-import { type BenchModelRegistry, resolveBenchTargets } from "@linxiraos/zeta/cli/bench-runtime";
-import { Settings } from "@linxiraos/zeta/config/settings";
-import { getModelDbPath, TempDir } from "@linxiraos/pi-utils";
+} from "@oh-my-pi/pi-ai";
+import { AssistantMessageEventStream } from "@oh-my-pi/pi-ai/utils/event-stream";
+import { buildModel } from "@oh-my-pi/pi-catalog/build";
+import type { ModelSpec } from "@oh-my-pi/pi-catalog/types";
+import { writeModelCache } from "@oh-my-pi/pi-catalog/model-cache";
+import { resolveModelCacheProviderId } from "@oh-my-pi/pi-catalog/provider-models";
+import { getBundledModel } from "@oh-my-pi/pi-catalog/models";
+import { type BenchSummary, runBenchCommand } from "@oh-my-pi/pi-coding-agent/cli/bench-cli";
+import { type BenchModelRegistry, resolveBenchTargets } from "@oh-my-pi/pi-coding-agent/cli/bench-runtime";
+import { Settings } from "@oh-my-pi/pi-coding-agent/config/settings";
+import { getModelDbPath, TempDir } from "@oh-my-pi/pi-utils";
 import { endpoint as responsesEndpoint } from "../../ai/test/fixtures/openai-responses-server";
 import { createInMemoryAuthStorage } from "./helpers/agent-session-setup";
 
@@ -306,7 +305,7 @@ describe("default bench runtime", () => {
 					...process.env,
 					NO_COLOR: "1",
 					OPENCODE_API_KEY: apiKey,
-					ZETA_CODING_AGENT_DIR: tempDir.path(),
+					PI_CODING_AGENT_DIR: tempDir.path(),
 				},
 				stdout: "pipe",
 				stderr: "pipe",
@@ -359,45 +358,6 @@ describe("bench OAuth account selection", () => {
 			expect(keys).toEqual(["access-b", "access-b"]);
 		} finally {
 			auth.close();
-		}
-	});
-
-	it("sends a structured-credential provider's encoded key for the selected account", async () => {
-		// Antigravity is paused in its auth rules; account selection stays for when it is turned back on.
-		vi.spyOn(compatAuth, "providerDisabledReason").mockReturnValue(undefined);
-		const auth = createInMemoryAuthStorage();
-		try {
-			await auth.credentials.set(
-				"google-antigravity",
-				["a", "b"].map(suffix => ({
-					type: "oauth" as const,
-					access: `access-${suffix}`,
-					refresh: `refresh-${suffix}`,
-					expires: Date.now() + 3_600_000,
-					projectId: `project-${suffix}`,
-					email: `${suffix}@example.com`,
-				})),
-			);
-			const model = fakeModel("google-antigravity", "test-model");
-			const registry = fakeRegistry({ models: [model], authedProviders: ["google-antigravity"] });
-			const keys: unknown[] = [];
-			const summary = await runBenchCommand(
-				{ models: ["google-antigravity/test-model"], flags: { account: 2, runs: 1, json: true } },
-				{
-					createRuntime: async () => ({ modelRegistry: registry, oauth: auth.oauth }),
-					writeStdout: () => {},
-					writeStderr: () => {},
-					setExitCode: () => {},
-					streamSimple: (_model, _context, options) => keyRecordingStream(options, keys),
-				},
-			);
-			expect(summary.failures).toBe(0);
-			expect(keys.map(key => JSON.parse(String(key)))).toEqual([
-				expect.objectContaining({ token: "access-b", projectId: "project-b", refreshToken: "refresh-b" }),
-			]);
-		} finally {
-			auth.close();
-			vi.restoreAllMocks();
 		}
 	});
 });
@@ -720,7 +680,7 @@ describe("bench service tier", () => {
 	it("lets an explicit --service-tier override the configured setting", async () => {
 		const { wire, summary } = await captureServiceTier({ flag: "priority", setting: "flex" });
 		expect(wire).toBe("priority");
-		expect(summary).toEqual({ openai: "priority", anthropic: "priority", google: "priority" });
+		expect(summary).toEqual({ openai: "priority", anthropic: "priority", google: "priority", devin: "priority" });
 	});
 
 	it("omits service_tier when the setting is none and no flag is passed", async () => {

@@ -1,6 +1,6 @@
 import { describe, expect, it } from "bun:test";
-import { SessionManager } from "@linxiraos/zeta/session/session-manager";
-import { MemorySessionStorage } from "@linxiraos/zeta/session/session-storage";
+import { SessionManager } from "@oh-my-pi/pi-coding-agent/session/session-manager";
+import { MemorySessionStorage } from "@oh-my-pi/pi-coding-agent/session/session-storage";
 import { makeAssistantMessage } from "./helpers";
 
 /**

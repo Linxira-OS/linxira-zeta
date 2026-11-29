@@ -2,11 +2,11 @@ import { afterEach, describe, expect, it, vi } from "bun:test";
 import * as fs from "node:fs/promises";
 import * as os from "node:os";
 import * as path from "node:path";
-import { startAuthGateway } from "@linxiraos/pi-ai/auth-gateway";
-import type { AuthGatewayServerHandle } from "@linxiraos/pi-ai/auth-gateway/types";
-import { AuthStorage } from "@linxiraos/pi-ai/auth-storage";
-import { buildModel } from "@linxiraos/pi-catalog/build";
-import type { Api, FetchImpl, Model, ModelSpec } from "@linxiraos/pi-catalog/types";
+import { startAuthGateway } from "@oh-my-pi/pi-ai/auth-gateway";
+import type { AuthGatewayServerHandle } from "@oh-my-pi/pi-ai/auth-gateway/types";
+import { AuthStorage } from "@oh-my-pi/pi-ai/auth-storage";
+import { buildModel } from "@oh-my-pi/pi-catalog/build";
+import type { Api, FetchImpl, Model, ModelSpec } from "@oh-my-pi/pi-catalog/types";
 
 const AUDIO = new Uint8Array([0x52, 0x49, 0x46, 0x46, 0x01, 0x02, 0x03, 0x04]);
 const UPSTREAM_RESULT = {
@@ -64,9 +64,11 @@ async function boot(): Promise<Harness> {
 	const storage = await AuthStorage.create(path.join(dir, "auth.db"));
 	storage.keys.setRuntime("openai", "openai-secret");
 	storage.keys.setRuntime("openrouter", "openrouter-secret");
+	storage.keys.setRuntime("xai", "xai-secret");
 	const direct = transcriptionModel("openai", "whisper-1");
 	const routed = transcriptionModel("openrouter", "openai/whisper-large-v3");
 	const local = transcriptionModel("local", "whisper-small", "local-inference", "local://inference");
+	const xai = transcriptionModel("xai", "grok-voice-transcribe-2.0", "xai-stt", "https://api.x.ai/v1");
 	const upstream: UpstreamRequest[] = [];
 	const fetchImpl: FetchImpl = async (input, init) => {
 		if (!(init?.body instanceof FormData)) throw new Error("Expected upstream multipart body");
@@ -93,6 +95,7 @@ async function boot(): Promise<Harness> {
 			if (id === direct.id || id === `openai/${direct.id}`) return direct;
 			if (id === routed.id || id === `openrouter/${routed.id}`) return routed;
 			if (id === local.id || id === `local/${local.id}`) return local;
+			if (id === xai.id || id === `xai/${xai.id}`) return xai;
 			return undefined;
 		},
 		version: "test",
@@ -132,7 +135,7 @@ describe("auth-gateway POST /v1/audio/transcriptions", () => {
 		form.append("language", "en");
 		const response = await fetch(`${harness.url}/v1/audio/transcriptions`, {
 			method: "POST",
-			headers: { Authorization: "Bearer gw-token", "x-zeta-app": "dictation-client" },
+			headers: { Authorization: "Bearer gw-token", "x-omp-app": "dictation-client" },
 			body: form,
 		});
 
@@ -220,6 +223,29 @@ describe("auth-gateway POST /v1/audio/transcriptions", () => {
 		});
 		expect(response.status).toBe(400);
 		expect(await response.json()).toMatchObject({ error: { code: 400, type: "invalid_request_error" } });
+		expect(harness.upstream).toHaveLength(0);
+	});
+
+	it("answers xai-stt option rejections as client errors without upstream dispatch", async () => {
+		harness = await boot();
+		const cases: Array<[field: string, value: string, message: string]> = [
+			["prompt", "Names", "xai-stt does not support prompt"],
+			["temperature", "0.2", "xai-stt does not support temperature"],
+			["timestamp_granularities[]", "segment", "xai-stt does not support segment timestamps"],
+		];
+		for (const [field, value, message] of cases) {
+			const form = new FormData();
+			form.append("model", "xai/grok-voice-transcribe-2.0");
+			form.append("file", new File([AUDIO], "speech.wav", { type: "audio/wav" }));
+			form.append(field, value);
+			const response = await fetch(`${harness.url}/v1/audio/transcriptions`, {
+				method: "POST",
+				headers: gatewayHeaders(),
+				body: form,
+			});
+			expect(response.status).toBe(400);
+			expect(await response.json()).toMatchObject({ error: { code: 400, type: "invalid_request_error", message } });
+		}
 		expect(harness.upstream).toHaveLength(0);
 	});
 

@@ -1,20 +1,20 @@
 import { afterAll, afterEach, beforeAll, describe, expect, it, spyOn, vi } from "bun:test";
 import * as path from "node:path";
-import { Agent } from "@linxiraos/pi-agent-core";
-import { ModelRegistry } from "@linxiraos/zeta/config/model-registry";
-import { resetSettingsForTest, Settings } from "@linxiraos/zeta/config/settings";
-import { InteractiveMode } from "@linxiraos/zeta/modes/interactive-mode";
-import { AgentRegistry } from "@linxiraos/zeta/registry/agent-registry";
-import { AgentSession } from "@linxiraos/zeta/session/agent-session";
-import { AuthStorage } from "@linxiraos/zeta/session/auth-storage";
-import { SessionManager } from "@linxiraos/zeta/session/session-manager";
-import type { AsyncJobSnapshot } from "@linxiraos/zeta/session/agent-session-types";
-import type { JobWidgetEntry, JobWidgetView } from "@linxiraos/zeta/tools/details/job-widget";
-import { createRoot, resolveChildren } from "@linxiraos/pi-tui";
-import { staticEnvironment } from "@linxiraos/pi-tui/term/paint";
-import { describeTree } from "@linxiraos/pi-tui/testing/corpus";
-import { currentTheme } from "@linxiraos/pi-tui/theme/runtime";
-import { TempDir } from "@linxiraos/pi-utils";
+import { Agent } from "@oh-my-pi/pi-agent-core";
+import { ModelRegistry } from "@oh-my-pi/pi-coding-agent/config/model-registry";
+import { resetSettingsForTest, Settings } from "@oh-my-pi/pi-coding-agent/config/settings";
+import { InteractiveMode } from "@oh-my-pi/pi-coding-agent/modes/interactive-mode";
+import { AgentRegistry } from "@oh-my-pi/pi-coding-agent/registry/agent-registry";
+import { AgentSession } from "@oh-my-pi/pi-coding-agent/session/agent-session";
+import { AuthStorage } from "@oh-my-pi/pi-coding-agent/session/auth-storage";
+import { SessionManager } from "@oh-my-pi/pi-coding-agent/session/session-manager";
+import type { AsyncJobSnapshot } from "@oh-my-pi/pi-coding-agent/session/agent-session-types";
+import type { JobWidgetEntry, JobWidgetView } from "@oh-my-pi/pi-coding-agent/tools/details/job-widget";
+import { createRoot, resolveChildren } from "@oh-my-pi/pi-tui";
+import { staticEnvironment } from "@oh-my-pi/pi-tui/term/paint";
+import { describeTree } from "@oh-my-pi/pi-tui/testing/corpus";
+import { currentTheme } from "@oh-my-pi/pi-tui/theme/runtime";
+import { TempDir } from "@oh-my-pi/pi-utils";
 import { HudPills, type HudPillsModel } from "../src/ui/dock";
 import { initTheme } from "../src/ui/theme/service";
 import { createModeTerminal } from "./helpers/mode-terminal";
@@ -130,7 +130,7 @@ describe("InteractiveMode HUD pills", () => {
 	const jobsSegment = (): Described | undefined => {
 		mode.applyPinnedAgentsSetting();
 		return nodes(describePills(mode.hud.pills)).find(
-			node => node.key === "jobs" && prop(node, "role") === "zeta.hud.seg",
+			node => node.key === "jobs" && prop(node, "role") === "omp.hud.seg",
 		);
 	};
 
@@ -143,7 +143,7 @@ describe("InteractiveMode HUD pills", () => {
 		spyOn(session, "getRunningJobWidgets").mockImplementation(() => entries);
 
 		const segment = jobsSegment()!;
-		const glance = nodes(segment).find(node => prop(node, "role") === "zeta.hud.glance");
+		const glance = nodes(segment).find(node => prop(node, "role") === "omp.hud.glance");
 		expect(prop(glance, "spans")).toEqual([
 			{ t: "186 tok/s", s: "num strong" },
 			{ t: " ▲ 15%", s: "success" },
@@ -155,9 +155,9 @@ describe("InteractiveMode HUD pills", () => {
 			"2 jobs running  /jobs\nbg_1  eval · per model — trials 7/9 trials\nbg_2  loadtest · decode — decode 186 tok/s ▲ 15%",
 		);
 		const card = prop(segment, "hovercard") as Described;
-		expect(card).toMatchObject({ k: "col", p: { role: "zeta.jobs.hovercard" } });
-		expect(card.c?.map(child => prop(child, "role"))).toEqual(["zeta.job.tiles"]);
-		expect(card.c?.[0]?.c?.map(child => prop(child, "role"))).toEqual(["zeta.job.tile", "zeta.job.tile"]);
+		expect(card).toMatchObject({ k: "col", p: { role: "omp.jobs.hovercard" } });
+		expect(card.c?.map(child => prop(child, "role"))).toEqual(["omp.job.tiles"]);
+		expect(card.c?.[0]?.c?.map(child => prop(child, "role"))).toEqual(["omp.job.tile", "omp.job.tile"]);
 
 		// Moved widget data re-describes the segment.
 		entries = [
@@ -180,7 +180,7 @@ describe("InteractiveMode HUD pills", () => {
 		entries = [{ id: "bg_1", type: "bash", view: { ...decode, headline: { text: "171 tok/s" } } }];
 
 		const next = jobsSegment()!;
-		const glance = nodes(next).find(node => prop(node, "role") === "zeta.hud.glance");
+		const glance = nodes(next).find(node => prop(node, "role") === "omp.hud.glance");
 		expect(prop(glance, "spans")).toEqual([{ t: "171 tok/s", s: "num strong" }]);
 		expect(prop(next, "title")).toBe("1 job running  /jobs\nbg_1  loadtest · decode — 171 tok/s");
 	});
@@ -223,7 +223,7 @@ describe("InteractiveMode HUD pills", () => {
 		const agentsSegment = (): Described | undefined => {
 			mode.syncRunningSubagentBadge();
 			return nodes(describePills(mode.hud.pills)).find(
-				node => node.key === "agents" && prop(node, "role") === "zeta.hud.seg",
+				node => node.key === "agents" && prop(node, "role") === "omp.hud.seg",
 			);
 		};
 		try {

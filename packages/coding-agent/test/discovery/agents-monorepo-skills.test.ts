@@ -10,11 +10,11 @@ import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
-import { clearCache } from "@linxiraos/zeta/capability/fs";
-import type { LoadContext } from "@linxiraos/zeta/capability/types";
-import { getProjectPathCandidates } from "@linxiraos/zeta/discovery/agents";
-import { scanSkillsFromDir } from "@linxiraos/zeta/discovery/helpers";
-import { removeSyncWithRetries } from "@linxiraos/pi-utils";
+import { clearCache } from "@oh-my-pi/pi-coding-agent/capability/fs";
+import type { LoadContext } from "@oh-my-pi/pi-coding-agent/capability/types";
+import { getProjectPathCandidates } from "@oh-my-pi/pi-coding-agent/discovery/agents";
+import { scanSkillsFromDir } from "@oh-my-pi/pi-coding-agent/discovery/helpers";
+import { removeSyncWithRetries } from "@oh-my-pi/pi-utils";
 
 const PROVIDER_ID = "agents";
 
@@ -97,7 +97,7 @@ describe("agents provider project-level discovery", () => {
 		});
 
 		test("project walk-up skips home directory (no repo root)", async () => {
-			// Regression for https://github.com/Linxira-OS/linxira-zeta/issues/1116:
+			// Regression for https://github.com/can1357/oh-my-pi/issues/1116:
 			// when cwd is under $HOME and no closer repoRoot exists, the walk-up
 			// must NOT enumerate `~/.agent[s]/` as project paths — those belong
 			// to the user level and getUserPathCandidates already covers them.

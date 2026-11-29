@@ -15,7 +15,6 @@ import {
 	type ReactNode,
 } from "react";
 import type { SessionInfo } from "@/lib/types";
-import * as DropdownMenu from "@radix-ui/react-dropdown-menu";
 import { DirectoryPicker } from "./DirectoryPicker";
 import { useRunningSessionIds } from "@/hooks/useRunningSessionIds";
 import { FileExplorer, type FileExplorerHandle } from "./FileExplorer";
@@ -40,7 +39,6 @@ import { SearchDialog } from "./SearchDialog";
 import {
 	loadSidebarPrefs,
 	updatePrefs,
-	markSessionRead,
 	collapseProject,
 	orderProjectsManually,
 	pinProject,
@@ -61,7 +59,6 @@ import {
 import { useTheme } from "@/hooks/useTheme";
 import { useI18n } from "@/hooks/useI18n";
 import type { TranslationParams } from "@/lib/i18n/types";
-import { sendAgentCommand } from "@/lib/agent-client";
 import { defaultWorkspacePath, defaultWorkspaceFirst, isSameWorkspacePath, withDefaultWorkspace } from "@/lib/default-workspace";
 import "@/lib/pi-desktop";
 

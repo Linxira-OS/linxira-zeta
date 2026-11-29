@@ -69,7 +69,7 @@ export function useAgentAccountPools({ client, context, preview, visible }: {
   function dirty(agent: string): boolean { return invalid(agent) || (drafts[agent] !== undefined && !sameAccountPools(drafts[agent], settings?.global[agent])); }
   function change(agent: string, provider: string, keys: string[] | undefined) {
     setDrafts(previous => {
-      const next = { ...(previous[agent] ?? settings?.global[agent] ?? {}) };
+      const next = { ...previous[agent] ?? settings?.global[agent] };
       if (keys === undefined) delete next[provider]; else next[provider] = keys;
       return { ...previous, [agent]: next };
     });
@@ -93,7 +93,7 @@ export function useAgentAccountPools({ client, context, preview, visible }: {
     try {
       let result: AgentAccountPoolState;
       if (preview) {
-        const global = { ...(settings?.global ?? {}) }, effective = { ...(settings?.effective ?? {}) };
+        const global = { ...settings?.global }, effective = { ...settings?.effective };
         if (Object.keys(pools).length) { global[agent] = pools; effective[agent] = pools; }
         else { delete global[agent]; delete effective[agent]; }
         result = { global, effective };

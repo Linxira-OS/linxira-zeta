@@ -1,15 +1,15 @@
 /**
- * A failed ovnfs checkout removal must not erase the record `zetacode worktree clear`
+ * A failed ovnfs checkout removal must not erase the record `omp worktree clear`
  * needs. Reusing the slot moves that record aside; a lost creation reply keeps it.
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from "bun:test";
 import * as fs from "node:fs/promises";
 import * as os from "node:os";
 import * as path from "node:path";
-import { clearWorktrees } from "@linxiraos/zeta/cli/worktree-cli";
-import { setWorktreesDir } from "@linxiraos/pi-utils";
+import { clearWorktrees } from "@oh-my-pi/pi-coding-agent/cli/worktree-cli";
+import { setWorktreesDir } from "@oh-my-pi/pi-utils";
 import * as client from "../../src/ovnfs/client";
-import type { SingleResult } from "@linxiraos/zeta/task/task-details";
+import type { SingleResult } from "@oh-my-pi/pi-coding-agent/task/task-details";
 import * as daemon from "../../src/ovnfs/daemon";
 import { ISOLATION_OWNER_FILE } from "../../src/task/isolation-ownership";
 import * as isolationRunner from "../../src/task/isolation-runner";
@@ -33,6 +33,7 @@ interface DaemonOp {
 	checkout?: string;
 	name?: string;
 	base?: string;
+	session?: string;
 }
 
 describe("ovnfs checkout recovery", () => {
@@ -58,12 +59,13 @@ describe("ovnfs checkout recovery", () => {
 		vi.spyOn(daemon, "startDaemon").mockResolvedValue({ socket: "/tmp/ovnfs-test.sock" });
 		vi.spyOn(client, "callSocket").mockImplementation(
 			async <T>(_socket: string, op: string, args: object): Promise<T> => {
-				const record = args as { checkout?: unknown; name?: unknown; base?: unknown };
+				const record = args as { checkout?: unknown; name?: unknown; base?: unknown; session?: unknown };
 				return handle({
 					op,
 					checkout: typeof record.checkout === "string" ? record.checkout : undefined,
 					name: typeof record.name === "string" ? record.name : undefined,
 					base: typeof record.base === "string" ? record.base : undefined,
+					session: typeof record.session === "string" ? record.session : undefined,
 				}) as T;
 			},
 		);
@@ -114,10 +116,7 @@ describe("ovnfs checkout recovery", () => {
 		const workspace = await ovnfsWorkspace(COMMAND)(repo, agentId);
 
 		const current = await readRecord(baseDir);
-		expect(current).toEqual({
-			command: COMMAND,
-			checkout: expect.stringMatching(/^zetacode-authrefactor-[0-9a-f]{6}$/),
-		});
+		expect(current).toEqual({ command: COMMAND, checkout: expect.stringMatching(/^omp-authrefactor-[0-9a-f]{6}$/) });
 		expect(workspace.dir).toBe(`/mnt/ovnfs/${current.checkout}`);
 		const [sibling] = await retainedDirs(baseDir);
 		expect(sibling).toBeString();
@@ -202,7 +201,7 @@ describe("ovnfs checkout recovery", () => {
 
 		const baseDir = taskIsolationBaseDir(repo, agentId);
 		const record = await readRecord(baseDir);
-		expect(requested).toMatch(/^zetacode-lostreply-[0-9a-f]{6}$/);
+		expect(requested).toMatch(/^omp-lostreply-[0-9a-f]{6}$/);
 		expect(record).toEqual({ command: COMMAND, checkout: requested });
 		expect(await Bun.file(path.join(baseDir, ISOLATION_OWNER_FILE)).exists()).toBe(true);
 		expect(removed).toContain(requested);
@@ -230,7 +229,7 @@ describe("ovnfs checkout recovery", () => {
 
 		await expect(ovnfsWorkspace(COMMAND)(repo, "Confirmed")).rejects.toThrow(/ovnfs: invalid: rejected/);
 
-		expect(requested).toMatch(/^zetacode-confirmed-[0-9a-f]{6}$/);
+		expect(requested).toMatch(/^omp-confirmed-[0-9a-f]{6}$/);
 		expect(removed).toEqual([requested]);
 		await expect(fs.stat(baseDir)).rejects.toMatchObject({ code: "ENOENT" });
 	});
@@ -255,7 +254,7 @@ describe("ovnfs checkout recovery", () => {
 
 		await expect(ovnfsWorkspace(COMMAND)(repo, "Collision")).rejects.toThrow(/ovnfs: exists: already exists/);
 
-		expect(requested).toMatch(/^zetacode-collision-[0-9a-f]{6}$/);
+		expect(requested).toMatch(/^omp-collision-[0-9a-f]{6}$/);
 		expect(removed).toEqual([]);
 		await expect(fs.stat(baseDir)).rejects.toMatchObject({ code: "ENOENT" });
 	});
@@ -300,6 +299,27 @@ describe("ovnfs checkout recovery", () => {
 		failRemoval = false;
 		await workspace.cleanup();
 		await expect(fs.stat(baseDir)).rejects.toMatchObject({ code: "ENOENT" });
+	});
+
+	it("records the spawning session on the checkout only for a daemon that takes it", async () => {
+		const repo = path.join(root, "session");
+		await fs.mkdir(repo);
+		// A daemon without `new.session` refuses the unknown field, so it must not be sent.
+		for (const [agentId, features, recorded] of [
+			["New", ["new.session"], "parent-1"],
+			["Old", [], undefined],
+		] as const) {
+			vi.restoreAllMocks();
+			const opened: DaemonOp[] = [];
+			vi.spyOn(client, "socketFeatures").mockResolvedValue(new Set<string>(features));
+			mockDaemon(op => {
+				if (op.op !== "new" || !op.name) throw new Error(op.op);
+				opened.push(op);
+				return { checkout: { name: op.name, path: `/mnt/ovnfs/${op.name}` } };
+			});
+			await ovnfsWorkspace(COMMAND, "parent-1")(repo, agentId);
+			expect(opened.map(op => op.session)).toEqual([recorded]);
+		}
 	});
 
 	/** A daemon that captured `repo` as one repository on capture `b_1`, serving `features`. */
@@ -399,7 +419,7 @@ describe("ovnfs checkout recovery", () => {
 		};
 		const captured = vi.spyOn(worktreeModule, "captureIsolationBaseline").mockResolvedValue(baseline);
 		const committed = vi.spyOn(worktreeModule, "commitToBranch").mockResolvedValue({
-			branchName: `zetacode/task/${agentId}`,
+			branchName: `omp/task/${agentId}`,
 			baseSha: "base",
 			rootPatch: patch,
 			nestedPatches: [],
@@ -461,7 +481,7 @@ describe("ovnfs checkout recovery", () => {
 			"branch",
 			binaryPatch,
 		);
-		expect(result.branchName).toBe("zetacode/task/BranchRun");
+		expect(result.branchName).toBe("omp/task/BranchRun");
 		const start = opened.find(op => op.base);
 		expect(start?.base).toBe("b_1");
 		expect(captured.mock.calls).toEqual([[`/mnt/ovnfs/${start?.name}`, repo]]);

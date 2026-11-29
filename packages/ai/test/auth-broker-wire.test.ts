@@ -3,7 +3,7 @@ import { afterEach, beforeEach, describe, expect, test, vi } from "bun:test";
 import * as fs from "node:fs/promises";
 import * as os from "node:os";
 import * as path from "node:path";
-import { AuthStorage, REMOTE_REFRESH_SENTINEL, SqliteAuthCredentialStore } from "@linxiraos/pi-ai";
+import { AuthStorage, REMOTE_REFRESH_SENTINEL, SqliteAuthCredentialStore } from "@oh-my-pi/pi-ai";
 import {
 	AUTH_BROKER_CAPABILITIES_HEADER,
 	AUTH_BROKER_CAPABILITY_CODEX_METER_BLOCK_SCOPES,
@@ -14,9 +14,9 @@ import {
 	type SnapshotResponse,
 	type SnapshotStreamEvent,
 	startAuthBroker,
-} from "@linxiraos/pi-ai/auth-broker";
-import * as oauthUtils from "@linxiraos/pi-ai/registry/oauth";
-import { logger } from "@linxiraos/pi-utils";
+} from "@oh-my-pi/pi-ai/auth-broker";
+import * as oauthUtils from "@oh-my-pi/pi-ai/registry/oauth";
+import { logger } from "@oh-my-pi/pi-utils";
 import { removeWithRetries } from "../../utils/src/temp";
 
 const ANTHROPIC_ENV = ["ANTHROPIC_API_KEY", "ANTHROPIC_OAUTH_TOKEN"] as const;
@@ -63,10 +63,6 @@ function readRawCodexCredentialBlocks(
 		db.close();
 	}
 }
-
-test("capability header carries the Zeta name on both sides", () => {
-	expect(AUTH_BROKER_CAPABILITIES_HEADER).toBe("Zeta-Auth-Broker-Capabilities");
-});
 
 describe("auth-broker wire surface", () => {
 	let tempDir = "";

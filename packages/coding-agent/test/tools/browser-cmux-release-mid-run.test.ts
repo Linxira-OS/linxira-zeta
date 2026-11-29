@@ -32,14 +32,19 @@ import { afterEach, describe, expect, it, spyOn, vi } from "bun:test";
 import * as fs from "node:fs/promises";
 import * as os from "node:os";
 import * as path from "node:path";
-import { Settings } from "@linxiraos/zeta/config/settings";
-import type { CmuxKind } from "@linxiraos/zeta/tools/browser/cmux/rpc";
-import { CmuxSocketClient } from "@linxiraos/zeta/tools/browser/cmux/socket-client";
-import { acquireBrowser } from "@linxiraos/zeta/tools/browser/registry";
-import { acquireTab, getTabsMapForTest, releaseTab, runInTab } from "@linxiraos/zeta/tools/browser/tab-supervisor";
-import type { ToolSession } from "@linxiraos/zeta/tools/index";
-import { encodeRawPng } from "@linxiraos/zeta/utils/png-encode";
-import * as logger from "@linxiraos/pi-utils/logger";
+import { Settings } from "@oh-my-pi/pi-coding-agent/config/settings";
+import type { CmuxKind } from "@oh-my-pi/pi-coding-agent/tools/browser/cmux/rpc";
+import { CmuxSocketClient } from "@oh-my-pi/pi-coding-agent/tools/browser/cmux/socket-client";
+import { acquireBrowser } from "@oh-my-pi/pi-coding-agent/tools/browser/registry";
+import {
+	acquireTab,
+	getTabsMapForTest,
+	releaseTab,
+	runInTab,
+} from "@oh-my-pi/pi-coding-agent/tools/browser/tab-supervisor";
+import type { ToolSession } from "@oh-my-pi/pi-coding-agent/tools/index";
+import { encodeRawPng } from "@oh-my-pi/pi-coding-agent/utils/png-encode";
+import * as logger from "@oh-my-pi/pi-utils/logger";
 
 function makeKind(socketSuffix: string): CmuxKind {
 	return {
@@ -291,11 +296,11 @@ describe("browser tab-supervisor — cmux tab close mid-run (#4499)", () => {
 		const continuationStarted = Promise.withResolvers<void>();
 		const continuationGate = Promise.withResolvers<void>();
 		const globals = globalThis as typeof globalThis & {
-			__zetaLateRejectionStarted?: () => void;
-			__zetaLateRejectionGate?: Promise<void>;
+			__ompLateRejectionStarted?: () => void;
+			__ompLateRejectionGate?: Promise<void>;
 		};
-		globals.__zetaLateRejectionStarted = continuationStarted.resolve;
-		globals.__zetaLateRejectionGate = continuationGate.promise;
+		globals.__ompLateRejectionStarted = continuationStarted.resolve;
+		globals.__ompLateRejectionGate = continuationGate.promise;
 
 		try {
 			spyOn(CmuxSocketClient.prototype, "request").mockImplementation(
@@ -329,8 +334,8 @@ describe("browser tab-supervisor — cmux tab close mid-run (#4499)", () => {
 					const guestStarted = Promise.withResolvers();
 					void tab.title().then(async () => {
 						guestStarted.resolve();
-						globalThis.__zetaLateRejectionStarted();
-						await globalThis.__zetaLateRejectionGate;
+						globalThis.__ompLateRejectionStarted();
+						await globalThis.__ompLateRejectionGate;
 						throw new Error("late cmux continuation failed");
 					});
 					await guestStarted.promise;
@@ -350,8 +355,8 @@ describe("browser tab-supervisor — cmux tab close mid-run (#4499)", () => {
 			});
 		} finally {
 			continuationGate.resolve();
-			delete globals.__zetaLateRejectionStarted;
-			delete globals.__zetaLateRejectionGate;
+			delete globals.__ompLateRejectionStarted;
+			delete globals.__ompLateRejectionGate;
 		}
 	});
 

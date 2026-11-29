@@ -2,11 +2,11 @@ import { afterEach, beforeAll, beforeEach, describe, expect, test, vi } from "bu
 import * as fs from "node:fs/promises";
 import * as os from "node:os";
 import * as path from "node:path";
-import type { SourceMeta } from "@linxiraos/zeta/capability/types";
-import type { MCPServerConfig } from "@linxiraos/zeta/mcp/types";
-import { readMCPConfigFile } from "@linxiraos/zeta/mcp/config-writer";
-import type { MCPDroppedServer } from "@linxiraos/zeta/mcp/transforms";
-import { MCPCommandController } from "@linxiraos/zeta/modes/controllers/mcp-command-controller";
+import type { SourceMeta } from "@oh-my-pi/pi-coding-agent/capability/types";
+import type { MCPServerConfig } from "@oh-my-pi/pi-coding-agent/mcp/types";
+import { readMCPConfigFile } from "@oh-my-pi/pi-coding-agent/mcp/config-writer";
+import type { MCPDroppedServer } from "@oh-my-pi/pi-coding-agent/mcp/transforms";
+import { MCPCommandController } from "@oh-my-pi/pi-coding-agent/modes/controllers/mcp-command-controller";
 import {
 	getConfigRootDir,
 	getMCPConfigPath,
@@ -14,25 +14,24 @@ import {
 	removeWithRetries,
 	setAgentDir,
 	setProjectDir,
-} from "@linxiraos/pi-utils";
+} from "@oh-my-pi/pi-utils";
 import { createInteractiveModeContext, createMcpManagerStub } from "./helpers/interactive-mode-context";
 import { initTheme } from "../src/ui/theme/service";
 
 const originalProjectDir = getProjectDir();
-const originalAgentDir = process.env.ZETA_CODING_AGENT_DIR;
-const originalForeignSources = process.env.ZETA_FOREIGN_PROJECT_SOURCES;
+const originalAgentDir = process.env.PI_CODING_AGENT_DIR;
 const fallbackAgentDir = path.join(getConfigRootDir(), "agent");
 
 function restoreAgentDir(): void {
 	if (originalAgentDir) {
 		setAgentDir(originalAgentDir);
-		process.env.ZETA_CODING_AGENT_DIR = originalAgentDir;
-		Bun.env.ZETA_CODING_AGENT_DIR = originalAgentDir;
+		process.env.PI_CODING_AGENT_DIR = originalAgentDir;
+		Bun.env.PI_CODING_AGENT_DIR = originalAgentDir;
 		return;
 	}
 	setAgentDir(fallbackAgentDir);
-	delete process.env.ZETA_CODING_AGENT_DIR;
-	delete Bun.env.ZETA_CODING_AGENT_DIR;
+	delete process.env.PI_CODING_AGENT_DIR;
+	delete Bun.env.PI_CODING_AGENT_DIR;
 }
 
 function createController(builtinDrops = new Map<string, MCPDroppedServer>()) {
@@ -81,17 +80,12 @@ describe("/mcp enable and disable", () => {
 		agentDir = await fs.mkdtemp(path.join(os.tmpdir(), "omp-mcp-toggle-agent-"));
 		setProjectDir(projectDir);
 		setAgentDir(agentDir);
-		// The dropped-server case lives in Codex's own project config, which is a
-		// foreign project source; approve it so reload discovery can find it.
-		process.env.ZETA_FOREIGN_PROJECT_SOURCES = "codex";
 	});
 
 	afterEach(async () => {
 		vi.restoreAllMocks();
 		setProjectDir(originalProjectDir);
 		restoreAgentDir();
-		if (originalForeignSources === undefined) delete process.env.ZETA_FOREIGN_PROJECT_SOURCES;
-		else process.env.ZETA_FOREIGN_PROJECT_SOURCES = originalForeignSources;
 		await removeWithRetries(projectDir);
 		await removeWithRetries(agentDir);
 	});

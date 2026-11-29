@@ -3,13 +3,13 @@ import * as fs from "node:fs";
 import * as fsp from "node:fs/promises";
 import * as os from "node:os";
 import * as path from "node:path";
-import type { SessionHeader } from "@linxiraos/zeta/session/session-entries";
-import { loadEntriesFromFile } from "@linxiraos/zeta/session/session-loader";
-import { closeSessionIndex } from "@linxiraos/zeta/session/session-index";
-import { resolveResumableSession } from "@linxiraos/zeta/session/session-listing";
-import { SessionManager } from "@linxiraos/zeta/session/session-manager";
-import { stripOuterDoubleQuotes } from "@linxiraos/zeta/tools/path-utils";
-import { getConfigRootDir, setAgentDir, spillFileName } from "@linxiraos/pi-utils";
+import type { SessionHeader } from "@oh-my-pi/pi-coding-agent/session/session-entries";
+import { loadEntriesFromFile } from "@oh-my-pi/pi-coding-agent/session/session-loader";
+import { closeSessionIndex } from "@oh-my-pi/pi-coding-agent/session/session-index";
+import { resolveResumableSession } from "@oh-my-pi/pi-coding-agent/session/session-listing";
+import { SessionManager } from "@oh-my-pi/pi-coding-agent/session/session-manager";
+import { stripOuterDoubleQuotes } from "@oh-my-pi/pi-coding-agent/tools/path-utils";
+import { getConfigRootDir, setAgentDir, spillFileName } from "@oh-my-pi/pi-utils";
 
 // -- helpers ----------------------------------------------------------------
 
@@ -64,11 +64,11 @@ describe("SessionManager.moveTo", () => {
 	let testAgentDir: string;
 	let cwdA: string;
 	let cwdB: string;
-	const originalAgentDir = process.env.ZETA_CODING_AGENT_DIR;
+	const originalAgentDir = process.env.PI_CODING_AGENT_DIR;
 	const fallbackAgentDir = path.join(getConfigRootDir(), "agent");
 
 	beforeEach(async () => {
-		testAgentDir = await fsp.mkdtemp(path.join(os.tmpdir(), "zeta-move-test-"));
+		testAgentDir = await fsp.mkdtemp(path.join(os.tmpdir(), "omp-move-test-"));
 		setAgentDir(testAgentDir);
 		cwdA = path.join(testAgentDir, "cwd-a");
 		cwdB = path.join(testAgentDir, "cwd-b");
@@ -83,7 +83,7 @@ describe("SessionManager.moveTo", () => {
 			setAgentDir(originalAgentDir);
 		} else {
 			setAgentDir(fallbackAgentDir);
-			delete process.env.ZETA_CODING_AGENT_DIR;
+			delete process.env.PI_CODING_AGENT_DIR;
 		}
 		await fsp.rm(testAgentDir, { recursive: true, force: true });
 	});
@@ -430,7 +430,7 @@ describe("SessionManager.moveTo", () => {
 	it("moves artifact dir independently when session file does not exist", async () => {
 		const session = SessionManager.create(cwdA);
 		// Allocate an artifact — creates dir via ArtifactManager
-		const { path: artifactPath } = await session.allocateArtifactPath("bash");
+		const { path: artifactPath } = await session.allocateArtifactPath();
 		if (!artifactPath) throw new Error("Expected artifact path");
 
 		const oldArtifactDir = path.dirname(artifactPath);
@@ -459,20 +459,19 @@ describe("SessionManager.moveTo", () => {
 		session.appendMessage({ role: "user", content: "hello", timestamp: 1 });
 		session.appendMessage(makeAssistantMessage());
 		await session.flush();
-		const firstId = (await session.saveArtifact("first spill", "bash"))!;
-		const secondId = (await session.saveArtifact("second spill", "bash"))!;
+		const firstId = (await session.saveArtifact("first spill"))!;
+		const secondId = (await session.saveArtifact("second spill"))!;
 
 		await session.moveTo(cwdB);
 
 		const movedDir = session.getSessionFile()!.slice(0, -6);
 		expect(await session.getArtifactPath(firstId)).toBe(spillPath(movedDir, firstId));
 		expect(await fsp.readFile(spillPath(movedDir, secondId), "utf8")).toBe("second spill");
-		const thirdId = (await session.saveArtifact("third spill", "bash"))!;
+		const thirdId = (await session.saveArtifact("third spill"))!;
 		expect([firstId, secondId]).not.toContain(thirdId);
 		expect(await fsp.readFile(spillPath(movedDir, firstId), "utf8")).toBe("first spill");
 		expect(await fsp.readFile(spillPath(movedDir, thirdId), "utf8")).toBe("third spill");
 	});
-
 	it("does not orphan appends that race the session file rename", async () => {
 		const session = SessionManager.create(cwdA);
 		session.appendMessage({ role: "user", content: "before move", timestamp: 1 });
@@ -773,12 +772,12 @@ describe("SessionManager.moveTo", () => {
 		session.appendMessage(makeAssistantMessage());
 		await session.flush();
 		const homeArtifactsDir = session.getSessionFile()!.slice(0, -6);
-		const firstId = (await session.saveArtifact("first", "bash"))!;
+		const firstId = (await session.saveArtifact("first"))!;
 
 		await session.moveTo(cwdB);
 		const awayArtifactsDir = session.getSessionFile()!.slice(0, -6);
 		expect(fs.existsSync(homeArtifactsDir)).toBe(false);
-		const secondId = (await session.saveArtifact("second", "read"))!;
+		const secondId = (await session.saveArtifact("second"))!;
 		await fsp.mkdir(path.join(awayArtifactsDir, "Sub"));
 		await fsp.writeFile(path.join(awayArtifactsDir, "Sub", "away.md"), "written away");
 
@@ -807,7 +806,7 @@ describe("SessionManager.moveTo", () => {
 		// it: the colliding source entry stays where it was. Same for a nested
 		// name that exists on both sides.
 		const { session, homeArtifactsDir, awayArtifactsDir } = await sessionAwayFromHome();
-		const id = (await session.saveArtifact("written while away", "bash"))!;
+		const id = (await session.saveArtifact("written while away"))!;
 		await Bun.write(spillPath(homeArtifactsDir, id), "written by a stale writer");
 		await fsp.writeFile(path.join(awayArtifactsDir, "unique.md"), "moves fine");
 		for (const dir of [homeArtifactsDir, awayArtifactsDir]) {
@@ -832,7 +831,7 @@ describe("SessionManager.moveTo", () => {
 		// pointing away from the artifacts that already moved. The entry stays
 		// at the source and the rest of the merge completes.
 		const { session, homeArtifactsDir, awayArtifactsDir } = await sessionAwayFromHome();
-		const id = (await session.saveArtifact("written while away", "bash"))!;
+		const id = (await session.saveArtifact("written while away"))!;
 		await fsp.writeFile(path.join(awayArtifactsDir, "stuck.md"), "cannot move");
 		await fsp.writeFile(path.join(homeArtifactsDir, "stale.md"), "already here");
 		// Both the no-replace link and its exclusive-copy fallback refuse this one
@@ -867,7 +866,7 @@ describe("SessionManager.moveTo", () => {
 		// `local/<id>.log` after that listing must win over the source's copy,
 		// never be replaced by it.
 		const { session, homeArtifactsDir, awayArtifactsDir } = await sessionAwayFromHome();
-		const id = (await session.saveArtifact("written while away", "bash"))!;
+		const id = (await session.saveArtifact("written while away"))!;
 		const homeLocal = path.join(homeArtifactsDir, "local");
 		await fsp.mkdir(homeLocal);
 		await fsp.writeFile(path.join(homeLocal, "stale.md"), "already here");
@@ -895,13 +894,13 @@ describe("SessionManager.moveTo", () => {
 		expect(await fsp.readFile(spillPath(awayArtifactsDir, id), "utf8")).toBe("written while away");
 	});
 
-	it.skipIf(process.platform === "win32")("does not merge through a symlink on either side", async () => {
+	it("does not merge through a symlink on either side", async () => {
 		// A symlink where an artifacts directory should be would make the merge
 		// move files into, or out of, whatever it points at. That is a
 		// relocation failure, not a merge: the move fails and the session stays
 		// where it was.
 		const { session, homeArtifactsDir, awayArtifactsDir } = await sessionAwayFromHome();
-		const id = (await session.saveArtifact("written while away", "bash"))!;
+		const id = (await session.saveArtifact("written while away"))!;
 		const awaySessionFile = session.getSessionFile()!;
 		const elsewhere = path.join(testAgentDir, "elsewhere");
 		await fsp.mkdir(elsewhere);
@@ -932,7 +931,7 @@ describe("SessionManager.moveTo", () => {
 		// the move itself; once entries have moved it must not throw out of the
 		// merge, or the session file is rolled back away from them.
 		const { session, homeArtifactsDir, awayArtifactsDir } = await sessionAwayFromHome();
-		const id = (await session.saveArtifact("written while away", "bash"))!;
+		const id = (await session.saveArtifact("written while away"))!;
 		await fsp.writeFile(path.join(awayArtifactsDir, "unique.md"), "moves fine");
 		const homeLocal = path.join(homeArtifactsDir, "local");
 		await fsp.mkdir(homeLocal);
@@ -999,7 +998,7 @@ describe("SessionManager.moveTo", () => {
 
 		const oldFile = session.getSessionFile()!;
 		const oldArtifactsDir = oldFile.slice(0, -6);
-		await session.saveArtifact("keep me", "bash");
+		await session.saveArtifact("keep me");
 
 		const realRename = fs.promises.rename.bind(fs.promises);
 		const renameSpy = spyOn(fs.promises, "rename").mockImplementation(async (source, target) => {

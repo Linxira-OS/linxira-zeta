@@ -2,23 +2,17 @@ import { afterEach, describe, expect, it } from "bun:test";
 import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
-import { createMockModel } from "@linxiraos/pi-ai/providers/mock";
-import { getBundledModel } from "@linxiraos/pi-catalog/models";
-import { ModelRegistry } from "@linxiraos/zeta/config/model-registry";
-import { Settings } from "@linxiraos/zeta/config/settings";
-import { rebindMemoryBackendForCwd } from "@linxiraos/zeta/hindsight/backend";
-import { createAgentSession } from "@linxiraos/zeta/sdk";
-import type { AgentSession } from "@linxiraos/zeta/session/agent-session";
-import { AgentStorage } from "@linxiraos/zeta/session/agent-storage";
-import { SessionManager } from "@linxiraos/zeta/session/session-manager";
-import { executeAcpBuiltinSlashCommand } from "@linxiraos/zeta/slash-commands/acp-builtins";
-import {
-	getProjectAgentDir,
-	getProjectDir,
-	setProjectDir,
-	removeSyncWithRetries,
-	Snowflake,
-} from "@linxiraos/pi-utils";
+import { createMockModel } from "@oh-my-pi/pi-ai/providers/mock";
+import { getBundledModel } from "@oh-my-pi/pi-catalog/models";
+import { ModelRegistry } from "@oh-my-pi/pi-coding-agent/config/model-registry";
+import { Settings } from "@oh-my-pi/pi-coding-agent/config/settings";
+import { memoryBeforeCwdMove, rebindMemoryBackendForCwd } from "@oh-my-pi/pi-coding-agent/hindsight/backend";
+import { createAgentSession } from "@oh-my-pi/pi-coding-agent/sdk";
+import type { AgentSession } from "@oh-my-pi/pi-coding-agent/session/agent-session";
+import { AgentStorage } from "@oh-my-pi/pi-coding-agent/session/agent-storage";
+import { SessionManager } from "@oh-my-pi/pi-coding-agent/session/session-manager";
+import { executeAcpBuiltinSlashCommand } from "@oh-my-pi/pi-coding-agent/slash-commands/acp-builtins";
+import { getProjectAgentDir, getProjectDir, setProjectDir, removeSyncWithRetries, Snowflake } from "@oh-my-pi/pi-utils";
 import { createInMemoryAuthStorage } from "./helpers/agent-session-setup";
 
 function textContent(result: { content?: Array<{ type: string; text?: string }> }): string {
@@ -127,11 +121,12 @@ describe("createAgentSession cwd after /move", () => {
 				expect(sourcePrompt).toContain("SOURCE-MODEL-CANARY");
 
 				moved = true;
+				const before = await memoryBeforeCwdMove(session);
 				await sessionManager.moveTo(cwdB);
 				expect(sessionManager.getSessionDir().startsWith(`${agentDir}${path.sep}`)).toBe(true);
 				await settings.reloadForCwd(cwdB);
 				// Rebinding must clear memory without depending on a later skill/tool refresh.
-				await rebindMemoryBackendForCwd(session);
+				await rebindMemoryBackendForCwd(session, before);
 				expect(session.getHindsightSessionState()?.bankId).toBe(destinationBank);
 				const movedPrompt = session.agent.state.systemPrompt.join("\n");
 				await session.prompt("Summarize the destination project.");

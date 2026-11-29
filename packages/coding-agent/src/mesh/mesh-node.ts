@@ -393,7 +393,7 @@ export class MeshNode {
 		this.#server = null;
 		await this.#directory.remove(this.workspaceId).catch(() => {});
 		if (process.platform !== "win32") await fs.rm(this.endpoint, { force: true }).catch(() => {});
-		await Promise.allSettled([...this.#drains.values()]);
+		await Promise.allSettled(this.#drains.values());
 	}
 
 	async #start(canonicalRoot: string): Promise<void> {
@@ -790,6 +790,6 @@ export class MeshNode {
 		// An explicit workspace id may name a workspace whose process is offline
 		// and that this config root has never registered: queue by id.
 		if (/^[0-9a-f]{12}$/.test(selector)) return selector;
-		throw new MeshAddressUnknownError(selector, [...new Set([...candidates.keys()])].sort());
+		throw new MeshAddressUnknownError(selector, [...new Set(candidates.keys())].sort());
 	}
 }

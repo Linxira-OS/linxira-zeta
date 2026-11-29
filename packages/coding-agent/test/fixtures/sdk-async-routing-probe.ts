@@ -1,19 +1,19 @@
 import assert from "node:assert/strict";
 import * as fs from "node:fs/promises";
 import * as path from "node:path";
-import { createMockModel, registerMockApi } from "@linxiraos/pi-ai/providers/mock";
-import { unregisterCustomApis } from "@linxiraos/pi-ai/api-registry";
-import { createAgentSession } from "@linxiraos/zeta/sdk";
-import { AuthStorage } from "@linxiraos/zeta/session/auth-storage";
-import { ModelRegistry } from "@linxiraos/zeta/config/model-registry";
-import { Settings } from "@linxiraos/zeta/config/settings";
-import { AgentRegistry, MAIN_AGENT_ID } from "@linxiraos/zeta/registry/agent-registry";
-import { AgentLifecycleManager } from "@linxiraos/zeta/registry/agent-lifecycle";
-import { IrcBus } from "@linxiraos/zeta/irc/bus";
-import { getAgentDir } from "@linxiraos/pi-utils/dirs";
-import type { AgentSession } from "@linxiraos/zeta/session/agent-session";
+import { createMockModel, registerMockApi } from "@oh-my-pi/pi-ai/providers/mock";
+import { unregisterCustomApis } from "@oh-my-pi/pi-ai/api-registry";
+import { createAgentSession } from "@oh-my-pi/pi-coding-agent/sdk";
+import { AuthStorage } from "@oh-my-pi/pi-coding-agent/session/auth-storage";
+import { ModelRegistry } from "@oh-my-pi/pi-coding-agent/config/model-registry";
+import { Settings } from "@oh-my-pi/pi-coding-agent/config/settings";
+import { AgentRegistry, MAIN_AGENT_ID } from "@oh-my-pi/pi-coding-agent/registry/agent-registry";
+import { AgentLifecycleManager } from "@oh-my-pi/pi-coding-agent/registry/agent-lifecycle";
+import { IrcBus } from "@oh-my-pi/pi-coding-agent/irc/bus";
+import { getAgentDir } from "@oh-my-pi/pi-utils/dirs";
+import type { AgentSession } from "@oh-my-pi/pi-coding-agent/session/agent-session";
 import { localSession } from "../helpers/local-session";
-import { SessionManager } from "@linxiraos/zeta/session/session-manager";
+import { SessionManager } from "@oh-my-pi/pi-coding-agent/session/session-manager";
 
 const mode = process.argv[2] ?? "collision";
 assert.ok(["single", "collision", "unique", "reload"].includes(mode));
@@ -60,9 +60,8 @@ const model = createMockModel({
 									agent: "task",
 									task: "Return initial child result.",
 									solutionSpace: "Report only.",
-									// 19.2 gives `yield` only to schema-bearing subagents; the correction
-									// turn's terminal yield is what reaches the owner as an async-result.
-									outputSchema: { type: "string" },
+									// Only a schema gives the child `yield`, whose wake-turn re-yield carries the correction.
+									outputSchema: {},
 								},
 							],
 						},

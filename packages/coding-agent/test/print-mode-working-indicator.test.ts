@@ -1,15 +1,15 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "bun:test";
-import type { AssistantMessage } from "@linxiraos/pi-ai";
-import { Settings } from "@linxiraos/zeta/config/settings";
+import type { AssistantMessage } from "@oh-my-pi/pi-ai";
+import { Settings } from "@oh-my-pi/pi-coding-agent/config/settings";
 import {
 	PRINT_MODE_ADVISOR_DRAIN_TIMEOUT_MS,
 	PRINT_MODE_ERROR_ADVISOR_DRAIN_TIMEOUT_MS,
 	runPrintMode,
-} from "@linxiraos/zeta/modes/print-mode";
-import type { PlanModeState } from "@linxiraos/zeta/plan-mode/state";
-import type { AgentSession, AgentSessionEvent } from "@linxiraos/zeta/session/agent-session";
-import { CREDENTIAL_DISABLED_NOTICE_SOURCE } from "@linxiraos/zeta/session/credential-disabled-notice";
-import type { PlanProposalHandler } from "@linxiraos/zeta/tools/resolve";
+} from "@oh-my-pi/pi-coding-agent/modes/print-mode";
+import type { PlanModeState } from "@oh-my-pi/pi-coding-agent/plan-mode/state";
+import type { AgentSession, AgentSessionEvent } from "@oh-my-pi/pi-coding-agent/session/agent-session";
+import { CREDENTIAL_DISABLED_NOTICE_SOURCE } from "@oh-my-pi/pi-coding-agent/session/credential-disabled-notice";
+import type { PlanProposalHandler } from "@oh-my-pi/pi-coding-agent/tools/resolve";
 
 function makeAssistantMessage(text: string): AssistantMessage {
 	const timestamp = Date.now();
@@ -127,6 +127,7 @@ function createDelayedSession(
 			return true;
 		},
 		disableStopTimeTodoReminders: () => {},
+		waitForRunEnd: async () => {},
 		prepareForHeadlessAdvisorDrain: () => {
 			advisorDrainPrepared = true;
 		},
@@ -320,6 +321,7 @@ describe("print mode working indicator", () => {
 				return true;
 			},
 			disableStopTimeTodoReminders: () => {},
+			waitForRunEnd: async () => {},
 			prepareForHeadlessAdvisorDrain: () => {},
 			waitForIdle: async () => {},
 			waitForAdvisorCatchup: async (timeoutMs: number) => {
@@ -383,6 +385,7 @@ describe("print mode working indicator", () => {
 			},
 			setTextOutputCommitted: () => {},
 			disableStopTimeTodoReminders: () => {},
+			waitForRunEnd: async () => {},
 			prepareForHeadlessAdvisorDrain: () => {},
 			waitForIdle: async () => {},
 			waitForAdvisorCatchup: async (timeoutMs: number) => {
@@ -430,6 +433,7 @@ describe("print mode working indicator", () => {
 				return true;
 			},
 			disableStopTimeTodoReminders: () => {},
+			waitForRunEnd: async () => {},
 			prepareForHeadlessAdvisorDrain: () => {},
 			waitForIdle: async () => {},
 			waitForAdvisorCatchup: async () => true,

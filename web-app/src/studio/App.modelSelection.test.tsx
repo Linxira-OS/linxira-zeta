@@ -1,11 +1,11 @@
-import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { mergeSlashCatalogWithManifest } from "./composer/commands";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { StudioClientImpl } from "@linxiraos/studio-client";
 import { contractFixtures } from "@linxiraos/studio-testkit";
 import type { ClientBootstrap, ClientContextScope, ClientEvent, ClientTransport, ConversationMessageItem, ModelConfigReadModel, QueryInput } from "@linxiraos/studio-contract";
 import { App } from "./App";
-import { __resetAppSettingsForTests, updateAppSettings } from "./settings/appSettings";
+import { __resetAppSettingsForTests } from "./settings/appSettings";
 import { STARTUP_NOTICE_ID, STARTUP_NOTICE_STORAGE_KEY } from "./settings/startupNotice";
 import { PREVIEW_MODE_STORAGE_KEY } from "./preview/mode";
 import { ConversationWorkspaceStore } from "./conversationWorkspace/store";

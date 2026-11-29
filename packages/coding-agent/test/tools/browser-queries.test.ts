@@ -1,10 +1,10 @@
-// @ts-nocheck — merge checkpoint: test callsites lag the OMP 19.1 API migration
 import { afterAll, beforeAll, describe, expect, it } from "bun:test";
-import { Settings } from "@linxiraos/zeta/config/settings";
-import { disposeAllVmContexts } from "@linxiraos/zeta/eval/js/context-manager";
-import { createBrowserPrelude } from "@linxiraos/zeta/tools/browser";
-import { releaseAllTabs } from "@linxiraos/zeta/tools/browser/tab-supervisor";
-import type { ToolSession } from "@linxiraos/zeta/tools/index";
+import { Settings } from "@oh-my-pi/pi-coding-agent/config/settings";
+import { disposeAllVmContexts } from "@oh-my-pi/pi-coding-agent/eval/js/context-manager";
+import { createBrowserPrelude } from "@oh-my-pi/pi-coding-agent/tools/browser";
+import { releaseAllTabs } from "@oh-my-pi/pi-coding-agent/tools/browser/tab-supervisor";
+import { TERN_KIT_SOURCE } from "@oh-my-pi/pi-coding-agent/tools/browser/tern/page-kit";
+import type { ToolSession } from "@oh-my-pi/pi-coding-agent/tools/index";
 import { chromiumAvailable } from "./chromium-probe";
 
 const CHROMIUM_AVAILABLE = await chromiumAvailable();
@@ -19,6 +19,7 @@ const session: ToolSession = {
 		"browser.enabled": true,
 		"browser.headless": true,
 		"browser.cmux": false,
+		"browser.tern": false,
 		"tools.maxTimeout": 0,
 	}),
 };
@@ -74,7 +75,7 @@ beforeAll(async () => {
 		<button>Save<span hidden>!</span></button>
 		<button><div>Next</div><div>step</div></button>
 		<button><span aria-label="Close dialog">×</span></button>
-		<input type="submit" value="Submit">
+		<input type="submit">
 		<input placeholder="Email">
 		<input aria-placeholder="Search records">
 		<button><span style="visibility:hidden">x</span>Keep</button>
@@ -137,7 +138,7 @@ describe.skipIf(!CHROMIUM_AVAILABLE)("browser semantic selectors and queries", (
 		["hidden text is left out", "button", "Save"],
 		["block children are separated", "button", "Next step"],
 		["a child's aria-label replaces its text", "button", "Close dialog"],
-		["a submit input value names it", "button", "Submit"],
+		["a submit input has no value", "button", "Submit"],
 		["a textbox is named by its placeholder", "textbox", "Email"],
 		["a textbox is named by its aria-placeholder", "textbox", "Search records"],
 		["visibility: hidden text is left out", "button", "Keep"],
@@ -162,6 +163,36 @@ describe.skipIf(!CHROMIUM_AVAILABLE)("browser semantic selectors and queries", (
 			return observed && await tab.count(\`role/${role}[name="\${observed.name}" exact]\`);`,
 		})) as { details?: { value?: number } };
 		expect(result.details?.value).toBe(1);
+	});
+
+	it("matches role/ exact names to every name the Tern page kit's observe() shows", async () => {
+		const result = (await invoke({
+			action: "run",
+			name: namesTab,
+			// The Tern kit is plain page script embedding the same role/ handler, so it runs on this page too.
+			code: `await tab.evaluate(${JSON.stringify(`(function () {\n${TERN_KIT_SOURCE}\n})()`)});
+			return await tab.evaluate(() => {
+				const kit = globalThis.__ompTernKit;
+				return kit.observe({}).elements
+					.filter(entry => entry.name && ["button", "textbox", "treeitem"].includes(entry.role))
+					.map(entry => [entry.name, kit.count({ engine: "role", query: entry.role + '[name="' + entry.name + '" exact]' })]);
+			});`,
+		})) as { details?: { value?: [string, number][] } };
+		const named = result.details?.value ?? [];
+		expect(named.map(([observed]) => observed)).toEqual(
+			expect.arrayContaining([
+				"Cart",
+				"Settings",
+				"Keep",
+				"Shown",
+				"Pick Blue",
+				"Size 10",
+				"Search records",
+				"Save draft",
+				"Node",
+			]),
+		);
+		expect(named.filter(([, matched]) => matched !== 1)).toEqual([]);
 	});
 
 	it("collapses whitespace in the queried role/ name and skips a title that is not the button's name", async () => {

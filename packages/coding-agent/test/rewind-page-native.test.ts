@@ -5,15 +5,16 @@
  */
 import { afterEach, beforeAll, beforeEach, describe, expect, it } from "bun:test";
 import * as path from "node:path";
-import { Agent } from "@linxiraos/pi-agent-core";
-import type { AssistantMessage, UserMessage } from "@linxiraos/pi-ai";
-import { ModelRegistry } from "@linxiraos/zeta/config/model-registry";
-import { resetSettingsForTest, Settings } from "@linxiraos/zeta/config/settings";
-import { InteractiveMode } from "@linxiraos/zeta/modes/interactive-mode";
-import { AgentSession } from "@linxiraos/zeta/session/agent-session";
-import { AuthStorage } from "@linxiraos/zeta/session/auth-storage";
-import { SessionManager } from "@linxiraos/zeta/session/session-manager";
-import { TempDir } from "@linxiraos/pi-utils";
+import { Agent } from "@oh-my-pi/pi-agent-core";
+import type { AssistantMessage, ToolResultMessage, UserMessage } from "@oh-my-pi/pi-ai";
+import { ModelRegistry } from "@oh-my-pi/pi-coding-agent/config/model-registry";
+import { resetSettingsForTest, Settings } from "@oh-my-pi/pi-coding-agent/config/settings";
+import { InteractiveMode } from "@oh-my-pi/pi-coding-agent/modes/interactive-mode";
+import { AgentSession } from "@oh-my-pi/pi-coding-agent/session/agent-session";
+import { AuthStorage } from "@oh-my-pi/pi-coding-agent/session/auth-storage";
+import { SessionManager } from "@oh-my-pi/pi-coding-agent/session/session-manager";
+import type { CustomMessage } from "@oh-my-pi/pi-coding-agent/session/transcript/messages";
+import { TempDir } from "@oh-my-pi/pi-utils";
 import { initTheme } from "../src/ui/theme/service";
 import { createModeTerminal } from "./helpers/mode-terminal";
 import { type NativeNode, nativeShell } from "./helpers/native-shell";
@@ -42,6 +43,26 @@ function assistant(text: string): AssistantMessage {
 			cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0 },
 		},
 		timestamp: 2,
+	};
+}
+
+/** A reply that only calls `bash`: the run goes on. */
+function bashCall(callId: string): AssistantMessage {
+	return {
+		...assistant(""),
+		content: [{ type: "toolCall", id: callId, name: "bash", arguments: { command: "ls" } }],
+		stopReason: "toolUse",
+	};
+}
+
+function bashResult(callId: string): ToolResultMessage {
+	return {
+		role: "toolResult",
+		toolCallId: callId,
+		toolName: "bash",
+		content: [{ type: "text", text: "file.txt" }],
+		isError: false,
+		timestamp: 3,
 	};
 }
 
@@ -75,6 +96,11 @@ function find(ui: Ui, nodes: readonly NativeNode[], kind: string): NativeNode | 
 		if (inner) return inner;
 	}
 	return undefined;
+}
+
+/** Whether `node` or a node under it has role `role`. */
+function hasRole(ui: Ui, node: NativeNode, role: string): boolean {
+	return node.p.role === role || node.c.some(id => hasRole(ui, ui.get(id), role));
 }
 
 describe("native rewind page and session reset", () => {
@@ -127,19 +153,19 @@ describe("native rewind page and session reset", () => {
 
 	it("opens a screen surface of the branch's blocks with the latest turn picked and the bar docked", async () => {
 		await using ui = await nativeShell(mode.shell);
-		mode.showUserMessageSelector();
+		await mode.showUserMessageSelector();
 
 		const page = ui.surface("screen");
-		expect(page?.role).toBe("zeta.rewind");
+		expect(page?.role).toBe("omp.rewind");
 		expect(page?.main.map(sig)).toEqual([
-			"card:zeta.user",
-			"col:zeta.assistant",
-			"card:zeta.user",
-			"text:zeta.rewind.here",
-			"col:zeta.assistant [pick]",
+			"card:omp.user",
+			"col:omp.assistant",
+			"card:omp.user",
+			"text:omp.rewind.here",
+			"col:omp.assistant [pick]",
 		]);
 		expect(textOf(ui, page!.main[3]!)).toContain("Continue from here · nothing below to drop");
-		expect(page?.dock.map(sig)).toEqual(["row:zeta.rewind.bar"]);
+		expect(page?.dock.map(sig)).toEqual(["row:omp.rewind.bar"]);
 		expect(textOf(ui, page!.dock[0]!)).toContain("4/4");
 		// The page is no sheet of the session.
 		expect(ui.surface("inline")?.layer).toEqual([]);
@@ -147,16 +173,16 @@ describe("native rewind page and session reset", () => {
 
 	it("moves the outline with the keys: the turns a rewind drops are marked", async () => {
 		await using ui = await nativeShell(mode.shell);
-		mode.showUserMessageSelector();
+		await mode.showUserMessageSelector();
 		ui.type(UP);
 
 		const page = ui.surface("screen")!;
 		expect(page.main.map(sig)).toEqual([
-			"card:zeta.user",
-			"col:zeta.assistant",
-			"text:zeta.rewind.here",
-			"card:zeta.user [pick]",
-			"col:zeta.assistant [drop]",
+			"card:omp.user",
+			"col:omp.assistant",
+			"text:omp.rewind.here",
+			"card:omp.user [pick]",
+			"col:omp.assistant [drop]",
 		]);
 		expect(textOf(ui, page.main[2]!)).toContain(
 			"Rewind to here · the prompt returns to the editor · 1 turn below dropped",
@@ -166,38 +192,38 @@ describe("native rewind page and session reset", () => {
 
 	it("outlines the turn Tern clicks", async () => {
 		await using ui = await nativeShell(mode.shell);
-		mode.showUserMessageSelector();
+		await mode.showUserMessageSelector();
 		const first = ui.surface("screen")!.main[0]!;
 		expect(first.p).toMatchObject({ actions: { click: "rewind-pick" } });
 		ui.send({ ev: "action", sf: ui.sf, id: first.id, act: "rewind-pick" });
 
 		const page = ui.surface("screen")!;
 		expect(page.main.map(sig)).toEqual([
-			"text:zeta.rewind.here",
-			"card:zeta.user [pick]",
-			"col:zeta.assistant [drop]",
-			"card:zeta.user [drop]",
-			"col:zeta.assistant [drop]",
+			"text:omp.rewind.here",
+			"card:omp.user [pick]",
+			"col:omp.assistant [drop]",
+			"card:omp.user [drop]",
+			"col:omp.assistant [drop]",
 		]);
 		expect(textOf(ui, page.dock[0]!)).toContain("1/4");
 	});
 
 	it("filters the page to the matching turns and Escape leaves the filter, then the page", async () => {
 		await using ui = await nativeShell(mode.shell);
-		mode.showUserMessageSelector();
+		await mode.showUserMessageSelector();
 		ui.type("f");
 		const field = find(ui, ui.surface("screen")!.dock, "input")!;
 		expect(field.p).toMatchObject({ text: "", prompt: "filter: ", sendable: false });
 		ui.send({ ev: "edit", sf: ui.sf, id: field.id, from: 0, to: 0, text: "second", cursor: 6, len: 0 });
 
 		let page = ui.surface("screen")!;
-		expect(page.main.map(sig)).toEqual(["card:zeta.user", "text:zeta.rewind.here", "col:zeta.assistant [pick]"]);
+		expect(page.main.map(sig)).toEqual(["card:omp.user", "text:omp.rewind.here", "col:omp.assistant [pick]"]);
 		expect(textOf(ui, page.dock[0]!)).toContain("2/2");
 		expect(textOf(ui, page.dock[0]!)).toContain("Show all");
 
 		ui.send({ ev: "edit", sf: ui.sf, id: field.id, from: 6, to: 6, text: " zzz", cursor: 10, len: 6 });
 		page = ui.surface("screen")!;
-		expect(page.main.map(sig)).toEqual(["text:zeta.rewind.empty"]);
+		expect(page.main.map(sig)).toEqual(["text:omp.rewind.empty"]);
 		expect(textOf(ui, page.main[0]!)).toBe('No turns match "second zzz"');
 		expect(textOf(ui, page.dock[0]!)).toContain("no matches");
 
@@ -215,21 +241,65 @@ describe("native rewind page and session reset", () => {
 		const manager = session.sessionManager;
 		for (let index = 0; index < 640; index++) manager.appendMessage(user(`prompt ${index}`));
 		await using ui = await nativeShell(mode.shell);
-		mode.showUserMessageSelector();
+		await mode.showUserMessageSelector();
 
 		let page = ui.surface("screen")!;
-		expect(sig(page.main[0]!)).toBe("row:zeta.rewind.earlier");
+		expect(sig(page.main[0]!)).toBe("row:omp.rewind.earlier");
 		expect(textOf(ui, page.main[0]!)).toBe("load earlier turns");
 		expect(textOf(ui, page.dock[0]!)).toContain("600/600");
 		expect(textOf(ui, page.dock[0]!)).toContain("earlier turns");
 
 		ui.type("a");
 		page = ui.surface("screen")!;
-		expect(sig(page.main[0]!)).toBe("card:zeta.user");
+		expect(sig(page.main[0]!)).toBe("card:omp.user");
 		expect(textOf(ui, page.main[0]!)).toContain("first prompt");
 		// The outline stays on the turn it was on.
 		expect(textOf(ui, page.dock[0]!)).toContain("644/644");
-		expect(sig(page.main.at(-1)!)).toBe("card:zeta.user [pick]");
+		expect(sig(page.main.at(-1)!)).toBe("card:omp.user [pick]");
+	});
+
+	it("shows the totals of the branch's first run, however that run started", async () => {
+		// A run an extension starts (`sendCustomMessage(…, { triggerTurn: true })`) opens with no prompt.
+		const manager = session.sessionManager;
+		manager.resetLeaf();
+		const trigger: CustomMessage = {
+			role: "custom",
+			customType: "test-trigger",
+			content: "check the build",
+			display: true,
+			attribution: "agent",
+			timestamp: 1,
+		};
+		manager.appendMessage(trigger);
+		manager.appendMessage(assistant("the build passes"));
+		await using ui = await nativeShell(mode.shell);
+		await mode.showUserMessageSelector();
+
+		const reply = ui.surface("screen")!.main.at(-1)!;
+		expect(sig(reply)).toBe("col:omp.assistant [pick]");
+		expect(hasRole(ui, reply, "omp.turn.usage")).toBe(true);
+	});
+
+	it("leaves out the totals of a run the tail opens partway through, until `a` loads its start", async () => {
+		const manager = session.sessionManager;
+		manager.appendMessage(user("run the sweep"));
+		for (let index = 0; index < 330; index++) {
+			manager.appendMessage(bashCall(`call-${index}`));
+			manager.appendMessage(bashResult(`call-${index}`));
+		}
+		manager.appendMessage(assistant("swept"));
+		await using ui = await nativeShell(mode.shell);
+		await mode.showUserMessageSelector();
+
+		// The tail's totals would count only its part of the run.
+		let reply = ui.surface("screen")!.main.at(-1)!;
+		expect(sig(reply)).toBe("col:omp.assistant [pick]");
+		expect(hasRole(ui, reply, "omp.turn.usage")).toBe(false);
+
+		ui.type("a");
+		reply = ui.surface("screen")!.main.at(-1)!;
+		expect(sig(reply)).toBe("col:omp.assistant [pick]");
+		expect(hasRole(ui, reply, "omp.turn.usage")).toBe(true);
 	});
 
 	it("shows the welcome card again over the first line of a new session", async () => {
@@ -238,11 +308,11 @@ describe("native rewind page and session reset", () => {
 		mode = new InteractiveMode(session, "test");
 		await using ui = await nativeShell(mode.shell);
 		mode.present(() => "an old line");
-		expect(ui.surface("inline")?.main.map(sig)).toEqual(["spacer", "card:zeta.welcome", "spacer", "text"]);
+		expect(ui.surface("inline")?.main.map(sig)).toEqual(["spacer", "card:omp.welcome", "spacer", "text"]);
 		await mode.handleClearCommand();
 
 		const main = ui.surface("inline")!.main;
-		expect(main.map(sig)).toEqual(["spacer", "card:zeta.welcome", "spacer", "spacer", "text"]);
+		expect(main.map(sig)).toEqual(["spacer", "card:omp.welcome", "spacer", "spacer", "text"]);
 		expect(textOf(ui, main[4]!)).toContain("New session started");
 	});
 });

@@ -1579,7 +1579,7 @@ function fillEmptyModelFields(
   }
 
   if (preset.cost) {
-    const cost = { ...(model.cost ?? {}) };
+    const cost = { ...model.cost };
     let costChanged = false;
     for (const key of ["input", "output", "cacheRead", "cacheWrite"] as const) {
       if (cost[key] === undefined && preset.cost[key] !== undefined) {

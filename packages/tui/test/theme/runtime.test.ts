@@ -2,22 +2,41 @@ import { afterEach, beforeEach, describe, expect, it } from "bun:test";
 import * as fs from "node:fs/promises";
 import * as os from "node:os";
 import * as path from "node:path";
-import { __resetDirsFromEnvForTests, getCustomThemesDir, removeWithRetries, setAgentDir } from "@linxiraos/pi-utils";
-import { createRoot, effect } from "@linxiraos/pi-tui";
+import { __resetDirsFromEnvForTests, getCustomThemesDir, removeWithRetries, setAgentDir } from "@oh-my-pi/pi-utils";
+import { createRoot, effect } from "@oh-my-pi/pi-tui";
 import {
 	builtinThemes,
+	CONSERVATIVE_EMOJI,
 	currentTheme,
 	loadThemeSync,
 	type ResolvedTheme,
 	setCurrentTheme,
 	ThemeController,
-} from "@linxiraos/pi-tui/theme/index";
+} from "@oh-my-pi/pi-tui/theme/index";
 
-const TRUECOLOR_DARK = { truecolor: true, colors: 16_777_216, dark: true } as const;
-const TRUECOLOR_LIGHT = { truecolor: true, colors: 16_777_216, dark: false } as const;
-const PALETTE_DARK = { truecolor: false, colors: 256, dark: true } as const;
+const TRUECOLOR_DARK = {
+	truecolor: true,
+	colors: 16_777_216,
+	dark: true,
+	emoji: CONSERVATIVE_EMOJI,
+	styledUnderlines: false,
+} as const;
+const TRUECOLOR_LIGHT = {
+	truecolor: true,
+	colors: 16_777_216,
+	dark: false,
+	emoji: CONSERVATIVE_EMOJI,
+	styledUnderlines: false,
+} as const;
+const PALETTE_DARK = {
+	truecolor: false,
+	colors: 256,
+	dark: true,
+	emoji: CONSERVATIVE_EMOJI,
+	styledUnderlines: false,
+} as const;
 
-const originalAgentDirEnv = process.env.ZETA_CODING_AGENT_DIR;
+const originalAgentDirEnv = process.env.PI_CODING_AGENT_DIR;
 let tempAgentDir: string;
 let published: ResolvedTheme[];
 let onPublish: ((theme: ResolvedTheme) => void) | undefined;
@@ -37,8 +56,8 @@ beforeEach(async () => {
 });
 
 afterEach(async () => {
-	if (originalAgentDirEnv === undefined) delete process.env.ZETA_CODING_AGENT_DIR;
-	else process.env.ZETA_CODING_AGENT_DIR = originalAgentDirEnv;
+	if (originalAgentDirEnv === undefined) delete process.env.PI_CODING_AGENT_DIR;
+	else process.env.PI_CODING_AGENT_DIR = originalAgentDirEnv;
 	__resetDirsFromEnvForTests();
 	await removeWithRetries(tempAgentDir);
 });
@@ -79,6 +98,18 @@ describe("ThemeController", () => {
 		expect(published.at(-1)!.fg("accent", "x")).toStartWith("\x1b[38;5;");
 		// Unchanged capabilities publish nothing.
 		await themes.applyCapabilities(PALETTE_DARK);
+		expect(published).toHaveLength(2);
+	});
+
+	it("re-resolves symbols when the terminal's emoji support changes", async () => {
+		const themes = controller();
+		themes.initSync(TRUECOLOR_DARK);
+		expect(published.at(-1)!.symbols.symbol("status.warning")).toBe("▲");
+		await themes.applyCapabilities({ ...TRUECOLOR_DARK, emoji: { vs16Wide: true, bareFits: true } });
+		expect(published.at(-1)!.symbols.symbol("status.warning")).toBe("⚠");
+		expect(published.at(-1)!.symbols.symbol("tool.irc")).toBe("✉\uFE0F");
+		// An equal support value publishes nothing.
+		await themes.applyCapabilities({ ...TRUECOLOR_DARK, emoji: { vs16Wide: true, bareFits: true } });
 		expect(published).toHaveLength(2);
 	});
 

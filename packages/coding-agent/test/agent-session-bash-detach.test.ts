@@ -2,10 +2,10 @@
  * End-to-end coverage for running every external command of the embedded
  * bash engine in its own session.
  *
- * pi-shell's host spawns externals with `Sessions::Detach`
- * (`crates/pi-shell/src/host.rs`), which `setsid`s the child before exec
- * (`crates/pi-shell/src/sys/spawn/unix.rs`). That is verified at the unit
- * level by pi-shell's `embedded_external_command_runs_in_its_own_session`
+ * omp-shell's host spawns externals with `Sessions::Detach`
+ * (`crates/shell/src/host.rs`), which `setsid`s the child before exec
+ * (`crates/shell/src/sys/spawn/unix.rs`). That is verified at the unit
+ * level by omp-shell's `embedded_external_command_runs_in_its_own_session`
  * (real spawn). This test pulls the behavior end-to-end through the OMP
  * coding agent stack:
  *
@@ -14,8 +14,8 @@
  *       → Agent loop dispatches a tool call
  *         → BashTool.execute
  *           → executeBash
- *             → pi-natives `Shell.run` (real native binding)
- *               → pi-shell host spawn (`Sessions::Detach`)
+ *             → omp-natives `Shell.run` (real native binding)
+ *               → omp-shell host spawn (`Sessions::Detach`)
  *                 → spawned child reports getsid()/getpid()
  *
  * The assistant's first turn is one scripted `bash` tool call that runs both
@@ -37,17 +37,17 @@ import { spawnSync } from "node:child_process";
 import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
-import { Agent, type AgentMessage, type AgentTool } from "@linxiraos/pi-agent-core";
-import { createMockModel, type MockResponse } from "@linxiraos/pi-ai/providers/mock";
-import { getBundledModel } from "@linxiraos/pi-catalog/models";
-import { removeSyncWithRetries, Snowflake } from "@linxiraos/pi-utils";
-import { ModelRegistry } from "@linxiraos/zeta/config/model-registry";
-import { resetSettingsForTest, Settings } from "@linxiraos/zeta/config/settings";
-import { AgentSession } from "@linxiraos/zeta/session/agent-session";
-import type { AuthStorage } from "@linxiraos/zeta/session/auth-storage";
-import { convertToLlm } from "@linxiraos/zeta/session/messages";
-import { SessionManager } from "@linxiraos/zeta/session/session-manager";
-import { BashTool, type ToolSession } from "@linxiraos/zeta/tools";
+import { Agent, type AgentMessage, type AgentTool } from "@oh-my-pi/pi-agent-core";
+import { createMockModel, type MockResponse } from "@oh-my-pi/pi-ai/providers/mock";
+import { getBundledModel } from "@oh-my-pi/pi-catalog/models";
+import { ModelRegistry } from "@oh-my-pi/pi-coding-agent/config/model-registry";
+import { resetSettingsForTest, Settings } from "@oh-my-pi/pi-coding-agent/config/settings";
+import { AgentSession } from "@oh-my-pi/pi-coding-agent/session/agent-session";
+import type { AuthStorage } from "@oh-my-pi/pi-coding-agent/session/auth-storage";
+import { convertToLlm } from "@oh-my-pi/pi-coding-agent/session/messages";
+import { SessionManager } from "@oh-my-pi/pi-coding-agent/session/session-manager";
+import { BashTool, type ToolSession } from "@oh-my-pi/pi-coding-agent/tools";
+import { removeSyncWithRetries, Snowflake } from "@oh-my-pi/pi-utils";
 import { createInMemoryAuthStorage } from "./helpers/agent-session-setup";
 
 /** Scripted assistant turn that issues a single `bash` tool call. */

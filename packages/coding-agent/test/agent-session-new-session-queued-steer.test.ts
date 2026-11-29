@@ -1,17 +1,17 @@
 import { afterEach, beforeEach, describe, expect, it } from "bun:test";
-import { Agent } from "@linxiraos/pi-agent-core";
-import { createMockModel, type MockModel } from "@linxiraos/pi-ai/providers/mock";
-import { getBundledModel } from "@linxiraos/pi-catalog/models";
-import { Snowflake, TempDir } from "@linxiraos/pi-utils";
-import { ModelRegistry } from "@linxiraos/zeta/config/model-registry";
-import { Settings } from "@linxiraos/zeta/config/settings";
-import { AgentSession } from "@linxiraos/zeta/session/agent-session";
-import { AuthStorage } from "@linxiraos/zeta/session/auth-storage";
-import { SessionManager } from "@linxiraos/zeta/session/session-manager";
+import { Agent } from "@oh-my-pi/pi-agent-core";
+import { createMockModel, type MockModel } from "@oh-my-pi/pi-ai/providers/mock";
+import { getBundledModel } from "@oh-my-pi/pi-catalog/models";
+import { ModelRegistry } from "@oh-my-pi/pi-coding-agent/config/model-registry";
+import { Settings } from "@oh-my-pi/pi-coding-agent/config/settings";
+import { AgentSession } from "@oh-my-pi/pi-coding-agent/session/agent-session";
+import { AuthStorage } from "@oh-my-pi/pi-coding-agent/session/auth-storage";
+import { SessionManager } from "@oh-my-pi/pi-coding-agent/session/session-manager";
+import { Snowflake, TempDir } from "@oh-my-pi/pi-utils";
 
 const OLD_USER = "OLD_SESSION_USER_SENTINEL";
 const OLD_ASSISTANT = "OLD_SESSION_ASSISTANT_SENTINEL";
-const HIDDEN_XDEV = "HIDDEN_XDEV_STEER_SENTINEL";
+const HIDDEN_TOOL_COMMAND = "HIDDEN_TOOL_COMMAND_STEER_SENTINEL";
 const LATE_OUTPUT = "LATE_OUTPUT_FROM_OLD_CONTINUE";
 
 /** Collect the text of every message, tolerant of the AgentMessage union
@@ -94,11 +94,11 @@ describe("newSession() atomic boundary vs queued hidden steer", () => {
 		await agent.waitForIdle();
 		expect(agent.state.messages.some(m => m.role === "assistant")).toBe(true);
 
-		// Queue a hidden custom steer (xdev-mount-notice equivalent) while idle.
+		// Queue a hidden custom steer (tool-command-mount-notice equivalent) while idle.
 		agent.steer({
 			role: "custom",
-			customType: "xdev-mount-notice",
-			content: HIDDEN_XDEV,
+			customType: "tool-command-mount-notice",
+			content: HIDDEN_TOOL_COMMAND,
 			display: false,
 			timestamp: Date.now(),
 		});
@@ -132,7 +132,7 @@ describe("newSession() atomic boundary vs queued hidden steer", () => {
 		expect(providerCalls).toBe(1);
 		// Contract 2: fresh branch contains no old markers or hidden steer.
 		expect(secondRequestMessages).not.toContain(OLD_USER);
-		expect(secondRequestMessages).not.toContain(HIDDEN_XDEV);
+		expect(secondRequestMessages).not.toContain(HIDDEN_TOOL_COMMAND);
 		expect(branchText).not.toContain(OLD_USER);
 		expect(branchText).not.toContain(OLD_ASSISTANT);
 		// Contract 3: no late output appended to the fresh session.

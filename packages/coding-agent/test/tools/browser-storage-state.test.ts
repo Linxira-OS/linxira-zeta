@@ -1,19 +1,18 @@
-// @ts-nocheck — merge checkpoint: test callsites lag the OMP 19.1 API migration
 import { afterAll, beforeAll, describe, expect, it } from "bun:test";
 import * as fs from "node:fs/promises";
 import * as os from "node:os";
 import * as path from "node:path";
 
-import { Settings } from "@linxiraos/zeta/config/settings";
-import { disposeAllVmContexts } from "@linxiraos/zeta/eval/js/context-manager";
-import { createBrowserPrelude } from "@linxiraos/zeta/tools/browser";
-import { releaseAllTabs } from "@linxiraos/zeta/tools/browser/tab-supervisor";
-import { type BrowserCookie, normalizeCookieArguments } from "@linxiraos/zeta/tools/browser/storage-state";
-import type { ToolSession } from "@linxiraos/zeta/tools/index";
+import { Settings } from "@oh-my-pi/pi-coding-agent/config/settings";
+import { disposeAllVmContexts } from "@oh-my-pi/pi-coding-agent/eval/js/context-manager";
+import { createBrowserPrelude } from "@oh-my-pi/pi-coding-agent/tools/browser";
+import { releaseAllTabs } from "@oh-my-pi/pi-coding-agent/tools/browser/tab-supervisor";
+import { type BrowserCookie, normalizeCookieArguments } from "@oh-my-pi/pi-coding-agent/tools/browser/storage-state";
+import type { ToolSession } from "@oh-my-pi/pi-coding-agent/tools/index";
 import { chromiumAvailable } from "./chromium-probe";
 
 const CHROMIUM_AVAILABLE = await chromiumAvailable();
-const root = await fs.mkdtemp(path.join(os.tmpdir(), "zeta-browser-storage-state-"));
+const root = await fs.mkdtemp(path.join(os.tmpdir(), "omp-browser-storage-state-"));
 const session: ToolSession = {
 	cwd: root,
 	hasUI: false,
@@ -25,6 +24,7 @@ const session: ToolSession = {
 		"browser.enabled": true,
 		"browser.headless": true,
 		"browser.cmux": false,
+		"browser.tern": false,
 		"tools.maxTimeout": 0,
 	}),
 };

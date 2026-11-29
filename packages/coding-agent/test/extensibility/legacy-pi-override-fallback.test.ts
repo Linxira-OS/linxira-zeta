@@ -2,8 +2,8 @@ import { afterAll, describe, expect, it } from "bun:test";
 import {
 	__resolveTypeBoxShimPath,
 	__validateLegacyPiPackageRootOverrides,
-} from "@linxiraos/zeta/extensibility/plugins/legacy-pi-compat";
-import { currentTheme, setCurrentTheme } from "@linxiraos/pi-tui/theme/runtime";
+} from "@oh-my-pi/pi-coding-agent/extensibility/plugins/legacy-pi-compat";
+import { currentTheme, setCurrentTheme } from "@oh-my-pi/pi-tui/theme/runtime";
 
 const restoreTheme = currentTheme();
 afterAll(() => setCurrentTheme(restoreTheme));
@@ -20,44 +20,44 @@ afterAll(() => setCurrentTheme(restoreTheme));
 //
 // Follow-up (issue #3423): on Bun 1.3.14 the compiled binary's
 // `/$bunfs/...` paths are unreachable via every filesystem API, so
-// compiled-binary mode now routes through `zetacode-legacy-pi-bundled:` virtual
+// compiled-binary mode now routes through `omp-legacy-pi-bundled:` virtual
 // specifiers instead. Those entries must always pass validation because
 // the bundled registry — not the filesystem — is the source of truth.
 describe("legacy pi compat package-root override validation (issue #2168)", () => {
 	it("drops overrides whose filesystem targets are missing on disk", () => {
 		const candidates = {
-			"@linxiraos/pi-ai": "/tmp/exists-ai.js",
-			"@linxiraos/zeta": "/tmp/exists-shim.js",
-			"@linxiraos/pi-utils": "/$bunfs/root/packages/utils/src/index.js",
-			"@linxiraos/pi-tui": "/$bunfs/root/packages/tui/src/index.js",
+			"@oh-my-pi/pi-ai": "/tmp/exists-ai.js",
+			"@oh-my-pi/pi-coding-agent": "/tmp/exists-shim.js",
+			"@oh-my-pi/pi-utils": "/$bunfs/root/packages/utils/src/index.js",
+			"@oh-my-pi/pi-tui": "/$bunfs/root/packages/tui/src/index.js",
 		};
 		const missing = new Set(["/$bunfs/root/packages/utils/src/index.js", "/$bunfs/root/packages/tui/src/index.js"]);
 		const result = __validateLegacyPiPackageRootOverrides(candidates, p => !missing.has(p));
 		expect(result).toEqual({
-			"@linxiraos/pi-ai": "/tmp/exists-ai.js",
-			"@linxiraos/zeta": "/tmp/exists-shim.js",
+			"@oh-my-pi/pi-ai": "/tmp/exists-ai.js",
+			"@oh-my-pi/pi-coding-agent": "/tmp/exists-shim.js",
 		});
 		// `pi-utils` and `pi-tui` are absent so the resolver falls through to
 		// `getResolvedSpecifier` (which throws under bunfs), which triggers
 		// the catch in `rewriteLegacyPiImports` that leaves the specifier
 		// unchanged for native `node_modules` resolution.
-		expect(result).not.toHaveProperty("@linxiraos/pi-utils");
-		expect(result).not.toHaveProperty("@linxiraos/pi-tui");
+		expect(result).not.toHaveProperty("@oh-my-pi/pi-utils");
+		expect(result).not.toHaveProperty("@oh-my-pi/pi-tui");
 	});
 
-	it("keeps virtual zetacode-legacy-pi-bundled: entries without touching the filesystem (issue #3423)", () => {
+	it("keeps virtual omp-legacy-pi-bundled: entries without touching the filesystem (issue #3423)", () => {
 		// Bun 1.3.14 `fs.existsSync` returns false for every bunfs path, so the
 		// pre-#3423 fix dropped every override in compiled mode. The new
 		// virtual scheme is the source of truth in compiled-binary mode; the
 		// validator MUST short-circuit before any filesystem probe.
 		let probed = false;
 		const candidates = {
-			"@linxiraos/pi-ai": "zetacode-legacy-pi-bundled:@linxiraos/pi-ai",
-			"@linxiraos/zeta": "zetacode-legacy-pi-bundled:@linxiraos/zeta",
-			"@linxiraos/pi-agent-core": "zetacode-legacy-pi-bundled:@linxiraos/pi-agent-core",
-			"@linxiraos/pi-natives": "zetacode-legacy-pi-bundled:@linxiraos/pi-natives",
-			"@linxiraos/pi-tui": "zetacode-legacy-pi-bundled:@linxiraos/pi-tui",
-			"@linxiraos/pi-utils": "zetacode-legacy-pi-bundled:@linxiraos/pi-utils",
+			"@oh-my-pi/pi-ai": "omp-legacy-pi-bundled:@oh-my-pi/pi-ai",
+			"@oh-my-pi/pi-coding-agent": "omp-legacy-pi-bundled:@oh-my-pi/pi-coding-agent",
+			"@oh-my-pi/pi-agent-core": "omp-legacy-pi-bundled:@oh-my-pi/pi-agent-core",
+			"@oh-my-pi/pi-natives": "omp-legacy-pi-bundled:@oh-my-pi/pi-natives",
+			"@oh-my-pi/pi-tui": "omp-legacy-pi-bundled:@oh-my-pi/pi-tui",
+			"@oh-my-pi/pi-utils": "omp-legacy-pi-bundled:@oh-my-pi/pi-utils",
 		};
 		const result = __validateLegacyPiPackageRootOverrides(candidates, () => {
 			probed = true;
@@ -69,15 +69,15 @@ describe("legacy pi compat package-root override validation (issue #2168)", () =
 
 	it("mixes virtual and filesystem entries: virtuals always pass, filesystems gated", () => {
 		const candidates = {
-			"@linxiraos/pi-ai": "zetacode-legacy-pi-bundled:@linxiraos/pi-ai",
-			"@linxiraos/zeta": "/dev/source/legacy-pi-coding-agent-shim.ts",
-			"@linxiraos/pi-tui": "/missing/path.ts",
+			"@oh-my-pi/pi-ai": "omp-legacy-pi-bundled:@oh-my-pi/pi-ai",
+			"@oh-my-pi/pi-coding-agent": "/dev/source/legacy-pi-coding-agent-shim.ts",
+			"@oh-my-pi/pi-tui": "/missing/path.ts",
 		};
 		const missing = new Set(["/missing/path.ts"]);
 		const result = __validateLegacyPiPackageRootOverrides(candidates, p => !missing.has(p));
 		expect(result).toEqual({
-			"@linxiraos/pi-ai": "zetacode-legacy-pi-bundled:@linxiraos/pi-ai",
-			"@linxiraos/zeta": "/dev/source/legacy-pi-coding-agent-shim.ts",
+			"@oh-my-pi/pi-ai": "omp-legacy-pi-bundled:@oh-my-pi/pi-ai",
+			"@oh-my-pi/pi-coding-agent": "/dev/source/legacy-pi-coding-agent-shim.ts",
 		});
 	});
 });
@@ -95,7 +95,7 @@ describe("legacy pi compat typebox shim path resolution (issues #3414, #3423)", 
 			probed = true;
 			return false;
 		});
-		expect(result).toBe("zetacode-legacy-pi-bundled:typebox");
+		expect(result).toBe("omp-legacy-pi-bundled:typebox");
 		expect(probed).toBe(false);
 	});
 

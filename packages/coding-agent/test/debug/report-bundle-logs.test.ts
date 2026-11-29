@@ -2,10 +2,10 @@ import { afterEach, describe, expect, it } from "bun:test";
 import * as fs from "node:fs/promises";
 import * as os from "node:os";
 import * as path from "node:path";
-import { createReportBundle } from "@linxiraos/zeta/debug/report-bundle";
-import { getConfigRootDir, getLogsDir, localDay, logger, removeWithRetries, setAgentDir } from "@linxiraos/pi-utils";
+import { createReportBundle } from "@oh-my-pi/pi-coding-agent/debug/report-bundle";
+import { getConfigRootDir, getLogsDir, localDay, logger, removeWithRetries, setAgentDir } from "@oh-my-pi/pi-utils";
 
-const originalAgentDir = process.env.ZETA_CODING_AGENT_DIR;
+const originalAgentDir = process.env.PI_CODING_AGENT_DIR;
 const originalXdgStateHome = process.env.XDG_STATE_HOME;
 const originalHome = process.env.HOME;
 const originalUserProfile = process.env.USERPROFILE;
@@ -21,11 +21,12 @@ function restoreEnv(name: string, value: string | undefined): void {
 
 // Points the report dir at `root`. XDG_STATE_HOME is only honored on Linux/macOS;
 // elsewhere the config root follows the home dir, so redirect that instead —
-// otherwise the test reads and writes the user's real ~/.zeta/logs.
+// otherwise the bundle lands in the user's real ~/.omp/reports. A test process's
+// logs dir lives under the temp dir, so point that at `root` too.
 async function isolateLogsRoot(root: string): Promise<void> {
 	if (process.platform === "linux" || process.platform === "darwin") {
 		const xdgStateHome = path.join(root, "state");
-		await fs.mkdir(path.join(xdgStateHome, "zeta"), { recursive: true });
+		await fs.mkdir(path.join(xdgStateHome, "omp"), { recursive: true });
 		process.env.XDG_STATE_HOME = xdgStateHome;
 	} else {
 		process.env.HOME = root;
@@ -44,7 +45,7 @@ afterEach(async () => {
 		setAgentDir(originalAgentDir);
 	} else {
 		setAgentDir(fallbackAgentDir);
-		delete process.env.ZETA_CODING_AGENT_DIR;
+		delete process.env.PI_CODING_AGENT_DIR;
 	}
 	if (cleanupRoot) {
 		await removeWithRetries(cleanupRoot);
@@ -62,9 +63,9 @@ describe("report bundle logs", () => {
 		// Log files are named with the local day (RotatingFileSink naming); same-day
 		// collection must match them with the local day too, not the UTC key.
 		const today = localDay(new Date());
-		const crashedName = `zeta.${today}.4242.log`;
+		const crashedName = `omp.${today}.4242.log`;
 		const rotatedName = `${crashedName}.1`;
-		const currentName = `zeta.${today}.${process.pid}.log`;
+		const currentName = `omp.${today}.${process.pid}.log`;
 		await Bun.write(path.join(logsDir, crashedName), '{"pid":4242,"message":"fatal in crashed pid"}\n');
 		await fs.utimes(path.join(logsDir, crashedName), 1, 1);
 		await Bun.write(path.join(logsDir, rotatedName), '{"pid":4242,"message":"earlier rotated crash output"}\n');
@@ -76,7 +77,7 @@ describe("report bundle logs", () => {
 		const utcToday = new Date().toISOString().slice(0, 10);
 		let staleUtcName: string | undefined;
 		if (utcToday !== today) {
-			staleUtcName = `zeta.${utcToday}.4243.log`;
+			staleUtcName = `omp.${utcToday}.4243.log`;
 			await Bun.write(path.join(logsDir, staleUtcName), '{"pid":4243,"message":"stale utc-keyed"}\n');
 			await fs.utimes(path.join(logsDir, staleUtcName), 3, 3);
 		}
@@ -112,7 +113,7 @@ describe("report bundle logs", () => {
 		const archive = new Bun.Archive(await Bun.file(result.path).bytes());
 		const logsText = (await (await archive.files()).get("logs.txt")?.text()) ?? "";
 		await fs.rm(result.path, { force: true });
-		expect(logsText).toContain(`zeta.${localDay(new Date())}.${process.pid}.log`);
+		expect(logsText).toContain(`omp.${localDay(new Date())}.${process.pid}.log`);
 		expect(logsText).toContain(marker);
 	});
 
@@ -148,7 +149,7 @@ describe("report bundle logs", () => {
 			...Array.from({ length: 1500 }, (_, i) => record(`filler ${i}`)),
 			record("main late", "main-session"),
 		];
-		await Bun.write(path.join(logsDir, `zeta.${localDay(new Date())}.4242.log`), `${lines.join("\n")}\n`);
+		await Bun.write(path.join(logsDir, `omp.${localDay(new Date())}.4242.log`), `${lines.join("\n")}\n`);
 
 		const result = await createReportBundle({ sessionFile });
 
@@ -173,7 +174,7 @@ describe("report bundle logs", () => {
 		await Bun.write(sessionFile, '{"type":"session","version":3,"id":"main-session","cwd":"/"}\n');
 		const big = JSON.stringify({ level: "warn", message: "big", pad: "x".repeat(3 * 1024 * 1024) });
 		const last = JSON.stringify({ level: "warn", message: "last", sessionId: "main-session" });
-		await Bun.write(path.join(logsDir, `zeta.${localDay(new Date())}.4242.log`), `${big}\n${last}\n`);
+		await Bun.write(path.join(logsDir, `omp.${localDay(new Date())}.4242.log`), `${big}\n${last}\n`);
 
 		const result = await createReportBundle({ sessionFile });
 

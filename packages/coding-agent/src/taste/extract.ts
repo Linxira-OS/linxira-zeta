@@ -16,7 +16,6 @@ import type { AgentMessage } from "@linxiraos/pi-agent-core";
 import { completeSimple, Effort, retryTransientCompletion } from "@linxiraos/pi-ai";
 import { clampThinkingLevelForModel } from "@linxiraos/pi-catalog/model-thinking";
 import { type } from "@linxiraos/zeta-schema";
-import { getSegmenter } from "../utils/text-width";
 import { logger, prompt } from "@linxiraos/pi-utils";
 
 import type { ModelRegistry } from "../config/model-registry";

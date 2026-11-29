@@ -1,8 +1,8 @@
 import { describe, expect, it, spyOn } from "bun:test";
-import { streamOpenAICompletions } from "@linxiraos/pi-ai/providers/openai-completions";
-import { streamOpenAIResponses } from "@linxiraos/pi-ai/providers/openai-responses";
-import type { Context, FetchImpl, Model } from "@linxiraos/pi-ai/types";
-import { getBundledModel } from "@linxiraos/pi-catalog/models";
+import { streamOpenAICompletions } from "@oh-my-pi/pi-ai/providers/openai-completions";
+import { streamOpenAIResponses } from "@oh-my-pi/pi-ai/providers/openai-responses";
+import type { Context, FetchImpl, Model } from "@oh-my-pi/pi-ai/types";
+import { getBundledModel } from "@oh-my-pi/pi-catalog/models";
 import { ResponsesWebSocketConnection } from "../src/providers/responses-websocket-connection";
 
 const openAIResponsesModel = getBundledModel("openai", "gpt-5-mini") as Model<"openai-responses">;

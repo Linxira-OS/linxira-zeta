@@ -1,11 +1,11 @@
 import { expect, test } from "bun:test";
 import * as path from "node:path";
-import { AuthStorage } from "@linxiraos/pi-ai/auth-storage";
-import { TempDir } from "@linxiraos/pi-utils";
+import { AuthStorage } from "@oh-my-pi/pi-ai/auth-storage";
+import { TempDir } from "@oh-my-pi/pi-utils";
 
 const cliEntry = path.join(import.meta.dir, "..", "src", "cli.ts");
 
-test("zetacode dry-balance routes by account policies from a --config overlay", async () => {
+test("omp dry-balance routes by account policies from a --config overlay", async () => {
 	const agentDir = TempDir.createSync("@omp-dry-balance-config-");
 	try {
 		await Bun.write(
@@ -59,7 +59,7 @@ test("zetacode dry-balance routes by account policies from a --config overlay", 
 			],
 			{
 				cwd: agentDir.path(),
-				env: { ...process.env, NO_COLOR: "1", ZETA_CODING_AGENT_DIR: agentDir.path() },
+				env: { ...process.env, NO_COLOR: "1", PI_CODING_AGENT_DIR: agentDir.path() },
 				stdout: "pipe",
 				stderr: "pipe",
 			},

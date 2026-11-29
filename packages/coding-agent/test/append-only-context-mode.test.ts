@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { shouldEnableAppendOnlyContext } from "@linxiraos/zeta/config/append-only-context-mode";
+import { shouldEnableAppendOnlyContext } from "@oh-my-pi/pi-coding-agent/config/append-only-context-mode";
 
 const XIAOMI_TOKEN_PLAN_ANTHROPIC = {
 	provider: "xiaomi-token-plan-sgp",
@@ -26,7 +26,7 @@ describe("shouldEnableAppendOnlyContext", () => {
 	});
 
 	test("auto preserves prefix caches on Google hosts while respecting explicit off", () => {
-		for (const provider of ["google-antigravity", "google", "google-vertex"]) {
+		for (const provider of ["google", "google-vertex"]) {
 			const model = { provider, baseUrl: "https://generativelanguage.googleapis.com" };
 			expect(shouldEnableAppendOnlyContext("auto", model)).toBe(true);
 			expect(shouldEnableAppendOnlyContext("off", model)).toBe(false);

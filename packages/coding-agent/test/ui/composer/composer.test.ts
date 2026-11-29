@@ -3,12 +3,13 @@
  * submit transform), extension hooks, the shape registry, undo and Vim.
  */
 import { describe, expect, test } from "bun:test";
-import { createRoot, signal } from "@linxiraos/pi-tui";
-import { bubbleEvent, pathTo } from "@linxiraos/pi-tui/dispatch";
-import { corpusEnvironment } from "@linxiraos/pi-tui/testing/corpus";
-import { paintNode, staticEnvironment } from "@linxiraos/pi-tui/term/paint";
-import { plainRows } from "@linxiraos/pi-tui/testing/cells";
-import { loadThemeSync } from "@linxiraos/pi-tui/theme/loader";
+import { createRoot, signal } from "@oh-my-pi/pi-tui";
+import { bubbleEvent, pathTo } from "@oh-my-pi/pi-tui/dispatch";
+import { corpusEnvironment } from "@oh-my-pi/pi-tui/testing/corpus";
+import { paintNode, staticEnvironment } from "@oh-my-pi/pi-tui/term/paint";
+import { plainRows } from "@oh-my-pi/pi-tui/testing/cells";
+import { createTestTerminal } from "@oh-my-pi/pi-tui/testing/terminal";
+import { loadThemeSync } from "@oh-my-pi/pi-tui/theme/loader";
 import { getKeybindings, KeybindingsManager, setKeybindings } from "../../../src/config/keybindings/keybindings";
 import {
 	Composer,
@@ -17,7 +18,8 @@ import {
 	composerShape,
 	registerComposerShape,
 } from "../../../src/ui/composer";
-import { key, sendKey, sendPaste } from "./harness";
+import { composerShapePreviewRows } from "../../../src/ui/styles/overlays/composer-shape-preview";
+import { fixtureProvider, key, sendKey, sendPaste, settle } from "./harness";
 
 function make(options: ComposerOptions = {}): { composer: Composer; type(...keys: string[]): void } {
 	return createRoot(() => {
@@ -175,6 +177,42 @@ describe("extension hooks", () => {
 		const { composer, type } = make({ shape: "test-bracket" });
 		type("hi");
 		expect(plainRows([...paintNode(corpusEnvironment("dark"), composer.node, 10).rows])).toEqual(["[hi▏     ]"]);
+	});
+	test("a custom shape keeps the hardware caret on its text row after leading padding", () => {
+		const remove = registerComposerShape({
+			id: "test-padded",
+			sideBorders: true,
+			paddingX: 1,
+			sideWidth: paddingX => paddingX + 1,
+			top: ({ width }) => `╭${"─".repeat(width - 2)}╮`,
+			row: ({ first, last, width, text, pad }) => {
+				const blank = `│${" ".repeat(width - 2)}│`;
+				return {
+					rows: [...(first ? [blank] : []), `│ ${text}${pad} │`, ...(last ? [blank] : [])],
+					textRow: first ? 1 : 0,
+				};
+			},
+			bottom: ({ width }) => `╰${"─".repeat(width - 2)}╯`,
+		});
+		const { composer } = make({ shape: "test-padded", caret: "terminal" });
+		const theme = loadThemeSync("dark");
+		const term = createTestTerminal(() => ({ dock: composer.node }), { columns: 24, rows: 8, theme });
+		try {
+			term.focus(composer.field);
+			term.type("hello");
+			const blank = `│${" ".repeat(22)}│`;
+			const top = `╭${"─".repeat(22)}╮`;
+			const bottom = `╰${"─".repeat(22)}╯`;
+			const screen = term.screen();
+			expect(screen.slice(-5)).toEqual([top, blank, `│ hello${" ".repeat(16)}│`, blank, bottom]);
+			expect(term.cursor()).toEqual({ row: screen.length - 3, col: 7 });
+
+			const preview = plainRows(composerShapePreviewRows(theme, "test-padded", 24));
+			expect(preview).toEqual([top, blank, expect.stringContaining("Ask anything"), blank, bottom]);
+		} finally {
+			term.dispose();
+			remove();
+		}
 	});
 });
 
@@ -409,6 +447,33 @@ describe("Enter on a command completion", () => {
 	});
 });
 
+describe("a paste ending in an @ token", () => {
+	const autocomplete = fixtureProvider({ commands: [], files: [{ value: "docs/alice-notes.md" }] });
+
+	test("Enter sends the pasted text instead of completing a file", async () => {
+		const sent: string[] = [];
+		const { composer, type } = make({ onSubmit: text => sent.push(text), autocomplete });
+		sendPaste(composer.node, composer.field, "please reply to @alice");
+		await settle();
+		expect(composer.completing()).toBe(false);
+		type("\r");
+		expect(sent).toEqual(["please reply to @alice"]);
+	});
+
+	test("closes a popup the typed token opened; typing after the paste completes again", async () => {
+		const { composer, type } = make({ autocomplete });
+		type("@ali");
+		await settle();
+		expect(composer.completing()).toBe(true);
+		sendPaste(composer.node, composer.field, "ce");
+		await settle();
+		expect(composer.completing()).toBe(false);
+		type("-");
+		await settle();
+		expect(composer.completing()).toBe(true);
+	});
+});
+
 describe("the completion popup's items", () => {
 	const settle = async () => {
 		for (let i = 0; i < 4; i++) await Promise.resolve();
@@ -498,18 +563,18 @@ describe("a composer talking to a /btw note", () => {
 	test("says so in its role and leads the line with a chip that goes back to the chat", () => {
 		const { composer } = make();
 		composer.setState({ btw: true });
-		expect(composer.node.props()).toMatchObject({ role: "zeta.editor.btw" });
+		expect(composer.node.props()).toMatchObject({ role: "omp.editor.btw" });
 		const line = composer.node.children().find(node => node.key() === "line");
 		const [chip, field] = line ? line.children() : [];
 		expect(chip?.props()).toMatchObject({
-			role: "zeta.composer.mode",
+			role: "omp.composer.mode",
 			title: "Asking the side question · back to the chat  esc",
 			actions: { click: "interrupt" },
 		});
 		expect(chip?.children()[0]?.props()).toMatchObject({ spans: [{ s: "accent", t: "btw" }] });
 		expect(field?.kind).toBe("editor");
 		composer.setState({});
-		expect(composer.node.props()).toMatchObject({ role: "zeta.editor" });
+		expect(composer.node.props()).toMatchObject({ role: "omp.editor" });
 		expect(line?.children()).toHaveLength(1);
 	});
 });
@@ -518,12 +583,49 @@ describe("a `?` draft", () => {
 	test("is a btw question: the composer's role says so, the chip stands in for the sigil, the text stays prose", () => {
 		const { composer } = make({ text: "? what is this" });
 		composer.setState({ shell: { kind: "btw", excluded: false } });
-		expect(composer.node.props()).toMatchObject({ role: "zeta.editor.btw-ask" });
+		expect(composer.node.props()).toMatchObject({ role: "omp.editor.btw-ask" });
 		const line = composer.node.children().find(node => node.key() === "line");
 		const [chip, field] = line ? line.children() : [];
-		expect(chip?.props()).toMatchObject({ role: "zeta.composer.mode", title: "Asks a /btw side question" });
+		expect(chip?.props()).toMatchObject({ role: "omp.composer.mode", title: "Asks a /btw side question" });
 		expect(chip?.children()[0]?.props()).toMatchObject({ spans: [{ s: "btwMode", t: "btw" }] });
 		expect(field?.props()).toMatchObject({ decor: [{ from: 0, to: 2, s: "hide" }] });
 		expect(field?.props()).not.toHaveProperty("lang", expect.anything());
+	});
+});
+
+describe("IME-safe cursor layout", () => {
+	test("moves the box bottom border to its own row when the hardware cursor is active", () => {
+		const { composer } = make({ text: "hi", caret: "terminal", imeSafeCursor: true });
+		const painted = paintNode(corpusEnvironment("dark"), composer.node, 20);
+		const rows = plainRows([...painted.rows]);
+		expect(rows.slice(-2)).toEqual(["│  hi", `╰${"─".repeat(18)}╯`]);
+	});
+
+	test("keeps the separate bottom border when the caret is not at the end", () => {
+		const { composer } = make({ text: "hi", caret: "terminal", imeSafeCursor: true });
+		composer.setCursor(1);
+		const painted = paintNode(corpusEnvironment("dark"), composer.node, 20);
+		const rows = plainRows([...painted.rows]);
+		expect(rows.slice(-2)).toEqual(["│  hi", `╰${"─".repeat(18)}╯`]);
+	});
+
+	test("drops the right chrome of the last row in the filled shapes", () => {
+		for (const [shape, cap] of [
+			["field", "▐"],
+			["rail", "▎"],
+		] as const) {
+			const { composer } = make({ text: "hi", caret: "terminal", imeSafeCursor: true, shape });
+			const painted = paintNode(corpusEnvironment("dark"), composer.node, 20);
+			expect(plainRows([...painted.rows]).at(-1)).toBe(`${cap} hi`);
+		}
+	});
+
+	test("keeps the merged bottom border when the caret is drawn", () => {
+		const { composer } = make({ text: "hi", caret: "drawn", imeSafeCursor: true });
+		const painted = paintNode(corpusEnvironment("dark"), composer.node, 20);
+		const rows = plainRows([...painted.rows]);
+		expect(rows.at(-1)?.startsWith("╰─")).toBe(true);
+		expect(rows.at(-1)).toContain("hi");
+		expect(rows.at(-1)).not.toBe(`╰${"─".repeat(18)}╯`);
 	});
 });

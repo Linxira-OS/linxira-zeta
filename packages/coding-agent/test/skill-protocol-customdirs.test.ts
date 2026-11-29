@@ -1,19 +1,19 @@
-import { afterAll, afterEach, beforeAll, describe, expect, it } from "bun:test";
+import { afterEach, describe, expect, it } from "bun:test";
 import * as fs from "node:fs/promises";
 import * as os from "node:os";
 import * as path from "node:path";
-import { Settings } from "@linxiraos/zeta/config/settings";
+import { Settings } from "@oh-my-pi/pi-coding-agent/config/settings";
 import {
 	buildSkillPromptMessage,
 	loadSkills,
 	resetActiveSkillsForTests,
 	type Skill,
 	setActiveSkills,
-} from "@linxiraos/zeta/extensibility/skills";
-import { parseInternalUrl } from "@linxiraos/zeta/internal-urls/parse";
-import { SkillProtocolHandler } from "@linxiraos/zeta/internal-urls/skill-protocol";
-import type { ToolSession } from "@linxiraos/zeta/tools";
-import { ReadTool } from "@linxiraos/zeta/tools/read";
+} from "@oh-my-pi/pi-coding-agent/extensibility/skills";
+import { parseInternalUrl } from "@oh-my-pi/pi-coding-agent/internal-urls/parse";
+import { SkillProtocolHandler } from "@oh-my-pi/pi-coding-agent/internal-urls/skill-protocol";
+import type { ToolSession } from "@oh-my-pi/pi-coding-agent/tools";
+import { ReadTool } from "@oh-my-pi/pi-coding-agent/tools/read";
 import { toolText } from "./helpers/tool-text";
 
 function makeSkillMd(name: string, dir: string) {
@@ -21,8 +21,6 @@ function makeSkillMd(name: string, dir: string) {
 }
 
 const ALL_DEFAULT_SOURCES_DISABLED = {
-	enableCodexUser: false,
-	enableClaudeUser: false,
 	enableClaudeProject: false,
 	enablePiUser: false,
 	enablePiProject: false,
@@ -32,18 +30,6 @@ const ALL_DEFAULT_SOURCES_DISABLED = {
 
 describe("skill:// resolution honors skills.customDirectories (#7190)", () => {
 	const tempDirs: string[] = [];
-	const originalForeignSources = process.env.ZETA_FOREIGN_PROJECT_SOURCES;
-
-	beforeAll(() => {
-		// Several cases place a provider skill under the project's `.claude/skills`;
-		// the native-only foreign-source gate reads this documented CI escape.
-		process.env.ZETA_FOREIGN_PROJECT_SOURCES = "claude";
-	});
-
-	afterAll(() => {
-		if (originalForeignSources === undefined) delete process.env.ZETA_FOREIGN_PROJECT_SOURCES;
-		else process.env.ZETA_FOREIGN_PROJECT_SOURCES = originalForeignSources;
-	});
 
 	afterEach(async () => {
 		resetActiveSkillsForTests();
@@ -283,8 +269,6 @@ describe("skill:// resolution honors skills.customDirectories (#7190)", () => {
 
 		const { skills } = await loadSkills({
 			cwd,
-			enableCodexUser: false,
-			enableClaudeUser: false,
 			enableClaudeProject: true,
 			enablePiUser: false,
 			enablePiProject: false,
@@ -328,8 +312,6 @@ describe("skill:// resolution honors skills.customDirectories (#7190)", () => {
 
 		const { skills } = await loadSkills({
 			cwd,
-			enableCodexUser: false,
-			enableClaudeUser: false,
 			enableClaudeProject: true,
 			enablePiUser: false,
 			enablePiProject: false,

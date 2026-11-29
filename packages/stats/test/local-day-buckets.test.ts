@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, it } from "bun:test";
+import * as os from "node:os";
 import * as path from "node:path";
-import { TempDir } from "@linxiraos/pi-utils";
+import { TempDir } from "@oh-my-pi/pi-utils";
 import { bucketAxis } from "../src/client/data/range";
 import { densify } from "../src/client/data/series";
 
@@ -16,14 +17,10 @@ type DaySeries = Record<"beforeRollup" | "afterRollup", Record<"series" | "cost"
  */
 async function serverDaySeries(tz: string, timestamps: number[]): Promise<DaySeries> {
 	using temp = TempDir.createSync("@pi-stats-local-day-");
-	// Start the child with its whole config root inside the throwaway home.
+	// Stats DB location follows PI_CONFIG_DIR / XDG_DATA_HOME, so isolate both.
 	const env: Record<string, string | undefined> = {
 		...process.env,
-		HOME: temp.path(),
-		USERPROFILE: temp.path(),
-		ZETA_CONFIG_DIR: ".zeta",
-		ZETA_CODING_AGENT_DIR: temp.join(".zeta", "agent"),
-		ZETA_PROFILE: "",
+		PI_CONFIG_DIR: path.relative(os.homedir(), temp.join("config")),
 		TZ: tz,
 	};
 	for (const key of ["XDG_DATA_HOME", "XDG_STATE_HOME", "XDG_CACHE_HOME"]) delete env[key];

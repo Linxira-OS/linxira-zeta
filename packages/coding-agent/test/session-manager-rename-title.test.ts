@@ -1,9 +1,9 @@
 import { describe, expect, it } from "bun:test";
 import * as fs from "node:fs";
 import * as path from "node:path";
-import { SessionManager } from "@linxiraos/zeta/session/session-manager";
-import { FileSessionStorage } from "@linxiraos/zeta/session/session-storage";
-import { TempDir } from "@linxiraos/pi-utils";
+import { SessionManager } from "@oh-my-pi/pi-coding-agent/session/session-manager";
+import { FileSessionStorage } from "@oh-my-pi/pi-coding-agent/session/session-storage";
+import { TempDir } from "@oh-my-pi/pi-utils";
 
 function userTurn(content: string) {
 	return { role: "user" as const, content, timestamp: Date.now() };
@@ -35,7 +35,7 @@ async function reopen(sessionFile: string, tempDir: TempDir): Promise<SessionMan
 const SESSION_MANAGER_MODULE = path.join(import.meta.dir, "../src/session/session-manager.ts");
 
 /**
- * Another live zetacode process: it opens the session, writes (claiming the
+ * Another live omp process: it opens the session, writes (claiming the
  * cross-process ownership lease), signals readiness, and holds the lease
  * until killed. Managers in one process share a lease per session, so only a
  * real second process contends.

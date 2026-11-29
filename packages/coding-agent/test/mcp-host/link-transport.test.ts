@@ -1,15 +1,14 @@
 import { afterEach, beforeEach, describe, expect, it } from "bun:test";
-import type { MCPProgress } from "@linxiraos/zeta/mcp/types";
-import { MCPTransportError } from "@linxiraos/zeta/mcp/errors";
+import type { MCPProgress } from "@oh-my-pi/pi-coding-agent/tools/mcp-progress";
+import { MCPTransportError } from "@oh-my-pi/pi-coding-agent/mcp/errors";
 import {
 	encodeHostError,
-	MCP_RESTART_METHOD,
 	MCP_ROOTS_METHOD,
 	MCP_STATUS_METHOD,
 	type McpUpstreamStatus,
-} from "@linxiraos/zeta/mcp/host/contract";
-import { HostLink, type HostLinkOptions } from "@linxiraos/zeta/mcp/link";
-import { MCP_CLIENT_INFO, MCP_PROTOCOL_VERSION, MCPMeta } from "@linxiraos/zeta/mcp/protocol";
+} from "@oh-my-pi/pi-coding-agent/mcp/host/contract";
+import { HostLink, type HostLinkOptions } from "@oh-my-pi/pi-coding-agent/mcp/link";
+import { MCP_CLIENT_INFO, MCP_PROTOCOL_VERSION, MCPMeta } from "@oh-my-pi/pi-coding-agent/mcp/protocol";
 import { rejectionOf } from "../helpers/rejection";
 import { FakeHost, metaOf, paramsOf, REMOTE_SPEC, settled } from "./link-fake-host";
 
@@ -347,7 +346,7 @@ describe("HostLink", () => {
 		await link.restart();
 		link.setRoots();
 
-		expect((await host.tunnel.next(MCP_RESTART_METHOD)).id).toBeUndefined();
+		expect((await host.tunnel.next("omp/restart")).id).toBeUndefined();
 		expect(paramsOf(await host.tunnel.next(MCP_ROOTS_METHOD))).toEqual({ roots: ROOTS });
 	});
 

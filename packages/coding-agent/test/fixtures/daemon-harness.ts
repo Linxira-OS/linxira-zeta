@@ -1,5 +1,5 @@
 /**
- * Runs a real zetacode daemon in a private runtime dir for one test.
+ * Runs a real omp daemon in a private runtime dir for one test.
  *
  * `OMP_DAEMON_DIR` is the only seam the client and server share, so it is set
  * (and `OMP_DAEMON_TCP` cleared) for the duration of one test and restored by
@@ -9,7 +9,7 @@
 import * as fs from "node:fs/promises";
 import * as os from "node:os";
 import * as path from "node:path";
-import { FileLock } from "@linxiraos/pi-natives";
+import { FileLock } from "@oh-my-pi/pi-natives";
 import { closeDaemonClient, probeDaemon } from "../../src/daemon/client";
 import { daemonLockPath } from "../../src/daemon/paths";
 import { DAEMON_DIR_ENV, DAEMON_TCP_ENV } from "../../src/daemon/protocol";

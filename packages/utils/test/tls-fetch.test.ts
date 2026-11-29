@@ -3,7 +3,7 @@ import * as fs from "node:fs/promises";
 import * as os from "node:os";
 import * as path from "node:path";
 import * as tls from "node:tls";
-import { __resetExtraCaCache, ExtraCaError, type FetchImpl, wrapFetchForExtraCa } from "@linxiraos/pi-utils/tls-fetch";
+import { __resetExtraCaCache, ExtraCaError, type FetchImpl, wrapFetchForExtraCa } from "@oh-my-pi/pi-utils/tls-fetch";
 
 const SAMPLE_PEM =
 	"-----BEGIN CERTIFICATE-----\nMIIBkTCCATegAwIBAgIUF/sample/extra/ca/for/tests/1234567=\n-----END CERTIFICATE-----\n";
@@ -28,7 +28,7 @@ describe("wrapFetchForExtraCa", () => {
 	beforeEach(async () => {
 		__resetExtraCaCache();
 		originalEnv = Bun.env.NODE_EXTRA_CA_CERTS;
-		tmpDir = await fs.mkdtemp(path.join(os.tmpdir(), "zeta-extra-ca-"));
+		tmpDir = await fs.mkdtemp(path.join(os.tmpdir(), "omp-extra-ca-"));
 	});
 
 	afterEach(async () => {
@@ -63,8 +63,10 @@ describe("wrapFetchForExtraCa", () => {
 		const ca = calls[0].tls?.ca;
 		expect(ca).toContain(SAMPLE_PEM);
 		// Default trust must remain — Bun's tls.ca REPLACES the system store
-		// when set, so the wrapper has to prepend tls.rootCertificates.
-		expect((ca as string[]).slice(0, tls.rootCertificates.length)).toEqual([...tls.rootCertificates]);
+		// when set, so the wrapper has to prepend tls.getCACertificates("default").
+		expect((ca as string[]).slice(0, tls.getCACertificates("default").length)).toEqual([
+			...tls.getCACertificates("default"),
+		]);
 	});
 
 	it("accepts an extensionless path per Node's NODE_EXTRA_CA_CERTS contract", async () => {

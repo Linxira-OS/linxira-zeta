@@ -8,10 +8,10 @@ import { afterEach, beforeEach, describe, expect, it } from "bun:test";
 import * as fs from "node:fs/promises";
 import * as os from "node:os";
 import * as path from "node:path";
-import { Agent } from "@linxiraos/pi-agent-core";
-import { closeModelCache } from "@linxiraos/pi-catalog/model-cache";
-import { __resetDirsFromEnvForTests, logger, removeWithRetries } from "@linxiraos/pi-utils";
-import type { AgentProgress } from "@linxiraos/zeta/task/task-details";
+import { Agent } from "@oh-my-pi/pi-agent-core";
+import { closeModelCache } from "@oh-my-pi/pi-catalog/model-cache";
+import { __resetDirsFromEnvForTests, logger, removeWithRetries } from "@oh-my-pi/pi-utils";
+import type { AgentProgress } from "@oh-my-pi/pi-coding-agent/task/task-details";
 import { AsyncJobManager } from "../../src/async/job-manager";
 import { ModelRegistry } from "../../src/config/model-registry";
 import { Settings } from "../../src/config/settings";
@@ -33,7 +33,7 @@ import { SubagentWorkerPool, setSubagentWorkerPoolForTests } from "../../src/thr
 import { EventBus } from "../../src/utils/event-bus";
 import { createInMemoryAuthStorage } from "../helpers/agent-session-setup";
 
-const ENV_KEYS = ["HOME", "ZETA_CODING_AGENT_DIR", "ZETA_PROFILE", "PI_PROFILE"] as const;
+const ENV_KEYS = ["HOME", "PI_CODING_AGENT_DIR", "OMP_PROFILE", "PI_PROFILE"] as const;
 const MODEL = "fake/fake-model";
 const TEST_TIMEOUT_MS = 120_000;
 /**
@@ -43,10 +43,10 @@ const TEST_TIMEOUT_MS = 120_000;
  * plain word like "hang" identifies the run's turn.
  */
 const SCRIPT_ID = Bun.randomUUIDv7("hex");
-const HANG_TASK = `zetacode-test-scripted-hang-${SCRIPT_ID}`;
-const BG_JOB_TASK = `zetacode-test-scripted-bg-job-${SCRIPT_ID}`;
+const HANG_TASK = `omp-test-scripted-hang-${SCRIPT_ID}`;
+const BG_JOB_TASK = `omp-test-scripted-bg-job-${SCRIPT_ID}`;
 /** In the routed agent's system prompt only, so a request without it is never the run's own turn. */
-const AGENT_MARKER = `zetacode-test-agent-${SCRIPT_ID}`;
+const AGENT_MARKER = `omp-test-agent-${SCRIPT_ID}`;
 
 interface ChatMessage {
 	role: string;
@@ -231,14 +231,14 @@ beforeEach(async () => {
 	savedEnv = Object.fromEntries(ENV_KEYS.map(key => [key, process.env[key]]));
 	root = await fs.mkdtemp(path.join(os.tmpdir(), "omp-executor-routing-"));
 	const home = path.join(root, "home");
-	const agentDir = path.join(home, ".zeta", "agent");
+	const agentDir = path.join(home, ".omp", "agent");
 	cwd = path.join(root, "work");
 	await fs.mkdir(agentDir, { recursive: true });
 	await fs.mkdir(cwd, { recursive: true });
 	// Workers read these at start-up, so set them before the pool spawns any.
 	setEnv("HOME", home);
-	setEnv("ZETA_CODING_AGENT_DIR", agentDir);
-	setEnv("ZETA_PROFILE", undefined);
+	setEnv("PI_CODING_AGENT_DIR", agentDir);
+	setEnv("OMP_PROFILE", undefined);
 	setEnv("PI_PROFILE", undefined);
 	__resetDirsFromEnvForTests();
 	AgentRegistry.resetGlobalForTests();
@@ -421,7 +421,7 @@ describe("subagent runs routed into pooled workers", () => {
 		TEST_TIMEOUT_MS,
 	);
 
-	it.skip(
+	it(
 		"clears a finished worker-homed child's ircWakesPending on main, so its idle TTL can park it",
 		async () => {
 			const result = await runSubprocess(runOptions("Parkable", "ping"));
@@ -435,7 +435,7 @@ describe("subagent runs routed into pooled workers", () => {
 		TEST_TIMEOUT_MS,
 	);
 
-	it.skip(
+	it(
 		"reads a worker-homed child's pending wake on main: set while its run streams, clear once it ends",
 		async () => {
 			const controller = new AbortController();

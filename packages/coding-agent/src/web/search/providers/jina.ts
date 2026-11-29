@@ -10,7 +10,7 @@ import { SearchProviderError } from "../../../web/search/types";
 import { formatQuery, parseSearchQuery } from "../query";
 import { clampNumResults } from "../utils";
 import { classifyProviderHttpError, withHardTimeout } from "./utils";
-import { type Model, type ApiKey, type AuthStorage, type FetchImpl, withAuth } from "@linxiraos/pi-ai";
+import { type ApiKey, type AuthStorage, type FetchImpl, withAuth } from "@linxiraos/pi-ai";
 import { type SearchParams, SearchProvider } from "./base";
 
 const JINA_SEARCH_URL = "https://s.jina.ai";

@@ -1,20 +1,20 @@
 import { afterAll, beforeAll, describe, expect, it, vi } from "bun:test";
-import type { AgentMessage, SyntheticToolResultDetails } from "@linxiraos/pi-agent-core";
-import type { AssistantMessage, ToolResultMessage } from "@linxiraos/pi-ai";
-import * as AIError from "@linxiraos/pi-ai/error";
-import { kCursorExecResolved } from "@linxiraos/pi-ai/utils/block-symbols";
-import { getBundledModel } from "@linxiraos/pi-catalog/models";
-import type { Model, Usage } from "@linxiraos/pi-catalog/types";
-import { ModelRegistry } from "@linxiraos/zeta/config/model-registry";
-import { Settings } from "@linxiraos/zeta/config/settings";
-import { AuthStorage } from "@linxiraos/zeta/session/auth-storage";
+import type { AgentMessage, SyntheticToolResultDetails } from "@oh-my-pi/pi-agent-core";
+import type { AssistantMessage, ToolResultMessage } from "@oh-my-pi/pi-ai";
+import * as AIError from "@oh-my-pi/pi-ai/error";
+import { kCursorExecResolved } from "@oh-my-pi/pi-ai/utils/block-symbols";
+import { getBundledModel } from "@oh-my-pi/pi-catalog/models";
+import type { Model, Usage } from "@oh-my-pi/pi-catalog/types";
+import { ModelRegistry } from "@oh-my-pi/pi-coding-agent/config/model-registry";
+import { Settings } from "@oh-my-pi/pi-coding-agent/config/settings";
+import { AuthStorage } from "@oh-my-pi/pi-coding-agent/session/auth-storage";
 import {
 	type RecoveryCompactionResult,
 	kUsageLimitRequestProvider,
 	TurnRecovery,
 	type TurnRecoveryHost,
-} from "@linxiraos/zeta/session/turn-recovery";
-import { TempDir } from "@linxiraos/pi-utils";
+} from "@oh-my-pi/pi-coding-agent/session/turn-recovery";
+import { TempDir } from "@oh-my-pi/pi-utils";
 import { createProviderErrorMessage } from "../../ai/src/providers/error-message";
 import { streamFactoryDroidGemini } from "../../ai/src/providers/factory-droid/gemini";
 import { captureFetch, gemini as factoryGemini } from "../../ai/test/helpers/factory-droid";
@@ -831,7 +831,7 @@ describe("TurnRecovery replay-unsafe output classification", () => {
 	});
 
 	// Anthropic's request classifier can refuse AFTER the model streamed a tool
-	// call. Production shape (zeta.2026-08-07 log): `stopDetails.type === "refusal"`,
+	// call. Production shape (omp.2026-08-07 log): `stopDetails.type === "refusal"`,
 	// `errorId: 0` (no AIError flag, so `AIError.retriable` cannot rescue it), and
 	// the agent loop appends a synthetic `executed: false` result AFTER the refused
 	// assistant message, so state ends with `lastRole: "toolResult"`.
@@ -1538,7 +1538,7 @@ describe("TurnRecovery replay-unsafe output classification", () => {
 			expect(recovery.handleCommittedTextStreamStall(message)).toBe(true);
 		});
 
-		it("continues a Codex turn the native lane dropped over zeta's steer after committed text", () => {
+		it("continues a Codex turn the native lane dropped over omp's steer after committed text", () => {
 			// The steer rejection drops the response mid-stream like a transport
 			// failure; committed text vetoes the replay retry, so without a
 			// continuation the session stopped on a pinned "Request failed".
@@ -1619,5 +1619,20 @@ describe("TurnRecovery replay-unsafe output classification", () => {
 			]);
 			expect(new TurnRecovery(createHost(model, modelRegistry)).isRetryableReasonlessAbort(withOutput)).toBe(false);
 		});
+	});
+
+	it("does not inherit the main session's active fallback role for an explicitly unpinned owner (#15101)", () => {
+		const selector = `${model.provider}/${model.id}`;
+		const recovery = new TurnRecovery(
+			createHost(model, modelRegistry, {
+				fallbackChains: { default: ["openai/gpt-4o"], advisor: ["openai/gpt-4o-mini"] },
+				modelRoles: { advisor: selector },
+			}),
+			{ initialRetryFallback: { role: "default", originalSelector: selector, originalThinkingLevel: undefined } },
+		);
+		expect(recovery.retryFallbackChainKeys(selector, model, { pinnedRole: undefined, roleHint: "advisor" })).toEqual([
+			"advisor",
+		]);
+		expect(recovery.retryFallbackChainKeys(selector, model, { roleHint: "advisor" })).toEqual(["default", "advisor"]);
 	});
 });

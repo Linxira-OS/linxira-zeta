@@ -1,8 +1,8 @@
 import { describe, expect, it } from "bun:test";
 import { createContext, runInContext } from "node:vm";
-import { createCommitPrelude } from "@linxiraos/zeta/commit/selective/prelude-definition";
-import { Settings } from "@linxiraos/zeta/config/settings";
-import type { ToolSession } from "@linxiraos/zeta/sdk";
+import { createCommitPrelude } from "@oh-my-pi/pi-coding-agent/commit/selective/prelude-definition";
+import { Settings } from "@oh-my-pi/pi-coding-agent/config/settings";
+import type { ToolSession } from "@oh-my-pi/pi-coding-agent/sdk";
 
 /** The shipped JS facade, wired to a host that records every call it receives and answers `diff` with `diff`. */
 function facade(diff: unknown = "patch") {
@@ -16,10 +16,10 @@ function facade(diff: unknown = "patch") {
 	const calls: unknown[] = [];
 	const printed: unknown[] = [];
 	const context = createContext({
-		__zeta_log__: (_level: string, text: unknown) => {
+		__omp_log__: (_level: string, text: unknown) => {
 			printed.push(text);
 		},
-		__zeta_prelude__: async (_name: string, parameters: { action: string }) => {
+		__omp_prelude__: async (_name: string, parameters: { action: string }) => {
 			calls.push(parameters);
 			if (parameters.action === "diff") return diff;
 			return { text: "summary", details: { id: "d1", remaining: { id: "d2" } } };

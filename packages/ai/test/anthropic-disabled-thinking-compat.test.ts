@@ -1,8 +1,8 @@
 import { describe, expect, it } from "bun:test";
-import { streamAnthropic } from "@linxiraos/pi-ai/providers/anthropic";
-import type { AnthropicCompat, AssistantMessage, Context, Model } from "@linxiraos/pi-ai/types";
-import { buildModel } from "@linxiraos/pi-catalog/build";
-import { Effort } from "@linxiraos/pi-catalog/effort";
+import { streamAnthropic } from "@oh-my-pi/pi-ai/providers/anthropic";
+import type { AnthropicCompat, AssistantMessage, Context, Model } from "@oh-my-pi/pi-ai/types";
+import { buildModel } from "@oh-my-pi/pi-catalog/build";
+import { Effort } from "@oh-my-pi/pi-catalog/effort";
 
 /**
  * A direct Anthropic model carrying the disabled-thinking dialect a KDL route
@@ -262,6 +262,9 @@ describe("Anthropic thinking-binding beta follows block_binding", () => {
 
 	const VERTEX_RAW_PREDICT =
 		"https://us-east5-aiplatform.googleapis.com/v1/projects/test/locations/us-east5/publishers/anthropic/models/claude-fable-5-1:streamRawPredict";
+	// Catalog Vertex rows keep binding controls off (Vertex rejects
+	// `block_binding`, #20765); an explicit compat opt-in still binds, so the
+	// rawPredict body path that carries the beta stays reachable.
 	const vertexFable = buildModel({
 		id: "claude-fable-5-1",
 		name: "claude-fable-5-1",
@@ -273,6 +276,7 @@ describe("Anthropic thinking-binding beta follows block_binding", () => {
 		cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
 		contextWindow: 1_000_000,
 		maxTokens: 128_000,
+		compat: { supportsThinkingBindingControls: true },
 	});
 	it.each([
 		[

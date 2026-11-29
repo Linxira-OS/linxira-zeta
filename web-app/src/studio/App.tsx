@@ -24,7 +24,6 @@ import { Icon } from "./icons";
 import { I18nProvider, useI18n } from "./i18n";
 import { createShellModelLoader } from "./shellModelLoader";
 import { TerminalSessionsProvider } from "./terminalSessions";
-import { TipHost } from "./TipHost";
 import "./agents/agents.css";
 import { PreviewModeProvider } from "./preview/PreviewContext";
 import { getAppSettings, writeLastRoute } from "./settings/appSettings";

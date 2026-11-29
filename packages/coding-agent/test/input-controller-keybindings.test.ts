@@ -1,16 +1,16 @@
 import { afterEach, beforeEach, describe, expect, it, type Mock, vi } from "bun:test";
-import type { ImageContent } from "@linxiraos/pi-ai";
-import type { Keybinding } from "@linxiraos/zeta/config/keybindings/app-keybindings";
-import type { KeybindingsConfig } from "@linxiraos/zeta/config/keybindings/config-file";
-import type { KeyId } from "@linxiraos/zeta/config/keybindings/key-id";
-import { KeybindingsManager } from "@linxiraos/zeta/config/keybindings/keybindings";
-import { Settings } from "@linxiraos/zeta/config/settings";
-import { InputController } from "@linxiraos/zeta/modes/controllers/input-controller";
-import type { ComposerOwner, InteractiveModeContext } from "@linxiraos/zeta/modes/types";
-import { imageAttachmentSource } from "@linxiraos/zeta/utils/image-source";
-import type { KeyEvent, UiNode } from "@linxiraos/pi-tui";
-import { TempDir } from "@linxiraos/pi-utils";
-import type { InputEvent } from "@linxiraos/pi-tui/driver/index";
+import type { ImageContent } from "@oh-my-pi/pi-ai";
+import type { Keybinding } from "@oh-my-pi/pi-coding-agent/config/keybindings/app-keybindings";
+import type { KeybindingsConfig } from "@oh-my-pi/pi-coding-agent/config/keybindings/config-file";
+import type { KeyId } from "@oh-my-pi/pi-coding-agent/config/keybindings/key-id";
+import { KeybindingsManager } from "@oh-my-pi/pi-coding-agent/config/keybindings/keybindings";
+import { Settings } from "@oh-my-pi/pi-coding-agent/config/settings";
+import { InputController } from "@oh-my-pi/pi-coding-agent/modes/controllers/input-controller";
+import type { ComposerOwner, InteractiveModeContext } from "@oh-my-pi/pi-coding-agent/modes/types";
+import { imageAttachmentSource } from "@oh-my-pi/pi-coding-agent/utils/image-source";
+import type { KeyEvent, UiNode } from "@oh-my-pi/pi-tui";
+import { TempDir } from "@oh-my-pi/pi-utils";
+import type { InputEvent } from "@oh-my-pi/pi-tui/driver/index";
 import type { HtmlFormData } from "../src/tools/html-form/data";
 import { parseHtmlForm } from "../src/tools/html-form/parse";
 import { Composer } from "../src/ui/composer/composer";
@@ -130,7 +130,7 @@ function createContext() {
 		isBashMode: false,
 		isPythonMode: false,
 		isBtwMode: false,
-		hideToolActivity: false,
+		toolActivity: "detailed",
 		toolOutputExpanded: false,
 		settings: Settings.isolated(),
 		handleHotkeysCommand: vi.fn(),
@@ -1421,7 +1421,7 @@ describe("InputController global editor actions", () => {
 		expect(context.press("ctrl+g")).toBe("global");
 		expect(openExternalEditor).toHaveBeenCalledTimes(1);
 		expect(context.press("ctrl+shift+o")).toBe("global");
-		expect(context.ctx.hideToolActivity).toBe(true);
+		expect(context.ctx.toolActivity).toBe("concise");
 		expect(context.press("alt+l")).toBe("global");
 		expect(context.spies.resetDisplayAfterAppearanceRefresh).toHaveBeenCalledTimes(1);
 	});
@@ -1459,7 +1459,7 @@ describe("InputController global editor actions", () => {
 		expect(context.press("alt+l")).toBe("focused");
 		expect(context.press("ctrl+shift+o")).toBe("focused");
 		expect(context.spies.resetDisplayAfterAppearanceRefresh).not.toHaveBeenCalled();
-		expect(context.ctx.hideToolActivity).toBe(false);
+		expect(context.ctx.toolActivity).toBe("detailed");
 
 		// A remapped display reset reaches the app again.
 		context.setKeybinding("app.display.reset", ["ctrl+l"]);

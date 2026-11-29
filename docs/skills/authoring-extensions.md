@@ -78,7 +78,7 @@ export default function myExtension(pi: ExtensionAPI) {
 Zeta loads extension modules from these sources:
 
 1. Native `.zeta` locations discovered through the capability system:
-   - project/ancestor `.zeta/extensions/` directories within the discovery boundary
+   - `<cwd>/.zeta/extensions/` (the launch directory only; ancestor `.zeta/extensions/` directories are not scanned, so launch from that directory or pass a parent module explicitly with `--extension`)
    - `~/.zeta/agent/extensions/`
    - legacy extension paths listed in `.zeta/settings.json#extensions` or `~/.zeta/agent/settings.json#extensions`
 2. Discovered JavaScript/TypeScript hook factories (`hooks/pre/` and `hooks/post/`), bound through the extension runner.
@@ -108,7 +108,7 @@ To package an extension as an installable plugin, add an `zetacode` field to `pa
 ```json
 {
 	"name": "my-zeta-extension",
-	"omp": {
+	"zetacode": {
 		"extensions": ["./src/main.ts"]
 	}
 }
@@ -128,7 +128,7 @@ Multiple entry points are supported:
 
 ```json
 {
-	"omp": {
+	"zetacode": {
 		"extensions": ["./src/safety.ts", "./src/tools.ts"]
 	}
 }

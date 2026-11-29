@@ -6,7 +6,8 @@
  * decodes it. The terminal backend draws images where the terminal supports
  * a graphics protocol; transcript looks fall back to a `[Image: mime]` line.
  */
-import { computed, createRoot, effect, type JSXNode, type Reactive, read, signal } from "@linxiraos/pi-tui";
+import type { JSXNode } from "@linxiraos/pi-tui";
+import { computed, createRoot, effect, type Reactive, read, signal } from "@linxiraos/pi-tui/reactive";
 import { registerBlob } from "@linxiraos/pi-tui/native/blobs";
 import type { TspImageProps } from "@linxiraos/pi-wire";
 import { readImageHeaderDimensions } from "../../../utils/image-resize";

@@ -8,18 +8,18 @@
  * pin a banner.
  */
 import { afterEach, beforeAll, beforeEach, describe, expect, it, setSystemTime, vi } from "bun:test";
-import type { AssistantMessage } from "@linxiraos/pi-ai";
-import * as AIError from "@linxiraos/pi-ai/error";
-import { resetSettingsForTest, Settings, settings } from "@linxiraos/zeta/config/settings";
-import { EventController } from "@linxiraos/zeta/modes/controllers/event-controller";
-import type { AgentSessionEvent } from "@linxiraos/zeta/session/agent-session";
+import type { AssistantMessage } from "@oh-my-pi/pi-ai";
+import * as AIError from "@oh-my-pi/pi-ai/error";
+import { resetSettingsForTest, Settings, settings } from "@oh-my-pi/pi-coding-agent/config/settings";
+import { EventController } from "@oh-my-pi/pi-coding-agent/modes/controllers/event-controller";
+import type { AgentSessionEvent } from "@oh-my-pi/pi-coding-agent/session/agent-session";
 import { workingMessage, type WorkingSpec } from "../src/ui/dock/working";
 import { initTheme } from "../src/ui/theme/service";
 import { blockText } from "./helpers/transcript-text";
-import { PREVIEW_LIMITS, TRUNCATE_LENGTHS } from "@linxiraos/zeta/utils/render-utils";
+import { PREVIEW_LIMITS, TRUNCATE_LENGTHS } from "@oh-my-pi/pi-coding-agent/utils/render-utils";
 import { createInteractiveModeContext } from "./helpers/interactive-mode-context";
 
-import { cfgDisplaySmoothStreaming } from "@linxiraos/zeta/modes/settings";
+import { cfgDisplaySmoothStreaming } from "@oh-my-pi/pi-coding-agent/modes/settings";
 
 function makeAssistantMessage(overrides: Partial<AssistantMessage> = {}): AssistantMessage {
 	return {
@@ -142,12 +142,39 @@ describe("EventController error banner", () => {
 		expect(setErrorPinned).toHaveBeenCalledWith(true);
 	});
 
+	it("shows the same Beijing-time quota reset in the banner and retry row", async () => {
+		setSystemTime(new Date("2026-01-05T00:00:00Z"));
+		const errorMessage = "Usage limit reached. Your limit will reset at 2026-01-05 09:00:00";
+		const message = makeAssistantMessage({
+			provider: "zai",
+			stopReason: "error",
+			errorId: AIError.create(AIError.Flag.UsageLimit),
+			errorMessage,
+		});
+		const { controller, ctx, showPinnedError } = createFixture(message);
+		await controller.handleEvent({ type: "message_end", message });
+		const label = "Zai account usage limit reached; resets in 1h";
+		expect(showPinnedError).toHaveBeenCalledWith(label);
+		await controller.handleEvent({
+			type: "auto_retry_start",
+			attempt: 1,
+			maxAttempts: 3,
+			delayMs: 3_600_000,
+			errorMessage,
+			errorId: message.errorId,
+		});
+		expect(ctx.showWorking).toHaveBeenCalledWith(
+			"retry",
+			expect.objectContaining({ variant: expect.objectContaining({ reason: label }) }),
+		);
+	});
+
 	it("suppresses a recoverable empty-output error while session continuation starts", async () => {
 		const message = makeAssistantMessage({
 			content: [{ type: "thinking", thinking: "Reasoning finished without final output." }],
 			stopReason: "error",
 			errorId: AIError.create(AIError.Flag.Transient, AIError.Flag.EmptyResponse),
-			errorMessage: "Cloud Code Assist API returned a thought-only response without final output",
+			errorMessage: "Gemini API returned a thought-only response without final output",
 		});
 		const { controller, showPinnedError, setErrorPinned } = createFixture(message);
 
@@ -170,7 +197,7 @@ describe("EventController error banner", () => {
 			content: [{ type: "thinking", thinking: "Reasoning finished without final output." }],
 			stopReason: "error",
 			errorId: AIError.create(AIError.Flag.Transient, AIError.Flag.EmptyResponse),
-			errorMessage: "Cloud Code Assist API returned a thought-only response without final output",
+			errorMessage: "Gemini API returned a thought-only response without final output",
 		});
 		const { controller, showPinnedError, clearPinnedError, showError } = createFixture(message);
 

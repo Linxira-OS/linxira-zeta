@@ -4,26 +4,26 @@
  * cached model absent from the bundled catalog fuzzy-matched its nearest
  * bundled sibling and the session silently ran a different model.
  */
-import { afterEach, beforeEach, expect, it } from "bun:test";
+import { afterEach, beforeEach, expect, it, spyOn } from "bun:test";
 import * as fsp from "node:fs/promises";
 import * as os from "node:os";
 import * as path from "node:path";
-import type { Api } from "@linxiraos/pi-ai";
-import { buildModel } from "@linxiraos/pi-catalog/build";
-import { closeModelCache, writeModelCache } from "@linxiraos/pi-catalog/model-cache";
-import { getBundledModel } from "@linxiraos/pi-catalog/models";
-import { resolveModelCacheProviderId } from "@linxiraos/pi-catalog/provider-models";
-import type { ModelSpec } from "@linxiraos/pi-catalog/types";
-import { COPILOT_API_HEADERS } from "@linxiraos/pi-catalog/wire/github-copilot";
-import { parseArgs } from "@linxiraos/zeta/cli/args";
-import { Settings } from "@linxiraos/zeta/config/settings";
-import { clearZetaExtensionCliRoots } from "@linxiraos/zeta/discovery/zeta-extension-roots";
-import { runRootCommand } from "@linxiraos/zeta/main";
-import type { CreateAgentSessionOptions } from "@linxiraos/zeta/sdk";
-import { AuthStorage } from "@linxiraos/zeta/session/auth-storage";
-import { __resetDirsFromEnvForTests, getModelDbPath, setAgentDir } from "@linxiraos/pi-utils";
+import type { Api } from "@oh-my-pi/pi-ai";
+import { buildModel } from "@oh-my-pi/pi-catalog/build";
+import { closeModelCache, writeModelCache } from "@oh-my-pi/pi-catalog/model-cache";
+import { getBundledModel } from "@oh-my-pi/pi-catalog/models";
+import { resolveModelCacheProviderId } from "@oh-my-pi/pi-catalog/provider-models";
+import type { ModelSpec } from "@oh-my-pi/pi-catalog/types";
+import { COPILOT_API_HEADERS } from "@oh-my-pi/pi-catalog/wire/github-copilot";
+import { parseArgs } from "@oh-my-pi/pi-coding-agent/cli/args";
+import { Settings } from "@oh-my-pi/pi-coding-agent/config/settings";
+import { clearOmpExtensionCliRoots } from "@oh-my-pi/pi-coding-agent/discovery/omp-extension-roots";
+import { runRootCommand } from "@oh-my-pi/pi-coding-agent/main";
+import type { CreateAgentSessionOptions } from "@oh-my-pi/pi-coding-agent/sdk";
+import { AuthStorage } from "@oh-my-pi/pi-coding-agent/session/auth-storage";
+import { __resetDirsFromEnvForTests, getModelDbPath, setAgentDir } from "@oh-my-pi/pi-utils";
 
-const originalAgentDir = process.env.ZETA_CODING_AGENT_DIR;
+const originalAgentDir = process.env.PI_CODING_AGENT_DIR;
 let agentDirRoot: string | undefined;
 
 beforeEach(async () => {
@@ -35,12 +35,12 @@ beforeEach(async () => {
 
 afterEach(async () => {
 	// `runRootCommand` registers the CLI's extension roots (`--no-extensions` → explicit-only) process-wide.
-	clearZetaExtensionCliRoots();
+	clearOmpExtensionCliRoots();
 
 	if (originalAgentDir === undefined) {
-		delete process.env.ZETA_CODING_AGENT_DIR;
+		delete process.env.PI_CODING_AGENT_DIR;
 	} else {
-		process.env.ZETA_CODING_AGENT_DIR = originalAgentDir;
+		process.env.PI_CODING_AGENT_DIR = originalAgentDir;
 	}
 	__resetDirsFromEnvForTests();
 	if (agentDirRoot) {
@@ -76,6 +76,12 @@ it("--model resolves a cached-only Copilot model exactly instead of its bundled 
 
 	const authStorage = await AuthStorage.create(":memory:");
 	authStorage.keys.setRuntime("github-copilot", apiKey);
+	authStorage.keys.setRuntime("openrouter", "unavailable-key");
+	const peek = authStorage.keys.peek.bind(authStorage.keys);
+	const peekSpy = spyOn(authStorage.keys, "peek").mockImplementation(async (provider, options) => {
+		if (provider === "openrouter") throw new Error("Unrelated credential lookup failed");
+		return peek(provider, options);
+	});
 	const rawArgs = ["--model", `github-copilot/${servedId}`, "--print", "hello"];
 	const parsed = parseArgs(rawArgs);
 	parsed.noExtensions = true;
@@ -98,6 +104,7 @@ it("--model resolves a cached-only Copilot model exactly instead of its bundled 
 	} catch (error) {
 		if (!(error instanceof Error) || error.message !== "stop after session options") throw error;
 	} finally {
+		peekSpy.mockRestore();
 		authStorage.close();
 	}
 

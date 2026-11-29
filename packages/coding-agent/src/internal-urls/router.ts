@@ -16,10 +16,10 @@ import { ToolError } from "../tools/tool-errors";
 import type { ToolSession } from "../tools";
 import { TIER_RANK } from "../tools/approval";
 import { AgentProtocolHandler } from "./agent-protocol";
-import { ArtifactProtocolHandler } from "./artifact-protocol";
 import { AttachmentProtocolHandler } from "./attachment-protocol";
 import { CfgProtocolHandler } from "./cfg-protocol";
 import { ConflictProtocolHandler } from "./conflict-protocol";
+import { GitProtocolHandler } from "./git-protocol";
 import { HelpProtocolHandler } from "./help-protocol";
 import { HistoryProtocolHandler } from "./history-protocol";
 import { IssueProtocolHandler, PrProtocolHandler } from "./issue-pr-protocol";
@@ -27,12 +27,13 @@ import { LocalProtocolHandler } from "./local-protocol";
 import { McpProtocolHandler } from "./mcp-protocol";
 import { MemoryProtocolHandler } from "./memory-protocol";
 import { MrProtocolHandler } from "./mr-protocol";
-import { ZetaProtocolHandler } from "./zeta-protocol";
+import { OmpProtocolHandler } from "./omp-protocol";
 import { OutProtocolHandler } from "./out-protocol";
 import { extractUriScheme, parseInternalUrl } from "./parse";
 import { ProcProtocolHandler } from "./proc-protocol";
 import { RuleProtocolHandler } from "./rule-protocol";
 import { SecurityProtocolHandler } from "./security-protocol";
+import { SessionProtocolHandler } from "./session-protocol";
 import { SkillProtocolHandler } from "./skill-protocol";
 import { SshProtocolHandler } from "./ssh-protocol";
 import type {
@@ -41,6 +42,7 @@ import type {
 	InternalWriteResult,
 	LocateOptions,
 	ProtocolHandler,
+	RemoteEditHooks,
 	ResolveContext,
 	SchemeHost,
 	SchemeSpec,
@@ -48,8 +50,14 @@ import type {
 	WriteContext,
 } from "./types";
 import { VaultProtocolHandler } from "./vault-protocol";
-import { XdProtocolHandler } from "./xd-protocol";
 import { splitInternalUrlSel } from "../tools/details/read";
+
+/** A URL whose scheme lets `edit` update it in place through a local mirror (`spec.write.edits`). */
+export interface RemoteEditTarget {
+	url: InternalUrl;
+	scheme: string;
+	hooks: RemoteEditHooks;
+}
 
 /**
  * Routed read/search target.
@@ -104,7 +112,7 @@ export class InternalUrlRouter {
 		this.register(new OutProtocolHandler());
 		this.register(new AgentProtocolHandler());
 		this.register(new HistoryProtocolHandler());
-		this.register(new ArtifactProtocolHandler());
+		this.register(new SessionProtocolHandler());
 		this.register(new LocalProtocolHandler());
 		this.register(new ProcProtocolHandler());
 		this.register(new CfgProtocolHandler());
@@ -115,12 +123,10 @@ export class InternalUrlRouter {
 		this.register(new IssueProtocolHandler());
 		this.register(new PrProtocolHandler());
 		this.register(new MrProtocolHandler());
+		this.register(new GitProtocolHandler());
 		this.register(resourceFallback);
-		this.register(new ZetaProtocolHandler());
+		this.register(new OmpProtocolHandler());
 		this.register(new HelpProtocolHandler());
-		// Zeta keeps `xd://` alongside 19.2 tool commands: the device transport for
-		// mounted tools, and the only path a device-only session has.
-		this.register(new XdProtocolHandler());
 		this.register(new AttachmentProtocolHandler());
 		this.register(new ConflictProtocolHandler());
 		this.#builtinSchemes = new Set(this.#handlers.keys());
@@ -160,6 +166,16 @@ export class InternalUrlRouter {
 			}
 			if (!handler.locate) throw new Error(`${scheme}:// spec.write.via "file" requires a locate() hook`);
 			if (spec.immutable) throw new Error(`${scheme}:// spec.write.via "file" contradicts spec.immutable`);
+		}
+		if (spec.write?.edits !== undefined) {
+			if (via !== "handler" || spec.write.payload !== "text" || spec.backing !== "remote") {
+				throw new Error(
+					`${scheme}:// spec.write.edits requires backing "remote" with a handler-written text payload`,
+				);
+			}
+			if (!handler.edit) throw new Error(`${scheme}:// spec.write.edits requires edit() hooks`);
+		} else if (handler.edit) {
+			throw new Error(`${scheme}:// handler has edit() hooks but spec.write.edits is absent`);
 		}
 		if (spec.write?.scope === "sandbox" && (!spec.linkable || !handler.locateSync)) {
 			throw new Error(`${scheme}:// spec.write.scope "sandbox" requires spec.linkable and a locateSync() hook`);
@@ -391,6 +407,13 @@ export class InternalUrlRouter {
 	writeTarget(input: string): { url: InternalUrl; spec: SchemeSpec } | undefined {
 		const registered = this.#registered(input);
 		return registered && { url: parseInternalUrl(registered.url), spec: registered.handler.spec };
+	}
+
+	/** Parsed URL, scheme, and mirror-edit hooks of a registered `input` whose scheme declares `spec.write.edits`. */
+	remoteEdit(input: string): RemoteEditTarget | undefined {
+		const registered = this.#registered(input);
+		const hooks = registered?.handler.spec.write?.edits ? registered.handler.edit : undefined;
+		return hooks && registered && { url: parseInternalUrl(registered.url), scheme: registered.scheme, hooks };
 	}
 
 	/**

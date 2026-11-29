@@ -1,35 +1,40 @@
 import { Database } from "bun:sqlite";
 import { afterEach, beforeEach, describe, expect, it, spyOn, vi } from "bun:test";
 import * as path from "node:path";
-import { type } from "@linxiraos/zeta-schema";
-import { Agent, type AgentTool } from "@linxiraos/pi-agent-core";
-import * as ai from "@linxiraos/pi-ai";
-import type { Api, AssistantMessage, Model } from "@linxiraos/pi-ai";
-import { createMockModel } from "@linxiraos/pi-ai/providers/mock";
-import { buildModel } from "@linxiraos/pi-catalog/build";
-import { getBundledModel } from "@linxiraos/pi-catalog/models";
-import { ModelRegistry } from "@linxiraos/zeta/config/model-registry";
-import { Settings } from "@linxiraos/zeta/config/settings";
-import { hindsightBackend, rebindMemoryBackendForCwd } from "@linxiraos/zeta/hindsight/backend";
-import { MEMORY_BACKEND_TOOL_NAMES } from "@linxiraos/zeta/memory-backend/tool-names";
-import { computeMnemopiBankScope } from "@linxiraos/zeta/mnemopi/config";
-import { mnemopiBackend } from "@linxiraos/zeta/mnemopi/backend";
-import { getMnemopiSessionState } from "@linxiraos/zeta/mnemopi/state";
-import { AgentSession } from "@linxiraos/zeta/session/agent-session";
-import { AgentStorage } from "@linxiraos/zeta/session/agent-storage";
-import type { AuthStorage } from "@linxiraos/zeta/session/auth-storage";
-import { SessionManager } from "@linxiraos/zeta/session/session-manager";
-import { executeAcpBuiltinSlashCommand } from "@linxiraos/zeta/slash-commands/acp-builtins";
-import { BUILTIN_TOOLS, type ToolSession } from "@linxiraos/zeta/tools";
-import { tinyModelClient } from "@linxiraos/zeta/tiny/title-client";
-import { resetMemoryForTests } from "@linxiraos/pi-mnemopi";
-import { getProjectAgentDir, getProjectDir, setProjectDir, TempDir } from "@linxiraos/pi-utils";
+import { type } from "@oh-my-pi/omptype";
+import { Agent, type AgentTool } from "@oh-my-pi/pi-agent-core";
+import * as ai from "@oh-my-pi/pi-ai";
+import type { Api, AssistantMessage, Model } from "@oh-my-pi/pi-ai";
+import { createMockModel } from "@oh-my-pi/pi-ai/providers/mock";
+import { buildModel } from "@oh-my-pi/pi-catalog/build";
+import { getBundledModel } from "@oh-my-pi/pi-catalog/models";
+import { ModelRegistry } from "@oh-my-pi/pi-coding-agent/config/model-registry";
+import { Settings } from "@oh-my-pi/pi-coding-agent/config/settings";
+import {
+	hindsightBackend,
+	memoryBeforeCwdMove,
+	rebindMemoryBackendForCwd,
+} from "@oh-my-pi/pi-coding-agent/hindsight/backend";
+import { MEMORY_BACKEND_TOOL_NAMES } from "@oh-my-pi/pi-coding-agent/memory-backend/tool-names";
+import { computeMnemopiBankScope } from "@oh-my-pi/pi-coding-agent/mnemopi/config";
+import { mnemopiBackend } from "@oh-my-pi/pi-coding-agent/mnemopi/backend";
+import { getMnemopiSessionState } from "@oh-my-pi/pi-coding-agent/mnemopi/state";
+import { AgentSession } from "@oh-my-pi/pi-coding-agent/session/agent-session";
+import { AgentStorage } from "@oh-my-pi/pi-coding-agent/session/agent-storage";
+import type { AuthStorage } from "@oh-my-pi/pi-coding-agent/session/auth-storage";
+import { SessionManager } from "@oh-my-pi/pi-coding-agent/session/session-manager";
+import { executeAcpBuiltinSlashCommand } from "@oh-my-pi/pi-coding-agent/slash-commands/acp-builtins";
+import { BUILTIN_TOOLS, type ToolSession } from "@oh-my-pi/pi-coding-agent/tools";
+import { tinyModelClient } from "@oh-my-pi/pi-coding-agent/tiny/title-client";
+import { resetMemoryForTests } from "@oh-my-pi/pi-mnemopi";
+import { getProjectAgentDir, getProjectDir, setProjectDir, TempDir } from "@oh-my-pi/pi-utils";
+import { shortenPath } from "../src/utils/render-utils";
 import { createInMemoryAuthStorage } from "./helpers/agent-session-setup";
 
-import { cfgAutolearnEnabled } from "@linxiraos/zeta/autolearn/settings";
-import { cfgHindsightApiUrl, cfgHindsightMentalModelsEnabled } from "@linxiraos/zeta/hindsight/settings";
-import { cfgMemoryBackend } from "@linxiraos/zeta/memory-backend/settings";
-import { cfgMnemopiBank, cfgMnemopiRecallLimit, cfgMnemopiScoping } from "@linxiraos/zeta/mnemopi/settings";
+import { cfgAutolearnEnabled } from "@oh-my-pi/pi-coding-agent/autolearn/settings";
+import { cfgHindsightApiUrl, cfgHindsightMentalModelsEnabled } from "@oh-my-pi/pi-coding-agent/hindsight/settings";
+import { cfgMemoryBackend } from "@oh-my-pi/pi-coding-agent/memory-backend/settings";
+import { cfgMnemopiBank, cfgMnemopiRecallLimit, cfgMnemopiScoping } from "@oh-my-pi/pi-coding-agent/mnemopi/settings";
 
 function createTool(name: string): AgentTool {
 	return {
@@ -187,6 +192,7 @@ describe("AgentSession memory backend lifecycle", () => {
 			model: model.id,
 			usage: response.usage,
 			stopReason: "stop",
+			completion: { prompt: "Sam works at Globex.", reply: "Sam works at Globex." },
 		});
 		expect(manager.getLeafId()).toBe(usage[0]!.id);
 	});
@@ -205,7 +211,8 @@ describe("AgentSession memory backend lifecycle", () => {
 
 		expect(await complete("Sam works at Globex.")).toBe("Sam works at Globex.");
 
-		const usage = current.sessionManager.getBranch().filter(entry => entry.type === "model_usage");
+		// Both attempts hang off the leaf the request started on, so the second is a sibling, off the branch.
+		const usage = current.sessionManager.getEntries().filter(entry => entry.type === "model_usage");
 		expect(usage).toHaveLength(2);
 		expect(usage).toMatchObject([
 			{
@@ -259,12 +266,32 @@ describe("AgentSession memory backend lifecycle", () => {
 		]);
 	});
 
-	it("does not journal unbilled local-inference memory completions", async () => {
+	it("journals a local-inference memory completion once, with zero usage", async () => {
 		const model = getBundledModel("local", "qwen2.5-1.5b")!;
 		spyOn(tinyModelClient, "complete").mockResolvedValue("Sam works at Globex.");
 		const { current, complete } = await startMemoryCompletion([model]);
 
-		expect(await complete("Sam works at Globex.")).toBe("Sam works at Globex.");
+		expect(await complete("Where does Sam work?")).toBe("Sam works at Globex.");
+
+		const usage = current.sessionManager.getBranch().filter(entry => entry.type === "model_usage");
+		expect(usage).toHaveLength(1);
+		expect(usage[0]).toMatchObject({
+			purpose: "memory",
+			role: "memory",
+			provider: model.provider,
+			model: model.id,
+			usage: { input: 0, output: 0, totalTokens: 0, cost: { total: 0 } },
+			stopReason: "stop",
+			completion: { prompt: "Where does Sam work?", reply: "Sam works at Globex." },
+		});
+	});
+
+	it("journals nothing when the local memory worker produces no output", async () => {
+		const model = getBundledModel("local", "qwen2.5-1.5b")!;
+		spyOn(tinyModelClient, "complete").mockResolvedValue(null);
+		const { current, complete } = await startMemoryCompletion([model]);
+
+		expect(await complete("Where does Sam work?")).toBeNull();
 		expect(current.sessionManager.getBranch().filter(entry => entry.type === "model_usage")).toEqual([]);
 	});
 
@@ -337,17 +364,19 @@ describe("AgentSession memory backend lifecycle", () => {
 		await current.applyMemoryBackend();
 		expect(current.getActiveToolNames()).toEqual(expect.arrayContaining(["recall", "retain", "reflect", "learn"]));
 
+		const leavingSource = await memoryBeforeCwdMove(current);
 		cfgHindsightApiUrl.override(settings, "");
 		await settings.reloadForCwd(path.join(tempDir.path(), "destination"));
-		await rebindMemoryBackendForCwd(current);
+		await rebindMemoryBackendForCwd(current, leavingSource);
 
 		expect(current.getHindsightSessionState()).toBeUndefined();
 		expect(current.getAllToolNames()).toEqual(["read"]);
 		expect(current.getActiveToolNames()).toEqual(["read"]);
 
+		const leavingDestination = await memoryBeforeCwdMove(current);
 		cfgHindsightApiUrl.override(settings, apiUrl);
 		await settings.reloadForCwd(path.join(tempDir.path(), "source"));
-		await rebindMemoryBackendForCwd(current);
+		await rebindMemoryBackendForCwd(current, leavingDestination);
 		expect(current.getHindsightSessionState()).toBeDefined();
 		expect(current.getActiveToolNames()).toEqual(expect.arrayContaining(["recall", "retain", "reflect", "learn"]));
 	});
@@ -403,10 +432,11 @@ describe("AgentSession memory backend lifecycle", () => {
 		await current.applyMemoryBackend();
 
 		const destinationCwd = path.join(tempDir.path(), "destination");
+		const before = await memoryBeforeCwdMove(current);
 		current.sessionManager.setCwdWithoutRelocation(destinationCwd);
 		cfgMemoryBackend.override(settings, destination);
 		await settings.reloadForCwd(destinationCwd);
-		await rebindMemoryBackendForCwd(current);
+		await rebindMemoryBackendForCwd(current, before);
 
 		const state = getMnemopiSessionState(current);
 		if (destination === "mnemopi") {
@@ -598,6 +628,225 @@ describe("AgentSession memory backend lifecycle", () => {
 		},
 	);
 
+	// Startup is best-effort; a move that makes memory no worse must not fail over it either.
+	it("headless /move commits with memory off and a warning when Mnemopi had not started", async () => {
+		const sourceCwd = tempDir.path();
+		const destinationCwd = path.join(sourceCwd, "destination");
+		// An existing directory is not a SQLite database, so Mnemopi fails in both projects.
+		const config = Bun.YAML.stringify({
+			memory: { backend: "mnemopi" },
+			mnemopi: { scoping: "global", autoRetain: false, noEmbeddings: true, llmMode: "none", dbPath: sourceCwd },
+		});
+		await Promise.all(
+			[sourceCwd, destinationCwd].map(cwd => Bun.write(path.join(getProjectAgentDir(cwd), "config.yml"), config)),
+		);
+		settings = await Settings.loadIsolated({ cwd: sourceCwd, agentDir: path.join(sourceCwd, "agent") });
+		const current = createSession(async () => []);
+		await current.applyMemoryBackend();
+		expect(current.getMnemopiSessionState()).toBeUndefined();
+		const output: string[] = [];
+		const originalProjectDir = getProjectDir();
+		try {
+			await executeAcpBuiltinSlashCommand("/move " + destinationCwd, {
+				session: current,
+				sessionManager: current.sessionManager,
+				settings,
+				cwd: sourceCwd,
+				output: text => {
+					output.push(text);
+				},
+				refreshCommands: () => {},
+				reloadPlugins: async () => {},
+			});
+		} finally {
+			setProjectDir(originalProjectDir);
+		}
+		expect({ cwd: current.sessionManager.getCwd(), disposed: current.isDisposed }).toEqual({
+			cwd: destinationCwd,
+			disposed: false,
+		});
+		expect(output.join("\n")).not.toContain("Move failed");
+		expect(output).toContainEqual(expect.stringContaining("Mnemopi"));
+		expect(current.getMnemopiSessionState()).toBeUndefined();
+	});
+
+	// The warning is reported once the move settled, so a client that rejects that update cannot roll the move back.
+	it("headless /move keeps a committed move when the client rejects its memory warning", async () => {
+		const sourceCwd = tempDir.path();
+		const destinationCwd = path.join(sourceCwd, "destination");
+		// An existing directory is not a SQLite database, so Mnemopi fails in both projects.
+		const config = Bun.YAML.stringify({
+			memory: { backend: "mnemopi" },
+			mnemopi: { scoping: "global", autoRetain: false, noEmbeddings: true, llmMode: "none", dbPath: sourceCwd },
+		});
+		await Promise.all(
+			[sourceCwd, destinationCwd].map(cwd => Bun.write(path.join(getProjectAgentDir(cwd), "config.yml"), config)),
+		);
+		settings = await Settings.loadIsolated({ cwd: sourceCwd, agentDir: path.join(sourceCwd, "agent") });
+		const current = createSession(async () => []);
+		await current.applyMemoryBackend();
+		const output: string[] = [];
+		let rejectedUpdate: string | undefined;
+		const originalProjectDir = getProjectDir();
+		let outcome: string;
+		try {
+			outcome = await executeAcpBuiltinSlashCommand("/move " + destinationCwd, {
+				session: current,
+				sessionManager: current.sessionManager,
+				settings,
+				cwd: sourceCwd,
+				output: async text => {
+					if (rejectedUpdate === undefined) {
+						rejectedUpdate = text;
+						throw new Error("session update rejected");
+					}
+					output.push(text);
+				},
+				refreshCommands: () => {},
+				reloadPlugins: async () => {},
+			}).then(
+				() => "resolved",
+				(error: unknown) => `threw: ${error instanceof Error ? error.message : String(error)}`,
+			);
+		} finally {
+			setProjectDir(originalProjectDir);
+		}
+		expect(rejectedUpdate).toContain("Mnemopi");
+		expect({ cwd: current.sessionManager.getCwd(), disposed: current.isDisposed }).toEqual({
+			cwd: destinationCwd,
+			disposed: false,
+		});
+		expect(output.join("\n")).not.toContain("Move failed");
+		// The rejected update fails the command; the move it reports on stands.
+		expect(outcome).toBe("threw: session update rejected");
+	});
+
+	// A return to the source never refuses over memory: it takes the session back to its directory with memory off,
+	// even when the source's Mnemopi cannot start again.
+	it("headless /move keeps the session in its directory with one warning when the rollback cannot restart Mnemopi", async () => {
+		const sourceCwd = tempDir.path();
+		const destinationCwd = path.join(sourceCwd, "destination");
+		const sourceDbPath = path.join(sourceCwd, "source.db");
+		const mnemopi = { scoping: "global", autoRetain: false, noEmbeddings: true, llmMode: "none" };
+		await Bun.write(
+			path.join(getProjectAgentDir(sourceCwd), "config.yml"),
+			Bun.YAML.stringify({ memory: { backend: "mnemopi" }, mnemopi: { ...mnemopi, dbPath: sourceDbPath } }),
+		);
+		// An existing directory is not a SQLite database, so Mnemopi fails in the destination.
+		await Bun.write(
+			path.join(getProjectAgentDir(destinationCwd), "config.yml"),
+			Bun.YAML.stringify({ memory: { backend: "mnemopi" }, mnemopi: { ...mnemopi, dbPath: sourceCwd } }),
+		);
+		settings = await Settings.loadIsolated({ cwd: sourceCwd, agentDir: path.join(sourceCwd, "agent") });
+		const current = createSession(async () => []);
+		await current.applyMemoryBackend();
+		expect(current.getMnemopiSessionState()?.memory.dbPath).toBe(sourceDbPath);
+		// From here no Mnemopi start installs a state: neither the destination's nor the source's in the rollback.
+		spyOn(mnemopiBackend, "start").mockImplementation(async () => {});
+		const output: string[] = [];
+		const originalProjectDir = getProjectDir();
+		try {
+			await executeAcpBuiltinSlashCommand("/move " + destinationCwd, {
+				session: current,
+				sessionManager: current.sessionManager,
+				settings,
+				cwd: sourceCwd,
+				output: text => {
+					output.push(text);
+				},
+				refreshCommands: () => {},
+				reloadPlugins: async () => {},
+			});
+		} finally {
+			setProjectDir(originalProjectDir);
+		}
+		expect({ cwd: current.sessionManager.getCwd(), disposed: current.isDisposed }).toEqual({
+			cwd: sourceCwd,
+			disposed: false,
+		});
+		expect(output).toContainEqual(expect.stringMatching(/Move failed:.*Mnemopi backend failed to initialise/));
+		// Besides the refusal, one warning: it names Mnemopi and the directory the session is back in.
+		const warnings = output.filter(line => !line.startsWith("Move failed"));
+		expect(warnings).toEqual([expect.stringContaining("Mnemopi")]);
+		expect(warnings[0]).toContain(shortenPath(sourceCwd));
+		expect(warnings[0]).not.toContain(shortenPath(destinationCwd));
+		expect(current.getMnemopiSessionState()).toBeUndefined();
+	});
+
+	// The destination's Mnemopi runs when the rollback returns to the source; that return must not be refused over it.
+	it("headless /move returns to the source when the destination started Mnemopi and the move then failed", async () => {
+		const sourceCwd = tempDir.path();
+		const destinationCwd = path.join(sourceCwd, "destination");
+		const mnemopi = { scoping: "global", autoRetain: false, noEmbeddings: true, llmMode: "none" };
+		// An existing directory is not a SQLite database, so Mnemopi fails in the source.
+		await Bun.write(
+			path.join(getProjectAgentDir(sourceCwd), "config.yml"),
+			Bun.YAML.stringify({ memory: { backend: "mnemopi" }, mnemopi: { ...mnemopi, dbPath: sourceCwd } }),
+		);
+		await Bun.write(
+			path.join(getProjectAgentDir(destinationCwd), "config.yml"),
+			Bun.YAML.stringify({
+				memory: { backend: "mnemopi" },
+				mnemopi: { ...mnemopi, dbPath: path.join(sourceCwd, "destination.db") },
+			}),
+		);
+		settings = await Settings.loadIsolated({ cwd: sourceCwd, agentDir: path.join(sourceCwd, "agent") });
+		const current = createSession(async () => []);
+		await current.applyMemoryBackend();
+		expect(current.getMnemopiSessionState()).toBeUndefined();
+		spyOn(current, "refreshProjectScope").mockRejectedValueOnce(new Error("destination project scope failed"));
+		const output: string[] = [];
+		const originalProjectDir = getProjectDir();
+		try {
+			await executeAcpBuiltinSlashCommand("/move " + destinationCwd, {
+				session: current,
+				sessionManager: current.sessionManager,
+				settings,
+				cwd: sourceCwd,
+				output: text => {
+					output.push(text);
+				},
+				refreshCommands: () => {},
+				reloadPlugins: async () => {},
+			});
+		} finally {
+			setProjectDir(originalProjectDir);
+		}
+		expect({ cwd: current.sessionManager.getCwd(), disposed: current.isDisposed }).toEqual({
+			cwd: sourceCwd,
+			disposed: false,
+		});
+		// The one failure reported is the destination's; the rollback itself succeeded.
+		expect(output.filter(line => line.startsWith("Move failed"))).toEqual([
+			expect.stringContaining("destination project scope failed"),
+		]);
+		const warnings = output.filter(line => !line.startsWith("Move failed"));
+		expect(warnings).toEqual([expect.stringContaining("Mnemopi")]);
+		expect(warnings[0]).not.toContain(shortenPath(destinationCwd));
+		expect(current.getMnemopiSessionState()).toBeUndefined();
+	});
+
+	// What a cwd move counts as memory that ran, read before the destination's settings load: Hindsight by its live
+	// state, `local` and `sharpshooter` always (they keep no state to check), `off` never. Mnemopi, by its live state,
+	// is covered by the /move and /resume tests.
+	it.each([
+		["memory.backend off", false, "off", undefined],
+		["local", true, "local", undefined],
+		["sharpshooter", true, "sharpshooter", undefined],
+		["Hindsight with no server URL, which starts no state", false, "hindsight", ""],
+		["Hindsight with a server URL, which starts a state", true, "hindsight", "http://127.0.0.1:1"],
+	] as const)("a cwd move counts %s as memory that ran: %p", async (_label, ran, backend, apiUrl) => {
+		cfgMemoryBackend.override(settings, backend);
+		if (apiUrl !== undefined) {
+			cfgHindsightApiUrl.override(settings, apiUrl);
+			cfgHindsightMentalModelsEnabled.override(settings, false);
+		}
+		const current = createSession(async () => []);
+		await current.applyMemoryBackend();
+		if (backend === "hindsight") expect(current.getHindsightSessionState() !== undefined).toBe(ran);
+		expect(await memoryBeforeCwdMove(current)).toEqual({ memoryRan: ran });
+	});
+
 	// The re-scope's settings listener starts the backend switch; the rebind must
 	// judge the destination only once that switch settled, however many
 	// microtasks separate the reload from the rebind.
@@ -737,8 +986,9 @@ describe("AgentSession memory backend lifecycle", () => {
 		expect(current.getHindsightSessionState()).toBeDefined();
 		expect(current.getActiveToolNames()).toEqual(expect.arrayContaining(["read", "recall", "retain"]));
 
+		const before = await memoryBeforeCwdMove(current);
 		cfgMemoryBackend.override(settings, "off");
-		await rebindMemoryBackendForCwd(current);
+		await rebindMemoryBackendForCwd(current, before);
 
 		expect(current.getHindsightSessionState()).toBeUndefined();
 		expect(current.getActiveToolNames()).toEqual(["read"]);
@@ -756,10 +1006,11 @@ describe("AgentSession memory backend lifecycle", () => {
 
 		await current.applyMemoryBackend();
 		expect(current.getHindsightSessionState()).toBeDefined();
+		const before = await memoryBeforeCwdMove(current);
 		cfgMemoryBackend.override(settings, "off");
 		failToolBuild = true;
 		if (coalesced) await settings.reloadForCwd(path.join(tempDir.path(), "destination"));
 
-		await expect(rebindMemoryBackendForCwd(current)).rejects.toThrow("destination memory tools unavailable");
+		await expect(rebindMemoryBackendForCwd(current, before)).rejects.toThrow("destination memory tools unavailable");
 	});
 });

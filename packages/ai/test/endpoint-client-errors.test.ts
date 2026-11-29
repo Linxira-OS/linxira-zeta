@@ -1,9 +1,9 @@
 import { describe, expect, it } from "bun:test";
-import { embed } from "@linxiraos/pi-ai/embeddings";
-import { transcribeAudio } from "@linxiraos/pi-ai/transcription";
-import { pollVideo } from "@linxiraos/pi-ai/video";
-import { buildModel } from "@linxiraos/pi-catalog/build";
-import type { Api, FetchImpl, Model, ModelSpec } from "@linxiraos/pi-catalog/types";
+import { embed } from "@oh-my-pi/pi-ai/embeddings";
+import { transcribeAudio } from "@oh-my-pi/pi-ai/transcription";
+import { pollVideo } from "@oh-my-pi/pi-ai/video";
+import { buildModel } from "@oh-my-pi/pi-catalog/build";
+import type { Api, FetchImpl, Model, ModelSpec } from "@oh-my-pi/pi-catalog/types";
 
 function model(api: Api, id: string, kind: "embedding" | "stt" | "video"): Model<Api> {
 	return buildModel({

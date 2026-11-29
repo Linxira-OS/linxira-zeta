@@ -2483,7 +2483,7 @@ export function AppShell({ state, client, healthReady, onRoute, selectedHistoryI
         <AppNavRail
           activeRoute={state.route}
           profile={profile}
-          update={effectiveUpdate === null ? null : { ...(effectiveUpdate.version === undefined ? {} : { version: effectiveUpdate.version }) }}
+          update={effectiveUpdate === null ? null : (effectiveUpdate.version === undefined ? {} : { version: effectiveUpdate.version })}
           demo={previewMode.preview}
           collapsed={railCollapsed}
           onToggleCollapsed={() => setRailCollapsedWithFlight(!railCollapsed)}

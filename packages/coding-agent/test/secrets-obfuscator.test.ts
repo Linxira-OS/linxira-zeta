@@ -7,22 +7,22 @@ import * as crypto from "node:crypto";
 import * as fs from "node:fs/promises";
 import * as os from "node:os";
 import * as path from "node:path";
-import { type } from "@linxiraos/zeta-schema";
-import type { AgentMessage } from "@linxiraos/pi-agent-core";
-import { buildOpenAiNativeHistory } from "@linxiraos/pi-agent-core/compaction";
-import type { AssistantMessage, Context, Message, TextContent } from "@linxiraos/pi-ai";
-import { convertMessages } from "@linxiraos/pi-ai/providers/google-shared";
-import { buildParams } from "@linxiraos/pi-ai/providers/openai-responses";
+import { type } from "@oh-my-pi/omptype";
+import type { AgentMessage } from "@oh-my-pi/pi-agent-core";
+import { buildOpenAiNativeHistory } from "@oh-my-pi/pi-agent-core/compaction";
+import type { AssistantMessage, Context, Message, TextContent } from "@oh-my-pi/pi-ai";
+import { convertMessages } from "@oh-my-pi/pi-ai/providers/google-shared";
+import { buildParams } from "@oh-my-pi/pi-ai/providers/openai-responses";
 import type {
 	ResponseFileSearchToolCall,
 	ResponseFunctionWebSearch,
 	ResponseInputItem,
 	ResponseToolSearchOutputItemParam,
-} from "@linxiraos/pi-ai/providers/openai-responses-wire";
-import { buildResponsesInput } from "@linxiraos/pi-ai/providers/openai-shared";
-import { isJsonSchemaValueValid } from "@linxiraos/pi-ai/utils/schema/json-schema-validator";
-import { getBundledModel } from "@linxiraos/pi-catalog/models";
-import type { AsyncJob } from "@linxiraos/zeta/async";
+} from "@oh-my-pi/pi-ai/providers/openai-responses-wire";
+import { buildResponsesInput } from "@oh-my-pi/pi-ai/providers/openai-shared";
+import { isJsonSchemaValueValid } from "@oh-my-pi/pi-ai/utils/schema/json-schema-validator";
+import { getBundledModel } from "@oh-my-pi/pi-catalog/models";
+import type { AsyncJob } from "@oh-my-pi/pi-coding-agent/async";
 import {
 	builtinCredentialSecretEntries,
 	collectEnvSecrets,
@@ -30,7 +30,7 @@ import {
 	getSecretPlaceholderKey,
 	getSecretPlaceholderKeySync,
 	loadSecrets,
-} from "@linxiraos/zeta/secrets";
+} from "@oh-my-pi/pi-coding-agent/secrets";
 import {
 	collectNativeReplayRegexSecretValues,
 	deobfuscateAssistantContent,
@@ -40,19 +40,19 @@ import {
 	obfuscateNativeReplay,
 	obfuscateProviderContext,
 	obfuscateToolArguments,
-} from "@linxiraos/zeta/secrets/message-transform";
-import { type SecretEntry, SecretObfuscator } from "@linxiraos/zeta/secrets/obfuscator";
+} from "@oh-my-pi/pi-coding-agent/secrets/message-transform";
+import { type SecretEntry, SecretObfuscator } from "@oh-my-pi/pi-coding-agent/secrets/obfuscator";
 import {
 	sanitizeSecretFriendlyName,
 	secretEntriesNeedPlaceholderKey,
 	secretEntryNeedsPlaceholderKey,
 	stripPendingSecretPlaceholderSuffix,
-} from "@linxiraos/zeta/secrets/placeholder";
-import { compileSecretRegex } from "@linxiraos/zeta/secrets/regex";
-import { regexRematchesInContext } from "@linxiraos/zeta/secrets/replacement";
-import { buildAsyncResultBatchMessage } from "@linxiraos/zeta/session/async-job-delivery";
-import { convertToLlm } from "@linxiraos/zeta/session/messages";
-import { getActiveProfile, getAgentDir, setProfile } from "@linxiraos/pi-utils/dirs";
+} from "@oh-my-pi/pi-coding-agent/secrets/placeholder";
+import { compileSecretRegex } from "@oh-my-pi/pi-coding-agent/secrets/regex";
+import { regexRematchesInContext } from "@oh-my-pi/pi-coding-agent/secrets/replacement";
+import { buildAsyncResultBatchMessage } from "@oh-my-pi/pi-coding-agent/session/async-job-delivery";
+import { convertToLlm } from "@oh-my-pi/pi-coding-agent/session/messages";
+import { getActiveProfile, getAgentDir, setProfile } from "@oh-my-pi/pi-utils/dirs";
 
 describe("compileSecretRegex", () => {
 	it("adds global flag when not provided", () => {
@@ -73,6 +73,17 @@ describe("compileSecretRegex", () => {
 	it("rejects invalid regex flags", () => {
 		expect(() => compileSecretRegex("x", "zz")).toThrow();
 	});
+});
+
+it("redacts from a slash-delimited Unicode set without changing excluded characters", () => {
+	const obfuscator = new SecretObfuscator([{ type: "regex", content: String.raw`/[[\p{L}]--[a-z]]+/v` }]);
+	const secret = "帳戶密碼測試資料";
+	const input = `public ${secret} reserved`;
+	const output = obfuscator.obfuscate(input);
+	expect(output).toStartWith("public ");
+	expect(output).toEndWith(" reserved");
+	expect(output).not.toContain(secret);
+	expect(obfuscator.deobfuscate(output)).toBe(input);
 });
 
 describe("Unicode empty regex matches", () => {
@@ -353,7 +364,7 @@ describe("lazy placeholder key", () => {
 	});
 
 	it("getSecretPlaceholderKeySync creates the key file on demand and shares it with the async readers", async () => {
-		const dir = await fs.mkdtemp(path.join(os.tmpdir(), "zeta-lazy-placeholder-key-"));
+		const dir = await fs.mkdtemp(path.join(os.tmpdir(), "omp-lazy-placeholder-key-"));
 		try {
 			expect(await getExistingSecretPlaceholderKey(dir)).toBeUndefined();
 			const key = getSecretPlaceholderKeySync(dir);
@@ -588,7 +599,7 @@ describe("getSecretPlaceholderKey", () => {
 	async function withTempAgentHome(run: () => Promise<void>): Promise<void> {
 		const originalProfile = getActiveProfile();
 		const originalHome = process.env.HOME;
-		const tempHomeDir = await fs.mkdtemp(path.join(os.tmpdir(), "zeta-secret-key-"));
+		const tempHomeDir = await fs.mkdtemp(path.join(os.tmpdir(), "omp-secret-key-"));
 		process.env.HOME = tempHomeDir;
 		const homedirSpy = spyOn(os, "homedir").mockReturnValue(tempHomeDir);
 		try {
@@ -3160,14 +3171,14 @@ describe("SecretObfuscator friendlyName placeholders", () => {
 	});
 
 	it("omits invalid friendlyName metadata without dropping the secret", async () => {
-		const root = await fs.mkdtemp(path.join(os.tmpdir(), "zeta-secret-friendly-"));
+		const root = await fs.mkdtemp(path.join(os.tmpdir(), "omp-secret-friendly-"));
 		try {
 			const project = path.join(root, "project");
 			const agentDir = path.join(root, "agent");
-			await fs.mkdir(path.join(project, ".zeta"), { recursive: true });
+			await fs.mkdir(path.join(project, ".omp"), { recursive: true });
 			await fs.mkdir(agentDir, { recursive: true });
 			await fs.writeFile(
-				path.join(project, ".zeta", "secrets.yml"),
+				path.join(project, ".omp", "secrets.yml"),
 				"- type: plain\n  content: invalid-friendly-secret\n  friendlyName: '***'\n",
 			);
 
@@ -3186,14 +3197,14 @@ describe("SecretObfuscator friendlyName placeholders", () => {
 	});
 
 	it("omits non-string friendlyName metadata without dropping the secret", async () => {
-		const root = await fs.mkdtemp(path.join(os.tmpdir(), "zeta-secret-friendly-"));
+		const root = await fs.mkdtemp(path.join(os.tmpdir(), "omp-secret-friendly-"));
 		try {
 			const project = path.join(root, "project");
 			const agentDir = path.join(root, "agent");
-			await fs.mkdir(path.join(project, ".zeta"), { recursive: true });
+			await fs.mkdir(path.join(project, ".omp"), { recursive: true });
 			await fs.mkdir(agentDir, { recursive: true });
 			await fs.writeFile(
-				path.join(project, ".zeta", "secrets.yml"),
+				path.join(project, ".omp", "secrets.yml"),
 				"- type: plain\n  content: non-string-friendly-secret\n  friendlyName: 123\n",
 			);
 
@@ -3212,14 +3223,14 @@ describe("SecretObfuscator friendlyName placeholders", () => {
 	});
 
 	it("rejects a secrets.yml replace regex entry that can never redact a 1-2 char match distinctly from itself", async () => {
-		const root = await fs.mkdtemp(path.join(os.tmpdir(), "zeta-secret-friendly-"));
+		const root = await fs.mkdtemp(path.join(os.tmpdir(), "omp-secret-friendly-"));
 		try {
 			const project = path.join(root, "project");
 			const agentDir = path.join(root, "agent");
-			await fs.mkdir(path.join(project, ".zeta"), { recursive: true });
+			await fs.mkdir(path.join(project, ".omp"), { recursive: true });
 			await fs.mkdir(agentDir, { recursive: true });
 			await fs.writeFile(
-				path.join(project, ".zeta", "secrets.yml"),
+				path.join(project, ".omp", "secrets.yml"),
 				'- type: regex\n  mode: replace\n  content: "."\n',
 			);
 
@@ -3241,14 +3252,14 @@ describe("SecretObfuscator friendlyName placeholders", () => {
 		// case-sensitive/punctuated pattern like `tok_[a-z0-9]+` can never match
 		// an already-uppercased, separator-stripped rendering of itself. The fix
 		// still validates the friendlyName but returns it unsanitized.
-		const root = await fs.mkdtemp(path.join(os.tmpdir(), "zeta-secret-friendly-"));
+		const root = await fs.mkdtemp(path.join(os.tmpdir(), "omp-secret-friendly-"));
 		try {
 			const project = path.join(root, "project");
 			const agentDir = path.join(root, "agent");
-			await fs.mkdir(path.join(project, ".zeta"), { recursive: true });
+			await fs.mkdir(path.join(project, ".omp"), { recursive: true });
 			await fs.mkdir(agentDir, { recursive: true });
 			await fs.writeFile(
-				path.join(project, ".zeta", "secrets.yml"),
+				path.join(project, ".omp", "secrets.yml"),
 				'- type: regex\n  content: "tok_[a-z0-9]+"\n  friendlyName: "tok_abc123"\n',
 			);
 
@@ -3850,6 +3861,61 @@ describe("assistant replay thought signatures", () => {
 		// Fixed point: the second obfuscation pass (convertToLlm then
 		// transformProviderContext) rewrites nothing and clears nothing further.
 		expect(obfuscateMessages(obfuscator, [obfuscated])).toEqual([obfuscated]);
+	});
+
+	// A chat-completions turn keeps its received `reasoning_details` on the first
+	// thinking block. The entries hold every thinking block's raw text and each
+	// call's encrypted signature, so they cannot replay once any of it changed.
+	it("drops the turn's reasoning_details envelope when obfuscation rewrites any thinking or arguments", () => {
+		const secret = "REPLAY_DETAILS_SECRET_1234";
+		const obfuscator = new SecretObfuscator([{ type: "plain", content: secret }]);
+		const encrypted = { type: "reasoning.encrypted", id: "call_1", data: "blob-1", index: 1 };
+		const envelope = JSON.stringify({
+			reasoningDetails: [{ type: "reasoning.text", text: `Plan.Use ${secret} now.`, index: 0 }, encrypted],
+			field: "reasoning",
+		});
+		const assistant = (content: AssistantMessage["content"]): Message => ({
+			role: "assistant",
+			content,
+			api: "openai-completions",
+			provider: "openrouter",
+			model: "google/gemini-3-pro-preview",
+			usage: {
+				input: 1,
+				output: 1,
+				cacheRead: 0,
+				cacheWrite: 0,
+				totalTokens: 2,
+				cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0 },
+			},
+			stopReason: "toolUse",
+			timestamp: 1,
+		});
+		const laterThinking = assistant([
+			{ type: "thinking", thinking: "Plan.", thinkingSignature: envelope },
+			{ type: "text", text: "Working." },
+			{ type: "thinking", thinking: `Use ${secret} now.`, thinkingSignature: "reasoning" },
+			{ type: "toolCall", id: "call_1", name: "get_weather", arguments: { city: "Paris" } },
+		]);
+		const rewrittenArguments = assistant([
+			{ type: "thinking", thinking: "Write the file.", thinkingSignature: envelope.replaceAll(secret, "x") },
+			{
+				type: "toolCall",
+				id: "call_1",
+				name: "write",
+				arguments: { content: `TOKEN=${secret}` },
+				thoughtSignature: JSON.stringify({ perCall: encrypted }),
+			},
+		]);
+
+		for (const message of [laterThinking, rewrittenArguments]) {
+			const [obfuscated] = obfuscateMessages(obfuscator, [message]);
+			const blocks = obfuscated.role === "assistant" ? obfuscated.content : [];
+			expect(JSON.stringify(blocks)).not.toContain(secret);
+			expect(JSON.stringify(blocks)).not.toContain("blob-1");
+			// The first block keeps its field marker, so the reasoning text still replays.
+			expect(blocks[0]).toMatchObject({ type: "thinking", thinkingSignature: "reasoning" });
+		}
 	});
 });
 

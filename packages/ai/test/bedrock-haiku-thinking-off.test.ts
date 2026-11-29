@@ -1,9 +1,9 @@
 import { describe, expect, it } from "bun:test";
-import { streamBedrock } from "@linxiraos/pi-ai/providers/amazon-bedrock";
-import { streamSimple } from "@linxiraos/pi-ai/stream";
-import type { Context, SimpleStreamOptions } from "@linxiraos/pi-ai/types";
-import { Effort } from "@linxiraos/pi-catalog/effort";
-import { type } from "@linxiraos/zeta-schema";
+import { streamBedrock } from "@oh-my-pi/pi-ai/providers/amazon-bedrock";
+import { streamSimple } from "@oh-my-pi/pi-ai/stream";
+import type { Context, SimpleStreamOptions } from "@oh-my-pi/pi-ai/types";
+import { Effort } from "@oh-my-pi/pi-catalog/effort";
+import { type } from "@oh-my-pi/omptype";
 import {
 	BEDROCK_TEST_CONTEXT,
 	type BedrockCapture,

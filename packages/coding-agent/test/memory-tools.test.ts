@@ -12,13 +12,13 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "bun:test";
 import { mkdirSync } from "node:fs";
 import * as fs from "node:fs/promises";
 import path from "node:path";
-import { getManagedSkillsDir } from "@linxiraos/zeta/autolearn/managed-skills";
-import { resetSettingsForTest, Settings } from "@linxiraos/zeta/config/settings";
-import { HindsightApi } from "@linxiraos/zeta/hindsight/client";
-import type { HindsightConfig } from "@linxiraos/zeta/hindsight/config";
-import { HindsightSessionState } from "@linxiraos/zeta/hindsight/state";
-import { mnemopiBackend } from "@linxiraos/zeta/mnemopi/backend";
-import { loadMnemopiConfig, type MnemopiBackendConfig } from "@linxiraos/zeta/mnemopi/config";
+import { getManagedSkillsDir } from "@oh-my-pi/pi-coding-agent/autolearn/managed-skills";
+import { resetSettingsForTest, Settings } from "@oh-my-pi/pi-coding-agent/config/settings";
+import { HindsightApi } from "@oh-my-pi/pi-coding-agent/hindsight/client";
+import type { HindsightConfig } from "@oh-my-pi/pi-coding-agent/hindsight/config";
+import { HindsightSessionState } from "@oh-my-pi/pi-coding-agent/hindsight/state";
+import { mnemopiBackend } from "@oh-my-pi/pi-coding-agent/mnemopi/backend";
+import { loadMnemopiConfig, type MnemopiBackendConfig } from "@oh-my-pi/pi-coding-agent/mnemopi/config";
 import {
 	getMnemopiScopedDbPaths,
 	getMnemopiSessionState,
@@ -26,17 +26,17 @@ import {
 	loadMnemopiCore,
 	MnemopiSessionState,
 	setMnemopiSessionState,
-} from "@linxiraos/zeta/mnemopi/state";
-import type { AgentSessionEventListener } from "@linxiraos/zeta/session/agent-session";
-import type { Tool, ToolSession } from "@linxiraos/zeta/tools/index";
-import { LearnTool } from "@linxiraos/zeta/tools/learn";
-import { MemoryEditTool } from "@linxiraos/zeta/tools/memory-edit";
-import { MemoryRecallTool } from "@linxiraos/zeta/tools/memory-recall";
-import { MemoryReflectTool } from "@linxiraos/zeta/tools/memory-reflect";
-import { MemoryRetainTool } from "@linxiraos/zeta/tools/memory-retain";
-import { resetMemoryForTests } from "@linxiraos/pi-mnemopi";
-import { currentLoopPhase, isEnoent, logger, TempDir } from "@linxiraos/pi-utils";
-import { getAgentDir, setAgentDir } from "@linxiraos/pi-utils/dirs";
+} from "@oh-my-pi/pi-coding-agent/mnemopi/state";
+import type { AgentSessionEventListener } from "@oh-my-pi/pi-coding-agent/session/agent-session";
+import type { ToolSession } from "@oh-my-pi/pi-coding-agent/tools/index";
+import { LearnTool } from "@oh-my-pi/pi-coding-agent/tools/learn";
+import { MemoryEditTool } from "@oh-my-pi/pi-coding-agent/tools/memory-edit";
+import { MemoryRecallTool } from "@oh-my-pi/pi-coding-agent/tools/memory-recall";
+import { MemoryReflectTool } from "@oh-my-pi/pi-coding-agent/tools/memory-reflect";
+import { MemoryRetainTool } from "@oh-my-pi/pi-coding-agent/tools/memory-retain";
+import { resetMemoryForTests } from "@oh-my-pi/pi-mnemopi";
+import { currentLoopPhase, isEnoent, logger, TempDir } from "@oh-my-pi/pi-utils";
+import { getAgentDir, setAgentDir } from "@oh-my-pi/pi-utils/dirs";
 
 // Mnemopi is lazy-loaded at runtime; preload it for synchronous state construction.
 await Promise.all([loadMnemopi(), loadMnemopiCore()]);
@@ -275,34 +275,6 @@ describe("Mnemopi tool factories", () => {
 		expect(MemoryReflectTool.createIf(session)).toBeInstanceOf(MemoryReflectTool);
 		expect(MemoryEditTool.createIf(session)).toBeInstanceOf(MemoryEditTool);
 	});
-
-	it("names sibling memory tools by their xd:// URL only when they are mounted as devices", () => {
-		const session = makeSession(Settings.isolated({ "memory.backend": "mnemopi" }));
-		const recall = new MemoryRecallTool(session);
-		const reflect = new MemoryReflectTool(session);
-		const edit = new MemoryEditTool(session);
-		const tools = new Map<string, Tool>([
-			["recall", recall],
-			["reflect", reflect],
-			["memory_edit", edit],
-		]);
-		session.xdev = {
-			tools,
-			mountedNames: new Set(["recall", "memory_edit"]),
-			builtInNames: new Set(tools.keys()),
-			isActive: name => name === "reflect",
-		};
-
-		expect(reflect.description).toContain("unlike `xd://recall`, blends them");
-		expect(recall.description).toContain("`reflect`: synthesized answer");
-		expect(recall.description).toContain("Before any `xd://memory_edit update`");
-		expect(edit.description).toContain("Only ids returned by `xd://recall`.");
-
-		// A mounted device without a summary makes catalog summaries read its description;
-		// rendering refs must not depend on them, or this recurses without bound.
-		Object.assign(recall, { summary: undefined });
-		expect(recall.description).toContain("`reflect`: synthesized answer");
-	});
 });
 
 describe("retain.execute", () => {
@@ -375,20 +347,17 @@ describe("retain.execute", () => {
 		await registeredState?.flushRetainQueue();
 
 		expect(retainBatchSpy).toHaveBeenCalledTimes(2);
+		// One request per tag set, in the order of each set's first item; items keep the call's order.
 		const requests = retainBatchSpy.mock.calls.map(([, items]) =>
-			items
-				.map(item => ({ content: item.content, tags: item.tags }))
-				.sort((a, b) => a.content.localeCompare(b.content)),
+			items.map(item => ({ content: item.content, tags: item.tags })),
 		);
-		expect(requests).toEqual(
-			expect.arrayContaining([
-				[
-					{ content: "pi builds with bun", tags: ["project:pi"] },
-					{ content: "pi uses tabs", tags: ["project:pi"] },
-				],
-				[{ content: "the user prefers zsh across projects", tags: undefined }],
-			]),
-		);
+		expect(requests).toEqual([
+			[
+				{ content: "pi uses tabs", tags: ["project:pi"] },
+				{ content: "pi builds with bun", tags: ["project:pi"] },
+			],
+			[{ content: "the user prefers zsh across projects", tags: undefined }],
+		]);
 	});
 
 	it("sends global and project items in one untagged request when the scope has no project tags", async () => {
@@ -404,14 +373,10 @@ describe("retain.execute", () => {
 		await registeredState?.flushRetainQueue();
 
 		expect(retainBatchSpy).toHaveBeenCalledTimes(1);
-		const items = retainBatchSpy.mock.calls[0][1].map(item => ({ content: item.content, tags: item.tags }));
-		expect(items).toHaveLength(2);
-		expect(items).toEqual(
-			expect.arrayContaining([
-				{ content: "shared fact", tags: undefined },
-				{ content: "explicitly global fact", tags: undefined },
-			]),
-		);
+		expect(retainBatchSpy.mock.calls[0][1].map(item => ({ content: item.content, tags: item.tags }))).toEqual([
+			{ content: "shared fact", tags: undefined },
+			{ content: "explicitly global fact", tags: undefined },
+		]);
 	});
 
 	it("retains items enqueued without a scope as project-scoped", async () => {
@@ -507,23 +472,19 @@ describe("retain.execute", () => {
 		const [bankId, items, options] = retainBatchSpy.mock.calls[0];
 		expect(bankId).toBe("test-bank");
 		expect(options).toEqual(expect.objectContaining({ async: true }));
-		// Same-call items share a publication mtime, so their order within the batch is unspecified.
-		expect(items).toHaveLength(2);
-		expect(items).toEqual(
-			expect.arrayContaining([
-				expect.objectContaining({
-					content: "fact one",
-					metadata: { session_id: TEST_SESSION_ID },
-					tags: ["project:pi"],
-				}),
-				expect.objectContaining({
-					content: "fact two",
-					context: "user override",
-					metadata: { session_id: TEST_SESSION_ID },
-					tags: ["project:pi"],
-				}),
-			]),
-		);
+		expect(items).toEqual([
+			expect.objectContaining({
+				content: "fact one",
+				metadata: { session_id: TEST_SESSION_ID },
+				tags: ["project:pi"],
+			}),
+			expect.objectContaining({
+				content: "fact two",
+				context: "user override",
+				metadata: { session_id: TEST_SESSION_ID },
+				tags: ["project:pi"],
+			}),
+		]);
 		expect(await outboxEvents()).toEqual([]);
 	});
 
@@ -1077,6 +1038,31 @@ describe("Mnemopi backend lifecycle", () => {
 		});
 	});
 
+	it("auto-retains on a yielded agent_pause but not a non-yielded one", async () => {
+		const listeners = new Set<AgentSessionEventListener>();
+		const entries = [{ type: "message", message: { role: "user", content: "turn one" } }];
+		const state = registerMnemopiState(makeMnemopiConfig({ retainEveryNTurns: 1 }), {
+			entries: () => entries,
+			listeners,
+		});
+		state.attachSessionListeners();
+		const retained = Promise.withResolvers<void>();
+		const retainSpy = vi.spyOn(state, "retainMessages").mockImplementation(async () => retained.resolve());
+		const emit = (yielded: boolean) => {
+			for (const listener of listeners) {
+				listener({ type: "agent_pause", messages: [], yielded, awaiting: yielded } as never);
+			}
+		};
+
+		emit(false);
+		expect(retainSpy).not.toHaveBeenCalled();
+		emit(true);
+		await retained.promise;
+
+		expect(retainSpy).toHaveBeenCalledTimes(1);
+		expect(retainSpy.mock.calls[0][0]).toEqual([{ role: "user", content: "turn one" }]);
+	});
+
 	it("contains failures before agent-start recall reaches its internal bank guard", async () => {
 		const listeners = new Set<AgentSessionEventListener>();
 		const state = registerMnemopiState(makeMnemopiConfig(), {
@@ -1365,9 +1351,7 @@ describe("Mnemopi backend lifecycle", () => {
 	});
 
 	it("retains the full transcript but extracts and embeds clean projections", async () => {
-		// Extraction is only scheduled when an LLM mode is enabled; embeddings stay
-		// local. `rememberInScope` is spied, so no provider call happens.
-		const state = registerMnemopiState(makeMnemopiConfig({ llmMode: "smol" }), { cwd: "/work/project-alpha" });
+		const state = registerMnemopiState(makeMnemopiConfig(), { cwd: "/work/project-alpha" });
 		const rememberSpy = vi.spyOn(state, "rememberInScope").mockReturnValue("memory-id");
 
 		await state.retainMessages(

@@ -2,20 +2,24 @@ import { afterEach, beforeEach, describe, expect, it } from "bun:test";
 import * as fs from "node:fs/promises";
 import * as os from "node:os";
 import * as path from "node:path";
-import { getDefaultPasteImageKeys } from "@linxiraos/zeta/config/keybindings/app-keybindings";
-import type { KeybindingsConfig } from "@linxiraos/zeta/config/keybindings/config-file";
-import { canonicalKeyId, type KeyId } from "@linxiraos/zeta/config/keybindings/key-id";
-import { getKeybindings, KeybindingsManager, setKeybindings } from "@linxiraos/zeta/config/keybindings/keybindings";
-import { appFollowUpKeys, matchesAnyKey } from "@linxiraos/zeta/config/keybindings/matchers";
-import type { KeyEvent } from "@linxiraos/pi-tui";
-import { decodeKey } from "@linxiraos/pi-tui/driver/input/keys";
+import { getDefaultPasteImageKeys } from "@oh-my-pi/pi-coding-agent/config/keybindings/app-keybindings";
+import type { KeybindingsConfig } from "@oh-my-pi/pi-coding-agent/config/keybindings/config-file";
+import { canonicalKeyId, type KeyId } from "@oh-my-pi/pi-coding-agent/config/keybindings/key-id";
+import {
+	getKeybindings,
+	KeybindingsManager,
+	setKeybindings,
+} from "@oh-my-pi/pi-coding-agent/config/keybindings/keybindings";
+import { appFollowUpKeys, matchesAnyKey } from "@oh-my-pi/pi-coding-agent/config/keybindings/matchers";
+import type { KeyEvent } from "@oh-my-pi/pi-tui";
+import { decodeKey } from "@oh-my-pi/pi-tui/driver/input/keys";
 import {
 	__resetDirsFromEnvForTests,
 	getAgentDir,
 	getProfileRootDir,
 	removeWithRetries,
 	setProfile,
-} from "@linxiraos/pi-utils";
+} from "@oh-my-pi/pi-utils";
 import { YAML } from "bun";
 
 /** The key event a terminal sends for `raw`, as the pi-tui driver decodes it. */
@@ -352,8 +356,8 @@ describe("KeybindingsManager.create", () => {
 	it("merges default user keybindings when create uses the active profile with no arguments (#4867)", async () => {
 		const saved = {
 			PI_CONFIG_DIR: process.env.PI_CONFIG_DIR,
-			ZETA_CODING_AGENT_DIR: process.env.ZETA_CODING_AGENT_DIR,
-			ZETA_PROFILE: process.env.ZETA_PROFILE,
+			PI_CODING_AGENT_DIR: process.env.PI_CODING_AGENT_DIR,
+			OMP_PROFILE: process.env.OMP_PROFILE,
 			PI_PROFILE: process.env.PI_PROFILE,
 		};
 		try {

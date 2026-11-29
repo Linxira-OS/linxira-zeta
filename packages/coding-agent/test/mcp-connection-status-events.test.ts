@@ -2,10 +2,10 @@ import { afterEach, beforeEach, describe, expect, it } from "bun:test";
 import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
-import { removeSyncWithRetries } from "@linxiraos/pi-utils";
-import { MCPManager } from "@linxiraos/zeta/mcp/manager";
-import type { McpConnectionStatusEvent } from "@linxiraos/zeta/mcp/startup-events";
-import type { MCPServerConfig } from "@linxiraos/zeta/mcp/types";
+import { MCPManager } from "@oh-my-pi/pi-coding-agent/mcp/manager";
+import type { McpConnectionStatusEvent } from "@oh-my-pi/pi-coding-agent/mcp/startup-events";
+import type { MCPServerConfig } from "@oh-my-pi/pi-coding-agent/mcp/types";
+import { removeSyncWithRetries } from "@oh-my-pi/pi-utils";
 
 const FIXTURE_PATH = path.join(import.meta.dir, "fixtures", "many-tools-mcp.ts");
 const BUN_EXEC = process.execPath;
@@ -14,7 +14,7 @@ describe("MCPManager connection status events", () => {
 	let workDir: string;
 
 	beforeEach(() => {
-		workDir = fs.mkdtempSync(path.join(os.tmpdir(), "zeta-mcp-status-"));
+		workDir = fs.mkdtempSync(path.join(os.tmpdir(), "omp-mcp-status-"));
 	});
 
 	afterEach(() => {
@@ -57,7 +57,7 @@ describe("MCPManager connection status events", () => {
 		const manager = new MCPManager(workDir);
 		const events: McpConnectionStatusEvent[] = [];
 		const missingCommand = path.join(workDir, "missing-mcp-server");
-		const configPath = path.join(os.homedir(), ".codex", "config.toml");
+		const configPath = path.join(workDir, ".codex", "config.toml");
 
 		try {
 			const result = await manager.connectServers(
@@ -72,7 +72,7 @@ describe("MCPManager connection status events", () => {
 						provider: "codex",
 						providerName: "Codex",
 						path: configPath,
-						level: "user",
+						level: "project",
 					},
 				},
 				event => events.push(event),

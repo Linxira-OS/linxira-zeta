@@ -1,4 +1,4 @@
-/** @jsxImportSource @linxiraos/pi-tui */
+/** @jsxImportSource @oh-my-pi/pi-tui */
 /**
  * The bash card's shell inspector in Tern: the card's `shell` node takes the
  * shared shell-viz actions, `inspect` opens the inspector as a page of its
@@ -6,8 +6,8 @@
  * was changed.
  */
 import { describe, expect, it } from "bun:test";
-import type { UiNode } from "@linxiraos/pi-tui";
-import type { ShellVizPresentation } from "@linxiraos/pi-wire";
+import type { UiNode } from "@oh-my-pi/pi-tui";
+import type { ShellVizPresentation } from "@oh-my-pi/pi-wire";
 import { presentShellInspector } from "../../../../src/ui/apps/shell-visualizer";
 import { Shell } from "../../../../src/ui/shell/shell";
 import "../../../../src/ui/tools";
@@ -62,7 +62,7 @@ describe("the bash card's shell inspector in Tern", () => {
 		const page = ui.surface();
 		expect({ mode: page.mode, role: page.role, focus: page.focus }).toEqual({
 			mode: "screen",
-			role: "zeta.session",
+			role: "omp.session",
 			focus: null,
 		});
 		expect(page.main.map(node => node.k)).toEqual(["shell"]);

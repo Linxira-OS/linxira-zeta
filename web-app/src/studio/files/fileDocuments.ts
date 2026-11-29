@@ -2,7 +2,7 @@ import type { StudioClient, WorkspaceFileInfo, WorkspaceFileText } from "@linxir
 import { inspectFileBackend, readFileBackend, writeFileBackend } from "./fileBackend";
 import { normalizeFileIdentityPath } from "./fileTypes";
 import { pickLocale } from "../i18n";
-import { hostErrorMessage, waitReceipt } from "../hostError";
+import { hostErrorMessage } from "../hostError";
 import { previewFile, previewFileText } from "../preview/filesPreview";
 
 /** Persisted identity is enough to reopen a view; size, version and permissions stay unknown until read. */

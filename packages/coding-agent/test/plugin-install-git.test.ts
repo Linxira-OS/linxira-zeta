@@ -1,7 +1,7 @@
 /**
  * Install-from-git tests for `PluginManager.install`.
  *
- * Strategy: spy on the six `@linxiraos/pi-utils` plugin-path getters so the
+ * Strategy: spy on the six `@oh-my-pi/pi-utils` plugin-path getters so the
  * manager points at a temp directory tree, then spy on `Bun.spawn` so we can
  * simulate `bun install <git-spec>`'s side effects (writing the dep into
  * `plugins/package.json` under its real name, and dropping a matching
@@ -18,9 +18,9 @@ import { afterEach, beforeEach, describe, expect, test, vi } from "bun:test";
 import * as fs from "node:fs/promises";
 import * as os from "node:os";
 import * as path from "node:path";
-import * as piUtils from "@linxiraos/pi-utils";
-import { removeWithRetries } from "@linxiraos/pi-utils";
-import { PluginManager } from "@linxiraos/zeta/extensibility/plugins/manager";
+import { PluginManager } from "@oh-my-pi/pi-coding-agent/extensibility/plugins/manager";
+import * as piUtils from "@oh-my-pi/pi-utils";
+import { removeWithRetries } from "@oh-my-pi/pi-utils";
 import type { Subprocess } from "bun";
 
 function textStream(text: string): ReadableStream<Uint8Array> {
@@ -137,7 +137,7 @@ describe("PluginManager.install with git sources", () => {
 	let pluginsPkgJson: string;
 
 	beforeEach(async () => {
-		tmpRoot = await fs.mkdtemp(path.join(os.tmpdir(), "zeta-plugin-git-"));
+		tmpRoot = await fs.mkdtemp(path.join(os.tmpdir(), "omp-plugin-git-"));
 		pluginsDir = path.join(tmpRoot, "plugins");
 		pluginsNodeModules = path.join(pluginsDir, "node_modules");
 		pluginsPkgJson = path.join(pluginsDir, "package.json");
@@ -146,7 +146,7 @@ describe("PluginManager.install with git sources", () => {
 		vi.spyOn(piUtils, "getPluginsDir").mockReturnValue(pluginsDir);
 		vi.spyOn(piUtils, "getPluginsNodeModules").mockReturnValue(pluginsNodeModules);
 		vi.spyOn(piUtils, "getPluginsPackageJson").mockReturnValue(pluginsPkgJson);
-		vi.spyOn(piUtils, "getPluginsLockfile").mockReturnValue(path.join(tmpRoot, "zeta-plugins.lock.json"));
+		vi.spyOn(piUtils, "getPluginsLockfile").mockReturnValue(path.join(tmpRoot, "omp-plugins.lock.json"));
 		vi.spyOn(piUtils, "getProjectDir").mockReturnValue(tmpRoot);
 		vi.spyOn(piUtils, "getProjectPluginOverridesPath").mockReturnValue(path.join(tmpRoot, "plugin-overrides.json"));
 	});
@@ -161,7 +161,7 @@ describe("PluginManager.install with git sources", () => {
 		// rather than triggering #ensurePackageJson's bootstrap path.
 		await Bun.write(
 			pluginsPkgJson,
-			JSON.stringify({ name: "zeta-plugins", private: true, dependencies: {} }, null, 2),
+			JSON.stringify({ name: "omp-plugins", private: true, dependencies: {} }, null, 2),
 		);
 
 		vi.spyOn(Bun, "spawn").mockImplementation(((cmd: string[]) => {
@@ -178,7 +178,7 @@ describe("PluginManager.install with git sources", () => {
 					pluginsPkgJson,
 					JSON.stringify(
 						{
-							name: "zeta-plugins",
+							name: "omp-plugins",
 							private: true,
 							dependencies: { "real-name": "github:foo/bar" },
 						},
@@ -214,7 +214,7 @@ describe("PluginManager.install with git sources", () => {
 	test("normalizes non-GitHub shorthand before invoking bun install", async () => {
 		await Bun.write(
 			pluginsPkgJson,
-			JSON.stringify({ name: "zeta-plugins", private: true, dependencies: {} }, null, 2),
+			JSON.stringify({ name: "omp-plugins", private: true, dependencies: {} }, null, 2),
 		);
 
 		vi.spyOn(Bun, "spawn").mockImplementation(((cmd: string[]) => {
@@ -227,7 +227,7 @@ describe("PluginManager.install with git sources", () => {
 					pluginsPkgJson,
 					JSON.stringify(
 						{
-							name: "zeta-plugins",
+							name: "omp-plugins",
 							private: true,
 							dependencies: {
 								"gitlab-plugin": "git+https://gitlab.com/group/sub/project.git#v1.0.0",
@@ -263,7 +263,7 @@ describe("PluginManager.install with git sources", () => {
 	test("prefixes raw non-GitHub https URLs with git+ before invoking bun install", async () => {
 		await Bun.write(
 			pluginsPkgJson,
-			JSON.stringify({ name: "zeta-plugins", private: true, dependencies: {} }, null, 2),
+			JSON.stringify({ name: "omp-plugins", private: true, dependencies: {} }, null, 2),
 		);
 
 		vi.spyOn(Bun, "spawn").mockImplementation(((cmd: string[]) => {
@@ -282,7 +282,7 @@ describe("PluginManager.install with git sources", () => {
 					pluginsPkgJson,
 					JSON.stringify(
 						{
-							name: "zeta-plugins",
+							name: "omp-plugins",
 							private: true,
 							dependencies: {
 								"example-plugin": "git+https://git.example.com/group/repo.git",
@@ -318,7 +318,7 @@ describe("PluginManager.install with git sources", () => {
 	test("strips inline userinfo credentials before invoking bun install", async () => {
 		await Bun.write(
 			pluginsPkgJson,
-			JSON.stringify({ name: "zeta-plugins", private: true, dependencies: {} }, null, 2),
+			JSON.stringify({ name: "omp-plugins", private: true, dependencies: {} }, null, 2),
 		);
 
 		vi.spyOn(Bun, "spawn").mockImplementation(((cmd: string[]) => {
@@ -335,7 +335,7 @@ describe("PluginManager.install with git sources", () => {
 					pluginsPkgJson,
 					JSON.stringify(
 						{
-							name: "zeta-plugins",
+							name: "omp-plugins",
 							private: true,
 							dependencies: {
 								"cred-plugin": "git+https://git.example.com/group/repo.git#v1.0.0",
@@ -371,7 +371,7 @@ describe("PluginManager.install with git sources", () => {
 	test("does not double the git+ prefix when the spec already carries one", async () => {
 		await Bun.write(
 			pluginsPkgJson,
-			JSON.stringify({ name: "zeta-plugins", private: true, dependencies: {} }, null, 2),
+			JSON.stringify({ name: "omp-plugins", private: true, dependencies: {} }, null, 2),
 		);
 
 		vi.spyOn(Bun, "spawn").mockImplementation(((cmd: string[]) => {
@@ -387,7 +387,7 @@ describe("PluginManager.install with git sources", () => {
 					pluginsPkgJson,
 					JSON.stringify(
 						{
-							name: "zeta-plugins",
+							name: "omp-plugins",
 							private: true,
 							dependencies: {
 								"prefix-cred-plugin": "git+https://git.example.com/group/repo.git#v1.0.0",
@@ -423,7 +423,7 @@ describe("PluginManager.install with git sources", () => {
 	test("normalizes an @ref path suffix to #ref exactly once", async () => {
 		await Bun.write(
 			pluginsPkgJson,
-			JSON.stringify({ name: "zeta-plugins", private: true, dependencies: {} }, null, 2),
+			JSON.stringify({ name: "omp-plugins", private: true, dependencies: {} }, null, 2),
 		);
 
 		vi.spyOn(Bun, "spawn").mockImplementation(((cmd: string[]) => {
@@ -438,7 +438,7 @@ describe("PluginManager.install with git sources", () => {
 					pluginsPkgJson,
 					JSON.stringify(
 						{
-							name: "zeta-plugins",
+							name: "omp-plugins",
 							private: true,
 							dependencies: {
 								"atref-plugin": "git+https://git.example.com/group/repo.git#v1",
@@ -476,7 +476,7 @@ describe("PluginManager.install with git sources", () => {
 		["git:git@github.com:foo/bar@v1", "git@github.com:foo/bar#v1"],
 	]) {
 		test(`installs pi-style GitHub source ${input}`, async () => {
-			await Bun.write(pluginsPkgJson, JSON.stringify({ name: "zeta-plugins", private: true, dependencies: {} }));
+			await Bun.write(pluginsPkgJson, JSON.stringify({ name: "omp-plugins", private: true, dependencies: {} }));
 
 			vi.spyOn(Bun, "spawn").mockImplementation(((cmd: string[]) => {
 				expect(cmd[0]).toBe(process.execPath);
@@ -486,7 +486,7 @@ describe("PluginManager.install with git sources", () => {
 				const prepare = (async () => {
 					await Bun.write(
 						pluginsPkgJson,
-						JSON.stringify({ name: "zeta-plugins", private: true, dependencies: { "gh-plugin": expected } }),
+						JSON.stringify({ name: "omp-plugins", private: true, dependencies: { "gh-plugin": expected } }),
 					);
 					const installedDir = path.join(pluginsNodeModules, "gh-plugin");
 					await fs.mkdir(installedDir, { recursive: true });
@@ -513,7 +513,7 @@ describe("PluginManager.install with git sources", () => {
 	test("forwards GitHub URLs verbatim, including inline credentials", async () => {
 		await Bun.write(
 			pluginsPkgJson,
-			JSON.stringify({ name: "zeta-plugins", private: true, dependencies: {} }, null, 2),
+			JSON.stringify({ name: "omp-plugins", private: true, dependencies: {} }, null, 2),
 		);
 
 		const spec = "https://token@github.com/foo/private-plugin#v1.0.0";
@@ -528,7 +528,7 @@ describe("PluginManager.install with git sources", () => {
 			const prepare = (async () => {
 				await Bun.write(
 					pluginsPkgJson,
-					JSON.stringify({ name: "zeta-plugins", private: true, dependencies: { "gh-plugin": spec } }, null, 2),
+					JSON.stringify({ name: "omp-plugins", private: true, dependencies: { "gh-plugin": spec } }, null, 2),
 				);
 				const installedDir = path.join(pluginsNodeModules, "gh-plugin");
 				await fs.mkdir(installedDir, { recursive: true });
@@ -562,7 +562,7 @@ describe("PluginManager.install with git sources", () => {
 			pluginsPkgJson,
 			JSON.stringify(
 				{
-					name: "zeta-plugins",
+					name: "omp-plugins",
 					private: true,
 					dependencies: { "stale-plugin": "github:foo/bar" },
 				},
@@ -638,7 +638,7 @@ describe("PluginManager.install with git sources", () => {
 			pluginsPkgJson,
 			JSON.stringify(
 				{
-					name: "zeta-plugins",
+					name: "omp-plugins",
 					private: true,
 					dependencies: { "replaced-plugin": "github:foo/bar#v1.0.0" },
 				},
@@ -666,7 +666,7 @@ describe("PluginManager.install with git sources", () => {
 						pluginsPkgJson,
 						JSON.stringify(
 							{
-								name: "zeta-plugins",
+								name: "omp-plugins",
 								private: true,
 								dependencies: { "replaced-plugin": "github:foo/bar" },
 							},
@@ -719,7 +719,7 @@ describe("PluginManager.install with git sources", () => {
 	test("first-time github install does NOT run `bun update` (no existing pin to refresh)", async () => {
 		await Bun.write(
 			pluginsPkgJson,
-			JSON.stringify({ name: "zeta-plugins", private: true, dependencies: {} }, null, 2),
+			JSON.stringify({ name: "omp-plugins", private: true, dependencies: {} }, null, 2),
 		);
 
 		const spawnedCommands: string[][] = [];
@@ -731,7 +731,7 @@ describe("PluginManager.install with git sources", () => {
 					pluginsPkgJson,
 					JSON.stringify(
 						{
-							name: "zeta-plugins",
+							name: "omp-plugins",
 							private: true,
 							dependencies: { "fresh-plugin": "github:foo/bar" },
 						},
@@ -766,7 +766,7 @@ describe("PluginManager.install with git sources", () => {
 		// sufficient: the test runner's timeout catches a regression.
 		await Bun.write(
 			pluginsPkgJson,
-			JSON.stringify({ name: "zeta-plugins", private: true, dependencies: {} }, null, 2),
+			JSON.stringify({ name: "omp-plugins", private: true, dependencies: {} }, null, 2),
 		);
 
 		const makeGatedStream = (payload: string): { stream: ReadableStream<Uint8Array>; drained: Promise<void> } => {
@@ -790,7 +790,7 @@ describe("PluginManager.install with git sources", () => {
 					pluginsPkgJson,
 					JSON.stringify(
 						{
-							name: "zeta-plugins",
+							name: "omp-plugins",
 							private: true,
 							dependencies: { "real-name": "github:foo/bar" },
 						},
@@ -819,7 +819,7 @@ describe("PluginManager.install with git sources", () => {
 		try {
 			await Bun.write(
 				pluginsPkgJson,
-				JSON.stringify({ name: "zeta-plugins", private: true, dependencies: {} }, null, 2),
+				JSON.stringify({ name: "omp-plugins", private: true, dependencies: {} }, null, 2),
 			);
 			const cacheDir = path.join(tmpRoot, "bun-cache");
 			await Bun.write(path.join(pluginsDir, "bunfig.toml"), `[install.cache]\ndir = ${JSON.stringify(cacheDir)}\n`);
@@ -837,7 +837,7 @@ describe("PluginManager.install with git sources", () => {
 	// Runs the real CLI because Bun.spawn resolves bare names against the
 	// PATH the process started with, so only a fresh process sees a bun-less PATH.
 	test.skipIf(process.platform === "win32")(
-		"`zetacode install`/`uninstall` work without a bun executable on PATH (#15480)",
+		"`omp install`/`uninstall` work without a bun executable on PATH (#15480)",
 		async () => {
 			const remote = await serveLocalGitPackage(tmpRoot);
 			// The standalone binary targets machines without Bun: PATH offers git
@@ -849,10 +849,11 @@ describe("PluginManager.install with git sources", () => {
 			await fs.mkdir(gitOnlyBin, { recursive: true });
 			await fs.mkdir(home, { recursive: true });
 			await fs.symlink(git, path.join(gitOnlyBin, "git"));
-			const zetacode = async (...args: string[]) => {
+			const omp = async (...args: string[]) => {
 				const proc = Bun.spawn([process.execPath, cliEntry, ...args], {
 					cwd: home,
-					env: { HOME: home, PATH: gitOnlyBin, NO_COLOR: "1" },
+					// Test runtime: keeps the child off the OS keychain.
+					env: { HOME: home, PATH: gitOnlyBin, NO_COLOR: "1", PI_TEST_RUNTIME: "1" },
 					stdin: "ignore",
 					stdout: "pipe",
 					stderr: "pipe",
@@ -866,7 +867,7 @@ describe("PluginManager.install with git sources", () => {
 			};
 			const installedManifest = path.join(
 				home,
-				".zeta",
+				".omp",
 				"plugins",
 				"node_modules",
 				"@test",
@@ -874,15 +875,15 @@ describe("PluginManager.install with git sources", () => {
 				"package.json",
 			);
 			try {
-				await zetacode("install", remote.spec);
+				await omp("install", remote.spec);
 				expect((await Bun.file(installedManifest).json()).version).toBe("1.0.0");
 
 				// Re-install of an existing git plugin goes through `bun pm cache` + `bun update`.
 				await remote.publish("2.0.0");
-				await zetacode("install", remote.spec);
+				await omp("install", remote.spec);
 				expect((await Bun.file(installedManifest).json()).version).toBe("2.0.0");
 
-				await zetacode("plugin", "uninstall", "@test/pi-package");
+				await omp("plugin", "uninstall", "@test/pi-package");
 				expect(await Bun.file(installedManifest).exists()).toBe(false);
 			} finally {
 				await remote.stop();
@@ -905,7 +906,7 @@ describe("PluginManager.install with git sources", () => {
 		await Bun.write(
 			pluginsPkgJson,
 			JSON.stringify(
-				{ name: "zeta-plugins", private: true, dependencies: { "ida-mcp": "github:HexRaysSA/ida-mcp#latest" } },
+				{ name: "omp-plugins", private: true, dependencies: { "ida-mcp": "github:HexRaysSA/ida-mcp#latest" } },
 				null,
 				2,
 			),
@@ -914,7 +915,7 @@ describe("PluginManager.install with git sources", () => {
 		await fs.mkdir(seedDir, { recursive: true });
 		await Bun.write(path.join(seedDir, "package.json"), JSON.stringify({ name: "ida-mcp", version: "1.0.0" }));
 		await Bun.write(
-			path.join(tmpRoot, "zeta-plugins.lock.json"),
+			path.join(tmpRoot, "omp-plugins.lock.json"),
 			JSON.stringify({
 				plugins: { "ida-mcp": { version: "1.0.0", enabledFeatures: null, enabled: false } },
 				settings: {},
@@ -944,13 +945,13 @@ describe("PluginManager.install with git sources", () => {
 			[process.execPath, "pm", "cache"],
 			[process.execPath, "update", "ida-mcp"],
 		]);
-		const lock = await Bun.file(path.join(tmpRoot, "zeta-plugins.lock.json")).json();
+		const lock = await Bun.file(path.join(tmpRoot, "omp-plugins.lock.json")).json();
 		expect(lock.plugins["ida-mcp"]).toEqual({ version: "2.0.0", enabledFeatures: null, enabled: false });
 	});
 
 	test("rolls a failed upgrade of a linked plugin back to the link, leaving its directory intact (#16844)", async () => {
 		const manifestBefore = JSON.stringify(
-			{ name: "zeta-plugins", private: true, dependencies: { "ida-mcp": "github:HexRaysSA/ida-mcp#latest" } },
+			{ name: "omp-plugins", private: true, dependencies: { "ida-mcp": "github:HexRaysSA/ida-mcp#latest" } },
 			null,
 			2,
 		);
@@ -970,16 +971,14 @@ describe("PluginManager.install with git sources", () => {
 			const stdout = cmd[1] === "pm" ? textStream(`${cacheDir}\n`) : emptyStream();
 			const prepare =
 				cmd[1] === "install"
-					? fs.rm(linkPath, { recursive: true, force: true }).then(() =>
-							Bun.write(
-								path.join(linkPath, "package.json"),
-								JSON.stringify({
-									name: "ida-mcp",
-									version: "2.0.0",
-									zeta: { extensions: ["./missing.ts"] },
-								}),
-							),
-						)
+					? fs
+							.rm(linkPath, { recursive: true, force: true })
+							.then(() =>
+								Bun.write(
+									path.join(linkPath, "package.json"),
+									JSON.stringify({ name: "ida-mcp", version: "2.0.0", omp: { extensions: ["./missing.ts"] } }),
+								),
+							)
 					: Promise.resolve(0);
 			return { pid: 1, stdout, stderr: emptyStream(), exited: prepare.then(() => 0) } as Subprocess;
 		}) as typeof Bun.spawn);
@@ -999,11 +998,7 @@ describe("PluginManager.install with git sources", () => {
 	test("reports a git plugin on a moving ref as changed when only the bun.lock pin moves", async () => {
 		await Bun.write(
 			pluginsPkgJson,
-			JSON.stringify({
-				name: "zeta-plugins",
-				private: true,
-				dependencies: { "ida-mcp": "github:foo/ida-mcp#main" },
-			}),
+			JSON.stringify({ name: "omp-plugins", private: true, dependencies: { "ida-mcp": "github:foo/ida-mcp#main" } }),
 		);
 		const seedDir = path.join(pluginsNodeModules, "ida-mcp");
 		await fs.mkdir(seedDir, { recursive: true });

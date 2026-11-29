@@ -6,6 +6,7 @@ import { Settings } from "../../src/config/settings";
 import { InternalUrlRouter, SecurityProtocolHandler } from "../../src/internal-urls";
 import { parseInternalUrl } from "../../src/internal-urls/parse";
 import { importCodexSecurityBundle, importSarifFile, SecurityStore } from "../../src/security";
+import { resourceText } from "../helpers/resource-text";
 
 const FIXTURE_ROOT = path.join(import.meta.dir, "..", "fixtures", "security");
 let temporaryRoot = "";
@@ -13,7 +14,7 @@ let repositoryRoot = "";
 let store: SecurityStore;
 
 beforeEach(async () => {
-	temporaryRoot = await fs.mkdtemp(path.join(os.tmpdir(), "zeta-security-protocol-"));
+	temporaryRoot = await fs.mkdtemp(path.join(os.tmpdir(), "omp-security-protocol-"));
 	repositoryRoot = path.join(temporaryRoot, "repo");
 	await fs.mkdir(repositoryRoot);
 	store = await SecurityStore.open(repositoryRoot, { stateRoot: path.join(temporaryRoot, "state") });
@@ -106,7 +107,7 @@ describe("security://", () => {
 
 		const list = await router.resolve(listUrl, { cwd: repositoryRoot });
 		const detail = await router.resolve(detailUrl, { cwd: repositoryRoot });
-		const entry = String(list.content)
+		const entry = resourceText(list)
 			.split("\n")
 			.find(line => line.includes(`\`${finding.id}\``));
 		expect(entry).toContain("**validated**");

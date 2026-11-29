@@ -2,7 +2,7 @@ import { describe, expect, it } from "bun:test";
 import * as fs from "node:fs/promises";
 import * as os from "node:os";
 import * as path from "node:path";
-import { postmortem } from "@linxiraos/pi-utils";
+import { postmortem } from "@oh-my-pi/pi-utils";
 
 const uncaughtIpcChildFlag = "--uncaught-ipc-epipe-child";
 const stdoutDisconnectChildFlag = "--stdout-disconnect-child";
@@ -181,7 +181,7 @@ if (!CHILD_FLAGS.some(flag => process.argv.includes(flag))) {
 		it.skipIf(process.platform === "win32")(
 			"runs cleanup and exits 0 when a registered stdout consumer closes early",
 			async () => {
-				const tmpDir = await fs.mkdtemp(path.join(os.tmpdir(), "zeta-postmortem-stdout-"));
+				const tmpDir = await fs.mkdtemp(path.join(os.tmpdir(), "omp-postmortem-stdout-"));
 				const marker = path.join(tmpDir, "cleanup");
 				const errPath = path.join(tmpDir, "child.err");
 				try {

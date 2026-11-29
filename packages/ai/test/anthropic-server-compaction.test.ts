@@ -3,11 +3,11 @@ import {
 	convertAnthropicMessages,
 	streamAnthropic,
 	supportsAnthropicCompaction,
-} from "@linxiraos/pi-ai/providers/anthropic";
-import type { AssistantMessage, Context, Model, ModelSpec, UserMessage } from "@linxiraos/pi-ai/types";
-import { buildModel } from "@linxiraos/pi-catalog/build";
+} from "@oh-my-pi/pi-ai/providers/anthropic";
+import type { AssistantMessage, Context, Model, ModelSpec, UserMessage } from "@oh-my-pi/pi-ai/types";
+import { buildModel } from "@oh-my-pi/pi-catalog/build";
 import { withEnv, withOfficialAnthropicEndpoint } from "./helpers";
-import { requestBodyText } from "@linxiraos/pi-ai/utils/request-body";
+import { requestBodyText } from "@oh-my-pi/pi-ai/utils/request-body";
 
 const spec: ModelSpec<"anthropic-messages"> = {
 	id: "claude-fable-5",

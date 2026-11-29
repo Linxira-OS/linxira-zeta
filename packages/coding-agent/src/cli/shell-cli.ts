@@ -1,12 +1,12 @@
 /**
  * Shell CLI command handlers.
  *
- * Handles `zetacode shell` subcommand for testing the native embedded bash engine.
+ * Handles `omp shell` subcommand for testing the native embedded bash engine.
  */
 import * as path from "node:path";
 import { createInterface } from "node:readline/promises";
 import { Shell } from "@linxiraos/pi-natives";
-import { CLI_BIN_NAME, getProjectDir } from "@linxiraos/pi-utils";
+import { APP_NAME, getProjectDir } from "@linxiraos/pi-utils";
 import chalk from "@linxiraos/pi-utils/chalk";
 import { Settings } from "../config/settings";
 import { buildMinimizerOptions } from "../exec/bash-executor";
@@ -17,30 +17,6 @@ export interface ShellCommandArgs {
 	cwd?: string;
 	timeoutMs?: number;
 	noSnapshot?: boolean;
-}
-
-export function parseShellArgs(args: string[]): ShellCommandArgs | undefined {
-	if (args.length === 0 || args[0] !== "shell") {
-		return undefined;
-	}
-
-	const result: ShellCommandArgs = {};
-
-	for (let i = 1; i < args.length; i++) {
-		const arg = args[i];
-		if (arg === "--cwd" || arg === "-C") {
-			result.cwd = args[++i];
-		} else if (arg === "--timeout" || arg === "-t") {
-			const parsed = Number.parseInt(args[++i], 10);
-			if (Number.isFinite(parsed)) {
-				result.timeoutMs = parsed;
-			}
-		} else if (arg === "--no-snapshot") {
-			result.noSnapshot = true;
-		}
-	}
-
-	return result;
 }
 
 export async function runShellCommand(cmd: ShellCommandArgs): Promise<void> {
@@ -60,7 +36,7 @@ export async function runShellCommand(cmd: ShellCommandArgs): Promise<void> {
 	let lastChar: string | null = null;
 
 	const rl = createInterface({ input: process.stdin, output: process.stdout, terminal: true });
-	const prompt = chalk.cyan(`${CLI_BIN_NAME} shell> `);
+	const prompt = chalk.cyan(`${APP_NAME} shell> `);
 
 	const printHelp = () => {
 		process.stdout.write(
@@ -155,23 +131,4 @@ export async function runShellCommand(cmd: ShellCommandArgs): Promise<void> {
 		process.off("SIGINT", interruptHandler);
 		rl.close();
 	}
-}
-
-export function printShellHelp(): void {
-	process.stdout.write(`${chalk.bold(`${CLI_BIN_NAME} shell`)} - Interactive shell console for testing
-
-${chalk.bold("Usage:")}
-  ${CLI_BIN_NAME} shell [options]
-
-${chalk.bold("Options:")}
-  --cwd, -C <path>     Set working directory for commands
-  --timeout, -t <ms>   Timeout per command in milliseconds
-  --no-snapshot        Skip sourcing snapshot from user shell
-  -h, --help           Show this help
-
-${chalk.bold("Examples:")}
-  ${CLI_BIN_NAME} shell
-  ${CLI_BIN_NAME} shell --cwd ./tmp
-  ${CLI_BIN_NAME} shell --timeout 2000
-`);
 }

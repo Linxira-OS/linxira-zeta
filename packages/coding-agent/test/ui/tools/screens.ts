@@ -1,5 +1,5 @@
 /**
- * Corpus checks for `tools/<name>` screens painted by the `zeta.tool.*` looks.
+ * Corpus checks for `tools/<name>` screens painted by the `omp.tool.*` looks.
  *
  * A case records one renderer hook (call or result) driven through display
  * steps. Each stage is replayed as a {@link ToolViewState}; the presenter's
@@ -11,15 +11,15 @@ import * as fs from "node:fs";
 import * as path from "node:path";
 import { describe, setSystemTime } from "bun:test";
 import { capturing, type StageResult, stageTest } from "../deviations";
-import { createRoot, isUiNode, type JSXNode, jsx, resolveChildren, type Signal, type UiNode } from "@linxiraos/pi-tui";
+import { createRoot, isUiNode, type JSXNode, jsx, resolveChildren, type UiNode } from "@oh-my-pi/pi-tui";
 import {
+	DEFAULT_SPINNER_INTERVAL_MS,
 	defineRolePainter,
 	type PaintEnvironment,
 	paintNode,
 	type StaticEnvironment,
-} from "@linxiraos/pi-tui/term/paint";
-import { SPINNER_INTERVAL_MS } from "@linxiraos/pi-tui/term/painters/spinner";
-import { firstCellDiff } from "@linxiraos/pi-tui/testing/cells";
+} from "@oh-my-pi/pi-tui/term/paint";
+import { firstCellDiff } from "@oh-my-pi/pi-tui/testing/cells";
 import {
 	CORPUS_DIR,
 	CORPUS_NOW,
@@ -28,8 +28,8 @@ import {
 	describeTree,
 	firstDiff,
 	stageNative,
-} from "@linxiraos/pi-tui/testing/corpus";
-import type { TspCardStatus } from "@linxiraos/pi-wire";
+} from "@oh-my-pi/pi-tui/testing/corpus";
+import type { TspCardStatus } from "@oh-my-pi/pi-wire";
 import { paintToolLook } from "../../../src/ui/styles/tools/block";
 import "../../../src/ui/styles/tools";
 import type { ToolPresenter, ToolResult, ToolView, ToolViewState } from "../../../src/ui/tools/contract";
@@ -170,18 +170,20 @@ export function replayStages(screen: ToolScreen, corpusCase: CorpusCase): ToolSt
 
 /**
  * Move `env` to a stage: the clock at the stage time, advanced to the
- * recorded spinner frame; reduced motion once the spinner stopped.
+ * recorded spinner frame; still spinners and reduced motion once the spinner stopped.
  */
 export function applyStage(env: StaticEnvironment, stage: ToolStage): void {
 	const frames = env.theme().symbols.spinnerFrames.length;
 	let now = stage.now;
 	if (stage.spinnerFrame !== undefined && frames > 0) {
-		const at = Math.floor(now / SPINNER_INTERVAL_MS) % frames;
+		const at = Math.floor(now / DEFAULT_SPINNER_INTERVAL_MS) % frames;
 		const ahead = (((stage.spinnerFrame - at) % frames) + frames) % frames;
-		now = (Math.floor(now / SPINNER_INTERVAL_MS) + ahead) * SPINNER_INTERVAL_MS;
+		now = (Math.floor(now / DEFAULT_SPINNER_INTERVAL_MS) + ahead) * DEFAULT_SPINNER_INTERVAL_MS;
 	}
 	env.setNow(now);
-	(env.reduceMotion as Signal<boolean>).set(stage.spinnerFrame === undefined);
+	const still = stage.spinnerFrame === undefined;
+	env.setReduceMotion(still);
+	env.setSpinnerInterval(still ? 0 : DEFAULT_SPINNER_INTERVAL_MS);
 }
 
 function caseArgs(screen: ToolScreen, inputs: ToolCaseInputs): unknown {
@@ -254,7 +256,7 @@ function stageStatus(inputs: ToolCaseInputs, stage: ToolStage): TspCardStatus {
 }
 
 /** Role whose painter paints a node's look without margins. */
-const LOOK_ROLE = "zeta.test.tool-look";
+const LOOK_ROLE = "omp.test.tool-look";
 defineRolePainter("tool", LOOK_ROLE, paintToolLook);
 
 /** The tool node the block builds for a stage's view, painted as its look alone. */

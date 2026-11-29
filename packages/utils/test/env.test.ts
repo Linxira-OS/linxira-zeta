@@ -13,13 +13,13 @@ import {
 	setInteractiveHost,
 	stripGitRepoLocationEnv,
 	withOmpOtelEnv,
-} from "@linxiraos/pi-utils/env";
+} from "@oh-my-pi/pi-utils/env";
 
 const tempDirs: string[] = [];
 
 // Every variable `dirs.ts` consults to pick the profile, agent dir or config/state roots. A probe child
 // must not inherit any of them from the developer's shell (e.g. OMP_PROFILE beats PI_PROFILE, and a
-// named profile ignores ZETA_CODING_AGENT_DIR), or it would read a different agent dir than its fixture.
+// named profile ignores PI_CODING_AGENT_DIR), or it would read a different agent dir than its fixture.
 const DIR_RESOLUTION_ENV_RESET = {
 	OMP_PROFILE: undefined,
 	PI_PROFILE: undefined,
@@ -105,13 +105,13 @@ describe("parseEnvFile", () => {
 		});
 	});
 
-	it("keeps OMP_ variables verbatim without PI_ mirroring", () => {
+	it("mirrors valid OMP_ variables to PI_ variables", () => {
 		const filePath = writeTempEnv("OMP_FEATURE=enabled\nOMP_BAD=before\0after\n");
 
 		expect(parseEnvFile(filePath)).toEqual({
 			OMP_FEATURE: "enabled",
+			PI_FEATURE: "enabled",
 		});
-		expect(parseEnvFile(filePath).PI_FEATURE).toBeUndefined();
 	});
 
 	it("matches Bun dotenv syntax for export prefixes and inline comments", () => {
@@ -457,7 +457,7 @@ describe("OTEL_* from omp's own .env files", () => {
 			path.join(home, ".env"),
 			["OTEL_PROBE_HOME=home", "OTEL_PROBE_AGENT=home-loses", "OTEL_PROBE_CONFIG=home-loses"].join("\n"),
 		);
-		await Bun.write(path.join(home, ".zeta", ".env"), ["OTEL_PROBE_CONFIG=config-root"].join("\n"));
+		await Bun.write(path.join(home, ".omp", ".env"), ["OTEL_PROBE_CONFIG=config-root"].join("\n"));
 		await Bun.write(path.join(cwd, ".env"), ["OTEL_PROBE_PROJECT=project", "OTEL_PROBE_BOTH=project"].join("\n"));
 		const envModulePath = path.join(import.meta.dir, "..", "src", "env.ts");
 		const names = [
@@ -491,7 +491,7 @@ describe("OTEL_* from omp's own .env files", () => {
 				...process.env,
 				HOME: home,
 				USERPROFILE: home,
-				ZETA_CODING_AGENT_DIR: agentDir,
+				PI_CODING_AGENT_DIR: agentDir,
 				...DIR_RESOLUTION_ENV_RESET,
 				OTEL_PROBE_CONFIG: undefined,
 				OTEL_PROBE_AGENT: undefined,

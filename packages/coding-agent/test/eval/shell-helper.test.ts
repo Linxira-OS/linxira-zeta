@@ -1,14 +1,14 @@
 import { afterEach, beforeEach, describe, expect, it } from "bun:test";
 import * as fs from "node:fs/promises";
 import * as path from "node:path";
-import { Settings } from "@linxiraos/zeta/config/settings";
-import { disposeAllVmContexts } from "@linxiraos/zeta/eval/js/context-manager";
-import { disposeAllKernelSessions } from "@linxiraos/zeta/eval/py/executor";
-import { disposePyToolBridge } from "@linxiraos/zeta/eval/py/tool-bridge";
-import { AgentStorage } from "@linxiraos/zeta/session/agent-storage";
-import type { ToolSession } from "@linxiraos/zeta/tools";
-import { EvalTool } from "@linxiraos/zeta/tools/eval";
-import { $which, setAgentDir, TempDir } from "@linxiraos/pi-utils";
+import { Settings } from "@oh-my-pi/pi-coding-agent/config/settings";
+import { disposeAllVmContexts } from "@oh-my-pi/pi-coding-agent/eval/js/context-manager";
+import { disposeAllKernelSessions } from "@oh-my-pi/pi-coding-agent/eval/py/executor";
+import { disposePyToolBridge } from "@oh-my-pi/pi-coding-agent/eval/py/tool-bridge";
+import { AgentStorage } from "@oh-my-pi/pi-coding-agent/session/agent-storage";
+import type { ToolSession } from "@oh-my-pi/pi-coding-agent/tools";
+import { EvalTool } from "@oh-my-pi/pi-coding-agent/tools/eval";
+import { $which, setAgentDir, TempDir } from "@oh-my-pi/pi-utils";
 import { beginSettingsTest, restoreSettingsTestState, type SettingsTestState } from "../helpers/settings-test-state";
 
 let temp: TempDir;
@@ -56,9 +56,10 @@ const PYTHON_INTEGRATION = Bun.env.PI_PYTHON_INTEGRATION === "1";
 
 const CELLS = {
 	js: [
+		// oxlint-disable-next-line no-template-curly-in-string -- literal shell/JS text under test
 		"const quoted = await sh`sleep 0.2; printf '%s|' ${['a b', \"c'd\"]} ${'$HOME'}`;",
 		"await sh('cd sub');",
-		"const cwd = [(await sh('pwd -P')).trim(), (await sh('pwd -P', { cwd: 'sub' })).trim()];",
+		"const cwd = (await sh('pwd -P')).trim();",
 		"let failure;",
 		"try { await sh('echo boom; exit 3'); } catch (error) { failure = { name: error.name, code: error.exitCode, output: error.output }; }",
 		"print('RESULT ' + JSON.stringify({ quoted, cwd, failure }));",
@@ -67,7 +68,7 @@ const CELLS = {
 		"import json",
 		"quoted = sh(\"sleep 0.2; printf '%s|' 'a b' $(echo nested)\")",
 		'sh("cd sub")',
-		'cwd = [sh("pwd -P").strip(), sh("pwd -P", cwd="sub").strip()]',
+		'cwd = sh("pwd -P").strip()',
 		"try:",
 		'    sh("echo boom; exit 3")',
 		"except ShellError as error:",
@@ -85,24 +86,24 @@ async function runCell(language: "js" | "py"): Promise<Record<string, unknown>> 
 }
 
 describe("eval sh helper", () => {
-	it("js: quotes template values, starts each command in the session cwd or `cwd`, and throws ShellError without backgrounding", async () => {
+	it("js: quotes template values, starts each command in the session cwd, and throws ShellError without backgrounding", async () => {
 		const result = await runCell("js");
 		const root = await fs.realpath(temp.path());
 		expect(result).toEqual({
 			quoted: "a b|c'd|$HOME|",
-			cwd: [root, path.join(root, "sub")],
+			cwd: root,
 			failure: { name: "ShellError", code: 3, output: "boom\n" },
 		});
 	});
 
 	it.skipIf(!PYTHON_INTEGRATION)(
-		"py: starts each command in the session cwd or `cwd` and raises ShellError without backgrounding",
+		"py: starts each command in the session cwd and raises ShellError without backgrounding",
 		async () => {
 			const result = await runCell("py");
 			const root = await fs.realpath(temp.path());
 			expect(result).toEqual({
 				quoted: "a b|nested|",
-				cwd: [root, path.join(root, "sub")],
+				cwd: root,
 				failure: { name: "ShellError", code: 3, output: "boom\n" },
 			});
 		},

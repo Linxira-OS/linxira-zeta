@@ -1,25 +1,24 @@
-// @ts-nocheck — merge checkpoint: test callsites lag the OMP 19.1 API migration
 import { afterEach, beforeEach, describe, expect, it, vi } from "bun:test";
 import * as path from "node:path";
-import { Agent } from "@linxiraos/pi-agent-core";
-import type { AssistantMessage, Model } from "@linxiraos/pi-ai";
-import { buildModel } from "@linxiraos/pi-catalog/build";
-import { getBundledModel } from "@linxiraos/pi-catalog/models";
-import { ModelRegistry } from "@linxiraos/zeta/config/model-registry";
-import { Settings } from "@linxiraos/zeta/config/settings";
-import { SecretObfuscator } from "@linxiraos/zeta/secrets";
-import { AgentSession, type AgentSessionEvent } from "@linxiraos/zeta/session/agent-session";
-import { CacheWarmer } from "@linxiraos/zeta/session/cache-warmer";
-import { AuthStorage } from "@linxiraos/zeta/session/auth-storage";
-import { SessionManager } from "@linxiraos/zeta/session/session-manager";
-import { TempDir } from "@linxiraos/pi-utils";
+import { Agent } from "@oh-my-pi/pi-agent-core";
+import type { AssistantMessage, Model } from "@oh-my-pi/pi-ai";
+import { buildModel } from "@oh-my-pi/pi-catalog/build";
+import { getBundledModel } from "@oh-my-pi/pi-catalog/models";
+import { ModelRegistry } from "@oh-my-pi/pi-coding-agent/config/model-registry";
+import { Settings } from "@oh-my-pi/pi-coding-agent/config/settings";
+import { SecretObfuscator } from "@oh-my-pi/pi-coding-agent/secrets";
+import { AgentSession, type AgentSessionEvent } from "@oh-my-pi/pi-coding-agent/session/agent-session";
+import { CacheWarmer } from "@oh-my-pi/pi-coding-agent/session/cache-warmer";
+import { AuthStorage } from "@oh-my-pi/pi-coding-agent/session/auth-storage";
+import { SessionManager } from "@oh-my-pi/pi-coding-agent/session/session-manager";
+import { TempDir } from "@oh-my-pi/pi-utils";
 
-import { cfgCompactionEnabled } from "@linxiraos/zeta/session/context-settings";
+import { cfgCompactionEnabled } from "@oh-my-pi/pi-coding-agent/session/context-settings";
 import {
 	cfgProvidersCacheRetention,
 	cfgProvidersCacheWarming,
 	cfgRetryEnabled,
-} from "@linxiraos/zeta/session/settings";
+} from "@oh-my-pi/pi-coding-agent/session/settings";
 
 function makeConverseModel(): Model {
 	return buildModel({
@@ -235,15 +234,15 @@ describe("AgentSession auto-maintenance controls and cache-warming retention", (
 		expect(events).toEqual([
 			{
 				type: "cache_warming_start",
-				method: "prewarm",
 				phase: "streaming",
+				method: "prewarm",
 				provider: model.provider,
 				model: model.id,
 			},
 			{
 				type: "cache_warming_end",
-				method: "prewarm",
 				phase: "streaming",
+				method: "prewarm",
 				provider: model.provider,
 				model: model.id,
 				outcome: "hit",

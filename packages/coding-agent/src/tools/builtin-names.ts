@@ -10,7 +10,7 @@ export const BUILTIN_TOOL_NAMES = [
 	"debug",
 	"eval",
 	"github",
-	"tea",
+	"gitlab",
 	"glob",
 	"grep",
 	"find",
@@ -18,36 +18,19 @@ export const BUILTIN_TOOL_NAMES = [
 	"checkpoint",
 	"rewind",
 	"context_notes",
-	"canvas",
 	"new_context",
 	"security_scan",
 	"task",
 	"wait",
 	"todo",
-	"board",
-	"room_read",
-	"local_room_read",
-	"local_room_post",
-	"local_room_reply",
-	"mode",
 	"web_search",
-	"time",
-	"calendar",
 	"write",
 	"memory_edit",
 	"retain",
 	"recall",
 	"reflect",
 	"learn",
-	"super_memory",
 	"manage_skill",
-	"plugin_manager",
-	"plugin_inspect",
-	"channel_send",
-	"workspace_run",
-	"im_control",
-	"tracking_update",
-	"ssh_exec",
 ] as const;
 
 export type BuiltinToolName = (typeof BUILTIN_TOOL_NAMES)[number];
@@ -87,6 +70,7 @@ export const BUILTIN_TOOL_HELP: Record<BuiltinToolName, BuiltinToolHelp> = {
 	debug: { summary: "Debug a running process over DAP", defaultState: "on" },
 	ast_grep: { summary: "Search code with AST patterns", defaultState: "off" },
 	github: { summary: "Query and act on GitHub repositories, issues, and PRs", defaultState: "off" },
+	gitlab: { summary: "Query and act on GitLab projects, issues, MRs, and CI pipelines", defaultState: "off" },
 	checkpoint: { summary: "Save a git-based checkpoint of session state", defaultState: "off" },
 	rewind: { summary: "Rewind to a saved checkpoint", defaultState: "off" },
 	context_notes: { summary: "Read or replace the session's persistent context notes", defaultState: "off" },
@@ -98,40 +82,6 @@ export const BUILTIN_TOOL_HELP: Record<BuiltinToolName, BuiltinToolHelp> = {
 	learn: { summary: "Capture reusable lessons in long-term memory", defaultState: "off" },
 	manage_skill: { summary: "Create, update, or delete managed skills", defaultState: "off" },
 	security_scan: { summary: "Run security scans", defaultState: "off" },
-	board: { summary: "Manage the project board", defaultState: "on" },
-	calendar: { summary: "Manage project calendar events", defaultState: "on" },
-	canvas: { summary: "Create and update canvases", defaultState: "off" },
-	channel_send: {
-		summary: "Send through configured IM channel bindings",
-		defaultState: "detected",
-		detectedWhen: "channel delivery is enabled and a host sink is attached",
-	},
-	workspace_run: {
-		summary: "Run work in a configured workspace",
-		defaultState: "detected",
-		detectedWhen: "workspace execution is enabled and a host sink is attached",
-	},
-	im_control: {
-		summary: "Inspect and control IM bindings",
-		defaultState: "detected",
-		detectedWhen: "IM control is enabled and a host sink is attached",
-	},
-	local_room_read: { summary: "Read local room messages", defaultState: "on" },
-	local_room_post: { summary: "Post a message to a local room", defaultState: "on" },
-	local_room_reply: { summary: "Reply in a local room", defaultState: "on" },
-	room_read: { summary: "Read a Super Team room", defaultState: "off" },
-	mode: { summary: "Enter or leave a session mode", defaultState: "on" },
-	plugin_manager: { summary: "Manage installed plugins", defaultState: "on" },
-	plugin_inspect: { summary: "Inspect installed plugins", defaultState: "on" },
-	ssh_exec: {
-		summary: "Execute commands on a configured SSH host",
-		defaultState: "detected",
-		detectedWhen: "an SSH host is configured",
-	},
-	super_memory: { summary: "Manage shared project memory", defaultState: "on" },
-	tea: { summary: "Query and act on Gitea repositories", defaultState: "off" },
-	time: { summary: "Inspect and control time context", defaultState: "on" },
-	tracking_update: { summary: "Update project tracking documents", defaultState: "off" },
 };
 
 export const HIDDEN_TOOL_NAMES = ["yield", "goal", "think"] as const;
@@ -144,22 +94,14 @@ const CANONICAL_TOOL_NAMES: Record<string, true> = Object.fromEntries(
 	[...BUILTIN_TOOL_NAMES, ...HIDDEN_TOOL_NAMES].map(name => [name, true]),
 );
 
-/** Whether `name` is a built-in or hidden built-in tool name (case-insensitive). */
-export function isBuiltinToolName(name: string): boolean {
-	return Object.hasOwn(CANONICAL_TOOL_NAMES, name.toLowerCase());
-}
-
-/**
- * Canonicalize built-in IDs and legacy aliases. Leave plugin names unchanged.
- */
-
+/** Canonicalize built-in IDs and legacy aliases. Leave plugin names unchanged. */
 export function normalizeToolName(name: string): string {
 	const lower = name.toLowerCase();
 	return LEGACY_BUILTIN_TOOL_NAME_ALIASES.get(lower) ?? (Object.hasOwn(CANONICAL_TOOL_NAMES, lower) ? lower : name);
 }
 
 /**
- * Claude Code tool names (lowercased) and the zetacode built-in that covers each. Only names with a real
+ * Claude Code tool names (lowercased) and the omp built-in that covers each. Only names with a real
  * equivalent are listed; Claude-only tools such as `ExitPlanMode` or `KillShell` have none.
  */
 export const CLAUDE_CODE_TOOL_NAMES: ReadonlyMap<string, BuiltinToolName> = new Map([

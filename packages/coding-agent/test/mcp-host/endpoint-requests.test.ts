@@ -1,9 +1,9 @@
 import { afterEach, beforeEach, describe, expect, it } from "bun:test";
-import { createMCPJsonRpcError } from "@linxiraos/zeta/mcp/errors";
-import { MCP_NO_STORE, MCP_STALE_OK, mcpIdentity, OmpMeta } from "@linxiraos/zeta/mcp/host/contract";
-import type { McpEndpoint } from "@linxiraos/zeta/mcp/host/endpoint";
-import { cacheParamsKey, McpStore } from "@linxiraos/zeta/mcp/host/store";
-import { MCPMeta } from "@linxiraos/zeta/mcp/protocol";
+import { createMCPJsonRpcError } from "@oh-my-pi/pi-coding-agent/mcp/errors";
+import { MCP_NO_STORE, MCP_STALE_OK, mcpIdentity, OmpMeta } from "@oh-my-pi/pi-coding-agent/mcp/host/contract";
+import type { McpEndpoint } from "@oh-my-pi/pi-coding-agent/mcp/host/endpoint";
+import { cacheParamsKey, McpStore } from "@oh-my-pi/pi-coding-agent/mcp/host/store";
+import { MCPMeta } from "@oh-my-pi/pi-coding-agent/mcp/protocol";
 import { attachLink, ScriptedUpstreams, scriptedEndpoint, stdioSpec, until } from "./scripted";
 
 const STALE_OK = { [OmpMeta.cache]: MCP_STALE_OK };
@@ -52,7 +52,7 @@ describe("McpEndpoint requests", () => {
 		expect(endpoint.pids()).toEqual([pid]);
 	});
 
-	it("sends upstream neither the link's progress token nor zetacode keys, and keeps the rest of _meta", async () => {
+	it("sends upstream neither the link's progress token nor omp keys, and keeps the rest of _meta", async () => {
 		const link = attachLink(endpoint);
 		await link.call(1, "tools/call", { name: "alpha" }, { progressToken: 7, ...STALE_OK, traceparent: "00-ab" });
 		const sent = upstreams.last.calls.find(call => call.method === "tools/call");

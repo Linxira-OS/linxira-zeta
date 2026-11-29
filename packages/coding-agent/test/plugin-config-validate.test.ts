@@ -1,5 +1,5 @@
 /**
- * Regression test for `zetacode plugin config validate` (#9106).
+ * Regression test for `omp plugin config validate` (#9106).
  *
  * `handleConfigValidate` used to enumerate only `PluginManager.list()`, which
  * intentionally omits marketplace runtime packages — so an invalid constrained
@@ -10,12 +10,11 @@
  * `flags.json` is set so the renderer takes the JSON branch and avoids the theme.
  */
 import { afterEach, beforeEach, describe, expect, mock, spyOn, test } from "bun:test";
-import { getPluginCacheDir, getPluginDataDir, getPluginStateDir } from "@linxiraos/pi-utils";
-import { runPluginCommand } from "@linxiraos/zeta/cli/plugin-cli";
-import { PluginManager } from "@linxiraos/zeta/extensibility/plugins/manager";
-import type { InstalledPluginSummary } from "@linxiraos/zeta/extensibility/plugins/marketplace";
-import { MarketplaceManager } from "@linxiraos/zeta/extensibility/plugins/marketplace";
-import type { InstalledPlugin } from "@linxiraos/zeta/extensibility/plugins/types";
+import { runPluginCommand } from "@oh-my-pi/pi-coding-agent/cli/plugin-cli";
+import { PluginManager } from "@oh-my-pi/pi-coding-agent/extensibility/plugins/manager";
+import type { InstalledPluginSummary } from "@oh-my-pi/pi-coding-agent/extensibility/plugins/marketplace";
+import { MarketplaceManager } from "@oh-my-pi/pi-coding-agent/extensibility/plugins/marketplace";
+import type { InstalledPlugin } from "@oh-my-pi/pi-coding-agent/extensibility/plugins/types";
 
 describe("runPluginCommand({ action: 'config', args: ['validate'] })", () => {
 	const output: string[] = [];
@@ -55,11 +54,6 @@ describe("runPluginCommand({ action: 'config', args: ['validate'] })", () => {
 			},
 			enabledFeatures: null,
 			enabled: true,
-			storage: {
-				dataDir: getPluginDataDir("omp-commit"),
-				cacheDir: getPluginCacheDir("omp-commit"),
-				stateDir: getPluginStateDir("omp-commit"),
-			},
 		};
 
 		// list() omits marketplace runtime packages by design.
@@ -92,11 +86,6 @@ describe("runPluginCommand({ action: 'config', args: ['validate'] })", () => {
 			},
 			enabledFeatures: null,
 			enabled: true,
-			storage: {
-				dataDir: getPluginDataDir("omp-commit"),
-				cacheDir: getPluginCacheDir("omp-commit"),
-				stateDir: getPluginStateDir("omp-commit"),
-			},
 		};
 		const projectPlugin: InstalledPlugin = {
 			...userPlugin,

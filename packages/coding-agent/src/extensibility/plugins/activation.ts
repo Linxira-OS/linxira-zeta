@@ -25,7 +25,6 @@
  * rest of its behaviour (tools, hooks, commands) loads unchanged.
  */
 import { $env, parseFlag } from "@linxiraos/pi-utils";
-import { detectTerminalId } from "@linxiraos/pi-tui/driver/caps/identity";
 
 /** The pane marker the Zeta workbench injects into its terminals. */
 function isInsideZetaWorkbench(env: NodeJS.ProcessEnv = Bun.env): boolean {

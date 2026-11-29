@@ -1,9 +1,9 @@
 //! Native crash diagnostics.
 //!
 //! Installs Rust-side panic and allocation-error hooks the first time the
-//! native module loads, so any crash inside `pi-natives` writes an actionable
-//! record (thread, payload, backtrace, process/system memory counters) to disk
-//! and to stderr before the host process exits.
+//! native module loads, so any crash inside `omp-natives` writes an actionable
+//! record (thread, payload, backtrace) to disk and to stderr before the host
+//! process exits.
 //!
 //! Without these hooks, Bun receives only the bare
 //! `memory allocation of N bytes failed` line and aborts with no stack —
@@ -20,10 +20,14 @@
 //! - Backtraces are captured via [`Backtrace::force_capture`], so they work
 //!   regardless of `RUST_BACKTRACE`.
 //! - The crash log path mirrors the JS side (`packages/utils/src/dirs.ts`):
-//!   `$XDG_STATE_HOME/zeta/logs/` on Linux / macOS when the user has migrated
-//!   to XDG (i.e. that directory already exists and `ZETA_CODING_AGENT_DIR`
-//!   isn't pointed somewhere custom), otherwise `<home>/<PI_CONFIG_DIR>/logs/`
+//!   `$XDG_STATE_HOME/omp/logs/` on Linux / macOS when the user has migrated to
+//!   XDG (i.e. that directory already exists and `PI_CODING_AGENT_DIR` isn't
+//!   pointed somewhere custom), otherwise `<home>/<PI_CONFIG_DIR>/logs/`
 //!   (defaulting to `~/.zeta/logs/`).
+//! - This crate's own unit-test build writes to a per-user temp dir instead
+//!   (see `test_logs_dir`). The release addon a `bun test` process loads is not
+//!   a test build, so its crash reports still go to the path above while that
+//!   process's JS logs go to the temp dir.
 //! - Hook installation is idempotent across repeated module loads.
 
 use std::{
@@ -44,14 +48,14 @@ use std::{
 	time::{SystemTime, UNIX_EPOCH},
 };
 
-/// Default directory name for Zeta's per-user state (overridable via
+/// Default directory name for OMP's per-user state (overridable via
 /// `PI_CONFIG_DIR`, matching `packages/utils/src/dirs.ts`).
 const DEFAULT_CONFIG_DIR: &str = ".zeta";
 
-/// App name used as the XDG-root subdirectory (`$XDG_STATE_HOME/zeta/`),
+/// App name used as the XDG-root subdirectory (`$XDG_STATE_HOME/omp/`),
 /// matching `APP_NAME` in `packages/utils/src/dirs.ts`.
 #[cfg(any(target_os = "linux", target_os = "macos"))]
-const APP_NAME: &str = "zeta";
+const APP_NAME: &str = "omp";
 
 static INSTALL: Once = Once::new();
 static ALLOC_HOOK_ACTIVE: AtomicBool = AtomicBool::new(false);
@@ -95,18 +99,17 @@ pub fn install() {
 
 		std::alloc::set_alloc_error_hook(|layout| {
 			// Print the canonical line before doing anything allocation-prone.
-			// If this is genuine process-wide OOM, report formatting/path work may
-			// recursively enter this hook; the secondary entry writes the same
-			// stack-only fallback and aborts immediately.
+			// Capture raw IPs onto the stack up front so a secondary allocation
+			// failure inside `Backtrace::force_capture` or `String` formatting can
+			// still emit module+RVA frames to stderr before aborting.
 			write_alloc_failure_line(std::io::stderr(), layout.size());
-			// The memory block is written before the re-entry guard and before any
-			// allocation-prone formatting, so a genuine OOM that recurs while the
-			// report is assembled still leaves the numbers behind.
-			write_memory_block(std::io::stderr());
+			let mut raw_ips = [0usize; MAX_RAW_FRAMES];
+			let raw_len = capture_raw_frames(&mut raw_ips);
 			if ALLOC_HOOK_ACTIVE.swap(true, Ordering::AcqRel) {
+				write_raw_frames_io(std::io::stderr(), &raw_ips[..raw_len]);
 				process::abort();
 			}
-			let report = format_alloc_report(layout);
+			let report = format_alloc_report_with_frames(layout, &raw_ips[..raw_len]);
 			persist(&report, CrashKind::Alloc, true);
 			process::abort();
 		});
@@ -162,7 +165,11 @@ impl CrashKind {
 	}
 }
 
+const MAX_RAW_FRAMES: usize = 64;
+
 fn format_panic_report(info: &std::panic::PanicHookInfo<'_>) -> String {
+	let mut raw_ips = [0usize; MAX_RAW_FRAMES];
+	let raw_len = capture_raw_frames(&mut raw_ips);
 	let bt = Backtrace::force_capture();
 	let location = info.location().map_or_else(
 		|| String::from("<unknown>"),
@@ -171,20 +178,29 @@ fn format_panic_report(info: &std::panic::PanicHookInfo<'_>) -> String {
 	let mut out = report_header(CrashKind::Panic);
 	let _ = writeln!(out, "location: {location}");
 	let _ = writeln!(out, "message:  {}", panic_payload(info.payload()));
+	append_raw_frames_str(&mut out, &raw_ips[..raw_len]);
 	let _ = writeln!(out, "backtrace:\n{bt}");
 	out
 }
 
+#[cfg(test)]
 fn format_alloc_report(layout: Layout) -> String {
+	let mut raw_ips = [0usize; MAX_RAW_FRAMES];
+	let raw_len = capture_raw_frames(&mut raw_ips);
+	format_alloc_report_with_frames(layout, &raw_ips[..raw_len])
+}
+
+fn format_alloc_report_with_frames(layout: Layout, raw_ips: &[usize]) -> String {
 	// Capturing a backtrace allocates. If the global allocator is in a state
 	// where small allocations keep failing this will recurse into the hook —
 	// `Backtrace::force_capture` swallows the secondary failure internally and
-	// returns an empty backtrace, which is still strictly more useful than the
-	// nothing the default handler prints.
+	// returns an empty backtrace, while `raw_ips` was already captured onto the
+	// stack with zero heap allocations.
 	let bt = Backtrace::force_capture();
 	let mut out = report_header(CrashKind::Alloc);
 	let _ = writeln!(out, "size:      {} bytes", layout.size());
 	let _ = writeln!(out, "alignment: {} bytes", layout.align());
+	append_raw_frames_str(&mut out, raw_ips);
 	let _ = writeln!(out, "backtrace:\n{bt}");
 	out
 }
@@ -192,336 +208,288 @@ fn format_alloc_report(layout: Layout) -> String {
 fn report_header(kind: CrashKind) -> String {
 	let thread_name = thread::current().name().unwrap_or("<unnamed>").to_owned();
 	let now_ms = unix_millis();
-	let mut header = format!(
-		"pi-natives {kind} crash\npid:       {pid}\nthread:    {thread_name}\ntimestamp: {now_ms} \
+	let mut out = format!(
+		"omp-natives {kind} crash\npid:       {pid}\nthread:    {thread_name}\ntimestamp: {now_ms} \
 		 (unix ms)\n",
 		kind = kind.as_str(),
 		pid = process::id(),
 	);
-	// Both reports carry the block. The fatal allocation path also writes it to
-	// stderr on its own (see `install`) because the report itself is assembled
-	// with `format!` and may not survive a real OOM — in that one path the
-	// counters can therefore appear twice on stderr, while the file copy always
-	// rides the report.
-	// The block is rendered into a stack buffer and copied in: `String`
-	// implements `fmt::Write`, not `io::Write`. The allocation-free copy is the
-	// one the allocation-error hook writes to stderr directly.
-	let mut mem = [0u8; mem_stats::BUFFER_LEN];
-	let mem = mem_stats::take().render(&mut mem);
-	header.push_str(&String::from_utf8_lossy(mem));
-	header
+	if let Some(m) = resolve_module((install as *const ()).addr()) {
+		let _ = writeln!(out, "module:    {} (base {:#x})", m.name(), m.base);
+	}
+	out
+}
+
+/// Stack-allocated module identity (`name` + load `base`) so resolution works
+/// inside the OOM hook without touching the heap.
+struct ResolvedModule {
+	name_buf: [u8; 256],
+	name_len: usize,
+	base:     usize,
+}
+
+impl ResolvedModule {
+	fn from_bytes(bytes: &[u8], base: usize) -> Self {
+		let mut name_buf = [0u8; 256];
+		let mut len = 0;
+		for &b in bytes.iter().take(name_buf.len()) {
+			name_buf[len] = if b.is_ascii_graphic() || b == b' ' {
+				b
+			} else {
+				b'?'
+			};
+			len += 1;
+		}
+		if len == 0 {
+			let fallback = b"<unknown>";
+			name_buf[..fallback.len()].copy_from_slice(fallback);
+			len = fallback.len();
+		}
+		Self { name_buf, name_len: len, base }
+	}
+
+	#[cfg(windows)]
+	fn from_utf16_lossy(units: &[u16], base: usize) -> Self {
+		let mut raw = [0u8; 256];
+		let mut len = 0;
+		for &u in units.iter().take(raw.len()) {
+			raw[len] = u8::try_from(u)
+				.ok()
+				.filter(|b| b.is_ascii_graphic() || *b == b' ')
+				.unwrap_or(b'?');
+			len += 1;
+		}
+		Self::from_bytes(&raw[..len], base)
+	}
+
+	fn name(&self) -> &str {
+		// Guaranteed ASCII by `from_bytes`.
+		std::str::from_utf8(&self.name_buf[..self.name_len]).unwrap_or("<unknown>")
+	}
+}
+
+#[cfg(unix)]
+fn basename_bytes(path: &[u8]) -> &[u8] {
+	path
+		.iter()
+		.rposition(|&b| b == b'/')
+		.map_or(path, |idx| &path[idx + 1..])
+}
+
+#[cfg(unix)]
+fn resolve_module(addr: usize) -> Option<ResolvedModule> {
+	if addr == 0 {
+		return None;
+	}
+	// SAFETY: `Dl_info` is a plain C struct of pointers safe to zero-initialize.
+	let mut info: libc::Dl_info = unsafe { std::mem::zeroed() };
+	// SAFETY: `dladdr` inspects dynamic-linker tables for `addr` and writes only
+	// to `info`.
+	let ok = unsafe {
+		libc::dladdr(std::ptr::with_exposed_provenance::<std::ffi::c_void>(addr), &raw mut info)
+	};
+	if ok == 0 || info.dli_fbase.is_null() {
+		return None;
+	}
+	let base = info.dli_fbase.addr();
+	if addr < base {
+		return None;
+	}
+	let bytes = if info.dli_fname.is_null() {
+		b"<unknown>".as_slice()
+	} else {
+		// SAFETY: `dladdr` sets `dli_fname` to a valid NUL-terminated C string
+		// when non-null.
+		let raw = unsafe { std::ffi::CStr::from_ptr(info.dli_fname) }.to_bytes();
+		basename_bytes(raw)
+	};
+	Some(ResolvedModule::from_bytes(bytes, base))
+}
+
+#[cfg(windows)]
+fn resolve_module(addr: usize) -> Option<ResolvedModule> {
+	const GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT: u32 = 0x0000_0002;
+	const GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS: u32 = 0x0000_0004;
+	#[link(name = "kernel32")]
+	unsafe extern "system" {
+		fn GetModuleHandleExW(
+			dw_flags: u32,
+			lp_module_name: *const u16,
+			ph_module: *mut *mut std::ffi::c_void,
+		) -> i32;
+		fn GetModuleFileNameW(
+			h_module: *mut std::ffi::c_void,
+			lp_filename: *mut u16,
+			n_size: u32,
+		) -> u32;
+	}
+	if addr == 0 {
+		return None;
+	}
+	let mut module: *mut std::ffi::c_void = std::ptr::null_mut();
+	// SAFETY: `FROM_ADDRESS | UNCHANGED_REFCOUNT` queries the PEB loader table
+	// for the module containing `addr` without altering reference counts.
+	let ok = unsafe {
+		GetModuleHandleExW(
+			GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS | GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT,
+			std::ptr::with_exposed_provenance::<u16>(addr),
+			&raw mut module,
+		)
+	};
+	if ok == 0 || module.is_null() {
+		return None;
+	}
+	let base = module.addr();
+	if addr < base {
+		return None;
+	}
+	let mut wide = [0u16; 512];
+	// SAFETY: `wide` is a valid writable stack buffer of `wide.len()` UTF-16
+	// code units.
+	let len = unsafe { GetModuleFileNameW(module, wide.as_mut_ptr(), wide.len() as u32) } as usize;
+	let slice = &wide[..len.min(wide.len())];
+	let start = slice
+		.iter()
+		.rposition(|&c| c == u16::from(b'\\') || c == u16::from(b'/'))
+		.map_or(0, |idx| idx + 1);
+	Some(ResolvedModule::from_utf16_lossy(&slice[start..], base))
+}
+
+#[cfg(unix)]
+fn capture_raw_frames(buf: &mut [usize; MAX_RAW_FRAMES]) -> usize {
+	// `_Unwind_Reason_Code` is a C enum, but unwinders return values beyond the
+	// two used here (libgcc reports `_URC_FATAL_PHASE1_ERROR` when the callback
+	// stops the walk early), so model it as a plain `c_int` rather than a Rust
+	// enum, where an unlisted discriminant would be undefined behavior.
+	type UnwindReasonCode = std::ffi::c_int;
+	const URC_NO_REASON: UnwindReasonCode = 0;
+	const URC_END_OF_STACK: UnwindReasonCode = 5;
+	unsafe extern "C" {
+		fn _Unwind_Backtrace(
+			trace: extern "C" fn(*mut std::ffi::c_void, *mut std::ffi::c_void) -> UnwindReasonCode,
+			trace_argument: *mut std::ffi::c_void,
+		) -> UnwindReasonCode;
+		fn _Unwind_GetIP(ctx: *mut std::ffi::c_void) -> usize;
+	}
+	struct WalkState<'a> {
+		buf:  &'a mut [usize; MAX_RAW_FRAMES],
+		len:  usize,
+		skip: usize,
+	}
+	extern "C" fn step(ctx: *mut std::ffi::c_void, arg: *mut std::ffi::c_void) -> UnwindReasonCode {
+		// SAFETY: `arg` points to `WalkState` on `capture_raw_frames`'s stack
+		// frame.
+		let state = unsafe { &mut *arg.cast::<WalkState<'_>>() };
+		// SAFETY: `ctx` is the active frame context supplied by
+		// `_Unwind_Backtrace`.
+		let ip = unsafe { _Unwind_GetIP(ctx) };
+		if state.skip > 0 {
+			state.skip -= 1;
+			return URC_NO_REASON;
+		}
+		if ip != 0 {
+			if state.len >= MAX_RAW_FRAMES {
+				return URC_END_OF_STACK;
+			}
+			state.buf[state.len] = ip;
+			state.len += 1;
+		}
+		URC_NO_REASON
+	}
+	let mut state = WalkState { buf, len: 0, skip: 1 };
+	// SAFETY: `step` does not unwind and only mutates `state` for the duration
+	// of the call.
+	unsafe {
+		let _ = _Unwind_Backtrace(step, (&raw mut state).cast::<std::ffi::c_void>());
+	}
+	state.len
+}
+
+#[cfg(windows)]
+fn capture_raw_frames(buf: &mut [usize; MAX_RAW_FRAMES]) -> usize {
+	#[link(name = "kernel32")]
+	unsafe extern "system" {
+		fn RtlCaptureStackBackTrace(
+			frames_to_skip: u32,
+			frames_to_capture: u32,
+			back_trace: *mut *mut std::ffi::c_void,
+			back_trace_hash: *mut u32,
+		) -> u16;
+	}
+	// SAFETY: `usize` and `*mut c_void` have identical size and alignment, and
+	// `buf` has `MAX_RAW_FRAMES` elements.
+	let count = unsafe {
+		RtlCaptureStackBackTrace(
+			1,
+			MAX_RAW_FRAMES as u32,
+			buf.as_mut_ptr().cast::<*mut std::ffi::c_void>(),
+			std::ptr::null_mut(),
+		)
+	} as usize;
+	count.min(MAX_RAW_FRAMES)
+}
+
+fn append_raw_frames_str(out: &mut String, ips: &[usize]) {
+	let _ = writeln!(out, "raw_frames:");
+	for (idx, &ip) in ips.iter().enumerate() {
+		if let Some(m) = resolve_module(ip) {
+			let rva = ip - m.base;
+			let _ = writeln!(out, "  {idx:2}: {ip:#x} ({}+{rva:#x})", m.name());
+		} else {
+			let _ = writeln!(out, "  {idx:2}: {ip:#x}");
+		}
+	}
+}
+
+fn format_hex_usize(buf: &mut [u8; 18], mut value: usize) -> &[u8] {
+	const HEX: &[u8; 16] = b"0123456789abcdef";
+	let mut pos = buf.len();
+	if value == 0 {
+		pos -= 1;
+		buf[pos] = b'0';
+	} else {
+		while value > 0 {
+			pos -= 1;
+			buf[pos] = HEX[value & 0xf];
+			value >>= 4;
+		}
+	}
+	pos -= 1;
+	buf[pos] = b'x';
+	pos -= 1;
+	buf[pos] = b'0';
+	&buf[pos..]
+}
+
+fn write_raw_frames_io(mut out: impl std::io::Write, ips: &[usize]) {
+	let _ = out.write_all(b"raw_frames:\n");
+	let mut hex_ip = [0u8; 18];
+	let mut hex_rva = [0u8; 18];
+	for (idx, &ip) in ips.iter().enumerate() {
+		let _ = out.write_all(b"  ");
+		let mut dec = NumBuffer::new();
+		let idx_bytes = idx.format_into(&mut dec);
+		if idx_bytes.len() < 2 {
+			let _ = out.write_all(b" ");
+		}
+		let _ = out.write_all(idx_bytes.as_bytes());
+		let _ = out.write_all(b": ");
+		let _ = out.write_all(format_hex_usize(&mut hex_ip, ip));
+		if let Some(m) = resolve_module(ip) {
+			let rva = ip - m.base;
+			let _ = out.write_all(b" (");
+			let _ = out.write_all(m.name().as_bytes());
+			let _ = out.write_all(b"+");
+			let _ = out.write_all(format_hex_usize(&mut hex_rva, rva));
+			let _ = out.write_all(b")");
+		}
+		let _ = out.write_all(b"\n");
+	}
 }
 fn write_alloc_failure_line(mut out: impl std::io::Write, size: usize) {
 	let _ = out.write_all(b"memory allocation of ");
 	let _ = out.write_all(size.format_into(&mut NumBuffer::new()).as_bytes());
 	let _ = out.write_all(b" bytes failed\n");
-}
-
-/// Append the process/system memory block to `out`.
-///
-/// Allocation-free by construction: the snapshot is read through syscalls and
-/// rendered with integer arithmetic into a stack buffer, so the
-/// allocation-error hook can call this while the allocator has nothing left to
-/// hand out.
-fn write_memory_block(mut out: impl std::io::Write) {
-	let mut buf = [0u8; mem_stats::BUFFER_LEN];
-	let bytes = mem_stats::take().render(&mut buf);
-	if !bytes.is_empty() {
-		let _ = out.write_all(bytes);
-	}
-}
-
-/// Process and system memory counters embedded in crash reports.
-///
-/// The allocation-error hook runs exactly when the allocator is exhausted, so
-/// nothing here may allocate: both platforms fill a struct of plain integers
-/// through syscalls, and [`Snapshot::render`] formats into a caller-provided
-/// stack buffer.
-///
-/// Windows numbers come from `K32GetProcessMemoryInfo` and
-/// `GlobalMemoryStatusEx`; both are exported by `kernel32`, so no new
-/// `windows-sys` feature (and therefore no `MODULE.bazel.lock` churn) is
-/// involved. Linux numbers come from `/proc` through `libc`. Other platforms
-/// report nothing — macOS is outside the release surface, and an empty block
-/// beats numbers no one can trust.
-mod mem_stats {
-	use std::io::Write as _;
-
-	/// Stack buffer the snapshot is rendered into; the block never exceeds it.
-	pub(super) const BUFFER_LEN: usize = 512;
-
-	/// Integer-only memory counters, every value in bytes. Each field is
-	/// optional because no single platform reports all of them.
-	#[derive(Clone, Copy, Default)]
-	pub(super) struct Snapshot {
-		/// Resident set size of this process.
-		pub(super) rss:                     Option<u64>,
-		/// Peak resident set size of this process.
-		pub(super) peak_rss:                Option<u64>,
-		/// Committed private bytes of this process.
-		pub(super) commit:                  Option<u64>,
-		/// Physical memory available to the system.
-		pub(super) system_available:        Option<u64>,
-		/// Physical memory installed in the system.
-		pub(super) system_total:            Option<u64>,
-		/// Commit charge the system can still hand out.
-		pub(super) system_commit_available: Option<u64>,
-		/// System commit limit.
-		pub(super) system_commit_limit:     Option<u64>,
-	}
-
-	impl Snapshot {
-		/// Render the block into `buf`, returning the bytes to write. Empty when
-		/// no counter was readable or `buf` cannot hold the first line.
-		pub(super) fn render<'b>(&self, buf: &'b mut [u8]) -> &'b [u8] {
-			let mut out = SliceWriter { buf: &mut *buf, len: 0 };
-			if self.rss.is_none() && self.peak_rss.is_none() && self.system_total.is_none() {
-				return &[];
-			}
-			if self.rss.is_some() || self.peak_rss.is_some() || self.commit.is_some() {
-				let _ = write!(&mut out, "memory:    ");
-				let mut first = true;
-				write_optional_mib(&mut out, &mut first, "rss", self.rss);
-				write_optional_mib(&mut out, &mut first, "peak", self.peak_rss);
-				write_optional_mib(&mut out, &mut first, "commit", self.commit);
-				let _ = writeln!(&mut out);
-			}
-			if self.system_total.is_some()
-				|| self.system_available.is_some()
-				|| self.system_commit_limit.is_some()
-			{
-				let _ = write!(&mut out, "system:    ");
-				let mut first = true;
-				write_optional_mib(&mut out, &mut first, "available", self.system_available);
-				write_optional_mib(&mut out, &mut first, "total", self.system_total);
-				write_optional_mib(
-					&mut out,
-					&mut first,
-					"commit available",
-					self.system_commit_available,
-				);
-				write_optional_mib(&mut out, &mut first, "commit limit", self.system_commit_limit);
-				let _ = writeln!(&mut out);
-			}
-			&out.buf[..out.len]
-		}
-	}
-
-	/// `label 123.4 MiB`, comma-separated after the first entry of a line.
-	/// Integer arithmetic on tenths of a MiB keeps this heap-free.
-	fn write_optional_mib(
-		out: &mut SliceWriter<'_>,
-		first: &mut bool,
-		label: &str,
-		value: Option<u64>,
-	) {
-		let Some(value) = value else {
-			return;
-		};
-		let tenths = (u128::from(value) * 10 + 524_288) / 1_048_576;
-		let separator = if *first { "" } else { ", " };
-		*first = false;
-		let _ = write!(out, "{separator}{label} {}.{} MiB", tenths / 10, tenths % 10);
-	}
-
-	/// `Write` sink over a caller-owned slice; short writes truncate the block
-	/// instead of growing it.
-	struct SliceWriter<'a> {
-		buf: &'a mut [u8],
-		len: usize,
-	}
-
-	impl std::io::Write for SliceWriter<'_> {
-		fn write(&mut self, bytes: &[u8]) -> std::io::Result<usize> {
-			let room = self.buf.len().saturating_sub(self.len);
-			let take = room.min(bytes.len());
-			self.buf[self.len..self.len + take].copy_from_slice(&bytes[..take]);
-			self.len += take;
-			Ok(take)
-		}
-
-		fn flush(&mut self) -> std::io::Result<()> {
-			Ok(())
-		}
-	}
-
-	#[cfg(target_os = "linux")]
-	pub(super) fn take() -> Snapshot {
-		// 4 KiB covers `/proc/self/statm` (a few dozen bytes) and `/proc/meminfo`
-		// (~1.5 KiB) with room to spare.
-		let mut buf = [0u8; 4096];
-		let mut snap = Snapshot::default();
-		if let Some(len) = read_proc(c"/proc/self/statm", &mut buf) {
-			let page_size = page_size_bytes();
-			if page_size > 0 {
-				// statm: size resident shared text lib data dt, in pages.
-				if let Some(pages) = field_as_u64(&buf[..len], b' ', 1) {
-					snap.rss = Some(pages.saturating_mul(page_size));
-				}
-			}
-		}
-		if let Some(len) = read_proc(c"/proc/meminfo", &mut buf) {
-			let info = &buf[..len];
-			snap.system_total = meminfo_field(info, b"MemTotal:");
-			snap.system_available = meminfo_field(info, b"MemAvailable:");
-		}
-		snap
-	}
-
-	#[cfg(target_os = "linux")]
-	fn page_size_bytes() -> u64 {
-		// SAFETY: `sysconf` only reads process configuration, takes no pointers,
-		// and `_SC_PAGESIZE` is a valid name on Linux; the result is
-		// range-checked below, so no precondition can be violated by this
-		// call itself.
-		let size = unsafe { libc::sysconf(libc::_SC_PAGESIZE) };
-		if size > 0 { size as u64 } else { 0 }
-	}
-
-	/// Read up to `buf.len()` bytes of a NUL-terminated path with raw syscalls,
-	/// returning the byte count actually read.
-	#[cfg(target_os = "linux")]
-	fn read_proc(path: &core::ffi::CStr, buf: &mut [u8]) -> Option<usize> {
-		// SAFETY: `path` is a `CStr`, so it is NUL-terminated and lives for the
-		// call; the flags are plain constants. Failure is reported as a negative
-		// descriptor, which is checked below.
-		let fd = unsafe {
-			libc::open(path.as_ptr().cast::<libc::c_char>(), libc::O_RDONLY | libc::O_CLOEXEC)
-		};
-		if fd < 0 {
-			return None;
-		}
-		let mut total = 0usize;
-		while total < buf.len() {
-			// SAFETY: `fd` is a descriptor this function opened and has not closed
-			// yet, and the pointer/length describe the unread tail of a live stack
-			// buffer, so the kernel's write stays inside it.
-			let read = unsafe {
-				libc::read(fd, buf[total..].as_mut_ptr().cast::<libc::c_void>(), buf.len() - total)
-			};
-			if read <= 0 {
-				break;
-			}
-			total += usize::try_from(read).unwrap_or(0);
-		}
-		// SAFETY: `fd` was opened above and this is the only close on any path
-		// that reaches it (the early return happens before a descriptor exists).
-		unsafe { libc::close(fd) };
-		Some(total)
-	}
-
-	/// Whitespace-separated field `index` of `text`, parsed as `u64`.
-	#[cfg(target_os = "linux")]
-	fn field_as_u64(text: &[u8], separator: u8, index: usize) -> Option<u64> {
-		text
-			.split(|byte| *byte == separator)
-			.filter(|field| !field.is_empty())
-			.nth(index)
-			.and_then(parse_u64)
-	}
-
-	/// Leading decimal digits of `digits`, or `None` when there are none.
-	#[cfg(target_os = "linux")]
-	fn parse_u64(digits: &[u8]) -> Option<u64> {
-		let mut value = 0u64;
-		let mut seen = false;
-		for byte in digits {
-			if !byte.is_ascii_digit() {
-				break;
-			}
-			seen = true;
-			value = value.checked_mul(10)?.checked_add(u64::from(byte - b'0'))?;
-		}
-		seen.then_some(value)
-	}
-
-	/// `MemTotal:`-style `/proc/meminfo` line, converted from KiB to bytes.
-	#[cfg(target_os = "linux")]
-	fn meminfo_field(info: &[u8], prefix: &[u8]) -> Option<u64> {
-		for line in info.split(|byte| *byte == b'\n') {
-			let Some(rest) = line.strip_prefix(prefix) else {
-				continue;
-			};
-			let start = rest.iter().position(u8::is_ascii_digit)?;
-			return parse_u64(&rest[start..]).map(|kib| kib.saturating_mul(1024));
-		}
-		None
-	}
-
-	#[cfg(target_os = "windows")]
-	pub(super) fn take() -> Snapshot {
-		// Hand-rolled because the workspace's `windows-sys` feature list does not
-		// include `Win32_System_ProcessStatus`/`Win32_System_SystemInformation`,
-		// and adding features would churn `MODULE.bazel.lock` for a crash report.
-		// ABI mirrors MSDN; the layouts are `#[repr(C)]` and stable.
-		#[repr(C)]
-		#[allow(dead_code, reason = "ABI layout mirror: fields are read by the OS call, not by us")]
-		struct ProcessMemoryCounters {
-			cb: u32,
-			page_fault_count: u32,
-			peak_working_set_size: usize,
-			working_set_size: usize,
-			quota_peak_paged_pool_usage: usize,
-			quota_paged_pool_usage: usize,
-			quota_peak_non_paged_pool_usage: usize,
-			quota_non_paged_pool_usage: usize,
-			pagefile_usage: usize,
-			peak_pagefile_usage: usize,
-		}
-		#[repr(C)]
-		#[allow(dead_code, reason = "ABI layout mirror: fields are read by the OS call, not by us")]
-		struct MemoryStatusEx {
-			length:                 u32,
-			memory_load:            u32,
-			total_phys:             u64,
-			avail_phys:             u64,
-			total_page_file:        u64,
-			avail_page_file:        u64,
-			total_virtual:          u64,
-			avail_virtual:          u64,
-			avail_extended_virtual: u64,
-		}
-		#[link(name = "kernel32")]
-		unsafe extern "system" {
-			fn GetCurrentProcess() -> *mut core::ffi::c_void;
-			fn K32GetProcessMemoryInfo(
-				process: *mut core::ffi::c_void,
-				counters: *mut ProcessMemoryCounters,
-				cb: u32,
-			) -> i32;
-			fn GlobalMemoryStatusEx(status: *mut MemoryStatusEx) -> i32;
-		}
-
-		let mut snap = Snapshot::default();
-		// SAFETY: both structs are `#[repr(C)]` integer mirrors of the documented
-		// ABI and every bit pattern is valid for them; each call receives a
-		// pointer to a local whose size field is set to that local's size,
-		// and both report failure with a zero return, which is checked
-		// before any field is read.
-		unsafe {
-			let mut counters: ProcessMemoryCounters = core::mem::zeroed();
-			counters.cb = core::mem::size_of::<ProcessMemoryCounters>() as u32;
-			if K32GetProcessMemoryInfo(GetCurrentProcess(), &raw mut counters, counters.cb) != 0 {
-				snap.rss = Some(counters.working_set_size as u64);
-				snap.peak_rss = Some(counters.peak_working_set_size as u64);
-				snap.commit = Some(counters.pagefile_usage as u64);
-			}
-			let mut status: MemoryStatusEx = core::mem::zeroed();
-			status.length = core::mem::size_of::<MemoryStatusEx>() as u32;
-			if GlobalMemoryStatusEx(&raw mut status) != 0 {
-				snap.system_total = Some(status.total_phys);
-				snap.system_available = Some(status.avail_phys);
-				snap.system_commit_limit = Some(status.total_page_file);
-				snap.system_commit_available = Some(status.avail_page_file);
-			}
-		}
-		snap
-	}
-
-	#[cfg(not(any(target_os = "linux", target_os = "windows")))]
-	pub(super) fn take() -> Snapshot {
-		Snapshot::default()
-	}
 }
 
 /// Extract a printable message from a panic payload captured by
@@ -560,7 +528,7 @@ fn persist(report: &str, kind: CrashKind, echo_stderr: bool) {
 		let _ = f.sync_data();
 		if echo_stderr {
 			let _ =
-				writeln!(std::io::stderr(), "pi-natives crash report written to {}", path.display());
+				writeln!(std::io::stderr(), "omp-natives crash report written to {}", path.display());
 		}
 	}
 }
@@ -604,7 +572,7 @@ fn resolve_logs_dir(
 	config_dir_override: Option<&OsStr>,
 	xdg_state_logs: Option<PathBuf>,
 ) -> PathBuf {
-	// XDG takes precedence so users who migrated to `$XDG_STATE_HOME/zeta/logs/`
+	// XDG takes precedence so users who migrated to `$XDG_STATE_HOME/omp/logs/`
 	// see native crash reports in the same directory the JS logger rotates.
 	if let Some(p) = xdg_state_logs {
 		return p;
@@ -618,12 +586,12 @@ fn resolve_logs_dir(
 
 /// Compute the XDG-state logs dir if the runtime environment matches the
 /// JS-side eligibility rules in `packages/utils/src/dirs.ts`: linux/macos,
-/// `$XDG_STATE_HOME` set, `$XDG_STATE_HOME/zeta` exists on disk, and
-/// `ZETA_CODING_AGENT_DIR` is unset or pointing at the default agent dir.
+/// `$XDG_STATE_HOME` set, `$XDG_STATE_HOME/omp` exists on disk, and
+/// `PI_CODING_AGENT_DIR` is unset or pointing at the default agent dir.
 #[cfg(any(target_os = "linux", target_os = "macos"))]
 fn xdg_state_logs_from_env(home: &Path, config_dir_override: Option<&OsStr>) -> Option<PathBuf> {
 	let default_agent_dir = default_agent_dir(home, config_dir_override);
-	let agent_override = std::env::var_os("ZETA_CODING_AGENT_DIR");
+	let agent_override = std::env::var_os("PI_CODING_AGENT_DIR");
 	let xdg_state_home = std::env::var_os("XDG_STATE_HOME");
 	xdg_state_logs(
 		xdg_state_home.as_deref(),
@@ -640,14 +608,14 @@ fn xdg_state_logs_from_env(_home: &Path, _config_dir_override: Option<&OsStr>) -
 }
 
 /// Pure XDG-eligibility computation extracted for unit testing — no env
-/// reads, no fs reads. `zeta_dir_exists` decides whether the candidate
-/// `<xdg_state_home>/zeta` actually lives on disk.
+/// reads, no fs reads. `omp_dir_exists` decides whether the candidate
+/// `<xdg_state_home>/omp` actually lives on disk.
 #[cfg(any(target_os = "linux", target_os = "macos"))]
 fn xdg_state_logs(
 	xdg_state_home: Option<&OsStr>,
 	agent_dir_override: Option<&OsStr>,
 	default_agent_dir: &Path,
-	zeta_dir_exists: impl FnOnce(&Path) -> bool,
+	omp_dir_exists: impl FnOnce(&Path) -> bool,
 ) -> Option<PathBuf> {
 	if let Some(ov) = agent_dir_override.filter(|s| !s.is_empty()) {
 		// `path.resolve(value)` on the JS side: make absolute against cwd
@@ -659,11 +627,11 @@ fn xdg_state_logs(
 		}
 	}
 	let xdg = xdg_state_home.filter(|s| !s.is_empty())?;
-	let zeta_dir = Path::new(xdg).join(APP_NAME);
-	if !zeta_dir_exists(&zeta_dir) {
+	let omp_dir = Path::new(xdg).join(APP_NAME);
+	if !omp_dir_exists(&omp_dir) {
 		return None;
 	}
-	Some(zeta_dir.join("logs"))
+	Some(omp_dir.join("logs"))
 }
 #[cfg(any(target_os = "linux", target_os = "macos"))]
 fn default_agent_dir(home: &Path, config_dir_override: Option<&OsStr>) -> PathBuf {
@@ -738,12 +706,21 @@ mod tests {
 	}
 
 	#[test]
-	fn alloc_report_contains_size_alignment_and_backtrace() {
+	fn alloc_report_contains_size_alignment_module_rvas_and_backtrace() {
 		let layout = Layout::from_size_align(7714, 8).unwrap();
 		let report = format_alloc_report(layout);
-		assert!(report.contains("pi-natives alloc crash"), "report missing header: {report}");
+		assert!(report.contains("omp-natives alloc crash"), "report missing header: {report}");
+		assert!(report.contains("module:    "), "report missing module base header: {report}");
+		assert!(report.contains("(base 0x"), "report missing module hex base: {report}");
 		assert!(report.contains("size:      7714 bytes"), "report missing size: {report}");
 		assert!(report.contains("alignment: 8 bytes"), "report missing alignment: {report}");
+		assert!(report.contains("raw_frames:\n"), "report missing raw_frames section: {report}");
+		let m = resolve_module((install as *const ()).addr()).expect("current module resolves");
+		assert!(
+			report.contains(&format!("({}+0x", m.name())),
+			"raw_frames missing module+RVA entry for {}: {report}",
+			m.name()
+		);
 		assert!(report.contains("backtrace:"), "report missing backtrace section: {report}");
 		assert!(
 			report.contains(&format!("pid:       {}", process::id())),
@@ -752,62 +729,33 @@ mod tests {
 		assert!(report.contains("thread:"), "report missing thread: {report}");
 	}
 
-	#[cfg(any(target_os = "linux", target_os = "windows"))]
 	#[test]
-	fn alloc_report_carries_memory_counters() {
-		let layout = Layout::from_size_align(1, 8).unwrap();
-		let report = format_alloc_report(layout);
-		assert!(report.contains("memory:"), "report missing memory block: {report}");
+	fn stack_only_raw_frame_writer_matches_string_rva_format() {
+		let ip = (install as *const ()).addr();
+		let m = resolve_module(ip).expect("current module resolves");
+		let rva = ip - m.base;
+		let mut buf = Vec::new();
+		write_raw_frames_io(&mut buf, &[ip, 0]);
+		let text = String::from_utf8(buf).unwrap();
+		let mut expected = String::new();
+		append_raw_frames_str(&mut expected, &[ip, 0]);
+		assert_eq!(text, expected);
+		assert!(text.contains(&format!("({}+{rva:#x})", m.name())), "unexpected output: {text}");
 	}
 
 	#[test]
-	fn memory_block_renders_known_values_without_allocating() {
-		let snap = mem_stats::Snapshot {
-			rss: Some(1024 * 1_048_576),
-			peak_rss: Some(2048 * 1_048_576),
-			commit: Some(512 * 1_048_576),
-			system_available: Some(4096 * 1_048_576),
-			system_total: Some(32768 * 1_048_576),
-			..mem_stats::Snapshot::default()
-		};
-		let mut buf = [0u8; mem_stats::BUFFER_LEN];
-		let text = String::from_utf8_lossy(snap.render(&mut buf)).into_owned();
-		assert_eq!(
-			text,
-			"memory:    rss 1024.0 MiB, peak 2048.0 MiB, commit 512.0 MiB\nsystem:    available \
-			 4096.0 MiB, total 32768.0 MiB\n"
-		);
-	}
-
-	#[test]
-	fn memory_block_truncates_into_a_small_buffer() {
-		let snap =
-			mem_stats::Snapshot { rss: Some(1024 * 1_048_576), ..mem_stats::Snapshot::default() };
-		// One byte short of the label: the block is cut at the buffer edge and
-		// the write machinery stops there instead of growing a byte to fit.
-		let mut tiny = [0u8; 12];
-		let rendered = snap.render(&mut tiny);
-		assert_eq!(rendered, b"memory:    r");
-		// Exactly the label fits, and nothing beyond it.
-		let mut label_only = [0u8; 11];
-		assert_eq!(snap.render(&mut label_only), b"memory:    ");
-	}
-
-	#[test]
-	fn memory_block_is_empty_when_nothing_is_readable() {
-		let mut buf = [0u8; mem_stats::BUFFER_LEN];
-		assert!(mem_stats::Snapshot::default().render(&mut buf).is_empty());
-	}
-
-	#[cfg(target_os = "linux")]
-	#[test]
-	fn snapshot_reads_process_and_system_memory() {
-		let snap = mem_stats::take();
-		let rss = snap.rss.expect("rss from /proc/self/statm");
-		let total = snap.system_total.expect("MemTotal from /proc/meminfo");
-		assert!(rss > 0, "rss must be positive, got {rss}");
-		assert!(total > 0, "system total must be positive, got {total}");
-		assert!(rss <= total, "rss {rss} cannot exceed installed memory {total}");
+	fn raw_frame_capture_stops_at_cap_on_deep_stacks() {
+		#[inline(never)]
+		fn recurse(depth: usize, buf: &mut [usize; MAX_RAW_FRAMES]) -> usize {
+			if depth == 0 {
+				return capture_raw_frames(buf);
+			}
+			std::hint::black_box(recurse(std::hint::black_box(depth - 1), buf))
+		}
+		let mut buf = [0usize; MAX_RAW_FRAMES];
+		let len = recurse(MAX_RAW_FRAMES * 2, &mut buf);
+		assert_eq!(len, MAX_RAW_FRAMES);
+		assert!(buf.iter().all(|&ip| ip != 0), "captured a null frame: {buf:x?}");
 	}
 
 	#[test]
@@ -875,7 +823,7 @@ mod tests {
 	#[cfg(any(target_os = "linux", target_os = "macos"))]
 	#[test]
 	fn xdg_state_logs_ignores_empty_agent_dir_override() {
-		// An empty ZETA_CODING_AGENT_DIR is "unset", not a divergent override; it
+		// An empty PI_CODING_AGENT_DIR is "unset", not a divergent override; it
 		// must not disable XDG resolution.
 		let dir = xdg_state_logs(
 			Some(OsStr::new("/xdg/state")),
@@ -883,7 +831,7 @@ mod tests {
 			Path::new("/tmp/pi-natives-test-home/.zeta/agent"),
 			|_p| true,
 		);
-		assert_eq!(dir, Some(PathBuf::from("/xdg/state/zeta/logs")));
+		assert_eq!(dir, Some(PathBuf::from("/xdg/state/omp/logs")));
 	}
 
 	#[test]
@@ -898,9 +846,9 @@ mod tests {
 		let dir = resolve_logs_dir(
 			Path::new("/tmp/pi-natives-test-home"),
 			None,
-			Some(PathBuf::from("/xdg/state/zeta/logs")),
+			Some(PathBuf::from("/xdg/state/omp/logs")),
 		);
-		assert_eq!(dir, PathBuf::from("/xdg/state/zeta/logs"));
+		assert_eq!(dir, PathBuf::from("/xdg/state/omp/logs"));
 	}
 
 	#[cfg(any(target_os = "linux", target_os = "macos"))]
@@ -912,7 +860,7 @@ mod tests {
 			Path::new("/tmp/pi-natives-test-home/.zeta/agent"),
 			|_p| true,
 		);
-		assert_eq!(dir, Some(PathBuf::from("/xdg/state/zeta/logs")));
+		assert_eq!(dir, Some(PathBuf::from("/xdg/state/omp/logs")));
 	}
 
 	#[cfg(any(target_os = "linux", target_os = "macos"))]
@@ -938,9 +886,8 @@ mod tests {
 	#[cfg(any(target_os = "linux", target_os = "macos"))]
 	#[test]
 	fn xdg_state_logs_skipped_when_agent_dir_overridden() {
-		// `ZETA_CODING_AGENT_DIR` pointing elsewhere mirrors the JS `isDefault
-		// === false` branch in `packages/utils/src/dirs.ts` and must
-		// disable XDG.
+		// `PI_CODING_AGENT_DIR` pointing elsewhere mirrors the JS `isDefault ===
+		// false` branch in `packages/utils/src/dirs.ts` and must disable XDG.
 		let dir = xdg_state_logs(
 			Some(OsStr::new("/xdg/state")),
 			Some(OsStr::new("/some/custom/agent")),
@@ -960,7 +907,7 @@ mod tests {
 			&default_agent,
 			|_p| true,
 		);
-		assert_eq!(dir, Some(PathBuf::from("/xdg/state/zeta/logs")));
+		assert_eq!(dir, Some(PathBuf::from("/xdg/state/omp/logs")));
 	}
 
 	#[cfg(any(target_os = "linux", target_os = "macos"))]

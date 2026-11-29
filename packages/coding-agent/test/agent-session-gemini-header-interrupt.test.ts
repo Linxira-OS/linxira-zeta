@@ -1,6 +1,6 @@
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "bun:test";
 import * as path from "node:path";
-import { Agent } from "@linxiraos/pi-agent-core";
+import { Agent } from "@oh-my-pi/pi-agent-core";
 import type {
 	Api,
 	AssistantMessage,
@@ -9,17 +9,17 @@ import type {
 	Model,
 	SimpleStreamOptions,
 	ThinkingContent,
-} from "@linxiraos/pi-ai";
-import { createMockModel } from "@linxiraos/pi-ai/providers/mock";
-import { AssistantMessageEventStream } from "@linxiraos/pi-ai/utils/event-stream";
-import { GEMINI_HEADER_RUNAWAY_THRESHOLD } from "@linxiraos/pi-ai/utils/thinking-loop";
-import { TempDir } from "@linxiraos/pi-utils";
-import { ModelRegistry } from "@linxiraos/zeta/config/model-registry";
-import { Settings } from "@linxiraos/zeta/config/settings";
-import { AgentSession, type AgentSessionEvent } from "@linxiraos/zeta/session/agent-session";
-import { AuthStorage } from "@linxiraos/zeta/session/auth-storage";
-import { convertToLlm } from "@linxiraos/zeta/session/messages";
-import { SessionManager } from "@linxiraos/zeta/session/session-manager";
+} from "@oh-my-pi/pi-ai";
+import { createMockModel } from "@oh-my-pi/pi-ai/providers/mock";
+import { AssistantMessageEventStream } from "@oh-my-pi/pi-ai/utils/event-stream";
+import { GEMINI_HEADER_RUNAWAY_THRESHOLD } from "@oh-my-pi/pi-ai/utils/thinking-loop";
+import { ModelRegistry } from "@oh-my-pi/pi-coding-agent/config/model-registry";
+import { Settings } from "@oh-my-pi/pi-coding-agent/config/settings";
+import { AgentSession, type AgentSessionEvent } from "@oh-my-pi/pi-coding-agent/session/agent-session";
+import { AuthStorage } from "@oh-my-pi/pi-coding-agent/session/auth-storage";
+import { convertToLlm } from "@oh-my-pi/pi-coding-agent/session/messages";
+import { SessionManager } from "@oh-my-pi/pi-coding-agent/session/session-manager";
+import { TempDir } from "@oh-my-pi/pi-utils";
 
 function emptyUsage(): AssistantMessage["usage"] {
 	return {
@@ -229,6 +229,31 @@ describe("AgentSession Gemini header-runaway interrupt", () => {
 		expect(assistants[0].content).toEqual([{ type: "text", text: "Acted: called a tool." }]);
 		const replaysHeaders = messages.some(m => m.role === "assistant" && /Refining Stage/.test(messageText(m)));
 		expect(replaysHeaders).toBe(false);
+	});
+
+	it("lets the reasoning run after the reminder finish instead of interrupting it again", async () => {
+		let call = 0;
+		buildSession((model, _context, options) => {
+			call++;
+			if (call === 1) return headerRunawayStream(model, options);
+			if (call === 2) return headerRunawayStream(model, options, "Answered after long reasoning.");
+			return successStream(model, "Restarted after a repeat interrupt.");
+		});
+		const notices: Array<Extract<AgentSessionEvent, { type: "notice" }>> = [];
+		session?.subscribe(event => {
+			if (event.type === "notice") notices.push(event);
+		});
+
+		await session?.prompt("Analyze this statically, without tools");
+		await session?.waitForIdle();
+
+		expect(call).toBe(2);
+		expect(notices.filter(n => n.source === "loop-guard")).toHaveLength(1);
+		const assistants = (session?.agent.state.messages ?? []).filter(
+			(m): m is AssistantMessage => m.role === "assistant",
+		);
+		expect(assistants).toHaveLength(1);
+		expect(assistants[0].content.at(-1)).toEqual({ type: "text", text: "Answered after long reasoning." });
 	});
 
 	it("does not interrupt when the tool-call reminder setting is off", async () => {

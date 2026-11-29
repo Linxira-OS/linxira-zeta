@@ -1,10 +1,10 @@
 import { describe, expect, it } from "bun:test";
-import { type } from "@linxiraos/zeta-schema";
-import { Agent } from "@linxiraos/pi-agent-core";
-import { normalizeTools } from "@linxiraos/pi-agent-core/agent-loop";
-import { getBundledModel } from "@linxiraos/pi-catalog/models";
-import type { AgentTool } from "@linxiraos/pi-agent-core/types";
-import { INTENT_FIELD } from "@linxiraos/pi-wire";
+import { type } from "@oh-my-pi/omptype";
+import { Agent } from "@oh-my-pi/pi-agent-core";
+import { normalizeTools } from "@oh-my-pi/pi-agent-core/agent-loop";
+import { getBundledModel } from "@oh-my-pi/pi-catalog/models";
+import type { AgentTool } from "@oh-my-pi/pi-agent-core/types";
+import { INTENT_FIELD } from "@oh-my-pi/pi-wire";
 
 const toolSchema = type({
 	path: type("string").describe("where to read"),
@@ -238,5 +238,29 @@ describe("normalizeTools — union-shaped schemas", () => {
 		const params = out?.parameters as Record<string, unknown>;
 		expect(params.properties).toBeUndefined();
 		expect(params.required).toBeUndefined();
+	});
+});
+
+describe("normalizeTools — instance state", () => {
+	// Transports that serialize the context whole (pi-native, proxy) shipped each
+	// tool's `session` with every request: megabytes per call.
+	it("emits only Tool fields from a class-based tool", () => {
+		class SessionTool implements AgentTool<typeof toolSchema> {
+			readonly name = "demo";
+			readonly label = "Demo";
+			readonly description = "reads things";
+			readonly parameters = toolSchema;
+			readonly strict = true;
+			readonly customWireName = "demo_wire";
+			constructor(readonly session: { transcript: string }) {}
+			async execute() {
+				return { content: [{ type: "text" as const, text: "ok" }] };
+			}
+		}
+		const [out] =
+			normalizeTools([new SessionTool({ transcript: "x".repeat(10_000) })], { injectIntent: false }) ?? [];
+		const wire = JSON.parse(JSON.stringify(out));
+		expect(Object.keys(wire).sort()).toEqual(["customWireName", "description", "name", "parameters", "strict"]);
+		expect(wire).toMatchObject({ name: "demo", strict: true, customWireName: "demo_wire" });
 	});
 });

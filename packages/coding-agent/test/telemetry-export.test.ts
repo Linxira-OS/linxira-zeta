@@ -3,9 +3,11 @@ import * as fs from "node:fs/promises";
 import * as os from "node:os";
 import * as path from "node:path";
 import { fileURLToPath } from "node:url";
-import type { CostEstimatorContext } from "@linxiraos/pi-agent-core";
-import { initTelemetryExport, isTelemetryExportEnabled } from "@linxiraos/zeta/telemetry-export";
-import { estimateProviderCost } from "@linxiraos/zeta/telemetry-export-otlp";
+import type { CostEstimatorContext } from "@oh-my-pi/pi-agent-core";
+import { Settings } from "@oh-my-pi/pi-coding-agent/config/settings";
+import { initTelemetryExport, isTelemetryExportEnabled } from "@oh-my-pi/pi-coding-agent/telemetry-export";
+import { estimateProviderCost } from "@oh-my-pi/pi-coding-agent/telemetry-export-otlp";
+import { cfgTelemetryOtlpExportEnabled } from "@oh-my-pi/pi-coding-agent/telemetry-settings";
 
 /**
  * Gating contract for the OTLP export bootstrap. These cases all short-circuit
@@ -33,7 +35,7 @@ const tempDirs: string[] = [];
 
 /**
  * Environment for a probe subprocess that must not read the developer's real
- * zetacode dotenv files (zetacode keeps `OTEL_*` from them in a private map that the SDK
+ * omp dotenv files (omp keeps `OTEL_*` from them in a private map that the SDK
  * window exposes): an empty HOME and agent dir, with every variable `dirs.ts`
  * uses to locate them cleared.
  */
@@ -44,9 +46,9 @@ async function cleanProbeEnv(): Promise<Record<string, string | undefined>> {
 		...process.env,
 		HOME: home,
 		USERPROFILE: home,
-		ZETA_PROFILE: undefined,
+		OMP_PROFILE: undefined,
 		PI_PROFILE: undefined,
-		ZETA_CODING_AGENT_DIR: undefined,
+		PI_CODING_AGENT_DIR: undefined,
 		PI_CONFIG_DIR: undefined,
 		XDG_DATA_HOME: undefined,
 		XDG_STATE_HOME: undefined,
@@ -71,12 +73,8 @@ afterEach(async () => {
 describe("initTelemetryExport gating", () => {
 	it("keeps OTLP export disabled when the user opts out despite configured endpoints", async () => {
 		process.env.OTEL_EXPORTER_OTLP_TRACES_ENDPOINT = "http://localhost:4318/v1/traces";
-		process.env.OTEL_EXPORTER_OTLP_LOGS_ENDPOINT = "http://localhost:4318/v1/logs";
-		process.env.OTEL_EXPORTER_OTLP_METRICS_ENDPOINT = "http://localhost:4318/v1/metrics";
-		// Zeta runs with TELEMETRY_EXPORT_ENABLED = false (main.ts): we operate no
-		// collector, so export is hard-off with no opt-in surface. This case is the
-		// product invariant — configured endpoints must not start an exporter.
-		await initTelemetryExport(false);
+		const settings = Settings.isolated({ "telemetry.otlpExportEnabled": false });
+		await initTelemetryExport(cfgTelemetryOtlpExportEnabled.get(settings));
 		expect(isTelemetryExportEnabled()).toBe(false);
 	});
 

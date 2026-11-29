@@ -1,10 +1,10 @@
 import { describe, expect, it } from "bun:test";
-import { Settings } from "@linxiraos/zeta/config/settings";
-import type { AgentSession } from "@linxiraos/zeta/session/agent-session";
-import type { ToolSession } from "@linxiraos/zeta/tools";
-import { YieldTool } from "@linxiraos/zeta/tools/yield";
-import { attachIrcWakeTurnMonitor } from "@linxiraos/zeta/task/executor";
-import type { AgentDefinition } from "@linxiraos/zeta/task/types";
+import { Settings } from "@oh-my-pi/pi-coding-agent/config/settings";
+import type { AgentSession } from "@oh-my-pi/pi-coding-agent/session/agent-session";
+import type { ToolSession } from "@oh-my-pi/pi-coding-agent/tools";
+import { YieldTool } from "@oh-my-pi/pi-coding-agent/tools/yield";
+import { attachIrcWakeTurnMonitor } from "@oh-my-pi/pi-coding-agent/task/executor";
+import type { AgentDefinition } from "@oh-my-pi/pi-coding-agent/task/types";
 import { createSessionDefaults } from "../helpers/session-defaults";
 
 function toolSession(overrides: Partial<ToolSession> = {}): ToolSession {

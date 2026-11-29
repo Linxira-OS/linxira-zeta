@@ -1,23 +1,22 @@
-// @ts-nocheck — merge checkpoint: test callsites lag the OMP 19.1 API migration
 import { afterEach, beforeEach, describe, expect, it, spyOn, vi } from "bun:test";
 import * as nodeFs from "node:fs";
 import * as fs from "node:fs/promises";
-import { TempDir } from "@linxiraos/pi-utils";
-import { VERSION } from "@linxiraos/pi-utils/dirs";
-import { findFreeCdpPort } from "@linxiraos/zeta/tools/browser/attach";
-import { RelayBridge, type RelaySocket } from "@linxiraos/zeta/tools/browser/relay/bridge";
+import { RelayBridge, type RelaySocket } from "@oh-my-pi/pi-coding-agent/tools/browser/relay/bridge";
 import {
 	extensionIdForPath,
 	installedRelayExtensionVersion,
 	relayExtensionFiles,
-	unpackedExtensionId,
 	writeRelayExtension,
-} from "@linxiraos/zeta/tools/browser/relay/extension-files";
-import { installRelayExtension } from "@linxiraos/zeta/tools/browser/relay/installs";
-import type { RelayToExtMessage, TabSnapshot } from "@linxiraos/zeta/tools/browser/relay/protocol";
-import { type RelayServer, startRelayServer } from "@linxiraos/zeta/tools/browser/relay/server";
+} from "@oh-my-pi/pi-coding-agent/tools/browser/relay/extension-files";
+import type {
+	RelayExtensionStamp,
+	RelayToExtMessage,
+	TabSnapshot,
+} from "@oh-my-pi/pi-coding-agent/tools/browser/relay/protocol";
+import { TempDir } from "@oh-my-pi/pi-utils";
+import { VERSION } from "@oh-my-pi/pi-utils/dirs";
 
-const OLD = "1.3.0";
+const OLD = "18.6.1";
 const EXTENSION_ID = "abcdefghijklmnopabcdefghijklmnop";
 
 class FakeExtSocket implements RelaySocket {
@@ -51,7 +50,8 @@ function tab(tabId: number): TabSnapshot {
 
 interface Hello {
 	instanceId?: string;
-	zetaVersion?: string;
+	ompVersion?: string;
+	ompBuild?: string;
 	reloadProtocol?: number;
 	extensionId?: string;
 	attachedTabIds?: number[];
@@ -60,7 +60,8 @@ interface Hello {
 function hello(bridge: RelayBridge, socket: FakeExtSocket, opts: Hello = {}): void {
 	const {
 		instanceId = "chrome",
-		zetaVersion = OLD,
+		ompVersion = OLD,
+		ompBuild,
 		reloadProtocol = 1,
 		extensionId = EXTENSION_ID,
 		attachedTabIds = [],
@@ -74,7 +75,8 @@ function hello(bridge: RelayBridge, socket: FakeExtSocket, opts: Hello = {}): vo
 			userAgent: "test",
 			browserVersion: "Chrome/155.0.0.0",
 			discardedTabsProtocol: 1,
-			zetaVersion,
+			ompVersion,
+			ompBuild,
 			reloadProtocol,
 			tabs: [tab(1)],
 			attachedTabIds,
@@ -83,7 +85,11 @@ function hello(bridge: RelayBridge, socket: FakeExtSocket, opts: Hello = {}): vo
 }
 
 /** A bridge whose updater records the ids it was asked about and resolves when the test says. */
-function bridgeWithUpdater(): { bridge: RelayBridge; calls: string[]; finish: (updated: boolean) => Promise<void> } {
+function bridgeWithUpdater(): {
+	bridge: RelayBridge;
+	calls: string[];
+	finish: (updated: boolean) => Promise<void>;
+} {
 	const calls: string[] = [];
 	const pending: Array<(updated: boolean) => void> = [];
 	const bridge = new RelayBridge({
@@ -121,7 +127,7 @@ describe("relay extension self-update decisions", () => {
 		expect(socket.closed).toBe(true);
 		expect(bridge.ready).toBe(false);
 		const reloaded = new FakeExtSocket();
-		hello(bridge, reloaded, { zetaVersion: VERSION });
+		hello(bridge, reloaded, { ompVersion: VERSION });
 		expect(bridge.ready).toBe(true);
 		expect(bridge.versionInfo("ws://x/cdp").ompExtensionVersion).toBe(VERSION);
 		expect(calls).toHaveLength(1);
@@ -131,7 +137,10 @@ describe("relay extension self-update decisions", () => {
 		const { bridge, finish } = bridgeWithUpdater();
 		const reloading = new FakeExtSocket();
 		hello(bridge, reloading, { instanceId: "chrome" });
-		hello(bridge, new FakeExtSocket(), { instanceId: "edge", zetaVersion: VERSION });
+		hello(bridge, new FakeExtSocket(), {
+			instanceId: "edge",
+			ompVersion: VERSION,
+		});
 		await finish(true);
 		expect(reloading.reloads).toBe(1);
 		expect(bridge.ready).toBe(true);
@@ -157,17 +166,17 @@ describe("relay extension self-update decisions", () => {
 		expect(bridge.ready).toBe(true);
 	});
 
-	it("leaves an extension installed by this zetacode or a newer one alone", () => {
+	it("leaves an extension installed by this omp or a newer one alone", () => {
 		const { bridge, calls } = bridgeWithUpdater();
-		hello(bridge, new FakeExtSocket(), { zetaVersion: VERSION });
-		hello(bridge, new FakeExtSocket(), { zetaVersion: "999.0.0" });
+		hello(bridge, new FakeExtSocket(), { ompVersion: VERSION });
+		hello(bridge, new FakeExtSocket(), { ompVersion: "999.0.0" });
 		expect(calls).toEqual([]);
 	});
 
-	it("leaves an extension with no Zeta version stamp alone", () => {
+	it("leaves an extension with no omp version stamp alone", () => {
 		const { bridge, calls } = bridgeWithUpdater();
-		hello(bridge, new FakeExtSocket(), { zetaVersion: "" });
-		hello(bridge, new FakeExtSocket(), { zetaVersion: "dev" });
+		hello(bridge, new FakeExtSocket(), { ompVersion: "" });
+		hello(bridge, new FakeExtSocket(), { ompVersion: "dev" });
 		expect(calls).toEqual([]);
 	});
 
@@ -230,7 +239,11 @@ describe("relay extension self-update decisions", () => {
 			hello(bridge, socket);
 			bridge.cdpMessage(
 				conn,
-				JSON.stringify({ id: 1, method: "Target.createTarget", params: { background: true } }),
+				JSON.stringify({
+					id: 1,
+					method: "Target.createTarget",
+					params: { background: true },
+				}),
 			);
 			await flushMicrotasks();
 			const create = socket.messages.find(msg => msg.t === "rpc" && msg.op === "createTab") as { id: number };
@@ -242,7 +255,12 @@ describe("relay extension self-update decisions", () => {
 			expect(calls).toEqual([]);
 			bridge.extMessage(
 				socket,
-				JSON.stringify({ t: "rpcResult", id: create.id, ok: true, result: { tab: tab(2) } }),
+				JSON.stringify({
+					t: "rpcResult",
+					id: create.id,
+					ok: true,
+					result: { tab: tab(2) },
+				}),
 			);
 			await flushMicrotasks();
 			const close = socket.messages.find(msg => msg.t === "rpc" && msg.op === "removeTab") as {
@@ -291,19 +309,34 @@ describe("relay extension self-update decisions", () => {
 		expect(socket.reloads).toBe(1);
 	});
 
-	it("waits out a tab create and its close when the client left mid-create, so the tab zetacode opened is closed", async () => {
+	it("waits out a tab create and its close when the client left mid-create, so the tab omp opened is closed", async () => {
 		const { bridge, calls, finish } = bridgeWithUpdater();
 		const conn = bridge.cdpConnected(FAKE_CDP);
 		const socket = new FakeExtSocket();
 		hello(bridge, socket);
-		bridge.cdpMessage(conn, JSON.stringify({ id: 1, method: "Target.createTarget", params: { background: true } }));
+		bridge.cdpMessage(
+			conn,
+			JSON.stringify({
+				id: 1,
+				method: "Target.createTarget",
+				params: { background: true },
+			}),
+		);
 		await flushMicrotasks();
 		const create = socket.messages.find(msg => msg.t === "rpc" && msg.op === "createTab") as { id: number };
 		bridge.cdpClosed(conn);
 		await finish(true);
 		// A reload now would cut the create off, and the reloaded extension's new browser session retires its tab id.
 		expect(calls).toEqual([]);
-		bridge.extMessage(socket, JSON.stringify({ t: "rpcResult", id: create.id, ok: true, result: { tab: tab(2) } }));
+		bridge.extMessage(
+			socket,
+			JSON.stringify({
+				t: "rpcResult",
+				id: create.id,
+				ok: true,
+				result: { tab: tab(2) },
+			}),
+		);
 		await flushMicrotasks();
 		const close = socket.messages.find(msg => msg.t === "rpc" && msg.op === "removeTab") as {
 			id: number;
@@ -326,11 +359,23 @@ describe("relay extension self-update decisions", () => {
 		const code = new Bun.CryptoHasher("sha256").update("chrome").digest("base64url").slice(0, 8);
 		bridge.cdpMessage(
 			conn,
-			JSON.stringify({ id: 1, method: "Target.closeTarget", params: { targetId: `PAGE${code}.1` } }),
+			JSON.stringify({
+				id: 1,
+				method: "Target.closeTarget",
+				params: { targetId: `PAGE${code}.1` },
+			}),
 		);
 		await flushMicrotasks();
 		const refused = socket.messages.find(msg => msg.t === "rpc" && msg.op === "removeTab") as { id: number };
-		bridge.extMessage(socket, JSON.stringify({ t: "rpcResult", id: refused.id, ok: false, error: "dragging" }));
+		bridge.extMessage(
+			socket,
+			JSON.stringify({
+				t: "rpcResult",
+				id: refused.id,
+				ok: false,
+				error: "dragging",
+			}),
+		);
 		await flushMicrotasks();
 		bridge.cdpClosed(conn);
 		await finish(true);
@@ -357,7 +402,7 @@ describe("relay extension self-update decisions", () => {
 		expect(again.reloads).toBe(0);
 		bridge.extClosed(again);
 		const newer = new FakeExtSocket();
-		hello(bridge, newer, { zetaVersion: "1.2.0" });
+		hello(bridge, newer, { ompVersion: "18.7.0" });
 		await finish(true);
 		expect(newer.reloads).toBe(1);
 		const back = new FakeExtSocket();
@@ -366,6 +411,82 @@ describe("relay extension self-update decisions", () => {
 		expect(back.reloads).toBe(0);
 		expect(calls).toHaveLength(2);
 		expect(bridge.ready).toBe(true);
+	});
+});
+
+describe("reloading into the installed folder", () => {
+	/** A bridge whose extension folder holds `installed.stamp`, and that must never rewrite a folder itself. */
+	function bridgeWithFolder(stamp: RelayExtensionStamp | null): {
+		bridge: RelayBridge;
+		installed: { stamp: RelayExtensionStamp | null };
+		writes: string[];
+	} {
+		const installed = { stamp };
+		const writes: string[] = [];
+		const bridge = new RelayBridge({
+			installedStamp: () => Promise.resolve(installed.stamp),
+			updateExtension: extensionId => {
+				writes.push(extensionId);
+				return Promise.resolve(true);
+			},
+		});
+		return { bridge, installed, writes };
+	}
+
+	it("reloads an extension running another build of this omp version, once per running build", async () => {
+		const { bridge, writes } = bridgeWithFolder({
+			ompVersion: VERSION,
+			ompBuild: "rebuilt",
+		});
+		const socket = new FakeExtSocket();
+		hello(bridge, socket, { ompVersion: VERSION, ompBuild: "stale" });
+		await flushMicrotasks();
+		expect(socket.reloads).toBe(1);
+		expect(socket.closed).toBe(true);
+		// Chrome kept the old service worker: the same build is back, and asking again would loop.
+		const back = new FakeExtSocket();
+		hello(bridge, back, { ompVersion: VERSION, ompBuild: "stale" });
+		await flushMicrotasks();
+		expect(back.reloads).toBe(0);
+		expect(writes).toEqual([]);
+	});
+
+	it("leaves an extension running its folder's build alone until a recheck finds the folder changed", async () => {
+		const { bridge, installed } = bridgeWithFolder({
+			ompVersion: VERSION,
+			ompBuild: "current",
+		});
+		const socket = new FakeExtSocket();
+		hello(bridge, socket, { ompVersion: VERSION, ompBuild: "current" });
+		await flushMicrotasks();
+		expect(socket.reloads).toBe(0);
+		installed.stamp = { ompVersion: VERSION, ompBuild: "rebuilt" };
+		bridge.recheckExtensions();
+		await flushMicrotasks();
+		expect(socket.reloads).toBe(1);
+	});
+
+	it("waits for the last CDP client to leave before reloading", async () => {
+		const { bridge } = bridgeWithFolder({
+			ompVersion: VERSION,
+			ompBuild: "rebuilt",
+		});
+		const conn = bridge.cdpConnected(FAKE_CDP);
+		const socket = new FakeExtSocket();
+		hello(bridge, socket, { ompVersion: VERSION, ompBuild: "stale" });
+		await flushMicrotasks();
+		expect(socket.reloads).toBe(0);
+		bridge.cdpClosed(conn);
+		await flushMicrotasks();
+		expect(socket.reloads).toBe(1);
+	});
+
+	it("never reloads an extension whose folder omp does not manage", async () => {
+		const { bridge } = bridgeWithFolder(null);
+		const socket = new FakeExtSocket();
+		hello(bridge, socket, { ompVersion: VERSION, ompBuild: "anything" });
+		await flushMicrotasks();
+		expect(socket.reloads).toBe(0);
 	});
 });
 
@@ -382,136 +503,87 @@ describe("Chrome's unpacked extension id", () => {
 	});
 });
 
-describe("relay extension self-update on a real relay", () => {
+describe("writing the omp extension", () => {
 	let home: TempDir;
-	let registryFile: string;
-	let relay: RelayServer | undefined;
-	const sockets: WebSocket[] = [];
 
 	beforeEach(async () => {
 		home = await TempDir.create("@omp-relay-self-update-");
-		registryFile = home.join("installs.json");
 	});
 
 	afterEach(async () => {
-		for (const socket of sockets.splice(0)) socket.close();
-		relay?.stop();
-		relay = undefined;
 		await home.remove();
 	});
 
-	/** Start a relay keeping `dir` current; `settled` resolves after `count` reload requests or stopped updates. */
-	async function startRelay(
-		dir: string,
-		count = 1,
-	): Promise<{ port: number; events: string[]; settled: Promise<void> }> {
-		const port = await findFreeCdpPort();
-		const events: string[] = [];
-		const settled = Promise.withResolvers<void>();
-		let outcomes = 0;
-		relay = startRelayServer({
-			port,
-			group: false,
-			installRegistryFile: registryFile,
-			log: message => {
-				events.push(message);
-				if (message !== "extension reloading into update" && message !== "extension update stopped") return;
-				if (++outcomes === count) settled.resolve();
-			},
-		});
-		return { port, events, settled: settled.promise };
-	}
+	it("installs the side panel, worker, content scripts, and icons under Chrome's expected paths", async () => {
+		const dir = home.join("extension");
+		expect(await writeRelayExtension(dir, VERSION)).toBe(true);
 
-	/** Dial the relay as the extension Chrome loaded from `loadedFrom` in browser `instanceId`, and say hello. */
-	async function dialExtension(port: number, loadedFrom: string, instanceId = "chrome"): Promise<void> {
-		const socket = new WebSocket(`ws://127.0.0.1:${port}/ext`, {
-			headers: { Origin: `chrome-extension://${await unpackedExtensionId(loadedFrom)}` },
-		});
-		sockets.push(socket);
-		const opened = Promise.withResolvers<void>();
-		socket.addEventListener("open", () => opened.resolve(), { once: true });
-		await opened.promise;
-		socket.send(
-			JSON.stringify({
-				t: "hello",
-				instanceId,
-				userAgent: "test",
-				browserVersion: "Chrome/155.0.0.0",
-				discardedTabsProtocol: 1,
-				zetaVersion: OLD,
-				reloadProtocol: 1,
-				tabs: [],
-				attachedTabIds: [],
-			}),
-		);
-	}
-
-	async function expectCurrentFiles(dir: string): Promise<void> {
 		const files = await relayExtensionFiles(VERSION);
-		for (const name in files) {
-			const expected = files[name]!;
-			const actual = Buffer.from(await Bun.file(`${dir}/${name}`).bytes());
-			expect(actual).toEqual(Buffer.isBuffer(expected) ? expected : Buffer.from(expected));
+		const text = (name: string): string => {
+			const content = files[name];
+			if (typeof content !== "string") throw new Error(`${name} should be a text asset`);
+			return content;
+		};
+		// What Chrome loads by name: the manifest's worker, side panel and icons; the files the worker injects or opens
+		// (content scripts, the offscreen page); and the scripts and styles those pages pull in.
+		const manifest: {
+			background: { service_worker: string };
+			side_panel: { default_path: string };
+			icons: Record<string, string>;
+			action: { default_icon: Record<string, string> };
+		} = JSON.parse(text("manifest.json"));
+		const worker = manifest.background.service_worker;
+		const needed = new Set([
+			"manifest.json",
+			worker,
+			manifest.side_panel.default_path,
+			...Object.values(manifest.icons),
+			...Object.values(manifest.action.default_icon),
+			...Array.from(text(worker).matchAll(/"([\w/-]+\.(?:css|html|js|png))"/g), match => match[1]!),
+		]);
+		for (const page of [...needed].filter(name => name.endsWith(".html"))) {
+			for (const match of text(page).matchAll(/\b(?:src|href)="([^"]+)"/g)) needed.add(match[1]!);
 		}
-	}
+		expect([...needed].filter(name => !Object.hasOwn(files, name))).toEqual([]);
 
-	it("rewrites the copy Chrome loaded from the install directory to this omp's files and asks for a reload", async () => {
-		const dir = home.join("extension");
-		await installRelayExtension(dir, { registryFile });
-		await writeRelayExtension(dir, OLD);
-		const { port, events, settled } = await startRelay(dir);
-		await dialExtension(port, dir);
-		await settled;
-		expect(events).toContain("extension reloading into update");
-		await expectCurrentFiles(dir);
+		// Every shipped file lands at its own path with the content the installing omp stamped.
+		for (const [name, expected] of Object.entries(files)) {
+			const installed = Buffer.from(await Bun.file(home.join(`extension/${name}`)).arrayBuffer());
+			expect(installed.length).toBeGreaterThan(0);
+			if (typeof expected === "string") expect(installed.toString("utf8")).toBe(expected);
+			else expect(installed).toEqual(Buffer.from(expected));
+		}
+
+		for (const [size, name] of Object.entries(manifest.icons)) {
+			const icon = Buffer.from(await Bun.file(home.join(`extension/${name}`)).arrayBuffer());
+			expect(icon.subarray(0, 8).toString("hex")).toBe("89504e470d0a1a0a");
+			expect(icon.readUInt32BE(16)).toBe(Number(size));
+			expect(icon.readUInt32BE(20)).toBe(Number(size));
+		}
 	});
 
-	it("reloads every Chrome profile that loaded the install directory, writing its files one at a time", async () => {
+	it("repairs a corrupted nested icon even when the installed version matches", async () => {
 		const dir = home.join("extension");
-		await installRelayExtension(dir, { registryFile });
-		await writeRelayExtension(dir, OLD);
-		const { port, events, settled } = await startRelay(dir, 3);
-		await Promise.all(["work", "home", "test"].map(profile => dialExtension(port, dir, profile)));
-		await settled;
-		expect(events.filter(event => event === "extension reloading into update")).toHaveLength(3);
-		expect(events).not.toContain("extension update stopped");
-		await expectCurrentFiles(dir);
-	});
+		const icon = home.join("extension/icons/omp-32.png");
+		await writeRelayExtension(dir, VERSION);
+		const original = await Bun.file(icon).bytes();
+		await Bun.write(icon, original.with(0, 0));
 
-	it("leaves an extension loaded from another directory alone", async () => {
-		const dir = home.join("extension");
-		const elsewhere = home.join("dev-build");
-		await installRelayExtension(dir, { registryFile });
-		await writeRelayExtension(dir, OLD);
-		await writeRelayExtension(elsewhere, OLD);
-		const { port, events, settled } = await startRelay(dir);
-		await dialExtension(port, elsewhere);
-		await settled;
-		expect(events).toContain("extension update stopped");
-		expect(await installedRelayExtensionVersion(dir)).toBe(OLD);
-		expect(await installedRelayExtensionVersion(elsewhere)).toBe(OLD);
-	});
-
-	it("leaves files a newer zetacode installed for that omp's relay", async () => {
-		const dir = home.join("extension");
-		await installRelayExtension(dir, { registryFile });
-		await writeRelayExtension(dir, "999.0.0");
-		const { port, events, settled } = await startRelay(dir);
-		await dialExtension(port, dir);
-		await settled;
-		expect(events).toContain("extension update stopped");
-		expect(await installedRelayExtensionVersion(dir)).toBe("999.0.0");
+		expect(await writeRelayExtension(dir, VERSION)).toBe(true);
+		expect(await Bun.file(icon).bytes()).toEqual(original);
+		expect(await writeRelayExtension(dir, VERSION)).toBe(false);
 	});
 
 	it("writes background.js last, so an update that fails midway leaves the old version reported", async () => {
 		const dir = home.join("extension");
-		await installRelayExtension(dir, { registryFile });
 		await writeRelayExtension(dir, OLD);
 		// Publishing the new manifest fails (a full disk, an I/O error); background.js has not been written yet.
 		const rename = nodeFs.promises.rename.bind(nodeFs.promises);
 		const spy = spyOn(nodeFs.promises, "rename").mockImplementation(async (from, to) => {
 			if (String(to).endsWith("manifest.json")) {
-				throw Object.assign(new Error("EIO: i/o error, rename"), { code: "EIO" });
+				throw Object.assign(new Error("EIO: i/o error, rename"), {
+					code: "EIO",
+				});
 			}
 			return rename(from, to);
 		});
@@ -521,13 +593,13 @@ describe("relay extension self-update on a real relay", () => {
 			spy.mockRestore();
 		}
 		expect(await Bun.file(home.join("extension/background.js")).text()).toBe(
-			(await relayExtensionFiles(OLD))["background.js"]!,
+			(await relayExtensionFiles(OLD))["background.js"],
 		);
+		expect((await fs.readdir(dir)).filter(name => name.endsWith(".tmp"))).toEqual([]);
 	});
 
 	it("replaces a file Windows refuses to rename over, as when Chrome or antivirus holds it", async () => {
 		const dir = home.join("extension");
-		await installRelayExtension(dir, { registryFile });
 		await writeRelayExtension(dir, OLD);
 		const rename = nodeFs.promises.rename.bind(nodeFs.promises);
 		let refused = 0;
@@ -546,7 +618,7 @@ describe("relay extension self-update on a real relay", () => {
 		expect(refused).toBeGreaterThan(1);
 		expect(await installedRelayExtensionVersion(dir)).toBe(VERSION);
 		expect(await Bun.file(home.join("extension/background.js")).text()).toBe(
-			(await relayExtensionFiles(VERSION))["background.js"]!,
+			(await relayExtensionFiles(VERSION))["background.js"],
 		);
 		expect((await fs.readdir(dir)).filter(name => name.endsWith(".tmp") || name.endsWith(".bak"))).toEqual([]);
 	});

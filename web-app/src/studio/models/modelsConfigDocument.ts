@@ -111,7 +111,7 @@ export function mergeModelsConfigLayers(
   panel: ModelsConfigDocument | undefined,
 ): ModelsConfigDocument {
   return {
-    providers: { ...(panel?.providers ?? {}), ...(user?.providers ?? {}) },
+    providers: { ...panel?.providers, ...user?.providers },
   };
 }
 

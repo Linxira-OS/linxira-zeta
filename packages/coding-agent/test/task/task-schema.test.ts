@@ -1,16 +1,16 @@
 import { afterEach, describe, expect, it, vi } from "bun:test";
-import { type } from "@linxiraos/zeta-schema";
-import type { Model } from "@linxiraos/pi-ai";
-import { createMockModel } from "@linxiraos/pi-ai/providers/mock";
-import { Settings } from "@linxiraos/zeta/config/settings";
-import { TaskTool, taskSchema } from "@linxiraos/zeta/task";
-import { loadBundledAgents } from "@linxiraos/zeta/task/agents";
-import * as discoveryModule from "@linxiraos/zeta/task/discovery";
-import { cfgTaskPerCallModel, cfgTaskPerCallModelAllow } from "@linxiraos/zeta/task/settings";
-import { getTaskSchema } from "@linxiraos/zeta/task/types";
-import type { AgentDefinition } from "@linxiraos/zeta/task/types";
-import type { ToolSession } from "@linxiraos/zeta/tools";
-import { isRecord } from "@linxiraos/pi-utils";
+import { type } from "@oh-my-pi/omptype";
+import type { Model } from "@oh-my-pi/pi-ai";
+import { createMockModel } from "@oh-my-pi/pi-ai/providers/mock";
+import { Settings } from "@oh-my-pi/pi-coding-agent/config/settings";
+import { TaskTool, taskSchema } from "@oh-my-pi/pi-coding-agent/task";
+import { loadBundledAgents } from "@oh-my-pi/pi-coding-agent/task/agents";
+import * as discoveryModule from "@oh-my-pi/pi-coding-agent/task/discovery";
+import { cfgTaskPerCallModel, cfgTaskPerCallModelAllow } from "@oh-my-pi/pi-coding-agent/task/settings";
+import { getTaskSchema } from "@oh-my-pi/pi-coding-agent/task/types";
+import type { AgentDefinition } from "@oh-my-pi/pi-coding-agent/task/types";
+import type { ToolSession } from "@oh-my-pi/pi-coding-agent/tools";
+import { isRecord } from "@oh-my-pi/pi-utils";
 
 let taskSchemaSessionIndex = 0;
 

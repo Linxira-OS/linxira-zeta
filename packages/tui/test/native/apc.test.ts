@@ -7,8 +7,8 @@ import {
 	parseTspApc,
 	type RawTspMessage,
 	TspChunkReader,
-} from "@linxiraos/pi-tui/native/apc";
-import type { TspEvent } from "@linxiraos/pi-wire";
+} from "@oh-my-pi/pi-tui/native/apc";
+import type { TspEvent } from "@oh-my-pi/pi-wire";
 
 const encoder = new TextEncoder();
 
@@ -84,7 +84,7 @@ describe("TSP framing", () => {
 		expect(JSON.parse(hello.body)).toEqual({
 			q: "hello",
 			v: [1],
-			app: "zetacode",
+			app: "omp",
 			features: ["edit", "undo", "send"],
 			ver: "1.2",
 		});
@@ -126,6 +126,23 @@ describe("TSP framing", () => {
 		}
 	});
 
+	it("decodes the annotated picture Tern hands back and rejects malformed ones", () => {
+		const picture: TspEvent = {
+			ev: "change",
+			sf: "s:1",
+			id: "a.img",
+			value: { mime: "image/jpeg", data: "QUJD", w: 640, h: 480 },
+		};
+		expect(decodeTspEvent(JSON.stringify(picture))).toEqual(picture);
+		for (const value of [
+			{ mime: "image/gif", data: "QUJD", w: 640, h: 480 },
+			{ mime: "image/png", data: 5, w: 640, h: 480 },
+			{ mime: "image/png", data: "QUJD", w: "640", h: 480 },
+			{ mime: "image/png", data: "QUJD", w: 640 },
+		])
+			expect(decodeTspEvent(JSON.stringify({ ...picture, value }))).toBeNull();
+	});
+
 	it("decodes events tolerantly and rejects malformed ones", () => {
 		expect(decodeTspEvent('{"ev":"toggle","sf":"s","id":"a","collapsed":true,"future":1}')).toEqual({
 			ev: "toggle",
@@ -151,14 +168,5 @@ describe("TSP framing", () => {
 			kinds: ["col"],
 			x: 2,
 		} as never);
-	});
-});
-
-describe("TSP OSC framing", () => {
-	it("encodes guest output and hello as OSC 877 for ConPTY", () => {
-		const hello = encodeHelloQuery({ ver: "1.2" }, "osc");
-		expect(hello.startsWith("\x1b]877;tsp;q;")).toBe(true);
-		expect(hello.endsWith("\x1b\\")).toBe(true);
-		expect(encodeTsp("f", "{}", undefined, 1024, "osc")).toBe("\x1b]877;tsp;f;{}\x1b\\");
 	});
 });

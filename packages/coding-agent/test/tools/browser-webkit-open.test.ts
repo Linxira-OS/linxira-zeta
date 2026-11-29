@@ -1,28 +1,27 @@
-// @ts-nocheck — merge checkpoint: test callsites lag the OMP 19.1 API migration
 /**
  * `browser.open` on omp's WebKit host, end to end through the prelude host
  * against a fake `ABHost` process: no real engine and no real Chromium.
  */
 import { afterEach, beforeEach, describe, expect, it, spyOn, vi } from "bun:test";
-import { Settings } from "@linxiraos/zeta/config/settings";
-import { createBrowserPrelude } from "@linxiraos/zeta/tools/browser";
-import * as launch from "@linxiraos/zeta/tools/browser/launch";
-import * as registry from "@linxiraos/zeta/tools/browser/registry";
-import * as supervisor from "@linxiraos/zeta/tools/browser/tab-supervisor";
-import type { ToolSession } from "@linxiraos/zeta/tools/index";
+import { Settings } from "@oh-my-pi/pi-coding-agent/config/settings";
+import { createBrowserPrelude } from "@oh-my-pi/pi-coding-agent/tools/browser";
+import * as launch from "@oh-my-pi/pi-coding-agent/tools/browser/launch";
+import * as registry from "@oh-my-pi/pi-coding-agent/tools/browser/registry";
+import * as supervisor from "@oh-my-pi/pi-coding-agent/tools/browser/tab-supervisor";
+import type { ToolSession } from "@oh-my-pi/pi-coding-agent/tools/index";
 import { createFakeHost, type FakeHost, type FakeHostMode, isProcessAlive } from "./webkit-fake-host";
 
-// Ambient browser env of the developer's shell (and of an zetacode running the suite) must not pick the backend.
+// Ambient browser env of the developer's shell (and of an omp running the suite) must not pick the backend.
 const ENV_KEYS = [
 	"PI_BROWSER_WEBKIT",
 	"PI_BROWSER_WEBKIT_PATH",
 	"PI_BROWSER_RELAY",
-	"ZETA_BROWSER_TERN",
+	"PI_BROWSER_TERN",
 	"PI_BROWSER_CMUX",
-	"ZETA_PANE_SOCKET",
-	"ZETA_PANE",
+	"TERN_PANE_SOCKET",
+	"TERN_PANE",
 	"CMUX_SOCKET_PATH",
-	// Inherited from an interactive zetacode when the tests run from its bash tool.
+	// Inherited from an interactive omp when the tests run from its bash tool.
 	"PI_TERMINAL_OWNER_PID",
 ];
 
@@ -103,7 +102,7 @@ function stubChromium() {
 	return preflight;
 }
 
-describe.skipIf(process.platform === "win32")("browser.open on omp's WebKit host", () => {
+describe("browser.open on omp's WebKit host", () => {
 	it("opens each tab as one block of a single host and seeds its identity once, per session", async () => {
 		const host = await useFakeHost();
 		const sessionA = makeSession("session-a");
@@ -144,7 +143,7 @@ describe.skipIf(process.platform === "win32")("browser.open on omp's WebKit host
 		const host = await useFakeHost(mode);
 		const preflight = stubChromium();
 		const text = await open(makeSession("session-fallback"), "wk-fallback");
-		expect(text).toStartWith('Opened tab "wk-fallback" on zetacode\'s headless Chromium');
+		expect(text).toStartWith('Opened tab "wk-fallback" on omp\'s headless Chromium');
 		expect(text).toContain("opened Chromium instead");
 		expect(text).toContain(reason);
 		// The driver is shared with Tern; nothing a WebKit tab reports may call the backend Tern.
@@ -205,8 +204,8 @@ describe.skipIf(process.platform === "win32")("browser.open on omp's WebKit host
 	it("opens omp's WebKit browser when Tern, chosen automatically, cannot show one", async () => {
 		const host = await useFakeHost();
 		// A Tern pane whose daemon is gone.
-		process.env.ZETA_PANE_SOCKET = `${host.dir}/no-tern.sock`;
-		process.env.ZETA_PANE = "3";
+		process.env.TERN_PANE_SOCKET = `${host.dir}/no-tern.sock`;
+		process.env.TERN_PANE = "3";
 		const text = await open(makeSession("session-tern"), "wk-after-tern");
 		expect(text).toStartWith('Opened tab "wk-after-tern" on omp\'s headless WebKit browser');
 		expect(text).toContain("Tern cannot show a browser here");
@@ -216,14 +215,14 @@ describe.skipIf(process.platform === "win32")("browser.open on omp's WebKit host
 	it("goes on to Chromium when neither Tern nor the WebKit host can open the tab", async () => {
 		const host = await useFakeHost("exit-on-hello");
 		stubChromium();
-		process.env.ZETA_PANE_SOCKET = `${host.dir}/no-tern.sock`;
-		process.env.ZETA_PANE = "3";
+		process.env.TERN_PANE_SOCKET = `${host.dir}/no-tern.sock`;
+		process.env.TERN_PANE = "3";
 		const text = await open(makeSession("session-chain"), "wk-chain");
-		expect(text).toStartWith('Opened tab "wk-chain" on zetacode\'s headless Chromium');
+		expect(text).toStartWith('Opened tab "wk-chain" on omp\'s headless Chromium');
 		// Both notes say where the tab ended up, not where the first fallback meant to go.
 		expect(text).toMatch(/Tern cannot show a browser here \(.*\); opened Chromium instead/);
 		expect(text).toMatch(
-			/zetacode's WebKit browser could not take this open \(.*exited with code 3.*\); opened Chromium instead/,
+			/omp's WebKit browser could not take this open \(.*exited with code 3.*\); opened Chromium instead/,
 		);
 	});
 

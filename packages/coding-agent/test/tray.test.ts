@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from "bun:test";
-import { ThinkingLevel } from "@linxiraos/pi-agent-core";
-import type { AsyncJob } from "@linxiraos/zeta/async/job-manager";
+import { ThinkingLevel } from "@oh-my-pi/pi-agent-core";
+import type { AsyncJob } from "@oh-my-pi/pi-coding-agent/async/job-manager";
 import {
 	buildTrayItems,
 	runsInlineAgent,
@@ -11,15 +11,15 @@ import {
 	TrayMainActivity,
 	TrayMemory,
 	trayAgentDetail,
-} from "@linxiraos/zeta/modes/tray";
-import type { AgentRecordLike } from "@linxiraos/zeta/registry/agent-hub-types";
-import type { ObservableSession } from "@linxiraos/zeta/task/session-observer-registry";
-import type { AgentProgress } from "@linxiraos/zeta/task/task-details";
-import type { JobWidgetView } from "@linxiraos/zeta/tools/details/job-widget";
-import { createRoot, resolveChildren } from "@linxiraos/pi-tui";
-import { staticEnvironment } from "@linxiraos/pi-tui/term/paint";
-import { describeTree } from "@linxiraos/pi-tui/testing/corpus";
-import { loadThemeSync } from "@linxiraos/pi-tui/theme/loader";
+} from "@oh-my-pi/pi-coding-agent/modes/tray";
+import type { AgentRecordLike } from "@oh-my-pi/pi-coding-agent/registry/agent-hub-types";
+import type { ObservableSession } from "@oh-my-pi/pi-coding-agent/task/session-observer-registry";
+import type { AgentProgress } from "@oh-my-pi/pi-coding-agent/task/task-details";
+import type { JobWidgetView } from "@oh-my-pi/pi-coding-agent/tools/details/job-widget";
+import { createRoot, resolveChildren } from "@oh-my-pi/pi-tui";
+import { staticEnvironment } from "@oh-my-pi/pi-tui/term/paint";
+import { describeTree } from "@oh-my-pi/pi-tui/testing/corpus";
+import { loadThemeSync } from "@oh-my-pi/pi-tui/theme/loader";
 import { Tray, type TrayAgentItem, TrayModel, trayDoingText } from "../src/ui/dock";
 
 function progress(id: string, overrides: Partial<AgentProgress> = {}): AgentProgress {
@@ -268,6 +268,37 @@ describe("tray items", () => {
 		]);
 	});
 
+	it("puts settled cards after the live ones, each group in spawn order, so settling moves a card once", () => {
+		const f = fixture();
+		const memory = new TrayMemory();
+		f.sessions.push(observed("A", "active"), observed("B", "failed"), observed("C", "active"));
+		f.refs.push(ref("A", "running", 1), ref("B", "idle", 2), ref("C", "running", 3));
+		f.agentJobs.set("B", job("B", { type: "task", agentId: "B", status: "failed" }));
+		f.jobs.push(
+			job("bg_1", { startTime: 10, status: "failed", endTime: 20, errorText: "boom" }),
+			job("bg_2", { startTime: 30 }),
+		);
+		expect(cards(f, memory)).toEqual([
+			"agent:A:running",
+			"agent:C:running",
+			"job:bg_2:running",
+			"agent:B:failed",
+			"job:bg_1:failed",
+		]);
+
+		// A finishes, its result not yet delivered: it joins the settled ones in its spawn place, before B.
+		f.sessions[0] = observed("A", "completed");
+		f.refs[0] = ref("A", "idle", 1);
+		f.agentJobs.set("A", job("A", { type: "task", agentId: "A", status: "completed" }));
+		expect(cards(f, memory)).toEqual([
+			"agent:C:running",
+			"job:bg_2:running",
+			"agent:A:done",
+			"agent:B:failed",
+			"job:bg_1:failed",
+		]);
+	});
+
 	it("reads an agent being revived to be viewed as still finished, and its dot as it ended", () => {
 		const f = fixture();
 		const memory = new TrayMemory();
@@ -443,10 +474,10 @@ describe("tray items", () => {
 		model.items.set([restored as TrayAgentItem]);
 		const card = children(describeTray(model))[0];
 		expect(children(children(card)[0]).map(role)).toEqual([
-			"zeta.tray.dot",
-			"zeta.tray.name",
-			"zeta.tray.time",
-			"zeta.tray.tools",
+			"omp.tray.dot",
+			"omp.tray.name",
+			"omp.tray.time",
+			"omp.tray.tools",
 		]);
 		expect(children(children(card)[0])[2]!.p).toMatchObject({
 			age: 95_000,
@@ -749,7 +780,7 @@ describe("TrayFeed", () => {
 
 	const refs = (root: NativeNode): unknown[] =>
 		children(root)
-			.filter(node => role(node) === "zeta.tray.card")
+			.filter(node => role(node) === "omp.tray.card")
 			.map(node => node.p && Reflect.get(node.p, "ref"));
 
 	it("routes each event: open, stop, dismiss and the jobs sheet; the done card and `agents.open` open nothing", () => {
@@ -780,7 +811,7 @@ describe("TrayFeed", () => {
 		expect(host.cancelJob).toHaveBeenCalledTimes(1);
 
 		// Dismissing a settled agent folds it into the done card; a settled job's card goes.
-		expect(refs(tray.describe())).toEqual(["Scout", "Review", "bg_1", "bg_2", "done"]);
+		expect(refs(tray.describe())).toEqual(["Scout", "bg_1", "Review", "bg_2", "done"]);
 		tray.act("tray.dismiss", "Review");
 		tray.act("tray.dismiss", "bg_2");
 		// A live card cannot be dismissed.
@@ -805,16 +836,16 @@ describe("TrayFeed", () => {
 		const { tray } = setup(f);
 		tray.describe();
 		tray.act("tray.peek", "nobody");
-		expect(children(tray.describe()).some(node => role(node) === "zeta.tray.peek")).toBe(false);
+		expect(children(tray.describe()).some(node => role(node) === "omp.tray.peek")).toBe(false);
 
 		tray.act("tray.peek", "bg_2");
 		const look = children(tray.describe()).at(-1);
-		expect(look?.p).toMatchObject({ role: "zeta.tray.peek", ref: "bg_2" });
+		expect(look?.p).toMatchObject({ role: "omp.tray.peek", ref: "bg_2" });
 		expect(JSON.stringify(look)).toContain('"tray.dismiss=bg_2"');
 
 		f.consumed.add("bg_2");
 		const root = tray.describe();
-		expect(children(root).some(node => role(node) === "zeta.tray.peek")).toBe(false);
+		expect(children(root).some(node => role(node) === "omp.tray.peek")).toBe(false);
 		expect(root.p && Reflect.get(root.p, "peek")).toBeUndefined();
 	});
 
@@ -835,7 +866,7 @@ describe("TrayFeed", () => {
 			resultText: "ok",
 		});
 		expect(tray.describe().p).toMatchObject({
-			role: "zeta.tray",
+			role: "omp.tray",
 			quiet: true,
 			main: "working",
 		});
@@ -874,7 +905,7 @@ describe("TrayFeed", () => {
 
 		tray.act("tray.peek", "Openable");
 		const look = children(tray.describe()).at(-1)!;
-		expect(look.p).toMatchObject({ role: "zeta.tray.peek", ref: "Openable" });
+		expect(look.p).toMatchObject({ role: "omp.tray.peek", ref: "Openable" });
 		expect(
 			children(children(look)[0])
 				.filter(node => node.k === "button")
@@ -940,7 +971,7 @@ describe("TrayFeed", () => {
 			bg_3: undefined,
 		});
 		tray.act("tray.peek", "bg_2");
-		expect(children(tray.describe()).some(node => role(node) === "zeta.tray.peek")).toBe(false);
+		expect(children(tray.describe()).some(node => role(node) === "omp.tray.peek")).toBe(false);
 		// Its menu works without a closer look.
 		tray.act("tray.stop", "bg_2");
 		expect(host.cancelJob).toHaveBeenCalledWith("bg_2");
@@ -990,7 +1021,7 @@ describe("TrayFeed", () => {
 		tray.describe();
 		tray.act("tray.peek", "done");
 		const look = children(tray.describe()).at(-1)!;
-		expect(look.p).toMatchObject({ role: "zeta.tray.peek", ref: "done" });
+		expect(look.p).toMatchObject({ role: "omp.tray.peek", ref: "done" });
 		// Only the close button: the rows open agents, nothing opens the done card.
 		const head = children(look)[0]!;
 		expect(
@@ -1000,18 +1031,18 @@ describe("TrayFeed", () => {
 		).toEqual([{ click: "tray.peek=" }]);
 
 		const list = children(look)[1]!;
-		expect(list.p).toMatchObject({ role: "zeta.tray.done" });
+		expect(list.p).toMatchObject({ role: "omp.tray.done" });
 		const rows = children(list);
 		expect(rows).toHaveLength(51);
 		expect(rows.slice(0, 3).map(row => row.p && Reflect.get(row.p, "ref"))).toEqual(["Fresh", "Restored", "Old52"]);
 		expect(rows.at(-1)!.p).toMatchObject({
-			role: "zeta.tray.done.more",
+			role: "omp.tray.done.more",
 			text: "+5 earlier",
 		});
 
 		const [fresh, restored, old] = rows;
 		expect(fresh!.p).toMatchObject({
-			role: "zeta.tray.done.item",
+			role: "omp.tray.done.item",
 			status: "failed",
 			actions: { click: "tray.open=Fresh" },
 			aria: "Fresh, failed, claude-opus-4-5 · high · 4m12s · 38 tools · $0.120, Tests fail in auth",
@@ -1022,18 +1053,13 @@ describe("TrayFeed", () => {
 				node.p && (Reflect.get(node.p, "text") ?? Reflect.get(node.p, "spans")),
 			]),
 		).toEqual([
-			["zeta.tray.dot", [{ t: "●", s: "error" }]],
-			["zeta.tray.name", "Fresh"],
-			["zeta.tray.meta", [{ t: "claude-opus-4-5 · high · 4m12s · 38 tools · $0.120", s: "dim" }]],
-			["zeta.tray.line", "Tests fail in auth"],
+			["omp.tray.dot", [{ t: "●", s: "error" }]],
+			["omp.tray.name", "Fresh"],
+			["omp.tray.meta", [{ t: "claude-opus-4-5 · high · 4m12s · 38 tools · $0.120", s: "dim" }]],
+			["omp.tray.line", "Tests fail in auth"],
 		]);
 		// Unknown numbers are left out rather than printed as zeros.
-		expect(children(restored).map(role)).toEqual([
-			"zeta.tray.dot",
-			"zeta.tray.name",
-			"zeta.tray.meta",
-			"zeta.tray.line",
-		]);
+		expect(children(restored).map(role)).toEqual(["omp.tray.dot", "omp.tray.name", "omp.tray.meta", "omp.tray.line"]);
 		expect(JSON.stringify(children(restored)[2]!.p)).toContain('"4 tools"');
 		expect(children(restored)[0]!.p).toMatchObject({
 			spans: [{ t: "●", s: "muted" }],
@@ -1051,13 +1077,13 @@ describe("TrayFeed", () => {
 	it("says what the main agent is doing on the tray node while it has cards, and nothing without", () => {
 		const f = fixture();
 		const { tray } = setup(f);
-		expect(tray.describe().p).toEqual({ role: "zeta.tray", hidden: true });
+		expect(tray.describe().p).toEqual({ role: "omp.tray", hidden: true });
 		f.main = "waiting";
 		expect(tray.feed.syncMain()).toBe(false);
 
 		f.jobs.push(job("bg_1"));
 		expect(tray.describe().p).toMatchObject({
-			role: "zeta.tray",
+			role: "omp.tray",
 			main: "waiting",
 		});
 		f.main = "idle";

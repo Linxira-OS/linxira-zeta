@@ -1,14 +1,14 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "bun:test";
 import * as path from "node:path";
 import { stripVTControlCharacters } from "node:util";
-import { resetSettingsForTest, Settings } from "@linxiraos/zeta/config/settings";
-import type { SessionStatusLine } from "@linxiraos/zeta/modes/interactive/status-line";
-import { cfgTuiCodexResetFireworks } from "@linxiraos/zeta/modes/settings";
-import type { CodexResetFireworksEvent } from "@linxiraos/zeta/modes/view-model/overlays/codex-reset-fireworks";
-import type { StatusLineSettings } from "@linxiraos/zeta/modes/view-model/status-line/types";
-import type { AgentSession } from "@linxiraos/zeta/session/agent-session";
-import { AgentStorage } from "@linxiraos/zeta/session/agent-storage";
-import { TempDir } from "@linxiraos/pi-utils";
+import { resetSettingsForTest, Settings } from "@oh-my-pi/pi-coding-agent/config/settings";
+import type { SessionStatusLine } from "@oh-my-pi/pi-coding-agent/modes/interactive/status-line";
+import { cfgTuiCodexResetFireworks } from "@oh-my-pi/pi-coding-agent/modes/settings";
+import type { CodexResetFireworksEvent } from "@oh-my-pi/pi-coding-agent/modes/view-model/overlays/codex-reset-fireworks";
+import type { StatusLineSettings } from "@oh-my-pi/pi-coding-agent/modes/view-model/status-line/types";
+import type { AgentSession } from "@oh-my-pi/pi-coding-agent/session/agent-session";
+import { AgentStorage } from "@oh-my-pi/pi-coding-agent/session/agent-storage";
+import { TempDir } from "@oh-my-pi/pi-utils";
 import { disposeStatusLines, lineText, statusLine, statusSession } from "./helpers/session-status-line";
 
 async function flushMicrotasks(): Promise<void> {
@@ -445,7 +445,7 @@ describe("status line usage refresh", () => {
 			return path.join(noticeDir.path(), "agent.db");
 		}
 
-		/** A Codex session whose settings carry `storage`, as an interactive zetacode session's do. */
+		/** A Codex session whose settings carry `storage`, as an interactive omp session's do. */
 		function noticeSession(
 			fetchUsageReports: () => Promise<unknown>,
 			storage: AgentStorage,
@@ -548,7 +548,7 @@ describe("status line usage refresh", () => {
 			component.dispose();
 		});
 
-		it("warns about each saved reset once across conversations and zetacode processes", async () => {
+		it("warns about each saved reset once across conversations and omp processes", async () => {
 			const sevenDayResetAt = Date.now() + 80 * 3_600_000;
 			const creditExpiresAt = [Date.now() + 5 * 3_600_000];
 			const reports = async () =>
@@ -570,12 +570,12 @@ describe("status line usage refresh", () => {
 			await refreshUsage(first);
 			conversation = "conversation-2"; // /new
 			await refreshUsage(first, 5 * 60_000);
-			const second = openWindow(await AgentStorage.open(noticeDbPath())); // another zetacode window
+			const second = openWindow(await AgentStorage.open(noticeDbPath())); // another omp window
 			await refreshUsage(second);
 			first.dispose();
 			second.dispose();
 			AgentStorage.close();
-			const later = openWindow(await AgentStorage.open(noticeDbPath())); // a later zetacode process
+			const later = openWindow(await AgentStorage.open(noticeDbPath())); // a later omp process
 			await refreshUsage(later);
 
 			expect(notices).toHaveLength(1);

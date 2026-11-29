@@ -26,13 +26,7 @@ import {
 	TempDir,
 	VERSION,
 } from "@linxiraos/pi-utils";
-import {
-	type ArchiveMemberContent,
-	ArchiveError,
-	formatArchivePathForError,
-	readArchiveEntries,
-	writeArchive,
-} from "@linxiraos/pi-utils/ar";
+import type * as Archive from "@linxiraos/pi-utils/ar";
 import transferArrivedTemplate from "../prompts/session/transfer-arrived.md" with { type: "text" };
 import transferDepartedTemplate from "../prompts/session/transfer-departed.md" with { type: "text" };
 import transferStaleForkTemplate from "../prompts/session/transfer-stale-fork.md" with { type: "text" };
@@ -59,7 +53,7 @@ export interface SessionArchiveManifest {
 	/** Working directory recorded in the journal header on the packing machine. */
 	cwd: string;
 	/** zetacode version that wrote the archive. */
-	omp: string;
+	zetacode: string;
 }
 
 /**
@@ -254,8 +248,9 @@ async function listFilesRecursive(dir: string): Promise<string[]> {
 /** Write a tar to a sibling staging file and rename it over `target`, so a failure leaves no partial archive. */
 async function writeArchiveAtomically(
 	target: string,
-	members: readonly (readonly [string, ArchiveMemberContent])[],
+	members: readonly (readonly [string, Archive.ArchiveMemberContent])[],
 ): Promise<void> {
+	const { writeArchive }: typeof Archive = require("@linxiraos/pi-utils/ar");
 	const staging = `${target}.${Snowflake.next()}.tmp`;
 	try {
 		await writeArchive(staging, "tar", members);
@@ -295,9 +290,9 @@ export async function packSession(sessionFile: string, outPath: string): Promise
 			version: SESSION_ARCHIVE_VERSION,
 			id,
 			cwd: header.cwd,
-			omp: VERSION,
+			zetacode: VERSION,
 		};
-		const members: (readonly [string, ArchiveMemberContent])[] = [
+		const members: (readonly [string, Archive.ArchiveMemberContent])[] = [
 			[MANIFEST_MEMBER, `${JSON.stringify(manifest, null, 2)}\n`],
 			[SESSION_MEMBER, journal],
 		];
@@ -361,7 +356,7 @@ function parseManifest(bytes: Uint8Array, archive: string): SessionArchiveManife
 	if (!isRecord(value)) {
 		throw new SessionTransferError(`Bad session archive ${archive}: manifest.json is not an object.`);
 	}
-	const { version, id, cwd, omp } = value;
+	const { version, id, cwd, zetacode } = value;
 	if (typeof version !== "number") {
 		throw new SessionTransferError(`Bad session archive ${archive}: manifest.json has no version.`);
 	}
@@ -371,10 +366,10 @@ function parseManifest(bytes: Uint8Array, archive: string): SessionArchiveManife
 			`Unsupported session archive version ${version} in ${archive}: Zeta ${VERSION} reads version ${SESSION_ARCHIVE_VERSION}.${hint}`,
 		);
 	}
-	if (typeof id !== "string" || typeof cwd !== "string" || typeof omp !== "string") {
+	if (typeof id !== "string" || typeof cwd !== "string" || typeof zetacode !== "string") {
 		throw new SessionTransferError(`Bad session archive ${archive}: manifest.json needs string id, cwd, and zeta.`);
 	}
-	return { version, id, cwd, omp };
+	return { version, id, cwd, zetacode };
 }
 
 /**
@@ -383,6 +378,11 @@ function parseManifest(bytes: Uint8Array, archive: string): SessionArchiveManife
  */
 async function readSessionArchive(archive: string): Promise<SessionArchiveContents> {
 	await requireFile(archive, "Archive");
+	const {
+		readArchiveEntries,
+		ArchiveError,
+		formatArchivePathForError,
+	}: typeof Archive = require("@linxiraos/pi-utils/ar");
 	let members: Map<string, Uint8Array>;
 	try {
 		members = await readArchiveEntries(
@@ -582,7 +582,7 @@ export async function inspectSessionArchive(
 	id: string;
 	title: string;
 	cwd: string;
-	omp: string;
+	zetacode: string;
 	messages: number;
 	artifacts: number;
 	blobs: number;
@@ -595,7 +595,7 @@ export async function inspectSessionArchive(
 		id: contents.header.id,
 		title: contents.header.title || contents.header.id,
 		cwd: contents.header.cwd || contents.manifest.cwd,
-		omp: contents.manifest.omp,
+		zetacode: contents.manifest.zeta,
 		messages: contents.entries.filter(entry => entry.type === "message").length,
 		artifacts: contents.artifacts.length,
 		blobs: contents.blobs.length,
@@ -621,7 +621,7 @@ export async function unpackSession(archivePath: string, options: UnpackSessionO
 		await blobStore.put(Buffer.from(bytes.buffer, bytes.byteOffset, bytes.byteLength), { hash });
 	}
 
-	const staging = await TempDir.create("@omp-session-unpack-");
+	const staging = await TempDir.create("@zetacode-session-unpack-");
 	try {
 		const stagedFile = staging.join(`${header.timestamp.replace(/[^\w-]/g, "-")}_${id}.jsonl`);
 		await Bun.write(stagedFile, contents.journal);

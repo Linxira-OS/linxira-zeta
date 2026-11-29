@@ -2,15 +2,15 @@
  * Reads and drives what the /btw controller mounts on a real {@link Shell}: the inline panel in
  * the `btw` slot, the history sheet overlay and Tern's transcript notes.
  */
-import type { UiNode } from "@linxiraos/pi-tui";
+import type { UiNode } from "@oh-my-pi/pi-tui";
 import { keyEvent } from "./input-harness";
-import type { BtwNoteAction } from "@linxiraos/zeta/modes/view-model/overlays/btw-note";
-import type { InteractiveModeContext, PresentOptions } from "@linxiraos/zeta/modes/types";
-import { printRows } from "@linxiraos/zeta/ui/print-rows";
-import type { BtwHistoryModel } from "@linxiraos/zeta/ui/overlays/panels/btw-history-panel-model";
-import type { Shell, TranscriptBlock } from "@linxiraos/zeta/ui/shell/index";
-import { propsOf, termOf } from "@linxiraos/zeta/ui/styles/panels/common";
-import type { TspMenuEntry } from "@linxiraos/pi-wire";
+import type { BtwNoteAction } from "@oh-my-pi/pi-coding-agent/modes/view-model/overlays/btw-note";
+import type { InteractiveModeContext, PresentOptions } from "@oh-my-pi/pi-coding-agent/modes/types";
+import { printRows } from "@oh-my-pi/pi-coding-agent/ui/print-rows";
+import type { BtwHistoryModel } from "@oh-my-pi/pi-coding-agent/ui/overlays/panels/btw-history-panel-model";
+import type { Shell, TranscriptBlock } from "@oh-my-pi/pi-coding-agent/ui/shell/index";
+import { propsOf, termOf } from "@oh-my-pi/pi-coding-agent/ui/styles/panels/common";
+import type { TspMenuEntry } from "@oh-my-pi/pi-wire";
 
 /** The fake-context members the btw controller reaches on the shell. */
 export function btwShellMembers(shell: Shell): Pick<InteractiveModeContext, "shell" | "present" | "transcriptBlocks"> {
@@ -75,7 +75,7 @@ export function historySheet(shell: Shell): HistorySheet {
 	const handle = shell.overlays.top();
 	if (!handle) throw new Error("Expected the BTW history sheet");
 	const current = () => {
-		const node = find(handle.node, candidate => roleOf(candidate) === "zeta.btw.sheet");
+		const node = find(handle.node, candidate => roleOf(candidate) === "omp.btw.sheet");
 		if (!node) throw new Error("Expected the BTW history sheet");
 		return node;
 	};
@@ -104,12 +104,16 @@ export interface NoteView {
 	readonly folded: boolean;
 	/** The ids of its right-click entries. */
 	readonly menu: string[];
+	/** Its `outside` action: what Tern sends on a press outside it. */
+	readonly outside: string | undefined;
+	/** The roles of its parts whose click sends `act`, in tree order. */
+	clicks(act: string): (string | undefined)[];
 	press(act: BtwNoteAction): void;
 	text(width?: number): string;
 }
 
 function noteNode(block: TranscriptBlock): UiNode | undefined {
-	return find(block.node, node => roleOf(node)?.startsWith("zeta.btw.note") === true);
+	return find(block.node, node => roleOf(node)?.startsWith("omp.btw.note") === true);
 }
 
 /** Whether `block` holds a /btw note. */
@@ -132,11 +136,23 @@ function noteView(block: TranscriptBlock): NoteView {
 			return roleOf(current());
 		},
 		get folded() {
-			return roleOf(current()) === "zeta.btw.note.folded";
+			return roleOf(current()) === "omp.btw.note.folded";
 		},
 		get menu() {
 			const menu = propsOf<{ actions?: { menu?: readonly TspMenuEntry[] } }>(current()).actions?.menu ?? [];
 			return menu.flatMap(entry => (typeof entry === "object" && "id" in entry ? [entry.id] : []));
+		},
+		get outside() {
+			return propsOf<{ actions?: { outside?: string } }>(current()).actions?.outside;
+		},
+		clicks(act) {
+			const roles: (string | undefined)[] = [];
+			const walk = (node: UiNode): void => {
+				if (propsOf<{ actions?: { click?: string } }>(node).actions?.click === act) roles.push(roleOf(node));
+				for (const child of node.children()) walk(child);
+			};
+			walk(current());
+			return roles;
 		},
 		press(act) {
 			current().handlers.onAction?.(act, { type: "action", key: "", act, mods: [] } as never);

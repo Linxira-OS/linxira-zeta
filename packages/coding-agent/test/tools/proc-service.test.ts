@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from "bun:test";
-import { adaptSchemaForStrict, isJsonSchemaValueValid, toolWireSchema } from "@linxiraos/pi-ai/utils/schema";
-import { procmgr } from "@linxiraos/pi-utils";
-import type { AgentToolContext } from "@linxiraos/pi-agent-core";
+import { adaptSchemaForStrict, isJsonSchemaValueValid, toolWireSchema } from "@oh-my-pi/pi-ai/utils/schema";
+import { procmgr } from "@oh-my-pi/pi-utils";
+import type { AgentToolContext } from "@oh-my-pi/pi-agent-core";
 import { Settings } from "../../src/config/settings";
 import { AsyncJobManager } from "../../src/async/job-manager";
 import { ProcProtocolHandler } from "../../src/internal-urls/proc-protocol";
@@ -15,7 +15,7 @@ import { BashTool } from "../../src/tools/bash";
 import { WriteTool } from "../../src/tools/write";
 import { sharedBrowserDaemonName } from "../../src/tools/browser/shared-daemon";
 import type { ToolSession } from "../../src/tools";
-import type { UnitSnapshot } from "@linxiraos/zeta/daemon/daemon-types";
+import type { UnitSnapshot } from "@oh-my-pi/pi-coding-agent/daemon/daemon-types";
 
 /** A `proc` unit in the current project with the given board fields. */
 function serviceUnit(key: string, fields: Partial<UnitSnapshot> = {}): UnitSnapshot {
@@ -810,7 +810,6 @@ describe("bash services via proc://", () => {
 		const result = await bash.execute("plain", {
 			command: "printf 'PLAIN\\n'",
 			timeout: 10,
-			cwd: process.cwd(),
 			pty: false,
 			async: false,
 			name,
@@ -819,7 +818,7 @@ describe("bash services via proc://", () => {
 		const text = result.content.map(part => (part.type === "text" ? part.text : "")).join("");
 		expect(result.details?.service).toBeUndefined();
 		expect(text).toContain("PLAIN\n");
-		expect(text.includes("Ignored ready:")).toBe(ignored);
+		expect(text.includes("[ready ignored:")).toBe(ignored);
 	});
 
 	it("refuses to detach the project-shared browser, which the daemon would relaunch on an unprepared profile", async () => {

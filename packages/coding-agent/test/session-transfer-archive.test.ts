@@ -3,16 +3,20 @@ import * as fs from "node:fs";
 import * as fsp from "node:fs/promises";
 import * as os from "node:os";
 import * as path from "node:path";
-import type { ImageContent } from "@linxiraos/pi-ai";
-import { BlobStore, isBlobRef } from "@linxiraos/zeta/session/blob-store";
-import type { FileEntry, SessionHeader } from "@linxiraos/zeta/session/session-entries";
-import { closeSessionIndex } from "@linxiraos/zeta/session/session-index";
-import { findSessionFiles } from "@linxiraos/zeta/session/session-listing";
-import { loadEntriesFromFile, resolveBlobRefsInEntries } from "@linxiraos/zeta/session/session-loader";
-import { SessionManager } from "@linxiraos/zeta/session/session-manager";
-import { packSession, SESSION_TRANSFER_MESSAGE_TYPE, unpackSession } from "@linxiraos/zeta/session/session-transfer";
-import { getBlobsDir, getConfigRootDir, setAgentDir } from "@linxiraos/pi-utils";
-import { readArchiveEntries, writeArchive } from "@linxiraos/pi-utils/ar";
+import type { ImageContent } from "@oh-my-pi/pi-ai";
+import { BlobStore, isBlobRef } from "@oh-my-pi/pi-coding-agent/session/blob-store";
+import type { FileEntry, SessionHeader } from "@oh-my-pi/pi-coding-agent/session/session-entries";
+import { closeSessionIndex } from "@oh-my-pi/pi-coding-agent/session/session-index";
+import { findSessionFiles } from "@oh-my-pi/pi-coding-agent/session/session-listing";
+import { loadEntriesFromFile, resolveBlobRefsInEntries } from "@oh-my-pi/pi-coding-agent/session/session-loader";
+import { SessionManager } from "@oh-my-pi/pi-coding-agent/session/session-manager";
+import {
+	packSession,
+	SESSION_TRANSFER_MESSAGE_TYPE,
+	unpackSession,
+} from "@oh-my-pi/pi-coding-agent/session/session-transfer";
+import { getBlobsDir, getConfigRootDir, setAgentDir } from "@oh-my-pi/pi-utils";
+import { readArchiveEntries, writeArchive } from "@oh-my-pi/pi-utils/ar";
 import { makeAssistantMessage } from "./session-manager/helpers";
 
 const IMAGE_DATA = Buffer.alloc(4096, 7).toString("base64");
@@ -36,13 +40,13 @@ function userImage(entries: FileEntry[]): ImageContent | undefined {
 	return undefined;
 }
 
-describe("zetacode session pack/unpack archive", () => {
+describe("omp session pack/unpack archive", () => {
 	let root: string;
 	let agentA: string;
 	let agentB: string;
 	let cwdA: string;
 	let cwdB: string;
-	const originalAgentDir = process.env.ZETA_CODING_AGENT_DIR;
+	const originalAgentDir = process.env.PI_CODING_AGENT_DIR;
 
 	beforeEach(async () => {
 		root = await fsp.mkdtemp(path.join(os.tmpdir(), "omp-session-transfer-"));
@@ -61,7 +65,7 @@ describe("zetacode session pack/unpack archive", () => {
 			setAgentDir(originalAgentDir);
 		} else {
 			setAgentDir(path.join(getConfigRootDir(), "agent"));
-			delete process.env.ZETA_CODING_AGENT_DIR;
+			delete process.env.PI_CODING_AGENT_DIR;
 		}
 		await fsp.rm(root, { recursive: true, force: true });
 	});

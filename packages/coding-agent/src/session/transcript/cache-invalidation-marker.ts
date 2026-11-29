@@ -1,5 +1,4 @@
 import type { Usage } from "@linxiraos/pi-ai";
-import { formatNumber } from "@linxiraos/pi-utils";
 
 /**
  * Minimum prefix the previous turn must have READ back from cache before a

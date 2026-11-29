@@ -8,11 +8,7 @@ import type { InternalResource, ResolveContext } from "../internal-urls/types";
 import type { ImageAttachmentEntry } from ".";
 import { normalizeLocalScheme } from "./path-utils";
 import { ToolError } from "./tool-errors";
-import {
-	resolveContainedPath,
-	type ContainedPathResolution,
-	resolveContainedPathSync,
-} from "../discovery/contained-path";
+import { resolveContainedPath, type ContainedPathResolution } from "../discovery/contained-path";
 
 /**
  * A `skill://` URL that resolves outside its plugin root or to a missing target.

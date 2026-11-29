@@ -1,19 +1,19 @@
 import { afterEach, beforeAll, beforeEach, describe, expect, it } from "bun:test";
 import * as path from "node:path";
-import { Agent } from "@linxiraos/pi-agent-core";
-import { KeybindingsManager } from "@linxiraos/zeta/config/keybindings/keybindings";
-import { ModelRegistry } from "@linxiraos/zeta/config/model-registry";
-import { resetSettingsForTest, Settings } from "@linxiraos/zeta/config/settings";
-import { CommandController } from "@linxiraos/zeta/modes/controllers/command-controller";
+import { Agent } from "@oh-my-pi/pi-agent-core";
+import { KeybindingsManager } from "@oh-my-pi/pi-coding-agent/config/keybindings/keybindings";
+import { ModelRegistry } from "@oh-my-pi/pi-coding-agent/config/model-registry";
+import { resetSettingsForTest, Settings } from "@oh-my-pi/pi-coding-agent/config/settings";
+import { CommandController } from "@oh-my-pi/pi-coding-agent/modes/controllers/command-controller";
 import { reportTextView } from "../../../src/modes/controllers/command-views";
-import type { InteractiveModeContext } from "@linxiraos/zeta/modes/types";
-import { AgentSession } from "@linxiraos/zeta/session/agent-session";
-import { AuthStorage } from "@linxiraos/zeta/session/auth-storage";
-import { SessionManager } from "@linxiraos/zeta/session/session-manager";
-import { jsx, signal, type TextEdit } from "@linxiraos/pi-tui";
-import { currentTheme } from "@linxiraos/pi-tui/theme/runtime";
-import { TempDir } from "@linxiraos/pi-utils";
-import type { TspTableProps } from "@linxiraos/pi-wire";
+import type { InteractiveModeContext } from "@oh-my-pi/pi-coding-agent/modes/types";
+import { AgentSession } from "@oh-my-pi/pi-coding-agent/session/agent-session";
+import { AuthStorage } from "@oh-my-pi/pi-coding-agent/session/auth-storage";
+import { SessionManager } from "@oh-my-pi/pi-coding-agent/session/session-manager";
+import { jsx, signal, type TextEdit } from "@oh-my-pi/pi-tui";
+import { currentTheme } from "@oh-my-pi/pi-tui/theme/runtime";
+import { TempDir } from "@oh-my-pi/pi-utils";
+import type { TspTableProps } from "@oh-my-pi/pi-wire";
 import { initTheme } from "../../../src/ui/theme/service";
 import { pressKey } from "../../helpers/mode-terminal";
 import { nativeShell } from "../../helpers/native-shell";
@@ -69,7 +69,7 @@ describe("command reports in Tern", () => {
 
 		const { overlay, content } = app.sheet();
 		expect(overlay.p).toEqual({
-			role: "zeta.overlay.report",
+			role: "omp.overlay.report",
 			head: "Available Tools",
 			anchor: "center",
 			size: "lg",
@@ -79,7 +79,7 @@ describe("command reports in Tern", () => {
 		expect(content.p).toEqual({ gap: "md" });
 		const body = ui.node("col", "body");
 		expect(body.parent).toBe(content.id);
-		expect(body.p.role).toBe("zeta.report.body");
+		expect(body.p.role).toBe("omp.report.body");
 		const markdown = ui.get(body.c[0]!);
 		expect(markdown.k).toBe("md");
 		expect(String(markdown.p.text)).toContain("| `read` | Reads a file |");
@@ -98,7 +98,7 @@ describe("command reports in Tern", () => {
 		app.controller().showCommandReport({ title: "MCP Server Management", body: () => reportTextView(text) });
 
 		const { overlay } = app.sheet();
-		expect(overlay.p).toMatchObject({ role: "zeta.overlay.report", head: "MCP Server Management" });
+		expect(overlay.p).toMatchObject({ role: "omp.overlay.report", head: "MCP Server Management" });
 		const report = ui.get(ui.node("col", "body").c[0]!);
 		expect(report.k).toBe("text");
 		expect(report.p).toEqual({
@@ -117,7 +117,7 @@ describe("command reports in Tern", () => {
 		const { ui } = app;
 		await app.controller().handleChangelogCommand("last");
 
-		expect(app.sheet().overlay.p).toMatchObject({ role: "zeta.overlay.report", head: "Last Release" });
+		expect(app.sheet().overlay.p).toMatchObject({ role: "omp.overlay.report", head: "Last Release" });
 		const markdown = String(ui.get(ui.node("col", "body").c[0]!).p.text);
 		expect(markdown).not.toContain("\x1b");
 		expect(markdown.endsWith("Use /changelog full to view the complete changelog.")).toBe(true);
@@ -132,7 +132,7 @@ describe("command reports in Tern", () => {
 		const { overlay, content } = app.sheet();
 		// The peer is a narrow pane (under 100 columns): a centered sheet this tall fills it.
 		expect(overlay.p).toEqual({
-			role: "zeta.overlay.hotkeys",
+			role: "omp.overlay.hotkeys",
 			head: "Keyboard shortcuts",
 			anchor: "center",
 			size: "full",
@@ -144,12 +144,12 @@ describe("command reports in Tern", () => {
 			["section", "Navigation"],
 			["section", "Editing"],
 			["section", "Other"],
-			["row", "zeta.actions"],
+			["row", "omp.actions"],
 		]);
 		const navigation = ui.get(groups[0]!.c[0]!);
 		expect(navigation.k).toBe("table");
 		expect(navigation.p).toMatchObject({
-			role: "zeta.hotkeys.table",
+			role: "omp.hotkeys.table",
 			cols: [
 				{ id: "keys", head: "Key" },
 				{ id: "action", head: "Action", grow: 1 },
@@ -186,7 +186,7 @@ describe("command reports in Tern", () => {
 		ui.click("button", "close");
 		expect(ui.shell.overlays.open()).toBe(false);
 		command.handleHotkeysCommand();
-		expect(ui.node("overlay").p.role).toBe("zeta.overlay.hotkeys");
+		expect(ui.node("overlay").p.role).toBe("omp.overlay.hotkeys");
 		pressKey(ui.shell, "escape");
 		expect(ui.shell.overlays.open()).toBe(false);
 		ui.type("next");
@@ -232,7 +232,7 @@ describe("command reports in Tern", () => {
 
 			const { overlay, content } = app.sheet();
 			expect(overlay.p).toEqual({
-				role: "zeta.overlay.report",
+				role: "omp.overlay.report",
 				head: [
 					{ t: "Context", s: "strong" },
 					{ t: ` · ${session.model?.name}`, s: "muted" },
@@ -242,7 +242,7 @@ describe("command reports in Tern", () => {
 				size: "full",
 				modal: true,
 			});
-			expect(content.p.role).toBe("zeta.context");
+			expect(content.p.role).toBe("omp.context");
 
 			// The system prompt holds one block: activating it opens that entry, titled by its category.
 			const categories = ui.node("list", "categories");

@@ -1,13 +1,18 @@
-// @ts-nocheck — merge checkpoint: test callsites lag the OMP 19.1 API migration
 import { afterAll, describe, expect, it, spyOn } from "bun:test";
-import type { ImageContent, TextContent } from "@linxiraos/pi-ai";
-import { Settings } from "@linxiraos/zeta/config/settings";
-import { disposeAllVmContexts } from "@linxiraos/zeta/eval/js/context-manager";
-import * as toolBridge from "@linxiraos/zeta/eval/js/tool-bridge";
-import { createBrowserPrelude } from "@linxiraos/zeta/tools/browser";
-import { getTab, listTabs, releaseAllTabs, releaseTab, runInTab } from "@linxiraos/zeta/tools/browser/tab-supervisor";
-import type { WorkerInbound } from "@linxiraos/zeta/tools/browser/tab-protocol";
-import type { ToolSession } from "@linxiraos/zeta/tools/index";
+import type { ImageContent, TextContent } from "@oh-my-pi/pi-ai";
+import { Settings } from "@oh-my-pi/pi-coding-agent/config/settings";
+import { disposeAllVmContexts } from "@oh-my-pi/pi-coding-agent/eval/js/context-manager";
+import * as toolBridge from "@oh-my-pi/pi-coding-agent/eval/js/tool-bridge";
+import { createBrowserPrelude } from "@oh-my-pi/pi-coding-agent/tools/browser";
+import {
+	getTab,
+	listTabs,
+	releaseAllTabs,
+	releaseTab,
+	runInTab,
+} from "@oh-my-pi/pi-coding-agent/tools/browser/tab-supervisor";
+import type { WorkerInbound } from "@oh-my-pi/pi-coding-agent/tools/browser/tab-protocol";
+import type { ToolSession } from "@oh-my-pi/pi-coding-agent/tools/index";
 import { rejectionOf } from "../helpers/rejection";
 import { chromiumAvailable } from "./chromium-probe";
 
@@ -18,9 +23,12 @@ const session: ToolSession = {
 	getSessionFile: () => null,
 	getSessionSpawns: () => "*",
 	settings: Settings.isolated({
+		// Managed Chromium, whether or not omp's WebKit engine is installed on this machine.
+		"browser.webkit": false,
 		"browser.enabled": true,
 		"browser.headless": true,
 		"browser.cmux": false,
+		"browser.tern": false,
 		"tools.maxTimeout": 0,
 	}),
 };
@@ -191,7 +199,7 @@ describe.skipIf(!CHROMIUM_AVAILABLE)("browser tab worker exit", () => {
 		});
 		try {
 			// The tool call is posted before the rejection ends the worker, so the host registers it first.
-			const code = `void __zeta_call_tool__("probe", {}); ${UNOWNED_REJECTION}`;
+			const code = `void __omp_call_tool__("probe", {}); ${UNOWNED_REJECTION}`;
 			expect(await messageOf(run(name, code))).toContain("the tab is being reattached");
 			expect(await messageOf(run(name, code))).toContain("again right after being replaced");
 			expect(signals.map(signal => signal.aborted)).toEqual([true, true]);
@@ -344,7 +352,7 @@ describe.skipIf(!CHROMIUM_AVAILABLE)("browser tab worker exit", () => {
 		await open(name, "idle");
 		await crashWhileIdle(name);
 		const text = textOf((await runInTab(name, { code: "return 1;", timeoutMs: 20_000, session })).displays);
-		expect(text).toContain("since the last call; zetacode reattached the tab to a new worker on the same page");
+		expect(text).toContain("since the last call; omp reattached the tab to a new worker on the same page");
 		expect(text).toContain("library-internal");
 		expect(text).toContain("init scripts");
 		const next = await runInTab(name, { code: "return 2;", timeoutMs: 20_000, session });
@@ -356,7 +364,7 @@ describe.skipIf(!CHROMIUM_AVAILABLE)("browser tab worker exit", () => {
 		await open(name, "idle");
 		await crashWhileIdle(name);
 		const result = await prelude.invoke({ action: "open", name }, context);
-		expect(textOf(result.content)).toContain("since the last call; zetacode reattached the tab");
+		expect(textOf(result.content)).toContain("since the last call; omp reattached the tab");
 	}, 30_000);
 
 	it("waits for a reattach that starts while an open resumes the tab", async () => {
@@ -406,7 +414,7 @@ describe.skipIf(!CHROMIUM_AVAILABLE)("browser tab worker exit", () => {
 		expect(settled).toBe(false);
 		gate.resolve();
 		const text = textOf((await reopened).content);
-		expect(text).toContain("since the last call; zetacode reattached the tab");
+		expect(text).toContain("since the last call; omp reattached the tab");
 		expect(getTab(name)).toBe(tab);
 		expect(tab.worker).not.toBe(oldWorker);
 		expect(await run(name, "return 4;")).toBe(4);

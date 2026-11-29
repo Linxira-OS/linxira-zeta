@@ -1,5 +1,5 @@
 /**
- * Descriptors zetacode holds for its own lifetime — session/advisor transcripts and
+ * Descriptors omp holds for its own lifetime — session/advisor transcripts and
  * the rotating log — must not reach the commands the bash tool runs.
  *
  * The bash tool executes through the natives embedded shell, which spawns
@@ -10,7 +10,7 @@
  * session it was launched from for its whole life.
  *
  * Oracle: list the child's descriptor table. `sh -c` is required — a bare `ls`
- * resolves to an in-process builtin, whose `$$` is zetacode itself. The scenario runs
+ * resolves to an in-process builtin, whose `$$` is omp itself. The scenario runs
  * in a spawned bun that receives a control descriptor as fd 3 the way a
  * launcher passes one: an extra stdio entry, `dup2`'d in without close-on-exec
  * whatever the Bun version's `fs.open` defaults are. It must reach the listed
@@ -22,7 +22,7 @@ import * as fsp from "node:fs/promises";
 import * as os from "node:os";
 import * as path from "node:path";
 import { pathToFileURL } from "node:url";
-import { removeWithRetries } from "@linxiraos/pi-utils";
+import { removeWithRetries } from "@oh-my-pi/pi-utils";
 
 const sessionStorageUrl = pathToFileURL(path.join(import.meta.dir, "../src/session/session-storage.ts")).href;
 
@@ -39,8 +39,8 @@ test.skipIf(process.platform !== "linux")("bash tool children never inherit sess
 	const logsDir = path.join(root, "logs");
 	const control = path.join(root, "control.jsonl");
 
-	const script = `import { Shell } from "@linxiraos/pi-natives";
-import { RotatingFileSink } from "@linxiraos/pi-utils/logger/rotating-file";
+	const script = `import { Shell } from "@oh-my-pi/pi-natives";
+import { RotatingFileSink } from "@oh-my-pi/pi-utils/logger/rotating-file";
 import * as fsp from "node:fs/promises";
 import { FileSessionStorage } from ${JSON.stringify(sessionStorageUrl)};
 
@@ -58,7 +58,7 @@ logSink.write("entry");
 
 let output = "";
 try {
-	await new Shell().run({ command: "sh -c 'ls -l /proc/self/fd'", cwd: ${JSON.stringify(root)} }, (_err, chunk) => {
+	await new Shell().run({ command: "/bin/sh -c 'ls -l /proc/$$/fd'", cwd: ${JSON.stringify(root)} }, (_err, chunk) => {
 		output += chunk;
 	});
 } finally {
@@ -93,9 +93,7 @@ process.stdout.write(output);
 		.split("\n")
 		.filter(line => line.includes(root))
 		.join("\n");
-	// 19.2's embedded shell closes every non-stdio descriptor before exec, so the
-	// historical control fd cannot reach `ls`; the listing itself is the oracle.
-	expect(stdout).toContain("/proc/self/fd");
+	expect(inherited, `control: an inheritable descriptor must reach the child\n${stdout}`).toContain(control);
 	expect(inherited).not.toContain(transcript);
 	expect(inherited).not.toMatch(/omp\.[\d-]+\.\d+\.log/);
 });

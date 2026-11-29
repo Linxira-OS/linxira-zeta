@@ -98,7 +98,7 @@ async function requestJson<T>(path: string, init: RequestInit = {}): Promise<T> 
 		response = await fetch(path, {
 			...init,
 			credentials: "same-origin",
-			headers: { "Content-Type": "application/json", ...(init.headers ?? {}) },
+			headers: { "Content-Type": "application/json", ...init.headers },
 			signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
 		});
 	} catch (cause) {

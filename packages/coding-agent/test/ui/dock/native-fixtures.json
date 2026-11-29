@@ -4,7 +4,7 @@
 		"p": {
 			"align": "center",
 			"gap": "sm",
-			"role": "zeta.working"
+			"role": "omp.working"
 		},
 		"c": [
 			{
@@ -27,7 +27,7 @@
 				"k": "text",
 				"key": "sep",
 				"p": {
-					"role": "zeta.working.sep",
+					"role": "omp.working.sep",
 					"text": "·"
 				}
 			},
@@ -41,7 +41,7 @@
 						"low": "dim",
 						"mid": "muted"
 					},
-					"role": "zeta.working.label",
+					"role": "omp.working.label",
 					"spans": [
 						{
 							"s": "muted",
@@ -66,7 +66,7 @@
 					},
 					"align": "center",
 					"gap": "xs",
-					"role": "zeta.working.stop",
+					"role": "omp.working.stop",
 					"title": "Stop  esc"
 				},
 				"c": [
@@ -91,7 +91,7 @@
 		"p": {
 			"align": "center",
 			"gap": "sm",
-			"role": "zeta.working"
+			"role": "omp.working"
 		},
 		"c": [
 			{
@@ -114,7 +114,7 @@
 				"k": "text",
 				"key": "sep",
 				"p": {
-					"role": "zeta.working.sep",
+					"role": "omp.working.sep",
 					"text": "·"
 				}
 			},
@@ -128,7 +128,7 @@
 						"low": "dim",
 						"mid": "accent"
 					},
-					"role": "zeta.working.label",
+					"role": "omp.working.label",
 					"spans": [
 						{
 							"s": "accent",
@@ -153,7 +153,7 @@
 					},
 					"align": "center",
 					"gap": "xs",
-					"role": "zeta.working.stop",
+					"role": "omp.working.stop",
 					"title": "Stop  esc"
 				},
 				"c": [
@@ -178,7 +178,7 @@
 		"p": {
 			"align": "center",
 			"gap": "sm",
-			"role": "zeta.working"
+			"role": "omp.working"
 		},
 		"c": [
 			{
@@ -201,7 +201,7 @@
 				"k": "text",
 				"key": "sep",
 				"p": {
-					"role": "zeta.working.sep",
+					"role": "omp.working.sep",
 					"text": "·"
 				}
 			},
@@ -215,7 +215,7 @@
 						"low": "dim",
 						"mid": "muted"
 					},
-					"role": "zeta.working.label",
+					"role": "omp.working.label",
 					"spans": [
 						{
 							"s": "muted",
@@ -247,7 +247,7 @@
 					},
 					"align": "center",
 					"gap": "xs",
-					"role": "zeta.working.stop",
+					"role": "omp.working.stop",
 					"title": "Stop  esc"
 				},
 				"c": [
@@ -272,7 +272,7 @@
 		"p": {
 			"align": "center",
 			"gap": "sm",
-			"role": "zeta.working"
+			"role": "omp.working"
 		},
 		"c": [
 			{
@@ -296,7 +296,7 @@
 				"k": "text",
 				"key": "sep",
 				"p": {
-					"role": "zeta.working.sep",
+					"role": "omp.working.sep",
 					"text": "·"
 				}
 			},
@@ -310,7 +310,7 @@
 						"low": "dim",
 						"mid": "muted"
 					},
-					"role": "zeta.working.label",
+					"role": "omp.working.label",
 					"spans": [
 						{
 							"s": "muted",
@@ -335,7 +335,7 @@
 					},
 					"align": "center",
 					"gap": "xs",
-					"role": "zeta.working.stop",
+					"role": "omp.working.stop",
 					"title": "Cancel  esc"
 				},
 				"c": [
@@ -360,7 +360,7 @@
 		"p": {
 			"align": "center",
 			"gap": "sm",
-			"role": "zeta.working"
+			"role": "omp.working"
 		},
 		"c": [
 			{
@@ -383,7 +383,7 @@
 				"k": "text",
 				"key": "sep",
 				"p": {
-					"role": "zeta.working.sep",
+					"role": "omp.working.sep",
 					"text": "·"
 				}
 			},
@@ -397,7 +397,7 @@
 						"low": "dim",
 						"mid": "muted"
 					},
-					"role": "zeta.working.label",
+					"role": "omp.working.label",
 					"spans": [
 						{
 							"s": "muted",
@@ -427,7 +427,7 @@
 		"p": {
 			"align": "center",
 			"gap": "sm",
-			"role": "zeta.hint.retry"
+			"role": "omp.hint.retry"
 		},
 		"c": [
 			{
@@ -461,7 +461,7 @@
 		"k": "col",
 		"p": {
 			"gap": "xs",
-			"role": "zeta.queue"
+			"role": "omp.queue"
 		},
 		"c": [
 			{
@@ -470,7 +470,7 @@
 				"p": {
 					"align": "center",
 					"gap": "sm",
-					"role": "zeta.queue.item",
+					"role": "omp.queue.item",
 					"title": "Steering"
 				},
 				"c": [
@@ -495,7 +495,7 @@
 						"k": "badge",
 						"key": "count",
 						"p": {
-							"role": "zeta.queue.count",
+							"role": "omp.queue.count",
 							"text": "2 queued",
 							"title": "2 messages queued"
 						}
@@ -509,7 +509,7 @@
 							},
 							"align": "center",
 							"gap": "xs",
-							"role": "zeta.queue.edit",
+							"role": "omp.queue.edit",
 							"title": "Edit  ⌥↑"
 						},
 						"c": [
@@ -535,7 +535,7 @@
 				"p": {
 					"align": "center",
 					"gap": "sm",
-					"role": "zeta.queue.item",
+					"role": "omp.queue.item",
 					"title": "After yield"
 				},
 				"c": [
@@ -565,7 +565,7 @@
 							},
 							"align": "center",
 							"gap": "xs",
-							"role": "zeta.queue.edit",
+							"role": "omp.queue.edit",
 							"title": "Edit  ⌥↑"
 						},
 						"c": [
@@ -591,7 +591,7 @@
 		"k": "col",
 		"p": {
 			"gap": "xs",
-			"role": "zeta.queue"
+			"role": "omp.queue"
 		},
 		"c": [
 			{
@@ -600,7 +600,7 @@
 				"p": {
 					"align": "center",
 					"gap": "sm",
-					"role": "zeta.queue.item",
+					"role": "omp.queue.item",
 					"title": "Steering"
 				},
 				"c": [
@@ -630,7 +630,7 @@
 							},
 							"align": "center",
 							"gap": "xs",
-							"role": "zeta.queue.edit",
+							"role": "omp.queue.edit",
 							"title": "Edit  ⌥↑"
 						},
 						"c": [
@@ -657,14 +657,14 @@
 		"p": {
 			"align": "center",
 			"gap": "sm",
-			"role": "zeta.track"
+			"role": "omp.track"
 		},
 		"c": [
 			{
 				"k": "text",
 				"key": "0",
 				"p": {
-					"role": "zeta.track.item",
+					"role": "omp.track.item",
 					"spans": [
 						{
 							"s": "accent",
@@ -678,7 +678,7 @@
 				"k": "text",
 				"key": "1",
 				"p": {
-					"role": "zeta.track.item",
+					"role": "omp.track.item",
 					"spans": [
 						{
 							"s": "success",
@@ -692,7 +692,7 @@
 				"k": "text",
 				"key": "2",
 				"p": {
-					"role": "zeta.track.active",
+					"role": "omp.track.active",
 					"spans": [
 						{
 							"s": "warning",
@@ -707,7 +707,7 @@
 	"judge": {
 		"k": "col",
 		"p": {
-			"role": "zeta.hud.judge"
+			"role": "omp.hud.judge"
 		},
 		"c": [
 			{
@@ -717,7 +717,7 @@
 					"align": "center",
 					"gap": "sm",
 					"justify": "end",
-					"role": "zeta.hud.progress"
+					"role": "omp.hud.progress"
 				},
 				"c": [
 					{
@@ -772,7 +772,7 @@
 					"align": "center",
 					"gap": "sm",
 					"justify": "end",
-					"role": "zeta.hud.progress"
+					"role": "omp.hud.progress"
 				},
 				"c": [
 					{
@@ -817,7 +817,7 @@
 	"downloads": {
 		"k": "col",
 		"p": {
-			"role": "zeta.hud.downloads"
+			"role": "omp.hud.downloads"
 		},
 		"c": [
 			{
@@ -827,7 +827,7 @@
 					"align": "center",
 					"gap": "sm",
 					"justify": "end",
-					"role": "zeta.hud.progress"
+					"role": "omp.hud.progress"
 				},
 				"c": [
 					{
@@ -874,7 +874,7 @@
 					"align": "center",
 					"gap": "sm",
 					"justify": "end",
-					"role": "zeta.hud.progress"
+					"role": "omp.hud.progress"
 				},
 				"c": [
 					{
@@ -911,7 +911,7 @@
 					"align": "center",
 					"gap": "sm",
 					"justify": "end",
-					"role": "zeta.hud.progress"
+					"role": "omp.hud.progress"
 				},
 				"c": [
 					{
@@ -947,7 +947,7 @@
 	"compactionBeside": {
 		"k": "col",
 		"p": {
-			"role": "zeta.hud.compaction"
+			"role": "omp.hud.compaction"
 		},
 		"c": [
 			{
@@ -957,7 +957,7 @@
 					"align": "center",
 					"gap": "sm",
 					"justify": "end",
-					"role": "zeta.hud.progress"
+					"role": "omp.hud.progress"
 				},
 				"c": [
 					{
@@ -1002,7 +1002,7 @@
 			"aria": "Anna, running",
 			"item": "agent",
 			"ref": "Anna",
-			"role": "zeta.tray.card",
+			"role": "omp.tray.card",
 			"status": "running",
 			"tone": "accent"
 		},
@@ -1013,14 +1013,14 @@
 				"p": {
 					"align": "center",
 					"gap": "xs",
-					"role": "zeta.tray.head"
+					"role": "omp.tray.head"
 				},
 				"c": [
 					{
 						"k": "text",
 						"key": "dot",
 						"p": {
-							"role": "zeta.tray.dot",
+							"role": "omp.tray.dot",
 							"spans": [
 								{
 									"fx": "pulse",
@@ -1036,7 +1036,7 @@
 						"key": "name",
 						"p": {
 							"grow": 1,
-							"role": "zeta.tray.name",
+							"role": "omp.tray.name",
 							"text": "Anna",
 							"truncate": "end",
 							"wrap": "none"
@@ -1046,7 +1046,7 @@
 						"k": "badge",
 						"key": "unread",
 						"p": {
-							"role": "zeta.tray.unread",
+							"role": "omp.tray.unread",
 							"text": "2",
 							"tone": "warning"
 						}
@@ -1057,7 +1057,7 @@
 						"p": {
 							"age": 65000,
 							"format": "short",
-							"role": "zeta.tray.time"
+							"role": "omp.tray.time"
 						}
 					},
 					{
@@ -1065,7 +1065,7 @@
 						"key": "tools",
 						"p": {
 							"align": "center",
-							"role": "zeta.tray.tools"
+							"role": "omp.tray.tools"
 						},
 						"c": [
 							{
@@ -1102,7 +1102,7 @@
 				"p": {
 					"align": "center",
 					"gap": "sm",
-					"role": "zeta.tray.doing"
+					"role": "omp.tray.doing"
 				},
 				"c": [
 					{
@@ -1110,7 +1110,7 @@
 						"key": "call",
 						"p": {
 							"grow": 1,
-							"role": "zeta.tray.call",
+							"role": "omp.tray.call",
 							"shrink": 1,
 							"spans": [
 								{
@@ -1129,7 +1129,7 @@
 						"k": "text",
 						"key": "outcome",
 						"p": {
-							"role": "zeta.tray.outcome",
+							"role": "omp.tray.outcome",
 							"shrink": 0,
 							"spans": [
 								{
@@ -1155,7 +1155,7 @@
 				"p": {
 					"align": "center",
 					"gap": "sm",
-					"role": "zeta.tray.meta"
+					"role": "omp.tray.meta"
 				},
 				"c": [
 					{
@@ -1163,7 +1163,7 @@
 						"key": "model",
 						"p": {
 							"grow": 1,
-							"role": "zeta.tray.model",
+							"role": "omp.tray.model",
 							"shrink": 1,
 							"text": "opus-4.5",
 							"truncate": "end",
@@ -1174,7 +1174,7 @@
 						"k": "text",
 						"key": "stats",
 						"p": {
-							"role": "zeta.tray.stats",
+							"role": "omp.tray.stats",
 							"text": "22%",
 							"wrap": "none"
 						}
@@ -1191,7 +1191,7 @@
 			"item": "job",
 			"look": false,
 			"ref": "j1",
-			"role": "zeta.tray.card",
+			"role": "omp.tray.card",
 			"status": "failed",
 			"tone": "error"
 		},
@@ -1202,14 +1202,14 @@
 				"p": {
 					"align": "center",
 					"gap": "xs",
-					"role": "zeta.tray.head"
+					"role": "omp.tray.head"
 				},
 				"c": [
 					{
 						"k": "text",
 						"key": "dot",
 						"p": {
-							"role": "zeta.tray.dot",
+							"role": "omp.tray.dot",
 							"spans": [
 								{
 									"s": "error",
@@ -1224,7 +1224,7 @@
 						"key": "name",
 						"p": {
 							"grow": 1,
-							"role": "zeta.tray.name",
+							"role": "omp.tray.name",
 							"text": "bun test",
 							"truncate": "end",
 							"wrap": "none"
@@ -1234,7 +1234,7 @@
 						"k": "text",
 						"key": "id",
 						"p": {
-							"role": "zeta.tray.id",
+							"role": "omp.tray.id",
 							"text": "j1",
 							"wrap": "none"
 						}
@@ -1245,7 +1245,7 @@
 						"p": {
 							"age": 9000,
 							"format": "short",
-							"role": "zeta.tray.time",
+							"role": "omp.tray.time",
 							"stopped": 9000
 						}
 					}
@@ -1255,7 +1255,7 @@
 				"k": "text",
 				"key": "out",
 				"p": {
-					"role": "zeta.tray.out",
+					"role": "omp.tray.out",
 					"text": "b\nc",
 					"tone": "error",
 					"wrap": "none"
@@ -1270,7 +1270,7 @@
 			"aria": "2 finished agents",
 			"item": "done",
 			"ref": "done",
-			"role": "zeta.tray.card",
+			"role": "omp.tray.card",
 			"status": "done",
 			"tone": "success"
 		},
@@ -1281,14 +1281,14 @@
 				"p": {
 					"align": "center",
 					"gap": "xs",
-					"role": "zeta.tray.head"
+					"role": "omp.tray.head"
 				},
 				"c": [
 					{
 						"k": "text",
 						"key": "dot",
 						"p": {
-							"role": "zeta.tray.dot",
+							"role": "omp.tray.dot",
 							"spans": [
 								{
 									"s": "success",
@@ -1303,7 +1303,7 @@
 						"key": "name",
 						"p": {
 							"grow": 1,
-							"role": "zeta.tray.name",
+							"role": "omp.tray.name",
 							"text": "2 done",
 							"truncate": "end",
 							"wrap": "none"
@@ -1315,7 +1315,7 @@
 				"k": "text",
 				"key": "doing",
 				"p": {
-					"role": "zeta.tray.doing",
+					"role": "omp.tray.doing",
 					"spans": [
 						{
 							"t": "Bob, Cy"
@@ -1332,7 +1332,7 @@
 		"key": "peek",
 		"p": {
 			"ref": "Anna",
-			"role": "zeta.tray.peek"
+			"role": "omp.tray.peek"
 		},
 		"c": [
 			{
@@ -1341,14 +1341,14 @@
 				"p": {
 					"align": "center",
 					"gap": "xs",
-					"role": "zeta.tray.peek.head"
+					"role": "omp.tray.peek.head"
 				},
 				"c": [
 					{
 						"k": "text",
 						"key": "dot",
 						"p": {
-							"role": "zeta.tray.dot",
+							"role": "omp.tray.dot",
 							"spans": [
 								{
 									"fx": "pulse",
@@ -1363,7 +1363,7 @@
 						"k": "text",
 						"key": "name",
 						"p": {
-							"role": "zeta.tray.name",
+							"role": "omp.tray.name",
 							"shrink": 1,
 							"text": "Anna",
 							"truncate": "end",
@@ -1375,7 +1375,7 @@
 						"key": "meta",
 						"p": {
 							"grow": 1,
-							"role": "zeta.tray.peek.meta",
+							"role": "omp.tray.peek.meta",
 							"shrink": 1,
 							"text": "explore · opus-4.5 · 6 tools · 22%",
 							"truncate": "end",
@@ -1388,7 +1388,7 @@
 						"p": {
 							"age": 65000,
 							"format": "short",
-							"role": "zeta.tray.time"
+							"role": "omp.tray.time"
 						}
 					},
 					{
@@ -1435,7 +1435,7 @@
 				"k": "text",
 				"key": "task",
 				"p": {
-					"role": "zeta.tray.peek.task",
+					"role": "omp.tray.peek.task",
 					"text": "Audit callers",
 					"truncate": "end",
 					"wrap": "none"
@@ -1445,7 +1445,7 @@
 				"k": "col",
 				"key": "tail",
 				"p": {
-					"role": "zeta.tray.tail"
+					"role": "omp.tray.tail"
 				},
 				"c": [
 					{
@@ -1454,7 +1454,7 @@
 						"p": {
 							"align": "center",
 							"gap": "xs",
-							"role": "zeta.tray.ev",
+							"role": "omp.tray.ev",
 							"state": "ok"
 						},
 						"c": [
@@ -1462,7 +1462,7 @@
 								"k": "text",
 								"key": "tool",
 								"p": {
-									"role": "zeta.tray.ev.tool",
+									"role": "omp.tray.ev.tool",
 									"text": "read",
 									"wrap": "none"
 								}
@@ -1472,7 +1472,7 @@
 								"key": "text",
 								"p": {
 									"grow": 1,
-									"role": "zeta.tray.ev.text",
+									"role": "omp.tray.ev.text",
 									"text": "src/a.ts",
 									"truncate": "end",
 									"wrap": "none"
@@ -1486,7 +1486,7 @@
 						"p": {
 							"align": "center",
 							"gap": "xs",
-							"role": "zeta.tray.ev",
+							"role": "omp.tray.ev",
 							"state": "run"
 						},
 						"c": [
@@ -1494,7 +1494,7 @@
 								"k": "text",
 								"key": "tool",
 								"p": {
-									"role": "zeta.tray.ev.tool",
+									"role": "omp.tray.ev.tool",
 									"text": "grep",
 									"wrap": "none"
 								}
@@ -1504,7 +1504,7 @@
 								"key": "text",
 								"p": {
 									"grow": 1,
-									"role": "zeta.tray.ev.text",
+									"role": "omp.tray.ev.text",
 									"text": "greet(",
 									"truncate": "end",
 									"wrap": "none"
@@ -1516,7 +1516,7 @@
 								"p": {
 									"age": 6200,
 									"format": "short",
-									"role": "zeta.tray.time"
+									"role": "omp.tray.time"
 								}
 							}
 						]
@@ -1530,7 +1530,7 @@
 		"key": "peek",
 		"p": {
 			"ref": "j1",
-			"role": "zeta.tray.peek"
+			"role": "omp.tray.peek"
 		},
 		"c": [
 			{
@@ -1539,14 +1539,14 @@
 				"p": {
 					"align": "center",
 					"gap": "xs",
-					"role": "zeta.tray.peek.head"
+					"role": "omp.tray.peek.head"
 				},
 				"c": [
 					{
 						"k": "text",
 						"key": "dot",
 						"p": {
-							"role": "zeta.tray.dot",
+							"role": "omp.tray.dot",
 							"spans": [
 								{
 									"s": "error",
@@ -1560,7 +1560,7 @@
 						"k": "text",
 						"key": "name",
 						"p": {
-							"role": "zeta.tray.name",
+							"role": "omp.tray.name",
 							"shrink": 1,
 							"text": "bun test",
 							"truncate": "end",
@@ -1572,7 +1572,7 @@
 						"key": "meta",
 						"p": {
 							"grow": 1,
-							"role": "zeta.tray.peek.meta",
+							"role": "omp.tray.peek.meta",
 							"shrink": 1,
 							"text": "bun test --watch",
 							"truncate": "end",
@@ -1585,7 +1585,7 @@
 						"p": {
 							"age": 9000,
 							"format": "short",
-							"role": "zeta.tray.time",
+							"role": "omp.tray.time",
 							"stopped": 9000
 						}
 					},
@@ -1632,7 +1632,7 @@
 				"k": "text",
 				"key": "out",
 				"p": {
-					"role": "zeta.tray.out",
+					"role": "omp.tray.out",
 					"text": "a\nb\nc",
 					"tone": "error",
 					"wrap": "none"
@@ -1645,7 +1645,7 @@
 		"key": "peek",
 		"p": {
 			"ref": "done",
-			"role": "zeta.tray.peek"
+			"role": "omp.tray.peek"
 		},
 		"c": [
 			{
@@ -1654,14 +1654,14 @@
 				"p": {
 					"align": "center",
 					"gap": "xs",
-					"role": "zeta.tray.peek.head"
+					"role": "omp.tray.peek.head"
 				},
 				"c": [
 					{
 						"k": "text",
 						"key": "dot",
 						"p": {
-							"role": "zeta.tray.dot",
+							"role": "omp.tray.dot",
 							"spans": [
 								{
 									"s": "success",
@@ -1675,7 +1675,7 @@
 						"k": "text",
 						"key": "name",
 						"p": {
-							"role": "zeta.tray.name",
+							"role": "omp.tray.name",
 							"shrink": 1,
 							"text": "2 done",
 							"truncate": "end",
@@ -1702,7 +1702,7 @@
 				"k": "col",
 				"key": "done",
 				"p": {
-					"role": "zeta.tray.done"
+					"role": "omp.tray.done"
 				},
 				"c": [
 					{
@@ -1716,7 +1716,7 @@
 							"aria": "Bob, done, opus · 4m, All good",
 							"gap": "xs",
 							"ref": "Bob",
-							"role": "zeta.tray.done.item",
+							"role": "omp.tray.done.item",
 							"status": "done"
 						},
 						"c": [
@@ -1724,7 +1724,7 @@
 								"k": "text",
 								"key": "dot",
 								"p": {
-									"role": "zeta.tray.dot",
+									"role": "omp.tray.dot",
 									"spans": [
 										{
 											"s": "success",
@@ -1738,7 +1738,7 @@
 								"k": "text",
 								"key": "name",
 								"p": {
-									"role": "zeta.tray.name",
+									"role": "omp.tray.name",
 									"shrink": 1,
 									"text": "Bob",
 									"truncate": "end",
@@ -1749,7 +1749,7 @@
 								"k": "text",
 								"key": "meta",
 								"p": {
-									"role": "zeta.tray.meta",
+									"role": "omp.tray.meta",
 									"spans": [
 										{
 											"s": "dim",
@@ -1764,7 +1764,7 @@
 								"key": "line",
 								"p": {
 									"grow": 1,
-									"role": "zeta.tray.line",
+									"role": "omp.tray.line",
 									"shrink": 1,
 									"text": "All good",
 									"truncate": "end",
@@ -1781,7 +1781,7 @@
 							"aria": "Cy, failed",
 							"gap": "xs",
 							"ref": "Cy",
-							"role": "zeta.tray.done.item",
+							"role": "omp.tray.done.item",
 							"status": "failed"
 						},
 						"c": [
@@ -1789,7 +1789,7 @@
 								"k": "text",
 								"key": "dot",
 								"p": {
-									"role": "zeta.tray.dot",
+									"role": "omp.tray.dot",
 									"spans": [
 										{
 											"s": "error",
@@ -1803,7 +1803,7 @@
 								"k": "text",
 								"key": "name",
 								"p": {
-									"role": "zeta.tray.name",
+									"role": "omp.tray.name",
 									"shrink": 1,
 									"text": "Cy",
 									"truncate": "end",
@@ -1816,7 +1816,7 @@
 						"k": "text",
 						"key": "more",
 						"p": {
-							"role": "zeta.tray.done.more",
+							"role": "omp.tray.done.more",
 							"text": "+1 earlier",
 							"wrap": "none"
 						}

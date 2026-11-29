@@ -1,20 +1,20 @@
 import { describe, expect, test, vi } from "bun:test";
-import { AuthStorage } from "@linxiraos/pi-ai";
-import { getBundledModel } from "@linxiraos/pi-catalog/models";
-import { ModelRegistry } from "@linxiraos/zeta/config/model-registry";
+import { AuthStorage } from "@oh-my-pi/pi-ai";
+import { getBundledModel } from "@oh-my-pi/pi-catalog/models";
+import { ModelRegistry } from "@oh-my-pi/pi-coding-agent/config/model-registry";
 import { Settings } from "../../src/config/settings";
 import { createAgentSession } from "../../src/sdk";
 import { SessionManager } from "../../src/session/session-manager";
 import { createTools, type ToolSession } from "../../src/tools";
-import { TempDir } from "@linxiraos/pi-utils";
+import { TempDir } from "@oh-my-pi/pi-utils";
 
-import { cfgAstGrepEnabled, cfgToolsXdev } from "@linxiraos/zeta/tools/settings";
-import { cfgCompactionExperimentalContextManagement } from "@linxiraos/zeta/session/context-settings";
+import { cfgAstGrepEnabled, cfgToolsCommands } from "@oh-my-pi/pi-coding-agent/tools/settings";
+import { cfgCompactionExperimentalContextManagement } from "@oh-my-pi/pi-coding-agent/session/context-settings";
 
 function createSession(enabled: boolean, restricted = false): ToolSession {
 	const settings = Settings.isolated();
 	cfgCompactionExperimentalContextManagement.override(settings, enabled);
-	cfgToolsXdev.override(settings, false);
+	cfgToolsCommands.override(settings, false);
 	cfgAstGrepEnabled.override(settings, false);
 	const sessionManager = SessionManager.inMemory();
 	return {

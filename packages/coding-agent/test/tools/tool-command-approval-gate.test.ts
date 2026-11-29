@@ -6,31 +6,35 @@
  */
 import { afterAll, beforeAll, describe, expect, it, vi } from "bun:test";
 import * as path from "node:path";
-import { type } from "@linxiraos/zeta-schema";
+import { type } from "@oh-my-pi/omptype";
 import {
 	type AgentTool,
 	type AgentToolContext,
 	type AgentToolResult,
 	type ToolApproval,
-} from "@linxiraos/pi-agent-core";
-import { ModelRegistry } from "@linxiraos/zeta/config/model-registry";
-import { Settings } from "@linxiraos/zeta/config/settings";
-import { ExtensionRuntime } from "@linxiraos/zeta/extensibility/extensions/loader";
-import { ExtensionRunner } from "@linxiraos/zeta/extensibility/extensions/runner";
-import type { ExtensionUIContext } from "@linxiraos/zeta/extensibility/extensions/types";
-import { ExtensionToolWrapper } from "@linxiraos/zeta/extensibility/extensions/wrapper";
-import { AuthStorage } from "@linxiraos/zeta/session/auth-storage";
-import { SessionManager } from "@linxiraos/zeta/session/session-manager";
-import type { Tool, ToolSession } from "@linxiraos/zeta/tools";
-import { BashTool } from "@linxiraos/zeta/tools/bash";
-import { dispatchToolCommand, resolveToolCommand, type ToolCommandState } from "@linxiraos/zeta/tools/tool-commands";
-import { TempDir } from "@linxiraos/pi-utils";
+} from "@oh-my-pi/pi-agent-core";
+import { ModelRegistry } from "@oh-my-pi/pi-coding-agent/config/model-registry";
+import { Settings } from "@oh-my-pi/pi-coding-agent/config/settings";
+import { ExtensionRuntime } from "@oh-my-pi/pi-coding-agent/extensibility/extensions/loader";
+import { ExtensionRunner } from "@oh-my-pi/pi-coding-agent/extensibility/extensions/runner";
+import type { ExtensionUIContext } from "@oh-my-pi/pi-coding-agent/extensibility/extensions/types";
+import { ExtensionToolWrapper } from "@oh-my-pi/pi-coding-agent/extensibility/extensions/wrapper";
+import { AuthStorage } from "@oh-my-pi/pi-coding-agent/session/auth-storage";
+import { SessionManager } from "@oh-my-pi/pi-coding-agent/session/session-manager";
+import type { Tool, ToolSession } from "@oh-my-pi/pi-coding-agent/tools";
+import { BashTool } from "@oh-my-pi/pi-coding-agent/tools/bash";
+import {
+	dispatchToolCommand,
+	resolveToolCommand,
+	type ToolCommandState,
+} from "@oh-my-pi/pi-coding-agent/tools/tool-commands";
+import { TempDir } from "@oh-my-pi/pi-utils";
 
 const COMMENT_TOOL = "jira_addcomment";
 const ISSUE_TOOL = "linear_create_issue";
 
 /** Session with both tools mounted and `bash` active, so both resolve as commands. */
-function mountedBashSession(): ToolSession {
+function mountedBashSession(settings: Record<string, unknown> = {}): ToolSession {
 	const toolCommands: ToolCommandState = {
 		tools: new Map(),
 		mountedNames: new Set([COMMENT_TOOL, ISSUE_TOOL]),
@@ -43,14 +47,14 @@ function mountedBashSession(): ToolSession {
 		getSessionFile: () => null,
 		getSessionSpawns: () => "*",
 		enableLsp: false,
-		settings: Settings.isolated({}),
+		settings: Settings.isolated(settings),
 		toolCommands,
 		isToolActive: name => name === "bash",
 	};
 }
 
-function bashApproval(command: string) {
-	return new BashTool(mountedBashSession()).approval({ command });
+function bashApproval(command: string, settings?: Record<string, unknown>) {
+	return new BashTool(mountedBashSession(settings)).approval({ command });
 }
 
 describe("bash gate for tool-command lines", () => {
@@ -65,6 +69,27 @@ describe("bash gate for tool-command lines", () => {
 		]) {
 			expect(bashApproval(command)).toBe("read");
 		}
+	});
+
+	it("does not match bash.patterns or critical patterns against tool arguments", () => {
+		const settings = {
+			"bash.patterns": [
+				{ match: "*git*reset* --hard*", approval: "deny" },
+				{ match: "*curl*", approval: "prompt" },
+			],
+		};
+		for (const command of [
+			`${COMMENT_TOOL} body="how to git reset --hard safely"`,
+			`${COMMENT_TOOL} body="curl example" && ${ISSUE_TOOL} title=bug`,
+			`${COMMENT_TOOL} body="rm -rf /"`,
+		]) {
+			expect(bashApproval(command, settings)).toBe("read");
+		}
+		// The same text run as a shell command stays gated.
+		expect(bashApproval("git reset --hard", settings)).toMatchObject({ policy: "deny" });
+		expect(bashApproval(`echo hi && ${COMMENT_TOOL} body="git reset --hard"`, settings)).toMatchObject({
+			policy: "deny",
+		});
 	});
 
 	it("keeps its normal decision for anything the scan cannot vouch for", () => {

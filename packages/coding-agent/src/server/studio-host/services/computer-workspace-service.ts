@@ -496,7 +496,7 @@ export class StudioComputerWorkspaceService {
 				];
 				this.#targetsAt = this.#now();
 			}
-		} catch (error) {
+		} catch {
 			if (this.#disposed || this.#options.isLive?.() === false)
 				throw new SessionControlError("UNAVAILABLE", "Computer session scope changed");
 			this.#snapshot = {

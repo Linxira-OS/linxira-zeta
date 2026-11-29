@@ -1,21 +1,21 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "bun:test";
-import { type } from "@linxiraos/zeta-schema";
-import { agentLoop, agentPauseGate, type AgentTool, TOOL_INTERRUPT_ABORT_REASON } from "@linxiraos/pi-agent-core";
-import { SpeculativeOperationCoordinator } from "@linxiraos/pi-agent-core/speculative-execution";
-import type { AgentEvent, AgentLoopConfig, AgentMessage, AsideMessage } from "@linxiraos/pi-agent-core/types";
-import type { Message, UserMessage } from "@linxiraos/pi-ai";
-import { createMockModel } from "@linxiraos/pi-ai/providers/mock";
-import { AsyncJobManager } from "@linxiraos/zeta/async/job-manager";
-import { Settings } from "@linxiraos/zeta/config/settings";
-import * as daemonClient from "@linxiraos/zeta/daemon/client";
-import type { DaemonClient } from "@linxiraos/zeta/daemon/protocol";
-import { applyToolProxy } from "@linxiraos/zeta/extensibility/tool-proxy";
-import { IrcBus } from "@linxiraos/zeta/irc/bus";
-import { AgentRegistry } from "@linxiraos/zeta/registry/agent-registry";
-import type { AgentSession } from "@linxiraos/zeta/session/agent-session";
-import type { ToolSession } from "@linxiraos/zeta/tools";
-import { WaitTool } from "@linxiraos/zeta/tools/wait";
-import type { IrcMessage } from "@linxiraos/zeta/irc/irc-types";
+import { type } from "@oh-my-pi/omptype";
+import { agentLoop, agentPauseGate, type AgentTool, TOOL_INTERRUPT_ABORT_REASON } from "@oh-my-pi/pi-agent-core";
+import { SpeculativeOperationCoordinator } from "@oh-my-pi/pi-agent-core/speculative-execution";
+import type { AgentEvent, AgentLoopConfig, AgentMessage, AsideMessage } from "@oh-my-pi/pi-agent-core/types";
+import type { Message, UserMessage } from "@oh-my-pi/pi-ai";
+import { createMockModel } from "@oh-my-pi/pi-ai/providers/mock";
+import { AsyncJobManager } from "@oh-my-pi/pi-coding-agent/async/job-manager";
+import { Settings } from "@oh-my-pi/pi-coding-agent/config/settings";
+import * as daemonClient from "@oh-my-pi/pi-coding-agent/daemon/client";
+import type { DaemonClient } from "@oh-my-pi/pi-coding-agent/daemon/protocol";
+import { applyToolProxy } from "@oh-my-pi/pi-coding-agent/extensibility/tool-proxy";
+import { IrcBus } from "@oh-my-pi/pi-coding-agent/irc/bus";
+import { AgentRegistry } from "@oh-my-pi/pi-coding-agent/registry/agent-registry";
+import type { AgentSession } from "@oh-my-pi/pi-coding-agent/session/agent-session";
+import type { ToolSession } from "@oh-my-pi/pi-coding-agent/tools";
+import { WaitTool } from "@oh-my-pi/pi-coding-agent/tools/wait";
+import type { IrcMessage } from "@oh-my-pi/pi-coding-agent/irc/irc-types";
 
 const sources = ["background", "peer", "parent"] as const;
 type Source = (typeof sources)[number];
@@ -200,26 +200,29 @@ describe("agent-loop wait wake delivery", () => {
 		};
 		if (needsCoordinator) {
 			const claim = SpeculativeOperationCoordinator.prototype.claim;
-			vi.spyOn(SpeculativeOperationCoordinator.prototype, "claim").mockImplementation(
-				async function (this: SpeculativeOperationCoordinator, tool, toolCall, args) {
-					const outcome = await claim.call(this, tool, toolCall, args);
-					if (tool !== wait) return outcome;
-					if (options.cancel === "claim") {
-						cancelBeforeExecute();
-					} else {
-						this.registerStreamSession(toolCall.id, {
-							update() {},
-							finalize() {},
-							commit() {},
-							async discard() {
-								await Promise.resolve();
-								cancelBeforeExecute();
-							},
-						});
-					}
-					return outcome;
-				},
-			);
+			vi.spyOn(SpeculativeOperationCoordinator.prototype, "claim").mockImplementation(async function (
+				this: SpeculativeOperationCoordinator,
+				tool,
+				toolCall,
+				args,
+			) {
+				const outcome = await claim.call(this, tool, toolCall, args);
+				if (tool !== wait) return outcome;
+				if (options.cancel === "claim") {
+					cancelBeforeExecute();
+				} else {
+					this.registerStreamSession(toolCall.id, {
+						update() {},
+						finalize() {},
+						commit() {},
+						async discard() {
+							await Promise.resolve();
+							cancelBeforeExecute();
+						},
+					});
+				}
+				return outcome;
+			});
 		}
 		let pausedBeforeExecute = false;
 		const mock = createMockModel({

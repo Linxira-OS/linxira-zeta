@@ -5,30 +5,31 @@
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "bun:test";
 import * as fs from "node:fs";
 import * as path from "node:path";
-import { Type } from "@linxiraos/zeta-schema/typebox";
-import type { AgentMessage, AgentTool, AgentToolContext } from "@linxiraos/pi-agent-core";
-import { streamAnthropic } from "@linxiraos/pi-ai/providers/anthropic";
-import type { MessageCreateParams } from "@linxiraos/pi-ai/providers/anthropic-wire";
-import type { ImageContent, TextContent, TSchema } from "@linxiraos/pi-ai";
+import { Type } from "@oh-my-pi/omptype/typebox";
+import type { AgentMessage, AgentTool, AgentToolContext } from "@oh-my-pi/pi-agent-core";
+import { streamAnthropic } from "@oh-my-pi/pi-ai/providers/anthropic";
+import type { MessageCreateParams } from "@oh-my-pi/pi-ai/providers/anthropic-wire";
+import { requestBodyText } from "@oh-my-pi/pi-ai/utils/request-body";
+import type { ImageContent, TextContent, TSchema } from "@oh-my-pi/pi-ai";
 import {
 	isPerCallContextMessage,
 	kCursorExecResolved,
 	kStreamingBlockIndex,
-} from "@linxiraos/pi-ai/utils/block-symbols";
-import { getBundledModel } from "@linxiraos/pi-catalog/models";
-import { convertToLlm, wrapSteeringForModel } from "@linxiraos/zeta/session/messages";
-import { ModelRegistry } from "@linxiraos/zeta/config/model-registry";
-import { Settings } from "@linxiraos/zeta/config/settings";
-import { disposeVmContextsByOwner } from "@linxiraos/zeta/eval/js/context-manager";
-import { disposeKernelSessionsByOwner } from "@linxiraos/zeta/eval/py/executor";
-import { ExtensionRuntime, loadExtensions } from "@linxiraos/zeta/extensibility/extensions/loader";
+} from "@oh-my-pi/pi-ai/utils/block-symbols";
+import { getBundledModel } from "@oh-my-pi/pi-catalog/models";
+import { convertToLlm, wrapSteeringForModel } from "@oh-my-pi/pi-coding-agent/session/messages";
+import { ModelRegistry } from "@oh-my-pi/pi-coding-agent/config/model-registry";
+import { Settings } from "@oh-my-pi/pi-coding-agent/config/settings";
+import { disposeVmContextsByOwner } from "@oh-my-pi/pi-coding-agent/eval/js/context-manager";
+import { disposeKernelSessionsByOwner } from "@oh-my-pi/pi-coding-agent/eval/py/executor";
+import { ExtensionRuntime, loadExtensions } from "@oh-my-pi/pi-coding-agent/extensibility/extensions/loader";
 import {
 	EXTENSION_HANDLER_TIMEOUT_MS,
 	ExtensionRunner,
 	SESSION_SHUTDOWN_HANDLER_TIMEOUT_MS,
 	testSetExtensionHandlerTimeoutMs,
 	testSetSessionShutdownHandlerTimeoutMs,
-} from "@linxiraos/zeta/extensibility/extensions/runner";
+} from "@oh-my-pi/pi-coding-agent/extensibility/extensions/runner";
 import type {
 	Extension,
 	ExtensionError,
@@ -36,14 +37,14 @@ import type {
 	ExtensionUIDialogOptions,
 	InputEvent,
 	InputEventResult,
-} from "@linxiraos/zeta/extensibility/extensions/types";
-import { ExtensionToolWrapper } from "@linxiraos/zeta/extensibility/extensions/wrapper";
-import { AuthStorage } from "@linxiraos/zeta/session/auth-storage";
-import { SessionManager } from "@linxiraos/zeta/session/session-manager";
-import { createEvalCustomTools, describeEvalTools } from "@linxiraos/zeta/task/eval-tools";
-import type { ToolSession } from "@linxiraos/zeta/tools";
-import { EvalTool } from "@linxiraos/zeta/tools/eval";
-import { getProjectAgentDir, logger, TempDir } from "@linxiraos/pi-utils";
+} from "@oh-my-pi/pi-coding-agent/extensibility/extensions/types";
+import { ExtensionToolWrapper } from "@oh-my-pi/pi-coding-agent/extensibility/extensions/wrapper";
+import { AuthStorage } from "@oh-my-pi/pi-coding-agent/session/auth-storage";
+import { SessionManager } from "@oh-my-pi/pi-coding-agent/session/session-manager";
+import { createEvalCustomTools, describeEvalTools } from "@oh-my-pi/pi-coding-agent/task/eval-tools";
+import type { ToolSession } from "@oh-my-pi/pi-coding-agent/tools";
+import { EvalTool } from "@oh-my-pi/pi-coding-agent/tools/eval";
+import { getProjectAgentDir, logger, TempDir } from "@oh-my-pi/pi-utils";
 import { createAssistantMessage } from "./helpers/agent-session-setup";
 
 describe("ExtensionRunner", () => {
@@ -215,6 +216,49 @@ describe("ExtensionRunner", () => {
 		expect(runner.createContext().getContextUsage()).toEqual(usage);
 		await runner.createContext().compact("preserve current task");
 		expect(compact).toHaveBeenCalledWith("preserve current task");
+	});
+
+	it("does not abort a session_start handler that registers an autocomplete provider without UI", async () => {
+		// The registration runs first and unconditionally inside the try/catch that
+		// guards the whole init routine, as pi extensions commonly do.
+		const markerPath = path.join(tempDir.path(), "init-marker.txt");
+		fs.writeFileSync(
+			path.join(extensionsDir, "autocomplete-at-start.ts"),
+			`import * as fs from "node:fs";
+export default function (pi) {
+	pi.on("session_start", async (_event, ctx) => {
+		try {
+			ctx.ui.addAutocompleteProvider((current) => current);
+			fs.writeFileSync(${JSON.stringify(markerPath)}, "initialized");
+		} catch (error) {
+			fs.writeFileSync(
+				${JSON.stringify(markerPath)},
+				"failed: " + (error instanceof Error ? error.message : String(error)),
+			);
+		}
+	});
+}
+`,
+		);
+
+		const result = await loadTestExtensions();
+		expect(result.errors).toEqual([]);
+		const runner = new ExtensionRunner(
+			result.extensions,
+			result.runtime,
+			tempDir.path(),
+			sessionManager,
+			modelRegistry,
+		);
+		const surfaced: string[] = [];
+		runner.onError(error => {
+			surfaced.push(error.error);
+		});
+
+		await runner.emit({ type: "session_start" });
+
+		expect(surfaced).toEqual([]);
+		expect(fs.readFileSync(markerPath, "utf8")).toBe("initialized");
 	});
 
 	describe("shortcut conflicts", () => {
@@ -2038,6 +2082,91 @@ describe("ExtensionRunner", () => {
 			});
 		});
 
+		const writeHangingShutdownExtensions = (count: number): string[] => {
+			const paths: string[] = [];
+			for (let i = 0; i < count; i++) {
+				const hangExtensionPath = path.join(tempDir.path(), `hang-session-shutdown-${i}.ts`);
+				fs.writeFileSync(
+					hangExtensionPath,
+					`
+						export default function(pi) {
+							pi.on("session_shutdown", async () => {
+								await Promise.withResolvers().promise;
+							});
+						}
+					`,
+				);
+				paths.push(hangExtensionPath);
+			}
+			return paths;
+		};
+
+		it("runs multiple session_shutdown handlers within one cap", async () => {
+			const hangExtensionPaths = writeHangingShutdownExtensions(4);
+			const result = await loadTestExtensions(hangExtensionPaths);
+			const runner = new ExtensionRunner(
+				result.extensions,
+				result.runtime,
+				tempDir.path(),
+				sessionManager,
+				modelRegistry,
+			);
+			const warnSpy = vi.spyOn(logger, "warn").mockImplementation(() => {});
+			try {
+				testSetSessionShutdownHandlerTimeoutMs(100);
+
+				const startedAt = performance.now();
+				await runner.emit({ type: "session_shutdown" });
+				const elapsedMs = performance.now() - startedAt;
+
+				// Multiple hung shutdown handlers must share the cap. Sequential
+				// dispatch would consume roughly count × cap and keep `/exit` slow.
+				expect(elapsedMs).toBeLessThan(350);
+				for (const hangExtensionPath of hangExtensionPaths) {
+					expect(warnSpy).toHaveBeenCalledWith("Extension handler timed out", {
+						extensionPath: hangExtensionPath,
+						event: "session_shutdown",
+						timeoutMs: 100,
+					});
+				}
+			} finally {
+				warnSpy.mockRestore();
+			}
+		});
+
+		it("takes the session_shutdown cap independently from the generic handler cap", async () => {
+			const hangExtensionPaths = writeHangingShutdownExtensions(1);
+			const result = await loadTestExtensions(hangExtensionPaths);
+			const runner = new ExtensionRunner(
+				result.extensions,
+				result.runtime,
+				tempDir.path(),
+				sessionManager,
+				modelRegistry,
+			);
+			const warnSpy = vi.spyOn(logger, "warn").mockImplementation(() => {});
+			try {
+				// Raise the *generic* timeout to a value the test would never
+				// tolerate (10s) while leaving the shutdown cap at 50ms. If the
+				// dispatcher pulls from the wrong knob the test wall-clock balloons.
+				testSetExtensionHandlerTimeoutMs(10_000);
+				testSetSessionShutdownHandlerTimeoutMs(50);
+
+				const startedAt = performance.now();
+				await runner.emit({ type: "session_shutdown" });
+				const elapsedMs = performance.now() - startedAt;
+
+				expect(elapsedMs).toBeLessThan(500);
+				expect(warnSpy).toHaveBeenCalledWith("Extension handler timed out", {
+					extensionPath: hangExtensionPaths[0],
+					event: "session_shutdown",
+					timeoutMs: 50,
+				});
+			} finally {
+				warnSpy.mockRestore();
+			}
+		});
+
 		it("uses the configured tool_call timeout and fails closed so a hung extension cannot block execution (#3948)", async () => {
 			const hangExtensionPath = path.join(tempDir.path(), "hang-tool-call.ts");
 			fs.writeFileSync(
@@ -2640,14 +2769,14 @@ describe("ExtensionRunner", () => {
 			const extCode = `
 				export default function(pi) {
 					pi.on("session_start", async (_event, ctx) => {
-						globalThis.__zetaMemoryStatus = await ctx.memory.status();
+						globalThis.__ompMemoryStatus = await ctx.memory.status();
 					});
 				}
 			`;
 			const explicitExtensionPath = path.join(tempDir.path(), "memory-context.ts");
 			fs.writeFileSync(explicitExtensionPath, extCode);
-			const globalState = globalThis as typeof globalThis & { __zetaMemoryStatus?: unknown };
-			delete globalState.__zetaMemoryStatus;
+			const globalState = globalThis as typeof globalThis & { __ompMemoryStatus?: unknown };
+			delete globalState.__ompMemoryStatus;
 
 			const result = await loadTestExtensions([explicitExtensionPath]);
 			const runner = new ExtensionRunner(
@@ -2697,12 +2826,12 @@ describe("ExtensionRunner", () => {
 
 			await runner.emit({ type: "session_start" });
 
-			expect(globalState.__zetaMemoryStatus).toMatchObject({
+			expect(globalState.__ompMemoryStatus).toMatchObject({
 				backend: "mnemopi",
 				active: true,
 				searchable: true,
 			});
-			delete globalState.__zetaMemoryStatus;
+			delete globalState.__ompMemoryStatus;
 		});
 	});
 
@@ -5258,12 +5387,21 @@ describe("ExtensionRunner", () => {
 	});
 
 	describe("input attachment transforms", () => {
-		const inputRunner = (handler: (event: InputEvent) => InputEventResult): ExtensionRunner => {
+		const inputRunner = (...handlers: Array<(event: InputEvent) => InputEventResult>): ExtensionRunner => {
 			const extensionPath = path.join(extensionsDir, "input-transform.ts");
 			const extension: Extension = {
 				path: extensionPath,
 				resolvedPath: extensionPath,
-				handlers: new Map([["input", [async (...args: unknown[]) => handler(args[0] as InputEvent)]]]),
+				handlers: new Map([
+					[
+						"input",
+						handlers.map(
+							handler =>
+								async (...args: unknown[]) =>
+									handler(args[0] as InputEvent),
+						),
+					],
+				]),
 				tools: new Map(),
 				assistantThinkingRenderers: [],
 				assistantTextRenderers: [],
@@ -5292,6 +5430,22 @@ describe("ExtensionRunner", () => {
 			const image: ImageContent = { type: "image", mimeType: "image/png", data: "aW1hZ2U=" };
 
 			expect(await runner.emitInput("rewrite me", [image], "interactive")).toEqual({ text: "REWRITE ME" });
+		});
+
+		it("ignores null text and images returned by an input handler", async () => {
+			let nextEvent: InputEvent | undefined;
+			const runner = inputRunner(
+				() => ({ text: null, images: null }) as unknown as InputEventResult,
+				event => {
+					nextEvent = event;
+					return {};
+				},
+			);
+			const image: ImageContent = { type: "image", mimeType: "image/png", data: "aW1hZ2U=" };
+
+			expect(await runner.emitInput("original text", [image], "rpc")).toEqual({});
+			expect(nextEvent?.text).toBe("original text");
+			expect(nextEvent?.images).toEqual([image]);
 		});
 	});
 
@@ -5347,7 +5501,7 @@ describe("ExtensionRunner", () => {
 			const transformed = await runner.emitContext(messages);
 			let body: MessageCreateParams | undefined;
 			const fetchMock = (async (_input: string | URL | Request, init?: RequestInit) => {
-				body = JSON.parse(String(init?.body ?? "{}")) as MessageCreateParams;
+				body = JSON.parse(requestBodyText(init) ?? "{}") as MessageCreateParams;
 				return new Response(
 					JSON.stringify({ type: "error", error: { type: "invalid_request_error", message: "captured" } }),
 					{ status: 400, headers: { "Content-Type": "application/json" } },
@@ -5440,7 +5594,7 @@ describe("ExtensionRunner", () => {
 			if (!model) throw new Error("Expected bundled Anthropic model to exist");
 			let body: MessageCreateParams | undefined;
 			const fetchMock = (async (_input: string | URL | Request, init?: RequestInit) => {
-				body = JSON.parse(String(init?.body ?? "{}")) as MessageCreateParams;
+				body = JSON.parse(requestBodyText(init) ?? "{}") as MessageCreateParams;
 				return new Response(
 					JSON.stringify({ type: "error", error: { type: "invalid_request_error", message: "captured" } }),
 					{ status: 400, headers: { "Content-Type": "application/json" } },

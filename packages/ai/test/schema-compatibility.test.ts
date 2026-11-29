@@ -1,12 +1,11 @@
 import { describe, expect, it } from "bun:test";
 import {
 	adaptSchemaForStrict,
-	normalizeSchemaForCCA,
 	normalizeSchemaForGoogle,
 	type SchemaCompatibilityResult,
 	validateSchemaCompatibility,
 	validateStrictSchemaEnforcement,
-} from "@linxiraos/pi-ai/utils/schema";
+} from "@oh-my-pi/pi-ai/utils/schema";
 
 function hasRule(result: SchemaCompatibilityResult, rule: string): boolean {
 	return result.violations.some(violation => violation.rule === rule);
@@ -97,40 +96,5 @@ describe("schema compatibility validation", () => {
 		expect(compatibility.compatible).toBe(false);
 		expect(hasRule(compatibility, "google-type-array")).toBe(true);
 		expect(hasRule(compatibility, "google-forbidden-key")).toBe(true);
-	});
-
-	it("validates Cloud Code Assist Claude schemas after normalization", () => {
-		const prepared = normalizeSchemaForCCA({
-			type: "object",
-			properties: {
-				mode: { anyOf: [{ const: "fast" }, { const: "safe" }, { type: "null" }] },
-			},
-			required: ["mode"],
-		});
-
-		const compatibility = validateSchemaCompatibility(prepared, "cloud-code-assist-claude");
-		expect(compatibility.compatible).toBe(true);
-		expect(compatibility.violations).toEqual([]);
-	});
-
-	it("reports Cloud Code Assist residual incompatibilities", () => {
-		const compatibility = validateSchemaCompatibility(
-			{
-				type: "object",
-				properties: {
-					value: {
-						nullable: true,
-						anyOf: [{ type: "string" }, { type: "null" }],
-					},
-				},
-				required: ["value"],
-			},
-			"cloud-code-assist-claude",
-		);
-
-		expect(compatibility.compatible).toBe(false);
-		expect(hasRule(compatibility, "cca-nullable-key")).toBe(true);
-		expect(hasRule(compatibility, "cca-combiner")).toBe(true);
-		expect(hasRule(compatibility, "cca-null-type")).toBe(true);
 	});
 });

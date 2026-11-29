@@ -1,12 +1,13 @@
 /**
  * Copy stored provider credentials between machines.
  *
- * `zetacode auth export` prints every active credential in the local credential
+ * `omp auth export` prints every active credential in the local credential
  * store (`agent.db`) as JSON — API keys and OAuth logins, refresh tokens
- * included. `zetacode auth import <file>` merges such a file into the local store:
+ * included. `omp auth import <file>` merges such a file into the local store:
  * an imported OAuth login replaces the stored login of the same provider
  * account, an imported API key replaces the provider's stored API key, and
- * everything else is kept.
+ * everything else is kept. `omp auth key` prints the master key that encrypts
+ * `agent.db`; `omp auth key <key|->` installs one and re-encrypts under it.
  */
 import {
 	type AuthCredential,
@@ -18,16 +19,18 @@ import {
 	resolveCredentialIdentityKey,
 	SqliteAuthCredentialStore,
 } from "@linxiraos/pi-ai";
+import { openLocalAuthCredentialStore } from "@linxiraos/pi-ai/auth-broker";
+import { readCredentialMasterKey } from "@linxiraos/pi-ai/auth/credential-cipher";
 import { getAgentDbPath, isEnoent, isRecord } from "@linxiraos/pi-utils";
 import chalk from "@linxiraos/pi-utils/chalk";
 import { Args, CliUsageError, Command } from "@linxiraos/pi-utils/cli";
 import { authHelp as commandHelp } from "../cli/command-help";
 import { resolveAuthBrokerConfig } from "../session/auth-broker-config";
 
-/** Format version of the `zetacode auth export` document. */
+/** Format version of the `omp auth export` document. */
 export const AUTH_EXPORT_VERSION = 1;
 
-/** One stored credential in a `zetacode auth export` document. */
+/** One stored credential in an `omp auth export` document. */
 export interface AuthExportEntry {
 	/** Provider id the credential authenticates (e.g. `anthropic`). */
 	provider: string;
@@ -35,7 +38,7 @@ export interface AuthExportEntry {
 	credential: AuthCredential;
 }
 
-/** The document `zetacode auth export` prints and `zetacode auth import` reads. */
+/** The document `omp auth export` prints and `omp auth import` reads. */
 export interface AuthExport {
 	version: typeof AUTH_EXPORT_VERSION;
 	credentials: AuthExportEntry[];
@@ -94,7 +97,7 @@ function parseCredential(value: unknown, where: string): AuthCredential {
 }
 
 /**
- * Parse and validate a `zetacode auth export` document. Throws
+ * Parse and validate an `omp auth export` document. Throws
  * {@link AuthTransferError} naming the first offending entry.
  */
 export function parseAuthExport(text: string, source = "credential file"): AuthExport {
@@ -104,10 +107,10 @@ export function parseAuthExport(text: string, source = "credential file"): AuthE
 	} catch {
 		throw new AuthTransferError(`${source} is not valid JSON.`);
 	}
-	if (!isRecord(value)) throw new AuthTransferError(`${source} is not an \`zetacode auth export\` document.`);
+	if (!isRecord(value)) throw new AuthTransferError(`${source} is not an \`omp auth export\` document.`);
 	if (value.version !== AUTH_EXPORT_VERSION) {
 		throw new AuthTransferError(
-			`${source} has export version ${JSON.stringify(value.version)}; this build reads version ${AUTH_EXPORT_VERSION}.`,
+			`${source} has export version ${JSON.stringify(value.version)}; this omp reads version ${AUTH_EXPORT_VERSION}.`,
 		);
 	}
 	if (!Array.isArray(value.credentials)) throw new AuthTransferError(`${source} has no credentials array.`);
@@ -164,45 +167,94 @@ export async function importAuthCredentials(
 	return { imported: data.credentials.length, providers: [...byProvider.keys()] };
 }
 
+/**
+ * `omp auth key`: print the credential master key from the OS vault, or, given
+ * a key (or `-` to read it from stdin), make it this machine's key and re-seal
+ * every encrypted credential in agent.db under it.
+ */
+async function runKey(value: string | undefined): Promise<void> {
+	try {
+		if (value === undefined) {
+			const key = await readCredentialMasterKey();
+			if (key === null) {
+				process.stderr.write(`${chalk.red("error: this machine's credential vault holds no master key.")}\n`);
+				process.exitCode = 1;
+				return;
+			}
+			process.stderr.write(
+				`${chalk.yellow("warning: this key decrypts every encrypted credential in agent.db.")}\n`,
+			);
+			process.stdout.write(`${key}\n`);
+			return;
+		}
+		const text = (value === "-" ? await Bun.stdin.text() : value).trim();
+		const key = Buffer.from(text, "base64");
+		if (key.length !== 32 || key.toString("base64") !== text) {
+			throw new Error("a master key is 32 bytes, base64-encoded, as `omp auth key` prints it");
+		}
+		const store = await SqliteAuthCredentialStore.open(getAgentDbPath());
+		try {
+			const resealed = await store.rekey(key);
+			process.stderr.write(`Stored the master key; re-encrypted ${resealed} credential(s).\n`);
+		} finally {
+			store.close();
+		}
+	} catch (error) {
+		process.stderr.write(`${chalk.red(`error: ${error instanceof Error ? error.message : String(error)}`)}\n`);
+		process.exitCode = 1;
+	}
+}
+
 export default class Auth extends Command {
 	static description = commandHelp.description;
 
 	static args = {
 		action: Args.string({
-			description: "export or import",
+			description: "export, import, or key",
 			required: true,
-			options: ["export", "import"],
+			options: ["export", "import", "key"],
 		}),
 		file: Args.string({
-			description: "File written by `zetacode auth export`, or - for stdin (import)",
+			description:
+				"File written by `omp auth export`, or - for stdin (import); a new master key, or - for stdin (key)",
 			required: false,
 		}),
 	};
 
 	static examples = [
-		"# Write every stored credential to a file (keep it secret)\n  zetacode auth export > credentials.json",
-		"# Merge them into this machine's credential store\n  zetacode auth import credentials.json",
-		"# Copy credentials to another machine over SSH\n  zetacode auth export | ssh host zetacode auth import -",
+		"# Write every stored credential to a file (keep it secret)\n  omp auth export > credentials.json",
+		"# Merge them into this machine's credential store\n  omp auth import credentials.json",
+		"# Copy credentials to another machine over SSH\n  omp auth export | ssh host omp auth import -",
+		"# Print the master key that encrypts this machine's agent.db (keep it secret)\n  omp auth key",
+		"# Give another machine the same master key, re-encrypting its stored credentials\n  omp auth key | ssh host omp auth key -",
 	];
 
 	async run(): Promise<void> {
 		const { args, argv } = await this.parse(Auth);
 		const action = args.action;
 		if (action === "export" && argv.length > 1) {
-			throw new CliUsageError(`Unexpected argument "${argv[1]}". Usage: zetacode auth export`);
+			throw new CliUsageError(`Unexpected argument "${argv[1]}". Usage: omp auth export`);
 		}
 		if (action === "import" && !args.file) {
-			throw new CliUsageError("Missing credential file. Usage: zetacode auth import <file|->");
+			throw new CliUsageError("Missing credential file. Usage: omp auth import <file|->");
 		}
 		if (action === "import" && argv.length > 2) {
-			throw new CliUsageError(`Unexpected argument "${argv[2]}". Usage: zetacode auth import <file|->`);
+			throw new CliUsageError(`Unexpected argument "${argv[2]}". Usage: omp auth import <file|->`);
+		}
+		if (action === "key" && argv.length > 2) {
+			throw new CliUsageError(`Unexpected argument "${argv[2]}". Usage: omp auth key [<key>|-]`);
+		}
+		// The master key protects this machine's agent.db, broker or not.
+		if (action === "key") {
+			await runKey(args.file);
+			return;
 		}
 
 		const broker = await resolveAuthBrokerConfig();
 		if (broker) {
 			process.stderr.write(
-				`${chalk.red(`error: zetacode uses the auth broker at ${broker.url}; credentials live there, not in this machine's agent.db.`)}\n` +
-					"Run this on the broker host, or disable the broker (`zetacode config reset auth.broker.url`) first.\n",
+				`${chalk.red(`error: omp uses the auth broker at ${broker.url}; credentials live there, not in this machine's agent.db.`)}\n` +
+					"Run this on the broker host, or disable the broker (`omp config reset auth.broker.url`) first.\n",
 			);
 			process.exitCode = 1;
 			return;
@@ -245,7 +297,7 @@ export default class Auth extends Command {
 			process.exitCode = 1;
 			return;
 		}
-		const store = await SqliteAuthCredentialStore.open(getAgentDbPath());
+		const store = await openLocalAuthCredentialStore();
 		try {
 			const summary = await importAuthCredentials(store, data);
 			process.stderr.write(

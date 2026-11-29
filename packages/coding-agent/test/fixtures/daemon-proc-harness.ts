@@ -1,17 +1,17 @@
 /**
- * A real zeta daemon isolated in a private temp dir, plus a raw protocol
+ * A real omp daemon isolated in a private temp dir, plus a raw protocol
  * connection to it, for tests of `proc` units, leases and the store.
  *
- * Nothing here touches `process.env` or `~/.zeta`: the daemon runs as a child
- * process whose env names the temp dir (`ZETA_DAEMON_DIR`), and connections dial
+ * Nothing here touches `process.env` or `~/.omp`: the daemon runs as a child
+ * process whose env names the temp dir (`OMP_DAEMON_DIR`), and connections dial
  * its endpoint and read its token directly. {@link TestDaemon.dispose} stops
  * every unit it saw (detached ones outlive the daemon), shuts the daemon down,
- * kills whatever survived, and deletes the dir.
+ * and on Linux also retires processes still in the private fixture tree before removing it.
  */
 import * as fs from "node:fs/promises";
 import * as os from "node:os";
 import * as path from "node:path";
-import { IpcConnection, ipcEndpoint } from "@linxiraos/pi-natives";
+import { IpcConnection, ipcEndpoint, Process, processOutputFiles } from "@oh-my-pi/pi-natives";
 import { isSameProcess, processStartTime } from "../../src/daemon/children";
 import {
 	DAEMON_DIR_ENV,
@@ -198,7 +198,7 @@ export class DaemonConn {
 export class TestDaemon {
 	/** Temp root: `cwd` for units, stderr captures, and the daemon dir below it. */
 	readonly root: string;
-	/** `ZETA_DAEMON_DIR` of the daemon. */
+	/** `OMP_DAEMON_DIR` of the daemon. */
 	readonly dir: string;
 	readonly #env: Record<string, string>;
 	readonly #conns = new Set<DaemonConn>();
@@ -217,7 +217,7 @@ export class TestDaemon {
 	static async start(
 		options: { env?: Record<string, string> } = {},
 	): Promise<{ daemon: TestDaemon; conn: DaemonConn }> {
-		const root = await fs.realpath(await fs.mkdtemp(path.join(os.tmpdir(), "zeta-dt-")));
+		const root = await fs.realpath(await fs.mkdtemp(path.join(os.tmpdir(), "omp-dt-")));
 		const daemon = new TestDaemon(root, options.env ?? {});
 		try {
 			const conn = await daemon.spawn();
@@ -258,7 +258,7 @@ export class TestDaemon {
 		delete env[DAEMON_RESUME_ENV];
 		env[DAEMON_DIR_ENV] = this.dir;
 		env.PI_TEST_RUNTIME = "1";
-		env.ZETA_CODING_AGENT_DIR = path.join(this.root, "agent");
+		env.PI_CODING_AGENT_DIR = path.join(this.root, "agent");
 		Object.assign(env, this.#env);
 		this.#spawns++;
 		const proc = Bun.spawn([process.execPath, CLI_ENTRY, DAEMON_WORKER_ARG], {
@@ -343,6 +343,27 @@ export class TestDaemon {
 			}
 		}
 		this.#pids.clear();
+		if (process.platform === "linux") {
+			// A detached child can survive a crash before its PID reaches #track.
+			const logs = `${this.dir}/units/`;
+			await until(async () => {
+				let found = false;
+				for (const entry of await fs.readdir("/proc")) {
+					const pid = Number(entry);
+					if (!Number.isInteger(pid) || pid <= 1 || pid === process.pid) continue;
+					const owner = Process.fromPid(pid);
+					if (!owner) continue;
+					const cwd = await fs.readlink(`/proc/${pid}/cwd`).catch(() => undefined);
+					if (cwd !== this.root && !cwd?.startsWith(`${this.root}/`)) {
+						const { stdout, stderr } = processOutputFiles(pid);
+						if (!stdout?.startsWith(logs) && !stderr?.startsWith(logs)) continue;
+					}
+					found = true;
+					owner.signal(os.constants.signals.SIGKILL);
+				}
+				return found ? undefined : true;
+			}, "fixture processes to release their working directories and logs");
+		}
 		await fs.rm(this.root, { recursive: true, force: true });
 	}
 

@@ -13,10 +13,10 @@
  * fires (so `process.exit` can't discard it), and the full record is delivered.
  */
 import { afterEach, describe, expect, it, vi } from "bun:test";
-import { Settings } from "@linxiraos/zeta/config/settings";
-import { runPrintMode } from "@linxiraos/zeta/modes/print-mode";
-import type { AgentSession, AgentSessionEvent } from "@linxiraos/zeta/session/agent-session";
-import { postmortem } from "@linxiraos/pi-utils";
+import { Settings } from "@oh-my-pi/pi-coding-agent/config/settings";
+import { runPrintMode } from "@oh-my-pi/pi-coding-agent/modes/print-mode";
+import type { AgentSession, AgentSessionEvent } from "@oh-my-pi/pi-coding-agent/session/agent-session";
+import { postmortem } from "@oh-my-pi/pi-utils";
 
 interface FlushHarness {
 	session: AgentSession;
@@ -54,6 +54,7 @@ function createFlushHarness(dispose: () => Promise<void> = async () => {}): Flus
 			return true;
 		},
 		disableStopTimeTodoReminders: () => {},
+		waitForRunEnd: async () => {},
 		prepareForHeadlessAdvisorDrain: () => {
 			advisorDrainPrepared = true;
 		},

@@ -8,7 +8,6 @@ import {
 	type ResolveCliModelResult,
 	resolveCliModel,
 } from "../config/model-resolver";
-import { all as allSettings, type AnySetting, lookup as lookupSetting } from "../config/registry";
 import type { Settings } from "../config/settings";
 import {
 	applyModelPreset,
@@ -26,36 +25,29 @@ import { describeLoopLimitRuntime } from "../modes/loop-limit";
 import type { InteractiveModeContext } from "../modes/types";
 import ratchetKickoffPrompt from "../prompts/ratchet-kickoff.md" with { type: "text" };
 import type { AgentSession } from "../session/agent-session";
+import { modelMentionSelector } from "../session/model-mention-syntax";
 import { CLI_THINKING_LEVELS, getConfiguredThinkingLevelMetadata } from "../thinking/levels";
 import { noThinkingMessage, resolveThinkingArgument } from "./helpers/effort";
 import { commandConsumed, usage } from "./helpers/parse";
 import { handleSecurityCommand } from "./helpers/security";
 import type { SlashCommandSpec } from "./types";
-import { M } from "../i18n";
-import {
-	cfgComputerDisplay,
-	cfgComputerEnabled,
-	cfgComputerMaxHeight,
-	cfgComputerMaxWidth,
-	cfgComputerTakeover,
-	cfgRatchetEnabled,
-} from "../tools/settings";
+import { cfgComputerEnabled, cfgRatchetEnabled } from "../tools/settings";
 import { cfgPrewalkFrom, cfgPrewalkInto, cfgSkillful } from "../session/settings";
 import { formatSlowModeResetClock } from "../session/anthropic-slow-mode";
 import { cfgExtendedContext } from "../session/context-settings";
 import { cfgGoalEnabled } from "../goals/settings";
 import { cfgPlanEnabled } from "../plan-mode/settings";
 import { formatKeyHint } from "../ui/keys/hints";
-import { clearSettingsPageRequest } from "../ui/overlays/settings/page-request";
 
 export function refreshStatusLine(ctx: InteractiveModeContext): void {
 	ctx.statusLine.refresh();
 }
 
 /**
- * Resolve a `/model` / `/switch` selector the way `zetacode bench` and `--model`
- * do: exact `provider/id`, fuzzy ids (`opus`), role aliases (`@smol`, `smol`),
- * and `:level` thinking suffixes. Unqualified selectors prefer the session's
+ * Resolve a `/model` / `/switch` / `/prewalk` selector the way `omp bench` and
+ * `--model` do: exact `provider/id`, fuzzy ids (`opus`), role aliases (`@smol`,
+ * `smol`), and `:level` thinking suffixes. A leading `^` (the composer's model
+ * mention completion) is accepted. Unqualified selectors prefer the session's
  * `--models` scope, else the authenticated set, before the full catalog.
  */
 function resolveSessionModelSelector(
@@ -65,7 +57,7 @@ function resolveSessionModelSelector(
 ): ResolveCliModelResult {
 	const scoped = session.scopedModels.map(entry => entry.model);
 	return resolveCliModel({
-		cliModel: selector,
+		cliModel: modelMentionSelector(selector),
 		modelRegistry: session.modelRegistry,
 		availableModels: scoped.length > 0 ? scoped : undefined,
 		settings,
@@ -73,47 +65,53 @@ function resolveSessionModelSelector(
 	});
 }
 
-/** `/fast status` label for the active model: "ultra" for the Ultrafast tier, "on" for priority, else "off". */
-function formatFastModeStatus(session: AgentSession): string {
-	if (session.isUltrafastModeEnabled()) return "ultra";
-	return session.isFastModeEnabled() ? "on" : "off";
-}
-
-const FAST_USAGE = "Usage: /fast [on|ultra|off|status]";
-
-/**
- * `/fast [on|ultra|off|status]` for the active model: `on` selects the
- * family's `priority` tier, `ultra` the OpenAI `ultrafast` tier, `off` clears
- * either. Bare invocation toggles between off and priority. Returns the
- * user-facing reply, or `undefined` for an unknown argument.
- */
-function runFastCommand(arg: string, session: AgentSession): string | undefined {
+function modeToggleTarget(arg: string, enabled: boolean): boolean | undefined {
 	switch (arg) {
 		case "":
-		case "toggle": {
-			// toggleFastMode() cannot distinguish "toggled off" from "refused":
-			// route through setFastMode so a tier-less model reports
-			// unavailability instead of claiming success.
-			if (session.isFastModeEnabled()) {
-				session.setFastMode(false);
-				return "Fast mode disabled.";
-			}
-			return session.setFastMode(true) ? "Fast mode enabled." : "Fast mode is unavailable for the current model.";
-		}
+			return !enabled;
 		case "on":
-			return session.setFastMode(true) ? "Fast mode enabled." : "Fast mode is unavailable for the current model.";
-		case "ultra":
-		case "ultrafast":
-			return session.setUltrafastMode(true)
-				? "Ultrafast mode enabled."
-				: "Ultrafast is unavailable for the current model.";
+			return true;
 		case "off":
-			return session.setFastMode(false) ? "Fast mode disabled." : "Fast mode is unavailable for the current model.";
-		case "status":
-			return `Fast mode is ${formatFastModeStatus(session)}.`;
-		default:
-			return undefined;
+			return false;
 	}
+}
+
+/** Fast and Ultrafast toggle their own tier; the legacy `/fast ultra` always enables Ultrafast. */
+function speedToggle(name: "fast" | "ultrafast", description: string): SlashCommandSpec {
+	const hint = `Usage: /${name} [on|off]\nCheck status with /session info.`;
+	function toggle(args: string, session: AgentSession): string | undefined {
+		const arg = args.toLowerCase();
+		const legacyUltra = name === "fast" && arg === "ultra";
+		const ultra = name === "ultrafast" || legacyUltra;
+		const label = ultra ? "Ultrafast" : "Fast";
+		const ultrafastEnabled = session.isUltrafastModeEnabled();
+		const enabled = ultra ? ultrafastEnabled : !ultrafastEnabled && session.isFastModeEnabled();
+		const enable = modeToggleTarget(legacyUltra ? "on" : arg, enabled);
+		if (enable === undefined) return undefined;
+		const applied = ultra
+			? (!enable && !ultrafastEnabled) || session.setUltrafastMode(enable)
+			: session.setFastMode(enable);
+		if (!applied) return `${label} mode is unavailable for the current model.`;
+		return `${label} mode ${enable ? "enabled" : "disabled"}.`;
+	}
+	return {
+		name,
+		icon: name === "ultrafast" ? "rocket" : "fast",
+		description,
+		allowArgs: true,
+		handle: async (command, runtime) => {
+			const message = toggle(command.args, runtime.session);
+			if (message === undefined) return usage(hint, runtime);
+			await runtime.output(message);
+			return commandConsumed();
+		},
+		handleTui: (command, runtime) => {
+			const message = toggle(command.args, runtime.ctx.session);
+			if (message !== undefined) refreshStatusLine(runtime.ctx);
+			runtime.ctx.showStatus(message ?? hint);
+			clearSubmittedText(runtime);
+		},
+	};
 }
 
 const SLOW_UNSUPPORTED =
@@ -174,38 +172,21 @@ function applyExtendedContextCommand(settings: Settings, args: string): string |
 	return undefined;
 }
 
-/** Detailed, session-effective `/computer status` diagnostics. */
-function formatComputerUseStatus(session: AgentSession): string {
-	const enabled = cfgComputerEnabled.get(session.settings);
-	const active = session.getEvalPreludes().some(definition => definition.name === "computer");
-	const configured = {
-		display: cfgComputerDisplay.get(session.settings),
-		maxWidth: cfgComputerMaxWidth.get(session.settings),
-		maxHeight: cfgComputerMaxHeight.get(session.settings),
-		takeover: cfgComputerTakeover.get(session.settings),
-	};
-	return [
-		`Computer use: ${enabled ? "enabled" : "disabled"}`,
-		`prelude: ${active ? "active" : "inactive"}`,
-		`configured: display=${configured.display}, maxWidth=${configured.maxWidth}, maxHeight=${configured.maxHeight}, takeover=${configured.takeover}`,
-	].join(" · ");
-}
-
 /**
  * Apply a session-scoped computer-use toggle; the session's setting listener
  * reconciles the prompt without a mid-session cache-busting rebuild.
  * The override is never persisted to settings.json.
  */
-function applyComputerUseToggle(session: AgentSession, enable: boolean): string {
+function applyComputerUseCommand(args: string, session: AgentSession): string | undefined {
 	const previous = cfgComputerEnabled.get(session.settings);
+	const enable = modeToggleTarget(args.toLowerCase(), previous);
+	if (enable === undefined) return undefined;
 	cfgComputerEnabled.override(session.settings, enable);
 	if (enable && !session.getEvalPreludes().some(definition => definition.name === "computer")) {
 		cfgComputerEnabled.override(session.settings, previous);
 		return "Computer use is unavailable in this session.";
 	}
-	return enable
-		? `Computer use enabled for this session. ${formatComputerUseStatus(session)}`
-		: "Computer use disabled for this session.";
+	return `Computer use ${enable ? "enabled" : "disabled"} for this session.`;
 }
 
 /** Tools the ratchet loop needs: the eval kernel hosts `ratchet()`, `task` runs its analyzer. */
@@ -244,7 +225,7 @@ export const BUILTIN_MODE_SLASH_COMMANDS: ReadonlyArray<SlashCommandSpec> = [
 	{
 		name: "security",
 		icon: "shield",
-		description: "Plan, run, inspect, import, and compare Zeta-native security scans",
+		description: "Plan, run, inspect, import, and compare OMP-native security scans",
 		allowArgs: true,
 		acpInputHint: "<plan|scan|status|cancel|scans|show|import|export|validate|compare|disposition>",
 		subcommands: [
@@ -256,7 +237,7 @@ export const BUILTIN_MODE_SLASH_COMMANDS: ReadonlyArray<SlashCommandSpec> = [
 			{ name: "show", description: "Render a scan or security:// resource" },
 			{ name: "import", description: "Import SARIF or a Codex Security bundle" },
 			{ name: "export", description: "Export a canonical bundle, SARIF, or report" },
-			{ name: "validate", description: "Validate one finding with Zeta-native tools" },
+			{ name: "validate", description: "Validate one finding with OMP-native tools" },
 			{ name: "compare", description: "Compare finding lineage across two scans" },
 			{ name: "disposition", description: "Set a finding disposition with rationale" },
 		],
@@ -266,60 +247,8 @@ export const BUILTIN_MODE_SLASH_COMMANDS: ReadonlyArray<SlashCommandSpec> = [
 		name: "settings",
 		icon: "settings",
 		description: "Open settings menu",
-		allowArgs: true,
-		subcommands: [{ name: "reset", description: () => M.cmdSettingsReset, usage: "[confirm|<key>]" }],
-		handleTui: async (command, runtime) => {
-			const raw = command.args.trim();
-			const settings = runtime.ctx.settings;
-			if (raw === "" || raw.startsWith("reset")) clearSettingsPageRequest();
-			const resetOne = (setting: AnySetting): void => {
-				setting.unset(settings);
-				setting.clearOverride(settings);
-			};
-			const refresh = (): void => {
-				runtime.ctx.statusLine.refresh();
-			};
-			if (raw === "") {
-				runtime.ctx.showSettingsSelector();
-				clearSubmittedText(runtime);
-				return;
-			}
-			const [verb, ...rest] = raw.split(/\s+/);
-			if (verb !== "reset") {
-				runtime.ctx.showWarning("Usage: /settings [reset [confirm|<key>]]");
-				clearSubmittedText(runtime);
-				return;
-			}
-			if (rest.length > 1) {
-				runtime.ctx.showWarning("Usage: /settings reset [confirm|<key>]");
-				clearSubmittedText(runtime);
-				return;
-			}
-			if (rest.length === 0) {
-				const count = allSettings().filter(setting => setting.isConfigured(settings)).length;
-				runtime.ctx.showStatus(
-					count === 0 ? M.settingsResetNothing : M.settingsResetConfirmHint.replace("%s", String(count)),
-				);
-				clearSubmittedText(runtime);
-				return;
-			}
-			if (rest[0] === "confirm") {
-				const configured = allSettings().filter(setting => setting.isConfigured(settings));
-				for (const setting of configured) resetOne(setting);
-				refresh();
-				runtime.ctx.showStatus(M.settingsResetDoneFmt.replace("%s", String(configured.length)));
-				clearSubmittedText(runtime);
-				return;
-			}
-			const setting = lookupSetting(rest[0]);
-			if (!setting) {
-				runtime.ctx.showWarning(`Unknown setting: ${rest[0]}`);
-				clearSubmittedText(runtime);
-				return;
-			}
-			resetOne(setting);
-			refresh();
-			runtime.ctx.showStatus(M.settingsResetKeyDoneFmt.replace("%s", rest[0]));
+		handleTui: (_command, runtime) => {
+			runtime.ctx.showSettingsSelector();
 			clearSubmittedText(runtime);
 		},
 	},
@@ -363,18 +292,6 @@ export const BUILTIN_MODE_SLASH_COMMANDS: ReadonlyArray<SlashCommandSpec> = [
 		},
 	},
 	{
-		name: "plan-ultra",
-		icon: "plan",
-		description: () => M.cmdPlanUltra,
-		inlineHint: "[prompt]",
-		allowArgs: true,
-		handleTui: async (command, runtime) => {
-			await runWithDetachedDraft(command, runtime, () =>
-				runtime.ctx.handlePlanUltraCommand(command.args || undefined, runtime.input),
-			);
-		},
-	},
-	{
 		name: "plan-review",
 		icon: "plan",
 		description: "Re-open the plan review for the latest plan (plan mode only)",
@@ -401,44 +318,6 @@ export const BUILTIN_MODE_SLASH_COMMANDS: ReadonlyArray<SlashCommandSpec> = [
 			await runWithDetachedDraft(command, runtime, () =>
 				runtime.ctx.handleVibeModeCommand(command.args || undefined, runtime.input),
 			);
-		},
-	},
-	{
-		name: "lead",
-		aliases: ["pm"],
-		icon: "agents",
-		description: () => M.cmdLead,
-		// Legacy PM/Lead surfaces are the pre-Team system (ADR 0038): callable by
-		// name, but kept out of the palette and advertised command list now that
-		// `/team` is the Team entry point.
-		hidden: true,
-		handle: async (_command, runtime) => {
-			const state = runtime.session.getLeadModeState();
-			try {
-				if (state?.enabled) {
-					await runtime.session.exitLeadMode();
-					await runtime.output("Lead mode disabled.");
-				} else {
-					const next = await runtime.session.enterLeadMode();
-					await runtime.output(
-						`Lead mode enabled for ${next.teamName} (${next.teamId}), PM ${next.pmName} (${next.pmId}).`,
-					);
-				}
-			} catch (error) {
-				await runtime.output(`Could not change lead mode: ${errorMessage(error)}`);
-				return { consumed: true, failed: true };
-			}
-			return commandConsumed();
-		},
-		getTuiAutocompleteDescription: runtime => {
-			if (runtime.ctx.leadModeEnabled) return M.acLeadOn;
-			if (runtime.ctx.planModeEnabled) return M.acLeadBlockedByPlanMode;
-			if (runtime.ctx.goalModeEnabled) return M.acLeadBlockedByGoalMode;
-			if (runtime.ctx.vibeModeEnabled) return M.acLeadBlockedByVibe;
-			return M.acLeadOff;
-		},
-		handleTui: async (_command, runtime) => {
-			await runtime.ctx.handleLeadModeCommand();
 		},
 	},
 	{
@@ -473,13 +352,6 @@ export const BUILTIN_MODE_SLASH_COMMANDS: ReadonlyArray<SlashCommandSpec> = [
 		description: "Have the agent interview you in chat, then set up goal mode",
 		inlineHint: "[rough objective]",
 		allowArgs: true,
-		handle: async (command, runtime) => {
-			await runtime.session.startGuidedGoal({
-				initial: command.args || undefined,
-				images: runtime.images,
-			});
-			return commandConsumed({ agentInvoked: true });
-		},
 		handleTui: async (command, runtime) => {
 			await runWithDetachedDraft(command, runtime, () =>
 				runtime.ctx.handleGuidedGoalCommand(command.args || undefined, runtime.input),
@@ -490,7 +362,7 @@ export const BUILTIN_MODE_SLASH_COMMANDS: ReadonlyArray<SlashCommandSpec> = [
 		name: "loop",
 		icon: "loop",
 		get description() {
-			return M.cmdLoop;
+			return `Toggle loop mode. While enabled, the next prompt you send re-submits after every yield. Bound it with a count/duration, or gate it with \`--until '<cmd>'\` / \`--while '<cmd>'\` — the command's exit status decides whether the next iteration runs. ${formatKeyHint("escape")} suspends the ongoing loop; /loop again to disable.`;
 		},
 		inlineHint: "[count|duration] [--while|--until '<cmd>'] [prompt]",
 		allowArgs: true,
@@ -621,33 +493,8 @@ export const BUILTIN_MODE_SLASH_COMMANDS: ReadonlyArray<SlashCommandSpec> = [
 			await runtime.ctx.switchSessionModel(resolved.model, resolved.thinkingLevel);
 		},
 	},
-	{
-		name: "fast",
-		icon: "fast",
-		description: M.cmdFast,
-		acpDescription: "Toggle fast mode",
-		acpInputHint: "[on|ultra|off|status]",
-		subcommands: [
-			{ name: "on", description: M.cmdFastOn },
-			{ name: "ultra", description: M.cmdFastUltra },
-			{ name: "off", description: "Disable fast mode" },
-			{ name: "status", description: "Show fast mode status" },
-		],
-		allowArgs: true,
-		getTuiAutocompleteDescription: runtime => `Fast: ${formatFastModeStatus(runtime.ctx.session)}`,
-		handle: async (command, runtime) => {
-			const message = runFastCommand(command.args.trim().toLowerCase(), runtime.session);
-			if (message === undefined) return usage(FAST_USAGE, runtime);
-			await runtime.output(message);
-			return commandConsumed();
-		},
-		handleTui: (command, runtime) => {
-			const message = runFastCommand(command.args.trim().toLowerCase(), runtime.ctx.session);
-			refreshStatusLine(runtime.ctx);
-			runtime.ctx.showStatus(message ?? FAST_USAGE);
-			clearSubmittedText(runtime);
-		},
-	},
+	speedToggle("fast", "Toggle fast service (priority tier)"),
+	speedToggle("ultrafast", "Toggle Ultrafast service on supported OpenAI-family models"),
 	{
 		name: "slow",
 		icon: "fast",
@@ -762,46 +609,14 @@ export const BUILTIN_MODE_SLASH_COMMANDS: ReadonlyArray<SlashCommandSpec> = [
 	{
 		name: "computer",
 		icon: "computer",
-		description: "Toggle the native computer-use eval prelude for this session",
-		acpDescription: "Toggle computer use",
-		acpInputHint: "[on|off|status]",
-		subcommands: [
-			{ name: "on", description: "Enable computer use for this session" },
-			{ name: "off", description: "Disable computer use for this session" },
-			{ name: "status", description: "Show computer use status" },
-		],
+		description: "Toggle computer use for this session",
 		allowArgs: true,
-		getTuiAutocompleteDescription: runtime =>
-			`Computer: ${cfgComputerEnabled.get(runtime.ctx.session.settings) ? "on" : "off"}`,
 		handle: async (command, runtime) => {
-			const arg = command.args.trim().toLowerCase();
-			if (arg === "status") {
-				await runtime.output(formatComputerUseStatus(runtime.session));
-				return commandConsumed();
-			}
-			if (!arg || arg === "toggle" || arg === "on" || arg === "off") {
-				const enable = arg === "off" ? false : arg === "on" || !cfgComputerEnabled.get(runtime.session.settings);
-				await runtime.output(applyComputerUseToggle(runtime.session, enable));
-				return commandConsumed();
-			}
-			return usage("Usage: /computer [on|off|status]", runtime);
-		},
-		handleTui: async (command, runtime) => {
-			const arg = command.args.trim().toLowerCase();
-			if (arg === "status") {
-				runtime.ctx.showStatus(formatComputerUseStatus(runtime.ctx.session));
-				clearSubmittedText(runtime);
-				return;
-			}
-			if (!arg || arg === "toggle" || arg === "on" || arg === "off") {
-				const enable =
-					arg === "off" ? false : arg === "on" || !cfgComputerEnabled.get(runtime.ctx.session.settings);
-				runtime.ctx.showStatus(applyComputerUseToggle(runtime.ctx.session, enable));
-				clearSubmittedText(runtime);
-				return;
-			}
-			runtime.ctx.showStatus("Usage: /computer [on|off|status]");
-			clearSubmittedText(runtime);
+			const message = applyComputerUseCommand(command.args, runtime.session);
+			if (message === undefined)
+				return usage("Usage: /computer [on|off]\nCheck status with /session info.", runtime);
+			await runtime.output(message);
+			return commandConsumed();
 		},
 	},
 	{
@@ -848,7 +663,7 @@ export const BUILTIN_MODE_SLASH_COMMANDS: ReadonlyArray<SlashCommandSpec> = [
 		subcommands: [
 			{
 				name: "restart",
-				description: M.cmdPrewalkRestart,
+				description: "Return to the planning model and re-arm the handoff (default prewalk.from → prewalk.into)",
 				usage: "[from] [into]",
 			},
 			{ name: "off", description: "Cancel this session's handoff without changing the active model" },

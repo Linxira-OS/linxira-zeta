@@ -9,20 +9,23 @@
  * another memory store, a context reset, or a branch that edits the first prompt.
  */
 import { afterEach, describe, expect, it, vi } from "bun:test";
-import type { Judge, Model } from "@linxiraos/pi-ai";
-import { getBundledModel } from "@linxiraos/pi-catalog/models";
-import { ModelRegistry } from "@linxiraos/zeta/config/model-registry";
-import { Settings } from "@linxiraos/zeta/config/settings";
-import type { HindsightApi } from "@linxiraos/zeta/hindsight/client";
-import type { HindsightConfig } from "@linxiraos/zeta/hindsight/config";
-import { HindsightSessionState } from "@linxiraos/zeta/hindsight/state";
-import type { ChainJudge } from "@linxiraos/zeta/judgment";
-import { MEMORY_RECALL_CHANGES_MESSAGE_TYPE, persistRecall } from "@linxiraos/zeta/memory-backend/recall-entry";
-import type { MemoryPromptPreparation } from "@linxiraos/zeta/memory-backend/types";
-import { mnemopiBackend } from "@linxiraos/zeta/mnemopi/backend";
-import { loadMnemopiConfig } from "@linxiraos/zeta/mnemopi/config";
-import { filterRelevantMemories } from "@linxiraos/zeta/mnemopi/relevance";
-import { cfgMnemopiRecallRelevance } from "@linxiraos/zeta/mnemopi/settings";
+import type { Judge, Model } from "@oh-my-pi/pi-ai";
+import { getBundledModel } from "@oh-my-pi/pi-catalog/models";
+import { ModelRegistry } from "@oh-my-pi/pi-coding-agent/config/model-registry";
+import { Settings } from "@oh-my-pi/pi-coding-agent/config/settings";
+import type { HindsightApi } from "@oh-my-pi/pi-coding-agent/hindsight/client";
+import type { HindsightConfig } from "@oh-my-pi/pi-coding-agent/hindsight/config";
+import { HindsightSessionState } from "@oh-my-pi/pi-coding-agent/hindsight/state";
+import type { ChainJudge } from "@oh-my-pi/pi-coding-agent/judgment";
+import {
+	MEMORY_RECALL_CHANGES_MESSAGE_TYPE,
+	persistRecall,
+} from "@oh-my-pi/pi-coding-agent/memory-backend/recall-entry";
+import type { MemoryPromptPreparation } from "@oh-my-pi/pi-coding-agent/memory-backend/types";
+import { mnemopiBackend } from "@oh-my-pi/pi-coding-agent/mnemopi/backend";
+import { loadMnemopiConfig } from "@oh-my-pi/pi-coding-agent/mnemopi/config";
+import { filterRelevantMemories } from "@oh-my-pi/pi-coding-agent/mnemopi/relevance";
+import { cfgMnemopiRecallRelevance } from "@oh-my-pi/pi-coding-agent/mnemopi/settings";
 import {
 	getMnemopiScopedDbPaths,
 	getMnemopiSessionState,
@@ -30,10 +33,10 @@ import {
 	loadMnemopiCore,
 	MnemopiSessionState,
 	setMnemopiSessionState,
-} from "@linxiraos/zeta/mnemopi/state";
-import { SessionManager } from "@linxiraos/zeta/session/session-manager";
-import { clipRecallContent } from "@linxiraos/pi-mnemopi";
-import { TempDir } from "@linxiraos/pi-utils";
+} from "@oh-my-pi/pi-coding-agent/mnemopi/state";
+import { SessionManager } from "@oh-my-pi/pi-coding-agent/session/session-manager";
+import { clipRecallContent } from "@oh-my-pi/pi-mnemopi";
+import { TempDir } from "@oh-my-pi/pi-utils";
 import { createInMemoryAuthStorage } from "./helpers/agent-session-setup";
 import { judgeChain, memoryRelevanceJudge } from "./helpers/memory-relevance-judge";
 
@@ -65,7 +68,7 @@ interface ProcessOptions {
 	model?: Model;
 }
 
-/** One zetacode process: a session over `sessionManager` with its own Mnemopi state on the store in `storeDir`. */
+/** One omp process: a session over `sessionManager` with its own Mnemopi state on the store in `storeDir`. */
 function startProcess(
 	storeDir: TempDir,
 	sessionManager: SessionManager,
@@ -89,7 +92,7 @@ function startProcess(
 			getApiKeyForProvider: async () => undefined,
 			resolver: () => async () => undefined,
 		},
-		getXdevToolEntries: () => [],
+		getToolCommandEntries: () => [],
 		emitNotice: vi.fn(),
 		getHindsightSessionState: () => undefined,
 		subscribe: () => () => {},

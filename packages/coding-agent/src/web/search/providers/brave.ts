@@ -8,7 +8,7 @@ import type { SearchResponse, SearchSource } from "../types";
 import { SearchProviderError } from "../../../web/search/types";
 import { clampNumResults, dateToAgeSeconds } from "../utils";
 import { classifyProviderHttpError, readLimitedText, withHardTimeout } from "./utils";
-import { type Model, type ApiKey, type AuthStorage, type FetchImpl, getEnvApiKey, withAuth } from "@linxiraos/pi-ai";
+import { type ApiKey, type AuthStorage, type FetchImpl, getEnvApiKey, withAuth } from "@linxiraos/pi-ai";
 import { type QuerySyntax, type StructuredQuery, formatQuery, GOOGLE_QUERY_SYNTAX, parseSearchQuery } from "../query";
 import { type SearchParams, SearchProvider } from "./base";
 

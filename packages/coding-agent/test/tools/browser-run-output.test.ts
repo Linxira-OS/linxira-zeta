@@ -1,10 +1,10 @@
 import { describe, expect, it } from "bun:test";
-import { RunOutput } from "@linxiraos/zeta/tools/browser/run-output";
+import { RunOutput } from "@oh-my-pi/pi-coding-agent/tools/browser/run-output";
 import {
 	formatSelectorMatchHint,
 	type HandleOpGuard,
 	toActionableHandle,
-} from "@linxiraos/zeta/tools/browser/tab-worker";
+} from "@oh-my-pi/pi-coding-agent/tools/browser/tab-worker";
 import type { ElementHandle } from "puppeteer-core";
 
 // Regression coverage for the invisible-output failure mode: `console.log` and
@@ -49,45 +49,38 @@ describe("browser run output — stream text reaches the tool result", () => {
 // The tool docs promise `.fill()` on handles from tab.id()/tab.ref()/tab.waitFor();
 // raw puppeteer ElementHandles only expose `.type()`. `input.fill is not a function`
 // was a live failure.
-/** A focused text field: fill() clears its value in-page, then inserts through the page keyboard. */
-function fillTargetStub(node: { value: string; focused: boolean }): ElementHandle {
-	return {
-		evaluate: async (fn: (el: unknown) => unknown) =>
-			fn({
-				get value() {
-					return node.value;
-				},
-				set value(v: string) {
-					node.value = v;
-				},
-				focus: () => {
-					node.focused = true;
-				},
-				matches: () => false,
-				getRootNode() {
-					return { activeElement: this };
-				},
-			}),
-		remoteObject: () => ({ objectId: "fill-target" }),
-		type: async () => {},
-		frame: {
-			page: () => ({
-				keyboard: {
-					sendCharacter: async (text: string) => {
-						node.value += text;
-					},
-				},
-			}),
-			client: { send: async () => undefined },
-		},
-		dispose: async () => {},
-	} as unknown as ElementHandle;
-}
-
 describe("browser handle enrichment — fill()", () => {
-	it("adds a fill() that clears the current value before typing", async () => {
+	it("adds a fill() that clears the current value before inserting the new one", async () => {
 		const node = { value: "old", focused: false };
-		const stub = fillTargetStub(node);
+		const stub = {
+			evaluate: async (fn: (el: unknown) => unknown) =>
+				fn({
+					get value() {
+						return node.value;
+					},
+					set value(v: string) {
+						node.value = v;
+					},
+					focus: () => {
+						node.focused = true;
+					},
+					matches: () => false,
+					getRootNode() {
+						return { activeElement: this };
+					},
+				}),
+			remoteObject: () => ({ objectId: "field" }),
+			frame: {
+				client: { send: async () => ({}) },
+				page: () => ({
+					keyboard: {
+						sendCharacter: async (text: string) => {
+							node.value += text;
+						},
+					},
+				}),
+			},
+		} as unknown as ElementHandle;
 
 		await toActionableHandle(stub).fill("fresh");
 
@@ -264,14 +257,43 @@ describe("browser handle enrichment — guarded actions", () => {
 
 	it("runs the guarded fill as a single op without re-entering the wrapped type()", async () => {
 		const node = { value: "old", focused: false };
-		const stub = fillTargetStub(node);
+		const stub = {
+			evaluate: async (fn: (el: unknown) => unknown) =>
+				fn({
+					get value() {
+						return node.value;
+					},
+					set value(v: string) {
+						node.value = v;
+					},
+					focus: () => {
+						node.focused = true;
+					},
+					matches: () => false,
+					getRootNode() {
+						return { activeElement: this };
+					},
+				}),
+			type: async () => {},
+			remoteObject: () => ({ objectId: "field" }),
+			frame: {
+				client: { send: async () => ({}) },
+				page: () => ({
+					keyboard: {
+						sendCharacter: async (text: string) => {
+							node.value += text;
+						},
+					},
+				}),
+			},
+		} as unknown as ElementHandle;
 		const { guard, labels } = makeGuard(1_000);
 
 		await toActionableHandle(stub, guard).fill("fresh");
 
 		expect(node.value).toBe("fresh");
 		expect(node.focused).toBe(true);
-		// fill() drives the signal-aware typer internally, so it is guarded once, not nested.
+		// fill() inserts the value itself, so it is guarded once, not nested.
 		expect(labels).toEqual(["handle.fill()"]);
 	});
 

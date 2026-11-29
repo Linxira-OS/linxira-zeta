@@ -10,7 +10,7 @@ import * as executor from "../../src/task/executor";
 import type { EffectiveSubagentPolicy, StructuredSubagentResult } from "../../src/task/structured-subagent";
 import * as structured from "../../src/task/structured-subagent";
 import type { AgentDefinition } from "../../src/task/types";
-import type { SingleResult } from "@linxiraos/zeta/task/task-details";
+import type { SingleResult } from "@oh-my-pi/pi-coding-agent/task/task-details";
 import { WorkPool, WorkPoolRegistry } from "../../src/task/workpool";
 import type { ToolSession } from "../../src/tools";
 
@@ -105,14 +105,7 @@ function execution(id: string, output?: string): StructuredSubagentResult {
 }
 
 function markIdle(id: string): void {
-	// The mocked lifecycle registers once and then reports idle turns; an id is
-	// never silently re-registered.
-	const registry = AgentRegistry.global();
-	if (registry.get(id)) {
-		registry.setStatus(id, "idle");
-		return;
-	}
-	registry.register({
+	AgentRegistry.global().register({
 		id,
 		displayName: id,
 		kind: "sub",

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "bun:test";
-import { visibleWidth, wrap, wrapBeside, wrapChars, wrapHanging } from "@linxiraos/pi-tui/text/width";
+import { visibleWidth, wrap, wrapBeside, wrapChars, wrapHanging } from "@oh-my-pi/pi-tui/text/width";
 
 const UNDERLINE_ON = "\x1b[4m";
 const UNDERLINE_OFF = "\x1b[24m";
@@ -60,6 +60,13 @@ describe("wrap", () => {
 			expect(row).toContain("38;5;196");
 			expect(row).toContain("48;5;236");
 		}
+	});
+
+	it("closes inverse video at row ends while colors carry on", () => {
+		const rows = wrap("\x1b[38;5;196m\x1b[7minverse content that wraps across lines\x1b[27m\x1b[0m", 16);
+		expect(rows.length).toBeGreaterThan(1);
+		for (const row of rows.slice(0, -1)) expect(row.endsWith("\x1b[27m")).toBe(true);
+		for (const row of rows.slice(1)) expect(row).toContain("38;5;196");
 	});
 });
 

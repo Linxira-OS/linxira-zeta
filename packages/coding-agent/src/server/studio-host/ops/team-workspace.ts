@@ -865,9 +865,12 @@ async function planAction(input: unknown): Promise<TeamWorkspaceReadModel> {
 	const plan = await readTeamPlan(team.rootPath, planId);
 	if (!plan) throw invalid(`Unknown Team plan "${planId}"`);
 	const action = text(record.action, "action") as TeamPlanAction;
-	const next = advanceTeamPlan(plan, action, text(record.actor, "actor"), {
-		...(record.reason === undefined ? {} : { reason: text(record.reason, "reason") }),
-	});
+	const next = advanceTeamPlan(
+		plan,
+		action,
+		text(record.actor, "actor"),
+		record.reason === undefined ? {} : { reason: text(record.reason, "reason") },
+	);
 	await writeTeamPlan(team.rootPath, next);
 	return readTeam(teamId);
 }

@@ -2,10 +2,10 @@ import { describe, expect, it } from "bun:test";
 import * as fs from "node:fs/promises";
 import * as os from "node:os";
 import * as path from "node:path";
-import { clearCustomApis } from "@linxiraos/pi-ai/api-registry";
-import { startAuthGateway } from "@linxiraos/pi-ai/auth-gateway";
-import { AuthStorage } from "@linxiraos/pi-ai/auth-storage";
-import { createMockModel, registerMockApi } from "@linxiraos/pi-ai/providers/mock";
+import { clearCustomApis } from "@oh-my-pi/pi-ai/api-registry";
+import { startAuthGateway } from "@oh-my-pi/pi-ai/auth-gateway";
+import { AuthStorage } from "@oh-my-pi/pi-ai/auth-storage";
+import { createMockModel, registerMockApi } from "@oh-my-pi/pi-ai/providers/mock";
 
 describe("auth-gateway explicit OpenAI prompt cache controls", () => {
 	it("rejects raw controls clearly and forwards the pi-native policy", async () => {
@@ -64,6 +64,27 @@ describe("auth-gateway explicit OpenAI prompt cache controls", () => {
 				message:
 					"openai-responses: prompt_cache_options and prompt_cache_breakpoint are unsupported by this auth-gateway route; use /v1/pi/stream with options.promptCache instead",
 			});
+
+			const nestedResponsesResponse = await fetch(`${handle.url}/v1/responses`, {
+				method: "POST",
+				headers: { "Content-Type": "application/json", Authorization: "Bearer gw-test-token" },
+				body: JSON.stringify({
+					model: "gateway-prompt-cache",
+					input: [
+						{ type: "function_call", call_id: "call_1", name: "lookup", arguments: "{}" },
+						{
+							type: "function_call_output",
+							call_id: "call_1",
+							output: [{ type: "input_text", text: "done", prompt_cache_breakpoint: { mode: "explicit" } }],
+						},
+					],
+				}),
+			});
+			const nestedResponsesBody = (await nestedResponsesResponse.json()) as {
+				error?: { type?: string; message?: string };
+			};
+			expect(nestedResponsesResponse.status).toBe(400);
+			expect(nestedResponsesBody.error).toEqual(responsesBody.error);
 
 			const piResponse = await fetch(`${handle.url}/v1/pi/stream`, {
 				method: "POST",

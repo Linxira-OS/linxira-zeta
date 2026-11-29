@@ -1,16 +1,16 @@
 import { afterAll, afterEach, beforeEach, describe, expect, it } from "bun:test";
-import type { AssistantMessage } from "@linxiraos/pi-ai";
-import { resetSettingsForTest, Settings } from "@linxiraos/zeta/config/settings";
-import { type Signal, signal } from "@linxiraos/pi-tui";
-import { createTestTerminal, type TestTerminal } from "@linxiraos/pi-tui/testing/terminal";
-import { loadThemeSync } from "@linxiraos/pi-tui/theme/loader";
+import type { AssistantMessage } from "@oh-my-pi/pi-ai";
+import { resetSettingsForTest, Settings } from "@oh-my-pi/pi-coding-agent/config/settings";
+import { type Signal, signal } from "@oh-my-pi/pi-tui";
+import { createTestTerminal, type TestTerminal } from "@oh-my-pi/pi-tui/testing/terminal";
+import { loadThemeSync } from "@oh-my-pi/pi-tui/theme/loader";
 import "../../../src/ui/styles/messages";
 import { printRows } from "../../../src/ui/print-rows";
 import {
 	AssistantMessageBlock,
 	type AssistantMessageModel,
 } from "../../../src/ui/transcript/messages/assistant-message";
-import { currentTheme, setCurrentTheme } from "@linxiraos/pi-tui/theme/runtime";
+import { currentTheme, setCurrentTheme } from "@oh-my-pi/pi-tui/theme/runtime";
 
 const restoreTheme = currentTheme();
 afterAll(() => setCurrentTheme(restoreTheme));
@@ -173,12 +173,15 @@ describe("assistant message block streaming thinking pulse", () => {
 		readonly term: TestTerminal;
 		readonly message: Signal<AssistantMessage | undefined>;
 		readonly finalized: Signal<boolean>;
+		/** `tui.motion` reduced or none: decorative motion off. */
+		readonly reduceMotion: Signal<boolean>;
 		text(): string;
 	}
 
 	function liveBlock(hideThinkingBlock = true): LiveBlock {
 		const message = signal<AssistantMessage | undefined>(undefined);
 		const finalized = signal(false);
+		const reduceMotion = signal(false);
 		const model: AssistantMessageModel = {
 			message,
 			transient: signal(true),
@@ -189,8 +192,9 @@ describe("assistant message block streaming thinking pulse", () => {
 			columns: RENDER_WIDTH,
 			rows: 40,
 			theme: loadThemeSync("dark"),
+			reduceMotion,
 		});
-		return { term, message, finalized, text: () => term.screen().join("\n") };
+		return { term, message, finalized, reduceMotion, text: () => term.screen().join("\n") };
 	}
 
 	function liveLines(message: AssistantMessage, hideThinkingBlock = true): string[] {
@@ -219,7 +223,7 @@ describe("assistant message block streaming thinking pulse", () => {
 	it("holds the pulse on its first facet while motion is reduced (tui.motion: none)", () => {
 		const block = liveBlock();
 		try {
-			block.term.backend.setReduceMotion(true);
+			block.reduceMotion.set(true);
 			block.message.set(streaming([{ type: "thinking", thinking: "private reasoning" }]));
 			block.term.tick(5_000);
 			expect(block.text()).toContain(`${PULSE} ${THINKING_LABEL}`);

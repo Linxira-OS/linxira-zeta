@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, test, vi } from "bun:test";
 import * as fs from "node:fs/promises";
 import * as os from "node:os";
 import * as path from "node:path";
-import { AuthStorage, SqliteAuthCredentialStore } from "@linxiraos/pi-ai";
+import { AuthStorage, SqliteAuthCredentialStore } from "@oh-my-pi/pi-ai";
 import {
 	AuthBrokerError,
 	type AuthBrokerServerHandle,
@@ -12,17 +12,17 @@ import {
 	type SnapshotResponse,
 	startAuthBroker,
 	writeAuthBrokerSnapshotCache,
-} from "@linxiraos/pi-ai/auth-broker";
-import { discoverAuthStorage } from "@linxiraos/zeta/sdk";
-import { removeWithRetries } from "@linxiraos/pi-utils";
+} from "@oh-my-pi/pi-ai/auth-broker";
+import { discoverAuthStorage } from "@oh-my-pi/pi-coding-agent/sdk";
+import { removeWithRetries, setInteractiveHost } from "@oh-my-pi/pi-utils";
 import { flush } from "./helpers/fake-clock";
 import { rejectionOf } from "./helpers/rejection";
 
 const ENV_KEYS = [
-	"ZETA_AUTH_BROKER_URL",
-	"ZETA_AUTH_BROKER_TOKEN",
-	"ZETA_AUTH_BROKER_SNAPSHOT_CACHE",
-	"ZETA_AUTH_BROKER_SNAPSHOT_TTL_MS",
+	"OMP_AUTH_BROKER_URL",
+	"OMP_AUTH_BROKER_TOKEN",
+	"OMP_AUTH_BROKER_SNAPSHOT_CACHE",
+	"OMP_AUTH_BROKER_SNAPSHOT_TTL_MS",
 ] as const;
 const PROVIDER = "unit-auth-broker-cache";
 const TOKEN = "coding-agent-cache-token";
@@ -82,10 +82,10 @@ describe("discoverAuthStorage auth-broker snapshot cache", () => {
 	test("boots from a fresh encrypted cache when the broker is down", async () => {
 		const cachePath = path.join(tempDir, "snapshot.enc");
 		const downUrl = "http://127.0.0.1:1";
-		process.env.ZETA_AUTH_BROKER_URL = downUrl;
-		process.env.ZETA_AUTH_BROKER_TOKEN = TOKEN;
-		process.env.ZETA_AUTH_BROKER_SNAPSHOT_CACHE = cachePath;
-		process.env.ZETA_AUTH_BROKER_SNAPSHOT_TTL_MS = "3600000";
+		process.env.OMP_AUTH_BROKER_URL = downUrl;
+		process.env.OMP_AUTH_BROKER_TOKEN = TOKEN;
+		process.env.OMP_AUTH_BROKER_SNAPSHOT_CACHE = cachePath;
+		process.env.OMP_AUTH_BROKER_SNAPSHOT_TTL_MS = "3600000";
 		await writeAuthBrokerSnapshotCache({
 			path: cachePath,
 			token: TOKEN,
@@ -116,10 +116,10 @@ describe("discoverAuthStorage auth-broker snapshot cache", () => {
 				bearerTokens: [TOKEN],
 				disableRefresher: true,
 			});
-			process.env.ZETA_AUTH_BROKER_URL = handle.url;
-			process.env.ZETA_AUTH_BROKER_TOKEN = TOKEN;
-			process.env.ZETA_AUTH_BROKER_SNAPSHOT_CACHE = cachePath;
-			process.env.ZETA_AUTH_BROKER_SNAPSHOT_TTL_MS = "3600000";
+			process.env.OMP_AUTH_BROKER_URL = handle.url;
+			process.env.OMP_AUTH_BROKER_TOKEN = TOKEN;
+			process.env.OMP_AUTH_BROKER_SNAPSHOT_CACHE = cachePath;
+			process.env.OMP_AUTH_BROKER_SNAPSHOT_TTL_MS = "3600000";
 
 			storage = await discoverAuthStorage(tempDir);
 			expect(await storage.keys.get(PROVIDER)).toBe("broker-api-key");
@@ -157,10 +157,10 @@ describe("discoverAuthStorage auth-broker snapshot cache", () => {
 		const url = server.url.toString();
 		let storage: AuthStorage | undefined;
 		try {
-			process.env.ZETA_AUTH_BROKER_URL = url;
-			process.env.ZETA_AUTH_BROKER_TOKEN = TOKEN;
-			process.env.ZETA_AUTH_BROKER_SNAPSHOT_CACHE = cachePath;
-			process.env.ZETA_AUTH_BROKER_SNAPSHOT_TTL_MS = "3600000";
+			process.env.OMP_AUTH_BROKER_URL = url;
+			process.env.OMP_AUTH_BROKER_TOKEN = TOKEN;
+			process.env.OMP_AUTH_BROKER_SNAPSHOT_CACHE = cachePath;
+			process.env.OMP_AUTH_BROKER_SNAPSHOT_TTL_MS = "3600000";
 			await writeAuthBrokerSnapshotCache({
 				path: cachePath,
 				token: TOKEN,
@@ -237,9 +237,9 @@ describe("discoverAuthStorage auth-broker snapshot cache", () => {
 			const proxyUrl = `http://127.0.0.1:${proxy.port}/`;
 			let storage: AuthStorage | undefined;
 			try {
-				process.env.ZETA_AUTH_BROKER_URL = proxyUrl;
-				process.env.ZETA_AUTH_BROKER_TOKEN = TOKEN;
-				process.env.ZETA_AUTH_BROKER_SNAPSHOT_TTL_MS = "0";
+				process.env.OMP_AUTH_BROKER_URL = proxyUrl;
+				process.env.OMP_AUTH_BROKER_TOKEN = TOKEN;
+				process.env.OMP_AUTH_BROKER_SNAPSHOT_TTL_MS = "0";
 				const retries: AuthBrokerStartupRetry[] = [];
 				storage = await discoverAuthStorage(tempDir, { onBrokerRetry: retry => retries.push(retry) });
 				expect(await storage.keys.get(PROVIDER)).toBe("broker-api-key");
@@ -265,9 +265,9 @@ describe("discoverAuthStorage auth-broker snapshot cache", () => {
 			},
 		});
 		try {
-			process.env.ZETA_AUTH_BROKER_URL = server.url.toString();
-			process.env.ZETA_AUTH_BROKER_TOKEN = TOKEN;
-			process.env.ZETA_AUTH_BROKER_SNAPSHOT_TTL_MS = "0";
+			process.env.OMP_AUTH_BROKER_URL = server.url.toString();
+			process.env.OMP_AUTH_BROKER_TOKEN = TOKEN;
+			process.env.OMP_AUTH_BROKER_SNAPSHOT_TTL_MS = "0";
 			expect(await rejectionOf(discoverAuthStorage(tempDir))).toMatchObject({ status: 401 });
 			expect(requests).toBe(1);
 
@@ -280,6 +280,39 @@ describe("discoverAuthStorage auth-broker snapshot cache", () => {
 			server.stop(true);
 		}
 	});
+
+	// A restarting broker answers 503; a later answer the retry cannot fix (401) ends startup.
+	test.each([
+		{ interactive: true, requests: 1, notice: false },
+		{ interactive: false, requests: 2, notice: true },
+	])(
+		"retries only outside interactive omp (interactive: $interactive)",
+		async ({ interactive, requests, notice }) => {
+			let served = 0;
+			using server = Bun.serve({
+				port: 0,
+				fetch: () => new Response("unavailable", { status: ++served === 1 ? 503 : 401 }),
+			});
+			process.env.OMP_AUTH_BROKER_URL = server.url.toString();
+			process.env.OMP_AUTH_BROKER_TOKEN = TOKEN;
+			process.env.OMP_AUTH_BROKER_SNAPSHOT_TTL_MS = "0";
+			const previous = setInteractiveHost(interactive);
+			let stderr = "";
+			vi.spyOn(process.stderr, "write").mockImplementation((chunk: unknown) => {
+				stderr += String(chunk);
+				return true;
+			});
+			try {
+				await expect(discoverAuthStorage(tempDir)).rejects.toBeInstanceOf(AuthBrokerError);
+			} finally {
+				vi.restoreAllMocks();
+				setInteractiveHost(previous);
+			}
+			expect(served).toBe(requests);
+			expect(stderr.includes("Waiting for auth broker")).toBe(notice);
+		},
+		15_000,
+	);
 
 	test("fails startup once the broker stays unreachable for the whole retry budget", async () => {
 		// The broker accepts connections and never answers. Each startup fetch makes two attempts,
@@ -301,9 +334,9 @@ describe("discoverAuthStorage auth-broker snapshot cache", () => {
 		const fetched = vi.spyOn(globalThis, "fetch");
 		vi.useFakeTimers();
 		try {
-			process.env.ZETA_AUTH_BROKER_URL = server.url.toString();
-			process.env.ZETA_AUTH_BROKER_TOKEN = TOKEN;
-			process.env.ZETA_AUTH_BROKER_SNAPSHOT_TTL_MS = "0";
+			process.env.OMP_AUTH_BROKER_URL = server.url.toString();
+			process.env.OMP_AUTH_BROKER_TOKEN = TOKEN;
+			process.env.OMP_AUTH_BROKER_SNAPSHOT_TTL_MS = "0";
 			const retries: AuthBrokerStartupRetry[] = [];
 			const retried = Promise.withResolvers<void>();
 			const discovered = discoverAuthStorage(tempDir, {

@@ -14,14 +14,10 @@ import {
 	retryTransientCompletion,
 } from "@linxiraos/pi-ai";
 import { StreamMarkupHealing } from "@linxiraos/pi-ai/utils/stream-markup-healing";
-import { writeTerminalSequence } from "@linxiraos/pi-tui/driver/session";
-
 import { SPINNER_FRAMES } from "../modes/view-model/theme/symbols";
 import { $env, isTerminalHeadless, isWsl, logger, prompt } from "@linxiraos/pi-utils";
 import { cfgOffline } from "../config/auxiliary-model-policy";
 import type { ModelRegistry } from "../config/model-registry";
-import type { ZetaLanguage } from "../i18n";
-
 import { roleCandidatePool } from "../config/model-roles";
 import { formatModelStringWithRouting } from "../config/model-resolver";
 import { collectOnlineTinyCandidates, expandOnlineTinyModelFallbacks } from "../tiny/online-candidates";
@@ -33,33 +29,19 @@ import { isLowSignalTitleInput, isNoTitleSentinel, normalizeGeneratedTitle } fro
 import { tinyTitleClient } from "../tiny/title-client";
 import { DEFAULT_TITLE_SPINNER_INTERVAL_MS, SPINNER_INTERVAL_STATIC } from "../config/spinner-interval";
 import { createRoot, effect, nativeRendering, untrack } from "@linxiraos/pi-tui";
-
+import { writeTerminalSequence } from "@linxiraos/pi-tui/driver/session";
+import { reportProgramResume } from "./program-resume";
 import { currentTheme } from "@linxiraos/pi-tui/theme/runtime";
 import { formatTitleUserMessage } from "../tiny/message-preproc";
-import { cfgLanguage } from "../zeta-settings";
 
-/**
- * The language automatic session names and task labels are written in when a
- * command does not carry its own: the effective `language` setting of the
- * session's settings. Explicit user titles never pass through here, and a
- * caller-supplied title prompt (a `TITLE_SYSTEM.md` override or a
- * plan-filename topic) keeps its own wording.
- */
-export function generatedNameLanguage(settings: Settings): ZetaLanguage {
-	return cfgLanguage.get(settings);
-}
-
-const TITLE_SYSTEM_PROMPTS: Record<ZetaLanguage, string> = {
-	en: prompt.render(titleSystemPrompt),
-	zh: prompt.render(titleSystemPrompt, { zh: true }),
-};
+const TITLE_SYSTEM_PROMPT = prompt.render(titleSystemPrompt);
 const TITLE_MARKER_INSTRUCTION = prompt.render(titleMarkerInstruction);
 
-// Plain ζ, not the nerd-font `icon.omp` glyph: window/tab titles render in the
+// Plain π, not the nerd-font `icon.zeta` glyph: window/tab titles render in the
 // OS UI font, which has no nerd-font PUA coverage.
-const DEFAULT_TERMINAL_TITLE = "ζ";
+const DEFAULT_TERMINAL_TITLE = "π";
 /** The native tab title without a session name. */
-const NATIVE_TERMINAL_TITLE = "zeta";
+const NATIVE_TERMINAL_TITLE = "omp";
 const TERMINAL_TITLE_CONTROL_CHARS = /[\u0000-\u001f\u007f-\u009f]/g;
 
 /**
@@ -123,7 +105,7 @@ function setWindowsConsoleTitle(title: string): boolean {
 }
 
 /**
- * Whether the live console title differs from `title`, the one zetacode last set.
+ * Whether the live console title differs from `title`, the one omp last set.
  * The console title is shared by every process attached to the console, so a
  * child (a worker, `browser-relay`, an npm `.cmd` shim's `title`) can replace
  * it behind the dedupe cache. Unreadable titles and the latched OSC fallback
@@ -270,10 +252,9 @@ export function unmeteredMessage(model: Model<Api>, text: string): AssistantMess
  * @param signal Session-lifecycle cancellation for background title requests
  * @param credentialSourceSessionId Optional foreground session whose selected
  *   OAuth credential should seed an isolated title-request session.
- * @param onUsage Optional reporter for every title attempt the provider billed,
- *   so the caller can record its usage on the session's cost ledger.
- * @param language Optional invocation language; omitted uses the effective
- *   `language` setting captured at the start of this call.
+ * @param onUsage Optional reporter for every title attempt the provider billed
+ *   and for a local model's title, so the caller can journal the request on
+ *   the session's cost ledger.
  */
 export async function generateSessionTitle(
 	firstMessage: string,
@@ -286,7 +267,6 @@ export async function generateSessionTitle(
 	signal?: AbortSignal,
 	credentialSourceSessionId?: string,
 	onUsage?: TitleUsageReporter,
-	language?: ZetaLanguage,
 ): Promise<string | null> {
 	// Defer titling for greetings / acknowledgements / empty input. The default
 	// tiny title model can't reliably decline trivial input, so this happens
@@ -305,7 +285,6 @@ export async function generateSessionTitle(
 	}
 
 	const titleSystemPrompt = customSystemPrompt?.trim() || undefined;
-	const resolvedLanguage = language ?? generatedNameLanguage(settings);
 	if (firstModel.api !== "local-inference") {
 		return generateTitleOnlineWithModels(
 			firstMessage,
@@ -317,16 +296,12 @@ export async function generateSessionTitle(
 			titleSystemPrompt,
 			credentialSourceSessionId,
 			onUsage,
-			resolvedLanguage,
 		);
 	}
 
 	// A local role selection is an explicit no-billing boundary. If the worker
 	// fails (download missing, runtime crash, abort, or no output), leave the
 	// session untitled rather than advancing into a paid fallback candidate.
-	// The English prompt stays the worker's built-in default; only a selected
-	// Chinese policy (or an explicit override) is sent as a system turn.
-	const localSystemPrompt = titleSystemPrompt ?? (resolvedLanguage === "zh" ? TITLE_SYSTEM_PROMPTS.zh : undefined);
 	try {
 		const started = performance.now();
 		let localTitle: string | null;
@@ -334,11 +309,11 @@ export async function generateSessionTitle(
 			localTitle = await tinyTitleClient.generate(
 				firstModel.id,
 				firstMessage,
-				localSystemPrompt ? { signal, systemPrompt: localSystemPrompt } : { signal },
+				titleSystemPrompt ? { signal, systemPrompt: titleSystemPrompt } : { signal },
 			);
-		} else if (localSystemPrompt) {
+		} else if (titleSystemPrompt) {
 			localTitle = await tinyTitleClient.generate(firstModel.id, firstMessage, {
-				systemPrompt: localSystemPrompt,
+				systemPrompt: titleSystemPrompt,
 			});
 		} else {
 			localTitle = await tinyTitleClient.generate(firstModel.id, firstMessage);
@@ -397,7 +372,6 @@ export async function generateTitleOnline(
 		customSystemPrompt,
 		credentialSourceSessionId,
 		onUsage,
-		generatedNameLanguage(settings),
 	);
 }
 
@@ -411,18 +385,14 @@ async function generateTitleOnlineWithModels(
 	customSystemPrompt?: string,
 	credentialSourceSessionId?: string,
 	onUsage?: TitleUsageReporter,
-	language: ZetaLanguage = "en",
 ): Promise<string | null> {
 	const titleSystemPrompt = customSystemPrompt?.trim() || undefined;
 	// The model is always asked to wrap the title in `<title>...</title>` and
 	// the title is parsed from text. A forced `set_title` tool call was the old
 	// scheme, but hosts that ignore or reject forced `tool_choice` then echoed
 	// the prompt's `{"title": ...}` JSON example verbatim as the session title;
-	// markers work uniformly everywhere. A selected Chinese policy is part of
-	// the bundled prompt; caller-supplied prompts keep their own wording.
-	const systemPrompt = titleSystemPrompt
-		? [titleSystemPrompt, TITLE_MARKER_INSTRUCTION]
-		: [TITLE_SYSTEM_PROMPTS[language]];
+	// markers work uniformly everywhere.
+	const systemPrompt = titleSystemPrompt ? [titleSystemPrompt, TITLE_MARKER_INSTRUCTION] : [TITLE_SYSTEM_PROMPT];
 	const userMessage = formatTitleUserMessage(firstMessage);
 
 	for (const model of models) {
@@ -772,7 +742,8 @@ function writeTerminalTitle(title: string, recomposeStaticOnFailure = false): vo
 
 /**
  * Set the session's base terminal title: the session name, which a generated
- * title carries in the card form `<icon> <CODE>: <name>`, else the cwd.
+ * title carries in the card form `<icon> <CODE>: <name>` that Tern indexes
+ * parked panes by, else the cwd.
  */
 export function setSessionTerminalTitle(sessionName: string | undefined, cwd?: string): void {
 	// An authoritative session title (rename, new session, focus swap) supersedes
@@ -796,19 +767,15 @@ export function setSessionTerminalTitle(sessionName: string | undefined, cwd?: s
 }
 
 /**
- * The OSC 1337 user variable Tern reads the session file from.
- *
- * The variable names are the native-terminal wire contract; Zeta speaks the
- * same protocol as the terminal it runs under.
+ * Whether the effective symbol preset is `nerd`: under `nf+emoji` title icons,
+ * the title fork then asks the model for a Nerd Fonts glyph to head the title.
  */
+export function nerdGlyphsActive(): boolean {
+	return currentTheme().symbols.preset === "nerd";
+}
+
+/** The OSC 1337 user variable Tern reads the session file from (for `/fork`, cloud, and session links). */
 const TERN_SESSION_FILE_VAR = "omp_session_file";
-/**
- * The OSC 1337 user variable telling Tern this program understands
- * `--restore`, set before each session file report: Tern's daemon then
- * relaunches it after a crash with `--restore <file>` instead of
- * `--resume <file>`.
- */
-const TERN_RESTORE_VAR = "zeta_restore";
 
 /** The live session as Tern hears about it (read from the interactive session manager). */
 export interface TerminalSessionSource {
@@ -829,8 +796,8 @@ let reportedCwd: string | undefined;
  * Name the live session's source. Every session title update (start, new
  * session, resume, cwd switch) and {@link reportTernSession} re-read it and, in
  * Tern, report what changed: the file, so Tern's daemon can relaunch
- * `--resume <file>` after it restarts, and the directory, which Tern names in
- * the composer bar.
+ * `omp --resume <file>` after it restarts, and the directory, which Tern names
+ * in omp's composer bar.
  */
 export function setTerminalSessionSource(source: TerminalSessionSource | undefined): void {
 	sessionSource = source;
@@ -840,11 +807,12 @@ export function setTerminalSessionSource(source: TerminalSessionSource | undefin
 /**
  * Tell Tern (`TERM_PROGRAM=tern`, nowhere else) what changed about the session:
  * the file as an OSC 1337 user variable holding its absolute path in base64 (no
- * file removes the variable), preceded by {@link TERN_RESTORE_VAR}, and the
- * working directory as OSC 7 (`file://host/path`), as a shell reports it at
- * each prompt.
+ * file removes the variable), preceded by {@link TERN_RESTORE_VAR}, and the working
+ * directory as OSC 7 (`file://host/path`), as a shell reports it at each prompt.
  */
 export function reportTernSession(): void {
+	// OSC 7577 works in any supporting terminal (Tern, Rex, ...), gated by OSC7577_TOKEN.
+	reportProgramResume();
 	if (terminalTitleRuntime.disposed || $env.TERM_PROGRAM?.toLowerCase() !== "tern") return;
 	if (!process.stdout.isTTY || isTerminalHeadless()) return;
 	const file = sessionSource?.file();
@@ -852,7 +820,6 @@ export function reportTernSession(): void {
 	if (resolvedFile !== reportedSessionFile) {
 		reportedSessionFile = resolvedFile;
 		const value = resolvedFile ? `=${Buffer.from(resolvedFile).toString("base64")}` : "";
-		if (resolvedFile) writeTerminalSequence(`\x1b]1337;SetUserVar=${TERN_RESTORE_VAR}=MQ==\x07`);
 		writeTerminalSequence(`\x1b]1337;SetUserVar=${TERN_SESSION_FILE_VAR}${value}\x07`);
 	}
 	// Without a session the shell takes the directory back at its next prompt.
@@ -861,14 +828,6 @@ export function reportTernSession(): void {
 		writeTerminalSequence(`\x1b]7;file://${os.hostname()}${url.pathToFileURL(cwd).pathname}\x07`);
 	}
 	reportedCwd = cwd;
-}
-
-/**
- * Whether the effective symbol preset is `nerd`: under `nf+emoji` title icons,
- * the title fork then asks the model for a Nerd Fonts glyph to head the title.
- */
-export function nerdGlyphsActive(): boolean {
-	return currentTheme().symbols.preset === "nerd";
 }
 
 /**
@@ -902,17 +861,20 @@ export function setExtensionTerminalTitle(title: string): void {
 
 export type TerminalTitleState = "idle" | "working" | "attention";
 
-export type TerminalTitleSpinnerStyle = "braille" | "pulse" | "dots" | "line";
+export type TerminalTitleSpinnerStyle = "braille" | "centered" | "pulse" | "dots" | "line";
 
 /**
- * Working-state spinner frames per `tui.titleSpinner` style. `braille` is the
- * historical default; `pulse` fills and empties a moon; `dots` cycles single
- * braille dots; `line` is plain ASCII (`- \ | /`) for fonts without braille
- * coverage. Every frame is a single column so the separator never reflows the
- * title.
+ * Working-state spinner frames per `tui.titleSpinner` style. `centered` (the
+ * default) runs a three-dot snake around the full 8-dot braille cell, so each
+ * lap centers on the title text; `braille` is the classic sweep, drawn in the
+ * top three rows of the cell; `pulse` fills and empties a moon; `dots` cycles
+ * single braille dots; `line` is plain ASCII (`- \ | /`) for fonts without
+ * braille coverage. Every frame is a single column so the separator never
+ * reflows the title.
  */
 export const TERMINAL_TITLE_SPINNER_STYLES: Record<TerminalTitleSpinnerStyle, readonly string[]> = {
 	braille: SPINNER_FRAMES.unicode.activity,
+	centered: ["⠙", "⠸", "⢰", "⣠", "⣄", "⡆", "⠇", "⠋"],
 	pulse: ["○", "◔", "◑", "◕", "●", "◕", "◑", "◔"],
 	dots: ["⠁", "⠂", "⠄", "⠠", "⠐", "⠈"],
 	line: ["-", "\\", "|", "/"],
@@ -980,7 +942,7 @@ const terminalTitleRuntime: {
 	state: "idle",
 	frame: 0,
 	enabled: true,
-	style: "braille",
+	style: "centered",
 	intervalMs: DEFAULT_TITLE_SPINNER_INTERVAL_MS,
 	timer: undefined,
 	extensionOverride: undefined,
@@ -992,15 +954,15 @@ const terminalTitleRuntime: {
 };
 
 /**
- * Compose the terminal title from the `ζ` brand, a state-carrying separator, and
+ * Compose the terminal title from the `π` brand, a state-carrying separator, and
  * the session label. Pure (no I/O) so the state→separator contract is testable:
- *   - `idle` (user's turn):  `ζ > label`;
- *   - `working`:             `ζ ⠋ label` (static `ζ : label` under WSL, or when `staticSpinner` is set);
- *   - `attention`:           `ζ ! label`;
- *   - disabled:              `ζ: label`.
- * Without a label the separator trails the brand (`ζ >`) so the state stays visible.
+ *   - `idle` (user's turn):  `π > label`;
+ *   - `working`:             `π ⠙ label` (static `π : label` under WSL, or when `staticSpinner` is set);
+ *   - `attention`:           `π ! label`;
+ *   - disabled:              `π: label`.
+ * Without a label the separator trails the brand (`π >`) so the state stays visible.
  * The `working` separator cycles `TERMINAL_TITLE_SPINNER_STYLES[style]`; `style`
- * defaults to `braille` so existing 5-arg callers keep the historical frames.
+ * defaults to `centered`, the `tui.titleSpinner` default.
  * `staticSpinner` is the caller's own reasons to pin the working separator: the
  * Windows native-title path has failed, or `tui.spinnerInterval` is `0`.
  */
@@ -1010,12 +972,12 @@ export function buildTerminalTitleWithState(
 	frame: number,
 	enabled: boolean,
 	platform: NodeJS.Platform = process.platform,
-	style: TerminalTitleSpinnerStyle = "braille",
+	style: TerminalTitleSpinnerStyle = "centered",
 	env: NodeJS.ProcessEnv = $env as NodeJS.ProcessEnv,
 	staticSpinner = false,
 ): string {
 	if (!enabled) return label ? `${DEFAULT_TERMINAL_TITLE}: ${label}` : DEFAULT_TERMINAL_TITLE;
-	const frames = TERMINAL_TITLE_SPINNER_STYLES[style] ?? TERMINAL_TITLE_SPINNER_STYLES.braille;
+	const frames = TERMINAL_TITLE_SPINNER_STYLES[style] ?? TERMINAL_TITLE_SPINNER_STYLES.centered;
 	const staticHost = staticSpinner || isStaticTitleHost(platform, env);
 	const separator =
 		state === "working"
@@ -1029,7 +991,7 @@ export function buildTerminalTitleWithState(
 }
 
 /**
- * The tab title while a TSP terminal renders: the session name (`zeta` before
+ * The tab title while a TSP terminal renders: the session name (`omp` before
  * there is one) and the branch's pull request. The terminal shows run state
  * itself, so there is no brand or state separator.
  */
@@ -1132,13 +1094,15 @@ export function setTerminalTitleStateEnabled(enabled: boolean): void {
 
 /**
  * Select the working-state spinner glyph set (driven by `tui.titleSpinner`).
- * Unknown values fall back to `braille`; switching style resets the frame so a
+ * Unknown values fall back to `centered`; switching style resets the frame so a
  * shorter set never indexes out of range, and re-arms the live interval when
  * `working` so the tick cadence stays on the new frames.
  */
 export function setTerminalTitleSpinnerStyle(style: string | undefined): void {
 	const next: TerminalTitleSpinnerStyle =
-		style === "braille" || style === "pulse" || style === "dots" || style === "line" ? style : "braille";
+		style === "braille" || style === "centered" || style === "pulse" || style === "dots" || style === "line"
+			? style
+			: "centered";
 	if (next === terminalTitleRuntime.style) return;
 	terminalTitleRuntime.style = next;
 	terminalTitleRuntime.frame = 0;
@@ -1198,7 +1162,7 @@ export function initTerminalTitleState(): void {
 	// state — a frozen spinner frame. Mirror the enable path and re-arm.
 	if (terminalTitleRuntime.state === "working" && terminalTitleRuntime.enabled) startTerminalTitleSpinner();
 	// A TSP terminal takes the plain native title while it renders; the
-	// classic `ζ > label` (and its spinner) comes back when it stops.
+	// classic `π > label` (and its spinner) comes back when it stops.
 	terminalTitleRuntime.unwatchNative ??= createRoot(dispose => {
 		let previous = untrack(nativeRendering);
 		effect(() => {
@@ -1220,10 +1184,13 @@ export function initTerminalTitleState(): void {
  * Stop the spinner timer and latch the runtime off; call on session/UI teardown.
  * The latch is the load-bearing half: `shutdown()` disposes and restores the shell
  * title BEFORE it unsubscribes the session, so a live `#handleAgentStart` in that
- * window would otherwise re-arm the spinner and write `ζ ⠋ …` into the parent
+ * window would otherwise re-arm the spinner and write `π ⠋ …` into the parent
  * shell's tab. Released only by {@link initTerminalTitleState}.
  */
 export function disposeTerminalTitleState(): void {
+	// The session ends with the UI: Tern must not resume it in this pane.
+	sessionSource = undefined;
+	reportTernSession();
 	terminalTitleRuntime.disposed = true;
 	terminalTitleRuntime.unwatchNative?.();
 	terminalTitleRuntime.unwatchNative = undefined;

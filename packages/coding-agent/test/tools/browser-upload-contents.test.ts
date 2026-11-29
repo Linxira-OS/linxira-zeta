@@ -1,22 +1,21 @@
-// @ts-nocheck — merge checkpoint: test callsites lag the OMP 19.1 API migration
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import * as fs from "node:fs/promises";
 import * as os from "node:os";
 import * as path from "node:path";
-import { Settings } from "@linxiraos/zeta/config/settings";
-import { disposeAllVmContexts } from "@linxiraos/zeta/eval/js/context-manager";
-import { createBrowserPrelude } from "@linxiraos/zeta/tools/browser";
-import { findFreeCdpPort, gracefulKillTreeOnce, waitForCdp } from "@linxiraos/zeta/tools/browser/attach";
-import { prepareElementUpload } from "@linxiraos/zeta/tools/browser/interactions";
-import { ensureChromiumExecutable, RENDERER_PRIORITY_ARGS } from "@linxiraos/zeta/tools/browser/launch";
-import { releaseAllTabs } from "@linxiraos/zeta/tools/browser/tab-supervisor";
+import { Settings } from "@oh-my-pi/pi-coding-agent/config/settings";
+import { disposeAllVmContexts } from "@oh-my-pi/pi-coding-agent/eval/js/context-manager";
+import { createBrowserPrelude } from "@oh-my-pi/pi-coding-agent/tools/browser";
+import { findFreeCdpPort, gracefulKillTreeOnce, waitForCdp } from "@oh-my-pi/pi-coding-agent/tools/browser/attach";
+import { prepareElementUpload } from "@oh-my-pi/pi-coding-agent/tools/browser/interactions";
+import { ensureChromiumExecutable, RENDERER_PRIORITY_ARGS } from "@oh-my-pi/pi-coding-agent/tools/browser/launch";
+import { releaseAllTabs } from "@oh-my-pi/pi-coding-agent/tools/browser/tab-supervisor";
 import {
 	openUploadSource,
 	sweepUploadStaging,
 	type UploadRoute,
 	UploadStaging,
-} from "@linxiraos/zeta/tools/browser/upload-files";
-import type { ToolSession } from "@linxiraos/zeta/tools/index";
+} from "@oh-my-pi/pi-coding-agent/tools/browser/upload-files";
+import type { ToolSession } from "@oh-my-pi/pi-coding-agent/tools/index";
 import type { ElementHandle, Page } from "puppeteer-core";
 import { rejectionOf } from "../helpers/rejection";
 import { chromiumAvailable } from "./chromium-probe";
@@ -101,7 +100,7 @@ interface CdpProxy {
 
 const LARGE_MESSAGE_BYTES = 1024 * 1024;
 
-/** Forward CDP to Chrome, applying `options` to what zetacode sends. */
+/** Forward CDP to Chrome, applying `options` to what omp sends. */
 function startCdpProxy(chromePort: number, options: ProxyOptions): CdpProxy {
 	const proxy = { port: 0, filePathCalls: 0, stop: () => {} };
 	const server = Bun.serve<ProxiedSocket>({
@@ -168,6 +167,7 @@ function makeSession(): ToolSession {
 			"browser.enabled": true,
 			"browser.headless": true,
 			"browser.cmux": false,
+			"browser.tern": false,
 			"tools.maxTimeout": 0,
 		}),
 	};
@@ -179,7 +179,7 @@ function routeProxy(route: UploadRoute, options: ProxyOptions = {}): ProxyOption
 }
 
 /**
- * Launch a Chrome zetacode did not start, open a fixture page in it over an `app` CDP URL through a CDP proxy, and run cells
+ * Launch a Chrome omp did not start, open a fixture page in it over an `app` CDP URL through a CDP proxy, and run cells
  * there.
  */
 async function openConnectedTab(toolCallId: string, options: { page?: string; proxy?: ProxyOptions } = {}) {
@@ -280,17 +280,17 @@ afterAll(async () => {
 	if (tempDir) await fs.rm(tempDir, { recursive: true, force: true });
 	// Connected tabs leave their staging folders for the sweep; this process made them.
 	for (const name of await stagingFolders()) {
-		if (name.startsWith(`zetacode-uploads-${process.pid}-`))
+		if (name.startsWith(`omp-uploads-${process.pid}-`))
 			await fs.rm(path.join(os.tmpdir(), name), { recursive: true, force: true });
 	}
 });
 
-/** zetacode's upload staging folders now in the temp directory. */
+/** omp's upload staging folders now in the temp directory. */
 async function stagingFolders(): Promise<Set<string>> {
-	return new Set((await fs.readdir(os.tmpdir())).filter(name => name.startsWith("zetacode-uploads-")));
+	return new Set((await fs.readdir(os.tmpdir())).filter(name => name.startsWith("omp-uploads-")));
 }
 
-describe.skipIf(!CHROMIUM_AVAILABLE)("browser uploadFile into a browser zetacode did not launch", () => {
+describe.skipIf(!CHROMIUM_AVAILABLE)("browser uploadFile into a browser omp did not launch", () => {
 	describe.each(["paths", "contents"] as const)("on the %s route", route => {
 		test("hands over each file as the user's own pick would, readable after the original is gone", async () => {
 			const before = await stagingFolders();
@@ -335,14 +335,14 @@ describe.skipIf(!CHROMIUM_AVAILABLE)("browser uploadFile into a browser zetacode
 				// The route check, then one call per path upload, versus only the refused route check.
 				expect(proxy.filePathCalls).toBe(route === "paths" ? 6 : 1);
 				created = [...(await stagingFolders())].filter(
-					name => !before.has(name) && name.startsWith(`zetacode-uploads-${process.pid}-`),
+					name => !before.has(name) && name.startsWith(`omp-uploads-${process.pid}-`),
 				);
 				// One folder for the tab's copies; the contents route copies nothing, so it makes none.
 				expect(created).toHaveLength(route === "paths" ? 1 : 0);
 			} finally {
 				await close();
 			}
-			// zetacode opened its own page in that browser and closed it with the tab, so its staged copies went too.
+			// omp opened its own page in that browser and closed it with the tab, so its staged copies went too.
 			const left = await stagingFolders();
 			expect(created.filter(name => left.has(name))).toEqual([]);
 		}, 60_000);
@@ -490,7 +490,7 @@ return { errors, dropped: await tab.evaluate(() => window.dropped.map(file => fi
 	}, 120_000);
 });
 
-describe.skipIf(!CHROMIUM_AVAILABLE)("browser uploadFile into a browser zetacode launched", () => {
+describe.skipIf(!CHROMIUM_AVAILABLE)("browser uploadFile into a browser omp launched", () => {
 	test("keeps a tab's staged copies when it moves to a new worker, and removes them with the page", async () => {
 		const session = makeSession();
 		const prelude = createBrowserPrelude(session);
@@ -520,27 +520,20 @@ return "done";`);
 		} finally {
 			await prelude.invoke({ action: "close", name }, context);
 		}
-		// zetacode closed the page it launched, the last reader of the copies. The removal can trail the
-		// close by a turn of the event loop, so give it a bounded moment instead of sampling once.
-		let left: string[] = [];
-		for (let attempt = 0; attempt < 50; attempt++) {
-			left = [...(await stagingFolders())].filter(folder => !before.has(folder));
-			if (left.length === 0) break;
-			await Bun.sleep(100);
-		}
-		expect(left).toEqual([]);
+		// omp closed the page it launched, the last reader of the copies.
+		expect([...(await stagingFolders())].filter(folder => !before.has(folder))).toEqual([]);
 	}, 60_000);
 });
 
-test("sweeps a staging folder a day after its last upload unless an open tab or a running zetacode owns it", async () => {
+test("sweeps a staging folder a day after its last upload unless an open tab or a running omp owns it", async () => {
 	const now = Date.now();
 	const dayAgo = new Date(now - 25 * 60 * 60 * 1000);
 	// No process has a pid this large; the parent of this test process is running.
 	const folders = {
-		open: [`zetacode-uploads-${process.pid}-sweep-open`, dayAgo],
-		closed: [`zetacode-uploads-${process.pid}-sweep-closed`, dayAgo],
-		orphaned: [`zetacode-uploads-99999999-sweep-orphaned`, dayAgo],
-		otherOmp: [`zetacode-uploads-${process.ppid}-sweep-other`, dayAgo],
+		open: [`omp-uploads-${process.pid}-sweep-open`, dayAgo],
+		closed: [`omp-uploads-${process.pid}-sweep-closed`, dayAgo],
+		orphaned: [`omp-uploads-99999999-sweep-orphaned`, dayAgo],
+		otherOmp: [`omp-uploads-${process.ppid}-sweep-other`, dayAgo],
 	} as const;
 	for (const [name, modified] of Object.values(folders)) {
 		const folder = path.join(os.tmpdir(), name);
@@ -632,34 +625,30 @@ test("checks the upload route again after a check that decided nothing, and keep
 	expect(checks()).toBe(2);
 });
 
-// Windows refuses a file symlink without Developer Mode or elevation; the behaviour is OS-independent.
-test.skipIf(process.platform === "win32")(
-	"stages a symlinked file's contents, once while the file is unchanged",
-	async () => {
-		const target = path.join(tempDir, "link-target.txt");
-		await Bun.write(target, "linked");
-		const link = path.join(tempDir, "link.txt");
-		await fs.symlink(target, link, "file");
-		const staging = new UploadStaging(path.join(tempDir, "symlink-staging"));
-		const [first] = await staging.stage([await openUploadSource(link)]);
-		const [again] = await staging.stage([await openUploadSource(link)]);
-		expect(again).toBe(first);
-		// A copy that still pointed at the original would send the browser to it, and break once it is gone.
-		expect((await fs.lstat(first!)).isSymbolicLink()).toBe(false);
-		await fs.rm(target);
-		expect(await Bun.file(first!).text()).toBe("linked");
-		await Bun.write(target, "changed");
-		await fs.utimes(target, new Date(2_000_000_000_000), new Date(2_000_000_000_000));
-		const [changed] = await staging.stage([await openUploadSource(link)]);
-		expect(changed).not.toBe(first);
-		expect(await Bun.file(changed!).text()).toBe("changed");
-	},
-);
+test("stages a symlinked file's contents, once while the file is unchanged", async () => {
+	const target = path.join(tempDir, "link-target.txt");
+	await Bun.write(target, "linked");
+	const link = path.join(tempDir, "link.txt");
+	await fs.symlink(target, link, "file");
+	const staging = new UploadStaging(path.join(tempDir, "symlink-staging"));
+	const [first] = await staging.stage([await openUploadSource(link)]);
+	const [again] = await staging.stage([await openUploadSource(link)]);
+	expect(again).toBe(first);
+	// A copy that still pointed at the original would send the browser to it, and break once it is gone.
+	expect((await fs.lstat(first!)).isSymbolicLink()).toBe(false);
+	await fs.rm(target);
+	expect(await Bun.file(first!).text()).toBe("linked");
+	await Bun.write(target, "changed");
+	await fs.utimes(target, new Date(2_000_000_000_000), new Date(2_000_000_000_000));
+	const [changed] = await staging.stage([await openUploadSource(link)]);
+	expect(changed).not.toBe(first);
+	expect(await Bun.file(changed!).text()).toBe("changed");
+});
 
 test("marks the staging folder used when an upload reuses a copy, so the sweep keeps it", async () => {
 	const file = path.join(tempDir, "reused.txt");
 	await Bun.write(file, "reused");
-	const directory = path.join(os.tmpdir(), `zetacode-uploads-${process.pid}-reuse-${crypto.randomUUID().slice(0, 8)}`);
+	const directory = path.join(os.tmpdir(), `omp-uploads-${process.pid}-reuse-${crypto.randomUUID().slice(0, 8)}`);
 	const staging = new UploadStaging(directory);
 	try {
 		await staging.stage([await openUploadSource(file)]);

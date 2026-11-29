@@ -9,9 +9,9 @@ import {
 	setProgramStatusSupported,
 	setRunStatus,
 	settleStartupRun,
-} from "@linxiraos/zeta/utils/run-status";
-import * as titleGenerator from "@linxiraos/zeta/utils/title-generator";
-import { setTerminalHeadless } from "@linxiraos/pi-utils";
+} from "@oh-my-pi/pi-coding-agent/utils/run-status";
+import * as titleGenerator from "@oh-my-pi/pi-coding-agent/utils/title-generator";
+import { setTerminalHeadless } from "@oh-my-pi/pi-utils";
 
 // OSC 7501 Program Status Protocol reports, as the terminal parses them:
 // https://mitchellh.com/writing/program-status-osc7501
@@ -72,14 +72,14 @@ describe("run status OSC 7501 reporting", () => {
 		setRunStatus({ state: "error", msg: " \n " });
 
 		expect(writes).toEqual([
-			report("state=working:app=zeta"),
+			report("state=working:app=omp"),
 			report(
-				`state=blocked:kind=question:app=zeta:msg=${Buffer.from("Which branch? main or dev?").toString("base64")}`,
+				`state=blocked:kind=question:app=omp:msg=${Buffer.from("Which branch? main or dev?").toString("base64")}`,
 			),
-			report("state=working:app=zeta"),
-			report("state=done:app=zeta"),
-			report(`state=error:app=zeta:msg=${Buffer.from("boom").toString("base64")}`),
-			report("state=error:app=zeta"),
+			report("state=working:app=omp"),
+			report("state=done:app=omp"),
+			report(`state=error:app=omp:msg=${Buffer.from("boom").toString("base64")}`),
+			report("state=error:app=omp"),
 		]);
 	});
 
@@ -105,7 +105,7 @@ describe("run status OSC 7501 reporting", () => {
 		writes.length = 0;
 		initProgramStatus();
 		setRunStatus({ state: "idle" });
-		expect(writes).toEqual([report("state=idle:app=zeta")]);
+		expect(writes).toEqual([report("state=idle:app=omp")]);
 	});
 
 	it("clears the record when turned off and reports the current status when turned back on", () => {
@@ -116,7 +116,7 @@ describe("run status OSC 7501 reporting", () => {
 		holdBlockedStatus({ state: "blocked", kind: "permission" });
 		setProgramStatusEnabled(true);
 
-		expect(writes).toEqual([CLEAR, report("state=blocked:kind=permission:app=zeta")]);
+		expect(writes).toEqual([CLEAR, report("state=blocked:kind=permission:app=omp")]);
 	});
 
 	it("re-sends prompt-invalidated working and blocked records but never repeats a done result", () => {
@@ -133,18 +133,18 @@ describe("run status OSC 7501 reporting", () => {
 		resendProgramStatus();
 
 		expect(writes).toEqual([
-			report("state=working:app=zeta"),
-			report("state=working:app=zeta"),
-			report(`state=blocked:kind=permission:app=zeta:msg=${Buffer.from("Approve the command?").toString("base64")}`),
-			report(`state=blocked:kind=permission:app=zeta:msg=${Buffer.from("Approve the command?").toString("base64")}`),
-			report("state=working:app=zeta"),
-			report("state=done:app=zeta"),
+			report("state=working:app=omp"),
+			report("state=working:app=omp"),
+			report(`state=blocked:kind=permission:app=omp:msg=${Buffer.from("Approve the command?").toString("base64")}`),
+			report(`state=blocked:kind=permission:app=omp:msg=${Buffer.from("Approve the command?").toString("base64")}`),
+			report("state=working:app=omp"),
+			report("state=done:app=omp"),
 		]);
 	});
 
 	it("reports the newest open wait over the run's own transitions, then the run's current status", () => {
 		const blocked = (msg: string) =>
-			report(`state=blocked:kind=question:app=zeta:msg=${Buffer.from(msg).toString("base64")}`);
+			report(`state=blocked:kind=question:app=omp:msg=${Buffer.from(msg).toString("base64")}`);
 		setRunStatus({ state: "working" });
 		const first = holdBlockedStatus({
 			state: "blocked",
@@ -162,11 +162,11 @@ describe("run status OSC 7501 reporting", () => {
 		first();
 
 		expect(writes).toEqual([
-			report("state=working:app=zeta"),
+			report("state=working:app=omp"),
 			blocked("Use Postgres?"),
 			blocked("Deploy now?"),
 			blocked("Use Postgres?"),
-			report("state=done:app=zeta"),
+			report("state=done:app=omp"),
 		]);
 	});
 
@@ -180,7 +180,7 @@ describe("run status OSC 7501 reporting", () => {
 		setRunStatus({ state: "working" });
 		setRunStatus({ state: "done" });
 		settleStartupRun();
-		expect(writes).toEqual([report("state=working:app=zeta"), report("state=done:app=zeta")]);
+		expect(writes).toEqual([report("state=working:app=omp"), report("state=done:app=omp")]);
 
 		disposeProgramStatus();
 		writes.length = 0;
@@ -191,15 +191,15 @@ describe("run status OSC 7501 reporting", () => {
 		expect(titleGenerator.setTerminalTitleState).toHaveBeenLastCalledWith("working");
 		setProgramStatusEnabled(true);
 		settleStartupRun();
-		expect(writes).toEqual([report("state=working:app=zeta"), report("state=idle:app=zeta")]);
+		expect(writes).toEqual([report("state=working:app=omp"), report("state=idle:app=omp")]);
 	});
 
-	it("keeps prompt navigation before negotiation and suppresses redraws only after confirmation", () => {
-		// User-message bubbles paint their OSC 133 prompt zones while this reads true.
+	it("keeps prompt navigation before negotiation and suppresses prompt marks only after confirmation", () => {
+		// User messages can mark their scrollback rows while this reads true.
 		const marked = () => promptZonesEnabled();
 
 		// An unknown terminal may ignore OSC 7501; `agent_start` reports
-		// working before this bubble's first paint.
+		// working before the bubble reaches scrollback.
 		setRunStatus({ state: "working" });
 		expect(marked()).toBe(true);
 		setProgramStatusSupported(true);

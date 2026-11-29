@@ -7,9 +7,9 @@
  * `submitInteractiveInput`). Import `./env` before this module.
  */
 import * as path from "node:path";
-import { Agent, type AgentTool } from "@linxiraos/pi-agent-core";
-import { type Signal, signal } from "@linxiraos/pi-tui";
-import { memoryTerminal, type MemoryTerminal } from "@linxiraos/pi-tui/testing/memory-terminal";
+import { Agent, type AgentTool } from "@oh-my-pi/pi-agent-core";
+import { type Signal, signal } from "@oh-my-pi/pi-tui";
+import { memoryTerminal, type MemoryTerminal } from "@oh-my-pi/pi-tui/testing/memory-terminal";
 import { CELL_U32, type Color, decodeCell, KittyTerminal, loadModuleSync } from "kitty-vt-wasm";
 import { APP_HOME, APP_PROJECT, APP_ROOT, resetAppRoot } from "./support/env";
 import { ScriptedModel, type Turn } from "./support/model";
@@ -249,12 +249,12 @@ export class App {
 		const settings = await Settings.init({
 			inMemory: true,
 			cwd: APP_PROJECT,
-			agentDir: path.join(APP_HOME, ".zeta", "agent"),
+			agentDir: path.join(APP_HOME, ".omp", "agent"),
 			overrides: { ...BASE_SETTINGS, ...options.settings },
 		});
 		const authStorage = await AuthStorage.create(path.join(APP_ROOT, "auth.db"));
 		authStorage.keys.setRuntime("anthropic", "corpus-key");
-		const modelRegistry = new ModelRegistry(authStorage, path.join(APP_HOME, ".zeta", "agent", "models.yml"));
+		const modelRegistry = new ModelRegistry(authStorage, path.join(APP_HOME, ".omp", "agent", "models.yml"));
 		const model = modelRegistry.find("anthropic", "claude-sonnet-4-5");
 		if (!model) throw new Error("claude-sonnet-4-5 missing from the registry");
 
@@ -281,7 +281,7 @@ export class App {
 		});
 		const session = new AgentSession({
 			agent,
-			sessionManager: SessionManager.create(APP_PROJECT, path.join(APP_HOME, ".zeta", "agent", "sessions")),
+			sessionManager: SessionManager.create(APP_PROJECT, path.join(APP_HOME, ".omp", "agent", "sessions")),
 			settings,
 			modelRegistry,
 			toolRegistry: toolSession.toolRegistry,

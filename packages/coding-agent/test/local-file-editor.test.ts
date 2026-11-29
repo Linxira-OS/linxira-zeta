@@ -1,15 +1,15 @@
 import { afterEach, beforeEach, describe, expect, it } from "bun:test";
 import * as fs from "node:fs/promises";
 import * as path from "node:path";
-import { InternalUrlRouter, type LocalFileEntry, LocalProtocolHandler } from "@linxiraos/zeta/internal-urls";
-import { buildLocalFileArgumentCompletions } from "@linxiraos/zeta/slash-commands/builtin-completions";
+import { InternalUrlRouter, type LocalFileEntry, LocalProtocolHandler } from "@oh-my-pi/pi-coding-agent/internal-urls";
+import { buildLocalFileArgumentCompletions } from "@oh-my-pi/pi-coding-agent/slash-commands/builtin-completions";
 import {
 	openLocalFileInEditor,
 	resolveLocalEditorTarget,
 	revalidateLocalEditorEntry,
-} from "@linxiraos/zeta/modes/local-file-editor";
-import type { InteractiveModeContext } from "@linxiraos/zeta/modes/types";
-import { TempDir } from "@linxiraos/pi-utils";
+} from "@oh-my-pi/pi-coding-agent/modes/local-file-editor";
+import type { InteractiveModeContext } from "@oh-my-pi/pi-coding-agent/modes/types";
+import { TempDir } from "@oh-my-pi/pi-utils";
 import { vi } from "bun:test";
 
 describe("resolveLocalEditorTarget", () => {
@@ -155,6 +155,17 @@ describe("resolveLocalEditorTarget", () => {
 		await fs.symlink(outside, path.join(tmp.path(), "local", "normal.md"));
 
 		await expect(revalidateLocalEditorEntry(entry, options)).rejects.toThrow(/escapes/);
+	});
+
+	it("rejects openLocalFileInEditor when collabGuest is active", async () => {
+		const showStatus = vi.fn();
+		const ctx = {
+			collabGuest: {} as unknown as InteractiveModeContext["collabGuest"],
+			showStatus,
+		} as unknown as InteractiveModeContext;
+
+		await openLocalFileInEditor(ctx);
+		expect(showStatus).toHaveBeenCalledWith("/local is host-only during a collab session");
 	});
 });
 

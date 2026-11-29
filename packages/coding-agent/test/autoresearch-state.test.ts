@@ -1,22 +1,22 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "bun:test";
-import { createAutoresearchExtension } from "@linxiraos/zeta/autoresearch";
+import { createAutoresearchExtension } from "@oh-my-pi/pi-coding-agent/autoresearch";
 import {
 	buildExperimentState,
 	computeConfidence,
 	findBestKeptMetric,
 	reconstructControlState,
-} from "@linxiraos/zeta/autoresearch/state";
-import { AutoresearchStorage, closeAllAutoresearchStorages } from "@linxiraos/zeta/autoresearch/storage";
-import type { ExperimentResult } from "@linxiraos/zeta/autoresearch/tool-details";
-import { findBaselineMetric, findBaselineRunNumber } from "@linxiraos/zeta/autoresearch/results-data";
+} from "@oh-my-pi/pi-coding-agent/autoresearch/state";
+import { AutoresearchStorage, closeAllAutoresearchStorages } from "@oh-my-pi/pi-coding-agent/autoresearch/storage";
+import type { ExperimentResult } from "@oh-my-pi/pi-coding-agent/autoresearch/tool-details";
+import { findBaselineMetric, findBaselineRunNumber } from "@oh-my-pi/pi-coding-agent/autoresearch/results-data";
 import type {
 	ExtensionAPI,
 	ExtensionCommandContext,
 	RegisteredCommand,
-} from "@linxiraos/zeta/extensibility/extensions";
-import type { VcsGitRepo, VcsGitRepoInfo } from "@linxiraos/pi-natives";
-import * as vcs from "@linxiraos/pi-natives/vcs";
-import { TempDir } from "@linxiraos/pi-utils";
+} from "@oh-my-pi/pi-coding-agent/extensibility/extensions";
+import type { VcsGitRepo, VcsGitRepoInfo } from "@oh-my-pi/pi-natives";
+import * as vcs from "@oh-my-pi/pi-natives/vcs";
+import { TempDir } from "@oh-my-pi/pi-utils";
 
 afterEach(() => {
 	vi.restoreAllMocks();
@@ -444,8 +444,8 @@ function createCommandHarness(
 	const api = {
 		appendEntry(): void {},
 		on(): void {},
-		registerCommand(name: string, options: Omit<RegisteredCommand, "name">): void {
-			command = { name, ...options };
+		registerCommand(name: string, options: Omit<RegisteredCommand, "name" | "extensionPath">): void {
+			command = { name, ...options, extensionPath: "autoresearch" };
 		},
 		registerShortcut(shortcut: string, options: ShortcutRegistration): void {
 			shortcuts.set(shortcut, options);

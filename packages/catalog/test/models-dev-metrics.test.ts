@@ -1,8 +1,8 @@
 import { expect, test } from "bun:test";
 import {
-	MODELS_DEV_PROVIDER_DESCRIPTORS,
 	mapModelsDevToModels,
-} from "@linxiraos/pi-catalog/provider-models/openai-compat";
+	MODELS_DEV_PROVIDER_DESCRIPTORS,
+} from "@oh-my-pi/pi-catalog/provider-models/openai-compat";
 
 test("models.dev metrics survive catalog mapping", () => {
 	const models = mapModelsDevToModels(

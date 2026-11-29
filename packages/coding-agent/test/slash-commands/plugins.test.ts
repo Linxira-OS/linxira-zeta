@@ -2,14 +2,21 @@ import { afterEach, beforeEach, describe, expect, test, spyOn, vi } from "bun:te
 import * as fs from "node:fs/promises";
 import * as os from "node:os";
 import * as path from "node:path";
-import type { EffectiveExtensionRoots } from "@linxiraos/zeta/capability/types";
-import { Settings } from "@linxiraos/zeta/config/settings";
-import { loadSkills } from "@linxiraos/zeta/extensibility/skills";
-import { writeInstalledPluginsRegistry } from "@linxiraos/zeta/extensibility/plugins/marketplace";
-import type { InteractiveModeContext } from "@linxiraos/zeta/modes/types";
-import { executeBuiltinSlashCommand } from "@linxiraos/zeta/slash-commands/builtin-registry";
-import * as piUtils from "@linxiraos/pi-utils";
-import { removeWithRetries } from "@linxiraos/pi-utils";
+import { stripVTControlCharacters } from "node:util";
+import type { EffectiveExtensionRoots } from "@oh-my-pi/pi-coding-agent/capability/types";
+import { Settings } from "@oh-my-pi/pi-coding-agent/config/settings";
+import { PluginManager } from "@oh-my-pi/pi-coding-agent/extensibility/plugins";
+import {
+	MarketplaceManager,
+	writeInstalledPluginsRegistry,
+} from "@oh-my-pi/pi-coding-agent/extensibility/plugins/marketplace";
+import { loadSkills } from "@oh-my-pi/pi-coding-agent/extensibility/skills";
+import type { InteractiveModeContext } from "@oh-my-pi/pi-coding-agent/modes/types";
+import { executeBuiltinSlashCommand } from "@oh-my-pi/pi-coding-agent/slash-commands/builtin-registry";
+import * as piUtils from "@oh-my-pi/pi-utils";
+import { printRows } from "@oh-my-pi/pi-coding-agent/ui/print-rows";
+import type { JSXNode } from "@oh-my-pi/pi-tui";
+import { removeWithRetries } from "@oh-my-pi/pi-utils";
 
 // A session refreshes skills with its own effective roots, never the process-wide CLI injection
 // (`--no-extensions` in an earlier in-process `runRootCommand` leaves it at explicit-only).
@@ -35,10 +42,10 @@ describe("/plugins live enable and disable", () => {
 	let lockPath: string;
 
 	beforeEach(async () => {
-		root = await fs.mkdtemp(path.join(os.tmpdir(), "zeta-plugins-slash-"));
+		root = await fs.mkdtemp(path.join(os.tmpdir(), "omp-plugins-slash-"));
 		pluginsDir = path.join(root, "plugins");
 		registryPath = path.join(pluginsDir, "installed_plugins.json");
-		lockPath = path.join(pluginsDir, "zeta-plugins.lock.json");
+		lockPath = path.join(pluginsDir, "omp-plugins.lock.json");
 		spyOn(piUtils, "getPluginsDir").mockReturnValue(pluginsDir);
 		spyOn(piUtils, "getPluginsLockfile").mockReturnValue(lockPath);
 		spyOn(piUtils, "getMarketplacesRegistryPath").mockReturnValue(path.join(root, "marketplaces.json"));
@@ -103,7 +110,7 @@ describe("/plugins live enable and disable", () => {
 		);
 		await Bun.write(
 			path.join(pluginsDir, "node_modules", name, "package.json"),
-			JSON.stringify({ name, version: "1.0.0", zeta: {} }),
+			JSON.stringify({ name, version: "1.0.0", omp: {} }),
 		);
 		await Bun.write(
 			path.join(pluginsDir, "node_modules", name, "skills", "npm-skill", "SKILL.md"),
@@ -119,5 +126,49 @@ describe("/plugins live enable and disable", () => {
 
 		await executeBuiltinSlashCommand(`/plugins disable ${name}`, { ctx });
 		expect(visibleSkills).toBe(0);
+	});
+});
+
+describe("/plugins list in the TUI", () => {
+	afterEach(() => {
+		vi.restoreAllMocks();
+	});
+
+	// #20653: the listing went to a status toast, which natively is one row, so its lines ran together.
+	test("shows the installed plugins as a report, one plugin per line", async () => {
+		spyOn(PluginManager.prototype, "list").mockResolvedValue([
+			{ name: "plugin-a", version: "0.1.1" },
+			{ name: "plugin-c", version: "0.8.2", enabled: false },
+		] as never);
+		spyOn(MarketplaceManager.prototype, "listInstalledPlugins").mockResolvedValue([
+			{ id: "foo@some-marketplace", scope: "user", entries: [{ version: "1.3.0" }] },
+		] as never);
+		const showStatus = vi.fn((_message: string) => {});
+		const reports: { title: string; rows: string[] }[] = [];
+		const ctx = {
+			...makeContext(os.tmpdir(), async () => {}),
+			showStatus,
+			showCommandReport: (options: { title: string; body: () => JSXNode }) => {
+				const rows = printRows(options.body, 100).map(row => stripVTControlCharacters(row).trimEnd());
+				reports.push({ title: options.title, rows });
+			},
+		} as never as InteractiveModeContext;
+
+		await executeBuiltinSlashCommand("/plugins", { ctx });
+
+		expect(showStatus).not.toHaveBeenCalled();
+		expect(reports).toEqual([
+			{
+				title: "Installed Plugins",
+				rows: [
+					"npm plugins:",
+					"  plugin-a@0.1.1",
+					"  plugin-c@0.8.2 (disabled)",
+					"",
+					"marketplace plugins:",
+					"  foo@some-marketplace v1.3.0 [user]",
+				],
+			},
+		]);
 	});
 });

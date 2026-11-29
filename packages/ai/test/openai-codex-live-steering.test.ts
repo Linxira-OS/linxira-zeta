@@ -1,10 +1,10 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "bun:test";
-import * as AIError from "@linxiraos/pi-ai/error";
-import { planSteeredRequest } from "@linxiraos/pi-ai/providers/openai-codex/live-steering";
+import * as AIError from "@oh-my-pi/pi-ai/error";
+import { planSteeredRequest } from "@oh-my-pi/pi-ai/providers/openai-codex/live-steering";
 import {
 	type OpenAICodexResponsesOptions,
 	streamOpenAICodexResponses,
-} from "@linxiraos/pi-ai/providers/openai-codex-responses";
+} from "@oh-my-pi/pi-ai/providers/openai-codex-responses";
 import type {
 	AssistantMessage,
 	Context,
@@ -16,9 +16,9 @@ import type {
 	ProviderSessionState,
 	ToolResultMessage,
 	UserMessage,
-} from "@linxiraos/pi-ai/types";
-import { buildModel } from "@linxiraos/pi-catalog/build";
-import * as piUtils from "@linxiraos/pi-utils";
+} from "@oh-my-pi/pi-ai/types";
+import { buildModel } from "@oh-my-pi/pi-catalog/build";
+import * as piUtils from "@oh-my-pi/pi-utils";
 
 const { getAgentDir, setAgentDir, TempDir } = piUtils;
 const originalAgentDir = getAgentDir();

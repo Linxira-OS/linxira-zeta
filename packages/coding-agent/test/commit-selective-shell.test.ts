@@ -2,18 +2,22 @@ import { afterEach, beforeEach, describe, expect, it } from "bun:test";
 import * as fs from "node:fs/promises";
 import * as os from "node:os";
 import * as path from "node:path";
-import { createDraft } from "@linxiraos/zeta/commit/selective/draft";
-import { ChangeJournal, type ChangeRecord, shellChangeSnapshots } from "@linxiraos/zeta/commit/selective/journal";
-import { resetSettingsForTest, Settings } from "@linxiraos/zeta/config/settings";
-import { executeBash } from "@linxiraos/zeta/exec/bash-executor";
-import { InternalUrlFilesystem } from "@linxiraos/zeta/internal-urls/url-filesystem";
-import { removeWithRetries } from "@linxiraos/pi-utils";
+import { createDraft } from "@oh-my-pi/pi-coding-agent/commit/selective/draft";
+import {
+	ChangeJournal,
+	type ChangeRecord,
+	shellChangeSnapshots,
+} from "@oh-my-pi/pi-coding-agent/commit/selective/journal";
+import { resetSettingsForTest, Settings } from "@oh-my-pi/pi-coding-agent/config/settings";
+import { executeBash } from "@oh-my-pi/pi-coding-agent/exec/bash-executor";
+import { InternalUrlFilesystem } from "@oh-my-pi/pi-coding-agent/internal-urls/url-filesystem";
+import { removeWithRetries } from "@oh-my-pi/pi-utils";
 
 const tempDirs: string[] = [];
 
 async function tempDir(tag: string): Promise<string> {
 	// Real path: the shell reports paths as the kernel resolves the working directory.
-	const dir = await fs.realpath(await fs.mkdtemp(path.join(os.tmpdir(), `zetacode-shell-journal-${tag}-`)));
+	const dir = await fs.realpath(await fs.mkdtemp(path.join(os.tmpdir(), `omp-shell-journal-${tag}-`)));
 	tempDirs.push(dir);
 	return dir;
 }

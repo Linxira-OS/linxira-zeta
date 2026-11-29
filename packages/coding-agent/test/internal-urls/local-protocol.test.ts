@@ -2,15 +2,14 @@ import { afterEach, beforeEach, describe, expect, it } from "bun:test";
 import * as fs from "node:fs/promises";
 import * as os from "node:os";
 import * as path from "node:path";
-import { removeWithRetries } from "@linxiraos/pi-utils";
 import {
 	InternalUrlRouter,
 	LocalProtocolHandler,
 	resolveLocalRoot,
 	listLocalFiles,
 	resolveLocalUrlToPath,
-	removeLocalAgentScratch,
-} from "@linxiraos/zeta/internal-urls";
+} from "@oh-my-pi/pi-coding-agent/internal-urls";
+import { removeWithRetries } from "@oh-my-pi/pi-utils";
 
 async function withTempDir<T>(fn: (dir: string) => Promise<T>): Promise<T> {
 	const dir = await fs.mkdtemp(path.join(os.tmpdir(), "local-protocol-"));
@@ -69,74 +68,6 @@ describe("LocalProtocolHandler", () => {
 		});
 	});
 
-	it("isolates worker scratch, exposes shared files read-only, and blocks sibling paths", async () => {
-		await withTempDir(async artifactsDir => {
-			const sessionRoot = path.join(artifactsDir, "local");
-			const options = {
-				getArtifactsDir: () => artifactsDir,
-				getSessionId: () => "session-team",
-				agentId: "Main",
-				callerAgentId: "worker-1",
-			};
-			const ownFile = resolveLocalUrlToPath("local://notes.md", options);
-			const sharedFile = resolveLocalUrlToPath("local://shared/architecture.md", {
-				...options,
-				canWriteShared: true,
-			});
-			await fs.mkdir(path.dirname(ownFile), { recursive: true });
-			await fs.mkdir(path.dirname(sharedFile), { recursive: true });
-			await Bun.write(ownFile, "private scratch");
-			await Bun.write(sharedFile, "canonical summary");
-			expect(ownFile).toBe(path.join(sessionRoot, "agents", "worker-1", "notes.md"));
-			expect(
-				await InternalUrlRouter.instance().resolve("local://shared/architecture.md", {
-					localProtocolOptions: options,
-				}),
-			).toMatchObject({
-				content: "canonical summary",
-			});
-			await expect(
-				InternalUrlRouter.instance().locate(
-					"local://shared/new.md",
-					{ localProtocolOptions: options },
-					{ create: true },
-				),
-			).rejects.toThrow("Only the Team owner may write local://shared/ files");
-			expect(() => resolveLocalUrlToPath("local://agents/worker-2/notes.md", options)).toThrow(
-				"cannot cross agent namespaces",
-			);
-			expect(
-				await resolveLocalUrlToPath("local://notes.md", {
-					getArtifactsDir: () => artifactsDir,
-					getSessionId: () => "session-team",
-				}),
-			).toBe(path.join(sessionRoot, "notes.md"));
-		});
-	});
-
-	it("removes only the selected worker scratch directory and preserves other session artifacts", async () => {
-		await withTempDir(async artifactsDir => {
-			const root = path.join(artifactsDir, "local");
-			const first = path.join(root, "agents", "worker-1", "notes.md");
-			const other = path.join(root, "agents", "worker-2", "notes.md");
-			const shared = path.join(root, "shared", "architecture.md");
-			await Promise.all(
-				[first, other, shared].map(async file => {
-					await fs.mkdir(path.dirname(file), { recursive: true });
-					await Bun.write(file, file);
-				}),
-			);
-			await removeLocalAgentScratch({
-				getArtifactsDir: () => artifactsDir,
-				getSessionId: () => "session-cleanup",
-				agentId: "Main",
-				callerAgentId: "worker-1",
-			});
-			expect(await Bun.file(first).exists()).toBe(false);
-			expect(await Bun.file(other).exists()).toBe(true);
-			expect(await Bun.file(shared).exists()).toBe(true);
-		});
-	});
 	it("locates files and the root directory, and nothing for missing entries", async () => {
 		await withTempDir(async tempDir => {
 			const localFile = path.join(tempDir, "local", "report.json");
@@ -167,24 +98,24 @@ describe("LocalProtocolHandler", () => {
 
 	it("uses session id fallback root when artifacts dir is unavailable", async () => {
 		const root = resolveLocalRoot({ getSessionId: () => "session-fallback", getArtifactsDir: () => null });
-		expect(root).toContain(path.join("zeta-local", "session-fallback"));
+		expect(root).toContain(path.join("omp-local", "session-fallback"));
 		expect(resolveLocalUrlToPath("local://memo.txt", { getSessionId: () => "session-fallback" })).toBe(
 			path.join(root, "memo.txt"),
 		);
 	});
 
-	it("keeps the fallback root inside its own session dir under zeta-local", () => {
+	it("keeps the fallback root inside its own session dir under omp-local", () => {
 		for (const sessionId of ["..", "."]) {
 			const getSessionId = () => sessionId;
 			expect(resolveLocalRoot({ getSessionId, getArtifactsDir: () => null })).toBe(
-				path.join(os.tmpdir(), "zeta-local", "session"),
+				path.join(os.tmpdir(), "omp-local", "session"),
 			);
 		}
 	});
 
 	it("uses a stable short temp root for long Windows artifact paths", async () => {
 		const longArtifactsDir = path.join(os.tmpdir(), "a".repeat(220), "artifacts");
-		const expectedRoot = path.join(os.tmpdir(), "zeta-local", "session_long");
+		const expectedRoot = path.join(os.tmpdir(), "omp-local", "session_long");
 		const options = {
 			getArtifactsDir: () => longArtifactsDir,
 			getSessionId: () => "session:long",

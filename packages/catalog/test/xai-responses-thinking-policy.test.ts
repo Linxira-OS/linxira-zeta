@@ -1,9 +1,9 @@
 import { describe, expect, it } from "bun:test";
-import { Effort } from "@linxiraos/pi-catalog/effort";
+import { Effort } from "@oh-my-pi/pi-catalog/effort";
 import {
 	MODELS_DEV_PROVIDER_DESCRIPTORS,
 	mapModelsDevToModels,
-} from "@linxiraos/pi-catalog/provider-models/openai-compat";
+} from "@oh-my-pi/pi-catalog/provider-models/openai-compat";
 import { applyGeneratedModelPolicies } from "../scripts/generated-policies";
 
 const XAI_MODELS_DEV_FIXTURE = {

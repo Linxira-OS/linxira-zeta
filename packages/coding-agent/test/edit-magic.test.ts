@@ -1,16 +1,17 @@
 import { afterEach, describe, expect, it, vi } from "bun:test";
 import * as fs from "node:fs";
 import * as path from "node:path";
-import type { Api, AssistantMessage, Message, Model, Tool, ToolCall } from "@linxiraos/pi-ai";
-import * as ai from "@linxiraos/pi-ai";
-import type { ModelRegistry } from "@linxiraos/zeta/config/model-registry";
-import { Settings } from "@linxiraos/zeta/config/settings";
-import { EditTool, magicEditSchema } from "@linxiraos/zeta/edit";
-import { applyDescribedChange, parseMagicInput } from "@linxiraos/zeta/edit/magic";
-import { applyReplace, readBufferLines } from "@linxiraos/zeta/edit/magic-tools";
-import { fileViews } from "@linxiraos/zeta/edit/magic-view";
-import type { ToolSession } from "@linxiraos/zeta/tools";
-import { TempDir } from "@linxiraos/pi-utils";
+import type { Api, AssistantMessage, Message, Model, Tool, ToolCall } from "@oh-my-pi/pi-ai";
+import * as ai from "@oh-my-pi/pi-ai";
+import type { ModelRegistry } from "@oh-my-pi/pi-coding-agent/config/model-registry";
+import { Settings } from "@oh-my-pi/pi-coding-agent/config/settings";
+import { EditTool, magicEditSchema } from "@oh-my-pi/pi-coding-agent/edit";
+import { applyDescribedChange, parseMagicInput } from "@oh-my-pi/pi-coding-agent/edit/magic";
+import { applyReplace, readBufferLines } from "@oh-my-pi/pi-coding-agent/edit/magic-tools";
+import { fileViews } from "@oh-my-pi/pi-coding-agent/edit/magic-view";
+import type { ToolSession } from "@oh-my-pi/pi-coding-agent/tools";
+import { initWorktreeFixture } from "./helpers/git-worktree";
+import { TempDir } from "@oh-my-pi/pi-utils";
 import { createAssistantMessage } from "./helpers/agent-session-setup";
 import { rejectionOf } from "./helpers/rejection";
 
@@ -614,6 +615,32 @@ describe("edit tool in magic mode", () => {
 			input: "# sample.ts\n- Make total return sum + 1.",
 		});
 		expect(used).toEqual(["role-model", "role-model"]);
+	});
+
+	it("preserves checkoutNotice on perFileResults when a multi-file magic edit touches a sibling worktree", async () => {
+		using tempDir = TempDir.createSync("@omp-magic-worktree-");
+		const { cwd, paths } = await initWorktreeFixture(tempDir, [{ name: "linked", branch: "preview" }], {
+			files: { "local.ts": "export const value = 1;\n" },
+		});
+
+		const siblingFile = path.join(paths.linked, "local.ts");
+		const { tool } = magicTool(cwd, messages =>
+			messages.length === 1
+				? toolMsg([
+						{
+							name: "replace",
+							arguments: { old_string: "export const value = 1;", new_string: "export const value = 2;" },
+						},
+					])
+				: textMsg("DONE"),
+		);
+		const result = await tool.execute("magic-multi-worktree", {
+			input: `# local.ts\n- Change value to 2.\n# ${siblingFile}\n- Change value to 2.\n`,
+		});
+		expect(result.isError).toBeUndefined();
+		expect(result.details?.perFileResults).toHaveLength(2);
+		expect(result.details?.perFileResults?.[0]?.checkoutNotice).toBeUndefined();
+		expect(result.details?.perFileResults?.[1]?.checkoutNotice).toBe("Edited worktree: preview (session: main)");
 	});
 
 	it("applies each file of a batch on its own and reports the one that was refused", async () => {

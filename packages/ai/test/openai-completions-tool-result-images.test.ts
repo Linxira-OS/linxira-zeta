@@ -1,10 +1,10 @@
 import { describe, expect, it } from "bun:test";
-import { convertMessages } from "@linxiraos/pi-ai/providers/openai-completions";
-import { NON_VISION_IMAGE_PLACEHOLDER } from "@linxiraos/pi-ai/providers/vision-guard";
-import type { AssistantMessage, Context, Model, ToolResultMessage, Usage } from "@linxiraos/pi-ai/types";
-import { buildModel } from "@linxiraos/pi-catalog/build";
-import { getBundledModel } from "@linxiraos/pi-catalog/models";
-import type { ResolvedOpenAICompat } from "@linxiraos/pi-catalog/types";
+import { convertMessages } from "@oh-my-pi/pi-ai/providers/openai-completions";
+import { NON_VISION_IMAGE_PLACEHOLDER } from "@oh-my-pi/pi-ai/providers/vision-guard";
+import type { AssistantMessage, Context, Model, ToolResultMessage, Usage } from "@oh-my-pi/pi-ai/types";
+import { buildModel } from "@oh-my-pi/pi-catalog/build";
+import { getBundledModel } from "@oh-my-pi/pi-catalog/models";
+import type { ResolvedOpenAICompat } from "@oh-my-pi/pi-catalog/types";
 
 const emptyUsage: Usage = {
 	input: 0,
@@ -60,6 +60,7 @@ const compat: ResolvedOpenAICompat = {
 	isVercelGatewayHost: false,
 	wireModelIdMode: "raw",
 	stripDeepseekSpecialTokens: false,
+	neutralizeDeepseekSpecialTokens: false,
 	reasoningDeltasMayBeCumulative: false,
 	emptyLengthFinishIsContextError: false,
 	usesOpenAIToolCallIdLimit: false,
@@ -547,7 +548,18 @@ describe("openai-completions convertMessages", () => {
 		}
 	});
 	it("preserves image_url for the multimodal DeepSeek OCR model", () => {
-		const model = getBundledModel("novita", "deepseek/deepseek-ocr-2") as Model<"openai-completions">;
+		const model = buildModel({
+			id: "deepseek/deepseek-ocr-2",
+			name: "DeepSeek OCR 2",
+			api: "openai-completions",
+			provider: "novita",
+			baseUrl: "https://api.novita.ai/openai/v1",
+			reasoning: false,
+			input: ["text", "image"],
+			cost: { input: 0.03, output: 0.03, cacheRead: 0, cacheWrite: 0 },
+			contextWindow: 8_192,
+			maxTokens: 8_192,
+		});
 		const context: Context = {
 			messages: [
 				{

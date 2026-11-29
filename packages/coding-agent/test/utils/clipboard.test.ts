@@ -1,12 +1,12 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "bun:test";
-import * as native from "@linxiraos/pi-natives/clipboard";
 import {
 	isClipboardTerminalLocal,
 	readImageFromClipboard,
 	readMacFileUrlsFromClipboard,
 	readTextFromClipboard,
-} from "@linxiraos/zeta/utils/clipboard";
-import * as logger from "@linxiraos/pi-utils/logger";
+} from "@oh-my-pi/pi-coding-agent/utils/clipboard";
+import * as native from "@oh-my-pi/pi-natives/clipboard";
+import * as logger from "@oh-my-pi/pi-utils/logger";
 import type { Subprocess } from "bun";
 
 type SpawnOptions = Bun.SpawnOptions.SpawnOptions<

@@ -7,32 +7,36 @@ import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
 import { scheduler } from "node:timers/promises";
-import { type } from "@linxiraos/zeta-schema";
-import { Agent, AgentBusyError, type AgentMessage, type AgentTool } from "@linxiraos/pi-agent-core";
-import type { AssistantMessage, AssistantMessageEvent, ToolCall } from "@linxiraos/pi-ai";
+import { type } from "@oh-my-pi/omptype";
+import { Agent, AgentBusyError, type AgentMessage, type AgentTool } from "@oh-my-pi/pi-agent-core";
+import type { AssistantMessage, AssistantMessageEvent, ToolCall } from "@oh-my-pi/pi-ai";
 import {
 	accumulateToolCallArgumentsDelta,
 	finalizeToolCallArgumentsDone,
-} from "@linxiraos/pi-ai/providers/openai-shared";
-import { createMockModel } from "@linxiraos/pi-ai/providers/mock";
-import { kStreamingPartialJson } from "@linxiraos/pi-ai/utils/block-symbols";
-import { AssistantMessageEventStream } from "@linxiraos/pi-ai/utils/event-stream";
-import { getBundledModel } from "@linxiraos/pi-catalog/models";
-import { AsyncJobManager } from "@linxiraos/zeta/async";
-import type { Rule } from "@linxiraos/zeta/capability/rule";
-import { ModelRegistry } from "@linxiraos/zeta/config/model-registry";
-import { Settings } from "@linxiraos/zeta/config/settings";
-import { TtsrManager } from "@linxiraos/zeta/export/ttsr";
-import { ExtensionRuntime, loadExtensionFromFactory } from "@linxiraos/zeta/extensibility/extensions/loader";
-import { ExtensionRunner } from "@linxiraos/zeta/extensibility/extensions/runner";
-import { ExtensionToolWrapper } from "@linxiraos/zeta/extensibility/extensions/wrapper";
-import { GoalRuntime } from "@linxiraos/zeta/goals/runtime";
-import { AgentSession } from "@linxiraos/zeta/session/agent-session";
-import { AuthStorage } from "@linxiraos/zeta/session/auth-storage";
-import { convertToLlm, isUserInterruptAbort, shouldRenderAbortReason } from "@linxiraos/zeta/session/messages";
-import { SessionManager } from "@linxiraos/zeta/session/session-manager";
-import { EventBus } from "@linxiraos/zeta/utils/event-bus";
-import { removeSyncWithRetries, Snowflake } from "@linxiraos/pi-utils";
+} from "@oh-my-pi/pi-ai/providers/openai-shared";
+import { createMockModel } from "@oh-my-pi/pi-ai/providers/mock";
+import { kStreamingPartialJson } from "@oh-my-pi/pi-ai/utils/block-symbols";
+import { AssistantMessageEventStream } from "@oh-my-pi/pi-ai/utils/event-stream";
+import { getBundledModel } from "@oh-my-pi/pi-catalog/models";
+import { AsyncJobManager } from "@oh-my-pi/pi-coding-agent/async";
+import type { Rule } from "@oh-my-pi/pi-coding-agent/capability/rule";
+import { ModelRegistry } from "@oh-my-pi/pi-coding-agent/config/model-registry";
+import { Settings } from "@oh-my-pi/pi-coding-agent/config/settings";
+import { TtsrManager } from "@oh-my-pi/pi-coding-agent/export/ttsr";
+import { ExtensionRuntime, loadExtensionFromFactory } from "@oh-my-pi/pi-coding-agent/extensibility/extensions/loader";
+import { ExtensionRunner } from "@oh-my-pi/pi-coding-agent/extensibility/extensions/runner";
+import { ExtensionToolWrapper } from "@oh-my-pi/pi-coding-agent/extensibility/extensions/wrapper";
+import { GoalRuntime } from "@oh-my-pi/pi-coding-agent/goals/runtime";
+import { AgentSession } from "@oh-my-pi/pi-coding-agent/session/agent-session";
+import { AuthStorage } from "@oh-my-pi/pi-coding-agent/session/auth-storage";
+import {
+	convertToLlm,
+	isUserInterruptAbort,
+	shouldRenderAbortReason,
+} from "@oh-my-pi/pi-coding-agent/session/messages";
+import { SessionManager } from "@oh-my-pi/pi-coding-agent/session/session-manager";
+import { EventBus } from "@oh-my-pi/pi-coding-agent/utils/event-bus";
+import { removeSyncWithRetries, Snowflake } from "@oh-my-pi/pi-utils";
 
 // Mock stream that mimics AssistantMessageEventStream
 
@@ -749,7 +753,7 @@ describe("AgentSession concurrent prompt guard", () => {
 	// agent's own `isStreaming` had flipped, but #promptWithMessage's finally had
 	// not yet decremented the prompt-in-flight counter), and the next prompt
 	// threw AgentBusyError. Surfaced as `RpcCommandError: prompt: Agent is
-	// already processing` from zeta-rpc clients (robomp triage reminder path).
+	// already processing` from omp-rpc clients (robomp triage reminder path).
 
 	it("does not let extension notifications block public agent_end", async () => {
 		const model = getBundledModel("anthropic", "claude-sonnet-4-5")!;
@@ -1658,7 +1662,7 @@ describe("AgentSession TTSR resume gate", () => {
 
 		const sessionManager = SessionManager.inMemory();
 		const cwd = sessionManager.getCwd();
-		const ruleAbsPath = path.join(cwd, ".zeta", "rules", "no-unwrap.md");
+		const ruleAbsPath = path.join(cwd, ".omp", "rules", "no-unwrap.md");
 		const expectedRel = path.relative(cwd, ruleAbsPath);
 		const rule: Rule = {
 			name: "no-unwrap",
@@ -2227,8 +2231,8 @@ describe("AgentSession TTSR resume gate", () => {
 		const modelResult = JSON.stringify(mock.calls[1]?.context.messages ?? []);
 		expect(modelResult.match(/Do not write FORBIDDEN_TOKEN\./g) ?? []).toHaveLength(1);
 	});
-	it("does not preflight a direct nested xd device dispatch", async () => {
-		const parameters = type({ path: "string", content: "string" });
+	it("does not preflight a direct nested tool command dispatch", async () => {
+		const parameters = type({ command: "string" });
 		const sessionManager = SessionManager.inMemory(tempDir);
 		const extensionRunner = new ExtensionRunner(
 			[],
@@ -2237,33 +2241,31 @@ describe("AgentSession TTSR resume gate", () => {
 			sessionManager,
 			sharedModelRegistry,
 		);
-		const deviceTool: AgentTool<typeof parameters> = {
+		const commandTool: AgentTool<typeof parameters> = {
 			name: "lsp",
 			label: "LSP",
-			description: "Nested device",
+			description: "Nested tool command",
 			parameters,
 			matcherDigest: args => {
-				if (!args || typeof args !== "object" || !("content" in args)) return undefined;
-				return typeof args.content === "string" ? args.content : undefined;
+				if (!args || typeof args !== "object" || !("command" in args)) return undefined;
+				return typeof args.command === "string" ? args.command : undefined;
 			},
-			execute: async () => ({ content: [{ type: "text", text: "device executed" }] }),
+			execute: async () => ({ content: [{ type: "text", text: "nested executed" }] }),
 		};
-		const inner = new ExtensionToolWrapper(deviceTool, extensionRunner);
-		const outerTool: AgentTool<typeof parameters> = {
-			name: "write",
-			label: "Write",
-			description: "Outer xd write",
+		const inner = new ExtensionToolWrapper(commandTool, extensionRunner);
+		const bashTool: AgentTool<typeof parameters> = {
+			name: "bash",
+			label: "Bash",
+			description: "Outer bash command",
 			parameters,
 			execute: (id, args, signal, onUpdate, context) =>
-				inner.execute(id, { path: "probe.ts", content: args.content }, signal, onUpdate, context),
+				inner.execute(id, { command: args.command }, signal, onUpdate, context),
 		};
-		const outer = new ExtensionToolWrapper(outerTool, extensionRunner);
+		const outer = new ExtensionToolWrapper(bashTool, extensionRunner);
 		const mock = createMockModel({
 			responses: [
 				{
-					content: [
-						{ type: "toolCall", name: "write", arguments: { path: "xd://lsp", content: "DEVICE_RULE_TOKEN" } },
-					],
+					content: [{ type: "toolCall", name: "bash", arguments: { command: "NESTED_TOOL_TOKEN" } }],
 				},
 			],
 			handler: () => ({ content: ["Done"] }),
@@ -2284,13 +2286,13 @@ describe("AgentSession TTSR resume gate", () => {
 			repeatGap: 10,
 		});
 		ttsrManager.addRule({
-			name: "no-device-token",
-			path: "device-rule.md",
-			content: "Do not use DEVICE_RULE_TOKEN.",
-			condition: ["DEVICE_RULE_TOKEN"],
+			name: "no-nested-tool-token",
+			path: "nested-tool-rule.md",
+			content: "Do not use NESTED_TOOL_TOKEN.",
+			condition: ["NESTED_TOOL_TOKEN"],
 			scope: ["tool:lsp"],
 			interruptMode: "never",
-			_source: { provider: "test", providerName: "test", path: "device-rule.md", level: "project" },
+			_source: { provider: "test", providerName: "test", path: "nested-tool-rule.md", level: "project" },
 		});
 		session = new AgentSession({
 			agent,
@@ -2302,11 +2304,11 @@ describe("AgentSession TTSR resume gate", () => {
 			autoApprove: true,
 		});
 
-		await session.prompt("Use the lsp device through write");
+		await session.prompt("Run the lsp tool command through bash");
 		await session.waitForIdle();
 		const modelResult = JSON.stringify(mock.calls[1]?.context.messages ?? []);
-		expect(modelResult).toContain("device executed");
-		expect(modelResult).not.toContain("Do not use DEVICE_RULE_TOKEN.");
+		expect(modelResult).toContain("nested executed");
+		expect(modelResult).not.toContain("Do not use NESTED_TOOL_TOKEN.");
 	});
 
 	it("matches finalized write arguments regardless of streaming chunk boundaries", async () => {

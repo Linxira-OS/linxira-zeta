@@ -2,7 +2,7 @@ import { describe, expect, it, spyOn } from "bun:test";
 import * as fs from "node:fs/promises";
 import * as os from "node:os";
 import * as path from "node:path";
-import { Process, ProcessStatus } from "@linxiraos/pi-natives";
+import { Process, ProcessStatus } from "@oh-my-pi/pi-natives";
 import {
 	AbortError,
 	ChildProcess,
@@ -11,7 +11,7 @@ import {
 	NonZeroExitError,
 	spawn,
 	TimeoutError,
-} from "@linxiraos/pi-utils/ptree";
+} from "@oh-my-pi/pi-utils/ptree";
 
 async function supportsLinuxMountNamespaces(): Promise<boolean> {
 	if (process.platform !== "linux") return false;
@@ -170,7 +170,7 @@ sleep 30
 			env: {
 				...Bun.env,
 				BUN_BE_BUN: "1",
-				ZETA_PTREE_SUBREAPER_COMMAND: JSON.stringify([
+				OMP_PTREE_SUBREAPER_COMMAND: JSON.stringify([
 					process.execPath,
 					"-e",
 					'process.stdout.write("libc-fallback-ok")',
@@ -233,7 +233,7 @@ ${createLinuxSubreaperScript()}
 				env: {
 					...Bun.env,
 					BUN_BE_BUN: "1",
-					ZETA_PTREE_SUBREAPER_COMMAND: JSON.stringify(["/bin/sh", "-c", "printf procfs-free-ok"]),
+					OMP_PTREE_SUBREAPER_COMMAND: JSON.stringify(["/bin/sh", "-c", "printf procfs-free-ok"]),
 				},
 				stdin: "ignore",
 				stdout: "pipe",
@@ -263,10 +263,7 @@ ${createLinuxSubreaperScript()}
 		const elapsedMs = performance.now() - start;
 
 		expect(text).toContain("probe-done");
-		// A cold Bun child spawn on Windows can exceed 5 s (and 8 s under the
-		// local-ts gate's 8-way chunk load) while the timer fix is still correct;
-		// the tight Linux bound is the authoritative regression signal.
-		expect(elapsedMs).toBeLessThan(process.platform === "win32" ? 30_000 : 5_000);
+		expect(elapsedMs).toBeLessThan(5_000);
 	});
 
 	it.skipIf(process.platform === "win32")(
@@ -426,9 +423,7 @@ ${createLinuxSubreaperScript()}
 			orphanPid = match ? Number.parseInt(match[1], 10) : undefined;
 			expect(result.ok).toBe(true);
 			expect(match, `stdout was: ${result.stdout}`).not.toBeUndefined();
-			// A cold Bun child spawn on Windows can exceed 5 s while the timer fix is
-			// still correct; Linux keeps the tight 5 s bound.
-			expect(elapsedMs).toBeLessThan(process.platform === "win32" ? 8_000 : 5_000);
+			expect(elapsedMs).toBeLessThan(5_000);
 		} finally {
 			if (orphanPid) Process.fromPid(orphanPid)?.killTree(9);
 		}
@@ -476,9 +471,7 @@ ${createLinuxSubreaperScript()}
 			orphanPid = match ? Number.parseInt(match[1], 10) : undefined;
 			expect(result.ok).toBe(true);
 			expect(match, `stdout was: ${result.stdout}`).not.toBeUndefined();
-			// A cold Bun child spawn on Windows can exceed 5 s while the timer fix is
-			// still correct; Linux keeps the tight 5 s bound.
-			expect(elapsedMs).toBeLessThan(process.platform === "win32" ? 8_000 : 5_000);
+			expect(elapsedMs).toBeLessThan(5_000);
 		} finally {
 			if (orphanPid) Process.fromPid(orphanPid)?.killTree(9);
 		}
@@ -501,9 +494,7 @@ ${createLinuxSubreaperScript()}
 			const match = /(\d+)\s*$/.exec(result.stderr.trim());
 			orphanPid = match ? Number.parseInt(match[1], 10) : undefined;
 			expect(result.exitCode).toBe(1);
-			// A cold Bun child spawn on Windows can exceed 5 s while the timer fix is
-			// still correct; Linux keeps the tight 5 s bound.
-			expect(elapsedMs).toBeLessThan(process.platform === "win32" ? 8_000 : 5_000);
+			expect(elapsedMs).toBeLessThan(5_000);
 		} finally {
 			if (orphanPid) Process.fromPid(orphanPid)?.killTree(9);
 		}

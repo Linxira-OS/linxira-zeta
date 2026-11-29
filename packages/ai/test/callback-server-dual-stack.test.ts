@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it, vi } from "bun:test";
 import * as os from "node:os";
-import { OAuthCallbackFlow } from "@linxiraos/pi-ai/registry/oauth/callback-server";
-import type { OAuthCredentials } from "@linxiraos/pi-ai/registry/oauth/types";
+import { OAuthCallbackFlow } from "@oh-my-pi/pi-ai/registry/oauth/callback-server";
+import type { OAuthCredentials } from "@oh-my-pi/pi-ai/registry/oauth/types";
 
 /**
  * Callback flow that records what `login()` advertised, so a test can assert on
@@ -167,5 +167,24 @@ describe("OAuthCallbackFlow loopback address families", () => {
 		// failure as a collision and throw a ConfigurationError before onAuth.
 		expect(flow.lastRedirectUri).toBe(`http://localhost:${port}/callback`);
 		expect(progress.some(msg => msg.includes("unavailable"))).toBe(false);
+	});
+
+	it("serves IPv4 loopback when interface enumeration is denied", async () => {
+		// Android blocks getifaddrs for apps, so networkInterfaces() throws (issue #16127).
+		vi.spyOn(os, "networkInterfaces").mockImplementation(() => {
+			throw Object.assign(new Error("A system error occurred: getifaddrs returned an error"), {
+				code: "ERR_SYSTEM_ERROR",
+			});
+		});
+
+		const port = freeLoopbackPort();
+		const cancel = new AbortController();
+		const flow = new TestCallbackFlow(
+			{ onAuth: () => cancel.abort("advertised"), signal: cancel.signal },
+			{ preferredPort: port },
+		);
+
+		await expect(flow.login()).rejects.toThrow();
+		expect(flow.lastRedirectUri).toBe(`http://localhost:${port}/callback`);
 	});
 });

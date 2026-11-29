@@ -1,11 +1,11 @@
 import { describe, expect, it } from "bun:test";
-import { parseArgs } from "@linxiraos/zeta/cli/args";
-import { applyExtensionFlags, type ExtensionFlagSink } from "@linxiraos/zeta/cli/extension-flags";
-import { buildInitialMessage } from "@linxiraos/zeta/cli/initial-message";
-import { ExtensionRuntime, loadExtensionFromFactory } from "@linxiraos/zeta/extensibility/extensions/loader";
-import { ExtensionRunner } from "@linxiraos/zeta/extensibility/extensions/runner";
-import { normalizeContinueSessionArgs } from "@linxiraos/zeta/main";
-import { EventBus } from "@linxiraos/zeta/utils/event-bus";
+import { parseArgs } from "@oh-my-pi/pi-coding-agent/cli/args";
+import { applyExtensionFlags, type ExtensionFlagSink } from "@oh-my-pi/pi-coding-agent/cli/extension-flags";
+import { buildInitialMessage } from "@oh-my-pi/pi-coding-agent/cli/initial-message";
+import { aggregateExtensionFlags } from "@oh-my-pi/pi-coding-agent/extensibility/extensions/flags";
+import { ExtensionRuntime, loadExtensionFromFactory } from "@oh-my-pi/pi-coding-agent/extensibility/extensions/loader";
+import { normalizeContinueSessionArgs } from "@oh-my-pi/pi-coding-agent/main";
+import { EventBus } from "@oh-my-pi/pi-coding-agent/utils/event-bus";
 
 // Regression coverage for extension-registered flags leaking into the initial
 // prompt. The CLI parses argv twice: once at startup (before extensions load,
@@ -274,7 +274,7 @@ describe("registerFlag with built-in-named flags (r3323473227)", () => {
 			runtime,
 		);
 		const sink: ExtensionFlagSink = {
-			getFlags: () => ExtensionRunner.aggregateFlags([ext]),
+			getFlags: () => aggregateExtensionFlags([ext]),
 			setFlagValue: (name, value) => {
 				runtime.flagValues.set(name, value);
 			},

@@ -1,9 +1,9 @@
 import { afterAll, afterEach, describe, expect, it, vi } from "bun:test";
-import { Settings } from "@linxiraos/zeta/config/settings";
-import { disposeAllVmContexts } from "@linxiraos/zeta/eval/js/context-manager";
-import type { ToolSession } from "@linxiraos/zeta/tools";
-import { EvalTool } from "@linxiraos/zeta/tools/eval";
-import * as toolTimeouts from "@linxiraos/zeta/tools/tool-timeouts";
+import { Settings } from "@oh-my-pi/pi-coding-agent/config/settings";
+import { disposeAllVmContexts } from "@oh-my-pi/pi-coding-agent/eval/js/context-manager";
+import type { ToolSession } from "@oh-my-pi/pi-coding-agent/tools";
+import { EvalTool } from "@oh-my-pi/pi-coding-agent/tools/eval";
+import * as toolTimeouts from "@oh-my-pi/pi-coding-agent/tools/tool-timeouts";
 
 function makeSession(): ToolSession {
 	return {
@@ -61,7 +61,7 @@ describe("EvalTool timeout semantics", () => {
 			.filter((block): block is { type: "text"; text: string } => block.type === "text")
 			.map(block => block.text)
 			.join("\n");
-		expect(text).toContain("timed out after 1 seconds");
+		expect(text).toContain("timed out after 1s");
 		// The new wording is a plain wall-clock timeout, not an inactivity stall.
 		expect(text).not.toContain("inactivity");
 		expect(text).not.toContain("never");

@@ -1,22 +1,28 @@
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "bun:test";
 import * as fs from "node:fs";
 import * as path from "node:path";
-import { type ImageContent, type TextContent, validateToolArguments } from "@linxiraos/pi-ai";
-import { createSessionRuntime } from "@linxiraos/zeta/autoresearch/state";
+import { type ImageContent, type TextContent, validateToolArguments } from "@oh-my-pi/pi-ai";
+import { createSessionRuntime } from "@oh-my-pi/pi-coding-agent/autoresearch/state";
 import {
 	type AutoresearchStorage,
 	closeAllAutoresearchStorages,
 	openAutoresearchStorage,
 	type SessionRow,
-} from "@linxiraos/zeta/autoresearch/storage";
-import { createInitExperimentTool } from "@linxiraos/zeta/autoresearch/tools/init-experiment";
-import { createLogExperimentTool } from "@linxiraos/zeta/autoresearch/tools/log-experiment";
-import { createRunExperimentTool } from "@linxiraos/zeta/autoresearch/tools/run-experiment";
-import { createUpdateNotesTool } from "@linxiraos/zeta/autoresearch/tools/update-notes";
-import type { ASIData, LogDetails, NumericMetricMap, RunDetails } from "@linxiraos/zeta/autoresearch/tool-details";
-import type { ExtensionAPI, ExtensionContext } from "@linxiraos/zeta/extensibility/extensions";
-import * as vcs from "@linxiraos/pi-natives/vcs";
-import { TempDir } from "@linxiraos/pi-utils";
+} from "@oh-my-pi/pi-coding-agent/autoresearch/storage";
+import { createInitExperimentTool } from "@oh-my-pi/pi-coding-agent/autoresearch/tools/init-experiment";
+import { createLogExperimentTool } from "@oh-my-pi/pi-coding-agent/autoresearch/tools/log-experiment";
+import { createRunExperimentTool } from "@oh-my-pi/pi-coding-agent/autoresearch/tools/run-experiment";
+import { createUpdateNotesTool } from "@oh-my-pi/pi-coding-agent/autoresearch/tools/update-notes";
+import type {
+	ASIData,
+	LogDetails,
+	NumericMetricMap,
+	RunDetails,
+} from "@oh-my-pi/pi-coding-agent/autoresearch/tool-details";
+import type { ExtensionAPI, ExtensionContext } from "@oh-my-pi/pi-coding-agent/extensibility/extensions";
+import { type ReadonlySessionManager, SessionManager } from "@oh-my-pi/pi-coding-agent/session/session-manager";
+import * as vcs from "@oh-my-pi/pi-natives/vcs";
+import { TempDir } from "@oh-my-pi/pi-utils";
 import { $ } from "bun";
 
 afterEach(() => {
@@ -43,7 +49,8 @@ function dashboardStub() {
 }
 
 function createCtx(cwd: string): ExtensionContext {
-	return { cwd, hasUI: false } as ExtensionContext;
+	const sessionManager: ReadonlySessionManager = SessionManager.inMemory(cwd);
+	return { cwd, hasUI: false, sessionManager } as ExtensionContext;
 }
 
 interface PiHarness {
@@ -373,7 +380,11 @@ describe("run_experiment", () => {
 
 	it("accepts arbitrary commands, parses METRIC/ASI, and stores a run", async () => {
 		const dir = freshRepo().dir;
-		await writeHarnessStub(dir, "echo METRIC runtime_ms=42; echo METRIC memory_mb=12; echo ASI hypothesis=baseline");
+		const ctx = createCtx(dir);
+		await writeHarnessStub(
+			dir,
+			'echo METRIC runtime_ms=42; echo METRIC memory_mb=12; echo "ASI session=$PI_SESSION_ID"',
+		);
 		const runtime = createSessionRuntime();
 		const init = createInitExperimentTool({
 			dashboard: dashboardStub(),
@@ -385,18 +396,18 @@ describe("run_experiment", () => {
 			{ name: "speed", primary_metric: "runtime_ms", metric_unit: "ms" },
 			undefined,
 			undefined,
-			createCtx(dir),
+			ctx,
 		);
 		const run = createRunExperimentTool({
 			dashboard: dashboardStub(),
 			getRuntime: () => runtime,
 			pi: createPiHarness().api,
 		});
-		const result = await run.execute("r", { timeout_seconds: 5 }, undefined, undefined, createCtx(dir));
+		const result = await run.execute("r", { timeout_seconds: 5 }, undefined, undefined, ctx);
 		const details = result.details as RunDetails;
 		expect(details.parsedPrimary).toBe(42);
 		expect(details.parsedMetrics).toMatchObject({ runtime_ms: 42, memory_mb: 12 });
-		expect(details.parsedAsi).toMatchObject({ hypothesis: "baseline" });
+		expect(details.parsedAsi).toMatchObject({ session: ctx.sessionManager.getSessionId() });
 		expect(details.passed).toBe(true);
 		expect(details.command).toBe("bash autoresearch.sh");
 		expect(fs.existsSync(details.benchmarkLogPath)).toBe(true);

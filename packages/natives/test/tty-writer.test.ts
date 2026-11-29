@@ -1,7 +1,7 @@
 import { expect, it } from "bun:test";
 import * as path from "node:path";
-import { PtySession } from "@linxiraos/pi-natives";
-import { TempDir } from "@linxiraos/pi-utils";
+import { PtySession } from "@oh-my-pi/pi-natives";
+import { TempDir } from "@oh-my-pi/pi-utils";
 
 it.skipIf(process.platform === "win32")(
 	"delivers Unicode writes in order and wakes the renderer when a real PTY drains",
@@ -56,8 +56,7 @@ try {
 		// Each write is a separate JS string: lone surrogates cannot pair across writes.
 		const expected = fragments.map(fragment => Buffer.from(fragment).toString()).join("");
 		expect(output.slice(0, expected.length)).toBe(expected);
-		// PtySession's teardown sends "\n" + VEOF to the PTY (portable-pty's writer
-		// drop); Linux echoes it back as "\r\n" after the child's output.
+		// Nothing but line-discipline whitespace follows the child's output.
 		expect(output.slice(expected.length).trim()).toBe("");
 	},
 	15_000,

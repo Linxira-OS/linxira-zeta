@@ -1,9 +1,9 @@
 import { describe, expect, it } from "bun:test";
-import { ThinkingLevel } from "@linxiraos/pi-agent-core";
-import { buildModel } from "@linxiraos/pi-catalog/build";
-import { Effort } from "@linxiraos/pi-catalog/effort";
-import type { Model, ModelKind } from "@linxiraos/pi-catalog/types";
-import { getBundledModel } from "@linxiraos/pi-catalog/models";
+import { ThinkingLevel } from "@oh-my-pi/pi-agent-core";
+import { buildModel } from "@oh-my-pi/pi-catalog/build";
+import { Effort } from "@oh-my-pi/pi-catalog/effort";
+import type { Model, ModelKind } from "@oh-my-pi/pi-catalog/types";
+import { getBundledModel } from "@oh-my-pi/pi-catalog/models";
 import {
 	expandDefaultRetryFallbackChains,
 	findRetryFallbackCandidates,
@@ -11,9 +11,9 @@ import {
 	parseRetryFallbackSelector,
 	resolveRetryFallbackChainKey,
 	validateRetryFallbackChains,
-} from "@linxiraos/zeta/session/retry-fallback-chains";
-import { resolveProviderModelReference } from "@linxiraos/zeta/config/model-resolver";
-import { Settings } from "@linxiraos/zeta/config/settings";
+} from "@oh-my-pi/pi-coding-agent/session/retry-fallback-chains";
+import { resolveProviderModelReference } from "@oh-my-pi/pi-coding-agent/config/model-resolver";
+import { Settings } from "@oh-my-pi/pi-coding-agent/config/settings";
 
 function createContext(
 	chains: RetryFallbackResolutionContext["chains"],
@@ -252,7 +252,7 @@ describe("retry fallback selector resolution", () => {
 			{ default: defaultChain, slow: ["google/gemini-3.5-flash"], judge: [] },
 			["default", "task", "slow", "judge", "image", "web"],
 		);
-		expect(expanded.task).toEqual(defaultChain);
+		expect(expanded.task).toBe(defaultChain);
 		expect(expanded.slow).toEqual(["google/gemini-3.5-flash"]);
 		expect(expanded.judge).toEqual([]);
 		expect(expanded.image).toBeUndefined();
@@ -376,13 +376,13 @@ describe("retry fallback selector resolution", () => {
 	});
 
 	it("does not adopt a model-kind role's chain for a chat session on the same model", () => {
-		const model = getBundledModel("google-antigravity", "gemini-3.8-flash");
+		const model = getBundledModel("google", "gemini-3.8-flash");
 		const webModel = getBundledModel("web", "parallel");
 		if (!model || !webModel) throw new Error("Expected bundled Gemini and web-search test models");
-		const live = "google-antigravity/gemini-3.8-flash:medium";
+		const live = "google/gemini-3.8-flash:medium";
 		const models = [model, webModel];
 		const roleModels: Record<string, string> = {
-			web: "google-antigravity/gemini-3.8-flash:minimal",
+			web: "google/gemini-3.8-flash:minimal",
 			task: live,
 		};
 		const withWebChain = (chains: RetryFallbackResolutionContext["chains"]): RetryFallbackResolutionContext => ({
@@ -538,37 +538,5 @@ describe("retry fallback kind-role validation", () => {
 		});
 
 		expect(warnings).toEqual([]);
-	});
-});
-
-describe("three-level retry fallback", () => {
-	const primary = "google/gemini-3.5-flash";
-	const fallback1 = "openai/gpt-4o-mini";
-	const fallback2 = "xai-oauth/grok-4.7";
-
-	it("walks primary -> fallback 1 -> fallback 2 in configured order", () => {
-		const context = createContext({ default: [fallback1, fallback2] }, { default: primary });
-
-		expect(findRetryFallbackCandidates(context, "default", primary).map(candidate => candidate.raw)).toEqual([
-			fallback1,
-			fallback2,
-		]);
-
-		// After the first hop the runtime re-enters with the fallback as current;
-		// only the remaining entries are candidates, so the walk advances.
-		expect(findRetryFallbackCandidates(context, "default", fallback1).map(candidate => candidate.raw)).toEqual([
-			fallback2,
-		]);
-
-		expect(findRetryFallbackCandidates(context, "default", fallback2)).toEqual([]);
-	});
-
-	it("keeps a third level reachable through the default chain when a role has none", () => {
-		const context = createContext({ default: [fallback1, fallback2] }, { default: primary, slow: primary });
-		const expanded = expandDefaultRetryFallbackChains(context.chains, ["default", "slow"]);
-		expect(expanded.slow).toEqual([fallback1, fallback2]);
-		expect(
-			findRetryFallbackCandidates({ ...context, chains: expanded }, "slow", primary).map(candidate => candidate.raw),
-		).toEqual([fallback1, fallback2]);
 	});
 });

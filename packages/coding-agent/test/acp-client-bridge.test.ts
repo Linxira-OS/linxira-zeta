@@ -1,11 +1,11 @@
 import { describe, expect, it } from "bun:test";
+import { createAcpClientBridge } from "@oh-my-pi/pi-coding-agent/modes/acp/acp-client-bridge";
 import {
 	RequestError,
 	type AgentSideConnection,
 	type RequestPermissionRequest,
 	type RequestPermissionResponse,
-} from "@linxiraos/pi-utils/acp";
-import { createAcpClientBridge } from "@linxiraos/zeta/modes/acp/acp-client-bridge";
+} from "@oh-my-pi/pi-utils/acp";
 
 const ALLOW_SELECTED: RequestPermissionResponse = { outcome: { outcome: "selected", optionId: "allow_once" } };
 

@@ -1,20 +1,20 @@
 import { afterEach, beforeAll, describe, expect, it, vi } from "bun:test";
-import type { AssistantMessage, ImageContent, Usage } from "@linxiraos/pi-ai";
+import type { AssistantMessage, ImageContent, Usage } from "@oh-my-pi/pi-ai";
 import * as fs from "node:fs/promises";
 import * as os from "node:os";
 import * as path from "node:path";
-import { KeybindingsManager } from "@linxiraos/zeta/config/keybindings/keybindings";
-import { BtwHistoryStore } from "@linxiraos/zeta/session/btw-history";
-import { Settings } from "@linxiraos/zeta/config/settings";
-import { SessionManager } from "@linxiraos/zeta/session/session-manager";
-import { BTW_INJECT_LABEL, BTW_INJECTED_LABEL } from "@linxiraos/zeta/modes/view-model/overlays/btw-inject";
-import { BtwController } from "@linxiraos/zeta/modes/controllers/btw-controller";
-import { cfgBtwInject } from "@linxiraos/zeta/modes/settings";
-import type { InteractiveModeContext } from "@linxiraos/zeta/modes/types";
-import * as clipboard from "@linxiraos/zeta/utils/clipboard";
-import { replaceTabs } from "@linxiraos/zeta/utils/text-width";
-import { Shell, type TranscriptBlock } from "@linxiraos/zeta/ui/shell/index";
-import { jsx, type UiNode } from "@linxiraos/pi-tui";
+import { KeybindingsManager } from "@oh-my-pi/pi-coding-agent/config/keybindings/keybindings";
+import { BtwHistoryStore } from "@oh-my-pi/pi-coding-agent/session/btw-history";
+import { Settings } from "@oh-my-pi/pi-coding-agent/config/settings";
+import { SessionManager } from "@oh-my-pi/pi-coding-agent/session/session-manager";
+import { BTW_INJECT_LABEL, BTW_INJECTED_LABEL } from "@oh-my-pi/pi-coding-agent/modes/view-model/overlays/btw-inject";
+import { BtwController } from "@oh-my-pi/pi-coding-agent/modes/controllers/btw-controller";
+import { cfgBtwInject } from "@oh-my-pi/pi-coding-agent/modes/settings";
+import type { InteractiveModeContext } from "@oh-my-pi/pi-coding-agent/modes/types";
+import * as clipboard from "@oh-my-pi/pi-coding-agent/utils/clipboard";
+import { replaceTabs } from "@oh-my-pi/pi-coding-agent/utils/text-width";
+import { Shell, type TranscriptBlock } from "@oh-my-pi/pi-coding-agent/ui/shell/index";
+import { jsx, type UiNode } from "@oh-my-pi/pi-tui";
 import {
 	btwShellMembers,
 	historySheet,
@@ -135,7 +135,7 @@ describe("BtwController under Tern", () => {
 		expect(overlay.parent).toBe("layer");
 		// Nothing to list yet: the palette-sized sheet.
 		expect(overlay.p).toEqual({
-			role: "zeta.overlay.btwHistory",
+			role: "omp.overlay.btwHistory",
 			anchor: "center",
 			size: "md",
 			head: "BTW history",
@@ -156,7 +156,7 @@ describe("BtwController", () => {
 	it("returns input to the pending prompt after BTW history closes", async () => {
 		const ctx = makeCtx(makeFakeSession(vi.fn()));
 		const mountAsk = (): UiNode => {
-			ctx.shell.dock.slot("ask").set(() => jsx("col", { role: "zeta.overlay.approval" }));
+			ctx.shell.dock.slot("ask").set(() => jsx("col", { role: "omp.overlay.approval" }));
 			const node = ctx.shell.dock.slot("ask").view();
 			if (!node || typeof node !== "object" || !("kind" in node)) throw new Error("expected the ask node");
 			return node;
@@ -243,13 +243,16 @@ describe("BtwController", () => {
 		expect(note.text()).toContain("Because streaming.");
 
 		expect(controller.hasActiveRequest()).toBe(false);
+		// Only the head takes the click: one in the answer (reading, selecting) leaves the composer alone.
+		expect(note.clicks("btw-focus")).toEqual(["omp.btw.note.head"]);
 		note.press("btw-focus");
 		expect(controller.isFocused()).toBe(true);
-		expect(note.role).toBe("zeta.btw.note.active");
+		expect(note.role).toBe("omp.btw.note.active");
+		expect(note.clicks("btw-focus")).toEqual(["omp.btw.note.head"]);
 		expect(controller.hasActiveRequest()).toBe(true);
 		expect(controller.handleEscape()).toBe(true);
 		expect(controller.isFocused()).toBe(false);
-		expect(note.role).toBe("zeta.btw.note");
+		expect(note.role).toBe("omp.btw.note");
 		expect(runEphemeralTurn.mock.calls[0]?.[0].signal?.aborted).toBe(false);
 
 		// Folding the note it talks to points the composer back too; a click on the line reopens both.
@@ -263,6 +266,30 @@ describe("BtwController", () => {
 
 		pending.resolve({ replyText: "Because streaming.", assistantMessage: createAssistantMessage("x") });
 		await drainBtwRequest();
+		await controller.dispose();
+	});
+
+	it("in Tern lets go of the focused note on a press outside it, however many arrive", async () => {
+		const runEphemeralTurn = vi.fn(async () => ({
+			replyText: "Answer",
+			assistantMessage: createAssistantMessage("Answer"),
+		}));
+		const ctx = makeCtx(makeFakeSession(runEphemeralTurn));
+		setNative(ctx.shell, true);
+		const controller = new BtwController(ctx);
+
+		await controller.start("Why?");
+		await drainBtwRequest();
+		const note = noteIn(ctx.shell);
+		expect(note.outside).toBeUndefined();
+		note.press("btw-focus");
+		expect(note.outside).toBe("btw-blur");
+		note.press("btw-blur");
+		expect(controller.isFocused()).toBe(false);
+		expect(note.role).toBe("omp.btw.note");
+		// A second press before Tern drew the first one's answer leaves it alone, unlike a click.
+		note.press("btw-blur");
+		expect(controller.isFocused()).toBe(false);
 		await controller.dispose();
 	});
 

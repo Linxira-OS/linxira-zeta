@@ -3,12 +3,12 @@ import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
-import { writeModelCache } from "@linxiraos/pi-catalog/model-cache";
-import { getBundledModels } from "@linxiraos/pi-catalog/models";
-import { resolveModelCacheProviderId } from "@linxiraos/pi-catalog/provider-models";
-import { removeSyncWithRetries } from "@linxiraos/pi-utils";
-import { ModelRegistry } from "@linxiraos/zeta/config/model-registry";
-import { AuthStorage } from "@linxiraos/zeta/session/auth-storage";
+import { writeModelCache } from "@oh-my-pi/pi-catalog/model-cache";
+import { getBundledModels } from "@oh-my-pi/pi-catalog/models";
+import { resolveModelCacheProviderId } from "@oh-my-pi/pi-catalog/provider-models";
+import { ModelRegistry } from "@oh-my-pi/pi-coding-agent/config/model-registry";
+import { AuthStorage } from "@oh-my-pi/pi-coding-agent/session/auth-storage";
+import { removeSyncWithRetries } from "@oh-my-pi/pi-utils";
 
 describe("startup model cache header restoration (#5780)", () => {
 	let tempDir: string;

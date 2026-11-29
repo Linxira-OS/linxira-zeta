@@ -2,13 +2,13 @@ import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "bun:
 import * as fs from "node:fs/promises";
 import * as os from "node:os";
 import * as path from "node:path";
-import { classifyMultiplexer, type MultiplexerId } from "@linxiraos/pi-tui/driver/mux/detect";
-import type { ConfiguredThinkingLevel } from "@linxiraos/zeta/utils/render-utils";
+import { classifyMultiplexer, type MultiplexerId } from "@oh-my-pi/pi-tui/driver/mux/detect";
+import type { ConfiguredThinkingLevel } from "@oh-my-pi/pi-coding-agent/utils/render-utils";
 import { initTheme } from "../../../src/ui/theme/service";
-import { parseArgs } from "@linxiraos/zeta/cli/args";
-import { extractProfileFlags } from "@linxiraos/zeta/cli/profile-bootstrap";
-import { CommandController } from "@linxiraos/zeta/modes/controllers/command-controller";
-import type { InteractiveModeContext } from "@linxiraos/zeta/modes/types";
+import { parseArgs } from "@oh-my-pi/pi-coding-agent/cli/args";
+import { extractProfileFlags } from "@oh-my-pi/pi-coding-agent/cli/profile-bootstrap";
+import { CommandController } from "@oh-my-pi/pi-coding-agent/modes/controllers/command-controller";
+import type { InteractiveModeContext } from "@oh-my-pi/pi-coding-agent/modes/types";
 import { Settings } from "../../../src/config/settings";
 import {
 	createTerminalLauncher,
@@ -176,8 +176,9 @@ describe("/fork terminal placement", () => {
 		expect(request).toMatchObject({ multiplexer: "tmux", placement: "pane" });
 		const command = request?.command ?? [];
 		expect(command[0]).toBe("env");
-		expect(command).toContain("ZETA_CODING_AGENT_DIR=/user/agent");
-		expect(command).toContain("ZETA_PROFILE=active-profile");
+		expect(command).toContain("PI_CODING_AGENT_DIR=/user/agent");
+		expect(command).toContain("OMP_PROFILE=active-profile");
+		expect(command).toContain("PI_PROFILE=active-profile");
 		expect(command.slice(command.indexOf("omp-entry") + 1)).toEqual([
 			"--profile",
 			"active-profile",
@@ -226,7 +227,7 @@ describe("/fork terminal placement", () => {
 		await controller.handleForkCommand("pane");
 		const command = launchTerminal.mock.calls[0]?.[0].command ?? [];
 		const envArgs = command.slice(0, command.indexOf("omp-entry"));
-		for (const name of ["XDG_DATA_HOME", "XDG_STATE_HOME", "XDG_CACHE_HOME", "ZETA_PROFILE"]) {
+		for (const name of ["XDG_DATA_HOME", "XDG_STATE_HOME", "XDG_CACHE_HOME", "OMP_PROFILE", "PI_PROFILE"]) {
 			expect(envArgs[envArgs.indexOf(name) - 1]).toBe("-u");
 			expect(envArgs.some(arg => arg.startsWith(`${name}=`))).toBe(false);
 		}
@@ -272,9 +273,9 @@ describe("/fork terminal placement", () => {
 				({
 					TMUX: "server,1,0",
 					TMUX_PANE: "%1",
-					ZETA_PROFILE: "stale-server-profile",
+					OMP_PROFILE: "stale-server-profile",
 					PI_PROFILE: "stale-server-profile",
-					ZETA_CODING_AGENT_DIR: "/stale/server/agent",
+					PI_CODING_AGENT_DIR: "/stale/server/agent",
 					PI_CONFIG_FILES: configFiles,
 					XDG_DATA_HOME: dataDir,
 					XDG_STATE_HOME: stateDir,
@@ -296,7 +297,7 @@ describe("/fork terminal placement", () => {
 		await controller.handleForkCommand("pane");
 
 		const command = launchTerminal.mock.calls[0]?.[0].command ?? [];
-		expect(command).toContain(`ZETA_CODING_AGENT_DIR=${agentDir}`);
+		expect(command).toContain(`PI_CODING_AGENT_DIR=${agentDir}`);
 		expect(command).toContain(`PI_CONFIG_FILES=${configFiles}`);
 		expect(command).toContain(`XDG_DATA_HOME=${dataDir}`);
 		expect(command).toContain(`XDG_STATE_HOME=${stateDir}`);
@@ -462,7 +463,7 @@ describe("/fork inside Tern", () => {
 		fork: () => FakeAnswer,
 	): Promise<{ tern: FakeDaemon; environment: () => NodeJS.ProcessEnv }> {
 		daemon = await startFakeDaemon(() => ({ ok: {} }), { welcome: { ops: ["browser", "fork"] }, fork });
-		const environment = { ZETA_PANE_SOCKET: daemon.socketPath, ZETA_PANE: "5" };
+		const environment = { TERN_PANE_SOCKET: daemon.socketPath, TERN_PANE: "5" };
 		return { tern: daemon, environment: () => environment };
 	}
 

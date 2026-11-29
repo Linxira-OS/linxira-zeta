@@ -1,39 +1,53 @@
-// @ts-nocheck — merge checkpoint: test callsites lag the OMP 19.1 API migration
 import { afterEach, beforeEach, describe, expect, it } from "bun:test";
 import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
-import type { ArchiveCall, ArchiveGrepHit, ArchiveMessage, ArchiveStat } from "@linxiraos/zeta/archive/activity";
+import type {
+	ArchiveCall,
+	ArchiveGrepHit,
+	ArchiveMessage,
+	ArchiveStat,
+} from "@oh-my-pi/pi-coding-agent/archive/activity";
+import type { ArchiveTranscript } from "@oh-my-pi/pi-coding-agent/archive/transcript";
 import type {
 	ArchiveProject,
 	ArchivePrompt,
 	ArchiveRecap,
+	ArchiveSearchHit,
 	ArchiveSession,
 	ArchiveSessionDetail,
-} from "@linxiraos/zeta/archive/archive";
-import { createArchivePrelude } from "@linxiraos/zeta/archive/prelude-definition";
-import { Settings } from "@linxiraos/zeta/config/settings";
-import { syncTranscripts } from "@linxiraos/zeta/daemon/modules/transcripts";
-import { HistoryStorage } from "@linxiraos/zeta/session/history-storage";
-import { closeSessionIndex, recordSessionRecap } from "@linxiraos/zeta/session/session-index";
-import { sessionDirForCwd } from "@linxiraos/zeta/session/session-paths";
-import type { ToolSession } from "@linxiraos/zeta/tools";
-import { getConfigRootDir, removeSyncWithRetries, setAgentDir } from "@linxiraos/pi-utils";
+} from "@oh-my-pi/pi-coding-agent/archive/archive";
+import { createArchivePrelude } from "@oh-my-pi/pi-coding-agent/archive/prelude-definition";
+import { Settings } from "@oh-my-pi/pi-coding-agent/config/settings";
+import { HistoryStorage } from "@oh-my-pi/pi-coding-agent/session/history-storage";
+import {
+	closeSessionIndex,
+	recordSessionRecap,
+	recordSessionTitle,
+} from "@oh-my-pi/pi-coding-agent/session/session-index";
+import { sessionDirForCwd } from "@oh-my-pi/pi-coding-agent/session/session-paths";
+import { syncTranscripts } from "@oh-my-pi/pi-coding-agent/daemon/modules/transcripts";
+import type { ToolSession } from "@oh-my-pi/pi-coding-agent/tools";
+import { getConfigRootDir, removeSyncWithRetries, setAgentDir } from "@oh-my-pi/pi-utils";
 import { makeAssistantMessage } from "./session-manager/helpers";
 
-const originalAgentDir = process.env.ZETA_CODING_AGENT_DIR;
+const originalAgentDir = process.env.PI_CODING_AGENT_DIR;
 let root: string;
 let app: string;
 let lib: string;
 
-/** Writes a session file with mtime `at` and an id starting with `label`; returns the id. */
+/**
+ * Writes a session file with mtime `at` and an id starting with `label`; returns the id.
+ * `reply` answers the prompt with that text, `answered` with a stock reply.
+ */
 function writeSession(
 	cwd: string,
 	label: string,
 	at: string,
-	options: { prompt?: string; answered?: boolean } = {},
+	options: { prompt?: string; answered?: boolean; reply?: string; toolOutput?: string } = {},
 ): string {
 	const time = new Date(at);
+	const later = new Date(time.getTime() + 1000).toISOString();
 	const id = `${label}-${crypto.randomUUID()}`;
 	const dir = sessionDirForCwd(cwd);
 	fs.mkdirSync(dir, { recursive: true });
@@ -43,11 +57,30 @@ function writeSession(
 			type: "message",
 			id: "u1",
 			parentId: null,
+			timestamp: at,
 			message: { role: "user", content: options.prompt, timestamp: 1 },
 		});
 	}
-	if (options.answered) {
-		entries.push({ type: "message", id: "a1", parentId: "u1", message: makeAssistantMessage() });
+	if (options.answered || options.reply) {
+		const message = makeAssistantMessage();
+		if (options.reply) message.content = [{ type: "text", text: options.reply }];
+		entries.push({ type: "message", id: "a1", parentId: "u1", timestamp: later, message });
+	}
+	if (options.toolOutput) {
+		entries.push({
+			type: "message",
+			id: "t1",
+			parentId: "a1",
+			timestamp: later,
+			message: {
+				role: "toolResult",
+				toolCallId: "c1",
+				toolName: "bash",
+				content: [{ type: "text", text: options.toolOutput }],
+				isError: false,
+				timestamp: 1,
+			},
+		});
 	}
 	const file = path.join(dir, `${time.getTime()}_${id}.jsonl`);
 	fs.writeFileSync(file, `${entries.map(entry => JSON.stringify(entry)).join("\n")}\n`);
@@ -77,7 +110,7 @@ afterEach(() => {
 		setAgentDir(originalAgentDir);
 	} else {
 		setAgentDir(path.join(getConfigRootDir(), "agent"));
-		delete process.env.ZETA_CODING_AGENT_DIR;
+		delete process.env.PI_CODING_AGENT_DIR;
 	}
 	removeSyncWithRetries(root);
 });
@@ -113,6 +146,7 @@ describe("archive prelude", () => {
 
 	it("scopes sessions to the current project unless asked for every project", async () => {
 		const local = await call<ArchiveSession[]>({ action: "sessions" });
+		// A missing recap stays a null-valued key so Python callers can index `row["recap"]`.
 		expect(local.map(session => [session.id, session.recap])).toEqual([
 			[newApp, "second recap"],
 			[oldApp, null],
@@ -139,8 +173,45 @@ describe("archive prelude", () => {
 			"archive cleanup",
 			"deploy the archive",
 		]);
-		// Infix tokens miss the FTS prefix index and exercise the substring path.
-		expect(texts(await call({ action: "prompts", query: "chiv", project: lib }))).toEqual(["archive cleanup"]);
+		// Terms match word prefixes only.
+		expect(texts(await call({ action: "prompts", query: "arch", project: lib }))).toEqual(["archive cleanup"]);
+		expect(texts(await call({ action: "prompts", query: "chiv", project: lib }))).toEqual([]);
+	});
+
+	it("searches session titles, recaps, and transcripts, newest session first", async () => {
+		const bench = writeSession(app, "app-bench", "2024-02-15T00:00:00.000Z", {
+			prompt: "run the edit benchmark",
+			reply: "The typescript-edit-benchmark finished: 41 of 50 passed.",
+			toolOutput: "secret tool payload",
+		});
+		recordSessionTitle(oldApp, "Archive retention policy");
+		recordSessionTitle(libSession, "archive internals");
+		// The test runner never reaches the user's daemon, so this indexes on a worker thread here.
+		expect((await syncTranscripts()).outcome).toBe("synced");
+		const search = (params: Record<string, unknown>) => call<ArchiveSearchHit[]>({ action: "search", ...params });
+		const found = (hits: ArchiveSearchHit[]) =>
+			hits.map(hit => [hit.id, hit.matches.map(match => [match.source, match.text])]);
+
+		// The lib session's title matches too, but lives outside the current project.
+		expect(found(await search({ query: "archive" }))).toEqual([[oldApp, [["title", "Archive retention policy"]]]]);
+		expect(found(await search({ query: "archive", project: "*" }))).toEqual([
+			[libSession, [["title", "archive internals"]]],
+			[oldApp, [["title", "Archive retention policy"]]],
+		]);
+		expect(found(await search({ query: "edit benchmark" }))).toEqual([
+			[
+				bench,
+				[
+					["assistant", "The typescript-edit-benchmark finished: 41 of 50 passed."],
+					["user", "run the edit benchmark"],
+				],
+			],
+		]);
+		expect(found(await search({ query: "second recap" }))).toEqual([[newApp, [["recap", "second recap"]]]]);
+		// Tool output is not indexed.
+		expect(await search({ query: "secret payload" })).toEqual([]);
+		// Every word must occur in one text, not spread across a session's sources.
+		expect(await search({ query: "login second" })).toEqual([]);
 	});
 
 	it("lists recaps newest first within scope", async () => {
@@ -374,5 +445,129 @@ describe("archive activity", () => {
 		]);
 		const scout = await call<ArchiveMessage[]>({ action: "messages", id: subagentFile(mainFile, "Scout") });
 		expect(scout.map(message => `${message.kind}`)).toEqual(["user", "call", "result"]);
+	});
+
+	it("renders a transcript whole when it fits, and terser as the budget shrinks", async () => {
+		const whole = await call<ArchiveTranscript>({ action: "transcript", id: sessionId, budget: 100_000 });
+		expect(whole.detail).toEqual({ user: "full", assistant: "full", thinking: "full", call: "full", result: "full" });
+		expect(whole.text).toContain(`${"x".repeat(3000)}TAIL`);
+		expect(whole.text).toContain('"command":"/usr/bin/sed -z s/a/b/ build.log"');
+
+		const tight = await call<ArchiveTranscript>({ action: "transcript", id: sessionId, budget: 500 });
+		expect(tight.text.length).toBeLessThanOrEqual(500);
+		expect(tight.omitted).toBe(0);
+		expect(tight.detail.result).toBe("omit");
+		expect(tight.text).not.toContain("xxxxxxxxxx");
+		expect(tight.text).toContain("clean the build");
+		expect(tight.text).toContain("now the tests");
+		// The failed sed call keeps its outcome even with results omitted.
+		expect(tight.text).toMatch(/bash[^\n]*✗24/);
+	});
+
+	it("groups back-to-back lookups per tool, merging their paths by shared prefix", async () => {
+		const id = `look-${crypto.randomUUID()}`;
+		writeTranscript(sessionFile(app, id), id, app, [
+			user(at(40), "explore"),
+			assistant(at(41), [
+				toolCall("r1", "read", { path: "src/a/x.ts:1-20" }),
+				toolCall("r2", "read", { path: "src/a/y.ts" }),
+				toolCall("g1", "grep", { pattern: "foo", path: "src" }),
+				toolCall("r3", "read", { path: "src/b/z.ts" }),
+				toolCall("r4", "read", { path: "src/a/x.ts:40-60" }),
+				toolCall("b1", "bash", { command: "bun test" }),
+				toolCall("r5", "read", { path: "src/c.ts" }),
+				toolCall("b2", "bash", { command: "bun lint" }),
+			]),
+			toolResult(at(42), "r1", "read", "x".repeat(20)),
+			toolResult(at(42), "r2", "read", "missing", true),
+			toolResult(at(42), "g1", "grep", "hit"),
+			toolResult(at(42), "r3", "read", "z"),
+			toolResult(at(42), "r4", "read", "x"),
+			toolResult(at(42), "b1", "bash", "ok"),
+			toolResult(at(42), "r5", "read", "c"),
+			toolResult(at(42), "b2", "bash", "fail", true),
+		]);
+		const normal = await call<ArchiveTranscript>({
+			action: "transcript",
+			id,
+			detail: { call: "normal", result: "omit" },
+		});
+		// Lookups group only back to back; other calls keep their own lines.
+		expect(normal.text).toContain(
+			"call read ×4: src/{a/{x.ts, y.ts}, b/z.ts} · ✓29 (1 failed)\ncall grep: `foo` · ✓3\ncall bash: bun test · ✓2\ncall read: src/c.ts · ✓1\ncall bash: bun lint · ✗4",
+		);
+		// A brief run counts every call per tool.
+		const brief = await call<ArchiveTranscript>({
+			action: "transcript",
+			id,
+			detail: { call: "brief", result: "omit" },
+		});
+		expect(brief.text).toContain("calls: read ×5 ✓30 (1 failed), grep ✓3, bash ×2 ✓6 (1 failed)");
+	});
+
+	describe("on a long session", () => {
+		let id: string;
+
+		beforeEach(() => {
+			id = `long-${crypto.randomUUID()}`;
+			const entries: { timestamp: string }[] = [];
+			for (let turn = 1; turn <= 12; turn++) {
+				entries.push(
+					user(at(turn * 3), `task ${turn}: ${"please ".repeat(30)}`),
+					assistant(at(turn * 3 + 1), [
+						{ type: "thinking", thinking: `ponder ${turn} `.repeat(40) },
+						{
+							type: "text",
+							text: `Done ${turn}.\n\`\`\`ts\nconst secret${turn} = 1;\n\`\`\`\n<note>hidden${turn}</note> wrap-up`,
+						},
+						toolCall(`t${turn}`, "bash", { command: `run ${turn}` }),
+					]),
+					toolResult(at(turn * 3 + 2), `t${turn}`, "bash", "y".repeat(500)),
+				);
+			}
+			writeTranscript(sessionFile(app, id), id, app, entries);
+		});
+
+		it("compacts every kind, then drops from the middle, keeping both ends", async () => {
+			const view = await call<ArchiveTranscript>({ action: "transcript", id, budget: 1200 });
+			expect(view.text.length).toBeLessThanOrEqual(1200);
+			expect(view.detail).toEqual({
+				user: "brief",
+				assistant: "brief",
+				thinking: "omit",
+				call: "brief",
+				result: "omit",
+			});
+			expect(view.omitted).toBeGreaterThan(0);
+			expect(view.text).toMatch(/^#1 · .*task 1:/m);
+			expect(view.text).toMatch(/^#12 · .*task 12:/m);
+			expect(view.text).toMatch(/\[… \d+ records dropped, turns \d+–\d+\]/);
+		});
+
+		it("zooms into selected turns at pinned detail", async () => {
+			const last = await call<ArchiveTranscript>({
+				action: "transcript",
+				id,
+				turns: -1,
+				detail: { result: "full" },
+			});
+			expect([last.turns, last.records, last.omitted]).toEqual([12, 5, 0]);
+			expect(last.text).toStartWith("Transcript · turn 12 of 12");
+			expect(last.text).not.toContain("#11");
+			expect(last.text).toContain("y".repeat(500));
+			expect(last.text).toContain("const secret12 = 1;");
+
+			const brief = await call<ArchiveTranscript>({ action: "transcript", id, turns: [1, 2], detail: "brief" });
+			expect(brief.text).toStartWith("Transcript · turns 1–2 of 12");
+			expect(brief.text).toContain("call bash ✓500\nresult: yyy");
+			expect(brief.text).toMatch(/^thinking: ponder 1 .*chars omitted/m);
+			// Code and paired tags give way to placeholders.
+			expect(brief.text).toContain("assistant: Done 1. [code, 1 line] <note/> wrap-up");
+			expect(brief.text).not.toContain("secret1");
+			expect(brief.text).not.toContain("hidden1");
+
+			const recent = await call<ArchiveTranscript>({ action: "transcript", id, since: at(36) });
+			expect(recent.text).toStartWith("Transcript · turn 12 of 12");
+		});
 	});
 });

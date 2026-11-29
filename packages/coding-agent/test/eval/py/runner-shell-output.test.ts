@@ -1,6 +1,6 @@
 import { describe, expect, it } from "bun:test";
 import * as path from "node:path";
-import { $which } from "@linxiraos/pi-utils";
+import { $which } from "@oh-my-pi/pi-utils";
 
 interface RunnerFrame {
 	type?: string;
@@ -135,7 +135,7 @@ describe("Python runner shell output streaming", () => {
 			.map(frame => frame.data)
 			.join("");
 
-		expect(stdout).toContain("[output truncated: shell helper exceeded");
+		expect(stdout).toContain("[shell output truncated:");
 		expect(stdout).toContain("captured=3000 return=0");
 		expect(stdout).not.toContain("captured=3100");
 	});
@@ -153,7 +153,7 @@ describe("Python runner shell output streaming", () => {
 			.map(frame => frame.data)
 			.join("");
 
-		expect(stdout).toContain("[output truncated: shell helper exceeded");
+		expect(stdout).toContain("[shell output truncated:");
 		expect(stdout).toContain("capturedChars=1048576 return=0");
 		expect(stdout).not.toContain("capturedChars=1048593");
 	});
@@ -181,7 +181,7 @@ describe("Python runner shell output streaming", () => {
 	it("gives processes started by plain user code EOF on stdin instead of the control channel", async () => {
 		// Without an explicit stdin, a child inherits the runner's fd 0. That
 		// must not be the host's control pipe, which stays open for the
-		// kernel's whole life: a stdin-reading child (e.g. `zetacode -p`) would block
+		// kernel's whole life: a stdin-reading child (e.g. `omp -p`) would block
 		// until the timeout below, or steal frames meant for the runner.
 		const child = "import sys; print('read=' + repr(sys.stdin.read()))";
 		const [first, second] = await runCells([

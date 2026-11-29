@@ -1,21 +1,12 @@
 import type { AgentToolResult } from "@linxiraos/pi-agent-core";
 import type { TextContent } from "@linxiraos/pi-ai";
 import { type ImageMetadata, parseImageMetadata, TempDir } from "@linxiraos/pi-utils";
-import {
-	type ArchiveFormat,
-	type ArchiveReader,
-	archiveFormatFromPath,
-	formatArchiveEntryLines,
-	openArchive,
-	parseArchivePathCandidates,
-	sniffArchiveFormat,
-} from "@linxiraos/pi-utils/ar";
+import { type ArchiveFormat, type ArchiveReader, formatArchiveEntryLines, openArchive } from "@linxiraos/pi-utils/ar";
 import { LRUCache } from "@linxiraos/pi-utils/lru";
-import { applyListLimit } from "./list-limit";
 import type { ToolSession } from "../sdk";
 import { convertBufferWithMarkit } from "../utils/markit";
 import { truncateHead } from "./streaming-output";
-import { resolveReadPath } from "./path-utils";
+import type { ResolvedArchiveReadPath } from "./read-archive-path";
 import type { ReadToolDetails } from "./details/read";
 import {
 	buildInMemorySelectorResult,
@@ -24,12 +15,6 @@ import {
 	prependSuffixResolutionNotice,
 	toReadTruncationStats,
 } from "./read-format";
-import {
-	findSuffixMatchCached,
-	isNotFoundError,
-	isRemoteMountPath,
-	type SuffixMatchCache,
-} from "./read-path-resolution";
 import { isMultiRange, type ParsedSelector, parseSel, resolveTailSelector, selToOffsetLimit } from "./read-selector";
 import { type PdfImageReadTarget, type PdfPageReadOptions, splitPdfImageReadPath } from "./read-pdf";
 import { cfgReadRenderMarkdown } from "./settings";
@@ -40,13 +25,7 @@ import { toolResult } from "./tool-result";
 import { RACY_STAMP_WINDOW_MS } from "./racy-stamp";
 import { parseJsonSelector, readJson, splitJsonQueryTarget } from "./read-json";
 
-interface ResolvedArchiveReadPath {
-	absolutePath: string;
-	archiveSubPath: string;
-	suffixResolution?: { from: string; to: string };
-	/** Container format, when the file's extension does not name it (`report.docx:word/document.xml`). */
-	format?: ArchiveFormat;
-}
+export { resolveArchiveReadPath } from "./read-archive-path";
 
 /** An image member, materialized for the read tool's image loader. */
 export interface ArchiveImageReadOptions {
@@ -56,52 +35,6 @@ export interface ArchiveImageReadOptions {
 	imageMetadata: ImageMetadata;
 	fileSize: number;
 	signal?: AbortSignal;
-}
-
-/**
- * ZIP-container documents. A bare read converts them to text; `doc.docx:word/document.xml` reads a member.
- * The lookahead requires the `:member` part.
- */
-const ZIP_DOCUMENT_MEMBER_RE = /\.(?:docx|docm|dotx|xlsx|xlsm|pptx|pptm|odt|ods|odp|epub)(?=:)/gi;
-
-/** Whether the file's first `length` bytes pass `sniff`; an unreadable file does not. */
-async function hasMagic(absolutePath: string, sniff: (bytes: Uint8Array) => boolean, length: number): Promise<boolean> {
-	try {
-		return sniff(await Bun.file(absolutePath).slice(0, length).bytes());
-	} catch {
-		return false;
-	}
-}
-
-/**
- * Whether the file is the archive its extension names. `.lib` also names text (SPICE models), so an `ar`
- * extension needs the `!<arch>` header; other extensions are trusted, and a mismatch fails when opened.
- */
-async function claimsArchiveFormat(archivePath: string, absolutePath: string): Promise<boolean> {
-	return (
-		archiveFormatFromPath(archivePath) !== "ar" ||
-		hasMagic(absolutePath, bytes => sniffArchiveFormat(bytes) === "ar", 8)
-	);
-}
-
-/** `doc.docx:<member>` candidates: an existing ZIP file whose member part is no line selector. */
-async function resolveZipDocumentMember(
-	session: ToolSession,
-	readPath: string,
-): Promise<ResolvedArchiveReadPath | null> {
-	const normalized = readPath.replace(/\\/g, "/");
-	for (const match of normalized.matchAll(ZIP_DOCUMENT_MEMBER_RE)) {
-		const end = (match.index ?? 0) + match[0].length;
-		const subPath = normalized.slice(end + 1);
-		if (subPath.length === 0 || parseSel(subPath).kind !== "none") continue;
-		const absolutePath = resolveReadPath(readPath.slice(0, end), session.cwd);
-		const stat = await Bun.file(absolutePath)
-			.stat()
-			.catch(() => null);
-		if (!stat?.isFile() || !(await hasMagic(absolutePath, bytes => sniffArchiveFormat(bytes) === "zip", 4))) continue;
-		return { absolutePath, archiveSubPath: subPath, format: "zip" };
-	}
-	return null;
 }
 
 /**
@@ -118,45 +51,14 @@ interface CachedArchiveReader {
 	/** Change time: moves on every write and permission change and cannot be set back, unlike mtime. */
 	ctimeMs: number;
 	size: number;
-	/** Content probe; see {@link fingerprintArchive} for why timestamps alone are not an identity. */
-	fingerprint: number;
 	entryCount: number;
-}
-
-/** Bytes of each end of the archive that go into {@link fingerprintArchive}. */
-const FINGERPRINT_WINDOW = 32 * 1024;
-
-/**
- * Fingerprint the head and tail of an archive on disk.
- *
- * Timestamps alone are not a sound identity. A rewrite that keeps the file size
- * and puts the mtime back is only visible through ctime, and ctime advances in
- * filesystem-timestamp steps: when the gap between the two writes is smaller
- * than one step, the inode reports the *same* ctime and the rewrite is
- * invisible. Measured: re-indexing an archive between the two writes advances
- * ctime by ~1 ms, which collides on filesystems whose clock is coarser than
- * that (reproduced with same-size rewrites on NTFS; coarse clocks are also
- * available on tmpfs/overlay/network mounts). Reading the ends catches exactly
- * that case — zip keeps its central directory at the end, asar its header at
- * the front — and every extra byte of identity can only turn a stale hit into a
- * correct miss.
- */
-async function fingerprintArchive(absolutePath: string, size: number): Promise<number> {
-	const file = Bun.file(absolutePath);
-	const head = new Uint8Array(await file.slice(0, Math.min(size, FINGERPRINT_WINDOW)).arrayBuffer());
-	const tailStart = Math.max(0, size - FINGERPRINT_WINDOW);
-	const tail = tailStart > 0 ? new Uint8Array(await file.slice(tailStart, size).arrayBuffer()) : new Uint8Array(0);
-	// Mixed with the window boundaries so two probes over different regions
-	// cannot cancel out.
-	return Number(Bun.hash(head, tailStart)) ^ Number(Bun.hash(tail, size));
 }
 
 /**
  * Recently opened archives, so paging through members does not re-read and
  * re-index the archive per read. Bounded by count and by total indexed entries;
- * an entry is reused only while the file's identity (inode, mtime, ctime, size,
- * content fingerprint) holds, so a rewrite or a permission change reopens the
- * archive.
+ * an entry is reused only while the file's identity (inode, mtime, ctime, size)
+ * holds, so a rewrite or a permission change reopens the archive.
  */
 const archiveReaderCache = new LRUCache<string, CachedArchiveReader>({
 	max: 4,
@@ -179,8 +81,7 @@ async function openArchiveCached(absolutePath: string, format?: ArchiveFormat): 
 		cached.ino === stat.ino &&
 		cached.mtimeMs === stat.mtimeMs &&
 		cached.ctimeMs === stat.ctimeMs &&
-		cached.size === stat.size &&
-		cached.fingerprint === (await fingerprintArchive(absolutePath, stat.size))
+		cached.size === stat.size
 	) {
 		return cached.reader;
 	}
@@ -197,58 +98,9 @@ async function openArchiveCached(absolutePath: string, format?: ArchiveFormat): 
 		mtimeMs: stat.mtimeMs,
 		ctimeMs: stat.ctimeMs,
 		size: stat.size,
-		fingerprint: await fingerprintArchive(absolutePath, stat.size),
 		entryCount,
 	});
 	return reader;
-}
-export async function resolveArchiveReadPath(
-	session: ToolSession,
-	readPath: string,
-	suffixCache: SuffixMatchCache,
-	signal?: AbortSignal,
-): Promise<ResolvedArchiveReadPath | null> {
-	const candidates = parseArchivePathCandidates(readPath);
-	for (const candidate of candidates) {
-		let absolutePath = resolveReadPath(candidate.archivePath, session.cwd);
-		let suffixResolution: { from: string; to: string } | undefined;
-
-		try {
-			const stat = await Bun.file(absolutePath).stat();
-			if (stat.isDirectory()) continue;
-			if (!(await claimsArchiveFormat(candidate.archivePath, absolutePath))) continue;
-			return {
-				absolutePath,
-				archiveSubPath: candidate.archivePath === readPath ? "" : candidate.subPath,
-				suffixResolution,
-			};
-		} catch (error) {
-			if (!isNotFoundError(error) || isRemoteMountPath(absolutePath)) continue;
-
-			const suffixMatch = await findSuffixMatchCached(session, suffixCache, candidate.archivePath, signal);
-			if (!suffixMatch) continue;
-
-			try {
-				const retryStat = await Bun.file(suffixMatch.absolutePath).stat();
-				if (retryStat.isDirectory()) continue;
-				if (!(await claimsArchiveFormat(candidate.archivePath, suffixMatch.absolutePath))) continue;
-
-				absolutePath = suffixMatch.absolutePath;
-				suffixResolution = { from: candidate.archivePath, to: suffixMatch.displayPath };
-				return {
-					absolutePath,
-					archiveSubPath: candidate.archivePath === readPath ? "" : candidate.subPath,
-					suffixResolution,
-				};
-			} catch (retryError) {
-				if (!isNotFoundError(retryError)) {
-					throw retryError;
-				}
-			}
-		}
-	}
-
-	return resolveZipDocumentMember(session, readPath);
 }
 async function readArchiveDirectory(
 	archive: ArchiveReader,
@@ -260,27 +112,27 @@ async function readArchiveDirectory(
 ): Promise<AgentToolResult<ReadToolDetails>> {
 	const DEFAULT_LIMIT = 500;
 	const allEntries = archive.listDirectory(subPath);
-	// Selectors address entries with line semantics: `a.zip:dir:50` starts the
+	// Selectors address entries with line semantics: `a.zip:dir:50-` starts the
 	// listing at the 50th entry, `a.zip:dir:-20` lists the last 20.
 	const { offset, limit } = selToOffsetLimit(resolveTailSelector(sel, allEntries.length));
 	const effectiveLimit = limit ?? DEFAULT_LIMIT;
 	const entries = offset !== undefined && offset > 1 ? allEntries.slice(offset - 1) : allEntries;
 
-	const listLimit = applyListLimit(entries, { limit: effectiveLimit });
-	const limitedEntries = listLimit.items;
-	const limitMeta = listLimit.meta;
-
-	for (let index = 0; index < limitedEntries.length; index++) {
-		throwIfAborted(signal);
-	}
+	const limitedEntries = entries.slice(0, effectiveLimit);
+	throwIfAborted(signal);
 	const results = formatArchiveEntryLines(limitedEntries);
 
-	const output = results.length > 0 ? results.join("\n") : "(empty archive directory)";
+	let output = results.length > 0 ? results.join("\n") : "(empty archive directory)";
+	const remaining = limit === undefined ? entries.length - limitedEntries.length : 0;
+	if (remaining > 0) {
+		const next = (offset ?? 1) + limitedEntries.length;
+		output += `\n\n[${remaining} more entries in listing. Use :${next}- to continue]`;
+	}
 	const text = prependSuffixResolutionNotice(output, details.suffixResolution);
 	const truncation = truncateHead(text, { maxLines: Number.MAX_SAFE_INTEGER });
 	const directoryDetails: ReadToolDetails = { ...details, isDirectory: true };
 	const resultBuilder = toolResult<ReadToolDetails>(directoryDetails).text(truncation.content);
-	resultBuilder.sourcePath(archivePath).limits({ resultLimit: limitMeta.resultLimit?.reached });
+	resultBuilder.sourcePath(archivePath);
 	if (truncation.truncated) {
 		directoryDetails.truncation = toReadTruncationStats(truncation);
 		resultBuilder.truncation(truncation, { direction: "head" });

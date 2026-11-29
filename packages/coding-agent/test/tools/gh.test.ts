@@ -2,10 +2,10 @@ import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } 
 import * as fs from "node:fs/promises";
 import * as os from "node:os";
 import * as path from "node:path";
-import type { ToolCall } from "@linxiraos/pi-ai";
-import { validateToolArguments } from "@linxiraos/pi-ai/utils/validation";
-import { Settings } from "@linxiraos/zeta/config/settings";
-import type { ToolSession } from "@linxiraos/zeta/tools";
+import type { ToolCall } from "@oh-my-pi/pi-ai";
+import { validateToolArguments } from "@oh-my-pi/pi-ai/utils/validation";
+import { Settings } from "@oh-my-pi/pi-coding-agent/config/settings";
+import type { ToolSession } from "@oh-my-pi/pi-coding-agent/tools";
 import {
 	buildSearchDateQualifier,
 	GithubTool,
@@ -13,17 +13,21 @@ import {
 	parsePrUnifiedDiff,
 	parseSearchDateBound,
 	resolveDefaultRepoMemoized,
-} from "@linxiraos/zeta/tools/gh";
-import { parseIssueUrl, parsePullRequestUrl, tryResolveCurrentRepoFresh } from "@linxiraos/zeta/tools/gh-common";
-import { sanitizeRemoteName } from "@linxiraos/zeta/tools/gh-pr-checkout";
-import { resetForTests as resetGithubCache } from "@linxiraos/zeta/tools/github-cache";
-import { github } from "@linxiraos/zeta/utils/github";
-import { ToolError } from "@linxiraos/zeta/tools/tool-errors";
-import type { GhToolDetails } from "@linxiraos/zeta/tools/details/github";
-import { withRepoLock } from "@linxiraos/zeta/utils/repo-lock";
-import type { VcsGitRepo } from "@linxiraos/pi-natives";
-import * as vcs from "@linxiraos/pi-natives/vcs";
-import { hashPath, normalizePathForComparison, removeWithRetries, spillFileName } from "@linxiraos/pi-utils";
+} from "@oh-my-pi/pi-coding-agent/tools/gh";
+import {
+	parseIssueUrl,
+	parsePullRequestUrl,
+	tryResolveCurrentRepoFresh,
+} from "@oh-my-pi/pi-coding-agent/tools/gh-common";
+import { sanitizeRemoteName } from "@oh-my-pi/pi-coding-agent/tools/gh-pr-checkout";
+import { resetForTests as resetGithubCache } from "@oh-my-pi/pi-coding-agent/tools/github-cache";
+import { github } from "@oh-my-pi/pi-coding-agent/utils/github";
+import { ToolError } from "@oh-my-pi/pi-coding-agent/tools/tool-errors";
+import type { GhToolDetails } from "@oh-my-pi/pi-coding-agent/tools/details/github";
+import { withRepoLock } from "@oh-my-pi/pi-coding-agent/utils/repo-lock";
+import type { VcsGitRepo } from "@oh-my-pi/pi-natives";
+import * as vcs from "@oh-my-pi/pi-natives/vcs";
+import { hashPath, normalizePathForComparison, removeWithRetries, spillFileName } from "@oh-my-pi/pi-utils";
 import { mockSchedulerWaitWithClock } from "../helpers/mock-scheduler-clock";
 
 const TINY_PNG_BASE64 =
@@ -181,9 +185,9 @@ async function createPrFixture(): Promise<PrCheckoutFixture> {
 	runGit(repoRoot, ["remote", "set-url", "forksrc", forkBare]);
 
 	const worktreesDir = path.join(baseDir, "worktrees");
-	const previousWorktreesDir = process.env.ZETA_WORKTREE_DIR;
+	const previousWorktreesDir = process.env.OMP_WORKTREE_DIR;
 	const previousCacheDb = process.env.OMP_GITHUB_CACHE_DB;
-	process.env.ZETA_WORKTREE_DIR = worktreesDir;
+	process.env.OMP_WORKTREE_DIR = worktreesDir;
 	process.env.OMP_GITHUB_CACHE_DB = path.join(baseDir, "github-cache.db");
 	resetGithubCache();
 
@@ -201,8 +205,8 @@ async function createPrFixture(): Promise<PrCheckoutFixture> {
 			// A real pr_push opens the cache singleton to invalidate PR rows.
 			// Close its SQLite handle before removing the fixture on Windows.
 			resetGithubCache();
-			if (previousWorktreesDir === undefined) delete process.env.ZETA_WORKTREE_DIR;
-			else process.env.ZETA_WORKTREE_DIR = previousWorktreesDir;
+			if (previousWorktreesDir === undefined) delete process.env.OMP_WORKTREE_DIR;
+			else process.env.OMP_WORKTREE_DIR = previousWorktreesDir;
 			if (previousCacheDb === undefined) delete process.env.OMP_GITHUB_CACHE_DB;
 			else process.env.OMP_GITHUB_CACHE_DB = previousCacheDb;
 			await removeWithRetries(baseDir);

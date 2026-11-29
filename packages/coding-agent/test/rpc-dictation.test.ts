@@ -2,17 +2,17 @@ import { afterEach, describe, expect, test, vi } from "bun:test";
 import * as fs from "node:fs/promises";
 import * as os from "node:os";
 import * as path from "node:path";
-import * as transcription from "@linxiraos/pi-ai/transcription";
-import { getBundledModel } from "@linxiraos/pi-catalog/models";
-import { Settings } from "@linxiraos/zeta/config/settings";
-import { RpcClient } from "@linxiraos/zeta/modes/rpc/rpc-client";
-import { RpcDictationBridge, type RpcDictationController } from "@linxiraos/zeta/modes/rpc/rpc-dictation";
-import type { RpcDictationFrame } from "@linxiraos/zeta/modes/rpc/rpc-types";
-import type { AgentSession } from "@linxiraos/zeta/session/agent-session";
-import * as asr from "@linxiraos/zeta/stt/asr-client";
-import * as downloader from "@linxiraos/zeta/stt/downloader";
-import { STTController, type SttCallbacks, type SttState, type SttTarget } from "@linxiraos/zeta/stt";
-import { readLines, removeWithRetries } from "@linxiraos/pi-utils";
+import * as transcription from "@oh-my-pi/pi-ai/transcription";
+import { getBundledModel } from "@oh-my-pi/pi-catalog/models";
+import { Settings } from "@oh-my-pi/pi-coding-agent/config/settings";
+import { RpcClient } from "@oh-my-pi/pi-coding-agent/modes/rpc/rpc-client";
+import { RpcDictationBridge, type RpcDictationController } from "@oh-my-pi/pi-coding-agent/modes/rpc/rpc-dictation";
+import type { RpcDictationFrame } from "@oh-my-pi/pi-coding-agent/modes/rpc/rpc-types";
+import type { AgentSession } from "@oh-my-pi/pi-coding-agent/session/agent-session";
+import * as asr from "@oh-my-pi/pi-coding-agent/stt/asr-client";
+import * as downloader from "@oh-my-pi/pi-coding-agent/stt/downloader";
+import { STTController, type SttCallbacks, type SttState, type SttTarget } from "@oh-my-pi/pi-coding-agent/stt";
+import { readLines, removeWithRetries } from "@oh-my-pi/pi-utils";
 
 class FakeController implements RpcDictationController {
 	state: SttState = "idle";
@@ -309,12 +309,12 @@ describe("RpcDictationBridge", () => {
 });
 
 async function rpcHarness(options: { slow?: boolean; fail?: boolean; failDispose?: boolean; disabled?: boolean } = {}) {
-	const dir = await fs.mkdtemp(path.join(os.tmpdir(), "zeta-rpc-dictation-"));
+	const dir = await fs.mkdtemp(path.join(os.tmpdir(), "omp-rpc-dictation-"));
 	const child = Bun.spawn([process.execPath, path.join(import.meta.dir, "fixtures", "live-rpc-agent.ts")], {
 		cwd: dir,
 		env: {
 			...process.env,
-			ZETA_CODING_AGENT_DIR: dir,
+			PI_CODING_AGENT_DIR: dir,
 			PI_NO_TITLE: "1",
 			RPC_SLOW_DICTATION: options.slow ? "1" : "",
 			RPC_FAIL_DICTATION: options.fail ? "1" : "",
@@ -630,11 +630,11 @@ describe("dictation over RPC", () => {
 	}, 60_000);
 
 	test("typed client sends commands and dispatches subscribed frames", async () => {
-		const dir = await fs.mkdtemp(path.join(os.tmpdir(), "zeta-rpc-dictation-client-"));
+		const dir = await fs.mkdtemp(path.join(os.tmpdir(), "omp-rpc-dictation-client-"));
 		using client = new RpcClient({
 			command: [process.execPath, path.join(import.meta.dir, "fixtures", "live-rpc-agent.ts")],
 			cwd: dir,
-			env: { ZETA_CODING_AGENT_DIR: dir, PI_NO_TITLE: "1", RPC_SLOW_DICTATION: "" },
+			env: { PI_CODING_AGENT_DIR: dir, PI_NO_TITLE: "1", RPC_SLOW_DICTATION: "" },
 		});
 		try {
 			const frames: RpcDictationFrame[] = [];

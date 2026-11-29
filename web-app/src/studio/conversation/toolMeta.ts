@@ -920,11 +920,11 @@ export function editDiffRows(diff: JsonValue | undefined): EditDiffRow[] {
     const hunk = /^@@\s+-(\d+)(?:,\d+)?\s+\+(\d+)(?:,\d+)?\s+@@/u.exec(line);
     if (hunk) { oldLine = Number(hunk[1]); newLine = Number(hunk[2]); continue; }
     if (/^(?:diff --git |index |--- |\+\+\+ |\\ No newline)/u.test(line)) continue;
-    const numbered = /^([ +\-])\s*(\d*)[|│](.*)$/u.exec(line);
+    const numbered = /^([ +-])\s*(\d*)[|│](.*)$/u.exec(line);
     if (numbered) {
       const mark = numbered[1] === "+" || numbered[1] === "-" ? numbered[1] : " ";
       push(mark, numbered[2] ?? "", numbered[2] ?? "", numbered[3] ?? "");
-    } else if (/^[ +\-]/u.test(line)) {
+    } else if (/^[ +-]/u.test(line)) {
       const mark = line[0] === "+" || line[0] === "-" ? line[0] : " ";
       push(mark, oldLine === undefined ? "" : String(oldLine), newLine === undefined ? "" : String(newLine), line.slice(1));
       if (mark !== "+" && oldLine !== undefined) oldLine++;

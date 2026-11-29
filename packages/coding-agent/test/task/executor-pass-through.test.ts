@@ -7,33 +7,32 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "bun:test";
 import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
-import { ThinkingLevel } from "@linxiraos/pi-agent-core";
-import { resolveThresholdTokens, shouldCompact } from "@linxiraos/pi-agent-core/compaction";
-import type { Model, ServiceTierByFamily } from "@linxiraos/pi-ai";
-import { Effort } from "@linxiraos/pi-catalog/effort";
-import { getBundledModel } from "@linxiraos/pi-catalog/models";
-import type { Rule } from "@linxiraos/zeta/capability/rule";
-import type { ModelRegistry } from "@linxiraos/zeta/config/model-registry";
-import { Settings } from "@linxiraos/zeta/config/settings";
-import { cfgCompaction } from "@linxiraos/zeta/session/context-settings";
-import { parseAgentFields } from "@linxiraos/zeta/discovery/helpers";
-import type { ToolPathWithSource } from "@linxiraos/zeta/extensibility/custom-tools";
-import type { CustomTool } from "@linxiraos/zeta/extensibility/custom-tools/types";
-import type { LoadExtensionsResult, PreparedExtension } from "@linxiraos/zeta/extensibility/extensions/types";
-import { MCPManager } from "@linxiraos/zeta/mcp/manager";
-import type { MCPHttpServerConfig } from "@linxiraos/zeta/mcp/types";
-import type { CreateAgentSessionOptions, CreateAgentSessionResult } from "@linxiraos/zeta/sdk";
-import * as sdkModule from "@linxiraos/zeta/sdk";
-import type { AgentSession, AgentSessionEvent, PromptOptions } from "@linxiraos/zeta/session/agent-session";
-import { runSubprocess } from "@linxiraos/zeta/task/executor";
-import type { AgentDefinition } from "@linxiraos/zeta/task/types";
-import { EventBus } from "@linxiraos/zeta/utils/event-bus";
+import { ThinkingLevel } from "@oh-my-pi/pi-agent-core";
+import { resolveThresholdTokens, shouldCompact } from "@oh-my-pi/pi-agent-core/compaction";
+import type { Model, ServiceTierByFamily } from "@oh-my-pi/pi-ai";
+import { Effort } from "@oh-my-pi/pi-catalog/effort";
+import { getBundledModel } from "@oh-my-pi/pi-catalog/models";
+import type { Rule } from "@oh-my-pi/pi-coding-agent/capability/rule";
+import type { ModelRegistry } from "@oh-my-pi/pi-coding-agent/config/model-registry";
+import { Settings } from "@oh-my-pi/pi-coding-agent/config/settings";
+import { cfgCompaction } from "@oh-my-pi/pi-coding-agent/session/context-settings";
+import { parseAgentFields } from "@oh-my-pi/pi-coding-agent/discovery/helpers";
+import type { ToolPathWithSource } from "@oh-my-pi/pi-coding-agent/extensibility/custom-tools";
+import type { CustomTool } from "@oh-my-pi/pi-coding-agent/extensibility/custom-tools/types";
+import type { LoadExtensionsResult, PreparedExtension } from "@oh-my-pi/pi-coding-agent/extensibility/extensions/types";
+import { MCPManager } from "@oh-my-pi/pi-coding-agent/mcp/manager";
+import type { MCPStdioServerConfig } from "@oh-my-pi/pi-coding-agent/mcp/types";
+import type { CreateAgentSessionOptions, CreateAgentSessionResult } from "@oh-my-pi/pi-coding-agent/sdk";
+import * as sdkModule from "@oh-my-pi/pi-coding-agent/sdk";
+import type { AgentSession, AgentSessionEvent, PromptOptions } from "@oh-my-pi/pi-coding-agent/session/agent-session";
+import { runSubprocess } from "@oh-my-pi/pi-coding-agent/task/executor";
+import type { AgentDefinition } from "@oh-my-pi/pi-coding-agent/task/types";
+import { EventBus } from "@oh-my-pi/pi-coding-agent/utils/event-bus";
 import { createSessionDefaults } from "../helpers/session-defaults";
 import { manyToolName } from "../fixtures/many-tools-mcp";
-import { FakeHost, type FakeTunnel, type Message } from "../mcp-host/link-fake-host";
-import { removeSyncWithRetries } from "@linxiraos/pi-utils";
+import { removeSyncWithRetries } from "@oh-my-pi/pi-utils";
 
-import { cfgTierAnthropic, cfgTierGoogle, cfgTierOpenai } from "@linxiraos/zeta/session/settings";
+import { cfgTierAnthropic, cfgTierGoogle, cfgTierOpenai } from "@oh-my-pi/pi-coding-agent/session/settings";
 
 function createMockSession(
 	onPrompt: (params: { emit: (event: AgentSessionEvent) => void }) => void | Promise<void>,
@@ -133,7 +132,7 @@ describe("runSubprocess parent-discovery pass-through (issue #2190)", () => {
 		const spy = vi.spyOn(sdkModule, "createAgentSession").mockResolvedValue(createSessionResult(session));
 
 		const rules: Rule[] = [{ name: "rule-a" } as unknown as Rule];
-		const preloadedExtensionPaths = ["/abs/parent/.zeta/extensions/foo.ts"];
+		const preloadedExtensionPaths = ["/abs/parent/.omp/extensions/foo.ts"];
 		const preloadedPreparedExtensions: PreparedExtension[] = [
 			{
 				path: preloadedExtensionPaths[0]!,
@@ -337,14 +336,14 @@ describe("runSubprocess parent-discovery pass-through (issue #2190)", () => {
 		expect(persistedInits[0]).toMatchObject({ restrictToolNames: true, tools: ["read", "yield"] });
 	});
 
-	it("persists xd://-mounted tools from the enabled set", async () => {
+	it("persists mounted tool commands from the enabled set", async () => {
 		const session = yieldEmittingSession();
 		vi.spyOn(session, "getActiveToolNames").mockReturnValue(["read", "yield"]);
 		vi.spyOn(session, "getEnabledToolNames").mockReturnValue(["read", "lsp", "yield"]);
 		const appendSessionInit = vi.spyOn(session.sessionManager, "appendSessionInit");
 		vi.spyOn(sdkModule, "createAgentSession").mockResolvedValue(createSessionResult(session));
 
-		const result = await runSubprocess({ ...baseOptions, id: "xdev-child" });
+		const result = await runSubprocess({ ...baseOptions, id: "tool-command-child" });
 
 		expect(result.exitCode).toBe(0);
 		expect(appendSessionInit).toHaveBeenCalledWith(expect.objectContaining({ tools: ["read", "lsp", "yield"] }));
@@ -776,53 +775,30 @@ describe("runSubprocess per-agent service-tier overrides", () => {
 	});
 });
 
-/**
- * The parent side is a scripted MCP host rather than a stdio fixture: these
- * contracts are about the manager's tool set and the child rebinding to it,
- * not about spawning a server, so the host answers `server/discover` and
- * `tools/list` in memory.
- */
 describe("runSubprocess follows the parent's MCP manager", () => {
-	const toolOf = (server: string) => `mcp__${server}_${manyToolName(0)}`;
-	const serverConfig = (name: string): MCPHttpServerConfig => ({
-		type: "http",
-		url: `https://mcp.example.test/${name}/mcp`,
+	const FIXTURE_PATH = path.join(import.meta.dir, "..", "fixtures", "many-tools-mcp.ts");
+	const fixtureConfig = (): MCPStdioServerConfig => ({
+		type: "stdio",
+		command: process.execPath,
+		args: [FIXTURE_PATH],
 	});
-	const toolsList = {
-		tools: [0, 1].map(index => ({
-			name: manyToolName(index),
-			inputSchema: { type: "object", properties: {} },
-		})),
-	};
+	const toolOf = (server: string) => `mcp__${server}_${manyToolName(0)}`;
 	let workDir: string;
-	let host: FakeHost;
 	let manager: MCPManager;
 
-	/** Connects and awaits the initial tool loads. */
-	const connectReady = async (configs: Record<string, MCPHttpServerConfig>): Promise<void> => {
+	/**
+	 * Connects and awaits the initial tool loads. `connectServers` alone returns after
+	 * its startup window (250 ms by default), which a loaded runner outlasts while the
+	 * stdio fixture spawns, leaving the server's tools unregistered.
+	 */
+	const connectReady = async (configs: Record<string, MCPStdioServerConfig>): Promise<void> => {
 		await manager.connectServers(configs, {});
 		expect(await manager.waitForStartup(0)).toEqual({ connected: Object.keys(configs), pending: [], failed: [] });
 	};
 
 	beforeEach(() => {
 		workDir = fs.mkdtempSync(path.join(os.tmpdir(), "omp-subagent-mcp-follow-"));
-		host = new FakeHost();
-		host.answer = (message: Message, tunnel: FakeTunnel) => {
-			const method = message.method;
-			if (typeof method !== "string" || message.id === undefined) return;
-			if (method === "subscriptions/listen") {
-				queueMicrotask(() => tunnel.acknowledge(message));
-				return;
-			}
-			const result =
-				method === "server/discover"
-					? { resultType: "complete", capabilities: { tools: {} } }
-					: method === "tools/list"
-						? toolsList
-						: undefined;
-			if (result) queueMicrotask(() => tunnel.push({ id: message.id, result }));
-		};
-		manager = new MCPManager(workDir, undefined, undefined, host);
+		manager = new MCPManager(workDir);
 	});
 
 	afterEach(async () => {
@@ -865,11 +841,11 @@ describe("runSubprocess follows the parent's MCP manager", () => {
 	}
 
 	it("rebinds a live subagent's MCP tools when the parent adds a server and reloads mid-run", async () => {
-		await connectReady({ alpha: serverConfig("alpha") });
+		await connectReady({ alpha: fixtureConfig() });
 		const child = followingChild(async ({ refreshedWith }) => {
 			// `/mcp add bravo` then `/mcp reload` in the parent while the child runs.
 			await manager.disconnectAll();
-			await manager.connectServers({ alpha: serverConfig("alpha"), bravo: serverConfig("bravo") }, {});
+			await manager.connectServers({ alpha: fixtureConfig(), bravo: fixtureConfig() }, {});
 			await refreshedWith([toolOf("alpha"), toolOf("bravo")]);
 		});
 		const spy = vi.spyOn(sdkModule, "createAgentSession").mockResolvedValue(createSessionResult(child.session));
@@ -896,7 +872,7 @@ describe("runSubprocess follows the parent's MCP manager", () => {
 		});
 		const spy = vi.spyOn(sdkModule, "createAgentSession").mockImplementation(async () => {
 			// The server finishes connecting after proxies were minted but before bind.
-			await connectReady({ alpha: serverConfig("alpha") });
+			await connectReady({ alpha: fixtureConfig() });
 			return createSessionResult(child.session);
 		});
 
@@ -918,10 +894,10 @@ describe("runSubprocess follows the parent's MCP manager", () => {
 			execute: async () => ({ content: [{ type: "text", text: "kernel" }] }),
 		};
 		const siblingProxy = `mcp__alpha_${manyToolName(1)}`;
-		await connectReady({ alpha: serverConfig("alpha") });
+		await connectReady({ alpha: fixtureConfig() });
 		const child = followingChild(async ({ refreshedWith }) => {
 			await manager.disconnectAll();
-			await manager.connectServers({ alpha: serverConfig("alpha") }, {});
+			await manager.connectServers({ alpha: fixtureConfig() }, {});
 			await refreshedWith([siblingProxy]);
 		});
 		const spy = vi.spyOn(sdkModule, "createAgentSession").mockResolvedValue(createSessionResult(child.session));

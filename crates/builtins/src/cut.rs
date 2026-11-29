@@ -28,13 +28,7 @@ impl Utility for Cut {
 		// as an empty value assigned to `-d`.
 		Ok(argv
 			.into_iter()
-			.map(|arg| {
-				if arg == "-d=" {
-					OsString::from("--delimiter==")
-				} else {
-					arg
-				}
-			})
+			.map(|arg| if arg == "-d=" { OsString::from("--delimiter==") } else { arg })
 			.collect())
 	}
 
@@ -50,281 +44,283 @@ impl Utility for Cut {
 }
 
 mod matcher {
-	use memchr::{memchr, memchr2};
+use memchr::{memchr, memchr2};
 
-	// Find the next matching byte sequence positions
-	// Return (first, last) where haystack[first..last] corresponds to the matched
-	// pattern
-	pub trait Matcher {
-		fn next_match(&self, haystack: &[u8]) -> Option<(usize, usize)>;
+// Find the next matching byte sequence positions
+// Return (first, last) where haystack[first..last] corresponds to the matched
+// pattern
+pub trait Matcher {
+	fn next_match(&self, haystack: &[u8]) -> Option<(usize, usize)>;
+}
+
+// Matches for the exact byte sequence pattern
+pub struct ExactMatcher<'a> {
+	needle: &'a [u8],
+}
+
+impl<'a> ExactMatcher<'a> {
+	pub fn new(needle: &'a [u8]) -> Self {
+		assert!(!needle.is_empty());
+		Self { needle }
 	}
+}
 
-	// Matches for the exact byte sequence pattern
-	pub struct ExactMatcher<'a> {
-		needle: &'a [u8],
-	}
+impl Matcher for ExactMatcher<'_> {
+	fn next_match(&self, haystack: &[u8]) -> Option<(usize, usize)> {
+		let mut pos = 0usize;
+		loop {
+			let match_idx = memchr(self.needle[0], &haystack[pos..])?;
+			let match_idx = match_idx + pos; // account for starting from pos
 
-	impl<'a> ExactMatcher<'a> {
-		pub fn new(needle: &'a [u8]) -> Self {
-			assert!(!needle.is_empty());
-			Self { needle }
-		}
-	}
-
-	impl Matcher for ExactMatcher<'_> {
-		fn next_match(&self, haystack: &[u8]) -> Option<(usize, usize)> {
-			let mut pos = 0usize;
-			loop {
-				let match_idx = memchr(self.needle[0], &haystack[pos..])?;
-				let match_idx = match_idx + pos; // account for starting from pos
-
-				if self.needle.len() == 1 || haystack[match_idx + 1..].starts_with(&self.needle[1..]) {
-					return Some((match_idx, match_idx + self.needle.len()));
-				}
-
-				pos = match_idx + 1;
-			}
-		}
-	}
-
-	// Matches for any number of SPACE or TAB
-	pub struct WhitespaceMatcher {}
-
-	impl Matcher for WhitespaceMatcher {
-		fn next_match(&self, haystack: &[u8]) -> Option<(usize, usize)> {
-			let match_idx = memchr2(b' ', b'\t', haystack)?;
-			let mut skip = match_idx + 1;
-
-			while skip < haystack.len() {
-				match haystack[skip] {
-					b' ' | b'\t' => skip += 1,
-					_ => break,
-				}
+			if self.needle.len() == 1 || haystack[match_idx + 1..].starts_with(&self.needle[1..]) {
+				return Some((match_idx, match_idx + self.needle.len()));
 			}
 
-			Some((match_idx, skip))
-		}
-	}
-
-	#[cfg(test)]
-	mod matcher_tests {
-
-		use super::*;
-
-		#[test]
-		fn test_exact_matcher_single_byte() {
-			let matcher = ExactMatcher::new(":".as_bytes());
-			assert_eq!(matcher.next_match("".as_bytes()), None);
-			assert_eq!(matcher.next_match(":".as_bytes()), Some((0, 1)));
-			assert_eq!(matcher.next_match(":abcxyz".as_bytes()), Some((0, 1)));
-			assert_eq!(matcher.next_match("abc:xyz".as_bytes()), Some((3, 4)));
-			assert_eq!(matcher.next_match("abcxyz:".as_bytes()), Some((6, 7)));
-			assert_eq!(matcher.next_match("abcxyz".as_bytes()), None);
-		}
-
-		#[test]
-		fn test_exact_matcher_multi_bytes() {
-			let matcher = ExactMatcher::new("<>".as_bytes());
-			assert_eq!(matcher.next_match("".as_bytes()), None);
-			assert_eq!(matcher.next_match("<>".as_bytes()), Some((0, 2)));
-			assert_eq!(matcher.next_match("<>abcxyz".as_bytes()), Some((0, 2)));
-			assert_eq!(matcher.next_match("abc<>xyz".as_bytes()), Some((3, 5)));
-			assert_eq!(matcher.next_match("abcxyz<>".as_bytes()), Some((6, 8)));
-			assert_eq!(matcher.next_match("abcxyz".as_bytes()), None);
-		}
-
-		#[test]
-		fn test_whitespace_matcher_single_space() {
-			let matcher = WhitespaceMatcher {};
-			assert_eq!(matcher.next_match("".as_bytes()), None);
-			assert_eq!(matcher.next_match(" ".as_bytes()), Some((0, 1)));
-			assert_eq!(matcher.next_match("\tabcxyz".as_bytes()), Some((0, 1)));
-			assert_eq!(matcher.next_match("abc\txyz".as_bytes()), Some((3, 4)));
-			assert_eq!(matcher.next_match("abcxyz ".as_bytes()), Some((6, 7)));
-			assert_eq!(matcher.next_match("abcxyz".as_bytes()), None);
-		}
-
-		#[test]
-		fn test_whitespace_matcher_multi_spaces() {
-			let matcher = WhitespaceMatcher {};
-			assert_eq!(matcher.next_match("".as_bytes()), None);
-			assert_eq!(matcher.next_match(" \t ".as_bytes()), Some((0, 3)));
-			assert_eq!(matcher.next_match("\t\tabcxyz".as_bytes()), Some((0, 2)));
-			assert_eq!(matcher.next_match("abc \txyz".as_bytes()), Some((3, 5)));
-			assert_eq!(matcher.next_match("abcxyz  ".as_bytes()), Some((6, 8)));
-			assert_eq!(matcher.next_match("abcxyz".as_bytes()), None);
+			pos = match_idx + 1;
 		}
 	}
 }
 
+// Matches for any number of SPACE or TAB
+pub struct WhitespaceMatcher {}
+
+impl Matcher for WhitespaceMatcher {
+	fn next_match(&self, haystack: &[u8]) -> Option<(usize, usize)> {
+		let match_idx = memchr2(b' ', b'\t', haystack)?;
+		let mut skip = match_idx + 1;
+
+		while skip < haystack.len() {
+			match haystack[skip] {
+				b' ' | b'\t' => skip += 1,
+				_ => break,
+			}
+		}
+
+		Some((match_idx, skip))
+	}
+}
+
+#[cfg(test)]
+mod matcher_tests {
+
+	use super::*;
+
+	#[test]
+	fn test_exact_matcher_single_byte() {
+		let matcher = ExactMatcher::new(":".as_bytes());
+				assert_eq!(matcher.next_match("".as_bytes()), None);
+		assert_eq!(matcher.next_match(":".as_bytes()), Some((0, 1)));
+		assert_eq!(matcher.next_match(":abcxyz".as_bytes()), Some((0, 1)));
+		assert_eq!(matcher.next_match("abc:xyz".as_bytes()), Some((3, 4)));
+		assert_eq!(matcher.next_match("abcxyz:".as_bytes()), Some((6, 7)));
+		assert_eq!(matcher.next_match("abcxyz".as_bytes()), None);
+			}
+
+	#[test]
+	fn test_exact_matcher_multi_bytes() {
+		let matcher = ExactMatcher::new("<>".as_bytes());
+				assert_eq!(matcher.next_match("".as_bytes()), None);
+		assert_eq!(matcher.next_match("<>".as_bytes()), Some((0, 2)));
+		assert_eq!(matcher.next_match("<>abcxyz".as_bytes()), Some((0, 2)));
+		assert_eq!(matcher.next_match("abc<>xyz".as_bytes()), Some((3, 5)));
+		assert_eq!(matcher.next_match("abcxyz<>".as_bytes()), Some((6, 8)));
+		assert_eq!(matcher.next_match("abcxyz".as_bytes()), None);
+			}
+
+	#[test]
+	fn test_whitespace_matcher_single_space() {
+		let matcher = WhitespaceMatcher {};
+				assert_eq!(matcher.next_match("".as_bytes()), None);
+		assert_eq!(matcher.next_match(" ".as_bytes()), Some((0, 1)));
+		assert_eq!(matcher.next_match("\tabcxyz".as_bytes()), Some((0, 1)));
+		assert_eq!(matcher.next_match("abc\txyz".as_bytes()), Some((3, 4)));
+		assert_eq!(matcher.next_match("abcxyz ".as_bytes()), Some((6, 7)));
+		assert_eq!(matcher.next_match("abcxyz".as_bytes()), None);
+			}
+
+	#[test]
+	fn test_whitespace_matcher_multi_spaces() {
+		let matcher = WhitespaceMatcher {};
+				assert_eq!(matcher.next_match("".as_bytes()), None);
+		assert_eq!(matcher.next_match(" \t ".as_bytes()), Some((0, 3)));
+		assert_eq!(matcher.next_match("\t\tabcxyz".as_bytes()), Some((0, 2)));
+		assert_eq!(matcher.next_match("abc \txyz".as_bytes()), Some((3, 5)));
+		assert_eq!(matcher.next_match("abcxyz  ".as_bytes()), Some((6, 8)));
+		assert_eq!(matcher.next_match("abcxyz".as_bytes()), None);
+			}
+}
+}
+
 mod searcher {
-	use super::matcher::Matcher;
+use super::matcher::Matcher;
 
-	// Generic searcher that relies on a specific matcher
-	pub struct Searcher<'a, 'b, M: Matcher> {
-		matcher: &'a M,
-		haystack: &'b [u8],
-		position: usize,
+// Generic searcher that relies on a specific matcher
+pub struct Searcher<'a, 'b, M: Matcher> {
+	matcher:  &'a M,
+	haystack: &'b [u8],
+	position: usize,
+}
+
+impl<'a, 'b, M: Matcher> Searcher<'a, 'b, M> {
+	pub fn new(matcher: &'a M, haystack: &'b [u8]) -> Self {
+		Self { matcher, haystack, position: 0 }
+	}
+}
+
+// Iterate over field delimiters
+// Returns (first, last) positions of each sequence, where
+// `haystack[first..last]` corresponds to the delimiter.
+impl<M: Matcher> Iterator for Searcher<'_, '_, M> {
+	type Item = (usize, usize);
+
+	fn next(&mut self) -> Option<Self::Item> {
+		let (first, last) = self.matcher.next_match(&self.haystack[self.position..])?;
+		let result = (first + self.position, last + self.position);
+		self.position += last;
+
+		Some(result)
+	}
+}
+
+#[cfg(test)]
+mod exact_searcher_tests {
+
+	use super::{super::matcher::ExactMatcher, *};
+
+	#[test]
+	fn test_normal() {
+		let matcher = ExactMatcher::new("a".as_bytes());
+		let iter = Searcher::new(&matcher, "a.a.a".as_bytes());
+		let items: Vec<(usize, usize)> = iter.collect();
+		assert_eq!(vec![(0, 1), (2, 3), (4, 5)], items);
 	}
 
-	impl<'a, 'b, M: Matcher> Searcher<'a, 'b, M> {
-		pub fn new(matcher: &'a M, haystack: &'b [u8]) -> Self {
-			Self { matcher, haystack, position: 0 }
-		}
+	#[test]
+	fn test_empty() {
+		let matcher = ExactMatcher::new("a".as_bytes());
+		let iter = Searcher::new(&matcher, "".as_bytes());
+		let items: Vec<(usize, usize)> = iter.collect();
+		assert!(items.is_empty());
 	}
 
-	// Iterate over field delimiters
-	// Returns (first, last) positions of each sequence, where
-	// `haystack[first..last]` corresponds to the delimiter.
-	impl<M: Matcher> Iterator for Searcher<'_, '_, M> {
-		type Item = (usize, usize);
-
-		fn next(&mut self) -> Option<Self::Item> {
-			let (first, last) = self.matcher.next_match(&self.haystack[self.position..])?;
-			let result = (first + self.position, last + self.position);
-			self.position += last;
-
-			Some(result)
-		}
+	fn test_multibyte(line: &[u8], expected: &[(usize, usize)]) {
+		let matcher = ExactMatcher::new("ab".as_bytes());
+		let iter = Searcher::new(&matcher, line);
+		let items: Vec<(usize, usize)> = iter.collect();
+		assert_eq!(expected, items);
 	}
 
-	#[cfg(test)]
-	mod exact_searcher_tests {
-
-		use super::{super::matcher::ExactMatcher, *};
-
-		#[test]
-		fn test_normal() {
-			let matcher = ExactMatcher::new("a".as_bytes());
-			let iter = Searcher::new(&matcher, "a.a.a".as_bytes());
-			let items: Vec<(usize, usize)> = iter.collect();
-			assert_eq!(vec![(0, 1), (2, 3), (4, 5)], items);
-		}
-
-		#[test]
-		fn test_empty() {
-			let matcher = ExactMatcher::new("a".as_bytes());
-			let iter = Searcher::new(&matcher, "".as_bytes());
-			let items: Vec<(usize, usize)> = iter.collect();
-			assert!(items.is_empty());
-		}
-
-		fn test_multibyte(line: &[u8], expected: &[(usize, usize)]) {
-			let matcher = ExactMatcher::new("ab".as_bytes());
-			let iter = Searcher::new(&matcher, line);
-			let items: Vec<(usize, usize)> = iter.collect();
-			assert_eq!(expected, items);
-		}
-
-		#[test]
-		fn test_multibyte_normal() {
-			test_multibyte("...ab...ab...".as_bytes(), &[(3, 5), (8, 10)]);
-		}
-
-		#[test]
-		fn test_multibyte_needle_head_at_end() {
-			test_multibyte("a".as_bytes(), &[]);
-		}
-
-		#[test]
-		fn test_multibyte_starting_needle() {
-			test_multibyte("ab...ab...".as_bytes(), &[(0, 2), (5, 7)]);
-		}
-
-		#[test]
-		fn test_multibyte_trailing_needle() {
-			test_multibyte("...ab...ab".as_bytes(), &[(3, 5), (8, 10)]);
-		}
-
-		#[test]
-		fn test_multibyte_first_byte_false_match() {
-			test_multibyte("aA..aCaC..ab..aD".as_bytes(), &[(10, 12)]);
-		}
-
-		#[test]
-		fn test_searcher_with_exact_matcher() {
-			let matcher = ExactMatcher::new("<>".as_bytes());
-			let haystack = "<><>a<>b<><>cd<><>".as_bytes();
-			let mut searcher = Searcher::new(&matcher, haystack);
-			assert_eq!(searcher.next(), Some((0, 2)));
-			assert_eq!(searcher.next(), Some((2, 4)));
-			assert_eq!(searcher.next(), Some((5, 7)));
-			assert_eq!(searcher.next(), Some((8, 10)));
-			assert_eq!(searcher.next(), Some((10, 12)));
-			assert_eq!(searcher.next(), Some((14, 16)));
-			assert_eq!(searcher.next(), Some((16, 18)));
-			assert_eq!(searcher.next(), None);
-			assert_eq!(searcher.next(), None);
-		}
+	#[test]
+	fn test_multibyte_normal() {
+		test_multibyte("...ab...ab...".as_bytes(), &[(3, 5), (8, 10)]);
 	}
 
-	#[cfg(test)]
-	mod whitespace_searcher_tests {
-
-		use super::{super::matcher::WhitespaceMatcher, *};
-
-		#[test]
-		fn test_space() {
-			let matcher = WhitespaceMatcher {};
-			let iter = Searcher::new(&matcher, " . . ".as_bytes());
-			let items: Vec<(usize, usize)> = iter.collect();
-			assert_eq!(vec![(0, 1), (2, 3), (4, 5)], items);
-		}
-
-		#[test]
-		fn test_tab() {
-			let matcher = WhitespaceMatcher {};
-			let iter = Searcher::new(&matcher, "\t.\t.\t".as_bytes());
-			let items: Vec<(usize, usize)> = iter.collect();
-			assert_eq!(vec![(0, 1), (2, 3), (4, 5)], items);
-		}
-
-		#[test]
-		fn test_empty() {
-			let matcher = WhitespaceMatcher {};
-			let iter = Searcher::new(&matcher, "".as_bytes());
-			let items: Vec<(usize, usize)> = iter.collect();
-			assert!(items.is_empty());
-		}
-
-		fn test_multispace(line: &[u8], expected: &[(usize, usize)]) {
-			let matcher = WhitespaceMatcher {};
-			let iter = Searcher::new(&matcher, line);
-			let items: Vec<(usize, usize)> = iter.collect();
-			assert_eq!(expected, items);
-		}
-
-		#[test]
-		fn test_multispace_normal() {
-			test_multispace(
-				"...  ... \t...\t ... \t ...".as_bytes(),
-				&[(3, 5), (8, 10), (13, 15), (18, 21)],
-			);
-		}
-
-		#[test]
-		fn test_multispace_begin() {
-			test_multispace(" \t\t...".as_bytes(), &[(0, 3)]);
-		}
-
-		#[test]
-		fn test_multispace_end() {
-			test_multispace("...\t  ".as_bytes(), &[(3, 6)]);
-		}
-
-		#[test]
-		fn test_searcher_with_whitespace_matcher() {
-			let matcher = WhitespaceMatcher {};
-			let haystack = "\t a b \t cd\t\t".as_bytes();
-			let mut searcher = Searcher::new(&matcher, haystack);
-			assert_eq!(searcher.next(), Some((0, 2)));
-			assert_eq!(searcher.next(), Some((3, 4)));
-			assert_eq!(searcher.next(), Some((5, 8)));
-			assert_eq!(searcher.next(), Some((10, 12)));
-			assert_eq!(searcher.next(), None);
-			assert_eq!(searcher.next(), None);
-		}
+	#[test]
+	fn test_multibyte_needle_head_at_end() {
+		test_multibyte("a".as_bytes(), &[]);
 	}
+
+	#[test]
+	fn test_multibyte_starting_needle() {
+		test_multibyte("ab...ab...".as_bytes(), &[(0, 2), (5, 7)]);
+	}
+
+	#[test]
+	fn test_multibyte_trailing_needle() {
+		test_multibyte("...ab...ab".as_bytes(), &[(3, 5), (8, 10)]);
+	}
+
+	#[test]
+	fn test_multibyte_first_byte_false_match() {
+		test_multibyte("aA..aCaC..ab..aD".as_bytes(), &[(10, 12)]);
+	}
+
+	#[test]
+	fn test_searcher_with_exact_matcher() {
+		let matcher = ExactMatcher::new("<>".as_bytes());
+		let haystack = "<><>a<>b<><>cd<><>".as_bytes();
+		let mut searcher = Searcher::new(&matcher, haystack);
+		assert_eq!(searcher.next(), Some((0, 2)));
+		assert_eq!(searcher.next(), Some((2, 4)));
+		assert_eq!(searcher.next(), Some((5, 7)));
+		assert_eq!(searcher.next(), Some((8, 10)));
+		assert_eq!(searcher.next(), Some((10, 12)));
+		assert_eq!(searcher.next(), Some((14, 16)));
+		assert_eq!(searcher.next(), Some((16, 18)));
+		assert_eq!(searcher.next(), None);
+		assert_eq!(searcher.next(), None);
+	}
+}
+
+#[cfg(test)]
+mod whitespace_searcher_tests {
+
+	use super::{super::matcher::WhitespaceMatcher, *};
+
+	#[test]
+	fn test_space() {
+		let matcher = WhitespaceMatcher {};
+		let iter = Searcher::new(&matcher, " . . ".as_bytes());
+		let items: Vec<(usize, usize)> = iter.collect();
+		assert_eq!(vec![(0, 1), (2, 3), (4, 5)], items);
+	}
+
+	#[test]
+	fn test_tab() {
+		let matcher = WhitespaceMatcher {};
+		let iter = Searcher::new(&matcher, "\t.\t.\t".as_bytes());
+		let items: Vec<(usize, usize)> = iter.collect();
+		assert_eq!(vec![(0, 1), (2, 3), (4, 5)], items);
+	}
+
+	#[test]
+	fn test_empty() {
+		let matcher = WhitespaceMatcher {};
+		let iter = Searcher::new(&matcher, "".as_bytes());
+		let items: Vec<(usize, usize)> = iter.collect();
+		assert!(items.is_empty());
+	}
+
+	fn test_multispace(line: &[u8], expected: &[(usize, usize)]) {
+		let matcher = WhitespaceMatcher {};
+		let iter = Searcher::new(&matcher, line);
+		let items: Vec<(usize, usize)> = iter.collect();
+		assert_eq!(expected, items);
+	}
+
+	#[test]
+	fn test_multispace_normal() {
+		test_multispace("...  ... \t...\t ... \t ...".as_bytes(), &[
+			(3, 5),
+			(8, 10),
+			(13, 15),
+			(18, 21),
+		]);
+	}
+
+	#[test]
+	fn test_multispace_begin() {
+		test_multispace(" \t\t...".as_bytes(), &[(0, 3)]);
+	}
+
+	#[test]
+	fn test_multispace_end() {
+		test_multispace("...\t  ".as_bytes(), &[(3, 6)]);
+	}
+
+	#[test]
+	fn test_searcher_with_whitespace_matcher() {
+		let matcher = WhitespaceMatcher {};
+		let haystack = "\t a b \t cd\t\t".as_bytes();
+		let mut searcher = Searcher::new(&matcher, haystack);
+		assert_eq!(searcher.next(), Some((0, 2)));
+		assert_eq!(searcher.next(), Some((3, 4)));
+		assert_eq!(searcher.next(), Some((5, 8)));
+		assert_eq!(searcher.next(), Some((10, 12)));
+		assert_eq!(searcher.next(), None);
+		assert_eq!(searcher.next(), None);
+	}
+}
 }
 
 use matcher::{ExactMatcher, Matcher, WhitespaceMatcher};
@@ -332,8 +328,8 @@ use searcher::Searcher;
 
 struct Options<'a> {
 	out_delimiter: Option<&'a [u8]>,
-	line_ending: LineEnding,
-	field_opts: Option<FieldOptions<'a>>,
+	line_ending:   LineEnding,
+	field_opts:    Option<FieldOptions<'a>>,
 }
 
 enum Delimiter<'a> {
@@ -342,7 +338,7 @@ enum Delimiter<'a> {
 }
 
 struct FieldOptions<'a> {
-	delimiter: Delimiter<'a>,
+	delimiter:      Delimiter<'a>,
 	only_delimited: bool,
 }
 
@@ -358,12 +354,41 @@ impl Default for Delimiter<'_> {
 	}
 }
 
-fn list_to_ranges(list: &str, complement: bool) -> Result<Vec<Range>, String> {
+fn list_to_ranges(list: &str, complement: bool, fields: bool) -> Result<Vec<Range>, String> {
+	check_list(list, fields).map_err(|message| format!("{message}\nTry 'cut --help' for more information."))?;
 	if complement {
 		Range::from_list(list).map(|r| uucore::ranges::complement(&r))
 	} else {
 		Range::from_list(list)
 	}
+}
+
+/// Rejects a malformed `-b`/`-c` (`fields` false) or `-f` list with GNU cut's
+/// diagnostic; uucore's parser words the same failures differently.
+fn check_list(list: &str, fields: bool) -> Result<(), String> {
+	let number = |text: &str| match text.parse::<usize>() {
+		Ok(0) if fields => Err("fields are numbered from 1".to_owned()),
+		Ok(0) => Err("byte/character positions are numbered from 1".to_owned()),
+		Ok(usize::MAX) if fields => Err(format!("field number {} is too large", text.quote())),
+		Ok(usize::MAX) => Err(format!("byte/character offset {} is too large", text.quote())),
+		Ok(value) => Ok(value),
+		Err(_) if fields => Err(format!("invalid field value {}", text.quote())),
+		Err(_) => Err(format!("invalid byte/character position {}", text.quote())),
+	};
+	for item in list.split([',', ' ']) {
+		match item.split_once('-') {
+			None => _ = number(item)?,
+			Some(("", "")) => return Err("invalid range with no endpoint: -".to_owned()),
+			Some((low, "")) => _ = number(low)?,
+			Some(("", high)) => _ = number(high)?,
+			Some((low, high)) => {
+				if number(low)? > number(high)? {
+					return Err("invalid decreasing range".to_owned());
+				}
+			},
+		}
+	}
+	Ok(())
 }
 
 fn cut_bytes<R: Read, W: Write>(
@@ -737,11 +762,7 @@ where
 	let inputs = filenames
 		.into_iter()
 		.map(|name| {
-			let path = if name == "-" {
-				None
-			} else {
-				Some(host.resolve(name))
-			};
+			let path = if name == "-" { None } else { Some(host.resolve(name)) };
 			(name, path)
 		})
 		.collect::<Vec<_>>();
@@ -757,9 +778,7 @@ where
 			host
 				.fs()
 				.open(path)
-				.map_err(|error| {
-					io::Error::new(error.kind(), format!("{}: {error}", filename.maybe_quote()))
-				})
+				.map_err(|error| io::Error::new(error.kind(), format!("{}: {error}", filename.maybe_quote())))
 				.and_then(|file| match mode {
 					Mode::Bytes(ranges, opts) | Mode::Characters(ranges, opts) => {
 						cut_bytes(file, &mut out, ranges, opts)
@@ -839,7 +858,8 @@ fn get_delimiters(matches: &ArgMatches) -> Result<(Delimiter<'_>, Option<&[u8]>)
 			if value.is_empty() {
 				Ok(&b"\0"[..])
 			} else {
-				os_bytes(value).ok_or_else(|| format!("invalid argument {}", value.maybe_quote()))
+				os_bytes(value)
+					.ok_or_else(|| format!("invalid argument {}", value.maybe_quote()))
 			}
 		})
 		.transpose()?;
@@ -884,29 +904,26 @@ fn cut_main(matches: &ArgMatches, host: &mut Host) -> Result<i32, String> {
 		matches.get_one::<String>(options::CHARACTERS),
 		matches.get_one::<String>(options::FIELDS),
 	) {
-		(1, Some(ranges), None, None) => list_to_ranges(ranges, complement).map(|ranges| {
+		(1, Some(ranges), None, None) => list_to_ranges(ranges, complement, false).map(|ranges| {
 			Mode::Bytes(ranges, Options { out_delimiter, line_ending, field_opts: None })
 		}),
-		(1, None, Some(ranges), None) => list_to_ranges(ranges, complement).map(|ranges| {
+		(1, None, Some(ranges), None) => list_to_ranges(ranges, complement, false).map(|ranges| {
 			Mode::Characters(ranges, Options { out_delimiter, line_ending, field_opts: None })
 		}),
-		(1, None, None, Some(ranges)) => list_to_ranges(ranges, complement).map(|ranges| {
-			Mode::Fields(
-				ranges,
-				Options {
-					out_delimiter,
-					line_ending,
-					field_opts: Some(FieldOptions { delimiter, only_delimited }),
-				},
-			)
+		(1, None, None, Some(ranges)) => list_to_ranges(ranges, complement, true).map(|ranges| {
+			Mode::Fields(ranges, Options {
+				out_delimiter,
+				line_ending,
+				field_opts: Some(FieldOptions { delimiter, only_delimited }),
+			})
 		}),
 		(2.., ..) => Err(
 			"invalid usage: expects no more than one of --fields (-f), --chars (-c) or --bytes (-b)"
 				.to_owned(),
 		),
-		_ => {
-			Err("invalid usage: expects one of --fields (-f), --chars (-c) or --bytes (-b)".to_owned())
-		},
+		_ => Err(
+			"invalid usage: expects one of --fields (-f), --chars (-c) or --bytes (-b)".to_owned(),
+		),
 	};
 
 	let mode = match mode_parse? {
@@ -916,10 +933,11 @@ fn cut_main(matches: &ArgMatches, host: &mut Host) -> Result<i32, String> {
 					.into(),
 			);
 		},
-		Mode::Bytes(..) | Mode::Characters(..) if matches.get_flag(options::WHITESPACE_DELIMITED) => {
+		Mode::Bytes(..) | Mode::Characters(..)
+			if matches.get_flag(options::WHITESPACE_DELIMITED) =>
+		{
 			return Err(
-				"invalid input: The '-w' option can only be used when printing a sequence of fields"
-					.into(),
+				"invalid input: The '-w' option can only be used when printing a sequence of fields".into(),
 			);
 		},
 		Mode::Bytes(..) | Mode::Characters(..) if matches.get_flag(options::ONLY_DELIMITED) => {
@@ -1065,6 +1083,27 @@ mod integration_tests {
 		assert_eq!(code, 0);
 		assert_eq!(capture.out(), "bcd\n");
 		assert_eq!(capture.err(), "");
+	}
+
+	// Failure: a bad list printed uucore's `range '0' was invalid: …` wording
+	// instead of GNU cut's message and pointer to `--help`.
+	#[test]
+	fn bad_lists_use_gnu_diagnostics() {
+		for (args, message) in [
+			(&["-f0"][..], "fields are numbered from 1"),
+			(&["-c0"][..], "byte/character positions are numbered from 1"),
+			(&["-f3-1"][..], "invalid decreasing range"),
+			(&["-b-"][..], "invalid range with no endpoint: -"),
+			(&["-fx"][..], "invalid field value 'x'"),
+		] {
+			let (code, capture) = run_util::<Cut>(args, "a\n", "/");
+			assert_eq!(code, 1, "{args:?}");
+			assert_eq!(
+				capture.err(),
+				format!("cut: {message}\nTry 'cut --help' for more information.\n"),
+				"{args:?}"
+			);
+		}
 	}
 
 	#[test]

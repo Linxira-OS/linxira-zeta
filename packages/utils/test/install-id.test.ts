@@ -9,8 +9,8 @@ import {
 	getInstallId,
 	setAgentDir,
 	setProfile,
-} from "@linxiraos/pi-utils/dirs";
-import { Snowflake } from "@linxiraos/pi-utils/snowflake";
+} from "@oh-my-pi/pi-utils/dirs";
+import { Snowflake } from "@oh-my-pi/pi-utils/snowflake";
 
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
@@ -18,37 +18,28 @@ describe("getInstallId", () => {
 	let tempRoot = "";
 	let originalAgentDir = "";
 	let originalConfigDir: string | undefined;
-	let originalHome: string | undefined;
-	let originalUserProfile: string | undefined;
 
 	beforeEach(async () => {
 		originalAgentDir = getAgentDir();
-		originalConfigDir = process.env.ZETA_CONFIG_DIR;
-		originalHome = process.env.HOME;
-		originalUserProfile = process.env.USERPROFILE;
+		originalConfigDir = process.env.PI_CONFIG_DIR;
 		const slug = `omp-install-id-${Snowflake.next()}`;
 		tempRoot = path.join(os.tmpdir(), slug);
 		await fs.mkdir(tempRoot, { recursive: true });
-		// Anchor home at the temp root; ZETA_CONFIG_DIR is a relative name, so
-		// the install-id file lands inside our temp tree without `..`.
-		process.env.HOME = tempRoot;
-		process.env.USERPROFILE = tempRoot;
-		process.env.ZETA_CONFIG_DIR = ".zeta";
-		setAgentDir(path.join(tempRoot, ".zeta", "agent"));
+		// Point the resolver's config root at the temp dir. Using PI_CONFIG_DIR
+		// keeps the parent equal to os.homedir() but flips the basename, so the
+		// install-id file lands inside our temp tree.
+		process.env.PI_CONFIG_DIR = path.relative(os.homedir(), tempRoot);
+		setAgentDir(path.join(tempRoot, "agent"));
 		__resetInstallIdCacheForTests();
 	});
 
 	afterEach(async () => {
 		__resetInstallIdCacheForTests();
 		if (originalConfigDir === undefined) {
-			delete process.env.ZETA_CONFIG_DIR;
+			delete process.env.PI_CONFIG_DIR;
 		} else {
-			process.env.ZETA_CONFIG_DIR = originalConfigDir;
+			process.env.PI_CONFIG_DIR = originalConfigDir;
 		}
-		if (originalHome === undefined) delete process.env.HOME;
-		else process.env.HOME = originalHome;
-		if (originalUserProfile === undefined) delete process.env.USERPROFILE;
-		else process.env.USERPROFILE = originalUserProfile;
 		setAgentDir(originalAgentDir);
 		await fs.rm(tempRoot, { recursive: true, force: true });
 	});

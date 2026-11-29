@@ -878,7 +878,7 @@ function draftFromProvider(provider: ModelProviderRecord): Draft {
     remoteCompactionEndpoint: provider.remoteCompaction?.endpoint ?? "",
     remoteCompactionModel: provider.remoteCompaction?.model ?? "",
     models: provider.models.map((model) => ({ ...model })),
-    modelOverrides: { ...(provider.modelOverrides ?? {}) },
+    modelOverrides: { ...provider.modelOverrides },
   };
 }
 
@@ -3084,7 +3084,7 @@ export function ModelConfigPage({ client, sessionId, workspaceId, runtimeAvailab
   };
 
   const saveFallback = async (role: string, primary: string) => {
-    const chains = { ...(data?.fallbackChains ?? {}) };
+    const chains = { ...data?.fallbackChains };
     const nextChain = [...(fallbackDraft ?? chains[role] ?? chains[primary] ?? [])];
     chains[role] = nextChain;
     const revertPolicy = revertPolicyDraft ?? data?.fallbackRevertPolicy ?? "cooldown-expiry";

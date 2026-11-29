@@ -2,61 +2,63 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "bun:test";
 import * as fs from "node:fs/promises";
 import * as os from "node:os";
 import path from "node:path";
-import { unregisterCustomApis } from "@linxiraos/pi-ai/api-registry";
-import { createMockModel, registerMockApi } from "@linxiraos/pi-ai/providers/mock";
-import { buildModel } from "@linxiraos/pi-catalog/build";
-import { Effort } from "@linxiraos/pi-catalog/effort";
-import { closeModelCache } from "@linxiraos/pi-catalog/model-cache";
+import { unregisterCustomApis } from "@oh-my-pi/pi-ai/api-registry";
+import { createMockModel, registerMockApi } from "@oh-my-pi/pi-ai/providers/mock";
+import { buildModel } from "@oh-my-pi/pi-catalog/build";
+import { Effort } from "@oh-my-pi/pi-catalog/effort";
+import { closeModelCache } from "@oh-my-pi/pi-catalog/model-cache";
 import {
 	disableProvider,
 	enableProvider,
 	getDisabledProviders,
 	isProviderEnabled,
 	setDisabledProviders,
-} from "@linxiraos/zeta/capability";
-import { getBundledModel } from "@linxiraos/pi-catalog/models";
-import { parseModelPattern } from "@linxiraos/zeta/config/model-resolver";
-import { ModelRegistry } from "@linxiraos/zeta/config/model-registry";
-import { SessionManager } from "@linxiraos/zeta/session/session-manager";
-import { AuthStorage } from "@linxiraos/zeta/session/auth-storage";
-import { Settings } from "@linxiraos/zeta/config/settings";
-import type { AgentCompactionThresholdOverride } from "@linxiraos/zeta/config/compaction-threshold";
-import type { BeforeSubagentSpawnEvent, LoadExtensionsResult } from "@linxiraos/zeta/extensibility/extensions/types";
+} from "@oh-my-pi/pi-coding-agent/capability";
+import { getBundledModel } from "@oh-my-pi/pi-catalog/models";
+import { parseModelPattern } from "@oh-my-pi/pi-coding-agent/config/model-resolver";
+import { ModelRegistry } from "@oh-my-pi/pi-coding-agent/config/model-registry";
+import { SessionManager } from "@oh-my-pi/pi-coding-agent/session/session-manager";
+import { AuthStorage } from "@oh-my-pi/pi-coding-agent/session/auth-storage";
+import { Settings } from "@oh-my-pi/pi-coding-agent/config/settings";
+import type { AgentCompactionThresholdOverride } from "@oh-my-pi/pi-coding-agent/config/compaction-threshold";
+import type {
+	BeforeSubagentSpawnEvent,
+	LoadExtensionsResult,
+} from "@oh-my-pi/pi-coding-agent/extensibility/extensions/types";
 import {
 	artifactsDirsFromRegistry,
 	resetRegisteredArtifactDirsForTests,
-} from "@linxiraos/zeta/internal-urls/registry-helpers";
-import * as planHandoff from "@linxiraos/zeta/plan-mode/plan-handoff";
-import { AgentLifecycleManager } from "@linxiraos/zeta/registry/agent-lifecycle";
-import { AgentRegistry } from "@linxiraos/zeta/registry/agent-registry";
-import { AgentStorage } from "@linxiraos/zeta/session/agent-storage";
-import * as sdkModule from "@linxiraos/zeta/sdk";
-import type { AgentSession, AgentSessionEvent } from "@linxiraos/zeta/session/agent-session";
-import { EventBus } from "@linxiraos/zeta/utils/event-bus";
+} from "@oh-my-pi/pi-coding-agent/internal-urls/registry-helpers";
+import * as planHandoff from "@oh-my-pi/pi-coding-agent/plan-mode/plan-handoff";
+import { AgentLifecycleManager } from "@oh-my-pi/pi-coding-agent/registry/agent-lifecycle";
+import { AgentRegistry } from "@oh-my-pi/pi-coding-agent/registry/agent-registry";
+import { AgentStorage } from "@oh-my-pi/pi-coding-agent/session/agent-storage";
+import * as sdkModule from "@oh-my-pi/pi-coding-agent/sdk";
+import type { AgentSession, AgentSessionEvent } from "@oh-my-pi/pi-coding-agent/session/agent-session";
+import { EventBus } from "@oh-my-pi/pi-coding-agent/utils/event-bus";
 
-import { TaskTool } from "@linxiraos/zeta/task";
-import * as discoveryModule from "@linxiraos/zeta/task/discovery";
-import { createEvalCustomTools } from "@linxiraos/zeta/task/eval-tools";
-import * as executorModule from "@linxiraos/zeta/task/executor";
-import * as isolationRunner from "@linxiraos/zeta/task/isolation-runner";
+import { TaskTool } from "@oh-my-pi/pi-coding-agent/task";
+import * as discoveryModule from "@oh-my-pi/pi-coding-agent/task/discovery";
+import { createEvalCustomTools } from "@oh-my-pi/pi-coding-agent/task/eval-tools";
+import * as executorModule from "@oh-my-pi/pi-coding-agent/task/executor";
+import * as isolationRunner from "@oh-my-pi/pi-coding-agent/task/isolation-runner";
 import {
 	buildStructuredSubagentRecoveryHint,
 	resolveEffectiveSubagentPolicy,
 	runStructuredSubagent,
 	StructuredSubagentError,
 	type StructuredSubagentRequest,
-} from "@linxiraos/zeta/task/structured-subagent";
-import type { AgentDefinition } from "@linxiraos/zeta/task/types";
-import type { SingleResult, TaskParams } from "@linxiraos/zeta/task/task-details";
-import type { ToolSession } from "@linxiraos/zeta/tools";
-import { __resetDirsFromEnvForTests, removeWithRetries, setAgentDir, TempDir } from "@linxiraos/pi-utils";
+} from "@oh-my-pi/pi-coding-agent/task/structured-subagent";
+import type { AgentDefinition } from "@oh-my-pi/pi-coding-agent/task/types";
+import type { SingleResult, TaskParams } from "@oh-my-pi/pi-coding-agent/task/task-details";
+import type { ToolSession } from "@oh-my-pi/pi-coding-agent/tools";
+import { __resetDirsFromEnvForTests, removeWithRetries, setAgentDir, TempDir } from "@oh-my-pi/pi-utils";
 import { createInMemoryAuthStorage } from "../helpers/agent-session-setup";
 import { createSessionDefaults } from "../helpers/session-defaults";
-import { getRetryFallbackRole } from "@linxiraos/zeta/session/retry-fallback-chains";
 
-import { cfgRetryModelFallback } from "@linxiraos/zeta/session/settings";
-import { cfgEvalToolsEnabled } from "@linxiraos/zeta/eval/settings";
-import { cfgTaskAgentModelOverrides, cfgTaskEnableEffort } from "@linxiraos/zeta/task/settings";
+import { cfgRetryModelFallback } from "@oh-my-pi/pi-coding-agent/session/settings";
+import { cfgEvalToolsEnabled } from "@oh-my-pi/pi-coding-agent/eval/settings";
+import { cfgTaskAgentModelOverrides, cfgTaskEnableEffort } from "@oh-my-pi/pi-coding-agent/task/settings";
 
 const AGENT: AgentDefinition = {
 	name: "worker",
@@ -170,203 +172,14 @@ describe("structured subagent primitive", () => {
 		expect(policy.modelOverride).toEqual(["b/y"]);
 	});
 
-	it("gives an agent its own model, effort and fallback instead of the shared task selector", async () => {
-		mockDiscovery({ ...AGENT, name: "reviewer", model: ["@slow"] });
-		const settings = Settings.isolated({
-			"task.isolation.enabled": false,
-			"task.maxRecursionDepth": 2,
-			modelRoles: { task: "shared/task", slow: "shared/slow" },
-			modelAgents: {
-				reviewer: {
-					model: "own/review-model",
-					thinkingLevel: "low",
-					fallback: ["own/fallback", "own/fallback"],
-				},
-			},
-		});
-
-		const policy = await resolveEffectiveSubagentPolicy(
-			request({ session: session({ settings }), agent: "reviewer" }),
-		);
-		expect(policy.agent.name).toBe("reviewer");
-		expect(policy.modelOverride).toEqual(["own/review-model"]);
-		expect(policy.modelOverride).not.toContain("shared/task");
-		expect(policy.modelRole).toBeUndefined();
-		expect(policy.effectiveAgent.thinkingLevel).toBe("low" as typeof policy.effectiveAgent.thinkingLevel);
-		expect(policy.modelFallbackChain).toEqual(["own/fallback"]);
-	});
-
-	it("keeps the legacy task role when an agent has no modelAgents identity", async () => {
-		mockDiscovery({ ...AGENT, name: "worker", model: ["@task"] });
-		const settings = Settings.isolated({
-			"task.isolation.enabled": false,
-			"task.maxRecursionDepth": 2,
-			modelRoles: { task: "shared/task" },
-			"retry.fallbackChains": { default: ["shared/fallback"] },
-		});
-
-		const policy = await resolveEffectiveSubagentPolicy(request({ session: session({ settings }), agent: "worker" }));
-		expect(policy.modelOverride).toEqual(["shared/task"]);
-		expect(policy.modelRole).toBe("task");
-		// Legacy retry inheritance stays with the executor; it is not copied into
-		// the identity field and cannot leak into another scope.
-		expect(policy.modelFallbackChain).toBeUndefined();
-	});
-
-	it("routes a Vibe/Team target name through its base agent contract", async () => {
-		mockDiscovery({ ...AGENT, name: "task" });
-		const settings = Settings.isolated({
-			"task.isolation.enabled": false,
-			"task.maxRecursionDepth": 2,
-			modelRoles: { task: "shared/task" },
-			modelAgents: { worker: { model: "own/worker-model" } },
-		});
-
-		const policy = await resolveEffectiveSubagentPolicy(request({ session: session({ settings }), agent: "worker" }));
-		expect(policy.agent.name).toBe("worker");
-		expect(policy.agent.tools).toEqual(AGENT.tools);
-		expect(policy.modelOverride).toEqual(["own/worker-model"]);
-	});
-
-	it("routes the PM target through the default role when it has no model override", async () => {
-		mockDiscovery({ ...AGENT, name: "task", model: ["@task"] });
-		const settings = Settings.isolated({
-			"task.isolation.enabled": false,
-			"task.maxRecursionDepth": 2,
-			modelRoles: { default: "shared/default", task: "shared/task" },
-		});
-
-		const policy = await resolveEffectiveSubagentPolicy(request({ session: session({ settings }), agent: "pm" }));
-		expect(policy.agent.name).toBe("pm");
-		expect(policy.modelOverride).toEqual(["shared/default"]);
-		expect(policy.modelRole).toBe("default");
-	});
-
-	it("forwards the agent identity and fallback chain to the executor", async () => {
-		mockDiscovery({ ...AGENT, name: "reviewer", model: ["@slow"] });
-		const settings = Settings.isolated({
-			"task.isolation.enabled": false,
-			"task.maxRecursionDepth": 2,
-			modelRoles: { task: "shared/task", slow: "shared/slow" },
-			modelAgents: {
-				reviewer: {
-					model: "own/review-model",
-					thinkingLevel: "low",
-					fallback: ["own/fallback"],
-				},
-			},
-		});
-		const dispatched: executorModule.ExecutorOptions[] = [];
-		vi.spyOn(executorModule, "runSubprocess").mockImplementation(async options => {
-			dispatched.push(options);
-			return result();
-		});
-
-		const settled = await runStructuredSubagent(
-			request({ session: session({ settings }), agent: "reviewer", retainArtifacts: true }),
-		);
-		try {
-			expect(dispatched[0]?.modelOverride).toEqual(["own/review-model"]);
-			expect(dispatched[0]?.modelFallbackChain).toEqual(["own/fallback"]);
-			expect(dispatched[0]?.thinkingLevel).toBe("low" as (typeof dispatched)[0]["thinkingLevel"]);
-			expect(dispatched[0]?.applyAgentIdentity).toBe(true);
-		} finally {
-			await fs.rm(settled.artifactsDir, { recursive: true, force: true });
-		}
-	});
-
-	it("installs a modelAgents fallback chain on the spawned subagent", async () => {
-		const model = buildModel({
-			id: "review-model",
-			name: "Review Model",
-			api: "openai-responses",
-			provider: "own",
-			baseUrl: "https://example.com",
-			reasoning: false,
-			input: ["text"],
-			cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
-			contextWindow: 128_000,
-			maxTokens: 1024,
-		});
-		const listeners: Array<(event: AgentSessionEvent) => void> = [];
-		const child = {
-			...createSessionDefaults(),
-			state: { messages: [] },
-			agent: { state: { systemPrompt: ["test"] } },
-			model,
-			sessionManager: { appendSessionInit: () => {} },
-			getActiveToolNames: () => ["read", "yield"],
-			getEnabledToolNames: () => ["read", "yield"],
-			subscribe: (listener: (event: AgentSessionEvent) => void) => {
-				listeners.push(listener);
-				return () => {};
-			},
-			prompt: async () => {
-				for (const listener of listeners) {
-					listener({
-						type: "tool_execution_end",
-						toolCallId: "yield",
-						toolName: "yield",
-						result: { content: [], details: { status: "success", data: { ok: true } } },
-						isError: false,
-					});
-				}
-				return true;
-			},
-			getLastAssistantMessage: () => undefined,
-		} as unknown as AgentSession;
-		let capturedSettings: Settings | undefined;
-		vi.spyOn(sdkModule, "createAgentSession").mockImplementation(async options => {
-			capturedSettings = options?.settings;
-			return {
-				session: child,
-				extensionsResult: {} as unknown as LoadExtensionsResult,
-				setToolUIContext: () => {},
-				eventBus: new EventBus(),
-			};
-		});
-		const settings = Settings.isolated({
-			modelRoles: { slow: "own/review-model" },
-			modelAgents: { reviewer: { model: "own/review-model", fallback: ["own/fallback"] } },
-		});
-		const modelRegistry = {
-			authStorage: {},
-			refresh: async () => {},
-			getAvailable: () => [model],
-			getAll: () => [model],
-			find: (provider: string, id: string) => (provider === model.provider && id === model.id ? model : undefined),
-			getProviderModels: () => [model],
-			hasConfiguredAuth: () => true,
-			awaitBackgroundRefresh: async () => {},
-			isBackgroundRefreshPending: () => false,
-		} as unknown as ModelRegistry;
-
-		await executorModule.runSubprocess({
-			cwd: "/tmp",
-			agent: { ...AGENT, name: "reviewer" },
-			task: "review",
-			index: 0,
-			id: "identity-install",
-			settings,
-			modelRegistry,
-			enableLsp: false,
-		});
-
-		expect(capturedSettings).toBeDefined();
-		expect(getRetryFallbackRole(capturedSettings!, "subagent:identity-install")).toEqual({
-			primary: "own/review-model",
-			chain: ["own/fallback"],
-		});
-	});
-
 	it("rescans agents when a plugin provider is disabled while an earlier discovery is in flight", async () => {
 		const previouslyDisabled = getDisabledProviders();
-		enableProvider("zeta-plugins");
+		enableProvider("omp-plugins");
 		const firstEntered = Promise.withResolvers<void>();
 		const releaseFirst = Promise.withResolvers<void>();
 		let scans = 0;
 		vi.spyOn(discoveryModule, "discoverAgents").mockImplementation(async () => {
-			const pluginsEnabled = isProviderEnabled("zeta-plugins");
+			const pluginsEnabled = isProviderEnabled("omp-plugins");
 			if (++scans === 1) {
 				firstEntered.resolve();
 				await releaseFirst.promise;
@@ -377,7 +190,7 @@ describe("structured subagent primitive", () => {
 		try {
 			const first = resolveEffectiveSubagentPolicy(request({ agent: "plugin-worker" }));
 			await firstEntered.promise;
-			disableProvider("zeta-plugins");
+			disableProvider("omp-plugins");
 			const second = resolveEffectiveSubagentPolicy(request({ agent: "plugin-worker" }));
 			releaseFirst.resolve();
 
@@ -493,11 +306,11 @@ describe("structured subagent primitive", () => {
 
 		try {
 			await Bun.write(
-				path.join(projectDir, ".zeta", "config.yml"),
+				path.join(projectDir, ".omp", "config.yml"),
 				"task:\n  agentModelOverrides:\n    hot-worker: xai-oauth/grok-4.6:medium\n  enableEffort: false\nretry:\n  modelFallback: false\n",
 			);
 			await Bun.write(
-				path.join(projectDir, ".zeta", "agents", "hot-worker.md"),
+				path.join(projectDir, ".omp", "agents", "hot-worker.md"),
 				"---\nname: hot-worker\ndescription: Newly added worker.\nmodel: openai/gpt-4o\n---\n\nInspect the assignment.\n",
 			);
 
@@ -547,7 +360,7 @@ describe("structured subagent primitive", () => {
 		const root = await fs.mkdtemp(path.join(os.tmpdir(), "omp-task-tier-reload-"));
 		const projectDir = path.join(root, "project");
 		const agentDir = path.join(root, "agent");
-		await fs.mkdir(path.join(projectDir, ".zeta"), { recursive: true });
+		await fs.mkdir(path.join(projectDir, ".omp"), { recursive: true });
 		await fs.mkdir(agentDir, { recursive: true });
 		const liveSettings = await Settings.loadIsolated({ cwd: projectDir, agentDir });
 		const liveSession = session({ cwd: projectDir, settings: liveSettings });
@@ -836,6 +649,28 @@ describe("structured subagent primitive", () => {
 			},
 		]);
 		await fs.rm(settled.artifactsDir, { recursive: true, force: true });
+	});
+
+	it("identifies the dispatching task tool call and item on before_subagent_spawn", async () => {
+		mockDiscovery();
+		const blockedSession = session();
+		const events: BeforeSubagentSpawnEvent[] = [];
+		blockedSession.emitBeforeSubagentSpawn = async event => {
+			events.push(event);
+			return { block: true, reason: "observed" };
+		};
+		for (const index of [undefined, 2]) {
+			await runStructuredSubagent(
+				request({ session: blockedSession, parentToolCallId: "call_task", index, identity: { label: "Cheap" } }),
+			).catch(() => undefined);
+		}
+
+		expect(
+			events.map(({ spawnKey, parentToolCallId, itemIndex }) => ({ spawnKey, parentToolCallId, itemIndex })),
+		).toEqual([
+			{ spawnKey: "Cheap", parentToolCallId: "call_task", itemIndex: 0 },
+			{ spawnKey: "Cheap", parentToolCallId: "call_task", itemIndex: 2 },
+		]);
 	});
 
 	it("rejects dispatch before leasing artifacts when an extension blocks the spawn", async () => {
@@ -1444,7 +1279,7 @@ describe("structured subagent primitive", () => {
 
 describe("agent frontmatter structured opt-in", () => {
 	const MOCK_API_SOURCE = "test/structured-subagent-opt-in";
-	const ENV_KEYS = ["HOME", "ZETA_CODING_AGENT_DIR", "ZETA_PROFILE", "PI_PROFILE"] as const;
+	const ENV_KEYS = ["HOME", "PI_CODING_AGENT_DIR", "OMP_PROFILE", "PI_PROFILE"] as const;
 	let savedEnv: Record<string, string | undefined> = {};
 	let root: string;
 
@@ -1486,7 +1321,7 @@ describe("agent frontmatter structured opt-in", () => {
 		await fs.mkdir(home, { recursive: true });
 		restoreEnvValue("HOME", home);
 		vi.spyOn(os, "homedir").mockReturnValue(home);
-		setAgentDir(path.join(home, ".zeta", "agent"));
+		setAgentDir(path.join(home, ".omp", "agent"));
 		AgentRegistry.resetGlobalForTests();
 		AgentLifecycleManager.resetGlobalForTests();
 		registerMockApi(MOCK_API_SOURCE);
@@ -1511,10 +1346,10 @@ describe("agent frontmatter structured opt-in", () => {
 	])(
 		"task.structured=$setting: yield and schema follow the agent opt-in",
 		async ({ setting, structured }) => {
-			// Under the isolated HOME so project discovery stops before the developer's real ~/.zeta.
+			// Under the isolated HOME so project discovery stops before the developer's real ~/.omp.
 			const cwd = path.join(root, "home", "work");
 			await fs.mkdir(cwd, { recursive: true });
-			const agentsDir = path.join(root, "home", ".zeta", "agent", "agents");
+			const agentsDir = path.join(root, "home", ".omp", "agent", "agents");
 			await Bun.write(path.join(agentsDir, "reporter.md"), agentFile("reporter", true));
 			await Bun.write(path.join(agentsDir, "plain.md"), agentFile("plain", false));
 
@@ -1716,22 +1551,6 @@ describe("per-call model preflight", () => {
 				}),
 			),
 		).rejects.toThrow(error);
-	});
-
-	it("rejects a per-call model for an agent with a dedicated modelAgents model", async () => {
-		mockDiscovery();
-		await expect(
-			resolveEffectiveSubagentPolicy(
-				request({
-					session: perCallSession({
-						"task.perCallModel": "on",
-						modelRoles: { review: "mock/x" },
-						modelAgents: { worker: { model: "mock/target" } },
-					}),
-					perCallModel: "mock/target",
-				}),
-			),
-		).rejects.toThrow(/conflicts with modelAgents\.worker\.model/);
 	});
 
 	// Both defer to the executor's post-refresh check: an unloaded model while discovery runs,

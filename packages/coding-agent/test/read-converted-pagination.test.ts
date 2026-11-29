@@ -1,6 +1,5 @@
-// @ts-nocheck — merge checkpoint: test callsites lag the OMP 19.1 API migration
 import { expect, test } from "bun:test";
-import type { AgentToolContext } from "@linxiraos/pi-agent-core";
+import type { AgentToolContext } from "@oh-my-pi/pi-agent-core";
 import { Settings } from "../src/config/settings";
 import type { ToolSession } from "../src/sdk";
 import { postProcessToolResult } from "../src/tools/output-meta";

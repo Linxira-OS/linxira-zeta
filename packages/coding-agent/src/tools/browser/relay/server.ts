@@ -16,7 +16,7 @@
  * user's logged-in browser.
  */
 import { macOSFrontApp } from "@linxiraos/pi-natives";
-import { logger, parseFlag } from "@linxiraos/pi-utils";
+import { parseFlag } from "@linxiraos/pi-utils";
 import { VERSION } from "@linxiraos/pi-utils/dirs";
 import { RelayBridge } from "./bridge";
 import { extensionIdForPath, installedRelayExtensionStamp } from "./extension-files";

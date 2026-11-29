@@ -2,7 +2,8 @@ import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import * as fs from "node:fs/promises";
 import * as os from "node:os";
 import * as path from "node:path";
-import { refreshDirsFromEnv } from "@linxiraos/pi-utils";
+import { refreshDirsFromEnv } from "@oh-my-pi/pi-utils";
+import { ModelRegistry } from "../../src/config/model-registry";
 import { Settings } from "../../src/config/settings";
 import { SecurityStore } from "../../src/security";
 import { handleSecurityCommand } from "../../src/slash-commands/helpers/security";
@@ -10,7 +11,8 @@ import type { SlashCommandRuntime } from "../../src/slash-commands/types";
 import type { ToolSession } from "../../src/tools";
 import { SecurityScanTool } from "../../src/tools/security-scan";
 
-import { cfgSecurityEnabled } from "@linxiraos/zeta/tools/settings";
+import { cfgSecurityEnabled } from "@oh-my-pi/pi-coding-agent/tools/settings";
+import { createInMemoryAuthStorage } from "../helpers/agent-session-setup";
 
 const SARIF_FIXTURE = path.join(import.meta.dir, "..", "fixtures", "security", "generic-results.sarif");
 let temporaryRoot = "";
@@ -20,7 +22,7 @@ let settings: Settings;
 let output: string[] = [];
 
 beforeEach(async () => {
-	temporaryRoot = await fs.mkdtemp(path.join(os.tmpdir(), "zeta-security-slash-"));
+	temporaryRoot = await fs.mkdtemp(path.join(os.tmpdir(), "omp-security-slash-"));
 	repositoryRoot = path.join(temporaryRoot, "repo");
 	await fs.mkdir(repositoryRoot);
 	previousStateHome = process.env.XDG_STATE_HOME;
@@ -86,6 +88,31 @@ describe("/security", () => {
 		expect((await store.getFinding(scanId, finding.id))?.disposition.rationale).toBeUndefined();
 	});
 
+	test("enabling the tool lets status read the local operation store", async () => {
+		const authStorage = createInMemoryAuthStorage();
+		try {
+			const tool = new SecurityScanTool({
+				cwd: repositoryRoot,
+				hasUI: false,
+				getSessionFile: () => null,
+				getSessionSpawns: () => null,
+				settings,
+				authStorage,
+				modelRegistry: new ModelRegistry(authStorage, path.join(temporaryRoot, "models.yml")),
+			});
+			const request = { action: "status", operation_id: "missing-operation" } as const;
+			cfgSecurityEnabled.override(settings, false);
+			await expect(tool.execute("disabled", request)).rejects.toThrow(/Security is disabled/);
+
+			cfgSecurityEnabled.override(settings, true);
+			await expect(tool.execute("enabled", request)).rejects.toThrow(
+				"Unknown security operation: missing-operation",
+			);
+		} finally {
+			authStorage.close();
+		}
+	});
+
 	test("validation agent result is persisted through the explicit tool mutation", async () => {
 		await command(`import ${JSON.stringify(SARIF_FIXTURE)}`);
 		const store = await SecurityStore.open(repositoryRoot);
@@ -135,7 +162,7 @@ describe("/security", () => {
 		expect(JSON.parse(await Bun.file(path.join(repositoryRoot, "exported.sarif")).text())).toHaveProperty("version");
 	});
 
-	test("validate returns a static Zeta-native residual prompt", async () => {
+	test("validate returns a static OMP-native residual prompt", async () => {
 		const result = await command("validate secscan_fixture secf_fixture");
 		expect(result).toEqual({
 			prompt: expect.stringContaining("security://scans/secscan_fixture/findings/secf_fixture"),

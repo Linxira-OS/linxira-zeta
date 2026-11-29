@@ -26,16 +26,10 @@ import {
 	type StudioRuntimeSettingKey,
 } from "./contracts/runtime-settings.js";
 import type { OperatorCommandManifest } from "./contracts/manifests.js";
-import {
-	isConversationRuntimeEventKind,
-	parseConversationRuntimeEvent,
-	parseOpaqueConversationCursor,
-	parseSessionTranscriptReadLimit,
-} from "./conversation-validation.js";
+import { isConversationRuntimeEventKind, parseConversationRuntimeEvent } from "./conversation-validation.js";
 import {
 	isSessionTelemetryEventKind,
 	parseSessionTelemetryEvent,
-	parseSessionTelemetryReadResult,
 	parseSessionTelemetrySnapshot,
 } from "./telemetry-validation.js";
 import { utf8ByteLength } from "./conversation-text.js";

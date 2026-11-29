@@ -5,7 +5,7 @@ import {
 	getDialectDefinition,
 	type InbandScanEvent,
 	type InbandScannerOptions,
-} from "@linxiraos/pi-ai/dialect";
+} from "@oh-my-pi/pi-ai/dialect";
 
 function scan(
 	dialect: Dialect,

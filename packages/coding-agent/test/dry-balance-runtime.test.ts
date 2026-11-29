@@ -1,14 +1,14 @@
 import { expect, test } from "bun:test";
 import * as fs from "node:fs/promises";
 import * as path from "node:path";
-import { buildModel } from "@linxiraos/pi-catalog/build";
-import { writeModelCache } from "@linxiraos/pi-catalog/model-cache";
-import { resolveModelCacheProviderId } from "@linxiraos/pi-catalog/provider-models";
-import { getModelDbPath, TempDir } from "@linxiraos/pi-utils";
+import { buildModel } from "@oh-my-pi/pi-catalog/build";
+import { writeModelCache } from "@oh-my-pi/pi-catalog/model-cache";
+import { resolveModelCacheProviderId } from "@oh-my-pi/pi-catalog/provider-models";
+import { getModelDbPath, TempDir } from "@oh-my-pi/pi-utils";
 
 const cliEntry = path.join(import.meta.dir, "..", "src", "cli.ts");
 
-test("zetacode dry-balance resolves credential-scoped models from the model cache", async () => {
+test("omp dry-balance resolves credential-scoped models from the model cache", async () => {
 	const tempDir = TempDir.createSync("@omp-dry-balance-runtime-");
 	const apiKey = "dry-balance-cache-test-key";
 	const modelId = "cached-dry-balance-model";
@@ -40,7 +40,7 @@ test("zetacode dry-balance resolves credential-scoped models from the model cach
 			[process.execPath, cliEntry, "dry-balance", `opencode-go/${modelId}`, "--count", "1", "--json"],
 			{
 				cwd: tempDir.path(),
-				env: { ...process.env, NO_COLOR: "1", OPENCODE_API_KEY: apiKey, ZETA_CODING_AGENT_DIR: tempDir.path() },
+				env: { ...process.env, NO_COLOR: "1", OPENCODE_API_KEY: apiKey, PI_CODING_AGENT_DIR: tempDir.path() },
 				stdout: "pipe",
 				stderr: "pipe",
 			},

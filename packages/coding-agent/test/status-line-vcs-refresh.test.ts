@@ -6,11 +6,11 @@
  * repository's facts.
  */
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "bun:test";
-import { resetSettingsForTest, Settings } from "@linxiraos/zeta/config/settings";
-import type { StatusLineSettings } from "@linxiraos/zeta/modes/view-model/status-line/types";
-import type { VcsGitRepo, VcsHeadState, VcsRepo } from "@linxiraos/pi-natives";
-import * as vcs from "@linxiraos/pi-natives/vcs";
-import * as utils from "@linxiraos/pi-utils";
+import { resetSettingsForTest, Settings } from "@oh-my-pi/pi-coding-agent/config/settings";
+import type { StatusLineSettings } from "@oh-my-pi/pi-coding-agent/modes/view-model/status-line/types";
+import type { VcsGitRepo, VcsHeadState, VcsRepo } from "@oh-my-pi/pi-natives";
+import * as vcs from "@oh-my-pi/pi-natives/vcs";
+import * as utils from "@oh-my-pi/pi-utils";
 import { disposeStatusLines, flushStatus, lineText, statusLine, statusSession } from "./helpers/session-status-line";
 
 type GitStatus = { staged: number; unstaged: number; untracked: number };
@@ -233,14 +233,14 @@ describe("status line VCS refresh", () => {
 		expect(lineText(line)).toContain("branch-a");
 
 		cwd = "/repo/b";
-		line.applyCwdChange();
+		line.invalidateVcs();
 		expect(lineText(line)).not.toContain("branch-a");
 		await flushStatus();
 		expect(lineText(line)).toContain("branch-b");
 
 		// A cwd without a repository shows no git facts.
 		cwd = "/no/repo";
-		line.applyCwdChange();
+		line.invalidateVcs();
 		lineText(line);
 		await flushStatus();
 		expect(lineText(line)).not.toContain("branch-");

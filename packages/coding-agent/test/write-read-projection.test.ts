@@ -2,21 +2,25 @@ import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "bun:
 import * as fs from "node:fs/promises";
 import * as os from "node:os";
 import * as path from "node:path";
-import type { AgentToolResult } from "@linxiraos/pi-agent-core";
-import * as capability from "@linxiraos/zeta/capability";
-import { InternalUrlRouter } from "@linxiraos/zeta/internal-urls/router";
-import type { ProtocolHandler } from "@linxiraos/zeta/internal-urls/types";
-import { Settings } from "@linxiraos/zeta/config/settings";
-import type { ClientBridge } from "@linxiraos/zeta/session/client-bridge";
-import type { ToolSession } from "@linxiraos/zeta/tools";
-import { wrapToolWithMetaNotice } from "@linxiraos/zeta/tools/output-meta";
-import { ReadTool } from "@linxiraos/zeta/tools/read";
-import { WriteTool } from "@linxiraos/zeta/tools/write";
-import { readArchiveEntries, writeArchive } from "@linxiraos/pi-utils/ar";
+import type { AgentToolResult } from "@oh-my-pi/pi-agent-core";
+import * as capability from "@oh-my-pi/pi-coding-agent/capability";
+import { InternalUrlRouter } from "@oh-my-pi/pi-coding-agent/internal-urls/router";
+import type { ProtocolHandler } from "@oh-my-pi/pi-coding-agent/internal-urls/types";
+import { Settings } from "@oh-my-pi/pi-coding-agent/config/settings";
+import type { ClientBridge } from "@oh-my-pi/pi-coding-agent/session/client-bridge";
+import type { ToolSession } from "@oh-my-pi/pi-coding-agent/tools";
+import { wrapToolWithMetaNotice } from "@oh-my-pi/pi-coding-agent/tools/output-meta";
+import { ReadTool } from "@oh-my-pi/pi-coding-agent/tools/read";
+import { WriteTool } from "@oh-my-pi/pi-coding-agent/tools/write";
+import { readArchiveEntries, writeArchive } from "@oh-my-pi/pi-utils/ar";
 import { fakeSshTransport } from "./helpers/fake-ssh-transport";
 import { rejectionOf } from "./helpers/rejection";
 
-import { cfgReadDefaultLimit, cfgReadLineNumbers, cfgToolsOutputMaxColumns } from "@linxiraos/zeta/tools/settings";
+import {
+	cfgReadDefaultLimit,
+	cfgReadLineNumbers,
+	cfgToolsOutputMaxColumns,
+} from "@oh-my-pi/pi-coding-agent/tools/settings";
 
 function createSession(cwd: string, bridge?: ClientBridge, editMode: "replace" | "hashline" = "replace"): ToolSession {
 	return {
@@ -246,6 +250,9 @@ describe("write tool read projection guard", () => {
 		await expect(
 			new WriteTool(session).execute("write-archive", { path: `${archivePath}:${member}`, content: projection }),
 		).rejects.toThrow("incomplete read projection");
+		await expect(
+			new WriteTool(session).execute("write-new-member", { path: `${archivePath}:copy.txt`, content: projection }),
+		).rejects.toThrow("Refusing to create");
 		expect(await Bun.file(archivePath).bytes()).toEqual(before);
 		const entries = await readArchiveEntries({ bytes: before, format: "zip" });
 		expect(new TextDecoder().decode(entries.get(member))).toBe(original);
@@ -288,7 +295,7 @@ describe("write tool read projection guard", () => {
 	});
 
 	it.skipIf(process.platform === "win32")(
-		"writes a bounded projection to a new ssh:// file and still guards existing ones",
+		"refuses a bounded projection for new and existing ssh:// files",
 		async () => {
 			vi.spyOn(capability, "loadCapability").mockResolvedValue({ items: [], all: [], warnings: [], providers: [] });
 			fakeSshTransport(() => tmpDir);
@@ -302,10 +309,13 @@ describe("write tool read projection guard", () => {
 			);
 			expect(projection).toContain("[Showing lines 1-20 of 60. Use :21- to continue]");
 
-			// No remote file yet: nothing to discard, so the write lands as it does for a new disk file.
+			// No remote file yet: the copy would be silently incomplete, so the write is refused.
 			const newPath = path.join(tmpDir, "new.txt");
-			await new WriteTool(session).execute("write-new", { path: `ssh://fixture${newPath}`, content: projection });
-			expect(await Bun.file(newPath).text()).toBe(projection);
+			const created = await rejectionOf(
+				new WriteTool(session).execute("write-new", { path: `ssh://fixture${newPath}`, content: projection }),
+			);
+			expect(created).toMatchObject({ message: expect.stringContaining("Refusing to create") });
+			expect(await Bun.file(newPath).exists()).toBe(false);
 
 			const longer = await rejectionOf(
 				new WriteTool(session).execute("write-existing", {
@@ -403,7 +413,7 @@ describe("write tool read projection guard", () => {
 
 	it("writes a literal read notice when the replacement does not shrink the current source", async () => {
 		const filePath = path.join(tmpDir, "documentation.txt");
-		const content = "Example zetacode output:\n[Showing lines 1-20 of 60. Use :21- to continue]\n";
+		const content = "Example omp output:\n[Showing lines 1-20 of 60. Use :21- to continue]\n";
 		await Bun.write(filePath, "old\n");
 
 		await new WriteTool(createSession(tmpDir)).execute("call-2", { path: filePath, content });

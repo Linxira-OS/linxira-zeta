@@ -3,13 +3,13 @@ import * as fs from "node:fs/promises";
 import * as os from "node:os";
 import * as path from "node:path";
 import { scheduler } from "node:timers/promises";
-import { resolvedApiKeyBearer, withAuth } from "@linxiraos/pi-ai";
-import { type AuthCredentialStore, AuthStorage, SqliteAuthCredentialStore } from "@linxiraos/pi-ai/auth-storage";
-import { ProviderHttpError } from "@linxiraos/pi-ai/error";
-import * as oauthUtils from "@linxiraos/pi-ai/registry/oauth";
-import { registerOAuthProvider, unregisterOAuthProviders } from "@linxiraos/pi-ai/registry/oauth";
-import type { OAuthCredentials } from "@linxiraos/pi-ai/registry/oauth/types";
-import type { CredentialRankingStrategy, UsageProvider } from "@linxiraos/pi-ai/usage";
+import { resolvedApiKeyBearer, withAuth } from "@oh-my-pi/pi-ai";
+import { type AuthCredentialStore, AuthStorage, SqliteAuthCredentialStore } from "@oh-my-pi/pi-ai/auth-storage";
+import { ProviderHttpError } from "@oh-my-pi/pi-ai/error";
+import * as oauthUtils from "@oh-my-pi/pi-ai/registry/oauth";
+import { registerOAuthProvider, unregisterOAuthProviders } from "@oh-my-pi/pi-ai/registry/oauth";
+import type { OAuthCredentials } from "@oh-my-pi/pi-ai/registry/oauth/types";
+import type { CredentialRankingStrategy, UsageProvider } from "@oh-my-pi/pi-ai/usage";
 import { removeWithRetries } from "../../utils/src/temp";
 import { OAuthRefresher } from "../src/auth/refresh";
 
@@ -1083,7 +1083,7 @@ describe("AuthStorage forceRefresh + rotateSessionCredential", () => {
 		]);
 
 		const transient429Bodies = [
-			"Cloud Code Assist API error (429): Too many requests",
+			"Google API error (429): Too many requests",
 			"Please retry in 5s",
 			"Service overloaded 529",
 		];

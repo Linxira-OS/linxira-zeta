@@ -2,15 +2,15 @@ import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
 import { afterEach, beforeEach, describe, expect, spyOn, test, vi } from "bun:test";
-import type { FetchImpl, Model } from "@linxiraos/pi-ai";
-import { type GeneratedProvider, getBundledModel } from "@linxiraos/pi-catalog/models";
-import { ModelRegistry } from "@linxiraos/zeta/config/model-registry";
-import { Settings } from "@linxiraos/zeta/config/settings";
-import type { CustomToolContext } from "@linxiraos/zeta/extensibility/custom-tools/types";
-import { AuthStorage } from "@linxiraos/zeta/session/auth-storage";
-import { SessionManager } from "@linxiraos/zeta/session/session-manager";
-import { resolveSpeechCandidates, ttsTool } from "@linxiraos/zeta/tools/tts";
-import { ttsClient } from "@linxiraos/zeta/tts/tts-client";
+import type { FetchImpl, Model } from "@oh-my-pi/pi-ai";
+import { type GeneratedProvider, getBundledModel } from "@oh-my-pi/pi-catalog/models";
+import { ModelRegistry } from "@oh-my-pi/pi-coding-agent/config/model-registry";
+import { Settings } from "@oh-my-pi/pi-coding-agent/config/settings";
+import type { CustomToolContext } from "@oh-my-pi/pi-coding-agent/extensibility/custom-tools/types";
+import { AuthStorage } from "@oh-my-pi/pi-coding-agent/session/auth-storage";
+import { SessionManager } from "@oh-my-pi/pi-coding-agent/session/session-manager";
+import { resolveSpeechCandidates, ttsTool } from "@oh-my-pi/pi-coding-agent/tools/tts";
+import { ttsClient } from "@oh-my-pi/pi-coding-agent/tts/tts-client";
 
 function requireModel(provider: GeneratedProvider, id: string): Model {
 	const model = getBundledModel(provider, id);
@@ -45,7 +45,7 @@ let tempDir: string;
 
 beforeEach(async () => {
 	authStorage = await AuthStorage.create(":memory:");
-	tempDir = fs.mkdtempSync(path.join(os.tmpdir(), "zeta-tts-chain-"));
+	tempDir = fs.mkdtempSync(path.join(os.tmpdir(), "omp-tts-chain-"));
 });
 
 afterEach(() => {
@@ -214,5 +214,116 @@ describe("tts speech chain execution", () => {
 		});
 		expect(fs.existsSync(path.join(tempDir, "voice.wav"))).toBe(true);
 		expect(fs.existsSync(path.join(tempDir, "voice.mp3"))).toBe(false);
+	});
+});
+
+describe("configured gateway speech models", () => {
+	function writeGatewaySpeechModels(): string {
+		const modelsPath = path.join(tempDir, "models.yml");
+		fs.writeFileSync(
+			modelsPath,
+			JSON.stringify({
+				providers: {
+					gw: {
+						baseUrl: "https://gateway.example/v1",
+						api: "openai-completions",
+						apiKey: "gw-test-key",
+						models: [
+							{ id: "gemini/flash-tts", api: "openai-speech", voice: "kore", speechFormats: ["wav"] },
+							{ id: "openai/tts-1", api: "openai-speech" },
+						],
+					},
+				},
+			}),
+		);
+		return modelsPath;
+	}
+
+	test("sends the model's default voice and requests WAV from a WAV-only model asked for MP3", async () => {
+		const settings = Settings.isolated({
+			modelRoles: { speech: "gw/gemini/flash-tts" },
+			"retry.fallbackChains": { speech: [] },
+		});
+		const registry = new ModelRegistry(authStorage, writeGatewaySpeechModels(), { settings });
+		const bodies: unknown[] = [];
+		const fetchImpl: FetchImpl = async (_input, init) => {
+			if (typeof init?.body !== "string") throw new Error("Expected JSON request body");
+			bodies.push(JSON.parse(init.body));
+			return new Response(new Uint8Array([1, 2, 3]), { status: 200 });
+		};
+
+		const result = await ttsTool.execute(
+			"tts-gateway-default-voice",
+			{ text: "Hello gateway", output_path: "voice.mp3" },
+			undefined,
+			createContext(settings, registry, tempDir, fetchImpl),
+		);
+
+		expect(result.isError).not.toBe(true);
+		expect(bodies).toEqual([
+			{ model: "gemini/flash-tts", input: "Hello gateway", response_format: "wav", voice: "kore" },
+		]);
+		expect(result.details).toMatchObject({ voiceId: "kore", codec: "wav", backend: "openai-speech" });
+		expect(fs.existsSync(path.join(tempDir, "voice.wav"))).toBe(true);
+		expect(fs.existsSync(path.join(tempDir, "voice.mp3"))).toBe(false);
+	});
+
+	test("an explicit voice_id outranks the model default, and a model without one sends no voice", async () => {
+		const settings = Settings.isolated({
+			modelRoles: { speech: "gw/gemini/flash-tts" },
+			"retry.fallbackChains": { speech: ["gw/openai/tts-1"] },
+		});
+		const registry = new ModelRegistry(authStorage, writeGatewaySpeechModels(), { settings });
+		const bodies: Record<string, unknown>[] = [];
+		const fetchImpl: FetchImpl = async (_input, init) => {
+			if (typeof init?.body !== "string") throw new Error("Expected JSON request body");
+			const body = JSON.parse(init.body) as Record<string, unknown>;
+			bodies.push(body);
+			if (body.model === "gemini/flash-tts") return new Response("upstream down", { status: 500 });
+			return new Response(new Uint8Array([1, 2, 3]), { status: 200 });
+		};
+
+		const explicit = await ttsTool.execute(
+			"tts-gateway-explicit-voice",
+			{ text: "One", voice_id: "puck", output_path: "one.wav" },
+			undefined,
+			createContext(settings, registry, tempDir, fetchImpl),
+		);
+		expect(explicit.details).toMatchObject({ voiceId: "puck" });
+		expect(bodies.map(body => [body.model, body.voice])).toEqual([
+			["gemini/flash-tts", "puck"],
+			["openai/tts-1", "puck"],
+		]);
+
+		bodies.length = 0;
+		await ttsTool.execute(
+			"tts-gateway-no-voice",
+			{ text: "Two", output_path: "two.wav" },
+			undefined,
+			createContext(settings, registry, tempDir, fetchImpl),
+		);
+		expect(bodies[1]).not.toHaveProperty("voice");
+	});
+	test("reports a 2xx JSON error body as a failure instead of writing it as audio", async () => {
+		const settings = Settings.isolated({
+			modelRoles: { speech: "gw/gemini/flash-tts" },
+			"retry.fallbackChains": { speech: [] },
+		});
+		const registry = new ModelRegistry(authStorage, writeGatewaySpeechModels(), { settings });
+		const fetchImpl: FetchImpl = async () =>
+			new Response(JSON.stringify({ error: { message: "voice is required", code: 400 } }), {
+				status: 200,
+				headers: { "Content-Type": "application/json" },
+			});
+
+		const result = await ttsTool.execute(
+			"tts-gateway-error-body",
+			{ text: "Hello gateway", output_path: "voice.wav" },
+			undefined,
+			createContext(settings, registry, tempDir, fetchImpl),
+		);
+
+		expect(result.isError).toBe(true);
+		expect(fs.existsSync(path.join(tempDir, "voice.wav"))).toBe(false);
 	});
 });

@@ -1,8 +1,8 @@
 import { expect, test } from "bun:test";
-import { supportsOutputTokenLimit } from "@linxiraos/pi-catalog/compat/output-limits";
-import { requiresNativeTools, requiresToolFreeHistoryForToolOptOut } from "@linxiraos/pi-catalog/compat/tools";
-import { getBundledModel, getBundledModels, type GeneratedProvider } from "@linxiraos/pi-catalog/models";
-import type { Model } from "@linxiraos/pi-catalog/types";
+import { supportsOutputTokenLimit } from "@oh-my-pi/pi-catalog/compat/output-limits";
+import { requiresNativeTools, requiresToolFreeHistoryForToolOptOut } from "@oh-my-pi/pi-catalog/compat/tools";
+import { getBundledModel, getBundledModels, type GeneratedProvider } from "@oh-my-pi/pi-catalog/models";
+import type { Model } from "@oh-my-pi/pi-catalog/types";
 
 function fixture(provider: GeneratedProvider, predicate?: (candidate: Model) => boolean): Model {
 	const models = getBundledModels(provider);
@@ -10,10 +10,6 @@ function fixture(provider: GeneratedProvider, predicate?: (candidate: Model) => 
 	if (!found) throw new Error(`missing bundled fixture for ${provider}`);
 	return found;
 }
-
-test("google-antigravity vetoes caller output caps", () => {
-	expect(supportsOutputTokenLimit(fixture("google-antigravity"))).toBe(false);
-});
 
 test("transports that cannot encode output limits are omitted", () => {
 	expect(supportsOutputTokenLimit(fixture("openai-codex", m => m.api === "openai-codex-responses"))).toBe(false);

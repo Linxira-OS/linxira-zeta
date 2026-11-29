@@ -3,22 +3,22 @@ import * as fs from "node:fs/promises";
 import * as os from "node:os";
 import * as path from "node:path";
 import * as url from "node:url";
-import { removeWithRetries } from "@linxiraos/pi-utils";
+import { removeWithRetries } from "@oh-my-pi/pi-utils";
 
 const CLI_ENTRY = path.join(import.meta.dir, "..", "src", "cli.ts");
 const FIXTURE_PATH = path.join(import.meta.dir, "fixtures", "resources-no-templates-mcp.ts");
 
-describe("zetacode read MCP resources", () => {
+describe("omp read MCP resources", () => {
 	let root: string;
 	let projectDir: string;
 	let agentDir: string;
 	let probePath: string;
 
 	beforeEach(async () => {
-		root = await fs.mkdtemp(path.join(os.tmpdir(), "zeta-read-mcp-"));
+		root = await fs.mkdtemp(path.join(os.tmpdir(), "omp-read-mcp-"));
 		projectDir = path.join(root, "project");
 		agentDir = path.join(root, "agent");
-		const localSkillDir = path.join(projectDir, ".zeta", "skills", "local-skill");
+		const localSkillDir = path.join(projectDir, ".omp", "skills", "local-skill");
 		await Promise.all([fs.mkdir(localSkillDir, { recursive: true }), fs.mkdir(agentDir)]);
 		await Bun.write(
 			path.join(localSkillDir, "SKILL.md"),
@@ -67,7 +67,7 @@ describe("zetacode read MCP resources", () => {
 				...process.env,
 				HOME: root,
 				NO_COLOR: "1",
-				ZETA_CODING_AGENT_DIR: agentDir,
+				PI_CODING_AGENT_DIR: agentDir,
 			},
 		});
 		const stdout = new Response(proc.stdout).text();

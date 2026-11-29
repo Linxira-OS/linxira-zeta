@@ -1,37 +1,37 @@
 import { afterEach, describe, expect, it, vi } from "bun:test";
 import { setImmediate } from "node:timers/promises";
-import { Type } from "@linxiraos/zeta-schema/typebox";
-import { Agent, type AgentMessage, type AgentTool } from "@linxiraos/pi-agent-core";
-import type { Context, ImageContent } from "@linxiraos/pi-ai";
-import { createMockModel, type MockResponseSource } from "@linxiraos/pi-ai/providers/mock";
-import { buildModel } from "@linxiraos/pi-catalog/build";
-import type { ModelRegistry } from "@linxiraos/zeta/config/model-registry";
-import { Settings } from "@linxiraos/zeta/config/settings";
-import { ExtensionRuntime } from "@linxiraos/zeta/extensibility/extensions/loader";
-import { ExtensionRunner } from "@linxiraos/zeta/extensibility/extensions/runner";
-import type { BeforeAgentStartEvent, Extension } from "@linxiraos/zeta/extensibility/extensions/types";
-import { HindsightApi } from "@linxiraos/zeta/hindsight/client";
-import { loadHindsightConfig } from "@linxiraos/zeta/hindsight/config";
-import { HindsightSessionState } from "@linxiraos/zeta/hindsight/state";
-import * as memoryBackend from "@linxiraos/zeta/memory-backend";
-import type { MemoryBackend } from "@linxiraos/zeta/memory-backend/types";
-import { loadMnemopiConfig } from "@linxiraos/zeta/mnemopi/config";
+import { Type } from "@oh-my-pi/omptype/typebox";
+import { Agent, type AgentMessage, type AgentTool } from "@oh-my-pi/pi-agent-core";
+import type { Context, ImageContent } from "@oh-my-pi/pi-ai";
+import { createMockModel, type MockResponseSource } from "@oh-my-pi/pi-ai/providers/mock";
+import { buildModel } from "@oh-my-pi/pi-catalog/build";
+import type { ModelRegistry } from "@oh-my-pi/pi-coding-agent/config/model-registry";
+import { Settings } from "@oh-my-pi/pi-coding-agent/config/settings";
+import { ExtensionRuntime } from "@oh-my-pi/pi-coding-agent/extensibility/extensions/loader";
+import { ExtensionRunner } from "@oh-my-pi/pi-coding-agent/extensibility/extensions/runner";
+import type { BeforeAgentStartEvent, Extension } from "@oh-my-pi/pi-coding-agent/extensibility/extensions/types";
+import { HindsightApi } from "@oh-my-pi/pi-coding-agent/hindsight/client";
+import { loadHindsightConfig } from "@oh-my-pi/pi-coding-agent/hindsight/config";
+import { HindsightSessionState } from "@oh-my-pi/pi-coding-agent/hindsight/state";
+import * as memoryBackend from "@oh-my-pi/pi-coding-agent/memory-backend";
+import type { MemoryBackend } from "@oh-my-pi/pi-coding-agent/memory-backend/types";
+import { loadMnemopiConfig } from "@oh-my-pi/pi-coding-agent/mnemopi/config";
 import {
 	getMnemopiSessionState,
 	loadMnemopi,
 	loadMnemopiCore,
 	MnemopiSessionState,
 	setMnemopiSessionState,
-} from "@linxiraos/zeta/mnemopi/state";
-import { AgentSession } from "@linxiraos/zeta/session/agent-session";
-import type { AgentSessionConfig } from "@linxiraos/zeta/session/agent-session-types";
-import { convertToLlm } from "@linxiraos/zeta/session/messages";
-import { SessionManager } from "@linxiraos/zeta/session/session-manager";
-import { SessionProviderBoundary } from "@linxiraos/zeta/session/session-provider-boundary";
-import { TempDir } from "@linxiraos/pi-utils";
+} from "@oh-my-pi/pi-coding-agent/mnemopi/state";
+import { AgentSession } from "@oh-my-pi/pi-coding-agent/session/agent-session";
+import type { AgentSessionConfig } from "@oh-my-pi/pi-coding-agent/session/agent-session-types";
+import { convertToLlm } from "@oh-my-pi/pi-coding-agent/session/messages";
+import { SessionManager } from "@oh-my-pi/pi-coding-agent/session/session-manager";
+import { SessionProviderBoundary } from "@oh-my-pi/pi-coding-agent/session/session-provider-boundary";
+import { TempDir } from "@oh-my-pi/pi-utils";
 import { createAssistantMessage } from "./helpers/agent-session-setup";
 
-import { cfgMnemopiInjectionTokenLimit } from "@linxiraos/zeta/mnemopi/settings";
+import { cfgMnemopiInjectionTokenLimit } from "@oh-my-pi/pi-coding-agent/mnemopi/settings";
 
 const BASE = ["base identity", "base tools"];
 
@@ -161,7 +161,7 @@ describe("queued user delivery policy", () => {
 		const settings = Settings.isolated({
 			"compaction.enabled": false,
 			"todo.enabled": false,
-			"tools.xdev": false,
+			"tools.commands": false,
 			"memory.backend": backendId,
 			"mnemopi.dbPath": dir.join("memory.db"),
 			"mnemopi.scoping": "global",
@@ -734,16 +734,17 @@ describe("queued user delivery policy", () => {
 		);
 		const normalizeImages = SessionProviderBoundary.prototype.normalizeImagesForModel;
 		let changed = false;
-		vi.spyOn(SessionProviderBoundary.prototype, "normalizeImagesForModel").mockImplementation(
-			async function (this: SessionProviderBoundary, images) {
-				const normalized = await normalizeImages.call(this, images);
-				if (!changed) {
-					changed = true;
-					await session.setActiveToolsByName(["new_tool"]);
-				}
-				return normalized;
-			},
-		);
+		vi.spyOn(SessionProviderBoundary.prototype, "normalizeImagesForModel").mockImplementation(async function (
+			this: SessionProviderBoundary,
+			images,
+		) {
+			const normalized = await normalizeImages.call(this, images);
+			if (!changed) {
+				changed = true;
+				await session.setActiveToolsByName(["new_tool"]);
+			}
+			return normalized;
+		});
 		await session.steer("image policy");
 		await session.waitForIdle();
 		expect(requests).toHaveLength(1);

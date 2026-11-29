@@ -8,18 +8,12 @@
  * `message_start`/`message_end` — symmetric with the done/error-event path.
  */
 import { describe, expect, it } from "bun:test";
-import { type } from "@linxiraos/zeta-schema";
-import { agentLoop } from "@linxiraos/pi-agent-core/agent-loop";
-import type {
-	AgentContext,
-	AgentEvent,
-	AgentLoopConfig,
-	AgentMessage,
-	AgentTool,
-} from "@linxiraos/pi-agent-core/types";
-import type { AssistantMessage, AssistantMessageEvent, Context, Message } from "@linxiraos/pi-ai";
-import { createMockModel } from "@linxiraos/pi-ai/providers/mock";
-import { AssistantMessageEventStream } from "@linxiraos/pi-ai/utils/event-stream";
+import { type } from "@oh-my-pi/omptype";
+import { agentLoop } from "@oh-my-pi/pi-agent-core/agent-loop";
+import type { AgentContext, AgentEvent, AgentLoopConfig, AgentMessage, AgentTool } from "@oh-my-pi/pi-agent-core/types";
+import type { AssistantMessage, AssistantMessageEvent, Context, Message } from "@oh-my-pi/pi-ai";
+import { createMockModel } from "@oh-my-pi/pi-ai/providers/mock";
+import { AssistantMessageEventStream } from "@oh-my-pi/pi-ai/utils/event-stream";
 import { createAssistantMessage, createUserMessage } from "./helpers";
 
 function identityConverter(messages: AgentMessage[]): Message[] {

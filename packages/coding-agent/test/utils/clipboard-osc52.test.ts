@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "bun:test";
 import { Buffer } from "node:buffer";
-import { copyToClipboard } from "@linxiraos/zeta/utils/clipboard";
-import * as natives from "@linxiraos/pi-natives/clipboard";
+import { copyToClipboard } from "@oh-my-pi/pi-coding-agent/utils/clipboard";
+import * as natives from "@oh-my-pi/pi-natives/clipboard";
 import { type ActiveTerminalHarness, startActiveTerminal } from "../helpers/active-terminal";
 
 const platformDescriptor = Object.getOwnPropertyDescriptor(process, "platform");
@@ -38,6 +38,13 @@ describe("copyToClipboard OSC 52 routing", () => {
 
 		expect(harness.routed).toEqual([osc52("probe")]);
 		expect(harness.direct.join("")).not.toContain("\x1b]52;");
+	});
+
+	it("writes only to the terminal for a remote transcript selection", async () => {
+		harness = await startActiveTerminal();
+		await copyToClipboard("remote selection", { terminalOnly: true });
+		expect(harness.routed).toEqual([osc52("remote selection")]);
+		expect(natives.copyToClipboard).not.toHaveBeenCalled();
 	});
 
 	it("writes OSC 52 straight to stdout once the terminal has stopped", async () => {

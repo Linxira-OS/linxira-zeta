@@ -1446,7 +1446,7 @@ export function ModelConfigPage({ client, sessionId, workspaceId, runtimeAvailab
   };
 
   const saveCategorySlots = async (role: ModelRoleRecord, chain: string[]) => {
-    const chains = { ...(data?.fallbackChains ?? {}) };
+    const chains = { ...data?.fallbackChains };
     chains[role.id] = chain;
     const revertPolicy = data?.fallbackRevertPolicy ?? "cooldown-expiry";
     if (preview) {
@@ -1497,7 +1497,7 @@ export function ModelConfigPage({ client, sessionId, workspaceId, runtimeAvailab
   const saveFallback = async (role: string, primary: string, opts?: { refreshAfter?: boolean; announce?: boolean }): Promise<boolean> => {
     const refreshAfter = opts?.refreshAfter !== false;
     const announce = opts?.announce !== false;
-    const chains = { ...(data?.fallbackChains ?? {}) };
+    const chains = { ...data?.fallbackChains };
     const slots = readFallbackSlots(fallbackDraft ?? chains[role] ?? chains[primary]);
     const composed = composeFallbackSlots(slots.fallback1, slots.fallback2, slots.extras);
     if (!composed.ok) {

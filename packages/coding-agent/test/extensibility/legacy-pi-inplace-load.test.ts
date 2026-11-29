@@ -1,4 +1,4 @@
-import { afterAll, describe, expect, it } from "bun:test";
+import { afterAll, afterEach, beforeEach, describe, expect, it } from "bun:test";
 import assert from "node:assert/strict";
 import * as fs from "node:fs/promises";
 import * as os from "node:os";
@@ -7,9 +7,10 @@ import * as url from "node:url";
 import {
 	__collectLegacyPiExtensionSourcesForTests,
 	__rewriteLegacyExtensionSourceForTests,
+	ensureGraphCommonJsRequireRegistered,
 	loadLegacyPiModule,
-} from "@linxiraos/zeta/extensibility/plugins/legacy-pi-compat";
-import { isRecord, removeWithRetries } from "@linxiraos/pi-utils";
+} from "@oh-my-pi/pi-coding-agent/extensibility/plugins/legacy-pi-compat";
+import { isRecord, removeWithRetries } from "@oh-my-pi/pi-utils";
 
 // Issue #1674: legacy Pi extensions load browser-UI assets (HTML/CSS) at module
 // init via `readFileSync(join(__dirname, "ui.html"))`. The compat layer must run
@@ -27,7 +28,7 @@ afterAll(async () => {
 });
 
 async function writePackage(files: Record<string, string>): Promise<string> {
-	const dir = await fs.mkdtemp(path.join(os.tmpdir(), "zeta-legacy-inplace-"));
+	const dir = await fs.mkdtemp(path.join(os.tmpdir(), "omp-legacy-inplace-"));
 	tempRoots.push(dir);
 	for (const rel in files) {
 		const abs = path.join(dir, rel);
@@ -147,7 +148,7 @@ describe("legacy-pi in-place module loading (issue #1674)", () => {
 			}),
 			"node_modules/direct/index.js": 'module.exports = require("@mariozechner/pi-ai").Type;\n',
 			"index.ts": [
-				'import { Type } from "@linxiraos/pi-ai";',
+				'import { Type } from "@oh-my-pi/pi-ai";',
 				'import requiredType from "direct";',
 				"export const sharesHostType = requiredType === Type;",
 				"export default function (pi) { void pi; }",
@@ -1362,7 +1363,7 @@ describe("legacy-pi in-place module loading (issue #1674)", () => {
 			}),
 			"node_modules/dual/esm.js": 'import "./shared.js"; export const mode = "esm";',
 			"node_modules/dual/cjs.js": 'if (false) require("./shared.js"); module.exports = { mode: "cjs" };',
-			"node_modules/dual/shared.js": "globalThis.__zetaDualGraphLoaded = true;",
+			"node_modules/dual/shared.js": "globalThis.__ompDualGraphLoaded = true;",
 			"node_modules/dual-consumer/package.json": JSON.stringify({
 				name: "dual-consumer",
 				version: "1.0.0",
@@ -1660,5 +1661,47 @@ describe("legacy-pi in-place module loading (issue #1674)", () => {
 		// extension's rewrite hook; its fork-scope import stays unresolved.
 		const siblingUrl = `${url.pathToFileURL(await fs.realpath(path.join(dir, "unrelated.ts"))).href}?nonce=${Date.now()}`;
 		await expect(import(siblingUrl)).rejects.toThrow(/@earendil-works\/pi-ai/);
+	});
+});
+
+// The global key the host bundle and every re-instantiated shim copy share to
+// hand graph-owned CommonJS modules to whichever instance owns the populated
+// graph state.
+const COMMONJS_REQUIRE_GLOBAL = "__ompLegacyPiRequireGraphModule";
+
+describe("legacy-pi CommonJS graph bridge registration is first-wins", () => {
+	let original: unknown;
+
+	beforeEach(() => {
+		original = Reflect.get(globalThis, COMMONJS_REQUIRE_GLOBAL);
+	});
+
+	afterEach(() => {
+		Reflect.set(globalThis, COMMONJS_REQUIRE_GLOBAL, original);
+	});
+
+	// On source-link installs the pi-coding-agent root shim is served from src/,
+	// so an extension import evaluates a SECOND instance of legacy-pi-compat with
+	// empty graph state. Its module-level registration must not clobber the host
+	// bundle's populated bridge — a regression to an unconditional `Reflect.set`
+	// broke transitive CommonJS resolution ("Missing graph-owned CommonJS
+	// definition"). `ensureGraphCommonJsRequireRegistered` is exactly the
+	// module-level registration a second instance runs.
+	it("does not overwrite an existing bridge registration", () => {
+		const hostBridge = (specifier: string): unknown => `host:${specifier}`;
+		Reflect.set(globalThis, COMMONJS_REQUIRE_GLOBAL, hostBridge);
+
+		// Re-running the registration (as a second instance would) is a no-op.
+		ensureGraphCommonJsRequireRegistered();
+
+		expect(Reflect.get(globalThis, COMMONJS_REQUIRE_GLOBAL)).toBe(hostBridge);
+	});
+
+	it("registers a bridge when none is present yet", () => {
+		Reflect.deleteProperty(globalThis, COMMONJS_REQUIRE_GLOBAL);
+
+		ensureGraphCommonJsRequireRegistered();
+
+		expect(typeof Reflect.get(globalThis, COMMONJS_REQUIRE_GLOBAL)).toBe("function");
 	});
 });

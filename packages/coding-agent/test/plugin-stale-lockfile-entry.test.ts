@@ -2,9 +2,9 @@ import { afterEach, expect, test } from "bun:test";
 import * as fs from "node:fs/promises";
 import * as os from "node:os";
 import * as path from "node:path";
-import { removeWithRetries } from "@linxiraos/pi-utils";
-import { clearClaudePluginRootsCache } from "@linxiraos/zeta/discovery/helpers";
-import { getEnabledPlugins } from "@linxiraos/zeta/extensibility/plugins/loader";
+import { clearClaudePluginRootsCache } from "@oh-my-pi/pi-coding-agent/discovery/helpers";
+import { getEnabledPlugins } from "@oh-my-pi/pi-coding-agent/extensibility/plugins/loader";
+import { removeWithRetries } from "@oh-my-pi/pi-utils";
 
 const tempRoots: string[] = [];
 
@@ -20,18 +20,18 @@ async function writeJson(filePath: string, value: unknown): Promise<void> {
 }
 
 // Regression: a package removed from the plugins package.json outside
-// `zetacode plugin remove` leaves its lockfile entry and (because bun install
+// `omp plugin remove` leaves its lockfile entry and (because bun install
 // never prunes undeclared directories) its node_modules tree behind. The
 // loader must not load that orphan — doing so double-loads its extensions
 // (every envoy message was delivered twice). Lockfile-only entries are
-// legitimate only as symlinks (`zetacode plugin link`, marketplace runtime
+// legitimate only as symlinks (`omp plugin link`, marketplace runtime
 // registration), which must keep loading.
 test("stale lockfile-only directory plugin is skipped while declared and linked plugins load", async () => {
-	const root = await fs.mkdtemp(path.join(os.tmpdir(), "zeta-plugin-stale-"));
+	const root = await fs.mkdtemp(path.join(os.tmpdir(), "omp-plugin-stale-"));
 	tempRoots.push(root);
 	const home = path.join(root, "home");
 	const cwd = path.join(root, "project");
-	const pluginsDir = path.join(home, ".zeta", "plugins");
+	const pluginsDir = path.join(home, ".omp", "plugins");
 	const nodeModules = path.join(pluginsDir, "node_modules");
 	await fs.mkdir(cwd, { recursive: true });
 
@@ -41,7 +41,7 @@ test("stale lockfile-only directory plugin is skipped while declared and linked 
 	await writeJson(path.join(declaredDir, "package.json"), {
 		name: "declared-plugin",
 		version: "1.0.0",
-		zeta: { extensions: ["ext.ts"] },
+		omp: { extensions: ["ext.ts"] },
 	});
 
 	// Lockfile-only entry backed by a real directory: the stale orphan; must be skipped.
@@ -50,29 +50,23 @@ test("stale lockfile-only directory plugin is skipped while declared and linked 
 	await writeJson(path.join(staleDir, "package.json"), {
 		name: "stale-plugin",
 		version: "0.1.0",
-		zeta: { extensions: ["ext.ts"] },
+		omp: { extensions: ["ext.ts"] },
 	});
 
-	// Lockfile-only entry backed by a symlink (zetacode plugin link): loads.
+	// Lockfile-only entry backed by a symlink (omp plugin link): loads.
 	const linkedSource = path.join(root, "linked-plugin-src");
 	await fs.mkdir(linkedSource, { recursive: true });
 	await writeJson(path.join(linkedSource, "package.json"), {
 		name: "linked-plugin",
 		version: "0.2.0",
-		zeta: { extensions: ["ext.ts"] },
+		omp: { extensions: ["ext.ts"] },
 	});
-	// Windows requires the junction type for directory links without elevated
-	// privileges (EPERM on plain symlinks); junctions work on POSIX too via type arg.
-	await fs.symlink(
-		linkedSource,
-		path.join(nodeModules, "linked-plugin"),
-		process.platform === "win32" ? "junction" : undefined,
-	);
+	await fs.symlink(linkedSource, path.join(nodeModules, "linked-plugin"));
 
 	await writeJson(path.join(pluginsDir, "package.json"), {
 		dependencies: { "declared-plugin": "1.0.0" },
 	});
-	await writeJson(path.join(pluginsDir, "zeta-plugins.lock.json"), {
+	await writeJson(path.join(pluginsDir, "omp-plugins.lock.json"), {
 		plugins: {
 			"declared-plugin": { version: "1.0.0", enabled: true, enabledFeatures: null },
 			"stale-plugin": { version: "0.1.0", enabled: true, enabledFeatures: null },
@@ -88,19 +82,19 @@ test("stale lockfile-only directory plugin is skipped while declared and linked 
 });
 
 test("manifest-less project roots retain lockfile-only directory plugins", async () => {
-	const root = await fs.mkdtemp(path.join(os.tmpdir(), "zeta-project-plugin-"));
+	const root = await fs.mkdtemp(path.join(os.tmpdir(), "omp-project-plugin-"));
 	tempRoots.push(root);
 	const home = path.join(root, "home");
 	const cwd = path.join(root, "project");
-	const pluginsDir = path.join(cwd, ".zeta", "plugins");
+	const pluginsDir = path.join(cwd, ".omp", "plugins");
 	const installedDir = path.join(pluginsDir, "node_modules", "project-plugin");
 	await fs.mkdir(installedDir, { recursive: true });
 	await writeJson(path.join(installedDir, "package.json"), {
 		name: "project-plugin",
 		version: "1.0.0",
-		zeta: { extensions: ["ext.ts"] },
+		omp: { extensions: ["ext.ts"] },
 	});
-	await writeJson(path.join(pluginsDir, "zeta-plugins.lock.json"), {
+	await writeJson(path.join(pluginsDir, "omp-plugins.lock.json"), {
 		plugins: {
 			"project-plugin": { version: "1.0.0", enabled: true, enabledFeatures: null },
 		},

@@ -1,22 +1,23 @@
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from "bun:test";
 import * as path from "node:path";
-import type { AgentTool } from "@linxiraos/pi-agent-core";
-import type { Tool as AiTool } from "@linxiraos/pi-ai";
-import { toolWireSchema } from "@linxiraos/pi-ai/utils/schema";
-import { Settings } from "@linxiraos/zeta/config/settings";
-import { JsRuntime, type RuntimeHooks } from "@linxiraos/zeta/eval/js/shared/runtime";
-import type { EvalPreludeDefinition } from "@linxiraos/zeta/eval/preludes";
-import { disposeAllKernelSessions, executePython } from "@linxiraos/zeta/eval/py/executor";
-import type { ToolSession } from "@linxiraos/zeta/tools";
-import { EvalTool, getEvalToolDescription } from "@linxiraos/zeta/tools/eval";
-import { getEvalDocTopics } from "@linxiraos/zeta/tools/eval-doc-topics";
-import { ReadTool } from "@linxiraos/zeta/tools/read";
-import { TempDir } from "@linxiraos/pi-utils";
+import type { AgentTool } from "@oh-my-pi/pi-agent-core";
+import type { Tool as AiTool } from "@oh-my-pi/pi-ai";
+import { toolWireSchema } from "@oh-my-pi/pi-ai/utils/schema";
+import { Settings } from "@oh-my-pi/pi-coding-agent/config/settings";
+import { JsRuntime, type RuntimeHooks } from "@oh-my-pi/pi-coding-agent/eval/js/shared/runtime";
+import type { EvalPreludeDefinition } from "@oh-my-pi/pi-coding-agent/eval/preludes";
+import { disposeAllKernelSessions, executePython } from "@oh-my-pi/pi-coding-agent/eval/py/executor";
+import type { ToolSession } from "@oh-my-pi/pi-coding-agent/tools";
+import { EvalTool, getEvalToolDescription } from "@oh-my-pi/pi-coding-agent/tools/eval";
+import { getEvalDocTopics } from "@oh-my-pi/pi-coding-agent/tools/eval-doc-topics";
+import { ReadTool } from "@oh-my-pi/pi-coding-agent/tools/read";
+import { TempDir } from "@oh-my-pi/pi-utils";
 
-import { cfgEvalPy } from "@linxiraos/zeta/eval/settings";
-import { cfgTaskMaxRecursionDepth } from "@linxiraos/zeta/task/settings";
+import { cfgEvalPy } from "@oh-my-pi/pi-coding-agent/eval/settings";
+import { cfgTaskMaxRecursionDepth } from "@oh-my-pi/pi-coding-agent/task/settings";
 
 function makeSession(opts: {
+	cwd?: string;
 	spawns?: string | null;
 	backends?: Record<string, boolean>;
 	settings?: Record<string, unknown>;
@@ -28,7 +29,7 @@ function makeSession(opts: {
 	const settings = Settings.isolated({ ...opts.backends, ...opts.settings });
 	if (opts.maxRecursionDepth !== undefined) cfgTaskMaxRecursionDepth.set(settings, opts.maxRecursionDepth);
 	return {
-		cwd: "/tmp/eval-test",
+		cwd: opts.cwd ?? "/tmp/eval-test",
 		hasUI: false,
 		getSessionFile: () => null,
 		getSessionSpawns: () => opts.spawns ?? "*",
@@ -399,7 +400,7 @@ describe("eval tool description await markers", () => {
 					'    "output": lambda: output("probe"),',
 					'    "wait": lambda: wait([]),',
 					'    "tool.<name>": lambda: tool.read({"path": os.path.join(dir, "in.txt")}),',
-					'    "sh": lambda: sh("true", cwd=dir),',
+					'    "sh": lambda: sh("true"),',
 					"}",
 					"def probe(name):",
 					"    if name not in probes:",
@@ -425,7 +426,7 @@ describe("eval tool description await markers", () => {
 				].join("\n");
 				const result = await executePython(code, {
 					sessionId: "eval-description-await-py",
-					toolSession: makeSession({}),
+					toolSession: makeSession({ cwd: tempDir.path() }),
 					cwd: tempDir.path(),
 				});
 				expect(result.exitCode).toBe(0);

@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { shouldInlineToolDescriptors } from "@linxiraos/zeta/config/inline-tool-descriptors-mode";
+import { shouldInlineToolDescriptors } from "@oh-my-pi/pi-coding-agent/config/inline-tool-descriptors-mode";
 
 describe("shouldInlineToolDescriptors", () => {
 	test("honors explicit on and off regardless of model", () => {
@@ -12,7 +12,7 @@ describe("shouldInlineToolDescriptors", () => {
 		expect(shouldInlineToolDescriptors("auto", "gemini-3-pro")).toBe(true);
 		expect(shouldInlineToolDescriptors("auto", "gemini-3.1-flash")).toBe(true);
 		// Namespaced/aggregator ids fold onto the gemini lineage too.
-		expect(shouldInlineToolDescriptors("auto", "google-gemini-cli/gemini-3-pro")).toBe(true);
+		expect(shouldInlineToolDescriptors("auto", "openrouter/google/gemini-3-pro")).toBe(true);
 	});
 
 	test("auto stays off for non-Gemini models and missing model", () => {

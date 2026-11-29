@@ -315,7 +315,7 @@ export function withCompactionFidelity(
 	preserveData: Record<string, unknown> | undefined,
 	fidelity: CompactionFidelity,
 ): Record<string, unknown> {
-	return { ...(preserveData ?? {}), [COMPACTION_FIDELITY_PRESERVE_KEY]: fidelity };
+	return { ...preserveData, [COMPACTION_FIDELITY_PRESERVE_KEY]: fidelity };
 }
 
 /** Validated boundary for a persisted artifact: shape checks decide, then the value is trusted. */

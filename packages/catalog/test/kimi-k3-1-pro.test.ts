@@ -1,12 +1,12 @@
 import { describe, expect, it } from "bun:test";
-import { buildModel } from "@linxiraos/pi-catalog/build";
-import { carriesReasoning } from "@linxiraos/pi-catalog/compat/reasoning-carry";
+import { buildModel } from "@oh-my-pi/pi-catalog/build";
+import { carriesReasoning } from "@oh-my-pi/pi-catalog/compat/reasoning-carry";
 import {
 	kimiCodeModelManagerOptions,
 	modelsDevCatalogFallback,
 	moonshotModelManagerOptions,
-} from "@linxiraos/pi-catalog/provider-models/openai-compat";
-import type { FetchImpl } from "@linxiraos/pi-catalog/types";
+} from "@oh-my-pi/pi-catalog/provider-models/openai-compat";
+import type { FetchImpl } from "@oh-my-pi/pi-catalog/types";
 
 // Live `/models` rows: neither roster carries pricing or an output cap.
 const KIMI_CODE_K31_PRO = {

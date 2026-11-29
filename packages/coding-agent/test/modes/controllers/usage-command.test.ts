@@ -1,15 +1,15 @@
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "bun:test";
 import { stripVTControlCharacters } from "node:util";
-import { AuthStorage, type UsageReport } from "@linxiraos/pi-ai";
-import { CommandController, renderUsageReports } from "@linxiraos/zeta/modes/controllers/command-controller";
-import { SelectorController } from "@linxiraos/zeta/modes/controllers/selector-controller";
-import * as activityClient from "@linxiraos/zeta/stats/activity-client";
-import type { InteractiveModeContext } from "@linxiraos/zeta/modes/types";
-import { type JSXNode, type KeyEvent, signal, type UiNode } from "@linxiraos/pi-tui";
-import { renderBlock } from "@linxiraos/pi-tui/term/render";
-import { visibleWidth } from "@linxiraos/pi-tui/text/width";
-import type { Theme } from "@linxiraos/pi-tui/theme/contract";
-import { currentTheme } from "@linxiraos/pi-tui/theme/runtime";
+import { AuthStorage, type UsageReport } from "@oh-my-pi/pi-ai";
+import { CommandController, renderUsageReports } from "@oh-my-pi/pi-coding-agent/modes/controllers/command-controller";
+import { SelectorController } from "@oh-my-pi/pi-coding-agent/modes/controllers/selector-controller";
+import * as activityClient from "@oh-my-pi/pi-coding-agent/stats/activity-client";
+import type { InteractiveModeContext } from "@oh-my-pi/pi-coding-agent/modes/types";
+import { type JSXNode, type KeyEvent, signal, type UiNode } from "@oh-my-pi/pi-tui";
+import { renderBlock } from "@oh-my-pi/pi-tui/term/render";
+import { visibleWidth } from "@oh-my-pi/pi-tui/text/width";
+import type { Theme } from "@oh-my-pi/pi-tui/theme/contract";
+import { currentTheme } from "@oh-my-pi/pi-tui/theme/runtime";
 import { printRows } from "../../../src/ui/print-rows";
 import { Overlays } from "../../../src/ui/shell/overlays";
 import { initTheme } from "../../../src/ui/theme/service";
@@ -145,17 +145,17 @@ describe("renderUsageReports content", () => {
 		expect(output).not.toContain("accts");
 	});
 
-	it("renders each marked Antigravity shared quota once in expanded details", () => {
+	it("renders each marked shared quota once in expanded details", () => {
 		const quota = (
 			counter: "google" | "anthropic" | "openai",
 			windowId: "5h" | "weekly",
 		): UsageReport["limits"][number] => {
 			const sharedGroup = counter === "google" ? undefined : `3p-${windowId}`;
 			return {
-				id: `google-antigravity:${counter}:default:${counter === "google" ? "gemini" : "3p"}-${windowId}`,
+				id: `google:${counter}:default:${counter === "google" ? "gemini" : "3p"}-${windowId}`,
 				label: counter === "google" ? "Gemini" : "Claude & GPT (shared)",
 				scope: {
-					provider: "google-antigravity",
+					provider: "google",
 					accountId: "account",
 					windowId,
 					...(sharedGroup !== undefined ? { shared: true, sharedGroup } : {}),
@@ -167,7 +167,7 @@ describe("renderUsageReports content", () => {
 		};
 		const reports: UsageReport[] = [
 			{
-				provider: "google-antigravity",
+				provider: "google",
 				fetchedAt: Date.now(),
 				limits: [
 					quota("google", "5h"),
@@ -390,6 +390,7 @@ describe("interactive /usage account visibility", () => {
 				modelRegistry: { authStorage },
 				fetchUsageReports,
 				getUsageReportingModelSelectors: () => [],
+				getSessionStats: () => ({}),
 			},
 			shell,
 			showWarning: (message: string) => {
@@ -466,7 +467,7 @@ describe("interactive /usage account visibility", () => {
 		const sheet = ui.node("overlay");
 		expect(sheet.parent).toBe("layer");
 		expect(sheet.p).toMatchObject({
-			role: "zeta.overlay.usage",
+			role: "omp.overlay.usage",
 			head: "Usage",
 			anchor: "center",
 			size: "lg",
@@ -477,9 +478,9 @@ describe("interactive /usage account visibility", () => {
 		// The renderer pads the direct content column and pins its last action row.
 		expect(sheet.c).toHaveLength(1);
 		expect(body.parent).toBe(sheet.c[0] ?? null);
-		expect(body.p.role).toBe("zeta.usage.body");
+		expect(body.p.role).toBe("omp.usage.body");
 		expect(footer.parent).toBe(body.parent);
-		expect(footer.p.role).toBe("zeta.actions");
+		expect(footer.p.role).toBe("omp.actions");
 		expect(mounted()?.children()[0]?.children().at(-1)?.key()).toBe("actions");
 		expect(ui.node("button", "close").parent).toBe(footer.id);
 
@@ -508,7 +509,7 @@ describe("interactive /usage account visibility", () => {
 		};
 		await command(async () => [report]).handleUsageCommand();
 
-		expect(mounted()?.props()).toMatchObject({ size: "full", role: "zeta.app.screen" });
+		expect(mounted()?.props()).toMatchObject({ size: "full", role: "omp.app.screen" });
 		const overview = display();
 		expect(overview).toContain("2 accts");
 		expect(overview).toContain(email);

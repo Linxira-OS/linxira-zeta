@@ -1,7 +1,7 @@
 import { expect, it } from "bun:test";
 import * as fs from "node:fs/promises";
 import * as path from "node:path";
-import { TempDir } from "@linxiraos/pi-utils";
+import { TempDir } from "@oh-my-pi/pi-utils";
 import {
 	STATS_DASHBOARD_HEADER,
 	STATS_DASHBOARD_HOSTNAME,
@@ -32,7 +32,7 @@ it.skipIf(process.platform === "win32")(
 		});
 		try {
 			const home = tempDir.path();
-			// Run outside any Tern pane the test runner sits in: with TERN_* set, zetacode opens the
+			// Run outside any Tern pane the test runner sits in: with TERN_* set, omp opens the
 			// dashboard in that pane (replacing its block) instead of the stub opener on PATH.
 			const hostEnv: Record<string, string | undefined> = {};
 			for (const key in process.env) if (!key.startsWith("TERN_")) hostEnv[key] = process.env[key];
@@ -42,8 +42,9 @@ it.skipIf(process.platform === "win32")(
 					...hostEnv,
 					HOME: home,
 					USERPROFILE: home,
-					ZETA_CODING_AGENT_DIR: tempDir.join("agent"),
-					ZETA_PROFILE: "",
+					PI_CODING_AGENT_DIR: tempDir.join("agent"),
+					OMP_PROFILE: "",
+					PI_PROFILE: "",
 					XDG_CONFIG_HOME: tempDir.join("config"),
 					XDG_CACHE_HOME: tempDir.join("cache"),
 					XDG_DATA_HOME: tempDir.join("data"),

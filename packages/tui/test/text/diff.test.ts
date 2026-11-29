@@ -1,6 +1,6 @@
 import { describe, expect, it } from "bun:test";
-import { type Cell, cellGrid, describeStyle, isBlankCell } from "@linxiraos/pi-tui/testing/cells";
-import { hasCorpus, loadCase, stageNative } from "@linxiraos/pi-tui/testing/corpus";
+import { type Cell, cellGrid, describeStyle, isBlankCell } from "@oh-my-pi/pi-tui/testing/cells";
+import { hasCorpus, loadCase, stageNative } from "@oh-my-pi/pi-tui/testing/corpus";
 import {
 	compactDiffText,
 	parseCompactDiff,
@@ -8,8 +8,8 @@ import {
 	renderDiff,
 	renderDiffHunks,
 	wrapDiffRow,
-} from "@linxiraos/pi-tui/text/diff";
-import { loadThemeSync } from "@linxiraos/pi-tui/theme/loader";
+} from "@oh-my-pi/pi-tui/text/diff";
+import { loadThemeSync } from "@oh-my-pi/pi-tui/theme/loader";
 
 const theme = loadThemeSync("dark");
 const strip = (rows: readonly string[]): string[] => rows.map(row => Bun.stripANSI(row));
@@ -65,7 +65,7 @@ describe("wrapDiffRow", () => {
 		const [row] = renderDiff("+12|alpha beta gamma delta", { theme });
 		const rows = wrapDiffRow(row!, 16);
 		expect(strip(rows)).toEqual([" +12│alpha beta", "    │gamma delta"]);
-		for (const wrapped of rows) expect(wrapped.endsWith("\x1b[27m\x1b[39m")).toBe(true);
+		for (const wrapped of rows) expect(wrapped.endsWith("\x1b[39m")).toBe(true);
 	});
 
 	it("wraps rows without a gutter plainly", () => {

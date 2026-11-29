@@ -1,35 +1,38 @@
 import * as path from "node:path";
-import { afterEach, describe, expect, it, spyOn } from "bun:test";
-import { Settings } from "@linxiraos/zeta/config/settings";
-import { callTool } from "@linxiraos/zeta/mcp/client";
-import { MCPManager } from "@linxiraos/zeta/mcp/manager";
-import { resolveMCPStartupTimeoutMs } from "@linxiraos/zeta/mcp/timeout";
-import type { MCPStdioServerConfig } from "@linxiraos/zeta/mcp/types";
-import { runPrintMode } from "@linxiraos/zeta/modes/print-mode";
-import type { AgentSession } from "@linxiraos/zeta/session/agent-session";
-import { TempDir } from "@linxiraos/pi-utils";
+import { afterEach, beforeEach, describe, expect, it, spyOn } from "bun:test";
+import { Settings } from "@oh-my-pi/pi-coding-agent/config/settings";
+import { callTool } from "@oh-my-pi/pi-coding-agent/mcp/client";
+import { disposeLocalMcpHost } from "@oh-my-pi/pi-coding-agent/mcp/host/local";
+import { MCPManager } from "@oh-my-pi/pi-coding-agent/mcp/manager";
+import { resolveMCPStartupTimeoutMs } from "@oh-my-pi/pi-coding-agent/mcp/timeout";
+import type { MCPStdioServerConfig } from "@oh-my-pi/pi-coding-agent/mcp/types";
+import { runPrintMode } from "@oh-my-pi/pi-coding-agent/modes/print-mode";
+import type { AgentSession } from "@oh-my-pi/pi-coding-agent/session/agent-session";
+import { TempDir } from "@oh-my-pi/pi-utils";
 
 const FIXTURE = path.join(import.meta.dir, "fixtures", "readiness-mcp.ts");
-const SLOW_START_MS = 1_100;
-/** A startup that outlasts any test's readiness gate, for scenarios that require it pending. */
-const SLOW_START_PENDING_MS = 30_000;
+// Every launch of slowstart lags this long, and an unknown server is launched
+// twice: once to be probed, once to serve. Its tools arrive after about twice this.
+const SLOW_START_MS = 600;
 const expectedTools = ["mcp__instant_marker", "mcp__slowcall_marker", "mcp__slowstart_marker"];
 const managers: MCPManager[] = [];
 const originalTimeout = Bun.env.OMP_MCP_TIMEOUT_MS;
 const originalStartup = Bun.env.OMP_MCP_STARTUP_TIMEOUT_MS;
 const originalStrict = Bun.env.OMP_MCP_REQUIRE_READY;
-const originalZetaStrict = Bun.env.ZETA_MCP_REQUIRE_READY;
+
+// Every scenario starts with servers the host has never seen: a server it
+// knows answers from its store inside the startup window, lagging or not.
+beforeEach(disposeLocalMcpHost);
 
 afterEach(async () => {
 	await Promise.all(managers.splice(0).map(manager => manager.disconnectAll()));
+	await disposeLocalMcpHost();
 	if (originalTimeout === undefined) delete Bun.env.OMP_MCP_TIMEOUT_MS;
 	else Bun.env.OMP_MCP_TIMEOUT_MS = originalTimeout;
 	if (originalStartup === undefined) delete Bun.env.OMP_MCP_STARTUP_TIMEOUT_MS;
 	else Bun.env.OMP_MCP_STARTUP_TIMEOUT_MS = originalStartup;
 	if (originalStrict === undefined) delete Bun.env.OMP_MCP_REQUIRE_READY;
 	else Bun.env.OMP_MCP_REQUIRE_READY = originalStrict;
-	if (originalZetaStrict === undefined) delete Bun.env.ZETA_MCP_REQUIRE_READY;
-	else Bun.env.ZETA_MCP_REQUIRE_READY = originalZetaStrict;
 });
 
 function server(name: string, startupMs = 0, callMs = 0): MCPStdioServerConfig {
@@ -41,7 +44,7 @@ function server(name: string, startupMs = 0, callMs = 0): MCPStdioServerConfig {
 	};
 }
 
-async function startServers(slowStartMs = SLOW_START_MS): Promise<{ manager: MCPManager; elapsedMs: number }> {
+async function startServers(): Promise<{ manager: MCPManager; elapsedMs: number }> {
 	const manager = new MCPManager(import.meta.dir);
 	managers.push(manager);
 	const start = Date.now();
@@ -49,7 +52,7 @@ async function startServers(slowStartMs = SLOW_START_MS): Promise<{ manager: MCP
 		{
 			instant: server("instant"),
 			slowcall: server("slowcall", 0, 320),
-			slowstart: server("slowstart", slowStartMs),
+			slowstart: server("slowstart", SLOW_START_MS),
 		},
 		{},
 	);
@@ -102,6 +105,7 @@ function printSession(manager: MCPManager, refreshGate?: Promise<void>, onRefres
 		},
 		getLastAssistantMessage: () => undefined,
 		disableStopTimeTodoReminders: () => {},
+		waitForRunEnd: async () => {},
 		prepareForHeadlessAdvisorDrain: () => {},
 		waitForIdle: async () => {},
 		setTextOutputCommitted: () => {},
@@ -137,7 +141,7 @@ describe("headless MCP readiness", () => {
 	}, 4_000);
 
 	it("names slowstart on stderr and skips the turn with exit 1 when strict readiness is required", async () => {
-		const { manager } = await startServers(SLOW_START_PENDING_MS);
+		const { manager } = await startServers();
 		const capture = printSession(manager);
 		Bun.env.OMP_MCP_TIMEOUT_MS = "100";
 		Bun.env.OMP_MCP_REQUIRE_READY = "1";
@@ -160,7 +164,7 @@ describe("headless MCP readiness", () => {
 	}, 4_000);
 
 	it("warns but still prompts with available tools when strict mode is disabled", async () => {
-		const { manager } = await startServers(SLOW_START_PENDING_MS);
+		const { manager } = await startServers();
 		const capture = printSession(manager);
 		Bun.env.OMP_MCP_TIMEOUT_MS = "80";
 		delete Bun.env.OMP_MCP_REQUIRE_READY;
@@ -185,8 +189,7 @@ describe("headless MCP readiness", () => {
 		managers.push(manager);
 		await manager.connectServers({ broken: { type: "stdio", command: "" } }, {});
 		const capture = printSession(manager);
-		delete Bun.env.OMP_MCP_REQUIRE_READY;
-		Bun.env.ZETA_MCP_REQUIRE_READY = "1";
+		Bun.env.OMP_MCP_REQUIRE_READY = "1";
 		const output: string[] = [];
 		const stderrSpy = spyOn(process.stderr, "write").mockImplementation((chunk: string | Uint8Array) => {
 			output.push(String(chunk));
@@ -205,7 +208,7 @@ describe("headless MCP readiness", () => {
 	}, 2_000);
 
 	it("returns from interactive discovery around the startup window with slowstart pending", async () => {
-		const { manager, elapsedMs } = await startServers(SLOW_START_PENDING_MS);
+		const { manager, elapsedMs } = await startServers();
 		expect(elapsedMs).toBeLessThan(900);
 		const status = await manager.waitForStartup(40);
 		expect(status.pending).toContain("slowstart");
@@ -213,7 +216,7 @@ describe("headless MCP readiness", () => {
 	}, 3_000);
 
 	it("waits through a timed-out handshake's reconnect before reporting readiness", async () => {
-		using tempDir = TempDir.createSync("@zeta-mcp-reconnect-readiness-");
+		using tempDir = TempDir.createSync("@omp-mcp-reconnect-readiness-");
 		const manager = new MCPManager(tempDir.path());
 		managers.push(manager);
 		// The first launch never answers; the reconnect's handshake, process start included, must fit this
@@ -257,7 +260,7 @@ describe("headless MCP readiness", () => {
 
 	it("dispatches a recovery builtin before the strict gate so reauth can attempt the failed server", async () => {
 		// Regression: the strict readiness gate used to skip every
-		// `promptTextFor` call, so `zetacode -p '/mcp reauth <name>'` exited before
+		// `promptTextFor` call, so `omp -p '/mcp reauth <name>'` exited before
 		// dispatching — the one command that could repair the failed server
 		// never ran. The initial input now dispatches first, and a strict
 		// failure re-evaluates readiness after a local builtin ran.

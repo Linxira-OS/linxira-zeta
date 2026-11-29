@@ -24,16 +24,16 @@
  * something else costs one request rather than a session of lost caching.
  */
 import { describe, expect, it } from "bun:test";
-import { isCacheControlUnsupported } from "@linxiraos/pi-ai/error";
+import { isCacheControlUnsupported } from "@oh-my-pi/pi-ai/error";
 import {
 	buildAnthropicClientOptions,
 	clearAnthropicFastModeFallback,
 	streamAnthropic,
-} from "@linxiraos/pi-ai/providers/anthropic";
-import { AnthropicMessagesClient, type AnthropicMessagesClientLike } from "@linxiraos/pi-ai/providers/anthropic-client";
-import type { CacheControlEphemeral, MessageCreateParams } from "@linxiraos/pi-ai/providers/anthropic-wire";
-import type { AssistantMessage, Context, FetchImpl, Model, ProviderSessionState } from "@linxiraos/pi-ai/types";
-import { buildModel } from "@linxiraos/pi-catalog/build";
+} from "@oh-my-pi/pi-ai/providers/anthropic";
+import { AnthropicMessagesClient, type AnthropicMessagesClientLike } from "@oh-my-pi/pi-ai/providers/anthropic-client";
+import type { CacheControlEphemeral, MessageCreateParams } from "@oh-my-pi/pi-ai/providers/anthropic-wire";
+import type { AssistantMessage, Context, FetchImpl, Model, ProviderSessionState } from "@oh-my-pi/pi-ai/types";
+import { buildModel } from "@oh-my-pi/pi-catalog/build";
 import { withOfficialAnthropicEndpoint } from "./helpers";
 
 const EXTENDED_CACHE_TTL_BETA = "extended-cache-ttl-2025-04-11";
@@ -962,7 +962,7 @@ describe("Anthropic cache_control rejection fallback", () => {
 /**
  * Residual of the opaque-client anchor, reported on review: such a client's
  * state lives in a `WeakMap` that `clearAnthropicFastModeFallback` cannot walk,
- * so a `/fast on` re-arm used to leave the client silently demoted for the rest
+ * so a fast-mode re-arm used to leave the client silently demoted for the rest
  * of the session — the user toggled it and nothing happened. The anchor now
  * carries a re-arm generation the state picks up on its next request.
  *
@@ -980,7 +980,7 @@ describe("Anthropic fast-mode re-arm through an opaque injected client", () => {
 		const client = createOpaqueClient("https://opaque-fast.example/v1", createFastModeRejectingFetch(capture));
 
 		await runPriorityTurn(client, states);
-		// `/fast on` after the turn above auto-disabled it. The sweep cannot reach
+		// Re-arm after the turn above auto-disabled fast mode. The sweep cannot reach
 		// this client's state, so only something the next request consults can
 		// carry the toggle through to the wire.
 		clearAnthropicFastModeFallback(states);

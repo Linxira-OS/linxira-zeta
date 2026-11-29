@@ -1,9 +1,9 @@
 import type { BodyInit } from "bun";
 import { afterEach, beforeEach, describe, expect, it, vi } from "bun:test";
-import type { FetchImpl } from "@linxiraos/pi-ai/types";
-import { ModelRegistry } from "@linxiraos/zeta/config/model-registry";
-import { resetSettingsForTest, Settings } from "@linxiraos/zeta/config/settings";
-import { AuthStorage } from "@linxiraos/zeta/session/auth-storage";
+import type { FetchImpl } from "@oh-my-pi/pi-ai/types";
+import { ModelRegistry } from "@oh-my-pi/pi-coding-agent/config/model-registry";
+import { resetSettingsForTest, Settings } from "@oh-my-pi/pi-coding-agent/config/settings";
+import { AuthStorage } from "@oh-my-pi/pi-coding-agent/session/auth-storage";
 import {
 	buildExaRequestBody,
 	ExaProvider,
@@ -11,8 +11,8 @@ import {
 	resetExaSearchThrottleForTest,
 	searchExa,
 	synthesizeAnswer,
-} from "@linxiraos/zeta/web/search/providers/exa";
-import { isRecord } from "@linxiraos/pi-utils";
+} from "@oh-my-pi/pi-coding-agent/web/search/providers/exa";
+import { isRecord } from "@oh-my-pi/pi-utils";
 import { createInMemoryAuthStorage } from "../helpers/agent-session-setup";
 
 type PostedMcpRequest = Record<string, unknown> & { id: string | number };
@@ -675,6 +675,23 @@ describe("searchExa", () => {
 			Promise.resolve(new ExaProvider().isAvailable(authStorage)),
 		);
 		expect(available).toBe(true);
+	});
+
+	it("errors instead of falling back to the public MCP when a configured credential does not resolve", async () => {
+		delete process.env.EXA_API_KEY;
+		let requests = 0;
+		const fetchMock: FetchImpl = () => {
+			requests++;
+			return Promise.resolve(new Response(JSON.stringify(makeMockExaResponse()), { status: 200 }));
+		};
+		await withInMemoryAuthStorage(async authStorage => {
+			// A `models.yml` apiKey whose `!command` failed: configured, but resolves to nothing.
+			vi.spyOn(authStorage.keys, "source").mockReturnValue({ kind: "config", concrete: true });
+			await expect(searchExa({ query: "private query", authStorage, fetch: fetchMock })).rejects.toThrow(
+				"Exa credentials could not be resolved",
+			);
+		});
+		expect(requests).toBe(0);
 	});
 
 	it("throws SearchProviderError on non-ok HTTP response", async () => {

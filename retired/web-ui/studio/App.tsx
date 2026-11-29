@@ -1,7 +1,6 @@
 import { LocalFilesPane } from "./capabilities/LocalFilesPane";
 import { DictationControl } from "./composer/DictationControl";
 import { ContextInspector } from "./conversation/ContextInspector";
-import { SessionBudgetPane } from "./models/SessionBudgetPane";
 import { ExecutionTargets, useExecutionTarget, useTargetMemory } from "./workspaces/ExecutionTargets";
 import { RemoteScopeNotice } from "./workspaces/RemoteScopeNotice";
 import { ExecutionTargetPicker } from "./workspaces/ExecutionTargetPicker";
@@ -104,7 +103,6 @@ import {
   type StudioSlashCommand,
 } from "./composer/commands";
 import {
-  composerContinueEnabled,
   composerFollowUpEnabled,
   composerOwnerSessionId,
   composerOwnsLiveSnapshot,
@@ -224,7 +222,6 @@ import {
   PreviewLogs,
   PreviewProblems,
   PreviewSideAgents,
-  PreviewSidePreview,
   PreviewSwitch,
   PreviewTests,
   PreviewTokenPanel,

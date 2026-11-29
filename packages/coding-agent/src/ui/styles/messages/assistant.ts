@@ -1,5 +1,5 @@
 /**
- * `zeta.assistant` / `zeta.assistant.rewound` columns: the assistant's reply
+ * `omp.assistant` / `omp.assistant.rewound` columns: the assistant's reply
  * as transcript rows.
  *
  * - Text: Markdown with the standard inset, code fences drawn literally at column 0;
@@ -99,7 +99,7 @@ interface ReplyFrame {
 
 // The markdown renderer already reuses the settled paragraphs of the open block. Earlier message
 // blocks (often the entire thinking trace) are *not* streams: keep their final render with the node.
-const kCompleted = Symbol("zeta.assistant.completed-markdown");
+const kCompleted = Symbol("omp.assistant.completed-markdown");
 
 interface MarkdownNode extends UiNode {
 	[kCompleted]?: {
@@ -233,13 +233,24 @@ function paintAssistant(node: UiNode, cx: PaintContext): Block {
 	for (const child of node.children()) {
 		const role = propsOf<{ role: string }>(child).role ?? "";
 		const key = child.key() ?? "";
-		if (role === "zetacode.embed" || role === "zetacode.figure.svg" || role === "zetacode.figure.code") {
+		if (role === "omp.figure.chart.pending") {
+			// A late chart goes here, not after prose already committed to scrollback.
+			deferredAt = Math.min(deferredAt, rows.length);
+			afterFigure = rendered;
+		} else if (
+			role === "omp.embed" ||
+			role === "omp.figure.svg" ||
+			role === "omp.figure.code" ||
+			role === "omp.figure.chart"
+		) {
 			const figure = cx.paint(child, cx.width);
 			if (figure.rows.length > 0) {
 				if (rendered) rows.push("");
 				rows.push(...figure.rows);
 				rendered = true;
 				afterFigure = true;
+			} else if (role === "omp.figure.chart") {
+				afterFigure = rendered;
 			}
 		} else if (child.kind === "md") {
 			const frame = markdownRows(child, cx, false);
@@ -250,7 +261,7 @@ function paintAssistant(node: UiNode, cx: PaintContext): Block {
 			for (const hit of frame.hits ?? []) hits.push({ ...hit, row: rows.length + hit.row });
 			streamed(frame, propsOf<{ stream: boolean }>(child).stream === true);
 			rendered ||= frame.rows.length > 0;
-		} else if (child.kind === "section" && role.startsWith("zeta.thinking")) {
+		} else if (child.kind === "section" && role.startsWith("omp.thinking")) {
 			const term = termOf<SectionTerm>(child);
 			if (term.hidden) continue;
 			const body = child.children().find(c => c.kind === "md");
@@ -260,7 +271,7 @@ function paintAssistant(node: UiNode, cx: PaintContext): Block {
 				rendered ||= frame.rows.length > 0;
 			}
 			if (term.spaceAfter) rows.push("");
-		} else if (role === "zeta.thinking.extension") {
+		} else if (role === "omp.thinking.extension") {
 			// Extension thinking renderers draw under their thinking block.
 			const extension = cx.paint(child, cx.width).rows;
 			rows.push(...extension);
@@ -274,24 +285,24 @@ function paintAssistant(node: UiNode, cx: PaintContext): Block {
 			if (!toolImages) rows.push("");
 			toolImages = true;
 			rows.push(...imageRows(cx, child));
-		} else if (role === "zeta.assistant.abort") {
+		} else if (role === "omp.assistant.abort") {
 			pulse();
 			const text =
 				propsOf<{ spans: readonly { t: string }[] }>(child)
 					.spans?.map(span => span.t)
 					.join("") ?? "";
 			rows.push("", ...paddedText(theme.fg("error", text), cx.width));
-		} else if (role === "zeta.assistant.recovered") {
+		} else if (role === "omp.assistant.recovered") {
 			pulse();
 			rows.push("", ...paddedText(theme.fg("dim", termOf<{ note: string }>(child).note ?? ""), cx.width));
-		} else if (role === "zeta.error") {
+		} else if (role === "omp.error") {
 			pulse();
 			const term = termOf<ErrorTerm>(child);
 			if (term.hidden) continue;
-			const message = child.children().find(c => propsOf<{ role: string }>(c).role === "zeta.error.message");
+			const message = child.children().find(c => propsOf<{ role: string }>(c).role === "omp.error.message");
 			const lines = message ? propsOf<{ lines: number }>(message).lines : undefined;
 			rows.push("", ...errorRows(theme, term.preview ?? "", cx.width, lines ?? Number.POSITIVE_INFINITY));
-		} else if (role.startsWith("zeta.marker.")) {
+		} else if (role.startsWith("omp.marker.")) {
 			pulse();
 			rows.push(...cx.paint(child, cx.width).rows);
 		}
@@ -301,5 +312,5 @@ function paintAssistant(node: UiNode, cx: PaintContext): Block {
 	return { rows, ...(stable > 0 ? { stable } : {}), ...(hits.length > 0 ? { hits } : {}) };
 }
 
-defineRolePainter("col", "zeta.assistant", paintAssistant);
-defineRolePainter("col", "zeta.assistant.rewound", paintAssistant);
+defineRolePainter("col", "omp.assistant", paintAssistant);
+defineRolePainter("col", "omp.assistant.rewound", paintAssistant);

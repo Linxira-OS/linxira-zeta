@@ -1,12 +1,12 @@
-// @ts-nocheck — merge checkpoint: test callsites lag the OMP 19.1 API migration
 import { afterEach, describe, expect, it, spyOn, vi } from "bun:test";
 import { createContext, runInContext } from "node:vm";
-import { Settings } from "@linxiraos/zeta/config/settings";
-import type { ToolSession } from "@linxiraos/zeta/sdk";
-import { createBrowserPrelude } from "@linxiraos/zeta/tools/browser";
-import { resolveWaitTimeout } from "@linxiraos/zeta/tools/browser/op-timeouts";
-import { cfgBrowserEnabled } from "@linxiraos/zeta/tools/browser/settings";
-import * as supervisor from "@linxiraos/zeta/tools/browser/tab-supervisor";
+import { Settings } from "@oh-my-pi/pi-coding-agent/config/settings";
+import type { ToolSession } from "@oh-my-pi/pi-coding-agent/sdk";
+import { createBrowserPrelude } from "@oh-my-pi/pi-coding-agent/tools/browser";
+import { resolveWaitTimeout } from "@oh-my-pi/pi-coding-agent/tools/browser/op-timeouts";
+import { cfgBrowserEnabled } from "@oh-my-pi/pi-coding-agent/tools/browser/settings";
+import { renderTabCall } from "@oh-my-pi/pi-coding-agent/tools/browser/tab-call";
+import * as supervisor from "@oh-my-pi/pi-coding-agent/tools/browser/tab-supervisor";
 
 afterEach(() => {
 	vi.restoreAllMocks();
@@ -82,6 +82,23 @@ describe("browser prelude", () => {
 		]);
 	});
 
+	it("names the JavaScript and Python calls that open a tab when a helper runs on one that is not open", async () => {
+		const session = makeSession();
+		const name = `missing-${crypto.randomUUID()}`;
+		const message = await createBrowserPrelude(session)
+			.invoke(
+				{ action: "call", name, chain: [{ method: "title", args: [] }] },
+				{ session, toolCallId: "browser-call-missing" },
+			)
+			.then(
+				() => "",
+				(error: Error) => error.message,
+			);
+		expect(message).toContain(`await browser.open({ name: "${name}" })`);
+		expect(message).toContain(`await browser.open(name="${name}")`);
+		expect(message).not.toContain("action:");
+	});
+
 	it("gives a direct wait helper the budget its explicit timeout needs (#17617)", async () => {
 		const budgets: number[] = [];
 		spyOn(supervisor, "runInTab").mockImplementation(async (_name, opts) => {
@@ -133,6 +150,10 @@ describe("browser prelude", () => {
 		expect(await budget(wait, 120_000)).toBe(120_000);
 		expect(await budget(wait, 10_000)).toBe(51_000);
 		expect(await budget(evaluate, 10_000)).toBe(30_000);
+		// Closing keeps its own budget.
+		const release = spyOn(supervisor, "releaseTab").mockResolvedValue(true);
+		await budget({ action: "close" }, 300_000);
+		expect(release).toHaveBeenCalledWith("docs", { kill: false, timeoutMs: 30_000 });
 	});
 
 	it("preserves an infinite wait's bounded timeout through the rendered browser call", async () => {
@@ -143,7 +164,8 @@ describe("browser prelude", () => {
 				return {};
 			};
 			const tab = { waitForSelector };
-			const returnValue = await runInContext(`(async () => { ${opts.code} })()`, createContext({ tab }));
+			const code = opts.callChain ? renderTabCall(opts.callChain) : opts.code;
+			const returnValue = await runInContext(`(async () => { ${code} })()`, createContext({ tab }));
 			return { displays: [], returnValue, screenshots: [] };
 		});
 		const session = makeSession();
@@ -162,8 +184,8 @@ describe("browser prelude", () => {
 		const calls: unknown[] = [];
 		const displayed: unknown[] = [];
 		const context = createContext({
-			__zeta_log__: (_level: string, value: unknown) => displayed.push(value),
-			__zeta_prelude__: async (name: string, parameters: unknown) => {
+			__omp_log__: (_level: string, value: unknown) => displayed.push(value),
+			__omp_prelude__: async (name: string, parameters: unknown) => {
 				calls.push({ name, parameters });
 				if (parameters === null || typeof parameters !== "object") return { text: "", details: {} };
 				const action = Reflect.get(parameters, "action");

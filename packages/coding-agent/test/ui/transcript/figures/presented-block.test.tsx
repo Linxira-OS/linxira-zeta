@@ -1,6 +1,6 @@
-/** @jsxImportSource @linxiraos/pi-tui */
-import { type JSXNode, signal, type UiNode } from "@linxiraos/pi-tui";
-import { defineRolePainter } from "@linxiraos/pi-tui/term/paint";
+/** @jsxImportSource @oh-my-pi/pi-tui */
+import { type JSXNode, signal, type UiNode } from "@oh-my-pi/pi-tui";
+import { defineRolePainter } from "@oh-my-pi/pi-tui/term/paint";
 import type { TranscriptBlock, TranscriptPresentation } from "../../../../src/extensibility/extensions/render-types";
 import { PresentedBlock } from "../../../../src/ui/transcript/figures";
 import { region } from "../messages/harness";
@@ -19,7 +19,7 @@ function innerRows(node: UiNode, width: number): string[] {
 }
 
 defineRolePainter("tool", "test.inner", (node, cx) => ({ rows: innerRows(node, cx.width) }));
-defineRolePainter("card", "zeta.test", (node, cx) => ({ rows: innerRows(node, cx.width) }));
+defineRolePainter("card", "omp.test", (node, cx) => ({ rows: innerRows(node, cx.width) }));
 
 figureSuite("presented-block", (corpusCase, { env }) => {
 	const inputs = corpusCase.inputs as { inner: { face: Face }; block: TranscriptBlock };
@@ -45,7 +45,7 @@ figureSuite("presented-block", (corpusCase, { env }) => {
 		);
 	} else if (face === "card") {
 		inner = (
-			<card role="zeta.test" head="Test card" collapsed={() => !expanded()} term={term}>
+			<card role="omp.test" head="Test card" collapsed={() => !expanded()} term={term}>
 				<text text={() => (expanded() ? "body expanded" : "body")} />
 			</card>
 		);

@@ -1,7 +1,7 @@
-/** @jsxImportSource @linxiraos/pi-tui */
+/** @jsxImportSource @oh-my-pi/pi-tui */
 import { afterAll } from "bun:test";
-import { getOAuthProviders } from "@linxiraos/pi-ai/oauth";
-import { type Signal, signal, type UiEvent } from "@linxiraos/pi-tui";
+import { getOAuthProviders } from "@oh-my-pi/pi-ai/oauth";
+import { type Signal, signal, type UiEvent } from "@oh-my-pi/pi-tui";
 import {
 	type OAuthAuthState,
 	OAuthSelector,
@@ -33,7 +33,7 @@ const auth = (signedIn: string[], env: Record<string, string> = {}): OAuthSelect
 const sheet = (status?: string): OAuthSelectorSheet => ({
 	title: "Connect a provider",
 	subtitle: "Step 2 of 4",
-	role: "zeta.setup.sheet",
+	role: "omp.setup.sheet",
 	size: "lg",
 	status,
 	leave: { id: "skip", label: "Skip" },

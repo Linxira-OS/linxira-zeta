@@ -1,7 +1,7 @@
 import { describe, expect, it } from "bun:test";
-import { getBundledModels } from "@linxiraos/pi-catalog/models";
-import { mistralModelManagerOptions } from "@linxiraos/pi-catalog/provider-models/openai-compat";
-import type { ModelSpec } from "@linxiraos/pi-catalog/types";
+import { getBundledModels } from "@oh-my-pi/pi-catalog/models";
+import { mistralModelManagerOptions } from "@oh-my-pi/pi-catalog/provider-models/openai-compat";
+import type { ModelSpec } from "@oh-my-pi/pi-catalog/types";
 
 function capabilities(overrides: Record<string, boolean>) {
 	return {

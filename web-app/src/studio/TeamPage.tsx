@@ -189,9 +189,7 @@ export function TeamPage({ client, teamId }: { client: StudioClient; teamId?: st
   const viewGraph = useMemo(
     () =>
       graph
-        ? filterTeamGraph(graph, {
-            ...(room === "all" ? {} : { roomId: room }),
-          })
+        ? filterTeamGraph(graph, (room === "all" ? {} : { roomId: room }))
         : undefined,
     [graph, room],
   );

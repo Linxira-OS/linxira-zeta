@@ -1,7 +1,7 @@
 import { describe, expect, it } from "bun:test";
-import { Highlighter, highlightCode, highlightSpans, supportsLanguage } from "@linxiraos/pi-tui/text/highlight";
-import { languageFromPath } from "@linxiraos/pi-tui/text/lang";
-import { loadThemeSync } from "@linxiraos/pi-tui/theme/loader";
+import { Highlighter, highlightCode, highlightSpans, supportsLanguage } from "@oh-my-pi/pi-tui/text/highlight";
+import { languageFromPath } from "@oh-my-pi/pi-tui/text/lang";
+import { loadThemeSync } from "@oh-my-pi/pi-tui/theme/loader";
 
 const theme = loadThemeSync("dark");
 

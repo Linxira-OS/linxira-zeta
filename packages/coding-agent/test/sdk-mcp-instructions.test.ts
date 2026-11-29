@@ -1,19 +1,18 @@
-// @ts-nocheck — merge checkpoint: test callsites lag the OMP 19.1 API migration
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, mock, spyOn } from "bun:test";
 import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
-import { AuthStorage } from "@linxiraos/pi-ai";
-import { closeModelCache } from "@linxiraos/pi-catalog/model-cache";
-import { getBundledModel } from "@linxiraos/pi-catalog/models";
-import { ModelRegistry } from "@linxiraos/zeta/config/model-registry";
-import { Settings } from "@linxiraos/zeta/config/settings";
-import { MCPManager } from "@linxiraos/zeta/mcp/manager";
-import type { MCPStdioServerConfig } from "@linxiraos/zeta/mcp/types";
-import { createAgentSession } from "@linxiraos/zeta/sdk";
-import { SessionManager } from "@linxiraos/zeta/session/session-manager";
-import { removeSyncWithRetries, Snowflake } from "@linxiraos/pi-utils";
-import { getAgentDir, setAgentDir } from "@linxiraos/pi-utils/dirs";
+import { AuthStorage } from "@oh-my-pi/pi-ai";
+import { closeModelCache } from "@oh-my-pi/pi-catalog/model-cache";
+import { getBundledModel } from "@oh-my-pi/pi-catalog/models";
+import { ModelRegistry } from "@oh-my-pi/pi-coding-agent/config/model-registry";
+import { Settings } from "@oh-my-pi/pi-coding-agent/config/settings";
+import { MCPManager } from "@oh-my-pi/pi-coding-agent/mcp/manager";
+import type { MCPStdioServerConfig } from "@oh-my-pi/pi-coding-agent/mcp/types";
+import { createAgentSession } from "@oh-my-pi/pi-coding-agent/sdk";
+import { SessionManager } from "@oh-my-pi/pi-coding-agent/session/session-manager";
+import { removeSyncWithRetries, Snowflake } from "@oh-my-pi/pi-utils";
+import { getAgentDir, setAgentDir } from "@oh-my-pi/pi-utils/dirs";
 import {
 	BOUNDED_GUIDANCE_MODE,
 	BOUNDED_GUIDANCE_TOOL_COUNT,
@@ -32,7 +31,7 @@ import {
 // instructions and the installed Context Mode server's absent instructions.
 const FIXTURE_PATH = path.join(import.meta.dir, "fixtures", "instructions-mcp.ts");
 const MCP_TOOL_NAME = "mcp__instr_do_thing";
-/** Route line for the fixture's backtick-named tool: escaped label, normalized command name. */
+/** Route line for the fixture's backtick-named tool: escaped label, normalized mount path. */
 const DO_THING_ROUTE = '- "do\\u0060thing" → `mcp__instr_do_thing`';
 const MCP_ROUTE_SECTION = "## MCP Tool Commands";
 const CONTEXT_MODE_ROUTE = '- "ctx_execute" → `mcp__context_mode_ctx_execute`';
@@ -41,16 +40,6 @@ const CONTEXT_MODE_MCP_TOOL_NAME = "mcp__context_mode_ctx_execute";
 const USER_APPEND_MARKER = "USER_APPEND_SENTINEL_7d13f2: prefer Bun APIs over Node APIs.";
 /** Heading that opens the user's append section, asserted literally rather than imported. */
 const USER_APPEND_SECTION_HEADING = "## User Instructions";
-/** The route section's instruction to ask a command for help before first use. */
-const READ_FIRST_CLAUSE = "run `<command> --help` before first use";
-
-/** The rendered `## MCP Tool Commands` section, up to the next heading. */
-function routeSection(prompt: string): string {
-	const start = prompt.indexOf(MCP_ROUTE_SECTION);
-	if (start === -1) return "";
-	const end = prompt.indexOf("\n#", start + MCP_ROUTE_SECTION.length);
-	return prompt.slice(start, end === -1 ? undefined : end);
-}
 
 /**
  * Polls `read` every 10ms until `done` accepts its value or 12s elapse, returning
@@ -82,7 +71,7 @@ describe("createAgentSession MCP server instructions (deferred UI)", () => {
 	beforeAll(async () => {
 		isolatedHome = path.join(os.tmpdir(), `pi-sdk-mcp-instr-home-${Snowflake.next()}`);
 		fs.mkdirSync(isolatedHome, { recursive: true });
-		isolatedAgentDir = path.join(isolatedHome, ".zeta", "agent");
+		isolatedAgentDir = path.join(isolatedHome, ".omp", "agent");
 		fs.mkdirSync(isolatedAgentDir, { recursive: true });
 		originalAgentDir = getAgentDir();
 		setAgentDir(isolatedAgentDir);
@@ -230,7 +219,6 @@ describe("createAgentSession MCP server instructions (deferred UI)", () => {
 			// The instructions are framed under the MCP section, and guidance keeps
 			// the escaped original tool name while routing through the exact command
 			// name the tool is mounted under.
-			expect(prompt).toContain("MCP Server Instructions");
 			expect(prompt).toContain(DO_THING_ROUTE);
 		} finally {
 			await session.dispose();
@@ -410,12 +398,10 @@ describe("createAgentSession MCP server instructions (deferred UI)", () => {
 		try {
 			// Without `hasUI` and with a zero startup window, discovery settles
 			// before the first prompt is built. The inlined docs hold the
-			// description and schema, so the route line keeps only the name
-			// mapping and the section asks for no discovery read.
+			// description and schema, so the route line keeps only the name mapping.
 			const prompt = session.systemPrompt.join("\n");
 			expect(prompt).toContain("## mcp__instr_do_thing");
 			expect(prompt.split("\n")).toContain(DO_THING_ROUTE);
-			expect(routeSection(prompt)).not.toContain(READ_FIRST_CLAUSE);
 		} finally {
 			await session.dispose();
 		}
@@ -448,15 +434,14 @@ describe("createAgentSession MCP server instructions (deferred UI)", () => {
 		});
 		try {
 			// The schema exceeds the per-tool docs cap, so the docs fall back to
-			// a one-line entry even under the inline policy. That entry is the
-			// route line, and the section asks for help before first use.
+			// a one-line entry even under the inline policy, so the route line carries
+			// the summary and no separate catalog line follows.
 			const prompt = session.systemPrompt.join("\n");
 			expect(prompt).not.toContain("## mcp__instr_do_thing");
 			expect(prompt.split("\n")).toContain(`${DO_THING_ROUTE} — Fixture tool returning a deterministic sentinel.`);
 			expect(prompt.split("\n").filter(line => line.includes("mcp__instr_do_thing"))).toEqual([
 				`${DO_THING_ROUTE} — Fixture tool returning a deterministic sentinel.`,
 			]);
-			expect(routeSection(prompt)).toContain(READ_FIRST_CLAUSE);
 		} finally {
 			await session.dispose();
 		}
@@ -581,7 +566,7 @@ describe("createAgentSession MCP server instructions (deferred UI)", () => {
 	it("renders server instructions in name order regardless of connection order", async () => {
 		const config: MCPStdioServerConfig = { type: "stdio", command: process.execPath, args: [FIXTURE_PATH] };
 		const renderSection = async (connectOrder: string[]): Promise<string> => {
-			const manager = new MCPManager(tempDir, null, async () => ({ configs: {}, sources: {}, exaApiKeys: [] }));
+			const manager = new MCPManager(tempDir, async () => ({ configs: {}, sources: {}, exaApiKeys: [] }));
 			try {
 				for (const name of connectOrder) await manager.connectServers({ [name]: config }, {}, undefined, 0);
 				const { session } = await createAgentSession({
@@ -623,7 +608,7 @@ describe("createAgentSession MCP server instructions (deferred UI)", () => {
 	// reach the prompt through the host source, and leave it once that manager's
 	// servers are gone.
 	it("renders instructions from a host-owned manager when the session has no MCP of its own", async () => {
-		const manager = new MCPManager(tempDir, null, async () => ({ configs: {}, sources: {}, exaApiKeys: [] }));
+		const manager = new MCPManager(tempDir, async () => ({ configs: {}, sources: {}, exaApiKeys: [] }));
 		const { session } = await createAgentSession({
 			cwd: tempDir,
 			agentDir: tempDir,

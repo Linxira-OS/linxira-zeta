@@ -1,6 +1,6 @@
 import { vi } from "bun:test";
-import { resetSettingsForTest } from "@linxiraos/zeta/config/settings";
-import { getAgentDir, getProjectDir, setAgentDir, setProjectDir } from "@linxiraos/pi-utils";
+import { resetSettingsForTest } from "@oh-my-pi/pi-coding-agent/config/settings";
+import { getAgentDir, getProjectDir, setAgentDir, setProjectDir } from "@oh-my-pi/pi-utils";
 
 export interface SettingsTestState {
 	agentDir: string;
@@ -33,7 +33,7 @@ export function restoreSettingsTestState(state: SettingsTestState | undefined): 
 	restoreEnv(state.env);
 	setProjectDir(state.projectDir);
 	setAgentDir(state.agentDir);
-	restoreEnvValue("ZETA_CODING_AGENT_DIR", state.env.ZETA_CODING_AGENT_DIR);
+	restoreEnvValue("PI_CODING_AGENT_DIR", state.env.PI_CODING_AGENT_DIR);
 }
 
 function restoreEnv(snapshot: Record<string, string | undefined>): void {

@@ -136,10 +136,10 @@ const SESSION_KEYS = new Set(["prompt_cache_key", "safety_identifier"]);
  * Headers that express routing, client identity or wire dialect, plus the
  * headers droid never sends: since 0.248 it strips the SDK's `X-Stainless-*`
  * telemetry and `x-api-key`, and it never sends Claude Code's app headers, so
- * their presence on a Zeta request is an identity leak.
+ * their presence on an OMP request is an identity leak.
  *
  * `x-factory-request-surface` is deliberately not projected: the capture runs
- * `droid exec`, which reports `cli_exec`, while Zeta reports the interactive
+ * `droid exec`, which reports `cli_exec`, while omp reports the interactive
  * CLI's `cli_tui` (`factoryDroidClientHeaders`).
  */
 const DIALECT_HEADERS = new Set([
@@ -166,7 +166,7 @@ const DIALECT_HEADERS = new Set([
 
 /**
  * Deliberate differences, dropped from both sides:
- * - ZETA keeps prior thinking in context (`context_management` with
+ * - OMP keeps prior thinking in context (`context_management` with
  *   `clear_thinking` keep-all and its beta), which Anthropic documents as
  *   preserving prompt-cache hits; droid never sends it.
  * - Tool deferral (`defer_loading`, `execution`, the mid-conversation

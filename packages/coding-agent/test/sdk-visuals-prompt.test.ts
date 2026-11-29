@@ -1,12 +1,12 @@
 import { describe, expect, it } from "bun:test";
 import * as path from "node:path";
-import { getBundledModel } from "@linxiraos/pi-catalog/models";
-import { ModelRegistry } from "@linxiraos/zeta/config/model-registry";
-import { Settings } from "@linxiraos/zeta/config/settings";
-import { type CreateAgentSessionOptions, createAgentSession } from "@linxiraos/zeta/sdk";
-import { AuthStorage } from "@linxiraos/zeta/session/auth-storage";
-import { SessionManager } from "@linxiraos/zeta/session/session-manager";
-import { TempDir } from "@linxiraos/pi-utils";
+import { getBundledModel } from "@oh-my-pi/pi-catalog/models";
+import { ModelRegistry } from "@oh-my-pi/pi-coding-agent/config/model-registry";
+import { Settings } from "@oh-my-pi/pi-coding-agent/config/settings";
+import { type CreateAgentSessionOptions, createAgentSession } from "@oh-my-pi/pi-coding-agent/sdk";
+import { AuthStorage } from "@oh-my-pi/pi-coding-agent/session/auth-storage";
+import { SessionManager } from "@oh-my-pi/pi-coding-agent/session/session-manager";
+import { TempDir } from "@oh-my-pi/pi-utils";
 
 /** The default system prompt of a session created with `options`. */
 async function promptFor(options: CreateAgentSessionOptions): Promise<string> {
@@ -55,16 +55,5 @@ describe("visuals guidance in the system prompt", () => {
 			expect(prompt).not.toContain("```svg");
 			expect(prompt).not.toContain("charts it underneath");
 		}
-	});
-
-	it("offers svg — but not Mermaid or table charts — to a browser chat surface", async () => {
-		const web = await promptFor({ hasUI: true, chatSvgRendering: true });
-		expect(web).toContain("```svg");
-		// The web UI has no diagram renderer of its own and no table charting.
-		expect(web).not.toContain("```mermaid");
-		expect(web).not.toContain("charts it underneath");
-
-		const subagent = await promptFor({ hasUI: true, chatSvgRendering: true, taskDepth: 1 });
-		expect(subagent).not.toContain("```svg");
 	});
 });

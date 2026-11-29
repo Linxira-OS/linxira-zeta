@@ -2,8 +2,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "bun:test";
 import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
-import type { ImageContent } from "@linxiraos/pi-ai";
-import { resetSettingsForTest, Settings } from "@linxiraos/zeta/config/settings";
+import type { ImageContent } from "@oh-my-pi/pi-ai";
+import { resetSettingsForTest, Settings } from "@oh-my-pi/pi-coding-agent/config/settings";
 import {
 	applyDirenvPreflight,
 	type BashResult,
@@ -11,20 +11,20 @@ import {
 	executeBash,
 	isPersistentShellCdCommand,
 	releaseShellSessions,
-} from "@linxiraos/zeta/exec/bash-executor";
-import * as direnvModule from "@linxiraos/zeta/exec/direnv";
-import type { ShellMinimizerSettings } from "@linxiraos/zeta/exec/settings";
-import { cfgBashDirenvLoadTimeoutMs, cfgShellPath } from "@linxiraos/zeta/exec/settings";
-import { evaluateLoopCondition } from "@linxiraos/zeta/modes/loop-condition";
-import { defaultShellVizPreferences, readShellPresentation } from "@linxiraos/zeta/tools/shell-viz";
-import { DEFAULT_MAX_BYTES } from "@linxiraos/zeta/tools/streaming-output";
-import { saveImagesToTemp } from "@linxiraos/zeta/utils/image-temp";
-import * as shellSnapshot from "@linxiraos/zeta/utils/shell-snapshot";
-import { encodeTerminalImage } from "@linxiraos/zeta/utils/terminal-graphics";
-import type { Shell, ShellRunResult } from "@linxiraos/pi-natives";
-import * as piNatives from "@linxiraos/pi-natives";
-import { $which, removeSyncWithRetries } from "@linxiraos/pi-utils";
-import { isShellTrace } from "@linxiraos/pi-wire";
+} from "@oh-my-pi/pi-coding-agent/exec/bash-executor";
+import * as direnvModule from "@oh-my-pi/pi-coding-agent/exec/direnv";
+import type { ShellMinimizerSettings } from "@oh-my-pi/pi-coding-agent/exec/settings";
+import { cfgBashDirenvLoadTimeoutMs, cfgShellPath } from "@oh-my-pi/pi-coding-agent/exec/settings";
+import { evaluateLoopCondition } from "@oh-my-pi/pi-coding-agent/modes/loop-condition";
+import { defaultShellVizPreferences, readShellPresentation } from "@oh-my-pi/pi-coding-agent/tools/shell-viz";
+import { DEFAULT_MAX_BYTES } from "@oh-my-pi/pi-coding-agent/tools/streaming-output";
+import { saveImagesToTemp } from "@oh-my-pi/pi-coding-agent/utils/image-temp";
+import * as shellSnapshot from "@oh-my-pi/pi-coding-agent/utils/shell-snapshot";
+import { encodeTerminalImage } from "@oh-my-pi/pi-coding-agent/utils/terminal-graphics";
+import type { Shell, ShellRunResult } from "@oh-my-pi/pi-natives";
+import * as piNatives from "@oh-my-pi/pi-natives";
+import { $which, removeSyncWithRetries } from "@oh-my-pi/pi-utils";
+import { isShellTrace } from "@oh-my-pi/pi-wire";
 
 // Matches the schema default for `tools.artifactHeadBytes` (20 KB) used by
 // OutputSink when bash-executor pulls settings via resolveOutputSinkHeadBytes.
@@ -929,7 +929,7 @@ exit 64
 		expect(raced.type).toBe("result");
 		if (raced.type === "result") {
 			expect(raced.result.cancelled).toBe(true);
-			expect(raced.result.output).toContain("Command cancelled");
+			expect(raced.result.output).toContain("[cancelled]");
 		}
 		expect(abortSpy).toHaveBeenCalled();
 
@@ -1144,10 +1144,9 @@ exit 64
 
 		expect(result.cancelled).toBe(true);
 		expect(result.output).toContain("streamed-before-timeout");
-		expect(result.output).toContain("Command timed out after 1 seconds");
 		// Watchdog-win path: native never returned, so the result must be
 		// distinguishable from a confirmed empty run (#10308).
-		expect(result.output).toContain("the shell backend did not respond");
+		expect(result.output).toContain("[timed out after 1s; shell unresponsive, output may be incomplete]");
 		expect(nativeSignal?.aborted).toBe(false);
 		expect(abortSpy).toHaveBeenCalledTimes(1);
 	});
@@ -1216,7 +1215,7 @@ exit 64
 		controller.abort();
 		const result = await promise;
 		expect(result.cancelled).toBe(true);
-		expect(result.output).toContain("Command cancelled");
+		expect(result.output).toContain("[cancelled]");
 		expect(result.output).not.toContain("done");
 	});
 
@@ -1601,7 +1600,7 @@ exit 64
 		const result = await promise;
 
 		expect(result.cancelled).toBe(true);
-		expect(result.output).toContain("Command cancelled");
+		expect(result.output).toContain("[cancelled]");
 		await expectMarkerNeverWritten(marker, release);
 	});
 
@@ -1669,7 +1668,7 @@ exit 64
 		const result = await promise;
 
 		expect(result.cancelled).toBe(true);
-		expect(result.output).toContain("Command cancelled");
+		expect(result.output).toContain("[cancelled]");
 		await expectMarkerNeverWritten(marker, release);
 	});
 	it("waits for native timeout teardown to flush piped output", async () => {
@@ -1709,9 +1708,9 @@ exit 64
 
 		expect(result.cancelled).toBe(true);
 		expect(result.output).toContain("flushed-during-timeout");
-		expect(result.output).toContain("Command timed out after 1 seconds");
-		// Native-confirmed timeout: no "backend did not respond" caveat.
-		expect(result.output).not.toContain("the shell backend did not respond");
+		expect(result.output).toContain("[timed out after 1s]");
+		// Native-confirmed timeout: no "shell unresponsive" caveat.
+		expect(result.output).not.toContain("shell unresponsive");
 		expect(nativeSignal?.aborted).toBe(false);
 		expect(abortSpy).not.toHaveBeenCalled();
 	});

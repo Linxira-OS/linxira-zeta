@@ -1,20 +1,20 @@
 import * as fs from "node:fs/promises";
 import * as path from "node:path";
 import { describe, expect, it, vi } from "bun:test";
-import { type } from "@linxiraos/zeta-schema";
-import { Agent, type AgentMessage, type AgentTool } from "@linxiraos/pi-agent-core";
-import { DEFAULT_SHAKE_CONFIG } from "@linxiraos/pi-agent-core/compaction";
-import { streamSimple } from "@linxiraos/pi-ai/stream";
-import { streamOpenAIResponses } from "@linxiraos/pi-ai/providers/openai-responses";
-import { createOpenAIResponsesHistoryPayload } from "@linxiraos/pi-ai/utils";
-import type { Context, Model, ModelSpec } from "@linxiraos/pi-ai/types";
-import { buildModel } from "@linxiraos/pi-catalog/build";
-import { ModelRegistry } from "@linxiraos/zeta/config/model-registry";
-import { Settings } from "@linxiraos/zeta/config/settings";
-import { AgentSession } from "@linxiraos/zeta/session/agent-session";
-import { AuthStorage } from "@linxiraos/zeta/session/auth-storage";
-import { SessionManager } from "@linxiraos/zeta/session/session-manager";
-import { TempDir } from "@linxiraos/pi-utils";
+import { type } from "@oh-my-pi/omptype";
+import { Agent, type AgentMessage, type AgentTool } from "@oh-my-pi/pi-agent-core";
+import { DEFAULT_SHAKE_CONFIG } from "@oh-my-pi/pi-agent-core/compaction";
+import { streamSimple } from "@oh-my-pi/pi-ai/stream";
+import { streamOpenAIResponses } from "@oh-my-pi/pi-ai/providers/openai-responses";
+import { createOpenAIResponsesHistoryPayload } from "@oh-my-pi/pi-ai/utils";
+import type { Context, Model, ModelSpec } from "@oh-my-pi/pi-ai/types";
+import { buildModel } from "@oh-my-pi/pi-catalog/build";
+import { ModelRegistry } from "@oh-my-pi/pi-coding-agent/config/model-registry";
+import { Settings } from "@oh-my-pi/pi-coding-agent/config/settings";
+import { AgentSession } from "@oh-my-pi/pi-coding-agent/session/agent-session";
+import { AuthStorage } from "@oh-my-pi/pi-coding-agent/session/auth-storage";
+import { SessionManager } from "@oh-my-pi/pi-coding-agent/session/session-manager";
+import { TempDir } from "@oh-my-pi/pi-utils";
 
 const NATIVE_REPLAY_BULK = "NATIVE_REPLAY_BULK_SENTINEL ".repeat(1000);
 const BODY_READ_TIMEOUT = "Timed out reading request body. Try again, or use a smaller request size.";
@@ -263,7 +263,7 @@ describe("AgentSession Responses request-body timeout recovery", () => {
 			await runPrompt(harness);
 			expect(harness.requests).toHaveLength(2);
 			expect(Buffer.byteLength(harness.requests[1]!)).toBeLessThan(Buffer.byteLength(harness.requests[0]!));
-			expect(harness.requests[1]).toContain("local://");
+			expect(harness.requests[1]).toMatch(/local:\/\/\d+\.log/);
 			expect(harness.requests[1]).not.toContain("data:image/png");
 			const artifactId = /local:\/\/(\d+)\.log/.exec(harness.requests[1]!)?.[1];
 			expect(artifactId).toBeDefined();
@@ -352,10 +352,10 @@ describe("AgentSession Responses request-body timeout recovery", () => {
 				await runPrompt(harness);
 				expect(harness.requests).toHaveLength(expectedRequests);
 				if (changedRetry) {
-					expect(harness.requests[2]).toContain("local://");
+					expect(harness.requests[2]).toMatch(/local:\/\/\d+\.log/);
 					expect(harness.session.agent.state.messages.at(-1)).toMatchObject({ stopReason: "stop" });
 				} else {
-					expect(harness.requests[1]).not.toContain("local://");
+					expect(harness.requests[1]).not.toMatch(/local:\/\/\d+\.log/);
 					assertTerminalErrorState(harness);
 				}
 			} finally {
@@ -422,9 +422,14 @@ describe("AgentSession Responses request-body timeout recovery", () => {
 		const artifactsDir = harness.sessionManager.getArtifactsDir();
 		if (!artifactsDir) throw new Error("Expected session artifacts directory");
 		const artifactId = "artifact-segment-".repeat(20);
+		// Reserve like `ArtifactManager.allocatePath`: an empty file claims the id.
+		const reservedPath = path.join(artifactsDir, "reserved-shake.log");
 		const allocateArtifactPath = vi
 			.spyOn(harness.sessionManager, "allocateArtifactPath")
-			.mockResolvedValue({ id: artifactId, path: path.join(artifactsDir, "reserved-shake.log") });
+			.mockImplementation(async () => {
+				await Bun.write(reservedPath, "");
+				return { id: artifactId, path: reservedPath };
+			});
 		try {
 			const legacyPlaceholderEstimate = 16;
 			let toolResultText = "";
@@ -500,7 +505,7 @@ describe("AgentSession Responses request-body timeout recovery", () => {
 			await runPrompt(harness);
 			expect(harness.requests).toHaveLength(2);
 			assertTerminalErrorState(harness);
-			expect(harness.requests[1]).toContain("local://");
+			expect(harness.requests[1]).toMatch(/local:\/\/\d+\.log/);
 		} finally {
 			await harness.cleanup();
 		}
@@ -551,10 +556,10 @@ describe("AgentSession Responses request-body timeout recovery", () => {
 			await harness.session.prompt("next independent prompt");
 			await harness.session.waitForIdle();
 			expect(harness.requests).toHaveLength(4);
-			expect(harness.requests[1]).toContain("local://");
+			expect(harness.requests[1]).toMatch(/local:\/\/\d+\.log/);
 			expect(harness.requests[2]).toContain("independent historical tool result");
 			expect(harness.requests[3]).not.toContain("independent historical tool result");
-			expect(harness.requests[3]).toContain("local://");
+			expect(harness.requests[3]).toMatch(/local:\/\/\d+\.log/);
 			expect(harness.session.agent.state.messages.at(-1)).toMatchObject({
 				role: "assistant",
 				stopReason: "stop",
@@ -610,12 +615,12 @@ describe("AgentSession Responses request-body timeout recovery", () => {
 			expect(probeCalls).toBe(2);
 			expect(harness.requests).toHaveLength(5);
 			// First recovery elided the seeded history; the mid-prompt bulk did not exist yet.
-			expect(harness.requests[1]).toContain("local://");
+			expect(harness.requests[1]).toMatch(/local:\/\/\d+\.log/);
 			expect(harness.requests[1]).not.toContain("historical tool result");
 			expect(harness.requests[3]).toContain("MIDPROMPT_BULK_SENTINEL");
 			// Second recovery elided only the new tool-result bulk.
 			expect(harness.requests[4]).not.toContain("MIDPROMPT_BULK_SENTINEL");
-			expect(harness.requests[4]).toContain("local://");
+			expect(harness.requests[4]).toMatch(/local:\/\/\d+\.log/);
 			expect(harness.requests[4]).toContain("ASSISTANT_PROGRESS_SENTINEL");
 			expect(harness.session.agent.state.messages.at(-1)).toMatchObject({
 				role: "assistant",
@@ -746,7 +751,7 @@ describe("AgentSession Responses request-body timeout recovery", () => {
 			await harness.session.prompt("next");
 			await harness.session.waitForIdle();
 			expect(harness.requests).toHaveLength(2);
-			expect(harness.requests[1]).toContain("local://");
+			expect(harness.requests[1]).toMatch(/local:\/\/\d+\.log/);
 			expect(harness.requests[1]).toContain("historical fenced context");
 			expect(harness.requests[1]).not.toContain("historical tool result");
 			expect(harness.session.agent.state.messages.at(-1)).toMatchObject({

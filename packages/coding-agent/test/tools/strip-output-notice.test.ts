@@ -12,9 +12,9 @@ import {
 	type OutputMeta,
 	stripGeneratedOutputNotice,
 	stripOutputNotice,
-} from "@linxiraos/zeta/tools/output-meta-format";
-import { formatOutputNotice } from "@linxiraos/zeta/tools/output-meta-format";
-import { outputMeta } from "@linxiraos/zeta/tools/output-meta";
+} from "@oh-my-pi/pi-coding-agent/tools/output-meta-format";
+import { formatOutputNotice } from "@oh-my-pi/pi-coding-agent/tools/output-meta-format";
+import { outputMeta } from "@oh-my-pi/pi-coding-agent/tools/output-meta";
 
 const truncation: OutputMeta = {
 	truncation: {
@@ -104,8 +104,9 @@ describe("stripOutputNotice", () => {
 		expect(stripOutputNotice(streaming, truncation)).toBe(streaming);
 	});
 
-	it("strips result-limit notices without metadata, with or without retry advice", () => {
+	it("strips result-limit notices without metadata, with or without retry advice or a clamp", () => {
 		const atCap: OutputMeta = { limits: { resultLimit: { reached: 200 } } };
+		const clamped: OutputMeta = { limits: { resultLimit: { reached: 200, requested: 400 } } };
 		const combined: OutputMeta = {
 			limits: {
 				resultLimit: { reached: 100, suggestion: 200 },
@@ -113,6 +114,7 @@ describe("stripOutputNotice", () => {
 			},
 		};
 		expect(stripGeneratedOutputNotice(`body${formatOutputNotice(atCap)}`)).toBe("body");
+		expect(stripGeneratedOutputNotice(`body${formatOutputNotice(clamped)}`)).toBe("body");
 		expect(stripGeneratedOutputNotice(`body${formatOutputNotice(combined)}`)).toBe("body");
 	});
 

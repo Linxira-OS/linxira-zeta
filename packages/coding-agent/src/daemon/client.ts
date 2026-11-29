@@ -1,5 +1,5 @@
 /**
- * Client side of the single per-user zetacode daemon: one process-shared control
+ * Client side of the single per-user omp daemon: one process-shared control
  * connection ({@link daemonClient}) plus per-unit tunnels from `attach`.
  *
  * The client spawns the daemon when nothing answers, asks an older daemon to
@@ -10,7 +10,7 @@
 import * as fs from "node:fs/promises";
 import * as os from "node:os";
 import * as path from "node:path";
-import { IpcConnection } from "@linxiraos/pi-natives";
+import { IpcConnection, spawnBreakaway } from "@linxiraos/pi-natives";
 import { isEexist, isEnoent, isPidAlive, logger, postmortem, toError } from "@linxiraos/pi-utils";
 import { resolveCliEntryCmd, resolveWorkerSpawnCmd, workerEnvFromParent } from "../subprocess/worker-client";
 import { daemonBuildId } from "./build";
@@ -71,12 +71,6 @@ const ABANDONED_LIMIT = 256;
 /** Server errors (`server.ts`) meaning "this daemon is going away; dial its successor". */
 const DAEMON_RESTARTING = "Daemon is restarting";
 const DAEMON_SHUTTING_DOWN = "Daemon is shutting down";
-/**
- * The daemon must outlive whichever zetacode process spawned it. Bun on Windows puts
- * every non-detached child in a kill-on-close job object owned by the parent,
- * so it is detached; it then has no console and its units spawn hidden.
- */
-const DAEMON_SPAWN_OPTIONS = { detached: true, windowsHide: true } as const;
 
 /** The daemon answered a request with an error. */
 export class DaemonRejectedError extends Error {}
@@ -183,16 +177,29 @@ function dial(): Promise<IpcConnection> {
  * serves every project, so it never inherits this process's cwd: on Windows a
  * running process's cwd cannot be removed or renamed. Only the no-host
  * fallback pins a cwd, because its entry path is relative to it.
+ *
+ * On Windows a detached `Bun.spawn` still leaves the child in every job object
+ * this process is in, and a terminal host that terminates its job on close
+ * would take down the daemon and every other session's units with it, so the
+ * daemon breaks away from those jobs where they permit it (issue #20722). It
+ * has no console either way, so its units spawn hidden.
  */
 function spawnDaemon(): void {
 	const spawn = resolveWorkerSpawnCmd(DAEMON_WORKER_ARG);
+	const cwd = spawn.cwd ?? daemonDir();
+	const env = workerEnvFromParent();
+	if (process.platform === "win32") {
+		const [application, ...args] = spawn.cmd;
+		spawnBreakaway({ application, args, env, cwd });
+		return;
+	}
 	const child = Bun.spawn(spawn.cmd, {
-		cwd: spawn.cwd ?? daemonDir(),
-		env: workerEnvFromParent(),
+		cwd,
+		env,
 		stdin: "ignore",
 		stdout: "ignore",
 		stderr: "ignore",
-		...DAEMON_SPAWN_OPTIONS,
+		detached: true,
 	});
 	child.unref();
 }
@@ -214,9 +221,9 @@ function untilAborted<T>(promise: Promise<T>, signal: AbortSignal | undefined, o
 function unreachableError(lastError: Error | undefined): Error {
 	const where = daemonTcpAddress() ? `${DAEMON_TCP_ENV}=${process.env[DAEMON_TCP_ENV]}` : daemonEndpoint();
 	return new Error(
-		`The zetacode daemon did not answer at ${where} within ${START_TIMEOUT_MS / 1000}s: ` +
+		`The omp daemon did not answer at ${where} within ${START_TIMEOUT_MS / 1000}s: ` +
 			`${lastError?.message ?? "endpoint unavailable"}. Runtime dir: ${daemonDir()}. ` +
-			"Run `zetacode --smoke-test` to verify daemon startup, or `zetacode ps` to inspect it.",
+			"Run `omp --smoke-test` to verify daemon startup, or `omp ps` to inspect it.",
 	);
 }
 
@@ -250,7 +257,7 @@ function handshake(conn: IpcConnection, token: string, handlers: LinkHandlers): 
 	let welcomed = false;
 	const timer = setTimeout(() => {
 		conn.destroy();
-		reject(new DaemonTimeoutError("The zetacode daemon did not answer the hello"));
+		reject(new DaemonTimeoutError("The omp daemon did not answer the hello"));
 	}, HELLO_TIMEOUT_MS);
 	conn.start(
 		line => {
@@ -286,7 +293,7 @@ function handshake(conn: IpcConnection, token: string, handlers: LinkHandlers): 
 				// Accepted, then dropped by a daemon that is closing its transport.
 				reject(
 					new DaemonTransientError(
-						`The zetacode daemon closed the connection during the hello${reason ? `: ${reason}` : ""}`,
+						`The omp daemon closed the connection during the hello${reason ? `: ${reason}` : ""}`,
 					),
 				);
 				return;
@@ -667,7 +674,7 @@ class DaemonConnection implements DaemonClient {
 		} else {
 			// Never create anything for a daemon that may not exist.
 			const existing = await readToken();
-			if (!existing) throw new Error("No zetacode daemon is running");
+			if (!existing) throw new Error("No omp daemon is running");
 			token = existing;
 		}
 		let link = await this.#establish(token, this.#options.spawn ? "start" : "probe");
@@ -735,7 +742,7 @@ class DaemonConnection implements DaemonClient {
 
 	/** Ask an older daemon to re-exec into this build, then dial its successor. */
 	async #upgrade(link: Link, token: string): Promise<Link> {
-		logger.debug("Upgrading the zetacode daemon", { from: link.welcome.daemon.build, to: daemonBuildId() });
+		logger.debug("Upgrading the omp daemon", { from: link.welcome.daemon.build, to: daemonBuildId() });
 		try {
 			const { reexec } = await this.#request({ op: "upgrade" });
 			// The daemon does not consider this build newer: it stays, nothing closes.
@@ -746,7 +753,7 @@ class DaemonConnection implements DaemonClient {
 		}
 		const closed = await Promise.race([link.closed.then(() => true), Bun.sleep(START_TIMEOUT_MS).then(() => false)]);
 		if (!closed) {
-			logger.warn("The zetacode daemon did not restart after an upgrade request; keeping the older build", {
+			logger.warn("The omp daemon did not restart after an upgrade request; keeping the older build", {
 				build: link.welcome.daemon.build,
 			});
 			return link;
@@ -765,7 +772,7 @@ class DaemonConnection implements DaemonClient {
 			}
 		}
 		if (isOlderBuild(next.welcome.daemon.build)) {
-			logger.warn("The zetacode daemon is still an older build after an upgrade", {
+			logger.warn("The omp daemon is still an older build after an upgrade", {
 				build: next.welcome.daemon.build,
 				client: daemonBuildId(),
 			});
@@ -1041,7 +1048,7 @@ export async function openTunnel(
 	}
 }
 
-/** What {@link registerOnBoard} lists: a process this zetacode process owns and the daemon only displays. */
+/** What {@link registerOnBoard} lists: a process this omp process owns and the daemon only displays. */
 export interface BoardEntryInit {
 	kind: string;
 	scope: UnitScope;
@@ -1130,7 +1137,7 @@ function unregisterBoardUnit(client: DaemonConnection, unitId: string): void {
 }
 
 /**
- * List a process this zetacode process owns on the daemon board (an `external`
+ * List a process this omp process owns on the daemon board (an `external`
  * unit) until {@link BoardEntry.dispose}. Fire-and-forget: it never spawns
  * the daemon or waits for it. It uses the shared {@link daemonClient} only
  * once that is connected, now or later in this process, and re-registers
@@ -1181,7 +1188,7 @@ const SMOKE_DAEMON_EXIT_MS = 10_000;
 
 /**
  * Point every daemon use of this process at a fresh private runtime dir (and
- * off any `OMP_DAEMON_TCP`), for the distribution smoke test. The returned
+ * off any `ZETA_DAEMON_TCP`), for the distribution smoke test. The returned
  * cleanup closes the shared client, shuts that daemon down, restores the
  * environment, and removes the dir.
  */

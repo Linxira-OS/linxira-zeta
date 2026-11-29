@@ -10,7 +10,7 @@
  * one.
  */
 
-import type { StudioAgentSnapshot, StudioAgentUsage } from "@/lib/studio-protocol/protocol";
+import type { StudioAgentSnapshot } from "@/lib/studio-protocol/protocol";
 
 export interface SubagentMetricValues {
 	readonly generationTps?: number;

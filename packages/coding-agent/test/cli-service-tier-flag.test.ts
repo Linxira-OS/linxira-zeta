@@ -1,13 +1,13 @@
 import { describe, expect, it } from "bun:test";
 import * as path from "node:path";
-import { TempDir } from "@linxiraos/pi-utils";
-import { parseArgs } from "@linxiraos/zeta/cli/args";
-import { ModelRegistry } from "@linxiraos/zeta/config/model-registry";
-import { Settings } from "@linxiraos/zeta/config/settings";
-import { buildSessionOptions } from "@linxiraos/zeta/main";
-import { createAgentSession } from "@linxiraos/zeta/sdk";
-import { AuthStorage } from "@linxiraos/zeta/session/auth-storage";
-import { SessionManager } from "@linxiraos/zeta/session/session-manager";
+import { parseArgs } from "@oh-my-pi/pi-coding-agent/cli/args";
+import { ModelRegistry } from "@oh-my-pi/pi-coding-agent/config/model-registry";
+import { Settings } from "@oh-my-pi/pi-coding-agent/config/settings";
+import { buildSessionOptions } from "@oh-my-pi/pi-coding-agent/main";
+import { createAgentSession } from "@oh-my-pi/pi-coding-agent/sdk";
+import { AuthStorage } from "@oh-my-pi/pi-coding-agent/session/auth-storage";
+import { SessionManager } from "@oh-my-pi/pi-coding-agent/session/session-manager";
+import { TempDir } from "@oh-my-pi/pi-utils";
 
 describe("--service-tier", () => {
 	it("parses supported OpenAI tiers without leaking the value into the prompt", () => {
@@ -48,7 +48,7 @@ describe("--service-tier", () => {
 				cwd: process.cwd(),
 				agentDir: process.cwd(),
 				modelRegistry: new ModelRegistry(authStorage),
-				settings: Settings.isolated({ "tier.anthropic": "priority" }),
+				settings: Settings.isolated({ "tier.anthropic": "priority", "tier.devin": "priority" }),
 				sessionManager,
 				openAIServiceTier: "flex",
 				disableExtensionDiscovery: true,
@@ -60,7 +60,7 @@ describe("--service-tier", () => {
 				enableLsp: false,
 			});
 			try {
-				expect(session.serviceTierByFamily).toEqual({ openai: "flex", anthropic: "priority" });
+				expect(session.serviceTierByFamily).toEqual({ openai: "flex", anthropic: "priority", devin: "priority" });
 			} finally {
 				await session.dispose();
 			}

@@ -444,7 +444,7 @@ const BLOCK_TAGS: Record<string, true> = {
  * boundaries next to a block element are trimmed.
  */
 function normalizeFormattingText(root: ReadabilityElement): void {
-	const pending = [...Array.from(root.childNodes)];
+	const pending = Array.from(root.childNodes);
 	while (pending.length > 0) {
 		const node = pending.pop();
 		if (!node) continue;
@@ -471,7 +471,7 @@ function normalizeFormattingText(root: ReadabilityElement): void {
  * extracted-content contract.
  */
 function pruneFormattingWhitespace(root: ReadabilityElement): void {
-	const pending = [...Array.from(root.childNodes)];
+	const pending = Array.from(root.childNodes);
 	while (pending.length > 0) {
 		const node = pending.pop();
 		if (!node) continue;

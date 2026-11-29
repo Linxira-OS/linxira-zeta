@@ -20,7 +20,7 @@ import {
 	type StreamingPartialJsonCarrier,
 	setStreamingPartialJson,
 } from "@linxiraos/pi-ai/utils/block-symbols";
-import { parseStreamingJson, parseStreamingJsonThrottled, readSseJson } from "@linxiraos/pi-utils";
+import { parseStreamingJsonThrottled, readSseJson } from "@linxiraos/pi-utils";
 import { parseToolCallArguments } from "@linxiraos/pi-ai/utils/tool-call-arguments";
 
 // Event stream adapter for proxy SSE events

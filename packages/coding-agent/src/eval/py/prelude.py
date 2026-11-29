@@ -1,19 +1,19 @@
 from __future__ import annotations
 
-# ZETA prelude helpers (loaded once into the runner namespace)
-if "__zeta_prelude_loaded__" not in globals():
-    __zeta_prelude_loaded__ = True
+# OMP prelude helpers (loaded once into the runner namespace)
+if "__omp_prelude_loaded__" not in globals():
+    __omp_prelude_loaded__ = True
     from pathlib import Path
-    import asyncio, collections.abc, contextvars, inspect, os, json, math, re, time, types, typing
+    import asyncio, collections.abc, inspect, os, json, math, re, time, types, typing
     # Private aliases: cell code may rebind `asyncio`/`inspect` in the shared namespace.
     import asyncio as _omp_asyncio, inspect as _omp_inspect
     from urllib.parse import unquote
 
 
-    # __zeta_emit_status / __zeta_emit_image are injected by runner.py before the
+    # __omp_emit_status / __omp_emit_image are injected by runner.py before the
     # prelude executes; they write `status` / `image` frames for the current cell.
-    _emit_status = __zeta_emit_status  # type: ignore[name-defined]
-    _emit_image = __zeta_emit_image  # type: ignore[name-defined]
+    _emit_status = __omp_emit_status  # type: ignore[name-defined]
+    _emit_image = __omp_emit_image  # type: ignore[name-defined]
 
     def env(key: str | None = None, value: str | None = None):
         """Get/set environment variables."""
@@ -29,7 +29,7 @@ if "__zeta_prelude_loaded__" not in globals():
         _emit_status("env", key=key, value=val, action="get")
         return val
 
-    _OMP_INTERNAL_URL_RE = re.compile(r"^([a-z][a-z0-9+.-]*)://(.*)$", re.IGNORECASE)
+    _ZETA_INTERNAL_URL_RE = re.compile(r"^([a-z][a-z0-9+.-]*)://(.*)$", re.IGNORECASE)
 
     def _omp_url_roots() -> dict:
         """On-disk roots for internal-URL schemes, keyed by scheme (PI_EVAL_LOCAL_ROOTS)."""
@@ -43,7 +43,7 @@ if "__zeta_prelude_loaded__" not in globals():
         """Delegate `scheme://` reads to the read tool unless the scheme has an injected root."""
         if not isinstance(path, str):
             return False
-        match = _OMP_INTERNAL_URL_RE.match(path)
+        match = _ZETA_INTERNAL_URL_RE.match(path)
         if match is None:
             return False
         return match.group(1).lower() not in _omp_url_roots()
@@ -82,7 +82,7 @@ if "__zeta_prelude_loaded__" not in globals():
         through unchanged; any other `scheme://` is rejected."""
         if not isinstance(path, str):
             return Path(path)
-        match = _OMP_INTERNAL_URL_RE.match(path)
+        match = _ZETA_INTERNAL_URL_RE.match(path)
         if not match:
             return Path(path)
         scheme = match.group(1).lower()
@@ -144,7 +144,7 @@ if "__zeta_prelude_loaded__" not in globals():
             self.output = output
             self.exit_code = exit_code
 
-    def sh(command: str, cwd: str | Path | None = None, timeout: float | None = None) -> str:
+    def sh(command: str, timeout: float | None = None) -> str:
         """Run ``command`` on the embedded bash engine and return its output.
 
         The host side lives in ``eval/shell-bridge.ts``. Raises ShellError on a
@@ -153,8 +153,6 @@ if "__zeta_prelude_loaded__" not in globals():
         if not isinstance(command, str):
             raise TypeError(f"sh() expects a command string (got {type(command).__name__})")
         args = {"command": command}
-        if cwd is not None:
-            args["cwd"] = str(cwd)
         if timeout is not None:
             args["timeout"] = timeout
         result = _bridge_call("__shell__", args)
@@ -405,41 +403,14 @@ if "__zeta_prelude_loaded__" not in globals():
     # host-owned loopback endpoint must always connect directly.
     _BRIDGE_OPENER = urllib.request.build_opener(urllib.request.ProxyHandler({}))
 
-    _OMP_CALL_IDENTITY = contextvars.ContextVar("omp_call_identity", default=None)
-    _OMP_CALL_OCCURRENCES = contextvars.ContextVar("omp_call_occurrences", default=None)
-
-    def __zeta_reset_call_occurrences__():
-        _OMP_CALL_OCCURRENCES.set(None)
-
-    async def __zeta_with_call_site__(site_id: str, action, args):
-        occurrences = dict(_OMP_CALL_OCCURRENCES.get() or {})
-        occurrence = occurrences.get(site_id, 0)
-        occurrences[site_id] = occurrence + 1
-        _OMP_CALL_OCCURRENCES.set(occurrences)
-        token = _OMP_CALL_IDENTITY.set(
-            {"siteId": site_id, "occurrence": occurrence}
-        )
-        try:
-            # `action` is the async `_ToolCallable.__call__`: calling it only
-            # builds the coroutine, so the identity must stay set until the
-            # coroutine body reaches `_bridge_call`. Awaiting here keeps the
-            # ContextVar alive across the await (and into `_omp_asyncio.to_thread`,
-            # which propagates the current context).
-            result = action(args)
-            if _omp_inspect.isawaitable(result):
-                return await result
-            return result
-        finally:
-            _OMP_CALL_IDENTITY.reset(token)
-
     def _bridge_call(name: str, args: dict):
         """POST one request to the host tool bridge and return its `value`."""
         base, token, session = _tool_proxy_from_env()
-        _run_id_getter = globals().get("__zeta_current_run_id__")
+        _run_id_getter = globals().get("__omp_current_run_id__")
         _run_id = (
             _run_id_getter()
             if callable(_run_id_getter)
-            else globals().get("__zeta_run_id__")
+            else globals().get("__omp_run_id__")
         )
         # Only the runner tracks executing cells; a bare prelude (no getter) sends what it has.
         if callable(_run_id_getter) and not _run_id:
@@ -453,9 +424,6 @@ if "__zeta_prelude_loaded__" not in globals():
             "name": name,
             "args": args,
         }
-        identity = _OMP_CALL_IDENTITY.get()
-        if identity is not None:
-            payload["identity"] = identity
         payload = json.dumps(payload).encode("utf-8")
         req = urllib.request.Request(
             f"{base}/v1/tool",
@@ -500,7 +468,7 @@ if "__zeta_prelude_loaded__" not in globals():
         surfaced["images"] = f"({shown} image{suffix} displayed)"
         return surfaced
 
-    async def _zeta_prelude(name: str, parameters):
+    async def _omp_prelude(name: str, parameters):
         """Invoke one enabled eval prelude capability through the host bridge."""
         value = await _omp_asyncio.to_thread(
             _bridge_call,
@@ -647,21 +615,12 @@ if "__zeta_prelude_loaded__" not in globals():
                 "parameters": self.parameters,
             }
 
-    __zeta_tools__: dict[str, _EvalTool] = {}
-    globals()["__zeta_tools__"] = __zeta_tools__
+    __omp_tools__: dict[str, _EvalTool] = {}
+    globals()["__omp_tools__"] = __omp_tools__
     _TOOL_NAME_RE = re.compile(r"^[A-Za-z_][A-Za-z0-9_]{0,63}$")
 
     class _ToolProxy:
         """Define kernel tools or invoke host-side tools by attribute."""
-
-        # Marker identifying the genuine prelude bridge to the Python shadow
-        # planner (runner.py): a retained user `tool` binding that is not
-        # JSON-safe is omitted from the shadow snapshot exactly like this
-        # proxy, so the planner consults the namespace directly and admits
-        # speculative reads only when the binding carries this marker.
-        # (`__slots__` is empty, so this lives on the class, not the
-        # instance; accidental user collision is out of threat model.)
-        __zeta_tool_bridge__ = True
 
         __slots__ = ()
 
@@ -683,7 +642,7 @@ if "__zeta_prelude_loaded__" not in globals():
                 if isinstance(description, str) and description
                 else _omp_inspect.getdoc(fn) or f"Python tool {resolved_name}"
             )
-            __zeta_tools__[resolved_name] = _EvalTool(
+            __omp_tools__[resolved_name] = _EvalTool(
                 resolved_name,
                 fn,
                 resolved_description,
@@ -697,10 +656,10 @@ if "__zeta_prelude_loaded__" not in globals():
             return fn
 
         def defined(self) -> list[str]:
-            return list(__zeta_tools__)
+            return list(__omp_tools__)
 
         def undefine(self, name) -> bool:
-            return __zeta_tools__.pop(name, None) is not None
+            return __omp_tools__.pop(name, None) is not None
 
         def __getattr__(self, name: str) -> _ToolCallable:
             if name.startswith("_"):
@@ -873,7 +832,7 @@ if "__zeta_prelude_loaded__" not in globals():
         return results
 
     # Async in the JS prelude; the runner drops a stray `await` on direct calls.
-    __zeta_register_sync_helpers(read, write, output, wait, sh)  # type: ignore[name-defined]
+    __omp_register_sync_helpers(read, write, output, wait, sh)  # type: ignore[name-defined]
 
     def completion(prompt, *, model="default", system=None, schema=None):
         """Start a stateless completion and return its handle."""
@@ -1154,7 +1113,7 @@ if "__zeta_prelude_loaded__" not in globals():
 
     def phase(title):
         """Record the current readable phase and emit a status ``phase`` event."""
-        globals()["__zeta_current_phase__"] = str(title)
+        globals()["__omp_current_phase__"] = str(title)
         _emit_status("phase", title=str(title))
         return None
 

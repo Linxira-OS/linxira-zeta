@@ -53,7 +53,7 @@ function editLines(diff: JsonValue | undefined): ChangesDiffLine[] {
 const GROUPED_HEADER_RE = /^(#+)\s+(.*)$/u;
 const GROUPED_HEADER_SUFFIX_RE = /\s+\([^)]*\)\s*$/u;
 const GROUPED_HEADER_HASH_TAG_RE = /#[0-9a-f]+$/iu;
-const GROUPED_BODY_RE = /^([ +\-])(\d*)│(.*)$/u;
+const GROUPED_BODY_RE = /^([ +-])(\d*)│(.*)$/u;
 
 function astEditDisplayDiffs(display: string): Map<string, ChangesDiffLine[]> {
   const byFile = new Map<string, ChangesDiffLine[]>();

@@ -2,11 +2,11 @@ import { afterEach, beforeEach, describe, expect, it } from "bun:test";
 import * as fs from "node:fs/promises";
 import * as os from "node:os";
 import * as path from "node:path";
-import { AsyncJobManager } from "@linxiraos/zeta/async";
-import { Settings } from "@linxiraos/zeta/config/settings";
-import { resolveLocalRoot } from "@linxiraos/zeta/internal-urls";
-import type { ToolSession } from "@linxiraos/zeta/tools";
-import { BashTool } from "@linxiraos/zeta/tools/bash";
+import { AsyncJobManager } from "@oh-my-pi/pi-coding-agent/async";
+import { Settings } from "@oh-my-pi/pi-coding-agent/config/settings";
+import { resolveLocalRoot } from "@oh-my-pi/pi-coding-agent/internal-urls";
+import type { ToolSession } from "@oh-my-pi/pi-coding-agent/tools";
+import { BashTool } from "@oh-my-pi/pi-coding-agent/tools/bash";
 
 let tempDir: string;
 let localRoot: string;
@@ -36,7 +36,7 @@ afterEach(async () => {
 });
 
 async function run(command: string, cwd?: string): Promise<{ text: string; isError: boolean | undefined }> {
-	const result = await new BashTool(session).execute("call", { command, ...(cwd ? { cwd } : {}) });
+	const result = await new BashTool(session).execute("call", { command: cwd ? `cd ${cwd} && ${command}` : command });
 	return { text: result.content.find(c => c.type === "text")?.text ?? "", isError: result.isError };
 }
 
@@ -132,11 +132,41 @@ describe("bash internal URLs through the shell filesystem", () => {
 
 		// An identifier or message text that only looks like a path is the program's own.
 		const { text, isError } = await run(
-			`'${process.execPath}' '${script}' skill://nope/tool.js 'artifact://12; local://data.txt is the evidence'`,
+			`'${process.execPath}' '${script}' skill://nope/tool.js 'local://12.log; local://data.txt is the evidence'`,
 		);
 
 		expect(isError).toBeUndefined();
-		expect(text).toContain("skill://nope/tool.js\nartifact://12; local://data.txt is the evidence\n");
+		expect(text).toContain("skill://nope/tool.js\nlocal://12.log; local://data.txt is the evidence\n");
+	});
+
+	it.skipIf(process.platform === "win32")("hands omp every URL as written, selectors included", async () => {
+		const script = path.join(tempDir, "argv.js");
+		await fs.writeFile(script, "console.log(process.argv.slice(2).join('\\n'));\n");
+		await fs.mkdir(localRoot, { recursive: true });
+		await fs.writeFile(path.join(localRoot, "data.txt"), "payload\n");
+		await fs.writeFile(path.join(tempDir, "omp"), `#!/bin/sh\nexec '${process.execPath}' '${script}' "$@"\n`, {
+			mode: 0o755,
+		});
+
+		const { text, isError } = await run(`PATH="$PWD:$PATH" omp read local://data.txt:1-1 --from=local://data.txt`);
+
+		expect(isError).toBeUndefined();
+		expect(text).toContain("read\nlocal://data.txt:1-1\n--from=local://data.txt\n");
+	});
+
+	it("resolves URLs attached to an option, behind curl's @, and in the environment", async () => {
+		const script = path.join(tempDir, "argv.js");
+		await fs.writeFile(script, "console.log(process.argv.slice(2).concat(process.env.BODY).join('\\n'));\n");
+		await fs.mkdir(localRoot, { recursive: true });
+		await fs.writeFile(path.join(localRoot, "data.txt"), "payload\n");
+		const data = path.join(localRoot, "data.txt");
+
+		const { text, isError } = await run(
+			`BODY=local://data.txt '${process.execPath}' '${script}' -olocal://data.txt @local://data.txt body=@local://data.txt`,
+		);
+
+		expect(isError).toBeUndefined();
+		expect(text).toContain(`-o${data}\n@${data}\nbody=@${data}\n${data}\n`);
 	});
 
 	it("starts an external program in the directory a URL working directory aliases", async () => {
@@ -154,7 +184,7 @@ describe("bash internal URLs through the shell filesystem", () => {
 	});
 
 	it("fails a redirection into a read-only scheme", async () => {
-		const { isError } = await run("printf 'x' > zeta://README.md");
+		const { isError } = await run("printf 'x' > omp://README.md");
 
 		expect(isError).toBe(true);
 	});
@@ -193,7 +223,7 @@ describe("bash writes to handler-written URLs", () => {
 	it("fails the command with the handler's reason when it refuses a write, and refuses appends that would replace", async () => {
 		const missing = await run(": > proc://nope/kill");
 		expect(missing.isError).toBe(true);
-		expect(missing.text).toContain("Write to proc://nope/kill failed: Background job or service not found: nope");
+		expect(missing.text).toContain("[proc://nope/kill failed: Background job or service not found: nope]");
 
 		// A handler write replaces a stored target whole, so `>>` must not silently drop its content.
 		const appended = await run("echo true >> cfg://async/enabled; echo status=$?");

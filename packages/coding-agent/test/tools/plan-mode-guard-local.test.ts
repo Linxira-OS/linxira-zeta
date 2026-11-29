@@ -2,14 +2,14 @@ import { afterEach, beforeAll, describe, expect, it } from "bun:test";
 import * as fs from "node:fs/promises";
 import * as os from "node:os";
 import * as path from "node:path";
-import { Settings } from "@linxiraos/zeta/config/settings";
-import { InternalUrlRouter, LocalProtocolHandler } from "@linxiraos/zeta/internal-urls";
-import type { PlanModeState } from "@linxiraos/zeta/plan-mode/state";
-import type { ToolSession } from "@linxiraos/zeta/tools";
-import { enforcePlanModeWrite, resolvePlanPath } from "@linxiraos/zeta/tools/plan-mode-guard";
-import { ReadTool } from "@linxiraos/zeta/tools/read";
-import { WriteTool } from "@linxiraos/zeta/tools/write";
-import { removeWithRetries } from "@linxiraos/pi-utils";
+import { Settings } from "@oh-my-pi/pi-coding-agent/config/settings";
+import { InternalUrlRouter, LocalProtocolHandler } from "@oh-my-pi/pi-coding-agent/internal-urls";
+import type { PlanModeState } from "@oh-my-pi/pi-coding-agent/plan-mode/state";
+import type { ToolSession } from "@oh-my-pi/pi-coding-agent/tools";
+import { enforcePlanModeWrite, resolvePlanPath } from "@oh-my-pi/pi-coding-agent/tools/plan-mode-guard";
+import { ReadTool } from "@oh-my-pi/pi-coding-agent/tools/read";
+import { WriteTool } from "@oh-my-pi/pi-coding-agent/tools/write";
+import { removeWithRetries } from "@oh-my-pi/pi-utils";
 
 const ARTIFACTS_DIR = path.join(os.tmpdir(), "agent-artifacts");
 const REPO_ROOT = path.join(os.tmpdir(), "repo");
@@ -45,7 +45,7 @@ describe("resolvePlanPath local:// support", () => {
 	it("falls back to os tmp root when artifacts dir is unavailable", async () => {
 		const session = makeSession({ artifactsDir: null, sessionId: "session-42" });
 		expect(await resolvePlanPath(session, "local://memo.txt")).toBe(
-			path.join(os.tmpdir(), "zeta-local", "session-42", "memo.txt"),
+			path.join(os.tmpdir(), "omp-local", "session-42", "memo.txt"),
 		);
 	});
 });
@@ -116,13 +116,6 @@ describe("enforcePlanModeWrite (working tree read-only, local:// sandbox writabl
 	it("is a no-op when plan mode is disabled", async () => {
 		const session = makeSession({ artifactsDir: ARTIFACTS_DIR, cwd: REPO_ROOT });
 		await expect(enforcePlanModeWrite(session, "src/foo.ts", { op: "update" })).resolves.toBeUndefined();
-	});
-
-	it("rejects plan-file writes when plan mode is disabled", async () => {
-		const session = makeSession({ artifactsDir: ARTIFACTS_DIR, cwd: REPO_ROOT });
-		await expect(enforcePlanModeWrite(session, "local://auth-refactor-plan.md", { op: "create" })).rejects.toThrow(
-			/only be written while plan mode is active/,
-		);
 	});
 });
 

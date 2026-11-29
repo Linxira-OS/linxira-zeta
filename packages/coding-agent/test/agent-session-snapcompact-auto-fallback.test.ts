@@ -1,18 +1,18 @@
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "bun:test";
-import { Agent } from "@linxiraos/pi-agent-core";
-import * as compactionModule from "@linxiraos/pi-agent-core/compaction";
-import type { Message } from "@linxiraos/pi-ai";
-import { type GeneratedProvider, getBundledModel } from "@linxiraos/pi-catalog/models";
-import { ModelRegistry } from "@linxiraos/zeta/config/model-registry";
-import { Settings } from "@linxiraos/zeta/config/settings";
-import { AgentSession } from "@linxiraos/zeta/session/agent-session";
-import { AuthStorage } from "@linxiraos/zeta/session/auth-storage";
-import type { CompactionMethod } from "@linxiraos/zeta/session/compaction-methods";
-import { SessionManager } from "@linxiraos/zeta/session/session-manager";
-import { cfgCompaction } from "@linxiraos/zeta/session/context-settings";
+import { Agent } from "@oh-my-pi/pi-agent-core";
+import * as compactionModule from "@oh-my-pi/pi-agent-core/compaction";
+import type { Message } from "@oh-my-pi/pi-ai";
+import { type GeneratedProvider, getBundledModel } from "@oh-my-pi/pi-catalog/models";
+import { ModelRegistry } from "@oh-my-pi/pi-coding-agent/config/model-registry";
+import { Settings } from "@oh-my-pi/pi-coding-agent/config/settings";
+import { AgentSession } from "@oh-my-pi/pi-coding-agent/session/agent-session";
+import { AuthStorage } from "@oh-my-pi/pi-coding-agent/session/auth-storage";
+import type { CompactionMethod } from "@oh-my-pi/pi-coding-agent/session/compaction-methods";
+import { SessionManager } from "@oh-my-pi/pi-coding-agent/session/session-manager";
+import { cfgCompaction } from "@oh-my-pi/pi-coding-agent/session/context-settings";
 import { mockSchedulerWaitWithClock } from "./helpers/mock-scheduler-clock";
 
-const UNRENDERABLE_SNAPCOMPACT_TEXT = "\uE000\uE001\uE002\uE003\uE004\uE005\uE006\uE007\uE008\uE009";
+const UNRENDERABLE_SNAPCOMPACT_TEXT = "\u{10FFFF}".repeat(10);
 
 interface Harness {
 	session: AgentSession;
@@ -328,6 +328,23 @@ describe("AgentSession auto-snapcompact local-blocker fallback", () => {
 		expect(waitSpy).toHaveBeenCalledWith(7_200_000, expect.anything());
 	});
 
+	it("uses soft compaction for a default manual pass when no face covers the transcript", async () => {
+		const harness = await createHarness(modelRegistry, {
+			activeModel: { provider: "aimlapi", id: "claude-sonnet-4-5-20250929" },
+			seedMessages: [
+				{ role: "user", content: UNRENDERABLE_SNAPCOMPACT_TEXT.repeat(10), timestamp: 1 },
+				{ role: "user", content: "Keep this turn.", timestamp: 2 },
+			],
+		});
+		session = harness.session;
+
+		expect((await session.compact()).summary).toBe("compacted");
+		expect(compactionModule.compact).toHaveBeenCalledTimes(1);
+		expect(harness.notices.some(message => message.includes("no installed font covers the whole transcript"))).toBe(
+			true,
+		);
+	});
+
 	it("downgrades to context-full when unsupported glyphs make snapcompact unsafe", async () => {
 		const harness = await createHarness(modelRegistry, {
 			activeModel: { provider: "aimlapi", id: "claude-sonnet-4-5-20250929" },
@@ -347,7 +364,7 @@ describe("AgentSession auto-snapcompact local-blocker fallback", () => {
 		expect(result.errorMessage).toBeUndefined();
 		expect(compactionModule.compact).toHaveBeenCalled();
 		const unsupportedGlyphNotice = harness.notices.find(message =>
-			message.startsWith("snapcompact disabled: unsupported characters for selected snapcompact font"),
+			message.startsWith("snapcompact disabled: no installed font covers the whole transcript"),
 		);
 		expect(unsupportedGlyphNotice).toContain("trying the next preferred compaction method.");
 		expect(harness.sessionManager.getBranch().find(entry => entry.type === "compaction")).toMatchObject({

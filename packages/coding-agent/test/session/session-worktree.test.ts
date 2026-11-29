@@ -2,10 +2,10 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "bun:test";
 import * as fs from "node:fs/promises";
 import * as os from "node:os";
 import * as path from "node:path";
-import * as vcs from "@linxiraos/pi-natives/vcs";
-import { shortenPath, TRUNCATE_LENGTHS } from "@linxiraos/zeta/utils/render-utils";
-import * as piUtils from "@linxiraos/pi-utils";
-import { setWorktreesDir } from "@linxiraos/pi-utils";
+import * as vcs from "@oh-my-pi/pi-natives/vcs";
+import { shortenPath, TRUNCATE_LENGTHS } from "@oh-my-pi/pi-coding-agent/utils/render-utils";
+import * as piUtils from "@oh-my-pi/pi-utils";
+import { setWorktreesDir } from "@oh-my-pi/pi-utils";
 import { clearWorktrees, listWorktrees } from "../../src/cli/worktree-cli";
 import { Settings } from "../../src/config/settings";
 import * as client from "../../src/ovnfs/client";
@@ -238,7 +238,7 @@ describe("session worktree helpers (real git)", () => {
 		expect(plan.map(p => p.worktree.branch)).toEqual(["wt/newer", "wt/older"]);
 		process.chdir(newer.path);
 		expect(await removeExitWorktrees(plan)).toEqual([
-			`Removed worktree ${shortenPath(newer.path)}. Resuming opens in the directory you launch zetacode from.`,
+			`Removed worktree ${shortenPath(newer.path)}. Resuming opens in the directory you launch omp from.`,
 		]);
 		expect(await fs.realpath(process.cwd())).toBe(repo);
 		expect(worktreePaths(repo)).toEqual([repo]);
@@ -293,7 +293,7 @@ describe("session worktree helpers (real git)", () => {
 		expect(plan.map(p => p.worktree)).toEqual([wt]);
 		process.chdir(wt.path);
 		expect(await removeExitWorktrees(plan)).toEqual([
-			`Removed worktree ${shortenPath(wt.path)}. Resuming opens in the directory you launch zetacode from; its commits are on branch ${branch}.`,
+			`Removed worktree ${shortenPath(wt.path)}. Resuming opens in the directory you launch omp from; its commits are on branch ${branch}.`,
 		]);
 		expect(await exists(wt.path)).toBe(false);
 		expect(branchSha(repo, branch)).toBe(tip);
@@ -465,7 +465,7 @@ describe("session worktree helpers (ovnfs checkout)", () => {
 		await fs.chmod(command, 0o755);
 		settings = Settings.isolated({ "ovnfs.path": command });
 		savedEnv = process.env.OMP_WORKTREE_DIR;
-		setWorktreesDir(path.join(root, "wt"));
+		process.env.OMP_WORKTREE_DIR = path.join(root, "wt");
 		checkouts = new Map();
 		vi.spyOn(daemon, "startDaemon").mockResolvedValue({ socket: path.join(root, "ovnfs.sock") });
 		vi.spyOn(daemon, "runningDaemon").mockResolvedValue({ socket: path.join(root, "ovnfs.sock") });
@@ -500,7 +500,6 @@ describe("session worktree helpers (ovnfs checkout)", () => {
 
 	afterEach(async () => {
 		vi.restoreAllMocks();
-		setWorktreesDir(undefined);
 		if (savedEnv === undefined) delete process.env.OMP_WORKTREE_DIR;
 		else process.env.OMP_WORKTREE_DIR = savedEnv;
 		await fs.rm(root, { recursive: true, force: true });
@@ -591,7 +590,7 @@ describe("session worktree helpers (ovnfs checkout)", () => {
 		const id = session.getSessionId();
 		await session.close();
 		const findSession = async () => {
-			const listing = await SessionManager.listForPicker(repo, sourceDir, undefined, "repo", { settings });
+			const listing = await SessionManager.listForPicker(repo, sourceDir, undefined, "repo", settings);
 			return (await listing.complete).find(row => row.id === id);
 		};
 		expect((await findSession())?.cwd).toBe(wt.path);
