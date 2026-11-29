@@ -86,7 +86,7 @@ the real reply hook; no exported callback is left unconnected.
 - `agent.send`, `agent.kill`, `agent.revive`, and `agent.release` are registered
   against `AgentRegistry`/`AgentLifecycleManager` with generation fencing.
   `agent.spawn` remains unregistered because the host has no spawn route.
-- Studio renders the real host data at route `rooms` (`web-app/src/studio/RoomsPage.tsx`):
+- Studio renders the real host data at route `rooms` (`retired/web-app/src/studio/RoomsPage.tsx`):
   room list, contacts/member status, ordered events, quote/reply, @ insertion,
   unread, delivery mode, stop round, and resident park/revive.
 - SDK tools: `local_room_read`, `local_room_post`, `local_room_reply`.
@@ -140,7 +140,7 @@ They use real temp SQLite files and the real `AgentRegistry` /
 `AgentLifecycleManager`. The delivery tests record the injected context at the
 transport seam; they do not mock a model or assert source text. The Studio
 `RoomsPage` and the web-app typecheck were not built in this sparse worktree
-(the workspace hoists TypeScript 7 while `web-app` pins 5.9), so the UI is
+(the workspace hoists TypeScript 7 while `retired/web-app` pins 5.9), so the UI is
 source-reviewed but not browser-verified.
 
 ## Open gaps

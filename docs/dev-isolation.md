@@ -19,8 +19,8 @@ From the checkout root:
 
 ```sh
 # One-time: build the renderer `serve` will ship from this checkout.
-npm ci --prefix web-app
-npm run build --prefix web-app
+npm ci --prefix retired/web-app
+npm run build --prefix retired/web-app
 
 # Inspect the resolved profile without launching anything.
 bun run dev:isolated --print
@@ -55,19 +55,19 @@ bun scripts/dev-isolated.ts --check --json
 
 ## What is isolated
 
-| Variable                | Dev value                                      | Why                                                                                          |
-| ----------------------- | ---------------------------------------------- | -------------------------------------------------------------------------------------------- |
-| `ZETA_CONFIG_DIR`       | `.zeta-dev`                                    | Moves the whole config root to `~/.zeta-dev`; a *relative* dirname under home (absolute paths are rejected by the resolver). |
-| `ZETA_PROFILE`          | `dev`                                          | Named profile under `~/.zeta-dev/profiles/dev`, so two dev profiles can coexist and the default profile is never entered. |
-| `ZETA_CODING_AGENT_DIR` | `~/.zeta-dev/profiles/dev/agent`               | Also read directly by the web gateway; the named profile itself ignores the override.        |
-| `ZETA_DEFAULT_WORKSPACE`| `~/.zeta-dev/workspace`                        | The coordinator workspace is otherwise hard-coded to `~/.zeta/workspace`.                    |
-| `ZETA_TEAM_DB`          | `~/.zeta-dev/data/zeta.db`                     | Keeps the global Team DB out of the installed one.                                          |
-| `ZETA_SERVE_REGISTRY`   | `~/.zeta-dev/serve.json`                       | Discovery (and the desktop shell) never adopts an installed serve instance.                  |
-| `ZETA_TRASH_DIR`        | `~/.zeta-dev/trash/sessions`                   | Deleted-session trash stays inside the dev root.                                             |
-| `ZETA_WEB_GATEWAY_PORT` | `44143`                                        | Gateway clients (`attach`, backend discovery) target the dev gateway.                        |
-| `ZETA_GATEWAY_URL`      | `http://127.0.0.1:44143`                       | Default `zetacode attach` target.                                                           |
-| `ZETA_WEB_APP_DIR`      | `<checkout>/web-app/dist`                      | `serve` ships the checkout's renderer build, not a packaged one.                             |
-| `ZETA_SERVE_COMMAND`    | desktop mode only: this launcher's `serve`      | If desktop discovery ever falls back to spawning, it spawns the dev launcher, never a production-port service. |
+| Variable                 | Dev value                                  | Why                                                                                                                          |
+| ------------------------ | ------------------------------------------ | ---------------------------------------------------------------------------------------------------------------------------- |
+| `ZETA_CONFIG_DIR`        | `.zeta-dev`                                | Moves the whole config root to `~/.zeta-dev`; a _relative_ dirname under home (absolute paths are rejected by the resolver). |
+| `ZETA_PROFILE`           | `dev`                                      | Named profile under `~/.zeta-dev/profiles/dev`, so two dev profiles can coexist and the default profile is never entered.    |
+| `ZETA_CODING_AGENT_DIR`  | `~/.zeta-dev/profiles/dev/agent`           | Also read directly by the web gateway; the named profile itself ignores the override.                                        |
+| `ZETA_DEFAULT_WORKSPACE` | `~/.zeta-dev/workspace`                    | The coordinator workspace is otherwise hard-coded to `~/.zeta/workspace`.                                                    |
+| `ZETA_TEAM_DB`           | `~/.zeta-dev/data/zeta.db`                 | Keeps the global Team DB out of the installed one.                                                                           |
+| `ZETA_SERVE_REGISTRY`    | `~/.zeta-dev/serve.json`                   | Discovery (and the desktop shell) never adopts an installed serve instance.                                                  |
+| `ZETA_TRASH_DIR`         | `~/.zeta-dev/trash/sessions`               | Deleted-session trash stays inside the dev root.                                                                             |
+| `ZETA_WEB_GATEWAY_PORT`  | `44143`                                    | Gateway clients (`attach`, backend discovery) target the dev gateway.                                                        |
+| `ZETA_GATEWAY_URL`       | `http://127.0.0.1:44143`                   | Default `zetacode attach` target.                                                                                            |
+| `ZETA_WEB_APP_DIR`       | `<checkout>/retired/web-app/dist`          | `serve` ships the checkout's renderer build, not a packaged one.                                                             |
+| `ZETA_SERVE_COMMAND`     | desktop mode only: this launcher's `serve` | If desktop discovery ever falls back to spawning, it spawns the dev launcher, never a production-port service.               |
 
 On Linux/macOS the launcher also clears `XDG_DATA_HOME`, `XDG_STATE_HOME`, and
 `XDG_CACHE_HOME` for the child. The resolver sends profile-independent roots
@@ -86,27 +86,27 @@ state under `~/.zeta`); its snapshot cache still lands in the dev root.
 
 ### Dev paths
 
-| State                | Path                                             |
-| -------------------- | ------------------------------------------------ |
-| Config root          | `~/.zeta-dev`                                    |
-| Profile root         | `~/.zeta-dev/profiles/dev`                       |
-| Agent dir            | `~/.zeta-dev/profiles/dev/agent`                  |
-| Stats DB             | `~/.zeta-dev/profiles/dev/stats.db` (derived)     |
-| Team DB              | `~/.zeta-dev/data/zeta.db`                        |
-| Serve registry       | `~/.zeta-dev/serve.json`                          |
-| Session trash        | `~/.zeta-dev/trash/sessions`                      |
-| Default workspace    | `~/.zeta-dev/workspace`                           |
-| Desktop `userData`   | `~/.zeta-dev/desktop-user-data`                   |
-| Renderer (`serve`)   | `<checkout>/web-app/dist`                         |
+| State              | Path                                          |
+| ------------------ | --------------------------------------------- |
+| Config root        | `~/.zeta-dev`                                 |
+| Profile root       | `~/.zeta-dev/profiles/dev`                    |
+| Agent dir          | `~/.zeta-dev/profiles/dev/agent`              |
+| Stats DB           | `~/.zeta-dev/profiles/dev/stats.db` (derived) |
+| Team DB            | `~/.zeta-dev/data/zeta.db`                    |
+| Serve registry     | `~/.zeta-dev/serve.json`                      |
+| Session trash      | `~/.zeta-dev/trash/sessions`                  |
+| Default workspace  | `~/.zeta-dev/workspace`                       |
+| Desktop `userData` | `~/.zeta-dev/desktop-user-data`               |
+| Renderer (`serve`) | `<checkout>/retired/web-app/dist`             |
 
 ## Ports
 
-| Service         | Installed Zeta | Dev profile | Notes                                                    |
-| --------------- | -------------- | ----------- | -------------------------------------------------------- |
-| Web UI          | `43141`        | `44141`     | Distinct origin: browser storage/cookies do not mix.     |
-| Web gateway     | `43143`        | `44143`     | `ZETA_WEB_GATEWAY_PORT` + `ZETA_GATEWAY_URL`.            |
-| Stats dashboard | `43147`        | `44147`     | `serve --stats-port` / `stats --port`.                   |
-| Browser relay   | `43153`        | `43153`     | **Gap:** compile-time constant, no env override.         |
+| Service         | Installed Zeta | Dev profile | Notes                                                |
+| --------------- | -------------- | ----------- | ---------------------------------------------------- |
+| Web UI          | `43141`        | `44141`     | Distinct origin: browser storage/cookies do not mix. |
+| Web gateway     | `43143`        | `44143`     | `ZETA_WEB_GATEWAY_PORT` + `ZETA_GATEWAY_URL`.        |
+| Stats dashboard | `43147`        | `44147`     | `serve --stats-port` / `stats --port`.               |
+| Browser relay   | `43153`        | `43153`     | **Gap:** compile-time constant, no env override.     |
 
 The launcher passes the ports explicitly to `serve` (`--web-port`,
 `--gateway-port`, `--stats-port`, `--no-browser`) and to `stats` (`--port`).
@@ -183,14 +183,14 @@ read normally.
 These are verified limits of the current code; the launcher does not fake a
 variable that does not exist.
 
-| Gap | Behavior | Workaround |
-| --- | --- | --- |
-| Stats DB override | No `ZETA_STATS_DB` exists. `getStatsDbPath()` is `<profile root>/stats.db`, so the dev root isolates it but a repo-local stats DB cannot be selected. | Keep the dev config root; do not invent `ZETA_STATS_DB`. |
-| Browser relay port | `ZETA_BROWSER_RELAY_PORT` is the constant `43153`, not an env knob. | Run only one relay (installed or dev) at a time. |
-| LSP shared config | `loadConfig()` reads `~/.zeta/lsp.json` unconditionally (read-only). | Put dev-only servers in the project's `.zeta/lsp.*`; project files win. |
-| Browser state save | `tab.saveState()` without an explicit path writes `~/.zeta/browser-state/<tab>.json`. | Pass a path when saving from the dev profile. |
-| Home dotenv | `$env` still reads `~/.env` for unset keys (read-only). | Prefer `~/.zeta-dev/.env` for dev overrides; shell exports win. |
-| Provider auth | Credentials are per-profile (`agent.db`). | `/login` in the dev profile, or inherit `ZETA_AUTH_BROKER_*`. |
+| Gap                | Behavior                                                                                                                                              | Workaround                                                              |
+| ------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------- |
+| Stats DB override  | No `ZETA_STATS_DB` exists. `getStatsDbPath()` is `<profile root>/stats.db`, so the dev root isolates it but a repo-local stats DB cannot be selected. | Keep the dev config root; do not invent `ZETA_STATS_DB`.                |
+| Browser relay port | `ZETA_BROWSER_RELAY_PORT` is the constant `43153`, not an env knob.                                                                                   | Run only one relay (installed or dev) at a time.                        |
+| LSP shared config  | `loadConfig()` reads `~/.zeta/lsp.json` unconditionally (read-only).                                                                                  | Put dev-only servers in the project's `.zeta/lsp.*`; project files win. |
+| Browser state save | `tab.saveState()` without an explicit path writes `~/.zeta/browser-state/<tab>.json`.                                                                 | Pass a path when saving from the dev profile.                           |
+| Home dotenv        | `$env` still reads `~/.env` for unset keys (read-only).                                                                                               | Prefer `~/.zeta-dev/.env` for dev overrides; shell exports win.         |
+| Provider auth      | Credentials are per-profile (`agent.db`).                                                                                                             | `/login` in the dev profile, or inherit `ZETA_AUTH_BROKER_*`.           |
 
 ## Verification
 
@@ -214,5 +214,5 @@ guard and the unit test on every PR.
   construction; the shared browser relay port is the one exception.
 - The dev profile's data is disposable. Never point `ZETA_CONFIG_DIR` at
   `.zeta`, and never copy `~/.zeta-dev` over `~/.zeta`.
-- `web-app/dist` is built from the checkout; if it is missing, `serve` prints
+- `retired/web-app/dist` is an archived source tree and is not built by the product; if it is missing, `serve` prints
   the build instruction and may serve the placeholder page.

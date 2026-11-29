@@ -10,7 +10,7 @@ no path/cwd input, so projects stay isolated. Top-level sessions receive it by
 default; a subagent receives it only with an explicit `calendar` grant.
 
 There is **no Work Studio calendar UI**: the Studio Team prototype
-(`web-app/src/studio/team/TeamPage.tsx`) has a fixture-only Calendar view, and
+(`retired/web-app/src/studio/team/TeamPage.tsx`) has a fixture-only Calendar view, and
 the gateway exposes no calendar route. The tool is the supported surface; see
 the sibling [`board`](./board.md) tool for the other project-scoped built-in
 with a gateway/panel surface.

@@ -65,10 +65,10 @@ export class ModelDocument {
 		this.nodes.set(root, { id: root, k: "col", p: {}, c: [], parent: null });
 	}
 
-	/** `x keep:true`: the live-only regions (`dock`, `layer`) and the focus go; `main` stays. */
+	/** `x keep:true`: the live-only regions (`dock`, `layer`, `side`) and the focus go; `main` stays. */
 	close(): void {
 		const root = this.nodes.get(this.root)!;
-		for (const region of ["dock", "layer"]) {
+		for (const region of ["dock", "layer", "side"]) {
 			if (this.nodes.get(region)?.parent !== this.root) continue;
 			this.#remove(region);
 			root.c = root.c.filter(id => id !== region);

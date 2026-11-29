@@ -41,7 +41,7 @@ export function SplashView(props: {
 			}}
 		>
 			<spacer key="top" grow={1} />
-			<row key="lockup" role="zeta.welcome.lockup" align="center" gap="md">
+			<row key="lockup" role="zeta.welcome.lockup" justify="center" align="center" gap="md">
 				<image key="logo" role="zeta.welcome.logo" builtin="zeta" alt="Zeta" w={128} />
 				<col key="mark" role="zeta.welcome.mark">
 					<text

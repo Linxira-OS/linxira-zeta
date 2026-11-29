@@ -113,8 +113,8 @@ describe.skipIf(!available)("browser implicit role selectors", () => {
 				const ids = await page.$$eval(`role/${query}`, elements => elements.map(element => element.id));
 				const ternCount = await page.evaluate(query => {
 					// The kit is installed above in this page's realm.
-					const globals = globalThis as unknown as { __ompTernKit: { count(selector: unknown): number } };
-					return globals.__ompTernKit.count({ engine: "role", query });
+					const globals = globalThis as unknown as { __zetaTernKit: { count(selector: unknown): number } };
+					return globals.__zetaTernKit.count({ engine: "role", query });
 				}, query);
 				// Chrome leaves plain containers (divs, spans) out of its tree while the kit calls them all generic, so
 				// generic counts are compared through the ids above only.
@@ -147,8 +147,8 @@ describe.skipIf(!available)("browser implicit role selectors", () => {
 				expect(await page.$$eval(`role/${query}`, elements => elements.length)).toBe(1);
 				expect(
 					await page.evaluate(query => {
-						const globals = globalThis as unknown as { __ompTernKit: { count(selector: unknown): number } };
-						return globals.__ompTernKit.count({ engine: "role", query });
+						const globals = globalThis as unknown as { __zetaTernKit: { count(selector: unknown): number } };
+						return globals.__zetaTernKit.count({ engine: "role", query });
 					}, query),
 				).toBe(1);
 			}
@@ -176,8 +176,8 @@ describe.skipIf(!available)("browser implicit role selectors", () => {
 				expect(String(puppeteerError)).toContain("role/ selectors do not chain");
 				const ternError = await page
 					.evaluate(query => {
-						const globals = globalThis as unknown as { __ompTernKit: { count(selector: unknown): number } };
-						return globals.__ompTernKit.count({ engine: "role", query });
+						const globals = globalThis as unknown as { __zetaTernKit: { count(selector: unknown): number } };
+						return globals.__zetaTernKit.count({ engine: "role", query });
 					}, query)
 					.catch(String);
 				expect(String(ternError)).toContain("role/ selectors do not chain");
@@ -220,12 +220,12 @@ describe.skipIf(!available)("browser implicit role selectors", () => {
 			const observed = await page.evaluate(() => {
 				const kit = (
 					globalThis as unknown as {
-						__ompTernKit: {
+						__zetaTernKit: {
 							observe(opts: unknown): { elements: { role: string; name: string }[] };
 							count(selector: unknown): number;
 						};
 					}
-				).__ompTernKit;
+				).__zetaTernKit;
 				return kit
 					.observe({ includeAll: true })
 					.elements.filter(entry => ["region", "group", "figure"].includes(entry.role) && entry.name)

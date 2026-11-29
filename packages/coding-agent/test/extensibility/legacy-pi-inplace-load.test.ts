@@ -1363,7 +1363,7 @@ describe("legacy-pi in-place module loading (issue #1674)", () => {
 			}),
 			"node_modules/dual/esm.js": 'import "./shared.js"; export const mode = "esm";',
 			"node_modules/dual/cjs.js": 'if (false) require("./shared.js"); module.exports = { mode: "cjs" };',
-			"node_modules/dual/shared.js": "globalThis.__ompDualGraphLoaded = true;",
+			"node_modules/dual/shared.js": "globalThis.__zetaDualGraphLoaded = true;",
 			"node_modules/dual-consumer/package.json": JSON.stringify({
 				name: "dual-consumer",
 				version: "1.0.0",
@@ -1667,7 +1667,7 @@ describe("legacy-pi in-place module loading (issue #1674)", () => {
 // The global key the host bundle and every re-instantiated shim copy share to
 // hand graph-owned CommonJS modules to whichever instance owns the populated
 // graph state.
-const COMMONJS_REQUIRE_GLOBAL = "__ompLegacyPiRequireGraphModule";
+const COMMONJS_REQUIRE_GLOBAL = "__zetaLegacyPiRequireGraphModule";
 
 describe("legacy-pi CommonJS graph bridge registration is first-wins", () => {
 	let original: unknown;

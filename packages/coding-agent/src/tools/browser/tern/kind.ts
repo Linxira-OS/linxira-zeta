@@ -31,7 +31,7 @@ export function resolveTernPane(env: Record<string, string | undefined> = proces
 
 /** Inputs of {@link resolveTernKind}. */
 export interface ResolveTernKindOptions {
-	/** `browser.zeta` setting (default true); `ZETA_BROWSER_TERN=0|1` overrides it. */
+	/** `browser.tern` setting (default true); `ZETA_BROWSER_TERN=0|1` overrides it. */
 	settingEnabled?: boolean;
 }
 

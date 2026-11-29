@@ -6,11 +6,11 @@ export type PreludeBridge = (name: string, args: Record<string, unknown>) => Pro
 
 /**
  * Runs the shipped eval JS prelude verbatim in a throwaway VM context with
- * only the host bridge (`__omp_call_tool__`) stubbed — no worker, no kernel —
+ * only the host bridge (`__zeta_call_tool__`) stubbed — no worker, no kernel —
  * so tests exercise the real shipped helpers, not a re-implementation.
  */
 export function loadPrelude(callTool: PreludeBridge): Record<string, unknown> {
-	const sandbox: Record<string, unknown> = { __omp_call_tool__: callTool };
+	const sandbox: Record<string, unknown> = { __zeta_call_tool__: callTool };
 	vm.createContext(sandbox);
 	vm.runInContext(JAVASCRIPT_PRELUDE_SOURCE, sandbox);
 	return sandbox;

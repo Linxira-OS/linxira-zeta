@@ -82,7 +82,7 @@ export const cfgBrowserCmux = register({
 });
 
 export const cfgBrowserTern = register({
-	id: "browser.zeta",
+	id: "browser.tern",
 	type: "boolean",
 	default: true,
 	ui: {

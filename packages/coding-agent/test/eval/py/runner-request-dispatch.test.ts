@@ -129,7 +129,7 @@ describe("Python runner request dispatch", () => {
 		};
 		try {
 			expect(
-				(await run("setup", "def sh(command):\n    return command.upper()\n__omp_register_sync_helpers(sh)"))
+				(await run("setup", "def sh(command):\n    return command.upper()\n__zeta_register_sync_helpers(sh)"))
 					.status,
 			).toBe("ok");
 			// JS-style `await sh(...)` used to raise "'str' object can't be awaited".
@@ -208,7 +208,7 @@ describe("Python runner request dispatch", () => {
 					"from types import SimpleNamespace",
 					"seed = 41",
 					"gate = threading.Event()",
-					"__omp_tools__ = {'release': SimpleNamespace(fn=lambda: gate.set())}",
+					"__zeta_tools__ = {'release': SimpleNamespace(fn=lambda: gate.set())}",
 				].join("\n"),
 			});
 			const [setup] = await collectDoneOrder(runner, new Set(["setup"]));

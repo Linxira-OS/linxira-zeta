@@ -185,8 +185,8 @@ describe("in-process browser runs", () => {
 				{
 					method: "evaluate",
 					args: [
-						{ __omp_fn: "(a, b) => a + b // trailing comment" },
-						{ filter: { __omp_re: { source: "woff2", flags: "i" } } },
+						{ __zeta_fn: "(a, b) => a + b // trailing comment" },
+						{ filter: { __zeta_re: { source: "woff2", flags: "i" } } },
 					],
 				},
 			],

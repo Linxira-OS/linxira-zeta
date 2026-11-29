@@ -337,7 +337,7 @@ describe.skipIf(!available)("Chromium role/ selectors through the accessibility 
 /** Observed role and name of each `observe({ includeAll: true })` entry the kit's own role/ engine cannot reselect. */
 function unreselectable(): { role: string; name: string }[] {
 	// The kit is installed in this page's realm before this runs; its tokens mark elements with this attribute.
-	const kit = (globalThis as unknown as { __ompTernKit: TernKitProbe }).__ompTernKit;
+	const kit = (globalThis as unknown as { __zetaTernKit: TernKitProbe }).__zetaTernKit;
 	const misses: { role: string; name: string }[] = [];
 	for (const entry of kit.observe({ includeAll: true }).elements) {
 		// Text entries name no element a role/ selector can ask for.
@@ -384,8 +384,8 @@ describe.skipIf(!available)("Tern kit roles and names", () => {
 			await page.evaluate(`(function () {\n${TERN_KIT_SOURCE}\n})()`);
 			const observed = await page.evaluate(() => {
 				// The serialized kit installs this object in the page's realm.
-				const pageGlobal = globalThis as unknown as { __ompTernKit: TernKitProbe };
-				const kit = pageGlobal.__ompTernKit;
+				const pageGlobal = globalThis as unknown as { __zetaTernKit: TernKitProbe };
+				const kit = pageGlobal.__zetaTernKit;
 				return kit.observe({ includeAll: true });
 			});
 			expect(observed.elements).toEqual(
@@ -422,7 +422,7 @@ describe.skipIf(!available)("Tern kit roles and names", () => {
 			await page.evaluate(`(function () {\n${TERN_KIT_SOURCE}\n})()`);
 			expect(
 				await page.evaluate(() => {
-					const kit = (globalThis as unknown as { __ompTernKit: TernKitProbe }).__ompTernKit;
+					const kit = (globalThis as unknown as { __zetaTernKit: TernKitProbe }).__zetaTernKit;
 					return [
 						kit.observe({ includeAll: true }).elements.map(entry => `${entry.role} ${entry.name ?? ""}`),
 						kit.count({ engine: "role", query: 'BUTTON[name="Send" exact]' }),
@@ -471,7 +471,7 @@ describe.skipIf(!available)("Tern kit roles and names", () => {
 				</script>`);
 			await page.evaluate(`(function () {\n${TERN_KIT_SOURCE}\n})()`);
 			const [observed, interactive, docsLinks, complementary] = await page.evaluate(() => {
-				const kit = (globalThis as unknown as { __ompTernKit: TernKitProbe }).__ompTernKit;
+				const kit = (globalThis as unknown as { __zetaTernKit: TernKitProbe }).__zetaTernKit;
 				const entries = (includeAll: boolean) =>
 					kit.observe({ includeAll }).elements.map(entry => `${entry.role} ${entry.name ?? ""}`);
 				return [

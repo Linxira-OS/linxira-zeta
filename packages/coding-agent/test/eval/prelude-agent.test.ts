@@ -24,7 +24,7 @@ import { loadPrelude, preludeHelper } from "../helpers/prelude-sandbox";
  * order, the missing-id error contract, and schema-aware `wait()` parsing.
  *
  * The prelude source is executed verbatim in a throwaway VM context with only
- * the host bridge (`__omp_call_tool__`) stubbed — no worker, no kernel — so the
+ * the host bridge (`__zeta_call_tool__`) stubbed — no worker, no kernel — so the
  * test runs against the real shipped helper, not a re-implementation.
  */
 type AgentHelper = (prompt: string, opts?: Record<string, unknown>) => Promise<unknown>;
@@ -202,7 +202,7 @@ describe("eval js read() URI delegation", () => {
 			calls.push({ name, args });
 			return { text: "resource contents" };
 		});
-		sandbox.__omp_helpers__ = { hasRoot: () => false };
+		sandbox.__zeta_helpers__ = { hasRoot: () => false };
 
 		const result = await vm.runInContext(`read("skill://demo/notes.md", { offset: 10, limit: 5 })`, sandbox);
 		await vm.runInContext(`read("skill://demo/notes.md")`, sandbox);
@@ -227,7 +227,7 @@ describe("eval js read() URI delegation", () => {
 			calls.push({ name, args });
 			return { text: "from the read tool" };
 		});
-		sandbox.__omp_helpers__ = createHelpers({
+		sandbox.__zeta_helpers__ = createHelpers({
 			cwd: () => process.cwd(),
 			env: new Map(),
 			localRoots: () => ({ local: tmp.path() }),
@@ -291,7 +291,7 @@ describe("eval js output() options (issue #17455)", () => {
 		const readTool = new ReadTool(session);
 		session.getToolByName = name => (name === "read" ? (readTool as unknown as AgentTool) : undefined);
 		const sandbox = loadPrelude((name, args) => callSessionTool(name, args, { session }));
-		sandbox.__omp_helpers__ = createHelpers({
+		sandbox.__zeta_helpers__ = createHelpers({
 			cwd: () => tmp.path(),
 			env: new Map(),
 			localRoots: () => ({}),

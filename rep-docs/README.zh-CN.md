@@ -131,7 +131,7 @@ Zeta 按路径承载两种许可：
 - `main/` —— 暂停的 Rust 工作台 —— 为 **AGPL-3.0-only**
   （[全文](../main/LICENSE)）。
 - `main/` 之外的全部路径为 **MIT**，包括 `packages/`、`crates/`、`sdk/`、
-  `web-app/`、`desktop/`、`docs/`、`document/`、`scripts/` 与 `rep-docs/`。
+  `retired/web-app/`、`desktop/`、`docs/`、`document/`、`scripts/` 与 `rep-docs/`。
   `termide/` 与 `editor/` —— vendored TermIDE —— 为 **MIT**
   （[全文](../termide/LICENSE)）。
 

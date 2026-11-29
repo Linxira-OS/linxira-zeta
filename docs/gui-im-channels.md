@@ -1,7 +1,7 @@
 # IM channels in Work Studio
 
 > **Status (2026-11-17).** Work Studio uses **Settings → IM 运行时**
-> (`web-app/src/studio/settings/ImRuntimePage.tsx`), served by `zetacode serve`.
+> (`retired/web-app/src/studio/settings/ImRuntimePage.tsx`), served by `zetacode serve`.
 > TUI uses **Settings → Runtime → IM runtime**, or `/channels`, with the same
 > native gateway and config authority. See [IM runtime](./im-runtime-ui.md) for
 > the nested TUI editor, temporary credentials and validation limits.

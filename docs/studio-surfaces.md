@@ -3,7 +3,7 @@
 > Status 2026-11-11. Work Studio is one renderer served to five clients. A
 > control that is fine in the desktop app can be a dead button in a remote
 > browser or a phone, so the renderer answers "what can this surface do?" from
-> one table: `web-app/src/studio/surfaces.ts`.
+> one table: `retired/web-app/src/studio/surfaces.ts`.
 
 ## The five surfaces
 
@@ -106,7 +106,7 @@ the reason.
 
 The device list and TOTP used to sit at the bottom of the legacy IM pane,
 which is why users could not find 2FA. They now live in **Settings → 身份与设备**
-(`web-app/src/studio/settings/SecuritySettingsPane.tsx`), with a command-palette
+(`retired/web-app/src/studio/settings/SecuritySettingsPane.tsx`), with a command-palette
 entry (`set-security`) and a desktop tray item (**Identity & Devices** →
 `app.settings:security`). IM settings now have one advertised group,
 **Settings → IM 运行时** (`set-im-runtime`); the legacy `channels` group and

@@ -98,7 +98,7 @@ describe("a tab on a server that observes pages natively", () => {
 		await tab.ternTab.route("**/api/**", { abort: true });
 		const withRoute = await pageScripts();
 		expect(withRoute).toHaveLength(1);
-		expect(withRoute[0]).toContain("__ompTernCapture");
+		expect(withRoute[0]).toContain("__zetaTernCapture");
 		await tab.ternTab.route(/tracking/, { abort: true });
 		await tab.ternTab.unroute("**/api/**");
 		expect(await pageScripts()).toHaveLength(1);
@@ -107,7 +107,7 @@ describe("a tab on a server that observes pages natively", () => {
 
 		// So does an emulation the capture implements, until it is cleared.
 		await tab.ternTab.emulate({ offline: true });
-		expect((await pageScripts()).join("\n")).toContain("__ompTernCapture");
+		expect((await pageScripts()).join("\n")).toContain("__zetaTernCapture");
 		await tab.ternTab.emulate({ offline: false });
 		expect(await pageScripts()).toEqual([]);
 
@@ -115,7 +115,7 @@ describe("a tab on a server that observes pages natively", () => {
 		await tab.ternTab.vitals({ reload: false });
 		const withVitals = await pageScripts();
 		expect(withVitals).toHaveLength(1);
-		expect(withVitals[0]).toContain("__ompBrowserVitals");
+		expect(withVitals[0]).toContain("__zetaBrowserVitals");
 	});
 
 	it("reads console messages, page errors and every resource load from the engine's events", async () => {

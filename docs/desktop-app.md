@@ -3,7 +3,7 @@
 Work Studio ships as a desktop app in two editions built from the same staged
 runtime. Both carry Zeta's own kernel — the compiled `zeta` binary (the same
 CLI as `zetacode`), the native addons, and the Work Studio renderer
-(`web-app/dist`). Neither needs Bun, Node, or a separately installed CLI.
+(`retired/web-app/dist`). Neither needs Bun, Node, or a separately installed CLI.
 
 | Edition             | What it bundles                                            | Download                                                                                              |
 | ------------------- | ---------------------------------------------------------- | ----------------------------------------------------------------------------------------------------- |
@@ -30,7 +30,7 @@ browser archive) is:
 
 ```
 zeta[.exe]        compiled kernel (zetacode); embeds the target's native addon
-web-app/          Work Studio renderer build
+retired/web-app/          Work Studio renderer build
 ```
 
 The kernel carries the native addon as zstd frames inside the executable
@@ -40,7 +40,7 @@ The kernel carries the native addon as zstd frames inside the executable
 copy was never used while the embedded one loaded, so it only duplicated the
 kernel (124 MiB of every 1.5.1 Windows install).
 
-The shell sets `ZETA_WEB_APP_DIR` to its bundled `web-app/`; the browser
+The shell sets `ZETA_WEB_APP_DIR` to its bundled `retired/web-app/`; the browser
 launcher relies on the same environment being unnecessary because the renderer
 sits beside the binary. Everything else (`ZETA_DESKTOP`, the open-bridge
 secret) is desktop-only wiring.
@@ -61,7 +61,7 @@ packaging instead of silently bloating the download.
 
 - **Work Studio** is the product surface, in the browser and in both desktop
   editions.
-- `web-app/` is the renderer; `zetacode serve` is its host.
+- `retired/web-app/` is the renderer; `zetacode serve` is its host.
 - `web-ui/` is an abandoned third-party snapshot and ships nothing.
 - `zetawork` (Rust TUI/GUI) is paused; no desktop asset comes from it.
 

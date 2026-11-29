@@ -9,7 +9,7 @@
  */
 import * as path from "node:path";
 import { resolveContainedPath, resolveContainedPathSync } from "../discovery/contained-path";
-import ompDoc from "../prompts/internal-urls/omp.md" with { type: "text" };
+import ompDoc from "../prompts/internal-urls/zeta.md" with { type: "text" };
 import { getDocFilenames, getDocsDiskRoot, getEmbeddedDoc } from "./docs-index";
 import { ompDocFilename, ompDocRel, ompDocsScopeEntries } from "./omp-scope";
 import type {

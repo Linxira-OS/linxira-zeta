@@ -40,7 +40,7 @@
   2026-11-05 冻结，`release_web_ui_packages` 只在 `publish_web_ui` 输入为真时运行；
   `@linxiraos/main`（zetawork）暂停，`release_main_packages` 只在
   `publish_zetawork` 为真时派发 `main-publish.yml`。"链路已接线"不等于"每轮发布"。
-- **产品渲染器不单独发 npm**：`web-app`（`@linxiraos/zeta-web-app`，`private`）
+- **产品渲染器不单独发 npm**：`retired/web-app`（`@linxiraos/zeta-web-app`，`private`）
   随 `zeta serve` / 安装包分发；它的构建门禁在 CI `check` job，不在发布链。
 
 ## GitHub Packages（结论：不启用）

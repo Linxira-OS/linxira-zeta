@@ -1,7 +1,7 @@
 # Old web-ui settings / model-config gap (2026-11-12)
 
 Source: frozen `web-ui/` at `e528e6c18de` (archive `web-ui-zetawork-gui-2026-11-12`).
-Current: `web-app/src/studio/`. Status values: implemented, partial, missing.
+Current: `retired/web-app/src/studio/`. Status values: implemented, partial, missing.
 This table is the audit for the `feat/webui-model-config` lane; it is not a
 release-facing feature document.
 

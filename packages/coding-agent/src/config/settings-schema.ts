@@ -4736,6 +4736,17 @@ export const SETTINGS_SCHEMA = {
 		},
 	},
 
+	"browser.tern": {
+		type: "boolean",
+		default: true,
+		ui: {
+			tab: "tools",
+			group: "Grep & Browser",
+			label: "Tern Browser",
+			description:
+				"Adopt Tern's picture-in-picture browser blocks when a Tern pane is present. Set ZETA_BROWSER_TERN=0 or ZETA_BROWSER_TERN=1 to override.",
+		},
+	},
 	"browser.cmux": {
 		type: "boolean",
 		default: true,

@@ -532,7 +532,7 @@ filter. The Team Hub is a separate surface and does not list sessions.
 ## Studio relationship graph
 
 `team.graph.get` (`packages/coding-agent/src/server/studio-host/ops/team.ts`,
-pure projection in `team-projection.ts`, UI in `web-app/src/studio/TeamPage.tsx`)
+pure projection in `team-projection.ts`, UI in `retired/web-app/src/studio/TeamPage.tsx`)
 reads one snapshot of the global Team database plus the live main-agent
 registry:
 

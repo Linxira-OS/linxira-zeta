@@ -1,8 +1,8 @@
 from __future__ import annotations
 
 # OMP prelude helpers (loaded once into the runner namespace)
-if "__omp_prelude_loaded__" not in globals():
-    __omp_prelude_loaded__ = True
+if "__zeta_prelude_loaded__" not in globals():
+    __zeta_prelude_loaded__ = True
     from pathlib import Path
     import asyncio, collections.abc, inspect, os, json, math, re, time, types, typing
     # Private aliases: cell code may rebind `asyncio`/`inspect` in the shared namespace.
@@ -10,10 +10,10 @@ if "__omp_prelude_loaded__" not in globals():
     from urllib.parse import unquote
 
 
-    # __omp_emit_status / __omp_emit_image are injected by runner.py before the
+    # __zeta_emit_status / __zeta_emit_image are injected by runner.py before the
     # prelude executes; they write `status` / `image` frames for the current cell.
-    _emit_status = __omp_emit_status  # type: ignore[name-defined]
-    _emit_image = __omp_emit_image  # type: ignore[name-defined]
+    _emit_status = __zeta_emit_status  # type: ignore[name-defined]
+    _emit_image = __zeta_emit_image  # type: ignore[name-defined]
 
     def env(key: str | None = None, value: str | None = None):
         """Get/set environment variables."""
@@ -406,11 +406,11 @@ if "__omp_prelude_loaded__" not in globals():
     def _bridge_call(name: str, args: dict):
         """POST one request to the host tool bridge and return its `value`."""
         base, token, session = _tool_proxy_from_env()
-        _run_id_getter = globals().get("__omp_current_run_id__")
+        _run_id_getter = globals().get("__zeta_current_run_id__")
         _run_id = (
             _run_id_getter()
             if callable(_run_id_getter)
-            else globals().get("__omp_run_id__")
+            else globals().get("__zeta_run_id__")
         )
         # Only the runner tracks executing cells; a bare prelude (no getter) sends what it has.
         if callable(_run_id_getter) and not _run_id:
@@ -615,8 +615,8 @@ if "__omp_prelude_loaded__" not in globals():
                 "parameters": self.parameters,
             }
 
-    __omp_tools__: dict[str, _EvalTool] = {}
-    globals()["__omp_tools__"] = __omp_tools__
+    __zeta_tools__: dict[str, _EvalTool] = {}
+    globals()["__zeta_tools__"] = __zeta_tools__
     _TOOL_NAME_RE = re.compile(r"^[A-Za-z_][A-Za-z0-9_]{0,63}$")
 
     class _ToolProxy:
@@ -642,7 +642,7 @@ if "__omp_prelude_loaded__" not in globals():
                 if isinstance(description, str) and description
                 else _omp_inspect.getdoc(fn) or f"Python tool {resolved_name}"
             )
-            __omp_tools__[resolved_name] = _EvalTool(
+            __zeta_tools__[resolved_name] = _EvalTool(
                 resolved_name,
                 fn,
                 resolved_description,
@@ -656,10 +656,10 @@ if "__omp_prelude_loaded__" not in globals():
             return fn
 
         def defined(self) -> list[str]:
-            return list(__omp_tools__)
+            return list(__zeta_tools__)
 
         def undefine(self, name) -> bool:
-            return __omp_tools__.pop(name, None) is not None
+            return __zeta_tools__.pop(name, None) is not None
 
         def __getattr__(self, name: str) -> _ToolCallable:
             if name.startswith("_"):
@@ -832,7 +832,7 @@ if "__omp_prelude_loaded__" not in globals():
         return results
 
     # Async in the JS prelude; the runner drops a stray `await` on direct calls.
-    __omp_register_sync_helpers(read, write, output, wait, sh)  # type: ignore[name-defined]
+    __zeta_register_sync_helpers(read, write, output, wait, sh)  # type: ignore[name-defined]
 
     def completion(prompt, *, model="default", system=None, schema=None):
         """Start a stateless completion and return its handle."""
@@ -1113,7 +1113,7 @@ if "__omp_prelude_loaded__" not in globals():
 
     def phase(title):
         """Record the current readable phase and emit a status ``phase`` event."""
-        globals()["__omp_current_phase__"] = str(title)
+        globals()["__zeta_current_phase__"] = str(title)
         _emit_status("phase", title=str(title))
         return None
 

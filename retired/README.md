@@ -19,4 +19,4 @@ Current contents:
   distribution. `main/` is reserved for the future Rust Pi import; this tree
   must not be built, published, or imported.
 - `retired/web-ui/` — the frozen Next renderer snapshot, removed from the
-  active product path. `web-app/` is the Work Studio renderer.
+  active product path. `retired/web-app/` is the Work Studio renderer.

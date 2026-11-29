@@ -89,7 +89,7 @@ export function Welcome(props: WelcomeProps): JSXNode {
 	};
 	return (
 		<card role="zeta.welcome" term={look}>
-			<row key="lockup" role="zeta.welcome.lockup" align="center" gap="md">
+			<row key="lockup" role="zeta.welcome.lockup" justify="center" align="center" gap="md">
 				<image key="logo" role="zeta.welcome.logo" blob={ZETA_LOGO_BLOB} alt="Zeta" w={28} />
 				<col key="mark" role="zeta.welcome.mark">
 					<text

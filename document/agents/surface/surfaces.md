@@ -29,7 +29,7 @@ TSP 对这些交互不总是更好。按 ADR-0101 保留一个**精简 HTML 页�
 
 ## 已退出发布面
 
-- **Work Studio / `web-app/`**：2026-11-26 起不再构建、不打包、不发布。Team/Rooms/IM
+- **Work Studio / `retired/web-app/`**：2026-11-26 起不再构建、不打包、不发布。Team/Rooms/IM
   页面迁往 Terminal/TSP 线；在迁移完成前源码只作归档参考。
 - **`desktop/`（Electron）**：随 Work Studio 退出；不构建、不发布。
 - **`web-ui/`**：冻结快照，不构建、不发布。
@@ -38,7 +38,7 @@ TSP 对这些交互不总是更好。按 ADR-0101 保留一个**精简 HTML 页�
 ## `zetacode serve`
 
 `zetacode serve` 保留为 **headless backend / API host**，用于会话、远程客户端与
-Terminal 集成。它不是产品面，也不再服务 `web-app/dist` 静态渲染器。`studio-host`
+Terminal 集成。它不是产品面，也不再服务 `retired/web-app/dist` 静态渲染器。`studio-host`
 里的 `/api/v1/*` 只有在非 UI 消费者仍需要时保留；不得借它复活浏览器工作台。
 
 ## 已归档/基建边界

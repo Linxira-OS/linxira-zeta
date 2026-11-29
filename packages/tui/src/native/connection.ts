@@ -38,11 +38,14 @@ import {
 	type TspHelloReply,
 } from "./apc";
 import { getBlob } from "./blobs";
+import { createTspRecorder, type TspRecorder } from "./record";
 
 /** How long the first frame's `blobs` query may stay unanswered before uploading anyway. */
 export const BLOB_REPLY_MS = 3000;
 /** How long {@link TspConnection.connect} waits for the `hello` reply by default. */
-export const HELLO_TIMEOUT_MS = 300;
+/** After the hello batch's DA1 settles, how long a late TSP reply may still arrive. */
+export const HELLO_SETTLE_GRACE_MS = 200;
+export const HELLO_TIMEOUT_MS = 1200;
 
 /**
  * The reply a v1 terminal is assumed to give before its real `hello` arrives
@@ -148,6 +151,7 @@ export class TspConnection {
 	#cancelBlobWait: (() => void) | undefined;
 	#unsubscribe: (() => void) | undefined;
 	readonly #framing: TspFraming;
+	readonly #recorder: TspRecorder | null = createTspRecorder();
 
 	constructor(
 		driver: TerminalDriver,
@@ -183,15 +187,24 @@ export class TspConnection {
 		const { promise, resolve } = Promise.withResolvers<TspConnection | null>();
 		const reader = new TspChunkReader();
 		let settled = false;
-		const finish = (reply: TspHelloReply | null): void => {
+		let settleGrace: (() => void) | undefined;
+		const finish = (reply: TspHelloReply | null, reason: "reply" | "timeout" | "settled" = "reply"): void => {
 			if (settled) return;
 			settled = true;
 			off();
 			cancel();
+			settleGrace?.();
 			offSettled?.();
-			if (reply && reply.v === TSP_VERSION) resolve(new TspConnection(driver, reply, clock, options.framing));
-			else {
+			if (reply && reply.v === TSP_VERSION) {
+				logger.debug("TSP: hello confirmed", {
+					term: reply.term,
+					version: reply.v,
+					framing: options.framing ?? "apc",
+				});
+				resolve(new TspConnection(driver, reply, clock, options.framing));
+			} else {
 				if (reply) logger.debug("TSP: unsupported protocol version", { version: reply.v, term: reply.term });
+				else logger.debug("TSP: hello not confirmed", { reason });
 				resolve(null);
 			}
 		};
@@ -203,7 +216,14 @@ export class TspConnection {
 			if (reply?.r === "hello") finish(reply);
 		});
 		const cancel = clock.setTimeout(() => finish(null), options.timeout ?? HELLO_TIMEOUT_MS);
-		const offSettled = options.settled?.(() => finish(null));
+		// A DA1 answer means the batch reached the terminal, not that a TSP hello
+		// reply cannot still be in flight. Give the reply a short grace period
+		// before declaring the terminal non-TSP; otherwise a fast DA1 can race
+		// the host's asynchronously forwarded reply and force the ANSI renderer.
+		const offSettled = options.settled?.(() => {
+			settleGrace?.();
+			settleGrace = clock.setTimeout(() => finish(null, "settled"), HELLO_SETTLE_GRACE_MS);
+		});
 		if (!options.queried) driver.writeRaw(encodeHelloQuery(options, options.framing));
 		return promise;
 	}
@@ -286,6 +306,7 @@ export class TspConnection {
 
 	/** Send one message, chunked to the APC limit. */
 	send(verb: TspVerb, body: string, params?: Readonly<Record<string, string>>): void {
+		this.#recorder?.record("send", { verb, params: params ?? {}, body });
 		this.driver.writeRaw(encodeTsp(verb, body, params, this.apcLimit, this.#framing));
 	}
 
@@ -334,6 +355,7 @@ export class TspConnection {
 		this.#cancelBlobWait = undefined;
 		this.#reader.clear();
 		this.#listeners.clear();
+		this.#recorder?.close();
 	}
 
 	/**
@@ -382,6 +404,7 @@ export class TspConnection {
 
 	#onInput(event: InputEvent): void {
 		if (event.type !== "tsp") return;
+		this.#recorder?.record("recv", event);
 		const message = this.#reader.feed(event);
 		if (message) this.#onMessage(message);
 	}

@@ -46,7 +46,7 @@ Z Work Studio 是 `zetacode serve` 托管的浏览器工作台，也是出货的
   command、events）；为兼容仍提供旧 Web Gateway REST 面（`/api/*`）。CLI、浏览器
   与远程客户端看到同一份能力清单；未实现的操作不会出现在清单里。
 - **没有 Rust UI** —— 旧的 egui/WebView2 工作台（`main/crates/zetawork-gui`）不是
-  产品面；它的设计工作落在 `web-app/src/studio/`。
+  产品面；它的设计工作落在 `retired/web-app/src/studio/`。
 
 宿主契约与 serve 行为见 [`docs/zeta-serve-web.md`](../docs/zeta-serve-web.md) 与
 [`docs/web-ui/api.md`](../docs/web-ui/api.md)；运行时功能索引见
@@ -62,7 +62,7 @@ Z Work Studio 以桌面应用形式出货，由同一份 staged 运行时构建�
 | **浏览器版** | 仅内核与渲染器；不带浏览器引擎 | Windows x64、Linux x64 |
 
 两个版本都携带 Zeta 自己的内核——编译后的 `zeta` 二进制（与 `zetacode` 同一个
-CLI）、原生 addon 和 Z Work Studio 渲染器（`web-app/dist`）——因此目标机器无需
+CLI）、原生 addon 和 Z Work Studio 渲染器（`retired/web-app/dist`）——因此目标机器无需
 Bun 或 Node。Electron 壳启动随包的 `zetacode serve` 并在窗口中加载；浏览器版的
 启动器启动同一个服务器并把 URL 交给默认浏览器。两者都复用独立 serve 现有的 HTTP
 认证。不存在 Rust 桌面 UI，也没有任何桌面资产来自暂停的 `main/` 工作台。
@@ -104,7 +104,7 @@ Zeta 保留 IDE 的形态——窗格、标签页、真实 PTY、LSP、编辑器
 
 除 OMP 运行时谱系之外，Zeta 还提供自己的能力。每个链接都是该产品面的运行时文档：
 
-- **Z Work Studio**（`web-app/`）—— 浏览器工作台：会话历史与工作台面板、PTY
+- **Z Work Studio**（`retired/web-app/`）—— 浏览器工作台：会话历史与工作台面板、PTY
   终端、diff、产物/媒体视图、统计与 Agent Hub，由 `zetacode serve` 从随包的
   `dist/web-app` 提供；其宿主（`studio-host`，`/api/v1/*`）是 Zeta 自己的实现。
 - **Web 网关** —— 浏览器背后的 `/api/*` REST 面，每个资源一个处理模块，由

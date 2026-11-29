@@ -27,7 +27,7 @@ import type {
 	TerminalInput,
 	TerminalPort,
 } from "../io";
-import { isTernPane, TERMINAL_PROFILES } from "../caps/identity";
+import { isTernPane, isZetaTerminalPane, TERMINAL_PROFILES } from "../caps/identity";
 import {
 	type Env,
 	hasMultiplexerSession,
@@ -351,7 +351,7 @@ export class ProcessTerminalInput implements TerminalInput {
 	}
 
 	get tspExpected(): boolean {
-		return this.#started && this.#helloSent && isTernPane(this.#env);
+		return this.#started && this.#helloSent && (isTernPane(this.#env) || isZetaTerminalPane(this.#env));
 	}
 
 	onHelloSettled(listener: () => void): () => void {

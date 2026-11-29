@@ -14,7 +14,7 @@ Zeta 是下游发行版，边界是刻意的：上游缺陷走上游发布流程
 | 产品面 | 上游 | 维护者 |
 | --- | --- | --- |
 | `zetacode` 运行时、CLI、TUI | [OMP](https://github.com/Linxira-OS/linxira-zeta)，只通过点名的官方 release tag | Zeta 差异由 **Zeta core maintainers** 维护；干净的上游缺陷走上游 |
-| Z Work Studio（`web-app/`）、server/Studio host、`/api/v1/*` 与 Web Gateway | OMP Studio 渲染器分支；宿主、契约、网关和分支集成归 Zeta | **Zeta server maintainers** |
+| Z Work Studio（`retired/web-app/`）、server/Studio host、`/api/v1/*` 与 Web Gateway | OMP Studio 渲染器分支；宿主、契约、网关和分支集成归 Zeta | **Zeta server maintainers** |
 | IM（`packages/channels/`、`packages/coding-agent/src/channels/`） | Zeta 原创的频道运行时 | **Zeta IM maintainers** |
 | `zetaide` 与编辑器载荷（`termide/`、`editor/`） | [TermIDE](https://github.com/termide/termide)，vendored 分支 | 分支差异与品牌由 **Zeta IDE maintainers** 维护 |
 | `desktop/` —— Electron 与浏览器桌面版 | Zeta 原创的桌面打包和外壳 | **Zeta core maintainers** |
@@ -56,7 +56,7 @@ Pi 是语义功能来源，不是原始合并来源
 
 | 组件 | 来源 |
 | --- | --- |
-| `web-app/`（Z Work Studio 渲染器） | Zeta 维护的 OMP Studio 分支（MIT）；`v0.2.1` 源码谱系已集成 |
+| `retired/web-app/`（Z Work Studio 渲染器） | Zeta 维护的 OMP Studio 分支（MIT）；`v0.2.1` 源码谱系已集成 |
 | `main/`（Rust 工作台，已暂停；`@linxiraos/main`，二进制 `zetawork`/`zeta`） | Zeta 原创；AGPL-3.0-only |
 | `packages/coding-agent/`（CLI，`zetacode`） | OMP 运行时树，按发布 tag 合并 |
 | `packages/ai`、`agent`、`catalog`、`tui`、`natives`、`utils`、`stats` | OMP 运行时树 |
@@ -107,7 +107,7 @@ Zeta 修改与新增的部分。按产品面说明：
 - **上游**：[OMP Studio](https://github.com/the-snowpear/omp-studio) tag `v0.2.1`
   （`6d0b764bb9eac88c1671c0380229823c5630cc74`），MIT。其源码谱系已在此集成；
   完整验收与 CI 仍待完成。
-- **Zeta 的改动**：渲染器是 `web-app/` 中由 Zeta 维护的分支（独立 Vite 工程）；
+- **Zeta 的改动**：渲染器是 `retired/web-app/` 中由 Zeta 维护的分支（独立 Vite 工程）；
   宿主重写为 `studio-host`（`/api/v1/*` 的 pair、CSRF、query、command、events），
   不再使用上游服务端；client/protocol 面 vendored；品牌收口（Zeta 链接与夹具、
   `zeta-studio` 线协议）；Zeta 新增转录分页、静态资源预压缩、真实插件注册表与
@@ -153,7 +153,7 @@ Zeta 按路径承载两种许可：
 | 路径 | 许可 |
 | --- | --- |
 | `main/` —— 暂停的 Rust 工作台（`zetawork`、`zeta` 及其 npm 包） | **AGPL-3.0-only**（[全文](../main/LICENSE)） |
-| `main/` 之外的全部路径 —— 包括 `packages/`、`crates/`、`sdk/`、`web-app/`、`desktop/`、`docs/`、`document/`、`scripts/` 与 `rep-docs/` | **MIT** |
+| `main/` 之外的全部路径 —— 包括 `packages/`、`crates/`、`sdk/`、`retired/web-app/`、`desktop/`、`docs/`、`document/`、`scripts/` 与 `rep-docs/` | **MIT** |
 | `termide/`、`editor/` —— vendored TermIDE | **MIT**（[全文](../termide/LICENSE)） |
 
 根目录 [`LICENSE`](../LICENSE) 说明分层，并复述管辖 `main/` 之外全部代码的 MIT

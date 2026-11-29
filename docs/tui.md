@@ -69,6 +69,35 @@ Native PTY API changes require rebuilding the addon with
 Run its real-PTY regressions with `bun test ./.omp/tests/tui.test.ts`. CI runs
 them on Linux only; the Windows-specific cases run only on a local Windows host.
 
+## Diagnosing a TSP handshake
+
+The guest side (`zetacode` / pi-tui) and the terminal side (Zeta Terminal's
+`TspHost`) expose independent evidence, so a failed native surface can be
+assigned to one side instead of guessed at:
+
+1. Start `zetacode` with `PI_TUI_NATIVE=1` (force the hello probe even inside a
+   multiplexer/test runtime) and `PI_TUI_TSP_RECORD=<path>.jsonl`. Every
+   outbound and inbound TSP message is appended with `ts`, `dir` (`send` or
+   `recv`), `verb`, parameters and body.
+2. In Zeta Terminal, open the block's developer console. The host logs
+   `[tsp] hello received`, `[tsp] open surface`, or `[tsp] hello received but no
+   surface opened before the activation timeout`.
+
+| Guest recorder                    | Terminal console                        | Meaning                                                                                                     |
+| --------------------------------- | --------------------------------------- | ----------------------------------------------------------------------------------------------------------- |
+| no `send q hello`                 | no `[tsp] hello received`               | `zetacode` never sent the probe: guest startup/driver/capability issue.                                     |
+| `send q hello`                    | no `[tsp] hello received`               | terminal did not parse the query: terminal input framing/parser issue.                                      |
+| `send q hello`, no `recv r hello` | `[tsp] hello received`                  | terminal answered but the guest did not receive/parse the reply: terminal→guest transport or framing issue. |
+| `recv r hello`, no `send o`       | no `[tsp] open surface`                 | guest discarded the connection or never started the native backend: `zetacode` issue.                       |
+| `send o`, no `[tsp] open surface` | no surface                              | terminal dropped the open: host parser/validation issue.                                                    |
+| `send o`                          | `[tsp] open surface`, but no visible UI | terminal accepted the surface; renderer/mount/layout issue.                                                 |
+
+A TSP reply may legitimately arrive just after the terminal answers the
+batch's DA1 sentinel; the guest waits a short grace period before falling back
+to the ANSI renderer. `TSP` handshake logs also say `hello confirmed`,
+`hello not confirmed`, or `unsupported protocol version`, so the recorder and
+the terminal log share the same decision point.
+
 ## Component model (`@linxiraos/pi-tui`)
 
 - **Signals** (`packages/tui/src/reactive.ts`): `signal`, `computed`, `effect`, `batch`, `untrack`, `onCleanup`, contexts. Synchronous and glitch-free.

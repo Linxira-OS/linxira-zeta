@@ -2563,7 +2563,7 @@ export const ZH_SETTING_TEXTS: Partial<Record<SettingPath, { label: string; desc
 		label: "跨实例智能体消息",
 		description: "允许此文件夹中的其他 zetacode 实例读取智能体输出并发送可唤醒智能体的消息",
 	},
-	"browser.zeta": {
+	"browser.tern": {
 		label: "Tern 浏览器",
 		description:
 			'在 Tern 窗格内，把浏览器标签作为 zeta 窗格上的画中画（原生 Web 视图）打开，而不是 zeta 自己的无头浏览器；没有可承载的 Tern 窗口时回退到该浏览器。子智能体默认跳过，除非打开时传 app: "tern"。显式 app、relay 和 Browser CDP URL 优先；app "own" 可让单次打开退出。可用 ZETA_BROWSER_TERN=0/1 覆盖',

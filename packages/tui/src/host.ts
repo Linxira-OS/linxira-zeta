@@ -23,7 +23,7 @@ import { createTerminalDriver, type ProcessTerminalDriver, type TerminalDriverOp
 import { LoopWatchdog } from "./diag/loop-watchdog";
 import type { KeyEvent } from "./events";
 import { encodeHelloQuery, NativeSurfaces, TspConnection, type TspFraming } from "./native";
-import { isTernPane } from "./driver/caps/identity";
+import { isTernPane, isZetaTerminalPane } from "./driver/caps/identity";
 import type { UiNode } from "./node";
 import type { Surface } from "./surface";
 import {
@@ -318,7 +318,20 @@ export async function startHost(options: HostOptions): Promise<Host> {
 		},
 	);
 	// Both read the reply to the driver's `hello` probe, so they exist before it starts.
-	const optimistic = native && isTernPane(options.driver?.env ?? Bun.env);
+	const env = options.driver?.env ?? Bun.env;
+	const optimistic = native && (isTernPane(env) || isZetaTerminalPane(env));
+	// Zeta Terminal always hosts the TSP surface. Its PTY input path may not
+	// carry the host's OSC/APC reply on Windows, so the local terminal marker is
+	// authoritative: a missing hello reply must not close a surface the host
+	// already accepted.
+	const trustedOptimistic = optimistic && isZetaTerminalPane(env);
+	logger.debug("TSP: launch", {
+		native,
+		optimistic,
+		term: env.TERM_PROGRAM,
+		zetaTerminal: isZetaTerminalPane(env),
+		framing,
+	});
 	const assumed = optimistic ? TspConnection.assume(driver, undefined, framing) : undefined;
 	// A terminal that answers the hello batch's DA1 first speaks no TSP: rows start without waiting out the deadline.
 	const connecting =
@@ -345,6 +358,13 @@ export async function startHost(options: HostOptions): Promise<Host> {
 	}
 	if (options.title) driver.setTitle(options.title);
 	let connection = await connecting;
+	logger.debug("TSP: renderer selection", {
+		connected: connection !== null,
+		assumed: assumed !== undefined,
+		confirmation: assumed?.confirmation,
+		tspExpected: driver.tspExpected,
+		trustedOptimistic,
+	});
 	if (assumed) {
 		// The `hello` never went out (a multiplexer swallows APC), or the terminal already declined it.
 		if (driver.tspExpected && assumed.confirmation !== "unsupported") connection = assumed;
@@ -575,7 +595,7 @@ export async function startHost(options: HostOptions): Promise<Host> {
 	renderer = connection ? nativeRenderer(connection) : termRenderer();
 	offEarly();
 	for (const event of early) if (!options.intercept?.(event)) renderer.dispatch(event);
-	if (connection?.confirmation === "assumed") {
+	if (connection?.confirmation === "assumed" && !trustedOptimistic) {
 		const unconfirmed = connection;
 		const fallBack = (reason: string): void => {
 			settle();

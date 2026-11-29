@@ -36,7 +36,7 @@ touch the worktree and does not authorize a merge.
 2. Release assets (`zeta-cli-*`, `zeta-desktop-*`, IDE binaries) are not taken
    from upstream; only their source inputs and build scripts are.
 3. Desktop icons, installer NSIS, taskbar AUMID and branding stay Zeta-owned.
-4. `web-app/` is Zeta's renderer, not an upstream asset; Studio sync remains a
+4. `retired/web-app/` is Zeta's renderer, not an upstream asset; Studio sync remains a
    separate ADR-gated project.
 5. Every asset rename must be reflected in release checks, checksum generation
    and `scripts/check-release-asset-names.ts` before CI.

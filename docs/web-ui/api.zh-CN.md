@@ -1,7 +1,7 @@
 # Web UI 网关 API
 
 > **冻结快照说明（2026-11-06）**：本文描述的是退役的 `web-ui/` 快照及其网关。
-> 出货的渲染器是 **Work Studio**（`web-app/`），宿主契约是 `/api/v1/*`
+> 出货的渲染器是 **Work Studio**（`retired/web-app/`），宿主契约是 `/api/v1/*`
 > （见 [`../zeta-serve-web.md`](../zeta-serve-web.md)）。下面的网关端点仍由
 > `zetacode serve` 提供。
 

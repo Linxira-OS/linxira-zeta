@@ -19,14 +19,14 @@ Zeta Terminal 作为 TSP 的开源实现。运行时树、包布局、Bun 工作
 | Pi（`pi-upstream`） | 语义移植来源；永不直接 merge（`port/pi/<scope>` 分支） |
 | Pi Web（`pi-web-upstream`） | Web 特性的语义移植来源（`port/pi-web/<scope>` 分支） |
 | OMP Web（`omp-web-upstream`） | **冻结**：`retired/web-ui/` 只作快照（2026-11-05 起非产品面），不再同步 |
-| OMP Studio（`the-snowpear/omp-studio`） | **已退出产品面**：只作为 `web-app/` 归档渲染器的来源与 MIT 归属保留（`v0.2.4`）；不再同步，不再作为上游输入 |
+| OMP Studio（`the-snowpear/omp-studio`） | **已退出产品面**：只作为 `retired/web-app/` 归档渲染器的来源与 MIT 归属保留（`v0.2.4`）；不再同步，不再作为上游输入 |
 
 分支：`main` = 产品分支；`sync/omp` = 上游未改镜像（只快进，永不并入 `main`）；
 `retired/web-ui/` 是独立快照（自己的包管理器与 `AGENTS.md`，不是根 workspace 包，
 不得有自己的 GitHub workflow——根 `.github/workflows/ci.yml` 覆盖它）；**2026-11-05
-起冻结**（构建门禁 `web_ui_build` 同日退役），不再作为产品 UI。`web-app/` 与
+起冻结**（构建门禁 `web_ui_build` 同日退役），不再作为产品 UI。`retired/web-app/` 与
 `desktop/` 也于 2026-11-26 退出发布面（ADR-0100），只作归档参考；`zetacode serve`
-保留为 headless backend，不再服务 `web-app/dist`。呈现层的新实现是
+保留为 headless backend，不再服务 `retired/web-app/dist`。呈现层的新实现是
 `terminal/frontend/app/view/term/tsp/`（开源 TSP host），不是 Studio fork。
 
 `temp/` = 仓库内 scratch（gitignore，永不提交）：外部参考克隆 + 自己的 worktree
@@ -45,7 +45,7 @@ Zeta Terminal 作为 TSP 的开源实现。运行时树、包布局、Bun 工作
   `~/.zeta/run/daemon.log`。只有测试可以开可见终端。
 - **产品面（2026-11-26 裁决，ADR-0100）。** `zetacode` = CLI/TUI agent；
   `zetaide` = **终端 IDE**（Rust termide / ratatui）；**Zeta Terminal** = `terminal/`
-  Wave fork 的终端产品线，以 TSP 为呈现协议。**Work Studio / `web-app/` / Electron
+  Wave fork 的终端产品线，以 TSP 为呈现协议。**Work Studio / `retired/web-app/` / Electron
   `desktop/` 已退出发布面**，源码归档，不再构建或发布。`zetacode serve` 是
   headless backend/API，并托管 Team/Rooms/IM 的**范围受控外部 HTML 保底页面**
   （ADR-0101；不是第四个完整产品面）。**不存在 Rust UI**：`zetawork-gui` 不是产品面。
@@ -98,7 +98,7 @@ Zeta Terminal 作为 TSP 的开源实现。运行时树、包布局、Bun 工作
 
 | 写什么 | 放哪里 |
 |---|---|
-| React 组件 / pages / hooks（归档） | `web-app/src/studio/`（2026-11-26 起非产品面；不再构建/发布，只作 Team/TSP 迁移参考） |
+| React 组件 / pages / hooks（归档） | `retired/web-app/src/studio/`（2026-11-26 起非产品面；不再构建/发布，只作 Team/TSP 迁移参考） |
 | Studio 宿主 `/api/v1/*`（pair / CSRF / query / command / events） | `packages/coding-agent/src/server/studio-host/`（`ops/` 一家族一文件；`zeta-server.ts` 只做路由分派） |
 | 旧渲染器静态服务（归档） | `packages/coding-agent/src/server/studio-web-app.ts`（不再随 release 构建；仅保留 API host 时不得启用） |
 | Gateway REST handler | `packages/coding-agent/src/server/web-gateway/`（路由在 `web-gateway.ts`） |
@@ -111,7 +111,7 @@ Zeta Terminal 作为 TSP 的开源实现。运行时树、包布局、Bun 工作
 | `@linxiraos/editor` npm 面 | `editor/` |
 | Work Studio 桌面壳（Electron，归档） | `desktop/`；2026-11-26 起不构建、不发布 |
 
-依赖方向不可倒：`web-app/`/`desktop/` 已归档，只作参考；`retired/web-ui/` 是冻结快照；
+依赖方向不可倒：`retired/web-app/`/`desktop/` 已归档，只作参考；`retired/web-ui/` 是冻结快照；
 它们都不得成为产品构建入口或 import `packages/*` 源码。
 
 Catalog 值（models、identity、descriptors、cache）从 `@linxiraos/pi-catalog/<module>` 引；
@@ -120,7 +120,7 @@ Catalog 值（models、identity、descriptors、cache）从 `@linxiraos/pi-catal
 插件代码与登记一律放 `plugins/`（`official/` 放源码，`community/` 只放指针），
 不放 `packages/`。体系见 `document/plugin-system.md`。
 
-展开版（含 `web-app/` 与 `studio-host/` 归属、退役前的 desktop/web-ui 内嵌架构）：
+展开版（含 `retired/web-app/` 与 `studio-host/` 归属、退役前的 desktop/web-ui 内嵌架构）：
 `document/agents/surface/code-locations.md`。
 
 ## 5. 文档边界

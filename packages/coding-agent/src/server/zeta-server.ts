@@ -159,9 +159,9 @@ export interface ZetaServerRoute {
 /**
  * What a browser sees when the backend runs without a Web UI build. Reaching
  * this page proves the backend is alive; the terminal and the gateway keep
- * working. The npm package ships the renderer at `dist/web-app`, so this page
- * only appears for a source checkout without a build (or a truncated install);
- * it names the ways to get one instead of promising a download.
+ * working. Work Studio is retired (ADR-0100); the renderer is archived under
+ * `retired/web-app` and is not built or packaged. This page points users at the
+ * terminal and API surfaces instead of promising a renderer download.
  */
 export const NO_WEB_UI_PAGE = `<!doctype html><html lang="zh-CN"><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
@@ -184,10 +184,9 @@ color:color-mix(in srgb,CanvasText 65%,Canvas);margin-bottom:.6rem}
 <main>
 <span class="tag">Linxira Zeta</span>
 <h1>Web UI 构建未找到 · Web UI build not found</h1>
-<p class="sub">此安装没有找到 Studio 渲染器构建。npm 包自带 <code>dist/web-app</code>，
-     可重新安装 <code>@linxiraos/zeta</code>；从源码运行时先在 <code>web-app/</code>
-     执行 <code>npm ci &amp;&amp; npm run build:ci</code>，或用 <code>ZETA_WEB_APP_DIR</code>
-     指向已有的 <code>web-app/dist</code> 构建目录。</p>
+<p class="sub">Work Studio 已退出产品面（ADR-0100），源码归档在 <code>retired/web-app/</code>，
+     不再构建或随包发布。请使用终端、Gateway 或 Stats 页面；如确有自定义渲染器，
+     可用 <code>ZETA_WEB_APP_DIR</code> 指向其构建目录。</p>
 <div class="card">
 <p>现在可以继续使用：</p>
 <ul>
@@ -679,7 +678,7 @@ export class ZetaServer {
 		if (this.#webAppDir) {
 			this.#webUiPort = 0;
 			this.#webUiChild = null;
-			logger.info("Work Studio renderer served from web-app", { dir: this.#webAppDir });
+			logger.info("Legacy renderer served from an explicit build", { dir: this.#webAppDir });
 			return;
 		}
 		this.#webUiPort = getRandomPort();

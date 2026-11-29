@@ -265,6 +265,10 @@
 .tsp-justify-start {
     justify-content: flex-start;
 }
+.tsp-justify-center {
+    justify-content: center;
+}
+
 .tsp-justify-between {
     justify-content: space-between;
 }

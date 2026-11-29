@@ -153,7 +153,7 @@ function warnAboutRenderer(isolation: DevIsolation): void {
 	if (!fs.existsSync(index)) {
 		console.warn(
 			`dev-isolated: web-app renderer is not built at ${isolation.webAppDir}; ` +
-				`run \`npm ci && npm run build\` in web-app, or serve shows the placeholder page.`,
+				`run \`npm ci && npm run build\` in retired/web-app, or serve shows the placeholder page.`,
 		);
 	}
 }
