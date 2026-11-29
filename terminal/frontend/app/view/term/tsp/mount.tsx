@@ -70,6 +70,10 @@ export function TspSurfaceMount({ termWrap }: { termWrap: TermWrap | null }) {
 
 	if (!active || !doc || !container) return null;
 
+	const onClose = (): void => {
+		if (!snapshot?.activeSurfaceId) return;
+		host?.sendEvent({ ev: "gone", sf: snapshot.activeSurfaceId, ids: [snapshot.activeSurfaceId] } as unknown as TspSurfaceEvent);
+	};
 	const onEvent = (event: TspSurfaceEvent): void => {
 		if (active.listen === false) return;
 		host?.sendEvent({ ...event, ...(snapshot?.activeSurfaceId ? { sf: snapshot.activeSurfaceId } : {}) });
@@ -78,5 +82,5 @@ export function TspSurfaceMount({ termWrap }: { termWrap: TermWrap | null }) {
 		termWrap?.focusTerminal();
 	};
 
-	return createPortal(<TspSurface doc={doc} onEvent={onEvent} font={active.font} styles={active.styles} />, container);
+	return createPortal(<TspSurface doc={doc} onEvent={onEvent} font={active.font} styles={active.styles} closable={active.closable} onClose={onClose} />, container);
 }

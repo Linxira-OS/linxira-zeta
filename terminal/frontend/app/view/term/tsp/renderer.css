@@ -3304,3 +3304,22 @@ input.tsp-input {
     font-size: 0.85em;
     white-space: pre-wrap;
 }
+
+.tsp-surface-close {
+    position: absolute;
+    top: 6px;
+    right: 8px;
+    z-index: 5;
+    border: 0;
+    border-radius: var(--tsp-radius);
+    background: color-mix(in srgb, var(--main-text-color) 10%, transparent);
+    color: var(--main-text-color);
+    font-size: 16px;
+    line-height: 1;
+    padding: 2px 7px;
+    cursor: pointer;
+}
+
+.tsp-surface-close:hover {
+    background: color-mix(in srgb, var(--main-text-color) 20%, transparent);
+}

@@ -123,4 +123,8 @@ export interface TspSurfaceProps {
     font?: "sans" | "mono";
     /** Stylesheets installed by the program's `stylesheet` messages. */
     styles?: ReadonlyMap<string, string>;
+    /** The program allows the user to dismiss this surface. */
+    closable?: boolean;
+    /** Dismiss request from the close affordance. */
+    onClose?: () => void;
 }
