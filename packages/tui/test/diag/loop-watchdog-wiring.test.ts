@@ -1,8 +1,8 @@
 import { afterEach, describe, expect, it, vi } from "bun:test";
-import { createSurface, startHost } from "@oh-my-pi/pi-tui";
-import type { InputEvent } from "@oh-my-pi/pi-tui/driver/contract";
-import { LoopWatchdog } from "@oh-my-pi/pi-tui/diag/loop-watchdog";
-import { loadThemeSync } from "@oh-my-pi/pi-tui/theme/loader";
+import { createSurface, startHost } from "@linxiraos/pi-tui";
+import type { InputEvent } from "@linxiraos/pi-tui/driver/contract";
+import { LoopWatchdog } from "@linxiraos/pi-tui/diag/loop-watchdog";
+import { loadThemeSync } from "@linxiraos/pi-tui/theme/loader";
 
 /**
  * Contract: the user-visible loop-blocked diagnostic depends on `startHost`

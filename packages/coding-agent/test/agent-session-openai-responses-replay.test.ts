@@ -9,19 +9,19 @@ import type {
 	ProviderSessionState,
 	ToolResultMessage,
 	Usage,
-} from "@oh-my-pi/pi-ai/types";
-import { AssistantMessageEventStream } from "@oh-my-pi/pi-ai/utils/event-stream";
-import { createOpenAIResponsesHistoryPayload } from "@oh-my-pi/pi-ai/utils";
-import type { Model } from "@oh-my-pi/pi-catalog/types";
-import { ModelRegistry } from "@oh-my-pi/pi-coding-agent/config/model-registry";
-import { Settings } from "@oh-my-pi/pi-coding-agent/config/settings";
-import { createAgentSession } from "@oh-my-pi/pi-coding-agent/sdk";
-import type { AgentSession } from "@oh-my-pi/pi-coding-agent/session/agent-session";
-import { AuthStorage } from "@oh-my-pi/pi-coding-agent/session/auth-storage";
-import type { SessionEntry, SessionMessageEntry } from "@oh-my-pi/pi-coding-agent/session/session-entries";
-import { SessionManager } from "@oh-my-pi/pi-coding-agent/session/session-manager";
-import { VIBE_MODE_CONTEXT_MESSAGE_TYPE } from "@oh-my-pi/pi-coding-agent/session/transcript/messages";
-import { removeSyncWithRetries, Snowflake } from "@oh-my-pi/pi-utils";
+} from "@linxiraos/pi-ai/types";
+import { AssistantMessageEventStream } from "@linxiraos/pi-ai/utils/event-stream";
+import { createOpenAIResponsesHistoryPayload } from "@linxiraos/pi-ai/utils";
+import type { Model } from "@linxiraos/pi-catalog/types";
+import { ModelRegistry } from "@linxiraos/pi-coding-agent/config/model-registry";
+import { Settings } from "@linxiraos/pi-coding-agent/config/settings";
+import { createAgentSession } from "@linxiraos/pi-coding-agent/sdk";
+import type { AgentSession } from "@linxiraos/pi-coding-agent/session/agent-session";
+import { AuthStorage } from "@linxiraos/pi-coding-agent/session/auth-storage";
+import type { SessionEntry, SessionMessageEntry } from "@linxiraos/pi-coding-agent/session/session-entries";
+import { SessionManager } from "@linxiraos/pi-coding-agent/session/session-manager";
+import { VIBE_MODE_CONTEXT_MESSAGE_TYPE } from "@linxiraos/pi-coding-agent/session/transcript/messages";
+import { removeSyncWithRetries, Snowflake } from "@linxiraos/pi-utils";
 import { getTestModel } from "./helpers/model-fixtures";
 
 const openaiModel = getTestModel("openai", model => model.api === "openai-responses" && model.reasoning);

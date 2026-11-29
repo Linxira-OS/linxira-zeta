@@ -1,9 +1,9 @@
 import { describe, expect, test } from "bun:test";
 import * as fs from "node:fs/promises";
 import * as path from "node:path";
-import type { AgentEvent, AgentMessage } from "@oh-my-pi/pi-agent-core";
-import type { AssistantMessage } from "@oh-my-pi/pi-ai";
-import { ptree, TempDir } from "@oh-my-pi/pi-utils";
+import type { AgentEvent, AgentMessage } from "@linxiraos/pi-agent-core";
+import type { AssistantMessage } from "@linxiraos/pi-ai";
+import { ptree, TempDir } from "@linxiraos/pi-utils";
 import {
 	endpoint,
 	send,

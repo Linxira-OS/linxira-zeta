@@ -7,8 +7,8 @@
  */
 import { beforeAll, describe, expect, it } from "bun:test";
 import * as path from "node:path";
-import { CORPUS_DIR, hasCorpus } from "@oh-my-pi/pi-tui/testing/corpus";
-import { builtinThemes, createTheme, type ResolvedTheme } from "@oh-my-pi/pi-tui/theme/index";
+import { CORPUS_DIR, hasCorpus } from "@linxiraos/pi-tui/testing/corpus";
+import { builtinThemes, createTheme, type ResolvedTheme } from "@linxiraos/pi-tui/theme/index";
 
 const KEYS: Record<"dark" | "light", readonly string[]> = {
 	dark: [

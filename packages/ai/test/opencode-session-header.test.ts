@@ -1,16 +1,16 @@
 import { describe, expect, it } from "bun:test";
-import { completeSimple, stream } from "@oh-my-pi/pi-ai";
-import { buildAnthropicClientOptions } from "@oh-my-pi/pi-ai/providers/anthropic";
-import { applyInferenceHeaders, resolveOpenCodeGoCacheAffinity } from "@oh-my-pi/pi-ai/providers/inference-headers";
+import { completeSimple, stream } from "@linxiraos/pi-ai";
+import { buildAnthropicClientOptions } from "@linxiraos/pi-ai/providers/anthropic";
+import { applyInferenceHeaders, resolveOpenCodeGoCacheAffinity } from "@linxiraos/pi-ai/providers/inference-headers";
 import {
 	normalizeOpenAIPromptCacheKey,
 	resolveOpenAIRequestSetup,
 	type OpenAIRequestSetupModel,
-} from "@oh-my-pi/pi-ai/providers/openai-shared";
-import type { Api, Model } from "@oh-my-pi/pi-ai/types";
-import { buildModel } from "@oh-my-pi/pi-catalog/build";
-import { resolveCatalogPolicy } from "@oh-my-pi/pi-catalog/compat/catalog-policy";
-import { USER_AGENT } from "@oh-my-pi/pi-utils";
+} from "@linxiraos/pi-ai/providers/openai-shared";
+import type { Api, Model } from "@linxiraos/pi-ai/types";
+import { buildModel } from "@linxiraos/pi-catalog/build";
+import { resolveCatalogPolicy } from "@linxiraos/pi-catalog/compat/catalog-policy";
+import { USER_AGENT } from "@linxiraos/pi-utils";
 
 import { withEnv } from "./helpers";
 

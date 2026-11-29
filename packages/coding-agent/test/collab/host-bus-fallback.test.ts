@@ -1,14 +1,14 @@
 import { afterEach, beforeEach, describe, expect, it } from "bun:test";
-import { importRoomKey } from "@oh-my-pi/pi-coding-agent/collab/crypto";
-import { CollabHost } from "@oh-my-pi/pi-coding-agent/collab/host";
-import { COLLAB_PROTO, parseCollabLink } from "@oh-my-pi/pi-coding-agent/collab/protocol";
-import { CollabSocket } from "@oh-my-pi/pi-coding-agent/collab/relay-client";
-import { Settings } from "@oh-my-pi/pi-coding-agent/config/settings";
-import type { InteractiveModeContext } from "@oh-my-pi/pi-coding-agent/modes/types";
-import { AgentRegistry } from "@oh-my-pi/pi-coding-agent/registry/agent-registry";
-import { SessionManager } from "@oh-my-pi/pi-coding-agent/session/session-manager";
-import { TASK_SUBAGENT_LIFECYCLE_CHANNEL } from "@oh-my-pi/pi-coding-agent/task/types";
-import { EventBus } from "@oh-my-pi/pi-coding-agent/utils/event-bus";
+import { importRoomKey } from "@linxiraos/pi-coding-agent/collab/crypto";
+import { CollabHost } from "@linxiraos/pi-coding-agent/collab/host";
+import { COLLAB_PROTO, parseCollabLink } from "@linxiraos/pi-coding-agent/collab/protocol";
+import { CollabSocket } from "@linxiraos/pi-coding-agent/collab/relay-client";
+import { Settings } from "@linxiraos/pi-coding-agent/config/settings";
+import type { InteractiveModeContext } from "@linxiraos/pi-coding-agent/modes/types";
+import { AgentRegistry } from "@linxiraos/pi-coding-agent/registry/agent-registry";
+import { SessionManager } from "@linxiraos/pi-coding-agent/session/session-manager";
+import { TASK_SUBAGENT_LIFECYCLE_CHANNEL } from "@linxiraos/pi-coding-agent/task/types";
+import { EventBus } from "@linxiraos/pi-coding-agent/utils/event-bus";
 import { installInMemoryRelay, uninstallInMemoryRelay } from "./helpers/in-memory-relay";
 
 // Embedders on the previous InteractiveMode constructor signature wire only a

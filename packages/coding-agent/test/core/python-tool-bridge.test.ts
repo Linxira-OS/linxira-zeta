@@ -1,14 +1,14 @@
 import { afterAll, describe, expect, it } from "bun:test";
-import type { AgentTool, AgentToolResult } from "@oh-my-pi/pi-agent-core";
-import { isEvalTimeoutControlEvent } from "@oh-my-pi/pi-coding-agent/eval/bridge-timeout";
+import type { AgentTool, AgentToolResult } from "@linxiraos/pi-agent-core";
+import { isEvalTimeoutControlEvent } from "@linxiraos/pi-coding-agent/eval/bridge-timeout";
 import {
 	disposePyToolBridge,
 	ensurePyToolBridge,
 	registerPyToolBridge,
-} from "@oh-my-pi/pi-coding-agent/eval/py/tool-bridge";
-import type { ToolSession } from "@oh-my-pi/pi-coding-agent/tools";
-import { isRecord } from "@oh-my-pi/pi-utils";
-import { INTENT_FIELD } from "@oh-my-pi/pi-wire";
+} from "@linxiraos/pi-coding-agent/eval/py/tool-bridge";
+import type { ToolSession } from "@linxiraos/pi-coding-agent/tools";
+import { isRecord } from "@linxiraos/pi-utils";
+import { INTENT_FIELD } from "@linxiraos/pi-wire";
 import { runPrelude } from "../eval/py/run-prelude";
 
 interface FakeCall {

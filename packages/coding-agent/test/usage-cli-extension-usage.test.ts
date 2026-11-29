@@ -5,12 +5,12 @@
 import { Database } from "bun:sqlite";
 import * as path from "node:path";
 import { afterEach, beforeEach, expect, test, vi } from "bun:test";
-import { AuthStorage, SqliteAuthCredentialStore, type UsageReport } from "@oh-my-pi/pi-ai";
-import { runUsageCommand } from "@oh-my-pi/pi-coding-agent/cli/usage-cli";
-import { Settings } from "@oh-my-pi/pi-coding-agent/config/settings";
-import * as sdkModule from "@oh-my-pi/pi-coding-agent/sdk";
-import * as utils from "@oh-my-pi/pi-utils";
-import { getProjectAgentDir, TempDir } from "@oh-my-pi/pi-utils";
+import { AuthStorage, SqliteAuthCredentialStore, type UsageReport } from "@linxiraos/pi-ai";
+import { runUsageCommand } from "@linxiraos/pi-coding-agent/cli/usage-cli";
+import { Settings } from "@linxiraos/pi-coding-agent/config/settings";
+import * as sdkModule from "@linxiraos/pi-coding-agent/sdk";
+import * as utils from "@linxiraos/pi-utils";
+import { getProjectAgentDir, TempDir } from "@linxiraos/pi-utils";
 
 const EXTENSION_SOURCE = `export default function (pi) {
 	pi.registerProvider("ext-usage", {

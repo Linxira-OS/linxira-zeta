@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
-import { getEnvApiKey } from "@oh-my-pi/pi-ai/env-api-key";
-import { getOAuthProviders } from "@oh-my-pi/pi-ai/registry/oauth";
+import { getEnvApiKey } from "@linxiraos/pi-ai/env-api-key";
+import { getOAuthProviders } from "@linxiraos/pi-ai/registry/oauth";
 
 describe("DeepSeek built-in provider", () => {
 	test("registers DeepSeek as an API-key login provider", () => {

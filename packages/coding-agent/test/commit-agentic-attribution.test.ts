@@ -1,11 +1,11 @@
 import { afterEach, describe, expect, it, vi } from "bun:test";
-import { getBundledModel } from "@oh-my-pi/pi-catalog/models";
-import { runCommitAgentSession } from "@oh-my-pi/pi-coding-agent/commit/agentic/agent";
-import * as toolsModule from "@oh-my-pi/pi-coding-agent/commit/agentic/tools";
-import { Settings } from "@oh-my-pi/pi-coding-agent/config/settings";
-import type { CreateAgentSessionResult } from "@oh-my-pi/pi-coding-agent/sdk";
-import * as sdkModule from "@oh-my-pi/pi-coding-agent/sdk";
-import type { PromptOptions } from "@oh-my-pi/pi-coding-agent/session/agent-session";
+import { getBundledModel } from "@linxiraos/pi-catalog/models";
+import { runCommitAgentSession } from "@linxiraos/pi-coding-agent/commit/agentic/agent";
+import * as toolsModule from "@linxiraos/pi-coding-agent/commit/agentic/tools";
+import { Settings } from "@linxiraos/pi-coding-agent/config/settings";
+import type { CreateAgentSessionResult } from "@linxiraos/pi-coding-agent/sdk";
+import * as sdkModule from "@linxiraos/pi-coding-agent/sdk";
+import type { PromptOptions } from "@linxiraos/pi-coding-agent/session/agent-session";
 
 describe("commit agent prompt attribution", () => {
 	afterEach(() => {

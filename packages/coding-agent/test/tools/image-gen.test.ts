@@ -1,22 +1,22 @@
 import * as fs from "node:fs";
 import * as path from "node:path";
 import { afterAll, afterEach, describe, expect, it, vi } from "bun:test";
-import { type Api, type FetchImpl, type Model } from "@oh-my-pi/pi-ai";
-import { buildModel } from "@oh-my-pi/pi-catalog/build";
-import { factoryDroidRegistry } from "@oh-my-pi/pi-catalog/compat/factory-droid";
-import { buildFactoryDroidModel } from "@oh-my-pi/pi-catalog/discovery";
-import { modelKind } from "@oh-my-pi/pi-catalog/types";
-import { ModelRegistry } from "@oh-my-pi/pi-coding-agent/config/model-registry";
-import { Settings } from "@oh-my-pi/pi-coding-agent/config/settings";
-import type { CustomToolContext, CustomToolResult } from "@oh-my-pi/pi-coding-agent/extensibility/custom-tools";
-import { SessionManager } from "@oh-my-pi/pi-coding-agent/session/session-manager";
+import { type Api, type FetchImpl, type Model } from "@linxiraos/pi-ai";
+import { buildModel } from "@linxiraos/pi-catalog/build";
+import { factoryDroidRegistry } from "@linxiraos/pi-catalog/compat/factory-droid";
+import { buildFactoryDroidModel } from "@linxiraos/pi-catalog/discovery";
+import { modelKind } from "@linxiraos/pi-catalog/types";
+import { ModelRegistry } from "@linxiraos/pi-coding-agent/config/model-registry";
+import { Settings } from "@linxiraos/pi-coding-agent/config/settings";
+import type { CustomToolContext, CustomToolResult } from "@linxiraos/pi-coding-agent/extensibility/custom-tools";
+import { SessionManager } from "@linxiraos/pi-coding-agent/session/session-manager";
 import {
 	getImageGenTools,
 	getImageGenToolsWithRegistry,
 	imageGenTool,
-} from "@oh-my-pi/pi-coding-agent/tools/image-gen";
-import { encodeRawPng } from "@oh-my-pi/pi-coding-agent/utils/png-encode";
-import { hasFsCode, removeWithRetries, TempDir } from "@oh-my-pi/pi-utils";
+} from "@linxiraos/pi-coding-agent/tools/image-gen";
+import { encodeRawPng } from "@linxiraos/pi-coding-agent/utils/png-encode";
+import { hasFsCode, removeWithRetries, TempDir } from "@linxiraos/pi-utils";
 import { createInMemoryAuthStorage } from "../helpers/agent-session-setup";
 
 const generatedImagePaths: string[] = [];

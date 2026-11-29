@@ -1,8 +1,8 @@
 import { describe, expect, it } from "bun:test";
-import { hyperlink } from "@oh-my-pi/pi-tui/text/osc";
-import { styledSpans, unstyledText } from "@oh-my-pi/pi-tui/text/styled-spans";
-import { currentTheme } from "@oh-my-pi/pi-tui/theme/runtime";
-import { bold } from "@oh-my-pi/pi-tui/theme/theme";
+import { hyperlink } from "@linxiraos/pi-tui/text/osc";
+import { styledSpans, unstyledText } from "@linxiraos/pi-tui/text/styled-spans";
+import { currentTheme } from "@linxiraos/pi-tui/theme/runtime";
+import { bold } from "@linxiraos/pi-tui/theme/theme";
 
 describe("styled text as spans", () => {
 	it("names the theme color an escape came from and keeps plain runs unstyled", () => {

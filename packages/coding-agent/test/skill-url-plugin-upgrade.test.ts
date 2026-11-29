@@ -2,27 +2,27 @@ import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, setSy
 import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
-import { clearCache as clearFsCache } from "@oh-my-pi/pi-coding-agent/capability/fs";
-import { ModelRegistry } from "@oh-my-pi/pi-coding-agent/config/model-registry";
-import { Settings } from "@oh-my-pi/pi-coding-agent/config/settings";
-import * as discoveryHelpers from "@oh-my-pi/pi-coding-agent/discovery/helpers";
-import { getActiveSkills } from "@oh-my-pi/pi-coding-agent/extensibility/skills";
-import { parseInternalUrl } from "@oh-my-pi/pi-coding-agent/internal-urls/parse";
-import { SkillProtocolHandler } from "@oh-my-pi/pi-coding-agent/internal-urls/skill-protocol";
-import { dispatchRpcSkillPrompt } from "@oh-my-pi/pi-coding-agent/modes/rpc/rpc-mode";
+import { clearCache as clearFsCache } from "@linxiraos/pi-coding-agent/capability/fs";
+import { ModelRegistry } from "@linxiraos/pi-coding-agent/config/model-registry";
+import { Settings } from "@linxiraos/pi-coding-agent/config/settings";
+import * as discoveryHelpers from "@linxiraos/pi-coding-agent/discovery/helpers";
+import { getActiveSkills } from "@linxiraos/pi-coding-agent/extensibility/skills";
+import { parseInternalUrl } from "@linxiraos/pi-coding-agent/internal-urls/parse";
+import { SkillProtocolHandler } from "@linxiraos/pi-coding-agent/internal-urls/skill-protocol";
+import { dispatchRpcSkillPrompt } from "@linxiraos/pi-coding-agent/modes/rpc/rpc-mode";
 import {
 	RpcExtensionUserMessageTracker,
 	RpcPromptResults,
-} from "@oh-my-pi/pi-coding-agent/modes/rpc/rpc-prompt-results";
-import * as sdkModule from "@oh-my-pi/pi-coding-agent/sdk";
-import type { AgentSession, AgentSessionEvent } from "@oh-my-pi/pi-coding-agent/session/agent-session";
-import { AuthStorage } from "@oh-my-pi/pi-coding-agent/session/auth-storage";
-import { SKILL_PROMPT_MESSAGE_TYPE } from "@oh-my-pi/pi-coding-agent/session/messages";
-import { SessionManager } from "@oh-my-pi/pi-coding-agent/session/session-manager";
-import { runSubprocess } from "@oh-my-pi/pi-coding-agent/task/executor";
-import type { ToolSession } from "@oh-my-pi/pi-coding-agent/tools";
-import { EventBus } from "@oh-my-pi/pi-coding-agent/utils/event-bus";
-import { __resetDirsFromEnvForTests, removeSyncWithRetries, setAgentDir } from "@oh-my-pi/pi-utils";
+} from "@linxiraos/pi-coding-agent/modes/rpc/rpc-prompt-results";
+import * as sdkModule from "@linxiraos/pi-coding-agent/sdk";
+import type { AgentSession, AgentSessionEvent } from "@linxiraos/pi-coding-agent/session/agent-session";
+import { AuthStorage } from "@linxiraos/pi-coding-agent/session/auth-storage";
+import { SKILL_PROMPT_MESSAGE_TYPE } from "@linxiraos/pi-coding-agent/session/messages";
+import { SessionManager } from "@linxiraos/pi-coding-agent/session/session-manager";
+import { runSubprocess } from "@linxiraos/pi-coding-agent/task/executor";
+import type { ToolSession } from "@linxiraos/pi-coding-agent/tools";
+import { EventBus } from "@linxiraos/pi-coding-agent/utils/event-bus";
+import { __resetDirsFromEnvForTests, removeSyncWithRetries, setAgentDir } from "@linxiraos/pi-utils";
 import { cleanupTempHome } from "./helpers/temp-home-cleanup";
 
 const SKILL = "upgrade-skill";

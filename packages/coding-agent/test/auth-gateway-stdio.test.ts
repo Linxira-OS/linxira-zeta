@@ -1,11 +1,11 @@
 import { describe, expect, it } from "bun:test";
 import * as path from "node:path";
-import { getBundledModel } from "@oh-my-pi/pi-catalog/models";
-import { type ModelKind, modelKind } from "@oh-my-pi/pi-catalog/types";
-import { selectorCandidates, stdioModelResolver } from "@oh-my-pi/pi-coding-agent/cli/auth-gateway-stdio";
-import { Settings } from "@oh-my-pi/pi-coding-agent/config/settings";
-import { cfgRetryFallbackChains } from "@oh-my-pi/pi-coding-agent/session/settings";
-import { TempDir } from "@oh-my-pi/pi-utils";
+import { getBundledModel } from "@linxiraos/pi-catalog/models";
+import { type ModelKind, modelKind } from "@linxiraos/pi-catalog/types";
+import { selectorCandidates, stdioModelResolver } from "@linxiraos/pi-coding-agent/cli/auth-gateway-stdio";
+import { Settings } from "@linxiraos/pi-coding-agent/config/settings";
+import { cfgRetryFallbackChains } from "@linxiraos/pi-coding-agent/session/settings";
+import { TempDir } from "@linxiraos/pi-utils";
 
 const cliEntry = path.resolve(import.meta.dir, "../src/cli.ts");
 

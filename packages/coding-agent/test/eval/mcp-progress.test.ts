@@ -1,16 +1,16 @@
 import { afterEach, beforeEach, describe, expect, it } from "bun:test";
 import * as path from "node:path";
-import { type } from "@oh-my-pi/omptype";
-import type { AgentTool, AgentToolUpdateCallback } from "@oh-my-pi/pi-agent-core";
-import { AsyncJobManager } from "@oh-my-pi/pi-coding-agent/async";
-import { Settings } from "@oh-my-pi/pi-coding-agent/config/settings";
-import { disposeAllVmContexts } from "@oh-my-pi/pi-coding-agent/eval/js/context-manager";
-import { callSessionTool } from "@oh-my-pi/pi-coding-agent/eval/js/tool-bridge";
-import type { ToolSession } from "@oh-my-pi/pi-coding-agent/tools";
-import { EvalTool } from "@oh-my-pi/pi-coding-agent/tools/eval";
-import type { EvalStatusEvent, EvalToolDetails } from "@oh-my-pi/pi-coding-agent/tools/details/eval";
-import type { MCPProgress } from "@oh-my-pi/pi-coding-agent/tools/mcp-progress";
-import { setAgentDir, TempDir, untilAborted } from "@oh-my-pi/pi-utils";
+import { type } from "@linxiraos/zeta-schema";
+import type { AgentTool, AgentToolUpdateCallback } from "@linxiraos/pi-agent-core";
+import { AsyncJobManager } from "@linxiraos/pi-coding-agent/async";
+import { Settings } from "@linxiraos/pi-coding-agent/config/settings";
+import { disposeAllVmContexts } from "@linxiraos/pi-coding-agent/eval/js/context-manager";
+import { callSessionTool } from "@linxiraos/pi-coding-agent/eval/js/tool-bridge";
+import type { ToolSession } from "@linxiraos/pi-coding-agent/tools";
+import { EvalTool } from "@linxiraos/pi-coding-agent/tools/eval";
+import type { EvalStatusEvent, EvalToolDetails } from "@linxiraos/pi-coding-agent/tools/details/eval";
+import type { MCPProgress } from "@linxiraos/pi-coding-agent/tools/mcp-progress";
+import { setAgentDir, TempDir, untilAborted } from "@linxiraos/pi-utils";
 import { beginSettingsTest, restoreSettingsTestState, type SettingsTestState } from "../helpers/settings-test-state";
 
 let temp: TempDir;

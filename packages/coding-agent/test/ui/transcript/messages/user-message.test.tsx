@@ -1,11 +1,11 @@
-/** @jsxImportSource @oh-my-pi/pi-tui */
+/** @jsxImportSource @linxiraos/pi-tui */
 import { expect, test } from "bun:test";
-import { signal } from "@oh-my-pi/pi-tui";
-import { createTerminalDriver } from "@oh-my-pi/pi-tui/driver/index";
-import { createSurface, settle } from "@oh-my-pi/pi-tui/surface";
-import { TermBackend } from "@oh-my-pi/pi-tui/term/backend";
-import { memoryTerminal } from "@oh-my-pi/pi-tui/testing/memory-terminal";
-import { PLAIN_THEME } from "@oh-my-pi/pi-tui/theme/plain";
+import { signal } from "@linxiraos/pi-tui";
+import { createTerminalDriver } from "@linxiraos/pi-tui/driver/index";
+import { createSurface, settle } from "@linxiraos/pi-tui/surface";
+import { TermBackend } from "@linxiraos/pi-tui/term/backend";
+import { memoryTerminal } from "@linxiraos/pi-tui/testing/memory-terminal";
+import { PLAIN_THEME } from "@linxiraos/pi-tui/theme/plain";
 import { UserMessage, type UserMessageModel } from "../../../../src/ui/transcript/messages/user-message";
 import { screenSuite, single } from "./harness";
 

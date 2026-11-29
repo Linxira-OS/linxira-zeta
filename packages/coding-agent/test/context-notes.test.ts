@@ -1,23 +1,23 @@
 import { describe, expect, it, vi } from "bun:test";
 import * as path from "node:path";
-import { convertOpenAICodexResponsesTools } from "@oh-my-pi/pi-ai/providers/openai-codex-responses";
-import { isJsonSchemaValueValid } from "@oh-my-pi/pi-ai/utils/schema";
-import { validateToolCall } from "@oh-my-pi/pi-ai/utils/validation";
-import { buildModel } from "@oh-my-pi/pi-catalog/build";
-import { Settings } from "@oh-my-pi/pi-coding-agent/config/settings";
+import { convertOpenAICodexResponsesTools } from "@linxiraos/pi-ai/providers/openai-codex-responses";
+import { isJsonSchemaValueValid } from "@linxiraos/pi-ai/utils/schema";
+import { validateToolCall } from "@linxiraos/pi-ai/utils/validation";
+import { buildModel } from "@linxiraos/pi-catalog/build";
+import { Settings } from "@linxiraos/pi-coding-agent/config/settings";
 import {
 	CONTEXT_NOTES_ENTRY_TYPE,
 	getContextNotes,
 	MAX_CONTEXT_NOTES_BYTES,
-} from "@oh-my-pi/pi-coding-agent/session/context-notes";
-import type { ContextNotesEntry } from "@oh-my-pi/pi-coding-agent/session/context-notes";
-import type { CustomEntry, ResetBoundaryEntry, SessionEntry } from "@oh-my-pi/pi-coding-agent/session/session-entries";
-import { SessionManager } from "@oh-my-pi/pi-coding-agent/session/session-manager";
-import { ContextNotesTool, NewContextTool } from "@oh-my-pi/pi-coding-agent/tools/context-notes";
-import type { ToolSession } from "@oh-my-pi/pi-coding-agent/tools/index";
-import { TempDir } from "@oh-my-pi/pi-utils";
+} from "@linxiraos/pi-coding-agent/session/context-notes";
+import type { ContextNotesEntry } from "@linxiraos/pi-coding-agent/session/context-notes";
+import type { CustomEntry, ResetBoundaryEntry, SessionEntry } from "@linxiraos/pi-coding-agent/session/session-entries";
+import { SessionManager } from "@linxiraos/pi-coding-agent/session/session-manager";
+import { ContextNotesTool, NewContextTool } from "@linxiraos/pi-coding-agent/tools/context-notes";
+import type { ToolSession } from "@linxiraos/pi-coding-agent/tools/index";
+import { TempDir } from "@linxiraos/pi-utils";
 
-import { cfgCompactionExperimentalContextManagement } from "@oh-my-pi/pi-coding-agent/session/context-settings";
+import { cfgCompactionExperimentalContextManagement } from "@linxiraos/pi-coding-agent/session/context-settings";
 
 const NOW = "2026-09-04T00:00:00.000Z";
 

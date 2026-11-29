@@ -1,6 +1,6 @@
 import { describe, expect, it } from "bun:test";
-import { parseArgs } from "@oh-my-pi/pi-coding-agent/cli/args";
-import { TempDir } from "@oh-my-pi/pi-utils";
+import { parseArgs } from "@linxiraos/pi-coding-agent/cli/args";
+import { TempDir } from "@linxiraos/pi-utils";
 import * as path from "node:path";
 
 const cliEntry = path.resolve(import.meta.dir, "../src/cli.ts");

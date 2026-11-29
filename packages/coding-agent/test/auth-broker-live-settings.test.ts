@@ -1,18 +1,18 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "bun:test";
 import * as path from "node:path";
-import { AuthStorage, SqliteAuthCredentialStore } from "@oh-my-pi/pi-ai";
-import { setUnpausedProviders } from "@oh-my-pi/pi-ai/oauth";
-import * as compatAuth from "@oh-my-pi/pi-catalog/compat/auth";
-import { AuthBrokerError, type AuthBrokerServerHandle, startAuthBroker } from "@oh-my-pi/pi-ai/auth-broker";
-import { resetSettingsForTest, Settings } from "@oh-my-pi/pi-coding-agent/config/settings";
-import { discoverAuthStorage } from "@oh-my-pi/pi-coding-agent/sdk";
-import { AgentStorage } from "@oh-my-pi/pi-coding-agent/session/agent-storage";
+import { AuthStorage, SqliteAuthCredentialStore } from "@linxiraos/pi-ai";
+import { setUnpausedProviders } from "@linxiraos/pi-ai/oauth";
+import * as compatAuth from "@linxiraos/pi-catalog/compat/auth";
+import { AuthBrokerError, type AuthBrokerServerHandle, startAuthBroker } from "@linxiraos/pi-ai/auth-broker";
+import { resetSettingsForTest, Settings } from "@linxiraos/pi-coding-agent/config/settings";
+import { discoverAuthStorage } from "@linxiraos/pi-coding-agent/sdk";
+import { AgentStorage } from "@linxiraos/pi-coding-agent/session/agent-storage";
 import {
 	createAuthStorageSettingsSync,
 	describeAuthBrokerStartupError,
-} from "@oh-my-pi/pi-coding-agent/session/auth-broker-config";
-import { TempDir } from "@oh-my-pi/pi-utils";
-import { cfgAuthBrokerUrl, cfgAuthUnpausedProviders } from "@oh-my-pi/pi-coding-agent/config/model-settings";
+} from "@linxiraos/pi-coding-agent/session/auth-broker-config";
+import { TempDir } from "@linxiraos/pi-utils";
+import { cfgAuthBrokerUrl, cfgAuthUnpausedProviders } from "@linxiraos/pi-coding-agent/config/model-settings";
 
 const PROVIDER = "live-broker-test";
 const TOKEN = "live-broker-bearer";

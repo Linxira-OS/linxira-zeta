@@ -13,9 +13,9 @@ import { afterEach, beforeEach, describe, expect, test, vi } from "bun:test";
 import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
-import * as vault from "@oh-my-pi/pi-ai/auth/credential-cipher";
-import { SqliteAuthCredentialStore, type StoredAuthCredential } from "@oh-my-pi/pi-ai/auth-storage";
-import { logger } from "@oh-my-pi/pi-utils";
+import * as vault from "@linxiraos/pi-ai/auth/credential-cipher";
+import { SqliteAuthCredentialStore, type StoredAuthCredential } from "@linxiraos/pi-ai/auth-storage";
+import { logger } from "@linxiraos/pi-utils";
 import { AgentStorage } from "../src/session/agent-storage";
 
 let dir: string;

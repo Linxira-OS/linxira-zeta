@@ -1,16 +1,16 @@
 import { afterAll, beforeAll, describe, expect, it, type Mock, spyOn } from "bun:test";
 import * as os from "node:os";
-import { AuthStorage } from "@oh-my-pi/pi-ai";
-import { closeModelCache } from "@oh-my-pi/pi-catalog/model-cache";
-import { getBundledModel } from "@oh-my-pi/pi-catalog/models";
-import { parseArgs } from "@oh-my-pi/pi-coding-agent/cli/args";
-import { ModelRegistry } from "@oh-my-pi/pi-coding-agent/config/model-registry";
-import { Settings } from "@oh-my-pi/pi-coding-agent/config/settings";
-import { buildSessionOptions } from "@oh-my-pi/pi-coding-agent/main";
-import * as sdkModule from "@oh-my-pi/pi-coding-agent/sdk";
-import type { AgentSession } from "@oh-my-pi/pi-coding-agent/session/agent-session";
-import { SessionManager } from "@oh-my-pi/pi-coding-agent/session/session-manager";
-import { __resetDirsFromEnvForTests, getAgentDir, setAgentDir, TempDir } from "@oh-my-pi/pi-utils";
+import { AuthStorage } from "@linxiraos/pi-ai";
+import { closeModelCache } from "@linxiraos/pi-catalog/model-cache";
+import { getBundledModel } from "@linxiraos/pi-catalog/models";
+import { parseArgs } from "@linxiraos/pi-coding-agent/cli/args";
+import { ModelRegistry } from "@linxiraos/pi-coding-agent/config/model-registry";
+import { Settings } from "@linxiraos/pi-coding-agent/config/settings";
+import { buildSessionOptions } from "@linxiraos/pi-coding-agent/main";
+import * as sdkModule from "@linxiraos/pi-coding-agent/sdk";
+import type { AgentSession } from "@linxiraos/pi-coding-agent/session/agent-session";
+import { SessionManager } from "@linxiraos/pi-coding-agent/session/session-manager";
+import { __resetDirsFromEnvForTests, getAgentDir, setAgentDir, TempDir } from "@linxiraos/pi-utils";
 
 const PRIMARY_MARKER = "primary-context-marker-7f3a";
 const EXTRA_ROOT_MARKER = "extra-root-context-marker-2c9d";

@@ -14,13 +14,13 @@ import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
 import "./setup";
-import { BeamMemory } from "@oh-my-pi/pi-mnemopi/core/beam";
-import { Mnemopi } from "@oh-my-pi/pi-mnemopi/core/memory";
+import { BeamMemory } from "@linxiraos/pi-mnemopi/core/beam";
+import { Mnemopi } from "@linxiraos/pi-mnemopi/core/memory";
 import {
 	type ResolvedMnemopiRuntimeOptions,
 	withMnemopiRuntimeOptions,
-} from "@oh-my-pi/pi-mnemopi/core/runtime-options";
-import { withBeam } from "@oh-my-pi/pi-mnemopi/mcp";
+} from "@linxiraos/pi-mnemopi/core/runtime-options";
+import { withBeam } from "@linxiraos/pi-mnemopi/mcp";
 
 interface EmbeddingRow {
 	readonly memory_id: string;

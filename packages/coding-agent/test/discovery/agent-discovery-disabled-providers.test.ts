@@ -6,12 +6,12 @@ import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
-import { disableProvider, enableProvider } from "@oh-my-pi/pi-coding-agent/capability";
-import { clearCache as clearFsCache } from "@oh-my-pi/pi-coding-agent/capability/fs";
-import { resolveAgentModelPatterns } from "@oh-my-pi/pi-coding-agent/config/model-resolver";
-import { clearClaudePluginRootsCache } from "@oh-my-pi/pi-coding-agent/discovery/helpers";
-import { discoverAgents } from "@oh-my-pi/pi-coding-agent/task/discovery";
-import { getPluginsDir, removeSyncWithRetries } from "@oh-my-pi/pi-utils";
+import { disableProvider, enableProvider } from "@linxiraos/pi-coding-agent/capability";
+import { clearCache as clearFsCache } from "@linxiraos/pi-coding-agent/capability/fs";
+import { resolveAgentModelPatterns } from "@linxiraos/pi-coding-agent/config/model-resolver";
+import { clearClaudePluginRootsCache } from "@linxiraos/pi-coding-agent/discovery/helpers";
+import { discoverAgents } from "@linxiraos/pi-coding-agent/task/discovery";
+import { getPluginsDir, removeSyncWithRetries } from "@linxiraos/pi-utils";
 const PLUGIN_AGENT_MD = [
 	"---",
 	"name: simplifier",

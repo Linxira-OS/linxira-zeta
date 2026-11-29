@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import * as path from "node:path";
-import { wrap } from "@oh-my-pi/pi-tui/text/width";
-import { TempDir } from "@oh-my-pi/pi-utils";
+import { wrap } from "@linxiraos/pi-tui/text/width";
+import { TempDir } from "@linxiraos/pi-utils";
 import { ExtensionRuntime, loadExtensionFromFactory, loadExtensions } from "../src/extensibility/extensions/loader";
 import type { ExtensionRows, ExtensionTheme } from "../src/extensibility/extensions/render-types";
 import { ExtensionRunner } from "../src/extensibility/extensions/runner";

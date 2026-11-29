@@ -1,5 +1,5 @@
 import { describe, expect, it } from "bun:test";
-import { anchoredRows } from "@oh-my-pi/pi-tui/driver/images/anchor";
+import { anchoredRows } from "@linxiraos/pi-tui/driver/images/anchor";
 import { duplicated, lines, Vt } from "./vt";
 
 const CURSOR_HIDE = "\x1b[?25l";

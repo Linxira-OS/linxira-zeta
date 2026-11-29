@@ -1,14 +1,14 @@
 import { describe, expect, it } from "bun:test";
-import { buildModel } from "@oh-my-pi/pi-catalog/build";
+import { buildModel } from "@linxiraos/pi-catalog/build";
 import {
 	deliveredImageSize,
 	type ImageTokenization,
 	imageTokens,
 	resolveImageMaxEdge,
 	resolveImageTokenization,
-} from "@oh-my-pi/pi-catalog/compat/image-tokenization";
-import { getBundledModel } from "@oh-my-pi/pi-catalog/models";
-import { isRecord } from "@oh-my-pi/pi-utils/type-guards";
+} from "@linxiraos/pi-catalog/compat/image-tokenization";
+import { getBundledModel } from "@linxiraos/pi-catalog/models";
+import { isRecord } from "@linxiraos/pi-utils/type-guards";
 import rules from "../src/compat/rules.json";
 
 const HIRES: ImageTokenization = { regime: "anthropic-patch", verified: true, maxEdge: 2576, maxTokens: 4784 };

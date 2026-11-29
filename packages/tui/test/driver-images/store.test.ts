@@ -1,17 +1,17 @@
 import { describe, expect, it } from "bun:test";
-import { rasterizeSvg } from "@oh-my-pi/pi-natives";
-import { type Accessor, computed, createRoot, type Signal, signal } from "@oh-my-pi/pi-tui";
-import type { TerminalCapabilities } from "@oh-my-pi/pi-tui/driver/contract";
-import { anchoredRows, RESERVED_ROW } from "@oh-my-pi/pi-tui/driver/images/anchor";
-import { itermImage } from "@oh-my-pi/pi-tui/driver/images/iterm";
-import { kittyDelete, kittyDeleteAll, kittyTransmit, kittyVirtualPlace } from "@oh-my-pi/pi-tui/driver/images/kitty";
+import { rasterizeSvg } from "@linxiraos/pi-natives";
+import { type Accessor, computed, createRoot, type Signal, signal } from "@linxiraos/pi-tui";
+import type { TerminalCapabilities } from "@linxiraos/pi-tui/driver/contract";
+import { anchoredRows, RESERVED_ROW } from "@linxiraos/pi-tui/driver/images/anchor";
+import { itermImage } from "@linxiraos/pi-tui/driver/images/iterm";
+import { kittyDelete, kittyDeleteAll, kittyTransmit, kittyVirtualPlace } from "@linxiraos/pi-tui/driver/images/kitty";
 import {
 	type ImageRequest,
 	type ImageRows,
 	type ImageSource,
 	TerminalImages,
 	type TerminalImagesOptions,
-} from "@oh-my-pi/pi-tui/driver/images/store";
+} from "@linxiraos/pi-tui/driver/images/store";
 
 const PNG_1PX = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAAAAAA6fptVAAAACklEQVR4nGNgAAAAAgABSK+kcQAAAABJRU5ErkJggg==";
 

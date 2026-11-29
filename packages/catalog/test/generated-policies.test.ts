@@ -1,7 +1,7 @@
 import { describe, expect, it } from "bun:test";
-import { calculateCost } from "@oh-my-pi/pi-catalog/models";
-import { Effort } from "@oh-my-pi/pi-catalog/effort";
-import type { Api, Model, ModelSpec, Provider, Usage } from "@oh-my-pi/pi-catalog/types";
+import { calculateCost } from "@linxiraos/pi-catalog/models";
+import { Effort } from "@linxiraos/pi-catalog/effort";
+import type { Api, Model, ModelSpec, Provider, Usage } from "@linxiraos/pi-catalog/types";
 import {
 	applyGeneratedModelPolicies,
 	applyOllamaCloudOutputCap,

@@ -1,12 +1,12 @@
 import { afterEach, describe, expect, it, vi } from "bun:test";
-import { Settings } from "@oh-my-pi/pi-coding-agent/config/settings";
-import * as evalIndex from "@oh-my-pi/pi-coding-agent/eval";
-import type { EvalDisplayOutput } from "@oh-my-pi/pi-coding-agent/eval/types";
-import * as pyKernel from "@oh-my-pi/pi-coding-agent/eval/py/kernel";
-import type { ToolSession } from "@oh-my-pi/pi-coding-agent/tools";
-import { EvalTool } from "@oh-my-pi/pi-coding-agent/tools/eval";
-import { splitEvalOutput } from "@oh-my-pi/pi-coding-agent/tools/details/eval";
-import { OutputSink } from "@oh-my-pi/pi-coding-agent/tools/streaming-output";
+import { Settings } from "@linxiraos/pi-coding-agent/config/settings";
+import * as evalIndex from "@linxiraos/pi-coding-agent/eval";
+import type { EvalDisplayOutput } from "@linxiraos/pi-coding-agent/eval/types";
+import * as pyKernel from "@linxiraos/pi-coding-agent/eval/py/kernel";
+import type { ToolSession } from "@linxiraos/pi-coding-agent/tools";
+import { EvalTool } from "@linxiraos/pi-coding-agent/tools/eval";
+import { splitEvalOutput } from "@linxiraos/pi-coding-agent/tools/details/eval";
+import { OutputSink } from "@linxiraos/pi-coding-agent/tools/streaming-output";
 
 function makeSession(): ToolSession {
 	return {

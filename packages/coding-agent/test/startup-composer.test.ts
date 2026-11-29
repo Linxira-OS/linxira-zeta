@@ -1,28 +1,28 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "bun:test";
 import * as path from "node:path";
-import { parseArgs } from "@oh-my-pi/pi-coding-agent/cli/args";
-import { importRoomKey } from "@oh-my-pi/pi-coding-agent/collab/crypto";
-import { COLLAB_PROTO, type CollabFrame, parseCollabLink } from "@oh-my-pi/pi-coding-agent/collab/protocol";
-import * as registry from "@oh-my-pi/pi-coding-agent/collab/registry";
-import { CollabSocket } from "@oh-my-pi/pi-coding-agent/collab/relay-client";
-import { KeybindingsManager } from "@oh-my-pi/pi-coding-agent/config/keybindings/keybindings";
-import { ModelRegistry } from "@oh-my-pi/pi-coding-agent/config/model-registry";
-import { resetSettingsForTest, Settings } from "@oh-my-pi/pi-coding-agent/config/settings";
-import * as pluginHelpers from "@oh-my-pi/pi-coding-agent/discovery/helpers";
-import { clearOmpExtensionCliRoots } from "@oh-my-pi/pi-coding-agent/discovery/omp-extension-roots";
-import { runRootCommand } from "@oh-my-pi/pi-coding-agent/main";
-import { InteractiveMode } from "@oh-my-pi/pi-coding-agent/modes/interactive-mode";
-import { beginStartupComposer } from "@oh-my-pi/pi-coding-agent/modes/startup-composer";
+import { parseArgs } from "@linxiraos/pi-coding-agent/cli/args";
+import { importRoomKey } from "@linxiraos/pi-coding-agent/collab/crypto";
+import { COLLAB_PROTO, type CollabFrame, parseCollabLink } from "@linxiraos/pi-coding-agent/collab/protocol";
+import * as registry from "@linxiraos/pi-coding-agent/collab/registry";
+import { CollabSocket } from "@linxiraos/pi-coding-agent/collab/relay-client";
+import { KeybindingsManager } from "@linxiraos/pi-coding-agent/config/keybindings/keybindings";
+import { ModelRegistry } from "@linxiraos/pi-coding-agent/config/model-registry";
+import { resetSettingsForTest, Settings } from "@linxiraos/pi-coding-agent/config/settings";
+import * as pluginHelpers from "@linxiraos/pi-coding-agent/discovery/helpers";
+import { clearOmpExtensionCliRoots } from "@linxiraos/pi-coding-agent/discovery/omp-extension-roots";
+import { runRootCommand } from "@linxiraos/pi-coding-agent/main";
+import { InteractiveMode } from "@linxiraos/pi-coding-agent/modes/interactive-mode";
+import { beginStartupComposer } from "@linxiraos/pi-coding-agent/modes/startup-composer";
 import {
 	applyStartupComposerPreferences,
 	type ComposerLease,
 	stopPendingStartupComposer,
 	takeStartupComposerLease,
-} from "@oh-my-pi/pi-coding-agent/modes/startup-frame";
-import { AgentLifecycleManager } from "@oh-my-pi/pi-coding-agent/registry/agent-lifecycle";
-import { AuthStorage } from "@oh-my-pi/pi-coding-agent/session/auth-storage";
-import { memoryTerminal } from "@oh-my-pi/pi-tui/testing/memory-terminal";
-import { getProjectDir, isInteractiveHost, setInteractiveHost, setProjectDir } from "@oh-my-pi/pi-utils";
+} from "@linxiraos/pi-coding-agent/modes/startup-frame";
+import { AgentLifecycleManager } from "@linxiraos/pi-coding-agent/registry/agent-lifecycle";
+import { AuthStorage } from "@linxiraos/pi-coding-agent/session/auth-storage";
+import { memoryTerminal } from "@linxiraos/pi-tui/testing/memory-terminal";
+import { getProjectDir, isInteractiveHost, setInteractiveHost, setProjectDir } from "@linxiraos/pi-utils";
 import type { StartupPreferences } from "../src/modes/interactive/startup-cache";
 import type { StatusPrediction } from "../src/modes/interactive/status-prediction";
 import { initTheme } from "../src/ui/theme/service";
@@ -44,7 +44,7 @@ import {
 	cfgTuiResizeScrollback,
 	cfgTuiScreen,
 	cfgTuiVimMode,
-} from "@oh-my-pi/pi-coding-agent/modes/settings";
+} from "@linxiraos/pi-coding-agent/modes/settings";
 
 let savedInteractiveHost: boolean;
 beforeEach(() => {
@@ -67,10 +67,10 @@ describe("guarded prepaint shutdown", () => {
 				process.execPath,
 				"-e",
 				`import * as fs from "node:fs";
-				import { withHostGuard, ExtensionExitError } from "@oh-my-pi/pi-coding-agent/extensibility/utils";
-				import { beginStartupComposer } from "@oh-my-pi/pi-coding-agent/modes/startup-composer";
-				import { takeStartupComposerLease } from "@oh-my-pi/pi-coding-agent/modes/startup-frame";
-				import { memoryTerminal } from "@oh-my-pi/pi-tui/testing/memory-terminal";
+				import { withHostGuard, ExtensionExitError } from "@linxiraos/pi-coding-agent/extensibility/utils";
+				import { beginStartupComposer } from "@linxiraos/pi-coding-agent/modes/startup-composer";
+				import { takeStartupComposerLease } from "@linxiraos/pi-coding-agent/modes/startup-frame";
+				import { memoryTerminal } from "@linxiraos/pi-tui/testing/memory-terminal";
 				const term = memoryTerminal({ columns: 80, rows: 24 });
 				beginStartupComposer({ driver: term.options, cache: false });
 				await takeStartupComposerLease().ready;

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "bun:test";
-import { type } from "@oh-my-pi/omptype";
+import { type } from "@linxiraos/zeta-schema";
 import {
 	Agent,
 	AgentBusyError,
@@ -8,7 +8,7 @@ import {
 	ThinkingLevel,
 	TOOL_RESULT_ADDITIONAL_CONTEXT,
 	type ToolResultWithAdditionalContext,
-} from "@oh-my-pi/pi-agent-core";
+} from "@linxiraos/pi-agent-core";
 import {
 	type Context,
 	type FetchImpl,
@@ -17,14 +17,14 @@ import {
 	type SimpleStreamOptions,
 	streamSimple,
 	type ToolResultMessage,
-} from "@oh-my-pi/pi-ai";
-import * as AIError from "@oh-my-pi/pi-ai/error";
-import { agentLoop } from "@oh-my-pi/pi-agent-core/agent-loop";
-import type { AgentMessage } from "@oh-my-pi/pi-agent-core/types";
-import { createMockModel } from "@oh-my-pi/pi-ai/providers/mock";
-import { kCursorExecResolved } from "@oh-my-pi/pi-ai/utils/block-symbols";
-import { AssistantMessageEventStream } from "@oh-my-pi/pi-ai/utils/event-stream";
-import { getBundledModel } from "@oh-my-pi/pi-catalog/models";
+} from "@linxiraos/pi-ai";
+import * as AIError from "@linxiraos/pi-ai/error";
+import { agentLoop } from "@linxiraos/pi-agent-core/agent-loop";
+import type { AgentMessage } from "@linxiraos/pi-agent-core/types";
+import { createMockModel } from "@linxiraos/pi-ai/providers/mock";
+import { kCursorExecResolved } from "@linxiraos/pi-ai/utils/block-symbols";
+import { AssistantMessageEventStream } from "@linxiraos/pi-ai/utils/event-stream";
+import { getBundledModel } from "@linxiraos/pi-catalog/models";
 import { createAssistantMessage, createUserMessage } from "./helpers";
 
 describe("Agent", () => {

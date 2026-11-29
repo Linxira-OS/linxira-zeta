@@ -2,15 +2,15 @@ import { afterEach, beforeEach, describe, expect, test, vi } from "bun:test";
 import * as fs from "node:fs/promises";
 import * as os from "node:os";
 import * as path from "node:path";
-import { clearCache as clearFsCache } from "@oh-my-pi/pi-coding-agent/capability/fs";
-import { Settings } from "@oh-my-pi/pi-coding-agent/config/settings";
-import { reset as resetDiscoveryCache } from "@oh-my-pi/pi-coding-agent/discovery";
-import * as mcpClient from "@oh-my-pi/pi-coding-agent/mcp/client";
-import { loadAllMCPConfigs } from "@oh-my-pi/pi-coding-agent/mcp/config";
-import { cfgMcpEnableProjectConfig } from "@oh-my-pi/pi-coding-agent/mcp/settings";
-import type { MCPConfigFile } from "@oh-my-pi/pi-coding-agent/mcp/types";
-import { handleMcpAcp } from "@oh-my-pi/pi-coding-agent/slash-commands/helpers/mcp";
-import type { SlashCommandRuntime } from "@oh-my-pi/pi-coding-agent/slash-commands/types";
+import { clearCache as clearFsCache } from "@linxiraos/pi-coding-agent/capability/fs";
+import { Settings } from "@linxiraos/pi-coding-agent/config/settings";
+import { reset as resetDiscoveryCache } from "@linxiraos/pi-coding-agent/discovery";
+import * as mcpClient from "@linxiraos/pi-coding-agent/mcp/client";
+import { loadAllMCPConfigs } from "@linxiraos/pi-coding-agent/mcp/config";
+import { cfgMcpEnableProjectConfig } from "@linxiraos/pi-coding-agent/mcp/settings";
+import type { MCPConfigFile } from "@linxiraos/pi-coding-agent/mcp/types";
+import { handleMcpAcp } from "@linxiraos/pi-coding-agent/slash-commands/helpers/mcp";
+import type { SlashCommandRuntime } from "@linxiraos/pi-coding-agent/slash-commands/types";
 import {
 	__resetDirsFromEnvForTests,
 	getMCPConfigPath,
@@ -18,7 +18,7 @@ import {
 	removeWithRetries,
 	setAgentDir,
 	setProjectDir,
-} from "@oh-my-pi/pi-utils";
+} from "@linxiraos/pi-utils";
 import { restoreEnvValue } from "./helpers/settings-test-state";
 
 describe("ACP /mcp config resolution", () => {

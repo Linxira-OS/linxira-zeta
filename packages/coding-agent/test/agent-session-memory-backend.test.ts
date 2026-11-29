@@ -1,40 +1,40 @@
 import { Database } from "bun:sqlite";
 import { afterEach, beforeEach, describe, expect, it, spyOn, vi } from "bun:test";
 import * as path from "node:path";
-import { type } from "@oh-my-pi/omptype";
-import { Agent, type AgentTool } from "@oh-my-pi/pi-agent-core";
-import * as ai from "@oh-my-pi/pi-ai";
-import type { Api, AssistantMessage, Model } from "@oh-my-pi/pi-ai";
-import { createMockModel } from "@oh-my-pi/pi-ai/providers/mock";
-import { buildModel } from "@oh-my-pi/pi-catalog/build";
-import { getBundledModel } from "@oh-my-pi/pi-catalog/models";
-import { ModelRegistry } from "@oh-my-pi/pi-coding-agent/config/model-registry";
-import { Settings } from "@oh-my-pi/pi-coding-agent/config/settings";
+import { type } from "@linxiraos/zeta-schema";
+import { Agent, type AgentTool } from "@linxiraos/pi-agent-core";
+import * as ai from "@linxiraos/pi-ai";
+import type { Api, AssistantMessage, Model } from "@linxiraos/pi-ai";
+import { createMockModel } from "@linxiraos/pi-ai/providers/mock";
+import { buildModel } from "@linxiraos/pi-catalog/build";
+import { getBundledModel } from "@linxiraos/pi-catalog/models";
+import { ModelRegistry } from "@linxiraos/pi-coding-agent/config/model-registry";
+import { Settings } from "@linxiraos/pi-coding-agent/config/settings";
 import {
 	hindsightBackend,
 	memoryBeforeCwdMove,
 	rebindMemoryBackendForCwd,
-} from "@oh-my-pi/pi-coding-agent/hindsight/backend";
-import { MEMORY_BACKEND_TOOL_NAMES } from "@oh-my-pi/pi-coding-agent/memory-backend/tool-names";
-import { computeMnemopiBankScope } from "@oh-my-pi/pi-coding-agent/mnemopi/config";
-import { mnemopiBackend } from "@oh-my-pi/pi-coding-agent/mnemopi/backend";
-import { getMnemopiSessionState } from "@oh-my-pi/pi-coding-agent/mnemopi/state";
-import { AgentSession } from "@oh-my-pi/pi-coding-agent/session/agent-session";
-import { AgentStorage } from "@oh-my-pi/pi-coding-agent/session/agent-storage";
-import type { AuthStorage } from "@oh-my-pi/pi-coding-agent/session/auth-storage";
-import { SessionManager } from "@oh-my-pi/pi-coding-agent/session/session-manager";
-import { executeAcpBuiltinSlashCommand } from "@oh-my-pi/pi-coding-agent/slash-commands/acp-builtins";
-import { BUILTIN_TOOLS, type ToolSession } from "@oh-my-pi/pi-coding-agent/tools";
-import { tinyModelClient } from "@oh-my-pi/pi-coding-agent/tiny/title-client";
-import { resetMemoryForTests } from "@oh-my-pi/pi-mnemopi";
-import { getProjectAgentDir, getProjectDir, setProjectDir, TempDir } from "@oh-my-pi/pi-utils";
+} from "@linxiraos/pi-coding-agent/hindsight/backend";
+import { MEMORY_BACKEND_TOOL_NAMES } from "@linxiraos/pi-coding-agent/memory-backend/tool-names";
+import { computeMnemopiBankScope } from "@linxiraos/pi-coding-agent/mnemopi/config";
+import { mnemopiBackend } from "@linxiraos/pi-coding-agent/mnemopi/backend";
+import { getMnemopiSessionState } from "@linxiraos/pi-coding-agent/mnemopi/state";
+import { AgentSession } from "@linxiraos/pi-coding-agent/session/agent-session";
+import { AgentStorage } from "@linxiraos/pi-coding-agent/session/agent-storage";
+import type { AuthStorage } from "@linxiraos/pi-coding-agent/session/auth-storage";
+import { SessionManager } from "@linxiraos/pi-coding-agent/session/session-manager";
+import { executeAcpBuiltinSlashCommand } from "@linxiraos/pi-coding-agent/slash-commands/acp-builtins";
+import { BUILTIN_TOOLS, type ToolSession } from "@linxiraos/pi-coding-agent/tools";
+import { tinyModelClient } from "@linxiraos/pi-coding-agent/tiny/title-client";
+import { resetMemoryForTests } from "@linxiraos/pi-mnemopi";
+import { getProjectAgentDir, getProjectDir, setProjectDir, TempDir } from "@linxiraos/pi-utils";
 import { shortenPath } from "../src/utils/render-utils";
 import { createInMemoryAuthStorage } from "./helpers/agent-session-setup";
 
-import { cfgAutolearnEnabled } from "@oh-my-pi/pi-coding-agent/autolearn/settings";
-import { cfgHindsightApiUrl, cfgHindsightMentalModelsEnabled } from "@oh-my-pi/pi-coding-agent/hindsight/settings";
-import { cfgMemoryBackend } from "@oh-my-pi/pi-coding-agent/memory-backend/settings";
-import { cfgMnemopiBank, cfgMnemopiRecallLimit, cfgMnemopiScoping } from "@oh-my-pi/pi-coding-agent/mnemopi/settings";
+import { cfgAutolearnEnabled } from "@linxiraos/pi-coding-agent/autolearn/settings";
+import { cfgHindsightApiUrl, cfgHindsightMentalModelsEnabled } from "@linxiraos/pi-coding-agent/hindsight/settings";
+import { cfgMemoryBackend } from "@linxiraos/pi-coding-agent/memory-backend/settings";
+import { cfgMnemopiBank, cfgMnemopiRecallLimit, cfgMnemopiScoping } from "@linxiraos/pi-coding-agent/mnemopi/settings";
 
 function createTool(name: string): AgentTool {
 	return {

@@ -1,20 +1,20 @@
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "bun:test";
 import * as fs from "node:fs/promises";
 import * as path from "node:path";
-import { editDiffString } from "@oh-my-pi/pi-natives";
-import * as vcs from "@oh-my-pi/pi-natives/vcs";
+import { editDiffString } from "@linxiraos/pi-natives";
+import * as vcs from "@linxiraos/pi-natives/vcs";
 import { createCheckoutNotice } from "../../src/edit/checkout-notice";
 import { initWorktreeFixture } from "../helpers/git-worktree";
 import { SYMLINKS_USABLE } from "../helpers/symlink-support";
-import { resetSettingsForTest, Settings } from "@oh-my-pi/pi-coding-agent/config/settings";
-import { EditTool, getEditStore } from "@oh-my-pi/pi-coding-agent/edit";
-import { visibleWidth } from "@oh-my-pi/pi-tui/text/width";
-import { TempDir } from "@oh-my-pi/pi-utils";
+import { resetSettingsForTest, Settings } from "@linxiraos/pi-coding-agent/config/settings";
+import { EditTool, getEditStore } from "@linxiraos/pi-coding-agent/edit";
+import { visibleWidth } from "@linxiraos/pi-tui/text/width";
+import { TempDir } from "@linxiraos/pi-utils";
 import { editToolPresenter } from "../../src/ui/tools/edit";
 import { printRows } from "../../src/ui/print-rows";
 import { ToolBlock, ToolCall, type ToolCallResult } from "../../src/ui/transcript/tool-block";
 import { toolCall } from "../helpers/tool-text";
-import { currentTheme, setCurrentTheme } from "@oh-my-pi/pi-tui/theme/runtime";
+import { currentTheme, setCurrentTheme } from "@linxiraos/pi-tui/theme/runtime";
 
 const restoreTheme = currentTheme();
 afterAll(() => setCurrentTheme(restoreTheme));

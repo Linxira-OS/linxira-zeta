@@ -1,6 +1,6 @@
 import { describe, expect, it } from "bun:test";
-import { sanitizeErrorLine } from "@oh-my-pi/pi-coding-agent/modes/view-model/chrome/error-block";
-import { TRUNCATE_LENGTHS } from "@oh-my-pi/pi-coding-agent/utils/render-utils";
+import { sanitizeErrorLine } from "@linxiraos/pi-coding-agent/modes/view-model/chrome/error-block";
+import { TRUNCATE_LENGTHS } from "@linxiraos/pi-coding-agent/utils/render-utils";
 
 describe("safe error lines", () => {
 	it("shortens multiple quoted home paths without splitting a home directory containing spaces", () => {

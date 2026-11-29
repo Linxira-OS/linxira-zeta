@@ -3,9 +3,9 @@ import {
 	getKeybindings,
 	KeybindingsManager,
 	setKeybindings,
-} from "@oh-my-pi/pi-coding-agent/config/keybindings/keybindings";
-import { keyText } from "@oh-my-pi/pi-coding-agent/extensibility/legacy-pi-coding-agent-shim";
-import { setKeyHintPlatform } from "@oh-my-pi/pi-tui/theme/keys";
+} from "@linxiraos/pi-coding-agent/config/keybindings/keybindings";
+import { keyText } from "@linxiraos/pi-coding-agent/extensibility/legacy-pi-coding-agent-shim";
+import { setKeyHintPlatform } from "@linxiraos/pi-tui/theme/keys";
 
 describe("legacy keyText", () => {
 	let previous: KeybindingsManager;

@@ -1,8 +1,8 @@
 import { afterEach, describe, expect, it, vi } from "bun:test";
-import { Settings } from "@oh-my-pi/pi-coding-agent/config/settings";
-import { type AgentDefinition, TaskTool } from "@oh-my-pi/pi-coding-agent/task";
-import * as discoveryModule from "@oh-my-pi/pi-coding-agent/task/discovery";
-import type { ToolSession } from "@oh-my-pi/pi-coding-agent/tools";
+import { Settings } from "@linxiraos/pi-coding-agent/config/settings";
+import { type AgentDefinition, TaskTool } from "@linxiraos/pi-coding-agent/task";
+import * as discoveryModule from "@linxiraos/pi-coding-agent/task/discovery";
+import type { ToolSession } from "@linxiraos/pi-coding-agent/tools";
 
 const AGENTS: AgentDefinition[] = [
 	{

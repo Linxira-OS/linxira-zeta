@@ -1,6 +1,6 @@
 import { describe, expect, it } from "bun:test";
-import { type OpenAICompletionsOptions, streamOpenAICompletions } from "@oh-my-pi/pi-ai/providers/openai-completions";
-import { streamSimple } from "@oh-my-pi/pi-ai/stream";
+import { type OpenAICompletionsOptions, streamOpenAICompletions } from "@linxiraos/pi-ai/providers/openai-completions";
+import { streamSimple } from "@linxiraos/pi-ai/stream";
 import type {
 	AssistantMessage,
 	Context,
@@ -9,9 +9,9 @@ import type {
 	SimpleStreamOptions,
 	ToolResultMessage,
 	Usage,
-} from "@oh-my-pi/pi-ai/types";
-import { resolveModelPolicy } from "@oh-my-pi/pi-catalog/compat/resolve";
-import { getBundledModel } from "@oh-my-pi/pi-catalog/models";
+} from "@linxiraos/pi-ai/types";
+import { resolveModelPolicy } from "@linxiraos/pi-catalog/compat/resolve";
+import { getBundledModel } from "@linxiraos/pi-catalog/models";
 
 const context: Context = { messages: [{ role: "user", content: "hello", timestamp: 0 }] };
 

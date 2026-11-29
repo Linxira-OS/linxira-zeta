@@ -10,8 +10,8 @@ import {
 	isCached,
 	isValidVersionForCache,
 	removeCachedPlugin,
-} from "@oh-my-pi/pi-coding-agent/extensibility/plugins/marketplace";
-import { isEnoent, removeSyncWithRetries } from "@oh-my-pi/pi-utils";
+} from "@linxiraos/pi-coding-agent/extensibility/plugins/marketplace";
+import { isEnoent, removeSyncWithRetries } from "@linxiraos/pi-utils";
 
 // ── Helpers ─────────────────────────────────────────────────────────────────
 

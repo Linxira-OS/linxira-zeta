@@ -1,7 +1,7 @@
 import { describe, expect, it } from "bun:test";
-import { convertTools } from "@oh-my-pi/pi-ai/providers/google-shared";
-import type { TJsonSchema, Tool } from "@oh-my-pi/pi-ai/types";
-import { normalizeSchemaForGoogle } from "@oh-my-pi/pi-ai/utils/schema";
+import { convertTools } from "@linxiraos/pi-ai/providers/google-shared";
+import type { TJsonSchema, Tool } from "@linxiraos/pi-ai/types";
+import { normalizeSchemaForGoogle } from "@linxiraos/pi-ai/utils/schema";
 
 describe("Google tool schema conversion", () => {
 	it("collapses type arrays to a scalar type plus nullable", () => {

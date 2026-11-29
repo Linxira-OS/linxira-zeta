@@ -1,61 +1,61 @@
 import { afterEach, describe, expect, it, vi } from "bun:test";
-import { type } from "@oh-my-pi/omptype";
-import { Agent, type AgentTool } from "@oh-my-pi/pi-agent-core";
-import type { Model } from "@oh-my-pi/pi-ai";
-import { createMockModel, type MockResponse, type MockResponseSource } from "@oh-my-pi/pi-ai/providers/mock";
-import { buildModel } from "@oh-my-pi/pi-catalog/build";
-import { Effort } from "@oh-my-pi/pi-catalog/effort";
-import type { ExtensionRunner } from "@oh-my-pi/pi-coding-agent/extensibility/extensions";
-import { resolveThresholdTokens, shouldCompact } from "@oh-my-pi/pi-agent-core/compaction";
+import { type } from "@linxiraos/zeta-schema";
+import { Agent, type AgentTool } from "@linxiraos/pi-agent-core";
+import type { Model } from "@linxiraos/pi-ai";
+import { createMockModel, type MockResponse, type MockResponseSource } from "@linxiraos/pi-ai/providers/mock";
+import { buildModel } from "@linxiraos/pi-catalog/build";
+import { Effort } from "@linxiraos/pi-catalog/effort";
+import type { ExtensionRunner } from "@linxiraos/pi-coding-agent/extensibility/extensions";
+import { resolveThresholdTokens, shouldCompact } from "@linxiraos/pi-agent-core/compaction";
 import * as fs from "node:fs";
 import * as path from "node:path";
-import type { EffectiveExtensionRoots } from "@oh-my-pi/pi-coding-agent/capability/types";
-import { ModelRegistry } from "@oh-my-pi/pi-coding-agent/config/model-registry";
-import { parseModelPattern } from "@oh-my-pi/pi-coding-agent/config/model-resolver";
-import { Settings } from "@oh-my-pi/pi-coding-agent/config/settings";
-import { cfgCompaction } from "@oh-my-pi/pi-coding-agent/session/context-settings";
-import type { PreparedExtension } from "@oh-my-pi/pi-coding-agent/extensibility/extensions/types";
-import { MCPManager } from "@oh-my-pi/pi-coding-agent/mcp/manager";
-import { RpcSubagentRegistry } from "@oh-my-pi/pi-coding-agent/modes/rpc/rpc-subagents";
-import type { RpcSubagentFrame } from "@oh-my-pi/pi-coding-agent/modes/rpc/rpc-types";
-import { AgentLifecycleManager } from "@oh-my-pi/pi-coding-agent/registry/agent-lifecycle";
-import type { AgentRef } from "@oh-my-pi/pi-coding-agent/registry/agent-registry";
-import { AgentRegistry } from "@oh-my-pi/pi-coding-agent/registry/agent-registry";
-import { registerPersistedSubagents } from "@oh-my-pi/pi-coding-agent/registry/persisted-agents";
-import type { CreateAgentSessionOptions, CreateAgentSessionResult } from "@oh-my-pi/pi-coding-agent/sdk";
-import * as sdkModule from "@oh-my-pi/pi-coding-agent/sdk";
-import { AgentSession, type AgentSessionEvent } from "@oh-my-pi/pi-coding-agent/session/agent-session";
-import { AuthStorage } from "@oh-my-pi/pi-coding-agent/session/auth-storage";
-import type { CustomMessage } from "@oh-my-pi/pi-coding-agent/session/messages";
-import { convertToLlm } from "@oh-my-pi/pi-coding-agent/session/messages";
-import { SessionManager } from "@oh-my-pi/pi-coding-agent/session/session-manager";
-import { ModelMentionRegistry } from "@oh-my-pi/pi-coding-agent/session/model-mentions";
+import type { EffectiveExtensionRoots } from "@linxiraos/pi-coding-agent/capability/types";
+import { ModelRegistry } from "@linxiraos/pi-coding-agent/config/model-registry";
+import { parseModelPattern } from "@linxiraos/pi-coding-agent/config/model-resolver";
+import { Settings } from "@linxiraos/pi-coding-agent/config/settings";
+import { cfgCompaction } from "@linxiraos/pi-coding-agent/session/context-settings";
+import type { PreparedExtension } from "@linxiraos/pi-coding-agent/extensibility/extensions/types";
+import { MCPManager } from "@linxiraos/pi-coding-agent/mcp/manager";
+import { RpcSubagentRegistry } from "@linxiraos/pi-coding-agent/modes/rpc/rpc-subagents";
+import type { RpcSubagentFrame } from "@linxiraos/pi-coding-agent/modes/rpc/rpc-types";
+import { AgentLifecycleManager } from "@linxiraos/pi-coding-agent/registry/agent-lifecycle";
+import type { AgentRef } from "@linxiraos/pi-coding-agent/registry/agent-registry";
+import { AgentRegistry } from "@linxiraos/pi-coding-agent/registry/agent-registry";
+import { registerPersistedSubagents } from "@linxiraos/pi-coding-agent/registry/persisted-agents";
+import type { CreateAgentSessionOptions, CreateAgentSessionResult } from "@linxiraos/pi-coding-agent/sdk";
+import * as sdkModule from "@linxiraos/pi-coding-agent/sdk";
+import { AgentSession, type AgentSessionEvent } from "@linxiraos/pi-coding-agent/session/agent-session";
+import { AuthStorage } from "@linxiraos/pi-coding-agent/session/auth-storage";
+import type { CustomMessage } from "@linxiraos/pi-coding-agent/session/messages";
+import { convertToLlm } from "@linxiraos/pi-coding-agent/session/messages";
+import { SessionManager } from "@linxiraos/pi-coding-agent/session/session-manager";
+import { ModelMentionRegistry } from "@linxiraos/pi-coding-agent/session/model-mentions";
 import {
 	findRetryFallbackCandidates,
 	getRetryFallbackChains,
 	type RetryFallbackResolutionContext,
 	type RetryFallbackRole,
 	resolveRetryFallbackChainKey,
-} from "@oh-my-pi/pi-coding-agent/session/retry-fallback-chains";
-import { getBundledModel } from "@oh-my-pi/pi-catalog/models";
-import { FileSessionStorage } from "@oh-my-pi/pi-coding-agent/session/session-storage";
-import * as executorModule from "@oh-my-pi/pi-coding-agent/task/executor";
-import { createPersistedSubagentReviverFactory } from "@oh-my-pi/pi-coding-agent/task/persisted-revive";
-import { PerCallModelError, PerCallModelUnavailableError } from "@oh-my-pi/pi-coding-agent/task/model-approval";
-import { cfgTaskMaxEffort } from "@oh-my-pi/pi-coding-agent/task/settings";
-import * as discoveryModule from "@oh-my-pi/pi-coding-agent/task/discovery";
-import type { AgentDefinition } from "@oh-my-pi/pi-coding-agent/task/types";
-import { buildWakeRelayBody } from "@oh-my-pi/pi-coding-agent/task/executor";
-import type { SingleResult } from "@oh-my-pi/pi-coding-agent/task/task-details";
-import type { ConfiguredThinkingLevel } from "@oh-my-pi/pi-coding-agent/utils/render-utils";
-import { EventBus } from "@oh-my-pi/pi-coding-agent/utils/event-bus";
-import { IrcBus } from "@oh-my-pi/pi-coding-agent/irc/bus";
-import { type IrcMessage } from "@oh-my-pi/pi-coding-agent/irc/irc-types";
-import { TempDir } from "@oh-my-pi/pi-utils";
+} from "@linxiraos/pi-coding-agent/session/retry-fallback-chains";
+import { getBundledModel } from "@linxiraos/pi-catalog/models";
+import { FileSessionStorage } from "@linxiraos/pi-coding-agent/session/session-storage";
+import * as executorModule from "@linxiraos/pi-coding-agent/task/executor";
+import { createPersistedSubagentReviverFactory } from "@linxiraos/pi-coding-agent/task/persisted-revive";
+import { PerCallModelError, PerCallModelUnavailableError } from "@linxiraos/pi-coding-agent/task/model-approval";
+import { cfgTaskMaxEffort } from "@linxiraos/pi-coding-agent/task/settings";
+import * as discoveryModule from "@linxiraos/pi-coding-agent/task/discovery";
+import type { AgentDefinition } from "@linxiraos/pi-coding-agent/task/types";
+import { buildWakeRelayBody } from "@linxiraos/pi-coding-agent/task/executor";
+import type { SingleResult } from "@linxiraos/pi-coding-agent/task/task-details";
+import type { ConfiguredThinkingLevel } from "@linxiraos/pi-coding-agent/utils/render-utils";
+import { EventBus } from "@linxiraos/pi-coding-agent/utils/event-bus";
+import { IrcBus } from "@linxiraos/pi-coding-agent/irc/bus";
+import { type IrcMessage } from "@linxiraos/pi-coding-agent/irc/irc-types";
+import { TempDir } from "@linxiraos/pi-utils";
 import { localSession } from "../helpers/local-session";
 import { createSessionDefaults } from "../helpers/session-defaults";
 
-import { cfgAdvisorEnabled } from "@oh-my-pi/pi-coding-agent/advisor/settings";
+import { cfgAdvisorEnabled } from "@linxiraos/pi-coding-agent/advisor/settings";
 
 const tempDirs: TempDir[] = [];
 

@@ -4,11 +4,11 @@
  * so the prompt sends the annotated picture. A value that is not a picture changes nothing.
  */
 import { describe, expect, test } from "bun:test";
-import { createRoot, isUiNode, type JSXNode, type UiEvent, type UiNode } from "@oh-my-pi/pi-tui";
-import { getBlob } from "@oh-my-pi/pi-tui/native/blobs";
-import { describeTree } from "@oh-my-pi/pi-tui/testing/corpus";
-import { staticEnvironment } from "@oh-my-pi/pi-tui/term/paint";
-import { currentTheme } from "@oh-my-pi/pi-tui/theme/runtime";
+import { createRoot, isUiNode, type JSXNode, type UiEvent, type UiNode } from "@linxiraos/pi-tui";
+import { getBlob } from "@linxiraos/pi-tui/native/blobs";
+import { describeTree } from "@linxiraos/pi-tui/testing/corpus";
+import { staticEnvironment } from "@linxiraos/pi-tui/term/paint";
+import { currentTheme } from "@linxiraos/pi-tui/theme/runtime";
 import { Composer, ComposerChips, type DraftImage } from "../../../src/ui/composer";
 
 const PNG_1PX = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAAAAAA6fptVAAAACklEQVR4nGNgAAAAAgABSK+kcQAAAABJRU5ErkJggg==";

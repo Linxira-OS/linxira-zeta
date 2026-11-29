@@ -1,12 +1,12 @@
 import { afterEach, beforeEach, describe, expect, type Mock, test, vi } from "bun:test";
-import * as compatAuth from "@oh-my-pi/pi-catalog/compat/auth";
+import * as compatAuth from "@linxiraos/pi-catalog/compat/auth";
 import * as fs from "node:fs/promises";
 import * as os from "node:os";
 import * as path from "node:path";
-import { AuthStorage, SqliteAuthCredentialStore } from "@oh-my-pi/pi-ai/auth-storage";
-import * as AIError from "@oh-my-pi/pi-ai/error";
-import * as registry from "@oh-my-pi/pi-ai/registry";
-import type { OAuthCredentials, OAuthPrompt } from "@oh-my-pi/pi-ai/registry/oauth/types";
+import { AuthStorage, SqliteAuthCredentialStore } from "@linxiraos/pi-ai/auth-storage";
+import * as AIError from "@linxiraos/pi-ai/error";
+import * as registry from "@linxiraos/pi-ai/registry";
+import type { OAuthCredentials, OAuthPrompt } from "@linxiraos/pi-ai/registry/oauth/types";
 import { removeWithRetries } from "../../utils/src/temp";
 
 // No bundled auth rule declares a `login-warning`, so the test declares one for a built-in login.

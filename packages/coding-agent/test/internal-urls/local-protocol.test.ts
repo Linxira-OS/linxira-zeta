@@ -8,8 +8,8 @@ import {
 	resolveLocalRoot,
 	listLocalFiles,
 	resolveLocalUrlToPath,
-} from "@oh-my-pi/pi-coding-agent/internal-urls";
-import { removeWithRetries } from "@oh-my-pi/pi-utils";
+} from "@linxiraos/pi-coding-agent/internal-urls";
+import { removeWithRetries } from "@linxiraos/pi-utils";
 
 async function withTempDir<T>(fn: (dir: string) => Promise<T>): Promise<T> {
 	const dir = await fs.mkdtemp(path.join(os.tmpdir(), "local-protocol-"));

@@ -12,13 +12,13 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "bun:test";
 import { mkdirSync } from "node:fs";
 import * as fs from "node:fs/promises";
 import path from "node:path";
-import { getManagedSkillsDir } from "@oh-my-pi/pi-coding-agent/autolearn/managed-skills";
-import { resetSettingsForTest, Settings } from "@oh-my-pi/pi-coding-agent/config/settings";
-import { HindsightApi } from "@oh-my-pi/pi-coding-agent/hindsight/client";
-import type { HindsightConfig } from "@oh-my-pi/pi-coding-agent/hindsight/config";
-import { HindsightSessionState } from "@oh-my-pi/pi-coding-agent/hindsight/state";
-import { mnemopiBackend } from "@oh-my-pi/pi-coding-agent/mnemopi/backend";
-import { loadMnemopiConfig, type MnemopiBackendConfig } from "@oh-my-pi/pi-coding-agent/mnemopi/config";
+import { getManagedSkillsDir } from "@linxiraos/pi-coding-agent/autolearn/managed-skills";
+import { resetSettingsForTest, Settings } from "@linxiraos/pi-coding-agent/config/settings";
+import { HindsightApi } from "@linxiraos/pi-coding-agent/hindsight/client";
+import type { HindsightConfig } from "@linxiraos/pi-coding-agent/hindsight/config";
+import { HindsightSessionState } from "@linxiraos/pi-coding-agent/hindsight/state";
+import { mnemopiBackend } from "@linxiraos/pi-coding-agent/mnemopi/backend";
+import { loadMnemopiConfig, type MnemopiBackendConfig } from "@linxiraos/pi-coding-agent/mnemopi/config";
 import {
 	getMnemopiScopedDbPaths,
 	getMnemopiSessionState,
@@ -26,17 +26,17 @@ import {
 	loadMnemopiCore,
 	MnemopiSessionState,
 	setMnemopiSessionState,
-} from "@oh-my-pi/pi-coding-agent/mnemopi/state";
-import type { AgentSessionEventListener } from "@oh-my-pi/pi-coding-agent/session/agent-session";
-import type { ToolSession } from "@oh-my-pi/pi-coding-agent/tools/index";
-import { LearnTool } from "@oh-my-pi/pi-coding-agent/tools/learn";
-import { MemoryEditTool } from "@oh-my-pi/pi-coding-agent/tools/memory-edit";
-import { MemoryRecallTool } from "@oh-my-pi/pi-coding-agent/tools/memory-recall";
-import { MemoryReflectTool } from "@oh-my-pi/pi-coding-agent/tools/memory-reflect";
-import { MemoryRetainTool } from "@oh-my-pi/pi-coding-agent/tools/memory-retain";
-import { resetMemoryForTests } from "@oh-my-pi/pi-mnemopi";
-import { currentLoopPhase, isEnoent, logger, TempDir } from "@oh-my-pi/pi-utils";
-import { getAgentDir, setAgentDir } from "@oh-my-pi/pi-utils/dirs";
+} from "@linxiraos/pi-coding-agent/mnemopi/state";
+import type { AgentSessionEventListener } from "@linxiraos/pi-coding-agent/session/agent-session";
+import type { ToolSession } from "@linxiraos/pi-coding-agent/tools/index";
+import { LearnTool } from "@linxiraos/pi-coding-agent/tools/learn";
+import { MemoryEditTool } from "@linxiraos/pi-coding-agent/tools/memory-edit";
+import { MemoryRecallTool } from "@linxiraos/pi-coding-agent/tools/memory-recall";
+import { MemoryReflectTool } from "@linxiraos/pi-coding-agent/tools/memory-reflect";
+import { MemoryRetainTool } from "@linxiraos/pi-coding-agent/tools/memory-retain";
+import { resetMemoryForTests } from "@linxiraos/pi-mnemopi";
+import { currentLoopPhase, isEnoent, logger, TempDir } from "@linxiraos/pi-utils";
+import { getAgentDir, setAgentDir } from "@linxiraos/pi-utils/dirs";
 
 // Mnemopi is lazy-loaded at runtime; preload it for synchronous state construction.
 await Promise.all([loadMnemopi(), loadMnemopiCore()]);

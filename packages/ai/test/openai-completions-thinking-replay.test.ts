@@ -18,10 +18,10 @@
  * valid across continuations.
  */
 import { describe, expect, it } from "bun:test";
-import { renderDemotedThinking } from "@oh-my-pi/pi-ai/dialect";
-import { convertMessages } from "@oh-my-pi/pi-ai/providers/openai-completions";
-import type { AssistantMessage, Message, Model, ModelSpec, ThinkingContent, UserMessage } from "@oh-my-pi/pi-ai/types";
-import { buildModel } from "@oh-my-pi/pi-catalog/build";
+import { renderDemotedThinking } from "@linxiraos/pi-ai/dialect";
+import { convertMessages } from "@linxiraos/pi-ai/providers/openai-completions";
+import type { AssistantMessage, Message, Model, ModelSpec, ThinkingContent, UserMessage } from "@linxiraos/pi-ai/types";
+import { buildModel } from "@linxiraos/pi-catalog/build";
 
 const zeroUsage = {
 	input: 0,

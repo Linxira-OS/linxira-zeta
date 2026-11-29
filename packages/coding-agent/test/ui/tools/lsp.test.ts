@@ -1,7 +1,7 @@
 import { expect, test } from "bun:test";
-import { createRoot } from "@oh-my-pi/pi-tui";
-import { paintNode } from "@oh-my-pi/pi-tui/term/paint";
-import { CORPUS_NOW, corpusEnvironment } from "@oh-my-pi/pi-tui/testing/corpus";
+import { createRoot } from "@linxiraos/pi-tui";
+import { paintNode } from "@linxiraos/pi-tui/term/paint";
+import { CORPUS_NOW, corpusEnvironment } from "@linxiraos/pi-tui/testing/corpus";
 import "../../../src/ui/styles/tools/lsp";
 import { type LspArgs, lspPresenter } from "../../../src/ui/tools/lsp";
 import { toolNode, toolScreenSuite } from "./presenter-corpus";

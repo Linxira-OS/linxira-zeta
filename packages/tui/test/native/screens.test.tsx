@@ -1,4 +1,4 @@
-/** @jsxImportSource @oh-my-pi/pi-tui */
+/** @jsxImportSource @linxiraos/pi-tui */
 /**
  * Pages and sheets on a native host: which surface a layer node is drawn on,
  * what the terminal's focus names, and who sees the keys and events.
@@ -11,9 +11,9 @@ import {
 	type SurfaceTemplate,
 	signal,
 	type UiNode,
-} from "@oh-my-pi/pi-tui";
-import { TspConnection } from "@oh-my-pi/pi-tui/native/connection";
-import { NativeSurfaces } from "@oh-my-pi/pi-tui/native/screens";
+} from "@linxiraos/pi-tui";
+import { TspConnection } from "@linxiraos/pi-tui/native/connection";
+import { NativeSurfaces } from "@linxiraos/pi-tui/native/screens";
 import { FakeTern, type FakeTernOptions, ManualClock } from "./fake-tern";
 
 interface Harness {

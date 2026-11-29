@@ -1,11 +1,11 @@
 import { describe, expect, it } from "bun:test";
-import { type } from "@oh-my-pi/omptype";
-import { agentLoop } from "@oh-my-pi/pi-agent-core/agent-loop";
-import { SpeculativeOperationCoordinator } from "@oh-my-pi/pi-agent-core/speculative-execution";
-import type { AgentTool, AgentMessage, AgentContext, AgentLoopConfig } from "@oh-my-pi/pi-agent-core/types";
-import type { Message } from "@oh-my-pi/pi-ai";
-import { createMockModel } from "@oh-my-pi/pi-ai/providers/mock";
-import { AssistantMessageEventStream } from "@oh-my-pi/pi-ai/utils/event-stream";
+import { type } from "@linxiraos/zeta-schema";
+import { agentLoop } from "@linxiraos/pi-agent-core/agent-loop";
+import { SpeculativeOperationCoordinator } from "@linxiraos/pi-agent-core/speculative-execution";
+import type { AgentTool, AgentMessage, AgentContext, AgentLoopConfig } from "@linxiraos/pi-agent-core/types";
+import type { Message } from "@linxiraos/pi-ai";
+import { createMockModel } from "@linxiraos/pi-ai/providers/mock";
+import { AssistantMessageEventStream } from "@linxiraos/pi-ai/utils/event-stream";
 import { createAssistantMessage, createUserMessage } from "./helpers";
 
 // Identity converter for tests - just passes through standard messages

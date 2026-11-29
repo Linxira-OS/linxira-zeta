@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it, type Mock, vi } from "bun:test";
-import { InputController } from "@oh-my-pi/pi-coding-agent/modes/controllers/input-controller";
-import type { InteractiveModeContext } from "@oh-my-pi/pi-coding-agent/modes/types";
-import { KeybindingsManager } from "@oh-my-pi/pi-coding-agent/config/keybindings/keybindings";
+import { InputController } from "@linxiraos/pi-coding-agent/modes/controllers/input-controller";
+import type { InteractiveModeContext } from "@linxiraos/pi-coding-agent/modes/types";
+import { KeybindingsManager } from "@linxiraos/pi-coding-agent/config/keybindings/keybindings";
 
 interface SuspendCtx {
 	ctx: InteractiveModeContext;

@@ -1,9 +1,9 @@
 import { describe, expect, it, spyOn } from "bun:test";
-import { defaultConvertToLlm } from "@oh-my-pi/pi-agent-core/compaction";
-import type { AssistantMessage, Model } from "@oh-my-pi/pi-ai";
-import { getBundledModel } from "@oh-my-pi/pi-catalog/models";
-import { convertToLlm, LIVE_DELEGATION_MESSAGE_TYPE } from "@oh-my-pi/pi-coding-agent/session/messages";
-import { buildSessionContext } from "@oh-my-pi/pi-coding-agent/session/session-context";
+import { defaultConvertToLlm } from "@linxiraos/pi-agent-core/compaction";
+import type { AssistantMessage, Model } from "@linxiraos/pi-ai";
+import { getBundledModel } from "@linxiraos/pi-catalog/models";
+import { convertToLlm, LIVE_DELEGATION_MESSAGE_TYPE } from "@linxiraos/pi-coding-agent/session/messages";
+import { buildSessionContext } from "@linxiraos/pi-coding-agent/session/session-context";
 import type {
 	BranchSummaryEntry,
 	CompactionEntry,
@@ -11,8 +11,8 @@ import type {
 	SessionEntry,
 	SessionMessageEntry,
 	ThinkingLevelChangeEntry,
-} from "@oh-my-pi/pi-coding-agent/session/session-entries";
-import * as snapcompact from "@oh-my-pi/snapcompact";
+} from "@linxiraos/pi-coding-agent/session/session-entries";
+import * as snapcompact from "@linxiraos/zeta-compact";
 
 function msg(id: string, parentId: string | null, role: "user" | "assistant", text: string): SessionMessageEntry {
 	const base = { type: "message" as const, id, parentId, timestamp: "2025-01-01T00:00:00Z" };

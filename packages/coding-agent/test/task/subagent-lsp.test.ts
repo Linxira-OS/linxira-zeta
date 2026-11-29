@@ -2,29 +2,29 @@ import { afterEach, describe, expect, it, vi } from "bun:test";
 import * as fs from "node:fs/promises";
 import * as os from "node:os";
 import * as path from "node:path";
-import type { AssistantMessage } from "@oh-my-pi/pi-ai";
-import type { ModelRegistry } from "@oh-my-pi/pi-coding-agent/config/model-registry";
-import { Settings } from "@oh-my-pi/pi-coding-agent/config/settings";
-import type { LoadExtensionsResult } from "@oh-my-pi/pi-coding-agent/extensibility/extensions/types";
+import type { AssistantMessage } from "@linxiraos/pi-ai";
+import type { ModelRegistry } from "@linxiraos/pi-coding-agent/config/model-registry";
+import { Settings } from "@linxiraos/pi-coding-agent/config/settings";
+import type { LoadExtensionsResult } from "@linxiraos/pi-coding-agent/extensibility/extensions/types";
 import {
 	cfgLspDiagnosticsOnEdit,
 	cfgLspDiagnosticsOnWrite,
 	cfgLspFormatOnWrite,
-} from "@oh-my-pi/pi-coding-agent/lsp/settings";
-import type { PlanModeState } from "@oh-my-pi/pi-coding-agent/plan-mode/state";
-import type { CreateAgentSessionOptions, CreateAgentSessionResult } from "@oh-my-pi/pi-coding-agent/sdk";
-import * as sdkModule from "@oh-my-pi/pi-coding-agent/sdk";
-import type { AgentSession, AgentSessionEvent, PromptOptions } from "@oh-my-pi/pi-coding-agent/session/agent-session";
-import { TaskTool } from "@oh-my-pi/pi-coding-agent/task";
-import * as discoveryModule from "@oh-my-pi/pi-coding-agent/task/discovery";
-import type { AgentDefinition } from "@oh-my-pi/pi-coding-agent/task/types";
-import type { TaskParams } from "@oh-my-pi/pi-coding-agent/task/task-details";
-import type { IsolationHandle, WorktreeBaseline } from "@oh-my-pi/pi-coding-agent/task/worktree";
-import * as worktreeModule from "@oh-my-pi/pi-coding-agent/task/worktree";
-import type { ToolSession } from "@oh-my-pi/pi-coding-agent/tools";
-import { removeWithRetries } from "@oh-my-pi/pi-utils";
-import "@oh-my-pi/pi-coding-agent/tools/yield";
-import { EventBus } from "@oh-my-pi/pi-coding-agent/utils/event-bus";
+} from "@linxiraos/pi-coding-agent/lsp/settings";
+import type { PlanModeState } from "@linxiraos/pi-coding-agent/plan-mode/state";
+import type { CreateAgentSessionOptions, CreateAgentSessionResult } from "@linxiraos/pi-coding-agent/sdk";
+import * as sdkModule from "@linxiraos/pi-coding-agent/sdk";
+import type { AgentSession, AgentSessionEvent, PromptOptions } from "@linxiraos/pi-coding-agent/session/agent-session";
+import { TaskTool } from "@linxiraos/pi-coding-agent/task";
+import * as discoveryModule from "@linxiraos/pi-coding-agent/task/discovery";
+import type { AgentDefinition } from "@linxiraos/pi-coding-agent/task/types";
+import type { TaskParams } from "@linxiraos/pi-coding-agent/task/task-details";
+import type { IsolationHandle, WorktreeBaseline } from "@linxiraos/pi-coding-agent/task/worktree";
+import * as worktreeModule from "@linxiraos/pi-coding-agent/task/worktree";
+import type { ToolSession } from "@linxiraos/pi-coding-agent/tools";
+import { removeWithRetries } from "@linxiraos/pi-utils";
+import "@linxiraos/pi-coding-agent/tools/yield";
+import { EventBus } from "@linxiraos/pi-coding-agent/utils/event-bus";
 import { createSessionDefaults } from "../helpers/session-defaults";
 
 const TEST_TASK: TaskParams = { agent: "task", name: "CheckLsp", task: "Inspect LSP tools." };

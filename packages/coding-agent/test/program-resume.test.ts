@@ -9,9 +9,9 @@ import {
 	reportProgramResume,
 	resendProgramResume,
 	resetProgramResumeForTests,
-} from "@oh-my-pi/pi-coding-agent/utils/program-resume";
-import { getProgramResumeToken, OSC_7577_TOKEN_ENV } from "@oh-my-pi/pi-coding-agent/utils/program-resume-token";
-import { setTerminalHeadless } from "@oh-my-pi/pi-utils";
+} from "@linxiraos/pi-coding-agent/utils/program-resume";
+import { getProgramResumeToken, OSC_7577_TOKEN_ENV } from "@linxiraos/pi-coding-agent/utils/program-resume-token";
+import { setTerminalHeadless } from "@linxiraos/pi-utils";
 
 const SPEC_TOKEN = "dummy-token-replace-me";
 const SPEC_TIME = 1_795_543_200;

@@ -4,8 +4,8 @@ import {
 	describeAutoUpdate,
 	RETRY_AFTER_MS,
 	shouldStartWorker,
-} from "@oh-my-pi/pi-coding-agent/cli/auto-update";
-import { VERSION } from "@oh-my-pi/pi-utils";
+} from "@linxiraos/pi-coding-agent/cli/auto-update";
+import { VERSION } from "@linxiraos/pi-utils";
 
 /** A version newer than the running build. */
 const NEWER = "999.0.0";

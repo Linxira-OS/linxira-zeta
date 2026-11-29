@@ -1,15 +1,15 @@
 import { afterEach, describe, expect, it } from "bun:test";
-import type { AgentTool } from "@oh-my-pi/pi-agent-core";
+import type { AgentTool } from "@linxiraos/pi-agent-core";
 import * as path from "node:path";
 import * as vm from "node:vm";
-import { Settings } from "@oh-my-pi/pi-coding-agent/config/settings";
+import { Settings } from "@linxiraos/pi-coding-agent/config/settings";
 import {
 	registerArtifactsDir,
 	resetRegisteredArtifactDirsForTests,
-} from "@oh-my-pi/pi-coding-agent/internal-urls/registry-helpers";
-import type { ToolSession } from "@oh-my-pi/pi-coding-agent/tools";
-import { ReadTool } from "@oh-my-pi/pi-coding-agent/tools/read";
-import { TempDir } from "@oh-my-pi/pi-utils/temp";
+} from "@linxiraos/pi-coding-agent/internal-urls/registry-helpers";
+import type { ToolSession } from "@linxiraos/pi-coding-agent/tools";
+import { ReadTool } from "@linxiraos/pi-coding-agent/tools/read";
+import { TempDir } from "@linxiraos/pi-utils/temp";
 import { AgentRegistry } from "../../src/registry/agent-registry";
 import type { AgentSession } from "../../src/session/agent-session";
 import { createHelpers } from "../../src/eval/js/shared/helpers";

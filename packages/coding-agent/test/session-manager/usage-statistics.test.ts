@@ -1,8 +1,8 @@
 import { describe, expect, it } from "bun:test";
-import { buildSessionContext } from "@oh-my-pi/pi-coding-agent/session/session-context";
-import { resolveSessionLeafId } from "@oh-my-pi/pi-coding-agent/session/session-entries";
-import { SessionManager } from "@oh-my-pi/pi-coding-agent/session/session-manager";
-import { TempDir } from "@oh-my-pi/pi-utils";
+import { buildSessionContext } from "@linxiraos/pi-coding-agent/session/session-context";
+import { resolveSessionLeafId } from "@linxiraos/pi-coding-agent/session/session-entries";
+import { SessionManager } from "@linxiraos/pi-coding-agent/session/session-manager";
+import { TempDir } from "@linxiraos/pi-utils";
 
 describe("SessionManager usage statistics", () => {
 	const modelUsage = {

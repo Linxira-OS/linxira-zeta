@@ -13,26 +13,26 @@
  */
 import { afterEach, beforeEach, describe, expect, it, spyOn } from "bun:test";
 import * as fsp from "node:fs/promises";
-import { generateRoomKey, importRoomKey } from "@oh-my-pi/pi-coding-agent/collab/crypto";
-import { CollabGuestLink } from "@oh-my-pi/pi-coding-agent/collab/guest";
-import { MAX_AUTO_REJOINS } from "@oh-my-pi/pi-wire";
-import { CollabHost } from "@oh-my-pi/pi-coding-agent/collab/host";
+import { generateRoomKey, importRoomKey } from "@linxiraos/pi-coding-agent/collab/crypto";
+import { CollabGuestLink } from "@linxiraos/pi-coding-agent/collab/guest";
+import { MAX_AUTO_REJOINS } from "@linxiraos/pi-wire";
+import { CollabHost } from "@linxiraos/pi-coding-agent/collab/host";
 import {
 	COLLAB_PROTO,
 	type CollabFrame,
 	type CollabSessionState,
 	formatCollabLink,
 	parseCollabLink,
-} from "@oh-my-pi/pi-coding-agent/collab/protocol";
-import { CollabSocket } from "@oh-my-pi/pi-coding-agent/collab/relay-client";
-import { Settings } from "@oh-my-pi/pi-coding-agent/config/settings";
+} from "@linxiraos/pi-coding-agent/collab/protocol";
+import { CollabSocket } from "@linxiraos/pi-coding-agent/collab/relay-client";
+import { Settings } from "@linxiraos/pi-coding-agent/config/settings";
 import type {
 	ExtensionAskDialogQuestion,
 	ExtensionUIDialogOptions,
 	ExtensionUISelectItem,
-} from "@oh-my-pi/pi-coding-agent/extensibility/extensions/types";
-import { ExtensionUiController } from "@oh-my-pi/pi-coding-agent/modes/controllers/extension-ui-controller";
-import type { InteractiveModeContext, InteractiveSelectorDialogOptions } from "@oh-my-pi/pi-coding-agent/modes/types";
+} from "@linxiraos/pi-coding-agent/extensibility/extensions/types";
+import { ExtensionUiController } from "@linxiraos/pi-coding-agent/modes/controllers/extension-ui-controller";
+import type { InteractiveModeContext, InteractiveSelectorDialogOptions } from "@linxiraos/pi-coding-agent/modes/types";
 import { createInteractiveModeContext } from "../helpers/interactive-mode-context";
 import { installInMemoryRelay, uninstallInMemoryRelay } from "./helpers/in-memory-relay";
 import { instrumentRelay, waitFor } from "./helpers/throttled-host";

@@ -1,8 +1,8 @@
 import { describe, expect, it } from "bun:test";
-import { streamGoogle } from "@oh-my-pi/pi-ai/providers/google";
-import { CONTINUATION_MAX_ATTEMPTS } from "@oh-my-pi/pi-ai/providers/google-shared";
-import type { AssistantMessage, Context, FetchImpl, Model } from "@oh-my-pi/pi-ai/types";
-import { buildModel } from "@oh-my-pi/pi-catalog/build";
+import { streamGoogle } from "@linxiraos/pi-ai/providers/google";
+import { CONTINUATION_MAX_ATTEMPTS } from "@linxiraos/pi-ai/providers/google-shared";
+import type { AssistantMessage, Context, FetchImpl, Model } from "@linxiraos/pi-ai/types";
+import { buildModel } from "@linxiraos/pi-catalog/build";
 
 // Gemini 4 Hydrogen ends each 65,536-token segment of a longer generation with
 // `finishReason: CONTINUATION` and a `continuationToken`; resending the request with the

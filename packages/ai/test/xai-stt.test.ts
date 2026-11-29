@@ -1,8 +1,8 @@
 import { describe, expect, it } from "bun:test";
-import { ValidationError } from "@oh-my-pi/pi-ai/error";
-import { TranscriptionApiError, transcribeAudio } from "@oh-my-pi/pi-ai/transcription";
-import { buildModel } from "@oh-my-pi/pi-catalog/build";
-import type { Api, FetchImpl, Model } from "@oh-my-pi/pi-catalog/types";
+import { ValidationError } from "@linxiraos/pi-ai/error";
+import { TranscriptionApiError, transcribeAudio } from "@linxiraos/pi-ai/transcription";
+import { buildModel } from "@linxiraos/pi-catalog/build";
+import type { Api, FetchImpl, Model } from "@linxiraos/pi-catalog/types";
 
 const AUDIO = new Uint8Array([0x49, 0x44, 0x33, 0x04, 0x00, 0x01]);
 

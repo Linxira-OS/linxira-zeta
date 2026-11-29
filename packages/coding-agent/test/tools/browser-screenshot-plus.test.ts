@@ -1,14 +1,14 @@
 import { afterAll, describe, expect, test } from "bun:test";
 import * as fs from "node:fs/promises";
-import type { Model } from "@oh-my-pi/pi-ai";
-import { getBundledModel } from "@oh-my-pi/pi-catalog/models";
-import { Settings } from "@oh-my-pi/pi-coding-agent/config/settings";
-import { disposeAllVmContexts } from "@oh-my-pi/pi-coding-agent/eval/js/context-manager";
-import { createBrowserPrelude } from "@oh-my-pi/pi-coding-agent/tools/browser";
-import { releaseAllTabs } from "@oh-my-pi/pi-coding-agent/tools/browser/tab-supervisor";
-import { EvalTool } from "@oh-my-pi/pi-coding-agent/tools/eval";
-import type { ScreenshotResult } from "@oh-my-pi/pi-coding-agent/tools/browser/tab-protocol";
-import type { ToolSession } from "@oh-my-pi/pi-coding-agent/tools/index";
+import type { Model } from "@linxiraos/pi-ai";
+import { getBundledModel } from "@linxiraos/pi-catalog/models";
+import { Settings } from "@linxiraos/pi-coding-agent/config/settings";
+import { disposeAllVmContexts } from "@linxiraos/pi-coding-agent/eval/js/context-manager";
+import { createBrowserPrelude } from "@linxiraos/pi-coding-agent/tools/browser";
+import { releaseAllTabs } from "@linxiraos/pi-coding-agent/tools/browser/tab-supervisor";
+import { EvalTool } from "@linxiraos/pi-coding-agent/tools/eval";
+import type { ScreenshotResult } from "@linxiraos/pi-coding-agent/tools/browser/tab-protocol";
+import type { ToolSession } from "@linxiraos/pi-coding-agent/tools/index";
 import { chromiumAvailable } from "./chromium-probe";
 
 const CHROMIUM_AVAILABLE = await chromiumAvailable();

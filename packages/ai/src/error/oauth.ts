@@ -25,7 +25,9 @@ export type OAuthErrorKind =
 	/** Subscription/payment gate: plan required or purchase action needed. */
 	| "entitlement"
 	/** OIDC / endpoint discovery failed. */
-	| "discovery";
+	| "discovery"
+	/** Account/user provisioning is incomplete; the provider must onboard or verify it. */
+	| "provisioning";
 
 export interface OAuthErrorOptions {
 	kind?: OAuthErrorKind;

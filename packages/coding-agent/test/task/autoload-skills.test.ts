@@ -2,19 +2,19 @@ import { afterEach, describe, expect, it, type Mock, vi } from "bun:test";
 import * as fs from "node:fs/promises";
 import * as os from "node:os";
 import * as path from "node:path";
-import { Settings } from "@oh-my-pi/pi-coding-agent/config/settings";
-import type { Skill } from "@oh-my-pi/pi-coding-agent/extensibility/skills";
-import * as skillsModule from "@oh-my-pi/pi-coding-agent/extensibility/skills";
-import type { CreateAgentSessionResult } from "@oh-my-pi/pi-coding-agent/sdk";
-import * as sdkModule from "@oh-my-pi/pi-coding-agent/sdk";
-import type { AgentSession, AgentSessionEvent, PromptOptions } from "@oh-my-pi/pi-coding-agent/session/agent-session";
-import { SKILL_PROMPT_MESSAGE_TYPE } from "@oh-my-pi/pi-coding-agent/session/messages";
-import * as discoveryModule from "@oh-my-pi/pi-coding-agent/task/discovery";
-import { runSubprocess } from "@oh-my-pi/pi-coding-agent/task/executor";
-import { runStructuredSubagent } from "@oh-my-pi/pi-coding-agent/task/structured-subagent";
-import type { AgentDefinition } from "@oh-my-pi/pi-coding-agent/task/types";
-import type { ToolSession } from "@oh-my-pi/pi-coding-agent/tools";
-import { EventBus } from "@oh-my-pi/pi-coding-agent/utils/event-bus";
+import { Settings } from "@linxiraos/pi-coding-agent/config/settings";
+import type { Skill } from "@linxiraos/pi-coding-agent/extensibility/skills";
+import * as skillsModule from "@linxiraos/pi-coding-agent/extensibility/skills";
+import type { CreateAgentSessionResult } from "@linxiraos/pi-coding-agent/sdk";
+import * as sdkModule from "@linxiraos/pi-coding-agent/sdk";
+import type { AgentSession, AgentSessionEvent, PromptOptions } from "@linxiraos/pi-coding-agent/session/agent-session";
+import { SKILL_PROMPT_MESSAGE_TYPE } from "@linxiraos/pi-coding-agent/session/messages";
+import * as discoveryModule from "@linxiraos/pi-coding-agent/task/discovery";
+import { runSubprocess } from "@linxiraos/pi-coding-agent/task/executor";
+import { runStructuredSubagent } from "@linxiraos/pi-coding-agent/task/structured-subagent";
+import type { AgentDefinition } from "@linxiraos/pi-coding-agent/task/types";
+import type { ToolSession } from "@linxiraos/pi-coding-agent/tools";
+import { EventBus } from "@linxiraos/pi-coding-agent/utils/event-bus";
 import { createSessionDefaults } from "../helpers/session-defaults";
 
 // ── Helpers ────────────────────────────────────────────────────────────────
@@ -67,7 +67,7 @@ function createSessionResult(session: AgentSession): CreateAgentSessionResult {
 	return {
 		session,
 		extensionsResult:
-			{} as unknown as import("@oh-my-pi/pi-coding-agent/extensibility/extensions/types").LoadExtensionsResult,
+			{} as unknown as import("@linxiraos/pi-coding-agent/extensibility/extensions/types").LoadExtensionsResult,
 		setToolUIContext: () => {},
 		eventBus: new EventBus(),
 	};
@@ -96,7 +96,7 @@ describe("autoloadSkills in executor", () => {
 		settings: Settings.isolated(),
 		modelRegistry: {
 			refresh: async () => {},
-		} as unknown as import("@oh-my-pi/pi-coding-agent/config/model-registry").ModelRegistry,
+		} as unknown as import("@linxiraos/pi-coding-agent/config/model-registry").ModelRegistry,
 		enableLsp: false,
 	};
 

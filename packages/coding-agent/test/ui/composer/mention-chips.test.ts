@@ -1,5 +1,5 @@
 import { describe, expect, it } from "bun:test";
-import { currentTheme } from "@oh-my-pi/pi-tui/theme/runtime";
+import { currentTheme } from "@linxiraos/pi-tui/theme/runtime";
 import { mentionChipAtomizer } from "../../../src/ui/composer/mention-chips";
 
 /** The active theme's glyph for a mention kind (`mention.<kind>`). */

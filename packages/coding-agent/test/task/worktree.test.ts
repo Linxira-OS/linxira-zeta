@@ -16,11 +16,11 @@ import {
 	IsolationBaselineTooLargeError,
 	mergeTaskBranches,
 	parseIsolationBackend,
-} from "@oh-my-pi/pi-coding-agent/task/worktree";
-import { readRetainedMountBackend } from "@oh-my-pi/pi-coding-agent/task/isolation-ownership";
-import * as natives from "@oh-my-pi/pi-natives";
-import * as vcs from "@oh-my-pi/pi-natives/vcs";
-import { removeWithRetries, setWorktreesDir } from "@oh-my-pi/pi-utils";
+} from "@linxiraos/pi-coding-agent/task/worktree";
+import { readRetainedMountBackend } from "@linxiraos/pi-coding-agent/task/isolation-ownership";
+import * as natives from "@linxiraos/pi-natives";
+import * as vcs from "@linxiraos/pi-natives/vcs";
+import { removeWithRetries, setWorktreesDir } from "@linxiraos/pi-utils";
 
 const tempDirs: string[] = [];
 

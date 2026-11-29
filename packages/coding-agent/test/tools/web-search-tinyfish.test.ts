@@ -1,8 +1,8 @@
 import { afterAll, describe, expect, it, vi } from "bun:test";
-import type { AuthStorage, FetchImpl } from "@oh-my-pi/pi-ai";
-import { ModelRegistry } from "@oh-my-pi/pi-coding-agent/config/model-registry";
-import { searchTinyFish } from "@oh-my-pi/pi-coding-agent/web/search/providers/tinyfish";
-import { SearchProviderError } from "@oh-my-pi/pi-coding-agent/web/search/types";
+import type { AuthStorage, FetchImpl } from "@linxiraos/pi-ai";
+import { ModelRegistry } from "@linxiraos/pi-coding-agent/config/model-registry";
+import { searchTinyFish } from "@linxiraos/pi-coding-agent/web/search/providers/tinyfish";
+import { SearchProviderError } from "@linxiraos/pi-coding-agent/web/search/types";
 import { createInMemoryAuthStorage } from "../helpers/agent-session-setup";
 
 const TEST_KEY = "test-tinyfish-key";

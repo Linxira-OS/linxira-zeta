@@ -1,4 +1,4 @@
-/** @jsxImportSource @oh-my-pi/pi-tui */
+/** @jsxImportSource @linxiraos/pi-tui */
 /**
  * Corpus parity of `primitives/image` (an `image` node in a terminal without
  * an image protocol) and `primitives/sparkline` (the sparkline helpers the
@@ -12,19 +12,19 @@
 import { describe, expect, test } from "bun:test";
 import * as fs from "node:fs";
 import * as path from "node:path";
-import { createRoot, isUiNode, signal, type UiNode } from "@oh-my-pi/pi-tui";
-import { registerBlob } from "@oh-my-pi/pi-tui/native/blobs";
-import { paintNode } from "@oh-my-pi/pi-tui/term/paint";
-import { fitSparkValues, peakBuckets, sparkline } from "@oh-my-pi/pi-tui/term/painters/chart";
-import { firstCellDiff } from "@oh-my-pi/pi-tui/testing/cells";
+import { createRoot, isUiNode, signal, type UiNode } from "@linxiraos/pi-tui";
+import { registerBlob } from "@linxiraos/pi-tui/native/blobs";
+import { paintNode } from "@linxiraos/pi-tui/term/paint";
+import { fitSparkValues, peakBuckets, sparkline } from "@linxiraos/pi-tui/term/painters/chart";
+import { firstCellDiff } from "@linxiraos/pi-tui/testing/cells";
 import {
 	CORPUS_DIR,
 	type CorpusCase,
 	corpusEnvironment,
 	describeTree,
 	firstDiff,
-} from "@oh-my-pi/pi-tui/testing/corpus";
-import { loadThemeSync } from "@oh-my-pi/pi-tui/theme/loader";
+} from "@linxiraos/pi-tui/testing/corpus";
+import { loadThemeSync } from "@linxiraos/pi-tui/theme/loader";
 
 const theme = loadThemeSync("dark");
 

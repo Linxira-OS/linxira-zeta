@@ -2,19 +2,19 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "bun:test";
 import * as fs from "node:fs/promises";
 import * as os from "node:os";
 import * as path from "node:path";
-import { Settings } from "@oh-my-pi/pi-coding-agent/config/settings";
-import type { ToolSession } from "@oh-my-pi/pi-coding-agent/tools";
-import { GitlabTool } from "@oh-my-pi/pi-coding-agent/tools/gl";
-import { parseCanonicalGitlabProject } from "@oh-my-pi/pi-coding-agent/tools/gl-common";
-import { mrLocalBranchName } from "@oh-my-pi/pi-coding-agent/tools/gl-mr-checkout";
-import { toGitlabIsoDateBound } from "@oh-my-pi/pi-coding-agent/tools/gl-search";
-import { resetDefaultGitlabProjectMemoForTests } from "@oh-my-pi/pi-coding-agent/tools/glab-mr";
-import { getCached, putCached, resetForTests as resetGithubCache } from "@oh-my-pi/pi-coding-agent/tools/github-cache";
-import { gitlab } from "@oh-my-pi/pi-coding-agent/utils/gitlab";
-import type { GlToolDetails } from "@oh-my-pi/pi-coding-agent/tools/details/gitlab";
-import { removeWithRetries, spillFileName } from "@oh-my-pi/pi-utils";
+import { Settings } from "@linxiraos/pi-coding-agent/config/settings";
+import type { ToolSession } from "@linxiraos/pi-coding-agent/tools";
+import { GitlabTool } from "@linxiraos/pi-coding-agent/tools/gl";
+import { parseCanonicalGitlabProject } from "@linxiraos/pi-coding-agent/tools/gl-common";
+import { mrLocalBranchName } from "@linxiraos/pi-coding-agent/tools/gl-mr-checkout";
+import { toGitlabIsoDateBound } from "@linxiraos/pi-coding-agent/tools/gl-search";
+import { resetDefaultGitlabProjectMemoForTests } from "@linxiraos/pi-coding-agent/tools/glab-mr";
+import { getCached, putCached, resetForTests as resetGithubCache } from "@linxiraos/pi-coding-agent/tools/github-cache";
+import { gitlab } from "@linxiraos/pi-coding-agent/utils/gitlab";
+import type { GlToolDetails } from "@linxiraos/pi-coding-agent/tools/details/gitlab";
+import { removeWithRetries, spillFileName } from "@linxiraos/pi-utils";
 import { mockSchedulerWaitWithClock } from "../helpers/mock-scheduler-clock";
-import { ToolError } from "@oh-my-pi/pi-coding-agent/tools/tool-errors";
+import { ToolError } from "@linxiraos/pi-coding-agent/tools/tool-errors";
 
 const ENV_KEYS = [
 	"OMP_GITHUB_CACHE_DB",

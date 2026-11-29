@@ -1,13 +1,13 @@
 import { afterEach, beforeAll, beforeEach, describe, expect, it } from "bun:test";
 import * as zlib from "node:zlib";
-import { decodePng } from "@oh-my-pi/pi-coding-agent/tools/browser/screenshot";
+import { decodePng } from "@linxiraos/pi-coding-agent/tools/browser/screenshot";
 import {
 	fitImage,
 	formatDimensionNote,
 	readImageHeaderDimensions,
 	resizeImage,
-} from "@oh-my-pi/pi-coding-agent/utils/image-resize";
-import { encodeRawPng } from "@oh-my-pi/pi-coding-agent/utils/png-encode";
+} from "@linxiraos/pi-coding-agent/utils/image-resize";
+import { encodeRawPng } from "@linxiraos/pi-coding-agent/utils/png-encode";
 
 describe("readImageHeaderDimensions", () => {
 	it.each([

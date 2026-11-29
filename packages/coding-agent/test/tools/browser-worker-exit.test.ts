@@ -1,18 +1,18 @@
 import { afterAll, describe, expect, it, spyOn } from "bun:test";
-import type { ImageContent, TextContent } from "@oh-my-pi/pi-ai";
-import { Settings } from "@oh-my-pi/pi-coding-agent/config/settings";
-import { disposeAllVmContexts } from "@oh-my-pi/pi-coding-agent/eval/js/context-manager";
-import * as toolBridge from "@oh-my-pi/pi-coding-agent/eval/js/tool-bridge";
-import { createBrowserPrelude } from "@oh-my-pi/pi-coding-agent/tools/browser";
+import type { ImageContent, TextContent } from "@linxiraos/pi-ai";
+import { Settings } from "@linxiraos/pi-coding-agent/config/settings";
+import { disposeAllVmContexts } from "@linxiraos/pi-coding-agent/eval/js/context-manager";
+import * as toolBridge from "@linxiraos/pi-coding-agent/eval/js/tool-bridge";
+import { createBrowserPrelude } from "@linxiraos/pi-coding-agent/tools/browser";
 import {
 	getTab,
 	listTabs,
 	releaseAllTabs,
 	releaseTab,
 	runInTab,
-} from "@oh-my-pi/pi-coding-agent/tools/browser/tab-supervisor";
-import type { WorkerInbound } from "@oh-my-pi/pi-coding-agent/tools/browser/tab-protocol";
-import type { ToolSession } from "@oh-my-pi/pi-coding-agent/tools/index";
+} from "@linxiraos/pi-coding-agent/tools/browser/tab-supervisor";
+import type { WorkerInbound } from "@linxiraos/pi-coding-agent/tools/browser/tab-protocol";
+import type { ToolSession } from "@linxiraos/pi-coding-agent/tools/index";
 import { rejectionOf } from "../helpers/rejection";
 import { chromiumAvailable } from "./chromium-probe";
 

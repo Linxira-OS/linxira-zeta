@@ -1,9 +1,9 @@
 import { afterAll, beforeAll, describe, expect, it } from "bun:test";
 import * as fs from "node:fs";
 import * as path from "node:path";
-import type { WasmGrammarInfo } from "@oh-my-pi/pi-natives";
-import { installGrammar } from "@oh-my-pi/pi-coding-agent/utils/grammars";
-import { TempDir } from "@oh-my-pi/pi-utils";
+import type { WasmGrammarInfo } from "@linxiraos/pi-natives";
+import { installGrammar } from "@linxiraos/pi-coding-agent/utils/grammars";
+import { TempDir } from "@linxiraos/pi-utils";
 
 const RELEASE = "grammars-test";
 const WASM = new Uint8Array([

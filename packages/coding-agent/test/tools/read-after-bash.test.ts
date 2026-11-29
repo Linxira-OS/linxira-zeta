@@ -8,14 +8,14 @@ import {
 	type AgentToolContext,
 	agentLoop,
 	type ToolCallContext,
-} from "@oh-my-pi/pi-agent-core";
-import type { Message, ToolResultMessage } from "@oh-my-pi/pi-ai";
-import { createMockModel } from "@oh-my-pi/pi-ai/providers/mock";
-import { Settings } from "@oh-my-pi/pi-coding-agent/config/settings";
-import type { ToolSession } from "@oh-my-pi/pi-coding-agent/tools";
-import { BashTool } from "@oh-my-pi/pi-coding-agent/tools/bash";
-import { ReadTool } from "@oh-my-pi/pi-coding-agent/tools/read";
-import { removeWithRetries } from "@oh-my-pi/pi-utils";
+} from "@linxiraos/pi-agent-core";
+import type { Message, ToolResultMessage } from "@linxiraos/pi-ai";
+import { createMockModel } from "@linxiraos/pi-ai/providers/mock";
+import { Settings } from "@linxiraos/pi-coding-agent/config/settings";
+import type { ToolSession } from "@linxiraos/pi-coding-agent/tools";
+import { BashTool } from "@linxiraos/pi-coding-agent/tools/bash";
+import { ReadTool } from "@linxiraos/pi-coding-agent/tools/read";
+import { removeWithRetries } from "@linxiraos/pi-utils";
 
 const temporaryDirectories: string[] = [];
 

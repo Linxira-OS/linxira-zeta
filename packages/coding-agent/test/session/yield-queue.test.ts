@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
-import { type AgentMessage, ASIDE_MESSAGE_COMMIT, type CommittableAsideMessage } from "@oh-my-pi/pi-agent-core";
-import { YieldQueue } from "@oh-my-pi/pi-coding-agent/session/yield-queue";
+import { type AgentMessage, ASIDE_MESSAGE_COMMIT, type CommittableAsideMessage } from "@linxiraos/pi-agent-core";
+import { YieldQueue } from "@linxiraos/pi-coding-agent/session/yield-queue";
 import { liveAfterGc } from "../helpers/gc";
 import { rejectionOf } from "../helpers/rejection";
 

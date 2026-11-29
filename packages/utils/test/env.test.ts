@@ -13,7 +13,7 @@ import {
 	setInteractiveHost,
 	stripGitRepoLocationEnv,
 	withOmpOtelEnv,
-} from "@oh-my-pi/pi-utils/env";
+} from "@linxiraos/pi-utils/env";
 
 const tempDirs: string[] = [];
 

@@ -3,20 +3,20 @@ import * as fs from "node:fs/promises";
 import * as os from "node:os";
 import * as path from "node:path";
 import { stripVTControlCharacters } from "node:util";
-import type { EffectiveExtensionRoots } from "@oh-my-pi/pi-coding-agent/capability/types";
-import { Settings } from "@oh-my-pi/pi-coding-agent/config/settings";
-import { PluginManager } from "@oh-my-pi/pi-coding-agent/extensibility/plugins";
+import type { EffectiveExtensionRoots } from "@linxiraos/pi-coding-agent/capability/types";
+import { Settings } from "@linxiraos/pi-coding-agent/config/settings";
+import { PluginManager } from "@linxiraos/pi-coding-agent/extensibility/plugins";
 import {
 	MarketplaceManager,
 	writeInstalledPluginsRegistry,
-} from "@oh-my-pi/pi-coding-agent/extensibility/plugins/marketplace";
-import { loadSkills } from "@oh-my-pi/pi-coding-agent/extensibility/skills";
-import type { InteractiveModeContext } from "@oh-my-pi/pi-coding-agent/modes/types";
-import { executeBuiltinSlashCommand } from "@oh-my-pi/pi-coding-agent/slash-commands/builtin-registry";
-import * as piUtils from "@oh-my-pi/pi-utils";
-import { printRows } from "@oh-my-pi/pi-coding-agent/ui/print-rows";
-import type { JSXNode } from "@oh-my-pi/pi-tui";
-import { removeWithRetries } from "@oh-my-pi/pi-utils";
+} from "@linxiraos/pi-coding-agent/extensibility/plugins/marketplace";
+import { loadSkills } from "@linxiraos/pi-coding-agent/extensibility/skills";
+import type { InteractiveModeContext } from "@linxiraos/pi-coding-agent/modes/types";
+import { executeBuiltinSlashCommand } from "@linxiraos/pi-coding-agent/slash-commands/builtin-registry";
+import * as piUtils from "@linxiraos/pi-utils";
+import { printRows } from "@linxiraos/pi-coding-agent/ui/print-rows";
+import type { JSXNode } from "@linxiraos/pi-tui";
+import { removeWithRetries } from "@linxiraos/pi-utils";
 
 // A session refreshes skills with its own effective roots, never the process-wide CLI injection
 // (`--no-extensions` in an earlier in-process `runRootCommand` leaves it at explicit-only).

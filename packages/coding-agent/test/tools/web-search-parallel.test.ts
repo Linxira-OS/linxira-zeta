@@ -1,11 +1,11 @@
 import { afterAll, afterEach, beforeEach, describe, expect, it, setSystemTime, vi } from "bun:test";
-import { AuthStorage, type FetchImpl } from "@oh-my-pi/pi-ai";
-import { ModelRegistry } from "@oh-my-pi/pi-coding-agent/config/model-registry";
-import { resolveConfigValue } from "@oh-my-pi/pi-coding-agent/config/resolve-config-value";
-import type { AgentStorage } from "@oh-my-pi/pi-coding-agent/session/agent-storage";
-import { searchWithParallel } from "@oh-my-pi/pi-coding-agent/web/parallel";
-import { ParallelProvider, searchParallel } from "@oh-my-pi/pi-coding-agent/web/search/providers/parallel";
-import { USER_AGENT } from "@oh-my-pi/pi-utils";
+import { AuthStorage, type FetchImpl } from "@linxiraos/pi-ai";
+import { ModelRegistry } from "@linxiraos/pi-coding-agent/config/model-registry";
+import { resolveConfigValue } from "@linxiraos/pi-coding-agent/config/resolve-config-value";
+import type { AgentStorage } from "@linxiraos/pi-coding-agent/session/agent-storage";
+import { searchWithParallel } from "@linxiraos/pi-coding-agent/web/parallel";
+import { ParallelProvider, searchParallel } from "@linxiraos/pi-coding-agent/web/search/providers/parallel";
+import { USER_AGENT } from "@linxiraos/pi-utils";
 import { createInMemoryAuthStorage } from "../helpers/agent-session-setup";
 
 const anonymousAuthStorage = createInMemoryAuthStorage();

@@ -7,8 +7,8 @@ import type {
 	ArchiveGrepHit,
 	ArchiveMessage,
 	ArchiveStat,
-} from "@oh-my-pi/pi-coding-agent/archive/activity";
-import type { ArchiveTranscript } from "@oh-my-pi/pi-coding-agent/archive/transcript";
+} from "@linxiraos/pi-coding-agent/archive/activity";
+import type { ArchiveTranscript } from "@linxiraos/pi-coding-agent/archive/transcript";
 import type {
 	ArchiveProject,
 	ArchivePrompt,
@@ -16,19 +16,19 @@ import type {
 	ArchiveSearchHit,
 	ArchiveSession,
 	ArchiveSessionDetail,
-} from "@oh-my-pi/pi-coding-agent/archive/archive";
-import { createArchivePrelude } from "@oh-my-pi/pi-coding-agent/archive/prelude-definition";
-import { Settings } from "@oh-my-pi/pi-coding-agent/config/settings";
-import { HistoryStorage } from "@oh-my-pi/pi-coding-agent/session/history-storage";
+} from "@linxiraos/pi-coding-agent/archive/archive";
+import { createArchivePrelude } from "@linxiraos/pi-coding-agent/archive/prelude-definition";
+import { Settings } from "@linxiraos/pi-coding-agent/config/settings";
+import { HistoryStorage } from "@linxiraos/pi-coding-agent/session/history-storage";
 import {
 	closeSessionIndex,
 	recordSessionRecap,
 	recordSessionTitle,
-} from "@oh-my-pi/pi-coding-agent/session/session-index";
-import { sessionDirForCwd } from "@oh-my-pi/pi-coding-agent/session/session-paths";
-import { syncTranscripts } from "@oh-my-pi/pi-coding-agent/daemon/modules/transcripts";
-import type { ToolSession } from "@oh-my-pi/pi-coding-agent/tools";
-import { getConfigRootDir, removeSyncWithRetries, setAgentDir } from "@oh-my-pi/pi-utils";
+} from "@linxiraos/pi-coding-agent/session/session-index";
+import { sessionDirForCwd } from "@linxiraos/pi-coding-agent/session/session-paths";
+import { syncTranscripts } from "@linxiraos/pi-coding-agent/daemon/modules/transcripts";
+import type { ToolSession } from "@linxiraos/pi-coding-agent/tools";
+import { getConfigRootDir, removeSyncWithRetries, setAgentDir } from "@linxiraos/pi-utils";
 import { makeAssistantMessage } from "./session-manager/helpers";
 
 const originalAgentDir = process.env.PI_CODING_AGENT_DIR;

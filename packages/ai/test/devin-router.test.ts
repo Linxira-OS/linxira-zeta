@@ -1,8 +1,8 @@
 import { describe, expect, it } from "bun:test";
 import { gunzipSync } from "node:zlib";
-import { streamDevin } from "@oh-my-pi/pi-ai/providers/devin";
-import type { Context, Model } from "@oh-my-pi/pi-ai/types";
-import { buildModel } from "@oh-my-pi/pi-catalog/build";
+import { streamDevin } from "@linxiraos/pi-ai/providers/devin";
+import type { Context, Model } from "@linxiraos/pi-ai/types";
+import { buildModel } from "@linxiraos/pi-catalog/build";
 import {
 	type AssignModelRequest,
 	AssignModelRequestSchema,
@@ -18,9 +18,9 @@ import {
 	type ModelUsageStats,
 	ModelUsageStatsSchema,
 	StopReason,
-} from "@oh-my-pi/pi-catalog/discovery/devin-proto";
-import { create, fromBinary, toBinary } from "@oh-my-pi/pi-catalog/discovery/protobuf";
-import type { DevinCompat, ModelSpec } from "@oh-my-pi/pi-catalog/types";
+} from "@linxiraos/pi-catalog/discovery/devin-proto";
+import { create, fromBinary, toBinary } from "@linxiraos/pi-catalog/discovery/protobuf";
+import type { DevinCompat, ModelSpec } from "@linxiraos/pi-catalog/types";
 
 const AUTH_PAYLOAD = toBinary(GetUserJwtResponseSchema, create(GetUserJwtResponseSchema, { userJwt: "user-jwt" }));
 

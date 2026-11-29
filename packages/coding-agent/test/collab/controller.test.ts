@@ -14,52 +14,52 @@ import { afterAll, afterEach, beforeEach, describe, expect, it, type Mock, spyOn
 import * as fs from "node:fs/promises";
 import * as os from "node:os";
 import * as path from "node:path";
-import { closeModelCache } from "@oh-my-pi/pi-catalog/model-cache";
-import { CollabController } from "@oh-my-pi/pi-coding-agent/collab/controller";
-import { importRoomKey } from "@oh-my-pi/pi-coding-agent/collab/crypto";
-import { CollabGuestLink } from "@oh-my-pi/pi-coding-agent/collab/guest";
-import { CollabHost, CollabHostStoppedError } from "@oh-my-pi/pi-coding-agent/collab/host";
-import { COLLAB_PROTO, type CollabFrame, parseCollabLink } from "@oh-my-pi/pi-coding-agent/collab/protocol";
-import * as registry from "@oh-my-pi/pi-coding-agent/collab/registry";
-import { CollabSocket } from "@oh-my-pi/pi-coding-agent/collab/relay-client";
-import { parseArgs } from "@oh-my-pi/pi-coding-agent/cli/args";
-import { ModelRegistry } from "@oh-my-pi/pi-coding-agent/config/model-registry";
-import { resetSettingsForTest, Settings } from "@oh-my-pi/pi-coding-agent/config/settings";
-import * as pluginHelpers from "@oh-my-pi/pi-coding-agent/discovery/helpers";
-import { clearOmpExtensionCliRoots } from "@oh-my-pi/pi-coding-agent/discovery/omp-extension-roots";
-import { runRootCommand } from "@oh-my-pi/pi-coding-agent/main";
-import { InteractiveMode } from "@oh-my-pi/pi-coding-agent/modes/interactive-mode";
-import { beginStartupComposer } from "@oh-my-pi/pi-coding-agent/modes/startup-composer";
-import { stopPendingStartupComposer } from "@oh-my-pi/pi-coding-agent/modes/startup-frame";
-import type { InteractiveModeContext } from "@oh-my-pi/pi-coding-agent/modes/types";
-import { AgentStorage } from "@oh-my-pi/pi-coding-agent/session/agent-storage";
-import { AuthStorage } from "@oh-my-pi/pi-coding-agent/session/auth-storage";
-import { HistoryStorage } from "@oh-my-pi/pi-coding-agent/session/history-storage";
-import { closeSessionIndex } from "@oh-my-pi/pi-coding-agent/session/session-index";
-import { executeBuiltinSlashCommand } from "@oh-my-pi/pi-coding-agent/slash-commands/builtin-registry";
-import { getProjectDir, isInteractiveHost, setInteractiveHost, setProjectDir } from "@oh-my-pi/pi-utils";
-import * as utils from "@oh-my-pi/pi-utils";
-import { memoryTerminal } from "@oh-my-pi/pi-tui/testing/memory-terminal";
-import { createTestTerminal } from "@oh-my-pi/pi-tui/testing/terminal";
+import { closeModelCache } from "@linxiraos/pi-catalog/model-cache";
+import { CollabController } from "@linxiraos/pi-coding-agent/collab/controller";
+import { importRoomKey } from "@linxiraos/pi-coding-agent/collab/crypto";
+import { CollabGuestLink } from "@linxiraos/pi-coding-agent/collab/guest";
+import { CollabHost, CollabHostStoppedError } from "@linxiraos/pi-coding-agent/collab/host";
+import { COLLAB_PROTO, type CollabFrame, parseCollabLink } from "@linxiraos/pi-coding-agent/collab/protocol";
+import * as registry from "@linxiraos/pi-coding-agent/collab/registry";
+import { CollabSocket } from "@linxiraos/pi-coding-agent/collab/relay-client";
+import { parseArgs } from "@linxiraos/pi-coding-agent/cli/args";
+import { ModelRegistry } from "@linxiraos/pi-coding-agent/config/model-registry";
+import { resetSettingsForTest, Settings } from "@linxiraos/pi-coding-agent/config/settings";
+import * as pluginHelpers from "@linxiraos/pi-coding-agent/discovery/helpers";
+import { clearOmpExtensionCliRoots } from "@linxiraos/pi-coding-agent/discovery/omp-extension-roots";
+import { runRootCommand } from "@linxiraos/pi-coding-agent/main";
+import { InteractiveMode } from "@linxiraos/pi-coding-agent/modes/interactive-mode";
+import { beginStartupComposer } from "@linxiraos/pi-coding-agent/modes/startup-composer";
+import { stopPendingStartupComposer } from "@linxiraos/pi-coding-agent/modes/startup-frame";
+import type { InteractiveModeContext } from "@linxiraos/pi-coding-agent/modes/types";
+import { AgentStorage } from "@linxiraos/pi-coding-agent/session/agent-storage";
+import { AuthStorage } from "@linxiraos/pi-coding-agent/session/auth-storage";
+import { HistoryStorage } from "@linxiraos/pi-coding-agent/session/history-storage";
+import { closeSessionIndex } from "@linxiraos/pi-coding-agent/session/session-index";
+import { executeBuiltinSlashCommand } from "@linxiraos/pi-coding-agent/slash-commands/builtin-registry";
+import { getProjectDir, isInteractiveHost, setInteractiveHost, setProjectDir } from "@linxiraos/pi-utils";
+import * as utils from "@linxiraos/pi-utils";
+import { memoryTerminal } from "@linxiraos/pi-tui/testing/memory-terminal";
+import { createTestTerminal } from "@linxiraos/pi-tui/testing/terminal";
 import { AppFrame } from "../../src/modes/interactive/frame";
 import { Shell } from "../../src/ui/shell/shell";
 import { initTheme } from "../../src/ui/theme/service";
 import { createTestSession, type TestSessionContext } from "../utilities";
 import { FakeWebSocket, installInMemoryRelay, uninstallInMemoryRelay } from "./helpers/in-memory-relay";
 
-import { cfgCollabAutoStart } from "@oh-my-pi/pi-coding-agent/collab/settings";
-import { cfgAdvisorEnabled } from "@oh-my-pi/pi-coding-agent/advisor/settings";
-import { CfgProtocolHandler } from "@oh-my-pi/pi-coding-agent/internal-urls/cfg-protocol";
-import { parseInternalUrl } from "@oh-my-pi/pi-coding-agent/internal-urls/parse";
-import type { ToolSession } from "@oh-my-pi/pi-coding-agent/tools";
+import { cfgCollabAutoStart } from "@linxiraos/pi-coding-agent/collab/settings";
+import { cfgAdvisorEnabled } from "@linxiraos/pi-coding-agent/advisor/settings";
+import { CfgProtocolHandler } from "@linxiraos/pi-coding-agent/internal-urls/cfg-protocol";
+import { parseInternalUrl } from "@linxiraos/pi-coding-agent/internal-urls/parse";
+import type { ToolSession } from "@linxiraos/pi-coding-agent/tools";
 import {
 	cfgMarketplaceAutoUpdate,
 	cfgStartupChangelogMode,
 	cfgStartupCheckUpdate,
 	cfgStartupSetupWizard,
 	cfgStartupShowSplash,
-} from "@oh-my-pi/pi-coding-agent/modes/settings";
-import { currentTheme, setCurrentTheme } from "@oh-my-pi/pi-tui/theme/runtime";
+} from "@linxiraos/pi-coding-agent/modes/settings";
+import { currentTheme, setCurrentTheme } from "@linxiraos/pi-tui/theme/runtime";
 
 const restoreTheme = currentTheme();
 afterAll(() => setCurrentTheme(restoreTheme));

@@ -1,12 +1,12 @@
 import { describe, expect, it } from "bun:test";
 import * as path from "node:path";
-import { SqliteAuthCredentialStore } from "@oh-my-pi/pi-ai/auth-storage";
-import type { FetchImpl } from "@oh-my-pi/pi-ai/types";
-import { Settings } from "@oh-my-pi/pi-coding-agent/config/settings";
-import { AgentStorage } from "@oh-my-pi/pi-coding-agent/session/agent-storage";
-import type { ToolSession } from "@oh-my-pi/pi-coding-agent/tools";
-import { fetchReadUrl } from "@oh-my-pi/pi-coding-agent/tools/fetch";
-import { TempDir } from "@oh-my-pi/pi-utils";
+import { SqliteAuthCredentialStore } from "@linxiraos/pi-ai/auth-storage";
+import type { FetchImpl } from "@linxiraos/pi-ai/types";
+import { Settings } from "@linxiraos/pi-coding-agent/config/settings";
+import { AgentStorage } from "@linxiraos/pi-coding-agent/session/agent-storage";
+import type { ToolSession } from "@linxiraos/pi-coding-agent/tools";
+import { fetchReadUrl } from "@linxiraos/pi-coding-agent/tools/fetch";
+import { TempDir } from "@linxiraos/pi-utils";
 import { mockFetch } from "../helpers/fetch-mock";
 
 const ARTICLE_URL = "https://example.com/article";

@@ -1,14 +1,14 @@
 import { afterEach, describe, expect, it, vi } from "bun:test";
-import { streamAnthropic } from "@oh-my-pi/pi-ai/providers/anthropic";
-import { parseCopilotUsageFrame } from "@oh-my-pi/pi-ai/providers/github-copilot-billing";
-import type { ResponseStreamEvent } from "@oh-my-pi/pi-ai/providers/openai-responses-wire";
-import { streamOpenAIResponses } from "@oh-my-pi/pi-ai/providers/openai-responses";
-import { processResponsesStream, resolveOpenAIRequestSetup } from "@oh-my-pi/pi-ai/providers/openai-shared";
-import type { AssistantMessage, Context, Model } from "@oh-my-pi/pi-ai/types";
-import { streamOpenAICompletions } from "@oh-my-pi/pi-ai/providers/openai-completions";
-import { AssistantMessageEventStream } from "@oh-my-pi/pi-ai/utils/event-stream";
-import { buildModel } from "@oh-my-pi/pi-catalog/build";
-import { COPILOT_API_HEADERS, rememberCopilotTokenBilling } from "@oh-my-pi/pi-catalog/wire/github-copilot";
+import { streamAnthropic } from "@linxiraos/pi-ai/providers/anthropic";
+import { parseCopilotUsageFrame } from "@linxiraos/pi-ai/providers/github-copilot-billing";
+import type { ResponseStreamEvent } from "@linxiraos/pi-ai/providers/openai-responses-wire";
+import { streamOpenAIResponses } from "@linxiraos/pi-ai/providers/openai-responses";
+import { processResponsesStream, resolveOpenAIRequestSetup } from "@linxiraos/pi-ai/providers/openai-shared";
+import type { AssistantMessage, Context, Model } from "@linxiraos/pi-ai/types";
+import { streamOpenAICompletions } from "@linxiraos/pi-ai/providers/openai-completions";
+import { AssistantMessageEventStream } from "@linxiraos/pi-ai/utils/event-stream";
+import { buildModel } from "@linxiraos/pi-catalog/build";
+import { COPILOT_API_HEADERS, rememberCopilotTokenBilling } from "@linxiraos/pi-catalog/wire/github-copilot";
 
 afterEach(() => {
 	vi.restoreAllMocks();

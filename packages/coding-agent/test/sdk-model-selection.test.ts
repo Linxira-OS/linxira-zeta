@@ -2,53 +2,53 @@ import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, test, vi 
 import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
-import { Effort, type FetchImpl } from "@oh-my-pi/pi-ai";
-import { buildModel } from "@oh-my-pi/pi-catalog/build";
-import { writeModelCache } from "@oh-my-pi/pi-catalog/model-cache";
-import { getBundledModel, getBundledModels } from "@oh-my-pi/pi-catalog/models";
-import { resolveModelCacheProviderId } from "@oh-my-pi/pi-catalog/provider-models";
-import { DEFAULT_MODEL_PER_PROVIDER } from "@oh-my-pi/pi-catalog/provider-models/descriptors";
-import { parseArgs } from "@oh-my-pi/pi-coding-agent/cli/args";
-import { ModelRegistry, type ProviderConfigInput } from "@oh-my-pi/pi-coding-agent/config/model-registry";
+import { Effort, type FetchImpl } from "@linxiraos/pi-ai";
+import { buildModel } from "@linxiraos/pi-catalog/build";
+import { writeModelCache } from "@linxiraos/pi-catalog/model-cache";
+import { getBundledModel, getBundledModels } from "@linxiraos/pi-catalog/models";
+import { resolveModelCacheProviderId } from "@linxiraos/pi-catalog/provider-models";
+import { DEFAULT_MODEL_PER_PROVIDER } from "@linxiraos/pi-catalog/provider-models/descriptors";
+import { parseArgs } from "@linxiraos/pi-coding-agent/cli/args";
+import { ModelRegistry, type ProviderConfigInput } from "@linxiraos/pi-coding-agent/config/model-registry";
 import {
 	formatModelStringWithRouting,
 	getModelMatchPreferences,
 	resolveModelScope,
-} from "@oh-my-pi/pi-coding-agent/config/model-resolver";
-import { resetSettingsForTest, Settings } from "@oh-my-pi/pi-coding-agent/config/settings";
+} from "@linxiraos/pi-coding-agent/config/model-resolver";
+import { resetSettingsForTest, Settings } from "@linxiraos/pi-coding-agent/config/settings";
 import {
 	buildSessionOptions as buildCliSessionOptions,
 	rebuildScopedModels,
 	resolveScopedModels,
-} from "@oh-my-pi/pi-coding-agent/main";
-import { createAgentSession, type ExtensionFactory, loadSessionExtensions } from "@oh-my-pi/pi-coding-agent/sdk";
-import * as discoveryModule from "@oh-my-pi/pi-coding-agent/task/discovery";
-import * as executorModule from "@oh-my-pi/pi-coding-agent/task/executor";
-import { getBundledAgent } from "@oh-my-pi/pi-coding-agent/task/agents";
-import { AgentStorage } from "@oh-my-pi/pi-coding-agent/session/agent-storage";
-import type { AgentSession } from "@oh-my-pi/pi-coding-agent/session/agent-session";
-import type { AuthStorage } from "@oh-my-pi/pi-coding-agent/session/auth-storage";
-import { SessionManager } from "@oh-my-pi/pi-coding-agent/session/session-manager";
+} from "@linxiraos/pi-coding-agent/main";
+import { createAgentSession, type ExtensionFactory, loadSessionExtensions } from "@linxiraos/pi-coding-agent/sdk";
+import * as discoveryModule from "@linxiraos/pi-coding-agent/task/discovery";
+import * as executorModule from "@linxiraos/pi-coding-agent/task/executor";
+import { getBundledAgent } from "@linxiraos/pi-coding-agent/task/agents";
+import { AgentStorage } from "@linxiraos/pi-coding-agent/session/agent-storage";
+import type { AgentSession } from "@linxiraos/pi-coding-agent/session/agent-session";
+import type { AuthStorage } from "@linxiraos/pi-coding-agent/session/auth-storage";
+import { SessionManager } from "@linxiraos/pi-coding-agent/session/session-manager";
 import {
 	getRetryFallbackRole,
 	installRetryFallbackRole,
 	type RetryFallbackRole,
-} from "@oh-my-pi/pi-coding-agent/session/retry-fallback-chains";
-import { getRestorableSessionModels } from "@oh-my-pi/pi-coding-agent/session/session-context";
-import { EPHEMERAL_MODEL_CHANGE_ROLE } from "@oh-my-pi/pi-coding-agent/session/session-entries";
-import { TurnRecovery, type TurnRecoveryHost } from "@oh-my-pi/pi-coding-agent/session/turn-recovery";
-import type { AgentDefinition } from "@oh-my-pi/pi-coding-agent/task/types";
-import { EventBus } from "@oh-my-pi/pi-coding-agent/utils/event-bus";
-import { removeSyncWithRetries, Snowflake } from "@oh-my-pi/pi-utils";
+} from "@linxiraos/pi-coding-agent/session/retry-fallback-chains";
+import { getRestorableSessionModels } from "@linxiraos/pi-coding-agent/session/session-context";
+import { EPHEMERAL_MODEL_CHANGE_ROLE } from "@linxiraos/pi-coding-agent/session/session-entries";
+import { TurnRecovery, type TurnRecoveryHost } from "@linxiraos/pi-coding-agent/session/turn-recovery";
+import type { AgentDefinition } from "@linxiraos/pi-coding-agent/task/types";
+import { EventBus } from "@linxiraos/pi-coding-agent/utils/event-bus";
+import { removeSyncWithRetries, Snowflake } from "@linxiraos/pi-utils";
 import { YAML } from "bun";
 import { createInMemoryAuthStorage } from "./helpers/agent-session-setup";
 
 import {
 	cfgCompactionModelThresholds,
 	cfgCompactionModelThresholdsEnabled,
-} from "@oh-my-pi/pi-coding-agent/session/context-settings";
-import { cfgRetryFallbackChains } from "@oh-my-pi/pi-coding-agent/session/settings";
-import { cfgDisabledProviders, cfgEnabledModels } from "@oh-my-pi/pi-coding-agent/config/model-settings";
+} from "@linxiraos/pi-coding-agent/session/context-settings";
+import { cfgRetryFallbackChains } from "@linxiraos/pi-coding-agent/session/settings";
+import { cfgDisabledProviders, cfgEnabledModels } from "@linxiraos/pi-coding-agent/config/model-settings";
 
 describe("createAgentSession deferred model pattern resolution", () => {
 	let tempDir: string;

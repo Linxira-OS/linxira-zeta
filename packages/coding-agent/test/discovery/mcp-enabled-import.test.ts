@@ -2,9 +2,9 @@ import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import * as fs from "node:fs/promises";
 import * as os from "node:os";
 import * as path from "node:path";
-import { type MCPServer, mcpCapability } from "@oh-my-pi/pi-coding-agent/capability/mcp";
-import { loadCapability } from "@oh-my-pi/pi-coding-agent/discovery";
-import { removeWithRetries } from "@oh-my-pi/pi-utils";
+import { type MCPServer, mcpCapability } from "@linxiraos/pi-coding-agent/capability/mcp";
+import { loadCapability } from "@linxiraos/pi-coding-agent/discovery";
+import { removeWithRetries } from "@linxiraos/pi-utils";
 
 // The Claude importer previously dropped the per-server `enabled` flag (issue #7652).
 // Codex/OpenCode/native already propagate it and are covered elsewhere.

@@ -1,9 +1,9 @@
-/** @jsxImportSource @oh-my-pi/pi-tui */
+/** @jsxImportSource @linxiraos/pi-tui */
 import { afterEach, expect, it } from "bun:test";
-import { signal } from "@oh-my-pi/pi-tui";
-import type { ScreenMode } from "@oh-my-pi/pi-tui/term/backend";
-import { cellGrid } from "@oh-my-pi/pi-tui/testing/cells";
-import { createTestTerminal, type TestTerminal } from "@oh-my-pi/pi-tui/testing/terminal";
+import { signal } from "@linxiraos/pi-tui";
+import type { ScreenMode } from "@linxiraos/pi-tui/term/backend";
+import { cellGrid } from "@linxiraos/pi-tui/testing/cells";
+import { createTestTerminal, type TestTerminal } from "@linxiraos/pi-tui/testing/terminal";
 
 let term: TestTerminal | undefined;
 afterEach(() => {

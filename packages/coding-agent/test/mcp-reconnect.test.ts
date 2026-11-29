@@ -6,21 +6,21 @@ import {
 	createMCPJsonRpcError,
 	MCPTransportError,
 	normalizeMCPTransportError,
-} from "@oh-my-pi/pi-coding-agent/mcp/errors";
-import { disposeLocalMcpHost } from "@oh-my-pi/pi-coding-agent/mcp/host/local";
-import { MCPManager } from "@oh-my-pi/pi-coding-agent/mcp/manager";
-import type { MCPReconnect } from "@oh-my-pi/pi-coding-agent/mcp/tool-bridge";
+} from "@linxiraos/pi-coding-agent/mcp/errors";
+import { disposeLocalMcpHost } from "@linxiraos/pi-coding-agent/mcp/host/local";
+import { MCPManager } from "@linxiraos/pi-coding-agent/mcp/manager";
+import type { MCPReconnect } from "@linxiraos/pi-coding-agent/mcp/tool-bridge";
 import {
 	createLegacyMCPToolName,
 	createMCPToolName,
 	deduplicateMCPToolsByName,
 	isRetriableConnectionError,
 	MCPTool,
-} from "@oh-my-pi/pi-coding-agent/mcp/tool-bridge";
-import type { MCPImageContent } from "@oh-my-pi/pi-coding-agent/tools/details/mcp";
-import type { MCPServerConnection, MCPToolCallResult, MCPTransport } from "@oh-my-pi/pi-coding-agent/mcp/types";
-import { ToolAbortError } from "@oh-my-pi/pi-coding-agent/tools/tool-errors";
-import { logger, removeWithRetries } from "@oh-my-pi/pi-utils";
+} from "@linxiraos/pi-coding-agent/mcp/tool-bridge";
+import type { MCPImageContent } from "@linxiraos/pi-coding-agent/tools/details/mcp";
+import type { MCPServerConnection, MCPToolCallResult, MCPTransport } from "@linxiraos/pi-coding-agent/mcp/types";
+import { ToolAbortError } from "@linxiraos/pi-coding-agent/tools/tool-errors";
+import { logger, removeWithRetries } from "@linxiraos/pi-utils";
 import { asGlobalFetch } from "./helpers/fetch-mock";
 
 // ---------------------------------------------------------------------------

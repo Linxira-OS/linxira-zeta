@@ -1,11 +1,11 @@
-/** @jsxImportSource @oh-my-pi/pi-tui */
+/** @jsxImportSource @linxiraos/pi-tui */
 import { describe, expect, it } from "bun:test";
-import { decodeSixelToPng } from "@oh-my-pi/pi-natives";
-import { createSurface, signal, startHost } from "@oh-my-pi/pi-tui";
-import { emergencyTerminalRestore } from "@oh-my-pi/pi-tui/driver/session";
-import { registerBlob, releaseBlob } from "@oh-my-pi/pi-tui/native/blobs";
-import { memoryTerminal } from "@oh-my-pi/pi-tui/testing/memory-terminal";
-import { loadThemeSync } from "@oh-my-pi/pi-tui/theme/loader";
+import { decodeSixelToPng } from "@linxiraos/pi-natives";
+import { createSurface, signal, startHost } from "@linxiraos/pi-tui";
+import { emergencyTerminalRestore } from "@linxiraos/pi-tui/driver/session";
+import { registerBlob, releaseBlob } from "@linxiraos/pi-tui/native/blobs";
+import { memoryTerminal } from "@linxiraos/pi-tui/testing/memory-terminal";
+import { loadThemeSync } from "@linxiraos/pi-tui/theme/loader";
 import { KittyTerminal } from "kitty-vt-wasm";
 
 const theme = loadThemeSync("dark");

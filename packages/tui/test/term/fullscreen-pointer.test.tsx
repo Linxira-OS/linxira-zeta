@@ -1,8 +1,8 @@
-/** @jsxImportSource @oh-my-pi/pi-tui */
+/** @jsxImportSource @linxiraos/pi-tui */
 import { afterEach, describe, expect, it, vi } from "bun:test";
-import { signal } from "@oh-my-pi/pi-tui";
-import type { MouseEvent } from "@oh-my-pi/pi-tui/driver/contract";
-import { createTestTerminal, type TestTerminal, type TestTerminalOptions } from "@oh-my-pi/pi-tui/testing/terminal";
+import { signal } from "@linxiraos/pi-tui";
+import type { MouseEvent } from "@linxiraos/pi-tui/driver/contract";
+import { createTestTerminal, type TestTerminal, type TestTerminalOptions } from "@linxiraos/pi-tui/testing/terminal";
 import { TranscriptWheel } from "../../src/term/transcript-wheel";
 
 let term: TestTerminal;

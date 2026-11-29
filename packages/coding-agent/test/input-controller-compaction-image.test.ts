@@ -21,11 +21,11 @@
  */
 
 import { beforeAll, describe, expect, mock, test } from "bun:test";
-import type { ImageContent } from "@oh-my-pi/pi-ai";
-import { InputController } from "@oh-my-pi/pi-coding-agent/modes/controllers/input-controller";
-import type { CompactionQueuedMessage, InteractiveModeContext } from "@oh-my-pi/pi-coding-agent/modes/types";
-import { UiHelpers } from "@oh-my-pi/pi-coding-agent/modes/utils/ui-helpers";
-import type { RestoredQueuedMessage } from "@oh-my-pi/pi-coding-agent/session/agent-session";
+import type { ImageContent } from "@linxiraos/pi-ai";
+import { InputController } from "@linxiraos/pi-coding-agent/modes/controllers/input-controller";
+import type { CompactionQueuedMessage, InteractiveModeContext } from "@linxiraos/pi-coding-agent/modes/types";
+import { UiHelpers } from "@linxiraos/pi-coding-agent/modes/utils/ui-helpers";
+import type { RestoredQueuedMessage } from "@linxiraos/pi-coding-agent/session/agent-session";
 import { Composer } from "../src/ui/composer/composer";
 import { initTheme } from "../src/ui/theme/service";
 

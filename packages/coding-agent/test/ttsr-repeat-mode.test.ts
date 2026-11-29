@@ -1,10 +1,10 @@
 import { describe, expect, it, vi } from "bun:test";
-import type { Agent, AgentEvent, AgentMessage } from "@oh-my-pi/pi-agent-core";
-import type { AssistantMessage } from "@oh-my-pi/pi-ai";
-import { buildRuleFromMarkdown, createSourceMeta } from "@oh-my-pi/pi-coding-agent/discovery/helpers";
-import { TtsrManager, type TtsrMatchContext } from "@oh-my-pi/pi-coding-agent/export/ttsr";
-import type { SessionManager } from "@oh-my-pi/pi-coding-agent/session/session-manager";
-import { TtsrCoordinator, type TtsrCoordinatorHost } from "@oh-my-pi/pi-coding-agent/session/ttsr-coordinator";
+import type { Agent, AgentEvent, AgentMessage } from "@linxiraos/pi-agent-core";
+import type { AssistantMessage } from "@linxiraos/pi-ai";
+import { buildRuleFromMarkdown, createSourceMeta } from "@linxiraos/pi-coding-agent/discovery/helpers";
+import { TtsrManager, type TtsrMatchContext } from "@linxiraos/pi-coding-agent/export/ttsr";
+import type { SessionManager } from "@linxiraos/pi-coding-agent/session/session-manager";
+import { TtsrCoordinator, type TtsrCoordinatorHost } from "@linxiraos/pi-coding-agent/session/ttsr-coordinator";
 
 const TEXT: TtsrMatchContext = { source: "text" };
 

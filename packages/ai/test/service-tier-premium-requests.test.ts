@@ -1,5 +1,5 @@
 import { describe, expect, it } from "bun:test";
-import type { Api } from "@oh-my-pi/pi-ai/types";
+import type { Api } from "@linxiraos/pi-ai/types";
 import {
 	coerceServiceTierByFamily,
 	getPremiumServiceTierRequests,
@@ -8,8 +8,8 @@ import {
 	serviceTierFamily,
 	serviceTierOffersByAccount,
 	shouldSendServiceTier,
-} from "@oh-my-pi/pi-ai/types";
-import { classifyModel } from "@oh-my-pi/pi-catalog/compat/taxonomy";
+} from "@linxiraos/pi-ai/types";
+import { classifyModel } from "@linxiraos/pi-catalog/compat/taxonomy";
 
 const m = (provider: string, api: Api, id: string) => ({
 	provider,

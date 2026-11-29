@@ -10,14 +10,14 @@ import * as path from "node:path";
 import {
 	invalidateGithubCacheForBashCommand,
 	invalidateGithubCacheForBashResult,
-} from "@oh-my-pi/pi-coding-agent/tools/gh-cache-invalidation";
+} from "@linxiraos/pi-coding-agent/tools/gh-cache-invalidation";
 import {
 	clearAll,
 	getCached,
 	putCached,
 	resetForTests as resetCacheForTests,
-} from "@oh-my-pi/pi-coding-agent/tools/github-cache";
-import { removeWithRetries } from "@oh-my-pi/pi-utils";
+} from "@linxiraos/pi-coding-agent/tools/github-cache";
+import { removeWithRetries } from "@linxiraos/pi-utils";
 
 const REPO = "owner/example";
 

@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it } from "bun:test";
-import type { FetchImpl } from "@oh-my-pi/pi-ai/types";
-import type { UsageFetchContext, UsageFetchParams } from "@oh-my-pi/pi-ai/usage";
-import { kimiGlobalUsageProvider, kimiUsageProvider } from "@oh-my-pi/pi-ai/usage/kimi";
+import type { FetchImpl } from "@linxiraos/pi-ai/types";
+import type { UsageFetchContext, UsageFetchParams } from "@linxiraos/pi-ai/usage";
+import { kimiGlobalUsageProvider, kimiUsageProvider } from "@linxiraos/pi-ai/usage/kimi";
 
 function makeCredential(accountId?: string): UsageFetchParams["credential"] {
 	return {

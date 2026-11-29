@@ -2,19 +2,19 @@ import { afterEach, beforeEach, describe, expect, test, vi } from "bun:test";
 import * as fs from "node:fs/promises";
 import * as os from "node:os";
 import * as path from "node:path";
-import { type ContextFile, contextFileCapability } from "@oh-my-pi/pi-coding-agent/capability/context-file";
-import type { EffectiveExtensionRoots } from "@oh-my-pi/pi-coding-agent/capability/types";
-import { resetSettingsForTest, Settings } from "@oh-my-pi/pi-coding-agent/config/settings";
+import { type ContextFile, contextFileCapability } from "@linxiraos/pi-coding-agent/capability/context-file";
+import type { EffectiveExtensionRoots } from "@linxiraos/pi-coding-agent/capability/types";
+import { resetSettingsForTest, Settings } from "@linxiraos/pi-coding-agent/config/settings";
 import {
 	disableProvider,
 	enableProvider,
 	initializeWithSettings,
 	loadCapability,
-} from "@oh-my-pi/pi-coding-agent/discovery";
-import { discoverExtensionPaths } from "@oh-my-pi/pi-coding-agent/extensibility/extensions/loader";
-import { isShadowedExtension } from "@oh-my-pi/pi-coding-agent/extensibility/inventory/types";
-import { loadAllExtensions } from "@oh-my-pi/pi-coding-agent/modes/components/extensions/state-manager";
-import { __resetDirsFromEnvForTests, removeWithRetries, setAgentDir } from "@oh-my-pi/pi-utils";
+} from "@linxiraos/pi-coding-agent/discovery";
+import { discoverExtensionPaths } from "@linxiraos/pi-coding-agent/extensibility/extensions/loader";
+import { isShadowedExtension } from "@linxiraos/pi-coding-agent/extensibility/inventory/types";
+import { loadAllExtensions } from "@linxiraos/pi-coding-agent/modes/components/extensions/state-manager";
+import { __resetDirsFromEnvForTests, removeWithRetries, setAgentDir } from "@linxiraos/pi-utils";
 
 function restoreEnvValue(key: string, value: string | undefined): void {
 	if (value === undefined) {

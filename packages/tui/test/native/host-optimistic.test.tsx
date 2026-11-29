@@ -1,4 +1,4 @@
-/** @jsxImportSource @oh-my-pi/pi-tui */
+/** @jsxImportSource @linxiraos/pi-tui */
 /**
  * `startHost` in a Tern pane (`TERM_PROGRAM=tern`): the surface opens natively
  * right after the driver starts, before the `hello` reply (a loaded machine
@@ -6,9 +6,9 @@
  * the terminal never confirms it.
  */
 import { afterEach, describe, expect, it } from "bun:test";
-import { createSurface, type Host, nativeRendering, signal, startHost, type UiNode } from "@oh-my-pi/pi-tui";
-import { encodeTspJson } from "@oh-my-pi/pi-tui/native/apc";
-import { loadThemeSync } from "@oh-my-pi/pi-tui/theme/loader";
+import { createSurface, type Host, nativeRendering, signal, startHost, type UiNode } from "@linxiraos/pi-tui";
+import { encodeTspJson } from "@linxiraos/pi-tui/native/apc";
+import { loadThemeSync } from "@linxiraos/pi-tui/theme/loader";
 
 type Listener = (...args: never[]) => void;
 

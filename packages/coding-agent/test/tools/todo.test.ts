@@ -1,15 +1,15 @@
 import { afterAll, describe, expect, it } from "bun:test";
 import * as path from "node:path";
-import { type } from "@oh-my-pi/omptype";
-import { validateToolArguments } from "@oh-my-pi/pi-ai";
-import { Settings } from "@oh-my-pi/pi-coding-agent/config/settings";
-import type { ToolSession } from "@oh-my-pi/pi-coding-agent/tools";
+import { type } from "@linxiraos/zeta-schema";
+import { validateToolArguments } from "@linxiraos/pi-ai";
+import { Settings } from "@linxiraos/pi-coding-agent/config/settings";
+import type { ToolSession } from "@linxiraos/pi-coding-agent/tools";
 import {
 	markdownToPhases,
 	nextActionableTask,
 	resolveTodoMarkdownPath,
 	TodoTool,
-} from "@oh-my-pi/pi-coding-agent/tools";
+} from "@linxiraos/pi-coding-agent/tools";
 import {
 	selectCollapsedTodos,
 	TODO_STRIKE_FRAME_MS,
@@ -19,12 +19,12 @@ import {
 	type TodoPhase,
 	type TodoStatus,
 	todoMatchesAnyDescription,
-} from "@oh-my-pi/pi-coding-agent/tools/details/todo";
-import { createTestTerminal, type TestTerminal } from "@oh-my-pi/pi-tui/testing/terminal";
-import { loadThemeSync } from "@oh-my-pi/pi-tui/theme/loader";
+} from "@linxiraos/pi-coding-agent/tools/details/todo";
+import { createTestTerminal, type TestTerminal } from "@linxiraos/pi-tui/testing/terminal";
+import { loadThemeSync } from "@linxiraos/pi-tui/theme/loader";
 import { ToolBlock, ToolCall, type ToolCallResult } from "../../src/ui/transcript/tool-block";
 import { toolCall } from "../helpers/tool-text";
-import { currentTheme, setCurrentTheme } from "@oh-my-pi/pi-tui/theme/runtime";
+import { currentTheme, setCurrentTheme } from "@linxiraos/pi-tui/theme/runtime";
 
 const restoreTheme = currentTheme();
 afterAll(() => setCurrentTheme(restoreTheme));

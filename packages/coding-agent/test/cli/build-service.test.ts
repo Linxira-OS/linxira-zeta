@@ -8,8 +8,8 @@ import {
 	OMP_BUILD,
 	parseBuildAnswer,
 	resolveBuildHost,
-} from "@oh-my-pi/pi-coding-agent/cli/build-service";
-import { TempDir, VERSION } from "@oh-my-pi/pi-utils";
+} from "@linxiraos/pi-coding-agent/cli/build-service";
+import { TempDir, VERSION } from "@linxiraos/pi-utils";
 
 const fileName = "omp-darwin-arm64";
 const host: BuildHost = { target: "macos-arm64", asset: "darwin-arm64", windows: false };

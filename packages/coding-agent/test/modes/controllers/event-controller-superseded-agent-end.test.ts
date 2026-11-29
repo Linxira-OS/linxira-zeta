@@ -1,10 +1,10 @@
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "bun:test";
-import { resetSettingsForTest, Settings } from "@oh-my-pi/pi-coding-agent/config/settings";
-import { EventController } from "@oh-my-pi/pi-coding-agent/modes/controllers/event-controller";
+import { resetSettingsForTest, Settings } from "@linxiraos/pi-coding-agent/config/settings";
+import { EventController } from "@linxiraos/pi-coding-agent/modes/controllers/event-controller";
 import { initTheme } from "../../../src/ui/theme/service";
-import type { AgentSessionEvent } from "@oh-my-pi/pi-coding-agent/session/agent-session";
-import * as terminalSession from "@oh-my-pi/pi-tui/driver/session";
-import * as runStatus from "@oh-my-pi/pi-coding-agent/utils/run-status";
+import type { AgentSessionEvent } from "@linxiraos/pi-coding-agent/session/agent-session";
+import * as terminalSession from "@linxiraos/pi-tui/driver/session";
+import * as runStatus from "@linxiraos/pi-coding-agent/utils/run-status";
 import { createInteractiveModeContext } from "../../helpers/interactive-mode-context";
 
 /**

@@ -2,15 +2,20 @@ import { afterAll, beforeAll, describe, expect, it } from "bun:test";
 import * as fs from "node:fs/promises";
 import * as os from "node:os";
 import * as path from "node:path";
-import { cfgBinjaInstall } from "@oh-my-pi/pi-coding-agent/binja/install";
-import { cfgBinjaInstallDir } from "@oh-my-pi/pi-coding-agent/binja/settings";
-import { Settings } from "@oh-my-pi/pi-coding-agent/config/settings";
-import { cfgDisasmBackend } from "@oh-my-pi/pi-coding-agent/disasm/active";
-import { cfgDisassembler } from "@oh-my-pi/pi-coding-agent/disasm/settings";
-import { formatDatabaseHandle, parseDatabaseHandle } from "@oh-my-pi/pi-coding-agent/disasm/protocol";
-import { ghidraHostSupported } from "@oh-my-pi/pi-coding-agent/ghidra/platform";
-import { isExecutableHeader, parseFatSlices, selectSlice, splitSliceRef } from "@oh-my-pi/pi-coding-agent/disasm/store";
-import { type BinaryView, parseBinaryView } from "@oh-my-pi/pi-coding-agent/tools/read-binary";
+import { cfgBinjaInstall } from "@linxiraos/pi-coding-agent/binja/install";
+import { cfgBinjaInstallDir } from "@linxiraos/pi-coding-agent/binja/settings";
+import { Settings } from "@linxiraos/pi-coding-agent/config/settings";
+import { cfgDisasmBackend } from "@linxiraos/pi-coding-agent/disasm/active";
+import { cfgDisassembler } from "@linxiraos/pi-coding-agent/disasm/settings";
+import { formatDatabaseHandle, parseDatabaseHandle } from "@linxiraos/pi-coding-agent/disasm/protocol";
+import { ghidraHostSupported } from "@linxiraos/pi-coding-agent/ghidra/platform";
+import {
+	isExecutableHeader,
+	parseFatSlices,
+	selectSlice,
+	splitSliceRef,
+} from "@linxiraos/pi-coding-agent/disasm/store";
+import { type BinaryView, parseBinaryView } from "@linxiraos/pi-coding-agent/tools/read-binary";
 
 describe("isExecutableHeader", () => {
 	const cases: Array<[string, number[], boolean]> = [

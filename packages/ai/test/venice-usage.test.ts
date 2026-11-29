@@ -1,9 +1,9 @@
 import { describe, expect, it } from "bun:test";
 
-import { type } from "@oh-my-pi/omptype";
-import type { FetchImpl } from "@oh-my-pi/pi-ai/types";
-import { type UsageFetchParams, usageReportSchema } from "@oh-my-pi/pi-ai/usage";
-import { veniceUsageProvider } from "@oh-my-pi/pi-ai/usage/venice";
+import { type } from "@linxiraos/zeta-schema";
+import type { FetchImpl } from "@linxiraos/pi-ai/types";
+import { type UsageFetchParams, usageReportSchema } from "@linxiraos/pi-ai/usage";
+import { veniceUsageProvider } from "@linxiraos/pi-ai/usage/venice";
 
 const RATE_LIMITS_FIXTURE = {
 	data: {

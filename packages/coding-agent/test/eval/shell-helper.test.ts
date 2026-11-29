@@ -1,14 +1,14 @@
 import { afterEach, beforeEach, describe, expect, it } from "bun:test";
 import * as fs from "node:fs/promises";
 import * as path from "node:path";
-import { Settings } from "@oh-my-pi/pi-coding-agent/config/settings";
-import { disposeAllVmContexts } from "@oh-my-pi/pi-coding-agent/eval/js/context-manager";
-import { disposeAllKernelSessions } from "@oh-my-pi/pi-coding-agent/eval/py/executor";
-import { disposePyToolBridge } from "@oh-my-pi/pi-coding-agent/eval/py/tool-bridge";
-import { AgentStorage } from "@oh-my-pi/pi-coding-agent/session/agent-storage";
-import type { ToolSession } from "@oh-my-pi/pi-coding-agent/tools";
-import { EvalTool } from "@oh-my-pi/pi-coding-agent/tools/eval";
-import { $which, setAgentDir, TempDir } from "@oh-my-pi/pi-utils";
+import { Settings } from "@linxiraos/pi-coding-agent/config/settings";
+import { disposeAllVmContexts } from "@linxiraos/pi-coding-agent/eval/js/context-manager";
+import { disposeAllKernelSessions } from "@linxiraos/pi-coding-agent/eval/py/executor";
+import { disposePyToolBridge } from "@linxiraos/pi-coding-agent/eval/py/tool-bridge";
+import { AgentStorage } from "@linxiraos/pi-coding-agent/session/agent-storage";
+import type { ToolSession } from "@linxiraos/pi-coding-agent/tools";
+import { EvalTool } from "@linxiraos/pi-coding-agent/tools/eval";
+import { $which, setAgentDir, TempDir } from "@linxiraos/pi-utils";
 import { beginSettingsTest, restoreSettingsTestState, type SettingsTestState } from "../helpers/settings-test-state";
 
 let temp: TempDir;

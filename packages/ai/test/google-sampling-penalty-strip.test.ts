@@ -1,8 +1,8 @@
 import { describe, expect, it } from "bun:test";
-import type { FetchImpl } from "@oh-my-pi/pi-ai";
-import { streamGoogle } from "@oh-my-pi/pi-ai/providers/google";
-import type { AssistantMessageEvent, Context, Model } from "@oh-my-pi/pi-ai/types";
-import { buildModel } from "@oh-my-pi/pi-catalog/build";
+import type { FetchImpl } from "@linxiraos/pi-ai";
+import { streamGoogle } from "@linxiraos/pi-ai/providers/google";
+import type { AssistantMessageEvent, Context, Model } from "@linxiraos/pi-ai/types";
+import { buildModel } from "@linxiraos/pi-catalog/build";
 
 // Regression for #12784: the Gemini API (public and Vertex) has no
 // `minP`/`repetitionPenalty` fields in `generationConfig`, so

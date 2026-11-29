@@ -1,6 +1,6 @@
 import { afterAll, beforeAll, describe, expect, it } from "bun:test";
-import { launchHeadlessBrowser, type LaunchHeadlessResult } from "@oh-my-pi/pi-coding-agent/tools/browser/launch";
-import { buildStealthInjectionScriptForTest, STEALTH_SCRIPTS } from "@oh-my-pi/pi-coding-agent/tools/browser/launch";
+import { launchHeadlessBrowser, type LaunchHeadlessResult } from "@linxiraos/pi-coding-agent/tools/browser/launch";
+import { buildStealthInjectionScriptForTest, STEALTH_SCRIPTS } from "@linxiraos/pi-coding-agent/tools/browser/launch";
 import type { Server } from "bun";
 import type { Page } from "puppeteer-core";
 import { chromiumAvailable } from "../chromium-probe";

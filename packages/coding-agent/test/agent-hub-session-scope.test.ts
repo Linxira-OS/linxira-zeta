@@ -7,13 +7,13 @@ import { afterEach, describe, expect, it } from "bun:test";
 import * as fs from "node:fs/promises";
 import * as os from "node:os";
 import * as path from "node:path";
-import { Settings } from "@oh-my-pi/pi-coding-agent/config/settings";
-import { IrcBus } from "@oh-my-pi/pi-coding-agent/irc/bus";
-import { createAgentHubRuntime } from "@oh-my-pi/pi-coding-agent/modes/agent-hub-runtime";
-import type { AgentHubRemote } from "@oh-my-pi/pi-coding-agent/modes/view-model/overlays/agent-hub";
-import { AgentRegistry } from "@oh-my-pi/pi-coding-agent/registry/agent-registry";
-import type { AgentSession } from "@oh-my-pi/pi-coding-agent/session/agent-session";
-import { copySessionArtifacts } from "@oh-my-pi/pi-coding-agent/session/session-manager";
+import { Settings } from "@linxiraos/pi-coding-agent/config/settings";
+import { IrcBus } from "@linxiraos/pi-coding-agent/irc/bus";
+import { createAgentHubRuntime } from "@linxiraos/pi-coding-agent/modes/agent-hub-runtime";
+import type { AgentHubRemote } from "@linxiraos/pi-coding-agent/modes/view-model/overlays/agent-hub";
+import { AgentRegistry } from "@linxiraos/pi-coding-agent/registry/agent-registry";
+import type { AgentSession } from "@linxiraos/pi-coding-agent/session/agent-session";
+import { copySessionArtifacts } from "@linxiraos/pi-coding-agent/session/session-manager";
 import { type MountedHub, mountAgentHub } from "./helpers/agent-hub";
 
 describe("Agent Hub session scope", () => {

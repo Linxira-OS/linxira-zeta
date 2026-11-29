@@ -12,7 +12,7 @@
  *      fallback (32,768 for K2.x, 65,536 for K2.7-Code).
  */
 import { describe, expect, it } from "bun:test";
-import { buildModel } from "@oh-my-pi/pi-catalog/build";
+import { buildModel } from "@linxiraos/pi-catalog/build";
 
 const FIREWORKS_KIMI_K2_MAX_TOKENS = 32_768;
 

@@ -1,19 +1,19 @@
 import { describe, expect, it, vi } from "bun:test";
-import { isRecord } from "@oh-my-pi/pi-utils";
-import { Settings } from "@oh-my-pi/pi-coding-agent/config/settings";
-import { JsRuntime } from "@oh-my-pi/pi-coding-agent/eval/js/shared/runtime";
-import { createBrowserPrelude } from "@oh-my-pi/pi-coding-agent/tools/browser";
+import { isRecord } from "@linxiraos/pi-utils";
+import { Settings } from "@linxiraos/pi-coding-agent/config/settings";
+import { JsRuntime } from "@linxiraos/pi-coding-agent/eval/js/shared/runtime";
+import { createBrowserPrelude } from "@linxiraos/pi-coding-agent/tools/browser";
 import {
 	callInProcessTab,
 	type InProcessRunContext,
 	type InProcessRunTab,
 	runInProcessTab,
-} from "@oh-my-pi/pi-coding-agent/tools/browser/in-process-run";
-import { acquireBrowser } from "@oh-my-pi/pi-coding-agent/tools/browser/registry";
-import { acquireTab, releaseTab, runInTab } from "@oh-my-pi/pi-coding-agent/tools/browser/tab-supervisor";
-import type { SessionSnapshot } from "@oh-my-pi/pi-coding-agent/tools/browser/tab-protocol";
-import type { ToolSession } from "@oh-my-pi/pi-coding-agent/tools/index";
-import { ToolError } from "@oh-my-pi/pi-coding-agent/tools/tool-errors";
+} from "@linxiraos/pi-coding-agent/tools/browser/in-process-run";
+import { acquireBrowser } from "@linxiraos/pi-coding-agent/tools/browser/registry";
+import { acquireTab, releaseTab, runInTab } from "@linxiraos/pi-coding-agent/tools/browser/tab-supervisor";
+import type { SessionSnapshot } from "@linxiraos/pi-coding-agent/tools/browser/tab-protocol";
+import type { ToolSession } from "@linxiraos/pi-coding-agent/tools/index";
+import { ToolError } from "@linxiraos/pi-coding-agent/tools/tool-errors";
 import { type FakeAnswer, startFakeDaemon } from "./tern-fake-daemon";
 
 /** A backend tab (Tern, WebKit, cmux) whose `tab.run` code executes in this process. */

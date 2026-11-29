@@ -1,10 +1,10 @@
 import { describe, expect, it } from "bun:test";
-import { Effort } from "@oh-my-pi/pi-ai";
-import * as AIError from "@oh-my-pi/pi-ai/error";
-import { streamGoogleInteractions } from "@oh-my-pi/pi-ai/providers/google-interactions";
-import { streamSimple } from "@oh-my-pi/pi-ai/stream";
-import type { AssistantMessage, AssistantMessageEvent, Context, FetchImpl, Model, Tool } from "@oh-my-pi/pi-ai/types";
-import { buildModel } from "@oh-my-pi/pi-catalog/build";
+import { Effort } from "@linxiraos/pi-ai";
+import * as AIError from "@linxiraos/pi-ai/error";
+import { streamGoogleInteractions } from "@linxiraos/pi-ai/providers/google-interactions";
+import { streamSimple } from "@linxiraos/pi-ai/stream";
+import type { AssistantMessage, AssistantMessageEvent, Context, FetchImpl, Model, Tool } from "@linxiraos/pi-ai/types";
+import { buildModel } from "@linxiraos/pi-catalog/build";
 import { Type } from "@sinclair/typebox";
 
 // Gemini Interactions (per-user quota) contract, against frames captured from

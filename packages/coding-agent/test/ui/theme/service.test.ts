@@ -18,9 +18,9 @@ import {
 	setThemeSlot,
 	stopThemeWatcher,
 	type ThemeChange,
-} from "@oh-my-pi/pi-coding-agent/ui/theme/service";
-import { CONSERVATIVE_EMOJI } from "@oh-my-pi/pi-tui/theme/contract";
-import { currentTheme } from "@oh-my-pi/pi-tui/theme/runtime";
+} from "@linxiraos/pi-coding-agent/ui/theme/service";
+import { CONSERVATIVE_EMOJI } from "@linxiraos/pi-tui/theme/contract";
+import { currentTheme } from "@linxiraos/pi-tui/theme/runtime";
 
 const DARK_TRUECOLOR = {
 	truecolor: true,

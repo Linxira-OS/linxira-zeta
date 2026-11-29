@@ -8,9 +8,9 @@
 import { describe, expect, it } from "bun:test";
 import * as fs from "node:fs/promises";
 import * as path from "node:path";
-import { handleApi } from "@oh-my-pi/omp-stats/server";
-import { buildSessionTrace, TRACE_ETAG_VERSION, traceFingerprintForEtag } from "@oh-my-pi/omp-stats/trace";
-import { getSessionsDir } from "@oh-my-pi/pi-utils";
+import { handleApi } from "@linxiraos/zeta-stats/server";
+import { buildSessionTrace, TRACE_ETAG_VERSION, traceFingerprintForEtag } from "@linxiraos/zeta-stats/trace";
+import { getSessionsDir } from "@linxiraos/pi-utils";
 import { installStatsTestIsolation } from "./helpers/temp-agent";
 
 installStatsTestIsolation("@pi-stats-trace-etag-");

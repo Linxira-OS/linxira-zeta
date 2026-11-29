@@ -16,7 +16,7 @@ async function withCandidate(contents: string, test: (candidate: string) => void
 }
 
 const unusedCandidate =
-	"/home/u/.bun/install/global/node_modules/@oh-my-pi/pi-natives-linux-x64/pi_natives.linux-x64.node";
+	"/home/u/.bun/install/global/node_modules/@linxiraos/pi-natives-linux-x64/pi_natives.linux-x64.node";
 
 function ctxFor(version: string) {
 	return { isWorkspaceLoad: false, packageVersion: version };

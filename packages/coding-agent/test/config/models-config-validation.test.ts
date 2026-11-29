@@ -1,18 +1,18 @@
 import { describe, expect, test } from "bun:test";
 import * as fs from "node:fs";
 import * as path from "node:path";
-import { AuthStorage } from "@oh-my-pi/pi-ai";
-import { AXES } from "@oh-my-pi/pi-catalog/compat/axes";
-import { OmpErrors } from "@oh-my-pi/omptype";
-import { ModelsConfigFile } from "@oh-my-pi/pi-coding-agent/config/models-config";
-import { ModelRegistry } from "@oh-my-pi/pi-coding-agent/config/model-registry";
-import { getModelsConfigSchema } from "@oh-my-pi/pi-coding-agent/config/models-config-schema-bundle";
+import { AuthStorage } from "@linxiraos/pi-ai";
+import { AXES } from "@linxiraos/pi-catalog/compat/axes";
+import { OmpErrors } from "@linxiraos/zeta-schema";
+import { ModelsConfigFile } from "@linxiraos/pi-coding-agent/config/models-config";
+import { ModelRegistry } from "@linxiraos/pi-coding-agent/config/model-registry";
+import { getModelsConfigSchema } from "@linxiraos/pi-coding-agent/config/models-config-schema-bundle";
 import {
 	type ProviderValidationConfig,
 	validateProviderConfiguration,
-} from "@oh-my-pi/pi-coding-agent/config/models-config";
-import { type ModelsConfig, ModelsConfigSchema } from "@oh-my-pi/pi-coding-agent/config/models-config-schema";
-import { TempDir } from "@oh-my-pi/pi-utils";
+} from "@linxiraos/pi-coding-agent/config/models-config";
+import { type ModelsConfig, ModelsConfigSchema } from "@linxiraos/pi-coding-agent/config/models-config-schema";
+import { TempDir } from "@linxiraos/pi-utils";
 
 const models = [{ id: "grok-4", api: "openai-completions" as const }];
 const baseUrl = "https://api.example.invalid/v1";

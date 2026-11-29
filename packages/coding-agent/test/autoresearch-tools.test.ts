@@ -1,28 +1,28 @@
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "bun:test";
 import * as fs from "node:fs";
 import * as path from "node:path";
-import { type ImageContent, type TextContent, validateToolArguments } from "@oh-my-pi/pi-ai";
-import { createSessionRuntime } from "@oh-my-pi/pi-coding-agent/autoresearch/state";
+import { type ImageContent, type TextContent, validateToolArguments } from "@linxiraos/pi-ai";
+import { createSessionRuntime } from "@linxiraos/pi-coding-agent/autoresearch/state";
 import {
 	type AutoresearchStorage,
 	closeAllAutoresearchStorages,
 	openAutoresearchStorage,
 	type SessionRow,
-} from "@oh-my-pi/pi-coding-agent/autoresearch/storage";
-import { createInitExperimentTool } from "@oh-my-pi/pi-coding-agent/autoresearch/tools/init-experiment";
-import { createLogExperimentTool } from "@oh-my-pi/pi-coding-agent/autoresearch/tools/log-experiment";
-import { createRunExperimentTool } from "@oh-my-pi/pi-coding-agent/autoresearch/tools/run-experiment";
-import { createUpdateNotesTool } from "@oh-my-pi/pi-coding-agent/autoresearch/tools/update-notes";
+} from "@linxiraos/pi-coding-agent/autoresearch/storage";
+import { createInitExperimentTool } from "@linxiraos/pi-coding-agent/autoresearch/tools/init-experiment";
+import { createLogExperimentTool } from "@linxiraos/pi-coding-agent/autoresearch/tools/log-experiment";
+import { createRunExperimentTool } from "@linxiraos/pi-coding-agent/autoresearch/tools/run-experiment";
+import { createUpdateNotesTool } from "@linxiraos/pi-coding-agent/autoresearch/tools/update-notes";
 import type {
 	ASIData,
 	LogDetails,
 	NumericMetricMap,
 	RunDetails,
-} from "@oh-my-pi/pi-coding-agent/autoresearch/tool-details";
-import type { ExtensionAPI, ExtensionContext } from "@oh-my-pi/pi-coding-agent/extensibility/extensions";
-import { type ReadonlySessionManager, SessionManager } from "@oh-my-pi/pi-coding-agent/session/session-manager";
-import * as vcs from "@oh-my-pi/pi-natives/vcs";
-import { TempDir } from "@oh-my-pi/pi-utils";
+} from "@linxiraos/pi-coding-agent/autoresearch/tool-details";
+import type { ExtensionAPI, ExtensionContext } from "@linxiraos/pi-coding-agent/extensibility/extensions";
+import { type ReadonlySessionManager, SessionManager } from "@linxiraos/pi-coding-agent/session/session-manager";
+import * as vcs from "@linxiraos/pi-natives/vcs";
+import { TempDir } from "@linxiraos/pi-utils";
 import { $ } from "bun";
 
 afterEach(() => {

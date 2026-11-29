@@ -1,11 +1,11 @@
 import { afterEach, describe, expect, it, vi } from "bun:test";
-import type { AuthStorage } from "@oh-my-pi/pi-ai";
-import { ModelRegistry } from "@oh-my-pi/pi-coding-agent/config/model-registry";
-import { Settings } from "@oh-my-pi/pi-coding-agent/config/settings";
-import { cfgRetryFallbackChains } from "@oh-my-pi/pi-coding-agent/session/settings";
-import type { ToolSession } from "@oh-my-pi/pi-coding-agent/tools";
-import { fetchReadUrl } from "@oh-my-pi/pi-coding-agent/tools/fetch";
-import * as reader from "@oh-my-pi/pi-coding-agent/web/read";
+import type { AuthStorage } from "@linxiraos/pi-ai";
+import { ModelRegistry } from "@linxiraos/pi-coding-agent/config/model-registry";
+import { Settings } from "@linxiraos/pi-coding-agent/config/settings";
+import { cfgRetryFallbackChains } from "@linxiraos/pi-coding-agent/session/settings";
+import type { ToolSession } from "@linxiraos/pi-coding-agent/tools";
+import { fetchReadUrl } from "@linxiraos/pi-coding-agent/tools/fetch";
+import * as reader from "@linxiraos/pi-coding-agent/web/read";
 import { createInMemoryAuthStorage } from "../helpers/agent-session-setup";
 
 const authStorages: AuthStorage[] = [];

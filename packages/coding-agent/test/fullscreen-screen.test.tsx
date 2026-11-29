@@ -1,4 +1,4 @@
-/** @jsxImportSource @oh-my-pi/pi-tui */
+/** @jsxImportSource @linxiraos/pi-tui */
 /**
  * `tui.screen: fullscreen` on a real terminal core: the session draws on the alternate screen with
  * the composer pinned to the bottom, PageUp/the wheel scroll the transcript while the composer
@@ -6,7 +6,7 @@
  * screen without erasing the shell's scrollback.
  */
 import { afterEach, beforeAll, beforeEach, describe, expect, it } from "bun:test";
-import { resetSettingsForTest, Settings } from "@oh-my-pi/pi-coding-agent/config/settings";
+import { resetSettingsForTest, Settings } from "@linxiraos/pi-coding-agent/config/settings";
 import { initTheme } from "../src/ui/theme/service";
 import { createModeTerminal, type ModeTerminal } from "./helpers/mode-terminal";
 

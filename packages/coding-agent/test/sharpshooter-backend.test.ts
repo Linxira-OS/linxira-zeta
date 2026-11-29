@@ -2,14 +2,14 @@ import { afterEach, describe, expect, it, spyOn, vi } from "bun:test";
 import * as fs from "node:fs/promises";
 import * as os from "node:os";
 import * as path from "node:path";
-import { Settings } from "@oh-my-pi/pi-coding-agent/config/settings";
-import { resolveMemoryBackend } from "@oh-my-pi/pi-coding-agent/memory-backend";
-import type { AgentSession } from "@oh-my-pi/pi-coding-agent/session/agent-session";
-import type { SessionManager } from "@oh-my-pi/pi-coding-agent/session/session-manager";
-import { sharpshooterBackend } from "@oh-my-pi/pi-coding-agent/sharpshooter/backend";
-import { sharpshooterBankDir } from "@oh-my-pi/pi-coding-agent/sharpshooter/paths";
-import { executeAcpBuiltinSlashCommand } from "@oh-my-pi/pi-coding-agent/slash-commands/acp-builtins";
-import type { SlashCommandRuntime } from "@oh-my-pi/pi-coding-agent/slash-commands/types";
+import { Settings } from "@linxiraos/pi-coding-agent/config/settings";
+import { resolveMemoryBackend } from "@linxiraos/pi-coding-agent/memory-backend";
+import type { AgentSession } from "@linxiraos/pi-coding-agent/session/agent-session";
+import type { SessionManager } from "@linxiraos/pi-coding-agent/session/session-manager";
+import { sharpshooterBackend } from "@linxiraos/pi-coding-agent/sharpshooter/backend";
+import { sharpshooterBankDir } from "@linxiraos/pi-coding-agent/sharpshooter/paths";
+import { executeAcpBuiltinSlashCommand } from "@linxiraos/pi-coding-agent/slash-commands/acp-builtins";
+import type { SlashCommandRuntime } from "@linxiraos/pi-coding-agent/slash-commands/types";
 
 const tempDirs: string[] = [];
 

@@ -2,7 +2,7 @@ import { describe, expect, it } from "bun:test";
 import {
 	skillPromptTitleInput,
 	titleTextFromSkillPrompt,
-} from "@oh-my-pi/pi-coding-agent/session/transcript/skill-title-input";
+} from "@linxiraos/pi-coding-agent/session/transcript/skill-title-input";
 import { formatTitleConversationContext } from "../../src/tiny/message-preproc";
 
 describe("skillPromptTitleInput", () => {

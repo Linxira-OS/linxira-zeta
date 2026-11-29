@@ -1,13 +1,13 @@
 import { afterAll, afterEach, describe, expect, it, spyOn } from "bun:test";
-import { getOAuthProviders } from "@oh-my-pi/pi-ai/oauth";
-import type { OAuthProviderInfo } from "@oh-my-pi/pi-ai/oauth/types";
-import * as authRules from "@oh-my-pi/pi-catalog/compat/auth";
-import { resetSettingsForTest, Settings, settings } from "@oh-my-pi/pi-coding-agent/config/settings";
+import { getOAuthProviders } from "@linxiraos/pi-ai/oauth";
+import type { OAuthProviderInfo } from "@linxiraos/pi-ai/oauth/types";
+import * as authRules from "@linxiraos/pi-catalog/compat/auth";
+import { resetSettingsForTest, Settings, settings } from "@linxiraos/pi-coding-agent/config/settings";
 import { OAuthSelector, type OAuthSelectorAuthSource } from "../../../src/ui/overlays/pickers/oauth-selector";
 import { mountOverlay } from "../../helpers/overlay-terminal";
 
-import { cfgDisabledProviders } from "@oh-my-pi/pi-coding-agent/config/model-settings";
-import { currentTheme, setCurrentTheme } from "@oh-my-pi/pi-tui/theme/runtime";
+import { cfgDisabledProviders } from "@linxiraos/pi-coding-agent/config/model-settings";
+import { currentTheme, setCurrentTheme } from "@linxiraos/pi-tui/theme/runtime";
 
 const restoreTheme = currentTheme();
 afterAll(() => setCurrentTheme(restoreTheme));

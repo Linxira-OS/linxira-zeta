@@ -6,7 +6,7 @@ import {
 	stripHyperlinks,
 	textSized,
 	textSizedRows,
-} from "@oh-my-pi/pi-tui/text/osc";
+} from "@linxiraos/pi-tui/text/osc";
 import {
 	displayLines,
 	flattenLine,
@@ -15,8 +15,8 @@ import {
 	shortenHomeIn,
 	singleLine,
 	stripControl,
-} from "@oh-my-pi/pi-tui/text/sanitize";
-import { visibleWidth } from "@oh-my-pi/pi-tui/text/width";
+} from "@linxiraos/pi-tui/text/sanitize";
+import { visibleWidth } from "@linxiraos/pi-tui/text/width";
 
 describe("control characters", () => {
 	it("drops controls and escapes, keeping tabs and line feeds", () => {
