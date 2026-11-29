@@ -3342,8 +3342,7 @@ export const en = {
 	teamHubFilterPrefix: "filter: ",
 	teamHubComposerPlaceholder: "Write a message…",
 	teamHubComposerTargetFmt: (room, sender) => `to #${room} · from ${sender}`,
-	teamHubKeyHint:
-		"j/k select · Enter open · g shared · m PM · s post · / filter · r refresh · Esc back/close",
+	teamHubKeyHint: "j/k select · Enter open · g shared · m PM · s post · / filter · r refresh · Esc back/close",
 	teamHubClose: "Close",
 	teamHubRefresh: "Refresh",
 	teamHubPost: "Post",
@@ -3386,8 +3385,7 @@ export const en = {
 	teamHubNoticeSourceNoTasks: "This Hub source cannot run task actions.",
 	teamHubNoticeSelectTask: "Select a task first.",
 	teamHubNoticePmRoomNeedsOwner: "A pm room needs an owning PM; this room has none.",
-	teamHubNoticeAgentHubStandalone:
-		"Agent Hub is available inside a coding session; this Hub is standalone.",
+	teamHubNoticeAgentHubStandalone: "Agent Hub is available inside a coding session; this Hub is standalone.",
 
 	teamModeEnterFailedFmt: (reason: string) => `Could not enter Team mode: ${reason}`,
 	teamModeExitFailedFmt: (reason: string) => `Could not exit Team mode: ${reason}`,

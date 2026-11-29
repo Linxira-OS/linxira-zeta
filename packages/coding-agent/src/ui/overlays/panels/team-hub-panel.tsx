@@ -224,7 +224,11 @@ function roomView(model: TeamHubModel, width: number, rows: number): JSXNode {
 				spans={[
 					{
 						s: "muted",
-						t: model.loading ? M.teamHubLoading : model.snapshot?.rooms.length === 0 ? M.teamHubNoRooms : M.teamHubNoticeSelectRoom,
+						t: model.loading
+							? M.teamHubLoading
+							: model.snapshot?.rooms.length === 0
+								? M.teamHubNoRooms
+								: M.teamHubNoticeSelectRoom,
 					},
 				]}
 			/>
@@ -280,13 +284,7 @@ function engineerView(engineer: TeamHubEngineer): JSXNode {
 			) : (
 				engineer.worktrees.map(worktree => (
 					<col key={`worktree:${worktree.id}`} gap="none">
-						<text
-							key="name"
-							spans={[
-								{ s: "strong", t: worktree.kind },
-								{ t: ` ${worktree.name}` },
-							]}
-						/>
+						<text key="name" spans={[{ s: "strong", t: worktree.kind }, { t: ` ${worktree.name}` }]} />
 						<text key="branch" spans={[{ s: "dim", t: M.teamHubWorktreeBranchFmt(worktree.branch) }]} />
 						<text key="path" spans={[{ s: "muted", t: worktree.path }]} truncate="end" />
 					</col>
@@ -326,20 +324,34 @@ function taskView(task: TeamHubTask): JSXNode {
 function statusLines(model: TeamHubModel): JSXNode {
 	const lines: JSXNode[] = [];
 	if (model.error) {
-		lines.push(<text key="status:error" role="zeta.team.hub.error" spans={[{ s: "error", t: model.error }]} wrap="word" />);
+		lines.push(
+			<text key="status:error" role="zeta.team.hub.error" spans={[{ s: "error", t: model.error }]} wrap="word" />,
+		);
 	}
 	if (model.warning) {
 		lines.push(
-			<text key="status:warning" role="zeta.team.hub.warning" spans={[{ s: "warning", t: model.warning }]} wrap="word" />,
+			<text
+				key="status:warning"
+				role="zeta.team.hub.warning"
+				spans={[{ s: "warning", t: model.warning }]}
+				wrap="word"
+			/>,
 		);
 	}
 	if (model.notice) {
 		lines.push(
-			<text key="status:notice" role="zeta.team.hub.notice" spans={[{ s: "warning", t: model.notice }]} wrap="word" />,
+			<text
+				key="status:notice"
+				role="zeta.team.hub.notice"
+				spans={[{ s: "warning", t: model.notice }]}
+				wrap="word"
+			/>,
 		);
 	}
 	if (lines.length === 0 && model.loading) {
-		lines.push(<text key="status:loading" role="zeta.team.hub.loading" spans={[{ s: "dim", t: M.teamHubLoading }]} />);
+		lines.push(
+			<text key="status:loading" role="zeta.team.hub.loading" spans={[{ s: "dim", t: M.teamHubLoading }]} />,
+		);
 	}
 	return <>{lines}</>;
 }
@@ -409,11 +421,7 @@ function fieldView(model: TeamHubModel, rev: Accessor<unknown>, refs: FieldRefs)
 	return null;
 }
 
-function filterView(
-	model: TeamHubModel,
-	rev: Accessor<unknown>,
-	onField: (node: UiNode) => void,
-): JSXNode | null {
+function filterView(model: TeamHubModel, rev: Accessor<unknown>, onField: (node: UiNode) => void): JSXNode | null {
 	if (!model.filterEditing && model.filter.length === 0) return null;
 	return (
 		<row key="filter" role="zeta.team.hub.filter" gap="xs" align="center">
