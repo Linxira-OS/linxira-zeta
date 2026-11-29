@@ -6,6 +6,7 @@ import {
 	is,
 	isAccountPolicyError,
 	isClinePassSurfaceGateMessage,
+	isClientAccessDisabledMessage,
 	isOAuthExpiry,
 	isUsageLimit,
 	status,
@@ -100,10 +101,11 @@ export function isAnthropicOAuthOrganizationDenial(provider: string, error: unkn
  */
 export function isAuthRetryableError(error: unknown): boolean {
 	if (error instanceof OAuthError && error.kind === "token-refresh") return true;
+	const { status, message } = upstreamFailure(error);
+	if (isClientAccessDisabledMessage(message)) return false;
 	if (isUsageLimit(error)) return true;
 	if (isAccountPolicyError(error)) return true;
 	if (isInvalidatedOAuthTokenError(error)) return true;
-	const { status, message } = upstreamFailure(error);
 	if (isConcurrencyCapExclusion(status, message)) return false;
 	// A Cline surface-gate 403 is per-model client policy, not a credential
 	// problem: sibling keys fail identically, so rotation only burns them.

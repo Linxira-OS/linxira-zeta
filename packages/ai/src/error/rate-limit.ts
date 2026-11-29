@@ -54,6 +54,13 @@ const SUBSCRIPTION_CAP_PATTERN =
 	/\b(?:subscription|plan|membership)\b[^\n]{0,80}\b(?:rate.?limits?|quota|cap)\b|\b(?:rate.?limits?|quota|cap)\b[^\n]{0,80}\b(?:subscription|plan|membership)\b/i;
 const TRANSIENT_INTERVAL_RATE_LIMIT_PATTERN = /\bper\s+(?:second|minute)\b/i;
 
+const DAILY_QUOTA_CAP_PATTERN = /\b(?:tokens|requests) per day\b|\breached today\'s\b[^\n]{0,80}\blimit\b/i;
+
+/** Whether an error message reports a daily quota cap (resets at the day boundary, not within minutes). */
+export function isDailyQuotaCapText(errorMessage: string): boolean {
+	return DAILY_QUOTA_CAP_PATTERN.test(errorMessage);
+}
+
 function matchesSubscriptionCapText(errorMessage: string): boolean {
 	return SUBSCRIPTION_CAP_PATTERN.test(errorMessage) && !TRANSIENT_INTERVAL_RATE_LIMIT_PATTERN.test(errorMessage);
 }

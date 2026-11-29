@@ -481,15 +481,17 @@ test.each(["evaluations.prepare", "evaluations.start"] as const)(
 		const entered = Promise.withResolvers<void>(),
 			resume = Promise.withResolvers<void>();
 		const original = StudioEvaluationWorkspaceService.prototype.execute;
-		const delayed = spyOn(StudioEvaluationWorkspaceService.prototype, "execute").mockImplementation(
-			async function (this: StudioEvaluationWorkspaceService, operation, authorize) {
-				if (operation.kind === "evaluation.runtime.plan") {
-					entered.resolve();
-					await resume.promise;
-				}
-				return original.call(this, operation, authorize);
-			},
-		);
+		const delayed = spyOn(StudioEvaluationWorkspaceService.prototype, "execute").mockImplementation(async function (
+			this: StudioEvaluationWorkspaceService,
+			operation,
+			authorize,
+		) {
+			if (operation.kind === "evaluation.runtime.plan") {
+				entered.resolve();
+				await resume.promise;
+			}
+			return original.call(this, operation, authorize);
+		});
 		try {
 			const pending = dispatch(view, operationName, {
 				workspaceId,

@@ -13,42 +13,23 @@ export interface GoogleModelManagerConfig {
 	fetch?: FetchImpl;
 }
 
+export interface GoogleAntigravityAccount {
+	accessToken: string;
+	accountKey?: string;
+	projectId?: string;
+}
+
+export interface GoogleAntigravityModelManagerConfig {
+	resolveAccounts?: () => Promise<readonly GoogleAntigravityAccount[] | null>;
+	endpoint?: string;
+	fetch?: FetchImpl;
+}
+
 export interface GoogleVertexModelManagerConfig {
 	apiKey?: string;
 	project?: string;
 	location?: string;
 	signal?: AbortSignal;
-	fetch?: FetchImpl;
-}
-
-/** One Antigravity OAuth account whose `fetchAvailableModels` roster discovery reads. */
-export interface GoogleAntigravityAccount {
-	/** OAuth access token used for `Authorization: Bearer ...`. */
-	accessToken: string;
-	/**
-	 * Credential identity recorded in {@link ModelSpec.accountAccess} for every
-	 * model this account serves (see `oauthAccountKey` in `@linxiraos/pi-ai`).
-	 * When any account lacks one, no model records per-account access.
-	 */
-	accountKey?: string;
-	/** Cloud Code Assist project of the credential, sent with roster discovery like the native client. */
-	projectId?: string;
-}
-
-export interface GoogleAntigravityModelManagerConfig {
-	/**
-	 * Resolves every configured Antigravity account at discovery time. Rosters
-	 * are plan-scoped (Claude 5.5 is served to some accounts only) and
-	 * authoritative, so each account's roster is fetched and the results are
-	 * unioned; reading one account's roster would prune models only its
-	 * siblings serve (#14924).
-	 *
-	 * Returns `null` to abort discovery (e.g. an account's credential failed to
-	 * refresh), keeping the previous/bundled catalog instead of caching a
-	 * partial one.
-	 */
-	resolveAccounts?: () => Promise<readonly GoogleAntigravityAccount[] | null>;
-	endpoint?: string;
 	fetch?: FetchImpl;
 }
 

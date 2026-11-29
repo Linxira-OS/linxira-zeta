@@ -12,6 +12,7 @@ import {
 	GOOGLE_THINKING_BUDGETS,
 	mapEffortToAnthropicAdaptiveEffort,
 	mapEffortToGoogleThinkingLevel,
+	minimumSupportedEffort,
 	requireSupportedEffort,
 	resolveWireModelId,
 	withoutUnverifiedThinking,
@@ -48,6 +49,7 @@ import type { GoogleOptions } from "./providers/google";
 import { perturbContext } from "./prompts/perturbation";
 import { getVertexAccessToken } from "./providers/google-auth";
 import type { GoogleGeminiCliOptions } from "./providers/google-gemini-cli";
+import type { GoogleInteractionsOptions } from "./providers/google-interactions";
 import type { GoogleVertexOptions } from "./providers/google-vertex";
 import { streamKimi } from "./providers/kimi";
 import type { KiroOptions } from "./providers/kiro/stream";
@@ -65,6 +67,7 @@ import {
 	streamDevin,
 	streamGoogle,
 	streamGoogleGeminiCli,
+	streamGoogleInteractions,
 	streamGoogleVertex,
 	streamKiro,
 	streamOllama,
@@ -583,6 +586,13 @@ function streamDispatch<TApi extends Api>(
 				providerModel as Model<"google-gemini-cli">,
 				context,
 				providerOptions as GoogleGeminiCliOptions,
+			);
+
+		case "google-interactions":
+			return streamGoogleInteractions(
+				providerModel as Model<"google-interactions">,
+				context,
+				providerOptions as GoogleInteractionsOptions,
 			);
 
 		case "ollama-chat":
@@ -1870,6 +1880,23 @@ function mapOptionsForApi<TApi extends Api>(
 				thinking,
 				toolChoice,
 				antigravityEndpointMode: options?.antigravityEndpointMode,
+			});
+		}
+
+		case "google-interactions": {
+			// Gemini cannot turn thinking off; reasoning-off maps to the model's lowest level.
+			const thinkingOff = !options?.reasoning || options.disableReasoning || options.forceReasoningOff;
+			const thinkingLevel = !model.reasoning
+				? undefined
+				: thinkingOff || !options?.reasoning
+					? minimumSupportedEffort(model)
+					: requireSupportedEffort(model, options.reasoning);
+			return castApi<"google-interactions">({
+				...base,
+				maxTokens: rawOptions?.maxTokens,
+				thinkingLevel,
+				hideThinkingSummary: options?.hideThinkingSummary,
+				toolChoice: mapGoogleToolChoice(options?.toolChoice),
 			});
 		}
 

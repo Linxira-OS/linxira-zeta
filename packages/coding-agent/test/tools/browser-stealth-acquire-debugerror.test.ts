@@ -57,7 +57,7 @@ function makeFrameManager(session: EventEmitter<Record<string, unknown>>): Frame
 	// The patched FrameManager only touches the members exercised here; the
 	// puppeteer-internal `CdpCDPSession` / `CdpPage` types are far wider than the
 	// acquire path needs, so the doubles cross the boundary with a cast.
-	return new FrameManager(session as never, page as never, timeoutSettings);
+	return new FrameManager(session as never, page as never, timeoutSettings, undefined as never);
 }
 
 describe("stealth FrameManager world acquire — issue #5296", () => {
@@ -76,7 +76,7 @@ describe("stealth FrameManager world acquire — issue #5296", () => {
 	it("does not emit an unhandled TypeError when acquire fails mid-flight", async () => {
 		const session = new RejectingSession("S1");
 		const frameManager = makeFrameManager(session);
-		const frame = new CdpFrame(frameManager, "F1", undefined, session as never);
+		const frame = new CdpFrame(frameManager, "F1", undefined, session as never, undefined as never);
 		frameManager._frameTree.addFrame(frame);
 
 		// Navigation installs the lazy context providers and invalidates the old
@@ -140,7 +140,7 @@ describe("stealth FrameManager world acquire across a superseding navigation", (
 	it("acquires the document that committed while the previous one was being probed", async () => {
 		const session = new ScriptedSession();
 		const frameManager = makeFrameManager(session);
-		const frame = new CdpFrame(frameManager, "F1", undefined, session as never);
+		const frame = new CdpFrame(frameManager, "F1", undefined, session as never, undefined as never);
 		frameManager._frameTree.addFrame(frame);
 		const navigate = (url: string): Promise<unknown> => {
 			const navigated = Promise.withResolvers<unknown>();

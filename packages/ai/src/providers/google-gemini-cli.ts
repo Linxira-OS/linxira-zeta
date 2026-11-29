@@ -16,6 +16,7 @@ import {
 import { type } from "@linxiraos/zeta-schema";
 import { extractHttpStatusFromError, fetchWithRetry, readSseJson, type SseEventObserver } from "@linxiraos/pi-utils";
 import * as AIError from "../error";
+import { GeminiCliApiError } from "../error/classes";
 import { oauthAccountKey } from "../auth/types";
 import type {
 	AntigravityModelWireProfile,
@@ -790,7 +791,7 @@ export const streamGoogleGeminiCli: StreamFunction<"google-gemini-cli"> = (
 						});
 						if (!resumed.ok || !resumed.body) {
 							const errorText = await resumed.text();
-							throw new AIError.GeminiCliApiError(
+							throw new GeminiCliApiError(
 								`Cloud Code Assist API error (${resumed.status}) resuming a long generation: ${errorText}`,
 								resumed.status,
 								{ headers: resumed.headers },
@@ -829,7 +830,7 @@ export const streamGoogleGeminiCli: StreamFunction<"google-gemini-cli"> = (
 								: "";
 						const message = `Cloud Code Assist stream error: ${detail}${residue}`;
 						throw typeof chunk.error.code === "number" && chunk.error.code >= 400
-							? new AIError.GeminiCliApiError(message, chunk.error.code)
+							? new GeminiCliApiError(message, chunk.error.code)
 							: new AIError.ProviderResponseError(message, { provider: model.provider, kind: "runtime" });
 					}
 					const responseData = chunk.response;
@@ -989,7 +990,7 @@ export const streamGoogleGeminiCli: StreamFunction<"google-gemini-cli"> = (
 									parsedCredentials.email,
 								)
 							: errorText;
-						throw new AIError.GeminiCliApiError(
+						throw new GeminiCliApiError(
 							`Cloud Code Assist API error (${response.status}): ${errorMessage}`,
 							response.status,
 							{ headers: response.headers },
@@ -1025,7 +1026,7 @@ export const streamGoogleGeminiCli: StreamFunction<"google-gemini-cli"> = (
 
 							if (!currentResponse.ok) {
 								const retryErrorText = await currentResponse.text();
-								throw new AIError.GeminiCliApiError(
+								throw new GeminiCliApiError(
 									`Cloud Code Assist API error (${currentResponse.status}): ${retryErrorText}`,
 									currentResponse.status,
 									{ headers: currentResponse.headers },
@@ -1353,7 +1354,7 @@ export function buildRequest(
 	}
 
 	if (context.tools && context.tools.length > 0) {
-		const convertedTools = convertTools(context.tools, model);
+		const convertedTools = convertTools(context.tools);
 		request.tools = isAntigravity ? normalizeAntigravityTools(convertedTools) : convertedTools;
 		if (options.toolChoice) {
 			const choice = options.toolChoice;

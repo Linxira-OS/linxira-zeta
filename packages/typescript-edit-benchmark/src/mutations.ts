@@ -108,7 +108,7 @@ function parseCode(code: string): Parsed | null {
 			"optionalChaining",
 			"nullishCoalescingOperator",
 		],
-	];
+	] as unknown as ParserPlugin[][];
 
 	for (const plugins of pluginSets) {
 		try {

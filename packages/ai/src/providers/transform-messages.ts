@@ -564,6 +564,7 @@ const DIRECT_REPLAY_APIS: Record<KnownApi, boolean> = {
 	"bedrock-converse-stream": true,
 	"google-generative-ai": true,
 	"google-gemini-cli": true,
+	"google-interactions": true,
 	"google-vertex": true,
 	"ollama-chat": true,
 	"apple-foundation-models": true,

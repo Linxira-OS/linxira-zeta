@@ -17,6 +17,7 @@ export type KnownApi =
 	| "bedrock-converse-stream"
 	| "google-generative-ai"
 	| "google-gemini-cli"
+	| "google-interactions"
 	| "google-vertex"
 	| "kiro-api"
 	| "ollama-chat"

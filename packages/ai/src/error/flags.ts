@@ -53,6 +53,8 @@ export const Flag = {
 	 * status value, so no raw status id can set it.
 	 */
 	CacheControlUnsupported: 0x0000_0800,
+	/** The transport already exhausted its own retry budget; no layer above may replay. */
+	RetriesExhausted: 0x0000_0400,
 	/** HTTP 413 byte/media rejection — token compaction cannot shrink bytes or media budgets (#9235). */
 	PayloadRejected: 0x8000_0000,
 } as const;
@@ -79,6 +81,7 @@ const KIND_MASK =
 	Flag.Grammar |
 	Flag.FastModeUnsupported |
 	Flag.CacheControlUnsupported |
+	Flag.RetriesExhausted |
 	Flag.OAuthExpiry;
 
 const RETRIABLE_KINDS =
@@ -517,6 +520,7 @@ export function is(id: number | undefined, flag: Flag): boolean {
 export function retriable(id: number | undefined, opts?: { replayUnsafe?: boolean }): boolean {
 	if (is(id, Flag.ContentBlocked)) return false;
 	if (is(id, Flag.PayloadRejected)) return false;
+	if (is(id, Flag.RetriesExhausted)) return false;
 	if (opts?.replayUnsafe) return false;
 	if (is(id, Flag.MalformedFunctionCall)) return true;
 	return ((id ?? 0) & RETRIABLE_KINDS) !== 0;
@@ -524,6 +528,10 @@ export function retriable(id: number | undefined, opts?: { replayUnsafe?: boolea
 
 function isClassified(id: number | undefined): boolean {
 	return ((id ?? 0) & Flag.Class) !== 0;
+}
+
+export function addFlag(id: number | undefined, flag: Flag): number {
+	return isClassified(id) ? (id ?? 0) | flag : create(flag);
 }
 
 function statusFromId(id: number | undefined): number | undefined {
@@ -991,6 +999,23 @@ function isAntigravityCliUnknownModelError(error: unknown, provider: string, mod
 	return suffix === "" || THINKING_EFFORTS.some(effort => suffix === `-${effort}`);
 }
 
+const PER_USER_QUOTA_MODEL_DENIAL_PATTERN = /\bModel (\S+) is not supported for per-user quota requests\b/;
+
+/** Model id from a Gemini per-user quota model refusal. */
+function perUserQuotaDeniedModelId(error: unknown, depth = 0): string | undefined {
+	if (depth > 6) return undefined;
+	if (typeof error === "string") return PER_USER_QUOTA_MODEL_DENIAL_PATTERN.exec(error)?.[1];
+	if (!error || typeof error !== "object") return undefined;
+	for (const text of [
+		"errorMessage" in error ? error.errorMessage : undefined,
+		"message" in error ? error.message : undefined,
+	]) {
+		const id = typeof text === "string" ? PER_USER_QUOTA_MODEL_DENIAL_PATTERN.exec(text)?.[1] : undefined;
+		if (id !== undefined) return id;
+	}
+	return "cause" in error ? perUserQuotaDeniedModelId(error.cause, depth + 1) : undefined;
+}
+
 /** Whether Cursor returned a non-retryable plan entitlement denial for this account. */
 function isCursorPlanAccountPolicyError(error: unknown, provider: string, depth = 0): boolean {
 	if (provider !== "cursor" || depth > 6) return false;
@@ -1019,7 +1044,8 @@ export function modelEntitlementDenialKinds(error: unknown, provider: string, mo
 		return Flag.AccountPolicy | Flag.ContentBlocked;
 	}
 	return isAnthropicModelNotFoundError(error, provider, modelId) ||
-		isAntigravityCliUnknownModelError(error, provider, modelId)
+		isAntigravityCliUnknownModelError(error, provider, modelId) ||
+		(!!modelId && perUserQuotaDeniedModelId(error) === modelId)
 		? Flag.AccountPolicy
 		: 0;
 }
@@ -1041,6 +1067,7 @@ export function isMismatchedModelEntitlementDenial(
 	const namesModel =
 		codexChatGPTAccountPolicyModel(error) !== undefined ||
 		anthropicModelNotFoundId(error) !== undefined ||
+		perUserQuotaDeniedModelId(error) !== undefined ||
 		(provider === "antigravity-cli" && antigravityCliUnknownModelId(error) !== undefined);
 	return namesModel && !isModelEntitlementDenial(error, provider, modelId);
 }
@@ -1283,4 +1310,11 @@ export function isStreamEnvelopeError(error: unknown): boolean {
 /** Stream-envelope errors safe to retry against the provider (event ordering only). */
 export function isRetryableStreamEnvelopeError(error: unknown): boolean {
 	return error instanceof Error && STREAM_EVENT_ORDER_PATTERN.test(error.message);
+}
+
+const CLIENT_ACCESS_DISABLED_PATTERN = /\bhas turned off [^\n]{0,60}\baccess for this sign-in\b/i;
+
+/** Whether `errorMessage` is a transport's client-disabled copy. */
+export function isClientAccessDisabledMessage(errorMessage: string | undefined): boolean {
+	return errorMessage !== undefined && CLIENT_ACCESS_DISABLED_PATTERN.test(errorMessage);
 }

@@ -14,7 +14,12 @@ import { Connection, type ConnectionTransport } from "puppeteer-core";
 describe("browser per-op fail-fast ceilings", () => {
 	it("bounds unanswered browser management requests independently of long page evaluations", async () => {
 		vi.useFakeTimers();
-		const connection = new Connection("", { send: () => {}, close: () => {} }, 0, BROWSER_PROTOCOL_TIMEOUT_MS);
+		const connection = new (Connection as unknown as new (...args: unknown[]) => Connection)(
+			"",
+			{ send: () => {}, close: () => {} },
+			0,
+			BROWSER_PROTOCOL_TIMEOUT_MS,
+		);
 		try {
 			const outcome = connection.send("Browser.getVersion").catch(error => error);
 			vi.advanceTimersByTime(60_000);
@@ -34,7 +39,12 @@ describe("browser per-op fail-fast ceilings", () => {
 			},
 			close: () => {},
 		};
-		const connection = new Connection("", transport, 0, BROWSER_PAGE_PROTOCOL_TIMEOUT_MS);
+		const connection = new (Connection as unknown as new (...args: unknown[]) => Connection)(
+			"",
+			transport,
+			0,
+			BROWSER_PAGE_PROTOCOL_TIMEOUT_MS,
+		);
 		try {
 			const pending = connection.send("Runtime.evaluate", { expression: "42", awaitPromise: true });
 			const outcome = pending.then(

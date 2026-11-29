@@ -209,7 +209,7 @@ describe("Google Gemini CLI alignment", () => {
 		expect(payload.request.contents).toEqual([{ role: "user", parts: [{ text: "implement token refresh" }] }]);
 	});
 
-	it("drops only unsigned thinking when replaying Antigravity Claude history", () => {
+	it("replays signed and unsigned thinking for Antigravity Claude history", () => {
 		const signedThinking = "signed reasoning";
 		const unsignedThinking = "unsigned reasoning";
 		const signature = "c2lnbmVk";
@@ -248,7 +248,8 @@ describe("Google Gemini CLI alignment", () => {
 			};
 		};
 		const claudeParts = claudePayload.request.contents.find(content => content.role === "model")?.parts;
-		expect(claudeParts).toEqual([{ thought: true, text: signedThinking, thoughtSignature: signature }]);
+		expect(claudeParts).toContainEqual({ thought: true, text: signedThinking, thoughtSignature: signature });
+		expect(claudeParts).toContainEqual({ thought: true, text: unsignedThinking });
 
 		const geminiModel = createModel("google-antigravity");
 		const geminiPayload = buildRequest(geminiModel, createThinkingContext(geminiModel), "proj-123", {}, true) as {

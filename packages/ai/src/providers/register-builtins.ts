@@ -81,6 +81,11 @@ interface StreamLimits {
  * the provider lets it fail over before surfacing an error; the shared wrapper
  * still catches post-first-event stalls.
  */
+const GOOGLE_INTERACTIONS_STREAM_LIMITS: StreamLimits = {
+	defaultFirstEventTimeoutMs: 3_600_000,
+	defaultIdleTimeoutMs: 3_600_000,
+};
+
 const GOOGLE_GEMINI_CLI_STREAM_LIMITS: StreamLimits = {
 	providerHandlesFirstEventTimeouts: true,
 };
@@ -250,6 +255,13 @@ export const streamAzureOpenAIResponses = createLazyProviderStream(
 export const streamGoogle = createLazyProviderStream(
 	() => import("./google"),
 	mod => mod.streamGoogle,
+);
+
+/** Stream Gemini Interactions (per-user quota) through the shared watchdog. */
+export const streamGoogleInteractions = createLazyProviderStream(
+	() => import("./google-interactions"),
+	mod => mod.streamGoogleInteractions,
+	GOOGLE_INTERACTIONS_STREAM_LIMITS,
 );
 
 /** Stream Cloud Code Assist while retaining its first-event watchdog. */

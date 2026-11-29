@@ -1097,7 +1097,7 @@ describe("normalizeSchemaForCCA", () => {
 		} as TJsonSchema;
 		const tools: Tool[] = [{ name: "merge_test", description: "Merge test", parameters }];
 
-		const sharedTools = convertTools(tools, createGoogleCliModel("claude-sonnet-4-5"));
+		const sharedTools = convertTools(tools);
 		const sharedDeclaration = sharedTools?.[0]?.functionDeclarations[0] as Record<string, unknown>;
 
 		const context: Context = {

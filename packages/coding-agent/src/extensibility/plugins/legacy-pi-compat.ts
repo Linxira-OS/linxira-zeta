@@ -65,7 +65,7 @@ function parseExtensionSource(source: string, importerPath: string): ParseResult
 	// Installing specifier hooks needs no parser; only a real source rewrite does.
 	const { parse: parseBabel }: typeof BabelParser = require("@babel/parser");
 	const extension = path.extname(importerPath).toLowerCase();
-	const plugins: ParserPlugin[] = ["decorators-legacy", "explicitResourceManagement"];
+	const plugins: ParserPlugin[] = ["decorators-legacy", "explicitResourceManagement"] as ParserPlugin[];
 	if (extension === ".ts" || extension === ".mts" || extension === ".cts" || extension === ".tsx") {
 		plugins.push("typescript");
 	}

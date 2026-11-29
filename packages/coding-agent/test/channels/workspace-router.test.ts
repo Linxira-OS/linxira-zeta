@@ -411,7 +411,7 @@ describe("routeWorkspaceCommand", () => {
 					({ "01-00001": "relay", "01-00002": "abc123", relay: "relay", abc123: "abc123" })[selector] ?? null,
 				botSession: (id: string) =>
 					(
-						({
+						{
 							relay: {
 								id: "relay",
 								name: "Zeta Bot (Relay)",
@@ -426,7 +426,7 @@ describe("routeWorkspaceCommand", () => {
 								sessionFile: "/tmp/test-abc123.jsonl",
 								createdAt: "2026-01-01",
 							},
-						}) as Record<string, unknown>
+						} as Record<string, unknown>
 					)[id] as never,
 				createBotSession: async (name: string) => {
 					created.push(name);
