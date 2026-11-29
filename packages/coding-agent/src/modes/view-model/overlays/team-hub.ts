@@ -2,14 +2,16 @@
  * Team Hub overlay: the TUI surface for a Team.
  *
  * It is a UI, not an Agent: no team-root session, no AGENTS.md, no transcript.
- * The left pane lists database rooms and the PM/engineer roster; the right pane
- * shows one room's ordered `room_events` (or the selected engineer's real
- * worktrees). Posting writes a room event through the same database service the
- * CLI uses. Missing data stays honest: an empty team shows no invented rooms,
- * agents, or statuses.
+ * The left pane lists database rooms, durable tasks, and the PM/engineer roster;
+ * the right pane shows one room's ordered `room_events`, the selected engineer's
+ * real worktrees, or the selected task and its actions. Posting writes a room
+ * event through the same database service the CLI uses. Missing data stays
+ * honest: an empty team shows no invented rooms, agents, tasks, or statuses.
  */
 
+import type { TextEdit } from "@linxiraos/pi-tui";
 import { visibleWidth } from "@linxiraos/pi-tui/text/width";
+import { M } from "../../../i18n";
 import { replaceTabs, truncateToWidth, wrapTextWithAnsi } from "../../../utils/text-width";
 
 // ── Data contract (the coding-agent builds this from the real Team DB) ──────
@@ -156,11 +158,16 @@ export interface TeamHubSidebarEntry {
 	taskId?: string;
 }
 
-const ROOM_KIND_LABEL: Record<TeamHubRoomKind, string> = {
-	pm: "PM",
-	coordination: "shared",
-	room: "custom",
-};
+export function teamHubRoomKindLabel(kind: TeamHubRoomKind): string {
+	switch (kind) {
+		case "pm":
+			return M.teamHubRoomKindPm;
+		case "coordination":
+			return M.teamHubRoomKindShared;
+		case "room":
+			return M.teamHubRoomKindCustom;
+	}
+}
 
 /** Rooms in display order: shared first, then PM rooms, then arbitrary rooms. */
 export function sortTeamHubRooms(rooms: readonly TeamHubRoom[]): TeamHubRoom[] {
@@ -184,24 +191,23 @@ export function teamHubUnread(room: TeamHubRoom, baseline: ReadonlyMap<string, n
 }
 
 function roomAnnotation(room: TeamHubRoom, unread: number): string {
-	const kind = ROOM_KIND_LABEL[room.kind];
-	const owner = room.kind === "pm" && room.pmName ? ` ${room.pmName}` : "";
-	const members = `${room.memberCount} member${room.memberCount === 1 ? "" : "s"}`;
-	const last = room.lastSeq === null ? "no events" : `#${room.lastSeq}`;
-	const unreadSuffix = unread > 0 ? ` +${unread}` : "";
-	return `${kind}${owner} · ${members} · ${last}${unreadSuffix}`;
+	const owner = room.kind === "pm" && room.pmName ? room.pmName : "";
+	return M.teamHubRoomAnnotationFmt(
+		teamHubRoomKindLabel(room.kind),
+		owner,
+		room.memberCount,
+		room.lastSeq,
+		unread,
+	);
 }
 
 function engineerAnnotation(engineer: TeamHubEngineer): string {
-	const worktrees = engineer.worktrees.length;
-	const wt = worktrees === 0 ? "no worktree" : `${worktrees} wt`;
-	return `${engineer.execution} · ${wt}`;
+	return M.teamHubEngineerAnnotationFmt(engineer.execution, engineer.worktrees.length);
 }
 
 function taskAnnotation(task: TeamHubTask): string {
-	const owner = task.ownerAgentId ?? task.assigneeAgentId ?? "unassigned";
-	const reqs = task.reqIds.length > 0 ? ` · ${task.reqIds.join(",")}` : "";
-	return `${task.status} · ${owner}${reqs}`;
+	const owner = task.ownerAgentId ?? task.assigneeAgentId ?? M.teamHubUnassigned;
+	return M.teamHubTaskAnnotationFmt(task.status, owner, task.reqIds);
 }
 
 /**
@@ -223,7 +229,7 @@ export function buildTeamHubEntries(
 		matches(`#${room.name}`, roomAnnotation(room, teamHubUnread(room, baseline))),
 	);
 	if (rooms.length > 0) {
-		if (!query) entries.push({ id: "label:rooms", kind: "label", label: "ROOMS" });
+		if (!query) entries.push({ id: "label:rooms", kind: "label", label: M.teamHubRoomsLabel });
 		for (const room of rooms) {
 			entries.push({
 				id: `room:${room.name}`,
@@ -251,7 +257,7 @@ export function buildTeamHubEntries(
 		.sort((left, right) => left.taskKey.localeCompare(right.taskKey))
 		.filter(task => matches(`task ${task.taskKey}`, taskAnnotation(task)));
 	if (tasks.length > 0) {
-		if (!query) entries.push({ id: "label:tasks", kind: "label", label: "TASKS" });
+		if (!query) entries.push({ id: "label:tasks", kind: "label", label: M.teamHubTasksLabel });
 		for (const task of tasks) {
 			entries.push({
 				id: `task:${task.taskKey}`,
@@ -264,13 +270,13 @@ export function buildTeamHubEntries(
 	}
 
 	if (pms.length > 0) {
-		if (!query) entries.push({ id: "label:people", kind: "label", label: "PMS & ENGINEERS" });
+		if (!query) entries.push({ id: "label:people", kind: "label", label: M.teamHubPeopleLabel });
 		for (const pm of pms) {
 			entries.push({
 				id: `pm:${pm.id}`,
 				kind: "pm",
 				label: `PM ${pm.name}`,
-				annotation: `${pm.engineerCount} engineers`,
+				annotation: M.teamHubEngineersFmt(pm.engineerCount),
 				pmId: pm.id,
 				agentId: pm.id,
 			});
@@ -324,7 +330,7 @@ export function selectTeamHubRoom(
 	return ordered.find(room => room.kind === "pm");
 }
 
-/** `p`: the next room owned by `pmId`, wrapping; undefined when the PM owns none. */
+/** The next room owned by `pmId` (`m`), wrapping; undefined when the PM owns none. */
 export function nextTeamHubPmRoom(
 	rooms: readonly TeamHubRoom[],
 	currentRoom: string | undefined,
@@ -390,6 +396,12 @@ export function formatTeamHubEvent(event: TeamHubEvent, width: number, now: Date
 
 // ── Model ───────────────────────────────────────────────────────────────────
 
+/** Apply a terminal field edit; undefined when the edit was made against other text. */
+function applyTextEdit(text: string, edit: TextEdit): { text: string; cursor: number } | undefined {
+	if (edit.len !== text.length) return undefined;
+	return { text: text.slice(0, edit.from) + edit.text + text.slice(edit.to), cursor: edit.cursor };
+}
+
 /** Which pane owns j/k and the footer hint. */
 export type TeamHubFocus = "roster" | "events" | "composer";
 
@@ -398,6 +410,8 @@ export interface TeamHubComposerState {
 	readonly room: string;
 	readonly senderIndex: number;
 	readonly draft: string;
+	/** Caret as a UTF-16 offset into `draft`. */
+	readonly cursor: number;
 }
 
 /** State of the add/remove-member prompt while it is open. */
@@ -405,7 +419,19 @@ export interface TeamHubMemberState {
 	readonly mode: "add" | "remove";
 	readonly room: string;
 	readonly draft: string;
+	/** Caret as a UTF-16 offset into `draft`. */
+	readonly cursor: number;
 }
+
+/** A task mutation the Hub offers for the selected durable task. */
+export type TeamHubTaskAction =
+	| "claim"
+	| "renew"
+	| "release"
+	| "submit"
+	| "complete"
+	| "reject"
+	| "cancel";
 
 /**
  * Selection, filtering, room timeline, composer and refresh state of the Team
@@ -419,6 +445,7 @@ export class TeamHubModel {
 	#selectedId: string | undefined;
 	#filter = "";
 	#filterEditing = false;
+	#filterCursor = 0;
 	#focus: TeamHubFocus = "roster";
 	#loading = false;
 	#error: string | undefined;
@@ -427,9 +454,11 @@ export class TeamHubModel {
 	#composerRoom: string | undefined;
 	#composerSender = 0;
 	#composerDraft = "";
+	#composerCursor = 0;
 	#memberMode: "add" | "remove" | undefined;
 	#memberRoom: string | undefined;
 	#memberDraft = "";
+	#memberCursor = 0;
 	#detailAgentId: string | undefined;
 	#detailTaskId: string | undefined;
 	#focusedPmId: string | undefined;
@@ -478,6 +507,9 @@ export class TeamHubModel {
 	get filterEditing(): boolean {
 		return this.#filterEditing;
 	}
+	get filterCursor(): number {
+		return this.#filterCursor;
+	}
 	get focus(): TeamHubFocus {
 		return this.#focus;
 	}
@@ -498,11 +530,16 @@ export class TeamHubModel {
 	}
 	get composer(): TeamHubComposerState | undefined {
 		if (this.#composerRoom === undefined) return undefined;
-		return { room: this.#composerRoom, senderIndex: this.#composerSender, draft: this.#composerDraft };
+		return {
+			room: this.#composerRoom,
+			senderIndex: this.#composerSender,
+			draft: this.#composerDraft,
+			cursor: this.#composerCursor,
+		};
 	}
 	get member(): TeamHubMemberState | undefined {
 		if (this.#memberMode === undefined || this.#memberRoom === undefined) return undefined;
-		return { mode: this.#memberMode, room: this.#memberRoom, draft: this.#memberDraft };
+		return { mode: this.#memberMode, room: this.#memberRoom, draft: this.#memberDraft, cursor: this.#memberCursor };
 	}
 
 	dispose(): void {
@@ -636,21 +673,34 @@ export class TeamHubModel {
 		this.#requestRender();
 	}
 
+	/** Tab: move between the roster and the selected room's timeline. */
+	toggleFocus(): void {
+		if (this.#focus === "composer") return;
+		this.#focus = this.#focus === "roster" ? "events" : "roster";
+		this.#requestRender();
+	}
+
+	/** h/left and l/right: put the keys in the roster or the events pane. */
+	focusPane(pane: "roster" | "events"): void {
+		this.#focus = pane;
+		this.#requestRender();
+	}
+
 	/** `g`: open the shared coordination room. */
 	openSharedRoom(): void {
 		const room = this.#snapshot ? selectTeamHubRoom(this.#snapshot.rooms, "shared") : undefined;
 		if (room) void this.select(`room:${room.name}`);
-		else this.setNotice("No shared coordination room exists in this team.");
+		else this.setNotice(M.teamHubNoticeNoSharedRoom);
 	}
 
-	/** `p`: next room owned by the focused PM. */
+	/** `m`: next room owned by the focused PM. */
 	openNextPmRoom(): void {
 		const pmId = this.#focusedPmId ?? this.selectedRoom?.room.pmId ?? this.#snapshot?.pms[0]?.id;
 		const room = this.#snapshot
 			? nextTeamHubPmRoom(this.#snapshot.rooms, this.selectedRoom?.room.name, pmId)
 			: undefined;
 		if (room) void this.select(`room:${room.name}`);
-		else this.setNotice(pmId ? `PM "${pmId}" owns no room.` : "No PM rooms exist in this team.");
+		else this.setNotice(pmId ? M.teamHubNoticePmOwnsNoRoomFmt(pmId) : M.teamHubNoticeNoPmRooms);
 	}
 
 	setNotice(message: string | undefined): void {
@@ -659,14 +709,22 @@ export class TeamHubModel {
 	}
 
 	/** Replace the roster filter; section labels disappear while a query is active. */
-	setFilter(query: string): void {
+	setFilter(query: string, cursor = query.length): void {
 		this.#filter = query;
+		this.#filterCursor = Math.max(0, Math.min(cursor, query.length));
 		this.#rebuild();
 		this.#requestRender();
 	}
 
+	/** Apply a terminal field edit to the filter. */
+	editFilter(edit: TextEdit): void {
+		const next = applyTextEdit(this.#filter, edit);
+		if (next) this.setFilter(next.text, next.cursor);
+	}
+
 	beginFilter(): void {
 		this.#filterEditing = true;
+		this.#filterCursor = this.#filter.length;
 		this.#requestRender();
 	}
 
@@ -677,6 +735,7 @@ export class TeamHubModel {
 
 	clearFilter(): void {
 		this.#filter = "";
+		this.#filterCursor = 0;
 		this.#filterEditing = false;
 		this.#rebuild();
 		this.#requestRender();
@@ -685,24 +744,26 @@ export class TeamHubModel {
 	/** Open the room composer on the selected room. */
 	openComposer(): boolean {
 		if (this.#detailAgentId || this.#detailTaskId) {
-			this.setNotice("Select a room first, then post.");
+			this.setNotice(M.teamHubNoticeSelectRoom);
 			return false;
 		}
 		const room = this.selectedRoom;
 		if (!room) {
-			this.setNotice("Select a room first, then post.");
+			this.setNotice(M.teamHubNoticeSelectRoom);
 			return false;
 		}
 		if (room.members.length === 0) {
-			this.setNotice(`Room "#${room.room.name}" has no members; add a member before posting.`);
+			this.setNotice(M.teamHubNoticeRoomNoMembersFmt(room.room.name));
 			return false;
 		}
 		this.#notice = undefined;
+		this.#filterEditing = false;
 		this.#composerRoom = room.room.name;
 		const ownerIndex = room.room.pmId ? room.members.findIndex(member => member.agentId === room.room.pmId) : -1;
 		const pmIndex = room.members.findIndex(member => member.role === "pm");
 		this.#composerSender = ownerIndex >= 0 ? ownerIndex : pmIndex >= 0 ? pmIndex : 0;
 		this.#composerDraft = "";
+		this.#composerCursor = 0;
 		this.#focus = "composer";
 		this.#requestRender();
 		return true;
@@ -711,12 +772,21 @@ export class TeamHubModel {
 	closeComposer(): void {
 		this.#composerRoom = undefined;
 		this.#composerDraft = "";
+		this.#composerCursor = 0;
 		this.#focus = "roster";
 		this.#requestRender();
 	}
 
-	setComposerDraft(text: string): void {
+	setComposerDraft(text: string, cursor = text.length): void {
 		this.#composerDraft = text;
+		this.#composerCursor = Math.max(0, Math.min(cursor, text.length));
+		this.#requestRender();
+	}
+
+	/** Apply a terminal field edit to the composer's draft. */
+	editComposer(edit: TextEdit): void {
+		const next = applyTextEdit(this.#composerDraft, edit);
+		if (next) this.setComposerDraft(next.text, next.cursor);
 	}
 
 	/** Tab/Shift+Tab: choose the member that posts. */
@@ -733,18 +803,18 @@ export class TeamHubModel {
 		const room = this.selectedRoom;
 		if (!room) return false;
 		if (!body) {
-			this.setNotice("Message body must not be empty.");
+			this.setNotice(M.teamHubNoticeEmptyBody);
 			return false;
 		}
 		const sender = room.members[this.#composerSender];
 		if (!sender) {
-			this.setNotice("Select a room member as the sender before posting.");
+			this.setNotice(M.teamHubNoticeSelectSender);
 			return false;
 		}
 		const roomName = this.#composerRoom ?? room.room.name;
 		try {
 			const result = await this.#deps.source.post({ room: roomName, body, sender: sender.agentId });
-			this.#notice = `Posted #${result.seq} to #${roomName} as ${sender.label}.`;
+			this.#notice = M.teamHubNoticePostedFmt(result.seq, roomName, sender.label);
 			this.closeComposer();
 			await this.reload(roomName);
 			return true;
@@ -758,16 +828,17 @@ export class TeamHubModel {
 	openMemberInput(mode: "add" | "remove"): boolean {
 		const room = this.selectedRoom;
 		if (!room) {
-			this.setNotice("Select a room first, then press m/M.");
+			this.setNotice(M.teamHubNoticeSelectRoom);
 			return false;
 		}
 		if (mode === "add" ? !this.#deps.source.addRoomMember : !this.#deps.source.removeRoomMember) {
-			this.setNotice("This Hub source cannot manage room members.");
+			this.setNotice(M.teamHubNoticeSourceNoMembers);
 			return false;
 		}
 		this.#memberMode = mode;
 		this.#memberRoom = room.room.name;
 		this.#memberDraft = "";
+		this.#memberCursor = 0;
 		this.#requestRender();
 		return true;
 	}
@@ -776,11 +847,20 @@ export class TeamHubModel {
 		this.#memberMode = undefined;
 		this.#memberRoom = undefined;
 		this.#memberDraft = "";
+		this.#memberCursor = 0;
 		this.#requestRender();
 	}
 
-	setMemberDraft(text: string): void {
+	setMemberDraft(text: string, cursor = text.length): void {
 		this.#memberDraft = text;
+		this.#memberCursor = Math.max(0, Math.min(cursor, text.length));
+		this.#requestRender();
+	}
+
+	/** Apply a terminal field edit to the member prompt. */
+	editMember(edit: TextEdit): void {
+		const next = applyTextEdit(this.#memberDraft, edit);
+		if (next) this.setMemberDraft(next.text, next.cursor);
 	}
 
 	/** Apply the member prompt's value to its room. */
@@ -795,7 +875,7 @@ export class TeamHubModel {
 				mode === "add"
 					? await this.#deps.source.addRoomMember?.({ room, member })
 					: await this.#deps.source.removeRoomMember?.({ room, member });
-			this.#notice = result?.message ?? (mode === "add" ? "Member added." : "Member removed.");
+			this.#notice = result?.message ?? (mode === "add" ? M.teamHubNoticeMemberAdded : M.teamHubNoticeMemberRemoved);
 			await this.reload(room);
 			return true;
 		} catch (error) {
@@ -805,19 +885,31 @@ export class TeamHubModel {
 		}
 	}
 
-	/** `c/n/u/x/X/C`: run a task action on the open task's lease. */
-	async runTaskAction(action: "claim" | "renew" | "submit" | "complete" | "reject" | "cancel"): Promise<boolean> {
+	/** `c/n/L/u/C/X/x`: run a task action on the selected durable task. */
+	async runTaskAction(action: TeamHubTaskAction): Promise<boolean> {
 		const task = this.detailTask;
 		const source = this.#deps.source.taskAction;
 		if (!source) {
-			this.setNotice("This Hub source cannot run task actions.");
+			this.setNotice(M.teamHubNoticeSourceNoTasks);
 			return false;
 		}
-		if (!task) return false;
+		if (!task) {
+			this.setNotice(M.teamHubNoticeSelectTask);
+			return false;
+		}
+		const agent =
+			task.ownerAgentId ??
+			task.assigneeAgentId ??
+			this.#snapshot?.engineers.find(engineer => engineer.pmId === task.assignedPmId)?.id;
 		this.#notice = `${action} ${task.taskKey}…`;
 		this.#requestRender();
 		try {
-			const result = await source({ task: task.taskKey, action });
+			const result = await source({
+				task: task.taskKey,
+				action,
+				agent,
+				pm: task.assignedPmId,
+			});
 			this.#notice = result.message;
 			await this.reload(this.selectedRoom?.room.name);
 			return true;
@@ -833,13 +925,13 @@ export class TeamHubModel {
 		const source = this.#deps.source.setRoomKind;
 		const room = this.selectedRoom;
 		if (!source || !room) {
-			this.setNotice("Select a room first, then press K.");
+			this.setNotice(M.teamHubNoticeSelectRoom);
 			return false;
 		}
 		const order = ["room", "coordination", "pm"] as const;
 		const next = order[(order.indexOf(room.room.kind) + 1) % order.length]!;
 		if (next === "pm" && !room.room.pmId) {
-			this.setNotice("A pm room needs an owning PM; this room has none.");
+			this.setNotice(M.teamHubNoticePmRoomNeedsOwner);
 			return false;
 		}
 		try {
@@ -857,11 +949,23 @@ export class TeamHubModel {
 	/** `a`: hand focus to the Agent Hub when the host provides one. */
 	openAgentHub(): void {
 		if (this.#deps.openAgentHub) this.#deps.openAgentHub();
-		else this.setNotice("Agent Hub is available inside a coding session; this Hub is standalone.");
+		else this.setNotice(M.teamHubNoticeAgentHubStandalone);
 	}
 
-	/** Escape: clear the filter, leave the events pane, close a detail, else close the Hub. */
+	/** Escape: close an open field, clear the filter, leave events, close a detail, else close the Hub. */
 	cancel(): void {
+		if (this.#composerRoom !== undefined) {
+			this.closeComposer();
+			return;
+		}
+		if (this.#memberMode !== undefined) {
+			this.cancelMemberInput();
+			return;
+		}
+		if (this.#filterEditing) {
+			this.clearFilter();
+			return;
+		}
 		if (this.#filter) {
 			this.clearFilter();
 			return;
@@ -873,6 +977,11 @@ export class TeamHubModel {
 		}
 		if (this.#detailAgentId) {
 			this.#detailAgentId = undefined;
+			this.#requestRender();
+			return;
+		}
+		if (this.#detailTaskId) {
+			this.#detailTaskId = undefined;
 			this.#requestRender();
 			return;
 		}
