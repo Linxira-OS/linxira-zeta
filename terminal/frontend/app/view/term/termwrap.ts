@@ -344,7 +344,7 @@ export class TermWrap {
 			dark: isDarkBackground(waveOptions.themeBackground),
 			reduceMotion: globalStore.get(atoms.prefersReducedMotionAtom),
 			visible: typeof document === "undefined" ? true : !document.hidden,
-			features: ["blobs", "settle", "adopt", "scroll", "flow"],
+			features: ["blobs", "settle", "adopt", "dock", "aside", "reduce-motion", "scroll", "flow", "font"],
 			// ConPTY's input parser drops APC, so Windows replies use the guest's
 			// OSC 877 framing; Linux/macOS keep the protocol's APC framing.
 			replyFraming: typeof navigator !== "undefined" && /Windows/i.test(navigator.userAgent) ? "osc" : "apc",

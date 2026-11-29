@@ -4171,7 +4171,7 @@ function surfaceRoots(roots: readonly TspNode[]): readonly TspNode[] {
  * Controlled TSP surface. Render it wherever the host wants a document; the
  * component owns no global state and paints exactly the document it is given.
  */
-export function TspSurface({ doc, onEvent, onResize, className }: TspSurfaceProps) {
+export function TspSurface({ doc, onEvent, onResize, className, font }: TspSurfaceProps) {
 	const { t: tt } = useI18n();
 	const ctx = useMemo<RenderContext>(() => ({ doc, emit: onEvent ?? NOOP_EMIT, tt }), [doc, onEvent, tt]);
 	const rootRef = useRef<HTMLDivElement | null>(null);
@@ -4291,7 +4291,7 @@ export function TspSurface({ doc, onEvent, onResize, className }: TspSurfaceProp
 	const roots = doc.rootIds.map(id => doc.nodes.get(id)).filter((node): node is TspNode => node !== undefined);
 	const laidOut = surfaceRoots(roots);
 	return (
-		<div ref={rootRef} className={clsx("tsp-surface", className)} data-tsp-surface="">
+		<div ref={rootRef} className={clsx("tsp-surface", font && `tsp-font-${font}`, className)} data-tsp-surface="">
 			{laidOut.map(node => (
 				<NodeView key={node.id} node={node} ctx={ctx} depth={0} />
 			))}

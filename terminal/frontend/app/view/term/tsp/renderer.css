@@ -5,6 +5,14 @@
    the pane it lives in; layout uses spacing steps, never pixel constants from
    the protocol. */
 
+.tsp-surface.tsp-font-sans {
+    font-family: var(--term-font-family, system-ui), system-ui, sans-serif;
+}
+
+.tsp-surface.tsp-font-mono {
+    font-family: var(--term-font-family, ui-monospace), monospace;
+}
+
 .tsp-surface {
     --tsp-line-height: 1.5em;
     --tsp-radius: 6px;

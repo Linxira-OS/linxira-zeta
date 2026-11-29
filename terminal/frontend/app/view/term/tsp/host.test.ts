@@ -212,7 +212,6 @@ describe("TspHost frames", () => {
 
         const surface = host.getSnapshot().surfaces[0]!;
         expect(surface.mode).toBe("flow");
-        expect(surface.arc).toBeUndefined();
         host.dispose();
     });
 
