@@ -5,7 +5,7 @@ ZetaServer's unified reverse proxy.
 
 > **Status (2026-11-26).** Work Studio is retired (ADR-0100). `zetacode serve`
 > is now a headless backend/API for sessions and remote clients; it does not
-> build or serve `web-app/dist`, and `--web-only`/renderer static serving is not
+> build or serve `retired/web-app/dist`, and `--web-only`/renderer static serving is not
 > a supported product path. The renderer sections below are kept as historical
 > implementation notes only. Zeta Terminal is the next terminal/TSP product
 > line under `terminal/`.
@@ -35,7 +35,7 @@ socket; they are not the retired Studio renderer.
 
 ## Studio renderer and host (same origin)
 
-`zetacode serve` also serves the Studio renderer build (`web-app/`) on its own
+`zetacode serve` also serves the Studio renderer build (`retired/web-app/`) on its own
 origin, so the browser needs no second process:
 
 - every path outside `/api/*` is served from the renderer directory — hashed
@@ -47,14 +47,14 @@ origin, so the browser needs no second process:
      `index.html`, `serve` answers the placeholder rather than silently using
      another build;
   2. the packaged copy shipped inside the npm package:
-     `<package-root>/dist/web-app/index.html`;
-  3. the repository checkout's `web-app/dist`, for source installs;
+     `<package-root>/dist/retired/web-app/index.html`;
+  3. the repository checkout's `retired/web-app/dist`, for source installs;
 - the npm package always ships a build. A plain `bun install` in a checkout
-  resolves `web-app/dist` and never needs the packaged copy, so a source
+  resolves `retired/web-app/dist` and never needs the packaged copy, so a source
   contributor runs `cd web-app && npm ci && npm run build` (types + bundle) as before;
 - packaging is automatic: the package's `prepack` runs `gen:web-app`
-  (`bun scripts/build-web-app.ts`), which builds `web-app`, stages it at
-  `packages/coding-agent/dist/web-app/`, and is also what `npm pack` and the
+  (`bun scripts/build-web-app.ts`), which builds `retired/web-app`, stages it at
+  `packages/coding-agent/dist/retired/web-app/`, and is also what `npm pack` and the
   release publish use. To reproduce it by hand:
 
   ```bash

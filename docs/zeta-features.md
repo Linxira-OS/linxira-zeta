@@ -93,7 +93,7 @@ path and how to undo it. See [daemon.md](./daemon.md).
 
 ## Work Studio (retired)
 
-Work Studio is retired from release (ADR-0100). `web-app/` and the Electron
+Work Studio is retired from release (ADR-0100). `retired/web-app/` and the Electron
 `desktop/` shell are archived: they are not built, packaged, or served by
 `@linxiraos/zeta`, and `zetacode serve` is now a headless backend/API for
 sessions and remote clients. There is no browser workbench to enable.

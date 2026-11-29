@@ -15,7 +15,7 @@ HTTP 网关是适配器，不是中枢——它存在是为了让浏览器能和
 | --- | --- | --- |
 | 核心运行时 | `packages/coding-agent/src/`（以及 `packages/agent`、`packages/ai`、`packages/tui`、`packages/channels`、`packages/stats`） | 会话、工具、扩展/插件、记忆、技能、IRC/mesh。进程内运行；无 HTTP、无 UI。 |
 | Host | `packages/coding-agent/src/server/`（`zeta-server.ts`）、`packages/coding-agent/src/channels/` | 把会话接到工作区、IM 频道、路由器、配置与默认工作区。这里不服务 HTTP。 |
-| 前端 | `web-app/`（Z Work Studio，浏览器）、`packages/coding-agent/src/commands/`（CLI/TUI）、`termide/`（`zetaide`） | 每个都是 Host 的客户端。IM bot 也是前端。 |
+| 前端 | `retired/web-app/`（Z Work Studio，浏览器）、`packages/coding-agent/src/commands/`（CLI/TUI）、`termide/`（`zetaide`） | 每个都是 Host 的客户端。IM bot 也是前端。 |
 | HTTP 适配器 | `packages/coding-agent/src/server/web-gateway/` | Host 之上的 REST/SSE/WS。`zetacode serve` 启动它；浏览器 UI 与远程客户端消费它。 |
 
 ## 仓库地图
@@ -27,7 +27,7 @@ HTTP 网关是适配器，不是中枢——它存在是为了让浏览器能和
 | `termide/` | vendored TermIDE 面板库——两个工作台都嵌入的面板——加上 `zetaide` 入口（`@linxiraos/ide`）。对快照的偏离登记在 `termide/VENDOR.md`。 |
 | `editor/` | 内置编辑器面板的 npm 面。载荷是 `termide-editor` 二进制；包不声明命令。 |
 | `crates/` | 以原生 addon 编译的 Rust 运行时 crate（`pi-natives`、`pi-ast`、`pi-diff`、`pi-builtins` 等），由 Bazel 构建。 |
-| `web-app/` | **Z Work Studio**：产品渲染器（Vite + React），独立 npm 工程。随 `@linxiraos/zeta` 出货到 `dist/web-app`。 |
+| `retired/web-app/` | **Z Work Studio**：产品渲染器（Vite + React），独立 npm 工程。随 `@linxiraos/zeta` 出货到 `dist/web-app`。 |
 | `web-ui/` | 冻结的 OMP Web 快照（2026-11-05）：不构建、不发布、不加功能。不是当前渲染器。 |
 | `desktop/` | Electron 与浏览器版的桌面打包和外壳。见 `docs/desktop-app.md`。 |
 | `plugins/` | `official/` 第一方插件（源码在树内，`INDEX.md` 登记）与 `community/` 指针文件。 |
@@ -47,7 +47,7 @@ HTTP 网关是适配器，不是中枢——它存在是为了让浏览器能和
 | 层 | 面 | 用来做什么 |
 | --- | --- | --- |
 | 行为 | 任意前端（工具、命令、钩子、消息） | agent 执行的工作。没有谁渲染它；每个客户端表现一致。 |
-| 面板 | 尚无宿主 | Z Work Studio 今天不渲染插件面板（`web-app/` 里没有声明式面板或 HTML 页宿主）。需要界面的插件通过 agent 自己的工具触达。 |
+| 面板 | 尚无宿主 | Z Work Studio 今天不渲染插件面板（`retired/web-app/` 里没有声明式面板或 HTML 页宿主）。需要界面的插件通过 agent 自己的工具触达。 |
 
 `zetaide` 带有 TermIDE 自己从 0.49 vendor bump 来的上游插件层，与 Zeta 的插件面
 分离。
@@ -87,7 +87,7 @@ bun run dev
 Rust 改动使用 `bun run test:rs`；不要直接调用 `cargo test`。主应用位于
 `packages/coding-agent/`。共享运行时包包括 `packages/ai/`、`packages/catalog/`、
 `packages/agent/`、`packages/tui/` 与 `packages/natives/`。浏览器渲染器在
-`web-app/`（独立 npm 工程）；暂停的 Rust 工作台在 `main/`，vendored TermIDE 树在
+`retired/web-app/`（独立 npm 工程）；暂停的 Rust 工作台在 `main/`，vendored TermIDE 树在
 `termide/`。
 
 贡献要求（包括端到端验证与人工撰写的 PR 说明）见

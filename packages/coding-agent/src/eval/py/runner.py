@@ -406,12 +406,12 @@ def transform_cell(source: str) -> str:
 
     Rules
     -----
-    * ``%name args``              -> ``__omp_magic("name", "args")``
-    * ``%load path``              -> ``await __omp_magic_async("load", "path")``
-    * ``var = %name args``        -> ``var = __omp_magic("name", "args")``
-    * ``!cmd``                    -> ``__omp_shell("cmd")``
-    * ``var = !cmd``              -> ``var = __omp_shell("cmd")``
-    * ``%%name args\\n<body>``    -> ``__omp_magic_cell("name", "args", "<body>")``
+    * ``%name args``              -> ``__zeta_magic("name", "args")``
+    * ``%load path``              -> ``await __zeta_magic_async("load", "path")``
+    * ``var = %name args``        -> ``var = __zeta_magic("name", "args")``
+    * ``!cmd``                    -> ``__zeta_shell("cmd")``
+    * ``var = !cmd``              -> ``var = __zeta_shell("cmd")``
+    * ``%%name args\\n<body>``    -> ``__zeta_magic_cell("name", "args", "<body>")``
       (cell magic must be the first non-whitespace token of a top-level line and
       consumes the remainder of the cell)
 
@@ -447,7 +447,7 @@ def transform_cell(source: str) -> str:
             body_lines = lines[i + 1 :]
             body = "\n".join(body_lines)
             out.append(
-                f"{indent}__omp_magic_cell({_quote_arg(name)}, {_quote_arg(args)}, {_quote_arg(body)})"
+                f"{indent}__zeta_magic_cell({_quote_arg(name)}, {_quote_arg(args)}, {_quote_arg(body)})"
             )
             return "\n".join(out)
 
@@ -458,7 +458,7 @@ def transform_cell(source: str) -> str:
             indent = folded[: len(folded) - len(stripped_folded)]
             head, _ = _split_magic_head(stripped_folded[1:])
             name, args = head
-            call = "__omp_magic_async" if name == "load" else "__omp_magic"
+            call = "__zeta_magic_async" if name == "load" else "__zeta_magic"
             prefix = "await " if name == "load" else ""
             out.append(f"{indent}{prefix}{call}({_quote_arg(name)}, {_quote_arg(args)})")
             i += consumed
@@ -469,7 +469,7 @@ def transform_cell(source: str) -> str:
             stripped_folded = folded.lstrip()
             indent = folded[: len(folded) - len(stripped_folded)]
             cmd = stripped_folded[1:].strip()
-            out.append(f"{indent}__omp_shell({_quote_arg(cmd)})")
+            out.append(f"{indent}__zeta_shell({_quote_arg(cmd)})")
             i += consumed
             continue
 
@@ -480,14 +480,14 @@ def transform_cell(source: str) -> str:
             if rhs.startswith("!"):
                 cmd = rhs[1:].strip()
                 out.append(
-                    f"{m.group('indent')}{m.group('lhs').rstrip()} = __omp_shell({_quote_arg(cmd)})"
+                    f"{m.group('indent')}{m.group('lhs').rstrip()} = __zeta_shell({_quote_arg(cmd)})"
                 )
                 i += 1
                 continue
             if rhs.startswith("%") and not rhs.startswith("%%"):
                 head, _ = _split_magic_head(rhs[1:])
                 name, args = head
-                call = "__omp_magic_async" if name == "load" else "__omp_magic"
+                call = "__zeta_magic_async" if name == "load" else "__zeta_magic"
                 prefix = "await " if name == "load" else ""
                 out.append(
                     f"{m.group('indent')}{m.group('lhs').rstrip()} = {prefix}{call}({_quote_arg(name)}, {_quote_arg(args)})"
@@ -1169,19 +1169,19 @@ def _run_shell_body(body: str, *, shell_arg: str) -> int:
     return proc.returncode
 
 
-def __omp_magic(name: str, args: str) -> Any:
+def __zeta_magic(name: str, args: str) -> Any:
     fn = _LINE_MAGICS.get(name)
     if fn is None:
         raise NameError(f"UsageError: Line magic function '%{name}' not found.")
     return fn(args)
 
 
-async def __omp_magic_async(name: str, args: str) -> Any:
-    result = __omp_magic(name, args)
+async def __zeta_magic_async(name: str, args: str) -> Any:
+    result = __zeta_magic(name, args)
     return await result if inspect.isawaitable(result) else result
 
 
-def __omp_magic_cell(name: str, args: str, body: str) -> Any:
+def __zeta_magic_cell(name: str, args: str, body: str) -> Any:
     fn = _CELL_MAGICS.get(name)
     if fn is None:
         raise NameError(f"UsageError: Cell magic function '%%{name}' not found.")
@@ -1204,7 +1204,7 @@ class _ShellResult(list):
         return " ".join(self)
 
 
-def __omp_shell(cmd: str) -> _ShellResult:
+def __zeta_shell(cmd: str) -> _ShellResult:
     # stdin=DEVNULL: see _run_shell_body.
     proc = subprocess.Popen(
         cmd,
@@ -1806,16 +1806,16 @@ def _register_sync_helpers(*helpers: Callable[..., Any]) -> None:
 
 
 def _install_builtins(ns: dict) -> None:
-    ns["__omp_emit_status"] = _emit_status
-    ns["__omp_register_sync_helpers"] = _register_sync_helpers
-    ns["__omp_emit_image"] = _emit_image_dict
-    ns["__omp_magic"] = __omp_magic
-    ns["__omp_magic_async"] = __omp_magic_async
-    ns["__omp_magic_cell"] = __omp_magic_cell
-    ns["__omp_shell"] = __omp_shell
+    ns["__zeta_emit_status"] = _emit_status
+    ns["__zeta_register_sync_helpers"] = _register_sync_helpers
+    ns["__zeta_emit_image"] = _emit_image_dict
+    ns["__zeta_magic"] = __zeta_magic
+    ns["__zeta_magic_async"] = __zeta_magic_async
+    ns["__zeta_magic_cell"] = __zeta_magic_cell
+    ns["__zeta_shell"] = __zeta_shell
     # Plain threads (ThreadPoolExecutor) do not inherit the ContextVar: fall back
     # to the request currently executing, the same target fd-1 capture uses.
-    ns["__omp_current_run_id__"] = lambda: _CURRENT_RID.get() or _STATE.capture_rid
+    ns["__zeta_current_run_id__"] = lambda: _CURRENT_RID.get() or _STATE.capture_rid
 
 
 _install_builtins(_STATE.user_ns)
@@ -2239,7 +2239,7 @@ def _handle_tool_request(req: dict) -> None:
     status = "ok"
     _emit({"type": "started", "id": rid})
     try:
-        tools = _STATE.user_ns.get("__omp_tools__") or {}
+        tools = _STATE.user_ns.get("__zeta_tools__") or {}
         op = req.get("op")
         if op == "describe":
             requested = req.get("names") or list(tools)
@@ -2284,7 +2284,7 @@ async def _handle_request_async(req: dict) -> None:
     token = _CURRENT_RID.set(rid)
     displayed_matplotlib_token = _CURRENT_DISPLAYED_MATPLOTLIB_FIGURE_IDS.set(set())
     _STATE.capture_rid = rid
-    _STATE.user_ns["__omp_run_id__"] = rid
+    _STATE.user_ns["__zeta_run_id__"] = rid
     _STATE.cancel_requested = False
     _STATE.execution_count += 1
     execution_count = _STATE.execution_count

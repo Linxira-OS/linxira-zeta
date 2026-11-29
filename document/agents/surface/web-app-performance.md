@@ -1,7 +1,7 @@
 # Web-app 渲染性能测量协议（Studio renderer）
 
 作用：给 Studio 渲染器「已知的四项成本」提供可复现的前后对照数字。
-页面、采集器、独立构建与静态服务器都在 `web-app/` 内，**产品构建
+页面、采集器、独立构建与静态服务器都在 `retired/web-app/` 内，**产品构建
 （`vite.config.ts` / `dist/`）不受影响**。本文的数字只来自真实 Chromium
 里跑出来的报告，不接受估算。
 
@@ -9,11 +9,11 @@
 
 | 文件 | 作用 |
 |---|---|
-| `web-app/perf-harness.html` | 测量页（唯一 document） |
-| `web-app/src/perf/entry.ts` | 挂载 `perf-harness-entry`（真实 `ConversationPane` + `ConversationMinimap` + `ConversationStore`）与真实 `ChipComposer` |
-| `web-app/src/perf/collect.ts` | 页内采集器；`window.__perf.run()` / `window.__perfReport` |
-| `web-app/vite.perf.config.ts` | 以 `perf-harness.html` 为输入，输出 `web-app/dist-perf/` |
-| `web-app/scripts/serve-perf.mjs` | `dist-perf/` 的 Bun 静态服务器（loopback + 临时端口） |
+| `retired/web-app/perf-harness.html` | 测量页（唯一 document） |
+| `retired/web-app/src/perf/entry.ts` | 挂载 `perf-harness-entry`（真实 `ConversationPane` + `ConversationMinimap` + `ConversationStore`）与真实 `ChipComposer` |
+| `retired/web-app/src/perf/collect.ts` | 页内采集器；`window.__perf.run()` / `window.__perfReport` |
+| `retired/web-app/vite.perf.config.ts` | 以 `perf-harness.html` 为输入，输出 `retired/web-app/dist-perf/` |
+| `retired/web-app/scripts/serve-perf.mjs` | `dist-perf/` 的 Bun 静态服务器（loopback + 临时端口） |
 
 ---
 
@@ -159,9 +159,9 @@ Composer 以 fixed 浮层挂在右下角，参与整页测量（与会话 pane �
    `setInterval` 轮询、以及 tier 切换时的整树重排。合成 harness 的 20 帧流式
    与 20 字符按键太轻，clone 与重算的成本进不了 long-task 阈值。
    这四项的证明在同目录单测里：
-   - `web-app/src/vendor/client/src/snapshot-clone.test.ts`（同一 snapshot 对象按引用下发）
-   - `web-app/src/studio/composer/draftPublish.test.ts`（按键只写 ref，渲染边界才提交）
-   - `web-app/src/studio/usage/usagePolling.test.ts`（隐藏页暂停轮询）
+   - `retired/web-app/src/vendor/client/src/snapshot-clone.test.ts`（同一 snapshot 对象按引用下发）
+   - `retired/web-app/src/studio/composer/draftPublish.test.ts`（按键只写 ref，渲染边界才提交）
+   - `retired/web-app/src/studio/usage/usagePolling.test.ts`（隐藏页暂停轮询）
 3. 仍未测的面：真实会话（长 transcript + 图片 chips）与真机 GPU 合成。
    要拿到可信的「前后差」，夹具需要改成 500 帧流式 + 400 字符拼写，并关掉
    其他负载；这需要扩 `src/perf/collect.ts` 的场景常量。
@@ -239,7 +239,7 @@ harness 的滚动场景应改成派发真实 wheel 事件，否则不能用来�
 
 1. **先取真实样本**：导出一个长会话的 `/api/v1` 响应 dump（`session.transcript` /
    `agent.conversation` 的分页结果），放进 `temp/`，不进仓库。
-2. **再复放**：用现有 harness（`web-app/src/studio/perf/`）按 dump 重放四项判据，
+2. **再复放**：用现有 harness（`retired/web-app/src/studio/perf/`）按 dump 重放四项判据，
    确认慢在加载、渲染还是 GC。
 3. **然后按证据改**：滚动已定位到「虚拟列表每帧挂载/协调」，下一步是减少每帧新增
    行（滚动期推迟挂载、或按方向预挂载后停），不是再优化文本。另有确定项：
@@ -284,6 +284,6 @@ harness 的滚动场景应改成派发真实 wheel 事件，否则不能用来�
 
 ## 8. 扩展
 
-新增指标时只改 `web-app/src/perf/collect.ts` 的对应场景与
+新增指标时只改 `retired/web-app/src/perf/collect.ts` 的对应场景与
 `PerfReport` 字段，并在 §4 / §6 各加一行；不要改动
-`web-app/src/studio/**` 的产品行为（`src/perf/` 是唯一新增面）。
+`retired/web-app/src/studio/**` 的产品行为（`src/perf/` 是唯一新增面）。

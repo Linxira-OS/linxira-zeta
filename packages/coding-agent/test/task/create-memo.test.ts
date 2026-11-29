@@ -141,7 +141,7 @@ describe("TaskTool.create discovery memo", () => {
 				cwd: session.cwd,
 				effectiveExtensionRoots: session.effectiveExtensionRoots,
 			});
-			cfgDisabledProviders.override(session.settings, ["omp-plugins"]);
+			cfgDisabledProviders.override(session.settings, ["zeta-plugins"]);
 			const current = TaskTool.create(session);
 			earlier.resolve({ agents: TEST_AGENTS, projectAgentsDir: null });
 			const [, tool] = await Promise.all([startup, current]);

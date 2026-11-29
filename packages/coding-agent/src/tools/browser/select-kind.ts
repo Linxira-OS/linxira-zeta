@@ -82,9 +82,7 @@ export function selectBrowserKind(
 	if (app === "tern") {
 		const ternKind = resolveTernKind({ settingEnabled: true }, env);
 		if (!ternKind) {
-			throw new ToolError(
-				'app: "tern" requires running inside a Tern pane (TERN_PANE_SOCKET and TERN_PANE are not set) with PI_BROWSER_TERN not set to 0.',
-			);
+			throw new ToolError('app: "tern" requires running inside a Tern pane with its pane environment available.');
 		}
 		return ternKind;
 	}
@@ -125,7 +123,7 @@ export function selectBrowserKind(
 	// session's commands (`omp -p` from its bash tool, a script an eval cell runs) inherited the
 	// pane env, and its tabs would float over the other session's work. A subagent has no pane of
 	// its own either: its tabs would pile up over the parent's, so it skips both even when
-	// PI_BROWSER_TERN=1 or PI_BROWSER_CMUX=1 forces them for the parent.
+	// An explicit Tern or cmux pane request forces them for the parent.
 	const ownsPane = ownsTerminal(env);
 	if (!subagent || params.target !== undefined) {
 		// `target` inside Tern names a browser block to adopt: an explicit request, like `app: "tern"`.

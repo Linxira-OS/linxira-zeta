@@ -34,7 +34,7 @@ host:
 | `usePreviewMode` | Studio 预览态不属于独立页面 | 页面 host 可选参数；默认关闭 |
 | `useAppSettings` | 依赖 Studio settings provider | 页面 host 提供只读设置快照，或读 host API |
 | `settings/gatewayRequest` 的 `GatewayFetch` | 绑在 Studio settings 上 | 页面 kit 的 `PageFetch`，base 由 host 注入 |
-| `web-app` 的全局 CSS / 主题 | 页面带走完整 app 样式 | 页面 kit 的精简 token + 页面局部 CSS |
+| `retired/web-app` 的全局 CSS / 主题 | 页面带走完整 app 样式 | 页面 kit 的精简 token + 页面局部 CSS |
 | `studio-contract` 类型 | 可保留；它是 wire 类型，不是 shell | 保留为共享类型依赖 |
 
 ## 目标结构
@@ -63,13 +63,13 @@ pages/
    data 模块；去 `settings/` 依赖。
 3. TeamPage 去掉 `usePreviewMode`；改为可选 `preview` prop，默认 false。
 4. TeamWorkspacePage 去掉 `useAppSettings`；host 注入只读 settings/WS 地址。
-5. 先接 Team 页面，再接 Rooms、IM；每页验证无 `web-app` 可独立加载。
-6. 页面稳定后才归档 `web-app/src/studio/Team*`、`Rooms*`。
+5. 先接 Team 页面，再接 Rooms、IM；每页验证无 `retired/web-app` 可独立加载。
+6. 页面稳定后才归档 `retired/web-app/src/studio/Team*`、`Rooms*`。
 
 ## 验收
 
-- `pages` 构建不 import `web-app/src/studio/App*`、`workbench/`、`desktop/`。
-- `/pages/team/` 在无 `web-app/dist`、无 Work Studio 的情况下加载并完成
+- `pages` 构建不 import `retired/web-app/src/studio/App*`、`workbench/`、`desktop/`。
+- `/pages/team/` 在无 `retired/web-app/dist`、无 Work Studio 的情况下加载并完成
   team graph/tasks/rooms 基本读写。
 - `/pages/rooms/`、`/pages/im/` 同样可用；IM 走 `/api/im/*`。
 - TSP 仍是主入口；页面仅由 CLI/Wave/浏览器显式打开。

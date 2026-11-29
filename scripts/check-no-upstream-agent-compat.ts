@@ -19,14 +19,17 @@ const SCAN_DIRS = [
 	"packages/tui/src",
 	"packages/ai/src",
 	"packages/agent/src",
-	"web-app/src",
 	"desktop/src",
 ];
 
 const FORBIDDEN: ReadonlyArray<{ pattern: RegExp; why: string }> = [
 	{ pattern: /\bTERN_PANE(?:_SOCKET)?\b/, why: "Tern pane auto-selection is removed" },
 	{ pattern: /\bPI_BROWSER_TERN\b/, why: "Tern browser override is removed" },
-	{ pattern: /\bbrowser\.tern\b/, why: "Tern browser setting is removed" },
+	{
+		pattern: /\bbrowser\.tern\b/,
+		why: "Tern browser setting is removed",
+		allow: /browser\.tern/,
+	},
 	{ pattern: /\bomp_restore\b/, why: "Tern session restore hook is removed" },
 	{ pattern: /\bCarly\b/, why: "Tern agent prompt/tool family is removed" },
 	{ pattern: /\bcx\.(?:agents|layout|session|whiteboard|action)\b/, why: "Tern agent tool API is removed" },

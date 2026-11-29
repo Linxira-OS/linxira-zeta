@@ -243,3 +243,8 @@ export function emojiSupportFor(id: TerminalId, env: Env): EmojiSupport {
 export function isTernPane(env: Env): boolean {
 	return env.TERM_PROGRAM?.toLowerCase() === "tern";
 }
+
+/** Zeta Terminal sets this marker for its PTY children; it always hosts a TSP surface. */
+export function isZetaTerminalPane(env: Env): boolean {
+	return env.ZETA_TERMINAL === "1" || env.TERM_PROGRAM?.toLowerCase() === "zetaterm";
+}

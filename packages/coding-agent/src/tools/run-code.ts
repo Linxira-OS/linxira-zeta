@@ -36,12 +36,12 @@ export function compileRunFunction(source: string): unknown {
 function materializeRunArgInner(value: unknown, seen: Set<object>): unknown {
 	if (value === undefined) return undefined;
 
-	if (isPlainObject(value) && hasSoleOwnKey(value, "__omp_fn") && typeof value.__omp_fn === "string") {
-		return compileRunFunction(value.__omp_fn);
+	if (isPlainObject(value) && hasSoleOwnKey(value, "__zeta_fn") && typeof value.__zeta_fn === "string") {
+		return compileRunFunction(value.__zeta_fn);
 	}
 
-	if (isPlainObject(value) && hasSoleOwnKey(value, "__omp_re")) {
-		const marker = value.__omp_re;
+	if (isPlainObject(value) && hasSoleOwnKey(value, "__zeta_re")) {
+		const marker = value.__zeta_re;
 		if (
 			isPlainObject(marker) &&
 			typeof marker.source === "string" &&

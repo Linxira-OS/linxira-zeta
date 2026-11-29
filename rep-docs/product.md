@@ -26,7 +26,7 @@ The runtime is a downstream distribution of
 [OMP](https://github.com/can1357/oh-my-pi) (`v19.2.0`), the terminal is an
 Apache-2.0 fork of [Wave Terminal](https://github.com/wavetermdev/waveterm),
 and `zetaide` vendors [TermIDE](https://github.com/termide/termide) (`0.49.0`).
-OMP Studio is retained only as the MIT lineage of the archived `web-app/`
+OMP Studio is retained only as the MIT lineage of the archived `retired/web-app/`
 renderer; it is not a current upstream. Attribution, integrated tags, and
 per-component differences are recorded in
 [Ownership and attribution](ownership.md) and [`NOTICE`](../NOTICE).
@@ -67,7 +67,7 @@ same-origin with the gateway, so one port is enough.
   implemented is not advertised.
 - **No Rust UI** — the old egui/WebView2 workbench
   (`main/crates/zetawork-gui`) is not a product surface; its design work lands
-  in `web-app/src/studio/`.
+  in `retired/web-app/src/studio/`.
 
 The host contract and serve behavior are documented in
 [`docs/zeta-serve-web.md`](../docs/zeta-serve-web.md) and
@@ -86,7 +86,7 @@ same staged runtime:
 
 Both editions carry Zeta's own kernel — the compiled `zeta` binary (the same
 CLI as `zetacode`), the native addons, and the Z Work Studio renderer
-(`web-app/dist`) — so a target machine needs neither Bun nor Node. The Electron
+(`retired/web-app/dist`) — so a target machine needs neither Bun nor Node. The Electron
 shell spawns the bundled `zetacode serve` and loads it in its window; the
 browser edition's launcher starts the same server and hands the URL to the
 default browser. Both reuse the standalone server's existing HTTP
@@ -138,7 +138,7 @@ the panes are how it observes and changes the world.
 Beyond the OMP runtime lineage, Zeta ships its own capabilities. Each linked
 page is the runtime documentation for that surface:
 
-- **Z Work Studio** (`web-app/`) — the browser workbench: session history and
+- **Z Work Studio** (`retired/web-app/`) — the browser workbench: session history and
   workbench panels, a PTY terminal, diffs, artifact/media views, statistics and
   the agent hub, served by `zetacode serve` from the packaged `dist/web-app`.
   Its host (`studio-host`, `/api/v1/*`) is Zeta's own.

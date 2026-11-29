@@ -367,7 +367,7 @@ describe.skipIf(!CHROMIUM_AVAILABLE)("browser interaction parity", () => {
 await tab.click("#link");
 await tab.evaluate(${JSON.stringify(`(function () {\n${TERN_KIT_SOURCE}\n})()`)});
 const ternHit = await tab.evaluate(async () => {
-	const target = await globalThis.__ompTernKit.target({ engine: "css", query: "#link" }, "click");
+	const target = await globalThis.__zetaTernKit.target({ engine: "css", query: "#link" }, "click");
 	return target.ok ? document.elementFromPoint(target.x, target.y)?.id : target.reason;
 });
 const clicked = await tab.evaluate(() => window.clicked);
@@ -424,7 +424,7 @@ const covered = await tab.click("pierce/#covered-inner").then(() => "clicked", e
 await tab.evaluate(${JSON.stringify(`(function () {\n${TERN_KIT_SOURCE}\n})()`)});
 const tern = await tab.evaluate(async () => {
 	const aim = async query => {
-		const target = await globalThis.__ompTernKit.target({ engine: "pierce", query }, "click");
+		const target = await globalThis.__zetaTernKit.target({ engine: "pierce", query }, "click");
 		return target.ok ? "ok" : target.detail;
 	};
 	return { open: await aim("#open-inner"), covered: await aim("#covered-inner") };
@@ -536,7 +536,7 @@ await tab.evaluate(${JSON.stringify(`(function () {\n${TERN_KIT_SOURCE}\n})()`)}
 const aim = (query, actions) => tab.evaluate(async (query, actions) => {
 	const aims = {};
 	for (const action of actions) {
-		const target = await globalThis.__ompTernKit.target({ engine: "css", query }, action);
+		const target = await globalThis.__zetaTernKit.target({ engine: "css", query }, action);
 		aims[action] = target.ok ? "ok" : target.detail;
 	}
 	return aims;
@@ -741,7 +741,7 @@ await tab.evaluate(() => resetSwap());
 const swapped = await tab.select("#swap", { value: "b" });
 await tab.evaluate(() => resetSwap());
 await tab.evaluate(${JSON.stringify(`(function () {\n${TERN_KIT_SOURCE}\n})()`)});
-const ternSwapped = await tab.evaluate(() => globalThis.__ompTernKit.select({ engine: "css", query: "#swap" }, [{ value: "b" }]));
+const ternSwapped = await tab.evaluate(() => globalThis.__zetaTernKit.select({ engine: "css", query: "#swap" }, [{ value: "b" }]));
 const explicitLabel = await tab.select("#size", { label: "Large" });
 const explicitValue = await tab.select("#size", { value: "Large" });
 const firstIndex = await tab.select("#country", { index: 0 });
@@ -895,7 +895,7 @@ return {
 				const choices = normalizeSelectOptions(options, { coercePrimitives: true });
 				expect(
 					await cmux.evaluate<string[], []>(
-						`globalThis.__ompTernKit.select(${JSON.stringify({ engine: "css", query: selector })}, ${JSON.stringify(choices)})`,
+						`globalThis.__zetaTernKit.select(${JSON.stringify({ engine: "css", query: selector })}, ${JSON.stringify(choices)})`,
 					),
 				).toEqual(expected);
 			}
@@ -903,7 +903,7 @@ return {
 			const ternMissing = normalizeSelectOptions([{ value: "us" }, { value: "Canada" }]);
 			const ternRefusal = await cmux
 				.evaluate(
-					`globalThis.__ompTernKit.select({ engine: "css", query: "#country" }, ${JSON.stringify(ternMissing)})`,
+					`globalThis.__zetaTernKit.select({ engine: "css", query: "#country" }, ${JSON.stringify(ternMissing)})`,
 				)
 				.catch((error: Error) => error.message);
 			expect(ternRefusal).toContain("Canada");

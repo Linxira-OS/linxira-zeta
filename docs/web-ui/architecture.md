@@ -2,7 +2,7 @@
 
 > **Frozen snapshot note (2026-11-06).** This describes the retired `web-ui/`
 > snapshot and its gateway. The shipped renderer is **Work Studio**
-> (`web-app/`); its host contract is `/api/v1/*` (see
+> (`retired/web-app/`); its host contract is `/api/v1/*` (see
 > [`../zeta-serve-web.md`](../zeta-serve-web.md)). The gateway endpoints below are
 > still served by `zetacode serve`.
 

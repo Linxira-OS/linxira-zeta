@@ -33,11 +33,11 @@
 | `merge/file-ownership.md` | 冲突时判断非代码文件归谁 | 产品前门 / `.github/**` / 其它文件 / `docs/` 的默认与例外 |
 | `document/archive/squash-sync.md` | 想知道"为什么不能 squash" | 【历史档案】已废止的压缩式流程，**不是可选方案** |
 | `brand/registry.md` | OMP 合并后逐行核对品牌面 | 逐行注册表：canonical 值 + 守卫方式 + "刻意不改"清单 + 启动字符画定稿 |
-| `surface/code-locations.md` | 不确定代码该落哪个目录 | `web-app/`（渲染器）/ `studio-host/`（`/api/v1/*`）/ `studio-web-app.ts`（静态服务）/ gateway / channel / main / termide 归属、依赖方向、退役前的内嵌架构、上游面 vs Zeta 自有面 |
+| `surface/code-locations.md` | 不确定代码该落哪个目录 | `retired/web-app/`（渲染器）/ `studio-host/`（`/api/v1/*`）/ `studio-web-app.ts`（静态服务）/ gateway / channel / main / termide 归属、依赖方向、退役前的内嵌架构、上游面 vs Zeta 自有面 |
 | `surface/surfaces.md` | 不确定某功能属于哪个产品面 / 名字对不对 | 三个产品面（Work Studio / `zetacode` / `zetaide`）的入口、形态、代码落点与发布线；「不存在 Rust UI」、旧名 `zetawork` 的确切含义 |
 | `surface/packages.md` | 查包职责、插件目录约定 | 包清单表、`plugins/` 两层结构 |
-| `surface/studio-design-checklist.md` | 改**冻结的** `web-ui/` 快照里的 Studio 面（产品渲染器 `web-app/` 不适用） | 快照的设计验收标准：颜色归属（`--studio-*` 桥接 L2）、四个字号角色、4/8/12/16/24 节奏、状态覆盖（loading/empty/error/active/disabled）、焦点环与对比度底线 |
-| `surface/web-app-performance.md` | 要测渲染器性能 / 复现前后对比 | `web-app` 测量协议：六项基线指标、perf harness 的构建与启动、数字记录格式 |
+| `surface/studio-design-checklist.md` | 改**冻结的** `web-ui/` 快照里的 Studio 面（产品渲染器 `retired/web-app/` 不适用） | 快照的设计验收标准：颜色归属（`--studio-*` 桥接 L2）、四个字号角色、4/8/12/16/24 节奏、状态覆盖（loading/empty/error/active/disabled）、焦点环与对比度底线 |
+| `surface/web-app-performance.md` | 要测渲染器性能 / 复现前后对比 | `retired/web-app` 测量协议：六项基线指标、perf harness 的构建与启动、数字记录格式 |
 | `workflow/branches.md` | 开工前 / 推送前 / 清理 worktree | 并行子代理流程、feature branch、内部整合批次（一次推）、`dev/*`、工作树纪律、`temp/` 与安全清理 |
 | `workflow/branch-registry.md` | 开分支 / 删分支 / 搞不清某条分支干什么 | 分支登记簿：命名即生命周期、在册表（用途/负责人/何时删）、退役表（含 SHA，可恢复）；`scripts/check-branch-registry.ts` 在本地门禁校验 |
 | `workflow/release-publish.md` | 动发布面或新包引导 | npm trusted publishing 两步握手、新包手动首发顺序、冻结发布面的 dispatch 开关（`publish_web_ui` / `publish_zetawork`） |

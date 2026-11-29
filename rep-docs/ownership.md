@@ -17,7 +17,7 @@ Release-tag baselines are recorded in
 | Surface | Upstream | Maintained by |
 | --- | --- | --- |
 | `zetacode` runtime, CLI, TUI | [OMP](https://github.com/Linxira-OS/linxira-zeta), only through named official release tags | **Zeta core maintainers** for Zeta deltas; upstream for a clean upstream defect |
-| Z Work Studio (`web-app/`), server/Studio host, `/api/v1/*` and Web Gateway | OMP Studio renderer fork; host, contracts, gateway, and fork integration are Zeta-owned | **Zeta server maintainers** |
+| Z Work Studio (`retired/web-app/`), server/Studio host, `/api/v1/*` and Web Gateway | OMP Studio renderer fork; host, contracts, gateway, and fork integration are Zeta-owned | **Zeta server maintainers** |
 | IM (`packages/channels/`, `packages/coding-agent/src/channels/`) | Zeta-originated channel runtime | **Zeta IM maintainers** |
 | `zetaide` and the editor payload (`termide/`, `editor/`) | [TermIDE](https://github.com/termide/termide), vendored fork | **Zeta IDE maintainers** for fork deviations and branding |
 | `desktop/` — the Electron and browser desktop editions | Zeta-originated desktop packaging and shell | **Zeta core maintainers** |
@@ -67,7 +67,7 @@ is credited as a semantic source for web features;
 
 | Component | Origin |
 | --- | --- |
-| `web-app/` (Z Work Studio renderer) | Zeta-maintained fork of OMP Studio (MIT); `v0.2.1` source ancestry integrated |
+| `retired/web-app/` (Z Work Studio renderer) | Zeta-maintained fork of OMP Studio (MIT); `v0.2.1` source ancestry integrated |
 | `main/` (Rust workbench, paused; `@linxiraos/main`, bins `zetawork`/`zeta`) | Zeta-originated; AGPL-3.0-only |
 | `packages/coding-agent/` (CLI, `zetacode`) | OMP runtime tree, release-tag merges |
 | `packages/ai`, `agent`, `catalog`, `tui`, `natives`, `utils`, `stats` | OMP runtime tree |
@@ -125,7 +125,7 @@ top. Per product surface:
 - **Upstream**: [OMP Studio](https://github.com/the-snowpear/omp-studio) tag
   `v0.2.1` (`6d0b764bb9eac88c1671c0380229823c5630cc74`), MIT. Its source
   ancestry is integrated here; full acceptance and CI are still pending.
-- **Zeta changes**: the renderer is a maintained fork in `web-app/` (its own
+- **Zeta changes**: the renderer is a maintained fork in `retired/web-app/` (its own
   Vite project); the host was reimplemented as `studio-host` (`/api/v1/*` pair,
   CSRF, query, command, events) rather than upstream's server; the
   client/protocol surface is vendored; identity was rebranded (Zeta links,
@@ -179,7 +179,7 @@ Zeta carries two licences, split by path:
 | Path | Licence |
 | --- | --- |
 | `main/` — the paused Rust workbench (`zetawork`, `zeta`, and its npm packages) | **AGPL-3.0-only** ([text](../main/LICENSE)) |
-| Everything outside `main/` — including `packages/`, `crates/`, `sdk/`, `web-app/`, `desktop/`, `docs/`, `document/`, `scripts/`, and `rep-docs/` | **MIT** |
+| Everything outside `main/` — including `packages/`, `crates/`, `sdk/`, `retired/web-app/`, `desktop/`, `docs/`, `document/`, `scripts/`, and `rep-docs/` | **MIT** |
 | `termide/`, `editor/` — vendored TermIDE | **MIT** ([text](../termide/LICENSE)) |
 
 The root [`LICENSE`](../LICENSE) states the split and reproduces the MIT text

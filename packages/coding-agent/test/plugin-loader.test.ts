@@ -28,7 +28,7 @@ async function plantRoot(
 	tempRoots.push(root);
 	const home = path.join(root, "home");
 	const cwd = path.join(root, "project");
-	const pluginsDir = path.join(home, ".omp", "plugins");
+	const pluginsDir = path.join(home, ".zeta", "plugins");
 	await fs.mkdir(cwd, { recursive: true });
 
 	const declaredDir = path.join(pluginsDir, "node_modules", "declared-plugin");
@@ -37,10 +37,10 @@ async function plantRoot(
 	await writeJson(pluginManifest, {
 		name: "declared-plugin",
 		version: "1.0.0",
-		omp: { extensions: ["ext.ts"] },
+		zeta: { extensions: ["ext.ts"] },
 	});
 	await writeJson(path.join(pluginsDir, "package.json"), { dependencies: { "declared-plugin": "1.0.0" } });
-	await writeJson(path.join(pluginsDir, "omp-plugins.lock.json"), {
+	await writeJson(path.join(pluginsDir, "zeta-plugins.lock.json"), {
 		plugins: { "declared-plugin": { version: "1.0.0", enabled: true, enabledFeatures: null } },
 		settings: {},
 	});
@@ -55,7 +55,7 @@ describe("getEnabledPlugins cache", () => {
 		await writeJson(pluginManifest, {
 			name: "declared-plugin",
 			version: "2.0.0",
-			omp: { extensions: ["ext.ts"] },
+			zeta: { extensions: ["ext.ts"] },
 		});
 		const [cachedPlugin] = await getEnabledPlugins(cwd, { home });
 
@@ -75,8 +75,8 @@ describe("getEnabledPlugins cache", () => {
 // while the {} fallback and ENOENT silence are preserved.
 describe("project plugin-overrides.json", () => {
 	async function writeOverrides(cwd: string, contents: string): Promise<string> {
-		const overridesPath = path.join(cwd, ".omp", "plugin-overrides.json");
-		await fs.mkdir(path.join(cwd, ".omp"), { recursive: true });
+		const overridesPath = path.join(cwd, ".zeta", "plugin-overrides.json");
+		await fs.mkdir(path.join(cwd, ".zeta"), { recursive: true });
 		await Bun.write(overridesPath, contents);
 		return overridesPath;
 	}
@@ -118,7 +118,7 @@ describe("project plugin-overrides.json", () => {
 		const overridesPath = await writeOverrides(cwd, "{ not valid json");
 
 		const getPluginsLockfile = spyOn(piUtils, "getPluginsLockfile").mockReturnValue(
-			path.join(pluginsDir, "omp-plugins.lock.json"),
+			path.join(pluginsDir, "zeta-plugins.lock.json"),
 		);
 		const warn = spyOn(logger, "warn").mockImplementation(() => {});
 		try {

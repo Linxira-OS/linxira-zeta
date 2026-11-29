@@ -5,7 +5,7 @@ Status: **source compiled; CLI `testDebugUnitTest` and `assembleDebug` verified 
 ## Scope
 
 - One paired host, one active profile, one required workspace binding. No profile selector.
-- Kotlin shell + WebView loading the existing `web-app` Work Studio. No second chat UI.
+- Kotlin shell + WebView loading the existing `retired/web-app` Work Studio. No second chat UI.
 - Native code owns pairing, TLS policy, secure storage, cookies, notifications, file chooser, navigation, and step-up entry.
 - No local tool runtime, no SSH target bridge, no Tier 2 accessibility/screen control, no PWA substitute.
 

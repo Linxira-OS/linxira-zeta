@@ -7,10 +7,10 @@
  * `index.html` (client-side routing), while hashed assets are cached
  * immutably and `index.html` never is.
  *
- * The npm package ships the build at `dist/web-app`; a checkout serves
- * `web-app/dist`. An install without either (a checkout before the first
- * build, or a truncated tarball) keeps the `NO_WEB_UI_PAGE` placeholder, and a
- * probe of `/` still proves the backend is alive.
+ * The Work Studio renderer source is archived under `retired/web-app` and is
+ * not built or packaged. Only an explicit `ZETA_WEB_APP_DIR` override or a
+ * legacy packaged build can satisfy this resolver; otherwise `serve` keeps a
+ * backend placeholder and the Terminal/gateway surfaces remain usable.
  */
 import * as fs from "node:fs";
 import * as path from "node:path";
@@ -67,11 +67,7 @@ const CONTENT_TYPES: Readonly<Record<string, string>> = {
  *    Both layouts this module can run from are probed, because the relative
  *    path differs between the published bundle (`dist/cli.js`) and TypeScript
  *    source (`src/server/studio-web-app.ts`, a checkout or source install).
- * 3. the repository layout (`<repo>/web-app/dist`), for `bun install` in a
- *    checkout where nobody ran the packaging step.
- *
- * A miss is not an error: the caller serves the placeholder page, which names
- * these same ways to get a build.
+ * A miss is not an error: the caller serves the backend placeholder.
  */
 export function resolveStudioWebAppDir(): string | null {
 	return resolveStudioWebAppDirFrom(import.meta.url, process.env.ZETA_WEB_APP_DIR);
@@ -93,8 +89,6 @@ export function resolveStudioWebAppDirFrom(moduleUrl: string | URL, explicitDir:
 				fileURLToPath(new URL("../dist/web-app", moduleUrl)),
 				// TypeScript source: <package-root>/src/server/studio-web-app.ts.
 				fileURLToPath(new URL("../../dist/web-app", moduleUrl)),
-				// Repository checkout: <repo>/web-app/dist.
-				fileURLToPath(new URL("../../../../web-app/dist", moduleUrl)),
 			];
 	for (const candidate of candidates) {
 		try {

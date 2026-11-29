@@ -182,6 +182,16 @@ describe("startHost optimistic native start in a Tern pane", () => {
 		expect(h.host.native).toBe(false);
 	});
 
+	it("keeps the Zeta Terminal surface when the host's reply is not delivered", async () => {
+		const h = await start({ ZETA_TERMINAL: "1" });
+		expect(h.host.native).toBe(true);
+		expect(h.sent("o")).toBe(1);
+		h.feed(DA1 + DA1 + DA1);
+		await Bun.sleep(1100);
+		expect(h.host.native).toBe(true);
+		expect(h.sent("x")).toBe(0);
+	});
+
 	it("falls back to rows when no reply comes within the confirm deadline", async () => {
 		const h = await start({ TERM_PROGRAM: "tern" });
 		await Bun.sleep(900);

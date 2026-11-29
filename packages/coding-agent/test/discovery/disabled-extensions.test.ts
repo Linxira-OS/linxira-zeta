@@ -41,10 +41,10 @@ describe("disabledExtensions runtime filtering", () => {
 		process.env.HOME = tempHomeDir;
 		process.env.USERPROFILE = tempHomeDir;
 		vi.spyOn(os, "homedir").mockReturnValue(tempHomeDir);
-		setAgentDir(path.join(tempHomeDir, ".omp", "agent"));
+		setAgentDir(path.join(tempHomeDir, ".zeta", "agent"));
 		tempDir = await fs.mkdtemp(path.join(os.tmpdir(), "omp-disabled-ext-"));
-		await fs.mkdir(path.join(tempDir, ".omp"), { recursive: true });
-		await fs.writeFile(path.join(tempDir, ".omp", "AGENTS.md"), "# project instructions\n");
+		await fs.mkdir(path.join(tempDir, ".zeta"), { recursive: true });
+		await fs.writeFile(path.join(tempDir, ".zeta", "AGENTS.md"), "# project instructions\n");
 
 		const settings = await Settings.init({
 			inMemory: true,
@@ -86,7 +86,7 @@ describe("disabledExtensions runtime filtering", () => {
 	});
 
 	test("keeps the runtime context winner active in the dashboard when its competitor is disabled", async () => {
-		await fs.rm(path.join(tempDir, ".omp", "AGENTS.md"));
+		await fs.rm(path.join(tempDir, ".zeta", "AGENTS.md"));
 		await fs.writeFile(path.join(tempDir, "AGENTS.md"), "# active project instructions\n");
 		await fs.mkdir(path.join(tempDir, ".claude"), { recursive: true });
 		await fs.writeFile(path.join(tempDir, ".claude", "CLAUDE.md"), "# disabled project instructions\n");
@@ -106,7 +106,7 @@ describe("disabledExtensions runtime filtering", () => {
 	});
 
 	test("deduplicates against the caller's session-local disabled list, not global settings", async () => {
-		await fs.rm(path.join(tempDir, ".omp", "AGENTS.md"));
+		await fs.rm(path.join(tempDir, ".zeta", "AGENTS.md"));
 		await fs.writeFile(path.join(tempDir, "AGENTS.md"), "# active project instructions\n");
 		await fs.mkdir(path.join(tempDir, ".claude"), { recursive: true });
 		await fs.writeFile(path.join(tempDir, ".claude", "CLAUDE.md"), "# session-disabled project instructions\n");
@@ -124,7 +124,7 @@ describe("disabledExtensions runtime filtering", () => {
 	});
 
 	test("deduplicates against an empty snapshot when the caller omits disabled IDs", async () => {
-		await fs.rm(path.join(tempDir, ".omp", "AGENTS.md"));
+		await fs.rm(path.join(tempDir, ".zeta", "AGENTS.md"));
 		await fs.writeFile(path.join(tempDir, "AGENTS.md"), "# lower-priority project instructions\n");
 		await fs.mkdir(path.join(tempDir, ".claude"), { recursive: true });
 		await fs.writeFile(path.join(tempDir, ".claude", "CLAUDE.md"), "# higher-priority project instructions\n");
@@ -150,7 +150,7 @@ describe("disabledExtensions runtime filtering", () => {
 		initializeWithSettings(Settings.isolated({ disabledExtensions: disabledIds }));
 
 		const dashboard = await loadAllExtensions(tempDir, disabledIds);
-		const agents = dashboard.find(extension => extension.path === path.join(tempDir, ".omp", "AGENTS.md"));
+		const agents = dashboard.find(extension => extension.path === path.join(tempDir, ".zeta", "AGENTS.md"));
 		const claude = dashboard.find(extension => extension.path === path.join(tempDir, ".claude", "CLAUDE.md"));
 
 		expect(agents?.state).toBe("active");
@@ -166,7 +166,7 @@ describe("disabledExtensions runtime filtering", () => {
 		const loose = path.join(tempDir, "loose.ts");
 		await Bun.write(
 			path.join(fleet, "package.json"),
-			JSON.stringify({ omp: { extensions: ["./extensions/hello.ts"] } }),
+			JSON.stringify({ zeta: { extensions: ["./extensions/hello.ts"] } }),
 		);
 		await Bun.write(hello, "export default function hello() {}\n");
 		await Bun.write(loose, "export default function loose() {}\n");
@@ -181,14 +181,14 @@ describe("disabledExtensions runtime filtering", () => {
 
 		// The provider switch does not stop the loader from importing configured
 		// modules, so it must not mark their rows disabled either.
-		disableProvider("omp-plugins");
+		disableProvider("zeta-plugins");
 		try {
 			const rows = await moduleRows([]);
 			expect(rows.map(row => [row.id, row.path, row.source.provider, row.source.level, row.state])).toEqual([
-				["extension-module:hello", hello, "omp-plugins", "project", "active"],
+				["extension-module:hello", hello, "zeta-plugins", "project", "active"],
 			]);
 		} finally {
-			enableProvider("omp-plugins");
+			enableProvider("zeta-plugins");
 		}
 
 		// Toggling the row's id removes the module from the load set; the configured
@@ -206,11 +206,11 @@ describe("disabledExtensions runtime filtering", () => {
 		const guard = path.join(fleet, "hooks", "pre", "guard.ts");
 		await Bun.write(
 			path.join(fleet, "package.json"),
-			JSON.stringify({ omp: { extensions: ["./hooks/pre/guard.ts"] } }),
+			JSON.stringify({ zeta: { extensions: ["./hooks/pre/guard.ts"] } }),
 		);
 		await Bun.write(guard, "export default function guard() {}\n");
 		// The loader's hook discovery reads configured package roots from disk.
-		await Bun.write(path.join(tempHomeDir, ".omp", "agent", "config.yml"), `extensions:\n  - ${fleet}\n`);
+		await Bun.write(path.join(tempHomeDir, ".zeta", "agent", "config.yml"), `extensions:\n  - ${fleet}\n`);
 		const roots: EffectiveExtensionRoots = {
 			explicit: [],
 			mode: "merge",

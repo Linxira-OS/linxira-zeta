@@ -38,8 +38,8 @@ describe("executable fallback on unlinked binary", () => {
 		const whichSpy = vi.spyOn(utils, "$which");
 
 		expect(resolveCliEntryCmd()).toEqual([process.execPath]);
-		expect(resolveWorkerSpawnCmd("__omp_worker_test")).toEqual({
-			cmd: [process.execPath, "__omp_worker_test"],
+		expect(resolveWorkerSpawnCmd("__zeta_worker_test")).toEqual({
+			cmd: [process.execPath, "__zeta_worker_test"],
 		});
 		expect(whichSpy).not.toHaveBeenCalled();
 	});
@@ -65,8 +65,8 @@ describe("executable fallback on unlinked binary", () => {
 		});
 
 		expect(resolveCliEntryCmd()).toEqual([originalLauncher]);
-		expect(resolveWorkerSpawnCmd("__omp_worker_test")).toEqual({
-			cmd: [originalLauncher, "__omp_worker_test"],
+		expect(resolveWorkerSpawnCmd("__zeta_worker_test")).toEqual({
+			cmd: [originalLauncher, "__zeta_worker_test"],
 		});
 	});
 
@@ -89,8 +89,8 @@ describe("executable fallback on unlinked binary", () => {
 		});
 
 		expect(resolveCliEntryCmd()).toEqual([otherOmpInPath]);
-		expect(resolveWorkerSpawnCmd("__omp_worker_test")).toEqual({
-			cmd: [otherOmpInPath, "__omp_worker_test"],
+		expect(resolveWorkerSpawnCmd("__zeta_worker_test")).toEqual({
+			cmd: [otherOmpInPath, "__zeta_worker_test"],
 		});
 	});
 
@@ -145,8 +145,8 @@ describe("executable fallback on unlinked binary", () => {
 		});
 
 		expect(resolveCliEntryCmd()).toEqual([mockUpgradedPath]);
-		expect(resolveWorkerSpawnCmd("__omp_worker_test")).toEqual({
-			cmd: [mockUpgradedPath, "__omp_worker_test"],
+		expect(resolveWorkerSpawnCmd("__zeta_worker_test")).toEqual({
+			cmd: [mockUpgradedPath, "__zeta_worker_test"],
 		});
 	});
 
@@ -201,10 +201,10 @@ describe("executable fallback on unlinked binary", () => {
 			fs.copyFileSync(process.execPath, omp);
 			fs.writeFileSync(upgrade, "#!/bin/sh\necho installed build\n", { mode: 0o755 });
 			const probe = `import { resolveWorkerSpawnCmd } from ${JSON.stringify(path.join(import.meta.dir, "../src/subprocess/worker-client"))};
-const [intact] = resolveWorkerSpawnCmd("__omp_worker_probe", { sameBuild: true }).cmd;
+const [intact] = resolveWorkerSpawnCmd("__zeta_worker_probe", { sameBuild: true }).cmd;
 console.log("intact:" + (intact === process.execPath));
 require("node:fs").renameSync(${JSON.stringify(upgrade)}, ${JSON.stringify(omp)});
-const [exe] = resolveWorkerSpawnCmd("__omp_worker_probe", { sameBuild: true }).cmd;
+const [exe] = resolveWorkerSpawnCmd("__zeta_worker_probe", { sameBuild: true }).cmd;
 process.stdout.write(Bun.spawnSync([exe, "-e", "console.log('running build')"]).stdout);`;
 			const result = Bun.spawnSync([omp, "-e", probe], { env: { ...Bun.env, PI_COMPILED: "1" } });
 			expect(result.stdout.toString().trim().split("\n")).toEqual(["intact:true", "running build"]);
@@ -228,8 +228,8 @@ process.stdout.write(Bun.spawnSync([exe, "-e", "console.log('running build')"]).
 			expect(resolveRestartCmd()).toEqual([launcher]);
 			// The shared entry resolver and workers stay pinned to the running build.
 			expect(resolveCliEntryCmd()).toEqual([oldKeg]);
-			expect(resolveWorkerSpawnCmd("__omp_worker_test")).toEqual({
-				cmd: [oldKeg, "__omp_worker_test"],
+			expect(resolveWorkerSpawnCmd("__zeta_worker_test")).toEqual({
+				cmd: [oldKeg, "__zeta_worker_test"],
 			});
 		},
 	);

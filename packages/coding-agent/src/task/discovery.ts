@@ -8,7 +8,7 @@
  *     `listOmpExtensionRoots` (CLI `--extension` roots, `extensions:` in
  *     settings, and enabled npm/link plugins under `<plugins>/node_modules/`).
  *     Mirrors the same sub-discovery convention applied to `skills/`,
- *     `hooks/`, `tools/`, etc. by `discovery/omp-plugins.ts`.
+ *     `hooks/`, `tools/`, etc. by `discovery/zeta-plugins.ts`.
  *
  * Claude Code marketplace plugin agents are discovered separately via the
  * claude-plugins provider. Direct cross-harness roots such as .claude/agents
@@ -37,14 +37,14 @@ import type { AgentDefinition } from "./types";
 
 const enum PluginAgentSources {
 	None = 0,
-	OmpPackages = 1,
+	ZetaPackages = 1,
 	ClaudeMarketplace = 2,
 }
 
 /** Snapshot the provider switches that affect the task agent roster. */
 export function getAgentDiscoverySources(): PluginAgentSources {
 	return (
-		(isProviderEnabled("omp-plugins") ? PluginAgentSources.OmpPackages : PluginAgentSources.None) |
+		(isProviderEnabled("zeta-plugins") ? PluginAgentSources.ZetaPackages : PluginAgentSources.None) |
 		(isProviderEnabled("claude-plugins") ? PluginAgentSources.ClaudeMarketplace : PluginAgentSources.None)
 	);
 }
@@ -149,7 +149,7 @@ export async function discoverAgents(
 	// regardless of which provider or directory finishes first.
 	const [native, packages, marketplace] = await Promise.all([
 		Promise.all(nativeDirs.map(load)),
-		sources & PluginAgentSources.OmpPackages
+		sources & PluginAgentSources.ZetaPackages
 			? listOmpExtensionRoots({ cwd: resolvedCwd, home, repoRoot: null, extensionRoots }).then(roots =>
 					Promise.all(roots.map(root => load({ dir: path.join(root.path, "agents"), source: root.level }))),
 				)

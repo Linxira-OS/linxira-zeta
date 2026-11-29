@@ -16,10 +16,10 @@ function facade(diff: unknown = "patch") {
 	const calls: unknown[] = [];
 	const printed: unknown[] = [];
 	const context = createContext({
-		__omp_log__: (_level: string, text: unknown) => {
+		__zeta_log__: (_level: string, text: unknown) => {
 			printed.push(text);
 		},
-		__omp_prelude__: async (_name: string, parameters: { action: string }) => {
+		__zeta_prelude__: async (_name: string, parameters: { action: string }) => {
 			calls.push(parameters);
 			if (parameters.action === "diff") return diff;
 			return { text: "summary", details: { id: "d1", remaining: { id: "d2" } } };

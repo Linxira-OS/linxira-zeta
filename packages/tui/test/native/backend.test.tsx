@@ -91,7 +91,7 @@ describe("native handshake", () => {
 		const clock = new ManualClock();
 		const pending = TspConnection.connect(tern, { clock, ver: "9" });
 		expect(tern.sent("q")).toEqual([
-			{ q: "hello", v: [1], app: "omp", features: ["edit", "undo", "send"], ver: "9" },
+			{ q: "hello", v: [1], app: "zetacode", features: ["edit", "undo", "send"], ver: "9" },
 		]);
 		tern.pump();
 		const connection = (await pending)!;
@@ -108,7 +108,7 @@ describe("native handshake", () => {
 		const clock = new ManualClock();
 		const pending = TspConnection.connect(silent, { clock });
 		silent.pump();
-		clock.advance(300);
+		clock.advance(1200);
 		expect(await pending).toBeNull();
 
 		const future = new FakeTern({ version: 2 });
@@ -138,7 +138,37 @@ describe("native handshake", () => {
 		expect(result).toBeUndefined();
 		settle();
 		await Promise.resolve();
+		// A late TSP reply may still arrive within the grace window.
+		expect(result).toBeUndefined();
+		clock.advance(200);
+		await Promise.resolve();
 		expect(result).toBeNull();
+	});
+
+	it("accepts a hello reply that arrives after the batch's DA1 settled", async () => {
+		const tern = new FakeTern({ reply: false });
+		const clock = new ManualClock();
+		let settle = (): void => {};
+		const pending = TspConnection.connect(tern, {
+			clock,
+			settled: listener => {
+				settle = listener;
+				return () => {};
+			},
+		});
+		tern.pump();
+		settle();
+		tern.input({
+			type: "tsp",
+			verb: "r",
+			params: {},
+			body: '{"r":"hello","v":1,"term":"zeta","kinds":["col"],"features":[]}',
+		});
+		tern.pump();
+		const connection = await pending;
+		expect(connection).not.toBeNull();
+		expect(connection?.hello.term).toBe("zeta");
+		connection?.close();
 	});
 
 	it("works on an assumed hello at once and adopts the terminal's reply when it comes", () => {
@@ -1409,6 +1439,7 @@ describe("native pacing and transport", () => {
 		expect(h.ops().map(op => op.slice(0, 3))).toEqual([
 			["add", "dock", "s:t"],
 			["add", "layer", "s:t"],
+			["add", "side", "s:t"],
 		]);
 		expect(regions(h, "main")).toEqual([{ k: "text", p: { text: "kept" } }]);
 		h.backend.stop();

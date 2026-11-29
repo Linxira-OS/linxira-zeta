@@ -14,7 +14,7 @@
  *   inside the dev root
  * - own web/gateway/stats ports so browser origins and local services do not
  *   collide with an installed instance
- * - `ZETA_WEB_APP_DIR` -> the checkout's `web-app/dist`
+ * - `ZETA_WEB_APP_DIR` -> the checkout's `retired/web-app/dist`
  * - Electron `--user-data-dir` and `ZETA_SERVE_COMMAND` for the desktop shell
  *
  * `stats.db` has no dedicated environment override in this release; it is
@@ -177,7 +177,7 @@ export interface DevIsolation {
 	workspaceDir: string;
 	/** Electron `--user-data-dir`. */
 	desktopUserData: string;
-	/** `ZETA_WEB_APP_DIR` -> `<repo>/web-app/dist`. */
+	/** `ZETA_WEB_APP_DIR` -> `<repo>/retired/web-app/dist`. */
 	webAppDir: string;
 	ports: { web: number; gateway: number; stats: number };
 	urls: { web: string; gateway: string; stats: string };
@@ -302,7 +302,7 @@ export function verifyDevIsolation(isolation: DevIsolation): string[] {
 	}
 
 	if (path.resolve(isolation.webAppDir) !== path.join(isolation.repoRoot, "web-app", "dist")) {
-		failures.push(`ZETA_WEB_APP_DIR must point at <repo>/web-app/dist: ${isolation.webAppDir}`);
+		failures.push(`ZETA_WEB_APP_DIR must point at <repo>/retired/web-app/dist: ${isolation.webAppDir}`);
 	}
 
 	const ports = isolation.ports;

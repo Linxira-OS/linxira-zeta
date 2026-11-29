@@ -270,7 +270,7 @@ export type TspTrayMain = "idle" | "working" | "waiting";
 export interface TspRowProps {
 	gap?: TspSpace;
 	align?: "start" | "center" | "baseline" | "end" | "stretch";
-	justify?: "start" | "between" | "end";
+	justify?: "start" | "center" | "between" | "end";
 	wrap?: boolean;
 	/** On `omp.tray.ev`: how the operation went, or `run` while it is in flight. */
 	state?: "ok" | "err" | "run";
