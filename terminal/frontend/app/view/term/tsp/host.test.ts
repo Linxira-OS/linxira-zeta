@@ -215,6 +215,17 @@ describe("TspHost frames", () => {
         host.dispose();
     });
 
+    it("stores and removes program stylesheets", () => {
+        const { host } = createHost();
+        hello(host);
+        host.accept(guest("o", { id: "styled", mode: "inline" }));
+        host.accept(guest("s", { sf: "styled", name: "theme", css: ".x{color:red}" }));
+        expect(host.getSnapshot().surfaces[0]?.styles?.get("theme")).toBe(".x{color:red}");
+        host.accept(guest("s", { sf: "styled", name: "theme" }));
+        expect(host.getSnapshot().surfaces[0]?.styles?.has("theme")).toBe(false);
+        host.dispose();
+    });
+
     it("adds the three regions under the surface root", () => {
         const { host } = createHost();
         hello(host);
