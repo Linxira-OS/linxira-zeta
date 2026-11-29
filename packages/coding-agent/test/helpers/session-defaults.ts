@@ -4,13 +4,11 @@ import type { AgentSession } from "@linxiraos/zeta/session/agent-session";
 export function createSessionDefaults() {
 	return {
 		setActiveToolsByName: async (_toolNames: string[]) => {},
-		getMountedXdevToolNames: () => [],
 		getMountedToolCommandNames: () => [],
 		waitForIdle: async () => {},
 		prepareForHeadlessAdvisorDrain: () => {},
 		waitForAdvisorCatchup: async () => true,
 		getToolByName: () => undefined,
-		getWorkPoolYieldItems: () => [],
 		getLastAssistantMessage: () => undefined,
 		isRunActive: false,
 		wakeSources: undefined,
@@ -23,5 +21,6 @@ export function createSessionDefaults() {
 		isAdvisorActive: () => false,
 		subscribeRunState: () => () => {},
 		addDisposer: () => {},
+		getWorkPoolYieldItems: () => [],
 	} satisfies Partial<AgentSession>;
 }
