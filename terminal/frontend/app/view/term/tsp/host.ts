@@ -55,7 +55,7 @@ export interface TspHostNode {
 export interface TspSurfaceSnapshot {
 	readonly id: string;
 	readonly rootId: string;
-	readonly mode: "inline" | "screen";
+	readonly mode: "inline" | "screen" | "flow";
 	readonly title?: string;
 	readonly role?: string;
 	readonly seq: number;
@@ -114,7 +114,7 @@ export interface TspHostOptions {
 interface SurfaceState {
 	id: string;
 	rootId: string;
-	mode: "inline" | "screen";
+	mode: "inline" | "screen" | "flow";
 	title?: string;
 	role?: string;
 	seq: number;
@@ -835,7 +835,7 @@ export class TspHost {
 
 	#createSurface(
 		id: string,
-		mode: "inline" | "screen",
+		mode: "inline" | "screen" | "flow",
 		title: string | undefined,
 		role: string | undefined,
 		allowReplace: boolean,
