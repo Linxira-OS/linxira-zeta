@@ -112,12 +112,10 @@ The launcher passes the ports explicitly to `serve` (`--web-port`,
 `--gateway-port`, `--stats-port`, `--no-browser`) and to `stats` (`--port`).
 The dev origin `http://127.0.0.1:44141` is a different browser origin from the
 installed `http://127.0.0.1:43141`, so local storage, cookies, and service
-workers cannot leak between them. `zetacode web` has no port environment
-variable; when you invoke it through the launcher, pass `--port 44141`
-yourself:
+workers cannot leak between them. `zetacode serve --web-only` has no port environment variable; when you invoke it through the launcher, pass `--web-port 44141` yourself:
 
 ```sh
-bun scripts/dev-isolated.ts cli web --port 44141
+bun scripts/dev-isolated.ts cli serve --web-only --web-port 44141
 ```
 
 ## Desktop shell

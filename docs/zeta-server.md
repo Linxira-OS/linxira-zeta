@@ -29,7 +29,7 @@ Browser → :43141 (Bun.serve) ─┬─ /api/stats/* → Stats Dashboard (:4314
 |---|---|
 | `/api/stats`, `/api/sync`, `/api/request/*` | Stats Dashboard |
 | `/api/*` | Web Gateway |
-| Everything else | Web UI build, or the placeholder page |
+| Everything else | archived Web UI placeholder (not a product surface) |
 
 ## Usage
 
@@ -38,9 +38,6 @@ Browser → :43141 (Bun.serve) ─┬─ /api/stats/* → Stats Dashboard (:4314
 ```bash
 # Start Stats Dashboard + gateway (Web UI port answers the placeholder)
 zetacode serve
-
-# Start only the web-facing port
-zetacode web
 
 # Custom ports
 zetacode serve --stats-port 43147 --web-port 43141
