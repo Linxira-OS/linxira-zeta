@@ -199,7 +199,12 @@ describe("AgentSession /prewalk off", () => {
 		await fixture.session.prompt("first task");
 		const delivered = fixture.agent.state.messages.filter(isContinuation);
 		expect(delivered).toHaveLength(1);
-		expect(fixture.sessionManager.buildSessionContext().messages.filter(isContinuation)).toEqual(delivered);
+		expect(
+			fixture.sessionManager
+				.buildSessionContext()
+				.messages.filter(isContinuation)
+				.map(m => JSON.parse(JSON.stringify(m))),
+		).toEqual(delivered.map(m => JSON.parse(JSON.stringify(m))));
 		expect(fixture.session.model?.id).toBe(fixture.target.id);
 
 		fixture.settings.setModelRole("smol", `${fixture.primary.provider}/${fixture.primary.id}:medium`);
@@ -240,7 +245,9 @@ describe("AgentSession /prewalk off", () => {
 			),
 		).toBe(false);
 		const rebuilt = fixture.sessionManager.buildSessionContext().messages;
-		expect(rebuilt.filter(isContinuation)).toEqual(delivered);
+		expect(rebuilt.filter(isContinuation).map(m => JSON.parse(JSON.stringify(m)))).toEqual(
+			delivered.map(m => JSON.parse(JSON.stringify(m))),
+		);
 		expect(convertToLlm(fixture.agent.state.messages)).toEqual(convertToLlm(rebuilt));
 		expect(rebuilt).not.toContainEqual(pendingContinuation);
 		expect(fixture.session.model).toEqual(activeModel);
@@ -264,7 +271,12 @@ describe("AgentSession /prewalk off", () => {
 		);
 		expect(fixture.session.model).toEqual(activeModel);
 		expect(fixture.session.thinkingLevel).toBe(thinkingLevel);
-		expect(fixture.sessionManager.buildSessionContext().messages.filter(isContinuation)).toEqual(delivered);
+		expect(
+			fixture.sessionManager
+				.buildSessionContext()
+				.messages.filter(isContinuation)
+				.map(m => JSON.parse(JSON.stringify(m))),
+		).toEqual(delivered.map(m => JSON.parse(JSON.stringify(m))));
 	});
 
 	it("cancels an existing arm even when @smol no longer resolves", async () => {

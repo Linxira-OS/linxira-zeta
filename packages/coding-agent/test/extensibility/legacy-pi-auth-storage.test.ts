@@ -9,7 +9,7 @@ describe("legacy pi AuthStorage shim", () => {
 		const freshAgentDir = projectDir.join("fresh", "agent");
 		const originalDirEnv: Record<string, string | undefined> = {
 			ZETA_CODING_AGENT_DIR: process.env.ZETA_CODING_AGENT_DIR,
-			OMP_PROFILE: process.env.OMP_PROFILE,
+			ZETA_PROFILE: process.env.ZETA_PROFILE,
 			PI_PROFILE: process.env.PI_PROFILE,
 		};
 		const extensionPath = path.join(projectDir.path(), "pi-provider-like-plugin", "index.ts");

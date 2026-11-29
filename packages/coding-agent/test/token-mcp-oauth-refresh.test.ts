@@ -220,7 +220,7 @@ test("token refuses a managed MCP id scoped to another profile", async () => {
 			NO_COLOR: "1",
 			OMP_AUTH_BROKER_TOKEN: undefined,
 			OMP_AUTH_BROKER_URL: undefined,
-			OMP_PROFILE: undefined,
+			ZETA_PROFILE: undefined,
 			PI_PROFILE: undefined,
 			ZETA_CODING_AGENT_DIR: tempDir.path(),
 		},

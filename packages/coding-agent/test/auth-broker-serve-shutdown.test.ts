@@ -78,15 +78,15 @@ describe("zetacode auth-broker serve shutdown", () => {
 			};
 			for (const key of [
 				"ZETA_CODING_AGENT_DIR",
-				"PI_CONFIG_DIR",
-				"OMP_PROFILE",
+				"ZETA_CONFIG_DIR",
+				"ZETA_PROFILE",
 				"PI_PROFILE",
 				"XDG_CACHE_HOME",
 				"XDG_CONFIG_HOME",
 				"XDG_DATA_HOME",
 				"XDG_STATE_HOME",
-				// The test waits for an info-level line, which OMP_LOG_LEVEL can silence.
-				"OMP_LOG_LEVEL",
+				// The test waits for an info-level line, which ZETA_LOG_LEVEL can silence.
+				"ZETA_LOG_LEVEL",
 			]) {
 				delete env[key];
 			}

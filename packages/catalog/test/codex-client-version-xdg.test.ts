@@ -12,7 +12,7 @@ import { getAgentDir, setAgentDir } from "@linxiraos/pi-utils/dirs";
 
 const ENV_KEYS = [
 	"NODE_ENV",
-	"PI_CONFIG_DIR",
+	"ZETA_CONFIG_DIR",
 	"ZETA_CODING_AGENT_DIR",
 	"XDG_CACHE_HOME",
 	"PI_AI_CODEX_CLIENT_VERSION",
@@ -50,7 +50,7 @@ describe("Codex client version cache", () => {
 		defaultAgentDir = path.join(os.homedir(), configDir, "agent");
 		const xdgCache = path.join(tempRoot, "cache");
 		await fs.mkdir(path.join(xdgCache, "omp"), { recursive: true });
-		process.env.PI_CONFIG_DIR = configDir;
+		process.env.ZETA_CONFIG_DIR = configDir;
 		delete process.env.ZETA_CODING_AGENT_DIR;
 		delete process.env.PI_AI_CODEX_CLIENT_VERSION;
 		process.env.XDG_CACHE_HOME = xdgCache;

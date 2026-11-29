@@ -14,9 +14,9 @@ import {
 import { Snowflake } from "@linxiraos/pi-utils/snowflake";
 
 const ENV_KEYS = [
-	"OMP_PROFILE",
+	"ZETA_PROFILE",
 	"PI_PROFILE",
-	"PI_CONFIG_DIR",
+	"ZETA_CONFIG_DIR",
 	"ZETA_CODING_AGENT_DIR",
 	"XDG_DATA_HOME",
 	"XDG_STATE_HOME",
@@ -34,14 +34,14 @@ describe("XDG-aware runtime paths", () => {
 
 	beforeEach(async () => {
 		originalAgentDir = getAgentDir();
-		originalProfile = process.env.OMP_PROFILE ?? process.env.PI_PROFILE;
+		originalProfile = process.env.ZETA_PROFILE ?? process.env.PI_PROFILE;
 		originalEnv = {};
 		for (const key of ENV_KEYS) originalEnv[key] = process.env[key];
 		tempRoot = path.join(os.tmpdir(), "pi-utils-dirs-xdg", Snowflake.next());
 		configDir = `.omp-dirs-xdg-${Snowflake.next()}`;
 		defaultAgentDir = path.join(os.homedir(), configDir, "agent");
 		await fs.mkdir(tempRoot, { recursive: true });
-		process.env.PI_CONFIG_DIR = configDir;
+		process.env.ZETA_CONFIG_DIR = configDir;
 		delete process.env.ZETA_CODING_AGENT_DIR;
 		delete process.env.XDG_DATA_HOME;
 		delete process.env.XDG_STATE_HOME;

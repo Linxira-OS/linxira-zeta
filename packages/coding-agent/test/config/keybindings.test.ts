@@ -351,13 +351,13 @@ describe("KeybindingsManager.create", () => {
 
 	it("merges default user keybindings when create uses the active profile with no arguments (#4867)", async () => {
 		const saved = {
-			PI_CONFIG_DIR: process.env.PI_CONFIG_DIR,
+			ZETA_CONFIG_DIR: process.env.ZETA_CONFIG_DIR,
 			ZETA_CODING_AGENT_DIR: process.env.ZETA_CODING_AGENT_DIR,
-			OMP_PROFILE: process.env.OMP_PROFILE,
+			ZETA_PROFILE: process.env.ZETA_PROFILE,
 			PI_PROFILE: process.env.PI_PROFILE,
 		};
 		try {
-			process.env.PI_CONFIG_DIR = path.relative(os.homedir(), tempDir);
+			process.env.ZETA_CONFIG_DIR = path.relative(os.homedir(), tempDir);
 			__resetDirsFromEnvForTests();
 			const defaultAgentDir = path.join(getProfileRootDir(undefined), "agent");
 			const profileAgentDir = path.join(getProfileRootDir("work"), "agent");

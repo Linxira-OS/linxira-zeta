@@ -24,7 +24,7 @@ import { initTheme } from "../src/ui/theme/service";
 const PLUGIN_ID = "hello@fixmkt";
 const LINKED = "lp";
 const UPGRADE_PREVIEW = `Would upgrade ${PLUGIN_ID} (user): 1.0.0 -> 2.0.0`;
-const CLI_CONFIG: CliConfig = { bin: "omp", version: "0.0.0-test", commands: new Map() };
+const CLI_CONFIG: CliConfig = { bin: "zetacode", version: "0.0.0-test", commands: new Map() };
 
 async function writeMarketplace(dir: string, name: string, version: string | undefined): Promise<void> {
 	await Bun.write(

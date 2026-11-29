@@ -31,12 +31,12 @@ import { installInMemoryRelay, uninstallInMemoryRelay } from "./helpers/in-memor
 
 const REAL_HOMEDIR = os.homedir();
 const ISOLATED_DIR_ENV_KEYS = [
-	"OMP_PROFILE",
+	"ZETA_PROFILE",
 	"PI_PROFILE",
 	"ZETA_CODING_AGENT_DIR",
 	"ZETA_CODING_AGENT_DIR",
 	"OMP_CONFIG_DIR",
-	"PI_CONFIG_DIR",
+	"ZETA_CONFIG_DIR",
 ] as const;
 const ORIGINAL_DIR_ENV = new Map<string, string | undefined>(
 	ISOLATED_DIR_ENV_KEYS.map(key => [key, process.env[key] ?? Bun.env[key]]),
