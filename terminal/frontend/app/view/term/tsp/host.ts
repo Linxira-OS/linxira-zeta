@@ -648,7 +648,7 @@ export class TspHost {
 			this.#sendJson("r", {
 				r: "hello",
 				v: TSP_VERSION,
-				term: "zeta",
+				term: "tern",
 				kinds: TSP_KINDS,
 				features: this.#features,
 				apc: TSP_DEFAULT_APC_LIMIT,

@@ -4067,6 +4067,42 @@ function NodeView({ node, ctx, depth }: NodeProps): ReactNode {
 			return <SegView node={node} ctx={ctx} depth={depth} />;
 		case "kv":
 			return <KvView node={node} ctx={ctx} depth={depth} />;
+		case "stats":
+			return <KvView node={node} ctx={ctx} depth={depth} />;
+		case "el":
+			return <TextNodeView node={node} ctx={ctx} depth={depth} />;
+		case "switch":
+			return <ButtonView node={node} ctx={ctx} depth={depth} />;
+		case "slider":
+			return <MeterView node={node} ctx={ctx} depth={depth} />;
+		case "field":
+		case "otp":
+			return <InputView node={node} ctx={ctx} depth={depth} />;
+		case "avatar":
+		case "avatars":
+			return <BadgeView node={node} ctx={ctx} depth={depth} />;
+		case "breadcrumb":
+		case "pager":
+		case "nav":
+		case "menubar":
+			return <ButtonsView node={node} ctx={ctx} depth={depth} />;
+		case "skeleton":
+			return <ShimmerView node={node} ctx={ctx} depth={depth} />;
+		case "date":
+		case "calendar":
+			return <TextNodeView node={node} ctx={ctx} depth={depth} />;
+		case "split":
+		case "scroll":
+		case "carousel":
+			return <ColView node={node} ctx={ctx} depth={depth} />;
+		case "message":
+		case "attachment":
+		case "trace":
+		case "stacktrace":
+		case "suggestions":
+		case "questions":
+		case "block":
+			return <UnknownView node={node} ctx={ctx} depth={depth} />;
 		case "elapsed":
 			return <ElapsedView node={node} ctx={ctx} depth={depth} />;
 		case "shimmer":

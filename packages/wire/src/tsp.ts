@@ -52,6 +52,7 @@ export const TSP_KINDS = [
 	"media",
 	"web",
 	"kv",
+	"stats",
 	"table",
 	"tree",
 	"json",
@@ -85,6 +86,32 @@ export const TSP_KINDS = [
 	"chart",
 	"meter",
 	"effort",
+	"el",
+	"select",
+	"switch",
+	"slider",
+	"field",
+	"otp",
+	"avatar",
+	"avatars",
+	"breadcrumb",
+	"pager",
+	"empty",
+	"skeleton",
+	"calendar",
+	"date",
+	"menubar",
+	"nav",
+	"split",
+	"scroll",
+	"carousel",
+	"message",
+	"attachment",
+	"trace",
+	"stacktrace",
+	"suggestions",
+	"questions",
+	"block",
 	"shell",
 ] as const;
 
@@ -1253,6 +1280,33 @@ export interface TspPropsByKind {
 	media: TspMediaProps;
 	web: TspWebProps;
 	kv: TspKvProps;
+	stats: TspKvProps;
+	el: TspTextProps;
+	select: TspPickerProps;
+	switch: TspButtonProps;
+	slider: TspMeterProps;
+	field: TspInputProps;
+	otp: TspInputProps;
+	avatar: TspBadgeProps;
+	avatars: TspBadgeProps;
+	breadcrumb: TspButtonsProps;
+	pager: TspButtonsProps;
+	nav: TspButtonsProps;
+	menubar: TspButtonsProps;
+	empty: TspCommonProps;
+	skeleton: TspShimmerProps;
+	calendar: TspTextProps;
+	date: TspTextProps;
+	split: TspColProps;
+	scroll: TspColProps;
+	carousel: TspColProps;
+	message: TspCommonProps;
+	attachment: TspCommonProps;
+	trace: TspCommonProps;
+	stacktrace: TspCommonProps;
+	suggestions: TspCommonProps;
+	questions: TspCommonProps;
+	block: TspCommonProps;
 	table: TspTableProps;
 	tree: TspTreeProps;
 	json: TspJsonProps;
