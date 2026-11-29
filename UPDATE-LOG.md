@@ -8,6 +8,10 @@
 - 接入 Google Gemini Interactions provider、Google API-key 登录与相关 catalog/provider 注册。
 - 恢复并补齐 Zeta 的 SessionManager、xd://、MCP、plugin/extension、vibe、artifact、browser relay 兼容契约。
 - 更新 19.3 API 迁移后的测试夹具、mock 与品牌标识。
+- TSP 与上游 Tern 对齐：host 以 `term: "tern"` 应答，广播完整 v1 kind 词汇；接受 `flow`、`listen:false`、`font` 与 stylesheet 消息，新增 kind 走真实渲染器。
+- 终端内嵌浏览器成为 zetacode 默认浏览器：通过 `ZETA_BROWSER_CDP_URL` 选择 Terminal 自有 Chromium；agent 页面默认在 turn 结束回收，5 分钟 idle 关闭，并受每 owner 8 个 tab 的 LRU 上限约束，`persist: true` 可保留。
+- Brand residue guard 清零；重新生成 export viewer 与 relay 嵌入产物，恢复 `bun install --frozen-lockfile`。
+- Terminal 发布资产接入 GitHub Release：Linux/Windows zip 由独立 workflow 打包并附加到同一 tag。
 
 ### Zeta 1.5.18 发布候选
 
