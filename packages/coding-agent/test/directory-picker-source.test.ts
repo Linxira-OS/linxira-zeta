@@ -4,7 +4,7 @@
  * The roots screen and the browsing levels are asserted separately so a drive
  * list can never leak into a directory listing (or the reverse).
  */
-import { afterEach, beforeEach, describe, expect, it } from "bun:test";
+import { afterEach, beforeEach, describe, expect, it, vi } from "bun:test";
 import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
@@ -73,6 +73,16 @@ describe("directory picker source", () => {
 		expect(roots.roots[1]!.detail).toContain("external");
 	});
 
+	it("keeps the POSIX root navigable and selectable", () => {
+		const source = createDirectoryPickerSource({ platform: "linux", mounts });
+		const root = source.list("/");
+
+		expect(root.current).toBe("/");
+		expect(root.parent).toBeNull();
+		expect(root.selectable).toBe(true);
+		expect(root.roots).toEqual([]);
+	});
+
 	it("lists folders only inside a directory", () => {
 		const source = createDirectoryPickerSource({ platform: "linux", mounts: [] });
 		const listing = source.list(tempDir);
@@ -110,6 +120,47 @@ describe("directory picker source", () => {
 			pins: [String.raw`C:\srv\work`],
 		});
 		expect(source.list(null).pins.map(entry => entry.path)).toEqual([path.resolve(String.raw`C:\srv\work`)]);
+	});
+
+	it("marks a persisted pin unavailable once its directory disappears", async () => {
+		const pinned = path.join(tempDir, "pinned");
+		fs.mkdirSync(pinned);
+		const source = createDirectoryPickerSource({ platform: "linux", mounts: [], pins: [] });
+		expect(await source.togglePin(pinned)).toBe(true);
+		expect(source.list(null).pins.find(entry => entry.path === pinned)?.unavailable).toBeUndefined();
+
+		fs.rmSync(pinned, { recursive: true, force: true });
+		await source.refresh!(null, { force: true });
+
+		const pin = source.list(null).pins.find(entry => entry.path === pinned);
+		expect(pin?.unavailable).toBe(true);
+	});
+
+	it("invalidates the browsed level when refreshed", async () => {
+		vi.useFakeTimers();
+		try {
+			const source = createDirectoryPickerSource({ platform: "linux", mounts: [] });
+			expect(source.list(tempDir).directories.map(entry => entry.name)).toEqual(["alpha", "beta"]);
+
+			fs.mkdirSync(path.join(tempDir, "aardvark"));
+			expect(source.list(tempDir).directories.map(entry => entry.name)).toEqual(["alpha", "beta"]);
+
+			await source.refresh!(tempDir, { force: true });
+			expect(source.list(tempDir).directories.map(entry => entry.name)).toEqual(["aardvark", "alpha", "beta"]);
+		} finally {
+			vi.useRealTimers();
+		}
+	});
+
+	it("marks a Windows drive pin unavailable after removal", async () => {
+		const source = createDirectoryPickerSource({
+			platform: "win32",
+			drives,
+			pins: [String.raw`Q:\detached`],
+			unavailablePins: [String.raw`Q:\detached`],
+		});
+		const pin = source.list(null).pins[0];
+		expect(pin?.unavailable).toBe(true);
 	});
 
 	it("keeps the pin store out of the home directory", async () => {

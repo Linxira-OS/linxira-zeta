@@ -136,11 +136,14 @@ export function buildDirectoryPickerRows(
 		});
 	}
 	for (const pin of listing.pins) {
+		const pinnedPath = abbreviateDirectory(pin.path, home);
 		rows.push({
 			kind: "pin",
 			entry: pin,
 			label: pin.name,
-			description: pin.detail ?? abbreviateDirectory(pin.path, home),
+			description: pin.unavailable
+				? tuiTextFmt("cdPickerUnavailableFmt", "Unavailable: %s · Ctrl+P to unpin", pinnedPath)
+				: (pin.detail ?? pinnedPath),
 			state: tuiText("cdPickerPinned", "pin"),
 		});
 	}
@@ -278,7 +281,18 @@ export class DirectoryPickerModel {
 		if (!row || row.kind === "note") return;
 		switch (row.kind) {
 			case "use":
+				this.select(row.entry.path);
+				return;
 			case "pin":
+				if (row.entry.unavailable) {
+					this.#statusText = tuiTextFmt(
+						"cdPickerUnavailableFmt",
+						"Unavailable: %s · Ctrl+P to unpin",
+						abbreviateDirectory(row.entry.path, this.#options.home),
+					);
+					this.#requestRender();
+					return;
+				}
 				this.select(row.entry.path);
 				return;
 			case "parent":

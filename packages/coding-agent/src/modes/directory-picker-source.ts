@@ -20,6 +20,8 @@ import type {
 import {
 	type DriveInfo,
 	type MountInfo,
+	clearLinuxMountCache,
+	clearWindowsDriveCache,
 	invalidateDirectoryListing,
 	listChildDirectories,
 	parentDirectory,
@@ -41,6 +43,9 @@ export interface DirectoryPickerSourceOptions {
 	/** Pre-validated pin directories that should render as unavailable. */
 	unavailablePins?: readonly string[];
 }
+
+/** Hard cap for one level; enormous directories must not build an unbounded list. */
+const MAX_LISTING_ENTRIES = 2000;
 
 /** `~` for the home directory, and `~/sub` beneath it. */
 export function abbreviateHome(directory: string, home: string): string {
@@ -79,7 +84,7 @@ function pinEntry(pin: string, unavailable: boolean): DirectoryPickerEntry {
 	return {
 		name: path.basename(pin) || pin,
 		path: pin,
-		detail: unavailable ? `${pin} · unavailable` : pin,
+		detail: pin,
 		...(unavailable ? { unavailable: true } : {}),
 	};
 }
@@ -123,6 +128,12 @@ export function createDirectoryPickerSource(options: DirectoryPickerSourceOption
 
 	const loadRoots = async (force: boolean): Promise<void> => {
 		if (fixedRoots) return;
+		// An explicit refresh must never reuse the process-level volume/mount
+		// snapshot, even if its TTL has not expired.
+		if (force) {
+			clearWindowsDriveCache();
+			clearLinuxMountCache();
+		}
 		if (platform === "win32") {
 			drives = await refreshWindowsDrives({ force });
 			return;
@@ -188,6 +199,7 @@ export function createDirectoryPickerSource(options: DirectoryPickerSourceOption
 			}
 			let error: string | undefined;
 			const directories = listChildDirectories(directory, {
+				max: MAX_LISTING_ENTRIES,
 				onError: caught => {
 					error = caught instanceof Error ? caught.message : String(caught);
 				},

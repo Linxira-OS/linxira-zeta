@@ -47,7 +47,18 @@ export interface MountInfo extends PickerDirectory {
 
 const DIR_CACHE_TTL_MS = 500;
 const ROOTS_CACHE_TTL_MS = 30_000;
+/** Browsing a large tree must not grow the cached-listing map without bound. */
+const DIR_CACHE_MAX_ENTRIES = 256;
 const dirCache = new Map<string, { time: number; entries: PickerDirectory[] }>();
+
+/** Insert a listing, evicting the least recently written directory when full. */
+function cacheDirectoryListing(directory: string, time: number, entries: PickerDirectory[]): void {
+	if (!dirCache.has(directory) && dirCache.size >= DIR_CACHE_MAX_ENTRIES) {
+		const oldest = dirCache.keys().next().value;
+		if (oldest !== undefined) dirCache.delete(oldest);
+	}
+	dirCache.set(directory, { time, entries });
+}
 
 /**
  * `Dirent.isDirectory()` reports the entry type, not the link target, so a
@@ -94,7 +105,8 @@ export function listChildDirectories(
 			// readdir order is filesystem-dependent (creation order on ext4); the
 			// picker's rows must not reorder between machines.
 			.sort((left, right) => left.name.localeCompare(right.name));
-		dirCache.set(directory, { time: now, entries });
+		dirCache.delete(directory);
+		cacheDirectoryListing(directory, now, entries);
 	}
 	// Hidden filtering happens per call so one cache serves both views.
 	const items = (dirCache.get(directory)?.entries ?? []).filter(

@@ -972,7 +972,7 @@ export interface InteractiveModeContext {
 		options?: Pick<CompactOptions, "internalGuidance" | "readerModel">,
 	): Promise<CompactionOutcome>;
 	handleShakeCommand(mode: ShakeMode): Promise<void>;
-	handleMoveCommand(targetPath?: string): Promise<void>;
+	handleMoveCommand(targetPath?: string, options?: { allowCreate?: boolean }): Promise<void>;
 	/** Live link to an attached backend while this client is attached (`/restart backend`). */
 	backendAttach?: import("../backend/attach-link").BackendAttachLink;
 	/** Loop snapshot mirrored from the attached backend onto the status line. */

@@ -1994,7 +1994,7 @@ export class SelectorController {
 			await this.showSessionSelector(undefined, { workspacePath: resumePath });
 			return;
 		}
-		if (picked) await this.ctx.handleMoveCommand(picked);
+		if (picked) await this.ctx.handleMoveCommand(picked, { allowCreate: false });
 	}
 
 	async showSessionSelector(source?: ForeignSessionSource, options?: { workspacePath?: string }): Promise<void> {

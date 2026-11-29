@@ -21,17 +21,22 @@ const TREE: Record<string, { parent: string | null; dirs: string[] }> = {
 	"/": { parent: null, dirs: ["work"] },
 };
 
-function fakeSource(): DirectoryPickerSource {
+function fakeSource(unavailablePins: readonly string[] = []): DirectoryPickerSource {
 	let pins = [...PINS];
 	return {
 		list(directory: string | null): DirectoryPickerListing {
+			const pinRows = pins.map(pin => ({
+				name: pin.split("/").at(-1) ?? pin,
+				path: pin,
+				...(unavailablePins.includes(pin) ? { unavailable: true } : {}),
+			}));
 			if (directory === null) {
 				return {
 					current: null,
 					parent: null,
 					rootsKind: "mounts",
 					roots: [{ name: "/", path: "/" }],
-					pins: pins.map(path => ({ name: path.split("/").at(-1) ?? path, path })),
+					pins: pinRows,
 					directories: [],
 					selectable: false,
 				};
@@ -41,7 +46,7 @@ function fakeSource(): DirectoryPickerSource {
 				current: directory,
 				parent: level?.parent ?? null,
 				roots: [],
-				pins: pins.map(path => ({ name: path.split("/").at(-1) ?? path, path })),
+				pins: pinRows,
 				directories: (level?.dirs ?? []).map(name => ({ name, path: `${directory}/${name}` })),
 				selectable: true,
 			};
@@ -92,6 +97,29 @@ describe("DirectoryPickerModel", () => {
 		expect(model.current).toBe("/");
 		model.goUp();
 		expect(model.current).toBeNull();
+	});
+
+	it("opens the POSIX root as a selectable level", () => {
+		const { model, onSelect } = create();
+		model.navigate("/");
+
+		expect(model.listing.parent).toBeNull();
+		expect(model.listing.selectable).toBe(true);
+		expect(model.rows[0]?.kind).toBe("use");
+		model.activate(0);
+		expect(onSelect).toHaveBeenCalledWith("/");
+	});
+
+	it("keeps an unavailable pin visible but does not switch to it", () => {
+		const { model, onSelect } = create({ source: fakeSource(["/pins/zed"]) });
+		model.move(2);
+
+		expect(model.selectedRow?.kind).toBe("pin");
+		expect(model.rows[2]?.description).toContain("Unavailable");
+		model.activate();
+		expect(onSelect).not.toHaveBeenCalled();
+		expect(model.closed).toBe(false);
+		expect(model.statusText).toContain("Unavailable");
 	});
 
 	it("filters rows and activates the filtered selection", () => {

@@ -7,6 +7,8 @@ import { formatModelRoleAlias, getKnownRoleIds } from "../config/model-roles";
 import { cfgCycleOrder } from "../config/model-settings";
 import { readMCPConfigFile } from "../mcp/config-writer";
 import { collectMcpServerNames } from "../modes/controllers/mcp-command-controller";
+import { loadDirectoryPins } from "../modes/directory-pins";
+import { refreshLinuxMounts, refreshWindowsDrives } from "../utils/directory-listing";
 import { InternalUrlRouter } from "../internal-urls";
 import { replaceTabs } from "../utils/text-width";
 import { sessionLocalProtocolOptions } from "../internal-urls/context";
@@ -321,29 +323,133 @@ const TRAILING_SEPARATOR = process.platform === "win32" ? /[\\/]$/ : /\/$/;
 /** A path whose last segment is `.` or `..` (or a bare `~`) names a directory without listing it. */
 const UNTERMINATED_DIRECTORY = process.platform === "win32" ? /(?:^|[\\/])\.{1,2}$|^~$/ : /(?:^|\/)\.{1,2}$|^~$/;
 
+/** Optional fixtures for tests; production callers use the live cwd, pins and roots. */
+export interface DirectoryArgumentCompletionOptions {
+	/** Pinned directories, newest first; defaults to the on-disk pin store. */
+	pins?: readonly string[];
+	/** Root paths (drives/mounts); defaults to the live volume/mount cache. */
+	roots?: readonly string[];
+}
+
+/** Absolute completion value: forward slashes and exactly one trailing slash (root stays `/`). */
+function absoluteDirectoryValue(directory: string): string {
+	const normalized = path.normalize(directory).replaceAll("\\", "/");
+	return normalized.endsWith("/") ? normalized : `${normalized}/`;
+}
+
+/** Comparison key for a candidate path; Windows drive-letter case is not a distinct place. */
+function directoryCompletionKey(directory: string): string {
+	const resolved = path.resolve(directory);
+	return process.platform === "win32" ? resolved.toLowerCase() : resolved;
+}
+
+/** Normalize typed and candidate text the same way before a prefix comparison. */
+function directoryCompletionText(directory: string): string {
+	const normalized = path.normalize(directory).replaceAll("\\", "/");
+	return process.platform === "win32" ? normalized.toLowerCase() : normalized;
+}
+
 /**
  * Build getArgumentCompletions that suggests directories relative to the
- * current project directory. Used by /move so users can Tab-complete the
- * destination directory.
+ * current project directory. Used by /move and /cd so users can Tab-complete
+ * the destination directory.
  *
  * Tab accepts the highlighted suggestion, so only a prefix that ends in a
  * separator lists the directory's children. A prefix naming a directory
  * without one (`..`, `~`, `foo/.`) completes the separator first; otherwise
- * Tab would jump straight into the first child.
+ * Tab would jump straight into the first child. An empty prefix lists pinned
+ * directories, then filesystem roots, then the cwd's folders, in that order;
+ * a rooted prefix (absolute path or `~`) also offers matching pins and roots.
  */
-export function buildDirectoryArgumentCompletions(): (prefix: string) => Promise<AutocompleteItem[] | null> {
+export function buildDirectoryArgumentCompletions(
+	options: DirectoryArgumentCompletionOptions = {},
+): (prefix: string) => Promise<AutocompleteItem[] | null> {
 	return async (argumentPrefix: string) => {
 		const prefix = argumentPrefix.trim();
+		if (process.platform === "win32" && /^[A-Za-z]:$/.test(prefix)) {
+			const drive = `${prefix[0]!.toUpperCase()}:/`;
+			return [{ value: drive, label: drive }];
+		}
 		if (UNTERMINATED_DIRECTORY.test(prefix)) return [{ value: `${prefix}/`, label: `${prefix}/` }];
 
 		const cwd = getProjectDir();
 		const expandedPrefix = expandTilde(prefix);
 		const isAbsolute = path.isAbsolute(expandedPrefix);
+		const suggestions: AutocompleteItem[] = [];
+		const seen = new Set<string>();
+
+		const addAbsolute = (directory: string, label: string): void => {
+			const key = directoryCompletionKey(directory);
+			if (seen.has(key)) return;
+			seen.add(key);
+			const value = absoluteDirectoryValue(directory);
+			suggestions.push({ value, label, description: value });
+		};
+
+		// Pins and roots are absolute, so they can only match an empty or rooted
+		// prefix; a relative prefix names a directory under the cwd instead.
+		if (prefix === "" || prefix.startsWith("~") || isAbsolute) {
+			const typed = prefix === "" ? "" : directoryCompletionText(expandedPrefix);
+			const typedDirectory = typed.endsWith("/") ? typed.slice(0, -1) : typed;
+			const matchesTyped = (directory: string): boolean => {
+				if (typed === "") return true;
+				const candidate = directoryCompletionText(directory);
+				return candidate === typedDirectory || candidate.startsWith(typed);
+			};
+			const pins = options.pins ?? (await loadDirectoryPins().catch(() => []));
+			for (const pin of pins) {
+				if (!matchesTyped(pin)) continue;
+				const name = path.basename(pin.replace(/[\\/]+$/, "")) || pin;
+				addAbsolute(pin, name.endsWith("/") ? name : `${name}/`);
+			}
+			let roots = options.roots;
+			if (roots === undefined) {
+				try {
+					roots =
+						process.platform === "win32"
+							? (await refreshWindowsDrives()).map(drive => drive.path)
+							: (await refreshLinuxMounts()).map(mount => mount.path);
+				} catch {
+					roots = [];
+				}
+			}
+			for (const root of roots) {
+				if (!matchesTyped(root)) continue;
+				addAbsolute(root, absoluteDirectoryValue(root));
+			}
+		}
+
+		if (prefix === "") {
+			const cwdSuggestions: AutocompleteItem[] = [];
+			try {
+				const entries = await fs.readdir(cwd, { withFileTypes: true });
+				for (const entry of entries) {
+					if (entry.name === ".git") continue;
+					let isDirectory = entry.isDirectory();
+					if (!isDirectory && entry.isSymbolicLink()) {
+						try {
+							isDirectory = (await fs.stat(path.join(cwd, entry.name))).isDirectory();
+						} catch {
+							continue;
+						}
+					}
+					if (!isDirectory) continue;
+					if (seen.has(directoryCompletionKey(path.join(cwd, entry.name)))) continue;
+					cwdSuggestions.push({ value: `${entry.name}/`, label: `${entry.name}/` });
+				}
+			} catch {
+				// Keep pins/roots when the cwd listing fails.
+			}
+			cwdSuggestions.sort((a, b) => a.label.localeCompare(b.label));
+			suggestions.push(...cwdSuggestions);
+			return suggestions.length > 0 ? suggestions : null;
+		}
+
 		const resolvedPrefix = isAbsolute ? expandedPrefix : path.join(cwd, expandedPrefix);
 
 		let searchDir: string;
 		let searchPrefix: string;
-		if (prefix === "" || TRAILING_SEPARATOR.test(prefix)) {
+		if (TRAILING_SEPARATOR.test(prefix)) {
 			searchDir = resolvedPrefix;
 			searchPrefix = "";
 		} else {
@@ -353,7 +459,7 @@ export function buildDirectoryArgumentCompletions(): (prefix: string) => Promise
 
 		try {
 			const entries = await fs.readdir(searchDir, { withFileTypes: true });
-			const suggestions: AutocompleteItem[] = [];
+			const directorySuggestions: AutocompleteItem[] = [];
 			for (const entry of entries) {
 				if (!entry.name.toLowerCase().startsWith(searchPrefix.toLowerCase())) continue;
 				if (entry.name === ".git") continue;
@@ -369,13 +475,15 @@ export function buildDirectoryArgumentCompletions(): (prefix: string) => Promise
 				if (!isDirectory) continue;
 
 				const absoluteValue = path.join(searchDir, entry.name);
+				if (seen.has(directoryCompletionKey(absoluteValue))) continue;
 				const displayValue = buildDirectoryCompletionDisplayValue(prefix, isAbsolute, absoluteValue, cwd);
-				suggestions.push({ value: displayValue, label: `${entry.name}/` });
+				directorySuggestions.push({ value: displayValue, label: `${entry.name}/` });
 			}
-			suggestions.sort((a, b) => a.label.localeCompare(b.label));
+			directorySuggestions.sort((a, b) => a.label.localeCompare(b.label));
+			suggestions.push(...directorySuggestions);
 			return suggestions.length > 0 ? suggestions : null;
 		} catch {
-			return null;
+			return suggestions.length > 0 ? suggestions : null;
 		}
 	};
 }
@@ -426,7 +534,7 @@ function buildDirectoryCompletionDisplayValue(
 	}
 	// Absolute stays absolute, including Windows drive paths (`C:/…`, `C:\…`).
 	if (isAbsolute) {
-		return `${normalized.replaceAll("\\", "/")}/`;
+		return absoluteDirectoryValue(normalized);
 	}
 	const relative = path.relative(cwd, normalized).replaceAll("\\", "/");
 	// The project directory itself: `""` would render as `/`, the filesystem root.
