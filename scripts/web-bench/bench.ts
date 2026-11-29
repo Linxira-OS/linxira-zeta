@@ -8,8 +8,8 @@ import {
 	type ReaderResponse,
 	type ReaderStep,
 	renderHtml,
-} from "@oh-my-pi/pi-natives";
-import { isEnoent } from "@oh-my-pi/pi-utils";
+} from "@linxiraos/pi-natives";
+import { isEnoent } from "@linxiraos/pi-utils";
 import { browse } from "../../packages/coding-agent/src/web/browse";
 import { HttpSession } from "../../packages/coding-agent/src/web/http-session";
 import {
@@ -28,7 +28,7 @@ import {
 	writeGold,
 } from "./gold";
 
-const root = path.join(os.homedir(), ".omp", "web-corpus");
+const root = path.join(os.homedir(), ".zeta", "web-corpus");
 const width = 250;
 const timeoutMs = 30_000;
 const modes = ["auto", "full"] as const;
@@ -777,7 +777,7 @@ async function holdout(sites: Site[], addon?: LegacyAddon): Promise<void> {
 try {
 	const relative = path.relative(path.resolve(import.meta.dir, "../.."), root);
 	if (!path.isAbsolute(relative) && relative !== ".." && !relative.startsWith(`..${path.sep}`)) {
-		throw new Error("~/.omp/web-corpus must be outside the repository");
+		throw new Error("~/.zeta/web-corpus must be outside the repository");
 	}
 	const [command, ...args] = Bun.argv.slice(2);
 	if (command !== "record" && command !== "score" && command !== "holdout") {
