@@ -13,16 +13,16 @@ import { afterEach, beforeAll, beforeEach, describe, expect, it } from "bun:test
 import * as fs from "node:fs/promises";
 import * as os from "node:os";
 import * as path from "node:path";
-import type { AgentToolResult } from "@oh-my-pi/pi-agent-core";
-import { Settings } from "@oh-my-pi/pi-coding-agent/config/settings";
-import { EditTool } from "@oh-my-pi/pi-coding-agent/edit";
-import { getEditStore } from "@oh-my-pi/pi-coding-agent/edit/store";
-import type { ToolSession } from "@oh-my-pi/pi-coding-agent/tools";
-import { ReadTool } from "@oh-my-pi/pi-coding-agent/tools/read";
-import { GrepTool } from "@oh-my-pi/pi-coding-agent/tools/grep";
-import { removeWithRetries } from "@oh-my-pi/pi-utils";
+import type { AgentToolResult } from "@linxiraos/pi-agent-core";
+import { Settings } from "@linxiraos/pi-coding-agent/config/settings";
+import { EditTool } from "@linxiraos/pi-coding-agent/edit";
+import { getEditStore } from "@linxiraos/pi-coding-agent/edit/store";
+import type { ToolSession } from "@linxiraos/pi-coding-agent/tools";
+import { ReadTool } from "@linxiraos/pi-coding-agent/tools/read";
+import { GrepTool } from "@linxiraos/pi-coding-agent/tools/grep";
+import { removeWithRetries } from "@linxiraos/pi-utils";
 
-import { cfgReadSummarizeEnabled, cfgToolsOutputMaxColumns } from "@oh-my-pi/pi-coding-agent/tools/settings";
+import { cfgReadSummarizeEnabled, cfgToolsOutputMaxColumns } from "@linxiraos/pi-coding-agent/tools/settings";
 
 const HASHLINE_HEADER_LINE = /^\[([^#\r\n]+)#([0-9A-F]{4})\]$/m;
 const COLUMN_CAP = 64;

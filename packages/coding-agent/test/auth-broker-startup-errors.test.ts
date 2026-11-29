@@ -10,13 +10,13 @@
  * not a silent fallback to local credentials.
  */
 import { afterEach, describe, expect, it, vi } from "bun:test";
-import { AuthBrokerError } from "@oh-my-pi/pi-ai/auth-broker";
-import { MissingApiKeyError } from "@oh-my-pi/pi-ai/error";
-import { parseArgs } from "@oh-my-pi/pi-coding-agent/cli/args";
-import { clearOmpExtensionCliRoots } from "@oh-my-pi/pi-coding-agent/discovery/omp-extension-roots";
-import { runRootCommand } from "@oh-my-pi/pi-coding-agent/main";
-import { describeAuthBrokerStartupError } from "@oh-my-pi/pi-coding-agent/session/auth-broker-config";
-import { setInteractiveHost } from "@oh-my-pi/pi-utils";
+import { AuthBrokerError } from "@linxiraos/pi-ai/auth-broker";
+import { MissingApiKeyError } from "@linxiraos/pi-ai/error";
+import { parseArgs } from "@linxiraos/pi-coding-agent/cli/args";
+import { clearOmpExtensionCliRoots } from "@linxiraos/pi-coding-agent/discovery/omp-extension-roots";
+import { runRootCommand } from "@linxiraos/pi-coding-agent/main";
+import { describeAuthBrokerStartupError } from "@linxiraos/pi-coding-agent/session/auth-broker-config";
+import { setInteractiveHost } from "@linxiraos/pi-utils";
 
 class ProcessExitSignal extends Error {
 	constructor(readonly code: number) {

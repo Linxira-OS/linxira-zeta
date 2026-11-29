@@ -1,8 +1,8 @@
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "bun:test";
-import { resetSettingsForTest, Settings } from "@oh-my-pi/pi-coding-agent/config/settings";
-import { EventController } from "@oh-my-pi/pi-coding-agent/modes/controllers/event-controller";
-import type { AgentSessionEvent } from "@oh-my-pi/pi-coding-agent/session/agent-session";
-import { vocalizer } from "@oh-my-pi/pi-coding-agent/tts/vocalizer";
+import { resetSettingsForTest, Settings } from "@linxiraos/pi-coding-agent/config/settings";
+import { EventController } from "@linxiraos/pi-coding-agent/modes/controllers/event-controller";
+import type { AgentSessionEvent } from "@linxiraos/pi-coding-agent/session/agent-session";
+import { vocalizer } from "@linxiraos/pi-coding-agent/tts/vocalizer";
 import { createInteractiveModeContext } from "../../helpers/interactive-mode-context";
 import { initTheme } from "../../../src/ui/theme/service";
 

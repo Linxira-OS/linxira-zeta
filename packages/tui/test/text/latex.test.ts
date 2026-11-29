@@ -1,6 +1,6 @@
 import { describe, expect, it } from "bun:test";
 import { stripVTControlCharacters } from "node:util";
-import { isBareMathEnvironment, latexToUnicode, renderMathInText } from "@oh-my-pi/pi-tui/text/latex";
+import { isBareMathEnvironment, latexToUnicode, renderMathInText } from "@linxiraos/pi-tui/text/latex";
 
 const FG_RESET = "\x1b[39m";
 const BG_RESET = "\x1b[49m";

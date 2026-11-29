@@ -1,23 +1,23 @@
 import { describe, expect, it } from "bun:test";
-import { streamOpenAICompletions } from "@oh-my-pi/pi-ai/providers/openai-completions";
-import type { Context } from "@oh-my-pi/pi-ai/types";
-import { buildModel } from "@oh-my-pi/pi-catalog/build";
-import { toClinePassPublicModelId, toClinePassWireModelId } from "@oh-my-pi/pi-catalog/cline-pass-model-id";
-import { isBareIdReferenceProvider } from "@oh-my-pi/pi-catalog/compat/behavior";
-import { resolveModelPolicy } from "@oh-my-pi/pi-catalog/compat/resolve";
-import { Effort } from "@oh-my-pi/pi-catalog/effort";
-import { getSupportedEfforts } from "@oh-my-pi/pi-catalog/model-thinking";
-import { getBundledModel } from "@oh-my-pi/pi-catalog/models";
+import { streamOpenAICompletions } from "@linxiraos/pi-ai/providers/openai-completions";
+import type { Context } from "@linxiraos/pi-ai/types";
+import { buildModel } from "@linxiraos/pi-catalog/build";
+import { toClinePassPublicModelId, toClinePassWireModelId } from "@linxiraos/pi-catalog/cline-pass-model-id";
+import { isBareIdReferenceProvider } from "@linxiraos/pi-catalog/compat/behavior";
+import { resolveModelPolicy } from "@linxiraos/pi-catalog/compat/resolve";
+import { Effort } from "@linxiraos/pi-catalog/effort";
+import { getSupportedEfforts } from "@linxiraos/pi-catalog/model-thinking";
+import { getBundledModel } from "@linxiraos/pi-catalog/models";
 import {
 	DEFAULT_MODEL_PER_PROVIDER,
 	MODELS_DEV_PROVIDER_DESCRIPTORS,
 	mapModelsDevToModels,
 	PROVIDER_DESCRIPTORS,
-} from "@oh-my-pi/pi-catalog/provider-models";
-import { createReferenceResolver } from "@oh-my-pi/pi-catalog/provider-models/bundled-references";
-import { clinePassModelManagerOptions } from "@oh-my-pi/pi-catalog/provider-models/openai-compat";
-import type { FetchImpl, Model, ModelSpec } from "@oh-my-pi/pi-catalog/types";
-import { isRecord } from "@oh-my-pi/pi-utils";
+} from "@linxiraos/pi-catalog/provider-models";
+import { createReferenceResolver } from "@linxiraos/pi-catalog/provider-models/bundled-references";
+import { clinePassModelManagerOptions } from "@linxiraos/pi-catalog/provider-models/openai-compat";
+import type { FetchImpl, Model, ModelSpec } from "@linxiraos/pi-catalog/types";
+import { isRecord } from "@linxiraos/pi-utils";
 
 const CLINEPASS_MODELS_DEV_FIXTURE = {
 	"cline-pass": {

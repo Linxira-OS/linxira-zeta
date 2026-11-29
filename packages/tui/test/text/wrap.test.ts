@@ -1,5 +1,5 @@
 import { describe, expect, it } from "bun:test";
-import { visibleWidth, wrap, wrapBeside, wrapChars, wrapHanging } from "@oh-my-pi/pi-tui/text/width";
+import { visibleWidth, wrap, wrapBeside, wrapChars, wrapHanging } from "@linxiraos/pi-tui/text/width";
 
 const UNDERLINE_ON = "\x1b[4m";
 const UNDERLINE_OFF = "\x1b[24m";

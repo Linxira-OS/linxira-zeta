@@ -1,12 +1,12 @@
-/** @jsxImportSource @oh-my-pi/pi-tui */
+/** @jsxImportSource @linxiraos/pi-tui */
 /**
  * `HostOptions.clear`: a program started below another one's screen (a restart, a fresh
  * launch) erases the display in the same write as its first frame, never drawing it below.
  */
 import { describe, expect, it } from "bun:test";
-import { createSurface, startHost } from "@oh-my-pi/pi-tui";
-import { memoryTerminal } from "@oh-my-pi/pi-tui/testing/memory-terminal";
-import { loadThemeSync } from "@oh-my-pi/pi-tui/theme/loader";
+import { createSurface, startHost } from "@linxiraos/pi-tui";
+import { memoryTerminal } from "@linxiraos/pi-tui/testing/memory-terminal";
+import { loadThemeSync } from "@linxiraos/pi-tui/theme/loader";
 
 const ERASE_SCREEN = "\x1b[2J";
 

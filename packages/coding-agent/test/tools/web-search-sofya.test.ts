@@ -1,9 +1,9 @@
 import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from "bun:test";
-import type { AuthStorage, FetchImpl } from "@oh-my-pi/pi-ai";
-import * as envApiKey from "@oh-my-pi/pi-ai/env-api-key";
-import { ModelRegistry } from "@oh-my-pi/pi-coding-agent/config/model-registry";
-import { getSearchProvider } from "@oh-my-pi/pi-coding-agent/web/search/provider";
-import { searchSofya } from "@oh-my-pi/pi-coding-agent/web/search/providers/sofya";
+import type { AuthStorage, FetchImpl } from "@linxiraos/pi-ai";
+import * as envApiKey from "@linxiraos/pi-ai/env-api-key";
+import { ModelRegistry } from "@linxiraos/pi-coding-agent/config/model-registry";
+import { getSearchProvider } from "@linxiraos/pi-coding-agent/web/search/provider";
+import { searchSofya } from "@linxiraos/pi-coding-agent/web/search/providers/sofya";
 import { createInMemoryAuthStorage } from "../helpers/agent-session-setup";
 
 const TEST_KEY = "sofya_live_test_key";

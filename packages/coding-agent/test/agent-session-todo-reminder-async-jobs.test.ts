@@ -1,17 +1,17 @@
 import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from "bun:test";
-import { Agent } from "@oh-my-pi/pi-agent-core";
-import type { AssistantMessage } from "@oh-my-pi/pi-ai";
-import { getBundledModel } from "@oh-my-pi/pi-catalog/models";
-import { AsyncJobManager } from "@oh-my-pi/pi-coding-agent/async";
-import { ModelRegistry } from "@oh-my-pi/pi-coding-agent/config/model-registry";
-import { Settings } from "@oh-my-pi/pi-coding-agent/config/settings";
-import type { ExtensionRunner } from "@oh-my-pi/pi-coding-agent/extensibility/extensions";
-import type { ExtensionEvent } from "@oh-my-pi/pi-coding-agent/extensibility/extensions/types";
-import type { AgentEndEvent } from "@oh-my-pi/pi-coding-agent/extensibility/shared-events";
-import { AgentSession, type AgentSessionEvent } from "@oh-my-pi/pi-coding-agent/session/agent-session";
-import { SessionManager } from "@oh-my-pi/pi-coding-agent/session/session-manager";
-import { TodoTool, type ToolSession } from "@oh-my-pi/pi-coding-agent/tools";
-import { TempDir } from "@oh-my-pi/pi-utils";
+import { Agent } from "@linxiraos/pi-agent-core";
+import type { AssistantMessage } from "@linxiraos/pi-ai";
+import { getBundledModel } from "@linxiraos/pi-catalog/models";
+import { AsyncJobManager } from "@linxiraos/pi-coding-agent/async";
+import { ModelRegistry } from "@linxiraos/pi-coding-agent/config/model-registry";
+import { Settings } from "@linxiraos/pi-coding-agent/config/settings";
+import type { ExtensionRunner } from "@linxiraos/pi-coding-agent/extensibility/extensions";
+import type { ExtensionEvent } from "@linxiraos/pi-coding-agent/extensibility/extensions/types";
+import type { AgentEndEvent } from "@linxiraos/pi-coding-agent/extensibility/shared-events";
+import { AgentSession, type AgentSessionEvent } from "@linxiraos/pi-coding-agent/session/agent-session";
+import { SessionManager } from "@linxiraos/pi-coding-agent/session/session-manager";
+import { TodoTool, type ToolSession } from "@linxiraos/pi-coding-agent/tools";
+import { TempDir } from "@linxiraos/pi-utils";
 import { createInMemoryAuthStorage } from "./helpers/agent-session-setup";
 
 /**

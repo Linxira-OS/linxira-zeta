@@ -1,6 +1,6 @@
 import * as fs from "node:fs/promises";
 import * as path from "node:path";
-import { TempDir } from "@oh-my-pi/pi-utils/temp";
+import { TempDir } from "@linxiraos/pi-utils/temp";
 import { buildExportViewer } from "../../../collab-web/scripts/build-export-viewer";
 import viewerAsset from "../../src/export/html/viewer.generated.json" with { type: "json" };
 

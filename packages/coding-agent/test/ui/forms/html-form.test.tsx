@@ -1,17 +1,17 @@
-/** @jsxImportSource @oh-my-pi/pi-tui */
+/** @jsxImportSource @linxiraos/pi-tui */
 /**
  * `forms/html-form` corpus: the HTML form dialog driven by keys, UI events
  * and host changes (focus, skip notice, the clock).
  */
 import { expect, test, vi } from "bun:test";
 import { nativeShell } from "../../helpers/native-shell";
-import { paintNode, staticEnvironment } from "@oh-my-pi/pi-tui/term/paint";
-import { createRoot, resolveChildren, signal } from "@oh-my-pi/pi-tui";
-import { stripEscapes } from "@oh-my-pi/pi-tui/text/ansi";
-import { styledSpans } from "@oh-my-pi/pi-tui/text/styled-spans";
-import { loadThemeSync } from "@oh-my-pi/pi-tui/theme/loader";
-import { CORPUS_NOW } from "@oh-my-pi/pi-tui/testing/corpus";
-import { createTestTerminal } from "@oh-my-pi/pi-tui/testing/terminal";
+import { paintNode, staticEnvironment } from "@linxiraos/pi-tui/term/paint";
+import { createRoot, resolveChildren, signal } from "@linxiraos/pi-tui";
+import { stripEscapes } from "@linxiraos/pi-tui/text/ansi";
+import { styledSpans } from "@linxiraos/pi-tui/text/styled-spans";
+import { loadThemeSync } from "@linxiraos/pi-tui/theme/loader";
+import { CORPUS_NOW } from "@linxiraos/pi-tui/testing/corpus";
+import { createTestTerminal } from "@linxiraos/pi-tui/testing/terminal";
 import { parseHtmlForm } from "../../../src/tools/html-form/parse";
 import { formMedia, HtmlFormDialog, HtmlFormModel } from "../../../src/ui/forms/html-form";
 import "../../../src/ui/styles/panels/ask-dialog";

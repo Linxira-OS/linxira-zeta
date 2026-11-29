@@ -10,10 +10,10 @@ import {
 	setEmbeddingProviderForTests,
 	setLocalModelInitializerForTests,
 	type StandardEmbeddingModel,
-} from "@oh-my-pi/pi-mnemopi/core/embeddings";
-import { Mnemopi } from "@oh-my-pi/pi-mnemopi/core/memory";
-import { withMnemopiRuntimeOptions } from "@oh-my-pi/pi-mnemopi/core/runtime-options";
-import { getFastembedCacheDir } from "@oh-my-pi/pi-utils";
+} from "@linxiraos/pi-mnemopi/core/embeddings";
+import { Mnemopi } from "@linxiraos/pi-mnemopi/core/memory";
+import { withMnemopiRuntimeOptions } from "@linxiraos/pi-mnemopi/core/runtime-options";
+import { getFastembedCacheDir } from "@linxiraos/pi-utils";
 import packageJson from "../package.json" with { type: "json" };
 
 const ENV_KEYS = [

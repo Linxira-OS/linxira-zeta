@@ -1,7 +1,7 @@
 import { afterAll, afterEach, beforeAll, describe, expect, it } from "bun:test";
-import { KeybindingsManager } from "@oh-my-pi/pi-coding-agent/config/keybindings/keybindings";
+import { KeybindingsManager } from "@linxiraos/pi-coding-agent/config/keybindings/keybindings";
 // Exercise the published formatter subpath that existing extensions still import.
-import { formatKey, kbdKeys, setKeyHintPlatform } from "@oh-my-pi/pi-coding-agent/ui/keys/format";
+import { formatKey, kbdKeys, setKeyHintPlatform } from "@linxiraos/pi-coding-agent/ui/keys/format";
 import {
 	actionHintSpans,
 	actionKey,
@@ -12,10 +12,10 @@ import {
 	formatTooltipDoubleTap,
 	formatTooltipKey,
 	keyHintSpans,
-} from "@oh-my-pi/pi-coding-agent/ui/keys/hints";
-import type { SymbolPreset } from "@oh-my-pi/pi-tui/theme/schema";
-import { loadThemeSync } from "@oh-my-pi/pi-tui/theme/loader";
-import { currentTheme, setCurrentTheme } from "@oh-my-pi/pi-tui/theme/runtime";
+} from "@linxiraos/pi-coding-agent/ui/keys/hints";
+import type { SymbolPreset } from "@linxiraos/pi-tui/theme/schema";
+import { loadThemeSync } from "@linxiraos/pi-tui/theme/loader";
+import { currentTheme, setCurrentTheme } from "@linxiraos/pi-tui/theme/runtime";
 
 const original = currentTheme();
 const usePreset = (preset: SymbolPreset): void => setCurrentTheme(loadThemeSync("dark", { symbolPreset: preset }));

@@ -8,16 +8,16 @@
  * widget source).
  */
 import { afterEach, describe, expect, it, vi } from "bun:test";
-import type { ModelRegistry } from "@oh-my-pi/pi-coding-agent/config/model-registry";
-import { Settings } from "@oh-my-pi/pi-coding-agent/config/settings";
-import type { CreateAgentSessionResult } from "@oh-my-pi/pi-coding-agent/sdk";
-import * as sdkModule from "@oh-my-pi/pi-coding-agent/sdk";
-import type { AgentSession, AgentSessionEvent } from "@oh-my-pi/pi-coding-agent/session/agent-session";
-import * as probeModule from "@oh-my-pi/pi-coding-agent/task/completion-probe";
-import { runSubprocess, type SubagentToolResult } from "@oh-my-pi/pi-coding-agent/task/executor";
-import type { AgentDefinition } from "@oh-my-pi/pi-coding-agent/task/types";
-import { EventBus } from "@oh-my-pi/pi-coding-agent/utils/event-bus";
-import type { AgentProgress } from "@oh-my-pi/pi-coding-agent/task/task-details";
+import type { ModelRegistry } from "@linxiraos/pi-coding-agent/config/model-registry";
+import { Settings } from "@linxiraos/pi-coding-agent/config/settings";
+import type { CreateAgentSessionResult } from "@linxiraos/pi-coding-agent/sdk";
+import * as sdkModule from "@linxiraos/pi-coding-agent/sdk";
+import type { AgentSession, AgentSessionEvent } from "@linxiraos/pi-coding-agent/session/agent-session";
+import * as probeModule from "@linxiraos/pi-coding-agent/task/completion-probe";
+import { runSubprocess, type SubagentToolResult } from "@linxiraos/pi-coding-agent/task/executor";
+import type { AgentDefinition } from "@linxiraos/pi-coding-agent/task/types";
+import { EventBus } from "@linxiraos/pi-coding-agent/utils/event-bus";
+import type { AgentProgress } from "@linxiraos/pi-coding-agent/task/task-details";
 import { createSessionDefaults } from "../helpers/session-defaults";
 
 const agent: AgentDefinition = { name: "task", description: "test", systemPrompt: "test", source: "bundled" };

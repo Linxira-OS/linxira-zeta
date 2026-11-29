@@ -1,8 +1,8 @@
 import { describe, expect, it } from "bun:test";
 import * as path from "node:path";
-import { Settings } from "@oh-my-pi/pi-coding-agent/config/settings";
-import type { ToolSession } from "@oh-my-pi/pi-coding-agent/tools";
-import { ReadTool } from "@oh-my-pi/pi-coding-agent/tools/read";
+import { Settings } from "@linxiraos/pi-coding-agent/config/settings";
+import type { ToolSession } from "@linxiraos/pi-coding-agent/tools";
+import { ReadTool } from "@linxiraos/pi-coding-agent/tools/read";
 import { mockFetch } from "../helpers/fetch-mock";
 
 const PROSE = "This guide explains how the renderer handles every input it receives in one pass. ".repeat(3);

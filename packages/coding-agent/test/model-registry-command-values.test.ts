@@ -2,15 +2,18 @@ import { afterEach, beforeEach, describe, expect, spyOn, test } from "bun:test";
 import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
-import { streamSimple } from "@oh-my-pi/pi-ai";
-import { withAuth } from "@oh-my-pi/pi-ai/auth-retry";
-import type { Api, Context, FetchImpl, Model } from "@oh-my-pi/pi-ai/types";
-import { buildModel } from "@oh-my-pi/pi-catalog/build";
-import { invalidateAllCommandConfigs, resolveConfigValue } from "@oh-my-pi/pi-coding-agent/config/resolve-config-value";
-import { ModelRegistry } from "@oh-my-pi/pi-coding-agent/config/model-registry";
-import { AuthStorage } from "@oh-my-pi/pi-coding-agent/session/auth-storage";
-import * as piUtils from "@oh-my-pi/pi-utils";
-import { removeSyncWithRetries, Snowflake } from "@oh-my-pi/pi-utils";
+import { streamSimple } from "@linxiraos/pi-ai";
+import { withAuth } from "@linxiraos/pi-ai/auth-retry";
+import type { Api, Context, FetchImpl, Model } from "@linxiraos/pi-ai/types";
+import { buildModel } from "@linxiraos/pi-catalog/build";
+import {
+	invalidateAllCommandConfigs,
+	resolveConfigValue,
+} from "@linxiraos/pi-coding-agent/config/resolve-config-value";
+import { ModelRegistry } from "@linxiraos/pi-coding-agent/config/model-registry";
+import { AuthStorage } from "@linxiraos/pi-coding-agent/session/auth-storage";
+import * as piUtils from "@linxiraos/pi-utils";
+import { removeSyncWithRetries, Snowflake } from "@linxiraos/pi-utils";
 
 function shellQuote(value: string): string {
 	return `'${value.replaceAll("'", "'\\''")}'`;

@@ -1,8 +1,8 @@
 import { afterEach, describe, expect, it, vi } from "bun:test";
-import { Settings } from "@oh-my-pi/pi-coding-agent/config/settings";
-import type { ToolSession } from "@oh-my-pi/pi-coding-agent/tools";
-import { fetchReadUrl } from "@oh-my-pi/pi-coding-agent/tools/fetch";
-import * as scraperUtils from "@oh-my-pi/pi-coding-agent/web/scrapers/utils";
+import { Settings } from "@linxiraos/pi-coding-agent/config/settings";
+import type { ToolSession } from "@linxiraos/pi-coding-agent/tools";
+import { fetchReadUrl } from "@linxiraos/pi-coding-agent/tools/fetch";
+import * as scraperUtils from "@linxiraos/pi-coding-agent/web/scrapers/utils";
 import { mockFetch } from "../helpers/fetch-mock";
 
 const PARAMETERS = Array.from(

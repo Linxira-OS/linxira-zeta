@@ -1,9 +1,9 @@
 import { describe, expect, it, vi } from "bun:test";
-import type { InputEvent, TerminalCapabilities } from "@oh-my-pi/pi-tui/driver/contract";
-import { createTerminalDriver } from "@oh-my-pi/pi-tui/driver/index";
-import type { KeyboardScreenModes, TerminalIdentity, TerminalInput, TerminalPort } from "@oh-my-pi/pi-tui/driver/io";
-import type { StreamSink } from "@oh-my-pi/pi-tui/driver/output/sink";
-import { jamoWidth, setJamoWidth } from "@oh-my-pi/pi-tui/text/width";
+import type { InputEvent, TerminalCapabilities } from "@linxiraos/pi-tui/driver/contract";
+import { createTerminalDriver } from "@linxiraos/pi-tui/driver/index";
+import type { KeyboardScreenModes, TerminalIdentity, TerminalInput, TerminalPort } from "@linxiraos/pi-tui/driver/io";
+import type { StreamSink } from "@linxiraos/pi-tui/driver/output/sink";
+import { jamoWidth, setJamoWidth } from "@linxiraos/pi-tui/text/width";
 
 const CAPABILITIES: TerminalCapabilities = {
 	truecolor: true,

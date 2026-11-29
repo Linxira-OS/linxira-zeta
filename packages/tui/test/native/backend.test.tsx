@@ -1,4 +1,4 @@
-/** @jsxImportSource @oh-my-pi/pi-tui */
+/** @jsxImportSource @linxiraos/pi-tui */
 import { afterEach, describe, expect, it } from "bun:test";
 import {
 	createSurface,
@@ -13,12 +13,12 @@ import {
 	signal,
 	type UiEvent,
 	type UiNode,
-} from "@oh-my-pi/pi-tui";
-import { parseTspApc } from "@oh-my-pi/pi-tui/native/apc";
-import { NativeBackend } from "@oh-my-pi/pi-tui/native/backend";
-import { registerBlob } from "@oh-my-pi/pi-tui/native/blobs";
-import { BLOB_REPLY_MS, TspConnection } from "@oh-my-pi/pi-tui/native/connection";
-import type { TspDocComment, TspOp } from "@oh-my-pi/pi-wire";
+} from "@linxiraos/pi-tui";
+import { parseTspApc } from "@linxiraos/pi-tui/native/apc";
+import { NativeBackend } from "@linxiraos/pi-tui/native/backend";
+import { registerBlob } from "@linxiraos/pi-tui/native/blobs";
+import { BLOB_REPLY_MS, TspConnection } from "@linxiraos/pi-tui/native/connection";
+import type { TspDocComment, TspOp } from "@linxiraos/pi-wire";
 import { FakeTern, type FakeTernOptions, ManualClock, sha256 } from "./fake-tern";
 
 interface Harness {

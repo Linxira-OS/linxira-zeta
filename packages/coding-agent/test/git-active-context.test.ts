@@ -6,10 +6,10 @@ import * as path from "node:path";
 import {
 	resolveActiveRepoContext,
 	resolveActiveRepoContextSync,
-} from "@oh-my-pi/pi-coding-agent/utils/active-repo-context";
-import type { ActiveRepoContext } from "@oh-my-pi/pi-coding-agent/modes/view-model/status-line/host";
-import { resetSettingsForTest, Settings } from "@oh-my-pi/pi-coding-agent/config/settings";
-import { statusLineHost } from "@oh-my-pi/pi-coding-agent/modes/status-line-host";
+} from "@linxiraos/pi-coding-agent/utils/active-repo-context";
+import type { ActiveRepoContext } from "@linxiraos/pi-coding-agent/modes/view-model/status-line/host";
+import { resetSettingsForTest, Settings } from "@linxiraos/pi-coding-agent/config/settings";
+import { statusLineHost } from "@linxiraos/pi-coding-agent/modes/status-line-host";
 
 const itWithSymlinkPrivilege = process.platform === "win32" ? it.skip : it;
 

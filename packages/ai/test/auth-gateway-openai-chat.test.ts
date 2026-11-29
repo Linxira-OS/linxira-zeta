@@ -4,9 +4,9 @@ import {
 	encodeResponse,
 	encodeStream,
 	parseRequest,
-} from "@oh-my-pi/pi-ai/providers/openai-chat-server";
-import { transformMessages } from "@oh-my-pi/pi-ai/providers/transform-messages";
-import { convertOpenAICodexResponsesTools } from "@oh-my-pi/pi-ai/providers/openai-codex-responses";
+} from "@linxiraos/pi-ai/providers/openai-chat-server";
+import { transformMessages } from "@linxiraos/pi-ai/providers/transform-messages";
+import { convertOpenAICodexResponsesTools } from "@linxiraos/pi-ai/providers/openai-codex-responses";
 import { createCodexModel } from "./helpers";
 import type {
 	AssistantMessage,
@@ -14,8 +14,8 @@ import type {
 	AssistantMessageEventStream,
 	Model,
 	ToolCall,
-} from "@oh-my-pi/pi-ai/types";
-import { getBundledModel } from "@oh-my-pi/pi-catalog/models";
+} from "@linxiraos/pi-ai/types";
+import { getBundledModel } from "@linxiraos/pi-catalog/models";
 
 function makeEventStream(events: AssistantMessageEvent[], final: AssistantMessage): AssistantMessageEventStream {
 	async function* iter() {

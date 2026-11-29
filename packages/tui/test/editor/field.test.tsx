@@ -1,4 +1,4 @@
-/** @jsxImportSource @oh-my-pi/pi-tui */
+/** @jsxImportSource @linxiraos/pi-tui */
 /**
  * The `editor`/`input` kinds in the terminal: layout, painting and the
  * widget's native editing (edits applied by a minimal program).

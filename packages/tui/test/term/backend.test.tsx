@@ -1,19 +1,19 @@
-/** @jsxImportSource @oh-my-pi/pi-tui */
+/** @jsxImportSource @linxiraos/pi-tui */
 import { describe, expect, it, vi } from "bun:test";
-import { signal } from "@oh-my-pi/pi-tui";
+import { signal } from "@linxiraos/pi-tui";
 import type {
 	FramePlan,
 	InputEvent,
 	ReplayListener,
 	TerminalCapabilities,
 	TerminalDriver,
-} from "@oh-my-pi/pi-tui/driver/contract";
-import { anchoredRows, RESERVED_ROW } from "@oh-my-pi/pi-tui/driver/images/anchor";
-import { createSurface, settle } from "@oh-my-pi/pi-tui/surface";
-import { TermBackend } from "@oh-my-pi/pi-tui/term/backend";
-import { defineRolePainter } from "@oh-my-pi/pi-tui/term/paint";
-import { stripEscapes } from "@oh-my-pi/pi-tui/text/ansi";
-import { PLAIN_THEME } from "@oh-my-pi/pi-tui/theme/plain";
+} from "@linxiraos/pi-tui/driver/contract";
+import { anchoredRows, RESERVED_ROW } from "@linxiraos/pi-tui/driver/images/anchor";
+import { createSurface, settle } from "@linxiraos/pi-tui/surface";
+import { TermBackend } from "@linxiraos/pi-tui/term/backend";
+import { defineRolePainter } from "@linxiraos/pi-tui/term/paint";
+import { stripEscapes } from "@linxiraos/pi-tui/text/ansi";
+import { PLAIN_THEME } from "@linxiraos/pi-tui/theme/plain";
 
 import { Vt } from "../driver-output/vt";
 

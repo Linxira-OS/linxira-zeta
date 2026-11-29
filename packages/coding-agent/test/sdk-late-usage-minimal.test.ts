@@ -1,14 +1,14 @@
 import { afterEach, describe, expect, it, vi } from "bun:test";
-import { unregisterCustomApis } from "@oh-my-pi/pi-ai/api-registry";
-import type { AssistantMessage } from "@oh-my-pi/pi-ai";
-import { createMockModel, registerMockApi } from "@oh-my-pi/pi-ai/providers/mock";
-import { getBundledModel } from "@oh-my-pi/pi-catalog/models";
-import { ModelRegistry } from "@oh-my-pi/pi-coding-agent/config/model-registry";
-import { Settings } from "@oh-my-pi/pi-coding-agent/config/settings";
-import { createAgentSession } from "@oh-my-pi/pi-coding-agent/sdk";
-import { kUsageLimitRequestProvider } from "@oh-my-pi/pi-coding-agent/session/turn-recovery";
-import { SessionManager } from "@oh-my-pi/pi-coding-agent/session/session-manager";
-import { TempDir } from "@oh-my-pi/pi-utils";
+import { unregisterCustomApis } from "@linxiraos/pi-ai/api-registry";
+import type { AssistantMessage } from "@linxiraos/pi-ai";
+import { createMockModel, registerMockApi } from "@linxiraos/pi-ai/providers/mock";
+import { getBundledModel } from "@linxiraos/pi-catalog/models";
+import { ModelRegistry } from "@linxiraos/pi-coding-agent/config/model-registry";
+import { Settings } from "@linxiraos/pi-coding-agent/config/settings";
+import { createAgentSession } from "@linxiraos/pi-coding-agent/sdk";
+import { kUsageLimitRequestProvider } from "@linxiraos/pi-coding-agent/session/turn-recovery";
+import { SessionManager } from "@linxiraos/pi-coding-agent/session/session-manager";
+import { TempDir } from "@linxiraos/pi-utils";
 import { createInMemoryAuthStorage } from "./helpers/agent-session-setup";
 
 const SOURCE = "sdk-late-usage-minimal-test";

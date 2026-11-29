@@ -1,11 +1,11 @@
 import { afterAll, beforeAll, describe, expect, spyOn, test } from "bun:test";
-import { CollabGuestLink } from "@oh-my-pi/pi-coding-agent/collab/guest";
-import { CollabHost } from "@oh-my-pi/pi-coding-agent/collab/host";
-import { resetSettingsForTest, Settings } from "@oh-my-pi/pi-coding-agent/config/settings";
-import type { InteractiveModeContext } from "@oh-my-pi/pi-coding-agent/modes/types";
-import { UiHelpers } from "@oh-my-pi/pi-coding-agent/modes/utils/ui-helpers";
-import { buildSessionContext } from "@oh-my-pi/pi-coding-agent/session/session-context";
-import { jsx } from "@oh-my-pi/pi-tui";
+import { CollabGuestLink } from "@linxiraos/pi-coding-agent/collab/guest";
+import { CollabHost } from "@linxiraos/pi-coding-agent/collab/host";
+import { resetSettingsForTest, Settings } from "@linxiraos/pi-coding-agent/config/settings";
+import type { InteractiveModeContext } from "@linxiraos/pi-coding-agent/modes/types";
+import { UiHelpers } from "@linxiraos/pi-coding-agent/modes/utils/ui-helpers";
+import { buildSessionContext } from "@linxiraos/pi-coding-agent/session/session-context";
+import { jsx } from "@linxiraos/pi-tui";
 import type { TranscriptBlock } from "../src/ui/shell";
 import { initTheme } from "../src/ui/theme/service";
 import { installInMemoryRelay, uninstallInMemoryRelay } from "./collab/helpers/in-memory-relay";

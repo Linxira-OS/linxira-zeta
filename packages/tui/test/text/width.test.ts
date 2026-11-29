@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it } from "bun:test";
-import { visibleWidth as nativeVisibleWidth } from "@oh-my-pi/pi-natives";
-import { SgrState, stripEscapes, tokens } from "@oh-my-pi/pi-tui/text/ansi";
+import { visibleWidth as nativeVisibleWidth } from "@linxiraos/pi-natives";
+import { SgrState, stripEscapes, tokens } from "@linxiraos/pi-tui/text/ansi";
 import {
 	align,
 	padTo,
@@ -15,7 +15,7 @@ import {
 	truncateStart,
 	visibleWidth,
 	widthEpoch,
-} from "@oh-my-pi/pi-tui/text/width";
+} from "@linxiraos/pi-tui/text/width";
 
 const ESC = "\x1b";
 const ST = "\x1b\\";

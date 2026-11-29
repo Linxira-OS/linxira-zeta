@@ -13,20 +13,20 @@
  *  - UiHelpers.renderSessionContext: replay collapses the same runs.
  */
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "bun:test";
-import type { AgentMessage } from "@oh-my-pi/pi-agent-core";
-import { resetSettingsForTest, Settings, settings } from "@oh-my-pi/pi-coding-agent/config/settings";
-import { EventController } from "@oh-my-pi/pi-coding-agent/modes/controllers/event-controller";
-import { cfgDisplayShowTokenUsage } from "@oh-my-pi/pi-coding-agent/modes/settings";
-import type { InteractiveModeContext, PendingTool } from "@oh-my-pi/pi-coding-agent/modes/types";
-import { displaceableBy } from "@oh-my-pi/pi-coding-agent/modes/utils/displaceable";
-import { UiHelpers } from "@oh-my-pi/pi-coding-agent/modes/utils/ui-helpers";
-import type { AgentSessionEvent } from "@oh-my-pi/pi-coding-agent/session/agent-session";
-import type { SessionContext } from "@oh-my-pi/pi-coding-agent/session/session-context";
-import { isSettled } from "@oh-my-pi/pi-tui";
-import { createTestTerminal, type TestTerminal } from "@oh-my-pi/pi-tui/testing/terminal";
-import { stripEscapes } from "@oh-my-pi/pi-tui/text/ansi";
-import { PLAIN_THEME } from "@oh-my-pi/pi-tui/theme/plain";
-import type { Theme } from "@oh-my-pi/pi-tui/theme/contract";
+import type { AgentMessage } from "@linxiraos/pi-agent-core";
+import { resetSettingsForTest, Settings, settings } from "@linxiraos/pi-coding-agent/config/settings";
+import { EventController } from "@linxiraos/pi-coding-agent/modes/controllers/event-controller";
+import { cfgDisplayShowTokenUsage } from "@linxiraos/pi-coding-agent/modes/settings";
+import type { InteractiveModeContext, PendingTool } from "@linxiraos/pi-coding-agent/modes/types";
+import { displaceableBy } from "@linxiraos/pi-coding-agent/modes/utils/displaceable";
+import { UiHelpers } from "@linxiraos/pi-coding-agent/modes/utils/ui-helpers";
+import type { AgentSessionEvent } from "@linxiraos/pi-coding-agent/session/agent-session";
+import type { SessionContext } from "@linxiraos/pi-coding-agent/session/session-context";
+import { isSettled } from "@linxiraos/pi-tui";
+import { createTestTerminal, type TestTerminal } from "@linxiraos/pi-tui/testing/terminal";
+import { stripEscapes } from "@linxiraos/pi-tui/text/ansi";
+import { PLAIN_THEME } from "@linxiraos/pi-tui/theme/plain";
+import type { Theme } from "@linxiraos/pi-tui/theme/contract";
 import { createInteractiveModeContext, renderTranscript } from "./helpers/interactive-mode-context";
 
 type JobStatus = "running" | "completed" | "failed" | "cancelled";

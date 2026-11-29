@@ -1,11 +1,11 @@
 import { describe, expect, it } from "bun:test";
-import { streamOpenAICompletions } from "@oh-my-pi/pi-ai/providers/openai-completions";
-import type { Context } from "@oh-my-pi/pi-ai/types";
-import { resolveModelPolicy } from "@oh-my-pi/pi-catalog/compat/resolve";
-import { Effort } from "@oh-my-pi/pi-catalog/effort";
-import { getBundledModel } from "@oh-my-pi/pi-catalog/models";
-import type { FetchImpl, Model, ModelSpec } from "@oh-my-pi/pi-catalog/types";
-import { isRecord } from "@oh-my-pi/pi-utils";
+import { streamOpenAICompletions } from "@linxiraos/pi-ai/providers/openai-completions";
+import type { Context } from "@linxiraos/pi-ai/types";
+import { resolveModelPolicy } from "@linxiraos/pi-catalog/compat/resolve";
+import { Effort } from "@linxiraos/pi-catalog/effort";
+import { getBundledModel } from "@linxiraos/pi-catalog/models";
+import type { FetchImpl, Model, ModelSpec } from "@linxiraos/pi-catalog/types";
+import { isRecord } from "@linxiraos/pi-utils";
 
 // Alibaba DashScope speaks top-level `enable_thinking`. Strict-schema hosts
 // (`additionalProperties: false`) reject it with a 400, so the `qwen` id

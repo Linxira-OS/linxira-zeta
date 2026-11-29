@@ -1,22 +1,22 @@
 import { afterAll, afterEach, describe, expect, it, spyOn } from "bun:test";
 import * as os from "node:os";
-import { PluginManager } from "@oh-my-pi/pi-coding-agent/extensibility/plugins";
+import { PluginManager } from "@linxiraos/pi-coding-agent/extensibility/plugins";
 import {
 	type InstalledPluginSummary,
 	MarketplaceManager,
-} from "@oh-my-pi/pi-coding-agent/extensibility/plugins/marketplace";
-import { createPluginSettingsHost } from "@oh-my-pi/pi-coding-agent/extensibility/plugins/settings-host";
-import type { InstalledPlugin } from "@oh-my-pi/pi-coding-agent/extensibility/plugins/types";
-import type { PluginSettingsHost } from "@oh-my-pi/pi-coding-agent/modes/view-model/overlays/plugin-settings";
-import type { KeyEvent } from "@oh-my-pi/pi-tui";
-import { createTestTerminal } from "@oh-my-pi/pi-tui/testing/terminal";
-import { loadThemeSync } from "@oh-my-pi/pi-tui/theme/loader";
+} from "@linxiraos/pi-coding-agent/extensibility/plugins/marketplace";
+import { createPluginSettingsHost } from "@linxiraos/pi-coding-agent/extensibility/plugins/settings-host";
+import type { InstalledPlugin } from "@linxiraos/pi-coding-agent/extensibility/plugins/types";
+import type { PluginSettingsHost } from "@linxiraos/pi-coding-agent/modes/view-model/overlays/plugin-settings";
+import type { KeyEvent } from "@linxiraos/pi-tui";
+import { createTestTerminal } from "@linxiraos/pi-tui/testing/terminal";
+import { loadThemeSync } from "@linxiraos/pi-tui/theme/loader";
 import {
 	createPluginSettings,
 	type PluginSettingsCallbacks,
 	type PluginStart,
 } from "../../../src/ui/overlays/plugins/settings";
-import { currentTheme, setCurrentTheme } from "@oh-my-pi/pi-tui/theme/runtime";
+import { currentTheme, setCurrentTheme } from "@linxiraos/pi-tui/theme/runtime";
 
 const restoreTheme = currentTheme();
 afterAll(() => setCurrentTheme(restoreTheme));

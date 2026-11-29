@@ -2,17 +2,17 @@ import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
-import type { AgentEvent, AgentMessage } from "@oh-my-pi/pi-agent-core";
-import { type AssistantMessage, Effort, type TextContent } from "@oh-my-pi/pi-ai";
+import type { AgentEvent, AgentMessage } from "@linxiraos/pi-agent-core";
+import { type AssistantMessage, Effort, type TextContent } from "@linxiraos/pi-ai";
 import {
 	type CompactionEntry,
 	type FileEntry,
 	parseSessionEntries,
 	type SessionMessageEntry,
-} from "@oh-my-pi/pi-coding-agent";
-import { RpcClient } from "@oh-my-pi/pi-coding-agent/modes/rpc/rpc-client";
-import type { BashExecutionMessage } from "@oh-my-pi/pi-coding-agent/session/messages";
-import { removeSyncWithRetries, Snowflake } from "@oh-my-pi/pi-utils";
+} from "@linxiraos/pi-coding-agent";
+import { RpcClient } from "@linxiraos/pi-coding-agent/modes/rpc/rpc-client";
+import type { BashExecutionMessage } from "@linxiraos/pi-coding-agent/session/messages";
+import { removeSyncWithRetries, Snowflake } from "@linxiraos/pi-utils";
 import { rejectionOf } from "./helpers/rejection";
 import { e2eApiKey } from "./utilities";
 

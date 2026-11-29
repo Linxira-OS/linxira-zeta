@@ -7,22 +7,22 @@ import * as crypto from "node:crypto";
 import * as fs from "node:fs/promises";
 import * as os from "node:os";
 import * as path from "node:path";
-import { type } from "@oh-my-pi/omptype";
-import type { AgentMessage } from "@oh-my-pi/pi-agent-core";
-import { buildOpenAiNativeHistory } from "@oh-my-pi/pi-agent-core/compaction";
-import type { AssistantMessage, Context, Message, TextContent } from "@oh-my-pi/pi-ai";
-import { convertMessages } from "@oh-my-pi/pi-ai/providers/google-shared";
-import { buildParams } from "@oh-my-pi/pi-ai/providers/openai-responses";
+import { type } from "@linxiraos/zeta-schema";
+import type { AgentMessage } from "@linxiraos/pi-agent-core";
+import { buildOpenAiNativeHistory } from "@linxiraos/pi-agent-core/compaction";
+import type { AssistantMessage, Context, Message, TextContent } from "@linxiraos/pi-ai";
+import { convertMessages } from "@linxiraos/pi-ai/providers/google-shared";
+import { buildParams } from "@linxiraos/pi-ai/providers/openai-responses";
 import type {
 	ResponseFileSearchToolCall,
 	ResponseFunctionWebSearch,
 	ResponseInputItem,
 	ResponseToolSearchOutputItemParam,
-} from "@oh-my-pi/pi-ai/providers/openai-responses-wire";
-import { buildResponsesInput } from "@oh-my-pi/pi-ai/providers/openai-shared";
-import { isJsonSchemaValueValid } from "@oh-my-pi/pi-ai/utils/schema/json-schema-validator";
-import { getBundledModel } from "@oh-my-pi/pi-catalog/models";
-import type { AsyncJob } from "@oh-my-pi/pi-coding-agent/async";
+} from "@linxiraos/pi-ai/providers/openai-responses-wire";
+import { buildResponsesInput } from "@linxiraos/pi-ai/providers/openai-shared";
+import { isJsonSchemaValueValid } from "@linxiraos/pi-ai/utils/schema/json-schema-validator";
+import { getBundledModel } from "@linxiraos/pi-catalog/models";
+import type { AsyncJob } from "@linxiraos/pi-coding-agent/async";
 import {
 	builtinCredentialSecretEntries,
 	collectEnvSecrets,
@@ -30,7 +30,7 @@ import {
 	getSecretPlaceholderKey,
 	getSecretPlaceholderKeySync,
 	loadSecrets,
-} from "@oh-my-pi/pi-coding-agent/secrets";
+} from "@linxiraos/pi-coding-agent/secrets";
 import {
 	collectNativeReplayRegexSecretValues,
 	deobfuscateAssistantContent,
@@ -40,19 +40,19 @@ import {
 	obfuscateNativeReplay,
 	obfuscateProviderContext,
 	obfuscateToolArguments,
-} from "@oh-my-pi/pi-coding-agent/secrets/message-transform";
-import { type SecretEntry, SecretObfuscator } from "@oh-my-pi/pi-coding-agent/secrets/obfuscator";
+} from "@linxiraos/pi-coding-agent/secrets/message-transform";
+import { type SecretEntry, SecretObfuscator } from "@linxiraos/pi-coding-agent/secrets/obfuscator";
 import {
 	sanitizeSecretFriendlyName,
 	secretEntriesNeedPlaceholderKey,
 	secretEntryNeedsPlaceholderKey,
 	stripPendingSecretPlaceholderSuffix,
-} from "@oh-my-pi/pi-coding-agent/secrets/placeholder";
-import { compileSecretRegex } from "@oh-my-pi/pi-coding-agent/secrets/regex";
-import { regexRematchesInContext } from "@oh-my-pi/pi-coding-agent/secrets/replacement";
-import { buildAsyncResultBatchMessage } from "@oh-my-pi/pi-coding-agent/session/async-job-delivery";
-import { convertToLlm } from "@oh-my-pi/pi-coding-agent/session/messages";
-import { getActiveProfile, getAgentDir, setProfile } from "@oh-my-pi/pi-utils/dirs";
+} from "@linxiraos/pi-coding-agent/secrets/placeholder";
+import { compileSecretRegex } from "@linxiraos/pi-coding-agent/secrets/regex";
+import { regexRematchesInContext } from "@linxiraos/pi-coding-agent/secrets/replacement";
+import { buildAsyncResultBatchMessage } from "@linxiraos/pi-coding-agent/session/async-job-delivery";
+import { convertToLlm } from "@linxiraos/pi-coding-agent/session/messages";
+import { getActiveProfile, getAgentDir, setProfile } from "@linxiraos/pi-utils/dirs";
 
 describe("compileSecretRegex", () => {
 	it("adds global flag when not provided", () => {

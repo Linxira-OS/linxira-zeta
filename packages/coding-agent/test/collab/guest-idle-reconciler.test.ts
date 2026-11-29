@@ -15,7 +15,7 @@ import {
 	type GuestSnapshotActivityReconcilerCtx,
 	reconcileGuestIdleHostState,
 	reconcileGuestSnapshotHostState,
-} from "@oh-my-pi/pi-coding-agent/collab/guest";
+} from "@linxiraos/pi-coding-agent/collab/guest";
 
 function makeCtx() {
 	const markActivityEnd = mock(() => {});

@@ -1,10 +1,10 @@
 import { describe, expect, test } from "bun:test";
-import { buildModel } from "@oh-my-pi/pi-catalog/build";
-import { carriesReasoning } from "@oh-my-pi/pi-catalog/compat/reasoning-carry";
-import { Effort } from "@oh-my-pi/pi-catalog/effort";
-import { clampThinkingLevelForModel } from "@oh-my-pi/pi-catalog/model-thinking";
-import { refuselessModelManagerOptions } from "@oh-my-pi/pi-catalog/provider-models/openai-compat";
-import type { FetchImpl } from "@oh-my-pi/pi-catalog/types";
+import { buildModel } from "@linxiraos/pi-catalog/build";
+import { carriesReasoning } from "@linxiraos/pi-catalog/compat/reasoning-carry";
+import { Effort } from "@linxiraos/pi-catalog/effort";
+import { clampThinkingLevelForModel } from "@linxiraos/pi-catalog/model-thinking";
+import { refuselessModelManagerOptions } from "@linxiraos/pi-catalog/provider-models/openai-compat";
+import type { FetchImpl } from "@linxiraos/pi-catalog/types";
 
 /** Rows mirror keyed `GET https://api.refuseless.com/v1/models` (2026-11-25). */
 const GLM_ROW = {

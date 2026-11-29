@@ -7,7 +7,7 @@ import {
 	launchHeadlessBrowser,
 	STEALTH_SCRIPTS,
 	type StealthState,
-} from "@oh-my-pi/pi-coding-agent/tools/browser/launch";
+} from "@linxiraos/pi-coding-agent/tools/browser/launch";
 import type { Server } from "bun";
 import type { Page } from "puppeteer-core";
 import { chromiumAvailable } from "../chromium-probe";

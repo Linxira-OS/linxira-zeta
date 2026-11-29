@@ -6,7 +6,7 @@ import {
 	isJsonObject,
 	mergeCompatibleEnumSchemas,
 	mergePropertySchemas,
-} from "@oh-my-pi/pi-ai/utils/schema";
+} from "@linxiraos/pi-ai/utils/schema";
 
 describe("isJsonObject", () => {
 	it("returns true for plain objects", () => {

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "bun:test";
-import { ptree, TempDir } from "@oh-my-pi/pi-utils";
+import { ptree, TempDir } from "@linxiraos/pi-utils";
 
 describe("bundled extension modules", () => {
 	it("serves the host's own module objects and native default/named exports", async () => {
@@ -8,8 +8,8 @@ describe("bundled extension modules", () => {
 		await Bun.write(
 			entry,
 			[
-				'import { currentTheme } from "@oh-my-pi/pi-tui/theme/runtime";',
-				'import format, { double } from "@oh-my-pi/pi-utils/virtual-fixture";',
+				'import { currentTheme } from "@linxiraos/pi-tui/theme/runtime";',
+				'import format, { double } from "@linxiraos/pi-utils/virtual-fixture";',
 				"export { currentTheme };",
 				"export function describe(value) { return format(double(value)); }",
 			].join("\n"),
@@ -30,8 +30,8 @@ Bun.plugin({
 			loader: "object",
 			exports: {
 				BUNDLED_PI_MODULE_LOADERS: {
-					"@oh-my-pi/pi-tui/theme/runtime": async () => host,
-					"@oh-my-pi/pi-utils/virtual-fixture": async () => ({
+					"@linxiraos/pi-tui/theme/runtime": async () => host,
+					"@linxiraos/pi-utils/virtual-fixture": async () => ({
 						default: value => "value=" + value,
 						double: value => value * 2,
 					}),
@@ -69,8 +69,8 @@ console.log(JSON.stringify({
 		await Bun.write(
 			entry,
 			[
-				"/** @jsxImportSource @oh-my-pi/pi-tui */",
-				'export const pragmaText = "@jsxImportSource @oh-my-pi/pi-tui";',
+				"/** @jsxImportSource @linxiraos/pi-tui */",
+				'export const pragmaText = "@jsxImportSource @linxiraos/pi-tui";',
 				'export const node = () => <text spans={[{ t: "A" }]} />;',
 			].join("\n"),
 		);
@@ -94,9 +94,9 @@ Bun.plugin({
 			loader: "object",
 			exports: {
 				BUNDLED_PI_MODULE_LOADERS: {
-					"@oh-my-pi/pi-tui": async () => { throw new Error("pi-tui root evaluated"); },
-					"@oh-my-pi/pi-tui/jsx-runtime": serve("@oh-my-pi/pi-tui/jsx-runtime", jsxRuntime),
-					"@oh-my-pi/pi-tui/jsx-dev-runtime": serve("@oh-my-pi/pi-tui/jsx-dev-runtime", jsxDevRuntime),
+					"@linxiraos/pi-tui": async () => { throw new Error("pi-tui root evaluated"); },
+					"@linxiraos/pi-tui/jsx-runtime": serve("@linxiraos/pi-tui/jsx-runtime", jsxRuntime),
+					"@linxiraos/pi-tui/jsx-dev-runtime": serve("@linxiraos/pi-tui/jsx-dev-runtime", jsxDevRuntime),
 				},
 			},
 		}));
@@ -124,11 +124,11 @@ console.log(JSON.stringify({
 		expect(result.exitCode, result.stderr).toBe(0);
 		const observed = JSON.parse(result.stdout);
 		expect(observed).toMatchObject({
-			pragma: "/** @jsxImportSource omp-legacy-pi-bundled:@oh-my-pi/pi-tui */",
-			pragmaText: "@jsxImportSource @oh-my-pi/pi-tui",
+			pragma: "/** @jsxImportSource omp-legacy-pi-bundled:@linxiraos/pi-tui */",
+			pragmaText: "@jsxImportSource @linxiraos/pi-tui",
 			kind: "text",
 		});
 		expect(observed.servedKeys).toHaveLength(1);
-		expect(observed.servedKeys[0]).toMatch(/^@oh-my-pi\/pi-tui\/jsx(-dev)?-runtime$/);
+		expect(observed.servedKeys[0]).toMatch(/^@linxiraos\/pi-tui\/jsx(-dev)?-runtime$/);
 	});
 });

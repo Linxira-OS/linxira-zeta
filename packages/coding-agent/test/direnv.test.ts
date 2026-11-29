@@ -3,9 +3,9 @@ import { createHash } from "node:crypto";
 import { realpathSync } from "node:fs";
 import * as fs from "node:fs/promises";
 import * as path from "node:path";
-import { applyDirenvPreflight, executeBash } from "@oh-my-pi/pi-coding-agent/exec/bash-executor";
-import { clearDirenvCachesForTests, findEnvrc, loadDirenvEnv } from "@oh-my-pi/pi-coding-agent/exec/direnv";
-import { TempDir } from "@oh-my-pi/pi-utils";
+import { applyDirenvPreflight, executeBash } from "@linxiraos/pi-coding-agent/exec/bash-executor";
+import { clearDirenvCachesForTests, findEnvrc, loadDirenvEnv } from "@linxiraos/pi-coding-agent/exec/direnv";
+import { TempDir } from "@linxiraos/pi-utils";
 
 const savedEnv: Record<string, string | undefined> = {};
 

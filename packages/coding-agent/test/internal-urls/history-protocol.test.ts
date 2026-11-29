@@ -12,26 +12,26 @@ import { afterEach, beforeEach, describe, expect, it } from "bun:test";
 import * as fs from "node:fs/promises";
 import * as os from "node:os";
 import * as path from "node:path";
-import type { Model } from "@oh-my-pi/pi-ai";
-import { getBundledModel } from "@oh-my-pi/pi-catalog/models";
-import { Settings } from "@oh-my-pi/pi-coding-agent/config/settings";
-import { InternalUrlRouter } from "@oh-my-pi/pi-coding-agent/internal-urls";
+import type { Model } from "@linxiraos/pi-ai";
+import { getBundledModel } from "@linxiraos/pi-catalog/models";
+import { Settings } from "@linxiraos/pi-coding-agent/config/settings";
+import { InternalUrlRouter } from "@linxiraos/pi-coding-agent/internal-urls";
 import {
 	formatCurrentBranchFullHistory,
 	HistoryProtocolHandler,
-} from "@oh-my-pi/pi-coding-agent/internal-urls/history-protocol";
+} from "@linxiraos/pi-coding-agent/internal-urls/history-protocol";
 import {
 	registerArtifactsDir,
 	resetRegisteredArtifactDirsForTests,
-} from "@oh-my-pi/pi-coding-agent/internal-urls/registry-helpers";
-import { AgentRegistry } from "@oh-my-pi/pi-coding-agent/registry/agent-registry";
-import type { AgentSession } from "@oh-my-pi/pi-coding-agent/session/agent-session";
-import { CURRENT_SESSION_VERSION, type SessionEntry } from "@oh-my-pi/pi-coding-agent/session/session-entries";
-import type { ToolSession } from "@oh-my-pi/pi-coding-agent/tools";
-import { ReadTool } from "@oh-my-pi/pi-coding-agent/tools/read";
-import { removeWithRetries } from "@oh-my-pi/pi-utils";
+} from "@linxiraos/pi-coding-agent/internal-urls/registry-helpers";
+import { AgentRegistry } from "@linxiraos/pi-coding-agent/registry/agent-registry";
+import type { AgentSession } from "@linxiraos/pi-coding-agent/session/agent-session";
+import { CURRENT_SESSION_VERSION, type SessionEntry } from "@linxiraos/pi-coding-agent/session/session-entries";
+import type { ToolSession } from "@linxiraos/pi-coding-agent/tools";
+import { ReadTool } from "@linxiraos/pi-coding-agent/tools/read";
+import { removeWithRetries } from "@linxiraos/pi-utils";
 
-import { cfgCompactionExperimentalContextManagement } from "@oh-my-pi/pi-coding-agent/session/context-settings";
+import { cfgCompactionExperimentalContextManagement } from "@linxiraos/pi-coding-agent/session/context-settings";
 import { resourceText } from "../helpers/resource-text";
 
 async function withTempDir<T>(fn: (dir: string) => Promise<T>): Promise<T> {

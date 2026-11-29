@@ -2,8 +2,8 @@ import { afterEach, beforeEach, describe, expect, it } from "bun:test";
 import * as fs from "node:fs/promises";
 import * as os from "node:os";
 import * as path from "node:path";
-import { __resetDirsFromEnvForTests, getCustomThemesDir, removeWithRetries, setAgentDir } from "@oh-my-pi/pi-utils";
-import { createRoot, effect } from "@oh-my-pi/pi-tui";
+import { __resetDirsFromEnvForTests, getCustomThemesDir, removeWithRetries, setAgentDir } from "@linxiraos/pi-utils";
+import { createRoot, effect } from "@linxiraos/pi-tui";
 import {
 	builtinThemes,
 	CONSERVATIVE_EMOJI,
@@ -12,7 +12,7 @@ import {
 	type ResolvedTheme,
 	setCurrentTheme,
 	ThemeController,
-} from "@oh-my-pi/pi-tui/theme/index";
+} from "@linxiraos/pi-tui/theme/index";
 
 const TRUECOLOR_DARK = {
 	truecolor: true,

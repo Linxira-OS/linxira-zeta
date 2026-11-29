@@ -1,11 +1,11 @@
-/** @jsxImportSource @oh-my-pi/pi-tui */
+/** @jsxImportSource @linxiraos/pi-tui */
 import { describe, expect, test } from "bun:test";
-import { type KeyEvent, type Signal, signal, type UiEvent, type UiNode } from "@oh-my-pi/pi-tui";
-import { staticEnvironment } from "@oh-my-pi/pi-tui/term/paint";
-import { renderBlock } from "@oh-my-pi/pi-tui/term/render";
-import { widgetFor, widgetState, type WidgetContext } from "@oh-my-pi/pi-tui/term/widgets";
-import { visibleWidth } from "@oh-my-pi/pi-tui/text/width";
-import { PLAIN_THEME } from "@oh-my-pi/pi-tui/theme/plain";
+import { type KeyEvent, type Signal, signal, type UiEvent, type UiNode } from "@linxiraos/pi-tui";
+import { staticEnvironment } from "@linxiraos/pi-tui/term/paint";
+import { renderBlock } from "@linxiraos/pi-tui/term/render";
+import { widgetFor, widgetState, type WidgetContext } from "@linxiraos/pi-tui/term/widgets";
+import { visibleWidth } from "@linxiraos/pi-tui/text/width";
+import { PLAIN_THEME } from "@linxiraos/pi-tui/theme/plain";
 
 const env = staticEnvironment(PLAIN_THEME);
 

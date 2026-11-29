@@ -19,13 +19,13 @@ import {
 	AuthStorage,
 	SqliteAuthCredentialStore,
 	type StoredAuthCredential,
-} from "@oh-my-pi/pi-ai/auth-storage";
-import { usageCacheIdentity } from "@oh-my-pi/pi-ai/auth/usage-cache";
-import { ProviderHttpError } from "@oh-my-pi/pi-ai/error";
-import type { UsageLimit, UsageProvider, UsageReport } from "@oh-my-pi/pi-ai/usage";
-import { alibabaTokenPlanUsageProvider } from "@oh-my-pi/pi-ai/usage/alibaba-token-plan";
-import * as claudeUsage from "@oh-my-pi/pi-ai/usage/claude";
-import { serializeAlibabaTokenPlanCredential } from "@oh-my-pi/pi-catalog/wire/alibaba-token-plan";
+} from "@linxiraos/pi-ai/auth-storage";
+import { usageCacheIdentity } from "@linxiraos/pi-ai/auth/usage-cache";
+import { ProviderHttpError } from "@linxiraos/pi-ai/error";
+import type { UsageLimit, UsageProvider, UsageReport } from "@linxiraos/pi-ai/usage";
+import { alibabaTokenPlanUsageProvider } from "@linxiraos/pi-ai/usage/alibaba-token-plan";
+import * as claudeUsage from "@linxiraos/pi-ai/usage/claude";
+import { serializeAlibabaTokenPlanCredential } from "@linxiraos/pi-catalog/wire/alibaba-token-plan";
 
 function anthropicReports(reports: UsageReport[] | null): UsageReport[] {
 	return (reports ?? []).filter(r => r.provider === "anthropic");

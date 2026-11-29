@@ -3,7 +3,7 @@ import * as nodeFs from "node:fs";
 import * as fs from "node:fs/promises";
 import * as os from "node:os";
 import * as path from "node:path";
-import * as vcs from "@oh-my-pi/pi-natives/vcs";
+import * as vcs from "@linxiraos/pi-natives/vcs";
 import { $ } from "bun";
 
 const repos: string[] = [];
@@ -99,7 +99,7 @@ import * as fs from "node:fs/promises";
 import * as os from "node:os";
 import * as path from "node:path";
 import { $ } from "bun";
-import * as vcs from "@oh-my-pi/pi-natives/vcs";
+import * as vcs from "@linxiraos/pi-natives/vcs";
 
 const dir = await fs.mkdtemp(path.join(os.tmpdir(), "omp-split-commit-"));
 try {

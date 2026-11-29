@@ -1,13 +1,13 @@
 import { afterEach, describe, expect, it, vi } from "bun:test";
-import { getEnvApiKey } from "@oh-my-pi/pi-ai/env-api-key";
-import { type OpenAICompletionsOptions, streamOpenAICompletions } from "@oh-my-pi/pi-ai/providers/openai-completions";
-import type { AssistantMessage, Context } from "@oh-my-pi/pi-ai/types";
-import { buildModel } from "@oh-my-pi/pi-catalog/build";
-import { providerEntry } from "@oh-my-pi/pi-catalog/compat/providers";
-import { Effort } from "@oh-my-pi/pi-catalog/effort";
-import { calculateCost, getBundledModel } from "@oh-my-pi/pi-catalog/models";
-import { moonshotModelManagerOptions } from "@oh-my-pi/pi-catalog/provider-models/openai-compat";
-import type { FetchImpl, Model, ModelSpec } from "@oh-my-pi/pi-catalog/types";
+import { getEnvApiKey } from "@linxiraos/pi-ai/env-api-key";
+import { type OpenAICompletionsOptions, streamOpenAICompletions } from "@linxiraos/pi-ai/providers/openai-completions";
+import type { AssistantMessage, Context } from "@linxiraos/pi-ai/types";
+import { buildModel } from "@linxiraos/pi-catalog/build";
+import { providerEntry } from "@linxiraos/pi-catalog/compat/providers";
+import { Effort } from "@linxiraos/pi-catalog/effort";
+import { calculateCost, getBundledModel } from "@linxiraos/pi-catalog/models";
+import { moonshotModelManagerOptions } from "@linxiraos/pi-catalog/provider-models/openai-compat";
+import type { FetchImpl, Model, ModelSpec } from "@linxiraos/pi-catalog/types";
 
 function moonshotKimiModel(id: string, reasoning: boolean): Model<"openai-completions"> {
 	const reference = getBundledModel("openai", "gpt-4o-mini");

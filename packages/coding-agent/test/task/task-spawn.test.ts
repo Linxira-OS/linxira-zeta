@@ -13,24 +13,24 @@
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from "bun:test";
 import * as fs from "node:fs/promises";
-import { ThinkingLevel } from "@oh-my-pi/pi-agent-core";
-import { type AsyncJob, AsyncJobManager } from "@oh-my-pi/pi-coding-agent/async/job-manager";
-import { ModelRegistry } from "@oh-my-pi/pi-coding-agent/config/model-registry";
-import { Settings } from "@oh-my-pi/pi-coding-agent/config/settings";
-import { IrcBus } from "@oh-my-pi/pi-coding-agent/irc/bus";
-import { createAgentsHubDeps } from "@oh-my-pi/pi-coding-agent/modes/agents-hub-deps";
-import { AgentLifecycleManager } from "@oh-my-pi/pi-coding-agent/registry/agent-lifecycle";
-import { AgentRegistry } from "@oh-my-pi/pi-coding-agent/registry/agent-registry";
-import { TaskTool } from "@oh-my-pi/pi-coding-agent/task";
-import * as discoveryModule from "@oh-my-pi/pi-coding-agent/task/discovery";
-import * as executorModule from "@oh-my-pi/pi-coding-agent/task/executor";
-import * as isolationRunner from "@oh-my-pi/pi-coding-agent/task/isolation-runner";
-import type { AgentDefinition } from "@oh-my-pi/pi-coding-agent/task/types";
-import type { AgentProgress, SingleResult, TaskParams } from "@oh-my-pi/pi-coding-agent/task/task-details";
-import type { ToolSession } from "@oh-my-pi/pi-coding-agent/tools";
-import { WaitTool } from "@oh-my-pi/pi-coding-agent/tools/wait";
-import { snapshotJobs } from "@oh-my-pi/pi-coding-agent/async/job-control";
-import { cfgTaskAgentModelOverrides, cfgTaskMaxConcurrency } from "@oh-my-pi/pi-coding-agent/task/settings";
+import { ThinkingLevel } from "@linxiraos/pi-agent-core";
+import { type AsyncJob, AsyncJobManager } from "@linxiraos/pi-coding-agent/async/job-manager";
+import { ModelRegistry } from "@linxiraos/pi-coding-agent/config/model-registry";
+import { Settings } from "@linxiraos/pi-coding-agent/config/settings";
+import { IrcBus } from "@linxiraos/pi-coding-agent/irc/bus";
+import { createAgentsHubDeps } from "@linxiraos/pi-coding-agent/modes/agents-hub-deps";
+import { AgentLifecycleManager } from "@linxiraos/pi-coding-agent/registry/agent-lifecycle";
+import { AgentRegistry } from "@linxiraos/pi-coding-agent/registry/agent-registry";
+import { TaskTool } from "@linxiraos/pi-coding-agent/task";
+import * as discoveryModule from "@linxiraos/pi-coding-agent/task/discovery";
+import * as executorModule from "@linxiraos/pi-coding-agent/task/executor";
+import * as isolationRunner from "@linxiraos/pi-coding-agent/task/isolation-runner";
+import type { AgentDefinition } from "@linxiraos/pi-coding-agent/task/types";
+import type { AgentProgress, SingleResult, TaskParams } from "@linxiraos/pi-coding-agent/task/task-details";
+import type { ToolSession } from "@linxiraos/pi-coding-agent/tools";
+import { WaitTool } from "@linxiraos/pi-coding-agent/tools/wait";
+import { snapshotJobs } from "@linxiraos/pi-coding-agent/async/job-control";
+import { cfgTaskAgentModelOverrides, cfgTaskMaxConcurrency } from "@linxiraos/pi-coding-agent/task/settings";
 import { createInMemoryAuthStorage } from "../helpers/agent-session-setup";
 
 const taskAgent: AgentDefinition = {

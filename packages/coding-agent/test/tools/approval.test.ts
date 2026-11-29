@@ -1,6 +1,6 @@
 import { describe, expect, it, spyOn } from "bun:test";
-import { customToolToDefinition } from "@oh-my-pi/pi-coding-agent/sdk";
-import type { AgentTool, ToolApproval } from "@oh-my-pi/pi-agent-core";
+import { customToolToDefinition } from "@linxiraos/pi-coding-agent/sdk";
+import type { AgentTool, ToolApproval } from "@linxiraos/pi-agent-core";
 import {
 	type ApprovalMode,
 	canToolAllowAvoidPrompt,
@@ -11,10 +11,10 @@ import {
 	resolveApproval,
 	resolveApprovalFromContext,
 	truncateForPrompt,
-} from "@oh-my-pi/pi-coding-agent/tools/approval";
-import * as natives from "@oh-my-pi/pi-natives";
-import { BashTool } from "@oh-my-pi/pi-coding-agent/tools/bash";
-import { WriteTool } from "@oh-my-pi/pi-coding-agent/tools/write";
+} from "@linxiraos/pi-coding-agent/tools/approval";
+import * as natives from "@linxiraos/pi-natives";
+import { BashTool } from "@linxiraos/pi-coding-agent/tools/bash";
+import { WriteTool } from "@linxiraos/pi-coding-agent/tools/write";
 import { MCPTool } from "../../src/mcp/tool-bridge";
 import type { MCPServerConnection, MCPToolDefinition } from "../../src/mcp/types";
 import { Settings } from "../../src/config/settings";

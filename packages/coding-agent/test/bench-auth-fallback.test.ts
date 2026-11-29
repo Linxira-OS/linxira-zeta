@@ -8,17 +8,17 @@ import type {
 	AssistantMessageEvent,
 	Model,
 	SimpleStreamOptions,
-} from "@oh-my-pi/pi-ai";
-import { AssistantMessageEventStream } from "@oh-my-pi/pi-ai/utils/event-stream";
-import { buildModel } from "@oh-my-pi/pi-catalog/build";
-import type { ModelSpec } from "@oh-my-pi/pi-catalog/types";
-import { writeModelCache } from "@oh-my-pi/pi-catalog/model-cache";
-import { resolveModelCacheProviderId } from "@oh-my-pi/pi-catalog/provider-models";
-import { getBundledModel } from "@oh-my-pi/pi-catalog/models";
-import { type BenchSummary, runBenchCommand } from "@oh-my-pi/pi-coding-agent/cli/bench-cli";
-import { type BenchModelRegistry, resolveBenchTargets } from "@oh-my-pi/pi-coding-agent/cli/bench-runtime";
-import { Settings } from "@oh-my-pi/pi-coding-agent/config/settings";
-import { getModelDbPath, TempDir } from "@oh-my-pi/pi-utils";
+} from "@linxiraos/pi-ai";
+import { AssistantMessageEventStream } from "@linxiraos/pi-ai/utils/event-stream";
+import { buildModel } from "@linxiraos/pi-catalog/build";
+import type { ModelSpec } from "@linxiraos/pi-catalog/types";
+import { writeModelCache } from "@linxiraos/pi-catalog/model-cache";
+import { resolveModelCacheProviderId } from "@linxiraos/pi-catalog/provider-models";
+import { getBundledModel } from "@linxiraos/pi-catalog/models";
+import { type BenchSummary, runBenchCommand } from "@linxiraos/pi-coding-agent/cli/bench-cli";
+import { type BenchModelRegistry, resolveBenchTargets } from "@linxiraos/pi-coding-agent/cli/bench-runtime";
+import { Settings } from "@linxiraos/pi-coding-agent/config/settings";
+import { getModelDbPath, TempDir } from "@linxiraos/pi-utils";
 import { endpoint as responsesEndpoint } from "../../ai/test/fixtures/openai-responses-server";
 import { createInMemoryAuthStorage } from "./helpers/agent-session-setup";
 

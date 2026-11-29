@@ -1,6 +1,6 @@
-/** @jsxImportSource @oh-my-pi/pi-tui */
+/** @jsxImportSource @linxiraos/pi-tui */
 import { afterEach, expect, test } from "bun:test";
-import { actionHint, keyCaps } from "@oh-my-pi/pi-tui/term/painters/picker";
+import { actionHint, keyCaps } from "@linxiraos/pi-tui/term/painters/picker";
 import { createRoot, isUiNode } from "../../src";
 import { paintNode, staticEnvironment } from "../../src/term/paint";
 import { setKeyHintPlatform } from "../../src/theme/keys";

@@ -2,14 +2,14 @@ import { afterEach, beforeEach, describe, expect, test, vi } from "bun:test";
 import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
-import { handleRpcSteerSubagent } from "@oh-my-pi/pi-coding-agent/modes/rpc/rpc-mode";
-import { RpcSubagentRegistry } from "@oh-my-pi/pi-coding-agent/modes/rpc/rpc-subagents";
-import { AgentLifecycleManager } from "@oh-my-pi/pi-coding-agent/registry/agent-lifecycle";
-import { AgentRegistry } from "@oh-my-pi/pi-coding-agent/registry/agent-registry";
-import { PromptDroppedError } from "@oh-my-pi/pi-coding-agent/session/agent-session";
-import { type SubagentLifecyclePayload, TASK_SUBAGENT_LIFECYCLE_CHANNEL } from "@oh-my-pi/pi-coding-agent/task/types";
-import { EventBus } from "@oh-my-pi/pi-coding-agent/utils/event-bus";
-import { removeSyncWithRetries } from "@oh-my-pi/pi-utils";
+import { handleRpcSteerSubagent } from "@linxiraos/pi-coding-agent/modes/rpc/rpc-mode";
+import { RpcSubagentRegistry } from "@linxiraos/pi-coding-agent/modes/rpc/rpc-subagents";
+import { AgentLifecycleManager } from "@linxiraos/pi-coding-agent/registry/agent-lifecycle";
+import { AgentRegistry } from "@linxiraos/pi-coding-agent/registry/agent-registry";
+import { PromptDroppedError } from "@linxiraos/pi-coding-agent/session/agent-session";
+import { type SubagentLifecyclePayload, TASK_SUBAGENT_LIFECYCLE_CHANNEL } from "@linxiraos/pi-coding-agent/task/types";
+import { EventBus } from "@linxiraos/pi-coding-agent/utils/event-bus";
+import { removeSyncWithRetries } from "@linxiraos/pi-utils";
 
 interface SentMessage {
 	id: string;

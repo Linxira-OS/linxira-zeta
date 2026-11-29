@@ -1,16 +1,16 @@
 import { afterEach, describe, expect, spyOn, test } from "bun:test";
 import * as path from "node:path";
-import type { Model } from "@oh-my-pi/pi-ai/types";
-import { buildModel } from "@oh-my-pi/pi-catalog/build";
-import { setRuntimeProviderRule } from "@oh-my-pi/pi-catalog/compat/cascade";
-import { readModelCache, writeModelCache } from "@oh-my-pi/pi-catalog/model-cache";
-import { fingerprintStaticModels } from "@oh-my-pi/pi-catalog/model-manager";
-import * as catalogModels from "@oh-my-pi/pi-catalog/models";
-import { EARLIEST_EFFECTIVE_FROM, NO_RECURRING_TARIFF } from "@oh-my-pi/pi-catalog/pricing";
-import { mergeDiscoveredModel } from "@oh-my-pi/pi-coding-agent/config/model-patch";
-import { ModelRegistry } from "@oh-my-pi/pi-coding-agent/config/model-registry";
-import { AuthStorage } from "@oh-my-pi/pi-coding-agent/session/auth-storage";
-import { TempDir } from "@oh-my-pi/pi-utils";
+import type { Model } from "@linxiraos/pi-ai/types";
+import { buildModel } from "@linxiraos/pi-catalog/build";
+import { setRuntimeProviderRule } from "@linxiraos/pi-catalog/compat/cascade";
+import { readModelCache, writeModelCache } from "@linxiraos/pi-catalog/model-cache";
+import { fingerprintStaticModels } from "@linxiraos/pi-catalog/model-manager";
+import * as catalogModels from "@linxiraos/pi-catalog/models";
+import { EARLIEST_EFFECTIVE_FROM, NO_RECURRING_TARIFF } from "@linxiraos/pi-catalog/pricing";
+import { mergeDiscoveredModel } from "@linxiraos/pi-coding-agent/config/model-patch";
+import { ModelRegistry } from "@linxiraos/pi-coding-agent/config/model-registry";
+import { AuthStorage } from "@linxiraos/pi-coding-agent/session/auth-storage";
+import { TempDir } from "@linxiraos/pi-utils";
 
 function fixtureModel(id = "merge-fixture"): Model<"openai-completions"> {
 	return buildModel({

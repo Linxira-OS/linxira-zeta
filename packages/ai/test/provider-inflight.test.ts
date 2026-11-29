@@ -1,16 +1,16 @@
 import { afterEach, describe, expect, test } from "bun:test";
-import { buildModel } from "@oh-my-pi/pi-catalog/build";
-import { getBundledModel } from "@oh-my-pi/pi-catalog/models";
-import { clearCustomApis } from "@oh-my-pi/pi-ai/api-registry";
-import { createMockModel, registerMockApi } from "@oh-my-pi/pi-ai/providers/mock";
+import { buildModel } from "@linxiraos/pi-catalog/build";
+import { getBundledModel } from "@linxiraos/pi-catalog/models";
+import { clearCustomApis } from "@linxiraos/pi-ai/api-registry";
+import { createMockModel, registerMockApi } from "@linxiraos/pi-ai/providers/mock";
 import {
 	__providerInFlightForTesting,
 	configureProviderMaxInFlightRequests,
 	configureProviderSlotBroker,
 	stream,
 	streamSimple,
-} from "@oh-my-pi/pi-ai/stream";
-import type { Context, Model, RawSseEvent } from "@oh-my-pi/pi-ai/types";
+} from "@linxiraos/pi-ai/stream";
+import type { Context, Model, RawSseEvent } from "@linxiraos/pi-ai/types";
 
 function context(): Context {
 	return {

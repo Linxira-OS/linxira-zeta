@@ -1,7 +1,7 @@
 import { describe, expect, it } from "bun:test";
-import { type } from "@oh-my-pi/omptype";
-import { Agent } from "@oh-my-pi/pi-agent-core";
-import { agentLoop } from "@oh-my-pi/pi-agent-core/agent-loop";
+import { type } from "@linxiraos/zeta-schema";
+import { Agent } from "@linxiraos/pi-agent-core";
+import { agentLoop } from "@linxiraos/pi-agent-core/agent-loop";
 import type {
 	AgentContext,
 	AgentEvent,
@@ -10,10 +10,10 @@ import type {
 	AgentTool,
 	AgentToolContext,
 	StreamFn,
-} from "@oh-my-pi/pi-agent-core/types";
-import type { LiveSteering, Message } from "@oh-my-pi/pi-ai";
-import { createMockModel, type MockResponse } from "@oh-my-pi/pi-ai/providers/mock";
-import { AssistantMessageEventStream } from "@oh-my-pi/pi-ai/utils/event-stream";
+} from "@linxiraos/pi-agent-core/types";
+import type { LiveSteering, Message } from "@linxiraos/pi-ai";
+import { createMockModel, type MockResponse } from "@linxiraos/pi-ai/providers/mock";
+import { AssistantMessageEventStream } from "@linxiraos/pi-ai/utils/event-stream";
 import { createUserMessage } from "./helpers";
 
 /** Marks user text so tests can see the provider received the converted view. */

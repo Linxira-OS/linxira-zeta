@@ -11,13 +11,13 @@ import { afterEach, beforeEach, describe, expect, it } from "bun:test";
 import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
-import { MCPManager } from "@oh-my-pi/pi-coding-agent/mcp/manager";
-import type { MCPStdioServerConfig } from "@oh-my-pi/pi-coding-agent/mcp/types";
+import { MCPManager } from "@linxiraos/pi-coding-agent/mcp/manager";
+import type { MCPStdioServerConfig } from "@linxiraos/pi-coding-agent/mcp/types";
 import {
 	applyMcpToggleRuntime,
 	type MCPToggleSession,
-} from "@oh-my-pi/pi-coding-agent/modes/components/extensions/mcp-runtime";
-import { removeSyncWithRetries } from "@oh-my-pi/pi-utils";
+} from "@linxiraos/pi-coding-agent/modes/components/extensions/mcp-runtime";
+import { removeSyncWithRetries } from "@linxiraos/pi-utils";
 import { MANY_TOOL_COUNT, manyToolName } from "./fixtures/many-tools-mcp";
 
 const FIXTURE_PATH = path.join(import.meta.dir, "fixtures", "many-tools-mcp.ts");

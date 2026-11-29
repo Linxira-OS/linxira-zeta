@@ -7,11 +7,11 @@
  * the merge with bundled rows and `buildModel`.
  */
 import { afterEach, describe, expect, it, spyOn, vi } from "bun:test";
-import { AmbiguousOverlapError } from "@oh-my-pi/pi-catalog/compat/cascade";
-import * as resolve from "@oh-my-pi/pi-catalog/compat/resolve";
-import { AmbiguousIdentityError } from "@oh-my-pi/pi-catalog/compat/taxonomy";
-import { resolveProviderModels } from "@oh-my-pi/pi-catalog/model-manager";
-import { githubCopilotModelManagerOptions } from "@oh-my-pi/pi-catalog/provider-models/openai-compat";
+import { AmbiguousOverlapError } from "@linxiraos/pi-catalog/compat/cascade";
+import * as resolve from "@linxiraos/pi-catalog/compat/resolve";
+import { AmbiguousIdentityError } from "@linxiraos/pi-catalog/compat/taxonomy";
+import { resolveProviderModels } from "@linxiraos/pi-catalog/model-manager";
+import { githubCopilotModelManagerOptions } from "@linxiraos/pi-catalog/provider-models/openai-compat";
 
 interface TierPrice {
 	max_prompt_tokens: number;

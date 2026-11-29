@@ -1,13 +1,13 @@
 import { describe, expect, it } from "bun:test";
-import type { ResponseInput } from "@oh-my-pi/pi-ai/providers/openai-responses-wire";
+import type { ResponseInput } from "@linxiraos/pi-ai/providers/openai-responses-wire";
 import {
 	buildResponsesInput,
 	hoistInterleavedResponsesToolBatchMessages,
 	repairOrphanResponsesToolCalls,
 	repairOrphanResponsesToolOutputs,
-} from "@oh-my-pi/pi-ai/providers/openai-shared";
-import type { AssistantMessage, Context, ToolResultMessage } from "@oh-my-pi/pi-ai/types";
-import { buildModel } from "@oh-my-pi/pi-catalog/build";
+} from "@linxiraos/pi-ai/providers/openai-shared";
+import type { AssistantMessage, Context, ToolResultMessage } from "@linxiraos/pi-ai/types";
+import { buildModel } from "@linxiraos/pi-catalog/build";
 
 describe("repairOrphanResponsesToolCalls", () => {
 	it("appends a synthetic function_call_output after a call with no result", () => {

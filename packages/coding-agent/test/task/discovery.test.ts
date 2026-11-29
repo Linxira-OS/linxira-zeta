@@ -2,18 +2,18 @@ import { afterEach, beforeEach, describe, expect, spyOn, test } from "bun:test";
 import * as fs from "node:fs/promises";
 import * as os from "node:os";
 import * as path from "node:path";
-import { disableProvider, enableProvider } from "@oh-my-pi/pi-coding-agent/capability";
-import { clearCache as clearFsCache } from "@oh-my-pi/pi-coding-agent/capability/fs";
-import { clearAgentPluginRootCache } from "@oh-my-pi/pi-coding-agent/discovery/agent-plugin-format";
-import { clearClaudePluginRootsCache, injectPluginDirRoots } from "@oh-my-pi/pi-coding-agent/discovery/helpers";
+import { disableProvider, enableProvider } from "@linxiraos/pi-coding-agent/capability";
+import { clearCache as clearFsCache } from "@linxiraos/pi-coding-agent/capability/fs";
+import { clearAgentPluginRootCache } from "@linxiraos/pi-coding-agent/discovery/agent-plugin-format";
+import { clearClaudePluginRootsCache, injectPluginDirRoots } from "@linxiraos/pi-coding-agent/discovery/helpers";
 import {
 	clearOmpExtensionCliRoots,
 	injectOmpExtensionCliRoots,
-} from "@oh-my-pi/pi-coding-agent/discovery/omp-extension-roots";
-import * as agentParser from "@oh-my-pi/pi-coding-agent/task/agents";
-import { discoverAgents } from "@oh-my-pi/pi-coding-agent/task/discovery";
-import { createAgentFileCache } from "@oh-my-pi/pi-coding-agent/task/discovery-cache";
-import { removeWithRetries } from "@oh-my-pi/pi-utils";
+} from "@linxiraos/pi-coding-agent/discovery/omp-extension-roots";
+import * as agentParser from "@linxiraos/pi-coding-agent/task/agents";
+import { discoverAgents } from "@linxiraos/pi-coding-agent/task/discovery";
+import { createAgentFileCache } from "@linxiraos/pi-coding-agent/task/discovery-cache";
+import { removeWithRetries } from "@linxiraos/pi-utils";
 
 const OMP_AGENT_MD = [
 	"---",

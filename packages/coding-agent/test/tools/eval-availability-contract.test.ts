@@ -1,13 +1,13 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "bun:test";
-import { toolWireSchema } from "@oh-my-pi/pi-ai";
-import { Settings } from "@oh-my-pi/pi-coding-agent/config/settings";
-import { pythonBackend } from "@oh-my-pi/pi-coding-agent/eval";
-import * as probe from "@oh-my-pi/pi-coding-agent/eval/probe";
-import * as pyKernel from "@oh-my-pi/pi-coding-agent/eval/py/kernel";
-import * as pyRuntime from "@oh-my-pi/pi-coding-agent/eval/py/runtime";
-import type { ToolSession } from "@oh-my-pi/pi-coding-agent/tools";
-import { EvalTool } from "@oh-my-pi/pi-coding-agent/tools/eval";
-import { TempDir } from "@oh-my-pi/pi-utils";
+import { toolWireSchema } from "@linxiraos/pi-ai";
+import { Settings } from "@linxiraos/pi-coding-agent/config/settings";
+import { pythonBackend } from "@linxiraos/pi-coding-agent/eval";
+import * as probe from "@linxiraos/pi-coding-agent/eval/probe";
+import * as pyKernel from "@linxiraos/pi-coding-agent/eval/py/kernel";
+import * as pyRuntime from "@linxiraos/pi-coding-agent/eval/py/runtime";
+import type { ToolSession } from "@linxiraos/pi-coding-agent/tools";
+import { EvalTool } from "@linxiraos/pi-coding-agent/tools/eval";
+import { TempDir } from "@linxiraos/pi-utils";
 import { restoreEnvValue } from "../helpers/settings-test-state";
 
 function languages(tool: EvalTool): string[] {

@@ -1,4 +1,4 @@
-/** @jsxImportSource @oh-my-pi/pi-tui */
+/** @jsxImportSource @linxiraos/pi-tui */
 /**
  * Conformance of the terminal backend to the Elastic Speculative Slots
  * protocol (https://stencil.so/blog/harness-playbook/elastic-slots.pdf).
@@ -7,15 +7,15 @@
  * counterexample it found, which the backend must keep handling.
  */
 import { describe, expect, it } from "bun:test";
-import { For, type Signal, signal } from "@oh-my-pi/pi-tui";
-import type { FramePlan, TerminalCapabilities, TerminalDriver } from "@oh-my-pi/pi-tui/driver/contract";
-import { anchoredRows } from "@oh-my-pi/pi-tui/driver/images/anchor";
-import { createSurface, isSettled, settle } from "@oh-my-pi/pi-tui/surface";
-import { TermBackend } from "@oh-my-pi/pi-tui/term/backend";
-import { defineRolePainter } from "@oh-my-pi/pi-tui/term/paint";
-import { stripEscapes } from "@oh-my-pi/pi-tui/text/ansi";
-import { type MarkdownOptions, renderMarkdownFrame } from "@oh-my-pi/pi-tui/text/markdown/index";
-import { PLAIN_THEME } from "@oh-my-pi/pi-tui/theme/plain";
+import { For, type Signal, signal } from "@linxiraos/pi-tui";
+import type { FramePlan, TerminalCapabilities, TerminalDriver } from "@linxiraos/pi-tui/driver/contract";
+import { anchoredRows } from "@linxiraos/pi-tui/driver/images/anchor";
+import { createSurface, isSettled, settle } from "@linxiraos/pi-tui/surface";
+import { TermBackend } from "@linxiraos/pi-tui/term/backend";
+import { defineRolePainter } from "@linxiraos/pi-tui/term/paint";
+import { stripEscapes } from "@linxiraos/pi-tui/text/ansi";
+import { type MarkdownOptions, renderMarkdownFrame } from "@linxiraos/pi-tui/text/markdown/index";
+import { PLAIN_THEME } from "@linxiraos/pi-tui/theme/plain";
 import { duplicated, Vt, type VtOptions } from "../driver-output/vt";
 
 const CAPABILITIES: TerminalCapabilities = {

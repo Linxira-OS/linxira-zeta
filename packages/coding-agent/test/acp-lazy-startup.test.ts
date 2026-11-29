@@ -1,20 +1,20 @@
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "bun:test";
 import * as path from "node:path";
-import type { Model } from "@oh-my-pi/pi-ai";
-import { buildModel } from "@oh-my-pi/pi-catalog/build";
-import { getBundledModel } from "@oh-my-pi/pi-catalog/models";
-import { parseArgs } from "@oh-my-pi/pi-coding-agent/cli/args";
-import { formatModelString } from "@oh-my-pi/pi-coding-agent/config/model-resolver";
-import { cfgEnabledModels } from "@oh-my-pi/pi-coding-agent/config/model-settings";
-import { lookup } from "@oh-my-pi/pi-coding-agent/config/registry";
-import { Settings } from "@oh-my-pi/pi-coding-agent/config/settings";
-import { clearOmpExtensionCliRoots } from "@oh-my-pi/pi-coding-agent/discovery/omp-extension-roots";
-import { createAcpConnection } from "@oh-my-pi/pi-coding-agent/modes/acp/acp-mode";
-import type { CreateAgentSessionResult } from "@oh-my-pi/pi-coding-agent/sdk";
-import type { AgentSession } from "@oh-my-pi/pi-coding-agent/session/agent-session";
-import type { AuthStorage } from "@oh-my-pi/pi-coding-agent/session/auth-storage";
-import { SessionManager } from "@oh-my-pi/pi-coding-agent/session/session-manager";
-import { TempDir } from "@oh-my-pi/pi-utils";
+import type { Model } from "@linxiraos/pi-ai";
+import { buildModel } from "@linxiraos/pi-catalog/build";
+import { getBundledModel } from "@linxiraos/pi-catalog/models";
+import { parseArgs } from "@linxiraos/pi-coding-agent/cli/args";
+import { formatModelString } from "@linxiraos/pi-coding-agent/config/model-resolver";
+import { cfgEnabledModels } from "@linxiraos/pi-coding-agent/config/model-settings";
+import { lookup } from "@linxiraos/pi-coding-agent/config/registry";
+import { Settings } from "@linxiraos/pi-coding-agent/config/settings";
+import { clearOmpExtensionCliRoots } from "@linxiraos/pi-coding-agent/discovery/omp-extension-roots";
+import { createAcpConnection } from "@linxiraos/pi-coding-agent/modes/acp/acp-mode";
+import type { CreateAgentSessionResult } from "@linxiraos/pi-coding-agent/sdk";
+import type { AgentSession } from "@linxiraos/pi-coding-agent/session/agent-session";
+import type { AuthStorage } from "@linxiraos/pi-coding-agent/session/auth-storage";
+import { SessionManager } from "@linxiraos/pi-coding-agent/session/session-manager";
+import { TempDir } from "@linxiraos/pi-utils";
 import {
 	type Client,
 	ClientSideConnection,
@@ -24,14 +24,14 @@ import {
 	type RequestPermissionRequest,
 	type RequestPermissionResponse,
 	type SessionNotification,
-} from "@oh-my-pi/pi-utils/acp";
+} from "@linxiraos/pi-utils/acp";
 import { createInMemoryAuthStorage } from "./helpers/agent-session-setup";
 
-import { cfgAsyncEnabled, cfgAsyncMaxJobs } from "@oh-my-pi/pi-coding-agent/tools/settings";
+import { cfgAsyncEnabled, cfgAsyncMaxJobs } from "@linxiraos/pi-coding-agent/tools/settings";
 import {
 	cfgBashAutoBackgroundEnabled,
 	cfgBashAutoBackgroundThresholdMs,
-} from "@oh-my-pi/pi-coding-agent/exec/settings";
+} from "@linxiraos/pi-coding-agent/exec/settings";
 
 const TEST_MODEL: Model = buildModel({
 	id: "claude-sonnet-4-20250514",
@@ -212,7 +212,7 @@ afterEach(() => {
 
 describe("ACP lazy startup", () => {
 	it("applies schema defaults for ACP background jobs", async () => {
-		const { runRootCommand } = await import("@oh-my-pi/pi-coding-agent/main");
+		const { runRootCommand } = await import("@linxiraos/pi-coding-agent/main");
 
 		type ObservedBackgroundSettings = {
 			asyncEnabled: boolean;
@@ -282,7 +282,7 @@ describe("ACP lazy startup", () => {
 		// configured value (caller, project, --config overlay, or global) with the
 		// schema default. The fix (re-)added an `isConfigured` guard so explicit
 		// configuration survives, and the schema default only fills holes.
-		const { runRootCommand } = await import("@oh-my-pi/pi-coding-agent/main");
+		const { runRootCommand } = await import("@linxiraos/pi-coding-agent/main");
 
 		const explicit = {
 			"task.isolation.enabled": true,
@@ -441,7 +441,7 @@ describe("ACP lazy startup", () => {
 		const authStorage = createInMemoryAuthStorage();
 		authStorage.keys.setRuntime("openrouter", "test-key");
 		if (!explicit) authStorage.keys.setRuntime("anthropic", "other-provider-key");
-		const { runRootCommand } = await import("@oh-my-pi/pi-coding-agent/main");
+		const { runRootCommand } = await import("@linxiraos/pi-coding-agent/main");
 		const rawArgs = explicit ? ["--models", launchSelector] : ["--api-key", "workspace-cli-key"];
 		let created: LazyFakeSession | undefined;
 		try {
@@ -511,7 +511,7 @@ describe("ACP lazy startup", () => {
 		const settings = await Settings.loadIsolated({ cwd: launch.path(), agentDir: launch.join("agent") });
 		const authStorage = createInMemoryAuthStorage();
 		authStorage.keys.setRuntime("openrouter", "test-key");
-		const { runRootCommand } = await import("@oh-my-pi/pi-coding-agent/main");
+		const { runRootCommand } = await import("@linxiraos/pi-coding-agent/main");
 		const rawArgs = ["--model", `${selector}${suffix}`];
 		let thinkingLevel: string | undefined;
 		try {
@@ -560,7 +560,7 @@ describe("ACP lazy startup", () => {
 		const settings = await Settings.loadIsolated({ cwd: launch.path(), agentDir: launch.join("agent") });
 		const authStorage = createInMemoryAuthStorage();
 		authStorage.keys.setRuntime("anthropic", "own-anthropic-key");
-		const { runRootCommand } = await import("@oh-my-pi/pi-coding-agent/main");
+		const { runRootCommand } = await import("@linxiraos/pi-coding-agent/main");
 		const rawArgs = ["--api-key", "fake-launch-key"];
 		let created: LazyFakeSession | undefined;
 		try {
@@ -605,7 +605,7 @@ describe("ACP lazy startup", () => {
 		const settings = await Settings.loadIsolated({ cwd: launch.path(), agentDir: launch.join("agent") });
 		const authStorage = createInMemoryAuthStorage();
 		authStorage.keys.setRuntime("anthropic", "own-anthropic-key");
-		const { runRootCommand } = await import("@oh-my-pi/pi-coding-agent/main");
+		const { runRootCommand } = await import("@linxiraos/pi-coding-agent/main");
 		const rawArgs = ["--api-key", "fake-launch-key"];
 		const sessions: LazyFakeSession[] = [];
 		// Stands in for the SDK's own default-role resolution in a workspace without a startup model.
@@ -652,7 +652,7 @@ describe("ACP lazy startup", () => {
 		const settings = await Settings.loadIsolated({ cwd: launch.path(), agentDir: launch.join("agent") });
 		const authStorage = createInMemoryAuthStorage();
 		authStorage.keys.setRuntime("openrouter", "own-openrouter-key");
-		const { runRootCommand } = await import("@oh-my-pi/pi-coding-agent/main");
+		const { runRootCommand } = await import("@linxiraos/pi-coding-agent/main");
 		const rawArgs = ["--api-key", "fake-launch-key"];
 		const exit = vi.spyOn(process, "exit").mockImplementation(((code?: number) => {
 			throw new Error(`exit ${code}`);
@@ -717,8 +717,8 @@ describe("ACP lazy startup", () => {
 		const authStorage = createInMemoryAuthStorage();
 		try {
 			const settings = Settings.isolated({ "marketplace.autoUpdate": "off" });
-			const { runRootCommand } = await import("@oh-my-pi/pi-coding-agent/main");
-			const { createAgentSession } = await import("@oh-my-pi/pi-coding-agent/sdk");
+			const { runRootCommand } = await import("@linxiraos/pi-coding-agent/main");
+			const { createAgentSession } = await import("@linxiraos/pi-coding-agent/sdk");
 			let session: AgentSession | undefined;
 			let sessionHasUI: boolean | undefined;
 			let deferredUsageReserveConfirmation: boolean | undefined;

@@ -2,21 +2,21 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "bun:test";
 import * as fs from "node:fs/promises";
 import * as os from "node:os";
 import * as path from "node:path";
-import { clearCustomApis } from "@oh-my-pi/pi-ai/api-registry";
+import { clearCustomApis } from "@linxiraos/pi-ai/api-registry";
 import {
 	type AuthGatewayClient,
 	type AuthGatewayServerHandle,
 	hashAuthGatewayToken,
 	parseAuthGatewayClients,
 	startAuthGateway,
-} from "@oh-my-pi/pi-ai/auth-gateway";
-import { AuthStorage, SqliteAuthCredentialStore } from "@oh-my-pi/pi-ai/auth-storage";
-import { ProviderHttpError } from "@oh-my-pi/pi-ai/error";
-import { THINKING_BINDING_CONTROLS_BETA } from "@oh-my-pi/pi-ai/providers/anthropic-wire";
-import { createMockModel, registerMockApi } from "@oh-my-pi/pi-ai/providers/mock";
-import * as oauthUtils from "@oh-my-pi/pi-ai/registry/oauth";
-import type { Api, Model, SimpleStreamOptions } from "@oh-my-pi/pi-ai/types";
-import { buildModel } from "@oh-my-pi/pi-catalog/build";
+} from "@linxiraos/pi-ai/auth-gateway";
+import { AuthStorage, SqliteAuthCredentialStore } from "@linxiraos/pi-ai/auth-storage";
+import { ProviderHttpError } from "@linxiraos/pi-ai/error";
+import { THINKING_BINDING_CONTROLS_BETA } from "@linxiraos/pi-ai/providers/anthropic-wire";
+import { createMockModel, registerMockApi } from "@linxiraos/pi-ai/providers/mock";
+import * as oauthUtils from "@linxiraos/pi-ai/registry/oauth";
+import type { Api, Model, SimpleStreamOptions } from "@linxiraos/pi-ai/types";
+import { buildModel } from "@linxiraos/pi-catalog/build";
 import { anthropicChunks, completionsChunks } from "./helpers/factory-droid";
 
 const GATEWAY_TOKEN = "gateway-token";

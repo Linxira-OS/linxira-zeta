@@ -8,8 +8,8 @@ import {
 	setProfile,
 	TempDir,
 	VERSION,
-} from "@oh-my-pi/pi-utils";
-import * as utils from "@oh-my-pi/pi-utils";
+} from "@linxiraos/pi-utils";
+import * as utils from "@linxiraos/pi-utils";
 import * as discovery from "../../src/tools/browser/relay/discovery";
 import { syncRelayAfterVerifiedUpdate } from "../../src/cli/update-cli";
 import { findFreeCdpPort } from "../../src/tools/browser/attach";

@@ -1,7 +1,7 @@
 import { describe, expect, it, mock } from "bun:test";
-import { buildModel } from "@oh-my-pi/pi-catalog/build";
-import { buildFactoryDroidModel } from "@oh-my-pi/pi-catalog/discovery";
-import { Effort } from "@oh-my-pi/pi-catalog/effort";
+import { buildModel } from "@linxiraos/pi-catalog/build";
+import { buildFactoryDroidModel } from "@linxiraos/pi-catalog/discovery";
+import { Effort } from "@linxiraos/pi-catalog/effort";
 import { streamFactoryDroid } from "../src/providers/factory-droid";
 import { streamSimple } from "../src/stream";
 import {

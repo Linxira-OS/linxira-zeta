@@ -1,16 +1,16 @@
-/** @jsxImportSource @oh-my-pi/pi-tui */
+/** @jsxImportSource @linxiraos/pi-tui */
 /**
  * `Host.setMouse`: sets the driver's mouse reporting, and turning it off forgets the hovered hit
  * (no report would clear its band anymore).
  */
 import { describe, expect, it } from "bun:test";
-import { createSurface, startHost } from "@oh-my-pi/pi-tui";
-import { createTerminalDriver } from "@oh-my-pi/pi-tui/driver/index";
-import { settle } from "@oh-my-pi/pi-tui/surface";
-import { TermBackend } from "@oh-my-pi/pi-tui/term/backend";
-import { defineRolePainter } from "@oh-my-pi/pi-tui/term/paint";
-import { memoryTerminal } from "@oh-my-pi/pi-tui/testing/memory-terminal";
-import { loadThemeSync } from "@oh-my-pi/pi-tui/theme/loader";
+import { createSurface, startHost } from "@linxiraos/pi-tui";
+import { createTerminalDriver } from "@linxiraos/pi-tui/driver/index";
+import { settle } from "@linxiraos/pi-tui/surface";
+import { TermBackend } from "@linxiraos/pi-tui/term/backend";
+import { defineRolePainter } from "@linxiraos/pi-tui/term/paint";
+import { memoryTerminal } from "@linxiraos/pi-tui/testing/memory-terminal";
+import { loadThemeSync } from "@linxiraos/pi-tui/theme/loader";
 
 describe("Host.setMouse", () => {
 	it("routes clicks and hover below visible history and ignores reports over that history", async () => {

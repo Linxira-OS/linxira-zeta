@@ -1,12 +1,12 @@
-/** @jsxImportSource @oh-my-pi/pi-tui */
+/** @jsxImportSource @linxiraos/pi-tui */
 import { describe, expect, test } from "bun:test";
-import { createRoot, isUiNode, type JSXNode, type UiNode } from "@oh-my-pi/pi-tui";
-import { DEFAULT_SPINNER_INTERVAL_MS, paintNode, staticEnvironment } from "@oh-my-pi/pi-tui/term/paint";
-import "@oh-my-pi/pi-tui/term/painters/index";
-import { formatDuration } from "@oh-my-pi/pi-tui/term/painters/elapsed";
-import { stripEscapes } from "@oh-my-pi/pi-tui/text/ansi";
-import { visibleWidth } from "@oh-my-pi/pi-tui/text/width";
-import { loadThemeSync } from "@oh-my-pi/pi-tui/theme/loader";
+import { createRoot, isUiNode, type JSXNode, type UiNode } from "@linxiraos/pi-tui";
+import { DEFAULT_SPINNER_INTERVAL_MS, paintNode, staticEnvironment } from "@linxiraos/pi-tui/term/paint";
+import "@linxiraos/pi-tui/term/painters/index";
+import { formatDuration } from "@linxiraos/pi-tui/term/painters/elapsed";
+import { stripEscapes } from "@linxiraos/pi-tui/text/ansi";
+import { visibleWidth } from "@linxiraos/pi-tui/text/width";
+import { loadThemeSync } from "@linxiraos/pi-tui/theme/loader";
 
 const theme = loadThemeSync("dark");
 

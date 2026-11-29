@@ -2,10 +2,10 @@ import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } 
 import * as fs from "node:fs/promises";
 import * as os from "node:os";
 import * as path from "node:path";
-import type { ToolCall } from "@oh-my-pi/pi-ai";
-import { validateToolArguments } from "@oh-my-pi/pi-ai/utils/validation";
-import { Settings } from "@oh-my-pi/pi-coding-agent/config/settings";
-import type { ToolSession } from "@oh-my-pi/pi-coding-agent/tools";
+import type { ToolCall } from "@linxiraos/pi-ai";
+import { validateToolArguments } from "@linxiraos/pi-ai/utils/validation";
+import { Settings } from "@linxiraos/pi-coding-agent/config/settings";
+import type { ToolSession } from "@linxiraos/pi-coding-agent/tools";
 import {
 	buildSearchDateQualifier,
 	GithubTool,
@@ -13,21 +13,21 @@ import {
 	parsePrUnifiedDiff,
 	parseSearchDateBound,
 	resolveDefaultRepoMemoized,
-} from "@oh-my-pi/pi-coding-agent/tools/gh";
+} from "@linxiraos/pi-coding-agent/tools/gh";
 import {
 	parseIssueUrl,
 	parsePullRequestUrl,
 	tryResolveCurrentRepoFresh,
-} from "@oh-my-pi/pi-coding-agent/tools/gh-common";
-import { sanitizeRemoteName } from "@oh-my-pi/pi-coding-agent/tools/gh-pr-checkout";
-import { resetForTests as resetGithubCache } from "@oh-my-pi/pi-coding-agent/tools/github-cache";
-import { github } from "@oh-my-pi/pi-coding-agent/utils/github";
-import { ToolError } from "@oh-my-pi/pi-coding-agent/tools/tool-errors";
-import type { GhToolDetails } from "@oh-my-pi/pi-coding-agent/tools/details/github";
-import { withRepoLock } from "@oh-my-pi/pi-coding-agent/utils/repo-lock";
-import type { VcsGitRepo } from "@oh-my-pi/pi-natives";
-import * as vcs from "@oh-my-pi/pi-natives/vcs";
-import { hashPath, normalizePathForComparison, removeWithRetries, spillFileName } from "@oh-my-pi/pi-utils";
+} from "@linxiraos/pi-coding-agent/tools/gh-common";
+import { sanitizeRemoteName } from "@linxiraos/pi-coding-agent/tools/gh-pr-checkout";
+import { resetForTests as resetGithubCache } from "@linxiraos/pi-coding-agent/tools/github-cache";
+import { github } from "@linxiraos/pi-coding-agent/utils/github";
+import { ToolError } from "@linxiraos/pi-coding-agent/tools/tool-errors";
+import type { GhToolDetails } from "@linxiraos/pi-coding-agent/tools/details/github";
+import { withRepoLock } from "@linxiraos/pi-coding-agent/utils/repo-lock";
+import type { VcsGitRepo } from "@linxiraos/pi-natives";
+import * as vcs from "@linxiraos/pi-natives/vcs";
+import { hashPath, normalizePathForComparison, removeWithRetries, spillFileName } from "@linxiraos/pi-utils";
 import { mockSchedulerWaitWithClock } from "../helpers/mock-scheduler-clock";
 
 const TINY_PNG_BASE64 =

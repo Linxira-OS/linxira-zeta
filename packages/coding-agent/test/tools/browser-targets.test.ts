@@ -1,19 +1,19 @@
 import { afterEach, beforeEach, describe, expect, it, mock, spyOn } from "bun:test";
-import { Settings } from "@oh-my-pi/pi-coding-agent/config/settings";
-import { createBrowserPrelude } from "@oh-my-pi/pi-coding-agent/tools/browser";
-import { cdpTargets, findFreeCdpPort } from "@oh-my-pi/pi-coding-agent/tools/browser/attach";
-import * as discovery from "@oh-my-pi/pi-coding-agent/tools/browser/relay/discovery";
+import { Settings } from "@linxiraos/pi-coding-agent/config/settings";
+import { createBrowserPrelude } from "@linxiraos/pi-coding-agent/tools/browser";
+import { cdpTargets, findFreeCdpPort } from "@linxiraos/pi-coding-agent/tools/browser/attach";
+import * as discovery from "@linxiraos/pi-coding-agent/tools/browser/relay/discovery";
 import {
 	DISCARDED_TABS_PROTOCOL_VERSION,
 	type TabSnapshot,
-} from "@oh-my-pi/pi-coding-agent/tools/browser/relay/protocol";
-import { type RelayServer, startRelayServer } from "@oh-my-pi/pi-coding-agent/tools/browser/relay/server";
-import * as windowsDiscovery from "@oh-my-pi/pi-coding-agent/tools/browser/relay/windows-discovery";
-import * as networking from "@oh-my-pi/pi-coding-agent/tools/browser/relay/wsl-networking";
-import type { WorkerInbound, WorkerOutbound } from "@oh-my-pi/pi-coding-agent/tools/browser/tab-protocol";
-import { getTab, releaseTab } from "@oh-my-pi/pi-coding-agent/tools/browser/tab-supervisor";
-import type { ToolSession } from "@oh-my-pi/pi-coding-agent/tools/index";
-import { isRecord } from "@oh-my-pi/pi-utils";
+} from "@linxiraos/pi-coding-agent/tools/browser/relay/protocol";
+import { type RelayServer, startRelayServer } from "@linxiraos/pi-coding-agent/tools/browser/relay/server";
+import * as windowsDiscovery from "@linxiraos/pi-coding-agent/tools/browser/relay/windows-discovery";
+import * as networking from "@linxiraos/pi-coding-agent/tools/browser/relay/wsl-networking";
+import type { WorkerInbound, WorkerOutbound } from "@linxiraos/pi-coding-agent/tools/browser/tab-protocol";
+import { getTab, releaseTab } from "@linxiraos/pi-coding-agent/tools/browser/tab-supervisor";
+import type { ToolSession } from "@linxiraos/pi-coding-agent/tools/index";
+import { isRecord } from "@linxiraos/pi-utils";
 import { type FakeAnswer, type FakeDaemon, startFakeDaemon } from "./tern-fake-daemon";
 
 const PANE = 3;

@@ -7,15 +7,15 @@ import {
 	renderGalleryState,
 	renderGallerySurfaceSections,
 	resolveFixture,
-} from "@oh-my-pi/pi-coding-agent/cli/gallery-cli";
+} from "@linxiraos/pi-coding-agent/cli/gallery-cli";
 import {
 	type GalleryFixture,
 	getComposerGalleryInventory,
 	getSegmentGalleryInventory,
-} from "@oh-my-pi/pi-coding-agent/cli/gallery-fixtures";
-import { resetSettingsForTest, Settings } from "@oh-my-pi/pi-coding-agent/config/settings";
-import { initTheme } from "@oh-my-pi/pi-coding-agent/ui/theme/service";
-import { toolPresenterNames } from "@oh-my-pi/pi-coding-agent/ui/tools/registry";
+} from "@linxiraos/pi-coding-agent/cli/gallery-fixtures";
+import { resetSettingsForTest, Settings } from "@linxiraos/pi-coding-agent/config/settings";
+import { initTheme } from "@linxiraos/pi-coding-agent/ui/theme/service";
+import { toolPresenterNames } from "@linxiraos/pi-coding-agent/ui/tools/registry";
 
 beforeAll(async () => {
 	resetSettingsForTest();

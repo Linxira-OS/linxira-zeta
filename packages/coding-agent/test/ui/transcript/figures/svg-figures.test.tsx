@@ -1,6 +1,6 @@
-/** @jsxImportSource @oh-my-pi/pi-tui */
+/** @jsxImportSource @linxiraos/pi-tui */
 import { expect, test } from "bun:test";
-import { createRoot, signal } from "@oh-my-pi/pi-tui";
+import { createRoot, signal } from "@linxiraos/pi-tui";
 import {
 	DEFAULT_FIGURE_CELL,
 	type Embed,

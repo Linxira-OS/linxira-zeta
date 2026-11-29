@@ -16,10 +16,10 @@ import {
 	type BlobUnitParams,
 	blobBrokerConfigKey,
 	type EnsureBlobResponse,
-} from "@oh-my-pi/pi-coding-agent/blob-broker/protocol";
-import { canonicalProjectDir, daemonClient, isolateDaemonForSmokeTest } from "@oh-my-pi/pi-coding-agent/daemon/client";
-import { type DaemonClient, type DaemonTunnel, projectScope } from "@oh-my-pi/pi-coding-agent/daemon/protocol";
-import { TempDir } from "@oh-my-pi/pi-utils";
+} from "@linxiraos/pi-coding-agent/blob-broker/protocol";
+import { canonicalProjectDir, daemonClient, isolateDaemonForSmokeTest } from "@linxiraos/pi-coding-agent/daemon/client";
+import { type DaemonClient, type DaemonTunnel, projectScope } from "@linxiraos/pi-coding-agent/daemon/protocol";
+import { TempDir } from "@linxiraos/pi-utils";
 
 const DAEMON_TEST_TIMEOUT_MS = 60_000;
 const WAIT_MS = 15_000;

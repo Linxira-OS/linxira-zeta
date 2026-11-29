@@ -4,11 +4,11 @@ import * as fs from "node:fs/promises";
 import * as os from "node:os";
 import * as path from "node:path";
 
-import { AuthStorage, SqliteAuthCredentialStore } from "@oh-my-pi/pi-ai/auth-storage";
-import * as envApiKey from "@oh-my-pi/pi-ai/env-api-key";
-import * as devinCliModule from "@oh-my-pi/pi-ai/registry/oauth/devin-cli";
-import { getOAuthProviders } from "@oh-my-pi/pi-ai/registry/oauth";
-import { serializeAlibabaTokenPlanCredential } from "@oh-my-pi/pi-catalog/wire/alibaba-token-plan";
+import { AuthStorage, SqliteAuthCredentialStore } from "@linxiraos/pi-ai/auth-storage";
+import * as envApiKey from "@linxiraos/pi-ai/env-api-key";
+import * as devinCliModule from "@linxiraos/pi-ai/registry/oauth/devin-cli";
+import { getOAuthProviders } from "@linxiraos/pi-ai/registry/oauth";
+import { serializeAlibabaTokenPlanCredential } from "@linxiraos/pi-catalog/wire/alibaba-token-plan";
 import { removeWithRetries } from "../../utils/src/temp";
 
 function countCredentialRows(dbPath: string, provider: string): number {

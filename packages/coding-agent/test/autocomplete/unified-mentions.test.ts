@@ -1,13 +1,13 @@
 import { afterEach, describe, expect, it, spyOn } from "bun:test";
 import * as path from "node:path";
-import { Effort } from "@oh-my-pi/pi-catalog/effort";
-import { createRoot, setNativeRenderingForTest, type UiNode } from "@oh-my-pi/pi-tui";
-import { bubbleEvent } from "@oh-my-pi/pi-tui/dispatch";
-import { paintNode } from "@oh-my-pi/pi-tui/term/paint";
-import { plainRows } from "@oh-my-pi/pi-tui/testing/cells";
-import { corpusEnvironment } from "@oh-my-pi/pi-tui/testing/corpus";
-import { TempDir } from "@oh-my-pi/pi-utils";
-import type { TspPickerProps } from "@oh-my-pi/pi-wire";
+import { Effort } from "@linxiraos/pi-catalog/effort";
+import { createRoot, setNativeRenderingForTest, type UiNode } from "@linxiraos/pi-tui";
+import { bubbleEvent } from "@linxiraos/pi-tui/dispatch";
+import { paintNode } from "@linxiraos/pi-tui/term/paint";
+import { plainRows } from "@linxiraos/pi-tui/testing/cells";
+import { corpusEnvironment } from "@linxiraos/pi-tui/testing/corpus";
+import { TempDir } from "@linxiraos/pi-utils";
+import type { TspPickerProps } from "@linxiraos/pi-wire";
 import {
 	arbitrateMentions,
 	AgentsMentionSource,

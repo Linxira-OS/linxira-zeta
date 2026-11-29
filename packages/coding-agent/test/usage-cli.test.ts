@@ -8,11 +8,11 @@ import {
 	SqliteAuthCredentialStore,
 	type UsageReport,
 	type UsageResetCredit,
-} from "@oh-my-pi/pi-ai";
-import { AuthBrokerClient, RemoteAuthCredentialStore, startAuthBroker } from "@oh-my-pi/pi-ai/auth-broker";
-import { OAUTH_ORG_POLICY_BLOCK_SCOPE } from "@oh-my-pi/pi-ai/auth-storage";
-import { closeModelCache } from "@oh-my-pi/pi-catalog/model-cache";
-import { __resetDirsFromEnvForTests, setAgentDir, TempDir, withFileLock } from "@oh-my-pi/pi-utils";
+} from "@linxiraos/pi-ai";
+import { AuthBrokerClient, RemoteAuthCredentialStore, startAuthBroker } from "@linxiraos/pi-ai/auth-broker";
+import { OAUTH_ORG_POLICY_BLOCK_SCOPE } from "@linxiraos/pi-ai/auth-storage";
+import { closeModelCache } from "@linxiraos/pi-catalog/model-cache";
+import { __resetDirsFromEnvForTests, setAgentDir, TempDir, withFileLock } from "@linxiraos/pi-utils";
 import {
 	actionableDisables,
 	buildRedactionMap,
@@ -24,20 +24,20 @@ import {
 	runUsageCommand,
 	type UsagePolicyDiagnosticsOptions,
 	type UsageResetExpiryOptions,
-} from "@oh-my-pi/pi-coding-agent/cli/usage-cli";
-import { Settings } from "@oh-my-pi/pi-coding-agent/config/settings";
-import * as sdkModule from "@oh-my-pi/pi-coding-agent/sdk";
-import { resetAccountLockKey } from "@oh-my-pi/pi-coding-agent/session/codex-auto-reset";
-import { claimResetExpiryNotice } from "@oh-my-pi/pi-coding-agent/session/reset-expiry";
-import { resetLockPath } from "@oh-my-pi/pi-coding-agent/session/reset-fence";
+} from "@linxiraos/pi-coding-agent/cli/usage-cli";
+import { Settings } from "@linxiraos/pi-coding-agent/config/settings";
+import * as sdkModule from "@linxiraos/pi-coding-agent/sdk";
+import { resetAccountLockKey } from "@linxiraos/pi-coding-agent/session/codex-auto-reset";
+import { claimResetExpiryNotice } from "@linxiraos/pi-coding-agent/session/reset-expiry";
+import { resetLockPath } from "@linxiraos/pi-coding-agent/session/reset-fence";
 import {
 	collectUnreportedAccounts,
 	type UsageAccountIdentity,
-} from "@oh-my-pi/pi-coding-agent/slash-commands/helpers/usage-accounts";
-import { CONSERVATIVE_EMOJI } from "@oh-my-pi/pi-tui/theme/contract";
-import { builtinThemes } from "@oh-my-pi/pi-tui/theme/loader";
-import { currentTheme, setCurrentTheme } from "@oh-my-pi/pi-tui/theme/runtime";
-import { createTheme, type ResolvedTheme } from "@oh-my-pi/pi-tui/theme/theme";
+} from "@linxiraos/pi-coding-agent/slash-commands/helpers/usage-accounts";
+import { CONSERVATIVE_EMOJI } from "@linxiraos/pi-tui/theme/contract";
+import { builtinThemes } from "@linxiraos/pi-tui/theme/loader";
+import { currentTheme, setCurrentTheme } from "@linxiraos/pi-tui/theme/runtime";
+import { createTheme, type ResolvedTheme } from "@linxiraos/pi-tui/theme/theme";
 import { createInMemoryAuthStorage } from "./helpers/agent-session-setup";
 
 const HOUR = 3_600_000;

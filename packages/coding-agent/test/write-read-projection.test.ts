@@ -2,17 +2,17 @@ import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "bun:
 import * as fs from "node:fs/promises";
 import * as os from "node:os";
 import * as path from "node:path";
-import type { AgentToolResult } from "@oh-my-pi/pi-agent-core";
-import * as capability from "@oh-my-pi/pi-coding-agent/capability";
-import { InternalUrlRouter } from "@oh-my-pi/pi-coding-agent/internal-urls/router";
-import type { ProtocolHandler } from "@oh-my-pi/pi-coding-agent/internal-urls/types";
-import { Settings } from "@oh-my-pi/pi-coding-agent/config/settings";
-import type { ClientBridge } from "@oh-my-pi/pi-coding-agent/session/client-bridge";
-import type { ToolSession } from "@oh-my-pi/pi-coding-agent/tools";
-import { wrapToolWithMetaNotice } from "@oh-my-pi/pi-coding-agent/tools/output-meta";
-import { ReadTool } from "@oh-my-pi/pi-coding-agent/tools/read";
-import { WriteTool } from "@oh-my-pi/pi-coding-agent/tools/write";
-import { readArchiveEntries, writeArchive } from "@oh-my-pi/pi-utils/ar";
+import type { AgentToolResult } from "@linxiraos/pi-agent-core";
+import * as capability from "@linxiraos/pi-coding-agent/capability";
+import { InternalUrlRouter } from "@linxiraos/pi-coding-agent/internal-urls/router";
+import type { ProtocolHandler } from "@linxiraos/pi-coding-agent/internal-urls/types";
+import { Settings } from "@linxiraos/pi-coding-agent/config/settings";
+import type { ClientBridge } from "@linxiraos/pi-coding-agent/session/client-bridge";
+import type { ToolSession } from "@linxiraos/pi-coding-agent/tools";
+import { wrapToolWithMetaNotice } from "@linxiraos/pi-coding-agent/tools/output-meta";
+import { ReadTool } from "@linxiraos/pi-coding-agent/tools/read";
+import { WriteTool } from "@linxiraos/pi-coding-agent/tools/write";
+import { readArchiveEntries, writeArchive } from "@linxiraos/pi-utils/ar";
 import { fakeSshTransport } from "./helpers/fake-ssh-transport";
 import { rejectionOf } from "./helpers/rejection";
 
@@ -20,7 +20,7 @@ import {
 	cfgReadDefaultLimit,
 	cfgReadLineNumbers,
 	cfgToolsOutputMaxColumns,
-} from "@oh-my-pi/pi-coding-agent/tools/settings";
+} from "@linxiraos/pi-coding-agent/tools/settings";
 
 function createSession(cwd: string, bridge?: ClientBridge, editMode: "replace" | "hashline" = "replace"): ToolSession {
 	return {

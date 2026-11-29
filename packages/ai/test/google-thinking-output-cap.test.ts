@@ -1,8 +1,8 @@
 import { describe, expect, it } from "bun:test";
-import { streamSimple } from "@oh-my-pi/pi-ai/stream";
-import type { Api, Context, FetchImpl, Model, ThinkingBudgets } from "@oh-my-pi/pi-ai/types";
-import { Effort } from "@oh-my-pi/pi-catalog/effort";
-import { type GeneratedProvider, getBundledModel } from "@oh-my-pi/pi-catalog/models";
+import { streamSimple } from "@linxiraos/pi-ai/stream";
+import type { Api, Context, FetchImpl, Model, ThinkingBudgets } from "@linxiraos/pi-ai/types";
+import { Effort } from "@linxiraos/pi-catalog/effort";
+import { type GeneratedProvider, getBundledModel } from "@linxiraos/pi-catalog/models";
 
 // Gemini counts thinking against `maxOutputTokens`, while a caller's
 // `maxTokens` is the answer budget. A small budget sent as the total cap is

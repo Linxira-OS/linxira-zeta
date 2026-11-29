@@ -4,8 +4,8 @@
  */
 import { describe, expect, it } from "bun:test";
 import * as path from "node:path";
-import { CORPUS_DIR, hasCorpus } from "@oh-my-pi/pi-tui/testing/corpus";
-import { padTo, replaceTabs, spaces, truncate, wrap } from "@oh-my-pi/pi-tui/text/width";
+import { CORPUS_DIR, hasCorpus } from "@linxiraos/pi-tui/testing/corpus";
+import { padTo, replaceTabs, spaces, truncate, wrap } from "@linxiraos/pi-tui/text/width";
 
 interface Fixture {
 	widths: number[];

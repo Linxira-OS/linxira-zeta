@@ -2,49 +2,49 @@ import { afterEach, describe, expect, it, spyOn, vi } from "bun:test";
 import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
-import { AgentBusyError } from "@oh-my-pi/pi-agent-core";
+import { AgentBusyError } from "@linxiraos/pi-agent-core";
 import { Database } from "bun:sqlite";
-import { AuthStorage, SqliteAuthCredentialStore } from "@oh-my-pi/pi-ai";
-import type { Model } from "@oh-my-pi/pi-ai";
-import { buildModel } from "@oh-my-pi/pi-catalog/build";
-import { resetSettingsForTest, Settings } from "@oh-my-pi/pi-coding-agent/config/settings";
-import type { ModelRegistry } from "@oh-my-pi/pi-coding-agent/config/model-registry";
-import type { ExtensionUIContext } from "@oh-my-pi/pi-coding-agent/extensibility/extensions";
-import { cfgExtensions } from "@oh-my-pi/pi-coding-agent/extensibility/settings";
-import { ExtensionRuntime } from "@oh-my-pi/pi-coding-agent/extensibility/extensions/loader";
-import { ExtensionRunner } from "@oh-my-pi/pi-coding-agent/extensibility/extensions/runner";
-import { buildSkillPromptMessage } from "@oh-my-pi/pi-coding-agent/extensibility/skills";
-import { resolveLocalUrlToPath } from "@oh-my-pi/pi-coding-agent/internal-urls";
-import * as oauthFlowModule from "@oh-my-pi/pi-coding-agent/mcp/oauth-flow";
+import { AuthStorage, SqliteAuthCredentialStore } from "@linxiraos/pi-ai";
+import type { Model } from "@linxiraos/pi-ai";
+import { buildModel } from "@linxiraos/pi-catalog/build";
+import { resetSettingsForTest, Settings } from "@linxiraos/pi-coding-agent/config/settings";
+import type { ModelRegistry } from "@linxiraos/pi-coding-agent/config/model-registry";
+import type { ExtensionUIContext } from "@linxiraos/pi-coding-agent/extensibility/extensions";
+import { cfgExtensions } from "@linxiraos/pi-coding-agent/extensibility/settings";
+import { ExtensionRuntime } from "@linxiraos/pi-coding-agent/extensibility/extensions/loader";
+import { ExtensionRunner } from "@linxiraos/pi-coding-agent/extensibility/extensions/runner";
+import { buildSkillPromptMessage } from "@linxiraos/pi-coding-agent/extensibility/skills";
+import { resolveLocalUrlToPath } from "@linxiraos/pi-coding-agent/internal-urls";
+import * as oauthFlowModule from "@linxiraos/pi-coding-agent/mcp/oauth-flow";
 import {
 	ACP_BOOTSTRAP_RACE_GUARD_MS,
 	AcpAgent,
 	createAcpExtensionUiContext,
-} from "@oh-my-pi/pi-coding-agent/modes/acp/acp-agent";
-import type { PlanModeState } from "@oh-my-pi/pi-coding-agent/plan-mode/state";
-import { sumSubagentTreeCost } from "@oh-my-pi/pi-coding-agent/modes/agent-hub-runtime";
+} from "@linxiraos/pi-coding-agent/modes/acp/acp-agent";
+import type { PlanModeState } from "@linxiraos/pi-coding-agent/plan-mode/state";
+import { sumSubagentTreeCost } from "@linxiraos/pi-coding-agent/modes/agent-hub-runtime";
 import type {
 	AgentCostSnapshot,
 	AgentTreeSpend,
-} from "@oh-my-pi/pi-coding-agent/modes/view-model/overlays/agent-hub-projection";
-import { type AgentRef, AgentRegistry } from "@oh-my-pi/pi-coding-agent/registry/agent-registry";
-import { registerPersistedSubagents } from "@oh-my-pi/pi-coding-agent/registry/persisted-agents";
+} from "@linxiraos/pi-coding-agent/modes/view-model/overlays/agent-hub-projection";
+import { type AgentRef, AgentRegistry } from "@linxiraos/pi-coding-agent/registry/agent-registry";
+import { registerPersistedSubagents } from "@linxiraos/pi-coding-agent/registry/persisted-agents";
 import type {
 	AgentSession,
 	AgentSessionEvent,
 	UsageFallbackConfirmation,
-} from "@oh-my-pi/pi-coding-agent/session/agent-session";
+} from "@linxiraos/pi-coding-agent/session/agent-session";
 import {
 	type CustomMessage,
 	SILENT_ABORT_MARKER,
 	USER_INTERRUPT_LABEL,
-} from "@oh-my-pi/pi-coding-agent/session/messages";
-import type { ClientBridge } from "@oh-my-pi/pi-coding-agent/session/client-bridge";
-import { closeSessionIndex } from "@oh-my-pi/pi-coding-agent/session/session-index";
-import { SessionManager } from "@oh-my-pi/pi-coding-agent/session/session-manager";
-import { TaskTool } from "@oh-my-pi/pi-coding-agent/task";
-import type { ToolSession } from "@oh-my-pi/pi-coding-agent/tools";
-import { getConfigRootDir, setAgentDir } from "@oh-my-pi/pi-utils";
+} from "@linxiraos/pi-coding-agent/session/messages";
+import type { ClientBridge } from "@linxiraos/pi-coding-agent/session/client-bridge";
+import { closeSessionIndex } from "@linxiraos/pi-coding-agent/session/session-index";
+import { SessionManager } from "@linxiraos/pi-coding-agent/session/session-manager";
+import { TaskTool } from "@linxiraos/pi-coding-agent/task";
+import type { ToolSession } from "@linxiraos/pi-coding-agent/tools";
+import { getConfigRootDir, setAgentDir } from "@linxiraos/pi-utils";
 import type {
 	AgentSideConnection,
 	ClientCapabilities,
@@ -54,7 +54,7 @@ import type {
 	RequestPermissionRequest,
 	SessionNotification,
 	Validator,
-} from "@oh-my-pi/pi-utils/acp";
+} from "@linxiraos/pi-utils/acp";
 import {
 	RequestError,
 	zForkSessionResponse,
@@ -62,11 +62,11 @@ import {
 	zNewSessionResponse,
 	zPromptResponse,
 	zSessionNotification,
-} from "@oh-my-pi/pi-utils/acp";
+} from "@linxiraos/pi-utils/acp";
 import { TOOL_NAME as DELAYED_MCP_TOOL_NAME } from "./fixtures/delayed-tool-mcp";
 
-import { cfgMcpStartupTimeoutMs } from "@oh-my-pi/pi-coding-agent/mcp/settings";
-import { cfgPlanAutosave, cfgPlanAutosaveDir, cfgPlanEnabled } from "@oh-my-pi/pi-coding-agent/plan-mode/settings";
+import { cfgMcpStartupTimeoutMs } from "@linxiraos/pi-coding-agent/mcp/settings";
+import { cfgPlanAutosave, cfgPlanAutosaveDir, cfgPlanEnabled } from "@linxiraos/pi-coding-agent/plan-mode/settings";
 
 /** Validates an ACP wire payload against the in-house protocol schemas. */
 function expectAcpStructure(schema: Validator<unknown>, value: unknown): void {

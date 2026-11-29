@@ -1,9 +1,9 @@
 import { afterEach, describe, expect, it, vi } from "bun:test";
-import { type } from "@oh-my-pi/omptype";
-import { streamBedrock } from "@oh-my-pi/pi-ai/providers/amazon-bedrock";
-import type { AssistantMessage, Context, Model, Tool } from "@oh-my-pi/pi-ai/types";
-import { logger } from "@oh-my-pi/pi-utils";
-import { Effort } from "@oh-my-pi/pi-catalog/effort";
+import { type } from "@linxiraos/zeta-schema";
+import { streamBedrock } from "@linxiraos/pi-ai/providers/amazon-bedrock";
+import type { AssistantMessage, Context, Model, Tool } from "@linxiraos/pi-ai/types";
+import { logger } from "@linxiraos/pi-utils";
+import { Effort } from "@linxiraos/pi-catalog/effort";
 import {
 	bedrockEvent,
 	bedrockHappyPathFrames,

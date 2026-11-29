@@ -1,12 +1,12 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import * as path from "node:path";
-import { isRecord, readJsonl, TempDir } from "@oh-my-pi/pi-utils";
-import { selectRpcEntries } from "@oh-my-pi/pi-coding-agent/modes/rpc/rpc-compat";
-import { RpcWordPredictor } from "@oh-my-pi/pi-coding-agent/modes/rpc/rpc-mode";
-import type { TextPrediction } from "@oh-my-pi/pi-coding-agent/predict/client";
-import { SessionManager } from "@oh-my-pi/pi-coding-agent/session/session-manager";
-import { FileSessionStorage } from "@oh-my-pi/pi-coding-agent/session/session-storage";
-import type { SessionEntry, SessionTreeNode } from "@oh-my-pi/pi-coding-agent/session/session-entries";
+import { isRecord, readJsonl, TempDir } from "@linxiraos/pi-utils";
+import { selectRpcEntries } from "@linxiraos/pi-coding-agent/modes/rpc/rpc-compat";
+import { RpcWordPredictor } from "@linxiraos/pi-coding-agent/modes/rpc/rpc-mode";
+import type { TextPrediction } from "@linxiraos/pi-coding-agent/predict/client";
+import { SessionManager } from "@linxiraos/pi-coding-agent/session/session-manager";
+import { FileSessionStorage } from "@linxiraos/pi-coding-agent/session/session-storage";
+import type { SessionEntry, SessionTreeNode } from "@linxiraos/pi-coding-agent/session/session-entries";
 
 function customEntry(id: string, parentId: string | null): SessionEntry {
 	return { type: "custom", id, parentId, timestamp: new Date().toISOString(), customType: "probe" };

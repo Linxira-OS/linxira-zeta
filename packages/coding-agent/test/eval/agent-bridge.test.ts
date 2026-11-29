@@ -1,23 +1,23 @@
 import { afterEach, describe, expect, it, vi } from "bun:test";
-import { AsyncJobManager } from "@oh-my-pi/pi-coding-agent/async";
-import { Settings } from "@oh-my-pi/pi-coding-agent/config/settings";
+import { AsyncJobManager } from "@linxiraos/pi-coding-agent/async";
+import { Settings } from "@linxiraos/pi-coding-agent/config/settings";
 import {
 	runEvalAgent,
 	type EvalAgentBridgeOptions,
 	type EvalAgentResult,
-} from "@oh-my-pi/pi-coding-agent/eval/agent-bridge";
-import { runEvalBudget } from "@oh-my-pi/pi-coding-agent/eval/budget-bridge";
-import { runEvalWait } from "@oh-my-pi/pi-coding-agent/eval/handle-bridge";
-import { SessionManager } from "@oh-my-pi/pi-coding-agent/session/session-manager";
-import * as taskDiscovery from "@oh-my-pi/pi-coding-agent/task/discovery";
-import * as taskExecutor from "@oh-my-pi/pi-coding-agent/task/executor";
-import * as isolationRunner from "@oh-my-pi/pi-coding-agent/task/isolation-runner";
-import { runStructuredSubagent } from "@oh-my-pi/pi-coding-agent/task/structured-subagent";
-import type { AgentDefinition } from "@oh-my-pi/pi-coding-agent/task/types";
-import type { SingleResult } from "@oh-my-pi/pi-coding-agent/task/task-details";
-import type { ToolSession } from "@oh-my-pi/pi-coding-agent/tools";
+} from "@linxiraos/pi-coding-agent/eval/agent-bridge";
+import { runEvalBudget } from "@linxiraos/pi-coding-agent/eval/budget-bridge";
+import { runEvalWait } from "@linxiraos/pi-coding-agent/eval/handle-bridge";
+import { SessionManager } from "@linxiraos/pi-coding-agent/session/session-manager";
+import * as taskDiscovery from "@linxiraos/pi-coding-agent/task/discovery";
+import * as taskExecutor from "@linxiraos/pi-coding-agent/task/executor";
+import * as isolationRunner from "@linxiraos/pi-coding-agent/task/isolation-runner";
+import { runStructuredSubagent } from "@linxiraos/pi-coding-agent/task/structured-subagent";
+import type { AgentDefinition } from "@linxiraos/pi-coding-agent/task/types";
+import type { SingleResult } from "@linxiraos/pi-coding-agent/task/task-details";
+import type { ToolSession } from "@linxiraos/pi-coding-agent/tools";
 
-import { cfgTaskIsolationEnabled } from "@oh-my-pi/pi-coding-agent/task/settings";
+import { cfgTaskIsolationEnabled } from "@linxiraos/pi-coding-agent/task/settings";
 
 const jobManagers = new Set<AsyncJobManager>();
 

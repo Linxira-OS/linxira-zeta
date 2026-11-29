@@ -11,10 +11,10 @@
 
 import { afterEach, describe, expect, it } from "bun:test";
 
-import { initBeam } from "@oh-my-pi/pi-mnemopi/core/beam";
-import { remember } from "@oh-my-pi/pi-mnemopi/core/beam/store";
-import type { BeamConfig, BeamMemoryState } from "@oh-my-pi/pi-mnemopi/core/beam/types";
-import { openDatabase } from "@oh-my-pi/pi-mnemopi/db";
+import { initBeam } from "@linxiraos/pi-mnemopi/core/beam";
+import { remember } from "@linxiraos/pi-mnemopi/core/beam/store";
+import type { BeamConfig, BeamMemoryState } from "@linxiraos/pi-mnemopi/core/beam/types";
+import { openDatabase } from "@linxiraos/pi-mnemopi/db";
 
 const SESSION = "session-a";
 // A row as SQLite's `.recover` rebuilds one: a page of an fts5 index read back as a working_memory

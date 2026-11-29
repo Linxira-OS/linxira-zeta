@@ -1,14 +1,14 @@
 import { afterEach, describe, expect, it, setDefaultTimeout } from "bun:test";
-import { Settings } from "@oh-my-pi/pi-coding-agent/config/settings";
+import { Settings } from "@linxiraos/pi-coding-agent/config/settings";
 import {
 	disposeAllVmContexts,
 	executeInVmContext,
 	type JsEvalWorkerFactories,
 	type JsEvalWorkerHandle,
 	setJsEvalWorkerFactoriesForTests,
-} from "@oh-my-pi/pi-coding-agent/eval/js/context-manager";
-import type { WorkerInbound, WorkerOutbound } from "@oh-my-pi/pi-coding-agent/eval/js/worker-protocol";
-import type { ToolSession } from "@oh-my-pi/pi-coding-agent/tools";
+} from "@linxiraos/pi-coding-agent/eval/js/context-manager";
+import type { WorkerInbound, WorkerOutbound } from "@linxiraos/pi-coding-agent/eval/js/worker-protocol";
+import type { ToolSession } from "@linxiraos/pi-coding-agent/tools";
 
 setDefaultTimeout(2_000);
 

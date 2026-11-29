@@ -1,7 +1,7 @@
 import { describe, expect, it } from "bun:test";
-import { OAuthError } from "@oh-my-pi/pi-ai/error";
-import { OAuthCallbackFlow } from "@oh-my-pi/pi-ai/registry/oauth/callback-server";
-import type { OAuthCredentials } from "@oh-my-pi/pi-ai/registry/oauth/types";
+import { OAuthError } from "@linxiraos/pi-ai/error";
+import { OAuthCallbackFlow } from "@linxiraos/pi-ai/registry/oauth/callback-server";
+import type { OAuthCredentials } from "@linxiraos/pi-ai/registry/oauth/types";
 
 class TestCallbackFlow extends OAuthCallbackFlow {
 	override generateState(): string {

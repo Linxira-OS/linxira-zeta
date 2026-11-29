@@ -1,5 +1,5 @@
 import { describe, expect, it } from "bun:test";
-import type { FramePlan } from "@oh-my-pi/pi-tui/driver/contract";
+import type { FramePlan } from "@linxiraos/pi-tui/driver/contract";
 import { duplicated, lines, Vt, type VtOptions } from "./vt";
 
 const ED3 = "\x1b[3J";

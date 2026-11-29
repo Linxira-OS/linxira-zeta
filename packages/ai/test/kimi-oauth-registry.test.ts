@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it } from "bun:test";
-import { getProviderDefinition } from "@oh-my-pi/pi-ai/registry";
-import type { FetchImpl } from "@oh-my-pi/pi-ai/types";
+import { getProviderDefinition } from "@linxiraos/pi-ai/registry";
+import type { FetchImpl } from "@linxiraos/pi-ai/types";
 
 const OAUTH_HOST_ENV = [
 	"KIMI_CODE_OAUTH_HOST",

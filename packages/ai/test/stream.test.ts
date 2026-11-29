@@ -3,11 +3,11 @@ import { type ChildProcess, execSync, spawn } from "node:child_process";
 import * as fs from "node:fs/promises";
 import * as os from "node:os";
 import * as path from "node:path";
-import { type } from "@oh-my-pi/omptype";
-import { Effort } from "@oh-my-pi/pi-ai";
-import { __resetVertexTokenCache } from "@oh-my-pi/pi-ai/providers/google-auth";
-import { getEnvApiKey } from "@oh-my-pi/pi-ai/env-api-key";
-import { complete, stream } from "@oh-my-pi/pi-ai/stream";
+import { type } from "@linxiraos/zeta-schema";
+import { Effort } from "@linxiraos/pi-ai";
+import { __resetVertexTokenCache } from "@linxiraos/pi-ai/providers/google-auth";
+import { getEnvApiKey } from "@linxiraos/pi-ai/env-api-key";
+import { complete, stream } from "@linxiraos/pi-ai/stream";
 import type {
 	Api,
 	AssistantMessage,
@@ -17,10 +17,10 @@ import type {
 	OptionsForApi,
 	Tool,
 	ToolResultMessage,
-} from "@oh-my-pi/pi-ai/types";
-import { buildModel } from "@oh-my-pi/pi-catalog/build";
-import { getBundledModel } from "@oh-my-pi/pi-catalog/models";
-import { $which } from "@oh-my-pi/pi-utils";
+} from "@linxiraos/pi-ai/types";
+import { buildModel } from "@linxiraos/pi-catalog/build";
+import { getBundledModel } from "@linxiraos/pi-catalog/models";
+import { $which } from "@linxiraos/pi-utils";
 import { removeWithRetries } from "../../utils/src/temp";
 import { e2eApiKey, resolveApiKey } from "./oauth";
 

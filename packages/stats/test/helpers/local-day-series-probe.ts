@@ -8,10 +8,10 @@
  *
  * argv: <isolated root> <timestamps as JSON array>
  */
-import { initDb, insertMessageStats } from "@oh-my-pi/omp-stats/db";
-import { getCostTimeSeries, getTimeSeries, refreshRollups } from "@oh-my-pi/omp-stats/rollup";
-import type { MessageStats } from "@oh-my-pi/omp-stats/types";
-import { getStatsDbPath } from "@oh-my-pi/pi-utils";
+import { initDb, insertMessageStats } from "@linxiraos/zeta-stats/db";
+import { getCostTimeSeries, getTimeSeries, refreshRollups } from "@linxiraos/zeta-stats/rollup";
+import type { MessageStats } from "@linxiraos/zeta-stats/types";
+import { getStatsDbPath } from "@linxiraos/pi-utils";
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 const [isolatedRoot, timestampsJson] = process.argv.slice(2);

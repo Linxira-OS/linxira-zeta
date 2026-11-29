@@ -1,9 +1,9 @@
 import { afterEach, describe, expect, test } from "bun:test";
 import * as os from "node:os";
 import * as path from "node:path";
-import { getConfigDirs } from "@oh-my-pi/pi-coding-agent/config";
-import { resolveClaudePaths } from "@oh-my-pi/pi-coding-agent/config/claude-paths";
-import { __resetDirsFromEnvForTests } from "@oh-my-pi/pi-utils";
+import { getConfigDirs } from "@linxiraos/pi-coding-agent/config";
+import { resolveClaudePaths } from "@linxiraos/pi-coding-agent/config/claude-paths";
+import { __resetDirsFromEnvForTests } from "@linxiraos/pi-utils";
 import { restoreEnvValue } from "../helpers/settings-test-state";
 
 describe("PI_CONFIG_DIR", () => {

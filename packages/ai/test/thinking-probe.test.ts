@@ -1,10 +1,10 @@
 import { describe, expect, it } from "bun:test";
-import { streamSimple } from "@oh-my-pi/pi-ai/stream";
-import type { Api, Context, FetchImpl, Model } from "@oh-my-pi/pi-ai/types";
-import { buildModel } from "@oh-my-pi/pi-catalog/build";
-import { Effort, THINKING_EFFORTS } from "@oh-my-pi/pi-catalog/effort";
-import { readThinkingCapability } from "@oh-my-pi/pi-catalog/thinking-capability";
-import { isRecord, TempDir, untilAborted } from "@oh-my-pi/pi-utils";
+import { streamSimple } from "@linxiraos/pi-ai/stream";
+import type { Api, Context, FetchImpl, Model } from "@linxiraos/pi-ai/types";
+import { buildModel } from "@linxiraos/pi-catalog/build";
+import { Effort, THINKING_EFFORTS } from "@linxiraos/pi-catalog/effort";
+import { readThinkingCapability } from "@linxiraos/pi-catalog/thinking-capability";
+import { isRecord, TempDir, untilAborted } from "@linxiraos/pi-utils";
 
 const context: Context = { messages: [{ role: "user", content: "the real task", timestamp: 1 }] };
 

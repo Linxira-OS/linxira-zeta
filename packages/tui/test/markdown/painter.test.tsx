@@ -1,9 +1,9 @@
-/** @jsxImportSource @oh-my-pi/pi-tui */
+/** @jsxImportSource @linxiraos/pi-tui */
 import { expect, test } from "bun:test";
-import { signal } from "@oh-my-pi/pi-tui";
-import { staticEnvironment } from "@oh-my-pi/pi-tui/term/paint";
-import { setLinkSchemes } from "@oh-my-pi/pi-tui/term/painters/md";
-import { renderBlock } from "@oh-my-pi/pi-tui/term/render";
+import { signal } from "@linxiraos/pi-tui";
+import { staticEnvironment } from "@linxiraos/pi-tui/term/paint";
+import { setLinkSchemes } from "@linxiraos/pi-tui/term/painters/md";
+import { renderBlock } from "@linxiraos/pi-tui/term/render";
 import { renderMarkdown } from "../../src/text/markdown";
 import { loadThemeSync } from "../../src/theme";
 

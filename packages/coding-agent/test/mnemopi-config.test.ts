@@ -1,9 +1,9 @@
 import { describe, expect, it } from "bun:test";
 import * as os from "node:os";
 import * as path from "node:path";
-import { Settings } from "@oh-my-pi/pi-coding-agent/config/settings";
-import { loadMnemopiConfig, type MnemopiBackendConfig } from "@oh-my-pi/pi-coding-agent/mnemopi/config";
-import { getMemoriesDir } from "@oh-my-pi/pi-utils";
+import { Settings } from "@linxiraos/pi-coding-agent/config/settings";
+import { loadMnemopiConfig, type MnemopiBackendConfig } from "@linxiraos/pi-coding-agent/mnemopi/config";
+import { getMemoriesDir } from "@linxiraos/pi-utils";
 
 // `mnemopi.embeddingVariant` selects the concrete local embedding model, while an
 // explicit `mnemopi.embeddingModel` is an advanced override that wins. Scoping is

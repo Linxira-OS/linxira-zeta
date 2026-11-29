@@ -2,12 +2,12 @@ import { Database } from "bun:sqlite";
 import { describe, expect, it } from "bun:test";
 import * as fs from "node:fs/promises";
 import * as path from "node:path";
-import { getOverviewStats } from "@oh-my-pi/omp-stats/aggregator";
-import { initDb, insertMessageStats } from "@oh-my-pi/omp-stats/db";
-import { getUsageAttribution } from "@oh-my-pi/omp-stats/rollup";
-import { classifyAgentType } from "@oh-my-pi/omp-stats/parser";
-import type { AgentType, MessageStats } from "@oh-my-pi/omp-stats/types";
-import { getConfigRootDir, getSessionsDir, getStatsDbPath } from "@oh-my-pi/pi-utils";
+import { getOverviewStats } from "@linxiraos/zeta-stats/aggregator";
+import { initDb, insertMessageStats } from "@linxiraos/zeta-stats/db";
+import { getUsageAttribution } from "@linxiraos/zeta-stats/rollup";
+import { classifyAgentType } from "@linxiraos/zeta-stats/parser";
+import type { AgentType, MessageStats } from "@linxiraos/zeta-stats/types";
+import { getConfigRootDir, getSessionsDir, getStatsDbPath } from "@linxiraos/pi-utils";
 import { installStatsTestIsolation } from "./helpers/temp-agent";
 
 installStatsTestIsolation("@pi-stats-agent-type-");

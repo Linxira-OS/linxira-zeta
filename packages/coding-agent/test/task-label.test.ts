@@ -1,10 +1,10 @@
 import { afterEach, describe, expect, it, vi } from "bun:test";
-import type { Api, Model } from "@oh-my-pi/pi-ai";
-import * as ai from "@oh-my-pi/pi-ai";
-import { getBundledModel } from "@oh-my-pi/pi-catalog/models";
-import { Settings } from "@oh-my-pi/pi-coding-agent/config/settings";
-import { generateTaskLabel } from "@oh-my-pi/pi-coding-agent/task/label";
-import { labelEchoesHandle } from "@oh-my-pi/pi-coding-agent/task/task-details";
+import type { Api, Model } from "@linxiraos/pi-ai";
+import * as ai from "@linxiraos/pi-ai";
+import { getBundledModel } from "@linxiraos/pi-catalog/models";
+import { Settings } from "@linxiraos/pi-coding-agent/config/settings";
+import { generateTaskLabel } from "@linxiraos/pi-coding-agent/task/label";
+import { labelEchoesHandle } from "@linxiraos/pi-coding-agent/task/task-details";
 
 function getModelOrThrow(id: string): Model<Api> {
 	const model = getBundledModel("anthropic", id);

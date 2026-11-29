@@ -8,8 +8,8 @@
  * counterexample it found, which the writer must keep handling.
  */
 import { describe, expect, it } from "bun:test";
-import type { FramePlan } from "@oh-my-pi/pi-tui/driver/contract";
-import { FrameWriter } from "@oh-my-pi/pi-tui/driver/output/writer";
+import type { FramePlan } from "@linxiraos/pi-tui/driver/contract";
+import { FrameWriter } from "@linxiraos/pi-tui/driver/output/writer";
 import { KittyTerminal } from "kitty-vt-wasm";
 import { lines, Vt } from "./vt";
 

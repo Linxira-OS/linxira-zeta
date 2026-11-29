@@ -1,9 +1,9 @@
 import { describe, expect, it } from "bun:test";
 import * as path from "node:path";
 import { Glob } from "bun";
-import { anchoredRows, RESERVED_ROW, reservedRows } from "@oh-my-pi/pi-tui/driver/images/anchor";
-import { DEFAULT_CELL, fitImage } from "@oh-my-pi/pi-tui/driver/images/fit";
-import { itermImage } from "@oh-my-pi/pi-tui/driver/images/iterm";
+import { anchoredRows, RESERVED_ROW, reservedRows } from "@linxiraos/pi-tui/driver/images/anchor";
+import { DEFAULT_CELL, fitImage } from "@linxiraos/pi-tui/driver/images/fit";
+import { itermImage } from "@linxiraos/pi-tui/driver/images/iterm";
 import {
 	KITTY_CHUNK_SIZE,
 	KITTY_PLACEHOLDER,
@@ -18,10 +18,10 @@ import {
 	kittyTransmit,
 	kittyTransmitAndDisplay,
 	kittyVirtualPlace,
-} from "@oh-my-pi/pi-tui/driver/images/kitty";
-import { sixelBackground } from "@oh-my-pi/pi-tui/driver/images/sixel";
-import { CORPUS_DIR, hasCorpus } from "@oh-my-pi/pi-tui/testing/corpus";
-import { visibleWidth } from "@oh-my-pi/pi-tui/text/width";
+} from "@linxiraos/pi-tui/driver/images/kitty";
+import { sixelBackground } from "@linxiraos/pi-tui/driver/images/sixel";
+import { CORPUS_DIR, hasCorpus } from "@linxiraos/pi-tui/testing/corpus";
+import { visibleWidth } from "@linxiraos/pi-tui/text/width";
 
 const tmux = (payload: string) => `\x1bPtmux;${payload.replaceAll("\x1b", "\x1b\x1b")}\x1b\\`;
 

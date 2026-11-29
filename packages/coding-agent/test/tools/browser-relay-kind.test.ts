@@ -1,11 +1,11 @@
 import { discoverRelayEndpoints } from "../../src/tools/browser/relay/discovery";
 import { afterEach, beforeEach, describe, expect, it } from "bun:test";
-import { Settings } from "@oh-my-pi/pi-coding-agent/config/settings";
-import { createBrowserPrelude, resolveBrowserKind, resolveRelayKind } from "@oh-my-pi/pi-coding-agent/tools/browser";
-import { acquireBrowser, type BrowserKindTag, releaseBrowser } from "@oh-my-pi/pi-coding-agent/tools/browser/registry";
-import type { RelayKind } from "@oh-my-pi/pi-coding-agent/tools/browser/relay/kind";
-import { DISCARDED_TABS_PROTOCOL_VERSION } from "@oh-my-pi/pi-coding-agent/tools/browser/relay/protocol";
-import type { ToolSession } from "@oh-my-pi/pi-coding-agent/tools/index";
+import { Settings } from "@linxiraos/pi-coding-agent/config/settings";
+import { createBrowserPrelude, resolveBrowserKind, resolveRelayKind } from "@linxiraos/pi-coding-agent/tools/browser";
+import { acquireBrowser, type BrowserKindTag, releaseBrowser } from "@linxiraos/pi-coding-agent/tools/browser/registry";
+import type { RelayKind } from "@linxiraos/pi-coding-agent/tools/browser/relay/kind";
+import { DISCARDED_TABS_PROTOCOL_VERSION } from "@linxiraos/pi-coding-agent/tools/browser/relay/protocol";
+import type { ToolSession } from "@linxiraos/pi-coding-agent/tools/index";
 
 describe("resolveRelayKind", () => {
 	it("is disabled by default", async () => {

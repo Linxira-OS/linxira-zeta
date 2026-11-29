@@ -8,19 +8,19 @@
  * (can1357/oh-my-pi#3639).
  */
 import { describe, expect, it } from "bun:test";
-import type { StreamFn } from "@oh-my-pi/pi-agent-core";
-import { type Context, type Model, type SimpleStreamOptions, streamSimple } from "@oh-my-pi/pi-ai";
-import { configureProviderStoreResponses } from "@oh-my-pi/pi-ai/providers/openai-responses-state";
-import type { FetchImpl } from "@oh-my-pi/pi-ai/types";
-import { getBundledModel } from "@oh-my-pi/pi-catalog/models";
-import { AssistantMessageEventStream } from "@oh-my-pi/pi-ai/utils/event-stream";
-import { bindEffects } from "@oh-my-pi/pi-coding-agent/config/registry";
-import { Settings } from "@oh-my-pi/pi-coding-agent/config/settings";
-import { cfgProvidersMuseCodeStoreResponses } from "@oh-my-pi/pi-coding-agent/session/settings";
+import type { StreamFn } from "@linxiraos/pi-agent-core";
+import { type Context, type Model, type SimpleStreamOptions, streamSimple } from "@linxiraos/pi-ai";
+import { configureProviderStoreResponses } from "@linxiraos/pi-ai/providers/openai-responses-state";
+import type { FetchImpl } from "@linxiraos/pi-ai/types";
+import { getBundledModel } from "@linxiraos/pi-catalog/models";
+import { AssistantMessageEventStream } from "@linxiraos/pi-ai/utils/event-stream";
+import { bindEffects } from "@linxiraos/pi-coding-agent/config/registry";
+import { Settings } from "@linxiraos/pi-coding-agent/config/settings";
+import { cfgProvidersMuseCodeStoreResponses } from "@linxiraos/pi-coding-agent/session/settings";
 import {
 	createSettingsAwareStreamFn,
 	resolveWebsocketPreference,
-} from "@oh-my-pi/pi-coding-agent/session/settings-stream-fn";
+} from "@linxiraos/pi-coding-agent/session/settings-stream-fn";
 
 /** Settings whose global (persisted) layer holds `storeResponses`; a runtime override would outrank the env var. */
 function persistedStore(value: boolean | undefined): Settings {

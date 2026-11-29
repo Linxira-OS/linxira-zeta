@@ -2,33 +2,37 @@ import { afterEach, describe, expect, it, vi } from "bun:test";
 import * as fs from "node:fs/promises";
 import * as os from "node:os";
 import * as path from "node:path";
-import type { AgentMessage, AgentTool, AgentToolContext, AgentToolResult } from "@oh-my-pi/pi-agent-core";
-import type { Message } from "@oh-my-pi/pi-ai";
-import { Settings } from "@oh-my-pi/pi-coding-agent/config/settings";
-import * as bashExecutor from "@oh-my-pi/pi-coding-agent/exec/bash-executor";
-import { resolveToolCallIntent } from "@oh-my-pi/pi-coding-agent/job-widgets/intent";
-import type { CustomEntry } from "@oh-my-pi/pi-coding-agent/session/session-entries";
-import { SessionManager } from "@oh-my-pi/pi-coding-agent/session/session-manager";
-import { SpotlightClient } from "@oh-my-pi/pi-coding-agent/spotlight/client";
-import { type CalledToolResult, shapeCalledTool } from "@oh-my-pi/pi-coding-agent/spotlight/index";
-import { buildCallContext, callSummary } from "@oh-my-pi/pi-coding-agent/spotlight/context";
-import { RecordingScorer } from "@oh-my-pi/pi-coding-agent/spotlight/scorer";
-import { readArtifactText } from "@oh-my-pi/pi-coding-agent/spotlight/sink";
+import type { AgentMessage, AgentTool, AgentToolContext, AgentToolResult } from "@linxiraos/pi-agent-core";
+import type { Message } from "@linxiraos/pi-ai";
+import { Settings } from "@linxiraos/pi-coding-agent/config/settings";
+import * as bashExecutor from "@linxiraos/pi-coding-agent/exec/bash-executor";
+import { resolveToolCallIntent } from "@linxiraos/pi-coding-agent/job-widgets/intent";
+import type { CustomEntry } from "@linxiraos/pi-coding-agent/session/session-entries";
+import { SessionManager } from "@linxiraos/pi-coding-agent/session/session-manager";
+import { SpotlightClient } from "@linxiraos/pi-coding-agent/spotlight/client";
+import { type CalledToolResult, shapeCalledTool } from "@linxiraos/pi-coding-agent/spotlight/index";
+import { buildCallContext, callSummary } from "@linxiraos/pi-coding-agent/spotlight/context";
+import { RecordingScorer } from "@linxiraos/pi-coding-agent/spotlight/scorer";
+import { readArtifactText } from "@linxiraos/pi-coding-agent/spotlight/sink";
 import {
 	SpotlightExperiment,
 	type SpotlightExperimentOptions,
 	startSpotlightExperiment,
-} from "@oh-my-pi/pi-coding-agent/spotlight/session";
-import { countTokens } from "@oh-my-pi/pi-coding-agent/spotlight/shape/shape";
-import { SPOTLIGHT_ENTRY } from "@oh-my-pi/pi-coding-agent/spotlight/types";
-import { StencilCredential } from "@oh-my-pi/pi-coding-agent/stencil/credential";
-import type { ToolSession } from "@oh-my-pi/pi-coding-agent/tools";
-import { BashTool } from "@oh-my-pi/pi-coding-agent/tools/bash";
-import { wrapToolWithMetaNotice } from "@oh-my-pi/pi-coding-agent/tools/output-meta";
-import { ReadTool } from "@oh-my-pi/pi-coding-agent/tools/read";
-import { reasonShows, type SpotlightReason, spotlightDetails } from "@oh-my-pi/pi-coding-agent/tools/details/spotlight";
-import { formatOutputNotice } from "@oh-my-pi/pi-coding-agent/tools/output-meta-format";
-import { removeWithRetries } from "@oh-my-pi/pi-utils";
+} from "@linxiraos/pi-coding-agent/spotlight/session";
+import { countTokens } from "@linxiraos/pi-coding-agent/spotlight/shape/shape";
+import { SPOTLIGHT_ENTRY } from "@linxiraos/pi-coding-agent/spotlight/types";
+import { StencilCredential } from "@linxiraos/pi-coding-agent/stencil/credential";
+import type { ToolSession } from "@linxiraos/pi-coding-agent/tools";
+import { BashTool } from "@linxiraos/pi-coding-agent/tools/bash";
+import { wrapToolWithMetaNotice } from "@linxiraos/pi-coding-agent/tools/output-meta";
+import { ReadTool } from "@linxiraos/pi-coding-agent/tools/read";
+import {
+	reasonShows,
+	type SpotlightReason,
+	spotlightDetails,
+} from "@linxiraos/pi-coding-agent/tools/details/spotlight";
+import { formatOutputNotice } from "@linxiraos/pi-coding-agent/tools/output-meta-format";
+import { removeWithRetries } from "@linxiraos/pi-utils";
 import { mockFetch } from "../helpers/fetch-mock";
 
 const tmpDirs: string[] = [];

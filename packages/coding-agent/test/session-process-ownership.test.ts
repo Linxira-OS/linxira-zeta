@@ -1,6 +1,6 @@
 import { describe, expect, it } from "bun:test";
-import { ownedTagged } from "@oh-my-pi/pi-coding-agent/exec/session-processes";
-import type { TaggedProcess } from "@oh-my-pi/pi-natives";
+import { ownedTagged } from "@linxiraos/pi-coding-agent/exec/session-processes";
+import type { TaggedProcess } from "@linxiraos/pi-natives";
 
 function proc(pid: number, startedAt: number, envValue?: string): TaggedProcess {
 	return { pid, ppid: 1, startedAt, command: `cmd ${pid}`, ignoresHangup: false, stopped: false, envValue };

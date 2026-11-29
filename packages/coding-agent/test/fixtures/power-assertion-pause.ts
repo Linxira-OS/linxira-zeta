@@ -1,16 +1,16 @@
 import { spyOn } from "bun:test";
-import { type } from "@oh-my-pi/omptype";
-import { Agent, agentPauseGate, type AgentTool } from "@oh-my-pi/pi-agent-core";
-import { createMockModel } from "@oh-my-pi/pi-ai/providers/mock";
-import { getBundledModel } from "@oh-my-pi/pi-catalog/models";
-import { ModelRegistry } from "@oh-my-pi/pi-coding-agent/config/model-registry";
-import { Settings } from "@oh-my-pi/pi-coding-agent/config/settings";
-import { AgentSession } from "@oh-my-pi/pi-coding-agent/session/agent-session";
-import { SessionManager } from "@oh-my-pi/pi-coding-agent/session/session-manager";
-import { convertToLlm } from "@oh-my-pi/pi-coding-agent/session/messages";
-import { cfgPowerSleepPrevention } from "@oh-my-pi/pi-coding-agent/session/settings";
-import { TempDir } from "@oh-my-pi/pi-utils";
-import * as power from "@oh-my-pi/pi-coding-agent/session/power-assertion-backend";
+import { type } from "@linxiraos/zeta-schema";
+import { Agent, agentPauseGate, type AgentTool } from "@linxiraos/pi-agent-core";
+import { createMockModel } from "@linxiraos/pi-ai/providers/mock";
+import { getBundledModel } from "@linxiraos/pi-catalog/models";
+import { ModelRegistry } from "@linxiraos/pi-coding-agent/config/model-registry";
+import { Settings } from "@linxiraos/pi-coding-agent/config/settings";
+import { AgentSession } from "@linxiraos/pi-coding-agent/session/agent-session";
+import { SessionManager } from "@linxiraos/pi-coding-agent/session/session-manager";
+import { convertToLlm } from "@linxiraos/pi-coding-agent/session/messages";
+import { cfgPowerSleepPrevention } from "@linxiraos/pi-coding-agent/session/settings";
+import { TempDir } from "@linxiraos/pi-utils";
+import * as power from "@linxiraos/pi-coding-agent/session/power-assertion-backend";
 import { createInMemoryAuthStorage } from "../helpers/agent-session-setup";
 
 const events: Array<[string, string | null]> = [];

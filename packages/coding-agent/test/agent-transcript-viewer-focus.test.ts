@@ -4,12 +4,12 @@
  * viewer still answers Esc and the scroll keys instead of trapping the user.
  */
 import { afterEach, beforeEach, describe, expect, it, type Mock, vi } from "bun:test";
-import { resetSettingsForTest, Settings } from "@oh-my-pi/pi-coding-agent/config/settings";
-import { agentTranscriptSource } from "@oh-my-pi/pi-coding-agent/modes/agent-hub-runtime";
+import { resetSettingsForTest, Settings } from "@linxiraos/pi-coding-agent/config/settings";
+import { agentTranscriptSource } from "@linxiraos/pi-coding-agent/modes/agent-hub-runtime";
 import { fullscreenMenuView, transcriptFocus } from "../src/modes/controllers/selector-views";
-import { type AgentKind, AgentRegistry } from "@oh-my-pi/pi-coding-agent/registry/agent-registry";
-import { createTestTerminal, type TestTerminal } from "@oh-my-pi/pi-tui/testing/terminal";
-import { currentTheme } from "@oh-my-pi/pi-tui/theme/runtime";
+import { type AgentKind, AgentRegistry } from "@linxiraos/pi-coding-agent/registry/agent-registry";
+import { createTestTerminal, type TestTerminal } from "@linxiraos/pi-tui/testing/terminal";
+import { currentTheme } from "@linxiraos/pi-tui/theme/runtime";
 import { AgentTranscriptViewer } from "../src/ui/overlays/panels/agent-transcript-viewer";
 import { AgentTranscriptViewerModel } from "../src/ui/overlays/panels/agent-transcript-viewer-model";
 

@@ -9,7 +9,7 @@
 import { afterEach, describe, expect, it, spyOn, vi } from "bun:test";
 import * as fs from "node:fs";
 import * as path from "node:path";
-import { createWorkerSubprocess, type SpawnedSubprocess } from "@oh-my-pi/pi-coding-agent/subprocess/worker-client";
+import { createWorkerSubprocess, type SpawnedSubprocess } from "@linxiraos/pi-coding-agent/subprocess/worker-client";
 
 interface FakeWorkerOutbound {
 	type: "pong";
@@ -151,8 +151,8 @@ describe("malformed worker IPC frame does not terminate the parent", () => {
 		// Runs in a spawned `bun -e` parent that installs the postmortem
 		// uncaughtException handler under test, as the CLI does at startup.
 		const wrapperScript = `
-			import { postmortem } from "@oh-my-pi/pi-utils";
-			import { createWorkerSubprocess } from "@oh-my-pi/pi-coding-agent/subprocess/worker-client";
+			import { postmortem } from "@linxiraos/pi-utils";
+			import { createWorkerSubprocess } from "@linxiraos/pi-coding-agent/subprocess/worker-client";
 			postmortem.installProcessHandlers();
 			const worker = createWorkerSubprocess({
 				spawnCommand: { cmd: [process.execPath, "-e", ${JSON.stringify(childScript)}] },
@@ -185,8 +185,8 @@ describe("malformed worker IPC frame does not terminate the parent", () => {
 		// so a genuine bug is never silently swallowed as a worker IPC frame.
 		const repoRoot = path.resolve(import.meta.dir, "..");
 		const wrapperScript = `
-			import { postmortem } from "@oh-my-pi/pi-utils";
-			import "@oh-my-pi/pi-coding-agent/subprocess/worker-client";
+			import { postmortem } from "@linxiraos/pi-utils";
+			import "@linxiraos/pi-coding-agent/subprocess/worker-client";
 			postmortem.installProcessHandlers();
 			process.stdout.write("BEFORE_THROW");
 			queueMicrotask(() => { throw new TypeError("Unable to deserialize data."); });
