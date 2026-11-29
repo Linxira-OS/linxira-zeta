@@ -1,13 +1,12 @@
+import { errorMessage } from "@linxiraos/pi-utils";
 import { AgentRegistry } from "../registry/agent-registry";
 import type { AgentSession } from "../session/agent-session";
 import type { AgentSessionHandle } from "../session/agent-session-handle";
-import { LIVE_DISABLED_MESSAGE, LIVE_FEATURE_ENABLED } from "../live/feature-gate";
 import { clearApprovalGrants } from "../tools/approval-cache";
 import { clearSubmittedText } from "./helpers/draft";
 import { shutdownHandlerTui } from "./helpers/shutdown";
-import { commandConsumed, errorMessage, usage } from "./helpers/parse";
+import { commandConsumed, usage } from "./helpers/parse";
 import type { SlashCommandSpec } from "./types";
-import { M } from "../i18n";
 import { agentPauseGate } from "@linxiraos/pi-agent-core";
 import { signal } from "@linxiraos/pi-tui";
 import type { Settings } from "../config/settings";
@@ -149,8 +148,6 @@ export const BUILTIN_CONTROL_SLASH_COMMANDS: ReadonlyArray<SlashCommandSpec> = [
 		name: "live",
 		icon: "voice",
 		description: "Start Codex-backed realtime voice mode",
-		enabled: () => LIVE_FEATURE_ENABLED,
-		disabledMessage: LIVE_DISABLED_MESSAGE,
 		handleTui: async (_command, runtime) => {
 			clearSubmittedText(runtime);
 			await runtime.ctx.handleLiveCommand();
@@ -159,7 +156,7 @@ export const BUILTIN_CONTROL_SLASH_COMMANDS: ReadonlyArray<SlashCommandSpec> = [
 	{
 		name: "record",
 		icon: "export",
-		description: M.cmdRecord,
+		description: "Start or stop recording this screen to a replayable file (omp play)",
 		handleTui: async (_command, runtime) => {
 			clearSubmittedText(runtime);
 			await runtime.ctx.toggleRecording();
@@ -182,17 +179,6 @@ export const BUILTIN_CONTROL_SLASH_COMMANDS: ReadonlyArray<SlashCommandSpec> = [
 			clearApprovalGrants(runtime.settings.getAgentDir());
 			await runtime.output("Remembered approvals forgotten; the next read or write asks again.");
 			return commandConsumed();
-		},
-	},
-	{
-		name: "sidebar",
-		icon: "gauge",
-		description: () => M.cmdSidebar,
-		getTuiAutocompleteDescription: runtime =>
-			cfgTuiSidebar.get(runtime.ctx.settings) ? M.acSidebarOn : M.acSidebarOff,
-		handleTui: (_command, runtime) => {
-			clearSubmittedText(runtime);
-			toggleSidebarSetting(runtime.ctx.settings);
 		},
 	},
 	{

@@ -3,6 +3,7 @@ import * as path from "node:path";
 import { ThinkingLevel } from "@linxiraos/pi-agent-core/thinking";
 import { Ellipsis } from "@linxiraos/pi-natives";
 import { expandWindowsLongPath, getWindowsShortPath } from "@linxiraos/pi-natives/path";
+import { flattenLine } from "@linxiraos/pi-tui/text/sanitize";
 import { pluralize, sanitizeText } from "@linxiraos/pi-utils";
 import { replaceTabs, truncateToWidth } from "./text-width";
 
@@ -98,11 +99,6 @@ export const TRUNCATE_LENGTHS = {
 	/** Idle recap status line (~40-word LLM reply) */
 	RECAP: 280,
 } as const;
-
-/** Collapse a possibly multi-line string into one line; whitespace runs (tabs included) become one space. */
-export function flattenLine(text: string): string {
-	return text.replace(/\s+/g, " ").trim();
-}
 
 /**
  * Collapse a possibly multi-line string into a single line, then truncate it to

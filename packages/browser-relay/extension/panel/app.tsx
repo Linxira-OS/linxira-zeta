@@ -4,7 +4,7 @@
  */
 import { OmpMark } from "@linxiraos/browser-panel/src/components/shell/OmpMark";
 import type { Notice } from "@linxiraos/browser-panel/src/lib/client";
-import { isRecord } from "@linxiraos/pi-utils/type-guards";
+import { errorMessage, isRecord } from "@linxiraos/pi-utils/type-guards";
 import { ImagePlus, X } from "lucide-react";
 import { type ReactNode, useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import type {
@@ -45,9 +45,9 @@ import type { WorkerClient } from "./worker-client";
 /** Name the panel joins collab rooms under; the terminal shows it next to panel prompts. */
 const GUEST_NAME = "chrome";
 /** chrome.storage.local key (panel-owned): directories recent panel sessions started in, newest first. */
-const RECENT_DIRS_KEY = "zeta.recentDirs";
+const RECENT_DIRS_KEY = "omp.recentDirs";
 /** chrome.storage.session key (panel-owned): tabs and tab group of each conversation, by session id. */
-const CONVERSATIONS_KEY = "zeta.panel.conversations";
+const CONVERSATIONS_KEY = "omp.panel.conversations";
 const TOAST_MS = 3000;
 const ERROR_TOAST_MS = 6000;
 const COMPACTION_NOTICE = /^(?:compacting context|context compacted|compaction (?:aborted|failed))/i;
@@ -85,10 +85,6 @@ function normalizeDirs(raw: unknown): string[] {
 	return Array.isArray(raw) ? raw.filter((dir): dir is string => typeof dir === "string") : [];
 }
 
-function errorText(error: unknown): string {
-	return error instanceof Error ? error.message : String(error);
-}
-
 function basename(path: string): string {
 	const trimmed = path.replace(/\/+$/, "");
 	return trimmed.slice(trimmed.lastIndexOf("/") + 1) || path;
@@ -100,7 +96,7 @@ function titleFrom(prompt: string): string {
 	return words.length > 40 ? `${words.slice(0, 39)}…` : words || "New chat";
 }
 
-/** The most recently started zeta the panel may control. */
+/** The most recently started omp the panel may control. */
 function newestHost(hosts: readonly PanelCollabHost[]): PanelCollabHost | undefined {
 	return hosts.filter(host => host.access === "control").sort((a, b) => b.startedAt - a.startedAt)[0];
 }
@@ -144,7 +140,7 @@ function replyAfter(session: PanelSession, from: number): Promise<string> {
 			// The turn's entries can land a beat after `working` clears; wait for them.
 			if (text !== "") finish(() => resolve(text));
 		};
-		const timer = window.setTimeout(() => finish(() => reject(new Error("zeta did not answer in time"))), 300_000);
+		const timer = window.setTimeout(() => finish(() => reject(new Error("omp did not answer in time"))), 300_000);
 		const unsubscribe = session.subscribe(check);
 	});
 }
@@ -220,7 +216,7 @@ function SecondaryTab(props: { session: RpcSessionInfo; onOpen(): void }): React
 				<div className="pn-empty-tile">
 					<OmpMark size={22} />
 				</div>
-				<div className="pn-secondary-title">zeta is working in another tab</div>
+				<div className="pn-secondary-title">omp is working in another tab</div>
 				<div className="pn-secondary-name">{props.session.title}</div>
 				<button type="button" className="sh-btn sh-btn-primary pn-btn pn-btn--open" onClick={props.onOpen}>
 					Open chat
@@ -271,7 +267,7 @@ export function App({ worker, windowId }: { worker: WorkerClient; windowId: numb
 	const view = snapshot ?? EMPTY_SNAPSHOT;
 	const working = view.working;
 	const title =
-		session === null ? "New chat" : (view.state?.sessionName ?? view.header?.title ?? session.title) || "zeta";
+		session === null ? "New chat" : (view.state?.sessionName ?? view.header?.title ?? session.title) || "omp";
 	const conversation = session === null ? undefined : conversations[session.id];
 
 	const notify = useCallback((level: Notice["level"], message: string): void => {
@@ -346,7 +342,7 @@ export function App({ worker, windowId }: { worker: WorkerClient; windowId: numb
 			} catch (error) {
 				setStrip({
 					tone: "error",
-					message: `Couldn’t attach to ${hostTitle(host)}: ${errorText(error)}`,
+					message: `Couldn’t attach to ${hostTitle(host)}: ${errorMessage(error)}`,
 					action: { label: "Retry", run: () => void attachHost(host) },
 				});
 			}
@@ -375,7 +371,7 @@ export function App({ worker, windowId }: { worker: WorkerClient; windowId: numb
 	);
 
 	const newChat = useCallback((): void => {
-		// Already on the newest zeta: a new chat is then a blank panel chat, never a hop to some other terminal.
+		// Already on the newest omp: a new chat is then a blank panel chat, never a hop to some other terminal.
 		const host = settings.value.newChat === "attach" ? newestHost(hosts) : undefined;
 		if (host !== undefined && !(attached?.kind === "collab" && attached.instanceId === host.instanceId))
 			void attachHost(host);
@@ -389,7 +385,7 @@ export function App({ worker, windowId }: { worker: WorkerClient; windowId: numb
 				setHosts(list);
 				return list;
 			},
-			// No relay, no running zeta to list.
+			// No relay, no running omp to list.
 			() => {
 				setHosts([]);
 				return [];
@@ -448,7 +444,7 @@ export function App({ worker, windowId }: { worker: WorkerClient; windowId: numb
 			error => {
 				setStrip({
 					tone: "error",
-					message: `Stop didn’t reach zeta: ${errorText(error)}`,
+					message: `Stop didn’t reach omp: ${errorMessage(error)}`,
 					action: { label: "Retry", run: stop },
 				});
 			},
@@ -572,15 +568,15 @@ export function App({ worker, windowId }: { worker: WorkerClient; windowId: numb
 				const tabIds = [...new Set([...(before?.tabIds ?? []), ...promptTabIds])];
 				updateConversation(target.id, { tabIds, groupId: before?.groupId });
 				if (tabIds.length > 0) {
-					const groupTitle = `zetacode · ${target.getSnapshot().state?.sessionName ?? target.title}`;
+					const groupTitle = `omp · ${target.getSnapshot().state?.sessionName ?? target.title}`;
 					worker.request("groupTabs", { tabIds, title: groupTitle, groupId: before?.groupId }).then(
 						({ groupId }) => updateConversation(target.id, { tabIds, groupId }),
-						error => notify("warning", `Couldn’t group the conversation’s tabs: ${errorText(error)}`),
+						error => notify("warning", `Couldn’t group the conversation’s tabs: ${errorMessage(error)}`),
 					);
 				}
 			} catch (error) {
 				composerRef.current?.restore(outgoing);
-				setStrip({ tone: "error", message: `Couldn’t send: ${errorText(error)}` });
+				setStrip({ tone: "error", message: `Couldn’t send: ${errorMessage(error)}` });
 			}
 		},
 		[worker, startRpc, settings.value.defaultCwd, shortcuts.set, updateConversation, notify],
@@ -610,7 +606,7 @@ export function App({ worker, windowId }: { worker: WorkerClient; windowId: numb
 	const copyMarkdown = useCallback((): void => {
 		void navigator.clipboard.writeText(transcriptMarkdown(timeline())).then(
 			() => notify("info", "Transcript copied as Markdown"),
-			error => notify("error", `Couldn’t copy: ${errorText(error)}`),
+			error => notify("error", `Couldn’t copy: ${errorMessage(error)}`),
 		);
 	}, [timeline, notify]);
 
@@ -640,7 +636,7 @@ export function App({ worker, windowId }: { worker: WorkerClient; windowId: numb
 			const { filename } = await worker.request("exportGif", { frames });
 			notify("info", `Saved ${filename}`);
 		} catch (error) {
-			notify("error", `GIF export failed: ${errorText(error)}`);
+			notify("error", `GIF export failed: ${errorMessage(error)}`);
 		}
 	}, [timeline, worker, notify]);
 
@@ -650,7 +646,7 @@ export function App({ worker, windowId }: { worker: WorkerClient; windowId: numb
 		setCompacting(true);
 		target
 			.compact()
-			.catch(error => notify("error", `Compaction failed: ${errorText(error)}`))
+			.catch(error => notify("error", `Compaction failed: ${errorMessage(error)}`))
 			.finally(() => setCompacting(false));
 	}, [notify]);
 
@@ -711,7 +707,7 @@ export function App({ worker, windowId }: { worker: WorkerClient; windowId: numb
 				case "open-tab-group": {
 					const first = conversation?.tabIds[0];
 					if (first !== undefined)
-						worker.request("focusTab", { tabId: first }).catch(error => notify("error", errorText(error)));
+						worker.request("focusTab", { tabId: first }).catch(error => notify("error", errorMessage(error)));
 					break;
 				}
 			}
@@ -809,7 +805,7 @@ export function App({ worker, windowId }: { worker: WorkerClient; windowId: numb
 			return {
 				key: `exit-${session.id}`,
 				tone: "error",
-				message: `zetacode exited${exited.code === null ? "" : ` (code ${exited.code})`}${detail === "" ? "." : `: ${detail}`}`,
+				message: `omp exited${exited.code === null ? "" : ` (code ${exited.code})`}${detail === "" ? "." : `: ${detail}`}`,
 				action: { label: "New chat", run: () => show(null, null) },
 			};
 		}
@@ -831,7 +827,7 @@ export function App({ worker, windowId }: { worker: WorkerClient; windowId: numb
 	}, [session, exited, view.phase, view.endedReason, contextPercent, compacting, compact, show]);
 	const shownStrip = strip ?? (derivedStrip !== null && derivedStrip.key !== dismissedStrip ? derivedStrip : null);
 
-	// No relay banner: chat runs over the native host, and the relay is down whenever no zeta is driving a tab.
+	// No relay banner: chat runs over the native host, and the relay is down whenever no omp is driving a tab.
 	const banner =
 		session !== null && (view.phase === "connecting" || view.phase === "waiting")
 			? "Joining session…"
@@ -883,10 +879,10 @@ export function App({ worker, windowId }: { worker: WorkerClient; windowId: numb
 			meta: "copy command",
 			disabled: sessionId === undefined,
 			onSelect: () => {
-				const command = `zetacode --resume ${sessionId}`;
+				const command = `omp --resume ${sessionId}`;
 				void navigator.clipboard.writeText(command).then(
 					() => notify("info", `Copied “${command}”. Paste it in a terminal.`),
-					error => notify("error", `Couldn’t copy: ${errorText(error)}`),
+					error => notify("error", `Couldn’t copy: ${errorMessage(error)}`),
 				);
 			},
 		},
@@ -939,7 +935,7 @@ export function App({ worker, windowId }: { worker: WorkerClient; windowId: numb
 				onOpenRpc={openRpc}
 				onNewIn={cwd => {
 					startRpc(cwd, basename(cwd), activeTab === null ? [] : [activeTab.tabId]).catch(error =>
-						setStrip({ tone: "error", message: `Couldn’t start zeta in ${cwd}: ${errorText(error)}` }),
+						setStrip({ tone: "error", message: `Couldn’t start omp in ${cwd}: ${errorMessage(error)}` }),
 					);
 				}}
 				onNewChat={newChat}
@@ -953,7 +949,7 @@ export function App({ worker, windowId }: { worker: WorkerClient; windowId: numb
 							openRpc(owner);
 							const main = owner.tabIds[0];
 							if (main !== undefined)
-								worker.request("focusTab", { tabId: main }).catch(error => notify("error", errorText(error)));
+								worker.request("focusTab", { tabId: main }).catch(error => notify("error", errorMessage(error)));
 						}}
 					/>
 				) : (
@@ -1020,7 +1016,7 @@ export function App({ worker, windowId }: { worker: WorkerClient; windowId: numb
 					onRunShortcut={shortcut => {
 						worker.request("runShortcut", { shortcutId: shortcut.id }).then(
 							() => notify("info", `Started /${shortcut.name}`),
-							error => notify("error", `Couldn’t run /${shortcut.name}: ${errorText(error)}`),
+							error => notify("error", `Couldn’t run /${shortcut.name}: ${errorMessage(error)}`),
 						);
 					}}
 					onClose={() => setSheet(null)}

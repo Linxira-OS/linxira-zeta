@@ -1,18 +1,18 @@
 /**
  * Figures.
  *
- * - `image` `zeta.figure` (an SVG figure, a fenced SVG): the raster, at most
+ * - `image` `omp.figure` (an SVG figure, a fenced SVG): the raster, at most
  *   two cells short of the width; its `[Image: …]` label where it cannot be
  *   drawn.
- * - `image` `zeta.figure.svg` (an SVG fence inside a reply): the raster, else
+ * - `image` `omp.figure.svg` (an SVG fence inside a reply): the raster, else
  *   the fence's code as the reply's Markdown draws it.
- * - `image` `zeta.figure.chart`: a table's chart under a blank row (inside a
+ * - `image` `omp.figure.chart`: a table's chart under a blank row (inside a
  *   reply: no blank row, and nothing where images cannot be drawn).
- * - `md` `zeta.figure.code`: a fence's Markdown with the standard inset.
- * - `text` `zeta.figure.pending`: `Drawing SVG…`, one cell in.
- * - `image`/`web` `zeta.embed`: the picture (a frame's captured still), else
+ * - `md` `omp.figure.code`: a fence's Markdown with the standard inset.
+ * - `text` `omp.figure.pending`: `Drawing SVG…`, one cell in.
+ * - `image`/`web` `omp.embed`: the picture (a frame's captured still), else
  *   ` ▣ <name>` dim, with why it is not shown where images can be drawn.
- * - `col` `zeta.figures` (a reply with figures): its runs set off by blank
+ * - `col` `omp.figures` (a reply with figures): its runs set off by blank
  *   rows, prose Markdown with the standard inset.
  */
 import type { UiNode } from "@linxiraos/pi-tui";
@@ -22,6 +22,7 @@ import { stack, styledText } from "@linxiraos/pi-tui/term/painters/layout";
 import { renderMarkdownFrame } from "@linxiraos/pi-tui/text/markdown/index";
 import { truncate } from "@linxiraos/pi-tui/text/width";
 import type { TspSpan } from "@linxiraos/pi-wire";
+import { sanitizeText } from "@linxiraos/pi-utils";
 import { terminalPaddingX } from "../terminal-padding";
 import type { EmbedTerm } from "../../transcript/figures/embed";
 import type { FigureTerm } from "../../transcript/figures/svg-figure";
@@ -52,26 +53,26 @@ function drawable(node: UiNode, cx: PaintContext): boolean {
 	return cx.images !== undefined && propsOf<{ blob: string }>(node).blob !== undefined;
 }
 
-defineRolePainter("image", "zeta.figure", (node, cx) => paintImage(node, figureRoom(cx)));
+defineRolePainter("image", "omp.figure", (node, cx) => paintImage(node, figureRoom(cx)));
 
-defineRolePainter("image", "zeta.figure.svg", (node, cx): Block => {
+defineRolePainter("image", "omp.figure.svg", (node, cx): Block => {
 	if (drawable(node, cx)) return paintImage(node, figureRoom(cx));
 	const code = termOf<FigureTerm>(node).code;
 	return code ? { rows: paddedMarkdown(cx, code) } : EMPTY_BLOCK;
 });
 
-defineRolePainter("image", "zeta.figure.chart", (node, cx): Block => {
+defineRolePainter("image", "omp.figure.chart", (node, cx): Block => {
 	const inline = termOf<ChartTerm>(node).inline === true;
 	if (inline) return drawable(node, cx) ? paintImage(node, figureRoom(cx)) : EMPTY_BLOCK;
 	return { rows: ["", ...paintImage(node, figureRoom(cx)).rows] };
 });
 
-defineRolePainter("md", "zeta.figure.code", (node, cx) => {
+defineRolePainter("md", "omp.figure.code", (node, cx) => {
 	const text = propsOf<{ text: string }>(node).text ?? "";
 	return text.trim() ? { rows: paddedMarkdown(cx, text) } : EMPTY_BLOCK;
 });
 
-defineRolePainter("text", "zeta.figure.pending", (node, cx) => {
+defineRolePainter("text", "omp.figure.pending", (node, cx) => {
 	const spans = propsOf<{ spans: readonly TspSpan[] }>(node).spans ?? [];
 	return { rows: [truncate(` ${styledText(cx.theme, spans)}`, cx.width)] };
 });
@@ -92,8 +93,8 @@ function pageUrl(link: EmbedTerm["link"]): string | undefined {
 function paintEmbed(node: UiNode, cx: PaintContext): Block {
 	const term = termOf<EmbedTerm>(node);
 	const picture = node.kind === "image" ? propsOf<{ blob: string; w: number; h: number }>(node) : term.still;
-	const label = term.label ?? "";
-	const page = node.kind === "web";
+	const label = sanitizeText(term.label ?? "").replace(/\s+/g, " ");
+	const page = term.page === true;
 	const visit = page && cx.hyperlinks ? pageUrl(term.link) : undefined;
 	const visitRow = (text: string): string => {
 		const room = Math.max(1, cx.width - 2 - VISIT.length);
@@ -104,7 +105,7 @@ function paintEmbed(node: UiNode, cx: PaintContext): Block {
 		const room = cx.height === undefined || drawn.rows.length < cx.height;
 		return visit && room ? { rows: [...drawn.rows, visitRow(`▣ ${label}`)] } : drawn;
 	}
-	const why = cx.images && term.error ? ` — ${term.error}` : "";
+	const why = cx.images && term.error ? ` — ${sanitizeText(term.error).replace(/\s+/g, " ")}` : "";
 	if (visit) return { rows: [visitRow(`▣ ${label}${why}`)] };
 	const row = cx.theme.fg("dim", truncate(`▣ ${label}${why}`, Math.max(1, cx.width - 1)));
 	// A picture's note links to its file or address.
@@ -117,10 +118,11 @@ function paintEmbed(node: UiNode, cx: PaintContext): Block {
 	return { rows: [` ${linked}`] };
 }
 
-defineRolePainter("image", "zeta.embed", paintEmbed);
-defineRolePainter("web", "zeta.embed", paintEmbed);
+defineRolePainter("image", "omp.embed", paintEmbed);
+defineRolePainter("web", "omp.embed", paintEmbed);
+defineRolePainter("text", "omp.embed", paintEmbed);
 
-defineRolePainter("col", "zeta.figures", (node, cx) => {
+defineRolePainter("col", "omp.figures", (node, cx) => {
 	const paddingX = terminalPaddingX();
 	const pad = " ".repeat(paddingX);
 	const blocks = node.children().map((child): Block => {

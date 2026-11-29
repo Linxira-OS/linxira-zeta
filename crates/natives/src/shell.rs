@@ -225,7 +225,7 @@ pub struct MinimizerOptions {
 	/// Kill-switch to fall back to the pre-PR (legacy) filter behavior for
 	/// grep / find / pytest. When `Some(true)`, filters that opted into the
 	/// always-shrink Tier 1 / Tier 2 behavior skip the new code path. When
-	/// `None`, defers to the `OMP_MINIMIZER_LEGACY_FILTERS` env var.
+	/// `None`, defers to the `ZETA_MINIMIZER_LEGACY_FILTERS` env var.
 	pub legacy_filters:       Option<bool>,
 }
 
@@ -660,6 +660,20 @@ impl Shell {
 		self.inner.live_background_job_count().await
 	}
 
+	/// Every live external this shell session holds, whether a run is in
+	/// flight or not: background jobs (`cmd &`, `nohup cmd &`) earlier runs
+	/// left running included. Each is unreaped while held, so its pid names
+	/// it. Empty once the session is gone.
+	#[napi]
+	pub fn held_processes(&self) -> Vec<HeldProcess> {
+		self
+			.inner
+			.held_processes()
+			.into_iter()
+			.map(|(pid, detached)| HeldProcess { pid, detached })
+			.collect()
+	}
+
 	/// Pids of the still-alive processes spawned by this session's in-flight
 	/// `run`, in spawn order: foreground commands, pipeline stages, and `&`
 	/// jobs started by that run. Builtins run in-process and never appear.
@@ -672,8 +686,18 @@ impl Shell {
 	}
 }
 
-/// Run the pi-shell engine as a process shell in this process (`zetacode zsh`,
-/// `zetacode bash`, `zetacode sh`).
+/// A live external a shell session holds ([`Shell::held_processes`]).
+#[napi(object)]
+pub struct HeldProcess {
+	/// OS process id.
+	pub pid:      i32,
+	/// It runs in a detached tree: started under the shell's `nohup`, which
+	/// does not mask `SIGHUP`, so this is how such a process is told apart.
+	pub detached: bool,
+}
+
+/// Run the shell engine as a process shell in this process (`omp zsh`,
+/// `omp bash`, `omp sh`).
 ///
 /// `argv` is the shell's whole command line,
 /// `argv[0]` naming it (`zsh`, `bash` or `sh` pick the dialect), as a real

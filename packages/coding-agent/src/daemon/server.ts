@@ -6,7 +6,7 @@
  */
 import * as fs from "node:fs/promises";
 import { execReplace, FileLock, type IpcConnection, IpcServer } from "@linxiraos/pi-natives";
-import { isEnoent, isRecord, logger, postmortem, setProcessName } from "@linxiraos/pi-utils";
+import { errorMessage, isEnoent, isRecord, logger, postmortem, setProcessName } from "@linxiraos/pi-utils";
 import { daemonBuildId } from "./build";
 import { isSameProcess, processStartTime } from "./children";
 import type { ModuleClient, ModuleTunnel } from "./module";
@@ -119,10 +119,6 @@ class DaemonConnection implements UnitConnection {
 		if (this.tunnel || this.connection.closed) return;
 		this.connection.send(JSON.stringify(event));
 	}
-}
-
-function errorMessage(error: unknown): string {
-	return error instanceof Error ? error.message : String(error);
 }
 
 function parseHello(line: string): DaemonHello {
@@ -567,7 +563,7 @@ export async function startDaemonFromEnvironment(): Promise<void> {
 			graceMsFromEnv(DAEMON_RESUME_LEASE_GRACE_ENV, DAEMON_RESUME_LEASE_GRACE_MS),
 			graceMsFromEnv(DAEMON_IDLE_EXIT_GRACE_ENV, DAEMON_IDLE_EXIT_GRACE_MS),
 		);
-		const cancelCleanup = postmortem.register("omp-daemon", () => daemon?.shutdown());
+		const cancelCleanup = postmortem.register("zetacode-daemon", () => daemon?.shutdown());
 		try {
 			await daemon.run();
 		} finally {

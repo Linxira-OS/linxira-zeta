@@ -1,10 +1,10 @@
 import * as vcs from "@linxiraos/pi-natives/vcs";
-import { prompt } from "@linxiraos/pi-utils";
+import { errorMessage, prompt } from "@linxiraos/pi-utils";
 import { draftFor } from "../commit/selective/prelude-definition";
 import { M } from "../i18n";
 import commitRequestTemplate from "../prompts/commit-request.md" with { type: "text" };
 import { MAIN_AGENT_ID } from "../registry/agent-registry";
-import { errorMessage, usage } from "./helpers/parse";
+import { usage } from "./helpers/parse";
 import type { SlashCommandSpec } from "./types";
 
 /** Recent commit subjects shown to the agent for style. */

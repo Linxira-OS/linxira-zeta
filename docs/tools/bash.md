@@ -22,19 +22,18 @@
 
 ## Inputs
 
-| Field        | Type                                                               | Required | Description                                                                                                                                                                                                                                                                                                                        |
-| ------------ | ------------------------------------------------------------------ | -------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `command`    | `string`                                                           | Yes      | Shell command text to execute. A leading `cd <path> && ...` is rewritten into `cwd` only when `cwd` was omitted.                                                                                                                                                                                                                   |
-| `timeout`    | `number`                                                           | No       | Timeout in seconds. Default `300`. `0` disables the deadline. Nonzero values (including the default) are capped by a positive `tools.maxTimeout`, then clamped to `1..3600`.                                                                                                                                                       |
-| `cwd`        | `string`                                                           | No       | Working directory, resolved against `session.cwd` via `resolveToCwd`, or a registered internal URL directory for embedded-shell execution. Must exist and be a directory.                                                                                                                                                          |
-| `pty`        | `boolean`                                                          | No       | Request PTY mode. Default `false` for finite commands, `true` for named services. Foreground PTY requires a UI and `PI_NO_PTY !== "1"`; named services forward this setting to the broker.                                                                                                                                         |
-| `async`      | `boolean`                                                          | No       | Background execution request. Present only when `async.enabled` is true for the session. Returns immediately with a job id instead of waiting; it does not change the effective deadline, including a disabled deadline from `timeout: 0`.                                                                                         |
-| `notify`     | `string`                                                           | No       | Rust-syntax regex (as `grep`). Each output line it matches reaches the session as an `async-notify` follow-up while the command runs. Without `name` it starts the command as a background job, as `async: true` does (needs `async.enabled`); with `name` the launch broker matches the service's output. Blank is unset.         |
-| `name`       | `string`                                                           | No       | Project-unique supervised service name: 1–48 letters, numbers, dots, underscores, or hyphens, starting with a letter or number. Present only when `launch.enabled` and Bash is active. Blank names select finite-command mode. A live name restarts using the new spec. Incompatible with `async: true` or any supplied `timeout`. |
-| `previewUrl` | `string`                                                           | No       | Explicit absolute HTTP(S) URL for a named web development server, without embedded credentials. The broker canonicalizes and retains it for Studio's task preview. It is never inferred from output. Older brokers that cannot retain it reject the launch before starting or replacing a service.                                 |
-| `ready`      | `{ log?: string; port?: number; host?: string; timeout?: number }` | No       | Service readiness requires a nonblank log regex and/or integer TCP port `1..65535`; all supplied conditions must pass. Host defaults to `127.0.0.1`, timeout to 30 seconds (clamped to `0.05..3600`). Without `name`, a nonempty spec is ignored with a notice.                                                                    |
+| Field     | Type                                                               | Required | Description                                                                                                                                                                                                                                                                                                                        |
+| --------- | ------------------------------------------------------------------ | -------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `command` | `string`                                                           | Yes      | Shell command text to execute. A leading `cd <path> && ...` is rewritten into `cwd` only when `cwd` was omitted.                                                                                                                                                                                                                   |
+| `timeout` | `number`                                                           | No       | Timeout in seconds. Default `300`. `0` disables the deadline. Nonzero values (including the default) are capped by a positive `tools.maxTimeout`, then clamped to `1..3600`.                                                                                                                                                       |
+| `cwd`     | `string`                                                           | No       | Working directory, resolved against `session.cwd` via `resolveToCwd`, or a registered internal URL directory for embedded-shell execution. Must exist and be a directory.                                                                                                                                                          |
+| `pty`     | `boolean`                                                          | No       | Request PTY mode. Default `false` for finite commands, `true` for named services. Foreground PTY requires a UI and `PI_NO_PTY !== "1"`; named services forward this setting to the broker.                                                                                                                                         |
+| `async`   | `boolean`                                                          | No       | Background execution request. Present only when `async.enabled` is true for the session. Returns immediately with a job id instead of waiting; it does not change the effective deadline, including a disabled deadline from `timeout: 0`.                                                                                         |
+| `notify`  | `string`                                                           | No       | Rust-syntax regex (as `grep`). Each output line it matches reaches the session as an `async-notify` follow-up while the command runs. Without `name` it starts the command as a background job, as `async: true` does (needs `async.enabled`); with `name` the launch broker matches the service's output. Blank is unset.         |
+| `name`    | `string`                                                           | No       | Project-unique supervised service name: 1–48 letters, numbers, dots, underscores, or hyphens, starting with a letter or number. Present only when `launch.enabled` and Bash is active. Blank names select finite-command mode. A live name restarts using the new spec. Incompatible with `async: true` or any supplied `timeout`. |
+| `ready`   | `{ log?: string; port?: number; host?: string; timeout?: number }` | No       | Service readiness requires a nonblank log regex and/or integer TCP port `1..65535`; all supplied conditions must pass. Host defaults to `127.0.0.1`, timeout to 30 seconds (clamped to `0.05..3600`). Without `name`, a nonempty spec is ignored with a notice.                                                                    |
 
-There is no `env` input. Every command and named service also gets `PI_SESSION_ID`, `PI_SESSION_FILE` (the transcript's absolute path, empty when the session is not persisted), and `PI_TOOL_CALL_ID` (the id of the running `bash` call), read when the call starts; see [environment variables](../environment-variables.md#set-by-the-bash-tool). Named services otherwise inherit the configured shell environment; put command-specific assignments in `command`.
+There is no `env` input. Every command and named service also gets `PI_SESSION_ID`, `PI_SESSION_FILE` (the transcript's absolute path, empty when the session is not persisted), and `PI_TOOL_CALL_ID` (the id of the running `bash` call), read when the call starts; see [environment variables](../environment-variables.md#set-for-session-commands). Named services otherwise inherit the configured shell environment; put command-specific assignments in `command`.
 
 Without `name`, `pty`, or a client terminal, commands run in the embedded bash engine (bash 5.3 semantics), even when `shellPath` points to PowerShell or another external shell. `shellPath` selects the external shell for named services, supported terminal routes, and interactive `!` commands; a bash path may still supply environment and rc snapshots to the embedded session. To use PowerShell syntax in a plain tool call, invoke `pwsh -Command '...'` explicitly, quoting so the embedded shell preserves PowerShell's `$` variables.
 
@@ -44,7 +43,6 @@ Named service example:
 {
 	"command": "python3 -m http.server 8765",
 	"name": "web",
-	"previewUrl": "http://127.0.0.1:8765/",
 	"ready": { "port": 8765 }
 }
 ```
@@ -109,6 +107,7 @@ The tool returns a `text` content block plus optional `details` and image blocks
    - `details.async`: `{ state: "running", jobId, type: "bash" }`.
    - `read proc://` lists owned jobs and project services; `read proc://<id>` inspects status/output without consuming result delivery; `write proc://<id>/kill` with empty `content` cancels the job.
 - Success, named service (`name`): executes `command` through the user's shell under the launch broker, returning readiness, exit, or readiness timeout with state and log tail. A live name is stopped and restarted with the new spec; exit notifications still auto-deliver. `read proc://<name>` inspects status/logs; `write proc://<name>` sends stdin (appends Enter unless content already ends with newline, including empty content); `write proc://<name>/kill` stops it. `write proc://<name>/mode` accepts `persist`, `session`, or `detached`.
+- `o2ctl services` shell command (embedded shell, while services can launch): `o2ctl services add <name> <pid|%job>` keeps a process the command already started (`cmd &`, `nohup cmd &`) as service `<name>` without restarting it; its output is the regular file its stdout (else stderr) writes to, when it has one. `o2ctl services ls` lists the project's services and `o2ctl services stop <name>` stops one. See [bash-tool-runtime](../bash-tool-runtime.md#the-o2ctl-services-shell-command).
 - Background progress / completion:
    - delivered through `onUpdate` / async job manager, not the initial return.
    - running updates contain tail text and `details.async.state: "running"` only after the job is considered backgrounded.
@@ -117,7 +116,7 @@ The tool returns a `text` content block plus optional `details` and image blocks
 - Background output notices (`notify`):
    - while a background job or a named service runs, each output line (stdout and stderr, as merged for the model) matching the `notify` regex is delivered as an `async-notify` follow-up; lines that match within 200 ms of the first go out together. The notice names a job by its command and a service by its name, and says whether it is still running.
    - delivery is the result's: a new turn when the session is idle, an aside between requests otherwise, and the end of a blocked `wait` (which returns `Wait interrupted by message.`, the notice following it).
-   - a job's matches belong to the transcript the job started in. A service's belong to the session that owns it, like its exit notification: the launch broker matches the output and reports only while that session's zetacode process is connected, and a resumed session receives them again. Output printed while the owner is away is not reported.
+   - a job's matches belong to the transcript the job started in. A service's belong to the session that owns it, like its exit notification: the launch broker matches the output and reports only while that session's omp process is connected, and a resumed session receives them again. Output printed while the owner is away is not reported.
    - when a service exits, its matches not sent yet, an unterminated last line included, go out at once, ahead of its exit notification, which carries no output. A job's are dropped, as its result carries the output; so are those of a stopped service or a cancelled job.
    - the notice message's `details.reports[]`: `{ id, type: "bash" | "service", pattern, lines, omitted, running, stopped }`; batches of one source queued between two injections merge into one entry.
 - Failure:
@@ -154,7 +153,7 @@ bash:
 - By default, `allow` can lower the approval tier for a simple command, but cannot approve a compound command. For example, `match: "git *"` does not approve `git status && rm -rf build`.
 - With `bash.allowCompoundCommands: true` (default `false`) and a configured POSIX shell, literal `&&` chains are evaluated per command. Every segment needs an `allow` rule to allow the chain; an unmatched segment retains normal exec-tier approval. Segment rules remain first-match-wins, any segment or chain-wide deny wins, and prompts are retained. Expansions, other shell operators, and critical command patterns do not gain an allow bypass.
 - `deny` and `prompt` check the complete command and each shell command segment (first matching restriction per segment, with `deny` taking precedence over `prompt` across segments). A rule such as `match: "rm -rf *"` therefore catches `cd /tmp && rm -rf build` and `curl http://example.com; rm -rf build` even when `curl *` matches an earlier `prompt` rule. Operator `deny` rules in `Settings.grantAuthority()` also outrank project-layer rules.
-- Both `bash.patterns` and `bashInterceptor.patterns` support [path-scoped entries](../settings.md#path-scoped-arrays) (`{ path, patterns: [...] }`), allowing repository-specific command rules in the active agent configuration (by default `~/.zeta/agent/config.yml`).
+- Both `bash.patterns` and `bashInterceptor.patterns` support [path-scoped entries](../settings.md#path-scoped-arrays) (`{ path, patterns: [...] }`), allowing repository-specific command rules to live directly in `~/.zeta/agent/config.yml`.
 - Leading `KEY=VALUE` assignments on `allow` rules are stripped only when the variable name exactly matches an entry in `bash.allowedEnvVars` or the rule's optional `env: [...]` list (no wildcards). `deny` and `prompt` rules check segments with and without leading bare `KEY=VALUE` assignments, so `FOO=1 rm -rf build` still hits `match: "rm -rf *"`. Wrapper commands such as `env FOO=1 rm -rf build` are not unwrapped.
 - Project (`.zeta/config.yml`) and `--config` overlay `bash.patterns` lists are prepended ahead of the global `config.yml` list, so repository-local rules extend your global policy without replacing it.
 
@@ -246,31 +245,12 @@ Choose the setting by the desired outcome:
    - Starts like a foreground managed job, then backgrounds it when it outlives the wait window; at capacity, Bash falls back to direct foreground execution.
 6. Named supervised service
    - Requires `launch.enabled` and an active Bash tool; `async: true` and any supplied `timeout` are incompatible and ignored with a notice.
-   - `notify` reports the service's matching output while it runs, up to 30 notices per start; starting it again re-arms it. A broker left running by an older zetacode starts the service and ignores the regex; the result then says `Ignored notify: …` instead of confirming it.
+   - `notify` reports the service's matching output while it runs, up to 30 notices per start; starting it again re-arms it. A broker left running by an older omp starts the service and ignores the regex; the result then says `Ignored notify: …` instead of confirming it.
    - Runs through the launch broker with project-unique `name`, the configured shell environment plus the session identity, PTY defaulting to `true`, and optional readiness conditions. Reusing a live name restarts it with the new spec.
    - Readiness waits for all supplied log/port conditions, service exit, or timeout. `ready.log` is a Unicode multiline regex over accumulated output: `^` and `$` match line boundaries, including after earlier startup output, and matches may span output chunks. `$` also matches at the end of the output received so far, so an anchored pattern can match a line the service has not finished writing (this lets prompts without a trailing newline match). Inspect with `read proc://<name>`.
 7. Intercepted command
    - No subprocess created.
    - Returns a `ToolError` pointing the model at the dedicated tool or named service mode.
-
-## Credentials
-
-**Credentials.** The default is that a secret never reaches a file:
-
-- **Inside the operator's own boundary** — this machine, or a container on this
-  host — the user may hand over its SSH key or root password for the agent to
-  keep **in context memory** and reuse for that target. It is **never written to
-  a file**: no credential store, no settings entry, no notes/plan/artifact/log
-  file — and never echoed back in tool output, summaries, or reports. (Keeping it
-  in context also carries it into the user's own session record under
-  `.zeta/sessions/`, which is their data directory and not a repository.)
-- **Outside that boundary** — remote hosts, third-party services — nothing is
-  stored at all: the user types the secret into the visible prompt (PTY overlay
-  or popped-out window) and the agent neither reads it back nor repeats it.
-- **The operator decides the situation.** When the user explicitly asks for a
-  secret to be remembered in context, or for how to use one to be written into a
-  document, do exactly that, for that target, and nothing wider. The default
-  above is a default — not a veto over the person who owns the machine.
 
 ## Side Effects
 
@@ -297,6 +277,7 @@ Choose the setting by the desired outcome:
 - Background work / cancellation
    - Async and auto-background jobs continue after the initial tool return, until completion, cancellation, or their deadline (unless `timeout: 0` disabled it).
    - Cancellation aborts the native run; PTY overlay dismissal also kills the PTY.
+   - Every run carries `ZETA_BASH_SESSION=<session id>`, inherited by everything it starts, even across reparenting and `setsid`; since macOS hides the environment of Apple-signed binaries, the externals the session's shells still hold (`Shell.heldProcesses()`) count as its processes too. A process is `nohup` when it ignores SIGHUP (the system `nohup`) or the shell's own `nohup` started it (which leaves SIGHUP unmasked; the held process records it). With `bash.reapBackground` on (default; forced off in RPC mode), processes a call leaves running (`cmd &`, `(cmd &)`, `nohup cmd &`) that are neither a running bash call's nor a service's are listed to the main agent in a reminder when it stops (each process once, kind `&` or `nohup`), asking it to register them with `o2ctl services add <name> <pid>` or kill them. At session end the `&` ones are SIGKILLed with their whole process tree; `nohup`'d processes and everything under them are never killed (`src/exec/session-processes.ts`, `src/session/leftover-processes.ts`).
 
 ## Limits & Caps
 

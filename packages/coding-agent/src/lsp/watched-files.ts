@@ -19,7 +19,7 @@ import * as fs from "node:fs";
 import * as path from "node:path";
 import { type } from "@linxiraos/zeta-schema";
 import { DirectoryChangeAction, type DirectoryChanges, DirectoryWatcher } from "@linxiraos/pi-natives";
-import { hasFsCode, logger } from "@linxiraos/pi-utils";
+import { hasFsCode, logger, relativePathWithinNormalizedRoot } from "@linxiraos/pi-utils";
 import { mapWithConcurrencyLimit } from "../task/parallel";
 import { FileChangeType, type FileEvent } from "./types";
 import { fileToUri, uriToFile } from "./uri";
@@ -188,9 +188,7 @@ function foldCase(p: string): string {
 
 /** `target` relative to `dir` with `/` separators, or undefined when it lies outside `dir`. */
 function relativeWithin(dir: string, target: string): string | undefined {
-	const rel = path.relative(foldCase(dir), foldCase(target));
-	if (rel === ".." || rel.startsWith(`..${path.sep}`) || path.isAbsolute(rel)) return undefined;
-	return rel.replaceAll("\\", "/");
+	return relativePathWithinNormalizedRoot(foldCase(dir), foldCase(target))?.replaceAll("\\", "/");
 }
 
 /**

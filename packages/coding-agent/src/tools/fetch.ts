@@ -7,7 +7,7 @@ import * as path from "node:path";
 import type { AgentToolResult } from "@linxiraos/pi-agent-core";
 import { type FetchImpl, getEnvApiKey, type ImageContent, type TextContent } from "@linxiraos/pi-ai";
 import { htmlToMarkdown, notebookToEditableText } from "@linxiraos/pi-natives";
-import { $which, ptree } from "@linxiraos/pi-utils";
+import { $which, errorMessage, ptree } from "@linxiraos/pi-utils";
 import {
 	type ArchiveFormat,
 	formatArchiveEntryLines,
@@ -909,10 +909,6 @@ function getArchiveFormatHint(mime: string, extensionHint: string): ArchiveForma
 	return undefined;
 }
 
-function formatErrorMessage(error: unknown): string {
-	return error instanceof Error ? error.message : String(error);
-}
-
 function binaryContentType(mime: string): string {
 	return mime || "application/octet-stream";
 }
@@ -962,13 +958,13 @@ async function withTempBinaryFile<T>(
 }
 
 async function renderNotebookPayload(bytes: Uint8Array, displayUrl: string): Promise<string> {
-	return withTempBinaryFile("omp-url-notebook-", ".ipynb", bytes, async tempPath =>
+	return withTempBinaryFile("zetacode-url-notebook-", ".ipynb", bytes, async tempPath =>
 		notebookToEditableText(await Bun.file(tempPath).text(), displayUrl),
 	);
 }
 
 async function renderSqlitePayload(bytes: Uint8Array): Promise<string> {
-	return withTempBinaryFile("omp-url-sqlite-", ".sqlite", bytes, async tempPath => {
+	return withTempBinaryFile("zetacode-url-sqlite-", ".sqlite", bytes, async tempPath => {
 		let db: Database | null = null;
 		try {
 			db = await openSqliteReadConnection(tempPath);
@@ -1031,7 +1027,7 @@ async function tryRenderBinaryPayload(
 				resultNotes,
 			);
 		} catch (error) {
-			resultNotes.push(`Notebook rendering failed: ${formatErrorMessage(error)}`);
+			resultNotes.push(`Notebook rendering failed: ${errorMessage(error)}`);
 			return buildBinaryPayloadResult(
 				url,
 				finalUrl,
@@ -1056,7 +1052,7 @@ async function tryRenderBinaryPayload(
 				resultNotes,
 			);
 		} catch (error) {
-			resultNotes.push(`SQLite rendering failed: ${formatErrorMessage(error)}`);
+			resultNotes.push(`SQLite rendering failed: ${errorMessage(error)}`);
 			return buildBinaryPayloadResult(
 				url,
 				finalUrl,
@@ -1084,7 +1080,7 @@ async function tryRenderBinaryPayload(
 				resultNotes,
 			);
 		} catch (error) {
-			resultNotes.push(`Archive rendering failed: ${formatErrorMessage(error)}`);
+			resultNotes.push(`Archive rendering failed: ${errorMessage(error)}`);
 			return buildBinaryPayloadResult(
 				url,
 				finalUrl,
@@ -1791,7 +1787,9 @@ function readUrlContentExtension(finalUrl: string): string {
 async function materializeReadUrlContent(session: ToolSession, entry: ReadUrlEntry, raw: boolean): Promise<string> {
 	// Without a session file there is no artifacts dir; a per-process temp dir still gives grep a file.
 	const root = session.getArtifactsDir?.();
-	const dir = root ? path.join(root, "url-search") : path.join(os.tmpdir(), "omp-url-search", String(process.pid));
+	const dir = root
+		? path.join(root, "url-search")
+		: path.join(os.tmpdir(), "zetacode-url-search", String(process.pid));
 	await fs.mkdir(dir, { recursive: true });
 	const hash = Bun.hash(`${raw ? "raw" : "rendered"}:${entry.details.finalUrl}`).toString(36);
 	const contentPath = path.join(dir, `${hash}${readUrlContentExtension(entry.details.finalUrl)}`);

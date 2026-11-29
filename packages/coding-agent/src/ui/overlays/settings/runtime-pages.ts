@@ -488,6 +488,7 @@ abstract class RuntimePage implements SettingsHostPage {
 				return;
 			}
 			case "change": {
+				if (!("item" in event)) return;
 				const row = this.#rows().find(candidate => candidate.id === event.item);
 				if (!row) return;
 				if (row.control.k === "choice" && typeof event.value === "string") {

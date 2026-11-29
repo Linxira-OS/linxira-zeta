@@ -32,7 +32,8 @@ import {
 } from "../async";
 import { shellChangeSnapshots } from "../commit/selective/journal";
 import { type BoardEntry, registerOnBoard } from "../daemon/client";
-import { applyDirenvPreflight, type BashResult, executeBash } from "../exec/bash-executor";
+import { applyDirenvPreflight, type BashResult, executeBash, sessionShellEnv } from "../exec/bash-executor";
+import { BASH_SESSION_ENV } from "../exec/session-processes";
 import { shellMounts, shellProcessCommand } from "../exec/shell-process";
 import { createToolCommandHandler, toolCommandNames } from "../exec/tool-command-host";
 import { InternalUrlRouter } from "../internal-urls";
@@ -55,18 +56,19 @@ import { resolveCliEntryCmd } from "../subprocess/worker-client";
 import { TerminalGraphicsDecoder } from "../utils/terminal-graphics";
 import { appendImageLinks } from "../utils/image-temp";
 import type { ToolSession } from ".";
+import { owningSessionId } from "./session-id";
 import { truncateForPrompt } from "./approval";
 import { type BashInteractiveResult, runInteractiveBashPty } from "./bash-interactive";
 import type { ShellTrace } from "@linxiraos/pi-wire";
 import { applyPatchShellInput } from "./bash-apply-patch";
 import { hostCommandUrls, urlBacking } from "./bash-host-urls";
 import { checkBashInterception } from "./bash-interceptor";
-import { checkHostProcessCommands } from "./host-process-guard";
 import { rewriteGitWorktreeAdd } from "./bash-worktree-rewrite";
 import { canUseInteractiveBashPty } from "./bash-pty-selection";
 import { resolveEvalBackends } from "./eval-backends";
 import { invalidateGithubCacheForBashCommand, invalidateGithubCacheForBashResult } from "./gh-cache-invalidation";
 import { serviceLogs, startService, type ServiceReady } from "../launch/services";
+import { O2CTL_COMMAND, runO2ctlCommand } from "../launch/o2ctl-command";
 import { findHintVisible } from "./jfind";
 import { formatArtifactErrorNotice } from "./output-meta-format";
 import { formatOutputNotice } from "./output-meta-format";
@@ -186,7 +188,7 @@ const BASH_PATTERN_APPROVAL_VALUES = new Set(["allow", "deny", "prompt"]);
  * preserves `bash` tool semantics (`$VAR`, `$(...)`, `source`, POSIX quoting,
  * `-l`) wherever a POSIX shell is available. The agent host's shell path is
  * used as a proxy for the client's, matching the near-universal ACP
- * deployment shape of an editor spawning zetacode as a co-hosted subprocess.
+ * deployment shape of an editor spawning omp as a co-hosted subprocess.
  */
 export function wrapShellLineForClientTerminal(
 	line: string,
@@ -498,9 +500,6 @@ const bashSchemaWithService = type({
 	"pty?": "boolean",
 	"notify?": "string",
 	"name?": SERVICE_NAME,
-	"previewUrl?": type("string").describe(
-		"Real HTTP(S) preview URL for a named web development server; no embedded credentials",
-	),
 	"ready?": SERVICE_READY,
 });
 
@@ -512,9 +511,6 @@ const bashSchemaWithAsyncAndService = type({
 	"async?": "boolean",
 	"notify?": "string",
 	"name?": SERVICE_NAME,
-	"previewUrl?": type("string").describe(
-		"Real HTTP(S) preview URL for a named web development server; no embedded credentials",
-	),
 	"ready?": SERVICE_READY,
 });
 
@@ -536,8 +532,6 @@ export interface BashToolInput {
 	timeout?: number;
 	cwd?: string;
 	name?: string;
-	/** Agent-declared absolute HTTP(S) preview URL of a named web development server. */
-	previewUrl?: string;
 	ready?: ServiceReady;
 	async?: boolean;
 	/**
@@ -1092,9 +1086,10 @@ export class BashTool implements AgentTool<BashToolSchema, BashToolDetails> {
 	}
 
 	/**
-	 * Session tool commands for one embedded shell run, or undefined when the session mounts none.
-	 * The handler lives as long as the run: `signal` is the run's own, and every dispatch lands in
-	 * `recorder`, after which `onChange` re-emits the run's frame.
+	 * Session tool commands for one embedded shell run, plus `o2ctl` while services can launch;
+	 * undefined when there are none. The handler lives as long as the run: `signal` is the run's
+	 * own, and every tool dispatch lands in `recorder`, after which `onChange` re-emits the run's
+	 * frame.
 	 */
 	#shellCommands(
 		names: readonly string[],
@@ -1106,40 +1101,47 @@ export class BashTool implements AgentTool<BashToolSchema, BashToolDetails> {
 			onChange?: () => void;
 		},
 	): ShellCommands | undefined {
-		if (names.length === 0) return undefined;
+		// A mounted tool of that name keeps it.
+		const o2ctl = this.#launchEnabled && !names.includes(O2CTL_COMMAND);
+		if (names.length === 0 && !o2ctl) return undefined;
 		const { recorder, onChange } = options;
+		const tools = createToolCommandHandler({
+			session: this.session,
+			toolCallId: options.toolCallId,
+			signal: options.signal,
+			context: options.context,
+			onDispatch: (dispatch, index) => {
+				recorder.finish(dispatch, index);
+				onChange?.();
+			},
+			onProgress: (dispatch, index) => {
+				recorder.progress(dispatch, index);
+				onChange?.();
+			},
+		});
 		return {
-			names: [...names],
-			handler: createToolCommandHandler({
-				session: this.session,
-				toolCallId: options.toolCallId,
-				signal: options.signal,
-				context: options.context,
-				onDispatch: (dispatch, index) => {
-					recorder.finish(dispatch, index);
-					onChange?.();
-				},
-				onProgress: (dispatch, index) => {
-					recorder.progress(dispatch, index);
-					onChange?.();
-				},
-			}),
+			names: o2ctl ? [...names, O2CTL_COMMAND] : [...names],
+			handler: request =>
+				o2ctl && request.name === O2CTL_COMMAND
+					? runO2ctlCommand(this.session, request, options.signal)
+					: tools(request),
 		};
 	}
 
 	/**
-	 * Session identity for a command, read when its tool call starts, so
-	 * `/fork`, `/new`, and `/resume` take effect on the next call while a call
-	 * already under way keeps the session it began in. `PI_TOOL_CALL_ID` is the
-	 * id this call runs under: the agent's call in the transcript, or the eval
-	 * tool bridge's own id for a call made from an eval cell. Always
-	 * set every key: an empty value replaces a stale one inherited from a parent
-	 * zetacode process, since an env overlay cannot unset.
+	 * Session identity for a command ({@link sessionShellEnv}), read when its
+	 * tool call starts, so `/fork`, `/new`, and `/resume` take effect on the next
+	 * call while a call already under way keeps the session it began in.
+	 * `PI_TOOL_CALL_ID` is the id this call runs under: the agent's call in the
+	 * transcript, or the eval tool bridge's own id for a call made from an eval
+	 * cell.
 	 */
 	#sessionEnv(toolCallId: string): Record<string, string> {
+		const sessionId = owningSessionId(this.session) ?? "";
 		return {
-			PI_SESSION_ID: this.session.sessionManager?.getSessionId?.() ?? this.session.getSessionId?.() ?? "",
-			PI_SESSION_FILE: this.session.getSessionFile() ?? "",
+			...sessionShellEnv({ id: sessionId, file: this.session.getSessionFile() }),
+			// Membership tag for processes the call leaves running (session-processes.ts).
+			[BASH_SESSION_ENV]: sessionId,
 			PI_TOOL_CALL_ID: toolCallId,
 		};
 	}
@@ -1156,7 +1158,7 @@ export class BashTool implements AgentTool<BashToolSchema, BashToolDetails> {
 		cwd: string,
 		signal: AbortSignal | undefined,
 	): Promise<{ env: Record<string, string>; script: string }> {
-		const dumpPath = path.join(os.tmpdir(), `zetacode-shell-env-${crypto.randomUUID()}`);
+		const dumpPath = path.join(os.tmpdir(), `omp-shell-env-${crypto.randomUUID()}`);
 		const scriptPath = `${dumpPath}.sh`;
 		const quote = (file: string): string => `'${file.replaceAll("'", `'\\''`)}'`;
 		try {
@@ -1217,7 +1219,7 @@ export class BashTool implements AgentTool<BashToolSchema, BashToolDetails> {
 	): Promise<BashInteractiveResult> {
 		const seed = await this.#sessionSeed(run.sessionId, run.hostCwd, run.signal);
 		const script = run.mounts + seed.script;
-		const source = script ? path.join(os.tmpdir(), `zetacode-shell-seed-${crypto.randomUUID()}.sh`) : undefined;
+		const source = script ? path.join(os.tmpdir(), `omp-shell-seed-${crypto.randomUUID()}.sh`) : undefined;
 		// Set from the pty's start callback; a holder keeps the type from narrowing to `undefined`.
 		const board: { entry?: BoardEntry } = {};
 		try {
@@ -1820,7 +1822,6 @@ export class BashTool implements AgentTool<BashToolSchema, BashToolDetails> {
 			timeout: rawTimeout,
 			cwd,
 			name: rawName,
-			previewUrl,
 			ready: rawReady,
 			async: rawAsync,
 			notify: rawNotify,
@@ -1919,17 +1920,6 @@ export class BashTool implements AgentTool<BashToolSchema, BashToolDetails> {
 		const toolCommands = new Set(toolCommandNameList);
 		const interception = this.#interception(rawCommand, command, name, ctx?.toolNames ?? [], toolCommands);
 		if (interception) throw new ToolError(interception);
-		// Host-process guard: a command that sweeps processes by name, or that
-		// targets this agent's own process chain, must not reach any execution
-		// backend (shell, PTY, service, async job, client terminal). Same
-		// candidate set as the interceptor, and deliberately not switchable from
-		// the session: the agent can write settings, the guard cannot be its own
-		// exception. See host-process-guard.ts.
-		const guardCommands = rawCommand === command ? [command] : [rawCommand, command];
-		const hostGuard = await checkHostProcessCommands(guardCommands);
-		if (hostGuard.block) {
-			throw new ToolError(hostGuard.message ?? "Command blocked");
-		}
 		// Tool commands exist only in the embedded shell: a line naming one never leaves it.
 		const invokedCommand = invokedToolCommand(command, toolCommands);
 		if (invokedCommand !== undefined && pty === true) {
@@ -1937,7 +1927,7 @@ export class BashTool implements AgentTool<BashToolSchema, BashToolDetails> {
 				`\`${invokedCommand}\` is a session tool command and cannot run in a PTY; run it without \`pty\`.`,
 			);
 		}
-		// Models trained on Codex call the apply_patch tool as a shell command; zetacode ships no such
+		// Models trained on Codex call the apply_patch tool as a shell command; omp ships no such
 		// program, so a patch given that way goes to the tool (through its own approval).
 		const shellPatch = applyPatchShellInput(command);
 		if (shellPatch !== undefined && !$which("apply_patch")) {
@@ -1963,7 +1953,7 @@ export class BashTool implements AgentTool<BashToolSchema, BashToolDetails> {
 			const rewritten = rewriteGitWorktreeAdd(command, resolveCliEntryCmd());
 			if (rewritten !== command) {
 				pendingNotices.push(
-					"Ran `git worktree add` as `zetacode worktree add`: a copy-on-write clone of the checkout without .git, other worktrees, or untracked .env files. Set worktree.clone=false for plain git.",
+					"Ran `git worktree add` as `omp worktree add`: a copy-on-write clone of the checkout without .git, other worktrees, or untracked .env files. Set worktree.clone=false for plain git.",
 				);
 				command = rewritten;
 			}
@@ -2026,7 +2016,6 @@ export class BashTool implements AgentTool<BashToolSchema, BashToolDetails> {
 				this.session,
 				{
 					name,
-					previewUrl,
 					command,
 					cwd: commandCwd,
 					pty: pty ?? true,

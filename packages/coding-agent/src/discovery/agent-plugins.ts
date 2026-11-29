@@ -30,8 +30,8 @@ import {
 	validateAgentSkillFrontmatter,
 } from "./agent-plugin-format";
 import { resolveContainedPath } from "./contained-path";
-import { compareSkillOrder, createSourceMeta, listClaudePluginRoots } from "./helpers";
-import { listZetaExtensionRoots } from "./zeta-extension-roots";
+import { compareSkillOrder, createSourceMeta, listClaudePluginRoots, mergeLoadResults } from "./helpers";
+import { listOmpExtensionRoots } from "./omp-extension-roots";
 
 const PROVIDER_ID = "agent-plugins";
 const DISPLAY_NAME = "Agent Plugins";
@@ -60,7 +60,7 @@ interface CandidateRoot {
 async function listCandidateRoots(ctx: LoadContext): Promise<CandidateRoot[]> {
 	const [marketplace, extensionRoots] = await Promise.all([
 		listClaudePluginRoots(ctx.home, ctx.cwd),
-		listZetaExtensionRoots(ctx),
+		listOmpExtensionRoots(ctx),
 	]);
 	const seen = new Set<string>();
 	const candidates: CandidateRoot[] = [];
@@ -222,10 +222,7 @@ async function loadSkills(ctx: LoadContext): Promise<LoadResult<Skill>> {
 			};
 		}),
 	);
-	return {
-		items: results.flatMap(result => result.items),
-		warnings: results.flatMap(result => result.warnings ?? []),
-	};
+	return mergeLoadResults(results);
 }
 
 // =============================================================================
@@ -321,10 +318,7 @@ async function loadMCPServers(ctx: LoadContext): Promise<LoadResult<MCPServer>> 
 			};
 		}),
 	);
-	return {
-		items: results.flatMap(result => result.items),
-		warnings: results.flatMap(result => result.warnings ?? []),
-	};
+	return mergeLoadResults(results);
 }
 
 // =============================================================================
