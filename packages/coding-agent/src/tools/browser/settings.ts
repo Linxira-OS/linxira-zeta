@@ -133,6 +133,19 @@ export const cfgBrowserFreezeOnTurnEnd = register({
 	},
 });
 
+export const cfgBrowserRecycleInternalOnTurnEnd = register({
+	id: "browser.recycleInternalOnTurnEnd",
+	type: "boolean",
+	default: true,
+	ui: {
+		tab: "tools",
+		group: "Grep & Browser",
+		label: "Recycle Agent Pages On Turn End",
+		description:
+			"Close non-persisted pages zetacode opened in Terminal's embedded Chromium when a turn settles. Pass persist:true on open to keep a page across turns.",
+	},
+});
+
 export const cfgBrowserMaxTabsPerOwner = register({
 	id: "browser.maxTabsPerOwner",
 	type: "number",
