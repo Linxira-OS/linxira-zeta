@@ -41,7 +41,7 @@ zetacode serve
 - Web UI（Work Studio）：`127.0.0.1:43141` —— 随包发布的浏览器工作台。npm
   包在 `dist/web-app` 自带渲染器；源码检出则使用 `web-app/dist`。两者都不存在时
   （安装被截断，或尚未构建的检出），该端口返回双语占位页并说明如何构建或重装，
-  同时所有 `/api/*` 路由仍可用。`zetacode web` 只启动该服务器；`zetacode serve`
+  同时所有 `/api/*` 路由仍可用。`zetacode serve` 是 headless 后端；不再有独立的 `zetacode web` 产品命令。
   会将它和 gateway、stats 一起提供。
 
 终端是主要入口。裸启动是完全本地 TUI；后端模式必须显式选择，并挂接到它所属

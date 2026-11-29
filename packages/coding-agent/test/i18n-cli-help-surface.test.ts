@@ -40,7 +40,7 @@ import { M } from "../src/i18n";
  * the PR that introduced this guard.
  */
 const EXCLUDED_FILES: Record<string, number> = {
-	"cli/command-help.ts": 59,
+	"cli/command-help.ts": 58,
 	"cli/gallery-fixtures/agentic.ts": 3,
 	"cli/tiny-models-cli.ts": 1,
 	"commands/agents.ts": 6,
@@ -100,7 +100,6 @@ const EXCLUDED_FILES: Record<string, number> = {
 	"commands/update.ts": 5,
 	"commands/usage.ts": 9,
 	"commands/web-search.ts": 5,
-	"commands/web.ts": 2,
 	"commands/worktree.ts": 11,
 };
 

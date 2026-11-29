@@ -501,7 +501,10 @@ export function resolveInvokedArgv(invokedName: string, argv: readonly string[])
 }
 
 /** Run the CLI with the given argv (no `process.argv` prefix). */
-export async function runCli(argv: string[]): Promise<void> {
+export async function runCli(argv: string[], invokedName = process.argv[1] ?? ""): Promise<void> {
+	// The bin basename is the only signal that distinguishes the local-first
+	// `zeta` alias from `zetacode`; wire it before prepaint or command parsing.
+	argv = resolveInvokedArgv(invokedName.split(/[\\/]/).pop() ?? "", argv);
 	// `zetacode zsh|bash|sh [args...]`: the whole argv belongs to the shell (`--help`,
 	// `--profile`, `-c` included), so it dispatches before profile bootstrap,
 	// prepaint, network setup and the command table.
