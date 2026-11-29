@@ -1,23 +1,23 @@
 /**
- * `zetacode read <image>?q=<question>` delegates to a vision model, which requires a
+ * `omp read <image>?q=<question>` delegates to a vision model, which requires a
  * model registry to resolve modelRoles.vision / @default and fetch credentials.
  * The read CLI built a lightweight session with no registry, so the read tool
  * aborted with "Model registry is unavailable for image questions." before any
- * resolution (issue #11338). This drives the real `zetacode read` command in an
+ * resolution (issue #11338). This drives the real `omp read` command in an
  * isolated agent dir carrying a custom vision provider and asserts it reaches
  * the completion attempt instead of the registry guard.
  */
 import { describe, expect, it } from "bun:test";
 import * as fs from "node:fs";
 import * as path from "node:path";
-import { TempDir } from "@linxiraos/pi-utils";
+import { TempDir } from "@oh-my-pi/pi-utils";
 
 // 1x1 PNG so the read tool's image loader accepts the file.
 const PNG_1X1 = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==";
 
 // Custom vision provider with a real (dummy) inline key so it counts as
 // available; its baseUrl points at a dead local port, so the completion attempt
-// gets no answer and ends at the image question's timeout (3 s, set below) —
+// gets no answer and ends at the image question's timeout (200 ms, set below) —
 // never the registry guard, and never a real network call.
 const MODELS_YML = `providers:
   testvision:
@@ -41,7 +41,7 @@ const MODELS_YML = `providers:
 
 const READ_CLI_URL = new URL("../src/cli/read-cli.ts", import.meta.url).href;
 
-describe("zetacode read <image>?q=", () => {
+describe("omp read <image>?q=", () => {
 	it("resolves a vision model instead of failing with the registry guard", async () => {
 		const tempDir = TempDir.createSync("@pi-read-cli-imgq-");
 		try {
@@ -50,10 +50,12 @@ describe("zetacode read <image>?q=", () => {
 			const project = tempDir.join("project");
 			fs.mkdirSync(agentDir, { recursive: true });
 			fs.mkdirSync(home, { recursive: true });
-			fs.mkdirSync(path.join(project, ".zeta"), { recursive: true });
+			fs.mkdirSync(path.join(project, ".omp"), { recursive: true });
 			// Bound the completion attempt so a dead endpoint aborts quickly instead
-			// of running the provider SDK's full connection backoff.
-			fs.writeFileSync(path.join(project, ".zeta", "config.yml"), "images:\n  questionTimeoutMs: 3000\n");
+			// of running the provider SDK's full connection backoff. The timer only
+			// starts past the registry guard and model resolution, so its length
+			// does not race child startup.
+			fs.writeFileSync(path.join(project, ".omp", "config.yml"), "images:\n  questionTimeoutMs: 200\n");
 			fs.writeFileSync(path.join(agentDir, "models.yml"), MODELS_YML);
 			const pngPath = path.join(project, "test.png");
 			fs.writeFileSync(pngPath, Buffer.from(PNG_1X1, "base64"));
@@ -74,7 +76,7 @@ describe("zetacode read <image>?q=", () => {
 					env: {
 						...process.env,
 						HOME: home,
-						ZETA_CODING_AGENT_DIR: agentDir,
+						PI_CODING_AGENT_DIR: agentDir,
 						PI_TEST_RUNTIME: "1",
 					},
 					stdout: "pipe",
@@ -91,7 +93,7 @@ describe("zetacode read <image>?q=", () => {
 				// attempt's own timeout message shows it got there. Without that, a
 				// child that never started would pass the two checks below too.
 				expect(exitCode).not.toBe(0);
-				expect(output).toContain("Image question timed out after 3s.");
+				expect(output).toContain("Image question timed out after 0.2s.");
 				expect(output).not.toContain("Model registry is unavailable for image questions.");
 				expect(output).not.toContain("No models available for image questions.");
 			} finally {

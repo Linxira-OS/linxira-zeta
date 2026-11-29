@@ -2,12 +2,12 @@ import { describe, expect, test } from "bun:test";
 import * as fs from "node:fs/promises";
 import * as os from "node:os";
 import * as path from "node:path";
-import { buildModel } from "@linxiraos/pi-catalog/build";
-import { Effort } from "@linxiraos/pi-catalog/effort";
-import { readModelCache } from "@linxiraos/pi-catalog/model-cache";
-import { resolveProviderModels } from "@linxiraos/pi-catalog/model-manager";
-import { basetenModelManagerOptions } from "@linxiraos/pi-catalog/provider-models/openai-compat";
-import type { FetchImpl, ModelSpec } from "@linxiraos/pi-catalog/types";
+import { buildModel } from "@oh-my-pi/pi-catalog/build";
+import { Effort } from "@oh-my-pi/pi-catalog/effort";
+import { readModelCache } from "@oh-my-pi/pi-catalog/model-cache";
+import { resolveProviderModels } from "@oh-my-pi/pi-catalog/model-manager";
+import { basetenModelManagerOptions } from "@oh-my-pi/pi-catalog/provider-models/openai-compat";
+import type { FetchImpl, ModelSpec } from "@oh-my-pi/pi-catalog/types";
 
 describe("Baseten provider discovery", () => {
 	test("discovers Baseten models with custom metadata", async () => {

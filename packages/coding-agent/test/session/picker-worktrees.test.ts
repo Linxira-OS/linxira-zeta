@@ -2,12 +2,12 @@ import { afterEach, beforeEach, describe, expect, it } from "bun:test";
 import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
-import { Settings } from "@linxiraos/zeta/config/settings";
-import type { SessionInfo } from "@linxiraos/zeta/session/session-listing";
-import { SessionManager } from "@linxiraos/zeta/session/session-manager";
-import { sessionDirForCwd } from "@linxiraos/zeta/session/session-paths";
-import { createSessionWorktree } from "@linxiraos/zeta/session/session-worktree";
-import { getConfigRootDir, removeSyncWithRetries, setAgentDir } from "@linxiraos/pi-utils";
+import { Settings } from "@oh-my-pi/pi-coding-agent/config/settings";
+import type { SessionInfo } from "@oh-my-pi/pi-coding-agent/session/session-listing";
+import { SessionManager } from "@oh-my-pi/pi-coding-agent/session/session-manager";
+import { sessionDirForCwd } from "@oh-my-pi/pi-coding-agent/session/session-paths";
+import { createSessionWorktree } from "@oh-my-pi/pi-coding-agent/session/session-worktree";
+import { getConfigRootDir, removeSyncWithRetries, setAgentDir } from "@oh-my-pi/pi-utils";
 import { $ } from "bun";
 import { makeAssistantMessage } from "../session-manager/helpers";
 
@@ -19,7 +19,7 @@ const TEST_ENV_KEYS = [
 	"GIT_AUTHOR_EMAIL",
 	"GIT_COMMITTER_NAME",
 	"GIT_COMMITTER_EMAIL",
-	"ZETA_WORKTREE_DIR",
+	"OMP_WORKTREE_DIR",
 ] as const;
 
 /**
@@ -29,7 +29,7 @@ const TEST_ENV_KEYS = [
  * and a session whose worktree was removed must resume from the checkout.
  */
 describe.skipIf(process.platform === "win32")("resume picker across git worktrees", () => {
-	const originalAgentDir = process.env.ZETA_CODING_AGENT_DIR;
+	const originalAgentDir = process.env.PI_CODING_AGENT_DIR;
 	const originalEnv = Object.fromEntries(TEST_ENV_KEYS.map(key => [key, process.env[key]]));
 	let root: string;
 	let repo: string;
@@ -43,7 +43,7 @@ describe.skipIf(process.platform === "win32")("resume picker across git worktree
 			GIT_AUTHOR_EMAIL: "test@example.com",
 			GIT_COMMITTER_NAME: "Test",
 			GIT_COMMITTER_EMAIL: "test@example.com",
-			ZETA_WORKTREE_DIR: path.join(root, "wt-base"),
+			OMP_WORKTREE_DIR: path.join(root, "wt-base"),
 		});
 		setAgentDir(path.join(root, "agent"));
 		repo = path.join(root, "repo");
@@ -56,7 +56,7 @@ describe.skipIf(process.platform === "win32")("resume picker across git worktree
 			setAgentDir(originalAgentDir);
 		} else {
 			setAgentDir(path.join(getConfigRootDir(), "agent"));
-			delete process.env.ZETA_CODING_AGENT_DIR;
+			delete process.env.PI_CODING_AGENT_DIR;
 		}
 		for (const key of TEST_ENV_KEYS) {
 			if (originalEnv[key] === undefined) delete process.env[key];
@@ -86,7 +86,11 @@ describe.skipIf(process.platform === "win32")("resume picker across git worktree
 	/** Runs `/wt`'s worktree creation and session move for a fresh session in `repo`. */
 	async function sessionMovedByWt(branch: string): Promise<{ id: string; worktree: string }> {
 		const session = await answeredSession(repo);
-		const { path: worktree } = await createSessionWorktree(repo, Settings.isolated(), branch);
+		const { path: worktree } = await createSessionWorktree(
+			repo,
+			Settings.isolated({ "ovnfs.path": "/nonexistent/ovnfs" }),
+			branch,
+		);
 		await session.moveTo(worktree);
 		await session.close();
 		return { id: session.getSessionId(), worktree };
@@ -129,7 +133,7 @@ describe.skipIf(process.platform === "win32")("resume picker across git worktree
 
 	it("keeps a removed worktree's session listed and relocates it into the checkout on resume", async () => {
 		const moved = await sessionMovedByWt("wt/gone");
-		// `zetacode worktree clear` removes and prunes: git no longer knows the worktree.
+		// `omp worktree clear` removes and prunes: git no longer knows the worktree.
 		await $`git worktree remove --force ${moved.worktree} && git worktree prune`.cwd(repo).quiet();
 
 		const listed = (await pickerSessions(repo)).find(s => s.id === moved.id);

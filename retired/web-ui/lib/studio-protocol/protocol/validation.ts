@@ -1,4 +1,4 @@
-import { GUI_SETTING_KEYS, isGuiSettingKey, validateGuiSetting } from "./contracts/gui-settings.js";
+import { GUI_SETTING_KEYS, validateGuiSetting } from "./contracts/gui-settings.js";
 import { isContextViewKind } from "./contracts/context-view.js";
 import { isWorkbenchOperationKind, validateWorkbenchOperation } from "./contracts/workbench.js";
 import { isUpgradeOperationKind, validateUpgradeOperation } from "./contracts/runtime-upgrade.js";
@@ -42,7 +42,6 @@ import {
 import {
   isSessionTelemetryEventKind,
   parseSessionTelemetryEvent,
-  parseSessionTelemetryReadResult,
   parseSessionTelemetrySnapshot,
 } from "./telemetry-validation.js";
 import { utf8ByteLength } from "./conversation-text.js";

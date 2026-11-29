@@ -2,9 +2,9 @@ import { afterEach, describe, expect, it, vi } from "bun:test";
 import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
-import { parseArgs } from "@linxiraos/zeta/cli/args";
-import { applyStartupCwd } from "@linxiraos/zeta/cli/startup-cwd";
-import * as utils from "@linxiraos/pi-utils";
+import { parseArgs } from "@oh-my-pi/pi-coding-agent/cli/args";
+import { applyStartupCwd } from "@oh-my-pi/pi-coding-agent/cli/startup-cwd";
+import * as utils from "@oh-my-pi/pi-utils";
 
 const originalProjectDir = utils.getProjectDir();
 const platformDescriptor = Object.getOwnPropertyDescriptor(process, "platform");
@@ -36,8 +36,8 @@ describe("parseArgs — --cwd flag", () => {
 		expect(result.messages).toEqual(["hello"]);
 	});
 	it("applies --cwd before session lookup callers read the project directory", async () => {
-		const launchDir = fs.mkdtempSync(path.join(os.tmpdir(), "zeta-cwd-launch-"));
-		const targetDir = fs.mkdtempSync(path.join(os.tmpdir(), "zeta-cwd-target-"));
+		const launchDir = fs.mkdtempSync(path.join(os.tmpdir(), "omp-cwd-launch-"));
+		const targetDir = fs.mkdtempSync(path.join(os.tmpdir(), "omp-cwd-target-"));
 		utils.setProjectDir(launchDir);
 
 		const parsed = parseArgs(["--cwd", targetDir, "--continue"]);
@@ -49,7 +49,7 @@ describe("parseArgs — --cwd flag", () => {
 	});
 
 	it("normalizes a relative --cwd target to the resolved absolute path", async () => {
-		const launchDir = fs.mkdtempSync(path.join(os.tmpdir(), "zeta-cwd-rel-"));
+		const launchDir = fs.mkdtempSync(path.join(os.tmpdir(), "omp-cwd-rel-"));
 		const childName = "repo";
 		const childDir = path.join(launchDir, childName);
 		fs.mkdirSync(childDir);
@@ -70,7 +70,7 @@ describe("parseArgs — --cwd flag", () => {
 	});
 
 	it("reports a clean error when the cwd change is denied", async () => {
-		const launchDir = fs.mkdtempSync(path.join(os.tmpdir(), "zeta-cwd-denied-launch-"));
+		const launchDir = fs.mkdtempSync(path.join(os.tmpdir(), "omp-cwd-denied-launch-"));
 		utils.setProjectDir(launchDir);
 		const targetDir = path.join(launchDir, "blocked");
 		const parsed = parseArgs(["--cwd", targetDir]);
@@ -89,7 +89,7 @@ describe("parseArgs — --cwd flag", () => {
 	});
 
 	it("appends the macOS permission hint only for permission errors", async () => {
-		const launchDir = fs.mkdtempSync(path.join(os.tmpdir(), "zeta-cwd-hint-launch-"));
+		const launchDir = fs.mkdtempSync(path.join(os.tmpdir(), "omp-cwd-hint-launch-"));
 		utils.setProjectDir(launchDir);
 		const targetDir = path.join(launchDir, "blocked");
 		const parsed = parseArgs(["--cwd", targetDir]);
@@ -99,7 +99,7 @@ describe("parseArgs — --cwd flag", () => {
 
 		try {
 			await expect(applyStartupCwd(parsed)).rejects.toThrow(
-				/operation not permitted\. On macOS, grant zeta Files & Folders/,
+				/operation not permitted\. On macOS, grant omp Files & Folders/,
 			);
 		} finally {
 			chdir.mockRestore();
@@ -119,25 +119,9 @@ describe("parseArgs — --cwd flag", () => {
 		});
 		const setProjectDir = vi.spyOn(utils, "setProjectDir").mockImplementation(() => {});
 
-		const result = await applyStartupCwd(parseArgs([]));
+		await applyStartupCwd(parseArgs([]));
 
 		expect(setProjectDir).toHaveBeenCalledTimes(1);
 		expect(setProjectDir).toHaveBeenCalledWith(fallback);
-		// The UI explains the switch instead of leaving the temp workspace unexplained.
-		expect(result.autoChdir).toEqual({ from: home, to: fallback });
-	});
-
-	it("keeps home launches put with --allow-home and reports no switch", async () => {
-		const home = String.raw`C:\Users\reporter`;
-		if (!platformDescriptor) throw new Error("process.platform descriptor is unavailable");
-		Object.defineProperty(process, "platform", { ...platformDescriptor, value: "win32" });
-		vi.spyOn(os, "homedir").mockReturnValue(home);
-		vi.spyOn(utils, "getProjectDir").mockReturnValue(home);
-		const setProjectDir = vi.spyOn(utils, "setProjectDir").mockImplementation(() => {});
-
-		const result = await applyStartupCwd(parseArgs(["--allow-home"]));
-
-		expect(setProjectDir).not.toHaveBeenCalled();
-		expect(result.autoChdir).toBeUndefined();
 	});
 });

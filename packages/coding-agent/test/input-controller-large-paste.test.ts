@@ -9,11 +9,15 @@ import { afterEach, describe, expect, it, vi } from "bun:test";
 import * as fs from "node:fs/promises";
 import * as os from "node:os";
 import * as path from "node:path";
-import { getKeybindings, KeybindingsManager, setKeybindings } from "@linxiraos/zeta/config/keybindings/keybindings";
-import { Settings } from "@linxiraos/zeta/config/settings";
-import { InputController } from "@linxiraos/zeta/modes/controllers/input-controller";
-import type { InteractiveModeContext } from "@linxiraos/zeta/modes/types";
-import { removeWithRetries } from "@linxiraos/pi-utils";
+import {
+	getKeybindings,
+	KeybindingsManager,
+	setKeybindings,
+} from "@oh-my-pi/pi-coding-agent/config/keybindings/keybindings";
+import { Settings } from "@oh-my-pi/pi-coding-agent/config/settings";
+import { InputController } from "@oh-my-pi/pi-coding-agent/modes/controllers/input-controller";
+import type { InteractiveModeContext } from "@oh-my-pi/pi-coding-agent/modes/types";
+import { removeWithRetries } from "@oh-my-pi/pi-utils";
 import { Composer } from "../src/ui/composer/composer";
 import { createInputHarness } from "./helpers/input-harness";
 
@@ -165,6 +169,15 @@ describe("InputController.presentLargePasteMenu actions", () => {
 		await controller.presentLargePasteMenu("payload", 1);
 
 		expect(spies.insertTextAttachment).toHaveBeenCalledWith("payload");
+	});
+
+	it("inserts the raw text as editable text when selected", async () => {
+		const { controller, spies } = createContext({ choice: "Insert as editable text" });
+
+		await controller.presentLargePasteMenu("line one\nline two", 2);
+
+		expect(spies.insertText).toHaveBeenCalledWith("line one\nline two");
+		expect(spies.insertTextAttachment).not.toHaveBeenCalled();
 	});
 
 	it("pastes inline when the menu is cancelled, so the content is not lost", async () => {

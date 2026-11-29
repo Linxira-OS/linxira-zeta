@@ -127,7 +127,7 @@ export class StudioHttp {
 	async gateway<T = unknown>(path: string, init: RequestInit = {}): Promise<T> {
 		const response = await fetch(`${this.base}${path}`, {
 			...init,
-			headers: { ...this.#headers(init.method !== undefined && !["GET", "HEAD"].includes(init.method)), ...(init.body ? { "content-type": "application/json" } : {}), ...(init.headers ?? {}) },
+			headers: { ...this.#headers(init.method !== undefined && !["GET", "HEAD"].includes(init.method)), ...(init.body ? { "content-type": "application/json" } : {}), ...init.headers },
 			signal: AbortSignal.timeout(20_000),
 		});
 		if (!response.ok) {
@@ -274,8 +274,8 @@ export class StudioEventSocket {
 				handshake = this.#buffer.subarray(0, end).toString("latin1");
 				this.#buffer = this.#buffer.subarray(end + 4);
 				const accept = /^sec-websocket-accept:\s*(\S+)/im.exec(handshake)?.[1];
-				if (!/^HTTP\/1\.1 101/.test(handshake) || accept !== expectedAccept) {
-					const reason = !/^HTTP\/1\.1 101/.test(handshake)
+				if (!handshake.startsWith('HTTP/1.1 101') || accept !== expectedAccept) {
+					const reason = !handshake.startsWith('HTTP/1.1 101')
 						? handshake.split("\r\n")[0]
 						: "Sec-WebSocket-Accept mismatch";
 					reject(new Error(`Studio event socket rejected: ${reason}`));

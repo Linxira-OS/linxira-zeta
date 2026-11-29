@@ -1,5 +1,5 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
-import type { ChangeEvent as ReactChangeEvent, PointerEvent as ReactPointerEvent, ReactNode } from "react";
+import type { ChangeEvent as ReactChangeEvent, PointerEvent as ReactPointerEvent } from "react";
 import type { ClientBootstrap, HomeReadModel, SessionHistoryReadModel, StudioClient, TokenUsageReadModel, WorkspaceListReadModel } from "@linxiraos/studio-contract";
 import type { OperatorStateSnapshot } from "@linxiraos/studio-protocol";
 import { Icon } from "./icons";

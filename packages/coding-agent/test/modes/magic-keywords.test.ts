@@ -1,5 +1,9 @@
 import { describe, expect, it } from "bun:test";
-import { MAGIC_KEYWORDS, renderOrchestrateNotice, renderWorkflowNotice } from "@linxiraos/zeta/modes/magic-keywords";
+import {
+	MAGIC_KEYWORDS,
+	renderOrchestrateNotice,
+	renderWorkflowNotice,
+} from "@oh-my-pi/pi-coding-agent/modes/magic-keywords";
 
 describe("magic keyword registry", () => {
 	it("keeps ids and words unique so notice types and settings keys cannot collide", () => {

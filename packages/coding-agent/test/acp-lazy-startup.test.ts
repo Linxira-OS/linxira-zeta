@@ -1,20 +1,20 @@
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "bun:test";
 import * as path from "node:path";
-import type { Model } from "@linxiraos/pi-ai";
-import { buildModel } from "@linxiraos/pi-catalog/build";
-import { getBundledModel } from "@linxiraos/pi-catalog/models";
-import { parseArgs } from "@linxiraos/zeta/cli/args";
-import { formatModelString } from "@linxiraos/zeta/config/model-resolver";
-import { cfgEnabledModels } from "@linxiraos/zeta/config/model-settings";
-import { lookup } from "@linxiraos/zeta/config/registry";
-import { Settings } from "@linxiraos/zeta/config/settings";
-import { clearZetaExtensionCliRoots } from "@linxiraos/zeta/discovery/zeta-extension-roots";
-import { createAcpConnection } from "@linxiraos/zeta/modes/acp/acp-mode";
-import type { CreateAgentSessionResult } from "@linxiraos/zeta/sdk";
-import type { AgentSession } from "@linxiraos/zeta/session/agent-session";
-import type { AuthStorage } from "@linxiraos/zeta/session/auth-storage";
-import { SessionManager } from "@linxiraos/zeta/session/session-manager";
-import { TempDir } from "@linxiraos/pi-utils";
+import type { Model } from "@oh-my-pi/pi-ai";
+import { buildModel } from "@oh-my-pi/pi-catalog/build";
+import { getBundledModel } from "@oh-my-pi/pi-catalog/models";
+import { parseArgs } from "@oh-my-pi/pi-coding-agent/cli/args";
+import { formatModelString } from "@oh-my-pi/pi-coding-agent/config/model-resolver";
+import { cfgEnabledModels } from "@oh-my-pi/pi-coding-agent/config/model-settings";
+import { lookup } from "@oh-my-pi/pi-coding-agent/config/registry";
+import { Settings } from "@oh-my-pi/pi-coding-agent/config/settings";
+import { clearOmpExtensionCliRoots } from "@oh-my-pi/pi-coding-agent/discovery/omp-extension-roots";
+import { createAcpConnection } from "@oh-my-pi/pi-coding-agent/modes/acp/acp-mode";
+import type { CreateAgentSessionResult } from "@oh-my-pi/pi-coding-agent/sdk";
+import type { AgentSession } from "@oh-my-pi/pi-coding-agent/session/agent-session";
+import type { AuthStorage } from "@oh-my-pi/pi-coding-agent/session/auth-storage";
+import { SessionManager } from "@oh-my-pi/pi-coding-agent/session/session-manager";
+import { TempDir } from "@oh-my-pi/pi-utils";
 import {
 	type Client,
 	ClientSideConnection,
@@ -24,11 +24,14 @@ import {
 	type RequestPermissionRequest,
 	type RequestPermissionResponse,
 	type SessionNotification,
-} from "@linxiraos/pi-utils/acp";
+} from "@oh-my-pi/pi-utils/acp";
 import { createInMemoryAuthStorage } from "./helpers/agent-session-setup";
 
-import { cfgAsyncEnabled, cfgAsyncMaxJobs } from "@linxiraos/zeta/tools/settings";
-import { cfgBashAutoBackgroundEnabled, cfgBashAutoBackgroundThresholdMs } from "@linxiraos/zeta/exec/settings";
+import { cfgAsyncEnabled, cfgAsyncMaxJobs } from "@oh-my-pi/pi-coding-agent/tools/settings";
+import {
+	cfgBashAutoBackgroundEnabled,
+	cfgBashAutoBackgroundThresholdMs,
+} from "@oh-my-pi/pi-coding-agent/exec/settings";
 
 const TEST_MODEL: Model = buildModel({
 	id: "claude-sonnet-4-20250514",
@@ -119,8 +122,8 @@ class LazyFakeSession {
 		return this.sessionManager.getHeader()?.title ?? `Session ${this.sessionId}`;
 	}
 
-	get modelRegistry(): { getApiKey: (model: Model) => Promise<string> } {
-		return { getApiKey: async (_model: Model) => "test-key" };
+	get modelRegistry(): { getApiKey: (model: Model) => Promise<string>; awaitBackgroundRefresh: () => Promise<void> } {
+		return { getApiKey: async (_model: Model) => "test-key", awaitBackgroundRefresh: async () => {} };
 	}
 
 	getAvailableModels(): Model[] {
@@ -204,12 +207,12 @@ async function closeTransport(writable: WritableStream<unknown>): Promise<void> 
 
 // `runRootCommand` registers the CLI's extension roots (`--no-extensions` → explicit-only) process-wide.
 afterEach(() => {
-	clearZetaExtensionCliRoots();
+	clearOmpExtensionCliRoots();
 });
 
 describe("ACP lazy startup", () => {
 	it("applies schema defaults for ACP background jobs", async () => {
-		const { runRootCommand } = await import("@linxiraos/zeta/main");
+		const { runRootCommand } = await import("@oh-my-pi/pi-coding-agent/main");
 
 		type ObservedBackgroundSettings = {
 			asyncEnabled: boolean;
@@ -279,7 +282,7 @@ describe("ACP lazy startup", () => {
 		// configured value (caller, project, --config overlay, or global) with the
 		// schema default. The fix (re-)added an `isConfigured` guard so explicit
 		// configuration survives, and the schema default only fills holes.
-		const { runRootCommand } = await import("@linxiraos/zeta/main");
+		const { runRootCommand } = await import("@oh-my-pi/pi-coding-agent/main");
 
 		const explicit = {
 			"task.isolation.enabled": true,
@@ -432,13 +435,13 @@ describe("ACP lazy startup", () => {
 		using workspace = TempDir.createSync("@omp-acp-scope-workspace-");
 		const launchSelector = "openrouter/z-ai/glm-4.7";
 		const workspaceSelector = "openrouter/deepseek/deepseek-chat";
-		await Bun.write(launch.join(".zeta/config.yml"), `enabledModels:\n  - ${launchSelector}\n`);
-		await Bun.write(workspace.join(".zeta/config.yml"), `enabledModels:\n  - ${workspaceSelector}\n`);
+		await Bun.write(launch.join(".omp/config.yml"), `enabledModels:\n  - ${launchSelector}\n`);
+		await Bun.write(workspace.join(".omp/config.yml"), `enabledModels:\n  - ${workspaceSelector}\n`);
 		const settings = await Settings.loadIsolated({ cwd: launch.path(), agentDir: launch.join("agent") });
 		const authStorage = createInMemoryAuthStorage();
 		authStorage.keys.setRuntime("openrouter", "test-key");
 		if (!explicit) authStorage.keys.setRuntime("anthropic", "other-provider-key");
-		const { runRootCommand } = await import("@linxiraos/zeta/main");
+		const { runRootCommand } = await import("@oh-my-pi/pi-coding-agent/main");
 		const rawArgs = explicit ? ["--models", launchSelector] : ["--api-key", "workspace-cli-key"];
 		let created: LazyFakeSession | undefined;
 		try {
@@ -467,7 +470,7 @@ describe("ACP lazy startup", () => {
 							if (!explicit) {
 								const other = workspace.join("other-provider");
 								await Bun.write(
-									path.join(other, ".zeta/config.yml"),
+									path.join(other, ".omp/config.yml"),
 									"enabledModels:\n  - anthropic/claude-sonnet-4-5\n",
 								);
 								await expect(createSession(other)).rejects.toThrow("bound to openrouter, not anthropic");
@@ -504,11 +507,11 @@ describe("ACP lazy startup", () => {
 		using launch = TempDir.createSync("@omp-acp-thinking-launch-");
 		using workspace = TempDir.createSync("@omp-acp-thinking-workspace-");
 		const selector = "openrouter/z-ai/glm-4.7";
-		await Bun.write(workspace.join(".zeta/config.yml"), `enabledModels:\n  - ${selector}:low\n`);
+		await Bun.write(workspace.join(".omp/config.yml"), `enabledModels:\n  - ${selector}:low\n`);
 		const settings = await Settings.loadIsolated({ cwd: launch.path(), agentDir: launch.join("agent") });
 		const authStorage = createInMemoryAuthStorage();
 		authStorage.keys.setRuntime("openrouter", "test-key");
-		const { runRootCommand } = await import("@linxiraos/zeta/main");
+		const { runRootCommand } = await import("@oh-my-pi/pi-coding-agent/main");
 		const rawArgs = ["--model", `${selector}${suffix}`];
 		let thinkingLevel: string | undefined;
 		try {
@@ -551,13 +554,13 @@ describe("ACP lazy startup", () => {
 		using other = TempDir.createSync("@omp-acp-key-other-");
 		using match = TempDir.createSync("@omp-acp-key-match-");
 		const selector = "openrouter/z-ai/glm-4.7";
-		await Bun.write(launch.join(".zeta/config.yml"), `enabledModels:\n  - ${selector}\n`);
-		await Bun.write(other.join(".zeta/config.yml"), "enabledModels:\n  - anthropic/claude-sonnet-4-5\n");
-		await Bun.write(match.join(".zeta/config.yml"), `enabledModels:\n  - ${selector}\n`);
+		await Bun.write(launch.join(".omp/config.yml"), `enabledModels:\n  - ${selector}\n`);
+		await Bun.write(other.join(".omp/config.yml"), "enabledModels:\n  - anthropic/claude-sonnet-4-5\n");
+		await Bun.write(match.join(".omp/config.yml"), `enabledModels:\n  - ${selector}\n`);
 		const settings = await Settings.loadIsolated({ cwd: launch.path(), agentDir: launch.join("agent") });
 		const authStorage = createInMemoryAuthStorage();
 		authStorage.keys.setRuntime("anthropic", "own-anthropic-key");
-		const { runRootCommand } = await import("@linxiraos/zeta/main");
+		const { runRootCommand } = await import("@oh-my-pi/pi-coding-agent/main");
 		const rawArgs = ["--api-key", "fake-launch-key"];
 		let created: LazyFakeSession | undefined;
 		try {
@@ -598,11 +601,11 @@ describe("ACP lazy startup", () => {
 		using plain = TempDir.createSync("@omp-acp-key-default-plain-");
 		const selector = "openrouter/z-ai/glm-4.7";
 		const openrouterModel = getBundledModel("openrouter", "z-ai/glm-4.7");
-		await Bun.write(launch.join(".zeta/config.yml"), `enabledModels:\n  - ${selector}\n`);
+		await Bun.write(launch.join(".omp/config.yml"), `enabledModels:\n  - ${selector}\n`);
 		const settings = await Settings.loadIsolated({ cwd: launch.path(), agentDir: launch.join("agent") });
 		const authStorage = createInMemoryAuthStorage();
 		authStorage.keys.setRuntime("anthropic", "own-anthropic-key");
-		const { runRootCommand } = await import("@linxiraos/zeta/main");
+		const { runRootCommand } = await import("@oh-my-pi/pi-coding-agent/main");
 		const rawArgs = ["--api-key", "fake-launch-key"];
 		const sessions: LazyFakeSession[] = [];
 		// Stands in for the SDK's own default-role resolution in a workspace without a startup model.
@@ -645,11 +648,11 @@ describe("ACP lazy startup", () => {
 	it("refuses --api-key at launch when neither a model nor the launch scope names its provider", async () => {
 		using launch = TempDir.createSync("@omp-acp-key-unnamed-launch-");
 		using workspace = TempDir.createSync("@omp-acp-key-unnamed-workspace-");
-		await Bun.write(workspace.join(".zeta/config.yml"), "enabledModels:\n  - openrouter/z-ai/glm-4.7\n");
+		await Bun.write(workspace.join(".omp/config.yml"), "enabledModels:\n  - openrouter/z-ai/glm-4.7\n");
 		const settings = await Settings.loadIsolated({ cwd: launch.path(), agentDir: launch.join("agent") });
 		const authStorage = createInMemoryAuthStorage();
 		authStorage.keys.setRuntime("openrouter", "own-openrouter-key");
-		const { runRootCommand } = await import("@linxiraos/zeta/main");
+		const { runRootCommand } = await import("@oh-my-pi/pi-coding-agent/main");
 		const rawArgs = ["--api-key", "fake-launch-key"];
 		const exit = vi.spyOn(process, "exit").mockImplementation(((code?: number) => {
 			throw new Error(`exit ${code}`);
@@ -714,8 +717,8 @@ describe("ACP lazy startup", () => {
 		const authStorage = createInMemoryAuthStorage();
 		try {
 			const settings = Settings.isolated({ "marketplace.autoUpdate": "off" });
-			const { runRootCommand } = await import("@linxiraos/zeta/main");
-			const { createAgentSession } = await import("@linxiraos/zeta/sdk");
+			const { runRootCommand } = await import("@oh-my-pi/pi-coding-agent/main");
+			const { createAgentSession } = await import("@oh-my-pi/pi-coding-agent/sdk");
 			let session: AgentSession | undefined;
 			let sessionHasUI: boolean | undefined;
 			let deferredUsageReserveConfirmation: boolean | undefined;

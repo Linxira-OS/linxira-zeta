@@ -7,20 +7,20 @@ import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from "bun:t
 import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
-import type { AgentToolContext } from "@linxiraos/pi-agent-core";
-import { Settings } from "@linxiraos/zeta/config/settings";
-import * as daemonClients from "@linxiraos/zeta/daemon/client";
-import type { DaemonClient } from "@linxiraos/zeta/daemon/protocol";
-import { runEvalShell } from "@linxiraos/zeta/eval/shell-bridge";
-import { resolveLocalRoot } from "@linxiraos/zeta/internal-urls";
-import type { ToolSession } from "@linxiraos/zeta/tools";
-import { BashTool } from "@linxiraos/zeta/tools/bash";
-import { hostCommandUrls, type UrlBacking } from "@linxiraos/zeta/tools/bash-host-urls";
-import { KeybindingsManager } from "@linxiraos/zeta/config/keybindings/keybindings";
-import type { ProcSpec, UnitSnapshot } from "@linxiraos/zeta/daemon/daemon-types";
-import { SHELL_PROCESS_SELECTOR } from "@linxiraos/pi-utils";
+import type { AgentToolContext } from "@oh-my-pi/pi-agent-core";
+import { Settings } from "@oh-my-pi/pi-coding-agent/config/settings";
+import * as daemonClients from "@oh-my-pi/pi-coding-agent/daemon/client";
+import type { DaemonClient } from "@oh-my-pi/pi-coding-agent/daemon/protocol";
+import { runEvalShell } from "@oh-my-pi/pi-coding-agent/eval/shell-bridge";
+import { resolveLocalRoot } from "@oh-my-pi/pi-coding-agent/internal-urls";
+import type { ToolSession } from "@oh-my-pi/pi-coding-agent/tools";
+import { BashTool } from "@oh-my-pi/pi-coding-agent/tools/bash";
+import { hostCommandUrls, type UrlBacking } from "@oh-my-pi/pi-coding-agent/tools/bash-host-urls";
+import { KeybindingsManager } from "@oh-my-pi/pi-coding-agent/config/keybindings/keybindings";
+import type { ProcSpec, UnitSnapshot } from "@oh-my-pi/pi-coding-agent/daemon/daemon-types";
+import { SHELL_PROCESS_SELECTOR } from "@oh-my-pi/pi-utils";
 import { extensionTheme } from "../../src/ui/extensions/render-output";
-import { currentTheme, setCurrentTheme } from "@linxiraos/pi-tui/theme/runtime";
+import { currentTheme, setCurrentTheme } from "@oh-my-pi/pi-tui/theme/runtime";
 
 const restoreTheme = currentTheme();
 afterAll(() => setCurrentTheme(restoreTheme));
@@ -72,8 +72,8 @@ describe("hostCommandUrls", () => {
 
 	it("leaves omp's own URLs, message text, and what nothing backs as written", async () => {
 		for (const command of [
-			"zetacode read 'skill://tdd:1-14' local://x.md",
-			"sudo /usr/local/bin/zetacode read local://x.md",
+			"omp read 'skill://tdd:1-14' local://x.md",
+			"sudo /usr/local/bin/omp read local://x.md",
 			"curl https://example.com/a.txt -H 'Referer: https://example.com/?next=local://x'",
 			"log.sh 'local://handover.md is ready for review'",
 			"bm read memory://notes/startup local://nope/missing.md",
@@ -82,9 +82,9 @@ describe("hostCommandUrls", () => {
 		]) {
 			expect(await host(command)).toBe(command);
 		}
-		// The next command after `zetacode` is no longer its own.
-		expect(await host("zetacode read local://x.md && cat local://x.md | zetacode -p local://y")).toBe(
-			"zetacode read local://x.md && cat /host/x.md | zetacode -p local://y",
+		// The next command after `omp` is no longer its own.
+		expect(await host("omp read local://x.md && cat local://x.md | omp -p local://y")).toBe(
+			"omp read local://x.md && cat /host/x.md | omp -p local://y",
 		);
 	});
 
@@ -211,14 +211,14 @@ describe("bash internal URLs outside the embedded shell", () => {
 		vi.spyOn(daemonClients, "daemonClient").mockResolvedValue(client);
 
 		await new BashTool(session).execute("start-web", {
-			command: `SEED=local://data.txt uv run python local://serve.py --prompt "$(cat local://data.txt)" < local://data.txt; zetacode read local://data.txt:1-2`,
+			command: `SEED=local://data.txt uv run python local://serve.py --prompt "$(cat local://data.txt)" < local://data.txt; omp read local://data.txt:1-2`,
 			name: "web",
 		});
 
 		// The engine in that process resolves the URLs itself, to the files this session backs them with.
 		const args = started?.args ?? [];
 		expect(args.at(-1)).toBe(
-			`SEED=local://data.txt uv run python local://serve.py --prompt "$(cat local://data.txt)" < local://data.txt; zetacode read local://data.txt:1-2`,
+			`SEED=local://data.txt uv run python local://serve.py --prompt "$(cat local://data.txt)" < local://data.txt; omp read local://data.txt:1-2`,
 		);
 		expect(args.at(-2)).toBe("--");
 		expect(args).toContain(SHELL_PROCESS_SELECTOR);

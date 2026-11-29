@@ -4,17 +4,17 @@
 import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
-import { Agent } from "@linxiraos/pi-agent-core";
-import { getBundledModel } from "@linxiraos/pi-catalog/models";
-import { Snowflake } from "@linxiraos/pi-utils";
-import { ModelRegistry } from "@linxiraos/zeta/config/model-registry";
-import { Settings } from "@linxiraos/zeta/config/settings";
-import type { ExtensionRunner } from "@linxiraos/zeta/extensibility/extensions";
-import type { SecretObfuscator } from "@linxiraos/zeta/secrets/obfuscator";
-import { AgentSession } from "@linxiraos/zeta/session/agent-session";
-import { AuthStorage } from "@linxiraos/zeta/session/auth-storage";
-import { SessionManager } from "@linxiraos/zeta/session/session-manager";
-import { createTools, type ToolSession } from "@linxiraos/zeta/tools";
+import { Agent } from "@oh-my-pi/pi-agent-core";
+import { getBundledModel } from "@oh-my-pi/pi-catalog/models";
+import { ModelRegistry } from "@oh-my-pi/pi-coding-agent/config/model-registry";
+import { Settings } from "@oh-my-pi/pi-coding-agent/config/settings";
+import type { ExtensionRunner } from "@oh-my-pi/pi-coding-agent/extensibility/extensions";
+import type { SecretObfuscator } from "@oh-my-pi/pi-coding-agent/secrets/obfuscator";
+import { AgentSession } from "@oh-my-pi/pi-coding-agent/session/agent-session";
+import { AuthStorage } from "@oh-my-pi/pi-coding-agent/session/auth-storage";
+import { SessionManager } from "@oh-my-pi/pi-coding-agent/session/session-manager";
+import { createTools, type ToolSession } from "@oh-my-pi/pi-coding-agent/tools";
+import { Snowflake } from "@oh-my-pi/pi-utils";
 import { e2eApiKey } from "../../ai/test/oauth";
 
 export { e2eApiKey };
@@ -80,7 +80,7 @@ export function assistantMsg(text: string) {
  * Use this for e2e tests that need real LLM calls.
  */
 export async function createTestSession(options: TestSessionOptions = {}): Promise<TestSessionContext> {
-	const tempDir = path.join(os.tmpdir(), `zetacode-test-${Snowflake.next()}`);
+	const tempDir = path.join(os.tmpdir(), `omp-test-${Snowflake.next()}`);
 	// Interactive editor input must not contact the developer's global text-predict daemon.
 	const settingsOverrides = { "spelling.autocomplete": "off", ...options.settingsOverrides };
 	fs.mkdirSync(tempDir, { recursive: true });

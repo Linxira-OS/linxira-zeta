@@ -1,61 +1,61 @@
 import { afterEach, describe, expect, it, vi } from "bun:test";
-import { type } from "@linxiraos/zeta-schema";
-import { Agent, type AgentTool } from "@linxiraos/pi-agent-core";
-import type { Model } from "@linxiraos/pi-ai";
-import { createMockModel, type MockResponse, type MockResponseSource } from "@linxiraos/pi-ai/providers/mock";
-import { buildModel } from "@linxiraos/pi-catalog/build";
-import { Effort } from "@linxiraos/pi-catalog/effort";
-import type { ExtensionRunner } from "@linxiraos/zeta/extensibility/extensions";
-import { resolveThresholdTokens, shouldCompact } from "@linxiraos/pi-agent-core/compaction";
+import { type } from "@oh-my-pi/omptype";
+import { Agent, type AgentTool } from "@oh-my-pi/pi-agent-core";
+import type { Model } from "@oh-my-pi/pi-ai";
+import { createMockModel, type MockResponse, type MockResponseSource } from "@oh-my-pi/pi-ai/providers/mock";
+import { buildModel } from "@oh-my-pi/pi-catalog/build";
+import { Effort } from "@oh-my-pi/pi-catalog/effort";
+import type { ExtensionRunner } from "@oh-my-pi/pi-coding-agent/extensibility/extensions";
+import { resolveThresholdTokens, shouldCompact } from "@oh-my-pi/pi-agent-core/compaction";
 import * as fs from "node:fs";
 import * as path from "node:path";
-import type { EffectiveExtensionRoots } from "@linxiraos/zeta/capability/types";
-import { ModelRegistry } from "@linxiraos/zeta/config/model-registry";
-import { parseModelPattern } from "@linxiraos/zeta/config/model-resolver";
-import { Settings } from "@linxiraos/zeta/config/settings";
-import { cfgCompaction } from "@linxiraos/zeta/session/context-settings";
-import type { PreparedExtension } from "@linxiraos/zeta/extensibility/extensions/types";
-import { MCPManager } from "@linxiraos/zeta/mcp/manager";
-import { RpcSubagentRegistry } from "@linxiraos/zeta/modes/rpc/rpc-subagents";
-import type { RpcSubagentFrame } from "@linxiraos/zeta/modes/rpc/rpc-types";
-import { AgentLifecycleManager } from "@linxiraos/zeta/registry/agent-lifecycle";
-import type { AgentRef } from "@linxiraos/zeta/registry/agent-registry";
-import { AgentRegistry } from "@linxiraos/zeta/registry/agent-registry";
-import { registerPersistedSubagents } from "@linxiraos/zeta/registry/persisted-agents";
-import type { CreateAgentSessionOptions, CreateAgentSessionResult } from "@linxiraos/zeta/sdk";
-import * as sdkModule from "@linxiraos/zeta/sdk";
-import { AgentSession, type AgentSessionEvent } from "@linxiraos/zeta/session/agent-session";
-import { AuthStorage } from "@linxiraos/zeta/session/auth-storage";
-import type { CustomMessage } from "@linxiraos/zeta/session/messages";
-import { convertToLlm } from "@linxiraos/zeta/session/messages";
-import { SessionManager } from "@linxiraos/zeta/session/session-manager";
-import { ModelMentionRegistry } from "@linxiraos/zeta/session/model-mentions";
+import type { EffectiveExtensionRoots } from "@oh-my-pi/pi-coding-agent/capability/types";
+import { ModelRegistry } from "@oh-my-pi/pi-coding-agent/config/model-registry";
+import { parseModelPattern } from "@oh-my-pi/pi-coding-agent/config/model-resolver";
+import { Settings } from "@oh-my-pi/pi-coding-agent/config/settings";
+import { cfgCompaction } from "@oh-my-pi/pi-coding-agent/session/context-settings";
+import type { PreparedExtension } from "@oh-my-pi/pi-coding-agent/extensibility/extensions/types";
+import { MCPManager } from "@oh-my-pi/pi-coding-agent/mcp/manager";
+import { RpcSubagentRegistry } from "@oh-my-pi/pi-coding-agent/modes/rpc/rpc-subagents";
+import type { RpcSubagentFrame } from "@oh-my-pi/pi-coding-agent/modes/rpc/rpc-types";
+import { AgentLifecycleManager } from "@oh-my-pi/pi-coding-agent/registry/agent-lifecycle";
+import type { AgentRef } from "@oh-my-pi/pi-coding-agent/registry/agent-registry";
+import { AgentRegistry } from "@oh-my-pi/pi-coding-agent/registry/agent-registry";
+import { registerPersistedSubagents } from "@oh-my-pi/pi-coding-agent/registry/persisted-agents";
+import type { CreateAgentSessionOptions, CreateAgentSessionResult } from "@oh-my-pi/pi-coding-agent/sdk";
+import * as sdkModule from "@oh-my-pi/pi-coding-agent/sdk";
+import { AgentSession, type AgentSessionEvent } from "@oh-my-pi/pi-coding-agent/session/agent-session";
+import { AuthStorage } from "@oh-my-pi/pi-coding-agent/session/auth-storage";
+import type { CustomMessage } from "@oh-my-pi/pi-coding-agent/session/messages";
+import { convertToLlm } from "@oh-my-pi/pi-coding-agent/session/messages";
+import { SessionManager } from "@oh-my-pi/pi-coding-agent/session/session-manager";
+import { ModelMentionRegistry } from "@oh-my-pi/pi-coding-agent/session/model-mentions";
 import {
 	findRetryFallbackCandidates,
 	getRetryFallbackChains,
 	type RetryFallbackResolutionContext,
 	type RetryFallbackRole,
 	resolveRetryFallbackChainKey,
-} from "@linxiraos/zeta/session/retry-fallback-chains";
-import { getBundledModel } from "@linxiraos/pi-catalog/models";
-import { FileSessionStorage } from "@linxiraos/zeta/session/session-storage";
-import * as executorModule from "@linxiraos/zeta/task/executor";
-import { createPersistedSubagentReviverFactory } from "@linxiraos/zeta/task/persisted-revive";
-import { PerCallModelError, PerCallModelUnavailableError } from "@linxiraos/zeta/task/model-approval";
-import { cfgTaskMaxEffort } from "@linxiraos/zeta/task/settings";
-import * as discoveryModule from "@linxiraos/zeta/task/discovery";
-import type { AgentDefinition } from "@linxiraos/zeta/task/types";
-import { buildWakeRelayBody } from "@linxiraos/zeta/task/executor";
-import type { SingleResult } from "@linxiraos/zeta/task/task-details";
-import type { ConfiguredThinkingLevel } from "@linxiraos/zeta/utils/render-utils";
-import { EventBus } from "@linxiraos/zeta/utils/event-bus";
-import { IrcBus } from "@linxiraos/zeta/irc/bus";
-import { type IrcMessage } from "@linxiraos/zeta/irc/irc-types";
-import { TempDir } from "@linxiraos/pi-utils";
+} from "@oh-my-pi/pi-coding-agent/session/retry-fallback-chains";
+import { getBundledModel } from "@oh-my-pi/pi-catalog/models";
+import { FileSessionStorage } from "@oh-my-pi/pi-coding-agent/session/session-storage";
+import * as executorModule from "@oh-my-pi/pi-coding-agent/task/executor";
+import { createPersistedSubagentReviverFactory } from "@oh-my-pi/pi-coding-agent/task/persisted-revive";
+import { PerCallModelError, PerCallModelUnavailableError } from "@oh-my-pi/pi-coding-agent/task/model-approval";
+import { cfgTaskMaxEffort } from "@oh-my-pi/pi-coding-agent/task/settings";
+import * as discoveryModule from "@oh-my-pi/pi-coding-agent/task/discovery";
+import type { AgentDefinition } from "@oh-my-pi/pi-coding-agent/task/types";
+import { buildWakeRelayBody } from "@oh-my-pi/pi-coding-agent/task/executor";
+import type { SingleResult } from "@oh-my-pi/pi-coding-agent/task/task-details";
+import type { ConfiguredThinkingLevel } from "@oh-my-pi/pi-coding-agent/utils/render-utils";
+import { EventBus } from "@oh-my-pi/pi-coding-agent/utils/event-bus";
+import { IrcBus } from "@oh-my-pi/pi-coding-agent/irc/bus";
+import { type IrcMessage } from "@oh-my-pi/pi-coding-agent/irc/irc-types";
+import { TempDir } from "@oh-my-pi/pi-utils";
 import { localSession } from "../helpers/local-session";
 import { createSessionDefaults } from "../helpers/session-defaults";
 
-import { cfgAdvisorEnabled } from "@linxiraos/zeta/advisor/settings";
+import { cfgAdvisorEnabled } from "@oh-my-pi/pi-coding-agent/advisor/settings";
 
 const tempDirs: TempDir[] = [];
 
@@ -287,7 +287,7 @@ describe("persisted subagent revival", () => {
 
 		const ref = createRef(sessionFile);
 		const reviver = await createFactory(cwd)(ref);
-		if (!reviver) throw new Error("Expected a persisted reviver");
+		if (typeof reviver !== "function") throw new Error("Expected a persisted reviver");
 		await reviver(ref);
 
 		expect(initialize).toHaveBeenCalledTimes(1);
@@ -330,7 +330,7 @@ describe("persisted subagent revival", () => {
 			authStorage,
 			modelRegistry,
 		})(ref);
-		if (!reviver) throw new Error("Expected a persisted reviver");
+		if (typeof reviver !== "function") throw new Error("Expected a persisted reviver");
 
 		// The policy changes after the durable ref is discovered. Revival must
 		// consult the live owner now, not retain an ambient/transcript snapshot.
@@ -393,7 +393,7 @@ describe("persisted subagent revival", () => {
 			authStorage,
 			modelRegistry,
 		})(ref);
-		if (!reviver) throw new Error("Expected a persisted reviver");
+		if (typeof reviver !== "function") throw new Error("Expected a persisted reviver");
 
 		let revived: AgentSession | undefined;
 		try {
@@ -442,7 +442,7 @@ describe("persisted subagent revival", () => {
 			status: "parked",
 		});
 		const reviver = await createFactory(cwd)(ref);
-		if (!reviver) throw new Error("Expected a persisted reviver");
+		if (typeof reviver !== "function") throw new Error("Expected a persisted reviver");
 		await reviver(ref);
 
 		// The real monitor ran and installed its observer...
@@ -474,7 +474,7 @@ describe("persisted subagent revival", () => {
 
 		const ref = createRef(sessionFile);
 		const reviver = await createFactory(cwd)(ref);
-		if (!reviver) throw new Error("Expected a persisted reviver");
+		if (typeof reviver !== "function") throw new Error("Expected a persisted reviver");
 		await reviver(ref);
 
 		expect(capturedOptions?.restrictToolNames).toBe(true);
@@ -506,7 +506,7 @@ describe("persisted subagent revival", () => {
 
 		const ref = createRef(sessionFile);
 		const reviver = await createFactory(cwd)(ref);
-		if (!reviver) throw new Error("Expected a persisted reviver");
+		if (typeof reviver !== "function") throw new Error("Expected a persisted reviver");
 		await reviver(ref);
 
 		expect(capturedOptions?.toolNames).toEqual(["read", "write", "yield"]);
@@ -526,7 +526,7 @@ describe("persisted subagent revival", () => {
 
 		const ref = createRef(sessionFile);
 		const reviver = await createFactory(cwd)(ref);
-		if (!reviver) throw new Error("Expected a persisted reviver");
+		if (typeof reviver !== "function") throw new Error("Expected a persisted reviver");
 		await reviver(ref);
 
 		expect(capturedOptions?.restrictToolNames).toBeUndefined();
@@ -548,7 +548,7 @@ describe("persisted subagent revival", () => {
 
 		const ref = createRef(sessionFile);
 		const reviver = await createFactory(cwd)(ref);
-		expect(reviver).toBeUndefined();
+		expect(reviver).toEqual({ refused: expect.stringContaining("ran isolated") });
 	});
 
 	it("restores the persisted agent definition name on cold revival so agent-scoped rules keep matching", async () => {
@@ -562,7 +562,7 @@ describe("persisted subagent revival", () => {
 
 		const ref = createRef(sessionFile);
 		const reviver = await createFactory(cwd)(ref);
-		if (!reviver) throw new Error("Expected a persisted reviver");
+		if (typeof reviver !== "function") throw new Error("Expected a persisted reviver");
 		await reviver(ref);
 
 		// `ref.displayName` is the registry's generated label ("Persisted
@@ -584,7 +584,7 @@ describe("persisted subagent revival", () => {
 
 		const ref = createRef(sessionFile);
 		const reviver = await createFactory(cwd)(ref);
-		if (!reviver) throw new Error("Expected a persisted reviver");
+		if (typeof reviver !== "function") throw new Error("Expected a persisted reviver");
 		await reviver(ref);
 
 		expect(capturedBudget).toBe(100);
@@ -607,7 +607,7 @@ describe("persisted subagent revival", () => {
 
 		const ref = createRef(sessionFile);
 		const reviver = await createFactory(cwd, undefined, { settings })(ref);
-		if (!reviver) throw new Error("Expected a persisted reviver");
+		if (typeof reviver !== "function") throw new Error("Expected a persisted reviver");
 		await reviver(ref);
 
 		expect(capturedOptions?.oauthAccountPools).toEqual({ anthropic: ["email:a@example.com|org:org-a"] });
@@ -669,7 +669,7 @@ describe("persisted subagent revival", () => {
 			});
 			const ref = createRef(sessionFile);
 			const reviver = await createFactory(cwd, undefined, { settings, modelRegistry })(ref);
-			if (!reviver) throw new Error("Expected a persisted reviver");
+			if (typeof reviver !== "function") throw new Error("Expected a persisted reviver");
 			await reviver(ref);
 			const check = options?.assertDispatchModel;
 			if (!check) throw new Error("Expected a per-call dispatch check");
@@ -718,7 +718,7 @@ describe("persisted subagent revival", () => {
 			const reviver = await createFactory(cwd, undefined, { settings, modelRegistry: stubRegistry([highOnly]) })(
 				ref,
 			);
-			if (!reviver) throw new Error("Expected a persisted reviver");
+			if (typeof reviver !== "function") throw new Error("Expected a persisted reviver");
 			return reviver(ref);
 		};
 
@@ -756,7 +756,7 @@ describe("persisted subagent revival", () => {
 		});
 		const ref = createRef(sessionFile);
 		const reviver = await createFactory(cwd, undefined, { modelRegistry: stubRegistry([sibling]) })(ref);
-		if (!reviver) throw new Error("Expected a persisted reviver");
+		if (typeof reviver !== "function") throw new Error("Expected a persisted reviver");
 
 		await expect(reviver(ref)).rejects.toBeInstanceOf(PerCallModelError);
 		expect(create).not.toHaveBeenCalled();
@@ -789,7 +789,7 @@ describe("persisted subagent revival", () => {
 			settings: Settings.isolated({ modelRoles: { review: identity } }),
 			modelRegistry: stubRegistry(models),
 		})(ref);
-		if (!reviver) throw new Error("Expected a persisted reviver");
+		if (typeof reviver !== "function") throw new Error("Expected a persisted reviver");
 
 		const revived = await reviver(ref);
 		expect(`${revived.model?.provider}/${revived.model?.id}`).toBe(identity);
@@ -820,7 +820,7 @@ describe("persisted subagent revival", () => {
 			settings: Settings.isolated({ modelRoles: { review: "mock/coding-router" } }),
 			modelRegistry: stubRegistry(models),
 		})(ref);
-		if (!reviver) throw new Error("Expected a persisted reviver");
+		if (typeof reviver !== "function") throw new Error("Expected a persisted reviver");
 
 		const revived = await reviver(ref);
 		expect(`${revived.model?.provider}/${revived.model?.id}`).toBe("mock/coding-router");
@@ -845,7 +845,7 @@ describe("persisted subagent revival", () => {
 		});
 		const ref = createRef(sessionFile);
 		const reviver = await createFactory(cwd)(ref);
-		if (!reviver) throw new Error("Expected a persisted reviver");
+		if (typeof reviver !== "function") throw new Error("Expected a persisted reviver");
 
 		await expect(reviver(ref)).rejects.toBeInstanceOf(PerCallModelError);
 		expect(create).not.toHaveBeenCalled();
@@ -885,7 +885,7 @@ describe("persisted subagent revival", () => {
 				getAll: () => (warm ? [model] : []),
 			} as unknown as ModelRegistry,
 		})(ref);
-		if (!reviver) throw new Error("Expected a persisted reviver");
+		if (typeof reviver !== "function") throw new Error("Expected a persisted reviver");
 
 		const pending = reviver(ref);
 		try {
@@ -1062,9 +1062,6 @@ describe("persisted subagent revival", () => {
 				// parent revival can restore its own authorization before retrying the child.
 				const reopened = await SessionManager.open(sessionFile);
 				await reopened.close();
-				// An explicit parent revival claims the parked ref; an id is never
-				// silently re-registered.
-				if (parentStatus === "parked") registry.unregister(parentId);
 				registry.register({
 					id: parentId,
 					displayName: parentId,
@@ -1126,7 +1123,7 @@ describe("persisted subagent revival", () => {
 				settings: Settings.isolated(grant === "role" ? { modelRoles: { review: "mock/independent" } } : {}),
 				modelRegistry: stubRegistry([target]),
 			})(ref);
-			if (!reviver) throw new Error("Expected a persisted reviver");
+			if (typeof reviver !== "function") throw new Error("Expected a persisted reviver");
 			try {
 				expect((await reviver(ref)).model).toBe(target);
 				expect(options?.assertDispatchModel).toBeDefined();
@@ -1165,7 +1162,7 @@ describe("persisted subagent revival", () => {
 		});
 		const ref = createRef(sessionFile);
 		const reviver = await createFactory(cwd, undefined, { modelRegistry, sessionAgents: agents })(ref);
-		if (!reviver) throw new Error("Expected a persisted reviver");
+		if (typeof reviver !== "function") throw new Error("Expected a persisted reviver");
 		try {
 			await reviver(ref);
 			expect(options?.assertDispatchModel).toBeDefined();
@@ -1211,7 +1208,7 @@ describe("persisted subagent revival", () => {
 				enableLsp: true,
 			});
 			const reviver = await factory(ref);
-			if (!reviver) throw new Error("Expected a persisted reviver");
+			if (typeof reviver !== "function") throw new Error("Expected a persisted reviver");
 			await reviver(ref);
 			const check = options?.assertDispatchModel;
 			if (!check) throw new Error("Expected a per-call dispatch check");
@@ -1267,7 +1264,7 @@ describe("persisted subagent revival", () => {
 
 		const ref = createRef(sessionFile);
 		const reviver = await createFactory(cwd)(ref);
-		if (!reviver) throw new Error("Expected a persisted reviver");
+		if (typeof reviver !== "function") throw new Error("Expected a persisted reviver");
 		await reviver(ref);
 
 		expect(capturedOptions?.agentName).toBe(ref.displayName);
@@ -1283,7 +1280,7 @@ describe("persisted subagent revival", () => {
 
 		const ref = createRef(sessionFile);
 		const reviver = await createFactory(cwd)(ref);
-		if (!reviver) throw new Error("Expected a persisted reviver");
+		if (typeof reviver !== "function") throw new Error("Expected a persisted reviver");
 		await reviver(ref);
 
 		// A parked transcript from before "main" was reserved as a definition
@@ -1304,7 +1301,7 @@ describe("persisted subagent revival", () => {
 
 		const ref = createRef(sessionFile);
 		const reviver = await createFactory(cwd)(ref);
-		if (!reviver) throw new Error("Expected a persisted reviver");
+		if (typeof reviver !== "function") throw new Error("Expected a persisted reviver");
 		await reviver(ref);
 
 		// A parked transcript from before "sub" was reserved as a definition
@@ -1331,7 +1328,7 @@ describe("persisted subagent revival", () => {
 		for (const sessionFile of [advisedFile, roleAdvisedFile, unadvisedFile]) {
 			const ref = createRef(sessionFile);
 			const reviver = await factory(ref);
-			if (!reviver) throw new Error("Expected a persisted reviver");
+			if (typeof reviver !== "function") throw new Error("Expected a persisted reviver");
 			await reviver(ref);
 		}
 
@@ -1356,7 +1353,7 @@ describe("persisted subagent revival", () => {
 
 		const ref = createRef(sessionFile);
 		const reviver = await createFactory(cwd, undefined, { settings: rootSettings })(ref);
-		if (!reviver) throw new Error("Expected a persisted reviver");
+		if (typeof reviver !== "function") throw new Error("Expected a persisted reviver");
 		await reviver(ref);
 
 		expect(captured?.getModelRole("advisor")).toBe("anthropic/claude-sonnet-4-5:high");
@@ -1373,7 +1370,7 @@ describe("persisted subagent revival", () => {
 
 		const ref = createRef(sessionFile);
 		const reviver = await createFactory(cwd)(ref);
-		if (!reviver) throw new Error("Expected a persisted reviver");
+		if (typeof reviver !== "function") throw new Error("Expected a persisted reviver");
 		await reviver(ref);
 
 		expect(capturedOptions?.modelPattern).toEqual(["@review-fast", "anthropic/claude-sonnet-4-5"]);
@@ -1397,7 +1394,7 @@ describe("persisted subagent revival", () => {
 
 		const ref = createRef(sessionFile);
 		const reviver = await createFactory(cwd, undefined, { settings: parentSettings })(ref);
-		if (!reviver) throw new Error("Expected a persisted reviver");
+		if (typeof reviver !== "function") throw new Error("Expected a persisted reviver");
 		await reviver(ref);
 
 		const revivedSettings = capturedOptions?.settings;
@@ -1421,7 +1418,7 @@ describe("persisted subagent revival", () => {
 
 		const ref = createRef(sessionFile);
 		const reviver = await createFactory(cwd)(ref);
-		if (!reviver) throw new Error("Expected a persisted reviver");
+		if (typeof reviver !== "function") throw new Error("Expected a persisted reviver");
 		await reviver(ref);
 
 		expect(capturedOptions?.modelPattern).toBe("anthropic/claude-sonnet-4-5");
@@ -1441,7 +1438,7 @@ describe("persisted subagent revival", () => {
 
 		const ref = createRef(sessionFile);
 		const reviver = await createFactory(cwd)(ref);
-		if (!reviver) throw new Error("Expected a persisted reviver");
+		if (typeof reviver !== "function") throw new Error("Expected a persisted reviver");
 		await reviver(ref);
 
 		const revivedSettings = capturedOptions?.settings;
@@ -1493,7 +1490,7 @@ describe("persisted subagent revival", () => {
 			status: "parked",
 		});
 		const reviver = await createFactory(cwd, eventBus)(ref);
-		if (!reviver) throw new Error("Expected a persisted reviver");
+		if (typeof reviver !== "function") throw new Error("Expected a persisted reviver");
 		await reviver(ref);
 
 		const observer = handle?.observer();
@@ -1547,7 +1544,7 @@ describe("persisted subagent revival", () => {
 			status: "parked",
 		});
 		const reviver = await createFactory(cwd)(ref);
-		if (!reviver) throw new Error("Expected a persisted reviver");
+		if (typeof reviver !== "function") throw new Error("Expected a persisted reviver");
 		await reviver(ref);
 
 		// The completed first run already wrote its report to <artifactsDir>/<id>.md
@@ -1601,7 +1598,7 @@ describe("persisted subagent revival", () => {
 				status: "parked",
 			});
 			const reviver = await createFactory(cwd)(ref);
-			if (!reviver) throw new Error("Expected a persisted reviver");
+			if (typeof reviver !== "function") throw new Error("Expected a persisted reviver");
 			await reviver(ref);
 			if (!handle) throw new Error("Expected a revived session");
 			return { ref, handle };
@@ -1789,14 +1786,18 @@ describe("persisted subagent revival", () => {
 			expect(observer).toBeDefined();
 
 			const delivered: IrcMessage[] = [];
-			// The waker is already registered by reviveWithWaker; attach the live
-			// delivery stub to that ref instead of registering the id again.
-			AgentRegistry.global().attachSession("Main", {
-				deliverIrcMessage: async (msg: IrcMessage) => {
-					delivered.push(msg);
-					return "injected" as const;
-				},
-			} as unknown as AgentSession);
+			AgentRegistry.global().register({
+				id: "Main",
+				displayName: "Main",
+				kind: "main",
+				status: "idle",
+				session: {
+					deliverIrcMessage: async (msg: IrcMessage) => {
+						delivered.push(msg);
+						return "injected" as const;
+					},
+				} as unknown as AgentSession,
+			});
 			const bus = IrcBus.global();
 			const finish = observer?.([wakeRecord("Main")]);
 			await bus.send({ from: ref.id, to: "Main", body: "on it" });
@@ -2029,7 +2030,7 @@ describe("cold revival replays the system prompt the last request sent", () => {
 		});
 		const ref = { ...createRef(path.join(cwd, "prompt-blocks.jsonl")), id: "prompt-blocks" };
 		const reviver = await createFactory(cwd)(ref);
-		if (!reviver) throw new Error("Expected a persisted reviver");
+		if (typeof reviver !== "function") throw new Error("Expected a persisted reviver");
 		const session = localSession(await reviver(ref));
 		await session.prompt("follow-up");
 		await session.waitForIdle();
@@ -2390,7 +2391,7 @@ describe("buildWakeRelayBody", () => {
 			// The factory's lock-free peek succeeds here; the file disappears
 			// before the reviver takes the single-writer lock.
 			const reviver = await createFactory(cwd)(ref);
-			if (!reviver) throw new Error("Expected a persisted reviver");
+			if (typeof reviver !== "function") throw new Error("Expected a persisted reviver");
 			await fs.promises.rm(sessionFile);
 
 			await expect(reviver(ref)).rejects.toThrow(/ENOENT/);
@@ -2403,7 +2404,7 @@ describe("buildWakeRelayBody", () => {
 			const sessionFile = await createPersistedSession(cwd);
 			const ref = createRef(sessionFile);
 			const reviver = await createFactory(cwd)(ref);
-			if (!reviver) throw new Error("Expected a persisted reviver");
+			if (typeof reviver !== "function") throw new Error("Expected a persisted reviver");
 			// Delete the transcript from inside its own snapshot read: open()
 			// has resolved loadSessionFile but has not adopted the snapshot
 			// yet, so the reviver must fail closed on the fresh state instead
@@ -2434,7 +2435,7 @@ describe("buildWakeRelayBody", () => {
 			await Bun.write(sessionFile, truncated);
 			const ref = createRef(sessionFile);
 			const reviver = await createFactory(cwd)(ref);
-			if (!reviver) throw new Error("Expected a persisted reviver");
+			if (typeof reviver !== "function") throw new Error("Expected a persisted reviver");
 
 			await expect(reviver(ref)).rejects.toThrow(/no message history/);
 			// The parked transcript is evidence, not scratch space: untouched.
@@ -2446,7 +2447,7 @@ describe("buildWakeRelayBody", () => {
 			const sessionFile = await createPersistedSession(cwd);
 			const ref = createRef(sessionFile);
 			const reviver = await createFactory(cwd)(ref);
-			if (!reviver) throw new Error("Expected a persisted reviver");
+			if (typeof reviver !== "function") throw new Error("Expected a persisted reviver");
 			// The file is replaced after the peek: same messages, no session_init.
 			const withoutInit = `${(await entriesOfType(sessionFile, type => type !== "session_init")).join("\n")}\n`;
 			await Bun.write(sessionFile, withoutInit);

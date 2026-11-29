@@ -7,26 +7,26 @@ import { afterEach, beforeEach, expect, it, vi } from "bun:test";
 import * as fs from "node:fs/promises";
 import * as os from "node:os";
 import * as path from "node:path";
-import { type } from "@linxiraos/zeta-schema";
-import { unregisterCustomApis } from "@linxiraos/pi-ai/api-registry";
-import { createMockModel, registerMockApi } from "@linxiraos/pi-ai/providers/mock";
-import { closeModelCache } from "@linxiraos/pi-catalog/model-cache";
-import { ModelRegistry } from "@linxiraos/zeta/config/model-registry";
-import { Settings } from "@linxiraos/zeta/config/settings";
-import type { ExtensionFactory } from "@linxiraos/zeta/extensibility/extensions";
-import { AgentLifecycleManager } from "@linxiraos/zeta/registry/agent-lifecycle";
-import { AgentRegistry } from "@linxiraos/zeta/registry/agent-registry";
-import type { AgentSession } from "@linxiraos/zeta/session/agent-session";
-import { AgentStorage } from "@linxiraos/zeta/session/agent-storage";
-import { runSubprocess } from "@linxiraos/zeta/task/executor";
-import { createPersistedSubagentReviverFactory } from "@linxiraos/zeta/task/persisted-revive";
-import { __resetDirsFromEnvForTests, removeWithRetries, setAgentDir } from "@linxiraos/pi-utils";
+import { type } from "@oh-my-pi/omptype";
+import { unregisterCustomApis } from "@oh-my-pi/pi-ai/api-registry";
+import { createMockModel, registerMockApi } from "@oh-my-pi/pi-ai/providers/mock";
+import { closeModelCache } from "@oh-my-pi/pi-catalog/model-cache";
+import { ModelRegistry } from "@oh-my-pi/pi-coding-agent/config/model-registry";
+import { Settings } from "@oh-my-pi/pi-coding-agent/config/settings";
+import type { ExtensionFactory } from "@oh-my-pi/pi-coding-agent/extensibility/extensions";
+import { AgentLifecycleManager } from "@oh-my-pi/pi-coding-agent/registry/agent-lifecycle";
+import { AgentRegistry } from "@oh-my-pi/pi-coding-agent/registry/agent-registry";
+import type { AgentSession } from "@oh-my-pi/pi-coding-agent/session/agent-session";
+import { AgentStorage } from "@oh-my-pi/pi-coding-agent/session/agent-storage";
+import { runSubprocess } from "@oh-my-pi/pi-coding-agent/task/executor";
+import { createPersistedSubagentReviverFactory } from "@oh-my-pi/pi-coding-agent/task/persisted-revive";
+import { __resetDirsFromEnvForTests, removeWithRetries, setAgentDir } from "@oh-my-pi/pi-utils";
 import { createInMemoryAuthStorage } from "../helpers/agent-session-setup";
 import { localSession } from "../helpers/local-session";
 
 const AGENT_ID = "ReviveTools";
 const MOCK_API_SOURCE = "test/revived-subagent-extension-tools";
-const ENV_KEYS = ["HOME", "ZETA_CODING_AGENT_DIR", "ZETA_PROFILE", "ZETA_PROFILE"] as const;
+const ENV_KEYS = ["HOME", "PI_CODING_AGENT_DIR", "OMP_PROFILE", "PI_PROFILE"] as const;
 let savedEnv: Record<string, string | undefined> = {};
 let root: string;
 
@@ -47,7 +47,7 @@ beforeEach(async () => {
 	await fs.mkdir(home, { recursive: true });
 	restoreEnvValue("HOME", home);
 	vi.spyOn(os, "homedir").mockReturnValue(home);
-	setAgentDir(path.join(home, ".zeta", "agent"));
+	setAgentDir(path.join(home, ".omp", "agent"));
 	AgentRegistry.resetGlobalForTests();
 	AgentLifecycleManager.resetGlobalForTests();
 	registerMockApi(MOCK_API_SOURCE);
@@ -211,7 +211,7 @@ async function spawnAndPark() {
 				settings,
 				enableLsp: false,
 			})(ref);
-			if (!reviver) throw new Error("Expected a persisted reviver");
+			if (typeof reviver !== "function") throw new Error("Expected a persisted reviver");
 			return localSession(await reviver(ref));
 		},
 		/** Wakes `session` with an IRC message, as a peer would, and returns the wake's first request. */
@@ -304,14 +304,14 @@ it("cold-revives with the tools an extension registered at its first turn", asyn
 	}
 }, 30_000);
 
-it("cold-revives with the tools and devices it was parked with", async () => {
+it("cold-revives with the mounted tool commands it was parked with", async () => {
 	const run = await spawnAndPark();
 	let revived: AgentSession | undefined;
 	try {
 		revived = await run.coldRevive();
 		const wake = await run.wake(revived);
 
-		// Tools the spawn mounted as `xd://` devices stay devices: a top-level copy changes the tool list.
+		// Mounted tool commands the spawn registered stay commands: a top-level copy changes the tool list.
 		expect(wake.tools).toEqual(run.parked.tools);
 		expect(wake.systemPrompt).toEqual(run.parked.systemPrompt);
 	} finally {

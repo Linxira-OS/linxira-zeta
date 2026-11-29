@@ -1,6 +1,6 @@
-/** @jsxImportSource @linxiraos/pi-tui */
+/** @jsxImportSource @oh-my-pi/pi-tui */
 import { expect, test } from "bun:test";
-import { signal } from "@linxiraos/pi-tui";
+import { signal } from "@oh-my-pi/pi-tui";
 import type { HookEditorOptions } from "../../../../src/modes/view-model/overlays/hook-editor";
 import {
 	HookEditor,

@@ -5,7 +5,7 @@ import {
 	type CommandMetadata,
 	renderCommandHelp,
 	renderRootHelp,
-} from "@linxiraos/pi-utils/cli";
+} from "@oh-my-pi/pi-utils/cli";
 import { commands } from "../src/cli-commands";
 
 function captureStdout(render: () => void): string {
@@ -23,14 +23,6 @@ function captureStdout(render: () => void): string {
 }
 
 describe("CLI command help metadata", () => {
-	it("registers every command the CLI reference documents as a subcommand", () => {
-		// `zetacode attach` is the plain-terminal client for a serve session and
-		// `zetacode attach --list` is the documented way to address one. The
-		// command class existed without a table entry, so the flag parse fell
-		// through to `launch` and the documented surface disappeared.
-		expect(commands.map(entry => entry.name)).toContain("attach");
-	});
-
 	it("renders the same root help as the loaded command classes", async () => {
 		const metadata = new Map<string, CommandMetadata>();
 		const constructors = new Map<string, CommandCtor>();
@@ -41,7 +33,7 @@ describe("CLI command help metadata", () => {
 			constructors.set(entry.name, await entry.load());
 		}
 
-		const base = { bin: "zetacode", version: "test" };
+		const base = { bin: "omp", version: "test" };
 		const metadataConfig: CliConfig<CommandMetadata> = { ...base, commands: metadata };
 		const constructorConfig: CliConfig = { ...base, commands: constructors };
 		const metadataRoot = captureStdout(() => renderRootHelp(metadataConfig));

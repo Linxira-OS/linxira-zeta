@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "bun:test";
 import * as fs from "node:fs/promises";
-import { postmortem, TempDir } from "@linxiraos/pi-utils";
+import { postmortem, TempDir } from "@oh-my-pi/pi-utils";
 import { JsRuntime, type RuntimeHooks } from "../../src/eval/js/shared/runtime";
 import {
 	bindRunFacade,
@@ -165,7 +165,7 @@ describe("browser run cancellation", () => {
 	it("keeps a later cause-wrapped rejection on the fatal path", async () => {
 		vi.useRealTimers();
 		const script = `
-			import { postmortem } from "@linxiraos/pi-utils";
+			import { postmortem } from "@oh-my-pi/pi-utils";
 			import { markBrowserRunRejection } from ${JSON.stringify(runScopeModuleUrl)};
 			postmortem.installProcessHandlers();
 
@@ -358,7 +358,7 @@ describe("browser run cancellation", () => {
 			reason => floatingRejections.push(reason),
 			async () => {
 				try {
-					// [suppressed] the tracked combinator is under test
+					// oxlint-disable-next-line unicorn/no-single-promise-in-promise-methods -- the tracked combinator is under test
 					await Promise.all([facade.fail()]);
 				} catch (error) {
 					caught = error;

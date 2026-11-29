@@ -1,8 +1,8 @@
 import { describe, expect, it, vi } from "bun:test";
 import * as path from "node:path";
-import { isRecord, readJsonl, TempDir } from "@linxiraos/pi-utils";
-import type { ExtensionAskDialogQuestion } from "@linxiraos/zeta/extensibility/extensions";
-import { MAX_RPC_FRAME_BYTES } from "@linxiraos/zeta/modes/rpc/rpc-frame";
+import { isRecord, readJsonl, TempDir } from "@oh-my-pi/pi-utils";
+import type { ExtensionAskDialogQuestion } from "@oh-my-pi/pi-coding-agent/extensibility/extensions";
+import { MAX_RPC_FRAME_BYTES } from "@oh-my-pi/pi-coding-agent/modes/rpc/rpc-frame";
 import {
 	type PendingExtensionRequest,
 	type RpcExtensionUIResponse,
@@ -11,7 +11,7 @@ import {
 	requestRpcFormDialog,
 	requestRpcInput,
 	requestRpcSelect,
-} from "@linxiraos/zeta/modes/rpc/rpc-mode";
+} from "@oh-my-pi/pi-coding-agent/modes/rpc/rpc-mode";
 
 function requireRequest(frame: object | undefined): { id: string } {
 	if (!frame || !("id" in frame)) {
@@ -28,6 +28,21 @@ function respond(pendingRequests: Map<string, PendingExtensionRequest>, id: stri
 	request.resolve({ type: "extension_ui_response", id, ...payload } as RpcExtensionUIResponse);
 }
 
+/** An isolated, headless child env under `temp`, marked as a test runtime so the child never reaches the OS keychain. */
+function childEnv(temp: TempDir): Record<string, string | undefined> {
+	return {
+		PATH: Bun.env.PATH,
+		HOME: temp.join("home"),
+		PI_CODING_AGENT_DIR: temp.join("agent"),
+		XDG_CONFIG_HOME: temp.join("config"),
+		XDG_DATA_HOME: temp.join("data"),
+		XDG_CACHE_HOME: temp.join("cache"),
+		CI: "true",
+		PI_NO_TITLE: "1",
+		PI_TEST_RUNTIME: "1",
+	};
+}
+
 const dbQuestion: ExtensionAskDialogQuestion = {
 	id: "db",
 	question: "Which database?",
@@ -42,11 +57,11 @@ const featuresQuestion: ExtensionAskDialogQuestion = {
 };
 
 /**
- * Scripted model: a user message ending in ask arguments as JSON becomes an ask call (zetacode may prepend
+ * Scripted model: a user message ending in ask arguments as JSON becomes an ask call (omp may prepend
  * context to the first user message); a tool result ends the turn.
  */
 const scriptedAskProvider = `
-import { createAssistantMessageEventStream } from "@linxiraos/pi-ai";
+import { createAssistantMessageEventStream } from "@oh-my-pi/pi-ai";
 
 export default function (pi) {
 	pi.registerProvider("scripted", {
@@ -131,16 +146,7 @@ await runRpcMode(session, {
 		);
 		const child = Bun.spawn([process.execPath, fixturePath], {
 			cwd: temp.path(),
-			env: {
-				PATH: Bun.env.PATH,
-				HOME: temp.join("home"),
-				ZETA_CODING_AGENT_DIR: temp.join("agent"),
-				XDG_CONFIG_HOME: temp.join("config"),
-				XDG_DATA_HOME: temp.join("data"),
-				XDG_CACHE_HOME: temp.join("cache"),
-				CI: "true",
-				PI_NO_TITLE: "1",
-			},
+			env: childEnv(temp),
 			stdin: "pipe",
 			stdout: "pipe",
 			stderr: "pipe",
@@ -210,16 +216,7 @@ await runRpcMode(session);
 		);
 		return Bun.spawn([process.execPath, fixturePath], {
 			cwd: temp.path(),
-			env: {
-				PATH: Bun.env.PATH,
-				HOME: temp.join("home"),
-				ZETA_CODING_AGENT_DIR: temp.join("agent"),
-				XDG_CONFIG_HOME: temp.join("config"),
-				XDG_DATA_HOME: temp.join("data"),
-				XDG_CACHE_HOME: temp.join("cache"),
-				CI: "true",
-				PI_NO_TITLE: "1",
-			},
+			env: childEnv(temp),
 			stdin: "pipe",
 			stdout: "pipe",
 			stderr: "pipe",
@@ -481,16 +478,7 @@ export default function(pi) {
 			],
 			{
 				cwd: temp.path(),
-				env: {
-					PATH: Bun.env.PATH,
-					HOME: temp.join("home"),
-					ZETA_CODING_AGENT_DIR: temp.join("agent"),
-					XDG_CONFIG_HOME: temp.join("config"),
-					XDG_DATA_HOME: temp.join("data"),
-					XDG_CACHE_HOME: temp.join("cache"),
-					CI: "true",
-					PI_NO_TITLE: "1",
-				},
+				env: childEnv(temp),
 				stdin: "pipe",
 				stdout: "pipe",
 				stderr: "pipe",
@@ -609,79 +597,6 @@ export default function(pi) {
 					expect.objectContaining({ id: "rpc-alias", authenticated: false }),
 				]),
 			},
-		});
-	}, 30_000);
-
-	it("routes a provider's login-warning acceptance to the host before any auth URL (#19523)", async () => {
-		await using temp = await TempDir.create("@rpc-login-warning-");
-		const child = Bun.spawn(
-			[
-				process.execPath,
-				path.join(import.meta.dir, "..", "src", "cli.ts"),
-				"--mode",
-				"rpc",
-				"--provider",
-				"anthropic",
-				"--model",
-				"claude-sonnet-4-5",
-			],
-			{
-				cwd: temp.path(),
-				env: {
-					PATH: Bun.env.PATH,
-					HOME: temp.join("home"),
-					ZETA_CODING_AGENT_DIR: temp.join("agent"),
-					XDG_CONFIG_HOME: temp.join("config"),
-					XDG_DATA_HOME: temp.join("data"),
-					XDG_CACHE_HOME: temp.join("cache"),
-					CI: "true",
-					PI_NO_TITLE: "1",
-				},
-				stdin: "pipe",
-				stdout: "pipe",
-				stderr: "pipe",
-				timeout: 20_000,
-			},
-		);
-		const stdout = new Response(child.stdout).body;
-		if (!stdout) throw new Error("RPC login fixture did not expose stdout");
-		const stderr = new Response(child.stderr).text();
-		const send = async (frame: object) => {
-			child.stdin.write(`${JSON.stringify(frame)}\n`);
-			await child.stdin.flush();
-		};
-		const inputTitles: string[] = [];
-		let loginResponse: unknown;
-		try {
-			// antigravity-cli declares `login-warning`; declining it must cancel before any login work starts.
-			await send({ type: "login", providerId: "antigravity-cli", id: "login" });
-			for await (const frame of readJsonl<unknown>(stdout)) {
-				if (!isRecord(frame)) continue;
-				if (frame.type === "extension_ui_request" && frame.method === "input") {
-					if (typeof frame.id !== "string" || typeof frame.title !== "string") {
-						throw new Error("RPC input request did not carry string id and title");
-					}
-					inputTitles.push(frame.title);
-					await send({ type: "extension_ui_response", id: frame.id, value: "no" });
-				} else if (frame.type === "response" && frame.id === "login") {
-					loginResponse = frame;
-					break;
-				}
-			}
-		} finally {
-			child.stdin.end();
-			child.kill();
-			await child.exited;
-		}
-
-		if (!loginResponse) throw new Error(`RPC login fixture did not finish: ${await stderr}`);
-		await stderr;
-		expect(inputTitles).toEqual([expect.stringContaining("use at your own risk")]);
-		expect(loginResponse).toMatchObject({
-			type: "response",
-			command: "login",
-			success: false,
-			error: "Login cancelled",
 		});
 	}, 30_000);
 });
@@ -1057,7 +972,7 @@ describe("RPC ask dialog", () => {
 			],
 		});
 		expect(onTimeout).toHaveBeenCalledTimes(1);
-		// zetacode settled the dialog; only its own timer must tell the host to close it.
+		// omp settled the dialog; only its own timer must tell the host to close it.
 		const request = requireRequest(output.mock.calls[0]?.[0]);
 		const cancels = output.mock.calls
 			.map(([frame]) => frame)
@@ -1095,16 +1010,7 @@ describe("RPC ask dialog", () => {
 			],
 			{
 				cwd: temp.path(),
-				env: {
-					PATH: Bun.env.PATH,
-					HOME: temp.join("home"),
-					ZETA_CODING_AGENT_DIR: temp.join("agent"),
-					XDG_CONFIG_HOME: temp.join("config"),
-					XDG_DATA_HOME: temp.join("data"),
-					XDG_CACHE_HOME: temp.join("cache"),
-					CI: "true",
-					PI_NO_TITLE: "1",
-				},
+				env: childEnv(temp),
 				stdin: "pipe",
 				stdout: "pipe",
 				stderr: "pipe",

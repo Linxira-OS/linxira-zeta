@@ -159,7 +159,7 @@ if (!looksLikeTag) {
 
 // 2. It must match what the remote advertises (never force-update a tag).
 const advertised = git(["ls-remote", "--tags", REMOTE, `refs/tags/${CANDIDATE}`, `refs/tags/${CANDIDATE}^{}`], true);
-const advertisedPeeled = /([0-9a-f]{40})\s+refs\/tags\/[^\^]+\^\{?\}?$/m.exec(advertised)?.[1];
+const advertisedPeeled = /([0-9a-f]{40})\s+refs\/tags\/[^^]+\^\{?\}?$/m.exec(advertised)?.[1];
 const candidatePeeled = peel(CANDIDATE);
 
 check(

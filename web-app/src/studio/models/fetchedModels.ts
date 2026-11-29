@@ -73,7 +73,7 @@ export function toCandidates(
       || thinking !== undefined
     );
     const parameters: ModelParameterValues = {
-      ...(known ?? {}),
+      ...known,
       ...(model.thinkingConfig ? { thinkingConfig: model.thinkingConfig } : {}),
       ...(model.contextWindow === undefined ? {} : { contextWindow: model.contextWindow }),
       ...(model.maxTokens === undefined ? {} : { maxTokens: model.maxTokens }),
@@ -141,7 +141,7 @@ export function candidatesToEntries(
     selector: `${providerId}/${item.id}`,
     ...(item.contextWindow === undefined ? {} : { contextWindow: item.contextWindow }),
     ...(item.maxTokens === undefined ? {} : { maxTokens: item.maxTokens }),
-    ...(item.parameters ?? {}),
+    ...item.parameters,
     ...(item.parameters ? { parameters: item.parameters } : {}),
     ...(item.parameterSources ? { parameterSources: item.parameterSources } : {}),
     image: item.image === true,

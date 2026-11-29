@@ -1,4 +1,4 @@
-import { type Accessor, signal } from "@linxiraos/pi-tui";
+import { type Accessor, signal } from "@linxiraos/pi-tui/reactive";
 import { logger } from "@linxiraos/pi-utils";
 import { maskNonProse } from "./markdown-prose";
 import { isProseWord, lineContext, ProseSource } from "./prose-gate";

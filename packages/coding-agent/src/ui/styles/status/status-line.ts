@@ -14,7 +14,7 @@
 import type { UiNode } from "@linxiraos/pi-tui";
 import { type Block, defineRolePainter, EMPTY_BLOCK, type PaintContext } from "@linxiraos/pi-tui/term/paint";
 import { stack } from "@linxiraos/pi-tui/term/painters/layout";
-import { SPINNER_INTERVAL_MS } from "@linxiraos/pi-tui/term/painters/spinner";
+import { spinnerIndex } from "@linxiraos/pi-tui/term/painters/spinner";
 import { statusRow } from "@linxiraos/pi-tui/term/painters/status";
 import { truncate, truncateStart, visibleWidth } from "@linxiraos/pi-tui/text/width";
 import { FG_DEFAULT, fgSgr } from "@linxiraos/pi-tui/theme/color";
@@ -136,15 +136,13 @@ class LookPainter {
 
 	brand(since: number | null, tokens: string, awaiting: boolean | undefined, profile: string | undefined): string {
 		const tag = (glyph: string) => (profile ? (glyph ? `${glyph}-${profile}` : profile) : glyph);
-		if (since === null) return this.style(tokens, tag(this.#theme.symbols.icon("omp")));
+		if (since === null) return this.style(tokens, tag(this.#theme.symbols.icon("zetacode")));
 		const cx = this.#cx;
 		const now = cx.now();
 		let glyph = this.#theme.symbols.symbol("cmd.question") || "?";
 		if (!awaiting) {
 			const frames = this.#theme.symbols.activityFrames;
-			glyph = cx.reduceMotion
-				? (frames[0] ?? "")
-				: (frames[Math.floor(now / SPINNER_INTERVAL_MS) % frames.length] ?? "");
+			glyph = frames[spinnerIndex(cx, frames.length)] ?? "";
 		}
 		const seconds = Math.max(0, Math.floor((now - since) / 1000));
 		const timer =

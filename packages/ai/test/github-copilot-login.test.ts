@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it, vi } from "bun:test";
-import { getProviderDefinition } from "@linxiraos/pi-ai/registry";
-import { getOAuthApiKey } from "@linxiraos/pi-ai/registry/oauth";
-import { loginGitHubCopilot } from "@linxiraos/pi-ai/registry/oauth/github-copilot";
+import { getProviderDefinition } from "@oh-my-pi/pi-ai/registry";
+import { getOAuthApiKey } from "@oh-my-pi/pi-ai/registry/oauth";
+import { loginGitHubCopilot } from "@oh-my-pi/pi-ai/registry/oauth/github-copilot";
 
 const FAST_POLL_OPTIONS = { pollIntervalFloorMs: 0, pollIntervalScaleMs: 1 } as const;
 
@@ -182,6 +182,7 @@ describe("loginGitHubCopilot", () => {
 					JSON.stringify({
 						copilot_plan: "business",
 						endpoints: { api: "https://api.business.githubcopilot.com/" },
+						token_based_billing: true,
 					}),
 					{ status: 200, headers: { "Content-Type": "application/json" } },
 				);
@@ -201,6 +202,8 @@ describe("loginGitHubCopilot", () => {
 		});
 
 		expect(credentials.apiEndpoint).toBe("https://api.business.githubcopilot.com");
+		// The same probe tells request-time billing which meter the account pays in.
+		expect(credentials.tokenBasedBilling).toBe(true);
 		expect(policyUrls.length).toBeGreaterThan(0);
 		expect(policyUrls.every(url => url.startsWith("https://api.business.githubcopilot.com/models/"))).toBe(true);
 	});

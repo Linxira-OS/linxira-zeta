@@ -1,8 +1,8 @@
 import { afterEach, describe, expect, it, vi } from "bun:test";
 import * as os from "node:os";
-import { OAuthCallbackFlow } from "@linxiraos/pi-ai/registry/oauth/callback-server";
-import type { OAuthAuthInfo, OAuthCredentials } from "@linxiraos/pi-ai/registry/oauth/types";
-import { parseHTML } from "@linxiraos/pi-utils/dom";
+import { OAuthCallbackFlow } from "@oh-my-pi/pi-ai/registry/oauth/callback-server";
+import type { OAuthAuthInfo, OAuthCredentials } from "@oh-my-pi/pi-ai/registry/oauth/types";
+import { parseHTML } from "@oh-my-pi/pi-utils/dom";
 
 class CallbackProbeFlow extends OAuthCallbackFlow {
 	async generateAuthUrl(state: string, redirectUri: string): Promise<{ url: string }> {
@@ -160,7 +160,13 @@ describe("OAuthCallbackFlow callback security", () => {
 			const response = await fetch(
 				`${redirectUri}?error=access_denied&error_description=User%20denied&state=${encodeURIComponent(state)}`,
 			);
-			expect(response.status).toBe(500);
+			// Declining consent is a choice: the page reads as canceled, not failed.
+			expect(response.status).toBe(200);
+			const { document } = parseHTML(await response.text());
+			expect(JSON.parse(document.getElementById("server-state")?.textContent ?? "")).toMatchObject({
+				ok: false,
+				canceled: true,
+			});
 			await expect(login).rejects.toThrow("Authorization failed: User denied");
 		} finally {
 			abort.abort("test cleanup");

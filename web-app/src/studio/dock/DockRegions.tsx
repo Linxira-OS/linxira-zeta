@@ -33,7 +33,7 @@ import { clampFloat, locatePanel, panelTransitionName } from "./model";
 import { dragPreview, sourceActive, useDragRegion, useDragSource, type DragSource } from "./dragPreview";
 import { contextCardGeometry, usesNaturalHeight } from "./cardDrag";
 import { railTransitionClip } from "./railClip";
-import { isAgentPanelId, isInstancePanelId, panelBaseId, type DockAction, type DockFloat, type DockGroup, type DockRect, type PanelDefinition, type PanelId, type RailMode } from "./types";
+import { isAgentPanelId, isInstancePanelId, type DockAction, type DockFloat, type DockGroup, type DockRect, type PanelDefinition, type PanelId, type RailMode } from "./types";
 import { PanelGlyph, closePanels, definitionFor, focusInstancePanel } from "./panelChrome";
 import "./dock.css";
 
@@ -929,11 +929,26 @@ export function FloatWindow({ group: storedGroup, bounds, order, nativeKey }: { 
     onTitleDrag={dragTitle} onTitleContextMenu={event => menu.onContextMenu(event, group.panels, group.id)} onTitleKeyDown={event => menu.onKeyDown(event, group.panels, group.id)}
     onControl={control} onClose={() => closePanels(store, definitions, group.panels)}
     onRectChange={rect => store.dispatch({ type: "float", groupId: group.id, rect })} onMeasure={() => hosts.flush()}
-    frameProps={{ role: modal ? "dialog" : "region", "aria-modal": modal || undefined, "aria-owns": modal ? `dock-${modalPanel}-content` : undefined,
-      "aria-label": modal ? title : text(`${title} 浮窗`, `${title} floating window`),
-      className: `${snapped ? "is-snapped " : ""}${source && group.panels.every(id => source.panels.includes(id)) ? "dock-drag-source" : ""}`,
-      style: { ...(modal ? { zIndex: 81 } : {}), ...(snapped ? { position: "absolute" } : {}) },
-      ...{ "data-conversation-owner": store.documentId, "data-dock-modal": modal ? "" : undefined, "data-dock-float": group.id, "data-dock-order": order, "data-dock-focus-region": `float-${group.id}`, "data-dock-group": group.id, "data-dock-region": "float", "data-dock-pin": group.pin?.mode, "data-workbench-surface": !group.pin ? "" : undefined } }}
+    frameProps={({
+	role: modal ? 'dialog' : 'region',
+	'aria-modal': modal || undefined,
+	'aria-owns': modal ? `dock-${modalPanel}-content` : undefined,
+	'aria-label': modal ? title : text(`${title} 浮窗`, `${title} floating window`),
+	className: `${snapped ? 'is-snapped ' : ''}${source && group.panels.every((id) => source.panels.includes(id)) ? 'dock-drag-source' : ''}`,
+	style: {
+		...modal ? { zIndex: 81 } : {},
+		...snapped ? { position: 'absolute' } : {}
+	},
+	'data-conversation-owner': store.documentId,
+	'data-dock-modal': modal ? '' : undefined,
+	'data-dock-float': group.id,
+	'data-dock-order': order,
+	'data-dock-focus-region': `float-${group.id}`,
+	'data-dock-group': group.id,
+	'data-dock-region': 'float',
+	'data-dock-pin': group.pin?.mode,
+	'data-workbench-surface': !group.pin ? '' : undefined
+})}
     titleExtra={<>{group.panels.length > 1 && <span className="dock-count">{group.panels.length}</span>}{group.pin && <span className="dock-pin-status" data-tip={t(`dockPin.${group.pin.mode}`)} aria-label={t(`dockPin.${group.pin.mode}`)}><Icon name={group.pin.mode === "topmost" ? "pin" : group.pin.mode === "window" ? "external" : "pin"} extra="sm" /></span>}</>}
     controls={<DockPinButton group={group} />} tabs={tabbed && <DockTabs group={group} region="float" />} menu={menu.menu}>
     <div className="dock-group-body" id={`dock-body-${group.id}`} role={tabbed ? "tabpanel" : "region"} aria-labelledby={tabbed ? `dock-tab-${group.active}` : undefined} aria-label={tabbed ? undefined : title}><DockSlot id={group.active} /></div>

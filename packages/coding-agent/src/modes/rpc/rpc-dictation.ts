@@ -101,7 +101,7 @@ export class RpcDictationBridge {
 		const callbacks: SttCallbacks = {
 			manualSubmit: true,
 			showStatus: () => {},
-			requestRender: () => {},
+			clearStatus: () => {},
 			showWarning: message => {
 				if (!capture.ended) capture.error = message;
 			},

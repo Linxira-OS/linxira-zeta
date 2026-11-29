@@ -1,12 +1,12 @@
 import { describe, expect, test } from "bun:test";
 import * as path from "node:path";
-import { getSupportedEfforts } from "@linxiraos/pi-catalog/model-thinking";
-import { createRoot, effect, type UiNode } from "@linxiraos/pi-tui";
-import { paintNode } from "@linxiraos/pi-tui/term/paint";
-import { plainRows } from "@linxiraos/pi-tui/testing/cells";
-import { corpusEnvironment } from "@linxiraos/pi-tui/testing/corpus";
-import type { TspItemProps } from "@linxiraos/pi-wire";
-import { TempDir } from "@linxiraos/pi-utils";
+import { getSupportedEfforts } from "@oh-my-pi/pi-catalog/model-thinking";
+import { createRoot, effect, type UiNode } from "@oh-my-pi/pi-tui";
+import { paintNode } from "@oh-my-pi/pi-tui/term/paint";
+import { plainRows } from "@oh-my-pi/pi-tui/testing/cells";
+import { corpusEnvironment } from "@oh-my-pi/pi-tui/testing/corpus";
+import type { TspItemProps } from "@oh-my-pi/pi-wire";
+import { TempDir } from "@oh-my-pi/pi-utils";
 import { createModelMentionSource } from "../../../src/autocomplete/model-mention";
 import { PromptActionAutocompleteProvider } from "../../../src/autocomplete/prompt-actions";
 import { getDocFilenames } from "../../../src/internal-urls/docs-index";
@@ -24,16 +24,6 @@ function type(composer: Composer, text: string): void {
 /** Keys the actual popup offers; no acceptance or keyboard routing in the assertion. */
 function offers(node: UiNode, value: string): boolean {
 	return node.kind === "item" ? node.key() === value : node.children().some(child => offers(child, value));
-}
-
-/** The first item key in the popup, for wire-id shape assertions. */
-function firstItemKey(node: UiNode): string | undefined {
-	if (node.kind === "item") return node.key();
-	for (const child of node.children()) {
-		const found = firstItemKey(child);
-		if (found !== undefined) return found;
-	}
-	return undefined;
 }
 
 /** Wait for reactive publication, not a fixed delay for the filesystem or a number of render turns. */
@@ -165,15 +155,12 @@ describe("composer completion sources", () => {
 		composer.setAutocomplete(provider);
 		expect(offers(composer.node, "switch")).toBe(true);
 		type(composer, "itch ");
-		await offered(composer, "list");
-		// Argument items are applied with a trailing space, but their TSP wire id
-		// must not be; a space is not escaped by the native reconciler.
-		expect(firstItemKey(composer.node)).toBe("list");
+		await offered(composer, "list ");
 		type(composer, "lx");
 		await settle();
 		expect(composer.completing()).toBe(false);
 		type(composer, "\x7f");
-		await offered(composer, "list");
+		await offered(composer, "list ");
 		composer.setText("review this\n");
 		type(composer, "/sec");
 		await offered(composer, "skill:security-review");
@@ -204,8 +191,8 @@ describe("composer completion sources", () => {
 		await offered(composer, "issue://24");
 		expect(offers(composer.node, "pr://24")).toBe(false);
 		const doc = getDocFilenames()[0]!;
-		type(composer, ` (zeta:/${doc}`);
-		await offered(composer, `zeta://${doc}`);
+		type(composer, ` (omp:/${doc}`);
+		await offered(composer, `omp://${doc}`);
 	});
 
 	test("respects the live emoji preference for suggestions and inline expansion", async () => {
@@ -244,7 +231,7 @@ describe("composer completion sources", () => {
 		expect(offers(composer.node, "@alpha.txt")).toBe(true);
 		expect(offers(composer.node, "@beta.txt")).toBe(false);
 		composer.clearDraft({ recall: false });
-		sendPaste(composer.node, composer.field, 'path=@"two w');
+		type(composer, 'path=@"two w');
 		await offered(composer, '@"two words.txt"');
 		composer.clearDraft({ recall: false });
 		type(composer, "use ./alp");

@@ -37,8 +37,8 @@ enum OutputErrorMode {
 }
 
 struct Options {
-	append: bool,
-	files: Vec<OsString>,
+	append:       bool,
+	files:        Vec<OsString>,
 	output_error: Option<OutputErrorMode>,
 }
 
@@ -64,8 +64,7 @@ impl Utility for Tee {
 				_ => unreachable!("clap validates output-error"),
 			})
 			.or_else(|| {
-				self
-					.matches
+				self.matches
 					.get_flag(options::IGNORE_PIPE_ERRORS)
 					.then_some(OutputErrorMode::WarnNoPipe)
 			});
@@ -76,14 +75,18 @@ impl Utility for Tee {
 			.matches
 			.get_many::<OsString>(options::FILE)
 			.map_or_default(|values| values.cloned().collect());
-		let options = Options { append: self.matches.get_flag(options::APPEND), files, output_error };
+		let options = Options {
+			append: self.matches.get_flag(options::APPEND),
+			files,
+			output_error,
+		};
 
 		match tee(&options, host) {
 			Ok(()) => 0,
-			Err(err) => {
-				let _ = writeln!(host.stderr, "tee: {err}");
-				1
+			Err(err) if err.kind() == ErrorKind::BrokenPipe && options.output_error.is_none() => {
+				crate::host::SIGPIPE_EXIT_CODE
 			},
+			Err(_) => 1,
 		}
 	}
 }
@@ -91,14 +94,14 @@ impl Utility for Tee {
 fn tee(options: &Options, host: &mut Host) -> io::Result<()> {
 	let mut writers = Vec::with_capacity(options.files.len() + 1);
 	writers.push(NamedWriter {
-		name: OsString::from("standard output"),
+		name:  OsString::from("standard output"),
 		inner: Writer::Stdout(host.stdout_clone()),
 	});
 	let mut had_open_errors = false;
 	for name in &options.files {
 		if name == "-" {
 			writers.push(NamedWriter {
-				name: OsString::from("standard output"),
+				name:  OsString::from("standard output"),
 				inner: Writer::Stdout(host.stdout_clone()),
 			});
 			continue;
@@ -120,7 +123,7 @@ fn tee(options: &Options, host: &mut Host) -> io::Result<()> {
 
 	let mut output = MultiWriter::new(writers, options.output_error.clone(), host.stderr_clone());
 	let copy_result = copy(&mut host.stdin, &mut output, &mut host.stderr);
-	let flush_result = output.flush();
+	let flush_result = if copy_result.is_ok() { output.flush() } else { Ok(()) };
 	let close_result = output.close();
 	if had_open_errors
 		|| copy_result.is_err()
@@ -140,15 +143,11 @@ fn tee(options: &Options, host: &mut Host) -> io::Result<()> {
 	}
 }
 
-fn copy(
-	mut input: impl Read,
-	mut output: impl Write,
-	stderr: &mut impl Write,
-) -> io::Result<usize> {
+fn copy(mut input: impl Read, output: &mut MultiWriter, stderr: &mut impl Write) -> io::Result<usize> {
 	const FIRST_BUF_SIZE: usize = 8 * 1024;
 	let mut buffer = [0_u8; FIRST_BUF_SIZE];
 	let mut len = 0;
-	loop {
+	while !output.writers.is_empty() {
 		match input.read(&mut buffer) {
 			Ok(0) => return Ok(len),
 			Ok(received) => {
@@ -163,6 +162,7 @@ fn copy(
 			},
 		}
 	}
+	Ok(len)
 }
 
 fn open(fs: &BlockingFs, name: &OsString, path: &Path, append: bool) -> io::Result<NamedWriter> {
@@ -178,10 +178,10 @@ fn open(fs: &BlockingFs, name: &OsString, path: &Path, append: bool) -> io::Resu
 }
 
 struct MultiWriter {
-	writers: Vec<NamedWriter>,
+	writers:           Vec<NamedWriter>,
 	output_error_mode: Option<OutputErrorMode>,
-	ignored_errors: usize,
-	stderr: OpenFile,
+	ignored_errors:    usize,
+	stderr:            OpenFile,
 }
 
 impl MultiWriter {
@@ -212,7 +212,7 @@ impl MultiWriter {
 					let _ = writeln!(self.stderr, "tee: {}: {err}", writer.name.maybe_quote());
 					self.ignored_errors += 1;
 				}
-				if exit && aborted.is_none() {
+				if (exit || (mode.is_none() && err.kind() == ErrorKind::BrokenPipe)) && aborted.is_none() {
 					aborted = Some(err);
 				}
 			}
@@ -226,11 +226,10 @@ impl MultiWriter {
 		let mut errors = 0;
 		let stderr = &mut self.stderr;
 		self.writers.retain_mut(|writer| {
-			let result = if flush {
-				writer.flush()
-			} else {
-				writer.write_all(buf)
-			};
+			if aborted.is_some() {
+				return true;
+			}
+			let result = if flush { writer.flush() } else { writer.write_all(buf) };
 			match result {
 				Ok(()) => true,
 				Err(err) => {
@@ -239,7 +238,7 @@ impl MultiWriter {
 						let _ = writeln!(stderr, "tee: {}: {err}", writer.name.maybe_quote());
 						errors += 1;
 					}
-					if exit && aborted.is_none() {
+					if exit || (mode.is_none() && err.kind() == ErrorKind::BrokenPipe) {
 						aborted = Some(err);
 					}
 					false
@@ -249,8 +248,6 @@ impl MultiWriter {
 		self.ignored_errors += errors;
 		if let Some(err) = aborted {
 			Err(err)
-		} else if self.writers.is_empty() {
-			Err(Error::other("all outputs failed"))
 		} else {
 			Ok(())
 		}
@@ -308,7 +305,7 @@ impl Write for Writer {
 
 struct NamedWriter {
 	inner: Writer,
-	name: OsString,
+	name:  OsString,
 }
 
 impl Write for NamedWriter {
@@ -391,10 +388,10 @@ mod tests {
 	use crate::openfile::OpenFile;
 	use omp_vfs::OpenOptions;
 
-	use super::{MultiWriter, NamedWriter, OutputErrorMode, Tee, Writer};
-	use crate::host::{Host, run_util};
+	use super::{MultiWriter, NamedWriter, OutputErrorMode, Tee, Writer, copy};
 	#[cfg(unix)]
 	use crate::host::{SIGPIPE_EXIT_CODE, run_caught};
+	use crate::host::{Host, run_util};
 
 	struct BrokenPipe;
 
@@ -408,6 +405,60 @@ mod tests {
 		}
 	}
 
+	// A closed downstream pipe must stop tee after preserving earlier file writes.
+	#[test]
+	fn default_broken_pipe_stops_copying() {
+		struct CloseAfterFirstWrite(bool);
+		impl Write for CloseAfterFirstWrite {
+			fn write(&mut self, buf: &[u8]) -> io::Result<usize> {
+				if self.0 {
+					Err(io::Error::new(io::ErrorKind::BrokenPipe, "closed pipe"))
+				} else {
+					self.0 = true;
+					Ok(buf.len())
+				}
+			}
+
+			fn flush(&mut self) -> io::Result<()> {
+				Ok(())
+			}
+		}
+
+		let destination = tempfile::NamedTempFile::new().unwrap();
+		let (mut host, capture) = Host::for_test("tee", Vec::new(), "/");
+		let file = host.fs().open_with(destination.path(), OpenOptions::new().write(true)).unwrap();
+		let mut output = MultiWriter::new(
+			vec![
+				NamedWriter {
+					name: OsString::from("standard output"),
+					inner: Writer::Test(Box::new(CloseAfterFirstWrite(false))),
+				},
+				NamedWriter { name: OsString::from("file"), inner: Writer::File(file) },
+			],
+			None,
+			host.stderr_clone(),
+		);
+		let input = vec![b'x'; 16 * 1024];
+		let err = copy(&input[..], &mut output, &mut host.stderr).unwrap_err();
+		assert_eq!(err.kind(), io::ErrorKind::BrokenPipe);
+		output.close().unwrap();
+		assert_eq!(std::fs::read(destination.path()).unwrap(), vec![b'x'; 8192]);
+		assert_eq!(capture.err(), "");
+	}
+
+	// With -p, losing every output must stop reading without an error.
+	#[cfg(unix)]
+	#[test]
+	fn nopipe_all_outputs_closed_succeeds() {
+		let (mut host, capture) = Host::for_test("tee", "contents", "/");
+		let (reader, writer) = std::io::pipe().unwrap();
+		drop(reader);
+		host.set_test_stdout(OpenFile::from(writer));
+		let parsed = <Tee as clap::Parser>::try_parse_from(["tee", "-p"]).unwrap();
+		assert_eq!(run_caught::<Tee>(parsed, &mut host), 0);
+		assert_eq!(capture.err(), "");
+	}
+
 	#[test]
 	fn copies_to_stdout() {
 		let (code, capture) = run_util::<Tee>(&[], "hello\n", "/");
@@ -416,6 +467,7 @@ mod tests {
 		assert_eq!(capture.err(), "");
 	}
 
+	// Default tee must exit with SIGPIPE when its downstream reader closes.
 	#[cfg(unix)]
 	#[test]
 	fn output_error_mode_controls_sigpipe_policy() {
@@ -487,7 +539,7 @@ mod tests {
 		let mut output = MultiWriter::new(
 			vec![
 				NamedWriter {
-					name: OsString::from("standard output"),
+					name:  OsString::from("standard output"),
 					inner: Writer::Test(Box::new(BrokenPipe)),
 				},
 				NamedWriter { name: OsString::from("file"), inner: Writer::File(file) },
@@ -500,11 +552,7 @@ mod tests {
 		assert!(!output.error_occurred());
 		drop(output);
 		let mut contents = Vec::new();
-		destination
-			.reopen()
-			.unwrap()
-			.read_to_end(&mut contents)
-			.unwrap();
+		destination.reopen().unwrap().read_to_end(&mut contents).unwrap();
 		assert_eq!(contents, b"contents");
 		assert_eq!(capture.err(), "");
 	}
@@ -520,7 +568,7 @@ mod tests {
 		let mut output = MultiWriter::new(
 			vec![
 				NamedWriter {
-					name: OsString::from("standard output"),
+					name:  OsString::from("standard output"),
 					inner: Writer::Test(Box::new(BrokenPipe)),
 				},
 				NamedWriter { name: OsString::from("file"), inner: Writer::File(file) },
@@ -533,11 +581,7 @@ mod tests {
 		assert!(output.error_occurred());
 		drop(output);
 		let mut contents = Vec::new();
-		destination
-			.reopen()
-			.unwrap()
-			.read_to_end(&mut contents)
-			.unwrap();
+		destination.reopen().unwrap().read_to_end(&mut contents).unwrap();
 		assert_eq!(contents, b"contents");
 		assert!(capture.err().contains("standard output"));
 	}

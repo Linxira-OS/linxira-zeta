@@ -97,7 +97,7 @@ function fileHead(cx: PaintContext, props: ToolProps, term: WriteTerm): string {
 	const failed = props.tone === "error" || props.status === "error";
 	let glyph = "";
 	if (failed) glyph = theme.fg("error", theme.symbols.symbol("status.error"));
-	else if (term.call) glyph = cx.reduceMotion || !term.spinning ? "" : spinnerGlyph(cx);
+	else if (term.call) glyph = cx.spinnerInterval === 0 || !term.spinning ? "" : spinnerGlyph(cx);
 	else if (isActive(props)) glyph = spinnerGlyph(cx);
 	else glyph = theme.fg("accent", theme.symbols.symbol("tool.write"));
 	const rawPath = term.path ?? "";
@@ -127,7 +127,7 @@ function paintWrite(node: UiNode, cx: PaintContext): Block {
 	const children = node.children();
 	const lines: string[] = [];
 	if (failed) {
-		const error = children.find(child => (child.props() as { role?: string }).role === "zeta.tool.error");
+		const error = children.find(child => (child.props() as { role?: string }).role === "omp.tool.error");
 		lines.push(errorDetail(theme, error ? nodePlain(error) : ""));
 	} else {
 		const source = children.find(child => child.kind === "code");
@@ -208,12 +208,15 @@ function looseSpans(theme: Theme, spans: readonly TspSpan[]): string {
 }
 
 /**
- * A message quoted behind a dim rail. A peer message (`width` given) shows
- * whole and wrapped once expanded, its collapsed rows cut to the card; a
- * process input keeps a fixed budget.
+ * A message quoted behind a dim rail. When receipt branches follow (`spine`),
+ * the rail is the tree spine they continue, so the rail and `├─` stay one
+ * line; otherwise it is the preset's quote border. A peer message (`width`
+ * given) shows whole and wrapped once expanded, its collapsed rows cut to the
+ * card; a process input keeps a fixed budget.
  */
-function quoteRows(theme: Theme, body: string, expanded: boolean, width?: number): string[] {
-	const prefix = `  ${theme.fg("dim", theme.symbols.symbol("md.quoteBorder"))} `;
+function quoteRows(theme: Theme, body: string, spine: boolean, expanded: boolean, width?: number): string[] {
+	const rail = theme.symbols.symbol(spine ? "tree.vertical" : "md.quoteBorder");
+	const prefix = `  ${theme.fg("dim", rail)} `;
 	const source = body.split("\n").filter(line => line.trim());
 	const whole = expanded && width !== undefined;
 	const shown = whole ? source : source.slice(0, expanded ? QUOTE_EXPANDED : QUOTE_COLLAPSED);
@@ -251,7 +254,7 @@ function receiptRows(theme: Theme, list: UiNode, expanded: boolean): string[] {
 		const branch = theme.symbols.symbol(
 			index === shown.length - 1 && shown.length === items.length ? "tree.last" : "tree.branch",
 		);
-		let row = `${theme.fg("dim", branch)} ${theme.fg("toolOutput", props.label?.[0]?.t ?? "")} ${theme.fg(outcome?.s ?? "success", bracketed(theme, outcome?.t ?? ""))}`;
+		let row = `  ${theme.fg("dim", branch)} ${theme.fg("toolOutput", props.label?.[0]?.t ?? "")} ${theme.fg(outcome?.s ?? "success", bracketed(theme, outcome?.t ?? ""))}`;
 		const error = props.detail?.[0]?.t;
 		if (error) row += ` ${theme.fg("error", `${theme.symbols.symbol("format.dash")} ${error}`)}`;
 		return row;
@@ -259,12 +262,12 @@ function receiptRows(theme: Theme, list: UiNode, expanded: boolean): string[] {
 	const hidden = items.length - shown.length;
 	if (hidden > 0)
 		rows.push(
-			`${theme.fg("dim", theme.symbols.symbol("tree.last"))} ${theme.fg("muted", `… ${hidden} more recipients`)}`,
+			`  ${theme.fg("dim", theme.symbols.symbol("tree.last"))} ${theme.fg("muted", `… ${hidden} more recipients`)}`,
 		);
 	return rows;
 }
 
-/** Cancelled jobs: `└─ ⏹ ⟦bash⟧ build-42 Build assets 2.0s ⟦cancelled⟧`. */
+/** Cancelled jobs: `  └─ ⏹ ⟦bash⟧ build-42 Build assets 2.0s ⟦cancelled⟧`. */
 function cancelledRows(cx: PaintContext, list: UiNode): string[] {
 	const theme = cx.theme;
 	const items = list.children();
@@ -275,7 +278,7 @@ function cancelledRows(cx: PaintContext, list: UiNode): string[] {
 			detail?: TspSpan[];
 			term?: { status?: string; durationMs?: number };
 		};
-		const branch = theme.fg("dim", theme.symbols.symbol(index === items.length - 1 ? "tree.last" : "tree.branch"));
+		const branch = `  ${theme.fg("dim", theme.symbols.symbol(index === items.length - 1 ? "tree.last" : "tree.branch"))}`;
 		const outcome = props.value?.[0];
 		const badge = theme.fg(outcome?.s ?? "warning", bracketed(theme, outcome?.t ?? ""));
 		const job = props.term;
@@ -315,19 +318,20 @@ function paintCard(node: UiNode, cx: PaintContext): Block {
 	const rows = [head];
 	// The transcript's expand state: a live call stays unfolded natively while its body streams.
 	const expanded = props.term?.expanded === true;
+	const spine = node.children().some(child => child.kind === "list");
 	for (const child of node.children()) {
 		const childProps = child.props() as {
 			role?: string;
 			spans?: readonly TspSpan[];
 		};
-		if (child.kind === "list" && childProps.role === "zeta.tool.proc.cancelled")
+		if (child.kind === "list" && childProps.role === "omp.tool.proc.cancelled")
 			rows.push(...cancelledRows(cx, child));
 		else if (child.kind === "list") rows.push(...receiptRows(theme, child, expanded));
-		else if (childProps.role === "zeta.tool.proc.preview")
-			rows.push(...quoteRows(theme, nodePlain(child), expanded, message ? cx.width : undefined));
-		else if (childProps.role === "zeta.tool.error") rows.push(errorDetail(theme, nodePlain(child)));
+		else if (childProps.role === "omp.tool.proc.preview")
+			rows.push(...quoteRows(theme, nodePlain(child), spine, expanded, message ? cx.width : undefined));
+		else if (childProps.role === "omp.tool.error") rows.push(errorDetail(theme, nodePlain(child)));
 		else if (nodeStyle(child) === "muted" && childProps.spans?.length === 1)
-			rows.push(theme.fg("muted", nodePlain(child)));
+			rows.push(`  ${theme.fg("muted", nodePlain(child))}`);
 		else rows.push(`  ${looseSpans(theme, childProps.spans ?? [])}`);
 	}
 	return { rows: rows.map(row => truncate(row, cx.width)) };

@@ -1,12 +1,5 @@
 import { describe, expect, test } from "bun:test";
-
-// Builtin command DEFS snapshot M-catalogue descriptions at module load; the
-// assertions below pin English, so pin the language before the registry graph
-// (and its import-time snapshot) is pulled in.
-process.env.ZETA_LANG = "en";
-const { detectLanguage } = await import("../src/i18n");
-detectLanguage("en");
-const { buildAvailableSlashCommands } = await import("@linxiraos/zeta/slash-commands/available-commands");
+import { buildAvailableSlashCommands } from "@oh-my-pi/pi-coding-agent/slash-commands/available-commands";
 
 describe("buildAvailableSlashCommands", () => {
 	test("returns RPC-safe command metadata with stable sources", async () => {
@@ -53,7 +46,6 @@ describe("buildAvailableSlashCommands", () => {
 		});
 		expect(byName["reset-usage"]).toBeUndefined();
 
-		expect(byName.fast.description).toBe("Toggle fast mode");
 		expect(byName["extended-context"].description).toBe("Toggle extended context");
 		expect(byName["ext:hello"].description).toBe("Extension hello");
 		expect(byName["custom:hello"].description).toBe("Custom hello");

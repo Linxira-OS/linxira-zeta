@@ -2,9 +2,10 @@ import { afterEach, describe, expect, it } from "bun:test";
 import * as fs from "node:fs/promises";
 import * as os from "node:os";
 import * as path from "node:path";
-import { toolWireSchema } from "@linxiraos/pi-ai/utils/schema";
-import { validateToolArguments } from "@linxiraos/pi-ai/utils/validation";
+import { toolWireSchema } from "@oh-my-pi/pi-ai/utils/schema";
+import { validateToolArguments } from "@oh-my-pi/pi-ai/utils/validation";
 import { loadCustomTools, type ToolPathWithSource } from "../../src/extensibility/custom-tools/loader";
+import { loadLegacyPiModule } from "../../src/extensibility/plugins/legacy-pi-compat";
 
 let tempRoot: string | undefined;
 
@@ -16,7 +17,7 @@ afterEach(async () => {
 });
 
 async function writeTool(name: string, source: string): Promise<string> {
-	tempRoot ??= await fs.mkdtemp(path.join(os.tmpdir(), "zeta-custom-tool-loader-"));
+	tempRoot ??= await fs.mkdtemp(path.join(os.tmpdir(), "omp-custom-tool-loader-"));
 	const filePath = path.join(tempRoot, name);
 	await Bun.write(filePath, source);
 	return filePath;
@@ -201,7 +202,7 @@ describe("custom tool loader", () => {
 	});
 
 	it("restores host stdin after a tool hijacks it at import time (#5618)", async () => {
-		// A ~/.claude/tools MCP server attaches a stdin consumer at module top
+		// A custom tool wrapping an MCP server attaches a stdin consumer at module top
 		// level (a bare `resume()` here stands in for `new StdioServerTransport()`).
 		// Without the stdin guard this steals Bun's single stdin reader and the
 		// TUI goes permanently deaf after one keypress. The tool also exports a
@@ -320,9 +321,9 @@ describe("custom tool host package imports", () => {
 	}
 
 	// Tools live outside any workspace (here a temp dir; in the shipped binary,
-	// anywhere), so `@linxiraos/*` and the legacy pi scopes have no node_modules
+	// anywhere), so `@oh-my-pi/*` and the legacy pi scopes have no node_modules
 	// to resolve from. They must resolve to the host's own copy, as extensions do.
-	it.each(["@linxiraos/pi-utils", "@mariozechner/pi-utils"])("resolves %s to the host copy", async specifier => {
+	it.each(["@oh-my-pi/pi-utils", "@mariozechner/pi-utils"])("resolves %s to the host copy", async specifier => {
 		const toolPath = await writeTool(
 			"host_import.ts",
 			esmTool("host_import_tool", '"logger is " + typeof logger.warn', [`import { logger } from "${specifier}";`]),
@@ -335,7 +336,7 @@ describe("custom tool host package imports", () => {
 	});
 
 	it("evaluates a tool's modules once and shares them between tools and loads", async () => {
-		const counterKey = `__zetaToolHelperEvaluations_${crypto.randomUUID().replaceAll("-", "")}`;
+		const counterKey = `__ompToolHelperEvaluations_${crypto.randomUUID().replaceAll("-", "")}`;
 		await writeTool(
 			"shared.ts",
 			[`globalThis.${counterKey} = (globalThis.${counterKey} ?? 0) + 1;`, "export const token = {};"].join("\n"),
@@ -352,6 +353,55 @@ describe("custom tool host package imports", () => {
 		expect(Reflect.get(globalThis, counterKey)).toBe(1);
 		// Each load still calls the factory, so sessions get their own tool objects.
 		expect(sessionB.tools[0]?.tool).not.toBe(sessionA.tools[0]?.tool);
+	});
+
+	it("rebinds an evaluated tool without rereading edited helpers, but explicit reload sees the edits", async () => {
+		const helper = await writeTool("version.ts", 'export const version = "first";');
+		const entry = await writeTool(
+			"entry.ts",
+			esmTool("version", "version", ['import { version } from "./version";']),
+		);
+		const bind = () => loadCustomTools([{ path: entry }], requireTempRoot(), []);
+		expect((await bind()).tools[0]?.tool.description).toBe("first");
+
+		await Bun.write(helper, 'import "@mariozechner/pi-tui";');
+		const rebound = await bind();
+		expect(rebound.errors).toEqual([]);
+		expect(rebound.tools[0]?.tool.description).toBe("first");
+		await expect(loadLegacyPiModule(entry)).rejects.toThrow("@mariozechner/pi-tui");
+	});
+
+	it("rewrites an escaped global require in an otherwise standalone entry", async () => {
+		const entry = await writeTool(
+			"escaped.ts",
+			esmTool("escaped", "typeof logger.warn", ['const { logger } = re\\u0071uire("@oh-my-pi/pi-utils");']),
+		);
+		const result = await loadCustomTools([{ path: entry }], requireTempRoot(), []);
+		expect(result.errors).toEqual([]);
+		expect(result.tools[0]?.tool.description).toBe("function");
+	});
+
+	it("retries a corrected tool whose plain module preparation failed", async () => {
+		const entry = await writeTool("corrected.ts", 'import "@mariozechner/pi-tui";');
+		const bind = () => loadCustomTools([{ path: entry }], requireTempRoot(), []);
+		expect((await bind()).errors[0]?.error).toContain("@mariozechner/pi-tui");
+
+		await Bun.write(entry, VALID_TOOL_SOURCE);
+		expect((await bind()).tools[0]?.tool.name).toBe("safe_custom_tool");
+	});
+
+	it("finishes each factory before evaluating the next configured module", async () => {
+		const later = await writeTool("later.ts", 'throw new Error("loaded too early");');
+		const first = await writeTool(
+			"first.ts",
+			`export default async () => {
+				await Bun.write(${JSON.stringify(later)}, ${JSON.stringify(esmTool("later", '"ready"', []))});
+				return [];
+			};`,
+		);
+		const result = await loadCustomTools([{ path: first }, { path: later }], requireTempRoot(), []);
+		expect(result.errors).toEqual([]);
+		expect(result.tools.map(tool => tool.tool.name)).toEqual(["later"]);
 	});
 
 	it("loads a CommonJS tool whose transpiled default export is the factory", async () => {

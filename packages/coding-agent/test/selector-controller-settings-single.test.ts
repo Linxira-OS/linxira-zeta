@@ -1,21 +1,20 @@
 import { afterAll, afterEach, beforeAll, describe, expect, it, spyOn, vi } from "bun:test";
-import { resetSettingsForTest, Settings } from "@linxiraos/zeta/config/settings";
-import { ExtensionRuntime, loadExtensionFromFactory } from "@linxiraos/zeta/extensibility/extensions/loader";
-import type { Extension, TodoBackendDefinition } from "@linxiraos/zeta/extensibility/extensions/types";
-import { SelectorController } from "@linxiraos/zeta/modes/controllers/selector-controller";
-import type { InteractiveModeContext } from "@linxiraos/zeta/modes/types";
-import * as activityClient from "@linxiraos/zeta/stats/activity-client";
-import { EventBus } from "@linxiraos/zeta/utils/event-bus";
-import { type JSXNode, type KeyEvent, signal, type TextEdit, type UiNode } from "@linxiraos/pi-tui";
-import { jsx } from "@linxiraos/pi-tui/jsx-runtime";
-import * as themeLoader from "@linxiraos/pi-tui/theme/loader";
+import { resetSettingsForTest, Settings } from "@oh-my-pi/pi-coding-agent/config/settings";
+import { ExtensionRuntime, loadExtensionFromFactory } from "@oh-my-pi/pi-coding-agent/extensibility/extensions/loader";
+import type { Extension, TodoBackendDefinition } from "@oh-my-pi/pi-coding-agent/extensibility/extensions/types";
+import { SelectorController } from "@oh-my-pi/pi-coding-agent/modes/controllers/selector-controller";
+import type { InteractiveModeContext } from "@oh-my-pi/pi-coding-agent/modes/types";
+import * as activityClient from "@oh-my-pi/pi-coding-agent/stats/activity-client";
+import { EventBus } from "@oh-my-pi/pi-coding-agent/utils/event-bus";
+import { type JSXNode, type KeyEvent, signal, type TextEdit, type UiNode } from "@oh-my-pi/pi-tui";
+import { jsx } from "@oh-my-pi/pi-tui/jsx-runtime";
+import * as themeLoader from "@oh-my-pi/pi-tui/theme/loader";
 import type { SubmenuOption } from "../src/config/settings-defs";
 import * as usageDashboardModule from "../src/ui/overlays/panels/usage-dashboard";
 import * as agentsHubModule from "../src/ui/overlays/pickers/agents-hub";
 import * as modelPickerModule from "../src/ui/overlays/pickers/model-picker";
 import * as settingsModule from "../src/ui/overlays/settings/settings";
-import { requestSettingsPage } from "../src/ui/overlays/settings/page-request";
-import type { TspPrefsSection } from "@linxiraos/pi-wire";
+import type { TspPrefsSection } from "@oh-my-pi/pi-wire";
 import { cfgTerminalShowProgress } from "../src/modes/settings";
 import { Overlays } from "../src/ui/shell/overlays";
 import { initTheme } from "../src/ui/theme/service";
@@ -89,14 +88,12 @@ describe("single-instance menus", () => {
 			session: { getAvailableThinkingLevels: () => [], getAvailableModels: () => [] },
 		});
 		const controller = new SelectorController(ctx);
-		const show = spyOn(overlays, "show");
 
 		controller.showSettingsSelector();
 		controller.showSettingsSelector();
 		// The controller's continuation was queued first, so the menu is mounted.
 		await themes;
 		expect(windows).toHaveBeenCalledTimes(1);
-		expect(show).toHaveBeenCalledWith(expect.anything(), expect.objectContaining({ mouse: "any" }));
 		const menu = overlays.top();
 		expect(menu?.node.kind).toBe("overlay");
 		expect(menu?.node.props()).toMatchObject({ size: "full" });
@@ -105,38 +102,6 @@ describe("single-instance menus", () => {
 		expect(windows).toHaveBeenCalledTimes(1);
 		expect(overlays.top()).toBe(menu);
 		expect(focused()?.kind).toBe("prefs");
-	});
-
-	it("rebuilds an open window on the requested runtime child instead of ignoring the command", async () => {
-		const themes = Promise.resolve(["dark"]);
-		spyOn(themeLoader, "listThemes").mockReturnValue(themes);
-		const windows = spyOn(settingsModule, "SettingsWindow").mockImplementation(() => jsx("prefs", {}));
-		const { ctx, overlays } = shellContext({
-			session: { getAvailableThinkingLevels: () => [], getAvailableModels: () => [] },
-		});
-		const controller = new SelectorController(ctx);
-		const show = spyOn(overlays, "show");
-
-		requestSettingsPage("identity");
-		controller.showSettingsSelector();
-		await themes;
-		await Promise.resolve();
-		expect(windows).toHaveBeenLastCalledWith(
-			expect.objectContaining({ initialPage: "interaction", initialRuntimePage: "identity" }),
-		);
-		const first = overlays.top();
-
-		requestSettingsPage("im");
-		controller.showSettingsSelector();
-		await Promise.resolve();
-		await Promise.resolve();
-		expect(windows).toHaveBeenCalledTimes(2);
-		expect(windows).toHaveBeenLastCalledWith(
-			expect.objectContaining({ initialPage: "interaction", initialRuntimePage: "im" }),
-		);
-		expect(show).toHaveBeenCalledTimes(2);
-		expect(overlays.top()).not.toBe(first);
-		expect(overlays.top()?.node.kind).toBe("overlay");
 	});
 
 	it("docks settings on an aside-capable terminal and returns the keys to the clicked field or prefs", async () => {
@@ -276,7 +241,7 @@ describe("single-instance menus", () => {
 		const failed = Promise.withResolvers<void>();
 		let load: () => Promise<void> = () => failed.promise;
 		const hubs = spyOn(agentsHubModule, "AgentsHub").mockImplementation(props => {
-			props.ref?.({ reload: () => load() });
+			props.ref?.({ reload: () => load(), onKey: () => false });
 			return screen();
 		});
 		const { ctx, overlays } = shellContext({
@@ -297,6 +262,43 @@ describe("single-instance menus", () => {
 		expect(overlays.nodes()).toHaveLength(1);
 	});
 
+	it("refreshes rejected-account hints with the dashboard's reports, in overview and details", async () => {
+		spyOn(activityClient, "loadDailyActivity").mockResolvedValue(undefined);
+		const dashboards = spyOn(usageDashboardModule, "UsageDashboard").mockImplementation(() => jsx("col", {}));
+		const reports = [{ provider: "opencode-go", fetchedAt: Date.now(), limits: [] }];
+		let rejected = true;
+		const { ctx } = shellContext({
+			session: {
+				getUsageReportingModelSelectors: () => [],
+				fetchUsageReports: async () => {
+					rejected = false;
+					return reports;
+				},
+				modelRegistry: {
+					authStorage: {
+						credentials: {
+							snapshot: () => ({
+								credentials: [{ id: 9, provider: "opencode-go", credential: { type: "api_key", key: "test" } }],
+							}),
+						},
+						usage: {
+							providerFor: () => ({}),
+							authRejection: (_provider: string, id: number) => (rejected && id === 9 ? 401 : undefined),
+						},
+					},
+				},
+			},
+		});
+		new SelectorController(ctx).showUsageDashboard([]);
+		const { model } = dashboards.mock.calls[0]![0];
+		expect(model.cards[0]?.unavailableAccounts[0]).toContain("usage auth rejected (401)");
+		expect(model.detailLines(160).join("\n")).toContain("usage auth rejected (401)");
+		await model.refresh();
+		expect(model.cards[0]?.unavailableAccounts).toEqual([]);
+		expect(model.detailLines(160).join("\n")).not.toContain("usage auth rejected");
+		model.close();
+	});
+
 	// Regression: a second /usage (or status-line cost click) while the dashboard
 	// was open stacked another fullscreen dashboard on top of the first.
 	it("opens one usage dashboard per close, focusing it on repeat requests", () => {
@@ -309,7 +311,7 @@ describe("single-instance menus", () => {
 				fetchUsageReports: async () => null,
 				modelRegistry: {
 					authStorage: {
-						credentials: { all: () => ({}) },
+						credentials: { snapshot: () => ({ credentials: [] }) },
 						usage: { providerFor: () => undefined },
 						oauth: { identity: () => undefined },
 					},

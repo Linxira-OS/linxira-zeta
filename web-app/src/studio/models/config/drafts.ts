@@ -251,7 +251,7 @@ export function draftFromProvider(provider: ModelProviderRecord): Draft {
     remoteCompactionEndpoint: provider.remoteCompaction?.endpoint ?? "",
     remoteCompactionModel: provider.remoteCompaction?.model ?? "",
     models: provider.models.map((model) => ({ ...model })),
-    modelOverrides: { ...(provider.modelOverrides ?? {}) },
+    modelOverrides: { ...provider.modelOverrides },
   };
 }
 

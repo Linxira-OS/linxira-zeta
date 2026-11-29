@@ -1,4 +1,4 @@
-/** @jsxImportSource @linxiraos/pi-tui */
+/** @jsxImportSource @oh-my-pi/pi-tui */
 import { afterEach, describe, expect, it } from "bun:test";
 import {
 	createSurface,
@@ -13,12 +13,12 @@ import {
 	signal,
 	type UiEvent,
 	type UiNode,
-} from "@linxiraos/pi-tui";
-import { parseTspApc } from "@linxiraos/pi-tui/native/apc";
-import { NativeBackend } from "@linxiraos/pi-tui/native/backend";
-import { registerBlob } from "@linxiraos/pi-tui/native/blobs";
-import { BLOB_REPLY_MS, TspConnection } from "@linxiraos/pi-tui/native/connection";
-import type { TspDocComment, TspOp } from "@linxiraos/pi-wire";
+} from "@oh-my-pi/pi-tui";
+import { parseTspApc } from "@oh-my-pi/pi-tui/native/apc";
+import { NativeBackend } from "@oh-my-pi/pi-tui/native/backend";
+import { registerBlob } from "@oh-my-pi/pi-tui/native/blobs";
+import { BLOB_REPLY_MS, TspConnection } from "@oh-my-pi/pi-tui/native/connection";
+import type { TspDocComment, TspOp } from "@oh-my-pi/pi-wire";
 import { FakeTern, type FakeTernOptions, ManualClock, sha256 } from "./fake-tern";
 
 interface Harness {
@@ -77,17 +77,12 @@ async function mount(template: () => SurfaceTemplate, options: FakeTernOptions =
 	return harness;
 }
 
-const regions = (h: Harness, region: "main" | "dock" | "layer" | "side") => h.tern.doc("s:t").shape(region);
+const regions = (h: Harness, region: "main" | "dock" | "layer") => h.tern.doc("s:t").shape(region);
 
 /** The document a fresh backend builds for the same surface: the reference for incremental updates. */
 async function fresh(template: () => SurfaceTemplate): Promise<unknown> {
 	const h = await mount(template);
-	return {
-		main: regions(h, "main"),
-		dock: regions(h, "dock"),
-		layer: regions(h, "layer"),
-		side: regions(h, "side"),
-	};
+	return { main: regions(h, "main"), dock: regions(h, "dock"), layer: regions(h, "layer") };
 }
 
 describe("native handshake", () => {
@@ -96,7 +91,7 @@ describe("native handshake", () => {
 		const clock = new ManualClock();
 		const pending = TspConnection.connect(tern, { clock, ver: "9" });
 		expect(tern.sent("q")).toEqual([
-			{ q: "hello", v: [1], app: "zetacode", features: ["edit", "undo", "send"], ver: "9" },
+			{ q: "hello", v: [1], app: "omp", features: ["edit", "undo", "send"], ver: "9" },
 		]);
 		tern.pump();
 		const connection = (await pending)!;
@@ -583,25 +578,6 @@ describe("native reconciler", () => {
 		expect(h.tern.errors).toEqual([]);
 	});
 
-	it("describes, updates and removes the side region", async () => {
-		const rail = signal("idle");
-		const shown = signal(true);
-		const h = await mount(() => ({
-			main: <text>transcript</text>,
-			side: () => (shown() ? <text key="rail">{rail}</text> : null),
-		}));
-		expect(regions(h, "side")).toEqual([{ k: "text", p: { text: "idle" } }]);
-		rail.set("busy");
-		h.settle();
-		expect(h.ops()).toEqual([["text", "side/rail", "replace", "busy"]]);
-		expect(regions(h, "side")).toEqual([{ k: "text", p: { text: "busy" } }]);
-		shown.set(false);
-		h.settle();
-		expect(h.ops()).toEqual([["del", "side/rail"]]);
-		expect(regions(h, "side")).toEqual([]);
-		expect(h.tern.errors).toEqual([]);
-	});
-
 	it("sends focus from the surface focus", async () => {
 		let field: UiNode | undefined;
 		const h = await mount(() => ({ dock: <input ref={n => (field = n)} text="" /> }));
@@ -661,7 +637,9 @@ describe("native reconciler", () => {
 	});
 
 	it("sends a canvas as rows painted at the surface width, repainting on resize", async () => {
-		const h = await mount(() => ({ main: <canvas paint={width => ["=".repeat(width)]} /> }), { cols: 6 });
+		const h = await mount(() => ({ main: <canvas paint={width => ["=".repeat(width)]} onMouse={() => true} /> }), {
+			cols: 6,
+		});
 		expect(h.tern.doc("s:t").tree("main/0")).toEqual({ id: "main/0", k: "rows", p: { cols: 6, lines: ["======"] } });
 		h.tern.event({ ev: "resize", cols: 3 });
 		h.settle();
@@ -694,6 +672,37 @@ describe("native reconciler", () => {
 		scroll.set({ by: "page-down", n: 5 });
 		h.settle();
 		expect(h.ops()).toEqual([["scroll", "main/1", "page-down"]]);
+	});
+
+	it("reveals a rebuilt node again only when its request moves", async () => {
+		const rev = signal(0);
+		const open = signal(false);
+		const n = signal(1);
+		const h = await mount(() => ({
+			main: () => {
+				rev();
+				return open() ? (
+					<col key="q" reveal={{ at: "start", n: n() }}>
+						<text text={`open ${rev()}`} />
+					</col>
+				) : (
+					<col key="q">
+						<text text="folded" />
+					</col>
+				);
+			},
+		}));
+		// The folded node opening (its record taken over) is a request it never had.
+		open.set(true);
+		h.settle();
+		expect(h.ops().filter(op => op[0] === "reveal")).toEqual([["reveal", "main/q", "start"]]);
+		// Rebuilt with the same request (a key moving the highlight): no reveal.
+		rev.set(1);
+		h.settle();
+		expect(h.ops().filter(op => op[0] === "reveal")).toEqual([]);
+		n.set(2);
+		h.settle();
+		expect(h.ops().filter(op => op[0] === "reveal")).toEqual([["reveal", "main/q", "start"]]);
 	});
 
 	it("scrolls on the first request an existing node gets, never on the one it was added with", async () => {
@@ -827,6 +836,29 @@ describe("native reconciler", () => {
 		expect(replacement).not.toBe(right);
 		expect(doc.tree(replacement).k).toBe("input");
 		expect(anchors()).toEqual([{ anchor: { caret: left } }, { anchor: { caret: replacement } }]);
+		expect(h.tern.errors).toEqual([]);
+	});
+
+	it("sends a picker's caret anchor with its query range, only the keypath resolved to a wire id", async () => {
+		const query = signal<[number, number]>([1, 1]);
+		const h = await mount(() => ({
+			dock: (
+				<col key="composer">
+					<row key="line">
+						<editor key="input" />
+					</row>
+					<picker key="mentions" anchor={() => ({ caret: "line/input", query: query() })} />
+				</col>
+			),
+		}));
+		const doc = h.tern.doc("s:t");
+		const field = doc.tree("dock/composer/line").c![0]!.id;
+		const sent = () => doc.tree("layer").c![0]!.p;
+		expect(sent()).toEqual({ anchor: { caret: field, query: [1, 1] } });
+
+		query.set([1, 3]);
+		h.settle();
+		expect(sent()).toEqual({ anchor: { caret: field, query: [1, 3] } });
 		expect(h.tern.errors).toEqual([]);
 	});
 
@@ -974,12 +1006,9 @@ describe("native reconciler", () => {
 				main: snapshot.main.map(spec => renderFresh(spec)),
 				dock: snapshot.dock.map(spec => renderFresh(spec)),
 			}));
-			expect({
-				main: regions(h, "main"),
-				dock: regions(h, "dock"),
-				layer: regions(h, "layer"),
-				side: regions(h, "side"),
-			}).toEqual(reference as never);
+			expect({ main: regions(h, "main"), dock: regions(h, "dock"), layer: regions(h, "layer") }).toEqual(
+				reference as never,
+			);
 		}
 
 		function renderFresh(spec: Spec): JSXNode {
@@ -1032,6 +1061,269 @@ describe("native pacing and transport", () => {
 		h.clock.advance(1);
 		expect(h.tern.frames.length).toBe(sent + 1);
 		expect(h.tern.doc("s:t").tree("main/0").p).toEqual({ text: "ab" });
+	});
+
+	it("lets a keystroke echo overdraw stalled credits while transcript changes still wait", async () => {
+		const transcript = signal("");
+		const text = signal("");
+		let field: UiNode | undefined;
+		const h = await mount(
+			() => ({
+				main: <text>{transcript}</text>,
+				dock: (
+					<editor
+						ref={n => (field = n)}
+						text={text}
+						onEdit={e => {
+							if (e.type === "edit") text.set(text().slice(0, e.from) + e.text + text().slice(e.to));
+						}}
+					/>
+				),
+			}),
+			{ credits: 1, autoAck: false },
+		);
+		h.surface.focus(field!);
+		for (let i = 0; i < 2; i++) {
+			h.tern.ackAll();
+			h.settle();
+		}
+		const type = (ch: string) => {
+			h.tern.input({ type: "key", key: { id: ch, text: ch, kind: "press", raw: ch } });
+			h.settle();
+		};
+		// A streaming transcript spends the only credit, and Tern stops acknowledging.
+		transcript.set("one");
+		h.settle();
+		const sent = h.tern.frames.length;
+		transcript.set("one two");
+		h.settle();
+		expect(h.tern.frames.length).toBe(sent);
+		// The echo goes out at once, carrying the held transcript change with it.
+		type("h");
+		expect(h.tern.frames.length).toBe(sent + 1);
+		expect(h.tern.doc("s:t").shape("dock")).toEqual([{ k: "editor", p: { text: "h" } }]);
+		expect(h.tern.doc("s:t").tree("main/0").p).toEqual({ text: "one two" });
+		// A transcript change alone still waits for an ack.
+		transcript.set("one two three");
+		h.settle();
+		expect(h.tern.frames.length).toBe(sent + 1);
+		// Echoes run two frames past the credit, then wait until the oldest stops counting (250 ms), not 5 s.
+		type("i");
+		expect(h.tern.frames.length).toBe(sent + 2);
+		type("!");
+		expect(h.tern.frames.length).toBe(sent + 2);
+		h.clock.advance(249);
+		expect(h.tern.frames.length).toBe(sent + 2);
+		h.clock.advance(1);
+		expect(h.tern.frames.length).toBe(sent + 3);
+		expect(h.tern.doc("s:t").shape("dock")).toEqual([{ k: "editor", p: { text: "hi!" } }]);
+	});
+
+	it("lets the echo of a Tern edit overdraw stalled credits", async () => {
+		const text = signal("");
+		let field: UiNode | undefined;
+		const h = await mount(
+			() => ({
+				main: <text>streaming</text>,
+				dock: (
+					<editor
+						ref={n => (field = n)}
+						text={text}
+						onEdit={e => {
+							if (e.type === "edit") text.set(text().slice(0, e.from) + e.text + text().slice(e.to));
+						}}
+					/>
+				),
+			}),
+			{ credits: 1, autoAck: false },
+		);
+		// The first frame holds the only credit and is never acknowledged.
+		const sent = h.tern.frames.length;
+		h.tern.event({
+			ev: "edit",
+			sf: "s:t",
+			id: h.backend.idOf(field!)!,
+			from: 0,
+			to: 0,
+			text: "h",
+			cursor: 1,
+			len: 0,
+		});
+		h.settle();
+		expect(h.tern.frames.length).toBe(sent + 1);
+		expect(h.tern.doc("s:t").shape("dock")).toEqual([{ k: "editor", p: { text: "h" } }]);
+	});
+
+	it("lets the echo of a click overdraw stalled credits, so a form it closes leaves Tern at once", async () => {
+		const open = signal(true);
+		const h = await mount(
+			() => ({
+				main: [
+					<text>streaming</text>,
+					<Show when={open}>
+						<col key="form">
+							<row key="actions">
+								<button key="submit" text="Submit" onAction={() => open.set(false)} />
+							</row>
+						</col>
+					</Show>,
+				],
+			}),
+			{ credits: 1, autoAck: false },
+		);
+		// The first frame holds the only credit and is never acknowledged.
+		const doc = h.tern.doc("s:t");
+		expect(doc.nodes.has("main/form/actions/submit")).toBe(true);
+		h.tern.event({ ev: "action", sf: "s:t", id: "main/form/actions/submit", act: "click" });
+		h.settle();
+		// Held behind the credit, the form would stay on screen: every further click would name a node
+		// the program already let go of.
+		expect(doc.nodes.has("main/form")).toBe(false);
+	});
+
+	it("lends no overdraft to a transcript change after input that changed nothing", async () => {
+		const transcript = signal("");
+		const text = signal("");
+		let field: UiNode | undefined;
+		const h = await mount(
+			() => ({
+				main: <text>{transcript}</text>,
+				dock: (
+					<editor
+						ref={n => (field = n)}
+						text={text}
+						onEdit={e => {
+							if (e.type === "edit") text.set(text().slice(0, e.from) + e.text + text().slice(e.to));
+						}}
+					/>
+				),
+			}),
+			{ credits: 1, autoAck: false },
+		);
+		h.surface.focus(field!);
+		for (let i = 0; i < 2; i++) {
+			h.tern.ackAll();
+			h.settle();
+		}
+		const left = () => {
+			h.tern.input({ type: "key", key: { id: "left", kind: "press", raw: "\x1b[D" } });
+			h.settle();
+		};
+		// A streaming transcript spends the only credit, and Tern stops acknowledging.
+		transcript.set("one");
+		h.settle();
+		const sent = h.tern.frames.length;
+		// Left at the start of an empty editor, and a Tern caret move to where the caret is, change nothing.
+		left();
+		h.tern.event({ ev: "edit", sf: "s:t", id: h.backend.idOf(field!)!, from: 0, to: 0, text: "", cursor: 0, len: 0 });
+		h.settle();
+		transcript.set("one two");
+		h.settle();
+		expect(h.tern.frames.length).toBe(sent);
+		// Nor does a no-op key typed while that transcript change is held.
+		left();
+		transcript.set("one two three");
+		h.settle();
+		expect(h.tern.frames.length).toBe(sent);
+		// A key that changes the editor still echoes at once, carrying the held transcript with it.
+		h.tern.input({ type: "key", key: { id: "h", text: "h", kind: "press", raw: "h" } });
+		h.settle();
+		expect(h.tern.frames.length).toBe(sent + 1);
+		expect(h.tern.doc("s:t").tree("main/0").p).toEqual({ text: "one two three" });
+	});
+
+	it("echoes a key typed while a split redraw is in flight once the split is out", async () => {
+		const replace = signal(false);
+		const block = "界".repeat(3 * 1024 * 1024);
+		const text = signal("");
+		let field: UiNode | undefined;
+		const h = await mount(
+			() => {
+				const a = <text key="a">{block}</text>;
+				const b = <text key="b">{block}</text>;
+				const c = <text key="c">{block}</text>;
+				return {
+					main: () => (replace() ? [a, b, c] : []),
+					dock: (
+						<editor
+							ref={n => (field = n)}
+							text={text}
+							onEdit={e => {
+								if (e.type === "edit") text.set(text().slice(0, e.from) + e.text + text().slice(e.to));
+							}}
+						/>
+					),
+				};
+			},
+			{ credits: 1, autoAck: false },
+		);
+		h.surface.focus(field!);
+		for (let i = 0; i < 2; i++) {
+			h.tern.ackAll();
+			h.settle();
+		}
+		const sent = h.tern.frames.length;
+		// A redraw over the frame limit goes out in two frames; the second waits for the first's ack.
+		replace.set(true);
+		h.settle();
+		expect(h.tern.frames.length).toBe(sent + 1);
+		// A key typed meanwhile waits behind the split.
+		h.tern.input({ type: "key", key: { id: "h", text: "h", kind: "press", raw: "h" } });
+		h.settle();
+		expect(h.tern.frames.length).toBe(sent + 1);
+		// The ack releases the rest of the split, and the echo follows it without waiting for another ack.
+		h.tern.ackAll();
+		h.settle();
+		expect(h.tern.frames.length).toBe(sent + 3);
+		expect(h.tern.doc("s:t").shape("dock")).toEqual([{ k: "editor", p: { text: "h" } }]);
+	});
+
+	it("reopens a lost surface and redraws it, ignoring late errors for frames from the old surface", async () => {
+		const text = signal("before");
+		const h = await mount(() => ({ main: <text>{text}</text> }));
+		h.tern.docs.delete("s:t");
+		text.set("after");
+		h.settle();
+		const error = { ev: "error", sf: "s:t", s: h.tern.frames.at(-1)!.s, msg: "unknown surface s:t" } as const;
+		h.tern.event(error);
+		h.settle();
+		const recovered = h.tern.doc("s:t");
+		expect(recovered.shape("main")).toEqual([{ k: "text", p: { text: "after" } }]);
+		h.tern.event(error);
+		text.set("later");
+		h.settle();
+		expect(recovered.shape("main")).toEqual([{ k: "text", p: { text: "later" } }]);
+	});
+
+	it("stops sending after a rejected reopen, even across credit resets, until a new surface is requested", async () => {
+		const text = signal("before");
+		const h = await mount(() => ({ main: <text>{text}</text> }), { credits: 1, autoAck: false });
+		h.tern.ackAll();
+		h.settle();
+		h.tern.docs.delete("s:t");
+		text.set("lost");
+		h.settle();
+		const rejected = h.tern.frames.at(-1)!.s;
+		h.tern.event({ ev: "error", sf: "s:t", s: rejected, msg: "unknown surface s:t" });
+		h.settle();
+		const retry = h.tern.frames.at(-1)!.s;
+		expect(retry).toBeGreaterThan(rejected);
+
+		h.tern.docs.delete("s:t");
+		h.tern.event({ ev: "ack", sf: "s:t", s: rejected });
+		h.tern.event({ ev: "error", sf: "s:t", s: retry, msg: "unknown surface s:t" });
+		h.settle();
+		for (const value of ["while blocked", "latest"]) {
+			text.set(value);
+			h.clock.advance(5000);
+			h.settle();
+		}
+		expect(h.tern.frames.at(-1)!.s).toBe(retry);
+		expect(h.tern.docs.has("s:t")).toBe(false);
+
+		h.tern.event({ ev: "gone", ids: ["s:t"] });
+		h.settle();
+		expect(regions(h, "main")).toEqual([{ k: "text", p: { text: "latest" } }]);
 	});
 
 	it("redraws a large replacement transcript in UTF-8-bounded frames", async () => {
@@ -1107,7 +1399,7 @@ describe("native pacing and transport", () => {
 	});
 
 	it("adopts its surface after stop/start and reopens fresh when the terminal lost it", async () => {
-		const h = await mount(() => ({ main: <text>kept</text>, side: <text>rail</text> }));
+		const h = await mount(() => ({ main: <text>kept</text> }));
 		h.backend.stop();
 		h.backend.start(h.connection);
 		h.settle();
@@ -1117,11 +1409,8 @@ describe("native pacing and transport", () => {
 		expect(h.ops().map(op => op.slice(0, 3))).toEqual([
 			["add", "dock", "s:t"],
 			["add", "layer", "s:t"],
-			["add", "side", "s:t"],
-			["add", "side/0", "side"],
 		]);
 		expect(regions(h, "main")).toEqual([{ k: "text", p: { text: "kept" } }]);
-		expect(regions(h, "side")).toEqual([{ k: "text", p: { text: "rail" } }]);
 		h.backend.stop();
 		h.tern.docs.delete("s:t");
 		h.backend.start(h.connection);
@@ -1131,7 +1420,6 @@ describe("native pacing and transport", () => {
 			{ id: "s:t", mode: "inline" },
 		]);
 		expect(regions(h, "main")).toEqual([{ k: "text", p: { text: "kept" } }]);
-		expect(regions(h, "side")).toEqual([{ k: "text", p: { text: "rail" } }]);
 		// Only the live regions' frame, sent before the terminal said it lost the surface, was refused.
 		expect(h.tern.errors).toEqual(["frame for unopened surface s:t"]);
 	});
@@ -1394,7 +1682,7 @@ describe("native events", () => {
 	});
 
 	it("edits a focused editor from raw keys and pastes, as Tern forwards them", async () => {
-		// Tern leaves an zetacode editor's editing to the program: typed keys arrive raw, not as `edit` events.
+		// Tern leaves an omp editor's editing to the program: typed keys arrive raw, not as `edit` events.
 		const text = signal("");
 		let field: UiNode | undefined;
 		const h = await mount(() => ({

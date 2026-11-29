@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import * as path from "node:path";
-import { TempDir } from "@linxiraos/pi-utils";
+import { TempDir } from "@oh-my-pi/pi-utils";
 import type { SessionData } from "../src/export/html";
 import {
 	buildShareSnapshot,
@@ -705,16 +705,16 @@ describe("buildShareSnapshot", () => {
 
 describe("normalizeShareServerUrl", () => {
 	test("strips trailing slashes and falls back to the default", () => {
-		expect(normalizeShareServerUrl("https://my.zeta.sh/s/")).toBe("https://my.zeta.sh/s");
+		expect(normalizeShareServerUrl("https://my.omp.sh/s/")).toBe("https://my.omp.sh/s");
 		expect(normalizeShareServerUrl("https://example.com/s///")).toBe("https://example.com/s");
-		expect(normalizeShareServerUrl(undefined)).toBe("https://linxira-os.github.io/s");
-		expect(normalizeShareServerUrl("   ")).toBe("https://linxira-os.github.io/s");
+		expect(normalizeShareServerUrl(undefined)).toBe("https://my.omp.sh/s");
+		expect(normalizeShareServerUrl("   ")).toBe("https://my.omp.sh/s");
 	});
 });
 
 describe("shareSession", () => {
 	test("omits persisted cache-routing keys from sealed uploads regardless of secret redaction", async () => {
-		using tempDir = TempDir.createSync("@zeta-share-cache-keys-");
+		using tempDir = TempDir.createSync("@omp-share-cache-keys-");
 		const file = path.join(tempDir.path(), "session.jsonl");
 		const header: SessionHeader = {
 			type: "session",
@@ -809,7 +809,7 @@ describe("shareSession", () => {
 
 describe("share command", () => {
 	test("rejects a missing path without creating or uploading a session", async () => {
-		using tempDir = TempDir.createSync("@zeta-share-missing-");
+		using tempDir = TempDir.createSync("@omp-share-missing-");
 		const sessionArg = "./ghost.jsonl";
 		const missingSession = path.join(tempDir.path(), "ghost.jsonl");
 		const proc = Bun.spawn([process.execPath, CLI_ENTRY, "share", sessionArg], {
@@ -817,7 +817,7 @@ describe("share command", () => {
 			env: {
 				...process.env,
 				NO_COLOR: "1",
-				ZETA_CODING_AGENT_DIR: path.join(tempDir.path(), "agent"),
+				PI_CODING_AGENT_DIR: path.join(tempDir.path(), "agent"),
 			},
 			stdout: "pipe",
 			stderr: "pipe",

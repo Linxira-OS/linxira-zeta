@@ -1,4 +1,4 @@
-/** @jsxImportSource @linxiraos/pi-tui */
+/** @jsxImportSource @oh-my-pi/pi-tui */
 /**
  * `startHost` in a Tern pane (`TERM_PROGRAM=tern`): the surface opens natively
  * right after the driver starts, before the `hello` reply (a loaded machine
@@ -6,9 +6,9 @@
  * the terminal never confirms it.
  */
 import { afterEach, describe, expect, it } from "bun:test";
-import { createSurface, type Host, nativeRendering, signal, startHost, type UiNode } from "@linxiraos/pi-tui";
-import { encodeTspJson } from "@linxiraos/pi-tui/native/apc";
-import { loadThemeSync } from "@linxiraos/pi-tui/theme/loader";
+import { createSurface, type Host, nativeRendering, signal, startHost, type UiNode } from "@oh-my-pi/pi-tui";
+import { encodeTspJson } from "@oh-my-pi/pi-tui/native/apc";
+import { loadThemeSync } from "@oh-my-pi/pi-tui/theme/loader";
 
 type Listener = (...args: never[]) => void;
 
@@ -67,12 +67,13 @@ afterEach(async () => {
 });
 
 /** A host on in-memory streams whose terminal answers nothing until the test feeds it. */
-async function start(env: Record<string, string>) {
+async function start(env: Record<string, string>, screen?: () => "inline" | "fullscreen") {
 	const stdin = new Stdin();
 	const writes: string[] = [];
 	const surface = createSurface(() => ({ main: <text>hello there</text> }));
 	const host = await startHost({
 		surface,
+		...(screen ? { screen } : {}),
 		theme: () => loadThemeSync("dark"),
 		driver: {
 			env,
@@ -102,6 +103,20 @@ async function start(env: Record<string, string>) {
 }
 
 describe("startHost optimistic native start in a Tern pane", () => {
+	it("does not consult terminal fullscreen preferences or emit terminal controls for transcript actions on Tern", async () => {
+		const h = await start({ TERM_PROGRAM: "tern" }, () => {
+			throw new Error("terminal option read on Tern");
+		});
+		h.feed(HELLO_REPLY + DA1.repeat(3));
+		await Bun.sleep(5);
+		const before = h.out();
+		expect(h.host.openSearch()).toBe(false);
+		expect(h.host.copySelection()).toBe(false);
+		expect(h.host.scroll("previous-prompt")).toBe(false);
+		expect(h.out()).toBe(before);
+		expect(before).not.toContain("\x1b[?1049h");
+	});
+
 	it("renders natively before the hello reply and stays native once it arrives", async () => {
 		const h = await start({ TERM_PROGRAM: "tern" });
 		// Nothing answered yet: the surface is already open and drawn natively.
@@ -190,7 +205,7 @@ describe("startHost optimistic native start in a Tern pane", () => {
 
 describe("startHost in a plain terminal", () => {
 	it("keeps keys typed while the terminal is probed for the focused editor", async () => {
-		// A user typing as soon as zetacode starts: the keys arrive before any renderer listens.
+		// A user typing as soon as omp starts: the keys arrive before any renderer listens.
 		const stdin = new Stdin();
 		const text = signal("");
 		let field: UiNode | undefined;

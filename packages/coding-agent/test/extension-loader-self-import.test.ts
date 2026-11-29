@@ -1,15 +1,15 @@
 import { afterEach, beforeEach, describe, expect, it } from "bun:test";
 import * as fs from "node:fs";
 import * as path from "node:path";
-import { TempDir } from "@linxiraos/pi-utils";
-import * as PiCodingAgent from "@linxiraos/zeta";
-import { loadCustomCommands } from "@linxiraos/zeta/extensibility/custom-commands/loader";
-import { loadCustomTools } from "@linxiraos/zeta/extensibility/custom-tools/loader";
-import { loadExtensions } from "@linxiraos/zeta/extensibility/extensions/loader";
-import { loadHooks } from "@linxiraos/zeta/extensibility/hooks/loader";
+import * as PiCodingAgent from "@oh-my-pi/pi-coding-agent";
+import { loadCustomCommands } from "@oh-my-pi/pi-coding-agent/extensibility/custom-commands/loader";
+import { loadCustomTools } from "@oh-my-pi/pi-coding-agent/extensibility/custom-tools/loader";
+import { loadExtensions } from "@oh-my-pi/pi-coding-agent/extensibility/extensions/loader";
+import { loadHooks } from "@oh-my-pi/pi-coding-agent/extensibility/hooks/loader";
+import { TempDir } from "@oh-my-pi/pi-utils";
 
 declare global {
-	var __zetaHostPiForLoaderIdentityTest: typeof PiCodingAgent | undefined;
+	var __ompHostPiForLoaderIdentityTest: typeof PiCodingAgent | undefined;
 }
 
 describe("extension loader host runtime binding", () => {
@@ -17,13 +17,13 @@ describe("extension loader host runtime binding", () => {
 
 	beforeEach(() => {
 		projectDir = TempDir.createSync("@loader-host-runtime-");
-		globalThis.__zetaHostPiForLoaderIdentityTest = PiCodingAgent;
+		globalThis.__ompHostPiForLoaderIdentityTest = PiCodingAgent;
 	});
 
 	afterEach(() => {
 		projectDir?.removeSync();
 		projectDir = undefined;
-		globalThis.__zetaHostPiForLoaderIdentityTest = undefined;
+		globalThis.__ompHostPiForLoaderIdentityTest = undefined;
 	});
 
 	function writeModule(relativePath: string, source: string): string {
@@ -35,7 +35,7 @@ describe("extension loader host runtime binding", () => {
 	}
 
 	const identityGuard = `
-		const expectedPi = globalThis.__zetaHostPiForLoaderIdentityTest;
+		const expectedPi = globalThis.__ompHostPiForLoaderIdentityTest;
 		if (!expectedPi) throw new Error("missing host pi module");
 		if (api.pi !== expectedPi) throw new Error("injected pi module did not match host module");
 	`;

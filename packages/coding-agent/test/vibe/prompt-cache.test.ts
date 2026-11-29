@@ -1,20 +1,20 @@
 import { afterEach, expect, it, vi } from "bun:test";
-import type { Model } from "@linxiraos/pi-ai";
-import { createMockModel } from "@linxiraos/pi-ai/providers/mock";
-import { buildParams } from "@linxiraos/pi-ai/providers/openai-responses";
-import { AsyncJobManager } from "@linxiraos/zeta/async/job-manager";
-import * as autoThinking from "@linxiraos/zeta/auto-thinking/classifier";
-import { ModelRegistry } from "@linxiraos/zeta/config/model-registry";
-import { Settings } from "@linxiraos/zeta/config/settings";
-import { AgentLifecycleManager } from "@linxiraos/zeta/registry/agent-lifecycle";
-import { AgentRegistry } from "@linxiraos/zeta/registry/agent-registry";
-import * as sdk from "@linxiraos/zeta/sdk";
-import type { AgentSession } from "@linxiraos/zeta/session/agent-session";
-import { AuthStorage } from "@linxiraos/zeta/session/auth-storage";
-import * as settingsStream from "@linxiraos/zeta/session/settings-stream-fn";
-import type { ToolSession } from "@linxiraos/zeta/tools";
-import { VibeSessionRegistry } from "@linxiraos/zeta/vibe/runtime";
-import { TempDir } from "@linxiraos/pi-utils";
+import type { Model } from "@oh-my-pi/pi-ai";
+import { createMockModel } from "@oh-my-pi/pi-ai/providers/mock";
+import { buildParams } from "@oh-my-pi/pi-ai/providers/openai-responses";
+import { AsyncJobManager } from "@oh-my-pi/pi-coding-agent/async/job-manager";
+import * as autoThinking from "@oh-my-pi/pi-coding-agent/auto-thinking/classifier";
+import { ModelRegistry } from "@oh-my-pi/pi-coding-agent/config/model-registry";
+import { Settings } from "@oh-my-pi/pi-coding-agent/config/settings";
+import { AgentLifecycleManager } from "@oh-my-pi/pi-coding-agent/registry/agent-lifecycle";
+import { AgentRegistry } from "@oh-my-pi/pi-coding-agent/registry/agent-registry";
+import * as sdk from "@oh-my-pi/pi-coding-agent/sdk";
+import type { AgentSession } from "@oh-my-pi/pi-coding-agent/session/agent-session";
+import { AuthStorage } from "@oh-my-pi/pi-coding-agent/session/auth-storage";
+import * as settingsStream from "@oh-my-pi/pi-coding-agent/session/settings-stream-fn";
+import type { ToolSession } from "@oh-my-pi/pi-coding-agent/tools";
+import { VibeSessionRegistry } from "@oh-my-pi/pi-coding-agent/vibe/runtime";
+import { TempDir } from "@oh-my-pi/pi-utils";
 
 afterEach(() => {
 	vi.restoreAllMocks();
@@ -73,7 +73,7 @@ it("shares Vibe sibling cache routing by worker type while keeping conversations
 	});
 	const requests: Array<{ key: unknown; sessionId: string | undefined }> = [];
 	const mock = createMockModel({
-		handler: { content: ["Reviewed the supplied code."] },
+		handler: { content: ["No findings."] },
 	});
 	const realStreamFactory = settingsStream.createSettingsAwareStreamFn;
 	vi.spyOn(settingsStream, "createSettingsAwareStreamFn").mockImplementation((streamSettings, _base, slow) =>
@@ -98,12 +98,7 @@ it("shares Vibe sibling cache routing by worker type while keeping conversations
 			["GoodB", "good"],
 			["FastA", "fast"],
 		] as const) {
-			const spawned = await registry.spawn(parent, {
-				name,
-				role: name.toLowerCase(),
-				cli,
-				prompt: "Review the supplied code.",
-			});
+			const spawned = await registry.spawn(parent, { name, cli, prompt: "Review the supplied code." });
 			const job = manager.getJob(spawned.jobId);
 			if (!job) throw new Error(`Missing Vibe job ${spawned.jobId}`);
 			await job.promise;

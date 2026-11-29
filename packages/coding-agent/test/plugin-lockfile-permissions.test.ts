@@ -2,10 +2,10 @@ import { afterEach, beforeEach, describe, expect, mock, spyOn, test } from "bun:
 import * as fs from "node:fs/promises";
 import * as os from "node:os";
 import * as path from "node:path";
-import { PluginManager } from "@linxiraos/zeta/extensibility/plugins/manager";
-import { MarketplaceManager } from "@linxiraos/zeta/extensibility/plugins/marketplace/manager";
-import * as piUtils from "@linxiraos/pi-utils";
-import { PLUGINS_LOCKFILE_CANONICAL, removeWithRetries } from "@linxiraos/pi-utils";
+import { PluginManager } from "@oh-my-pi/pi-coding-agent/extensibility/plugins/manager";
+import { MarketplaceManager } from "@oh-my-pi/pi-coding-agent/extensibility/plugins/marketplace/manager";
+import * as piUtils from "@oh-my-pi/pi-utils";
+import { removeWithRetries } from "@oh-my-pi/pi-utils";
 
 /** POSIX mode bits of a file; meaningless on Windows, where the tests are skipped. */
 async function modeOf(file: string): Promise<number> {
@@ -20,9 +20,7 @@ describe("plugin runtime lockfile permissions", () => {
 	beforeEach(async () => {
 		tmpRoot = await fs.mkdtemp(path.join(os.tmpdir(), "omp-plugin-lock-"));
 		pluginsDir = path.join(tmpRoot, "plugins");
-		// MarketplaceManager derives the runtime lockfile from the canonical Zeta
-		// name beside the installed-plugins registry, not from getPluginsLockfile.
-		lockfile = path.join(pluginsDir, PLUGINS_LOCKFILE_CANONICAL);
+		lockfile = path.join(pluginsDir, "omp-plugins.lock.json");
 
 		spyOn(piUtils, "getPluginsDir").mockReturnValue(pluginsDir);
 		spyOn(piUtils, "getPluginsLockfile").mockReturnValue(lockfile);

@@ -2,17 +2,16 @@ import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, mock,
 import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
-import { AuthStorage } from "@linxiraos/pi-ai";
-import { closeModelCache } from "@linxiraos/pi-catalog/model-cache";
-import { getBundledModel } from "@linxiraos/pi-catalog/models";
-import { setForeignProjectSourceConsent } from "@linxiraos/zeta/config/foreign-sources";
-import { ModelRegistry } from "@linxiraos/zeta/config/model-registry";
-import { Settings } from "@linxiraos/zeta/config/settings";
-import { createAgentSession } from "@linxiraos/zeta/sdk";
-import type { AgentSession } from "@linxiraos/zeta/session/agent-session";
-import { SessionManager } from "@linxiraos/zeta/session/session-manager";
-import { removeSyncWithRetries, Snowflake } from "@linxiraos/pi-utils";
-import { getAgentDir, setAgentDir } from "@linxiraos/pi-utils/dirs";
+import { AuthStorage } from "@oh-my-pi/pi-ai";
+import { closeModelCache } from "@oh-my-pi/pi-catalog/model-cache";
+import { getBundledModel } from "@oh-my-pi/pi-catalog/models";
+import { ModelRegistry } from "@oh-my-pi/pi-coding-agent/config/model-registry";
+import { Settings } from "@oh-my-pi/pi-coding-agent/config/settings";
+import { createAgentSession } from "@oh-my-pi/pi-coding-agent/sdk";
+import type { AgentSession } from "@oh-my-pi/pi-coding-agent/session/agent-session";
+import { SessionManager } from "@oh-my-pi/pi-coding-agent/session/session-manager";
+import { removeSyncWithRetries, Snowflake } from "@oh-my-pi/pi-utils";
+import { getAgentDir, setAgentDir } from "@oh-my-pi/pi-utils/dirs";
 
 // Contract: a session whose eval tool runs JavaScript starts without connecting
 // Codex Desktop's bundled `node_repl` (a second JavaScript kernel inherited from
@@ -26,14 +25,13 @@ describe("createAgentSession built-in MCP transforms", () => {
 	// directory and os.homedir(); point both at an empty home so only the
 	// project fixture is discovered.
 	let originalAgentDir: string;
-	let isolatedAgentDir: string;
 	let isolatedHome: string;
 	let projectDir: string;
 	const sessions: AgentSession[] = [];
 
 	beforeAll(async () => {
 		isolatedHome = path.join(os.tmpdir(), `pi-sdk-mcp-transform-home-${Snowflake.next()}`);
-		isolatedAgentDir = path.join(isolatedHome, ".zeta", "agent");
+		const isolatedAgentDir = path.join(isolatedHome, ".omp", "agent");
 		fs.mkdirSync(isolatedAgentDir, { recursive: true });
 		originalAgentDir = getAgentDir();
 		setAgentDir(isolatedAgentDir);
@@ -57,9 +55,6 @@ describe("createAgentSession built-in MCP transforms", () => {
 			path.join(projectDir, ".codex", "config.toml"),
 			'[mcp_servers.node_repl]\ncommand = "/nonexistent/cua_node/bin/node_repl"\n',
 		);
-		// A project `.codex` is a foreign source: discovery loads it only with
-		// operator consent for this exact tree (or the CI env escape).
-		setForeignProjectSourceConsent("codex", projectDir, true, isolatedAgentDir);
 	});
 
 	afterEach(async () => {

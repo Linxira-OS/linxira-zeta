@@ -8,8 +8,7 @@
  * path (no second listener, no second auth scheme).
  */
 import { getRpcSession } from "../web-gateway/agents";
-import type { ClientErrorCode } from "./contract/index.js";
-import { StudioOpError, invalid, unavailable } from "./errors.js";
+import { invalid, unavailable } from "./errors.js";
 
 /** The gateway's answer, with a parsed JSON body when it sent one. */
 export interface GatewayReply {

@@ -209,7 +209,7 @@ export class PluginManagerTool implements AgentTool<typeof pluginManagerSchema, 
 
 	async #scaffold(name: string, description: string | undefined): Promise<AgentToolResult<PluginManagerDetails>> {
 		const runtime = this.#devRuntime();
-		const result = runtime.scaffold(name, { ...(description === undefined ? {} : { description }) });
+		const result = runtime.scaffold(name, description === undefined ? {} : { description });
 		const validation = result.validation;
 		return {
 			content: [

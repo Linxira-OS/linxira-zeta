@@ -2,19 +2,19 @@ import { afterEach, beforeEach, describe, expect, it } from "bun:test";
 import * as fs from "node:fs/promises";
 import * as os from "node:os";
 import * as path from "node:path";
-import { type } from "@linxiraos/zeta-schema";
+import { type } from "@oh-my-pi/omptype";
 import {
 	type AgentEvent,
 	type AgentTool,
 	type AgentToolContext,
 	TOOL_RESULT_ADDITIONAL_CONTEXT,
 	type ToolResultWithAdditionalContext,
-} from "@linxiraos/pi-agent-core";
-import { type BlockState, handleServerMessage, type ToolCallState } from "@linxiraos/pi-ai/providers/cursor";
-import { CursorExecOrder } from "@linxiraos/pi-ai/providers/cursor/exec-order";
-import { buildPiReadResult, piTruncation } from "@linxiraos/pi-ai/providers/cursor/exec-modern";
-import type { AssistantMessage, ToolResultMessage } from "@linxiraos/pi-ai/types";
-import { AssistantMessageEventStream } from "@linxiraos/pi-ai/utils/event-stream";
+} from "@oh-my-pi/pi-agent-core";
+import { type BlockState, handleServerMessage, type ToolCallState } from "@oh-my-pi/pi-ai/providers/cursor";
+import { CursorExecOrder } from "@oh-my-pi/pi-ai/providers/cursor/exec-order";
+import { buildPiReadResult, piTruncation } from "@oh-my-pi/pi-ai/providers/cursor/exec-modern";
+import type { AssistantMessage, ToolResultMessage } from "@oh-my-pi/pi-ai/types";
+import { AssistantMessageEventStream } from "@oh-my-pi/pi-ai/utils/event-stream";
 import {
 	AgentClientMessageSchema,
 	AgentServerMessageSchema,
@@ -24,28 +24,29 @@ import {
 	ReadArgsSchema,
 	ShellArgsSchema,
 	WriteArgsSchema,
-} from "@linxiraos/pi-catalog/discovery/cursor-proto";
-import { create, fromBinary } from "@linxiraos/pi-catalog/discovery/protobuf";
-import { Settings } from "@linxiraos/zeta/config/settings";
-import { CursorExecHandlers } from "@linxiraos/zeta/cursor";
+} from "@oh-my-pi/pi-catalog/discovery/cursor-proto";
+import { create, fromBinary } from "@oh-my-pi/pi-catalog/discovery/protobuf";
+import { Settings } from "@oh-my-pi/pi-coding-agent/config/settings";
+import { CursorExecHandlers } from "@oh-my-pi/pi-coding-agent/cursor";
 import {
 	bridgeToolMap,
 	createBridgeEditTool,
 	createBridgeGrepFactory,
 	cursorMcpPrefersReplaceEdit,
 	normalizeCursorReplaceArgs,
-} from "@linxiraos/zeta/cursor-bridge-tools";
+} from "@oh-my-pi/pi-coding-agent/cursor-bridge-tools";
 
-import { EditTool } from "@linxiraos/zeta/edit";
-import type { ExtensionRunner } from "@linxiraos/zeta/extensibility/extensions";
-import { ExtensionToolWrapper } from "@linxiraos/zeta/extensibility/extensions";
-import { BUILTIN_TOOLS, GrepTool, ReadTool, type Tool, type ToolSession } from "@linxiraos/zeta/tools";
-import { BashTool } from "@linxiraos/zeta/tools/bash";
-import { TodoTool } from "@linxiraos/zeta/tools/todo";
-import { WriteTool } from "@linxiraos/zeta/tools/write";
-import type { TruncationMeta } from "@linxiraos/zeta/tools/output-meta-format";
-import type { TodoPhase } from "@linxiraos/zeta/tools/details/todo";
-import { removeWithRetries, spillFileName, spillUrl } from "@linxiraos/pi-utils";
+import { EditTool } from "@oh-my-pi/pi-coding-agent/edit";
+import type { ExtensionRunner } from "@oh-my-pi/pi-coding-agent/extensibility/extensions";
+import { ExtensionToolWrapper } from "@oh-my-pi/pi-coding-agent/extensibility/extensions";
+import { BUILTIN_TOOLS, GrepTool, ReadTool, type Tool, type ToolSession } from "@oh-my-pi/pi-coding-agent/tools";
+import { BashTool } from "@oh-my-pi/pi-coding-agent/tools/bash";
+import { TodoTool } from "@oh-my-pi/pi-coding-agent/tools/todo";
+import { WriteTool } from "@oh-my-pi/pi-coding-agent/tools/write";
+import type { TruncationMeta } from "@oh-my-pi/pi-coding-agent/tools/output-meta-format";
+import type { TodoPhase } from "@oh-my-pi/pi-coding-agent/tools/details/todo";
+import { initWorktreeFixture } from "./helpers/git-worktree";
+import { removeWithRetries, spillFileName, spillUrl, TempDir } from "@oh-my-pi/pi-utils";
 import { AdviseTool } from "../src/advisor/advise-tool";
 
 function yoloToolContext(): AgentToolContext {
@@ -1707,7 +1708,7 @@ describe("CursorExecHandlers mounted tool bridge", () => {
 		}
 	});
 
-	it.skipIf(process.platform === "win32")("refuses a download path that escapes through a symlink", async () => {
+	it("refuses a download path that escapes through a symlink", async () => {
 		// A lexical check is not containment. `out/config` is relative and
 		// `..`-free, but with `ws/out` linked outside the workspace the write
 		// lands wherever the link points — as does a write to a dangling link,
@@ -2806,5 +2807,68 @@ describe("CursorExecHandlers passive tool context", () => {
 			// The carrier is symbol-keyed and never reaches serialized history.
 			expect(JSON.stringify(result)).not.toContain("tool context");
 		}
+	});
+});
+
+describe("CursorExecHandlers.write edit materialization worktree notice", () => {
+	it("attaches checkoutNotice on details and content when materializing an edit into a sibling worktree", async () => {
+		using temp = TempDir.createSync("@omp-cursor-worktree-");
+		const { cwd, paths } = await initWorktreeFixture(temp, [{ name: "linked", branch: "preview" }]);
+
+		const writeTool = new WriteTool(createTestSession(cwd));
+		const handlers = new CursorExecHandlers({
+			cwd,
+			tools: new Map([["write", writeTool as unknown as AgentTool]]),
+			getToolContext: yoloToolContext,
+		});
+
+		const siblingTarget = path.join(paths.linked, "lesson.txt");
+		const crossResult = await handlers.write(
+			{
+				toolCallId: "cursor-cross",
+				path: siblingTarget,
+				fileText: "after\n",
+				returnFileContentAfterWrite: false,
+				fileBytes: new Uint8Array(),
+			},
+			{ editMaterialization: true },
+		);
+		expect(crossResult.isError).toBe(false);
+		expect(crossResult.details).toMatchObject({ checkoutNotice: "Edited worktree: preview (session: main)" });
+		const crossText = crossResult.content.map(c => (c.type === "text" ? c.text : "")).join("\n");
+		expect(crossText).toContain("Edited worktree: preview (session: main)");
+
+		// Wrapped path header that WriteTool unwraps into details.resolvedPath
+		const wrappedResult = await handlers.write(
+			{
+				toolCallId: "cursor-wrapped",
+				path: "[../linked/lesson.txt#ABCD]",
+				fileText: "wrapped\n",
+				returnFileContentAfterWrite: false,
+				fileBytes: new Uint8Array(),
+			},
+			{ editMaterialization: true },
+		);
+		expect(wrappedResult.isError).toBe(false);
+		expect(wrappedResult.details).toMatchObject({
+			path: siblingTarget,
+			checkoutNotice: "Edited worktree: preview (session: main)",
+		});
+		const wrappedText = wrappedResult.content.map(c => (c.type === "text" ? c.text : "")).join("\n");
+		expect(wrappedText).toContain("Edited worktree: preview (session: main)");
+
+		const localResult = await handlers.write(
+			{
+				toolCallId: "cursor-local",
+				path: "lesson.txt",
+				fileText: "after\n",
+				returnFileContentAfterWrite: false,
+				fileBytes: new Uint8Array(),
+			},
+			{ editMaterialization: true },
+		);
+		expect(localResult.isError).toBe(false);
+		expect(localResult.details).toBeDefined();
+		expect(localResult.details).not.toHaveProperty("checkoutNotice");
 	});
 });

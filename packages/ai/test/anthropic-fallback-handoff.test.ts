@@ -5,12 +5,12 @@
  * the stream's tool-call events, a gateway client, or the next request.
  */
 import { describe, expect, it } from "bun:test";
-import { streamAnthropic } from "@linxiraos/pi-ai/providers/anthropic";
-import { encodeStream } from "@linxiraos/pi-ai/providers/anthropic-messages-server";
-import type { AnthropicOptions } from "@linxiraos/pi-ai/providers/anthropic";
-import type { MessageParam } from "@linxiraos/pi-ai/providers/anthropic-wire";
-import type { AssistantMessageEvent, FetchImpl, Model, ToolResultMessage } from "@linxiraos/pi-ai/types";
-import { buildModel } from "@linxiraos/pi-catalog/build";
+import { streamAnthropic } from "@oh-my-pi/pi-ai/providers/anthropic";
+import { encodeStream } from "@oh-my-pi/pi-ai/providers/anthropic-messages-server";
+import type { AnthropicOptions } from "@oh-my-pi/pi-ai/providers/anthropic";
+import type { MessageParam } from "@oh-my-pi/pi-ai/providers/anthropic-wire";
+import type { AssistantMessageEvent, FetchImpl, Model, ToolResultMessage } from "@oh-my-pi/pi-ai/types";
+import { buildModel } from "@oh-my-pi/pi-catalog/build";
 
 const model: Model<"anthropic-messages"> = buildModel({
 	id: "claude-fable-5",

@@ -1,9 +1,9 @@
 import { describe, expect, it } from "bun:test";
 import * as path from "node:path";
 import { Glob } from "bun";
-import { anchoredRows, RESERVED_ROW, reservedRows } from "@linxiraos/pi-tui/driver/images/anchor";
-import { DEFAULT_CELL, fitImage } from "@linxiraos/pi-tui/driver/images/fit";
-import { itermImage } from "@linxiraos/pi-tui/driver/images/iterm";
+import { anchoredRows, RESERVED_ROW, reservedRows } from "@oh-my-pi/pi-tui/driver/images/anchor";
+import { DEFAULT_CELL, fitImage } from "@oh-my-pi/pi-tui/driver/images/fit";
+import { itermImage } from "@oh-my-pi/pi-tui/driver/images/iterm";
 import {
 	KITTY_CHUNK_SIZE,
 	KITTY_PLACEHOLDER,
@@ -18,10 +18,10 @@ import {
 	kittyTransmit,
 	kittyTransmitAndDisplay,
 	kittyVirtualPlace,
-} from "@linxiraos/pi-tui/driver/images/kitty";
-import { sixelBackground } from "@linxiraos/pi-tui/driver/images/sixel";
-import { CORPUS_DIR, hasCorpus } from "@linxiraos/pi-tui/testing/corpus";
-import { visibleWidth } from "@linxiraos/pi-tui/text/width";
+} from "@oh-my-pi/pi-tui/driver/images/kitty";
+import { sixelBackground } from "@oh-my-pi/pi-tui/driver/images/sixel";
+import { CORPUS_DIR, hasCorpus } from "@oh-my-pi/pi-tui/testing/corpus";
+import { visibleWidth } from "@oh-my-pi/pi-tui/text/width";
 
 const tmux = (payload: string) => `\x1bPtmux;${payload.replaceAll("\x1b", "\x1b\x1b")}\x1b\\`;
 
@@ -129,7 +129,7 @@ describe("kitty Unicode placeholders", () => {
 	});
 
 	it("is enabled only for terminals that render virtual placements, with env overrides", () => {
-		for (const id of ["kitty", "ghostty", "rio", "otty", "tern"])
+		for (const id of ["kitty", "ghostty", "rio", "otty", "tern", "rex"])
 			expect(kittyPlaceholdersSupported(id, {})).toBe(true);
 		for (const id of ["wezterm", "warp", "base", "iterm2", "alacritty"]) {
 			expect(kittyPlaceholdersSupported(id, {})).toBe(false);
@@ -137,6 +137,8 @@ describe("kitty Unicode placeholders", () => {
 		expect(kittyPlaceholdersSupported("kitty", { PI_NO_KITTY_PLACEHOLDERS: "1" })).toBe(false);
 		expect(kittyPlaceholdersSupported("kitty", { PI_KITTY_PLACEHOLDERS: "off" })).toBe(false);
 		expect(kittyPlaceholdersSupported("wezterm", { PI_KITTY_PLACEHOLDERS: "1" })).toBe(true);
+		expect(kittyPlaceholdersSupported("rex", { PI_NO_KITTY_PLACEHOLDERS: "1" })).toBe(false);
+		expect(kittyPlaceholdersSupported("rex", { PI_KITTY_PLACEHOLDERS: "0" })).toBe(false);
 		expect(kittyPlaceholdersSupported("kitty", { PI_NO_KITTY_PLACEHOLDERS: "1", PI_KITTY_PLACEHOLDERS: "1" })).toBe(
 			false,
 		);

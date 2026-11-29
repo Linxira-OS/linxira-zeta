@@ -1,4 +1,4 @@
-/** @jsxImportSource @linxiraos/pi-tui */
+/** @jsxImportSource @oh-my-pi/pi-tui */
 import { LoginDialog, LoginDialogState } from "../../../../src/ui/overlays/panels/login-dialog";
 import { type Driver, panelSuite } from "./harness";
 

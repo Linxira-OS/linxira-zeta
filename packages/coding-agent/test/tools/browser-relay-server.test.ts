@@ -1,13 +1,7 @@
-// @ts-nocheck — merge checkpoint: test callsites lag the OMP 19.1 API migration
 import { afterEach, describe, expect, it } from "bun:test";
-import { VERSION } from "@linxiraos/pi-utils/dirs";
-import { findFreeCdpPort } from "@linxiraos/zeta/tools/browser/attach";
-import { relayCdpClientsOf } from "@linxiraos/zeta/tools/browser/relay/probe";
-import {
-	type RelayServer,
-	type RelayUnavailableInfo,
-	startRelayServer,
-} from "@linxiraos/zeta/tools/browser/relay/server";
+import { findFreeCdpPort } from "@oh-my-pi/pi-coding-agent/tools/browser/attach";
+import { relayCdpClientsOf } from "@oh-my-pi/pi-coding-agent/tools/browser/relay/probe";
+import { type RelayServer, startRelayServer } from "@oh-my-pi/pi-coding-agent/tools/browser/relay/server";
 
 const EXTENSION_HELLO = {
 	t: "hello",
@@ -145,37 +139,6 @@ describe("browser relay discovery endpoint", () => {
 			"GET /json/version HTTP/1.1\r\nHost: bad/host@evil\r\nConnection: close\r\n\r\n",
 		);
 		expect(parseVersion(response).webSocketDebuggerUrl).toBe(`ws://127.0.0.1:${port}/cdp`);
-	});
-
-	it("reports 503 naming this relay instance while no extension has handshaken", async () => {
-		const port = await findFreeCdpPort();
-		relay = startRelayServer({ port });
-		const response = await fetch(`http://127.0.0.1:${port}/json/version`);
-		expect(response.status).toBe(503);
-		const info = (await response.json()) as RelayUnavailableInfo;
-		expect(info.error).toBe("relay extension is not connected");
-		expect(info.ompRelayVersion).toBe(VERSION);
-		expect(typeof info.ompRelayInstance).toBe("string");
-		expect(info.ompRelayCdpClients).toBe(0);
-	});
-
-	it("keeps serving the same relay instance after an extension disconnect so clients wait for the service-worker revival", async () => {
-		const port = await startReadyRelay();
-		const ready = (await (await fetch(`http://127.0.0.1:${port}/json/version`)).json()) as {
-			ompRelayInstance: string;
-		};
-		extension!.close();
-		const deadline = Date.now() + 1_000;
-		let response = await fetch(`http://127.0.0.1:${port}/json/version`);
-		while (response.status !== 503 && Date.now() < deadline) {
-			response = await fetch(`http://127.0.0.1:${port}/json/version`);
-		}
-		expect(response.status).toBe(503);
-		const info = (await response.json()) as RelayUnavailableInfo;
-		// A restarted relay would name another instance; this one is still waiting for the same browser.
-		expect(info.ompRelayInstance).toBe(ready.ompRelayInstance);
-		expect(info.error).toBe("relay extension is not connected");
-		expect(info.ompRelayCdpClients).toBe(0);
 	});
 
 	it("reports how many CDP clients are connected, both while waiting for the extension and once ready", async () => {

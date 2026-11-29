@@ -2,27 +2,28 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "bun:test";
 import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
-import { Agent } from "@linxiraos/pi-agent-core";
-import type { Context } from "@linxiraos/pi-ai";
-import { createMockModel } from "@linxiraos/pi-ai/providers/mock";
-import { Snowflake } from "@linxiraos/pi-utils";
-import { ModelRegistry } from "@linxiraos/zeta/config/model-registry";
-import { Settings } from "@linxiraos/zeta/config/settings";
-import { runPrintMode } from "@linxiraos/zeta/modes/print-mode";
-import { AgentSession } from "@linxiraos/zeta/session/agent-session";
-import { AuthStorage } from "@linxiraos/zeta/session/auth-storage";
-import { SessionManager } from "@linxiraos/zeta/session/session-manager";
-import { createTools, type ToolSession } from "@linxiraos/zeta/tools";
+import { Agent } from "@oh-my-pi/pi-agent-core";
+import type { Context } from "@oh-my-pi/pi-ai";
+import { createMockModel } from "@oh-my-pi/pi-ai/providers/mock";
+import { ModelRegistry } from "@oh-my-pi/pi-coding-agent/config/model-registry";
+import { Settings } from "@oh-my-pi/pi-coding-agent/config/settings";
+import { runPrintMode } from "@oh-my-pi/pi-coding-agent/modes/print-mode";
+import { AgentSession } from "@oh-my-pi/pi-coding-agent/session/agent-session";
+import { AuthStorage } from "@oh-my-pi/pi-coding-agent/session/auth-storage";
+import { SessionManager } from "@oh-my-pi/pi-coding-agent/session/session-manager";
+import { createTools, type ToolSession } from "@oh-my-pi/pi-coding-agent/tools";
+import { Snowflake } from "@oh-my-pi/pi-utils";
 
-// Regression for #8272: with plan.defaultOnStartup:true, a headless `zetacode -p`
+// Regression for #8272: with plan.defaultOnStartup:true, a headless `omp -p`
 // used to arm plan mode before the initial prompt. The only headless plan-exit
-// was a watcher that fires on a successful `xd://propose` execute-dispatch, so a
+// was a watcher that fires on a successful propose execute-dispatch, so a
 // model that never emits exactly that dispatch (the natural plan-mode behavior:
 // keep trying to finalize the plan) left the turn hanging until the deadline.
 //
 // The mock below mirrors that: while plan mode is enabled it keeps attempting to
-// finalize a plan (write xd://propose) without a plan artifact, which errors and
-// never produces the propose/execute dispatch. Out of plan mode it answers.
+// finalize a plan (`propose the-plan` as a bash command) without a plan
+// artifact, which errors and never produces the propose dispatch. Out of plan
+// mode it answers.
 describe("print mode + plan.defaultOnStartup (#8272)", () => {
 	let tempDir: string;
 	let authStorage: AuthStorage;
@@ -32,7 +33,7 @@ describe("print mode + plan.defaultOnStartup (#8272)", () => {
 	const holder: { session?: AgentSession } = {};
 
 	beforeEach(async () => {
-		tempDir = path.join(os.tmpdir(), `zetacode-8272-${Snowflake.next()}`);
+		tempDir = path.join(os.tmpdir(), `omp-8272-${Snowflake.next()}`);
 		fs.mkdirSync(tempDir, { recursive: true });
 		stdoutOutput = [];
 		vi.spyOn(process.stdout, "write").mockImplementation((...args: unknown[]) => {
@@ -62,9 +63,7 @@ describe("print mode + plan.defaultOnStartup (#8272)", () => {
 				// artifact and no surface to fix one, so this never succeeds.
 				if (holder.session?.getPlanModeState?.()?.enabled) {
 					return {
-						content: [
-							{ type: "toolCall", name: "write", arguments: { path: "xd://propose", content: "the-plan" } },
-						],
+						content: [{ type: "toolCall", name: "bash", arguments: { command: "propose the-plan" } }],
 					};
 				}
 				return { content: ["OK"] };
@@ -99,8 +98,8 @@ describe("print mode + plan.defaultOnStartup (#8272)", () => {
 
 	it("completes the turn and prints output instead of hanging to the deadline", async () => {
 		// If the startup default re-armed plan mode, the mock would loop on
-		// `xd://propose` forever and this await would never resolve — the runner's
-		// own per-test timeout then fails it, exactly the #8272 symptom.
+		// `propose the-plan` forever and this await would never resolve — the
+		// runner's own per-test timeout then fails it, exactly the #8272 symptom.
 		await runPrintMode(session, { mode: "text", initialMessage: "Reply with exactly: OK" });
 
 		expect(stdoutOutput.join("")).toContain("OK");

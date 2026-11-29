@@ -1,7 +1,7 @@
-/** @jsxImportSource @linxiraos/pi-tui */
+/** @jsxImportSource @oh-my-pi/pi-tui */
 import { describe, expect, test } from "bun:test";
-import type { Model } from "@linxiraos/pi-ai";
-import { buildModel } from "@linxiraos/pi-catalog/build";
+import type { Model } from "@oh-my-pi/pi-ai";
+import { buildModel } from "@oh-my-pi/pi-catalog/build";
 import type { ModelHubRegistry, ModelHubSource } from "../../../../src/modes/view-model/overlays/model-hub";
 import { ModelHub } from "../../../../src/ui/overlays/pickers/model-hub";
 import { ModelHubState } from "../../../../src/ui/overlays/pickers/model-hub-state";
@@ -57,7 +57,7 @@ const registry: ModelHubRegistry = {
 	getError: () => undefined,
 	getAvailable: () => models,
 	getAll: () => models,
-	authStorage: { keys: { source: () => undefined } },
+	authStorage: { keys: { source: () => undefined }, credentials: { list: () => [] } },
 	getDiscoverableProviders: () => [],
 	getProviderDiscoveryState: () => undefined,
 	find: (provider, id) => models.find(model => model.provider === provider && model.id === id),

@@ -2,14 +2,14 @@ import { afterEach, beforeAll, beforeEach, describe, expect, it } from "bun:test
 import * as fs from "node:fs/promises";
 import * as os from "node:os";
 import * as path from "node:path";
-import { removeWithRetries } from "@linxiraos/pi-utils";
-import { Settings } from "@linxiraos/zeta/config/settings";
-import { EditTool } from "@linxiraos/zeta/edit";
-import { getEditStore } from "@linxiraos/zeta/edit/store";
-import type { ToolSession } from "@linxiraos/zeta/tools";
-import { WriteTool } from "@linxiraos/zeta/tools/write";
+import { Settings } from "@oh-my-pi/pi-coding-agent/config/settings";
+import { EditTool } from "@oh-my-pi/pi-coding-agent/edit";
+import { getEditStore } from "@oh-my-pi/pi-coding-agent/edit/store";
+import type { ToolSession } from "@oh-my-pi/pi-coding-agent/tools";
+import { WriteTool } from "@oh-my-pi/pi-coding-agent/tools/write";
+import { removeWithRetries } from "@oh-my-pi/pi-utils";
 
-import { cfgEditMode } from "@linxiraos/zeta/edit/settings";
+import { cfgEditMode } from "@oh-my-pi/pi-coding-agent/edit/settings";
 
 function createSession(cwd: string): ToolSession {
 	return {
@@ -142,8 +142,27 @@ describe("write tool hashline header", () => {
 		expect(resultText(dumpResult)).not.toContain("auto-stripped");
 		expect(await Bun.file(dumpPath).text()).toBe(dump);
 
+		const tsvPath = path.join(tmpDir, "manual_000.tsv");
+		const tsv = "1|alpha\tone\n2|beta\ttwo\n";
+		const tsvResult = await tool.execute("call-2", { path: tsvPath, content: tsv });
+		expect(resultText(tsvResult)).not.toContain("auto-stripped");
+		expect(await Bun.file(tsvPath).text()).toBe(tsv);
+
+		const headerPath = path.join(tmpDir, "header.ts");
+		await tool.execute("call-3", {
+			path: headerPath,
+			content: "[header.ts#1A2B]\n1:const a = 1;\n2:const b = 2;\n",
+		});
+		expect(await Bun.file(headerPath).text()).toBe("const a = 1;\nconst b = 2;\n");
+
 		const echoPath = path.join(tmpDir, "echo.ts");
-		await tool.execute("call-2", { path: echoPath, content: "1:const a = 1;\n2:const b = 2;\n" });
-		expect(await Bun.file(echoPath).text()).toBe("const a = 1;\nconst b = 2;\n");
+		await Bun.write(echoPath, "const a = 1;\nconst b = 2;\n");
+		getEditStore(session).recordSnapshot(echoPath, "const a = 1;\nconst b = 2;\n");
+		const echoResult = await tool.execute("call-4", {
+			path: echoPath,
+			content: "1:const a = 1;\n2:const b = 2;\n3:const c = 3;\n",
+		});
+		expect(resultText(echoResult)).toContain("auto-stripped");
+		expect(await Bun.file(echoPath).text()).toBe("const a = 1;\nconst b = 2;\nconst c = 3;\n");
 	});
 });

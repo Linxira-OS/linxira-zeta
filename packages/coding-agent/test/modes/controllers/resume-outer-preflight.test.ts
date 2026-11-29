@@ -1,15 +1,15 @@
 import { afterEach, beforeAll, describe, expect, it, vi } from "bun:test";
 import * as path from "node:path";
-import * as core from "@linxiraos/pi-agent-core";
-import { ModelRegistry } from "@linxiraos/zeta/config/model-registry";
-import { resetSettingsForTest, Settings } from "@linxiraos/zeta/config/settings";
-import { InteractiveMode } from "@linxiraos/zeta/modes/interactive-mode";
-import { AgentSession } from "@linxiraos/zeta/session/agent-session";
-import { AuthStorage } from "@linxiraos/zeta/session/auth-storage";
-import { SessionManager } from "@linxiraos/zeta/session/session-manager";
-import { executeBuiltinSlashCommand } from "@linxiraos/zeta/slash-commands/builtin-registry";
-import { createTools, type Tool } from "@linxiraos/zeta/tools";
-import { TempDir } from "@linxiraos/pi-utils";
+import * as core from "@oh-my-pi/pi-agent-core";
+import { ModelRegistry } from "@oh-my-pi/pi-coding-agent/config/model-registry";
+import { resetSettingsForTest, Settings } from "@oh-my-pi/pi-coding-agent/config/settings";
+import { InteractiveMode } from "@oh-my-pi/pi-coding-agent/modes/interactive-mode";
+import { AgentSession } from "@oh-my-pi/pi-coding-agent/session/agent-session";
+import { AuthStorage } from "@oh-my-pi/pi-coding-agent/session/auth-storage";
+import { SessionManager } from "@oh-my-pi/pi-coding-agent/session/session-manager";
+import { executeBuiltinSlashCommand } from "@oh-my-pi/pi-coding-agent/slash-commands/builtin-registry";
+import { createTools, type Tool } from "@oh-my-pi/pi-coding-agent/tools";
+import { TempDir } from "@oh-my-pi/pi-utils";
 import { initTheme } from "../../../src/ui/theme/service";
 import { createModeTerminal } from "../../helpers/mode-terminal";
 
@@ -101,7 +101,7 @@ describe("InteractiveMode.handleResumeSession outer preflight flush", () => {
 });
 
 describe("/resume <id> switch failures", () => {
-	it("resumes a session with an unavailable saved model on the fallback", async () => {
+	it("reports a session whose saved model cannot be restored and keeps the current one", async () => {
 		const { mode, session, cleanup } = await createMode();
 		try {
 			const previousFile = session.sessionFile;
@@ -134,9 +134,8 @@ describe("/resume <id> switch failures", () => {
 
 			expect(await executeBuiltinSlashCommand("/resume unrestorable", { ctx: mode })).toBe(true);
 
-			expect(showErrorSpy).not.toHaveBeenCalled();
-			expect(session.sessionFile).not.toBe(previousFile);
-			expect(session.sessionFile).toEndWith("unrestorable.jsonl");
+			expect(showErrorSpy).toHaveBeenCalledWith("Could not restore model missing-provider/missing-model");
+			expect(session.sessionFile).toBe(previousFile);
 		} finally {
 			await cleanup();
 		}

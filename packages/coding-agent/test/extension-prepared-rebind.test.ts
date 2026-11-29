@@ -2,16 +2,16 @@ import { afterEach, describe, expect, it, vi } from "bun:test";
 import * as fs from "node:fs/promises";
 import * as os from "node:os";
 import * as path from "node:path";
-import { ModelRegistry } from "@linxiraos/zeta/config/model-registry";
-import { Settings } from "@linxiraos/zeta/config/settings";
-import { bindPreparedExtensions, loadExtensions } from "@linxiraos/zeta/extensibility/extensions/loader";
-import type { ExtensionAPI, ExtensionFactory } from "@linxiraos/zeta/extensibility/extensions/types";
-import { initializeExtensions } from "@linxiraos/zeta/modes/runtime-init";
-import { createWarpEventBridgeExtension } from "@linxiraos/zeta/modes/warp-events";
-import { createAgentSession } from "@linxiraos/zeta/sdk";
-import { AuthStorage } from "@linxiraos/zeta/session/auth-storage";
-import { SessionManager } from "@linxiraos/zeta/session/session-manager";
-import { EventBus } from "@linxiraos/zeta/utils/event-bus";
+import { ModelRegistry } from "@oh-my-pi/pi-coding-agent/config/model-registry";
+import { Settings } from "@oh-my-pi/pi-coding-agent/config/settings";
+import { bindPreparedExtensions, loadExtensions } from "@oh-my-pi/pi-coding-agent/extensibility/extensions/loader";
+import type { ExtensionAPI, ExtensionFactory } from "@oh-my-pi/pi-coding-agent/extensibility/extensions/types";
+import { initializeExtensions } from "@oh-my-pi/pi-coding-agent/modes/runtime-init";
+import { createWarpEventBridgeExtension } from "@oh-my-pi/pi-coding-agent/modes/warp-events";
+import { createAgentSession } from "@oh-my-pi/pi-coding-agent/sdk";
+import { AuthStorage } from "@oh-my-pi/pi-coding-agent/session/auth-storage";
+import { SessionManager } from "@oh-my-pi/pi-coding-agent/session/session-manager";
+import { EventBus } from "@oh-my-pi/pi-coding-agent/utils/event-bus";
 
 const temporaryDirectories: string[] = [];
 const authStorages: AuthStorage[] = [];
@@ -41,13 +41,13 @@ function warpEventSessionIds(writes: readonly unknown[][]): unknown[] {
 
 describe("prepared extension rebinding", () => {
 	it("binds a fresh session extension without evaluating the module again", async () => {
-		const directory = await fs.mkdtemp(path.join(os.tmpdir(), "zeta-prepared-extension-"));
+		const directory = await fs.mkdtemp(path.join(os.tmpdir(), "omp-prepared-extension-"));
 		temporaryDirectories.push(directory);
 		const parentDirectory = path.join(directory, "parent");
 		const childDirectory = path.join(directory, "child");
 		await Promise.all([fs.mkdir(parentDirectory), fs.mkdir(childDirectory)]);
 		const extensionPath = path.join(directory, "counter.ts");
-		const counterKey = `__zeta_prepared_extension_${crypto.randomUUID().replaceAll("-", "")}`;
+		const counterKey = `__omp_prepared_extension_${crypto.randomUUID().replaceAll("-", "")}`;
 		const bindingsKey = `${counterKey}_bindings`;
 		await Bun.write(
 			extensionPath,

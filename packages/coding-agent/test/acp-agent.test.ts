@@ -2,35 +2,49 @@ import { afterEach, describe, expect, it, spyOn, vi } from "bun:test";
 import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
-import { AgentBusyError } from "@linxiraos/pi-agent-core";
+import { AgentBusyError } from "@oh-my-pi/pi-agent-core";
 import { Database } from "bun:sqlite";
-import { AuthStorage, SqliteAuthCredentialStore } from "@linxiraos/pi-ai";
-import type { Model } from "@linxiraos/pi-ai";
-import { buildModel } from "@linxiraos/pi-catalog/build";
-import { resetSettingsForTest, Settings } from "@linxiraos/zeta/config/settings";
-import type { ModelRegistry } from "@linxiraos/zeta/config/model-registry";
-import type { ExtensionUIContext } from "@linxiraos/zeta/extensibility/extensions";
-import { cfgExtensions } from "@linxiraos/zeta/extensibility/settings";
-import { ExtensionRuntime } from "@linxiraos/zeta/extensibility/extensions/loader";
-import { ExtensionRunner } from "@linxiraos/zeta/extensibility/extensions/runner";
-import { buildSkillPromptMessage } from "@linxiraos/zeta/extensibility/skills";
-import { resolveLocalUrlToPath } from "@linxiraos/zeta/internal-urls";
-import * as oauthFlowModule from "@linxiraos/zeta/mcp/oauth-flow";
+import { AuthStorage, SqliteAuthCredentialStore } from "@oh-my-pi/pi-ai";
+import type { Model } from "@oh-my-pi/pi-ai";
+import { buildModel } from "@oh-my-pi/pi-catalog/build";
+import { resetSettingsForTest, Settings } from "@oh-my-pi/pi-coding-agent/config/settings";
+import type { ModelRegistry } from "@oh-my-pi/pi-coding-agent/config/model-registry";
+import type { ExtensionUIContext } from "@oh-my-pi/pi-coding-agent/extensibility/extensions";
+import { cfgExtensions } from "@oh-my-pi/pi-coding-agent/extensibility/settings";
+import { ExtensionRuntime } from "@oh-my-pi/pi-coding-agent/extensibility/extensions/loader";
+import { ExtensionRunner } from "@oh-my-pi/pi-coding-agent/extensibility/extensions/runner";
+import { buildSkillPromptMessage } from "@oh-my-pi/pi-coding-agent/extensibility/skills";
+import { resolveLocalUrlToPath } from "@oh-my-pi/pi-coding-agent/internal-urls";
+import * as oauthFlowModule from "@oh-my-pi/pi-coding-agent/mcp/oauth-flow";
 import {
 	ACP_BOOTSTRAP_RACE_GUARD_MS,
 	AcpAgent,
 	createAcpExtensionUiContext,
-} from "@linxiraos/zeta/modes/acp/acp-agent";
-import type { PlanModeState } from "@linxiraos/zeta/plan-mode/state";
-import { type AgentRef, AgentRegistry } from "@linxiraos/zeta/registry/agent-registry";
-import type { AgentSession, AgentSessionEvent, UsageFallbackConfirmation } from "@linxiraos/zeta/session/agent-session";
-import { type CustomMessage, SILENT_ABORT_MARKER, USER_INTERRUPT_LABEL } from "@linxiraos/zeta/session/messages";
-import type { ClientBridge } from "@linxiraos/zeta/session/client-bridge";
-import { closeSessionIndex } from "@linxiraos/zeta/session/session-index";
-import { SessionManager } from "@linxiraos/zeta/session/session-manager";
-import { TaskTool } from "@linxiraos/zeta/task";
-import type { ToolSession } from "@linxiraos/zeta/tools";
-import { getConfigRootDir, setAgentDir } from "@linxiraos/pi-utils";
+} from "@oh-my-pi/pi-coding-agent/modes/acp/acp-agent";
+import type { PlanModeState } from "@oh-my-pi/pi-coding-agent/plan-mode/state";
+import { sumSubagentTreeCost } from "@oh-my-pi/pi-coding-agent/modes/agent-hub-runtime";
+import type {
+	AgentCostSnapshot,
+	AgentTreeSpend,
+} from "@oh-my-pi/pi-coding-agent/modes/view-model/overlays/agent-hub-projection";
+import { type AgentRef, AgentRegistry } from "@oh-my-pi/pi-coding-agent/registry/agent-registry";
+import { registerPersistedSubagents } from "@oh-my-pi/pi-coding-agent/registry/persisted-agents";
+import type {
+	AgentSession,
+	AgentSessionEvent,
+	UsageFallbackConfirmation,
+} from "@oh-my-pi/pi-coding-agent/session/agent-session";
+import {
+	type CustomMessage,
+	SILENT_ABORT_MARKER,
+	USER_INTERRUPT_LABEL,
+} from "@oh-my-pi/pi-coding-agent/session/messages";
+import type { ClientBridge } from "@oh-my-pi/pi-coding-agent/session/client-bridge";
+import { closeSessionIndex } from "@oh-my-pi/pi-coding-agent/session/session-index";
+import { SessionManager } from "@oh-my-pi/pi-coding-agent/session/session-manager";
+import { TaskTool } from "@oh-my-pi/pi-coding-agent/task";
+import type { ToolSession } from "@oh-my-pi/pi-coding-agent/tools";
+import { getConfigRootDir, setAgentDir } from "@oh-my-pi/pi-utils";
 import type {
 	AgentSideConnection,
 	ClientCapabilities,
@@ -40,7 +54,7 @@ import type {
 	RequestPermissionRequest,
 	SessionNotification,
 	Validator,
-} from "@linxiraos/pi-utils/acp";
+} from "@oh-my-pi/pi-utils/acp";
 import {
 	RequestError,
 	zForkSessionResponse,
@@ -48,11 +62,11 @@ import {
 	zNewSessionResponse,
 	zPromptResponse,
 	zSessionNotification,
-} from "@linxiraos/pi-utils/acp";
+} from "@oh-my-pi/pi-utils/acp";
 import { TOOL_NAME as DELAYED_MCP_TOOL_NAME } from "./fixtures/delayed-tool-mcp";
 
-import { cfgMcpStartupTimeoutMs } from "@linxiraos/zeta/mcp/settings";
-import { cfgPlanAutosave, cfgPlanAutosaveDir, cfgPlanEnabled } from "@linxiraos/zeta/plan-mode/settings";
+import { cfgMcpStartupTimeoutMs } from "@oh-my-pi/pi-coding-agent/mcp/settings";
+import { cfgPlanAutosave, cfgPlanAutosaveDir, cfgPlanEnabled } from "@oh-my-pi/pi-coding-agent/plan-mode/settings";
 
 /** Validates an ACP wire payload against the in-house protocol schemas. */
 function expectAcpStructure(schema: Validator<unknown>, value: unknown): void {
@@ -210,9 +224,14 @@ class FakeAgentSession {
 		return this.sessionManager.getHeader()?.title ?? `Session ${this.sessionId}`;
 	}
 
-	get modelRegistry(): { getApiKey: (model: Model) => Promise<string>; authStorage?: AuthStorage } {
+	get modelRegistry(): {
+		getApiKey: (model: Model) => Promise<string>;
+		awaitBackgroundRefresh: () => Promise<void>;
+		authStorage?: AuthStorage;
+	} {
 		return {
 			getApiKey: async (_model: Model) => "test-key",
+			awaitBackgroundRefresh: async () => {},
 			...(this.authStorage ? { authStorage: this.authStorage } : {}),
 		};
 	}
@@ -340,6 +359,21 @@ class FakeAgentSession {
 
 	async refreshMCPTools(_tools: unknown[]): Promise<void> {}
 
+	#subagentSpend = new WeakMap<object, AgentCostSnapshot>();
+	#subagentHydration: Promise<void> | undefined;
+	hydratePersistedSubagents(): Promise<void> {
+		const rootSessionFile = this.sessionManager.getSessionFile();
+		if (!rootSessionFile || !this.sessionManager.isSessionOnDisk()) return Promise.resolve();
+		this.#subagentHydration ??= registerPersistedSubagents(AgentRegistry.global(), rootSessionFile);
+		return this.#subagentHydration;
+	}
+	getSubagentTreeSpend(): AgentTreeSpend {
+		return sumSubagentTreeCost({
+			refs: AgentRegistry.global().list(),
+			rootSessionFile: this.sessionManager.getSessionFile(),
+			sessionCosts: this.#subagentSpend,
+		});
+	}
 	getContextUsage(): undefined {
 		return undefined;
 	}
@@ -447,6 +481,10 @@ class FakeAgentSession {
 		return false;
 	}
 
+	getEvalPreludes(): [] {
+		return [];
+	}
+
 	setForcedToolChoice(toolName: string): void {
 		this.forcedToolChoice = toolName;
 	}
@@ -525,7 +563,7 @@ function expectAcpNotifications(updates: SessionNotification[]): void {
 }
 
 const cleanupRoots: string[] = [];
-const originalAgentDir = process.env.ZETA_CODING_AGENT_DIR;
+const originalAgentDir = process.env.PI_CODING_AGENT_DIR;
 const fallbackAgentDir = path.join(getConfigRootDir(), "agent");
 
 afterEach(async () => {
@@ -534,7 +572,7 @@ afterEach(async () => {
 		setAgentDir(originalAgentDir);
 	} else {
 		setAgentDir(fallbackAgentDir);
-		delete process.env.ZETA_CODING_AGENT_DIR;
+		delete process.env.PI_CODING_AGENT_DIR;
 	}
 	resetSettingsForTest();
 
@@ -920,7 +958,7 @@ describe("ACP agent", () => {
 		expect(result.content[0]?.text).toMatch(/Plan approved/);
 		expect(result.content[0]?.text).not.toContain(harness.cwdA);
 		expect(result.content[0]?.text).not.toContain("autosaved to");
-		const saved = path.join(harness.cwdA, ".zeta", "plans", "WORDS_COUNTER_PLAN.md");
+		const saved = path.join(harness.cwdA, ".omp", "plans", "WORDS_COUNTER_PLAN.md");
 		expect(await Bun.file(saved).text()).toBe("# Words Counter\n\nFile contents.");
 		expect(session.planModeState).toBeUndefined();
 
@@ -1391,14 +1429,14 @@ describe("ACP agent", () => {
 				speechSpeed: "speech.speed",
 			},
 			defaults: {
-				speechToTextModel: "local/parakeet-tdt-0.6b-v3",
+				speechToTextModel: "local/fluid-speech-pro",
 				textToSpeechModel: "local/phonon-31m",
 				voice: "harper",
 				speed: 1,
 			},
 			speechToText: {
 				setting: "modelRoles.dictation",
-				defaultValue: "local/parakeet-tdt-0.6b-v3",
+				defaultValue: "local/fluid-speech-pro",
 			},
 			textToSpeech: {
 				modelSetting: "modelRoles.speech",
@@ -1447,9 +1485,9 @@ describe("ACP agent", () => {
 		await Bun.write(path.join(other, "wrong.ts"), "export default function wrong() {}\n");
 		await Bun.write(path.join(target, "package.json"), JSON.stringify({ omp: { extensions: ["./hello.ts"] } }));
 		await Bun.write(path.join(target, "hello.ts"), "export default function hello() {}\n");
-		await Bun.write(path.join(harness.cwdA, ".zeta", "config.yml"), "extensions:\n  - ./other\n");
+		await Bun.write(path.join(harness.cwdA, ".omp", "config.yml"), "extensions:\n  - ./other\n");
 		await Bun.write(
-			path.join(harness.cwdB, ".zeta", "config.yml"),
+			path.join(harness.cwdB, ".omp", "config.yml"),
 			"extensions:\n  - ./fleet\ndisabledExtensions:\n  - extension-module:hello\n",
 		);
 		cfgExtensions.set(Settings.instance, [other]);
@@ -2505,7 +2543,7 @@ describe("ACP agent", () => {
 
 	it("refreshes task agent descriptions on ACP /reload-plugins", async () => {
 		const harness = await createHarness();
-		const agentDir = path.join(harness.cwdA, ".zeta", "agents");
+		const agentDir = path.join(harness.cwdA, ".omp", "agents");
 		const agentFile = path.join(agentDir, "acp-reload-agent.md");
 		await fs.promises.mkdir(agentDir, { recursive: true });
 		await fs.promises.writeFile(
@@ -3634,7 +3672,7 @@ describe("ACP agent", () => {
 
 		await harness.agent.prompt({
 			sessionId: created.sessionId,
-			prompt: [{ type: "text", text: "/fast status" }],
+			prompt: [{ type: "text", text: "/session info" }],
 		});
 
 		const chunks = harness.updates.filter(
@@ -3646,7 +3684,7 @@ describe("ACP agent", () => {
 				update =>
 					update.update.sessionUpdate === "agent_message_chunk" &&
 					update.update.content.type === "text" &&
-					update.update.content.text === "Fast mode is off.",
+					update.update.content.text.includes("Fast tier: off"),
 			),
 		).toBe(true);
 

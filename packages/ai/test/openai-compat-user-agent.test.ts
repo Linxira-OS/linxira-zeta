@@ -1,9 +1,9 @@
 import { describe, expect, test } from "bun:test";
-import { streamOpenAICompletions } from "@linxiraos/pi-ai/providers/openai-completions";
-import { streamOpenAIResponses } from "@linxiraos/pi-ai/providers/openai-responses";
-import type { Context, FetchImpl, Model, ModelSpec } from "@linxiraos/pi-ai/types";
-import { buildModel } from "@linxiraos/pi-catalog/build";
-import { USER_AGENT } from "@linxiraos/pi-utils";
+import { streamOpenAICompletions } from "@oh-my-pi/pi-ai/providers/openai-completions";
+import { streamOpenAIResponses } from "@oh-my-pi/pi-ai/providers/openai-responses";
+import type { Context, FetchImpl, Model, ModelSpec } from "@oh-my-pi/pi-ai/types";
+import { buildModel } from "@oh-my-pi/pi-catalog/build";
+import { USER_AGENT } from "@oh-my-pi/pi-utils";
 import { resolveOpenAIRequestSetup } from "../src/providers/openai-shared";
 
 const context: Context = {
@@ -140,17 +140,17 @@ test("per-call headers replace differently cased model headers", () => {
 });
 
 describe("xAI stream User-Agent", () => {
-	test("xAI Responses POST sends zeta User-Agent", async () => {
+	test("xAI Responses POST sends omp User-Agent", async () => {
 		const captured = await captureStreamHeaders(
 			fetch => streamOpenAIResponses(xaiResponsesModel(), context, { apiKey: "sk-test", fetch }),
 			createResponsesSse(),
 		);
 		expect(captured.url).toBe("https://api.x.ai/v1/responses");
 		expect(captured.userAgent).toBe(USER_AGENT);
-		expect(captured.userAgent).toMatch(/^zeta\/\d+\.\d+\.\d+$/);
+		expect(captured.userAgent).toMatch(/^omp\/\d+\.\d+\.\d+$/);
 	});
 
-	test("xAI OAuth Responses POST sends zeta User-Agent", async () => {
+	test("xAI OAuth Responses POST sends omp User-Agent", async () => {
 		const captured = await captureStreamHeaders(
 			fetch => streamOpenAIResponses(xaiResponsesModel("xai-oauth"), context, { apiKey: "sk-test", fetch }),
 			createResponsesSse(),
@@ -159,7 +159,7 @@ describe("xAI stream User-Agent", () => {
 		expect(captured.userAgent).toBe(USER_AGENT);
 	});
 
-	test("OpenAI Completions POST does not send zeta User-Agent", async () => {
+	test("OpenAI Completions POST does not send omp User-Agent", async () => {
 		const captured = await captureStreamHeaders(
 			fetch => streamOpenAICompletions(openaiCompletionsModel(), context, { apiKey: "sk-test", fetch }),
 			createChatSse(),

@@ -1,5 +1,5 @@
 import { statSync } from "node:fs";
-import "@linxiraos/pi-utils/vterm";
+import "@oh-my-pi/pi-utils/vterm";
 
 const paths = Object.keys(require.cache)
 	.filter(modulePath => modulePath.replaceAll("\\", "/").includes("/packages/utils/src/vterm"))

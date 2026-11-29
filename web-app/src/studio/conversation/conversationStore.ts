@@ -176,7 +176,7 @@ export class ConversationStore {
   resolveTarget(sessionId: string, runtimeEpoch?: ConversationIdentity["runtimeEpoch"]): void {
     if (this.target.sessionId === sessionId && (runtimeEpoch === undefined || this.identity?.runtimeEpoch === runtimeEpoch)) return;
     this.target = { ...this.target, sessionId };
-    this.identity = { ...(this.identity ?? {}), sessionId: sessionId as ConversationIdentity["sessionId"], ...(runtimeEpoch === undefined ? {} : { runtimeEpoch }) };
+    this.identity = { ...this.identity, sessionId: sessionId as ConversationIdentity["sessionId"], ...(runtimeEpoch === undefined ? {} : { runtimeEpoch }) };
   }
 
   setLoading(resyncing = false): void {

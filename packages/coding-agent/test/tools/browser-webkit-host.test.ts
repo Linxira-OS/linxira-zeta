@@ -1,8 +1,7 @@
-// @ts-nocheck — merge checkpoint: test callsites lag the OMP 19.1 API migration
 import { afterEach, describe, expect, it, vi } from "bun:test";
-import { TernError } from "@linxiraos/zeta/tools/browser/tern/wire";
-import { WebKitHost, WebKitUnavailableError } from "@linxiraos/zeta/tools/browser/webkit/host";
-import { ToolAbortError } from "@linxiraos/zeta/tools/tool-errors";
+import { TernError } from "@oh-my-pi/pi-coding-agent/tools/browser/tern/wire";
+import { WebKitHost, WebKitUnavailableError } from "@oh-my-pi/pi-coding-agent/tools/browser/webkit/host";
+import { ToolAbortError } from "@oh-my-pi/pi-coding-agent/tools/tool-errors";
 import { createFakeHost, type FakeHost, isProcessAlive } from "./webkit-fake-host";
 
 let fake: FakeHost | undefined;
@@ -15,7 +14,7 @@ afterEach(async () => {
 	fake = undefined;
 });
 
-describe.skipIf(process.platform === "win32")("WebKitHost", () => {
+describe("WebKitHost", () => {
 	it("greets a child process over its standard streams and correlates its answers by id", async () => {
 		fake = await createFakeHost();
 		host = await WebKitHost.launch(fake.executable);

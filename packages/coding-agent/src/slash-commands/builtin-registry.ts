@@ -1,9 +1,8 @@
-import { clearSubmittedText } from "./helpers/draft";
-import { M, type Messages } from "../i18n";
-import { en } from "../i18n/en";
+import { clearSubmittedText, restoreDetachedDraft } from "./helpers/draft";
 import type { AutocompleteItem } from "../autocomplete/autocomplete";
-import { BUILTIN_CHANNELS_SLASH_COMMAND } from "./builtin-channels";
-import { BUILTIN_AMBIENT_SLASH_COMMAND } from "./builtin-ambient";
+import { COLLAB_GUEST_ALLOWED_COMMANDS } from "../collab/guest";
+import { reportTextView } from "../modes/controllers/command-views";
+import { BUILTIN_COLLABORATION_SLASH_COMMANDS } from "./builtin-collaboration";
 import { BUILTIN_COMMIT_SLASH_COMMANDS } from "./builtin-commit";
 import {
 	buildArgumentCompletions,
@@ -17,15 +16,11 @@ import {
 	buildSubcommandInlineHint,
 } from "./builtin-completions";
 import { BUILTIN_CONTROL_SLASH_COMMANDS } from "./builtin-control";
-import { BUILTIN_EDITS_SLASH_COMMANDS } from "./builtin-edits";
 import { BUILTIN_LIFECYCLE_SLASH_COMMANDS } from "./builtin-lifecycle";
 import { BUILTIN_MARKETPLACE_SLASH_COMMANDS, reloadTuiPluginState } from "./builtin-marketplace";
 import { BUILTIN_MODE_SLASH_COMMANDS } from "./builtin-modes";
-import { BUILTIN_OUTPUT_SLASH_COMMANDS } from "./builtin-output";
 import { BUILTIN_SESSION_SLASH_COMMANDS } from "./builtin-session";
 import { BUILTIN_SKILLS_SLASH_COMMANDS } from "./builtin-skills";
-import { BUILTIN_TWO_FACTOR_SLASH_COMMAND } from "./builtin-two-factor";
-import { BUILTIN_ZETA_SLASH_COMMANDS } from "./builtin-zeta";
 import { parseSlashCommand } from "./helpers/parse";
 import type {
 	BuiltinSlashCommand,
@@ -47,68 +42,16 @@ export interface TuiBuiltinSlashCommand extends BuiltinSlashCommand {
 	getAutocompleteDescription?: () => string | undefined;
 }
 
-/**
- * Reverse the English catalogue so a static upstream description becomes the
- * catalogue thunk again. 19.2 ships most builtin descriptions as literals; the
- * TUI picker must still follow `/language`.
- */
-const COMMAND_DESCRIPTION_KEYS = new Map<string, keyof typeof en>(
-	Object.entries(en)
-		.filter(([key, value]) => key.startsWith("cmd") && typeof value === "string")
-		.map(([key, value]) => [value as string, key as keyof typeof en]),
-);
-
-function localizeCommandDescription(
-	description: string | (() => string) | undefined,
-): string | (() => string) | undefined {
-	if (typeof description !== "string") return description;
-	const key = COMMAND_DESCRIPTION_KEYS.get(description);
-	return key === undefined
-		? description
-		: () => {
-				const localized = M[key as keyof Messages];
-				return typeof localized === "string" ? localized : description;
-			};
-}
-
-const RAW_BUILTIN_SLASH_COMMAND_REGISTRY: ReadonlyArray<SlashCommandSpec> = [
+const BUILTIN_SLASH_COMMAND_REGISTRY: ReadonlyArray<SlashCommandSpec> = [
 	...BUILTIN_MODE_SLASH_COMMANDS,
-	...BUILTIN_OUTPUT_SLASH_COMMANDS,
+	...BUILTIN_COLLABORATION_SLASH_COMMANDS,
 	...BUILTIN_SESSION_SLASH_COMMANDS,
 	...BUILTIN_COMMIT_SLASH_COMMANDS,
 	...BUILTIN_LIFECYCLE_SLASH_COMMANDS,
 	...BUILTIN_MARKETPLACE_SLASH_COMMANDS,
 	...BUILTIN_SKILLS_SLASH_COMMANDS,
 	...BUILTIN_CONTROL_SLASH_COMMANDS,
-	BUILTIN_CHANNELS_SLASH_COMMAND,
-	BUILTIN_AMBIENT_SLASH_COMMAND,
-	...BUILTIN_EDITS_SLASH_COMMANDS,
-	BUILTIN_TWO_FACTOR_SLASH_COMMAND,
-	...BUILTIN_ZETA_SLASH_COMMANDS,
 ];
-
-/** Localise a command's description and ACP copy at read time, preserving a
- * spec's own thunk/getter instead of freezing whatever it returned at import. */
-function localizeCommandSpec(command: SlashCommandSpec): SlashCommandSpec {
-	return {
-		...command,
-		get description() {
-			return localizeCommandDescription(command.description)!;
-		},
-		get acpDescription() {
-			return localizeCommandDescription(command.acpDescription);
-		},
-		subcommands: command.subcommands?.map(subcommand => ({
-			...subcommand,
-			get description() {
-				return localizeCommandDescription(subcommand.description)!;
-			},
-		})),
-	};
-}
-
-const BUILTIN_SLASH_COMMAND_REGISTRY: ReadonlyArray<SlashCommandSpec> =
-	RAW_BUILTIN_SLASH_COMMAND_REGISTRY.map(localizeCommandSpec);
 
 const BUILTIN_SLASH_COMMAND_LOOKUP = new Map<string, SlashCommandSpec>();
 for (const command of BUILTIN_SLASH_COMMAND_REGISTRY) {
@@ -126,7 +69,6 @@ export const BUILTIN_SLASH_COMMAND_DEFS: ReadonlyArray<BuiltinSlashCommand> = BU
 		name: command.name,
 		aliases: command.aliases,
 		allowArgs: command.allowArgs === true,
-		argumentCompletionOnly: command.argumentCompletionOnly,
 		// Getter: some descriptions name keys, formatted at read time (theme/preset may change).
 		get description() {
 			return command.description;
@@ -143,14 +85,7 @@ function materializeTuiBuiltinSlashCommand(
 	cmd: BuiltinSlashCommand,
 	runtime?: TuiSlashCommandRuntime,
 ): TuiBuiltinSlashCommand {
-	const materialized: TuiBuiltinSlashCommand = {
-		...cmd,
-		description: localizeCommandDescription(cmd.description)!,
-		subcommands: cmd.subcommands?.map(subcommand => ({
-			...subcommand,
-			description: localizeCommandDescription(subcommand.description)!,
-		})),
-	};
+	const materialized: TuiBuiltinSlashCommand = { ...cmd };
 	if (cmd.subcommands) {
 		const subcommands = cmd.subcommands;
 		// `/mcp` and `/effort` narrow their declarative lists to live session
@@ -166,7 +101,7 @@ function materializeTuiBuiltinSlashCommand(
 			materialized.getArgumentCompletions = buildArgumentCompletions(subcommands, options);
 			materialized.getInlineHint = buildSubcommandInlineHint(subcommands, options);
 		}
-	} else if (cmd.name === "move" || cmd.name === "cd") {
+	} else if (cmd.name === "move") {
 		materialized.getArgumentCompletions = buildDirectoryArgumentCompletions();
 		if (cmd.inlineHint) materialized.getInlineHint = buildStaticInlineHint(cmd.inlineHint);
 	} else if (cmd.name === "local" && runtime) {
@@ -223,7 +158,17 @@ export async function executeBuiltinSlashCommand(
 		return false;
 	}
 	// Collab guests run a read-mostly replica: session-mutating builtins are
-	// host-only. Zeta retired collab; the guard is removed with it.
+	// host-only; the allowlist covers purely local/read-only commands.
+	if (runtime.ctx.collabGuest && !COLLAB_GUEST_ALLOWED_COMMANDS[command.name]) {
+		runtime.ctx.showStatus(`/${command.name} is host-only during a collab session`);
+		// A detached draft already left the editor: give it back, images included.
+		if (runtime.draftDetached) {
+			restoreDetachedDraft(runtime.ctx.composer, parsed.text, runtime.input?.images, runtime.input?.imageLinks);
+		} else {
+			clearSubmittedText(runtime);
+		}
+		return true;
+	}
 	if (command.handleTui) {
 		const result = await command.handleTui(parsed, runtime);
 		if (result && typeof result === "object" && "prompt" in result) return result.prompt;
@@ -244,6 +189,9 @@ export async function executeBuiltinSlashCommand(
 			cwd: ctx.sessionManager.getCwd(),
 			output: (text: string) => {
 				ctx.showStatus(text);
+			},
+			report: (title: string, text: string) => {
+				ctx.showCommandReport({ title, body: () => reportTextView(text.trim()) });
 			},
 			refreshCommands: () => ctx.refreshSlashCommandState(),
 			reloadPlugins: () => reloadTuiPluginState(ctx),

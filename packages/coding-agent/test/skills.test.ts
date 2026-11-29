@@ -2,21 +2,19 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it, spyOn } from "bu
 import * as fs from "node:fs/promises";
 import * as os from "node:os";
 import * as path from "node:path";
-import { disableUserSource, enableUserSource } from "@linxiraos/zeta/capability";
-import { type Skill as CapabilitySkill, skillCapability } from "@linxiraos/zeta/capability/skill";
-import { getCapability } from "@linxiraos/zeta/discovery";
-import { getWslWindowsHomeCandidate, runHostProbe } from "@linxiraos/zeta/discovery/agents";
+import "@oh-my-pi/pi-coding-agent/discovery";
+import { getWslWindowsHomeCandidate, runHostProbe } from "@oh-my-pi/pi-coding-agent/discovery/agents";
 import {
 	type LoadSkillsResult,
 	loadSkills,
 	loadSkillsFromDir,
 	parseSkillInvocation,
-} from "@linxiraos/zeta/extensibility/skills";
-import { parseInternalUrl } from "@linxiraos/zeta/internal-urls/parse";
-import { SkillProtocolHandler } from "@linxiraos/zeta/internal-urls/skill-protocol";
-import { buildSystemPrompt } from "@linxiraos/zeta/system-prompt";
-import { CombinedAutocompleteProvider } from "@linxiraos/zeta/autocomplete/autocomplete";
-import { __resetDirsFromEnvForTests, removeWithRetries, setAgentDir } from "@linxiraos/pi-utils";
+} from "@oh-my-pi/pi-coding-agent/extensibility/skills";
+import { parseInternalUrl } from "@oh-my-pi/pi-coding-agent/internal-urls/parse";
+import { SkillProtocolHandler } from "@oh-my-pi/pi-coding-agent/internal-urls/skill-protocol";
+import { buildSystemPrompt } from "@oh-my-pi/pi-coding-agent/system-prompt";
+import { CombinedAutocompleteProvider } from "@oh-my-pi/pi-coding-agent/autocomplete/autocomplete";
+import { __resetDirsFromEnvForTests, removeWithRetries, setAgentDir } from "@oh-my-pi/pi-utils";
 import { restoreEnvValue } from "./helpers/settings-test-state";
 const fixturesDir = path.resolve(import.meta.dirname, "fixtures/skills");
 const collisionFixturesDir = path.resolve(import.meta.dirname, "fixtures/skills-collision");
@@ -24,7 +22,6 @@ const collisionFixturesDir = path.resolve(import.meta.dirname, "fixtures/skills-
 const longSkillName = "this-is-a-very-long-skill-name-that-exceeds-the-sixty-four-character-limit-set-by-the-standard";
 const expectedFixtureSkillOrder: string[] = [
 	"bad--name",
-	"child-skill",
 	"different-name",
 	"Invalid_Name",
 	longSkillName,
@@ -35,13 +32,11 @@ const expectedFixtureSkillOrder: string[] = [
 /**
  * Disable every named built-in skill source. Used by `loadSkills` option tests
  * that need to isolate a custom directory or assert "no built-in leakage".
- * Plugin providers (`zeta-plugins`, `claude-plugins`, `agent-plugins`) have no
+ * Plugin providers (`omp-plugins`, `claude-plugins`, `agent-plugins`) have no
  * toggle; the file-wide isolated home below keeps the developer's real plugin
  * installs out of every assertion.
  */
 const DISABLE_ALL_BUILTIN_SKILLS = {
-	enableCodexUser: false,
-	enableClaudeUser: false,
 	enableClaudeProject: false,
 	enablePiUser: false,
 	enablePiProject: false,
@@ -51,18 +46,10 @@ const DISABLE_ALL_BUILTIN_SKILLS = {
 
 // Every provider resolves user-level roots from `os.homedir()` (HOME on POSIX,
 // USERPROFILE on Windows) and the agent dir; point both at an empty temp home
-// so real `~/.zeta/plugins`, `~/.claude/plugins`, and `~/.agents/skills`
+// so real `~/.omp/plugins` and `~/.agents/skills`
 // installs never leak into these tests. On POSIX, Bun fixes `os.homedir()` at
 // process start, so setting HOME alone is not enough; spy on it as well.
-const isolatedEnvKeys = [
-	"HOME",
-	"USERPROFILE",
-	"CLAUDE_CONFIG_DIR",
-	"ZETA_CODING_AGENT_DIR",
-	"ZETA_FOREIGN_PROJECT_SOURCES",
-	"ZETA_PROFILE",
-	"PI_PROFILE",
-] as const;
+const isolatedEnvKeys = ["HOME", "USERPROFILE", "PI_CODING_AGENT_DIR", "OMP_PROFILE", "PI_PROFILE"] as const;
 const originalEnv: Record<string, string | undefined> = Object.fromEntries(
 	isolatedEnvKeys.map(key => [key, process.env[key]]),
 );
@@ -78,14 +65,7 @@ beforeAll(async () => {
 		process.env[key] = isolatedHome;
 		Bun.env[key] = isolatedHome;
 	}
-	delete process.env.CLAUDE_CONFIG_DIR;
-	delete Bun.env.CLAUDE_CONFIG_DIR;
-	// These tests exercise project `.claude/skills` collisions; the native-only
-	// foreign-source gate normally requires an operator consent entry, so use
-	// the documented non-interactive escape instead of writing sources.json.
-	process.env.ZETA_FOREIGN_PROJECT_SOURCES = "claude";
-	Bun.env.ZETA_FOREIGN_PROJECT_SOURCES = "claude";
-	setAgentDir(path.join(isolatedHome, ".zeta", "agent"));
+	setAgentDir(path.join(isolatedHome, ".omp", "agent"));
 });
 
 beforeEach(() => {
@@ -166,47 +146,9 @@ describe("skills", () => {
 			expect(skills.map(s => s.name)).toEqual(expectedFixtureSkillOrder);
 		});
 
-		it("should keep user Claude skills when project .claude/skills is missing", async () => {
-			const originalClaudeConfigDir = process.env.CLAUDE_CONFIG_DIR;
-			delete process.env.CLAUDE_CONFIG_DIR;
-			delete Bun.env.CLAUDE_CONFIG_DIR;
-			const tempHomeDir = await fs.mkdtemp(path.join(os.tmpdir(), "pi-claude-home-"));
-			const tempProjectDir = await fs.mkdtemp(path.join(os.tmpdir(), "pi-claude-project-"));
-			enableUserSource("claude");
-
-			try {
-				const userSkillDir = path.join(tempHomeDir, ".claude", "skills", "user-only-skill");
-				await fs.mkdir(userSkillDir, { recursive: true });
-				await fs.writeFile(
-					path.join(userSkillDir, "SKILL.md"),
-					[
-						"---",
-						"name: user-only-skill",
-						"description: User-only Claude skill",
-						"---",
-						"",
-						"# User-only skill",
-					].join("\n"),
-				);
-
-				const capability = getCapability<CapabilitySkill>(skillCapability.id);
-				expect(capability).toBeDefined();
-				const claudeProvider = capability?.providers.find(provider => provider.id === "claude");
-				expect(claudeProvider).toBeDefined();
-
-				const result = await claudeProvider!.load({ cwd: tempProjectDir, home: tempHomeDir, repoRoot: null });
-				expect(result.items.some(skill => skill.name === "user-only-skill" && skill.level === "user")).toBe(true);
-			} finally {
-				disableUserSource("claude");
-				restoreEnvValue("CLAUDE_CONFIG_DIR", originalClaudeConfigDir);
-				await removeWithRetries(tempProjectDir);
-				await removeWithRetries(tempHomeDir);
-			}
-		});
-
 		// Regression for issue #2401: a user who disables the named third-party
 		// CLI toggles (codex/claude/native) MUST still see skills from the
-		// canonical Zeta-native `~/.agent[s]/skills` (the `agents` provider).
+		// canonical OMP-native `~/.agent[s]/skills` (the `agents` provider).
 		// Pre-fix `loadSkills` gated `agents` on `anyBuiltInSkillSourceEnabled`,
 		// so flipping the five third-party toggles off silently disabled it.
 		it("should still load ~/.agents/skills when codex/claude/native toggles are off (#2401)", async () => {
@@ -221,8 +163,6 @@ describe("skills", () => {
 			const homedirSpy = spyOn(os, "homedir").mockReturnValue(tempHome);
 			try {
 				const { skills } = await loadSkills({
-					enableCodexUser: false,
-					enableClaudeUser: false,
 					enableClaudeProject: false,
 					enablePiUser: false,
 					enablePiProject: false,
@@ -260,8 +200,6 @@ describe("skills", () => {
 				process.env.USERPROFILE = tempHostHome;
 				try {
 					const { skills } = await loadSkills({
-						enableCodexUser: false,
-						enableClaudeUser: false,
 						enableClaudeProject: false,
 						enablePiUser: false,
 						enablePiProject: false,
@@ -349,7 +287,7 @@ describe("skills", () => {
 
 		// Regression for PR #2405 review: the fall-through gate used by
 		// unknown third-party providers (opencode/github/claude-plugins/...)
-		// MUST NOT consider the Zeta-native `enableAgentsUser`/`...Project`
+		// MUST NOT consider the OMP-native `enableAgentsUser`/`...Project`
 		// toggles. Otherwise a user who disables Codex/Claude/Pi to silence
 		// third-party CLI noise but keeps the default agents toggles on still
 		// sees opencode skills resurface via the fallback branch.
@@ -365,8 +303,6 @@ describe("skills", () => {
 			const homedirSpy = spyOn(os, "homedir").mockReturnValue(tempHome);
 			try {
 				const { skills } = await loadSkills({
-					enableCodexUser: false,
-					enableClaudeUser: false,
 					enableClaudeProject: false,
 					enablePiUser: false,
 					enablePiProject: false,

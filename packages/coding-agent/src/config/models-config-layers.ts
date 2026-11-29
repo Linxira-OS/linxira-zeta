@@ -84,7 +84,7 @@ export function mergeModelsConfigs(
 	web: ModelsConfig | undefined,
 ): ModelsConfig | undefined {
 	if (!user && !web) return undefined;
-	const providers = { ...(web?.providers ?? {}), ...(user?.providers ?? {}) };
+	const providers = { ...web?.providers, ...user?.providers };
 	return { ...web, ...user, providers };
 }
 

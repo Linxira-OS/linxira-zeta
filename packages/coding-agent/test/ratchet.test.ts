@@ -2,16 +2,16 @@ import { afterEach, beforeEach, describe, expect, it } from "bun:test";
 import * as fs from "node:fs/promises";
 import * as os from "node:os";
 import * as path from "node:path";
-import type { AgentToolContext } from "@linxiraos/pi-agent-core";
-import { Settings } from "@linxiraos/zeta/config/settings";
-import type { HostEvalPreludeDefinition } from "@linxiraos/zeta/eval";
-import { type ApprovalOutcome, createRatchetPrelude } from "@linxiraos/zeta/ratchet/prelude-definition";
-import type { ApprovalStatus, GateResult, RatchetState } from "@linxiraos/zeta/ratchet/ratchet";
-import type { ToolSession } from "@linxiraos/zeta/tools";
+import type { AgentToolContext } from "@oh-my-pi/pi-agent-core";
+import { Settings } from "@oh-my-pi/pi-coding-agent/config/settings";
+import type { HostEvalPreludeDefinition } from "@oh-my-pi/pi-coding-agent/eval";
+import { type ApprovalOutcome, createRatchetPrelude } from "@oh-my-pi/pi-coding-agent/ratchet/prelude-definition";
+import type { ApprovalStatus, GateResult, RatchetState } from "@oh-my-pi/pi-coding-agent/ratchet/ratchet";
+import type { ToolSession } from "@oh-my-pi/pi-coding-agent/tools";
 import type {
 	ExtensionAskDialogQuestion,
 	ExtensionAskDialogResult,
-} from "@linxiraos/zeta/modes/view-model/overlays/ask-dialog";
+} from "@oh-my-pi/pi-coding-agent/modes/view-model/overlays/ask-dialog";
 
 const FLOW = "router";
 const CASES = Array.from({ length: 10 }, (_, index) => `case_${index}`);
@@ -43,7 +43,7 @@ afterEach(async () => {
 	await fs.rm(root, { recursive: true, force: true });
 });
 
-const flowPath = (...parts: string[]) => path.join(root, ".zeta/ratchet", FLOW, ...parts);
+const flowPath = (...parts: string[]) => path.join(root, ".omp/ratchet", FLOW, ...parts);
 
 async function setup(options: { hold?: string[]; models?: unknown[] } = {}): Promise<Harness> {
 	const session = {

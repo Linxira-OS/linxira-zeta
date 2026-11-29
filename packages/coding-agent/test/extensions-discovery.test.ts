@@ -2,16 +2,15 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "bun:test";
 import * as fs from "node:fs";
 import * as fsPromises from "node:fs/promises";
 import * as path from "node:path";
-import { type ExtensionModule, extensionModuleCapability } from "@linxiraos/zeta/capability/extension-module";
-import { resetSettingsForTest, Settings } from "@linxiraos/zeta/config/settings";
-import { getCapability, initializeWithSettings } from "@linxiraos/zeta/discovery";
+import { resetSettingsForTest, Settings } from "@oh-my-pi/pi-coding-agent/config/settings";
+import { initializeWithSettings } from "@oh-my-pi/pi-coding-agent/discovery";
 import {
 	discoverAndLoadExtensions,
 	discoverExtensionPaths,
 	loadExtensions,
-} from "@linxiraos/zeta/extensibility/extensions/loader";
-import { discoverSessionExtensionPaths } from "@linxiraos/zeta/sdk";
-import { getProjectAgentDir, TempDir } from "@linxiraos/pi-utils";
+} from "@oh-my-pi/pi-coding-agent/extensibility/extensions/loader";
+import { discoverSessionExtensionPaths } from "@oh-my-pi/pi-coding-agent/sdk";
+import { getProjectAgentDir, TempDir } from "@oh-my-pi/pi-utils";
 import { filterUserScoped } from "./utils/filter-user-extensions";
 
 describe("extensions discovery", () => {
@@ -148,7 +147,7 @@ describe("extensions discovery", () => {
 			path.join(packageDir, "package.json"),
 			JSON.stringify({
 				name: "explicit-package",
-				zeta: {
+				omp: {
 					extensions: ["./src/main.ts"],
 				},
 			}),
@@ -237,7 +236,7 @@ describe("extensions discovery", () => {
 			path.join(packageDir, "package.json"),
 			JSON.stringify({
 				name: "explicit-package",
-				zeta: {
+				omp: {
 					extensions: ["./src/main.ts"],
 				},
 			}),
@@ -402,19 +401,6 @@ describe("extensions discovery", () => {
 		expect(result.extensions).toHaveLength(3);
 	});
 
-	it("discovers a subdirectory manifest declared under the Zeta key", async () => {
-		const subdir = path.join(extensionsDir, "zeta-manifest");
-		fs.mkdirSync(subdir);
-		fs.writeFileSync(path.join(subdir, "entry.ts"), extensionCode);
-		fs.writeFileSync(path.join(subdir, "package.json"), JSON.stringify({ zeta: { extensions: ["./entry.ts"] } }));
-
-		const result = await discoverForTest();
-
-		expect(result.errors).toHaveLength(0);
-		expect(result.extensions).toHaveLength(1);
-		expect(result.extensions[0].path).toBe(path.join(subdir, "entry.ts"));
-	});
-
 	it("discovers a symlinked extension directory with index.ts", async () => {
 		// A single extension dir shared across profiles via a symlink: the real
 		// directory lives outside extensions/ and is linked into it. Native glob
@@ -440,7 +426,7 @@ describe("extensions discovery", () => {
 		fs.writeFileSync(path.join(realDir, "index.ts"), extensionCodeWithTool("ctk-tool"));
 		fs.writeFileSync(
 			path.join(realDir, "package.json"),
-			JSON.stringify({ name: "ctk", zeta: { extensions: ["./index.ts"] } }),
+			JSON.stringify({ name: "ctk", omp: { extensions: ["./index.ts"] } }),
 		);
 		fs.symlinkSync(realDir, path.join(extensionsDir, "ctk"), "dir");
 
@@ -540,7 +526,7 @@ describe("extensions discovery", () => {
 		fs.writeFileSync(path.join(configuredDir, "index.ts"), extensionCodeWithTool("decoy-index"));
 		fs.writeFileSync(
 			path.join(configuredDir, "package.json"),
-			JSON.stringify({ zeta: { extensions: ["./missing.ts"] } }),
+			JSON.stringify({ omp: { extensions: ["./missing.ts"] } }),
 		);
 
 		const paths = await discoverExtensionPaths([configuredDir], tempDir.path(), undefined, { ambient: false });
@@ -582,7 +568,7 @@ describe("extensions discovery", () => {
 				name: "pi-extension-with-deps",
 				version: "1.0.0",
 				type: "module",
-				zeta: { extensions: ["./index.ts"] },
+				omp: { extensions: ["./index.ts"] },
 			}),
 		);
 
@@ -626,6 +612,44 @@ describe("extensions discovery", () => {
 		expect(result.extensions).toHaveLength(1);
 		expect(result.extensions[0].path).toContain("with-deps");
 		expect(result.extensions[0].tools.has("parse_duration")).toBe(true);
+	});
+
+	it("loads legacy Pi extensions whose sibling TypeScript files import each other via relative paths", async () => {
+		const toolName = "legacy-multi-file-tool";
+		const extDir = path.join(tempDir.path(), "legacy-pi-multi-file-extension");
+		fs.mkdirSync(extDir, { recursive: true });
+		fs.writeFileSync(
+			path.join(extDir, "package.json"),
+			JSON.stringify({
+				name: "legacy-pi-multi-file-extension",
+				version: "1.0.0",
+				pi: { extensions: ["./index.ts"] },
+			}),
+		);
+		fs.writeFileSync(path.join(extDir, "helper.ts"), `export const foo = ${JSON.stringify(toolName)};\n`);
+		fs.writeFileSync(
+			path.join(extDir, "index.ts"),
+			[
+				'import { foo } from "./helper.ts";',
+				"",
+				"export default function(pi) {",
+				"\tconst { Type } = pi.typebox;",
+				"\tpi.registerTool({",
+				"\t\tname: foo,",
+				'\t\tdescription: "Multi-file legacy Pi extension",',
+				"\t\tparameters: Type.Object({}),",
+				'\t\texecute: async () => ({ content: [{ type: "text", text: foo }] }),',
+				"\t});",
+				"}",
+			].join("\n"),
+		);
+
+		const result = await discoverForTest([extDir]);
+		const extension = result.extensions.find(ext => ext.path === path.join(extDir, "index.ts"));
+
+		expect(result.errors).toHaveLength(0);
+		expect(extension).toBeDefined();
+		expect(extension?.tools.has(toolName)).toBe(true);
 	});
 
 	it("registers message renderers", async () => {
@@ -763,34 +787,5 @@ describe("extensions discovery", () => {
 		expect(result.extensions).toHaveLength(1);
 		expect(result.extensions[0].tools.has("explicit")).toBe(true);
 		expect(result.extensions[0].tools.has("discovered")).toBe(false);
-	});
-
-	it("discoverExtensionPaths only invokes the native extension-module provider (#4198)", async () => {
-		// The extension-module capability has multiple providers
-		// (native, claude, codex, gemini, opencode), but discoverExtensionPaths
-		// only surfaces native-provider paths. Regression: pre-fix it still
-		// invoked every provider's load() and then dropped foreign items,
-		// running four unused directory walks per startup (worst on Windows).
-		const capability = getCapability<ExtensionModule>(extensionModuleCapability.id);
-		expect(capability, "extension-modules capability must be registered").toBeDefined();
-
-		const providers = capability?.providers ?? [];
-		const foreignIds = providers.map(p => p.id).filter(id => id !== "native");
-		// Guard the invariant this test is defending — without foreign providers
-		// the test would trivially pass and hide a future regression.
-		expect(foreignIds.length).toBeGreaterThan(0);
-
-		const spies = providers.map(provider => vi.spyOn(provider, "load"));
-		try {
-			await discoverExtensionPaths([], tempDir.path());
-
-			const callsById = new Map(providers.map((provider, i) => [provider.id, spies[i].mock.calls.length]));
-			expect(callsById.get("native")).toBe(1);
-			for (const id of foreignIds) {
-				expect(callsById.get(id), `foreign provider ${id} must not be walked`).toBe(0);
-			}
-		} finally {
-			for (const spy of spies) spy.mockRestore();
-		}
 	});
 });

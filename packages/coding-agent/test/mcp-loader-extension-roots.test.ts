@@ -9,12 +9,12 @@ import { afterEach, beforeEach, describe, expect, test, vi } from "bun:test";
 import * as fs from "node:fs/promises";
 import * as os from "node:os";
 import * as path from "node:path";
-import { clearCache as clearFsCache } from "@linxiraos/zeta/capability/fs";
-import { clearClaudePluginRootsCache } from "@linxiraos/zeta/discovery/helpers";
-import { discoverAndLoadMCPTools } from "@linxiraos/zeta/mcp/loader";
-import { MCPManager } from "@linxiraos/zeta/mcp/manager";
-import { __resetDirsFromEnvForTests, removeWithRetries, setAgentDir } from "@linxiraos/pi-utils";
-import "@linxiraos/zeta/discovery";
+import { clearCache as clearFsCache } from "@oh-my-pi/pi-coding-agent/capability/fs";
+import { clearClaudePluginRootsCache } from "@oh-my-pi/pi-coding-agent/discovery/helpers";
+import { discoverAndLoadMCPTools } from "@oh-my-pi/pi-coding-agent/mcp/loader";
+import { MCPManager } from "@oh-my-pi/pi-coding-agent/mcp/manager";
+import { __resetDirsFromEnvForTests, removeWithRetries, setAgentDir } from "@oh-my-pi/pi-utils";
+import "@oh-my-pi/pi-coding-agent/discovery";
 import { restoreEnvValue } from "./helpers/settings-test-state";
 
 describe("discoverAndLoadMCPTools extension roots", () => {
@@ -32,8 +32,8 @@ describe("discoverAndLoadMCPTools extension roots", () => {
 		clearClaudePluginRootsCache();
 		clearFsCache();
 		originalHome = process.env.HOME;
-		originalAgentDirEnv = process.env.ZETA_CODING_AGENT_DIR;
-		originalOmpProfileEnv = process.env.ZETA_PROFILE;
+		originalAgentDirEnv = process.env.PI_CODING_AGENT_DIR;
+		originalOmpProfileEnv = process.env.OMP_PROFILE;
 		originalPiProfileEnv = process.env.PI_PROFILE;
 		originalClaudeConfigDir = process.env.CLAUDE_CONFIG_DIR;
 		restoreEnvValue("CLAUDE_CONFIG_DIR", undefined);
@@ -44,7 +44,7 @@ describe("discoverAndLoadMCPTools extension roots", () => {
 		await fs.mkdir(path.join(projectDir, ".git"), { recursive: true });
 		restoreEnvValue("HOME", tempHome);
 		vi.spyOn(os, "homedir").mockReturnValue(tempHome);
-		setAgentDir(path.join(tempHome, ".zeta", "agent"));
+		setAgentDir(path.join(tempHome, ".omp", "agent"));
 		await Bun.write(
 			path.join(extensionDir, ".mcp.json"),
 			JSON.stringify({ mcpServers: { extensionserver: { command: "extension-mcp" } } }),
@@ -62,9 +62,9 @@ describe("discoverAndLoadMCPTools extension roots", () => {
 		vi.restoreAllMocks();
 		clearFsCache();
 		restoreEnvValue("HOME", originalHome);
-		restoreEnvValue("ZETA_PROFILE", originalOmpProfileEnv);
+		restoreEnvValue("OMP_PROFILE", originalOmpProfileEnv);
 		restoreEnvValue("PI_PROFILE", originalPiProfileEnv);
-		restoreEnvValue("ZETA_CODING_AGENT_DIR", originalAgentDirEnv);
+		restoreEnvValue("PI_CODING_AGENT_DIR", originalAgentDirEnv);
 		restoreEnvValue("CLAUDE_CONFIG_DIR", originalClaudeConfigDir);
 		__resetDirsFromEnvForTests();
 		clearClaudePluginRootsCache();

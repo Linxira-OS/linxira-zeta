@@ -2,22 +2,19 @@ import { afterEach, beforeEach, describe, expect, test, vi } from "bun:test";
 import * as fs from "node:fs/promises";
 import * as os from "node:os";
 import * as path from "node:path";
-import {
-	discoverAuthStorage,
-	loadAuthAccountPolicyConfig,
-	resolveAuthBrokerConfig,
-} from "@linxiraos/pi-ai/auth-broker";
-import { type AuthAccountPolicies, DEFAULT_USAGE_RESERVE_PCT } from "@linxiraos/pi-ai/auth-storage";
-import { writeAuthBrokerSnapshotCache } from "@linxiraos/pi-ai/auth-broker/snapshot-cache";
-import type { SnapshotResponse } from "@linxiraos/pi-ai/auth-broker/types";
-import * as oauthUtils from "@linxiraos/pi-ai/registry/oauth";
+import { discoverAuthStorage, loadAuthAccountPolicyConfig, resolveAuthBrokerConfig } from "@oh-my-pi/pi-ai/auth-broker";
+import { type AuthAccountPolicies, DEFAULT_USAGE_RESERVE_PCT } from "@oh-my-pi/pi-ai/auth-storage";
+import { writeAuthBrokerSnapshotCache } from "@oh-my-pi/pi-ai/auth-broker/snapshot-cache";
+import type { SnapshotResponse } from "@oh-my-pi/pi-ai/auth-broker/types";
+import * as oauthUtils from "@oh-my-pi/pi-ai/registry/oauth";
 import { removeWithRetries } from "../../utils/src/temp";
 import { withEnv } from "./helpers";
 
 const SUPPRESS_AUTH_BROKER_ENV = {
-	ZETA_AUTH_BROKER_URL: undefined,
-	ZETA_AUTH_BROKER_TOKEN: undefined,
-	ZETA_AUTH_BROKER_ACCOUNT_POOL_FILE: undefined,
+	OMP_AUTH_BROKER_URL: undefined,
+	OMP_AUTH_BROKER_TOKEN: undefined,
+	OMP_AUTH_BROKER_ACCOUNT_POOL_FILE: undefined,
+	OMP_AUTH_ENCRYPT: undefined,
 } as const;
 
 describe("resolveAuthBrokerConfig config discovery", () => {
@@ -64,6 +61,53 @@ describe("resolveAuthBrokerConfig config discovery", () => {
 				url: "https://yml-broker.example/v1",
 				token: "yml-token",
 			});
+		});
+	});
+
+	test("shares one main config read across broker resolution, policies and encryption", async () => {
+		const configPath = path.join(agentDir, "config.yml");
+		await Bun.write(
+			configPath,
+			[
+				"auth:",
+				"  broker:",
+				'    url: "!no-broker"',
+				'    token: "!must-not-run"',
+				"  accountPolicies:",
+				"    - provider: openai-codex",
+				"      account: {accountId: preferred}",
+				"      priority: 40",
+				"  encrypt: false",
+			].join("\n"),
+		);
+
+		await withEnv(SUPPRESS_AUTH_BROKER_ENV, async () => {
+			const resolver = vi.fn(async (_config: string) => {
+				// Further main-config reads would now fail instead of seeing the initial policy.
+				await Bun.write(configPath, "auth: [");
+				return undefined;
+			});
+			const storage = await discoverAuthStorage({ agentDir, configValueResolver: resolver });
+			try {
+				expect(resolver.mock.calls).toEqual([["!no-broker"]]);
+				expect(storage.oauth.policy("openai-codex", { accountId: "preferred" })?.priority).toBe(40);
+			} finally {
+				storage.close();
+			}
+		});
+	});
+
+	test("never evaluates configured values masked by env", async () => {
+		await withEnv({ ...SUPPRESS_AUTH_BROKER_ENV, OMP_AUTH_BROKER_TOKEN: "env-token" }, async () => {
+			const resolver = vi.fn(async (_config: string) => "https://resolved.example");
+			await expect(
+				resolveAuthBrokerConfig({
+					agentDir,
+					persistedSettings: { url: "!url", token: "!must-not-run" },
+					configValueResolver: resolver,
+				}),
+			).resolves.toEqual({ url: "https://resolved.example", token: "env-token" });
+			expect(resolver.mock.calls).toEqual([["!url"]]);
 		});
 	});
 
@@ -316,8 +360,8 @@ describe("resolveAuthBrokerConfig config discovery", () => {
 		await withEnv(
 			{
 				...SUPPRESS_AUTH_BROKER_ENV,
-				ZETA_AUTH_BROKER_URL: url,
-				ZETA_AUTH_BROKER_TOKEN: token,
+				OMP_AUTH_BROKER_URL: url,
+				OMP_AUTH_BROKER_TOKEN: token,
 			},
 			async () => {
 				const storage = await discoverAuthStorage({ agentDir, cachePath });
@@ -334,14 +378,14 @@ describe("resolveAuthBrokerConfig config discovery", () => {
 		const poolPath = path.join(agentDir, "account-pool.json");
 		const brokerEnv = {
 			...SUPPRESS_AUTH_BROKER_ENV,
-			ZETA_AUTH_BROKER_URL: "http://127.0.0.1:1",
-			ZETA_AUTH_BROKER_TOKEN: "test-token",
-			ZETA_AUTH_BROKER_ACCOUNT_POOL_FILE: poolPath,
+			OMP_AUTH_BROKER_URL: "http://127.0.0.1:1",
+			OMP_AUTH_BROKER_TOKEN: "test-token",
+			OMP_AUTH_BROKER_ACCOUNT_POOL_FILE: poolPath,
 		} as const;
 
 		await withEnv(brokerEnv, async () => {
 			await expect(discoverAuthStorage({ agentDir })).rejects.toThrow(
-				"Unable to read ZETA_AUTH_BROKER_ACCOUNT_POOL_FILE",
+				"Unable to read OMP_AUTH_BROKER_ACCOUNT_POOL_FILE",
 			);
 
 			const invalidFiles = [

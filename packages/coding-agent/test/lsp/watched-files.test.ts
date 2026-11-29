@@ -2,10 +2,10 @@ import { afterEach, describe, expect, it, spyOn } from "bun:test";
 import * as fsSync from "node:fs";
 import * as fs from "node:fs/promises";
 import * as path from "node:path";
-import { FileChangeType, type FileEvent } from "@linxiraos/zeta/lsp/types";
-import { fileToUri } from "@linxiraos/zeta/lsp/uri";
-import { InotifyBudget, WatchedFilesForwarder } from "@linxiraos/zeta/lsp/watched-files";
-import { TempDir } from "@linxiraos/pi-utils";
+import { FileChangeType, type FileEvent } from "@oh-my-pi/pi-coding-agent/lsp/types";
+import { fileToUri } from "@oh-my-pi/pi-coding-agent/lsp/uri";
+import { InotifyBudget, WatchedFilesForwarder } from "@oh-my-pi/pi-coding-agent/lsp/watched-files";
+import { TempDir } from "@oh-my-pi/pi-utils";
 
 /**
  * Real filesystem events need a wall-clock bound; every wait ends as soon as the event arrives. Generous
@@ -25,7 +25,7 @@ describe("WatchedFilesForwarder", () => {
 	});
 
 	function setup(budget?: InotifyBudget): { root: string; sent: FileEvent[]; forwarder: WatchedFilesForwarder } {
-		const tempDir = TempDir.createSync("@zeta-lsp-watched-files-");
+		const tempDir = TempDir.createSync("@omp-lsp-watched-files-");
 		const root = tempDir.path();
 		const sent: FileEvent[] = [];
 		const forwarder = new WatchedFilesForwarder({
@@ -401,6 +401,43 @@ describe("WatchedFilesForwarder", () => {
 			await waitForEvent(sent, { uri: fileToUri(file), type: FileChangeType.Created });
 			await Bun.sleep(QUIET_MS);
 			expect(inotifyWatches() - before).toBe(5);
+		},
+	);
+
+	// Windows watches through the native DirectoryWatcher, which `fs.watch` cannot stand in for.
+	it.skipIf(process.platform === "win32")(
+		"rescans after the watcher lost changes, reporting only files touched since its last change",
+		async () => {
+			const { root, sent, forwarder } = setup();
+			const deep = path.join(root, "src", "deep");
+			await fs.mkdir(deep, { recursive: true });
+			const untouched = path.join(deep, "untouched.ts");
+			fsSync.writeFileSync(untouched, "export {};\n");
+			const hourAgo = new Date(Date.now() - 3_600_000);
+			fsSync.utimesSync(untouched, hourAgo, hourAgo);
+			// Every watcher is muted, so only the rescan can report anything.
+			let lose: (() => void) | undefined;
+			const watch = fsSync.watch;
+			const spy = spyOn(fsSync, "watch").mockImplementation((...args: unknown[]) => {
+				const listener = args[2];
+				if (args[0] === root && typeof listener === "function") {
+					lose = () => Reflect.apply(listener, undefined, ["rename", null]);
+				}
+				args[2] = () => {};
+				return Reflect.apply(watch, fsSync, args);
+			});
+			cleanups.push(() => spy.mockRestore());
+			await forwarder.register("ts", {
+				watchers: [{ globPattern: { baseUri: fileToUri(root), pattern: "**/*.ts" } }],
+			});
+
+			const changed = path.join(deep, "changed.ts");
+			fsSync.writeFileSync(changed, "export {};\n");
+			expect(lose).toBeDefined();
+			lose?.();
+			await waitForEvent(sent, { uri: fileToUri(changed), type: FileChangeType.Created });
+			await Bun.sleep(QUIET_MS);
+			expect(sent.filter(change => change.uri === fileToUri(untouched))).toEqual([]);
 		},
 	);
 

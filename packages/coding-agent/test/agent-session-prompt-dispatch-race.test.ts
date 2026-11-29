@@ -4,7 +4,7 @@
  * `prompt()` checks `isStreaming` at the top, but image normalization (and the
  * vision-description call) suspend before `#promptWithMessage` increments the
  * in-flight count. Two callers that both saw an idle session — the CLI initial
- * message of an `zetacode "prompt"` launch and a submission typed right after the
+ * message of an `omp "prompt"` launch and a submission typed right after the
  * startup composer opens its submit gate — used to both dispatch: the loser
  * died with AgentBusyError and the prompts could land out of order. The
  * post-await re-check queues the loser as a steer into the winner's turn.
@@ -13,22 +13,22 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "bun:test";
 import * as fs from "node:fs/promises";
 import * as os from "node:os";
 import * as path from "node:path";
-import { Agent } from "@linxiraos/pi-agent-core";
-import { createMockModel } from "@linxiraos/pi-ai/providers/mock";
-import { getBundledModel } from "@linxiraos/pi-catalog/models";
-import { ModelRegistry } from "@linxiraos/zeta/config/model-registry";
-import { Settings } from "@linxiraos/zeta/config/settings";
-import type { ExtensionAPI } from "@linxiraos/zeta/extensibility/extensions/types";
-import { ExtensionRuntime, loadExtensionFromFactory } from "@linxiraos/zeta/extensibility/extensions/loader";
-import { ExtensionRunner } from "@linxiraos/zeta/extensibility/extensions/runner";
-import { initializeExtensions } from "@linxiraos/zeta/modes/runtime-init";
-import { RpcPromptResults, reportPromptResult } from "@linxiraos/zeta/modes/rpc/rpc-prompt-results";
-import type { RpcPromptResultFrame } from "@linxiraos/zeta/modes/rpc/rpc-types";
-import { AgentSession, PromptDroppedError } from "@linxiraos/zeta/session/agent-session";
-import { AuthStorage } from "@linxiraos/zeta/session/auth-storage";
-import { SessionManager } from "@linxiraos/zeta/session/session-manager";
-import { EventBus } from "@linxiraos/zeta/utils/event-bus";
-import * as imageLoading from "@linxiraos/zeta/utils/image-loading";
+import { Agent } from "@oh-my-pi/pi-agent-core";
+import { createMockModel } from "@oh-my-pi/pi-ai/providers/mock";
+import { getBundledModel } from "@oh-my-pi/pi-catalog/models";
+import { ModelRegistry } from "@oh-my-pi/pi-coding-agent/config/model-registry";
+import { Settings } from "@oh-my-pi/pi-coding-agent/config/settings";
+import type { ExtensionAPI } from "@oh-my-pi/pi-coding-agent/extensibility/extensions/types";
+import { ExtensionRuntime, loadExtensionFromFactory } from "@oh-my-pi/pi-coding-agent/extensibility/extensions/loader";
+import { ExtensionRunner } from "@oh-my-pi/pi-coding-agent/extensibility/extensions/runner";
+import { initializeExtensions } from "@oh-my-pi/pi-coding-agent/modes/runtime-init";
+import { RpcPromptResults, reportPromptResult } from "@oh-my-pi/pi-coding-agent/modes/rpc/rpc-prompt-results";
+import type { RpcPromptResultFrame } from "@oh-my-pi/pi-coding-agent/modes/rpc/rpc-types";
+import { AgentSession, PromptDroppedError } from "@oh-my-pi/pi-coding-agent/session/agent-session";
+import { AuthStorage } from "@oh-my-pi/pi-coding-agent/session/auth-storage";
+import { SessionManager } from "@oh-my-pi/pi-coding-agent/session/session-manager";
+import { EventBus } from "@oh-my-pi/pi-coding-agent/utils/event-bus";
+import * as imageLoading from "@oh-my-pi/pi-coding-agent/utils/image-loading";
 import { assistantMsg } from "./utilities";
 
 interface BtwBranchResult {

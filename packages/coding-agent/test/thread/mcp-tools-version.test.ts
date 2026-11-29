@@ -1,10 +1,9 @@
-// @ts-nocheck — merge checkpoint: test callsites lag the OMP 19.1 API migration
 import { afterEach, beforeEach, expect, it } from "bun:test";
 import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
-import type { AuthStorage } from "@linxiraos/pi-ai";
-import { removeSyncWithRetries, Snowflake } from "@linxiraos/pi-utils";
+import type { AuthStorage } from "@oh-my-pi/pi-ai";
+import { removeSyncWithRetries, Snowflake } from "@oh-my-pi/pi-utils";
 import { MCPManager } from "../../src/mcp/manager";
 import { authService } from "../../src/thread/services/auth";
 import { integrationsThreadService } from "../../src/thread/services/integrations";
@@ -21,10 +20,10 @@ let manager: MCPManager;
 let fixture: ServiceWorker<IntegrationsProbe>;
 
 beforeEach(async () => {
-	dir = path.join(os.tmpdir(), `zetacode-mcp-tools-version-${Snowflake.next()}`);
+	dir = path.join(os.tmpdir(), `omp-mcp-tools-version-${Snowflake.next()}`);
 	fs.mkdirSync(dir, { recursive: true });
 	authStorage = createInMemoryAuthStorage();
-	manager = new MCPManager(dir, null, async () => ({ configs: {}, sources: {}, exaApiKeys: [] }));
+	manager = new MCPManager(dir, async () => ({ configs: {}, sources: {}, exaApiKeys: [] }));
 	await manager.connectServers(
 		{
 			progress: { type: "stdio", command: process.execPath, args: [path.join(FIXTURES, "progress-mcp.ts")] },

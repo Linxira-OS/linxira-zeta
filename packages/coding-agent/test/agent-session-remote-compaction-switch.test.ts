@@ -9,18 +9,18 @@ import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "bun:te
 import * as fs from "node:fs/promises";
 import * as os from "node:os";
 import * as path from "node:path";
-import { Agent } from "@linxiraos/pi-agent-core";
-import * as compactionModule from "@linxiraos/pi-agent-core/compaction";
-import type { AssistantMessage, Context, Model } from "@linxiraos/pi-ai";
-import { createMockModel, type MockModel } from "@linxiraos/pi-ai/providers/mock";
-import { type GeneratedProvider, getBundledModel } from "@linxiraos/pi-catalog/models";
-import { ModelRegistry } from "@linxiraos/zeta/config/model-registry";
-import { Settings } from "@linxiraos/zeta/config/settings";
-import { AgentSession } from "@linxiraos/zeta/session/agent-session";
-import { AuthStorage } from "@linxiraos/zeta/session/auth-storage";
-import { convertToLlm } from "@linxiraos/zeta/session/messages";
-import { SessionManager } from "@linxiraos/zeta/session/session-manager";
-import { __resetDirsFromEnvForTests, setAgentDir } from "@linxiraos/pi-utils";
+import { Agent } from "@oh-my-pi/pi-agent-core";
+import * as compactionModule from "@oh-my-pi/pi-agent-core/compaction";
+import type { AssistantMessage, Context, Model } from "@oh-my-pi/pi-ai";
+import { createMockModel, type MockModel } from "@oh-my-pi/pi-ai/providers/mock";
+import { type GeneratedProvider, getBundledModel } from "@oh-my-pi/pi-catalog/models";
+import { ModelRegistry } from "@oh-my-pi/pi-coding-agent/config/model-registry";
+import { Settings } from "@oh-my-pi/pi-coding-agent/config/settings";
+import { AgentSession } from "@oh-my-pi/pi-coding-agent/session/agent-session";
+import { AuthStorage } from "@oh-my-pi/pi-coding-agent/session/auth-storage";
+import { convertToLlm } from "@oh-my-pi/pi-coding-agent/session/messages";
+import { SessionManager } from "@oh-my-pi/pi-coding-agent/session/session-manager";
+import { __resetDirsFromEnvForTests, setAgentDir } from "@oh-my-pi/pi-utils";
 import { restoreEnvValue } from "./helpers/settings-test-state";
 
 const FACT = "COMPACTED-FACT";
@@ -95,9 +95,9 @@ function countFacts(text: string): number {
 
 describe("switch after an OpenAI remote compaction", () => {
 	const originalEnv = {
-		ZETA_CODING_AGENT_DIR: process.env.ZETA_CODING_AGENT_DIR,
+		PI_CODING_AGENT_DIR: process.env.PI_CODING_AGENT_DIR,
 		PI_PROFILE: process.env.PI_PROFILE,
-		ZETA_PROFILE: process.env.ZETA_PROFILE,
+		OMP_PROFILE: process.env.OMP_PROFILE,
 	};
 	let tempDir: string;
 	let authStorage: AuthStorage;

@@ -3,7 +3,7 @@
  * the advisor `Agent` constructed by `#buildAdvisorRuntime` inherits them so
  * its OpenRouter/OpenAI requests cache and route like the main turn.
  *
- * Regression for Linxira-OS/linxira-zeta#3639: before the fix, the advisor was built
+ * Regression for can1357/oh-my-pi#3639: before the fix, the advisor was built
  * with only `sessionId`/`getApiKey`/telemetry — it dropped the session's
  * `streamFn` wrapper (so `providers.openrouterVariant` and `loopGuard` never
  * landed on advisor requests), its `promptCacheKey` (so OpenAI Responses
@@ -11,26 +11,29 @@
  * and its independent transport settings without bypassing model-level vetoes.
  */
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from "bun:test";
-import { Agent, type StreamFn } from "@linxiraos/pi-agent-core";
-import type { Context, FetchImpl, Model, SimpleStreamOptions } from "@linxiraos/pi-ai";
-import { streamSimple } from "@linxiraos/pi-ai";
-import { resolveApiKeyOnce } from "@linxiraos/pi-ai/auth-retry";
-import { closeModelCache } from "@linxiraos/pi-catalog/model-cache";
-import { getBundledModel } from "@linxiraos/pi-catalog/models";
-import { SessionAccountPoolScope } from "@linxiraos/zeta/config/account-pools";
-import { ModelRegistry } from "@linxiraos/zeta/config/model-registry";
-import { Settings } from "@linxiraos/zeta/config/settings";
-import { AgentSession } from "@linxiraos/zeta/session/agent-session";
-import type { AuthStorage } from "@linxiraos/zeta/session/auth-storage";
-import { SessionManager } from "@linxiraos/zeta/session/session-manager";
-import { TempDir } from "@linxiraos/pi-utils";
+import { Agent, type StreamFn } from "@oh-my-pi/pi-agent-core";
+import type { Context, FetchImpl, Model, SimpleStreamOptions } from "@oh-my-pi/pi-ai";
+import { streamSimple } from "@oh-my-pi/pi-ai";
+import { resolveApiKeyOnce } from "@oh-my-pi/pi-ai/auth-retry";
+import { closeModelCache } from "@oh-my-pi/pi-catalog/model-cache";
+import { getBundledModel } from "@oh-my-pi/pi-catalog/models";
+import { SessionAccountPoolScope } from "@oh-my-pi/pi-coding-agent/config/account-pools";
+import { ModelRegistry } from "@oh-my-pi/pi-coding-agent/config/model-registry";
+import { Settings } from "@oh-my-pi/pi-coding-agent/config/settings";
+import { AgentSession } from "@oh-my-pi/pi-coding-agent/session/agent-session";
+import type { AuthStorage } from "@oh-my-pi/pi-coding-agent/session/auth-storage";
+import { SessionManager } from "@oh-my-pi/pi-coding-agent/session/session-manager";
+import { TempDir } from "@oh-my-pi/pi-utils";
 import { createInMemoryAuthStorage } from "./helpers/agent-session-setup";
 import { endpoint as responsesEndpoint } from "../../ai/test/fixtures/openai-responses-server";
 
-import { cfgProvidersOpenaiResponsesWebsockets, cfgProvidersOpenaiWebsockets } from "@linxiraos/zeta/session/settings";
+import {
+	cfgProvidersOpenaiResponsesWebsockets,
+	cfgProvidersOpenaiWebsockets,
+} from "@oh-my-pi/pi-coding-agent/session/settings";
 
 /** Provider-facing advisor session ids must be UUIDv7 (issue #5040): Codex writes
- *  them verbatim onto `conversation_id`/`session_id` headers, so `-advisor`
+ *  them verbatim onto the `session-id` header, so `-advisor`
  *  labels stay local-only (telemetry, transcripts). */
 const UUID_V7_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 
@@ -56,7 +59,7 @@ describe("AgentSession advisor provider-options parity", () => {
 		authStorage = createInMemoryAuthStorage();
 		authStorage.keys.setRuntime("anthropic", "test-key");
 		// An isolated discovery cache keeps the bundled catalog authoritative; the
-		// developer's `~/.zeta` models.db can drop models these tests select.
+		// developer's `~/.omp` models.db can drop models these tests select.
 		cacheDir = TempDir.createSync("@pi-advisor-parity-cache-");
 		modelRegistry = new ModelRegistry(authStorage, cacheDir.join("models.yml"), {
 			cacheDbPath: cacheDir.join("models.db"),

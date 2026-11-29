@@ -1,17 +1,18 @@
 import { afterEach, describe, expect, test, vi } from "bun:test";
-import { type } from "@linxiraos/zeta-schema";
-import type { AgentMessage, AgentTool } from "@linxiraos/pi-agent-core";
+import { type } from "@oh-my-pi/omptype";
+import type { AgentMessage, AgentTool } from "@oh-my-pi/pi-agent-core";
 import {
 	createCompactionSummaryMessage,
 	defaultConvertToLlm,
 	generateHandoff,
 	generateHandoffFromContext,
-} from "@linxiraos/pi-agent-core/compaction";
-import { ThinkingLevel } from "@linxiraos/pi-agent-core/thinking";
-import type { AssistantMessage, Model, ToolCall } from "@linxiraos/pi-ai";
-import * as ai from "@linxiraos/pi-ai";
-import { Effort } from "@linxiraos/pi-ai";
-import { getBundledModel } from "@linxiraos/pi-catalog/models";
+	MAX_SUMMARY_TOKENS,
+} from "@oh-my-pi/pi-agent-core/compaction";
+import { ThinkingLevel } from "@oh-my-pi/pi-agent-core/thinking";
+import type { AssistantMessage, Model, ToolCall } from "@oh-my-pi/pi-ai";
+import * as ai from "@oh-my-pi/pi-ai";
+import { Effort } from "@oh-my-pi/pi-ai";
+import { getBundledModel } from "@oh-my-pi/pi-catalog/models";
 
 function createAssistantMessage(content: AssistantMessage["content"]): AssistantMessage {
 	return {
@@ -292,6 +293,24 @@ describe("handoff helpers", () => {
 			toolChoice: "none",
 			reasoning: Effort.Medium,
 		});
+	});
+
+	test("generateHandoffFromContext caps the document at the summary output budget", async () => {
+		const completeImpl = vi.fn(async (_model: Model, _context: unknown, options: { maxTokens?: number }) => {
+			expect(options.maxTokens).toBe(MAX_SUMMARY_TOKENS);
+			return createAssistantMessage([{ type: "text", text: "## Goal\nContinue" }]);
+		});
+
+		await generateHandoffFromContext(
+			{
+				systemPrompt: ["Live system prompt"],
+				messages: [{ role: "user", content: "prepare handoff", timestamp: 1 }],
+			},
+			getTestModel(),
+			{ streamOptions: { apiKey: "test-key", maxTokens: 1_000_000 }, completeImpl },
+		);
+
+		expect(completeImpl).toHaveBeenCalledTimes(1);
 	});
 
 	test("generateHandoffFromContext rejects output cut off at the length limit without retrying", async () => {

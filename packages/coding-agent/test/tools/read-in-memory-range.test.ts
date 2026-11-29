@@ -2,14 +2,14 @@ import { afterEach, beforeAll, beforeEach, describe, expect, it } from "bun:test
 import * as fs from "node:fs/promises";
 import * as os from "node:os";
 import * as path from "node:path";
-import type { AgentToolResult } from "@linxiraos/pi-agent-core";
-import { Settings } from "@linxiraos/zeta/config/settings";
-import { InternalUrlRouter } from "@linxiraos/zeta/internal-urls/router";
-import type { ProtocolHandler } from "@linxiraos/zeta/internal-urls/types";
-import type { ToolSession } from "@linxiraos/zeta/tools";
-import { wrapToolWithMetaNotice } from "@linxiraos/zeta/tools/output-meta";
-import { ReadTool } from "@linxiraos/zeta/tools/read";
-import { removeWithRetries } from "@linxiraos/pi-utils";
+import type { AgentToolResult } from "@oh-my-pi/pi-agent-core";
+import { Settings } from "@oh-my-pi/pi-coding-agent/config/settings";
+import { InternalUrlRouter } from "@oh-my-pi/pi-coding-agent/internal-urls/router";
+import type { ProtocolHandler } from "@oh-my-pi/pi-coding-agent/internal-urls/types";
+import type { ToolSession } from "@oh-my-pi/pi-coding-agent/tools";
+import { wrapToolWithMetaNotice } from "@oh-my-pi/pi-coding-agent/tools/output-meta";
+import { ReadTool } from "@oh-my-pi/pi-coding-agent/tools/read";
+import { removeWithRetries } from "@oh-my-pi/pi-utils";
 
 const files: Record<string, string> = {};
 
@@ -96,10 +96,12 @@ describe("in-memory range reads keep the requested lines", () => {
 	});
 
 	it("reports the byte budget as the limit of a byte-truncated page", async () => {
-		files["rows.txt"] = Array.from({ length: 200 }, (_, index) => `row-${index + 1} ${"x".repeat(1_000)}`).join("\n");
+		// 3KB rows: the 16 rows that fit show 47.0KB, well short of the budget the notice names.
+		files["rows.txt"] = Array.from({ length: 200 }, (_, index) => `row-${index + 1} ${"x".repeat(3_000)}`).join("\n");
 
 		const output = await read("remote://host/rows.txt:1-200");
 
-		expect(output).toMatch(/\[Showing lines 1-\d+ of 200 \(50\.0KB limit\)\. Use :\d+- to continue\]/);
+		// The 50KB budget reserves each row's `NNN:` prefix: 51,200 - 200 * 4 = 50,400 bytes.
+		expect(output).toMatch(/\[Showing lines 1-\d+ of 200 \(49\.2KB limit\)\. Use :\d+- to continue\]/);
 	});
 });

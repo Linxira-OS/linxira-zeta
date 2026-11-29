@@ -1,15 +1,15 @@
 import { afterEach, beforeEach, describe, expect, it, spyOn } from "bun:test";
-import type { Model } from "@linxiraos/pi-catalog";
-import { resolveDelegationBias } from "@linxiraos/pi-catalog/compat/delegation";
-import { getBundledModel } from "@linxiraos/pi-catalog/models";
-import { ModelRegistry } from "@linxiraos/zeta/config/model-registry";
-import { Settings } from "@linxiraos/zeta/config/settings";
-import { createAgentSession } from "@linxiraos/zeta/sdk";
-import type { AgentSession } from "@linxiraos/zeta/session/agent-session";
-import { AuthStorage } from "@linxiraos/zeta/session/auth-storage";
-import { SessionManager } from "@linxiraos/zeta/session/session-manager";
-import { cfgSystemPromptTemplates } from "@linxiraos/zeta/session/settings";
-import { getAgentDir, setAgentDir, TempDir } from "@linxiraos/pi-utils";
+import type { Model } from "@oh-my-pi/pi-catalog";
+import { resolveDelegationBias } from "@oh-my-pi/pi-catalog/compat/delegation";
+import { getBundledModel } from "@oh-my-pi/pi-catalog/models";
+import { ModelRegistry } from "@oh-my-pi/pi-coding-agent/config/model-registry";
+import { Settings } from "@oh-my-pi/pi-coding-agent/config/settings";
+import { createAgentSession } from "@oh-my-pi/pi-coding-agent/sdk";
+import type { AgentSession } from "@oh-my-pi/pi-coding-agent/session/agent-session";
+import { AuthStorage } from "@oh-my-pi/pi-coding-agent/session/auth-storage";
+import { SessionManager } from "@oh-my-pi/pi-coding-agent/session/session-manager";
+import { cfgSystemPromptTemplates } from "@oh-my-pi/pi-coding-agent/session/settings";
+import { getAgentDir, setAgentDir, TempDir } from "@oh-my-pi/pi-utils";
 
 function bundledOpenAi(id: string): Model {
 	const model = getBundledModel("openai", id);
@@ -59,7 +59,7 @@ async function withTemplateSession<T>(
 
 describe("SDK per-model system prompt templates", () => {
 	// User-level SYSTEM.md / SYSTEM_TEMPLATE.md come from the global agent dir and would outrank the
-	// model template, so a developer's real ~/.zeta/agent must not leak in.
+	// model template, so a developer's real ~/.omp/agent must not leak in.
 	let originalAgentDir: string;
 	let agentDir: TempDir;
 	beforeEach(() => {

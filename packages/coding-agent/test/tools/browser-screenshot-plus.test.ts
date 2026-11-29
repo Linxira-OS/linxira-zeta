@@ -1,15 +1,14 @@
-// @ts-nocheck — merge checkpoint: test callsites lag the OMP 19.1 API migration
 import { afterAll, describe, expect, test } from "bun:test";
 import * as fs from "node:fs/promises";
-import type { Model } from "@linxiraos/pi-ai";
-import { getBundledModel } from "@linxiraos/pi-catalog/models";
-import { Settings } from "@linxiraos/zeta/config/settings";
-import { disposeAllVmContexts } from "@linxiraos/zeta/eval/js/context-manager";
-import { createBrowserPrelude } from "@linxiraos/zeta/tools/browser";
-import { releaseAllTabs } from "@linxiraos/zeta/tools/browser/tab-supervisor";
-import { EvalTool } from "@linxiraos/zeta/tools/eval";
-import type { ScreenshotResult } from "@linxiraos/zeta/tools/browser/tab-protocol";
-import type { ToolSession } from "@linxiraos/zeta/tools/index";
+import type { Model } from "@oh-my-pi/pi-ai";
+import { getBundledModel } from "@oh-my-pi/pi-catalog/models";
+import { Settings } from "@oh-my-pi/pi-coding-agent/config/settings";
+import { disposeAllVmContexts } from "@oh-my-pi/pi-coding-agent/eval/js/context-manager";
+import { createBrowserPrelude } from "@oh-my-pi/pi-coding-agent/tools/browser";
+import { releaseAllTabs } from "@oh-my-pi/pi-coding-agent/tools/browser/tab-supervisor";
+import { EvalTool } from "@oh-my-pi/pi-coding-agent/tools/eval";
+import type { ScreenshotResult } from "@oh-my-pi/pi-coding-agent/tools/browser/tab-protocol";
+import type { ToolSession } from "@oh-my-pi/pi-coding-agent/tools/index";
 import { chromiumAvailable } from "./chromium-probe";
 
 const CHROMIUM_AVAILABLE = await chromiumAvailable();
@@ -27,6 +26,7 @@ function createHost(model?: Model) {
 			"browser.enabled": true,
 			"browser.headless": true,
 			"browser.cmux": false,
+			"browser.tern": false,
 			"tools.maxTimeout": 0,
 		}),
 	};
@@ -240,7 +240,7 @@ body { margin: 0; }
 	/** Run `body` with opens going to headless Chromium: backend overrides would send them to a relay or cmux surface. */
 	async function withoutBackendOverrides(body: () => Promise<void>): Promise<void> {
 		const savedEnv = { ...process.env };
-		for (const key of ["PI_BROWSER_RELAY", "PI_BROWSER_CMUX", "ZETA_BROWSER_TERN"]) delete process.env[key];
+		for (const key of ["PI_BROWSER_RELAY", "PI_BROWSER_CMUX", "PI_BROWSER_TERN"]) delete process.env[key];
 		try {
 			await body();
 		} finally {
@@ -318,6 +318,7 @@ body { margin: 0; }
 					"browser.enabled": true,
 					"browser.headless": true,
 					"browser.cmux": false,
+					"browser.tern": false,
 					"async.enabled": false,
 				}),
 				getEvalSessionId: () => "browser-screenshot-eval",

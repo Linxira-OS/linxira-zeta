@@ -1,16 +1,16 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "bun:test";
-import * as transcription from "@linxiraos/pi-ai/transcription";
-import type { TranscriptionResult } from "@linxiraos/pi-ai/transcription";
-import { getBundledModel } from "@linxiraos/pi-catalog/models";
-import type { Model } from "@linxiraos/pi-catalog/types";
-import { cfgOffline } from "@linxiraos/zeta/config/auxiliary-model-policy";
-import { Settings, settings } from "@linxiraos/zeta/config/settings";
-import * as asrClient from "@linxiraos/zeta/stt/asr-client";
-import * as downloader from "@linxiraos/zeta/stt/downloader";
-import { STTController } from "@linxiraos/zeta/stt/stt-controller";
+import * as transcription from "@oh-my-pi/pi-ai/transcription";
+import type { TranscriptionResult } from "@oh-my-pi/pi-ai/transcription";
+import { getBundledModel } from "@oh-my-pi/pi-catalog/models";
+import type { Model } from "@oh-my-pi/pi-catalog/types";
+import { cfgOffline } from "@oh-my-pi/pi-coding-agent/config/auxiliary-model-policy";
+import { Settings, settings } from "@oh-my-pi/pi-coding-agent/config/settings";
+import * as asrClient from "@oh-my-pi/pi-coding-agent/stt/asr-client";
+import * as downloader from "@oh-my-pi/pi-coding-agent/stt/downloader";
+import { STTController } from "@oh-my-pi/pi-coding-agent/stt/stt-controller";
 import { beginSettingsTest, restoreSettingsTestState, type SettingsTestState } from "./helpers/settings-test-state";
 
-import { cfgSttLanguage, cfgSttSubmitTrigger } from "@linxiraos/zeta/stt/settings";
+import { cfgSttLanguage, cfgSttSubmitTrigger } from "@oh-my-pi/pi-coding-agent/stt/settings";
 
 const ZERO_USAGE = {
 	input: 0,
@@ -36,7 +36,7 @@ function makeOptions() {
 	return {
 		showWarning: vi.fn(),
 		showStatus: vi.fn(),
-		requestRender: vi.fn(),
+		clearStatus: vi.fn(),
 		onStateChange: vi.fn(),
 	};
 }
@@ -146,6 +146,9 @@ describe("STTController cloud transcription", () => {
 		expect(editor.commitVolatileText).toHaveBeenCalledWith("cloud transcript");
 		expect(options.onStateChange.mock.calls.map(([next]) => next)).toEqual(["recording", "transcribing", "idle"]);
 		expect(options.showStatus).toHaveBeenCalledWith("Transcribing...");
+		// The landed text withdraws the progress status; an empty status drew an empty toast.
+		expect(options.clearStatus).toHaveBeenCalledTimes(1);
+		expect(options.showStatus).not.toHaveBeenCalledWith("");
 	});
 
 	it.each([

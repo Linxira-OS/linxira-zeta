@@ -8,7 +8,7 @@ import {
 	sendDesktopNotification,
 	shouldDeliverDesktopNotification,
 } from "../../src/driver/desktop-notify";
-import * as utils from "@linxiraos/pi-utils";
+import * as utils from "@oh-my-pi/pi-utils";
 
 const LINUX_ENV = { DBUS_SESSION_BUS_ADDRESS: "unix:path=/run/user/1000/bus" };
 
@@ -90,10 +90,10 @@ describe("buildDesktopNotifyCommand", () => {
 		expect(buildDesktopNotifyCommand(notifySend, "ping")).toEqual([
 			"/usr/bin/notify-send",
 			"--app-name",
-			"Zeta",
+			"omp",
 			"--urgency=normal",
 			"--expire-time=5000",
-			"Zeta",
+			"omp",
 			"ping",
 		]);
 	});
@@ -108,7 +108,7 @@ describe("buildDesktopNotifyCommand", () => {
 		).toEqual([
 			"/usr/bin/notify-send",
 			"--app-name",
-			"Zeta",
+			"omp",
 			"--urgency=critical",
 			"--expire-time=5000",
 			"Session 12",
@@ -120,10 +120,10 @@ describe("buildDesktopNotifyCommand", () => {
 		expect(buildDesktopNotifyCommand(notifySend, { title: "   ", body: "Waiting for input" })).toEqual([
 			"/usr/bin/notify-send",
 			"--app-name",
-			"Zeta",
+			"omp",
 			"--urgency=normal",
 			"--expire-time=5000",
-			"Zeta",
+			"omp",
 			"Waiting for input",
 		]);
 	});
@@ -139,7 +139,7 @@ describe("buildDesktopNotifyCommand", () => {
 			"/org/freedesktop/Notifications",
 			"--method",
 			"org.freedesktop.Notifications.Notify",
-			"Zeta",
+			"omp",
 			"0",
 			"",
 			"omp",
@@ -178,7 +178,7 @@ describe("sendDesktopNotification", () => {
 		expect(opts.cmd).toEqual([
 			"/usr/bin/notify-send",
 			"--app-name",
-			"Zeta",
+			"omp",
 			"--urgency=normal",
 			"--expire-time=5000",
 			"Session",

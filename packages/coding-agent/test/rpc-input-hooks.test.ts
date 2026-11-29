@@ -2,10 +2,10 @@ import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import * as fs from "node:fs/promises";
 import * as os from "node:os";
 import * as path from "node:path";
-import type { AgentMessage } from "@linxiraos/pi-agent-core";
-import { RpcClient } from "@linxiraos/zeta/modes/rpc/rpc-client";
-import type { RpcPromptResultFrame } from "@linxiraos/zeta/modes/rpc/rpc-types";
-import { removeWithRetries } from "@linxiraos/pi-utils";
+import type { AgentMessage } from "@oh-my-pi/pi-agent-core";
+import { RpcClient } from "@oh-my-pi/pi-coding-agent/modes/rpc/rpc-client";
+import type { RpcPromptResultFrame } from "@oh-my-pi/pi-coding-agent/modes/rpc/rpc-types";
+import { removeWithRetries } from "@oh-my-pi/pi-utils";
 
 function userTexts(messages: AgentMessage[]): string[] {
 	return messages.flatMap(message => {
@@ -20,11 +20,11 @@ describe("RPC native input handlers", () => {
 	let directory: string;
 
 	beforeEach(async () => {
-		directory = await fs.mkdtemp(path.join(os.tmpdir(), "zeta-rpc-input-hook-"));
+		directory = await fs.mkdtemp(path.join(os.tmpdir(), "omp-rpc-input-hook-"));
 		client = new RpcClient({
 			command: [process.execPath, path.join(import.meta.dir, "fixtures", "input-hook-rpc-agent.ts")],
 			cwd: directory,
-			env: { ZETA_CODING_AGENT_DIR: directory, PI_NO_TITLE: "1" },
+			env: { PI_CODING_AGENT_DIR: directory, PI_NO_TITLE: "1" },
 		});
 		await client.start();
 	});
@@ -59,6 +59,37 @@ describe("RPC native input handlers", () => {
 			unsubscribe();
 		}
 		expect(userTexts(await client.getMessages())).toEqual(["slow: first", "second"]);
+	}, 30_000);
+
+	test("clear invalidates earlier input even when its hook returns during reset", async () => {
+		await client.promptAndWait("old conversation");
+		const before = await client.getState();
+		const results = new Map<string | undefined, string>();
+		const settled = Promise.withResolvers<void>();
+		const unsubscribe = client.onPromptResult(frame => {
+			results.set(frame.id, frame.status);
+			if (results.size === 3) settled.resolve();
+		});
+		try {
+			const [held, queued, cleared, after] = await Promise.all([
+				client.prompt("hold: delayed"),
+				client.prompt("queued before clear"),
+				client.clearContext(),
+				client.prompt("after clear"),
+			]);
+			await settled.promise;
+			expect([results.get(held), results.get(queued), results.get(after)]).toEqual([
+				"aborted",
+				"aborted",
+				"completed",
+			]);
+			expect(cleared.droppedCount).toBeGreaterThan(0);
+			expect((await client.getState()).sessionId).toBe(before.sessionId);
+			expect((await client.getSessionStats()).sessionId).toBe(before.sessionId);
+			expect(userTexts(await client.getMessages())).toEqual(["after clear"]);
+		} finally {
+			unsubscribe();
+		}
 	}, 30_000);
 
 	test("a prompt pipelined after new_session runs in the new session instead of being dropped", async () => {

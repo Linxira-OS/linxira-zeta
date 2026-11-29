@@ -1,11 +1,11 @@
-import { afterEach, beforeEach, describe, expect, test } from "bun:test";
+import { afterEach, beforeEach, describe, expect, test, vi } from "bun:test";
 import * as fs from "node:fs/promises";
 import * as os from "node:os";
 import * as path from "node:path";
-import { AuthStorage, SqliteAuthCredentialStore } from "@linxiraos/pi-ai";
-import { type AuthBrokerServerHandle, startAuthBroker } from "@linxiraos/pi-ai/auth-broker";
-import { getAgentDbPath, removeWithRetries, setAgentDir } from "@linxiraos/pi-utils";
-import { runAuthBrokerCommand } from "@linxiraos/zeta/cli/auth-broker-cli";
+import { AuthStorage, SqliteAuthCredentialStore } from "@oh-my-pi/pi-ai";
+import { type AuthBrokerServerHandle, startAuthBroker } from "@oh-my-pi/pi-ai/auth-broker";
+import { runAuthBrokerCommand } from "@oh-my-pi/pi-coding-agent/cli/auth-broker-cli";
+import { getAgentDbPath, removeWithRetries, setAgentDir } from "@oh-my-pi/pi-utils";
 
 const TEAM_ORG = "org-team-1111";
 
@@ -37,10 +37,10 @@ describe("auth-broker migrate", () => {
 	const savedEnv: Record<string, string | undefined> = {};
 
 	beforeEach(async () => {
-		savedEnv.ZETA_AUTH_BROKER_URL = process.env.ZETA_AUTH_BROKER_URL;
-		savedEnv.ZETA_AUTH_BROKER_TOKEN = process.env.ZETA_AUTH_BROKER_TOKEN;
-		agentDir = await fs.mkdtemp(path.join(os.tmpdir(), "zeta-migrate-client-"));
-		brokerAgentDir = await fs.mkdtemp(path.join(os.tmpdir(), "zeta-migrate-broker-"));
+		savedEnv.OMP_AUTH_BROKER_URL = process.env.OMP_AUTH_BROKER_URL;
+		savedEnv.OMP_AUTH_BROKER_TOKEN = process.env.OMP_AUTH_BROKER_TOKEN;
+		agentDir = await fs.mkdtemp(path.join(os.tmpdir(), "omp-migrate-client-"));
+		brokerAgentDir = await fs.mkdtemp(path.join(os.tmpdir(), "omp-migrate-broker-"));
 		setAgentDir(agentDir);
 
 		brokerStore = await SqliteAuthCredentialStore.open(path.join(brokerAgentDir, "agent.db"));
@@ -52,17 +52,18 @@ describe("auth-broker migrate", () => {
 			bearerTokens: [token],
 			disableRefresher: true,
 		});
-		process.env.ZETA_AUTH_BROKER_URL = handle.url;
-		process.env.ZETA_AUTH_BROKER_TOKEN = token;
+		process.env.OMP_AUTH_BROKER_URL = handle.url;
+		process.env.OMP_AUTH_BROKER_TOKEN = token;
 	});
 
 	afterEach(async () => {
+		vi.restoreAllMocks();
 		await handle?.close();
 		brokerStorage?.close();
 		brokerStore?.close();
 		await removeWithRetries(agentDir);
 		await removeWithRetries(brokerAgentDir);
-		for (const key of ["ZETA_AUTH_BROKER_URL", "ZETA_AUTH_BROKER_TOKEN"] as const) {
+		for (const key of ["OMP_AUTH_BROKER_URL", "OMP_AUTH_BROKER_TOKEN"] as const) {
 			if (savedEnv[key] === undefined) delete process.env[key];
 			else process.env[key] = savedEnv[key];
 		}
@@ -115,12 +116,6 @@ describe("auth-broker migrate", () => {
 
 	test.each([
 		{
-			provider: "google-antigravity",
-			shared: "project",
-			identity: { projectId: "aicode-consumers" },
-			local: ["alice@gmail.com", "bob@gmail.com"],
-		},
-		{
 			provider: "openai-codex",
 			shared: "workspace",
 			identity: { accountId: "ws-team-2222", orgId: "ws-team-2222" },
@@ -169,9 +164,9 @@ describe("auth-broker migrate", () => {
 			// Only the local row carries an account id, so the store keys the two apart:
 			// uploading would add a second row for the same account.
 			held: "a row keyed by email while the local one is keyed by account",
-			provider: "google-gemini-cli",
-			onBroker: { email: "alice@gmail.com", projectId: "aicode-consumers" },
-			local: { email: "alice@gmail.com", accountId: "acct-4444", projectId: "aicode-consumers" },
+			provider: "openai-codex",
+			onBroker: { email: "alice@example.com" },
+			local: { email: "alice@example.com", accountId: "acct-4444" },
 		},
 	])("keeps the broker's newer token for an account it holds as $held", async ({ provider, onBroker, local }) => {
 		await brokerStore!.upsertAuthCredential(provider, {

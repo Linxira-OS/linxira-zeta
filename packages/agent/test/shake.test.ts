@@ -1,14 +1,14 @@
 import { describe, expect, test } from "bun:test";
-import { type AgentMessage, Tokenizer } from "@linxiraos/pi-agent-core";
-import type { SessionEntry, SessionMessageEntry, ShakeConfig } from "@linxiraos/pi-agent-core/compaction";
+import { type AgentMessage, Tokenizer } from "@oh-my-pi/pi-agent-core";
+import type { SessionEntry, SessionMessageEntry, ShakeConfig } from "@oh-my-pi/pi-agent-core/compaction";
 import {
 	AGGRESSIVE_SHAKE_CONFIG,
 	applyShakeRegion,
 	applyShakeRegions,
 	collectShakeRegions,
 	RESCUE_SHAKE_CONFIG,
-} from "@linxiraos/pi-agent-core/compaction";
-import type { AssistantMessage, ImageContent, TextContent, ToolCall, ToolResultMessage } from "@linxiraos/pi-ai";
+} from "@oh-my-pi/pi-agent-core/compaction";
+import type { AssistantMessage, ImageContent, TextContent, ToolCall, ToolResultMessage } from "@oh-my-pi/pi-ai";
 import { convertMessageToLlm } from "../src/compaction/messages";
 
 const tokenizer = new Tokenizer();
@@ -131,6 +131,14 @@ describe("collectShakeRegions — tool results", () => {
 
 		expect(regions).toHaveLength(1);
 		expect(regions[0].entry).toBe(older);
+	});
+
+	test("skips tool results no larger than the recovery placeholder", () => {
+		const tiny = messageEntry(toolResultMessage("bash", "ok"));
+		const large = messageEntry(toolResultMessage("bash", "x".repeat(400)));
+		const regions = collectShakeRegions([tiny, large], tokenizer, cfg());
+		expect(regions).toHaveLength(1);
+		expect(regions[0].entry).toBe(large);
 	});
 
 	test("minSavings gates the whole batch", () => {

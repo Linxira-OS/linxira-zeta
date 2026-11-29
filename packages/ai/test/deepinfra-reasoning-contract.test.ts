@@ -19,10 +19,10 @@
  *    missing reasoning must fall back to the empty string.
  */
 import { describe, expect, it } from "bun:test";
-import { convertMessages, streamOpenAICompletions } from "@linxiraos/pi-ai/providers/openai-completions";
-import type { AssistantMessage, Context, FetchImpl, Model, ThinkingContent, ToolCall } from "@linxiraos/pi-ai/types";
-import { buildModel } from "@linxiraos/pi-catalog/build";
-import { Effort } from "@linxiraos/pi-catalog/effort";
+import { convertMessages, streamOpenAICompletions } from "@oh-my-pi/pi-ai/providers/openai-completions";
+import type { AssistantMessage, Context, FetchImpl, Model, ThinkingContent, ToolCall } from "@oh-my-pi/pi-ai/types";
+import { buildModel } from "@oh-my-pi/pi-catalog/build";
+import { Effort } from "@oh-my-pi/pi-catalog/effort";
 
 const DEEPINFRA_BASE_URL = "https://api.deepinfra.com/v1/openai";
 
@@ -251,5 +251,23 @@ describe("DeepInfra reasoning wire contract (oh-my-pi#9522)", () => {
 		const assistant = findAssistantWireMessage(messages);
 		expect(assistant).toBeDefined();
 		expect(assistant?.reasoning_content).toBe("");
+	});
+
+	it("normalizes tool-only assistant content to '' when the reasoning_content placeholder is injected", () => {
+		// DeepSeek rejects null content alongside reasoning_content, so a pure
+		// tool-use turn (no text part) must replay `content: ""`.
+		const model = deepinfraDeepseekModel();
+		const turn = assistantTurn(model, [
+			{
+				type: "toolCall",
+				id: "call_deepinfra_tool_only",
+				name: "list_files",
+				arguments: { path: "." },
+			} as ToolCall,
+		]);
+		const messages = convertMessages(model, { messages: [turn] }, model.compat);
+		const assistant = findAssistantWireMessage(messages);
+		expect(assistant).toBeDefined();
+		expect(assistant?.content).toBe("");
 	});
 });

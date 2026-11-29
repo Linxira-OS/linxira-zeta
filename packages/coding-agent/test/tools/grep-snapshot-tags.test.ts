@@ -2,10 +2,10 @@ import { afterEach, beforeEach, describe, expect, it } from "bun:test";
 import * as fs from "node:fs/promises";
 import * as os from "node:os";
 import * as path from "node:path";
-import { Settings } from "@linxiraos/zeta/config/settings";
-import { getEditStore } from "@linxiraos/zeta/edit/store";
-import type { ToolSession } from "@linxiraos/zeta/tools";
-import { removeWithRetries } from "@linxiraos/pi-utils";
+import { Settings } from "@oh-my-pi/pi-coding-agent/config/settings";
+import { getEditStore } from "@oh-my-pi/pi-coding-agent/edit/store";
+import type { ToolSession } from "@oh-my-pi/pi-coding-agent/tools";
+import { removeWithRetries } from "@oh-my-pi/pi-utils";
 import { GrepTool } from "../../src/tools/grep";
 
 function textOf(result: { content: Array<{ type: string; text?: string }> }): string {
@@ -24,6 +24,29 @@ describe("grep hashline snapshot tags", () => {
 
 	afterEach(async () => {
 		await removeWithRetries(cwd);
+	});
+
+	it("searches a notebook's cell projection and anchors it like read does", async () => {
+		const session: ToolSession = {
+			cwd,
+			hasUI: false,
+			getSessionFile: () => null,
+			getSessionSpawns: () => "*",
+			settings: Settings.isolated(),
+		};
+		const notebookPath = path.join(cwd, "nb.ipynb");
+		await Bun.write(
+			notebookPath,
+			JSON.stringify({ cells: [{ cell_type: "code", source: ["needle = 1\n"] }], nbformat: 4 }, null, 1),
+		);
+
+		const text = textOf(await new GrepTool(session).execute("notebook", { pattern: "needle", path: "nb.ipynb" }));
+
+		const tag = getEditStore(session).headHash(notebookPath);
+		expect(tag).toBeDefined();
+		expect(text).toContain(`#${tag}`);
+		expect(text).toContain("needle = 1");
+		expect(text).not.toContain('"needle = 1\\n"');
 	});
 
 	it("re-mints the tag when a file is rewritten with same-length content between searches", async () => {

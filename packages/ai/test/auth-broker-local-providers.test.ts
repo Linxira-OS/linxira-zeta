@@ -3,7 +3,7 @@ import { afterEach, beforeEach, describe, expect, test, vi } from "bun:test";
 import * as fs from "node:fs/promises";
 import * as os from "node:os";
 import * as path from "node:path";
-import { AuthStorage, SqliteAuthCredentialStore } from "@linxiraos/pi-ai";
+import { AuthStorage, SqliteAuthCredentialStore } from "@oh-my-pi/pi-ai";
 import {
 	AuthBrokerClient,
 	type AuthBrokerServerHandle,
@@ -11,8 +11,8 @@ import {
 	HybridAuthCredentialStore,
 	RemoteAuthCredentialStore,
 	startAuthBroker,
-} from "@linxiraos/pi-ai/auth-broker";
-import { registerOAuthProvider, unregisterOAuthProviders } from "@linxiraos/pi-ai/registry/oauth";
+} from "@oh-my-pi/pi-ai/auth-broker";
+import { registerOAuthProvider, unregisterOAuthProviders } from "@oh-my-pi/pi-ai/registry/oauth";
 import { removeWithRetries } from "../../utils/src/temp";
 
 const TOKEN = "test-bearer";
@@ -135,6 +135,35 @@ describe("logins an auth broker stores but does not serve", () => {
 		expect(await readAgentDb(UNSERVED)).toEqual([
 			expect.objectContaining({ type: "oauth", access: "access-2", refresh: "refresh-2", email: "me@x.io" }),
 		]);
+	});
+
+	test("a full snapshot hides broker rows for empty local routes and adopts a peer's next route", async () => {
+		await brokerStorage.credentials.upsert("fixture-empty", { type: "api_key", key: "remote" });
+		const dbPath = path.join(tempDir, "agent.db");
+		const writer = await SqliteAuthCredentialStore.open(dbPath, { encrypt: false });
+		const device = "fixture-device";
+		writer.markBrokerLocalProvider("fixture-empty");
+		writer.markBrokerLocalProvider(device);
+		await writer.saveApiKey(device, "local-device");
+		const store = new HybridAuthCredentialStore({
+			broker: await brokerClientStore(),
+			local: await SqliteAuthCredentialStore.open(dbPath, { encrypt: false }),
+		});
+		try {
+			const initial = store.listAuthCredentials();
+			expect(initial.map(row => row.provider)).toEqual([device]);
+			expect(initial[0]!.id).toBeLessThan(0);
+			expect(store.listAuthCredentials("fixture-empty")).toEqual([]);
+
+			writer.markBrokerLocalProvider("fixture-peer");
+			await writer.saveApiKey("fixture-peer", "local-peer");
+			expect(store.pollExternalChanges()).toBe(true);
+			expect(store.listAuthCredentials().map(row => row.provider)).toEqual([device, "fixture-peer"]);
+			expect(store.pollExternalChanges()).toBe(false);
+		} finally {
+			store.close();
+			writer.close();
+		}
 	});
 
 	test("logging out of the last local login sends the next login back to the broker", async () => {

@@ -11,9 +11,9 @@ import type {
 	Context,
 	Model,
 	SimpleStreamOptions,
-} from "@linxiraos/pi-ai";
-import { runBenchCommand } from "@linxiraos/zeta/cli/bench-cli";
-import type { BenchModelRegistry } from "@linxiraos/zeta/cli/bench-runtime";
+} from "@oh-my-pi/pi-ai";
+import { runBenchCommand } from "@oh-my-pi/pi-coding-agent/cli/bench-cli";
+import type { BenchModelRegistry } from "@oh-my-pi/pi-coding-agent/cli/bench-runtime";
 
 const model = {
 	provider: "openai",
@@ -461,7 +461,7 @@ describe("bench cache mode", () => {
 	});
 
 	it("truncates the default prefix-file reader at a UTF-8 boundary before decoding", async () => {
-		const tempDir = await fs.mkdtemp(path.join(os.tmpdir(), "zeta-bench-cache-prefix-"));
+		const tempDir = await fs.mkdtemp(path.join(os.tmpdir(), "omp-bench-cache-prefix-"));
 		const prefixPath = path.join(tempDir, "prefix.txt");
 		const stablePrefixes: string[] = [];
 		await Bun.write(prefixPath, "ab😀cd");
@@ -499,7 +499,7 @@ describe("bench cache mode", () => {
 	});
 
 	it("preserves significant whitespace and replacement patterns from the default prefix-file reader", async () => {
-		const tempDir = await fs.mkdtemp(path.join(os.tmpdir(), "zeta-bench-cache-prefix-whitespace-"));
+		const tempDir = await fs.mkdtemp(path.join(os.tmpdir(), "omp-bench-cache-prefix-whitespace-"));
 		const prefixPath = path.join(tempDir, "prefix.txt");
 		const exactPrefix = "line one  \n\n\n$& $' $` $$ line two\t\n";
 		const stablePrefixes: string[] = [];

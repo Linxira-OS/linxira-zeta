@@ -1,10 +1,10 @@
 /**
  * Setup CLI command handler.
  *
- * Handles `zetacode setup` for onboarding and `zetacode setup <component>` for optional dependencies.
+ * Handles `omp setup` for onboarding and `omp setup <component>` for optional dependencies.
  */
 import * as path from "node:path";
-import { APP_NAME, CLI_BIN_NAME, getProjectDir, getPythonEnvDir } from "@linxiraos/pi-utils";
+import { getProjectDir, getPythonEnvDir } from "@linxiraos/pi-utils";
 import chalk from "@linxiraos/pi-utils/chalk";
 import { formatKeyHint } from "../ui/keys/hints";
 import { Settings } from "../config/settings";
@@ -31,47 +31,7 @@ export interface SetupCommandArgs {
 	};
 }
 
-const VALID_COMPONENTS: SetupComponent[] = ["python", "speech"];
-
 const MANAGED_PYTHON_ENV = getPythonEnvDir();
-
-/**
- * Parse setup subcommand arguments.
- * Returns undefined if not a setup command.
- */
-export function parseSetupArgs(args: string[]): SetupCommandArgs | undefined {
-	if (args.length === 0 || args[0] !== "setup") {
-		return undefined;
-	}
-
-	if (args.length < 2) {
-		console.error(chalk.red(`Usage: ${CLI_BIN_NAME} setup <component>`));
-		console.error(`Valid components: ${VALID_COMPONENTS.join(", ")}`);
-		process.exit(1);
-	}
-
-	const component = args[1];
-	if (!VALID_COMPONENTS.includes(component as SetupComponent)) {
-		console.error(chalk.red(`Unknown component: ${component}`));
-		console.error(`Valid components: ${VALID_COMPONENTS.join(", ")}`);
-		process.exit(1);
-	}
-
-	const flags: SetupCommandArgs["flags"] = {};
-	for (let i = 2; i < args.length; i++) {
-		const arg = args[i];
-		if (arg === "--json") {
-			flags.json = true;
-		} else if (arg === "--check" || arg === "-c") {
-			flags.check = true;
-		}
-	}
-
-	return {
-		component: component as SetupComponent,
-		flags,
-	};
-}
 
 export interface PythonCheckResult {
 	available: boolean;
@@ -103,7 +63,7 @@ export async function checkPythonSetup(cwd: string, interpreter?: string): Promi
  * Install Python packages using uv (preferred) or pip.
  */
 // Python installation helper removed: the subprocess runner has no Python
-// package dependencies beyond a working interpreter. `zetacode setup python --check`
+// package dependencies beyond a working interpreter. `omp setup python --check`
 // remains as a probe; users install optional libs (pandas, matplotlib, ...)
 // directly via pip or the in-process `%pip` magic.
 
@@ -243,7 +203,7 @@ function buildSpeechComponents(settings: Settings, registry: ModelRegistry): Spe
 }
 
 /**
- * Unified `zetacode setup speech` flow. Drives every {@link SpeechComponent} through
+ * Unified `omp setup speech` flow. Drives every {@link SpeechComponent} through
  * one path: report (`--json`/`--check`) or install (interactive pick + ensure
  * with single-line progress; non-TTY skips pickers and installs configured
  * values).
@@ -310,31 +270,4 @@ async function handleSpeechSetup(flags: { json?: boolean; check?: boolean }): Pr
 			`Enable speech-to-text via stt.enabled, then hold ${formatKeyHint("space")} by default to talk (remap or disable it with app.stt.pushToTalk, or bind app.stt.toggle separately); enable the speech-generation tool via speechgen.enabled; speak replies aloud via speech.enabled.`,
 		),
 	);
-}
-
-/**
- * Print setup command help.
- */
-export function printSetupHelp(): void {
-	console.log(`${chalk.bold(`${CLI_BIN_NAME} setup`)} - Run onboarding or install dependencies for optional features
-
-${chalk.bold("Usage:")}
-  ${CLI_BIN_NAME} setup                     Run the onboarding wizard
-  ${CLI_BIN_NAME} setup <component> [options]
-
-${chalk.bold("Components:")}
-  python    Verify a Python 3 interpreter is reachable for code execution
-  speech    Pick and download speech-to-text and text-to-speech models
-
-${chalk.bold("Options:")}
-  -c, --check   Check if dependencies are installed without installing
-  --json        Output status as JSON
-
-${chalk.bold("Examples:")}
-  ${CLI_BIN_NAME} setup                  Run the onboarding wizard
-  ${CLI_BIN_NAME} setup python           Check Python execution dependencies
-  ${CLI_BIN_NAME} setup speech           Pick and download the STT and TTS models
-  ${CLI_BIN_NAME} setup speech --check   Check if speech dependencies are available
-  ${CLI_BIN_NAME} setup python --check   Check if Python execution is available
-`);
 }

@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "bun:test";
-import { resetSettingsForTest, Settings } from "@linxiraos/zeta/config/settings";
-import { EventController } from "@linxiraos/zeta/modes/controllers/event-controller";
-import type { AgentSessionEvent } from "@linxiraos/zeta/session/agent-session";
+import { resetSettingsForTest, Settings } from "@oh-my-pi/pi-coding-agent/config/settings";
+import { EventController } from "@oh-my-pi/pi-coding-agent/modes/controllers/event-controller";
+import type { AgentSessionEvent } from "@oh-my-pi/pi-coding-agent/session/agent-session";
 import { createAssistantMessage } from "./helpers/agent-session-setup";
 import { createInteractiveModeContext } from "./helpers/interactive-mode-context";
 
@@ -44,9 +44,9 @@ describe("EventController streaming into a terminal that paces text itself", () 
 	});
 
 	it("draws each delta whole only on a native surface, which types streamed text out itself", async () => {
-		// A text terminal: zetacode types the reply out, so the delta waits for reveal ticks.
+		// A text terminal: omp types the reply out, so the delta waits for reveal ticks.
 		expect(await drawnAfterOneDelta(false)).not.toBe(FULL);
-		// Tern renders natively and paces streamed `md`: zetacode hands over the text as it arrives.
+		// Tern renders natively and paces streamed `md`: omp hands over the text as it arrives.
 		expect(await drawnAfterOneDelta(true)).toBe(FULL);
 	});
 });

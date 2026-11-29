@@ -7,26 +7,25 @@
 - Entry: `packages/coding-agent/src/tools/bash.ts`
 - Model-facing prompt: `packages/coding-agent/src/prompts/tools/bash.md`
 - Key collaborators:
-   - `packages/coding-agent/src/tools/bash-interactive.ts` — PTY/TUI execution path.
-   - `packages/coding-agent/src/tools/bash-interceptor.ts` — blocks tool-better shell patterns.
-   - `packages/coding-agent/src/internal-urls/url-filesystem.ts` — router-backed shell filesystem for `scheme://` paths.
-   - `packages/coding-agent/src/tools/bash-pty-selection.ts` — `canUseInteractiveBashPty()` decides whether a call may use the local PTY overlay.
-   - `packages/coding-agent/src/tools/gh-cache-invalidation.ts` — drops `github-cache` rows for mutating `gh issue`/`gh pr` subcommands.
-   - `packages/coding-agent/src/tools/bash-worktree-rewrite.ts` — optional `git worktree add` clone rewrite.
-   - `packages/coding-agent/src/launch/services.ts` — named-service validation and launch-broker calls.
-   - `packages/coding-agent/src/exec/bash-executor.ts` — non-PTY shell execution.
-   - `packages/coding-agent/src/tools/streaming-output.ts` — streaming buffer, truncation, artifact spill.
-   - `packages/coding-agent/src/tools/tool-timeouts.ts` — timeout clamp bounds.
-   - `packages/coding-agent/src/exec/settings.ts` — default interceptor rules.
-   - `docs/bash-tool-runtime.md` — deeper executor/runtime notes; use as the companion doc for shell-session internals.
+  - `packages/coding-agent/src/tools/bash-interactive.ts` — PTY/TUI execution path.
+  - `packages/coding-agent/src/tools/bash-interceptor.ts` — blocks tool-better shell patterns.
+  - `packages/coding-agent/src/internal-urls/url-filesystem.ts` — router-backed shell filesystem for `scheme://` paths.
+  - `packages/coding-agent/src/tools/bash-pty-selection.ts` — `canUseInteractiveBashPty()` decides whether a call may use the local PTY overlay.
+  - `packages/coding-agent/src/tools/gh-cache-invalidation.ts` — drops `github-cache` rows for mutating `gh issue`/`gh pr` subcommands.
+  - `packages/coding-agent/src/tools/bash-worktree-rewrite.ts` — optional `git worktree add` clone rewrite.
+  - `packages/coding-agent/src/launch/services.ts` — named-service validation and launch-broker calls.
+  - `packages/coding-agent/src/exec/bash-executor.ts` — non-PTY shell execution.
+  - `packages/coding-agent/src/tools/streaming-output.ts` — streaming buffer, truncation, artifact spill.
+  - `packages/coding-agent/src/tools/tool-timeouts.ts` — timeout clamp bounds.
+  - `packages/coding-agent/src/exec/settings.ts` — default interceptor rules.
+  - `docs/bash-tool-runtime.md` — deeper executor/runtime notes; use as the companion doc for shell-session internals.
 
 ## Inputs
 
 | Field     | Type                                                               | Required | Description                                                                                                                                                                                                                                                                                                                        |
 | --------- | ------------------------------------------------------------------ | -------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `command` | `string`                                                           | Yes      | Shell command text to execute. A leading `cd <path> && ...` is rewritten into `cwd` only when `cwd` was omitted.                                                                                                                                                                                                                   |
+| `command` | `string`                                                           | Yes      | Shell command text to execute. A leading `cd <path> && ...` (or `cd <path>; ...` onto an existing directory) selects the working directory.                                                                                                                                                                                                                   |
 | `timeout` | `number`                                                           | No       | Timeout in seconds. Default `300`. `0` disables the deadline. Nonzero values (including the default) are capped by a positive `tools.maxTimeout`, then clamped to `1..3600`.                                                                                                                                                       |
-| `cwd`     | `string`                                                           | No       | Working directory, resolved against `session.cwd` via `resolveToCwd`, or a registered internal URL directory for embedded-shell execution. Must exist and be a directory.                                                                                                                                                          |
 | `pty`     | `boolean`                                                          | No       | Request PTY mode. Default `false` for finite commands, `true` for named services. Foreground PTY requires a UI and `PI_NO_PTY !== "1"`; named services forward this setting to the broker.                                                                                                                                         |
 | `async`   | `boolean`                                                          | No       | Background execution request. Present only when `async.enabled` is true for the session. Returns immediately with a job id instead of waiting; it does not change the effective deadline, including a disabled deadline from `timeout: 0`.                                                                                         |
 | `notify`  | `string`                                                           | No       | Rust-syntax regex (as `grep`). Each output line it matches reaches the session as an `async-notify` follow-up while the command runs. Without `name` it starts the command as a background job, as `async: true` does (needs `async.enabled`); with `name` the launch broker matches the service's output. Blank is unset.         |
@@ -41,9 +40,9 @@ Named service example:
 
 ```json
 {
-	"command": "python3 -m http.server 8765",
-	"name": "web",
-	"ready": { "port": 8765 }
+  "command": "python3 -m http.server 8765",
+  "name": "web",
+  "ready": { "port": 8765 }
 }
 ```
 
@@ -85,44 +84,44 @@ A tool mounted as a session command (`isMountableAsToolCommand`) is a command of
 - `@FILE` and `-` merge a JSON object, or bind their text to the next positional (`-` reads stdin);
 - `--help` prints the schema-derived usage.
 
-A usage error exits `2`; the tool's own failure exits `1`. Each invocation is recorded on the result as `details.toolCommands` (partial and final results), in invocation order. A line naming a tool command stays on the embedded engine even when a client terminal is available, and `pty: true` refuses it (`<name> is a session tool command and cannot run in a PTY; run it without \`pty\`.`). A line made only of tool commands — joined by `;`, `&&`, `||`, `|`, `|&`, or newlines, with no redirection, expansion, or substitution — passes the outer bash approval gate; each tool is approved on its own tier and `tools.approval.<tool>`policy when it runs. Image blocks a tool returns reach the shell as kitty graphics on stdout, and the output pipeline decodes terminal graphics from any command into attached images plus`Image saved: <path>` link lines.
+A usage error exits `2`; the tool's own failure exits `1`. Each invocation is recorded on the result as `details.toolCommands` (partial and final results), in invocation order. A line naming a tool command stays on the embedded engine even when a client terminal is available, and `pty: true` refuses it (`<name> is a session tool command and cannot run in a PTY; run it without \`pty\`.`). A line made only of tool commands — joined by `;`, `&&`, `||`, `|`, `|&`, or newlines, with no redirection, expansion, or substitution — passes the outer bash approval gate; each tool is approved on its own tier and `tools.approval.<tool>` policy when it runs. Image blocks a tool returns reach the shell as kitty graphics on stdout, and the output pipeline decodes terminal graphics from any command into attached images plus `Image saved: <path>` link lines.
 
 ## Outputs
 
 The tool returns a `text` content block plus optional `details` and image blocks decoded from terminal graphics.
 
 - Success, foreground:
-   - `content[0].text`: command output, or `(no output)` when the command produced nothing.
-   - `details.timeoutSeconds`: effective positive timeout after global/per-tool clamping, or `details.timeoutDisabled: true` when `timeout: 0`.
-   - `details.requestedTimeoutSeconds`: present when the requested/default timeout differs from the effective timeout, including `0` when the deadline is disabled.
-   - `details.wallTimeMs`: elapsed wall-clock milliseconds for completed local/client-terminal runs.
-   - `details.terminalId`: present in streaming updates when execution is routed through a client terminal bridge; not retained in the completed result.
-   - `details.exitCode`: present when the command completed with a non-zero exit code.
-   - `details.timedOut: true`: present on local, PTY, and client-terminal timeout results.
-   - `details.meta.truncation`: present when output was truncated in memory; includes `artifactId` when full output spilled to an artifact.
-   - `details.meta.minimized`: present when the shell minimizer's text replaced the output; `{ filter, inputBytes, outputBytes, artifactId }` names the native filter (`chain` for a minimized `&&`/`;` chain), the raw and minimized byte counts, and the `bash-original` artifact holding the raw capture.
-   - non-zero exits and timeouts return a tool result marked `isError`; definite non-zero output ends with `Command exited with code <n>`.
+  - `content[0].text`: command output, or `(no output)` when the command produced nothing.
+  - `details.timeoutSeconds`: effective positive timeout after global/per-tool clamping, or `details.timeoutDisabled: true` when `timeout: 0`.
+  - `details.requestedTimeoutSeconds`: present when the requested/default timeout differs from the effective timeout, including `0` when the deadline is disabled.
+  - `details.wallTimeMs`: elapsed wall-clock milliseconds for completed local/client-terminal runs.
+  - `details.terminalId`: present in streaming updates when execution is routed through a client terminal bridge; not retained in the completed result.
+  - `details.exitCode`: present when the command completed with a non-zero exit code.
+  - `details.timedOut: true`: present on local, PTY, and client-terminal timeout results.
+  - `details.meta.truncation`: present when output was truncated in memory; includes `artifactId` when full output spilled to an artifact.
+  - `details.meta.minimized`: present when the shell minimizer's text replaced the output; `{ filter, inputBytes, outputBytes, artifactId }` names the native filter (`chain` for a minimized `&&`/`;` chain), the raw and minimized byte counts, and the `bash-original` artifact holding the raw capture.
+  - non-zero exits and timeouts return a tool result marked `isError`; definite non-zero output ends with `[exit code <n>]`.
 - Success, background start (`async: true` or auto-background):
-   - `content[0].text`: optional preview tail and notices, followed by `Backgrounded as job <id> (killed once it has run <n>s in total; …)` — or `(no deadline)` under `timeout: 0` — and the no-polling instruction (`formatBackgroundNotice` in `packages/coding-agent/src/ui/tools/bash.tsx`), so the model sees the job's deadline before it waits on the result. The deadline counts from job start, so an auto-backgrounded command has already spent its foreground wait.
-   - `details.async`: `{ state: "running", jobId, type: "bash" }`.
-   - `read proc://` lists owned jobs and project services; `read proc://<id>` inspects status/output without consuming result delivery; `write proc://<id>/kill` with empty `content` cancels the job.
+  - `content[0].text`: optional preview tail and notices, followed by `[backgrounded as <id>, killed at <n>s total; …]` — `no deadline` under `timeout: 0`, `(<reason>)` after the id when a steer or approval prompt backgrounded it early — and the no-polling instruction (`formatBackgroundNotice` in `packages/coding-agent/src/tools/details/bash.ts`), so the model sees the job's deadline before it waits on the result. The deadline counts from job start, so an auto-backgrounded command has already spent its foreground wait.
+  - `details.async`: `{ state: "running", jobId, type: "bash" }`.
+  - `read proc://` lists owned jobs and project services; `read proc://<id>` inspects status/output without consuming result delivery; `write proc://<id>/kill` with empty `content` cancels the job.
 - Success, named service (`name`): executes `command` through the user's shell under the launch broker, returning readiness, exit, or readiness timeout with state and log tail. A live name is stopped and restarted with the new spec; exit notifications still auto-deliver. `read proc://<name>` inspects status/logs; `write proc://<name>` sends stdin (appends Enter unless content already ends with newline, including empty content); `write proc://<name>/kill` stops it. `write proc://<name>/mode` accepts `persist`, `session`, or `detached`.
 - `o2ctl services` shell command (embedded shell, while services can launch): `o2ctl services add <name> <pid|%job>` keeps a process the command already started (`cmd &`, `nohup cmd &`) as service `<name>` without restarting it; its output is the regular file its stdout (else stderr) writes to, when it has one. `o2ctl services ls` lists the project's services and `o2ctl services stop <name>` stops one. See [bash-tool-runtime](../bash-tool-runtime.md#the-o2ctl-services-shell-command).
 - Background progress / completion:
-   - delivered through `onUpdate` / async job manager, not the initial return.
-   - running updates contain tail text and `details.async.state: "running"` only after the job is considered backgrounded.
-   - completion/failure updates carry final text and `details.async.state: "completed" | "failed"`. A non-zero exit or timeout is recorded as a failed background job.
-   - the `async-result` follow-up names the job by its command on one line (line breaks as `\n`, the middle elided past 400 characters): `Background job <id> (<command>) has completed.`, or `── Job <id> (<command>) ──` in a batch.
+  - delivered through `onUpdate` / async job manager, not the initial return.
+  - running updates contain tail text and `details.async.state: "running"` only after the job is considered backgrounded.
+  - completion/failure updates carry final text and `details.async.state: "completed" | "failed"`. A non-zero exit or timeout is recorded as a failed background job.
+  - the `async-result` follow-up names the job by its command on one line (line breaks as `\n`, the middle elided past 400 characters): `Background job <id> (<command>) has completed.`, or `── Job <id> (<command>) ──` in a batch.
 - Background output notices (`notify`):
-   - while a background job or a named service runs, each output line (stdout and stderr, as merged for the model) matching the `notify` regex is delivered as an `async-notify` follow-up; lines that match within 200 ms of the first go out together. The notice names a job by its command and a service by its name, and says whether it is still running.
-   - delivery is the result's: a new turn when the session is idle, an aside between requests otherwise, and the end of a blocked `wait` (which returns `Wait interrupted by message.`, the notice following it).
-   - a job's matches belong to the transcript the job started in. A service's belong to the session that owns it, like its exit notification: the launch broker matches the output and reports only while that session's omp process is connected, and a resumed session receives them again. Output printed while the owner is away is not reported.
-   - when a service exits, its matches not sent yet, an unterminated last line included, go out at once, ahead of its exit notification, which carries no output. A job's are dropped, as its result carries the output; so are those of a stopped service or a cancelled job.
-   - the notice message's `details.reports[]`: `{ id, type: "bash" | "service", pattern, lines, omitted, running, stopped }`; batches of one source queued between two injections merge into one entry.
+  - while a background job or a named service runs, each output line (stdout and stderr, as merged for the model) matching the `notify` regex is delivered as an `async-notify` follow-up; lines that match within 200 ms of the first go out together. The notice names a job by its command and a service by its name, and says whether it is still running.
+  - delivery is the result's: a new turn when the session is idle, an aside between requests otherwise, and the end of a blocked `wait` (which returns `Wait interrupted by message.`, the notice following it).
+  - a job's matches belong to the transcript the job started in. A service's belong to the session that owns it, like its exit notification: the launch broker matches the output and reports only while that session's omp process is connected, and a resumed session receives them again. Output printed while the owner is away is not reported.
+  - when a service exits, its matches not sent yet, an unterminated last line included, go out at once, ahead of its exit notification, which carries no output. A job's are dropped, as its result carries the output; so are those of a stopped service or a cancelled job.
+  - the notice message's `details.reports[]`: `{ id, type: "bash" | "service", pattern, lines, omitted, running, stopped }`; batches of one source queued between two injections merge into one entry.
 - Failure:
-   - cancellation, missing exit status, validation failures, and intercepted commands throw `ToolError` / `ToolAbortError`; timeouts return an error result.
+  - cancellation, missing exit status, validation failures, and intercepted commands throw `ToolError` / `ToolAbortError`; timeouts return an error result.
 
-Stdout and stderr are merged before the model sees them. Definite non-zero exit codes are appended to the returned error result text as `Command exited with code <n>`.
+Stdout and stderr are merged before the model sees them. Definite non-zero exit codes are appended to the returned error result text as `[exit code <n>]`.
 
 ## Command policy and dedicated-tool routing
 
@@ -139,13 +138,13 @@ Two independent settings can prevent a Bash subprocess from starting. They serve
 
 ```yaml
 bash:
-   patterns:
-      - match: "git *"
-        approval: allow
-      - match: "curl *"
-        approval: prompt
-      - match: "rm -rf *"
-        approval: deny
+  patterns:
+    - match: "git *"
+      approval: allow
+    - match: "curl *"
+      approval: prompt
+    - match: "rm -rf *"
+      approval: deny
 ```
 
 - `deny` stops the call before `BashTool.execute()` runs, including in `yolo` mode.
@@ -155,6 +154,7 @@ bash:
 - `deny` and `prompt` check the complete command and each shell command segment (first matching restriction per segment, with `deny` taking precedence over `prompt` across segments). A rule such as `match: "rm -rf *"` therefore catches `cd /tmp && rm -rf build` and `curl http://example.com; rm -rf build` even when `curl *` matches an earlier `prompt` rule. Operator `deny` rules in `Settings.grantAuthority()` also outrank project-layer rules.
 - Both `bash.patterns` and `bashInterceptor.patterns` support [path-scoped entries](../settings.md#path-scoped-arrays) (`{ path, patterns: [...] }`), allowing repository-specific command rules to live directly in `~/.zeta/agent/config.yml`.
 - Leading `KEY=VALUE` assignments on `allow` rules are stripped only when the variable name exactly matches an entry in `bash.allowedEnvVars` or the rule's optional `env: [...]` list (no wildcards). `deny` and `prompt` rules check segments with and without leading bare `KEY=VALUE` assignments, so `FOO=1 rm -rf build` still hits `match: "rm -rf *"`. Wrapper commands such as `env FOO=1 rm -rf build` are not unwrapped.
+- A line made only of [tool commands](#tool-commands) runs no program, so `bash.patterns` (and critical command patterns) are not matched against it: the text after a tool name is that tool's arguments. Gate those tools with `tools.approval.<tool>` instead. A line that mixes tool commands with any other command is checked as usual.
 - Project (`.zeta/config.yml`) and `--config` overlay `bash.patterns` lists are prepended ahead of the global `config.yml` list, so repository-local rules extend your global policy without replacing it.
 
 Use this setting for safety and user control. It remains useful for commands with no appropriate replacement tool, such as destructive removal, network access, deployment scripts, or project-specific scripts.
@@ -165,19 +165,21 @@ Use this setting for safety and user control. It remains useful for commands wit
 
 ```yaml
 bashInterceptor:
-   enabled: true
-   patterns:
-      - pattern: '^\s*(cat|head|tail)\s+'
-        tool: read
-        message: "Use the read tool instead; it handles binary files and provides better context."
-      - pattern: '^\s*(grep|rg)\s+'
-        tool: grep
-        message: "Use the grep tool instead; it respects .gitignore and returns structured results."
+  enabled: true
+  patterns:
+    - pattern: '^\s*(cat|head|tail)\s+'
+      tool: read
+      message: "Use the read tool instead; it handles binary files and provides better context."
+    - pattern: '^\s*(grep|rg)\s+'
+      tool: grep
+      message: "Use the grep tool instead; it respects .gitignore and returns structured results."
 ```
 
 An interceptor rule only applies when its `tool` is available in the current session. If `read` is disabled, a `cat` rule targeting `read` does not block the Bash call. This makes the interceptor a best-effort capability preference rather than an execution-security boundary.
 
 The built-in default rules route common operations such as `cat` to `read`, `rg` to `grep`, in-place `sed` to `edit`, shell redirection to `write`, and unmanaged services/watchers to named `bash` service mode. See `DEFAULT_BASH_INTERCEPTOR_RULES` in `packages/coding-agent/src/exec/settings.ts` for the complete list. Project and `--config` overlay `bashInterceptor.patterns` entries are prepended ahead of the global list (or `DEFAULT_BASH_INTERCEPTOR_RULES` when the global config leaves `bashInterceptor.patterns` unset). A global list of only path-scoped entries keeps the built-in rules after its own, so prepending onto it keeps them too.
+
+The Perl rule looks for `-i` in the interpreter's leading switches, including clusters such as `-lpi`. Perl program text, script arguments, and operands after `--` do not count as switches.
 
 For compatibility with existing custom regexes, the interceptor always checks the complete original command first. It then checks raw, flat command fragments separated by unquoted and unescaped `&&`, `||`, `;`, `|`, `&`, or newlines. It also checks fragments after leading environment assignments are removed:
 
@@ -202,11 +204,11 @@ Choose the setting by the desired outcome:
 ## Flow
 
 1. `BashTool.execute()` in `packages/coding-agent/src/tools/bash.ts` reads `command`. A `name` selects supervised service mode (through the user's shell and launch broker); normal Bash execution defaults `timeout` to `300`.
-2. If `cwd` is absent, it rewrites a leading `cd <path> && ...` into the structured `cwd` field and strips that prefix from `command`.
+2. It hoists a leading `cd <path> && ...` into the working directory and strips that prefix from `command`.
 3. Without `name`, a nonblank `notify` counts as `async: true`. If either is requested while `async.enabled` is off, it throws `ToolError` before any execution; so does a `notify` regex that does not compile, with or without `name`.
 4. If `bashInterceptor.enabled` is on, `checkBashInterception()` runs against both the original command and the `cd`-stripped command. For each form, configured regexes still check the complete input first, then each flat command separated by unquoted/unescaped `&&`, `||`, `;`, `|`, `|&`, `&`, or newlines (excluding stages that consume piped stdin from `|` or `|&`, including across blank/comment continuations), followed by versions of those fragments without leading `NAME=value` assignments. A matching enabled rule throws before execution.
 5. When `worktree.clone` is enabled, recognized literal `git worktree add` commands are rewritten to the clone-backed worktree helper. GitHub cache invalidation then runs. A per-run `InternalUrlFilesystem` is injected into the native shell so `scheme://` paths resolve at operation time.
-6. A host `cwd` resolves against `session.cwd` and `fs.stat()` verifies it is a directory; a URL `cwd` is checked through the URL filesystem and handed to the shell as-is (service and PTY modes refuse it).
+6. A hoisted host directory resolves against `session.cwd` and `fs.stat()` verifies it is a directory; a URL directory is checked through the URL filesystem and handed to the shell as-is (service and PTY modes refuse it).
 7. Named services dispatch before finite-command timeout handling, default PTY to `true`, and use `ready.timeout` only for readiness. A `notify` regex travels in the service's launch spec: the broker feeds the service's output to the same `OutputNotifier` a job uses and sends each batch to the owner's connection as a `daemon-notify` event (`packages/coding-agent/src/launch/broker.ts`), which `services.ts` queues on the owning session. For finite commands, `timeout: 0` disables the deadline; otherwise `clampTimeout("bash", requestedTimeoutSec, tools.maxTimeout)` applies a positive global ceiling, then `TOOL_TIMEOUTS.bash` (`min: 1`, `max: 3600`). Clamping adds a notice line.
 8. Execution path splits:
    1. `async: true` or `notify` -> `#startManagedBashJob()` registers a session async job and returns immediately. With `notify`, the job feeds its output to an `OutputNotifier` (`packages/coding-agent/src/async/notify.ts`), which sends matching lines through the session's `openAsyncNotify` channel.
@@ -214,13 +216,13 @@ Choose the setting by the desired outcome:
    3. Non-PTY client-terminal bridge, when the session advertises terminal capability and `pty` is false -> creates a remote terminal, streams/polls current output, and releases the terminal after completion.
    4. Otherwise runs foreground execution.
 9. Foreground non-PTY without client terminal calls `executeBash()` from `packages/coding-agent/src/exec/bash-executor.ts`; that path performs direnv/devenv preflight itself.
-10.   Foreground PTY and client-terminal paths run the same direnv preflight in `BashTool` before dispatch. With `bash.direnv: "auto"` (the default), an allowed `.envrc` may merge environment changes into the command; `"off"` disables this. `bash.direnvLoadTimeoutMs` defaults to `30_000`, and a positive command timeout also bounds the preflight.
-11.   Local non-PTY and PTY paths allocate an output artifact first when `session.allocateOutputArtifact` is available. The artifact path/id are passed into the sink so large output can spill to disk.
-12.   `executeBash()` loads shell settings, optional shell snapshot, and shell minimizer settings, then runs via a persistent native `Shell` session or one-shot `executeShell()`. `docs/bash-tool-runtime.md` covers that path in detail.
-13.   `runInteractiveBashPty()` creates a `PtySession`, overlays an xterm-backed console UI, forwards user key input into the PTY, captures output through `OutputSink`, and kills the PTY on dismiss/dispose.
-14.   Client-terminal bridge mode calls `session.getClientBridge().createTerminal(...)`, emits `terminalId` updates, polls output until exit/timeout/abort, maps signal exits to `137`, and releases the handle in `finally`.
-15.   On completion, `#buildCompletedResult()` formats `(no output)` when needed, attaches truncation metadata from the output summary, appends wall-time/timeout/exit notices, and re-checks unfinished status before returning.
-16.   Local, PTY, and client-terminal timeout outcomes become `isError` results with `details.timedOut`. Client-terminal allocation/polling races the deadline; on timeout, late allocations are cleaned up or the live terminal is killed before a bounded final output read. Cancellation and missing exit status still throw.
+10. Foreground PTY and client-terminal paths run the same direnv preflight in `BashTool` before dispatch. With `bash.direnv: "auto"` (the default), an allowed `.envrc` may merge environment changes into the command; `"off"` disables this. `bash.direnvLoadTimeoutMs` defaults to `30_000`, and a positive command timeout also bounds the preflight.
+11. Local non-PTY and PTY paths allocate an output artifact first when `session.allocateOutputArtifact` is available. The artifact path/id are passed into the sink so large output can spill to disk.
+12. `executeBash()` loads shell settings, optional shell snapshot, and shell minimizer settings, then runs via a persistent native `Shell` session or one-shot `executeShell()`. `docs/bash-tool-runtime.md` covers that path in detail.
+13. `runInteractiveBashPty()` creates a `PtySession`, overlays an xterm-backed console UI, forwards user key input into the PTY, captures output through `OutputSink`, and kills the PTY on dismiss/dispose.
+14. Client-terminal bridge mode calls `session.getClientBridge().createTerminal(...)`, emits `terminalId` updates, polls output until exit/timeout/abort, maps signal exits to `137`, and releases the handle in `finally`.
+15. On completion, `#buildCompletedResult()` formats `(no output)` when needed, attaches truncation metadata from the output summary, appends wall-time/timeout/exit notices, and re-checks unfinished status before returning.
+16. Local, PTY, and client-terminal timeout outcomes become `isError` results with `details.timedOut`. Client-terminal allocation/polling races the deadline; on timeout, late allocations are cleaned up or the live terminal is killed before a bounded final output read. Cancellation and missing exit status still throw.
 
 ## Modes / Variants
 
@@ -255,29 +257,29 @@ Choose the setting by the desired outcome:
 ## Side Effects
 
 - Filesystem
-   - Validates `cwd` with `fs.stat()`.
-   - May allocate and write artifact files for full local output (`bash`) and minimizer-preserved raw output (`bash-original`).
-   - `scheme://` paths are served per operation by `InternalUrlFilesystem`: file-backed schemes redirect to their backing files (writes only for mutable file-written schemes such as `local://`, within the approved tier); rendered resources are read-only; `realpath`/`readlink` print the physical backing path of file-backed URLs.
-   - A redirect to a handler-written URL (`: > proc://<id>/kill`, `echo hi > agent://<id>`, `cfg://`, `ssh://`, …) opens a write-only handle; on close its bytes (UTF-8 only) reach the scheme's handler as one write, as with the `write` tool. The handler's answer (or refusal reason) is appended to the result as a notice; a refusal also fails the close, so the command exits non-zero. Appends (`>>`) are refused except for the `proc://`, `out://`, and `agent://` channels that hold no content, since a handler write replaces its target.
-   - A redirect to `out://` (`printf '…' > out://`) opens a write-only handle; on close its text becomes a reply shown to the user as assistant prose after the call. Replies ride every progress frame and the result as `details.replies`, so the transcript draws each once, live and on rebuild. They are accepted only while the call waits on the command (a backgrounded job's writes fail), and a reply past 64 KiB fails with `EFBIG` and is dropped whole.
+  - Validates the hoisted working directory with `fs.stat()`.
+  - May allocate and write artifact files for full local output (`bash`) and minimizer-preserved raw output (`bash-original`).
+  - `scheme://` paths are served per operation by `InternalUrlFilesystem`: file-backed schemes redirect to their backing files (writes only for mutable file-written schemes such as `local://`, within the approved tier); rendered resources are read-only; `realpath`/`readlink` print the physical backing path of file-backed URLs.
+  - A redirect to a handler-written URL (`: > proc://<id>/kill`, `echo hi > agent://<id>`, `cfg://`, `ssh://`, …) opens a write-only handle; on close its bytes (UTF-8 only) reach the scheme's handler as one write, as with the `write` tool. The handler's answer (or refusal reason) is appended to the result as a notice; a refusal also fails the close, so the command exits non-zero. Appends (`>>`) are refused except for the `proc://`, `out://`, and `agent://` channels that hold no content, since a handler write replaces its target.
+  - A redirect to `out://` (`printf '…' > out://`) opens a write-only handle; on close its text becomes a reply shown to the user as assistant prose after the call. Replies ride every progress frame and the result as `details.replies`, so the transcript draws each once, live and on rebuild. They are accepted only while the call waits on the command (a backgrounded job's writes fail), and a reply past 64 KiB fails with `EFBIG` and is dropped whole.
 - Subprocesses / native bindings / client terminal
-   - Non-PTY local execution uses native shell execution via `@linxiraos/pi-natives` (`Shell.run()` or `executeShell()`).
-   - PTY uses native `PtySession.start()`.
-   - Client-terminal mode delegates process execution to the connected client terminal capability.
-   - Named services run in the project-scoped launch broker and retain logs/status for `proc://`.
+  - Non-PTY local execution uses native shell execution via `@linxiraos/pi-natives` (`Shell.run()` or `executeShell()`).
+  - PTY uses native `PtySession.start()`.
+  - Client-terminal mode delegates process execution to the connected client terminal capability.
+  - Named services run in the project-scoped launch broker and retain logs/status for `proc://`.
 - Session state
-   - Reads session settings for async, auto-background, interceptor, direnv, global timeout cap, tool availability, and shell configuration.
-   - Registers jobs with `session.asyncJobManager` for explicit/auto background runs.
-   - Uses `session.getSessionId()` to isolate shell reuse and async session keys.
-   - Uses `session.allocateOutputArtifact()` for spill files.
-   - Invalidates `github-cache` rows before execution when the command contains a mutating `gh issue`/`gh pr` subcommand, so later `issue://`/`pr://` reads see post-mutation state (`invalidateGithubCacheForBashCommand`).
+  - Reads session settings for async, auto-background, interceptor, direnv, global timeout cap, tool availability, and shell configuration.
+  - Registers jobs with `session.asyncJobManager` for explicit/auto background runs.
+  - Uses `session.getSessionId()` to isolate shell reuse and async session keys.
+  - Uses `session.allocateOutputArtifact()` for spill files.
+  - Invalidates `github-cache` rows before execution when the command contains a mutating `gh issue`/`gh pr` subcommand, so later `issue://`/`pr://` reads see post-mutation state (`invalidateGithubCacheForBashCommand`).
 - User-visible prompts / interactive UI
-   - PTY mode opens a TUI overlay titled `Console` and forwards input to the PTY.
-   - Background start messages note that the result is delivered automatically; use `wait` only when there is no other work.
+  - PTY mode opens a TUI overlay titled `Console` and forwards input to the PTY.
+  - Background start messages note that the result is delivered automatically; use `wait` only when there is no other work.
 - Background work / cancellation
-   - Async and auto-background jobs continue after the initial tool return, until completion, cancellation, or their deadline (unless `timeout: 0` disabled it).
-   - Cancellation aborts the native run; PTY overlay dismissal also kills the PTY.
-   - Every run carries `ZETA_BASH_SESSION=<session id>`, inherited by everything it starts, even across reparenting and `setsid`; since macOS hides the environment of Apple-signed binaries, the externals the session's shells still hold (`Shell.heldProcesses()`) count as its processes too. A process is `nohup` when it ignores SIGHUP (the system `nohup`) or the shell's own `nohup` started it (which leaves SIGHUP unmasked; the held process records it). With `bash.reapBackground` on (default; forced off in RPC mode), processes a call leaves running (`cmd &`, `(cmd &)`, `nohup cmd &`) that are neither a running bash call's nor a service's are listed to the main agent in a reminder when it stops (each process once, kind `&` or `nohup`), asking it to register them with `o2ctl services add <name> <pid>` or kill them. At session end the `&` ones are SIGKILLed with their whole process tree; `nohup`'d processes and everything under them are never killed (`src/exec/session-processes.ts`, `src/session/leftover-processes.ts`).
+  - Async and auto-background jobs continue after the initial tool return, until completion, cancellation, or their deadline (unless `timeout: 0` disabled it).
+  - Cancellation aborts the native run; PTY overlay dismissal also kills the PTY.
+  - Every run carries `ZETA_BASH_SESSION=<session id>@<omp pid>` (another live omp process opening the same session never matches; the processes of one that died without reaping pass to the omp running the session next), inherited by everything it starts, even across reparenting and `setsid`; since macOS hides the environment of Apple-signed binaries, the externals the session's shells still hold (`Shell.heldProcesses()`) count as its processes too. A process is `nohup` when it ignores SIGHUP (the system `nohup`) or the shell's own `nohup` started it (which leaves SIGHUP unmasked; the held process records it). With `bash.reapBackground` on (default; forced off in RPC mode), processes a call leaves running (`cmd &`, `(cmd &)`, `nohup cmd &`) that are neither a running bash call's nor a service's are listed to the main agent in a reminder when it stops (each process once, kind `&` or `nohup`), asking it to register them with `o2ctl services add <name> <pid>` or kill them. At session end the `&` ones are SIGKILLed with their whole process tree; `nohup`'d processes and everything under them are never killed (`src/exec/session-processes.ts`, `src/session/leftover-processes.ts`).
 
 ## Limits & Caps
 
@@ -295,20 +297,20 @@ Choose the setting by the desired outcome:
 ## Errors
 
 - Input validation:
-   - async requested while disabled -> `ToolError("Async bash execution is disabled...")`.
-   - missing async job manager -> `ToolError("Background job manager unavailable for this session.")`.
-   - invalid `notify` regex -> `ToolError("Invalid notify regex: ...")`; a session that cannot take the notices (advisors, SDK tool sessions without `openAsyncNotify` for jobs or `queueServiceNotify` for services) -> `ToolError("notify is unavailable in this session.")`. Neither starts the command.
-   - missing/bad `cwd` -> `ToolError("Working directory does not exist: ...")` or `ToolError("Working directory is not a directory: ...")`.
+  - async requested while disabled -> `ToolError("Async bash execution is disabled...")`.
+  - missing async job manager -> `ToolError("Background job manager unavailable for this session.")`.
+  - invalid `notify` regex -> `ToolError("Invalid notify regex: ...")`; a session that cannot take the notices (advisors, SDK tool sessions without `openAsyncNotify` for jobs or `queueServiceNotify` for services) -> `ToolError("notify is unavailable in this session.")`. Neither starts the command.
+  - missing/bad hoisted `cd` directory -> `ToolError("Working directory does not exist: ...")` or `ToolError("Working directory is not a directory: ...")`.
 - Interceptor:
-   - matched command -> `ToolError` with `Blocked: <rule.message>` and the original command.
-   - invalid interceptor regexes are silently skipped by `compileRules()`.
+  - matched command -> `ToolError` with `Blocked: <rule.message>` and the original command.
+  - invalid interceptor regexes are silently skipped by `compileRules()`.
 - Internal URL filesystem:
-   - failures surface inside the command as errno results: missing entries `ENOENT`, writes to immutable schemes, non-write mutations (`rm`, `mkdir`, …) of handler-owned schemes, and `out://` writes when `out.enabled` is off `EROFS`, appends to replace-only handler URLs and non-UTF-8 handler payloads `EINVAL`, oversize `out://` replies `EFBIG`, schemes above the approved tier `EACCES`, cross-scheme renames/links `EXDEV`, containment escapes `EACCES`. External programs started in a URL working directory fail instead of running on the host.
+  - failures surface inside the command as errno results: missing entries `ENOENT`, writes to immutable schemes, non-write mutations (`rm`, `mkdir`, …) of handler-owned schemes, and `out://` writes when `out.enabled` is off `EROFS`, appends to replace-only handler URLs and non-UTF-8 handler payloads `EINVAL`, oversize `out://` replies `EFBIG`, schemes above the approved tier `EACCES`, cross-scheme renames/links `EXDEV`, containment escapes `EACCES`. External programs started in a URL working directory fail instead of running on the host.
 - Execution:
-   - non-zero exit -> returned tool result marked `isError`, with `details.exitCode` and text ending in `Command exited with code <n>`.
-   - missing exit code -> thrown `ToolError` with `Command failed: missing exit status`.
-   - timeout -> local, PTY, and client-terminal execution return an `isError` result with `details.timedOut: true` and a timeout notice. Managed background execution records it as a failed job.
-   - user abort -> `ToolAbortError` when the caller signal is aborted.
+  - non-zero exit -> returned tool result marked `isError`, with `details.exitCode` and text ending in `[exit code <n>]`.
+  - missing exit code -> thrown `ToolError` with `[missing exit status]`.
+  - timeout -> local, PTY, and client-terminal execution return an `isError` result with `details.timedOut: true` and a timeout notice. Managed background execution records it as a failed job.
+  - user abort -> `ToolAbortError` when the caller signal is aborted.
 - Artifact allocation/save failures in `saveBashOriginalArtifact()` do not fail the command. Sink artifact failures also permit execution to continue, but return `artifactError` metadata and an incomplete-capture notice instead of advertising an incomplete artifact as full output.
 
 ## Notes
@@ -319,12 +321,12 @@ Choose the setting by the desired outcome:
 - Interceptor configuration syntax is unchanged. It handles common flat command lists, not full shell parsing: heredocs, parameter expansion, command substitution, backticks, grouping, and malformed quoting only receive the existing whole-input check. This is best-effort routing toward dedicated tools, not a security boundary.
 - `bash.direnv` defaults to `"auto"` and honors direnv's allow list; an unallowed `.envrc` is not executed. Set it to `"off"` to bypass preflight. `bash.direnvLoadTimeoutMs` controls the cold-load budget.
 - Default interceptor rules come from `DEFAULT_BASH_INTERCEPTOR_RULES` in `packages/coding-agent/src/exec/settings.ts`:
-   - `cat|head|tail|less|more` -> `read` (not `cat` that sends stdout to a file or reads a heredoc, such as `cat > f` or `cat 2>err > f`)
-   - `grep|rg|ripgrep|ag|ack` -> `grep`
-   - `find|fd|locate` with name/type/glob flags -> `glob`
-   - `sed -i`, `perl -i`, `awk -i inplace` -> `edit`
-   - `echo|printf|cat` whose stdout goes to a file (`echo x > f`, `cat > f`, `cat 2>err > f`, `cat <<EOF > f`) -> `write`; redirects of other fds (`2>err.log`), fd duplication, `/dev` sinks and redirects after `;`, `&&`, `|` or a newline do not count
-- PTY mode is ignored in non-UI contexts and when `PI_NO_PTY=1` (gated by `canUseInteractiveBashPty()`); the tool falls back to non-PTY execution and appends a `pty requested but unavailable in this environment; ran without a terminal` notice.
+  - `cat|head|tail|less|more` -> `read` (not `cat` that sends stdout to a file or reads a heredoc, such as `cat > f` or `cat 2>err > f`)
+  - `grep|rg|ripgrep|ag|ack` -> `grep`
+  - `find|fd|locate` with name/type/glob flags -> `glob`
+  - `sed -i`, `perl -i`, `awk -i inplace` -> `edit`
+  - `echo|printf|cat` whose stdout goes to a file (`echo x > f`, `cat > f`, `cat 2>err > f`, `cat <<EOF > f`) -> `write`; redirects of other fds (`2>err.log`), fd duplication, `/dev` sinks and redirects after `;`, `&&`, `|` or a newline do not count
+- PTY mode is ignored in non-UI contexts and when `PI_NO_PTY=1` (gated by `canUseInteractiveBashPty()`); the tool falls back to non-PTY execution and appends a `[pty unavailable; ran without]` notice.
 - Non-PTY runs layer `NON_INTERACTIVE_ENV` via `buildNonInteractiveEnv()`; PTY runs instead get the shell spawn environment (`getShellConfig().env`) minus `GIT_EDITOR`, `GPG_TTY`, `CI`, and `NO_COLOR`, then `TERM=xterm-256color`, then any direnv-provided values, which win.
 - When the shell minimizer rewrites output inside `executeBash()`, the visible output is replaced with minimized text and a `[raw output: local://<id>.log]` footer may be appended if `onMinimizedSave` persisted the original text.
 - For executor internals that are not tool-specific — shell session reuse keys, snapshots, prefix handling, and native timeout behavior — see `docs/bash-tool-runtime.md`.

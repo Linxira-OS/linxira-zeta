@@ -2,16 +2,16 @@ import { describe, expect, it } from "bun:test";
 import * as fs from "node:fs/promises";
 import * as os from "node:os";
 import * as path from "node:path";
-import { readArchiveEntries, writeArchive } from "@linxiraos/pi-utils/ar";
-import { Settings } from "@linxiraos/zeta/config/settings";
-import type { ToolSession } from "@linxiraos/zeta/tools";
-import { WriteTool } from "@linxiraos/zeta/tools/write";
+import { Settings } from "@oh-my-pi/pi-coding-agent/config/settings";
+import type { ToolSession } from "@oh-my-pi/pi-coding-agent/tools";
+import { WriteTool } from "@oh-my-pi/pi-coding-agent/tools/write";
+import { readArchiveEntries, writeArchive } from "@oh-my-pi/pi-utils/ar";
 
 // A read-only step that mis-dispatches `read` as `write` passes the full read
 // expression (`src/foo.tsx:1-260:raw`) as the target. Because a literal colon
 // filename is legal on POSIX (issue #4618), that used to resolve to filesystem
 // creation and report success, leaving a stray zero-byte file the model could
-// not recover from (issue #6387 — local analogue of the #6123 xd:// guard).
+// not recover from (issue #6387).
 
 function session(cwd: string): ToolSession {
 	return {

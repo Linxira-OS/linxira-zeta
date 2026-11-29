@@ -1,17 +1,16 @@
-// @ts-nocheck — merge checkpoint: test callsites lag the OMP 19.1 API migration
 import { afterEach, describe, expect, it, vi } from "bun:test";
 import * as fs from "node:fs";
 import * as fsPromises from "node:fs/promises";
 import * as os from "node:os";
 import * as path from "node:path";
-import { removeSyncWithRetries } from "@linxiraos/pi-utils";
-import { ArtifactManager, writeArtifact } from "@linxiraos/zeta/session/artifacts";
+import { ArtifactManager, writeArtifact } from "@oh-my-pi/pi-coding-agent/session/artifacts";
+import { removeSyncWithRetries } from "@oh-my-pi/pi-utils";
 
 describe("ArtifactManager write integrity", () => {
 	const dirs: string[] = [];
 
 	function freshDir(): string {
-		const dir = path.join(os.tmpdir(), `zeta-artifact-integrity-${crypto.randomUUID()}`);
+		const dir = path.join(os.tmpdir(), `omp-artifact-integrity-${crypto.randomUUID()}`);
 		dirs.push(dir);
 		return dir;
 	}
@@ -22,12 +21,10 @@ describe("ArtifactManager write integrity", () => {
 	});
 
 	it("rejects a short write instead of publishing an unreadable artifact id", async () => {
-		const manager = new ArtifactManager(freshDir());
+		const manager = new ArtifactManager(freshDir(), null);
 		vi.spyOn(Bun, "write").mockResolvedValue(1);
 
-		await expect(manager.save("complete report", "task")).rejects.toThrow(
-			"Artifact write incomplete: wrote 1 of 15 bytes",
-		);
+		await expect(manager.save("complete report")).rejects.toThrow("Artifact write incomplete: wrote 1 of 15 bytes");
 	});
 
 	it("preserves the write failure when staging cleanup also fails", async () => {
@@ -62,7 +59,7 @@ describe("ArtifactManager write integrity", () => {
 		await expect(writeArtifact(destination, "full report body")).rejects.toThrow("Artifact write incomplete");
 
 		// Neither the destination nor a leftover staging file survives, so
-		// agent:// / artifact:// scans cannot resolve a truncated artifact.
+		// agent:// scans and local:// spill reads cannot resolve a truncated artifact.
 		expect(await fs.promises.readdir(dir)).toEqual([]);
 	});
 

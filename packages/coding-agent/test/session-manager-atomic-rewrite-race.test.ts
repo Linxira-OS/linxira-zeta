@@ -1,22 +1,25 @@
 import { describe, expect, it, vi } from "bun:test";
 import * as path from "node:path";
 import * as fs from "node:fs/promises";
-import { getBundledModel } from "@linxiraos/pi-catalog/models";
-import { IndexedSessionStorage, type SessionStorageBackend } from "@linxiraos/zeta/session/indexed-session-storage";
+import { getBundledModel } from "@oh-my-pi/pi-catalog/models";
+import {
+	IndexedSessionStorage,
+	type SessionStorageBackend,
+} from "@oh-my-pi/pi-coding-agent/session/indexed-session-storage";
 import {
 	SessionManager,
 	SessionPersistenceIndeterminateError,
 	type SessionPersistenceNotice,
-} from "@linxiraos/zeta/session/session-manager";
+} from "@oh-my-pi/pi-coding-agent/session/session-manager";
 import {
 	FileSessionStorage,
 	MemorySessionStorage,
 	type SessionStorageWriter,
 	type WriteTextAtomicOptions,
-} from "@linxiraos/zeta/session/session-storage";
-import { TempDir } from "@linxiraos/pi-utils";
-import type { SessionEntry } from "@linxiraos/zeta/session/session-entries";
-import type { SessionTitleUpdate } from "@linxiraos/zeta/session/session-title-slot";
+} from "@oh-my-pi/pi-coding-agent/session/session-storage";
+import { TempDir } from "@oh-my-pi/pi-utils";
+import type { SessionEntry } from "@oh-my-pi/pi-coding-agent/session/session-entries";
+import type { SessionTitleUpdate } from "@oh-my-pi/pi-coding-agent/session/session-title-slot";
 
 interface DetachableWriter extends SessionStorageWriter {
 	detach(): void;
@@ -335,7 +338,7 @@ describe("SessionManager cross-process rewrite freshness", () => {
 		);
 	const ourTurnsAfter = Array.from({ length: 5 }, (_, turn) => `our turn ${turn} after the conflict`);
 
-	/** Reports session `ownedElsewhere` as held by another live process, as `claimSession` does for a session a second zetacode writes. */
+	/** Reports session `ownedElsewhere` as held by another live process, as `claimSession` does for a session a second omp writes. */
 	class OwnedElsewhereStorage extends FileSessionStorage {
 		readonly #ownedElsewhere: string;
 
@@ -519,7 +522,7 @@ describe("SessionManager cross-process rewrite freshness", () => {
 			const creator = SessionManager.create(tempDir.path(), tempDir.path(), new FileSessionStorage());
 			await creator.ensureOnDisk();
 			creator.appendMessage(userTurn("our turn before the conflict"));
-			const artifactId = await creator.saveArtifact("tool output", "bash");
+			const artifactId = await creator.saveArtifact("tool output");
 			const owned = creator.getSessionFile();
 			const ownedId = creator.getSessionId();
 			if (!owned || !artifactId) throw new Error("Expected session file and artifact");
@@ -538,7 +541,7 @@ describe("SessionManager cross-process rewrite freshness", () => {
 			try {
 				await firstWrite(ours);
 				// Saved right after the move, while the background artifact copy may still run.
-				laterArtifactId = await ours.saveArtifact("output after the move", "bash");
+				laterArtifactId = await ours.saveArtifact("output after the move");
 				for (const turn of ourTurnsAfter) ours.appendMessage(userTurn(turn));
 				// The whole transcript is published to the sibling once; later appends go incremental.
 				expect(fullRewrites.reduce((calls, spy) => calls + spy.mock.calls.length, 0)).toBe(1);
@@ -557,8 +560,8 @@ describe("SessionManager cross-process rewrite freshness", () => {
 			const lateNotices: SessionPersistenceNotice[] = [];
 			ours.onPersistenceNotice(notice => lateNotices.push(notice));
 			expect(lateNotices).toEqual(notices);
-			// Recorded `artifact://` references keep resolving after the move, and the
-			// artifact saved during the copy got a fresh id instead of overwriting one.
+			// Recorded spill references keep resolving after the move, and the
+			// spill saved during the copy got a fresh id instead of overwriting one.
 			const artifactPath = await ours.getArtifactPath(artifactId);
 			expect(artifactPath && path.dirname(artifactPath)).toBe(
 				path.join(sibling.slice(0, -".jsonl".length), "local"),

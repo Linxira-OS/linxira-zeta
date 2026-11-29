@@ -1,19 +1,20 @@
 import { Database } from "bun:sqlite";
 import { describe, expect, it } from "bun:test";
-import { buildModel } from "@linxiraos/pi-catalog/build";
-import { bypassCascadeMemoForTesting } from "@linxiraos/pi-catalog/compat/cascade";
-import { hasModelScopedEffortLadder, resolveModelPolicy } from "@linxiraos/pi-catalog/compat/resolve";
+import { buildModel } from "@oh-my-pi/pi-catalog/build";
+import { bypassCascadeMemoForTesting, setRuntimeProviderRule } from "@oh-my-pi/pi-catalog/compat/cascade";
+import { clampsContextOverride, resolveMaxContextWindow } from "@oh-my-pi/pi-catalog/compat/context-window";
+import { hasModelScopedEffortLadder, resolveModelPolicy } from "@oh-my-pi/pi-catalog/compat/resolve";
 import {
 	getModelCacheWriteStats,
 	type ModelCacheWriteOutcome,
 	readModelCache,
 	writeModelCache,
 	writeModelCacheAsync,
-} from "@linxiraos/pi-catalog/model-cache";
-import { resolveProviderModels } from "@linxiraos/pi-catalog/model-manager";
-import { getBundledModels } from "@linxiraos/pi-catalog/models";
-import type { Api, Model, ModelSpec } from "@linxiraos/pi-catalog/types";
-import { TempDir } from "@linxiraos/pi-utils";
+} from "@oh-my-pi/pi-catalog/model-cache";
+import { resolveProviderModels } from "@oh-my-pi/pi-catalog/model-manager";
+import { getBundledModels } from "@oh-my-pi/pi-catalog/models";
+import type { Api, Model, ModelSpec } from "@oh-my-pi/pi-catalog/types";
+import { TempDir } from "@oh-my-pi/pi-utils";
 
 const TTL_MS = 24 * 60 * 60 * 1000;
 const PROVIDER = "refresh-yield-test";
@@ -60,6 +61,23 @@ function resolvePolicyOutputs(spec: ModelSpec<Api>) {
 }
 
 describe("model policy resolution memo", () => {
+	it("uses the backend's context limits when a configured provider changes backends", () => {
+		const backend = "refresh-yield-context-backend";
+		const original = buildModel(refreshSpec(0, "v1"));
+		const rerouted = { ...original, providerType: backend };
+		setRuntimeProviderRule(backend, { "max-context-window": 256_000, "clamp-context-override": true });
+		try {
+			expect(resolveMaxContextWindow(original)).toBeUndefined();
+			expect(resolveMaxContextWindow(rerouted)).toBe(256_000);
+			expect(clampsContextOverride(original)).toBe(false);
+			expect(clampsContextOverride(rerouted)).toBe(true);
+		} finally {
+			setRuntimeProviderRule(backend, undefined);
+		}
+		expect(resolveMaxContextWindow(rerouted)).toBeUndefined();
+		expect(clampsContextOverride(rerouted)).toBe(false);
+	});
+
 	it("resolves 2,000 models of one provider identically with and without the rule-ranking memo", () => {
 		const bundled = getBundledModels("openrouter");
 		expect(bundled.length).toBeGreaterThan(0);

@@ -3,23 +3,23 @@ import * as fs from "node:fs/promises";
 import * as os from "node:os";
 import * as path from "node:path";
 import { afterAll, describe, expect, it, spyOn } from "bun:test";
-import { ToolError } from "@linxiraos/zeta/tools/tool-errors";
-import { Settings } from "@linxiraos/zeta/config/settings";
-import { disposeAllVmContexts } from "@linxiraos/zeta/eval/js/context-manager";
-import { createBrowserPrelude } from "@linxiraos/zeta/tools/browser";
-import { resolveInitScriptSources } from "@linxiraos/zeta/tools/browser/open-options";
-import { findFreeCdpPort } from "@linxiraos/zeta/tools/browser/attach";
-import { DownloadManager } from "@linxiraos/zeta/tools/browser/downloads";
+import { ToolError } from "@oh-my-pi/pi-coding-agent/tools/tool-errors";
+import { Settings } from "@oh-my-pi/pi-coding-agent/config/settings";
+import { disposeAllVmContexts } from "@oh-my-pi/pi-coding-agent/eval/js/context-manager";
+import { createBrowserPrelude } from "@oh-my-pi/pi-coding-agent/tools/browser";
+import { resolveInitScriptSources } from "@oh-my-pi/pi-coding-agent/tools/browser/open-options";
+import { findFreeCdpPort } from "@oh-my-pi/pi-coding-agent/tools/browser/attach";
+import { DownloadManager } from "@oh-my-pi/pi-coding-agent/tools/browser/downloads";
 import {
 	buildHeadlessLaunchArgs,
 	closeLaunchedBrowser,
 	launchHeadlessBrowser,
 	removeUserDataDir,
-} from "@linxiraos/zeta/tools/browser/launch";
-import { getTab, releaseAllTabs } from "@linxiraos/zeta/tools/browser/tab-supervisor";
-import type { ToolSession } from "@linxiraos/zeta/tools/index";
-import { ToolAbortError } from "@linxiraos/zeta/tools/tool-errors";
-import { CLAUDE_TRACE_DEBUG_CERT, CLAUDE_TRACE_DEBUG_KEY } from "@linxiraos/zeta/cli/claude-trace-cli";
+} from "@oh-my-pi/pi-coding-agent/tools/browser/launch";
+import { getTab, releaseAllTabs } from "@oh-my-pi/pi-coding-agent/tools/browser/tab-supervisor";
+import type { ToolSession } from "@oh-my-pi/pi-coding-agent/tools/index";
+import { ToolAbortError } from "@oh-my-pi/pi-coding-agent/tools/tool-errors";
+import { CLAUDE_TRACE_DEBUG_CERT, CLAUDE_TRACE_DEBUG_KEY } from "@oh-my-pi/pi-coding-agent/cli/claude-trace-cli";
 import type { Browser, Page } from "puppeteer-core";
 import { rejectionOf } from "../helpers/rejection";
 import { chromiumAvailable } from "./chromium-probe";
@@ -39,6 +39,7 @@ function browserHost(cwd: string = process.cwd(), settings: Record<string, unkno
 			"browser.enabled": true,
 			"browser.headless": true,
 			"browser.cmux": false,
+			"browser.tern": false,
 			"tools.maxTimeout": 0,
 			...settings,
 		}),
@@ -160,8 +161,7 @@ describe("browser open options CDP helpers", () => {
 		expect(await Bun.file(path.join(directory, "report.txt")).exists()).toBe(false);
 	});
 
-	// Windows refuses a file symlink without Developer Mode or elevation; the behaviour is OS-independent.
-	it.skipIf(process.platform === "win32")("leaves a symlink named by a UUID GUID in place", async () => {
+	it("leaves a symlink named by a UUID GUID in place", async () => {
 		const { directory, elsewhere, complete } = await fakeDownloads();
 		const guid = crypto.randomUUID();
 		const link = path.join(elsewhere, guid);
@@ -366,7 +366,7 @@ describe("browser open options CDP helpers", () => {
 		const asked = Promise.withResolvers<void>();
 		const { downloads, main } = fakePageDownloads(async () => {
 			asked.resolve();
-			throw new Error("the zetacode relay extension in this browser predates download tracking");
+			throw new Error("the omp relay extension in this browser predates download tracking");
 		});
 		await downloads.start();
 		const guid = crypto.randomUUID();
@@ -431,14 +431,14 @@ describe.skipIf(!CHROMIUM_AVAILABLE)("browser open options", () => {
 			action: "open",
 			name,
 			url: "data:text/html,<title>first</title>",
-			init_scripts: ["globalThis.__zeta_init = (globalThis.__zeta_init || 0) + 1"],
+			init_scripts: ["globalThis.__omp_init = (globalThis.__omp_init || 0) + 1"],
 		});
 		expect(
 			returnedValue(
 				await invoke({
 					action: "run",
 					name,
-					code: "return await tab.evaluate(() => globalThis.__zeta_init);",
+					code: "return await tab.evaluate(() => globalThis.__omp_init);",
 				}),
 			),
 		).toBe(1);
@@ -447,7 +447,7 @@ describe.skipIf(!CHROMIUM_AVAILABLE)("browser open options", () => {
 				await invoke({
 					action: "run",
 					name,
-					code: "await tab.goto('data:text/html,<title>second</title>'); return await tab.evaluate(() => globalThis.__zeta_init);",
+					code: "await tab.goto('data:text/html,<title>second</title>'); return await tab.evaluate(() => globalThis.__omp_init);",
 				}),
 			),
 		).toBe(1);
@@ -455,7 +455,7 @@ describe.skipIf(!CHROMIUM_AVAILABLE)("browser open options", () => {
 			await invoke({
 				action: "call",
 				name,
-				chain: [{ method: "addInitScript", args: ["globalThis.__zeta_runtime = 42"] }],
+				chain: [{ method: "addInitScript", args: ["globalThis.__omp_runtime = 42"] }],
 			}),
 		) as { id: string };
 		expect(typeof added.id).toBe("string");
@@ -464,7 +464,7 @@ describe.skipIf(!CHROMIUM_AVAILABLE)("browser open options", () => {
 				await invoke({
 					action: "run",
 					name,
-					code: "await tab.goto('data:text/html,<title>third</title>'); return await tab.evaluate(() => globalThis.__zeta_runtime);",
+					code: "await tab.goto('data:text/html,<title>third</title>'); return await tab.evaluate(() => globalThis.__omp_runtime);",
 				}),
 			),
 		).toBe(42);
@@ -472,7 +472,7 @@ describe.skipIf(!CHROMIUM_AVAILABLE)("browser open options", () => {
 			returnedValue(await invoke({ action: "call", name, chain: [{ method: "initScripts", args: [] }] })),
 		).toEqual(
 			expect.arrayContaining([
-				expect.objectContaining({ id: added.id, source: expect.stringContaining("__zeta_runtime") }),
+				expect.objectContaining({ id: added.id, source: expect.stringContaining("__omp_runtime") }),
 			]),
 		);
 		await invoke({
@@ -485,7 +485,7 @@ describe.skipIf(!CHROMIUM_AVAILABLE)("browser open options", () => {
 				await invoke({
 					action: "run",
 					name,
-					code: "await tab.goto('data:text/html,<title>fourth</title>'); return await tab.evaluate(() => globalThis.__zeta_runtime);",
+					code: "await tab.goto('data:text/html,<title>fourth</title>'); return await tab.evaluate(() => globalThis.__omp_runtime);",
 				}),
 			),
 		).toBeUndefined();
@@ -883,7 +883,7 @@ await Promise.withResolvers().promise;`;
 				}),
 			) as { path: string; bytes: number };
 			tempDirs.push(path.dirname(download.path));
-			expect(path.dirname(download.path)).toStartWith(path.join(os.tmpdir(), "zetacode-downloads-"));
+			expect(path.dirname(download.path)).toStartWith(path.join(os.tmpdir(), "omp-downloads-"));
 			expect(download.bytes).toBe(payload.byteLength);
 			expect(new Uint8Array(await Bun.file(download.path).arrayBuffer())).toEqual(payload);
 		} finally {
@@ -926,5 +926,17 @@ await Promise.withResolvers().promise;`;
 		const download = returnedValue(await invoke({ action: "run", name, code })) as { path: string };
 		tempDirs.push(path.dirname(download.path));
 		expect(await Bun.file(download.path).text()).toBe("export payload");
+	});
+});
+
+describe("buildHeadlessLaunchArgs window placement", () => {
+	const OFFSCREEN = "--window-position=-10000,-10000";
+	const vp = { width: 800, height: 600 };
+
+	it("moves only the Windows headless window off-screen", () => {
+		expect(buildHeadlessLaunchArgs(vp, { headless: true, platform: "win32" })).toContain(OFFSCREEN);
+		expect(buildHeadlessLaunchArgs(vp, { headless: false, platform: "win32" })).not.toContain(OFFSCREEN);
+		expect(buildHeadlessLaunchArgs(vp, { headless: true, platform: "linux" })).not.toContain(OFFSCREEN);
+		expect(buildHeadlessLaunchArgs(vp, { headless: true, platform: "darwin" })).not.toContain(OFFSCREEN);
 	});
 });

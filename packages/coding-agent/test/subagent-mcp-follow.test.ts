@@ -1,4 +1,3 @@
-// @ts-nocheck — merge checkpoint: test callsites lag the OMP 19.1 API migration
 /**
  * A subagent session reuses its parent's MCP manager through proxy tools. Those
  * proxies must register as manager-owned (`mcpTools`), so a parent `/mcp reload`
@@ -9,18 +8,18 @@ import { afterEach, beforeEach, describe, expect, it } from "bun:test";
 import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
-import { AuthStorage } from "@linxiraos/pi-ai";
-import { getBundledModel } from "@linxiraos/pi-catalog/models";
-import { ModelRegistry } from "@linxiraos/zeta/config/model-registry";
-import { Settings } from "@linxiraos/zeta/config/settings";
-import type { CustomTool } from "@linxiraos/zeta/extensibility/custom-tools/types";
-import { MCPManager } from "@linxiraos/zeta/mcp/manager";
-import type { MCPStdioServerConfig } from "@linxiraos/zeta/mcp/types";
-import { type CreateAgentSessionOptions, createAgentSession } from "@linxiraos/zeta/sdk";
-import type { AgentSession } from "@linxiraos/zeta/session/agent-session";
-import { SessionManager } from "@linxiraos/zeta/session/session-manager";
-import { followMCPTools } from "@linxiraos/zeta/task/executor";
-import { removeSyncWithRetries, Snowflake } from "@linxiraos/pi-utils";
+import { AuthStorage } from "@oh-my-pi/pi-ai";
+import { getBundledModel } from "@oh-my-pi/pi-catalog/models";
+import { ModelRegistry } from "@oh-my-pi/pi-coding-agent/config/model-registry";
+import { Settings } from "@oh-my-pi/pi-coding-agent/config/settings";
+import type { CustomTool } from "@oh-my-pi/pi-coding-agent/extensibility/custom-tools/types";
+import { MCPManager } from "@oh-my-pi/pi-coding-agent/mcp/manager";
+import type { MCPStdioServerConfig } from "@oh-my-pi/pi-coding-agent/mcp/types";
+import { type CreateAgentSessionOptions, createAgentSession } from "@oh-my-pi/pi-coding-agent/sdk";
+import type { AgentSession } from "@oh-my-pi/pi-coding-agent/session/agent-session";
+import { SessionManager } from "@oh-my-pi/pi-coding-agent/session/session-manager";
+import { followMCPTools } from "@oh-my-pi/pi-coding-agent/task/executor";
+import { removeSyncWithRetries, Snowflake } from "@oh-my-pi/pi-utils";
 import { manyToolName } from "./fixtures/many-tools-mcp";
 
 const FIXTURE_PATH = path.join(import.meta.dir, "fixtures", "many-tools-mcp.ts");
@@ -45,11 +44,11 @@ describe("subagent session MCP tools follow the shared manager", () => {
 	const sessions: AgentSession[] = [];
 
 	beforeEach(async () => {
-		dir = path.join(os.tmpdir(), `zetacode-subagent-mcp-follow-${Snowflake.next()}`);
+		dir = path.join(os.tmpdir(), `omp-subagent-mcp-follow-${Snowflake.next()}`);
 		fs.mkdirSync(dir, { recursive: true });
 		authStorage = await AuthStorage.create(path.join(dir, "auth.db"));
 		authStorage.keys.setRuntime("openai", "test-key");
-		manager = new MCPManager(dir, null, async () => ({ configs: {}, sources: {}, exaApiKeys: [] }));
+		manager = new MCPManager(dir, async () => ({ configs: {}, sources: {}, exaApiKeys: [] }));
 	});
 
 	afterEach(async () => {

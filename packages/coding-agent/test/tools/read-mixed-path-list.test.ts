@@ -2,11 +2,11 @@ import { afterAll, beforeAll, describe, expect, it } from "bun:test";
 import * as fs from "node:fs/promises";
 import * as os from "node:os";
 import * as path from "node:path";
-import { Settings } from "@linxiraos/zeta/config/settings";
-import type { ToolSession } from "@linxiraos/zeta/tools";
+import { Settings } from "@oh-my-pi/pi-coding-agent/config/settings";
+import type { ToolSession } from "@oh-my-pi/pi-coding-agent/tools";
 import { Database } from "bun:sqlite";
-import { ReadTool } from "@linxiraos/zeta/tools/read";
-import { removeWithRetries } from "@linxiraos/pi-utils";
+import { ReadTool } from "@oh-my-pi/pi-coding-agent/tools/read";
+import { removeWithRetries } from "@oh-my-pi/pi-utils";
 
 let cwd: string;
 let session: ToolSession;
@@ -51,7 +51,7 @@ describe("read with a `;` list mixing URLs and local paths", () => {
 	});
 
 	it("splits an internal URL followed by a local path", async () => {
-		const text = await readText("zeta://;a.ts:1-1");
+		const text = await readText("omp://;a.ts:1-1");
 		expect(text).toContain("interpreted as 2 paths");
 		expect(text).toContain("export const a = 1;");
 		expect(text).not.toContain("Documentation file not found");
@@ -66,6 +66,16 @@ describe("read with a `;` list mixing URLs and local paths", () => {
 	it("keeps a URL that contains `;` whole", async () => {
 		const text = await readText("https://127.0.0.1:9/x;v=1").catch((error: Error) => error.message);
 		expect(text).not.toContain("interpreted as");
+	});
+
+	it("splits a `;` list whose parts carry their own `?q=` filter", async () => {
+		await Bun.write(path.join(cwd, "x.json"), JSON.stringify({ a: "x-a", b: "x-b" }));
+		await Bun.write(path.join(cwd, "y.json"), JSON.stringify({ a: "y-a", b: "y-b" }));
+		const text = await readText("x.json?q={a,b};y.json?q=.b");
+		expect(text).toContain("interpreted as 2 paths");
+		expect(text).toContain("x-a");
+		expect(text).toContain("y-b");
+		expect(text).not.toContain("y-a");
 	});
 
 	it("keeps a sqlite query ending in `;` whole", async () => {

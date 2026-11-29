@@ -3,7 +3,7 @@ import { Database } from "bun:sqlite";
 import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
-import { getConfigRootDir, getTranscriptIndexDbPath, removeSyncWithRetries, setAgentDir } from "@linxiraos/pi-utils";
+import { getConfigRootDir, getTranscriptIndexDbPath, removeSyncWithRetries, setAgentDir } from "@oh-my-pi/pi-utils";
 import type { ModuleClient, ModuleContext } from "../../src/daemon/module";
 import { TRANSCRIPTS_SYNC_METHOD, transcriptsModule } from "../../src/daemon/modules/transcripts";
 
@@ -11,11 +11,11 @@ const CLIENT: ModuleClient = { connectionId: "transcripts-test", pid: process.pi
 // The transcripts module uses no core services.
 const CONTEXT = {} as ModuleContext;
 
-const originalAgentDir = process.env.ZETA_CODING_AGENT_DIR;
+const originalAgentDir = process.env.PI_CODING_AGENT_DIR;
 let root: string;
 
 beforeEach(() => {
-	root = fs.mkdtempSync(path.join(os.tmpdir(), "zeta-transcripts-module-"));
+	root = fs.mkdtempSync(path.join(os.tmpdir(), "omp-transcripts-module-"));
 	// The daemon's own agent dir: a call must never index it.
 	setAgentDir(path.join(root, "daemon-agent"));
 });
@@ -26,7 +26,7 @@ afterEach(async () => {
 		setAgentDir(originalAgentDir);
 	} else {
 		setAgentDir(path.join(getConfigRootDir(), "agent"));
-		delete process.env.ZETA_CODING_AGENT_DIR;
+		delete process.env.PI_CODING_AGENT_DIR;
 	}
 	removeSyncWithRetries(root);
 });

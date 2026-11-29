@@ -2,15 +2,15 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "bun:test";
 import * as fs from "node:fs/promises";
 import * as os from "node:os";
 import * as path from "node:path";
-import * as piUtils from "@linxiraos/pi-utils";
-import { BUILTIN_SLASH_COMMANDS } from "@linxiraos/zeta/slash-commands/builtin-registry";
+import { BUILTIN_SLASH_COMMANDS } from "@oh-my-pi/pi-coding-agent/slash-commands/builtin-registry";
+import * as piUtils from "@oh-my-pi/pi-utils";
 
 describe("/move directory completion", () => {
 	let tempDir: string;
 	const move = BUILTIN_SLASH_COMMANDS.find(c => c.name === "move");
 
 	beforeEach(async () => {
-		tempDir = await fs.mkdtemp(path.join(os.tmpdir(), "zeta-move-completion-"));
+		tempDir = await fs.mkdtemp(path.join(os.tmpdir(), "omp-move-completion-"));
 		vi.spyOn(piUtils, "getProjectDir").mockReturnValue(tempDir);
 	});
 

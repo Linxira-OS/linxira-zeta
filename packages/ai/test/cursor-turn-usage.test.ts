@@ -4,16 +4,16 @@ import {
 	handleServerMessage,
 	processInteractionUpdate,
 	type ToolCallState,
-} from "@linxiraos/pi-ai/providers/cursor";
-import type { AssistantMessage } from "@linxiraos/pi-ai/types";
-import { AssistantMessageEventStream } from "@linxiraos/pi-ai/utils/event-stream";
+} from "@oh-my-pi/pi-ai/providers/cursor";
+import type { AssistantMessage } from "@oh-my-pi/pi-ai/types";
+import { AssistantMessageEventStream } from "@oh-my-pi/pi-ai/utils/event-stream";
 import {
 	AgentServerMessageSchema,
 	ConversationStateStructureSchema,
 	ConversationTokenDetailsSchema,
 	type InteractionUpdate,
-} from "@linxiraos/pi-catalog/discovery/cursor-proto";
-import { create, fromBinary } from "@linxiraos/pi-catalog/discovery/protobuf";
+} from "@oh-my-pi/pi-catalog/discovery/cursor-proto";
+import { create, fromBinary } from "@oh-my-pi/pi-catalog/discovery/protobuf";
 
 /**
  * Live `AgentServerMessage` frame captured from a Cursor turn: `turn_ended`

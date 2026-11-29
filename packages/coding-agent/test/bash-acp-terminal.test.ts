@@ -2,12 +2,12 @@ import { afterAll, afterEach, describe, expect, it, mock, spyOn } from "bun:test
 import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
-import { TempDir } from "@linxiraos/pi-utils";
-import { Settings } from "@linxiraos/zeta/config/settings";
-import type { ClientBridge, ClientBridgeTerminalHandle } from "@linxiraos/zeta/session/client-bridge";
-import type { ToolSession } from "@linxiraos/zeta/tools";
-import { BashTool } from "@linxiraos/zeta/tools/bash";
-import { encodeTerminalImage } from "@linxiraos/zeta/utils/terminal-graphics";
+import { TempDir } from "@oh-my-pi/pi-utils";
+import { Settings } from "@oh-my-pi/pi-coding-agent/config/settings";
+import type { ClientBridge, ClientBridgeTerminalHandle } from "@oh-my-pi/pi-coding-agent/session/client-bridge";
+import type { ToolSession } from "@oh-my-pi/pi-coding-agent/tools";
+import { BashTool } from "@oh-my-pi/pi-coding-agent/tools/bash";
+import { encodeTerminalImage } from "@oh-my-pi/pi-coding-agent/utils/terminal-graphics";
 
 // `getShellConfig()` validates that `shellPath` exists, and `/bin/bash` does not
 // on Windows. The ACP route only forwards the path to the stubbed client
@@ -152,7 +152,7 @@ describe("BashTool ACP terminal routing", () => {
 			PI_SESSION_FILE: fileA,
 			PI_TOOL_CALL_ID: "call-env-a",
 		});
-		// Empty, not absent: an env overlay cannot unset a stale value inherited from a parent zeta.
+		// Empty, not absent: an env overlay cannot unset a stale value inherited from a parent omp.
 		expect(sessionEnvOf(1)).toEqual({
 			PI_SESSION_ID: "session-b",
 			PI_SESSION_FILE: "",
@@ -207,7 +207,7 @@ describe("BashTool ACP terminal routing", () => {
 		const tool = new BashTool(makeSession(bridge));
 
 		await expect(tool.execute("call-pre-abort", { command: "echo hi" }, controller.signal)).rejects.toThrow(
-			/Command aborted/,
+			/\[aborted\]/,
 		);
 
 		expect(createSpy).toHaveBeenCalledTimes(0);
@@ -299,7 +299,7 @@ describe("BashTool ACP terminal routing", () => {
 
 		const executePromise = tool.execute("call-abort", { command: "sleep 60" }, controller.signal);
 
-		await expect(executePromise).rejects.toThrow(/Command aborted/);
+		await expect(executePromise).rejects.toThrow(/\[aborted\]/);
 		expect(killSpy).toHaveBeenCalledTimes(1);
 		expect(releaseSpy).toHaveBeenCalledTimes(1);
 	});
@@ -336,7 +336,7 @@ describe("BashTool ACP terminal routing", () => {
 
 		expect(result.isError).toBe(true);
 		expect(result.details?.timedOut).toBe(true);
-		expect(result.content.find(block => block.type === "text")?.text).toContain("Command timed out after 1 seconds");
+		expect(result.content.find(block => block.type === "text")?.text).toContain("[timed out after 1s]");
 		expect(killSpy).toHaveBeenCalledTimes(1);
 		expect(releaseSpy).toHaveBeenCalledTimes(1);
 		expect(currentOutputAfterKill).toBeGreaterThan(0);
@@ -368,7 +368,7 @@ describe("BashTool ACP terminal routing", () => {
 
 		expect(result.isError).toBe(true);
 		expect(result.details?.timedOut).toBe(true);
-		expect(result.content.find(block => block.type === "text")?.text).toContain("Command timed out after 1 seconds");
+		expect(result.content.find(block => block.type === "text")?.text).toContain("[timed out after 1s]");
 		expect(killSpy).toHaveBeenCalledTimes(1);
 		expect(releaseSpy).toHaveBeenCalledTimes(1);
 	}, 8000);

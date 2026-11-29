@@ -17,9 +17,7 @@ import {
 	relativePathWithinNormalizedRoot,
 	tryParseJson,
 } from "@linxiraos/pi-utils";
-import { isUserSourceEnabled } from "../capability";
 import type { ContextFile } from "../capability/context-file";
-import type { ExtensionModule } from "../capability/extension-module";
 import { invalidate as invalidateFsCache, readDirEntries, readFile } from "../capability/fs";
 import {
 	MAIN_AGENT_RULE_NAME,
@@ -31,7 +29,6 @@ import {
 } from "../capability/rule";
 import type { Skill, SkillFrontmatter } from "../capability/skill";
 import type { LoadContext, LoadResult, SourceMeta } from "../capability/types";
-import { resolveClaudePaths } from "../config/claude-paths";
 import type { MCPRequestIdFormat } from "../mcp/types";
 import { type ConfiguredThinkingLevel } from "../utils/render-utils";
 import { parseConfiguredThinkingLevel } from "../thinking/levels";
@@ -41,111 +38,22 @@ import { realpathIfExists, resolveContainedPath } from "./contained-path";
 import { buildPluginDirRoot } from "./plugin-dir-roots";
 
 /**
- * Standard paths for each config source.
+ * Project config directory of each config source.
  */
 export const SOURCE_PATHS = {
-	native: {
-		get userBase() {
-			return getConfigDirName();
-		},
-		get userAgent() {
-			return `${getConfigDirName()}/agent`;
-		},
-		projectDir: CONFIG_DIR_NAME,
-	},
-	claude: {
-		userBase: ".claude",
-		userAgent: ".claude",
-		projectDir: ".claude",
-	},
-	codex: {
-		userBase: ".codex",
-		userAgent: ".codex",
-		projectDir: ".codex",
-	},
-	gemini: {
-		userBase: ".gemini",
-		userAgent: ".gemini",
-		projectDir: ".gemini",
-	},
-	opencode: {
-		userBase: ".config/opencode",
-		userAgent: ".config/opencode",
-		projectDir: ".opencode",
-	},
-	cursor: {
-		userBase: ".cursor",
-		userAgent: ".cursor",
-		projectDir: ".cursor",
-	},
-	windsurf: {
-		userBase: ".codeium/windsurf",
-		userAgent: ".codeium/windsurf",
-		projectDir: ".windsurf",
-	},
-	cline: {
-		userBase: ".cline",
-		userAgent: ".cline",
-		projectDir: null, // Cline uses root-level .clinerules
-	},
-	github: {
-		userBase: null,
-		userAgent: null,
-		projectDir: ".github",
-	},
-	vscode: {
-		userBase: ".vscode",
-		userAgent: ".vscode",
-		projectDir: ".vscode",
-	},
+	native: { projectDir: CONFIG_DIR_NAME },
+	claude: { projectDir: ".claude" },
+	codex: { projectDir: ".codex" },
+	opencode: { projectDir: ".opencode" },
 } as const;
 
 export type SourceId = keyof typeof SOURCE_PATHS;
 
 /**
- * Resolve a user-level path for a source without the `~/` opt-in gate.
- * Only for callers that hold their own explicit opt-in (a per-capability
- * `skills.enable*User` / `commands.enable*User` toggle); everything else
- * goes through {@link getUserPath}.
- */
-export function resolveUserPath(ctx: LoadContext, source: SourceId, subpath: string): string | null {
-	// Native user config is profile-scoped via getAgentDir() (the active profile's
-	// agent dir), matching builtin.ts and getMCPConfigPath("user").
-	if (source === "native") return path.join(getAgentDir(), subpath);
-	if (source === "claude") return path.join(resolveClaudePaths(ctx.home).configDir, subpath);
-	const paths = SOURCE_PATHS[source];
-	if (!paths.userAgent) return null;
-	return path.join(ctx.home, paths.userAgent, subpath);
-}
-
-/**
- * Get user-level path for a source, or null when its `~/` config is not
- * opted in (see {@link isUserSourceEnabled}).
- */
-export function getUserPath(ctx: LoadContext, source: SourceId, subpath: string): string | null {
-	if (!isUserSourceEnabled(source, ctx)) return null;
-	return resolveUserPath(ctx, source, subpath);
-}
-
-/**
  * Get project-level path for a source (cwd only).
  */
-export function getProjectPath(ctx: LoadContext, source: SourceId, subpath: string): string | null {
-	const paths = SOURCE_PATHS[source];
-	if (!paths.projectDir) return null;
-
-	return path.join(ctx.cwd, paths.projectDir, subpath);
-}
-
-/**
- * Resolve GitHub Copilot CLI's user-global config root. Copilot stores per-user
- * instructions/prompts/agents/MCP under `~/.copilot`, relocatable via the
- * `COPILOT_HOME` env var (mirrors Copilot CLI's `--config-dir`). Falls back to
- * `<home>/.copilot` when the override is unset.
- */
-export function resolveCopilotHome(home: string): string {
-	const override = process.env.COPILOT_HOME?.trim();
-	return override ? override : path.join(home, ".copilot");
+export function getProjectPath(ctx: LoadContext, source: SourceId, subpath: string): string {
+	return path.join(ctx.cwd, SOURCE_PATHS[source].projectDir, subpath);
 }
 
 /**
@@ -311,8 +219,6 @@ export interface ParsedAgentFields {
 	blocking?: boolean;
 	/** `true` = keep the output schema (and with it `yield`) when `task.structured` is off. */
 	structured?: boolean;
-	/** `true` = the subagent owns its `todo` list. */
-	ownsTodo?: boolean;
 	/** `true` = prewalk into the default target; string = prewalk into that model pattern. */
 	prewalk?: boolean | string;
 	/** `true` = advise with the default advisor-role model; string = advise with that model pattern. */
@@ -385,7 +291,6 @@ export function parseAgentFields(frontmatter: Record<string, unknown>): ParsedAg
 	const model = parseModelList(frontmatter.model);
 	const blocking = parseBoolean(frontmatter.blocking);
 	const structured = parseBoolean(frontmatter.structured);
-	const ownsTodo = parseBoolean(frontmatter.ownsTodo);
 	const readSummarize = parseBoolean(frontmatter.readSummarize);
 	// prewalk: true → hand off to the default prewalk target; "<pattern>" → custom target.
 	let prewalk: boolean | string | undefined = parseBoolean(frontmatter.prewalk);
@@ -412,7 +317,6 @@ export function parseAgentFields(frontmatter: Record<string, unknown>): ParsedAg
 		thinkingLevel,
 		blocking,
 		structured,
-		ownsTodo,
 		autoloadSkills,
 		readSummarize,
 		prewalk,
@@ -449,9 +353,8 @@ export interface ScanSkillsFromDirOptions {
 	 */
 	includeSelf?: boolean;
 	/**
-	 * Registry/CLI origin of the plugin root supplying these skills, forwarded
-	 * to {@link SourceMeta.origin} so user-scope gating can tell omp's own
-	 * installs (`zetacode`, `plugin-dir`) from the foreign Claude tree (`claude`).
+	 * Registry/CLI origin of the plugin root supplying these skills (`omp`, `plugin-dir`),
+	 * forwarded to {@link SourceMeta.origin}.
 	 */
 	origin?: string;
 	/**
@@ -473,15 +376,6 @@ export function compareSkillOrder(aName: string, aPath: string, bName: string, b
 	return cmp(aPath, bPath);
 }
 
-/**
- * Maximum nesting depth (directory levels below the scan root) at which a
- * `SKILL.md` is still discovered. Depth 3 covers three-level router trees
- * (`<root>/<router>/SKILL.md` → `<root>/<router>/<group>/INDEX.md` →
- * `<root>/<router>/<group>/<leaf>/SKILL.md`) without letting pathological
- * directory bombs turn every scan into a full recursive crawl.
- */
-const MAX_SKILL_SCAN_DEPTH = 3;
-
 export async function scanSkillsFromDir(
 	_ctx: LoadContext,
 	options: ScanSkillsFromDirOptions,
@@ -490,19 +384,15 @@ export async function scanSkillsFromDir(
 	const warnings: string[] = [];
 	const { dir, level, providerId, requireDescription = false } = options;
 
-	const readSkillsDirEntries = async (current: string): Promise<fs.Dirent[] | null> => {
-		try {
-			return await fs.promises.readdir(current, { withFileTypes: true });
-		} catch (error) {
-			if ((error as NodeJS.ErrnoException).code !== "ENOENT") {
-				warnings.push(`Failed to read skills directory: ${current} (${String(error)})`);
-			}
-			return null;
+	let entries: fs.Dirent[];
+	try {
+		entries = await fs.promises.readdir(dir, { withFileTypes: true });
+	} catch (error) {
+		if ((error as NodeJS.ErrnoException).code !== "ENOENT") {
+			warnings.push(`Failed to read skills directory: ${dir} (${String(error)})`);
 		}
-	};
-
-	const entries = await readSkillsDirEntries(dir);
-	if (!entries) return { items, warnings };
+		return { items, warnings };
+	}
 	const loadSkill = async (skillPath: string) => {
 		try {
 			const content = await readFile(skillPath);
@@ -536,38 +426,21 @@ export async function scanSkillsFromDir(
 		}
 	};
 
-	// Depth-limited walk below the scan root. A directory carrying its own
-	// SKILL.md is still exposed as a skill (router-style navigators keep their
-	// top-level entry) AND is descended into, so leaves nested under it are
-	// discovered; plain grouping directories without a SKILL.md are walked the
-	// same way. `INDEX.md` is an ordinary file and never matches the SKILL.md
-	// probe, so index directories never become skills themselves.
-	const skillFiles: string[] = [];
-	const collectSkillFiles = async (current: string, depth: number, dirEntries: fs.Dirent[]): Promise<void> => {
-		for (const entry of dirEntries) {
-			if (entry.name.startsWith(".") || entry.name === "node_modules") continue;
-			if (!entry.isDirectory() && !entry.isSymbolicLink()) continue;
-			const childDir = path.join(current, entry.name);
-			const skillPath = path.join(childDir, "SKILL.md");
-			if (fs.existsSync(skillPath)) {
-				skillFiles.push(skillPath);
-			}
-			if (depth + 1 < MAX_SKILL_SCAN_DEPTH) {
-				const childEntries = await readSkillsDirEntries(childDir);
-				if (childEntries) await collectSkillFiles(childDir, depth + 1, childEntries);
-			}
-		}
-	};
-
 	const work: Promise<void>[] = [];
 	if (options.includeSelf) {
 		const selfSkillPath = path.join(dir, "SKILL.md");
 		if (fs.existsSync(selfSkillPath)) {
-			skillFiles.push(selfSkillPath);
+			work.push(loadSkill(selfSkillPath));
 		}
 	}
-	await collectSkillFiles(dir, 0, entries);
-	work.push(...skillFiles.map(loadSkill));
+	for (const entry of entries) {
+		if (entry.name.startsWith(".")) continue;
+		if (!entry.isDirectory() && !entry.isSymbolicLink()) continue;
+		const skillPath = path.join(dir, entry.name, "SKILL.md");
+		if (fs.existsSync(skillPath)) {
+			work.push(loadSkill(skillPath));
+		}
+	}
 	await Promise.all(work);
 
 	// Deterministic ordering: async file reads complete nondeterministically, so sort after loading.
@@ -681,7 +554,7 @@ export async function loadFilesFromDir<T>(
 			// Thread the caller's non-recursive intent explicitly: the native glob
 			// defaults `recursive` to true and rewrites `*.{ts,js}` -> `**/*.{ts,js}`,
 			// which would walk the entire subtree (e.g. a venv's site-packages under
-			// ~/.codex/tools) and import arbitrary frontend assets as tools (#8552).
+			// a tools dir) and import arbitrary frontend assets as tools (#8552).
 			recursive,
 		});
 		matches = result.matches;
@@ -875,7 +748,7 @@ async function readExtensionModuleManifest(
 	const content = await readFile(packageJsonPath);
 	if (!content) return null;
 
-	const pkg = tryParseJson<{ zeta?: ExtensionModuleManifest; pi?: ExtensionModuleManifest }>(content);
+	const pkg = tryParseJson<{ omp?: ExtensionModuleManifest; pi?: ExtensionModuleManifest }>(content);
 	const manifest = pkg?.zeta ?? pkg?.pi;
 	if (manifest && typeof manifest === "object") {
 		return manifest;
@@ -996,53 +869,25 @@ export function getExtensionNameFromPath(extensionPath: string): string {
 	return base;
 }
 
-/**
- * Build ExtensionModule items from discovered user/project paths.
- * Shared across providers that expose extension modules via user + project dirs.
- */
-export function buildExtensionModuleItems(
-	providerId: string,
-	userPaths: string[],
-	projectPaths: string[],
-): ExtensionModule[] {
-	return [
-		...userPaths.map(extPath => ({
-			name: getExtensionNameFromPath(extPath),
-			path: extPath,
-			level: "user" as const,
-			_source: createSourceMeta(providerId, extPath, "user"),
-		})),
-		...projectPaths.map(extPath => ({
-			name: getExtensionNameFromPath(extPath),
-			path: extPath,
-			level: "project" as const,
-			_source: createSourceMeta(providerId, extPath, "project"),
-		})),
-	];
-}
-
 // =============================================================================
-// Claude Code Plugin Cache Helpers
+// Plugin Registry Helpers
 // =============================================================================
 
 /**
- * Entry for an installed Claude Code plugin.
+ * Entry for an installed plugin (Claude Code `installed_plugins.json` format).
  */
 export interface ClaudePluginEntry {
-	/** Claude registry scope; project and local entries are restricted to their project path. */
-	scope?: "user" | "project" | "local";
+	scope?: "user" | "project";
 	installPath: string;
 	version: string;
 	installedAt: string;
 	lastUpdated: string;
 	gitCommitSha?: string;
 	enabled?: boolean;
-	/** Project root recorded by Claude for a project-bound installation. */
-	projectPath?: string;
 }
 
 /**
- * Claude Code installed_plugins.json registry format.
+ * Plugin registry format (Claude Code `installed_plugins.json` shape, used by OMP's registries).
  */
 export interface ClaudePluginsRegistry {
 	version: number;
@@ -1066,11 +911,11 @@ export interface ClaudePluginRoot {
 	/** Whether this is a user or project scope plugin */
 	scope: "user" | "project";
 	/** Registry or explicit CLI source that supplied this root. */
-	origin: "claude" | "omp" | "plugin-dir";
+	origin: "omp" | "plugin-dir";
 }
 
 /**
- * Parse Claude Code installed_plugins.json content.
+ * Parse `installed_plugins.json` registry content.
  */
 export function parseClaudePluginsRegistry(content: string): ClaudePluginsRegistry | null {
 	const data = tryParseJson<ClaudePluginsRegistry>(content);
@@ -1201,8 +1046,8 @@ async function projectConfigDir(root: string): Promise<string> {
 }
 
 /**
- * Builds that joined `ZETA_CONFIG_DIR` onto the project root wrote project plugin
- * registries and skill manifests to `<root>/<ZETA_CONFIG_DIR>` instead of
+ * Builds that joined `PI_CONFIG_DIR` onto the project root wrote project plugin
+ * registries and skill manifests to `<root>/<PI_CONFIG_DIR>` instead of
  * `<root>/.zeta`. Keep reading that directory while it is the only one with
  * install state, so those installs do not vanish. Only a directory inside
  * `root` that is not the user config root qualifies.
@@ -1251,48 +1096,6 @@ export async function resolveOrDefaultProjectRegistryPath(cwd: string): Promise<
 	return projectRegistryIn(await projectConfigDir(cwd));
 }
 
-async function canonicalClaudeProjectPath(projectPath: string): Promise<string | null> {
-	try {
-		return await fs.promises.realpath(path.resolve(projectPath));
-	} catch {
-		return null;
-	}
-}
-
-/**
- * Claude Code `enabledPlugins` overrides, merged across the same settings
- * layers Claude Code itself consults: `<claude-config>/settings.json`, then
- * `<dir>/.claude/settings.json` and `<dir>/.claude/settings.local.json` for
- * each project directory (later layers win, `.local` wins within a layer).
- *
- * Returns `pluginId -> boolean` for the ids the user toggled explicitly, and
- * the list of settings files that contributed (for cache keying).
- */
-async function readClaudeEnabledPlugins(
-	claudeConfigDir: string,
-	projectDirs: string[],
-): Promise<{ enabled: Map<string, boolean>; sources: string[] }> {
-	const enabled = new Map<string, boolean>();
-	const sources: string[] = [];
-	const candidates = [path.join(claudeConfigDir, "settings.json")];
-	for (const dir of projectDirs) {
-		candidates.push(path.join(dir, ".claude", "settings.json"), path.join(dir, ".claude", "settings.local.json"));
-	}
-	for (const file of candidates) {
-		const content = await readFile(file);
-		if (!content) continue;
-		const data = tryParseJson<{ enabledPlugins?: unknown }>(content);
-		if (!data || typeof data !== "object") continue;
-		const map = data.enabledPlugins;
-		if (!map || typeof map !== "object" || Array.isArray(map)) continue;
-		sources.push(file);
-		for (const [pluginId, value] of Object.entries(map as Record<string, unknown>)) {
-			if (typeof value === "boolean") enabled.set(pluginId, value);
-		}
-	}
-	return { enabled, sources };
-}
-
 type PluginRootsResult = { roots: ClaudePluginRoot[]; warnings: string[] };
 
 /** A cached {@link listClaudePluginRoots} result and the registry files it was read from. */
@@ -1320,16 +1123,15 @@ export function registerPluginCacheInvalidator(invalidator: () => void): void {
 
 /** The registry files {@link listClaudePluginRoots} reads for `home` and `cwd`. */
 async function resolvePluginRegistryFiles(home: string, cwd: string | undefined) {
-	const claudeConfigDir = resolveClaudePaths(home).configDir;
 	const ompRegistryPath = path.join(getPluginsDir(home), "installed_plugins.json");
 	const projectPath = cwd ? await resolveActiveProjectRegistryPath(cwd) : null;
 	const resolvedProjectPath =
 		projectPath && normalizePathForComparison(projectPath) !== normalizePathForComparison(ompRegistryPath)
 			? projectPath
 			: null;
-	const files = [path.join(claudeConfigDir, "plugins", "installed_plugins.json"), ompRegistryPath];
+	const files = [ompRegistryPath];
 	if (resolvedProjectPath) files.push(resolvedProjectPath);
-	return { claudeConfigDir, ompRegistryPath, resolvedProjectPath, files };
+	return { ompRegistryPath, resolvedProjectPath, files };
 }
 
 /**
@@ -1398,10 +1200,10 @@ export async function isSupersededPluginPath(filePath: string, home: string, cwd
 }
 
 /**
- * List all installed Claude Code plugin roots from its active plugin cache and
- * ~/.zeta/plugins/installed_plugins.json, plus the nearest project registry when present.
+ * List installed plugin roots from ~/.zeta/plugins/installed_plugins.json, the nearest project
+ * registry when present, and --plugin-dir roots.
  *
- * Results are cached per Claude and OMP config directories, project registry, and canonical active project.
+ * Results are cached per OMP registry and project registry.
  */
 export function listClaudePluginRoots(
 	home: string,
@@ -1412,13 +1214,8 @@ export function listClaudePluginRoots(
 
 /** {@link listClaudePluginRoots}; with `revalidate`, a cached result whose registry files changed is read again. */
 async function readPluginRoots(home: string, cwd: string | undefined, revalidate: boolean): Promise<PluginRootsResult> {
-	const { claudeConfigDir, ompRegistryPath, resolvedProjectPath, files } = await resolvePluginRegistryFiles(home, cwd);
-	const projectRoot = resolvedProjectPath ? path.dirname(path.dirname(path.dirname(resolvedProjectPath))) : cwd;
-	const activeClaudeProjectPath = projectRoot ? await canonicalClaudeProjectPath(projectRoot) : null;
-	const canonicalCwd = cwd ? await canonicalClaudeProjectPath(cwd) : null;
-	const settingsDirs = [...new Set([activeClaudeProjectPath, canonicalCwd].filter((d): d is string => !!d))];
-	const enabledOverrides = await readClaudeEnabledPlugins(claudeConfigDir, settingsDirs);
-	const cacheKey = `${claudeConfigDir}:${ompRegistryPath}:${resolvedProjectPath ?? ""}:${activeClaudeProjectPath ?? ""}:${canonicalCwd ?? ""}:${enabledOverrides.sources.join("|")}`;
+	const { ompRegistryPath, resolvedProjectPath, files } = await resolvePluginRegistryFiles(home, cwd);
+	const cacheKey = `${ompRegistryPath}:${resolvedProjectPath ?? ""}`;
 	const cached = pluginRootsCache.get(cacheKey);
 	if (cached) {
 		if (!revalidate || !(await isStaleRootsEntry(cached))) return cached.result;
@@ -1434,13 +1231,7 @@ async function readPluginRoots(home: string, cwd: string | undefined, revalidate
 	// Cache the in-flight promise so concurrent callers share one computation.
 	const result = (async () => {
 		await signatures;
-		const loaded = await loadClaudePluginRoots({
-			claudeConfigDir,
-			ompRegistryPath,
-			resolvedProjectPath,
-			activeClaudeProjectPath,
-			enabledOverrides,
-		});
+		const loaded = await loadClaudePluginRoots(ompRegistryPath, resolvedProjectPath);
 		await recordRegisteredPluginRoots(loaded.roots);
 		return loaded;
 	})();
@@ -1454,86 +1245,15 @@ async function readPluginRoots(home: string, cwd: string | undefined, revalidate
 	}
 }
 
-async function loadClaudePluginRoots({
-	claudeConfigDir,
-	ompRegistryPath,
-	resolvedProjectPath,
-	activeClaudeProjectPath,
-	enabledOverrides,
-}: {
-	claudeConfigDir: string;
-	ompRegistryPath: string;
-	resolvedProjectPath: string | null;
-	activeClaudeProjectPath: string | null;
-	enabledOverrides: { enabled: Map<string, boolean>; sources: string[] };
-}): Promise<PluginRootsResult> {
+async function loadClaudePluginRoots(
+	ompRegistryPath: string,
+	resolvedProjectPath: string | null,
+): Promise<PluginRootsResult> {
 	const roots: ClaudePluginRoot[] = [];
 	const warnings: string[] = [];
 	const projectRoots: ClaudePluginRoot[] = [];
-	const canonicalClaudeProjectPaths = new Map<string, string | null>();
-
-	// ── Claude Code registry ──────────────────────────────────────────────────
-	const registryPath = path.join(claudeConfigDir, "plugins", "installed_plugins.json");
-	const content = await readFile(registryPath);
-
-	if (content) {
-		const registry = parseClaudePluginsRegistry(content);
-		if (!registry) {
-			warnings.push(`Failed to parse Claude Code plugin registry: ${registryPath}`);
-		} else {
-			for (const [pluginId, entries] of Object.entries(registry.plugins)) {
-				if (!Array.isArray(entries) || entries.length === 0) continue;
-
-				// Parse plugin ID format: "plugin-name@marketplace"
-				const atIndex = pluginId.lastIndexOf("@");
-				if (atIndex === -1) {
-					warnings.push(`Invalid plugin ID format (missing @marketplace): ${pluginId}`);
-					continue;
-				}
-
-				const pluginName = pluginId.slice(0, atIndex);
-				const marketplace = pluginId.slice(atIndex + 1);
-
-				// Process all valid entries, not just the first one.
-				// This handles plugins with multiple installs (different scopes/versions).
-				for (const entry of entries) {
-					if (!entry.installPath || typeof entry.installPath !== "string") {
-						warnings.push(`Plugin ${pluginId} entry has no installPath`);
-						continue;
-					}
-					if (entry.enabled === false) continue;
-					// Claude Code's own on/off switch: `enabledPlugins` in settings.json /
-					// settings.local.json. `false` hides the plugin here even though it is
-					// installed; `true` opts a project-bound install into this project even
-					// when its recorded projectPath is a different directory.
-					const override = enabledOverrides.enabled.get(pluginId);
-					if (override === false) continue;
-					if ((entry.scope === "local" || entry.scope === "project") && override !== true) {
-						if (!entry.projectPath || !activeClaudeProjectPath) continue;
-						let entryProjectPath = canonicalClaudeProjectPaths.get(entry.projectPath);
-						if (entryProjectPath === undefined) {
-							entryProjectPath = await canonicalClaudeProjectPath(entry.projectPath);
-							canonicalClaudeProjectPaths.set(entry.projectPath, entryProjectPath);
-						}
-						if (entryProjectPath !== activeClaudeProjectPath) continue;
-					}
-
-					roots.push({
-						id: pluginId,
-						marketplace,
-						plugin: pluginName,
-						version: entry.version || "unknown",
-						path: entry.installPath,
-						scope: entry.scope === "local" ? "project" : entry.scope || "user",
-						origin: "claude",
-					});
-				}
-			}
-		}
-	}
 
 	// ── OMP installed plugins registry ───────────────────────────────────────
-	// OMP registry is authoritative: its entries replace Claude's entries for the same plugin ID.
 	// In production `home` is `os.homedir()`, so `getPluginsDir(home)` resolves to the
 	// same XDG-aware path the marketplace writer uses (reads and writes always agree).
 	// Tests pass a temp dir, which short-circuits the resolver for deterministic isolation.
@@ -1553,11 +1273,6 @@ async function loadClaudePluginRoots({
 				const pluginName = pluginId.slice(0, atIndex);
 				const marketplace = pluginId.slice(atIndex + 1);
 
-				// OMP is authoritative: drop all Claude-sourced entries for this plugin ID
-				const filtered = roots.filter(r => r.id !== pluginId);
-				roots.length = 0;
-				roots.push(...filtered);
-
 				for (const entry of entries) {
 					if (!entry.installPath || typeof entry.installPath !== "string") {
 						warnings.push(`Plugin ${pluginId} entry has no installPath`);
@@ -1573,7 +1288,7 @@ async function loadClaudePluginRoots({
 						plugin: pluginName,
 						version: entry.version || "unknown",
 						path: entry.installPath,
-						scope: entry.scope === "local" ? "project" : entry.scope || "user",
+						scope: entry.scope ?? "user",
 						origin: "omp",
 					});
 				}
@@ -1663,7 +1378,6 @@ export function clearClaudePluginRootsCache(): void {
  * installing/uninstalling/enabling/disabling plugins.
  */
 export function clearPluginRootsAndCaches(extraPaths?: readonly string[]): void {
-	invalidateFsCache(path.join(resolveClaudePaths().configDir, "plugins", "installed_plugins.json"));
 	invalidateFsCache(path.join(getPluginsDir(), "installed_plugins.json"));
 	for (const p of extraPaths ?? []) invalidateFsCache(p);
 	clearClaudePluginRootsCache();
@@ -1700,7 +1414,7 @@ export function getPreloadedPluginRoots(): readonly ClaudePluginRoot[] {
 
 /**
  * Inject synthetic plugin roots from --plugin-dir paths.
- * These are prepended to the cache with highest precedence (before OMP/Claude entries).
+ * These are prepended to the cache with highest precedence (before registry entries).
  * Must be called before any listClaudePluginRoots() access.
  */
 export async function injectPluginDirRoots(home: string, dirs: string[], cwd?: string): Promise<void> {

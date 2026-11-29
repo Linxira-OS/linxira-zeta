@@ -1,11 +1,8 @@
 import { extractLastCodeBlock, extractLastCommand, extractLastLink } from "../modes/view-model/overlays/copy-targets";
-import { sanitizeDisplayLine } from "../extensibility/inventory/display-text";
 import * as fs from "node:fs/promises";
 import * as os from "node:os";
 import * as path from "node:path";
 import { randomUUID } from "node:crypto";
-import { shortenPath, TRUNCATE_LENGTHS } from "../utils/render-utils";
-import { truncateToWidth } from "../utils/text-width";
 import { clearSubmittedText } from "./helpers/draft";
 import { cfgShareRedactSecrets } from "../commands/settings";
 import { settings } from "../config/settings";
@@ -14,7 +11,6 @@ import { loadCustomShare } from "../export/custom-share";
 import { buildGithubSharePrompt, prepareShareForGithub } from "../export/share-github";
 import type { AgentSession } from "../session/agent-session";
 import { currentLanguage, M } from "../i18n";
-import type { InteractiveModeContext } from "../modes/types";
 import { applyBrowserModeChange } from "../tools/browser";
 import { cfgBrowserEnabled, cfgBrowserHeadless } from "../tools/browser/settings";
 import { copyToClipboard } from "../utils/clipboard";
@@ -24,7 +20,6 @@ import { commandConsumed, errorMessage, parseSubcommand, usage } from "./helpers
 import { formatDumpArchiveReport } from "../session/session-dump-format";
 import type { SlashCommandSpec } from "./types";
 import { formatKeyHint } from "../ui/keys/hints";
-import { CLI_BIN_NAME, formatAge } from "@linxiraos/pi-utils";
 
 /**
  * `~/.zeta/agent/share.{ts,js,mjs}` replaces the default GitHub flow.

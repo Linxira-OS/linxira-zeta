@@ -1,7 +1,7 @@
 import { describe, expect, it } from "bun:test";
 import { stripVTControlCharacters } from "node:util";
-import { CORPUS_DIR, hasCorpus } from "@linxiraos/pi-tui/testing/corpus";
-import { latexToBlock } from "@linxiraos/pi-tui/text/latex-block";
+import { CORPUS_DIR, hasCorpus } from "@oh-my-pi/pi-tui/testing/corpus";
+import { latexToBlock } from "@oh-my-pi/pi-tui/text/latex-block";
 
 describe("latexToBlock (stacked display fractions)", () => {
 	it("stacks a simple fraction with a centered bar", () => {

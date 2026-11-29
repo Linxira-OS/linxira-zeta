@@ -2,13 +2,13 @@ import { afterEach, describe, expect, it, vi } from "bun:test";
 import * as fs from "node:fs/promises";
 import * as os from "node:os";
 import * as path from "node:path";
-import { startAuthGateway } from "@linxiraos/pi-ai/auth-gateway";
-import type { AuthGatewayServerHandle } from "@linxiraos/pi-ai/auth-gateway/types";
-import { AuthStorage } from "@linxiraos/pi-ai/auth-storage";
-import { parseRequest, RerankWireError } from "@linxiraos/pi-ai/providers/rerank-server";
-import { rerankOpenRouter } from "@linxiraos/pi-ai/rerank";
-import { buildModel } from "@linxiraos/pi-catalog/build";
-import type { Api, FetchImpl, Model, ModelSpec } from "@linxiraos/pi-catalog/types";
+import { startAuthGateway } from "@oh-my-pi/pi-ai/auth-gateway";
+import type { AuthGatewayServerHandle } from "@oh-my-pi/pi-ai/auth-gateway/types";
+import { AuthStorage } from "@oh-my-pi/pi-ai/auth-storage";
+import { parseRequest, RerankWireError } from "@oh-my-pi/pi-ai/providers/rerank-server";
+import { rerankOpenRouter } from "@oh-my-pi/pi-ai/rerank";
+import { buildModel } from "@oh-my-pi/pi-catalog/build";
+import type { Api, FetchImpl, Model, ModelSpec } from "@oh-my-pi/pi-catalog/types";
 
 interface UpstreamRequest {
 	url: string;
@@ -97,7 +97,7 @@ async function close(harness: Harness | undefined): Promise<void> {
 }
 
 function headers(): Record<string, string> {
-	return { Authorization: "Bearer gw-token", "Content-Type": "application/json", "x-zeta-app": "search-client" };
+	return { Authorization: "Bearer gw-token", "Content-Type": "application/json", "x-omp-app": "search-client" };
 }
 
 describe("auth-gateway POST /v1/rerank", () => {

@@ -2,18 +2,20 @@ import { afterEach, beforeEach, describe, expect, it, spyOn } from "bun:test";
 import * as fs from "node:fs/promises";
 import * as os from "node:os";
 import * as path from "node:path";
-import { removeWithRetries } from "@linxiraos/pi-utils";
-import { Settings } from "@linxiraos/zeta/config/settings";
+import { Settings } from "@oh-my-pi/pi-coding-agent/config/settings";
 import {
 	buildMemoryToolDeveloperInstructions,
 	getMemoryRoot,
 	refreshMemoryToolDeveloperInstructionsCacheAfterStartup,
 	saveLearnedLesson,
-} from "@linxiraos/zeta/memories";
-import { localBackend } from "@linxiraos/zeta/memory-backend/local-backend";
-import type { AgentSession } from "@linxiraos/zeta/session/agent-session";
-import type { ToolSession } from "@linxiraos/zeta/tools";
-import { LearnTool } from "@linxiraos/zeta/tools/learn";
+} from "@oh-my-pi/pi-coding-agent/memories";
+import { localBackend } from "@oh-my-pi/pi-coding-agent/memory-backend/local-backend";
+import type { AgentSession } from "@oh-my-pi/pi-coding-agent/session/agent-session";
+import type { ToolSession } from "@oh-my-pi/pi-coding-agent/tools";
+import { LearnTool } from "@oh-my-pi/pi-coding-agent/tools/learn";
+import { getManagedSkillsDir, readManagedSkillProvenance } from "@oh-my-pi/pi-coding-agent/autolearn/managed-skills";
+import { parseFrontmatter, removeWithRetries } from "@oh-my-pi/pi-utils";
+import { getAgentDir, setAgentDir } from "@oh-my-pi/pi-utils/dirs";
 
 Bun.env.PI_PYTHON_SKIP_CHECK = "1";
 
@@ -24,7 +26,7 @@ describe("learned-lesson storage (local backend)", () => {
 	let learnedFile: string;
 
 	beforeEach(async () => {
-		tmp = await fs.mkdtemp(path.join(os.tmpdir(), "zeta-learned-"));
+		tmp = await fs.mkdtemp(path.join(os.tmpdir(), "omp-learned-"));
 		agentDir = path.join(tmp, "agent");
 		projCwd = path.join(tmp, "proj");
 		learnedFile = path.join(getMemoryRoot(agentDir, projCwd), "learned.md");
@@ -152,7 +154,7 @@ describe("learned-lesson read-back", () => {
 	let agentDir: string;
 
 	beforeEach(async () => {
-		tmp = await fs.mkdtemp(path.join(os.tmpdir(), "zeta-learned-read-"));
+		tmp = await fs.mkdtemp(path.join(os.tmpdir(), "omp-learned-read-"));
 		agentDir = path.join(tmp, "agent");
 	});
 	afterEach(async () => {
@@ -350,7 +352,7 @@ describe("learn tool (local backend)", () => {
 	let learnedFile: string;
 
 	beforeEach(async () => {
-		tmp = await fs.mkdtemp(path.join(os.tmpdir(), "zeta-learn-local-"));
+		tmp = await fs.mkdtemp(path.join(os.tmpdir(), "omp-learn-local-"));
 		agentDir = path.join(tmp, "agent");
 		projCwd = path.join(tmp, "proj");
 		learnedFile = path.join(getMemoryRoot(agentDir, projCwd), "learned.md");
@@ -396,5 +398,30 @@ describe("learn tool (local backend)", () => {
 	it("execute throws when the lesson is empty after sanitization", async () => {
 		await expect(new LearnTool(localSession()).execute("2", { memory: "   " })).rejects.toThrow(/empty/i);
 		expect(await Bun.file(learnedFile).exists()).toBe(false);
+	});
+
+	it("stamps the source session and project on a managed skill it creates", async () => {
+		const originalAgentDir = getAgentDir();
+		setAgentDir(agentDir);
+		try {
+			await new LearnTool({ ...localSession(), getSessionId: () => "session-learn" }).execute("3", {
+				memory: "Rebuild the bindings after bumping the native crate.",
+				skill: {
+					action: "create",
+					name: "native-bump",
+					description: "When bumping the native crate.",
+					body: "1. Bump\n2. Rebuild bindings",
+				},
+			});
+			const content = await Bun.file(path.join(getManagedSkillsDir(), "native-bump", "SKILL.md")).text();
+			const { frontmatter } = parseFrontmatter(content, { source: "test", rawKeys: true });
+			expect(readManagedSkillProvenance(frontmatter)).toMatchObject({
+				generator: "learn",
+				sessions: ["session-learn"],
+				projects: [projCwd],
+			});
+		} finally {
+			setAgentDir(originalAgentDir);
+		}
 	});
 });

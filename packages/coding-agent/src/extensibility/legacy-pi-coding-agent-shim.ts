@@ -30,6 +30,7 @@ import {
 	createCustomMessage,
 } from "@linxiraos/pi-agent-core/compaction/messages";
 import { type AuthCredential, SqliteAuthCredentialStore, type TSchema } from "@linxiraos/pi-ai";
+import { unlockedCredentialCipher } from "@linxiraos/pi-ai/auth/credential-cipher";
 import { piEscapeRegexLiteral, piJoinPath } from "@linxiraos/pi-ai/providers/cursor-pi-args";
 import { highlightCode as highlightWithTheme } from "@linxiraos/pi-tui/text/highlight";
 import { wrap } from "@linxiraos/pi-tui/text/width";
@@ -559,16 +560,9 @@ export function createBashToolDefinition(cwd: string, options?: BashToolOptions)
 			// configuration and is rejected outside it. A hook's env reaches `!` user
 			// shells through `shellEnv` above and the `operations` branch through its
 			// exec options.
-			return tool.execute(
-				toolCallId,
-				{
-					command: spawn?.command ?? command,
-					cwd: spawn?.cwd ?? cwd,
-					timeout,
-				},
-				signal,
-				onUpdate,
-			);
+			const spawnCwd = spawn?.cwd ?? cwd;
+			const runner = spawnCwd === cwd ? tool : createRegistryTool(spawnCwd, "bash");
+			return runner.execute(toolCallId, { command: spawn?.command ?? command, timeout }, signal, onUpdate);
 		},
 	});
 }
@@ -1508,7 +1502,10 @@ export class AuthStorage {
 	}
 
 	get(provider: string): AuthCredential | undefined {
-		const store = new SqliteAuthCredentialStore(new Database(getAgentDbPath()));
+		// Synchronous by contract: sealed rows open only once this process has loaded the vault key.
+		const store = new SqliteAuthCredentialStore(new Database(getAgentDbPath()), {
+			cipher: unlockedCredentialCipher(),
+		});
 		try {
 			return store.listAuthCredentials(provider)[0]?.credential;
 		} finally {
@@ -1517,7 +1514,9 @@ export class AuthStorage {
 	}
 
 	async set(provider: string, credential: AuthCredential): Promise<void> {
-		const store = new SqliteAuthCredentialStore(new Database(getAgentDbPath()));
+		const store = new SqliteAuthCredentialStore(new Database(getAgentDbPath()), {
+			cipher: unlockedCredentialCipher(),
+		});
 		try {
 			await store.upsertAuthCredential(provider, credential);
 		} finally {
@@ -1543,7 +1542,7 @@ export { getProjectDir } from "@linxiraos/pi-utils";
  * `getPackageDir()` contract (extensions do `path.join(getPackageDir(), ...)`
  * to auto-allow bundled docs/resources).
  *
- * omp's canonical `getPackageDir()` (`../config`) returns `undefined` inside a
+ * zetacode's canonical `getPackageDir()` (`../config`) returns `undefined` inside a
  * `bun --compile` binary — `import.meta.dir` is `/$bunfs/root` and no owning
  * `package.json` exists (issue #1423). Returning `undefined` there would crash
  * every legacy `path.join(getPackageDir(), ...)` at runtime in the shipped
@@ -1607,7 +1606,7 @@ export function findCutPoint(
 /**
  * Legacy `sessionEntryToContextMessages(entry)` export: project one session entry
  * into its LLM/runtime messages. Plain custom/state entries do not participate in
- * context and yield `[]`. omp's `buildSessionContext` only projects whole branches,
+ * context and yield `[]`. zetacode's `buildSessionContext` only projects whole branches,
  * so this ports upstream Pi's per-entry mapper.
  */
 export function sessionEntryToContextMessages(entry: SessionEntry): AgentMessage[] {
@@ -1647,7 +1646,7 @@ export function sessionEntryToContextMessages(entry: SessionEntry): AgentMessage
 }
 
 // Same barrel gap for two more legacy package-root exports: pi re-exported the
-// `CONFIG_DIR_NAME` constant and the CLI parser `parseArgs`. In omp
+// `CONFIG_DIR_NAME` constant and the CLI parser `parseArgs`. In zetacode
 // `CONFIG_DIR_NAME` lives in `@linxiraos/pi-utils` and `parseArgs` in
 // `../cli/args`, neither of which the barrel below forwards, so legacy
 // extensions importing either fail Bun's static export check during validation.
@@ -1672,7 +1671,7 @@ export { Type } from "./legacy-typebox";
 // `pi-lean-ctx@3.9.18`, which uses `isEditToolResult`/`isWriteToolResult` to
 // invalidate its read cache after a native edit/write) fail Bun's static export
 // check during validation (issue #8161). Restore the full guard family; legacy
-// `find`/`ls` tool results arrive through omp's custom-event branch, so those
+// `find`/`ls` tool results arrive through zetacode's custom-event branch, so those
 // guards narrow the tool name while leaving their details unknown.
 
 /** Narrow a `tool_result` event to the `bash` tool. */
@@ -1700,7 +1699,7 @@ export function isGrepToolResult(e: ToolResultEvent): e is GrepToolResultEvent {
 	return e.toolName === "grep";
 }
 
-/** Legacy `find` result event represented by omp's custom-event branch. */
+/** Legacy `find` result event represented by zetacode's custom-event branch. */
 export type FindToolResultEvent = ToolResultEvent & { toolName: "find" };
 
 /** Narrow a `tool_result` event to the legacy `find` tool. */
@@ -1708,7 +1707,7 @@ export function isFindToolResult(e: ToolResultEvent): e is FindToolResultEvent {
 	return e.toolName === "find";
 }
 
-/** Legacy `ls` result event represented by omp's custom-event branch. */
+/** Legacy `ls` result event represented by zetacode's custom-event branch. */
 export type LsToolResultEvent = ToolResultEvent & { toolName: "ls" };
 
 /** Narrow a `tool_result` event to the legacy `ls` tool. */
@@ -1752,7 +1751,7 @@ export function parseSkillBlock(text: string): ParsedSkillBlock | null {
  * importing it from the package root fail Bun's static named-export check
  * (observed consumer: `pi-claude-bridge`, which forwards the block to Claude
  * Code). Skills hidden from the prompt are skipped, whether hidden through
- * upstream's `disableModelInvocation` or omp's `hide`.
+ * upstream's `disableModelInvocation` or zetacode's `hide`.
  */
 export function formatSkillsForPrompt(
 	skills: readonly (Skill & { disableModelInvocation?: boolean })[],

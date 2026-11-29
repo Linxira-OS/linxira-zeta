@@ -1,13 +1,13 @@
 import { describe, expect, it } from "bun:test";
-import type { Tool } from "@linxiraos/pi-ai/types";
+import { type } from "@oh-my-pi/omptype";
+import type { Tool } from "@oh-my-pi/pi-ai/types";
 import {
 	adaptSchemaForStrict,
 	normalizeEmptySchemas,
 	stripSchemaDescriptions,
 	stripToolDescriptions,
 	toolWireSchema,
-} from "@linxiraos/pi-ai/utils/schema";
-import { type } from "@linxiraos/zeta-schema";
+} from "@oh-my-pi/pi-ai/utils/schema";
 
 // ---------------------------------------------------------------------------
 // normalizeEmptySchemas — provider-agnostic post-pipeline normalization

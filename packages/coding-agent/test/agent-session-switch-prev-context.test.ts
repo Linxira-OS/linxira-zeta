@@ -1,18 +1,18 @@
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "bun:test";
 import * as fs from "node:fs/promises";
 import * as path from "node:path";
-import { Agent } from "@linxiraos/pi-agent-core";
-import type { Model } from "@linxiraos/pi-ai";
-import { getBundledModel } from "@linxiraos/pi-catalog/models";
-import { ModelRegistry } from "@linxiraos/zeta/config/model-registry";
-import { Settings } from "@linxiraos/zeta/config/settings";
-import type { ExtensionRunner } from "@linxiraos/zeta/extensibility/extensions";
-import { AgentSession } from "@linxiraos/zeta/session/agent-session";
-import { AuthStorage } from "@linxiraos/zeta/session/auth-storage";
-import type { BuildSessionContextOptions, SessionContext } from "@linxiraos/zeta/session/session-context";
-import { SessionManager } from "@linxiraos/zeta/session/session-manager";
-import { buildSessionContextView } from "@linxiraos/zeta/session/context-view";
-import { TempDir } from "@linxiraos/pi-utils";
+import { Agent } from "@oh-my-pi/pi-agent-core";
+import type { Model } from "@oh-my-pi/pi-ai";
+import { getBundledModel } from "@oh-my-pi/pi-catalog/models";
+import { ModelRegistry } from "@oh-my-pi/pi-coding-agent/config/model-registry";
+import { Settings } from "@oh-my-pi/pi-coding-agent/config/settings";
+import type { ExtensionRunner } from "@oh-my-pi/pi-coding-agent/extensibility/extensions";
+import { AgentSession } from "@oh-my-pi/pi-coding-agent/session/agent-session";
+import { AuthStorage } from "@oh-my-pi/pi-coding-agent/session/auth-storage";
+import type { BuildSessionContextOptions, SessionContext } from "@oh-my-pi/pi-coding-agent/session/session-context";
+import { SessionManager } from "@oh-my-pi/pi-coding-agent/session/session-manager";
+import { buildSessionContextView } from "@oh-my-pi/pi-coding-agent/session/context-view";
+import { TempDir } from "@oh-my-pi/pi-utils";
 
 /**
  * Regression for issue #3846: in-TUI `/resume` rebuilt the *previous*
@@ -79,22 +79,18 @@ describe("AgentSession.switchSession previous-context build", () => {
 	}
 
 	/** Wrap `sessionManager.buildSessionContext` so each call's caller-visible
-	 * state includes whether the target transcript has been loaded. The constructor
-	 * itself builds a context; spying after construction isolates switchSession. */
+	 *  state (the manager's currently-loaded session file) is recorded in
+	 *  invocation order. The constructor itself calls `buildSessionContext`
+	 *  once; spying *after* construction means only switchSession-driven calls
+	 *  are observed. */
 	function instrumentBuildSessionContext(sessionManager: SessionManager): {
-		calls: Array<{ sessionFile: string | undefined; targetLoaded: boolean }>;
+		calls: Array<{ sessionFile: string | undefined; transcript: boolean | undefined }>;
 		restore: () => void;
 	} {
-		const calls: Array<{ sessionFile: string | undefined; targetLoaded: boolean }> = [];
-		const setSessionFile = sessionManager.setSessionFile.bind(sessionManager);
-		let targetLoaded = false;
-		sessionManager.setSessionFile = async file => {
-			await setSessionFile(file);
-			targetLoaded = true;
-		};
+		const calls: Array<{ sessionFile: string | undefined; transcript: boolean | undefined }> = [];
 		const original = sessionManager.buildSessionContext.bind(sessionManager);
 		const patched = (options?: BuildSessionContextOptions): SessionContext => {
-			calls.push({ sessionFile: sessionManager.getSessionFile(), targetLoaded });
+			calls.push({ sessionFile: sessionManager.getSessionFile(), transcript: options?.transcript });
 			return original(options);
 		};
 		sessionManager.buildSessionContext = patched as SessionManager["buildSessionContext"];
@@ -102,7 +98,6 @@ describe("AgentSession.switchSession previous-context build", () => {
 			calls,
 			restore: () => {
 				sessionManager.buildSessionContext = original;
-				sessionManager.setSessionFile = setSessionFile;
 			},
 		};
 	}
@@ -134,10 +129,9 @@ describe("AgentSession.switchSession previous-context build", () => {
 			restore();
 		}
 
-		// Every build is for the adopted target. The previous session's display
-		// context must never materialize on a successful different-file switch.
-		expect(calls[0]).toEqual({ sessionFile: targetSessionFile!, targetLoaded: true });
-		expect(calls.every(call => call.targetLoaded && call.sessionFile === targetSessionFile)).toBe(true);
+		// The previous session's display context MUST NOT be materialized. Only
+		// the new target context (post-`setSessionFile`) should be built.
+		expect(calls).toEqual([{ sessionFile: targetSessionFile!, transcript: undefined }]);
 	});
 
 	it("builds the previous display context for same-session reloads", async () => {
@@ -161,8 +155,10 @@ describe("AgentSession.switchSession previous-context build", () => {
 
 		// Same-session reload must snapshot the pre-reload context so
 		// `#didSessionMessagesChange` can detect rollback edits.
-		expect(calls.filter(call => !call.targetLoaded)).toEqual([{ sessionFile, targetLoaded: false }]);
-		expect(calls.find(call => call.targetLoaded)).toEqual({ sessionFile, targetLoaded: true });
+		expect(calls).toEqual([
+			{ sessionFile: sessionFile!, transcript: undefined },
+			{ sessionFile: sessionFile!, transcript: undefined },
+		]);
 	});
 
 	it("restores the previous session when cwd adoption is rejected", async () => {

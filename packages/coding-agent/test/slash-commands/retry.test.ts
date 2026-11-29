@@ -1,8 +1,8 @@
 import { describe, expect, it, vi } from "bun:test";
-import type { InteractiveModeContext } from "@linxiraos/zeta/modes/types";
-import { executeAcpBuiltinSlashCommand } from "@linxiraos/zeta/slash-commands/acp-builtins";
-import { executeBuiltinSlashCommand } from "@linxiraos/zeta/slash-commands/builtin-registry";
-import type { SlashCommandRuntime } from "@linxiraos/zeta/slash-commands/types";
+import type { InteractiveModeContext } from "@oh-my-pi/pi-coding-agent/modes/types";
+import { executeAcpBuiltinSlashCommand } from "@oh-my-pi/pi-coding-agent/slash-commands/acp-builtins";
+import { executeBuiltinSlashCommand } from "@oh-my-pi/pi-coding-agent/slash-commands/builtin-registry";
+import type { SlashCommandRuntime } from "@oh-my-pi/pi-coding-agent/slash-commands/types";
 
 function createRuntime(didRetry: boolean) {
 	const retry = vi.fn(async () => didRetry);
@@ -15,6 +15,7 @@ function createRuntime(didRetry: boolean) {
 		runtime: {
 			ctx: {
 				session: { retry } as unknown as InteractiveModeContext["session"],
+				viewSession: { retry } as unknown as InteractiveModeContext["viewSession"],
 				composer: { setText } as unknown as InteractiveModeContext["composer"],
 				showStatus,
 			} as unknown as InteractiveModeContext,

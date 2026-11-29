@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
-import { buildModel } from "@linxiraos/pi-catalog/build";
-import { resolveJudgmentImageInput } from "@linxiraos/pi-catalog/compat/judgment-images";
+import { buildModel } from "@oh-my-pi/pi-catalog/build";
+import { resolveJudgmentImageInput } from "@oh-my-pi/pi-catalog/compat/judgment-images";
 
 const base = {
 	reasoning: false,

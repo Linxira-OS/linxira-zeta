@@ -2,9 +2,9 @@ import { afterEach, describe, expect, it, vi } from "bun:test";
 import * as fs from "node:fs/promises";
 import * as os from "node:os";
 import * as path from "node:path";
-import { CommandController } from "@linxiraos/zeta/modes/controllers/command-controller";
-import type { InteractiveModeContext, WorkingKind } from "@linxiraos/zeta/modes/types";
-import * as sessionWorktree from "@linxiraos/zeta/session/session-worktree";
+import { CommandController } from "@oh-my-pi/pi-coding-agent/modes/controllers/command-controller";
+import type { InteractiveModeContext, WorkingKind } from "@oh-my-pi/pi-coding-agent/modes/types";
+import * as sessionWorktree from "@oh-my-pi/pi-coding-agent/session/session-worktree";
 
 function createMoveContext(sourceDir: string, settingsFlush?: () => Promise<void>) {
 	const state = { cwd: sourceDir, movedTo: undefined as string | undefined, completedBtwVisible: true };
@@ -37,6 +37,7 @@ function createMoveContext(sourceDir: string, settingsFlush?: () => Promise<void
 		session: { isStreaming: false, moveSession },
 		sessionManager: {
 			getCwd: () => state.cwd,
+			getSessionId: () => "session-1",
 			captureState,
 			restoreState,
 			rollbackMove,
@@ -190,7 +191,7 @@ describe("CommandController /move", () => {
 			expect(state.movedTo).toBe(targetDir);
 			expect(state.completedBtwVisible).toBe(false);
 			expect(ctx.sessionManager.dropSession).not.toHaveBeenCalled();
-			expect(ctx.applyCwdChange).toHaveBeenCalledWith(targetDir);
+			expect(ctx.applyCwdChange).toHaveBeenCalledWith(targetDir, expect.objectContaining({ restore: false }));
 			expect(ctx.updateEditorBorderColor).toHaveBeenCalled();
 			expect(ctx.reloadTodos).toHaveBeenCalled();
 			expect(present).toHaveBeenCalled();
@@ -269,8 +270,8 @@ describe("CommandController /move", () => {
 			await controller.handleMoveCommand(targetDir);
 
 			expect(ctx.applyCwdChange).toHaveBeenCalledTimes(2);
-			expect(ctx.applyCwdChange).toHaveBeenNthCalledWith(1, targetDir);
-			expect(ctx.applyCwdChange).toHaveBeenNthCalledWith(2, targetDir);
+			expect(ctx.applyCwdChange).toHaveBeenNthCalledWith(1, targetDir, expect.objectContaining({ restore: false }));
+			expect(ctx.applyCwdChange).toHaveBeenNthCalledWith(2, targetDir, expect.objectContaining({ restore: true }));
 			expect(shutdown).not.toHaveBeenCalled();
 		} finally {
 			await fs.rm(sourceDir, { recursive: true, force: true });
@@ -504,40 +505,6 @@ describe("CommandController /move", () => {
 		} finally {
 			await fs.rm(sourceDir, { recursive: true, force: true });
 			await fs.rm(targetDir, { recursive: true, force: true });
-		}
-	});
-});
-
-describe("CommandController filesystem root semantics", () => {
-	afterEach(() => vi.restoreAllMocks());
-
-	it.if(process.platform !== "win32")("moves a bare / to the filesystem root on POSIX", async () => {
-		const sourceDir = await fs.mkdtemp(path.join(os.tmpdir(), "omp-move-root-"));
-		try {
-			const { ctx, state } = createMoveContext(sourceDir);
-			await new CommandController(ctx).handleMoveCommand("/");
-
-			expect(ctx.showError).not.toHaveBeenCalled();
-			expect(state.movedTo).toBe("/");
-			expect(ctx.applyCwdChange).toHaveBeenCalledWith("/");
-		} finally {
-			await fs.rm(sourceDir, { recursive: true, force: true });
-		}
-	});
-
-	it("refuses to create a missing directory when creation is disabled", async () => {
-		const sourceDir = await fs.mkdtemp(path.join(os.tmpdir(), "omp-move-existing-"));
-		const missing = path.join(sourceDir, "missing");
-		try {
-			const { ctx, state, withBtwSessionMove } = createMoveContext(sourceDir);
-			await new CommandController(ctx).handleMoveCommand(missing, { allowCreate: false });
-
-			expect(ctx.showError).toHaveBeenCalledWith(`Directory does not exist: ${missing}`);
-			expect(await fs.stat(missing).catch(() => null)).toBeNull();
-			expect(withBtwSessionMove).not.toHaveBeenCalled();
-			expect(state.cwd).toBe(sourceDir);
-		} finally {
-			await fs.rm(sourceDir, { recursive: true, force: true });
 		}
 	});
 });

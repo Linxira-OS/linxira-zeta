@@ -5,13 +5,13 @@ import {
 	MAX_TINY_MESSAGE_CHARS,
 	preprocessTinyMessage,
 	stripCodeBlocks,
-} from "@linxiraos/zeta/tiny/message-preproc";
+} from "@oh-my-pi/pi-coding-agent/tiny/message-preproc";
 import {
 	isAttachmentOnlyTitleInput,
 	isLowSignalTitleInput,
 	NO_TITLE_SENTINEL,
 	normalizeGeneratedTitle,
-} from "@linxiraos/zeta/tiny/text";
+} from "@oh-my-pi/pi-coding-agent/tiny/text";
 
 describe("stripCodeBlocks", () => {
 	it("drops fenced code blocks but keeps the surrounding prose", () => {

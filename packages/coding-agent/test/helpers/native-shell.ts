@@ -1,7 +1,7 @@
-import { encodeTsp, encodeTspJson } from "@linxiraos/pi-tui/native/apc";
-import { memoryTerminal } from "@linxiraos/pi-tui/testing/memory-terminal";
-import { currentTheme } from "@linxiraos/pi-tui/theme/runtime";
-import type { TspEvent, TspNode } from "@linxiraos/pi-wire";
+import { encodeTsp, encodeTspJson } from "@oh-my-pi/pi-tui/native/apc";
+import { memoryTerminal } from "@oh-my-pi/pi-tui/testing/memory-terminal";
+import { currentTheme } from "@oh-my-pi/pi-tui/theme/runtime";
+import type { TspEvent, TspNode } from "@oh-my-pi/pi-wire";
 import { FakeTern } from "../../../tui/test/native/fake-tern";
 import { Shell } from "../../src/ui/shell/shell";
 
@@ -48,7 +48,7 @@ export async function nativeShell(shell = new Shell(), options?: { readonly kind
 		if (event.type === "tsp" && (event.verb === "r" || event.verb === "e"))
 			term.feed(encodeTsp(event.verb, event.body, event.params));
 	});
-	await shell.start({ theme: currentTheme, driver: term.options, role: "zeta.session" });
+	await shell.start({ theme: currentTheme, driver: term.options, role: "omp.session" });
 	const sf = tern.frames[0]?.sf;
 	if (!shell.native() || !sf || !shell.host?.feature("aside")) throw new Error("The shell did not negotiate Tern");
 	const flush = () => {
@@ -132,6 +132,11 @@ export async function nativeShell(shell = new Shell(), options?: { readonly kind
 		node,
 		surface,
 		page,
+		/** Scroll operations received by the active native surface. */
+		scrolls() {
+			flush();
+			return surfaces()[0]?.[1].scrolls ?? [];
+		},
 		get,
 		tree,
 		children,

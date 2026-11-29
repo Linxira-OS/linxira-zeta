@@ -1,22 +1,21 @@
-// @ts-nocheck — merge checkpoint: test callsites lag the OMP 19.1 API migration
 import { afterAll, beforeAll, describe, expect, it } from "bun:test";
-import { Settings } from "@linxiraos/zeta/config/settings";
-import { disposeAllVmContexts } from "@linxiraos/zeta/eval/js/context-manager";
-import { createBrowserPrelude } from "@linxiraos/zeta/tools/browser";
+import { Settings } from "@oh-my-pi/pi-coding-agent/config/settings";
+import { disposeAllVmContexts } from "@oh-my-pi/pi-coding-agent/eval/js/context-manager";
+import { createBrowserPrelude } from "@oh-my-pi/pi-coding-agent/tools/browser";
 import {
 	acquireBrowser,
 	holdBrowser,
 	type PuppeteerBrowserHandle,
 	releaseBrowser,
-} from "@linxiraos/zeta/tools/browser/registry";
-import { releaseAllTabs } from "@linxiraos/zeta/tools/browser/tab-supervisor";
+} from "@oh-my-pi/pi-coding-agent/tools/browser/registry";
+import { releaseAllTabs } from "@oh-my-pi/pi-coding-agent/tools/browser/tab-supervisor";
 import {
 	WebMcpController,
 	type WebMcpEventsResult,
 	type WebMcpInvokeResult,
 	type WebMcpListResult,
-} from "@linxiraos/zeta/tools/browser/webmcp";
-import type { ToolSession } from "@linxiraos/zeta/tools/index";
+} from "@oh-my-pi/pi-coding-agent/tools/browser/webmcp";
+import type { ToolSession } from "@oh-my-pi/pi-coding-agent/tools/index";
 import { rejectionOf } from "../helpers/rejection";
 import { chromiumAvailable } from "./chromium-probe";
 
@@ -52,6 +51,7 @@ function createBrowserHost() {
 			"browser.enabled": true,
 			"browser.headless": true,
 			"browser.cmux": false,
+			"browser.tern": false,
 			"tools.maxTimeout": 0,
 		}),
 	};
@@ -186,9 +186,9 @@ describe.skipIf(!CHROMIUM_AVAILABLE)("browser WebMCP helpers", () => {
 		async () => {
 			const invoke = createBrowserHost();
 			using server = servePage(`<title>untouched</title>`);
-			// What the page itself can see of omp: an zetacode global, a wrapped platform method, a polyfilled context.
+			// What the page itself can see of omp: an omp global, a wrapped platform method, a polyfilled context.
 			const pageView = `JSON.stringify({
-  ompGlobals: Object.getOwnPropertyNames(globalThis).filter(name => name.startsWith("__zetaWebMcp")),
+  ompGlobals: Object.getOwnPropertyNames(globalThis).filter(name => name.startsWith("__ompWebMcp")),
   nativeRegisterTool: typeof ModelContext === "undefined"
     ? null
     : /\\[native code\\]/.test(Function.prototype.toString.call(ModelContext.prototype.registerTool)),
@@ -205,7 +205,7 @@ describe.skipIf(!CHROMIUM_AVAILABLE)("browser WebMCP helpers", () => {
 				secure,
 			);
 
-			// No secure context, so no platform API, and zetacode adds none.
+			// No secure context, so no platform API, and omp adds none.
 			await invoke(call("webmcp-untouched", "goto", ["data:text/html,<title>insecure</title>"]));
 			expect(JSON.parse(valueFrom<string>(await invoke(call("webmcp-untouched", "evaluate", [pageView]))))).toEqual({
 				ompGlobals: [],

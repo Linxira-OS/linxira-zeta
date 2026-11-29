@@ -3,10 +3,11 @@ import { beforeEach, describe, expect, it, spyOn } from "bun:test";
 import * as fs from "node:fs/promises";
 import * as os from "node:os";
 import * as path from "node:path";
-import { syncAllSessions } from "@linxiraos/pi-stats/aggregator";
-import { closeDb, getFileOffset, getRecentRequests, initDb } from "@linxiraos/pi-stats/db";
-import { getOverallStats } from "@linxiraos/pi-stats/rollup";
-import { getSessionsDir, getStatsDbPath } from "@linxiraos/pi-utils";
+import { syncAllSessions } from "@oh-my-pi/omp-stats/aggregator";
+import { closeDb, getFileOffset, getRecentRequests, initDb } from "@oh-my-pi/omp-stats/db";
+import * as parser from "@oh-my-pi/omp-stats/parser";
+import { getOverallStats } from "@oh-my-pi/omp-stats/rollup";
+import { getSessionsDir, getStatsDbPath } from "@oh-my-pi/pi-utils";
 import { installStatsTestIsolation } from "./helpers/temp-agent";
 
 const isolation = installStatsTestIsolation("@pi-stats-tail-");
@@ -15,7 +16,7 @@ beforeEach(() => {
 	const temp = isolation.current();
 	if (
 		!temp ||
-		path.resolve(os.homedir(), process.env.PI_CONFIG_DIR ?? "") !== temp.join(".zeta") ||
+		path.resolve(os.homedir(), process.env.PI_CONFIG_DIR ?? "") !== temp.join("config") ||
 		!getStatsDbPath().startsWith(`${temp.path()}${path.sep}`)
 	) {
 		throw new Error("Stats tests require an isolated temporary configuration and database");
@@ -439,6 +440,35 @@ describe("incremental stats ingestion", () => {
 		await syncAllSessions({ workers: 1 });
 		expect(getOverallStats().totalRequests).toBe(1);
 		await fs.writeFile(file, assistant("new"));
+		await syncAllSessions({ workers: 1 });
+		expect(
+			getRecentRequests()
+				.map(row => row.entryId)
+				.sort(),
+		).toEqual(["new", "shared"]);
+	});
+
+	it("recovers requests from an unchanged fork that was unreadable during reconciliation", async () => {
+		const original = await session(assistant("shared"));
+		await syncAllSessions({ workers: 1 });
+		const fork = path.join(path.dirname(original), "fork.jsonl");
+		await Bun.write(fork, assistant("shared"));
+		await syncAllSessions({ workers: 1 });
+		await fs.writeFile(original, assistant("new"));
+		await syncAllSessions({ workers: 1, files: [original] });
+
+		const parse = parser.parseSessionFile;
+		const probe = spyOn(parser, "parseSessionFile").mockImplementation((file, ...args) => {
+			if (file === fork) throw Object.assign(new Error("locked"), { code: "EACCES" });
+			return parse(file, ...args);
+		});
+		try {
+			await syncAllSessions({ workers: 1 });
+			expect(getRecentRequests().map(row => row.entryId)).toEqual(["new"]);
+		} finally {
+			probe.mockRestore();
+		}
+		closeDb();
 		await syncAllSessions({ workers: 1 });
 		expect(
 			getRecentRequests()

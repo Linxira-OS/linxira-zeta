@@ -48,10 +48,8 @@ CustomTool.execute(toolCallId, params, onUpdate, ctx, signal)
 `discoverAndLoadCustomTools(configuredPaths, cwd, builtInToolNames, pushPendingAction?, agentDir?)` merges:
 
 1. Capability providers (`toolCapability`), including:
-   - Native Zeta config (`<agentDir>/tools`, default `~/.zeta/agent/tools`; `.zeta/tools`)
-   - Claude config (`<Claude config dir>/tools`, default `~/.claude/tools`; `.claude/tools`)
-   - Codex config (`~/.codex/tools`, `.codex/tools`)
-   - Zeta package roots and Claude marketplace plugins
+   - Native OMP config (`<agentDir>/tools`, default `~/.zeta/agent/tools`; `.zeta/tools`)
+   - OMP package roots and marketplace plugins
 2. Enabled installed plugin manifests (user `~/.zeta/plugins` and the active project `.zeta/plugins` registry via the plugin loader; project packages shadow same-named user packages)
 3. Explicit configured paths passed to the loader
 
@@ -59,12 +57,11 @@ CustomTool.execute(toolCallId, params, onUpdate, ctx, signal)
 
 ### Important behavior
 
-- Foreign user directories are opt-in via `enabledProviders` (for example `"claude"` or `"codex"`); project directories remain discoverable unless the whole provider is disabled. `CLAUDE_CONFIG_DIR` also opts in the Claude user source.
 - Native user discovery follows the active profile and the supplied `agentDir`.
 - Duplicate resolved paths are deduplicated by discovery; `loadCustomTools` itself loads the supplied path list.
 - Filesystem tool name conflicts are rejected against the supplied built-in names and already-loaded custom tools. Configured paths are appended, not name overrides.
 - Invalid factory results are reported per array entry; valid entries from the same factory can still load. Import/factory failures are collected in `errors` without stopping later modules.
-- Automatic tool-directory scans discover `.ts` and `.js` modules; native Zeta discovery also checks immediate subdirectories for `index.ts`. Executable discovery excludes `.d.ts` and filters out metadata and scripts before tool-name deduplication. Declarative metadata such as `.md` and `.json` remains available to capability consumers but is not loaded as executable tools.
+- Automatic tool-directory scans discover `.ts` and `.js` modules; native OMP discovery also checks immediate subdirectories for `index.ts`. Executable discovery excludes `.d.ts` and filters out metadata and scripts before tool-name deduplication. Declarative metadata such as `.md` and `.json` remains available to capability consumers but is not loaded as executable tools.
 - `.mjs` and `.cjs` modules can be loaded through explicitly configured paths or declared plugin tool entries, but the tool-directory scans above do not discover them automatically. Explicitly configured `.md` or `.json` paths still produce a load error.
 - Relative configured paths are resolved from `cwd`; `~` is expanded.
 
@@ -73,7 +70,7 @@ CustomTool.execute(toolCallId, params, onUpdate, ctx, signal)
 A custom tool module must export a function (default export preferred):
 
 ```ts
-import type { CustomToolFactory } from "@linxiraos/zeta";
+import type { CustomToolFactory } from "@linxiraos/pi-coding-agent";
 
 const factory: CustomToolFactory = pi => ({
 	name: "repo_stats",
@@ -114,7 +111,7 @@ const factory: CustomToolFactory = pi => ({
 export default factory;
 ```
 
-Value imports of `@linxiraos/*` host packages (and their legacy `@mariozechner/*` / `@earendil-works/*` scopes) resolve to the copy Zeta itself runs, including in the compiled binary; the tool's other dependencies resolve from its own location. A tool module and its relative imports are evaluated once per process; each session calls the factory again.
+Value imports of `@linxiraos/*` host packages (and their legacy `@mariozechner/*` / `@earendil-works/*` scopes) resolve to the copy omp itself runs, including in the compiled binary; the tool's other dependencies resolve from its own location. A tool module and its relative imports are evaluated once per process; each session calls the factory again.
 
 Parameter schemas may use the Zod-compatible omptype builder (`pi.zod`), native omptype builder (`pi.arktype`), or legacy-compatible TypeBox shim (`pi.typebox`) and flow through the shared validation/wire pipeline.
 
@@ -136,8 +133,8 @@ From `types.ts` and `loader.ts`:
 - `arktype`: injected omptype `type(...)` builder
 - `zod`: injected Zod-compatible omptype builder
 - `typebox`: compatibility shim for legacy TypeBox-style schemas
-- `pi`: injected `@linxiraos/zeta` exports
-- `pushPendingAction(action)`: stage a preview action that is finalized by writing a plain-text reason to `xd://resolve` or `xd://reject`
+- `pi`: injected `@linxiraos/pi-coding-agent` exports
+- `pushPendingAction(action)`: stage a preview action that is finalized by running the `resolve` or `reject` command with a plain-text reason
 
 The loader starts with a no-op UI context and `hasUI: false`. Library hosts can
 call the returned `setUIContext(...)` when real UI is ready. Normal SDK
@@ -171,7 +168,8 @@ Although the public `CustomTool` type also declares `formatApprovalDetails`, the
 - Session bootstrap wraps included SDK-provided and discovered custom tools as extension tool definitions; library consumers may instead use `CustomToolAdapter` directly.
 - They are inserted into the session tool registry by name.
 - Unrestricted SDK bootstrap auto-enables custom and extension-registered tools unless the effective registry winner is hidden/default-inactive. Explicit `toolNames` can enable hidden tools. Restricted sessions exclude SDK-provided custom tools unless `allowRestrictedCustomTools: true`, and expose an opted-in custom tool only when its name appears in `toolNames`; ambient filesystem tool discovery is skipped.
-- With `tools.xdev` enabled and the `read`/`write` transport available, enabled discoverable tools are mounted under `xd://` rather than advertised as top-level functions. Explicitly requested tools and essential tools stay top-level.
+- With `tools.commands` enabled and the `bash` tool active, enabled discoverable tools are mounted as bash tool commands rather than advertised as top-level functions; without an active `bash` tool they stay ordinary top-level tools. Explicitly requested tools and essential tools stay top-level.
+- A mounted tool is presented by its bare name: the system-prompt catalog lists it with a one-line summary (the tool's `summary`, else the first non-empty line of its description), and `<name> --help` prints usage derived from its JSON schema — required top-level scalars as positionals, every field also as a flag (`--flag value`; booleans `--flag` / `--no-flag`), and `-j '<json>'` for a raw arguments object.
 - CLI `--tools` validates against the fully discovered session registry, including registered custom tools. Unknown names and unavailable built-ins produce distinct errors.
 
 ## Rendering hooks

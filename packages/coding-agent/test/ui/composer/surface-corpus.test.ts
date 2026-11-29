@@ -3,7 +3,7 @@
  * composer-owned part of every stage. The dock's tail — the attachment band
  * (while the stage shows it) and the composer — must match the viewport's
  * last rows and the cursor; their native nodes must match the dock's
- * `zeta.composer.chips` row and `zeta.editor` column. The status facts the
+ * `omp.composer.chips` row and `omp.editor` column. The status facts the
  * app slots into the composer are rebuilt from the stage's native tree (the
  * status line owns them); welcome, transcript and queued messages belong to
  * their own screens.
@@ -11,9 +11,9 @@
 import * as fs from "node:fs";
 import * as path from "node:path";
 import { describe, expect, test } from "bun:test";
-import { createRoot, type JSXNode, jsx, type Signal, signal, type UiNode } from "@linxiraos/pi-tui";
-import { paintNode } from "@linxiraos/pi-tui/term/paint";
-import { firstCellDiff } from "@linxiraos/pi-tui/testing/cells";
+import { createRoot, type JSXNode, jsx, type Signal, signal, type UiNode } from "@oh-my-pi/pi-tui";
+import { paintNode } from "@oh-my-pi/pi-tui/term/paint";
+import { firstCellDiff } from "@oh-my-pi/pi-tui/testing/cells";
 import {
 	CORPUS_DIR,
 	type CorpusCase,
@@ -22,7 +22,7 @@ import {
 	listCases,
 	loadCase,
 	stageNative,
-} from "@linxiraos/pi-tui/testing/corpus";
+} from "@oh-my-pi/pi-tui/testing/corpus";
 import { Composer, ComposerChips, type ComposerSlots } from "../../../src/ui/composer";
 import { fixtureProvider, key, sendKey, settle, subsetDiff } from "./harness";
 
@@ -94,11 +94,11 @@ describe.skipIf(!fs.existsSync(path.join(CORPUS_DIR, SCREEN)))(SCREEN, async () 
 					await settle();
 
 					const docked = dock(corpusCase, i);
-					const expectedComposer = docked.find(n => String(n.p?.role ?? "").startsWith("zeta.editor"));
+					const expectedComposer = docked.find(n => String(n.p?.role ?? "").startsWith("omp.editor"));
 					composer.setSlots(slots(expectedComposer));
 					const native = subsetDiff(expectedComposer, describeTree(composer.node, env), "$");
 					if (native) problems.push(`[${i}] ${label}: native ${native}`);
-					const expectedChips = docked.find(n => n.p?.role === "zeta.composer.chips");
+					const expectedChips = docked.find(n => n.p?.role === "omp.composer.chips");
 					const chipsNode = band.children()[0];
 					if (expectedChips || chipsNode) {
 						const diff = subsetDiff(expectedChips, chipsNode && describeTree(chipsNode, env), "$chips");

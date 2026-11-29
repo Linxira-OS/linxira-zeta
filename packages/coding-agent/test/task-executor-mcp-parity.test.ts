@@ -1,6 +1,5 @@
-// @ts-nocheck — merge checkpoint: test callsites lag the OMP 19.1 API migration
 import { describe, expect, it, vi } from "bun:test";
-import { INTENT_FIELD } from "@linxiraos/pi-wire";
+import { INTENT_FIELD } from "@oh-my-pi/pi-wire";
 import * as fs from "node:fs/promises";
 import * as os from "node:os";
 import * as path from "node:path";
@@ -9,7 +8,7 @@ import type { ExtensionRunner } from "../src/extensibility/extensions/runner";
 import type { RegisteredTool } from "../src/extensibility/extensions/types";
 import { wrapRegisteredTool } from "../src/extensibility/extensions/wrapper";
 import { MCPManager } from "../src/mcp/manager";
-import { DeferredMCPTool, MCPTool } from "../src/mcp/tool-bridge";
+import { MCPTool } from "../src/mcp/tool-bridge";
 import type { MCPServerConnection, MCPToolDefinition } from "../src/mcp/types";
 import { customToolToDefinition } from "../src/sdk";
 import { buildSystemPrompt, projectSystemPromptToolMetadata } from "../src/system-prompt";
@@ -45,12 +44,6 @@ function createCapturedConnection(calls: CapturedRequest[]): MCPServerConnection
 }
 
 describe("MCP tool strict declaration", () => {
-	it("declares strict:false on DeferredMCPTool", () => {
-		const connection = createCapturedConnection([]);
-		const tool = new DeferredMCPTool("srv", STRICT_TOOL, async () => connection);
-		expect(tool.strict).toBe(false);
-	});
-
 	it("survives the custom-tool → definition bridge into the registered session tool", () => {
 		const manager = new MCPManager(process.cwd());
 		vi.spyOn(manager, "getTools").mockReturnValue([new MCPTool(createCapturedConnection([]), STRICT_TOOL)]);

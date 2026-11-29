@@ -1,9 +1,9 @@
 import { afterEach, describe, expect, it } from "bun:test";
 import * as path from "node:path";
-import { MCPTransportError } from "@linxiraos/zeta/mcp/errors";
-import type { McpPeer } from "@linxiraos/zeta/mcp/host/peer";
-import { mcpUpstreams } from "@linxiraos/zeta/mcp/host/peers";
-import { MCPMeta, requestMeta } from "@linxiraos/zeta/mcp/protocol";
+import { MCPTransportError } from "@oh-my-pi/pi-coding-agent/mcp/errors";
+import type { McpPeer } from "@oh-my-pi/pi-coding-agent/mcp/host/peer";
+import { mcpUpstreams } from "@oh-my-pi/pi-coding-agent/mcp/host/peers";
+import { MCPMeta, requestMeta } from "@oh-my-pi/pi-coding-agent/mcp/protocol";
 import { FIXTURES, isAlive, realDeps, stdioSpec, toolJson } from "./upstream-support";
 
 const MODERN = path.join(FIXTURES, "modern-mcp.ts");
@@ -39,7 +39,7 @@ describe("modern peer over a subprocess", () => {
 		const result = await modern.request("tools/call", call("whoami"));
 
 		expect(result.resultType).toBe("complete");
-		expect(toolJson(result)).toEqual({ pid: modern.pid, calls: 1, client: "zeta-coding-agent" });
+		expect(toolJson(result)).toEqual({ pid: modern.pid, calls: 1, client: "omp-coding-agent" });
 	});
 
 	it("delivers progress for the request that asked for it, without the token", async () => {

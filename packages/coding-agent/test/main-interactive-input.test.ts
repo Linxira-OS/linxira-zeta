@@ -2,18 +2,18 @@ import { afterEach, describe, expect, it, vi } from "bun:test";
 import * as fs from "node:fs/promises";
 import * as os from "node:os";
 import * as path from "node:path";
-import { buildSkillPromptMessage, type Skill } from "@linxiraos/zeta/extensibility/skills";
-import { parseArgs } from "@linxiraos/zeta/cli/args";
-import { ModelRegistry } from "@linxiraos/zeta/config/model-registry";
-import { Settings } from "@linxiraos/zeta/config/settings";
-import { buildSessionOptions, readPipedInput, submitInteractiveInput } from "@linxiraos/zeta/main";
-import type { SubmittedUserInput } from "@linxiraos/zeta/modes/types";
-import { SKILL_PROMPT_MESSAGE_TYPE } from "@linxiraos/zeta/session/messages";
-import { discoverTitleSystemPromptFile } from "@linxiraos/zeta/system-prompt";
-import type { CreateAgentSessionOptions } from "@linxiraos/zeta/sdk";
-import { AuthStorage } from "@linxiraos/zeta/session/auth-storage";
-import { SessionManager } from "@linxiraos/zeta/session/session-manager";
-import { removeWithRetries } from "@linxiraos/pi-utils";
+import { buildSkillPromptMessage, type Skill } from "@oh-my-pi/pi-coding-agent/extensibility/skills";
+import { parseArgs } from "@oh-my-pi/pi-coding-agent/cli/args";
+import { ModelRegistry } from "@oh-my-pi/pi-coding-agent/config/model-registry";
+import { Settings } from "@oh-my-pi/pi-coding-agent/config/settings";
+import { buildSessionOptions, readPipedInput, submitInteractiveInput } from "@oh-my-pi/pi-coding-agent/main";
+import type { SubmittedUserInput } from "@oh-my-pi/pi-coding-agent/modes/types";
+import { SKILL_PROMPT_MESSAGE_TYPE } from "@oh-my-pi/pi-coding-agent/session/messages";
+import { discoverTitleSystemPromptFile } from "@oh-my-pi/pi-coding-agent/system-prompt";
+import type { CreateAgentSessionOptions } from "@oh-my-pi/pi-coding-agent/sdk";
+import { AuthStorage } from "@oh-my-pi/pi-coding-agent/session/auth-storage";
+import { SessionManager } from "@oh-my-pi/pi-coding-agent/session/session-manager";
+import { removeWithRetries } from "@oh-my-pi/pi-utils";
 
 const cleanupDirs: string[] = [];
 
@@ -33,10 +33,10 @@ function createInput(overrides: Partial<SubmittedUserInput> = {}): SubmittedUser
 }
 
 describe("discoverTitleSystemPromptFile", () => {
-	it("discovers TITLE_SYSTEM.md from the project Zeta config directory", async () => {
+	it("discovers TITLE_SYSTEM.md from the project omp config directory", async () => {
 		const projectDir = await fs.mkdtemp(path.join(os.tmpdir(), "omp-title-system-"));
 		cleanupDirs.push(projectDir);
-		const configDir = path.join(projectDir, ".zeta");
+		const configDir = path.join(projectDir, ".omp");
 		await fs.mkdir(configDir, { recursive: true });
 		const promptPath = path.join(configDir, "TITLE_SYSTEM.md");
 		await fs.writeFile(promptPath, "custom title prompt");
@@ -79,8 +79,8 @@ describe("system prompt template CLI resolution", () => {
 	it("discovers SYSTEM_TEMPLATE.md and preserves the raw template", async () => {
 		const projectDir = await fs.mkdtemp(path.join(os.tmpdir(), "omp-system-template-"));
 		cleanupDirs.push(projectDir);
-		await fs.mkdir(path.join(projectDir, ".zeta"), { recursive: true });
-		await fs.writeFile(path.join(projectDir, ".zeta", "SYSTEM_TEMPLATE.md"), "Hello {{model}}");
+		await fs.mkdir(path.join(projectDir, ".omp"), { recursive: true });
+		await fs.writeFile(path.join(projectDir, ".omp", "SYSTEM_TEMPLATE.md"), "Hello {{model}}");
 
 		const options = await buildPromptOptions(projectDir, []);
 
@@ -91,8 +91,8 @@ describe("system prompt template CLI resolution", () => {
 	it("lets an explicit literal prompt suppress discovered templates", async () => {
 		const projectDir = await fs.mkdtemp(path.join(os.tmpdir(), "omp-system-prompt-"));
 		cleanupDirs.push(projectDir);
-		await fs.mkdir(path.join(projectDir, ".zeta"), { recursive: true });
-		await fs.writeFile(path.join(projectDir, ".zeta", "SYSTEM_TEMPLATE.md"), "discovered");
+		await fs.mkdir(path.join(projectDir, ".omp"), { recursive: true });
+		await fs.writeFile(path.join(projectDir, ".omp", "SYSTEM_TEMPLATE.md"), "discovered");
 
 		const options = await buildPromptOptions(projectDir, ["--system-prompt", "inline literal"]);
 
@@ -124,7 +124,7 @@ describe("submitInteractiveInput", () => {
 			...skillPromptBuilder,
 			prompt: vi.fn(async () => true),
 			promptCustomMessage: vi.fn(async () => true),
-			resume: vi.fn(async () => "continue" as const),
+			resume: vi.fn(async () => {}),
 			isStreaming: false,
 		};
 		const input = createInput({ text: ".", started: true, resume: true });
@@ -144,7 +144,7 @@ describe("submitInteractiveInput", () => {
 			...skillPromptBuilder,
 			prompt: vi.fn(async () => true),
 			promptCustomMessage: vi.fn(async () => true),
-			resume: vi.fn(async () => "continue" as const),
+			resume: vi.fn(async () => {}),
 			isStreaming: false,
 		};
 		const input = createInput();
@@ -163,7 +163,7 @@ describe("submitInteractiveInput", () => {
 			...skillPromptBuilder,
 			prompt: vi.fn(async () => true),
 			promptCustomMessage: vi.fn(async () => true),
-			resume: vi.fn(async () => "continue" as const),
+			resume: vi.fn(async () => {}),
 			isStreaming: false,
 		};
 		const input = createInput({ text: "continue goal", customType: "goal-continuation" });
@@ -192,7 +192,7 @@ describe("submitInteractiveInput", () => {
 			...skillPromptBuilder,
 			prompt: vi.fn(async () => true),
 			promptCustomMessage: vi.fn(async () => true),
-			resume: vi.fn(async () => "continue" as const),
+			resume: vi.fn(async () => {}),
 			isStreaming: false,
 		};
 		const input = createInput({ text: "loop prompt" });
@@ -209,7 +209,7 @@ describe("submitInteractiveInput", () => {
 			...skillPromptBuilder,
 			prompt: vi.fn(async () => true),
 			promptCustomMessage: vi.fn(async () => true),
-			resume: vi.fn(async () => "continue" as const),
+			resume: vi.fn(async () => {}),
 			isStreaming: true,
 		};
 		const input = createInput({ text: "interrupt now", streamingBehavior: "steer" });
@@ -233,7 +233,7 @@ describe("submitInteractiveInput", () => {
 			...skillPromptBuilder,
 			prompt: vi.fn(async () => false),
 			promptCustomMessage: vi.fn(async () => true),
-			resume: vi.fn(async () => "continue" as const),
+			resume: vi.fn(async () => {}),
 			isStreaming: false,
 		};
 		const input = createInput({ text: "/void-cmd" });
@@ -255,7 +255,7 @@ describe("submitInteractiveInput", () => {
 			...skillPromptBuilder,
 			prompt: vi.fn(async () => true),
 			promptCustomMessage: vi.fn(async () => true),
-			resume: vi.fn(async () => "continue" as const),
+			resume: vi.fn(async () => {}),
 			isStreaming: false,
 		};
 		const input = createInput({ text: "repeat me" });
@@ -276,7 +276,7 @@ describe("submitInteractiveInput", () => {
 			...skillPromptBuilder,
 			prompt: vi.fn(async () => false),
 			promptCustomMessage: vi.fn(async () => true),
-			resume: vi.fn(async () => "continue" as const),
+			resume: vi.fn(async () => {}),
 			isStreaming: false,
 		};
 		const input = createInput({ text: "/other-cmd" });
@@ -299,7 +299,7 @@ describe("submitInteractiveInput", () => {
 				throw new Error("attachment too large");
 			}),
 			promptCustomMessage: vi.fn(async () => true),
-			resume: vi.fn(async () => "continue" as const),
+			resume: vi.fn(async () => {}),
 			isStreaming: false,
 		};
 		const input = createInput({ text: "failing body" });
@@ -322,7 +322,7 @@ describe("submitInteractiveInput", () => {
 			...skillPromptBuilder,
 			prompt: vi.fn(async () => true),
 			promptCustomMessage: vi.fn(async () => true),
-			resume: vi.fn(async () => "continue" as const),
+			resume: vi.fn(async () => {}),
 			isStreaming: false,
 		};
 		const input = createInput({ text: "/skill:recap what changed" });

@@ -1,21 +1,21 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "bun:test";
 import { scheduler } from "node:timers/promises";
-import { completeSimple, streamSimple } from "@linxiraos/pi-ai";
-import * as AIError from "@linxiraos/pi-ai/error";
-import * as codexAttestation from "@linxiraos/pi-ai/providers/openai-codex-attestation";
+import { completeSimple, streamSimple } from "@oh-my-pi/pi-ai";
+import * as AIError from "@oh-my-pi/pi-ai/error";
+import * as codexAttestation from "@oh-my-pi/pi-ai/providers/openai-codex-attestation";
 import {
 	buildTransformedCodexRequestBody,
 	createOpenAICodexCompatibilityMetadata,
 	openCodexCompactionEventStream,
 	prewarmOpenAICodexResponses,
 	streamOpenAICodexResponses,
-} from "@linxiraos/pi-ai/providers/openai-codex-responses";
+} from "@oh-my-pi/pi-ai/providers/openai-codex-responses";
 import {
 	getCodexProviderSessionState,
 	getOpenAICodexTransportDetails,
 	getOpenAICodexWebSocketDebugStats,
 	resetOpenAICodexHistoryAfterCompaction,
-} from "@linxiraos/pi-ai/providers/openai-codex-state";
+} from "@oh-my-pi/pi-ai/providers/openai-codex-state";
 import type {
 	CodexCompactionRequestContext,
 	Context,
@@ -23,13 +23,13 @@ import type {
 	Model,
 	ModelSpec,
 	ProviderSessionState,
-} from "@linxiraos/pi-ai/types";
-import { __resetProxyCache } from "@linxiraos/pi-ai/utils/proxy";
-import { extractProviderRetryHint } from "@linxiraos/pi-ai/utils/retry-after";
-import { validateToolArguments } from "@linxiraos/pi-ai/utils/validation";
-import { buildModel } from "@linxiraos/pi-catalog/build";
-import { Effort } from "@linxiraos/pi-catalog/effort";
-import * as piUtils from "@linxiraos/pi-utils";
+} from "@oh-my-pi/pi-ai/types";
+import { __resetProxyCache } from "@oh-my-pi/pi-ai/utils/proxy";
+import { extractProviderRetryHint } from "@oh-my-pi/pi-ai/utils/retry-after";
+import { validateToolArguments } from "@oh-my-pi/pi-ai/utils/validation";
+import { buildModel } from "@oh-my-pi/pi-catalog/build";
+import { Effort } from "@oh-my-pi/pi-catalog/effort";
+import * as piUtils from "@oh-my-pi/pi-utils";
 import { withEnv } from "./helpers";
 
 const { getAgentDir, setAgentDir, TempDir } = piUtils;
@@ -370,6 +370,160 @@ class MockWebSocket {
 }
 
 describe("openai-codex streaming", () => {
+	it("notifies response observers of SSE metadata before reading the body", async () => {
+		const model = { ...createCodexTestModel("https://chatgpt.com/backend-api"), preferWebsockets: false };
+		const order: string[] = [];
+		const onResponse = vi.fn(async () => {
+			await Promise.resolve();
+			order.push("observer");
+		});
+		const body = new ReadableStream<Uint8Array>(
+			{
+				pull(controller) {
+					order.push("body");
+					controller.enqueue(new TextEncoder().encode(createCompletedCodexSse("Hello")));
+					controller.close();
+				},
+			},
+			{ highWaterMark: 0 },
+		);
+		const result = await streamOpenAICodexResponses(model, createCodexTestContext(), {
+			apiKey: createCodexTestToken(),
+			fetch: async () =>
+				new Response(body, {
+					headers: {
+						"content-type": "text/event-stream",
+						"x-request-id": "req_sse",
+						"x-codex-primary-used-percent": "42",
+					},
+				}),
+			onResponse,
+		}).result();
+
+		expect(result.stopReason).toBe("stop");
+		expect(onResponse).toHaveBeenCalledTimes(1);
+		expect(onResponse).toHaveBeenCalledWith(
+			{
+				status: 200,
+				headers: {
+					"content-type": "text/event-stream",
+					"x-request-id": "req_sse",
+					"x-codex-primary-used-percent": "42",
+				},
+				requestId: "req_sse",
+			},
+			model,
+		);
+		expect(order).toEqual(["observer", "body"]);
+	});
+
+	it.each(["new", "prewarmed"])("notifies response observers once on a reused %s WebSocket", async opening => {
+		const order: string[] = [];
+		let upgrades = 0;
+		let requests = 0;
+		const server = Bun.serve<undefined>({
+			hostname: "127.0.0.1",
+			port: 0,
+			fetch(request, server) {
+				if (
+					server.upgrade(request, {
+						data: undefined,
+						headers: { "x-request-id": "req_upgrade", "x-codex-primary-used-percent": "43" },
+					})
+				) {
+					upgrades += 1;
+					return;
+				}
+				return new Response("Expected a WebSocket upgrade", { status: 400 });
+			},
+			websocket: {
+				message(socket) {
+					order.push("request");
+					const sse = createStatefulCodexSse("Hello", `resp_${++requests}`);
+					for (const frame of sse.trimEnd().split("\n\n")) socket.send(frame.slice("data: ".length));
+				},
+			},
+		});
+		const model = createCodexTestModel(server.url.href);
+		const onResponse = vi.fn(async () => {
+			await Promise.resolve();
+			order.push("observer");
+		});
+		const providerSessionState = new Map<string, ProviderSessionState>();
+		try {
+			const context = createCodexTestContext();
+			const options = {
+				apiKey: createCodexTestToken(),
+				sessionId: "ws-response-observer",
+				providerSessionState,
+				onResponse,
+			};
+			if (opening === "prewarmed") {
+				await prewarmOpenAICodexResponses(model, { ...options, captureResponseHeaders: true });
+			}
+			const first = await streamOpenAICodexResponses(model, context, options).result();
+			expect(first.stopReason).toBe("stop");
+			const second = await streamOpenAICodexResponses(
+				model,
+				{ ...context, messages: [...context.messages, first, { role: "user", content: "Next", timestamp: 2 }] },
+				options,
+			).result();
+			expect(second.stopReason).toBe("stop");
+			expect(onResponse).toHaveBeenCalledTimes(1);
+			expect(onResponse).toHaveBeenCalledWith(
+				expect.objectContaining({
+					status: 101,
+					headers: expect.objectContaining({
+						"x-request-id": "req_upgrade",
+						"x-codex-primary-used-percent": "43",
+					}),
+					requestId: "req_upgrade",
+					metadata: { transport: "websocket", phase: "handshake" },
+				}),
+				model,
+			);
+			expect(upgrades).toBe(1);
+			expect(order).toEqual(["observer", "request", "request"]);
+		} finally {
+			for (const state of providerSessionState.values()) state.close();
+			await server.stop(true);
+		}
+	});
+
+	it("falls back to SSE after one rejected upgrade while a response observer inspects it", async () => {
+		let upgrades = 0;
+		const server = Bun.serve({
+			hostname: "127.0.0.1",
+			port: 0,
+			fetch(request) {
+				if (request.headers.get("upgrade")?.toLowerCase() === "websocket") {
+					upgrades += 1;
+					return new Response("Forbidden", { status: 403 });
+				}
+				return new Response(createCompletedCodexSse("Hello"), {
+					headers: { "content-type": "text/event-stream", "x-request-id": "req_sse" },
+				});
+			},
+		});
+		const onResponse = vi.fn(async () => {});
+		try {
+			const model = createCodexTestModel(server.url.href);
+			const result = await streamOpenAICodexResponses(model, createCodexTestContext(), {
+				apiKey: createCodexTestToken(),
+				sessionId: "ws-rejected-observer",
+				providerSessionState: new Map(),
+				onResponse,
+			}).result();
+
+			expect(result.stopReason).toBe("stop");
+			expect(upgrades).toBe(1);
+			expect(onResponse).toHaveBeenCalledTimes(1);
+			expect(onResponse).toHaveBeenCalledWith(expect.objectContaining({ status: 200, requestId: "req_sse" }), model);
+		} finally {
+			await server.stop(true);
+		}
+	});
+
 	it.each(["arguments.done", "output_item.done", "terminal"])(
 		"refuses truncated final JSON via %s",
 		async finalizer => {
@@ -486,7 +640,7 @@ describe("openai-codex streaming", () => {
 		expect(requestUrl).toBe("http://127.0.0.1:2455/backend-api/codex/responses");
 		expect(requestHeaders?.get("Authorization")).toBe("Bearer opaque-proxy-key");
 		expect(requestHeaders?.has("chatgpt-account-id")).toBe(false);
-		expect(requestHeaders?.get("originator")).toBe("zeta");
+		expect(requestHeaders?.get("originator")).toBe("omp");
 		// An opaque proxy key is not a JWT, so no residency claim to declare.
 		expect(requestHeaders?.has("x-openai-internal-codex-residency")).toBe(false);
 	});
@@ -608,7 +762,7 @@ describe("openai-codex streaming", () => {
 		expect(capturedHeaders?.authorization).toBe("Bearer opaque-proxy-key");
 		expect(capturedHeaders?.["chatgpt-account-id"]).toBeUndefined();
 		expect(capturedHeaders?.["openai-beta"]).toBe("responses_websockets=2026-02-06");
-		expect(capturedHeaders?.originator).toBe("zeta");
+		expect(capturedHeaders?.originator).toBe("omp");
 		expect(capturedHeaders?.["x-openai-internal-codex-residency"]).toBeUndefined();
 	});
 
@@ -2264,7 +2418,7 @@ describe("openai-codex streaming", () => {
 				const headers = init?.headers instanceof Headers ? init.headers : undefined;
 				expect(headers?.get("Authorization")).toBe(`Bearer ${token}`);
 				expect(headers?.get("chatgpt-account-id")).toBe("acc_test");
-				expect(headers?.get("originator")).toBe("zeta");
+				expect(headers?.get("originator")).toBe("omp");
 				expect(headers?.get("accept")).toBe("text/event-stream");
 				expect(headers?.has("x-api-key")).toBe(false);
 				return new Response(stream, {
@@ -7448,7 +7602,7 @@ describe("openai-codex streaming", () => {
 		).result();
 
 		expect(requestTurnStates).toEqual([null, "turn-state-1", "turn-state-1", null]);
-	}, 20_000);
+	});
 
 	it("isolates turn-state by credential, backend, model, and Responses Lite mode", async () => {
 		using tempDir = TempDir.createSync("@pi-codex-stream-");
@@ -7793,7 +7947,7 @@ describe("openai-codex streaming", () => {
 		).result();
 
 		expect(requestTurnStates).toEqual([null, "meta-turn-state-1"]);
-	}, 20_000);
+	});
 
 	it("drops stale frames from a prior response before sending the next websocket request", async () => {
 		using tempDir = TempDir.createSync("@pi-codex-stream-");

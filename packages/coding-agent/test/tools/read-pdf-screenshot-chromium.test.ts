@@ -3,18 +3,18 @@ import * as fs from "node:fs/promises";
 import * as os from "node:os";
 import * as path from "node:path";
 import { deflateSync } from "node:zlib";
-import { Settings } from "@linxiraos/zeta/config/settings";
-import type { ToolSession } from "@linxiraos/zeta/tools";
+import { Settings } from "@oh-my-pi/pi-coding-agent/config/settings";
+import type { ToolSession } from "@oh-my-pi/pi-coding-agent/tools";
 import {
 	acquireBrowser,
 	type BrowserHandle,
 	holdBrowser,
 	releaseBrowser,
-} from "@linxiraos/zeta/tools/browser/registry";
-import { decodePng } from "@linxiraos/zeta/tools/browser/screenshot";
-import { releaseAllTabs } from "@linxiraos/zeta/tools/browser/tab-supervisor";
-import { renderPdfPageScreenshot } from "@linxiraos/zeta/tools/read-pdf";
-import { removeWithRetries } from "@linxiraos/pi-utils";
+} from "@oh-my-pi/pi-coding-agent/tools/browser/registry";
+import { decodePng } from "@oh-my-pi/pi-coding-agent/tools/browser/screenshot";
+import { releaseAllTabs } from "@oh-my-pi/pi-coding-agent/tools/browser/tab-supervisor";
+import { renderPdfPageScreenshot } from "@oh-my-pi/pi-coding-agent/tools/read-pdf";
+import { removeWithRetries } from "@oh-my-pi/pi-utils";
 import { chromiumAvailable } from "./chromium-probe";
 
 const CHROMIUM_AVAILABLE = await chromiumAvailable();
@@ -130,7 +130,7 @@ describe.skipIf(!CHROMIUM_AVAILABLE)("PDF page screenshots in Chromium", () => {
 				hasUI: false,
 				getSessionFile: () => null,
 				getSessionSpawns: () => "*",
-				settings: Settings.isolated({ "browser.headless": true, "browser.cmux": false }),
+				settings: Settings.isolated({ "browser.headless": true, "browser.cmux": false, "browser.tern": false }),
 			} as ToolSession;
 			// Production renders on the long-lived project-shared Chromium; under `bun test` the
 			// registry launches a process-local one instead and closes it once its last tab goes.

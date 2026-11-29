@@ -1,5 +1,5 @@
 import { describe, expect, it, spyOn } from "bun:test";
-import { Tokenizer } from "@linxiraos/pi-agent-core";
+import { Tokenizer } from "@oh-my-pi/pi-agent-core";
 import type {
 	AssistantMessage,
 	Context,
@@ -8,19 +8,19 @@ import type {
 	Model,
 	TextContent,
 	ToolResultMessage,
-} from "@linxiraos/pi-ai";
-import { transformMessages } from "@linxiraos/pi-ai/providers/transform-messages";
-import { buildModel } from "@linxiraos/pi-catalog/build";
-import { getBundledModel } from "@linxiraos/pi-catalog/models";
+} from "@oh-my-pi/pi-ai";
+import { transformMessages } from "@oh-my-pi/pi-ai/providers/transform-messages";
+import { buildModel } from "@oh-my-pi/pi-catalog/build";
+import { getBundledModel } from "@oh-my-pi/pi-catalog/models";
 import toolResultNote from "../src/prompts/system/snapcompact-toolresult-note.md" with { type: "text" };
 import {
 	estimateInlineSavings,
 	planInlineSwaps,
 	type SnapcompactInlineOptions,
 	SnapcompactInlineTransformer,
-} from "@linxiraos/zeta/session/snapcompact-inline";
-import type { ReadToolDetails } from "@linxiraos/zeta/tools/details/read";
-import * as snapcompact from "@linxiraos/zeta-compact";
+} from "@oh-my-pi/pi-coding-agent/session/snapcompact-inline";
+import type { ReadToolDetails } from "@oh-my-pi/pi-coding-agent/tools/details/read";
+import * as snapcompact from "@oh-my-pi/snapcompact";
 import { createAssistantMessage } from "./helpers/agent-session-setup";
 
 /**
@@ -108,6 +108,21 @@ function imageCount(context: Context): number {
 }
 
 describe("SnapcompactInlineTransformer", () => {
+	it("keeps the system prompt and tool output as text when no face covers them", async () => {
+		const text = `${LARGE} \u{10FFFF}`;
+		const options = withTestShape({ renderSystemPrompt: "all", renderToolResults: true });
+		const context = { systemPrompt: [text], messages: [userMessage("go"), toolResult("call_1", text)] };
+		const model = makeModel();
+		const render = spyOn(snapcompact, "renderMany");
+		try {
+			expect(await new SnapcompactInlineTransformer(options).transform(context, model)).toBe(context);
+			expect(estimateInlineSavings({ options, model, ...context }).savedTokens).toBe(0);
+			expect(render).not.toHaveBeenCalled();
+		} finally {
+			render.mockRestore();
+		}
+	});
+
 	it("is a no-op for text-only models", async () => {
 		const transformer = new SnapcompactInlineTransformer(
 			withTestShape({ renderSystemPrompt: "all", renderToolResults: true }),
@@ -368,10 +383,10 @@ describe("SnapcompactInlineTransformer", () => {
 
 	it("applies option changes on the next request, re-rendering cached frames when the shape changes", async () => {
 		const options = withTestShape({ renderSystemPrompt: "none", renderToolResults: false });
-		const renderedFonts: string[] = [];
+		const renderedCellWidths: number[] = [];
 		const transformer = new SnapcompactInlineTransformer(options, undefined, {
 			async framesFor(text, shape) {
-				renderedFonts.push(shape.font);
+				renderedCellWidths.push(shape.cellWidth);
 				return Array.from({ length: snapcompact.frames(text, { shape }) }, () => ({
 					type: "image" as const,
 					data: "ZnJhbWU=",
@@ -382,20 +397,20 @@ describe("SnapcompactInlineTransformer", () => {
 		const context = makeContext();
 
 		expect(await transformer.transform(context, makeModel())).toBe(context);
-		expect(renderedFonts).toEqual([]);
+		expect(renderedCellWidths).toEqual([]);
 
 		// Both large results (call_1, call_3) render once each.
 		options.renderToolResults = true;
 		expect(imageCount(await transformer.transform(context, makeModel()))).toBeGreaterThan(0);
-		expect(renderedFonts).toEqual(["6x12", "6x12"]);
+		expect(renderedCellWidths).toEqual([6, 6]);
 
 		// Same shape → served from the frame cache.
 		await transformer.transform(context, makeModel());
-		expect(renderedFonts).toEqual(["6x12", "6x12"]);
+		expect(renderedCellWidths).toEqual([6, 6]);
 
 		options.shape = "8x13-bw";
 		expect(imageCount(await transformer.transform(context, makeModel()))).toBeGreaterThan(0);
-		expect(renderedFonts).toEqual(["6x12", "6x12", "8x13", "8x13"]);
+		expect(renderedCellWidths).toEqual([6, 6, 8, 8]);
 	});
 
 	it("reports per-tool-result savings to the sink for each imaged result only", async () => {

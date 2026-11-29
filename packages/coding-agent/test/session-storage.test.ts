@@ -8,14 +8,14 @@ import {
 	IndexedSessionStorage,
 	type SessionStorageBackend,
 	type SessionStorageIndexEntry,
-} from "@linxiraos/zeta/session/indexed-session-storage";
+} from "@oh-my-pi/pi-coding-agent/session/indexed-session-storage";
 import {
 	FileSessionStorage,
 	SessionLockError,
 	SessionWriteConflictError,
 	type WriteTextAtomicOptions,
-} from "@linxiraos/zeta/session/session-storage";
-import { type SessionTitleUpdate, serializeTitleSlot } from "@linxiraos/zeta/session/session-title-slot";
+} from "@oh-my-pi/pi-coding-agent/session/session-storage";
+import { type SessionTitleUpdate, serializeTitleSlot } from "@oh-my-pi/pi-coding-agent/session/session-title-slot";
 
 class ControlledTitleUpdateBackend implements SessionStorageBackend {
 	readonly #sessionPath: string;
@@ -177,6 +177,22 @@ describe("FileSessionStorage writer", () => {
 		expect(fs.readFileSync(sessionPath, "utf8")).toBe("one\n");
 		appendSync("two\n");
 		expect(fs.readFileSync(sessionPath, "utf8")).toBe("one\ntwo\n");
+		void writer.close();
+	});
+
+	it("lands a fire-and-forget append before a size-checked rewrite in the same turn", () => {
+		const sessionPath = path.join(tempDir, "submit.jsonl");
+		fs.writeFileSync(sessionPath, "header\n");
+		const writer = storage.openWriter(sessionPath);
+		// The session manager counts a line durable once append returns and hands
+		// that size to its next synchronous rewrite (exit flush, recovery) as the
+		// conflict check. A line still in flight then would fail the check, or land
+		// on the inode the rewrite replaced and be lost.
+		void writer.append("prompt\n");
+		storage.writeTextSync(sessionPath, "header\nprompt\nreply\n", {
+			expectedSize: Buffer.byteLength("header\nprompt\n"),
+		});
+		expect(fs.readFileSync(sessionPath, "utf8")).toBe("header\nprompt\nreply\n");
 		void writer.close();
 	});
 

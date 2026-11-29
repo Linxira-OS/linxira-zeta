@@ -21,7 +21,7 @@ export function createSessionSwitchRecorder(options: {
   let timer: ReturnType<typeof setInterval> | undefined;
   let observer: PerformanceObserver | undefined;
   const counters = (deep: boolean): Counters => {
-    const result: Record<string, number> = { ...(options.memory?.() ?? {}), ...(options.resources?.() ?? {}) };
+    const result: Record<string, number> = { ...options.memory?.(), ...options.resources?.() };
     for (const read of readers) {
       try { for (const [key, value] of Object.entries(read(deep))) result[key] = (result[key] ?? 0) + value; } catch { /* diagnostics are best effort */ }
     }

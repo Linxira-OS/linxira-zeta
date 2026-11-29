@@ -1,4 +1,3 @@
-// @ts-nocheck — merge checkpoint: test callsites lag the OMP 19.1 API migration
 /**
  * Regression tests for issue #3963: the browser tool leaks Chromium/Puppeteer
  * resources at two termination boundaries.
@@ -18,19 +17,19 @@
  */
 
 import { afterEach, describe, expect, it, spyOn, vi } from "bun:test";
-import type { CmuxKind } from "@linxiraos/zeta/tools/browser/cmux/rpc";
-import { CmuxSocketClient } from "@linxiraos/zeta/tools/browser/cmux/socket-client";
-import { acquireBrowser, getBrowsersMapForTest } from "@linxiraos/zeta/tools/browser/registry";
+import type { CmuxKind } from "@oh-my-pi/pi-coding-agent/tools/browser/cmux/rpc";
+import { CmuxSocketClient } from "@oh-my-pi/pi-coding-agent/tools/browser/cmux/socket-client";
+import { acquireBrowser, getBrowsersMapForTest } from "@oh-my-pi/pi-coding-agent/tools/browser/registry";
 import {
 	acquireTab,
 	getTabsMapForTest,
 	releaseTab,
 	releaseTabsForOwner,
-} from "@linxiraos/zeta/tools/browser/tab-supervisor";
-import { ToolAbortError } from "@linxiraos/zeta/tools/tool-errors";
-import { createBrowserPrelude } from "@linxiraos/zeta/tools/browser";
-import { Settings } from "@linxiraos/zeta/config/settings";
-import type { ToolSession } from "@linxiraos/zeta/tools";
+} from "@oh-my-pi/pi-coding-agent/tools/browser/tab-supervisor";
+import { ToolAbortError } from "@oh-my-pi/pi-coding-agent/tools/tool-errors";
+import { createBrowserPrelude } from "@oh-my-pi/pi-coding-agent/tools/browser";
+import { Settings } from "@oh-my-pi/pi-coding-agent/config/settings";
+import type { ToolSession } from "@oh-my-pi/pi-coding-agent/tools";
 
 function makeSession(ownerId?: string): ToolSession {
 	return {

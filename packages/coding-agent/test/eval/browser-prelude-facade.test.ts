@@ -1,14 +1,13 @@
-// @ts-nocheck — merge checkpoint: test callsites lag the OMP 19.1 API migration
 import { afterAll, describe, expect, it } from "bun:test";
 import { createContext, runInContext } from "node:vm";
-import { Settings } from "@linxiraos/zeta/config/settings";
-import { disposeAllVmContexts } from "@linxiraos/zeta/eval/js/context-manager";
-import { executeJs } from "@linxiraos/zeta/eval/js/executor";
-import type { EvalPreludeDefinition } from "@linxiraos/zeta/eval/preludes";
-import { disposeAllKernelSessions, executePython } from "@linxiraos/zeta/eval/py/executor";
-import type { ToolSession } from "@linxiraos/zeta/sdk";
-import { createBrowserPrelude } from "@linxiraos/zeta/tools/browser";
-import type { ObservationEntry } from "@linxiraos/zeta/tools/browser/tab-protocol";
+import { Settings } from "@oh-my-pi/pi-coding-agent/config/settings";
+import { disposeAllVmContexts } from "@oh-my-pi/pi-coding-agent/eval/js/context-manager";
+import { executeJs } from "@oh-my-pi/pi-coding-agent/eval/js/executor";
+import type { EvalPreludeDefinition } from "@oh-my-pi/pi-coding-agent/eval/preludes";
+import { disposeAllKernelSessions, executePython } from "@oh-my-pi/pi-coding-agent/eval/py/executor";
+import type { ToolSession } from "@oh-my-pi/pi-coding-agent/sdk";
+import { createBrowserPrelude } from "@oh-my-pi/pi-coding-agent/tools/browser";
+import type { ObservationEntry } from "@oh-my-pi/pi-coding-agent/tools/browser/tab-protocol";
 import { chromiumAvailable } from "../tools/chromium-probe";
 
 interface FacadeResponse {
@@ -74,6 +73,8 @@ function makeSession(getPreludes?: () => readonly EvalPreludeDefinition[]): Tool
 			"browser.headless": true,
 			"browser.relay": false,
 			"browser.cmux": false,
+			"browser.tern": false,
+			"tools.outputMaxColumns": 256,
 		}),
 		...(getPreludes === undefined ? {} : { getEvalPreludes: getPreludes }),
 	};
@@ -97,8 +98,8 @@ function recorderDefinition(session: ToolSession, calls: unknown[]): EvalPrelude
 function recordingFacade() {
 	const calls: unknown[] = [];
 	const context = createContext({
-		__zeta_log__: () => {},
-		__zeta_prelude__: async (_name: string, parameters: unknown) => {
+		__omp_log__: () => {},
+		__omp_prelude__: async (_name: string, parameters: unknown) => {
 			calls.push(parameters);
 			return responseFor(parameters);
 		},
@@ -118,8 +119,8 @@ describe("browser JavaScript facade", () => {
 		const session = makeSession();
 		const prelude = createBrowserPrelude(session);
 		const context = createContext({
-			__zeta_log__: (_level: string, value: unknown) => displays.push(value),
-			__zeta_prelude__: async (name: string, parameters: unknown) => {
+			__omp_log__: (_level: string, value: unknown) => displays.push(value),
+			__omp_prelude__: async (name: string, parameters: unknown) => {
 				expect(name).toBe("browser");
 				calls.push(parameters);
 				return responseFor(parameters);
@@ -181,7 +182,7 @@ describe("browser JavaScript facade", () => {
 				chain: [
 					{
 						method: "evaluate",
-						args: [{ __zeta_fn: "value => value.length" }, "save", { __zeta_re: { source: "save", flags: "i" } }],
+						args: [{ __omp_fn: "value => value.length" }, "save", { __omp_re: { source: "save", flags: "i" } }],
 					},
 				],
 			},
@@ -199,15 +200,7 @@ describe("browser JavaScript facade", () => {
 	});
 
 	it("refuses run args it would drop before anything runs, and still runs empty or null args", async () => {
-		const calls: unknown[] = [];
-		const context = createContext({
-			__zeta_log__: () => {},
-			__zeta_prelude__: async (_name: string, parameters: unknown) => {
-				calls.push(parameters);
-				return responseFor(parameters);
-			},
-		});
-		runInContext(createBrowserPrelude(makeSession()).javascript, context);
+		const { calls, context } = recordingFacade();
 
 		await expect(
 			runInContext(
@@ -279,6 +272,22 @@ describe("browser JavaScript facade", () => {
 		expect(
 			await runInContext("(async () => (await tab.console()).entries.map(entry => entry.text))()", context),
 		).toEqual(["low disk"]);
+		await expect(runInContext("(async () => tab.wait(1500))()", context)).rejects.toThrow("await Bun.sleep(ms)");
+		await expect(
+			runInContext(
+				'(async () => tab.wait({ loadState: "networkidle", timeout: 15000 }).catch(() => {}))()',
+				context,
+			),
+		).rejects.toThrow(
+			"tab.wait() does not exist; pause with await Bun.sleep(ms); wait for the page with tab.waitFor(selector)",
+		);
+		await expect(runInContext('(async () => tab.waitForURL("**/done"))()', context)).rejects.toThrow(
+			"did you mean tab.waitForUrl(pattern)?",
+		);
+		await expect(runInContext("(async () => tab.setExtraHTTPHeaders({ a: 'b' }))()", context)).rejects.toThrow(
+			"did you mean tab.emulate({ headers })?",
+		);
+		expect(runInContext("Object.keys(tab).includes('wait')", context)).toBe(false);
 		// The members it adds stay out of JSON: the result serialises as the host sent it.
 		expect(JSON.parse(await runInContext("(async () => JSON.stringify(await tab.console()))()", context))).toEqual({
 			entries: [{ seq: 1, type: "console", level: "warn", text: "low disk" }],
@@ -289,6 +298,18 @@ describe("browser JavaScript facade", () => {
 });
 
 describe("browser facade in real Eval runtimes", () => {
+	it("says where page code runs when the cell's own code reaches for a page global", async () => {
+		const session = makeSession(() => []);
+		const result = await executeJs("const title = document.title;", {
+			cwd: process.cwd(),
+			sessionId: `browser-facade-page-global-${crypto.randomUUID()}`,
+			session,
+		});
+		expect(result.exitCode).toBe(1);
+		expect(result.output).toContain("ReferenceError: document is not defined");
+		expect(result.output).toContain("run page code in a browser tab with tab.evaluate(() => …)");
+	});
+
 	it("unwraps values, displays host text, and preserves JavaScript helper chains", async () => {
 		const calls: unknown[] = [];
 		let definitions: readonly EvalPreludeDefinition[] = [];
@@ -329,7 +350,7 @@ describe("browser facade in real Eval runtimes", () => {
 			chain: [
 				{
 					method: "evaluate",
-					args: [{ __zeta_fn: "value => value.length" }, "abc", { __zeta_re: { source: "a", flags: "i" } }],
+					args: [{ __omp_fn: "value => value.length" }, "abc", { __omp_re: { source: "a", flags: "i" } }],
 				},
 			],
 		});
@@ -535,7 +556,7 @@ describe("browser facade in real Eval runtimes", () => {
 			},
 		);
 
-		expect(result.exitCode, result.output).toBe(0);
+		expect(result.exitCode).toBe(0);
 		expect(result.output.trim().split("\n")).toEqual([
 			"opened display text",
 			"page title",
@@ -550,7 +571,7 @@ describe("browser facade in real Eval runtimes", () => {
 			chain: [
 				{
 					method: "evaluate",
-					args: ["abc", { matcher: { __zeta_re: { source: "a", flags: "i" } } }],
+					args: ["abc", { matcher: { __omp_re: { source: "a", flags: "i" } } }],
 				},
 			],
 		});
@@ -610,6 +631,35 @@ describe("browser facade in real Eval runtimes", () => {
 		).toBe('py.fill("#password", <hidden>)');
 	});
 
+	it("keeps an explicit None before Python keyword options in its argument slot (issue #16618)", async () => {
+		const calls: unknown[] = [];
+		let definitions: readonly EvalPreludeDefinition[] = [];
+		const session = makeSession(() => definitions);
+		definitions = [recorderDefinition(session, calls)];
+		const result = await executePython(
+			[
+				'tab = await browser.open(name="py-none")',
+				"await tab.ariaSnapshot(None, interactive=True)",
+				'await tab.extract(None, selector="main")',
+				"await tab.ariaSnapshot(None)",
+			].join("\n"),
+			{
+				cwd: process.cwd(),
+				sessionId: `browser-facade-py-none-${crypto.randomUUID()}`,
+				toolSession: session,
+				kernelMode: "per-call",
+			},
+		);
+
+		expect(result.exitCode).toBe(0);
+		const chains = calls.flatMap(call => (field(call, "action") === "call" ? [field(call, "chain")] : []));
+		expect(chains).toEqual([
+			[{ method: "ariaSnapshot", args: [null, { interactive: true }] }],
+			[{ method: "extract", args: [null, { selector: "main" }] }],
+			[{ method: "ariaSnapshot", args: [] }],
+		]);
+	});
+
 	it("forwards Python open timeout and persist side by side (issue #8246 review)", async () => {
 		const calls: unknown[] = [];
 		let definitions: readonly EvalPreludeDefinition[] = [];
@@ -628,7 +678,7 @@ describe("browser facade in real Eval runtimes", () => {
 			},
 		);
 
-		expect(result.exitCode, result.output).toBe(0);
+		expect(result.exitCode).toBe(0);
 		expect(calls).toContainEqual({ action: "open", name: "py-opts", timeout: 7, persist: true });
 		expect(calls).toContainEqual({ action: "open", name: "py-plain" });
 	});
@@ -653,8 +703,8 @@ describe("browser facade Chromium helper E2E", () => {
 			const context = createContext({
 				__name__: name,
 				__url__: `data:text/html,${encodeURIComponent(html)}`,
-				__zeta_log__: (_level: string, value: unknown) => displayed.push(value),
-				__zeta_prelude__: async (preludeName: string, parameters: unknown) => {
+				__omp_log__: (_level: string, value: unknown) => displayed.push(value),
+				__omp_prelude__: async (preludeName: string, parameters: unknown) => {
 					expect(preludeName).toBe("browser");
 					const result = await prelude.invoke(parameters, {
 						session,
@@ -701,6 +751,9 @@ describe("browser facade Chromium helper E2E", () => {
 					),
 				).toBe("Go");
 				expect(await runInContext('__e2eTab.waitFor("text/Go")', context)).toBe(true);
+				// Python `ariaSnapshot(None, interactive=True)` arrives as a null selector plus options (issue #16618).
+				const snapshot = await runInContext("__e2eTab.ariaSnapshot(null, { interactive: true })", context);
+				expect(snapshot).toContain('button "Go"');
 			} finally {
 				await prelude
 					.invoke({ action: "close", name }, { session, toolCallId: `browser-e2e-cleanup-${crypto.randomUUID()}` })

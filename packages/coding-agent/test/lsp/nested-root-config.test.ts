@@ -2,8 +2,8 @@
 // serves files under that marker instead of reporting "no language server".
 import { afterEach, describe, expect, test } from "bun:test";
 import * as path from "node:path";
-import { describeMissingServers, getServersForFile, loadConfig } from "@linxiraos/zeta/lsp/config";
-import { TempDir } from "@linxiraos/pi-utils";
+import { describeMissingServers, getServersForFile, loadConfig } from "@oh-my-pi/pi-coding-agent/lsp/config";
+import { TempDir } from "@oh-my-pi/pi-utils";
 
 const SERVER = {
 	command: process.execPath,
@@ -19,9 +19,9 @@ describe("nested project roots", () => {
 	});
 
 	async function project(): Promise<string> {
-		tempDir = TempDir.createSync("@zeta-lsp-nested-root-");
+		tempDir = TempDir.createSync("@omp-lsp-nested-root-");
 		const root = tempDir.path();
-		await Bun.write(path.join(root, ".zeta", "lsp.json"), JSON.stringify({ servers: { "xyz-ls": SERVER } }));
+		await Bun.write(path.join(root, ".omp", "lsp.json"), JSON.stringify({ servers: { "xyz-ls": SERVER } }));
 		await Bun.write(path.join(root, "apps", "web", "xyz.project"), "");
 		await Bun.write(path.join(root, "apps", "web", "src", "main.xyz"), "");
 		await Bun.write(path.join(root, "scripts", "loose.xyz"), "");

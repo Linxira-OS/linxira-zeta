@@ -12,15 +12,18 @@
  *   metric with each signal's `.env` endpoint and headers plus the resource
  *   attributes, and leaves no `OTEL_*` behind in `process.env`.
  * - `init-log-none` / `init-disabled`: the same path with `OTEL_LOG_LEVEL=none`
- *   or `OTEL_SDK_DISABLED=true` in the agent `.env`, which zetacode itself must
+ *   or `OTEL_SDK_DISABLED=true` in the agent `.env`, which omp itself must
  *   honor through `$otelEnv`.
  */
-import { flushTelemetryExport, initTelemetryExport, isTelemetryExportEnabled } from "@linxiraos/zeta/telemetry-export";
-import { logger, withOmpOtelEnv } from "@linxiraos/pi-utils";
+import {
+	flushTelemetryExport,
+	initTelemetryExport,
+	isTelemetryExportEnabled,
+} from "@oh-my-pi/pi-coding-agent/telemetry-export";
+import { logger, withOmpOtelEnv } from "@oh-my-pi/pi-utils";
 import { metrics, trace } from "@opentelemetry/api";
 import { OTLPTraceExporter } from "@opentelemetry/exporter-trace-otlp-proto";
-import { SimpleSpanProcessor } from "@opentelemetry/sdk-trace-base";
-import { NodeTracerProvider } from "@opentelemetry/sdk-trace-node";
+import { SimpleSpanProcessor, TracerProvider } from "@opentelemetry/sdk-trace";
 
 const mode = process.argv[2];
 
@@ -31,7 +34,7 @@ function leakedOtelNames(): string[] {
 if (mode === "exporter") {
 	const exporter = withOmpOtelEnv(() => new OTLPTraceExporter());
 	const afterWindow = leakedOtelNames();
-	const provider = new NodeTracerProvider({ spanProcessors: [new SimpleSpanProcessor(exporter)] });
+	const provider = new TracerProvider({ spanProcessors: [new SimpleSpanProcessor({ exporter })] });
 	provider.getTracer("otel-env-window-probe").startSpan("probe-span").end();
 	await provider.forceFlush();
 	await provider.shutdown();

@@ -1,6 +1,6 @@
 /** @jsxImportSource @linxiraos/pi-tui */
 /**
- * The OAuth sign-in sheet (`zeta.overlay.login`): a modal glass sheet over the
+ * The OAuth sign-in sheet (`omp.overlay.login`): a modal glass sheet over the
  * composer. Top to bottom: one sentence saying what to do, the device code
  * (click to copy), the sign-in link with Copy, the questions (answered ones as
  * label/value lines, the live one as a field), and the flow's status —
@@ -10,7 +10,7 @@
  *
  * {@link LoginDialogState} is what the OAuth flow drives (`showAuth`,
  * `showPrompt`, `showManualInput`, `showWaiting`, `showProgress`); the
- * terminal draws the flow's transcript in a box titled `Login to …`.
+ * terminal draws the flow's transcript in a titled box.
  */
 import { getOAuthProviders } from "@linxiraos/pi-ai/oauth";
 import type { OAuthPrompt } from "@linxiraos/pi-ai/oauth/types";
@@ -22,7 +22,7 @@ import { editLine } from "../settings/line-edit";
 import { ActionButton, applyEdit, applyMaskedEdit } from "./common";
 import { matchesSelectCancel } from "../../../config/keybindings/matchers";
 import { getKeybindings } from "../../../config/keybindings/keybindings";
-import { keyHintPlatform } from "../../keys/format";
+import { keyHintPlatform } from "@linxiraos/pi-tui/theme/keys";
 import { actionKbd, actionKeyId, formatKeyHint, kbdOf } from "../../keys/hints";
 import { bindingGlyph, keyTitle } from "../../styles/panels/common";
 
@@ -33,7 +33,7 @@ const PRESS_KEY_SUFFIX = /,?\s*then press\s+\S+\s*:?\s*$/i;
 /** Progress reporting a problem rather than a finished stage. */
 const PROGRESS_PROBLEM = /\b(?:fail(?:ed|ure)?|error|unavailable|in use|could ?n[o']t|unable)\b/i;
 /** The field's error when the flow asks for the manual code again. */
-const RETRY_MESSAGE = "Couldn't read a code from that. Paste the authorization code or the full redirect URL.";
+const RETRY_MESSAGE = "Couldn't complete sign-in with that. Paste the address from your browser or the code it shows.";
 /** Status while the browser half runs and the provider reports nothing. */
 const BROWSER_WAIT = "Waiting for you to finish in the browser…";
 
@@ -49,7 +49,7 @@ export interface LoginField {
 /** What the terminal transcript shows, in order. */
 export type LoginPiece =
 	| { readonly kind: "spacer" }
-	| { readonly kind: "url"; readonly url: string }
+	| { readonly kind: "url"; readonly url: string; readonly label?: string }
 	| { readonly kind: "text"; readonly text: string; readonly style: string; readonly href?: string }
 	| { readonly kind: "field"; readonly field: LoginField };
 
@@ -59,6 +59,7 @@ type LoginStep =
 
 interface LoginAuth {
 	readonly url: string;
+	readonly label?: string;
 	readonly launchUrl?: string;
 	readonly instructions?: string;
 	readonly device?: string;
@@ -93,7 +94,9 @@ function newField(secret = false, placeholder?: string): LoginField {
 
 /** The sign-in flow's live state. */
 export class LoginDialogState {
-	readonly providerName: string;
+	readonly terminalTitle: string;
+	readonly sheetTitle: string;
+	readonly #namedMethod: boolean;
 	readonly auth = signal<LoginAuth | undefined>(undefined);
 	readonly steps = signal<readonly LoginStep[]>([]);
 	readonly pieces = signal<readonly LoginPiece[]>([]);
@@ -112,7 +115,11 @@ export class LoginDialogState {
 		readonly onComplete: (success: boolean, message?: string) => void,
 		readonly openUrl: (url: string) => void,
 	) {
-		this.providerName = getOAuthProviders().find(p => p.id === providerId)?.name || providerId;
+		const provider = getOAuthProviders().find(p => p.id === providerId);
+		const name = provider?.name || providerId;
+		this.#namedMethod = provider?.loginGroup !== undefined;
+		this.terminalTitle = this.#namedMethod ? name : `Login to ${name}`;
+		this.sheetTitle = this.#namedMethod ? name : `Sign in to ${name}`;
 	}
 
 	get signal(): AbortSignal {
@@ -135,9 +142,10 @@ export class LoginDialogState {
 	}
 
 	showAuth(url: string, instructions?: string, launchUrl?: string): void {
+		const label = this.#namedMethod ? "Open sign-in page" : undefined;
 		const pieces: LoginPiece[] = [
 			{ kind: "spacer" },
-			{ kind: "url", url },
+			{ kind: "url", url, ...(label ? { label } : {}) },
 			{
 				kind: "text",
 				text: `${formatKeyHint(keyHintPlatform() === "darwin" ? "super" : "ctrl")}+click to open`,
@@ -146,7 +154,14 @@ export class LoginDialogState {
 			},
 		];
 		if (launchUrl && launchUrl !== url) {
-			pieces.push({ kind: "text", text: `Local shortcut (this machine only): ${launchUrl}`, style: "dim" });
+			pieces.push({
+				kind: "text",
+				text: this.#namedMethod
+					? `Sign-in link on this machine: ${launchUrl}`
+					: `Local shortcut (this machine only): ${launchUrl}`,
+				style: "dim",
+				...(this.#namedMethod ? { href: launchUrl } : {}),
+			});
 		}
 		if (instructions) pieces.push({ kind: "spacer" }, { kind: "text", text: instructions, style: "warning" });
 		this.pieces.set(pieces);
@@ -154,6 +169,7 @@ export class LoginDialogState {
 		const device = plain ? DEVICE_CODE_INSTRUCTIONS.exec(plain) : null;
 		this.auth.set({
 			url,
+			...(label ? { label } : {}),
 			...(launchUrl && launchUrl !== url ? { launchUrl } : {}),
 			...(plain ? { instructions: plain } : {}),
 			...(device ? { device: device[2]! } : {}),
@@ -292,7 +308,7 @@ export class LoginDialogState {
 function FieldNode(props: { readonly state: LoginDialogState; readonly field: LoginField }): JSXNode {
 	const { field, state } = props;
 	return (
-		<col role="zeta.form.field" gap="sm">
+		<col role="omp.form.field" gap="sm">
 			<input
 				prompt="> "
 				placeholder={field.placeholder}
@@ -311,7 +327,7 @@ function FieldNode(props: { readonly state: LoginDialogState; readonly field: Lo
 
 function Live(props: { readonly message: string; readonly nodeKey: string }): JSXNode {
 	return (
-		<row key={props.nodeKey} role="zeta.login.waiting" gap="sm" align="center">
+		<row key={props.nodeKey} role="omp.login.waiting" gap="sm" align="center">
 			<spinner style="orbit" label={sheetText(props.message)} tone="muted" />
 		</row>
 	);
@@ -320,7 +336,7 @@ function Live(props: { readonly message: string; readonly nodeKey: string }): JS
 function Done(props: { readonly message: string; readonly nodeKey: string }): JSXNode {
 	const problem = PROGRESS_PROBLEM.test(props.message);
 	return (
-		<row key={props.nodeKey} role="zeta.login.done" gap="sm" align="baseline" tone={problem ? "warning" : undefined}>
+		<row key={props.nodeKey} role="omp.login.done" gap="sm" align="baseline" tone={problem ? "warning" : undefined}>
 			<icon key="icon" name={problem ? "warn" : "check"} />
 			<text key="text" wrap="word" text={sheetText(props.message).replace(/…$/, "")} />
 		</row>
@@ -332,12 +348,12 @@ export function LoginDialog(props: { readonly state: LoginDialogState }): JSXNod
 	return (
 		<col
 			term={() => ({
-				title: `Login to ${state.providerName}`,
+				title: state.terminalTitle,
 				pieces: state.pieces(),
 				caret: state.focused() && !state.terminalCursor(),
 			})}
 			// The terminal's dialog box; Tern draws the sheet alone and gets a bare column where it is mounted.
-			role={() => (nativeRendering() ? undefined : "zeta.login")}
+			role={() => (nativeRendering() ? undefined : "omp.login")}
 			onKey={key => {
 				if (matchesSelectCancel(key)) state.cancel();
 				else if (getKeybindings().matches(key, "tui.input.submit")) state.submit();
@@ -359,16 +375,9 @@ export function LoginDialog(props: { readonly state: LoginDialogState }): JSXNod
 				else if (act === "submit" && untrack(() => state.activeField())) state.submit();
 			}}
 		>
-			<overlay
-				key="sheet"
-				role="zeta.overlay.login"
-				head={`Sign in to ${state.providerName}`}
-				anchor="center"
-				size="md"
-				modal
-			>
+			<overlay key="sheet" role="omp.overlay.login" head={state.sheetTitle} anchor="center" size="md" modal>
 				<col gap="lg">
-					<col key="body" role="zeta.login.body" gap="md">
+					<col key="body" role="omp.login.body" gap="md">
 						{() => {
 							const auth = state.auth();
 							const steps = state.steps();
@@ -380,12 +389,12 @@ export function LoginDialog(props: { readonly state: LoginDialogState }): JSXNod
 									: auth.instructions
 										? sheetText(auth.instructions)
 										: "Continue in your browser. If it didn't open, open or copy the link below.";
-								body.push(<text key="lead" role="zeta.login.lead" wrap="word" text={lead} />);
+								body.push(<text key="lead" role="omp.login.lead" wrap="word" text={lead} />);
 								if (auth.device) {
 									body.push(
 										<row
 											key="code"
-											role="zeta.login.code"
+											role="omp.login.code"
 											align="center"
 											actions={{ click: "copy" }}
 											href={auth.device}
@@ -397,15 +406,15 @@ export function LoginDialog(props: { readonly state: LoginDialogState }): JSXNod
 									);
 								}
 								body.push(
-									<row key="link" role="zeta.login.link" gap="sm" align="center">
+									<row key="link" role="omp.login.link" gap="sm" align="center">
 										<icon key="icon" name="link" />
 										<text
 											key="url"
-											role="zeta.login.url"
+											role="omp.login.url"
 											truncate="middle"
 											lines={1}
-											title={auth.url}
-											spans={[{ s: "mono", t: auth.url, href: auth.url } as TspSpan]}
+											title={auth.label ?? auth.url}
+											spans={[{ s: "mono", t: auth.label ?? auth.url, href: auth.url } as TspSpan]}
 										/>
 										<ActionButton
 											id="copy"
@@ -420,7 +429,7 @@ export function LoginDialog(props: { readonly state: LoginDialogState }): JSXNod
 									body.push(
 										<text
 											key="shortcut"
-											role="zeta.login.shortcut"
+											role="omp.login.shortcut"
 											truncate="middle"
 											lines={1}
 											title={auth.launchUrl}
@@ -448,13 +457,13 @@ export function LoginDialog(props: { readonly state: LoginDialogState }): JSXNod
 								const label = step.message.trim().replace(PRESS_KEY_SUFFIX, "").replace(/:$/, "");
 								body.push(
 									step.answer !== undefined ? (
-										<row key={`a${index}`} role="zeta.login.answer" gap="sm" align="baseline">
+										<row key={`a${index}`} role="omp.login.answer" gap="sm" align="baseline">
 											<text key="label" truncate="end" lines={1} text={label} />
 											<text key="value" truncate="end" lines={1} text={step.answer || "—"} />
 										</row>
 									) : (
-										<col key={`i${index}`} role="zeta.login.prompt" gap="sm">
-											<text key="label" role="zeta.login.label" wrap="word" text={label} />
+										<col key={`i${index}`} role="omp.login.prompt" gap="sm">
+											<text key="label" role="omp.login.label" wrap="word" text={label} />
 											<FieldNode state={state} field={step.field} />
 										</col>
 									),
@@ -463,7 +472,7 @@ export function LoginDialog(props: { readonly state: LoginDialogState }): JSXNod
 							if (auth && live === -1 && !field) status.push(<Live message={BROWSER_WAIT} nodeKey="browser" />);
 							if (status.length > 0) {
 								body.push(
-									<col key="status" role="zeta.login.status" gap="xs">
+									<col key="status" role="omp.login.status" gap="xs">
 										{status}
 									</col>,
 								);
@@ -495,7 +504,7 @@ export function LoginDialog(props: { readonly state: LoginDialogState }): JSXNod
 							/>
 						);
 						return (
-							<row key="actions" role="zeta.actions" align="center" gap="sm">
+							<row key="actions" role="omp.actions" align="center" gap="sm">
 								{field && open}
 								<spacer grow={1} />
 								{cancel}

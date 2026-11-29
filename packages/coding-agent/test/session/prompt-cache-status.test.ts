@@ -1,17 +1,17 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "bun:test";
 import * as path from "node:path";
-import { Agent, ThinkingLevel } from "@linxiraos/pi-agent-core";
-import type { AssistantMessage, Model, StopReason, Usage } from "@linxiraos/pi-ai";
-import { getBundledModel } from "@linxiraos/pi-catalog/models";
-import { ModelRegistry } from "@linxiraos/zeta/config/model-registry";
-import { Settings } from "@linxiraos/zeta/config/settings";
-import { SecretObfuscator } from "@linxiraos/zeta/secrets";
-import { AgentSession } from "@linxiraos/zeta/session/agent-session";
-import { AuthStorage } from "@linxiraos/zeta/session/auth-storage";
-import { CacheWarmer } from "@linxiraos/zeta/session/cache-warmer";
-import { SessionManager } from "@linxiraos/zeta/session/session-manager";
-import { cfgProvidersCacheRetention, cfgProvidersCacheWarming } from "@linxiraos/zeta/session/settings";
-import { TempDir } from "@linxiraos/pi-utils";
+import { Agent, ThinkingLevel } from "@oh-my-pi/pi-agent-core";
+import type { AssistantMessage, Model, StopReason, Usage } from "@oh-my-pi/pi-ai";
+import { getBundledModel } from "@oh-my-pi/pi-catalog/models";
+import { ModelRegistry } from "@oh-my-pi/pi-coding-agent/config/model-registry";
+import { Settings } from "@oh-my-pi/pi-coding-agent/config/settings";
+import { SecretObfuscator } from "@oh-my-pi/pi-coding-agent/secrets";
+import { AgentSession } from "@oh-my-pi/pi-coding-agent/session/agent-session";
+import { AuthStorage } from "@oh-my-pi/pi-coding-agent/session/auth-storage";
+import { CacheWarmer } from "@oh-my-pi/pi-coding-agent/session/cache-warmer";
+import { SessionManager } from "@oh-my-pi/pi-coding-agent/session/session-manager";
+import { cfgProvidersCacheRetention, cfgProvidersCacheWarming } from "@oh-my-pi/pi-coding-agent/session/settings";
+import { TempDir } from "@oh-my-pi/pi-utils";
 
 const SHORT_TTL_MS = 300_000;
 /** 90% of the 5-minute lifetime: when the warmer refreshes. */

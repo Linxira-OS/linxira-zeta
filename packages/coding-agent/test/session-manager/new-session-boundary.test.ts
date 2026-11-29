@@ -3,22 +3,22 @@ import * as fs from "node:fs";
 import * as fsp from "node:fs/promises";
 import * as os from "node:os";
 import * as path from "node:path";
-import { getConfigRootDir, setAgentDir } from "@linxiraos/pi-utils";
-import { SessionManager } from "@linxiraos/zeta/session/session-manager";
+import { SessionManager } from "@oh-my-pi/pi-coding-agent/session/session-manager";
+import { getConfigRootDir, setAgentDir } from "@oh-my-pi/pi-utils";
 
 import { makeAssistantMessage } from "./helpers";
 
 describe("SessionManager.continueRecent /new boundary", () => {
 	let testAgentDir: string;
 	let cwd: string;
-	const originalAgentDir = process.env.ZETA_CODING_AGENT_DIR;
+	const originalAgentDir = process.env.PI_CODING_AGENT_DIR;
 	const originalTmuxPane = process.env.TMUX_PANE;
 	const fallbackAgentDir = path.join(getConfigRootDir(), "agent");
 
 	beforeEach(async () => {
 		// Deterministic, non-TTY terminal id so breadcrumb read/write is stable.
 		process.env.TMUX_PANE = "%new-boundary-test";
-		testAgentDir = await fsp.mkdtemp(path.join(os.tmpdir(), "zeta-new-boundary-"));
+		testAgentDir = await fsp.mkdtemp(path.join(os.tmpdir(), "omp-new-boundary-"));
 		setAgentDir(testAgentDir);
 		cwd = path.join(testAgentDir, "project");
 		fs.mkdirSync(cwd, { recursive: true });
@@ -31,7 +31,7 @@ describe("SessionManager.continueRecent /new boundary", () => {
 			setAgentDir(originalAgentDir);
 		} else {
 			setAgentDir(fallbackAgentDir);
-			delete process.env.ZETA_CODING_AGENT_DIR;
+			delete process.env.PI_CODING_AGENT_DIR;
 		}
 		await fsp.rm(testAgentDir, { recursive: true, force: true });
 	});
@@ -151,6 +151,34 @@ describe("SessionManager.continueRecent /new boundary", () => {
 		await other.close();
 
 		// Newest file in cwd is the untitled stub; -c must fall back past it.
+		const relaunched = await SessionManager.continueRecent(cwd);
+		try {
+			expect(path.resolve(relaunched.getSessionFile() ?? "")).toBe(path.resolve(oldFile));
+			expect(JSON.stringify(relaunched.getEntries())).toContain("real work");
+		} finally {
+			await relaunched.close();
+		}
+	});
+
+	it("-c ignores a never-written fresh boundary from another project (#19495)", async () => {
+		const old = SessionManager.create(cwd);
+		old.appendMessage({ role: "user", content: "real work", timestamp: 1 });
+		old.appendMessage(makeAssistantMessage());
+		await old.flush();
+		const oldFile = old.getSessionFile();
+		if (!oldFile) throw new Error("Expected persisted old session file");
+		await old.close();
+
+		// Same terminal: a session started in another project and left before
+		// any output leaves a fresh breadcrumb whose JSONL never exists.
+		const cwdOther = path.join(testAgentDir, "other-project");
+		fs.mkdirSync(cwdOther, { recursive: true });
+		const abandoned = SessionManager.create(cwdOther);
+		const abandonedFile = abandoned.getSessionFile();
+		if (!abandonedFile) throw new Error("Expected a fresh session file path");
+		await abandoned.close();
+		expect(fs.existsSync(abandonedFile)).toBe(false);
+
 		const relaunched = await SessionManager.continueRecent(cwd);
 		try {
 			expect(path.resolve(relaunched.getSessionFile() ?? "")).toBe(path.resolve(oldFile));

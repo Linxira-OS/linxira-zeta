@@ -2,12 +2,13 @@ import { beforeAll, describe, expect, test } from "bun:test";
 import * as fs from "node:fs/promises";
 import * as os from "node:os";
 import * as path from "node:path";
-import { DiffSide, DiffStream } from "@linxiraos/pi-natives";
-import { sanitizeText } from "@linxiraos/pi-utils";
+import { DiffSide, DiffStream } from "@oh-my-pi/pi-natives";
+import { sanitizeText } from "@oh-my-pi/pi-utils";
 import { $ } from "bun";
-import { currentTheme } from "@linxiraos/pi-tui/theme/runtime";
-import { buildLineSelectionPatch, type DiffBuildOptions } from "@linxiraos/zeta/cli/git-tui/model/diff-pane";
-import type { ChangedFile } from "@linxiraos/zeta/cli/git-tui/model/state";
+import { CONSERVATIVE_EMOJI } from "@oh-my-pi/pi-tui/theme/contract";
+import { currentTheme } from "@oh-my-pi/pi-tui/theme/runtime";
+import { buildLineSelectionPatch, type DiffBuildOptions } from "@oh-my-pi/pi-coding-agent/cli/git-tui/model/diff-pane";
+import type { ChangedFile } from "@oh-my-pi/pi-coding-agent/cli/git-tui/model/state";
 import { GitModel } from "../src/cli/git-tui/state";
 import { DiffPaneModel } from "../src/ui/apps/git/diff-pane-model";
 import { buildDiffDocument } from "../src/ui/apps/git/document";
@@ -24,7 +25,17 @@ const GRAY_PNG = Buffer.from(
 );
 const LFS_POINTER_VERSION = "version https://git-lfs.github.com/spec/v1";
 beforeAll(() => {
-	initTheme({ dark: "dark", light: "dark", capabilities: { truecolor: true, colors: 16_777_216, dark: true } });
+	initTheme({
+		dark: "dark",
+		light: "dark",
+		capabilities: {
+			truecolor: true,
+			colors: 16_777_216,
+			dark: true,
+			emoji: CONSERVATIVE_EMOJI,
+			styledUnderlines: false,
+		},
+	});
 });
 
 /** The git app's diff pane, painted in the terminal (no inline images: media sides draw their text). */

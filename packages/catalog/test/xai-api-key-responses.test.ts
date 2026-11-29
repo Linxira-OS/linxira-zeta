@@ -2,13 +2,13 @@ import { describe, expect, it } from "bun:test";
 import * as fs from "node:fs/promises";
 import * as os from "node:os";
 import * as path from "node:path";
-import { buildModel } from "@linxiraos/pi-catalog/build";
-import { resolveProviderModels } from "@linxiraos/pi-catalog/model-manager";
-import { calculateCost, getBundledModels } from "@linxiraos/pi-catalog/models";
-import { providerEntry } from "@linxiraos/pi-catalog/compat/providers";
-import { DEFAULT_MODEL_PER_PROVIDER } from "@linxiraos/pi-catalog/provider-models/descriptors";
-import { xaiModelManagerOptions } from "@linxiraos/pi-catalog/provider-models/openai-compat";
-import { type ModelSpec, type Usage } from "@linxiraos/pi-catalog/types";
+import { buildModel } from "@oh-my-pi/pi-catalog/build";
+import { resolveProviderModels } from "@oh-my-pi/pi-catalog/model-manager";
+import { calculateCost, getBundledModels } from "@oh-my-pi/pi-catalog/models";
+import { providerEntry } from "@oh-my-pi/pi-catalog/compat/providers";
+import { DEFAULT_MODEL_PER_PROVIDER } from "@oh-my-pi/pi-catalog/provider-models/descriptors";
+import { xaiModelManagerOptions } from "@oh-my-pi/pi-catalog/provider-models/openai-compat";
+import { type ModelSpec, type Usage } from "@oh-my-pi/pi-catalog/types";
 import { applyPricingPeerFallback } from "../scripts/generated-policies";
 
 const XAI_RESPONSES_SPEC: ModelSpec<"openai-responses"> = {

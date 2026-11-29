@@ -6,8 +6,8 @@
  * lifecycle hook dispatch.
  */
 import { afterAll, afterEach, beforeAll, describe, expect, it } from "bun:test";
-import { type } from "@linxiraos/zeta-schema";
-import { agentLoop } from "@linxiraos/pi-agent-core/agent-loop";
+import { type } from "@oh-my-pi/omptype";
+import { agentLoop } from "@oh-my-pi/pi-agent-core/agent-loop";
 import {
 	type AgentTelemetryConfig,
 	type ChatUsageEvent,
@@ -22,7 +22,7 @@ import {
 	recordManualChatTelemetry,
 	resolveTelemetry,
 	type TelemetryHookContext,
-} from "@linxiraos/pi-agent-core/telemetry";
+} from "@oh-my-pi/pi-agent-core/telemetry";
 import type {
 	AgentContext,
 	AgentEvent,
@@ -30,24 +30,19 @@ import type {
 	AgentMessage,
 	AgentTool,
 	StreamFn,
-} from "@linxiraos/pi-agent-core/types";
-import type { Message } from "@linxiraos/pi-ai";
-import { createMockModel } from "@linxiraos/pi-ai/providers/mock";
-import { AssistantMessageEventStream, type EventStream } from "@linxiraos/pi-ai/utils/event-stream";
+} from "@oh-my-pi/pi-agent-core/types";
+import type { Message } from "@oh-my-pi/pi-ai";
+import { createMockModel } from "@oh-my-pi/pi-ai/providers/mock";
+import { AssistantMessageEventStream, type EventStream } from "@oh-my-pi/pi-ai/utils/event-stream";
 import { context, SpanStatusCode, trace } from "@opentelemetry/api";
 import { AsyncLocalStorageContextManager } from "@opentelemetry/context-async-hooks";
-import {
-	BasicTracerProvider,
-	InMemorySpanExporter,
-	type ReadableSpan,
-	SimpleSpanProcessor,
-} from "@opentelemetry/sdk-trace-base";
+import { InMemorySpanExporter, type ReadableSpan, SimpleSpanProcessor, TracerProvider } from "@opentelemetry/sdk-trace";
 import { createUserMessage } from "./helpers";
 
 const MOCK_IDENT = { id: "mock-model", provider: "mock-provider" } as const;
 
 const exporter = new InMemorySpanExporter();
-let provider: BasicTracerProvider;
+let provider: TracerProvider;
 let contextManager: AsyncLocalStorageContextManager;
 
 beforeAll(() => {
@@ -55,7 +50,7 @@ beforeAll(() => {
 	context.disable();
 	contextManager = new AsyncLocalStorageContextManager().enable();
 	context.setGlobalContextManager(contextManager);
-	provider = new BasicTracerProvider({ spanProcessors: [new SimpleSpanProcessor(exporter)] });
+	provider = new TracerProvider({ spanProcessors: [new SimpleSpanProcessor({ exporter })] });
 	trace.setGlobalTracerProvider(provider);
 });
 
@@ -97,7 +92,7 @@ describe("agent-loop OTEL instrumentation", () => {
 		expect(exporter.getFinishedSpans()).toHaveLength(0);
 	});
 
-	it("emits invoke_agent → chat hierarchy with OTEL and zeta.gen_ai extension attributes", async () => {
+	it("emits invoke_agent → chat hierarchy with OTEL and omp.gen_ai extension attributes", async () => {
 		const mock = createMockModel({
 			...MOCK_IDENT,
 			responses: [
@@ -213,6 +208,68 @@ describe("agent-loop OTEL instrumentation", () => {
 		expect(openAiChat?.attributes["gen_ai.request.service_tier"]).toBeUndefined();
 	});
 
+	it("reports the model a router served as gen_ai.response.model", async () => {
+		const routed = createMockModel({
+			id: "group/fast",
+			provider: "magpie",
+			responses: [{ content: ["ok"], upstreamModel: "kimi-k3" }, { content: ["ok"] }],
+		});
+		for (let turn = 0; turn < 2; turn++) {
+			await runAndDrain(
+				agentLoop(
+					[createUserMessage("hi")],
+					{ systemPrompt: [], messages: [], tools: [] },
+					{ model: routed.model, convertToLlm: identityConverter, telemetry: {} },
+					undefined,
+					routed.stream,
+				),
+			);
+		}
+
+		const [served, unreported] = spansByName(exporter.getFinishedSpans(), "chat group/fast");
+		expect(served?.attributes[GenAIAttr.RequestModel]).toBe("group/fast");
+		expect(served?.attributes[GenAIAttr.ResponseModel]).toBe("kimi-k3");
+		expect(unreported?.attributes[GenAIAttr.ResponseModel]).toBe("group/fast");
+	});
+
+	it("reports a promoted fallback model over a declined primary's upstream model", async () => {
+		const primary = createMockModel({
+			id: "claude-primary",
+			provider: "anthropic",
+			responses: [{ content: ["ok"] }],
+		});
+		// A server-side fallback promotes `model` to the fallback that served the turn, while
+		// `upstreamModel` still holds the id the declined primary's signed thinking named.
+		const fallbackStream: StreamFn = (model, ctx, options) => {
+			const out = new AssistantMessageEventStream();
+			void (async () => {
+				for await (const event of primary.stream(model, ctx, options)) {
+					if (event.type === "done") {
+						out.push({
+							...event,
+							message: { ...event.message, model: "claude-fallback", upstreamModel: "claude-primary-0915" },
+						});
+					} else {
+						out.push(event);
+					}
+				}
+			})();
+			return out;
+		};
+		await runAndDrain(
+			agentLoop(
+				[createUserMessage("hi")],
+				{ systemPrompt: [], messages: [], tools: [] },
+				{ model: primary.model, convertToLlm: identityConverter, telemetry: {} },
+				undefined,
+				fallbackStream,
+			),
+		);
+
+		const chat = findSpan(exporter.getFinishedSpans(), "chat claude-primary");
+		expect(chat?.attributes[GenAIAttr.ResponseModel]).toBe("claude-fallback");
+	});
+
 	it("emits execute_tool spans parented to invoke_agent (not chat) per semconv", async () => {
 		const mock = createMockModel({
 			...MOCK_IDENT,
@@ -253,7 +310,7 @@ describe("agent-loop OTEL instrumentation", () => {
 		expect(tool?.attributes[GenAIAttr.ToolDescription]).toBe("echoes input");
 		expect(tool?.status.code).toBe(SpanStatusCode.UNSET);
 
-		// zeta.gen_ai.agent.step.count counts chat completions
+		// omp.gen_ai.agent.step.count counts chat completions
 		expect(invoke?.attributes[OmpGenAIAttr.AgentStepCount]).toBe(2);
 	});
 
@@ -424,7 +481,7 @@ describe("agent-loop OTEL instrumentation", () => {
 		expect(chat?.attributes[GenAIAttr.OutputMessages]).toBeUndefined();
 	});
 
-	it("invokes costEstimator and stamps zeta.gen_ai.cost.estimated_usd", async () => {
+	it("invokes costEstimator and stamps omp.gen_ai.cost.estimated_usd", async () => {
 		const mock = createMockModel({
 			...MOCK_IDENT,
 			responses: [
@@ -574,7 +631,7 @@ describe("agent-loop OTEL instrumentation", () => {
 		expect(deltas[0]?.stepNumber).toBe(0);
 	});
 
-	it("emits zeta.gen_ai.cost.unavailable_reason when the estimator declines", async () => {
+	it("emits omp.gen_ai.cost.unavailable_reason when the estimator declines", async () => {
 		const mock = createMockModel({
 			...MOCK_IDENT,
 			responses: [{ content: ["ok"], stopReason: "stop" }],
@@ -1012,7 +1069,7 @@ describe("classifyGatewayResponseCacheStatus", () => {
 	});
 });
 
-describe("ChatUsageEvent.headers and zeta.gen_ai.gateway.* span attributes", () => {
+describe("ChatUsageEvent.headers and omp.gen_ai.gateway.* span attributes", () => {
 	it("forwards captured response headers to onChatUsage", async () => {
 		const mock = createMockModel({
 			...MOCK_IDENT,
@@ -1062,7 +1119,7 @@ describe("ChatUsageEvent.headers and zeta.gen_ai.gateway.* span attributes", () 
 		expect(events[0]?.headers).toBeUndefined();
 	});
 
-	it("auto-stamps zeta.gen_ai.gateway.* on the chat span when LiteLLM headers are present", async () => {
+	it("auto-stamps omp.gen_ai.gateway.* on the chat span when LiteLLM headers are present", async () => {
 		const mock = createMockModel({
 			...MOCK_IDENT,
 			responses: [
@@ -1146,7 +1203,7 @@ describe("ChatUsageEvent.headers and zeta.gen_ai.gateway.* span attributes", () 
 		expect(chat?.attributes[OmpGenAIAttr.GatewayName]).toBe("litellm");
 	});
 
-	it("stamps zeta.gen_ai.gateway.response_cache.status from cf-aig-cache-status without prompt-cache attrs", async () => {
+	it("stamps omp.gen_ai.gateway.response_cache.status from cf-aig-cache-status without prompt-cache attrs", async () => {
 		const mock = createMockModel({
 			...MOCK_IDENT,
 			responses: [

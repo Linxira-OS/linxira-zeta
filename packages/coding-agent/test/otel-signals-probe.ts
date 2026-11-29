@@ -6,23 +6,23 @@
  *
  * Stands up a loopback OTLP/proto receiver, points the standard env vars at it,
  * registers the providers, drives a log record through the bridged
- * `@linxiraos/pi-utils` logger and metric instruments through the agent
+ * `@oh-my-pi/pi-utils` logger and metric instruments through the agent
  * telemetry hooks, flushes, and exits 0 only if the receiver got a non-empty
  * protobuf POST at both /v1/logs and /v1/metrics.
  */
 
-import { agentLoop } from "@linxiraos/pi-agent-core/agent-loop";
-import type { AgentContext, AgentMessage, AgentTool } from "@linxiraos/pi-agent-core/types";
-import { type } from "@linxiraos/zeta-schema";
-import type { Message } from "@linxiraos/pi-ai";
-import { createMockModel } from "@linxiraos/pi-ai/providers/mock";
+import { agentLoop } from "@oh-my-pi/pi-agent-core/agent-loop";
+import type { AgentContext, AgentMessage, AgentTool } from "@oh-my-pi/pi-agent-core/types";
+import { type } from "@oh-my-pi/omptype";
+import type { Message } from "@oh-my-pi/pi-ai";
+import { createMockModel } from "@oh-my-pi/pi-ai/providers/mock";
 import {
 	createTelemetryExportConfig,
 	flushTelemetryExport,
 	initTelemetryExport,
 	isTelemetryExportEnabled,
-} from "@linxiraos/zeta/telemetry-export";
-import { logger } from "@linxiraos/pi-utils";
+} from "@oh-my-pi/pi-coding-agent/telemetry-export";
+import { logger } from "@oh-my-pi/pi-utils";
 
 const seen = new Set<string>();
 const metricPayloads: Uint8Array[] = [];
@@ -193,10 +193,10 @@ for await (const _event of agentLoop(
 }
 
 await flushTelemetryExport();
-assertSingleMetricPoint("zeta.agent.chat.cost.estimated_usd");
-assertMetricPresent("zeta.agent.chat.calls");
-assertSingleMetricPoint("zeta.agent.tool.calls");
-assertSingleMetricPoint("zeta.agent.tool.duration");
+assertSingleMetricPoint("omp.agent.chat.cost.estimated_usd");
+assertMetricPresent("omp.agent.chat.calls");
+assertSingleMetricPoint("omp.agent.tool.calls");
+assertSingleMetricPoint("omp.agent.tool.duration");
 await server.stop(true);
 
 const ok = seen.has("logs") && seen.has("metrics");

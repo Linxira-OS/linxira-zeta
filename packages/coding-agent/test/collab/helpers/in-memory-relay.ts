@@ -14,8 +14,8 @@
  */
 import { type Mock, spyOn } from "bun:test";
 import * as os from "node:os";
-import { rewriteEnvelopePeer, unpackEnvelope } from "@linxiraos/zeta/collab/protocol";
-import { refreshDirsFromEnv, TempDir } from "@linxiraos/pi-utils";
+import { rewriteEnvelopePeer, unpackEnvelope } from "@oh-my-pi/pi-coding-agent/collab/protocol";
+import { refreshDirsFromEnv, TempDir } from "@oh-my-pi/pi-utils";
 
 /** Active relay the fake transport routes through; set between install/uninstall. */
 let activeRelay: InMemoryRelay | null = null;

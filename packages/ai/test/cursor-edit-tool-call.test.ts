@@ -8,16 +8,16 @@ import {
 	handleServerMessage,
 	processInteractionUpdate,
 	type ToolCallState,
-} from "@linxiraos/pi-ai/providers/cursor";
-import { CursorExecOrder } from "@linxiraos/pi-ai/providers/cursor/exec-order";
+} from "@oh-my-pi/pi-ai/providers/cursor";
+import { CursorExecOrder } from "@oh-my-pi/pi-ai/providers/cursor/exec-order";
 import type {
 	AssistantMessage,
 	CursorExecHandlers,
 	CursorToolResultHandler,
 	ToolResultMessage,
-} from "@linxiraos/pi-ai/types";
-import { kCursorExecResolved, kStreamingBlockKind } from "@linxiraos/pi-ai/utils/block-symbols";
-import { AssistantMessageEventStream } from "@linxiraos/pi-ai/utils/event-stream";
+} from "@oh-my-pi/pi-ai/types";
+import { kCursorExecResolved, kStreamingBlockKind } from "@oh-my-pi/pi-ai/utils/block-symbols";
+import { AssistantMessageEventStream } from "@oh-my-pi/pi-ai/utils/event-stream";
 import {
 	AgentClientMessageSchema,
 	AgentServerMessageSchema,
@@ -29,8 +29,8 @@ import {
 	ShellArgsSchema,
 	ToolCallSchema,
 	WriteArgsSchema,
-} from "@linxiraos/pi-catalog/discovery/cursor-proto";
-import { create, fromBinary } from "@linxiraos/pi-catalog/discovery/protobuf";
+} from "@oh-my-pi/pi-catalog/discovery/cursor-proto";
+import { create, fromBinary } from "@oh-my-pi/pi-catalog/discovery/protobuf";
 
 const EDIT_ID = "tool_7aef3020-f275-4579-887c-34106e146f7";
 const ENVELOPE_ID = "call-edit-1";

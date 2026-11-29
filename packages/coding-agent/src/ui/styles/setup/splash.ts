@@ -9,7 +9,7 @@ import { type Block, defineRolePainter, type PaintContext } from "@linxiraos/pi-
 import type { Theme } from "@linxiraos/pi-tui/theme/contract";
 import { truncate, visibleWidth } from "@linxiraos/pi-tui/text/width";
 import { gradientArt, LOGO, LOGO_WIDTH } from "../../welcome/logo";
-import { formatKey } from "../../keys/format";
+import { formatKey } from "@linxiraos/pi-tui/theme/keys";
 
 /** Terminal facts of the splash: the clock time the animation counts from. */
 export type SplashTerm = { readonly start: number };

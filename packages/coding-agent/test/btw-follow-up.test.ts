@@ -2,22 +2,22 @@ import { afterEach, describe, expect, it, vi } from "bun:test";
 import * as fs from "node:fs/promises";
 import * as os from "node:os";
 import * as path from "node:path";
-import type { AssistantMessage, ImageContent, Message, Usage } from "@linxiraos/pi-ai";
-import { BtwController } from "@linxiraos/zeta/modes/controllers/btw-controller";
-import { Settings } from "@linxiraos/zeta/config/settings";
-import type { InteractiveModeContext } from "@linxiraos/zeta/modes/types";
-import { type BtwHistoryRecord, BtwHistoryStore, getBtwTurns } from "@linxiraos/zeta/session/btw-history";
-import { SessionManager } from "@linxiraos/zeta/session/session-manager";
-import { TRUNCATE_LENGTHS } from "@linxiraos/zeta/utils/render-utils";
-import * as clipboard from "@linxiraos/zeta/utils/clipboard";
-import * as atomicFile from "@linxiraos/zeta/utils/atomic-file";
-import { KeybindingsManager } from "@linxiraos/zeta/config/keybindings/keybindings";
-import { BtwHistoryModel } from "@linxiraos/zeta/ui/overlays/panels/btw-history-panel-model";
-import { SPACE_HOLD_RELEASE_MS, type SpaceHoldHandler } from "@linxiraos/zeta/config/keybindings/space-hold";
-import type { DictationTarget } from "@linxiraos/zeta/stt";
+import type { AssistantMessage, ImageContent, Message, Usage } from "@oh-my-pi/pi-ai";
+import { BtwController } from "@oh-my-pi/pi-coding-agent/modes/controllers/btw-controller";
+import { Settings } from "@oh-my-pi/pi-coding-agent/config/settings";
+import type { InteractiveModeContext } from "@oh-my-pi/pi-coding-agent/modes/types";
+import { type BtwHistoryRecord, BtwHistoryStore, getBtwTurns } from "@oh-my-pi/pi-coding-agent/session/btw-history";
+import { SessionManager } from "@oh-my-pi/pi-coding-agent/session/session-manager";
+import { TRUNCATE_LENGTHS } from "@oh-my-pi/pi-coding-agent/utils/render-utils";
+import * as clipboard from "@oh-my-pi/pi-coding-agent/utils/clipboard";
+import * as atomicFile from "@oh-my-pi/pi-coding-agent/utils/atomic-file";
+import { KeybindingsManager } from "@oh-my-pi/pi-coding-agent/config/keybindings/keybindings";
+import { BtwHistoryModel } from "@oh-my-pi/pi-coding-agent/ui/overlays/panels/btw-history-panel-model";
+import { SPACE_HOLD_RELEASE_MS, type SpaceHoldHandler } from "@oh-my-pi/pi-coding-agent/config/keybindings/space-hold";
+import type { DictationTarget } from "@oh-my-pi/pi-coding-agent/stt";
 import { BtwHistoryPanel } from "../src/ui/overlays/panels/btw-history-panel";
-import { printRows } from "@linxiraos/zeta/ui/print-rows";
-import { Shell } from "@linxiraos/zeta/ui/shell/index";
+import { printRows } from "@oh-my-pi/pi-coding-agent/ui/print-rows";
+import { Shell } from "@oh-my-pi/pi-coding-agent/ui/shell/index";
 import { btwShellMembers, historySheet, inlineText } from "./helpers/btw-ui";
 import { keyEvent } from "./helpers/input-harness";
 
@@ -430,24 +430,6 @@ describe("BTW follow-up lifecycle", () => {
 		expect((await records(h.manager))[0]?.answer).toBe("Retained partial answer");
 	});
 
-	it("cancels a running inline answer and closes on Backspace in one press", async () => {
-		const h = await harness();
-		await h.controller.start("Cancelable inline question");
-		const running = h.requests.at(-1)!;
-		running.args.onTextDelta?.("Partial answer");
-		const view = h.ctx.shell.dock.slot("btw").view() as unknown as {
-			handlers: { onKey?: (key: ReturnType<typeof keyEvent>) => boolean };
-		};
-		expect(view).toBeDefined();
-		expect(view!.handlers.onKey?.(keyEvent("backspace"))).toBe(true);
-		expect(running.args.signal?.aborted).toBe(true);
-		expect(h.controller.hasActiveRequest()).toBe(false);
-		expect(inlineText(h.ctx.shell, 100)).toBe("");
-		running.resolve(answer("Late answer"));
-		await drain();
-		await h.controller.flush();
-	});
-
 	it("returns to the active follow-up when closing a different completed history entry", async () => {
 		const h = await harness();
 		const activeTopic = await h.root("Older topic", "Earlier answer");
@@ -509,13 +491,14 @@ describe("BTW follow-up lifecycle", () => {
 				});
 			} else {
 				const upsert = BtwHistoryStore.prototype.upsert;
-				vi.spyOn(BtwHistoryStore.prototype, "upsert").mockImplementationOnce(
-					async function (this: BtwHistoryStore, record) {
-						entered.resolve();
-						await release.promise;
-						await upsert.call(this, record);
-					},
-				);
+				vi.spyOn(BtwHistoryStore.prototype, "upsert").mockImplementationOnce(async function (
+					this: BtwHistoryStore,
+					record,
+				) {
+					entered.resolve();
+					await release.promise;
+					await upsert.call(this, record);
+				});
 			}
 			try {
 				panel.press("f");

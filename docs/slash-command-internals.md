@@ -7,16 +7,14 @@ This document describes how slash commands are discovered, deduplicated, surface
 - [`src/extensibility/slash-commands.ts`](../packages/coding-agent/src/extensibility/slash-commands.ts)
 - [`src/capability/slash-command.ts`](../packages/coding-agent/src/capability/slash-command.ts)
 - [`src/discovery/builtin.ts`](../packages/coding-agent/src/discovery/builtin.ts)
-- [`src/discovery/zeta-plugins.ts`](../packages/coding-agent/src/discovery/zeta-plugins.ts)
+- [`src/discovery/omp-plugins.ts`](../packages/coding-agent/src/discovery/omp-plugins.ts)
 - [`src/discovery/claude.ts`](../packages/coding-agent/src/discovery/claude.ts)
-- [`src/discovery/codex.ts`](../packages/coding-agent/src/discovery/codex.ts)
 - [`src/discovery/claude-plugins.ts`](../packages/coding-agent/src/discovery/claude-plugins.ts)
 - [`src/discovery/agents.ts`](../packages/coding-agent/src/discovery/agents.ts)
 - [`src/discovery/opencode.ts`](../packages/coding-agent/src/discovery/opencode.ts)
 - [`src/capability/index.ts`](../packages/coding-agent/src/capability/index.ts)
 - [`src/discovery/helpers.ts`](../packages/coding-agent/src/discovery/helpers.ts)
 - [`src/discovery/omp-extension-roots.ts`](../packages/coding-agent/src/discovery/omp-extension-roots.ts)
-- [`src/config/claude-paths.ts`](../packages/coding-agent/src/config/claude-paths.ts)
 - [`src/utils/command-args.ts`](../packages/coding-agent/src/utils/command-args.ts)
 - [`src/slash-commands/builtin-registry.ts`](../packages/coding-agent/src/slash-commands/builtin-registry.ts)
 - [`src/slash-commands/acp-builtins.ts`](../packages/coding-agent/src/slash-commands/acp-builtins.ts)
@@ -36,17 +34,16 @@ The capability registry loads enabled providers in parallel, consumes their resu
 
 Current slash-command providers and priorities:
 
-1. `native` (Zeta) — priority `100`
-2. `zeta-plugins` (extension packages) — priority `90`
+1. `native` (OMP) — priority `100`
+2. `omp-plugins` (extension packages) — priority `90`
 3. `claude` — priority `80`
 4. `claude-plugins` — priority `70`
 5. `agents` (`.agent`/`.agents` standard dirs) — priority `70`
-6. `codex` — priority `70`
-7. `opencode` — priority `55`
+6. `opencode` — priority `55`
 
-Tie behavior: equal-priority providers keep registration order. Current import order registers `claude-plugins` before `agents` before `codex`, so plugin commands win over both on name collisions.
+Tie behavior: equal-priority providers keep registration order. Current import order registers `claude-plugins` before `agents`, so plugin commands win on name collisions.
 
-Foreign user-level sources are opt-in through `enabledProviders` (`claude`, `codex`, `opencode`, or `claude-plugins`; `*`/`all` enables all). Project sources are unaffected by this user opt-in. Claude/OpenCode also retain commands-only user toggles, described below. Setting `CLAUDE_CONFIG_DIR` opts in and relocates Claude's user source.
+Claude and OpenCode commands load only from the project; their home-directory commands are never read.
 
 ### Name-collision behavior
 
@@ -81,50 +78,29 @@ Search roots come from `.zeta` directories:
 - user: active profile agent directory `commands/*.md` (`~/.zeta/agent/commands/*.md` for the default profile; `~/.zeta/profiles/<name>/agent/commands/*.md` for a named profile)
 
 `getConfigDirs()` returns project first, then user, so **project native commands beat user native commands** when names collide.
-The default paths above can be relocated by `PI_CONFIG_DIR`, the default-profile `ZETA_CODING_AGENT_DIR`, or an SDK discovery `agentDir`; the project directory remains `.zeta`.
+The default paths above can be relocated by `PI_CONFIG_DIR`, the default-profile `PI_CODING_AGENT_DIR`, or an SDK discovery `agentDir`; the project directory remains `.zeta`.
 
-## `zeta-plugins` provider (`zeta-plugins.ts`)
+## `omp-plugins` provider (`omp-plugins.ts`)
 
 Scans `commands/*.md` in explicit extension-package directories, the effective `extensions` setting, and enabled npm/link plugins, in that order. The configured array follows settings replacement precedence; project and user arrays are not concatenated. Session-supplied effective roots are reused on reload. Explicit-only discovery omits configured and installed roots, and file entrypoints contribute no subdirectory resources. Marketplace roots are excluded here to avoid duplicate discovery and are handled by `claude-plugins`.
 
 ## `claude` provider (`claude.ts`)
 
-The project side is controlled by `commands.enableClaudeProject` (default `true`). The user side loads when Claude is opted in, `CLAUDE_CONFIG_DIR` is set, or `commands.enableClaudeUser` is `true` (default `false`):
-
-- user: `<Claude config dir>/commands/**/*.md` (recursive; defaults to `~/.claude`)
-- project: `<cwd>/.claude/commands/**/*.md` (recursive)
+Controlled by `commands.enableClaudeProject` (default `true`). Loads `<cwd>/.claude/commands/**/*.md` (recursive).
 
 Commands in subdirectories additionally get a namespaced alias: `foo/bar.md` is registered under both `bar` and `foo:bar` (`addClaudeCommandNamespaceAliases`).
 
-The provider pushes user items before project items, so **user Claude commands beat project Claude commands** on same-name collisions inside this provider.
-
-## `codex` provider (`codex.ts`)
-
-Loads:
-
-- user: `~/.codex/commands/*.md` (only when `codex` user discovery is opted in)
-- project: `<cwd>/.codex/commands/*.md`
-
-Both sides are loaded then flattened in user-first order, so **user Codex commands beat project Codex commands** on collisions.
-
-Codex command content is parsed with frontmatter stripping (`parseFrontmatter`), and command name can be overridden by frontmatter `name`; otherwise filename is used.
-
 ## `opencode` provider (`opencode.ts`)
 
-The project side is controlled by `commands.enableOpencodeProject` (default `true`). The user side loads when OpenCode is opted in or `commands.enableOpencodeUser` is `true` (default `false`):
-
-- user: `~/.config/opencode/commands/*.md`
-- project: `<cwd>/.opencode/commands/*.md`
-
-Both sides are loaded then flattened in user-first order, so **user OpenCode commands beat project OpenCode commands** on collisions. OpenCode command content is parsed with frontmatter stripping, and command name can be overridden by frontmatter `name`; otherwise filename is used.
+Controlled by `commands.enableOpencodeProject` (default `true`). Loads `<cwd>/.opencode/commands/*.md`. OpenCode command content is parsed with frontmatter stripping, and command name can be overridden by frontmatter `name`; otherwise filename is used.
 
 ## `claude-plugins` provider (`claude-plugins.ts`)
 
-Loads roots via `listClaudePluginRoots(...)`, which reads the active Claude config directory's `plugins/installed_plugins.json`, the active Zeta extension packages directory's `installed_plugins.json` (profile/XDG-aware), and the nearest project `.zeta/plugins/installed_plugins.json`. Claude-origin user roots require `claude` or `claude-plugins` user opt-in; Zeta and explicit local roots do not. Disabled registry entries and Claude `enabledPlugins: false` entries are excluded.
+Loads roots via `listClaudePluginRoots(...)`, which reads the active OMP plugins directory's `installed_plugins.json` (profile/XDG-aware), and the nearest project `.zeta/plugins/installed_plugins.json`. Disabled registry entries are excluded.
 
 For each root it normally scans `<pluginRoot>/commands/*.md`. Manifest `commands`/`slash-commands` entries can instead select directories or individual Markdown files; the first populated key wins. Command names are prefixed with the plugin name when one is present: `<plugin>:<command>`.
 
-Across the three registries, roots are merged by precedence rather than sorted: `--plugin-dir` injected roots come first, then project-scoped entries (which shadow user entries for the same plugin id), then user entries, with the Zeta registry authoritative over Claude's for the same plugin id. Within each registry, per-plugin entry order from the JSON data is preserved; there is no additional sort step.
+Across these sources, roots are merged by precedence rather than sorted: `--plugin-dir` injected roots come first, then project-scoped entries (which shadow user entries for the same plugin id), then user entries. Within each registry, per-plugin entry order from the JSON data is preserved; there is no additional sort step.
 
 ## `agents` provider (`agents.ts`)
 
@@ -144,31 +120,8 @@ For each command:
 4. compute a display source string like `via Claude Code Project`
 5. preserve `argumentHint` from discovery, or parse `argumentHint`/`argument-hint` frontmatter for autocomplete ghost text and ACP input hints
 6. set `side` when the frontmatter has the boolean `side: true` (a quoted `"true"` does not count)
-7. carry `agent`, `model` and `template` execution metadata unchanged; `template` replaces the body, while `agent` and `model` are resolved at execution time
 
-Codex/OpenCode providers strip frontmatter before this stage. Their discovered description, argument hint, `side`, `agent`, `model` and `template` fields survive instead of falling back to the body.
-
-### Execution selectors
-
-A Markdown command may name an agent, a model, or both:
-
-```markdown
----
-description: Review the pending diff
-argument-hint: "[path]"
-agent: reviewer
-model: anthropic/claude-sonnet-4-5
-template: Review $ARGUMENTS and report blocking findings only.
----
-```
-
-- `agent` must name a discovered agent (project `.zeta/agents`, user roots, extension roots, then bundled). The command turn runs with that agent's system prompt appended to the session prompt and its tool list intersected with the tools this session may already use. `task` survives when the agent declares `spawns`; the allowlist is supplied to the task tool's existing spawn policy, so a child outside the list is rejected instead of inheriting the session's broader policy.
-- `model` resolves through the same selector path as `--model` (roles, aliases, scoped models, match preferences). Precedence is command `model` > selected agent's `model` list > the session's current model.
-- `template` replaces the Markdown body so a command can keep prose frontmatter and execution fields while shipping a different executable prompt.
-- Unknown agent names and unresolved model selectors fail explicitly before the command handler or the model request runs.
-- Precedence inside one turn: command `model` > selected agent's model list > the session's current model. The prior model, thinking level, persona and tool presentation are restored when the command turn settles, including handler and dispatch failures.
-- Selector commands require an idle session outside plan, goal, vibe and lead modes; those modes already own the execution policy and do not merge implicitly.
-- TypeScript custom commands accept the same `agent`, `model` and `template` fields. A command with a `template` and no `execute` handler runs the template through the normal argument substitution path.
+The OpenCode provider strips frontmatter before this stage. Its discovered argument hints and `side` flags survive, but the runtime description currently falls back to the body rather than using the separately discovered description.
 
 Frontmatter parse severity is level-dependent:
 
@@ -211,7 +164,7 @@ Slash command state is refreshed:
 - when the editor component is swapped
 - by explicit plugin reload flows such as `/reload-plugins`
 - when session command-metadata notifications arrive, including live settings changes, skill management, and MCP prompt updates (autocomplete rebuilds from current session state)
-- after `/wt` ran a new worktree's `post-checkout` hook (linked git worktree or ovnfs checkout): once the move and `worktree.cleanSource` are done and reported, `/wt` runs the hook with the arguments `git worktree add` gives it (`vcs.runPostCheckoutHook`, the helper behind `zetacode worktree add`) and then refreshes session skills/commands, so they include what the hook added. A failing hook keeps the worktree and shows a warning; the hook cannot be cancelled. An ovnfs checkout has its own git dir without `hooks/`: only a hook found through `core.hooksPath` runs there, not one in the source repo's `.git/hooks`
+- after `/wt` ran a new worktree's `post-checkout` hook (linked git worktree or ovnfs checkout): once the move and `worktree.cleanSource` are done and reported, `/wt` runs the hook with the arguments `git worktree add` gives it (`vcs.runPostCheckoutHook`, the helper behind `omp worktree add`) and then refreshes session skills/commands, so they include what the hook added. A failing hook keeps the worktree and shows a warning; the hook cannot be cancelled. An ovnfs checkout has its own git dir without `hooks/`: only a hook found through `core.hooksPath` runs there, not one in the source repo's `.git/hooks`
 
 There is no continuous file watcher for command directories.
 
@@ -242,8 +195,6 @@ After that boundary, `AgentSession.prompt(...)` processes slash input in this or
    - streaming: prompt is queued according to `streamingBehavior` (`steer`, `followUp`, or `aside`)
 
 `runCommands: false` skips extension/custom handlers but still expands file commands and prompt templates. `expandPromptTemplates: false` bypasses all four expansion stages. Normal user prompts then undergo model-mention expansion and magic-keyword matching; synthetic prompts do not trigger magic notices.
-
-When the winning custom or file command carries `agent`/`model`, the whole command turn — handler, expansion and the model request it starts — runs under that execution policy. Extension commands keep their precedence and have no selectors. The policy is rejected before any mutation while the session streams or a plan/goal/vibe/lead mode is active, and is restored when the turn settles.
 
 This is why built-ins reserve their names before file commands are considered, slash command expansion sits before prompt-template expansion, and custom commands can transform away the leading slash before file-command matching.
 
@@ -330,30 +281,8 @@ TUI and ACP/RPC dispatch the shared built-in registry before `session.prompt(...
 - Invalid slash command items (missing name/path/content or invalid level) are dropped by capability validation.
 - Frontmatter parse failures:
    - items explicitly marked `level: "native"` and bundled templates: fatal parse error bubbles
-   - discovered user/project commands (including the native Zeta provider): warning + fallback key/value parse
+   - discovered user/project commands (including the native OMP provider): warning + fallback key/value parse
 - Extension/custom command handler exceptions are caught and reported via extension error channel (or logger fallback for custom commands without extension runner), and treated as handled (no unintended fallback execution).
-
-### Directory switching: `/cd` and `/move`
-
-`/cd` is a normal, visible command for frequent directory changes. With no
-argument it opens the TUI folder picker; `/cd <path>` switches this session to
-an existing directory. `/cd /` selects the real POSIX filesystem root, and
-Windows drive roots use the shell's directory rules rather than tool path
-aliases. Missing paths and files are rejected. `/move <path>` retains its
-existing option to create a missing destination; headless/ACP `/cd <path>` uses
-the same existing-directory check as TUI.
-
-The picker lists directories, pinned folders and available roots/volumes.
-Roots load asynchronously, refresh after a 30-second cache lifetime, and can be
-refreshed explicitly with `r`. `Ctrl+P` pins/unpins and `Ctrl+R` opens resume in
-the selected directory. Unavailable pins remain visible so they can be removed.
-Empty, unreadable and already-current directories give explicit feedback.
-Tab completion for `/cd` and `/move` suggests directories, roots and pins;
-an empty directory match never falls back to files.
-
-Directory changes keep the existing session relocation and project resource
-reload behavior. Starting from the home directory still uses the temporary
-workspace and tells the operator to use `/cd`; this startup policy is unchanged.
 
 ## 10) Built-in command note: `/pause`
 
@@ -409,7 +338,8 @@ than a byte-for-byte native provider transcript.
   question that asks for a steering, correction, or instruction prompt for the main session
   gets one in a single `<inject>…</inject>` block (the prompt shows the exact form). The
   answer shows the block apart from its prose, behind a `btw.rail` (`▎`, pink while pending)
-  with "Inject into main session" on the row below. `app.btw.inject` (`Alt+I` by default; see
+  with "Inject into main session" on the row below; in Tern, which wraps rows itself, the
+  block is a toned card. `app.btw.inject` (`Alt+I` by default; see
   [keybindings](keybindings.md)) sends its text as shown (trimmed, control sequences
   stripped, tabs expanded) to the main session as a user message: a steer while the main
   agent is running, else a new turn. It is never run as a slash command or expanded as a
@@ -429,7 +359,7 @@ than a byte-for-byte native provider transcript.
   paired with the first close after it, is the block. Only answers from the current run
   that were asked with `btw.inject` on can be sent, once each: in history, the latest
   turn's block shows pending, sent turns keep their marks, and blocks from earlier turns or
-  runs read as plain text. Side answers about a focused subagent get
+  runs read as plain text. Side answers about a focused subagent, and collab guests, get
   neither the instruction nor the block.
 - After an inline BTW answer completes, `f` opens that topic's follow-up input
   directly, without requiring `/btw` first. The main editor must be empty and focused.
@@ -446,6 +376,16 @@ than a byte-for-byte native provider transcript.
   details. `Right` focuses details, `Left` returns to history.
 - Focused details support scrolling, `Page Up`/`Page Down`, and `Home`/`End`.
   Narrow terminals show one pane at a time.
+- In Tern, the answer is a note in the transcript, after what was on screen when it was
+  asked, instead of the inline panel; it is display-only, never a session message. Clicking
+  the note points the composer at it (role `omp.editor.btw`, a `btw` chip, the note ringed):
+  plain drafts go to its topic as follow-ups, which answer in the same note, while `/`
+  commands and `!`/`$` shell drafts run as usual. `Esc`, the chip, or another click on the
+  note points the composer back at the chat without cancelling a running answer. Its `×`
+  folds it to one line, which a click opens again with the composer on it. Right-click (a
+  long press on a phone) offers copy, inject, branch, stop, opening it in history, and
+  fold. After a transcript rebuild or resume, the notes asked on the shown branch come back
+  folded, each before the first message newer than it.
 - New questions and follow-ups are refused while any BTW request is running.
   There is no implicit cancellation or queue.
 - A refused follow-up submission keeps the draft for retry; repeated Enter while
@@ -532,6 +472,8 @@ answers or relax these branch guards.
 | `/annotate path/to/file`        | Text read from a file                                                        |
 | `/annotate "text"`              | Literal text                                                                 |
 
+`/copy` and `/annotate session` use the same picker. Highlight a message and choose **Blocks** in Tern (or press Right) to browse its blocks. Choose **Copy** or **Select** (or press Enter) to accept the highlighted message or block. When Tern has room for a side preview, you can also click a preview section to accept its full text and close the picker.
+
 The whole remainder after `/annotate` is one source specification (`CustomCommand.execute` receives it verbatim as `rawArgs`):
 
 - A remainder wrapped in matching `"` or `'` is literal text; only the outer pair is stripped and the interior is kept byte-for-byte.
@@ -539,6 +481,8 @@ The whole remainder after `/annotate` is one source specification (`CustomComman
 - Anything else is one file path, spaces included, resolved with `resolveReadPath` against the live session cwd. Missing or non-regular paths notify and never fall back to literal text.
 
 Argument completion offers the modes, a `./` file-path starter, and a quote starter. `CustomCommand.getArgumentCompletions(prefix, cwd)` receives the live session cwd, so file suggestions follow `/move` and `/wt`.
+
+The annotation pane syntax-highlights supported file types, selected code blocks with a known language, and diff contents in ANSI terminals and Tern. In ANSI, added and removed code keeps a distinct background tint even when syntax colors are active. Line notes still refer to the original source line or old/new diff line, including when the display wraps.
 
 **Code review.** The menu lists up to three GitHub PRs or GitLab MRs referenced in the conversation, then the local diff kinds. `/annotate code-review` takes the same arguments as `/review`; a ref or `#N`/`!N` skips the menu. The diff is resolved once in the review checkout and frozen (`ResolvedReviewTarget`); the overlay and the reviewer prompt read the same snapshot, filtered by the same exclusion rules as `/review` (`src/extensibility/custom-commands/bundled/review/diff.ts`). The overlay offers **Continue with LLM review** (submits the `/review` prompt with the notes as operator focus) and **Paste annotations into prompt**. Both include the optional `[focus]` text. Nothing is posted to GitHub or GitLab.
 
@@ -556,7 +500,9 @@ Without an interactive UI, `code-review` delegates to `/review` instead of openi
 
 `/plan-review` reopens the Plan Review overlay for the latest plan (plan mode only). In the Contents sidebar `a` annotates the selected section; in the plan body `a` annotates the top visible line. `e` edits the annotation(s) at that section or line (with a chooser when several apply) and `u` undoes the latest section deletion or annotation change. The note editor behaves like `/annotate`'s: Enter saves, Shift+Enter inserts a newline, Escape discards the draft, the external-editor key replaces the draft without saving, and saving an empty edit deletes the annotation.
 
-The decision options are the approval choices and **Save**, which writes the plan to a chosen path and leaves the review open (plan mode and the session stay as they are). **Refine plan** appears only while the plan has feedback (annotations or deleted sections); it is then the first, preselected option and re-prompts the model with that feedback.
+The decision options are the approval choices and **Save**, which writes the plan to a chosen path, reports the destination, and leaves the review open (plan mode and the session stay as they are). **Refine plan** appears only while the plan has feedback (annotations or deleted sections); it is then the first, preselected option and re-prompts the model with that feedback.
+
+Under Tern the plan is one editable document: double-click edits it in place (edits are mirrored to the plan file and annotations follow their text), and selecting text offers a Comment bubble whose comments become Refine feedback (`> "quote"` then the note, under the section heading). Below it a dock holds the Approve split button (Refine while the plan has comments; its menu lists every approval choice), the execution model chip, Save and Cancel; Enter runs the main button, ←/→ change the model, ↑/↓ walk the Contents (hidden while the plan has comments). Older Tern builds keep one Markdown block per section and the option bar.
 
 ## 14) Built-in command note: `/context`
 
@@ -566,7 +512,7 @@ Instruction files and skill listings stay in the provider-facing system prompt b
 
 Estimate rules: Overview category and per-tool rows split the reported Used total by each row's estimated share, while entry headers show their own unscaled estimates, so the entries in a category need not add up to its Overview row; the Overview notes this under its legend. Multiple thinking blocks in one message share a total shown on a group heading, and grouped entries show `—`; empty interrupted thinking without usage shows `N/A · Interrupted`, not zero. Retained Anthropic web-search and tool-search calls and results appear in Tool Calls and Tool Output as JSON; opaque provider data (thinking signatures, `encrypted_content`, `encrypted_index`) is shown only as its size, such as `signature · 1,024 chars`, while still counted.
 
-Navigation uses the `tui.select.*` bindings: up/down select and scroll, confirm opens an entry, cancel goes back or closes, and page up/down scroll full-content view (see [keybindings](./keybindings.md)). Categories without entries cannot be opened. Opening the viewer does not submit the composer draft or interrupt a background turn.
+Navigation uses the `tui.select.*` bindings: up/down select and scroll, confirm opens an entry, cancel goes back or closes, and page up/down scroll full-content view (see [keybindings](./keybindings.md)). In Tern, click selects, double-click opens, and the mouse wheel scrolls. Categories without entries cannot be opened. Opening the viewer does not submit the composer draft or interrupt a background turn.
 
 ## 15) Bundled command note: `/review`
 
@@ -580,12 +526,12 @@ Navigation uses the `tui.select.*` bindings: up/down select and scroll, confirm 
 
 **Result.** The bundled `reviewer` declares this `output` schema in its frontmatter:
 
-| Field                 | Type                     | Meaning                                                                                                                                    |
-| --------------------- | ------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------ |
-| `overall_correctness` | `correct` or `incorrect` | Whether the change has bugs or blockers                                                                                                    |
-| `explanation`         | string                   | Verdict summary, 1 to 3 sentences                                                                                                          |
-| `confidence`          | number, 0.0 to 1.0       | Confidence in the verdict                                                                                                                  |
-| `findings` (optional) | list                     | One entry per issue: `title`, `body`, `priority` (0 blocks release to 3 nice to have), `confidence`, `file_path`, `line_start`, `line_end` |
+| Field | Type | Meaning |
+| ----- | ---- | ------- |
+| `overall_correctness` | `correct` or `incorrect` | Whether the change has bugs or blockers |
+| `explanation` | string | Verdict summary, 1 to 3 sentences |
+| `confidence` | number, 0.0 to 1.0 | Confidence in the verdict |
+| `findings` (optional) | list | One entry per issue: `title`, `body`, `priority` (0 blocks release to 3 nice to have), `confidence`, `file_path`, `line_start`, `line_end` |
 
 The schema applies only to structured runs: `task.structured` on, or `structured: true` in the agent definition. The bundled `reviewer` does not set `structured`, so with the default `task.structured: false` the task result is the reviewer's final message as text. The `/review` request also asks reviewers to report through incremental `yield` sections, and the `yield` tool exists only on structured runs. See [model and structured-output precedence](./task-agent-discovery.md#model-and-structured-output-precedence).
 
@@ -593,11 +539,11 @@ The schema applies only to structured runs: `task.structured` on, or `structured
 
 1. nearest project `.zeta/agents/*.md`
 2. user `~/.zeta/agent/agents/*.md`
-3. `agents/` of enabled Zeta extension packages
+3. `agents/` of enabled OMP extension packages
 4. Claude marketplace plugin agents
 5. the bundled `reviewer`
 
-Item 4 applies only with the `claude-plugins` provider enabled. User-scope roots from the foreign `~/.claude/plugins` tree also need the `claude` or `claude-plugins` user source. Claude-dialect plugin agents (foreign Claude roots and packages whose manifest declares the Claude format) drop their frontmatter `model`. Zeta-native and Agent-Plugins-standard packages keep it. For a Claude-dialect `reviewer`, set `task.agentModelOverrides.reviewer` instead.
+Item 4 applies only with the `claude-plugins` provider enabled. Claude-dialect plugin agents (packages whose manifest declares the Claude format) drop their frontmatter `model`. OMP-native and Agent-Plugins-standard packages keep it. For a Claude-dialect `reviewer`, set `task.agentModelOverrides.reviewer` instead.
 
 The name comes from the frontmatter, not the file name. The replacement is the whole definition. Nothing merges with the bundled file, so restate `tools`, `spawns`, `model`, and `output` if the replacement needs them. To change only the model, set `task.agentModelOverrides.reviewer` instead. See [filesystem and plugin discovery](./task-agent-discovery.md#filesystem-and-plugin-discovery) and [merge and collision rules](./task-agent-discovery.md#merge-and-collision-rules).
 

@@ -1,6 +1,9 @@
-// @ts-nocheck — merge checkpoint: test callsites lag the OMP 19.1 API migration
 import { expect, test } from "bun:test";
-import { closeLaunchedBrowser, launchHeadlessBrowser, removeUserDataDir } from "@linxiraos/zeta/tools/browser/launch";
+import {
+	closeLaunchedBrowser,
+	launchHeadlessBrowser,
+	removeUserDataDir,
+} from "@oh-my-pi/pi-coding-agent/tools/browser/launch";
 import { chromiumAvailable } from "./chromium-probe";
 declare const location: { hostname: string };
 

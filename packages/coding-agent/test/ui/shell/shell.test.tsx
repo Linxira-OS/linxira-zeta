@@ -1,7 +1,7 @@
-/** @jsxImportSource @linxiraos/pi-tui */
+/** @jsxImportSource @oh-my-pi/pi-tui */
 import { describe, expect, it } from "bun:test";
-import { createRoot, isSettled, signal, type UiNode } from "@linxiraos/pi-tui";
-import { Overlays, Shell, Transcript, type TranscriptBlock } from "@linxiraos/zeta/ui/shell/index";
+import { createRoot, effect, isSettled, signal, type UiNode } from "@oh-my-pi/pi-tui";
+import { Overlays, Transcript, type TranscriptBlock } from "@oh-my-pi/pi-coding-agent/ui/shell/index";
 
 /** The node Tern receives for a single-node block. */
 const content = (block: TranscriptBlock): UiNode => block.native()[0]!;
@@ -20,7 +20,7 @@ describe("Transcript", () => {
 			expect(nodes[0]!.kind).toBe("text");
 			const run = nodes[1]!;
 			expect(run.kind).toBe("col");
-			expect(run.props()).toMatchObject({ role: "zeta.compact", gap: "none" });
+			expect(run.props()).toMatchObject({ role: "omp.compact", gap: "none" });
 			expect(run.children()).toEqual([content(c1), content(c2)]);
 
 			// The run keeps its wrapper while it grows, and settles with its last member.
@@ -43,9 +43,9 @@ describe("Transcript", () => {
 		const transcript = new Transcript();
 		transcript.append(
 			() => (
-				<col role="zeta.welcome.block">
+				<col role="omp.welcome.block">
 					<spacer size="sm" />
-					<card role="zeta.welcome" />
+					<card role="omp.welcome" />
 					<spacer size="sm" />
 				</col>
 			),
@@ -76,7 +76,12 @@ describe("Transcript", () => {
 		const transcript = new Transcript();
 		const retired = new Set<UiNode>();
 		let replays = 0;
-		transcript.attach({ retired: node => retired.has(node), replayHistory: () => replays++, redescribe: () => {} });
+		transcript.attach({
+			retired: node => retired.has(node),
+			contentInHistory: () => false,
+			replayHistory: () => replays++,
+			redescribe: () => {},
+		});
 		const blocks = ["a", "b", "c"].map(t => transcript.append(() => <text text={t} />));
 		retired.add(blocks[1]!.node);
 
@@ -89,39 +94,39 @@ describe("Transcript", () => {
 		expect(transcript.length).toBe(0);
 		expect(blocks[0]!.node.disposed).toBe(true);
 	});
-});
 
-describe("Shell side region", () => {
-	it("mounts a sidebar view in the side slot and clears it", () => {
-		const shell = new Shell();
-		expect(shell.side.occupied()).toBe(false);
-		expect(shell.side.view()).toBeUndefined();
-
-		shell.setSidebar(() => <text text="rail" />);
-		expect(shell.side.occupied()).toBe(true);
-		const [mounted] = shell.surface.side();
-		expect(mounted?.kind).toBe("text");
-		expect(mounted?.props()).toMatchObject({ text: "rail" });
-
-		shell.setSidebar(undefined);
-		expect(shell.side.occupied()).toBe(false);
-		expect(shell.side.view()).toBeUndefined();
-		expect(shell.surface.side()).toEqual([]);
-	});
-
-	it("follows a reactive side view without remounting the slot", () => {
-		const shell = new Shell();
-		const shown = signal(true);
-		shell.setSidebar(() => () => (shown() ? <text text="rail" /> : undefined));
-		const view = shell.side.view() as () => UiNode | undefined;
-
-		expect(shell.surface.side().map(node => node.kind)).toEqual(["text"]);
-		expect(view()?.props()).toMatchObject({ text: "rail" });
-		shown.set(false);
-		expect(view()).toBeUndefined();
-		expect(shell.surface.side()).toEqual([]);
-		shell.setSidebar(undefined);
-		expect(shell.side.occupied()).toBe(false);
+	it("retains the kept blocks in one update of the region and replays scrollback once", () => {
+		const transcript = new Transcript();
+		const retired = new Set<UiNode>();
+		let replays = 0;
+		transcript.attach({
+			retired: node => retired.has(node),
+			contentInHistory: () => false,
+			replayHistory: () => replays++,
+			redescribe: () => {},
+		});
+		const blocks = ["a", "b", "c", "d", "e"].map(t => transcript.append(() => <text text={t} />));
+		retired.add(blocks[0]!.node);
+		retired.add(blocks[2]!.node);
+		createRoot(dispose => {
+			const seen: number[] = [];
+			effect(() => {
+				seen.push(transcript.nodes().length);
+			});
+			transcript.retain(new Set([blocks[1]!, blocks[4]!]));
+			// Every removal lands in one write: the main region is recomputed once, not per removed block.
+			expect(seen).toEqual([5, 2]);
+			// Keeping every block (one of them in scrollback) writes nothing and replays nothing.
+			retired.add(blocks[1]!.node);
+			transcript.retain(new Set([blocks[1]!, blocks[4]!]));
+			expect(seen).toEqual([5, 2]);
+			expect(replays).toBe(1);
+			dispose();
+		});
+		expect(transcript.blocks()).toEqual([blocks[1]!, blocks[4]!]);
+		expect(replays).toBe(1);
+		expect([0, 2, 3].map(i => blocks[i]!.node.disposed)).toEqual([true, true, true]);
+		expect(blocks[1]!.node.disposed).toBe(false);
 	});
 });
 

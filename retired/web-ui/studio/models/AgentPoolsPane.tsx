@@ -45,7 +45,7 @@ export function AgentPoolsPane(props: FeatureSettingsProps) {
   const missing = selected.filter(key => !available.some(item => item.identityKey === key));
   const canSave = state.enabled && !!row && !!agent && !!provider && !state.busy && (mode !== "selected" || selected.length > 0);
   function save() {
-    const next = structuredClone(saved), agentPools = { ...(next[agent] ?? {}) };
+    const next = structuredClone(saved), agentPools = { ...next[agent] };
     if (mode === "unrestricted") delete agentPools[provider];
     else agentPools[provider] = mode === "blocked" ? [] : selected;
     next[agent] = Object.keys(agentPools).length ? agentPools : null;

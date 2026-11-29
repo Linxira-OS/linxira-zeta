@@ -9,7 +9,7 @@ import { SearchProviderError } from "../../../web/search/types";
 import { formatQuery, parseSearchQuery } from "../query";
 import { clampNumResults, dateToAgeSeconds } from "../utils";
 import { classifyProviderHttpError, siteHosts, withHardTimeout } from "./utils";
-import { type Model, type ApiKey, type AuthStorage, type FetchImpl, getEnvApiKey, withAuth } from "@linxiraos/pi-ai";
+import { type ApiKey, type AuthStorage, type FetchImpl, getEnvApiKey, withAuth } from "@linxiraos/pi-ai";
 import { type SearchParams, SearchProvider } from "./base";
 
 const TAVILY_SEARCH_URL = "https://api.tavily.com/search";

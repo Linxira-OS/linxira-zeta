@@ -2,14 +2,14 @@ import { afterAll, describe, expect, it } from "bun:test";
 import * as fs from "node:fs/promises";
 import * as os from "node:os";
 import * as path from "node:path";
-import { resetSettingsForTest, Settings, settings } from "@linxiraos/zeta/config/settings";
-import { cfgContextFilesExtra } from "@linxiraos/zeta/session/context-settings";
-import { AgentStorage } from "@linxiraos/zeta/session/agent-storage";
-import { cfgDevAutoqa } from "@linxiraos/zeta/tools/settings";
-import type { TestTerminal } from "@linxiraos/pi-tui/testing/terminal";
-import { getProjectAgentDir, removeWithRetries } from "@linxiraos/pi-utils";
+import { resetSettingsForTest, Settings, settings } from "@oh-my-pi/pi-coding-agent/config/settings";
+import { cfgContextFilesExtra } from "@oh-my-pi/pi-coding-agent/session/context-settings";
+import { AgentStorage } from "@oh-my-pi/pi-coding-agent/session/agent-storage";
+import { cfgDevAutoqa } from "@oh-my-pi/pi-coding-agent/tools/settings";
+import type { TestTerminal } from "@oh-my-pi/pi-tui/testing/terminal";
+import { getProjectAgentDir, removeWithRetries } from "@oh-my-pi/pi-utils";
 import { settingsScreen, setupSettingsWindow } from "../../helpers/settings-window";
-import { currentTheme, setCurrentTheme } from "@linxiraos/pi-tui/theme/runtime";
+import { currentTheme, setCurrentTheme } from "@oh-my-pi/pi-tui/theme/runtime";
 
 const restoreTheme = currentTheme();
 afterAll(() => setCurrentTheme(restoreTheme));
@@ -28,12 +28,8 @@ function clickLabel(term: TestTerminal, label: string): void {
 
 describe("settings section sidebar", () => {
 	it("does not toggle the selected section's first setting", () => {
-		const term = mountSettingsWindow({ initialPage: "tools" });
-		term.press("tab");
-		for (let i = 0; i < 50 && !settingsScreen(term).includes("Developer"); i++) {
-			term.press("down");
-			term.render();
-		}
+		const term = mountSettingsWindow();
+		for (let i = 0; i < 7; i++) term.press("right");
 		expect(cfgDevAutoqa.get(settings)).toBe(true);
 		clickLabel(term, "Developer");
 		expect(cfgDevAutoqa.get(settings)).toBe(true);

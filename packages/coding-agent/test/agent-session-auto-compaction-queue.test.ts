@@ -1,24 +1,24 @@
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "bun:test";
 import { scheduler } from "node:timers/promises";
-import { Agent, AgentBusyError, type AgentMessage } from "@linxiraos/pi-agent-core";
-import { CompactionCancelledError } from "@linxiraos/pi-agent-core/compaction";
-import { createMockModel } from "@linxiraos/pi-ai/providers/mock";
-import { getBundledModel } from "@linxiraos/pi-catalog/models";
-import { ModelRegistry } from "@linxiraos/zeta/config/model-registry";
-import { Settings } from "@linxiraos/zeta/config/settings";
-import { ExtensionRuntime, loadExtensionFromFactory } from "@linxiraos/zeta/extensibility/extensions/loader";
-import { ExtensionRunner } from "@linxiraos/zeta/extensibility/extensions/runner";
-import type { CompactOptions } from "@linxiraos/zeta/extensibility/extensions/types";
-import { AgentSession } from "@linxiraos/zeta/session/agent-session";
-import { SessionMaintenance } from "@linxiraos/zeta/session/session-maintenance";
-import { AuthStorage } from "@linxiraos/zeta/session/auth-storage";
-import { SessionManager } from "@linxiraos/zeta/session/session-manager";
-import * as unexpectedStopClassifier from "@linxiraos/zeta/session/unexpected-stop-classifier";
-import { EventBus } from "@linxiraos/zeta/utils/event-bus";
-import * as imageLoading from "@linxiraos/zeta/utils/image-loading";
-import { TempDir, withTimeout } from "@linxiraos/pi-utils";
-import * as logger from "@linxiraos/pi-utils/logger";
-import { MAIN_AGENT_ID } from "@linxiraos/zeta/registry/agent-registry";
+import { Agent, AgentBusyError, type AgentMessage } from "@oh-my-pi/pi-agent-core";
+import { CompactionCancelledError } from "@oh-my-pi/pi-agent-core/compaction";
+import { createMockModel } from "@oh-my-pi/pi-ai/providers/mock";
+import { getBundledModel } from "@oh-my-pi/pi-catalog/models";
+import { ModelRegistry } from "@oh-my-pi/pi-coding-agent/config/model-registry";
+import { Settings } from "@oh-my-pi/pi-coding-agent/config/settings";
+import { ExtensionRuntime, loadExtensionFromFactory } from "@oh-my-pi/pi-coding-agent/extensibility/extensions/loader";
+import { ExtensionRunner } from "@oh-my-pi/pi-coding-agent/extensibility/extensions/runner";
+import type { CompactOptions } from "@oh-my-pi/pi-coding-agent/extensibility/extensions/types";
+import { AgentSession } from "@oh-my-pi/pi-coding-agent/session/agent-session";
+import { SessionMaintenance } from "@oh-my-pi/pi-coding-agent/session/session-maintenance";
+import { AuthStorage } from "@oh-my-pi/pi-coding-agent/session/auth-storage";
+import { SessionManager } from "@oh-my-pi/pi-coding-agent/session/session-manager";
+import * as unexpectedStopClassifier from "@oh-my-pi/pi-coding-agent/session/unexpected-stop-classifier";
+import { EventBus } from "@oh-my-pi/pi-coding-agent/utils/event-bus";
+import * as imageLoading from "@oh-my-pi/pi-coding-agent/utils/image-loading";
+import { TempDir, withTimeout } from "@oh-my-pi/pi-utils";
+import * as logger from "@oh-my-pi/pi-utils/logger";
+import { MAIN_AGENT_ID } from "@oh-my-pi/pi-coding-agent/registry/agent-registry";
 import { activateTodoTool, createAssistantMessage } from "./helpers/agent-session-setup";
 import { flush as flushEventLoop, until } from "./helpers/fake-clock";
 import { mockSchedulerWaitWithClock } from "./helpers/mock-scheduler-clock";
@@ -33,7 +33,7 @@ import {
 	cfgCompactionThresholdPercent,
 	cfgCompactionThresholdTokens,
 	cfgContextPromotionEnabled,
-} from "@linxiraos/zeta/session/context-settings";
+} from "@oh-my-pi/pi-coding-agent/session/context-settings";
 import {
 	cfgFeaturesUnexpectedStopDetection,
 	cfgRetryBaseDelayMs,
@@ -42,9 +42,9 @@ import {
 	cfgRetryMaxDelayMs,
 	cfgRetryMaxRetries,
 	cfgRetryModelFallback,
-} from "@linxiraos/zeta/session/settings";
+} from "@oh-my-pi/pi-coding-agent/session/settings";
 
-const runtimeSignalStoreKey = "__zetaRuntimeSignals";
+const runtimeSignalStoreKey = "__ompRuntimeSignals";
 
 type RuntimeSignalGlobal = typeof globalThis & { [runtimeSignalStoreKey]?: string[] };
 
@@ -60,7 +60,7 @@ function getRuntimeSignals(): string[] {
 type AgentStartGate = { entered: PromiseWithResolvers<void>; release: PromiseWithResolvers<void> };
 
 /** Hooks for the `/park` fixture command: run `action` synchronously, then await `gate` (if set). */
-type ParkCommandGlobals = typeof globalThis & { __zetaParkGate?: Promise<void>; __zetaParkAction?: () => void };
+type ParkCommandGlobals = typeof globalThis & { __ompParkGate?: Promise<void>; __ompParkAction?: () => void };
 
 /**
  * Regression test: auto-compaction completion should resume the agent loop when
@@ -90,11 +90,11 @@ describe("AgentSession auto-compaction queue resume", () => {
 			pi => {
 				pi.on("session_before_compact", async event => {
 					getRuntimeSignals().push("before_compact:enter");
-					const gate = (globalThis as typeof globalThis & { __zetaManualCompactGate?: Promise<void> })
-						.__zetaManualCompactGate;
+					const gate = (globalThis as typeof globalThis & { __ompManualCompactGate?: Promise<void> })
+						.__ompManualCompactGate;
 					if (gate) await gate;
 					if (
-						(globalThis as typeof globalThis & { __zetaManualCompactCancel?: boolean }).__zetaManualCompactCancel
+						(globalThis as typeof globalThis & { __ompManualCompactCancel?: boolean }).__ompManualCompactCancel
 					) {
 						return { cancel: true };
 					}
@@ -109,8 +109,8 @@ describe("AgentSession auto-compaction queue resume", () => {
 					};
 				});
 				pi.on("before_agent_start", async () => {
-					const gate = (globalThis as typeof globalThis & { __zetaAgentStartGate?: AgentStartGate })
-						.__zetaAgentStartGate;
+					const gate = (globalThis as typeof globalThis & { __ompAgentStartGate?: AgentStartGate })
+						.__ompAgentStartGate;
 					if (!gate) return;
 					gate.entered.resolve();
 					await gate.release.promise;
@@ -136,8 +136,8 @@ describe("AgentSession auto-compaction queue resume", () => {
 				pi.registerCommand("park", {
 					handler: async () => {
 						const globals = globalThis as ParkCommandGlobals;
-						globals.__zetaParkAction?.();
-						if (globals.__zetaParkGate) await globals.__zetaParkGate;
+						globals.__ompParkAction?.();
+						if (globals.__ompParkGate) await globals.__ompParkGate;
 						getRuntimeSignals().push("command:park");
 					},
 				});
@@ -200,13 +200,13 @@ describe("AgentSession auto-compaction queue resume", () => {
 				await Bun.sleep(0);
 			} finally {
 				getRuntimeSignals().length = 0;
-				(globalThis as typeof globalThis & { __zetaManualCompactGate?: Promise<void> }).__zetaManualCompactGate =
+				(globalThis as typeof globalThis & { __ompManualCompactGate?: Promise<void> }).__ompManualCompactGate =
 					undefined;
-				(globalThis as typeof globalThis & { __zetaAgentStartGate?: AgentStartGate }).__zetaAgentStartGate =
+				(globalThis as typeof globalThis & { __ompAgentStartGate?: AgentStartGate }).__ompAgentStartGate =
 					undefined;
-				(globalThis as ParkCommandGlobals).__zetaParkGate = undefined;
-				(globalThis as ParkCommandGlobals).__zetaParkAction = undefined;
-				(globalThis as typeof globalThis & { __zetaManualCompactCancel?: boolean }).__zetaManualCompactCancel =
+				(globalThis as ParkCommandGlobals).__ompParkGate = undefined;
+				(globalThis as ParkCommandGlobals).__ompParkAction = undefined;
+				(globalThis as typeof globalThis & { __ompManualCompactCancel?: boolean }).__ompManualCompactCancel =
 					undefined;
 				vi.restoreAllMocks();
 			}
@@ -264,7 +264,7 @@ describe("AgentSession auto-compaction queue resume", () => {
 		// listener before `await abort()`, so the abort-finally stranded-message
 		// drain is suppressed while disconnected. Unlike /new (which resets the
 		// queue), compaction preserves the agent queues, so a steer/follow-up that
-		// arrives mid-compaction (async IRC, an xd:// mount notice, an SDK steer)
+		// arrives mid-compaction (async IRC, a tool-command mount notice, an SDK steer)
 		// would hang until the next explicit prompt unless compact() re-drains
 		// after reconnecting.
 		cfgCompactionKeepRecentTokens.set(session.settings, 1);
@@ -294,7 +294,7 @@ describe("AgentSession auto-compaction queue resume", () => {
 		// Park compaction inside its awaited hook so we can queue a follow-up while
 		// the session is disconnected and abort has already run its finally.
 		const gate = Promise.withResolvers<void>();
-		(globalThis as typeof globalThis & { __zetaManualCompactGate?: Promise<void> }).__zetaManualCompactGate =
+		(globalThis as typeof globalThis & { __ompManualCompactGate?: Promise<void> }).__ompManualCompactGate =
 			gate.promise;
 
 		const compactPromise = session.compact();
@@ -429,7 +429,7 @@ describe("AgentSession auto-compaction queue resume", () => {
 		// Park the prompt inside its awaited before_agent_start hook: in-flight, but
 		// the message has not reached the agent.
 		const gate: AgentStartGate = { entered: Promise.withResolvers<void>(), release: Promise.withResolvers<void>() };
-		(globalThis as typeof globalThis & { __zetaAgentStartGate?: AgentStartGate }).__zetaAgentStartGate = gate;
+		(globalThis as typeof globalThis & { __ompAgentStartGate?: AgentStartGate }).__ompAgentStartGate = gate;
 		const pending = session.prompt("new request");
 		await gate.entered.promise;
 		expect(session.isStreaming).toBe(true);
@@ -523,7 +523,7 @@ describe("AgentSession auto-compaction queue resume", () => {
 		// Park the compaction inside its awaited hook so the prompt below arrives
 		// while it is in flight.
 		const gate = Promise.withResolvers<void>();
-		(globalThis as typeof globalThis & { __zetaManualCompactGate?: Promise<void> }).__zetaManualCompactGate =
+		(globalThis as typeof globalThis & { __ompManualCompactGate?: Promise<void> }).__ompManualCompactGate =
 			gate.promise;
 		const compacted = session.compact();
 		while (!getRuntimeSignals().includes("before_compact:enter")) {
@@ -579,7 +579,7 @@ describe("AgentSession auto-compaction queue resume", () => {
 		});
 
 		const gate = Promise.withResolvers<void>();
-		(globalThis as typeof globalThis & { __zetaManualCompactGate?: Promise<void> }).__zetaManualCompactGate =
+		(globalThis as typeof globalThis & { __ompManualCompactGate?: Promise<void> }).__ompManualCompactGate =
 			gate.promise;
 		const compacted = session.compact();
 		while (!getRuntimeSignals().includes("before_compact:enter")) {
@@ -642,7 +642,7 @@ describe("AgentSession auto-compaction queue resume", () => {
 		});
 
 		const gate = Promise.withResolvers<void>();
-		(globalThis as typeof globalThis & { __zetaManualCompactGate?: Promise<void> }).__zetaManualCompactGate =
+		(globalThis as typeof globalThis & { __ompManualCompactGate?: Promise<void> }).__ompManualCompactGate =
 			gate.promise;
 		const compacted = session.compact();
 		while (!getRuntimeSignals().includes("before_compact:enter")) {
@@ -712,7 +712,7 @@ describe("AgentSession auto-compaction queue resume", () => {
 		});
 
 		const gate = Promise.withResolvers<void>();
-		(globalThis as typeof globalThis & { __zetaManualCompactGate?: Promise<void> }).__zetaManualCompactGate =
+		(globalThis as typeof globalThis & { __ompManualCompactGate?: Promise<void> }).__ompManualCompactGate =
 			gate.promise;
 		const compacted = session.compact();
 		while (!getRuntimeSignals().includes("before_compact:enter")) {
@@ -763,7 +763,7 @@ describe("AgentSession auto-compaction queue resume", () => {
 		});
 
 		const gate = Promise.withResolvers<void>();
-		(globalThis as typeof globalThis & { __zetaManualCompactGate?: Promise<void> }).__zetaManualCompactGate =
+		(globalThis as typeof globalThis & { __ompManualCompactGate?: Promise<void> }).__ompManualCompactGate =
 			gate.promise;
 		const compacted = session.compact();
 		while (!getRuntimeSignals().includes("before_compact:enter")) {
@@ -827,13 +827,13 @@ describe("AgentSession auto-compaction queue resume", () => {
 			});
 
 		const compactGate = Promise.withResolvers<void>();
-		(globalThis as typeof globalThis & { __zetaManualCompactGate?: Promise<void> }).__zetaManualCompactGate =
+		(globalThis as typeof globalThis & { __ompManualCompactGate?: Promise<void> }).__ompManualCompactGate =
 			compactGate.promise;
 		const startGate: AgentStartGate = {
 			entered: Promise.withResolvers<void>(),
 			release: Promise.withResolvers<void>(),
 		};
-		(globalThis as typeof globalThis & { __zetaAgentStartGate?: AgentStartGate }).__zetaAgentStartGate = startGate;
+		(globalThis as typeof globalThis & { __ompAgentStartGate?: AgentStartGate }).__ompAgentStartGate = startGate;
 		const compacted = session.compact();
 		while (!getRuntimeSignals().includes("before_compact:enter")) {
 			await Promise.resolve();
@@ -920,7 +920,7 @@ describe("AgentSession auto-compaction queue resume", () => {
 			session.agent.state.isStreaming = false;
 		});
 		const promptSpy = vi.spyOn(session.agent, "prompt").mockImplementation(async () => {});
-		(globalThis as typeof globalThis & { __zetaManualCompactCancel?: boolean }).__zetaManualCompactCancel = true;
+		(globalThis as typeof globalThis & { __ompManualCompactCancel?: boolean }).__ompManualCompactCancel = true;
 
 		await expect(session.compact()).rejects.toBeInstanceOf(CompactionCancelledError);
 		await session.waitForIdle();
@@ -965,10 +965,10 @@ describe("AgentSession auto-compaction queue resume", () => {
 		});
 
 		const compactGate = Promise.withResolvers<void>();
-		(globalThis as typeof globalThis & { __zetaManualCompactGate?: Promise<void> }).__zetaManualCompactGate =
+		(globalThis as typeof globalThis & { __ompManualCompactGate?: Promise<void> }).__ompManualCompactGate =
 			compactGate.promise;
 		const parkGate = Promise.withResolvers<void>();
-		(globalThis as ParkCommandGlobals).__zetaParkGate = parkGate.promise;
+		(globalThis as ParkCommandGlobals).__ompParkGate = parkGate.promise;
 		const compacted = session.compact();
 		while (!getRuntimeSignals().includes("before_compact:enter")) {
 			await Promise.resolve();
@@ -983,8 +983,7 @@ describe("AgentSession auto-compaction queue resume", () => {
 		// Second manual pass while the command is still pending. Nothing is
 		// streaming, so it interrupts nothing of its own; the branch already ends
 		// in a compaction entry, so it may also reject as already compacted.
-		(globalThis as typeof globalThis & { __zetaManualCompactGate?: Promise<void> }).__zetaManualCompactGate =
-			undefined;
+		(globalThis as typeof globalThis & { __ompManualCompactGate?: Promise<void> }).__ompManualCompactGate = undefined;
 		await session.compact().catch(() => undefined);
 		await session.waitForIdle();
 		expect(prompted).toHaveLength(0);
@@ -1040,10 +1039,10 @@ describe("AgentSession auto-compaction queue resume", () => {
 		});
 
 		const compactGate = Promise.withResolvers<void>();
-		(globalThis as typeof globalThis & { __zetaManualCompactGate?: Promise<void> }).__zetaManualCompactGate =
+		(globalThis as typeof globalThis & { __ompManualCompactGate?: Promise<void> }).__ompManualCompactGate =
 			compactGate.promise;
 		const parkGate = Promise.withResolvers<void>();
-		(globalThis as ParkCommandGlobals).__zetaParkGate = parkGate.promise;
+		(globalThis as ParkCommandGlobals).__ompParkGate = parkGate.promise;
 		const compacted = session.compact();
 		while (!getRuntimeSignals().includes("before_compact:enter")) {
 			await Promise.resolve();
@@ -1057,9 +1056,8 @@ describe("AgentSession auto-compaction queue resume", () => {
 		// Give the second pass something to compact so it reaches the hook, then
 		// veto it there.
 		appendAssistant("next answer");
-		(globalThis as typeof globalThis & { __zetaManualCompactGate?: Promise<void> }).__zetaManualCompactGate =
-			undefined;
-		(globalThis as typeof globalThis & { __zetaManualCompactCancel?: boolean }).__zetaManualCompactCancel = true;
+		(globalThis as typeof globalThis & { __ompManualCompactGate?: Promise<void> }).__ompManualCompactGate = undefined;
+		(globalThis as typeof globalThis & { __ompManualCompactCancel?: boolean }).__ompManualCompactCancel = true;
 		await expect(session.compact(undefined, options)).rejects.toBeInstanceOf(CompactionCancelledError);
 		await session.waitForIdle();
 		expect(prompted).toHaveLength(0);
@@ -1127,10 +1125,10 @@ describe("AgentSession auto-compaction queue resume", () => {
 		});
 
 		const compactGate = Promise.withResolvers<void>();
-		(globalThis as typeof globalThis & { __zetaManualCompactGate?: Promise<void> }).__zetaManualCompactGate =
+		(globalThis as typeof globalThis & { __ompManualCompactGate?: Promise<void> }).__ompManualCompactGate =
 			compactGate.promise;
 		const parkGate = Promise.withResolvers<void>();
-		(globalThis as ParkCommandGlobals).__zetaParkGate = parkGate.promise;
+		(globalThis as ParkCommandGlobals).__ompParkGate = parkGate.promise;
 		const compacted = session.compact();
 		while (!getRuntimeSignals().includes("before_compact:enter")) {
 			await Promise.resolve();
@@ -1188,14 +1186,14 @@ describe("AgentSession auto-compaction queue resume", () => {
 		});
 
 		let sent: Promise<boolean> | undefined;
-		(globalThis as ParkCommandGlobals).__zetaParkAction = () => {
+		(globalThis as ParkCommandGlobals).__ompParkAction = () => {
 			sent = session.sendCustomMessage(
 				{ customType: "extension-directive", content: "carry on with the new plan", display: false },
 				{ triggerTurn: true },
 			);
 		};
 		const compactGate = Promise.withResolvers<void>();
-		(globalThis as typeof globalThis & { __zetaManualCompactGate?: Promise<void> }).__zetaManualCompactGate =
+		(globalThis as typeof globalThis & { __ompManualCompactGate?: Promise<void> }).__ompManualCompactGate =
 			compactGate.promise;
 		const compacted = session.compact();
 		while (!getRuntimeSignals().includes("before_compact:enter")) {
@@ -1242,7 +1240,7 @@ describe("AgentSession auto-compaction queue resume", () => {
 		session.agent.getApiKey = () => "test-key";
 
 		const gate = Promise.withResolvers<void>();
-		(globalThis as typeof globalThis & { __zetaManualCompactGate?: Promise<void> }).__zetaManualCompactGate =
+		(globalThis as typeof globalThis & { __ompManualCompactGate?: Promise<void> }).__ompManualCompactGate =
 			gate.promise;
 		const entered = Promise.withResolvers<void>();
 		session.subscribe(event => {
@@ -1255,12 +1253,12 @@ describe("AgentSession auto-compaction queue resume", () => {
 		// Observe entry into admission, then yield an event-loop turn without guessing a wall-clock duration.
 		const admissionEntered = Promise.withResolvers<void>();
 		const waitForCleanup = SessionMaintenance.prototype.waitForMaintenanceCleanup;
-		vi.spyOn(SessionMaintenance.prototype, "waitForMaintenanceCleanup").mockImplementation(
-			function (this: SessionMaintenance) {
-				admissionEntered.resolve();
-				return waitForCleanup.call(this);
-			},
-		);
+		vi.spyOn(SessionMaintenance.prototype, "waitForMaintenanceCleanup").mockImplementation(function (
+			this: SessionMaintenance,
+		) {
+			admissionEntered.resolve();
+			return waitForCleanup.call(this);
+		});
 		const prompted = session.prompt("after idle compaction", {
 			onPromptAdmitted: () => order.push("prompt admitted"),
 			images: [
@@ -1306,7 +1304,7 @@ describe("AgentSession auto-compaction queue resume", () => {
 		session.agent.getApiKey = () => "test-key";
 
 		const gate = Promise.withResolvers<void>();
-		(globalThis as typeof globalThis & { __zetaManualCompactGate?: Promise<void> }).__zetaManualCompactGate =
+		(globalThis as typeof globalThis & { __ompManualCompactGate?: Promise<void> }).__ompManualCompactGate =
 			gate.promise;
 		const entered = Promise.withResolvers<void>();
 		const order: string[] = [];
@@ -1333,13 +1331,18 @@ describe("AgentSession auto-compaction queue resume", () => {
 	const queueLaunchCompletion = (session: AgentSession): Promise<void> => {
 		const owner = session.sessionManager.getSessionId();
 		return session.queueLaunchCompletion({
-			event: "daemon-completed",
+			ev: "completed",
 			completionId: "idle-completion",
 			owner,
-			daemon: {
-				name: "worker",
+			unit: {
 				id: "daemon-id",
+				kind: "proc",
+				scope: { kind: "session", id: owner },
+				key: "worker",
+				label: "worker",
+				generation: "1",
 				state: "exited",
+				pids: [],
 				createdAt: 1,
 				startedAt: 1,
 				exitedAt: 2,
@@ -1347,8 +1350,9 @@ describe("AgentSession auto-compaction queue resume", () => {
 				restartCount: 0,
 				outputBytes: 0,
 				owner,
-				persist: false,
-				detached: false,
+				leases: 0,
+				policy: { hold: "leases", idleMs: 0, onIdle: "stop", restart: "no", survive: "none" },
+				supervised: true,
 			},
 		});
 	};
@@ -1597,48 +1601,6 @@ describe("AgentSession auto-compaction queue resume", () => {
 		expect(delivered).toEqual(["irc", "prompt"]);
 	});
 
-	it("delivers queued IM in arrival order after a prompt admitted during compaction", async () => {
-		const held = await holdIdleCompaction();
-		const wakes: unknown[][] = [];
-		session.setIrcWakeTurnObserver(records => {
-			wakes.push(records.flatMap(record => (record.role === "custom" ? [record.details] : [])));
-			return undefined;
-		});
-		const ts = Date.now();
-		for (const id of ["bob", "carol"]) {
-			await session.deliverIrcMessage({
-				id,
-				from: "bot",
-				to: MAIN_AGENT_ID,
-				body: `${id} queued question`,
-				ts,
-				metadata: {
-					source: "im",
-					platform: "feishu",
-					chatId: id,
-					messageId: id,
-					sentAt: new Date(ts).toISOString(),
-					route: {},
-				},
-			});
-		}
-		const prompted = session.prompt("typed meanwhile");
-		try {
-			await scheduler.yield();
-			expect(wakes).toEqual([]);
-		} finally {
-			await held.finish();
-		}
-		expect(await prompted).toBe(true);
-		await session.waitForIdle();
-		await flushEventLoop();
-		expect(wakes).toEqual([[], [expect.objectContaining({ id: "bob" })], [expect.objectContaining({ id: "carol" })]]);
-		const users = session.sessionManager
-			.getEntries()
-			.flatMap(entry => (entry.type === "message" && entry.message.role === "user" ? [textOf(entry.message)] : []));
-		expect(users.slice(-3)).toEqual(["typed meanwhile", "bob queued question", "carol queued question"]);
-	});
-
 	it("counts an IRC wake waiting out idle compaction as pending, so the lifecycle cannot park the session", async () => {
 		const held = await holdIdleCompaction();
 		await session.deliverIrcMessage({ id: "m1", from: "peer", to: MAIN_AGENT_ID, body: "ping", ts: Date.now() });
@@ -1751,7 +1713,7 @@ describe("AgentSession auto-compaction queue resume", () => {
 		// #autoCompactionAbortController stays installed across the manual /compact
 		// startup abort below.
 		const gate = Promise.withResolvers<void>();
-		(globalThis as typeof globalThis & { __zetaManualCompactGate?: Promise<void> }).__zetaManualCompactGate =
+		(globalThis as typeof globalThis & { __ompManualCompactGate?: Promise<void> }).__ompManualCompactGate =
 			gate.promise;
 
 		const appendCompactionSpy = vi.spyOn(sessionManager, "appendCompaction");

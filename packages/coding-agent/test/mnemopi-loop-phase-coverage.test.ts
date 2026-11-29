@@ -2,18 +2,18 @@ import { Database, type Statement } from "bun:sqlite";
 import { afterEach, beforeEach, expect, it, spyOn } from "bun:test";
 import * as fs from "node:fs/promises";
 import * as path from "node:path";
-import { resetSettingsForTest, Settings } from "@linxiraos/zeta/config/settings";
-import { mnemopiBackend } from "@linxiraos/zeta/mnemopi/backend";
-import { extendRecallWithLegacyBanks, type MnemopiBackendConfig } from "@linxiraos/zeta/mnemopi/config";
-import * as content from "@linxiraos/zeta/hindsight/content";
+import { resetSettingsForTest, Settings } from "@oh-my-pi/pi-coding-agent/config/settings";
+import { mnemopiBackend } from "@oh-my-pi/pi-coding-agent/mnemopi/backend";
+import { extendRecallWithLegacyBanks, type MnemopiBackendConfig } from "@oh-my-pi/pi-coding-agent/mnemopi/config";
+import * as content from "@oh-my-pi/pi-coding-agent/hindsight/content";
 import {
 	loadMnemopi,
 	loadMnemopiCore,
 	MnemopiSessionState,
 	setMnemopiSessionState,
-} from "@linxiraos/zeta/mnemopi/state";
-import { resetMemoryForTests } from "@linxiraos/pi-mnemopi";
-import { currentLoopPhase, TempDir } from "@linxiraos/pi-utils";
+} from "@oh-my-pi/pi-coding-agent/mnemopi/state";
+import { resetMemoryForTests } from "@oh-my-pi/pi-mnemopi";
+import { currentLoopPhase, TempDir } from "@oh-my-pi/pi-utils";
 import { memoryRelevanceJudge } from "./helpers/memory-relevance-judge";
 
 // State construction uses the same preloaded, synchronous facade as memory-tools.test.ts.
@@ -136,7 +136,7 @@ function registerMnemopiState(entries: () => unknown[]): MnemopiSessionState {
 				appendCustomEntry: () => {},
 				getCwd: () => "/work/project-alpha",
 			} as never,
-			getXdevToolEntries: () => [],
+			getToolCommandEntries: () => [],
 			emitNotice: () => {},
 			getHindsightSessionState: () => undefined,
 			subscribe: () => () => {},

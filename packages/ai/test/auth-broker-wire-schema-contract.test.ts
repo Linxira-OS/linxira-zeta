@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
-import * as wireSchemas from "@linxiraos/pi-ai/auth-broker/wire-schemas";
-import { Type, type } from "@linxiraos/zeta-schema";
+import { Type, type } from "@oh-my-pi/omptype";
+import * as wireSchemas from "@oh-my-pi/pi-ai/auth-broker/wire-schemas";
 
 const REFRESHER = {
 	enabled: false,
@@ -221,7 +221,6 @@ describe("auth-broker public wire schemas", () => {
 	test("exports all 32 real callable ArkType values with canonical behavior", () => {
 		expect(Object.keys(wireSchemas).sort()).toEqual([...schemaNames].sort());
 		for (const name of schemaNames) {
-			// biome-ignore lint/performance/noDynamicNamespaceImportAccess: namespace object access required for dynamic schema namesAccess
 			const schema = wireSchemas[name];
 			expect(typeof schema).toBe("function");
 			expect(schema).toBeInstanceOf(Type);

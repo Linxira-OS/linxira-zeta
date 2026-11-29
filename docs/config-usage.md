@@ -29,8 +29,8 @@ Key integration points:
 ```text
          Generic helper order (`config.ts`)
 ┌───────────────────────────────────────┐
-│ 1) ~/.zeta/agent, ~/.claude, ...       │
-│ 2) <cwd>/.zeta, <cwd>/.claude, ...     │
+│ 1) ~/.zeta/agent                       │
+│ 2) <cwd>/.zeta                         │
 └───────────────────────────────────────┘
                     │
                     ▼
@@ -52,40 +52,31 @@ Key integration points:
 
 `src/config.ts` defines a fixed source priority list:
 
-1. `.zeta` (native)
-2. `.claude`
-3. `.codex`
-4. `.gemini`
+1. `.zeta` (native) — the only source; other tools' directories are handled by their discovery providers, not these helpers
 
-User-level bases:
+User-level base (only one; omp never reads another tool's home-directory config):
 
-- Zeta native: the active agent directory, `getAgentDir()` (normally `~/.zeta/agent`; `PI_CONFIG_DIR`, a named profile, or the default-profile `ZETA_CODING_AGENT_DIR` changes it as described below)
-- Claude's active config directory (`~/.claude` by default; `CLAUDE_CONFIG_DIR` overrides it)
-- `~/.codex`
-- `~/.gemini`
+- OMP native: the active agent directory, `getAgentDir()` (normally `~/.zeta/agent`; `PI_CONFIG_DIR`, a named profile, or the default-profile `PI_CODING_AGENT_DIR` changes it as described below)
 
 Project-level bases:
 
 - `<cwd>/.zeta`
-- `<cwd>/.claude`
-- `<cwd>/.codex`
-- `<cwd>/.gemini`
 
-`CONFIG_DIR_NAME` is `.zeta` (`packages/utils/src/dirs.ts`). `PI_CONFIG_DIR` changes the Zeta user root used by the generic helpers. In the default profile, `ZETA_CODING_AGENT_DIR` replaces the whole agent directory, so it relocates the generic `getConfigDirs()` / `findConfigFile()` Zeta user base along with native discovery, settings, and runtime state. Project bases stay `<cwd>/.omp`. Named profiles ignore `ZETA_CODING_AGENT_DIR`.
+`CONFIG_DIR_NAME` is `.zeta` (`packages/utils/src/dirs.ts`). `PI_CONFIG_DIR` changes the OMP user root used by the generic helpers. In the default profile, `PI_CODING_AGENT_DIR` replaces the whole agent directory, so it relocates the generic `getConfigDirs()` / `findConfigFile()` OMP user base along with native discovery, settings, and runtime state. Project bases stay `<cwd>/.zeta`. Named profiles ignore `PI_CODING_AGENT_DIR`.
 
 ## Profiles
 
-A named profile (`zetacode --profile <name>`, `ZETA_PROFILE`, or the legacy fallback `PI_PROFILE`) relocates the Zeta user base. `ZETA_PROFILE` wins when it is defined, including when it is explicitly empty; `default`, empty, or whitespace selects the default profile. When a profile is active, every Zeta-native user-level path written here as `~/.zeta/agent/...` normally resolves to `~/.zeta/profiles/<name>/agent/...`. `--alias <command>` does not select a profile by itself: paired with `--profile`, it creates a shell shortcut for that profile.
+A named profile (`omp --profile <name>`, `ZETA_PROFILE`, or the legacy fallback `PI_PROFILE`) relocates the OMP user base. `ZETA_PROFILE` wins when it is defined, including when it is explicitly empty; `default`, empty, or whitespace selects the default profile. When a profile is active, every OMP-native user-level path written here as `~/.zeta/agent/...` normally resolves to `~/.zeta/profiles/<name>/agent/...`. `--alias <command>` does not select a profile by itself: paired with `--profile`, it creates a shell shortcut for that profile.
 
 While a named profile is active, the status line's `pi` segment tags the brand with the profile name (`π-work`, or `⠋-work 12s` while a turn runs) so sessions from different profiles are distinguishable at a glance. The default profile shows the bare glyph. Set `statusLine.segmentOptions.pi.showProfile: false` to keep the bare glyph under every profile, for example when each profile already has its own theme.
 
-The relocation is uniform across the native provider (`builtin.ts`) and the generic `config.ts` helpers, so it covers slash commands, rules, prompts, instructions, hooks, tools, extensions, settings, skills, and MCP, plus the top-level `SYSTEM.md` / `RULES.md` / `AGENTS.md` files and runtime state (sessions, blobs, `agent.db`). A profile sees only its own Zeta config, never the default profile's agent config.
+The relocation is uniform across the native provider (`builtin.ts`) and the generic `config.ts` helpers, so it covers slash commands, rules, prompts, instructions, hooks, tools, extensions, settings, skills, and MCP, plus the top-level `SYSTEM.md` / `RULES.md` / `AGENTS.md` files and runtime state (sessions, blobs, `agent.db`). A profile sees only its own OMP config, never the default profile's agent config.
 
-Keybindings are the one exception: a named profile merges the default profile's `~/.zeta/agent/keybindings.*` under its own `~/.zeta/profiles/<name>/agent/keybindings.*`, with the profile file overriding per binding ([#4867](https://github.com/Linxira-OS/linxira-zeta/issues/4867)). Keybindings describe the terminal/keyboard in front of the user, which doesn't change with the active profile, so user-level remaps keep working in every profile unless the profile explicitly overrides them. The inherited file is read-only for the profile process — legacy-format migration of the default profile's file only happens when the default profile itself runs.
+Keybindings are the one exception: a named profile merges the default profile's `~/.zeta/agent/keybindings.*` under its own `~/.zeta/profiles/<name>/agent/keybindings.*`, with the profile file overriding per binding ([#4867](https://github.com/can1357/oh-my-pi/issues/4867)). Keybindings describe the terminal/keyboard in front of the user, which doesn't change with the active profile, so user-level remaps keep working in every profile unless the profile explicitly overrides them. The inherited file is read-only for the profile process — legacy-format migration of the default profile's file only happens when the default profile itself runs.
 
-On macOS and Linux, an existing `$XDG_DATA_HOME/zetacode`, `$XDG_STATE_HOME/zetacode`, or `$XDG_CACHE_HOME/zetacode` can relocate the corresponding data, state, or cache paths. For a named profile, Zeta uses an XDG category only when that category already contains `zetacode/profiles/<name>`; otherwise that category remains under `~/.zeta/profiles/<name>`. Run `zetacode config init-xdg` before relying on XDG paths.
+On macOS and Linux, an existing `$XDG_DATA_HOME/omp`, `$XDG_STATE_HOME/omp`, or `$XDG_CACHE_HOME/omp` can relocate the corresponding data, state, or cache paths. For a named profile, OMP uses an XDG category only when that category already contains `omp/profiles/<name>`; otherwise that category remains under `~/.zeta/profiles/<name>`. Run `omp config init-xdg` before relying on XDG paths.
 
-The other source bases are not profile-scoped and load identically under every profile: the external-tool bases (`~/.claude`, `~/.codex`, `~/.gemini`) belong to those tools, and the project-level bases (`<cwd>/.zeta`, `<cwd>/.claude`, ...) are keyed to the working directory. Throughout this document, read `~/.zeta/agent` as shorthand for the active profile's agent directory unless an environment override or XDG path is being discussed.
+The other source bases are not profile-scoped and load identically under every profile: the project-level base (`<cwd>/.zeta`) is keyed to the working directory. Throughout this document, read `~/.zeta/agent` as shorthand for the active profile's agent directory unless an environment override or XDG path is being discussed.
 
 ## Important constraint
 
@@ -99,8 +90,8 @@ The generic helpers in `src/config.ts` do **not** include `.pi` in source discov
 
 Returns ordered entries:
 
-- User-level entries first (by source priority)
-- Then project-level entries (by same source priority)
+- The user-level entry first (`~/.zeta/agent`)
+- Then the project-level entry (`<cwd>/.zeta`)
 
 Options:
 
@@ -111,15 +102,13 @@ Options:
 
 This API is used for directory-based config lookups (commands, hooks, tools, agents, etc.).
 
-Disabled foreign user sources (`isUserSourceEnabled`) are omitted from the user entries; project entries are not filtered by this helper. Claude user paths honor `CLAUDE_CONFIG_DIR` (trimmed and resolved relative to the process working directory).
-
 ## `findConfigFile(subpath, options)` / `findConfigFileWithMeta(...)`
 
 Searches for the first existing file across ordered bases, returns first match (path-only or path+metadata).
 
 ## `findAllNearestProjectConfigDirs(subpath, cwd)`
 
-Walks parent directories upward and returns the **nearest existing directory per source base** (`.zeta`, `.claude`, `.codex`, `.gemini`), then sorts results by source priority.
+Walks parent directories upward and returns the **nearest existing `.zeta` directory**.
 
 Use this when project config should be inherited from ancestor directories (monorepo/nested workspace behavior).
 
@@ -159,7 +148,7 @@ Each setting is declared once with `register({ id, type, default, env?, protocol
 
 - `cfgX.get(scope)` — effective value; `scope` is a `Settings` instance or anything carrying one (`AgentSession`, `ToolSession`). Reads are memoized per scope.
 - `cfgX.set(scope, v)` — writes the **global** layer and queues a background save; values the definition's type rejects throw.
-- `cfgX.unset(scope)` — removes the key from the global layer (what `zetacode config reset` and clearing a settings-panel text field do), so later default changes still apply.
+- `cfgX.unset(scope)` — removes the key from the global layer (what `omp config reset` and clearing a settings-panel text field do), so later default changes still apply.
 - `cfgX.setEntry(scope, key, v)` / `cfgX.setMember(scope, item, { member })` — write one entry of a record setting (`undefined` removes it) or add/remove one item of a list setting in the global layer; the save changes only that entry or item in `config.yml`, so entries another layer (a `--config` overlay) supplies never land there.
 - `cfgX.override(scope, v)` / `cfgX.clearOverride(scope)` — runtime-only override, never persisted.
 - `cfgX.map(fn)` / `combine({...}, fn)` — memoized derived values; `.listen(scope, cb)` observes changes of a handle or derivation.
@@ -174,7 +163,7 @@ Effective precedence, highest first:
 
 1. Environment variable declared on the definition (`env: "NAME"`), parsed by the setting's type; unparseable text counts as unset. Booleans follow `parseFlag`: empty is unset, `1`/`y`/`true`/`yes`/`on` (lower or upper case) is true, any other text is false
 2. Runtime overrides: in-memory, non-persistent
-3. Config overlays: `PI_CONFIG_FILES` (platform path-list), followed by repeated `zetacode --config <path>` files; all are loaded as `config.yml`-style YAML for this process only
+3. Config overlays: `PI_CONFIG_FILES` (platform path-list), followed by repeated `omp --config <path>` files; all are loaded as `config.yml`-style YAML for this process only
 4. Project settings: discovered via the settings capability (`settings.json` and `config.yml` from providers)
 5. Global settings: the first present file among `~/.zeta/agent/config.yml` and `config.yaml`
 6. Definition default
@@ -218,17 +207,12 @@ Most non-core config loading flows through the capability registry (`src/capabil
 
 Providers are sorted by numeric priority (higher first). Full set:
 
-- Native Zeta (`builtin.ts`): `100`
-- Zeta extension packages (`zeta-plugins`): `90`
+- Native OMP (`builtin.ts`): `100`
+- OMP plugins (`omp-plugins`): `90`
 - Claude: `80`
 - Agent Plugins standard (`agent-plugins`): `75`
 - Codex / agents / Claude plugins marketplace: `70`
-- Gemini: `60`
 - OpenCode: `55`
-- Cursor / Windsurf: `50`
-- Cline: `40`
-- GitHub Copilot: `30`
-- VS Code: `20`
 - agents-md (`AGENTS.md` files) / claude-md (standalone `CLAUDE.md` files): `10`
 - mcp-json / ssh-json / managed-skills (auto-learn): `5`
 - ssh-config (`~/.ssh/config` host aliases): `3`
@@ -238,17 +222,12 @@ Providers are sorted by numeric priority (higher first). Full set:
 Provider precedence (higher wins)
 
 native (.zeta)           priority 100
-zeta-plugins             priority  90
+omp-plugins             priority  90
 claude                  priority  80
 agent-plugins           priority  75
 codex / agents /
   claude-plugins        priority  70
-gemini                  priority  60
 opencode                priority  55
-cursor / windsurf       priority  50
-cline                   priority  40
-github                  priority  30
-vscode                  priority  20
 agents-md / claude-md   priority  10
 mcp-json / ssh-json /
   managed-skills        priority   5
@@ -269,7 +248,6 @@ Relevant keys:
 - tools: `name`
 - hooks: `${type}:${tool}:${name}`
 - extension modules: `name`
-- extensions: `name`
 - settings: no dedup (all items preserved)
 
 ---
@@ -283,7 +261,7 @@ Native provider (`id: native`) reads native config from:
 
 ### Directory admission rules
 
-- Slash commands, directory rules, prompts, instructions, hooks, tools, extensions, extension modules, and settings use a project/user root only when the root directory exists and is non-empty.
+- Slash commands, directory rules, prompts, instructions, hooks, tools, extension modules, and settings use a project/user root only when the root directory exists and is non-empty.
 - Skills scan `<ancestor>/.zeta/skills` for each ancestor from the current working directory up to the repo root/home boundary, plus `~/.zeta/agent/skills`, without requiring the root `.zeta` directory itself to be non-empty.
 - `SYSTEM.md`, `SYSTEM_TEMPLATE.md`, `RULES.md`, and `.zeta/AGENTS.md` read user-level files directly and use the nearest non-empty ancestor `.zeta` directory for project files. Project system-prompt entries load before user entries. `RULES.md` becomes an always-apply sticky rule. See [`docs/system-prompt-customization.md`](./system-prompt-customization.md) for the full `SYSTEM.md` / `APPEND_SYSTEM.md` contract.
 - MCP does not use the non-empty-root admission helper. It reads project `.zeta/mcp.json` then `.zeta/.mcp.json`, followed by user `mcp.json` then `.mcp.json`, directly.
@@ -299,7 +277,6 @@ Native provider (`id: native`) reads native config from:
 - Hooks: `hooks/pre/*`, `hooks/post/*`
 - Tools: `tools/*.{json,md,ts,js,sh,bash,py}` and `tools/<name>/index.ts`
 - Extension modules: discovered under `extensions/` (+ legacy `settings.json.extensions` string array)
-- Extensions: `extensions/<name>/gemini-extension.json`
 - Settings capability: `settings.json`, then `config.yml`
 - Context files: `.zeta/AGENTS.md`; standalone ancestor `AGENTS.md` files are loaded separately by the low-priority `agents-md` provider
 
@@ -323,10 +300,10 @@ Create `TITLE_SYSTEM.md` in any generic config base:
 Generate a session name using lowercase `<type>:<primary-objective>`.
 ```
 
-- Missing `TITLE_SYSTEM.md` keeps the bundled title prompts. A new session's first title then comes from a fork of its first reply: when the reply's first text or tool-call block starts, the session's own model answers `src/prompts/system/title-fork.md` as a side turn on the cached prefix, naming the title plus a card index (Nerd Fonts icon, emoji, 1-6 character code) that the window title shows as `<icon> <CODE>: <title>`. The tiny title model takes over when the fork fails, times out, declines, or the reply never starts. When the effective selected language is `zh` (the `language` setting, or the language a Work Studio renderer sends with the prompt), both paths ask for a concise Simplified Chinese title instead of an English one; technical names, paths, identifiers and proper nouns stay as written, and card codes stay ASCII.
+- Missing `TITLE_SYSTEM.md` keeps the bundled title prompts. A new session's first title then comes from a fork of its first reply: when the reply's first text or tool-call block starts, the session's own model answers `src/prompts/system/title-fork.md` as a side turn on the cached prefix, naming the title plus a card index (Nerd Fonts icon, emoji, 1-6 character code) that the window title shows as `<icon> <CODE>: <title>`. The tiny title model takes over when the fork fails, times out, declines, or the reply never starts.
 - With `TITLE_SYSTEM.md` present, the first title skips the fork and comes from the tiny title model with the override, as do replan refreshes.
-- Discovery checks the current project directory bases first (`<cwd>/.zeta`, `.claude`, `.codex`, `.gemini`), then the user bases in the generic helper order. Unlike native `SYSTEM.md`, project title discovery does **not** walk ancestor directories.
-- The override replaces only the automatic session-title generation system prompt; normal `SYSTEM.md` / `APPEND_SYSTEM.md` prompt customization is unaffected. A `TITLE_SYSTEM.md` override keeps its own wording: the selected-language branch is not appended to it, and typed `/rename` titles are never translated.
+- Discovery checks the current project directory first (`<cwd>/.zeta`), then the user base (`~/.zeta/agent`). Unlike native `SYSTEM.md`, project title discovery does **not** walk ancestor directories.
+- The override replaces only the automatic session-title generation system prompt; normal `SYSTEM.md` / `APPEND_SYSTEM.md` prompt customization is unaffected.
 - The online path asks the title model to wrap the title in `<title>...</title>` and parses it leniently from text (a plain sentence, a truncated/unclosed tag, or a stray `{"title": "..."}` JSON echo all still work). A `TITLE_SYSTEM.md` override gets the wrap-in-`<title>` instruction appended after it. The local tiny-title path keeps the `<title>...</title>` prefill/stop wrapper and uses this file as its system turn.
 
 ## Skills subsystem

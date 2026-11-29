@@ -9,9 +9,9 @@
 import * as fs from "node:fs/promises";
 import path from "node:path";
 import type { AgentEvent, AgentIdentity, AgentMessage, AgentTelemetryConfig } from "@linxiraos/pi-agent-core";
-import type { ZetaLanguage } from "../i18n";
 import { AgentBusyError, extractIntent, recordHandoff, resolveTelemetry } from "@linxiraos/pi-agent-core";
 import type { Api, AssistantMessageEvent, Model, ServiceTierByFamily, ToolCall, Usage } from "@linxiraos/pi-ai";
+import { SERVICE_TIER_FAMILIES } from "@linxiraos/pi-ai/types";
 import { isCursorExecResolved } from "@linxiraos/pi-ai/utils/block-symbols";
 import {
 	isRecord,
@@ -48,7 +48,6 @@ import {
 } from "../config/model-resolver";
 import type { PromptTemplate } from "../config/prompt-templates";
 import {
-	buildServiceTierByFamily,
 	isServiceTierForFamily,
 	resolveAgentServiceTierOverride,
 	resolveSubagentServiceTier,
@@ -96,13 +95,6 @@ import { type CostCapRefusal, CostCapError, type CostGateApi } from "../session/
 import { INTERRUPTED_TURN_ERROR } from "../session/exit-diagnostics";
 import { SKILL_PROMPT_MESSAGE_TYPE, usageContextTokens } from "../session/messages";
 import type { CompletionJournal } from "../session/model-usage-journal";
-import {
-	boundaryAllows,
-	modelDataBoundary,
-	resolveScenarioModel,
-	type ScenarioBoundaryCandidate,
-	type ScenarioModelResolution,
-} from "../session/model-controls";
 import { hasConversationalHistory, SessionManager } from "../session/session-manager";
 import { truncateTail } from "../tools/streaming-output";
 import {
@@ -136,7 +128,6 @@ import { TextTap } from "../job-widgets/text-tap";
 import { TOOLS_SOURCE_ID } from "../job-widgets/types";
 import { attributeSubagentError } from "./error-attribution";
 import { generateTaskLabel } from "./label";
-import { resolveTaskAgentIdentity, TaskScenarioBoundaryError } from "./agent-identity";
 import { resolveAgentPrewalkDefault } from "./prewalk";
 import { isReadOnlyAgent } from "./read-only-policy";
 import { formatTaskResultSummary } from "./result-summary";
@@ -181,9 +172,8 @@ import {
 } from "./settings";
 import {
 	cfgTierSubagent,
-	cfgTierGoogle,
-	cfgTierAnthropic,
-	cfgTierOpenai,
+	cfgTiers,
+	cfgRetryFallbackChains,
 	cfgDefaultThinkingLevel,
 	cfgPrewalkAutoTarget,
 	PREWALK_INITIAL_TARGET,
@@ -192,11 +182,7 @@ import { type AutoPrewalkDecision, classifyAutoPrewalk } from "../auto-prewalk/c
 import { type JudgmentUsage, journalJudgmentUsage, type NativeJudgmentDeps } from "../judgment";
 import { cfgDisabledProviders } from "../config/model-settings";
 import { cfgOffline } from "../config/auxiliary-model-policy";
-import {
-	getRetryFallbackChains,
-	getRetryFallbackRole,
-	installRetryFallbackRole,
-} from "../session/retry-fallback-chains";
+import { getRetryFallbackRole, installRetryFallbackRole } from "../session/retry-fallback-chains";
 import {
 	cfgCompactionModelThresholdsEnabled,
 	cfgCompactionThresholdPercent,
@@ -278,6 +264,23 @@ function formatSalvageSnippet(text: string, maxLength = 500): string {
 const STREAMING_THINKING: AgentStreaming = { kind: "thinking" };
 const STREAMING_TEXT: AgentStreaming = { kind: "text" };
 
+/** Whether two line lists hold the same lines in order. */
+function sameLines(a: readonly string[], b: readonly string[]): boolean {
+	if (a.length !== b.length) return false;
+	for (let i = 0; i < a.length; i++) if (a[i] !== b[i]) return false;
+	return true;
+}
+
+/** Whether two flat records hold the same keys with identical values. */
+function sameFields(a: object, b: object): boolean {
+	const aKeys = Object.keys(a);
+	if (aKeys.length !== Object.keys(b).length) return false;
+	for (const key of aKeys) {
+		if (!Object.hasOwn(b, key) || a[key as keyof typeof a] !== b[key as keyof typeof b]) return false;
+	}
+	return true;
+}
+
 /** Events the run monitor tracks: the core loop events plus the session's `agent_pause`. */
 type MonitoredEvent = AgentEvent | Extract<AgentSessionEvent, { type: "agent_pause" }>;
 
@@ -342,22 +345,6 @@ function resolveSubagentRetryFallbackCandidates(
 	return candidates;
 }
 
-/** Drop disabled-provider entries from a fallback chain while keeping unresolved selectors. */
-function filterSubagentFallbackChain(
-	settings: Settings,
-	modelRegistry: ModelRegistry,
-	chain: readonly string[] | undefined,
-): string[] | undefined {
-	if (!Array.isArray(chain) || !chain.every(entry => typeof entry === "string")) {
-		return undefined;
-	}
-	const disabledProviders = new Set(cfgDisabledProviders.get(settings));
-	return chain.filter(entry => {
-		const resolved = resolveModelOverride([entry], modelRegistry, settings);
-		return !resolved.model || !disabledProviders.has(resolved.model.provider);
-	});
-}
-
 /**
  * Chain a single-model subagent inherits when its own model patterns supply no
  * fallbacks of their own. The child is pinned to a `subagent:<id>` role whose
@@ -379,48 +366,18 @@ function resolveSubagentInheritedRetryFallbackChain(
 	modelRegistry: ModelRegistry,
 	role: string | undefined,
 ): string[] | undefined {
-	// `getRetryFallbackChains` includes an explicit `fallbackScopes.retry` key
-	// over the legacy `retry.fallbackChains` input, then applies the default
-	// role chain. An explicitly emptied role chain still wins over `default`.
-	const configuredChains = getRetryFallbackChains(settings);
-	const fallbackChain = (role !== undefined ? configuredChains[role] : undefined) ?? configuredChains.default;
-	return filterSubagentFallbackChain(settings, modelRegistry, fallbackChain);
-}
-
-interface SubagentFallbackPlan {
-	readonly primary: string;
-	readonly chain: string[];
-}
-
-/**
- * The retry-fallback pin a subagent would install: its primary selector plus
- * the chain that would follow it. Returning `undefined` leaves the existing
- * session behavior alone. `primarySelector` lets a scenario-selected fallback
- * model become the pin's primary even when it came from a configured chain.
- */
-function planSubagentFallbackChain(args: {
-	candidates: SubagentRetryFallbackCandidate[];
-	inheritedFallbackChain: string[] | undefined;
-	/** Explicit per-agent chain: presence wins over candidate/inherited chains, [] disables fallbacks. */
-	configuredFallbackChain?: readonly string[];
-	model: Model<Api> | undefined;
-	authFallbackUsed: boolean;
-	primarySelector?: string;
-}): SubagentFallbackPlan | undefined {
-	const { candidates, inheritedFallbackChain, configuredFallbackChain, model, authFallbackUsed } = args;
-	if (!model || authFallbackUsed) return undefined;
-	const selectedIndex = candidates.findIndex(
-		candidate => candidate.model.provider === model.provider && candidate.model.id === model.id,
-	);
-	const primary = args.primarySelector ?? (selectedIndex >= 0 ? candidates[selectedIndex]!.selector : undefined);
-	if (primary === undefined) return undefined;
-	const fallbackSelectors =
-		selectedIndex < 0 ? [] : candidates.slice(selectedIndex + 1).map(candidate => candidate.selector);
-	// An explicit per-agent chain wins over implicit multi-model candidates and
-	// role/default inheritance. Without one, keep the existing precedence.
-	const chain = configuredFallbackChain ?? (fallbackSelectors.length > 0 ? fallbackSelectors : inheritedFallbackChain);
-	if (!Array.isArray(chain) || !chain.every(entry => typeof entry === "string")) return undefined;
-	return { primary, chain: [...chain] };
+	const configuredChains = cfgRetryFallbackChains.get(settings);
+	// An explicitly emptied role chain means "no fallbacks", not "inherit
+	// default" — mirrors expandDefaultRetryFallbackChains.
+	const fallbackChain = (role !== undefined ? configuredChains?.[role] : undefined) ?? configuredChains?.default;
+	if (!Array.isArray(fallbackChain) || !fallbackChain.every(entry => typeof entry === "string")) {
+		return undefined;
+	}
+	const disabledProviders = new Set(cfgDisabledProviders.get(settings));
+	return fallbackChain.filter(entry => {
+		const resolved = resolveModelOverride([entry], modelRegistry, settings);
+		return !resolved.model || !disabledProviders.has(resolved.model.provider);
+	});
 }
 
 function installSubagentRetryFallbackChain(args: {
@@ -428,62 +385,26 @@ function installSubagentRetryFallbackChain(args: {
 	id: string;
 	candidates: SubagentRetryFallbackCandidate[];
 	inheritedFallbackChain: string[] | undefined;
-	/** Explicit per-agent chain: presence wins over candidate/inherited chains, [] disables fallbacks. */
-	configuredFallbackChain?: readonly string[];
 	model: Model<Api> | undefined;
 	authFallbackUsed: boolean;
-	/** Scenario-selected primary; defaults to the candidate matching `model`. */
-	primarySelector?: string;
 }): string | undefined {
-	const plan = planSubagentFallbackChain(args);
-	if (plan === undefined) return undefined;
-	const role = subagentRetryFallbackRole(args.id);
-	installRetryFallbackRole(args.settings, role, plan);
+	const { settings, id, candidates, inheritedFallbackChain, model, authFallbackUsed } = args;
+	if (!model || authFallbackUsed || candidates.length === 0) return undefined;
+
+	const selectedIndex = candidates.findIndex(
+		candidate => candidate.model.provider === model.provider && candidate.model.id === model.id,
+	);
+	if (selectedIndex < 0) return undefined;
+	const fallbackSelectors = candidates.slice(selectedIndex + 1).map(candidate => candidate.selector);
+	// A single configured model may reuse its role's (or the default) configured chain, but never an implicit parent fallback.
+	const fallbackChain = fallbackSelectors.length > 0 ? fallbackSelectors : inheritedFallbackChain;
+	if (!Array.isArray(fallbackChain) || !fallbackChain.every(entry => typeof entry === "string")) {
+		return undefined;
+	}
+
+	const role = subagentRetryFallbackRole(id);
+	installRetryFallbackRole(settings, role, { primary: candidates[selectedIndex].selector, chain: fallbackChain });
 	return role;
-}
-
-/** Ordered primary + fallback candidates handed to the deployment-scenario resolver. */
-function buildScenarioCandidates(
-	primary: Model<Api> | undefined,
-	fallbackSelectors: readonly string[],
-	modelRegistry: ModelRegistry,
-	settings: Settings,
-): ScenarioBoundaryCandidate<Model<Api>>[] {
-	const candidates: ScenarioBoundaryCandidate<Model<Api>>[] = [];
-	const seenSelectors = new Set<string>();
-	if (primary !== undefined) {
-		const selector = formatModelStringWithRouting(primary);
-		candidates.push({ selector, model: primary });
-		seenSelectors.add(selector);
-	}
-	for (const selector of fallbackSelectors) {
-		if (seenSelectors.has(selector)) continue;
-		seenSelectors.add(selector);
-		const resolved = resolveModelOverride([selector], modelRegistry, settings).model;
-		candidates.push(resolved === undefined ? { selector } : { selector, model: resolved });
-	}
-	return candidates;
-}
-
-/**
- * Fallbacks after the scenario-selected candidate. A known out-of-boundary
- * model is dropped. An unresolved selector is dropped only under fail-closed,
- * where its eventual boundary cannot be proven.
- */
-function filterScenarioFallbackSelectors(
-	decision: ScenarioModelResolution<Model<Api>>,
-	candidates: readonly ScenarioBoundaryCandidate<Model<Api>>[],
-): string[] | undefined {
-	if (decision.chosen === undefined) return undefined;
-	const chosenIndex = candidates.indexOf(decision.chosen);
-	if (chosenIndex < 0) return undefined;
-	return candidates
-		.slice(chosenIndex + 1)
-		.filter(candidate => {
-			if (candidate.model === undefined) return decision.failClosed !== true;
-			return boundaryAllows(decision.boundary, modelDataBoundary(candidate.model));
-		})
-		.map(candidate => candidate.selector);
 }
 
 export interface IrcPeerRosterRow {
@@ -543,17 +464,6 @@ export function collectIrcPeerRoster(
 /** Options for subagent execution */
 export interface ExecutorOptions {
 	cwd: string;
-	/**
-	 * Whether the child gets a `yield` tool: `true` with no schema still exposes it
-	 * (open-ended structured completion); `false` forces the final assistant message
-	 * to be the result. Undefined derives it from `outputSchema`.
-	 */
-	structured?: boolean;
-	/**
-	 * Language the tiny-model task label is written in; undefined reads the
-	 * effective `language` setting. Never inherited from another prompt/view.
-	 */
-	generatedNameLanguage?: ZetaLanguage;
 	/** Cost gate of the parent session tree; the subagent's requests count toward it. */
 	costGate?: CostGateApi;
 	/** Additional workspace directories to seed on the subagent session (multi-root). */
@@ -597,12 +507,6 @@ export interface ExecutorOptions {
 	modelOverride?: string | string[];
 	/** Explicit pre-expansion model role alias selected for this run. */
 	modelRole?: string;
-	/** Explicit fallback chain from `modelAgents`/`fallbackScopes`; presence replaces inherited chains. */
-	modelFallbackChain?: readonly string[];
-	/** False for a host/per-call model or an extension replacement; `modelAgents` must not reinterpret it. */
-	applyAgentIdentity?: boolean;
-	/** Active Vibe mode used by `fallbackScopes.mode`. */
-	agentMode?: string;
 	/** Extension routing note for the chosen model; surfaced as `resolvedModelRoute`. */
 	modelRoute?: string;
 	/**
@@ -619,6 +523,8 @@ export interface ExecutorOptions {
 	journalTaskLabel?: CompletionJournal;
 	/** Set for a per-call `model`; every model the child sends to must stay approved by these grants. */
 	perCallModelGrants?: PerCallModelGrants;
+	/** The dispatched model pattern is the exact selector the caller supplied, not a spawn-hook replacement. */
+	callerSelectedModel?: boolean;
 	thinkingLevel?: ConfiguredThinkingLevel;
 	/** Caller-requested coarse effort (`lo`/`med`/`hi`); maps onto the resolved model's supported thinking range and wins over {@link thinkingLevel}. */
 	effort?: TaskEffort;
@@ -722,8 +628,8 @@ export interface ExecutorOptions {
 	/**
 	 * Parent session's live per-family service tiers, the source of truth for a
 	 * subagent whose `tier.subagent` is `"inherit"`. `null` = the parent
-	 * explicitly has no tier (e.g. `/fast off`); omitted = no live session, so
-	 * inherit falls back to the subagent's configured `tier.*` settings.
+	 * explicitly has no tier; omitted = no live session, so inherit falls back
+	 * to the subagent's configured `tier.*` settings.
 	 */
 	parentServiceTier?: ServiceTierByFamily | null;
 	/**
@@ -846,8 +752,6 @@ interface FinalizeSubprocessOutputArgs {
 	doneAborted: boolean;
 	signalAborted: boolean;
 	yieldItems?: YieldItem[];
-	/** The run's last assistant text, for terminal string-typed yields that carry no data. */
-	lastAssistantText?: string;
 	outputSchema: unknown;
 	outputSchemaMode?: StructuredSubagentSchemaMode;
 	outputSchemaSource?: StructuredSubagentSchemaSource;
@@ -904,7 +808,7 @@ function buildSchemaViolationOutcome(
 
 export function finalizeSubprocessOutput(args: FinalizeSubprocessOutputArgs): FinalizeSubprocessOutputResult {
 	let { rawOutput, exitCode, stderr } = args;
-	const { yieldItems, doneAborted, signalAborted, outputSchema, lastAssistantText } = args;
+	const { yieldItems, doneAborted, signalAborted, outputSchema } = args;
 	const mode = args.outputSchemaMode ?? "permissive";
 	const source = args.outputSchemaSource ?? (outputSchema === undefined ? "none" : "session");
 	const includeStructuredOutput = source !== "none";
@@ -926,21 +830,7 @@ export function finalizeSubprocessOutput(args: FinalizeSubprocessOutputArgs): Fi
 			}
 		} else {
 			const assembled = assembleYieldResult(yieldItems, yieldSectionShapes(outputSchema));
-			const terminalYield = [...yieldItems]
-				.reverse()
-				.find(item => !Array.isArray(item.type) || item.type.length === 0);
-			const lastTurnOnly =
-				terminalYield?.useLastTurn === true ||
-				(typeof terminalYield?.type === "string" && terminalYield.type.trim() === "final");
-			const recoveredLastTurn =
-				lastTurnOnly &&
-				terminalYield?.data === undefined &&
-				lastAssistantText !== undefined &&
-				(!assembled || (assembled.missingData && assembled.data === undefined));
-			if (recoveredLastTurn) {
-				rawOutput = lastAssistantText!;
-				structuredOutput = undefined;
-			} else if (!assembled || assembled.missingData) {
+			if (!assembled || assembled.missingData) {
 				rawOutput = rawOutput ? `${SUBAGENT_WARNING_NULL_YIELD}\n\n${rawOutput}` : SUBAGENT_WARNING_NULL_YIELD;
 				if (includeStructuredOutput) {
 					structuredOutput = { source, mode, status: "invalid", error: SUBAGENT_WARNING_NULL_YIELD };
@@ -1332,14 +1222,10 @@ function inheritedSubagentServiceTiers(
 	inheritedServiceTier?: ServiceTierByFamily | null,
 ): ServiceTierByFamily {
 	if (inheritedServiceTier === undefined) {
-		return buildServiceTierByFamily(
-			cfgTierOpenai.get(baseSettings),
-			cfgTierAnthropic.get(baseSettings),
-			cfgTierGoogle.get(baseSettings),
-		);
+		return cfgTiers.get(baseSettings);
 	}
 	const tiers: ServiceTierByFamily = {};
-	for (const family of ["openai", "anthropic", "google"] as const) {
+	for (const family of SERVICE_TIER_FAMILIES) {
 		const tier = inheritedServiceTier?.[family];
 		if (isServiceTierForFamily(family, tier)) tiers[family] = tier;
 	}
@@ -1426,6 +1312,7 @@ export function createSubagentSettings(
 			"tier.openai": subagentTiers.openai ?? "none",
 			"tier.anthropic": subagentTiers.anthropic ?? "none",
 			"tier.google": subagentTiers.google ?? "none",
+			"tier.devin": subagentTiers.devin ?? "none",
 			// Async jobs and bash/eval auto-backgrounding are inherited from the parent:
 			// background jobs are owner-routed to the subagent's own session, and
 			// the run driver's quiescence barrier + teardown reap guarantee no
@@ -1482,8 +1369,6 @@ interface RunMonitorArgs {
 	modelRegistry?: ModelRegistry;
 	/** Parent settings for tiny-model label generation. */
 	settings?: Settings;
-	/** Language the tiny-model label is written in; undefined reads the setting. */
-	generatedNameLanguage?: ZetaLanguage;
 	parentActiveModelPattern?: string;
 	parentActiveProvider?: string;
 	/** See {@link ExecutorOptions.journalTaskLabel}. */
@@ -1741,7 +1626,7 @@ function createSubagentRunMonitor(args: RunMonitorArgs): SubagentRunMonitor {
 		const session = activeSession;
 		if (!session) return Promise.resolve();
 		// A process shutdown cuts the turn off instead of stopping it: label it as
-		// interrupted so `zetacode --restore` (and `/restart`) goes on with it.
+		// interrupted so `omp --restore` (and `/restart`) goes on with it.
 		const options = abortReason === "shutdown" ? { reason: INTERRUPTED_TURN_ERROR } : undefined;
 		activeSessionAbortPromise ??= session.abort(options).catch(error => {
 			logger.debug("Subagent session abort cleanup failed", {
@@ -1894,8 +1779,17 @@ function createSubagentRunMonitor(args: RunMonitorArgs): SubagentRunMonitor {
 		return resolveSignalAbortReason();
 	};
 	const PROGRESS_COALESCE_MS = 150;
+	// A snapshot whose only change is the clock still goes out this often, so
+	// displays that draw elapsed time straight from `durationMs` keep advancing.
+	const PROGRESS_HEARTBEAT_MS = 5_000;
 	let lastProgressEmitMs = 0;
+	// When a snapshot was last built, emitted or dropped: coalescing counts from here, so a dropped
+	// clock-only snapshot still holds the next one back a full window instead of re-running every event.
+	let lastProgressCheckMs = 0;
 	let progressTimeoutId: NodeJS.Timeout | null = null;
+	// Shallow copy of the last emitted progress: a snapshot that differs from it only in `durationMs` is dropped.
+	// Sound because every progress field is replaced, never mutated in place, and only when its value changes.
+	let lastEmittedProgress: AgentProgress | undefined;
 
 	// Recompute progress.recentOutput from the capped tail. Deferred: text_delta
 	// appends only extend the tail and mark it dirty; the (up to 8KB) split/filter
@@ -1912,12 +1806,14 @@ function createSubagentRunMonitor(args: RunMonitorArgs): SubagentRunMonitor {
 				? recentOutputTail.slice(-RECENT_OUTPUT_TAIL_BYTES)
 				: recentOutputTail;
 		const filtered = tail.split("\n").filter(line => line.trim());
-		progress.recentOutput = filtered.slice(-8).reverse();
+		const next = filtered.slice(-8).reverse();
+		// Keep the current array when the lines are unchanged, so its identity marks a change.
+		if (!sameLines(progress.recentOutput, next)) progress.recentOutput = next;
 	};
 
 	/**
-	 * The tool call the model is writing, by its newest stream snapshot. Its preview is taken at the
-	 * emit boundary, as recentOutput is: a large edit's patch parses at most once per emit, not per delta.
+	 * The tool call the model is writing, by its newest stream snapshot. Its preview is taken at the emit
+	 * boundary, as recentOutput is: a large edit's patch parses at most once per coalescing window, not per delta.
 	 */
 	let streamingCall: ToolCall | undefined;
 	let streamingCallDirty = false;
@@ -1926,13 +1822,15 @@ function createSubagentRunMonitor(args: RunMonitorArgs): SubagentRunMonitor {
 		streamingCallDirty = false;
 		const { intent, strippedArgs } = extractIntent(isRecord(streamingCall.arguments) ? streamingCall.arguments : {});
 		const preview = previewToolArgs(streamingCall.name, strippedArgs);
-		progress.streaming = {
+		const next: AgentStreaming = {
 			kind: "call",
 			tool: streamingCall.name,
 			args: preview?.value,
 			argsKey: preview?.key,
 			intent,
 		};
+		// Keep the current preview when it is unchanged, so its identity marks a change.
+		if (!progress.streaming || !sameFields(progress.streaming, next)) progress.streaming = next;
 	};
 	/** What the model now produces, other than a call it is writing; undefined once nothing streams. */
 	const setStreaming = (state: AgentStreaming | undefined) => {
@@ -1950,14 +1848,38 @@ function createSubagentRunMonitor(args: RunMonitorArgs): SubagentRunMonitor {
 		return extractToolArgsPreview(args, toolName, editMode);
 	};
 
-	const emitProgressNow = () => {
+	/**
+	 * Whether progress differs from the last emitted snapshot in anything but `durationMs`.
+	 * Fields compare by identity: every update replaces a field's value, and the emit-time
+	 * rebuilds of `recentOutput` and `streaming` keep the current value when it is unchanged.
+	 */
+	const progressChangedSinceEmit = (): boolean => {
+		const last = lastEmittedProgress;
+		if (!last) return true;
+		let keys = 0;
+		for (const key in progress) {
+			keys++;
+			if (key !== "durationMs" && progress[key as keyof AgentProgress] !== last[key as keyof AgentProgress])
+				return true;
+		}
+		return keys !== Object.keys(last).length;
+	};
+
+	/** Publishes progress; unless forced, skips a snapshot whose only change is the clock until the heartbeat is due. */
+	const emitProgressNow = (force = false) => {
 		refreshRecentOutput();
 		refreshStreamingCall();
-		progress.durationMs = Date.now() - startTime;
-		onProgress?.({ ...progress });
+		const now = Date.now();
+		lastProgressCheckMs = now;
+		// The registry's liveness follows the agent's work, not the published cadence: a reasoning
+		// agent whose snapshots are dropped is still active now.
 		const activityGist =
 			progress.lastIntent ?? (progress.currentTool ? `running ${progress.currentTool}` : undefined);
-		if (activityGist) AgentRegistry.global().setActivity(id, activityGist);
+		if (activityGist && activeSession) AgentRegistry.global().setActivity(id, activityGist, activeSession);
+		if (!force && now - lastProgressEmitMs < PROGRESS_HEARTBEAT_MS && !progressChangedSinceEmit()) return;
+		progress.durationMs = now - startTime;
+		lastEmittedProgress = { ...progress };
+		onProgress?.({ ...progress });
 		const progressPayload = {
 			index,
 			agent: agent.name,
@@ -1971,6 +1893,7 @@ function createSubagentRunMonitor(args: RunMonitorArgs): SubagentRunMonitor {
 		};
 		emitSubagentFrame(args.eventBus, args.subagentEventBus, TASK_SUBAGENT_PROGRESS_CHANNEL, progressPayload);
 		lastProgressEmitMs = Date.now();
+		lastProgressCheckMs = lastProgressEmitMs;
 	};
 
 	const scheduleProgress = (flush = false) => {
@@ -1979,12 +1902,12 @@ function createSubagentRunMonitor(args: RunMonitorArgs): SubagentRunMonitor {
 				clearTimeout(progressTimeoutId);
 				progressTimeoutId = null;
 			}
-			emitProgressNow();
+			emitProgressNow(true);
 			return;
 		}
 		const now = Date.now();
-		const elapsed = now - lastProgressEmitMs;
-		if (lastProgressEmitMs === 0 || elapsed >= PROGRESS_COALESCE_MS) {
+		const elapsed = now - lastProgressCheckMs;
+		if (lastProgressCheckMs === 0 || elapsed >= PROGRESS_COALESCE_MS) {
 			if (progressTimeoutId) {
 				clearTimeout(progressTimeoutId);
 				progressTimeoutId = null;
@@ -2012,7 +1935,6 @@ function createSubagentRunMonitor(args: RunMonitorArgs): SubagentRunMonitor {
 			args.settings,
 			id,
 			abortSignal,
-			args.generatedNameLanguage,
 			args.parentActiveModelPattern,
 			args.parentActiveProvider,
 			args.journalTaskLabel,
@@ -2079,7 +2001,7 @@ function createSubagentRunMonitor(args: RunMonitorArgs): SubagentRunMonitor {
 	const resetRecentOutput = () => {
 		recentOutputTail = "";
 		recentOutputDirty = false;
-		progress.recentOutput = [];
+		if (progress.recentOutput.length > 0) progress.recentOutput = [];
 	};
 
 	const emitSubagentEvent = (event: AgentSessionEvent) => {
@@ -2088,10 +2010,8 @@ function createSubagentRunMonitor(args: RunMonitorArgs): SubagentRunMonitor {
 	};
 
 	const recordExtractedToolData = (toolName: string, data: unknown): void => {
-		progress.extractedToolData = progress.extractedToolData || {};
-		const existing = progress.extractedToolData[toolName] || [];
-		existing.push(data);
-		progress.extractedToolData[toolName] = existing;
+		const extracted = progress.extractedToolData;
+		progress.extractedToolData = { ...extracted, [toolName]: [...(extracted?.[toolName] ?? []), data] };
 		if (toolName === "yield") {
 			const item = isRecord(data) ? data : undefined;
 			const incremental = Array.isArray(item?.type) && item.type.length > 0;
@@ -2250,7 +2170,7 @@ function createSubagentRunMonitor(args: RunMonitorArgs): SubagentRunMonitor {
 				activeTools.delete(event.toolCallId);
 				if (finished) {
 					const changed = !event.isError && isEditTool(event.toolName) ? editResultStats(event.result) : undefined;
-					progress.recentTools.unshift({
+					const entry = {
 						tool: finished.tool,
 						args: finished.args ?? "",
 						argsKey: finished.argsKey,
@@ -2258,11 +2178,9 @@ function createSubagentRunMonitor(args: RunMonitorArgs): SubagentRunMonitor {
 						isError: event.isError,
 						...changed,
 						endMs: now,
-					});
+					};
 					// Keep only last 5
-					if (progress.recentTools.length > 5) {
-						progress.recentTools.pop();
-					}
+					progress.recentTools = [entry, ...progress.recentTools].slice(0, 5);
 				}
 				if (args.onToolResult) {
 					const content: unknown = isRecord(event.result) ? event.result.content : undefined;
@@ -3287,8 +3205,6 @@ interface FinalizeRunArgs {
 	modelOverride?: string | string[];
 	/** Explicit pre-expansion model role alias selected for this run. */
 	modelRole?: string;
-	/** Explicit yield contract; undefined derives it from {@link outputSchema}. */
-	structured?: boolean;
 	/** Absent = no `yield` tool: the run's last report turn is the result verbatim (see {@link usesYield}). */
 	outputSchema?: unknown;
 	outputSchemaMode?: StructuredSubagentSchemaMode;
@@ -3327,7 +3243,7 @@ async function finalizeRunResult(args: FinalizeRunArgs): Promise<SingleResult> {
 	// A structured run finalizes from its yield (falling back to the run's
 	// output); a message-result run is exactly its final report turn, never
 	// the narration of earlier turns.
-	const structured = args.structured ?? usesYield(args.outputSchema);
+	const structured = usesYield(args.outputSchema);
 	let rawOutput = structured ? monitor.rawOutput() : (monitor.lastReportTurnText() ?? "");
 	const yieldItems = recordedYields(progress);
 	// Breadcrumb the synchronous yield-payload shaping (O(rawOutput)) so a block
@@ -3530,8 +3446,6 @@ async function finalizeRunResult(args: FinalizeRunArgs): Promise<SingleResult> {
 
 /** Inputs for {@link attachIrcWakeTurnMonitor}. */
 export interface IrcWakeTurnMonitorOptions {
-	/** Explicit yield contract of the monitored turn; undefined derives it from `outputSchema`. */
-	structured?: boolean;
 	/** Registry id of the kept-alive subagent whose undriven turns are monitored. */
 	id: string;
 	index?: number;
@@ -3941,7 +3855,6 @@ export function attachIrcWakeTurnMonitor(session: AgentSession, options: IrcWake
 					task: ircTask,
 					modelOverride: options.modelOverride,
 					modelRole: options.modelRole,
-					structured: options.structured,
 					outputSchema: options.outputSchema,
 					outputSchemaMode: options.outputSchemaMode,
 					outputSchemaSource: options.outputSchemaSource,
@@ -4109,7 +4022,7 @@ export async function finalizeSubagentLifecycle(args: {
 	// a kept-alive agent with a reviver stays resumable like a finished one.
 	// Manager shutdown also preserves the transcript, but disposes and unregisters
 	// the process-local session (restorable as parked); its exit is recorded as a
-	// process exit, so `zetacode --restore` goes on with the turn the shutdown cut off.
+	// process exit, so `omp --restore` goes on with the turn the shutdown cut off.
 	// An explicit kill (Agent Hub, RPC `cancel_subagent`, collab, vibe) publishes
 	// the `aborted` tombstone before the run observes its abort, and stays terminal.
 	const resumableAbort =
@@ -4184,7 +4097,7 @@ export interface FollowUpTurnOptions {
 	message: string;
 	/**
 	 * Go on with the turn the previous process left unfinished instead of sending
-	 * `message` (`zetacode --restore`: {@link AgentSession.restoreInterruptedTurn}).
+	 * `message` (`omp --restore`: {@link AgentSession.restoreInterruptedTurn}).
 	 */
 	restore?: boolean;
 	/** With {@link restore}: the interrupted run's step progress; its unsent prompts follow the restored turn. */
@@ -4193,14 +4106,6 @@ export interface FollowUpTurnOptions {
 	description?: string;
 	/** Explicit pre-expansion model role alias retained from the original run. */
 	modelRole?: string;
-	/**
-	 * Model selector to switch the revived subagent to before the turn: a child that
-	 * has completed a model response can be switched; otherwise it continues on the
-	 * session's current model. Only a completed model response arms the switch.
-	 */
-	model?: string;
-	/** Explicit yield contract retained from the original run; undefined derives it from {@link outputSchema}. */
-	structured?: boolean;
 	/** Output schema retained from the original invocation; absent = no `yield` tool (see {@link usesYield}). */
 	outputSchema?: unknown;
 	outputSchemaMode?: StructuredSubagentSchemaMode;
@@ -4268,10 +4173,7 @@ function ownAttachedSession(id: string): AgentSession | undefined {
  */
 export async function runSubagentFollowUpTurn(options: FollowUpTurnOptions): Promise<SingleResult> {
 	const startTime = Date.now();
-	const session = await AgentLifecycleManager.global().ensureLive(
-		options.id,
-		options.model !== undefined ? { model: options.model } : undefined,
-	);
+	const session = await AgentLifecycleManager.global().ensureLive(options.id);
 	if (!isLocalAgentSession(session)) return runFollowUpTurnOnHome(session, options);
 	// A turn of a main-homed session loads the main thread like a placed run.
 	const endMainRun = isMainThread() ? existingSubagentWorkerPool()?.beginMainRun() : undefined;
@@ -4396,7 +4298,7 @@ async function driveFollowUpTurn(
 	// ordinary contract so the wake cannot consume pooled items, wait it out,
 	// then reinstall and reattach for the retry.
 	let attemptUnsubscribe = monitor.attach(session);
-	const structured = options.structured ?? usesYield(options.outputSchema);
+	const structured = usesYield(options.outputSchema);
 	// As in a first run: this turn's monitor would take a wake turn's answer
 	// (or its `yield`) as this turn's result, so non-parent wakes wait for it.
 	const releaseIrcWakes = session.holdIrcWakes();
@@ -4447,7 +4349,6 @@ async function driveFollowUpTurn(
 			agent,
 			task: message,
 			modelRole: options.modelRole,
-			structured: options.structured,
 			outputSchema: options.outputSchema,
 			outputSchemaMode: options.outputSchemaMode,
 			outputSchemaSource: options.outputSchemaSource,
@@ -4875,7 +4776,7 @@ async function runSubprocessOnThisThread(options: ExecutorOptions): Promise<Sing
 		onProgress,
 	} = options;
 	const cleanupGraceMs = options.cleanupGraceMs ?? TASK_ABORT_CLEANUP_GRACE_MS;
-	const structured = options.structured ?? usesYield(outputSchema);
+	const structured = usesYield(outputSchema);
 	const startTime = Date.now();
 	// Set by the session's onFirstChatDispatch hook the first time the agent
 	// loop dispatches a chat request to the provider — the launch-complete boundary.
@@ -4913,19 +4814,6 @@ async function runSubprocessOnThisThread(options: ExecutorOptions): Promise<Sing
 	}
 
 	const settings = options.settings ?? Settings.isolated();
-	const identityApplies =
-		options.applyAgentIdentity !== false && options.perCallModelGrants === undefined && modelRole !== "persona";
-	const agentIdentity = resolveTaskAgentIdentity(settings, agent.name, options.agentMode);
-	const identityModelOverride = agentIdentity.model;
-	const spawnModelOverride =
-		identityApplies && identityModelOverride !== undefined ? identityModelOverride : modelOverride;
-	const spawnModelRole =
-		identityApplies && identityModelOverride !== undefined
-			? resolveExplicitModelRole(identityModelOverride, settings)
-			: modelRole;
-	const spawnThinkingLevel =
-		identityApplies && agentIdentity.thinkingLevel !== undefined ? agentIdentity.thinkingLevel : thinkingLevel;
-	const explicitFallbackChain = identityApplies ? (agentIdentity.fallback ?? options.modelFallbackChain) : undefined;
 	// Per-agent advisor: the agent definition's `advisor` frontmatter or the
 	// `task.agentAdvisor` settings override (agent name → "on"/"off"/model
 	// pattern) pairs the spawned session with an advisor. Subagents default to
@@ -5006,7 +4894,7 @@ async function runSubprocessOnThisThread(options: ExecutorOptions): Promise<Sing
 		isIrcEnabled(subagentSettings, childDepth) &&
 		(toolNames === undefined || toolNames.includes("write"));
 
-	const modelPatterns = normalizeModelPatterns(spawnModelOverride ?? agent.model);
+	const modelPatterns = normalizeModelPatterns(modelOverride ?? agent.model);
 	const sessionFile = subtaskSessionFile ?? null;
 	const spawnsEnv = atMaxDepth
 		? ""
@@ -5032,8 +4920,8 @@ async function runSubprocessOnThisThread(options: ExecutorOptions): Promise<Sing
 		parentActiveModelPattern: options.parentActiveModelPattern,
 		parentActiveProvider: options.parentActiveProvider,
 		journalTaskLabel: options.journalTaskLabel,
-		modelOverride: spawnModelOverride,
-		modelRole: spawnModelRole,
+		modelOverride,
+		modelRole,
 		modelRoute: options.modelRoute,
 		signal,
 		onProgress,
@@ -5061,8 +4949,8 @@ async function runSubprocessOnThisThread(options: ExecutorOptions): Promise<Sing
 		agent,
 		completionProbe,
 		description: options.description,
-		modelOverride: spawnModelOverride,
-		modelRole: spawnModelRole,
+		modelOverride,
+		modelRole,
 		eventBus: options.eventBus,
 		subagentEventBus: options.subagentEventBus,
 		parentToolCallId: options.parentToolCallId,
@@ -5153,37 +5041,20 @@ async function runSubprocessOnThisThread(options: ExecutorOptions): Promise<Sing
 				: undefined;
 			const configuredModelPatterns = resolveConfiguredModelPatterns(modelPatterns, settings);
 			const inheritedRetryFallbackChain =
-				explicitFallbackChain === undefined && configuredModelPatterns.length === 1
+				configuredModelPatterns.length === 1
 					? resolveSubagentInheritedRetryFallbackChain(
 							subagentSettings,
 							modelRegistry,
-							spawnModelRole ?? resolveExplicitModelRole(modelPatterns, subagentSettings),
+							modelRole ?? resolveExplicitModelRole(modelPatterns, subagentSettings),
 						)
 					: undefined;
-			const configuredFallbackChain =
-				explicitFallbackChain === undefined
-					? undefined
-					: filterSubagentFallbackChain(subagentSettings, modelRegistry, explicitFallbackChain);
-			const retryFallbackCandidates = resolveSubagentRetryFallbackCandidates(
-				modelPatterns,
-				modelRegistry,
-				subagentSettings,
-			).filter(candidate => allowedProvider === undefined || candidate.model.provider === allowedProvider);
-			const allowedInheritedFallbackChain =
-				allowedProvider === undefined
-					? inheritedRetryFallbackChain
-					: inheritedRetryFallbackChain?.filter(entry => {
-							const candidate = resolveModelOverride([entry], modelRegistry, subagentSettings).model;
-							return candidate?.provider === allowedProvider;
-						});
-			const allowedConfiguredFallbackChain =
-				allowedProvider === undefined
-					? configuredFallbackChain
-					: configuredFallbackChain?.filter(entry => {
-							const candidate = resolveModelOverride([entry], modelRegistry, subagentSettings).model;
-							return candidate?.provider === allowedProvider;
-						});
-			const modelResolution = await awaitAbortable(
+			const {
+				model,
+				thinkingLevel: resolvedThinkingLevel,
+				explicitThinkingLevel,
+				authFallbackUsed,
+				warning: modelResolutionWarning,
+			} = await awaitAbortable(
 				resolveModelOverrideWithAuthFallback(
 					modelPatterns,
 					options.parentActiveModelPattern,
@@ -5193,8 +5064,6 @@ async function runSubprocessOnThisThread(options: ExecutorOptions): Promise<Sing
 					{ exactOnly: !!options.perCallModelGrants, allowedProvider },
 				),
 			);
-			const { authFallbackUsed, warning: modelResolutionWarning } = modelResolution;
-			let { model, thinkingLevel: resolvedThinkingLevel, explicitThinkingLevel } = modelResolution;
 			if (cfgOffline.get(settings) && !model) {
 				throw new Error("Offline mode: no subagent model is available on the active parent provider.");
 			}
@@ -5216,66 +5085,6 @@ async function runSubprocessOnThisThread(options: ExecutorOptions): Promise<Sing
 					resolvedProvider: model.provider,
 					resolvedModel: model.id,
 				});
-			}
-			// Deployment scenario boundary. The primary and the fallback chain that
-			// would be installed are checked together, before the child session
-			// exists. A fail-closed scenario with no in-boundary candidate fails the
-			// spawn instead of starting on a model that violates the boundary.
-			let scenarioFallbackChain: string[] | undefined;
-			const scenarioFallbackPlan =
-				options.perCallModelGrants === undefined
-					? planSubagentFallbackChain({
-							candidates: retryFallbackCandidates,
-							inheritedFallbackChain: allowedInheritedFallbackChain,
-							configuredFallbackChain: allowedConfiguredFallbackChain,
-							model,
-							authFallbackUsed,
-						})
-					: undefined;
-			const scenarioCandidates = buildScenarioCandidates(
-				model,
-				scenarioFallbackPlan?.chain ?? [],
-				modelRegistry,
-				subagentSettings,
-			);
-			const scenarioDecision = resolveScenarioModel(settings, agent.name, scenarioCandidates);
-			if (scenarioDecision !== undefined) {
-				if (scenarioDecision.outcome === "refused") {
-					throw new TaskScenarioBoundaryError(agent.name, scenarioDecision);
-				}
-				if (scenarioDecision.outcome === "fallback") {
-					logger.warn("Subagent scenario selected an in-boundary fallback", {
-						agent: agent.name,
-						scenario: scenarioDecision.scenario,
-						boundary: scenarioDecision.boundary,
-						selector: scenarioDecision.chosen?.selector,
-						reason: scenarioDecision.reason,
-					});
-				}
-				if (scenarioDecision.outcome === "advisory") {
-					logger.warn("Subagent scenario boundary is advisory; out-of-boundary model allowed", {
-						agent: agent.name,
-						scenario: scenarioDecision.scenario,
-						boundary: scenarioDecision.boundary,
-						reason: scenarioDecision.reason,
-					});
-				}
-				const chosen = scenarioDecision.chosen;
-				if (chosen?.model !== undefined) {
-					const chosenModel = chosen.model;
-					if (model === undefined || chosenModel.provider !== model.provider || chosenModel.id !== model.id) {
-						const resolved = resolveModelOverride([chosen.selector], modelRegistry, subagentSettings);
-						model = resolved.model ?? chosenModel;
-						if (resolved.explicitThinkingLevel) {
-							resolvedThinkingLevel = resolved.thinkingLevel;
-							explicitThinkingLevel = true;
-						} else if (explicitThinkingLevel) {
-							resolvedThinkingLevel = undefined;
-							explicitThinkingLevel = false;
-						}
-					}
-					scenarioFallbackChain = filterScenarioFallbackSelectors(scenarioDecision, scenarioCandidates) ?? [];
-				}
 			}
 			// Preflight skips these checks while the registry is cold, so hold the model
 			// a per-call child actually starts on to them before its session exists.
@@ -5300,14 +5109,18 @@ async function runSubprocessOnThisThread(options: ExecutorOptions): Promise<Sing
 			const retryFallbackRole = installSubagentRetryFallbackChain({
 				settings: subagentSettings,
 				id,
-				candidates: retryFallbackCandidates,
-				inheritedFallbackChain: allowedInheritedFallbackChain,
-				configuredFallbackChain: scenarioFallbackChain ?? allowedConfiguredFallbackChain,
+				candidates: resolveSubagentRetryFallbackCandidates(modelPatterns, modelRegistry, subagentSettings).filter(
+					candidate => allowedProvider === undefined || candidate.model.provider === allowedProvider,
+				),
+				inheritedFallbackChain:
+					allowedProvider === undefined
+						? inheritedRetryFallbackChain
+						: inheritedRetryFallbackChain?.filter(entry => {
+								const candidate = resolveModelOverride([entry], modelRegistry, subagentSettings).model;
+								return candidate?.provider === allowedProvider;
+							}),
 				model,
 				authFallbackUsed,
-				...(scenarioFallbackChain === undefined || model === undefined
-					? {}
-					: { primarySelector: formatModelStringWithRouting(model) }),
 			});
 			if (retryFallbackRole) {
 				logger.debug("Configured subagent runtime model fallback chain", {
@@ -5330,8 +5143,13 @@ async function runSubprocessOnThisThread(options: ExecutorOptions): Promise<Sing
 			const spawnEffortCeiling =
 				options.effort !== undefined || options.perCallModelGrants ? cfgTaskMaxEffort.get(settings) : undefined;
 			if (model && spawnEffortCeiling) assertModelSupportsEffortCeiling(model, spawnEffortCeiling);
+			// A per-call `model`'s explicit `:level` comes from the same caller as
+			// `effort` and is the more precise of the two, so it wins; `:auto`
+			// names no level and leaves the hint in charge.
+			const perCallLevel =
+				options.callerSelectedModel && explicitThinkingLevel && resolvedThinkingLevel !== AUTO_THINKING;
 			const effortLevel =
-				options.effort !== undefined
+				options.effort !== undefined && !perCallLevel
 					? resolveTaskEffortLevel(model, options.effort, spawnEffortCeiling)
 					: undefined;
 			const explicitLevel =
@@ -5347,11 +5165,11 @@ async function runSubprocessOnThisThread(options: ExecutorOptions): Promise<Sing
 						? formatModelSelectorValue(progress.resolvedModelIdentity, displayLevel)
 						: progress.resolvedModelIdentity;
 			}
-			// Precedence: caller `effort` > explicit `:level` suffix on the resolved
-			// model pattern > agent-definition default (e.g. task's `auto`) >
-			// pattern-derived level.
+			// Precedence: per-call `:level` > caller `effort` > explicit `:level`
+			// suffix on the resolved model pattern > agent-definition default
+			// (e.g. task's `auto`) > pattern-derived level.
 			const effectiveThinkingLevel =
-				effortLevel ?? (explicitThinkingLevel ? explicitLevel : (spawnThinkingLevel ?? resolvedThinkingLevel));
+				effortLevel ?? (explicitThinkingLevel ? explicitLevel : (thinkingLevel ?? resolvedThinkingLevel));
 			resolvedAt = performance.now();
 			const effectiveCwd = worktree ?? cwd;
 			const sessionManagerPromise = sessionFile
@@ -5487,15 +5305,13 @@ async function runSubprocessOnThisThread(options: ExecutorOptions): Promise<Sing
 					oauthAccountPools: options.oauthAccountPools,
 					inheritedSessionAgents: options.inheritedSessionAgents,
 					model,
-					modelPattern: model || spawnModelOverride === undefined ? undefined : modelPatterns,
+					modelPattern: model || modelOverride === undefined ? undefined : modelPatterns,
 					modelPatternParentFallback:
-						model || spawnModelOverride === undefined ? undefined : options.parentActiveModelPattern,
+						model || modelOverride === undefined ? undefined : options.parentActiveModelPattern,
 					modelPatternFallbackRole:
-						model || spawnModelOverride === undefined ? undefined : subagentRetryFallbackRole(id),
+						model || modelOverride === undefined ? undefined : subagentRetryFallbackRole(id),
 					modelPatternDefaultFallbackChain:
-						model || spawnModelOverride === undefined
-							? undefined
-							: (configuredFallbackChain ?? inheritedRetryFallbackChain),
+						model || modelOverride === undefined ? undefined : inheritedRetryFallbackChain,
 					thinkingLevel: effectiveThinkingLevel,
 					...(perCallModelGrants || allowedProvider !== undefined
 						? {
@@ -5658,11 +5474,9 @@ async function runSubprocessOnThisThread(options: ExecutorOptions): Promise<Sing
 			// says why): name the agent and the setting to fix instead of letting the
 			// first prompt fail with the generic `/login` error.
 			if (!session.model && modelFallbackMessage) {
-				const role =
-					spawnModelRole ?? resolveExplicitModelRole(spawnModelOverride ?? agent.model, subagentSettings);
+				const role = modelRole ?? resolveExplicitModelRole(modelOverride ?? agent.model, subagentSettings);
 				const configure = [
 					...(role ? [`\`modelRoles.${role}\``] : []),
-					...(identityApplies && agentIdentity.model !== undefined ? [`\`modelAgents.${agent.name}.model\``] : []),
 					`\`task.agentModelOverrides.${agent.name}\``,
 				].join(" or ");
 				throw new Error(
@@ -5693,9 +5507,8 @@ async function runSubprocessOnThisThread(options: ExecutorOptions): Promise<Sing
 			}
 			// Todos are parent-owned bookkeeping and stripped from subagents —
 			// except under prewalk, whose plan nudge + todo gate require the
-			// subagent to commit its own todo list before the hand-off, or an
-			// agent that explicitly owns its own list (`ownsTodo`).
-			const isParentOwnedTool = (name: string): boolean => !prewalk && name === "todo" && agent.ownsTodo !== true;
+			// subagent to commit its own todo list before the hand-off.
+			const isParentOwnedTool = (name: string): boolean => !prewalk && name === "todo";
 			if (sessionFile !== null) {
 				const reviveCapture: WarmReviveCapture = {
 					sessionFile,
@@ -5703,7 +5516,7 @@ async function runSubprocessOnThisThread(options: ExecutorOptions): Promise<Sing
 					perCallModel: perCallModelGrants !== undefined,
 					settings: captureSubagentSettings(settings, subagentSettings),
 					parentArtifactManager: options.parentArtifactManager,
-					keepTodo: prewalk !== undefined || agent.ownsTodo === true,
+					keepTodo: prewalk !== undefined,
 					wake: wakeOptions,
 					agentName: agent.name,
 					pendingCacheCandidate: undefined,
@@ -5753,7 +5566,7 @@ async function runSubprocessOnThisThread(options: ExecutorOptions): Promise<Sing
 				tools: persistedSubagentTools,
 				mountedTools: session.getMountedToolCommandNames(),
 				agent: agent.name,
-				modelRole: spawnModelRole ?? resolveExplicitModelRole(spawnModelOverride ?? agent.model, subagentSettings),
+				modelRole: modelRole ?? resolveExplicitModelRole(modelOverride ?? agent.model, subagentSettings),
 				resolvedModel: progress.resolvedModel,
 				...(perCallModelGrants
 					? {
@@ -5856,12 +5669,7 @@ async function runSubprocessOnThisThread(options: ExecutorOptions): Promise<Sing
 		} catch (err) {
 			exitCode = 1;
 			if (!abortSignal.aborted) {
-				error =
-					err instanceof TaskScenarioBoundaryError
-						? err.message
-						: err instanceof Error
-							? err.stack || err.message
-							: String(err);
+				error = err instanceof Error ? err.stack || err.message : String(err);
 			}
 		} finally {
 			const cleanupDeadlineAt = Date.now() + cleanupGraceMs;
@@ -6032,9 +5840,8 @@ async function runSubprocessOnThisThread(options: ExecutorOptions): Promise<Sing
 			agent,
 			task,
 			assignment,
-			modelOverride: spawnModelOverride,
-			modelRole: spawnModelRole,
-			structured,
+			modelOverride,
+			modelRole,
 			outputSchema,
 			outputSchemaMode: options.outputSchemaMode,
 			outputSchemaSource: options.outputSchemaSource,

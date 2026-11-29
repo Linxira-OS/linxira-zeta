@@ -1,9 +1,9 @@
 import { describe, expect, test } from "bun:test";
 import * as fs from "node:fs/promises";
 import * as path from "node:path";
-import type { AgentEvent, AgentMessage } from "@linxiraos/pi-agent-core";
-import type { AssistantMessage } from "@linxiraos/pi-ai";
-import { ptree, TempDir } from "@linxiraos/pi-utils";
+import type { AgentEvent, AgentMessage } from "@oh-my-pi/pi-agent-core";
+import type { AssistantMessage } from "@oh-my-pi/pi-ai";
+import { ptree, TempDir } from "@oh-my-pi/pi-utils";
 import {
 	endpoint,
 	send,
@@ -82,7 +82,7 @@ async function withCli(
 		PATH: process.env.PATH ?? "/usr/bin:/bin",
 		HOME: home,
 		USERPROFILE: home,
-		ZETA_CODING_AGENT_DIR: agentDir,
+		PI_CODING_AGENT_DIR: agentDir,
 		XDG_CONFIG_HOME: path.join(xdg, "config"),
 		XDG_CACHE_HOME: path.join(xdg, "cache"),
 		XDG_DATA_HOME: path.join(xdg, "data"),
@@ -93,16 +93,15 @@ async function withCli(
 		SHELL: "/bin/sh",
 		NO_COLOR: "1",
 		TERM: "dumb",
-		...(process.env.ZETA_NATIVES_DIR ? { ZETA_NATIVES_DIR: process.env.ZETA_NATIVES_DIR } : {}),
+		// Test runtime: keeps the child off the OS keychain.
+		PI_TEST_RUNTIME: "1",
+		...(process.env.PI_NATIVES_DIR ? { PI_NATIVES_DIR: process.env.PI_NATIVES_DIR } : {}),
 	};
 	const client = new RpcClient({
 		provider: "openai",
 		model: "gpt-5-mini",
 		sessionDir: tempDir.join("sessions"),
-		// `--no-skills` keeps background skill-description compression out of the fixture:
-		// those requests are unrelated to the transport under test and would pollute the
-		// upgrade/HTTP counts.
-		args: ["--no-title", "--no-lsp", "--no-extensions", "--no-context-files", "--no-skills", "--tools", "bash"],
+		args: ["--no-title", "--no-lsp", "--no-extensions", "--no-context-files", "--tools", "bash"],
 		spawn: args => ptree.spawn([process.execPath, cliEntry, ...args], { cwd: project, env, stdin: "pipe" }),
 	});
 	const events: AgentEvent[] = [];

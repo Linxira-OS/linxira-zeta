@@ -17,7 +17,6 @@ import { classifyModel } from "@linxiraos/pi-catalog/compat/taxonomy";
 import { getSessionsDir, isEnoent, readLines } from "@linxiraos/pi-utils";
 import type {
 	AgentType,
-	AssistantTextStats,
 	MessageStatsInput,
 	SessionEntry,
 	SessionMessageEntry,
@@ -25,6 +24,7 @@ import type {
 	SessionServiceTierChangeEntry,
 	SessionTypedEntry,
 	SnapcompactCompactionStats,
+	ToolApprovalStats,
 	ToolCallStats,
 	ToolResultLink,
 	UserMessageLink,
@@ -37,8 +37,7 @@ import {
 	type SpotlightParseRows,
 	type SpotlightParserState,
 } from "./spotlight-ingest";
-import { computeAssistantMessageMetrics } from "./model-metrics";
-import { analysisProse, computeUserMessageMetrics } from "./user-metrics";
+import { computeUserMessageMetrics, judgeProse } from "./user-metrics";
 
 /** Basename of an advisor agent's transcript inside a session artifacts dir. */
 const ADVISOR_TRANSCRIPT_BASENAME = "__advisor.jsonl";
@@ -141,21 +140,69 @@ function extractSnapcompactCompaction(
 	return { sessionFile, entryId: id, folder, timestamp: ts, tokensBefore, tokensAfter };
 }
 
-/**
- * Concatenate the `text` content blocks of a message payload, skipping every
- * other block type (thinking/reasoning, tool calls, tool results, images).
- */
-function extractTextBlocks(content: unknown): string {
-	if (!Array.isArray(content)) return "";
-	const parts: string[] = [];
-	for (const block of content) {
-		if (!block || typeof block !== "object" || !("type" in block)) continue;
-		const type = block.type;
-		if (type !== "text" || !("text" in block)) continue;
-		const text = block.text;
-		if (typeof text === "string") parts.push(text);
+function parseApprovalTimestamp(value: unknown, fallbackEntryTimestamp?: string): number | undefined {
+	if (typeof value === "string") {
+		const parsed = Date.parse(value);
+		if (Number.isFinite(parsed)) return parsed;
 	}
-	return parts.join("");
+	if (typeof fallbackEntryTimestamp === "string") {
+		const parsed = Date.parse(fallbackEntryTimestamp);
+		if (Number.isFinite(parsed)) return parsed;
+	}
+	return undefined;
+}
+
+/**
+ * Extract a partial or complete tool approval record from `tool_approval_requested`
+ * or `tool_approval_resolved` custom journal entries.
+ */
+function extractToolApproval(sessionFile: string, folder: string, entry: SessionEntry): ToolApprovalStats | null {
+	if (entry.type !== "custom") return null;
+	if (!("customType" in entry) || typeof entry.customType !== "string") return null;
+	if (entry.customType !== "tool_approval_requested" && entry.customType !== "tool_approval_resolved") {
+		return null;
+	}
+	if (!("data" in entry) || !entry.data || typeof entry.data !== "object" || Array.isArray(entry.data)) {
+		return null;
+	}
+	const data = entry.data as Record<string, unknown>;
+	const entryTimestamp = "timestamp" in entry && typeof entry.timestamp === "string" ? entry.timestamp : undefined;
+	const toolCallId = typeof data.toolCallId === "string" ? data.toolCallId.trim() : "";
+	const rawToolName = typeof data.toolName === "string" ? data.toolName : "";
+	const toolName = sanitizeToolName(rawToolName);
+	if (!toolCallId || !toolName) return null;
+
+	if (entry.customType === "tool_approval_requested") {
+		const parentToolCallId =
+			typeof data.parentToolCallId === "string" && data.parentToolCallId.length > 0
+				? data.parentToolCallId
+				: undefined;
+		const approvalMode =
+			typeof data.approvalMode === "string" && data.approvalMode.length > 0 ? data.approvalMode : undefined;
+		const requestReason = typeof data.reason === "string" && data.reason.length > 0 ? data.reason : undefined;
+		return {
+			sessionFile,
+			toolCallId,
+			parentToolCallId,
+			folder,
+			toolName,
+			approvalMode,
+			requestedAt: parseApprovalTimestamp(data.requestedAt, entryTimestamp),
+			requestReason,
+		};
+	}
+
+	if (typeof data.approved !== "boolean") return null;
+	const resolveReason = typeof data.reason === "string" && data.reason.length > 0 ? data.reason : undefined;
+	return {
+		sessionFile,
+		toolCallId,
+		folder,
+		toolName,
+		approved: data.approved,
+		resolvedAt: parseApprovalTimestamp(data.resolvedAt, entryTimestamp),
+		resolveReason,
+	};
 }
 
 /**
@@ -163,18 +210,21 @@ function extractTextBlocks(content: unknown): string {
  */
 function extractUserText(content: unknown): string {
 	if (typeof content === "string") return content;
-	return extractTextBlocks(content);
+	if (!Array.isArray(content)) return "";
+	const parts: string[] = [];
+	for (const block of content) {
+		if (block && typeof block === "object" && (block as { type?: unknown }).type === "text") {
+			const text = (block as { text?: unknown }).text;
+			if (typeof text === "string") parts.push(text);
+		}
+	}
+	return parts.join("");
 }
 
 /**
  * Build user-message stats from an entry. Returns null for empty, synthetic, or agent-attributed content.
  */
-function extractUserStats(
-	sessionFile: string,
-	folder: string,
-	entry: SessionMessageEntry,
-	prevText: string,
-): UserMessageStats | null {
+function extractUserStats(sessionFile: string, folder: string, entry: SessionMessageEntry): UserMessageStats | null {
 	const msg = entry.message as {
 		role: "user";
 		content?: unknown;
@@ -184,8 +234,8 @@ function extractUserStats(
 	if (msg.role !== "user" || msg.synthetic || msg.attribution === "agent") return null;
 	const text = extractUserText(msg.content);
 	if (!text.trim()) return null;
-	const metrics = computeUserMessageMetrics(text, { prevText });
-	const prose = analysisProse(text);
+	const metrics = computeUserMessageMetrics(text);
+	const prose = judgeProse(text);
 	const ts = Date.parse(entry.timestamp);
 	return {
 		sessionFile,
@@ -202,57 +252,8 @@ function extractUserStats(
 		negation: metrics.negation,
 		repetition: metrics.repetition,
 		blame: metrics.blame,
-		emphasis: metrics.emphasis,
-		unsupportedScript: metrics.unsupportedScript,
 		prose,
 		proseHash: prose ? Bun.hash(prose).toString(16) : "",
-	};
-}
-
-/**
- * Build the model-side analysis row for an assistant turn. Only `text` blocks
- * are read: thinking/reasoning blocks are the model's scratchpad, not what it
- * said to the user (see {@link extractTextBlocks}). Returns null for turns
- * without text or without an attributable model/provider: a tool-call-only
- * reply has nothing to analyze, and an unattributable turn cannot join a
- * per-model aggregate.
- */
-function extractAssistantTextStats(
-	sessionFile: string,
-	folder: string,
-	entry: SessionMessageEntry,
-	agentType: AgentType,
-	prevProse: string,
-	toolErrors: number,
-): AssistantTextStats | null {
-	const msg = entry.message as AssistantMessage;
-	if (msg?.role !== "assistant") return null;
-	if (typeof msg.model !== "string" || typeof msg.provider !== "string") return null;
-	const text = extractTextBlocks(msg.content);
-	if (!text.trim()) return null;
-	const prose = analysisProse(text);
-	// A reply that was nothing but code/markup has no analysis body to store.
-	if (!prose) return null;
-	const metrics = computeAssistantMessageMetrics(prose, { prevText: prevProse, toolErrors });
-	return {
-		sessionFile,
-		entryId: entry.id,
-		folder,
-		timestamp: coerceEntryTimestamp(msg.timestamp, entry),
-		model: msg.model,
-		provider: msg.provider,
-		agentType,
-		chars: metrics.chars,
-		words: metrics.words,
-		selfBlame: metrics.selfBlame,
-		restatement: metrics.restatement,
-		hedge: metrics.hedge,
-		verbose: metrics.verbose,
-		toolErrors: metrics.toolErrors,
-		toolSpiral: metrics.toolSpiral,
-		collapse: metrics.collapse,
-		unsupportedScript: metrics.unsupportedScript,
-		prose,
 	};
 }
 
@@ -606,7 +607,7 @@ export function parseAllSessionEntries(bytes: Uint8Array): SessionEntry[] {
 
 /**
  * Entries that start a new request below a user message rather than lead to its reply: a `/clear` and the custom
- * messages that open a user turn (a directly invoked skill, a collab peer's prompt), as pi-tui's
+ * messages that open a user turn (a directly invoked skill, a collab peer's prompt), as the coding agent's
  * `isUserTurnInitiator` defines them.
  */
 function startsNewRequest(entry: SessionEntry): boolean {
@@ -660,14 +661,118 @@ function scanPrefixState(
 	bytes: Uint8Array,
 	spotlight: SpotlightCollector,
 	replies: ReplyTracker,
+	inherited: InheritedPrefix,
 ): ServiceTierByFamily | undefined {
 	let currentServiceTier: ServiceTierByFamily | undefined;
 	visitSessionEntriesLenient(bytes, entry => {
 		replies.visit(entry);
+		const inheritedEntry = inherited.visit(entry);
 		if (isServiceTierChange(entry)) currentServiceTier = coerceServiceTierByFamily(entry.serviceTier);
-		else spotlight.visit(entry);
+		else spotlight.visit(entry, inheritedEntry);
 	});
 	return currentServiceTier;
+}
+
+/** `TAN_FORK_BOUNDARY_CUSTOM_TYPE` of coding-agent's session entries: a `/tan` clone's end-of-copy marker. */
+const TAN_FORK_BOUNDARY = "tan-fork-boundary";
+const TAN_FORK_BOUNDARY_BYTES = new TextEncoder().encode(TAN_FORK_BOUNDARY);
+const INHERITED_THROUGH_BYTES = new TextEncoder().encode("inheritedThroughEntryId");
+
+/**
+ * The last entry of a reset fork's inherited prefix: the header's `SessionHeader.inheritedThroughEntryId`,
+ * else, for a `/tan` clone written before that marker, the entry before its last `tan-fork-boundary` (the
+ * clone appends the boundary right after the entries it copied). The last boundary counts whatever session
+ * id it carries: a file derived from such a clone (an ordinary fork or copy) keeps the clone's boundary and
+ * id under a new header, and everything before it is still an ancestor's copied prefix.
+ *
+ * Undefined for any other transcript, and for a header marker naming an entry the file does not hold: the
+ * prefix then fails open, as coding-agent's `inheritedMarkerWithin` does, instead of suppressing every row
+ * of the session. Session files are written atomically, so a full read holds the marked entry if it exists.
+ */
+function inheritedPrefixEnd(bytes: Uint8Array): string | undefined {
+	const text = Buffer.from(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+	if (text.indexOf(INHERITED_THROUGH_BYTES) < 0 && text.indexOf(TAN_FORK_BOUNDARY_BYTES) < 0) return undefined;
+	let marker: string | undefined;
+	let markerFound = false;
+	let previous: string | undefined;
+	let legacy: string | undefined;
+	visitSessionEntriesLenient(bytes, entry => {
+		if (entry.type === "session") {
+			const through = "inheritedThroughEntryId" in entry ? entry.inheritedThroughEntryId : undefined;
+			if (typeof through === "string") marker = through;
+			return;
+		}
+		if (entry.type === "custom" && "customType" in entry && entry.customType === TAN_FORK_BOUNDARY) {
+			legacy = previous;
+			return;
+		}
+		if ("id" in entry && typeof entry.id === "string") {
+			previous = entry.id;
+			if (entry.id === marker) markerFound = true;
+		}
+	});
+	if (marker === undefined) return legacy;
+	return markerFound ? marker : undefined;
+}
+
+/** A transcript's header identity, and whether it is a reset fork ({@link readResetFork}). */
+export interface ResetForkHeader {
+	id?: string;
+	parentSession?: string;
+	resetFork: boolean;
+}
+
+/**
+ * Read `sessionPath`'s header identity and whether the file can hold a reset fork's inherited prefix
+ * ({@link inheritedPrefixEnd}): a header marker, or a legacy `/tan` boundary in a file whose header names a
+ * parent. Only a file whose header names a parent, and has no marker, reads past its header line. Null for a
+ * file without a header or one that cannot be read: the upgrade scan skips what it cannot re-parse anyway.
+ */
+export async function readResetFork(sessionPath: string): Promise<ResetForkHeader | null> {
+	try {
+		let header: SessionEntry | null = null;
+		for await (const line of readLines(Bun.file(sessionPath).stream())) {
+			header = parseJsonLine(line, 0, line.length);
+			// `SessionManager` writes a fixed-width title slot ahead of the header line.
+			if (header?.type !== "title") break;
+		}
+		if (header?.type !== "session") return null;
+		const id = "id" in header && typeof header.id === "string" ? header.id : undefined;
+		const parentSession =
+			"parentSession" in header && typeof header.parentSession === "string" ? header.parentSession : undefined;
+		let resetFork = "inheritedThroughEntryId" in header && typeof header.inheritedThroughEntryId === "string";
+		if (!resetFork && parentSession !== undefined) {
+			const bytes = await Bun.file(sessionPath).bytes();
+			resetFork =
+				Buffer.from(bytes.buffer, bytes.byteOffset, bytes.byteLength).indexOf(TAN_FORK_BOUNDARY_BYTES) >= 0;
+		}
+		return { id, parentSession, resetFork };
+	} catch {
+		return null;
+	}
+}
+
+/**
+ * Tracks a reset fork's inherited prefix ({@link inheritedPrefixEnd}): the model calls the fork copied
+ * from its parent. They are the parent's calls, so they become no request rows here. Fork copies keep
+ * their entry ids, so the parent's own rows win regardless of which file syncs first. A tail read never
+ * has one: the fork writes its whole prefix when it creates the file, so the full read before it passed
+ * the prefix's end.
+ */
+class InheritedPrefix {
+	#through: string | undefined;
+
+	/** `through`: the {@link inheritedPrefixEnd} of the transcript, read from its first byte. */
+	constructor(through?: string) {
+		this.#through = through;
+	}
+
+	/** Whether `entry` lies at or before the end of the inherited prefix. */
+	visit(entry: SessionEntry): boolean {
+		if (this.#through === undefined || entry.type === "session") return false;
+		if ("id" in entry && entry.id === this.#through) this.#through = undefined;
+		return true;
+	}
 }
 export interface SessionParserState {
 	version: 1;
@@ -678,6 +783,8 @@ export interface SessionParserState {
 	mtimeMs: number;
 	checkpoint: string;
 	serviceTier: ServiceTierByFamily | null;
+	/** This cursor was unreadable during reconciliation; retry from byte zero even if the file is unchanged. */
+	replayPending?: true;
 	/** Absent in cursors persisted before the Spotlight tables; such a tail parse starts from an empty state. */
 	spotlight?: SpotlightParserState;
 	/** Absent in cursors persisted before replies were tracked; such a cursor is rebuilt from the transcript prefix. */
@@ -687,10 +794,10 @@ export interface SessionParserState {
 export interface ParseSessionResult {
 	stats: MessageStatsInput[];
 	userStats: UserMessageStats[];
-	assistantTexts: AssistantTextStats[];
 	userLinks: UserMessageLink[];
 	toolCalls: ToolCallStats[];
 	toolResults: ToolResultLink[];
+	toolApprovals: ToolApprovalStats[];
 	snapcompactCompactions: SnapcompactCompactionStats[];
 	spotlight: SpotlightParseRows;
 	newOffset: number;
@@ -740,32 +847,23 @@ export async function parseSessionFile(
 	const agentType = classifyAgentType(sessionPath);
 	const stats: MessageStatsInput[] = [];
 	const userStats: UserMessageStats[] = [];
-	const assistantTexts: AssistantTextStats[] = [];
 	const userLinks: UserMessageLink[] = [];
 	const toolCalls: ToolCallStats[] = [];
 	const toolResults: ToolResultLink[] = [];
+	const approvalsById = new Map<string, ToolApprovalStats>();
 	const snapcompactCompactions: SnapcompactCompactionStats[] = [];
 	// First call per id: the row `INSERT OR IGNORE` keeps, so it can be written with its result.
 	const callsById = new Map<string, ToolCallStats>();
 	let spotlight = new SpotlightCollector(sessionPath, folder, emptySpotlightState());
 	let replies = new ReplyTracker();
-
-	// The previous user message, for the whole-message repetition signal. An
-	// incremental parse starts mid-session, so the first message of a resumed
-	// pass simply carries no predecessor.
-	let prevUserText = "";
-	// Model-side analysis: the previous prose-bearing assistant turn (for
-	// repeated restatement) and the failed tool results since the last
-	// assistant turn (for tool-failure spirals). Both start empty on a resumed
-	// tail read: the first assistant turn of that pass carries no predecessor
-	// and no spiral count, and the next full re-parse fills them in.
-	let prevAssistantText = "";
-	let pendingToolErrors = 0;
+	let inherited = new InheritedPrefix();
 
 	// Reduce each entry immediately so full replays do not retain tool-output/message bodies.
 	const visit = (entry: SessionEntry): void => {
 		const answered = replies.visit(entry);
-		spotlight.visit(entry);
+		// The parent's copied calls bill to the parent, whichever transcript syncs first.
+		const inheritedCall = inherited.visit(entry);
+		spotlight.visit(entry, inheritedCall);
 		if (isServiceTierChange(entry)) {
 			currentServiceTier = coerceServiceTierByFamily(entry.serviceTier);
 			return;
@@ -775,19 +873,35 @@ export async function parseSessionFile(
 			snapcompactCompactions.push(compaction);
 			return;
 		}
-		if (isUserMessage(entry)) {
-			const userMsg = extractUserStats(sessionPath, folder, entry, prevUserText);
-			if (userMsg) {
-				userStats.push(userMsg);
-				prevUserText = userMsg.prose || prevUserText;
+		const approval = extractToolApproval(sessionPath, folder, entry);
+		if (approval) {
+			// Approvals of copied calls are the parent's, like the calls they gate.
+			if (inheritedCall) return;
+			const existing = approvalsById.get(approval.toolCallId);
+			if (existing) {
+				if (approval.parentToolCallId !== undefined) existing.parentToolCallId = approval.parentToolCallId;
+				if (approval.approvalMode !== undefined) existing.approvalMode = approval.approvalMode;
+				if (approval.requestedAt !== undefined) existing.requestedAt = approval.requestedAt;
+				if (approval.requestReason !== undefined) existing.requestReason = approval.requestReason;
+				if (approval.approved !== undefined) existing.approved = approval.approved;
+				if (approval.resolvedAt !== undefined) existing.resolvedAt = approval.resolvedAt;
+				if (approval.resolveReason !== undefined) existing.resolveReason = approval.resolveReason;
+			} else {
+				approvalsById.set(approval.toolCallId, approval);
 			}
+			return;
+		}
+		if (isUserMessage(entry)) {
+			// A copied prompt is the parent's: owning its row would leave the parent's reply link nothing to fill.
+			if (inheritedCall) return;
+			const userMsg = extractUserStats(sessionPath, folder, entry);
+			if (userMsg) userStats.push(userMsg);
 			return;
 		}
 		if (isToolResultMessage(entry)) {
 			const link = extractToolResultLink(sessionPath, entry);
 			if (!link) return;
 			toolResults.push(link);
-			if (link.isError) pendingToolErrors++;
 			const call = callsById.get(link.toolCallId);
 			if (call && call.resultChars === undefined) {
 				call.resultChars = link.resultChars;
@@ -796,31 +910,21 @@ export async function parseSessionFile(
 			return;
 		}
 		if (isModelUsage(entry)) {
-			const modelUsageStats = extractModelUsageStats(sessionPath, folder, entry, agentType);
+			const modelUsageStats = inheritedCall ? null : extractModelUsageStats(sessionPath, folder, entry, agentType);
 			if (modelUsageStats) stats.push(modelUsageStats);
 			return;
 		}
 		if (isAssistantMessage(entry)) {
-			const msgStats = extractStats(sessionPath, folder, entry, currentServiceTier, agentType);
+			const msgStats = inheritedCall
+				? null
+				: extractStats(sessionPath, folder, entry, currentServiceTier, agentType);
 			if (msgStats) stats.push(msgStats);
+			// The copied calls are the parent's too, joined to its request rows by entry id.
+			if (inheritedCall) return;
 			for (const call of extractToolCalls(sessionPath, folder, entry, agentType)) {
 				toolCalls.push(call);
 				if (!callsById.has(call.toolCallId)) callsById.set(call.toolCallId, call);
 			}
-			const textStats = extractAssistantTextStats(
-				sessionPath,
-				folder,
-				entry,
-				agentType,
-				prevAssistantText,
-				pendingToolErrors,
-			);
-			if (textStats) {
-				assistantTexts.push(textStats);
-				prevAssistantText = textStats.prose;
-			}
-			// The next assistant turn starts a fresh failure chain.
-			pendingToolErrors = 0;
 			// Persist links even when the user entry was ingested in an earlier tail read.
 			const msg = entry.message;
 			if (answered && msg.role === "assistant" && msg.model && msg.provider) {
@@ -863,7 +967,8 @@ export async function parseSessionFile(
 				replies = new ReplyTracker(state?.pendingReplies);
 			} else {
 				const prefix = new SpotlightCollector(sessionPath, folder, emptySpotlightState(), false);
-				currentServiceTier = scanPrefixState(bytes.subarray(0, start), prefix, replies);
+				inherited = new InheritedPrefix(inheritedPrefixEnd(bytes));
+				currentServiceTier = scanPrefixState(bytes.subarray(0, start), prefix, replies, inherited);
 				spotlight = new SpotlightCollector(sessionPath, folder, prefix.state);
 			}
 			read = visitSessionEntriesLenient(bytes.subarray(start - readStart), visit);
@@ -882,10 +987,10 @@ export async function parseSessionFile(
 			return {
 				stats: [],
 				userStats: [],
-				assistantTexts: [],
 				userLinks: [],
 				toolCalls: [],
 				toolResults: [],
+				toolApprovals: [],
 				snapcompactCompactions: [],
 				spotlight: emptySpotlightRows(),
 				newOffset: fromOffset,
@@ -898,10 +1003,10 @@ export async function parseSessionFile(
 	return {
 		stats,
 		userStats,
-		assistantTexts,
 		userLinks,
 		toolCalls,
 		toolResults,
+		toolApprovals: [...approvalsById.values()],
 		snapcompactCompactions,
 		spotlight: spotlight.rows,
 		newOffset,
@@ -935,10 +1040,10 @@ export async function listSessionFolders(): Promise<string[]> {
 }
 
 /**
- * Name prefix of the scratch directories `zetacode gc --compress` creates beside
+ * Name prefix of the scratch directories `omp gc --compress` creates beside
  * the files it copies on APFS. Their `.jsonl` files are transient copies of
  * transcripts, never transcripts of their own; a killed run can leave one
- * behind until the next `zetacode gc --compress --apply` removes it.
+ * behind until the next `omp gc --compress --apply` removes it.
  */
 export const COMPRESS_SCRATCH_PREFIX = ".zeta-gc-compress-";
 
@@ -949,7 +1054,7 @@ export function isCompressScratchPath(relativePath: string): boolean {
 
 /**
  * List all session files in a folder, excluding copies inside
- * `zetacode gc --compress` scratch directories.
+ * `omp gc --compress` scratch directories.
  */
 export async function listSessionFiles(folderPath: string): Promise<string[]> {
 	try {

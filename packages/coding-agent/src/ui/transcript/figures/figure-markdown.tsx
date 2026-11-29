@@ -9,10 +9,10 @@
  * embeds still show as notes. Where a terminal cannot draw a figure, an SVG
  * fence shows its code and a chart nothing (see the terminal look).
  *
- * Terminal look: `src/ui/styles/figures/figure.ts` (`omp.figures`).
+ * Terminal look: `src/ui/styles/figures/figure.ts` (`zetacode.figures`).
  */
 import { computed, effect, For, type JSXNode, type Reactive, read, Show, untrack } from "@linxiraos/pi-tui";
-import { lexMarkdown } from "@linxiraos/pi-tui/text/markdown/lexer";
+import { lexMarkdown, linkDefinitions } from "@linxiraos/pi-tui/text/markdown/lexer";
 import { type EmbedHost, EmbedFigure, parseEmbed } from "./embed";
 import { fenced, type FigureOptions, RasterImage, SvgRaster } from "./svg-figure";
 import type { FigureTerm } from "./svg-figure";
@@ -70,10 +70,7 @@ export function figureSegments(
 	};
 	const tokens = lexMarkdown(text);
 	// Reference links can use definitions on either side of a figure.
-	const definitions = tokens
-		.filter(token => token.type === "def")
-		.map(token => token.raw.trimEnd())
-		.join("\n");
+	const definitions = linkDefinitions(tokens);
 	for (const token of tokens) {
 		if (
 			options.showImages &&
@@ -152,10 +149,10 @@ export function SvgFence(
 	});
 	return () => {
 		const state = raster.state();
-		if (state.status !== "ready") return <md key={props.nodeKey} role="omp.figure.code" text={code} />;
+		if (state.status !== "ready") return <md key={props.nodeKey} role="zetacode.figure.code" text={code} />;
 		const term: FigureTerm = { code: code() };
 		return untrack(() => (
-			<RasterImage raster={state.raster} role="omp.figure.svg" nodeKey={props.nodeKey} term={term} />
+			<RasterImage raster={state.raster} role="zetacode.figure.svg" nodeKey={props.nodeKey} term={term} />
 		));
 	};
 }
@@ -191,7 +188,7 @@ export function FigureMarkdown(
 		}
 	};
 	return (
-		<col role="omp.figures">
+		<col role="zetacode.figures">
 			<Show when={streaming} fallback={<For each={keys}>{key => segment(key)}</For>}>
 				<md stream text={() => read(props.text)} />
 			</Show>

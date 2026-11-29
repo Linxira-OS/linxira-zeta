@@ -7,17 +7,17 @@
 import { afterEach, beforeEach, describe, expect, it } from "bun:test";
 import * as fs from "node:fs";
 import * as path from "node:path";
-import { TempDir } from "@linxiraos/pi-utils";
-import { loadExtensions } from "@linxiraos/zeta/extensibility/extensions/loader";
+import { loadExtensions } from "@oh-my-pi/pi-coding-agent/extensibility/extensions/loader";
+import { TempDir } from "@oh-my-pi/pi-utils";
 
-const EVENTS_KEY = "__zetaExtensionLoaderConcurrencyEvents";
-const RELEASE_KEY = "__zetaExtensionLoaderConcurrencyRelease";
-const FAST_EVALUATED_KEY = "__zetaExtensionLoaderConcurrencyFastEvaluated";
+const EVENTS_KEY = "__ompExtensionLoaderConcurrencyEvents";
+const RELEASE_KEY = "__ompExtensionLoaderConcurrencyRelease";
+const FAST_EVALUATED_KEY = "__ompExtensionLoaderConcurrencyFastEvaluated";
 
 interface EventsGlobal {
-	__zetaExtensionLoaderConcurrencyEvents?: string[];
-	__zetaExtensionLoaderConcurrencyRelease?: Promise<void>;
-	__zetaExtensionLoaderConcurrencyFastEvaluated?: () => void;
+	__ompExtensionLoaderConcurrencyEvents?: string[];
+	__ompExtensionLoaderConcurrencyRelease?: Promise<void>;
+	__ompExtensionLoaderConcurrencyFastEvaluated?: () => void;
 }
 
 const eventsGlobal = globalThis as EventsGlobal;

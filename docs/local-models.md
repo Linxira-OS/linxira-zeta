@@ -7,7 +7,7 @@ modelRoles:
    tiny: local/lfm2.5-230m
    memory: local/lfm2-1.2b
    speech: local/phonon-31m
-   dictation: local/parakeet-tdt-0.6b-v3
+   dictation: local/fluid-speech-pro
    # A local tiny model may also serve typed judgments:
    judge: local/lfm2-1.2b
 
@@ -22,7 +22,7 @@ retry:
 
 An explicit empty chain keeps each workload local. Leaving a model-kind chain unset instead uses that role's built-in priority list. The `default` fallback chain does not apply to `speech`, `dictation`, or `judge`.
 
-Inspect the catalog with `zetacode models --kind tiny`, `zetacode models --kind tts`, and `zetacode models --kind stt`. Download tiny models with `zetacode tiny-models list`, `zetacode tiny-models download <model-id>`, or `zetacode tiny-models download all`. Run `zetacode setup speech` to choose, persist, and download the local speech and dictation models selected by their roles.
+Inspect the catalog with `omp models --kind tiny`, `omp models --kind tts`, and `omp models --kind stt`. Download tiny models with `omp tiny-models list`, `omp tiny-models download <model-id>`, or `omp tiny-models download all`. Run `omp setup speech` to choose, persist, and download the local speech and dictation models selected by their roles.
 
 The tiny-model CLI and source registry retain **title** and **memory** groupings because those are the workloads used to benchmark and recommend model sizes. They are not runtime model classes: every entry in both groups has catalog kind `tiny`, and any compatible entry can be assigned to `tiny`, `memory`, or `judge`. Choose based on quality and resource needs rather than the CLI grouping alone.
 
@@ -30,26 +30,26 @@ The tiny-model CLI and source registry retain **title** and **memory** groupings
 
 - **Text/Whisper stack**: `@huggingface/transformers` (transformers.js) v4 running in a Bun
   worker, using the native `onnxruntime-node` backend by default. Phonon TTS runs
-  natively in `zetacode-natives` (no side install) inside an isolated worker; Parakeet uses `sherpa-onnx-node`.
+  natively in `omp-natives` (no side install) inside an isolated worker; Fluid Speech Pro, Parakeet, Nemotron, and the Silero voice activity detector use `sherpa-onnx-node`.
 - **Non-FHS distros (NixOS, and any host without `libstdc++.so.6` on the loader path)**: the
   on-demand `onnxruntime-node` / `sherpa-onnx-node` / `sharp` addons are prebuilt binaries that
   `dlopen` `libstdc++.so.6` and `libgcc_s.so.1`, and they carry their own `DT_RUNPATH`, so nothing in
-  the zeta executable's own RPATH can resolve them. Set `ZETA_NATIVE_LIBRARY_PATH` to the
-  colon-separated directories holding those libraries; zeta appends it to `LD_LIBRARY_PATH` for the
+  the omp executable's own RPATH can resolve them. Set `ZETA_NATIVE_LIBRARY_PATH` to the
+  colon-separated directories holding those libraries; omp appends it to `LD_LIBRARY_PATH` for the
   inference worker subprocesses only (never for shell/eval/daemon children). The Nix package
   (`nix/package.nix`) sets this by default.
 - **One text worker per model/backend, keep-alive not persistent**: each tiny text model/backend
   pair is served by one machine-wide worker owning
   `~/.zeta/run/tiny/<model>-<backend>.sock` (Windows: a named pipe).
-  ONNX and MLX workers for the same model can coexist. The first zeta process that needs
+  ONNX and MLX workers for the same model can coexist. The first omp process that needs
   the pair spawns it detached (log next to the socket, `<model>-<backend>.log`);
-  other zeta processes connect, so weights are not duplicated per zeta instance.
+  other omp processes connect, so weights are not duplicated per omp instance.
   Nothing supervises it: the worker exits on its own
-  after 15 minutes without a request (`OMP_TINY_WORKER_IDLE_MS` overrides the window for tests),
-  unlinks its socket, and the next request from any zeta process spawns a fresh one. Concurrent
+  after 15 minutes without a request (`ZETA_TINY_WORKER_IDLE_MS` overrides the window for tests),
+  unlinks its socket, and the next request from any omp process spawns a fresh one. Concurrent
   spawns race on a `.bind.lock` file lock: the loser sees a live socket and exits while its parent
-  adopts the winner. `ping` returns a launch tag (`<zeta version>|onnx|<device>|<dtype>` or
-  `mlx|<mlx-lm version>|<script crc>`), so an zeta upgrade or a changed
+  adopts the winner. `ping` returns a launch tag (`<omp version>|onnx|<device>|<dtype>` or
+  `mlx|<mlx-lm version>|<script crc>`), so an omp upgrade or a changed
   `providers.tinyModelDevice`/`providers.tinyModelDtype` replaces a stale ONNX worker;
   MLX replacement follows its runtime version/script tag. Concurrent ONNX clients with
   conflicting device/dtype settings can replace each other's worker, so agree on those settings.
@@ -71,15 +71,15 @@ The tiny-model CLI and source registry retain **title** and **memory** groupings
      default.
 - **MLX backend (Apple silicon)**: `PI_TINY_DEVICE=mlx` (or `metal`) swaps the worker itself, not
   the ONNX provider: the per-model worker is `mlx-server.py` running from a pinned `mlx-lm` venv
-  that zeta installs under `~/.zeta/agent/cache/tiny-mlx-runtime/` on first use (via `uv`, else
+  that omp installs under `~/.zeta/agent/cache/tiny-mlx-runtime/` on first use (via `uv`, else
   `python3 -m venv` with Python ≥ 3.10). It downloads the model's pre-quantized 4-bit MLX export
   (`mlxRepo` in the registry) into `~/.zeta/agent/cache/tiny-models/mlx/` with per-byte progress,
   loads it with `mlx_lm.load`, and speaks the exact protocol the ONNX worker speaks, so titles,
   memory completions, and local typed judgments use the same backend. Inference runs in the
   Python worker. `PI_TINY_DTYPE` is ignored by MLX. If the venv bootstrap fails (no Python,
-  install error, non-Apple host) zetacode logs a warning and uses the ONNX CPU worker for the rest of
+  install error, non-Apple host) omp logs a warning and uses the ONNX CPU worker for the rest of
   the process. Measured on an M4 Max: cold venv install + LFM2.5-230M download + load 15.7s; a
-  second zeta instance attaches to a running worker in well under a second; titles 15–60ms after
+  second omp instance attaches to a running worker in well under a second; titles 15–60ms after
   warmup; Qwen3-1.7B (blocked on onnxruntime-node) downloads 984MB and answers a memory
   extraction in ~200ms.
 - **Quantization: q4 is the sweet spot** — smaller on disk, faster to load, and fast at inference.
@@ -132,7 +132,7 @@ The tiny-model CLI and source registry retain **title** and **memory** groupings
 | LFM2.5-350M        | 292MB |     166 / 266ms |      4/30 | Aggressively terse, often a one-word label      |
 
 **Shipped local options**: `lfm2.5-230m`, `lfm2.5-350m`, `falcon-h1-90m`.
-When `modelRoles.tiny` is unset, title generation resolves its built-in online role path; no local weights are downloaded automatically. A local primary is an explicit no-billing boundary: if its worker fails or returns no title, the session stays untitled instead of falling through to an online model. The default download for a bare `zetacode tiny-models` command is `lfm2.5-230m`. A selected Chinese title policy is sent as the local worker's system turn; small local models may still produce imperfect Chinese, and the session stays untitled rather than falling back online when they fail.
+When `modelRoles.tiny` is unset, title generation resolves its built-in online role path; no local weights are downloaded automatically. A local primary is an explicit no-billing boundary: if its worker fails or returns no title, the session stays untitled instead of falling through to an online model. The default download for a bare `omp tiny-models` command is `lfm2.5-230m`.
 
 ## Task 2: Mnemopi memory (`modelRoles.memory`)
 
@@ -185,7 +185,7 @@ The experiments favored **Qwen3-1.7B** for extraction precision. Its shipped ONN
 disabled because `onnxruntime-node` does not support its RotaryEmbedding cache updates;
 the ONNX worker rejects it before loading the runtime. It is available through the MLX
 backend on Apple silicon (`providers.tinyModelDevice: mlx` or `PI_TINY_DEVICE=mlx`).
-`zetacode tiny-models download all` skips ONNX-disabled models unless MLX is active.
+`omp tiny-models download all` skips ONNX-disabled models unless MLX is active.
 
 Of the runnable options, `lfm2-1.2b` loads fastest and is a solid all-rounder; nothing selects it automatically.
 `gemma-3-1b` favors consolidation quality, while `qwen2.5-1.5b` favors fine-grained extraction.
@@ -204,15 +204,15 @@ fallback still ignores lines of 10 characters or fewer, so a short fact such as
 
 ## Local speech and dictation models
 
-The `speech` role accepts TTS catalog models and the `dictation` role accepts STT catalog models. `zetacode setup speech` offers the local entries accepted by those roles, persists the selected `modelRoles.speech` and `modelRoles.dictation` values, and downloads their model/runtime files.
+The `speech` role accepts TTS catalog models and the `dictation` role accepts STT catalog models. `omp setup speech` offers the local entries accepted by those roles, persists the selected `modelRoles.speech` and `modelRoles.dictation` values, and downloads their model/runtime files.
 
 ### Text to speech
 
-| Selector           | Repository                                | Precision | Download                                       | Notes                                                   |
-| ------------------ | ----------------------------------------- | --------- | ---------------------------------------------- | ------------------------------------------------------- |
-| `local/phonon-31m` | `gradium/phonon-31m-en` (pinned revision) | GGUF q8   | ~68 MB (64.5 MB weights + 12 voice embeddings) | 24 kHz Phonon 31M, English only, native omp-natives TTS |
+| Selector       | Repository                            | Precision | Download | Notes                                   |
+| -------------- | ------------------------------------- | --------- | -------- | --------------------------------------- |
+| `local/phonon-31m` | `gradium/phonon-31m-en` (pinned revision) | GGUF q8 | ~68 MB (64.5 MB weights + 12 voice embeddings) | 24 kHz Phonon 31M, English only, native omp-natives TTS |
 
-Phonon voice selection remains independent of the model role. Set `tts.localVoice` for the `tts` tool and `speech.voice` for assistant-output vocalization. Available local voice ids are `harper` (default), `hadley`, `delia`, `everly` (American female), `easton`, `preston`, `miles`, `trevor` (American male), `maeve`, `bryony` (British female), `edwin`, and `hugh` (British male). Changing voices does not download another model. Speaking rate is likewise split: `tts.localSpeed` for the `tts` tool and `zetacode say`, `speech.speed` for vocalization (both default `1`, clamped to `0.8`–`1.3`). Legacy Kokoro voice settings migrate automatically (`af_*`→`harper`, `am_*`→`easton`, `bf_*`→`maeve`, `bm_*`→`edwin`).
+Phonon voice selection remains independent of the model role. Set `tts.localVoice` for the `tts` tool and `speech.voice` for assistant-output vocalization. Available local voice ids are `harper` (default), `hadley`, `delia`, `everly` (American female), `easton`, `preston`, `miles`, `trevor` (American male), `maeve`, `bryony` (British female), `edwin`, and `hugh` (British male). Changing voices does not download another model. Speaking rate is likewise split: `tts.localSpeed` for the `tts` tool and `omp say`, `speech.speed` for vocalization (both default `1`, clamped to `0.8`–`1.3`). Legacy Kokoro voice settings migrate automatically (`af_*`→`harper`, `am_*`→`easton`, `bf_*`→`maeve`, `bm_*`→`edwin`).
 
 ### Speech to text
 
@@ -223,19 +223,54 @@ Use these canonical catalog model ids:
 | `local/whisper-base`               | `onnx-community/whisper-base`                                                     | transformers.js q8  | ~60 MB   | Smallest multilingual Whisper option       |
 | `local/whisper-small`              | `onnx-community/whisper-small`                                                    | transformers.js q8  | ~190 MB  | Balanced multilingual Whisper option       |
 | `local/whisper-large-v3-turbo`     | `onnx-community/whisper-large-v3-turbo`                                           | transformers.js q4  | ~600 MB  | Whisper large-v3-turbo, 99 languages       |
-| `local/parakeet-tdt-0.6b-v3`       | `csukuangfj/sherpa-onnx-nemo-parakeet-tdt-0.6b-v3-int8`                           | sherpa-onnx int8    | ~680 MB  | Default; fast multilingual Parakeet TDT v3 |
+| `local/fluid-speech-pro`           | `FluidVoice-Labs/fluid-speech-pro-onnx`                                           | sherpa-onnx int8    | ~800 MB  | Default; 25 European languages             |
+| `local/parakeet-tdt-0.6b-v2`       | `csukuangfj/sherpa-onnx-nemo-parakeet-tdt-0.6b-v2-int8`                           | sherpa-onnx int8    | ~650 MB  | Most accurate English option               |
 | `local/nemotron-streaming-en-0.6b` | `csukuangfj2/sherpa-onnx-nemotron-speech-streaming-en-0.6b-160ms-int8-2026-04-25` | sherpa-onnx int8    | ~630 MB  | Native streaming; English only             |
 
-The transformers.js Whisper models read `providers.tinyModelDevice` / `PI_TINY_DEVICE` and `providers.tinyModelDtype` / `PI_TINY_DTYPE`; the default precision comes from each speech model's spec, not the text models' q4 default. Phonon runs on CPU through omp-natives and ignores these settings. MLX is a text-model backend, so selecting it leaves speech inference on CPU. Parakeet and Nemotron use their shipped sherpa-onnx int8 files on CPU. Keep `stt.language`, `stt.submitTrigger`, `tts.localVoice`, and the other speech/live settings for behavior; only model selection moved into roles.
+The transformers.js Whisper models read `providers.tinyModelDevice` / `PI_TINY_DEVICE` and `providers.tinyModelDtype` / `PI_TINY_DTYPE`; the default precision comes from each speech model's spec, not the text models' q4 default. Phonon runs on CPU through omp-natives and ignores these settings. MLX is a text-model backend, so selecting it leaves speech inference on CPU. Fluid Speech Pro, Parakeet, and Nemotron use their shipped sherpa-onnx int8 files on CPU. Keep `stt.language`, `stt.submitTrigger`, `tts.localVoice`, and the other speech/live settings for behavior; only model selection moved into roles.
 
-Choose Nemotron for live English dictation. It processes new audio in 160 ms chunks and updates the draft while recording, without repeatedly decoding the whole phrase. The chunk size is not a guarantee of word-display latency. The first recording waits for the recognizer to load; later recordings reuse it. Audio stays on your machine. The multilingual default remains Parakeet.
+Every model except Nemotron decodes whole utterances. During live dictation, Silero VAD (`istupakov/silero-vad-onnx`, ~2 MB, fetched with the model) splits the recording at pauses of 0.5 s or more. Each utterance is padded with 240 ms before and 120 ms after, decoded once, and committed; the utterance in progress is re-decoded for the live preview. The detector force-splits an utterance that runs past 20 s. Silero does not count singing as speech, so if it detects no speech in the whole recording, the recording is transcribed in one pass when you stop, in 20 s windows. Windows quieter than about −50 dBFS are skipped.
+
+Choose Nemotron for live English dictation. It processes new audio in 160 ms chunks and updates the draft while recording, without repeatedly decoding the whole phrase. The chunk size is not a guarantee of word-display latency. The first recording waits for the recognizer to load; later recordings reuse it. Audio stays on your machine. The multilingual default remains Fluid Speech Pro.
+
+Configured `local/parakeet-tdt-0.6b-v3` roles and fallback chains migrate to `local/fluid-speech-pro`, which is Parakeet TDT 0.6B v3 after further training.
+
+#### Dictation benchmark (2026-11-26)
+
+Test set: LibriSpeech dev-clean utterances concatenated into 24 clips of about 22 s, with 0.35–0.9 s pauses between utterances. Three conditions:
+
+- **clean:** the original audio.
+- **mic:** speech at about −36 dBFS with reverb and room noise at 18 dB SNR.
+- **music:** the mic condition plus a pop song underneath at 8 dB SNR.
+
+All runs used an M4 Max CPU with 4 threads and int8 weights. The first table decodes each clip whole:
+
+| Model | clean WER | mic WER | music WER | Speed (× real time) |
+| --- | --: | --: | --: | --: |
+| Parakeet TDT 0.6B v3 (former default) | 4.6% | 7.3% | 35.7% | 48× |
+| Fluid Speech Pro | 4.1% | 5.0% | 8.7% | 37× |
+| Parakeet TDT 0.6B v2 (English) | 3.2% | 3.8% | 9.7% | 49× |
+| Nemotron streaming EN 0.6B | 10.2% | 14.8% | 31.0% | 6× (fed in 100 ms chunks) |
+
+These scores count "Mr." as an error against the references' spelled-out "mister". That costs the models that print "Mr." a few tenths of a point.
+
+Live dictation decodes per utterance. On 6 clips, with "Mr." normalised to "mister", splitting with Silero VAD instead of the former loudness gate:
+
+| Model | Condition | Loudness gate | Silero VAD |
+| --- | --- | --: | --: |
+| Parakeet v3 | mic | 20.9% (48 pieces) | 6.9% (12 pieces) |
+| Parakeet v3 | music | 87.4% (65 pieces) | 30.1% (10 pieces) |
+| Fluid Speech Pro | mic | 17.7% | 4.6% |
+| Fluid Speech Pro | music | 79.3% | 7.1% |
+
+The loudness gate measured volume, not speech. A quiet microphone or music in the room broke utterances into sub-second pieces that decoded as stray words.
 
 In Tern, click the microphone beside Send, speak when **Recording · Stop** appears, then click Stop to finish the draft. This button never submits automatically. Keyboard dictation still follows `stt.submitTrigger`.
 
 ## Integration notes
 
 - Local tiny inference for title, memory, or judgment workloads is selected with a `local/<model-id>` role assignment. An unset `tiny` role stays on its online default; an unset `memory` role follows the effective `tiny` role and can therefore become local when `tiny` is local. Unset `speech` and `dictation` roles use their own built-in priority lists, whose first candidates are local.
-- Local inference runs **in a worker** (off the main thread); weights are downloaded only when a local candidate is used or explicitly prefetched with `zetacode tiny-models` or `zetacode setup speech`, then cached on disk.
+- Local inference runs **in a worker** (off the main thread); weights are downloaded only when a local candidate is used or explicitly prefetched with `omp tiny-models` or `omp setup speech`, then cached on disk.
 - Session-title generation uses `modelRoles.tiny`; Mnemopi extraction and consolidation use `modelRoles.memory` when its LLM mode is enabled. Their distinct prompts and benchmark groups do not impose separate runtime model types.
 - Auto-thinking, Smart unexpected-stop detection, typed Eval judgments, and AI-assisted git staging use the `judge` role. Assign `typesafe/jev-1.14.0` for TypeSafe or a compatible local tiny model for on-device judgment; order alternatives under `retry.fallbackChains.judge`.
 - Managed memory extraction uses the shared line-format, small-talk-guarded system prompt on both local and online transports. A local primary additionally selects the local consolidation prompt. Explicit external Mnemopi endpoints remain authoritative instead of being replaced by the memory role.

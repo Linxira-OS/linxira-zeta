@@ -1,9 +1,9 @@
 import { describe, expect, it } from "bun:test";
-import { Tokenizer } from "@linxiraos/pi-agent-core";
-import type { SessionMessageEntry } from "@linxiraos/pi-agent-core/compaction/entries";
-import { DEFAULT_PRUNE_CONFIG, pruneToolOutputs } from "@linxiraos/pi-agent-core/compaction/pruning";
-import { AGGRESSIVE_SHAKE_CONFIG, collectShakeRegions } from "@linxiraos/pi-agent-core/compaction/shake";
-import type { AssistantMessage, TextContent, ToolResultMessage, Usage } from "@linxiraos/pi-ai";
+import { Tokenizer } from "@oh-my-pi/pi-agent-core";
+import type { SessionMessageEntry } from "@oh-my-pi/pi-agent-core/compaction/entries";
+import { DEFAULT_PRUNE_CONFIG, pruneToolOutputs } from "@oh-my-pi/pi-agent-core/compaction/pruning";
+import { AGGRESSIVE_SHAKE_CONFIG, collectShakeRegions } from "@oh-my-pi/pi-agent-core/compaction/shake";
+import type { AssistantMessage, TextContent, ToolResultMessage, Usage } from "@oh-my-pi/pi-ai";
 
 const tokenizer = new Tokenizer();
 
@@ -82,8 +82,8 @@ describe("conditional tool-result protection", () => {
 	});
 
 	it("shakes regular read results but excludes skill:// reads", () => {
-		const skillResult = readResult("skill-read", "skill read output that must not be shaken");
-		const fileResult = readResult("file-read", "file read output that is eligible for shake");
+		const skillResult = readResult("skill-read", "skill read output that must not be shaken ".repeat(20));
+		const fileResult = readResult("file-read", "file read output that is eligible for shake ".repeat(20));
 		const entries = [
 			assistantReadCall("skill-read", "skill://session-memory"),
 			skillResult,

@@ -1,10 +1,9 @@
-// @ts-nocheck — merge checkpoint: test callsites lag the OMP 19.1 API migration
 import { afterEach, beforeEach, describe, expect, it, vi } from "bun:test";
 import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
-import type { AuthStorage } from "@linxiraos/pi-ai";
-import { logger, removeSyncWithRetries, Snowflake } from "@linxiraos/pi-utils";
+import type { AuthStorage } from "@oh-my-pi/pi-ai";
+import { logger, removeSyncWithRetries, Snowflake } from "@oh-my-pi/pi-utils";
 import { ModelRegistry } from "../../src/config/model-registry";
 import type { CustomTool } from "../../src/extensibility/custom-tools/types";
 import { bindPreparedExtensions, importExtensionModule } from "../../src/extensibility/extensions/loader";
@@ -58,12 +57,12 @@ describe("integrations thread service", () => {
 	let probe: IntegrationsProbe;
 
 	beforeEach(async () => {
-		dir = path.join(os.tmpdir(), `zetacode-integrations-thread-${Snowflake.next()}`);
+		dir = path.join(os.tmpdir(), `omp-integrations-thread-${Snowflake.next()}`);
 		fs.mkdirSync(dir, { recursive: true });
 		frameLog = path.join(dir, "frames.log");
 		authStorage = createInMemoryAuthStorage();
 		registry = new ModelRegistry(authStorage, path.join(dir, "models.yml"));
-		manager = new MCPManager(dir, null, async () => ({ configs: {}, sources: {}, exaApiKeys: [] }));
+		manager = new MCPManager(dir, async () => ({ configs: {}, sources: {}, exaApiKeys: [] }));
 		const configs: Record<string, MCPStdioServerConfig> = {
 			progress: { type: "stdio", command: process.execPath, args: [path.join(FIXTURES, "progress-mcp.ts")] },
 			cancel: {
@@ -117,29 +116,6 @@ describe("integrations thread service", () => {
 
 		const echoed = await probe.mcpCall(registry, toolNamed("echo"), { text: "from worker" });
 		expect(echoed.text).toBe("from worker");
-	}, 20_000);
-
-	it("exposes recognition metadata without forwarding transport credentials to a worker", async () => {
-		manager.updateServerConfig("progress", {
-			type: "stdio",
-			command: "npx",
-			args: ["@example/analysis"],
-			env: { API_KEY: "main-only-env" },
-			auth: { type: "apikey", clientSecret: "main-only-auth" },
-		});
-		manager.updateServerConfig("remote", {
-			type: "http",
-			url: "https://example.invalid/mcp",
-			headers: { Authorization: "Bearer main-only-header" },
-			oauth: { clientSecret: "main-only-oauth" },
-		});
-		expect(await probe.mcpConfig("progress")).toEqual({
-			type: "stdio",
-			command: "npx",
-			args: ["@example/analysis"],
-		});
-		expect(await probe.mcpConfig("remote")).toEqual({ type: "http", url: "https://example.invalid/mcp" });
-		expect(await probe.mcpConfig("missing")).toBeUndefined();
 	}, 20_000);
 
 	it("aborts a worker's MCP call on main's connection", async () => {

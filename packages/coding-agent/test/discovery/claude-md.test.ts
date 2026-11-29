@@ -2,11 +2,11 @@ import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
-import { removeSyncWithRetries } from "@linxiraos/pi-utils";
-import { type ContextFile, contextFileCapability } from "@linxiraos/zeta/capability/context-file";
-import type { LoadContext } from "@linxiraos/zeta/capability/types";
-import { loadCapability } from "@linxiraos/zeta/discovery";
-import { loadClaudeMd } from "@linxiraos/zeta/discovery/claude-md";
+import { type ContextFile, contextFileCapability } from "@oh-my-pi/pi-coding-agent/capability/context-file";
+import type { LoadContext } from "@oh-my-pi/pi-coding-agent/capability/types";
+import { loadCapability } from "@oh-my-pi/pi-coding-agent/discovery";
+import { loadClaudeMd } from "@oh-my-pi/pi-coding-agent/discovery/claude-md";
+import { removeSyncWithRetries } from "@oh-my-pi/pi-utils";
 
 function writeClaude(filePath: string, content: string): void {
 	fs.mkdirSync(path.dirname(filePath), { recursive: true });
@@ -15,19 +15,12 @@ function writeClaude(filePath: string, content: string): void {
 
 describe("standalone CLAUDE.md discovery", () => {
 	let tempDir!: string;
-	let previousForeignSources: string | undefined;
 
 	beforeEach(() => {
-		previousForeignSources = process.env.ZETA_FOREIGN_PROJECT_SOURCES;
-		// The .claude provider is a foreign project source; these cases pin
-		// provider precedence, so consent to it for the fixture repo.
-		process.env.ZETA_FOREIGN_PROJECT_SOURCES = "claude";
 		tempDir = fs.mkdtempSync(path.join(os.tmpdir(), "pi-claude-md-"));
 	});
 
 	afterEach(() => {
-		if (previousForeignSources === undefined) delete process.env.ZETA_FOREIGN_PROJECT_SOURCES;
-		else process.env.ZETA_FOREIGN_PROJECT_SOURCES = previousForeignSources;
 		removeSyncWithRetries(tempDir);
 	});
 
@@ -143,20 +136,12 @@ describe("standalone CLAUDE.md discovery", () => {
 
 describe("claude-md final registration and precedence", () => {
 	let tempDir!: string;
-	let previousForeignSources: string | undefined;
 
 	beforeEach(() => {
-		previousForeignSources = process.env.ZETA_FOREIGN_PROJECT_SOURCES;
-		// The .claude provider is a foreign project source; the precedence
-		// cases below assert its interaction with standalone files, so consent
-		// to it for the fixture repo.
-		process.env.ZETA_FOREIGN_PROJECT_SOURCES = "claude";
 		tempDir = fs.mkdtempSync(path.join(os.tmpdir(), "pi-claude-md-reg-"));
 	});
 
 	afterEach(() => {
-		if (previousForeignSources === undefined) delete process.env.ZETA_FOREIGN_PROJECT_SOURCES;
-		else process.env.ZETA_FOREIGN_PROJECT_SOURCES = previousForeignSources;
 		removeSyncWithRetries(tempDir);
 	});
 

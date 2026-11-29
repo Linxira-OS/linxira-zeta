@@ -1,5 +1,5 @@
-/** @jsxImportSource @linxiraos/pi-tui */
-import { signal } from "@linxiraos/pi-tui";
+/** @jsxImportSource @oh-my-pi/pi-tui */
+import { signal } from "@oh-my-pi/pi-tui";
 import { ToolActivity } from "../../../../src/ui/transcript/messages/panel";
 import { single } from "../messages/harness";
 import { figureSuite } from "./harness";

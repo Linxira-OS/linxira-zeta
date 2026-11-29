@@ -105,7 +105,7 @@ async function finalizeChangelogsForRelease(version: string, packageDirs: readon
 		// changelogs have no `# Changelog` title, so anchoring the insert on
 		// that header alone left them without an [Unreleased] section at all
 		// (check-version-consistency then flagged the drift).
-		content = /^# Changelog\n\n/.test(content)
+		content = content.startsWith("# Changelog\n\n")
 			? content.replace(/^(# Changelog\n\n)/, () => `$1## [Unreleased]\n\n`)
 			: `## [Unreleased]\n\n${content}`;
 

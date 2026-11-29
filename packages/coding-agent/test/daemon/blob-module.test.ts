@@ -7,22 +7,23 @@ import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import * as fs from "node:fs/promises";
 import * as path from "node:path";
 import {
+	BLOB_APPEND_METHOD,
 	BLOB_BROKER_KIND,
+	BLOB_CALL_CHUNK_CHARS,
 	BLOB_RENDER_CHANNEL,
 	type BlobBrokerWorkerConfig,
 	type BlobRenderRequest,
 	type BlobUnitParams,
 	blobBrokerConfigKey,
 	type EnsureBlobResponse,
-} from "@linxiraos/zeta/blob-broker/protocol";
-import { canonicalProjectDir, daemonClient, isolateDaemonForSmokeTest } from "@linxiraos/zeta/daemon/client";
-import { BLOB_APPEND_METHOD, BLOB_CALL_CHUNK_CHARS } from "@linxiraos/zeta/daemon/modules/blob";
-import { type DaemonClient, type DaemonTunnel, projectScope } from "@linxiraos/zeta/daemon/protocol";
-import { TempDir } from "@linxiraos/pi-utils";
+} from "@oh-my-pi/pi-coding-agent/blob-broker/protocol";
+import { canonicalProjectDir, daemonClient, isolateDaemonForSmokeTest } from "@oh-my-pi/pi-coding-agent/daemon/client";
+import { type DaemonClient, type DaemonTunnel, projectScope } from "@oh-my-pi/pi-coding-agent/daemon/protocol";
+import { TempDir } from "@oh-my-pi/pi-utils";
 
 const DAEMON_TEST_TIMEOUT_MS = 60_000;
 const WAIT_MS = 15_000;
-const HEALTH_PATH = "/.well-known/zeta-blob-health";
+const HEALTH_PATH = "/.well-known/omp-blob-health";
 
 /** Teardown never waits on how fast a process exits: whatever is still running is gone after this. */
 function killQuietly(pid: number): void {

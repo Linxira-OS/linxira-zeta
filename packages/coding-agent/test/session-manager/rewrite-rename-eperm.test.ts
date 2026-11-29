@@ -2,9 +2,9 @@ import { afterEach, beforeEach, describe, expect, it } from "bun:test";
 import * as fsp from "node:fs/promises";
 import * as os from "node:os";
 import * as path from "node:path";
-import { recoverOrphanedBackups } from "@linxiraos/zeta/session/session-listing";
-import { SessionManager } from "@linxiraos/zeta/session/session-manager";
-import { FileSessionStorage, MemorySessionStorage } from "@linxiraos/zeta/session/session-storage";
+import { recoverOrphanedBackups } from "@oh-my-pi/pi-coding-agent/session/session-listing";
+import { SessionManager } from "@oh-my-pi/pi-coding-agent/session/session-manager";
+import { FileSessionStorage, MemorySessionStorage } from "@oh-my-pi/pi-coding-agent/session/session-storage";
 
 class FsCodeError extends Error {
 	code: string;
@@ -45,7 +45,7 @@ describe("SessionManager rewrite EPERM replacement fallback", () => {
 	let sessionDir: string;
 
 	beforeEach(async () => {
-		sessionDir = await fsp.mkdtemp(path.join(os.tmpdir(), "zeta-eperm-"));
+		sessionDir = await fsp.mkdtemp(path.join(os.tmpdir(), "omp-eperm-"));
 	});
 
 	afterEach(async () => {
@@ -81,7 +81,7 @@ describe("SessionManager rewrite EPERM rollback failure", () => {
 	let sessionDir: string;
 
 	beforeEach(async () => {
-		sessionDir = await fsp.mkdtemp(path.join(os.tmpdir(), "zeta-eperm-"));
+		sessionDir = await fsp.mkdtemp(path.join(os.tmpdir(), "omp-eperm-"));
 	});
 
 	afterEach(async () => {
@@ -140,7 +140,7 @@ describe("FileSessionStorage.writeTextAtomic commitGuard cleanup", () => {
 	let sessionDir: string;
 
 	beforeEach(async () => {
-		sessionDir = await fsp.mkdtemp(path.join(os.tmpdir(), "zeta-guard-cleanup-"));
+		sessionDir = await fsp.mkdtemp(path.join(os.tmpdir(), "omp-guard-cleanup-"));
 	});
 
 	afterEach(async () => {

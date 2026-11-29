@@ -1,17 +1,34 @@
-﻿# Zeta Coding Agent Installer for Windows
-# Usage: irm https://raw.githubusercontent.com/Linxira-OS/linxira-zeta/main/scripts/install.ps1 | iex
+# OMP Coding Agent Installer for Windows
+# Usage: irm https://omp.sh/install.ps1 | iex
 #
 # Or with options:
-#   & ([scriptblock]::Create((irm https://raw.githubusercontent.com/Linxira-OS/linxira-zeta/main/scripts/install.ps1))) -Source
-#   & ([scriptblock]::Create((irm https://raw.githubusercontent.com/Linxira-OS/linxira-zeta/main/scripts/install.ps1))) -Binary
-#   & ([scriptblock]::Create((irm https://raw.githubusercontent.com/Linxira-OS/linxira-zeta/main/scripts/install.ps1))) -Source -Ref v1.1.4
-#   & ([scriptblock]::Create((irm https://raw.githubusercontent.com/Linxira-OS/linxira-zeta/main/scripts/install.ps1))) -Source -Ref main
-#   & ([scriptblock]::Create((irm https://raw.githubusercontent.com/Linxira-OS/linxira-zeta/main/scripts/install.ps1))) -Binary -Ref v1.1.4
+#   & ([scriptblock]::Create((irm https://omp.sh/install.ps1))) -Source
+#   & ([scriptblock]::Create((irm https://omp.sh/install.ps1))) -Binary
+#   & ([scriptblock]::Create((irm https://omp.sh/install.ps1))) -Source -Ref v18.8.9
+#   & ([scriptblock]::Create((irm https://omp.sh/install.ps1))) -Source -Ref main
+#   & ([scriptblock]::Create((irm https://omp.sh/install.ps1))) -Binary -Ref v18.8.9
+#   & ([scriptblock]::Create((irm https://omp.sh/install.ps1))) -Uninstall
+#   & ([scriptblock]::Create((irm https://omp.sh/install.ps1))) -Purge
+#
+# The prebuilt binary is the default, since it updates itself with delta
+# patches; -Source installs the package via bun and is implied by a bare -Ref.
+# -Ref takes any tag/commit/branch with -Source; binary installs take a release
+# tag (v<version>). Prebuilt binaries come from the build service
+# ($env:PI_BUILD_URL, default https://build.stencil.so) and are checked against
+# its sha256 before install.
+#
+# -Uninstall removes omp: the binary this script installs (and the user PATH
+# entry it added), or the bun/npm global package. It keeps omp's state
+# directory (%USERPROFILE%\.zeta, or $env:PI_CONFIG_DIR under the profile)
+# unless you confirm at the prompt; -Purge uninstalls and deletes that state
+# without asking.
 
 param(
     [switch]$Source,
     [switch]$Binary,
-    [string]$Ref
+    [string]$Ref,
+    [switch]$Uninstall,
+    [switch]$Purge
 )
 
 $ErrorActionPreference = "Stop"
@@ -22,12 +39,12 @@ $ErrorActionPreference = "Stop"
 # including PowerShell 7+, passes this check.
 if ($PSVersionTable.PSVersion -lt [version]"5.1") {
     throw "Windows PowerShell 5.1 or newer is required (found $($PSVersionTable.PSVersion)). Install PowerShell 7 from https://aka.ms/powershell and re-run the installer."
-
 }
 
-$Repo = "Linxira-OS/linxira-zeta"
-$Package = "@linxiraos/zeta"
-$InstallDir = if ($env:PI_INSTALL_DIR) { $env:PI_INSTALL_DIR } else { "$env:LOCALAPPDATA\zeta" }
+$Repo = "can1357/oh-my-pi"
+$Package = "@linxiraos/pi-coding-agent"
+$InstallDir = if ($env:PI_INSTALL_DIR) { $env:PI_INSTALL_DIR } else { "$env:LOCALAPPDATA\omp" }
+$BuildUrl = if ($env:PI_BUILD_URL) { $env:PI_BUILD_URL.TrimEnd("/") } else { "https://build.stencil.so" }
 # Windows PowerShell 5.1 (.NET Framework) does not reliably resolve
 # [System.Runtime.InteropServices.RuntimeInformation] without an
 # assembly-qualified name, while PowerShell 7+ (Core) loads that type from a
@@ -42,13 +59,12 @@ $RawArchitecture = if ($env:PROCESSOR_ARCHITEW6432) { $env:PROCESSOR_ARCHITEW643
 if (-not $RawArchitecture) {
     throw "Unable to determine Windows architecture"
 }
-$NativeArchitecture = switch ($RawArchitecture.ToUpperInvariant()) {
-    "AMD64" { "x64" }
-    "ARM64" { "arm64" }
+$BuildTarget = switch ($RawArchitecture.ToUpperInvariant()) {
+    "AMD64" { "windows-x86_64" }
+    "ARM64" { "windows-arm64" }
     default { throw "Unsupported Windows architecture: $RawArchitecture" }
 }
-$BinaryName = "zeta-cli-windows-$NativeArchitecture.exe"
-$MinimumBunVersion = "1.3.14"
+$MinimumBunVersion = "1.4.4"
 
 # PowerShell 5.1 raises a terminating NativeCommandError for any line a native
 # executable writes to stderr while $ErrorActionPreference is "Stop", regardless
@@ -147,7 +163,7 @@ function Find-BashShell {
 
 function Configure-BashShell {
     try {
-        $settingsDir = Join-Path $env:USERPROFILE ".zeta/agent"
+        $settingsDir = Join-Path $env:USERPROFILE ".zeta\agent"
         $settingsFile = Join-Path $settingsDir "settings.json"
 
         # Check if settings.json already has a shellPath configured
@@ -196,7 +212,7 @@ function Configure-BashShell {
             Write-Host "[OK] Configured shell path in $settingsFile" -ForegroundColor Green
         } else {
             Write-Host ""
-            Write-Host "No bash shell found - Zeta will use its built-in shell." -ForegroundColor Cyan
+            Write-Host "No bash shell found - OMP will use its built-in shell." -ForegroundColor Cyan
             Write-Host "  For shell snapshots and interactive terminals, install Git for Windows:" -ForegroundColor Cyan
             Write-Host "    https://git-scm.com/download/win" -ForegroundColor Cyan
             Write-Host "  Or set a custom path in:" -ForegroundColor Cyan
@@ -223,7 +239,7 @@ function Install-ViaBun {
             throw "git is required for -Ref when installing from source"
         }
 
-        $tmpRoot = Join-Path ([System.IO.Path]::GetTempPath()) ("zeta-install-" + [System.Guid]::NewGuid().ToString("N"))
+        $tmpRoot = Join-Path ([System.IO.Path]::GetTempPath()) ("omp-install-" + [System.Guid]::NewGuid().ToString("N"))
         New-Item -ItemType Directory -Force -Path $tmpRoot | Out-Null
 
         try {
@@ -275,51 +291,60 @@ function Install-ViaBun {
     }
 
     Write-Host ""
-    Write-Host "[OK] Installed zetacode via bun" -ForegroundColor Green
+    Write-Host "[OK] Installed omp via bun" -ForegroundColor Green
 
     Configure-BashShell
 
-    Write-Host "Run 'zetacode' to get started!"
+    Write-Host "Run 'omp' to get started!"
 }
 
 function Install-Binary {
-    # Releases carry zeta-cli-windows-x64.exe only (the `release_binary` matrix
-    # and `packages/utils/src/release-assets.ts`), so an ARM64 Windows
-    # host has nothing to download. Fail here with the source-install path
-    # instead of letting the request below 404 halfway through.
-    if ($NativeArchitecture -ne "x64") {
-        throw "No prebuilt binary for windows-$NativeArchitecture. Zeta CLI publishes prebuilt binaries for linux-x64, linux-musl-x64 and windows-x64 only (macOS and ARM publishing is paused).`nInstall the package instead:`n    npm install -g $Package`nOr re-run this installer with -Source."
-    }
-
     if ($Ref) {
-        Write-Host "Fetching release $Ref..."
-        try {
-            $Release = Invoke-RestMethod -Uri "https://api.github.com/repos/$Repo/releases/tags/$Ref" -TimeoutSec 60
-        } catch {
-            throw "Release tag not found: $Ref`nFor branch/commit installs, use -Source with -Ref."
+        if ($Ref -notmatch '^v(\d+\.\d+\.\d+(-[0-9A-Za-z.-]+)?)$') {
+            throw "Binary installs take a release tag (v<version>) for -Ref, got: $Ref`nFor branch/commit installs, use -Source with -Ref."
         }
+        $RequestedVersion = $Matches[1]
+        Write-Host "Fetching omp $RequestedVersion..."
+        $ApiUrl = "$BuildUrl/api/products/omp/versions/$RequestedVersion/$BuildTarget"
     } else {
         Write-Host "Fetching latest release..."
-        $Release = Invoke-RestMethod -Uri "https://api.github.com/repos/$Repo/releases/latest" -TimeoutSec 60
+        $ApiUrl = "$BuildUrl/api/products/omp/latest/${BuildTarget}?channel=stable"
+    }
+    try {
+        $Answer = Invoke-RestMethod -Uri $ApiUrl -TimeoutSec 60
+    } catch {
+        throw "Failed to resolve an omp build for $BuildTarget from ${ApiUrl}: $_"
     }
 
-    $Latest = $Release.tag_name
-    if (-not $Latest) {
-        throw "Failed to fetch release tag"
+    $Version = $Answer.build.version
+    $BinaryName = $Answer.file.name
+    $ExpectedSha256 = "$($Answer.file.sha256)".ToLowerInvariant()
+    $DownloadUrl = $Answer.download
+    if (-not $Version -or -not $BinaryName -or -not $DownloadUrl -or $ExpectedSha256 -notmatch '^[0-9a-f]{64}$') {
+        throw "Unexpected answer from $ApiUrl"
     }
-    Write-Host "Using version: $Latest"
+    Write-Host "Using version: $Version"
 
     New-Item -ItemType Directory -Force -Path $InstallDir | Out-Null
 
-    # Download binary
-    $BinaryUrl = "https://github.com/$Repo/releases/download/$Latest/$BinaryName"
+    # Download next to the destination and move it into place only once the
+    # checksum matches, so a bad download never replaces a working omp.
     Write-Host "Downloading $BinaryName..."
-    $OutPath = Join-Path $InstallDir "zetacode.exe"
-    Invoke-WebRequest -Uri $BinaryUrl -OutFile $OutPath -TimeoutSec 900
-
+    $OutPath = Join-Path $InstallDir "omp.exe"
+    $DownloadPath = Join-Path $InstallDir ".zeta.download.exe"
+    try {
+        Invoke-WebRequest -Uri $DownloadUrl -OutFile $DownloadPath -TimeoutSec 900
+        $ActualSha256 = (Get-FileHash -Algorithm SHA256 -LiteralPath $DownloadPath).Hash.ToLowerInvariant()
+        if ($ActualSha256 -ne $ExpectedSha256) {
+            throw "Checksum mismatch for ${BinaryName}: expected $ExpectedSha256, got $ActualSha256"
+        }
+        Move-Item -Force -LiteralPath $DownloadPath -Destination $OutPath
+    } finally {
+        Remove-Item -Force -LiteralPath $DownloadPath -ErrorAction SilentlyContinue
+    }
 
     Write-Host ""
-    Write-Host "[OK] Installed zetacode to $OutPath" -ForegroundColor Green
+    Write-Host "[OK] Installed omp to $OutPath" -ForegroundColor Green
 
     # Add to PATH if not already there
     $UserPath = [Environment]::GetEnvironmentVariable("Path", "User")
@@ -339,10 +364,201 @@ function Install-Binary {
     }
 
     if ($needsRestart) {
-        Write-Host "Restart your terminal, then run 'zetacode' to get started!"
+        Write-Host "Restart your terminal, then run 'omp' to get started!"
     } else {
-        Write-Host "Run 'zetacode' to get started!"
+        Write-Host "Run 'omp' to get started!"
     }
+}
+
+function Remove-OmpPath {
+    param([string]$Path)
+    Write-Host "Removing $Path"
+    try {
+        Remove-Item -LiteralPath $Path -Recurse -Force
+    } catch {
+        throw "Could not remove ${Path}: $_`nClose any running omp sessions, then re-run the uninstall."
+    }
+}
+
+# Remove what an update can leave beside launcher $Path: omp's self-update
+# temporaries and backups (<name>.<timestamp>.<pid>[.<seq>].bak|.new|.patch,
+# legacy <name>.bak and <name>.new, shims renamed aside by a takeover) and this
+# script's .zeta.download.exe.
+function Remove-UpdateLeftovers {
+    param([string]$Path)
+    $dir = Split-Path -Parent $Path
+    if (-not (Test-Path -LiteralPath $dir -PathType Container)) {
+        return
+    }
+    $pattern = '^' + [regex]::Escape((Split-Path -Leaf $Path)) + '\.(?:\d+(?:\.\d+)*\.(?:bak|new|patch)|bak|new)$'
+    Get-ChildItem -LiteralPath $dir -Force |
+        Where-Object { $_.Name -match $pattern -or $_.Name -eq ".zeta.download.exe" } |
+        ForEach-Object { Remove-OmpPath $_.FullName }
+}
+
+# After a package manager removed omp, an omp.exe still in its launcher
+# directory is the standalone binary omp's self-update installed there.
+function Remove-TakenOverLauncher {
+    param([string]$Dir)
+    $exe = Join-Path $Dir "omp.exe"
+    if (Test-Path -LiteralPath $exe -PathType Leaf) {
+        Remove-OmpPath $exe
+    }
+    foreach ($name in @("omp.exe", "omp", "omp.cmd", "omp.ps1", "omp.bat")) {
+        Remove-UpdateLeftovers (Join-Path $Dir $name)
+    }
+}
+
+function Remove-UserPathEntry {
+    param([string]$Dir)
+    $userPath = [Environment]::GetEnvironmentVariable("Path", "User")
+    if (-not $userPath) {
+        return
+    }
+    $target = $Dir.TrimEnd("\")
+    $entries = $userPath -split ";"
+    $kept = @($entries | Where-Object { $_.TrimEnd("\") -ne $target })
+    if ($kept.Count -eq $entries.Count) {
+        return
+    }
+    Write-Host "Removing $Dir from your user PATH"
+    [Environment]::SetEnvironmentVariable("Path", ($kept -join ";"), "User")
+}
+
+# Remove the binary this script installs. The installer also creates
+# $InstallDir and adds it to the user PATH; once nothing else lives there,
+# undo both. Returns whether omp.exe was there.
+function Uninstall-Binary {
+    $exe = Join-Path $InstallDir "omp.exe"
+    $found = Test-Path -LiteralPath $exe
+    if ($found) {
+        Remove-OmpPath $exe
+    }
+    Remove-UpdateLeftovers $exe
+    if ((Test-Path -LiteralPath $InstallDir -PathType Container) -and
+        -not (Get-ChildItem -LiteralPath $InstallDir -Force | Select-Object -First 1)) {
+        Remove-OmpPath $InstallDir
+    }
+    if (-not (Test-Path -LiteralPath $InstallDir)) {
+        Remove-UserPathEntry $InstallDir
+    }
+    return $found
+}
+
+# Remove the bun global package (what -Source installs). Returns whether it
+# was installed.
+function Uninstall-BunPackage {
+    $bunRoot = if ($env:BUN_INSTALL) { $env:BUN_INSTALL } else { Join-Path $env:USERPROFILE ".bun" }
+    $globalDir = if ($env:BUN_INSTALL_GLOBAL_DIR) { $env:BUN_INSTALL_GLOBAL_DIR } else { Join-Path $bunRoot "install\global" }
+    if (-not (Test-Path -LiteralPath (Join-Path $globalDir "node_modules\$Package"))) {
+        return $false
+    }
+    $bun = Get-Command bun -CommandType Application -ErrorAction SilentlyContinue | Select-Object -First 1
+    $bunPath = if ($bun) { $bun.Source } else { Join-Path $bunRoot "bin\bun.exe" }
+    if (-not (Test-Path -LiteralPath $bunPath)) {
+        throw "Found $Package in bun's global packages ($globalDir), but bun is not available to remove it"
+    }
+    Write-Host "Removing the bun global package $Package..."
+    Invoke-Native { & $bunPath remove -g $Package | Out-Host }
+    if ($LASTEXITCODE -ne 0) {
+        throw "Failed to remove $Package with bun"
+    }
+    $binDir = if ($env:BUN_INSTALL_BIN) { $env:BUN_INSTALL_BIN } else { Join-Path $bunRoot "bin" }
+    Remove-TakenOverLauncher $binDir
+    return $true
+}
+
+# Remove an npm global install of the package. Returns whether there was one.
+function Uninstall-NpmPackage {
+    if (-not (Get-Command npm -ErrorAction SilentlyContinue)) {
+        return $false
+    }
+    $npmRoot = Invoke-Native { npm root -g 2>$null } | Select-Object -First 1
+    if (-not $npmRoot -or -not (Test-Path -LiteralPath (Join-Path "$npmRoot".Trim() $Package))) {
+        return $false
+    }
+    $npmPrefix = Invoke-Native { npm prefix -g 2>$null } | Select-Object -First 1
+    Write-Host "Removing the npm global package $Package..."
+    Invoke-Native { npm uninstall -g $Package | Out-Host }
+    if ($LASTEXITCODE -ne 0) {
+        throw "Failed to remove $Package with npm"
+    }
+    # npm puts Windows launchers directly in the global prefix.
+    if ($npmPrefix) {
+        Remove-TakenOverLauncher "$npmPrefix".Trim()
+    }
+    return $true
+}
+
+# Delete omp's state directory with -Purge, or when an interactive user
+# confirms; otherwise keep it and say how to delete it.
+function Remove-OmpState {
+    $dirName = if ($env:PI_CONFIG_DIR) { $env:PI_CONFIG_DIR } else { ".zeta" }
+    $stateRoot = [System.IO.Path]::GetFullPath((Join-Path $env:USERPROFILE $dirName))
+    if (-not (Test-Path -LiteralPath $stateRoot -PathType Container)) {
+        return
+    }
+    # A PI_CONFIG_DIR of "." or ".." would otherwise name the profile directory
+    # or one of its ancestors.
+    $sep = [System.IO.Path]::DirectorySeparatorChar
+    $homeFull = [System.IO.Path]::GetFullPath($env:USERPROFILE).TrimEnd($sep) + $sep
+    if ($homeFull.StartsWith($stateRoot.TrimEnd($sep) + $sep, [System.StringComparison]::OrdinalIgnoreCase)) {
+        throw "Refusing to delete omp's state at ${stateRoot}: it contains your profile directory (check PI_CONFIG_DIR)"
+    }
+
+    if (-not $Purge) {
+        $confirmed = $false
+        $nonInteractive = [Environment]::GetCommandLineArgs() | Where-Object { $_ -match '^-noni' }
+        if ([Environment]::UserInteractive -and -not [Console]::IsInputRedirected -and -not $nonInteractive) {
+            Write-Host ""
+            Write-Host "omp's state is stored in $stateRoot"
+            Write-Host "It holds your sessions, settings, credentials, caches and the git"
+            Write-Host "worktrees omp created, which may contain uncommitted work."
+            $answer = Read-Host "Delete it too? [y/N]"
+            $confirmed = $answer -match '^(y|yes)$'
+        }
+        if (-not $confirmed) {
+            Write-Host ""
+            Write-Host "Kept omp's state (sessions, settings, credentials, caches, worktrees) in $stateRoot"
+            Write-Host "To delete it as well, re-run with -Purge."
+            return
+        }
+    }
+
+    Remove-OmpPath $stateRoot
+    Write-Host "[OK] Deleted omp's state" -ForegroundColor Green
+}
+
+function Uninstall-Omp {
+    $removed = Uninstall-Binary
+    if (Uninstall-BunPackage) {
+        $removed = $true
+    }
+    if (Uninstall-NpmPackage) {
+        $removed = $true
+    }
+
+    if ($removed) {
+        Write-Host ""
+        Write-Host "[OK] Uninstalled omp" -ForegroundColor Green
+    } else {
+        Write-Host "No omp install found in $InstallDir or in bun's or npm's global packages."
+    }
+
+    $Active = Get-Command omp -CommandType Application -ErrorAction SilentlyContinue | Select-Object -First 1
+    if ($Active) {
+        Write-Host "[WARN] 'omp' still resolves to $($Active.Source), which this script did not install; remove it with the tool that installed it." -ForegroundColor Yellow
+    }
+
+    Remove-OmpState
+}
+
+if ($Uninstall -or $Purge) {
+    if ($Source -or $Binary -or $Ref) {
+        throw "-Uninstall and -Purge do not combine with -Source, -Binary or -Ref"
+    }
+    Uninstall-Omp
+    return
 }
 
 # Main logic. A ref can name a branch or commit, which only a source install

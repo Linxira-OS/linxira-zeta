@@ -9,7 +9,7 @@
 
 import * as logger from "@linxiraos/pi-utils/logger";
 import { AgentRegistry } from "../registry/agent-registry";
-import { TeamDb, type TaskRecord } from "./db";
+import { type TaskRecord } from "./db";
 import { TeamError } from "./errors";
 import { loadContext, type TeamContextOptions } from "./service";
 import { claimTask, listTasks, releaseTask, renewTaskLease, submitTask } from "./tasks";

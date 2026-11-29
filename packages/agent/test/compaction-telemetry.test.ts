@@ -15,26 +15,21 @@ import {
 	generateBranchSummary,
 	generateHandoff,
 	generateSummary,
-} from "@linxiraos/pi-agent-core/compaction";
-import * as snapcompact from "@linxiraos/zeta-compact";
+} from "@oh-my-pi/pi-agent-core/compaction";
+import * as snapcompact from "@oh-my-pi/snapcompact";
 import {
 	type AgentTelemetryConfig,
 	GenAIAttr,
 	GenAIOperation,
 	OmpGenAIAttr,
 	resolveTelemetry,
-} from "@linxiraos/pi-agent-core/telemetry";
-import type { AgentMessage } from "@linxiraos/pi-agent-core/types";
-import type { AssistantMessage, Model, Usage } from "@linxiraos/pi-ai";
-import * as ai from "@linxiraos/pi-ai";
-import { buildModel } from "@linxiraos/pi-catalog/build";
+} from "@oh-my-pi/pi-agent-core/telemetry";
+import type { AgentMessage } from "@oh-my-pi/pi-agent-core/types";
+import type { AssistantMessage, Model, Usage } from "@oh-my-pi/pi-ai";
+import * as ai from "@oh-my-pi/pi-ai";
+import { buildModel } from "@oh-my-pi/pi-catalog/build";
 import { SpanStatusCode } from "@opentelemetry/api";
-import {
-	BasicTracerProvider,
-	InMemorySpanExporter,
-	type ReadableSpan,
-	SimpleSpanProcessor,
-} from "@opentelemetry/sdk-trace-base";
+import { InMemorySpanExporter, type ReadableSpan, SimpleSpanProcessor, TracerProvider } from "@opentelemetry/sdk-trace";
 
 const MODEL: Model = buildModel({
 	id: "mock-model",
@@ -50,11 +45,11 @@ const MODEL: Model = buildModel({
 });
 
 let exporter: InMemorySpanExporter;
-let provider: BasicTracerProvider;
+let provider: TracerProvider;
 
 beforeEach(() => {
 	exporter = new InMemorySpanExporter();
-	provider = new BasicTracerProvider({ spanProcessors: [new SimpleSpanProcessor(exporter)] });
+	provider = new TracerProvider({ spanProcessors: [new SimpleSpanProcessor({ exporter })] });
 });
 
 afterEach(async () => {
@@ -208,7 +203,7 @@ describe("compaction oneshot telemetry", () => {
 });
 
 describe("handoff oneshot telemetry", () => {
-	it("tags generateHandoff with zeta.gen_ai.oneshot.kind = handoff and toolChoice = none", async () => {
+	it("tags generateHandoff with omp.gen_ai.oneshot.kind = handoff and toolChoice = none", async () => {
 		const spy = vi.spyOn(ai, "completeSimple").mockResolvedValueOnce(makeAssistantMessage("## Goal\nContinue"));
 
 		const telemetry = resolveTelemetry(makeTelemetryConfig(), "session-handoff");
@@ -233,7 +228,7 @@ describe("handoff oneshot telemetry", () => {
 });
 
 describe("branch summary oneshot telemetry", () => {
-	it("tags generateBranchSummary with zeta.gen_ai.oneshot.kind = branch_summary", async () => {
+	it("tags generateBranchSummary with omp.gen_ai.oneshot.kind = branch_summary", async () => {
 		const spy = vi
 			.spyOn(ai, "completeSimple")
 			.mockResolvedValueOnce(makeAssistantMessage("branch summary text", makeUsage(50, 30)));

@@ -1,5 +1,5 @@
 /**
- * Regression test for #1496 (bug 2): `zetacode install ./my-extension` used to be
+ * Regression test for #1496 (bug 2): `omp install ./my-extension` used to be
  * silently rewritten to `launch install ./my-extension` and forwarded to the
  * LLM as an initial prompt because no top-level `install` subcommand existed.
  *
@@ -15,9 +15,9 @@ import { describe, expect, test } from "bun:test";
 import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
-import { removeSyncWithRetries } from "@linxiraos/pi-utils";
-import { commands, isSubcommand, resolveCliArgv } from "@linxiraos/zeta/cli-commands";
-import { looksLikeLocalPath } from "@linxiraos/zeta/commands/install";
+import { commands, isSubcommand, resolveCliArgv } from "@oh-my-pi/pi-coding-agent/cli-commands";
+import { looksLikeLocalPath } from "@oh-my-pi/pi-coding-agent/commands/install";
+import { removeSyncWithRetries } from "@oh-my-pi/pi-utils";
 
 describe("install command is registered as a top-level subcommand", () => {
 	test("CLI runner sees `install` as a known command", () => {
@@ -27,7 +27,7 @@ describe("install command is registered as a top-level subcommand", () => {
 
 	test("CLI runner rejects only bare reserved management words", () => {
 		expect(resolveCliArgv(["extensions"])).toEqual({
-			error: '`zetacode extensions` is not a management command. Use `zetacode plugin list` / `zetacode plugin install`, or run `zetacode launch extensions` if you meant to send "extensions" as a prompt.',
+			error: '`omp extensions` is not a management command. Use `omp plugin list` / `omp plugin install`, or run `omp launch extensions` if you meant to send "extensions" as a prompt.',
 		});
 		expect(resolveCliArgv(["extensions", "are", "not", "loading"])).toEqual({
 			argv: ["launch", "extensions", "are", "not", "loading"],
@@ -54,14 +54,14 @@ describe("looksLikeLocalPath", () => {
 	});
 
 	test("npm specs and marketplace refs are remote", () => {
-		expect(looksLikeLocalPath("@linxiraos/exa")).toBe(false);
+		expect(looksLikeLocalPath("@oh-my-pi/exa")).toBe(false);
 		expect(looksLikeLocalPath("my-pkg")).toBe(false);
 		expect(looksLikeLocalPath("my-pkg@1.2.3")).toBe(false);
 		expect(looksLikeLocalPath("name@marketplace")).toBe(false);
 	});
 
 	test("bare names that exist as a local directory are treated as local", () => {
-		const tempDir = fs.mkdtempSync(path.join(os.tmpdir(), "zeta-install-test-"));
+		const tempDir = fs.mkdtempSync(path.join(os.tmpdir(), "omp-install-test-"));
 		try {
 			fs.mkdirSync(path.join(tempDir, "vendored-ext"));
 			expect(looksLikeLocalPath("vendored-ext", tempDir)).toBe(true);

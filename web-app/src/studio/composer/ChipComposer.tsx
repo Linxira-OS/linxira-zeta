@@ -22,7 +22,7 @@ import {
   type PointerEvent,
 } from "react";
 
-import { isZh, pickLocale, useI18n } from "../i18n";
+import { pickLocale, useI18n } from "../i18n";
 import type { ComposerChip, ComposerNode, ComposerSnapshot, MentionCandidate, PromptImage } from "./types";
 import type { PredictionResult } from "@linxiraos/studio-protocol";
 import { emptySnapshot, newChipId } from "./types";

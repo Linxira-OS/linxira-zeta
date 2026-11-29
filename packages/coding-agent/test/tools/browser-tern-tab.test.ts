@@ -1,20 +1,19 @@
-// @ts-nocheck — merge checkpoint: test callsites lag the OMP 19.1 API migration
 import { afterEach, describe, expect, it } from "bun:test";
 import * as fs from "node:fs/promises";
 import * as os from "node:os";
-import { RunOutput } from "@linxiraos/zeta/tools/browser/run-output";
-import type { ScreenshotResult } from "@linxiraos/zeta/tools/browser/tab-protocol";
-import { TernElementHandle, TernTab, userSourceFunction } from "@linxiraos/zeta/tools/browser/tern/tern-tab";
-import { parseTernSelector } from "@linxiraos/zeta/tools/browser/tern/selectors";
-import { TernError, TernSocketClient } from "@linxiraos/zeta/tools/browser/tern/wire";
-import { encodeRawPng } from "@linxiraos/zeta/utils/png-encode";
-import { isRecord } from "@linxiraos/pi-utils/type-guards";
+import { RunOutput } from "@oh-my-pi/pi-coding-agent/tools/browser/run-output";
+import type { ScreenshotResult } from "@oh-my-pi/pi-coding-agent/tools/browser/tab-protocol";
+import { TernElementHandle, TernTab, userSourceFunction } from "@oh-my-pi/pi-coding-agent/tools/browser/tern/tern-tab";
+import { parseTernSelector } from "@oh-my-pi/pi-coding-agent/tools/browser/tern/selectors";
+import { TernError, TernSocketClient } from "@oh-my-pi/pi-coding-agent/tools/browser/tern/wire";
+import { encodeRawPng } from "@oh-my-pi/pi-coding-agent/utils/png-encode";
+import { isRecord } from "@oh-my-pi/pi-utils/type-guards";
 import { type FakeAnswer, type FakeDaemon, startFakeDaemon } from "./tern-fake-daemon";
 
 interface FakePage {
 	/** Event batches the `events` op hands out, one per poll. */
 	eventBatches: Array<Array<Record<string, unknown>>>;
-	/** Kit method stubs (isolated-world `__zetaTernKit` calls). */
+	/** Kit method stubs (isolated-world `__ompTernKit` calls). */
 	kit: Record<string, (args: unknown[]) => unknown>;
 	/** Which `events` answer (0-based) first reports the PiP's initial about:blank load (default 0). */
 	blankLoadPoll?: number;
@@ -62,7 +61,7 @@ async function startPage(page: FakePage): Promise<FakeDaemon> {
 				};
 			case "eval": {
 				const args = Array.isArray(op.args) ? op.args : [];
-				if (String(op.function).includes("__zetaTernKit") && typeof args[0] === "string") {
+				if (String(op.function).includes("__ompTernKit") && typeof args[0] === "string") {
 					const stub = page.kit[args[0]];
 					if (!stub) return { error: { kind: "js", message: `Error: kit method ${args[0]} not stubbed` } };
 					return { ok: { value: { value: stub(Array.isArray(args[1]) ? args[1] : []) } } };
@@ -85,7 +84,7 @@ function capture(message: Record<string, unknown>): Record<string, unknown> {
 		world: "page",
 		main: true,
 		url: "https://example.test/",
-		body: JSON.stringify({ zeta: "tern", ts: 1, ...message }),
+		body: JSON.stringify({ omp: "tern", ts: 1, ...message }),
 	};
 }
 
@@ -608,6 +607,36 @@ describe("TernTab", () => {
 			/page\.on\("request"\) is not supported on the Tern browser backend: .*tab\.requests\(\)/,
 		);
 		expect(() => tab.page.once("console", () => {})).toThrow(/tab\.console\(\)/);
+	});
+
+	it("rejects a non-string selector as one before it reaches the page kit", async () => {
+		const fake = await startPage({ eventBatches: [], kit: {} });
+		const tab = await openTab(fake);
+		const before = fake.requests.length;
+		// Eval passes these through unchecked: `waitFor(1500)`, `waitFor(() => …)`, a selector lost to JSON as null.
+		await expect(tab.waitFor(1500 as never, { timeout: 50 })).rejects.toThrow(
+			/Browser selector must be a string; got a number .*await Bun\.sleep\(ms\)/,
+		);
+		await expect(tab.waitFor((() => true) as never, { timeout: 50 })).rejects.toThrow(
+			/got a function .*page\.waitForFunction\(fn\)/,
+		);
+		await expect(tab.waitForSelector(null as never, { timeout: 50 })).rejects.toThrow(
+			/Browser selector must be a string; got no selector \(null\/undefined passed\)/,
+		);
+		expect(fake.requests.length).toBe(before);
+	});
+
+	it("says what replaces page.setExtraHTTPHeaders and accepts clearing them", async () => {
+		const tab = new TernTab({
+			client: new TernSocketClient({ socketPath: "/nonexistent" }),
+			block: 7,
+			name: "main",
+			viewport: { width: 800, height: 600 },
+		});
+		await expect(tab.page.setExtraHTTPHeaders({ Authorization: "Basic x" })).rejects.toThrow(
+			/page\.setExtraHTTPHeaders\(\) is not supported on the Tern browser backend: .*tab\.emulate\(\{ credentials/,
+		);
+		await expect(tab.page.setExtraHTTPHeaders({})).resolves.toBeUndefined();
 	});
 
 	it("names the Tern backend and the reason for helpers it cannot provide", async () => {

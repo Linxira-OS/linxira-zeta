@@ -1,21 +1,21 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "bun:test";
 import * as fs from "node:fs";
 import * as path from "node:path";
-import { Agent } from "@linxiraos/pi-agent-core";
-import { createMockModel } from "@linxiraos/pi-ai/providers/mock";
-import { getBundledModel } from "@linxiraos/pi-catalog/models";
-import { TempDir } from "@linxiraos/pi-utils";
-import { ModelRegistry } from "@linxiraos/zeta/config/model-registry";
-import { resetSettingsForTest, Settings } from "@linxiraos/zeta/config/settings";
-import * as bashExecutor from "@linxiraos/zeta/exec/bash-executor";
-import type { ExtensionRunner } from "@linxiraos/zeta/extensibility/extensions";
-import { createBashTool } from "@linxiraos/zeta/extensibility/legacy-pi-coding-agent-shim";
-import { AgentSession } from "@linxiraos/zeta/session/agent-session";
-import type { AuthStorage } from "@linxiraos/zeta/session/auth-storage";
-import { SessionManager } from "@linxiraos/zeta/session/session-manager";
+import { Agent } from "@oh-my-pi/pi-agent-core";
+import { createMockModel } from "@oh-my-pi/pi-ai/providers/mock";
+import { getBundledModel } from "@oh-my-pi/pi-catalog/models";
+import { ModelRegistry } from "@oh-my-pi/pi-coding-agent/config/model-registry";
+import { resetSettingsForTest, Settings } from "@oh-my-pi/pi-coding-agent/config/settings";
+import * as bashExecutor from "@oh-my-pi/pi-coding-agent/exec/bash-executor";
+import type { ExtensionRunner } from "@oh-my-pi/pi-coding-agent/extensibility/extensions";
+import { createBashTool } from "@oh-my-pi/pi-coding-agent/extensibility/legacy-pi-coding-agent-shim";
+import { AgentSession } from "@oh-my-pi/pi-coding-agent/session/agent-session";
+import type { AuthStorage } from "@oh-my-pi/pi-coding-agent/session/auth-storage";
+import { SessionManager } from "@oh-my-pi/pi-coding-agent/session/session-manager";
+import { $which, TempDir } from "@oh-my-pi/pi-utils";
 import { createAssistantMessage, createInMemoryAuthStorage } from "./helpers/agent-session-setup";
 
-import { cfgShellPath } from "@linxiraos/zeta/exec/settings";
+import { cfgShellPath } from "@oh-my-pi/pi-coding-agent/exec/settings";
 
 const bashResult = {
 	output: "old-output",
@@ -159,7 +159,11 @@ describe("AgentSession bash session ownership", () => {
 	/** Aborts a TERM-ignoring command and verifies disposal killed its process. */
 	async function expectAbortedCommandKilledByDispose(beforeAbort?: () => Promise<void>): Promise<void> {
 		const pidFile = path.join(tempDir.path(), "child.pid");
-		const command = `trap '' TERM HUP INT; perl -e 'open my $f, ">", $ARGV[0] or die $!; print $f $$; close $f; sleep 60' '${pidFile}'`;
+		// Path-qualified: a bare `perl` runs the embedded shell's in-process builtin, whose `$$`
+		// is the test runner itself (the `finally` below would SIGKILL it).
+		const perl = $which("perl");
+		if (!perl) throw new Error("external perl is required for the TERM-ignoring child");
+		const command = `trap '' TERM HUP INT; '${perl}' -e 'open my $f, ">", $ARGV[0] or die $!; print $f $$; close $f; sleep 60' '${pidFile}'`;
 		const running = session.executeBash(command);
 		let pid = 0;
 		try {
@@ -286,8 +290,13 @@ describe("AgentSession bash session ownership", () => {
 		await session.executeBash("true", undefined, { useUserShell: true });
 
 		expect(executeBashSpy).toHaveBeenCalledTimes(2);
-		expect(executeBashSpy.mock.calls[0]?.[1]?.env).toEqual({ OMP_INJECTED_TOKEN: "injected-value" });
-		expect(executeBashSpy.mock.calls[1]?.[1]?.env).toEqual({ OMP_INJECTED_TOKEN: "injected-value" });
+		const forwarded = {
+			OMP_INJECTED_TOKEN: "injected-value",
+			PI_SESSION_ID: session.sessionManager.getSessionId(),
+			PI_SESSION_FILE: session.sessionManager.getSessionFile() ?? "",
+		};
+		expect(executeBashSpy.mock.calls[0]?.[1]?.env).toEqual(forwarded);
+		expect(executeBashSpy.mock.calls[1]?.[1]?.env).toEqual(forwarded);
 		expect(cachedShellConfig.env).not.toHaveProperty("OMP_INJECTED_TOKEN");
 	});
 
@@ -528,7 +537,7 @@ describe("AgentSession bash session ownership", () => {
 				inputBytes: 23,
 				outputBytes: 10,
 			});
-			return { ...bashResult, output: artifactId ? `[raw output: artifact://${artifactId}]` : "missing artifact" };
+			return { ...bashResult, output: artifactId ? `[raw output: local://${artifactId}.log]` : "missing artifact" };
 		});
 
 		const bashPromise = session.executeBash("large old-session command");
@@ -554,7 +563,7 @@ describe("AgentSession bash session ownership", () => {
 					entry =>
 						entry.type === "message" &&
 						entry.message.role === "bashExecution" &&
-						entry.message.output.includes(`artifact://${artifactId}`),
+						entry.message.output.includes(`local://${artifactId}.log`),
 				),
 		).toBe(true);
 	});
@@ -574,7 +583,7 @@ describe("AgentSession bash session ownership", () => {
 				inputBytes: 20,
 				outputBytes: 9,
 			});
-			return { ...bashResult, output: artifactId ? `[raw output: artifact://${artifactId}]` : "discarded" };
+			return { ...bashResult, output: artifactId ? `[raw output: local://${artifactId}.log]` : "discarded" };
 		});
 
 		const bashPromise = session.executeBash("dropped-session-command");

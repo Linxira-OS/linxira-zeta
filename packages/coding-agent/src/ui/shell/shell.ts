@@ -11,7 +11,7 @@
  * ```ignore
  * const shell = new Shell();
  * shell.dock.slot("composer").set(() => <Composer model={composer} />);
- * await shell.start({ theme: currentTheme, title: "omp" });
+ * await shell.start({ theme: currentTheme, title: "zetacode" });
  * const block = shell.transcript.append(() => <UserMessage message={message} />);
  * shell.transcript.settle(block);
  * ```
@@ -22,6 +22,7 @@ import {
 	createSurface,
 	effect,
 	type Host,
+	type HostOptions,
 	type KeyEvent,
 	type Reactive,
 	type Signal,
@@ -33,6 +34,7 @@ import {
 } from "@linxiraos/pi-tui";
 import type { InputEvent, TerminalDriverOptions } from "@linxiraos/pi-tui/driver/index";
 import type { MouseTracking } from "@linxiraos/pi-tui/driver/io";
+import type { TranscriptScroll } from "@linxiraos/pi-tui/term/backend";
 import { staticEnvironment } from "@linxiraos/pi-tui/term/paint";
 import { renderBlock } from "@linxiraos/pi-tui/term/render";
 
@@ -48,16 +50,27 @@ function ensureTerminalStylesLoaded(): void {
 	require("../styles");
 }
 import type { Theme } from "@linxiraos/pi-tui/theme/contract";
+import { copyToClipboard, isClipboardTerminalLocal } from "../../utils/clipboard";
 import { Dock, type DockSlot, NATIVE_DOCK, NATIVE_TAIL, TERMINAL_DOCK } from "./dock";
 import { Overlays } from "./overlays";
 import { Transcript } from "./transcript";
 import { Slot, type ViewFactory } from "./views";
 
 /** Configuration of {@link Shell.start}. */
-export interface ShellStartOptions {
+export interface ShellStartOptions extends Pick<
+	HostOptions,
+	| "screen"
+	| "copyOnSelect"
+	| "wheelLines"
+	| "scrollbar"
+	| "exitTranscript"
+	| "spinnerInterval"
+	| "reduceMotion"
+	| "clear"
+> {
 	readonly theme: Accessor<Theme>;
 	readonly title?: string;
-	/** The native surface's role (Tern treats `zeta.session` as omp's chat session). */
+	/** The native surface's role (Tern treats `zeta.session` as zetacode's chat session). */
 	readonly role?: string;
 	readonly version?: string;
 	/** Keys nothing on the focus path consumed: the app's global bindings. Return true when handled. */
@@ -73,6 +86,7 @@ export interface ShellStartOptions {
 	readonly textSizing?: Accessor<boolean>;
 	/** The terminal clock painters read (scripted replays); default the wall clock. */
 	readonly clock?: Accessor<number>;
+	readonly fullscreenMouse?: Accessor<boolean>;
 }
 
 /**
@@ -146,6 +160,31 @@ export class Shell {
 		return this.#host;
 	}
 
+	/**
+	 * Resolves once the terminal renderer presents its next frame, which it schedules; at once when
+	 * nothing draws to a terminal.
+	 */
+	nextFrame(): Promise<void> {
+		const host = this.#host;
+		if (!host || host.native) return Promise.resolve();
+		const { promise, resolve } = Promise.withResolvers<void>();
+		const stop = host.onFrame(() => {
+			stop();
+			resolve();
+		});
+		// A change only schedules a frame when the last one read it: ask, whatever is on screen.
+		host.requestFrame();
+		return promise;
+	}
+
+	/**
+	 * Scroll the fullscreen transcript (a page, a line, its start or end); its end follows the tail
+	 * again. False when none is on screen (inline mode, a page up, Tern, not started).
+	 */
+	scrollTranscript(by: TranscriptScroll): boolean {
+		return this.#host?.scroll(by) ?? false;
+	}
+
 	/** Set inline mouse reporting; a modal screen's override lasts until it closes. */
 	setInlineMouse(tracking: MouseTracking): void {
 		this.#inlineMouse.set(tracking);
@@ -166,8 +205,8 @@ export class Shell {
 			theme: options.theme,
 			separator: this.transcript.separator,
 			...(options.title ? { title: options.title } : {}),
-			// Tern names every zetacode surface "omp"; the terminal title is the session's own business.
-			surfaceTitle: "omp",
+			// Tern names every zetacode surface "zetacode"; the terminal title is the session's own business.
+			surfaceTitle: "zetacode",
 			...(options.role ? { role: options.role } : {}),
 			...(options.version ? { version: options.version } : {}),
 			onKey: key => (options.onKey?.(key) ?? false) || this.#globalKeys.toReversed().some(handler => handler(key)),
@@ -178,11 +217,34 @@ export class Shell {
 			...(options.hyperlinks ? { hyperlinks: options.hyperlinks } : {}),
 			...(options.textSizing ? { textSizing: options.textSizing } : {}),
 			...(options.clock ? { clock: options.clock } : {}),
+			...(options.spinnerInterval !== undefined ? { spinnerInterval: options.spinnerInterval } : {}),
+			...(options.reduceMotion ? { reduceMotion: options.reduceMotion } : {}),
+			...(options.screen ? { screen: options.screen } : {}),
+			copySelection: text =>
+				void copyToClipboard(text, { terminalOnly: !isClipboardTerminalLocal(), passthrough: true }),
+			isPrompt: node => this.transcript.blockOf(node)?.prompt === true,
+			...(options.copyOnSelect ? { copyOnSelect: options.copyOnSelect } : {}),
+			...(options.wheelLines ? { wheelLines: options.wheelLines } : {}),
+			...(options.scrollbar ? { scrollbar: options.scrollbar } : {}),
+			...(options.exitTranscript ? { exitTranscript: options.exitTranscript } : {}),
+			...(options.clear ? { clear: true } : {}),
 			beforeTerminalRenderer: ensureTerminalStylesLoaded,
 		});
 		this.#host = host;
 		this.#unwatchMouse = createRoot(dispose => {
-			effect(() => host.setMouse(this.overlays.mouse() ?? this.#inlineMouse()));
+			effect(() => {
+				const inline = this.#inlineMouse();
+				// Fullscreen owns button drags; native surfaces keep their existing mouse mode.
+				const fullscreen = !host.native && options.screen?.() === "fullscreen";
+				const tracking = !fullscreen
+					? inline
+					: options.fullscreenMouse?.() === false
+						? "off"
+						: inline === "any"
+							? "any"
+							: "drag";
+				host.setMouse(this.overlays.mouse() ?? tracking);
+			});
 			return dispose;
 		});
 		this.#theme = options.theme;

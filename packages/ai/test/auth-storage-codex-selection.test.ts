@@ -3,18 +3,18 @@ import { afterEach, beforeEach, describe, expect, test, vi } from "bun:test";
 import * as fs from "node:fs/promises";
 import * as os from "node:os";
 import * as path from "node:path";
-import { parseCodexRateLimitHeaders } from "@linxiraos/pi-ai";
-import { openaiCodexUsageProvider } from "@linxiraos/pi-ai/usage/openai-codex";
+import { parseCodexRateLimitHeaders } from "@oh-my-pi/pi-ai";
+import { openaiCodexUsageProvider } from "@oh-my-pi/pi-ai/usage/openai-codex";
 import {
 	AuthBrokerClient,
 	RemoteAuthCredentialStore,
 	type SnapshotResponse,
 	startAuthBroker,
-} from "@linxiraos/pi-ai/auth-broker";
-import { type AuthCredentialStore, AuthStorage, SqliteAuthCredentialStore } from "@linxiraos/pi-ai/auth-storage";
-import * as oauthUtils from "@linxiraos/pi-ai/registry/oauth";
-import type { OAuthCredentials } from "@linxiraos/pi-ai/registry/oauth/types";
-import type { UsageLimit, UsageProvider, UsageReport } from "@linxiraos/pi-ai/usage";
+} from "@oh-my-pi/pi-ai/auth-broker";
+import { type AuthCredentialStore, AuthStorage, SqliteAuthCredentialStore } from "@oh-my-pi/pi-ai/auth-storage";
+import * as oauthUtils from "@oh-my-pi/pi-ai/registry/oauth";
+import type { OAuthCredentials } from "@oh-my-pi/pi-ai/registry/oauth/types";
+import type { UsageLimit, UsageProvider, UsageReport } from "@oh-my-pi/pi-ai/usage";
 import { OAuthRefresher } from "../src/auth/refresh";
 import { removeWithRetries } from "../../utils/src/temp";
 
@@ -1348,6 +1348,50 @@ describe("AuthStorage codex oauth ranking", () => {
 		const counts = await countApiKeySelections(authStorage, "openai-codex", "uncapped-pro");
 		expectExclusivePreference(counts, "api-acct-uncapped-pro", "api-acct-capped");
 	});
+
+	test.each([
+		[
+			"prefers the earlier weekly reset despite 85% usage",
+			{ windowId: "7d", windowLabel: "7 Days", durationMs: WEEK_MS },
+			20,
+			57,
+			"near",
+		],
+		[
+			"demotes a 5-hour window at 85% usage despite its earlier reset",
+			{ windowId: "5h", windowLabel: "5 Hours", durationMs: FIVE_HOUR_MS },
+			1,
+			4,
+			"far",
+		],
+	] as const)(
+		"%s when Codex reports a single primary-slot meter",
+		async (_behavior, primaryWindow, nearResetHours, farResetHours, preferred) => {
+			if (!authStorage) throw new Error("test setup failed");
+
+			await authStorage.credentials.set("openai-codex", [
+				{ type: "oauth", ...createCredential("acct-near", "near@example.com") },
+				{ type: "oauth", ...createCredential("acct-far", "far@example.com") },
+			]);
+			for (const [accountId, usedFraction, resetHours] of [
+				["acct-near", 0.85, nearResetHours],
+				["acct-far", 0.8, farResetHours],
+			] as const) {
+				const report = createCodexUsageReport({
+					accountId,
+					primary: { usedFraction, resetInMs: resetHours * HOUR_MS },
+					secondary: { usedFraction: 0, resetInMs: WEEK_MS },
+					primaryWindow,
+				});
+				report.limits = report.limits.filter(limit => limit.id === "openai-codex:primary");
+				usageByAccount.set(accountId, report);
+			}
+
+			const counts = await countApiKeySelections(authStorage, "openai-codex", `single-meter-${preferred}`);
+			const fallback = preferred === "near" ? "far" : "near";
+			expectExclusivePreference(counts, `api-acct-${preferred}`, `api-acct-${fallback}`);
+		},
+	);
 
 	test("does not boost incomplete or differently-scoped Codex usage over measured quota", async () => {
 		if (!authStorage) throw new Error("test setup failed");

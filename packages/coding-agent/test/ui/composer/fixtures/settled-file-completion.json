@@ -6,13 +6,13 @@
 			"anchor": {
 				"caret": "line/input"
 			},
-			"role": "zeta.autocomplete"
+			"role": "omp.autocomplete"
 		},
 		"c": [
 			{
 				"k": "col",
 				"p": {
-					"role": "zeta.select"
+					"role": "omp.select"
 				},
 				"c": [
 					{

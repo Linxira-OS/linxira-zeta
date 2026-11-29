@@ -1,4 +1,3 @@
-// @ts-nocheck — merge checkpoint: test callsites lag the OMP 19.1 API migration
 import { type MessagePort, parentPort } from "node:worker_threads";
 import {
 	ASYNC_JOB_MANAGER_SHUTDOWN_REASON,
@@ -209,8 +208,7 @@ const probe: RuntimeProbe = async (op, ...args) => {
 			const ids: string[] = [];
 			const count = Number(args[1]);
 			for (let i = 0; i < count; i++) {
-				const { id } = await artifacts.allocatePath();
-				ids.push(id);
+				ids.push((await artifacts.allocatePath()).id);
 				// Interleave with the other worker's allocations.
 				if (i % 5 === 0) await Bun.sleep(0);
 			}
@@ -219,7 +217,7 @@ const probe: RuntimeProbe = async (op, ...args) => {
 		case "save": {
 			const artifacts = artifactManager(args[0]);
 			const id = await artifacts.save(String(args[1]));
-			return { id, dir: artifacts.dir };
+			return { id, dir: artifacts.dir, sessionDir: artifacts.sessionDir };
 		}
 		case "storage": {
 			const target = args[0];

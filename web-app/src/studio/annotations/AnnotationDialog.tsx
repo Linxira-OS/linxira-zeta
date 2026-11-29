@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useId, useMemo, useRef, useState } from "react";
-import type { AnnotationBundle, AnnotationCapture, AnnotationNote, AnnotationSource } from "@linxiraos/studio-protocol"
+import type { AnnotationBundle, AnnotationCapture, AnnotationNote } from "@linxiraos/studio-protocol"
 import { Icon } from "../icons";
 import { useI18n } from "../i18n";
 import { formatShortcut, isPrimaryModifier } from "../keyboard/shortcuts";

@@ -1,17 +1,17 @@
-/** @jsxImportSource @linxiraos/pi-tui */
+/** @jsxImportSource @oh-my-pi/pi-tui */
 import { describe, expect, test } from "bun:test";
-import { createRoot, createSurface, effect, isUiNode, type JSXNode, signal, type UiNode } from "@linxiraos/pi-tui";
-import type { FramePlan, TerminalCapabilities, TerminalDriver } from "@linxiraos/pi-tui/driver/contract";
-import { RESERVED_ROW } from "@linxiraos/pi-tui/driver/images/anchor";
-import { itermImage } from "@linxiraos/pi-tui/driver/images/iterm";
-import { kittyPlacementRows, kittyTransmit } from "@linxiraos/pi-tui/driver/images/kitty";
-import { TerminalImages, type TerminalImagesOptions } from "@linxiraos/pi-tui/driver/images/store";
-import { registerBlob } from "@linxiraos/pi-tui/native/blobs";
-import { driverImages, TermBackend } from "@linxiraos/pi-tui/term/backend";
-import { type PaintEnvironment, paintNode, staticEnvironment } from "@linxiraos/pi-tui/term/paint";
-import "@linxiraos/pi-tui/term/painters/index";
-import { stripEscapes } from "@linxiraos/pi-tui/text/ansi";
-import { loadThemeSync } from "@linxiraos/pi-tui/theme/loader";
+import { createRoot, createSurface, effect, isUiNode, type JSXNode, signal, type UiNode } from "@oh-my-pi/pi-tui";
+import type { FramePlan, TerminalCapabilities, TerminalDriver } from "@oh-my-pi/pi-tui/driver/contract";
+import { RESERVED_ROW } from "@oh-my-pi/pi-tui/driver/images/anchor";
+import { itermImage } from "@oh-my-pi/pi-tui/driver/images/iterm";
+import { kittyPlacementRows, kittyTransmit } from "@oh-my-pi/pi-tui/driver/images/kitty";
+import { TerminalImages, type TerminalImagesOptions } from "@oh-my-pi/pi-tui/driver/images/store";
+import { registerBlob } from "@oh-my-pi/pi-tui/native/blobs";
+import { driverImages, TermBackend } from "@oh-my-pi/pi-tui/term/backend";
+import { type PaintEnvironment, paintNode, staticEnvironment } from "@oh-my-pi/pi-tui/term/paint";
+import "@oh-my-pi/pi-tui/term/painters/index";
+import { stripEscapes } from "@oh-my-pi/pi-tui/text/ansi";
+import { loadThemeSync } from "@oh-my-pi/pi-tui/theme/loader";
 
 const theme = loadThemeSync("dark");
 const PNG_1PX = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAAAAAA6fptVAAAACklEQVR4nGNgAAAAAgABSK+kcQAAAABJRU5ErkJggg==";
@@ -33,6 +33,8 @@ function capabilities(overrides: Partial<TerminalCapabilities> = {}): TerminalCa
 		multiplexer: null,
 		textSizing: false,
 		tsp: false,
+		emoji: { vs16Wide: false, bareFits: false },
+		styledUnderlines: false,
 		...overrides,
 	};
 }

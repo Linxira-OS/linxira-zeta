@@ -3,17 +3,17 @@ import * as fs from "node:fs/promises";
 import * as os from "node:os";
 import * as path from "node:path";
 import * as url from "node:url";
-import type { AssistantMessage } from "@linxiraos/pi-ai";
-import { resetSettingsForTest, Settings } from "@linxiraos/zeta/config/settings";
-import { getDocsDiskRoot } from "@linxiraos/zeta/internal-urls/docs-index";
-import { resolveMarkdownLinkHrefs } from "@linxiraos/zeta/internal-urls/hyperlink-targets";
-import type { ResolveContext } from "@linxiraos/zeta/internal-urls/types";
-import { LocalProtocolHandler } from "@linxiraos/zeta/internal-urls/local-protocol";
-import { InternalUrlRouter } from "@linxiraos/zeta/internal-urls/router";
-import { AgentRegistry } from "@linxiraos/zeta/registry/agent-registry";
-import { refreshAssistantMessageLinkTargets } from "@linxiraos/zeta/session/transcript/link-targets";
+import type { AssistantMessage } from "@oh-my-pi/pi-ai";
+import { resetSettingsForTest, Settings } from "@oh-my-pi/pi-coding-agent/config/settings";
+import { getDocsDiskRoot } from "@oh-my-pi/pi-coding-agent/internal-urls/docs-index";
+import { resolveMarkdownLinkHrefs } from "@oh-my-pi/pi-coding-agent/internal-urls/hyperlink-targets";
+import type { ResolveContext } from "@oh-my-pi/pi-coding-agent/internal-urls/types";
+import { LocalProtocolHandler } from "@oh-my-pi/pi-coding-agent/internal-urls/local-protocol";
+import { InternalUrlRouter } from "@oh-my-pi/pi-coding-agent/internal-urls/router";
+import { AgentRegistry } from "@oh-my-pi/pi-coding-agent/registry/agent-registry";
+import { refreshAssistantMessageLinkTargets } from "@oh-my-pi/pi-coding-agent/session/transcript/link-targets";
 import { rewriteLinkDestinations } from "../../src/ui/transcript/messages/links";
-import { currentTheme, setCurrentTheme } from "@linxiraos/pi-tui/theme/runtime";
+import { currentTheme, setCurrentTheme } from "@oh-my-pi/pi-tui/theme/runtime";
 
 const restoreTheme = currentTheme();
 afterAll(() => setCurrentTheme(restoreTheme));
@@ -126,14 +126,14 @@ describe("resource links in assistant replies", () => {
 		);
 	});
 
-	it("links zeta:// docs to the file the active corpus was read from", async () => {
-		// `zeta://` docs are embedded in the shipped build, so a link only exists
+	it("links omp:// docs to the file the active corpus was read from", async () => {
+		// `omp://` docs are embedded in the shipped build, so a link only exists
 		// where the corpus is read from the repo `docs/` tree.
 		const docPath = "tools/read.md";
-		const href = `zeta://${docPath}`;
+		const href = `omp://${docPath}`;
 		const root = getDocsDiskRoot();
 		const onDisk = root === null ? undefined : path.join(root, docPath);
-		const targets = await replyLinkTargets(`[read docs](${href}) and [missing docs](zeta://no-such-doc.md)`);
+		const targets = await replyLinkTargets(`[read docs](${href}) and [missing docs](omp://no-such-doc.md)`);
 		// The unknown doc keeps its plain URL instead of gaining a file link.
 		expect([...targets]).toEqual(onDisk === undefined ? [] : [[href, url.pathToFileURL(onDisk).href]]);
 	});

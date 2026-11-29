@@ -1,4 +1,4 @@
-/** @jsxImportSource @linxiraos/pi-tui */
+/** @jsxImportSource @oh-my-pi/pi-tui */
 import { FileMentions, type MentionedFile } from "../../../../src/ui/transcript/messages/file-mention";
 import { screenSuite, single } from "./harness";
 

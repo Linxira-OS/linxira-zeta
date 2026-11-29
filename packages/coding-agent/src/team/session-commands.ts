@@ -232,9 +232,7 @@ export async function runTeamSessionCommand(cwd: string, args: string): Promise<
 			if (!plan) return fail(`Unknown TeamPlan "${id}"`);
 			const reason = parts.slice(1).join(" ");
 			try {
-				const next = advanceTeamPlan(plan, action as TeamPlanAction, "Main", {
-					...(reason ? { reason } : {}),
-				});
+				const next = advanceTeamPlan(plan, action as TeamPlanAction, "Main", reason ? { reason } : {});
 				await writeTeamPlan(location.teamRoot, next);
 				await audit(location.teamRoot, location.teamId, { action: `plan.${action}`, planId: next.id });
 				return { ok: true, text: `TeamPlan ${next.id} is now ${next.status}.` };

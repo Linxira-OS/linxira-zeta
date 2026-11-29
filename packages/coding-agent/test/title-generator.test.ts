@@ -1,12 +1,12 @@
 import { afterEach, beforeEach, describe, expect, it, spyOn, vi } from "bun:test";
-import type { Api, Model } from "@linxiraos/pi-ai";
-import * as ai from "@linxiraos/pi-ai";
-import { buildModel } from "@linxiraos/pi-catalog/build";
-import { type GeneratedProvider, getBundledModel } from "@linxiraos/pi-catalog/models";
-import { formatModelStringWithRouting, resolveModelOverride } from "@linxiraos/zeta/config/model-resolver";
-import { Settings } from "@linxiraos/zeta/config/settings";
-import { DEFAULT_TITLE_SPINNER_INTERVAL_MS } from "@linxiraos/zeta/config/spinner-interval";
-import { tinyTitleClient } from "@linxiraos/zeta/tiny/title-client";
+import type { Api, Model } from "@oh-my-pi/pi-ai";
+import * as ai from "@oh-my-pi/pi-ai";
+import { buildModel } from "@oh-my-pi/pi-catalog/build";
+import { type GeneratedProvider, getBundledModel } from "@oh-my-pi/pi-catalog/models";
+import { formatModelStringWithRouting, resolveModelOverride } from "@oh-my-pi/pi-coding-agent/config/model-resolver";
+import { Settings } from "@oh-my-pi/pi-coding-agent/config/settings";
+import { DEFAULT_TITLE_SPINNER_INTERVAL_MS } from "@oh-my-pi/pi-coding-agent/config/spinner-interval";
+import { tinyTitleClient } from "@oh-my-pi/pi-coding-agent/tiny/title-client";
 import {
 	disposeTerminalTitleState,
 	generateSessionTitle,
@@ -17,9 +17,10 @@ import {
 	setTerminalTitlePullRequest,
 	setTerminalTitleSpinnerStyle,
 	setTerminalTitleState,
-} from "@linxiraos/zeta/utils/title-generator";
-import { setNativeRenderingForTest as setNativeRendering } from "@linxiraos/pi-tui";
-import { isWsl, logger, setTerminalHeadless } from "@linxiraos/pi-utils";
+	TERMINAL_TITLE_SPINNER_STYLES,
+} from "@oh-my-pi/pi-coding-agent/utils/title-generator";
+import { setNativeRenderingForTest as setNativeRendering } from "@oh-my-pi/pi-tui";
+import { isWsl, logger, setTerminalHeadless } from "@oh-my-pi/pi-utils";
 import { mockWindowsConsoleTitle, type WindowsConsoleTitleMock } from "./terminal-title-test-utils";
 
 function getModelOrThrow(id: string): Model<Api> {
@@ -965,7 +966,7 @@ describe("title generator", () => {
 
 // The terminal title runtime is a module-global. `emitTerminalTitle()` composes
 // the emitted OSC title from three inputs — an extension override, a run-state
-// separator (spinner frame, static WSL `:`, `>`, or `!` between the `ζ`
+// separator (spinner frame, static WSL `:`, `>`, or `!` between the `π`
 // brand and the session label), and the session label — and writes it to
 // `process.stdout` as `ESC]0;<title>BEL`. These tests pin the observable
 // contract at that sink: what string actually reaches the terminal after a
@@ -979,16 +980,15 @@ describe("title generator", () => {
 
 const OSC_TITLE_RE = /\x1b\]0;([\s\S]*?)\x07/;
 
-// Braille spinner frames used by the `working` state (mirrors the module's
-// private TITLE_SPINNER_FRAMES); a clobbered override would surface one of these.
-const SPINNER_FRAMES = ["⠋", "⠙", "⠹", "⠸", "⠼", "⠴", "⠦", "⠧", "⠇", "⠏"];
+// Frames of the default `working` spinner; a clobbered override would surface one of these.
+const SPINNER_FRAMES = TERMINAL_TITLE_SPINNER_STYLES.centered;
 
 // The `working` separator is a spinner frame everywhere except WSL, where the title is
 // static `:` because no interval is ever scheduled. Assert the separator the host actually
 // renders instead of skipping the platform: the contract under test — the override was
 // released, so the run state drives the title again — holds identically on both.
 function expectWorkingSeparator(title: string | undefined, label: string): void {
-	if (isWsl()) expect(title).toBe(`ζ : ${label}`);
+	if (isWsl()) expect(title).toBe(`π : ${label}`);
 	else expect(SPINNER_FRAMES.some(frame => title?.includes(frame))).toBe(true);
 }
 
@@ -1038,6 +1038,7 @@ describe("terminal title runtime", () => {
 		// teardown latched it off), clear any override + session base, and settle
 		// the run state to idle.
 		initTerminalTitleState();
+		setTerminalTitleSpinnerStyle("centered");
 		setSessionTerminalTitle(undefined);
 		setTerminalTitleState("idle");
 
@@ -1136,19 +1137,19 @@ describe("terminal title runtime", () => {
 				configurable: true,
 			});
 			setTerminalTitleSpinnerStyle("line");
-			setTerminalTitleSpinnerStyle("braille");
+			setTerminalTitleSpinnerStyle("centered");
 			setSessionTerminalTitle("windows-project");
 			resetEmitted();
 
 			setTerminalTitleState("working");
-			expect(emittedTitles()).toEqual(["ζ ⠋ windows-project"]);
+			expect(emittedTitles()).toEqual(["π ⠙ windows-project"]);
 
 			resetEmitted();
 			vi.advanceTimersByTime(DEFAULT_TITLE_SPINNER_INTERVAL_MS * 2);
 			const titles = emittedTitles();
 			expect(titles.length).toBeGreaterThan(0);
 			expect(titles.every(title => SPINNER_FRAMES.some(frame => title.includes(frame)))).toBe(true);
-			expect(titles.some(title => title !== "ζ ⠋ windows-project")).toBe(true);
+			expect(titles.some(title => title !== "π ⠙ windows-project")).toBe(true);
 		} finally {
 			Object.defineProperty(process, "platform", {
 				value: originalPlatform,
@@ -1170,7 +1171,7 @@ describe("terminal title runtime", () => {
 			resetEmitted();
 
 			setTerminalTitleState("working");
-			expect(emittedTitles()).toEqual(["ζ : wsl-project"]);
+			expect(emittedTitles()).toEqual(["π : wsl-project"]);
 
 			resetEmitted();
 			vi.advanceTimersByTime(400);
@@ -1209,8 +1210,8 @@ describe("terminal title runtime", () => {
 	});
 
 	it("reclaims the Windows console title after another process replaces it", () => {
-		// Issue #16842: a child zetacode (worker, `browser-relay`) attached to the
-		// pane's console retitled it to `zetacode`; under a TSP terminal every later
+		// Issue #16842: a child omp (worker, `browser-relay`) attached to the
+		// pane's console retitled it to `omp`; under a TSP terminal every later
 		// emit composes the same title, so the dedupe cache must not swallow it.
 		const originalPlatform = process.platform;
 		const native = windowsTitleMock;
@@ -1292,7 +1293,7 @@ describe("terminal title runtime", () => {
 			native.succeeds = false;
 			setSessionTerminalTitle("windows-project-2");
 
-			expect(emittedTitles().at(-1)).toBe("ζ : windows-project-2");
+			expect(emittedTitles().at(-1)).toBe("π : windows-project-2");
 			expect(vi.getTimerCount()).toBe(0);
 			resetEmitted();
 			vi.advanceTimersByTime(400);
@@ -1316,7 +1317,7 @@ describe("terminal title runtime", () => {
 
 		setExtensionTerminalTitle("");
 
-		// The composed run-state title is back, not the bare `ζ` default.
+		// The composed run-state title is back, not the bare `π` default.
 		const last = emittedTitles().at(-1);
 		expect(last).toBeDefined();
 		expect(last).toContain("my-session");
@@ -1343,7 +1344,7 @@ describe("terminal title runtime", () => {
 	it("releases the override for a blank title, not just an empty string", () => {
 		// CONTRACT: release is defined by what the title RENDERS to, not by JS
 		// falsiness. `setTerminalTitle` sanitizes with `sanitizeTerminalTitlePart`,
-		// which trims — so `"   "` renders as the bare `ζ` default while being
+		// which trims — so `"   "` renders as the bare `π` default while being
 		// truthy. Storing it verbatim would latch it as a live override and strand
 		// the run state exactly as `""` did.
 		setSessionTerminalTitle("my-session");
@@ -1373,7 +1374,7 @@ describe("terminal title runtime", () => {
 			expect(emittedTitles().at(-1)).toBe("Renamed · #412");
 			setSessionTerminalTitle(undefined);
 			setTerminalTitlePullRequest(undefined);
-			expect(emittedTitles().at(-1)).toBe("zeta");
+			expect(emittedTitles().at(-1)).toBe("omp");
 			setSessionTerminalTitle("Renamed");
 		} finally {
 			setNativeRendering(false);

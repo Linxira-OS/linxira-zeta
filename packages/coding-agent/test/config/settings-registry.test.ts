@@ -1,24 +1,29 @@
 import { describe, expect, it, vi } from "bun:test";
 import * as fs from "node:fs";
 import * as path from "node:path";
-import { orderedSettings } from "@linxiraos/zeta/config/all-settings";
-import { all, bindEffects, combine, effect, lookup } from "@linxiraos/zeta/config/registry";
-import { resetSettingsForTest, Settings } from "@linxiraos/zeta/config/settings";
-import { logger, TempDir } from "@linxiraos/pi-utils";
+import { orderedSettings } from "@oh-my-pi/pi-coding-agent/config/all-settings";
+import { all, bindEffects, combine, effect, lookup } from "@oh-my-pi/pi-coding-agent/config/registry";
+import { resetSettingsForTest, Settings } from "@oh-my-pi/pi-coding-agent/config/settings";
+import { logger, TempDir } from "@oh-my-pi/pi-utils";
 import { YAML } from "bun";
 
-import { cfgProvidersMaxInFlightRequests, cfgTemperature, cfgTopK, cfgTopP } from "@linxiraos/zeta/session/settings";
-import { cfgSteeringMode } from "@linxiraos/zeta/modes/settings";
-import { cfgEditFuzzyMatch, cfgEditModelVariants } from "@linxiraos/zeta/edit/settings";
-import { cfgTaskMaxConcurrency } from "@linxiraos/zeta/task/settings";
-import { cfgEvalPy } from "@linxiraos/zeta/eval/settings";
-import { cfgModelRoles } from "@linxiraos/zeta/config/model-settings";
-import { cfgSearxngBasicPassword, cfgSearxngEndpoint } from "@linxiraos/zeta/web/settings";
+import {
+	cfgProvidersMaxInFlightRequests,
+	cfgTemperature,
+	cfgTopK,
+	cfgTopP,
+} from "@oh-my-pi/pi-coding-agent/session/settings";
+import { cfgSteeringMode } from "@oh-my-pi/pi-coding-agent/modes/settings";
+import { cfgEditFuzzyMatch, cfgEditModelVariants } from "@oh-my-pi/pi-coding-agent/edit/settings";
+import { cfgTaskMaxConcurrency } from "@oh-my-pi/pi-coding-agent/task/settings";
+import { cfgEvalPy } from "@oh-my-pi/pi-coding-agent/eval/settings";
+import { cfgModelRoles } from "@oh-my-pi/pi-coding-agent/config/model-settings";
+import { cfgSearxngBasicPassword, cfgSearxngEndpoint } from "@oh-my-pi/pi-coding-agent/web/settings";
 import {
 	cfgBashInterceptorPatterns,
 	cfgBashPatterns,
 	DEFAULT_BASH_INTERCEPTOR_RULES,
-} from "@linxiraos/zeta/exec/settings";
+} from "@oh-my-pi/pi-coding-agent/exec/settings";
 
 const tick = () => Promise.resolve();
 
@@ -387,6 +392,38 @@ describe("settings registry", () => {
 		}
 	});
 
+	it("subscribes an effect declared during bind once, even if its immediate apply throws", async () => {
+		const warn = vi.spyOn(logger, "warn").mockImplementation(() => {});
+		const seen: number[] = [];
+		let removeLate: (() => void) | undefined;
+		const settings = Settings.isolated({ temperature: 0.25 });
+		const remove = effect(cfgTemperature, next => {
+			if (next !== 0.25 || removeLate) return;
+			removeLate = effect(cfgTemperature, value => {
+				seen.push(value);
+				if (value === 0.25) throw new Error("immediate apply");
+				return Promise.reject(new Error("change apply"));
+			});
+		});
+		const release = bindEffects(settings);
+		try {
+			expect(seen).toEqual([0.25]);
+			cfgTemperature.override(settings, 0.5);
+			expect(seen).toEqual([0.25, 0.5]);
+			await tick();
+			expect(warn.mock.calls.filter(([message]) => message === "Settings: listener failed")).toHaveLength(2);
+
+			removeLate?.();
+			cfgTemperature.override(settings, 0.75);
+			expect(seen).toEqual([0.25, 0.5]);
+		} finally {
+			removeLate?.();
+			remove();
+			release();
+			warn.mockRestore();
+		}
+	});
+
 	it("restores effect-owned state to the defaults on test reset", () => {
 		let current: number | undefined;
 		const removeEffect = effect(cfgTemperature, value => {
@@ -564,7 +601,7 @@ describe("settings registry", () => {
 				}),
 			);
 			await Bun.write(
-				path.join(projectDir, ".zeta", "config.yml"),
+				path.join(projectDir, ".omp", "config.yml"),
 				YAML.stringify({
 					bash: {
 						patterns: [
@@ -648,7 +685,7 @@ describe("settings registry", () => {
 				YAML.stringify({ bashInterceptor: { patterns: [{ path: projectDir, patterns: [scopedRule] }] } }),
 			);
 			await Bun.write(
-				path.join(projectDir, ".zeta", "config.yml"),
+				path.join(projectDir, ".omp", "config.yml"),
 				YAML.stringify({ bashInterceptor: { patterns: [projectRule] } }),
 			);
 

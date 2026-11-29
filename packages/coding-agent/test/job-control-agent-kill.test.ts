@@ -1,20 +1,20 @@
 import { describe, expect, it } from "bun:test";
-import { createMockModel } from "@linxiraos/pi-ai/providers/mock";
-import { Agent } from "@linxiraos/pi-agent-core";
-import { getBundledModel } from "@linxiraos/pi-catalog/models";
-import { AsyncJobManager } from "@linxiraos/zeta/async/job-manager";
-import { ModelRegistry } from "@linxiraos/zeta/config/model-registry";
-import { Settings } from "@linxiraos/zeta/config/settings";
-import { parseInternalUrl } from "@linxiraos/zeta/internal-urls/parse";
-import { ProcProtocolHandler } from "@linxiraos/zeta/internal-urls/proc-protocol";
-import { AgentRegistry } from "@linxiraos/zeta/registry/agent-registry";
-import { AgentSession } from "@linxiraos/zeta/session/agent-session";
-import { AuthStorage } from "@linxiraos/zeta/session/auth-storage";
-import { isUserInterruptAbort } from "@linxiraos/zeta/session/messages";
-import { SessionManager } from "@linxiraos/zeta/session/session-manager";
-import type { ToolSession } from "@linxiraos/zeta/tools";
-import type { AssistantMessage } from "@linxiraos/pi-ai";
-import { TempDir } from "@linxiraos/pi-utils";
+import { createMockModel } from "@oh-my-pi/pi-ai/providers/mock";
+import { Agent } from "@oh-my-pi/pi-agent-core";
+import { getBundledModel } from "@oh-my-pi/pi-catalog/models";
+import { AsyncJobManager } from "@oh-my-pi/pi-coding-agent/async/job-manager";
+import { ModelRegistry } from "@oh-my-pi/pi-coding-agent/config/model-registry";
+import { Settings } from "@oh-my-pi/pi-coding-agent/config/settings";
+import { parseInternalUrl } from "@oh-my-pi/pi-coding-agent/internal-urls/parse";
+import { ProcProtocolHandler } from "@oh-my-pi/pi-coding-agent/internal-urls/proc-protocol";
+import { AgentRegistry } from "@oh-my-pi/pi-coding-agent/registry/agent-registry";
+import { AgentSession } from "@oh-my-pi/pi-coding-agent/session/agent-session";
+import { AuthStorage } from "@oh-my-pi/pi-coding-agent/session/auth-storage";
+import { isUserInterruptAbort } from "@oh-my-pi/pi-coding-agent/session/messages";
+import { SessionManager } from "@oh-my-pi/pi-coding-agent/session/session-manager";
+import type { ToolSession } from "@oh-my-pi/pi-coding-agent/tools";
+import type { AssistantMessage } from "@oh-my-pi/pi-ai";
+import { TempDir } from "@oh-my-pi/pi-utils";
 
 describe("proc://<id>/kill of a running subagent", () => {
 	it("records the parent agent's kill on the child's transcript instead of a user interrupt", async () => {

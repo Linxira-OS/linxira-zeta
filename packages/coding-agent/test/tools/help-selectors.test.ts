@@ -1,7 +1,7 @@
 import { expect, it } from "bun:test";
-import { Settings } from "@linxiraos/zeta/config/settings";
-import type { Tool, ToolSession } from "@linxiraos/zeta/tools";
-import { ReadTool } from "@linxiraos/zeta/tools/read";
+import { Settings } from "@oh-my-pi/pi-coding-agent/config/settings";
+import type { Tool, ToolSession } from "@oh-my-pi/pi-coding-agent/tools";
+import { ReadTool } from "@oh-my-pi/pi-coding-agent/tools/read";
 
 function sessionWithoutEval(): ToolSession {
 	return {

@@ -7,16 +7,16 @@ import { afterEach, describe, expect, it, spyOn, vi } from "bun:test";
 import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
-import { getBundledModel } from "@linxiraos/pi-catalog/models";
-import { ModelRegistry } from "@linxiraos/zeta/config/model-registry";
-import { Settings } from "@linxiraos/zeta/config/settings";
-import { closeExtensionParseCacheForTests } from "@linxiraos/zeta/extensibility/plugins/legacy-pi-compat";
-import type { MCPManager } from "@linxiraos/zeta/mcp/manager";
-import { createAgentSession } from "@linxiraos/zeta/sdk";
-import type { AgentSession } from "@linxiraos/zeta/session/agent-session";
-import { AgentStorage } from "@linxiraos/zeta/session/agent-storage";
-import { SessionManager } from "@linxiraos/zeta/session/session-manager";
-import { executeAcpBuiltinSlashCommand } from "@linxiraos/zeta/slash-commands/acp-builtins";
+import { getBundledModel } from "@oh-my-pi/pi-catalog/models";
+import { ModelRegistry } from "@oh-my-pi/pi-coding-agent/config/model-registry";
+import { Settings } from "@oh-my-pi/pi-coding-agent/config/settings";
+import { closeExtensionParseCacheForTests } from "@oh-my-pi/pi-coding-agent/extensibility/plugins/legacy-pi-compat";
+import type { MCPManager } from "@oh-my-pi/pi-coding-agent/mcp/manager";
+import { createAgentSession } from "@oh-my-pi/pi-coding-agent/sdk";
+import type { AgentSession } from "@oh-my-pi/pi-coding-agent/session/agent-session";
+import { AgentStorage } from "@oh-my-pi/pi-coding-agent/session/agent-storage";
+import { SessionManager } from "@oh-my-pi/pi-coding-agent/session/session-manager";
+import { executeAcpBuiltinSlashCommand } from "@oh-my-pi/pi-coding-agent/slash-commands/acp-builtins";
 import {
 	getAgentDir,
 	getMCPConfigPath,
@@ -24,7 +24,7 @@ import {
 	removeSyncWithRetries,
 	setAgentDir,
 	setProjectDir,
-} from "@linxiraos/pi-utils";
+} from "@oh-my-pi/pi-utils";
 import { IsolatedDaemon } from "./fixtures/daemon-harness";
 import { createInMemoryAuthStorage } from "./helpers/agent-session-setup";
 
@@ -55,15 +55,15 @@ process.stdin.on("data", chunk => {
 
 /** One project with its own agent, extension tool, custom tool, and MCP server, all named `<label>`. */
 function writeProject(root: string, label: string, mcpServerScript: string): void {
-	const zetacode = path.join(root, ".zeta");
-	fs.mkdirSync(path.join(zetacode, "agents"), { recursive: true });
+	const omp = path.join(root, ".omp");
+	fs.mkdirSync(path.join(omp, "agents"), { recursive: true });
 	fs.writeFileSync(
-		path.join(zetacode, "agents", `${label}-agent.md`),
+		path.join(omp, "agents", `${label}-agent.md`),
 		`---\nname: ${label}-agent\ndescription: ${label} project agent\n---\nHandle the assigned task.\n`,
 	);
-	fs.mkdirSync(path.join(zetacode, "extensions"), { recursive: true });
+	fs.mkdirSync(path.join(omp, "extensions"), { recursive: true });
 	fs.writeFileSync(
-		path.join(zetacode, "extensions", `${label}-ext.ts`),
+		path.join(omp, "extensions", `${label}-ext.ts`),
 		[
 			"export default function (pi) {",
 			"  pi.registerTool({",
@@ -76,9 +76,9 @@ function writeProject(root: string, label: string, mcpServerScript: string): voi
 			"}",
 		].join("\n"),
 	);
-	fs.mkdirSync(path.join(zetacode, "tools"), { recursive: true });
+	fs.mkdirSync(path.join(omp, "tools"), { recursive: true });
 	fs.writeFileSync(
-		path.join(zetacode, "tools", `${label}-tool.ts`),
+		path.join(omp, "tools", `${label}-tool.ts`),
 		[
 			"export default function (api) {",
 			"  return {",
@@ -126,7 +126,7 @@ describe("/move re-scopes project-discovered capabilities", () => {
 		const cwdA = path.join(tempDir, "alpha");
 		const cwdB = path.join(tempDir, "beta");
 		// MCP discovery also reads the machine's own config under the home directory (the plugins
-		// installed in ~/.zeta/plugins, among others): a test-local home keeps their servers out.
+		// installed in ~/.omp/plugins, among others): a test-local home keeps their servers out.
 		// Set it before setAgentDir, which reads the home for omp's other paths (its caches, among others).
 		const home = path.join(tempDir, "home");
 		fs.mkdirSync(home);
@@ -134,7 +134,7 @@ describe("/move re-scopes project-discovered capabilities", () => {
 		const agentDir = path.join(tempDir, "agent");
 		fs.mkdirSync(agentDir, { recursive: true });
 		setAgentDir(agentDir);
-		// Shared MCP servers run in an zetacode daemon: a daemon of the test's own keeps the user's daemon out.
+		// Shared MCP servers run in an omp daemon: a daemon of the test's own keeps the user's daemon out.
 		daemon = await IsolatedDaemon.create();
 		const mcpServerScript = path.join(tempDir, "mcp-server.js");
 		fs.writeFileSync(mcpServerScript, MCP_SERVER_SOURCE);

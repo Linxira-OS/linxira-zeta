@@ -1,25 +1,25 @@
 /**
- * Contract (issue #10363): print mode is single-shot by default — it disposes
- * after its prompts, so a background job the run started never reaches the
- * model. With `async.printWake` print mode waits for the run to end: each job
- * result resumes the same run for another loop (a loop may start further jobs),
- * the session ends the run once nothing can resume it, and the text output is
- * the answer of the last loop.
+ * Contract (issues #10363, #20971): by default print mode waits for the run to
+ * end: each job result resumes the same run for another loop (a loop may start
+ * further jobs), the session ends the run once nothing can resume it, and the
+ * text output is the answer of the last loop. With `async.printWake` off print
+ * mode is single-shot: it disposes after its prompts, so a background job the
+ * run started never reaches the model.
  */
 import { afterEach, describe, expect, test, vi } from "bun:test";
-import { Agent } from "@linxiraos/pi-agent-core";
-import type { AssistantMessage } from "@linxiraos/pi-ai";
-import { createMockModel } from "@linxiraos/pi-ai/providers/mock";
-import { getBundledModel } from "@linxiraos/pi-catalog/models";
-import { AsyncJobManager } from "@linxiraos/zeta/async";
-import { ModelRegistry } from "@linxiraos/zeta/config/model-registry";
-import { Settings } from "@linxiraos/zeta/config/settings";
-import { runPrintMode } from "@linxiraos/zeta/modes/print-mode";
-import { AgentSession } from "@linxiraos/zeta/session/agent-session";
-import { AuthStorage } from "@linxiraos/zeta/session/auth-storage";
-import { convertToLlm } from "@linxiraos/zeta/session/messages";
-import { SessionManager } from "@linxiraos/zeta/session/session-manager";
-import { cfgAsyncPrintWake } from "@linxiraos/zeta/tools/settings";
+import { Agent } from "@oh-my-pi/pi-agent-core";
+import type { AssistantMessage } from "@oh-my-pi/pi-ai";
+import { createMockModel } from "@oh-my-pi/pi-ai/providers/mock";
+import { getBundledModel } from "@oh-my-pi/pi-catalog/models";
+import { AsyncJobManager } from "@oh-my-pi/pi-coding-agent/async";
+import { ModelRegistry } from "@oh-my-pi/pi-coding-agent/config/model-registry";
+import { Settings } from "@oh-my-pi/pi-coding-agent/config/settings";
+import { runPrintMode } from "@oh-my-pi/pi-coding-agent/modes/print-mode";
+import { AgentSession } from "@oh-my-pi/pi-coding-agent/session/agent-session";
+import { AuthStorage } from "@oh-my-pi/pi-coding-agent/session/auth-storage";
+import { convertToLlm } from "@oh-my-pi/pi-coding-agent/session/messages";
+import { SessionManager } from "@oh-my-pi/pi-coding-agent/session/session-manager";
+import { cfgAsyncPrintWake } from "@oh-my-pi/pi-coding-agent/tools/settings";
 
 function assistant(text: string): AssistantMessage {
 	return { role: "assistant", content: [{ type: "text", text }], stopReason: "stop" } as unknown as AssistantMessage;
@@ -127,9 +127,11 @@ afterEach(() => {
 });
 
 describe("print mode async-result wake", () => {
-	test("by default exits after the prompt and disposes with the job still pending", async () => {
+	test("with async.printWake off, exits after the prompt and disposes with the job still pending", async () => {
 		const { lines } = captureStdout();
-		const { session, events } = sessionWithJobs(Settings.isolated(), 1);
+		const settings = Settings.isolated();
+		cfgAsyncPrintWake.override(settings, false);
+		const { session, events } = sessionWithJobs(settings, 1);
 
 		expect(await runPrintMode(session, { mode: "text", messages: ["go"] })).toBe(0);
 
@@ -306,7 +308,7 @@ describe("print mode async-result wake with a real session", () => {
 		authStorages.push(authStorage);
 		authStorage.keys.setRuntime("anthropic", "test-key");
 		const settings = Settings.isolated();
-		if (printWake) cfgAsyncPrintWake.override(settings, true);
+		if (!printWake) cfgAsyncPrintWake.override(settings, false);
 		const session = new AgentSession({
 			agent,
 			sessionManager: SessionManager.inMemory(),
@@ -326,7 +328,7 @@ describe("print mode async-result wake with a real session", () => {
 		return { session, mock, manager };
 	}
 
-	test("by default prints the first answer and cancels the job at dispose", async () => {
+	test("with async.printWake off, prints the first answer and cancels the job at dispose", async () => {
 		const { lines } = captureStdout();
 		const { session, mock, manager } = await realSession(false);
 
@@ -337,7 +339,7 @@ describe("print mode async-result wake with a real session", () => {
 		expect(manager.getJob("print-job")?.status).toBe("cancelled");
 	});
 
-	test("with async.printWake, the job result resumes the same run and its answer is printed", async () => {
+	test("by default, the job result resumes the same run and its answer is printed", async () => {
 		const { lines } = captureStdout();
 		const { session, mock } = await realSession(true);
 

@@ -1,8 +1,8 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "bun:test";
-import { configureCodexAccessPrograms } from "@linxiraos/pi-ai/providers/openai-codex/access-programs";
-import { streamOpenAICodexResponses } from "@linxiraos/pi-ai/providers/openai-codex-responses";
-import type { Context, FetchImpl } from "@linxiraos/pi-ai/types";
-import * as piUtils from "@linxiraos/pi-utils";
+import { configureCodexAccessPrograms } from "@oh-my-pi/pi-ai/providers/openai-codex/access-programs";
+import { streamOpenAICodexResponses } from "@oh-my-pi/pi-ai/providers/openai-codex-responses";
+import type { Context, FetchImpl } from "@oh-my-pi/pi-ai/types";
+import * as piUtils from "@oh-my-pi/pi-utils";
 import { createCodexModel } from "./helpers";
 
 beforeEach(() => {

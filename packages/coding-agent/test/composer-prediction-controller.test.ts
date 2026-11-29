@@ -1,6 +1,6 @@
 import { describe, expect, it } from "bun:test";
-import type { AgentMessage } from "@linxiraos/pi-agent-core";
-import type { Message, Model } from "@linxiraos/pi-ai";
+import type { AgentMessage } from "@oh-my-pi/pi-agent-core";
+import type { Message, Model } from "@oh-my-pi/pi-ai";
 import {
 	AggregationTemporality,
 	type DataPoint,
@@ -9,15 +9,15 @@ import {
 	MeterProvider,
 	PeriodicExportingMetricReader,
 } from "@opentelemetry/sdk-metrics";
-import { Settings } from "@linxiraos/zeta/config/settings";
+import { Settings } from "@oh-my-pi/pi-coding-agent/config/settings";
 import {
 	ComposerPredictionController,
 	parseComposerPrediction,
 	parseComposerPredictions,
-} from "@linxiraos/zeta/modes/controllers/composer-prediction-controller";
-import type { EphemeralTurnOptions, EphemeralTurnResult } from "@linxiraos/zeta/session/agent-session-types";
-import { SessionManager } from "@linxiraos/zeta/session/session-manager";
-import { createRoot, effect } from "@linxiraos/pi-tui";
+} from "@oh-my-pi/pi-coding-agent/modes/controllers/composer-prediction-controller";
+import type { EphemeralTurnOptions, EphemeralTurnResult } from "@oh-my-pi/pi-coding-agent/session/agent-session-types";
+import { SessionManager } from "@oh-my-pi/pi-coding-agent/session/session-manager";
+import { createRoot, effect } from "@oh-my-pi/pi-tui";
 import { Composer } from "../src/ui/composer/composer";
 
 describe("parseComposerPrediction", () => {
@@ -115,7 +115,7 @@ function harness(options: HarnessOptions = {}) {
 		}),
 		viewSession: session,
 		focusedAgentId: options.focusedAgentId,
-		editor: { getText: () => editor.text() },
+		composer: editor,
 	} as unknown as ConstructorParameters<typeof ComposerPredictionController>[0];
 	const controller = new ComposerPredictionController(ctx, {
 		deadlineMs: options.deadlineMs,
@@ -416,7 +416,7 @@ describe("ComposerPredictionController metrics", () => {
 		failed.controller.request();
 		await failed.fail(0, new Error("overloaded"));
 
-		expect(await metrics.counts("zeta.composer.prediction.requests", "zeta.composer.prediction.outcome")).toEqual({
+		expect(await metrics.counts("omp.composer.prediction.requests", "omp.composer.prediction.outcome")).toEqual({
 			offered: 2,
 			skipped: 1,
 			stale: 1,
@@ -425,19 +425,19 @@ describe("ComposerPredictionController metrics", () => {
 			error: 1,
 		});
 		const model = "anthropic/claude-sonnet-4-5";
-		expect(await metrics.histogram("zeta.composer.prediction.duration")).toEqual(
+		expect(await metrics.histogram("omp.composer.prediction.duration")).toEqual(
 			expect.arrayContaining([
 				{
-					"zeta.composer.prediction.outcome": "offered",
-					"zeta.composer.prediction.model": model,
-					"zeta.composer.prediction.choices": 1,
+					"omp.composer.prediction.outcome": "offered",
+					"omp.composer.prediction.model": model,
+					"omp.composer.prediction.choices": 1,
 					count: 2,
 				},
-				{ "zeta.composer.prediction.outcome": "timeout", "zeta.composer.prediction.model": model, count: 1 },
+				{ "omp.composer.prediction.outcome": "timeout", "omp.composer.prediction.model": model, count: 1 },
 			]),
 		);
 		// Nothing was painted, so nothing was shown.
-		expect(await metrics.counts("zeta.composer.prediction.shown", "zeta.composer.prediction.model")).toEqual({});
+		expect(await metrics.counts("omp.composer.prediction.shown", "omp.composer.prediction.model")).toEqual({});
 		await metrics.shutdown();
 	});
 
@@ -458,7 +458,7 @@ describe("ComposerPredictionController metrics", () => {
 		stale.advance("something else");
 		stale.paint();
 
-		expect(await metrics.counts("zeta.composer.prediction.shown", "zeta.composer.prediction.model")).toEqual({
+		expect(await metrics.counts("omp.composer.prediction.shown", "omp.composer.prediction.model")).toEqual({
 			"anthropic/claude-sonnet-4-5": 1,
 		});
 		await metrics.shutdown();
@@ -527,15 +527,15 @@ describe("ComposerPredictionController metrics", () => {
 
 		const model = "anthropic/claude-sonnet-4-5";
 		// Every shown prediction resolves exactly once.
-		expect(await metrics.counts("zeta.composer.prediction.shown", "zeta.composer.prediction.model")).toEqual({
+		expect(await metrics.counts("omp.composer.prediction.shown", "omp.composer.prediction.model")).toEqual({
 			[model]: 5,
 		});
-		expect(await metrics.counts("zeta.composer.prediction.resolved", "zeta.composer.prediction.result")).toEqual({
+		expect(await metrics.counts("omp.composer.prediction.resolved", "omp.composer.prediction.result")).toEqual({
 			accepted: 2,
 			ignored: 3,
 		});
-		expect(await metrics.histogram("zeta.composer.prediction.accept.delay")).toEqual([
-			{ "zeta.composer.prediction.model": model, "zeta.composer.prediction.choices": 1, count: 2 },
+		expect(await metrics.histogram("omp.composer.prediction.accept.delay")).toEqual([
+			{ "omp.composer.prediction.model": model, "omp.composer.prediction.choices": 1, count: 2 },
 		]);
 		await metrics.shutdown();
 	});
@@ -568,34 +568,34 @@ describe("ComposerPredictionController metrics", () => {
 		ignored.paint();
 		ignored.controller.cancel();
 
-		expect(await metrics.counts("zeta.composer.prediction.shown", "zeta.composer.prediction.choices")).toEqual({
+		expect(await metrics.counts("omp.composer.prediction.shown", "omp.composer.prediction.choices")).toEqual({
 			"2": 1,
 			"3": 1,
 			"4": 1,
 		});
 		const model = "anthropic/claude-sonnet-4-5";
-		const resolved = await metrics.series("zeta.composer.prediction.resolved");
+		const resolved = await metrics.series("omp.composer.prediction.resolved");
 		expect(resolved).toHaveLength(3);
 		expect(resolved).toEqual(
 			expect.arrayContaining([
 				{
-					"zeta.composer.prediction.result": "accepted",
-					"zeta.composer.prediction.model": model,
-					"zeta.composer.prediction.choices": 3,
-					"zeta.composer.prediction.rank": 1,
+					"omp.composer.prediction.result": "accepted",
+					"omp.composer.prediction.model": model,
+					"omp.composer.prediction.choices": 3,
+					"omp.composer.prediction.rank": 1,
 					value: 1,
 				},
 				{
-					"zeta.composer.prediction.result": "accepted",
-					"zeta.composer.prediction.model": model,
-					"zeta.composer.prediction.choices": 2,
-					"zeta.composer.prediction.rank": 1,
+					"omp.composer.prediction.result": "accepted",
+					"omp.composer.prediction.model": model,
+					"omp.composer.prediction.choices": 2,
+					"omp.composer.prediction.rank": 1,
 					value: 1,
 				},
 				{
-					"zeta.composer.prediction.result": "ignored",
-					"zeta.composer.prediction.model": model,
-					"zeta.composer.prediction.choices": 4,
+					"omp.composer.prediction.result": "ignored",
+					"omp.composer.prediction.model": model,
+					"omp.composer.prediction.choices": 4,
 					value: 1,
 				},
 			]),

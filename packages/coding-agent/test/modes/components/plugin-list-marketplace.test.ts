@@ -1,19 +1,22 @@
 import { afterAll, afterEach, describe, expect, it, spyOn } from "bun:test";
 import * as os from "node:os";
-import { PluginManager } from "@linxiraos/zeta/extensibility/plugins";
-import { type InstalledPluginSummary, MarketplaceManager } from "@linxiraos/zeta/extensibility/plugins/marketplace";
-import { createPluginSettingsHost } from "@linxiraos/zeta/extensibility/plugins/settings-host";
-import type { InstalledPlugin } from "@linxiraos/zeta/extensibility/plugins/types";
-import type { PluginSettingsHost } from "@linxiraos/zeta/modes/view-model/overlays/plugin-settings";
-import type { KeyEvent } from "@linxiraos/pi-tui";
-import { createTestTerminal } from "@linxiraos/pi-tui/testing/terminal";
-import { loadThemeSync } from "@linxiraos/pi-tui/theme/loader";
+import { PluginManager } from "@oh-my-pi/pi-coding-agent/extensibility/plugins";
+import {
+	type InstalledPluginSummary,
+	MarketplaceManager,
+} from "@oh-my-pi/pi-coding-agent/extensibility/plugins/marketplace";
+import { createPluginSettingsHost } from "@oh-my-pi/pi-coding-agent/extensibility/plugins/settings-host";
+import type { InstalledPlugin } from "@oh-my-pi/pi-coding-agent/extensibility/plugins/types";
+import type { PluginSettingsHost } from "@oh-my-pi/pi-coding-agent/modes/view-model/overlays/plugin-settings";
+import type { KeyEvent } from "@oh-my-pi/pi-tui";
+import { createTestTerminal } from "@oh-my-pi/pi-tui/testing/terminal";
+import { loadThemeSync } from "@oh-my-pi/pi-tui/theme/loader";
 import {
 	createPluginSettings,
 	type PluginSettingsCallbacks,
 	type PluginStart,
 } from "../../../src/ui/overlays/plugins/settings";
-import { currentTheme, setCurrentTheme } from "@linxiraos/pi-tui/theme/runtime";
+import { currentTheme, setCurrentTheme } from "@oh-my-pi/pi-tui/theme/runtime";
 
 const restoreTheme = currentTheme();
 afterAll(() => setCurrentTheme(restoreTheme));
@@ -25,11 +28,6 @@ const npm = (name: string, opts: Partial<InstalledPlugin> = {}): InstalledPlugin
 	manifest: { version: "1.2.3", description: `desc ${name}` },
 	enabledFeatures: null,
 	enabled: true,
-	storage: {
-		dataDir: `/cache/npm/${name}/data`,
-		cacheDir: `/cache/npm/${name}/cache`,
-		stateDir: `/cache/npm/${name}/state`,
-	},
 	...opts,
 });
 
@@ -268,11 +266,11 @@ describe("marketplace plugin detail", () => {
 	it("shortens home-relative install paths to ~ before rendering", async () => {
 		spies.push(spyOn(PluginManager.prototype, "getPlugin").mockResolvedValue(undefined));
 		const home = os.homedir();
-		const installPath = `${home}/.zeta/cache/plugins/sample@mkt`;
+		const installPath = `${home}/.omp/cache/plugins/sample@mkt`;
 		const page = openPage({}, { kind: "mkt", plugin: marketplace("sample@mkt", { entry: { installPath } }) });
 		try {
-			const text = await page.until("~/.zeta/cache/plugins/sample@mkt");
-			expect(text).toContain("~/.zeta/cache/plugins/sample@mkt");
+			const text = await page.until("~/.omp/cache/plugins/sample@mkt");
+			expect(text).toContain("~/.omp/cache/plugins/sample@mkt");
 			expect(text).not.toContain(home);
 		} finally {
 			page.dispose();

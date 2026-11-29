@@ -2,19 +2,14 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "bun:test";
 import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
-import { resetSettingsForTest, Settings } from "@linxiraos/zeta/config/settings";
-import { AgentStorage } from "@linxiraos/zeta/session/agent-storage";
-import { getProjectAgentDir, removeSyncWithRetries, Snowflake } from "@linxiraos/pi-utils";
+import { resetSettingsForTest, Settings } from "@oh-my-pi/pi-coding-agent/config/settings";
+import { AgentStorage } from "@oh-my-pi/pi-coding-agent/session/agent-storage";
+import { getProjectAgentDir, removeSyncWithRetries, Snowflake } from "@oh-my-pi/pi-utils";
 import { YAML } from "bun";
-import {
-	beginSettingsTest,
-	restoreEnvValue,
-	restoreSettingsTestState,
-	type SettingsTestState,
-} from "./helpers/settings-test-state";
+import { beginSettingsTest, restoreSettingsTestState, type SettingsTestState } from "./helpers/settings-test-state";
 
-import { cfgCompactionEnabled } from "@linxiraos/zeta/session/context-settings";
-import { cfgEnabledModels, cfgModelRoleStorage } from "@linxiraos/zeta/config/model-settings";
+import { cfgCompactionEnabled } from "@oh-my-pi/pi-coding-agent/session/context-settings";
+import { cfgEnabledModels, cfgModelRoleStorage } from "@oh-my-pi/pi-coding-agent/config/model-settings";
 
 it("applies project role mutations over active runtime overrides", () => {
 	const settings = Settings.isolated({});
@@ -213,14 +208,9 @@ describe("Settings.reloadForCwd", () => {
 		let startDir: string;
 		let scopedProject: string;
 		let bareProject: string;
-		let originalForeignSources: string | undefined;
 
 		beforeEach(() => {
 			resetSettingsForTest();
-			// `.claude/settings.json` is a foreign project source; these cases pin its
-			// precedence against the native project layer.
-			originalForeignSources = process.env.ZETA_FOREIGN_PROJECT_SOURCES;
-			process.env.ZETA_FOREIGN_PROJECT_SOURCES = "claude";
 			testDir = path.join(os.tmpdir(), "test-reload-cwd", Snowflake.next());
 			agentDir = path.join(testDir, "agent");
 			startDir = path.join(testDir, "start");
@@ -238,7 +228,6 @@ describe("Settings.reloadForCwd", () => {
 		});
 
 		afterEach(() => {
-			restoreEnvValue("ZETA_FOREIGN_PROJECT_SOURCES", originalForeignSources);
 			resetSettingsForTest();
 			// Persisted instances open agent.db under testDir; close it before the directory goes away.
 			AgentStorage.close();
@@ -269,20 +258,20 @@ describe("Settings.reloadForCwd", () => {
 			try {
 				await expect(settings.reloadForCwd(bareProject)).rejects.toThrow("simulated save failure");
 				expect(settings.getCwd()).toBe(path.normalize(startDir));
-				expect(await Bun.file(path.join(bareProject, ".zeta", "config.yml")).exists()).toBe(false);
+				expect(await Bun.file(path.join(bareProject, ".omp", "config.yml")).exists()).toBe(false);
 			} finally {
 				mkdirSpy.mockRestore();
 			}
 
 			await settings.flush();
-			expect(YAML.parse(await Bun.file(path.join(startDir, ".zeta", "config.yml")).text())).toEqual({
+			expect(YAML.parse(await Bun.file(path.join(startDir, ".omp", "config.yml")).text())).toEqual({
 				modelRoles: { default: "anthropic/project" },
 			});
 		});
 
 		it("writes project model roles only to the project YAML", async () => {
 			const settings = await Settings.init({ cwd: startDir, agentDir });
-			const projectConfigPath = path.join(startDir, ".zeta", "config.yml");
+			const projectConfigPath = path.join(startDir, ".omp", "config.yml");
 			const globalConfigPath = path.join(agentDir, "config.yml");
 
 			settings.setProjectModelRole("default", "anthropic/claude-sonnet-4-5");
@@ -297,7 +286,7 @@ describe("Settings.reloadForCwd", () => {
 		});
 		it("does not copy unedited roles from other project settings providers", async () => {
 			await Bun.write(
-				path.join(scopedProject, ".zeta", "settings.json"),
+				path.join(scopedProject, ".omp", "settings.json"),
 				JSON.stringify({ modelRoles: { default: "anthropic/external" } }),
 			);
 			const settings = await Settings.init({ cwd: scopedProject, agentDir });
@@ -305,30 +294,10 @@ describe("Settings.reloadForCwd", () => {
 			settings.setProjectModelRole("smol", "anthropic/project-smol");
 			await settings.flush();
 
-			expect(YAML.parse(await Bun.file(path.join(scopedProject, ".zeta", "config.yml")).text())).toEqual({
+			expect(YAML.parse(await Bun.file(path.join(scopedProject, ".omp", "config.yml")).text())).toEqual({
 				modelRoles: { smol: "anthropic/project-smol" },
 			});
 			expect(settings.getProjectModelRole("default")).toBe("anthropic/external");
-		});
-
-		it("reapplies only native model roles over normal project-provider precedence", async () => {
-			await Bun.write(
-				path.join(scopedProject, ".claude", "settings.json"),
-				JSON.stringify({
-					compaction: { enabled: true },
-					modelRoles: { default: "anthropic/claude" },
-				}),
-			);
-			await Bun.write(
-				path.join(scopedProject, ".zeta", "config.yml"),
-				"compaction:\n  enabled: false\nmodelRoles:\n  default: anthropic/native\n",
-			);
-
-			const settings = await Settings.init({ cwd: scopedProject, agentDir });
-
-			expect(settings.getModelRole("default")).toBe("anthropic/native");
-			expect(settings.getProjectModelRole("default")).toBe("anthropic/native");
-			expect(cfgCompactionEnabled.get(settings)).toBe(true);
 		});
 
 		it("merges concurrent role writes under the project file lock", async () => {
@@ -339,7 +308,7 @@ describe("Settings.reloadForCwd", () => {
 
 			await Promise.all([first.flush(), second.flush()]);
 
-			expect(YAML.parse(await Bun.file(path.join(startDir, ".zeta", "config.yml")).text())).toEqual({
+			expect(YAML.parse(await Bun.file(path.join(startDir, ".omp", "config.yml")).text())).toEqual({
 				modelRoles: {
 					default: "anthropic/default",
 					smol: "anthropic/smol",
@@ -349,10 +318,7 @@ describe("Settings.reloadForCwd", () => {
 
 		it("reports project roles over global role fallbacks", async () => {
 			await Bun.write(path.join(agentDir, "config.yml"), "modelRoles:\n  default: anthropic/global\n");
-			await Bun.write(
-				path.join(scopedProject, ".zeta", "config.yml"),
-				"modelRoles:\n  default: anthropic/project\n",
-			);
+			await Bun.write(path.join(scopedProject, ".omp", "config.yml"), "modelRoles:\n  default: anthropic/project\n");
 
 			const settings = await Settings.init({ cwd: scopedProject, agentDir });
 
@@ -364,10 +330,7 @@ describe("Settings.reloadForCwd", () => {
 
 		it("falls back to the global role after reloading a project without config", async () => {
 			await Bun.write(path.join(agentDir, "config.yml"), "modelRoles:\n  default: anthropic/global\n");
-			await Bun.write(
-				path.join(scopedProject, ".zeta", "config.yml"),
-				"modelRoles:\n  default: anthropic/project\n",
-			);
+			await Bun.write(path.join(scopedProject, ".omp", "config.yml"), "modelRoles:\n  default: anthropic/project\n");
 			const settings = await Settings.init({ cwd: scopedProject, agentDir });
 			expect(settings.getModelRole("default")).toBe("anthropic/project");
 
@@ -380,7 +343,7 @@ describe("Settings.reloadForCwd", () => {
 		it("keeps JSON-backed project roles cleared across later assignments and reload", async () => {
 			await Bun.write(path.join(agentDir, "config.yml"), "modelRoles:\n  default: anthropic/global\n");
 			await Bun.write(
-				path.join(scopedProject, ".zeta", "settings.json"),
+				path.join(scopedProject, ".omp", "settings.json"),
 				JSON.stringify({ modelRoles: { default: "anthropic/project" } }),
 			);
 			const settings = await Settings.init({ cwd: scopedProject, agentDir });
@@ -391,7 +354,7 @@ describe("Settings.reloadForCwd", () => {
 			await settings.flush();
 
 			expect(settings.getModelRole("default")).toBe("anthropic/global");
-			expect(YAML.parse(await Bun.file(path.join(scopedProject, ".zeta", "config.yml")).text())).toEqual({
+			expect(YAML.parse(await Bun.file(path.join(scopedProject, ".omp", "config.yml")).text())).toEqual({
 				modelRoles: { default: null, smol: "anthropic/project-smol" },
 			});
 			const reloaded = await Settings.loadIsolated({ cwd: scopedProject, agentDir });

@@ -1,8 +1,4 @@
 One cell per call; top-level state persists, including across compaction.{{#if spawns}} Subagents have separate kernels.{{/if}}
-
-## Batching independent calls
-When a task needs 2+ independent calls, bulk classification, or tabular aggregation, prefer one cell over many separate assistant/tool-result turns: intermediate data stays in the kernel instead of being re-sent each turn. This is not a reason to batch a single trivial call. Normal failure and approval rules still apply; never use a cell to bypass them.
-
 A cell without `timeout` stops after {{timeoutDefault}}s{{#if timeoutRaisable}}; pass a larger `timeout` for slow subprocesses, network calls or large scans{{/if}}.
 {{#if spawns}}
 {{#if eagerDelegation}}
@@ -30,9 +26,9 @@ print(value, ...)  log(message)  phase(title)  env(key?, value?)
 read(path, offset?, limit?)  write(path, content)  output(*ids, format?, query?, offset?, limit?); JS: await read(…)  await write(…)  await output(…)
 wait(handles, timeout?=None, raise_errors?=True); JS: await wait(…) — agent/completion barrier, ordered results; raise_errors=False retains failures
 await tool.<name>(args) — session tool; `args` is its parameter object
-sh(command, cwd?, timeout?); JS: await sh(…) or await sh`cmd ${arg}` — embedded bash engine, runs to completion (never backgrounded)
+sh(command, timeout?); JS: await sh(…) or await sh`cmd ${arg}` — embedded bash engine, runs to completion (never backgrounded)
   returns stdout+stderr; non-zero exit raises ShellError (.exit_code/.exitCode, .output)
-  JS interpolations are shell-quoted; starts in the session cwd unless cwd is given
+  JS interpolations are shell-quoted; each call starts in the session cwd
 ```
 {{else}}
 `await` marks async helpers; the rest are sync.
@@ -43,8 +39,8 @@ print(value, ...)  log(message)  phase(title)  env(key?, value?)
 read(path, offset?, limit?)  write(path, content)  output(*ids, format?, query?, offset?, limit?)
 wait(handles, timeout?=None, raise_errors?=True) — agent/completion barrier, ordered results; `raise_errors=False` retains failures.
 await tool.<name>(args) — session tool; `args` is its parameter object
-sh(command, cwd?, timeout?) — embedded bash engine, runs to completion (never backgrounded)
-  returns stdout+stderr; non-zero exit raises ShellError (`.exit_code`, `.output`); starts in the session cwd unless `cwd` is given
+sh(command, timeout?) — embedded bash engine, runs to completion (never backgrounded)
+  returns stdout+stderr; non-zero exit raises ShellError (`.exit_code`, `.output`); each call starts in the session cwd
 ```
 {{/if}}
 {{#if js}}
@@ -54,9 +50,9 @@ print(value, ...)  log(message)  phase(title)  env(key?, value?)
 await read(path, offset?, limit?)  await write(path, content)  await output(...ids, { format?, query?, offset?, limit? })
 await wait(handles, { timeout?, raiseErrors? }) — agent/completion barrier, ordered results; `raiseErrors: false` retains failures.
 await tool.<name>(args) — session tool; `args` is its parameter object
-await sh(command, { cwd?, timeout? })  await sh`cmd ${arg}` — embedded bash engine, runs to completion (never backgrounded)
+await sh(command, { timeout? })  await sh`cmd ${arg}` — embedded bash engine, runs to completion (never backgrounded)
   resolves to stdout+stderr; non-zero exit throws ShellError (`.exitCode`, `.output`)
-  interpolations are shell-quoted; starts in the session cwd unless `cwd` is given
+  interpolations are shell-quoted; each call starts in the session cwd
 ```
 {{/if}}
 {{/ifAll}}
@@ -68,23 +64,21 @@ await sh(command, { cwd?, timeout? })  await sh`cmd ${arg}` — embedded bash en
 {{else}}
 <namespaces>
 More globals; `read` the linked docs before first use:
-
-- `judge`, `{{#if py}}judge_batch{{else}}judgeBatch{{/if}}`, `completion`: classification, bulk judgment, model calls → help://eval/judge
+- `judge`, {{#ifAll py js}}`judge_batch` (Py) / `judgeBatch` (JS){{else}}{{#if py}}`judge_batch`{{else}}`judgeBatch`{{/if}}{{/ifAll}}, `completion`: classification, bulk judgment, model calls → help://eval/judge
 - `%load`{{#if py}}, `%pip`{{/if}}{{#if js}}, `%bun add`{{/if}}, `budget`{{#if evalTools}}, `@tool`/`tool(fn)`{{/if}}: setup, installs, utilities → help://eval/helpers
-  {{#if spawns}}
+{{#if spawns}}
 - `agent`, `workpool`: background subagents, DAG waves → help://eval/agents
-  {{/if}}
-  {{#each preludes}}
+{{/if}}
+{{#each preludes}}
 - `{{name}}`{{#if summary}}: {{summary}}{{/if}} → help://eval/{{name}}
-  {{/each}}
-  {{#if firstCallPreludes}}
-  No `read` needed before first use; the guide follows the first call's result (full reference linked):
-  {{#each firstCallPreludes}}
+{{/each}}
+{{#if firstCallPreludes}}
+No `read` needed before first use; the guide follows the first call's result (full reference linked):
+{{#each firstCallPreludes}}
 - `{{name}}`{{#if summary}}: {{summary}}{{/if}} → `help://eval/{{name}}`
 {{/each}}
 {{/if}}
- </namespaces>
-
+</namespaces>
 {{#each inlinePreludes}}
 
 <{{name}}>

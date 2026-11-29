@@ -9,8 +9,8 @@
  */
 import * as path from "node:path";
 import { describe, expect, it, spyOn } from "bun:test";
-import type { AssistantMessage } from "@linxiraos/pi-ai";
-import { postmortem, TempDir } from "@linxiraos/pi-utils";
+import type { AssistantMessage } from "@oh-my-pi/pi-ai";
+import { postmortem, TempDir } from "@oh-my-pi/pi-utils";
 import { Settings } from "../../src/config/settings";
 import { runPrintMode } from "../../src/modes/print-mode";
 import type { AgentSession } from "../../src/session/agent-session";
@@ -48,6 +48,7 @@ describe("print mode disposes the session before terminating", () => {
 			state: { messages: [errorMsg] },
 			getLastAssistantMessage: () => errorMsg,
 			disableStopTimeTodoReminders: () => {},
+			waitForRunEnd: async () => {},
 			prepareForHeadlessAdvisorDrain: () => {},
 			waitForIdle: async () => {},
 			setTextOutputCommitted: () => {},
@@ -131,6 +132,7 @@ describe("print mode disposes the session before terminating", () => {
 			},
 			getLastAssistantMessage: () => abortedMsg,
 			disableStopTimeTodoReminders: () => {},
+			waitForRunEnd: async () => {},
 			prepareForHeadlessAdvisorDrain: () => {},
 			waitForIdle: async () => {},
 			setTextOutputCommitted: () => {},

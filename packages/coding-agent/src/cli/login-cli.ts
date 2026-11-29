@@ -1,5 +1,5 @@
 /**
- * `zetacode login [provider]` — the terminal counterpart of the in-session `/login`.
+ * `omp login [provider]` — the terminal counterpart of the in-session `/login`.
  *
  * Authenticates against the same credential store sessions read (local
  * `agent.db`, or the configured auth broker), including OAuth providers
@@ -8,13 +8,15 @@
  */
 import * as readline from "node:readline";
 import { getOAuthProviders } from "@linxiraos/pi-ai";
-import { CLI_BIN_NAME, getAgentDbPath, getProjectDir } from "@linxiraos/pi-utils";
+import { LoginCancelledError } from "@linxiraos/pi-ai/error";
+import { APP_NAME, getProjectDir } from "@linxiraos/pi-utils";
 import chalk from "@linxiraos/pi-utils/chalk";
+import { connectedProviderName } from "../modes/view-model/chrome/format";
 import { ModelRegistry } from "../config/model-registry";
 import { Settings } from "../config/settings";
 import { discoverAuthStorage, loadCliExtensionProviders } from "../sdk";
-import { resolveAuthBrokerConfig } from "../session/auth-broker-config";
-import { formatLoginIdentity, pickOAuthProvider, runTerminalOAuthLogin } from "./oauth-terminal";
+import { credentialStoreLabel } from "../session/auth-broker-config";
+import { formatLoginIdentity, loginFollowUps, pickOAuthProvider, runTerminalOAuthLogin } from "./oauth-terminal";
 
 /**
  * Log in to `provider`, or to one picked interactively when omitted.
@@ -36,7 +38,7 @@ export async function runLoginCommand(provider: string | undefined): Promise<voi
 		const providerId = provider ?? (await pickOAuthProvider(rl, providers));
 		const info = providers.find(p => p.id === providerId);
 		if (!info) {
-			throw new Error(`Unknown OAuth provider '${providerId}'. Run \`${CLI_BIN_NAME} login\` to pick one.`);
+			throw new Error(`Unknown OAuth provider '${providerId}'. Run \`${APP_NAME} login\` to pick one.`);
 		}
 
 		const identity = await runTerminalOAuthLogin(rl, authStorage, info.id, { openBrowser: true });
@@ -50,16 +52,22 @@ export async function runLoginCommand(provider: string | undefined): Promise<voi
 		await modelRegistry.refreshProvider(info.storeCredentialsAs ?? info.id, "online");
 
 		const who = formatLoginIdentity(identity);
-		process.stdout.write(chalk.green(`\nLogged in to ${info.name}${who ? ` as ${who}` : ""}\n`));
-		const broker = await resolveAuthBrokerConfig();
 		process.stdout.write(
-			chalk.dim(
-				broker ? `Credentials saved to auth broker ${broker.url}\n` : `Credentials saved to ${getAgentDbPath()}\n`,
-			),
+			chalk.green(`\nLogged in to ${connectedProviderName(info.id, info.name)}${who ? ` as ${who}` : ""}\n`),
 		);
+		for (const { tone, text } of loginFollowUps(info.id, identity, `\`${APP_NAME} login ${info.id}\``)) {
+			process.stdout.write(`${tone === "warning" ? chalk.yellow(text) : chalk.dim(text)}\n`);
+		}
+		const destination = await credentialStoreLabel(info.storeCredentialsAs ?? info.id);
+		process.stdout.write(chalk.dim(`Credentials saved to ${destination}\n`));
 	} catch (error) {
-		process.stderr.write(chalk.red(`Login failed: ${error instanceof Error ? error.message : String(error)}\n`));
 		process.exitCode = 1;
+		if (error instanceof LoginCancelledError) {
+			// Declining the provider's consent screen is a choice, not a failure.
+			process.stderr.write(`${error.message}\n`);
+			return;
+		}
+		process.stderr.write(chalk.red(`Login failed: ${error instanceof Error ? error.message : String(error)}\n`));
 	} finally {
 		rl.close();
 		authStorage.close();

@@ -5,7 +5,6 @@
  * Uses file-based coordination - no daemon required.
  */
 
-import { homedir } from "node:os";
 import * as fs from "node:fs";
 import { join } from "node:path";
 import type { ExtensionAPI, ExtensionContext } from "@linxiraos/zeta";
@@ -54,7 +53,7 @@ import { MessengerOverlay, type OverlayCallbacks } from "./overlay.ts";
 import { MessengerConfigOverlay } from "./config-overlay.ts";
 import { loadConfig, loadGlobalConfig, matchesAutoRegisterPath, type MessengerConfig } from "./config.ts";
 import { executeCrewAction } from "./crew/index.ts";
-import { registerEditorCommand, switchToEditorFromUi } from "./editor-command.ts";
+import { registerEditorCommand } from "./editor-command.ts";
 import { registerTeamAgentCommand } from "./teamagent-command.ts";
 import { logFeedEvent, pruneFeed } from "./feed.ts";
 import type { CrewParams } from "./crew/types.ts";

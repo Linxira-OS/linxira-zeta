@@ -1,4 +1,4 @@
-/** @jsxImportSource @linxiraos/pi-tui */
+/** @jsxImportSource @oh-my-pi/pi-tui */
 /**
  * The widget keymap: lists, menus and settings answer to the keys a program
  * binds with `setWidgetKeymap`, and to their native keys by default.

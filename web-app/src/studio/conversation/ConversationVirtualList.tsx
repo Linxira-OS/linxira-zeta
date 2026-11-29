@@ -1,6 +1,6 @@
 import { defaultRangeExtractor, useVirtualizer, type Range, type VirtualItem } from "@tanstack/react-virtual";
 import { memo, useCallback, useLayoutEffect, useRef, useState, type ReactNode, type RefObject } from "react";
-import { rememberRowHeight, rememberedRowHeight, rowHeightEstimate, type RowHeightContext } from "./rowHeightCache";
+import { rememberRowHeight, rowHeightEstimate, type RowHeightContext } from "./rowHeightCache";
 import { TYPOGRAPHY_BEFORE_CHANGE, TYPOGRAPHY_CHANGE } from "../settings/typography";
 import {
 	conversationIsFollowing,

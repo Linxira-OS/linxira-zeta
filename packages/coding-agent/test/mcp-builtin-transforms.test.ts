@@ -8,17 +8,16 @@ import { afterEach, beforeEach, describe, expect, test, vi } from "bun:test";
 import * as fs from "node:fs/promises";
 import * as os from "node:os";
 import * as path from "node:path";
-import { clearCache as clearFsCache } from "@linxiraos/zeta/capability/fs";
-import { setForeignProjectSourceConsent } from "@linxiraos/zeta/config/foreign-sources";
-import { Settings } from "@linxiraos/zeta/config/settings";
-import { cfgEvalJs } from "@linxiraos/zeta/eval/settings";
-import { loadAllMCPConfigs } from "@linxiraos/zeta/mcp/config";
-import { cfgMcpBuiltinTransforms } from "@linxiraos/zeta/mcp/settings";
-import { resolveMCPTransformContext } from "@linxiraos/zeta/mcp/transforms";
-import { getConfigRootDir, removeWithRetries, setAgentDir } from "@linxiraos/pi-utils";
-import "@linxiraos/zeta/discovery";
+import { clearCache as clearFsCache } from "@oh-my-pi/pi-coding-agent/capability/fs";
+import { Settings } from "@oh-my-pi/pi-coding-agent/config/settings";
+import { cfgEvalJs } from "@oh-my-pi/pi-coding-agent/eval/settings";
+import { loadAllMCPConfigs } from "@oh-my-pi/pi-coding-agent/mcp/config";
+import { cfgMcpBuiltinTransforms } from "@oh-my-pi/pi-coding-agent/mcp/settings";
+import { resolveMCPTransformContext } from "@oh-my-pi/pi-coding-agent/mcp/transforms";
+import { getConfigRootDir, removeWithRetries, setAgentDir } from "@oh-my-pi/pi-utils";
+import "@oh-my-pi/pi-coding-agent/discovery";
 
-const originalAgentDirEnv = process.env.ZETA_CODING_AGENT_DIR;
+const originalAgentDirEnv = process.env.PI_CODING_AGENT_DIR;
 const fallbackAgentDir = path.join(getConfigRootDir(), "agent");
 
 /** Codex Desktop's entries as it writes them on macOS and Windows, plus a server that only shares the name. */
@@ -58,18 +57,14 @@ describe("built-in MCP transforms", () => {
 
 	beforeEach(async () => {
 		originalHome = process.env.HOME;
-		tempHome = await fs.mkdtemp(path.join(os.tmpdir(), "zeta-mcp-transform-home-"));
-		projectDir = await fs.mkdtemp(path.join(os.tmpdir(), "zeta-mcp-transform-project-"));
-		userAgentDir = await fs.mkdtemp(path.join(os.tmpdir(), "zeta-mcp-transform-agent-"));
+		tempHome = await fs.mkdtemp(path.join(os.tmpdir(), "omp-mcp-transform-home-"));
+		projectDir = await fs.mkdtemp(path.join(os.tmpdir(), "omp-mcp-transform-project-"));
+		userAgentDir = await fs.mkdtemp(path.join(os.tmpdir(), "omp-mcp-transform-agent-"));
 		process.env.HOME = tempHome;
 		vi.spyOn(os, "homedir").mockReturnValue(tempHome);
 		setAgentDir(userAgentDir);
 		clearFsCache();
 		await Bun.write(path.join(projectDir, ".codex", "config.toml"), CODEX_CONFIG);
-		// A foreign project source (`.codex/`) is inert until the operator
-		// approves it for this repository; these tests exercise the transforms,
-		// not that consent gate.
-		setForeignProjectSourceConsent("codex", projectDir, true, userAgentDir);
 	});
 
 	afterEach(async () => {
@@ -79,7 +74,7 @@ describe("built-in MCP transforms", () => {
 			setAgentDir(originalAgentDirEnv);
 		} else {
 			setAgentDir(fallbackAgentDir);
-			delete process.env.ZETA_CODING_AGENT_DIR;
+			delete process.env.PI_CODING_AGENT_DIR;
 		}
 		if (originalHome === undefined) delete process.env.HOME;
 		else process.env.HOME = originalHome;
@@ -106,9 +101,9 @@ describe("built-in MCP transforms", () => {
 
 	test("an explicit enable outranks the drop", async () => {
 		// `/mcp enable` on another tool's server lands in the user allowlist; on
-		// an zeta-owned entry it writes `enabled: true`.
+		// an omp-owned entry it writes `enabled: true`.
 		await writeJson(path.join(userAgentDir, "mcp.json"), { mcpServers: {}, enabledServers: ["codex_js"] });
-		await writeJson(path.join(projectDir, ".zeta", "mcp.json"), {
+		await writeJson(path.join(projectDir, ".omp", "mcp.json"), {
 			mcpServers: {
 				kept_repl: { command: "/opt/a/node_repl", enabled: true },
 				bare_repl: { command: "/opt/b/node_repl" },
@@ -122,9 +117,9 @@ describe("built-in MCP transforms", () => {
 	});
 
 	test("does not report a match under a name a higher-priority server owns", async () => {
-		// The zeta-owned `codex_js` is the one that connects; Codex's same-named
+		// The omp-owned `codex_js` is the one that connects; Codex's same-named
 		// entry was shadowed already, so listing it as replaced would be wrong.
-		await writeJson(path.join(projectDir, ".zeta", "mcp.json"), { mcpServers: { codex_js: { command: "mine" } } });
+		await writeJson(path.join(projectDir, ".omp", "mcp.json"), { mcpServers: { codex_js: { command: "mine" } } });
 
 		const { dropped, result } = await load(true);
 

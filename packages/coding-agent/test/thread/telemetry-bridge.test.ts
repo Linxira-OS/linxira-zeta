@@ -7,15 +7,10 @@ import type {
 	CostEstimatorContext,
 	TelemetryAttributeContext,
 	TelemetryHookContext,
-} from "@linxiraos/pi-agent-core";
+} from "@oh-my-pi/pi-agent-core";
 import { context, type Span, SpanStatusCode, trace } from "@opentelemetry/api";
 import { AsyncLocalStorageContextManager } from "@opentelemetry/context-async-hooks";
-import {
-	BasicTracerProvider,
-	InMemorySpanExporter,
-	type ReadableSpan,
-	SimpleSpanProcessor,
-} from "@opentelemetry/sdk-trace-base";
+import { InMemorySpanExporter, type ReadableSpan, SimpleSpanProcessor, TracerProvider } from "@opentelemetry/sdk-trace";
 import type { MainThreadLink } from "../../src/thread/protocol";
 import { type RpcFrame, RpcLink } from "../../src/thread/rpc";
 import type { WorkerPeer } from "../../src/thread/services";
@@ -24,7 +19,7 @@ import type { TelemetryProbe, TelemetryTestGlobals } from "../fixtures/telemetry
 
 describe("telemetry thread service", () => {
 	const exporter = new InMemorySpanExporter();
-	const provider = new BasicTracerProvider({ spanProcessors: [new SimpleSpanProcessor(exporter)] });
+	const provider = new TracerProvider({ spanProcessors: [new SimpleSpanProcessor({ exporter })] });
 	const tracer = provider.getTracer("telemetry-bridge-test");
 	let contextManager: AsyncLocalStorageContextManager | undefined;
 	let worker: Worker | undefined;
@@ -181,7 +176,7 @@ describe("telemetry thread service", () => {
 
 		const chat = finished("chat mock-model");
 		expect(chat.parentSpanContext?.spanId).toBe(report.invokeSpanId);
-		expect(chat.attributes["zeta.gen_ai.cost.estimated_usd"]).toBe(0.42);
+		expect(chat.attributes["omp.gen_ai.cost.estimated_usd"]).toBe(0.42);
 		expect(estimates).toHaveLength(1);
 		expect(estimates[0]?.usage.inputTokens).toBe(10);
 
@@ -224,7 +219,7 @@ describe("telemetry thread service", () => {
 		// costEstimator: the provider's class-based cost, getters included.
 		expect(estimates).toHaveLength(1);
 		expect(estimates[0]?.usageCost).toMatchObject({ input: 0.1, output: 0.15, total: 0.25, billable: true });
-		expect(chat.attributes["zeta.gen_ai.cost.estimated_usd"]).toBe(0.42);
+		expect(chat.attributes["omp.gen_ai.cost.estimated_usd"]).toBe(0.42);
 
 		// onChatUsage: class-based headers as data, and main's real chat span.
 		expect(chatUsages).toHaveLength(1);

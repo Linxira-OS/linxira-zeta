@@ -3,9 +3,9 @@
  *
  * `LocalBlobBackend` runs everything in-process — either a loopback HTTP
  * server behind a tunnel/direct exposure (serve mode) or a push-once uploader
- * (upload mode). The zeta daemon's `blob` module hosts one per project and
+ * (upload mode). The omp daemon's `blob` module hosts one per project and
  * config, and `service.ts` reaches it through the same {@link BlobBackend}
- * contract so every zeta process reuses one exposure and one URL per blob.
+ * contract so every omp process reuses one exposure and one URL per blob.
  *
  * Design invariants:
  * - **Stable, multi-use URLs.** A blob's URL is keyed by content hash for the
@@ -23,8 +23,8 @@
 import * as fs from "node:fs";
 import * as path from "node:path";
 import { logger } from "@linxiraos/pi-utils";
-import type { BlobDestinationId } from "./destinations";
-import { type ExposureConfig, type ExposureKind, probeExposureHealth, startExposure } from "./exposure";
+import { isServeKind } from "./destinations";
+import { type ExposureConfig, probeExposureHealth, startExposure } from "./exposure";
 import type {
 	BlobBrokerDoctorCheck,
 	BlobBrokerProbeResponse,
@@ -62,21 +62,7 @@ export interface BlobBackend {
 	stop(): void;
 }
 
-const SERVE_KINDS: Readonly<Partial<Record<BlobDestinationId, true>>> = {
-	cloudflared: true,
-	ngrok: true,
-	tailscale: true,
-	ssh: true,
-	direct: true,
-	"localhost-run": true,
-	pinggy: true,
-	devtunnel: true,
-	zrok: true,
-	bore: true,
-	"named-cloudflared": true,
-};
-
-/** `url` without userinfo (`user:password@`), for logs and the `zetacode ps` label. */
+/** `url` without userinfo (`user:password@`), for logs and the `omp ps` label. */
 export function redactUrl(url: string): string {
 	try {
 		const parsed = new URL(url);
@@ -87,16 +73,6 @@ export function redactUrl(url: string): string {
 	} catch {
 		return "(unparseable url)";
 	}
-}
-
-/** Whether a destination exposes the local blob server. */
-export function isServeKind(kind: BlobDestinationId): kind is ExposureKind {
-	return SERVE_KINDS[kind] === true;
-}
-
-/** Whether a configured destination bypasses the local serving path. */
-export function isUploaderKind(kind: BlobDestinationId): boolean {
-	return !isServeKind(kind);
 }
 
 /** Longest render-on-fetch a caller may allow before the fetch answers 410. */
@@ -171,7 +147,7 @@ export class LocalBlobBackend implements BlobBackend {
 				port: 0,
 				idleTimeout: SERVER_IDLE_TIMEOUT_S,
 				fetch: request => {
-					if (new URL(request.url).pathname === "/.well-known/zeta-blob-health") {
+					if (new URL(request.url).pathname === "/.well-known/omp-blob-health") {
 						return new Response(null, { status: 204 });
 					}
 					return this.#store.serve(request);

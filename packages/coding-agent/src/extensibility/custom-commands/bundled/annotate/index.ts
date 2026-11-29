@@ -1,10 +1,5 @@
-import type {
-	CustomCommand,
-	CustomCommandAPI,
-	CustomCommandContext,
-} from "../../../../extensibility/custom-commands/types";
+import type { CustomCommandAPI, CustomCommandContext } from "../../../../extensibility/custom-commands/types";
 import { parseCommandArgs } from "../../../../utils/command-args";
-import { M } from "../../../../i18n";
 import type { AutocompleteItem } from "../../../../autocomplete/autocomplete";
 import { CombinedAutocompleteProvider } from "../../../../autocomplete/autocomplete";
 import type { CodeReviewOverlayResult, TextReviewSource } from "./annotation-types";
@@ -343,9 +338,8 @@ export async function runAnnotateCommand(
 	return undefined;
 }
 
-export class AnnotateCommand implements CustomCommand {
-	name = "annotate";
-	description = () => M.cmdAnnotate;
+/** Annotation command execution and argument completion, loaded on demand by the descriptor. */
+export class AnnotationRuntime {
 	#fileCompletionProvider: CombinedAutocompleteProvider | undefined;
 	#fileCompletionCwd: string | undefined;
 
@@ -363,5 +357,3 @@ export class AnnotateCommand implements CustomCommand {
 		return runAnnotateCommand(this.api, rawArgs ?? args.join(" "), ctx);
 	}
 }
-
-export default AnnotateCommand;

@@ -7,9 +7,9 @@
  * messages queue until {@link FakeTern.pump}, as a real terminal answers
  * asynchronously; a {@link ManualClock} drives timers.
  */
-import type { InputEvent, TerminalCapabilities, TerminalDriver } from "@linxiraos/pi-tui/driver/contract";
-import type { NativeClock } from "@linxiraos/pi-tui/native/connection";
-import { TSP_KINDS, type TspEvent, type TspFrame, type TspNode, type TspOp } from "@linxiraos/pi-wire";
+import type { InputEvent, TerminalCapabilities, TerminalDriver } from "@oh-my-pi/pi-tui/driver/contract";
+import type { NativeClock } from "@oh-my-pi/pi-tui/native/connection";
+import { TSP_KINDS, type TspEvent, type TspFrame, type TspNode, type TspOp } from "@oh-my-pi/pi-wire";
 
 export interface FakeTernOptions {
 	cols?: number;
@@ -49,7 +49,7 @@ export const sha256 = (bytes: Uint8Array): string => new Bun.CryptoHasher("sha25
 
 /**
  * A surface's document as the terminal holds it: only the surface's root
- * (its id) until the program adds the `main`, `dock`, `layer` and `side` regions.
+ * (its id) until the program adds the `main`, `dock` and `layer` regions.
  */
 export class ModelDocument {
 	readonly nodes = new Map<string, ModelNode>();
@@ -65,10 +65,10 @@ export class ModelDocument {
 		this.nodes.set(root, { id: root, k: "col", p: {}, c: [], parent: null });
 	}
 
-	/** `x keep:true`: the live-only regions (`dock`, `layer`, `side`) and the focus go; `main` stays. */
+	/** `x keep:true`: the live-only regions (`dock`, `layer`) and the focus go; `main` stays. */
 	close(): void {
 		const root = this.nodes.get(this.root)!;
-		for (const region of ["dock", "layer", "side"]) {
+		for (const region of ["dock", "layer"]) {
 			if (this.nodes.get(region)?.parent !== this.root) continue;
 			this.#remove(region);
 			root.c = root.c.filter(id => id !== region);
@@ -266,6 +266,8 @@ const CAPABILITIES: TerminalCapabilities = {
 	multiplexer: null,
 	textSizing: false,
 	tsp: true,
+	emoji: { vs16Wide: false, bareFits: false },
+	styledUnderlines: false,
 };
 
 /** See the module docs. */

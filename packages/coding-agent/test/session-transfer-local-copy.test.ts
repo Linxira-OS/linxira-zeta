@@ -3,18 +3,18 @@ import * as fs from "node:fs";
 import * as fsp from "node:fs/promises";
 import * as os from "node:os";
 import * as path from "node:path";
-import type { FileEntry, SessionHeader } from "@linxiraos/zeta/session/session-entries";
-import { closeSessionIndex } from "@linxiraos/zeta/session/session-index";
-import { findSessionFiles } from "@linxiraos/zeta/session/session-listing";
-import { loadEntriesFromFile } from "@linxiraos/zeta/session/session-loader";
-import { SessionManager } from "@linxiraos/zeta/session/session-manager";
+import type { FileEntry, SessionHeader } from "@oh-my-pi/pi-coding-agent/session/session-entries";
+import { closeSessionIndex } from "@oh-my-pi/pi-coding-agent/session/session-index";
+import { findSessionFiles } from "@oh-my-pi/pi-coding-agent/session/session-listing";
+import { loadEntriesFromFile } from "@oh-my-pi/pi-coding-agent/session/session-loader";
+import { SessionManager } from "@oh-my-pi/pi-coding-agent/session/session-manager";
 import {
 	lastSessionTransfer,
 	markSessionMoved,
 	packSession,
 	unpackSession,
-} from "@linxiraos/zeta/session/session-transfer";
-import { getConfigRootDir, setAgentDir } from "@linxiraos/pi-utils";
+} from "@oh-my-pi/pi-coding-agent/session/session-transfer";
+import { getConfigRootDir, setAgentDir } from "@oh-my-pi/pi-utils";
 import { makeAssistantMessage } from "./session-manager/helpers";
 
 function headerOf(entries: FileEntry[]): SessionHeader {
@@ -41,13 +41,13 @@ async function appendTurn(sessionFile: string, text: string): Promise<void> {
 	await session.close();
 }
 
-describe("zetacode session unpack against a local copy", () => {
+describe("omp session unpack against a local copy", () => {
 	let root: string;
 	let laptopAgent: string;
 	let cloudAgent: string;
 	let laptopCwd: string;
 	let cloudCwd: string;
-	const originalAgentDir = process.env.ZETA_CODING_AGENT_DIR;
+	const originalAgentDir = process.env.PI_CODING_AGENT_DIR;
 
 	beforeEach(async () => {
 		root = await fsp.mkdtemp(path.join(os.tmpdir(), "omp-session-transfer-copy-"));
@@ -66,7 +66,7 @@ describe("zetacode session unpack against a local copy", () => {
 			setAgentDir(originalAgentDir);
 		} else {
 			setAgentDir(path.join(getConfigRootDir(), "agent"));
-			delete process.env.ZETA_CODING_AGENT_DIR;
+			delete process.env.PI_CODING_AGENT_DIR;
 		}
 		await fsp.rm(root, { recursive: true, force: true });
 	});

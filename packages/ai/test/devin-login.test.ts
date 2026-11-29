@@ -1,18 +1,18 @@
 import { Database } from "bun:sqlite";
 import { describe, expect, test } from "bun:test";
-import { AuthStorage, SqliteAuthCredentialStore } from "@linxiraos/pi-ai/auth-storage";
-import { getProviderDefinition } from "@linxiraos/pi-ai/registry";
-import type { OAuthController } from "@linxiraos/pi-ai/registry/oauth/types";
-import { devinUsageProvider } from "@linxiraos/pi-ai/usage/devin";
+import { AuthStorage, SqliteAuthCredentialStore } from "@oh-my-pi/pi-ai/auth-storage";
+import { getProviderDefinition } from "@oh-my-pi/pi-ai/registry";
+import type { OAuthController } from "@oh-my-pi/pi-ai/registry/oauth/types";
+import { devinUsageProvider } from "@oh-my-pi/pi-ai/usage/devin";
 import {
 	DevinPlanInfoSchema,
 	GetUserStatusRequestSchema,
 	GetUserStatusResponseSchema,
 	PlanInfoSchema,
 	UserStatusSchema,
-} from "@linxiraos/pi-catalog/discovery/devin-proto";
-import { create, fromBinary, toBinary } from "@linxiraos/pi-catalog/discovery/protobuf";
-import type { FetchImpl } from "@linxiraos/pi-catalog/types";
+} from "@oh-my-pi/pi-catalog/discovery/devin-proto";
+import { create, fromBinary, toBinary } from "@oh-my-pi/pi-catalog/discovery/protobuf";
+import type { FetchImpl } from "@oh-my-pi/pi-catalog/types";
 
 describe("Devin CLI login", () => {
 	test("exchanges callback code with CLI token JSON endpoint", async () => {

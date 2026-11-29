@@ -1,6 +1,6 @@
 import { describe, expect, it } from "bun:test";
-import "@linxiraos/zeta/tools/yield";
-import { subprocessToolRegistry } from "@linxiraos/zeta/task/subprocess-tool-registry";
+import "@oh-my-pi/pi-coding-agent/tools/yield";
+import { subprocessToolRegistry } from "@oh-my-pi/pi-coding-agent/task/subprocess-tool-registry";
 
 describe("yield subprocess extraction", () => {
 	const handler = subprocessToolRegistry.getHandler("yield");
@@ -16,7 +16,6 @@ describe("yield subprocess extraction", () => {
 					status: "success",
 					data: { ok: true },
 					type: ["notes"],
-					useLastTurn: true,
 				},
 			},
 			isError: false,
@@ -26,9 +25,6 @@ describe("yield subprocess extraction", () => {
 			data: { ok: true },
 			error: undefined,
 			type: ["notes"],
-			useLastTurn: true,
-			complete: undefined,
-			schemaOverridden: undefined,
 		});
 	});
 
@@ -64,7 +60,7 @@ describe("yield subprocess extraction", () => {
 				toolCallId: "call-terminal-string",
 				result: {
 					content: [{ type: "text", text: "Result submitted." }],
-					details: { status: "success", type: "summary", useLastTurn: true },
+					details: { status: "success", type: "summary" },
 				},
 				isError: false,
 			}),

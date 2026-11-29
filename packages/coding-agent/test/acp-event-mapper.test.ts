@@ -2,8 +2,8 @@ import { describe, expect, it } from "bun:test";
 import * as fs from "node:fs";
 import * as os from "node:os";
 import path from "node:path";
-import { type } from "@linxiraos/zeta-schema";
-import type { AgentSideConnection, SessionNotification } from "@linxiraos/pi-utils/acp";
+import { type } from "@oh-my-pi/omptype";
+import type { AgentSideConnection, SessionNotification } from "@oh-my-pi/pi-utils/acp";
 
 const arkSessionNotification = type({
 	sessionId: "string",
@@ -13,18 +13,18 @@ const arkSessionNotification = type({
 	},
 });
 
-import type { Model } from "@linxiraos/pi-ai";
-import { buildModel } from "@linxiraos/pi-catalog/build";
-import { Settings } from "@linxiraos/zeta/config/settings";
-import { AcpAgent } from "@linxiraos/zeta/modes/acp/acp-agent";
+import type { Model } from "@oh-my-pi/pi-ai";
+import { buildModel } from "@oh-my-pi/pi-catalog/build";
+import { Settings } from "@oh-my-pi/pi-coding-agent/config/settings";
+import { AcpAgent } from "@oh-my-pi/pi-coding-agent/modes/acp/acp-agent";
 import {
 	buildToolCallStartUpdate,
 	mapAgentSessionEventToAcpSessionUpdates,
 	mapToolKind,
 	normalizeReplayToolArguments,
-} from "@linxiraos/zeta/modes/acp/acp-event-mapper";
-import type { AgentSession, AgentSessionEvent } from "@linxiraos/zeta/session/agent-session";
-import { SessionManager } from "@linxiraos/zeta/session/session-manager";
+} from "@oh-my-pi/pi-coding-agent/modes/acp/acp-event-mapper";
+import type { AgentSession, AgentSessionEvent } from "@oh-my-pi/pi-coding-agent/session/agent-session";
+import { SessionManager } from "@oh-my-pi/pi-coding-agent/session/session-manager";
 import { expectAcpStructure } from "./helpers/acp-schema";
 
 function makeAssistantMessage(text: string) {
@@ -75,6 +75,7 @@ class ReplayTestSession {
 	sessionManager: SessionManager;
 	sessionId: string;
 	model: Model | undefined = TEST_MODEL;
+	modelRegistry = { awaitBackgroundRefresh: async (): Promise<void> => {} };
 	thinkingLevel: string | undefined;
 	customCommands: [] = [];
 	skills: [] = [];
@@ -102,10 +103,6 @@ class ReplayTestSession {
 
 	setMcpServerInstructionsSource(_source: unknown): void {}
 
-	getEnabledToolNames(): string[] {
-		return [];
-	}
-
 	registerSessionChangeCallback(_callback: () => void): () => void {
 		return () => {};
 	}
@@ -115,10 +112,6 @@ class ReplayTestSession {
 	}
 
 	async refreshMCPTools(_tools: unknown): Promise<void> {}
-
-	runToolRegistryMutation<T>(mutation: () => Promise<T>): Promise<T> {
-		return mutation();
-	}
 }
 
 describe("ACP event mapper", () => {
@@ -1018,6 +1011,12 @@ describe("ACP event mapper", () => {
 		}
 	});
 
+	it("labels a replayed intent without changing its raw input", () => {
+		const args = { i: "Checking timing: Does Retry-After override the timer?" };
+		const update = buildToolCallStartUpdate({ toolCallId: "timing", toolName: "probe", args });
+		expect(update).toMatchObject({ title: "Checking timing", rawInput: { i: args.i } });
+	});
+
 	it("keeps malformed replay arguments as raw input without command content", () => {
 		const replayArgs = normalizeReplayToolArguments("{not json");
 		const update = buildToolCallStartUpdate({
@@ -1259,30 +1258,30 @@ describe("ACP event mapper", () => {
 		expect(update.locations).toEqual([{ path: "src/current.ts" }, { path: "src/old.ts" }, { path: "src/new.ts" }]);
 	});
 
-	it("maps xd:// device writes to an execute call with no fabricated file location", () => {
+	it("maps a control-URL write to an execute call with no fabricated file location", () => {
 		const update = buildToolCallStartUpdate({
-			toolCallId: "toolu_xd_write",
+			toolCallId: "toolu_proc_write",
 			toolName: "write",
-			args: { path: "xd://github", content: '{"op":"repo_view"}' },
+			args: { path: "proc://build-42/kill", content: "" },
 			cwd: path.resolve("/repo"),
 		});
 
 		expectAcpStructure(arkSessionNotification, { sessionId: "session-1", update });
 		expect(update).toMatchObject({
 			sessionUpdate: "tool_call",
-			title: "xd://github",
+			title: "proc://build-42/kill",
 			kind: "execute",
 		});
 		expect("locations" in update).toBe(false);
 	});
 
-	it("keeps xd:// discovery reads as read kind and plain file writes as edit", () => {
+	it("keeps help:// doc-topic reads as read kind and plain file writes as edit", () => {
 		const discovery = buildToolCallStartUpdate({
-			toolCallId: "toolu_xd_read",
+			toolCallId: "toolu_help_read",
 			toolName: "read",
-			args: { path: "xd://lsp" },
+			args: { path: "help://eval/helpers" },
 		});
-		expect(discovery).toMatchObject({ title: "xd://lsp", kind: "read" });
+		expect(discovery).toMatchObject({ title: "help://eval/helpers", kind: "read" });
 		expect("locations" in discovery).toBe(false);
 
 		const fileWrite = buildToolCallStartUpdate({

@@ -3,20 +3,20 @@ import * as fs from "node:fs/promises";
 import * as os from "node:os";
 import * as path from "node:path";
 import * as url from "node:url";
-import { removeWithRetries } from "@linxiraos/pi-utils";
+import { removeWithRetries } from "@oh-my-pi/pi-utils";
 
 const CLI_ENTRY = path.join(import.meta.dir, "..", "src", "cli.ts");
 
-describe("zetacode read skill resources", () => {
+describe("omp read skill resources", () => {
 	let root: string;
 	let projectDir: string;
 	let agentDir: string;
 
 	beforeEach(async () => {
-		root = await fs.mkdtemp(path.join(os.tmpdir(), "zeta-read-skill-"));
+		root = await fs.mkdtemp(path.join(os.tmpdir(), "omp-read-skill-"));
 		projectDir = path.join(root, "project");
 		agentDir = path.join(root, "agent");
-		const skillDir = path.join(projectDir, ".zeta", "skills", "standalone-skill");
+		const skillDir = path.join(projectDir, ".omp", "skills", "standalone-skill");
 		await Promise.all([fs.mkdir(skillDir, { recursive: true }), fs.mkdir(agentDir)]);
 		await Bun.write(
 			path.join(skillDir, "SKILL.md"),
@@ -28,10 +28,7 @@ describe("zetacode read skill resources", () => {
 		await removeWithRetries(root);
 	});
 
-	async function runReadProbe(
-		skillUrl: string,
-		extraEnv: Record<string, string> = {},
-	): Promise<{ exitCode: number; output: string; error: string }> {
+	async function runReadProbe(skillUrl: string): Promise<{ exitCode: number; output: string; error: string }> {
 		const probePath = path.join(root, "probe.ts");
 		await Bun.write(
 			probePath,
@@ -49,8 +46,7 @@ describe("zetacode read skill resources", () => {
 				HOME: root,
 				USERPROFILE: root,
 				NO_COLOR: "1",
-				ZETA_CODING_AGENT_DIR: agentDir,
-				...extraEnv,
+				PI_CODING_AGENT_DIR: agentDir,
 			},
 		});
 		const stdout = new Response(proc.stdout).text();
@@ -93,39 +89,16 @@ describe("zetacode read skill resources", () => {
 		expect(await Bun.file(marker).exists()).toBe(true);
 	}, 60_000);
 
-	it("honors the codex opt-in when reading a user skill through the standalone CLI", async () => {
-		// Upstream fixture omits this: the probe spawns with cwd=projectDir, which
-		// only exists once a project-scope scenario has created it.
-		await fs.mkdir(projectDir, { recursive: true });
-		const skillDir = path.join(root, ".codex", "skills", "codex-user-skill");
-		await fs.mkdir(skillDir, { recursive: true });
-		await Bun.write(
-			path.join(skillDir, "SKILL.md"),
-			"---\nname: codex-user-skill\ndescription: Opted-in user skill.\n---\n\n# Codex User Skill\n",
-		);
-		await Bun.write(path.join(agentDir, "config.yml"), "enabledProviders:\n  - codex\n");
-
-		const { exitCode, output, error } = await runReadProbe("skill://codex-user-skill");
-
-		expect(exitCode).toBe(0);
-		expect(output).toContain("# Codex User Skill");
-		expect(error).toBe("");
-	}, 60_000);
-
-	it("reads an extension skill configured outside .zeta through the standalone CLI", async () => {
+	it("reads an extension skill configured outside .omp through the standalone CLI", async () => {
 		const skillDir = path.join(projectDir, "ext-pkg", "skills", "ext-skill");
 		await fs.mkdir(skillDir, { recursive: true });
 		await Bun.write(
 			path.join(skillDir, "SKILL.md"),
 			"---\nname: ext-skill\ndescription: Extension skill.\n---\n\n# Extension Skill\n",
 		);
-		await fs.mkdir(path.join(projectDir, ".claude"), { recursive: true });
-		await Bun.write(path.join(projectDir, ".claude", "settings.json"), JSON.stringify({ extensions: ["./ext-pkg"] }));
+		await Bun.write(path.join(projectDir, ".omp", "settings.json"), JSON.stringify({ extensions: ["./ext-pkg"] }));
 
-		// `.claude/settings.json` is a foreign project source; approve it for this fixture.
-		const { exitCode, output, error } = await runReadProbe("skill://ext-skill", {
-			ZETA_FOREIGN_PROJECT_SOURCES: "claude",
-		});
+		const { exitCode, output, error } = await runReadProbe("skill://ext-skill");
 
 		expect(exitCode).toBe(0);
 		expect(output).toContain("# Extension Skill");

@@ -2,24 +2,23 @@ import { afterEach, beforeEach, describe, expect, it } from "bun:test";
 import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
-import { getProjectAgentDir, TempDir } from "@linxiraos/pi-utils";
-import { ModelRegistry } from "@linxiraos/zeta/config/model-registry";
-import { resetSettingsForTest, Settings } from "@linxiraos/zeta/config/settings";
-import { ExtensionRuntime, loadExtensionFromFactory } from "@linxiraos/zeta/extensibility/extensions/loader";
-import { ExtensionRunner } from "@linxiraos/zeta/extensibility/extensions/runner";
-import { ExtensionToolWrapper, wrapRegisteredTool } from "@linxiraos/zeta/extensibility/extensions/wrapper";
-import { SettingsManager } from "@linxiraos/zeta/extensibility/legacy-pi-coding-agent-shim";
-import { AuthStorage } from "@linxiraos/zeta/session/auth-storage";
-import { AgentStorage } from "@linxiraos/zeta/session/agent-storage";
-import { SessionManager } from "@linxiraos/zeta/session/session-manager";
-import { EventBus } from "@linxiraos/zeta/utils/event-bus";
+import { ModelRegistry } from "@oh-my-pi/pi-coding-agent/config/model-registry";
+import { resetSettingsForTest, Settings } from "@oh-my-pi/pi-coding-agent/config/settings";
+import { ExtensionRuntime, loadExtensionFromFactory } from "@oh-my-pi/pi-coding-agent/extensibility/extensions/loader";
+import { ExtensionRunner } from "@oh-my-pi/pi-coding-agent/extensibility/extensions/runner";
+import { ExtensionToolWrapper, wrapRegisteredTool } from "@oh-my-pi/pi-coding-agent/extensibility/extensions/wrapper";
+import { SettingsManager } from "@oh-my-pi/pi-coding-agent/extensibility/legacy-pi-coding-agent-shim";
+import { AuthStorage } from "@oh-my-pi/pi-coding-agent/session/auth-storage";
+import { SessionManager } from "@oh-my-pi/pi-coding-agent/session/session-manager";
+import { EventBus } from "@oh-my-pi/pi-coding-agent/utils/event-bus";
+import { getProjectAgentDir, TempDir } from "@oh-my-pi/pi-utils";
 import { YAML } from "bun";
 import { beginSettingsTest, restoreSettingsTestState, type SettingsTestState } from "../helpers/settings-test-state";
 
 // Issue #10397: pi-vim (and any pi extension) does, at module/session_start scope:
 //   const s = SettingsManager.create(cwd), g = s.getGlobalSettings(), p = s.getProjectSettings();
 // Upstream Pi's `SettingsManager.create(cwd)` is synchronous and returns a manager
-// exposing `getGlobalSettings()`/`getProjectSettings()`. The zetacode shim previously
+// exposing `getGlobalSettings()`/`getProjectSettings()`. The omp shim previously
 // returned `Settings.init(...)` — a `Promise<Settings>` with no such methods — so the
 // extension crashed on startup and never registered its editor component. These tests
 // pin the sync shape and the raw-layer accessors through the public package specifier.
@@ -29,14 +28,9 @@ describe("legacy pi SettingsManager shim (issue #10397)", () => {
 	let tempDir: TempDir;
 	let agentDir: string;
 	let projectDir: string;
-	let originalForeignSources: string | undefined;
 
 	beforeEach(() => {
 		state = beginSettingsTest();
-		originalForeignSources = process.env.ZETA_FOREIGN_PROJECT_SOURCES;
-		// `.claude/settings.json` is a foreign project source; these cases read
-		// its raw layer through the legacy shim, so consent to it.
-		process.env.ZETA_FOREIGN_PROJECT_SOURCES = "claude";
 		tempDir = TempDir.createSync("@pi-settings-manager-shim-");
 		agentDir = tempDir.join("agent");
 		projectDir = tempDir.join("project");
@@ -45,12 +39,7 @@ describe("legacy pi SettingsManager shim (issue #10397)", () => {
 	});
 
 	afterEach(() => {
-		if (originalForeignSources === undefined) delete process.env.ZETA_FOREIGN_PROJECT_SOURCES;
-		else process.env.ZETA_FOREIGN_PROJECT_SOURCES = originalForeignSources;
 		restoreSettingsTestState(state);
-		// `Settings.init` opened `<agentDir>/agent.db`; Windows cannot delete it
-		// while the handle is open, so every cleanup would burn its retry budget.
-		AgentStorage.close();
 		tempDir?.[Symbol.dispose]?.();
 	});
 
@@ -60,8 +49,11 @@ describe("legacy pi SettingsManager shim (issue #10397)", () => {
 			path.join(agentDir, "config.yml"),
 			YAML.stringify({ piVim: { mode: "normal" }, shellCommandPrefix: "export GLOBAL=1" }, null, 2),
 		);
-		fs.mkdirSync(path.join(projectDir, ".claude"), { recursive: true });
-		await Bun.write(path.join(projectDir, ".claude", "settings.json"), JSON.stringify({ piVim: { leader: "," } }));
+		fs.mkdirSync(getProjectAgentDir(projectDir), { recursive: true });
+		await Bun.write(
+			path.join(getProjectAgentDir(projectDir), "settings.json"),
+			JSON.stringify({ piVim: { leader: "," } }),
+		);
 
 		await Settings.init({ cwd: projectDir, agentDir });
 		const s = SettingsManager.create(projectDir);
@@ -106,10 +98,16 @@ describe("legacy pi SettingsManager shim (issue #10397)", () => {
 		// project. Its cwd must win over the global singleton session A initializes.
 		const projectB = tempDir.join("project-b");
 		fs.mkdirSync(getProjectAgentDir(projectB), { recursive: true });
-		fs.mkdirSync(path.join(projectDir, ".claude"), { recursive: true });
-		fs.mkdirSync(path.join(projectB, ".claude"), { recursive: true });
-		await Bun.write(path.join(projectDir, ".claude", "settings.json"), JSON.stringify({ piVim: { session: "a" } }));
-		await Bun.write(path.join(projectB, ".claude", "settings.json"), JSON.stringify({ piVim: { session: "b" } }));
+		fs.mkdirSync(getProjectAgentDir(projectDir), { recursive: true });
+		fs.mkdirSync(getProjectAgentDir(projectB), { recursive: true });
+		await Bun.write(
+			path.join(getProjectAgentDir(projectDir), "settings.json"),
+			JSON.stringify({ piVim: { session: "a" } }),
+		);
+		await Bun.write(
+			path.join(getProjectAgentDir(projectB), "settings.json"),
+			JSON.stringify({ piVim: { session: "b" } }),
+		);
 
 		const singleton = await Settings.init({ cwd: projectDir, agentDir });
 		const sessionB = await Settings.loadIsolated({ cwd: projectB, agentDir });
@@ -134,9 +132,9 @@ describe("legacy pi SettingsManager shim (issue #10397)", () => {
 				shellCommandPrefix: "export GLOBAL=1",
 			}),
 		);
-		fs.mkdirSync(path.join(projectDir, ".claude"), { recursive: true });
+		fs.mkdirSync(getProjectAgentDir(projectDir), { recursive: true });
 		await Bun.write(
-			path.join(projectDir, ".claude", "settings.json"),
+			path.join(getProjectAgentDir(projectDir), "settings.json"),
 			JSON.stringify({ shellCommandPrefix: "export PROJECT=1" }),
 		);
 

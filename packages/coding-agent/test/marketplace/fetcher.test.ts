@@ -2,13 +2,13 @@ import { afterEach, beforeEach, describe, expect, it, spyOn } from "bun:test";
 import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
-import * as vcs from "@linxiraos/pi-natives/vcs";
-import { removeSyncWithRetries } from "@linxiraos/pi-utils";
 import {
 	classifySource,
 	fetchMarketplace,
 	parseMarketplaceCatalog,
-} from "@linxiraos/zeta/extensibility/plugins/marketplace";
+} from "@oh-my-pi/pi-coding-agent/extensibility/plugins/marketplace";
+import * as vcs from "@oh-my-pi/pi-natives/vcs";
+import { removeSyncWithRetries } from "@oh-my-pi/pi-utils";
 
 // Fixture lives at test/marketplace/fixtures/valid-marketplace/
 const FIXTURE_DIR = path.join(import.meta.dir, "fixtures", "valid-marketplace");
@@ -197,7 +197,7 @@ describe("fetchMarketplace", () => {
 	let tmpDir: string;
 
 	beforeEach(() => {
-		tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "zeta-fetcher-test-"));
+		tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "omp-fetcher-test-"));
 	});
 
 	afterEach(() => {
@@ -219,10 +219,48 @@ describe("fetchMarketplace", () => {
 		await expect(fetchMarketplace(missing, tmpDir)).rejects.toThrow(/Marketplace catalog not found/);
 	});
 
-	it("error message names the catalog path when it does not exist", async () => {
+	it("loads catalog from .omp-plugin/marketplace.json when present", async () => {
+		const root = path.join(tmpDir, "omp-only");
+		fs.mkdirSync(path.join(root, ".omp-plugin"), { recursive: true });
+		const catalog = {
+			name: "omp-only-marketplace",
+			owner: { name: "Test" },
+			plugins: [{ name: "omp-plugin", source: "./plugins/omp-plugin", description: "x" }],
+		};
+		fs.writeFileSync(path.join(root, ".omp-plugin", "marketplace.json"), JSON.stringify(catalog));
+
+		const result = await fetchMarketplace(root, tmpDir);
+		expect(result.catalog.name).toBe("omp-only-marketplace");
+		expect(result.catalog.plugins[0].name).toBe("omp-plugin");
+	});
+
+	it("prefers .omp-plugin/marketplace.json over .claude-plugin/marketplace.json when both exist", async () => {
+		const root = path.join(tmpDir, "both-catalogs");
+		fs.mkdirSync(path.join(root, ".omp-plugin"), { recursive: true });
+		fs.mkdirSync(path.join(root, ".claude-plugin"), { recursive: true });
+		const ompCatalog = {
+			name: "from-omp-plugin",
+			owner: { name: "Test" },
+			plugins: [{ name: "p", source: "./p", description: "x" }],
+		};
+		const claudeCatalog = {
+			name: "from-claude-plugin",
+			owner: { name: "Test" },
+			plugins: [{ name: "p", source: "./p", description: "x" }],
+		};
+		fs.writeFileSync(path.join(root, ".omp-plugin", "marketplace.json"), JSON.stringify(ompCatalog));
+		fs.writeFileSync(path.join(root, ".claude-plugin", "marketplace.json"), JSON.stringify(claudeCatalog));
+
+		const result = await fetchMarketplace(root, tmpDir);
+		expect(result.catalog.name).toBe("from-omp-plugin");
+	});
+
+	it("error message names both candidate paths when neither exists", async () => {
 		const empty = path.join(tmpDir, "empty-dir");
 		fs.mkdirSync(empty, { recursive: true });
-		await expect(fetchMarketplace(empty, tmpDir)).rejects.toThrow(/\.claude-plugin[\\/]marketplace\.json/);
+		await expect(fetchMarketplace(empty, tmpDir)).rejects.toThrow(
+			/\.omp-plugin[\\/]marketplace\.json.*\.claude-plugin[\\/]marketplace\.json/,
+		);
 	});
 
 	it("hides temp clone paths in cloned catalog validation errors", async () => {
@@ -258,9 +296,9 @@ describe("fetchMarketplace", () => {
 
 	it("keeps simultaneous clone checkouts isolated", async () => {
 		const cloneSpy = spyOn(vcs, "clone").mockImplementation(async (_url, targetDir) => {
-			fs.mkdirSync(path.join(targetDir, ".claude-plugin"));
+			fs.mkdirSync(path.join(targetDir, ".omp-plugin"));
 			fs.writeFileSync(
-				path.join(targetDir, ".claude-plugin", "marketplace.json"),
+				path.join(targetDir, ".omp-plugin", "marketplace.json"),
 				JSON.stringify({ name: "test-marketplace", owner: { name: "Test" }, plugins: [] }),
 			);
 		});
@@ -270,8 +308,8 @@ describe("fetchMarketplace", () => {
 				fetchMarketplace("owner/repo", tmpDir),
 			]);
 			expect(first.clonePath).not.toBe(second.clonePath);
-			expect(fs.existsSync(path.join(first.clonePath!, ".claude-plugin", "marketplace.json"))).toBe(true);
-			expect(fs.existsSync(path.join(second.clonePath!, ".claude-plugin", "marketplace.json"))).toBe(true);
+			expect(fs.existsSync(path.join(first.clonePath!, ".omp-plugin", "marketplace.json"))).toBe(true);
+			expect(fs.existsSync(path.join(second.clonePath!, ".omp-plugin", "marketplace.json"))).toBe(true);
 		} finally {
 			cloneSpy.mockRestore();
 		}

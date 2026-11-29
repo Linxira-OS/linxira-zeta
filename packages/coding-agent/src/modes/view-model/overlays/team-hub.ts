@@ -12,7 +12,7 @@
 import type { TextEdit } from "@linxiraos/pi-tui";
 import { visibleWidth } from "@linxiraos/pi-tui/text/width";
 import { M } from "../../../i18n";
-import { replaceTabs, truncateToWidth, wrapTextWithAnsi } from "../../../utils/text-width";
+import { wrapTextWithAnsi } from "../../../utils/text-width";
 
 // ── Data contract (the coding-agent builds this from the real Team DB) ──────
 

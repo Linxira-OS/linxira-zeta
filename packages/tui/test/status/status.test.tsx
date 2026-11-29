@@ -1,10 +1,10 @@
-/** @jsxImportSource @linxiraos/pi-tui */
+/** @jsxImportSource @oh-my-pi/pi-tui */
 import { describe, expect, test } from "bun:test";
-import type { UiNode } from "@linxiraos/pi-tui";
-import { staticEnvironment } from "@linxiraos/pi-tui/term/paint";
-import { renderBlock } from "@linxiraos/pi-tui/term/render";
-import { stripEscapes } from "@linxiraos/pi-tui/text/ansi";
-import { PLAIN_THEME } from "@linxiraos/pi-tui/theme/plain";
+import type { UiNode } from "@oh-my-pi/pi-tui";
+import { staticEnvironment } from "@oh-my-pi/pi-tui/term/paint";
+import { renderBlock } from "@oh-my-pi/pi-tui/term/render";
+import { stripEscapes } from "@oh-my-pi/pi-tui/text/ansi";
+import { PLAIN_THEME } from "@oh-my-pi/pi-tui/theme/plain";
 
 const env = staticEnvironment(PLAIN_THEME);
 const rows = (tree: unknown, width: number) =>

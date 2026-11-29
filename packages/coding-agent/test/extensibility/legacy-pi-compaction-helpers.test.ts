@@ -1,6 +1,6 @@
 import { describe, expect, it } from "bun:test";
-import { Tokenizer } from "@linxiraos/pi-agent-core";
-import type { Usage } from "@linxiraos/pi-ai";
+import { Tokenizer } from "@oh-my-pi/pi-agent-core";
+import type { Usage } from "@oh-my-pi/pi-ai";
 import {
 	calculateContextTokens,
 	estimateTokens,
@@ -8,7 +8,7 @@ import {
 	type SessionEntry,
 	sessionEntryToContextMessages,
 	serializeConversation,
-} from "@linxiraos/zeta/extensibility/legacy-pi-coding-agent-shim";
+} from "@oh-my-pi/pi-coding-agent/extensibility/legacy-pi-coding-agent-shim";
 
 // Issue #6583: pi extensions import `estimateTokens` from
 // `@earendil-works/pi-coding-agent`, which aliases to this shim. Legacy pi
@@ -17,7 +17,7 @@ import {
 // `Tokenizer.countMessage`, so the shim now defines a compat wrapper that keeps
 // the legacy export surface — a named import must not throw Bun's static
 // "Export named X not found" during plugin validation (e.g.
-// `zetacode plugin install pi-blackhole`). This pins the export through the public
+// `omp plugin install pi-blackhole`). This pins the export through the public
 // package specifier.
 describe("legacy shim compaction helpers", () => {
 	it("exports estimateTokens as a callable token estimator", () => {
@@ -31,9 +31,9 @@ describe("legacy shim compaction helpers", () => {
 		expect(tokens).toBeGreaterThan(0);
 	});
 
-	// Issue #7174: `compact` (same `@linxiraos/pi-agent-core/compaction` module as
+	// Issue #7174: `compact` (same `@oh-my-pi/pi-agent-core/compaction` module as
 	// `estimateTokens`) was likewise absent from the shim surface, so
-	// `zetacode plugin install npm:pi-claude-bridge` failed with "Export named
+	// `omp plugin install npm:pi-claude-bridge` failed with "Export named
 	// 'compact' not found". Pin the callable re-export.
 	// Issue #7403: `serializeConversation` is another package-root compaction
 	// helper used by pi-openai-server-compaction. Its absence prevented the
@@ -44,8 +44,8 @@ describe("legacy shim compaction helpers", () => {
 	});
 
 	// Issue #10278: `calculateContextTokens` is another package-root compaction
-	// helper (same `@linxiraos/pi-agent-core/compaction` module) used by
-	// pi-blackhole. Its absence made `zetacode plugin install pi-blackhole` fail Bun's
+	// helper (same `@oh-my-pi/pi-agent-core/compaction` module) used by
+	// pi-blackhole. Its absence made `omp plugin install pi-blackhole` fail Bun's
 	// static "Export named 'calculateContextTokens' not found" check.
 	it("re-exports calculateContextTokens with its usage-sizing behavior", () => {
 		expect(typeof calculateContextTokens).toBe("function");
@@ -61,7 +61,7 @@ describe("legacy shim compaction helpers", () => {
 	});
 });
 
-// Issue #11796: `zetacode install git:github.com/NVlabs/SoL-Pi` failed Bun's static
+// Issue #11796: `omp install git:github.com/NVlabs/SoL-Pi` failed Bun's static
 // export check because the shim never forwarded `findCutPoint`. omp's canonical
 // `findCutPoint` also grew a required `Tokenizer` parameter, so the shim exposes
 // an upstream-signature (tokenizer-less, 4-arg) wrapper backed by the shared
@@ -96,7 +96,7 @@ describe("legacy shim findCutPoint", () => {
 });
 
 // Issue #11796: SoL-Pi's online-context-compact also imports
-// `sessionEntryToContextMessages`, absent from zetacode entirely, so it would fail the
+// `sessionEntryToContextMessages`, absent from omp entirely, so it would fail the
 // same static check right after `findCutPoint`. The shim ports upstream Pi's
 // per-entry projector.
 describe("legacy shim sessionEntryToContextMessages", () => {

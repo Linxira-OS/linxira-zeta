@@ -2,21 +2,21 @@
  * Stepped spawns: the executor sends each step prompt only after the previous
  * one was delivered (a terminal `yield`, or without `yield` the final message),
  * returns the last step's result, reports each earlier step to the spawner, and
- * records progress `zetacode --restore` reads.
+ * records progress `omp --restore` reads.
  */
 import { afterEach, describe, expect, it, vi } from "bun:test";
-import type { AssistantMessage } from "@linxiraos/pi-ai";
-import { AsyncJobManager } from "@linxiraos/zeta/async/job-manager";
-import type { LoadExtensionsResult } from "@linxiraos/zeta/extensibility/extensions/types";
-import { IrcBus } from "@linxiraos/zeta/irc/bus";
-import type { CreateAgentSessionResult } from "@linxiraos/zeta/sdk";
-import * as sdkModule from "@linxiraos/zeta/sdk";
-import type { AgentSession, AgentSessionEvent } from "@linxiraos/zeta/session/agent-session";
-import type { FileEntry } from "@linxiraos/zeta/session/session-entries";
-import { runSubprocess } from "@linxiraos/zeta/task/executor";
-import { readStepProgress } from "@linxiraos/zeta/task/steps";
-import type { AgentDefinition } from "@linxiraos/zeta/task/types";
-import { EventBus } from "@linxiraos/zeta/utils/event-bus";
+import type { AssistantMessage } from "@oh-my-pi/pi-ai";
+import { AsyncJobManager } from "@oh-my-pi/pi-coding-agent/async/job-manager";
+import type { LoadExtensionsResult } from "@oh-my-pi/pi-coding-agent/extensibility/extensions/types";
+import { IrcBus } from "@oh-my-pi/pi-coding-agent/irc/bus";
+import type { CreateAgentSessionResult } from "@oh-my-pi/pi-coding-agent/sdk";
+import * as sdkModule from "@oh-my-pi/pi-coding-agent/sdk";
+import type { AgentSession, AgentSessionEvent } from "@oh-my-pi/pi-coding-agent/session/agent-session";
+import type { FileEntry } from "@oh-my-pi/pi-coding-agent/session/session-entries";
+import { runSubprocess } from "@oh-my-pi/pi-coding-agent/task/executor";
+import { readStepProgress } from "@oh-my-pi/pi-coding-agent/task/steps";
+import type { AgentDefinition } from "@oh-my-pi/pi-coding-agent/task/types";
+import { EventBus } from "@oh-my-pi/pi-coding-agent/utils/event-bus";
 import { createSessionDefaults } from "../helpers/session-defaults";
 
 const agent: AgentDefinition = { name: "task", description: "test", systemPrompt: "test", source: "bundled" };
@@ -134,11 +134,9 @@ describe("runSubprocess stepped spawns", () => {
 			agent,
 			task: PROMPTS[0],
 			steps: PROMPTS,
-			// A yield-delivered step needs the structured contract: schema-less
-			// spokes return their final message instead.
-			structured: true,
 			index: 0,
 			id: "steps-structured",
+			outputSchema: {},
 			parentAgentId: "Main",
 		});
 
@@ -170,9 +168,9 @@ describe("runSubprocess stepped spawns", () => {
 			agent,
 			task: PROMPTS[0],
 			steps: PROMPTS,
-			structured: true,
 			index: 0,
 			id: "steps-failed-yield",
+			outputSchema: {},
 		});
 
 		expect(harness.prompts).toEqual([PROMPTS[0]]);

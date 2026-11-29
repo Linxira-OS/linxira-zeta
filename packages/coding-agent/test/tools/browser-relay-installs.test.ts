@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, describe, expect, it } from "bun:test";
+import { afterEach, beforeEach, describe, expect, it, spyOn } from "bun:test";
 import * as fs from "node:fs/promises";
 import * as path from "node:path";
 import {
@@ -8,7 +8,9 @@ import {
 	setProfile,
 	TempDir,
 	VERSION,
-} from "@linxiraos/pi-utils";
+} from "@oh-my-pi/pi-utils";
+import * as utils from "@oh-my-pi/pi-utils";
+import * as discovery from "../../src/tools/browser/relay/discovery";
 import { syncRelayAfterVerifiedUpdate } from "../../src/cli/update-cli";
 import { findFreeCdpPort } from "../../src/tools/browser/attach";
 import {
@@ -28,7 +30,7 @@ import { type RelayServer, startRelayServer } from "../../src/tools/browser/rela
 
 const OLD = "1.2.3";
 const NEWER = "999.0.0";
-const MANIFEST = "sh.zeta.browser.json";
+const MANIFEST = "sh.omp.browser.json";
 
 let home: TempDir;
 let registryFile: string;
@@ -48,7 +50,24 @@ afterEach(async () => {
 });
 
 describe("browser relay install registry", () => {
-	it("uses the same registry path across zetacode profiles", () => {
+	it("discovers a relay only when changed install files need a reload", async () => {
+		const defaultDir = home.join("extension");
+		const registry = spyOn(utils, "getBrowserRelayInstallRegistryFile").mockReturnValue(registryFile);
+		const discover = spyOn(discovery, "discoverRelayEndpoints").mockResolvedValue([]);
+		try {
+			expect(await syncRelayInstalls({ defaultDir, mode: "startup" })).toEqual([]);
+			expect(discover).not.toHaveBeenCalled();
+			await installRelayExtension(defaultDir, { defaultDir });
+			expect(discover).toHaveBeenCalledTimes(1);
+			await installRelayExtension(defaultDir, { defaultDir });
+			expect(discover).toHaveBeenCalledTimes(1);
+		} finally {
+			discover.mockRestore();
+			registry.mockRestore();
+		}
+	});
+
+	it("uses the same registry path across omp profiles", () => {
 		const previous = getActiveProfile();
 		try {
 			setProfile(undefined);
@@ -126,7 +145,7 @@ describe("browser relay install registry", () => {
 async function connectExtension(
 	port: number,
 	extensionId: string,
-	stamp: { zetaVersion: string; zetaBuild?: string } = { zetaVersion: OLD },
+	stamp: { ompVersion: string; ompBuild?: string } = { ompVersion: OLD },
 ): Promise<{ reloaded: Promise<void> }> {
 	const ws = new WebSocket(`ws://127.0.0.1:${port}/ext`, {
 		headers: { Origin: `chrome-extension://${extensionId}` },
@@ -224,8 +243,8 @@ describe("outdated extension reload", () => {
 		});
 
 		const { reloaded } = await connectExtension(port, extensionIdForPath(dir), {
-			zetaVersion: VERSION,
-			zetaBuild: "0000000000000000",
+			ompVersion: VERSION,
+			ompBuild: "0000000000000000",
 		});
 		await reloaded;
 		expect(await Bun.file(path.join(dir, "background.js")).text()).toBe(script);
@@ -275,8 +294,8 @@ describe("Chrome native host install", () => {
 			expect(targets).toEqual(roots.map(root => home.join(root, MANIFEST)));
 			for (const target of targets) {
 				expect(await Bun.file(target).json()).toEqual({
-					name: "sh.zeta.browser",
-					description: "zeta browser native messaging host",
+					name: "sh.omp.browser",
+					description: "omp browser native messaging host",
 					path: path.join(dir, platform === "win32" ? "native-host.cmd" : "native-host"),
 					type: "stdio",
 					allowed_origins: [
@@ -310,7 +329,7 @@ describe("Chrome native host install", () => {
 it.skipIf(process.platform === "win32")(
 	"invokes the verified new executable to sync and does not fail the update on a nonzero sync exit",
 	async () => {
-		const launcher = home.join("new zetacode launcher");
+		const launcher = home.join("new omp launcher");
 		await Bun.write(launcher, '#!/bin/sh\nprintf "%s\\n" "$@" > "$0.args"\nexit 7\n');
 		await fs.chmod(launcher, 0o700);
 		await syncRelayAfterVerifiedUpdate(launcher);

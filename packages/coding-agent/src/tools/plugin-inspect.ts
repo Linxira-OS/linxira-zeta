@@ -6,7 +6,7 @@ import { isEnoent } from "@linxiraos/pi-utils";
 import { PluginManager, validateSetting } from "../extensibility/plugins/manager";
 import { resolvePluginManifestEntries } from "../extensibility/plugins/loader";
 import { parsePluginLocales, parsePluginUi } from "../extensibility/plugins/parser";
-import type { InstalledPlugin, PluginManifest, PluginSettingSchema } from "../extensibility/plugins/types";
+import type { InstalledPlugin, PluginSettingSchema } from "../extensibility/plugins/types";
 import pluginInspectDescription from "../prompts/tools/plugin-inspect.md" with { type: "text" };
 import type { ToolSession } from ".";
 import { assertMainAgentSession, readInstalledPluginDependencies, resolvePluginSource } from "./plugin-tool-shared";

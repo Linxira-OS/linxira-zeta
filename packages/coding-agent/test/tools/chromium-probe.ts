@@ -1,9 +1,9 @@
 import * as fs from "node:fs/promises";
 import * as os from "node:os";
 import * as path from "node:path";
-import { findFreeCdpPort, waitForCdp } from "@linxiraos/zeta/tools/browser/attach";
-import { type ChildProcess, ptree } from "@linxiraos/pi-utils";
-import { ensureChromiumExecutable } from "@linxiraos/zeta/tools/browser/launch";
+import { findFreeCdpPort, waitForCdp } from "@oh-my-pi/pi-coding-agent/tools/browser/attach";
+import { type ChildProcess, ptree } from "@oh-my-pi/pi-utils";
+import { ensureChromiumExecutable } from "@oh-my-pi/pi-coding-agent/tools/browser/launch";
 
 /**
  * Whether the Chromium puppeteer resolves can actually execute on this host.
@@ -74,17 +74,6 @@ export async function chromiumCdpAvailable(executable: string, timeoutMs = 5000)
 }
 
 let probe: Promise<boolean> | undefined;
-
-/**
- * Whether a headful (visible-window) launch can work on this host: Linux CI
- * runners have no X server, so `headless: false` fails at spawn with
- * "Missing X server" even though the binary itself executes fine. Gate headful
- * suites on this in addition to `chromiumAvailable()`.
- */
-export function headfulDisplayAvailable(): boolean {
-	if (process.platform !== "linux") return true;
-	return Boolean(process.env.DISPLAY || process.env.WAYLAND_DISPLAY);
-}
 
 /**
  * Gate for tests that launch a real Chromium:

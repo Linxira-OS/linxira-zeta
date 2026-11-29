@@ -56,7 +56,7 @@ export function normalizeStudioText(text: string): string {
 		.replaceAll("@omp-studio/client-contract", "@linxiraos/studio-contract")
 		.replaceAll("@omp-studio/studio-protocol", "@linxiraos/studio-protocol")
 		.replace(
-			/@omp-studio\/(client|platform|testkit|transport-web|transport-desktop|runtime-installer)(?=[/\"'`\s]|$)/g,
+			/@omp-studio\/(client|platform|testkit|transport-web|transport-desktop|runtime-installer)(?=[/"'`\s]|$)/g,
 			"@linxiraos/studio-$1",
 		)
 		.replace(

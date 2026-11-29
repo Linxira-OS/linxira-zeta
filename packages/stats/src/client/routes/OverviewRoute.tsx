@@ -1,10 +1,10 @@
 import { ArrowRight } from "lucide-react";
 import { useMemo, useState } from "react";
 import { getOverviewStats, getRecentRequests } from "../api";
-import { t } from "../i18n";
 import { Legend, ShareBar, TimeChart } from "../charts";
 import { OTHER_COLOR } from "../data/colors";
 import {
+	formatAiCredits,
 	formatCompact,
 	formatDurationMs,
 	formatErrorRate,
@@ -30,7 +30,6 @@ import {
 	Badge,
 	Card,
 	ChartSkeleton,
-	type Column,
 	Dot,
 	LabelCell,
 	PageHeader,
@@ -50,37 +49,25 @@ export interface OverviewRouteProps {
 
 type ActivityMetric = "requests" | "tokens" | "cost";
 
-// Translated labels are functions, not module-level constants: `t()` reads the
-// active locale, so a table built at import time would keep the boot language
-// after the topbar switch (the Chinese labels in an English dashboard bug).
-function activityOptions() {
-	return [
-		{ value: "requests" as const, label: t("common.requests") },
-		{ value: "tokens" as const, label: t("common.tokens") },
-		{ value: "cost" as const, label: t("common.cost") },
-	];
-}
+const ACTIVITY_OPTIONS = [
+	{ value: "requests" as const, label: "Requests" },
+	{ value: "tokens" as const, label: "Tokens" },
+	{ value: "cost" as const, label: "Cost" },
+];
 
-const AGENT_LABEL_KEY: Record<AgentType, "overview.main-agent" | "overview.subagents" | "overview.advisor"> = {
-	main: "overview.main-agent",
-	subagent: "overview.subagents",
-	advisor: "overview.advisor",
-};
-
+const AGENT_LABEL: Record<AgentType, string> = { main: "Main agent", subagent: "Subagents", advisor: "Advisor" };
 const AGENT_COLOR: Record<AgentType, string> = {
 	main: "var(--chart-primary)",
 	subagent: "var(--chart-secondary)",
 	advisor: "#9d7bff",
 };
 
-function tokenMix() {
-	return [
-		{ key: "input", label: t("overview.uncached-input"), color: "#5b8cff" },
-		{ key: "cacheRead", label: t("common.cache-read"), color: "var(--chart-primary)" },
-		{ key: "cacheWrite", label: t("common.cache-write"), color: "#f5b54a" },
-		{ key: "output", label: t("common.output"), color: "var(--chart-secondary)" },
-	] as const;
-}
+const TOKEN_MIX = [
+	{ key: "input", label: "Uncached input", color: "#5b8cff" },
+	{ key: "cacheRead", label: "Cache read", color: "var(--chart-primary)" },
+	{ key: "cacheWrite", label: "Cache write", color: "#f5b54a" },
+	{ key: "output", label: "Output", color: "var(--chart-secondary)" },
+] as const;
 
 export function OverviewRoute({ active, range, onRequestClick }: OverviewRouteProps) {
 	const overview = useQuery(["overview", range], ({ signal }) => getOverviewStats(range, signal), { enabled: active });
@@ -116,99 +103,74 @@ export function OverviewRoute({ active, range, onRequestClick }: OverviewRoutePr
 	const chartSeries =
 		metric === "requests"
 			? [
-					{ key: "ok", label: t("overview.succeeded"), color: "var(--chart-primary)", values: series.requests },
-					{ key: "err", label: t("common.failed"), color: "var(--bad)", values: series.errors },
+					{ key: "ok", label: "Succeeded", color: "var(--chart-primary)", values: series.requests },
+					{ key: "err", label: "Failed", color: "var(--bad)", values: series.errors },
 				]
 			: metric === "tokens"
-				? [{ key: "tokens", label: t("common.tokens"), color: "var(--chart-primary)", values: series.tokens }]
-				: [
-						{
-							key: "cost",
-							label: t("overview.api-equivalent"),
-							color: "var(--chart-secondary)",
-							values: series.cost,
-						},
-					];
+				? [{ key: "tokens", label: "Tokens", color: "var(--chart-primary)", values: series.tokens }]
+				: [{ key: "cost", label: "API-equivalent", color: "var(--chart-secondary)", values: series.cost }];
 
 	return (
 		<div className="page">
-			<PageHeader
-				title={t("overview.title")}
-				description={t("overview.description", { window: t(meta.windowKey) })}
-			/>
+			<PageHeader title="Overview" description={`Everything omp did across your sessions in ${meta.windowLabel}.`} />
 
 			<QueryView query={overview} skeleton={<ChartSkeleton height={112} />}>
 				{({ overall }) => (
 					<div data-stale={overview.stale} className="stack" style={{ gap: 16 }}>
 						<StatGrid min={190}>
 							<Stat
-								label={t("overview.api-equivalent-cost")}
-								title={t("overview.api-cost-title")}
+								label="API-equivalent cost"
+								title="What this usage would cost at public API rates"
 								value={formatEstimatedCost(overall.totalCost, overall.unpricedRequests)}
 								hint={
 									overall.unpricedRequests > 0
-										? t("overview.unpriced-n", { count: formatInteger(overall.unpricedRequests) })
+										? `${formatInteger(overall.unpricedRequests)} unpriced`
 										: undefined
 								}
 								spark={series.cost}
 								sparkColor="var(--chart-secondary)"
 							/>
 							<Stat
-								label={t("common.requests")}
+								label="Requests"
 								value={formatInteger(overall.totalRequests)}
-								hint={t("overview.failed-n", { count: formatInteger(overall.failedRequests) })}
+								hint={`${formatInteger(overall.failedRequests)} failed`}
 								spark={series.all}
 							/>
 							<Stat
-								label={t("overview.conversation-tokens")}
-								title={t("overview.tokens-title")}
+								label="Conversation tokens"
+								title="Uncached input + cache reads + cache writes + output"
 								value={formatCompact(sumConversationTokens(overall))}
-								hint={t("overview.output-n", { count: formatCompact(overall.totalOutputTokens) })}
+								hint={`${formatCompact(overall.totalOutputTokens)} output`}
 								spark={series.tokens}
 							/>
 							<Stat
-								label={t("overview.cache-rate")}
-								title={t("overview.cache-rate-title")}
+								label="Cache rate"
+								title="Cache reads ÷ (uncached input + cache reads)"
 								value={formatPercent(overall.cacheRate)}
-								hint={t("overview.cache-saved", { value: formatPercent(overall.cacheSavings) })}
+								hint={`${formatPercent(overall.cacheSavings)} saved`}
 							/>
 							<Stat
-								label={t("common.error-rate")}
+								label="Error rate"
 								value={formatErrorRate(overall.errorRate)}
-								hint={t("overview.succeeded-n", { count: formatInteger(overall.successfulRequests) })}
+								hint={`${formatInteger(overall.successfulRequests)} succeeded`}
 								spark={series.errors}
 								sparkColor="var(--bad)"
 							/>
 						</StatGrid>
 						<StatGrid min={140}>
+							<Stat size="sm" label="Uncached input" value={formatCompact(overall.totalInputTokens)} />
+							<Stat size="sm" label="Cache read" value={formatCompact(overall.totalCacheReadTokens)} />
+							<Stat size="sm" label="Cache write" value={formatCompact(overall.totalCacheWriteTokens)} />
+							<Stat size="sm" label="Output" value={formatCompact(overall.totalOutputTokens)} />
 							<Stat
 								size="sm"
-								label={t("overview.uncached-input")}
-								value={formatCompact(overall.totalInputTokens)}
-							/>
-							<Stat
-								size="sm"
-								label={t("common.cache-read")}
-								value={formatCompact(overall.totalCacheReadTokens)}
-							/>
-							<Stat
-								size="sm"
-								label={t("common.cache-write")}
-								value={formatCompact(overall.totalCacheWriteTokens)}
-							/>
-							<Stat size="sm" label={t("common.output")} value={formatCompact(overall.totalOutputTokens)} />
-							<Stat
-								size="sm"
-								label={t("common.premium-requests")}
+								label="Premium requests"
 								value={formatInteger(Math.round(overall.totalPremiumRequests * 100) / 100)}
 							/>
-							<Stat
-								size="sm"
-								label={t("common.tokens-per-second")}
-								value={formatTokensPerSecond(overall.avgTokensPerSecond)}
-							/>
-							<Stat size="sm" label={t("overview.avg-latency")} value={formatDurationMs(overall.avgDuration)} />
-							<Stat size="sm" label={t("overview.avg-ttft")} value={formatDurationMs(overall.avgTtft)} />
+							<Stat size="sm" label="AI credits" value={formatAiCredits(overall.totalAiuNano)} />
+							<Stat size="sm" label="Tokens/s" value={formatTokensPerSecond(overall.avgTokensPerSecond)} />
+							<Stat size="sm" label="Avg latency" value={formatDurationMs(overall.avgDuration)} />
+							<Stat size="sm" label="Avg TTFT" value={formatDurationMs(overall.avgTtft)} />
 						</StatGrid>
 					</div>
 				)}
@@ -217,15 +179,9 @@ export function OverviewRoute({ active, range, onRequestClick }: OverviewRoutePr
 			<div className="grid grid-main-side">
 				<Card
 					index={1}
-					title={t("overview.activity")}
-					description={
-						meta.bucketMs < 3_600_000
-							? t("overview.per-5m")
-							: meta.bucketMs < 86_400_000
-								? t("overview.per-hour")
-								: t("overview.per-day")
-					}
-					actions={<Segmented size="sm" options={activityOptions()} value={metric} onChange={setMetric} />}
+					title="Activity"
+					description={`Per ${meta.bucketMs < 3_600_000 ? "5 minutes" : meta.bucketMs < 86_400_000 ? "hour" : "day"}`}
+					actions={<Segmented size="sm" options={ACTIVITY_OPTIONS} value={metric} onChange={setMetric} />}
 					stale={overview.stale}
 				>
 					<QueryView query={overview} skeleton={<ChartSkeleton height={260} />}>
@@ -241,12 +197,7 @@ export function OverviewRoute({ active, range, onRequestClick }: OverviewRoutePr
 					</QueryView>
 				</Card>
 
-				<Card
-					index={2}
-					title={t("overview.token-mix")}
-					description={t("overview.token-mix-description")}
-					stale={overview.stale}
-				>
+				<Card index={2} title="Token mix" description="Where conversation tokens went" stale={overview.stale}>
 					<QueryView query={overview} skeleton={<ChartSkeleton height={260} />}>
 						{({ overall }) => {
 							const mix = {
@@ -260,19 +211,19 @@ export function OverviewRoute({ active, range, onRequestClick }: OverviewRoutePr
 								<div className="stack" style={{ gap: 18 }}>
 									<div className="stack" style={{ gap: 10 }}>
 										<ShareBar
-											segments={tokenMix().map(slice => ({
-												key: slice.key,
-												label: slice.label,
-												value: mix[slice.key],
-												color: slice.color,
+											segments={TOKEN_MIX.map(t => ({
+												key: t.key,
+												label: t.label,
+												value: mix[t.key],
+												color: t.color,
 											}))}
 										/>
 										<Legend
-											items={tokenMix().map(slice => ({
-												key: slice.key,
-												label: slice.label,
-												color: slice.color,
-												value: total > 0 ? formatPercent(mix[slice.key] / total, 0) : "–",
+											items={TOKEN_MIX.map(t => ({
+												key: t.key,
+												label: t.label,
+												color: t.color,
+												value: total > 0 ? formatPercent(mix[t.key] / total, 0) : "–",
 											}))}
 										/>
 									</div>
@@ -306,13 +257,13 @@ export function OverviewRoute({ active, range, onRequestClick }: OverviewRoutePr
 				index={4}
 				title={
 					<>
-						<Dot tone="live" pulse /> {t("overview.latest-requests")}
+						<Dot tone="live" pulse /> Latest requests
 					</>
 				}
-				description={t("overview.latest-requests-description")}
+				description="Most recent model calls across every session"
 				actions={
 					<a className="btn" data-size="sm" data-variant="ghost" href={`#/requests?range=${range}`}>
-						{t("overview.all-requests")} <ArrowRight size={13} />
+						All requests <ArrowRight size={13} />
 					</a>
 				}
 				flush
@@ -323,7 +274,7 @@ export function OverviewRoute({ active, range, onRequestClick }: OverviewRoutePr
 							rows={rows}
 							rowKey={row => row.id ?? `${row.sessionFile}:${row.entryId}`}
 							onRowClick={row => row.id !== undefined && onRequestClick(row.id)}
-							columns={requestColumns()}
+							columns={REQUEST_COLUMNS}
 							dense
 						/>
 					)}
@@ -334,7 +285,7 @@ export function OverviewRoute({ active, range, onRequestClick }: OverviewRoutePr
 }
 
 function segmentLabel(segment: TokenShareSegment): string {
-	if (segment.kind === "agent") return t(AGENT_LABEL_KEY[segment.agentType]);
+	if (segment.kind === "agent") return AGENT_LABEL[segment.agentType];
 	return segment.category.charAt(0).toUpperCase() + segment.category.slice(1);
 }
 
@@ -366,7 +317,7 @@ function ShareBreakdown({ view, wide = false }: { view: TokenShareView; wide?: b
 							<span className="swatch" style={{ background: segmentColor(s, categoryColors) }} />
 							<span className="truncate">{segmentLabel(s)}</span>
 							<span className="dim num" style={{ flexShrink: 0 }}>
-								{t("overview.requests-short", { count: formatInteger(s.requests) })}
+								{formatInteger(s.requests)} req
 							</span>
 						</span>
 						<span className="row" style={{ flexShrink: 0 }}>
@@ -382,46 +333,40 @@ function ShareBreakdown({ view, wide = false }: { view: TokenShareView; wide?: b
 	);
 }
 
-function requestColumns(): Column<MessageStats>[] {
-	return [
-		{
-			key: "model",
-			header: t("common.model"),
-			render: (row: MessageStats) => <LabelCell primary={row.model} secondary={row.provider} />,
-		},
-		{
-			key: "time",
-			header: t("overview.when"),
-			render: (row: MessageStats) => <span className="muted">{formatRelativeTime(row.timestamp)}</span>,
-		},
-		{
-			key: "tokens",
-			header: t("common.tokens"),
-			align: "right" as const,
-			render: (row: MessageStats) => <span className="num">{formatInteger(row.usage.totalTokens)}</span>,
-		},
-		{
-			key: "cost",
-			header: t("common.cost"),
-			align: "right" as const,
-			render: (row: MessageStats) => <span className="num">{formatMessageCost(row, 4)}</span>,
-		},
-		{
-			key: "duration",
-			header: t("common.duration"),
-			align: "right" as const,
-			render: (row: MessageStats) => <span className="num">{formatDurationMs(row.duration)}</span>,
-		},
-		{
-			key: "status",
-			header: t("overview.status"),
-			align: "right" as const,
-			render: (row: MessageStats) =>
-				row.errorMessage ? (
-					<Badge tone="bad">{t("common.failed")}</Badge>
-				) : (
-					<Badge tone="ok">{t("overview.ok")}</Badge>
-				),
-		},
-	];
-}
+const REQUEST_COLUMNS = [
+	{
+		key: "model",
+		header: "Model",
+		render: (row: MessageStats) => <LabelCell primary={row.model} secondary={row.provider} />,
+	},
+	{
+		key: "time",
+		header: "When",
+		render: (row: MessageStats) => <span className="muted">{formatRelativeTime(row.timestamp)}</span>,
+	},
+	{
+		key: "tokens",
+		header: "Tokens",
+		align: "right" as const,
+		render: (row: MessageStats) => <span className="num">{formatInteger(row.usage.totalTokens)}</span>,
+	},
+	{
+		key: "cost",
+		header: "Cost",
+		align: "right" as const,
+		render: (row: MessageStats) => <span className="num">{formatMessageCost(row, 4)}</span>,
+	},
+	{
+		key: "duration",
+		header: "Duration",
+		align: "right" as const,
+		render: (row: MessageStats) => <span className="num">{formatDurationMs(row.duration)}</span>,
+	},
+	{
+		key: "status",
+		header: "Status",
+		align: "right" as const,
+		render: (row: MessageStats) =>
+			row.errorMessage ? <Badge tone="bad">Failed</Badge> : <Badge tone="ok">OK</Badge>,
+	},
+];

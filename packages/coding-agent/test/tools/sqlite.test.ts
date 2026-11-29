@@ -3,18 +3,18 @@ import { afterAll, beforeAll, describe, expect, it } from "bun:test";
 import * as fs from "node:fs/promises";
 import * as os from "node:os";
 import * as path from "node:path";
-import { installSqliteLockShim } from "@linxiraos/pi-natives/sqlite-locks";
-import { removeWithRetries } from "@linxiraos/pi-utils";
-import { Settings } from "@linxiraos/zeta/config/settings";
-import { ReadTool } from "@linxiraos/zeta/tools/read";
+import { installSqliteLockShim } from "@oh-my-pi/pi-natives/sqlite-locks";
+import { removeWithRetries } from "@oh-my-pi/pi-utils";
+import { Settings } from "@oh-my-pi/pi-coding-agent/config/settings";
+import { ReadTool } from "@oh-my-pi/pi-coding-agent/tools/read";
 import {
 	listTables,
 	parseSqlitePathCandidates,
 	parseSqliteSelector,
 	renderTable,
 	renderTableList,
-} from "@linxiraos/zeta/tools/sqlite-reader";
-import { WriteTool } from "@linxiraos/zeta/tools/write";
+} from "@oh-my-pi/pi-coding-agent/tools/sqlite-reader";
+import { WriteTool } from "@oh-my-pi/pi-coding-agent/tools/write";
 
 type ToolTextResult = {
 	content: Array<{ type: string; text?: string }>;
@@ -313,6 +313,17 @@ describe("SQLite tool support", () => {
 	it("lists tables for a .db database when the magic bytes match SQLite", async () => {
 		const result = await readTool.execute("sqlite-db-list", { path: sqliteDbPath });
 		expect(getText(result)).toContain("users (6 rows)");
+	});
+
+	it("recognizes a SQLite file without a database extension by its header", async () => {
+		const vscdb = await stampFreshDb("state.vscdb");
+		expect(getText(await readTool.execute("sqlite-vscdb-list", { path: vscdb }))).toContain("users (6 rows)");
+		expect(getText(await readTool.execute("sqlite-vscdb-table", { path: `${vscdb}:users` }))).toContain(
+			"CREATE TABLE",
+		);
+		expect(
+			getText(await readTool.execute("sqlite-vscdb-query", { path: `${vscdb}?q=SELECT count(*) AS n FROM users` })),
+		).toContain("6");
 	});
 
 	it("falls through to plain file reading for non-SQLite .db files", async () => {

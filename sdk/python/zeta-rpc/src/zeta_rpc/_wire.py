@@ -171,21 +171,6 @@ _NOTIFY_TYPE_VALUES: Final[frozenset[str]] = frozenset({"info", "warning", "erro
 _decode_notify_type = cast("Decoder[NotifyType]", literal(_NOTIFY_TYPE_VALUES))
 
 
-CompactionTrigger: TypeAlias = Literal["manual", "auto", "speculation"]
-_COMPACTION_TRIGGER_VALUES: Final[frozenset[str]] = frozenset({"manual", "auto", "speculation"})
-_decode_compaction_trigger = cast("Decoder[CompactionTrigger]", literal(_COMPACTION_TRIGGER_VALUES))
-
-
-CompactionPhase: TypeAlias = Literal["plan", "summarize", "archive", "commit", "failed", "aborted"]
-_COMPACTION_PHASE_VALUES: Final[frozenset[str]] = frozenset({"plan", "summarize", "archive", "commit", "failed", "aborted"})
-_decode_compaction_phase = cast("Decoder[CompactionPhase]", literal(_COMPACTION_PHASE_VALUES))
-
-
-CompactionPhaseMethod: TypeAlias = Literal["remote", "snapcompact", "handoff", "shake", "soft", "experimental", "extension"]
-_COMPACTION_PHASE_METHOD_VALUES: Final[frozenset[str]] = frozenset({"remote", "snapcompact", "handoff", "shake", "soft", "experimental", "extension"})
-_decode_compaction_phase_method = cast("Decoder[CompactionPhaseMethod]", literal(_COMPACTION_PHASE_METHOD_VALUES))
-
-
 PromptStatus: TypeAlias = Literal["completed", "aborted", "error"]
 _PROMPT_STATUS_VALUES: Final[frozenset[str]] = frozenset({"completed", "aborted", "error"})
 _decode_prompt_status = cast("Decoder[PromptStatus]", literal(_PROMPT_STATUS_VALUES))
@@ -295,6 +280,9 @@ class Usage(TypedDict):
     cttl: NotRequired[JsonObject]
     server: NotRequired[JsonObject]
     credits: NotRequired[JsonObject]
+    aiu: NotRequired[JsonObject]
+    aiuMissing: NotRequired[bool]
+    """The model reports AI credits and this call's billing frame never arrived."""
 
 
 ParentIrc = TypedDict("ParentIrc", {"from": "str", "body": "str"})
@@ -669,7 +657,7 @@ class SessionState:
     configured_thinking_level: ConfiguredThinkingLevel | None = None
     """The user's thinking selector: `auto` while auto mode picks the effort, else `thinkingLevel`."""
     thinking_levels: tuple[ConfiguredThinkingLevel, ...] | None = None
-    """Selectors the active model accepts, as zeta's thinking selector lists them: `off`, `auto`, then its efforts."""
+    """Selectors the active model accepts, as omp's thinking selector lists them: `off`, `auto`, then its efforts."""
     is_streaming: bool = False
     is_compacting: bool = False
     steering_mode: QueueMode = "one-at-a-time"
@@ -703,8 +691,6 @@ class SessionState:
     context_usage: ContextUsage | None = None
     goal: GoalModeState | None = None
     """Current goal mode; null when the session has no goal."""
-    guided_goal_interview: bool = False
-    """True while the guided-goal interview is open."""
 
 
 @dataclass(slots=True, frozen=True, kw_only=True)
@@ -789,7 +775,7 @@ class ModelPickerRole:
 
 @dataclass(slots=True, frozen=True, kw_only=True)
 class ModelPickerRow:
-    """One row of zeta's session model picker."""
+    """One row of omp's session model picker."""
     provider: str
     id: str
     name: str
@@ -913,6 +899,14 @@ class SessionCredits:
 
 
 @dataclass(slots=True, frozen=True, kw_only=True)
+class SessionAiu:
+    nano: float
+    """Reported charge in nano-AIU (1e9 = 1 AI credit)."""
+    unknown_calls: int
+    """Calls whose billing frame never arrived; positive makes `nano` a lower bound."""
+
+
+@dataclass(slots=True, frozen=True, kw_only=True)
 class SessionStats:
     session_id: str
     user_messages: int
@@ -925,6 +919,8 @@ class SessionStats:
     cost: float
     session_file: str | None = None
     credits: SessionCredits | None = None
+    aiu: SessionAiu | None = None
+    """Server-reported AI credits of the session and its subagent tree."""
     routed_models: dict[str, float] | None = None
     edit_rejections: dict[str, float] | None = None
     """Failed edits by the engine's `errorKind`."""
@@ -963,7 +959,7 @@ class AvailableSlashCommand:
 
 @dataclass(slots=True, frozen=True, kw_only=True)
 class SessionEntries:
-    """Zeta-native session entries in append order."""
+    """OMP-native session entries in append order."""
     entries: tuple[JsonObject, ...]
     leaf_id: str | None
 
@@ -1051,6 +1047,22 @@ class LogoutAccount:
     detail: str
     type: Literal["api_key", "oauth"]
     active: bool
+    connection: LogoutAccountConnection | None = None
+    """Present when signing out can also disconnect the account at the provider."""
+
+
+@dataclass(slots=True, frozen=True, kw_only=True)
+class LogoutAccountConnection:
+    disconnect_label: str
+    """Label for the action that disconnects the account at the provider."""
+    manage: LogoutAccountLink | None = None
+    """Provider page where the connection can be managed."""
+
+
+@dataclass(slots=True, frozen=True, kw_only=True)
+class LogoutAccountLink:
+    label: str
+    url: str
 
 
 @dataclass(slots=True, frozen=True, kw_only=True)
@@ -1062,44 +1074,6 @@ class HandoffResult:
 class PromptAck:
     """`agentInvoked: false` means the prompt completed locally and no `prompt_result` follows."""
     agent_invoked: bool | None = None
-
-
-@dataclass(slots=True, frozen=True, kw_only=True)
-class CompactionFidelity:
-    qa: float
-    paths: float
-    ids: float
-    constraints: float
-    unfinished: float
-
-
-@dataclass(slots=True, frozen=True, kw_only=True)
-class CompactionPhaseDetail:
-    tokens_before: float | None = None
-    tokens_after: float | None = None
-    entry_id: str | None = None
-    duration_ms: float | None = None
-    summary_chars: float | None = None
-    error_message: str | None = None
-    fidelity: CompactionFidelity | None = None
-
-
-@dataclass(slots=True, frozen=True, kw_only=True)
-class CompactionPhaseEvent:
-    type: Literal["compaction_phase"] = "compaction_phase"
-    pass_id: str
-    trigger: CompactionTrigger
-    phase: CompactionPhase
-    at: float
-    method: CompactionPhaseMethod | None = None
-    reason: str | None = None
-    detail: CompactionPhaseDetail | None = None
-
-
-@dataclass(slots=True, frozen=True, kw_only=True)
-class StateVersionChangedEvent:
-    type: Literal["state_version_changed"] = "state_version_changed"
-    state_version: float
 
 
 @dataclass(slots=True, frozen=True, kw_only=True)
@@ -1404,7 +1378,7 @@ class PromptError:
     model: str | None = None
     http_status: int | None = None
     code: Literal["cost_cap"] | None = None
-    """`cost_cap`: the session reached `session.maxCost` (`--max-cost`) and zetacode did not send the next request."""
+    """`cost_cap`: the session reached `session.maxCost` (`--max-cost`) and omp did not send the next request."""
 
 
 @dataclass(slots=True, frozen=True, kw_only=True)
@@ -1827,8 +1801,8 @@ class AbortAndDeliverQueueResult:
 
 
 @dataclass(slots=True, frozen=True, kw_only=True)
-class GuidedGoalResult:
-    started: bool | None = None
+class ClearContextResult:
+    dropped_count: float
 
 
 @dataclass(slots=True, frozen=True, kw_only=True)
@@ -1846,6 +1820,7 @@ class GetSessionLeaseResult:
 @dataclass(slots=True, frozen=True, kw_only=True)
 class LogoutResult:
     remaining_source: str | None = None
+    sign_out_error: str | None = None
 
 
 UserContent: TypeAlias = TextContent | ImageContent
@@ -1866,7 +1841,7 @@ UsageLimitState: TypeAlias = UsageLimitLowPriority | UsageLimitWrapUp
 """Provider-neutral state of an account past its usage limit, discriminated by `stage`."""
 
 
-RpcAgentEvent: TypeAlias = AgentStartEvent | AgentEndEvent | TurnStartEvent | TurnEndEvent | MessageStartEvent | MessageUpdateEvent | MessageEndEvent | ToolExecutionStartEvent | ToolExecutionUpdateEvent | ToolStreamUpdateEvent | ToolExecutionEndEvent | AutoCompactionStartEvent | AutoCompactionEndEvent | ManualCompactionStartEvent | ManualCompactionEndEvent | CompactionPhaseEvent | StateVersionChangedEvent | AutoRetryStartEvent | AutoRetryEndEvent | CacheWarmingStartEvent | CacheWarmingEndEvent | RetryFallbackAppliedEvent | RetryFallbackSucceededEvent | ModelChangedEvent | ConfigWarningsChangedEvent | AdvisorCostChangedEvent | AdvisorYieldedEvent | TtsrTriggeredEvent | TodoReminderEvent | TodoAutoClearEvent | IrcMessageEvent | NoticeEvent | ThinkingLevelChangedEvent | GoalUpdatedEvent | QueueUpdateEvent
+RpcAgentEvent: TypeAlias = AgentStartEvent | AgentEndEvent | TurnStartEvent | TurnEndEvent | MessageStartEvent | MessageUpdateEvent | MessageEndEvent | ToolExecutionStartEvent | ToolExecutionUpdateEvent | ToolStreamUpdateEvent | ToolExecutionEndEvent | AutoCompactionStartEvent | AutoCompactionEndEvent | ManualCompactionStartEvent | ManualCompactionEndEvent | AutoRetryStartEvent | AutoRetryEndEvent | CacheWarmingStartEvent | CacheWarmingEndEvent | RetryFallbackAppliedEvent | RetryFallbackSucceededEvent | ModelChangedEvent | ConfigWarningsChangedEvent | AdvisorCostChangedEvent | AdvisorYieldedEvent | TtsrTriggeredEvent | TodoReminderEvent | TodoAutoClearEvent | IrcMessageEvent | NoticeEvent | ThinkingLevelChangedEvent | GoalUpdatedEvent | QueueUpdateEvent
 """A session event, discriminated by `type`; `set_event_filter` selects which are sent."""
 
 
@@ -2216,7 +2191,6 @@ def parse_session_state(value: object, path: str = "SessionState") -> SessionSta
         dump_tools=defaulted(payload, "dumpTools", array(parse_tool_descriptor), path, ()),
         context_usage=optional(payload, "contextUsage", parse_context_usage, path),
         goal=defaulted(payload, "goal", nullable(parse_goal_mode_state), path, None),
-        guided_goal_interview=defaulted(payload, "guidedGoalInterview", decode_bool, path, False),
     )
 
 
@@ -2434,6 +2408,14 @@ def parse_session_credits(value: object, path: str = "SessionCredits") -> Sessio
     )
 
 
+def parse_session_aiu(value: object, path: str = "SessionAiu") -> SessionAiu:
+    payload = expect_object(value, path)
+    return SessionAiu(
+        nano=required(payload, "nano", decode_float, path),
+        unknown_calls=required(payload, "unknownCalls", decode_int, path),
+    )
+
+
 def parse_session_stats(value: object, path: str = "SessionStats") -> SessionStats:
     payload = expect_object(value, path)
     return SessionStats(
@@ -2448,6 +2430,7 @@ def parse_session_stats(value: object, path: str = "SessionStats") -> SessionSta
         cost=required(payload, "cost", decode_float, path),
         session_file=optional(payload, "sessionFile", decode_str, path),
         credits=optional(payload, "credits", parse_session_credits, path),
+        aiu=optional(payload, "aiu", parse_session_aiu, path),
         routed_models=optional(payload, "routedModels", record(decode_float), path),
         edit_rejections=optional(payload, "editRejections", record(decode_float), path),
         context_usage=optional(payload, "contextUsage", parse_context_usage, path),
@@ -2585,6 +2568,23 @@ def parse_logout_account(value: object, path: str = "LogoutAccount") -> LogoutAc
         detail=required(payload, "detail", decode_str, path),
         type=required(payload, "type", cast('Decoder[Literal["api_key", "oauth"]]', literal(frozenset({"api_key", "oauth"}))), path),
         active=required(payload, "active", decode_bool, path),
+        connection=optional(payload, "connection", parse_logout_account_connection, path),
+    )
+
+
+def parse_logout_account_connection(value: object, path: str = "LogoutAccountConnection") -> LogoutAccountConnection:
+    payload = expect_object(value, path)
+    return LogoutAccountConnection(
+        disconnect_label=required(payload, "disconnectLabel", decode_str, path),
+        manage=optional(payload, "manage", parse_logout_account_link, path),
+    )
+
+
+def parse_logout_account_link(value: object, path: str = "LogoutAccountLink") -> LogoutAccountLink:
+    payload = expect_object(value, path)
+    return LogoutAccountLink(
+        label=required(payload, "label", decode_str, path),
+        url=required(payload, "url", decode_str, path),
     )
 
 
@@ -2599,52 +2599,6 @@ def parse_prompt_ack(value: object, path: str = "PromptAck") -> PromptAck:
     payload = expect_object(value, path)
     return PromptAck(
         agent_invoked=optional(payload, "agentInvoked", decode_bool, path),
-    )
-
-
-def parse_compaction_fidelity(value: object, path: str = "CompactionFidelity") -> CompactionFidelity:
-    payload = expect_object(value, path)
-    return CompactionFidelity(
-        qa=required(payload, "qa", decode_float, path),
-        paths=required(payload, "paths", decode_float, path),
-        ids=required(payload, "ids", decode_float, path),
-        constraints=required(payload, "constraints", decode_float, path),
-        unfinished=required(payload, "unfinished", decode_float, path),
-    )
-
-
-def parse_compaction_phase_detail(value: object, path: str = "CompactionPhaseDetail") -> CompactionPhaseDetail:
-    payload = expect_object(value, path)
-    return CompactionPhaseDetail(
-        tokens_before=optional(payload, "tokensBefore", decode_float, path),
-        tokens_after=optional(payload, "tokensAfter", decode_float, path),
-        entry_id=optional(payload, "entryId", decode_str, path),
-        duration_ms=optional(payload, "durationMs", decode_float, path),
-        summary_chars=optional(payload, "summaryChars", decode_float, path),
-        error_message=optional(payload, "errorMessage", decode_str, path),
-        fidelity=optional(payload, "fidelity", parse_compaction_fidelity, path),
-    )
-
-
-def parse_compaction_phase_event(value: object, path: str = "CompactionPhaseEvent") -> CompactionPhaseEvent:
-    payload = expect_object(value, path)
-    required(payload, "type", cast('Decoder[Literal["compaction_phase"]]', literal(frozenset({"compaction_phase"}))), path)
-    return CompactionPhaseEvent(
-        pass_id=required(payload, "passId", decode_str, path),
-        trigger=required(payload, "trigger", _decode_compaction_trigger, path),
-        phase=required(payload, "phase", _decode_compaction_phase, path),
-        at=required(payload, "at", decode_float, path),
-        method=optional(payload, "method", _decode_compaction_phase_method, path),
-        reason=optional(payload, "reason", decode_str, path),
-        detail=optional(payload, "detail", parse_compaction_phase_detail, path),
-    )
-
-
-def parse_state_version_changed_event(value: object, path: str = "StateVersionChangedEvent") -> StateVersionChangedEvent:
-    payload = expect_object(value, path)
-    required(payload, "type", cast('Decoder[Literal["state_version_changed"]]', literal(frozenset({"state_version_changed"}))), path)
-    return StateVersionChangedEvent(
-        state_version=required(payload, "stateVersion", decode_float, path),
     )
 
 
@@ -3459,10 +3413,10 @@ def parse_abort_and_deliver_queue_result(value: object, path: str = "AbortAndDel
     )
 
 
-def parse_guided_goal_result(value: object, path: str = "GuidedGoalResult") -> GuidedGoalResult:
+def parse_clear_context_result(value: object, path: str = "ClearContextResult") -> ClearContextResult:
     payload = expect_object(value, path)
-    return GuidedGoalResult(
-        started=optional(payload, "started", decode_bool, path),
+    return ClearContextResult(
+        dropped_count=required(payload, "droppedCount", decode_float, path),
     )
 
 
@@ -3486,6 +3440,7 @@ def parse_logout_result(value: object, path: str = "LogoutResult") -> LogoutResu
     payload = expect_object(value, path)
     return LogoutResult(
         remaining_source=optional(payload, "remainingSource", decode_str, path),
+        sign_out_error=optional(payload, "signOutError", decode_str, path),
     )
 
 
@@ -3528,8 +3483,6 @@ _RPC_AGENT_EVENT_CASES: Final[dict[str, Decoder[RpcAgentEvent]]] = {
         "auto_compaction_end": parse_auto_compaction_end_event,
         "manual_compaction_start": parse_manual_compaction_start_event,
         "manual_compaction_end": parse_manual_compaction_end_event,
-        "compaction_phase": parse_compaction_phase_event,
-        "state_version_changed": parse_state_version_changed_event,
         "auto_retry_start": parse_auto_retry_start_event,
         "auto_retry_end": parse_auto_retry_end_event,
         "cache_warming_start": parse_cache_warming_start_event,
@@ -3589,8 +3542,6 @@ _RPC_NOTIFICATION_CASES: Final[dict[str, Decoder[RpcNotification]]] = {
         "auto_compaction_end": parse_rpc_agent_event,
         "manual_compaction_start": parse_rpc_agent_event,
         "manual_compaction_end": parse_rpc_agent_event,
-        "compaction_phase": parse_rpc_agent_event,
-        "state_version_changed": parse_rpc_agent_event,
         "auto_retry_start": parse_rpc_agent_event,
         "auto_retry_end": parse_rpc_agent_event,
         "cache_warming_start": parse_rpc_agent_event,
@@ -3679,6 +3630,11 @@ class WireClient:
             params["parentSession"] = parent_session
         return parse_cancellation_result(self._command("new_session", params), "new_session")
 
+    def clear_context(self) -> ClearContextResult:
+        """Clear the conversation in place, as the TUI's `/clear` does: the session id, title, model, settings and transcript file survive. Fails with `session_busy` while a response streams or a foreground bash/eval runs."""
+        params: dict[str, object] = {}
+        return parse_clear_context_result(self._command("clear_context", params), "clear_context")
+
     def open_session(self, session_dir: str | Path, *, provider: str | None = None, model_id: str | None = None) -> OpenSessionResult:
         """Continue the newest non-empty session in a directory, or start a fresh one there. Give provider and modelId together to override the saved model; otherwise an unavailable saved model fails the request."""
         params: dict[str, object] = {}
@@ -3705,15 +3661,6 @@ class WireClient:
         params: dict[str, object] = {}
         params["enabled"] = enabled
         return required(expect_object(self._command("set_slow_mode", params), "set_slow_mode"), "enabled", decode_bool, "set_slow_mode")
-
-    def guided_goal(self, *, message: str | None = None, images: Sequence[ImageContent] | None = None) -> GuidedGoalResult:
-        """Start the guided-goal interview, optionally with an initial message and images."""
-        params: dict[str, object] = {}
-        if message is not None:
-            params["message"] = message
-        if images is not None:
-            params["images"] = list(images)
-        return parse_guided_goal_result(self._command("guided_goal", params), "guided_goal")
 
     def goal(self, op: GoalOp, *, objective: str | None = None, token_budget: int | None = None) -> GoalResult:
         """Read or change goal mode with the lifecycle of the interactive `/goal` command."""
@@ -4055,7 +4002,7 @@ class WireClient:
         return required(expect_object(self._command("get_logout_accounts", params), "get_logout_accounts"), "accounts", array(parse_logout_account), "get_logout_accounts")
 
     def logout(self, provider_id: str, credential_id: int) -> LogoutResult:
-        """Remove one stored credential; fails when it is no longer stored. `remainingSource` names auth that still applies."""
+        """Remove one stored credential, revoking it at the provider when one supports it; fails when it is no longer stored. `remainingSource` names auth that still applies; `signOutError` says why the provider's sign-out failed (the credential is removed regardless)."""
         params: dict[str, object] = {}
         params["providerId"] = provider_id
         params["credentialId"] = credential_id
@@ -4245,14 +4192,6 @@ class WireClient:
         """Subscribe to `manual_compaction_end`: Outcome of the compaction announced by the matching `manual_compaction_start`."""
         return self._listen("manual_compaction_end", listener)
 
-    def on_compaction_phase(self, listener: Callable[[CompactionPhaseEvent], None]) -> Callable[[], None]:
-        """Subscribe to `compaction_phase` frames."""
-        return self._listen("compaction_phase", listener)
-
-    def on_state_version_changed(self, listener: Callable[[StateVersionChangedEvent], None]) -> Callable[[], None]:
-        """Subscribe to `state_version_changed` frames."""
-        return self._listen("state_version_changed", listener)
-
     def on_auto_retry_start(self, listener: Callable[[AutoRetryStartEvent], None]) -> Callable[[], None]:
         """Subscribe to `auto_retry_start` frames."""
         return self._listen("auto_retry_start", listener)
@@ -4383,15 +4322,10 @@ __all__ = [
     "CacheWarmingStartEvent",
     "CancelUiRequest",
     "CancellationResult",
+    "ClearContextResult",
     "CommandOutputEvent",
-    "CompactionFidelity",
-    "CompactionPhase",
-    "CompactionPhaseDetail",
-    "CompactionPhaseEvent",
-    "CompactionPhaseMethod",
     "CompactionResult",
     "CompactionSummaryMessage",
-    "CompactionTrigger",
     "ConfigUpdateEvent",
     "ConfigWarningsChangedEvent",
     "ConfiguredThinkingLevel",
@@ -4419,7 +4353,6 @@ __all__ = [
     "GoalResult",
     "GoalStatus",
     "GoalUpdatedEvent",
-    "GuidedGoalResult",
     "HandoffResult",
     "HookMessage",
     "HostToolDefinition",
@@ -4438,6 +4371,8 @@ __all__ = [
     "LiveTranscriptEvent",
     "LoginProvider",
     "LogoutAccount",
+    "LogoutAccountConnection",
+    "LogoutAccountLink",
     "LogoutResult",
     "ManualCompactionEndEvent",
     "ManualCompactionStartEvent",
@@ -4483,6 +4418,7 @@ __all__ = [
     "RpcNotification",
     "SelectOptionDetail",
     "SelectUiRequest",
+    "SessionAiu",
     "SessionCredits",
     "SessionEntries",
     "SessionInfoUpdateEvent",
@@ -4499,7 +4435,6 @@ __all__ = [
     "SlashCommandSource",
     "SlashSubcommand",
     "SlowModeScope",
-    "StateVersionChangedEvent",
     "StopReason",
     "StreamingBehavior",
     "SubagentEvent",
@@ -4591,10 +4526,8 @@ __all__ = [
     "parse_cache_warming_start_event",
     "parse_cancel_ui_request",
     "parse_cancellation_result",
+    "parse_clear_context_result",
     "parse_command_output_event",
-    "parse_compaction_fidelity",
-    "parse_compaction_phase_detail",
-    "parse_compaction_phase_event",
     "parse_compaction_result",
     "parse_compaction_summary_message",
     "parse_config_update_event",
@@ -4619,7 +4552,6 @@ __all__ = [
     "parse_goal_mode_state",
     "parse_goal_result",
     "parse_goal_updated_event",
-    "parse_guided_goal_result",
     "parse_handoff_result",
     "parse_hook_message",
     "parse_host_tool_definition",
@@ -4635,6 +4567,8 @@ __all__ = [
     "parse_live_transcript_event",
     "parse_login_provider",
     "parse_logout_account",
+    "parse_logout_account_connection",
+    "parse_logout_account_link",
     "parse_logout_result",
     "parse_manual_compaction_end_event",
     "parse_manual_compaction_start_event",
@@ -4674,6 +4608,7 @@ __all__ = [
     "parse_rpc_frame_error_event",
     "parse_select_option_detail",
     "parse_select_ui_request",
+    "parse_session_aiu",
     "parse_session_credits",
     "parse_session_entries",
     "parse_session_info_update_event",
@@ -4688,7 +4623,6 @@ __all__ = [
     "parse_shell_fork_outcome",
     "parse_slash_command_input",
     "parse_slash_subcommand",
-    "parse_state_version_changed_event",
     "parse_subagent_event",
     "parse_subagent_event_payload",
     "parse_subagent_lifecycle_event",

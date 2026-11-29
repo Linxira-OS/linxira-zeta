@@ -9,7 +9,7 @@ import { loadPrelude, preludeHelper } from "../helpers/prelude-sandbox";
  * new one, and the helper threw "did not return a pool".
  *
  * The prelude source is executed verbatim in a throwaway VM context with only
- * the host bridge (`__zeta_call_tool__`) stubbed, so the test runs against the
+ * the host bridge (`__omp_call_tool__`) stubbed, so the test runs against the
  * real shipped helper. The stub mirrors the host bridges' op dispatch: only
  * `op: "create"` creates, every other op addresses an existing pool/batch.
  */

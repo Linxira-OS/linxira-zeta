@@ -2,12 +2,12 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "bun:test";
 import * as fs from "node:fs/promises";
 import * as os from "node:os";
 import * as path from "node:path";
-import { getBundledModel } from "@linxiraos/pi-catalog/models";
-import { Settings, settings } from "@linxiraos/zeta/config/settings";
-import * as asrClient from "@linxiraos/zeta/stt/asr-client";
-import * as downloader from "@linxiraos/zeta/stt/downloader";
-import { STTController, type STTControllerDependencies } from "@linxiraos/zeta/stt/stt-controller";
-import { getTinyModelsCacheDir, removeWithRetries, setAgentDir } from "@linxiraos/pi-utils";
+import { getBundledModel } from "@oh-my-pi/pi-catalog/models";
+import { Settings, settings } from "@oh-my-pi/pi-coding-agent/config/settings";
+import * as asrClient from "@oh-my-pi/pi-coding-agent/stt/asr-client";
+import * as downloader from "@oh-my-pi/pi-coding-agent/stt/downloader";
+import { STTController, type STTControllerDependencies } from "@oh-my-pi/pi-coding-agent/stt/stt-controller";
+import { getTinyModelsCacheDir, removeWithRetries, setAgentDir } from "@oh-my-pi/pi-utils";
 import { beginSettingsTest, restoreSettingsTestState, type SettingsTestState } from "./helpers/settings-test-state";
 
 const WHISPER_BASE_REPO = "onnx-community/whisper-base";
@@ -16,7 +16,8 @@ const DICTATION_MODELS = [
 	getBundledModel("local", "whisper-base"),
 	getBundledModel("local", "whisper-small"),
 	getBundledModel("local", "whisper-large-v3-turbo"),
-	getBundledModel("local", "parakeet-tdt-0.6b-v3"),
+	getBundledModel("local", "fluid-speech-pro"),
+	getBundledModel("local", "parakeet-tdt-0.6b-v2"),
 	getBundledModel("local", "nemotron-streaming-en-0.6b"),
 ];
 const registry: STTControllerDependencies["registry"] = {
@@ -38,7 +39,7 @@ describe("isSttModelCached completeness", () => {
 
 	beforeEach(async () => {
 		state = beginSettingsTest();
-		tmp = await fs.mkdtemp(path.join(os.tmpdir(), "zeta-stt-cache-"));
+		tmp = await fs.mkdtemp(path.join(os.tmpdir(), "omp-stt-cache-"));
 		setAgentDir(tmp);
 		cacheDir = getTinyModelsCacheDir();
 	});
@@ -98,7 +99,7 @@ describe("STTController preflight", () => {
 		return {
 			showWarning: vi.fn(),
 			showStatus: vi.fn(),
-			requestRender: vi.fn(),
+			clearStatus: vi.fn(),
 			onStateChange: vi.fn(),
 		};
 	}
@@ -265,7 +266,7 @@ describe("STTController preflight", () => {
 		expect(isCached).toHaveBeenCalledTimes(2);
 	});
 
-	it("falls back to the full parakeet id when the dictation chain is empty", async () => {
+	it("falls back to the built-in default id when the dictation chain is empty", async () => {
 		settings.setModelRole("dictation", "missing/model");
 		const emptyRegistry: STTControllerDependencies["registry"] = {
 			getError: () => undefined,
@@ -280,8 +281,8 @@ describe("STTController preflight", () => {
 		const options = makeOptions();
 		await controller.toggle(makeEditor(), options);
 
-		expect(isCached).toHaveBeenCalledWith("parakeet-tdt-0.6b-v3");
-		expect(asrClient.sttClient.startStream).toHaveBeenCalledWith("parakeet-tdt-0.6b-v3", expect.anything());
+		expect(isCached).toHaveBeenCalledWith("fluid-speech-pro");
+		expect(asrClient.sttClient.startStream).toHaveBeenCalledWith("fluid-speech-pro", expect.anything());
 		expect(options.showWarning).toHaveBeenCalledWith(
 			"Dictation model missing/model not found; using the built-in local model",
 		);

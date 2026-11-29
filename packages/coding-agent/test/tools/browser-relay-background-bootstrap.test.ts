@@ -1,5 +1,5 @@
 import { expect, it } from "bun:test";
-import { type RelaySocket, RelayBridge } from "@linxiraos/zeta/tools/browser/relay/bridge";
+import { type RelaySocket, RelayBridge } from "@oh-my-pi/pi-coding-agent/tools/browser/relay/bridge";
 
 const PROBE = `${import.meta.dir}/browser-relay-background-probe.ts`;
 
@@ -67,7 +67,7 @@ const EXTENSION_ID = "a".repeat(32);
 
 it("links the native host with its extension id and says hello only once linked", () => {
 	const { linkRequests, postedBeforeLinked, sent } = runProbe({ downloads: true });
-	expect(linkRequests).toEqual([{ host: "sh.zeta.browser", first: { t: "link", extensionId: EXTENSION_ID } }]);
+	expect(linkRequests).toEqual([{ host: "sh.omp.browser", first: { t: "link", extensionId: EXTENSION_ID } }]);
 	expect(postedBeforeLinked).toEqual([{ t: "link", extensionId: EXTENSION_ID }]);
 	expect(sent[0]?.t).toBe("hello");
 });
@@ -116,7 +116,7 @@ it("forwards panel calls to the relay, answers them by id, and fails them when t
 		kind: "response",
 		id: 2,
 		ok: false,
-		error: "zetacode relay went away",
+		error: "omp relay went away",
 	});
 	// Each request is answered once; the stray callResult answered nothing.
 	expect(responses.map(frame => frame.id).sort()).toEqual([1, 2, 3]);
@@ -228,11 +228,11 @@ it("injects the overlay for a relay mount, draws input only where mounted, and h
 		{ t: "rpcResult", id: 2, ok: true, result: {} },
 	]);
 	expect(tabMessages!.filter(sent => sent.tabId === 5).map(sent => sent.message)).toEqual([
-		{ zeta: "overlay", op: "mount" },
-		{ zeta: "overlay", op: "mount" },
-		{ zeta: "overlay", op: "input", input: { kind: "move", x: 10, y: 20 } },
+		{ omp: "overlay", op: "mount" },
+		{ omp: "overlay", op: "mount" },
+		{ omp: "overlay", op: "input", input: { kind: "move", x: 10, y: 20 } },
 	]);
 	expect(tabMessages!.filter(sent => sent.tabId === 6).map(sent => sent.message)).toEqual([
-		{ zeta: "overlay", op: "hide" },
+		{ omp: "overlay", op: "hide" },
 	]);
 });

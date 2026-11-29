@@ -1,5 +1,5 @@
-import type { AssistantMessage, Model, Usage, UserMessage } from "@linxiraos/pi-ai";
-import { buildModel } from "@linxiraos/pi-catalog/build";
+import type { AssistantMessage, Model, Usage, UserMessage } from "@oh-my-pi/pi-ai";
+import { buildModel } from "@oh-my-pi/pi-catalog/build";
 
 /** Creates a Codex model whose provider policy enables Harmony leak mitigation. */
 export function createHarmonyMitigationModel(): Model<"openai-codex-responses"> {

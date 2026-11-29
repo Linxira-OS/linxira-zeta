@@ -1,15 +1,15 @@
 import { Database } from "bun:sqlite";
 import { afterEach, describe, expect, test, vi } from "bun:test";
-import { AuthStorage, SqliteAuthCredentialStore } from "@linxiraos/pi-ai/auth-storage";
-import { PASTE_CODE_LOGIN_PROVIDERS } from "@linxiraos/pi-ai/registry";
+import { AuthStorage, SqliteAuthCredentialStore } from "@oh-my-pi/pi-ai/auth-storage";
+import { PASTE_CODE_LOGIN_PROVIDERS } from "@oh-my-pi/pi-ai/registry";
 import {
 	getOAuthProviders,
 	refreshOAuthToken,
 	registerOAuthProvider,
 	unregisterOAuthProviders,
-} from "@linxiraos/pi-ai/registry/oauth";
-import type { OAuthCredentials, OAuthProvider } from "@linxiraos/pi-ai/registry/oauth/types";
-import { getEnvApiKey } from "@linxiraos/pi-ai/env-api-key";
+} from "@oh-my-pi/pi-ai/registry/oauth";
+import type { OAuthCredentials } from "@oh-my-pi/pi-ai/registry/oauth/types";
+import { getEnvApiKey } from "@oh-my-pi/pi-ai/env-api-key";
 
 const FIXTURE_SOURCE = "provider-registry-test";
 const ENV_KEYS = [
@@ -79,7 +79,6 @@ describe("provider registry auth surface", () => {
 				"devin",
 				"gitlab-duo",
 				"gitlab-duo-agent",
-				"google-antigravity",
 				"openai-codex",
 				"openrouter",
 				"snowflake",
@@ -111,9 +110,7 @@ describe("provider registry auth surface", () => {
 		expect(refreshed.refresh).toBe("r2");
 		expect(fetchSpy).toHaveBeenCalledTimes(1);
 
-		await expect(refreshOAuthToken("nonexistent-provider" as OAuthProvider, creds)).rejects.toThrow(
-			"Unknown OAuth provider",
-		);
+		await expect(refreshOAuthToken("nonexistent-provider", creds)).rejects.toThrow("Unknown OAuth provider");
 	});
 
 	test("login dispatcher handles runtime-registered extension providers", async () => {

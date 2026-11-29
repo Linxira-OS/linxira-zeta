@@ -1,9 +1,9 @@
 import { describe, expect, it } from "bun:test";
-import { convertOpenAICodexResponsesTools } from "@linxiraos/pi-ai/providers/openai-codex-responses";
-import { convertTools } from "@linxiraos/pi-ai/providers/openai-responses";
-import type { Tool } from "@linxiraos/pi-ai/types";
-import { adaptSchemaForStrict, sanitizeSchemaForOpenAIResponses } from "@linxiraos/pi-ai/utils/schema";
-import { buildModel } from "@linxiraos/pi-catalog/build";
+import { convertOpenAICodexResponsesTools } from "@oh-my-pi/pi-ai/providers/openai-codex-responses";
+import { convertTools } from "@oh-my-pi/pi-ai/providers/openai-responses";
+import type { Tool } from "@oh-my-pi/pi-ai/types";
+import { adaptSchemaForStrict, sanitizeSchemaForOpenAIResponses } from "@oh-my-pi/pi-ai/utils/schema";
+import { buildModel } from "@oh-my-pi/pi-catalog/build";
 import { createCodexModel } from "./helpers";
 
 describe("Codex itemless array schemas", () => {

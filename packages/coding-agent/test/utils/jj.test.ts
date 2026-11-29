@@ -2,8 +2,8 @@ import { afterEach, describe, expect, it } from "bun:test";
 import * as fs from "node:fs/promises";
 import * as os from "node:os";
 import * as path from "node:path";
-import * as vcs from "@linxiraos/pi-natives/vcs";
-import { $which, removeWithRetries } from "@linxiraos/pi-utils";
+import * as vcs from "@oh-my-pi/pi-natives/vcs";
+import { $which, removeWithRetries } from "@oh-my-pi/pi-utils";
 
 describe("jj workspace detection", () => {
 	let tmpDir: string | undefined;
@@ -16,7 +16,7 @@ describe("jj workspace detection", () => {
 	});
 
 	async function createTempDir(): Promise<string> {
-		tmpDir = await fs.mkdtemp(path.join(os.tmpdir(), "zeta-jj-utils-"));
+		tmpDir = await fs.mkdtemp(path.join(os.tmpdir(), "omp-jj-utils-"));
 		return tmpDir;
 	}
 
@@ -134,7 +134,7 @@ describe.skipIf(!jjBinary)("native JJ workspace queries", () => {
 
 	async function createRepo(): Promise<string> {
 		if (!jjBinary) throw new Error("jj skip guard failed");
-		const dir = await fs.mkdtemp(path.join(os.tmpdir(), "zeta-jj-native-"));
+		const dir = await fs.mkdtemp(path.join(os.tmpdir(), "omp-jj-native-"));
 		tempDirs.push(dir);
 		const proc = Bun.spawn([jjBinary, "git", "init", "--colocate", "."], {
 			cwd: dir,

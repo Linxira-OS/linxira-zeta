@@ -1,8 +1,8 @@
 import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from "bun:test";
-import type { AuthStorage, FetchImpl } from "@linxiraos/pi-ai";
-import { ModelRegistry } from "@linxiraos/zeta/config/model-registry";
-import { getSearchProvider } from "@linxiraos/zeta/web/search/provider";
-import { searchKeenable } from "@linxiraos/zeta/web/search/providers/keenable";
+import type { AuthStorage, FetchImpl } from "@oh-my-pi/pi-ai";
+import { ModelRegistry } from "@oh-my-pi/pi-coding-agent/config/model-registry";
+import { getSearchProvider } from "@oh-my-pi/pi-coding-agent/web/search/provider";
+import { searchKeenable } from "@oh-my-pi/pi-coding-agent/web/search/providers/keenable";
 import { createInMemoryAuthStorage } from "../helpers/agent-session-setup";
 
 const TEST_KEY = "keen_test_key";
@@ -96,7 +96,7 @@ describe("Keenable web search provider", () => {
 		});
 
 		expect(captured[0].url).toBe("https://api.keenable.ai/v1/search/public");
-		expect(captured[0].headers.get("X-Keenable-Title")).toBe("Zeta");
+		expect(captured[0].headers.get("X-Keenable-Title")).toBe("oh-my-pi");
 		expect(captured[0].headers.has("X-API-Key")).toBe(false);
 		expect(response.authMode).toBe("anonymous");
 	});

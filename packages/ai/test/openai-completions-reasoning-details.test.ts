@@ -3,11 +3,11 @@ import {
 	completionsDropsOwnThinking,
 	convertMessages,
 	streamOpenAICompletions,
-} from "@linxiraos/pi-ai/providers/openai-completions";
-import { withCredentialRedaction } from "@linxiraos/pi-ai/providers/transform-messages";
-import type { AssistantMessage, FetchImpl, Message, Model, ModelSpec } from "@linxiraos/pi-ai/types";
-import { removeDsmlToolMarkupLeak } from "@linxiraos/pi-ai/utils/dsml-leak";
-import { buildModel } from "@linxiraos/pi-catalog/build";
+} from "@oh-my-pi/pi-ai/providers/openai-completions";
+import { withCredentialRedaction } from "@oh-my-pi/pi-ai/providers/transform-messages";
+import type { AssistantMessage, FetchImpl, Message, Model, ModelSpec } from "@oh-my-pi/pi-ai/types";
+import { removeDsmlToolMarkupLeak } from "@oh-my-pi/pi-ai/utils/dsml-leak";
+import { buildModel } from "@oh-my-pi/pi-catalog/build";
 
 // Streams recorded from a Bifrost gateway (`POST /v1/chat/completions`, Gemini
 // upstream), thought signatures redacted. Bifrost sends Gemini reasoning only as

@@ -2,27 +2,26 @@ import { afterEach, beforeEach, describe, expect, test, vi } from "bun:test";
 import * as fs from "node:fs/promises";
 import * as os from "node:os";
 import * as path from "node:path";
-import { loadCapability } from "@linxiraos/zeta/capability";
-import { clearCache as clearFsCache } from "@linxiraos/zeta/capability/fs";
+import { loadCapability } from "@oh-my-pi/pi-coding-agent/capability";
+import { clearCache as clearFsCache } from "@oh-my-pi/pi-coding-agent/capability/fs";
 import {
 	AGENT_PLUGIN_MANIFEST_SCHEMA,
 	AGENT_PLUGIN_MCP_SCHEMA,
 	clearAgentPluginRootCache,
 	parseAgentPluginManifest,
 	parseAgentPluginMcp,
-} from "@linxiraos/zeta/discovery/agent-plugin-format";
+} from "@oh-my-pi/pi-coding-agent/discovery/agent-plugin-format";
 import {
 	clearClaudePluginRootsCache,
 	injectPluginDirRoots,
 	listClaudePluginRoots,
-} from "@linxiraos/zeta/discovery/helpers";
-import { loadSkills } from "@linxiraos/zeta/extensibility/skills";
-import { restoreEnvValue } from "../helpers/settings-test-state";
-import "@linxiraos/zeta/discovery/agent-plugins";
-import "@linxiraos/zeta/discovery/claude-plugins";
-import type { MCPServer } from "@linxiraos/zeta/capability/mcp";
-import type { Skill } from "@linxiraos/zeta/capability/skill";
-import { getPluginsDir, removeWithRetries } from "@linxiraos/pi-utils";
+} from "@oh-my-pi/pi-coding-agent/discovery/helpers";
+import { loadSkills } from "@oh-my-pi/pi-coding-agent/extensibility/skills";
+import { getPluginsDir, removeWithRetries } from "@oh-my-pi/pi-utils";
+import "@oh-my-pi/pi-coding-agent/discovery/agent-plugins";
+import "@oh-my-pi/pi-coding-agent/discovery/claude-plugins";
+import type { MCPServer } from "@oh-my-pi/pi-coding-agent/capability/mcp";
+import type { Skill } from "@oh-my-pi/pi-coding-agent/capability/skill";
 
 // Concatenation avoids the noTemplateCurlyInString lint on literal placeholder names.
 const PLUGIN_ROOT_VAR = "$" + "{PLUGIN_ROOT}";
@@ -249,10 +248,9 @@ describe("parseAgentPluginMcp", () => {
 describe("agent-plugins discovery", () => {
 	let tempDir: string;
 	let pluginPath: string;
-	let originalClaudeConfigDir: string | undefined;
 
 	const writeRegistry = async (installPath: string, id = "std-plugin@market") => {
-		const pluginsDir = path.join(tempDir, ".claude", "plugins");
+		const pluginsDir = path.join(tempDir, ".omp", "plugins");
 		await fs.mkdir(pluginsDir, { recursive: true });
 		await fs.writeFile(
 			path.join(pluginsDir, "installed_plugins.json"),
@@ -290,9 +288,6 @@ describe("agent-plugins discovery", () => {
 		clearClaudePluginRootsCache();
 		clearAgentPluginRootCache();
 		clearFsCache();
-		originalClaudeConfigDir = process.env.CLAUDE_CONFIG_DIR;
-		delete process.env.CLAUDE_CONFIG_DIR;
-		delete Bun.env.CLAUDE_CONFIG_DIR;
 		tempDir = await fs.realpath(await fs.mkdtemp(path.join(os.tmpdir(), "agent-plugins-test-")));
 		pluginPath = path.join(tempDir, "plugins", "std-plugin");
 		await fs.mkdir(pluginPath, { recursive: true });
@@ -304,7 +299,6 @@ describe("agent-plugins discovery", () => {
 		clearAgentPluginRootCache();
 		clearFsCache();
 		vi.restoreAllMocks();
-		restoreEnvValue("CLAUDE_CONFIG_DIR", originalClaudeConfigDir);
 		await removeWithRetries(tempDir);
 	});
 
@@ -621,7 +615,7 @@ describe("agent-plugins discovery", () => {
 			});
 		await fs.writeFile(path.join(pluginPath, "mcp.json"), mcpDoc("a"));
 		await fs.writeFile(path.join(otherPath, "mcp.json"), mcpDoc("b"));
-		const pluginsDir = path.join(tempDir, ".claude", "plugins");
+		const pluginsDir = path.join(tempDir, ".omp", "plugins");
 		await fs.mkdir(pluginsDir, { recursive: true });
 		const entry = (installPath: string) => [
 			{
@@ -662,7 +656,7 @@ describe("agent-plugins discovery", () => {
 	});
 
 	test("namespaces colliding plugin skills by manifest name, stable across version bumps (#12151)", async () => {
-		const cacheRoot = path.join(tempDir, ".claude", "plugins", "cache", "market");
+		const cacheRoot = path.join(tempDir, "plugins", "cache", "market");
 		const install = async (plugin: string, version: string) => {
 			const root = path.join(cacheRoot, plugin, version);
 			await fs.mkdir(path.join(root, "skills", "tdd"), { recursive: true });
@@ -677,7 +671,7 @@ describe("agent-plugins discovery", () => {
 			return root;
 		};
 		const writeInstalls = async (entries: Record<string, [string, string]>) => {
-			const pluginsDir = path.join(tempDir, ".claude", "plugins");
+			const pluginsDir = path.join(tempDir, ".omp", "plugins");
 			await fs.mkdir(pluginsDir, { recursive: true });
 			const plugins: Record<string, unknown[]> = {};
 			for (const [id, [installPath, version]] of Object.entries(entries)) {

@@ -2,11 +2,11 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "bun:test";
 import * as fsp from "node:fs/promises";
 import * as os from "node:os";
 import * as path from "node:path";
-import { getBundledModel } from "@linxiraos/pi-catalog/models";
-import * as blobStore from "@linxiraos/zeta/session/blob-store";
-import { SessionManager } from "@linxiraos/zeta/session/session-manager";
-import { getAgentDir, getBlobsDir, setAgentDir } from "@linxiraos/pi-utils";
-import * as snapcompact from "@linxiraos/zeta-compact";
+import { getBundledModel } from "@oh-my-pi/pi-catalog/models";
+import * as blobStore from "@oh-my-pi/pi-coding-agent/session/blob-store";
+import { SessionManager } from "@oh-my-pi/pi-coding-agent/session/session-manager";
+import { getAgentDir, getBlobsDir, setAgentDir } from "@oh-my-pi/pi-utils";
+import * as snapcompact from "@oh-my-pi/snapcompact";
 
 const FRAME_COUNT = 10;
 const FRAME_RAW_BYTES = 300_000;
@@ -84,12 +84,13 @@ describe("lazy snapcompact frame resolution", () => {
 	const tempDirs: string[] = [];
 	const originalAgentDir = getAgentDir();
 	const originalEnv = {
-		ZETA_CODING_AGENT_DIR: process.env.ZETA_CODING_AGENT_DIR,
-		ZETA_PROFILE: process.env.ZETA_PROFILE,
+		PI_CODING_AGENT_DIR: process.env.PI_CODING_AGENT_DIR,
+		OMP_PROFILE: process.env.OMP_PROFILE,
+		PI_PROFILE: process.env.PI_PROFILE,
 	};
 
 	async function makeTempDir(): Promise<string> {
-		const dir = await fsp.mkdtemp(path.join(os.tmpdir(), "zeta-lazy-frames-"));
+		const dir = await fsp.mkdtemp(path.join(os.tmpdir(), "omp-lazy-frames-"));
 		tempDirs.push(dir);
 		return dir;
 	}

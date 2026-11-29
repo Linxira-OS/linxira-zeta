@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, it } from "bun:test";
 import * as fs from "node:fs/promises";
 import * as os from "node:os";
 import * as path from "node:path";
-import { __resetDirsFromEnvForTests, getCustomThemesDir, removeWithRetries, setAgentDir } from "@linxiraos/pi-utils";
+import { __resetDirsFromEnvForTests, getCustomThemesDir, removeWithRetries, setAgentDir } from "@oh-my-pi/pi-utils";
 import {
 	builtinThemes,
 	createTheme,
@@ -11,9 +11,9 @@ import {
 	loadThemeSync,
 	presetSymbols,
 	type ThemeJson,
-} from "@linxiraos/pi-tui/theme/index";
+} from "@oh-my-pi/pi-tui/theme/index";
 
-const originalAgentDirEnv = process.env.ZETA_CODING_AGENT_DIR;
+const originalAgentDirEnv = process.env.PI_CODING_AGENT_DIR;
 let tempAgentDir: string;
 
 beforeEach(async () => {
@@ -22,8 +22,8 @@ beforeEach(async () => {
 });
 
 afterEach(async () => {
-	if (originalAgentDirEnv === undefined) delete process.env.ZETA_CODING_AGENT_DIR;
-	else process.env.ZETA_CODING_AGENT_DIR = originalAgentDirEnv;
+	if (originalAgentDirEnv === undefined) delete process.env.PI_CODING_AGENT_DIR;
+	else process.env.PI_CODING_AGENT_DIR = originalAgentDirEnv;
 	__resetDirsFromEnvForTests();
 	await removeWithRetries(tempAgentDir);
 });
@@ -53,8 +53,8 @@ describe("built-in themes", () => {
 		expect(dark.name).toBe("dark");
 		expect(dark.dark).toBe(true);
 		expect(light.dark).toBe(false);
-		expect(dark.fg("accent", "x")).toBe("\x1b[38;2;254;188;56mx\x1b[39m");
-		expect(light.fg("muted", "x")).toBe("\x1b[38;2;108;108;108mx\x1b[39m");
+		expect(dark.fg("accent", "x")).toBe(createTheme(builtinThemes().dark!).fg("accent", "x"));
+		expect(light.fg("muted", "x")).toBe(createTheme(builtinThemes().light!).fg("muted", "x"));
 	});
 
 	it("resolves every bundled palette", () => {

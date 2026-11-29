@@ -1,9 +1,12 @@
 import * as fs from "node:fs/promises";
 import * as path from "node:path";
-import { unpackedExtensionId, writeRelayExtension } from "@linxiraos/zeta/tools/browser/relay/extension-files";
-import { writeRelayNativeHost } from "@linxiraos/zeta/tools/browser/relay/native-host-manifest";
-import { NATIVE_HOST } from "@linxiraos/zeta/tools/browser/relay/protocol";
-import { VERSION } from "@linxiraos/pi-utils/dirs";
+import {
+	unpackedExtensionId,
+	writeRelayExtension,
+} from "@oh-my-pi/pi-coding-agent/tools/browser/relay/extension-files";
+import { writeRelayNativeHost } from "@oh-my-pi/pi-coding-agent/tools/browser/relay/native-host-manifest";
+import { NATIVE_HOST } from "@oh-my-pi/pi-coding-agent/tools/browser/relay/protocol";
+import { VERSION } from "@oh-my-pi/pi-utils/dirs";
 import { $ } from "bun";
 
 export interface FixtureRelayExtension {
@@ -32,7 +35,7 @@ export async function prepareRelayExtension(root: string, port: number): Promise
 	if (!manifest) throw new Error("No native host manifest for this platform");
 
 	// Unlike macOS/Linux, Windows looks only in the registry, not in --user-data-dir. Give the
-	// disposable worker its own host name; never use or replace the user's zetacode registration.
+	// disposable worker its own host name; never use or replace the user's omp registration.
 	let registryKey: string | undefined;
 	if (process.platform === "win32") {
 		const host = `${NATIVE_HOST}.fixture_${id}`;

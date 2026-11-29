@@ -1,6 +1,6 @@
 /**
  * An IRC message that reaches a message-result subagent from anyone but its
- * parent (or as a peer's broadcast) during or right after its final report turn is
+ * parent (or as a broadcast) during or right after its final report turn is
  * answered in its own wake turn: the report stays the run's result, and a
  * direct sender still gets the reply.
  */
@@ -8,19 +8,19 @@ import { afterEach, beforeEach, expect, it, vi } from "bun:test";
 import * as fs from "node:fs/promises";
 import * as os from "node:os";
 import * as path from "node:path";
-import { unregisterCustomApis } from "@linxiraos/pi-ai/api-registry";
-import type { Context } from "@linxiraos/pi-ai";
-import { createMockModel, type MockResponse, registerMockApi } from "@linxiraos/pi-ai/providers/mock";
-import { closeModelCache } from "@linxiraos/pi-catalog/model-cache";
-import { AsyncJobManager } from "@linxiraos/zeta/async/job-manager";
-import { ModelRegistry } from "@linxiraos/zeta/config/model-registry";
-import { Settings } from "@linxiraos/zeta/config/settings";
-import { IrcBus } from "@linxiraos/zeta/irc/bus";
-import { AgentLifecycleManager } from "@linxiraos/zeta/registry/agent-lifecycle";
-import { AgentRegistry } from "@linxiraos/zeta/registry/agent-registry";
-import { AgentStorage } from "@linxiraos/zeta/session/agent-storage";
-import { runSubagentFollowUpTurn, runSubprocess } from "@linxiraos/zeta/task/executor";
-import { __resetDirsFromEnvForTests, removeWithRetries, setAgentDir } from "@linxiraos/pi-utils";
+import { unregisterCustomApis } from "@oh-my-pi/pi-ai/api-registry";
+import type { Context } from "@oh-my-pi/pi-ai";
+import { createMockModel, type MockResponse, registerMockApi } from "@oh-my-pi/pi-ai/providers/mock";
+import { closeModelCache } from "@oh-my-pi/pi-catalog/model-cache";
+import { AsyncJobManager } from "@oh-my-pi/pi-coding-agent/async/job-manager";
+import { ModelRegistry } from "@oh-my-pi/pi-coding-agent/config/model-registry";
+import { Settings } from "@oh-my-pi/pi-coding-agent/config/settings";
+import { IrcBus } from "@oh-my-pi/pi-coding-agent/irc/bus";
+import { AgentLifecycleManager } from "@oh-my-pi/pi-coding-agent/registry/agent-lifecycle";
+import { AgentRegistry } from "@oh-my-pi/pi-coding-agent/registry/agent-registry";
+import { AgentStorage } from "@oh-my-pi/pi-coding-agent/session/agent-storage";
+import { runSubagentFollowUpTurn, runSubprocess } from "@oh-my-pi/pi-coding-agent/task/executor";
+import { __resetDirsFromEnvForTests, removeWithRetries, setAgentDir } from "@oh-my-pi/pi-utils";
 import { createInMemoryAuthStorage } from "../helpers/agent-session-setup";
 import { localSession } from "../helpers/local-session";
 
@@ -33,7 +33,7 @@ const PEER_BODY = "Quick question?";
 const PARENT_BODY = "Parent asks: anything else?";
 const WAKE_BODY = "Parent wake: recheck one thing.";
 const MOCK_API_SOURCE = "test/peer-message-after-report";
-const ENV_KEYS = ["HOME", "ZETA_CODING_AGENT_DIR", "ZETA_PROFILE", "ZETA_PROFILE"] as const;
+const ENV_KEYS = ["HOME", "PI_CODING_AGENT_DIR", "OMP_PROFILE", "PI_PROFILE"] as const;
 
 let savedEnv: Record<string, string | undefined> = {};
 let root: string;
@@ -56,7 +56,7 @@ beforeEach(async () => {
 	await fs.mkdir(home, { recursive: true });
 	restoreEnvValue("HOME", home);
 	vi.spyOn(os, "homedir").mockReturnValue(home);
-	setAgentDir(path.join(home, ".zeta", "agent"));
+	setAgentDir(path.join(home, ".omp", "agent"));
 	AgentRegistry.resetGlobalForTests();
 	AgentLifecycleManager.resetGlobalForTests();
 	IrcBus.resetGlobalForTests();
@@ -149,7 +149,7 @@ async function startRun(options: {
 		id: AGENT_ID,
 		parentAgentId: PARENT_ID,
 		asyncJobManager: manager,
-		...(options.structured ? { outputSchema: {} } : {}),
+		outputSchema: options.structured ? {} : undefined,
 		modelOverride: "mock/mock-model",
 		authStorage,
 		modelRegistry,
@@ -542,9 +542,8 @@ it("still answers the parent's own message that arrives right after the final re
 	}
 }, 20_000);
 
-{
-	const from = PEER_ID;
-	it("keeps the report when a broadcast from a peer arrives during the final report turn, without replying to it", async () => {
+for (const from of [PEER_ID, PARENT_ID]) {
+	it(`keeps the report when a broadcast from ${from === PARENT_ID ? "the parent" : "a peer"} arrives during the final report turn, without replying to it`, async () => {
 		const report = gate(1);
 		const broadcastTurn = gate(2);
 		const child = await startRun({

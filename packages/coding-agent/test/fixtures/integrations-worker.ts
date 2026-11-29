@@ -1,12 +1,11 @@
 import { type MessagePort, parentPort } from "node:worker_threads";
-import type { AgentToolResult } from "@linxiraos/pi-agent-core";
+import type { AgentToolResult } from "@oh-my-pi/pi-agent-core";
 import type { ModelRegistry } from "../../src/config/model-registry";
 import type { CustomTool, CustomToolContext } from "../../src/extensibility/custom-tools/types";
 import { bindPreparedExtensions } from "../../src/extensibility/extensions/loader";
 import type { PreparedExtension } from "../../src/extensibility/extensions/types";
 import { type LocalProtocolOptions, resolveLocalRoot } from "../../src/internal-urls/local-protocol";
 import { MCPManager } from "../../src/mcp/manager";
-import type { MCPServerConfig } from "../../src/mcp/types";
 import { SessionManager } from "../../src/session/session-manager";
 import { createMCPProxyTools, type ExecutorOptions } from "../../src/task/executor";
 import { setCurrentThreadId } from "../../src/thread/identity";
@@ -29,8 +28,6 @@ export interface ToolCallOutcome {
 export interface IntegrationsProbe {
 	/** What the worker's `MCPManager` statics report. */
 	mcpGlobal(): Promise<{ available: boolean; remote: boolean; servers: string[]; tools: string[] }>;
-	/** Recognition metadata available to a borrowed manager; transport secrets stay on main. */
-	mcpConfig(name: string): Promise<MCPServerConfig | undefined>;
 	/** Each scope's MCP tool names as this worker reads them, in order, through one `RemoteMCPManager`. */
 	mcpViews(scopes: string[]): Promise<string[][]>;
 	/** Call an MCP tool through `createMCPProxyTools(MCPManager.instance())`, as a child session would. */
@@ -127,7 +124,6 @@ function buildProbe(): IntegrationsProbe {
 				tools: manager?.getTools().map(tool => tool.name) ?? [],
 			};
 		},
-		mcpConfig: async name => MCPManager.instance()?.getServerConfig(name),
 		mcpViews: async scopes => {
 			const manager = MCPManager.instance();
 			if (!manager) throw new Error("no MCP manager in worker");

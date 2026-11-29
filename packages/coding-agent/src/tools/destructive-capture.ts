@@ -86,7 +86,7 @@ function redirectionTargets(text: string): string[] {
 	// A truncating `>` is destructive; `>>` only appends and is not captured.
 	// The operator is captured as its own group so the path that follows can
 	// carry leading whitespace without becoming part of it.
-	const pattern = /(^|[^>])(\>{1,2})([^>]*)/g;
+	const pattern = /(^|[^>])(>{1,2})([^>]*)/g;
 	for (let match = pattern.exec(text); match !== null; match = pattern.exec(text)) {
 		if (match[2] !== ">") continue;
 		const rest = match[3].trim();

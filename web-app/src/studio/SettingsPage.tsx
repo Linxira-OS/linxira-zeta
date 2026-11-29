@@ -34,7 +34,6 @@ import { isEmbedMode } from "./embed/websiteEmbed";
 import { PREVIEW_APP_SETTINGS, PREVIEW_APPROVAL_MODE, usePreviewAppSettings, useRuntimeDemo } from "./preview/settingsPreview";
 import { type AppSettings, useAppSettings } from "./settings/appSettings";
 import { ConversationWidthProvider, useConversationWidth } from "./settings/ConversationWidthContext";
-import { RawConfigEditor } from "./settings/RawConfigEditor";
 import { SchemaSettingsPane } from "./settings/SchemaSettingsPane";
 import { SlidingTabs } from "./SlidingTabs";
 import type { IconName } from "./icons";

@@ -1,7 +1,7 @@
 import { expect, it } from "bun:test";
 import * as fs from "node:fs";
 import * as path from "node:path";
-import { TempDir } from "@linxiraos/pi-utils";
+import { TempDir } from "@oh-my-pi/pi-utils";
 
 it("imports the CLI entry graph without loading dotenv before profile bootstrap", async () => {
 	using tempDir = TempDir.createSync("@omp-js-process-import-");
@@ -30,7 +30,7 @@ it("imports the CLI entry graph without loading dotenv before profile bootstrap"
 async function pingComputerWorker(
 	entry: string,
 	id: string,
-	argv: string[] = ["__zeta_worker_computer"],
+	argv: string[] = ["__omp_worker_computer"],
 ): Promise<unknown> {
 	const worker = new Worker(entry, {
 		type: "module",
@@ -68,7 +68,7 @@ it("starts ordinary CLI paths without loading the native computer addon", async 
 
 it("dispatches the computer worker through the CLI host selector in a child process", async () => {
 	const fixture = path.resolve(import.meta.dir, "../fixtures/computer-worker-cli-selector.ts");
-	const proc = Bun.spawn([process.execPath, fixture], {
+	const proc = Bun.spawn([process.execPath, "--no-addons", fixture], {
 		stdout: "pipe",
 		stderr: "pipe",
 	});
@@ -97,7 +97,7 @@ it("dispatches the computer worker from a single npm-style host bundle", async (
 		outdir: outDir.path(),
 		naming: "cli.js",
 		target: "bun",
-		external: ["@linxiraos/pi-natives"],
+		external: ["@oh-my-pi/pi-natives"],
 		define: { "process.env.PI_BUNDLED": JSON.stringify("true") },
 		throw: false,
 	});

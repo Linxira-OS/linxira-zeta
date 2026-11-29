@@ -2,25 +2,25 @@ import { describe, expect, it } from "bun:test";
 import * as fs from "node:fs/promises";
 import * as os from "node:os";
 import path from "node:path";
-import { resolveThresholdTokens } from "@linxiraos/pi-agent-core/compaction";
-import type { Model } from "@linxiraos/pi-ai";
-import { getProjectAgentDir } from "@linxiraos/pi-utils";
+import { resolveThresholdTokens } from "@oh-my-pi/pi-agent-core/compaction";
+import type { Model } from "@oh-my-pi/pi-ai";
+import { getProjectAgentDir } from "@oh-my-pi/pi-utils";
 import {
 	matchModelCompactionThreshold,
 	parseCompactionPointInput,
 	validateAgentCompactionThresholdOverrides,
-} from "@linxiraos/zeta/config/compaction-threshold";
-import { Settings } from "@linxiraos/zeta/config/settings";
-import { cfgCompactionModelThresholds } from "@linxiraos/zeta/session/context-settings";
+} from "@oh-my-pi/pi-coding-agent/config/compaction-threshold";
+import { Settings } from "@oh-my-pi/pi-coding-agent/config/settings";
+import { cfgCompactionModelThresholds } from "@oh-my-pi/pi-coding-agent/session/context-settings";
 import {
 	describeModelCompactionPoint,
 	planModelCompactionPoint,
 	previewModelCompactionPoint,
 	resolveModelCompactionSettings,
 	setModelCompactionPoint,
-} from "@linxiraos/zeta/session/model-compaction-threshold";
-import { compactionThresholdSettings, createSubagentSettings } from "@linxiraos/zeta/task/executor";
-import { cfgTaskAgentCompactionThresholdOverrides } from "@linxiraos/zeta/task/settings";
+} from "@oh-my-pi/pi-coding-agent/session/model-compaction-threshold";
+import { compactionThresholdSettings, createSubagentSettings } from "@oh-my-pi/pi-coding-agent/task/executor";
+import { cfgTaskAgentCompactionThresholdOverrides } from "@oh-my-pi/pi-coding-agent/task/settings";
 
 async function withConfigDirs(run: (dirs: { root: string; agentDir: string; cwd: string }) => Promise<void>) {
 	const root = await fs.mkdtemp(path.join(os.tmpdir(), "omp-compaction-threshold-"));
@@ -335,6 +335,12 @@ describe("compaction.modelThresholds", () => {
 		expect(point.basis).toContain("capped by window");
 		const wide = { provider: "anthropic", id: "claude-opus-5-5", contextWindow: 1_000_000 } as Model;
 		expect(describeModelCompactionPoint(global, wide)).toMatchObject({ tokens: 300_000, basis: "fixed" });
+		// With nothing configured, the wide window compacts at the default's 690K ceiling.
+		expect(describeModelCompactionPoint(Settings.isolated({}), wide)).toMatchObject({
+			tokens: 690_000,
+			basis: "fixed",
+			source: "default",
+		});
 		// One token below the window is still the user's exact trigger.
 		const justBelow = Settings.isolated({ "compaction.thresholdTokens": 196_607 });
 		expect(describeModelCompactionPoint(justBelow, capped)).toMatchObject({ tokens: 196_607, basis: "fixed" });

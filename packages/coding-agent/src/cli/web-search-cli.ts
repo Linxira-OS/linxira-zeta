@@ -1,10 +1,10 @@
 /**
  * Web search CLI command handlers.
  *
- * Handles `zetacode q`/`zetacode web-search` subcommands for testing web search models.
+ * Handles `omp q`/`omp web-search` subcommands for testing web search models.
  */
 
-import { APP_NAME, CLI_BIN_NAME, getProjectDir } from "@linxiraos/pi-utils";
+import { getProjectDir } from "@linxiraos/pi-utils";
 import chalk from "@linxiraos/pi-utils/chalk";
 import { Settings } from "../config/settings";
 import { runSearchQuery, type SearchQueryParams } from "../web/search/index";
@@ -23,46 +23,6 @@ export interface SearchCommandArgs {
 }
 
 const RECENCY_OPTIONS: SearchCommandArgs["recency"][] = ["day", "week", "month", "year"];
-
-/**
- * Parse web search subcommand arguments.
- * Returns undefined if not a web search command.
- */
-export function parseSearchArgs(args: string[]): SearchCommandArgs | undefined {
-	if (args.length === 0 || (args[0] !== "q" && args[0] !== "web-search")) {
-		return undefined;
-	}
-
-	const result: SearchCommandArgs = {
-		query: "",
-		expanded: true,
-	};
-
-	const positional: string[] = [];
-
-	for (let i = 1; i < args.length; i++) {
-		const arg = args[i];
-		if (arg === "--model") {
-			result.model = args[++i];
-		} else if (arg.startsWith("--model=")) {
-			result.model = arg.slice("--model=".length);
-		} else if (arg === "--recency") {
-			result.recency = args[++i] as SearchCommandArgs["recency"];
-		} else if (arg === "--limit" || arg === "-l") {
-			result.limit = Number.parseInt(args[++i], 10);
-		} else if (arg === "--compact") {
-			result.expanded = false;
-		} else if (!arg.startsWith("-")) {
-			positional.push(arg);
-		}
-	}
-
-	if (positional.length > 0) {
-		result.query = positional.join(" ");
-	}
-
-	return result;
-}
 
 export async function runSearchCommand(cmd: SearchCommandArgs): Promise<void> {
 	if (!cmd.query) {
@@ -105,34 +65,4 @@ export async function runSearchCommand(cmd: SearchCommandArgs): Promise<void> {
 	if (result.details?.error) {
 		process.exitCode = 1;
 	}
-}
-
-export function printSearchHelp(): void {
-	process.stdout.write(`${chalk.bold(`${CLI_BIN_NAME} q`)} - Test web search models
-
-${chalk.bold("Usage:")}
-  ${CLI_BIN_NAME} q [options] <query>
-  ${CLI_BIN_NAME} web-search [options] <query>
-
-${chalk.bold("Arguments:")}
-  query      Search query text
-
-${chalk.bold("Options:")}
-  --model <selector>  Catalog model selector (for example, web/duckduckgo)
-  --recency <value>   Recency filter (when supported): ${RECENCY_OPTIONS.join(", ")}
-  -l, --limit <n>     Max results to return
-  --compact           Render condensed output
-  -h, --help          Show this help
-
-${chalk.bold("Query directives:")}
-  site:/-site:  after:/before: (YYYY-MM-DD)  inurl:  intitle:  filetype:
-  "exact phrase"  -term  OR
-  Mapped to native provider filters where available, otherwise applied as a
-  lenient post-filter (a constraint matching nothing is relaxed, not fatal).
-
-${chalk.bold("Examples:")}
-  ${CLI_BIN_NAME} q --model=web/duckduckgo "what's the color of the sky"
-  ${CLI_BIN_NAME} q --model=openrouter/google/gemini-2.5-flash --recency=week "latest TypeScript changes"
-  ${CLI_BIN_NAME} q 'transformer scaling site:arxiv.org after:2024 -site:reddit.com'
-`);
 }

@@ -1,14 +1,14 @@
 import { afterEach, beforeAll, beforeEach, describe, expect, it } from "bun:test";
 import * as path from "node:path";
-import { Agent } from "@linxiraos/pi-agent-core";
-import type { AssistantMessage, ToolResultMessage, Usage } from "@linxiraos/pi-ai";
-import { ModelRegistry } from "@linxiraos/zeta/config/model-registry";
-import { resetSettingsForTest, Settings } from "@linxiraos/zeta/config/settings";
-import { InteractiveMode } from "@linxiraos/zeta/modes/interactive-mode";
-import { AgentSession } from "@linxiraos/zeta/session/agent-session";
-import { AuthStorage } from "@linxiraos/zeta/session/auth-storage";
-import { SessionManager } from "@linxiraos/zeta/session/session-manager";
-import { TempDir } from "@linxiraos/pi-utils";
+import { Agent } from "@oh-my-pi/pi-agent-core";
+import type { AssistantMessage, ToolResultMessage, Usage } from "@oh-my-pi/pi-ai";
+import { ModelRegistry } from "@oh-my-pi/pi-coding-agent/config/model-registry";
+import { resetSettingsForTest, Settings } from "@oh-my-pi/pi-coding-agent/config/settings";
+import { InteractiveMode } from "@oh-my-pi/pi-coding-agent/modes/interactive-mode";
+import { AgentSession } from "@oh-my-pi/pi-coding-agent/session/agent-session";
+import { AuthStorage } from "@oh-my-pi/pi-coding-agent/session/auth-storage";
+import { SessionManager } from "@oh-my-pi/pi-coding-agent/session/session-manager";
+import { TempDir } from "@oh-my-pi/pi-utils";
 import { initTheme } from "../src/ui/theme/service";
 import { createModeTerminal, type ModeTerminal } from "./helpers/mode-terminal";
 
@@ -324,10 +324,13 @@ describe("libkitty end-to-end", () => {
 		term.type("LIVE_EDITOR_DRAFT");
 		await term.waitFor(() => viewport().some(row => row.includes("LIVE_EDITOR_DRAFT")));
 
-		// Alt+O is the configured app.tools.toggleVisibility binding from this test's keybinding manager.
+		// Alt+O is the configured app.tools.toggleVisibility binding from this test's keybinding manager:
+		// detailed → concise (the row still names the command) → hidden.
+		term.press("alt+o");
+		await term.waitFor(() => mode.toolActivity === "concise");
 		term.press("alt+o");
 		await term.waitFor(() => !buffer().some(row => row.includes(TOOL_MARKER)));
-		expect(mode.hideToolActivity).toBe(true);
+		expect(mode.toolActivity).toBe("hidden");
 		expect(buffer().some(row => row.includes(TOOL_MARKER))).toBe(false);
 		expect(viewport().some(row => row.includes("LIVE_EDITOR_DRAFT"))).toBe(true);
 	});

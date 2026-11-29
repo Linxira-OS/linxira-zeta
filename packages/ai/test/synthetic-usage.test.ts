@@ -1,8 +1,8 @@
 import { describe, expect, it } from "bun:test";
 
-import type { FetchImpl } from "@linxiraos/pi-ai/types";
-import type { UsageFetchContext, UsageFetchParams } from "@linxiraos/pi-ai/usage";
-import { syntheticUsageProvider } from "@linxiraos/pi-ai/usage/synthetic";
+import type { FetchImpl } from "@oh-my-pi/pi-ai/types";
+import type { UsageFetchContext, UsageFetchParams } from "@oh-my-pi/pi-ai/usage";
+import { syntheticUsageProvider } from "@oh-my-pi/pi-ai/usage/synthetic";
 
 const PLAN_FIXTURE = {
 	planWeeklyLimit: {

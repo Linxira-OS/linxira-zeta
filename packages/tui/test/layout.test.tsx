@@ -1,9 +1,9 @@
-/** @jsxImportSource @linxiraos/pi-tui */
+/** @jsxImportSource @oh-my-pi/pi-tui */
 import { expect, test } from "bun:test";
-import { signal } from "@linxiraos/pi-tui";
-import { staticEnvironment } from "@linxiraos/pi-tui/term/paint";
-import { renderBlock } from "@linxiraos/pi-tui/term/render";
-import { PLAIN_THEME } from "@linxiraos/pi-tui/theme/plain";
+import { signal } from "@oh-my-pi/pi-tui";
+import { staticEnvironment } from "@oh-my-pi/pi-tui/term/paint";
+import { renderBlock } from "@oh-my-pi/pi-tui/term/render";
+import { PLAIN_THEME } from "@oh-my-pi/pi-tui/theme/plain";
 
 test("smoke", () => {
 	const name = signal("world");

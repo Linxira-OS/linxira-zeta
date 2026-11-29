@@ -40,14 +40,14 @@ let
         rustFlags = "-C target-cpu=x86-64-v2";
       };
     }
-    .${stdenv.hostPlatform.system} or (throw "Unsupported zeta platform: ${stdenv.hostPlatform.system}");
+    .${stdenv.hostPlatform.system} or (throw "Unsupported OMP platform: ${stdenv.hostPlatform.system}");
   commonArgs = {
-    pname = "zeta-native";
+    pname = "omp-native";
     version = workspaceVersion;
     # Keep Rust inputs independent of Bun sources and packaging scripts.
     src = lib.cleanSourceWith {
       src = source;
-      name = "zeta-rust-source";
+      name = "omp-rust-source";
       filter =
         path: _type:
         let
@@ -101,10 +101,10 @@ let
     ) (builtins.fromTOML lockText).package
   );
   # Vendored crates are built from real source in the dependency stage, since
-  # registry crates depend on their real APIs (e.g. nix -> cfg_aliases). A
-  # vendored crate that depends on a zeta crate, directly or through another
+  # registry crates depend on their real APIs (e.g. grep-printer -> grep-searcher). A
+  # vendored crate that depends on an OMP crate, directly or through another
   # vendored crate, would compile against a dummy there, so it stays a dummy
-  # and builds with the zeta crates instead (none does today).
+  # and builds with the OMP crates instead (none does today).
   vendoredCrates =
     let
       vendorDir = source + "/crates/vendor";
@@ -155,7 +155,7 @@ let
       inherit (crate) dir;
       path = builtins.path {
         path = "${vendorDir}/${crate.dir}";
-        name = "zeta-vendored-${crate.dir}";
+        name = "omp-vendored-${crate.dir}";
       };
     }) (builtins.filter (crate: !builtins.elem crate.name dummyCrates) crates);
   versionEntry = version: name: "name = \"${name}\"\nversion = \"${version}\"";
@@ -180,7 +180,7 @@ let
     # build, or cargo rebuilds every dependency.
     src = lib.cleanSourceWith {
       inherit (commonArgs) src;
-      name = "zeta-rust-source";
+      name = "omp-rust-source";
       filter =
         path: _type:
         !builtins.elem (lib.removePrefix "${toString source}/" (toString path)) [
@@ -218,15 +218,15 @@ craneLib.buildPackage (
     # Only real sources compile the bridge; Swift must not invalidate the
     # dummy dependency artifacts. Darwin builds always state their choice:
     # build.rs fails instead of substituting a host Xcode/CLT compiler for
-    # this one, and OMP_APPLEFM_DISABLE keeps an opted-out build from probing
+    # this one, and ZETA_APPLEFM_DISABLE keeps an opted-out build from probing
     # host toolchains at all.
     env =
       commonArgs.env
       // (
         if withAppleFm then
-          { OMP_APPLEFM_SWIFTC = lib.getExe' swiftPackages.swift "swiftc"; }
+          { ZETA_APPLEFM_SWIFTC = lib.getExe' swiftPackages.swift "swiftc"; }
         else
-          lib.optionalAttrs stdenv.hostPlatform.isDarwin { OMP_APPLEFM_DISABLE = "1"; }
+          lib.optionalAttrs stdenv.hostPlatform.isDarwin { ZETA_APPLEFM_DISABLE = "1"; }
       );
     passthru = {
       inherit platform dependencyArtifacts;

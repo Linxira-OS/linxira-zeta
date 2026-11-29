@@ -7,16 +7,16 @@ import { afterEach, describe, expect, it } from "bun:test";
 import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
-import { type } from "@linxiraos/zeta-schema";
-import type { Model } from "@linxiraos/pi-ai";
-import { buildModel } from "@linxiraos/pi-catalog/build";
-import { Settings } from "@linxiraos/zeta/config/settings";
-import { AcpAgent } from "@linxiraos/zeta/modes/acp/acp-agent";
-import { ACP_TERMINAL_AUTH_FLAG, prepareAcpTerminalAuthArgs } from "@linxiraos/zeta/modes/acp/terminal-auth";
-import type { AgentSession } from "@linxiraos/zeta/session/agent-session";
-import { SessionManager } from "@linxiraos/zeta/session/session-manager";
-import { getConfigRootDir, setAgentDir, VERSION } from "@linxiraos/pi-utils";
-import type { AgentSideConnection, InitializeRequest } from "@linxiraos/pi-utils/acp";
+import { type } from "@oh-my-pi/omptype";
+import type { Model } from "@oh-my-pi/pi-ai";
+import { buildModel } from "@oh-my-pi/pi-catalog/build";
+import { Settings } from "@oh-my-pi/pi-coding-agent/config/settings";
+import { AcpAgent } from "@oh-my-pi/pi-coding-agent/modes/acp/acp-agent";
+import { ACP_TERMINAL_AUTH_FLAG, prepareAcpTerminalAuthArgs } from "@oh-my-pi/pi-coding-agent/modes/acp/terminal-auth";
+import type { AgentSession } from "@oh-my-pi/pi-coding-agent/session/agent-session";
+import { SessionManager } from "@oh-my-pi/pi-coding-agent/session/session-manager";
+import { getConfigRootDir, setAgentDir, VERSION } from "@oh-my-pi/pi-utils";
+import type { AgentSideConnection, InitializeRequest } from "@oh-my-pi/pi-utils/acp";
 import { expectAcpStructure } from "./helpers/acp-schema";
 
 const arkInitializeResponse = type({
@@ -66,8 +66,8 @@ class FakeAgentSession {
 		return this.sessionManager.getHeader()?.title ?? `Session ${this.sessionId}`;
 	}
 
-	get modelRegistry(): { getApiKey: (model: Model) => Promise<string> } {
-		return { getApiKey: async (_model: Model) => "test-key" };
+	get modelRegistry(): { getApiKey: (model: Model) => Promise<string>; awaitBackgroundRefresh: () => Promise<void> } {
+		return { getApiKey: async (_model: Model) => "test-key", awaitBackgroundRefresh: async () => {} };
 	}
 
 	getAvailableModels(): Model[] {
@@ -131,7 +131,7 @@ class FakeAgentSession {
 }
 
 const cleanupRoots: string[] = [];
-const originalAgentDir = process.env.ZETA_CODING_AGENT_DIR;
+const originalAgentDir = process.env.PI_CODING_AGENT_DIR;
 const fallbackAgentDir = path.join(getConfigRootDir(), "agent");
 
 afterEach(async () => {
@@ -139,7 +139,7 @@ afterEach(async () => {
 		setAgentDir(originalAgentDir);
 	} else {
 		setAgentDir(fallbackAgentDir);
-		delete process.env.ZETA_CODING_AGENT_DIR;
+		delete process.env.PI_CODING_AGENT_DIR;
 	}
 	for (const root of cleanupRoots.splice(0)) {
 		await fs.promises.rm(root, { recursive: true, force: true });
@@ -236,28 +236,11 @@ describe("ACP initialize conformance", () => {
 		const pkg = (await Bun.file(pkgPath).json()) as { version: string };
 		expect(response.agentInfo).toEqual(
 			expect.objectContaining({
-				name: "zeta",
-				title: "Zeta",
+				title: "omp",
 				version: VERSION,
 			}),
 		);
 		expect(response.agentInfo!.version).toBe(pkg.version);
-	});
-
-	it("never advertises the upstream OMP identity to an ACP client", async () => {
-		const agent = await createAgent();
-		const response = await agent.initialize(
-			buildInitializeRequest({ clientCapabilities: { auth: { terminal: true } } }),
-		);
-		const wire = JSON.stringify(response);
-		// Identity fields and every human-readable string in the handshake must
-		// name Zeta. Frozen protocol identifiers (the `_omp/*` extension methods)
-		// are request names, not part of this response.
-		expect(wire).not.toMatch(/\bomp\b/i);
-		// Spell the upstream package name from parts: the brand guard forbids the
-		// literal in product sources, and this assertion must not trip it.
-		expect(wire).not.toMatch(new RegExp(["oh", "my", "pi"].join("-"), "i"));
-		expect(wire).not.toMatch(new RegExp(`@${["oh", "my", "pi"].join("-")}`, "i"));
 	});
 
 	it("preserves the agentCapabilities contract clients depend on", async () => {

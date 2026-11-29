@@ -15,9 +15,9 @@ import {
 	IndexedSessionStorage,
 	type SessionStorageBackend,
 	type SessionStorageIndexEntry,
-} from "@linxiraos/zeta/session/indexed-session-storage";
-import { SessionManager } from "@linxiraos/zeta/session/session-manager";
-import { SessionWriteConflictError } from "@linxiraos/zeta/session/session-storage";
+} from "@oh-my-pi/pi-coding-agent/session/indexed-session-storage";
+import { SessionManager } from "@oh-my-pi/pi-coding-agent/session/session-manager";
+import { SessionWriteConflictError } from "@oh-my-pi/pi-coding-agent/session/session-storage";
 
 class FakeBackend implements SessionStorageBackend {
 	readonly files = new Map<string, string>();

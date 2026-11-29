@@ -1,23 +1,29 @@
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "bun:test";
 import * as path from "node:path";
-import { Agent } from "@linxiraos/pi-agent-core";
-import { ModelRegistry } from "@linxiraos/zeta/config/model-registry";
-import { resetSettingsForTest, Settings } from "@linxiraos/zeta/config/settings";
-import { ExtensionRuntime } from "@linxiraos/zeta/extensibility/extensions/loader";
-import { ExtensionRunner } from "@linxiraos/zeta/extensibility/extensions/runner";
+import { Agent } from "@oh-my-pi/pi-agent-core";
+import { ModelRegistry } from "@oh-my-pi/pi-coding-agent/config/model-registry";
+import { resetSettingsForTest, Settings } from "@oh-my-pi/pi-coding-agent/config/settings";
+import { ExtensionRuntime } from "@oh-my-pi/pi-coding-agent/extensibility/extensions/loader";
+import { ExtensionRunner } from "@oh-my-pi/pi-coding-agent/extensibility/extensions/runner";
 import type {
 	Extension,
+	ExtensionActions,
+	ExtensionCommandContextActions,
 	ExtensionContext,
+	ExtensionContextActions,
 	ExtensionHandler,
+	ExtensionUIContext,
 	SessionBeforeShutdownEvent,
 	SessionBeforeShutdownResult,
-} from "@linxiraos/zeta/extensibility/extensions/types";
-import { InputController } from "@linxiraos/zeta/modes/controllers/input-controller";
-import { InteractiveMode } from "@linxiraos/zeta/modes/interactive-mode";
-import { AgentSession } from "@linxiraos/zeta/session/agent-session";
-import { AuthStorage } from "@linxiraos/zeta/session/auth-storage";
-import { SessionManager } from "@linxiraos/zeta/session/session-manager";
-import { postmortem, TempDir } from "@linxiraos/pi-utils";
+} from "@oh-my-pi/pi-coding-agent/extensibility/extensions/types";
+import { ExtensionUiController } from "@oh-my-pi/pi-coding-agent/modes/controllers/extension-ui-controller";
+import { InputController } from "@oh-my-pi/pi-coding-agent/modes/controllers/input-controller";
+import { InteractiveMode } from "@oh-my-pi/pi-coding-agent/modes/interactive-mode";
+import type { InteractiveModeContext } from "@oh-my-pi/pi-coding-agent/modes/types";
+import { AgentSession } from "@oh-my-pi/pi-coding-agent/session/agent-session";
+import { AuthStorage } from "@oh-my-pi/pi-coding-agent/session/auth-storage";
+import { SessionManager } from "@oh-my-pi/pi-coding-agent/session/session-manager";
+import { postmortem, TempDir } from "@oh-my-pi/pi-utils";
 import { initTheme } from "../src/ui/theme/service";
 import { createModeTerminal, type ModeTerminal } from "./helpers/mode-terminal";
 
@@ -264,5 +270,156 @@ describe("InteractiveMode pre-quit extension gate", () => {
 		expect(mode.hookInput).toBeUndefined();
 		expect(shutdownEvents).toBe(0);
 		expect(postmortem.quit).not.toHaveBeenCalled();
+	});
+});
+
+async function createShutdownHost() {
+	let actions: ExtensionContextActions | undefined;
+	const state = {
+		streaming: false,
+		queued: 0,
+		runActive: false,
+		closed: false,
+		admitted: 0,
+		pendingSubmission: false,
+		settleAdmitted: undefined as (() => void) | undefined,
+	};
+	const errors: string[] = [];
+	const runner = {
+		initialize(
+			_actions: ExtensionActions,
+			contextActions: ExtensionContextActions,
+			_commandActions?: ExtensionCommandContextActions,
+			_uiContext?: ExtensionUIContext,
+		) {
+			actions = contextActions;
+		},
+		getComposerShapes: () => [],
+		onError() {},
+		async emit() {},
+	};
+	// Own data properties shadow the mode's accessors (which read private state this fake never has).
+	const host = Object.create(
+		InteractiveMode.prototype,
+		Object.getOwnPropertyDescriptors({
+			shutdownRequested: false,
+			syncComposerShape() {},
+			syncExtensionLinks() {},
+			session: {
+				extensionRunner: runner,
+				get isStreaming() {
+					return state.streaming;
+				},
+				get queuedMessageCount() {
+					return state.queued;
+				},
+				get hasAdmittedSubmission() {
+					return state.admitted > 0;
+				},
+				get isRunActive() {
+					return state.runActive;
+				},
+				async waitForIdle() {},
+				waitForAdmittedSubmissions() {
+					if (state.admitted === 0) return Promise.resolve();
+					const settled = Promise.withResolvers<void>();
+					state.settleAdmitted = settled.resolve;
+					return settled.promise;
+				},
+			},
+			hasPendingSubmission: () => state.pendingSubmission,
+			async shutdown() {
+				state.closed = true;
+			},
+			showError(message: string) {
+				errors.push(message);
+			},
+			setToolUIContext() {},
+			composer: { setText() {}, insertText() {}, text: () => "" },
+			setWorkingMessage() {},
+			toolOutputExpanded: false,
+			setToolsExpanded() {},
+			get isShuttingDown() {
+				return state.closed;
+			},
+		}),
+	) as InteractiveModeContext;
+	const controller = new ExtensionUiController(host);
+	await controller.initHooksAndCustomTools();
+	if (!actions) throw new Error("Extension runtime was not initialized");
+	return { host, actions, state, errors };
+}
+
+async function flushShutdown() {
+	await Promise.resolve();
+	await Promise.resolve();
+	await Promise.resolve();
+}
+
+describe("InteractiveMode extension-requested shutdown", () => {
+	it("an idle background request closes the initialized host without terminal input", async () => {
+		const { actions, state, errors } = await createShutdownHost();
+		actions.shutdown();
+		await flushShutdown();
+		expect(state.closed).toBe(true);
+		expect(errors).toEqual([]);
+	});
+
+	it("keeps the request pending until streaming, queued input and the open run settle", async () => {
+		const { host, actions, state, errors } = await createShutdownHost();
+		state.streaming = true;
+		actions.shutdown();
+		await flushShutdown();
+		expect(state.closed).toBe(false);
+
+		state.streaming = false;
+		state.queued = 1;
+		await host.checkShutdownRequested();
+		expect(state.closed).toBe(false);
+
+		state.queued = 0;
+		state.runActive = true;
+		await host.checkShutdownRequested();
+		expect(state.closed).toBe(false);
+
+		state.runActive = false;
+		host.requestShutdown();
+		await flushShutdown();
+		expect(state.closed).toBe(true);
+		expect(errors).toEqual([]);
+	});
+
+	it("waits for an admitted extension submission and re-evaluates the turn it started", async () => {
+		const { host, actions, state, errors } = await createShutdownHost();
+		state.admitted = 1;
+		actions.shutdown();
+		await flushShutdown();
+		expect(state.closed).toBe(false);
+
+		// The submission dispatches a turn as it settles: still not a shutdown boundary.
+		state.streaming = true;
+		state.admitted = 0;
+		state.settleAdmitted?.();
+		await flushShutdown();
+		expect(state.closed).toBe(false);
+
+		state.streaming = false;
+		host.requestShutdown();
+		await flushShutdown();
+		expect(state.closed).toBe(true);
+		expect(errors).toEqual([]);
+	});
+
+	it("keeps the request pending while a foreground submission is still being prepared", async () => {
+		const { host, actions, state, errors } = await createShutdownHost();
+		state.pendingSubmission = true;
+		actions.shutdown();
+		await flushShutdown();
+		expect(state.closed).toBe(false);
+
+		state.pendingSubmission = false;
+		await host.checkShutdownRequested();
+		expect(state.closed).toBe(true);
+		expect(errors).toEqual([]);
 	});
 });

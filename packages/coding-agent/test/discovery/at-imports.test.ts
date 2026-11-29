@@ -2,20 +2,24 @@ import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import * as fs from "node:fs/promises";
 import * as os from "node:os";
 import * as path from "node:path";
-import { removeWithRetries } from "@linxiraos/pi-utils";
-import { clearCache as clearFsCache } from "@linxiraos/zeta/capability/fs";
-import { expandAtImports, MAX_AT_IMPORT_DEPTH, MAX_AT_IMPORT_EXPANSIONS } from "@linxiraos/zeta/discovery/at-imports";
+import { clearCache as clearFsCache } from "@oh-my-pi/pi-coding-agent/capability/fs";
+import {
+	expandAtImports,
+	MAX_AT_IMPORT_DEPTH,
+	MAX_AT_IMPORT_EXPANSIONS,
+} from "@oh-my-pi/pi-coding-agent/discovery/at-imports";
+import { removeWithRetries } from "@oh-my-pi/pi-utils";
 
 /**
  * Behavior contract for the @-import expander used by every AGENTS.md /
- * CLAUDE.md / GEMINI.md loader. Each test names one externally-observable
+ * CLAUDE.md loader. Each test names one externally-observable
  * promise — relative-resolution, code-block opacity, cycle/depth caps, etc.
  */
 describe("expandAtImports", () => {
 	let tmp: string;
 
 	beforeEach(async () => {
-		tmp = await fs.mkdtemp(path.join(os.tmpdir(), "zeta-at-import-"));
+		tmp = await fs.mkdtemp(path.join(os.tmpdir(), "omp-at-import-"));
 	});
 
 	afterEach(async () => {
@@ -55,7 +59,7 @@ describe("expandAtImports", () => {
 	});
 
 	test("resolves ~/path against the home override", async () => {
-		const fakeHome = await fs.mkdtemp(path.join(os.tmpdir(), "zeta-at-home-"));
+		const fakeHome = await fs.mkdtemp(path.join(os.tmpdir(), "omp-at-home-"));
 		try {
 			await fs.writeFile(path.join(fakeHome, "prefs.md"), "use 2 spaces");
 			const expanded = await expandAtImports("See @~/prefs.md.\n", path.join(tmp, "AGENTS.md"), {

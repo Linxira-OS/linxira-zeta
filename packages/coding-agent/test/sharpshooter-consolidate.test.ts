@@ -1,27 +1,27 @@
 import { afterEach, describe, expect, it, vi } from "bun:test";
 import * as path from "node:path";
-import * as ai from "@linxiraos/pi-ai";
-import { ModelRegistry } from "@linxiraos/zeta/config/model-registry";
-import { Settings } from "@linxiraos/zeta/config/settings";
+import * as ai from "@oh-my-pi/pi-ai";
+import { ModelRegistry } from "@oh-my-pi/pi-coding-agent/config/model-registry";
+import { Settings } from "@oh-my-pi/pi-coding-agent/config/settings";
 import {
 	renderSharpshooterSessions,
 	runSharpshooterConsolidation,
 	sharpshooterConsolidationMaxTokens,
 	sharpshooterNextConsolidationAt,
-} from "@linxiraos/zeta/sharpshooter/consolidate";
-import { TempDir } from "@linxiraos/pi-utils";
+} from "@oh-my-pi/pi-coding-agent/sharpshooter/consolidate";
 import {
 	readSharpshooterState,
 	sharpshooterBankDir,
 	sharpshooterMemoryFilePath,
 	writeSharpshooterState,
-} from "@linxiraos/zeta/sharpshooter/paths";
+} from "@oh-my-pi/pi-coding-agent/sharpshooter/paths";
 import {
 	appendSharpshooterDelta,
 	listSharpshooterDeltas,
 	type SharpshooterSessionDeltas,
-} from "@linxiraos/zeta/sharpshooter/queue";
-import type { SharpshooterDelta } from "@linxiraos/zeta/sharpshooter/types";
+} from "@oh-my-pi/pi-coding-agent/sharpshooter/queue";
+import type { SharpshooterDelta } from "@oh-my-pi/pi-coding-agent/sharpshooter/types";
+import { TempDir } from "@oh-my-pi/pi-utils";
 import { createInMemoryAuthStorage } from "./helpers/agent-session-setup";
 
 interface Harness {

@@ -1,8 +1,12 @@
 import { afterEach, describe, expect, test } from "bun:test";
 import * as path from "node:path";
-import type { DocumentSymbol } from "@linxiraos/zeta/lsp/types";
-import { findSymbolInFile, formatMatchingDocumentSymbols, resolveDiagnosticTargets } from "@linxiraos/zeta/lsp/utils";
-import { TempDir } from "@linxiraos/pi-utils";
+import type { DocumentSymbol } from "@oh-my-pi/pi-coding-agent/lsp/types";
+import {
+	findSymbolInFile,
+	formatMatchingDocumentSymbols,
+	resolveDiagnosticTargets,
+} from "@oh-my-pi/pi-coding-agent/lsp/utils";
+import { TempDir } from "@oh-my-pi/pi-utils";
 
 function symbol(name: string, line: number, children?: DocumentSymbol[]): DocumentSymbol {
 	const range = { start: { line, character: 0 }, end: { line, character: 1 } };
@@ -27,7 +31,7 @@ describe("findSymbolInFile", () => {
 	});
 
 	test("finds the Nth whole-word occurrence when no line is given", async () => {
-		tempDir = TempDir.createSync("@zeta-lsp-find-symbol-");
+		tempDir = TempDir.createSync("@omp-lsp-find-symbol-");
 		const file = path.join(tempDir.path(), "a.ts");
 		await Bun.write(file, "const targetValue = 1;\nfunction target() {}\ntarget();\n");
 		expect(await findSymbolInFile(file, "target")).toEqual({ line: 2, character: 9 });
@@ -44,7 +48,7 @@ describe("resolveDiagnosticTargets", () => {
 	});
 
 	test("accepts a ;-separated list of paths and globs", async () => {
-		tempDir = TempDir.createSync("@zeta-lsp-diag-targets-");
+		tempDir = TempDir.createSync("@omp-lsp-diag-targets-");
 		const root = tempDir.path();
 		await Bun.write(path.join(root, "a.ts"), "");
 		await Bun.write(path.join(root, "lib", "b.ts"), "");

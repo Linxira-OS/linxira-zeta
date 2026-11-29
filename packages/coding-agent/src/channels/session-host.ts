@@ -7,13 +7,7 @@
  */
 
 import * as path from "node:path";
-import type {
-	ChannelInstanceId,
-	ChannelRuntime,
-	ChannelSession,
-	ChannelsWebConfig,
-	WeChatQrStatus,
-} from "@linxiraos/pi-channels";
+import type { ChannelRuntime, ChannelSession, ChannelsWebConfig, WeChatQrStatus } from "@linxiraos/pi-channels";
 import { startChannels } from "@linxiraos/pi-channels";
 import { CLI_BIN_NAME, logger } from "@linxiraos/pi-utils";
 import type { WebConfig } from "../config/web-config";
@@ -227,7 +221,7 @@ export async function startSessionChannels(options: StartSessionChannelsOptions)
 						peer,
 						body,
 						messageId,
-						{ ...(context?.userId ? { senderId: context.userId } : {}) },
+						context?.userId ? { senderId: context.userId } : {},
 						metadata as unknown as Record<string, unknown>,
 					);
 				}

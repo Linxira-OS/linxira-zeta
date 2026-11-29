@@ -33,9 +33,7 @@ function postToGateway(getServiceUrl: () => string): LiveAudioPost {
 		try {
 			const response = await fetch(`${getServiceUrl()}${path}`, {
 				method: "POST",
-				headers: {
-					...(init.contentType === undefined ? {} : { "content-type": init.contentType }),
-				},
+				headers: (init.contentType === undefined ? {} : { "content-type": init.contentType }),
 				...(init.body === undefined
 					? {}
 					: { body: typeof init.body === "string" ? init.body : new Blob([new Uint8Array(init.body)]) }),

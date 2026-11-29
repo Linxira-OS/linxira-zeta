@@ -8,11 +8,11 @@
  * ask toolResults).
  */
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "bun:test";
-import { resetSettingsForTest, Settings } from "@linxiraos/zeta/config/settings";
-import { SelectorController } from "@linxiraos/zeta/modes/controllers/selector-controller";
-import type { InteractiveModeContext } from "@linxiraos/zeta/modes/types";
-import type { SessionEntry, SessionTreeNode } from "@linxiraos/zeta/session/session-entries";
-import { createRoot } from "@linxiraos/pi-tui";
+import { resetSettingsForTest, Settings } from "@oh-my-pi/pi-coding-agent/config/settings";
+import { SelectorController } from "@oh-my-pi/pi-coding-agent/modes/controllers/selector-controller";
+import type { InteractiveModeContext } from "@oh-my-pi/pi-coding-agent/modes/types";
+import type { SessionEntry, SessionTreeNode } from "@oh-my-pi/pi-coding-agent/session/session-entries";
+import { createRoot } from "@oh-my-pi/pi-tui";
 import * as treeSelectorModule from "../../../src/ui/overlays/pickers/tree-selector";
 import { initTheme } from "../../../src/ui/theme/service";
 
@@ -122,7 +122,7 @@ describe("SelectorController.showTreeSelector re-answering the active ask leaf",
 		const { ctx, getPicker, navigateTree, showStatus } = createCtx(entry);
 		const controller = new SelectorController(ctx);
 
-		controller.showTreeSelector();
+		await controller.showTreeSelector();
 		await pickEntry(getPicker(), "leaf-user");
 
 		expect(showStatus).toHaveBeenCalledWith("Already at this point");
@@ -138,7 +138,7 @@ describe("SelectorController.showTreeSelector re-answering the active ask leaf",
 		});
 		const controller = new SelectorController(ctx);
 
-		controller.showTreeSelector();
+		await controller.showTreeSelector();
 		await pickEntry(getPicker(), "leaf-ask");
 
 		// The no-op short-circuit must not fire for the current-leaf ask result:
@@ -160,7 +160,7 @@ describe("SelectorController.showTreeSelector re-answering the active ask leaf",
 		});
 		const controller = new SelectorController(ctx);
 
-		controller.showTreeSelector();
+		await controller.showTreeSelector();
 		// A non-current target skips the no-op short-circuit and lands straight on
 		// the success path (navigateTree here returns a committed re-answer).
 		await pickEntry(getPicker(), "some-other-entry");
@@ -178,7 +178,7 @@ describe("SelectorController.showTreeSelector re-answering the active ask leaf",
 		const { ctx, getPicker, resumeAfterAskReanswer } = createCtx(entry, { cancelled: false });
 		const controller = new SelectorController(ctx);
 
-		controller.showTreeSelector();
+		await controller.showTreeSelector();
 		await pickEntry(getPicker(), "some-other-entry");
 
 		expect(resumeAfterAskReanswer).not.toHaveBeenCalled();

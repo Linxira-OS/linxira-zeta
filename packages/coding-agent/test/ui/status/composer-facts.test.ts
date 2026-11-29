@@ -6,14 +6,15 @@
 import * as fs from "node:fs";
 import * as path from "node:path";
 import { describe, expect, test } from "bun:test";
-import { createRoot, isUiNode, type JSXNode, signal } from "@linxiraos/pi-tui";
+import { createRoot, isUiNode, type JSXNode, signal } from "@oh-my-pi/pi-tui";
 import {
 	CORPUS_DIR,
 	type CorpusCase,
 	corpusEnvironment,
 	describeTree,
 	stageNative,
-} from "@linxiraos/pi-tui/testing/corpus";
+} from "@oh-my-pi/pi-tui/testing/corpus";
+import type { StatusLineSegmentOptions } from "../../../src/modes/view-model/status-line/types";
 import { composerFacts } from "../../../src/ui/status/composer-facts";
 import type { StatusFacts } from "../../../src/ui/status/facts";
 import { corpusStatusFacts } from "./fixture";
@@ -59,13 +60,13 @@ test("the native composer cache fact describes the next message only when cache 
 						k: "seg",
 						key: "cache",
 						p: {
-							role: "zeta.composer.cache",
+							role: "omp.composer.cache",
 							side: "right",
 							aria: "Likely cached, no expiry",
 							actions: { click: "status.cache" },
 							hovercard: {
 								k: "col",
-								p: { role: "zeta.composer.cache.card" },
+								p: { role: "omp.composer.cache.card" },
 								c: [
 									{ k: "text", p: { text: "Likely cached, no expiry" } },
 									{ k: "text", p: { spans: [{ t: "Next message reads ~42 from cache", s: "muted" }] } },
@@ -89,7 +90,7 @@ test("the native composer cache fact describes the next message only when cache 
 							title: "Not cached — expired\nNext message re-sends ~60",
 							hovercard: {
 								k: "col",
-								p: { role: "zeta.composer.cache.card" },
+								p: { role: "omp.composer.cache.card" },
 								c: [
 									{ k: "text", p: { spans: [{ t: "Not cached — expired", s: "warning" }] } },
 									{ k: "text", p: { spans: [{ t: "Next message re-sends ~60", s: "muted" }] } },
@@ -101,6 +102,31 @@ test("the native composer cache fact describes the next message only when cache 
 			});
 			facts.set(base);
 			expect(native()).not.toHaveProperty("c");
+		} finally {
+			dispose();
+		}
+	});
+});
+
+test("the composer model chip keeps the user's model display options", () => {
+	createRoot(dispose => {
+		try {
+			const facts = signal<StatusFacts>({
+				...corpusStatusFacts(),
+				model: { id: "claude-opus-4-8", name: "Claude Opus 4.8", provider: "anthropic", thinking: true },
+			});
+			const label = (model: StatusLineSegmentOptions["model"]) =>
+				composerFacts({
+					settings: () => ({ preset: "default", segmentOptions: { model } }),
+					facts,
+					click: action => ({ click: action }),
+				})
+					.model()
+					.map(span => span.t)
+					.join("");
+			expect(label({ showProvider: true })).toBe("anthropic/Opus 4.8");
+			expect(label({ showProvider: true, display: "id" })).toBe("anthropic/claude-opus-4-8");
+			expect(label({})).toBe("Opus 4.8");
 		} finally {
 			dispose();
 		}

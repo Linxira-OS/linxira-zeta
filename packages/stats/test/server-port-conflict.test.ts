@@ -135,12 +135,7 @@ describe("startServer access", () => {
 	});
 });
 
-// Windows process command-line introspection cannot identify the spawned holder
-// reliably, so the fixed-port reclaim tests are Linux-only. The suite still runs
-// on CI Linux; this is an explicit platform gate, not a skip of product behavior.
-const describePortConflicts = process.platform === "win32" ? describe.skip : describe;
-
-describePortConflicts("startServer port conflicts", () => {
+describe("startServer port conflicts", () => {
 	it("returns the live in-process handle when started twice on the same port", async () => {
 		// Reserve an ephemeral port, then start on it explicitly so the memo applies.
 		const reservation = Bun.serve({ port: 0, hostname: STATS_DASHBOARD_HOSTNAME, fetch: () => new Response("") });
@@ -192,7 +187,7 @@ describePortConflicts("startServer port conflicts", () => {
 
 	it("reuses a live dashboard that answers slowly while it ingests", async () => {
 		// Regression: a dashboard stalled by ingest missed the probe deadline and
-		// `/stats` failed with "not identifiable as a Zeta stats dashboard". The
+		// `/stats` failed with "not identifiable as an omp stats dashboard". The
 		// holder is a separate process probed over real sockets, so its stall has
 		// to be a real delay; fake timers here cannot slow another process down.
 		const headers = `{ "${STATS_DASHBOARD_HEADER}": "${STATS_DASHBOARD_SECURITY_VERSION}", "${STATS_DASHBOARD_HOSTNAME_HEADER}": "${STATS_DASHBOARD_HOSTNAME}" }`;
@@ -245,7 +240,7 @@ describePortConflicts("startServer port conflicts", () => {
 			response: 'new Response("foreign", { status: 404 })',
 			statsOwned: false,
 		},
-		// Never answering is what a dashboard stalled mid-ingest looks like; stopping it would kill a live `zetacode stats`.
+		// Never answering is what a dashboard stalled mid-ingest looks like; stopping it would kill a live `omp stats`.
 		{ name: "a stats listener that never answers", response: "Promise.withResolvers().promise", statsOwned: true },
 	]) {
 		it(`serves on an ephemeral port beside ${fixture.name}`, async () => {

@@ -4,24 +4,24 @@ import {
 	moveCodexInstructionsToInput,
 	transformRequestBody,
 	withCodexRoutingFieldsFirst,
-} from "@linxiraos/pi-ai/providers/openai-codex/request-transformer";
+} from "@oh-my-pi/pi-ai/providers/openai-codex/request-transformer";
 import {
 	buildTransformedCodexRequestBody,
 	convertCodexResponsesMessages,
 	streamOpenAICodexResponses,
-} from "@linxiraos/pi-ai/providers/openai-codex-responses";
-import { resetOpenAICodexHistoryAfterCompaction } from "@linxiraos/pi-ai/providers/openai-codex-state";
-import { configureCredentialRedaction } from "@linxiraos/pi-ai/providers/transform-messages";
-import { isOpenAIResponsesProgressEvent } from "@linxiraos/pi-ai/utils/websocket";
+} from "@oh-my-pi/pi-ai/providers/openai-codex-responses";
+import { resetOpenAICodexHistoryAfterCompaction } from "@oh-my-pi/pi-ai/providers/openai-codex-state";
+import { configureCredentialRedaction } from "@oh-my-pi/pi-ai/providers/transform-messages";
+import { isOpenAIResponsesProgressEvent } from "@oh-my-pi/pi-ai/utils/websocket";
 import type {
 	CodexCompactionRequestContext,
 	Context,
 	FetchImpl,
 	ModelSpec,
 	ProviderSessionState,
-} from "@linxiraos/pi-ai/types";
-import { buildModel } from "@linxiraos/pi-catalog/build";
-import * as piUtils from "@linxiraos/pi-utils";
+} from "@oh-my-pi/pi-ai/types";
+import { buildModel } from "@oh-my-pi/pi-catalog/build";
+import * as piUtils from "@oh-my-pi/pi-utils";
 import { createCodexModel } from "./helpers";
 
 /** The base-instructions developer item codex-rs leads every request with. */
@@ -693,7 +693,7 @@ describe("openai-codex Responses Lite and client metadata wire format", () => {
 			phase: "standalone_turn",
 			strategy: "memento",
 		});
-	}, 20_000);
+	});
 	it("keeps lite and strips image detail when a lite request contains images", async () => {
 		const model = buildModel({
 			id: "gpt-5.5",

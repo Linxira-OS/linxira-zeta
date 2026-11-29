@@ -7,11 +7,11 @@ import {
 	type AuthStorageOptions,
 	SqliteAuthCredentialStore,
 	type StoredAuthCredential,
-} from "@linxiraos/pi-ai/auth-storage";
-import type { CredentialRankingStrategy, UsageLimit, UsageProvider, UsageReport } from "@linxiraos/pi-ai/usage";
-import { claudeRankingStrategy } from "@linxiraos/pi-ai/usage/claude";
-import { logger } from "@linxiraos/pi-utils";
-import { TempDir } from "@linxiraos/pi-utils/temp";
+} from "@oh-my-pi/pi-ai/auth-storage";
+import type { CredentialRankingStrategy, UsageLimit, UsageProvider, UsageReport } from "@oh-my-pi/pi-ai/usage";
+import { claudeRankingStrategy } from "@oh-my-pi/pi-ai/usage/claude";
+import { logger } from "@oh-my-pi/pi-utils";
+import { TempDir } from "@oh-my-pi/pi-utils/temp";
 
 interface CacheEntry {
 	value: string;

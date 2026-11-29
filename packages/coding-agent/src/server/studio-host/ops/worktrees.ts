@@ -117,7 +117,7 @@ async function worktreeWorkspace(result: unknown): Promise<Record<string, unknow
 	if (reply.status < 200 || reply.status >= 300) {
 		throw unavailable(`cannot register worktree workspace: PUT /api/projects → ${reply.status}`);
 	}
-	return { ...(input ?? {}), workspaceId: workspaceIdFor(cwd), cwd };
+	return { ...input, workspaceId: workspaceIdFor(cwd), cwd };
 }
 
 async function execute<K extends Kind>(kind: K, raw: unknown, context: StudioHostContext): Promise<CommandResult<K>> {

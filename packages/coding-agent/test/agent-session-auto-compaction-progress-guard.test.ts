@@ -1,20 +1,20 @@
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "bun:test";
 import * as path from "node:path";
 import { scheduler } from "node:timers/promises";
-import { Agent } from "@linxiraos/pi-agent-core";
-import * as compactionModule from "@linxiraos/pi-agent-core/compaction";
-import { type CompactionPreparation, resolveThresholdTokens, shouldCompact } from "@linxiraos/pi-agent-core/compaction";
-import type { AssistantMessage } from "@linxiraos/pi-ai";
-import { getBundledModel } from "@linxiraos/pi-catalog/models";
-import { TempDir } from "@linxiraos/pi-utils";
-import { ModelRegistry } from "@linxiraos/zeta/config/model-registry";
-import { Settings } from "@linxiraos/zeta/config/settings";
-import { runPrintMode } from "@linxiraos/zeta/modes/print-mode";
-import { AgentSession } from "@linxiraos/zeta/session/agent-session";
-import { AuthStorage } from "@linxiraos/zeta/session/auth-storage";
-import type { CompactionEntry } from "@linxiraos/zeta/session/session-entries";
-import { INCOMPLETE_RECOVERY_MAX_RETRIES } from "@linxiraos/zeta/session/session-maintenance";
-import { SessionManager } from "@linxiraos/zeta/session/session-manager";
+import { Agent } from "@oh-my-pi/pi-agent-core";
+import * as compactionModule from "@oh-my-pi/pi-agent-core/compaction";
+import { type CompactionPreparation, resolveThresholdTokens, shouldCompact } from "@oh-my-pi/pi-agent-core/compaction";
+import type { AssistantMessage } from "@oh-my-pi/pi-ai";
+import { getBundledModel } from "@oh-my-pi/pi-catalog/models";
+import { TempDir } from "@oh-my-pi/pi-utils";
+import { ModelRegistry } from "@oh-my-pi/pi-coding-agent/config/model-registry";
+import { Settings } from "@oh-my-pi/pi-coding-agent/config/settings";
+import { runPrintMode } from "@oh-my-pi/pi-coding-agent/modes/print-mode";
+import { AgentSession } from "@oh-my-pi/pi-coding-agent/session/agent-session";
+import { AuthStorage } from "@oh-my-pi/pi-coding-agent/session/auth-storage";
+import type { CompactionEntry } from "@oh-my-pi/pi-coding-agent/session/session-entries";
+import { SessionManager } from "@oh-my-pi/pi-coding-agent/session/session-manager";
+import { INCOMPLETE_RECOVERY_MAX_RETRIES } from "@oh-my-pi/pi-coding-agent/session/session-maintenance";
 import * as telemetryExport from "../src/telemetry-export";
 
 import {
@@ -30,7 +30,7 @@ import {
 	cfgCompactionThresholdPercent,
 	cfgCompactionThresholdTokens,
 	cfgContextPromotionEnabled,
-} from "@linxiraos/zeta/session/context-settings";
+} from "@oh-my-pi/pi-coding-agent/session/context-settings";
 
 it("clamps a reserve exceeding the window for small-window threshold recovery bands", () => {
 	const settings = {
@@ -1345,6 +1345,100 @@ describe("AgentSession auto-compaction progress guard", () => {
 			}),
 		);
 	});
+
+	it.each([
+		{
+			name: "retries an unsigned thinking-only stop",
+			thinkingSignature: undefined,
+			serverToolOutput: false,
+			narration: false,
+			expectedContinuations: 1,
+		},
+		{
+			name: "retries a signed thinking-only stop",
+			thinkingSignature: "sig",
+			serverToolOutput: false,
+			narration: false,
+			expectedContinuations: 1,
+		},
+		{
+			name: "settles a stop with completed server-tool output and signed thinking",
+			thinkingSignature: "sig",
+			serverToolOutput: true,
+			narration: false,
+			expectedContinuations: 0,
+		},
+		{
+			name: "settles a stop with signed narration",
+			thinkingSignature: "sig",
+			serverToolOutput: false,
+			narration: true,
+			expectedContinuations: 0,
+		},
+	])(
+		"$name while speculative handoff is still running",
+		async ({ thinkingSignature, serverToolOutput, narration, expectedContinuations }) => {
+			cfgCompactionMethodOrder.set(session.settings, ["handoff"]);
+			cfgCompactionEnabled.set(session.settings, true);
+			cfgCompactionAsyncEnabled.set(session.settings, true);
+			cfgCompactionThresholdTokens.set(session.settings, 150_000);
+			cfgCompactionKeepRecentTokens.set(session.settings, 1);
+			cfgContextPromotionEnabled.set(session.settings, false);
+			compactHookEnabled = false;
+			const continueSpy = vi.spyOn(session.agent, "continue").mockResolvedValue();
+			const handoffStarted = Promise.withResolvers<void>();
+			const handoffResult = Promise.withResolvers<string>();
+			vi.spyOn(compactionModule, "generateHandoffFromContext").mockImplementation(async () => {
+				handoffStarted.resolve();
+				return handoffResult.promise;
+			});
+
+			const speculativeTrigger = highUsageAssistant();
+			speculativeTrigger.usage.input = 143_000;
+			speculativeTrigger.usage.totalTokens = 144_000;
+			sessionManager.appendMessage(speculativeTrigger);
+			session.agent.emitExternalEvent({ type: "message_end", message: speculativeTrigger });
+			session.agent.emitExternalEvent({ type: "agent_end", messages: [speculativeTrigger] });
+			await handoffStarted.promise;
+			await session.waitForIdle();
+
+			const thinkingStop: AssistantMessage = {
+				...speculativeTrigger,
+				content: [{ type: "thinking", thinking: "unfinished reasoning", thinkingSignature, narration }],
+				timestamp: speculativeTrigger.timestamp + 1,
+			};
+			if (serverToolOutput) {
+				thinkingStop.content.push(
+					{
+						type: "anthropicServerTool",
+						block: { type: "server_tool_use", id: "search-1", name: "web_search", input: { query: "fixture" } },
+					},
+					{
+						type: "anthropicServerTool",
+						block: { type: "web_search_tool_result", tool_use_id: "search-1", content: [] },
+					},
+				);
+			}
+			try {
+				sessionManager.appendMessage(thinkingStop);
+				session.agent.replaceMessages(sessionManager.buildSessionContext().messages);
+				session.agent.emitExternalEvent({ type: "message_end", message: thinkingStop });
+				await scheduler.yield();
+				session.agent.emitExternalEvent({ type: "agent_end", messages: [thinkingStop] });
+				await session.waitForIdle();
+
+				expect(session.compactionSpeculation).toBe("running");
+				expect(continueSpy).toHaveBeenCalledTimes(expectedContinuations);
+				if (!thinkingSignature) {
+					expect(sessionManager.getBranch()).not.toContainEqual(
+						expect.objectContaining({ type: "message", message: thinkingStop }),
+					);
+				}
+			} finally {
+				handoffResult.resolve("## Goal\nContinue the original request");
+			}
+		},
+	);
 
 	it("resumes length recovery when overlapping speculation fails before agent_end", async () => {
 		cfgCompactionMethodOrder.set(session.settings, ["handoff"]);

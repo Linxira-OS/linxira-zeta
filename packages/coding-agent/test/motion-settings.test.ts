@@ -1,14 +1,14 @@
 import { afterEach, beforeEach, describe, expect, it } from "bun:test";
 import * as path from "node:path";
-import { parseArgs } from "@linxiraos/zeta/cli/args";
-import { Settings } from "@linxiraos/zeta/config/settings";
+import { parseArgs } from "@oh-my-pi/pi-coding-agent/cli/args";
+import { Settings } from "@oh-my-pi/pi-coding-agent/config/settings";
 import {
 	cfgDisplayShimmer,
 	cfgMotionResolved,
 	cfgTuiMotion,
 	cfgTuiSpinnerInterval,
-} from "@linxiraos/zeta/modes/settings";
-import { TempDir } from "@linxiraos/pi-utils";
+} from "@oh-my-pi/pi-coding-agent/modes/settings";
+import { TempDir } from "@oh-my-pi/pi-utils";
 import { YAML } from "bun";
 
 describe("tui.motion", () => {

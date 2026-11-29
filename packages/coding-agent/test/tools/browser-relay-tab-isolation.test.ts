@@ -2,28 +2,32 @@ import { describe, expect, it } from "bun:test";
 import * as fs from "node:fs/promises";
 import * as os from "node:os";
 import * as path from "node:path";
-import { Settings } from "@linxiraos/zeta/config/settings";
-import type { BrowserDownload } from "@linxiraos/zeta/tools/browser/downloads";
+import { Settings } from "@oh-my-pi/pi-coding-agent/config/settings";
+import type { BrowserDownload } from "@oh-my-pi/pi-coding-agent/tools/browser/downloads";
 import {
 	closeLaunchedBrowser,
 	ensureChromiumExecutable,
 	RENDERER_PRIORITY_ARGS,
-} from "@linxiraos/zeta/tools/browser/launch";
-import { acquireBrowser, releaseBrowser } from "@linxiraos/zeta/tools/browser/registry";
-import { unpackedExtensionId } from "@linxiraos/zeta/tools/browser/relay/extension-files";
-import { waitForRelayExtension } from "@linxiraos/zeta/tools/browser/relay/probe";
-import { type RelayServer, startRelayServer } from "@linxiraos/zeta/tools/browser/relay/server";
-import type { WorkerInbound, WorkerInitPayload, WorkerOutbound } from "@linxiraos/zeta/tools/browser/tab-protocol";
+} from "@oh-my-pi/pi-coding-agent/tools/browser/launch";
+import { acquireBrowser, releaseBrowser } from "@oh-my-pi/pi-coding-agent/tools/browser/registry";
+import { unpackedExtensionId } from "@oh-my-pi/pi-coding-agent/tools/browser/relay/extension-files";
+import { waitForRelayExtension } from "@oh-my-pi/pi-coding-agent/tools/browser/relay/probe";
+import { type RelayServer, startRelayServer } from "@oh-my-pi/pi-coding-agent/tools/browser/relay/server";
+import type {
+	WorkerInbound,
+	WorkerInitPayload,
+	WorkerOutbound,
+} from "@oh-my-pi/pi-coding-agent/tools/browser/tab-protocol";
 import {
 	acquireTab,
 	getTabsMapForTest,
 	releaseTab,
 	releaseTabsForOwner,
 	runInTab,
-} from "@linxiraos/zeta/tools/browser/tab-supervisor";
-import { WorkerCore } from "@linxiraos/zeta/tools/browser/tab-worker";
-import type { ToolSession } from "@linxiraos/zeta/tools/index";
-import { getPuppeteerDir } from "@linxiraos/pi-utils";
+} from "@oh-my-pi/pi-coding-agent/tools/browser/tab-supervisor";
+import { WorkerCore } from "@oh-my-pi/pi-coding-agent/tools/browser/tab-worker";
+import type { ToolSession } from "@oh-my-pi/pi-coding-agent/tools/index";
+import { getPuppeteerDir } from "@oh-my-pi/pi-utils";
 import puppeteer, { type Browser, type Page, type Protocol } from "puppeteer-core";
 import { type FixtureRelayExtension, prepareRelayExtension } from "./browser-relay-fixture";
 import { chromiumAvailable } from "./chromium-probe";
@@ -176,7 +180,7 @@ async function launchRelayFixture(
 			pipe: true,
 			userDataDir,
 			enableExtensions: true,
-			env: { ...process.env, ZETA_CODING_AGENT_DIR: path.join(root, "omp") },
+			env: { ...process.env, PI_CODING_AGENT_DIR: path.join(root, "omp") },
 			args: ["--no-first-run", "--no-default-browser-check", "--use-mock-keychain", ...RENDERER_PRIORITY_ARGS],
 		});
 		browsers.push(browser);
@@ -308,7 +312,7 @@ async function writeStandInVault(contentScript: string): Promise<string> {
 			manifest_version: 3,
 			name: "Stand-in vault",
 			version: "1.0",
-			content_scripts: [{ matches: ["http://127.0.0.1/*"], js: ["content.js"] }],
+			content_scripts: [{ matches: ["http://127.0.0.1/*"], js: ["content.js"], run_at: "document_start" }],
 			web_accessible_resources: [
 				{
 					resources: ["menu.html", "notification.html"],
@@ -345,19 +349,10 @@ async function untilNamed(name: string, extensionId: string, ...told: string[]):
 		timeoutMs: 10_000,
 		session,
 	};
-	const titleText = async () => {
-		try {
-			return shown(await runInTab(name, titleCall));
-		} catch (error) {
-			// A held-out tab is the documented state while another extension's frame is open; the relay
-			// reports what it hid on a later call, so keep polling instead of failing on this one.
-			return error instanceof Error ? error.message : String(error);
-		}
-	};
 	for (let call = 0; call < 20 && !told.some(text => text.includes(extensionId)); call++) {
-		told.push(await titleText());
+		told.push(shown(await runInTab(name, titleCall)));
 	}
-	told.push(await titleText());
+	told.push(shown(await runInTab(name, titleCall)));
 	return told;
 }
 
@@ -504,7 +499,7 @@ describe.skipIf(!CHROMIUM_AVAILABLE)("relay tab ownership", () => {
 		}
 	}, 60_000);
 
-	it("opens a default tab in the browser of the tab zetacode used last, not the first selected one", async () => {
+	it("opens a default tab in the browser of the tab omp used last, not the first selected one", async () => {
 		const secondHello = Promise.withResolvers<void>();
 		let hellos = 0;
 		const fixture = await launchRelayFixture(message => {
@@ -658,7 +653,7 @@ describe.skipIf(!CHROMIUM_AVAILABLE)("relay tab ownership", () => {
 		}
 	}, 60_000);
 
-	it("empties a password manager's menu only in the tab zetacode drives", async () => {
+	it("empties a password manager's menu only in the tab omp drives", async () => {
 		// A stand-in password manager: a focused password field opens its inline menu, a chrome-extension:// frame in
 		// a closed shadow root, the way 1Password draws it.
 		const vaultDir = await writeStandInVault(
@@ -675,7 +670,7 @@ describe.skipIf(!CHROMIUM_AVAILABLE)("relay tab ownership", () => {
 		const menuOpen = (page: Page) => page.frames().some(frame => frame.url().startsWith("chrome-extension://"));
 		const driven = await fixture.browser.newPage();
 		await driven.goto(`${fixture.origin}/login?who=driven`);
-		// The user's own tab has its menu open when zetacode connects.
+		// The user's own tab has its menu open when omp connects.
 		const user = await fixture.browser.newPage();
 		await user.goto(`${fixture.origin}/login?who=user`);
 		await user.focus("#pw");
@@ -692,12 +687,12 @@ describe.skipIf(!CHROMIUM_AVAILABLE)("relay tab ownership", () => {
 				target: "Login driven",
 				timeoutMs: 20_000,
 			});
-			// Focusing the field opens the menu, and Chrome detaches zetacode from the tab during the call.
+			// Focusing the field opens the menu, and Chrome detaches omp from the tab during the call.
 			const failed = await runInTab(name, fill).then(shown, (error: unknown) => String(error));
 			const filled = await runInTab(name, fill);
 			expect(filled.returnValue).toBe("secret");
-			// A call names what zetacode hid, once: that call, the next or a later one, as the relay reports it. Chrome can
-			// also drop zetacode as the menu starts loading and that load then never commit: zetacode hid nothing, and says nothing.
+			// A call names what omp hid, once: that call, the next or a later one, as the relay reports it. Chrome can
+			// also drop omp as the menu starts loading and that load then never commit: omp hid nothing, and says nothing.
 			const vaultId = await unpackedExtensionId(vaultDir);
 			if (!vaultId) throw new Error("Missing stand-in vault directory");
 			if ((await emptiedFrames(driven)) > 0) {
@@ -726,9 +721,9 @@ describe.skipIf(!CHROMIUM_AVAILABLE)("relay tab ownership", () => {
 			`document.addEventListener("submit", () => {
 	const card = document.createElement("vault-notification");
 	const frame = document.createElement("iframe");
+	frame.src = chrome.runtime.getURL("notification.html");
 	card.attachShadow({ mode: "closed" }).append(frame);
 	document.documentElement.append(card);
-	frame.src = chrome.runtime.getURL("notification.html");
 }, true);`,
 		);
 		const fixture = await launchRelayFixture(undefined, [vaultDir]);
@@ -757,33 +752,54 @@ describe.skipIf(!CHROMIUM_AVAILABLE)("relay tab ownership", () => {
 		document.body.append(frame);
 	}
 });`);
-			// The card starts loading as the click submits, so Chrome may drop zetacode during this call.
 			const submitted = await runInTab(name, {
 				code: "await tab.click('#go');",
 				timeoutMs: 10_000,
 				session,
 			}).then(shown, (error: unknown) => String(error));
-			// Read the submitted page through Puppeteer: Chrome can keep the save card in the debugger's way,
-			// and the notice, not a successful reattach, is what this case verifies.
+			const firstRead = await runInTab(name, title).then(
+				result => {
+					expect(result.returnValue).toBe("Signed in");
+					return shown(result);
+				},
+				(error: unknown) => {
+					if (!(error instanceof Error) || !error.message.includes("omp could not reattach to the tab"))
+						throw error;
+					return error.message;
+				},
+			);
+			// A blocked decoy can finish on Chrome's internal error document, which still refuses debugging.
+			// Check the submitted document from the fixture before navigating away, not by retrying a refused read.
+			await page.waitForFrame(
+				() => {
+					const frames = page.mainFrame().childFrames();
+					return (
+						frames.length === 4 &&
+						frames.every(
+							frame => frame.url() === "about:srcdoc" || frame.url() === "chrome-error://chromewebdata/",
+						)
+					);
+				},
+				{ timeout: 10_000 },
+			);
 			expect(await page.title()).toBe("Signed in");
-			const told = await untilNamed(name, vaultId, submitted);
-			if ((await emptiedFrames(page)) > 0) {
-				// The card's page, once, by the title the vault gave it.
-				expect(occurrences(told.join("\n"), vaultId)).toBe(1);
-				expect(told.join("\n")).toContain(`"notification.html"`);
-				expect(told.join("\n")).toContain(`"Vault: save login"`);
-				expect(told.at(-1)).not.toContain(vaultId);
-				// The page's frames to an extension that is not installed, or to a page the vault does not expose, are emptied
-				// but never reported: they could not have shown that extension's page. A `/../` in a planted `src` still
-				// loads the vault's page; only the URL that loaded is reported.
-				expect(told.join("\n")).not.toContain("decoy.html");
-				expect(told.join("\n")).not.toContain("private.html");
-				expect(told.join("\n")).not.toContain("Page text");
-			} else {
-				// Chrome refused before zetacode could empty the card: it hid nothing and must say nothing.
-				expect(told.join("\n")).not.toContain(vaultId);
-			}
 			expect(page.frames().filter(frame => frame.url().startsWith("chrome-extension://"))).toEqual([]);
+			await page.goto(`${fixture.origin}/second`);
+			const nextPage = await runInTab(name, title);
+			expect(nextPage.returnValue).toBe("Second");
+			const notices = await untilNamed(name, vaultId, submitted, firstRead, shown(nextPage));
+			const transcript = notices.join("\n");
+			// The card's page, once, by the title the vault gave it.
+			expect(occurrences(transcript, vaultId)).toBe(1);
+			expect(transcript).toContain(`"notification.html"`);
+			expect(transcript).toContain(`"Vault: save login"`);
+			expect(notices.at(-1)).not.toContain(vaultId);
+			// The page's frames to an extension that is not installed, or to a page the vault does not expose, are emptied
+			// but never reported: they could not have shown that extension's page. A `/../` in a planted `src` still
+			// loads the vault's page; only the URL that loaded is reported.
+			expect(transcript).not.toContain("decoy.html");
+			expect(transcript).not.toContain("private.html");
+			expect(transcript).not.toContain("Page text");
 		} finally {
 			await releaseTab(name).catch(() => undefined);
 			await releaseBrowser(relay, { kill: false });

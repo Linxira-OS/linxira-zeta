@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "bun:test";
 import * as path from "node:path";
-import { VERSION } from "@linxiraos/pi-utils/dirs";
+import { VERSION } from "@oh-my-pi/pi-utils/dirs";
 import type {
 	AgentEndEvent,
 	AgentStartEvent,
@@ -776,7 +776,7 @@ describe("Warp CLI-agent events", () => {
 		expect(body).toEqual({
 			event: "permission_request",
 			tool_name: "bash",
-			summary: "zetacode wants to run bash",
+			summary: "omp wants to run bash",
 			v: 1,
 			agent: "omp",
 			session_id: "session-123",

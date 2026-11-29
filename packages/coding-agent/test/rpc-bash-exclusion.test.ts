@@ -2,9 +2,9 @@ import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import * as fs from "node:fs/promises";
 import * as os from "node:os";
 import * as path from "node:path";
-import { RpcClient } from "@linxiraos/zeta/modes/rpc/rpc-client";
-import { convertToLlm } from "@linxiraos/zeta/session/messages";
-import { removeWithRetries } from "@linxiraos/pi-utils";
+import { RpcClient } from "@oh-my-pi/pi-coding-agent/modes/rpc/rpc-client";
+import { convertToLlm } from "@oh-my-pi/pi-coding-agent/session/messages";
+import { removeWithRetries } from "@oh-my-pi/pi-utils";
 
 describe("RPC bash context exclusion", () => {
 	let client: RpcClient;
@@ -12,12 +12,12 @@ describe("RPC bash context exclusion", () => {
 	let command: string[];
 
 	beforeEach(async () => {
-		directory = await fs.mkdtemp(path.join(os.tmpdir(), "zeta-rpc-bash-exclusion-"));
+		directory = await fs.mkdtemp(path.join(os.tmpdir(), "omp-rpc-bash-exclusion-"));
 		command = [process.execPath, path.join(import.meta.dir, "fixtures", "bash-rpc-agent.ts")];
 		client = new RpcClient({
 			command,
 			cwd: directory,
-			env: { ZETA_CODING_AGENT_DIR: directory, PI_NO_TITLE: "1" },
+			env: { PI_CODING_AGENT_DIR: directory, PI_NO_TITLE: "1" },
 		});
 	});
 

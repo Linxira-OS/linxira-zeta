@@ -11,7 +11,7 @@
  * - Progress: the `compaction_phase` event on the normal session event stream.
  */
 
-import type { CompactionCommitNotification, CompactionPhaseEvent } from "./compaction/service";
+import type { CompactionPhaseEvent } from "./compaction/service";
 
 export type {
 	CompactionCommitListener,

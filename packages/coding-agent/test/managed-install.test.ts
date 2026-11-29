@@ -1,8 +1,8 @@
 import { afterEach, beforeEach, describe, expect, it } from "bun:test";
 import * as fs from "node:fs/promises";
 import * as path from "node:path";
-import { managedInstallName } from "@linxiraos/zeta/cli/managed-install";
-import { TempDir } from "@linxiraos/pi-utils";
+import { managedInstallName } from "@oh-my-pi/pi-coding-agent/cli/managed-install";
+import { TempDir } from "@oh-my-pi/pi-utils";
 
 let temp: TempDir;
 
@@ -41,7 +41,7 @@ describe("managedInstallName", () => {
 
 	it("names the manager of a copied launcher (Windows layout)", async () => {
 		const root = await managedRoot();
-		const copy = path.join(root, "bin", "zeta.exe");
+		const copy = path.join(root, "bin", "omp.exe");
 		await Bun.write(copy, "omp");
 
 		expect(await managedInstallName(copy)).toBe("Tern");

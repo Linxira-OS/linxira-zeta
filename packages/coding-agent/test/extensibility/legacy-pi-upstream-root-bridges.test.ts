@@ -1,8 +1,8 @@
 import { describe, expect, it } from "bun:test";
-import * as caShim from "@linxiraos/zeta/extensibility/legacy-pi-coding-agent-shim";
+import * as caShim from "@oh-my-pi/pi-coding-agent/extensibility/legacy-pi-coding-agent-shim";
 
 // Upstream pi-coding-agent exports `parseSkillBlock` from its package root
-// (src/core/agent-session.ts). zetacode folds skill invocation into its own hook
+// (src/core/agent-session.ts). omp folds skill invocation into its own hook
 // pipeline (no parser exported), so the name is ported into the compat layer;
 // named imports of it from the aliased roots tripped Bun's static
 // "Export named X not found" check (observed consumer: `pi-optchat`, which
@@ -34,18 +34,18 @@ describe("legacy shim upstream-root bridges", () => {
 			...extra,
 		});
 		const skills = [skill("a&b"), skill("off", { disableModelInvocation: true }), skill("hidden", { hide: true })];
-		// OMP 19.2's layout; element text escapes `&`, `<` and `>` (quotes need none).
+		// Upstream pi-coding-agent 1.3.0's layout; element text escapes `&`, `<` and `>` (quotes need none).
 		expect(caShim.formatSkillsForPrompt(skills)).toBe(
 			"\n\nThe following skills provide specialized instructions for specific tasks.\n" +
 				"Use the read tool to load a skill's file when the task matches its description.\n" +
 				"When a skill file references a relative path, resolve it against the skill directory (parent of SKILL.md / dirname of the path) and use that absolute path in tool commands.\n" +
 				"\n" +
 				"<available_skills>\n" +
-				"<skill>\n" +
-				"<name>a&amp;b</name>\n" +
-				'<description>uses &lt;tags&gt; and "quotes"</description>\n' +
-				"<location>/s/a&amp;b/SKILL.md</location>\n" +
-				"</skill>\n" +
+				"  <skill>\n" +
+				"    <name>a&amp;b</name>\n" +
+				'    <description>uses &lt;tags&gt; and "quotes"</description>\n' +
+				"    <location>/s/a&amp;b/SKILL.md</location>\n" +
+				"  </skill>\n" +
 				"</available_skills>",
 		);
 		expect(caShim.formatSkillsForPrompt(skills, "bash").split("\n")[3]).toBe(

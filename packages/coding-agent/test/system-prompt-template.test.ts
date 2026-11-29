@@ -1,21 +1,21 @@
 import { describe, expect, it, spyOn } from "bun:test";
 import * as os from "node:os";
 import * as path from "node:path";
-import { __resetDirsFromEnvForTests, CONFIG_DIR_NAME, getAgentDir, logger, TempDir } from "@linxiraos/pi-utils";
+import { __resetDirsFromEnvForTests, CONFIG_DIR_NAME, getAgentDir, logger, TempDir } from "@oh-my-pi/pi-utils";
 import {
 	buildSystemPrompt,
 	discoverSystemPromptOverride,
 	loadSystemPromptFiles,
 	type BuildSystemPromptOptions,
 	type BuildSystemPromptResult,
-} from "@linxiraos/zeta/system-prompt";
+} from "@oh-my-pi/pi-coding-agent/system-prompt";
 import eagerTasksTemplate from "./fixtures/system-prompt-template/eager-tasks.md" with { type: "text" };
 import literalDataTemplate from "./fixtures/system-prompt-template/literal-data.md" with { type: "text" };
 import liveDataTemplate from "./fixtures/system-prompt-template/live-data.md" with { type: "text" };
-import { Settings } from "@linxiraos/zeta/config/settings";
-import { AgentStorage } from "@linxiraos/zeta/session/agent-storage";
-import { cfgSystemPromptTemplates } from "@linxiraos/zeta/session/settings";
-import { compileModelPatterns } from "@linxiraos/zeta/utils/model-patterns";
+import { Settings } from "@oh-my-pi/pi-coding-agent/config/settings";
+import { AgentStorage } from "@oh-my-pi/pi-coding-agent/session/agent-storage";
+import { cfgSystemPromptTemplates } from "@oh-my-pi/pi-coding-agent/session/settings";
+import { compileModelPatterns } from "@oh-my-pi/pi-coding-agent/utils/model-patterns";
 import { YAML } from "bun";
 import { beginSettingsTest, restoreEnvValue, restoreSettingsTestState } from "./helpers/settings-test-state";
 
@@ -39,10 +39,10 @@ async function withDiscoveryHome<T>(fn: (paths: DiscoveryPaths) => Promise<T>): 
 	const homedirSpy = spyOn(os, "homedir").mockReturnValue(home);
 	const previousHome = process.env.HOME;
 	const previousUserProfile = process.env.USERPROFILE;
-	const previousAgentDirEnv = process.env.ZETA_CODING_AGENT_DIR;
+	const previousAgentDirEnv = process.env.PI_CODING_AGENT_DIR;
 	process.env.HOME = home;
 	process.env.USERPROFILE = home;
-	restoreEnvValue("ZETA_CODING_AGENT_DIR", undefined);
+	restoreEnvValue("PI_CODING_AGENT_DIR", undefined);
 	__resetDirsFromEnvForTests();
 	try {
 		return await fn({
@@ -56,7 +56,7 @@ async function withDiscoveryHome<T>(fn: (paths: DiscoveryPaths) => Promise<T>): 
 		else process.env.HOME = previousHome;
 		if (previousUserProfile === undefined) delete process.env.USERPROFILE;
 		else process.env.USERPROFILE = previousUserProfile;
-		restoreEnvValue("ZETA_CODING_AGENT_DIR", previousAgentDirEnv);
+		restoreEnvValue("PI_CODING_AGENT_DIR", previousAgentDirEnv);
 		__resetDirsFromEnvForTests();
 	}
 }
@@ -249,50 +249,50 @@ describe("system prompt Handlebars templates", () => {
 		expect(alwaysBranch.text).not.toContain("TASK_BRANCH=eager");
 	});
 
-	it("refreshes live tools and device docs while retaining the footer and prelude guidance", async () => {
+	it("refreshes live tools and command docs while retaining the footer and prelude guidance", async () => {
 		using tempDir = TempDir.createSync("@omp-system-prompt-template-live-");
 		const cwd = tempDir.path();
 
 		const first = await render(cwd, liveDataTemplate, {
 			toolNames: ["read"],
-			xdevTools: [{ name: "fetch", summary: "fetches the first source" }],
-			xdevDocs: "device docs v1",
+			mountedCommands: [{ name: "fetch", summary: "fetches the first source" }],
+			toolCommandDocs: "command docs v1",
 			evalPreludes: [{ name: "computer", guidance: "COMPUTER-GUIDANCE" }],
 		});
 		const second = await render(cwd, liveDataTemplate, {
 			toolNames: ["edit"],
-			xdevTools: [{ name: "search", summary: "searches the second source" }],
-			xdevDocs: "device docs v2",
+			mountedCommands: [{ name: "search", summary: "searches the second source" }],
+			toolCommandDocs: "command docs v2",
 			evalPreludes: [{ name: "computer", guidance: "COMPUTER-GUIDANCE" }],
 		});
 
 		expect(first.text).toContain("TOOLS=read,fetch");
-		expect(first.text).toContain("DEVICES=fetch=fetches the first source");
-		expect(first.text).toContain("DOCS=device docs v1");
+		expect(first.text).toContain("COMMANDS=fetch=fetches the first source");
+		expect(first.text).toContain("DOCS=command docs v1");
 		expect(first.text).toContain("COMPUTER=enabled");
 		expect(first.text).toContain("<workstation>");
 		expect(first.text).toContain("COMPUTER-GUIDANCE");
-		expect(first.xdevCatalogNames).toBeUndefined();
+		expect(first.toolCommandCatalogNames).toEqual(["fetch"]);
 
 		expect(second.text).toContain("TOOLS=edit,search");
-		expect(second.text).toContain("DEVICES=search=searches the second source");
-		expect(second.text).toContain("DOCS=device docs v2");
-		expect(second.text).not.toContain("device docs v1");
+		expect(second.text).toContain("COMMANDS=search=searches the second source");
+		expect(second.text).toContain("DOCS=command docs v2");
+		expect(second.text).not.toContain("command docs v1");
 		expect(second.text).toContain("<workstation>");
 		expect(second.text).toContain("COMPUTER-GUIDANCE");
-		expect(second.xdevCatalogNames).toBeUndefined();
+		expect(second.toolCommandCatalogNames).toEqual(["search"]);
 	});
 
-	it("claims the xdev catalog when a template renders the xd:// section", async () => {
-		using tempDir = TempDir.createSync("@omp-system-prompt-template-xdev-");
+	it("claims the tool command catalog when a template renders the docs", async () => {
+		using tempDir = TempDir.createSync("@omp-system-prompt-template-tool-command-");
 		const cwd = tempDir.path();
 
-		const result = await render(cwd, "devices:\n{{xdevDocs}}\nreference xd://fetch here", {
-			xdevTools: [{ name: "fetch", summary: "fetches a source" }],
-			xdevDocs: "device docs",
+		const result = await render(cwd, "commands:\n{{toolCommandDocs}}\nrun fetch as a command", {
+			mountedCommands: [{ name: "fetch", summary: "fetches a source" }],
+			toolCommandDocs: "command docs",
 		});
-		expect(result.text).toContain("xd://fetch");
-		expect(result.xdevCatalogNames).toEqual(["fetch"]);
+		expect(result.text).toContain("run fetch as a command");
+		expect(result.toolCommandCatalogNames).toEqual(["fetch"]);
 	});
 
 	it("does not recursively render Handlebars syntax contained in inserted data", async () => {
@@ -300,7 +300,7 @@ describe("system prompt Handlebars templates", () => {
 		const inserted = "literal data {{eagerTasks}}";
 		const result = await render(tempDir.path(), literalDataTemplate, {
 			eagerTasks: true,
-			xdevDocs: inserted,
+			toolCommandDocs: inserted,
 		});
 
 		expect(result.text).toContain(`INSERTED=${inserted}`);

@@ -1,6 +1,6 @@
-/** @jsxImportSource @linxiraos/pi-tui */
-import { signal, type UiEvent } from "@linxiraos/pi-tui";
-import { corpusEnvironment } from "@linxiraos/pi-tui/testing/corpus";
+/** @jsxImportSource @oh-my-pi/pi-tui */
+import { signal, type UiEvent } from "@oh-my-pi/pi-tui";
+import { corpusEnvironment } from "@oh-my-pi/pi-tui/testing/corpus";
 import type { ExtensionDashboardRuntime } from "../../../../src/extensibility/inventory/extension-dashboard";
 import type {
 	MCPConnectionDisplay,
@@ -35,7 +35,7 @@ const githubServer = {
 	_source: {
 		provider: "native",
 		providerName: "OMP (User)",
-		path: "/home/sf/.zeta/agent/mcp.json",
+		path: "/home/sf/.omp/agent/mcp.json",
 		level: "user" as const,
 	},
 } satisfies MCPServerDisplay;
@@ -140,7 +140,7 @@ function extensions(): Extension[] {
 			name: "alpha",
 			displayName: "alpha",
 			description: longDesc,
-			path: "/home/u/.zeta/skills/alpha/SKILL.md",
+			path: "/home/u/.omp/skills/alpha/SKILL.md",
 			source: src(),
 			state: "active",
 			raw: {
@@ -153,7 +153,7 @@ function extensions(): Extension[] {
 			kind: "skill",
 			name: "beta",
 			displayName: "béta ünïcode 名前",
-			path: "/home/u/.zeta/skills/beta/SKILL.md",
+			path: "/home/u/.omp/skills/beta/SKILL.md",
 			source: src("claude", "Claude Code", "project"),
 			state: "disabled",
 			disabledReason: "item-disabled",
@@ -182,7 +182,7 @@ function extensions(): Extension[] {
 			name: "deploy",
 			displayName: "deploy",
 			description: "Deploy things",
-			path: "/home/u/.zeta/commands/deploy.md",
+			path: "/home/u/.omp/commands/deploy.md",
 			source: src("claude", "Claude Code"),
 			state: "active",
 			raw: { content: "---\nargument-hint: <env>\n---\nDeploy $ARGUMENTS now" },
@@ -193,17 +193,17 @@ function extensions(): Extension[] {
 			name: "gmail_send",
 			displayName: "gmail_send",
 			description: "gmail_send custom tool",
-			path: "/home/u/.zeta/tools/gmail_send.ts",
+			path: "/home/u/.omp/tools/gmail_send.ts",
 			source: src(),
 			state: "active",
-			raw: { name: "gmail_send", path: "/home/u/.zeta/tools/gmail_send.ts" },
+			raw: { name: "gmail_send", path: "/home/u/.omp/tools/gmail_send.ts" },
 		},
 		{
 			id: "hook:pre",
 			kind: "hook",
 			name: "pre",
 			displayName: "pre",
-			path: "/home/u/.zeta/hooks/pre.ts",
+			path: "/home/u/.omp/hooks/pre.ts",
 			source: src(),
 			state: "shadowed",
 			shadowedBy: "claude",
@@ -215,7 +215,7 @@ function extensions(): Extension[] {
 			name: "p",
 			displayName: "p",
 			description: "a prompt",
-			path: "/home/u/.zeta/prompts/p.md",
+			path: "/home/u/.omp/prompts/p.md",
 			source: src(),
 			state: "active",
 			raw: { content: "prompt text\n\tindented" },
@@ -245,7 +245,7 @@ function extensions(): Extension[] {
 			kind: "extension-module",
 			name: "m",
 			displayName: "module m",
-			path: "/home/u/.zeta/extensions/m",
+			path: "/home/u/.omp/extensions/m",
 			trigger: "on load",
 			source: src(),
 			state: "active",
@@ -258,8 +258,8 @@ function extensions(): Extension[] {
 
 function providers(): ExtensionProvider[] {
 	return [
-		{ id: "native", displayName: "OMP", enabled: true, userSourceEnabled: true, foreignUserSource: false },
-		{ id: "claude", displayName: "Claude Code", enabled: false, userSourceEnabled: false, foreignUserSource: true },
+		{ id: "native", displayName: "OMP", enabled: true },
+		{ id: "claude", displayName: "Claude Code", enabled: false },
 	];
 }
 
@@ -402,11 +402,6 @@ function runtime(all: () => Extension[]): ExtensionDashboardRuntime {
 			const provider = provs.find(entry => entry.id === id)!;
 			provider.enabled = !provider.enabled;
 			return provider.enabled;
-		},
-		toggleUserSource: id => {
-			const provider = provs.find(entry => entry.id === id)!;
-			provider.userSourceEnabled = !provider.userSourceEnabled;
-			return provider.userSourceEnabled;
 		},
 		persistMcpToggle: async () => {},
 		applyMcpToggle: async () => {},

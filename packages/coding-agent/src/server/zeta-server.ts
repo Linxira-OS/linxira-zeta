@@ -1384,7 +1384,7 @@ export class ZetaServer {
 			peer,
 			relayBody,
 			messageId,
-			{ ...(context.userId ? { senderId: context.userId } : {}) },
+			context.userId ? { senderId: context.userId } : {},
 			metadata as unknown as Record<string, unknown>,
 		);
 	}

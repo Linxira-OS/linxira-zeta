@@ -1,7 +1,7 @@
 import { describe, expect, it } from "bun:test";
 import * as path from "node:path";
-import { FileSessionStorage, isSessionLeaseHeld } from "@linxiraos/zeta/session/session-storage";
-import { TempDir } from "@linxiraos/pi-utils";
+import { FileSessionStorage, isSessionLeaseHeld } from "@oh-my-pi/pi-coding-agent/session/session-storage";
+import { TempDir } from "@oh-my-pi/pi-utils";
 
 const SESSION_STORAGE_MODULE = path.join(import.meta.dir, "../../src/session/session-storage.ts");
 const CLI = path.join(import.meta.dir, "../../src/cli.ts");
@@ -63,11 +63,8 @@ async function raceProbeAgainstClaims(tempDir: TempDir, sessionId: string, round
 			"let failures = 0;",
 			"for (let i = 0; i < Number(rounds); i++) {",
 			"	const release = storage.claimSession(id, sessionPath);",
-			// Hold each claim across a scheduler turn so the probe process can
-			// actually observe it under CI load; the claim still precedes the next one.
-			"	if (!release) { failures++; continue; }",
-			"	await Bun.sleep(0);",
-			"	release();",
+			"	if (release) release();",
+			"	else failures++;",
 			"}",
 			'process.stdout.write(JSON.stringify({ failures }) + "\\n");',
 		],
@@ -126,7 +123,7 @@ describe("session lease probe", () => {
 		expect(probes).toBeGreaterThan(sawHeld);
 	}, 60_000);
 
-	it("`zetacode session lease --json` lists held ids and treats free and garbage ids as not held", async () => {
+	it("`omp session lease --json` lists held ids and treats free and garbage ids as not held", async () => {
 		using tempDir = TempDir.createSync("@omp-lease-cli-");
 		const heldId = uniqueId("held");
 		// Not a plain token, so claim and probe must agree on the hashed lease name.
@@ -136,7 +133,7 @@ describe("session lease probe", () => {
 		try {
 			const ids = [heldId, uniqueId("free"), "../../etc/passwd", "", "-dash", "x".repeat(300), hashedHeldId];
 			const result = Bun.spawnSync([process.execPath, CLI, "session", "lease", "--json", "--", ...ids], {
-				env: { ...process.env, ZETA_CODING_AGENT_DIR: tempDir.join("agent") },
+				env: { ...process.env, PI_CODING_AGENT_DIR: tempDir.join("agent") },
 			});
 			expect(result.exitCode, result.stderr.toString()).toBe(0);
 			expect(JSON.parse(result.stdout.toString())).toEqual({ held: [heldId, hashedHeldId], unknown: [] });

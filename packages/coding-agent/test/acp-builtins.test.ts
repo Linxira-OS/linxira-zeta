@@ -2,26 +2,26 @@ import { beforeAll, describe, expect, it, spyOn } from "bun:test";
 import * as fs from "node:fs/promises";
 import * as os from "node:os";
 import * as path from "node:path";
-import { Tokenizer } from "@linxiraos/pi-agent-core";
+import { Tokenizer } from "@oh-my-pi/pi-agent-core";
 import type {
 	ResetCreditAccountStatus,
 	ResetCreditRedeemOutcome,
 	ResetCreditTarget,
 	UsageReport,
-} from "@linxiraos/pi-ai";
-import { Settings } from "@linxiraos/zeta/config/settings";
-import { PluginManager } from "@linxiraos/zeta/extensibility/plugins";
-import { MarketplaceManager } from "@linxiraos/zeta/extensibility/plugins/marketplace";
-import type { AgentSession, AsyncJobTree } from "@linxiraos/zeta/session/agent-session";
-import type { SessionDumpArchive } from "@linxiraos/zeta/session/session-dump-format";
-import { SessionManager } from "@linxiraos/zeta/session/session-manager";
-import { executeAcpBuiltinSlashCommand } from "@linxiraos/zeta/slash-commands/acp-builtins";
-import { getProjectDir, removeWithRetries, setProjectDir, TempDir } from "@linxiraos/pi-utils";
+} from "@oh-my-pi/pi-ai";
+import { Settings } from "@oh-my-pi/pi-coding-agent/config/settings";
+import { PluginManager } from "@oh-my-pi/pi-coding-agent/extensibility/plugins";
+import { MarketplaceManager } from "@oh-my-pi/pi-coding-agent/extensibility/plugins/marketplace";
+import type { AgentSession, AsyncJobTree, SessionStats } from "@oh-my-pi/pi-coding-agent/session/agent-session";
+import type { SessionDumpArchive } from "@oh-my-pi/pi-coding-agent/session/session-dump-format";
+import { SessionManager } from "@oh-my-pi/pi-coding-agent/session/session-manager";
+import { executeAcpBuiltinSlashCommand } from "@oh-my-pi/pi-coding-agent/slash-commands/acp-builtins";
+import { getProjectDir, removeWithRetries, setProjectDir, TempDir } from "@oh-my-pi/pi-utils";
 
-import { cfgBrowserEnabled, cfgBrowserHeadless } from "@linxiraos/zeta/tools/browser/settings";
-import { cfgExtendedContext } from "@linxiraos/zeta/session/context-settings";
-import { cfgMemoryBackend } from "@linxiraos/zeta/memory-backend/settings";
-import { cfgOvnfsPath, cfgWorktreeCleanSource } from "@linxiraos/zeta/task/settings";
+import { cfgBrowserEnabled, cfgBrowserHeadless } from "@oh-my-pi/pi-coding-agent/tools/browser/settings";
+import { cfgExtendedContext } from "@oh-my-pi/pi-coding-agent/session/context-settings";
+import { cfgMemoryBackend } from "@oh-my-pi/pi-coding-agent/memory-backend/settings";
+import { cfgOvnfsPath, cfgWorktreeCleanSource } from "@oh-my-pi/pi-coding-agent/task/settings";
 import { makeAssistantMessage } from "./session-manager/helpers";
 import { initTheme } from "../src/ui/theme/service";
 
@@ -41,8 +41,10 @@ interface FakeAcpBuiltinSession {
 	setFastMode(enabled: boolean): boolean;
 	isFastModeEnabled(): boolean;
 	isUltrafastModeEnabled(): boolean;
+	getEvalPreludes(): [];
 	setForcedToolChoice(toolName: string): void;
 	fetchUsageReports?: () => Promise<unknown>;
+	getSessionStats: () => Pick<SessionStats, "aiu">;
 	getAsyncJobSnapshot: (opts?: { recentLimit?: number }) => { running: unknown[]; recent: unknown[] } | null;
 	getAsyncJobTree: () => AsyncJobTree | null;
 	requestJobCaptions: () => void;
@@ -79,6 +81,7 @@ interface FakeAcpBuiltinSession {
 	modelRegistry: {
 		getAll(): Array<{ provider: string; id: string; contextWindow?: number }>;
 		getAvailable(): Array<{ provider: string; id: string; contextWindow?: number }>;
+		awaitBackgroundRefresh(): Promise<void>;
 	};
 	setModel(model: unknown): Promise<void>;
 	setModelTemporary(model: unknown, thinkingLevel?: string): Promise<void>;
@@ -123,6 +126,9 @@ function createRuntime() {
 		},
 		isUltrafastModeEnabled() {
 			return false;
+		},
+		getEvalPreludes() {
+			return [];
 		},
 		setForcedToolChoice(toolName: string) {
 			this.forcedToolChoice = toolName;
@@ -187,9 +193,11 @@ function createRuntime() {
 		modelRegistry: {
 			getAll: () => session.getAvailableModels(),
 			getAvailable: () => session.getAvailableModels(),
+			awaitBackgroundRefresh: async () => {},
 		},
 		async setModel(_model: unknown) {},
 		async setModelTemporary(_model: unknown, _thinkingLevel?: string) {},
+		getSessionStats: () => ({}),
 	};
 	const typedSession = session as unknown as AgentSession & FakeAcpBuiltinSession;
 	const fakeSessionManager = {
@@ -256,9 +264,6 @@ function createRuntime() {
 			return true;
 		},
 	};
-	// The real session carries its manager; `/context` reads the conversation
-	// compaction override from it.
-	(typedSession as unknown as Record<string, unknown>).sessionManager = fakeSessionManager;
 	return {
 		output,
 		session,
@@ -280,13 +285,29 @@ function createRuntime() {
 }
 
 describe("ACP builtin slash commands", () => {
-	it("consumes fast status without returning prompt text", async () => {
+	it("includes mode status alongside session identity in /session info", async () => {
 		const { output, runtime } = createRuntime();
 
-		const result = await executeAcpBuiltinSlashCommand("/fast status", runtime);
+		await executeAcpBuiltinSlashCommand("/session info", runtime);
 
-		expect(result).toEqual({ consumed: true });
-		expect(output).toEqual(["Fast mode is off."]);
+		expect(output[0]).toContain("Session: fake-session-id");
+		expect(output[0]).toContain("Fast tier: off");
+		expect(output[0]).toContain("Computer use: disabled");
+	});
+
+	it("reports that /reload-plugins leaves extension hooks and tools for a restart", async () => {
+		const { output, runtime } = createRuntime();
+		let reloads = 0;
+		runtime.reloadPlugins = async () => {
+			reloads++;
+		};
+
+		expect(await executeAcpBuiltinSlashCommand("/reload-plugins", runtime)).toEqual({ consumed: true });
+
+		expect(reloads).toBe(1);
+		expect(output).toEqual([
+			"Reloaded plugin skills and slash commands. Extension hooks and tools are unchanged; restart omp to apply their changes.",
+		]);
 	});
 
 	it("toggles extended context with explicit controls and reports state", async () => {
@@ -318,7 +339,7 @@ describe("ACP builtin slash commands", () => {
 	});
 
 	it("renders provider usage reports when the session can fetch them", async () => {
-		const { output, runtime } = createRuntime();
+		const { output, runtime, session } = createRuntime();
 		runtime.session.fetchUsageReports = async () => [
 			{
 				provider: "openai-codex",
@@ -335,6 +356,7 @@ describe("ACP builtin slash commands", () => {
 				metadata: { email: "user@example.com" },
 			},
 		];
+		session.getSessionStats = () => ({ aiu: { nano: 1_250_000_000, unknownCalls: 1 } });
 
 		const result = await executeAcpBuiltinSlashCommand("/usage", runtime);
 
@@ -343,6 +365,8 @@ describe("ACP builtin slash commands", () => {
 		expect(output[0]).toContain("5 hours (prolite)");
 		expect(output[0]).toContain("user@example.com: 0.24 unknown used (76.0% left)");
 		expect(output[0]).toContain("resets in");
+		// The session's own spend follows the provider quota, as a lower bound when a call missed its frame.
+		expect(output[0]).toContain("Session spend\nAI credits (reported): 1.2500+\nCalls without billing frame: 1");
 	});
 
 	it("suppresses redundant usage window suffixes while retaining legitimate ones", async () => {
@@ -798,7 +822,7 @@ describe("ACP builtin slash commands", () => {
 		expect(configNotified).toBe(0);
 	});
 
-	// /switch resolves like `zetacode bench`: fuzzy ids, @role aliases, :level suffixes
+	// /switch resolves like `omp bench`: fuzzy ids, @role aliases, :level suffixes
 	it("switch opus:low: fuzzy-resolves a session-only model with the thinking suffix", async () => {
 		const { output, runtime, session } = createRuntime();
 		const available = [
@@ -1211,8 +1235,8 @@ describe("wave 3 commands", () => {
 		const repoDir = path.join(root, "repo");
 		const worktreeBase = path.join(root, "wt");
 		const originalProjectDir = process.cwd();
-		const originalWorktreeDir = process.env.ZETA_WORKTREE_DIR;
-		process.env.ZETA_WORKTREE_DIR = worktreeBase;
+		const originalWorktreeDir = process.env.OMP_WORKTREE_DIR;
+		process.env.OMP_WORKTREE_DIR = worktreeBase;
 		const git = async (...args: string[]) => {
 			const proc = Bun.spawn(["git", ...args], { cwd: repoDir, stdout: "pipe", stderr: "pipe" });
 			const [stdout, code] = await Promise.all([new Response(proc.stdout).text(), proc.exited]);
@@ -1253,8 +1277,8 @@ describe("wave 3 commands", () => {
 			expect(await git("symbolic-ref", "HEAD")).toBe("refs/heads/main");
 		} finally {
 			setProjectDir(originalProjectDir);
-			if (originalWorktreeDir === undefined) delete process.env.ZETA_WORKTREE_DIR;
-			else process.env.ZETA_WORKTREE_DIR = originalWorktreeDir;
+			if (originalWorktreeDir === undefined) delete process.env.OMP_WORKTREE_DIR;
+			else process.env.OMP_WORKTREE_DIR = originalWorktreeDir;
 			await fs.rm(root, { recursive: true, force: true });
 		}
 	});
@@ -1267,8 +1291,8 @@ describe("wave 3 commands", () => {
 		const repoDir = path.join(root, "repo");
 		const worktreeBase = path.join(root, "wt");
 		const originalProjectDir = process.cwd();
-		const originalWorktreeDir = process.env.ZETA_WORKTREE_DIR;
-		process.env.ZETA_WORKTREE_DIR = worktreeBase;
+		const originalWorktreeDir = process.env.OMP_WORKTREE_DIR;
+		process.env.OMP_WORKTREE_DIR = worktreeBase;
 		const git = async (...args: string[]) => {
 			const proc = Bun.spawn(["git", ...args], { cwd: repoDir, stdout: "pipe", stderr: "pipe" });
 			const [stdout, code] = await Promise.all([new Response(proc.stdout).text(), proc.exited]);
@@ -1314,8 +1338,8 @@ describe("wave 3 commands", () => {
 			expect(await git("status", "--porcelain")).toBe("");
 		} finally {
 			setProjectDir(originalProjectDir);
-			if (originalWorktreeDir === undefined) delete process.env.ZETA_WORKTREE_DIR;
-			else process.env.ZETA_WORKTREE_DIR = originalWorktreeDir;
+			if (originalWorktreeDir === undefined) delete process.env.OMP_WORKTREE_DIR;
+			else process.env.OMP_WORKTREE_DIR = originalWorktreeDir;
 			await fs.rm(root, { recursive: true, force: true });
 		}
 	});
@@ -1334,8 +1358,8 @@ describe("wave 3 commands", () => {
 			const repoDir = path.join(root, "repo");
 			const hook = path.join(root, "hooks", "post-checkout");
 			const originalProjectDir = process.cwd();
-			const originalWorktreeDir = process.env.ZETA_WORKTREE_DIR;
-			process.env.ZETA_WORKTREE_DIR = path.join(root, "wt");
+			const originalWorktreeDir = process.env.OMP_WORKTREE_DIR;
+			process.env.OMP_WORKTREE_DIR = path.join(root, "wt");
 			const git = async (...args: string[]) => {
 				const proc = Bun.spawn(["git", ...args], { cwd: repoDir, stdout: "ignore", stderr: "ignore" });
 				expect(await proc.exited).toBe(0);
@@ -1374,8 +1398,8 @@ describe("wave 3 commands", () => {
 				expect(await Bun.file(path.join(movedTo!, "untracked.txt")).text()).toBe("new\n");
 			} finally {
 				setProjectDir(originalProjectDir);
-				if (originalWorktreeDir === undefined) delete process.env.ZETA_WORKTREE_DIR;
-				else process.env.ZETA_WORKTREE_DIR = originalWorktreeDir;
+				if (originalWorktreeDir === undefined) delete process.env.OMP_WORKTREE_DIR;
+				else process.env.OMP_WORKTREE_DIR = originalWorktreeDir;
 				await fs.rm(root, { recursive: true, force: true });
 			}
 		},
@@ -1388,8 +1412,8 @@ describe("wave 3 commands", () => {
 		const repoDir = path.join(root, "repo");
 		const worktreeBase = path.join(root, "wt");
 		const originalProjectDir = process.cwd();
-		const originalWorktreeDir = process.env.ZETA_WORKTREE_DIR;
-		process.env.ZETA_WORKTREE_DIR = worktreeBase;
+		const originalWorktreeDir = process.env.OMP_WORKTREE_DIR;
+		process.env.OMP_WORKTREE_DIR = worktreeBase;
 		const git = async (...args: string[]) => {
 			const proc = Bun.spawn(["git", ...args], { cwd: repoDir, stdout: "pipe", stderr: "pipe" });
 			const [stdout, code] = await Promise.all([new Response(proc.stdout).text(), proc.exited]);
@@ -1422,8 +1446,8 @@ describe("wave 3 commands", () => {
 			expect(wtDirs).toEqual([]);
 		} finally {
 			setProjectDir(originalProjectDir);
-			if (originalWorktreeDir === undefined) delete process.env.ZETA_WORKTREE_DIR;
-			else process.env.ZETA_WORKTREE_DIR = originalWorktreeDir;
+			if (originalWorktreeDir === undefined) delete process.env.OMP_WORKTREE_DIR;
+			else process.env.OMP_WORKTREE_DIR = originalWorktreeDir;
 			await fs.rm(root, { recursive: true, force: true });
 		}
 	});
@@ -1657,9 +1681,9 @@ describe("wave 4 commands", () => {
 describe("wave 5 — adapters and polish", () => {
 	// /mcp add — verify parsing and output message
 	it("/mcp add foo --url https://example.com --token X --scope project: outputs success or propagates write error", async () => {
-		// Uses project scope so it writes to /tmp/project/.zeta/mcp.json which test infra controls.
+		// Uses project scope so it writes to /tmp/project/.omp/mcp.json which test infra controls.
 		// We verify the command either reports success or a meaningful error (not a parse error).
-		const mcpModule = await import("@linxiraos/zeta/mcp/config-writer");
+		const mcpModule = await import("@oh-my-pi/pi-coding-agent/mcp/config-writer");
 		const spy = spyOn(mcpModule, "addMCPServer").mockResolvedValue(undefined);
 		try {
 			const { output, runtime } = createRuntime();
@@ -1697,7 +1721,7 @@ describe("wave 5 — adapters and polish", () => {
 
 	// /ssh add — spy on addSSHHost
 	it("/ssh add foo --host x --user y --scope user: calls addSSHHost", async () => {
-		const sshModule = await import("@linxiraos/zeta/ssh/config-writer");
+		const sshModule = await import("@oh-my-pi/pi-coding-agent/ssh/config-writer");
 		const spy = spyOn(sshModule, "addSSHHost").mockResolvedValue(undefined);
 		try {
 			const { output, runtime } = createRuntime();
@@ -1787,7 +1811,7 @@ describe("wave 5 — adapters and polish", () => {
 
 	// /marketplace discover bulleted list
 	it("/marketplace discover: output is bulleted with '  - ' token", async () => {
-		const { MarketplaceManager } = await import("@linxiraos/zeta/extensibility/plugins/marketplace");
+		const { MarketplaceManager } = await import("@oh-my-pi/pi-coding-agent/extensibility/plugins/marketplace");
 		const discoverSpy = spyOn(MarketplaceManager.prototype, "listAvailablePlugins").mockResolvedValue([
 			{ name: "hello", version: "1.0.0", description: "A greeting plugin" } as never,
 			{ name: "world", version: "2.0.0", description: undefined } as never,

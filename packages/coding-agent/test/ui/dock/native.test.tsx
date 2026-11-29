@@ -1,4 +1,4 @@
-/** @jsxImportSource @linxiraos/pi-tui */
+/** @jsxImportSource @oh-my-pi/pi-tui */
 /**
  * Native trees of the dock HUDs against what the old interactive mode
  * described for the same inputs (`native-fixtures.json`, captured from the
@@ -7,10 +7,10 @@
  * pills), written out here.
  */
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
-import { createRoot, type JSXNode, resolveChildren, type UiNode } from "@linxiraos/pi-tui";
-import { staticEnvironment } from "@linxiraos/pi-tui/term/paint";
-import { describeTree, firstDiff } from "@linxiraos/pi-tui/testing/corpus";
-import { loadThemeSync } from "@linxiraos/pi-tui/theme/loader";
+import { createRoot, type JSXNode, resolveChildren, type UiNode } from "@oh-my-pi/pi-tui";
+import { staticEnvironment } from "@oh-my-pi/pi-tui/term/paint";
+import { describeTree, firstDiff } from "@oh-my-pi/pi-tui/testing/corpus";
+import { loadThemeSync } from "@oh-my-pi/pi-tui/theme/loader";
 import {
 	BackgroundCompactionModel,
 	HudPills,
@@ -366,9 +366,9 @@ describe("tray", () => {
 		model.peek.set(undefined);
 		model.main.set("working");
 		model.quiet.set(false);
-		expect(described(tray).p).toEqual({ main: "working", role: "zeta.tray" });
+		expect(described(tray).p).toEqual({ main: "working", role: "omp.tray" });
 		model.items.set([]);
-		expect(described(tray).p).toEqual({ hidden: true, role: "zeta.tray" });
+		expect(described(tray).p).toEqual({ hidden: true, role: "omp.tray" });
 	});
 });
 
@@ -393,12 +393,12 @@ describe("todo", () => {
 		expect(tree.p).toEqual({
 			align: "center",
 			gap: "sm",
-			role: "zeta.hud.activity",
+			role: "omp.hud.activity",
 		});
 		expect(children.map(child => `${child.k}:${child.key}`)).toEqual(["col:status", "checklist:todo"]);
 		expect(children[1]?.p).toEqual({
 			mode: "hud",
-			role: "zeta.hud.todo",
+			role: "omp.hud.todo",
 			phases: [
 				{
 					id: "0",
@@ -423,7 +423,7 @@ describe("todo", () => {
 			expect(describeTree(root.node, env)).toEqual({ k: "row", p: { align: "center", gap: "sm" } });
 			model.row.set({ kind: "working", spec: working });
 			// The node built idle is the line: the host keeps one element, and what it drew into it, as the line comes and goes.
-			expect(describeTree(root.node, env)).toMatchObject({ k: "row", p: { role: "zeta.hud.activity" } });
+			expect(describeTree(root.node, env)).toMatchObject({ k: "row", p: { role: "omp.hud.activity" } });
 		} finally {
 			root.dispose();
 		}
@@ -433,7 +433,7 @@ describe("todo", () => {
 			{
 				k: "col",
 				key: "todo",
-				p: { role: "zeta.hud.todo" },
+				p: { role: "omp.hud.todo" },
 				c: [
 					{
 						k: "row",
@@ -497,12 +497,12 @@ describe("HUD pills", () => {
 		expectTree(
 			{
 				k: "row",
-				p: { justify: "end", role: "zeta.hud" },
+				p: { justify: "end", role: "omp.hud" },
 				c: [
 					{
 						k: "row",
 						key: "running",
-						p: { align: "center", role: "zeta.hud.pill" },
+						p: { align: "center", role: "omp.hud.pill" },
 						c: [
 							{
 								k: "row",
@@ -512,7 +512,7 @@ describe("HUD pills", () => {
 									align: "center",
 									aria: "2 agents running",
 									gap: "xs",
-									role: "zeta.hud.seg",
+									role: "omp.hud.seg",
 									title: "2 agents running  ←←",
 								},
 								c: [
@@ -536,7 +536,7 @@ describe("HUD pills", () => {
 									align: "center",
 									aria: "1 job running",
 									gap: "xs",
-									role: "zeta.hud.seg",
+									role: "omp.hud.seg",
 									title: "1 job running  /jobs",
 								},
 								c: [
@@ -568,20 +568,20 @@ describe("HUD pills", () => {
 			align: "center",
 			aria: "No agents running · 3 in this session",
 			gap: "xs",
-			role: "zeta.hud.seg",
+			role: "omp.hud.seg",
 			title: "No agents running · 3 in this session  ←←",
 		});
 		expect(segment?.c).toEqual([{ k: "icon", key: "icon", p: { name: "users", tone: "muted" } }]);
 		model.agentsInSession.set(0);
 		expect(described(() => <HudPills model={model} />)).toEqual({
 			k: "row",
-			p: { hidden: true, justify: "end", role: "zeta.hud" },
+			p: { hidden: true, justify: "end", role: "omp.hud" },
 		});
 		model.trayHost.set(true);
 		model.agentsRunning.set(1);
 		expect(described(() => <HudPills model={model} />)).toEqual({
 			k: "row",
-			p: { hidden: true, justify: "end", role: "zeta.hud" },
+			p: { hidden: true, justify: "end", role: "omp.hud" },
 		});
 	});
 });

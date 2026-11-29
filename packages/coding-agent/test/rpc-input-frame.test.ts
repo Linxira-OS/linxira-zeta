@@ -1,10 +1,10 @@
 import { describe, expect, spyOn, test } from "bun:test";
-import { Agent } from "@linxiraos/pi-agent-core";
-import { createMockModel } from "@linxiraos/pi-ai/providers/mock";
-import { getBundledModel } from "@linxiraos/pi-catalog/models";
-import { ModelRegistry } from "@linxiraos/zeta/config/model-registry";
-import { Settings } from "@linxiraos/zeta/config/settings";
-import { RpcHostToolBridge } from "@linxiraos/zeta/modes/rpc/host-tools";
+import { Agent } from "@oh-my-pi/pi-agent-core";
+import { createMockModel } from "@oh-my-pi/pi-ai/providers/mock";
+import { getBundledModel } from "@oh-my-pi/pi-catalog/models";
+import { ModelRegistry } from "@oh-my-pi/pi-coding-agent/config/model-registry";
+import { Settings } from "@oh-my-pi/pi-coding-agent/config/settings";
+import { RpcHostToolBridge } from "@oh-my-pi/pi-coding-agent/modes/rpc/host-tools";
 import {
 	dispatchRpcInputFrame,
 	type PendingExtensionRequest,
@@ -12,18 +12,18 @@ import {
 	type RpcInputFrameDeps,
 	RpcPendingExtensionRequests,
 	RpcShutdownCoordinator,
-} from "@linxiraos/zeta/modes/rpc/rpc-mode";
+} from "@oh-my-pi/pi-coding-agent/modes/rpc/rpc-mode";
 import type {
 	RpcCommand,
 	RpcExtensionUIResponse,
 	RpcHostToolCallRequest,
 	RpcHostToolCancelRequest,
 	RpcResponse,
-} from "@linxiraos/zeta/modes/rpc/rpc-types";
-import { AgentSession } from "@linxiraos/zeta/session/agent-session";
-import { AuthStorage } from "@linxiraos/zeta/session/auth-storage";
-import { SessionManager } from "@linxiraos/zeta/session/session-manager";
-import * as imageLoading from "@linxiraos/zeta/utils/image-loading";
+} from "@oh-my-pi/pi-coding-agent/modes/rpc/rpc-types";
+import { AgentSession } from "@oh-my-pi/pi-coding-agent/session/agent-session";
+import { AuthStorage } from "@oh-my-pi/pi-coding-agent/session/auth-storage";
+import { SessionManager } from "@oh-my-pi/pi-coding-agent/session/session-manager";
+import * as imageLoading from "@oh-my-pi/pi-coding-agent/utils/image-loading";
 
 type OutputFrame = RpcResponse | object;
 
@@ -358,6 +358,33 @@ describe("RpcInputDispatcher", () => {
 		accepted.resolve();
 		await flushMicrotasks();
 		expect(outputs.map(frame => (frame as RpcResponse).id)).toEqual(["abort", "steer"]);
+	});
+
+	test("a pending handoff leaves the RPC queue available for abort", async () => {
+		const settled = Promise.withResolvers<void>();
+		const { deps, outputs } = makeDeps(async command => {
+			switch (command.type) {
+				case "handoff":
+					await settled.promise;
+					return { id: command.id, type: "response", command: "handoff", success: true, data: {} };
+				case "abort":
+					return { id: command.id, type: "response", command: "abort", success: true };
+				default:
+					throw new Error(`unexpected command: ${command.type}`);
+			}
+		});
+		const dispatcher = new RpcInputDispatcher({ deps });
+
+		dispatcher.dispatch({ id: "summary", type: "handoff" });
+		dispatcher.dispatch({ id: "cancel", type: "abort" });
+		try {
+			await flushMicrotasks();
+			expect(outputs).toEqual([expect.objectContaining({ id: "cancel", command: "abort", success: true })]);
+		} finally {
+			settled.resolve();
+		}
+		await flushMicrotasks();
+		expect(outputs[1]).toMatchObject({ id: "summary", command: "handoff", success: true });
 	});
 
 	test("a pending predict_word does not hold back later commands", async () => {

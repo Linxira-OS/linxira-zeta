@@ -1,10 +1,10 @@
 import { describe, expect, test, vi } from "bun:test";
-import { buildModel } from "@linxiraos/pi-catalog/build";
-import { Effort } from "@linxiraos/pi-catalog/effort";
-import { createModelManager } from "@linxiraos/pi-catalog/model-manager";
-import * as modelsModule from "@linxiraos/pi-catalog/models";
-import { yoloAutoModelManagerOptions } from "@linxiraos/pi-catalog/provider-models/openai-compat";
-import type { FetchImpl } from "@linxiraos/pi-catalog/types";
+import { buildModel } from "@oh-my-pi/pi-catalog/build";
+import { Effort } from "@oh-my-pi/pi-catalog/effort";
+import { createModelManager } from "@oh-my-pi/pi-catalog/model-manager";
+import * as modelsModule from "@oh-my-pi/pi-catalog/models";
+import { yoloAutoModelManagerOptions } from "@oh-my-pi/pi-catalog/provider-models/openai-compat";
+import type { FetchImpl } from "@oh-my-pi/pi-catalog/types";
 
 /**
  * Fixture mirrors the live `https://yolo-auto.com/v1/models` surface: an

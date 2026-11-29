@@ -9,7 +9,7 @@ import { SearchProviderError } from "../../../web/search/types";
 import { formatQuery, parseSearchQuery, type QuerySyntax } from "../query";
 import { clampNumResults } from "../utils";
 import { classifyProviderHttpError, normalizeSearchText, siteHosts, withHardTimeout } from "./utils";
-import { type Model, type ApiKey, type AuthStorage, type FetchImpl, getEnvApiKey, withAuth } from "@linxiraos/pi-ai";
+import { type ApiKey, type AuthStorage, type FetchImpl, getEnvApiKey, withAuth } from "@linxiraos/pi-ai";
 import { type SearchParams, SearchProvider } from "./base";
 
 const TINYFISH_SEARCH_URL = "https://api.search.tinyfish.ai";

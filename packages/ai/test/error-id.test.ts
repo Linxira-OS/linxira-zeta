@@ -1,6 +1,6 @@
 import { describe, expect, it } from "bun:test";
-import type { AssistantMessage } from "@linxiraos/pi-ai";
-import * as AIError from "@linxiraos/pi-ai/error";
+import type { AssistantMessage } from "@oh-my-pi/pi-ai";
+import * as AIError from "@oh-my-pi/pi-ai/error";
 
 function message(overrides: Partial<AssistantMessage> = {}): AssistantMessage {
 	return {
@@ -44,71 +44,7 @@ describe("error-id classification", () => {
 	});
 
 	it("classifies provider connection failures as transient", () => {
-		const assistant = message({
-			errorMessage: "Unable to connect. Is the computer able to access the url?",
-		});
-		const id = AIError.classifyMessage(assistant);
-		expect(AIError.is(id, AIError.Flag.Transient)).toBe(true);
-		expect(AIError.retriable(id)).toBe(true);
-	});
-
-	it.each([
-		"Transport error reading Codex response body: error decoding response body",
-		"Anthropic stream error (api_error): Transport error reading Codex response body: error decoding response body",
-	])("retries Codex HTTP body transport failures: %s", errorMessage => {
-		const error = new AIError.ProviderResponseError(errorMessage, { provider: "anthropic", kind: "output" });
-		for (const id of [
-			AIError.classify(error, "anthropic-messages"),
-			AIError.classifyMessage(message({ errorMessage })),
-		]) {
-			expect(AIError.is(id, AIError.Flag.Transient)).toBe(true);
-			expect(AIError.is(id, AIError.Flag.UsageLimit)).toBe(false);
-			expect(AIError.retriable(id)).toBe(true);
-		}
-		expect(AIError.isProviderRetryableError(error)).toBe(true);
-		expect(AIError.isStreamReadErrorText(errorMessage)).toBe(false);
-	});
-
-	it.each([400, 401, 403])("keeps Codex body-read diagnostics on HTTP %s terminal", errorStatus => {
-		const errorMessage = "Transport error reading Codex response body: error decoding response body";
-		const error = new AIError.ProviderHttpError(errorMessage, errorStatus);
-		const wrapped = new AIError.ProviderHttpError("Request rejected", errorStatus, {
-			cause: new Error(errorMessage),
-		});
-		for (const id of [
-			AIError.classify(error, "anthropic-messages"),
-			AIError.classify(wrapped, "anthropic-messages"),
-			AIError.classifyMessage(message({ errorMessage, errorStatus })),
-			AIError.classifyMessage(message({ errorMessage: `${errorStatus} ${errorMessage}` })),
-		]) {
-			expect(AIError.is(id, AIError.Flag.Transient)).toBe(false);
-			expect(AIError.retriable(id)).toBe(false);
-		}
-		expect(AIError.isProviderRetryableError(error)).toBe(false);
-	});
-
-	it.each([408, 429, 500])("allows Codex body-read recovery on HTTP %s", errorStatus => {
-		const errorMessage = "Transport error reading Codex response body: error decoding response body";
-		const error = new AIError.ProviderHttpError(errorMessage, errorStatus);
-		expect(AIError.retriable(AIError.classifyMessage(message({ errorMessage, errorStatus })))).toBe(true);
-		expect(AIError.isProviderRetryableError(error)).toBe(true);
-	});
-
-	it.each([
-		"error decoding response body",
-		"Anthropic stream error (api_error): invalid response",
-		"Failed to parse tool call arguments as JSON",
-		"Anthropic stream error (authentication_error): 401 Unauthorized",
-	])("does not infer a transport retry from unrelated failures: %s", errorMessage => {
-		const error = new AIError.ProviderResponseError(errorMessage, { provider: "anthropic", kind: "output" });
-		const id = AIError.classifyMessage(message({ errorMessage }));
-		expect(AIError.is(id, AIError.Flag.Transient)).toBe(false);
-		expect(AIError.retriable(id)).toBe(false);
-		expect(AIError.isProviderRetryableError(error)).toBe(false);
-	});
-
-	it("classifies bare stream-truncation diagnostics as transient + retryable", () => {
-		for (const errorMessage of ["unexpected EOF", "unexpected end of json input", "eof while parsing"]) {
+		for (const errorMessage of ["Unable to connect. Is the computer able to access the url?", "Socket is closed"]) {
 			const id = AIError.classifyMessage(message({ errorMessage }));
 			expect(AIError.is(id, AIError.Flag.Transient)).toBe(true);
 			expect(AIError.retriable(id)).toBe(true);
@@ -177,6 +113,7 @@ describe("error-id classification", () => {
 			expect(AIError.retriable(id)).toBe(true);
 		}
 	});
+
 	it("keeps a truncation phrase riding on a terminal 4xx terminal", () => {
 		const messages = [
 			message({ errorStatus: 400, errorMessage: "unexpected EOF" }),
@@ -372,46 +309,6 @@ describe("error-id classification", () => {
 		});
 		expect(AIError.isMismatchedModelEntitlementDenial(oversized, oversized.provider, "other-model")).toBe(false);
 		expect(AIError.is(AIError.classifyMessage(oversized), AIError.Flag.AccountPolicy)).toBe(false);
-	});
-
-	it("treats agy's unknown-model rejection as a denial of only the requested antigravity-cli model", async () => {
-		const provider = "antigravity-cli";
-		const agy = (errorMessage: string, model = "gemini-4-neon") =>
-			message({ api: "antigravity-acp", provider, model, errorMessage });
-
-		// The provider finalizes the ACP RequestError; its text must survive unchanged.
-		const finalized = await AIError.finalize(new Error("Unknown model ID: gemini-4-neon"), {
-			api: "antigravity-acp",
-			provider,
-			model: "gemini-4-neon",
-		});
-		const denial = agy(finalized.message);
-		expect(AIError.modelEntitlementDenialKinds(denial, provider, "gemini-4-neon")).toBe(AIError.Flag.AccountPolicy);
-		expect(AIError.isModelEntitlementDenial(denial, provider, "gemini-4-neon")).toBe(true);
-		expect(AIError.isMismatchedModelEntitlementDenial(denial, provider, "gemini-4-neon")).toBe(false);
-
-		// agy may be asked for the effort-suffixed roster value.
-		const suffixed = agy("Unknown model ID: gemini-4-neon-high");
-		expect(AIError.isModelEntitlementDenial(suffixed, provider, "gemini-4-neon")).toBe(true);
-
-		// A different model, a non-effort suffix, another provider or other wording must not block this model.
-		for (const [error, modelId, errorProvider] of [
-			[agy("Unknown model ID: gemini-4-neon"), "gemini-3.8-flash", provider],
-			[agy("Unknown model ID: gemini-4-neon-preview"), "gemini-4-neon", provider],
-			[agy("Unknown model ID: gemini-4-neon"), "gemini-4-neon", "google-antigravity"],
-		] as const) {
-			expect(AIError.isModelEntitlementDenial(error, errorProvider, modelId)).toBe(false);
-		}
-		expect(
-			AIError.isMismatchedModelEntitlementDenial(
-				agy("Unknown model ID: gemini-4-neon"),
-				provider,
-				"gemini-3.8-flash",
-			),
-		).toBe(true);
-		expect(AIError.isModelEntitlementDenial(agy("model gemini-4-neon is unknown"), provider, "gemini-4-neon")).toBe(
-			false,
-		);
 	});
 
 	it("classifies Anthropic permission and oauth organization policy denials as account policy without content blocked", () => {

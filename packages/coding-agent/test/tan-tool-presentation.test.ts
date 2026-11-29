@@ -1,13 +1,13 @@
 import { describe, expect, it } from "bun:test";
-import { type } from "@linxiraos/zeta-schema";
-import { createMockModel } from "@linxiraos/pi-ai/providers/mock";
-import { getBundledModel } from "@linxiraos/pi-catalog/models";
-import { ModelRegistry } from "@linxiraos/zeta/config/model-registry";
-import { Settings } from "@linxiraos/zeta/config/settings";
-import { type CustomTool, createAgentSession } from "@linxiraos/zeta/sdk";
-import { SessionManager } from "@linxiraos/zeta/session/session-manager";
-import { createSubagentSettings } from "@linxiraos/zeta/task/executor";
-import { TempDir } from "@linxiraos/pi-utils";
+import { type } from "@oh-my-pi/omptype";
+import { createMockModel } from "@oh-my-pi/pi-ai/providers/mock";
+import { getBundledModel } from "@oh-my-pi/pi-catalog/models";
+import { ModelRegistry } from "@oh-my-pi/pi-coding-agent/config/model-registry";
+import { Settings } from "@oh-my-pi/pi-coding-agent/config/settings";
+import { type CustomTool, createAgentSession } from "@oh-my-pi/pi-coding-agent/sdk";
+import { SessionManager } from "@oh-my-pi/pi-coding-agent/session/session-manager";
+import { createSubagentSettings } from "@oh-my-pi/pi-coding-agent/task/executor";
+import { TempDir } from "@oh-my-pi/pi-utils";
 import { createInMemoryAuthStorage } from "./helpers/agent-session-setup";
 
 const mcpTool: CustomTool = {
@@ -23,11 +23,11 @@ const mcpTool: CustomTool = {
 };
 
 describe("/tan prompt-cache tool presentation", () => {
-	for (const xdev of [true, false]) {
-		it(`preserves the parent's request tools with xd:// ${xdev ? "enabled" : "disabled"}`, async () => {
+	for (const toolCommands of [true, false]) {
+		it(`preserves the parent's request tools with tool commands ${toolCommands ? "enabled" : "disabled"}`, async () => {
 			using dir = TempDir.createSync("@omp-tan-tools-");
 			const cwd = dir.path();
-			const settings = Settings.isolated({ "tools.xdev": xdev, "marketplace.autoUpdate": "off" });
+			const settings = Settings.isolated({ "tools.commands": toolCommands, "marketplace.autoUpdate": "off" });
 			const auth = createInMemoryAuthStorage();
 			auth.keys.setRuntime("openai", "test-key");
 			const base = {
@@ -52,22 +52,18 @@ describe("/tan prompt-cache tool presentation", () => {
 				sessionManager: SessionManager.inMemory(cwd),
 			});
 			try {
-				// 19.2 presents discoverable MCP tools as bash tool commands, not xd:// devices.
-				const parentMountedToolNames = [
-					...new Set([...parent.getMountedXdevToolNames(), ...parent.getMountedToolCommandNames()]),
-				];
 				const { session: child } = await createAgentSession({
 					...base,
 					settings: createSubagentSettings(settings),
 					hasUI: false,
 					systemPrompt: [...parent.systemPrompt],
 					toolNames: parent.getEnabledToolNames(),
-					mountedToolNames: parentMountedToolNames,
+					mountedToolNames: parent.getMountedToolCommandNames(),
 					advertiseHeadlessAsk: parent.getActiveToolNames().includes("ask"),
 					parentTaskPrefix: "Tan-fixture",
 					sessionManager: SessionManager.inMemory(cwd),
 				});
-				await child.setActiveToolPresentation(parent.getEnabledToolNames(), parentMountedToolNames);
+				await child.setActiveToolPresentation(parent.getEnabledToolNames(), parent.getMountedToolCommandNames());
 				try {
 					const advertised = (session: typeof parent) =>
 						session.agent.state.tools.map(tool => ({
@@ -75,10 +71,9 @@ describe("/tan prompt-cache tool presentation", () => {
 							description: tool.description,
 							parameters: tool.parameters,
 						}));
-					if (!xdev) expect(parent.getMountedXdevToolNames()).toEqual([]);
-					expect(parent.getMountedToolCommandNames()).toContain(mcpTool.name);
+					if (toolCommands) expect(parent.getMountedToolCommandNames()).toContain(mcpTool.name);
+					else expect(parent.getMountedToolCommandNames()).toEqual([]);
 					expect(parent.getActiveToolNames()).toContain("ask");
-					expect(child.getMountedXdevToolNames()).toEqual(parent.getMountedXdevToolNames());
 					expect(child.getMountedToolCommandNames()).toEqual(parent.getMountedToolCommandNames());
 					expect(child.systemPrompt).toEqual(parent.systemPrompt);
 					expect(advertised(child)).toEqual(advertised(parent));

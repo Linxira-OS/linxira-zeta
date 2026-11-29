@@ -2,8 +2,8 @@ import { afterAll, describe, expect, it } from "bun:test";
 import * as fs from "node:fs/promises";
 import * as os from "node:os";
 import * as path from "node:path";
-import { removeWithRetries } from "@linxiraos/pi-utils";
-import { loadLegacyPiModule } from "@linxiraos/zeta/extensibility/plugins/legacy-pi-compat";
+import { loadLegacyPiModule } from "@oh-my-pi/pi-coding-agent/extensibility/plugins/legacy-pi-compat";
+import { removeWithRetries } from "@oh-my-pi/pi-utils";
 
 const tempRoots: string[] = [];
 
@@ -14,7 +14,7 @@ afterAll(async () => {
 });
 
 async function writePackage(files: Record<string, string>): Promise<string> {
-	const dir = await fs.mkdtemp(path.join(os.tmpdir(), "zeta-cjs-classification-"));
+	const dir = await fs.mkdtemp(path.join(os.tmpdir(), "omp-cjs-classification-"));
 	tempRoots.push(dir);
 	for (const rel in files) {
 		const abs = path.join(dir, rel);
@@ -108,7 +108,7 @@ describe("isCommonJsModulePath CJS classification (inheritedKind override fix)",
 				exports: { ".": { import: "./index.mjs", require: "./index.cjs" } },
 			}),
 			"node_modules/ambiguous-esm-pkg/index.mjs":
-				"import './shim.js'; export default globalThis.__zetaLegacyPiAmbiguousValue;",
+				"import './shim.js'; export default globalThis.__ompLegacyPiAmbiguousValue;",
 			"node_modules/ambiguous-esm-pkg/index.cjs": "module.exports = 'cjs';",
 			"node_modules/ambiguous-esm-pkg/shim.js": [
 				"const marker = 'module.exports';",
@@ -117,12 +117,12 @@ describe("isCommonJsModulePath CJS classification (inheritedKind override fix)",
 				"\trequire('shadowed'); module.exports = {}; exports.value = true;",
 				"}",
 				"await Promise.resolve();",
-				"globalThis.__zetaLegacyPiAmbiguousValue = marker;",
+				"globalThis.__ompLegacyPiAmbiguousValue = marker;",
 			].join("\n"),
 		});
 
 		const mod = (await loadLegacyPiModule(path.join(dir, "consumer.mjs"))) as { result: string };
 		expect(mod.result).toBe("module.exports");
-		Reflect.deleteProperty(globalThis, "__zetaLegacyPiAmbiguousValue");
+		Reflect.deleteProperty(globalThis, "__ompLegacyPiAmbiguousValue");
 	});
 });

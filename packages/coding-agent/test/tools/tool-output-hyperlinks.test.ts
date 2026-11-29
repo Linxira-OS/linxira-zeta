@@ -3,12 +3,12 @@ import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
 import * as url from "node:url";
-import { resetSettingsForTest, Settings } from "@linxiraos/zeta/config/settings";
-import type { ToolSession } from "@linxiraos/zeta/tools";
-import { ReadTool } from "@linxiraos/zeta/tools/read";
-import { WriteTool } from "@linxiraos/zeta/tools/write";
-import { removeSyncWithRetries } from "@linxiraos/pi-utils";
-import { signal } from "@linxiraos/pi-tui";
+import { resetSettingsForTest, Settings } from "@oh-my-pi/pi-coding-agent/config/settings";
+import type { ToolSession } from "@oh-my-pi/pi-coding-agent/tools";
+import { ReadTool } from "@oh-my-pi/pi-coding-agent/tools/read";
+import { WriteTool } from "@oh-my-pi/pi-coding-agent/tools/write";
+import { removeSyncWithRetries } from "@oh-my-pi/pi-utils";
+import { signal } from "@oh-my-pi/pi-tui";
 import "../../src/ui/styles/figures";
 import "../../src/ui/styles/messages";
 import "../../src/ui/styles/transcript/exec-run";
@@ -24,9 +24,10 @@ import { UserMessage } from "../../src/ui/transcript/messages/user-message";
 import { ReadGroup, ReadGroupBlock } from "../../src/ui/transcript/read-group";
 import { ToolBlock } from "../../src/ui/transcript/tool-block";
 import { type ToolTextInput, toolCall } from "../helpers/tool-text";
-import { loadThemeSync } from "@linxiraos/pi-tui/theme/loader";
-import { currentTheme, setCurrentTheme } from "@linxiraos/pi-tui/theme/runtime";
-import { presetSymbols } from "@linxiraos/pi-tui/theme/symbols";
+import { withLargeMetadata } from "../helpers/jpeg-metadata";
+import { loadThemeSync } from "@oh-my-pi/pi-tui/theme/loader";
+import { currentTheme, setCurrentTheme } from "@oh-my-pi/pi-tui/theme/runtime";
+import { presetSymbols } from "@oh-my-pi/pi-tui/theme/symbols";
 
 const restoreTheme = currentTheme();
 afterAll(() => setCurrentTheme(restoreTheme));
@@ -375,7 +376,7 @@ describe("transcript OSC 8 links", () => {
 	});
 
 	it("links a user prompt's skill chip and attachment chip, and a skill message's pill", () => {
-		const skill = path.join(PROJECT, ".zeta/skills/demo/SKILL.md");
+		const skill = path.join(PROJECT, ".omp/skills/demo/SKILL.md");
 		const image = path.join(PROJECT, "image.png");
 		const user = printRows(
 			() =>
@@ -400,7 +401,7 @@ describe("transcript OSC 8 links", () => {
 	});
 
 	it("draws a skill message's inline chip in the symbol preset's glyph, still linked to its SKILL.md", () => {
-		const skill = path.join(PROJECT, ".zeta/skills/demo/SKILL.md");
+		const skill = path.join(PROJECT, ".omp/skills/demo/SKILL.md");
 		const glyph = presetSymbols("nerd")["icon.extensionSkill"];
 		setCurrentTheme(loadThemeSync("dark", { symbolPreset: "nerd" }));
 		try {
@@ -441,6 +442,17 @@ describe("transcript OSC 8 links", () => {
 			{ hyperlinks: true },
 		).join("\n");
 		expect(extractLinkUris(page)).toContain("https://example.com/app");
+		const local = printRows(
+			() =>
+				EmbedFigure({
+					embed: { kind: "iframe", src: "demo/index.html#B", label: "demo" },
+					showImages: false,
+					host,
+				}),
+			80,
+			{ hyperlinks: true },
+		).join("\n");
+		expect(extractLinkUris(local)).toContain(`${fileUri(path.join(PROJECT, "demo/index.html"))}#B`);
 	});
 });
 
@@ -474,6 +486,21 @@ describe("image placeholder OSC 8 links", () => {
 		const media = path.join(PROJECT, "shot.png");
 		expect(extractLinkUris(hiddenImageRows("custom_tool", { mediaPath: media }))).toContain(fileUri(media));
 		expect(extractLinkUris(hiddenImageRows("bash", undefined))).toContain(fileUri(blobPath));
+	});
+
+	it("links the sized placeholder of a JPEG whose SOF sits behind large metadata", async () => {
+		const png = Buffer.from(TINY_PNG_BASE64, "base64");
+		const jpeg = Buffer.from(await new Bun.Image(png).resize(1200, 600).jpeg().bytes());
+		const data = withLargeMetadata(jpeg).toString("base64");
+		const call = toolCall({
+			name: "custom_tool",
+			args: {},
+			result: { content: [{ type: "image", data, mimeType: "image/jpeg" }] } as never,
+			expanded: true,
+		});
+		const rows = printRows(() => ToolBlock({ call }), 120, { hyperlinks: true }).join("\n");
+		expect(rows).toContain("1200x600");
+		expect(extractLinkUris(rows)).toContain(fileUri(blobPath));
 	});
 
 	it("writes no blob and draws no link on a terminal without links", () => {

@@ -110,9 +110,7 @@ export function StructuredEditor({
     const state = EditorState.create({
       doc: value,
       extensions: [
-        ...coreEditorExtensions({
-          ...(placeholderText ? { placeholder: placeholderText } : {}),
-        }),
+        ...coreEditorExtensions((placeholderText ? { placeholder: placeholderText } : {})),
         langConf.current.of(languageExtensions(mode, { allowEmpty, lint })),
         roConf.current.of(EditorState.readOnly.of(locked)),
         EditorView.updateListener.of((update) => {

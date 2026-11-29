@@ -1,6 +1,6 @@
 import { describe, expect, it } from "bun:test";
-import { type } from "@linxiraos/zeta-schema";
-import { Effort } from "@linxiraos/pi-catalog/effort";
+import { type } from "@oh-my-pi/omptype";
+import { Effort } from "@oh-my-pi/pi-catalog/effort";
 import { streamFactoryDroid } from "../src/providers/factory-droid";
 import type { Context, ProviderSessionState, Tool, ToolResultMessage } from "../src/types";
 import { type CapturedRequest, captureFetch, factoryModel, responsesChunks, workosJwt } from "./helpers/factory-droid";
@@ -21,7 +21,7 @@ const WORKOS_TOKEN_WITH_USER = workosJwt({ sub: "user_123", external_org_id: "or
 
 function context() {
 	return {
-		systemPrompt: ["ZETA prompt"],
+		systemPrompt: ["OMP prompt"],
 		messages: [{ role: "user" as const, content: "hello", timestamp: 1 }],
 		tools: [readTool],
 	};

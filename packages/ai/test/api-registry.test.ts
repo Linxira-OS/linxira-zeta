@@ -5,8 +5,8 @@ import {
 	getCustomApi,
 	registerCustomApi,
 	unregisterCustomApis,
-} from "@linxiraos/pi-ai/api-registry";
-import type { AssistantMessageEventStream } from "@linxiraos/pi-ai/types";
+} from "@oh-my-pi/pi-ai/api-registry";
+import type { AssistantMessageEventStream } from "@oh-my-pi/pi-ai/types";
 
 afterEach(() => {
 	clearCustomApis();

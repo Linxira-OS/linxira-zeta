@@ -1,24 +1,24 @@
 import { afterAll, afterEach, beforeEach, describe, expect, it, spyOn, vi } from "bun:test";
-import { agentLoop, type AgentToolContext } from "@linxiraos/pi-agent-core";
-import type { AgentLoopConfig } from "@linxiraos/pi-agent-core/types";
-import * as ai from "@linxiraos/pi-ai";
-import type { Api, AssistantMessage, Message, Model } from "@linxiraos/pi-ai";
-import { buildModel } from "@linxiraos/pi-catalog/build";
-import { TempDir } from "@linxiraos/pi-utils";
-import { createMockModel } from "@linxiraos/pi-ai/providers/mock";
-import { Settings } from "@linxiraos/zeta/config/settings";
+import { agentLoop, type AgentToolContext } from "@oh-my-pi/pi-agent-core";
+import type { AgentLoopConfig } from "@oh-my-pi/pi-agent-core/types";
+import * as ai from "@oh-my-pi/pi-ai";
+import type { Api, AssistantMessage, Message, Model } from "@oh-my-pi/pi-ai";
+import { buildModel } from "@oh-my-pi/pi-catalog/build";
+import { TempDir } from "@oh-my-pi/pi-utils";
+import { createMockModel } from "@oh-my-pi/pi-ai/providers/mock";
+import { Settings } from "@oh-my-pi/pi-coding-agent/config/settings";
 import type {
 	ExtensionFormDialogResult,
 	ExtensionUIDialogOptions,
 	ExtensionUISelectItem,
-} from "@linxiraos/zeta/extensibility/extensions";
-import type { ToolSession } from "@linxiraos/zeta/tools";
-import { AskTool, recoverAskHtml } from "@linxiraos/zeta/tools/ask";
-import { ToolAbortError } from "@linxiraos/zeta/tools/tool-errors";
-import * as terminalSession from "@linxiraos/pi-tui/driver/session";
-import { tagImageAttachmentSource } from "@linxiraos/zeta/utils/image-source";
-import { ToolError } from "@linxiraos/zeta/tools/tool-errors";
-import { currentTheme, setCurrentTheme } from "@linxiraos/pi-tui/theme/runtime";
+} from "@oh-my-pi/pi-coding-agent/extensibility/extensions";
+import type { ToolSession } from "@oh-my-pi/pi-coding-agent/tools";
+import { AskTool, recoverAskHtml } from "@oh-my-pi/pi-coding-agent/tools/ask";
+import { ToolAbortError } from "@oh-my-pi/pi-coding-agent/tools/tool-errors";
+import * as terminalSession from "@oh-my-pi/pi-tui/driver/session";
+import { tagImageAttachmentSource } from "@oh-my-pi/pi-coding-agent/utils/image-source";
+import { ToolError } from "@oh-my-pi/pi-coding-agent/tools/tool-errors";
+import { currentTheme, setCurrentTheme } from "@oh-my-pi/pi-tui/theme/runtime";
 
 const restoreTheme = currentTheme();
 afterAll(() => setCurrentTheme(restoreTheme));
@@ -141,7 +141,7 @@ describe("AskTool form dialog", () => {
 		);
 
 		expect(text(result)).toBe(
-			`User answers:\n${JSON.stringify({ store: "redis" }, null, 2)}\nOption notes:\n\n- Session store: Redis [store="redis"] — shared cache`,
+			`User answers:\n${JSON.stringify({ store: "redis" }, null, 2)}\nOption notes:\n- Session store: Redis [store="redis"] — shared cache`,
 		);
 		expect(result.details).toEqual({
 			answers: [
@@ -193,7 +193,7 @@ describe("AskTool form dialog", () => {
 		);
 
 		expect(text(result)).toBe(
-			`No answer before the timeout; submitted the form's current values:\n${JSON.stringify({ store: "sqlite", ttl: 30 }, null, 2)}\nOption notes:\n\n- Session store: SQLite [store="sqlite"] — no service needed`,
+			`No answer before the timeout; submitted the form's current values:\n${JSON.stringify({ store: "sqlite", ttl: 30 }, null, 2)}\nOption notes:\n- Session store: SQLite [store="sqlite"] — no service needed`,
 		);
 		expect(result.details?.timedOut).toBe(true);
 		expect(result.details?.notes).toEqual(notes);
@@ -455,6 +455,20 @@ describe("AskTool form dialog", () => {
 });
 
 describe("AskTool without a form surface", () => {
+	it("asks and returns the only field when its wrapping label names it with for", async () => {
+		const input = vi.fn<Input>(async () => "Ship it");
+		const result = await new AskTool(createSession()).execute(
+			"call-wrapped-label",
+			{ html: `<form><label for="probe">Anything to add? <input id="probe" name="probe"></label></form>` },
+			undefined,
+			undefined,
+			createContext({ input }),
+		);
+
+		expect(input.mock.calls.map(([title]) => title)).toEqual(["Anything to add?"]);
+		expect(result.details?.answers).toEqual([{ name: "probe", question: "Anything to add?", answer: "Ship it" }]);
+	});
+
 	it("asks each named field in order and builds the form data", async () => {
 		const selects: { title: string; options: (string | undefined)[]; initialIndex?: number }[] = [];
 		const select: Select = async (title, options, dialogOptions) => {
@@ -747,15 +761,15 @@ describe("AskTool option note images", () => {
 			createContext({ formDialog }),
 		);
 
-		expect(result.content).toHaveLength(4);
-		expect(result.content[0]).toEqual({
-			type: "text",
-			text: `User answers:\n${JSON.stringify({ store: "redis" }, null, 2)}\nOption notes:\n\n- Session store: Redis [store="redis"] — see [Image #1, 1x1]\n\n- Lifetime (days): 7 [ttl="7"] — and [Image #2, 2x2]`,
-		});
-		expect(result.content[1]?.type === "text" ? result.content[1].text : "").toContain(
-			"The user attached an image as `[Image #1]`",
-		);
-		expect(result.content.slice(2)).toEqual([image, second]);
+		expect(result.content).toEqual([
+			{
+				type: "text",
+				text: `User answers:\n${JSON.stringify({ store: "redis" }, null, 2)}\nOption notes:\n- Session store: Redis [store="redis"] — see [Image #1, 1x1]\n- Lifetime (days): 7 [ttl="7"] — and [Image #2, 2x2]`,
+			},
+			{ type: "text", text: expect.stringContaining("/tmp/shot.png") },
+			image,
+			second,
+		]);
 		expect(result.details?.notes).toEqual([
 			{ name: "store", question: "Session store", option: "Redis", value: "redis", text: "see [Image #1, 1x1]" },
 			{ name: "ttl", question: "Lifetime (days)", option: "7", value: "7", text: "and [Image #2, 2x2]" },

@@ -16,8 +16,6 @@ import {
 	resolveExplicitModelRole,
 	getModelMatchPreferences,
 	resolveModelOverride,
-	formatModelStringWithRouting,
-	resolveAgentModelPatterns,
 } from "../config/model-resolver";
 import { type OAuthAccountPools, validateAgentAccountPools } from "../config/account-pools";
 import {
@@ -26,7 +24,7 @@ import {
 } from "../config/compaction-threshold";
 import { type ServiceTierInheritSettingValue, validateAgentServiceTierOverrides } from "../config/service-tier";
 import type { Settings } from "../config/settings";
-import { isProviderEnabled, isUserSourceEnabled } from "../capability";
+import { isProviderEnabled } from "../capability";
 import type { EffectiveExtensionRoots } from "../capability/types";
 import type { CustomTool } from "../extensibility/custom-tools/types";
 import { sessionLocalProtocolOptions } from "../internal-urls/context";
@@ -46,7 +44,6 @@ import { isIrcEnabled } from "../irc/messaging";
 import { buildOutputValidator } from "../tools/output-schema-validator";
 import { trackLateCleanup } from "../utils/late-cleanup";
 import { type DiscoveryResult, discoverAgents, getAgent } from "./discovery";
-import { resolveTaskAgentIdentity, taskAgentMode, teamTargetBaseAgent } from "./agent-identity";
 import { renderStepPrompts } from "./steps";
 import { type ExecutorOptions, runSubprocess, type SubagentToolResult, usesYield } from "./executor";
 import {
@@ -61,13 +58,6 @@ import {
 	renderIsolationSummary,
 	runIsolatedSubprocess,
 } from "./isolation-runner";
-import {
-	classifySubagentFailure,
-	collectModelSwitchCandidates,
-	isHardFailureClass,
-	type SubagentFailureClass,
-	modelFailureLedgerForSession,
-} from "./model-switch";
 import { generateTaskName, sanitizeAgentId } from "./name-generator";
 import { AgentOutputManager } from "./output-manager";
 import { ovnfsWorkspace } from "./ovnfs";
@@ -146,7 +136,7 @@ export interface StructuredSubagentRequest {
 	steps?: string[];
 	agent?: string;
 	/**
-	 * Model chosen by host code (SDK callers, `zetacode cleanse --model`).
+	 * Model chosen by host code (SDK callers, `omp cleanse --model`).
 	 * Not gated by `task.perCallModel`.
 	 */
 	model?: string | string[];
@@ -217,12 +207,6 @@ export interface EffectiveSubagentPolicy {
 	modelOverride?: string[];
 	/** Explicit pre-expansion model role alias selected for this run. */
 	modelRole?: string;
-	/** Explicit fallback chain from `modelAgents`/`fallbackScopes`; presence replaces inherited chains. */
-	modelFallbackChain?: readonly string[];
-	/** Whether `modelAgents` may override the model/effort of an explicit host or per-call selector. */
-	applyAgentIdentity?: boolean;
-	/** Active Vibe mode used by `fallbackScopes.mode`. */
-	agentMode?: string;
 	/** Extension routing note explaining a `before_subagent_spawn` model replacement. */
 	modelRoute?: string;
 	/** Exact-name `task.agentServiceTierOverrides` entry for this agent, applied after model resolution. */
@@ -410,7 +394,7 @@ function preflightPerCallModel(
 	request: StructuredSubagentRequest,
 	selector: unknown,
 	agent: AgentDefinition,
-	configuredModel: string | undefined,
+	hasModelOverride: boolean,
 	userTaggedEffort: boolean,
 	parentModelPattern: string | undefined,
 ): PerCallModelGrants {
@@ -421,9 +405,9 @@ function preflightPerCallModel(
 	if (request.model !== undefined) fail("A call cannot supply both a host model and a per-call model.");
 	const disabled = perCallModelDisabledReason(settings, request.invocationKind);
 	if (disabled) fail(disabled);
-	if (configuredModel) {
+	if (hasModelOverride) {
 		fail(
-			`Per-call model conflicts with ${configuredModel} for agent "${agent.name}". Omit model to use the configured override.`,
+			`Per-call model conflicts with task.agentModelOverrides for agent "${agent.name}". Omit model to use the configured override.`,
 		);
 	}
 	if (userTaggedEffort) {
@@ -484,12 +468,7 @@ const inflightDiscovery = new Map<string, { fn: typeof discoverAgents; promise: 
 
 function discoverAgentsShared(cwd: string, extensionRoots?: EffectiveExtensionRoots): Promise<DiscoveryResult> {
 	const fn = discoverAgents;
-	const policy = [
-		isProviderEnabled("zeta-plugins"),
-		isProviderEnabled("claude-plugins"),
-		isUserSourceEnabled("claude-plugins"),
-		isUserSourceEnabled("claude"),
-	].join(",");
+	const policy = [isProviderEnabled("omp-plugins"), isProviderEnabled("claude-plugins")].join(",");
 	const key = `${path.resolve(cwd)}\0${policy}\0${JSON.stringify(extensionRoots ?? null)}`;
 	const existing = inflightDiscovery.get(key);
 	if (existing && existing.fn === fn) return existing.promise;
@@ -517,10 +496,6 @@ export async function resolveEffectiveSubagentPolicy(
 	});
 	const spawnPolicy = resolveSpawnPolicy(request.session.getSessionSpawns());
 	const agentName = request.agent?.trim() || spawnPolicy.defaultAgent;
-	const agentMode = taskAgentMode(request.session);
-	// An explicit host/per-call model is an operator choice; identity fields must
-	// not reinterpret it. Configured `modelAgents` still conflicts with per-call.
-	const applyAgentIdentity = request.model === undefined && request.perCallModel === undefined;
 	const planMode = request.session.getPlanModeState?.()?.enabled === true;
 	assertPlanControlsAllowed(request, planMode);
 	const denial = spawnDenial(request.session, agentName, request.blockedAgent);
@@ -529,19 +504,7 @@ export async function resolveEffectiveSubagentPolicy(
 	const discovery = await discoverAgentsShared(request.session.cwd, request.session.effectiveExtensionRoots?.());
 	const sessionAgents = request.session.getSessionAgents?.() ?? [];
 	const agents = [...discovery.agents, ...sessionAgents];
-	let agent = getAgent(agents, agentName);
-	let resolvedFromTeamBase = false;
-	if (!agent) {
-		const baseName = teamTargetBaseAgent(agentName);
-		const base = baseName === undefined ? undefined : getAgent(agents, baseName);
-		// Vibe/Team targets are routable names: worker/pm reuse the generic task
-		// contract, reviewer/secretary their bundled contracts. A definition of
-		// the target's own name always wins.
-		if (base) {
-			agent = { ...base, name: agentName };
-			resolvedFromTeamBase = true;
-		}
-	}
+	const agent = getAgent(agents, agentName);
 	if (!agent) {
 		const available = agents.map(candidate => candidate.name).join(", ") || "none";
 		const searched = discovery.searchedDirs?.map(dir => shortenPath(dir)).join(", ") || "none";
@@ -560,21 +523,14 @@ export async function resolveEffectiveSubagentPolicy(
 			`Agent "${agentName}" is disabled in settings. Enable it via /agents, or use a different agent type.${enabled.length > 0 ? ` Available: ${enabled.join(", ")}` : ""}`,
 		);
 	}
-	const agentIdentity = resolveTaskAgentIdentity(request.session.settings, agentName, agentMode, {
-		useTeamRole: resolvedFromTeamBase,
-	});
-	const plannedAgent = planMode ? createPlanModeAgent(agent) : agent;
-	const effectiveAgent =
-		applyAgentIdentity && agentIdentity.thinkingLevel !== undefined
-			? { ...plannedAgent, thinkingLevel: agentIdentity.thinkingLevel }
-			: plannedAgent;
+	const effectiveAgent = planMode ? createPlanModeAgent(agent) : agent;
 	// An agent declaring `structured: true` keeps its result contract when the caller opts out (`task.structured` off).
-	const structuredAllowed = request.structured !== false || effectiveAgent.structured === true;
-	const schema = resolveSchema(request, effectiveAgent, structuredAllowed);
-	// A caller opting out is overridden by the agent opt-in, so a resolved agent
-	// schema still yields. An explicit opt-in keeps the yield contract even
-	// without a schema; otherwise the schema decides.
-	const structured = structuredAllowed && (request.structured === true || usesYield(schema.schema));
+	const schema = resolveSchema(
+		request,
+		effectiveAgent,
+		request.structured !== false || effectiveAgent.structured === true,
+	);
+	const structured = usesYield(schema.schema);
 	if (schema.source === "caller" || (schema.source !== "none" && schema.mode === "strict")) {
 		const { error } = buildOutputValidator(schema.schema);
 		if (error) {
@@ -584,15 +540,6 @@ export async function resolveEffectiveSubagentPolicy(
 		}
 	}
 	const agentModelOverrides = cfgTaskAgentModelOverrides.get(request.session.settings);
-	const legacyAgentModelOverride = Object.hasOwn(agentModelOverrides, agentName)
-		? agentModelOverrides[agentName]
-		: undefined;
-	const configuredModel =
-		agentIdentity.model !== undefined
-			? `modelAgents.${agentName}.model`
-			: legacyAgentModelOverride !== undefined
-				? `task.agentModelOverrides.${agentName}`
-				: undefined;
 	const agentServiceTierOverrides = validateAgentServiceTierOverrides(
 		cfgTaskAgentServiceTierOverrides.get(request.session.settings),
 	);
@@ -621,7 +568,7 @@ export async function resolveEffectiveSubagentPolicy(
 					request,
 					perCallSelector,
 					agent,
-					configuredModel,
+					Object.hasOwn(agentModelOverrides, agentName),
 					userTaggedEffort,
 					// A multi-upstream or otherwise richer parent route cannot grant a simpler selector.
 					parentActiveModel
@@ -631,11 +578,7 @@ export async function resolveEffectiveSubagentPolicy(
 	const parentActiveModelPattern = perCallModelGrants ? undefined : request.session.getActiveModelString?.();
 	const modelResolution = {
 		requestModel: request.model,
-		settingsOverride: applyAgentIdentity
-			? (agentIdentity.model ??
-				legacyAgentModelOverride ??
-				(resolvedFromTeamBase ? agentIdentity.teamModel : undefined))
-			: legacyAgentModelOverride,
+		settingsOverride: agentModelOverrides[agentName],
 		agentModel: effectiveAgent.model,
 		settings: request.session.settings,
 		activeModelPattern: parentActiveModelPattern,
@@ -663,11 +606,6 @@ export async function resolveEffectiveSubagentPolicy(
 		effectiveAgent,
 		modelOverride,
 		modelRole,
-		...(applyAgentIdentity && agentIdentity.fallback !== undefined
-			? { modelFallbackChain: agentIdentity.fallback }
-			: {}),
-		applyAgentIdentity,
-		agentMode,
 		serviceTierOverride,
 		compactionThresholdOverride,
 		oauthAccountPools,
@@ -715,6 +653,9 @@ async function applySpawnHook(
 			modelRole: policy.modelRole,
 			patterns: policy.modelOverride ?? [],
 			spawnKey,
+			...(request.parentToolCallId !== undefined
+				? { parentToolCallId: request.parentToolCallId, itemIndex: request.index ?? 0 }
+				: {}),
 		},
 		request.signal,
 	);
@@ -724,13 +665,7 @@ async function applySpawnHook(
 	if (spawnResult?.model === undefined) return policy;
 	const replacement = resolveConfiguredModelPatterns(spawnResult.model, request.session.settings);
 	if (replacement.length === 0) return policy;
-	return {
-		...policy,
-		effectiveAgent: { ...policy.effectiveAgent, thinkingLevel: policy.agent.thinkingLevel },
-		modelOverride: replacement,
-		modelRoute: spawnResult.note,
-		applyAgentIdentity: false,
-	};
+	return { ...policy, modelOverride: replacement, modelRoute: spawnResult.note };
 }
 
 /** Reserve a session-global agent id only after preflight has succeeded. */
@@ -765,7 +700,7 @@ async function leaseArtifacts(
 	}
 	const artifactsDir = path.join(
 		os.tmpdir(),
-		`${invocationKind === "eval" ? "zetacode-eval-agent" : "zetacode-task"}-${Snowflake.next()}`,
+		`${invocationKind === "eval" ? "omp-eval-agent" : "omp-task"}-${Snowflake.next()}`,
 	);
 	await fs.mkdir(artifactsDir, { recursive: true });
 	return { sessionFile: null, artifactsDir, temporary: true, unregister: registerArtifactsDir(artifactsDir) };
@@ -826,9 +761,6 @@ function buildExecutorOptions(
 		acquiredAt: request.acquiredAt,
 		modelOverride: policy.modelOverride,
 		modelRole: policy.modelRole,
-		modelFallbackChain: policy.modelFallbackChain,
-		applyAgentIdentity: policy.applyAgentIdentity,
-		agentMode: policy.agentMode,
 		modelRoute: policy.modelRoute,
 		serviceTierOverride: policy.serviceTierOverride,
 		compactionThresholdOverride: policy.compactionThresholdOverride,
@@ -837,9 +769,12 @@ function buildExecutorOptions(
 		parentActiveProvider: session.getActiveModel?.()?.provider,
 		journalTaskLabel: journalCompletion(session.sessionManager, { purpose: "task-label" }),
 		perCallModelGrants: policy.perCallModelGrants,
+		callerSelectedModel:
+			request.perCallModel !== undefined &&
+			policy.modelOverride?.length === 1 &&
+			policy.modelOverride[0] === request.perCallModel.trim(),
 		thinkingLevel: policy.effectiveAgent.thinkingLevel,
 		effort: policy.effort,
-		structured: policy.structured,
 		solutionSpace: request.solutionSpace?.trim() || undefined,
 		...(policy.schema.source === "none"
 			? {}
@@ -1050,75 +985,6 @@ function describeSalvagedWork(result: SingleResult): string {
  * Execute a validated subagent. Preflight errors occur before any artifact
  * lease or child dispatch; callers keep responsibility for their result text.
  */
-/**
- * Fold agent-driven model bookkeeping into a settled child result: the audit
- * record of a caller-supplied `model`, the models this session could run
- * instead, and the ledger entry that keeps the harness from re-hitting a route
- * it just watched fail hard. Runs here rather than in the executor because only
- * this layer knows the *parent* session, which is the scope a re-plan happens
- * in; both frontends (task and eval) reach it.
- *
- * Always on: the bookkeeping is diagnostics for the parent, so it does not
- * depend on which model the run started on.
- */
-function annotateAgentDrivenModelUse(
-	request: StructuredSubagentRequest,
-	policy: EffectiveSubagentPolicy,
-	result: SingleResult,
-): void {
-	const registry = request.session.modelRegistry;
-	const ledger = modelFailureLedgerForSession(request.session);
-	const selected = result.resolvedModel ?? result.resolvedModelIdentity;
-	const requested = Array.isArray(request.model) ? request.model[0] : request.model;
-	if (requested?.trim()) {
-		// What the run would have used without the override: the same chain with
-		// the request selector removed (settings override, agent default, parent).
-		const inheritedPatterns = resolveAgentModelPatterns({
-			settingsOverride: cfgTaskAgentModelOverrides.get(request.session.settings)[policy.agentName],
-			agentModel: policy.effectiveAgent.model,
-			settings: request.session.settings,
-			activeModelPattern: policy.parentActiveModelPattern,
-		});
-		const inherited = registry
-			? resolveModelOverride(inheritedPatterns, registry, request.session.settings).model
-			: undefined;
-		result.modelChange = {
-			source: "spawn-param",
-			...(inherited ? { from: formatModelStringWithRouting(inherited) } : {}),
-			to: selected ?? requested.trim(),
-		};
-		ledger.noteSwitch({ ...result.modelChange, agent: policy.agentName });
-	}
-	if (result.exitCode === 0) {
-		ledger.noteServed(selected);
-		return;
-	}
-	const failureClass: SubagentFailureClass =
-		result.failureClass ??
-		(result.aborted === true
-			? "aborted"
-			: classifySubagentFailure({ message: result.stderr || result.retryFailure?.errorMessage }));
-	result.failureClass = failureClass;
-	if (registry) {
-		result.fallbackCandidates = collectModelSwitchCandidates({
-			settings: request.session.settings,
-			modelRegistry: registry,
-			failedSelector: selected,
-			patterns: policy.modelOverride,
-			role: policy.modelRole,
-			ledger,
-		}).map(candidate => candidate.selector);
-	}
-	if (isHardFailureClass(failureClass) && selected) {
-		ledger.noteFailure({
-			selector: selected,
-			failureClass,
-			agent: policy.agentName,
-			message: result.stderr || result.retryFailure?.errorMessage,
-		});
-	}
-}
-
 export async function runStructuredSubagent(request: StructuredSubagentRequest): Promise<StructuredSubagentResult> {
 	const policy = await applySpawnHook(request, await resolveEffectiveSubagentPolicy(request));
 	const lease = await leaseArtifacts(request.session, request.invocationKind);
@@ -1195,7 +1061,6 @@ export async function runStructuredSubagent(request: StructuredSubagentRequest):
 		}
 		settled = result;
 		attachStructuredOutputMetadata(result, policy.schema);
-		annotateAgentDrivenModelUse(request, policy, result);
 		hasValidStructuredOutput = result.structuredOutput?.status === "valid";
 		requiresRecoveryArtifacts =
 			policy.isIsolated &&

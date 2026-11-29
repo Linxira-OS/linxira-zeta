@@ -18,7 +18,7 @@ import {
 	triggerWechatUnbind,
 } from "../../channels";
 import type { ChannelInstanceConfig, ImAgentProfile, ImBinding, ImTarget } from "../../channels/im-config";
-import { bindingKey, credentialFields, targetKey, targetScopedBindingId } from "../../channels/im-config";
+import { credentialFields, targetKey, targetScopedBindingId } from "../../channels/im-config";
 import { runCredentialLogin } from "../../channels/credential-login";
 import { WebConfig } from "../../config/web-config";
 import { defaultCoordinatorWorkspace } from "../../default-workspace";
