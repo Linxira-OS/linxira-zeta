@@ -16310,10 +16310,17 @@ export class AgentSession implements SettingsScope, AgentViewSession {
 			}
 		}
 		const sessionContext = this.buildDisplaySessionContext();
+		// The rewind command that triggered this cut is not conversation: drop its
+		// result even when the tool batch reparenting left it adjacent to the
+		// checkpoint. The report custom entry is the durable result.
+		const rewoundMessages = sessionContext.messages.filter(
+			message =>
+				!(message.role === "toolResult" && semanticToolResult(message.toolName, message)?.toolName === "rewind"),
+		);
 		if (activeMessages) {
-			activeMessages.splice(0, activeMessages.length, ...sessionContext.messages);
+			activeMessages.splice(0, activeMessages.length, ...rewoundMessages);
 		}
-		this.replaceMessagesFromSessionContext(activeMessages ?? sessionContext.messages);
+		this.replaceMessagesFromSessionContext(activeMessages ?? rewoundMessages);
 		this.#advisors.resetSessionState({ preserveCost: true });
 		this.#todo.syncFromBranch();
 		this.#modelMentions.syncFromBranch();
