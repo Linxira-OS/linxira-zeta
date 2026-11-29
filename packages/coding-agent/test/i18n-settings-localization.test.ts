@@ -3,6 +3,7 @@ import { getSettingsForTab, SETTING_TABS, TAB_GROUPS } from "../src/config/setti
 import { createSettingsHost } from "../src/config/settings-ui";
 import { resetSettingsForTest, Settings } from "../src/config/settings";
 import { currentLanguage, setLanguage } from "../src/i18n";
+import { settingsPage } from "../src/ui/overlays/settings/pages";
 
 afterEach(() => {
 	resetSettingsForTest();
@@ -10,6 +11,14 @@ afterEach(() => {
 });
 
 describe("settings page zh localization", () => {
+	test("page titles and leads follow the active language", () => {
+		setLanguage("zh");
+		expect(settingsPage("appearance").label).toBe("外观");
+		expect(settingsPage("appearance").lead).toContain("渲染");
+		setLanguage("en");
+		expect(settingsPage("appearance").label).toBe("Appearance");
+	});
+
 	test("zh: all labels and descriptions are Chinese", () => {
 		setLanguage("zh");
 		const host = createSettingsHost();
