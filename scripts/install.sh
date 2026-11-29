@@ -2,9 +2,9 @@
 set -e
 
 # OMP Coding Agent Installer
-# Usage: curl -fsSL https://omp.sh/install | sh
-#        curl -fsSL https://omp.sh/install | sh -s -- --binary --ref v18.8.9
-#        curl -fsSL https://omp.sh/install | sh -s -- --uninstall
+# Usage: curl -fsSL https://linxira-os.github.io/install.sh | sh
+#        curl -fsSL https://linxira-os.github.io/install.sh | sh -s -- --binary --ref v18.8.9
+#        curl -fsSL https://linxira-os.github.io/install.sh | sh -s -- --uninstall
 #
 # Options:
 #   --source       Install via bun (installs bun if needed)
@@ -19,12 +19,12 @@ set -e
 #                  $HOME/$PI_CONFIG_DIR) without asking
 #
 # Prebuilt binaries come from the build service (PI_BUILD_URL, default
-# https://build.stencil.so) and are checked against its sha256 before install.
+# https://linxira-os.github.io) and are checked against its sha256 before install.
 
 REPO="Linxira-OS/linxira-zeta"
 PACKAGE="@linxiraos/pi-coding-agent"
 INSTALL_DIR="${PI_INSTALL_DIR:-$HOME/.local/bin}"
-BUILD_URL="${PI_BUILD_URL:-https://build.stencil.so}"
+BUILD_URL="${PI_BUILD_URL:-https://linxira-os.github.io}"
 while [ "${BUILD_URL%/}" != "$BUILD_URL" ]; do
     BUILD_URL="${BUILD_URL%/}"
 done
