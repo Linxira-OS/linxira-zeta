@@ -2301,7 +2301,6 @@ bmUnknownSettingFmt
 ccComputerConfiguredFmt
 ccComputerUseStateFmt
 ccPreludeStateFmt
-cdPickerUnavailableFmt
 cmdAgents
 cmdChangelog
 cmdChangelogAcp

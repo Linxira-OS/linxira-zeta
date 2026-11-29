@@ -87,8 +87,16 @@ describe("/cd", () => {
 	it("moves directly when a path is given", async () => {
 		const { ctx, showDirectoryPicker, handleMoveCommand } = runtime();
 		expect(await executeBuiltinSlashCommand("/cd /work/project", { ctx })).toBe(true);
-		expect(handleMoveCommand).toHaveBeenCalledWith("/work/project");
+		expect(handleMoveCommand).toHaveBeenCalledWith("/work/project", { allowCreate: false });
 		expect(showDirectoryPicker).not.toHaveBeenCalled();
+	});
+
+	it("forwards the POSIX root and never creates a directory", async () => {
+		const { ctx, showDirectoryPicker, handleMoveCommand, showError } = runtime();
+		expect(await executeBuiltinSlashCommand("/cd /", { ctx })).toBe(true);
+		expect(handleMoveCommand).toHaveBeenCalledWith("/", { allowCreate: false });
+		expect(showDirectoryPicker).not.toHaveBeenCalled();
+		expect(showError).not.toHaveBeenCalled();
 	});
 
 	it("refuses to switch while a response is streaming", async () => {
