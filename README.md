@@ -86,15 +86,15 @@ bun run dev
 | Command         | Package           | What it is                                      |
 | --------------- | ----------------- | ----------------------------------------------- |
 | `zetacode`      | `@linxiraos/zeta` | Coding agent CLI; `serve` is headless backend   |
+| `zeta`          | `@linxiraos/zeta` | Local-first alias; bare launch stays standalone |
 | `zetaide`       | `@linxiraos/ide`  | Terminal IDE (TermIDE, vendored Rust)           |
 | Zeta Terminal   | `terminal/`       | Terminal product line (Wave fork, TSP)          |
 
 Every command launches standalone with its own `--help`. Zeta Terminal is the
 TSP presentation surface; the headless backend shares the CLI's runtime and
 settings and hands coding/editing off to `zetacode` and `zetaide` instead of
-re-implementing them. The `zetawork` /
-`zeta` bins still exist in the paused `@linxiraos/main` package; the name is
-reserved for the main/super-agent surface, and no Rust GUI ships under it.
+re-implementing them. The paused `zetawork` bin remains in `@linxiraos/main`; no Rust GUI ships under
+it. `zeta` is the local-first coding-agent alias, not the old workbench.
 
 ## Coverage
 
