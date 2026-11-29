@@ -676,6 +676,7 @@ import {
 } from "./session-manager";
 import { SessionMemory, type SessionMemoryHost } from "./session-memory";
 import { buildSessionMetadata } from "./session-metadata";
+import { StallGuard, stalledWaiters } from "./stalled-waiters";
 import { createPetStateWriter } from "./pet-state";
 import { SessionProviderBoundary, type SessionProviderBoundaryHost } from "./session-provider-boundary";
 import { SessionStatsTracker, type SessionStatsTrackerHost } from "./session-stats";
@@ -1516,6 +1517,8 @@ export class AgentSession implements SettingsScope, AgentViewSession {
 	#settledAgentEnd: AgentEndEvent | undefined;
 	/** A run is open: from its first `agent_start` until its `agent_end` (see {@link isRunActive}). */
 	#runActive = false;
+	/** One turn-end notice per waiting-child pair, so the guard cannot loop. */
+	#stallGuard = new StallGuard();
 	/** The open run's latest loop end; undefined while that loop is live or still routing. */
 	#loopEnd: LoopEnd | undefined;
 	/** Settles when the open run ends or is abandoned; see {@link waitForRunEnd}. */
@@ -3607,7 +3610,7 @@ export class AgentSession implements SettingsScope, AgentViewSession {
 			getEnabledToolNames: () => this.getEnabledToolNames(),
 			toolRegistry: () => this.#tools.registry,
 			planModeEnabled: () => this.#planModeState?.enabled === true,
-			goalBudgetLimited: () => false,
+			goalBudgetLimited: () => this.getGoalModeState()?.goal.status === "budget-limited",
 			prewalkWillHandoff: () => this.#prewalk.willHandoff,
 			consumeLastServedToolChoiceLabel: () => this.#toolChoiceQueue.consumeLastServedLabel(),
 			phasesChanged: () => this.#mirrorTodoPhases(),
@@ -7515,6 +7518,19 @@ export class AgentSession implements SettingsScope, AgentViewSession {
 			if (signal.aborted || this.#isDisposed || this.#abortInProgress) {
 				return { status: "skipped", reason: "session-unavailable" };
 			}
+			// A speculative handoff still running owns the next compaction
+			// decision once the stop has real output; continuing now would race
+			// the splice it is about to commit and double-continue the turn. A
+			// thinking-only stop is incomplete and must still retry.
+			if (this.#maintenance.speculationState === "running") {
+				const last = this.getLastAssistantMessage();
+				const hasCompletedOutput = last?.content.some(
+					block => block.type !== "thinking" || block.narration === true,
+				);
+				if (hasCompletedOutput) {
+					return { status: "skipped", reason: "post-restore-unavailable" };
+				}
+			}
 			for (;;) {
 				try {
 					if (!this.agent.state.isStreaming) onStart?.();
@@ -8060,6 +8076,20 @@ export class AgentSession implements SettingsScope, AgentViewSession {
 		if (this.#wakeSources()) {
 			this.#pauseLoop(this.#loopEnd, true);
 			return;
+		}
+		if (this.#agentRegistry && this.#agentId) {
+			const notice = this.#stallGuard.take(stalledWaiters(this.#agentRegistry, this.#agentId));
+			if (notice) {
+				this.agent.appendMessage({
+					role: "developer",
+					content: notice,
+					attribution: "agent",
+					timestamp: Date.now(),
+					synthetic: true,
+				});
+				this.#scheduleAgentContinue({ source: "stalled-waiters" });
+				return;
+			}
 		}
 		// Host-owned snapshots must land before terminal completion publication.
 		const task = Promise.withResolvers<void>();
@@ -14055,11 +14085,18 @@ export class AgentSession implements SettingsScope, AgentViewSession {
 	 *  stays listed until the transcript records it, when the model actually switches to it. */
 	getQueuedMessages(): { steering: readonly string[]; followUp: readonly string[]; liveSteered: number } {
 		const live = this.#queuedUserGroups(this.agent.peekLiveSteeredMessages());
+		const deliveringSteering = this.agent.peekDeliveringMessages("steering");
+		const deliveringFollowUp = this.agent.peekDeliveringMessages("followUp");
 		return {
-			steering: [...live, ...this.#queuedUserGroups(this.agent.peekSteeringQueue())].map(group =>
-				queueChipText(group.anchor),
-			),
-			followUp: this.#queuedUserGroups(this.agent.peekFollowUpQueue()).map(group => queueChipText(group.anchor)),
+			steering: [
+				...live,
+				...this.#queuedUserGroups(this.agent.peekSteeringQueue()),
+				...this.#queuedUserGroups(deliveringSteering),
+			].map(group => queueChipText(group.anchor)),
+			followUp: [
+				...this.#queuedUserGroups(this.agent.peekFollowUpQueue()),
+				...this.#queuedUserGroups(deliveringFollowUp),
+			].map(group => queueChipText(group.anchor)),
 			liveSteered: live.length,
 		};
 	}
@@ -16590,7 +16627,12 @@ export class AgentSession implements SettingsScope, AgentViewSession {
 
 	/** Whether the last turn ended aborted/failed on a tool call, so {@link retry} would re-attempt it. */
 	get hasAbortedToolCallTail(): boolean {
-		return this.#recovery.hasAbortedToolCallTail();
+		if (this.#recovery.hasAbortedToolCallTail()) return true;
+		const last = this.getLastAssistantMessage();
+		return (
+			(last?.stopReason === "error" || last?.stopReason === "aborted") &&
+			last.content.some(block => block.type === "toolCall")
+		);
 	}
 
 	/** Retry the last failed assistant turn when the session is idle. */
