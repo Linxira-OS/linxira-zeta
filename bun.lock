@@ -5,6 +5,7 @@
     "": {
       "name": "omp",
       "devDependencies": {
+        "@stencil-hq/tern": "0.2.0",
         "@types/bun": "catalog:",
         "bun2nix": "2.1.2",
         "figlet": "1.8.0",
@@ -848,6 +849,8 @@
     "@rolldown/pluginutils": ["@rolldown/pluginutils@1.0.1", "", {}, "sha512-2j9bGt5Jh8hj+vPtgzPtl72j0yRxHAyumoo6TNfAjsLB04UtpSvPbPcDcBMxz7n+9CYB0c1GxQFxYRg2jimqGw=="],
 
     "@sinclair/typebox": ["@sinclair/typebox@0.34.52", "", {}, "sha512-XiMQh7qqVlxZzcVD+kkGMNGMzcTrDMLWI7S4x7z1MkCkbDPrekpZXEUK0eZqZFMuHQg2a2DZOcDIh9o5v3Gonw=="],
+
+    "@stencil-hq/tern": ["@stencil-hq/tern@0.2.0", "", {}, "sha512-yPHByMKANO4618AsN20f8kanmaSLQiozpBJYV/hoDY3q3BTLCdX+fVc2LNF3lN/iNASJ1TCxutl5YjvDQ5jnOw=="],
 
     "@stencil-hq/vibemon": ["@stencil-hq/vibemon@0.3.2", "", { "dependencies": { "@bufbuild/protobuf": "^2", "@connectrpc/connect": "^2" } }, "sha512-ddVS9+iAXlRsnrfo6XzP9L2SiAHKOZsF51iup+0F8F0uV9ry/P+KUk3seo5vETnvZf2ArTdBCbmBfhXxPLYImQ=="],
 
