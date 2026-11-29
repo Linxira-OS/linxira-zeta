@@ -183,6 +183,38 @@ describe("SidebarGitSource", () => {
 		source.dispose();
 	}, 20_000);
 
+	it("refreshes only when the status-line Git facts change", async () => {
+		const dir = await makeTempDir("zeta-sidebar-git-gate-");
+		runGit(dir, "init", "-q", "--initial-branch=main");
+		await writeFile(join(dir, "README.md"), "hello\n");
+		runGit(dir, "add", "README.md");
+		runGit(dir, "commit", "-q", "-m", "Initial commit");
+
+		let changes = 0;
+		const source = new SidebarGitSource({
+			cwd: () => dir,
+			onChange: () => {
+				changes++;
+			},
+		});
+		const clean = { branch: "main", status: { staged: 0, unstaged: 0, untracked: 0 } };
+
+		await source.syncStatus(clean, dir);
+		expect(source.snapshot()?.branch).toBe("main");
+		expect(changes).toBe(1);
+
+		// The status line repaints often with the same facts: no second read.
+		await source.syncStatus({ ...clean, status: { ...clean.status } }, dir);
+		expect(changes).toBe(1);
+
+		await writeFile(join(dir, "draft.txt"), "untracked\n");
+		await source.syncStatus({ ...clean, status: { staged: 0, unstaged: 0, untracked: 1 } }, dir);
+		expect(source.snapshot()?.untracked).toBe(1);
+		expect(changes).toBe(2);
+
+		source.dispose();
+	}, 20_000);
+
 	it("leaves the snapshot null outside a repository and hides the panel", async () => {
 		const dir = await makeTempDir("zeta-sidebar-no-git-");
 		let changes = 0;

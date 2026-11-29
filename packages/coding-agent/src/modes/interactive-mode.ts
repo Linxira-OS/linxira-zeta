@@ -440,6 +440,7 @@ import { applyFileLinkSetting } from "../utils/file-links";
 import { openPath } from "../utils/open";
 import { AppFrame } from "./interactive/frame";
 import { SidebarComponent } from "./components/sidebar";
+import { SidebarGitSource } from "./components/sidebar-git";
 import { SessionStatusLine } from "./interactive/status-line";
 import type { MessageFaceEnv } from "./interactive/messages";
 import { type DisplayFlags, TranscriptPresenter } from "./interactive/transcript";
@@ -684,6 +685,8 @@ export class InteractiveMode implements InteractiveModeContext {
 		return this.#frame.statusPreviewRow(columns);
 	}
 	readonly statusLine: SessionStatusLine;
+	/** Cached Git snapshot for the rail's Git widget; refreshed from status-line Git facts, never polled. */
+	readonly #sidebarGit: SidebarGitSource;
 	/** Live transcript blocks: assistant replies, tool calls, `!`/`$` runs. */
 	readonly #presenter: TranscriptPresenter;
 	/** What the transcript's message faces read (the live ones, and a replica's). */
@@ -1662,9 +1665,15 @@ export class InteractiveMode implements InteractiveModeContext {
 		this.collabController = new CollabController(this);
 		this.session.setPromptDropped?.(prompt => this.restoreDroppedPrompt(prompt));
 		this.#observerRegistry = new SessionObserverRegistry();
-		// The right rail: session todos, detached subagents and the live MCP
-		// health sets this mode already owns. Git stays unwired here: no cached
-		// SidebarGitSource exists at HEAD, and the rail must not start polling.
+		// The right rail: session todos, detached subagents, the live MCP health
+		// sets this mode already owns, and a cached Git snapshot. Git reads run
+		// only when the status line reports new HEAD/branch/status facts: there
+		// is no sidebar polling timer.
+		this.#sidebarGit = new SidebarGitSource({
+			cwd: () => this.sessionManager.getCwd(),
+			enabled: () => cfgGitEnabled.get(this.settings),
+			onChange: () => this.#frame.refreshSidebar(),
+		});
 		this.#frame.setSidebar(
 			new SidebarComponent({
 				session: this.session,
@@ -1674,9 +1683,17 @@ export class InteractiveMode implements InteractiveModeContext {
 					connected: this.#mcpConnectedServers,
 					failed: this.#mcpFailedServers,
 				},
+				git: () => this.#sidebarGit.snapshot(),
+				openBtwQueue: () => void this.handleBtwCommand("/btw queue"),
 			}),
 		);
 		this.#frame.setSidebarEnabled(cfgTuiSidebar.get(this.settings));
+		// The status line is the rail's Git watcher: a new branch/status key
+		// refreshes the cached snapshot; an unchanged one does no IO.
+		this.#effect(() => {
+			const facts = this.statusLine.facts();
+			untrack(() => void this.#sidebarGit.syncStatus(facts.git, facts.cwd));
+		});
 		// The composer hint follows the ask above, running agents and the conversation's start.
 		this.#effect(() => this.composer.setPlaceholder(this.#composerHint()));
 		this.#effect(() => this.composer.setNativePlaceholder(this.#nativeComposerPlaceholder()));
@@ -2066,6 +2083,7 @@ export class InteractiveMode implements InteractiveModeContext {
 				this.#closeAttempt?.abort();
 				this.session.beginDispose();
 				this.statusLine.dispose();
+				this.#sidebarGit.dispose();
 			},
 			saveDraft: text => this.sessionManager.saveDraft(text),
 			disposeSession: async reason => {
@@ -3554,6 +3572,8 @@ export class InteractiveMode implements InteractiveModeContext {
 		let resetDisplay = false;
 
 		if (any("tui.sidebar")) this.#frame.setSidebarEnabled(next["tui.sidebar"]);
+		// `git.enabled` also gates the sidebar's Git panel: clear or refetch it.
+		if (any("git.enabled")) void this.#sidebarGit.refresh();
 		if (any("showHardwareCursor"))
 			this.composer.setCaret(cfgShowHardwareCursor.get(this.settings) ? "terminal" : "drawn");
 		if (any("autocompleteMaxVisible"))
@@ -7070,6 +7090,7 @@ export class InteractiveMode implements InteractiveModeContext {
 		this.#eventController.dispose();
 		this.#fireworks?.close();
 		this.statusLine.dispose();
+		this.#sidebarGit.dispose();
 		if (this.unsubscribe) {
 			this.unsubscribe();
 		}
