@@ -4,7 +4,7 @@ import * as os from "node:os";
 import * as path from "node:path";
 import { removeWithRetries, setAgentDir, setProjectDir, VERSION } from "@linxiraos/pi-utils";
 import { fixedNpmRegistry } from "../../src/cli/npm-registry";
-import { getLatestRelease, runUpdateCommand } from "../../src/cli/update-cli";
+import { getLatestRelease, retireLegacyZetaBins, runUpdateCommand } from "../../src/cli/update-cli";
 import { cfgUpdateChannel } from "../../src/modes/settings";
 import { AgentStorage } from "../../src/session/agent-storage";
 import { beginSettingsTest, restoreSettingsTestState, type SettingsTestState } from "../helpers/settings-test-state";
@@ -88,6 +88,38 @@ describe("runUpdateCommand version source", () => {
 		expect(requests.length).toBeGreaterThan(0);
 		expect(requests.some(request => request.url.startsWith("https://build.test/"))).toBe(false);
 		for (const request of requests) expect(request.signal).toBeInstanceOf(AbortSignal);
+	});
+});
+
+describe("legacy zeta launcher migration", () => {
+	it("backs up a retired workbench zeta shim before npm takes the bin", async () => {
+		const dir = await fs.mkdtemp(path.join(os.tmpdir(), "omp-legacy-zeta-bin-"));
+		const backup = path.join(dir, "backup");
+		await fs.writeFile(
+			path.join(dir, "zeta.cmd"),
+			'@ECHO off\r\n"%_prog%" "%dp0%\\node_modules\\@linxiraos\\main\\bin\\zeta.js" %*\r\n',
+		);
+		try {
+			const retired = await retireLegacyZetaBins({ binDir: dir, backupRoot: backup });
+			expect(retired).toEqual([path.join(dir, "zeta.cmd")]);
+			await expect(fs.stat(path.join(dir, "zeta.cmd"))).rejects.toMatchObject({ code: "ENOENT" });
+			expect(await fs.readFile(path.join(backup, "zeta.cmd"), "utf8")).toContain("@linxiraos\\main");
+		} finally {
+			await removeWithRetries(dir);
+		}
+	});
+
+	it("leaves a foreign zeta launcher alone and explains how to reinstall", async () => {
+		const dir = await fs.mkdtemp(path.join(os.tmpdir(), "omp-foreign-zeta-bin-"));
+		await fs.writeFile(path.join(dir, "zeta.cmd"), "@echo off\r\ncustom-command %*\r\n");
+		try {
+			await expect(retireLegacyZetaBins({ binDir: dir, backupRoot: path.join(dir, "backup") })).rejects.toThrow(
+				/not a retired zeta\/zetawork launcher/,
+			);
+			expect(await fs.readFile(path.join(dir, "zeta.cmd"), "utf8")).toContain("custom-command");
+		} finally {
+			await removeWithRetries(dir);
+		}
 	});
 });
 

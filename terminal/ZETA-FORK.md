@@ -72,6 +72,7 @@ workflow packages or publishes it. See
 
 | 2026-11-28 | `cmd/server/main-server.go`, `pkg/wshrpc/wshserver/wshserver.go`, `pkg/telemetry/telemetry.go`, `frontend/app/onboarding/onboarding.tsx`, `frontend/app/aipanel/telemetryrequired.tsx`, `docs/docs/telemetry.mdx` | Disabled, not deleted, the upstream telemetry paths: a package boundary constant makes `IsTelemetryEnabled()` false and `RecordTEvent`/`UpdateActivity` no-ops, loops and send RPCs guard on it, onboarding shows a disabled checkbox, and the Wave AI telemetry button is inert. |
 | 2026-11-28 | `pkg/aiusechat/**`, `pkg/wconfig`, `frontend/app/aipanel/**`, `frontend/app/view/waveai`, `frontend/app/view/aifilediff`, `schema/waveai.json`, `README.md` | Removed Wave cloud AI end to end: provider backends, commands, config schema/modes, block view, file-diff view, BYOK/telemetry/feedback UI. The ACP panel (`useacpchat`, `AgentService`, `pkg/acp`) remains and is the Zeta agent surface. |
+| 2026-11-29 | `pkg/acp/command.go`, `pkg/blockcontroller/agentcontroller.go`, `pkg/service/agentservice/panel.go` | npm-generated `zetacode.cmd` launchers resolve to bun/node + the bundled `dist/cli.js` ACP payload instead of being rejected as script wrappers; foreign launchers still fail closed. |
 
 When further JavaScript, Go, build, or asset files are modified, add one row per
 material change and keep the upstream `LICENSE`/`NOTICE` intact.

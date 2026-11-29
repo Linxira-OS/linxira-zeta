@@ -1631,8 +1631,69 @@ async function updateViaBun(release: ReleaseInfo): Promise<InstalledVersionVerif
 	return verification;
 }
 
+/**
+ * The retired workbench owned the `zeta` bin before the coding agent reclaimed
+ * it. npm refuses to overwrite a bin owned by another global package (EEXIST),
+ * so the first npm update after the reclamation must move those old shims aside.
+ * Only a shim that names the retired package is touched; a foreign `zeta`
+ * executable is left in place with an actionable error instead of being
+ * clobbered.
+ */
+const LEGACY_ZETA_BIN_NAMES = ["zeta", "zeta.cmd", "zeta.ps1", "zeta.bat"] as const;
+const LEGACY_ZETA_BIN_CONTENT = /(?:@linxiraos[\\/]main|@linxiraos[\\/]zetawork|zetawork[\\/]bin[\\/]zeta\.js)/i;
+
+/** Whether `content` is a launcher written by the retired zeta/zetawork packages. */
+export function isLegacyZetaBin(content: string): boolean {
+	return LEGACY_ZETA_BIN_CONTENT.test(content);
+}
+
+/** The npm global bin directory, or undefined when npm is unavailable. */
+async function npmGlobalBinDir(): Promise<string | undefined> {
+	const prefix = await $`npm prefix -g`.quiet().nothrow();
+	if (prefix.exitCode !== 0) return undefined;
+	const root = prefix.text().trim();
+	if (!root) return undefined;
+	return process.platform === "win32" ? root : path.join(root, "bin");
+}
+
+/**
+ * Move the retired workbench's `zeta` shims out of the npm global bin dir.
+ * The backup lives under the update state dir, so a failed update can be
+ * inspected/restored without keeping the old command on PATH.
+ */
+export async function retireLegacyZetaBins(options: { binDir?: string; backupRoot?: string } = {}): Promise<string[]> {
+	const binDir = options.binDir ?? (await npmGlobalBinDir());
+	if (!binDir) return [];
+	const retired: string[] = [];
+	let backupRoot = options.backupRoot;
+	for (const name of LEGACY_ZETA_BIN_NAMES) {
+		const file = path.join(binDir, name);
+		let content: string;
+		try {
+			content = await fs.promises.readFile(file, "utf8");
+		} catch (err) {
+			if (isEnoent(err)) continue;
+			throw err;
+		}
+		if (!isLegacyZetaBin(content)) {
+			throw new Error(
+				`Refusing to update: ${file} exists and is not a retired zeta/zetawork launcher. ` +
+					`Remove it or reinstall with: npm install -g ${PACKAGE} --force`,
+			);
+		}
+		backupRoot ??= path.join(getUpdateStateDir(), "legacy-bins", `${Date.now()}`);
+		const backup = path.join(backupRoot, name);
+		await fs.promises.mkdir(backupRoot, { recursive: true });
+		await fs.promises.rename(file, backup);
+		retired.push(file);
+		console.log(chalk.dim(`Retired legacy ${name} launcher (backup: ${backup})`));
+	}
+	return retired;
+}
+
 async function updateViaNpm(release: ReleaseInfo): Promise<InstalledVersionVerification | undefined> {
 	console.log(chalk.dim("Updating via npm..."));
+	await retireLegacyZetaBins();
 	if (release.packages.pkg !== PACKAGE) {
 		await migrateRenamedInstall(release, packageManagerMigrationSteps("npm", release));
 		return undefined;

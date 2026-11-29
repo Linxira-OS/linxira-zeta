@@ -538,8 +538,8 @@ func TestPanelSessionRejectsUnknownCommandWrapper(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
 	err := AgentServiceInstance.PanelStart(ctx, cwd)
-	if err == nil || !strings.Contains(err.Error(), "native zetacode executable") {
-		t.Fatalf("expected native executable error, got %v", err)
+	if err == nil || !strings.Contains(err.Error(), "not a runnable Zeta Code npm launcher") {
+		t.Fatalf("expected an npm launcher error, got %v", err)
 	}
 	status, statusErr := AgentServiceInstance.PanelStatus(ctx)
 	if statusErr != nil || status.Status != acp.StatusError {
