@@ -55,6 +55,7 @@ napi = { path = "crates/vendor/napi" }
 tree-sitter-go = { path = "crates/vendor/tree-sitter-go" }
 
 [profile.release]
+trim-paths = "all"
 opt-level = 3
 lto = "fat"
 codegen-units = 1
