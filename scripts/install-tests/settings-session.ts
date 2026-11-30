@@ -42,7 +42,11 @@ for (const entry of await fs.readdir(path.join(process.cwd(), "packages"), { wit
 	} catch {}
 }
 for (const [name, target] of linkTargets) {
-	for (const scope of [probeScope, path.join(process.cwd(), "node_modules", "@linxiraos")]) {
+	for (const scope of [
+		probeScope,
+		path.join(cwd, "node_modules", "@linxiraos"),
+		path.join(process.cwd(), "node_modules", "@linxiraos"),
+	]) {
 		const link = path.join(scope, name);
 		try {
 			await fs.lstat(link);
@@ -230,7 +234,12 @@ export default function (api) {
 				XDG_DATA_HOME: path.join(work, "xdg"),
 				ZETA_CODING_AGENT_DIR: agentDir,
 				TMPDIR: work,
-				NODE_PATH: [probeModules, path.join(process.cwd(), "node_modules"), process.env.NODE_PATH]
+				NODE_PATH: [
+					probeModules,
+					path.join(cwd, "node_modules"),
+					path.join(process.cwd(), "node_modules"),
+					process.env.NODE_PATH,
+				]
 					.filter(Boolean)
 					.join(path.delimiter),
 				ANTHROPIC_API_KEY: "offline-fixture-key",
