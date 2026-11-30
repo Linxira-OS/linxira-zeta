@@ -4,7 +4,16 @@
 
 ### Changed
 
-- Version 1.5.18 lockstep release; no package-specific source change.
+- Aligned provider, auth, and caching behavior with the OMP 19.3 runtime integration.
+- Version 1.5.17 lockstep release; no package-specific source change.
+- Included in Zeta 1.5.13; no package-specific user-visible changes.
+
+### Fixed
+
+- With several Devin logins, omp now prefers a login with daily or weekly quota left; a login past its quota that its on-demand balance still funds comes next, and one with no balance is skipped until its quota resets ([#19929](https://github.com/Linxira-OS/linxira-zeta/pull/19929) by [@will-bogusz](https://github.com/will-bogusz))
+- Devin logins now store the account's email, user id and organization, so two organizations under one email show as two accounts in `omp usage` and `auth.accountPolicies` can name each; sign in again to identify an existing login ([#19928](https://github.com/Linxira-OS/linxira-zeta/pull/19928) by [@will-bogusz](https://github.com/will-bogusz))
+- Anthropic requests with no messages now fail locally with the model, provider, and how many messages arrived, instead of a bare `400 "messages is required"` ([#19881](https://github.com/Linxira-OS/linxira-zeta/pull/19881) by [@FnSGit](https://github.com/FnSGit))
+- Usage reports of a provider an extension registers now survive across omp processes. Registering a provider's first usage adapter no longer discards the reports another process cached for it, so each new session stops re-probing the provider's usage endpoint; replacing an existing adapter still invalidates them ([#20030](https://github.com/Linxira-OS/linxira-zeta/pull/20030) by [@ahsanatha](https://github.com/ahsanatha))
 
 ## [19.3.0] - 2026-11-28
 
@@ -110,6 +119,12 @@ Older entries are archived in [packages/ai/CHANGELOG.md@de21c0ac454b](https://gi
 
 ## [1.5.19] - 2026-11-30
 
+### Changed
+
+- Version 1.5.18 lockstep release; no package-specific source change.
+
+## [1.5.19] - 2026-11-30
+
 ### Added
 
 - Added scoped clients to `startAuthGateway` (`clients`, `setClients`): each client bearer is limited to its own models and OAuth accounts, with no fallback to other accounts or API keys, and request log lines name the client and the credential a request started on ([#5098](https://github.com/Linxira-OS/linxira-zeta/issues/5098), [#15900](https://github.com/Linxira-OS/linxira-zeta/pull/15900) by [@alphastorm](https://github.com/alphastorm))
@@ -125,18 +140,6 @@ Older entries are archived in [packages/ai/CHANGELOG.md@de21c0ac454b](https://gi
 
 Older entries are archived in [packages/ai/CHANGELOG.md@15b63dda377c](https://github.com/Linxira-OS/linxira-zeta/blob/15b63dda377c99cead82ce07d5aac567f2b413b3/packages/ai/CHANGELOG.md).
 
-## [1.5.19] - 2026-11-30
-
-### Changed
-
-- Aligned provider, auth, and caching behavior with the OMP 19.3 runtime integration.
-
-## [1.5.17] - 2026-11-28
-
-### Changed
-
-- Version 1.5.17 lockstep release; no package-specific source change.
-
 ## [1.5.16] - 2026-11-28
 
 ### Changed
@@ -150,21 +153,6 @@ Older entries are archived in [packages/ai/CHANGELOG.md@15b63dda377c](https://gi
 - Exported `shouldDropTruncatedThinkingOnlyAssistant` from `providers/transform-messages`, `isColdReplayableResponsesTurn` from `providers/openai-shared` and the new `openAIResponsesReplaysNativeHistory` from `providers/openai-responses`, so local token estimates can follow which turns replay drops and whether a session replays native history ([#15447](https://github.com/Linxira-OS/linxira-zeta/pull/15447) by [@will-bogusz](https://github.com/will-bogusz))
 - Added image support for native OpenAI Decisions and Workers AI judgments, prompted vision chat, and auth-gateway System One requests; images exceeding a judgment API's documented caps (e.g. Clef's 4 images, 4 MiB each) are rejected locally ([#15471](https://github.com/Linxira-OS/linxira-zeta/pull/15471) by [@anatoli-tsinovoy](https://github.com/anatoli-tsinovoy)).
 - `isSurvivingAssistant` in `providers/transform-messages`: whether an assistant turn reaches a replay, malformed tool calls dropped first, so callers outside `transformMessages` pick the same latest turn ([#15791](https://github.com/Linxira-OS/linxira-zeta/pull/15791) by [@will-bogusz](https://github.com/will-bogusz))
-
-## [1.5.14] - 2026-11-22
-
-### Fixed
-
-- With several Devin logins, omp now prefers a login with daily or weekly quota left; a login past its quota that its on-demand balance still funds comes next, and one with no balance is skipped until its quota resets ([#19929](https://github.com/Linxira-OS/linxira-zeta/pull/19929) by [@will-bogusz](https://github.com/will-bogusz))
-- Devin logins now store the account's email, user id and organization, so two organizations under one email show as two accounts in `omp usage` and `auth.accountPolicies` can name each; sign in again to identify an existing login ([#19928](https://github.com/Linxira-OS/linxira-zeta/pull/19928) by [@will-bogusz](https://github.com/will-bogusz))
-- Anthropic requests with no messages now fail locally with the model, provider, and how many messages arrived, instead of a bare `400 "messages is required"` ([#19881](https://github.com/Linxira-OS/linxira-zeta/pull/19881) by [@FnSGit](https://github.com/FnSGit))
-- Usage reports of a provider an extension registers now survive across omp processes. Registering a provider's first usage adapter no longer discards the reports another process cached for it, so each new session stops re-probing the provider's usage endpoint; replacing an existing adapter still invalidates them ([#20030](https://github.com/Linxira-OS/linxira-zeta/pull/20030) by [@ahsanatha](https://github.com/ahsanatha))
-
-## [1.5.13] - 2026-11-21
-
-### Changed
-
-- Included in Zeta 1.5.13; no package-specific user-visible changes.
 
 ## [1.5.10] - 2026-11-19
 

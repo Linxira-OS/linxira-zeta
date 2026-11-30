@@ -4,7 +4,7 @@
 
 ### Changed
 
-- Version 1.5.17 lockstep release; no package-specific source change.
+- Kept usage aggregation and the overview copy on Zeta product identity.
 
 ## [19.3.0] - 2026-11-28
 
@@ -55,13 +55,13 @@
 
 ### Changed
 
-- Version 1.5.16 lockstep release; no package-specific source change.
+- Version 1.5.17 lockstep release; no package-specific source change.
 
 ## [1.5.19] - 2026-11-30
 
 ### Changed
 
-- Kept usage aggregation and the overview copy on Zeta product identity.
+- Version 1.5.16 lockstep release; no package-specific source change.
 
 ## [1.5.15] - 2026-11-27
 

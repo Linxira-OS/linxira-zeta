@@ -4,7 +4,7 @@
 
 ### Changed
 
-- Kept local memory indexing on the Zeta session and agent-directory contracts.
+- Version 1.5.17 lockstep release; no package-specific source change.
 
 ## [19.3.0] - 2026-11-28
 
@@ -27,7 +27,7 @@
 
 ### Changed
 
-- Version 1.5.17 lockstep release; no package-specific source change.
+- Kept local memory indexing on the Zeta session and agent-directory contracts.
 
 ## [1.5.16] - 2026-11-28
 

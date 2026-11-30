@@ -2,18 +2,9 @@
 
 ## [1.5.19] - 2026-11-30
 
-### Added
+### Breaking Changes
 
-- `prepareQueuedMessages` receives which queue (`steering` or `followUp`) a batch came from ([#16026](https://github.com/Linxira-OS/linxira-zeta/pull/16026))
-- `Tokenizer.countLatestTurn`: counts a message as the transcript's latest assistant turn, which an Anthropic Messages replay keeps byte-for-byte ([#15791](https://github.com/Linxira-OS/linxira-zeta/pull/15791) by [@will-bogusz](https://github.com/will-bogusz))
-- `Agent.prioritizeSteering`: moves given pending steering messages ahead of older ones so one-at-a-time delivery takes them first ([#15642](https://github.com/Linxira-OS/linxira-zeta/pull/15642))
-- `AgentTool.formatApprovalDetails` receives `ApprovalDetailsOptions`; `compact: true` asks for untruncated bodies so a compact approval prompt can count their lines ([#15550](https://github.com/Linxira-OS/linxira-zeta/pull/15550) by [@H4vC](https://github.com/H4vC))
-- `AgentTool.delegationGuidance`: instructions a same-name extension replacement inherits in its description when it delegates to the native tool ([#15477](https://github.com/Linxira-OS/linxira-zeta/pull/15477) by [@iliaal](https://github.com/iliaal))
-- `CompactionPreparation.lastSummarizedEntryId` and `CompactionResult.providerReplayThroughEntryId`: a remote compaction that could only fit the history before the kept tail reports the last entry its native history covers; later entries replay normally ([#15712](https://github.com/Linxira-OS/linxira-zeta/pull/15712) by [@H4vC](https://github.com/H4vC))
-
-### Fixed
-
-- Fixed leaked DeepSeek DSML markup reaching saved history from reasoning blocks and from turns that also made a valid tool call ([#15485](https://github.com/Linxira-OS/linxira-zeta/issues/15485))
+- `applyShakeRegion()` and `applyShakeRegions()` take the replacement's token count (`replacementTokens`); a block rewrite of an assistant turn adds the tokens it removes to `elidedOutputTokens`, so a replayed Claude turn's count stays lowered after a reload ([#15446](https://github.com/Linxira-OS/linxira-zeta/pull/15446) by [@will-bogusz](https://github.com/will-bogusz))
 
 ## [19.3.0] - 2026-11-28
 
@@ -206,6 +197,21 @@ Initial release under @linxiraos scope. See previous releases at [badlogic/pi-mo
 
 ## [1.5.19] - 2026-11-30
 
+### Added
+
+- `prepareQueuedMessages` receives which queue (`steering` or `followUp`) a batch came from ([#16026](https://github.com/Linxira-OS/linxira-zeta/pull/16026))
+- `Tokenizer.countLatestTurn`: counts a message as the transcript's latest assistant turn, which an Anthropic Messages replay keeps byte-for-byte ([#15791](https://github.com/Linxira-OS/linxira-zeta/pull/15791) by [@will-bogusz](https://github.com/will-bogusz))
+- `Agent.prioritizeSteering`: moves given pending steering messages ahead of older ones so one-at-a-time delivery takes them first ([#15642](https://github.com/Linxira-OS/linxira-zeta/pull/15642))
+- `AgentTool.formatApprovalDetails` receives `ApprovalDetailsOptions`; `compact: true` asks for untruncated bodies so a compact approval prompt can count their lines ([#15550](https://github.com/Linxira-OS/linxira-zeta/pull/15550) by [@H4vC](https://github.com/H4vC))
+- `AgentTool.delegationGuidance`: instructions a same-name extension replacement inherits in its description when it delegates to the native tool ([#15477](https://github.com/Linxira-OS/linxira-zeta/pull/15477) by [@iliaal](https://github.com/iliaal))
+- `CompactionPreparation.lastSummarizedEntryId` and `CompactionResult.providerReplayThroughEntryId`: a remote compaction that could only fit the history before the kept tail reports the last entry its native history covers; later entries replay normally ([#15712](https://github.com/Linxira-OS/linxira-zeta/pull/15712) by [@H4vC](https://github.com/H4vC))
+
+### Fixed
+
+- Fixed leaked DeepSeek DSML markup reaching saved history from reasoning blocks and from turns that also made a valid tool call ([#15485](https://github.com/Linxira-OS/linxira-zeta/issues/15485))
+
+## [1.5.19] - 2026-11-30
+
 ### Breaking Changes
 
 - Removed `estimateImageContentTokens()` from `@linxiraos/pi-agent-core/image-tokens`; use `Tokenizer.imageTokens(size, detail)`, which prices with the reading model's catalog image rule ([#15446](https://github.com/Linxira-OS/linxira-zeta/pull/15446) by [@will-bogusz](https://github.com/will-bogusz))
@@ -216,10 +222,6 @@ Initial release under @linxiraos scope. See previous releases at [badlogic/pi-mo
 - Fixed Ollama chat history estimates counting stripped native thinking and missing foreign thinking replayed as text, which skewed compaction after model switches ([#16164](https://github.com/Linxira-OS/linxira-zeta/issues/16164))
 
 ## [1.5.19] - 2026-11-30
-
-### Breaking Changes
-
-- `applyShakeRegion()` and `applyShakeRegions()` take the replacement's token count (`replacementTokens`); a block rewrite of an assistant turn adds the tokens it removes to `elidedOutputTokens`, so a replayed Claude turn's count stays lowered after a reload ([#15446](https://github.com/Linxira-OS/linxira-zeta/pull/15446) by [@will-bogusz](https://github.com/will-bogusz))
 
 ### Changed
 

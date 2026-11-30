@@ -2,12 +2,13 @@
 
 ## [1.5.19] - 2026-11-30
 
-### Added
+### Changed
 
-- `/ambient` adds an opt-in TSP-only ASCII fish tank; it is off by default, never paints on plain ANSI hosts, and honors reduce-motion.
-- `modelAgents` and scoped `fallbackScopes` give each subagent and Vibe/Team role its own model, effort and fallback chain without migrating existing `modelRoles`.
-- Team Board reads the Team root's `.zeta/board` cards; Calendar reads `.zeta/calendar/events`; Mail reads `mail/*.eml` with a bounded text parser.
-- Settings -> General adds an Emoji labels switch; team tabs fall back to text-only labels when it is off.
+- Settings no longer adds a top-level Runtime page; identity and IM remain child pages of the existing Interaction settings.
+- The composer's More Models flyout links to model visibility, where exact `provider/model` entries can be hidden without hiding an entire provider.
+- The Windows desktop installer now repairs the Start Menu and desktop shortcut AppUserModelID, so the taskbar associates the running window with the Zeta icon.
+- Sidebar project names are explicitly left-aligned instead of inheriting the button's centered text alignment.
+- Release notes now start with a user-facing summary; technical traceability is folded at the end.
 
 ## [19.3.0] - 2026-11-28
 
@@ -172,6 +173,15 @@
 
 ### Added
 
+- `/ambient` adds an opt-in TSP-only ASCII fish tank; it is off by default, never paints on plain ANSI hosts, and honors reduce-motion.
+- `modelAgents` and scoped `fallbackScopes` give each subagent and Vibe/Team role its own model, effort and fallback chain without migrating existing `modelRoles`.
+- Team Board reads the Team root's `.zeta/board` cards; Calendar reads `.zeta/calendar/events`; Mail reads `mail/*.eml` with a bounded text parser.
+- Settings -> General adds an Emoji labels switch; team tabs fall back to text-only labels when it is off.
+
+## [1.5.19] - 2026-11-30
+
+### Added
+
 - `/cd` completion and the directory picker cover POSIX `/`, refreshed mounts, pins and roots; directory caching is bounded and invalidatable.
 - The sidebar includes cached Git status and an unread BTW entry; third-party widgets stay opt-in.
 - `/btw queue` (also `/btw list`) opens a side-question drawer: unread and recent questions with answer previews, Enter opens one in BTW history, `i` adds a bounded context pack to the draft, `x` dismisses, and `/btw open <id>` / `/btw dismiss <id>` work by id. The unread count is published as `btwQueueUnread` for a status-line or side-region BTW entry.
@@ -249,11 +259,6 @@
 - Plan mode is no longer armed from guessed wording. It requires a visible Ask confirmation (`plan_mode=yes`, any language) or the user's `/plan` / `/ultra plan` command; timeouts and simple proposal/方案 requests do not count. Writing `local://<slug>-plan.md` outside active plan mode is rejected.
 - Backend mode is on by default. A TUI connects to a reachable machine-wide backend without starting one, and falls back to its own local process when none is running; explicit `--backend`/`--attach` still fails closed. The Desktop install owns the login item by default; npm keeps the bundled-only OS autostart gate.
 - BTW answers can be sent back to the working main agent: `C` sends only the latest answer, the panel menu can send the full question/answer conversation or multiple space-selected topics, and the complete transcript can be copied. Escape stops only the current BTW lane; Backspace returns to the coding-agent page.
-- Settings no longer adds a top-level Runtime page; identity and IM remain child pages of the existing Interaction settings.
-- The composer's More Models flyout links to model visibility, where exact `provider/model` entries can be hidden without hiding an entire provider.
-- The Windows desktop installer now repairs the Start Menu and desktop shortcut AppUserModelID, so the taskbar associates the running window with the Zeta icon.
-- Sidebar project names are explicitly left-aligned instead of inheriting the button's centered text alignment.
-- Release notes now start with a user-facing summary; technical traceability is folded at the end.
 
 ## [1.5.12] - 2026-11-20
 

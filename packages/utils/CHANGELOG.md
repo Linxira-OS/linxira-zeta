@@ -2,10 +2,9 @@
 
 ## [1.5.19] - 2026-11-30
 
-### Fixed
+### Changed
 
-- Fixed `parseHTML` treating `<link>` in RSS/Atom documents as an HTML void element, which dropped the URL text of RSS `<link>…</link>` ([#15954](https://github.com/Linxira-OS/linxira-zeta/issues/15954))
-- Fixed an unhandled rejection when a subprocess is spawned with an already-aborted signal ([#15750](https://github.com/Linxira-OS/linxira-zeta/pull/15750) by [@harshaygadekar](https://github.com/harshaygadekar))
+- Included in Zeta 1.5.12; no package-specific user-visible changes.
 
 ## [19.3.0] - 2026-11-28
 
@@ -63,6 +62,13 @@
 
 ## [1.5.19] - 2026-11-30
 
+### Fixed
+
+- Fixed `parseHTML` treating `<link>` in RSS/Atom documents as an HTML void element, which dropped the URL text of RSS `<link>…</link>` ([#15954](https://github.com/Linxira-OS/linxira-zeta/issues/15954))
+- Fixed an unhandled rejection when a subprocess is spawned with an already-aborted signal ([#15750](https://github.com/Linxira-OS/linxira-zeta/pull/15750) by [@harshaygadekar](https://github.com/harshaygadekar))
+
+## [1.5.19] - 2026-11-30
+
 ### Changed
 
 - Released as part of Zeta 1.5.11; no package-specific user-visible changes.
@@ -113,7 +119,6 @@
 ### Changed
 
 - Aligned with the OMP 19.2 runtime merge and the Zeta 1.5.15 version line.
-- Included in Zeta 1.5.12; no package-specific user-visible changes.
 
 ## [1.5.10] - 2026-11-19
 

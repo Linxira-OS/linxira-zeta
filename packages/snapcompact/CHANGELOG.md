@@ -2,6 +2,14 @@
 
 ## [1.5.19] - 2026-11-30
 
+### Changed
+
+- `compact()` splits its synchronous work into two `compaction.snapcompact` loop phases (building the archive source, then planning the layout) with an event-loop turn between them, shortening the longest main-thread block on long histories ([#15689](https://github.com/Linxira-OS/linxira-zeta/issues/15689), [#18867](https://github.com/Linxira-OS/linxira-zeta/pull/18867) by [@wolfiesch](https://github.com/wolfiesch))
+- Included in Zeta 1.5.12; no package-specific user-visible changes.
+- Aligned with the OMP 19.2 runtime merge and the Zeta 1.5.15 version line.
+- Included in Zeta 1.5.13; no package-specific user-visible changes.
+- Version 1.5.17 lockstep release; no package-specific source change.
+
 ## [19.3.0] - 2026-11-28
 
 ### Breaking Changes
@@ -36,16 +44,6 @@
 ### Changed
 
 - Kept compaction layouts and font selection on the Zeta TUI contract.
-- `compact()` splits its synchronous work into two `compaction.snapcompact` loop phases (building the archive source, then planning the layout) with an event-loop turn between them, shortening the longest main-thread block on long histories ([#15689](https://github.com/Linxira-OS/linxira-zeta/issues/15689), [#18867](https://github.com/Linxira-OS/linxira-zeta/pull/18867) by [@wolfiesch](https://github.com/wolfiesch))
-- Included in Zeta 1.5.12; no package-specific user-visible changes.
-- Aligned with the OMP 19.2 runtime merge and the Zeta 1.5.15 version line.
-- Included in Zeta 1.5.13; no package-specific user-visible changes.
-
-## [1.5.17] - 2026-11-28
-
-### Changed
-
-- Version 1.5.17 lockstep release; no package-specific source change.
 
 ## [1.5.16] - 2026-11-28
 
