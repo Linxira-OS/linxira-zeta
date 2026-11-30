@@ -58,7 +58,7 @@ import { currentTheme } from "@linxiraos/pi-tui/theme/runtime";
 export { isSourceCheckout };
 
 const PACKAGE = "@linxiraos/zeta";
-const HOMEBREW_FORMULA = "can1357/tap/omp";
+const HOMEBREW_FORMULA = "can1357/tap/zeta";
 const MISE_TOOL = "github:can1357/oh-my-pi";
 const NIX_STORE_DIR = "/nix/store";
 const RELEASE_METADATA_TIMEOUT_MS = 30_000;
@@ -79,6 +79,15 @@ const NATIVES_PACKAGE = "@linxiraos/pi-natives";
  * source of truth so the update path stays free of cross-package imports.
  */
 const SHIPPED_NATIVE_TAGS: ReadonlySet<string> = new Set(["linux-x64", "win32-x64"]);
+/** Every platform leaf the release matrix has ever published; cleanup removes old leaves too. */
+const NATIVE_LEAF_TAGS: ReadonlySet<string> = new Set([
+	"linux-x64",
+	"linux-arm64",
+	"darwin-x64",
+	"darwin-arm64",
+	"win32-x64",
+	"win32-arm64",
+]);
 
 function currentNativeTag(): string {
 	return `${process.platform}-${process.arch}`;
@@ -1425,9 +1434,7 @@ export function buildRenameCleanupPackages(
 	nativeTag: string = currentNativeTag(),
 ): string[] {
 	const old = [PACKAGE, NATIVES_PACKAGE];
-	if (SHIPPED_NATIVE_TAGS.has(nativeTag)) {
-		old.push(`${NATIVES_PACKAGE}-${nativeTag}`);
-	}
+	if (NATIVE_LEAF_TAGS.has(nativeTag)) old.push(`${NATIVES_PACKAGE}-${nativeTag}`);
 	const newLeaf = `${packages.natives}-${nativeTag}`;
 	return old.filter(name => name !== packages.pkg && name !== packages.natives && name !== newLeaf);
 }
@@ -1919,10 +1926,10 @@ export async function updateViaBinaryAt(
  * launching the replaced install.
  */
 const SHIM_FORWARDERS: Record<string, string> = {
-	"": `#!/bin/sh\nexec "$(dirname "$0")/${APP_NAME}.exe" "$@"\n`,
-	".cmd": `@"%~dp0${APP_NAME}.exe" %*\r\n`,
-	".bat": `@"%~dp0${APP_NAME}.exe" %*\r\n`,
-	".ps1": `& "$PSScriptRoot\\${APP_NAME}.exe" @args\nexit $LASTEXITCODE\n`,
+	"": `#!/bin/sh\nexec "$(dirname "$0")/${CLI_BIN_NAME}.exe" "$@"\n`,
+	".cmd": `@"%~dp0${CLI_BIN_NAME}.exe" %*\r\n`,
+	".bat": `@"%~dp0${CLI_BIN_NAME}.exe" %*\r\n`,
+	".ps1": `& "$PSScriptRoot\\${CLI_BIN_NAME}.exe" @args\nexit $LASTEXITCODE\n`,
 };
 
 /**
@@ -1945,7 +1952,7 @@ export async function updateViaShimTakeover(
 	options: BuildDownloadOptions & { verifyBinary?: typeof verifyBinaryAtPath } = {},
 ): Promise<void> {
 	const launcherDir = path.dirname(shimPath);
-	const exePath = path.join(launcherDir, `${APP_NAME}.exe`);
+	const exePath = path.join(launcherDir, `${CLI_BIN_NAME}.exe`);
 	const attempt = `${Date.now()}.${process.pid}.${updateAttemptSeq++}`;
 	const tempPath = `${exePath}.${attempt}.new`;
 	await downloadBuild(build, { basePath: exePath, patchPath: `${exePath}.${attempt}.patch`, tempPath }, options);
@@ -1956,7 +1963,7 @@ export async function updateViaShimTakeover(
 	// never retire the same shims or reclaim a live run's backup before its
 	// verification can roll it back.
 	const verification = await withFileLock(exePath, async () => {
-		console.log(chalk.dim(`Installing ${APP_NAME}.exe beside the script launcher...`));
+		console.log(chalk.dim(`Installing ${CLI_BIN_NAME}.exe beside the script launcher...`));
 		await fs.promises.rename(tempPath, exePath);
 		// Retire the shims so PATH resolution lands on the new exe. Renamed, not
 		// deleted: restorable on verification failure, and Windows permits
@@ -1967,7 +1974,7 @@ export async function updateViaShimTakeover(
 		const backupSuffix = `${attempt}.bak`;
 		const retired: Array<{ launcher: string; backup: string }> = [];
 		for (const ext of ["", ".cmd", ".ps1", ".bat"]) {
-			const launcher = path.join(launcherDir, `${APP_NAME}${ext}`);
+			const launcher = path.join(launcherDir, `${CLI_BIN_NAME}${ext}`);
 			const backup = `${launcher}.${backupSuffix}`;
 			try {
 				await fs.promises.rename(launcher, backup);
@@ -2010,7 +2017,7 @@ export async function updateViaShimTakeover(
 		}
 		// Reclaim exe backups and retired-shim leftovers from earlier attempts.
 		for (const ext of [".exe", "", ".cmd", ".ps1", ".bat"]) {
-			await sweepStaleUpdateArtifacts(path.join(launcherDir, `${APP_NAME}${ext}`));
+			await sweepStaleUpdateArtifacts(path.join(launcherDir, `${CLI_BIN_NAME}${ext}`));
 		}
 		return verification;
 	});

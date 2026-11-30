@@ -15,6 +15,42 @@ const agentDir = path.join(work, "agent");
 // workspace imports the extension's public entry points use.
 const extensionPath = path.join(process.cwd(), `.zeta-settings-session-${process.pid}.mjs`);
 const resultPath = path.join(work, "result.json");
+// The installed CLI resolves workspace packages from its own install root.
+// A probe launched from a checkout can miss a transitive workspace symlink
+// (notably `@linxiraos/pi-utils`); expose the same names through NODE_PATH so
+// the public extension entry points use the install's dependency graph.
+const probeModules = path.join(work, "probe-node_modules");
+const probeScope = path.join(probeModules, "@linxiraos");
+await fs.mkdir(probeScope, { recursive: true });
+const linkTargets = new Map<string, string>();
+async function addScopeDir(dir: string): Promise<void> {
+	try {
+		for (const entry of await fs.readdir(dir, { withFileTypes: true })) {
+			if (entry.isDirectory() || entry.isSymbolicLink()) linkTargets.set(entry.name, path.join(dir, entry.name));
+		}
+	} catch {}
+}
+await addScopeDir(path.join(process.cwd(), "node_modules", "@linxiraos"));
+for (const entry of await fs.readdir(path.join(process.cwd(), "packages"), { withFileTypes: true }).catch(() => [])) {
+	if (!entry.isDirectory()) continue;
+	const packageJson = path.join(process.cwd(), "packages", entry.name, "package.json");
+	try {
+		const manifest = (await Bun.file(packageJson).json()) as { name?: unknown };
+		if (typeof manifest.name === "string" && manifest.name.startsWith("@linxiraos/")) {
+			linkTargets.set(manifest.name.slice("@linxiraos/".length), path.join(process.cwd(), "packages", entry.name));
+		}
+	} catch {}
+}
+for (const [name, target] of linkTargets) {
+	const link = path.join(probeScope, name);
+	try {
+		await fs.lstat(link);
+	} catch {
+		try {
+			await fs.symlink(target, link, process.platform === "win32" ? "junction" : "dir");
+		} catch {}
+	}
+}
 
 // A local OpenAI-compatible fixture exercises the native task's resolved model
 // without credentials or network services. Unstructured subagents return their
@@ -191,7 +227,7 @@ export default function (api) {
 				XDG_DATA_HOME: path.join(work, "xdg"),
 				ZETA_CODING_AGENT_DIR: agentDir,
 				TMPDIR: work,
-				NODE_PATH: [path.join(process.cwd(), "node_modules"), process.env.NODE_PATH]
+				NODE_PATH: [probeModules, path.join(process.cwd(), "node_modules"), process.env.NODE_PATH]
 					.filter(Boolean)
 					.join(path.delimiter),
 				ANTHROPIC_API_KEY: "offline-fixture-key",
