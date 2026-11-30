@@ -573,6 +573,14 @@ export class TspHost {
 		return this.#snapshot;
 	}
 
+	/** Bring one live surface to the viewport (the mount's surface tabs). */
+	activateSurface(id: string): void {
+		const surface = this.#surfaces.get(id);
+		if (!surface || surface.kept || this.#activeSurfaceId === id) return;
+		this.#activate(id);
+		this.#emit();
+	}
+
 	/** Subscribe to state changes; returns an unsubscribe function. */
 	subscribe(listener: SnapshotListener): () => void {
 		this.#listeners.add(listener);
