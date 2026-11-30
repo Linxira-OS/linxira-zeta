@@ -10,7 +10,7 @@ assert(cli.length > 0, "Usage: bun scripts/install-tests/settings-session.ts <cl
 const work = await fs.mkdtemp(path.join(os.tmpdir(), "zeta-settings-session-"));
 const cwd = path.join(work, "project");
 const agentDir = path.join(work, "agent");
-const extensionPath = path.join(work, "probe.mjs");
+const extensionPath = path.join(cwd, "probe.mjs");
 const resultPath = path.join(work, "result.json");
 
 // A local OpenAI-compatible fixture exercises the native task's resolved model
