@@ -79,7 +79,7 @@ import { resolvePlanModelTransition } from "../plan-mode/model-transition";
 import { type ApprovalGrantStore, getApprovalGrants } from "../tools/approval-cache";
 import type { MCPEvalNamespaceCatalog } from "../mcp/eval-namespaces";
 import { TrackingRecorder } from "../tools/tracking";
-import { journalCompletion } from "./model-usage-journal";
+import { completionRecord, journalCompletion } from "./model-usage-journal";
 import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
@@ -15149,6 +15149,7 @@ export class AgentSession implements SettingsScope, AgentViewSession {
 					usage: message.usage,
 					stopReason: message.stopReason,
 					errorMessage: message.errorMessage,
+					completion: completionRecord(undefined, message),
 				},
 				owner,
 			);
