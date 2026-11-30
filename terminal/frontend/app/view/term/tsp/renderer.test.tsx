@@ -687,3 +687,46 @@ describe("kind coverage", () => {
 		}
 	});
 });
+
+describe("TspSurface extended conversation kinds", () => {
+	it("renders block, message, attachment, trace, stacktrace, suggestions and questions", () => {
+		const markup = render([
+			node("block", "block", {}, [node("block-text", "text", { text: "inside block" })]),
+			node("message", "message", { author: "Zeta", time: "now", status: "sent" }, [
+				node("message-text", "text", { text: "hello" }),
+			]),
+			node("attachment", "attachment", {
+				name: "report.txt",
+				mime: "text/plain",
+				size: "12 B",
+				url: "https://example.com/report.txt",
+			}),
+			node("trace", "trace", {
+				title: "Tool trace",
+				status: "ok",
+				lines: [{ id: "l1", title: "read", target: "a.ts", status: "done" }],
+			}),
+			node("stack", "stacktrace", {
+				error: { type: "TypeError", message: "boom" },
+				frames: [{ fn: "run", file: "a.ts", line: 3, col: 1 }],
+			}),
+			node("suggestions", "suggestions", { items: [{ id: "s1", text: "Try again" }] }),
+			node("questions", "questions", { items: [{ id: "q1", question: "Continue?" }] }),
+		]);
+		for (const marker of [
+			"tsp-block",
+			"tsp-message",
+			"tsp-attachment",
+			"tsp-trace",
+			"tsp-stacktrace",
+			"tsp-suggestions",
+			"tsp-questions",
+		]) {
+			expect(markup).toContain(marker);
+		}
+		expect(markup).not.toContain("tsp-unknown-label");
+		expect(markup).toContain("Try again");
+		expect(markup).toContain("Continue?");
+		expect(markup).toContain("TypeError: boom");
+	});
+});
