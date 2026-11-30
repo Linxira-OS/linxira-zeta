@@ -1,10 +1,10 @@
 import { describe, expect, it } from "bun:test";
 import * as fs from "node:fs/promises";
 import * as path from "node:path";
-import { syncAllSessions } from "@linxiraos/zeta-stats/aggregator";
-import { closeDb, getRecentRequests, initDb, insertMessageStats } from "@linxiraos/zeta-stats/db";
-import { parseSessionFile } from "@linxiraos/zeta-stats/parser";
-import { handleApi } from "@linxiraos/zeta-stats/server";
+import { syncAllSessions } from "@linxiraos/pi-stats/aggregator";
+import { closeDb, getRecentRequests, initDb, insertMessageStats } from "@linxiraos/pi-stats/db";
+import { parseSessionFile } from "@linxiraos/pi-stats/parser";
+import { handleApi } from "@linxiraos/pi-stats/server";
 import { getSessionsDir } from "@linxiraos/pi-utils";
 import { installStatsTestIsolation } from "./helpers/temp-agent";
 

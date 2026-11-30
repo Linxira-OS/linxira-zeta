@@ -1,8 +1,8 @@
 import { describe, expect, it } from "bun:test";
-import { getOverviewStats } from "@linxiraos/zeta-stats/aggregator";
-import { initDb, insertMessageStats } from "@linxiraos/zeta-stats/db";
-import { refreshRollups } from "@linxiraos/zeta-stats/rollup";
-import type { AgentType, DashboardStats, MessageStats, UsageAttributionTotals } from "@linxiraos/zeta-stats/types";
+import { getOverviewStats } from "@linxiraos/pi-stats/aggregator";
+import { initDb, insertMessageStats } from "@linxiraos/pi-stats/db";
+import { refreshRollups } from "@linxiraos/pi-stats/rollup";
+import type { AgentType, DashboardStats, MessageStats, UsageAttributionTotals } from "@linxiraos/pi-stats/types";
 import { installStatsTestIsolation } from "./helpers/temp-agent";
 
 installStatsTestIsolation("@pi-stats-side-channels-");

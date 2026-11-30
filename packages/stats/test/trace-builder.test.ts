@@ -8,15 +8,15 @@
 import { describe, expect, it } from "bun:test";
 import * as fs from "node:fs/promises";
 import * as path from "node:path";
-import { syncAllSessions } from "@linxiraos/zeta-stats/aggregator";
+import { syncAllSessions } from "@linxiraos/pi-stats/aggregator";
 import {
 	buildSessionTrace,
 	buildSessionTraceFromSnapshots,
 	getTraceEntry,
 	listSessionSummaries,
 	TracePathError,
-} from "@linxiraos/zeta-stats/trace";
-import type { SessionEntry, SessionHeader } from "@linxiraos/zeta-stats/types";
+} from "@linxiraos/pi-stats/trace";
+import type { SessionEntry, SessionHeader } from "@linxiraos/pi-stats/types";
 import { getSessionsDir } from "@linxiraos/pi-utils";
 import { installStatsTestIsolation } from "./helpers/temp-agent";
 

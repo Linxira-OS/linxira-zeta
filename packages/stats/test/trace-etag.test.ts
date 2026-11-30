@@ -8,8 +8,8 @@
 import { describe, expect, it } from "bun:test";
 import * as fs from "node:fs/promises";
 import * as path from "node:path";
-import { handleApi } from "@linxiraos/zeta-stats/server";
-import { buildSessionTrace, TRACE_ETAG_VERSION, traceFingerprintForEtag } from "@linxiraos/zeta-stats/trace";
+import { handleApi } from "@linxiraos/pi-stats/server";
+import { buildSessionTrace, TRACE_ETAG_VERSION, traceFingerprintForEtag } from "@linxiraos/pi-stats/trace";
 import { getSessionsDir } from "@linxiraos/pi-utils";
 import { installStatsTestIsolation } from "./helpers/temp-agent";
 

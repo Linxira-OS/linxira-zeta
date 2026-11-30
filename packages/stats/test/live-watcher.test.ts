@@ -1,9 +1,9 @@
 import { describe, expect, it } from "bun:test";
 import * as fs from "node:fs/promises";
 import * as path from "node:path";
-import { getRecentRequests, initDb } from "@linxiraos/zeta-stats/db";
-import { StatsLive } from "@linxiraos/zeta-stats/live";
-import type { LiveStatus } from "@linxiraos/zeta-stats/shared-types";
+import { getRecentRequests, initDb } from "@linxiraos/pi-stats/db";
+import { StatsLive } from "@linxiraos/pi-stats/live";
+import type { LiveStatus } from "@linxiraos/pi-stats/shared-types";
 import { getSessionsDir } from "@linxiraos/pi-utils";
 import { installStatsTestIsolation } from "./helpers/temp-agent";
 

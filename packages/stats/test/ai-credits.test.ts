@@ -1,7 +1,7 @@
 import { describe, expect, it } from "bun:test";
-import { initDb, insertMessageStats } from "@linxiraos/zeta-stats/db";
-import { getOverallStats, getStatsByProvider, refreshRollups } from "@linxiraos/zeta-stats/rollup";
-import type { MessageStats } from "@linxiraos/zeta-stats/types";
+import { initDb, insertMessageStats } from "@linxiraos/pi-stats/db";
+import { getOverallStats, getStatsByProvider, refreshRollups } from "@linxiraos/pi-stats/rollup";
+import type { MessageStats } from "@linxiraos/pi-stats/types";
 import { installStatsTestIsolation } from "./helpers/temp-agent";
 
 installStatsTestIsolation("@pi-stats-ai-credits-");

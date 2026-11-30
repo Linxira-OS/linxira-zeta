@@ -1,7 +1,7 @@
 import { describe, expect, it } from "bun:test";
-import { getDashboardStats, getFolderStats } from "@linxiraos/zeta-stats/aggregator";
-import { initDb, insertMessageStats } from "@linxiraos/zeta-stats/db";
-import type { MessageStats } from "@linxiraos/zeta-stats/types";
+import { getDashboardStats, getFolderStats } from "@linxiraos/pi-stats/aggregator";
+import { initDb, insertMessageStats } from "@linxiraos/pi-stats/db";
+import type { MessageStats } from "@linxiraos/pi-stats/types";
 import { installStatsTestIsolation } from "./helpers/temp-agent";
 
 installStatsTestIsolation("@pi-stats-db-range-");
