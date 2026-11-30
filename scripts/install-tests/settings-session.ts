@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import * as fs from "node:fs/promises";
 import * as os from "node:os";
 import * as path from "node:path";
+import { createRequire } from "node:module";
 
 // Run the supplied CLI, never import the SDK into this driver. Extensions must
 // cross the same package boundary as an installed user's extension.
@@ -10,8 +11,14 @@ assert(cli.length > 0, "Usage: bun scripts/install-tests/settings-session.ts <cl
 const work = await fs.mkdtemp(path.join(os.tmpdir(), "zeta-settings-session-"));
 const cwd = path.join(work, "project");
 const agentDir = path.join(work, "agent");
-// Resolve the host package from the invoked install root (the tarball app or the workspace), not the temp cwd.
-const extensionPath = path.join(process.cwd(), `.zeta-settings-session-${process.pid}.mjs`);
+// Resolve the host package from the invoked install root (the tarball app or
+// the workspace), then place the extension beside its real files. Importing
+// the public package from a temp cwd found `@linxiraos/zeta` but not its
+// transitively imported `@linxiraos/pi-utils`; the package directory has the
+// same resolution chain the installed CLI itself uses.
+const requireFromCwd = createRequire(path.join(process.cwd(), "package.json"));
+const hostPackageDir = path.dirname(requireFromCwd.resolve("@linxiraos/zeta"));
+const extensionPath = path.join(hostPackageDir, `.zeta-settings-session-${process.pid}.mjs`);
 const resultPath = path.join(work, "result.json");
 
 // A local OpenAI-compatible fixture exercises the native task's resolved model
