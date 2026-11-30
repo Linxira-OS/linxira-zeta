@@ -2090,7 +2090,7 @@ export const en = {
 	cmdContext: "Show estimated context usage breakdown",
 	cmdExtensions: "Open Extension Control Center dashboard",
 	cmdAgents: "Open the agents hub (per-agent model, prewalk, and advisor)",
-	cmdTeam: "Team mode and the legacy Team Hub",
+	cmdTeam: "Team mode, workspace, personas and plans",
 	cmdTeamHome: "Open the multi-Team workspace",
 	cmdTeamStatus: "Team status, personas and plans",
 	cmdTeamPersona: "List, create, import, inspect or promote Team personas",
@@ -2104,7 +2104,7 @@ export const en = {
 	cmdInitZetaTeam: "Initialize a complete Team with a plan, journal, rollback, and doctor check",
 	cmdTeamWorker: "Start/stop the opt-in Team task worker for this engineer worktree session",
 	teamHubUsage:
-		"Usage: /team [home|status|persona|plan|profile|memory|on|off|hub] — Team workspace, personas and plans.",
+		"Usage: /team [status|on|off|hub|worker|init|persona|plan|profile|memory|identity] — Team toggle, workspace, workers, personas and plans.",
 	cmdFork: "Fork this session, or open it in a multiplexer pane or window",
 	cmdForkPane: "Open the fork in a new terminal pane",
 	cmdForkWindow: "Open the fork in a new multiplexer window",
