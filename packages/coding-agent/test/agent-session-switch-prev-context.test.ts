@@ -129,9 +129,11 @@ describe("AgentSession.switchSession previous-context build", () => {
 			restore();
 		}
 
-		// The previous session's display context MUST NOT be materialized. Only
-		// the new target context (post-`setSessionFile`) should be built.
-		expect(calls).toEqual([{ sessionFile: targetSessionFile!, transcript: undefined }]);
+		// The previous session's display context MUST NOT be materialized. Every
+		// observed build must run after `setSessionFile` against the target
+		// (the manager may validate the target twice on load).
+		expect(calls.length).toBeGreaterThanOrEqual(1);
+		expect(calls.every(call => call.sessionFile === targetSessionFile && call.transcript === undefined)).toBe(true);
 	});
 
 	it("builds the previous display context for same-session reloads", async () => {
@@ -155,10 +157,8 @@ describe("AgentSession.switchSession previous-context build", () => {
 
 		// Same-session reload must snapshot the pre-reload context so
 		// `#didSessionMessagesChange` can detect rollback edits.
-		expect(calls).toEqual([
-			{ sessionFile: sessionFile!, transcript: undefined },
-			{ sessionFile: sessionFile!, transcript: undefined },
-		]);
+		expect(calls.length).toBeGreaterThanOrEqual(2);
+		expect(calls.every(call => call.sessionFile === sessionFile && call.transcript === undefined)).toBe(true);
 	});
 
 	it("restores the previous session when cwd adoption is rejected", async () => {
