@@ -1,4 +1,5 @@
 import { errorMessage } from "@linxiraos/pi-utils";
+import { M } from "../i18n";
 import { clearSubmittedText } from "./helpers/draft";
 import { reset as resetCapabilities } from "../capability";
 import {
@@ -517,7 +518,7 @@ export const BUILTIN_MARKETPLACE_SLASH_COMMANDS: ReadonlyArray<SlashCommandSpec>
 	{
 		name: "reload-plugins",
 		icon: "restart",
-		description: "Reload plugin skills, commands, agents, and MCP (restart for extension hooks/tools)",
+		description: () => M.cmdReloadPluginsFull,
 		acpDescription: "Reload plugin skills and commands (restart for extension hooks/tools)",
 		handle: async (_command, runtime) => {
 			await runtime.reloadPlugins();

@@ -20,6 +20,7 @@ import {
 	isEnoent,
 	logger,
 	pathIsWithinLexical,
+	shippedCliAssetName,
 	VERSION,
 	WhichCachePolicy,
 } from "@linxiraos/pi-utils";
@@ -2144,6 +2145,13 @@ function announceOffer(version: string, request: UpdateRequest): boolean {
 	return true;
 }
 
+/** Reject a platform the release matrix publishes no standalone CLI asset for. */
+function assertShippedBinaryHost(): void {
+	if (shippedCliAssetName(process.platform, process.arch) === undefined) {
+		throw new Error(`No standalone ${CLI_BIN_NAME} binary is published for ${process.platform}-${process.arch}.`);
+	}
+}
+
 /**
  * Update a standalone binary install from the build service: the newest build
  * on the channel, asked with the installed version so the answer can carry a
@@ -2154,6 +2162,7 @@ async function runBinaryUpdate(
 	targetError: unknown,
 	request: UpdateRequest,
 ): Promise<UpdateOutcome> {
+	assertShippedBinaryHost();
 	let build: BuildAnswer;
 	try {
 		const fromVersion = target ? await installedBuildVersion(target.path) : VERSION;
@@ -2194,6 +2203,7 @@ async function updateToStandaloneBinary(
 	channel: UpdateChannel,
 	onProgress?: UpdateProgressListener,
 ): Promise<string> {
+	assertShippedBinaryHost();
 	const target = await resolveUpdateTarget({ allowPackageManagers: false });
 	const fromVersion = target.method === "binary" ? await installedBuildVersion(target.path) : VERSION;
 	const build = await fetchBuild({ channel }, { fromVersion });

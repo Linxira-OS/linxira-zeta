@@ -1940,6 +1940,25 @@ export interface Messages {
 	cmdExportHtml: string;
 	cmdDumpTranscript: string;
 	cmdShare: string;
+	cmdShareLink: string;
+	cmdCollabLive: string;
+	cmdCollabView: string;
+	cmdCollabStatus: string;
+	cmdCollabStop: string;
+	cmdCollabJoin: string;
+	cmdCollabLeave: string;
+	cmdRecordPlay: string;
+	cmdCompactHandoff: string;
+	cmdMoveToDir: string;
+	cmdRestart: string;
+	cmdReloadPluginsFull: string;
+	cmdReloadPluginSkills: string;
+	cmdComputerToggle: string;
+	cmdPrewalkReturn: string;
+	cmdSkillsHub: string;
+	cmdLearnedSkills: string;
+	cmdLearnDelete: string;
+
 	cmdCollabList: string;
 	cmdBrowserHeadless: string;
 	cmdBrowserVisible: string;

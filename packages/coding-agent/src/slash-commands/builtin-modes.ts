@@ -1,4 +1,5 @@
 import { clearSubmittedText, runWithDetachedDraft } from "./helpers/draft";
+import { M } from "../i18n";
 import * as path from "node:path";
 import { AgentBusyError } from "@linxiraos/pi-agent-core";
 import { errorMessage, prompt } from "@linxiraos/pi-utils";
@@ -77,7 +78,7 @@ function modeToggleTarget(arg: string, enabled: boolean): boolean | undefined {
 }
 
 /** Fast and Ultrafast toggle their own tier; the legacy `/fast ultra` always enables Ultrafast. */
-function speedToggle(name: "fast" | "ultrafast", description: string): SlashCommandSpec {
+function speedToggle(name: "fast" | "ultrafast", copy: string): SlashCommandSpec {
 	const hint = `Usage: /${name} [on|off]\nCheck status with /session info.`;
 	function toggle(args: string, session: AgentSession): string | undefined {
 		const arg = args.toLowerCase();
@@ -97,7 +98,7 @@ function speedToggle(name: "fast" | "ultrafast", description: string): SlashComm
 	return {
 		name,
 		icon: name === "ultrafast" ? "rocket" : "fast",
-		description,
+		description: () => copy,
 		allowArgs: true,
 		handle: async (command, runtime) => {
 			const message = toggle(command.args, runtime.session);
@@ -609,7 +610,7 @@ export const BUILTIN_MODE_SLASH_COMMANDS: ReadonlyArray<SlashCommandSpec> = [
 	{
 		name: "computer",
 		icon: "computer",
-		description: "Toggle computer use for this session",
+		description: () => M.cmdComputerToggle,
 		allowArgs: true,
 		handle: async (command, runtime) => {
 			const message = applyComputerUseCommand(command.args, runtime.session);
@@ -663,7 +664,7 @@ export const BUILTIN_MODE_SLASH_COMMANDS: ReadonlyArray<SlashCommandSpec> = [
 		subcommands: [
 			{
 				name: "restart",
-				description: "Return to the planning model and re-arm the handoff (default prewalk.from → prewalk.into)",
+				description: () => M.cmdPrewalkReturn,
 				usage: "[from] [into]",
 			},
 			{ name: "off", description: "Cancel this session's handoff without changing the active model" },
