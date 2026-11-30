@@ -1,11 +1,6 @@
 ## [Unreleased]
 
-### Changed
-
-- Rebuilt native addon expectations against the 19.3 runtime and Zeta env keys.
-
-
-## [1.5.18] - 2026-11-29
+## [1.5.19] - 2026-11-30
 
 ## [19.3.0] - 2026-11-28
 
@@ -658,6 +653,12 @@
 ### Fixed
 
 - Fixed potential crashes when updating native binaries by using safe copy strategy that avoids overwriting in-memory binaries
+
+## [1.5.19] - 2026-11-30
+
+### Changed
+
+- Rebuilt native addon expectations against the 19.3 runtime and Zeta env keys.
 
 ## [1.5.17] - 2026-11-28
 
