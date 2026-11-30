@@ -4,7 +4,7 @@ import * as fsp from "node:fs/promises";
 import * as os from "node:os";
 import * as path from "node:path";
 
-import { listOmpExtensionRoots } from "@linxiraos/zeta/discovery/omp-extension-roots";
+import { listZetaExtensionRoots } from "@linxiraos/zeta/discovery/zeta-extension-roots";
 import { getEnabledPlugins } from "@linxiraos/zeta/extensibility/plugins/loader";
 import { PluginManager } from "@linxiraos/zeta/extensibility/plugins/manager";
 import {
@@ -24,7 +24,7 @@ import { removeSyncWithRetries } from "@linxiraos/pi-utils";
 let FIXTURE_DIR: string;
 
 function buildMinimalFixture(): string {
-	const root = fs.mkdtempSync(path.join(os.tmpdir(), "omp-mgr-fixture-"));
+	const root = fs.mkdtempSync(path.join(os.tmpdir(), "zeta-mgr-fixture-"));
 	const pluginDir = path.join(root, "plugins", "hello-plugin");
 	fs.mkdirSync(path.join(pluginDir, ".claude-plugin"), { recursive: true });
 	fs.mkdirSync(path.join(root, ".claude-plugin"), { recursive: true });
@@ -55,7 +55,7 @@ function buildMinimalFixture(): string {
 		JSON.stringify({
 			name: "hello-plugin",
 			version: "1.0.0",
-			omp: { extensions: ["./extensions"] },
+			zeta: { extensions: ["./extensions"] },
 		}),
 	);
 	fs.writeFileSync(path.join(pluginDir, "extensions", "index.ts"), "export default {};\n");
@@ -92,7 +92,7 @@ interface TestContext {
 }
 
 function createTestContext(): TestContext {
-	const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "omp-mgr-test-"));
+	const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "zeta-mgr-test-"));
 
 	const dirs = {
 		mktRegistry: path.join(tmpDir, "marketplaces.json"),
@@ -119,7 +119,7 @@ function createTestContext(): TestContext {
 	return { manager, tmpDir, clearCount: () => count };
 }
 
-/** Shares `ctx`'s user-level paths but has no project registry, like running omp outside the project. */
+/** Shares `ctx`'s user-level paths but has no project registry, like running zeta outside the project. */
 function createOutsideProjectManager(tmpDir: string): MarketplaceManager {
 	return new MarketplaceManager({
 		marketplacesRegistryPath: path.join(tmpDir, "marketplaces.json"),
@@ -648,7 +648,7 @@ describe("MarketplaceManager", () => {
 	});
 
 	it("installPlugin exposes marketplace package to the runtime loader", async () => {
-		const tmpHome = fs.mkdtempSync(path.join(os.tmpdir(), "omp-mgr-home-"));
+		const tmpHome = fs.mkdtempSync(path.join(os.tmpdir(), "zeta-mgr-home-"));
 		try {
 			const pluginsDir = path.join(tmpHome, ".zeta", "plugins");
 			const manager = new MarketplaceManager({
@@ -708,7 +708,7 @@ describe("MarketplaceManager", () => {
 			`${JSON.stringify({
 				name: "hello-plugin",
 				version: "9.9.9",
-				omp: { tools: "tools" },
+				zeta: { tools: "tools" },
 			})}\n`,
 		);
 		fs.mkdirSync(path.join(localPlugin, "tools"), { recursive: true });
@@ -733,8 +733,8 @@ describe("MarketplaceManager", () => {
 		}
 	});
 
-	it("installPlugin keeps marketplace packages out of OMP extension roots", async () => {
-		const tmpHome = fs.mkdtempSync(path.join(os.tmpdir(), "omp-mgr-home-"));
+	it("installPlugin keeps marketplace packages out of Zeta extension roots", async () => {
+		const tmpHome = fs.mkdtempSync(path.join(os.tmpdir(), "zeta-mgr-home-"));
 		try {
 			const pluginsDir = path.join(tmpHome, ".zeta", "plugins");
 			const manager = new MarketplaceManager({
@@ -747,7 +747,7 @@ describe("MarketplaceManager", () => {
 			await manager.addMarketplace(FIXTURE_DIR);
 			await manager.installPlugin("hello-plugin", "test-marketplace");
 
-			const roots = await listOmpExtensionRoots({
+			const roots = await listZetaExtensionRoots({
 				cwd: tmpHome,
 				home: tmpHome,
 				repoRoot: null,
@@ -760,8 +760,8 @@ describe("MarketplaceManager", () => {
 	});
 
 	it("installPlugin with scope:project exposes the marketplace package to the runtime loader", async () => {
-		const tmpHome = fs.mkdtempSync(path.join(os.tmpdir(), "omp-mgr-home-"));
-		const projectAnchor = fs.mkdtempSync(path.join(os.tmpdir(), "omp-mgr-project-"));
+		const tmpHome = fs.mkdtempSync(path.join(os.tmpdir(), "zeta-mgr-home-"));
+		const projectAnchor = fs.mkdtempSync(path.join(os.tmpdir(), "zeta-mgr-project-"));
 		try {
 			const userPluginsDir = path.join(tmpHome, ".zeta", "plugins");
 			const projectPluginsDir = path.join(projectAnchor, ".zeta", "plugins");
@@ -1102,7 +1102,7 @@ describe("MarketplaceManager", () => {
 	// ── Scope feature ────────────────────────────────────────────────────────
 
 	it("installPlugin scope:project when no projectInstalledRegistryPath → throws", async () => {
-		const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "omp-mgr-noproj-"));
+		const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "zeta-mgr-noproj-"));
 		try {
 			const noProjectManager = new MarketplaceManager({
 				marketplacesRegistryPath: path.join(tmp, "marketplaces.json"),

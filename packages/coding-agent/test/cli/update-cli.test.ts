@@ -3,7 +3,7 @@ import * as fs from "node:fs/promises";
 import * as os from "node:os";
 import * as path from "node:path";
 import { removeWithRetries, setAgentDir, setProjectDir, VERSION } from "@linxiraos/pi-utils";
-import { currentBuildHost, OMP_BUILD } from "../../src/cli/build-service";
+import { currentBuildHost, ZETA_BUILD } from "../../src/cli/build-service";
 import { fixedNpmRegistry } from "../../src/cli/npm-registry";
 import { getLatestRelease, runUpdateCommand } from "../../src/cli/update-cli";
 import { cfgUpdateChannel } from "../../src/modes/settings";
@@ -25,7 +25,7 @@ describe("runUpdateCommand version source", () => {
 	// fresh `Settings.init()`.
 	beforeEach(async () => {
 		settingsState = beginSettingsTest();
-		const scratch = await fs.realpath(await fs.mkdtemp(path.join(os.tmpdir(), "omp-update-settings-")));
+		const scratch = await fs.realpath(await fs.mkdtemp(path.join(os.tmpdir(), "zeta-update-settings-")));
 		dirs.push(scratch);
 		setProjectDir(scratch);
 		setAgentDir(path.join(scratch, "agent"));
@@ -40,10 +40,10 @@ describe("runUpdateCommand version source", () => {
 
 	/**
 	 * Make PATH a fresh directory holding only what the test puts there, so no
-	 * brew, mise, bun, npm, or omp of the host takes part in target resolution.
+	 * brew, mise, bun, npm, or zeta of the host takes part in target resolution.
 	 */
 	async function isolatePath(): Promise<string> {
-		const dir = await fs.realpath(await fs.mkdtemp(path.join(os.tmpdir(), "omp-update-path-")));
+		const dir = await fs.realpath(await fs.mkdtemp(path.join(os.tmpdir(), "zeta-update-path-")));
 		dirs.push(dir);
 		process.env.PATH = dir;
 		return dir;
@@ -95,31 +95,31 @@ describe("runUpdateCommand version source", () => {
 		"updates a standalone binary from the build service without asking npm",
 		async () => {
 			const dir = await isolatePath();
-			const ompPath = path.join(dir, "omp");
-			await Bun.write(ompPath, "#!/bin/sh\necho omp/1.0.0\n");
+			const ompPath = path.join(dir, "zeta");
+			await Bun.write(ompPath, "#!/bin/sh\necho zeta/1.0.0\n");
 			await fs.chmod(ompPath, 0o755);
-			const next = "#!/bin/sh\necho omp/999.0.0\n";
+			const next = "#!/bin/sh\necho zeta/999.0.0\n";
 			const host = await currentBuildHost();
 			const { target } = host;
-			const fileName = OMP_BUILD.fileName(host, "999.0.0");
+			const fileName = ZETA_BUILD.fileName(host, "999.0.0");
 			process.env.PI_BUILD_URL = "https://build.test";
-			const check = `https://build.test/api/products/omp/latest/${target}?channel=stable&from_version=${VERSION}`;
+			const check = `https://build.test/api/products/zeta/latest/${target}?channel=stable&from_version=${VERSION}`;
 			const { logs } = quiet();
 			const requests = stubFetch(url => {
 				if (url === check) {
 					return Response.json({
 						build: { version: "999.0.0" },
 						file: { name: fileName, size: Buffer.byteLength(next), sha256: Bun.SHA256.hash(next, "hex") },
-						download: "https://r2.test/omp",
+						download: "https://r2.test/zeta",
 					});
 				}
-				if (url === "https://r2.test/omp") return new Response(next);
+				if (url === "https://r2.test/zeta") return new Response(next);
 				return new Response(null, { status: 404 });
 			});
 
 			await runUpdateCommand({ force: false, check: false });
 
-			expect(requests.map(request => request.url)).toEqual([check, "https://r2.test/omp"]);
+			expect(requests.map(request => request.url)).toEqual([check, "https://r2.test/zeta"]);
 			expect(await Bun.file(ompPath).text()).toBe(next);
 			expect(logs.some(line => line.includes("Updated to 999.0.0"))).toBe(true);
 		},
@@ -154,12 +154,12 @@ describe("getLatestRelease rename pointers", () => {
 		return urls;
 	}
 
-	it("follows omp.rename to the new package and resolves version, dist, and names from its manifest", async () => {
+	it("follows zeta.rename to the new package and resolves version, dist, and names from its manifest", async () => {
 		const urls = stubRegistry({
-			"@new/omp": { version: "999.1.0", omp: { dist: "npm" } },
+			"@new/zeta": { version: "999.1.0", zeta: { dist: "npm" } },
 			"@linxiraos/zeta": {
 				version: "999.0.0",
-				omp: { dist: "binary", rename: { package: "@new/omp", natives: "@new/natives" } },
+				zeta: { dist: "binary", rename: { package: "@new/zeta", natives: "@new/natives" } },
 			},
 		});
 
@@ -167,7 +167,7 @@ describe("getLatestRelease rename pointers", () => {
 
 		expect(release.version).toBe("999.1.0");
 		expect(release.dist).toBe("npm");
-		expect(release.packages).toEqual({ pkg: "@new/omp", natives: "@new/natives" });
+		expect(release.packages).toEqual({ pkg: "@new/zeta", natives: "@new/natives" });
 		expect(urls).toEqual([
 			"https://registry.npmjs.org/@linxiraos%2fpi-coding-agent/latest",
 			"https://registry.npmjs.org/@new%2fomp/latest",
@@ -187,7 +187,7 @@ describe("getLatestRelease rename pointers", () => {
 		const urls = stubRegistry({
 			"@linxiraos/zeta": {
 				version: "999.0.0",
-				omp: { rename: { package: "@linxiraos/zeta" } },
+				zeta: { rename: { package: "@linxiraos/zeta" } },
 			},
 		});
 
@@ -243,7 +243,7 @@ describe("getLatestRelease configured registry", () => {
 					if (url.endsWith("/latest")) return new Response(null, { status: 404, statusText: "Not Found" });
 					return Response.json({
 						"dist-tags": { latest: "999.2.0" },
-						versions: { "999.2.0": { version: "999.2.0", omp: { dist: "binary" } } },
+						versions: { "999.2.0": { version: "999.2.0", zeta: { dist: "binary" } } },
 					});
 				},
 				{ preconnect: globalThis.fetch.preconnect },
@@ -272,7 +272,7 @@ describe("getLatestRelease configured registry", () => {
 					}
 					return Response.json({
 						"dist-tags": { latest: "999.2.0" },
-						versions: { "999.2.0": { version: "999.2.0", omp: { dist: "binary" } } },
+						versions: { "999.2.0": { version: "999.2.0", zeta: { dist: "binary" } } },
 					});
 				},
 				{ preconnect: globalThis.fetch.preconnect },
@@ -297,7 +297,7 @@ describe("getLatestRelease configured registry", () => {
 					urls.push(String(input));
 					return Response.json({
 						"dist-tags": { latest: "999.3.0" },
-						versions: { "999.3.0": { version: "999.3.0", omp: { dist: "binary" } } },
+						versions: { "999.3.0": { version: "999.3.0", zeta: { dist: "binary" } } },
 					});
 				},
 				{ preconnect: globalThis.fetch.preconnect },

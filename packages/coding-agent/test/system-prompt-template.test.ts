@@ -34,7 +34,7 @@ interface DiscoveryPaths {
 }
 
 async function withDiscoveryHome<T>(fn: (paths: DiscoveryPaths) => Promise<T>): Promise<T> {
-	using tempDir = TempDir.createSync("@omp-system-prompt-template-discovery-");
+	using tempDir = TempDir.createSync("@zeta-system-prompt-template-discovery-");
 	const home = tempDir.join("home");
 	const homedirSpy = spyOn(os, "homedir").mockReturnValue(home);
 	const previousHome = process.env.HOME;
@@ -233,7 +233,7 @@ describe("system prompt Handlebars templates", () => {
 	});
 
 	it("uses the current eager-task flags to select the rendered branch", async () => {
-		using tempDir = TempDir.createSync("@omp-system-prompt-template-branches-");
+		using tempDir = TempDir.createSync("@zeta-system-prompt-template-branches-");
 		const cwd = tempDir.path();
 
 		const defaultBranch = await render(cwd, eagerTasksTemplate);
@@ -250,7 +250,7 @@ describe("system prompt Handlebars templates", () => {
 	});
 
 	it("refreshes live tools and command docs while retaining the footer and prelude guidance", async () => {
-		using tempDir = TempDir.createSync("@omp-system-prompt-template-live-");
+		using tempDir = TempDir.createSync("@zeta-system-prompt-template-live-");
 		const cwd = tempDir.path();
 
 		const first = await render(cwd, liveDataTemplate, {
@@ -284,7 +284,7 @@ describe("system prompt Handlebars templates", () => {
 	});
 
 	it("claims the tool command catalog when a template renders the docs", async () => {
-		using tempDir = TempDir.createSync("@omp-system-prompt-template-tool-command-");
+		using tempDir = TempDir.createSync("@zeta-system-prompt-template-tool-command-");
 		const cwd = tempDir.path();
 
 		const result = await render(cwd, "commands:\n{{toolCommandDocs}}\nrun fetch as a command", {
@@ -296,7 +296,7 @@ describe("system prompt Handlebars templates", () => {
 	});
 
 	it("does not recursively render Handlebars syntax contained in inserted data", async () => {
-		using tempDir = TempDir.createSync("@omp-system-prompt-template-literal-");
+		using tempDir = TempDir.createSync("@zeta-system-prompt-template-literal-");
 		const inserted = "literal data {{eagerTasks}}";
 		const result = await render(tempDir.path(), literalDataTemplate, {
 			eagerTasks: true,
@@ -308,7 +308,7 @@ describe("system prompt Handlebars templates", () => {
 	});
 
 	it("rejects a template when customPrompt is also provided", async () => {
-		using tempDir = TempDir.createSync("@omp-system-prompt-template-conflict-");
+		using tempDir = TempDir.createSync("@zeta-system-prompt-template-conflict-");
 		await expect(
 			buildSystemPrompt(
 				options(tempDir.path(), {
@@ -320,7 +320,7 @@ describe("system prompt Handlebars templates", () => {
 	});
 
 	it("rejects a template when resolvedCustomPrompt is also provided", async () => {
-		using tempDir = TempDir.createSync("@omp-system-prompt-template-resolved-conflict-");
+		using tempDir = TempDir.createSync("@zeta-system-prompt-template-resolved-conflict-");
 		await expect(
 			buildSystemPrompt(
 				options(tempDir.path(), {
@@ -332,7 +332,7 @@ describe("system prompt Handlebars templates", () => {
 	});
 
 	it("surfaces malformed and empty explicit templates", async () => {
-		using tempDir = TempDir.createSync("@omp-system-prompt-template-invalid-");
+		using tempDir = TempDir.createSync("@zeta-system-prompt-template-invalid-");
 		await expect(
 			buildSystemPrompt(options(tempDir.path(), { systemPromptTemplate: "{{#if eagerTasks}}" })),
 		).rejects.toThrow("Invalid system prompt template");
@@ -345,7 +345,7 @@ describe("system prompt Handlebars templates", () => {
 	});
 
 	it("keeps an existing literal custom prompt unexpanded", async () => {
-		using tempDir = TempDir.createSync("@omp-system-prompt-template-literal-custom-");
+		using tempDir = TempDir.createSync("@zeta-system-prompt-template-literal-custom-");
 		const literal = "legacy custom {{eagerTasks}}";
 		const result = await buildSystemPrompt(
 			options(tempDir.path(), {
@@ -430,7 +430,7 @@ describe("per-model system prompt template", () => {
 
 describe("systemPromptTemplates config validation", () => {
 	async function loadConfig(systemPromptTemplates: Record<string, unknown>): Promise<Settings> {
-		using tempDir = TempDir.createSync("@omp-system-prompt-templates-config-");
+		using tempDir = TempDir.createSync("@zeta-system-prompt-templates-config-");
 		const agentDir = tempDir.join("agent");
 		await Bun.write(path.join(agentDir, "config.yml"), YAML.stringify({ systemPromptTemplates }));
 		const state = beginSettingsTest();

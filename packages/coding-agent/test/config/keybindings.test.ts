@@ -227,7 +227,7 @@ describe("KeybindingsManager.create", () => {
 	let tempDir: string;
 
 	beforeEach(async () => {
-		tempDir = await fs.mkdtemp(path.join(os.tmpdir(), "omp-keybindings-"));
+		tempDir = await fs.mkdtemp(path.join(os.tmpdir(), "zeta-keybindings-"));
 	});
 
 	afterEach(async () => {

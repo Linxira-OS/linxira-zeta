@@ -17,7 +17,7 @@ const originalEnv: Record<string, string | undefined> = {};
 let tempDir: TempDir | undefined;
 
 beforeEach(() => {
-	tempDir = TempDir.createSync("@omp-stats-activity-lock-");
+	tempDir = TempDir.createSync("@zeta-stats-activity-lock-");
 	for (const key of [...XDG_KEYS, "ZETA_CONFIG_DIR", STATS_BUSY_TIMEOUT_MS_ENV]) {
 		originalEnv[key] = process.env[key];
 		delete process.env[key];
@@ -116,7 +116,7 @@ describe("/usage activity load", () => {
 			await initDb();
 			insertMessageStats([request(Date.now() - 60 * 60_000)]);
 			closeDb();
-			// Strip the rollup back out, as a stats.db last opened by an omp release
+			// Strip the rollup back out, as a stats.db last opened by an zeta release
 			// without it has none of its tables, triggers or version marks.
 			const legacy = new Database(getStatsDbPath());
 			const triggers = legacy

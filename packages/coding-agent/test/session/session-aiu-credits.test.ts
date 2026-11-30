@@ -106,7 +106,7 @@ describe("session AI-credit accounting", () => {
 	});
 
 	it("leaves a reset fork's copied calls to its parent, on fork and after reload", async () => {
-		using tempDir = TempDir.createSync("@omp-session-aiu-fork-");
+		using tempDir = TempDir.createSync("@zeta-session-aiu-fork-");
 		const cwd = path.join(tempDir.path(), "project");
 		const sourceFile = path.join(tempDir.path(), "sessions", "source.jsonl");
 		await writeTranscript(sourceFile, [
@@ -163,7 +163,7 @@ describe("resumed session AI credits", () => {
 	}
 
 	it("shows no credits for a transcript recorded before the billing frame was read", async () => {
-		using tempDir = TempDir.createSync("@omp-session-aiu-legacy-");
+		using tempDir = TempDir.createSync("@zeta-session-aiu-legacy-");
 		const file = path.join(tempDir.path(), "sessions", "legacy.jsonl");
 		await writeTranscript(file, [
 			header("aiu-legacy", tempDir.path()),
@@ -179,7 +179,7 @@ describe("resumed session AI credits", () => {
 	});
 
 	it("counts a persisted subagent's credits after a restart", async () => {
-		using tempDir = TempDir.createSync("@omp-session-aiu-tree-");
+		using tempDir = TempDir.createSync("@zeta-session-aiu-tree-");
 		const file = path.join(tempDir.path(), "sessions", "root.jsonl");
 		await writeTranscript(file, [
 			header("aiu-root", tempDir.path()),
@@ -199,7 +199,7 @@ describe("resumed session AI credits", () => {
 	});
 
 	it("counts a root's persisted subagents again after switching away and back", async () => {
-		using tempDir = TempDir.createSync("@omp-session-aiu-switch-");
+		using tempDir = TempDir.createSync("@zeta-session-aiu-switch-");
 		/** A root billed `own` nano-AIU whose subagent `Worker` (an id both roots use) billed `worker`. */
 		const writeRoot = async (name: string, own: number, worker: number): Promise<string> => {
 			const file = path.join(tempDir.path(), "sessions", `${name}.jsonl`);

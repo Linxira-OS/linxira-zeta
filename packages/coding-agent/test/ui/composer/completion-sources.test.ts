@@ -191,7 +191,7 @@ describe("composer completion sources", () => {
 		await offered(composer, "issue://24");
 		expect(offers(composer.node, "pr://24")).toBe(false);
 		const doc = getDocFilenames()[0]!;
-		type(composer, ` (omp:/${doc}`);
+		type(composer, ` (zeta:/${doc}`);
 		await offered(composer, `zeta://${doc}`);
 	});
 
@@ -220,7 +220,7 @@ describe("composer completion sources", () => {
 	});
 
 	test("narrows @ files immediately, handles quoted paths and lists bare relative files only on Tab", async () => {
-		using dir = TempDir.createSync("omp-composer-files-");
+		using dir = TempDir.createSync("zeta-composer-files-");
 		await Promise.all(
 			["alpha.txt", "beta.txt", "two words.txt"].map(name => Bun.write(path.join(dir.path(), name), "")),
 		);

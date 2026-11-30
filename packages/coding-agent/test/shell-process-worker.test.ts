@@ -93,8 +93,8 @@ function onTerminal(
 }
 
 describe("shell process on pipes", () => {
-	it("runs omp's utilities and tools ahead of PATH on its own stdin, and exits with the command's status", async () => {
-		using tempDir = TempDir.createSync("@omp-shell-process-");
+	it("runs zeta's utilities and tools ahead of PATH on its own stdin, and exits with the command's status", async () => {
+		using tempDir = TempDir.createSync("@zeta-shell-process-");
 		// No directory on the search path has any of them.
 		const lookup = `PATH='${tempDir.path()}'`;
 
@@ -219,7 +219,7 @@ describe.skipIf(process.platform === "win32")("shell process URL paths", () => {
 	}
 
 	it("reads, lists and writes local:// in its root, which exists even before anything was written", async () => {
-		using tempDir = TempDir.createSync("@omp-shell-process-local-");
+		using tempDir = TempDir.createSync("@zeta-shell-process-local-");
 		const root = await fs.realpath(tempDir.path());
 		const { source, local } = await fixture(root);
 		const fresh = path.join(root, "fresh-session");
@@ -239,7 +239,7 @@ describe.skipIf(process.platform === "win32")("shell process URL paths", () => {
 	}, 60_000);
 
 	it("reads a skill's instructions at its bare name and runs the files beside them", async () => {
-		using tempDir = TempDir.createSync("@omp-shell-process-skill-");
+		using tempDir = TempDir.createSync("@zeta-shell-process-skill-");
 		const { source } = await fixture(await fs.realpath(tempDir.path()));
 
 		const skill = await run({
@@ -256,7 +256,7 @@ describe.skipIf(process.platform === "win32")("shell process URL paths", () => {
 	}, 60_000);
 
 	it("refuses every write to skill:// and a read-only local://", async () => {
-		using tempDir = TempDir.createSync("@omp-shell-process-ro-");
+		using tempDir = TempDir.createSync("@zeta-shell-process-ro-");
 		const root = await fs.realpath(tempDir.path());
 		const { source, local, skill } = await fixture(root);
 		// What `shellMounts` writes for a command approved below the tier `local://` writes need.
@@ -288,7 +288,7 @@ describe.skipIf(process.platform === "win32")("shell process URL paths", () => {
 	}, 60_000);
 
 	it("reads a spill through the local:// mount and attachment://N from its image file", async () => {
-		using tempDir = TempDir.createSync("@omp-shell-process-spill-");
+		using tempDir = TempDir.createSync("@zeta-shell-process-spill-");
 		const { source, local } = await fixture(await fs.realpath(tempDir.path()));
 		// Written after the mount script: spills land in the mounted root, not per-id mounts.
 		await fs.writeFile(path.join(local, "7.log"), "spill-seven\n");
@@ -302,7 +302,7 @@ describe.skipIf(process.platform === "win32")("shell process URL paths", () => {
 	}, 60_000);
 
 	it("finds nothing above a scheme's root and nothing under a scheme it has no files for", async () => {
-		using tempDir = TempDir.createSync("@omp-shell-process-escape-");
+		using tempDir = TempDir.createSync("@zeta-shell-process-escape-");
 		const { source } = await fixture(await fs.realpath(tempDir.path()));
 
 		const escaped = await run({
@@ -319,7 +319,7 @@ describe.skipIf(process.platform === "win32")("shell process URL paths", () => {
 	}, 60_000);
 
 	it("hands an external program the host file behind a URL, and any other URL as written", async () => {
-		using tempDir = TempDir.createSync("@omp-shell-process-external-");
+		using tempDir = TempDir.createSync("@zeta-shell-process-external-");
 		const { source, local, skill } = await fixture(await fs.realpath(tempDir.path()));
 
 		const external = await run({
@@ -335,7 +335,7 @@ describe.skipIf(process.platform === "win32")("shell process URL paths", () => {
 	}, 60_000);
 
 	it("runs its command without mounts when the script it was started with is gone", async () => {
-		using tempDir = TempDir.createSync("@omp-shell-process-gone-");
+		using tempDir = TempDir.createSync("@zeta-shell-process-gone-");
 		const { source } = await fixture(await fs.realpath(tempDir.path()));
 		await fs.rm(source);
 
@@ -346,7 +346,7 @@ describe.skipIf(process.platform === "win32")("shell process URL paths", () => {
 	}, 60_000);
 
 	it("keeps its command line short however many skills the session has", async () => {
-		using tempDir = TempDir.createSync("@omp-shell-process-many-");
+		using tempDir = TempDir.createSync("@zeta-shell-process-many-");
 		const root = await fs.realpath(tempDir.path());
 		const last = path.join(root, "skills", "skill-1999");
 		await fs.mkdir(last, { recursive: true });
@@ -370,7 +370,7 @@ describe.skipIf(process.platform === "win32")("shell process URL paths", () => {
 
 describe.skipIf(process.platform === "win32")("shell process on a pseudo-terminal", () => {
 	it("is the terminal's shell: its programs see a terminal and reach it through /dev/tty", async () => {
-		using tempDir = TempDir.createSync("@omp-shell-process-tty-");
+		using tempDir = TempDir.createSync("@zeta-shell-process-tty-");
 		const shell = onTerminal(
 			`[ -t 0 ] && [ -t 1 ] && echo stdio-tty; /bin/sh -c 'echo via-dev-tty > /dev/tty'; exit 3`,
 			tempDir.path(),
@@ -381,7 +381,7 @@ describe.skipIf(process.platform === "win32")("shell process on a pseudo-termina
 	}, 60_000);
 
 	it("stops at an interrupt that kills its foreground program", async () => {
-		using tempDir = TempDir.createSync("@omp-shell-process-int-");
+		using tempDir = TempDir.createSync("@zeta-shell-process-int-");
 		const shell = onTerminal("echo started; sleep 60; echo after", tempDir.path());
 		await shell.seen("started");
 
@@ -392,7 +392,7 @@ describe.skipIf(process.platform === "win32")("shell process on a pseudo-termina
 	}, 60_000);
 
 	it("goes on after an interrupt its foreground program handles", async () => {
-		using tempDir = TempDir.createSync("@omp-shell-process-trap-");
+		using tempDir = TempDir.createSync("@zeta-shell-process-trap-");
 		// The program takes the interrupt itself, as a REPL or an editor does, and outlives by
 		// its own clock the moment a killed program would have ended the command.
 		const handler = `/bin/sh -c 'trap "echo caught; got=1" INT; echo ready; while [ -z "$got" ]; do sleep 0.05; done; sleep 0.6; echo finished'`;

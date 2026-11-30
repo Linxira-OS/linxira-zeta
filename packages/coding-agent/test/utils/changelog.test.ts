@@ -101,7 +101,7 @@ describe("parseChangelogView", () => {
 });
 
 async function withTempAgentDir<T>(callback: (agentDir: string) => Promise<T>): Promise<T> {
-	const agentDir = await fs.mkdtemp(path.join(os.tmpdir(), "omp-changelog-marker-"));
+	const agentDir = await fs.mkdtemp(path.join(os.tmpdir(), "zeta-changelog-marker-"));
 	try {
 		const result = await callback(agentDir);
 		return result;

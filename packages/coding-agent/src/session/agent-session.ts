@@ -15486,6 +15486,9 @@ export class AgentSession implements SettingsScope, AgentViewSession {
 			await this.#advisors.drainAndDetachRecorders();
 			try {
 				this.#releaseQueuedTtsrReservations();
+				// A new transcript has no repeat history: once-mode rules must be
+				// eligible again, while an in-place reset keeps them consumed.
+				this.#ttsr.manager?.resetSession();
 				this.agent.reset();
 				this.#prunedTerminalFailure = undefined;
 				this.tokenRate.reset();

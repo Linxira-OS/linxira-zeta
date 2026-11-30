@@ -286,7 +286,7 @@ describe("discoverAuthStorage auth-broker snapshot cache", () => {
 		{ interactive: true, requests: 1, notice: false },
 		{ interactive: false, requests: 2, notice: true },
 	])(
-		"retries only outside interactive omp (interactive: $interactive)",
+		"retries only outside interactive zeta (interactive: $interactive)",
 		async ({ interactive, requests, notice }) => {
 			let served = 0;
 			using server = Bun.serve({

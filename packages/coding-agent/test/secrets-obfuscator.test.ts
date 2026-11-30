@@ -243,7 +243,7 @@ describe("builtinCredentialSecretEntries", () => {
 
 describe("collectEnvSecrets connection URLs", () => {
 	it("registers the password from a DSN env var that does not match secret-name patterns", () => {
-		const name = "OMP_TEST_CONNURL_DSN";
+		const name = "ZETA_TEST_CONNURL_DSN";
 		const scheme = "postgres";
 		const user = "app";
 		const pw = `pw${"0123456789ab".slice(0, 12)}`;
@@ -261,7 +261,7 @@ describe("collectEnvSecrets connection URLs", () => {
 	});
 
 	it("registers both raw and decoded forms of a percent-encoded password", () => {
-		const name = "OMP_TEST_CONNURL_ENCODED";
+		const name = "ZETA_TEST_CONNURL_ENCODED";
 		const pwRaw = `p%40ss${"12345678"}%3Ax`;
 		const pwDecoded = decodeURIComponent(pwRaw);
 		const url = `postgres://app:${pwRaw}@db.internal:5432/shop`;
@@ -276,7 +276,7 @@ describe("collectEnvSecrets connection URLs", () => {
 	});
 
 	it("registers the password from a userless connection URL", () => {
-		const name = "OMP_TEST_CONNURL_NOUSER";
+		const name = "ZETA_TEST_CONNURL_NOUSER";
 		const pw = `pw${"0123456789ab".slice(0, 12)}`;
 		const url = `redis://:${pw}@redis.internal:6379/0`;
 		process.env[name] = url;
@@ -289,7 +289,7 @@ describe("collectEnvSecrets connection URLs", () => {
 	});
 
 	it("registers the full password when it contains an unescaped at sign", () => {
-		const name = "OMP_TEST_CONNURL_RAW_AT";
+		const name = "ZETA_TEST_CONNURL_RAW_AT";
 		const pw = "passwrd1@correcthorse";
 		const url = `postgres://app:${pw}@db.internal/shop`;
 		process.env[name] = url;
@@ -303,7 +303,7 @@ describe("collectEnvSecrets connection URLs", () => {
 	});
 
 	it("skips connection-URL passwords shorter than the minimum length", () => {
-		const name = "OMP_TEST_CONNURL_SHORT";
+		const name = "ZETA_TEST_CONNURL_SHORT";
 		const url = "postgres://app:pw@db.internal:5432/shop";
 		process.env[name] = url;
 		try {
@@ -315,7 +315,7 @@ describe("collectEnvSecrets connection URLs", () => {
 	});
 
 	it("ignores non-URL values on non-secret variable names", () => {
-		const name = "OMP_TEST_CONNURL_PLAIN";
+		const name = "ZETA_TEST_CONNURL_PLAIN";
 		const value = "hello-world-value-123";
 		process.env[name] = value;
 		try {
@@ -364,7 +364,7 @@ describe("lazy placeholder key", () => {
 	});
 
 	it("getSecretPlaceholderKeySync creates the key file on demand and shares it with the async readers", async () => {
-		const dir = await fs.mkdtemp(path.join(os.tmpdir(), "omp-lazy-placeholder-key-"));
+		const dir = await fs.mkdtemp(path.join(os.tmpdir(), "zeta-lazy-placeholder-key-"));
 		try {
 			expect(await getExistingSecretPlaceholderKey(dir)).toBeUndefined();
 			const key = getSecretPlaceholderKeySync(dir);
@@ -599,7 +599,7 @@ describe("getSecretPlaceholderKey", () => {
 	async function withTempAgentHome(run: () => Promise<void>): Promise<void> {
 		const originalProfile = getActiveProfile();
 		const originalHome = process.env.HOME;
-		const tempHomeDir = await fs.mkdtemp(path.join(os.tmpdir(), "omp-secret-key-"));
+		const tempHomeDir = await fs.mkdtemp(path.join(os.tmpdir(), "zeta-secret-key-"));
 		process.env.HOME = tempHomeDir;
 		const homedirSpy = spyOn(os, "homedir").mockReturnValue(tempHomeDir);
 		try {
@@ -3171,7 +3171,7 @@ describe("SecretObfuscator friendlyName placeholders", () => {
 	});
 
 	it("omits invalid friendlyName metadata without dropping the secret", async () => {
-		const root = await fs.mkdtemp(path.join(os.tmpdir(), "omp-secret-friendly-"));
+		const root = await fs.mkdtemp(path.join(os.tmpdir(), "zeta-secret-friendly-"));
 		try {
 			const project = path.join(root, "project");
 			const agentDir = path.join(root, "agent");
@@ -3197,7 +3197,7 @@ describe("SecretObfuscator friendlyName placeholders", () => {
 	});
 
 	it("omits non-string friendlyName metadata without dropping the secret", async () => {
-		const root = await fs.mkdtemp(path.join(os.tmpdir(), "omp-secret-friendly-"));
+		const root = await fs.mkdtemp(path.join(os.tmpdir(), "zeta-secret-friendly-"));
 		try {
 			const project = path.join(root, "project");
 			const agentDir = path.join(root, "agent");
@@ -3223,7 +3223,7 @@ describe("SecretObfuscator friendlyName placeholders", () => {
 	});
 
 	it("rejects a secrets.yml replace regex entry that can never redact a 1-2 char match distinctly from itself", async () => {
-		const root = await fs.mkdtemp(path.join(os.tmpdir(), "omp-secret-friendly-"));
+		const root = await fs.mkdtemp(path.join(os.tmpdir(), "zeta-secret-friendly-"));
 		try {
 			const project = path.join(root, "project");
 			const agentDir = path.join(root, "agent");
@@ -3252,7 +3252,7 @@ describe("SecretObfuscator friendlyName placeholders", () => {
 		// case-sensitive/punctuated pattern like `tok_[a-z0-9]+` can never match
 		// an already-uppercased, separator-stripped rendering of itself. The fix
 		// still validates the friendlyName but returns it unsanitized.
-		const root = await fs.mkdtemp(path.join(os.tmpdir(), "omp-secret-friendly-"));
+		const root = await fs.mkdtemp(path.join(os.tmpdir(), "zeta-secret-friendly-"));
 		try {
 			const project = path.join(root, "project");
 			const agentDir = path.join(root, "agent");

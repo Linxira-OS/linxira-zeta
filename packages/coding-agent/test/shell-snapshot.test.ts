@@ -24,7 +24,7 @@ const HELPER_BASH = process.platform === "win32" ? procmgr.resolveWindowsShell()
 /** Mirrors the per-uid snapshot dir name computed in `getOrCreateSnapshot`. */
 function snapshotDirIn(tmpRoot: string): string {
 	const uid = process.getuid?.();
-	return path.join(tmpRoot, uid === undefined ? "omp-shell-snapshots" : `omp-shell-snapshots-${uid}`);
+	return path.join(tmpRoot, uid === undefined ? "zeta-shell-snapshots" : `zeta-shell-snapshots-${uid}`);
 }
 
 // `__zeta_emit_referenced_exports` (shell-snapshot-fn-env.sh) re-exports env
@@ -172,7 +172,7 @@ describe("getOrCreateSnapshot", () => {
 	const onWindows = process.platform === "win32";
 
 	it.skipIf(onWindows)("re-exports env vars referenced by snapshotted functions (issue #3470)", async () => {
-		const home = await fs.mkdtemp(path.join(os.tmpdir(), "omp-snap-3470-"));
+		const home = await fs.mkdtemp(path.join(os.tmpdir(), "zeta-snap-3470-"));
 		await fs.writeFile(
 			path.join(home, ".bashrc"),
 			[
@@ -190,7 +190,7 @@ describe("getOrCreateSnapshot", () => {
 		// from a different HOME before this test runs).
 		const realBash = REAL_BASH;
 		if (!existsSync(realBash)) return;
-		const shellLink = path.join(home, "bash-omp-3470");
+		const shellLink = path.join(home, "bash-zeta-3470");
 		await fs.symlink(realBash, shellLink);
 
 		// `getShellConfigFile` honours `env.HOME` so the spawned shell sources
@@ -217,7 +217,7 @@ describe("getOrCreateSnapshot", () => {
 
 		// PR-review hardening: snapshot file must be group/world-unreadable since
 		// it now inlines env-var values. Directory must be 0700 for the same
-		// reason — UUID filenames shouldn't leak via `ls /tmp/omp-shell-snapshots-$(id -u)`.
+		// reason — UUID filenames shouldn't leak via `ls /tmp/zeta-shell-snapshots-$(id -u)`.
 		const fileStat = await fs.stat(snapshotPath!);
 		expect(fileStat.mode & 0o077).toBe(0);
 		const dirStat = await fs.stat(path.dirname(snapshotPath!));
@@ -228,7 +228,7 @@ describe("getOrCreateSnapshot", () => {
 		"keeps private helpers referenced by snapshotted functions (mise/zoxide cd wrappers)",
 		async () => {
 			// Regression: `cd() { __zsh_like_cd cd "$@"; }` was kept without its helper, so `cd` exited 127.
-			const home = await fs.mkdtemp(path.join(os.tmpdir(), "omp-snap-closure-"));
+			const home = await fs.mkdtemp(path.join(os.tmpdir(), "zeta-snap-closure-"));
 			await fs.writeFile(
 				path.join(home, ".bashrc"),
 				[
@@ -248,7 +248,7 @@ describe("getOrCreateSnapshot", () => {
 
 			const realBash = REAL_BASH;
 			if (!existsSync(realBash)) return;
-			const shellLink = path.join(home, "bash-omp-closure");
+			const shellLink = path.join(home, "bash-zeta-closure");
 			await fs.symlink(realBash, shellLink);
 
 			const snapshotPath = await getOrCreateSnapshot(shellLink, { ...process.env, HOME: home });
@@ -295,7 +295,7 @@ describe("getOrCreateSnapshot", () => {
 		// window between the shell's first `>|` and the JS post-spawn chmod.
 		// Fix: JS now pre-creates the file at 0600 (shell `>|`/`>>` preserve the
 		// inode mode) AND the script re-applies `umask 077` after the source.
-		const home = await fs.mkdtemp(path.join(os.tmpdir(), "omp-snap-umask-"));
+		const home = await fs.mkdtemp(path.join(os.tmpdir(), "zeta-snap-umask-"));
 		await fs.writeFile(
 			path.join(home, ".bashrc"),
 			[`umask 022`, `export __MISE_EXE=${REAL_ECHO}`, `mise () { command "$__MISE_EXE" "$@"; }`, ``].join("\n"),
@@ -303,7 +303,7 @@ describe("getOrCreateSnapshot", () => {
 
 		const realBash = REAL_BASH;
 		if (!existsSync(realBash)) return;
-		const shellLink = path.join(home, "bash-omp-umask");
+		const shellLink = path.join(home, "bash-zeta-umask");
 		await fs.symlink(realBash, shellLink);
 
 		const env = { ...process.env, HOME: home };
@@ -322,12 +322,12 @@ describe("getOrCreateSnapshot", () => {
 		// Regression: the alias filter embedded the anchored `^(ls|...)$` regex
 		// inside `^alias (...)=`, which never matches, so `alias ls='eza --icons'`
 		// reached the bash tool and broke every `ls <path>`.
-		const home = await fs.mkdtemp(path.join(os.tmpdir(), "omp-snap-17067-"));
+		const home = await fs.mkdtemp(path.join(os.tmpdir(), "zeta-snap-17067-"));
 		await fs.writeFile(path.join(home, ".bashrc"), [`alias ls='eza --icons'`, `alias lg='lazygit'`, ``].join("\n"));
 
 		const realBash = REAL_BASH;
 		if (!existsSync(realBash)) return;
-		const shellLink = path.join(home, "bash-omp-17067");
+		const shellLink = path.join(home, "bash-zeta-17067");
 		await fs.symlink(realBash, shellLink);
 
 		const snapshotPath = await getOrCreateSnapshot(shellLink, { ...process.env, HOME: home });
@@ -342,7 +342,7 @@ describe("getOrCreateSnapshot", () => {
 		expect(stdout).toBe("file\nalias\n");
 	});
 	it("cleans up the empty snapshot file when the shell exits with a non-zero code", async () => {
-		const testRoot = await fs.mkdtemp(path.join(os.tmpdir(), "omp-snap-fail-"));
+		const testRoot = await fs.mkdtemp(path.join(os.tmpdir(), "zeta-snap-fail-"));
 		const originalTmpDir = process.env.TMPDIR;
 		process.env.TMPDIR = testRoot;
 		try {
@@ -369,7 +369,7 @@ describe("getOrCreateSnapshot", () => {
 	});
 
 	it("cleans up the empty snapshot file when the shell fails to spawn", async () => {
-		const testRoot = await fs.mkdtemp(path.join(os.tmpdir(), "omp-snap-spawn-fail-"));
+		const testRoot = await fs.mkdtemp(path.join(os.tmpdir(), "zeta-snap-spawn-fail-"));
 		const originalTmpDir = process.env.TMPDIR;
 		process.env.TMPDIR = testRoot;
 		try {
@@ -393,7 +393,7 @@ describe("getOrCreateSnapshot", () => {
 	});
 
 	it("cleans up the empty snapshot file when the shell execution times out", async () => {
-		const testRoot = await fs.mkdtemp(path.join(os.tmpdir(), "omp-snap-timeout-"));
+		const testRoot = await fs.mkdtemp(path.join(os.tmpdir(), "zeta-snap-timeout-"));
 		const originalTmpDir = process.env.TMPDIR;
 		process.env.TMPDIR = testRoot;
 		try {
@@ -423,11 +423,11 @@ describe("getOrCreateSnapshot", () => {
 	it("shares one in-flight creation across concurrent callers (no orphaned snapshot files)", async () => {
 		const realBash = REAL_BASH;
 		if (process.platform === "win32" || !existsSync(realBash)) return;
-		const testRoot = await fs.mkdtemp(path.join(os.tmpdir(), "omp-snap-inflight-"));
+		const testRoot = await fs.mkdtemp(path.join(os.tmpdir(), "zeta-snap-inflight-"));
 		const originalTmpDir = process.env.TMPDIR;
 		process.env.TMPDIR = testRoot;
 		try {
-			const shellLink = path.join(testRoot, "bash-omp-inflight");
+			const shellLink = path.join(testRoot, "bash-zeta-inflight");
 			await fs.symlink(realBash, shellLink);
 			const env = { ...process.env, HOME: testRoot };
 			const [first, second] = await Promise.all([
@@ -446,7 +446,7 @@ describe("getOrCreateSnapshot", () => {
 
 	it("remembers a failed snapshot instead of respawning the shell on every call", async () => {
 		if (process.platform === "win32") return;
-		const testRoot = await fs.mkdtemp(path.join(os.tmpdir(), "omp-snap-negative-"));
+		const testRoot = await fs.mkdtemp(path.join(os.tmpdir(), "zeta-snap-negative-"));
 		const originalTmpDir = process.env.TMPDIR;
 		process.env.TMPDIR = testRoot;
 		try {
@@ -467,16 +467,16 @@ describe("getOrCreateSnapshot", () => {
 	});
 
 	it.skipIf(onWindows)("keeps snapshots in a uid-scoped dir so accounts sharing /tmp cannot collide", async () => {
-		// Regression: the dir used to be a single fixed `omp-shell-snapshots` name
-		// under the shared `os.tmpdir()`, created 0700. The first account to run omp
+		// Regression: the dir used to be a single fixed `zeta-shell-snapshots` name
+		// under the shared `os.tmpdir()`, created 0700. The first account to run zeta
 		// owned it and every other account's pre-create write died with EACCES.
 		const realBash = REAL_BASH;
 		if (!existsSync(realBash)) return;
-		const testRoot = await fs.mkdtemp(path.join(os.tmpdir(), "omp-snap-uid-"));
+		const testRoot = await fs.mkdtemp(path.join(os.tmpdir(), "zeta-snap-uid-"));
 		const originalTmpDir = process.env.TMPDIR;
 		process.env.TMPDIR = testRoot;
 		try {
-			const shellLink = path.join(testRoot, "bash-omp-uid");
+			const shellLink = path.join(testRoot, "bash-zeta-uid");
 			await fs.symlink(realBash, shellLink);
 			const snapshotPath = await getOrCreateSnapshot(shellLink, { ...process.env, HOME: testRoot });
 			expect(snapshotPath).not.toBeNull();
@@ -499,9 +499,9 @@ describe("getOrCreateSnapshot", () => {
 		if (process.getuid?.() === 0) return; // root ignores mode bits
 		const realBash = REAL_BASH;
 		if (!existsSync(realBash)) return;
-		const testRoot = await fs.mkdtemp(path.join(os.tmpdir(), "omp-snap-eacces-"));
+		const testRoot = await fs.mkdtemp(path.join(os.tmpdir(), "zeta-snap-eacces-"));
 		const originalTmpDir = process.env.TMPDIR;
-		const shellLink = path.join(testRoot, "bash-omp-eacces");
+		const shellLink = path.join(testRoot, "bash-zeta-eacces");
 		await fs.symlink(realBash, shellLink);
 		process.env.TMPDIR = testRoot;
 		try {

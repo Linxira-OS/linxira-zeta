@@ -6,21 +6,24 @@ import { disableProvider, enableProvider } from "@linxiraos/zeta/capability";
 import { clearCache as clearFsCache } from "@linxiraos/zeta/capability/fs";
 import { clearAgentPluginRootCache } from "@linxiraos/zeta/discovery/agent-plugin-format";
 import { clearClaudePluginRootsCache, injectPluginDirRoots } from "@linxiraos/zeta/discovery/helpers";
-import { clearOmpExtensionCliRoots, injectOmpExtensionCliRoots } from "@linxiraos/zeta/discovery/omp-extension-roots";
+import {
+	clearZetaExtensionCliRoots,
+	injectZetaExtensionCliRoots,
+} from "@linxiraos/zeta/discovery/zeta-extension-roots";
 import * as agentParser from "@linxiraos/zeta/task/agents";
 import { discoverAgents } from "@linxiraos/zeta/task/discovery";
 import { createAgentFileCache } from "@linxiraos/zeta/task/discovery-cache";
 import { removeWithRetries } from "@linxiraos/pi-utils";
 
-const OMP_AGENT_MD = [
+const ZETA_AGENT_MD = [
 	"---",
-	"name: omp-test-agent",
+	"name: zeta-test-agent",
 	"description: Zeta-native test agent.",
 	"---",
-	"You are an OMP task agent.",
+	"You are an Zeta task agent.",
 ].join("\n");
 
-const OMP_PLUGIN_AGENT_MD = [
+const ZETA_PLUGIN_AGENT_MD = [
 	"---",
 	"name: loom-verify-spec",
 	"description: Plugin-shipped verification agent.",
@@ -39,13 +42,13 @@ const CLAUDE_AGENT_MD = [
 	"You are a Claude Code custom subagent.",
 ].join("\n");
 
-async function writeOmpPluginAgent(home: string): Promise<void> {
+async function writeZetaPluginAgent(home: string): Promise<void> {
 	const userPluginsRoot = path.join(home, ".zeta", "plugins");
 	const pluginRoot = path.join(userPluginsRoot, "node_modules", "loom");
 	await fs.mkdir(path.join(pluginRoot, "agents"), { recursive: true });
 	await fs.writeFile(
 		path.join(pluginRoot, "package.json"),
-		JSON.stringify({ name: "loom", version: "1.0.0", omp: { version: "1.0.0" } }),
+		JSON.stringify({ name: "loom", version: "1.0.0", zeta: { version: "1.0.0" } }),
 	);
 	await fs.writeFile(
 		path.join(userPluginsRoot, "package.json"),
@@ -55,7 +58,7 @@ async function writeOmpPluginAgent(home: string): Promise<void> {
 			dependencies: { loom: "1.0.0" },
 		}),
 	);
-	await fs.writeFile(path.join(pluginRoot, "agents", "loom-verify-spec.md"), OMP_PLUGIN_AGENT_MD);
+	await fs.writeFile(path.join(pluginRoot, "agents", "loom-verify-spec.md"), ZETA_PLUGIN_AGENT_MD);
 }
 
 function agentMd(name: string, model: string, tools?: string): string {
@@ -65,18 +68,18 @@ function agentMd(name: string, model: string, tools?: string): string {
 	return lines.join("\n");
 }
 
-// Register an omp-installed marketplace plugin via the OMP plugin registry
+// Register an zeta-installed marketplace plugin via the Zeta plugin registry
 // (`~/.zeta/plugins/installed_plugins.json`), the path listClaudePluginRoots
-// reads as origin "omp" — distinct from the node_modules path above. `manifest`
+// reads as origin "zeta" — distinct from the node_modules path above. `manifest`
 // controls the declared plugin dialect: `.zeta-plugin/plugin.json` (Zeta-native),
-// `.claude-plugin/plugin.json` (Claude Code), `both` (OMP wins by precedence),
+// `.claude-plugin/plugin.json` (Claude Code), `both` (Zeta wins by precedence),
 // or `none` (bare directory).
-async function writeOmpMarketplacePlugin(
+async function writeZetaMarketplacePlugin(
 	home: string,
 	options: {
 		agentName: string;
 		model: string;
-		manifest: "omp" | "claude" | "both" | "none";
+		manifest: "zeta" | "claude" | "both" | "none";
 		tools?: string;
 	},
 ): Promise<void> {
@@ -87,9 +90,9 @@ async function writeOmpMarketplacePlugin(
 		agentMd(options.agentName, options.model, options.tools),
 	);
 
-	const wantsOmp = options.manifest === "omp" || options.manifest === "both";
+	const wantsZeta = options.manifest === "zeta" || options.manifest === "both";
 	const wantsClaude = options.manifest === "claude" || options.manifest === "both";
-	if (wantsOmp) {
+	if (wantsZeta) {
 		await fs.mkdir(path.join(pluginRoot, ".zeta-plugin"), { recursive: true });
 		await fs.writeFile(
 			path.join(pluginRoot, ".zeta-plugin", "plugin.json"),
@@ -124,14 +127,14 @@ describe("discoverAgents", () => {
 	let projectDir: string;
 
 	beforeEach(async () => {
-		tempHome = await fs.mkdtemp(path.join(os.tmpdir(), "omp-task-agent-discovery-"));
+		tempHome = await fs.mkdtemp(path.join(os.tmpdir(), "zeta-task-agent-discovery-"));
 		projectDir = path.join(tempHome, "project");
 		await fs.mkdir(projectDir, { recursive: true });
 	});
 
 	afterEach(async () => {
 		enableProvider("zeta-plugins");
-		clearOmpExtensionCliRoots();
+		clearZetaExtensionCliRoots();
 		await injectPluginDirRoots(tempHome, []);
 		clearClaudePluginRootsCache();
 		clearAgentPluginRootCache();
@@ -139,9 +142,9 @@ describe("discoverAgents", () => {
 		await removeWithRetries(tempHome);
 	});
 
-	test("loads OMP agents but skips Claude Code custom agents", async () => {
+	test("loads Zeta agents but skips Claude Code custom agents", async () => {
 		await fs.mkdir(path.join(projectDir, ".zeta", "agents"), { recursive: true });
-		await fs.writeFile(path.join(projectDir, ".zeta", "agents", "omp-test-agent.md"), OMP_AGENT_MD);
+		await fs.writeFile(path.join(projectDir, ".zeta", "agents", "zeta-test-agent.md"), ZETA_AGENT_MD);
 
 		await fs.mkdir(path.join(tempHome, ".claude", "agents"), { recursive: true });
 		await fs.writeFile(path.join(tempHome, ".claude", "agents", "user-cc-test-agent.md"), CLAUDE_AGENT_MD);
@@ -151,7 +154,7 @@ describe("discoverAgents", () => {
 		const { agents, projectAgentsDir } = await discoverAgents(projectDir, tempHome);
 		const names = agents.map(agent => agent.name);
 
-		expect(names).toContain("omp-test-agent");
+		expect(names).toContain("zeta-test-agent");
 		expect(names).not.toContain("cc-test-agent");
 		expect(projectAgentsDir).toBe(path.join(projectDir, ".zeta", "agents"));
 	});
@@ -160,7 +163,7 @@ describe("discoverAgents", () => {
 		const file = path.join(projectDir, "probe.md");
 		const snapshot = path.join(tempHome, "cache", "agents.bin");
 		const mtime = new Date("2024-01-01T00:00:00Z");
-		await fs.writeFile(file, OMP_AGENT_MD);
+		await fs.writeFile(file, ZETA_AGENT_MD);
 		await fs.utimes(file, mtime, mtime);
 
 		const cold = createAgentFileCache(snapshot);
@@ -173,15 +176,15 @@ describe("discoverAgents", () => {
 			expect(await warm.load(file, "project")).toEqual(original);
 			expect(parse).not.toHaveBeenCalled();
 
-			await fs.writeFile(file, OMP_AGENT_MD.replace("You are", "You use"));
+			await fs.writeFile(file, ZETA_AGENT_MD.replace("You are", "You use"));
 			await fs.utimes(file, mtime, mtime);
 			const edited = createAgentFileCache(snapshot);
-			expect((await edited.load(file, "project"))?.systemPrompt).toBe("You use an OMP task agent.");
+			expect((await edited.load(file, "project"))?.systemPrompt).toBe("You use an Zeta task agent.");
 			expect(parse).toHaveBeenCalledTimes(1);
 
 			await fs.writeFile(snapshot, "not a cache");
 			const corrupt = createAgentFileCache(snapshot);
-			expect((await corrupt.load(file, "project"))?.systemPrompt).toBe("You use an OMP task agent.");
+			expect((await corrupt.load(file, "project"))?.systemPrompt).toBe("You use an Zeta task agent.");
 			expect(parse).toHaveBeenCalledTimes(2);
 		} finally {
 			parse.mockRestore();
@@ -192,23 +195,23 @@ describe("discoverAgents", () => {
 		const dir = path.join(projectDir, ".zeta", "agents");
 		const first = path.join(dir, "01-primary.md");
 		await fs.mkdir(dir, { recursive: true });
-		await fs.writeFile(first, OMP_AGENT_MD);
-		await fs.writeFile(path.join(dir, "02-fallback.md"), OMP_AGENT_MD.replace("You are", "You were"));
+		await fs.writeFile(first, ZETA_AGENT_MD);
+		await fs.writeFile(path.join(dir, "02-fallback.md"), ZETA_AGENT_MD.replace("You are", "You were"));
 
 		const before = await discoverAgents(projectDir, tempHome);
-		expect(before.agents.find(agent => agent.name === "omp-test-agent")?.filePath).toBe(first);
+		expect(before.agents.find(agent => agent.name === "zeta-test-agent")?.filePath).toBe(first);
 
 		await fs.unlink(first);
-		await fs.writeFile(path.join(dir, "03-new.md"), OMP_AGENT_MD.replace("omp-test-agent", "omp-new-agent"));
+		await fs.writeFile(path.join(dir, "03-new.md"), ZETA_AGENT_MD.replace("zeta-test-agent", "zeta-new-agent"));
 		const after = await discoverAgents(projectDir, tempHome);
-		expect(after.agents.find(agent => agent.name === "omp-test-agent")?.systemPrompt).toBe(
-			"You were an OMP task agent.",
+		expect(after.agents.find(agent => agent.name === "zeta-test-agent")?.systemPrompt).toBe(
+			"You were an Zeta task agent.",
 		);
-		expect(after.agents.some(agent => agent.name === "omp-new-agent")).toBe(true);
+		expect(after.agents.some(agent => agent.name === "zeta-new-agent")).toBe(true);
 	});
 
-	test("loads agents from OMP npm plugins under <home>/.zeta/plugins/node_modules", async () => {
-		await writeOmpPluginAgent(tempHome);
+	test("loads agents from Zeta npm plugins under <home>/.zeta/plugins/node_modules", async () => {
+		await writeZetaPluginAgent(tempHome);
 
 		const { agents } = await discoverAgents(projectDir, tempHome);
 		const names = agents.map(agent => agent.name);
@@ -216,8 +219,8 @@ describe("discoverAgents", () => {
 		expect(names).toContain("loom-verify-spec");
 	});
 
-	test("excludes OMP npm plugin agents when zeta-plugins is disabled", async () => {
-		await writeOmpPluginAgent(tempHome);
+	test("excludes Zeta npm plugin agents when zeta-plugins is disabled", async () => {
+		await writeZetaPluginAgent(tempHome);
 		disableProvider("zeta-plugins");
 
 		const { agents } = await discoverAgents(projectDir, tempHome);
@@ -227,7 +230,7 @@ describe("discoverAgents", () => {
 	});
 
 	test("CLI extension agents win over project `extensions:` settings on dedup", async () => {
-		// listOmpExtensionRoots returns roots in source-precedence order
+		// listZetaExtensionRoots returns roots in source-precedence order
 		// (CLI > project settings > user settings > installed plugins). Agents
 		// must honor that order so the `task` surface dedups identically to
 		// the skills/hooks/tools surface in discovery/zeta-plugins.ts.
@@ -246,7 +249,7 @@ describe("discoverAgents", () => {
 
 		await fs.mkdir(path.join(projectDir, ".zeta"), { recursive: true });
 		await fs.writeFile(path.join(projectDir, ".zeta", "settings.json"), JSON.stringify({ extensions: [projectExt] }));
-		injectOmpExtensionCliRoots([cliExt], tempHome, projectDir);
+		injectZetaExtensionCliRoots([cliExt], tempHome, projectDir);
 
 		const { agents } = await discoverAgents(projectDir, tempHome);
 		const collide = agents.find(agent => agent.name === "collide");
@@ -276,10 +279,10 @@ describe("discoverAgents", () => {
 			path.join(projectDir, ".zeta", "settings.json"),
 			JSON.stringify({ extensions: [settingsExt] }),
 		);
-		await writeOmpPluginAgent(tempHome);
+		await writeZetaPluginAgent(tempHome);
 
-		injectOmpExtensionCliRoots([staleExt], tempHome, projectDir);
-		injectOmpExtensionCliRoots([explicitExt], tempHome, projectDir, {
+		injectZetaExtensionCliRoots([staleExt], tempHome, projectDir);
+		injectZetaExtensionCliRoots([explicitExt], tempHome, projectDir, {
 			mode: "explicit-only",
 			replace: true,
 		});
@@ -310,29 +313,29 @@ describe("discoverAgents", () => {
 		expect(names).toContain("plugin-dir-agent");
 	});
 
-	test("honors model frontmatter of Zeta-native omp-installed marketplace plugin agents (#12028)", async () => {
-		// omp-installed marketplace plugins ride the shared plugin registry as
-		// origin "omp" roots. An Zeta-native package (no Claude manifest) uses OMP
+	test("honors model frontmatter of Zeta-native zeta-installed marketplace plugin agents (#12028)", async () => {
+		// zeta-installed marketplace plugins ride the shared plugin registry as
+		// origin "zeta" roots. An Zeta-native package (no Claude manifest) uses Zeta
 		// model selectors, so `model:` must survive discovery.
 		enableProvider("claude-plugins");
-		await writeOmpMarketplacePlugin(tempHome, {
-			agentName: "omp-probe",
+		await writeZetaMarketplacePlugin(tempHome, {
+			agentName: "zeta-probe",
 			model: '["@advisor", "@smol"]',
 			manifest: "none",
 		});
 
 		const { agents } = await discoverAgents(projectDir, tempHome);
-		const agent = agents.find(candidate => candidate.name === "omp-probe");
+		const agent = agents.find(candidate => candidate.name === "zeta-probe");
 
 		expect(agent).toBeDefined();
 		expect(agent?.model).toEqual(["@advisor", "@smol"]);
 	});
 
-	test("drops model frontmatter of a Claude-format plugin installed via the OMP registry (#12031 review)", async () => {
-		// origin "omp" but a `.claude-plugin` package: its `model: sonnet` is a
-		// Claude alias, not an OMP selector, so it must still be stripped.
+	test("drops model frontmatter of a Claude-format plugin installed via the Zeta registry (#12031 review)", async () => {
+		// origin "zeta" but a `.claude-plugin` package: its `model: sonnet` is a
+		// Claude alias, not an Zeta selector, so it must still be stripped.
 		enableProvider("claude-plugins");
-		await writeOmpMarketplacePlugin(tempHome, {
+		await writeZetaMarketplacePlugin(tempHome, {
 			agentName: "claude-probe",
 			model: "sonnet",
 			manifest: "claude",
@@ -345,11 +348,11 @@ describe("discoverAgents", () => {
 		expect(agent?.model).toBeUndefined();
 	});
 
-	test("honors model frontmatter when a plugin declares both OMP and Claude manifests (#12031 review)", async () => {
+	test("honors model frontmatter when a plugin declares both Zeta and Claude manifests (#12031 review)", async () => {
 		// `.zeta-plugin/plugin.json` wins over a sibling `.claude-plugin/plugin.json`,
-		// mirroring the MCP-config precedence, so OMP selectors survive.
+		// mirroring the MCP-config precedence, so Zeta selectors survive.
 		enableProvider("claude-plugins");
-		await writeOmpMarketplacePlugin(tempHome, {
+		await writeZetaMarketplacePlugin(tempHome, {
 			agentName: "hybrid-probe",
 			model: '["@advisor", "@smol"]',
 			manifest: "both",
@@ -362,12 +365,12 @@ describe("discoverAgents", () => {
 		expect(agent?.model).toEqual(["@advisor", "@smol"]);
 	});
 
-	test("translates Claude-dialect plugin agent tools into OMP built-ins with inferred spawns", async () => {
+	test("translates Claude-dialect plugin agent tools into Zeta built-ins with inferred spawns", async () => {
 		// A `.claude-plugin` package lists Claude Code tool names. They must be
 		// translated (and deduplicated) instead of silently shrinking the
 		// allowlist, and `Agent` must still infer unrestricted spawns.
 		enableProvider("claude-plugins");
-		await writeOmpMarketplacePlugin(tempHome, {
+		await writeZetaMarketplacePlugin(tempHome, {
 			agentName: "claude-tools-probe",
 			model: "sonnet",
 			manifest: "claude",
@@ -384,17 +387,17 @@ describe("discoverAgents", () => {
 
 	test("leaves Claude Code tool names untouched on an Zeta-native plugin agent", async () => {
 		// Same frontmatter under `.zeta-plugin/plugin.json`: Zeta-native agents use
-		// OMP names, so only legacy-alias normalization applies.
+		// Zeta names, so only legacy-alias normalization applies.
 		enableProvider("claude-plugins");
-		await writeOmpMarketplacePlugin(tempHome, {
-			agentName: "omp-tools-probe",
+		await writeZetaMarketplacePlugin(tempHome, {
+			agentName: "zeta-tools-probe",
 			model: '["@advisor"]',
-			manifest: "omp",
+			manifest: "zeta",
 			tools: "Read, WebFetch, TodoWrite, AskUserQuestion, MultiEdit, Agent",
 		});
 
 		const { agents } = await discoverAgents(projectDir, tempHome);
-		const agent = agents.find(candidate => candidate.name === "omp-tools-probe");
+		const agent = agents.find(candidate => candidate.name === "zeta-tools-probe");
 
 		expect(agent?.tools).toEqual(["read", "WebFetch", "TodoWrite", "AskUserQuestion", "MultiEdit", "Agent"]);
 		expect(agent?.spawns).toBeUndefined();

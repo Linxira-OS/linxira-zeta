@@ -9,7 +9,7 @@ import { KeybindingsManager } from "@linxiraos/zeta/config/keybindings/keybindin
 import { ModelRegistry } from "@linxiraos/zeta/config/model-registry";
 import { resetSettingsForTest, Settings } from "@linxiraos/zeta/config/settings";
 import * as pluginHelpers from "@linxiraos/zeta/discovery/helpers";
-import { clearOmpExtensionCliRoots } from "@linxiraos/zeta/discovery/omp-extension-roots";
+import { clearZetaExtensionCliRoots } from "@linxiraos/zeta/discovery/zeta-extension-roots";
 import { runRootCommand } from "@linxiraos/zeta/main";
 import { InteractiveMode } from "@linxiraos/zeta/modes/interactive-mode";
 import { beginStartupComposer } from "@linxiraos/zeta/modes/startup-composer";
@@ -53,7 +53,7 @@ beforeEach(() => {
 
 // `runRootCommand` registers the CLI's extension roots (`--no-extensions` → explicit-only) process-wide.
 afterEach(() => {
-	clearOmpExtensionCliRoots();
+	clearZetaExtensionCliRoots();
 	setInteractiveHost(savedInteractiveHost);
 });
 
@@ -558,7 +558,7 @@ describe("startup prepaint frame", () => {
 			const visible = term.screen().filter(row => row.includes("line-"));
 			expect(visible.length).toBeGreaterThan(0);
 			expect(visible.length).toBeLessThanOrEqual(4);
-			expect(screen()).not.toContain("Starting OMP");
+			expect(screen()).not.toContain("Starting Zeta");
 		} finally {
 			mode.stop();
 			await mode.shell.stop();
@@ -615,7 +615,7 @@ describe("startup prepaint frame", () => {
 	it("renders the complete interactive welcome scene on the first frame, keeping the composer row as it updates", async () => {
 		const lease = await prepaint({ columns: 80, rows: 32, version: "9.9.9", preferences: { quiet: false } });
 		await term.waitFor(rows => rows.some(row => row.includes("v9.9.9")));
-		expect(screen()).not.toContain("Starting OMP");
+		expect(screen()).not.toContain("Starting Zeta");
 		const composerRow = term.screen().findLastIndex(row => row.trim() !== "");
 		lease.frame.welcome.version.set("10.0.0-authoritative");
 		await term.waitFor(rows => rows.some(row => row.includes("v10.0.0-authoritative")));

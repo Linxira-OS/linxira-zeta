@@ -1301,7 +1301,12 @@ export class InteractiveMode implements InteractiveModeContext {
 		activity.target = target;
 		activity.isComposing = untrack(this.composer.text).trim() !== "";
 		target.enableIdleMaintenance({
-			isBlocked: () => !activity.ready || activity.target !== target || activity.isComposing,
+			isBlocked: () =>
+				!activity.ready ||
+				activity.target !== target ||
+				activity.isComposing ||
+				this.#planReview !== undefined ||
+				this.#pendingPlanReview !== undefined,
 			scheduledTurn: () => activity.scheduledTurn?.(target) === true,
 			// Delivered only while unblocked, so `target` is the session on screen.
 			onRecap: recap => activity.presentRecap?.(recap),
@@ -5221,6 +5226,9 @@ export class InteractiveMode implements InteractiveModeContext {
 				this.#planReviewPick = undefined;
 			}
 			if (pending && this.#pendingPlanReview === pending) this.#pendingPlanReview = undefined;
+			// The review no longer blocks idle maintenance; a quiet stretch captured
+			// while it was open must now re-arm with a fresh delay.
+			this.viewSession?.refreshIdleMaintenance?.();
 			resolve(choice);
 		};
 		this.#planReviewOwner = owner;

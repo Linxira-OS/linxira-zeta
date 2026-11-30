@@ -6,7 +6,7 @@ import { formatCellError } from "@linxiraos/zeta/eval/js/error-text";
 import { executeJs } from "@linxiraos/zeta/eval/js/executor";
 import type { ToolSession } from "@linxiraos/zeta/tools";
 
-/** The checkout this test runs from; every frame under it is omp's own code or one of its dependencies. */
+/** The checkout this test runs from; every frame under it is Zeta's own code or one of its dependencies. */
 const REPO_ROOT = path.resolve(import.meta.dir, "../../../..");
 const ERROR_TEXT = path.resolve(import.meta.dir, "../../src/eval/js/error-text.ts");
 
@@ -25,7 +25,7 @@ describe("uncaught JavaScript cell errors", () => {
 
 	const options = { cwd: "/tmp", sessionId: `js-error-text-${crypto.randomUUID()}`, session };
 
-	it("print the message and the cell's own frames, not omp's", async () => {
+	it("print the message and the cell's own frames, not Zeta's", async () => {
 		const result = await executeJs(
 			["function inner() {", '  throw new Error("boom");', "}", "inner();"].join("\n"),
 			options,
@@ -37,12 +37,12 @@ describe("uncaught JavaScript cell errors", () => {
 		for (const frame of shown) expect(frame).toMatch(/\(js-cell-[0-9a-f-]+\.js:\d+:\d+\)$/);
 		expect(result.output).not.toContain(REPO_ROOT);
 		expect(result.output).toMatch(
-			/\n {4}\(\d+ omp frames? hidden; catch the error and print e\.stack to see them\)$/,
+			/\n {4}\(\d+ zeta frames? hidden; catch the error and print e\.stack to see them\)$/,
 		);
 	});
 
-	it("keep the frames of a cell file that lives inside omp's own tree", async () => {
-		const filename = path.join(REPO_ROOT, "scripts", "cell-under-omp-root.js");
+	it("keep the frames of a cell file that lives inside Zeta's own tree", async () => {
+		const filename = path.join(REPO_ROOT, "scripts", "cell-under-zeta-root.js");
 		const result = await executeJs('function inner() {\n  throw new Error("file cell");\n}\ninner();', {
 			...options,
 			filename,
@@ -63,7 +63,7 @@ describe("uncaught JavaScript cell errors", () => {
 		expect(result.exitCode).toBe(1);
 		expect(result.output).toContain(`Error: ${message}\n`);
 		expect(result.output).not.toContain(REPO_ROOT);
-		expect(result.output).toContain("omp frames hidden;");
+		expect(result.output).toContain("zeta frames hidden;");
 	});
 
 	it("keeps cached multiline diagnostics after the error message changes", async () => {
@@ -74,14 +74,14 @@ describe("uncaught JavaScript cell errors", () => {
 		);
 		expect(result.exitCode).toBe(1);
 		expect(result.output).toContain(`Error: ${message}\n`);
-		expect(result.output).not.toContain("omp frames hidden");
+		expect(result.output).not.toContain("zeta frames hidden");
 	});
 
 	it("filters decorated assertion stacks without removing their diagnostic", async () => {
 		const result = await executeJs('import assert from "node:assert"; assert.strictEqual(1, 2);', options);
 		expect(result.exitCode).toBe(1);
 		expect(result.output).toContain("AssertionError [ERR_ASSERTION]");
-		expect(result.output).toContain("omp frames hidden;");
+		expect(result.output).toContain("zeta frames hidden;");
 		expect(result.output).not.toContain(REPO_ROOT);
 	});
 
@@ -115,7 +115,7 @@ describe("uncaught JavaScript cell errors", () => {
 		expect(result.exitCode).toBe(1);
 		expect(result.output).toContain(`Error: ${oldMessage}\n`);
 		expect(result.output).toContain(`Error: Unhandled rejection (missing await?): ${currentMessage}`);
-		expect(result.output).not.toContain("omp frames hidden");
+		expect(result.output).not.toContain("zeta frames hidden");
 	});
 
 	it("does not rewrite a current header embedded in a stale rejection diagnostic", async () => {
@@ -129,29 +129,29 @@ describe("uncaught JavaScript cell errors", () => {
 		expect(result.output).toContain("Error: Unhandled rejection (missing await?): new");
 	});
 
-	it("take omp's tree from its own code, not from PI_PACKAGE_DIR", async () => {
-		const stack = `Error: x\n    at asset (/opt/omp/lib.ts:1:2)\n    at host (${ERROR_TEXT}:1:2)`;
+	it("take Zeta's tree from its own code, not from PI_PACKAGE_DIR", async () => {
+		const stack = `Error: x\n    at asset (/opt/zeta/lib.ts:1:2)\n    at host (${ERROR_TEXT}:1:2)`;
 		const script = `import { formatCellError } from ${JSON.stringify(ERROR_TEXT)};
 console.log(formatCellError(${JSON.stringify(stack)}, { filename: "js-cell-1.js", cwd: "/tmp" }));`;
 		const child = Bun.spawn([process.execPath, "-e", script], {
-			env: { ...process.env, PI_PACKAGE_DIR: "/opt/omp" },
+			env: { ...process.env, PI_PACKAGE_DIR: "/opt/zeta" },
 			stdout: "pipe",
 			stderr: "pipe",
 		});
 		const [stdout, code] = await Promise.all([new Response(child.stdout).text(), child.exited]);
 		expect(code).toBe(0);
-		expect(stdout).toContain("at asset (/opt/omp/lib.ts:1:2)");
+		expect(stdout).toContain("at asset (/opt/zeta/lib.ts:1:2)");
 		expect(stdout).not.toContain(ERROR_TEXT);
-		expect(stdout).toContain("(1 omp frame hidden)");
+		expect(stdout).toContain("(1 zeta frame hidden)");
 	});
 });
 
 describe("formatCellError", () => {
 	// Stack frames carry the platform's own paths, so the fixtures build them the same way.
 	const at = (...parts: string[]) => path.join(path.sep, ...parts);
-	const source = { filename: "js-cell-1d89.js", cwd: at("home/me/project"), ompRoot: at("opt/omp/node_modules") };
+	const source = { filename: "js-cell-1d89.js", cwd: at("home/me/project"), ompRoot: at("opt/zeta/node_modules") };
 
-	it("hides engine, compiled-omp, prelude and install-tree frames and keeps everything else", () => {
+	it("hides engine, compiled-zeta, prelude and install-tree frames and keeps everything else", () => {
 		const helper = `    at helper (${at("home/me/project/lib/helper.ts")}:3:9)`;
 		const stack = [
 			"TypeError: x is not a function",
@@ -164,12 +164,12 @@ describe("formatCellError", () => {
 			"    at eval (unknown)",
 			"    at processTicksAndRejections (node:internal/process/task_queues:105:5)",
 			"    at open ([eval-prelude:browser]:262:24)",
-			`    at run (${at("opt/omp (copy)/node_modules/@linxiraos/zeta/src/eval/js/shared/runtime.ts")}:556:14)`,
+			`    at run (${at("opt/zeta (copy)/node_modules/@linxiraos/zeta/src/eval/js/shared/runtime.ts")}:556:14)`,
 			helper,
 			"    at <anonymous> (:0:43)",
 			"    at browser.call (js-cell-1d89.js)",
 		].join("\n");
-		expect(formatCellError(stack, { ...source, ompRoot: at("opt/omp (copy)/node_modules") })).toBe(
+		expect(formatCellError(stack, { ...source, ompRoot: at("opt/zeta (copy)/node_modules") })).toBe(
 			[
 				"TypeError: x is not a function",
 				"1 | foo()",
@@ -178,24 +178,24 @@ describe("formatCellError", () => {
 				helper,
 				"    at <anonymous> (:0:43)",
 				"    at browser.call (js-cell-1d89.js)",
-				"    (7 omp frames hidden; catch the error and print e.stack to see them)",
+				"    (7 zeta frames hidden; catch the error and print e.stack to see them)",
 			].join("\n"),
 		);
 	});
 
-	it("keeps code under a working directory inside omp's tree and hides the rest of the tree", () => {
-		const mine = `    at mine (${at("opt/omp/node_modules/my-project/a.ts")}:1:2)`;
+	it("keeps code under a working directory inside Zeta's tree and hides the rest of the tree", () => {
+		const mine = `    at mine (${at("opt/zeta/node_modules/my-project/a.ts")}:1:2)`;
 		const stack = [
 			"Error: x",
 			mine,
-			`    at theirs (${at("opt/omp/node_modules/puppeteer-core/lib/b.js")}:3:4)`,
+			`    at theirs (${at("opt/zeta/node_modules/puppeteer-core/lib/b.js")}:3:4)`,
 		].join("\n");
-		expect(formatCellError(stack, { ...source, cwd: at("opt/omp/node_modules/my-project") })).toBe(
-			["Error: x", mine, "    (1 omp frame hidden)"].join("\n"),
+		expect(formatCellError(stack, { ...source, cwd: at("opt/zeta/node_modules/my-project") })).toBe(
+			["Error: x", mine, "    (1 zeta frame hidden)"].join("\n"),
 		);
 	});
 
-	it("keeps project dependency frames when omp shares the project's node_modules", () => {
+	it("keeps project dependency frames when zeta shares the project's node_modules", () => {
 		const parse = `at parse (${at("proj/node_modules/zod/lib/x.js")}:1:2)`;
 		const stack = [
 			"Error: x",
@@ -208,7 +208,7 @@ describe("formatCellError", () => {
 		expect(output).toContain(parse);
 		expect(output).toContain("at run (js-cell-1d89.js:1:2)");
 		expect(output).not.toContain("pi-coding-agent");
-		expect(output).toContain("(2 omp frames hidden;");
+		expect(output).toContain("(2 zeta frames hidden;");
 	});
 
 	it("hides a global install below the working directory rather than treating it as project-local", () => {
@@ -225,6 +225,6 @@ describe("formatCellError", () => {
 		});
 		expect(output).toContain(helper);
 		expect(output).not.toContain("puppeteer-core");
-		expect(output).toContain("(1 omp frame hidden)");
+		expect(output).toContain("(1 zeta frame hidden)");
 	});
 });

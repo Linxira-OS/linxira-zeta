@@ -210,7 +210,7 @@ describe("flushGrievances", () => {
 		expect(headers?.authorization).toBe("Bearer secret-token");
 
 		const body = JSON.parse(String(capturedInit?.body));
-		expect(body.agent?.name).toBe("omp");
+		expect(body.agent?.name).toBe("zeta");
 		expect(typeof body.agent?.version).toBe("string");
 		expect(body.host).toBeUndefined();
 		expect(typeof body.platform).toBe("string");
@@ -485,7 +485,7 @@ async function runReportIssue(session: ToolSession, text: string) {
 describe("report_issue tool command", () => {
 	beforeEach(() => {
 		// Fixture words (`read`, `glob`, …) must not depend on the host's login name.
-		stubIdentity("/home/omp-test-user", "omp-test-user");
+		stubIdentity("/home/zeta-test-user", "zeta-test-user");
 	});
 
 	afterEach(() => {
