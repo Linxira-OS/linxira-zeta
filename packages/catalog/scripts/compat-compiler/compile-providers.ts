@@ -56,6 +56,7 @@ const KNOWN_APIS = [
 	"google-generative-ai",
 	"google-vertex",
 	"google-interactions",
+	"google-gemini-cli",
 	"kiro-api",
 	"ollama-chat",
 	"cursor-agent",

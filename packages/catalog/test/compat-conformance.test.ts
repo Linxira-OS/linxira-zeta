@@ -9,6 +9,7 @@ import { getBundledModels, getBundledProviders } from "../src/models";
  */
 const RUNTIME_ONLY_PROVIDERS = new Set([
 	"kimi-search",
+	"google-antigravity",
 	"ollama",
 	"siliconflow",
 	"zai-search",
