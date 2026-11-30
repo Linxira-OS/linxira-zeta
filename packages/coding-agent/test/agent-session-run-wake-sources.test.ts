@@ -128,7 +128,7 @@ describe("AgentSession run held open by a child agent", () => {
 			expect(notices).toHaveLength(1);
 			expect(notices[0]).toContain("`Child`");
 			expect(notices[0]).toContain("waiting for your next message");
-			expect(runEvents).toEqual(["pause:false", "end"]);
+			expect(runEvents).toEqual(["pause:false", "pause:true", "end"]);
 		} finally {
 			release();
 		}
@@ -185,7 +185,7 @@ describe("AgentSession run held open by a child agent", () => {
 			expect(notices[0]).toContain('asked "gate please"');
 			expect(notices[0]).toContain('you promised "accepted; it starts once the running gate ends"');
 			// Ignoring the notice leaves Main paused on the child's job, with nothing that wakes it.
-			expect(runEvents).toEqual(["pause:false", "pause:true"]);
+			expect(runEvents).toEqual(["pause:false", "pause:true", "pause:true"]);
 			expect(session.hasPendingWake).toBe(false);
 
 			// The same unanswered ask never draws a second notice.

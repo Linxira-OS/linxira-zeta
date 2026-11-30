@@ -16909,6 +16909,9 @@ export class AgentSession implements SettingsScope, AgentViewSession {
 
 	/** Whether the agent acts again without anyone messaging it. */
 	get hasPendingWake(): boolean {
+		// A child blocked on this agent is not an external wake; after the stall
+		// notice the run is paused until the user or another message arrives.
+		if (this.#stallContinuationActive) return false;
 		return (
 			this.isStreaming ||
 			this.#postPromptTasks.size > 0 ||
