@@ -46,7 +46,7 @@ describe("Codex client version cache", () => {
 		originalEnv = {};
 		for (const key of ENV_KEYS) originalEnv[key] = process.env[key];
 		tempRoot = path.join(os.tmpdir(), "pi-catalog-codex-version", crypto.randomUUID());
-		configDir = `.omp-codex-version-${crypto.randomUUID()}`;
+		configDir = `.zeta-codex-version-${crypto.randomUUID()}`;
 		defaultAgentDir = path.join(os.homedir(), configDir, "agent");
 		const xdgCache = path.join(tempRoot, "cache");
 		await fs.mkdir(path.join(xdgCache, "omp"), { recursive: true });

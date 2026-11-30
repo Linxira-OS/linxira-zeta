@@ -44,7 +44,7 @@ describe("discoverAndLoadMCPTools extension roots", () => {
 		await fs.mkdir(path.join(projectDir, ".git"), { recursive: true });
 		restoreEnvValue("HOME", tempHome);
 		vi.spyOn(os, "homedir").mockReturnValue(tempHome);
-		setAgentDir(path.join(tempHome, ".omp", "agent"));
+		setAgentDir(path.join(tempHome, ".zeta", "agent"));
 		await Bun.write(
 			path.join(extensionDir, ".mcp.json"),
 			JSON.stringify({ mcpServers: { extensionserver: { command: "extension-mcp" } } }),

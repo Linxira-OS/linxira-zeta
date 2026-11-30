@@ -260,7 +260,7 @@ process.stdout.write(Bun.spawnSync([exe, "-e", "console.log('running build')"]).
 		setProcessProp("argv0", "omp");
 
 		vi.spyOn(utils, "$which").mockImplementation((cmd: string) =>
-			cmd === "omp" ? "C:\\Users\\me\\.omp\\bin\\omp.exe" : null,
+			cmd === "omp" ? "C:\\Users\\me\\.zeta\\bin\\omp.exe" : null,
 		);
 		vi.spyOn(utils, "isExecutable").mockReturnValue(true);
 

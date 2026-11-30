@@ -103,13 +103,13 @@ describe("JS console output", () => {
 	});
 
 	it.each([
-		["a trailing assignment", "const found = [1, 2, 3]; globalThis.ompEchoItems = found;"],
+		["a trailing assignment", "const found = [1, 2, 3]; globalThis.zetaEchoItems = found;"],
 		["a trailing block statement", "if (true) { 42; }"],
 		["a destructuring assignment in its required parentheses", "let ompA; ({ a: ompA } = { a: 1, b: 2 });"],
-		["a trailing sequence of assignments", "globalThis.ompEchoItems = 1, globalThis.ompA = 2"],
+		["a trailing sequence of assignments", "globalThis.zetaEchoItems = 1, globalThis.zetaA = 2"],
 		["an expression followed by a declaration", "42; const ompEchoAfter = 1;"],
-		["an assigned promise", "globalThis.ompEchoItems = Promise.resolve(42)"],
-		["an async-wrapped assigned promise", "await 0; globalThis.ompEchoItems = Promise.resolve(42)"],
+		["an assigned promise", "globalThis.zetaEchoItems = Promise.resolve(42)"],
+		["an async-wrapped assigned promise", "await 0; globalThis.zetaEchoItems = Promise.resolve(42)"],
 	])("returns nothing for %s", async (_label, code) => {
 		const { hooks } = collect();
 		expect(await runtime.run(code, undefined, hooks)).toBeUndefined();
@@ -117,10 +117,10 @@ describe("JS console output", () => {
 
 	it("still returns a parenthesized assignment, a string-only cell and a top-level return before the end", async () => {
 		const { hooks } = collect();
-		expect(await runtime.run("(globalThis.ompEchoParen = 9)", undefined, hooks)).toBe(9);
+		expect(await runtime.run("(globalThis.zetaEchoParen = 9)", undefined, hooks)).toBe(9);
 		expect(await runtime.run('"hello"', undefined, hooks)).toBe("hello");
-		expect(await runtime.run("(globalThis.ompEchoItems = 1, globalThis.ompA = 2)", undefined, hooks)).toBe(2);
-		expect(await runtime.run("globalThis.ompEchoItems = 1, 3", undefined, hooks)).toBe(3);
+		expect(await runtime.run("(globalThis.zetaEchoItems = 1, globalThis.zetaA = 2)", undefined, hooks)).toBe(2);
+		expect(await runtime.run("globalThis.zetaEchoItems = 1, 3", undefined, hooks)).toBe(3);
 		expect(await runtime.run("await 0; if (true) return 7; const ompEchoAfter = 1;", undefined, hooks)).toBe(7);
 	});
 
@@ -134,7 +134,7 @@ describe("JS console output", () => {
 		const { hooks } = collect();
 		await expect(
 			runtime.run(
-				`${prefix}globalThis.ompEchoItems = Promise.reject(new Error('assignment failed'))`,
+				`${prefix}globalThis.zetaEchoItems = Promise.reject(new Error('assignment failed'))`,
 				undefined,
 				hooks,
 			),

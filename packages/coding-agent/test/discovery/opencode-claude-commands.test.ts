@@ -49,11 +49,14 @@ describe("OpenCode and Claude slash-command frontmatter", () => {
 	let home = "";
 	let project = "";
 	let originalHome: string | undefined;
+	let originalForeignSources: string | undefined;
 
 	beforeEach(async () => {
 		clearFsCache();
 		resetSettingsForTest();
 		originalHome = process.env.HOME;
+		originalForeignSources = process.env.ZETA_FOREIGN_PROJECT_SOURCES;
+		process.env.ZETA_FOREIGN_PROJECT_SOURCES = "opencode,claude";
 		root = await fs.mkdtemp(path.join(os.tmpdir(), "omp-provider-commands-"));
 		home = path.join(root, "home");
 		project = path.join(root, "project");
@@ -68,6 +71,8 @@ describe("OpenCode and Claude slash-command frontmatter", () => {
 		vi.restoreAllMocks();
 		if (originalHome === undefined) delete process.env.HOME;
 		else process.env.HOME = originalHome;
+		if (originalForeignSources === undefined) delete process.env.ZETA_FOREIGN_PROJECT_SOURCES;
+		else process.env.ZETA_FOREIGN_PROJECT_SOURCES = originalForeignSources;
 		await removeWithRetries(root);
 	});
 

@@ -21,7 +21,7 @@ beforeEach(async () => {
 	originalAgentDir = getAgentDir();
 	tempHome = await fs.mkdtemp(path.join(os.tmpdir(), "omp-skill-list-home-"));
 	spyOn(os, "homedir").mockReturnValue(tempHome);
-	setAgentDir(path.join(tempHome, ".omp", "agent"));
+	setAgentDir(path.join(tempHome, ".zeta", "agent"));
 });
 
 afterEach(async () => {
@@ -147,7 +147,7 @@ describe("handleSkillList", () => {
 			);
 		}
 		await Bun.write(
-			path.join(directory, ".omp", "config.yml"),
+			path.join(directory, ".zeta", "config.yml"),
 			"skills:\n  customDirectories:\n    - first\n    - second\n",
 		);
 
@@ -199,7 +199,7 @@ describe("handleSkillList", () => {
 
 		const readJson = async (projectConfig?: string) => {
 			resetSettingsForTest();
-			const configPath = path.join(projectDir, ".omp", "config.yml");
+			const configPath = path.join(projectDir, ".zeta", "config.yml");
 			if (projectConfig === undefined) {
 				await fs.rm(path.dirname(configPath), { recursive: true, force: true });
 			} else {

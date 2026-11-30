@@ -48,7 +48,7 @@ function docFileFor(url: InternalUrl): string | undefined {
  * Resolves documentation file names to their content, or lists available docs.
  */
 export class OmpProtocolHandler implements ProtocolHandler {
-	readonly scheme = "omp";
+	readonly scheme = "zeta";
 	readonly spec: SchemeSpec = { backing: "virtual", selectors: "lines", immutable: true, linkable: true };
 
 	/** Always advertised: harness docs are embedded in every build. */

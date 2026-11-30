@@ -2258,7 +2258,7 @@ describe("RelayBridge auto-attach gating", () => {
 		connectInstance(bridge, supported, "supported", [tab({ tabId: 2 })]);
 
 		expect(bridge.listTargets().map(target => target.id)).toEqual([`PAGE${instanceCode("supported")}.2`]);
-		expect(bridge.versionInfo("ws://relay/cdp").ompExtensionDiscardedTabsProtocol).toBe("1");
+		expect(bridge.versionInfo("ws://relay/cdp").zetaExtensionDiscardedTabsProtocol).toBe("1");
 	});
 
 	it("eagerly attaches live tabs and retracts discarded tabs", async () => {
@@ -3731,7 +3731,7 @@ describe("RelayBridge page overlay", () => {
 				listHosts: async () => [host],
 				controlLink: async instanceId => {
 					if (instanceId !== "host-1") throw new Error(`no active Collab host matches ${instanceId}`);
-					return "https://my.omp.sh/#room=abc&token=def";
+					return "https://my.zeta.sh/#room=abc&token=def";
 				},
 				installs: async () => installs,
 			},
@@ -3749,7 +3749,7 @@ describe("RelayBridge page overlay", () => {
 		const { participants: _participants, relayConnected: _relayConnected, ...panelHost } = host;
 		expect(results).toEqual([
 			{ t: "callResult", id: 1, ok: true, result: [panelHost] },
-			{ t: "callResult", id: 2, ok: true, result: { url: "https://my.omp.sh/#room=abc&token=def" } },
+			{ t: "callResult", id: 2, ok: true, result: { url: "https://my.zeta.sh/#room=abc&token=def" } },
 			{ t: "callResult", id: 3, ok: false, error: "no active Collab host matches gone" },
 			{ t: "callResult", id: 4, ok: true, result: installs },
 		]);

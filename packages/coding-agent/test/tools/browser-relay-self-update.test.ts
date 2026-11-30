@@ -125,7 +125,7 @@ describe("relay extension self-update decisions", () => {
 		const reloaded = new FakeExtSocket();
 		hello(bridge, reloaded, { zetaVersion: VERSION });
 		expect(bridge.ready).toBe(true);
-		expect(bridge.versionInfo("ws://x/cdp").ompExtensionVersion).toBe(VERSION);
+		expect(bridge.versionInfo("ws://x/cdp").zetaExtensionVersion).toBe(VERSION);
 		expect(calls).toHaveLength(1);
 	});
 

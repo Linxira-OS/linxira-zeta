@@ -68,7 +68,7 @@ function agentMd(name: string, model: string, tools?: string): string {
 // Register an omp-installed marketplace plugin via the OMP plugin registry
 // (`~/.zeta/plugins/installed_plugins.json`), the path listClaudePluginRoots
 // reads as origin "omp" — distinct from the node_modules path above. `manifest`
-// controls the declared plugin dialect: `.omp-plugin/plugin.json` (Zeta-native),
+// controls the declared plugin dialect: `.zeta-plugin/plugin.json` (Zeta-native),
 // `.claude-plugin/plugin.json` (Claude Code), `both` (OMP wins by precedence),
 // or `none` (bare directory).
 async function writeOmpMarketplacePlugin(
@@ -90,9 +90,9 @@ async function writeOmpMarketplacePlugin(
 	const wantsOmp = options.manifest === "omp" || options.manifest === "both";
 	const wantsClaude = options.manifest === "claude" || options.manifest === "both";
 	if (wantsOmp) {
-		await fs.mkdir(path.join(pluginRoot, ".omp-plugin"), { recursive: true });
+		await fs.mkdir(path.join(pluginRoot, ".zeta-plugin"), { recursive: true });
 		await fs.writeFile(
-			path.join(pluginRoot, ".omp-plugin", "plugin.json"),
+			path.join(pluginRoot, ".zeta-plugin", "plugin.json"),
 			JSON.stringify({ name: options.agentName }),
 		);
 	}
@@ -346,7 +346,7 @@ describe("discoverAgents", () => {
 	});
 
 	test("honors model frontmatter when a plugin declares both OMP and Claude manifests (#12031 review)", async () => {
-		// `.omp-plugin/plugin.json` wins over a sibling `.claude-plugin/plugin.json`,
+		// `.zeta-plugin/plugin.json` wins over a sibling `.claude-plugin/plugin.json`,
 		// mirroring the MCP-config precedence, so OMP selectors survive.
 		enableProvider("claude-plugins");
 		await writeOmpMarketplacePlugin(tempHome, {
@@ -383,7 +383,7 @@ describe("discoverAgents", () => {
 	});
 
 	test("leaves Claude Code tool names untouched on an Zeta-native plugin agent", async () => {
-		// Same frontmatter under `.omp-plugin/plugin.json`: Zeta-native agents use
+		// Same frontmatter under `.zeta-plugin/plugin.json`: Zeta-native agents use
 		// OMP names, so only legacy-alias normalization applies.
 		enableProvider("claude-plugins");
 		await writeOmpMarketplacePlugin(tempHome, {

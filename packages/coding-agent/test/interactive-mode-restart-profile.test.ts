@@ -15,7 +15,7 @@ async function runRestart(scenario: "profile" | "deleted-cwd"): Promise<string> 
 			PI_PROFILE: undefined,
 			ZETA_CODING_AGENT_DIR: undefined,
 			PI_CODING_AGENT_SESSION_DIR: undefined,
-			ZETA_CONFIG_DIR: ".omp",
+			ZETA_CONFIG_DIR: ".zeta",
 			XDG_DATA_HOME: undefined,
 			XDG_STATE_HOME: undefined,
 			XDG_CACHE_HOME: undefined,

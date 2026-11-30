@@ -56,8 +56,8 @@ function fakeHost(options?: {
 	return {
 		link: "relay.example.com/r/full-control",
 		viewLink: "relay.example.com/r/read-only",
-		webLink: options?.webLink ?? "https://my.omp.sh/#full-control",
-		webViewLink: options?.webViewLink ?? "https://my.omp.sh/#read-only",
+		webLink: options?.webLink ?? "https://my.zeta.sh/#full-control",
+		webViewLink: options?.webViewLink ?? "https://my.zeta.sh/#read-only",
 		participants: [{ name: "host", role: "host" }],
 		access: options?.access ?? "control",
 	} as unknown as NonNullable<InteractiveModeContext["collabHost"]>;
@@ -96,7 +96,7 @@ async function createRuntimeHarness(options?: { collabHost?: NonNullable<Interac
 }
 
 function mockStartedHostLinks(
-	host = fakeHost({ webLink: "https://my.omp.sh/#started-full", webViewLink: "https://my.omp.sh/#started-view" }),
+	host = fakeHost({ webLink: "https://my.zeta.sh/#started-full", webViewLink: "https://my.zeta.sh/#started-view" }),
 ) {
 	return vi.spyOn(CollabHost.prototype, "start").mockImplementation(function (this: CollabHost): Promise<void> {
 		Object.defineProperties(this, {
@@ -115,8 +115,8 @@ describe("/collab slash command QR code rendering", () => {
 		const harness = await createRuntimeHarness({ collabHost: fakeHost({ access: "view" }) });
 		await executeBuiltinSlashCommand("/collab status", harness.runtime);
 		const text = harness.showStatus.mock.calls[0]?.[0] as string;
-		expect(text).toContain("my.omp.sh/#read-only");
-		expect(text).not.toContain("my.omp.sh/#full-control");
+		expect(text).toContain("my.zeta.sh/#read-only");
+		expect(text).not.toContain("my.zeta.sh/#full-control");
 	});
 
 	it("starts hosting and prints a one-shot full-control QR", async () => {
@@ -128,7 +128,7 @@ describe("/collab slash command QR code rendering", () => {
 		expect(handled).toBe(true);
 
 		const statusText = harness.showStatus.mock.calls[0]?.[0] as string;
-		expect(statusText).toContain("my.omp.sh/#started-full");
+		expect(statusText).toContain("my.zeta.sh/#started-full");
 		expect(presentedRows(harness.present, 120).join("\n")).toMatch(QR_MODULES);
 	});
 
@@ -141,11 +141,11 @@ describe("/collab slash command QR code rendering", () => {
 		expect(handled).toBe(true);
 
 		const statusText = harness.showStatus.mock.calls[0]?.[0] as string;
-		expect(statusText).toContain("my.omp.sh/#started-view");
-		expect(statusText).not.toContain("my.omp.sh/#started-full");
+		expect(statusText).toContain("my.zeta.sh/#started-view");
+		expect(statusText).not.toContain("my.zeta.sh/#started-full");
 		const fallback = presentedRows(harness.present, 10).join("\n");
-		expect(fallback).toContain("https://my.omp.sh/#started-view");
-		expect(fallback).not.toContain("https://my.omp.sh/#started-full");
+		expect(fallback).toContain("https://my.zeta.sh/#started-view");
+		expect(fallback).not.toContain("https://my.zeta.sh/#started-full");
 	});
 
 	it("prints the active full-control browser QR when hosting", async () => {
@@ -155,7 +155,7 @@ describe("/collab slash command QR code rendering", () => {
 
 		expect(handled).toBe(true);
 		const statusText = harness.showStatus.mock.calls[0]?.[0] as string;
-		expect(statusText).toContain("my.omp.sh/#full-control");
+		expect(statusText).toContain("my.zeta.sh/#full-control");
 		expect(presentedRows(harness.present, 120).join("\n")).toMatch(QR_MODULES);
 	});
 
@@ -172,7 +172,7 @@ describe("/collab slash command QR code rendering", () => {
 		expect(harness.ctx.collabHost?.access).toBe("control");
 		const statusText = harness.showStatus.mock.calls[0]?.[0] as string;
 
-		expect(statusText).toContain("my.omp.sh/#started-full");
+		expect(statusText).toContain("my.zeta.sh/#started-full");
 	});
 
 	it("re-prints the view link of a view-only room for /collab view without restarting", async () => {
@@ -184,12 +184,12 @@ describe("/collab slash command QR code rendering", () => {
 		expect(previous?.stopped).toBe(false);
 
 		const statusText = harness.showStatus.mock.calls[0]?.[0] as string;
-		expect(statusText).toContain("my.omp.sh/#read-only");
+		expect(statusText).toContain("my.zeta.sh/#read-only");
 	});
 
 	it("prints a one-shot read-only browser QR when hosting", async () => {
-		const webLink = "https://my.omp.sh/#full-control";
-		const webViewLink = "https://my.omp.sh/#read-only";
+		const webLink = "https://my.zeta.sh/#full-control";
+		const webViewLink = "https://my.zeta.sh/#read-only";
 		const harness = await createRuntimeHarness({ collabHost: fakeHost({ webLink, webViewLink }) });
 
 		const handled = await executeBuiltinSlashCommand("/collab view", harness.runtime);
@@ -206,7 +206,7 @@ describe("/collab slash command QR code rendering", () => {
 	});
 
 	it("keeps the browser URL on the first status row so transcript clipping cannot hide it", async () => {
-		const webLink = `https://my.omp.sh/#${"long-collab-token".repeat(8)}`;
+		const webLink = `https://my.zeta.sh/#${"long-collab-token".repeat(8)}`;
 		const harness = await createRuntimeHarness({ collabHost: fakeHost({ webLink }) });
 
 		const handled = await executeBuiltinSlashCommand("/collab", harness.runtime);

@@ -29,7 +29,7 @@ async function writeMarketplace(marketplace: string, version: string): Promise<v
 		await Bun.write(path.join(pluginDir, "package.json"), JSON.stringify({ name, version, private: true }));
 	}
 	await Bun.write(
-		path.join(marketplace, ".omp-plugin", "marketplace.json"),
+		path.join(marketplace, ".zeta-plugin", "marketplace.json"),
 		JSON.stringify({
 			name: "m",
 			owner: { name: "repro" },

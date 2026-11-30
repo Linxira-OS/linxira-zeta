@@ -109,7 +109,7 @@ describe("auth broker settings take effect live", () => {
 			mainConfig,
 			`"auth.broker.url": ${wrongUrl}\n"auth.broker.token": ${TOKEN}\nauth:\n  broker:\n    url: ${broker.handle.url}\n`,
 		);
-		await Bun.write(tempDir.join(".omp", "config.yml"), `auth: { broker: { url: '${wrongUrl}' } }\n`);
+		await Bun.write(tempDir.join(".zeta", "config.yml"), `auth: { broker: { url: '${wrongUrl}' } }\n`);
 		const root = await Settings.loadReadOnly({ cwd, agentDir, overrides: { "auth.broker.url": wrongUrl } });
 		const settings = root.overlay();
 		cfgAuthBrokerUrl.set(root, wrongUrl);
@@ -195,7 +195,7 @@ describe("auth broker settings take effect live", () => {
 
 	it.each([
 		{ layer: "global config", file: ["agent", "config.yml"], expected: "stored-key" },
-		{ layer: "project config (a repository cannot unpause)", file: [".omp", "config.yml"], expected: undefined },
+		{ layer: "project config (a repository cannot unpause)", file: [".zeta", "config.yml"], expected: undefined },
 	])("discovery with $layer listing a paused provider", async ({ file, expected }) => {
 		const paused = "discovery-paused-test";
 		vi.spyOn(compatAuth, "providerDisabledReason").mockImplementation(provider =>

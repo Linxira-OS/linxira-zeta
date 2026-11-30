@@ -56,7 +56,7 @@ async function runScenario(
 				// os.homedir() on Windows reads USERPROFILE, not HOME: without
 				// this the default-file scenario logs into the real profile.
 				USERPROFILE: primaryDir,
-				ZETA_CONFIG_DIR: ".omp",
+				ZETA_CONFIG_DIR: ".zeta",
 				ZETA_PROFILE: "",
 				PI_PROFILE: "",
 				XDG_DATA_HOME: "",
@@ -274,7 +274,7 @@ describe("central logger transport lifecycle", () => {
 		const result = await runScenario("default-file");
 		expect(result.stdout).toBe("");
 		expect(result.stderr).toBe("");
-		const defaultLogsDir = path.join(result.primaryDir, ".omp", "logs");
+		const defaultLogsDir = path.join(result.primaryDir, ".zeta", "logs");
 		const log = await readSingleLog(defaultLogsDir);
 		expect(log.text).toBe(expectedLine(result.pid, "info", "mode-default", { mode: "default" }));
 	});
@@ -282,7 +282,7 @@ describe("central logger transport lifecycle", () => {
 	test("a test process writes its default-file records under the temp dir, never the real logs dir", async () => {
 		const result = await runScenario("default-file", { testRuntime: true });
 		expect(result.stderr).toBe("");
-		// The child's HOME stays empty: no ~/.omp/logs was created.
+		// The child's HOME stays empty: no ~/.zeta/logs was created.
 		expect(await fs.readdir(result.primaryDir)).toEqual([]);
 		// Named per user, so users of a shared /tmp never share it.
 		const uid = typeof process.getuid === "function" ? process.getuid() : os.userInfo().username;

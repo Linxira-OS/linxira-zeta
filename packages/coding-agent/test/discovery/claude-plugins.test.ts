@@ -435,7 +435,7 @@ describe("listClaudePluginRoots", () => {
 		expect(result.all.find(skill => skill.name === "claude-demo")).toBeUndefined();
 	});
 
-	for (const catalogDir of [".claude-plugin", ".omp-plugin"]) {
+	for (const catalogDir of [".claude-plugin", ".zeta-plugin"]) {
 		test(`marketplace-root ${catalogDir} entry limits shared skills to declared paths`, async () => {
 			const pluginPath = path.join(tempDir, "plugins", "anthropic-skills");
 			const registryPath = path.join(tempDir, ".zeta", "plugins", "installed_plugins.json");

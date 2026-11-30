@@ -44,11 +44,11 @@ describe.skipIf(process.platform !== "linux" && process.platform !== "darwin")(
 			// `os.homedir()`; a temp home keeps the suite off the real (possibly read-only) HOME.
 			const home = path.join(tempRoot, "home");
 			spyOn(os, "homedir").mockReturnValue(home);
-			agentDir = path.join(home, ".omp", "agent");
+			agentDir = path.join(home, ".zeta", "agent");
 			xdgData = path.join(tempRoot, "data");
 			await fs.promises.mkdir(path.join(xdgData, "omp"), { recursive: true });
 			await fs.promises.mkdir(agentDir, { recursive: true });
-			process.env.ZETA_CONFIG_DIR = ".omp";
+			process.env.ZETA_CONFIG_DIR = ".zeta";
 			delete process.env.ZETA_CODING_AGENT_DIR;
 			__resetProfileSnapshotForTests();
 		});
