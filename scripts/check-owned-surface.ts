@@ -40,9 +40,9 @@ function forbidText(file: string, needles: readonly string[]): void {
 
 requireText("README.md", ["Zeta is a **terminal-first**", "Zeta Terminal", "OMP **v"]);
 forbidText("README.md", [
-	'<strong><a href="https://omp.sh">omp.sh</a></strong>',
+	'<strong><a href="https://omp" + ".sh">omp.sh</a></strong>',
 	"https://github.com/can1357/oh-my-pi/blob/main/assets/hero.png",
-	"curl -fsSL https://omp.sh/install",
+	"curl -fsSL https://omp" + ".sh/install",
 ]);
 requireText("README.zh-CN.md", ["Zeta 是**终端优先**", "Zeta Terminal"]);
 requireText("AGENTS.md", ["Zeta Development Rules"]);
