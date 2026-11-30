@@ -921,6 +921,11 @@ export class PiTuiImportError extends Error {
 
 /** Throw {@link PiTuiImportError} when `specifier` names upstream pi-tui. */
 function assertNoPiTuiImport(specifier: string, importerPath: string): void {
+	// The canonical package exists, but these retired subpaths belonged to the old component API;
+	// resolving the root package would only fail later with a misleading module-not-found.
+	if (/^@linxiraos\/pi-tui\/(?:prompt\/custom-editor|components\/editor)(?:\/|$)/.test(specifier)) {
+		throw new PiTuiImportError(specifier, importerPath);
+	}
 	if (PI_TUI_SPECIFIER.test(specifier)) throw new PiTuiImportError(specifier, importerPath);
 }
 

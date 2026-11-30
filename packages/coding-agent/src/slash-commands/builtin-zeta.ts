@@ -111,9 +111,12 @@ export const BUILTIN_ZETA_SLASH_COMMANDS: ReadonlyArray<SlashCommandSpec> = [
 		name: "team",
 		description: () => M.cmdTeam,
 		icon: "agents",
+		inlineHint: "[status|on|off|hub|worker|init|persona|plan|profile|memory|identity]",
 		subcommands: [
 			{ name: "home", description: () => M.cmdTeamHome },
 			{ name: "status", description: () => M.cmdTeamStatus },
+			{ name: "worker", description: () => M.cmdTeamWorker },
+			{ name: "init", description: () => M.cmdInitZetaTeam },
 			{ name: "persona", description: () => M.cmdTeamPersona },
 			{ name: "plan", description: () => M.cmdTeamPlan },
 			{ name: "profile", description: () => M.cmdTeamProfile },
@@ -128,6 +131,31 @@ export const BUILTIN_ZETA_SLASH_COMMANDS: ReadonlyArray<SlashCommandSpec> = [
 		handle: async (command, runtime) => {
 			const [sub = ""] = command.args.trim().split(/\s+/).filter(Boolean);
 			const subName = sub.toLowerCase();
+			if (subName === "help") {
+				await runtime.output(M.teamHubUsage);
+				return commandConsumed();
+			}
+			if (subName === "worker") {
+				const rest = command.args.trim().replace(/^worker\b\s*/i, "");
+				try {
+					await runtime.output(await runTeamWorkerCommand(runtime.session, runtime.cwd, rest));
+				} catch (error) {
+					await runtime.output(error instanceof Error ? error.message : String(error));
+					return { consumed: true, failed: true };
+				}
+				return commandConsumed();
+			}
+			if (subName === "init") {
+				const rest = command.args.trim().replace(/^init\b\s*/i, "");
+				try {
+					const result = await runInitTeamCommand(parseInitTeamArgs(rest));
+					await runtime.output(result.text);
+				} catch (error) {
+					await runtime.output(error instanceof Error ? error.message : String(error));
+					return { consumed: true, failed: true };
+				}
+				return commandConsumed();
+			}
 			if (subName === "on" || subName === "off") {
 				try {
 					if (subName === "on") {
@@ -155,13 +183,9 @@ export const BUILTIN_ZETA_SLASH_COMMANDS: ReadonlyArray<SlashCommandSpec> = [
 					await runtime.output(M.teamHubUsage);
 					return commandConsumed();
 				}
-				if (subName !== "") {
-					const result = await runTeamSessionCommand(runtime.cwd, command.args);
-					await runtime.output(result.text);
-					return result.ok ? commandConsumed() : { consumed: true, failed: true };
-				}
-				await runtime.output(M.teamHubUsage);
-				return commandConsumed();
+				const result = await runTeamSessionCommand(runtime.cwd, command.args || "status");
+				await runtime.output(result.text);
+				return result.ok ? commandConsumed() : { consumed: true, failed: true };
 			}
 			try {
 				if (!runtime.session.getTeamModeState()?.enabled) {
@@ -194,6 +218,34 @@ export const BUILTIN_ZETA_SLASH_COMMANDS: ReadonlyArray<SlashCommandSpec> = [
 		},
 		handleTui: async (command, runtime) => {
 			const sub = command.args.trim().split(/\s+/)[0]?.toLowerCase();
+			if (sub === "help") {
+				runtime.ctx.presentCommandOutput(() => M.teamHubUsage);
+				runtime.ctx.composer.setText("");
+				return;
+			}
+			if (sub === "worker") {
+				const rest = command.args.trim().replace(/^worker\b\s*/i, "");
+				try {
+					runtime.ctx.showStatus(
+						await runTeamWorkerCommand(runtime.ctx.session, runtime.ctx.session.sessionManager.getCwd(), rest),
+					);
+				} catch (error) {
+					runtime.ctx.showWarning(error instanceof Error ? error.message : String(error));
+				}
+				runtime.ctx.composer.setText("");
+				return;
+			}
+			if (sub === "init") {
+				const rest = command.args.trim().replace(/^init\b\s*/i, "");
+				try {
+					const result = await runInitTeamCommand(parseInitTeamArgs(rest));
+					runtime.ctx.showStatus(result.text);
+				} catch (error) {
+					runtime.ctx.showWarning(error instanceof Error ? error.message : String(error));
+				}
+				runtime.ctx.composer.setText("");
+				return;
+			}
 			if (sub === "hub") {
 				if (!runtime.ctx.showTeamHub) {
 					runtime.ctx.showError("Team Hub is unavailable in this host build.");
@@ -224,7 +276,6 @@ export const BUILTIN_ZETA_SLASH_COMMANDS: ReadonlyArray<SlashCommandSpec> = [
 			const result = await runTeamSessionCommand(runtime.ctx.sessionManager.getCwd(), command.args);
 			if (result.ok) runtime.ctx.presentCommandOutput(() => result.text);
 			else runtime.ctx.showWarning(result.text);
-			runtime.ctx.composer.setText("");
 			runtime.ctx.composer.setText("");
 		},
 	},

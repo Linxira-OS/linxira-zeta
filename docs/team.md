@@ -16,11 +16,37 @@ execution choice; it does not start Vibe, and no Team entry ever enables Vibe
 automatically. The work queue is pull-based: a PM assigns, a worker claims with
 a lease, and the PM reviews.
 
+## Command surface
+
+`/team` is the one visible entry point. `TUI` with no argument opens the Team
+workspace; headless `zetacode` with no argument prints the same status that
+`/team status` prints. `/team help` prints this table.
+
+| Command                                 | State    | What it does                                    |
+| --------------------------------------- | -------- | ----------------------------------------------- |
+| `/team`                                 | active   | Open the Team workspace; headless: Team status  |
+| `/team on` / `/team off`                | active   | Enter or leave Vibe-backed Team mode            |
+| `/team hub`                             | active   | Open the active Team's workers and room history |
+| `/team status`                          | active   | Team name, root, personas, plans, memory        |
+| `/team worker [action]`                 | active   | Opt-in Team task worker                         |
+| `/team init ...`                        | active   | Initialize the Super Team foundation            |
+| `/team persona ...`                     | active   | List/create/import/inspect/promote personas     |
+| `/team plan ...`                        | active   | List/create/submit/approve TeamPlans            |
+| `/team profile` / `memory` / `identity` | active   | Team defaults, notes, identity                  |
+| `/vibe`                                 | separate | Direct fast/good worker mode; not Team mode     |
+| `/agents`, `/hub`                       | separate | Agent Hub for subagents; not Team               |
+| `/channels` (`/im`)                     | separate | IM/channel bindings; not Team                   |
+
+The old `/teamworker` and `/initzetateam` names remain callable for
+compatibility but are hidden; use `/team worker` and `/team init`. The legacy
+`zetacode team ...` CLI and Team database are the Super Team foundation, not
+the active Vibe-backed Team mode.
+
 The `pi-messenger` plugin's mesh and crew surfaces are independent of active
 Team mode and the legacy Team database. It is not a dependency of Vibe-backed
 Team. `/team` enters active Team mode and `/team hub` opens its new Hub.
-`/lead`, `/pm`, `/teamworker`, `/initzetateam` and the legacy `zetacode team`
-command stay callable by exact name but are hidden from default discovery.
+`/teamworker` and `/initzetateam` stay callable by exact name but are hidden
+from default discovery; `/lead` and `/pm` are not registered commands in this build.
 
 ## Path model
 
@@ -448,7 +474,7 @@ reference a discovered skill by name/source and never by filesystem path.
   `<pm>/<engineer>`, or the full row id, plus a discovered skill name or
   `<provider>:<name>`. There is no path input, so the tool cannot inject a file
   the engineer could not already discover; hidden/manual-only skills (`hide:
-true`) are rejected.
+  true`) are rejected.
 - Ownership is enforced: another PM's engineer is rejected, and a PM name
   (including the caller's) is rejected as “not an engineer”. `assigned_by` is
   the PM row id and `created_at` records the time.
