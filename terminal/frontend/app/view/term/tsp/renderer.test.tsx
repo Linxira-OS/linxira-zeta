@@ -539,9 +539,10 @@ describe("sample surface", () => {
 describe("overlay anchoring", () => {
 	it("anchors the composer autocomplete at the caret instead of the screen center", () => {
 		const markup = render([
-			node("overlay", "overlay", { anchor: { caret: "line/input" } }, [node("list", "list", {})]),
+			node("overlay", "overlay", { anchor: { caret: "composer-input" } }, [node("list", "list", {})]),
 		]);
 		expect(markup).toContain('data-anchor="caret"');
+		expect(markup).toContain('data-anchor-node="composer-input"');
 		expect(markup).not.toContain('data-anchor="center"');
 	});
 });
