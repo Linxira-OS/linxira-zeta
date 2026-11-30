@@ -50,6 +50,7 @@ export type WebSearchGrounding = "gemini" | "anthropic" | "codex" | "xai" | "ope
 /** Non-chat runner protocols accepted by catalog seeds, outside the chat dispatch union. */
 export const RUNNER_APIS = [
 	"local-inference",
+	"google-gemini-cli",
 	"web-search",
 	"typesafe",
 	"openrouter-decisions",
@@ -71,6 +72,7 @@ export const RUNNER_APIS = [
 /** Kind each single-purpose runner API serves; `local-inference` hosts several kinds. */
 export const RUNNER_API_KINDS: Record<Exclude<(typeof RUNNER_APIS)[number], "local-inference">, ModelKind> = {
 	"web-search": "search",
+	"google-gemini-cli": "image",
 	typesafe: "judge",
 	"openrouter-decisions": "judge",
 	"openai-decisions": "judge",
