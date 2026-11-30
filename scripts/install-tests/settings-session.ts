@@ -10,7 +10,8 @@ assert(cli.length > 0, "Usage: bun scripts/install-tests/settings-session.ts <cl
 const work = await fs.mkdtemp(path.join(os.tmpdir(), "zeta-settings-session-"));
 const cwd = path.join(work, "project");
 const agentDir = path.join(work, "agent");
-const extensionPath = path.join(cwd, "probe.mjs");
+// Resolve the host package from the invoked install root (the tarball app or the workspace), not the temp cwd.
+const extensionPath = path.join(process.cwd(), `.zeta-settings-session-${process.pid}.mjs`);
 const resultPath = path.join(work, "result.json");
 
 // A local OpenAI-compatible fixture exercises the native task's resolved model
@@ -207,4 +208,5 @@ export default function (api) {
 } finally {
 	server.stop(true);
 	await fs.rm(work, { recursive: true, force: true });
+	await fs.rm(extensionPath, { force: true });
 }
