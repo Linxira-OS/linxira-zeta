@@ -40,11 +40,11 @@ describe("describeAuthBrokerStartupError", () => {
 		// Both recovery routes: start it, or disable it.
 		expect(message).toContain("zetacode auth-broker serve");
 		expect(message).toContain("zetacode config reset auth.broker.url");
-		expect(message).toContain("OMP_AUTH_BROKER_URL");
+		expect(message).toContain("ZETA_AUTH_BROKER_URL");
 	});
 
 	it("passes through a missing-token message unchanged", async () => {
-		const err = new MissingApiKeyError(undefined, "OMP_AUTH_BROKER_URL is set but no bearer token is available.");
+		const err = new MissingApiKeyError(undefined, "ZETA_AUTH_BROKER_URL is set but no bearer token is available.");
 		expect(await describeAuthBrokerStartupError(err)).toBe(err.message);
 	});
 
