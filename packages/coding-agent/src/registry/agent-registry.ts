@@ -212,7 +212,7 @@ export interface AgentRegistryApi {
 	/** Accepted-but-running refs whose run already finished. */
 	staleAcceptedRuns(): AgentRef[];
 	/** Record a short activity gist for the work-aware roster. */
-	setActivity(id: string, activity: string, session?: unknown): void;
+	setActivity(id: string, activity: string, expected?: AgentRefExpectation): void;
 	/** Attach a live session to `id` when it still matches `expected`. */
 	attachSession(
 		id: string,
@@ -524,9 +524,10 @@ export class AgentRegistry implements AgentRegistryApi {
 	 * intent text can neither break the roster nor smuggle terminal escapes —
 	 * every caller is safe without sanitizing at its own call site.
 	 */
-	setActivity(id: string, activity: string, _session?: unknown): void {
+	setActivity(id: string, activity: string, expected?: AgentRefExpectation): void {
 		const ref = this.#refs.get(id);
 		if (!ref) return;
+		if (expected !== undefined && !this.#matchesExpected(ref, expected)) return;
 		if (ref.status !== "running") return;
 		const gist = oneLineLabel(activity);
 		ref.lastActivity = Date.now();

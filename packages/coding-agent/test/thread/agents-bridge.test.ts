@@ -264,6 +264,8 @@ describe("agent bridging across subagent workers", () => {
 		registry.unregister("Parent.Child");
 		registry.register({ ...childRef, parentSessionKey: parent.instanceKey, sessionFile: parent.sessionFile });
 		const remote = mirrorOf(childSession);
+		const liveChild = registry.get("Parent.Child");
+		if (liveChild) liveChild.parentSessionKey = parent.instanceKey;
 		registry.register({
 			id: "Foreign",
 			displayName: "Foreign",
