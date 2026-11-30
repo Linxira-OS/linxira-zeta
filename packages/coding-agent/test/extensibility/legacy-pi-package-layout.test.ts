@@ -68,7 +68,7 @@ async function bundleLegacyPiModules(layout: LegacyPiLayout, host: string): Prom
 	await Bun.write(
 		entry,
 		[
-			'import { BUNDLED_PI_MODULE_LOADERS } from "omp-legacy-pi-modules";',
+			'import { BUNDLED_PI_MODULE_LOADERS } from "zeta-legacy-pi-modules";',
 			'export const loadAgent = BUNDLED_PI_MODULE_LOADERS["@linxiraos/pi-agent-core"];',
 			'export const loadOauth = BUNDLED_PI_MODULE_LOADERS["@linxiraos/pi-agent-core/oauth"];',
 		].join("\n"),
