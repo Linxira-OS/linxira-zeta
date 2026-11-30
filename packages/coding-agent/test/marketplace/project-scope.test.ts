@@ -121,7 +121,7 @@ describe("resolveActiveProjectRegistryPath", () => {
 		expect(await resolveActiveProjectRegistryPath(cwd)).toBeNull();
 	});
 
-	it("still finds a project's .omp below the temporary root", async () => {
+	it("still finds a project's .zeta below the temporary root", async () => {
 		const tempRoot = path.join(tmpDir, "tmp");
 		const project = path.join(tempRoot, "project");
 		const cwd = path.join(project, "sub");
@@ -228,7 +228,7 @@ describe("resolveActiveProjectRegistryPath", () => {
 		expect(await resolveOrDefaultProjectRegistryPath(foreignHome)).toBeUndefined();
 	});
 
-	it("still prefers a plain ancestor .omp above the git root", async () => {
+	it("still prefers a plain ancestor .zeta above the git root", async () => {
 		const cwd = path.join(tmpDir, "project");
 		fs.mkdirSync(path.join(tmpDir, ".zeta"), { recursive: true });
 		fs.mkdirSync(path.join(cwd, ".git"), { recursive: true });
@@ -322,7 +322,7 @@ describe("resolveActiveProjectRegistryPath", () => {
 		expect(await resolveOrDefaultProjectRegistryPath(project)).toBeUndefined();
 	});
 
-	it("defaults a fresh directory's project registry to .omp with a relocated user root", async () => {
+	it("defaults a fresh directory's project registry to .zeta with a relocated user root", async () => {
 		const cwd = path.join(tmpDir, "fresh");
 		fs.mkdirSync(cwd, { recursive: true });
 		restoreEnvValue("ZETA_CONFIG_DIR", path.join(".config", "omp"));
@@ -335,7 +335,7 @@ describe("resolveActiveProjectRegistryPath", () => {
 		);
 	});
 
-	it("keeps reading a registry an older build wrote under the relocated config dir until .omp has one", async () => {
+	it("keeps reading a registry an older build wrote under the relocated config dir until .zeta has one", async () => {
 		const project = path.join(tmpDir, "legacy-project");
 		const userConfigDir = path.join(".config", "omp");
 		fs.mkdirSync(path.join(project, ".git"), { recursive: true });

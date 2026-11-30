@@ -65,7 +65,7 @@ beforeAll(async () => {
 		process.env[key] = isolatedHome;
 		Bun.env[key] = isolatedHome;
 	}
-	setAgentDir(path.join(isolatedHome, ".omp", "agent"));
+	setAgentDir(path.join(isolatedHome, ".zeta", "agent"));
 });
 
 beforeEach(() => {

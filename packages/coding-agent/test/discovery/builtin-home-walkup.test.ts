@@ -224,7 +224,7 @@ test("a cwd under home without a repo does not load ~/.zeta files as project con
 	expect(skills.filter(s => fromHome(s.path))).toEqual([]);
 });
 
-test("a project .omp between cwd and home is still found", async () => {
+test("a project .zeta between cwd and home is still found", async () => {
 	const project = path.join(home, "scratch");
 	const cwd = path.join(project, "nested");
 	fs.mkdirSync(cwd, { recursive: true });

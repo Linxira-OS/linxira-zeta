@@ -43,7 +43,7 @@ describe("mcp/startup-events — connection-status cross-module contract", () =>
 	});
 
 	it("sanitizes failure errors before rendering them in status text", () => {
-		const homePath = `${os.homedir()}/.omp/mcp.log`;
+		const homePath = `${os.homedir()}/.zeta/mcp.log`;
 		const message = formatMCPConnectionStatusMessage({
 			pendingServers: ["slow"],
 			connectedServers: [],
@@ -53,7 +53,7 @@ describe("mcp/startup-events — connection-status cross-module contract", () =>
 		expect(message).not.toContain(os.homedir());
 		expect(message).not.toContain("\n");
 		expect(message).not.toContain("\t");
-		expect(message).toContain("broken: failed at   ~/.omp/mcp.log");
+		expect(message).toContain("broken: failed at   ~/.zeta/mcp.log");
 	});
 
 	it("uses shared path boundaries in command-like and quoted failure text", () => {
@@ -76,13 +76,13 @@ describe("mcp/startup-events — connection-status cross-module contract", () =>
 				{
 					serverName: "broken",
 					error: `ENOENT ${"missing executable ".repeat(10)}`,
-					sourcePath: `${os.homedir()}/.omp/agent/mcp.json`,
+					sourcePath: `${os.homedir()}/.zeta/agent/mcp.json`,
 				},
 			],
 		});
 
 		expect(message).not.toContain(os.homedir());
-		expect(message).toContain("broken [config: ~/.omp/agent/mcp.json]: ENOENT");
+		expect(message).toContain("broken [config: ~/.zeta/agent/mcp.json]: ENOENT");
 		expect(message).toContain("…");
 	});
 
@@ -92,7 +92,7 @@ describe("mcp/startup-events — connection-status cross-module contract", () =>
 		const script = `
 			import os from "node:os";
 			import { formatMCPConnectionStatusMessage } from ${JSON.stringify(moduleUrl)};
-			const sourcePath = os.homedir() + "/.omp/agent/mcp.json";
+			const sourcePath = os.homedir() + "/.zeta/agent/mcp.json";
 			process.stdout.write(formatMCPConnectionStatusMessage({
 				pendingServers: [],
 				connectedServers: [],
@@ -107,11 +107,11 @@ describe("mcp/startup-events — connection-status cross-module contract", () =>
 
 		expect(result.exitCode).toBe(0);
 		expect(message).not.toContain(homeDir);
-		expect(message).toContain("broken [config: ~/.omp/agent/mcp.json]: ENOENT");
+		expect(message).toContain("broken [config: ~/.zeta/agent/mcp.json]: ENOENT");
 	});
 
 	it("sanitizes server names before rendering them in status text", () => {
-		const homePath = `${os.homedir()}/.omp`;
+		const homePath = `${os.homedir()}/.zeta`;
 		const message = formatMCPConnectionStatusMessage({
 			pendingServers: [`${homePath}/pending\n${"p".repeat(80)}`],
 			connectedServers: [`${homePath}/connected\tserver`],
@@ -121,9 +121,9 @@ describe("mcp/startup-events — connection-status cross-module contract", () =>
 		expect(message).not.toContain(os.homedir());
 		expect(message).not.toContain("\n");
 		expect(message).not.toContain("\t");
-		expect(message).toContain("Connected: ~/.omp/connected   server.");
-		expect(message).toContain("Failed: ~/.omp/broken server: missing command.");
-		expect(message).toContain("Still connecting: ~/.omp/pending");
+		expect(message).toContain("Connected: ~/.zeta/connected   server.");
+		expect(message).toContain("Failed: ~/.zeta/broken server: missing command.");
+		expect(message).toContain("Still connecting: ~/.zeta/pending");
 	});
 
 	it("keeps pending servers visible while other servers settle", () => {

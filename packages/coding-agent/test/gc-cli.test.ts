@@ -127,7 +127,7 @@ async function writeConfig(agentDir: string, body: string): Promise<void> {
 }
 
 async function writeProjectConfig(projectDir: string, body: string): Promise<void> {
-	const configDir = path.join(projectDir, ".omp");
+	const configDir = path.join(projectDir, ".zeta");
 	await fs.mkdir(configDir, { recursive: true });
 	await Bun.write(path.join(configDir, "config.yml"), body);
 }
@@ -2743,7 +2743,7 @@ describe("runGcCommand session compression", () => {
 			expect(after.mtimeNs).toBe(before[index].mtimeNs);
 			expect(after.allocated).toBeLessThan(after.size);
 		}
-		expect((await fs.readdir(path.dirname(file))).filter(name => name.startsWith(".omp-gc-compress-"))).toEqual([]);
+		expect((await fs.readdir(path.dirname(file))).filter(name => name.startsWith(".zeta-gc-compress-"))).toEqual([]);
 
 		const rerun = await runGcCommand({ flags: { agentDir: root, compress: true, apply: true } });
 		expect(rerun.compress).toMatchObject({ wouldCompress: 0, compressed: 0 });
@@ -2780,15 +2780,15 @@ describe("runGcCommand session compression", () => {
 		// Only the APFS copy-and-swap uses scratch directories.
 		fakeCompressionBackend("apfs");
 		const { file, artifact } = await writeIdleSession(Bun.randomUUIDv7());
-		const inSessions = path.join(path.dirname(file), ".omp-gc-compress-a1b2c3");
-		const inArchive = path.join(root, "archive", "sessions", "project", "x", ".omp-gc-compress-d4e5f6");
+		const inSessions = path.join(path.dirname(file), ".zeta-gc-compress-a1b2c3");
+		const inArchive = path.join(root, "archive", "sessions", "project", "x", ".zeta-gc-compress-d4e5f6");
 		for (const dir of [inSessions, inArchive]) {
 			await fs.mkdir(dir, { recursive: true });
-			await Bun.write(path.join(dir, ".omp-gc-compress-owner"), "");
+			await Bun.write(path.join(dir, ".zeta-gc-compress-owner"), "");
 			await Bun.write(path.join(dir, "copy.jsonl"), filler);
 		}
 		// An artifact that merely shares the name carries no owner marker.
-		const userArtifact = path.join(path.dirname(artifact), ".omp-gc-compress-notes", "keep.txt");
+		const userArtifact = path.join(path.dirname(artifact), ".zeta-gc-compress-notes", "keep.txt");
 		await fs.mkdir(path.dirname(userArtifact), { recursive: true });
 		await Bun.write(userArtifact, "keep");
 

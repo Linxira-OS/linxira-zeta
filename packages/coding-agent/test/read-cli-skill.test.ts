@@ -16,7 +16,7 @@ describe("zetacode read skill resources", () => {
 		root = await fs.mkdtemp(path.join(os.tmpdir(), "omp-read-skill-"));
 		projectDir = path.join(root, "project");
 		agentDir = path.join(root, "agent");
-		const skillDir = path.join(projectDir, ".omp", "skills", "standalone-skill");
+		const skillDir = path.join(projectDir, ".zeta", "skills", "standalone-skill");
 		await Promise.all([fs.mkdir(skillDir, { recursive: true }), fs.mkdir(agentDir)]);
 		await Bun.write(
 			path.join(skillDir, "SKILL.md"),
@@ -89,14 +89,14 @@ describe("zetacode read skill resources", () => {
 		expect(await Bun.file(marker).exists()).toBe(true);
 	}, 60_000);
 
-	it("reads an extension skill configured outside .omp through the standalone CLI", async () => {
+	it("reads an extension skill configured outside .zeta through the standalone CLI", async () => {
 		const skillDir = path.join(projectDir, "ext-pkg", "skills", "ext-skill");
 		await fs.mkdir(skillDir, { recursive: true });
 		await Bun.write(
 			path.join(skillDir, "SKILL.md"),
 			"---\nname: ext-skill\ndescription: Extension skill.\n---\n\n# Extension Skill\n",
 		);
-		await Bun.write(path.join(projectDir, ".omp", "settings.json"), JSON.stringify({ extensions: ["./ext-pkg"] }));
+		await Bun.write(path.join(projectDir, ".zeta", "settings.json"), JSON.stringify({ extensions: ["./ext-pkg"] }));
 
 		const { exitCode, output, error } = await runReadProbe("skill://ext-skill");
 

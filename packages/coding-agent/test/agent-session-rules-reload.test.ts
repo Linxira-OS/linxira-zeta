@@ -90,7 +90,7 @@ async function expectStickyRuleReload(
 	// Project scope: nearest `.zeta/RULES.md` walking up from cwd.
 	if (opts.scope === "user") setAgentDir(tempDir.path());
 	const rulesMd =
-		opts.scope === "user" ? path.join(tempDir.path(), "RULES.md") : path.join(tempDir.path(), ".omp", "RULES.md");
+		opts.scope === "user" ? path.join(tempDir.path(), "RULES.md") : path.join(tempDir.path(), ".zeta", "RULES.md");
 	if (opts.seedInitial) {
 		await fs.mkdir(path.dirname(rulesMd), { recursive: true });
 		await fs.writeFile(rulesMd, original);
@@ -157,7 +157,7 @@ describe("AgentSession session-local rule snapshot reload on session reset", () 
 		const body = `RULEBOOK_BODY_${marker}`;
 		const ruleName = `reload-book-${marker}`;
 		// Empty `.zeta/rules/` keeps the project config scope present without any rulebook rule yet.
-		const rulesDir = path.join(tempDir.path(), ".omp", "rules");
+		const rulesDir = path.join(tempDir.path(), ".zeta", "rules");
 		await fs.mkdir(rulesDir, { recursive: true });
 
 		const { session, authStorage } = await createReloadSession(tempDir);
@@ -199,7 +199,7 @@ describe("AgentSession session-local rule snapshot reload on session reset", () 
 it("re-arms once-mode TTSR rules for a new session but not when clearing the same session", async () => {
 	using tempDir = TempDir.createSync("@pi-ttsr-new-session-");
 	await Bun.write(
-		tempDir.join(".omp", "rules", "new-session-probe.md"),
+		tempDir.join(".zeta", "rules", "new-session-probe.md"),
 		"---\ndescription: New session probe\ncondition: zzprobe\nscope: tool:read\ninterruptMode: never\n---\nReview the probe.\n",
 	);
 	await Bun.write(tempDir.join("zzprobe.txt"), "Probe file");

@@ -139,7 +139,7 @@ async function connectSession(endpoint: string): Promise<FakeSession> {
 
 describe("resolveStreamUrls", () => {
 	it("uses the identity-derived host endpoint", () => {
-		expect(resolveStreamUrls("https://live.omp.sh")).toEqual({ hostUrl: "wss://live.omp.sh/ws/host" });
+		expect(resolveStreamUrls("https://live.zeta.sh")).toEqual({ hostUrl: "wss://live.zeta.sh/ws/host" });
 	});
 });
 

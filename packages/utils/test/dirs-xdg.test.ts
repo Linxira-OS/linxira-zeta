@@ -38,7 +38,7 @@ describe("XDG-aware runtime paths", () => {
 		originalEnv = {};
 		for (const key of ENV_KEYS) originalEnv[key] = process.env[key];
 		tempRoot = path.join(os.tmpdir(), "pi-utils-dirs-xdg", Snowflake.next());
-		configDir = `.omp-dirs-xdg-${Snowflake.next()}`;
+		configDir = `.zeta-dirs-xdg-${Snowflake.next()}`;
 		defaultAgentDir = path.join(os.homedir(), configDir, "agent");
 		await fs.mkdir(tempRoot, { recursive: true });
 		process.env.ZETA_CONFIG_DIR = configDir;

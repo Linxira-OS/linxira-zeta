@@ -236,8 +236,8 @@ async function connectExtension(port: number, tabs: TabSnapshot[]): Promise<WebS
 async function windowsKind(port: number) {
 	const cdpUrl = `http://127.0.0.1:${port}`;
 	const info = await (await fetch(`${cdpUrl}/json/version`, { proxy: "" })).json();
-	if (!isRecord(info) || typeof info.ompRelayInstance !== "string") throw new Error("No relay instance");
-	return { kind: "relay" as const, cdpUrl, windowsInstance: info.ompRelayInstance };
+	if (!isRecord(info) || typeof info.zetaRelayInstance !== "string") throw new Error("No relay instance");
+	return { kind: "relay" as const, cdpUrl, windowsInstance: info.zetaRelayInstance };
 }
 
 describe("browser open with a mirrored WSL relay", () => {

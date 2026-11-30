@@ -92,7 +92,7 @@ describe("worktree isolation helpers", () => {
 			fellBack: false,
 			fallbackReason: null,
 		});
-		expect((await fs.readdir(mounted)).sort()).toEqual([".omp-retained-backend.json", "m", "upper"]);
+		expect((await fs.readdir(mounted)).sort()).toEqual([".zeta-retained-backend.json", "m", "upper"]);
 		expect(await readRetainedMountBackend(mounted)).toBe(natives.IsoBackendKind.Overlayfs);
 	});
 

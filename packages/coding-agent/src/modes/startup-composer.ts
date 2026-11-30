@@ -7,7 +7,9 @@
 import { untrack } from "@linxiraos/pi-tui";
 import type { TerminalCapabilities } from "@linxiraos/pi-tui/driver/contract";
 import type { TerminalDriverOptions } from "@linxiraos/pi-tui/driver/index";
+import { isRecord } from "@linxiraos/pi-utils";
 import { getProjectDir } from "@linxiraos/pi-utils/dirs";
+import { configOverlayPaths, readConfigOverlay } from "../config/config-overlays";
 import { wireTuiTexts } from "../i18n/wire-tui";
 import { initTheme } from "../ui/theme/service";
 import { composerBorderColor } from "./interactive/border-color";
@@ -202,6 +204,30 @@ export function applyStartupComposerPreferences(update: PrepaintComposerPreferen
 }
 
 /** Whether the startup composer's prepaint can survive these overlays. */
-export async function overlaysKeepPrepaint(_overlays: readonly string[]): Promise<boolean> {
+export async function overlaysKeepPrepaint(files: readonly string[]): Promise<boolean> {
+	const paths = configOverlayPaths(getProjectDir(), files);
+	if (paths.length === 0) return true;
+	// Latency boundary: only a launch with overlays loads the declarations that mark prepaint settings.
+	const [{ all }] = await Promise.all([import("../config/registry"), import("./settings")]);
+	const ids = all().flatMap(setting => (setting.definition.prepaint ? [setting.id] : []));
+	try {
+		for (const file of paths) {
+			if (configuresAny(await readConfigOverlay(file), ids)) return false;
+		}
+	} catch {
+		return false;
+	}
 	return true;
+}
+
+/** Whether `layer` (nested under `prefix`) sets one of `ids` or a scalar at a group holding one. */
+function configuresAny(layer: Record<string, unknown>, ids: readonly string[], prefix = ""): boolean {
+	for (const key in layer) {
+		const value = layer[key];
+		const id = prefix ? `${prefix}.${key}` : key;
+		if (ids.includes(id)) return true;
+		if (!ids.some(target => target.startsWith(`${id}.`))) continue;
+		if (!isRecord(value) || configuresAny(value, ids, id)) return true;
+	}
+	return false;
 }
