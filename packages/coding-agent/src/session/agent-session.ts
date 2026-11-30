@@ -15795,8 +15795,17 @@ export class AgentSession implements SettingsScope, AgentViewSession {
 	/** Apply an agent URL change using session-only controls. */
 	async applyAgentModelChange(change: AgentModelChange): Promise<AgentModelSelectionState> {
 		if (this.#isDisposed) throw new Error("Agent session is closed.");
-		if (!("effort" in change)) {
-			throw new Error(`Agent model change for kind "${change.kind}" is not supported by this session.`);
+		if ("patterns" in change) {
+			const available = this.#modelRegistry.getAvailable();
+			const wanted = new Set(change.patterns);
+			const model =
+				available.find(candidate => wanted.has(`${candidate.provider}/${candidate.id}`)) ??
+				available.find(candidate => wanted.has(candidate.id)) ??
+				this.model;
+			if (!model) throw new Error("Agent session has no active model.");
+			const level = change.thinkingLevel ?? change.defaultThinkingLevel;
+			await this.setModelTemporary(model, level);
+			return { model: formatModelStringWithRouting(model), effort: this.configuredThinkingLevel() };
 		}
 		this.setThinkingLevel(change.effort);
 		const model = this.model;

@@ -218,6 +218,8 @@ export class SessionPublisher {
 	#entriesRevision = 0;
 	#scheduled = false;
 	#closed = false;
+	/** Poll while IRC wake state can clear without a session event. */
+	#ircPoll: ReturnType<typeof setTimeout> | undefined;
 	readonly #gate: QueuedMessageGate;
 	readonly #unsubscribe: () => void;
 	readonly #unsubscribeRunState: () => void;
@@ -276,6 +278,7 @@ export class SessionPublisher {
 			this.#state = next;
 			if (changed) this.#bridge.remote.notify("patch", this.#key, patch);
 			if (this.#watched) this.#publishView();
+			if (next.ircWakesPending) this.#scheduleIrcPoll();
 		} catch (error) {
 			logger.warn("SessionPublisher failed to publish state", { key: this.#key, error: String(error) });
 		}
@@ -292,9 +295,22 @@ export class SessionPublisher {
 		this.#viewSources = undefined;
 	}
 
+	#scheduleIrcPoll(): void {
+		if (this.#closed || this.#ircPoll !== undefined) return;
+		this.#ircPoll = setTimeout(() => {
+			this.#ircPoll = undefined;
+			this.schedule();
+		}, 100);
+		this.#ircPoll.unref?.();
+	}
+
 	/** Post `closed` and stop observing the session. Idempotent. */
 	close(): void {
 		if (this.#closed) return;
+		if (this.#ircPoll !== undefined) {
+			clearTimeout(this.#ircPoll);
+			this.#ircPoll = undefined;
+		}
 		this.flush();
 		this.#closed = true;
 		if (this.session.agent.queuedMessageGate === this.#gate) this.session.agent.queuedMessageGate = undefined;
