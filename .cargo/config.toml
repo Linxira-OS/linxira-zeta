@@ -29,8 +29,3 @@ fingerprint = "content"
 # on that metadata. `object` alone leaves local source paths in .rmeta files.
 # Keep mutable build-script outputs checkout-local; share compiler results via
 # a content-addressed rustc wrapper, not a common build-dir.
-[profile.dev]
-trim-paths = "all"
-
-[profile.release]
-trim-paths = "all"
