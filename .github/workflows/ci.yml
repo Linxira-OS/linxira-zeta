@@ -350,6 +350,10 @@ jobs:
            run: bun run ci:check:full
          - name: Brand residue guard
            run: bun scripts/brand/brand-check.ts
+         - name: Zeta-owned root surface guard
+           run: bun scripts/check-owned-surface.ts
+         - name: Test product-identity guard
+           run: bun scripts/check-test-product-identity.ts
          - name: Tern/OMP agent compatibility guard
            run: bun scripts/check-no-upstream-agent-compat.ts
          - name: Shared-infra ledger guard
