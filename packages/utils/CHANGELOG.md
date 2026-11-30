@@ -1,11 +1,11 @@
 ## [Unreleased]
 
-### Changed
+## [1.5.19] - 2026-11-30
 
-- Aligned profile, agent-directory, and user-agent identity with Zeta configuration.
+### Fixed
 
-
-## [1.5.18] - 2026-11-29
+- Fixed `parseHTML` treating `<link>` in RSS/Atom documents as an HTML void element, which dropped the URL text of RSS `<link>…</link>` ([#15954](https://github.com/Linxira-OS/linxira-zeta/issues/15954))
+- Fixed an unhandled rejection when a subprocess is spawned with an already-aborted signal ([#15750](https://github.com/Linxira-OS/linxira-zeta/pull/15750) by [@harshaygadekar](https://github.com/harshaygadekar))
 
 ## [19.3.0] - 2026-11-28
 
@@ -61,6 +61,27 @@
 
 - Version 1.5.18 lockstep release; no package-specific source change.
 
+## [1.5.19] - 2026-11-30
+
+### Changed
+
+- Released as part of Zeta 1.5.11; no package-specific user-visible changes.
+
+## [1.5.19] - 2026-11-30
+
+### Added
+
+- Exported `sqliteFileIdentity()`, so a caller holding a long-lived SQLite connection can tell when its path now names a different file (e.g. after a corrupt store was quarantined and replaced) ([#14361](https://github.com/Linxira-OS/linxira-zeta/pull/14361) by [@F0Rextasy](https://github.com/F0Rextasy))
+- Added `slugify()`, the shared lowercase ASCII kebab-case helper with an optional `maxLength` ([#14283](https://github.com/Linxira-OS/linxira-zeta/pull/14283) by [@jaredlyon](https://github.com/jaredlyon))
+
+### Changed
+
+- Aligned profile, agent-directory, and user-agent identity with Zeta configuration.
+
+### Fixed
+
+- Fixed Markdown fence info-string parsing to keep backtick-containing backtick openers as paragraph text while accepting backticks in tilde info strings and Unicode line separators in either fence's info string ([#15928](https://github.com/Linxira-OS/linxira-zeta/pull/15928) by [@jchanghong023](https://github.com/jchanghong023)).
+
 ## [1.5.17] - 2026-11-28
 
 ### Changed
@@ -82,23 +103,17 @@
 ### Fixed
 
 - Fixed Windows archive extraction overwriting existing files or following existing symlinks when copying a symlink entry without symlink privileges ([#15931](https://github.com/Linxira-OS/linxira-zeta/pull/15931) by [@jchanghong023](https://github.com/jchanghong023)).
-- Fixed Markdown fence info-string parsing to keep backtick-containing backtick openers as paragraph text while accepting backticks in tilde info strings and Unicode line separators in either fence's info string ([#15928](https://github.com/Linxira-OS/linxira-zeta/pull/15928) by [@jchanghong023](https://github.com/jchanghong023)).
-- Fixed `parseHTML` treating `<link>` in RSS/Atom documents as an HTML void element, which dropped the URL text of RSS `<link>…</link>` ([#15954](https://github.com/Linxira-OS/linxira-zeta/issues/15954))
-- Fixed an unhandled rejection when a subprocess is spawned with an already-aborted signal ([#15750](https://github.com/Linxira-OS/linxira-zeta/pull/15750) by [@harshaygadekar](https://github.com/harshaygadekar))
 
 ## [1.5.15] - 2026-11-27
 
 ### Added
 
 - Added `sanitizeTextDeep()`, which applies `sanitizeText()` to every string in a JSON-shaped value without mutating it ([#15963](https://github.com/Linxira-OS/linxira-zeta/issues/15963))
-- Exported `sqliteFileIdentity()`, so a caller holding a long-lived SQLite connection can tell when its path now names a different file (e.g. after a corrupt store was quarantined and replaced) ([#14361](https://github.com/Linxira-OS/linxira-zeta/pull/14361) by [@F0Rextasy](https://github.com/F0Rextasy))
-- Added `slugify()`, the shared lowercase ASCII kebab-case helper with an optional `maxLength` ([#14283](https://github.com/Linxira-OS/linxira-zeta/pull/14283) by [@jaredlyon](https://github.com/jaredlyon))
 
 ### Changed
 
 - Aligned with the OMP 19.2 runtime merge and the Zeta 1.5.15 version line.
 - Included in Zeta 1.5.12; no package-specific user-visible changes.
-- Released as part of Zeta 1.5.11; no package-specific user-visible changes.
 
 ## [1.5.10] - 2026-11-19
 

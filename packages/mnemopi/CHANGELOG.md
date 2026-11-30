@@ -1,11 +1,10 @@
 ## [Unreleased]
 
+## [1.5.19] - 2026-11-30
+
 ### Changed
 
 - Kept local memory indexing on the Zeta session and agent-directory contracts.
-
-
-## [1.5.18] - 2026-11-29
 
 ## [19.3.0] - 2026-11-28
 
@@ -24,7 +23,7 @@
 
 - Improved diagnostics when a configured embedding provider fails, making provider errors visible in logs while preserving the existing fallback behavior.
 
-## [1.5.17] - 2026-11-28
+## [1.5.19] - 2026-11-30
 
 ### Changed
 

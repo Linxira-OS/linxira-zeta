@@ -1,9 +1,12 @@
 ## [Unreleased]
 
+## [1.5.19] - 2026-11-30
+
+## [1.5.19] - 2026-11-30
+
 ### Changed
 
 - Kept channel and bot wiring on the Zeta configuration and session contracts.
-
 
 ## [1.5.18] - 2026-11-29
 

@@ -1,39 +1,11 @@
 ## [Unreleased]
 
-### Changed
-
-- Aligned provider, auth, and caching behavior with the OMP 19.3 runtime integration.
-
-
-## [1.5.18] - 2026-11-29
+## [1.5.19] - 2026-11-30
 
 ### Changed
 
 - Version 1.5.18 lockstep release; no package-specific source change.
 
-## [1.5.17] - 2026-11-28
-
-### Changed
-
-- Version 1.5.17 lockstep release; no package-specific source change.
-
-## [1.5.16] - 2026-11-28
-
-### Changed
-
-- Version 1.5.16 lockstep release; no package-specific source change.
-
-## [1.5.15] - 2026-11-27
-
-### Added
-
-- Exported `shouldDropTruncatedThinkingOnlyAssistant` from `providers/transform-messages`, `isColdReplayableResponsesTurn` from `providers/openai-shared` and the new `openAIResponsesReplaysNativeHistory` from `providers/openai-responses`, so local token estimates can follow which turns replay drops and whether a session replays native history ([#15447](https://github.com/Linxira-OS/linxira-zeta/pull/15447) by [@will-bogusz](https://github.com/will-bogusz))
-- Added image support for native OpenAI Decisions and Workers AI judgments, prompted vision chat, and auth-gateway System One requests; images exceeding a judgment API's documented caps (e.g. Clef's 4 images, 4 MiB each) are rejected locally ([#15471](https://github.com/Linxira-OS/linxira-zeta/pull/15471) by [@anatoli-tsinovoy](https://github.com/anatoli-tsinovoy)).
-- `isSurvivingAssistant` in `providers/transform-messages`: whether an assistant turn reaches a replay, malformed tool calls dropped first, so callers outside `transformMessages` pick the same latest turn ([#15791](https://github.com/Linxira-OS/linxira-zeta/pull/15791) by [@will-bogusz](https://github.com/will-bogusz))
-- Added scoped clients to `startAuthGateway` (`clients`, `setClients`): each client bearer is limited to its own models and OAuth accounts, with no fallback to other accounts or API keys, and request log lines name the client and the credential a request started on ([#5098](https://github.com/Linxira-OS/linxira-zeta/issues/5098), [#15900](https://github.com/Linxira-OS/linxira-zeta/pull/15900) by [@alphastorm](https://github.com/alphastorm))
-- Added experimental native image judgments for TypeSafe Jev's `jev-latest`, `jev-preview`, `jev-1.13.0`, and `jev-1.14.0`, plus OpenRouter's `typesafe/jev-1.13`, `typesafe/jev-1.14`, and `~typesafe/jev-latest` models; images outside Jev's documented size bounds fall through to a vision chat judge instead of failing ([#15887](https://github.com/Linxira-OS/linxira-zeta/pull/15887) by [@anatoli-tsinovoy](https://github.com/anatoli-tsinovoy))
-
-## [1.5.15] - 2026-11-27
 ## [19.3.0] - 2026-11-28
 
 ### Breaking Changes
@@ -136,9 +108,48 @@
 
 Older entries are archived in [packages/ai/CHANGELOG.md@de21c0ac454b](https://github.com/Linxira-OS/linxira-zeta/blob/de21c0ac454b1a66d8dfff32b0ed4751a08f809b/packages/ai/CHANGELOG.md).
 
+## [1.5.19] - 2026-11-30
+
+### Added
+
+- Added scoped clients to `startAuthGateway` (`clients`, `setClients`): each client bearer is limited to its own models and OAuth accounts, with no fallback to other accounts or API keys, and request log lines name the client and the credential a request started on ([#5098](https://github.com/Linxira-OS/linxira-zeta/issues/5098), [#15900](https://github.com/Linxira-OS/linxira-zeta/pull/15900) by [@alphastorm](https://github.com/alphastorm))
+- Added experimental native image judgments for TypeSafe Jev's `jev-latest`, `jev-preview`, `jev-1.13.0`, and `jev-1.14.0`, plus OpenRouter's `typesafe/jev-1.13`, `typesafe/jev-1.14`, and `~typesafe/jev-latest` models; images outside Jev's documented size bounds fall through to a vision chat judge instead of failing ([#15887](https://github.com/Linxira-OS/linxira-zeta/pull/15887) by [@anatoli-tsinovoy](https://github.com/anatoli-tsinovoy))
+
+### Changed
+
+- Included in Zeta 1.5.12; no package-specific user-visible changes.
+
+### Fixed
+
 - Fixed sequential-cutoff reasoning summaries duplicating section headers across Codex reasoning items by tracking the cumulative summary response-globally, so replayed sections and replay-only items no longer re-emit text earlier thinking blocks already streamed.
 
 Older entries are archived in [packages/ai/CHANGELOG.md@15b63dda377c](https://github.com/Linxira-OS/linxira-zeta/blob/15b63dda377c99cead82ce07d5aac567f2b413b3/packages/ai/CHANGELOG.md).
+
+## [1.5.19] - 2026-11-30
+
+### Changed
+
+- Aligned provider, auth, and caching behavior with the OMP 19.3 runtime integration.
+
+## [1.5.17] - 2026-11-28
+
+### Changed
+
+- Version 1.5.17 lockstep release; no package-specific source change.
+
+## [1.5.16] - 2026-11-28
+
+### Changed
+
+- Version 1.5.16 lockstep release; no package-specific source change.
+
+## [1.5.15] - 2026-11-27
+
+### Added
+
+- Exported `shouldDropTruncatedThinkingOnlyAssistant` from `providers/transform-messages`, `isColdReplayableResponsesTurn` from `providers/openai-shared` and the new `openAIResponsesReplaysNativeHistory` from `providers/openai-responses`, so local token estimates can follow which turns replay drops and whether a session replays native history ([#15447](https://github.com/Linxira-OS/linxira-zeta/pull/15447) by [@will-bogusz](https://github.com/will-bogusz))
+- Added image support for native OpenAI Decisions and Workers AI judgments, prompted vision chat, and auth-gateway System One requests; images exceeding a judgment API's documented caps (e.g. Clef's 4 images, 4 MiB each) are rejected locally ([#15471](https://github.com/Linxira-OS/linxira-zeta/pull/15471) by [@anatoli-tsinovoy](https://github.com/anatoli-tsinovoy)).
+- `isSurvivingAssistant` in `providers/transform-messages`: whether an assistant turn reaches a replay, malformed tool calls dropped first, so callers outside `transformMessages` pick the same latest turn ([#15791](https://github.com/Linxira-OS/linxira-zeta/pull/15791) by [@will-bogusz](https://github.com/will-bogusz))
 
 ## [1.5.14] - 2026-11-22
 
@@ -154,12 +165,6 @@ Older entries are archived in [packages/ai/CHANGELOG.md@15b63dda377c](https://gi
 ### Changed
 
 - Included in Zeta 1.5.13; no package-specific user-visible changes.
-
-## [1.5.12] - 2026-11-20
-
-### Changed
-
-- Included in Zeta 1.5.12; no package-specific user-visible changes.
 
 ## [1.5.10] - 2026-11-19
 
@@ -378,7 +383,6 @@ Older entries are archived in [packages/ai/CHANGELOG.md@15b63dda377c](https://gi
 Older entries are archived in [packages/ai/CHANGELOG.md@a20cc0d04b64](https://github.com/Linxira-OS/linxira-zeta/blob/a20cc0d04b64f4a68fcc559cbd258743d984c50e/packages/ai/CHANGELOG.md).
 
 Older entries are archived in [packages/ai/CHANGELOG.md@b81a844b520a](https://github.com/Linxira-OS/linxira-zeta/blob/b81a844b520af43d1d190a99fcdc8928e242b315/packages/ai/CHANGELOG.md).
-
 - Fixed DeepSeek and OpenAI Responses requests failing or entering retry loops when replayed tool calls contained repaired arguments, orphaned tool results, or missing reasoning context.
 - Fixed requests to models that do not support sampling parameters from failing with HTTP 400 errors when accessed through non-native providers. Sampling parameters are now omitted for incompatible models, including requests made by chat judging, title generation, skill descriptions, and memory extraction.
 - Fixed OpenRouter BYOK usage being reported as free; provider inference costs and applicable credits charges are now included in session and status-line cost reporting.

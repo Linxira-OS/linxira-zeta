@@ -1,11 +1,13 @@
 ## [Unreleased]
 
+## [1.5.19] - 2026-11-30
+
 ### Changed
 
-- Aligned the TSP wire vocabulary with the full Tern v1 kind set.
-
-
-## [1.5.18] - 2026-11-29
+- Included in Zeta 1.5.13; no package-specific user-visible changes.
+- Included in Zeta 1.5.12; no package-specific user-visible changes.
+- Released as part of Zeta 1.5.11; no package-specific user-visible changes.
+- Released as part of Zeta 1.5.2 asset review; no package-specific user-visible changes.
 
 ## [19.3.0] - 2026-11-28
 
@@ -46,6 +48,13 @@
 - Added layout transition properties to nodes for coordinating layout animations.
 - Added support for folding a dock composer into its compact row.
 
+## [1.5.19] - 2026-11-30
+
+### Changed
+
+- Aligned the TSP wire vocabulary with the full Tern v1 kind set.
+- Included in Zeta 1.5.14; no package-specific user-visible changes.
+
 ## [1.5.17] - 2026-11-28
 
 ### Changed
@@ -63,11 +72,6 @@
 ### Changed
 
 - Aligned with the OMP 19.2 runtime merge and the Zeta 1.5.15 version line.
-- Included in Zeta 1.5.14; no package-specific user-visible changes.
-- Included in Zeta 1.5.13; no package-specific user-visible changes.
-- Included in Zeta 1.5.12; no package-specific user-visible changes.
-- Released as part of Zeta 1.5.11; no package-specific user-visible changes.
-- Released as part of Zeta 1.5.2 asset review; no package-specific user-visible changes.
 
 ## [1.5.0] - 2026-11-09
 

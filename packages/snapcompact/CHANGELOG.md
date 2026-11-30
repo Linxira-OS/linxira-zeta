@@ -1,11 +1,6 @@
 ## [Unreleased]
 
-### Changed
-
-- Kept compaction layouts and font selection on the Zeta TUI contract.
-
-
-## [1.5.18] - 2026-11-29
+## [1.5.19] - 2026-11-30
 
 ## [19.3.0] - 2026-11-28
 
@@ -30,6 +25,22 @@
 
 - `resolveShape()` uses a model's configured `snapcompactShape` in place of its model-line default; an explicit variant still wins and billing still follows the model ([#19591](https://github.com/can1357/oh-my-pi/pull/19591) by [@ryanskidmore](https://github.com/ryanskidmore))
 
+## [1.5.19] - 2026-11-30
+
+### Changed
+
+- Released as part of Zeta 1.5.2 asset review; no package-specific user-visible changes.
+
+## [1.5.19] - 2026-11-30
+
+### Changed
+
+- Kept compaction layouts and font selection on the Zeta TUI contract.
+- `compact()` splits its synchronous work into two `compaction.snapcompact` loop phases (building the archive source, then planning the layout) with an event-loop turn between them, shortening the longest main-thread block on long histories ([#15689](https://github.com/Linxira-OS/linxira-zeta/issues/15689), [#18867](https://github.com/Linxira-OS/linxira-zeta/pull/18867) by [@wolfiesch](https://github.com/wolfiesch))
+- Included in Zeta 1.5.12; no package-specific user-visible changes.
+- Aligned with the OMP 19.2 runtime merge and the Zeta 1.5.15 version line.
+- Included in Zeta 1.5.13; no package-specific user-visible changes.
+
 ## [1.5.17] - 2026-11-28
 
 ### Changed
@@ -51,8 +62,6 @@
 ### Changed
 
 - Released as part of Zeta 1.5.11; no package-specific user-visible changes.
-- `compact()` splits its synchronous work into two `compaction.snapcompact` loop phases (building the archive source, then planning the layout) with an event-loop turn between them, shortening the longest main-thread block on long histories ([#15689](https://github.com/Linxira-OS/linxira-zeta/issues/15689), [#18867](https://github.com/Linxira-OS/linxira-zeta/pull/18867) by [@wolfiesch](https://github.com/wolfiesch))
-- Included in Zeta 1.5.12; no package-specific user-visible changes.
 
 ### Fixed
 
@@ -64,10 +73,6 @@
 
 - Removed `PROVIDER_IMAGE_BUDGETS` and `FRAME_DATA_BYTES_BUDGET`: image counts come from the catalog's `image-count-budget` rules, and frame byte budgets from `frameDataBytesBudget(model)` (`DEFAULT_FRAME_DATA_BYTES_BUDGET` where the host has none) ([#15434](https://github.com/Linxira-OS/linxira-zeta/pull/15434) by [@will-bogusz](https://github.com/will-bogusz))
 
-### Changed
-
-- Aligned with the OMP 19.2 runtime merge and the Zeta 1.5.15 version line.
-
 ### Fixed
 
 - Fixed snapcompact frame token estimates following the gateway instead of the model reading the frames, which mispriced Claude behind OpenRouter or Vertex and Claude 4.6 and older ([#14286](https://github.com/Linxira-OS/linxira-zeta/pull/14286) by [@will-bogusz](https://github.com/will-bogusz)).
@@ -78,23 +83,11 @@
 
 - Included in Zeta 1.5.14; no package-specific user-visible changes.
 
-## [1.5.13] - 2026-11-21
-
-### Changed
-
-- Included in Zeta 1.5.13; no package-specific user-visible changes.
-
 ## [1.5.10] - 2026-11-19
 
 ### Changed
 
 - Public npm consumers pick up the compaction changes previously recorded in the 1.5.2 asset-review entry, including the split planning phases for long histories. No further package-specific behavior changes.
-
-## [1.5.2] - 2026-11-13
-
-### Changed
-
-- Released as part of Zeta 1.5.2 asset review; no package-specific user-visible changes.
 
 ## [1.5.1] - 2026-11-10
 

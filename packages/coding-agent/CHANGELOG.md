@@ -1,13 +1,13 @@
 ## [Unreleased]
 
+## [1.5.19] - 2026-11-30
+
 ### Added
 
-- Zetacode defaults to Terminal's embedded Chromium through `ZETA_BROWSER_CDP_URL`; agent pages recycle at turn end, after 5 minutes idle, and at a per-owner tab cap unless `persist: true`.
-- TSP now advertises the Tern protocol identity and full v1 kind set, accepts flow, font, stylesheet, listen, and closable surface settings, and renders the added kinds.
-
-### Fixed
-
-- Cleared upstream OMP residue across CLI names, roles, env keys, completion functions, and archive manifest identity.
+- `/ambient` adds an opt-in TSP-only ASCII fish tank; it is off by default, never paints on plain ANSI hosts, and honors reduce-motion.
+- `modelAgents` and scoped `fallbackScopes` give each subagent and Vibe/Team role its own model, effort and fallback chain without migrating existing `modelRoles`.
+- Team Board reads the Team root's `.zeta/board` cards; Calendar reads `.zeta/calendar/events`; Mail reads `mail/*.eml` with a bounded text parser.
+- Settings -> General adds an Emoji labels switch; team tabs fall back to text-only labels when it is off.
 
 ## [19.3.0] - 2026-11-28
 
@@ -168,6 +168,25 @@
 
 - `zetacode update` backs up a retired workbench `zeta` launcher before npm takes the bin, so upgrading from 1.5.x no longer fails with `EEXIST`; foreign launchers still fail closed.
 
+## [1.5.19] - 2026-11-30
+
+### Added
+
+- `/cd` completion and the directory picker cover POSIX `/`, refreshed mounts, pins and roots; directory caching is bounded and invalidatable.
+- The sidebar includes cached Git status and an unread BTW entry; third-party widgets stay opt-in.
+- `/btw queue` (also `/btw list`) opens a side-question drawer: unread and recent questions with answer previews, Enter opens one in BTW history, `i` adds a bounded context pack to the draft, `x` dismisses, and `/btw open <id>` / `/btw dismiss <id>` work by id. The unread count is published as `btwQueueUnread` for a status-line or side-region BTW entry.
+
+## [1.5.19] - 2026-11-30
+
+### Added
+
+- Zetacode defaults to Terminal's embedded Chromium through `ZETA_BROWSER_CDP_URL`; agent pages recycle at turn end, after 5 minutes idle, and at a per-owner tab cap unless `persist: true`.
+- TSP now advertises the Tern protocol identity and full v1 kind set, accepts flow, font, stylesheet, listen, and closable surface settings, and renders the added kinds.
+
+### Fixed
+
+- Cleared upstream OMP residue across CLI names, roles, env keys, completion functions, and archive manifest identity.
+
 ## [1.5.19] - 2026-11-29
 
 ### Added
@@ -183,8 +202,6 @@
 ### Added
 
 - `/team` opens the full Team workspace and `/team hub` opens the dedicated Hub with rooms, events, composer, roster and task actions.
-- `/cd` completion and the directory picker cover POSIX `/`, refreshed mounts, pins and roots; directory caching is bounded and invalidatable.
-- The sidebar includes cached Git status and an unread BTW entry; third-party widgets stay opt-in.
 
 ### Changed
 
@@ -198,7 +215,6 @@
 ### Added
 
 - The right sidebar is back (`tui.sidebar`, now on by default, and `/sidebar`): the native TSP surface gets a side rail with the context gauge, todo/plan, detached agents and MCP health, while plain terminals keep those HUDs in the dock.
-- `/btw queue` (also `/btw list`) opens a side-question drawer: unread and recent questions with answer previews, Enter opens one in BTW history, `i` adds a bounded context pack to the draft, `x` dismisses, and `/btw open <id>` / `/btw dismiss <id>` work by id. The unread count is published as `btwQueueUnread` for a status-line or side-region BTW entry.
 
 ## [1.5.16] - 2026-11-28
 
@@ -209,8 +225,6 @@
 - The TUI restores Settings → Runtime → Identity & devices / IM runtime; `/2fa`, `/channels` and `/im` open them directly, including in attached sessions.
 - The model control page projects provider visibility, roles, normalized fallback chains, per-agent/Team/Vibe targets and typed model kinds from one secret-free snapshot, with a Blueprint view.
 - The ACP panel gains session list/switch, model and effort controls, and a visible prompt queue.
-- `/ambient` adds an opt-in TSP-only ASCII fish tank; it is off by default, never paints on plain ANSI hosts, and honors reduce-motion.
-- `modelAgents` and scoped `fallbackScopes` give each subagent and Vibe/Team role its own model, effort and fallback chain without migrating existing `modelRoles`.
 
 ### Changed
 
@@ -247,8 +261,6 @@
 
 - A bare `zetacode` launch now starts or reuses one shared Host instead of racing a second daemon; `zetacode web` serves `web-app` directly.
 - Studio Team opens the full workspace: Team tabs, tasks, rooms, direct-message rooms, Board, Calendar, Mail and IM chat.
-- Team Board reads the Team root's `.zeta/board` cards; Calendar reads `.zeta/calendar/events`; Mail reads `mail/*.eml` with a bounded text parser.
-- Settings -> General adds an Emoji labels switch; team tabs fall back to text-only labels when it is off.
 
 ### Fixed
 

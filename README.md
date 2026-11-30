@@ -1,5 +1,5 @@
 <p align="center">
-  <a href="https://github.com/Linxira-OS/linxira-zeta/releases"><img src="https://img.shields.io/badge/zeta-1.5.18-blue?style=flat&colorA=222222&colorB=2F81F7" alt="Zeta version"></a>
+  <a href="https://github.com/Linxira-OS/linxira-zeta/releases"><img src="https://img.shields.io/badge/zeta-1.5.19-blue?style=flat&colorA=222222&colorB=2F81F7" alt="Zeta version"></a>
   <img src="https://github.com/can1357/oh-my-pi/blob/main/assets/hero.png?raw=true" alt="omp">
 </p>
 
@@ -30,6 +30,8 @@
 The most capable agent surface that ships. Continuously tuned by real-world use — complete out of the box, open all the way down.
 
 **60+** providers · **31** built-in tools · **14** lsp ops · **28** dap ops · **~80k** lines of Rust core.
+
+Integrated through OMP **v19.2.0**.
 
 > [!NOTE]
 > Pull requests are **temporarily open to everyone** as a trial. We previously
