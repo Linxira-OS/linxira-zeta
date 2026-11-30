@@ -3991,6 +3991,170 @@ function ToastView({ node, ctx }: NodeProps) {
 	);
 }
 
+function BlockView({ node, ctx, depth }: NodeProps) {
+	const dom = domAttrs(node, ctx);
+	return (
+		<div {...dom} className={clsx(dom.className, "tsp-block")}>
+			{renderChildren(node, ctx, depth)}
+		</div>
+	);
+}
+
+function MessageView({ node, ctx, depth }: NodeProps) {
+	const props = node.props;
+	const dom = domAttrs(node, ctx, { titleAsLabel: true });
+	const author = asString(props.author);
+	const time = asString(props.time);
+	const status = asString(props.status);
+	return (
+		<article {...dom} className={clsx(dom.className, "tsp-message")} data-kind="message">
+			{author || time ? (
+				<header className="tsp-message-head">
+					{author ? <strong className="tsp-message-author">{author}</strong> : null}
+					{time ? <span className="tsp-message-time">{time}</span> : null}
+				</header>
+			) : null}
+			<div className="tsp-message-body">{renderChildren(node, ctx, depth)}</div>
+			{status ? <div className="tsp-message-status">{status}</div> : null}
+		</article>
+	);
+}
+
+function AttachmentView({ node, ctx }: NodeProps) {
+	const props = node.props;
+	const dom = domAttrs(node, ctx, { titleAsLabel: true });
+	const name = asString(props.name) || asString(props.title) || "attachment";
+	const mime = asString(props.mime) || asString(props.type);
+	const size = asString(props.size);
+	const rawUrl = asString(props.url);
+	const url = /^(https?:|\/)/u.test(rawUrl) ? rawUrl : undefined;
+	const detail = [mime, size].filter(Boolean).join(" · ");
+	return (
+		<div {...dom} className={clsx(dom.className, "tsp-attachment")} data-kind="attachment">
+			<span className="tsp-attachment-icon" aria-hidden="true">
+				<IconGlyph name="file" />
+			</span>
+			{url ? (
+				<a className="tsp-attachment-name" href={url} target="_blank" rel="noreferrer">
+					{name}
+				</a>
+			) : (
+				<span className="tsp-attachment-name">{name}</span>
+			)}
+			{detail ? <span className="tsp-attachment-detail">{detail}</span> : null}
+		</div>
+	);
+}
+
+function TraceView({ node, ctx, depth }: NodeProps) {
+	const props = node.props;
+	const dom = domAttrs(node, ctx, { titleAsLabel: true });
+	const title = asString(props.title) || asString(props.summary);
+	const status = asString(props.status);
+	const lines = asArray<Record<string, unknown>>(props.lines);
+	return (
+		<section {...dom} className={clsx(dom.className, "tsp-trace")} data-kind="trace">
+			{title || status ? (
+				<header className="tsp-trace-head">
+					{title ? <strong>{title}</strong> : null}
+					{status ? <span className="tsp-trace-status">{status}</span> : null}
+				</header>
+			) : null}
+			{lines.length > 0 ? (
+				<ol className="tsp-trace-lines">
+					{lines.map((line, index) => {
+						const lineTitle = asString(line.title);
+						const target = asString(line.target);
+						const lineStatus = asString(line.status);
+						return (
+							<li key={asString(line.id) || String(index)} className="tsp-trace-line">
+								<span>{[lineTitle, target].filter(Boolean).join(" ")}</span>
+								{lineStatus ? <span className="tsp-trace-status">{lineStatus}</span> : null}
+							</li>
+						);
+					})}
+				</ol>
+			) : null}
+			{renderChildren(node, ctx, depth)}
+		</section>
+	);
+}
+
+function StacktraceView({ node, ctx }: NodeProps) {
+	const props = node.props;
+	const dom = domAttrs(node, ctx, { titleAsLabel: true });
+	const error = asRecord(props.error);
+	const type = asString(error.type);
+	const message = asString(error.message);
+	const head = [type, message].filter(Boolean).join(": ");
+	const frames = asArray<Record<string, unknown>>(props.frames);
+	return (
+		<div {...dom} className={clsx(dom.className, "tsp-stacktrace")} data-kind="stacktrace">
+			{head ? <div className="tsp-stacktrace-error">{head}</div> : null}
+			{frames.length > 0 ? (
+				<ol className="tsp-stacktrace-frames">
+					{frames.map((frame, index) => {
+						const fn = asString(frame.fn) || "<anonymous>";
+						const file = asString(frame.file);
+						const line = asNumber(frame.line);
+						const col = asNumber(frame.col);
+						const at = [file, line, col].filter(value => value !== undefined && value !== "").join(":");
+						return (
+							<li key={String(index)}>
+								<span className="tsp-stacktrace-fn">{fn}</span>
+								{at ? <span className="tsp-stacktrace-at"> ({at})</span> : null}
+							</li>
+						);
+					})}
+				</ol>
+			) : null}
+		</div>
+	);
+}
+
+function SuggestionsView({ node, ctx }: NodeProps) {
+	const props = node.props;
+	const dom = domAttrs(node, ctx);
+	const items = asArray<Record<string, unknown>>(props.items);
+	return (
+		<div {...dom} className={clsx(dom.className, "tsp-suggestions")} data-kind="suggestions" role="group">
+			{items.map((item, index) => {
+				const id = asString(item.id) || String(index);
+				const text = asString(item.text) || asString(item.label) || id;
+				return (
+					<button
+						key={id}
+						type="button"
+						className="tsp-suggestion"
+						onClick={() => ctx.emit({ ev: "select", id: node.id, item: id })}
+					>
+						{text}
+					</button>
+				);
+			})}
+		</div>
+	);
+}
+
+function QuestionsView({ node, ctx }: NodeProps) {
+	const props = node.props;
+	const dom = domAttrs(node, ctx);
+	const items = asArray<Record<string, unknown>>(props.items);
+	return (
+		<div {...dom} className={clsx(dom.className, "tsp-questions")} data-kind="questions" role="group">
+			{items.map((item, index) => {
+				const id = asString(item.id) || String(index);
+				const text = asString(item.question) || asString(item.text) || asString(item.label) || id;
+				return (
+					<div key={id} className="tsp-question">
+						{text}
+					</div>
+				);
+			})}
+		</div>
+	);
+}
+
 // ═══════════════════════════════════════════════════════════════════════════
 // Dispatch
 // ═══════════════════════════════════════════════════════════════════════════
@@ -4119,14 +4283,20 @@ function NodeView({ node, ctx, depth }: NodeProps): ReactNode {
 		case "scroll":
 		case "carousel":
 			return <ColView node={node} ctx={ctx} depth={depth} />;
-		case "message":
-		case "attachment":
-		case "trace":
-		case "stacktrace":
-		case "suggestions":
-		case "questions":
 		case "block":
-			return <UnknownView node={node} ctx={ctx} depth={depth} />;
+			return <BlockView node={node} ctx={ctx} depth={depth} />;
+		case "message":
+			return <MessageView node={node} ctx={ctx} depth={depth} />;
+		case "attachment":
+			return <AttachmentView node={node} ctx={ctx} depth={depth} />;
+		case "trace":
+			return <TraceView node={node} ctx={ctx} depth={depth} />;
+		case "stacktrace":
+			return <StacktraceView node={node} ctx={ctx} depth={depth} />;
+		case "suggestions":
+			return <SuggestionsView node={node} ctx={ctx} depth={depth} />;
+		case "questions":
+			return <QuestionsView node={node} ctx={ctx} depth={depth} />;
 		case "elapsed":
 			return <ElapsedView node={node} ctx={ctx} depth={depth} />;
 		case "shimmer":

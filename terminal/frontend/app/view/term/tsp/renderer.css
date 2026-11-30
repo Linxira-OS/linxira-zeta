@@ -3372,3 +3372,80 @@ input.tsp-input {
     flex: 1 1 auto;
     min-height: 0;
 }
+
+.tsp-block {
+    display: block;
+}
+
+.tsp-message,
+.tsp-trace,
+.tsp-attachment,
+.tsp-suggestions,
+.tsp-questions {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+}
+
+.tsp-message-head,
+.tsp-trace-head {
+    display: flex;
+    align-items: baseline;
+    gap: 8px;
+}
+
+.tsp-message-time,
+.tsp-message-status,
+.tsp-trace-status,
+.tsp-attachment-detail,
+.tsp-stacktrace-at {
+    color: var(--secondary-text-color, var(--main-text-color));
+    opacity: 0.72;
+}
+
+.tsp-message-body {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+}
+
+.tsp-attachment {
+    flex-direction: row;
+    align-items: center;
+}
+
+.tsp-attachment-name {
+    color: var(--main-text-color);
+    font-weight: 600;
+}
+
+.tsp-trace-lines,
+.tsp-stacktrace-frames {
+    margin: 0;
+    padding-left: 1.4em;
+}
+
+.tsp-trace-line {
+    display: flex;
+    gap: 8px;
+}
+
+.tsp-stacktrace-error {
+    color: var(--error-color, #f87171);
+    font-weight: 600;
+}
+
+.tsp-suggestion {
+    border: 1px solid color-mix(in srgb, var(--main-text-color) 18%, transparent);
+    border-radius: var(--tsp-radius);
+    background: transparent;
+    color: var(--main-text-color);
+    font: inherit;
+    padding: 4px 8px;
+    text-align: left;
+    cursor: pointer;
+}
+
+.tsp-suggestion:hover {
+    background: color-mix(in srgb, var(--main-text-color) 10%, transparent);
+}
