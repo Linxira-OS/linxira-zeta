@@ -23,7 +23,7 @@ describe("getInstallId", () => {
 		originalAgentDir = getAgentDir();
 		originalConfigDir = process.env.ZETA_CONFIG_DIR;
 		const slug = `omp-install-id-${Snowflake.next()}`;
-		tempRoot = path.join(os.tmpdir(), slug);
+		tempRoot = path.join(os.homedir(), slug);
 		await fs.mkdir(tempRoot, { recursive: true });
 		// Point the resolver's config root at the temp dir. Using ZETA_CONFIG_DIR
 		// keeps the parent equal to os.homedir() but flips the basename, so the

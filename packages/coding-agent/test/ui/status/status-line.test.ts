@@ -61,9 +61,7 @@ describe("status segment gallery", () => {
 
 	test("shows the selected child repository beside the workspace path", async () => {
 		const { symbols } = loadThemeSync("dark", { symbolPreset: "nerd" });
-		expect(await rows("path", 0, "nerd")).toEqual([
-			`${symbols.icon("folder")} /workspace/linxira-zeta ↳ linxira-zeta`,
-		]);
+		expect(await rows("path", 0, "nerd")).toEqual([`${symbols.icon("folder")} /workspace/zeta ↳ zeta`]);
 	});
 
 	test("shows extension statuses only in the isolated segment", async () => {
@@ -115,7 +113,7 @@ test("the brand hides the profile when its segment opts out", () => {
 				placement: () => ({ bar: "full", gap: false, autocomplete: false }),
 			});
 			const bar = preview(undefined);
-			const brand = env.theme().symbols.icon("zeta");
+			const brand = env.theme().symbols.icon("omp");
 			expect(paintNode(env, bar, 40).rows.map(row => Bun.stripANSI(row).trim())).toEqual([`${brand}-work`]);
 			settings.set({ ...base, segmentOptions: { pi: { showProfile: false } } });
 			expect(paintNode(env, bar, 40).rows.map(row => Bun.stripANSI(row).trim())).toEqual([brand]);
