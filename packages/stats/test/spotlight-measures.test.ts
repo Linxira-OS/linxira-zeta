@@ -1,10 +1,10 @@
 import { describe, expect, it } from "bun:test";
 import * as fs from "node:fs/promises";
 import * as path from "node:path";
-import { syncAllSessions } from "@linxiraos/zeta-stats/aggregator";
-import { closeDb, initDb } from "@linxiraos/zeta-stats/db";
-import type { SpotlightAgentScope, SpotlightDashboardStats } from "@linxiraos/zeta-stats/shared-types";
-import { buildSpotlightDashboard } from "@linxiraos/zeta-stats/spotlight-aggregator";
+import { syncAllSessions } from "@linxiraos/pi-stats/aggregator";
+import { closeDb, initDb } from "@linxiraos/pi-stats/db";
+import type { SpotlightAgentScope, SpotlightDashboardStats } from "@linxiraos/pi-stats/shared-types";
+import { buildSpotlightDashboard } from "@linxiraos/pi-stats/spotlight-aggregator";
 import { getSessionsDir, spillFileName, spillUrl } from "@linxiraos/pi-utils";
 import { type ShapeSpec, SpotlightSessionBuilder } from "./helpers/spotlight-session";
 import { installStatsTestIsolation } from "./helpers/temp-agent";

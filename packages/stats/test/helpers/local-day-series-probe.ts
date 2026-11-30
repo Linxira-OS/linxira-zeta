@@ -8,9 +8,9 @@
  *
  * argv: <isolated root> <timestamps as JSON array>
  */
-import { initDb, insertMessageStats } from "@linxiraos/zeta-stats/db";
-import { getCostTimeSeries, getTimeSeries, refreshRollups } from "@linxiraos/zeta-stats/rollup";
-import type { MessageStats } from "@linxiraos/zeta-stats/types";
+import { initDb, insertMessageStats } from "@linxiraos/pi-stats/db";
+import { getCostTimeSeries, getTimeSeries, refreshRollups } from "@linxiraos/pi-stats/rollup";
+import type { MessageStats } from "@linxiraos/pi-stats/types";
 import { getStatsDbPath } from "@linxiraos/pi-utils";
 
 const DAY_MS = 24 * 60 * 60 * 1000;

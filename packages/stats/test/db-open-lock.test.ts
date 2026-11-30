@@ -1,8 +1,8 @@
 import { Database } from "bun:sqlite";
 import { describe, expect, it } from "bun:test";
-import * as db from "@linxiraos/zeta-stats/db";
-import { refreshRollups } from "@linxiraos/zeta-stats/rollup";
-import type { MessageStats } from "@linxiraos/zeta-stats/types";
+import * as db from "@linxiraos/pi-stats/db";
+import { refreshRollups } from "@linxiraos/pi-stats/rollup";
+import type { MessageStats } from "@linxiraos/pi-stats/types";
 import { getStatsDbPath } from "@linxiraos/pi-utils";
 import { installStatsTestIsolation } from "./helpers/temp-agent";
 

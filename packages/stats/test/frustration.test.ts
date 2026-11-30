@@ -8,7 +8,7 @@ import {
 	tokenUsage,
 } from "@linxiraos/pi-ai";
 import { getBundledModel } from "@linxiraos/pi-catalog/models";
-import { initDb, insertUserMessageStats, upsertFrustrationVerdicts } from "@linxiraos/zeta-stats/db";
+import { initDb, insertUserMessageStats, upsertFrustrationVerdicts } from "@linxiraos/pi-stats/db";
 import {
 	cancelFrustrationRun,
 	estimateFrustrationRun,
@@ -17,8 +17,8 @@ import {
 	type StatsJudge,
 	setStatsJudgeProvider,
 	startFrustrationRun,
-} from "@linxiraos/zeta-stats/frustration";
-import type { UserMessageStats } from "@linxiraos/zeta-stats/types";
+} from "@linxiraos/pi-stats/frustration";
+import type { UserMessageStats } from "@linxiraos/pi-stats/types";
 import { installStatsTestIsolation } from "./helpers/temp-agent";
 
 installStatsTestIsolation("@pi-stats-frustration-");

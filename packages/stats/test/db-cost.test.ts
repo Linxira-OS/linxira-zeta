@@ -1,14 +1,14 @@
 import { Database } from "bun:sqlite";
 import { describe, expect, it, spyOn } from "bun:test";
-import { closeDb, getRecentRequests, initDb, insertMessageStats } from "@linxiraos/zeta-stats/db";
+import { closeDb, getRecentRequests, initDb, insertMessageStats } from "@linxiraos/pi-stats/db";
 import {
 	getCostTimeSeries,
 	getOverallStats,
 	getSessionRollups,
 	getStatsByModel,
 	getStatsByProvider,
-} from "@linxiraos/zeta-stats/rollup";
-import type { MessageStats } from "@linxiraos/zeta-stats/types";
+} from "@linxiraos/pi-stats/rollup";
+import type { MessageStats } from "@linxiraos/pi-stats/types";
 import * as catalogModels from "@linxiraos/pi-catalog/models";
 import { getBundledModel, getBundledModels } from "@linxiraos/pi-catalog/models";
 import { getStatsDbPath, VERSION } from "@linxiraos/pi-utils";

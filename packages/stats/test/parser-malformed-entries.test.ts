@@ -2,7 +2,7 @@ import { Database } from "bun:sqlite";
 import { describe, expect, it } from "bun:test";
 import * as fs from "node:fs/promises";
 import * as path from "node:path";
-import { syncAllSessions } from "@linxiraos/zeta-stats/aggregator";
+import { syncAllSessions } from "@linxiraos/pi-stats/aggregator";
 import {
 	closeDb,
 	getFileOffset,
@@ -10,9 +10,9 @@ import {
 	initDb,
 	insertMessageStats,
 	insertToolCalls,
-} from "@linxiraos/zeta-stats/db";
-import { getOverallStats } from "@linxiraos/zeta-stats/rollup";
-import { parseSessionFile } from "@linxiraos/zeta-stats/parser";
+} from "@linxiraos/pi-stats/db";
+import { getOverallStats } from "@linxiraos/pi-stats/rollup";
+import { parseSessionFile } from "@linxiraos/pi-stats/parser";
 import { getSessionsDir, getStatsDbPath } from "@linxiraos/pi-utils";
 import { installStatsTestIsolation } from "./helpers/temp-agent";
 

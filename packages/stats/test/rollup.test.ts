@@ -1,5 +1,5 @@
 import { describe, expect, it } from "bun:test";
-import { initDb, insertMessageStats, insertToolCalls } from "@linxiraos/zeta-stats/db";
+import { initDb, insertMessageStats, insertToolCalls } from "@linxiraos/pi-stats/db";
 import {
 	getDailyActivityFromRollup,
 	getOverallStats,
@@ -11,8 +11,8 @@ import {
 	getToolStats,
 	getToolTimeSeries,
 	refreshRollups,
-} from "@linxiraos/zeta-stats/rollup";
-import type { MessageStats, ToolCallStats } from "@linxiraos/zeta-stats/types";
+} from "@linxiraos/pi-stats/rollup";
+import type { MessageStats, ToolCallStats } from "@linxiraos/pi-stats/types";
 import { installStatsTestIsolation } from "./helpers/temp-agent";
 
 installStatsTestIsolation("@pi-stats-rollup-");

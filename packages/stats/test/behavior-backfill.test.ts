@@ -2,9 +2,9 @@ import { Database } from "bun:sqlite";
 import { describe, expect, it } from "bun:test";
 import * as fs from "node:fs/promises";
 import * as path from "node:path";
-import { syncAllSessions } from "@linxiraos/zeta-stats/aggregator";
-import { closeDb, getFileOffset, getFrustrationOverall, initDb } from "@linxiraos/zeta-stats/db";
-import { getFrustrationDashboardStats } from "@linxiraos/zeta-stats/frustration";
+import { syncAllSessions } from "@linxiraos/pi-stats/aggregator";
+import { closeDb, getFileOffset, getFrustrationOverall, initDb } from "@linxiraos/pi-stats/db";
+import { getFrustrationDashboardStats } from "@linxiraos/pi-stats/frustration";
 import { getAgentDir, getStatsDbPath } from "@linxiraos/pi-utils";
 import { installStatsTestIsolation } from "./helpers/temp-agent";
 

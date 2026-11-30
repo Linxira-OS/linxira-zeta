@@ -2,11 +2,11 @@ import { Database } from "bun:sqlite";
 import { describe, expect, it } from "bun:test";
 import * as fs from "node:fs/promises";
 import * as path from "node:path";
-import { getOverviewStats } from "@linxiraos/zeta-stats/aggregator";
-import { initDb, insertMessageStats } from "@linxiraos/zeta-stats/db";
-import { getUsageAttribution } from "@linxiraos/zeta-stats/rollup";
-import { classifyAgentType } from "@linxiraos/zeta-stats/parser";
-import type { AgentType, MessageStats } from "@linxiraos/zeta-stats/types";
+import { getOverviewStats } from "@linxiraos/pi-stats/aggregator";
+import { initDb, insertMessageStats } from "@linxiraos/pi-stats/db";
+import { getUsageAttribution } from "@linxiraos/pi-stats/rollup";
+import { classifyAgentType } from "@linxiraos/pi-stats/parser";
+import type { AgentType, MessageStats } from "@linxiraos/pi-stats/types";
 import { getConfigRootDir, getSessionsDir, getStatsDbPath } from "@linxiraos/pi-utils";
 import { installStatsTestIsolation } from "./helpers/temp-agent";
 

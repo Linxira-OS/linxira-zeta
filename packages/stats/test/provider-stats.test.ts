@@ -2,15 +2,15 @@ import { Database } from "bun:sqlite";
 import { describe, expect, it } from "bun:test";
 import * as fs from "node:fs";
 import * as path from "node:path";
-import { getProviderDashboardStats, getProviderWindowStats } from "@linxiraos/zeta-stats/aggregator";
-import { initDb, insertMessageStats } from "@linxiraos/zeta-stats/db";
-import type { MessageStats } from "@linxiraos/zeta-stats/types";
+import { getProviderDashboardStats, getProviderWindowStats } from "@linxiraos/pi-stats/aggregator";
+import { initDb, insertMessageStats } from "@linxiraos/pi-stats/db";
+import type { MessageStats } from "@linxiraos/pi-stats/types";
 import {
 	computeUsageWindowStats,
 	readUsageSnapshots,
 	sumFleetTokens,
 	type UsageSnapshotRow,
-} from "@linxiraos/zeta-stats/usage-windows";
+} from "@linxiraos/pi-stats/usage-windows";
 import { getAgentDbPath } from "@linxiraos/pi-utils";
 import { installStatsTestIsolation } from "./helpers/temp-agent";
 
