@@ -38,11 +38,11 @@ zetacode serve
   RPC WebSocket。
 - Stats Dashboard：`127.0.0.1:43147` —— 用量、费用、请求与工具面板，右上角
   有 EN ⇄ 中文 切换。
-- Web UI（Work Studio）：`127.0.0.1:43141` —— 随包发布的浏览器工作台。npm
-  包在 `dist/web-app` 自带渲染器；源码检出则使用 `retired/web-app/dist`。两者都不存在时
-  （安装被截断，或尚未构建的检出），该端口返回双语占位页并说明如何构建或重装，
-  同时所有 `/api/*` 路由仍可用。`zetacode serve` 是 headless 后端；不再有独立的 `zetacode web` 产品命令。
-  会将它和 gateway、stats 一起提供。
+- HTTP 前门：`127.0.0.1:43141` —— 提供 Web Gateway、Stats Dashboard 和
+  范围受控的 Team/Rooms/IM 兜底页面。Work Studio 浏览器渲染器已归档
+  （ADR-0100），不再随包发布、构建或由 `zetacode serve` 加载；不存在
+  `dist/web-app` 查找。`zetacode serve` 是 headless 后端，不再有独立的
+  `zetacode web` 产品命令。
 
 终端是主要入口。裸启动是完全本地 TUI；后端模式必须显式选择，并挂接到它所属
 的工作区与分支：

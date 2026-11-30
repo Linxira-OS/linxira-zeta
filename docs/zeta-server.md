@@ -1,27 +1,26 @@
 # ZetaServer — Unified HTTP Reverse Proxy
 
 ZetaServer is the unified HTTP reverse proxy behind `zetacode serve`: it exposes
-the Stats Dashboard, the Web Gateway and the Work Studio renderer through a
-single port. The renderer ships inside `@linxiraos/zeta` (`dist/web-app`); a
-source checkout without a build gets a bilingual placeholder page instead. It
-uses `Bun.serve` as the front-end server and proxies requests to the
-appropriate internal backend.
+the Stats Dashboard, the Web Gateway, and the scoped Team/Rooms/IM fallback pages
+through a single port. It does **not** serve Work Studio: that renderer is
+archived under `retired/web-app/` and is not built, packaged, or loaded
+(ADR-0100). `zetacode serve` is the headless backend for CLI clients, Zeta
+Terminal, remote clients, and those scoped pages.
 
 ## Architecture
 
 ```
-Browser → :43141 (Bun.serve) ─┬─ /api/stats/* → Stats Dashboard (:43147)
-                              ├─ other /api/* → Web Gateway (:43143)
-                              └─ everything else → Work Studio (dist/web-app);
-                                 placeholder only when no build is present
+Client → :43141 (Bun.serve) ─┬─ /api/stats/* → Stats Dashboard (:43147)
+                             ├─ other /api/* → Web Gateway (:43143)
+                             └─ /pages/{team,rooms,im,models} → scoped fallback pages
 ```
 
 - **Front-end**: `Bun.serve` on port 43141 (configurable)
 - **Stats Dashboard**: internal backend on port 43147 (configurable)
 - **Web Gateway**: internal backend on port 43143
-- **Web UI**: with a build present, a Next.js server on a random internal port;
-  without one (the current default, development deferred), a static bilingual
-  placeholder page served by the front door itself.
+- **No browser renderer**: requests outside the scoped pages and API routes do
+  not load a Work Studio bundle; there is no Next.js server and no
+  `dist/web-app` lookup.
 
 ## Routing
 
@@ -29,14 +28,15 @@ Browser → :43141 (Bun.serve) ─┬─ /api/stats/* → Stats Dashboard (:4314
 |---|---|
 | `/api/stats`, `/api/sync`, `/api/request/*` | Stats Dashboard |
 | `/api/*` | Web Gateway |
-| Everything else | archived Web UI placeholder (not a product surface) |
+| `/pages/{team,rooms,im,models}` | Scoped fallback pages (ADR-0101) |
+| Everything else | No renderer; 404/placeholder only |
 
 ## Usage
 
 ### CLI
 
 ```bash
-# Start Stats Dashboard + gateway (Web UI port answers the placeholder)
+# Start Stats Dashboard + gateway + scoped pages
 zetacode serve
 
 # Custom ports
@@ -72,7 +72,7 @@ await instance.shutdown();
 | `statsPort` | `number` | `43147` | Stats Dashboard port |
 | `noBrowser` | `boolean` | `false` | Don't open browser on start |
 | `statsOnly` | `boolean` | `false` | Start only Stats Dashboard |
-| `webOnly` | `boolean` | `false` | Start only Web UI |
+| `webOnly` | `boolean` | `false` | Start only the HTTP front door and scoped pages |
 
 ## Lifecycle
 

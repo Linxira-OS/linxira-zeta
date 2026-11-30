@@ -169,8 +169,13 @@ export default function (api) {
 			"--no-skills",
 			"--no-rules",
 			"--no-title",
+			// The fixture provider is registered by the extension below, after the
+			// CLI resolves its launch model. Use a catalog model with an offline key
+			// for startup; the isolated sessions still exercise fixture/fallback.
+			"--provider",
+			"anthropic",
 			"--model",
-			"fixture/fallback",
+			"claude-sonnet-4-5",
 			"--print",
 			"/settings-session-smoke",
 		],
@@ -184,6 +189,7 @@ export default function (api) {
 				XDG_DATA_HOME: path.join(work, "xdg"),
 				ZETA_CODING_AGENT_DIR: agentDir,
 				TMPDIR: work,
+				ANTHROPIC_API_KEY: "offline-fixture-key",
 			},
 			stdin: "ignore",
 			stdout: "pipe",

@@ -1,8 +1,8 @@
 # Upstream Sync Ledger
 
-## Integrated through: v19.2.0
+## Integrated through: v19.3.0
 
-**Integrated through**: `v19.2.0` (`5c5ecb16fa4903c09a57a84983e482d9c9c2232e`), merged into `main` as `cc12f580c58`; `git merge-base --is-ancestor v19.2.0 HEAD` passes. Latest observed remote release is OMP `v19.2.1` (`b55cd1bb664d8ab46ddc77f2a34eb47555dbf1ac`); it is **not** integrated and is now the next candidate tag, not a baseline. The v19.0.0 branch was not merged directly; see [`agents/merge/v19.0.0-conflict-audit.md`](./agents/merge/v19.0.0-conflict-audit.md).
+**Integrated through**: OMP `v19.3.0` (`828ffec8b1250c7da95df78d6ce27857ae9a8df7`), merged into `main` as `a6548c0891`; Zeta API restoration continued through `164e78b593`. `git merge-base --is-ancestor v19.3.0 HEAD` passes. The preceding stage was `v19.2.1` (`b55cd1bb664d8ab46ddc77f2a34eb47555dbf1ac`). The v19.0.0 branch was not merged directly; see [`agents/merge/v19.0.0-conflict-audit.md`](./agents/merge/v19.0.0-conflict-audit.md).
 
 _Historical headers were `v18.18.2` until 2026-11-09, then `v18.18.3` (PR #272),
 and `v18.19.0` until the current consolidation. Older probes below describe

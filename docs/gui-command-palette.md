@@ -1,5 +1,8 @@
 # The GUI command palette
 
+> **Archived surface (ADR-0100).** Work Studio and the Electron desktop are retired. This page documents archived code for reference only; it is not built, packaged, or shipped.
+
+
 > **Status (2026-11-06).** This page documents the paused Rust GUI
 > (`main/crates/zetawork-gui`), which does not ship. The desktop surface is
 > **Work Studio** in the browser (`zetacode serve`); see

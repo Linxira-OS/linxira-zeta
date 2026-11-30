@@ -19,7 +19,7 @@ contract; this is the orientation.
 | --- | --- | --- |
 | Core runtime | `packages/coding-agent/src/` (+ `packages/agent`, `packages/ai`, `packages/tui`, `packages/channels`, `packages/stats`) | Sessions, tools, extensions/plugins, memory, skills, IRC/mesh. Runs in-process; no HTTP, no UI. |
 | Host | `packages/coding-agent/src/server/` (`zeta-server.ts`), `packages/coding-agent/src/channels/` | Wires a session to its workspace, IM channels, the router, config and the default workspace. Nothing here serves HTTP. |
-| Front-ends | `retired/web-app/` (Z Work Studio, browser), `packages/coding-agent/src/commands/` (CLI/TUI), `termide/` (`zetaide`) | Each one is a client of the host. IM bots are a front-end too. |
+| Front-ends | `retired/web-app/` (archived Work Studio), `packages/coding-agent/src/commands/` (CLI/TUI), `termide/` (`zetaide`) | Each one is a client of the host. IM bots are a front-end too. |
 | HTTP adapter | `packages/coding-agent/src/server/web-gateway/` | REST/SSE/WS over the host. `zetacode serve` starts it; the browser UI and remote clients consume it. |
 
 ## Repository map
@@ -31,7 +31,7 @@ contract; this is the orientation.
 | `termide/` | Vendored TermIDE panel library — the panels both workbenches embed — plus the `zetaide` entry (`@linxiraos/ide`). Deviations from the vendored snapshot are logged in `termide/VENDOR.md`. |
 | `editor/` | The built-in editor pane's npm face. The payload is a `termide-editor` binary; the package declares no command. |
 | `crates/` | Rust runtime crates compiled as native addons (`pi-natives`, `pi-ast`, `pi-diff`, `pi-builtins`, …), built by Bazel. |
-| `retired/web-app/` | **Z Work Studio**: the product renderer (Vite + React), its own npm project. Ships inside `@linxiraos/zeta` at `dist/web-app`. |
+| `retired/web-app/` | **Archived Work Studio**: the retired Vite + React renderer. Not built, packaged, or served; retained for reference only. |
 | `web-ui/` | Frozen OMP Web snapshot (2026-11-05): not built, not published, no new features. Not the current renderer. |
 | `desktop/` | Desktop packaging and shell for the Electron and browser editions. See `docs/desktop-app.md`. |
 | `plugins/` | `official/` first-party plugins (source in-tree, `INDEX.md` registry) and `community/` pointer files. |
@@ -51,7 +51,7 @@ the surface needs, not by what the plugin is written in:
 | Layer | Surface | Use it for |
 | --- | --- | --- |
 | Behaviour | Any front-end (tools, commands, hooks, messaging) | Work the agent performs. Rendered by nobody; identical in every client. |
-| Panel | Not hosted yet | Z Work Studio does not render plugin panels today (no declarative-panel or HTML-page host in `retired/web-app/`). A plugin that needs a surface reaches it through the agent's own tools. |
+| Panel | Not hosted yet | Zeta Terminal/TSP does not host plugin panels today. A plugin that needs a surface reaches it through the agent's own tools. |
 
 `zetaide` carries TermIDE's own upstream plugin layer from the 0.49 vendor
 bump, separate from Zeta's plugin surface.

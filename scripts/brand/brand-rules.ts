@@ -475,6 +475,7 @@ export const MUST_NOT_CONTAIN: Array<{
 			"web-app/src/studio/background/backgroundLibrary.ts",
 			"web-app/src/studio/conversation/userMessageThumbs.ts",
 			"README.md", // MIT attribution for the ported renderer names the upstream project
+			"README.zh-CN.md", // bilingual MIT attribution for the ported renderer
 			"packages/coding-agent/test/studio-protocol.test.ts", // the wire-contract test must name the rejected upstream protocol
 			"scripts/studio-sync.ts", // exact official repository and upstream package names are synchronization inputs
 			"scripts/check-release-docs.ts", // matches the upstream baseline row to verify release prose

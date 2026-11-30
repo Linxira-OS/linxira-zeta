@@ -6,10 +6,10 @@ modified and unmodified portions of that upstream work.
 ## Upstream
 
 - Project: OMP
-- Repository: https://github.com/Linxira-OS/linxira-zeta
+- Repository: https://github.com/can1357/oh-my-pi
 - Upstream site: https://omp.sh/
-- Source integrated by Zeta: release tag `v18.22.0`
-  (`3e8cff3b7ce19a805c11a26a6dd1703066435851`)
+- Source integrated by Zeta: release tag `v19.3.0`
+  (`828ffec8b1250c7da95df78d6ce27857ae9a8df7`)
 - Later upstream release tags are tracked in
   [`document/upstream-sync.md`](./document/upstream-sync.md); Zeta integrates
   only named official tags, never an upstream branch.
