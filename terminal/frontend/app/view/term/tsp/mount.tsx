@@ -69,6 +69,7 @@ export function TspSurfaceMount({ termWrap }: { termWrap: TermWrap | null }) {
 	}, [container, termWrap]);
 
 	if (!active || !doc || !container) return null;
+	const surfaces = snapshot?.surfaces.filter(surface => !surface.kept) ?? [];
 
 	const onClose = (): void => {
 		if (!snapshot?.activeSurfaceId) return;
@@ -82,5 +83,33 @@ export function TspSurfaceMount({ termWrap }: { termWrap: TermWrap | null }) {
 		termWrap?.focusTerminal();
 	};
 
-	return createPortal(<TspSurface doc={doc} onEvent={onEvent} font={active.font} styles={active.styles} closable={active.closable} onClose={onClose} />, container);
+	return createPortal(
+		<div className="tsp-surface-shell">
+			{surfaces.length > 1 ? (
+				<div className="tsp-surface-tabs" role="tablist" aria-label="Terminal program pages">
+					{surfaces.map(surface => (
+						<button
+							key={surface.id}
+							type="button"
+							role="tab"
+							aria-selected={surface.id === active.id}
+							className="tsp-surface-tab"
+							onClick={() => host?.activateSurface(surface.id)}
+						>
+							{surface.title || surface.role || surface.id}
+						</button>
+					))}
+				</div>
+			) : null}
+			<TspSurface
+				doc={doc}
+				onEvent={onEvent}
+				font={active.font}
+				styles={active.styles}
+				closable={active.closable}
+				onClose={onClose}
+			/>
+		</div>,
+		container,
+	);
 }

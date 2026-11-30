@@ -215,6 +215,17 @@ describe("TspHost frames", () => {
         host.dispose();
     });
 
+    it("activates a live surface for the mount tab strip", () => {
+        const { host } = createHost();
+        hello(host);
+        host.accept(guest("o", { id: "first", mode: "inline" }));
+        host.accept(guest("o", { id: "second", mode: "screen", title: "Second" }));
+        expect(host.getSnapshot().activeSurfaceId).toBe("second");
+        host.activateSurface("first");
+        expect(host.getSnapshot().activeSurfaceId).toBe("first");
+        host.dispose();
+    });
+
     it("stores and removes program stylesheets", () => {
         const { host } = createHost();
         hello(host);
