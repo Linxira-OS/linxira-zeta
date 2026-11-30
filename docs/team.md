@@ -44,7 +44,7 @@ the active Vibe-backed Team mode.
 
 The `pi-messenger` plugin's mesh and crew surfaces are independent of active
 Team mode and the legacy Team database. It is not a dependency of Vibe-backed
-Team. `/team` enters active Team mode and `/team hub` opens its new Hub.
+Team. `/team on` enters active Team mode; `/team hub` opens its new Hub.
 `/teamworker` and `/initzetateam` stay callable by exact name but are hidden
 from default discovery; `/lead` and `/pm` are not registered commands in this build.
 
