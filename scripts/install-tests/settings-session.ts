@@ -49,10 +49,11 @@ for (const [name, target] of linkTargets) {
 	]) {
 		const link = path.join(scope, name);
 		try {
-			await fs.lstat(link);
+			await fs.stat(link);
 		} catch {
 			try {
 				await fs.mkdir(path.dirname(link), { recursive: true });
+				await fs.rm(link, { force: true, recursive: true });
 				await fs.symlink(target, link, process.platform === "win32" ? "junction" : "dir");
 			} catch {}
 		}
