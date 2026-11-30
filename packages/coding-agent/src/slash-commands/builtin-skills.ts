@@ -1,4 +1,5 @@
 import { errorMessage, pluralize } from "@linxiraos/pi-utils";
+import { M } from "../i18n";
 import {
 	deleteManagedSkill,
 	getManagedSkillsDir,
@@ -102,7 +103,7 @@ export const BUILTIN_SKILLS_SLASH_COMMANDS: ReadonlyArray<SlashCommandSpec> = [
 	{
 		name: "skills",
 		icon: "skill",
-		description: "Search, install, and update registry skills; review learned skills",
+		description: () => M.cmdSkillsHub,
 		subcommands: [
 			{ name: "search", description: "Search the skill registry", usage: "<query>" },
 			{ name: "install", description: "Install registry skills", usage: "<@scope/name[@range]>… [--global]" },
@@ -112,8 +113,8 @@ export const BUILTIN_SKILLS_SLASH_COMMANDS: ReadonlyArray<SlashCommandSpec> = [
 				description: "Update registry skills within their ranges",
 				usage: "[@scope/name…] [--global]",
 			},
-			{ name: "learned", description: "Review learned (auto-learn) skills and their provenance" },
-			{ name: "forget", description: "Delete a learned skill", usage: "<name>" },
+			{ name: "learned", description: () => M.cmdLearnedSkills },
+			{ name: "forget", description: () => M.cmdLearnDelete, usage: "<name>" },
 		],
 		allowArgs: true,
 		handleTui: async (command, runtime) => {
