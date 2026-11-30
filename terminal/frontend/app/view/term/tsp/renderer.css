@@ -3026,11 +3026,23 @@ input.tsp-input {
     align-items: flex-end;
 }
 /* Autocomplete follows the composer rather than taking over the screen center. */
+.tsp-overlay[data-anchor="caret"],
+.tsp-overlay[data-anchor="node"] {
+    display: block;
+    padding: 0;
+    pointer-events: none;
+}
 .tsp-overlay[data-anchor="caret"] {
     inset: auto auto 92px 16px;
-    display: block;
     width: min(420px, calc(100% - 32px));
-    padding: 0;
+}
+.tsp-overlay[data-anchor="node"] .tsp-overlay-card,
+.tsp-overlay[data-anchor="caret"][data-anchor-node] .tsp-overlay-card {
+    position: absolute;
+    top: var(--tsp-anchor-top);
+    left: var(--tsp-anchor-left);
+    width: var(--tsp-anchor-width, min(420px, calc(100% - 32px)));
+    pointer-events: auto;
 }
 
 .tsp-overlay-backdrop {

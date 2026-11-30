@@ -3901,11 +3901,35 @@ function OverlayView({ node, ctx, depth }: NodeProps) {
 	const size = props.size === "sm" || props.size === "lg" || props.size === "full" ? props.size : "md";
 	const modal = props.modal === true;
 	const head = asText(props.head);
+	const anchorTarget =
+		typeof anchorRecord.node === "string"
+			? anchorRecord.node
+			: typeof anchorRecord.caret === "string"
+				? anchorRecord.caret
+				: undefined;
+	const overlayRef = useRef<HTMLDivElement | null>(null);
+	useLayoutEffect(() => {
+		const overlay = overlayRef.current;
+		if (!overlay || !anchorTarget) return;
+		const surface = overlay.closest<HTMLElement>(".tsp-surface");
+		const target = surface?.querySelector<HTMLElement>(`[data-tsp-id="${CSS.escape(anchorTarget)}"]`);
+		if (!surface || !target) return;
+		const base = surface.getBoundingClientRect();
+		const box = target.getBoundingClientRect();
+		overlay.style.setProperty("--tsp-anchor-left", `${Math.max(0, box.left - base.left)}px`);
+		overlay.style.setProperty(
+			"--tsp-anchor-top",
+			`${Math.max(0, (anchorRecord.caret !== undefined ? box.bottom : box.top) - base.top)}px`,
+		);
+		overlay.style.setProperty("--tsp-anchor-width", `${Math.max(220, Math.min(base.width, box.width))}px`);
+	}, [anchorTarget, anchorRecord.caret, ctx.doc]);
 	return (
 		<div
+			ref={overlayRef}
 			{...dom}
 			className={clsx(dom.className, "tsp-overlay")}
 			data-anchor={anchorName}
+			data-anchor-node={anchorTarget}
 			data-size={size}
 			data-modal={modal || undefined}
 		>
