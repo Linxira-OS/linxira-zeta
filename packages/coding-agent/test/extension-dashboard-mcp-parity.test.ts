@@ -27,8 +27,8 @@ describe("loadAllExtensions MCP parity with /mcp list (issue #3827)", () => {
 
 	beforeEach(async () => {
 		resetSettingsForTest();
-		projectDir = await fs.mkdtemp(path.join(os.tmpdir(), "omp-3827-project-"));
-		userAgentDir = await fs.mkdtemp(path.join(os.tmpdir(), "omp-3827-user-"));
+		projectDir = await fs.mkdtemp(path.join(os.tmpdir(), "zeta-3827-project-"));
+		userAgentDir = await fs.mkdtemp(path.join(os.tmpdir(), "zeta-3827-user-"));
 
 		// Redirect user-scoped mcp.json (resolved via getAgentDir() at the call
 		// site) into the per-test temp directory so neither the discovery loader
@@ -85,7 +85,7 @@ describe("loadAllExtensions MCP parity with /mcp list (issue #3827)", () => {
 	});
 
 	test("shows a server a built-in transform dropped as disabled, so its toggle offers the enable", async () => {
-		const source = { provider: "native", providerName: "OMP", path: projectDir, level: "project" } as const;
+		const source = { provider: "native", providerName: "Zeta", path: projectDir, level: "project" } as const;
 		const drops = new Map([["active-server", { reason: "replaced by a built-in", source }]]);
 		const extensions = await loadAllExtensions(projectDir, [], undefined, drops);
 		const dropped = extensions.find(e => e.id === "mcp:active-server");

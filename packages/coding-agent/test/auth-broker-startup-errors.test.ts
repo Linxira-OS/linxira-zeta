@@ -13,7 +13,7 @@ import { afterEach, describe, expect, it, vi } from "bun:test";
 import { AuthBrokerError } from "@linxiraos/pi-ai/auth-broker";
 import { MissingApiKeyError } from "@linxiraos/pi-ai/error";
 import { parseArgs } from "@linxiraos/zeta/cli/args";
-import { clearOmpExtensionCliRoots } from "@linxiraos/zeta/discovery/omp-extension-roots";
+import { clearZetaExtensionCliRoots } from "@linxiraos/zeta/discovery/zeta-extension-roots";
 import { runRootCommand } from "@linxiraos/zeta/main";
 import { describeAuthBrokerStartupError } from "@linxiraos/zeta/session/auth-broker-config";
 import { setInteractiveHost } from "@linxiraos/pi-utils";
@@ -27,7 +27,7 @@ class ProcessExitSignal extends Error {
 
 // `runRootCommand` registers the CLI's extension roots (`--no-extensions` → explicit-only) process-wide.
 afterEach(() => {
-	clearOmpExtensionCliRoots();
+	clearZetaExtensionCliRoots();
 });
 
 describe("describeAuthBrokerStartupError", () => {

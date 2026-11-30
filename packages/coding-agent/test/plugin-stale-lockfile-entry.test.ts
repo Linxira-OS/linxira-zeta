@@ -27,7 +27,7 @@ async function writeJson(filePath: string, value: unknown): Promise<void> {
 // legitimate only as symlinks (`zetacode plugin link`, marketplace runtime
 // registration), which must keep loading.
 test("stale lockfile-only directory plugin is skipped while declared and linked plugins load", async () => {
-	const root = await fs.mkdtemp(path.join(os.tmpdir(), "omp-plugin-stale-"));
+	const root = await fs.mkdtemp(path.join(os.tmpdir(), "zeta-plugin-stale-"));
 	tempRoots.push(root);
 	const home = path.join(root, "home");
 	const cwd = path.join(root, "project");
@@ -41,7 +41,7 @@ test("stale lockfile-only directory plugin is skipped while declared and linked 
 	await writeJson(path.join(declaredDir, "package.json"), {
 		name: "declared-plugin",
 		version: "1.0.0",
-		omp: { extensions: ["ext.ts"] },
+		zeta: { extensions: ["ext.ts"] },
 	});
 
 	// Lockfile-only entry backed by a real directory: the stale orphan; must be skipped.
@@ -50,7 +50,7 @@ test("stale lockfile-only directory plugin is skipped while declared and linked 
 	await writeJson(path.join(staleDir, "package.json"), {
 		name: "stale-plugin",
 		version: "0.1.0",
-		omp: { extensions: ["ext.ts"] },
+		zeta: { extensions: ["ext.ts"] },
 	});
 
 	// Lockfile-only entry backed by a symlink (zetacode plugin link): loads.
@@ -59,7 +59,7 @@ test("stale lockfile-only directory plugin is skipped while declared and linked 
 	await writeJson(path.join(linkedSource, "package.json"), {
 		name: "linked-plugin",
 		version: "0.2.0",
-		omp: { extensions: ["ext.ts"] },
+		zeta: { extensions: ["ext.ts"] },
 	});
 	await fs.symlink(linkedSource, path.join(nodeModules, "linked-plugin"));
 
@@ -82,7 +82,7 @@ test("stale lockfile-only directory plugin is skipped while declared and linked 
 });
 
 test("manifest-less project roots retain lockfile-only directory plugins", async () => {
-	const root = await fs.mkdtemp(path.join(os.tmpdir(), "omp-project-plugin-"));
+	const root = await fs.mkdtemp(path.join(os.tmpdir(), "zeta-project-plugin-"));
 	tempRoots.push(root);
 	const home = path.join(root, "home");
 	const cwd = path.join(root, "project");
@@ -92,7 +92,7 @@ test("manifest-less project roots retain lockfile-only directory plugins", async
 	await writeJson(path.join(installedDir, "package.json"), {
 		name: "project-plugin",
 		version: "1.0.0",
-		omp: { extensions: ["ext.ts"] },
+		zeta: { extensions: ["ext.ts"] },
 	});
 	await writeJson(path.join(pluginsDir, "zeta-plugins.lock.json"), {
 		plugins: {

@@ -38,7 +38,7 @@ describe("MCP command-backed headers", () => {
 
 	/** Connect a server whose `Authorization` header is minted by `!cat <token file>`. */
 	async function connected() {
-		workDir = fs.mkdtempSync(path.join(os.tmpdir(), "omp-mcp-command-header-"));
+		workDir = fs.mkdtempSync(path.join(os.tmpdir(), "zeta-mcp-command-header-"));
 		const tokenFile = path.join(workDir, "token");
 		let token = "Bearer token-1";
 		fs.writeFileSync(tokenFile, token);

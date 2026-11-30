@@ -25,7 +25,7 @@ describe("InteractiveMode long shutdown status", () => {
 
 	beforeEach(async () => {
 		resetSettingsForTest();
-		tempDir = TempDir.createSync("@omp-still-closing-");
+		tempDir = TempDir.createSync("@zeta-still-closing-");
 		await Settings.init({ inMemory: true, cwd: tempDir.path() });
 		authStorage = await AuthStorage.create(path.join(tempDir.path(), "auth.db"));
 		const modelRegistry = new ModelRegistry(authStorage);
@@ -81,20 +81,20 @@ describe("InteractiveMode long shutdown status", () => {
 
 			const shutdown = mode.shutdown();
 			await entered.promise;
-			expect(showStatus).not.toHaveBeenCalled();
+			expect(showStatus).toHaveBeenCalledTimes(1);
 			expect(postmortem.quit).not.toHaveBeenCalled();
 
 			vi.advanceTimersByTime(2_999);
-			expect(showStatus).not.toHaveBeenCalled();
-			vi.advanceTimersByTime(1);
 			expect(showStatus).toHaveBeenCalledTimes(1);
+			vi.advanceTimersByTime(1);
+			expect(showStatus).toHaveBeenCalledTimes(2);
 			expect(postmortem.quit).not.toHaveBeenCalled();
 
 			release.resolve();
 			await shutdown;
 			expect(postmortem.quit).toHaveBeenCalledTimes(1);
 			vi.advanceTimersByTime(10_000);
-			expect(showStatus).toHaveBeenCalledTimes(1);
+			expect(showStatus).toHaveBeenCalledTimes(2);
 		},
 	);
 
@@ -113,14 +113,14 @@ describe("InteractiveMode long shutdown status", () => {
 		const shutdown = mode.shutdown();
 		await draining.promise;
 		vi.advanceTimersByTime(10_000);
-		expect(showStatus).not.toHaveBeenCalled();
+		expect(showStatus).toHaveBeenCalledTimes(1);
 		expect(postmortem.quit).not.toHaveBeenCalled();
 
 		drained.resolve();
 		await shutdown;
 		expect(postmortem.quit).toHaveBeenCalledTimes(1);
 		vi.advanceTimersByTime(10_000);
-		expect(showStatus).not.toHaveBeenCalled();
+		expect(showStatus).toHaveBeenCalledTimes(1);
 	});
 
 	it("cancels progress after a BTW flush failure and allows shutdown to retry", async () => {
@@ -147,13 +147,13 @@ describe("InteractiveMode long shutdown status", () => {
 		expect(stop).not.toHaveBeenCalled();
 		expect(postmortem.quit).not.toHaveBeenCalled();
 		vi.advanceTimersByTime(10_000);
-		expect(showStatus).not.toHaveBeenCalled();
+		expect(showStatus).toHaveBeenCalledTimes(1);
 
 		await mode.shutdown();
 		expect(dispose).toHaveBeenCalledTimes(1);
 		expect(stop).toHaveBeenCalledTimes(1);
 		expect(postmortem.quit).toHaveBeenCalledTimes(1);
 		vi.advanceTimersByTime(10_000);
-		expect(showStatus).not.toHaveBeenCalled();
+		expect(showStatus).toHaveBeenCalledTimes(2);
 	});
 });

@@ -12,7 +12,7 @@ import { ensureDevelopmentViewer } from "./fixtures/development-export-viewer";
 const bundleDistUrl = new URL("../scripts/bundle-dist.ts", import.meta.url).href;
 const probePath = path.resolve(import.meta.dir, "fixtures", "html-export-template-probe.ts");
 const packageDir = path.resolve(import.meta.dir, "..");
-const tempRoot = await fs.mkdtemp(path.join(os.tmpdir(), "omp-html-template-"));
+const tempRoot = await fs.mkdtemp(path.join(os.tmpdir(), "zeta-html-template-"));
 const unrelatedCwd = path.join(tempRoot, "unrelated-cwd");
 const bundleDir = path.join(tempRoot, "bundle");
 const compiledPath = path.join(tempRoot, "compiled-template-probe");
@@ -85,8 +85,8 @@ describe("HTML export template", () => {
 		const { document } = parseHTML(html);
 		const scripts = document.querySelectorAll("script[src]");
 		expect(scripts).toHaveLength(2);
-		expect(scripts[0]!.getAttribute("src")).toStartWith("https://stencil.so/assets/omp/marked.");
-		expect(scripts[1]!.getAttribute("src")).toStartWith("https://stencil.so/assets/omp/highlight.");
+		expect(scripts[0]!.getAttribute("src")).toStartWith("https://stencil.so/assets/zeta/marked.");
+		expect(scripts[1]!.getAttribute("src")).toStartWith("https://stencil.so/assets/zeta/highlight.");
 		expect(html).toBe(await runProbe([process.execPath, probePath]));
 	});
 
@@ -135,14 +135,14 @@ describe("HTML export template", () => {
 			const script = scripts[index]!;
 			const url = new URL(script.getAttribute("src")!);
 			expect(url.origin).toBe("https://stencil.so");
-			const match = new RegExp(`^/assets/omp/${name}\\.([a-f0-9]{8})\\.js$`).exec(url.pathname);
+			const match = new RegExp(`^/assets/zeta/${name}\\.([a-f0-9]{8})\\.js$`).exec(url.pathname);
 			expect(match).not.toBeNull();
 			const integrity = script.getAttribute("integrity");
 			expect(integrity).toMatch(/^sha256-[A-Za-z0-9+/]{43}=$/);
 			expect(Buffer.from(integrity!.slice("sha256-".length), "base64").toHex()).toStartWith(match![1]!);
 		}
 		expect(scripts[2]!.getAttribute("src")).toBe(
-			`https://build.stencil.so/web/omp/${encodeURIComponent(VERSION)}/${viewerAsset.file}`,
+			`https://build.stencil.so/web/zeta/${encodeURIComponent(VERSION)}/${viewerAsset.file}`,
 		);
 		expect(scripts[2]!.getAttribute("integrity")).toBe(viewerAsset.integrity);
 		for (const script of scripts) {

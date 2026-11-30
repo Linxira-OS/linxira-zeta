@@ -1370,7 +1370,7 @@ describe("AgentSession handoff", () => {
 		const generateHandoffSpy = vi.spyOn(compactionModule, "generateHandoffFromContext");
 
 		await expect(session.compact(undefined, { mode: "handoff", signal: controller.signal })).rejects.toThrow(
-			"Compaction cancelled",
+			"Handoff cancelled",
 		);
 		expect(generateHandoffSpy).not.toHaveBeenCalled();
 	});
@@ -1401,7 +1401,7 @@ describe("AgentSession handoff", () => {
 		await started.promise;
 		controller.abort();
 
-		await expect(handoffPromise).rejects.toThrow("Compaction cancelled");
+		await expect(handoffPromise).rejects.toThrow("Handoff cancelled");
 		expect(generateHandoffSpy).toHaveBeenCalledTimes(1);
 		expect(generateHandoffSpy.mock.calls[0]?.[2]?.streamOptions?.signal?.aborted).toBe(true);
 	});

@@ -139,12 +139,12 @@ describe("bash internal URLs through the shell filesystem", () => {
 		expect(text).toContain("skill://nope/tool.js\nlocal://12.log; local://data.txt is the evidence\n");
 	});
 
-	it.skipIf(process.platform === "win32")("hands omp every URL as written, selectors included", async () => {
+	it.skipIf(process.platform === "win32")("hands zeta every URL as written, selectors included", async () => {
 		const script = path.join(tempDir, "argv.js");
 		await fs.writeFile(script, "console.log(process.argv.slice(2).join('\\n'));\n");
 		await fs.mkdir(localRoot, { recursive: true });
 		await fs.writeFile(path.join(localRoot, "data.txt"), "payload\n");
-		await fs.writeFile(path.join(tempDir, "omp"), `#!/bin/sh\nexec '${process.execPath}' '${script}' "$@"\n`, {
+		await fs.writeFile(path.join(tempDir, "zeta"), `#!/bin/sh\nexec '${process.execPath}' '${script}' "$@"\n`, {
 			mode: 0o755,
 		});
 

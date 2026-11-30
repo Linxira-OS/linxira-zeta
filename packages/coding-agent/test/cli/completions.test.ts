@@ -102,14 +102,14 @@ describe.skipIf(!hasBash)("Bash path completion", () => {
 		["--extension", "Note", "Note Draft.ts"],
 		["read", "Note", "Note Draft.ts"],
 	])("preserves spaces in a path candidate for %s", async (arg, prefix, expected) => {
-		await using dir = await TempDir.create("@omp-bash-completion-");
+		await using dir = await TempDir.create("@zeta-bash-completion-");
 		await fs.promises.mkdir(dir.join("Work Space"));
 		await Bun.write(dir.join("Note Draft.ts"), "");
 		// Drive the generated dispatcher with Bash's completion variables.
 		// compopt only works when Bash itself invokes the callback on Tab.
 		const script = `${completion}
 compopt() { :; }
-COMP_WORDS=(omp "$@")
+COMP_WORDS=(zeta "$@")
 COMP_CWORD=2
 _omp
 printf '%s\\n' "\${COMPREPLY[@]}"
@@ -138,11 +138,11 @@ describe.skipIf(!hasZsh)("zsh action helper under _arguments' calling convention
 		expect(start).toBeGreaterThanOrEqual(0);
 		const fn = script.slice(start, script.indexOf("\n}\n", start) + 3);
 
-		const dir = fs.mkdtempSync(path.join(os.tmpdir(), "omp-zsh-action-"));
+		const dir = fs.mkdtempSync(path.join(os.tmpdir(), "zeta-zsh-action-"));
 		try {
 			// `command zetacode` bypasses shell functions, so the stub must be an
 			// executable on PATH.
-			const bin = path.join(dir, "omp");
+			const bin = path.join(dir, "zeta");
 			fs.writeFileSync(bin, `#!/bin/sh\nprintf '%s\\n' "$*" >> "${dir}/argv.log"\n`, { mode: 0o755 });
 			fs.writeFileSync(
 				path.join(dir, "harness.zsh"),

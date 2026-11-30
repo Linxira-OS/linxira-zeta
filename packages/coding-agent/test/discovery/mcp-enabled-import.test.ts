@@ -12,7 +12,7 @@ describe("translated MCP importers propagate enabled: false", () => {
 	let tempCwd = "";
 
 	beforeEach(async () => {
-		tempCwd = await fs.mkdtemp(path.join(os.tmpdir(), "omp-mcp-enabled-cwd-"));
+		tempCwd = await fs.mkdtemp(path.join(os.tmpdir(), "zeta-mcp-enabled-cwd-"));
 	});
 
 	afterEach(async () => {

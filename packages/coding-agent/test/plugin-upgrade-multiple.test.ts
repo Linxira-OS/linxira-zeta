@@ -39,7 +39,7 @@ async function writeMarketplace(marketplace: string, version: string): Promise<v
 }
 
 /** Run `zetacode plugin <argv>`; returns what it printed to stdout. */
-async function omp(...argv: string[]): Promise<string> {
+async function zeta(...argv: string[]): Promise<string> {
 	stdout.length = 0;
 	stderr.length = 0;
 	try {
@@ -51,7 +51,7 @@ async function omp(...argv: string[]): Promise<string> {
 }
 
 beforeEach(async () => {
-	root = await fs.mkdtemp(path.join(os.tmpdir(), "omp-plugin-upgrade-"));
+	root = await fs.mkdtemp(path.join(os.tmpdir(), "zeta-plugin-upgrade-"));
 	stdout = [];
 	stderr = [];
 	vi.spyOn(piUtils, "getPluginsDir").mockReturnValue(path.join(root, "plugins"));
@@ -77,14 +77,14 @@ test("plugin upgrade applies every explicit target instead of silently skipping 
 	await fs.mkdir(path.join(root, "project"), { recursive: true });
 	await writeMarketplace(marketplace, "1.0.0");
 
-	await omp("marketplace", "add", marketplace);
-	for (const name of plugins) await omp("install", `${name}@m`);
+	await zeta("marketplace", "add", marketplace);
+	for (const name of plugins) await zeta("install", `${name}@m`);
 
 	await writeMarketplace(marketplace, "1.0.1");
-	await omp("marketplace", "update", "m");
-	await omp("upgrade", "a@m", "b@m", "c@m");
+	await zeta("marketplace", "update", "m");
+	await zeta("upgrade", "a@m", "b@m", "c@m");
 
-	const installed = JSON.parse(await omp("list", "--json"));
+	const installed = JSON.parse(await zeta("list", "--json"));
 	expect(
 		installed.marketplace
 			.map((item: { id: string; entries: { version: string }[] }) => [item.id, item.entries[0]?.version])

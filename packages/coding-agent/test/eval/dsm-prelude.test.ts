@@ -90,7 +90,7 @@ function hostDaemon(endpoint: string): DaemonClient {
 
 /** Real connections and eval kernels; only backend computation and the daemon's unit routing are stand-ins. */
 async function fixture(maxTimeout = 0) {
-	const dir = await fs.mkdtemp(path.join(os.tmpdir(), "omp-dsm-prelude-"));
+	const dir = await fs.mkdtemp(path.join(os.tmpdir(), "zeta-dsm-prelude-"));
 	const binary = path.join(dir, "sample");
 	await Bun.write(binary, new Uint8Array([0x7f, 0x45, 0x4c, 0x46, 2, 1, 1, 0]));
 	const endpoint = ipcEndpoint(dir, "dsm");

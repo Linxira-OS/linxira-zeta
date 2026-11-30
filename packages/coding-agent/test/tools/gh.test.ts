@@ -182,9 +182,9 @@ async function createPrFixture(): Promise<PrCheckoutFixture> {
 
 	const worktreesDir = path.join(baseDir, "worktrees");
 	const previousWorktreesDir = process.env.ZETA_WORKTREE_DIR;
-	const previousCacheDb = process.env.OMP_GITHUB_CACHE_DB;
+	const previousCacheDb = process.env.ZETA_GITHUB_CACHE_DB;
 	process.env.ZETA_WORKTREE_DIR = worktreesDir;
-	process.env.OMP_GITHUB_CACHE_DB = path.join(baseDir, "github-cache.db");
+	process.env.ZETA_GITHUB_CACHE_DB = path.join(baseDir, "github-cache.db");
 	resetGithubCache();
 
 	return {
@@ -203,8 +203,8 @@ async function createPrFixture(): Promise<PrCheckoutFixture> {
 			resetGithubCache();
 			if (previousWorktreesDir === undefined) delete process.env.ZETA_WORKTREE_DIR;
 			else process.env.ZETA_WORKTREE_DIR = previousWorktreesDir;
-			if (previousCacheDb === undefined) delete process.env.OMP_GITHUB_CACHE_DB;
-			else process.env.OMP_GITHUB_CACHE_DB = previousCacheDb;
+			if (previousCacheDb === undefined) delete process.env.ZETA_GITHUB_CACHE_DB;
+			else process.env.ZETA_GITHUB_CACHE_DB = previousCacheDb;
 			await removeWithRetries(baseDir);
 		},
 	};
@@ -1194,7 +1194,7 @@ describe("github tool", () => {
 
 	it("pins gh messages while preserving UTF-8 character locale", async () => {
 		if (process.platform === "win32") return;
-		const fakeBin = await fs.mkdtemp(path.join(os.tmpdir(), "omp-fake-gh-locale-"));
+		const fakeBin = await fs.mkdtemp(path.join(os.tmpdir(), "zeta-fake-gh-locale-"));
 		const fakeGh = path.join(fakeBin, "gh");
 		await fs.writeFile(
 			fakeGh,

@@ -137,7 +137,7 @@ describe("PluginManager.install with git sources", () => {
 	let pluginsPkgJson: string;
 
 	beforeEach(async () => {
-		tmpRoot = await fs.mkdtemp(path.join(os.tmpdir(), "omp-plugin-git-"));
+		tmpRoot = await fs.mkdtemp(path.join(os.tmpdir(), "zeta-plugin-git-"));
 		pluginsDir = path.join(tmpRoot, "plugins");
 		pluginsNodeModules = path.join(pluginsDir, "node_modules");
 		pluginsPkgJson = path.join(pluginsDir, "package.json");
@@ -849,7 +849,7 @@ describe("PluginManager.install with git sources", () => {
 			await fs.mkdir(gitOnlyBin, { recursive: true });
 			await fs.mkdir(home, { recursive: true });
 			await fs.symlink(git, path.join(gitOnlyBin, "git"));
-			const omp = async (...args: string[]) => {
+			const zeta = async (...args: string[]) => {
 				const proc = Bun.spawn([process.execPath, cliEntry, ...args], {
 					cwd: home,
 					// Test runtime: keeps the child off the OS keychain.
@@ -875,15 +875,15 @@ describe("PluginManager.install with git sources", () => {
 				"package.json",
 			);
 			try {
-				await omp("install", remote.spec);
+				await zeta("install", remote.spec);
 				expect((await Bun.file(installedManifest).json()).version).toBe("1.0.0");
 
 				// Re-install of an existing git plugin goes through `bun pm cache` + `bun update`.
 				await remote.publish("2.0.0");
-				await omp("install", remote.spec);
+				await zeta("install", remote.spec);
 				expect((await Bun.file(installedManifest).json()).version).toBe("2.0.0");
 
-				await omp("plugin", "uninstall", "@test/pi-package");
+				await zeta("plugin", "uninstall", "@test/pi-package");
 				expect(await Bun.file(installedManifest).exists()).toBe(false);
 			} finally {
 				await remote.stop();
@@ -971,14 +971,16 @@ describe("PluginManager.install with git sources", () => {
 			const stdout = cmd[1] === "pm" ? textStream(`${cacheDir}\n`) : emptyStream();
 			const prepare =
 				cmd[1] === "install"
-					? fs
-							.rm(linkPath, { recursive: true, force: true })
-							.then(() =>
-								Bun.write(
-									path.join(linkPath, "package.json"),
-									JSON.stringify({ name: "ida-mcp", version: "2.0.0", omp: { extensions: ["./missing.ts"] } }),
-								),
-							)
+					? fs.rm(linkPath, { recursive: true, force: true }).then(() =>
+							Bun.write(
+								path.join(linkPath, "package.json"),
+								JSON.stringify({
+									name: "ida-mcp",
+									version: "2.0.0",
+									zeta: { extensions: ["./missing.ts"] },
+								}),
+							),
+						)
 					: Promise.resolve(0);
 			return { pid: 1, stdout, stderr: emptyStream(), exited: prepare.then(() => 0) } as Subprocess;
 		}) as typeof Bun.spawn);

@@ -55,7 +55,7 @@ describe("discarded retry attempts", () => {
 	});
 
 	async function createSession(): Promise<AgentSession> {
-		const dir = TempDir.createSync("@omp-stream-retry-journal-");
+		const dir = TempDir.createSync("@zeta-stream-retry-journal-");
 		cleanups.push(() => dir.removeSync());
 		// The fake Copilot token must not reach github.com through the background billing probe.
 		const authStorage = await AuthStorage.create(path.join(dir.path(), "auth.db"), { copilotBillingProbe: false });

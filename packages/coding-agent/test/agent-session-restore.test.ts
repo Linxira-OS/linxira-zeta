@@ -228,7 +228,7 @@ describe("AgentSession.restoreInterruptedTurn (zetacode --restore)", () => {
 		await session.waitForIdle();
 
 		expect(replayedText()).toContain("bg_1");
-		expect(replayedText()).toContain("Previous OMP process exited");
+		expect(replayedText()).toContain("Previous Zeta process exited");
 		expect(replayedText()).toContain("outcome is unknown");
 		expect(replayedText()).toContain("verify before rerunning");
 		expect(replayedText()).not.toContain("Nothing to wait for");
@@ -693,7 +693,7 @@ describe("AgentSession.restoreInterruptedTurn (zetacode --restore)", () => {
 		if (!model) throw new Error("Expected bundled Anthropic test model to exist");
 		const signalExit = { reason: "sighup", kind: "signal", recordedAt: new Date().toISOString() };
 		// What a session daemon restart finds after an idle compaction: the rebuild
-		// persisted an eval snapshot after the finished turn, then omp got SIGHUP.
+		// persisted an eval snapshot after the finished turn, then zeta got SIGHUP.
 		const idleCompacted = () => {
 			const sessionManager = SessionManager.inMemory();
 			sessionManager.appendMessage({ role: "user", content: "say hi", timestamp: Date.now() });

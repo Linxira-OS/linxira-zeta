@@ -149,7 +149,7 @@ describe("command reports in Tern", () => {
 		const navigation = ui.get(groups[0]!.c[0]!);
 		expect(navigation.k).toBe("table");
 		expect(navigation.p).toMatchObject({
-			role: "omp.hotkeys.table",
+			role: "zeta.hotkeys.table",
 			cols: [
 				{ id: "keys", head: "Key" },
 				{ id: "action", head: "Action", grow: 1 },

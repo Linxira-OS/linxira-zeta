@@ -23,7 +23,7 @@ describe("managed-skills discovery", () => {
 	let originalAgentDir: string;
 	beforeEach(async () => {
 		originalAgentDir = getAgentDir();
-		tempHome = await fs.mkdtemp(path.join(os.tmpdir(), "omp-managed-disco-home-"));
+		tempHome = await fs.mkdtemp(path.join(os.tmpdir(), "zeta-managed-disco-home-"));
 		// cwd MUST live under the fake home so loadSkills' ancestor walk is bounded
 		// and cannot pick up ambient /tmp/.zeta or /.zeta fixtures (full-suite-safe).
 		tempCwd = path.join(tempHome, "work");
@@ -41,12 +41,12 @@ describe("managed-skills discovery", () => {
 		await removeWithRetries(tempHome);
 	});
 
-	it("surfaces a managed skill tagged with the omp-managed provider", async () => {
+	it("surfaces a managed skill tagged with the zeta-managed provider", async () => {
 		await writeSkill(managedDir, "foo", "A managed skill.");
 		const { skills } = await loadSkills({ cwd: tempCwd });
 		const foo = skills.find(s => s.name === "foo");
 		expect(foo).toBeDefined();
-		expect(foo?.source).toBe("omp-managed:user");
+		expect(foo?.source).toBe("zeta-managed:user");
 	});
 
 	it("lets an authored skill win a name collision and drops the managed one", async () => {
@@ -56,7 +56,7 @@ describe("managed-skills discovery", () => {
 		const bars = skills.filter(s => s.name === "bar");
 		expect(bars).toHaveLength(1);
 		expect(bars[0]?.source).toBe("native:user");
-		expect(skills.some(s => s.name === "bar" && s.source === "omp-managed:user")).toBe(false);
+		expect(skills.some(s => s.name === "bar" && s.source === "zeta-managed:user")).toBe(false);
 	});
 
 	it("lets an authored skill from a NON-native provider win over a managed skill", async () => {
@@ -68,7 +68,7 @@ describe("managed-skills discovery", () => {
 		const bazzes = skills.filter(s => s.name === "baz");
 		expect(bazzes).toHaveLength(1);
 		expect(bazzes[0]?.source).toBe("agents:user");
-		expect(skills.some(s => s.name === "baz" && s.source === "omp-managed:user")).toBe(false);
+		expect(skills.some(s => s.name === "baz" && s.source === "zeta-managed:user")).toBe(false);
 	});
 
 	it("lets a custom-directory authored skill win over a managed skill", async () => {
@@ -91,7 +91,7 @@ describe("managed-skills discovery", () => {
 		await writeSkill(customDir, "foo", "Authored foo (custom).");
 		await writeSkill(managedDir, "foo", "Managed foo.");
 		const { skills } = await loadSkills({ cwd: tempCwd, customDirectories: [customDir] });
-		expect(skills.some(s => s.source === "omp-managed:user")).toBe(false);
+		expect(skills.some(s => s.source === "zeta-managed:user")).toBe(false);
 		expect(skills.find(s => s.name === "foo")?.source).toBe("custom:user");
 		const nativeAliases = skills.filter(s => s.source === "native:user" && s.name.endsWith("/foo"));
 		expect(nativeAliases).toHaveLength(1);
@@ -105,7 +105,7 @@ describe("managed-skills discovery", () => {
 		const { skills } = await loadSkills({ cwd: tempCwd, enableClaudeProject: false });
 		const dises = skills.filter(s => s.name === "dis");
 		expect(dises).toHaveLength(1);
-		expect(dises[0]?.source).toBe("omp-managed:user");
+		expect(dises[0]?.source).toBe("zeta-managed:user");
 	});
 
 	it("selects an enabled lower-priority authored skill when a disabled higher-priority provider has the same name (#4648)", async () => {
@@ -149,7 +149,7 @@ describe("managed-skills discovery", () => {
 		const shadowed = skills.filter(s => s.name === "shadowed");
 		expect(shadowed).toHaveLength(1);
 		expect(shadowed[0]?.source).toBe("agents:user");
-		expect(skills.some(s => s.name === "shadowed" && s.source === "omp-managed:user")).toBe(false);
+		expect(skills.some(s => s.name === "shadowed" && s.source === "zeta-managed:user")).toBe(false);
 	});
 
 	it("skips a managed skill whose on-disk frontmatter name is unsafe", async () => {
@@ -161,12 +161,12 @@ describe("managed-skills discovery", () => {
 		);
 		const { skills } = await loadSkills({ cwd: tempCwd });
 		expect(skills.some(s => s.name.includes("<"))).toBe(false);
-		expect(skills.some(s => s.source === "omp-managed:user")).toBe(false);
+		expect(skills.some(s => s.source === "zeta-managed:user")).toBe(false);
 	});
 
 	it("is a no-op when the managed dir is absent", async () => {
 		const { skills, warnings } = await loadSkills({ cwd: tempCwd });
-		expect(skills.some(s => s.source === "omp-managed:user")).toBe(false);
+		expect(skills.some(s => s.source === "zeta-managed:user")).toBe(false);
 		expect(warnings.some(w => w.message.includes("managed-skills"))).toBe(false);
 	});
 });
