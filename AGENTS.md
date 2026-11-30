@@ -146,14 +146,13 @@ Risks 之类填充是噪声。计划文件写进会话 artifacts（`local://` �
 只在需要具体修复 / 特性时同步，**没有定期同步**。用户必须点名确切 tag
 （如 `v17.2.11`）；不得推断"最新"，不得用 `omp-upstream/main`。
 
-> **2026-11-28 用户裁决（ADR-0103）：上游基线冻结在 19.2.x。**
-> `omp-upstream/main` 永不是合并源；不再做整树同步。若 `v19.2.2` 在等待窗口内发布，
-> 它是最后一次合并 tag；否则以 19.2.0/19.2.1 为基线。此后只接受**PR 级回移**
-> （模型/目录、provider、安全、会话兼容、自包含修复），commit 级、文件级、部分 diff
-> 一律不支持。呈现层（`packages/tui`、`packages/wire/src/tsp.ts`、
-> `coding-agent` 的 `src/ui/**` 与 `src/modes/**` 呈现控制器、`terminal` TSP host/renderer）
-> 归 Zeta 自有，只做语义移植，不接上游补丁。回移台账：
-> `document/upstream-backports.md`。用户目录（`C:\Users`/`~/.zeta`/凭据/会话）永不被读写。
+> **2026-12-01 用户裁决（ADR-0108）：产品线在 OMP 19.3.0 分叉。**
+> 19.3.0 是最后一棵完整上游树；`omp-upstream/main` 和 v19.4+ 永不是合并源，不再做
+> 整树同步。只接受**显式 PR 级回移**（安全、数据丢失、provider/协议、会话兼容），
+> 且必须带上游测试；commit 级、文件级、部分 diff 一律不支持。呈现层（`packages/tui`、
+> `packages/wire/src/tsp.ts`、`coding-agent` 的 `src/ui/**` 与 `src/modes/**` 呈现控制器、
+> `terminal` TSP host/renderer）归 Zeta 自有，只做 Zeta 自己的实现，不接上游补丁。
+> 回移台账：`document/upstream-backports.md`。用户目录（`C:\Users`/`~/.zeta`/凭据/会话）永不被读写。
 
 - 合并前与开始合并时各查一次远端：`git ls-remote --tags omp-upstream refs/tags/<tag>`。
   tag 被重切是正常的——以远端为准，`git fetch --force omp-upstream --no-filter tag <tag>`

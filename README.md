@@ -24,6 +24,51 @@ the session is the unit of work, and every panel is a surface the agent can
 use. Linux is the primary platform; Windows x64 is supported; macOS is not
 built. There is no Rust desktop UI.
 
+## Why Zeta
+
+<p align="center">
+  <img src="./assets/zeta-architecture.svg" alt="Zeta architecture: Terminal, zetacode and zetaide share one headless Host" width="920">
+</p>
+
+Zeta is built around four choices that are deliberately different from a
+browser-first agent workspace:
+
+| Choice | What it means in the product |
+| --- | --- |
+| **TSP is the presentation layer** | The agent describes a typed surface tree; Zeta Terminal hosts it, draws it natively, and falls back to plain text outside a TSP terminal. There is no web renderer in the default path. |
+| **One Host, many clients** | `zetacode serve` is a machine-wide backend. CLI, TUI, ACP clients and Zeta Terminal attach to the same session and tool runtime instead of starting separate agents. |
+| **The terminal is the workspace** | Zeta Terminal combines PTYs, panes, a TSP page and an embedded Chromium. The agent browser defaults to that Chromium over loopback CDP, not a second browser process. |
+| **The IDE and the agent are peers** | `zetaide` is a Rust terminal IDE; `zetacode` is the agent. Both stay usable on their own and meet through the Host instead of one being a chat pane inside the other. |
+
+These are product boundaries, not roadmap claims. The runtime is forked at OMP
+`v19.3.0`; the presentation layer and the TSP host are Zeta-owned.
+
+## Install
+
+### Applications
+
+```sh
+# coding agent: zetacode, plus the local-first `zeta` alias
+npm i -g @linxiraos/zeta
+
+# terminal IDE: zetaide
+npm i -g @linxiraos/ide
+
+# verify
+zetacode --version
+zetaide --version
+```
+
+Bun works too:
+
+```sh
+bun add -g @linxiraos/zeta @linxiraos/ide
+```
+
+`@linxiraos/editor` is the built-in editor payload; it is not a standalone
+command and is resolved by `zetaide`. Zeta Terminal ships as a separate
+release asset from `terminal/`, not as an npm bin.
+
 Zeta's runtime is a downstream fork of OMP **v19.3.0** (MIT), the integrated baseline.
 `zetaide` vendors [TermIDE](https://github.com/termide/termide) **0.49.0**.
 Zeta Terminal is an Apache-2.0 fork of Wave Terminal and Zeta's **open-source
@@ -46,33 +91,23 @@ This is a standing product rule, recorded verbatim: a browser UI is not the
 default answer, and adding one is not progress by itself. TSP stays the
 lightweight presentation surface; `zetacode serve` stays the headless backend.
 
-## Quick start
+The protocol is the **Tern Surface Protocol** defined by Stencil's Tern SDK:
+[`stencil-hq/tern-sdk`](https://github.com/stencil-hq/tern-sdk), published as
+[`@stencil-hq/tern`](https://www.npmjs.com/package/@stencil-hq/tern). Zeta
+Terminal is an independent open-source TSP host and renderer; the SDK is used
+as the interoperability and conformance oracle, not as the terminal UI.
 
-Recommended terminal path (Node 18+ or Bun):
+## Run
 
-```sh
-npm i -g @linxiraos/zeta      # or: bun add -g @linxiraos/zeta
-zetacode                      # interactive terminal agent
-```
-
-`zetacode serve` is the headless backend: it owns the machine-wide session
+`zetacode serve` is the headless Host. It owns the machine-wide session
 service for CLI clients and Zeta Terminal and does not serve a browser
 renderer. Backend mode is **on by default**: a bare `zetacode` attaches to a
-reachable backend and falls back to its own local process only when none is
-running; explicit `--backend` / `--attach` still fails closed. Install the
-terminal IDE separately:
+reachable Host and falls back to its own local process only when none is
+running; explicit `--backend` / `--attach` fails closed.
 
-```sh
-npm i -g @linxiraos/ide       # zetaide — terminal IDE
-```
-
-The editor is a workbench pane, not a standalone tool: `@linxiraos/editor` is a
-reserved package name whose payload is not published today.
-
-Zeta Terminal is built and released from `terminal/` with its own toolchain.
-Current release assets are Linux AppImage/zip and Windows zip/exe; NixOS is
-source-build only (the flake is best-effort and not part of the release gate).
-It is not a root Bun workspace member.
+Zeta Terminal is built from `terminal/` with its own toolchain. Release assets
+are Linux AppImage/zip and Windows zip/exe; NixOS is source-build only. Terminal
+is not a root Bun workspace member.
 
 From a source checkout:
 
@@ -86,16 +121,41 @@ bun run dev
 
 | Command         | Package           | What it is                                      |
 | --------------- | ----------------- | ----------------------------------------------- |
-| `zetacode`      | `@linxiraos/zeta` | Coding agent CLI; `serve` is headless backend   |
+| `zetacode`      | `@linxiraos/zeta` | Coding agent CLI; `serve` is the headless Host  |
 | `zeta`          | `@linxiraos/zeta` | Local-first alias; bare launch stays standalone |
 | `zetaide`       | `@linxiraos/ide`  | Terminal IDE (TermIDE, vendored Rust)           |
 | Zeta Terminal   | `terminal/`       | Terminal product line (Wave fork, TSP)          |
 
 Every command launches standalone with its own `--help`. Zeta Terminal is the
-TSP presentation surface; the headless backend shares the CLI's runtime and
+TSP presentation surface; the headless Host shares the CLI's runtime and
 settings and hands coding/editing off to `zetacode` and `zetaide` instead of
-re-implementing them. The paused `zetawork` bin remains in `@linxiraos/main`; no Rust GUI ships under
-it. `zeta` is the local-first coding-agent alias, not the old workbench.
+re-implementing them.
+
+<details>
+<summary><strong>npm package map</strong></summary>
+
+| Package | Role |
+| --- | --- |
+| `@linxiraos/zeta` | Coding agent; bins `zetacode` and `zeta` |
+| `@linxiraos/ide` | `zetaide`; bin `zetaide` |
+| `@linxiraos/editor` | Built-in editor binary payload; no standalone bin |
+| `@linxiraos/pi-agent-core` | Agent loop, tasks and session orchestration |
+| `@linxiraos/pi-ai` | Provider clients and model streaming |
+| `@linxiraos/pi-catalog` | Model catalog and provider metadata |
+| `@linxiraos/pi-channels` | Channels and messaging runtimes |
+| `@linxiraos/pi-mnemopi` | Memory service; bin `mnemopi` |
+| `@linxiraos/pi-natives` | Rust native addon |
+| `@linxiraos/zeta-schema` | Shared configuration and tool schemas |
+| `@linxiraos/zeta-compact` | Context compaction |
+| `@linxiraos/pi-stats` | Usage statistics; bin `zeta-stats` |
+| `@linxiraos/pi-tui` | Terminal UI primitives and renderer |
+| `@linxiraos/pi-utils` | Shared utilities, paths and logging |
+| `@linxiraos/pi-wire` | Wire protocol and TSP types |
+
+The public package set is the workspace line above. `@linxiraos/main` is the
+paused workbench launcher and is not a product install target today.
+
+</details>
 
 ## Coverage
 
@@ -128,15 +188,31 @@ Report vulnerabilities through the private advisory described in
 The advisory form is
 <https://github.com/Linxira-OS/linxira-zeta/security/advisories/new>.
 
+## Upstream fork point
+
+Zeta's product line forks at **OMP v19.3.0**. That release is the last complete
+upstream tree Zeta integrates; v19.4 and later are not sync targets. The reason
+is architectural: upstream's newer prompt engine, task-recursion policy and
+Tern/Studio presentation surface would either replace or sit permanently in
+front of the TSP host and TUI that Zeta maintains. Zeta keeps those layers and
+does not promise API compatibility with later OMP releases.
+
+Security, data-loss and provider/session compatibility fixes may still be
+backported one PR at a time, with their tests, as recorded in
+[`document/upstream-backports.md`](./document/upstream-backports.md). That is
+not a reopening of whole-tree sync. The decision record is
+[ADR-0108](./document/adr/0108-omp-19-3-product-fork.md).
+
 ## Built on
 
 Three projects make Zeta possible, and we thank their authors and contributors.
 
 | Project | Integrated source | What Zeta takes from it |
 | --- | --- | --- |
-| [OMP](https://github.com/can1357/oh-my-pi) (Zeta), MIT | `v19.3.0` | the runtime tree: agent, tools, TUI, model catalog, wire protocol |
+| [OMP](https://github.com/can1357/oh-my-pi) (Zeta), MIT | `v19.3.0`, integrated as `a6548c0891` | the runtime tree: agent, tools, TUI, model catalog, wire protocol |
 | [Wave Terminal](https://github.com/wavetermdev/waveterm), Apache-2.0 | snapshot `9f1c9670` (upstream `0.14.5`), policy in [`terminal/ZETA-FORK.md`](./terminal/ZETA-FORK.md) | **Zeta Terminal**: the terminal host, panes, and the TSP surface renderer |
 | [TermIDE](https://github.com/termide/termide), MIT | `0.49.0` | `zetaide` and the built-in editor pane |
+| [Tern SDK](https://github.com/stencil-hq/tern-sdk) | `@stencil-hq/tern` `0.2.0` | TSP protocol definitions and the conformance/interop oracle; not a UI upstream |
 
 Further upstreams shaped earlier work and stay credited:
 [Pi](https://github.com/earendil-works/pi) / [Pi Web](https://github.com/agegr/pi-web)

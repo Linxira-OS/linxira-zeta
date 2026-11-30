@@ -133,6 +133,7 @@ refactors. A refactor needs an ADR only when it changes one of the contracts abo
 | [0105](0105-tsp-open-implementation.md) | TSP is Zeta Terminal's open implementation; OMP Studio is not an upstream | Accepted | 2026-11-28 | Supersedes the OMP Studio row of [0104](0104-upstream-matrix.md); builds on [0100](0100-terminal-product-line-work-studio-retirement.md)/[0103](0103-freeze-19-2-and-fork-presentation.md) | [Wave fork](../../terminal/ZETA-FORK.md), [TSP host](../../terminal/frontend/app/view/term/tsp/host.ts) |
 | [0106](0106-omp-19-3-final-merge.md) | Merge OMP 19.3 as the final whole-tree sync | Accepted | 2026-11-29 | Supersedes the no-whole-tree-sync reading of [0103](0103-freeze-19-2-and-fork-presentation.md) for this one release | [Backport ledger](../upstream-backports.md), [v19.3.0](https://github.com/can1357/oh-my-pi/releases/tag/v19.3.0) |
 | [0107](0107-terminal-release-and-embedded-browser.md) | Ship Terminal with Zeta releases and default the agent browser to it | Accepted | 2026-11-30 | Establishes the embedded Chromium default and release asset leg | [Terminal fork notes](../../terminal/ZETA-FORK.md), [release workflow](../../.github/workflows/terminal-release.yml) |
+| [0108](0108-omp-19-3-product-fork.md) | Fork the product line at OMP v19.3.0 | Accepted | 2026-12-01 | Extends [0106](0106-omp-19-3-final-merge.md); supersedes whole-tree sync | [README](../../README.md), [backport ledger](../upstream-backports.md) |
 
 ## File and numbering rules
 
