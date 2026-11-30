@@ -159,11 +159,13 @@ describe("agent bridging across subagent workers", () => {
 		await probe.open("W1", {});
 		const before = await probe.grab("W1");
 		const registry = AgentRegistry.global();
+		const oldSession = liveRef("W1").session;
+		registry.unregister("W1");
 		const replaced = registry.register({
 			id: "W1",
 			displayName: "W1",
 			kind: "sub",
-			session: liveRef("W1").session,
+			session: oldSession,
 			status: "idle",
 		});
 		expect(replaced.generation).not.toBe(before);
@@ -190,6 +192,7 @@ describe("agent bridging across subagent workers", () => {
 			const old = await openRun();
 			await probe.toolCall(old, "grep");
 			expect(activity()).toBe("running grep");
+			registry.unregister("W1");
 			const current = await openRun();
 			await probe.toolCall(current, "read");
 			expect(activity()).toBe("running read");
@@ -256,7 +259,11 @@ describe("agent bridging across subagent workers", () => {
 		const registry = AgentRegistry.global();
 		registry.register({ id: "Parent", displayName: "Parent", kind: "main", session: parent });
 		await probe.open("Parent.Child", { parentId: "Parent", parentSessionKey: parent.instanceKey });
-		const remote = mirrorOf(liveRef("Parent.Child").session);
+		const childRef = liveRef("Parent.Child");
+		const childSession = childRef.session;
+		registry.unregister("Parent.Child");
+		registry.register({ ...childRef, parentSessionKey: parent.instanceKey });
+		const remote = mirrorOf(childSession);
 		registry.register({
 			id: "Foreign",
 			displayName: "Foreign",
