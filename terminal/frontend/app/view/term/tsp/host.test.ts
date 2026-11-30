@@ -226,6 +226,20 @@ describe("TspHost frames", () => {
         host.dispose();
     });
 
+    it("closes a closable chrome surface and notifies the guest", () => {
+        const { host, sent } = createHost();
+        hello(host);
+        host.accept(guest("o", { id: "first", mode: "inline", closable: true }));
+        host.accept(guest("o", { id: "second", mode: "screen", closable: true }));
+        host.closeSurface("second");
+
+        const snapshot = host.getSnapshot();
+        expect(snapshot.surfaces.map(surface => surface.id)).toEqual(["first"]);
+        expect(snapshot.activeSurfaceId).toBe("first");
+        expect(sentBodies(sent)).toContainEqual({ ev: "gone", sf: "second", ids: ["second"] });
+        host.dispose();
+    });
+
     it("stores and removes program stylesheets", () => {
         const { host } = createHost();
         hello(host);

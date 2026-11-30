@@ -1,5 +1,8 @@
 # IM channels in Work Studio
 
+> **Archived surface (ADR-0100).** Work Studio and the Electron desktop are retired. This page documents archived code for reference only; it is not built, packaged, or shipped.
+
+
 > **Status (2026-11-17).** Work Studio uses **Settings → IM 运行时**
 > (`retired/web-app/src/studio/settings/ImRuntimePage.tsx`), served by `zetacode serve`.
 > TUI uses **Settings → Runtime → IM runtime**, or `/channels`, with the same

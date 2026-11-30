@@ -451,6 +451,9 @@ export class TspHost {
 	#revision = 0;
 	#activeSurfaceId: string | null = null;
 	#surfaces = new Map<string, SurfaceState>();
+	#acceptDepth = 0;
+	#flushing = false;
+	#pendingReplies: Array<{ verb: "r" | "e"; value: unknown }> = [];
 	#parser = new TspStreamParser();
 	#chunks = new TspChunkReader();
 	#listeners = new Set<SnapshotListener>();
@@ -479,14 +482,20 @@ export class TspHost {
 		if (this.#disposed) {
 			return typeof data === "string" ? encoder.encode(data) : data;
 		}
-		const parsed = this.#parser.accept(data);
-		for (const message of parsed.messages) {
-			const whole = this.#chunks.feed(message);
-			if (whole) {
-				this.#onMessage(whole);
+		this.#acceptDepth++;
+		try {
+			const parsed = this.#parser.accept(data);
+			for (const message of parsed.messages) {
+				const whole = this.#chunks.feed(message);
+				if (whole) {
+					this.#onMessage(whole);
+				}
 			}
+			return parsed.passthrough;
+		} finally {
+			this.#acceptDepth--;
+			if (this.#acceptDepth === 0) this.#flushReplies();
 		}
-		return parsed.passthrough;
 	}
 
 	/** Send one event to the guest (once engaged). */
@@ -581,6 +590,18 @@ export class TspHost {
 		this.#emit();
 	}
 
+	/** Close a closable surface from the host chrome and tell the guest. */
+	closeSurface(id: string): void {
+		const surface = this.#surfaces.get(id);
+		if (!surface || surface.kept) return;
+		this.#surfaces.delete(id);
+		if (this.#activeSurfaceId === id) {
+			this.#activeSurfaceId = this.#nextActiveSurface(id);
+		}
+		this.#emit();
+		this.sendEvent({ ev: "gone", sf: id, ids: [id] });
+	}
+
 	/** Subscribe to state changes; returns an unsubscribe function. */
 	subscribe(listener: SnapshotListener): () => void {
 		this.#listeners.add(listener);
@@ -598,6 +619,7 @@ export class TspHost {
 		this.#parser.reset();
 		this.#chunks.clear();
 		this.#surfaces.clear();
+		this.#pendingReplies = [];
 		this.#activeSurfaceId = null;
 		this.#fallback = false;
 		this.#helloSeen = false;
@@ -958,6 +980,31 @@ export class TspHost {
 		if (this.#disposed || !this.#engaged) {
 			return;
 		}
+		// A guest can answer a reply synchronously (the SDK's input parser feeds
+		// another frame back through `accept`). Queue while a parse is active so
+		// the call stack stays bounded; the outermost accept flushes in order.
+		if (this.#acceptDepth > 0 || this.#flushing) {
+			this.#pendingReplies.push({ verb, value });
+			return;
+		}
+		this.#writeJson(verb, value);
+	}
+
+	#flushReplies(): void {
+		if (this.#flushing) return;
+		this.#flushing = true;
+		try {
+			while (this.#pendingReplies.length > 0) {
+				const pending = this.#pendingReplies;
+				this.#pendingReplies = [];
+				for (const reply of pending) this.#writeJson(reply.verb, reply.value);
+			}
+		} finally {
+			this.#flushing = false;
+		}
+	}
+
+	#writeJson(verb: "r" | "e", value: unknown): void {
 		try {
 			const payload = frameReply(encodeTspJson(verb, value), this.#replyFraming);
 			// ConPTY's input parser does not reliably forward a bare OSC/APC string

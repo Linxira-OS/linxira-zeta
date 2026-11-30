@@ -139,6 +139,26 @@ export const ZH_SETTING_TEXTS: Partial<Record<SettingPath, { label: string; desc
 			"匹配 bash.patterns 允许规则时，可作为命令前缀的环境变量精确名称；无通配符，变量值不受限制，只应列出普通构建或测试变量",
 	},
 	"todo.midRunNudges": { label: "运行中待办提醒", description: "长任务持续修改内容时，提醒代理更新待办列表的频率" },
+	"tui.screen": {
+		label: "屏幕模式",
+		description:
+			"普通终端中会话的绘制位置（Tern 自己绘制）：inline 把记录留在终端回滚区；fullscreen 使用备用屏幕，输入框固定在底部，记录在应用内滚动（PgUp/PgDn、Ctrl+Home/Ctrl+End、滚轮），退出时写回终端，除非关闭 Fullscreen Exit Transcript。拖拽选择文本；双击选词，三击选行。⇧+拖拽（iTerm2 为 Option+拖拽）绕过应用选择",
+	},
+	"find.timeoutMs": {
+		label: "查找超时",
+		description:
+			"单次 find 工具调用的实际时间预算，单位毫秒（1000 到 600000）。较慢或串行的裁判模型可调高；超时后 find 返回已确认的命中",
+	},
+	"images.questionRouting": {
+		label: "图片问题路由",
+		description:
+			"read 的 ?q= 图片问题由哪个模型回答。Auto 依次尝试视觉角色、默认角色、当前模型，然后任意可用视觉模型（可能在其他服务商）；Active 只用当前模型，无法读图就失败",
+	},
+	"gitlab.enabled": {
+		label: "GitLab CLI",
+		description:
+			"启用 gitlab 工具（基于 op 的 project、file、issue、merge request、discussion、search、checkout、push 和 CI pipeline 工作流）",
+	},
 	"find.verifyModel": {
 		label: "查找验证模型",
 		description: "段落验证优先尝试的模型选择器；未设置或不可用时使用裁判模型，文件名与摘要排序仍使用裁判模型",
@@ -2805,6 +2825,27 @@ export const ZH_OPTION_TEXTS: Partial<Record<string, { label: string; descriptio
 	"advisor.maxNotesPerUpdate::4": {
 		label: "4 条",
 		description: "前沿推理模型。默认。",
+	},
+	"tui.screen::inline": {
+		label: "Inline",
+		description: "在 shell 提示符下绘制；已完成的输出进入终端回滚区",
+	},
+	"tui.screen::fullscreen": {
+		label: "全屏",
+		description: "备用屏幕，输入框固定在底部，记录在应用内滚动",
+	},
+	"find.timeoutMs::20000": { label: "20 秒" },
+	"find.timeoutMs::60000": { label: "1 分钟" },
+	"find.timeoutMs::120000": { label: "2 分钟" },
+	"find.timeoutMs::300000": { label: "5 分钟" },
+	"find.timeoutMs::600000": { label: "10 分钟" },
+	"images.questionRouting::auto": {
+		label: "自动",
+		description: "依次尝试视觉角色、默认角色、当前模型，然后任意视觉模型。",
+	},
+	"images.questionRouting::active": {
+		label: "仅当前模型",
+		description: "绝不把图片发往其他模型或服务商。",
 	},
 	"tui.vimModeDisplay::text": {
 		label: "文本",

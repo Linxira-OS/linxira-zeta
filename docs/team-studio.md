@@ -1,5 +1,8 @@
 # Team in Work Studio
 
+> **Archived surface (ADR-0100).** Work Studio and the Electron desktop are retired. This page documents archived code for reference only; it is not built, packaged, or shipped.
+
+
 The default **Team** route (`#!team`, also File menu → Team and the command palette)
 opens the active Team graph. The Host joins durable Team/mains room membership
 with source-scoped Vibe worker views and actual main-agent registry facts. It does

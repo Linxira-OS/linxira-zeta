@@ -40,9 +40,7 @@ if (/Full final release accounting is still pending|acceptance and CI pending/i.
 	problems.push("README still contains a stale pending-accounting assertion");
 }
 
-const ompRow = baselines
-	.split("\n")
-	.find(line => line.startsWith("| [OMP](https://github.com/Linxira-OS/linxira-zeta)"));
+const ompRow = baselines.split("\n").find(line => line.startsWith("| [OMP]("));
 const ompTag = /`v(\d+\.\d+\.\d+)`/.exec(ompRow ?? "")?.[1];
 if (!ompTag) problems.push("document/upstream-baselines.md has no integrated OMP tag");
 if (ompTag && !readme.includes(`OMP **v${ompTag}**`)) {

@@ -1,5 +1,8 @@
 # Work Studio desktop editions
 
+> **Archived surface (ADR-0100).** Work Studio and the Electron desktop are retired. This page documents archived code for reference only; it is not built, packaged, or shipped.
+
+
 Work Studio ships as a desktop app in two editions built from the same staged
 runtime. Both carry Zeta's own kernel — the compiled `zeta` binary (the same
 CLI as `zetacode`), the native addons, and the Work Studio renderer

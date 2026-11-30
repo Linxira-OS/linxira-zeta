@@ -1,5 +1,8 @@
 # Work Studio surfaces and the capability matrix
 
+> **Archived surface (ADR-0100).** Work Studio and the Electron desktop are retired. This page documents archived code for reference only; it is not built, packaged, or shipped.
+
+
 > Status 2026-11-11. Work Studio is one renderer served to five clients. A
 > control that is fine in the desktop app can be a dead button in a remote
 > browser or a phone, so the renderer answers "what can this surface do?" from

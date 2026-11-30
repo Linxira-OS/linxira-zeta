@@ -6,8 +6,8 @@
 > Work Studio, its OMP Studio renderer lineage, and the Electron desktop shell
 > are archived and no longer built or released. The current product is
 > `zetacode`, `zetaide`, and **Zeta Terminal** (the Wave fork in `terminal/`).
-> Sections below that describe Z Work Studio are historical reference only.
 > The current presentation surface is Zeta Terminal's open-source TSP host.
+> Work Studio references below are archived history, not shipped surfaces.
 
 This page describes the public product surfaces and supported platforms. For
 install commands, see the [README](../README.md). For repository structure,
@@ -23,7 +23,7 @@ development environment (ADE)**, not an IDE with a chat pane: the session is
 the unit of work, and every panel is a surface the agent can use.
 
 The runtime is a downstream distribution of
-[OMP](https://github.com/can1357/oh-my-pi) (`v19.2.0`), the terminal is an
+[OMP](https://github.com/can1357/oh-my-pi) (`v19.3.0`), the terminal is an
 Apache-2.0 fork of [Wave Terminal](https://github.com/wavetermdev/waveterm),
 and `zetaide` vendors [TermIDE](https://github.com/termide/termide) (`0.49.0`).
 OMP Studio is retained only as the MIT lineage of the archived `retired/web-app/`
@@ -45,57 +45,14 @@ reserved for the main/super-agent surface, and no Rust GUI ships under it.
 `@linxiraos/editor` is a reserved package name whose payload is not published
 today: the editor is a workbench pane, not a standalone command.
 
-## Z Work Studio
+## Archived surfaces
 
-Z Work Studio is the browser workbench served by `zetacode serve`. It is the
-shipped web surface; the renderer build ships inside `@linxiraos/zeta` at
-`dist/web-app`, and `ZETA_WEB_APP_DIR` points a source checkout or custom build
-at another renderer directory. `zetacode serve` serves the renderer
-same-origin with the gateway, so one port is enough.
-
-- **Sessions first** — home, history, and the workbench are the same session
-  tree; opening an old session or starting a new one does not switch runtimes.
-- **Panels** — side and bottom panels (explorer, changes/diff, terminal over
-  the gateway's PTY stream, media/artifacts, statistics, diagnostics, the agent
-  hub) with remembered layout per scope.
-- **Agents and approvals** — composer with model/mode pickers, queued messages,
-  approval cards, tool bodies, and agent conversations in the same view.
-- **One host contract** — every read and action goes through `/api/v1/*`
-  (`pair`, CSRF, query, command, events), and the legacy Web Gateway REST
-  surface (`/api/*`) is still served for compatibility. The CLI, the browser,
-  and remote clients see the same capability manifest; anything not
-  implemented is not advertised.
-- **No Rust UI** — the old egui/WebView2 workbench
-  (`main/crates/zetawork-gui`) is not a product surface; its design work lands
-  in `retired/web-app/src/studio/`.
-
-The host contract and serve behavior are documented in
-[`docs/zeta-serve-web.md`](../docs/zeta-serve-web.md) and
-[`docs/web-ui/api.md`](../docs/web-ui/api.md). The runtime feature index is
-[`docs/zeta-features.md`](../docs/zeta-features.md).
-
-## Desktop editions
-
-Z Work Studio ships as a desktop application in two editions built from the
-same staged runtime:
-
-| Edition             | What it bundles                                            | Platforms |
-| ------------------- | ---------------------------------------------------------- | --------- |
-| **Full (Electron)** | Chromium, the kernel, the renderer, tray and window chrome | Windows x64, Linux x64 |
-| **Browser**         | The kernel and the renderer only; no browser engine        | Windows x64, Linux x64 |
-
-Both editions carry Zeta's own kernel — the compiled `zeta` binary (the same
-CLI as `zetacode`), the native addons, and the Z Work Studio renderer
-(`retired/web-app/dist`) — so a target machine needs neither Bun nor Node. The Electron
-shell spawns the bundled `zetacode serve` and loads it in its window; the
-browser edition's launcher starts the same server and hands the URL to the
-default browser. Both reuse the standalone server's existing HTTP
-authentication. There is no Rust desktop UI, and no desktop asset comes from
-the paused `main/` workbench.
-
-The shell and renderer display **Z Work Studio**; the runtime identifies as
-**Zeta**. Packaging layout, shell contracts, and local build steps are in
-[`docs/desktop-app.md`](../docs/desktop-app.md).
+Work Studio and the Electron desktop shell are **archived and retired from
+release** (ADR-0100). The browser renderer is not built, packaged, or served by
+`zetacode serve`; its source remains under `retired/web-app/` for reference
+only. The historical renderer's host code under `studio-host` survives only for
+the scoped Team/Rooms/IM fallback pages described in ADR-0101. There are no
+desktop editions, and no Rust desktop UI.
 
 ## The coding agent
 
@@ -105,9 +62,9 @@ The shell and renderer display **Z Work Studio**; the runtime identifies as
   task delegation, and structured tool output;
 - multi-provider model access, local configuration, OAuth flows, model
   discovery, session recovery, and controllable retry behavior;
-- a local web workbench (`zetacode serve` → Z Work Studio) that embeds the same
-  runtime — one session tree, one settings model, one host contract
-  (`/api/v1/*`, with `/api/*` behind it);
+- a headless backend (`zetacode serve`) for Terminal and remote clients, sharing
+  one session tree, one settings model, and the scoped Team/Rooms/IM fallback
+  pages;
 - native text, image, terminal, browser, and desktop-capable tooling where the
   host platform supports it.
 
@@ -138,12 +95,10 @@ the panes are how it observes and changes the world.
 Beyond the OMP runtime lineage, Zeta ships its own capabilities. Each linked
 page is the runtime documentation for that surface:
 
-- **Z Work Studio** (`retired/web-app/`) — the browser workbench: session history and
-  workbench panels, a PTY terminal, diffs, artifact/media views, statistics and
-  the agent hub, served by `zetacode serve` from the packaged `dist/web-app`.
-  Its host (`studio-host`, `/api/v1/*`) is Zeta's own.
-- **Web gateway** — the `/api/*` REST surface behind the browser, one handler
-  module per resource, consumed by Z Work Studio and remote clients.
+- **Scoped fallback pages** — Team, Rooms, and IM HTML surfaces served by
+  `zetacode serve` (ADR-0101), not a general browser workbench.
+- **Web gateway** — the `/api/*` REST surface, one handler module per resource,
+  consumed by remote clients and the scoped fallback pages.
 - **Project tracking** — an opt-in cross-session record in `.zeta/tracking/`
   (progress, decisions, actions, plans) written through `tracking_update`; see
   [`docs/zeta-tracking.md`](../docs/zeta-tracking.md).
@@ -157,10 +112,7 @@ page is the runtime documentation for that surface:
   `zetacode serve`, with plan-image routing and workspace-scoped execution
   tools; see [`docs/channels.md`](../docs/channels.md).
 - **Usage and statistics extensions** — `/api/usage/daily` and the `usage.*`
-  host operations feed the Z Work Studio dashboards; the upstream stats
-  database and `zetacode stats` dashboard remain the base.
-- **Desktop packaging** — Electron and browser editions built from one staged
-  runtime; see [`docs/desktop-app.md`](../docs/desktop-app.md).
+  host operations; the stats database and `zetacode stats` dashboard remain the base.
 - **Inherited upstream capabilities** (not Zeta-originated): the `autoresearch`
   experiment loop, custom tools and TypeScript commands, the slash-command
   marketplace, and ACP support ship here with brand adaptations — see
@@ -177,8 +129,7 @@ supported development and target platform; macOS is not built.
 | --- | --- | --- | --- |
 | `zetacode` CLI | x64, arm64 | x64 | — |
 | `zetaide` (`@linxiraos/ide`) | x64 | x64 | — |
-| Z Work Studio (`zetacode serve`, ships in `@linxiraos/zeta`) | x64, arm64 | x64 | — |
-| Z Work Studio desktop editions | x64 | x64 | — |
+| Zeta Terminal (`terminal/`) | x64 | x64 | — |
 
 Native text/grep and image capabilities require the platform C/C++ toolchain
 when built from source; released binaries bundle the prebuilt native modules.

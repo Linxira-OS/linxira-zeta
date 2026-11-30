@@ -73,7 +73,7 @@ export function TspSurfaceMount({ termWrap }: { termWrap: TermWrap | null }) {
 
 	const onClose = (): void => {
 		if (!snapshot?.activeSurfaceId) return;
-		host?.sendEvent({ ev: "gone", sf: snapshot.activeSurfaceId, ids: [snapshot.activeSurfaceId] } as unknown as TspSurfaceEvent);
+		host?.closeSurface(snapshot.activeSurfaceId);
 	};
 	const onEvent = (event: TspSurfaceEvent): void => {
 		if (active.listen === false) return;

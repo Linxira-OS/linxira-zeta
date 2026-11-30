@@ -1,4 +1,6 @@
 # Ownership and attribution
+> **Archived-surface notice (ADR-0100).** Work Studio, the Studio renderer, and the Electron desktop are retired. The rows and sections below that name them describe archived code and licence lineage, not shipped product surfaces. Current surfaces are `zetacode`, `zetaide`, and Zeta Terminal.
+
 
 **English** · [简体中文](ownership.zh-CN.md)
 
@@ -16,7 +18,7 @@ Release-tag baselines are recorded in
 
 | Surface | Upstream | Maintained by |
 | --- | --- | --- |
-| `zetacode` runtime, CLI, TUI | [OMP](https://github.com/Linxira-OS/linxira-zeta), only through named official release tags | **Zeta core maintainers** for Zeta deltas; upstream for a clean upstream defect |
+| `zetacode` runtime, CLI, TUI | [OMP](https://github.com/can1357/oh-my-pi), only through named official release tags | **Zeta core maintainers** for Zeta deltas; upstream for a clean upstream defect |
 | Z Work Studio (`retired/web-app/`), server/Studio host, `/api/v1/*` and Web Gateway | OMP Studio renderer fork; host, contracts, gateway, and fork integration are Zeta-owned | **Zeta server maintainers** |
 | IM (`packages/channels/`, `packages/coding-agent/src/channels/`) | Zeta-originated channel runtime | **Zeta IM maintainers** |
 | `zetaide` and the editor payload (`termide/`, `editor/`) | [TermIDE](https://github.com/termide/termide), vendored fork | **Zeta IDE maintainers** for fork deviations and branding |
@@ -35,7 +37,7 @@ Route a problem by where it reproduces, not by which file happens to be nearest.
    reproduction; TermIDE for terminal, editor, LSP, and DAP. Zeta consumes a
    fix only through the next **named official release tag**; never merge
    upstream `main` or a branch, and never cherry-pick a partial diff. The
-   integrated runtime source is OMP `v18.22.0`. Z Work Studio's OMP Studio
+   integrated runtime source is OMP `v19.3.0`. Z Work Studio's OMP Studio
    `v0.2.1` source ancestry is integrated, with full acceptance and CI still
    pending; later tags are not integrated until a named release sync lands.
 2. **Zeta feature, usage difference, or integration** → this repository's
@@ -85,8 +87,8 @@ top. Per product surface:
 
 ### `zetacode` — coding agent and runtime (from OMP)
 
-- **Upstream**: [OMP](https://github.com/Linxira-OS/linxira-zeta), merged whole at
-  official release tags. The integrated source is `v18.22.0`
+- **Upstream**: [OMP](https://github.com/can1357/oh-my-pi), merged whole at
+  official release tags. The integrated source is `v19.3.0`
   (`3e8cff3b7ce19a805c11a26a6dd1703066435851`): `packages/*`, `crates/*`,
   `sdk/*`, `python/*`, and the TUI.
 - **Zeta changes**: product identity (`.zeta`, `zetacode`, `zeta://`,

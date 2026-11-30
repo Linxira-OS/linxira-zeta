@@ -185,8 +185,8 @@ color:color-mix(in srgb,CanvasText 65%,Canvas);margin-bottom:.6rem}
 <span class="tag">Linxira Zeta</span>
 <h1>Web UI 构建未找到 · Web UI build not found</h1>
 <p class="sub">Work Studio 已退出产品面（ADR-0100），源码归档在 <code>retired/web-app/</code>，
-     不再构建或随包发布。请使用终端、Gateway 或 Stats 页面；如确有自定义渲染器，
-     可用 <code>ZETA_WEB_APP_DIR</code> 指向其构建目录。</p>
+     不再构建、随包发布或由此服务提供。请使用终端、Gateway、Stats 或范围受控的
+     Team/Rooms/IM 页面。</p>
 <div class="card">
 <p>现在可以继续使用：</p>
 <ul>
@@ -242,15 +242,10 @@ export function classifyRequest(
 		return gatewayRunning ? { type: "gateway" } : { type: "unavailable" };
 	}
 
-	// The renderer build is the product surface now: serve it from the same
-	// origin (with history fallback) and keep the legacy Next child as the
-	// fallback for installs that still ship it.
-	if (webAppAvailable) {
+	// Only scoped Team/Rooms/IM pages are served from disk. The Work Studio
+	// renderer is retired (ADR-0100); the legacy Next child is never started.
+	if (webAppAvailable && path.startsWith("/pages/")) {
 		return { type: "webapp" };
-	}
-
-	if (webUiPort > 0) {
-		return { type: "webui" };
 	}
 
 	return { type: "unavailable" };
@@ -434,8 +429,8 @@ export class ZetaServer {
 	/** Upper bound a remote plan waits for an approval reply before expiring. */
 	static readonly PLAN_APPROVAL_TTL_MS = 30 * 60_000;
 	#webUiPort = 0;
-	/** Renderer build directory (packaged or checkout); `null` when absent. */
-	readonly #webAppDir = resolveStudioWebAppDir();
+	/** Retired renderer build directory: always `null` after ADR-0100. */
+	readonly #webAppDir: string | null = null;
 	readonly #pagesDir = resolveStudioPagesDir();
 	#running = false;
 
@@ -511,10 +506,7 @@ export class ZetaServer {
 				await this.#startStats(statsPort);
 			}
 
-			// 2. Start Web UI on a random internal port (if not statsOnly)
-			if (!statsOnly) {
-				await this.#startWebUi();
-			}
+			// 2. Work Studio is retired: no renderer or legacy Next child starts.
 
 			// 2b. Start the Web Gateway listener (dev-mode Next access). The main
 			// proxy dispatches in-process, so a busy port only disables the
@@ -1520,7 +1512,7 @@ export class ZetaServer {
 					return response ?? new Response(null);
 				}
 
-				const route = classifyRequest(req, webUiPort, gatewayRunning, webAppDir !== null);
+				const route = classifyRequest(req, webUiPort, gatewayRunning, pagesDir !== null);
 
 				switch (route.type) {
 					case "stats": {
@@ -1547,8 +1539,7 @@ export class ZetaServer {
 								pagesDir,
 							);
 						}
-						// `webAppDir` is non-null whenever this route was chosen.
-						return serveStudioWebApp(req, webAppDir!);
+						return new Response("Not found", { status: 404 });
 					}
 					case "webui":
 						return proxyRequest(req, webUiInternal);
