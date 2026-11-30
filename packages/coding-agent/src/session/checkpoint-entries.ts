@@ -4,7 +4,7 @@ import { stringProperty } from "@linxiraos/pi-utils";
 import { stripXdUrlPrefix } from "../tools/xd-url";
 
 import type { CompletedRewindState } from "../tools/checkpoint";
-import { writeDeviceDispatch } from "../tools/resolve";
+import { toolCommandDispatches } from "../tools/tool-commands";
 import { REWIND_REPORT_MESSAGE_TYPE } from "./messages";
 import type { SessionEntry } from "./session-entries";
 
@@ -42,11 +42,11 @@ export function semanticToolResult(toolName: string | undefined, result: unknown
 		const details = result && typeof result === "object" && "details" in result ? result.details : undefined;
 		return { toolName: canonicalName, details };
 	}
-	const dispatch = writeDeviceDispatch(toolName ?? "", result);
-	if (dispatch?.mode !== "execute" || (dispatch.tool !== "checkpoint" && dispatch.tool !== "rewind")) {
-		return undefined;
+	for (const dispatch of toolCommandDispatches(toolName ?? "", result).toReversed()) {
+		if (dispatch.mode !== "execute" || (dispatch.tool !== "checkpoint" && dispatch.tool !== "rewind")) continue;
+		return { toolName: dispatch.tool, details: dispatch.inner };
 	}
-	return { toolName: dispatch.tool, details: dispatch.inner };
+	return undefined;
 }
 
 /** Restores completed rewind state from a persisted session entry. */

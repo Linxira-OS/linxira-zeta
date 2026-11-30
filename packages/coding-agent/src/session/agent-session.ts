@@ -1519,6 +1519,8 @@ export class AgentSession implements SettingsScope, AgentViewSession {
 	#runActive = false;
 	/** One turn-end notice per waiting-child pair, so the guard cannot loop. */
 	#stallGuard = new StallGuard();
+	/** After a stall notice, a child job may pause the run until the user answers. */
+	#stallContinuationActive = false;
 	/** The open run's latest loop end; undefined while that loop is live or still routing. */
 	#loopEnd: LoopEnd | undefined;
 	/** Settles when the open run ends or is abandoned; see {@link waitForRunEnd}. */
@@ -5139,17 +5141,27 @@ export class AgentSession implements SettingsScope, AgentViewSession {
 		if (this.#clientBridge?.deferAgentInitiatedTurns) return undefined;
 		if (this.#advisors.autoResumeSuppressed && !this.#turnSettledSinceUserInterrupt) return undefined;
 		const jobs = new Set<string>();
+		const agents: string[] = [];
+		const registry = this.#agentRegistry;
+		const agentId = this.#agentId;
 		const manager = this.#asyncJobManager;
 		if (manager) {
-			const ownerFilter = this.#agentId ? { ownerId: this.#agentId } : undefined;
+			const ownerFilter = agentId ? { ownerId: agentId } : undefined;
 			for (const job of manager.getRunningJobs(ownerFilter)) {
+				// A child's own job is the wait itself: it resumes only when this
+				// agent answers, so it must not hide the stall guard.
+				if (
+					!this.#stallContinuationActive &&
+					job.agentId &&
+					registry &&
+					agentId &&
+					registry.awaits.blocksOn(job.agentId, agentId, 0)
+				)
+					continue;
 				if (!manager.isDeliverySuppressed(job.id)) jobs.add(job.id);
 			}
 			for (const jobId of manager.getDeliveryState(ownerFilter).pendingJobIds) jobs.add(jobId);
 		}
-		const agents: string[] = [];
-		const registry = this.#agentRegistry;
-		const agentId = this.#agentId;
 		// A child wakes this run only with a message. Plan mode folds messages into context
 		// without a turn, and a driver holding wakes parks them for a later run of their own.
 		if (registry && agentId && !this.#planModeState?.enabled && this.#ircWakeHolds === 0) {
@@ -8078,8 +8090,18 @@ export class AgentSession implements SettingsScope, AgentViewSession {
 			return;
 		}
 		if (this.#agentRegistry && this.#agentId) {
-			const notice = this.#stallGuard.take(stalledWaiters(this.#agentRegistry, this.#agentId));
+			const waiters = stalledWaiters(this.#agentRegistry, this.#agentId);
+			const notice = this.#stallGuard.take(waiters);
 			if (notice) {
+				this.#stallContinuationActive = true;
+				if (this.#loopEnd && !this.#loopEnd.paused) {
+					void this.#emitSessionEvent({
+						type: "agent_pause",
+						messages: this.#loopEnd.event.messages,
+						yielded: false,
+						awaiting: false,
+					}).catch(error => logger.warn("agent_pause session event emission failed", { error: String(error) }));
+				}
 				this.agent.appendMessage({
 					role: "developer",
 					content: notice,
