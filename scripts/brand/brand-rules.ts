@@ -119,6 +119,8 @@ export const OMP_PATH_ALLOW = [
 	// keeps absent; that is the reason it exists, not residue.
 	/scripts\/audit-merge-tests\.ts$/, // comparison-only brand normalization; the audit compares a Zeta tree to the upstream tag
 	/scripts\/check-removed-upstream-files\.ts$/,
+	/scripts\/check-owned-surface\.ts$/,
+	/scripts\/check-test-product-identity\.ts$/,
 ];
 
 /**
@@ -563,7 +565,13 @@ export const MUST_NOT_CONTAIN: Array<{
 	{
 		needle: /`omp(?![A-Za-z0-9-._])/,
 		why: "a backticked bare `omp` is a CLI reference; the CLI is zetacode. Excluded by design: plain prose ('the omp process'), hyphenated temp prefixes (`omp-which-${pid}`), the upstream manifest fields `omp.rename` / `omp.dist`, and stencil.kdl where `omp` is the OAuth public client id registered with a third-party issuer",
-		exempt: ["CHANGELOG.md", "python/robomp/", "document/upstream-sync.md", "compat/rules/auth/stencil.kdl"],
+		exempt: [
+			"CHANGELOG.md",
+			"python/robomp/",
+			"document/upstream-sync.md",
+			"compat/rules/auth/stencil.kdl",
+			"scripts/check-test-product-identity.ts",
+		],
 	},
 	{ needle: /USER_AGENT = `omp\//, why: "upstream UA template" },
 	{ needle: /const PREVIEW_TITLE = "omp"/, why: "shape-preview stand-in title is ζ" },
@@ -762,7 +770,7 @@ export const MUST_NOT_CONTAIN: Array<{
 	{
 		needle: /`omp\.(cmd|ps1|bunx|exe)`/,
 		why: "the CLI's npm/bun shims and release binary are named after CLI_BIN_NAME (zetacode.*); the bare `omp.*` spelling is upstream's. The stale pre-merge `zeta.cmd` is not the target either",
-		exempt: ["CHANGELOG.md"],
+		exempt: ["CHANGELOG.md", "scripts/check-test-product-identity.ts"],
 	},
 	{
 		needle: /does not report an OMP version/,

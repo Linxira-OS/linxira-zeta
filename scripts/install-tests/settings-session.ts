@@ -42,13 +42,16 @@ for (const entry of await fs.readdir(path.join(process.cwd(), "packages"), { wit
 	} catch {}
 }
 for (const [name, target] of linkTargets) {
-	const link = path.join(probeScope, name);
-	try {
-		await fs.lstat(link);
-	} catch {
+	for (const scope of [probeScope, path.join(process.cwd(), "node_modules", "@linxiraos")]) {
+		const link = path.join(scope, name);
 		try {
-			await fs.symlink(target, link, process.platform === "win32" ? "junction" : "dir");
-		} catch {}
+			await fs.lstat(link);
+		} catch {
+			try {
+				await fs.mkdir(path.dirname(link), { recursive: true });
+				await fs.symlink(target, link, process.platform === "win32" ? "junction" : "dir");
+			} catch {}
+		}
 	}
 }
 
