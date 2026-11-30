@@ -22,20 +22,21 @@ a lease, and the PM reviews.
 workspace; headless `zetacode` with no argument prints the same status that
 `/team status` prints. `/team help` prints this table.
 
-| Command                                 | State    | What it does                                    |
-| --------------------------------------- | -------- | ----------------------------------------------- |
-| `/team`                                 | active   | Open the Team workspace; headless: Team status  |
-| `/team on` / `/team off`                | active   | Enter or leave Vibe-backed Team mode            |
-| `/team hub`                             | active   | Open the active Team's workers and room history |
-| `/team status`                          | active   | Team name, root, personas, plans, memory        |
-| `/team worker [action]`                 | active   | Opt-in Team task worker                         |
-| `/team init ...`                        | active   | Initialize the Super Team foundation            |
-| `/team persona ...`                     | active   | List/create/import/inspect/promote personas     |
-| `/team plan ...`                        | active   | List/create/submit/approve TeamPlans            |
-| `/team profile` / `memory` / `identity` | active   | Team defaults, notes, identity                  |
-| `/vibe`                                 | separate | Direct fast/good worker mode; not Team mode     |
-| `/agents`, `/hub`                       | separate | Agent Hub for subagents; not Team               |
-| `/channels` (`/im`)                     | separate | IM/channel bindings; not Team                   |
+| Command                                 | State    | What it does                                      |
+| --------------------------------------- | -------- | ------------------------------------------------- |
+| `/team`                                 | active   | Open the Team workspace; headless: Team status    |
+| `/team on` / `/team off`                | active   | Enter or leave Vibe-backed Team mode              |
+| `/team hub`                             | active   | Open the active Team's workers and room history   |
+| `/team status`                          | active   | Team name, root, personas, plans, memory          |
+| `/team worker [action]`                 | active   | Opt-in Team task worker                           |
+| `/team init ...`                        | active   | Initialize the Super Team foundation              |
+| `/team persona ...`                     | active   | List/create/import/inspect/promote personas       |
+| `/team plan ...`                        | active   | List/create/submit/approve TeamPlans              |
+| `/team profile` / `memory` / `identity` | active   | Team defaults, notes, identity                    |
+| `/vibe`                                 | separate | Direct fast/good worker mode; not Team mode       |
+| `/agents`, `/hub`                       | separate | Agent Hub for subagents; not Team                 |
+| `/channels` (`/im`)                     | separate | IM/channel bindings; not Team                     |
+| `/collab`, `/join`, `/leave`            | custom   | Live-session sharing through a user relay; hidden |
 
 The old `/teamworker` and `/initzetateam` names remain callable for
 compatibility but are hidden; use `/team worker` and `/team init`. The legacy

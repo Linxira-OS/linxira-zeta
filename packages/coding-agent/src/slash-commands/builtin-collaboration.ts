@@ -339,6 +339,7 @@ export const BUILTIN_COLLABORATION_SLASH_COMMANDS: ReadonlyArray<SlashCommandSpe
 	},
 	{
 		name: "collab",
+		hidden: true,
 		icon: "broadcast",
 		description: () => M.cmdCollabLive,
 		inlineHint: "[start|view|list|stop|status] [relayUrl]",
@@ -471,6 +472,7 @@ export const BUILTIN_COLLABORATION_SLASH_COMMANDS: ReadonlyArray<SlashCommandSpe
 	},
 	{
 		name: "join",
+		hidden: true,
 		icon: "signIn",
 		description: () => M.cmdCollabJoin,
 		inlineHint: "<link>",
@@ -503,6 +505,7 @@ export const BUILTIN_COLLABORATION_SLASH_COMMANDS: ReadonlyArray<SlashCommandSpe
 	},
 	{
 		name: "leave",
+		hidden: true,
 		icon: "signOut",
 		description: () => M.cmdCollabLeave,
 		getTuiAutocompleteDescription: runtime => {
