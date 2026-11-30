@@ -16,14 +16,19 @@ async function loadOpenCodeMcpConfig(cwd: string): Promise<MCPServer[]> {
 
 describe("OpenCode MCP discovery", () => {
 	let tempDir = "";
+	let originalForeignSources: string | undefined;
 
 	beforeEach(async () => {
-		tempDir = await fs.mkdtemp(path.join(os.tmpdir(), "omp-opencode-mcp-"));
+		tempDir = await fs.mkdtemp(path.join(os.tmpdir(), "zeta-opencode-mcp-"));
 		vi.spyOn(os, "homedir").mockReturnValue(tempDir);
+		originalForeignSources = process.env.ZETA_FOREIGN_PROJECT_SOURCES;
+		process.env.ZETA_FOREIGN_PROJECT_SOURCES = "opencode";
 	});
 
 	afterEach(async () => {
 		vi.restoreAllMocks();
+		if (originalForeignSources === undefined) delete process.env.ZETA_FOREIGN_PROJECT_SOURCES;
+		else process.env.ZETA_FOREIGN_PROJECT_SOURCES = originalForeignSources;
 		await removeWithRetries(tempDir);
 	});
 
