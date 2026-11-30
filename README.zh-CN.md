@@ -21,6 +21,49 @@ Work Studio 和 Electron 桌面壳已退出发布；`zetacode serve` 保留为�
 都是 agent 可以使用的 surface。Linux 是首要平台，支持 Windows x64，不构建 macOS。
 不存在 Rust 桌面 UI。
 
+## 为什么是 Zeta
+
+<p align="center">
+  <img src="./assets/zeta-architecture.svg" alt="Zeta 架构：Terminal、zetacode 与 zetaide 共享一个 headless Host" width="920">
+</p>
+
+Zeta 与浏览器优先的 agent 工作区有四个刻意不同的选择：
+
+| 选择 | 产品中的含义 |
+| --- | --- |
+| **TSP 是呈现层** | Agent 描述一棵带类型的 surface 树；Zeta Terminal 托管并原生绘制，离开 TSP 终端时回退纯文本。默认路径里没有 Web 渲染器。 |
+| **一个 Host，多客户端** | `zetacode serve` 是机器级后端。CLI、TUI、ACP 客户端和 Zeta Terminal 连接同一会话与工具运行时，不再各自启动 agent。 |
+| **终端就是工作区** | Zeta Terminal 组合 PTY、pane、TSP 页面和内嵌 Chromium。Agent 浏览器默认走该 Chromium 的 loopback CDP，而不是再开第二个浏览器进程。 |
+| **IDE 与 Agent 是平级** | `zetaide` 是 Rust 终端 IDE，`zetacode` 是 Agent；两者都能独立使用，通过 Host 会合，而不是把 Agent 塞进 IDE 的聊天侧栏。 |
+
+这些是产品边界，不是路线图承诺。运行时在 OMP `v19.3.0` 分叉；呈现层和 TSP host
+归 Zeta 所有。
+
+## 安装
+
+### 应用
+
+```sh
+# 编码 Agent：zetacode，以及 local-first 的 `zeta` 别名
+npm i -g @linxiraos/zeta
+
+# 终端 IDE：zetaide
+npm i -g @linxiraos/ide
+
+# 验证
+zetacode --version
+zetaide --version
+```
+
+Bun 同样可用：
+
+```sh
+bun add -g @linxiraos/zeta @linxiraos/ide
+```
+
+`@linxiraos/editor` 是内置编辑器载荷，不是独立命令，由 `zetaide` 解析。Zeta
+Terminal 从 `terminal/` 单独发布为 release 资产，不是 npm bin。
+
 Zeta 运行时是 OMP **v19.3.0**（MIT）的下游分支。`zetaide` vendored
 [TermIDE](https://github.com/termide/termide) **0.49.0**。Zeta Terminal 是 Wave
 Terminal 的 Apache-2.0 分支，也是 Zeta 对 TSP 呈现协议的**开源实现**；上游闭源
@@ -38,28 +81,22 @@ Tern/Studio 面是协议参考，不是代码上游。分支策略见
 这是记录在案的产品规则：浏览器 UI 不是默认答案，新增浏览器 UI 本身不是进步。
 TSP 保持轻量呈现层；`zetacode serve` 保持 headless 后端。
 
-## 快速开始
+协议是由 Stencil 的 Tern SDK 定义的 **Tern Surface Protocol**：
+[`stencil-hq/tern-sdk`](https://github.com/stencil-hq/tern-sdk)，npm 包名
+[`@stencil-hq/tern`](https://www.npmjs.com/package/@stencil-hq/tern)。Zeta
+Terminal 是独立的开源 TSP host 和 renderer；SDK 只作为互操作与一致性 oracle，
+不是终端 UI。
 
-推荐终端路径（Node 18+ 或 Bun）：
+## 运行
 
-```sh
-npm i -g @linxiraos/zeta      # 或：bun add -g @linxiraos/zeta
-zetacode                      # 交互式终端 agent
-```
+`zetacode serve` 是 headless Host：它拥有面向 CLI 客户端和 Zeta Terminal 的机器级
+会话服务，不服务浏览器渲染器。后端模式**默认开启**：裸 `zetacode` 会连接可达的
+Host，只有没有 Host 时才回退到本地进程；显式 `--backend` / `--attach` 仍然
+fail closed。
 
-`zetacode serve` 是 headless 后端：它拥有面向 CLI 客户端和 Zeta Terminal 的
-机器级会话服务，不服务浏览器渲染器。后端模式**默认开启**：裸 `zetacode` 会连接
-可达的后端，只有没有后端时才回退到本地进程；显式 `--backend` / `--attach`
-仍然 fail closed。终端 IDE 单独安装：
-
-```sh
-npm i -g @linxiraos/ide       # zetaide — 终端 IDE
-```
-
-编辑器是工作台面板，不是独立工具：`@linxiraos/editor` 是保留包名，目前不发布
-载荷。Zeta Terminal 在 `terminal/` 用自己的工具链构建和发布；NixOS 只支持源码
-构建（flake 尽力而为，不属于发布门禁）；Linux 发布 AppImage/deb/rpm/pacman。
-它不是根 Bun workspace 成员。
+Zeta Terminal 在 `terminal/` 用自己的工具链构建；发布资产是 Linux
+AppImage/zip 和 Windows zip/exe；NixOS 只支持源码构建。Terminal 不是根 Bun
+workspace 成员。
 
 从源码 checkout：
 
@@ -73,15 +110,39 @@ bun run dev
 
 | 命令 | 包 | 是什么 |
 | --- | --- | --- |
-| `zetacode` | `@linxiraos/zeta` | 编码 Agent CLI；`serve` 是 headless 后端 |
+| `zetacode` | `@linxiraos/zeta` | 编码 Agent CLI；`serve` 是 headless Host |
 | `zeta` | `@linxiraos/zeta` | local-first 别名；裸启动保持 standalone |
 | `zetaide` | `@linxiraos/ide` | 终端 IDE（TermIDE，vendored Rust） |
 | Zeta Terminal | `terminal/` | 终端产品线（Wave 分支，TSP） |
 
 每条命令都能独立启动并带自己的 `--help`。Zeta Terminal 是 TSP 呈现面；
-headless 后端共享 CLI 的运行时和设置，把编码/编辑交给 `zetacode` 和 `zetaide`，
-不重新实现它们。暂停的 `zetawork` bin 仍在 `@linxiraos/main` 中；不随它发布
-Rust GUI。`zeta` 是 local-first 编码 Agent 别名，不是旧工作台。
+headless Host 共享 CLI 的运行时和设置，把编码/编辑交给 `zetacode` 和 `zetaide`。
+
+<details>
+<summary><strong>npm 包地图</strong></summary>
+
+| 包 | 作用 |
+| --- | --- |
+| `@linxiraos/zeta` | 编码 Agent；bin `zetacode`、`zeta` |
+| `@linxiraos/ide` | `zetaide`；bin `zetaide` |
+| `@linxiraos/editor` | 内置编辑器二进制载荷；无独立 bin |
+| `@linxiraos/pi-agent-core` | Agent 循环、任务与会话编排 |
+| `@linxiraos/pi-ai` | Provider 客户端与模型流 |
+| `@linxiraos/pi-catalog` | 模型 catalog 与 provider 元数据 |
+| `@linxiraos/pi-channels` | 频道与消息运行时 |
+| `@linxiraos/pi-mnemopi` | 记忆服务；bin `mnemopi` |
+| `@linxiraos/pi-natives` | Rust 原生 addon |
+| `@linxiraos/zeta-schema` | 配置与工具 schema |
+| `@linxiraos/zeta-compact` | 上下文压缩 |
+| `@linxiraos/pi-stats` | 用量统计；bin `zeta-stats` |
+| `@linxiraos/pi-tui` | 终端 UI 原语与渲染器 |
+| `@linxiraos/pi-utils` | 路径、日志等共享工具 |
+| `@linxiraos/pi-wire` | Wire 协议与 TSP 类型 |
+
+公开包以上面的 workspace 版本线为准。`@linxiraos/main` 是暂停的工作台 launcher，
+当前不是产品安装目标。
+
+</details>
 
 ## 覆盖
 
@@ -112,15 +173,28 @@ Rust GUI。`zeta` 是 local-first 编码 Agent 别名，不是旧工作台。
 公开 issue 或 pull request。advisory 表单：
 <https://github.com/Linxira-OS/linxira-zeta/security/advisories/new>。
 
+## 上游分叉点
+
+Zeta 的产品线在 **OMP v19.3.0** 分叉。这个版本是 Zeta 集成的最后一棵完整上游树；
+v19.4 及以后不是同步目标。原因是架构性的：上游后来的 prompt engine、任务递归策略
+和 Tern/Studio 呈现面，会替换 Zeta 自有的 TSP host 与 TUI，或者永久挡在它们前面。
+Zeta 保留这些层，不承诺与后续 OMP 版本 API 兼容。
+
+安全、数据丢失和 provider/session 兼容性修复仍可以按单个 PR 回移，并带上上游测试，
+记录在 [`document/upstream-backports.md`](./document/upstream-backports.md)。这不等于
+重新开启整树同步。决策记录见
+[ADR-0108](./document/adr/0108-omp-19-3-product-fork.md)。
+
 ## 构建于
 
-三个项目让 Zeta 成为可能，感谢它们的作者和贡献者。
+四个项目让 Zeta 成为可能，感谢它们的作者和贡献者。
 
 | 项目 | 集成来源 | Zeta 取用的部分 |
 | --- | --- | --- |
-| [OMP](https://github.com/can1357/oh-my-pi)（Zeta），MIT | `v19.3.0` | 运行时树：agent、工具、TUI、模型 catalog、wire 协议 |
+| [OMP](https://github.com/can1357/oh-my-pi)（Zeta），MIT | `v19.3.0`，集成为 `a6548c0891` | 运行时树：agent、工具、TUI、模型 catalog、wire 协议 |
 | [Wave Terminal](https://github.com/wavetermdev/waveterm)，Apache-2.0 | 快照 `9f1c9670`（上游 `0.14.5`），策略见 [`terminal/ZETA-FORK.md`](./terminal/ZETA-FORK.md) | **Zeta Terminal**：终端宿主、pane 与 TSP surface renderer |
 | [TermIDE](https://github.com/termide/termide)，MIT | `0.49.0` | `zetaide` 和内置编辑器 pane |
+| [Tern SDK](https://github.com/stencil-hq/tern-sdk) | `@stencil-hq/tern` `0.2.0` | TSP 协议定义与一致性/互操作 oracle；不是 UI 上游 |
 
 更多上游影响了早期工作并继续署名：
 [Pi](https://github.com/earendil-works/pi) / [Pi Web](https://github.com/agegr/pi-web)
