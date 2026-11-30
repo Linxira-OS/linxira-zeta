@@ -74,12 +74,14 @@ import { MemoryEditTool } from "./memory-edit";
 import { MemoryRecallTool } from "./memory-recall";
 import { MemoryReflectTool } from "./memory-reflect";
 import { MemoryRetainTool } from "./memory-retain";
+import { ModeTool } from "./mode";
 import { wrapToolWithMetaNotice } from "./output-meta";
 import { ReadTool } from "./read";
 import { type PlanProposalHandler, specialToolCommands } from "./resolve";
 import { SecurityScanTool } from "./security-scan";
 import { supportsExternalThinking, ThinkTool } from "./think";
 import { TodoTool } from "./todo";
+import { TrackingTool } from "./tracking";
 import { WriteTool } from "./write";
 import { WaitTool } from "./wait";
 import { isMountableAsToolCommand, resolveToolCommand, type ToolCommandState } from "./tool-commands";
@@ -101,6 +103,7 @@ import {
 	cfgSecurityEnabled,
 	cfgTodoEnabled,
 	cfgToolsCommands,
+	cfgTrackingEnabled,
 	cfgWebSearchEnabled,
 } from "./settings";
 import { cfgAutolearnEnabled } from "../autolearn/settings";
@@ -643,6 +646,8 @@ export const BUILTIN_TOOLS: Record<BuiltinToolName, ToolFactory> = {
 	task: s => TaskTool.create(s),
 	wait: s => new WaitTool(s),
 	todo: s => new TodoTool(s),
+	mode: s => new ModeTool(s),
+	tracking_update: s => new TrackingTool(s),
 	web_search: s => new WebSearchTool(s),
 	write: s => new WriteTool(s),
 	memory_edit: MemoryEditTool.createIf,
@@ -883,6 +888,7 @@ async function buildBuiltinToolPlan(
 				["hindsight", "mnemopi", "local"].includes(cfgMemoryBackend.get(session.settings))
 			);
 		}
+		if (name === "tracking_update") return cfgTrackingEnabled.get(session.settings);
 		if (name === "task") return canUseTaskTool(session);
 		return true;
 	};

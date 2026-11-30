@@ -3,6 +3,7 @@ import type { Settings } from "../config/settings";
 import * as crypto from "node:crypto";
 import * as fs from "node:fs";
 import * as path from "node:path";
+import type { SessionClient } from "./session-client";
 import type {
 	ImageContent,
 	Message,
@@ -1119,6 +1120,7 @@ export class SessionManager {
 	#bodyRevision = 0;
 	#sessionFile: string | undefined;
 	#header!: SessionHeader;
+	#client: SessionClient | undefined;
 	#titleUpdatedAt = "";
 	#hasTitleSlot = true;
 	#entries: SessionEntry[] = [];
@@ -2246,6 +2248,7 @@ export class SessionManager {
 		this.#hasTitleSlot = true;
 
 		const timestamp = nowIso();
+		const inheritedClient = options?.client ?? this.#client ?? this.#header?.client;
 		this.#header = {
 			type: "session",
 			version: CURRENT_SESSION_VERSION,
@@ -2253,10 +2256,12 @@ export class SessionManager {
 			timestamp,
 			cwd: this.#cwd,
 			origin: this.#origin,
+			client: options?.client ?? this.#client ?? this.#header?.client,
 			parentSession: options?.parentSession,
 			providerPromptCacheKey: options?.providerPromptCacheKey,
 			taskPromptCacheKey: options?.taskPromptCacheKey,
 		};
+		this.#client = inheritedClient;
 		const workspace = normalizeSessionWorkspace({
 			cwd: this.#cwd,
 			directories: options?.additionalDirectories ?? [],
@@ -4552,7 +4557,7 @@ export class SessionManager {
 	): SessionManager {
 		const dir = sessionDir ?? SessionManager.getDefaultSessionDir(cwd, undefined, storage);
 		const manager = new SessionManager(cwd, dir, true, storage);
-		manager.#resetToNewSession();
+		manager.#resetToNewSession(options);
 		return manager;
 	}
 

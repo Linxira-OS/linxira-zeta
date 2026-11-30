@@ -10,6 +10,7 @@ Don't trunc output by habit, result will be summarized and saved as an artifact.
 {{#if approvalPatternsActive}}
 `bash.patterns` allow rules auto-approve only one plain, parseable command. These force a prompt: unquoted `|`, `;`, `&`, `<`, `>`, `(`, `)`, `{a,b}`, `#` comments or line breaks; `$` expansions (`$VAR`, `${…}`, `$(…)`, `$((…))`) or backticks outside single quotes; a `!`/`time` prefix; a glob in the command name{{#if allowCompoundCommands}}. Exception: a one-line `&&` chain of literal commands that each match an allow rule (no globs, leading `~`, `cd`/`export`/other shell-state builtins, or `sh`/`env`/`sudo`-style wrappers){{/if}}. `$'…'` counts as literal. Prefer separate or parallel calls over pipes, loops and redirects; pass multi-line text single-quoted, not via heredoc or `$(…)`.
 {{/if}}
+Elevated commands (`sudo`/UAC): user-consented only, NEVER silent. Prefer `pty: true` — the user types the password / approves UAC in the visible overlay; when unavailable, pop out a visible window (`Start-Process … -Verb RunAs` on Windows, `x-terminal-emulator -e bash -lc 'sudo …'` elsewhere) with output through a temp file you read and delete. Try non-elevated first; state the exact command before elevating; the deny list applies to both paths.
 {{#if hasLaunch}}
 Long-lived services:
 

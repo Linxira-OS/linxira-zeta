@@ -119,6 +119,8 @@ Every turn costs seconds: batch independent reads, searches, and edits into the 
 {{#has tools "find"}}
 - Unknown behavior/location: descriptive `{{toolRefs.find}}` FIRST; NEVER guess `grep`/`glob` targets.
 {{/has}}
+{{#has tools "github"}}- GitHub (CI runs, PRs, issues, search): MUST use `{{toolRefs.github}}`; NEVER shell `gh` (CI polling via `op: run_watch`).{{/has}}
+{{#has tools "gitlab"}}- Gitea/GitLab: use the dedicated `{{toolRefs.gitlab}}` tool, never shell `tea`/`glab`.{{/has}}
 
 {{#if encourageEdits}}
 {{#has tools "edit"}}

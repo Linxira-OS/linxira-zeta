@@ -226,12 +226,12 @@ export const ZETA_SENTINELS: Sentinel[] = [
 		why: "tracking tool gate setting (registry, since v18.3.1)",
 	},
 	{
-		file: "packages/coding-agent/src/tools/index.ts",
+		file: "packages/coding-agent/src/tools/registry.ts",
 		symbol: "tracking_update: s => new TrackingTool(s),",
 		why: "tracking tool registration in BUILTIN_TOOLS (upstream-owned file)",
 	},
 	{
-		file: "packages/coding-agent/src/tools/index.ts",
+		file: "packages/coding-agent/src/tools/registry.ts",
 		symbol: 'if (name === "tracking_update") return cfgTrackingEnabled.get(session.settings);',
 		why: "tracking_update is opt-in: the settings gate lives in the shared isToolAllowed (upstream-owned file)",
 	},
@@ -334,7 +334,7 @@ export const ZETA_SENTINELS: Sentinel[] = [
 		why: "Zeta-only tool: the agent may enter plan mode and leave only the plan mode it entered. Upstream OMP has no agent-side mode switch (the session-layer `enterMode`/`exitMode` API itself is already Zeta-only), so a merge taking tools/index.ts or the session wholesale drops the whole surface.",
 	},
 	{
-		file: "packages/coding-agent/src/tools/index.ts",
+		file: "packages/coding-agent/src/tools/registry.ts",
 		symbol: "mode: s => new ModeTool(s),",
 		why: "registration line for the `mode` tool — the file survives a merge, so losing only this line would leave the tool unreachable while the class still compiles",
 	},
