@@ -4,7 +4,7 @@ import { resolveBrowserKind, resolveTernKind, type TernKind } from "@linxiraos/z
 import type { ToolSession } from "@linxiraos/zeta/tools/index";
 import { TERMINAL_OWNER_ENV } from "@linxiraos/zeta/tools/browser/terminal-owner";
 
-const TERN_ENV = { TERN_PANE_SOCKET: "/tmp/tern.sock", TERN_PANE: "42" };
+const TERN_ENV = { ZETA_PANE_SOCKET: "/tmp/tern.sock", ZETA_PANE: "42" };
 const TERN: TernKind = { kind: "tern", socketPath: "/tmp/tern.sock", pane: 42 };
 
 function session(settings: Record<string, unknown> = {}): ToolSession {
@@ -20,8 +20,8 @@ function session(settings: Record<string, unknown> = {}): ToolSession {
 describe("resolveTernKind", () => {
 	it("needs both the daemon socket and a numeric pane", () => {
 		expect(resolveTernKind(null, TERN_ENV)).toEqual(TERN);
-		expect(resolveTernKind(null, { TERN_PANE_SOCKET: "/tmp/tern.sock" })).toBeNull();
-		expect(resolveTernKind(null, { ...TERN_ENV, TERN_PANE: "pane-1" })).toBeNull();
+		expect(resolveTernKind(null, { ZETA_PANE_SOCKET: "/tmp/tern.sock" })).toBeNull();
+		expect(resolveTernKind(null, { ...TERN_ENV, ZETA_PANE: "pane-1" })).toBeNull();
 	});
 
 	it("lets PI_BROWSER_TERN override the setting in both directions", () => {

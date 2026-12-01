@@ -22,8 +22,8 @@ const BLOCKS = [
 ];
 
 const ENV_KEYS = [
-	"TERN_PANE_SOCKET",
-	"TERN_PANE",
+	"ZETA_PANE_SOCKET",
+	"ZETA_PANE",
 	"PI_BROWSER_TERN",
 	"PI_BROWSER_RELAY",
 	"PI_PANEL_RELAY_URL",
@@ -80,8 +80,8 @@ async function startWindow(blocks: readonly Record<string, unknown>[]): Promise<
 				return { ok: {} };
 		}
 	});
-	process.env.TERN_PANE_SOCKET = daemon.socketPath;
-	process.env.TERN_PANE = String(PANE);
+	process.env.ZETA_PANE_SOCKET = daemon.socketPath;
+	process.env.ZETA_PANE = String(PANE);
 	delete process.env.PI_BROWSER_TERN;
 	return daemon;
 }

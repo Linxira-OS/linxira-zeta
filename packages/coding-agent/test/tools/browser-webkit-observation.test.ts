@@ -20,8 +20,8 @@ const ENV_KEYS = [
 	"PI_BROWSER_RELAY",
 	"PI_BROWSER_TERN",
 	"PI_BROWSER_CMUX",
-	"TERN_PANE_SOCKET",
-	"TERN_PANE",
+	"ZETA_PANE_SOCKET",
+	"ZETA_PANE",
 	"CMUX_SOCKET_PATH",
 ];
 const TAB = "wk-observed";

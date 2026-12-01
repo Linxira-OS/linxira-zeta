@@ -192,7 +192,7 @@ describe("Tern block adoption", () => {
 
 describe("Tern open result", () => {
 	// PI_TERMINAL_OWNER_PID: a test run from an interactive zeta's bash tool inherits that zeta's claim on the pane.
-	const envKeys = ["TERN_PANE_SOCKET", "TERN_PANE", "PI_BROWSER_TERN", "PI_TERMINAL_OWNER_PID"];
+	const envKeys = ["ZETA_PANE_SOCKET", "ZETA_PANE", "PI_BROWSER_TERN", "PI_TERMINAL_OWNER_PID"];
 	let savedEnv: Map<string, string | undefined>;
 
 	beforeEach(() => {
@@ -207,8 +207,8 @@ describe("Tern open result", () => {
 	});
 
 	async function open(fake: FakeDaemon, name: string, target?: string): Promise<string> {
-		process.env.TERN_PANE_SOCKET = fake.socketPath;
-		process.env.TERN_PANE = String(PANE);
+		process.env.ZETA_PANE_SOCKET = fake.socketPath;
+		process.env.ZETA_PANE = String(PANE);
 		delete process.env.PI_BROWSER_TERN;
 		delete process.env.PI_TERMINAL_OWNER_PID;
 		const session: ToolSession = {
