@@ -105,7 +105,12 @@ function execution(id: string, output?: string): StructuredSubagentResult {
 }
 
 function markIdle(id: string): void {
-	AgentRegistry.global().register({
+	const registry = AgentRegistry.global();
+	if (registry.get(id)) {
+		registry.setStatus(id, "idle");
+		return;
+	}
+	registry.register({
 		id,
 		displayName: id,
 		kind: "sub",
