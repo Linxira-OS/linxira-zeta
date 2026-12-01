@@ -1,5 +1,8 @@
 blank_issues_enabled: true
 contact_links:
+  - name: Community Discord
+    url: https://discord.gg/Tt4jpEb2xF
+    about: Design and usage discussion with the Zeta team and other users
   - name: Model Configuration
     url: https://github.com/can1357/oh-my-pi/blob/main/docs/models.md
     about: How to add custom providers and models via models.yml
