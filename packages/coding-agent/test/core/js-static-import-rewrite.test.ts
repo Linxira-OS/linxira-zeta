@@ -191,7 +191,7 @@ describe("wrapCode cross-cell persistence", () => {
 	it("publishes top-level function declarations and their sibling consts from async-wrapped cells", async () => {
 		const globals = globalThis as Record<string, unknown>;
 		const wrapped = await wrapCode(
-			"async function ompPersistedFn(n) { return (await Promise.resolve(n)) + 1; }\nconst ompPersistedTotal = await ompPersistedFn(41);",
+			"async function zetaPersistedFn(n) { return (await Promise.resolve(n)) + 1; }\nconst zetaPersistedTotal = await zetaPersistedFn(41);",
 		);
 		expect(wrapped.asyncWrapped).toBe(true);
 		try {
@@ -209,13 +209,13 @@ describe("wrapCode cross-cell persistence", () => {
 	it("keeps async-cell function closures attached to retained global bindings", async () => {
 		const globals = globalThis as Record<string, unknown>;
 		const wrapped = await wrapCode(
-			"await Promise.resolve();\nvar ompClosureTotal = 42;\nfunction ompClosureAnswer() { return ompClosureTotal; }",
+			"await Promise.resolve();\nvar zetaClosureTotal = 42;\nfunction zetaClosureAnswer() { return zetaClosureTotal; }",
 		);
 		expect(wrapped.asyncWrapped).toBe(true);
 		try {
 			await indirectEval(wrapped.source);
 			expect((globals.zetaClosureAnswer as () => number)()).toBe(42);
-			indirectEval("ompClosureTotal += 1;");
+			indirectEval("zetaClosureTotal += 1;");
 			expect(globals.zetaClosureTotal).toBe(43);
 			expect((globals.zetaClosureAnswer as () => number)()).toBe(43);
 		} finally {
@@ -226,7 +226,7 @@ describe("wrapCode cross-cell persistence", () => {
 
 	it("publishes explicit top-level var declarations from async-wrapped cells", async () => {
 		const globals = globalThis as Record<string, unknown>;
-		const wrapped = await wrapCode("await Promise.resolve();\nvar ompPersistedVar = 5;");
+		const wrapped = await wrapCode("await Promise.resolve();\nvar zetaPersistedVar = 5;");
 		expect(wrapped.asyncWrapped).toBe(true);
 		try {
 			await indirectEval(wrapped.source);
