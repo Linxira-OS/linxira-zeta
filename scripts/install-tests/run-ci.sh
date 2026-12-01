@@ -96,6 +96,9 @@ bun --cwd=packages/coding-agent run build
 BINARY_DIR="$WORK_DIR/binary-bin"
 mkdir -p "$BINARY_DIR"
 cp packages/coding-agent/dist/zeta "$BINARY_DIR/zetacode"
+# A compiled binary has no package graph of its own; give its extension loader
+# the same workspace packages an installed user gets beside the launcher.
+ln -s "$ROOT_DIR/node_modules" "$BINARY_DIR/node_modules"
 smoke_cli "$BINARY_DIR/zetacode"
 
 section "Source install smoke"
