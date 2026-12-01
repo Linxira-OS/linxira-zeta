@@ -643,7 +643,8 @@ export class ModelRegistry {
 	/** Findings copied from {@link #publishedModelsLoad}, replaced when a new load is published. */
 	#publishedModelsFileWarnings: string[] = [];
 	#modelsConfigFile: ConfigFile<ModelsConfig>;
-	#lastStaticLoadMtime: number | null = null;
+	/** `null` means no config file; `undefined` invalidates the static snapshot. */
+	#lastStaticLoadMtime: number | null | undefined;
 	#lastWebConfigMtime: number | null = null;
 	#registeredProviderSources: Set<string> = new Set();
 	#providerDiscoveryStates: Map<string, ProviderDiscoveryState> = new Map();
@@ -1273,7 +1274,7 @@ export class ModelRegistry {
 
 	async #runPolicyReapply(): Promise<void> {
 		try {
-			this.#lastStaticLoadMtime = null;
+			this.#lastStaticLoadMtime = undefined;
 			await this.refresh("offline");
 		} finally {
 			this.#policyReapply = undefined;
@@ -1663,8 +1664,10 @@ export class ModelRegistry {
 		const currentWebMtime = this.#modelsWebConfigMtime();
 		const staticConfigUnchanged =
 			currentMtime === this.#lastStaticLoadMtime && currentWebMtime === this.#lastWebConfigMtime;
-		if (!options?.force && currentMtime !== null && staticConfigUnchanged) {
+		if (!options?.force && staticConfigUnchanged) {
 			// Models config unchanged since last load; reloading would be redundant.
+			// A missing models.yml is an unchanged input too: reloading would drop
+			// the live discovered catalog on every background refresh.
 			return;
 		}
 		// Inside a runtime-change entry point the mirror replays the reload with the change itself.
