@@ -158,7 +158,7 @@ explicitly bound), and **Lead mode** (manual Team PM binding; board, calendar,
 engineer coordination, and a PM-owned Secretary). [agent-modes.md](./agent-modes.md) defines
 them together with workspace, main agent, external binding, session origin
 (`local` vs `im`), and relay, states which parts are IMPLEMENTED / PARTIAL /
-PLANNED, and keeps Vibe, Advisor, and `/review` distinct.
+PLANNED, and keeps Vibe, Advisor, `/review`, and the prompt-only `/strategy` mode distinct. See [strategy-mode.md](./strategy-mode.md).
 
 ## Team foundation
 

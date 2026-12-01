@@ -30,6 +30,9 @@ export const TAN_RESULT_MESSAGE_TYPE = "tan-result";
 
 export const PREWALK_PLAN_MESSAGE_TYPE = "prewalk-plan";
 
+/** Custom message type for the transient Strategy mode directive. */
+export const STRATEGY_MODE_CONTEXT_MESSAGE_TYPE = "strategy-mode-context";
+
 /** Custom message type for the transient Vibe mode directive. */
 export const VIBE_MODE_CONTEXT_MESSAGE_TYPE = "vibe-mode-context";
 

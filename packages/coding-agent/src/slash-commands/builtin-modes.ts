@@ -33,6 +33,8 @@ import { commandConsumed, usage } from "./helpers/parse";
 import { handleSecurityCommand } from "./helpers/security";
 import type { SlashCommandSpec } from "./types";
 import { cfgComputerEnabled, cfgRatchetEnabled } from "../tools/settings";
+import { cfgStrategyPromptInjection } from "../modes/settings";
+import { parseStrategyProfiles, STRATEGY_PROFILES } from "../session/strategy-mode";
 import { cfgPrewalkFrom, cfgPrewalkInto, cfgSkillful } from "../session/settings";
 import { formatSlowModeResetClock } from "../session/anthropic-slow-mode";
 import { cfgExtendedContext } from "../session/context-settings";
@@ -268,6 +270,49 @@ export const BUILTIN_MODE_SLASH_COMMANDS: ReadonlyArray<SlashCommandSpec> = [
 			} else {
 				runtime.ctx.showWarning(`Usage: /${command.name} [providers]`);
 			}
+			clearSubmittedText(runtime);
+		},
+	},
+	{
+		name: "strategy",
+		icon: "compass",
+		description: M.cmdStrategy,
+		inlineHint: "[" + STRATEGY_PROFILES.join("|") + "|off|status|prompt on|off]",
+		allowArgs: true,
+		getTuiAutocompleteDescription: runtime => {
+			const state = runtime.ctx.session.getStrategyModeState();
+			const injection = cfgStrategyPromptInjection.get(runtime.ctx.settings);
+			return state.enabled
+				? `Strategy: ${state.profiles.join(", ")}${injection ? "" : " (prompt off)"}`
+				: "Strategy: off";
+		},
+		handleTui: async (command, runtime) => {
+			const args = command.args.trim().toLowerCase();
+			if (args === "status") {
+				const state = runtime.ctx.session.getStrategyModeState();
+				runtime.ctx.showStatus(state.enabled ? `Strategy: ${state.profiles.join(", ")}` : "Strategy: off", {
+					toast: false,
+					key: "strategy-status",
+				});
+				clearSubmittedText(runtime);
+				return;
+			}
+			if (args === "prompt on" || args === "prompt off") {
+				cfgStrategyPromptInjection.set(runtime.ctx.settings, args === "prompt on");
+				runtime.ctx.showStatus(`Strategy prompt injection: ${args === "prompt on" ? "on" : "off"}`);
+				clearSubmittedText(runtime);
+				return;
+			}
+			const parsed = parseStrategyProfiles(args);
+			if ("error" in parsed) {
+				runtime.ctx.showWarning(parsed.error);
+				clearSubmittedText(runtime);
+				return;
+			}
+			runtime.ctx.session.setStrategyMode(parsed.profiles);
+			runtime.ctx.showStatus(
+				parsed.profiles.length > 0 ? `Strategy: ${parsed.profiles.join(", ")}` : "Strategy: off",
+			);
 			clearSubmittedText(runtime);
 		},
 	},

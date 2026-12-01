@@ -358,6 +358,14 @@ export const cfgTuiMaxInlineImageRows = register({
 
 effect(combine({ columns: cfgTuiMaxInlineImageColumns, rows: cfgTuiMaxInlineImageRows }), setInlineImageLimits);
 
+export const cfgStrategyPromptInjection = register({
+	id: "strategy.promptInjection",
+	type: "boolean",
+	default: true,
+	description:
+		"Inject the active /strategy directive into the conversation. Turn off to keep the mode selected without changing model behavior.",
+});
+
 export const cfgTuiMaxInlineImages = register({
 	id: "tui.maxInlineImages",
 	type: "number",
