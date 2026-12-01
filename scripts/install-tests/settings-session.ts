@@ -7,6 +7,7 @@ import * as path from "node:path";
 // cross the same package boundary as an installed user's extension.
 const cli = process.argv.slice(2).map(arg => (arg.includes("/") ? path.resolve(arg) : arg));
 assert(cli.length > 0, "Usage: bun scripts/install-tests/settings-session.ts <cli> [cli entrypoint]");
+const cliNodeModules = path.resolve(path.dirname(cli[0] ?? ""), "..");
 const work = await fs.mkdtemp(path.join(os.tmpdir(), "zeta-settings-session-"));
 const cwd = path.join(work, "project");
 const agentDir = path.join(work, "agent");
@@ -236,6 +237,7 @@ export default function (api) {
 				ZETA_CODING_AGENT_DIR: agentDir,
 				TMPDIR: work,
 				NODE_PATH: [
+					cliNodeModules,
 					probeModules,
 					path.join(cwd, "node_modules"),
 					path.join(process.cwd(), "node_modules"),
