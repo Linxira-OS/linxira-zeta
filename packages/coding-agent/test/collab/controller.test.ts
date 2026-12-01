@@ -26,7 +26,7 @@ import { parseArgs } from "@linxiraos/zeta/cli/args";
 import { ModelRegistry } from "@linxiraos/zeta/config/model-registry";
 import { resetSettingsForTest, Settings } from "@linxiraos/zeta/config/settings";
 import * as pluginHelpers from "@linxiraos/zeta/discovery/helpers";
-import { clearOmpExtensionCliRoots } from "@linxiraos/zeta/discovery/omp-extension-roots";
+import { clearZetaExtensionCliRoots } from "@linxiraos/zeta/discovery/zeta-extension-roots";
 import { runRootCommand } from "@linxiraos/zeta/main";
 import { InteractiveMode } from "@linxiraos/zeta/modes/interactive-mode";
 import { beginStartupComposer } from "@linxiraos/zeta/modes/startup-composer";
@@ -277,7 +277,7 @@ afterEach(async () => {
 	publishSpy?.mockRestore();
 	// `runRootCommand` registers the CLI's extension roots (`--no-extensions` → explicit-only) process-wide.
 	setInteractiveHost(savedInteractiveHost);
-	clearOmpExtensionCliRoots();
+	clearZetaExtensionCliRoots();
 	restoreEnv("ZETA_CODING_AGENT_DIR", originalAgentDir);
 	restoreEnv("PI_PROFILE", originalPiProfile);
 	restoreEnv("ZETA_PROFILE", originalOmpProfile);

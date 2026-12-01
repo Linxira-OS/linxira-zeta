@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, it } from "bun:test";
+import { afterAll, afterEach, beforeAll, describe, expect, it } from "bun:test";
 import * as fs from "node:fs/promises";
 import * as os from "node:os";
 import * as path from "node:path";
@@ -27,6 +27,18 @@ const ALL_DEFAULT_SOURCES_DISABLED = {
 	enableAgentsUser: false,
 	enableAgentsProject: false,
 } as const;
+
+// Collision fixtures create project `.claude/skills`; foreign project sources
+// are inert until approved, so approve them for this suite (as the dedicated
+// discovery suites do).
+const originalForeignSources = process.env.ZETA_FOREIGN_PROJECT_SOURCES;
+beforeAll(() => {
+	process.env.ZETA_FOREIGN_PROJECT_SOURCES = "claude,agents";
+});
+afterAll(() => {
+	if (originalForeignSources === undefined) delete process.env.ZETA_FOREIGN_PROJECT_SOURCES;
+	else process.env.ZETA_FOREIGN_PROJECT_SOURCES = originalForeignSources;
+});
 
 describe("skill:// resolution honors skills.customDirectories (#7190)", () => {
 	const tempDirs: string[] = [];

@@ -24,9 +24,14 @@ import { __resetDirsFromEnvForTests, getMCPConfigPath, removeWithRetries, setAge
 describe("loadAllExtensions MCP parity with /mcp list (issue #3827)", () => {
 	let projectDir = "";
 	let userAgentDir = "";
+	let originalForeignSources: string | undefined;
 
 	beforeEach(async () => {
 		resetSettingsForTest();
+		// A tool-owned `opencode.json` is a foreign project source: approve it for
+		// this process so discovery reads the fixture instead of gating it.
+		originalForeignSources = process.env.ZETA_FOREIGN_PROJECT_SOURCES;
+		process.env.ZETA_FOREIGN_PROJECT_SOURCES = "opencode";
 		projectDir = await fs.mkdtemp(path.join(os.tmpdir(), "zeta-3827-project-"));
 		userAgentDir = await fs.mkdtemp(path.join(os.tmpdir(), "zeta-3827-user-"));
 
@@ -63,6 +68,8 @@ describe("loadAllExtensions MCP parity with /mcp list (issue #3827)", () => {
 
 	afterEach(async () => {
 		resetSettingsForTest();
+		if (originalForeignSources === undefined) delete process.env.ZETA_FOREIGN_PROJECT_SOURCES;
+		else process.env.ZETA_FOREIGN_PROJECT_SOURCES = originalForeignSources;
 		__resetDirsFromEnvForTests();
 		await removeWithRetries(projectDir);
 		await removeWithRetries(userAgentDir);

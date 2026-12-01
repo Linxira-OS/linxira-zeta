@@ -15,7 +15,7 @@ import * as readlinePromises from "node:readline/promises";
 import { closeModelCache } from "@linxiraos/pi-catalog/model-cache";
 import { parseArgs } from "@linxiraos/zeta/cli/args";
 import { Settings } from "@linxiraos/zeta/config/settings";
-import { clearOmpExtensionCliRoots } from "@linxiraos/zeta/discovery/omp-extension-roots";
+import { clearZetaExtensionCliRoots } from "@linxiraos/zeta/discovery/zeta-extension-roots";
 import { runRootCommand } from "@linxiraos/zeta/main";
 import * as rpcInputModule from "@linxiraos/zeta/modes/rpc/rpc-input";
 import { AuthStorage } from "@linxiraos/zeta/session/auth-storage";
@@ -137,7 +137,7 @@ afterEach(async () => {
 	setInteractiveHost(originalInteractiveHost);
 	themeService.stopThemeWatcher();
 	// `runRootCommand` registers the CLI's extension roots (`--no-extensions` → explicit-only) process-wide.
-	clearOmpExtensionCliRoots();
+	clearZetaExtensionCliRoots();
 	setProjectDir(originalProject);
 	for (const key of ENV_KEYS) restoreEnvValue(key, originalEnv[key]);
 	__resetDirsFromEnvForTests();

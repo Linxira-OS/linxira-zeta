@@ -560,11 +560,13 @@ export async function legacyProviderAllowed(rootPath: string, surface: "skills" 
  * The dialect is decided by the plugin's declared manifest, not by which
  * registry supplied the root — a `--plugin-dir` root can hold a
  * `.claude-plugin` package. A root governed by the Agent Plugins standard
- * keeps its selectors; otherwise a sibling `.claude-plugin/plugin.json` marks
- * the Claude dialect.
+ * keeps its selectors; otherwise a `.zeta-plugin/plugin.json` takes precedence
+ * over a sibling `.claude-plugin/plugin.json` (mirroring MCP-config precedence),
+ * and only the Claude manifest alone marks the Claude dialect.
  */
 export async function pluginUsesClaudeModelDialect(rootPath: string): Promise<boolean> {
 	const status = await classifyAgentPluginRoot(rootPath);
 	if (status.kind === "standard") return false;
+	if ((await readFile(path.join(rootPath, ".zeta-plugin", "plugin.json"))) !== null) return false;
 	return (await readFile(path.join(rootPath, ".claude-plugin", "plugin.json"))) !== null;
 }

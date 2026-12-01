@@ -8,7 +8,7 @@ import { formatModelString } from "@linxiraos/zeta/config/model-resolver";
 import { cfgEnabledModels } from "@linxiraos/zeta/config/model-settings";
 import { lookup } from "@linxiraos/zeta/config/registry";
 import { Settings } from "@linxiraos/zeta/config/settings";
-import { clearOmpExtensionCliRoots } from "@linxiraos/zeta/discovery/omp-extension-roots";
+import { clearZetaExtensionCliRoots } from "@linxiraos/zeta/discovery/zeta-extension-roots";
 import { createAcpConnection } from "@linxiraos/zeta/modes/acp/acp-mode";
 import type { CreateAgentSessionResult } from "@linxiraos/zeta/sdk";
 import type { AgentSession } from "@linxiraos/zeta/session/agent-session";
@@ -204,7 +204,7 @@ async function closeTransport(writable: WritableStream<unknown>): Promise<void> 
 
 // `runRootCommand` registers the CLI's extension roots (`--no-extensions` → explicit-only) process-wide.
 afterEach(() => {
-	clearOmpExtensionCliRoots();
+	clearZetaExtensionCliRoots();
 });
 
 describe("ACP lazy startup", () => {

@@ -4,8 +4,8 @@
  * Discovers agent definitions from Zeta-native task-agent roots:
  *   - ~/.zeta/agent/agents/*.md (user-level)
  *   - .zeta/agents/*.md (project-level)
- *   - <ext>/agents/*.md for every OMP extension package wired through
- *     `listOmpExtensionRoots` (CLI `--extension` roots, `extensions:` in
+ *   - <ext>/agents/*.md for every Zeta extension package wired through
+ *     `listZetaExtensionRoots` (CLI `--extension` roots, `extensions:` in
  *     settings, and enabled npm/link plugins under `<plugins>/node_modules/`).
  *     Mirrors the same sub-discovery convention applied to `skills/`,
  *     `hooks/`, `tools/`, etc. by `discovery/zeta-plugins.ts`.
@@ -27,7 +27,7 @@ import type { EffectiveExtensionRoots } from "../capability/types";
 import { findAllNearestProjectConfigDirs } from "../config";
 import { pluginUsesClaudeModelDialect } from "../discovery/agent-plugin-format";
 import { listClaudePluginRoots } from "../discovery/helpers";
-import { listOmpExtensionRoots } from "../discovery/omp-extension-roots";
+import { listZetaExtensionRoots } from "../discovery/zeta-extension-roots";
 import { substitutePluginRoot } from "../discovery/substitute-plugin-root";
 import { normalizeClaudeCodeToolName, normalizeToolNames } from "../tools/builtin-names";
 import { loadBundledAgents } from "./agents";
@@ -150,7 +150,7 @@ export async function discoverAgents(
 	const [native, packages, marketplace] = await Promise.all([
 		Promise.all(nativeDirs.map(load)),
 		sources & PluginAgentSources.ZetaPackages
-			? listOmpExtensionRoots({ cwd: resolvedCwd, home, repoRoot: null, extensionRoots }).then(roots =>
+			? listZetaExtensionRoots({ cwd: resolvedCwd, home, repoRoot: null, extensionRoots }).then(roots =>
 					Promise.all(roots.map(root => load({ dir: path.join(root.path, "agents"), source: root.level }))),
 				)
 			: [],
