@@ -412,6 +412,7 @@ import { setExtensionLinkClicksProvider } from "../extensibility/extensions/link
 import { getAssistantMessageLinkTargets } from "../session/transcript/link-targets";
 import { onTranscriptPresentersChanged } from "../session/transcript/transcript-presentation";
 import type { TurnAct } from "../session/transcript/transcript-actions";
+import { followsViewportOnly } from "../session/transcript/tool-execution";
 import type { Composer } from "../ui/composer";
 import type { DialogVim } from "../ui/composer/vim-editor";
 import { enabledMagicKeywords } from "../ui/composer/magic-keywords";
@@ -2346,12 +2347,16 @@ export class InteractiveMode implements InteractiveModeContext {
 
 		// Initialize hooks with TUI-based UI context
 		await logger.time("InteractiveMode.init:hooks", () => this.initHooksAndCustomTools());
-		// A live `disabledExtensions` edit suspends or resumes extensions: drop (or restore) their link
-		// schemes and renderers from the transcript.
+		// A live `disabledExtensions` edit suspends or resumes extensions: hide (or restore) their
+		// editor widgets, link schemes and renderers.
 		const extensionRunner = this.session.extensionRunner;
 		if (extensionRunner) {
+			const syncWidgets = () =>
+				this.hud.widgets.setOwnerVisibility(owner => !extensionRunner.isExtensionSuspended(owner));
+			syncWidgets();
 			this.#eventBusUnsubscribers.push(
 				extensionRunner.onSuspensionChange(() => {
+					syncWidgets();
 					this.#applyExtensionLinks();
 					this.#redrawExtensionLinks();
 					this.#syncTranscriptPresenters();
@@ -3489,7 +3494,7 @@ export class InteractiveMode implements InteractiveModeContext {
 		this.clearOptimisticUserMessage();
 		this.#working.setMessage(undefined);
 		if (submission.customType === "goal-continuation") this.#releaseGoalContinuationTurn();
-		this.#working.clear("turn");
+		this.clearWorking("turn");
 		if (!submission.customType && !preserveDraft) {
 			// Enter clears the submitted draft before this cancellation can run.
 			// Keep anything typed or attached since then, after the recovered input.
@@ -3577,9 +3582,7 @@ export class InteractiveMode implements InteractiveModeContext {
 			pendingSubmissionDispose?.();
 			this.#optimisticUserMessageBlocks = [];
 			this.#working.setMessage(undefined);
-			// A run paused on outside work keeps its working row, which names the
-			// wait; the next loop or the run's `agent_end` tears it down.
-			if (!this.#eventController.isAwaitingAsyncWork()) this.clearWorking("turn");
+			this.clearWorking("turn");
 		}
 	}
 
@@ -3645,6 +3648,7 @@ export class InteractiveMode implements InteractiveModeContext {
 		if (any("git.enabled")) void this.#sidebarGit.refresh();
 		if (any("showHardwareCursor"))
 			this.composer.setCaret(cfgShowHardwareCursor.get(this.settings) ? "terminal" : "drawn");
+		if (any("tui.resizeScrollback")) this.#frame.setResizeScrollback(cfgTuiResizeScrollback.get(this.settings));
 		if (any("tui.maxInlineImages"))
 			this.shell.host?.driver.images.setBudget(cfgTuiMaxInlineImages.get(this.settings));
 		if (any("autocompleteMaxVisible"))
@@ -4124,21 +4128,17 @@ export class InteractiveMode implements InteractiveModeContext {
 		});
 		const preservedLiveToolCallIds = new Set<string>();
 		// A preserved call whose result already landed in the replayed transcript is drawn by the
-		// replay itself (#6516); keeping its live block too would draw the call twice. A background
-		// job's `running` result keeps its live block (later frames still fill it), and a read group
-		// another pending read still shares stays as one block.
+		// replay itself (#6516); keeping its live block too would draw the call twice. A running
+		// background job's card stays live here, except a viewport-only one, which the replay
+		// rebuilds at the call's chronological position from the job's latest frame and re-registers.
+		const native = this.shell.native();
 		for (const message of context.messages) {
 			if (message.role !== "toolResult") continue;
 			const resolved = livePendingTools.get(message.toolCallId);
 			if (!resolved) continue;
 			const details = message.details as { async?: { state?: string } } | undefined;
-			// A background job's persisted result is only its running snapshot; the replay
-			// rebuilds the card at the call's chronological position from the live frame and
-			// re-registers it. Keeping the old block would park it after later replies.
-			if (details?.async?.state === "running") {
-				// Keep the pending entry live so later updates still route into the
-				// in-flight task; only drop its old block so replay owns placement.
-				live.delete(resolved.block);
+			if (details?.async?.state === "running" && !followsViewportOnly(message.toolName, native)) {
+				preservedLiveToolCallIds.add(message.toolCallId);
 				continue;
 			}
 			livePendingTools.delete(message.toolCallId);
@@ -7582,6 +7582,9 @@ export class InteractiveMode implements InteractiveModeContext {
 
 	clearWorking(kind?: WorkingKind): boolean {
 		const cleared = this.#working.clear(kind);
+		// Whatever took the row down (the turn's own submission, an error, a maintenance step), a run
+		// that yielded and still waits on outside work gets its row back naming the wait.
+		if (cleared) this.#eventController.restoreAsyncWait();
 		// Synced even when another path took the row down first: the composer's Stop also follows
 		// `session.isStreaming`, which a stopped turn clears only after its submission returned.
 		this.#syncComposerState();

@@ -351,17 +351,19 @@ export function getSafeProjectCwd(): string {
 export function getConfigDirName(): string {
 	const configured = process.env.ZETA_CONFIG_DIR;
 	if (!configured) return CONFIG_DIR_NAME;
-	// This value is a directory *name* under the user's home, never a path to
+	// This value is a *relative* path under the user's home, never a path to
 	// adopt directly. Absolute paths would be re-joined to home by every
 	// consumer (`getBaseConfigRoot`, project discovery, plugin roots) and
-	// produce inconsistent trees; `..` would escape home entirely. Reject
-	// both at the boundary instead of scattering files.
+	// produce inconsistent trees; reject them at the boundary instead of
+	// scattering files. `..` stays legal: the result is still the one path
+	// every consumer joins to home, and callers relocate the root under a temp
+	// or sibling directory that way.
 	if (path.isAbsolute(configured) || path.parse(configured).root !== "") {
 		throw new Error("ZETA_CONFIG_DIR must be a relative directory name under the home directory");
 	}
 	const normalized = path.normalize(configured);
-	if (normalized === "." || normalized === ".." || normalized.startsWith(`..${path.sep}`)) {
-		throw new Error("ZETA_CONFIG_DIR must stay within the home directory");
+	if (normalized === ".") {
+		throw new Error("ZETA_CONFIG_DIR must name a directory under the home directory");
 	}
 	return normalized;
 }

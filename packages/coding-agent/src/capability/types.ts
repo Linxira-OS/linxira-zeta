@@ -109,6 +109,12 @@ export interface LoadOptions<T = unknown> {
 	includeDisabled?: boolean;
 	/** Classify listed sources that would be inactive at runtime so they cannot shadow active rows. */
 	isSourceDisabled?: (source: SourceMeta) => boolean;
+	/**
+	 * Explicit opt-in for one foreign project item the user named (an `/mcp enable` entry in the
+	 * user allowlist). Consent is per provider and hash-bound; a single named item is its own
+	 * consent. Applies after validation and before the source gate.
+	 */
+	allowForeignProjectItem?(item: T & { _source: SourceMeta }): boolean;
 	/** Explicit disabled extension IDs to apply instead of settings. */
 	disabledExtensions?: string[];
 	/**
