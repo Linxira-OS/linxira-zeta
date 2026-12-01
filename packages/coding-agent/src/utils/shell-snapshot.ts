@@ -254,7 +254,7 @@ async function createSnapshot(
 	const uid = process.getuid?.();
 	const snapshotDir = path.join(
 		os.tmpdir(),
-		uid === undefined ? "omp-shell-snapshots" : `zetacode-shell-snapshots-${uid}`,
+		uid === undefined ? "zeta-shell-snapshots" : `zeta-shell-snapshots-${uid}`,
 	);
 
 	// Generate unique snapshot path
