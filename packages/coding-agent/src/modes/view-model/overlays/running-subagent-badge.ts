@@ -1,7 +1,26 @@
 import { type AgentHubRegistry, MAIN_AGENT_ID } from "../../../registry/agent-hub-types";
 
-export function getRunningSubagentBadgeRegistry<T extends AgentHubRegistry>(localRegistry: T, _globalRegistry?: T): T {
-	return localRegistry;
+/** A collab guest exposes its mirrored host roster under `agentRegistry`. */
+interface AgentRegistryHolder {
+	readonly agentRegistry: AgentHubRegistry;
+}
+
+function isAgentHubRegistry(value: unknown): value is AgentHubRegistry {
+	return typeof value === "object" && value !== null && typeof (value as AgentHubRegistry).list === "function";
+}
+
+/**
+ * The roster the badge reads: the guest's mirror registry while a guest is
+ * connected, otherwise the local/global registry. `localRegistry` is either a
+ * registry or a collab guest; `globalRegistry` is the local fallback.
+ */
+export function getRunningSubagentBadgeRegistry(
+	localRegistry: AgentHubRegistry | AgentRegistryHolder | undefined,
+	globalRegistry: AgentHubRegistry,
+): AgentHubRegistry {
+	if (isAgentHubRegistry(localRegistry)) return localRegistry;
+	if (localRegistry && isAgentHubRegistry(localRegistry.agentRegistry)) return localRegistry.agentRegistry;
+	return globalRegistry;
 }
 
 export function getRunningSubagentBadgeAgentIds(registry: AgentHubRegistry): string[] {
