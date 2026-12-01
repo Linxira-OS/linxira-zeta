@@ -137,6 +137,24 @@ describe("AgentSession context-file reload on session reset", () => {
 		vi.restoreAllMocks();
 	});
 
+	it("re-reads an edited AGENTS.md at the next turn boundary", async () => {
+		using tempDir = TempDir.createSync("@pi-context-reload-boundary-");
+		const marker = Bun.nanoseconds().toString(36);
+		const agentsMd = path.join(tempDir.path(), "AGENTS.md");
+		await fs.writeFile(agentsMd, `BOUNDARY_ORIGINAL_${marker}`);
+		const { session, close } = await openReloadSession(tempDir, tempDir.path());
+		try {
+			await session.refreshBaseSystemPrompt();
+			expect(session.systemPrompt.join("\n")).toContain(`BOUNDARY_ORIGINAL_${marker}`);
+			await fs.writeFile(agentsMd, `BOUNDARY_UPDATED_${marker}`);
+			expect(await session.refreshContextFilesIfChanged()).toBe(true);
+			expect(session.systemPrompt.join("\n")).toContain(`BOUNDARY_UPDATED_${marker}`);
+			expect(session.systemPrompt.join("\n")).not.toContain(`BOUNDARY_ORIGINAL_${marker}`);
+		} finally {
+			await close();
+		}
+	});
+
 	it("re-reads an edited AGENTS.md after newSession()", async () => {
 		await expectContextReload(session => session.newSession());
 	});

@@ -4045,6 +4045,7 @@ export class AgentSession implements SettingsScope, AgentViewSession {
 			ensureGoalRegistered: config.ensureGoalRegistered,
 			reconcileSettingsGatedTools: config.reconcileSettingsGatedTools,
 			rebuildSystemPrompt: config.rebuildSystemPrompt,
+			contextWatchPaths: config.contextWatchPaths,
 			getMcpServerInstructions: config.getMcpServerInstructions,
 			xdev: config.xdev,
 			toolCommands: config.toolCommands,
@@ -4056,6 +4057,7 @@ export class AgentSession implements SettingsScope, AgentViewSession {
 			skillsSettings: config.skillsSettings,
 			skillsReloadable: config.skillsReloadable,
 		});
+		this.addDisposer(() => this.#tools.dispose());
 		this.#disconnectOwnedMcpManager = config.disconnectOwnedMcpManager;
 		this.#reloadOwnedMcpServers = config.reloadOwnedMcpServers;
 		const ttsrHost: TtsrCoordinatorHost = {
@@ -10127,6 +10129,11 @@ export class AgentSession implements SettingsScope, AgentViewSession {
 	/** Rebuilds the stable base prompt, optionally discarding a stale asynchronous rebuild. */
 	refreshBaseSystemPrompt(commitIf?: () => boolean): Promise<void> {
 		return this.#tools.refreshBaseSystemPrompt(commitIf);
+	}
+
+	/** Apply a changed context file or custom prompt at a turn boundary; true when rebuilt. */
+	refreshContextFilesIfChanged(isCurrent?: () => boolean): Promise<boolean> {
+		return this.#tools.refreshContextFilesIfChanged(isCurrent);
 	}
 
 	/** Replaces connected MCP tools and enables them immediately. */
