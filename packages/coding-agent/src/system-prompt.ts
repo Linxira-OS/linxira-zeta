@@ -664,6 +664,8 @@ export interface BuildSystemPromptResult {
 	systemPrompt: string[];
 	/** Context files and skills located in `systemPrompt`; absent for prompts not built from templates. */
 	sources?: SystemPromptSources;
+	/** Context files the rendered prompt actually used; the hot-reload watcher watches exactly these. */
+	contextWatchPaths?: readonly string[];
 	/**
 	 * Names of mounted commands whose catalog section this prompt renders.
 	 * Empty/undefined when no catalog was emitted (no mounted commands, or a custom
@@ -1233,6 +1235,7 @@ export async function buildSystemPrompt(options: BuildSystemPromptOptions = {}):
 		systemPrompt,
 		toolCommandCatalogNames,
 		xdevCatalogNames: toolCommandCatalogNames,
+		contextWatchPaths: contextFiles.map(file => file.path),
 		sources: { blocks: systemPrompt.slice(), sources },
 	};
 }

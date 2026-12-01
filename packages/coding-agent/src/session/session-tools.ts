@@ -1,9 +1,19 @@
 import { AsyncLocalStorage } from "node:async_hooks";
+import * as path from "node:path";
 import type { Agent, AgentMessage, AgentTool, AgentToolContext } from "@linxiraos/pi-agent-core";
 import type { Model } from "@linxiraos/pi-ai";
 import { resolveDelegationBias } from "@linxiraos/pi-catalog/compat/delegation";
-import { isRecord, logger, prompt, stringProperty, structuredCloneJSON, untilAborted } from "@linxiraos/pi-utils";
-import { reset as resetCapabilities } from "../capability";
+import {
+	getAgentDir,
+	isRecord,
+	logger,
+	prompt,
+	stringProperty,
+	structuredCloneJSON,
+	untilAborted,
+} from "@linxiraos/pi-utils";
+import { getConfigDirPaths } from "../config";
+import { invalidate as invalidateCapability, reset as resetCapabilities } from "../capability";
 import { stripXdUrlPrefix } from "../tools/xd-url";
 import type { EffectiveExtensionRoots } from "../capability/types";
 import { shouldInlineToolDescriptors } from "../config/inline-tool-descriptors-mode";
@@ -46,7 +56,8 @@ import skillNoticePrompt from "../prompts/system/skill-notice.md" with { type: "
 import toolCommandMountNoticePrompt from "../prompts/system/tool-command-mount-notice.md" with { type: "text" };
 import toolRosterNoticePrompt from "../prompts/system/tool-roster-notice.md" with { type: "text" };
 import evalPreludeGuidePrompt from "../prompts/tools/eval-prelude-first-call.md" with { type: "text" };
-import { type BuildSystemPromptResult, toolReadsSkillUris } from "../system-prompt";
+import { type BuildSystemPromptResult, discoverSystemPromptOverride, toolReadsSkillUris } from "../system-prompt";
+import { createContextReloadService, type ContextReloadService } from "./context-reload";
 import { isMCPToolName, normalizeToolNames, presentationOrder } from "../tools/builtin-names";
 import {
 	approvalRestrictions,
@@ -230,6 +241,8 @@ interface SessionToolsOptions {
 	 */
 	reconcileSettingsGatedTools?: (isBuiltIn: (name: string) => boolean) => Promise<SettingsGatedToolDelta>;
 	rebuildSystemPrompt?: SystemPromptRebuilder;
+	/** Initial prompt files for the hot-reload watcher before the first rebuild. */
+	contextWatchPaths?: () => readonly string[];
 	getMcpServerInstructions?: () => Map<string, string> | undefined;
 	xdev?: XdevState;
 	/** Tool command state while the active `bash` tool runs the commands. */
@@ -629,6 +642,12 @@ export class SessionTools {
 	 */
 	#promptSurface: PromptSurface;
 	#acpPermissionDecisions = new Map<string, "allow_always" | "reject_always">();
+	/** Watches the files this session's prompt rendered from; refreshes at turn boundaries only. */
+	#contextReload: ContextReloadService;
+	/** Last watch set the rebuild reported. */
+	#contextWatchPaths: readonly string[] = [];
+	/** Resolved custom-prompt files (`SYSTEM.md`/`SYSTEM_TEMPLATE.md`, `APPEND_SYSTEM.md`, `PERSONALITY.md`). */
+	#promptSourcePaths: readonly string[] = [];
 
 	constructor(host: SessionToolsHost, options: SessionToolsOptions) {
 		this.#host = host;
@@ -660,6 +679,33 @@ export class SessionTools {
 		this.#ensureGoalRegistered = options.ensureGoalRegistered;
 		this.#reconcileSettingsGatedTools = options.reconcileSettingsGatedTools;
 		this.#rebuildSystemPrompt = options.rebuildSystemPrompt;
+		void this.#adoptPromptSourcePaths();
+		this.#contextReload = createContextReloadService({
+			readWatchPaths: () => [
+				...(options.contextWatchPaths?.() ?? this.#contextWatchPaths),
+				...this.#promptSourcePaths,
+			],
+			watchRoots: () => {
+				const roots: string[] = [];
+				let directory = path.resolve(this.#host.sessionManager.getCwd());
+				for (let depth = 0; depth < 8; depth++) {
+					roots.push(directory);
+					const parent = path.dirname(directory);
+					if (parent === directory) break;
+					directory = parent;
+				}
+				roots.push(getAgentDir());
+				return roots;
+			},
+			refresh: async isCurrent => {
+				for (const file of [...this.#contextWatchPaths, ...this.#promptSourcePaths]) {
+					invalidateCapability(file);
+				}
+				await this.refreshBaseSystemPrompt(isCurrent);
+				await this.#adoptPromptSourcePaths();
+			},
+			isDisposed: () => this.#host.isDisposed(),
+		});
 		this.#getMcpServerInstructions = options.getMcpServerInstructions;
 		this.#toolCommands = options.toolCommands;
 		if (this.#toolCommands && this.#toolCommands.tools !== this.#toolRegistry) {
@@ -760,6 +806,42 @@ export class SessionTools {
 	/** Drops the active per-turn override; later rebuilds fall back to the base prompt. */
 	clearTurnSystemPromptOverride(): void {
 		this.#turnSystemPromptOverride = undefined;
+	}
+
+	/** Resolve custom-prompt candidates with the builder's own discovery; keep paths only. */
+	async #adoptPromptSourcePaths(): Promise<void> {
+		const cwd = this.#host.sessionManager.getCwd();
+		const candidates = [...getConfigDirPaths("APPEND_SYSTEM.md"), path.join(getAgentDir(), "PERSONALITY.md")];
+		try {
+			const override = await discoverSystemPromptOverride(cwd);
+			if (override?.path) candidates.push(override.path);
+		} catch (error) {
+			logger.debug("Could not resolve custom-prompt sources for context reload", { error: String(error) });
+		}
+		const seen = new Set<string>();
+		const paths: string[] = [];
+		for (const candidate of candidates) {
+			const resolved = path.resolve(candidate);
+			if (seen.has(resolved)) continue;
+			seen.add(resolved);
+			paths.push(resolved);
+		}
+		this.#promptSourcePaths = paths;
+	}
+
+	/** Replace the context-reload watch set (hosts that build the prompt outside the rebuilder). */
+	setContextWatchPaths(paths: readonly string[]): void {
+		this.#contextWatchPaths = [...paths];
+	}
+
+	/** Refresh the base prompt when a watched context/custom-prompt file changed. */
+	refreshContextFilesIfChanged(isCurrent?: () => boolean): Promise<boolean> {
+		return this.#contextReload.beforeRequest(isCurrent);
+	}
+
+	/** Close the context-reload watchers and timers. Safe to call twice. */
+	dispose(): void {
+		this.#contextReload.dispose();
 	}
 
 	/** The live skill registry: what `skill://` and `/skill:` resolve. */
@@ -2898,6 +2980,7 @@ export class SessionTools {
 				// snapshot, so only carry the prompt forward.
 				if (this.#baseSystemPrompt !== previousBaseSystemPrompt) return true;
 				this.#baseSystemPrompt = built.systemPrompt;
+				if (built.contextWatchPaths !== undefined) this.#contextWatchPaths = built.contextWatchPaths;
 				this.#systemPromptSources = built.sources;
 				this.#promptSurface = candidate;
 				this.#setBasePromptToolCommandNames(built.toolCommandCatalogNames);
@@ -2968,6 +3051,9 @@ export class SessionTools {
 		isCurrent: () => boolean,
 		signal?: AbortSignal,
 	): Promise<SystemPromptPreparation> {
+		// Turn boundary: apply an edited context file / custom prompt before this request is
+		// assembled. A streaming turn never reaches here; the generation guard drops a stale reload.
+		await this.#contextReload.beforeRequest(isCurrent);
 		const backend = await resolveMemoryBackend(this.#host.settings);
 		if (!isCurrent() || !backend.beforeAgentStartPrompt) return { systemPrompt: this.#baseSystemPrompt };
 
