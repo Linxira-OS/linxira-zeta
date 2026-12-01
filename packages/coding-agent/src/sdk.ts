@@ -4492,7 +4492,6 @@ async function createAgentSessionScoped(options: CreateAgentSessionOptions): Pro
 				emitEvent: event => cursorEventEmitter?.(event),
 				getTodoPhases: () => session.getTodoPhases(),
 				commitTodoPhases: phases => session.commitTodoPhases(phases),
-				applyTodoChange: (change, commit, signal) => session.applyTodoChange(change, commit, signal),
 				// `pi_grep` carries its own context width and match cap, which the
 				// shared grep instance fixed at construction cannot express. Gated on
 				// the grant: the factory builds a fresh tool and `executeTool` prefers
