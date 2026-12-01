@@ -515,8 +515,8 @@ describe("system prompt tool inventory", () => {
 			workspaceTree: { ...EMPTY_TREE, rootPath: tempDir },
 		});
 		const text = systemPrompt.join("\n\n");
-		expect(text).toContain("MUST use `lsp` for definitions");
-		expect(text).toContain("MUST run `lsp` references first");
+		expect(text).toContain("MUST use `xd://lsp` for definitions");
+		expect(text).toContain("MUST run `xd://lsp` references first");
 	});
 
 	it("renders exactly one of the map-unknown-code, explore and inline-first delegation rules per bias", async () => {
