@@ -51,7 +51,8 @@ it.skipIf(process.platform === "win32")(
 	"refuses restart from a removed working directory without closing the session",
 	async () => {
 		const result = JSON.parse(await runRestart("deleted-cwd"));
-		expect(result.transcript).toContain("/move <dir>");
+		const transcript = Array.isArray(result.transcript) ? result.transcript.join("\n") : result.transcript;
+		expect(transcript).toContain("/move <dir>");
 		expect(result.disposed).toBe(false);
 	},
 	30_000,
