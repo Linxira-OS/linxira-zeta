@@ -10,12 +10,18 @@ import { removeWithRetries } from "@linxiraos/pi-utils";
 // Codex/OpenCode/native already propagate it and are covered elsewhere.
 describe("translated MCP importers propagate enabled: false", () => {
 	let tempCwd = "";
+	let originalForeignSources: string | undefined;
 
 	beforeEach(async () => {
+		originalForeignSources = process.env.ZETA_FOREIGN_PROJECT_SOURCES;
+		// Foreign project sources are inert until approved (Zeta native-only policy).
+		process.env.ZETA_FOREIGN_PROJECT_SOURCES = "claude";
 		tempCwd = await fs.mkdtemp(path.join(os.tmpdir(), "zeta-mcp-enabled-cwd-"));
 	});
 
 	afterEach(async () => {
+		if (originalForeignSources === undefined) delete process.env.ZETA_FOREIGN_PROJECT_SOURCES;
+		else process.env.ZETA_FOREIGN_PROJECT_SOURCES = originalForeignSources;
 		await removeWithRetries(tempCwd);
 	});
 

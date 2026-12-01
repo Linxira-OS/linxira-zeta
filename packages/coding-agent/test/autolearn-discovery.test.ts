@@ -21,8 +21,12 @@ describe("managed-skills discovery", () => {
 	let authoredDir: string;
 
 	let originalAgentDir: string;
+	let originalForeignSources: string | undefined;
 	beforeEach(async () => {
 		originalAgentDir = getAgentDir();
+		originalForeignSources = process.env.ZETA_FOREIGN_PROJECT_SOURCES;
+		// Foreign project sources are inert until approved (Zeta native-only policy).
+		process.env.ZETA_FOREIGN_PROJECT_SOURCES = "claude";
 		tempHome = await fs.mkdtemp(path.join(os.tmpdir(), "zeta-managed-disco-home-"));
 		// cwd MUST live under the fake home so loadSkills' ancestor walk is bounded
 		// and cannot pick up ambient /tmp/.zeta or /.zeta fixtures (full-suite-safe).
@@ -38,6 +42,8 @@ describe("managed-skills discovery", () => {
 	afterEach(async () => {
 		spyOn(os, "homedir").mockRestore();
 		setAgentDir(originalAgentDir);
+		if (originalForeignSources === undefined) delete process.env.ZETA_FOREIGN_PROJECT_SOURCES;
+		else process.env.ZETA_FOREIGN_PROJECT_SOURCES = originalForeignSources;
 		await removeWithRetries(tempHome);
 	});
 
