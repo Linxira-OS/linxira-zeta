@@ -33,6 +33,20 @@ source. The only intake is a reviewed **PR**, one lane per row below.
 
 Port an idea from those files semantically. Never apply an upstream patch there.
 
+## Upstream product convergence (2026-12-01 probe)
+
+Stencil Labs is converging on the same agent-native stack from the other side:
+`tern-sdk` (TSP SDKs, MIT), `abkit` (WPE WebKit + ABHost; no SPDX license
+declared), `dquickts` (durable QuickJS; NOASSERTION), `ovnfs` (agent CoW
+checkouts, MIT), `vibemon` (KVM/HVF sandboxes, MIT), and `slab` (agent design
+language, MIT). can1357 also maintains `cmux`, `telectron`, `isobox`, `hazeldb`
+and `merman`. This is product validation, not a merge source.
+
+Rules unchanged: do not alias OMP runtime packages; do not import `abkit` or
+`dquickts` without a resolved license; `tern-sdk` stays the TSP conformance
+oracle. Our differentiator is the integrated OMP runtime + Zeta Terminal +
+Linux suite, not the protocol alone.
+
 ## Intake rules
 
 1. Name the upstream PR (not a bare SHA) and its base tag.
