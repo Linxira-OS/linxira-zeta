@@ -61,6 +61,24 @@ for (const [name, target] of linkTargets) {
 	}
 }
 
+// A symlinked workspace package can still be invisible to the installed CLI's
+// extension loader (seen on the release runner). Materialize the one package
+// the zeta entry points import directly, so resolution cannot depend on how
+// the fresh checkout's workspace links were laid out.
+const utilsTarget = linkTargets.get("pi-utils");
+if (utilsTarget) {
+	for (const scope of [probeScope, path.join(process.cwd(), "node_modules", "@linxiraos")]) {
+		const target = path.join(scope, "pi-utils");
+		try {
+			await fs.rm(target, { force: true, recursive: true });
+			await fs.mkdir(scope, { recursive: true });
+			await fs.cp(utilsTarget, target, { recursive: true, dereference: true });
+		} catch (error) {
+			console.error(`install probe: could not materialize ${target}`, error);
+		}
+	}
+}
+
 // A local OpenAI-compatible fixture exercises the native task's resolved model
 // without credentials or network services. Unstructured subagents return their
 // final assistant message verbatim, so each reply names the model it ran on.
