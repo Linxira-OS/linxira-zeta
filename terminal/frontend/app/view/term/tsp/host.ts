@@ -690,7 +690,7 @@ export class TspHost {
 			this.#sendJson("r", {
 				r: "hello",
 				v: TSP_VERSION,
-				term: "tern",
+				term: "zeta",
 				ver: TSP_HOST_VERSION,
 				kinds: TSP_KINDS,
 				features: this.#features,
