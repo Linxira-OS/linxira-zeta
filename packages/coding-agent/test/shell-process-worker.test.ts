@@ -146,7 +146,16 @@ describe("shell process on pipes", () => {
 			expect(exitCode).toBe(143);
 			// Nothing after the program ran, and the program is gone with its shell.
 			expect(printed).toMatch(/^\d+\n$/);
-			expect(() => process.kill(Number(printed), 0)).toThrow();
+			const childPid = Number(printed);
+			for (let attempt = 0; attempt < 40; attempt++) {
+				try {
+					process.kill(childPid, 0);
+				} catch {
+					return;
+				}
+				await Bun.sleep(50);
+			}
+			expect(() => process.kill(childPid, 0)).toThrow();
 		},
 		60_000,
 	);
