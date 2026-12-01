@@ -101,7 +101,7 @@ function readSessionExit(entry: SessionEntry): SessionExitData | undefined {
 }
 
 /** Why an interrupted-turn abort record ends a turn its process never finished. */
-export const INTERRUPTED_TURN_ERROR = "Previous OMP process exited before completing the turn.";
+export const INTERRUPTED_TURN_ERROR = "Previous Zeta process exited before completing the turn.";
 
 /** How exit recovery reads a branch whose last process may have died without recording its exit. */
 export interface InterruptedTurnOptions {
@@ -345,7 +345,7 @@ export function createInterruptedToolResults(
 					text:
 						context === "fork"
 							? "Owned by the parent session, which may still be running this tool; its outcome is unknown."
-							: "Previous OMP process exited before this tool returned; its outcome is unknown.",
+							: "Previous Zeta process exited before this tool returned; its outcome is unknown.",
 				},
 			],
 			isError: true,
@@ -589,7 +589,7 @@ export function restoreTerminatedBashJobs(
 		manager.publishFailed(
 			"bash",
 			job.label,
-			`Previous OMP process exited before background job ${job.id} delivered its final result; its outcome is unknown. Its subprocess may still be running or may have partially completed — verify before rerunning.`,
+			`Previous Zeta process exited before background job ${job.id} delivered its final result; its outcome is unknown. Its subprocess may still be running or may have partially completed — verify before rerunning.`,
 			{ id: job.id, ownerId },
 		);
 	}
