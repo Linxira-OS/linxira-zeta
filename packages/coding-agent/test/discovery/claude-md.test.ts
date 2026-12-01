@@ -170,11 +170,19 @@ describe("claude-md final registration and precedence", () => {
 		writeClaude(path.join(cwd, ".claude", "CLAUDE.md"), "config-dir context");
 		writeClaude(path.join(cwd, "CLAUDE.md"), "standalone context");
 
-		const result = await loadCapability<ContextFile>(contextFileCapability.id, { cwd });
+		// `.claude/` is a foreign project source: it takes part only with consent.
+		const originalForeignSources = process.env.ZETA_FOREIGN_PROJECT_SOURCES;
+		process.env.ZETA_FOREIGN_PROJECT_SOURCES = "claude";
+		try {
+			const result = await loadCapability<ContextFile>(contextFileCapability.id, { cwd });
 
-		expect(result.items.filter(file => file.level === "project" && file.depth === 0).map(file => file.path)).toEqual([
-			path.join(cwd, ".claude", "CLAUDE.md"),
-		]);
+			expect(
+				result.items.filter(file => file.level === "project" && file.depth === 0).map(file => file.path),
+			).toEqual([path.join(cwd, ".claude", "CLAUDE.md")]);
+		} finally {
+			if (originalForeignSources === undefined) delete process.env.ZETA_FOREIGN_PROJECT_SOURCES;
+			else process.env.ZETA_FOREIGN_PROJECT_SOURCES = originalForeignSources;
+		}
 	});
 
 	test("standalone AGENTS.md wins the depth tie against standalone CLAUDE.md", async () => {

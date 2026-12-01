@@ -83,7 +83,9 @@ if (!globalThis.__zeta_js_prelude_loaded__) {
 			return locateReadPath(path, options);
 		}
 		// Protocol paths and directories (whose listing it renders) go through the read tool.
-		const toolPath = withReadLineSelector(path, options);
+		// A delegated URI has no local backing file here, so ask for its raw bytes: a plain
+		// selector lets the provider decide how to render (numbered, summarized) the resource.
+		const toolPath = withReadLineSelector(`${path}:raw`, options);
 		return toolPath === null ? "" : readToolText(toolPath);
 	};
 	const write = async (path, data) => {

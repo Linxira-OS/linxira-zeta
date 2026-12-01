@@ -75,6 +75,7 @@ import {
 	cfgDefaultThinkingLevel,
 	cfgProvidersFireworksTier,
 	cfgTierAnthropic,
+	cfgTierDevin,
 	cfgTierGoogle,
 	cfgTierOpenai,
 } from "./settings";
@@ -1348,6 +1349,7 @@ export class ModelControls {
 			openai: cfgTierOpenai.get(settings),
 			anthropic: cfgTierAnthropic.get(settings),
 			google: cfgTierGoogle.get(settings),
+			devin: cfgTierDevin.get(settings),
 		});
 		return this.#realizesFastTier(model, tiers);
 	}

@@ -33,7 +33,7 @@ import {
 } from "../protocol/contracts/evaluation-workspace";
 import { EvaluationRatchetRunner } from "./evaluation-ratchet-runner";
 import { cfgModelRoles } from "../../../config/model-settings";
-import { cfgTierOpenai, cfgTierAnthropic, cfgTierGoogle } from "../../../session/settings";
+import { cfgTierOpenai, cfgTierAnthropic, cfgTierDevin, cfgTierGoogle } from "../../../session/settings";
 import { EVALUATION_LIMITS, validateEvaluationSpec } from "./evaluation-limits.js";
 import type { EvaluationInteractionPort } from "./evaluation-interactions.js";
 
@@ -203,6 +203,7 @@ export class StudioEvaluationWorkspaceService {
 									openai: cfgTierOpenai.get(this.session.settings),
 									anthropic: cfgTierAnthropic.get(this.session.settings),
 									google: cfgTierGoogle.get(this.session.settings),
+									devin: cfgTierDevin.get(this.session.settings),
 								},
 							}
 						: {};

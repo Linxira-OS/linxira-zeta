@@ -109,7 +109,10 @@ describe("collab link format", () => {
 			const viaWeb = parseCollabLink(webLink);
 			if ("error" in direct) throw new Error(direct.error);
 			if ("error" in viaWeb) throw new Error(viaWeb.error);
-			expect(webLink.startsWith(relay === "ws://localhost:7475" ? "http://" : "https://")).toBe(true);
+			// Browser transport mirrors the relay: plain ws:// (local relays included) serves over http://.
+			expect(webLink.startsWith(`${relay.replace(/^ws:\/\//, "http://").replace(/^wss:\/\//, "https://")}/#`)).toBe(
+				true,
+			);
 			expect(webLink.includes("/#")).toBe(true);
 			expect(viaWeb.wsUrl).toBe(direct.wsUrl);
 			expect(viaWeb.roomId).toBe(roomId);
@@ -194,7 +197,7 @@ describe("collab link format", () => {
 	it("keeps the key out of web-link path and query", () => {
 		const webLink = formatCollabWebLink(DEFAULT_RELAY_URL, roomId, key);
 		const url = new URL(webLink);
-		expect(url.origin).toBe("https://my.zeta.sh");
+		expect(url.origin).toBe(DEFAULT_RELAY_URL.replace(/^ws:\/\//, "http://").replace(/^wss:\/\//, "https://"));
 		expect(url.pathname).toBe("/");
 		expect(url.search).toBe("");
 		expect(url.hash).toBe(`#${roomId}.${Buffer.from(key).toString("base64url")}`);
