@@ -1764,6 +1764,17 @@ jobs:
                     --expect-old "$OLD_VER" --expect-new "$NEW_VER"
                 '
 
+   release_terminal:
+      name: Package Terminal assets
+      needs: [release_metadata, release_github]
+      if: ${{ needs.release_metadata.outputs.is-release == 'true' && !cancelled() &&
+         needs.release_github.result == 'success' }}
+      permissions:
+         contents: write
+      uses: ./.github/workflows/terminal-release.yml
+      with:
+         tag: ${{ needs.release_metadata.outputs.release-tag }}
+
    release_npm:
       name: Publish to npm
       if: ${{ needs.release_metadata.outputs.is-release == 'true' && !cancelled() &&

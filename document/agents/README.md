@@ -41,6 +41,7 @@
 | `workflow/branches.md` | 开工前 / 推送前 / 清理 worktree | 并行子代理流程、feature branch、内部整合批次（一次推）、`dev/*`、工作树纪律、`temp/` 与安全清理 |
 | `workflow/branch-registry.md` | 开分支 / 删分支 / 搞不清某条分支干什么 | 分支登记簿：命名即生命周期、在册表（用途/负责人/何时删）、退役表（含 SHA，可恢复）；`scripts/check-branch-registry.ts` 在本地门禁校验 |
 | `workflow/release-publish.md` | 动发布面或新包引导 | npm trusted publishing 两步握手、新包手动首发顺序、冻结发布面的 dispatch 开关（`publish_web_ui` / `publish_zetawork`） |
+| `workflow/release-pipeline.md` | 发布链红了 / 准备下一版 / Terminal 资产缺失 | 2026-12-01 发布顺序、`GITHUB_TOKEN` 不触发 release workflow、Terminal reusable job、zig 与资产核对 |
 | `workflow/robomp.md` | 想复刻上游 issue→修复 PR→发布哨兵自动化 | robomp 的 webhook/队列/worktree/host tools、PR 前门禁、release sentinel 的真实职责与 Zeta 采纳边界 |
 | `workflow/github.md` | 要发评论 / 改 PR 描述 | PR 模板、贡献者原话要求、changelog 归属 |
 | `workflow/execution-contract.md` | 接新需求 / 派 worker / 验证 / 准备发布 | intake 与 WIP、worker brief 与回报、独立验证、scope creep、ADR 边界、发布门；需求正本在 `document/requirements-ledger.md` |
