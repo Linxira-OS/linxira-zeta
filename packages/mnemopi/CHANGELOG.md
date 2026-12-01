@@ -1,5 +1,9 @@
 ## [Unreleased]
 
+### Fixed
+
+- Restored cwd-move memory lifecycle, warnings, and extraction projections.
+
 ## [1.5.19] - 2026-11-30
 
 ### Changed

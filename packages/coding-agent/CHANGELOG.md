@@ -1,5 +1,10 @@
 ## [Unreleased]
 
+### Fixed
+
+- Added `/strategy` prompt-only review, QA, speed, delete-half, and gremlin directives.
+- Restored title usage accounting, restart safety, shell termination, MCP host lifecycle, and singleton-bucket contracts.
+
 ## [1.5.19] - 2026-11-30
 
 ### Added

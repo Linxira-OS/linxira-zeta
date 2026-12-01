@@ -1,5 +1,9 @@
 ## [Unreleased]
 
+### Fixed
+
+- Restored provider fallback chains and reasoning-envelope replay for the 1.5.20 runtime.
+
 ## [1.5.19] - 2026-11-30
 
 ### Changed

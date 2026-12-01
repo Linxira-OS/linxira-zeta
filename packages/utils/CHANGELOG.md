@@ -1,5 +1,9 @@
 ## [Unreleased]
 
+### Fixed
+
+- Restored deterministic log retention, cache-path env isolation, and opener/path helpers for the 1.5.20 runtime.
+
 ## [1.5.19] - 2026-11-30
 
 ### Changed
