@@ -11,7 +11,7 @@ Select via `op`.
 - `mr_note`: mutually exclusive modes — reply (`discussionId`, ≥8-char prefix), diff comment (`path`, optional `line` or `oldLine`), or general note/discussion.
 - `search_code`: `query` required; rejects `since`/`until`. `search_commits`: `query` and `since`/`until` are mutually exclusive; omit `query` with project scope for date-filtered commits.
 - `pipeline_view`/`pipeline_watch`/`job_log`: omitting `pipeline`/`mr`/`ref` prefers the current branch's open MR head pipeline over branch push pipelines.
-- `pipeline_watch`: ignores `allow_failure` jobs and fast-fails on real job failures.
+- `pipeline_watch`: ignores `allow_failure` jobs and waits for the pipeline to reach a terminal status; it then reports all real failures together. For an in-flight pipeline, this is the required wait: NEVER `sleep`, poll with shell `glab`, or report from a partial pipeline.
 - `since`/`until`: relative `<n>` + `m`/`h`/`d`/`w`/`mo`/`y` (e.g. `3d`, `2w`), ISO date `YYYY-MM-DD`, or ISO datetime.
 </instruction>
 

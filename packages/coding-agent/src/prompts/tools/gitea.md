@@ -10,7 +10,7 @@ Select via `op`.
 - `pr_checkout`: PR → dedicated git worktree, never the working tree; `force=true` resets an existing `pr-<N>` branch.
 - `pr_merge`: `style` one of merge (default), rebase, squash, rebase-merge; verified merged via readback.
 - `release_create`: `tag` required; created for an existing or new tag; verified by readback.
-- `run_watch`: `run` (Gitea Actions run id) required; polls the run through `tea api`, streams status transitions, and returns at a terminal state.
+- `run_watch`: `run` (Gitea Actions run id) required; polls the run through `tea api`, streams status transitions, and returns only when the run reaches a terminal state. For an in-flight action, this is the required wait: NEVER `sleep`, poll with shell `tea`/`gh`, or report from a partial run.
 - `state`: `open` (default) / `closed` / `all`; `limit` 1–50 (default 20).
 </instruction>
 
@@ -20,4 +20,6 @@ Concise summary per op; `sourceUrl` when the entity has a web URL. Empty lists a
 
 <critical>
 Self-hosted Gitea entity reads: MUST use this tool; NEVER `curl`/`wget`. Requires `gitea.enabled` and an authenticated `tea` CLI (`tea login add`).
+
+While a Gitea Actions run is in flight, MUST call `run_watch` and let it finish. NEVER substitute `sleep`, shell polling, or a partial snapshot.
 </critical>
