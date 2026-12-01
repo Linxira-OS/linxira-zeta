@@ -1206,12 +1206,15 @@ describe("RelayBridge command deadlines", () => {
 		["Runtime.callFunctionOn", { functionDeclaration: "() => new Promise(() => {})", awaitPromise: true }],
 		["Runtime.awaitPromise", { promiseObjectId: "1" }],
 		["Page.navigate", { url: "https://example.com/slow" }],
-	])("keeps waiting on %s, whose answer waits on the page, until zeta's own client gave up", async (method, params) => {
-		expect(await unansweredFor(method, params, clientGivesUpMs)).toBeUndefined();
-		expect(JSON.stringify(await unansweredFor(method, params, pageBoundMs))).toContain(
-			`${method} on tab 1: Chrome sent no answer within ${pageBoundMs}ms`,
-		);
-	});
+	])(
+		"keeps waiting on %s, whose answer waits on the page, until zeta's own client gave up",
+		async (method, params) => {
+			expect(await unansweredFor(method, params, clientGivesUpMs)).toBeUndefined();
+			expect(JSON.stringify(await unansweredFor(method, params, pageBoundMs))).toContain(
+				`${method} on tab 1: Chrome sent no answer within ${pageBoundMs}ms`,
+			);
+		},
+	);
 
 	it("fails a command Chrome answers at once after 20 s, naming the command and the tab", async () => {
 		expect(
