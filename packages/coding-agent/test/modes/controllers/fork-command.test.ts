@@ -274,7 +274,6 @@ describe("/fork terminal placement", () => {
 					TMUX: "server,1,0",
 					TMUX_PANE: "%1",
 					ZETA_PROFILE: "stale-server-profile",
-					ZETA_PROFILE: "stale-server-profile",
 					ZETA_CODING_AGENT_DIR: "/stale/server/agent",
 					PI_CONFIG_FILES: configFiles,
 					XDG_DATA_HOME: dataDir,
