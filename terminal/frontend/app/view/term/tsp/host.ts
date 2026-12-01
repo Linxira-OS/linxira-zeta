@@ -28,6 +28,7 @@ import {
 	TSP_MAX_OPS_PER_FRAME,
 	TSP_MAX_SURFACES,
 	TSP_MAX_TEXT_LENGTH,
+	TSP_HOST_VERSION,
 	TSP_VERSION,
 	TspChunkReader,
 	TspStreamParser,
@@ -690,14 +691,16 @@ export class TspHost {
 				r: "hello",
 				v: TSP_VERSION,
 				term: "tern",
+				ver: TSP_HOST_VERSION,
 				kinds: TSP_KINDS,
 				features: this.#features,
 				apc: TSP_DEFAULT_APC_LIMIT,
 				credits: TSP_DEFAULT_CREDITS,
 				cols: this.#cols,
-				...(this.#cell ? { cell: this.#cell } : {}),
+				cell: this.#cell ?? { w: 8, h: 16 },
 				dark: this.#dark,
 				reduceMotion: this.#reduceMotion,
+				hour12: false,
 			});
 			this.#emit();
 			this.#scheduleActivationTimeout();

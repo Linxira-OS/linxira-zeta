@@ -472,6 +472,7 @@ func makeSwapToken(ctx context.Context, logCtx context.Context, blockId string, 
 		Exp:   time.Now().Add(5 * time.Minute),
 	}
 	token.Env["TERM_PROGRAM"] = "tern"
+	token.Env["TERM_PROGRAM_VERSION"] = wavebase.WaveVersion
 	token.Env["ZETA_TERMINAL"] = "1"
 	token.Env["ZETA_BROWSER_CDP_URL"] = "http://127.0.0.1:43155"
 	token.Env["WAVETERM_BLOCKID"] = blockId

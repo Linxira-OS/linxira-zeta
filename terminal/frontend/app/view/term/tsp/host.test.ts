@@ -4,613 +4,620 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { TspHost, type TspHostOptions } from "./host";
 import {
-    TSP_KINDS,
-    TSP_MAX_NODES_PER_SURFACE,
-    TSP_MAX_OPS_PER_FRAME,
-    TSP_MAX_SURFACES,
-    TspStreamParser,
-    type RawTspMessage,
+	TSP_KINDS,
+	TSP_MAX_NODES_PER_SURFACE,
+	TSP_MAX_OPS_PER_FRAME,
+	TSP_MAX_SURFACES,
+	TspStreamParser,
+	type RawTspMessage,
 } from "./protocol";
 
 const ESC = "\x1b";
 
 function guest(verb: string, body: unknown): string {
-    return `${ESC}_tsp;${verb};${JSON.stringify(body)}${ESC}\\`;
+	return `${ESC}_tsp;${verb};${JSON.stringify(body)}${ESC}\\`;
 }
 
 function decodeSent(sent: readonly string[]): RawTspMessage[] {
-    const parser = new TspStreamParser();
-    const messages: RawTspMessage[] = [];
-    for (const chunk of sent) {
-        messages.push(...parser.accept(chunk).messages);
-    }
-    return messages;
+	const parser = new TspStreamParser();
+	const messages: RawTspMessage[] = [];
+	for (const chunk of sent) {
+		messages.push(...parser.accept(chunk).messages);
+	}
+	return messages;
 }
 
 function bodyOf(message: RawTspMessage | undefined): unknown {
-    return message ? (JSON.parse(message.body) as unknown) : undefined;
+	return message ? (JSON.parse(message.body) as unknown) : undefined;
 }
 
 function sentBodies(sent: readonly string[]): unknown[] {
-    return decodeSent(sent).map((message) => bodyOf(message));
+	return decodeSent(sent).map(message => bodyOf(message));
 }
 
 function createHost(overrides: Partial<TspHostOptions> = {}): { host: TspHost; sent: string[] } {
-    const sent: string[] = [];
-    const host = new TspHost({
-        send: (data) => sent.push(data),
-        cols: () => 100,
-        dark: true,
-        reduceMotion: false,
-        activationTimeoutMs: 1000,
-        ...overrides,
-    });
-    return { host, sent };
+	const sent: string[] = [];
+	const host = new TspHost({
+		send: data => sent.push(data),
+		cols: () => 100,
+		dark: true,
+		reduceMotion: false,
+		activationTimeoutMs: 1000,
+		...overrides,
+	});
+	return { host, sent };
 }
 
 function hello(host: TspHost): void {
-    host.accept(guest("q", { q: "hello", v: [1], app: "zetacode" }));
+	host.accept(guest("q", { q: "hello", v: [1], app: "zetacode" }));
 }
 
 afterEach(() => {
-    vi.useRealTimers();
+	vi.useRealTimers();
 });
 
 describe("TspHost hello", () => {
-    it("advertises configured features over APC by default", () => {
-        const { host, sent } = createHost({ features: ["adopt", "", "scroll"] });
-        hello(host);
+	it("advertises configured features over APC by default", () => {
+		const { host, sent } = createHost({ features: ["adopt", "", "scroll"] });
+		hello(host);
 
-        expect(sent).toHaveLength(1);
-        expect(sent[0]?.startsWith(`${ESC}_tsp;r;`)).toBe(true);
-        expect(bodyOf(decodeSent(sent)[0])).toMatchObject({ features: ["adopt", "scroll"] });
-        host.dispose();
-    });
+		expect(sent).toHaveLength(1);
+		expect(sent[0]?.startsWith(`${ESC}_tsp;r;`)).toBe(true);
+		expect(bodyOf(decodeSent(sent)[0])).toMatchObject({ features: ["adopt", "scroll"] });
+		host.dispose();
+	});
 
-    it("frames replies and events as OSC 877 when asked", () => {
-        const { host, sent } = createHost({ replyFraming: "osc" });
-        hello(host);
-        host.resize(120);
+	it("frames replies and events as OSC 877 when asked", () => {
+		const { host, sent } = createHost({ replyFraming: "osc" });
+		hello(host);
+		host.resize(120);
 
-        expect(sent).toHaveLength(2);
-        for (const message of sent) {
-            expect(message.startsWith(`${ESC}]877;tsp;`)).toBe(true);
-            expect(message.endsWith(`${ESC}\\`)).toBe(true);
-        }
-        expect(sentBodies(sent)).toMatchObject([
-            { r: "hello", v: 1, term: "tern" },
-            { ev: "resize", cols: 120 },
-        ]);
-        host.dispose();
-    });
+		expect(sent).toHaveLength(2);
+		for (const message of sent) {
+			expect(message.startsWith(`${ESC}]877;tsp;`)).toBe(true);
+			expect(message.endsWith(`${ESC}\\`)).toBe(true);
+		}
+		expect(sentBodies(sent)).toMatchObject([
+			{ r: "hello", v: 1, term: "tern" },
+			{ ev: "resize", cols: 120 },
+		]);
+		host.dispose();
+	});
 
-    it("answers a hello query with the Zeta v1 capabilities", () => {
-        const { host, sent } = createHost();
-        hello(host);
+	it("answers a hello query with the Zeta v1 capabilities", () => {
+		const { host, sent } = createHost();
+		hello(host);
 
-        const replies = decodeSent(sent);
-        expect(replies).toHaveLength(1);
-        expect(replies[0]?.verb).toBe("r");
-        expect(bodyOf(replies[0])).toMatchObject({
-            r: "hello",
-            v: 1,
-            term: "tern",
-            features: [],
-            apc: 65536,
-            credits: 2,
-            cols: 100,
-            dark: true,
-            reduceMotion: false,
-            kinds: [...TSP_KINDS],
-        });
-        expect(host.getSnapshot().helloSeen).toBe(true);
-        expect(host.getSnapshot().active).toBe(false);
-        host.dispose();
-    });
+		const replies = decodeSent(sent);
+		expect(replies).toHaveLength(1);
+		expect(replies[0]?.verb).toBe("r");
+		expect(bodyOf(replies[0])).toMatchObject({
+			r: "hello",
+			v: 1,
+			term: "tern",
+			ver: "1.5.19",
+			features: [],
+			cell: { w: 8, h: 16 },
+			hour12: false,
+			apc: 65536,
+			credits: 2,
+			cols: 100,
+			dark: true,
+			reduceMotion: false,
+			kinds: [...TSP_KINDS],
+		});
+		expect(host.getSnapshot().helloSeen).toBe(true);
+		expect(host.getSnapshot().active).toBe(false);
+		host.dispose();
+	});
 
-    it("answers a hello query split across writes", () => {
-        const encoded = guest("q", { q: "hello", v: [1], app: "zetacode" });
-        for (let split = 0; split <= encoded.length; split++) {
-            const { host, sent } = createHost();
-            host.accept(encoded.slice(0, split));
-            host.accept(encoded.slice(split));
+	it("answers a hello query split across writes", () => {
+		const encoded = guest("q", { q: "hello", v: [1], app: "zetacode" });
+		for (let split = 0; split <= encoded.length; split++) {
+			const { host, sent } = createHost();
+			host.accept(encoded.slice(0, split));
+			host.accept(encoded.slice(split));
 
-            const replies = decodeSent(sent);
-            expect(replies, `split ${split}`).toHaveLength(1);
-            expect(bodyOf(replies[0]), `split ${split}`).toMatchObject({ r: "hello", v: 1, term: "tern" });
-            host.dispose();
-        }
-    });
+			const replies = decodeSent(sent);
+			expect(replies, `split ${split}`).toHaveLength(1);
+			expect(bodyOf(replies[0]), `split ${split}`).toMatchObject({ r: "hello", v: 1, term: "tern" });
+			host.dispose();
+		}
+	});
 
-    it("reassembles a chunked hello query", () => {
-        const query = JSON.stringify({ q: "hello", v: [1], app: "zetacode" });
-        const head = `${ESC}_tsp;q;`;
-        const split = Math.floor(query.length / 2);
-        const firstChunk = `${head}c=1;m=1;${query.slice(0, split)}${ESC}\\`;
-        const secondChunk = `${head}c=1;${query.slice(split)}${ESC}\\`;
-        const { host, sent } = createHost();
+	it("reassembles a chunked hello query", () => {
+		const query = JSON.stringify({ q: "hello", v: [1], app: "zetacode" });
+		const head = `${ESC}_tsp;q;`;
+		const split = Math.floor(query.length / 2);
+		const firstChunk = `${head}c=1;m=1;${query.slice(0, split)}${ESC}\\`;
+		const secondChunk = `${head}c=1;${query.slice(split)}${ESC}\\`;
+		const { host, sent } = createHost();
 
-        host.accept(firstChunk);
-        expect(sent).toHaveLength(0);
-        host.accept(secondChunk);
-        expect(bodyOf(decodeSent(sent)[0])).toMatchObject({ r: "hello", v: 1, term: "tern" });
-        host.dispose();
-    });
+		host.accept(firstChunk);
+		expect(sent).toHaveLength(0);
+		host.accept(secondChunk);
+		expect(bodyOf(decodeSent(sent)[0])).toMatchObject({ r: "hello", v: 1, term: "tern" });
+		host.dispose();
+	});
 });
 
 describe("TspHost frames", () => {
-    it("answers hello and acknowledges a frame from one fake-guest write", () => {
-        const { host, sent } = createHost();
-        host.accept(
-            guest("q", { q: "hello", v: [1], app: "zetacode" }) +
-                guest("o", { id: "main", mode: "screen" }) +
-                guest("f", {
-                    sf: "main",
-                    s: 1,
-                    ops: [["add", "n1", "main", null, { id: "n1", k: "text", p: { text: "hi" } }]],
-                })
-        );
+	it("answers hello and acknowledges a frame from one fake-guest write", () => {
+		const { host, sent } = createHost();
+		host.accept(
+			guest("q", { q: "hello", v: [1], app: "zetacode" }) +
+				guest("o", { id: "main", mode: "screen" }) +
+				guest("f", {
+					sf: "main",
+					s: 1,
+					ops: [["add", "n1", "main", null, { id: "n1", k: "text", p: { text: "hi" } }]],
+				}),
+		);
 
-        const messages = decodeSent(sent);
-        expect(messages.some((message) => message.verb === "r")).toBe(true);
-        expect(sentBodies(sent)).toContainEqual({ ev: "ack", sf: "main", s: 1 });
-        expect(host.getSnapshot().active).toBe(true);
-        expect(host.getSnapshot().surfaces[0]?.nodes.get("n1")?.p.text).toBe("hi");
-        host.dispose();
-    });
+		const messages = decodeSent(sent);
+		expect(messages.some(message => message.verb === "r")).toBe(true);
+		expect(sentBodies(sent)).toContainEqual({ ev: "ack", sf: "main", s: 1 });
+		expect(host.getSnapshot().active).toBe(true);
+		expect(host.getSnapshot().surfaces[0]?.nodes.get("n1")?.p.text).toBe("hi");
+		host.dispose();
+	});
 
-    it("applies add/set/move/del/settle/reveal/scroll/focus to an immutable document", () => {
-        const { host } = createHost();
-        hello(host);
-        host.accept(guest("o", { id: "main", mode: "screen", title: "Zeta" }));
-        host.accept(
-            guest("f", {
-                sf: "main",
-                s: 1,
-                ops: [
-                    ["add", "n1", "main", null, { id: "n1", k: "text", p: { text: "one" } }],
-                    ["add", "n2", "main", null, { id: "n2", k: "card", p: { title: "two" } }],
-                    ["move", "n2", "main", "n1"],
-                    ["set", "n1", { text: "hello", tone: "accent" }],
-                    ["settle", "n1"],
-                    ["reveal", "n1", "end"],
-                    ["scroll", "n1", "page-down"],
-                    ["focus", "n2"],
-                ],
-            })
-        );
+	it("applies add/set/move/del/settle/reveal/scroll/focus to an immutable document", () => {
+		const { host } = createHost();
+		hello(host);
+		host.accept(guest("o", { id: "main", mode: "screen", title: "Zeta" }));
+		host.accept(
+			guest("f", {
+				sf: "main",
+				s: 1,
+				ops: [
+					["add", "n1", "main", null, { id: "n1", k: "text", p: { text: "one" } }],
+					["add", "n2", "main", null, { id: "n2", k: "card", p: { title: "two" } }],
+					["move", "n2", "main", "n1"],
+					["set", "n1", { text: "hello", tone: "accent" }],
+					["settle", "n1"],
+					["reveal", "n1", "end"],
+					["scroll", "n1", "page-down"],
+					["focus", "n2"],
+				],
+			}),
+		);
 
-        const snapshot = host.getSnapshot();
-        expect(snapshot.active).toBe(true);
-        expect(snapshot.activeSurfaceId).toBe("main");
-        const surface = snapshot.surfaces[0]!;
-        expect(surface.mode).toBe("screen");
-        expect(surface.title).toBe("Zeta");
-        expect(surface.seq).toBe(1);
-        expect(surface.focusedId).toBe("n2");
-        expect(surface.nodes.get("main")?.children).toEqual(["n2", "n1"]);
-        const node = surface.nodes.get("n1")!;
-        expect(node.p).toEqual({ text: "hello", tone: "accent" });
-        expect(node.settled).toBe(true);
-        expect(node.reveal).toBe("end");
-        expect(node.scroll).toBe("page-down");
+		const snapshot = host.getSnapshot();
+		expect(snapshot.active).toBe(true);
+		expect(snapshot.activeSurfaceId).toBe("main");
+		const surface = snapshot.surfaces[0]!;
+		expect(surface.mode).toBe("screen");
+		expect(surface.title).toBe("Zeta");
+		expect(surface.seq).toBe(1);
+		expect(surface.focusedId).toBe("n2");
+		expect(surface.nodes.get("main")?.children).toEqual(["n2", "n1"]);
+		const node = surface.nodes.get("n1")!;
+		expect(node.p).toEqual({ text: "hello", tone: "accent" });
+		expect(node.settled).toBe(true);
+		expect(node.reveal).toBe("end");
+		expect(node.scroll).toBe("page-down");
 
-        host.accept(guest("f", { sf: "main", s: 2, ops: [["del", "n1"]] }));
-        const current = host.getSnapshot().surfaces[0]!;
-        expect(current.nodes.has("n1")).toBe(false);
-        expect(current.nodes.get("main")?.children).toEqual(["n2"]);
-        // The snapshot handed out before the delete still owns its own map.
-        expect(surface.nodes.has("n1")).toBe(true);
-        expect(surface.nodes.get("n1")?.settled).toBe(true);
-        host.dispose();
-    });
+		host.accept(guest("f", { sf: "main", s: 2, ops: [["del", "n1"]] }));
+		const current = host.getSnapshot().surfaces[0]!;
+		expect(current.nodes.has("n1")).toBe(false);
+		expect(current.nodes.get("main")?.children).toEqual(["n2"]);
+		// The snapshot handed out before the delete still owns its own map.
+		expect(surface.nodes.has("n1")).toBe(true);
+		expect(surface.nodes.get("n1")?.settled).toBe(true);
+		host.dispose();
+	});
 
-    it("accepts flow surfaces from the upstream SDK", () => {
-        const { host } = createHost();
-        hello(host);
-        host.accept(guest("o", { id: "flow", mode: "flow", listen: false }));
+	it("accepts flow surfaces from the upstream SDK", () => {
+		const { host } = createHost();
+		hello(host);
+		host.accept(guest("o", { id: "flow", mode: "flow", listen: false }));
 
-        const surface = host.getSnapshot().surfaces[0]!;
-        expect(surface.mode).toBe("flow");
-        host.dispose();
-    });
+		const surface = host.getSnapshot().surfaces[0]!;
+		expect(surface.mode).toBe("flow");
+		host.dispose();
+	});
 
-    it("activates a live surface for the mount tab strip", () => {
-        const { host } = createHost();
-        hello(host);
-        host.accept(guest("o", { id: "first", mode: "inline" }));
-        host.accept(guest("o", { id: "second", mode: "screen", title: "Second" }));
-        expect(host.getSnapshot().activeSurfaceId).toBe("second");
-        host.activateSurface("first");
-        expect(host.getSnapshot().activeSurfaceId).toBe("first");
-        host.dispose();
-    });
+	it("activates a live surface for the mount tab strip", () => {
+		const { host } = createHost();
+		hello(host);
+		host.accept(guest("o", { id: "first", mode: "inline" }));
+		host.accept(guest("o", { id: "second", mode: "screen", title: "Second" }));
+		expect(host.getSnapshot().activeSurfaceId).toBe("second");
+		host.activateSurface("first");
+		expect(host.getSnapshot().activeSurfaceId).toBe("first");
+		host.dispose();
+	});
 
-    it("closes a closable chrome surface and notifies the guest", () => {
-        const { host, sent } = createHost();
-        hello(host);
-        host.accept(guest("o", { id: "first", mode: "inline", closable: true }));
-        host.accept(guest("o", { id: "second", mode: "screen", closable: true }));
-        host.closeSurface("second");
+	it("closes a closable chrome surface and notifies the guest", () => {
+		const { host, sent } = createHost();
+		hello(host);
+		host.accept(guest("o", { id: "first", mode: "inline", closable: true }));
+		host.accept(guest("o", { id: "second", mode: "screen", closable: true }));
+		host.closeSurface("second");
 
-        const snapshot = host.getSnapshot();
-        expect(snapshot.surfaces.map(surface => surface.id)).toEqual(["first"]);
-        expect(snapshot.activeSurfaceId).toBe("first");
-        expect(sentBodies(sent)).toContainEqual({ ev: "gone", sf: "second", ids: ["second"] });
-        host.dispose();
-    });
+		const snapshot = host.getSnapshot();
+		expect(snapshot.surfaces.map(surface => surface.id)).toEqual(["first"]);
+		expect(snapshot.activeSurfaceId).toBe("first");
+		expect(sentBodies(sent)).toContainEqual({ ev: "gone", sf: "second", ids: ["second"] });
+		host.dispose();
+	});
 
-    it("stores and removes program stylesheets", () => {
-        const { host } = createHost();
-        hello(host);
-        host.accept(guest("o", { id: "styled", mode: "inline" }));
-        host.accept(guest("s", { sf: "styled", name: "theme", css: ".x{color:red}" }));
-        expect(host.getSnapshot().surfaces[0]?.styles?.get("theme")).toBe(".x{color:red}");
-        host.accept(guest("s", { sf: "styled", name: "theme" }));
-        expect(host.getSnapshot().surfaces[0]?.styles?.has("theme")).toBe(false);
-        host.dispose();
-    });
+	it("stores and removes program stylesheets", () => {
+		const { host } = createHost();
+		hello(host);
+		host.accept(guest("o", { id: "styled", mode: "inline" }));
+		host.accept(guest("s", { sf: "styled", name: "theme", css: ".x{color:red}" }));
+		expect(host.getSnapshot().surfaces[0]?.styles?.get("theme")).toBe(".x{color:red}");
+		host.accept(guest("s", { sf: "styled", name: "theme" }));
+		expect(host.getSnapshot().surfaces[0]?.styles?.has("theme")).toBe(false);
+		host.dispose();
+	});
 
-    it("adds the three regions under the surface root", () => {
-        const { host } = createHost();
-        hello(host);
-        host.accept(guest("o", { id: "term-1", mode: "inline" }));
-        host.accept(
-            guest("f", {
-                sf: "term-1",
-                s: 1,
-                ops: [
-                    ["add", "main", "term-1", null, { id: "main", k: "col" }],
-                    ["add", "dock", "term-1", null, { id: "dock", k: "col" }],
-                    ["add", "layer", "term-1", null, { id: "layer", k: "col" }],
-                    ["add", "text-1", "main", null, { id: "text-1", k: "text", p: { text: "hi" } }],
-                ],
-            })
-        );
+	it("adds the three regions under the surface root", () => {
+		const { host } = createHost();
+		hello(host);
+		host.accept(guest("o", { id: "term-1", mode: "inline" }));
+		host.accept(
+			guest("f", {
+				sf: "term-1",
+				s: 1,
+				ops: [
+					["add", "main", "term-1", null, { id: "main", k: "col" }],
+					["add", "dock", "term-1", null, { id: "dock", k: "col" }],
+					["add", "layer", "term-1", null, { id: "layer", k: "col" }],
+					["add", "text-1", "main", null, { id: "text-1", k: "text", p: { text: "hi" } }],
+				],
+			}),
+		);
 
-        const surface = host.getSnapshot().surfaces[0]!;
-        expect(surface.rootId).toBe("term-1");
-        expect(surface.nodes.get("term-1")?.children).toEqual(["main", "dock", "layer"]);
-        expect(surface.nodes.get("main")?.children).toEqual(["text-1"]);
-        expect(surface.nodes.get("text-1")?.p.text).toBe("hi");
-        host.dispose();
-    });
+		const surface = host.getSnapshot().surfaces[0]!;
+		expect(surface.rootId).toBe("term-1");
+		expect(surface.nodes.get("term-1")?.children).toEqual(["main", "dock", "layer"]);
+		expect(surface.nodes.get("main")?.children).toEqual(["text-1"]);
+		expect(surface.nodes.get("text-1")?.p.text).toBe("hi");
+		host.dispose();
+	});
 
-    it("acknowledges every applied frame and reports bad ops", () => {
-        const { host, sent } = createHost();
-        hello(host);
-        host.accept(guest("o", { id: "main", mode: "inline" }));
-        sent.length = 0;
+	it("acknowledges every applied frame and reports bad ops", () => {
+		const { host, sent } = createHost();
+		hello(host);
+		host.accept(guest("o", { id: "main", mode: "inline" }));
+		sent.length = 0;
 
-        host.accept(guest("f", { sf: "main", s: 4, ops: [["bogus"]] }));
-        let events = sentBodies(sent);
-        expect(events).toContainEqual(expect.objectContaining({ ev: "error", sf: "main", s: 4, op: 0 }));
-        expect(events).toContainEqual({ ev: "ack", sf: "main", s: 4 });
+		host.accept(guest("f", { sf: "main", s: 4, ops: [["bogus"]] }));
+		let events = sentBodies(sent);
+		expect(events).toContainEqual(expect.objectContaining({ ev: "error", sf: "main", s: 4, op: 0 }));
+		expect(events).toContainEqual({ ev: "ack", sf: "main", s: 4 });
 
-        sent.length = 0;
-        host.accept(guest("f", { sf: "main", s: 5, ops: [] }));
-        events = sentBodies(sent);
-        expect(events).toEqual([{ ev: "ack", sf: "main", s: 5 }]);
-        host.dispose();
-    });
+		sent.length = 0;
+		host.accept(guest("f", { sf: "main", s: 5, ops: [] }));
+		events = sentBodies(sent);
+		expect(events).toEqual([{ ev: "ack", sf: "main", s: 5 }]);
+		host.dispose();
+	});
 
-    it("opens a surface from a frame without an explicit open", () => {
-        const { host } = createHost();
-        host.accept(guest("f", { sf: "main", s: 1, ops: [] }));
+	it("opens a surface from a frame without an explicit open", () => {
+		const { host } = createHost();
+		host.accept(guest("f", { sf: "main", s: 1, ops: [] }));
 
-        const snapshot = host.getSnapshot();
-        expect(snapshot.active).toBe(true);
-        expect(snapshot.surfaces[0]?.rootId).toBe("main");
-        expect(snapshot.surfaces[0]?.nodes.get("main")?.k).toBe("col");
-        host.dispose();
-    });
+		const snapshot = host.getSnapshot();
+		expect(snapshot.active).toBe(true);
+		expect(snapshot.surfaces[0]?.rootId).toBe("main");
+		expect(snapshot.surfaces[0]?.nodes.get("main")?.k).toBe("col");
+		host.dispose();
+	});
 
-    it("drops malformed frames without acknowledging them", () => {
-        const { host, sent } = createHost();
-        hello(host);
-        const before = sent.length;
+	it("drops malformed frames without acknowledging them", () => {
+		const { host, sent } = createHost();
+		hello(host);
+		const before = sent.length;
 
-        host.accept(`${ESC}_tsp;f;;not-json${ESC}\\`);
-        host.accept(guest("f", { sf: "main" }));
-        host.accept(guest("f", { sf: "main", s: 1, ops: "nope" }));
+		host.accept(`${ESC}_tsp;f;;not-json${ESC}\\`);
+		host.accept(guest("f", { sf: "main" }));
+		host.accept(guest("f", { sf: "main", s: 1, ops: "nope" }));
 
-        expect(sent.length).toBe(before);
-        expect(host.getSnapshot().active).toBe(false);
-        host.dispose();
-    });
+		expect(sent.length).toBe(before);
+		expect(host.getSnapshot().active).toBe(false);
+		host.dispose();
+	});
 
-    it("closes a surface and returns the terminal to ANSI", () => {
-        const { host } = createHost();
-        host.accept(guest("o", { id: "main", mode: "screen" }));
-        expect(host.getSnapshot().active).toBe(true);
+	it("closes a surface and returns the terminal to ANSI", () => {
+		const { host } = createHost();
+		host.accept(guest("o", { id: "main", mode: "screen" }));
+		expect(host.getSnapshot().active).toBe(true);
 
-        host.accept(guest("x", { id: "main", keep: false }));
-        const snapshot = host.getSnapshot();
-        expect(snapshot.active).toBe(false);
-        expect(snapshot.surfaces).toHaveLength(0);
-        host.dispose();
-    });
+		host.accept(guest("x", { id: "main", keep: false }));
+		const snapshot = host.getSnapshot();
+		expect(snapshot.active).toBe(false);
+		expect(snapshot.surfaces).toHaveLength(0);
+		host.dispose();
+	});
 
-    it("applies a background inline frame without covering the screen surface", () => {
-        const { host, sent } = createHost();
-        host.accept(guest("o", { id: "inline-1", mode: "inline" }));
-        host.accept(guest("o", { id: "screen-1", mode: "screen" }));
-        expect(host.getSnapshot().activeSurfaceId).toBe("screen-1");
+	it("applies a background inline frame without covering the screen surface", () => {
+		const { host, sent } = createHost();
+		host.accept(guest("o", { id: "inline-1", mode: "inline" }));
+		host.accept(guest("o", { id: "screen-1", mode: "screen" }));
+		expect(host.getSnapshot().activeSurfaceId).toBe("screen-1");
 
-        host.accept(
-            guest("f", {
-                sf: "inline-1",
-                s: 1,
-                ops: [["add", "background-1", "inline-1", null, { id: "background-1", k: "text" }]],
-            })
-        );
-        let snapshot = host.getSnapshot();
-        expect(snapshot.activeSurfaceId).toBe("screen-1");
-        expect(snapshot.surfaces.find((surface) => surface.id === "inline-1")?.nodes.has("background-1")).toBe(true);
-        expect(sentBodies(sent)).toEqual([{ ev: "ack", sf: "inline-1", s: 1 }]);
+		host.accept(
+			guest("f", {
+				sf: "inline-1",
+				s: 1,
+				ops: [["add", "background-1", "inline-1", null, { id: "background-1", k: "text" }]],
+			}),
+		);
+		let snapshot = host.getSnapshot();
+		expect(snapshot.activeSurfaceId).toBe("screen-1");
+		expect(snapshot.surfaces.find(surface => surface.id === "inline-1")?.nodes.has("background-1")).toBe(true);
+		expect(sentBodies(sent)).toEqual([{ ev: "ack", sf: "inline-1", s: 1 }]);
 
-        host.accept(guest("x", { id: "screen-1", keep: false }));
-        snapshot = host.getSnapshot();
-        expect(snapshot.activeSurfaceId).toBe("inline-1");
-        host.dispose();
-    });
+		host.accept(guest("x", { id: "screen-1", keep: false }));
+		snapshot = host.getSnapshot();
+		expect(snapshot.activeSurfaceId).toBe("inline-1");
+		host.dispose();
+	});
 
-    it("closes a screen surface back to the inline surface underneath", () => {
-        const { host } = createHost();
-        host.accept(guest("o", { id: "inline-1", mode: "inline" }));
-        host.accept(guest("o", { id: "screen-1", mode: "screen" }));
-        expect(host.getSnapshot().activeSurfaceId).toBe("screen-1");
+	it("closes a screen surface back to the inline surface underneath", () => {
+		const { host } = createHost();
+		host.accept(guest("o", { id: "inline-1", mode: "inline" }));
+		host.accept(guest("o", { id: "screen-1", mode: "screen" }));
+		expect(host.getSnapshot().activeSurfaceId).toBe("screen-1");
 
-        host.accept(guest("x", { id: "screen-1", keep: false }));
-        let snapshot = host.getSnapshot();
-        expect(snapshot.active).toBe(true);
-        expect(snapshot.activeSurfaceId).toBe("inline-1");
-        expect(snapshot.surfaces.map((surface) => surface.id)).toEqual(["inline-1"]);
+		host.accept(guest("x", { id: "screen-1", keep: false }));
+		let snapshot = host.getSnapshot();
+		expect(snapshot.active).toBe(true);
+		expect(snapshot.activeSurfaceId).toBe("inline-1");
+		expect(snapshot.surfaces.map(surface => surface.id)).toEqual(["inline-1"]);
 
-        host.accept(guest("x", { id: "inline-1", keep: true }));
-        snapshot = host.getSnapshot();
-        expect(snapshot.active).toBe(false);
-        expect(snapshot.activeSurfaceId).toBeNull();
-        host.dispose();
-    });
+		host.accept(guest("x", { id: "inline-1", keep: true }));
+		snapshot = host.getSnapshot();
+		expect(snapshot.active).toBe(false);
+		expect(snapshot.activeSurfaceId).toBeNull();
+		host.dispose();
+	});
 
-    it("keeps main on a keep-close and adopts it on the next open", () => {
-        const { host } = createHost();
-        hello(host);
-        host.accept(guest("o", { id: "term-1", mode: "inline", title: "Zeta" }));
-        host.accept(
-            guest("f", {
-                sf: "term-1",
-                s: 1,
-                ops: [
-                    ["add", "main", "term-1", null, { id: "main", k: "col" }],
-                    ["add", "dock", "term-1", null, { id: "dock", k: "col" }],
-                    ["add", "layer", "term-1", null, { id: "layer", k: "col" }],
-                    ["add", "text-1", "main", null, { id: "text-1", k: "text", p: { text: "kept" } }],
-                    ["focus", "text-1"],
-                ],
-            })
-        );
+	it("keeps main on a keep-close and adopts it on the next open", () => {
+		const { host } = createHost();
+		hello(host);
+		host.accept(guest("o", { id: "term-1", mode: "inline", title: "Zeta" }));
+		host.accept(
+			guest("f", {
+				sf: "term-1",
+				s: 1,
+				ops: [
+					["add", "main", "term-1", null, { id: "main", k: "col" }],
+					["add", "dock", "term-1", null, { id: "dock", k: "col" }],
+					["add", "layer", "term-1", null, { id: "layer", k: "col" }],
+					["add", "text-1", "main", null, { id: "text-1", k: "text", p: { text: "kept" } }],
+					["focus", "text-1"],
+				],
+			}),
+		);
 
-        host.accept(guest("x", { id: "term-1", keep: true }));
-        let snapshot = host.getSnapshot();
-        expect(snapshot.active).toBe(false);
-        expect(snapshot.activeSurfaceId).toBeNull();
-        const kept = snapshot.surfaces[0]!;
-        expect(kept.kept).toBe(true);
-        expect(kept.focusedId).toBeNull();
-        expect(kept.nodes.has("main")).toBe(true);
-        expect(kept.nodes.has("text-1")).toBe(true);
-        expect(kept.nodes.has("dock")).toBe(false);
-        expect(kept.nodes.has("layer")).toBe(false);
+		host.accept(guest("x", { id: "term-1", keep: true }));
+		let snapshot = host.getSnapshot();
+		expect(snapshot.active).toBe(false);
+		expect(snapshot.activeSurfaceId).toBeNull();
+		const kept = snapshot.surfaces[0]!;
+		expect(kept.kept).toBe(true);
+		expect(kept.focusedId).toBeNull();
+		expect(kept.nodes.has("main")).toBe(true);
+		expect(kept.nodes.has("text-1")).toBe(true);
+		expect(kept.nodes.has("dock")).toBe(false);
+		expect(kept.nodes.has("layer")).toBe(false);
 
-        host.accept(guest("o", { id: "term-1", mode: "inline", adopt: true }));
-        snapshot = host.getSnapshot();
-        expect(snapshot.active).toBe(true);
-        expect(snapshot.activeSurfaceId).toBe("term-1");
-        expect(snapshot.surfaces[0]?.kept).toBe(false);
-        expect(snapshot.surfaces[0]?.title).toBe("Zeta");
-        expect(snapshot.surfaces[0]?.nodes.get("text-1")?.p.text).toBe("kept");
+		host.accept(guest("o", { id: "term-1", mode: "inline", adopt: true }));
+		snapshot = host.getSnapshot();
+		expect(snapshot.active).toBe(true);
+		expect(snapshot.activeSurfaceId).toBe("term-1");
+		expect(snapshot.surfaces[0]?.kept).toBe(false);
+		expect(snapshot.surfaces[0]?.title).toBe("Zeta");
+		expect(snapshot.surfaces[0]?.nodes.get("text-1")?.p.text).toBe("kept");
 
-        host.accept(guest("f", { sf: "term-1", s: 2, ops: [["add", "dock", "term-1", null, { id: "dock", k: "col" }]] }));
-        expect(host.getSnapshot().surfaces[0]?.nodes.has("dock")).toBe(true);
-        host.dispose();
-    });
+		host.accept(guest("f", { sf: "term-1", s: 2, ops: [["add", "dock", "term-1", null, { id: "dock", k: "col" }]] }));
+		expect(host.getSnapshot().surfaces[0]?.nodes.has("dock")).toBe(true);
+		host.dispose();
+	});
 
-    it("resets documents and framing for a new pty stream", () => {
-        const { host } = createHost();
-        hello(host);
-        host.accept(guest("o", { id: "main", mode: "inline" }));
-        host.accept(guest("f", { sf: "main", s: 1, ops: [] }));
-        expect(host.getSnapshot().active).toBe(true);
+	it("resets documents and framing for a new pty stream", () => {
+		const { host } = createHost();
+		hello(host);
+		host.accept(guest("o", { id: "main", mode: "inline" }));
+		host.accept(guest("f", { sf: "main", s: 1, ops: [] }));
+		expect(host.getSnapshot().active).toBe(true);
 
-        host.reset();
-        const snapshot = host.getSnapshot();
-        expect(snapshot.active).toBe(false);
-        expect(snapshot.helloSeen).toBe(false);
-        expect(snapshot.surfaces).toHaveLength(0);
-        host.dispose();
-    });
+		host.reset();
+		const snapshot = host.getSnapshot();
+		expect(snapshot.active).toBe(false);
+		expect(snapshot.helloSeen).toBe(false);
+		expect(snapshot.surfaces).toHaveLength(0);
+		host.dispose();
+	});
 });
 
 describe("TspHost limits", () => {
-    it("reports an oversized frame without acknowledging it", () => {
-        const { host, sent } = createHost();
-        hello(host);
-        host.accept(guest("o", { id: "main", mode: "inline" }));
-        sent.length = 0;
+	it("reports an oversized frame without acknowledging it", () => {
+		const { host, sent } = createHost();
+		hello(host);
+		host.accept(guest("o", { id: "main", mode: "inline" }));
+		sent.length = 0;
 
-        const ops = Array.from({ length: TSP_MAX_OPS_PER_FRAME + 1 }, () => []);
-        host.accept(guest("f", { sf: "main", s: 1, ops }));
+		const ops = Array.from({ length: TSP_MAX_OPS_PER_FRAME + 1 }, () => []);
+		host.accept(guest("f", { sf: "main", s: 1, ops }));
 
-        const events = sentBodies(sent);
-        expect(events).toContainEqual(expect.objectContaining({ ev: "error", sf: "main", s: 1, msg: "frame op limit" }));
-        expect(events).not.toContainEqual(expect.objectContaining({ ev: "ack" }));
-        host.dispose();
-    });
+		const events = sentBodies(sent);
+		expect(events).toContainEqual(expect.objectContaining({ ev: "error", sf: "main", s: 1, msg: "frame op limit" }));
+		expect(events).not.toContainEqual(expect.objectContaining({ ev: "ack" }));
+		host.dispose();
+	});
 
-    it("reports a malformed oversized subtree without applying it", () => {
-        const { host, sent } = createHost();
-        hello(host);
-        host.accept(guest("o", { id: "main", mode: "inline" }));
-        sent.length = 0;
+	it("reports a malformed oversized subtree without applying it", () => {
+		const { host, sent } = createHost();
+		hello(host);
+		host.accept(guest("o", { id: "main", mode: "inline" }));
+		sent.length = 0;
 
-        const children = Array.from({ length: TSP_MAX_NODES_PER_SURFACE }, (_, i) => ({
-            id: `n${i}`,
-            k: "text",
-        }));
-        host.accept(
-            guest("f", {
-                sf: "main",
-                s: 1,
-                ops: [["add", "tree", "main", null, { id: "tree", k: "col", c: children }]],
-            })
-        );
+		const children = Array.from({ length: TSP_MAX_NODES_PER_SURFACE }, (_, i) => ({
+			id: `n${i}`,
+			k: "text",
+		}));
+		host.accept(
+			guest("f", {
+				sf: "main",
+				s: 1,
+				ops: [["add", "tree", "main", null, { id: "tree", k: "col", c: children }]],
+			}),
+		);
 
-        const events = sentBodies(sent);
-        expect(events).toContainEqual(expect.objectContaining({ ev: "error", sf: "main", s: 1, op: 0, msg: "node limit" }));
-        expect(events).toContainEqual({ ev: "ack", sf: "main", s: 1 });
-        const surface = host.getSnapshot().surfaces[0]!;
-        expect(surface.nodes.has("tree")).toBe(false);
-        expect(surface.nodes.has("n0")).toBe(false);
-        host.dispose();
-    });
+		const events = sentBodies(sent);
+		expect(events).toContainEqual(
+			expect.objectContaining({ ev: "error", sf: "main", s: 1, op: 0, msg: "node limit" }),
+		);
+		expect(events).toContainEqual({ ev: "ack", sf: "main", s: 1 });
+		const surface = host.getSnapshot().surfaces[0]!;
+		expect(surface.nodes.has("tree")).toBe(false);
+		expect(surface.nodes.has("n0")).toBe(false);
+		host.dispose();
+	});
 
-    it("refuses a ninth surface and reports a frame for it", () => {
-        const { host, sent } = createHost();
-        hello(host);
-        for (let i = 0; i < TSP_MAX_SURFACES; i++) {
-            host.accept(guest("o", { id: `sf-${i}`, mode: "inline" }));
-        }
-        expect(host.getSnapshot().surfaces).toHaveLength(TSP_MAX_SURFACES);
-        host.accept(guest("o", { id: "sf-extra", mode: "inline" }));
-        expect(host.getSnapshot().surfaces).toHaveLength(TSP_MAX_SURFACES);
+	it("refuses a ninth surface and reports a frame for it", () => {
+		const { host, sent } = createHost();
+		hello(host);
+		for (let i = 0; i < TSP_MAX_SURFACES; i++) {
+			host.accept(guest("o", { id: `sf-${i}`, mode: "inline" }));
+		}
+		expect(host.getSnapshot().surfaces).toHaveLength(TSP_MAX_SURFACES);
+		host.accept(guest("o", { id: "sf-extra", mode: "inline" }));
+		expect(host.getSnapshot().surfaces).toHaveLength(TSP_MAX_SURFACES);
 
-        sent.length = 0;
-        host.accept(guest("f", { sf: "sf-extra", s: 1, ops: [] }));
-        expect(sentBodies(sent)).toEqual([expect.objectContaining({ ev: "error", sf: "sf-extra", msg: "surface limit" })]);
-        host.dispose();
-    });
+		sent.length = 0;
+		host.accept(guest("f", { sf: "sf-extra", s: 1, ops: [] }));
+		expect(sentBodies(sent)).toEqual([
+			expect.objectContaining({ ev: "error", sf: "sf-extra", msg: "surface limit" }),
+		]);
+		host.dispose();
+	});
 
-    it("rejects an add that duplicates a node outside the replaced subtree", () => {
-        const { host, sent } = createHost();
-        hello(host);
-        host.accept(guest("o", { id: "main", mode: "inline" }));
-        host.accept(
-            guest("f", {
-                sf: "main",
-                s: 1,
-                ops: [["add", "n1", "main", null, { id: "n1", k: "text", p: { text: "one" } }]],
-            })
-        );
-        sent.length = 0;
+	it("rejects an add that duplicates a node outside the replaced subtree", () => {
+		const { host, sent } = createHost();
+		hello(host);
+		host.accept(guest("o", { id: "main", mode: "inline" }));
+		host.accept(
+			guest("f", {
+				sf: "main",
+				s: 1,
+				ops: [["add", "n1", "main", null, { id: "n1", k: "text", p: { text: "one" } }]],
+			}),
+		);
+		sent.length = 0;
 
-        host.accept(
-            guest("f", {
-                sf: "main",
-                s: 2,
-                ops: [["add", "n2", "main", null, { id: "n2", k: "col", c: [{ id: "n1", k: "text" }] }]],
-            })
-        );
-        expect(sentBodies(sent)).toContainEqual(expect.objectContaining({ ev: "error", sf: "main", s: 2, op: 0 }));
-        const surface = host.getSnapshot().surfaces[0]!;
-        expect(surface.nodes.has("n2")).toBe(false);
-        expect(surface.nodes.get("n1")?.p.text).toBe("one");
-        host.dispose();
-    });
+		host.accept(
+			guest("f", {
+				sf: "main",
+				s: 2,
+				ops: [["add", "n2", "main", null, { id: "n2", k: "col", c: [{ id: "n1", k: "text" }] }]],
+			}),
+		);
+		expect(sentBodies(sent)).toContainEqual(expect.objectContaining({ ev: "error", sf: "main", s: 2, op: 0 }));
+		const surface = host.getSnapshot().surfaces[0]!;
+		expect(surface.nodes.has("n2")).toBe(false);
+		expect(surface.nodes.get("n1")?.p.text).toBe("one");
+		host.dispose();
+	});
 });
 
 describe("TspHost events", () => {
-    it("sends resize/theme/motion/visible/features only when the value changes", () => {
-        const { host, sent } = createHost();
-        hello(host);
-        sent.length = 0;
+	it("sends resize/theme/motion/visible/features only when the value changes", () => {
+		const { host, sent } = createHost();
+		hello(host);
+		sent.length = 0;
 
-        host.resize(120);
-        host.resize(120);
-        host.setTheme(false);
-        host.setTheme(false);
-        host.setReduceMotion(true);
-        host.setReduceMotion(true);
-        host.setVisible(false);
-        host.setVisible(false);
-        host.setFeatures(["alpha", "beta"]);
-        host.setFeatures(["alpha", "beta"]);
+		host.resize(120);
+		host.resize(120);
+		host.setTheme(false);
+		host.setTheme(false);
+		host.setReduceMotion(true);
+		host.setReduceMotion(true);
+		host.setVisible(false);
+		host.setVisible(false);
+		host.setFeatures(["alpha", "beta"]);
+		host.setFeatures(["alpha", "beta"]);
 
-        expect(sentBodies(sent)).toEqual([
-            { ev: "resize", cols: 120 },
-            { ev: "theme", dark: false },
-            { ev: "motion", reduce: true },
-            { ev: "visible", visible: false },
-            { ev: "features", features: ["alpha", "beta"] },
-        ]);
-        host.dispose();
-    });
+		expect(sentBodies(sent)).toEqual([
+			{ ev: "resize", cols: 120 },
+			{ ev: "theme", dark: false },
+			{ ev: "motion", reduce: true },
+			{ ev: "visible", visible: false },
+			{ ev: "features", features: ["alpha", "beta"] },
+		]);
+		host.dispose();
+	});
 
-    it("reports the live width in hello and in resize afterwards", () => {
-        const { host, sent } = createHost();
-        host.resize(120);
-        expect(host.getSnapshot().cols).toBe(120);
-        expect(sent).toHaveLength(0);
+	it("reports the live width in hello and in resize afterwards", () => {
+		const { host, sent } = createHost();
+		host.resize(120);
+		expect(host.getSnapshot().cols).toBe(120);
+		expect(sent).toHaveLength(0);
 
-        hello(host);
-        expect(bodyOf(decodeSent(sent)[0])).toMatchObject({ cols: 120 });
+		hello(host);
+		expect(bodyOf(decodeSent(sent)[0])).toMatchObject({ cols: 120 });
 
-        sent.length = 0;
-        host.resize(100);
-        expect(sentBodies(sent)).toEqual([{ ev: "resize", cols: 100 }]);
-        host.dispose();
-    });
+		sent.length = 0;
+		host.resize(100);
+		expect(sentBodies(sent)).toEqual([{ ev: "resize", cols: 100 }]);
+		host.dispose();
+	});
 });
 
 describe("TspHost fallback", () => {
-    it("stays ANSI when no open/frame follows hello", () => {
-        vi.useFakeTimers();
-        const { host, sent } = createHost();
-        hello(host);
-        expect(host.getSnapshot().fallback).toBe(false);
+	it("stays ANSI when no open/frame follows hello", () => {
+		vi.useFakeTimers();
+		const { host, sent } = createHost();
+		hello(host);
+		expect(host.getSnapshot().fallback).toBe(false);
 
-        vi.advanceTimersByTime(999);
-        expect(host.getSnapshot().fallback).toBe(false);
-        vi.advanceTimersByTime(1);
-        expect(host.getSnapshot().fallback).toBe(true);
-        expect(host.getSnapshot().active).toBe(false);
-        expect(decodeSent(sent)).toHaveLength(1);
+		vi.advanceTimersByTime(999);
+		expect(host.getSnapshot().fallback).toBe(false);
+		vi.advanceTimersByTime(1);
+		expect(host.getSnapshot().fallback).toBe(true);
+		expect(host.getSnapshot().active).toBe(false);
+		expect(decodeSent(sent)).toHaveLength(1);
 
-        host.accept(guest("o", { id: "main", mode: "inline" }));
-        expect(host.getSnapshot().active).toBe(true);
-        expect(host.getSnapshot().fallback).toBe(false);
-        host.dispose();
-    });
+		host.accept(guest("o", { id: "main", mode: "inline" }));
+		expect(host.getSnapshot().active).toBe(true);
+		expect(host.getSnapshot().fallback).toBe(false);
+		host.dispose();
+	});
 
-    it("cancels a pending fallback on reset and stops events on dispose", () => {
-        vi.useFakeTimers();
-        const { host, sent } = createHost();
-        hello(host);
-        host.reset();
-        vi.advanceTimersByTime(1000);
-        expect(host.getSnapshot().fallback).toBe(false);
-        expect(host.getSnapshot().helloSeen).toBe(false);
+	it("cancels a pending fallback on reset and stops events on dispose", () => {
+		vi.useFakeTimers();
+		const { host, sent } = createHost();
+		hello(host);
+		host.reset();
+		vi.advanceTimersByTime(1000);
+		expect(host.getSnapshot().fallback).toBe(false);
+		expect(host.getSnapshot().helloSeen).toBe(false);
 
-        hello(host);
-        sent.length = 0;
-        host.dispose();
-        expect(host.getSnapshot().disposed).toBe(true);
-        expect(host.getSnapshot().active).toBe(false);
-        vi.advanceTimersByTime(1000);
-        host.setTheme(true);
-        host.resize(200);
-        expect(sent).toHaveLength(0);
-        host.dispose();
-    });
+		hello(host);
+		sent.length = 0;
+		host.dispose();
+		expect(host.getSnapshot().disposed).toBe(true);
+		expect(host.getSnapshot().active).toBe(false);
+		vi.advanceTimersByTime(1000);
+		host.setTheme(true);
+		host.resize(200);
+		expect(sent).toHaveLength(0);
+		host.dispose();
+	});
 
-    it("passes ordinary ANSI through untouched without sending anything", () => {
-        const { host, sent } = createHost();
-        const input = "\x1b[1;31mred\x1b[0m\r\nplain text\n";
+	it("passes ordinary ANSI through untouched without sending anything", () => {
+		const { host, sent } = createHost();
+		const input = "\x1b[1;31mred\x1b[0m\r\nplain text\n";
 
-        expect(new TextDecoder().decode(host.accept(input))).toBe(input);
-        expect(sent).toHaveLength(0);
-        expect(host.getSnapshot().active).toBe(false);
-        host.dispose();
-    });
+		expect(new TextDecoder().decode(host.accept(input))).toBe(input);
+		expect(sent).toHaveLength(0);
+		expect(host.getSnapshot().active).toBe(false);
+		host.dispose();
+	});
 });

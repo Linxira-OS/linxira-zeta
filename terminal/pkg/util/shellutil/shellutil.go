@@ -249,6 +249,7 @@ func WaveshellLocalEnvVars(termType string) map[string]string {
 	}
 	// these are not necessary since they should be set with the swap token, but no harm in setting them here
 	rtn["TERM_PROGRAM"] = "tern"
+	rtn["TERM_PROGRAM_VERSION"] = wavebase.WaveVersion
 	rtn["ZETA_TERMINAL"] = "1"
 	rtn["ZETA_BROWSER_CDP_URL"] = "http://127.0.0.1:43155"
 	if os.Getenv("COLORTERM") == "" {
