@@ -42,6 +42,9 @@ async function terminate(command: string, signal: NodeJS.Signals): Promise<{ exi
 		printed += decoder.decode(value, { stream: true });
 	}
 
+	// Let the shell reach the exec'd program before signalling; otherwise the
+	// signal can race the next compound command on a loaded runner.
+	await Bun.sleep(50);
 	child.kill(signal);
 	const exitCode = await child.exited;
 	for (let read = await reader.read(); !read.done; read = await reader.read()) {
