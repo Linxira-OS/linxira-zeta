@@ -428,6 +428,7 @@ import { SESSION_INFO_SHEET, SessionInfo } from "../ui/overlays/panels/session-i
 import { JOBS_SHEET, JobsPanel } from "../ui/overlays/pickers/jobs-panel";
 import { hasExtensionLinks, LinkBrowser, type LinkReply } from "../ui/overlays/pickers/link-browser";
 import { sheetScreen, showSheet } from "../ui/overlays/sheet";
+import { findNode } from "../ui/styles/panels/common";
 import {
 	type BlockOptions,
 	type InputInterceptor,
@@ -5526,24 +5527,31 @@ export class InteractiveMode implements InteractiveModeContext {
 						handle.close();
 					},
 				}),
-			{ onClose: () => resolve(result) },
+			{
+				// The path field takes the keys: without this the sheet's root row is
+				// focused and printable keys find no `input` widget to edit.
+				focus: root => findNode(root, node => node.kind === "input") ?? root,
+				onClose: () => resolve(result),
+			},
 		);
 		return (await promise)?.path;
 	}
 
 	/**
-	 * The plan review's Save: write `planContent` to `presetPath`, or to a path the
-	 * operator picks (prefilled), and report it. The review stays open: its focus
-	 * comes back after the path prompt.
+	 * Export the plan to a chosen or preset path without resolving the review.
+	 * The review owns focus again when the path sheet closes, and a local save
+	 * from the review reports its destination on the review's own footer (the
+	 * open review obscures the transcript status line).
 	 */
 	async #savePlan(planContent: string, title: string, presetPath?: string): Promise<void> {
+		const review = presetPath === undefined ? this.#planReview : undefined;
 		let selectedPath = presetPath;
 		if (selectedPath === undefined) {
 			try {
 				selectedPath = await this.#promptPlanSavePath(planContent, title);
 			} finally {
-				const review = this.#planReviewOverlayHandle;
-				if (review && !review.closed) this.shell.focus(sheetScreen(this.shell, review));
+				const handle = this.#planReviewOverlayHandle;
+				if (handle && !handle.closed) this.shell.focus(sheetScreen(this.shell, handle));
 			}
 		}
 		if (!selectedPath) return;
@@ -5563,7 +5571,9 @@ export class InteractiveMode implements InteractiveModeContext {
 			);
 			return;
 		}
-		this.showStatus(`Saved plan to ${shortenPath(destination)}`);
+		const message = `Saved plan to ${shortenPath(destination)}`;
+		if (review && this.#planReview === review && !this.shell.native()) review.setSaveNotice(message);
+		this.showStatus(message);
 	}
 
 	async #openPlanInExternalEditor(planFilePath: string): Promise<void> {

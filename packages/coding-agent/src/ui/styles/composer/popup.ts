@@ -203,7 +203,7 @@ function paintPopup(node: UiNode, cx: PaintContext): Block {
 
 defineRolePainter("overlay", "zeta.autocomplete", paintPopup);
 
-/** Terminal-only display data for the modeless unified mention picker (`omp.mention-picker`). */
+/** Terminal-only display data for the modeless unified mention picker (`zetacode.mention-picker`). */
 export type MentionPopupTerm = {
 	readonly maxLines: number;
 	/** Leading glyph of each row by picker item id, styled in the row's color. */
@@ -426,4 +426,4 @@ function paintMentionPopup(node: UiNode, cx: PaintContext): Block {
 	return { rows };
 }
 
-defineRolePainter("picker", "omp.mention-picker", paintMentionPopup);
+defineRolePainter("picker", "zetacode.mention-picker", paintMentionPopup);
