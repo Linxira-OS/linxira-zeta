@@ -1,7 +1,7 @@
 /**
  * Tern mode: when zetacode runs inside a Tern pane (Tern exports `ZETA_PANE_SOCKET`
  * and `ZETA_PANE` into every pane), browser tabs open as browser
- * picture-in-pictures floating over omp's own pane and every tab helper drives
+ * picture-in-pictures floating over zeta's own pane and every tab helper drives
  * that PiP's native web view through the Tern daemon (`wire.ts`).
  */
 import { parseFlag } from "@linxiraos/pi-utils";

@@ -230,7 +230,7 @@ export function settleStartupRun(): void {
 }
 
 /**
- * Remove omp's record and latch reporting off at UI teardown, before the
+ * Remove zeta's record and latch reporting off at UI teardown, before the
  * terminal goes back to the shell. A `done` record would otherwise survive the
  * exit and advertise a result nobody is left to show.
  */

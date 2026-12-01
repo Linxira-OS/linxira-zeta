@@ -627,7 +627,7 @@ function asElementHandle(handle: unknown): ElementHandle | null {
 	return handle ? (handle as ElementHandle) : null;
 }
 
-/** ElementHandle enriched with omp's additional direct interaction and query methods. */
+/** ElementHandle enriched with zeta's additional direct interaction and query methods. */
 export type ActionableHandle = InteractionHandle & ElementQueryHelpers & { fill(value: string): Promise<void> };
 
 /**
@@ -2748,7 +2748,7 @@ export class WorkerCore {
 	#refuseOnRelay(helper: string, domain: string): void {
 		if (!this.#relay) return;
 		throw new ToolError(
-			`${helper} is not supported through the zetacode browser relay: Chrome's extension debugger API gives it no ${domain} domain. Open the page in omp's own browser (app: "chromium") to use it.`,
+			`${helper} is not supported through the zetacode browser relay: Chrome's extension debugger API gives it no ${domain} domain. Open the page in zeta's own browser (app: "chromium") to use it.`,
 		);
 	}
 

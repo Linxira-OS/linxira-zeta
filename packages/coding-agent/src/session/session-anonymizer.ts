@@ -39,7 +39,7 @@ export const ANONYMIZED_REVIEW_NOTE =
  * - `tool`/`name`/`customType`: code-chosen identifiers kept; MCP (user-configured) names tokenized.
  * - `content`: string or content blocks. `struct`: nested zetacode structure.
  * - `args`/`details`/`data`: tool-call args, tool-result details, custom-entry data — walked only
- *   for built-in tools / omp's own entries, otherwise opaque.
+ *   for built-in tools / zeta's own entries, otherwise opaque.
  * - `runtime`: the build stamp; version and commit kept, branch/diff/label tokenized.
  * - `judgment`: a journaled judge query; probabilities and counts kept, the state hash,
  *   question ids, and choice labels tokenized.
@@ -1558,7 +1558,7 @@ export class SessionAnonymizer {
 					? this.#struct(value, true)
 					: this.#opaque(value);
 			case "data":
-				// omp's execution log mirrors the tool call; every other custom entry is extension state.
+				// zeta's execution log mirrors the tool call; every other custom entry is extension state.
 				return parent.type === "custom" && parent.customType === "tool_execution_start" && isObject(value)
 					? this.#executionLog(value)
 					: this.#opaque(value);
@@ -1592,7 +1592,7 @@ export class SessionAnonymizer {
 					parent.type === "custom_message";
 				return this.#contentBlock(value, untrusted);
 			}
-			// Only structural rules descend; a scalar field holding an object is not omp's shape.
+			// Only structural rules descend; a scalar field holding an object is not zeta's shape.
 			const descends = rule === "struct" || rule === "enum" || rule === "id" || rule === "path" || rule === "tool";
 			if (rule === "transforms") {
 				// Provider input transformations address transcript slots (`messages.3.content.0`), not files.
@@ -1659,7 +1659,7 @@ export class SessionAnonymizer {
 			case "customType":
 				return /^[a-z][a-z0-9_:.-]{0,63}$/.test(value) ? value : this.placeholder(value);
 			default:
-				// `num`, `text`, `content`: a string here is turn content (or not omp's shape).
+				// `num`, `text`, `content`: a string here is turn content (or not zeta's shape).
 				return this.redactText(value);
 		}
 	}

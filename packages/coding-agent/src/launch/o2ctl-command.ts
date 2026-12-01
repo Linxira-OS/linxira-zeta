@@ -1,5 +1,5 @@
 /**
- * `o2ctl`: omp's control command in the embedded shell. Only the `services` namespace exists,
+ * `o2ctl`: zeta's control command in the embedded shell. Only the `services` namespace exists,
  * the bash tool's named services for processes a command already started: `add` adopts a
  * running process without restarting it; `ls` and `stop` are the service list and stop. Every
  * other namespace is reserved.

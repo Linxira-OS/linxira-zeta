@@ -185,7 +185,7 @@ async function validateKeyPermissions(keyPath?: string, platform: SshPlatform = 
 }
 
 /**
- * Who owns the ControlPath socket for a host: omp's private control directory,
+ * Who owns the ControlPath socket for a host: zeta's private control directory,
  * or the user's ssh_config (see {@link resolveControlPathOwner}).
  */
 type ControlPathOwner = "omp" | "config";
@@ -275,7 +275,7 @@ const controlPathOwners = new Map<string, Promise<ControlPathOwner>>();
  * other than `none`), zetacode defers to it instead of injecting its own, so a
  * master the user already authenticated — e.g. interactively on an MFA host
  * that `BatchMode=yes` can never reach — serves zetacode too (#15974). Cached per
- * destination for the process lifetime; a failed lookup keeps omp's socket.
+ * destination for the process lifetime; a failed lookup keeps zeta's socket.
  *
  * Throws when the username or host would be parsed as an ssh option.
  */

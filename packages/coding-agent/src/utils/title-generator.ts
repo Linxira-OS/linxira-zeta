@@ -799,7 +799,7 @@ let reportedCwd: string | undefined;
  * session, resume, cwd switch) and {@link reportTernSession} re-read it and, in
  * Tern, report what changed: the file, so Tern's daemon can relaunch
  * `zetacode --resume <file>` after it restarts, and the directory, which Tern names
- * in omp's composer bar.
+ * in zeta's composer bar.
  */
 export function setTerminalSessionSource(source: TerminalSessionSource | undefined): void {
 	sessionSource = source;
@@ -1152,7 +1152,7 @@ export function initTerminalTitleState(): void {
 	terminalTitleRuntime.nativeTitleFailed = false;
 	terminalTitleRuntime.nativeTitleRestored = false;
 	// `??=` keeps the shell's title across a repeat claim, which would otherwise
-	// read omp's own title back.
+	// read zeta's own title back.
 	try {
 		terminalTitleRuntime.initialWindowsConsoleTitle ??= getWindowsConsoleTitleApi()?.get();
 	} catch {
@@ -1224,7 +1224,7 @@ export function pushTerminalTitle(): void {
  * Clears the title (OSC 0) before popping the one {@link pushTerminalTitle} saved
  * (CSI 23;2t): a terminal with a title stack (xterm, iTerm2, VTE, mintty) restores
  * the saved title over the clear, and one without a stack ignores the pop and
- * keeps the clear instead of omp's title. Writes nothing when teardown already
+ * keeps the clear instead of zeta's title. Writes nothing when teardown already
  * restored a Windows console title natively.
  */
 export function popTerminalTitle(): void {

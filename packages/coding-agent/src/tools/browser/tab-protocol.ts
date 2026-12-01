@@ -82,12 +82,12 @@ export function ownsPage(payload: WorkerInitPayload): boolean {
 	return payload.mode === "headless" || payload.page.kind !== "borrowed";
 }
 
-/** Globals every page has and omp's Bun runtime lacks: run code that cannot find one was written for the page. */
+/** Globals every page has and zeta's Bun runtime lacks: run code that cannot find one was written for the page. */
 export const PAGE_ONLY_GLOBAL_RE =
 	/^(document|window|location|history|localStorage|sessionStorage|customElements|getComputedStyle|CSS|HTML\w*Element|Element|Node) is not defined$/;
 
 /**
- * Whether run code itself, in omp's runtime, reached for a page-only global. An exception thrown in the page arrives
+ * Whether run code itself, in zeta's runtime, reached for a page-only global. An exception thrown in the page arrives
  * as a plain `Error` that Puppeteer names after it, so it never counts. A floating rejection arrives wrapped: one
  * reason as the wrapper's `cause`, or, once an in-process run returned, all of them in its `rejections`.
  */

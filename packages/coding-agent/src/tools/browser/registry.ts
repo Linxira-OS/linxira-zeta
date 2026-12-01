@@ -90,7 +90,7 @@ export interface TernBrowserHandle extends BrowserHandleCommon {
 	tern: TernSocketClient;
 }
 
-/** omp's own WebKit host process, whose headless web views (one block each) are this handle's tabs. */
+/** zeta's own WebKit host process, whose headless web views (one block each) are this handle's tabs. */
 export interface WebKitBrowserHandle extends BrowserHandleCommon {
 	kind: WebKitKind;
 	/** The host process omp started and stops with the handle. */
@@ -469,7 +469,7 @@ async function disposeBrowserHandle(handle: BrowserHandle, opts: ReleaseBrowserO
 		return;
 	}
 	if ("webkit" in handle) {
-		// The host is omp's own process whoever asked: it stops with its last tab, `kill` or not.
+		// The host is zeta's own process whoever asked: it stops with its last tab, `kill` or not.
 		await handle.webkit.close();
 		return;
 	}

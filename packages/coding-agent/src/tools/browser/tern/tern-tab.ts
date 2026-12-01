@@ -2,7 +2,7 @@
  * A browser tab shown as a Tern browser picture-in-picture: every helper of
  * the tab API drives the PiP's native web view through Tern's browser op
  * protocol (`wire.ts`). Pages are reached through `eval` (page world for user
- * code and page instrumentation, the isolated world for omp's kit), trusted
+ * code and page instrumentation, the isolated world for zeta's kit), trusted
  * `input` events at element centres, `capture`, `pdf` and the Tern-level ops;
  * what the page reports on its own arrives through `events` polling.
  *
@@ -242,7 +242,7 @@ export interface TernOpenOptions {
 	insecure?: boolean;
 	/**
 	 * Seed of the engine's fingerprinting noise, sent as the `identity` op
-	 * right after the open. Only omp's WebKit host answers that op: a Tern
+	 * right after the open. Only zeta's WebKit host answers that op: a Tern
 	 * open never sets this.
 	 */
 	identitySeed?: string;
@@ -508,7 +508,7 @@ export class TernTab implements InProcessRunTab {
 	readonly block: number;
 	readonly #client: TernSocketClient;
 	readonly #name: string;
-	/** The user's block this tab adopted (released, never closed); undefined for omp's own PiP. */
+	/** The user's block this tab adopted (released, never closed); undefined for zeta's own PiP. */
 	readonly adopted: TernBlockEntry | undefined;
 	#url = "about:blank";
 	#title = "";
@@ -647,7 +647,7 @@ export class TernTab implements InProcessRunTab {
 	/**
 	 * Drive the user's existing browser block `opts.block` (docked or PiP)
 	 * without opening anything: skip the events it reported before, apply only
-	 * the page settings the caller gave (plus omp's document-start scripts,
+	 * the page settings the caller gave (plus zeta's document-start scripts,
 	 * installed into the current document too), and navigate only when `url`
 	 * is given. A failure releases the block again; it is never closed.
 	 */
@@ -750,9 +750,9 @@ export class TernTab implements InProcessRunTab {
 	}
 
 	/**
-	 * Close omp's PiP (its page goes), or release an adopted block: Tern stops
+	 * Close zeta's PiP (its page goes), or release an adopted block: Tern stops
 	 * driving it and resets what omp set, the user's page stays. A Tern without
-	 * `release` (answers `invalid`) only gets omp's scripts cleared, best-effort.
+	 * `release` (answers `invalid`) only gets zeta's scripts cleared, best-effort.
 	 * A block already gone is no error.
 	 */
 	async close(opts: { timeoutMs: number }): Promise<void> {
@@ -884,7 +884,7 @@ export class TernTab implements InProcessRunTab {
 	/**
 	 * `error`, or an `unresponsive` error naming the way out when the page's web process does not answer (a script
 	 * keeps it busy): the host's own `unresponsive` failure, or a timeout while its `state` says the page is
-	 * unresponsive. Only a host that watches responsiveness (`responsive`: omp's WebKit host) tells.
+	 * unresponsive. Only a host that watches responsiveness (`responsive`: zeta's WebKit host) tells.
 	 */
 	async #unresponsiveFailure(error: unknown): Promise<unknown> {
 		if (!(error instanceof TernError) || !this.#client.supports("responsive")) return error;
@@ -931,7 +931,7 @@ export class TernTab implements InProcessRunTab {
 		const reason =
 			this.product === "Tern"
 				? `${block} is no longer in this Tern window (the user closed it, or its tab or window closed; omp did not close it)`
-				: `${block} is no longer in omp's WebKit host`;
+				: `${block} is no longer in zeta's WebKit host`;
 		const reopen =
 			this.product === "Tern"
 				? `Reopen it with browser.open({ name: ${quoted}, app: "tern", url }); browser.targets({ app: "tern" }) lists the live blocks, and passing one's id as target adopts it.`
@@ -996,7 +996,7 @@ export class TernTab implements InProcessRunTab {
 
 	/**
 	 * Resolve with the held dialog once one is: at once when it already is, else from the events read while `signal`
-	 * is live. A server that holds a waiting `events` call (omp's WebKit host) is asked with one; on the others, only
+	 * is live. A server that holds a waiting `events` call (zeta's WebKit host) is asked with one; on the others, only
 	 * the events other calls read show it. Stays pending once `signal` aborts.
 	 */
 	#whenDialog(signal: AbortSignal): Promise<DialogState> {
@@ -1765,7 +1765,7 @@ export class TernTab implements InProcessRunTab {
 	}
 
 	/**
-	 * Whether `file:` pages may read other files (the `fileAccess` op of omp's
+	 * Whether `file:` pages may read other files (the `fileAccess` op of zeta's
 	 * WebKit host; Tern has no such op). Documents loaded afterwards see it.
 	 */
 	async setFileAccess(allow: boolean): Promise<void> {

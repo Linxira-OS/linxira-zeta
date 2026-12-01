@@ -29,7 +29,7 @@ export const frameDefs = {
 			"provider?": "string",
 			"model?": "string",
 			"httpStatus?": "number.integer",
-			retryable: doc("boolean", "Transient: resubmitting later may succeed (omp's own retries are exhausted)."),
+			retryable: doc("boolean", "Transient: resubmitting later may succeed (zeta's own retries are exhausted)."),
 			"code?": doc(
 				"'cost_cap'",
 				"`cost_cap`: the session reached `session.maxCost` (`--max-cost`) and zetacode did not send the next request.",

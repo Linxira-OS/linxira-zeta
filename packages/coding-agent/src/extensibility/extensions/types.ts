@@ -1946,7 +1946,7 @@ export interface TodoBackendDefinition {
 	 * A backend the user picks in Settings is sent the current list then, without a change.
 	 * One call runs at a time, and lists that change meanwhile collapse into the newest. A throw,
 	 * or no answer within the extension handler timeout, is reported as an extension error and
-	 * leaves omp's list as it is; the next change sends the whole list again, even while a call
+	 * leaves zeta's list as it is; the next change sends the whole list again, even while a call
 	 * omp gave up on is still running. A call still running when the session is disposed is given
 	 * up after the `session_shutdown` handler timeout, without an error.
 	 */
@@ -2192,7 +2192,7 @@ export interface ExtensionAPI {
 	 * What already holds `shortcut`, or `undefined` when it is free. Chords compare as the TUI matches
 	 * them (`alt+ctrl+x` is `ctrl+alt+x`; `?` also covers `shift+?`); this extension's own
 	 * registrations don't count. The first of `reserved`, `keybinding`, `extension` is reported.
-	 * Keybindings come from this session's TUI keymap (user remaps included), or omp's defaults
+	 * Keybindings come from this session's TUI keymap (user remaps included), or zeta's defaults
 	 * without a TUI.
 	 *
 	 * Throws while extensions are loading, so call it from a handler, not the factory. Shortcuts are
@@ -2241,7 +2241,7 @@ export interface ExtensionAPI {
 	 * Presenters are asked in extension load order, the first answer other than `undefined` wins;
 	 * a suspended extension's presenter is skipped. One that throws or answers anything but a
 	 * {@link TranscriptPresentation} (a Promise included) is reported once and draws the block in
-	 * full. Never mutate the block's `args` or `result`: they are omp's live objects. omp may ask
+	 * full. Never mutate the block's `args` or `result`: they are zeta's live objects. omp may ask
 	 * again at any time (a transcript rebuild, a data change) and keeps no earlier answer: answer
 	 * from the block and the extension's own state only, keyed by block id rather than by run. A
 	 * block the user expanded is always drawn in full, and `display.toolActivity: hidden` still hides
@@ -2648,7 +2648,7 @@ export interface ExtensionContextActions {
 	getPendingPlanReview?: () => PlanReviewRequestedEvent | undefined;
 	openPlanReview?: () => Promise<boolean>;
 	sessionModes?: ExtensionSessionModes;
-	/** The host's effective keymap, user remaps included; omitted outside the TUI, where omp's default keymap applies. */
+	/** The host's effective keymap, user remaps included; omitted outside the TUI, where zeta's default keymap applies. */
 	keybindings?: KeybindingsManager;
 	getContextUsage: () => ContextUsage | undefined;
 	compact: (instructionsOrOptions?: string | CompactOptions) => Promise<void>;

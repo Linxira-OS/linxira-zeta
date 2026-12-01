@@ -4,7 +4,7 @@
  * like the Chromium log. Bodies of fetch/XHR responses stay in the page until
  * asked for; navigation bodies are not observable.
  *
- * A server that lists `network` in its welcome (omp's WebKit host) reports
+ * A server that lists `network` in its welcome (zeta's WebKit host) reports
  * every resource load itself, as `request` / `response` / `requestFinished` /
  * `requestFailed` events. Those are then the log's only source for loads that
  * reach the network: of what a capture script reports, only the requests it

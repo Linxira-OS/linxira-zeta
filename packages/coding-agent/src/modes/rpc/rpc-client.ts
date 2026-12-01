@@ -1077,7 +1077,7 @@ export class RpcClient {
 	}
 
 	/**
-	 * Model picker rows as omp's session picker orders them; a query starting with `@` lists quick roles.
+	 * Model picker rows as zeta's session picker orders them; a query starting with `@` lists quick roles.
 	 */
 	async getModelPicker(query?: string, limit?: number): Promise<RpcModelPickerResult> {
 		const response = await this.#send({ type: "get_model_picker", query, limit });
