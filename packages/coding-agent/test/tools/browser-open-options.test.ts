@@ -34,7 +34,7 @@ function browserHost(cwd: string = process.cwd(), settings: Record<string, unkno
 		getSessionFile: () => null,
 		getSessionSpawns: () => "*",
 		settings: Settings.isolated({
-			// Managed Chromium, whether or not omp's WebKit engine is installed on this machine.
+			// Managed Chromium, whether or not zeta's WebKit engine is installed on this machine.
 			"browser.webkit": false,
 			"browser.enabled": true,
 			"browser.headless": true,

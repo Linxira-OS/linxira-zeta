@@ -736,7 +736,7 @@ describe.skipIf(!CHROMIUM_AVAILABLE)("relay tab ownership", () => {
 				timeoutMs: 20_000,
 			});
 			const page = (await fixture.browser.pages()).find(page => page.url().includes("who=submit"));
-			if (!page) throw new Error("omp's tab is gone");
+			if (!page) throw new Error("zeta's tab is gone");
 			const vaultId = await unpackedExtensionId(vaultDir);
 			if (!vaultId) throw new Error("Missing stand-in vault directory");
 			// The page adds frames of its own as the card opens, so one sweep empties them with it: one to an extension

@@ -70,7 +70,7 @@ describe("hostCommandUrls", () => {
 		);
 	});
 
-	it("leaves omp's own URLs, message text, and what nothing backs as written", async () => {
+	it("leaves zeta's own URLs, message text, and what nothing backs as written", async () => {
 		for (const command of [
 			"zetacode read 'skill://tdd:1-14' local://x.md",
 			"sudo /usr/local/bin/zetacode read local://x.md",
@@ -256,7 +256,7 @@ describe("bash internal URLs outside the embedded shell", () => {
 	});
 
 	it.skipIf(ptyUnavailable)(
-		"runs a pty command in the session's shell: omp's jq on a local:// file, the session's functions and exports",
+		"runs a pty command in the session's shell: zeta's jq on a local:// file, the session's functions and exports",
 		async () => {
 			vi.spyOn(Settings.prototype, "getShellConfig").mockReturnValue({
 				shell: "/bin/bash",
@@ -274,7 +274,7 @@ describe("bash internal URLs outside the embedded shell", () => {
 			const result = await tool.execute(
 				"pty-jq",
 				{
-					// No directory on the search path has a jq: the one that runs is omp's.
+					// No directory on the search path has a jq: the one that runs is zeta's.
 					command: `PATH='${empty}'; label "$(jq '.a | add' local://data.json)" > local://sum.txt; [ -t 1 ] && echo on-a-terminal`,
 					pty: true,
 					timeout: 30,

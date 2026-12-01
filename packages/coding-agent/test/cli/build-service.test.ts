@@ -74,7 +74,7 @@ describe("build service answers", () => {
 });
 
 describe("build service targets", () => {
-	it("maps platform, architecture, and libc to the service target and omp's release file name", () => {
+	it("maps platform, architecture, and libc to the service target and zeta's release file name", () => {
 		const resolve = (platform: NodeJS.Platform, arch: string, musl: boolean) => {
 			const resolved = resolveBuildHost(platform, arch, musl);
 			return { target: resolved.target, fileName: OMP_BUILD.fileName(resolved, "18.8.9") };

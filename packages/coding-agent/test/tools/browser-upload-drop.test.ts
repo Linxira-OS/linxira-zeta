@@ -73,7 +73,7 @@ document.addEventListener("dragover", event => event.preventDefault());
 document.addEventListener("drop", event => event.preventDefault());
 </script>`;
 
-// A zone that reads the dropped file and leaves the page from a microtask, before omp's drop settles. An about:blank
+// A zone that reads the dropped file and leaves the page from a microtask, before zeta's drop settles. An about:blank
 // navigation needs no network, so it can commit and destroy the page's worlds before the drop's own task runs.
 const navigatingHtml = `<!doctype html>
 <div id="zone" style="padding:16px">Drop to upload</div>
@@ -98,7 +98,7 @@ function makeSession(): ToolSession {
 		getSessionFile: () => null,
 		getSessionSpawns: () => "*",
 		settings: Settings.isolated({
-			// Managed Chromium, whether or not omp's WebKit engine is installed on this machine.
+			// Managed Chromium, whether or not zeta's WebKit engine is installed on this machine.
 			"browser.webkit": false,
 			"browser.enabled": true,
 			"browser.headless": true,

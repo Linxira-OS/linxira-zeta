@@ -121,7 +121,7 @@ await Bun.sleep(300_000);
 		await session.dispose();
 	}
 
-	it("does not reap a process another live omp's bash call left running under the same session id", async () => {
+	it("does not reap a process another live zeta's bash call left running under the same session id", async () => {
 		const sessionManager = SessionManager.inMemory(tempDir.path());
 		const pid = await startForeignLeftover(sessionManager.getSessionId());
 

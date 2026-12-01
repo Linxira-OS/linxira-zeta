@@ -162,7 +162,7 @@ function makeSession(): ToolSession {
 		getSessionFile: () => null,
 		getSessionSpawns: () => "*",
 		settings: Settings.isolated({
-			// Managed Chromium, whether or not omp's WebKit engine is installed on this machine.
+			// Managed Chromium, whether or not zeta's WebKit engine is installed on this machine.
 			"browser.webkit": false,
 			"browser.enabled": true,
 			"browser.headless": true,
@@ -280,14 +280,14 @@ afterAll(async () => {
 	if (tempDir) await fs.rm(tempDir, { recursive: true, force: true });
 	// Connected tabs leave their staging folders for the sweep; this process made them.
 	for (const name of await stagingFolders()) {
-		if (name.startsWith(`omp-uploads-${process.pid}-`))
+		if (name.startsWith(`zetacode-uploads-${process.pid}-`))
 			await fs.rm(path.join(os.tmpdir(), name), { recursive: true, force: true });
 	}
 });
 
-/** omp's upload staging folders now in the temp directory. */
+/** zeta's upload staging folders now in the temp directory. */
 async function stagingFolders(): Promise<Set<string>> {
-	return new Set((await fs.readdir(os.tmpdir())).filter(name => name.startsWith("omp-uploads-")));
+	return new Set((await fs.readdir(os.tmpdir())).filter(name => name.startsWith("zetacode-uploads-")));
 }
 
 describe.skipIf(!CHROMIUM_AVAILABLE)("browser uploadFile into a browser omp did not launch", () => {
@@ -335,7 +335,7 @@ describe.skipIf(!CHROMIUM_AVAILABLE)("browser uploadFile into a browser omp did 
 				// The route check, then one call per path upload, versus only the refused route check.
 				expect(proxy.filePathCalls).toBe(route === "paths" ? 6 : 1);
 				created = [...(await stagingFolders())].filter(
-					name => !before.has(name) && name.startsWith(`omp-uploads-${process.pid}-`),
+					name => !before.has(name) && name.startsWith(`zetacode-uploads-${process.pid}-`),
 				);
 				// One folder for the tab's copies; the contents route copies nothing, so it makes none.
 				expect(created).toHaveLength(route === "paths" ? 1 : 0);
@@ -530,10 +530,10 @@ test("sweeps a staging folder a day after its last upload unless an open tab or 
 	const dayAgo = new Date(now - 25 * 60 * 60 * 1000);
 	// No process has a pid this large; the parent of this test process is running.
 	const folders = {
-		open: [`omp-uploads-${process.pid}-sweep-open`, dayAgo],
-		closed: [`omp-uploads-${process.pid}-sweep-closed`, dayAgo],
-		orphaned: [`omp-uploads-99999999-sweep-orphaned`, dayAgo],
-		otherOmp: [`omp-uploads-${process.ppid}-sweep-other`, dayAgo],
+		open: [`zetacode-uploads-${process.pid}-sweep-open`, dayAgo],
+		closed: [`zetacode-uploads-${process.pid}-sweep-closed`, dayAgo],
+		orphaned: [`zetacode-uploads-99999999-sweep-orphaned`, dayAgo],
+		otherOmp: [`zetacode-uploads-${process.ppid}-sweep-other`, dayAgo],
 	} as const;
 	for (const [name, modified] of Object.values(folders)) {
 		const folder = path.join(os.tmpdir(), name);
@@ -648,7 +648,7 @@ test("stages a symlinked file's contents, once while the file is unchanged", asy
 test("marks the staging folder used when an upload reuses a copy, so the sweep keeps it", async () => {
 	const file = path.join(tempDir, "reused.txt");
 	await Bun.write(file, "reused");
-	const directory = path.join(os.tmpdir(), `omp-uploads-${process.pid}-reuse-${crypto.randomUUID().slice(0, 8)}`);
+	const directory = path.join(os.tmpdir(), `zetacode-uploads-${process.pid}-reuse-${crypto.randomUUID().slice(0, 8)}`);
 	const staging = new UploadStaging(directory);
 	try {
 		await staging.stage([await openUploadSource(file)]);

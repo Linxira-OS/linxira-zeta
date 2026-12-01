@@ -3,7 +3,7 @@ import { dropSettingsGroupShadows } from "@linxiraos/zeta/config/settings";
 
 describe("dropSettingsGroupShadows", () => {
 	it("drops a non-object leaf that would shadow a settings group", () => {
-		// A stray `"tui": "fullscreen"` must not replace omp's whole `tui.*` group.
+		// A stray `"tui": "fullscreen"` must not replace zeta's whole `tui.*` group.
 		const result = dropSettingsGroupShadows({ tui: "fullscreen" }, "/proj/.zeta/settings.json");
 		expect(result).toEqual({});
 	});
@@ -21,7 +21,7 @@ describe("dropSettingsGroupShadows", () => {
 		expect(result).toEqual({ auth: {}, autoResume: true });
 	});
 
-	it("drops a top-level model string, which would shadow omp's model.* group", () => {
+	it("drops a top-level model string, which would shadow zeta's model.* group", () => {
 		// omp has no bare `model` leaf, only `model.*` settings, so the string is a shadow too.
 		const result = dropSettingsGroupShadows({ model: "opus" }, "/proj/.zeta/settings.json");
 		expect(result).toEqual({});

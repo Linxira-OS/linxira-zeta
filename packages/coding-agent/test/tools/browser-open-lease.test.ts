@@ -72,7 +72,7 @@ beforeEach(() => {
 	// Unique per test so the module-global browsers map (keyed by socket path)
 	// never carries a handle across tests.
 	process.env.CMUX_SOCKET_PATH = `/tmp/omp-open-lease-${process.pid}-${Math.random().toString(36).slice(2)}.sock`;
-	// Run from an interactive omp's bash tool, the tests inherit its claim on the terminal, which skips cmux.
+	// Run from an interactive zeta's bash tool, the tests inherit its claim on the terminal, which skips cmux.
 	prevTerminalOwner = process.env.PI_TERMINAL_OWNER_PID;
 	delete process.env.PI_TERMINAL_OWNER_PID;
 });

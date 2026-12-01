@@ -54,7 +54,7 @@ async function openTabs(browser: Browser, openBackground: (url: string) => Promi
 	return target;
 }
 
-/** Resolves once the page reads hidden: a session ends after omp's connection closes, a beat after the release. */
+/** Resolves once the page reads hidden: a session ends after zeta's connection closes, a beat after the release. */
 async function waitHidden(target: Page): Promise<void> {
 	// rAF polling would never fire in the hidden tab this waits for.
 	await target.waitForFunction(() => document.visibilityState === "hidden", {
@@ -185,7 +185,7 @@ describe.skipIf(!CHROMIUM_AVAILABLE)("background tab input", () => {
 		await withRelay(async ({ cdpUrl, target }) => {
 			const handle = await acquireBrowser({ kind: "relay", cdpUrl }, { cwd: process.cwd() });
 			const name = `background-killed-${process.pid}`;
-			// Another live tab keeps omp's relay connection, and with it the page's debugger session, attached.
+			// Another live tab keeps zeta's relay connection, and with it the page's debugger session, attached.
 			const other = `background-other-${process.pid}`;
 			try {
 				await acquireTab(other, handle, { target: "Human", timeoutMs: 15_000 });

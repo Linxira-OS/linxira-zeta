@@ -28,7 +28,7 @@ type OwnerReport = { wsEndpoint: string; userDataDir: string; pid?: number };
 const CHROMIUM_AVAILABLE = await chromiumAvailable();
 
 /**
- * The parent's environment without the variables that relocate omp's directories or pick a browser.
+ * The parent's environment without the variables that relocate zeta's directories or pick a browser.
  * `setAgentDir()` exports `ZETA_CODING_AGENT_DIR` for the rest of the process, and an agent-dir or
  * profile override disables the XDG roots the tests below pin the child's puppeteer cache with, so
  * an inherited one would point the child at a cache without the seeded Chrome for Testing.

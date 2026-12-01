@@ -333,7 +333,7 @@ describe("extension transcript presenters", () => {
 		await Promise.resolve();
 		expect(chat()).toContain("ROW-call1");
 
-		// The first presenter throws: reported once, and its block is omp's full card.
+		// The first presenter throws: reported once, and its block is zeta's full card.
 		firstThrows = true;
 		runner.getUIContext().refreshTranscript(["call1"]);
 		runner.getUIContext().refreshTranscript(["call1"]);
@@ -782,7 +782,7 @@ describe("extension transcript presenters", () => {
 		expect(chat()).toContain("OUTPUT-call1");
 	});
 
-	it("restores omp's own drawing when the presenter is disposed", async () => {
+	it("restores zeta's own drawing when the presenter is disposed", async () => {
 		// Regression guard: an unloaded or toggled-off plugin leaving its compact rows behind.
 		let dispose: (() => void) | undefined;
 		await installExtensions(pi => {
@@ -1024,7 +1024,7 @@ describe("extension transcript presenters", () => {
 	});
 
 	it("draws a compact `!` run's command without its control sequences", async () => {
-		// Regression guard: omp's own compact head writing a recorded command's escape sequences
+		// Regression guard: zeta's own compact head writing a recorded command's escape sequences
 		// (a terminal title, a bell) straight to the terminal.
 		await installExtensions(
 			presenter(block =>

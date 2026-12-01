@@ -1,5 +1,5 @@
 /**
- * omp's WebKit browser and a held `confirm()`: the click that opens it returns,
+ * zeta's WebKit browser and a held `confirm()`: the click that opens it returns,
  * page calls fail at once naming it until `tab.handleDialog()` answers it, and
  * cookies stay readable. Runs on the installed engine (or
  * `PI_BROWSER_WEBKIT_PATH`'s).
@@ -27,7 +27,7 @@ afterAll(async () => {
 	server.stop(true);
 });
 
-describe.skipIf(!ENGINE_INSTALLED)("omp's WebKit browser and a held confirm", () => {
+describe.skipIf(!ENGINE_INSTALLED)("zeta's WebKit browser and a held confirm", () => {
 	test("returns from a click that opens a confirm, and fails page calls at once until it is answered", async () => {
 		const session: ToolSession = {
 			cwd: process.cwd(),

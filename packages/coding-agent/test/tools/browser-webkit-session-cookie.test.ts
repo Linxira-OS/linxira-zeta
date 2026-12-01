@@ -1,5 +1,5 @@
 /**
- * omp's WebKit browser keeps a session cookie a plain-http site sets without
+ * zeta's WebKit browser keeps a session cookie a plain-http site sets without
  * `Secure` or `SameSite`, and sends it back: a login answered with HTTP 299
  * and the session in such a cookie (as a Nokia ONT's web UI answers), then a
  * request only that session may make, which otherwise redirects to the login
@@ -46,7 +46,7 @@ afterAll(async () => {
 	server.stop(true);
 });
 
-describe.skipIf(!ENGINE_INSTALLED)("omp's WebKit browser on a plain-http site", () => {
+describe.skipIf(!ENGINE_INSTALLED)("zeta's WebKit browser on a plain-http site", () => {
 	test("sends the session cookie a login answer set back with the next request", async () => {
 		const session: ToolSession = {
 			cwd: process.cwd(),

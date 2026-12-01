@@ -191,7 +191,7 @@ describe("Tern block adoption", () => {
 });
 
 describe("Tern open result", () => {
-	// PI_TERMINAL_OWNER_PID: a test run from an interactive omp's bash tool inherits that omp's claim on the pane.
+	// PI_TERMINAL_OWNER_PID: a test run from an interactive zeta's bash tool inherits that zeta's claim on the pane.
 	const envKeys = ["TERN_PANE_SOCKET", "TERN_PANE", "PI_BROWSER_TERN", "PI_TERMINAL_OWNER_PID"];
 	let savedEnv: Map<string, string | undefined>;
 
