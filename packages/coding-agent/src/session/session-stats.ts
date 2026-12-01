@@ -44,7 +44,10 @@ interface PendingContextSnapshot {
 
 /** Capabilities the stats tracker borrows from its owning session. */
 export interface SessionStatsTrackerHost {
-	session: NonMessageTokenSource & { readonly settings?: Settings };
+	session: NonMessageTokenSource & {
+		readonly settings?: Settings;
+		getSessionAiu?(): import("./aiu-billing").AiuTotals | undefined;
+	};
 	agent: Agent;
 	sessionManager: SessionManager;
 	modelRegistry: ModelRegistry;
@@ -246,6 +249,7 @@ export class SessionStatsTracker {
 			}
 		}
 		forEachActiveModelUsage(this.#host.sessionManager.getBranchView(), addUsage);
+		const aiu = this.#host.session.getSessionAiu?.();
 		return {
 			sessionFile: this.#host.sessionManager.getSessionFile(),
 			sessionId: this.#host.sessionManager.getSessionId(),
@@ -275,6 +279,7 @@ export class SessionStatsTracker {
 				: undefined),
 			...(Object.keys(routedModels).length > 0 ? { routedModels } : undefined),
 			...(Object.keys(editRejections).length > 0 ? { editRejections } : undefined),
+			...(aiu ? { aiu } : undefined),
 			contextUsage: this.getContextUsage(),
 		};
 	}
