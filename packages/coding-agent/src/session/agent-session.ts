@@ -1417,7 +1417,7 @@ export class AgentSession implements SettingsScope, AgentViewSession {
 
 	/** Reload advisor configs after an edit. */
 	async reloadAdvisorConfigs(): Promise<{ count: number; warnings: string[] }> {
-		return { count: 0, warnings: [] };
+		return this.#advisors.reloadConfigs();
 	}
 	/** Command-style mounted tools, for `/tools` display. */
 	getToolCommandEntries(): Array<{ name: string }> {
@@ -4378,6 +4378,7 @@ export class AgentSession implements SettingsScope, AgentViewSession {
 			getToolContext: config.advisorGetToolContext,
 			mcpResources: config.advisorMcpResources,
 			watchdogPrompt: config.advisorWatchdogPrompt,
+			configDir: config.advisorConfigDir,
 			sharedInstructions: config.advisorSharedInstructions,
 			sharedMaxNotesPerUpdate: config.advisorSharedMaxNotesPerUpdate,
 			contextPrompt: config.advisorContextPrompt,

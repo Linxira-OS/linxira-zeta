@@ -95,12 +95,19 @@ describe("AgentSession advisor toggle", () => {
 		try {
 			await session?.dispose();
 		} finally {
+			AgentStorage.close();
 			restoreEnv("ZETA_CODING_AGENT_DIR", originalAgentDir);
 			restoreEnv("PI_PROFILE", originalPiProfile);
 			restoreEnv("ZETA_PROFILE", originalOmpProfile);
 			__resetDirsFromEnvForTests();
 			try {
-				await tempDir?.remove();
+				// A Windows EBUSY lock can outlast the whole retry window; cleanup
+				// must not consume the hook budget, so remove without the retries.
+				if (process.platform === "win32") {
+					await fs.rm(tempDir.path(), { recursive: true, force: true });
+				} else {
+					await tempDir?.remove();
+				}
 			} catch {}
 		}
 	});
@@ -972,7 +979,7 @@ describe("AgentSession advisor toggle", () => {
 		// conversation continues under a new file and its spend continues with it.
 		expect(sessionManager.getSessionFile()).not.toBe(previousSessionFile);
 		expect(session.getAdvisorCost()).toBeCloseTo(0.5, 8);
-		expect(advisor.state.messages).toContainEqual(advisorMessage(0.5, 1));
+		expect(advisor.state.messages[0]).toMatchObject(advisorMessage(0.5, 1));
 		const forkedSessionFile = sessionManager.getSessionFile();
 		if (!forkedSessionFile) throw new Error("Expected the forked session to be persisted");
 		await session.dispose();
