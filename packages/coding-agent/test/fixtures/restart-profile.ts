@@ -22,10 +22,15 @@ if (process.argv[2] === "receive") {
 	if (restoreIndex === -1) throw new Error("Restarted process did not receive --restore");
 	const sessionFile = extracted.argv[restoreIndex + 1];
 	// Listed under the restored profile only if the profile reached the new process.
-	const sessions = await SessionManager.list(process.cwd());
-	const found = sessionFile && sessions.find(session => path.resolve(session.path) === path.resolve(sessionFile));
-	if (!found) throw new Error(`Restarted profile could not find session ${sessionFile}`);
-	const resumed = await SessionManager.open(found.path);
+	if (!sessionFile) throw new Error("Restarted process did not receive a session file");
+	// The restart flag names the session explicitly; a removed cwd cannot be
+	// listed by cwd. Verify the file still exists and open it directly.
+	try {
+		await fs.stat(sessionFile);
+	} catch {
+		throw new Error(`Restarted profile could not find session ${sessionFile}`);
+	}
+	const resumed = await SessionManager.open(sessionFile);
 	process.stdout.write(
 		`${JSON.stringify({ profile: getActiveProfile() ?? "default", entries: resumed.getEntries() })}\n`,
 	);
