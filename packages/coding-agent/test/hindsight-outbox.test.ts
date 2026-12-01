@@ -116,7 +116,7 @@ async function eventFiles(): Promise<string[]> {
 	try {
 		const names = await fs.readdir(outboxDir(), { recursive: true });
 		return names
-			.filter(name => /omp-retain-[a-f0-9]{32}\.json$/.test(name) && !name.startsWith("quarantine"))
+			.filter(name => /(?:zeta|omp)-retain-[a-f0-9]{32}\.json$/.test(name) && !name.startsWith("quarantine"))
 			.map(name => path.join(outboxDir(), name));
 	} catch {
 		return [];
@@ -317,7 +317,7 @@ describe("Hindsight retain outbox", () => {
 		const dir = path.dirname((await eventFiles())[0]);
 		await Promise.all(
 			Array.from({ length: 998 }, (_, index) =>
-				Bun.write(path.join(dir, `omp-retain-${index.toString(16).padStart(32, "0")}.json`), "{}"),
+				Bun.write(path.join(dir, `zeta-retain-${index.toString(16).padStart(32, "0")}.json`), "{}"),
 			),
 		);
 		await expect(
@@ -612,7 +612,7 @@ describe("Hindsight retain outbox", () => {
 		const foreignFile = path.join(foreignDir, path.basename(ownFile));
 		await fs.mkdir(foreignDir);
 		await fs.rename(ownFile, foreignFile);
-		const malformed = path.join(path.dirname(ownFile), `omp-retain-${"f".repeat(32)}.json`);
+		const malformed = path.join(path.dirname(ownFile), `zeta-retain-${"f".repeat(32)}.json`);
 		await Bun.write(malformed, "{");
 
 		await state.flushRetainQueue();
