@@ -215,7 +215,6 @@ import {
 	formatModelString,
 	formatModelStringWithRouting,
 	getModelMatchPreferences,
-	pickDefaultAvailableModel,
 	type ResolvedModelRoleValue,
 	resolveCliModel,
 	resolveSessionModelSelector,
@@ -737,6 +736,7 @@ import {
 	cfgProvidersCacheWarming,
 	cfgProvidersCacheRetention,
 	cfgProvidersAntigravityEndpoint,
+	cfgRetryModelFallback,
 	cfgRetryUsageAwareFallback,
 	cfgSampling,
 	cfgSkillful,
@@ -1834,6 +1834,8 @@ export class AgentSession implements SettingsScope, AgentViewSession {
 
 	// Model registry for API key resolution
 	#modelRegistry: ModelRegistry;
+	/** Creation-time permission for switchSession to keep the current model when a target's saved model is unrestorable. */
+	readonly #allowSessionModelFallback: boolean;
 	/** Main thread only: spots streaming spawning tool calls so a subagent worker boots ahead of dispatch. */
 	readonly #spawnSignal = isMainThread() ? new SubagentSpawnSignal() : undefined;
 	readonly #disableModelFallback: boolean;
@@ -3545,6 +3547,7 @@ export class AgentSession implements SettingsScope, AgentViewSession {
 		this.restrictToolNames = config.restrictToolNames === true;
 		this.memoryEnabled = config.memoryEnabled ?? true;
 		this.#modelRegistry = config.modelRegistry;
+		this.#allowSessionModelFallback = config.allowSessionModelFallback === true;
 		this.#disableModelFallback = config.disableModelFallback === true;
 		this.#interactivePrompts = config.interactivePrompts !== false;
 		this.#extensionRoots =
@@ -17561,22 +17564,18 @@ export class AgentSession implements SettingsScope, AgentViewSession {
 			);
 			let targetModel = explicitModel;
 			let modelFallbackWarning: string | undefined;
-			let usedFallbackModel = false;
 			if (!targetModel && !options?.keepModel && targetModelStrings.length > 0) {
 				targetModel = await this.#resolveSessionModel(targetModelStrings);
 				if (!targetModel && switchingToDifferentSession) {
-					// Resume must not stop on a selector this installation no longer has.
-					// Keep the active model, else the first credentialed catalog model, and
-					// record the substitution below so the next resume starts from it.
-					targetModel =
-						this.model ??
-						pickDefaultAvailableModel(this.#modelRegistry.getAvailable(), provider =>
-							this.#modelRegistry.hasConcreteAuth(provider),
-						);
-					usedFallbackModel = targetModel !== undefined;
-					modelFallbackWarning = targetModel
-						? `Could not restore model ${targetModelStrings[0]}. Using ${targetModel.provider}/${targetModel.id}`
-						: `Could not restore model ${targetModelStrings[0]}. No replacement model is available`;
+					// Like startup resume: never hand the transcript to a model the
+					// session did not choose unless a UI can say so.
+					if (!this.#allowSessionModelFallback || !cfgRetryModelFallback.get(this.settings)) {
+						throw new Error(`Could not restore model ${targetModelStrings[0]}`);
+					}
+					const currentModel = this.model;
+					modelFallbackWarning = currentModel
+						? `Could not restore model ${targetModelStrings[0]}. Using ${currentModel.provider}/${currentModel.id}`
+						: `Could not restore model ${targetModelStrings[0]}`;
 				}
 			}
 			// The first build was read by the departing model; rebuild it for the
@@ -17639,8 +17638,6 @@ export class AgentSession implements SettingsScope, AgentViewSession {
 						? resolveSessionModelSelector(this.#modelRegistry, targetModelStrings[0])?.model
 						: undefined;
 				if (explicitModel && !routedModelsAreEqual(savedModel, targetModel)) {
-					this.sessionManager.appendModelChange(formatModelStringWithRouting(targetModel));
-				} else if (usedFallbackModel) {
 					this.sessionManager.appendModelChange(formatModelStringWithRouting(targetModel));
 				}
 			}

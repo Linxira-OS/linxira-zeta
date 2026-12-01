@@ -31,6 +31,7 @@ import type {
 } from "@linxiraos/pi-ai";
 import { resolveApiKeyOnce } from "@linxiraos/pi-ai/auth-retry";
 import type { Dialect } from "@linxiraos/pi-ai/dialect";
+import { isJudgmentApi } from "@linxiraos/pi-ai/judgment";
 import { anthropicHostRunsTool } from "@linxiraos/pi-ai/providers/anthropic";
 import { prewarmModelConnection } from "@linxiraos/pi-ai/providers/connection-prewarm";
 import { isOpenAICodexWebSocketPreferred } from "@linxiraos/pi-ai/providers/openai-codex-transport";
@@ -48,6 +49,7 @@ import { Snowflake } from "@linxiraos/pi-utils/snowflake";
 import { INTENT_FIELD } from "@linxiraos/pi-wire";
 import { DEFAULT_FRAME_DATA_BYTES_BUDGET, frameDataBytesBudget } from "@linxiraos/zeta-compact";
 import { discoverAdvisorConfigs } from "./advisor/config";
+import { cfgAdvisorEnabled } from "./advisor/settings";
 import {
 	discoverWatchdogFiles,
 	formatActiveRepoWatchdogPrompt,
@@ -76,6 +78,8 @@ import {
 	disabledProviderIds,
 	formatModelStringWithRouting,
 	getModelMatchPreferences,
+	getStartupModelRoleSelector,
+	modelSelectorProviderHint,
 	type ModelMatchPreferences,
 	parseModelPattern,
 	pickDefaultAvailableModel,
@@ -88,6 +92,7 @@ import {
 	resolveModelRoleValue,
 	resolveSessionModelSelector,
 	sessionModelDiscoveryProviders,
+	tryResolveStartupModelRole,
 } from "./config/model-resolver";
 import { formatModelSelectorValue, parseModelString } from "./config/model-selector";
 import { loadPromptTemplates as loadPromptTemplatesInternal, type PromptTemplate } from "./config/prompt-templates";
@@ -185,6 +190,7 @@ import { mapPromptArguments } from "./mcp/prompt-args";
 import { MCP_CONNECTION_STATUS_EVENT_CHANNEL, type McpConnectionStatusEvent } from "./mcp/startup-events";
 import { resolveMCPToolAlias } from "./mcp/tool-bridge";
 import { createSessionMemoryRuntimeContext, resolveMemoryBackend } from "./memory-backend";
+import { cfgMemoryBackend } from "./memory-backend/settings";
 import { MEMORY_BACKEND_TOOL_NAMES } from "./memory-backend/tool-names";
 import type { MnemopiSessionStateApi } from "./mnemopi/state";
 import { buildTasteInstructions } from "./taste/inject";
@@ -235,6 +241,7 @@ import {
 } from "./session/date-cwd-reminder";
 import { createInterruptedToolResults, createInterruptedTurnAbortMessage } from "./session/exit-diagnostics";
 import { recoverInlineSloppyEdit } from "./session/inline-edit-recovery";
+import { SessionModelRestoreError } from "./session/model-restore-error";
 import {
 	type CustomMessage,
 	convertToLlm,
@@ -304,6 +311,7 @@ import {
 } from "./system-prompt";
 import type { AgentDefinition } from "./task/types";
 import { refreshAgentDiscovery } from "./task";
+import { modelGrantAdvertisementNeedsCatalog } from "./task/model-approval";
 import { AgentOutputManager } from "./task/output-manager";
 import { wrapStreamFnWithProviderConcurrency } from "./task/provider-concurrency";
 import { sessionDelegationBias } from "./task/prompt-policy";
@@ -378,6 +386,7 @@ import { isIrcEnabled } from "./irc/messaging";
 import { isDesignEnabled } from "./design/config";
 import { designTool } from "./design/tool";
 import { imageGenTool } from "./tools/image-gen";
+import { isFindEnabled } from "./tools/jfind";
 import { wrapToolWithMetaNotice } from "./tools/output-meta";
 import { isFilesystemSourcePath } from "./tools/path-utils";
 import { isAutoQaEnabled } from "./tools/report-tool-issue";
@@ -1061,9 +1070,14 @@ export interface CreateAgentSessionOptions {
 	/** Whether UI is available (enables interactive tools like ask). Default: false */
 	hasUI?: boolean;
 	/**
-	 * Deprecated and ignored: a resumed session whose saved models cannot be
-	 * restored now always keeps the current or first credentialed model and
-	 * records it, rather than refusing to resume.
+	 * When a resumed session's saved models cannot be restored even after
+	 * discovery, allow continuing with a warning on another model: the settings
+	 * default at startup (`modelFallbackMessage`), or the current model when
+	 * `switchSession` later opens another session. Applies only when `hasUI` is
+	 * true and `retry.modelFallback` is on; otherwise `createAgentSession` and
+	 * `switchSession` throw `Could not restore model <provider/id>`. Hosts whose
+	 * `hasUI` only enables tool dialogs and cannot show the warning (rpc-ui) set
+	 * this to false. Default: true.
 	 */
 	allowSessionModelFallback?: boolean;
 	/**
@@ -1157,7 +1171,7 @@ export interface CreateAgentSessionResult {
 	/** Zeta: start work deferred until the interactive surface is ready. */
 	startDeferredInteractiveWork?: () => void;
 	/** Zeta: hydrate deferred model caches. */
-	hydrateDeferredModelCaches?: () => void;
+	hydrateDeferredModelCaches?: () => Promise<void>;
 	/** Shared event bus for tool/extension communication */
 	eventBus: EventBus;
 	/** Root-scoped bus carrying this session tree's `task:subagent:*` frames. */
@@ -1220,6 +1234,7 @@ export {
 // Discovery Functions
 
 export { discoverAuthStorage };
+export { SessionModelRestoreError };
 
 /**
  * Discover extensions from cwd.
@@ -2163,11 +2178,6 @@ async function createAgentSessionScoped(options: CreateAgentSessionOptions): Pro
 		}
 	});
 	startupCleanup.defer(unsubscribeCredentialDisabled);
-	// Local-only and never rejects; awaited just before the first catalog read so
-	// its credential/cache I/O overlaps the cwd-scoped discoveries started below.
-	const credentialScopedCacheHydration = logger.time("hydrateCredentialScopedModelCaches", () =>
-		modelRegistry.hydrateCredentialScopedModelCaches(),
-	);
 	// Kick off workspace tree discovery early. The native workspace scan returns
 	// both the rendered-tree input and the AGENTS.md directory-context index, so
 	// startup does not perform a second recursive filesystem search. Subagents
@@ -2401,50 +2411,42 @@ async function createAgentSessionScoped(options: CreateAgentSessionOptions): Pro
 	const hasExplicitModel = options.model !== undefined || deferredModelPatterns.length > 0;
 	const modelMatchPreferences = getModelMatchPreferences(settings);
 	const defaultRoleValue = settings.getModelRole("default");
-	let explicitDefaultProviders: Set<string> | undefined;
-	if ((cfgEnabledModels.get(settings)?.length ?? 0) === 0) {
-		const patterns = resolveConfiguredModelPatterns(defaultRoleValue, settings);
-		if (patterns && patterns.length > 0) {
-			const providers = new Set<string>();
-			for (const pattern of patterns) {
-				const slash = pattern.indexOf("/");
-				const provider = slash > 0 ? pattern.slice(0, slash).trim() : "";
-				if (!provider || /[*?[\]{}]/.test(provider)) {
-					providers.clear();
-					break;
-				}
-				providers.add(provider);
-			}
-			if (providers.size > 0) explicitDefaultProviders = providers;
-		}
-	}
-	await credentialScopedCacheHydration;
-	if (!options.modelRegistry) {
-		modelRegistry.refreshInBackground();
-	}
-	let defaultRoleSpec: ResolvedModelRoleValue = {
-		model: undefined,
-		thinkingLevel: undefined,
-		explicitThinkingLevel: false,
-		warning: undefined,
+	const hasModelScope = (cfgEnabledModels.get(settings)?.length ?? 0) > 0;
+	const defaultSelector =
+		!hasExplicitModel && !hasModelScope ? getStartupModelRoleSelector(defaultRoleValue, settings) : undefined;
+	const hydrateStartupModelCaches =
+		options.hydrateStartupModelCaches ?? modelRegistry.createStartupModelCacheHydrator();
+	const startStartupModelCacheHydration = (providers?: ReadonlySet<string>): Promise<void> => {
+		const hydration = Promise.resolve(hydrateStartupModelCaches(providers));
+		// A worker's owner call may reject before we reach the first reader.
+		hydration.catch(() => {});
+		return hydration;
 	};
-	if (!hasExplicitModel) {
-		const allowedModels = await logger.time("resolveAllowedModels", () =>
-			explicitDefaultProviders
-				? modelRegistry.getAvailableForProviders(explicitDefaultProviders)
-				: resolveAllowedModels(modelRegistry, settings, modelMatchPreferences),
-		);
-		defaultRoleSpec = logger.time("resolveDefaultModelRole", () =>
-			resolveModelRoleValue(defaultRoleValue, allowedModels, {
-				settings,
-				matchPreferences: modelMatchPreferences,
-			}),
-		);
+	let fullStartupModelCaches: Promise<void> | undefined;
+	const hydrateFullStartupModelCaches = () =>
+		(fullStartupModelCaches ??= startStartupModelCacheHydration());
+	// Start local cache I/O while cwd discovery runs, but wait for the journal
+	// before naming resume providers. Unknown or unqualified selectors widen.
+	const startupDefaultRole = defaultRoleValue;
+	const startupProvider = options.model
+		? options.hydrateStartupModelCaches && options.model.provider.toLowerCase()
+		: !hasExplicitModel && !hasModelScope
+			? defaultSelector?.provider
+			: undefined;
+	// With a caller-supplied model and no CLI work to reuse, start only the
+	// broad pass. In particular, worker mirrors need one owner RPC, not two.
+	const startupProviderHydration = startupProvider
+		? startStartupModelCacheHydration(new Set([startupProvider]))
+		: undefined;
+	if (
+		!startupProvider &&
+		(hasExplicitModel ||
+			hasModelScope ||
+			(startupDefaultRole && startupDefaultRole.trim() !== "default") ||
+			!options.sessionManager?.getLeafId())
+	) {
+		void hydrateFullStartupModelCaches();
 	}
-	let model = options.model;
-	let modelFallbackMessage: string | undefined;
-	let initialRetryFallback: InitialRetryFallbackState | undefined;
-	let modelPatternRetryFallbackRole: string | undefined;
 	// Identify session model strings to restore in fallback order. We do an
 	// initial pass here so model-dependent setup (thinking-level resolution,
 	// host preconnect) can use the restored model; extension-registered
@@ -2454,6 +2456,69 @@ async function createAgentSessionScoped(options: CreateAgentSessionOptions): Pro
 		!hasExplicitModel && hasExistingSession
 			? getRestorableSessionModels(existingSession.models, sessionManager.getLastModelChangeRole())
 			: [];
+	if (options.model) {
+		if (startupProviderHydration) await startupProviderHydration;
+	} else if (hasModelScope || hasExplicitModel || fullStartupModelCaches) {
+		await hydrateFullStartupModelCaches();
+	} else {
+		const providers = new Set<string>();
+		if (defaultSelector) providers.add(defaultSelector.provider);
+		let needsFullCatalog = false;
+		for (const selector of sessionModelStrings) {
+			const provider = modelSelectorProviderHint(selector);
+			if (provider) providers.add(provider);
+			else needsFullCatalog = true;
+		}
+		if (needsFullCatalog) {
+			await hydrateFullStartupModelCaches();
+		} else {
+			if (startupProvider) providers.delete(startupProvider);
+			await Promise.all([
+				startupProviderHydration,
+				providers.size > 0 ? hydrateStartupModelCaches(providers) : undefined,
+			]);
+		}
+	}
+	// An internally owned registry has no host to start discovery after the
+	// first frame; start it once startup hydration has settled so a background
+	// pass does not outlive the session's temp directory on headless paths.
+	if (!options.modelRegistry && !options.hasUI) modelRegistry.refreshInBackground();
+	let defaultRoleSpec: ResolvedModelRoleValue = {
+		model: undefined,
+		thinkingLevel: undefined,
+		explicitThinkingLevel: false,
+		warning: undefined,
+	};
+	if (!hasExplicitModel && defaultRoleValue && defaultRoleValue.trim() !== "default") {
+		const scoped = defaultSelector
+			? await tryResolveStartupModelRole(
+					defaultSelector,
+					modelRegistry,
+					modelMatchPreferences,
+					hydrateFullStartupModelCaches,
+				)
+			: undefined;
+		// A path-scoped allow-list can change during hydration. A narrow
+		// match was made in an open pool, so it cannot decide the restricted role.
+		if (scoped && !hasModelScope) {
+			defaultRoleSpec = scoped;
+		} else {
+			const allowedModels = await logger.time("resolveAllowedModels", async () => {
+				await hydrateFullStartupModelCaches();
+				return resolveAllowedModels(modelRegistry, settings, modelMatchPreferences);
+			});
+			defaultRoleSpec = logger.time("resolveDefaultModelRole", () =>
+				resolveModelRoleValue(defaultRoleValue, allowedModels, {
+					settings,
+					matchPreferences: modelMatchPreferences,
+				}),
+			);
+		}
+	}
+	let model = options.model;
+	let modelFallbackMessage: string | undefined;
+	let initialRetryFallback: InitialRetryFallbackState | undefined;
+	let modelPatternRetryFallbackRole: string | undefined;
 	let restoredSessionModelIndex = -1;
 	let restoredSessionThinkingLevel: ConfiguredThinkingLevel | undefined;
 	if (!hasExplicitModel && !model && sessionModelStrings.length > 0) {
@@ -2555,6 +2620,45 @@ async function createAgentSessionScoped(options: CreateAgentSessionOptions): Pro
 				});
 			});
 	}
+
+	// The terminal host can finish the catalog after paint on an ordinary
+	// fresh launch. Other hosts and startup code that can list models keep
+	// their complete offline snapshot before tool construction.
+	const canDeferModelCaches =
+		options.deferStartupModelCacheHydration === true &&
+		options.hasUI === true &&
+		options.modelRegistry !== undefined &&
+		options.preloadedExtensions?.extensions.length === 0 &&
+		options.preloadedExtensions?.runtime.pendingProviderRegistrations.length === 0 &&
+		!options.deferredExtensionPaths?.length &&
+		!options.extensions?.length &&
+		!options.customTools?.length &&
+		!hasExistingSession &&
+		!fullStartupModelCaches &&
+		model !== undefined &&
+		!hasModelScope &&
+		!options.scopedModels?.length &&
+		!deferredPrewalk &&
+		!autoThinking &&
+		!modelRegistry.hasLazyRuntimeMetadata(model.provider) &&
+		!cfgAdvisorEnabled.get(settings) &&
+		cfgMemoryBackend.get(settings) === "off" &&
+		!modelGrantAdvertisementNeedsCatalog(settings);
+	const startupCatalog = (async () => {
+		if (canDeferModelCaches) {
+			const revision = settings.revision;
+			const generation = authStorage.credentials.generation;
+			const noNativeJudge = await logger.time("modelRegistry:ruleOutNativeJudge", () =>
+				modelRegistry.canRuleOutNativeJudgeAtStartup(isJudgmentApi),
+			);
+			if (noNativeJudge) {
+				return { revision, generation };
+			}
+		}
+		await hydrateFullStartupModelCaches();
+		return undefined;
+	})();
+	startupCatalog.catch(() => {});
 
 	// Re-derives the thinking level whenever startup settles on a different
 	// model than the one (possibly none) the level above was resolved against,
@@ -3053,8 +3157,28 @@ async function createAgentSessionScoped(options: CreateAgentSessionOptions): Pro
 			parentPrefix: options.parentTaskPrefix,
 		});
 
-		// Create built-in tools (already wrapped with meta notice formatting)
-		await logger.time("createAllTools", createTools, toolSession, options.toolNames);
+		const nativeJudgeAbsence = await startupCatalog;
+		const stillRulesOutNativeJudge = () =>
+			nativeJudgeAbsence !== undefined &&
+			nativeJudgeAbsence.revision === settings.revision &&
+			nativeJudgeAbsence.generation === authStorage.credentials.generation;
+		if (!stillRulesOutNativeJudge()) await hydrateFullStartupModelCaches();
+		if (!options.modelRegistry) modelRegistry.refreshInBackground();
+		// Auto-find normally reads the ordered, cross-provider judge chain.
+		// A negative proof makes that read unnecessary, not a later roster fixup.
+		await logger.time(
+			"createAllTools",
+			createTools,
+			toolSession,
+			options.toolNames,
+			nativeJudgeAbsence && {
+				resolveAutoFind: async () => {
+					if (stillRulesOutNativeJudge()) return false;
+					await hydrateFullStartupModelCaches();
+					return isFindEnabled(toolSession);
+				},
+			},
+		);
 		const initialBrowserPreludeAvailable = shouldFilterBrowserMCPForPrelude({
 			restrictToolNames,
 			browserEnabled: cfgBrowserEnabled.get(settings),
@@ -3218,6 +3342,7 @@ async function createAgentSessionScoped(options: CreateAgentSessionOptions): Pro
 			// execution back through the parent — wrong for isolated tasks and for
 			// pending-action queueing.
 			customToolPaths = await (customToolPathsPromise ?? Promise.resolve<ToolPathWithSource[]>([]));
+			if (customToolPaths.length > 0) await hydrateFullStartupModelCaches();
 			const customToolsLoadResult = await logger.time("loadCustomTools", () =>
 				loadCustomTools(customToolPaths, cwd, builtInToolNames, action => queueResolveHandler(toolSession, action)),
 			);
@@ -3458,10 +3583,15 @@ async function createAgentSessionScoped(options: CreateAgentSessionOptions): Pro
 				}
 			}
 		}
-		// Persisted candidates were exhausted (including configured and extension
-		// discovery). Keep going with the settings default or first available model
-		// instead of refusing to resume; the fallback is recorded on the session
-		// below so the next resume no longer repeats the missing selector.
+		// Exhaust persisted candidates (including configured and extension discovery)
+		// before permitting a settings-default or first-available substitution.
+		if (
+			sessionModelStrings.length > 0 &&
+			restoredSessionModelIndex < 0 &&
+			(!options.hasUI || options.allowSessionModelFallback === false || !cfgRetryModelFallback.get(settings))
+		) {
+			throw new SessionModelRestoreError(sessionModelStrings[0]);
+		}
 		// Resolve deferred --model/subagent patterns now that extension models are
 		// registered. Use the same CLI resolver as the immediate path so bare role
 		// names, exact model names, and provider selectors keep one precedence rule.
@@ -3790,6 +3920,7 @@ async function createAgentSessionScoped(options: CreateAgentSessionOptions): Pro
 		// path-scoped `enabledModels` allow-list when configured. Skip when the
 		// user explicitly requested a model via --model that wasn't found.
 		if (!model && deferredModelPatterns.length === 0) {
+			await hydrateFullStartupModelCaches();
 			// Retry the configured default role against the current catalog,
 			// setting `model` (+ thinking level) when it resolves. Extension
 			// factories register providers AFTER the early `defaultRoleSpec`
@@ -5622,6 +5753,10 @@ async function createAgentSessionScoped(options: CreateAgentSessionOptions): Pro
 			: undefined;
 		// Owned only when this session created the manager; subagents receive a
 		// parent's manager via `options.mcpManager` and MUST NOT disconnect it.
+		// Settings can opt into a synchronous startup reader while other setup yields.
+		if (!fullStartupModelCaches && (cfgAdvisorEnabled.get(settings) || modelGrantAdvertisementNeedsCatalog(settings))) {
+			await hydrateFullStartupModelCaches();
+		}
 		// Advisor spend recorded before this resume is restored off the critical
 		// path below (issue #9553): a large advisor transcript would otherwise
 		// block createAgentSession for tens of seconds while the whole file is
@@ -5676,6 +5811,7 @@ async function createAgentSessionScoped(options: CreateAgentSessionOptions): Pro
 			skillsReloadable: options.skills === undefined,
 			skillsSettings: cfgSkills.get(settings),
 			modelRegistry,
+			allowSessionModelFallback: options.hasUI === true && options.allowSessionModelFallback !== false,
 			interactivePrompts: options.interactivePrompts,
 			rebindModelAfterDiscovery: options.model === undefined || options.rebindModelAfterDiscovery === true,
 			toolRegistry,
@@ -6662,6 +6798,7 @@ async function createAgentSessionScoped(options: CreateAgentSessionOptions): Pro
 			modelFallbackMessage,
 			lspServers,
 			startBackgroundModelDiscovery: startRuntimeDiscovery,
+			hydrateDeferredModelCaches: fullStartupModelCaches === undefined ? hydrateFullStartupModelCaches : undefined,
 			eventBus,
 			subagentEventBus,
 		};

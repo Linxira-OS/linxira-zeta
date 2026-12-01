@@ -54,19 +54,21 @@ import { managedInstallName } from "./cli/managed-install";
 import { getLatestRelease, isSourceCheckout } from "./cli/update-cli";
 import { discoverAppendSystemPromptPath } from "./config";
 import { cfgNoJudge, cfgNoSpotlight, cfgOffline } from "./config/auxiliary-model-policy";
-import { ModelRegistry } from "./config/model-registry";
+import { type HydrateStartupModelCaches, ModelRegistry } from "./config/model-registry";
 import { formatModelSelectorValue } from "./config/model-selector";
 import {
 	disabledProviderIds,
 	expandRoleAlias,
 	formatModelStringWithRouting,
 	getModelMatchPreferences,
+	modelSelectorProviderHint,
 	resolveCliModel,
 	resolveConfiguredModelPatterns,
 	resolveModelRoleValue,
 	resolveModelScope,
 	type ScopedModel,
 	scopeAllowList,
+	tryResolveExplicitProviderCliModel,
 } from "./config/model-resolver";
 import { ModelsConfigFile } from "./config/models-config";
 import { serviceTierSettingToTier } from "./config/service-tier";
@@ -108,6 +110,8 @@ import { createWarpEventBridgeExtension } from "./modes/warp-events";
 import { AgentLifecycleManager, type PersistedSubagentReviverFactory } from "./registry/agent-lifecycle";
 import type { CreateAgentSessionOptions, CreateAgentSessionResult, createAgentSession } from "./sdk";
 import type { AgentSession } from "./session/agent-session";
+import { SessionModelRestoreError } from "./session/model-restore-error";
+import type { NoticeEvent } from "./modes/rpc/wire/rpc-wire.generated";
 import {
 	createAuthStorageSettingsSync,
 	describeAuthBrokerStartupError,
@@ -264,6 +268,18 @@ async function loadReadlineInterface() {
 
 export function writeStartupNotice(parsedArgs: Pick<Args, "mode">, text: string): void {
 	(parsedArgs.mode === "json" ? process.stderr : process.stdout).write(text);
+}
+
+/**
+ * An RPC startup that fails closed on a saved model exits before `ready`; without a
+ * frame the host could only read stderr. Delivers the reason as a stdout `notice`.
+ */
+async function writeRpcModelRestoreNotice(message: string): Promise<void> {
+	const frame: NoticeEvent = { type: "notice", level: "error", message, source: "session-model-restore" };
+	const { promise, resolve } = Promise.withResolvers<void>();
+	// The startup error ends the process either way; delivery failure only loses the frame.
+	process.stdout.write(`${JSON.stringify(frame)}\n`, () => resolve());
+	await promise;
 }
 
 /** Print a non-fatal startup warning, for launches without a UI to show it in. */
@@ -647,9 +663,15 @@ export function createAcpSessionFactory(args: AcpSessionFactoryOptions): AcpSess
 	};
 	return async (cwd, factoryOptions) => {
 		const nextSettings = await args.settings.cloneForCwd(cwd);
-		const nextOptions = { ...args.baseOptions };
+		const hydrateStartupModelCaches = args.modelRegistry.createStartupModelCacheHydrator();
+		const nextOptions = { ...args.baseOptions, hydrateStartupModelCaches };
 		if (args.parsedArgs.models === undefined) {
-			const scope = await resolveScopedModels(args.parsedArgs, args.modelRegistry, nextSettings);
+			const scope = await resolveScopedModels(
+				args.parsedArgs,
+				args.modelRegistry,
+				nextSettings,
+				hydrateStartupModelCaches,
+			);
 			applyStartupScopedModels(nextOptions, args.parsedArgs, scope, nextSettings, false);
 		}
 		if (apiKey) {
@@ -687,6 +709,7 @@ export function createAcpSessionFactory(args: AcpSessionFactoryOptions): AcpSess
 			authStorage: args.authStorage,
 			modelRegistry: args.modelRegistry,
 			agentId,
+			hydrateStartupModelCaches,
 			// ACP defers the `ask` capability and reserve-policy confirmation until
 			// client capabilities are known, without enabling other UI-only behavior.
 			interactivePrompts: factoryOptions?.interactivePrompts,
@@ -1241,11 +1264,13 @@ export async function resolveScopedModels(
 	parsed: Pick<Args, "models">,
 	modelRegistry: Pick<ModelRegistry, "getAvailable" | "getDiscoverableProviders" | "refresh">,
 	activeSettings: Settings,
+	hydrateModelCaches?: HydrateStartupModelCaches,
 ): Promise<ScopedModel[]> {
 	const modelPatterns = parsed.models ?? cfgEnabledModels.get(activeSettings);
 	if (!modelPatterns || modelPatterns.length === 0) {
 		return [];
 	}
+	await hydrateModelCaches?.();
 	const preferences = getModelMatchPreferences(activeSettings);
 	const scopedModels = await resolveModelScope(modelPatterns, modelRegistry, preferences, activeSettings);
 	if (scopedModels.length > 0 || modelRegistry.getDiscoverableProviders().length === 0) {
@@ -1687,6 +1712,7 @@ export async function buildSessionOptions(
 	modelRegistry: ModelRegistry,
 	activeSettings: Settings,
 	warn: (warning: string) => void = writeStartupWarning,
+	hydrateModelCaches: HydrateStartupModelCaches = modelRegistry.createStartupModelCacheHydrator(),
 ): Promise<CreateAgentSessionOptions> {
 	const options: CreateAgentSessionOptions = {
 		cwd: parsed.cwd ?? getProjectDir(),
@@ -1782,13 +1808,23 @@ export async function buildSessionOptions(
 	// against the value that existed when the CLI was invoked.
 	const preModelOverrideDefaultRole = activeSettings.getModelRole("default");
 	if (parsed.model) {
-		const resolved = resolveCliModel({
-			cliProvider: parsed.provider,
-			cliModel: parsed.model,
-			modelRegistry,
-			settings: activeSettings,
-			preferences: modelMatchPreferences,
-		});
+		const provider = parsed.provider?.trim().toLowerCase() || modelSelectorProviderHint(parsed.model);
+		if (provider) await hydrateModelCaches(new Set([provider]));
+		const exact = provider
+			? tryResolveExplicitProviderCliModel(parsed.provider, parsed.model, modelRegistry, disabledProviders)
+			: undefined;
+		// A slash can also belong to a flat id (e.g. an aggregator roster);
+		// only an exact provider-local winner lets us skip the broad fallback.
+		if (!exact) await hydrateModelCaches();
+		const resolved =
+			exact ??
+			resolveCliModel({
+				cliProvider: parsed.provider,
+				cliModel: parsed.model,
+				modelRegistry,
+				settings: activeSettings,
+				preferences: modelMatchPreferences,
+			});
 		if (resolved.warning) warn(resolved.warning);
 		if (resolved.disabledProvider !== undefined) {
 			// Deferring a disabled pin to post-extension resolution would let it
@@ -1875,6 +1911,7 @@ export async function buildSessionOptions(
 		const targetPatterns = configuredPatterns.length > 0 ? configuredPatterns : [targetSelector];
 
 		const { resolvePrewalkTarget } = await import("./sdk");
+		await hydrateModelCaches();
 		const selection = await resolvePrewalkTarget(
 			targetPatterns,
 			target,
@@ -1896,6 +1933,7 @@ export async function buildSessionOptions(
 		throw new Error("--plan-yolo-into requires --plan-yolo");
 	}
 	if (parsed.planYolo) {
+		await hydrateModelCaches();
 		const rolePattern = expandRoleAlias(parsed.planYoloInto ?? "@smol", activeSettings);
 		const resolved = resolveCliModel({ cliModel: rolePattern, modelRegistry, preferences: modelMatchPreferences });
 		if (resolved.warning) warn(resolved.warning);
@@ -2209,11 +2247,9 @@ export async function runRootCommand(
 		// rows only after credentials resolve. `--model` and `enabledModels` below
 		// resolve against the registry before `createAgentSession` hydrates it, so
 		// without this a cached-only model is absent and its selector fuzzy-matches
-		// a bundled sibling (issue #14075). Local-only and never rejects; awaited
-		// right before the first catalog read so its I/O overlaps theme setup.
-		const credentialScopedCacheHydration = logger.time("hydrateCredentialScopedModelCaches", () =>
-			modelRegistry.hydrateCredentialScopedModelCaches(),
-		);
+		// a bundled sibling (issue #14075). The launch hydrator shares successful
+		// offline reads with the SDK without retaining them across launches.
+		let hydrateLaunchModelCaches = modelRegistry.createStartupModelCacheHydrator();
 		if (parsedArgs.noPty || parsedArgs.mode === "rpc-ui") {
 			Bun.env.PI_NO_PTY = "1";
 		}
@@ -2305,12 +2341,11 @@ export async function runRootCommand(
 			},
 		});
 
-		await credentialScopedCacheHydration;
 		// ACP's settings-derived scope belongs to each session/new workspace.
 		const resolveStartupScopedModels = () =>
 			mode === "acp" && parsedArgs.models === undefined
 				? Promise.resolve([])
-				: resolveScopedModels(parsedArgs, modelRegistry, settingsInstance);
+				: resolveScopedModels(parsedArgs, modelRegistry, settingsInstance, hydrateLaunchModelCaches);
 		let scopedModels = await logger.time("resolveModelScope", resolveStartupScopedModels);
 
 		// Resolve an explicit `--continue <id>` before extension flags are loaded.
@@ -2575,10 +2610,13 @@ export async function runRootCommand(
 				modelRegistry,
 				settingsInstance,
 				startupWarning,
+				hydrateLaunchModelCaches,
 			);
 			options.authStorage = authStorage;
 			options.modelRegistry = modelRegistry;
 			options.hasUI = isInteractive || mode === "rpc-ui";
+			options.allowSessionModelFallback = isInteractive;
+			options.hydrateStartupModelCaches = hydrateLaunchModelCaches;
 			options.settingsApproval = isInteractive;
 			options.tuiTranscript = isInteractive;
 			options.autoTitle = isInteractive;
@@ -2589,7 +2627,7 @@ export async function runRootCommand(
 			options.onPrewalkWarning = startupWarning;
 			return options;
 		};
-		const sessionOptions = await buildStartupSessionOptions(sessionManager);
+		let sessionOptions = await buildStartupSessionOptions(sessionManager);
 		const marketplaceAutoUpdateOptions: MarketplaceAutoUpdateOptions = {
 			autoUpdate: cfgMarketplaceAutoUpdate.get(settingsInstance),
 			resolveActiveProjectRegistryPath,
@@ -2821,6 +2859,8 @@ export async function runRootCommand(
 			const showsStartupChangelog =
 				isInteractive && !(parsedArgs.continue || parsedArgs.resume || isForeignSessionImport(parsedArgs));
 
+			const preloadProviderRegistrations =
+				isInteractive && autoResumed ? extensionsResult.runtime.pendingProviderRegistrations.slice() : [];
 			const startupContext = {
 				eventBus,
 				subagentEventBus,
@@ -2828,11 +2868,45 @@ export async function runRootCommand(
 				deferredExtensionPaths: extensionsResult.deferredPaths,
 				// Validation waits for background refresh and the first interactive frame.
 				deferRetryFallbackValidation: true,
+				deferStartupModelCacheHydration:
+					isInteractive &&
+					deps.createAgentSession === undefined &&
+					!(cfgPlanEnabled.get(settingsInstance) && cfgPlanDefaultOnStartup.get(settingsInstance)),
 			};
-			const createdSession: CreateAgentSessionResult = await createSession({
-				...sessionOptions,
-				...startupContext,
-			});
+			let createdSession: CreateAgentSessionResult;
+			try {
+				createdSession = await createSession({
+					...sessionOptions,
+					...startupContext,
+					hydrateStartupModelCaches: hydrateLaunchModelCaches,
+				});
+			} catch (error) {
+				if (!isInteractive || !autoResumed || !sessionManager || !(error instanceof SessionModelRestoreError)) {
+					if ((mode === "rpc" || mode === "rpc-ui") && error instanceof SessionModelRestoreError) {
+						await writeRpcModelRestoreNotice(error.message);
+					}
+					throw error;
+				}
+				await sessionManager.close();
+				sessionManager = undefined;
+				parsedArgs.continue = false;
+				// The failed SDK attempt consumed this queue; the fresh attempt clears
+				// source registrations again before applying it.
+				extensionsResult.runtime.pendingProviderRegistrations.unshift(...preloadProviderRegistrations);
+				const startupDeadline = sessionOptions.deadline;
+				hydrateLaunchModelCaches = modelRegistry.createStartupModelCacheHydrator();
+				sessionOptions = await buildStartupSessionOptions(undefined);
+				sessionOptions.deadline = startupDeadline;
+				createdSession = await createSession({
+					...sessionOptions,
+					...startupContext,
+					hydrateStartupModelCaches: hydrateLaunchModelCaches,
+				});
+				notifs.push({
+					kind: "warn",
+					message: `Auto resume skipped: ${sanitizeDisplayWarnings([error.message])[0]}. Started a new session without the saved history.`,
+				});
+			}
 			const {
 				session,
 				setToolUIContext,
@@ -2840,6 +2914,7 @@ export async function runRootCommand(
 				lspServers,
 				mcpManager,
 				startBackgroundModelDiscovery,
+				hydrateDeferredModelCaches,
 			} = createdSession;
 			if (isInteractive) session.addDisposer(bindAgentMesh(sessionOptions.cwd ?? getProjectDir(), settingsInstance));
 			if (!isInteractive) session.validateRetryFallbackChains();
@@ -2928,16 +3003,29 @@ export async function runRootCommand(
 						.catch(error => logger.warn("Startup changelog failed", { error: String(error) }));
 				}
 				void session.loadDeferredExtensions();
-				session.startHintCompression();
-				modelRegistry.refreshInBackground();
-				session.validateRetryFallbackChains();
-				if (configuredScope.length > 0) {
-					// Must follow refreshInBackground: it waits on the in-flight refresh.
-					void rebuildScopedModelsAfterDiscovery(session, parsedArgs, modelRegistry, settingsInstance).catch(
-						error => logger.warn("Scoped model rebuild after discovery failed", { error: String(error) }),
-					);
+				const startCatalogDependentWork = () => {
+					session.startHintCompression();
+					session.validateRetryFallbackChains();
+					if (configuredScope.length > 0) {
+						// It waits on the tracked background refresh, including deferred offline reads.
+						void rebuildScopedModelsAfterDiscovery(session, parsedArgs, modelRegistry, settingsInstance).catch(
+							error => logger.warn("Scoped model rebuild after discovery failed", { error: String(error) }),
+						);
+					}
+					void startBackgroundModelDiscovery?.();
+				};
+				if (hydrateDeferredModelCaches) {
+					modelRegistry.refreshInBackgroundAfterStartup(async () => {
+						try {
+							await hydrateDeferredModelCaches();
+						} finally {
+							if (!session.isDisposed) startCatalogDependentWork();
+						}
+					});
+				} else {
+					modelRegistry.refreshInBackground();
+					startCatalogDependentWork();
 				}
-				void startBackgroundModelDiscovery?.();
 				if (cfgGcAutoCompress.get(settingsInstance)) {
 					void scheduleGcAutoCompress(getAgentDir()).catch(error =>
 						logger.warn("Background session compression failed to start", { error: String(error) }),
