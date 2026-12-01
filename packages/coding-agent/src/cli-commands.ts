@@ -169,6 +169,11 @@ export const commands: CommandEntry[] = [
 		help: commandHelp.installHelp,
 	},
 	{
+		name: "join",
+		load: () => import("./commands/join").then(m => m.default),
+		help: commandHelp.joinHelp,
+	},
+	{
 		name: "login",
 		load: () => import("./commands/login").then(m => m.default),
 		help: commandHelp.loginHelp,
