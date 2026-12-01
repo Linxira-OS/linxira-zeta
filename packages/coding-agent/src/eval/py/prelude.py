@@ -468,7 +468,7 @@ if "__zeta_prelude_loaded__" not in globals():
         surfaced["images"] = f"({shown} image{suffix} displayed)"
         return surfaced
 
-    async def _omp_prelude(name: str, parameters):
+    async def _zeta_prelude(name: str, parameters):
         """Invoke one enabled eval prelude capability through the host bridge."""
         value = await _omp_asyncio.to_thread(
             _bridge_call,
