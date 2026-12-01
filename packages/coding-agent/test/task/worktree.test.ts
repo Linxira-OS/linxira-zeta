@@ -19,6 +19,7 @@ import {
 } from "@linxiraos/zeta/task/worktree";
 import { readRetainedMountBackend } from "@linxiraos/zeta/task/isolation-ownership";
 import * as natives from "@linxiraos/pi-natives";
+import { SYMLINKS_USABLE } from "../helpers/symlink-support";
 import * as vcs from "@linxiraos/pi-natives/vcs";
 import { removeWithRetries, setWorktreesDir } from "@linxiraos/pi-utils";
 
@@ -401,7 +402,7 @@ describe("worktree isolation helpers", () => {
 				await fs.writeFile(path.join(iso, fixtureName), `${isolatedLines.join("\n")}\n`);
 
 				const taskId = `dirty-context-${path.basename(isoRoot)}`;
-				let branchName = `zeta/task/${taskId}`;
+				let branchName = `omp/task/${taskId}`;
 				try {
 					const commitResult = await commitToBranch(iso, baseline, taskId, "dirty context merge");
 					if (!commitResult?.branchName) throw new Error("expected task branch");
@@ -442,7 +443,7 @@ describe("worktree isolation helpers", () => {
 				await fs.writeFile(path.join(iso, "leftover.txt"), "uncommitted\n");
 
 				const taskId = `older-parent-${path.basename(isoRoot)}`;
-				let branchName = `zeta/task/${taskId}`;
+				let branchName = `omp/task/${taskId}`;
 				try {
 					const commitResult = await commitToBranch(iso, baseline, taskId, "older parent");
 					if (!commitResult?.branchName) throw new Error("expected task branch");
@@ -475,7 +476,7 @@ describe("worktree isolation helpers", () => {
 				await fs.writeFile(path.join(iso, "agent.txt"), "uncommitted\n");
 
 				const taskId = `older-uncommitted-${path.basename(isoRoot)}`;
-				let branchName = `zeta/task/${taskId}`;
+				let branchName = `omp/task/${taskId}`;
 				try {
 					const commitResult = await commitToBranch(iso, baseline, taskId, "older parent, uncommitted");
 					if (!commitResult?.branchName) throw new Error("expected task branch");
@@ -921,7 +922,7 @@ describe("detachGitDir", () => {
 		expect((await runGit(iso, ["rev-list", "HEAD"])).split("\n")).toHaveLength(1);
 	});
 
-	it("detaches when sourceCommonDir is reached through a symlinked path", async () => {
+	it.skipIf(!SYMLINKS_USABLE)("detaches when sourceCommonDir is reached through a symlinked path", async () => {
 		const { wt, commonDir, baseSha } = await makeLinkedWorktree();
 		// Alias the main checkout through a symlink and hand detachGitDir the
 		// lexical (un-canonicalized) common dir — the shape ensureIsolation
@@ -1279,7 +1280,7 @@ describe("applyNestedPatches", () => {
 			runGit(nestedDir, ["stash", "list"]),
 		]);
 		expect(committedFiles.trim()).toBe("file.txt");
-		expect(stashList).toContain("omp-isolation-");
+		expect(stashList).toContain("zetacode-isolation-");
 	});
 
 	it("commits a nested edit of a spaced pathname", async () => {
@@ -1430,7 +1431,7 @@ describe("commitToBranch preserves agent commits", () => {
 		const aiMessage = vi.fn(async () => "fix: update line5 in clean commit example");
 		const result = await commitToBranch(isolation, baseline, taskId, undefined, aiMessage);
 
-		expect(result?.branchName).toBe(`zeta/task/${taskId}`);
+		expect(result?.branchName).toBe(`omp/task/${taskId}`);
 		expect(result?.baseSha).toBe(baseline.root.headCommit);
 		// commitMessage callback must NOT have been invoked — the agent's
 		// message is taken verbatim.
@@ -1558,7 +1559,7 @@ describe("commitToBranch preserves agent commits", () => {
 
 		const taskId = "dirty-parent-committed-agent";
 		const result = await commitToBranch(isolation, baseline, taskId, undefined);
-		expect(result?.branchName).toBe(`zeta/task/${taskId}`);
+		expect(result?.branchName).toBe(`omp/task/${taskId}`);
 
 		const merge = await mergeTaskBranches(parent, [
 			{ branchName: result!.branchName!, taskId, baseSha: result!.baseSha! },
