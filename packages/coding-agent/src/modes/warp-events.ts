@@ -60,7 +60,7 @@ export function createWarpEventEmitter(options: WarpEventEmitterOptions): WarpEv
 				...event,
 				v: WARP_CLI_AGENT_PROTOCOL_VERSION,
 				// Warp resolves this via CLIAgent.command_prefix(); OhMyPi is "omp".
-				agent: "omp",
+				agent: "zeta",
 				session_id: options.sessionId,
 				cwd,
 				project: path.basename(cwd),
@@ -205,7 +205,7 @@ export function createWarpEventBridgeExtension(): ExtensionFactory {
 			emitter?.emit({
 				event: "permission_request",
 				tool_name: event.toolName,
-				summary: `zetacode wants to run ${event.toolName}`,
+				summary: `zeta wants to run ${event.toolName}`,
 			});
 		});
 
