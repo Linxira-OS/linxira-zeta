@@ -1,37 +1,11 @@
 ## [Unreleased]
 
+## [1.5.20] - 2026-12-01
+
 ### Fixed
 
 - Added `/strategy` prompt-only review, QA, speed, delete-half, and gremlin directives.
 - Restored title usage accounting, restart safety, shell termination, MCP host lifecycle, and singleton-bucket contracts.
-
-## [1.5.19] - 2026-11-30
-
-### Added
-
-- `/ambient` adds an opt-in TSP-only ASCII fish tank; it is off by default, never paints on plain ANSI hosts, and honors reduce-motion.
-- `modelAgents` and scoped `fallbackScopes` give each subagent and Vibe/Team role its own model, effort and fallback chain without migrating existing `modelRoles`.
-- Team Board reads the Team root's `.zeta/board` cards; Calendar reads `.zeta/calendar/events`; Mail reads `mail/*.eml` with a bounded text parser.
-- Settings -> General adds an Emoji labels switch; team tabs fall back to text-only labels when it is off.
-- `/cd` completion and the directory picker cover POSIX `/`, refreshed mounts, pins and roots; directory caching is bounded and invalidatable.
-- The sidebar includes cached Git status and an unread BTW entry; third-party widgets stay opt-in.
-- `/btw queue` (also `/btw list`) opens a side-question drawer: unread and recent questions with answer previews, Enter opens one in BTW history, `i` adds a bounded context pack to the draft, `x` dismisses, and `/btw open <id>` / `/btw dismiss <id>` work by id. The unread count is published as `btwQueueUnread` for a status-line or side-region BTW entry.
-- Zetacode defaults to Terminal's embedded Chromium through `ZETA_BROWSER_CDP_URL`; agent pages recycle at turn end, after 5 minutes idle, and at a per-owner tab cap unless `persist: true`.
-- TSP now advertises the Tern protocol identity and full v1 kind set, accepts flow, font, stylesheet, listen, and closable surface settings, and renders the added kinds.
-- OMP v19.3.0 runtime integration, including the Google Gemini Interactions provider and Google API-key login.
-
-### Changed
-
-- Settings no longer adds a top-level Runtime page; identity and IM remain child pages of the existing Interaction settings.
-- The composer's More Models flyout links to model visibility, where exact `provider/model` entries can be hidden without hiding an entire provider.
-- The Windows desktop installer now repairs the Start Menu and desktop shortcut AppUserModelID, so the taskbar associates the running window with the Zeta icon.
-- Sidebar project names are explicitly left-aligned instead of inheriting the button's centered text alignment.
-- Release notes now start with a user-facing summary; technical traceability is folded at the end.
-- Zeta extensions and product surfaces were migrated to the 19.3 runtime APIs while retaining Team, IM, settings, TSP and terminal behavior.
-
-### Fixed
-
-- Cleared upstream OMP residue across CLI names, roles, env keys, completion functions, and archive manifest identity.
 
 ## [19.3.0] - 2026-11-28
 
@@ -191,6 +165,34 @@
 ## [19.2.0] - 2026-11-25
 
 - `zetacode update` backs up a retired workbench `zeta` launcher before npm takes the bin, so upgrading from 1.5.x no longer fails with `EEXIST`; foreign launchers still fail closed.
+
+## [1.5.19] - 2026-11-30
+
+### Added
+
+- `/ambient` adds an opt-in TSP-only ASCII fish tank; it is off by default, never paints on plain ANSI hosts, and honors reduce-motion.
+- `modelAgents` and scoped `fallbackScopes` give each subagent and Vibe/Team role its own model, effort and fallback chain without migrating existing `modelRoles`.
+- Team Board reads the Team root's `.zeta/board` cards; Calendar reads `.zeta/calendar/events`; Mail reads `mail/*.eml` with a bounded text parser.
+- Settings -> General adds an Emoji labels switch; team tabs fall back to text-only labels when it is off.
+- `/cd` completion and the directory picker cover POSIX `/`, refreshed mounts, pins and roots; directory caching is bounded and invalidatable.
+- The sidebar includes cached Git status and an unread BTW entry; third-party widgets stay opt-in.
+- `/btw queue` (also `/btw list`) opens a side-question drawer: unread and recent questions with answer previews, Enter opens one in BTW history, `i` adds a bounded context pack to the draft, `x` dismisses, and `/btw open <id>` / `/btw dismiss <id>` work by id. The unread count is published as `btwQueueUnread` for a status-line or side-region BTW entry.
+- Zetacode defaults to Terminal's embedded Chromium through `ZETA_BROWSER_CDP_URL`; agent pages recycle at turn end, after 5 minutes idle, and at a per-owner tab cap unless `persist: true`.
+- TSP now advertises the Tern protocol identity and full v1 kind set, accepts flow, font, stylesheet, listen, and closable surface settings, and renders the added kinds.
+- OMP v19.3.0 runtime integration, including the Google Gemini Interactions provider and Google API-key login.
+
+### Changed
+
+- Settings no longer adds a top-level Runtime page; identity and IM remain child pages of the existing Interaction settings.
+- The composer's More Models flyout links to model visibility, where exact `provider/model` entries can be hidden without hiding an entire provider.
+- The Windows desktop installer now repairs the Start Menu and desktop shortcut AppUserModelID, so the taskbar associates the running window with the Zeta icon.
+- Sidebar project names are explicitly left-aligned instead of inheriting the button's centered text alignment.
+- Release notes now start with a user-facing summary; technical traceability is folded at the end.
+- Zeta extensions and product surfaces were migrated to the 19.3 runtime APIs while retaining Team, IM, settings, TSP and terminal behavior.
+
+### Fixed
+
+- Cleared upstream OMP residue across CLI names, roles, env keys, completion functions, and archive manifest identity.
 
 ## [1.5.18] - 2026-11-29
 
