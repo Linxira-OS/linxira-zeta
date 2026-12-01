@@ -723,7 +723,11 @@ export class InteractiveMode implements InteractiveModeContext {
 
 	/** Compatibility for the 19.3 context contract. */
 	dismissDeferredCommandOutput(): boolean {
-		return false;
+		if (this.#pendingCommandOutput.length === 0) return false;
+		// Hidden, not dropped: the panels still mount at the settle.
+		this.#pendingCommandOutputPreviewStart = this.#pendingCommandOutput.length;
+		this.#syncDeferredCommandPreview();
+		return true;
 	}
 
 	/** Compatibility for the 19.3 context contract; native host owns the notice. */
@@ -1163,6 +1167,8 @@ export class InteractiveMode implements InteractiveModeContext {
 	#pendingCommandOutputSessionId: string | undefined;
 	/** Commands (not components) queued while streaming, for the deferral hint. */
 	#pendingCommandOutputCommands = 0;
+	/** Pending panels already dismissed from the preview; output queued after it previews on its own. */
+	#pendingCommandOutputPreviewStart = 0;
 	#pendingSlashCommands: SlashCommand[] = [];
 	/** Symbol preset the slash-command picker icons were resolved under. */
 	#slashIconPreset: string | undefined;
@@ -1392,6 +1398,7 @@ export class InteractiveMode implements InteractiveModeContext {
 		this.#pendingCommandOutput = [];
 		this.#pendingCommandOutputSessionId = undefined;
 		this.#pendingCommandOutputCommands = 0;
+		this.#pendingCommandOutputPreviewStart = 0;
 		this.#syncDeferredCommandPreview();
 		// A view switch leaves the main session, and the input queued for it, in place. A session reset
 		// hands a queued `/compact` and the input in the compaction queue back to the editor.
@@ -1642,6 +1649,9 @@ export class InteractiveMode implements InteractiveModeContext {
 
 		this.#display.toolActivity.set(cfgDisplayHideToolActivity.get(settings) ? "hidden" : "detailed");
 		this.#hideThinkingBlock = cfgHideThinkingBlock.get(settings);
+		// The focus controller is not built yet, so push the configured flag directly;
+		// later note/setting syncs apply the effective (thinking-off) state.
+		this.#display.hideThinking.set(this.#hideThinkingBlock);
 		this.#display.proseOnlyThinking.set(cfgProseOnlyThinking.get(settings));
 		this.#display.expandThinkingBlocks.set(cfgExpandThinkingBlocks.get(settings));
 		this.#syncTranscriptDisplaySettings();
@@ -7681,9 +7691,10 @@ export class InteractiveMode implements InteractiveModeContext {
 	/** Preview the queued panels above the editor so a command answers at once; cleared when they enter the transcript. */
 	#syncDeferredCommandPreview(): void {
 		const deferred = this.hud.deferred;
+		const visible = this.#pendingCommandOutput.slice(this.#pendingCommandOutputPreviewStart);
 		batch(() => {
-			deferred.panels.set(this.#pendingCommandOutput.map(item => item.factory));
-			deferred.commands.set(this.#pendingCommandOutputCommands);
+			deferred.panels.set(visible.map(item => item.factory));
+			deferred.commands.set(Math.max(0, this.#pendingCommandOutputCommands - this.#pendingCommandOutputPreviewStart));
 		});
 	}
 
