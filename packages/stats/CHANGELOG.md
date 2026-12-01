@@ -1,5 +1,9 @@
 ## [Unreleased]
 
+### Fixed
+
+- Restored activity history loading and lock-safe database migration.
+
 ## [1.5.19] - 2026-11-30
 
 ### Changed

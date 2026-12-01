@@ -2,7 +2,11 @@
 
 ## 下一版本（Unreleased）
 
-### Zeta 1.5.19 发布候选
+### Zeta 1.5.20 发布候选
+
+- 新增 `/strategy` 纯提示词模式：review、qa、speed、delete-half、gremlin；不注入工具，可关闭提示词注入。
+- 修复 19.3 合并后的 singleton/native/runtime 契约，恢复 title usage、restart、shell、MCP host、advisor、缓存与 URL handler。
+- 品牌、导出、任务分支前缀与设置默认值重新对齐 Zeta。
 
 - 完成 OMP v19.3.0 最终整树合并；保留 Zeta Team/IM、设置、TSP、终端与品牌层。
 - 接入 Google Gemini Interactions provider、Google API-key 登录与相关 catalog/provider 注册。

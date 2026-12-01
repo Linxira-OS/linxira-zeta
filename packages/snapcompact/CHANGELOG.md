@@ -1,5 +1,9 @@
 ## [Unreleased]
 
+### Fixed
+
+- Restored font-aware fallback messaging and native snapshot compatibility.
+
 ## [1.5.19] - 2026-11-30
 
 ### Changed

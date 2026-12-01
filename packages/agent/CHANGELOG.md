@@ -1,5 +1,9 @@
 ## [Unreleased]
 
+### Fixed
+
+- Kept transcript and replay envelopes consistent for title usage, advisor forks, and queued deliveries.
+
 ## [1.5.19] - 2026-11-30
 
 ### Breaking Changes

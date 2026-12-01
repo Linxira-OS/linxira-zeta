@@ -1,5 +1,9 @@
 ## [Unreleased]
 
+### Fixed
+
+- Restored runtime provider projection refresh and Copilot catalog preservation during background refresh.
+
 ## [1.5.19] - 2026-11-30
 
 ## [19.3.0] - 2026-11-28
