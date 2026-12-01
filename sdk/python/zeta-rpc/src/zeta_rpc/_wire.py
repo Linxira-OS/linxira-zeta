@@ -171,6 +171,21 @@ _NOTIFY_TYPE_VALUES: Final[frozenset[str]] = frozenset({"info", "warning", "erro
 _decode_notify_type = cast("Decoder[NotifyType]", literal(_NOTIFY_TYPE_VALUES))
 
 
+CompactionTrigger: TypeAlias = Literal["manual", "auto", "speculation"]
+_COMPACTION_TRIGGER_VALUES: Final[frozenset[str]] = frozenset({"manual", "auto", "speculation"})
+_decode_compaction_trigger = cast("Decoder[CompactionTrigger]", literal(_COMPACTION_TRIGGER_VALUES))
+
+
+CompactionPhase: TypeAlias = Literal["plan", "summarize", "archive", "commit", "failed", "aborted"]
+_COMPACTION_PHASE_VALUES: Final[frozenset[str]] = frozenset({"plan", "summarize", "archive", "commit", "failed", "aborted"})
+_decode_compaction_phase = cast("Decoder[CompactionPhase]", literal(_COMPACTION_PHASE_VALUES))
+
+
+CompactionPhaseMethod: TypeAlias = Literal["remote", "snapcompact", "handoff", "shake", "soft", "experimental", "extension"]
+_COMPACTION_PHASE_METHOD_VALUES: Final[frozenset[str]] = frozenset({"remote", "snapcompact", "handoff", "shake", "soft", "experimental", "extension"})
+_decode_compaction_phase_method = cast("Decoder[CompactionPhaseMethod]", literal(_COMPACTION_PHASE_METHOD_VALUES))
+
+
 PromptStatus: TypeAlias = Literal["completed", "aborted", "error"]
 _PROMPT_STATUS_VALUES: Final[frozenset[str]] = frozenset({"completed", "aborted", "error"})
 _decode_prompt_status = cast("Decoder[PromptStatus]", literal(_PROMPT_STATUS_VALUES))
@@ -657,7 +672,7 @@ class SessionState:
     configured_thinking_level: ConfiguredThinkingLevel | None = None
     """The user's thinking selector: `auto` while auto mode picks the effort, else `thinkingLevel`."""
     thinking_levels: tuple[ConfiguredThinkingLevel, ...] | None = None
-    """Selectors the active model accepts, as omp's thinking selector lists them: `off`, `auto`, then its efforts."""
+    """Selectors the active model accepts, as zeta's thinking selector lists them: `off`, `auto`, then its efforts."""
     is_streaming: bool = False
     is_compacting: bool = False
     steering_mode: QueueMode = "one-at-a-time"
@@ -691,6 +706,8 @@ class SessionState:
     context_usage: ContextUsage | None = None
     goal: GoalModeState | None = None
     """Current goal mode; null when the session has no goal."""
+    guided_goal_interview: bool = False
+    """True while the guided-goal interview is open."""
 
 
 @dataclass(slots=True, frozen=True, kw_only=True)
@@ -775,7 +792,7 @@ class ModelPickerRole:
 
 @dataclass(slots=True, frozen=True, kw_only=True)
 class ModelPickerRow:
-    """One row of omp's session model picker."""
+    """One row of zeta's session model picker."""
     provider: str
     id: str
     name: str
@@ -959,7 +976,7 @@ class AvailableSlashCommand:
 
 @dataclass(slots=True, frozen=True, kw_only=True)
 class SessionEntries:
-    """OMP-native session entries in append order."""
+    """Zeta-native session entries in append order."""
     entries: tuple[JsonObject, ...]
     leaf_id: str | None
 
@@ -1074,6 +1091,44 @@ class HandoffResult:
 class PromptAck:
     """`agentInvoked: false` means the prompt completed locally and no `prompt_result` follows."""
     agent_invoked: bool | None = None
+
+
+@dataclass(slots=True, frozen=True, kw_only=True)
+class CompactionFidelity:
+    qa: float
+    paths: float
+    ids: float
+    constraints: float
+    unfinished: float
+
+
+@dataclass(slots=True, frozen=True, kw_only=True)
+class CompactionPhaseDetail:
+    tokens_before: float | None = None
+    tokens_after: float | None = None
+    entry_id: str | None = None
+    duration_ms: float | None = None
+    summary_chars: float | None = None
+    error_message: str | None = None
+    fidelity: CompactionFidelity | None = None
+
+
+@dataclass(slots=True, frozen=True, kw_only=True)
+class CompactionPhaseEvent:
+    type: Literal["compaction_phase"] = "compaction_phase"
+    pass_id: str
+    trigger: CompactionTrigger
+    phase: CompactionPhase
+    at: float
+    method: CompactionPhaseMethod | None = None
+    reason: str | None = None
+    detail: CompactionPhaseDetail | None = None
+
+
+@dataclass(slots=True, frozen=True, kw_only=True)
+class StateVersionChangedEvent:
+    type: Literal["state_version_changed"] = "state_version_changed"
+    state_version: float
 
 
 @dataclass(slots=True, frozen=True, kw_only=True)
@@ -1373,12 +1428,12 @@ class PromptError:
     """Failure detail of a `prompt_result` with `status: "error"`."""
     message: str
     retryable: bool
-    """Transient: resubmitting later may succeed (omp's own retries are exhausted)."""
+    """Transient: resubmitting later may succeed (zeta's own retries are exhausted)."""
     provider: str | None = None
     model: str | None = None
     http_status: int | None = None
     code: Literal["cost_cap"] | None = None
-    """`cost_cap`: the session reached `session.maxCost` (`--max-cost`) and omp did not send the next request."""
+    """`cost_cap`: the session reached `session.maxCost` (`--max-cost`) and zetacode did not send the next request."""
 
 
 @dataclass(slots=True, frozen=True, kw_only=True)
@@ -1806,6 +1861,11 @@ class ClearContextResult:
 
 
 @dataclass(slots=True, frozen=True, kw_only=True)
+class GuidedGoalResult:
+    started: bool | None = None
+
+
+@dataclass(slots=True, frozen=True, kw_only=True)
 class LiveConnectResult:
     voice: str
     sdp_answer: str
@@ -1841,7 +1901,7 @@ UsageLimitState: TypeAlias = UsageLimitLowPriority | UsageLimitWrapUp
 """Provider-neutral state of an account past its usage limit, discriminated by `stage`."""
 
 
-RpcAgentEvent: TypeAlias = AgentStartEvent | AgentEndEvent | TurnStartEvent | TurnEndEvent | MessageStartEvent | MessageUpdateEvent | MessageEndEvent | ToolExecutionStartEvent | ToolExecutionUpdateEvent | ToolStreamUpdateEvent | ToolExecutionEndEvent | AutoCompactionStartEvent | AutoCompactionEndEvent | ManualCompactionStartEvent | ManualCompactionEndEvent | AutoRetryStartEvent | AutoRetryEndEvent | CacheWarmingStartEvent | CacheWarmingEndEvent | RetryFallbackAppliedEvent | RetryFallbackSucceededEvent | ModelChangedEvent | ConfigWarningsChangedEvent | AdvisorCostChangedEvent | AdvisorYieldedEvent | TtsrTriggeredEvent | TodoReminderEvent | TodoAutoClearEvent | IrcMessageEvent | NoticeEvent | ThinkingLevelChangedEvent | GoalUpdatedEvent | QueueUpdateEvent
+RpcAgentEvent: TypeAlias = AgentStartEvent | AgentEndEvent | TurnStartEvent | TurnEndEvent | MessageStartEvent | MessageUpdateEvent | MessageEndEvent | ToolExecutionStartEvent | ToolExecutionUpdateEvent | ToolStreamUpdateEvent | ToolExecutionEndEvent | AutoCompactionStartEvent | AutoCompactionEndEvent | ManualCompactionStartEvent | ManualCompactionEndEvent | CompactionPhaseEvent | StateVersionChangedEvent | AutoRetryStartEvent | AutoRetryEndEvent | CacheWarmingStartEvent | CacheWarmingEndEvent | RetryFallbackAppliedEvent | RetryFallbackSucceededEvent | ModelChangedEvent | ConfigWarningsChangedEvent | AdvisorCostChangedEvent | AdvisorYieldedEvent | TtsrTriggeredEvent | TodoReminderEvent | TodoAutoClearEvent | IrcMessageEvent | NoticeEvent | ThinkingLevelChangedEvent | GoalUpdatedEvent | QueueUpdateEvent
 """A session event, discriminated by `type`; `set_event_filter` selects which are sent."""
 
 
@@ -2191,6 +2251,7 @@ def parse_session_state(value: object, path: str = "SessionState") -> SessionSta
         dump_tools=defaulted(payload, "dumpTools", array(parse_tool_descriptor), path, ()),
         context_usage=optional(payload, "contextUsage", parse_context_usage, path),
         goal=defaulted(payload, "goal", nullable(parse_goal_mode_state), path, None),
+        guided_goal_interview=defaulted(payload, "guidedGoalInterview", decode_bool, path, False),
     )
 
 
@@ -2599,6 +2660,52 @@ def parse_prompt_ack(value: object, path: str = "PromptAck") -> PromptAck:
     payload = expect_object(value, path)
     return PromptAck(
         agent_invoked=optional(payload, "agentInvoked", decode_bool, path),
+    )
+
+
+def parse_compaction_fidelity(value: object, path: str = "CompactionFidelity") -> CompactionFidelity:
+    payload = expect_object(value, path)
+    return CompactionFidelity(
+        qa=required(payload, "qa", decode_float, path),
+        paths=required(payload, "paths", decode_float, path),
+        ids=required(payload, "ids", decode_float, path),
+        constraints=required(payload, "constraints", decode_float, path),
+        unfinished=required(payload, "unfinished", decode_float, path),
+    )
+
+
+def parse_compaction_phase_detail(value: object, path: str = "CompactionPhaseDetail") -> CompactionPhaseDetail:
+    payload = expect_object(value, path)
+    return CompactionPhaseDetail(
+        tokens_before=optional(payload, "tokensBefore", decode_float, path),
+        tokens_after=optional(payload, "tokensAfter", decode_float, path),
+        entry_id=optional(payload, "entryId", decode_str, path),
+        duration_ms=optional(payload, "durationMs", decode_float, path),
+        summary_chars=optional(payload, "summaryChars", decode_float, path),
+        error_message=optional(payload, "errorMessage", decode_str, path),
+        fidelity=optional(payload, "fidelity", parse_compaction_fidelity, path),
+    )
+
+
+def parse_compaction_phase_event(value: object, path: str = "CompactionPhaseEvent") -> CompactionPhaseEvent:
+    payload = expect_object(value, path)
+    required(payload, "type", cast('Decoder[Literal["compaction_phase"]]', literal(frozenset({"compaction_phase"}))), path)
+    return CompactionPhaseEvent(
+        pass_id=required(payload, "passId", decode_str, path),
+        trigger=required(payload, "trigger", _decode_compaction_trigger, path),
+        phase=required(payload, "phase", _decode_compaction_phase, path),
+        at=required(payload, "at", decode_float, path),
+        method=optional(payload, "method", _decode_compaction_phase_method, path),
+        reason=optional(payload, "reason", decode_str, path),
+        detail=optional(payload, "detail", parse_compaction_phase_detail, path),
+    )
+
+
+def parse_state_version_changed_event(value: object, path: str = "StateVersionChangedEvent") -> StateVersionChangedEvent:
+    payload = expect_object(value, path)
+    required(payload, "type", cast('Decoder[Literal["state_version_changed"]]', literal(frozenset({"state_version_changed"}))), path)
+    return StateVersionChangedEvent(
+        state_version=required(payload, "stateVersion", decode_float, path),
     )
 
 
@@ -3420,6 +3527,13 @@ def parse_clear_context_result(value: object, path: str = "ClearContextResult") 
     )
 
 
+def parse_guided_goal_result(value: object, path: str = "GuidedGoalResult") -> GuidedGoalResult:
+    payload = expect_object(value, path)
+    return GuidedGoalResult(
+        started=optional(payload, "started", decode_bool, path),
+    )
+
+
 def parse_live_connect_result(value: object, path: str = "LiveConnectResult") -> LiveConnectResult:
     payload = expect_object(value, path)
     return LiveConnectResult(
@@ -3483,6 +3597,8 @@ _RPC_AGENT_EVENT_CASES: Final[dict[str, Decoder[RpcAgentEvent]]] = {
         "auto_compaction_end": parse_auto_compaction_end_event,
         "manual_compaction_start": parse_manual_compaction_start_event,
         "manual_compaction_end": parse_manual_compaction_end_event,
+        "compaction_phase": parse_compaction_phase_event,
+        "state_version_changed": parse_state_version_changed_event,
         "auto_retry_start": parse_auto_retry_start_event,
         "auto_retry_end": parse_auto_retry_end_event,
         "cache_warming_start": parse_cache_warming_start_event,
@@ -3542,6 +3658,8 @@ _RPC_NOTIFICATION_CASES: Final[dict[str, Decoder[RpcNotification]]] = {
         "auto_compaction_end": parse_rpc_agent_event,
         "manual_compaction_start": parse_rpc_agent_event,
         "manual_compaction_end": parse_rpc_agent_event,
+        "compaction_phase": parse_rpc_agent_event,
+        "state_version_changed": parse_rpc_agent_event,
         "auto_retry_start": parse_rpc_agent_event,
         "auto_retry_end": parse_rpc_agent_event,
         "cache_warming_start": parse_rpc_agent_event,
@@ -3661,6 +3779,15 @@ class WireClient:
         params: dict[str, object] = {}
         params["enabled"] = enabled
         return required(expect_object(self._command("set_slow_mode", params), "set_slow_mode"), "enabled", decode_bool, "set_slow_mode")
+
+    def guided_goal(self, *, message: str | None = None, images: Sequence[ImageContent] | None = None) -> GuidedGoalResult:
+        """Start the guided-goal interview, optionally with an initial message and images."""
+        params: dict[str, object] = {}
+        if message is not None:
+            params["message"] = message
+        if images is not None:
+            params["images"] = list(images)
+        return parse_guided_goal_result(self._command("guided_goal", params), "guided_goal")
 
     def goal(self, op: GoalOp, *, objective: str | None = None, token_budget: int | None = None) -> GoalResult:
         """Read or change goal mode with the lifecycle of the interactive `/goal` command."""
@@ -3801,7 +3928,7 @@ class WireClient:
         return required(expect_object(self._command("get_available_models", params), "get_available_models"), "models", array(parse_model_info), "get_available_models")
 
     def get_model_picker(self, *, query: str | None = None, limit: int | None = None) -> ModelPickerResult:
-        """Model picker rows ordered and ranked as omp's session model picker shows them; a query starting with `@` lists quick roles."""
+        """Model picker rows ordered and ranked as zeta's session model picker shows them; a query starting with `@` lists quick roles."""
         params: dict[str, object] = {}
         if query is not None:
             params["query"] = query
@@ -4192,6 +4319,14 @@ class WireClient:
         """Subscribe to `manual_compaction_end`: Outcome of the compaction announced by the matching `manual_compaction_start`."""
         return self._listen("manual_compaction_end", listener)
 
+    def on_compaction_phase(self, listener: Callable[[CompactionPhaseEvent], None]) -> Callable[[], None]:
+        """Subscribe to `compaction_phase` frames."""
+        return self._listen("compaction_phase", listener)
+
+    def on_state_version_changed(self, listener: Callable[[StateVersionChangedEvent], None]) -> Callable[[], None]:
+        """Subscribe to `state_version_changed` frames."""
+        return self._listen("state_version_changed", listener)
+
     def on_auto_retry_start(self, listener: Callable[[AutoRetryStartEvent], None]) -> Callable[[], None]:
         """Subscribe to `auto_retry_start` frames."""
         return self._listen("auto_retry_start", listener)
@@ -4324,8 +4459,14 @@ __all__ = [
     "CancellationResult",
     "ClearContextResult",
     "CommandOutputEvent",
+    "CompactionFidelity",
+    "CompactionPhase",
+    "CompactionPhaseDetail",
+    "CompactionPhaseEvent",
+    "CompactionPhaseMethod",
     "CompactionResult",
     "CompactionSummaryMessage",
+    "CompactionTrigger",
     "ConfigUpdateEvent",
     "ConfigWarningsChangedEvent",
     "ConfiguredThinkingLevel",
@@ -4353,6 +4494,7 @@ __all__ = [
     "GoalResult",
     "GoalStatus",
     "GoalUpdatedEvent",
+    "GuidedGoalResult",
     "HandoffResult",
     "HookMessage",
     "HostToolDefinition",
@@ -4435,6 +4577,7 @@ __all__ = [
     "SlashCommandSource",
     "SlashSubcommand",
     "SlowModeScope",
+    "StateVersionChangedEvent",
     "StopReason",
     "StreamingBehavior",
     "SubagentEvent",
@@ -4528,6 +4671,9 @@ __all__ = [
     "parse_cancellation_result",
     "parse_clear_context_result",
     "parse_command_output_event",
+    "parse_compaction_fidelity",
+    "parse_compaction_phase_detail",
+    "parse_compaction_phase_event",
     "parse_compaction_result",
     "parse_compaction_summary_message",
     "parse_config_update_event",
@@ -4552,6 +4698,7 @@ __all__ = [
     "parse_goal_mode_state",
     "parse_goal_result",
     "parse_goal_updated_event",
+    "parse_guided_goal_result",
     "parse_handoff_result",
     "parse_hook_message",
     "parse_host_tool_definition",
@@ -4623,6 +4770,7 @@ __all__ = [
     "parse_shell_fork_outcome",
     "parse_slash_command_input",
     "parse_slash_subcommand",
+    "parse_state_version_changed_event",
     "parse_subagent_event",
     "parse_subagent_event_payload",
     "parse_subagent_lifecycle_event",

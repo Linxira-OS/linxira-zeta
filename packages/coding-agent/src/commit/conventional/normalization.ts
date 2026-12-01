@@ -122,7 +122,10 @@ const POST_NFKD_REPLACEMENTS: Record<string, string> = {
 
 /** Normalize Unicode punctuation, symbols, fractions, arrows, and spaces. */
 export function normalizeCommitUnicode(text: string): string {
-	return replaceCharacters(replaceCharacters(text, PRE_NFKD_REPLACEMENTS).normalize("NFKD"), POST_NFKD_REPLACEMENTS);
+	return replaceCharacters(
+		replaceCharacters(text, PRE_NFKD_REPLACEMENTS).normalize("NFKD"),
+		POST_NFKD_REPLACEMENTS,
+	).normalize("NFC");
 }
 
 /** Estimate tokens with llm-git's four-UTF-8-bytes rule. */

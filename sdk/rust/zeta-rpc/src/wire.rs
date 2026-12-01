@@ -4444,7 +4444,7 @@ impl PromptStatus {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct PromptError {
 	pub message: String,
-	/// Transient: resubmitting later may succeed (omp's own retries are exhausted).
+	/// Transient: resubmitting later may succeed (zeta's own retries are exhausted).
 	pub retryable: bool,
 	#[serde(default, skip_serializing_if = "Option::is_none")]
 	pub provider: Option<String>,
@@ -7245,7 +7245,7 @@ impl Command for GetAvailableModelsCommand {
 	}
 }
 
-/// Model picker rows ordered and ranked as omp's session model picker shows them; a query starting with `@` lists quick roles.
+/// Model picker rows ordered and ranked as zeta's session model picker shows them; a query starting with `@` lists quick roles.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Default)]
 pub struct GetModelPickerCommand {
 	/// Search text; blank browses every model, `provider/` limits matches to a provider.

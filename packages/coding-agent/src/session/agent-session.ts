@@ -366,14 +366,7 @@ import {
 	timeInjectInterval,
 } from "../tools/dynamic-tools";
 import { sendTimestampLine } from "../tools/time";
-import {
-	beginComputerTurnForOwner,
-	endComputerTurnForOwner,
-	releaseComputerSessionsForOwner,
-	resumeComputerTurnForOwner,
-	resumeComputerUseForOwner,
-	revokeComputerControlForOwner,
-} from "../tools/computer/supervisor";
+import type * as ComputerSupervisor from "../tools/computer/supervisor";
 import { computerUserMessageStarted, computerToolResultDelivered } from "../tools/computer/lifecycle";
 import { isAutoQaEnabled } from "../tools/report-tool-issue";
 import {
@@ -1333,6 +1326,11 @@ function cutsTurnOff(reason: postmortem.Reason | undefined): boolean {
 	}
 }
 
+/** Keep the native computer supervisor out of the sdk/session import graph. */
+function requireComputerSupervisor(): typeof ComputerSupervisor {
+	return require("../tools/computer/supervisor") as typeof ComputerSupervisor;
+}
+
 export class AgentSession implements SettingsScope, AgentViewSession {
 	/** Live voice call id, used by the live controller. */
 	activeVoiceCall?: symbol;
@@ -2193,18 +2191,18 @@ export class AgentSession implements SettingsScope, AgentViewSession {
 	 */
 	#beginComputerTurn(): void {
 		if (this.#agentKind !== "main" || this.#userWaitCount > 0) return;
-		beginComputerTurnForOwner(this.#eval.getKernelOwnerId());
+		requireComputerSupervisor().beginComputerTurnForOwner(this.#eval.getKernelOwnerId());
 	}
 
 	/** Continues a turn whose display hold a dialog or pause released, re-holding the display for its active run. */
 	#resumeComputerTurn(): void {
 		if (this.#agentKind !== "main" || this.#userWaitCount > 0) return;
-		resumeComputerTurnForOwner(this.#eval.getKernelOwnerId());
+		requireComputerSupervisor().resumeComputerTurnForOwner(this.#eval.getKernelOwnerId());
 	}
 
 	#endComputerTurn(): void {
 		if (this.#agentKind !== "main") return;
-		endComputerTurnForOwner(this.#eval.getKernelOwnerId());
+		requireComputerSupervisor().endComputerTurnForOwner(this.#eval.getKernelOwnerId());
 	}
 
 	async #flushInFlightSettledCallbacks(): Promise<void> {
@@ -6204,7 +6202,9 @@ export class AgentSession implements SettingsScope, AgentViewSession {
 		// Revoke before the first await: delayed end-of-turn maintenance must
 		// never revoke a foreground-control grant acquired by a later prompt.
 		const computerControlRevocation =
-			event.type === "agent_end" ? revokeComputerControlForOwner(this.#eval.getKernelOwnerId()) : undefined;
+			event.type === "agent_end"
+				? requireComputerSupervisor().revokeComputerControlForOwner(this.#eval.getKernelOwnerId())
+				: undefined;
 		// Only the user's own prompt, steer or follow-up lifts the computer-use stop their Escape set;
 		// synthetic continues and agent-sent messages (subagent budget steers) never do.
 		if (
@@ -6212,7 +6212,7 @@ export class AgentSession implements SettingsScope, AgentViewSession {
 			isUserAuthoredMessage(event.message) &&
 			!(event.message.role === "user" && (event.message.synthetic || event.message.attribution === "agent"))
 		) {
-			resumeComputerUseForOwner(this.#eval.getKernelOwnerId());
+			requireComputerSupervisor().resumeComputerUseForOwner(this.#eval.getKernelOwnerId());
 		}
 		if (event.type === "tool_execution_end" && this.#isTerminalYieldToolResult(event)) {
 			const alreadyTerminated = this.#synchronouslyTerminatedYieldToolCallIds.delete(event.toolCallId);
@@ -9136,7 +9136,7 @@ export class AgentSession implements SettingsScope, AgentViewSession {
 		if (!ownerId) return;
 		try {
 			await withTimeout(
-				releaseComputerSessionsForOwner(ownerId),
+				requireComputerSupervisor().releaseComputerSessionsForOwner(ownerId),
 				3_000,
 				"Timed out releasing native computer session during dispose",
 			);
@@ -15457,7 +15457,9 @@ export class AgentSession implements SettingsScope, AgentViewSession {
 			}
 			this.abortBash();
 			this.abortEval();
-			const computerControlRevocation = revokeComputerControlForOwner(this.#eval.getKernelOwnerId());
+			const computerControlRevocation = requireComputerSupervisor().revokeComputerControlForOwner(
+				this.#eval.getKernelOwnerId(),
+			);
 			const postPromptDrain = this.#cancelPostPromptTasks(options?.reason);
 			this.agent.abort(options?.reason, { detachTools: options?.detachTools });
 			await Promise.all([postPromptDrain, computerControlRevocation]);
