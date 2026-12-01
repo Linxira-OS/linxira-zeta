@@ -10774,6 +10774,11 @@ export class AgentSession implements SettingsScope, AgentViewSession {
 		this.bumpStateVersion();
 	}
 
+	/** Remove a previously injected directive after prompt injection is disabled. */
+	clearStrategyModeContext(): void {
+		this.#dropModeContext(STRATEGY_MODE_CONTEXT_MESSAGE_TYPE, "strategy-prompt-off");
+	}
+
 	getLeadModeState(): LeadModeState | undefined {
 		return this.#leadModeState;
 	}
