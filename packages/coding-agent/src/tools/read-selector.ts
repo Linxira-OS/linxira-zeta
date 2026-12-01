@@ -1,6 +1,6 @@
 import type { LineRange } from "./line-ranges";
 import { parseTailCount } from "./path-utils";
-import { mergeLineRanges, parseLineRanges } from "./line-ranges";
+import { mergeLineRanges, parseLineRangeChunk, parseLineRanges } from "./line-ranges";
 import { ToolError } from "./tool-errors";
 /** Parsed representation of a path-embedded selector. */
 export type ParsedSelector =
@@ -71,8 +71,9 @@ function invalidSelector(sel: string): ToolError {
 function parseRangeOrTail(chunk: string, raw: boolean): ParsedSelector | null {
 	// Non-raw `:N` is the documented open-ended start; `:raw:N` is the one-line exception.
 	if (!raw && /^L?\d+$/i.test(chunk)) {
-		const startLine = Number.parseInt(chunk.replace(/^L/i, ""), 10);
-		return { kind: "lines", ranges: [{ startLine, endLine: undefined }] };
+		// The range grammar owns line-number validation (`:0` is invalid).
+		const line = parseLineRangeChunk(chunk);
+		if (line) return { kind: "lines", ranges: [{ startLine: line.startLine, endLine: undefined }] };
 	}
 	const ranges = parseLineRanges(chunk);
 	if (ranges) return raw ? { kind: "lines", ranges, raw } : { kind: "lines", ranges };

@@ -261,6 +261,21 @@ function childEntries(leaves: Iterable<string>, url: string): Map<string, ShellF
 type LineSelector = Extract<ParsedSelector, { kind: "lines" | "tail" }>;
 
 /**
+ * Parse a URL path's read selector. A shell path spells a bare `:N` as exactly
+ * line N, the one line `sed -n "${N}p"` prints; `:N-` and `:raw:N` keep the
+ * shared read-tool grammar. Malformed selectors throw, so a command sees
+ * EINVAL instead of reading the whole resource.
+ */
+function parsePathSelector(sel: string): ParsedSelector {
+	const selector = parseSel(sel);
+	if (selector.kind === "lines" && /^L?\d+$/i.test(sel)) {
+		const startLine = selector.ranges[0].startLine;
+		return { kind: "lines", ranges: [{ startLine, endLine: startLine }] };
+	}
+	return selector;
+}
+
+/**
  * Bytes of the lines `selector` names in `bytes`, each with its terminator, in
  * file order. Lines past the end select nothing, as `sed -n` prints nothing for them.
  */
@@ -864,7 +879,7 @@ export class InternalUrlFilesystem {
 		if (sel === undefined) return undefined;
 		let selector: ParsedSelector;
 		try {
-			selector = parseSel(sel);
+			selector = parsePathSelector(sel);
 		} catch (error) {
 			throw new UrlFsError("EINVAL", error instanceof Error ? error.message : String(error));
 		}
