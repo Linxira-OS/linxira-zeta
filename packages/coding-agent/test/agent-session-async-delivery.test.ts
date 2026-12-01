@@ -1451,9 +1451,7 @@ describe("AgentSession owner-routed async delivery", () => {
 		// It was persisted into the transcript that owned the job.
 		const source = await SessionManager.open(sourceSessionFile, undefined, undefined, { throwIfMissing: true });
 		try {
-			expect(source.getEntries().some(entry => JSON.stringify(entry).includes("PRIOR SESSION RESULT"))).toBe(
-				true,
-			);
+			expect(source.getEntries().some(entry => JSON.stringify(entry).includes("PRIOR SESSION RESULT"))).toBe(true);
 		} finally {
 			await source.close();
 		}

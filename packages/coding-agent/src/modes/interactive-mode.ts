@@ -7694,7 +7694,9 @@ export class InteractiveMode implements InteractiveModeContext {
 		const visible = this.#pendingCommandOutput.slice(this.#pendingCommandOutputPreviewStart);
 		batch(() => {
 			deferred.panels.set(visible.map(item => item.factory));
-			deferred.commands.set(Math.max(0, this.#pendingCommandOutputCommands - this.#pendingCommandOutputPreviewStart));
+			deferred.commands.set(
+				Math.max(0, this.#pendingCommandOutputCommands - this.#pendingCommandOutputPreviewStart),
+			);
 		});
 	}
 

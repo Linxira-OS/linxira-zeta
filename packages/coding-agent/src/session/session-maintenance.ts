@@ -1460,10 +1460,9 @@ export class SessionMaintenance {
 			? AbortSignal.any([compactionAbortController.signal, options.signal])
 			: compactionAbortController.signal;
 		if (compactionSignal.aborted) {
-			throw new CompactionCancelledError(
-				compactMode?.name === "handoff" ? "Handoff cancelled" : undefined,
-				{ cause: compactionSignal.reason },
-			);
+			throw new CompactionCancelledError(compactMode?.name === "handoff" ? "Handoff cancelled" : undefined, {
+				cause: compactionSignal.reason,
+			});
 		}
 		const manualCompactionCleanup =
 			ownsCompactionController && !background ? Promise.withResolvers<void>() : undefined;
