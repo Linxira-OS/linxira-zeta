@@ -328,6 +328,11 @@ import { createAgentMessenger } from "../irc/facade";
 import { createAgentDirectory } from "../registry/agent-directory";
 import { USER_AWAIT_ID } from "../registry/agent-awaits";
 import { type AgentRef, AgentRegistry, type AgentRegistryApi } from "../registry/agent-registry";
+import { registerPersistedSubagents } from "../registry/persisted-agents";
+import { sumSubagentTreeCost } from "../modes/agent-hub-runtime";
+import type { AgentCostSnapshot, AgentTreeSpend } from "../modes/view-model/overlays/agent-hub-projection";
+import type { SessionObserverRegistry } from "../task/session-observer-registry";
+import { type AiuTotals, sessionAiu } from "./aiu-billing";
 import { cfgSecretsEnabled } from "../secrets/settings";
 import { releaseSharpshooterSession } from "../sharpshooter/backend";
 import { flushSharpshooterExtraction } from "../sharpshooter/extract";
@@ -1339,12 +1344,50 @@ export class AgentSession implements SettingsScope, AgentViewSession {
 		return undefined;
 	}
 
-	/** Rehydrate persisted subagent records for this session tree. */
-	async hydratePersistedSubagents(): Promise<void> {}
+	/**
+	 * Register the subagent and advisor transcripts persisted under this session's file (with their
+	 * usage history) as parked registry refs, so a resumed tree's spend counts before anything opens
+	 * the Agent Hub. Scans once per stay on a root: switching away and back scans again (another
+	 * root's scan may have re-targeted shared ids). Never rejects.
+	 */
+	hydratePersistedSubagents(): Promise<void> {
+		const root = this.sessionFile;
+		if (!root || !this.sessionManager.isSessionOnDisk()) return Promise.resolve();
+		if (this.#subagentHydration?.root === root) return this.#subagentHydration.promise;
+		const promise: Promise<void> = registerPersistedSubagents(AgentRegistry.global(), root, {
+			shouldContinue: () => this.sessionFile === root,
+		})
+			.catch(error => {
+				logger.warn("Persisted subagent cost hydration failed", { rootSessionFile: root, error: String(error) });
+			})
+			.then(() => {
+				if (this.sessionFile !== root && this.#subagentHydration?.promise === promise) {
+					this.#subagentHydration = undefined;
+				}
+			});
+		this.#subagentHydration = { root, promise };
+		return promise;
+	}
 
-	/** Total spend of this session and its subagent tree. */
-	getSubagentTreeSpend(): { cost: number } {
-		return { cost: 0 };
+	/** Count the file-less subagents `observers` tracks live in the tree spend. */
+	attachSubagentObservers(observers: SessionObserverRegistry): void {
+		this.#subagentObservers = observers;
+	}
+
+	/** Spend (dollars and AI credits) of this session's subagent tree. */
+	getSubagentTreeSpend(): AgentTreeSpend {
+		return sumSubagentTreeCost({
+			refs: AgentRegistry.global().list(),
+			observers: this.#subagentObservers,
+			rootSessionFile: this.sessionFile,
+			sessionCosts: this.#subagentSpend,
+		});
+	}
+
+	/** The session's server-reported AI credits plus its subagent tree's. */
+	getSessionAiu(): AiuTotals | undefined {
+		const usage = this.sessionManager.getUsageStatistics();
+		return sessionAiu({ nano: usage.aiuNano, unknownCalls: usage.aiuUnknownCalls }, this.getSubagentTreeSpend().aiu);
 	}
 
 	/** Reload advisor configs after an edit. */
@@ -1809,6 +1852,12 @@ export class AgentSession implements SettingsScope, AgentViewSession {
 
 	readonly #ttsr: TtsrCoordinator;
 	readonly #stats: SessionStatsTracker;
+	/** Per-subagent spend reads the tree roll-up reuses between calls. */
+	readonly #subagentSpend = new WeakMap<object, AgentCostSnapshot>();
+	/** The current root's persisted-subagent registration. */
+	#subagentHydration: { root: string; promise: Promise<void> } | undefined;
+	/** Live subagent observers of the host; see {@link attachSubagentObservers}. */
+	#subagentObservers: SessionObserverRegistry | undefined;
 
 	/** One-shot flag for expected internal plan-mode aborts. Approval actions may
 	 *  abort the post-approval continuation before compaction, execution, or
