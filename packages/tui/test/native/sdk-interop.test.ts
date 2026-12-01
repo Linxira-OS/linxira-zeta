@@ -35,7 +35,17 @@ describe("upstream Tern SDK interop", () => {
 		let clicks = 0;
 		const surface = session!.open({ id: "sdk", mode: "inline", title: "SDK" });
 		surface.render({
-			main: ui.card({}, ui.button({ onClick: () => { clicks++; } }, "hello from tern-sdk")),
+			main: ui.card(
+				{},
+				ui.button(
+					{
+						onClick: () => {
+							clicks++;
+						},
+					},
+					"hello from tern-sdk",
+				),
+			),
 		});
 		surface.stylesheet("sdk-theme", ".sdk{color:red}");
 		const flow = session!.open({ id: "sdk-flow", mode: "flow", listen: false });
