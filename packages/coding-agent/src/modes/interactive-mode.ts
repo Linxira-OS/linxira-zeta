@@ -7340,6 +7340,12 @@ export class InteractiveMode implements InteractiveModeContext {
 	 */
 	async restart(): Promise<void> {
 		if (this.#isShuttingDown) return;
+		try {
+			process.cwd();
+		} catch {
+			this.showWarning("Current working directory was removed. Use /move <dir> before restarting.");
+			return;
+		}
 		this.#beginClose();
 		try {
 			await this.#teardown();
