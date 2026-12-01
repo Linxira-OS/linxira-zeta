@@ -1,14 +1,10 @@
 ## [Unreleased]
 
+## [1.5.20] - 2026-12-01
+
 ### Fixed
 
 - Kept transcript and replay envelopes consistent for title usage, advisor forks, and queued deliveries.
-
-## [1.5.19] - 2026-11-30
-
-### Breaking Changes
-
-- `applyShakeRegion()` and `applyShakeRegions()` take the replacement's token count (`replacementTokens`); a block rewrite of an assistant turn adds the tokens it removes to `elidedOutputTokens`, so a replayed Claude turn's count stays lowered after a reload ([#15446](https://github.com/Linxira-OS/linxira-zeta/pull/15446) by [@will-bogusz](https://github.com/will-bogusz))
 
 ## [19.3.0] - 2026-11-28
 
@@ -198,6 +194,12 @@
 ## [1.337.0] - 2026-01-02
 
 Initial release under @linxiraos scope. See previous releases at [badlogic/pi-mono](https://github.com/badlogic/pi-mono).
+
+## [1.5.19] - 2026-11-30
+
+### Breaking Changes
+
+- `applyShakeRegion()` and `applyShakeRegions()` take the replacement's token count (`replacementTokens`); a block rewrite of an assistant turn adds the tokens it removes to `elidedOutputTokens`, so a replayed Claude turn's count stays lowered after a reload ([#15446](https://github.com/Linxira-OS/linxira-zeta/pull/15446) by [@will-bogusz](https://github.com/will-bogusz))
 
 ## [1.5.19] - 2026-11-30
 

@@ -1,5 +1,7 @@
 ## [Unreleased]
 
+## [1.5.20] - 2026-12-01
+
 ### Fixed
 
 - Restored type-level compatibility for the 1.5.20 runtime.

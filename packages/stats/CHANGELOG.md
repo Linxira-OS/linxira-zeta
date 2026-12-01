@@ -1,14 +1,10 @@
 ## [Unreleased]
 
+## [1.5.20] - 2026-12-01
+
 ### Fixed
 
 - Restored activity history loading and lock-safe database migration.
-
-## [1.5.19] - 2026-11-30
-
-### Changed
-
-- Kept usage aggregation and the overview copy on Zeta product identity.
 
 ## [19.3.0] - 2026-11-28
 
@@ -54,6 +50,12 @@
 ### Changed
 
 - Version 1.5.18 lockstep release; no package-specific source change.
+
+## [1.5.19] - 2026-11-30
+
+### Changed
+
+- Kept usage aggregation and the overview copy on Zeta product identity.
 
 ## [1.5.19] - 2026-11-30
 
