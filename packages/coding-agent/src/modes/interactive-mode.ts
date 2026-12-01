@@ -4126,7 +4126,8 @@ export class InteractiveMode implements InteractiveModeContext {
 			// rebuilds the card at the call's chronological position from the live frame and
 			// re-registers it. Keeping the old block would park it after later replies.
 			if (details?.async?.state === "running") {
-				livePendingTools.delete(message.toolCallId);
+				// Keep the pending entry live so later updates still route into the
+				// in-flight task; only drop its old block so replay owns placement.
 				live.delete(resolved.block);
 				continue;
 			}
