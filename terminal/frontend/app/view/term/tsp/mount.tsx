@@ -3,6 +3,8 @@
 
 import { useEffect, useMemo, useState } from "react";
 import { createPortal } from "react-dom";
+import { fireAndForget } from "@/util/util";
+import { createBlock } from "@/store/global";
 import type { TermWrap } from "../termwrap";
 import type { TspHostNode, TspHostSnapshot, TspSurfaceSnapshot } from "./host";
 import type { TspDocument, TspNode, TspSurfaceEvent } from "./render-types";
@@ -88,16 +90,36 @@ export function TspSurfaceMount({ termWrap }: { termWrap: TermWrap | null }) {
 			{surfaces.length > 1 ? (
 				<div className="tsp-surface-tabs" role="tablist" aria-label="Terminal program pages">
 					{surfaces.map(surface => (
-						<button
-							key={surface.id}
-							type="button"
-							role="tab"
-							aria-selected={surface.id === active.id}
-							className="tsp-surface-tab"
-							onClick={() => host?.activateSurface(surface.id)}
-						>
-							{surface.title || surface.role || surface.id}
-						</button>
+						<span key={surface.id} className="tsp-surface-tab-group">
+							<button
+								type="button"
+								role="tab"
+								aria-selected={surface.id === active.id}
+								className="tsp-surface-tab"
+								onClick={() => host?.activateSurface(surface.id)}
+							>
+								{surface.title || surface.role || surface.id}
+							</button>
+							<button
+								type="button"
+								className="tsp-surface-tab-detach"
+								aria-label={`Open ${surface.title || surface.id} in a new tab`}
+								title="Open in a new tab"
+								onClick={() =>
+									fireAndForget(() =>
+										createBlock({
+											meta: {
+												view: "tsp",
+												"tsp:host": termWrap?.blockId,
+												"tsp:surface": surface.id,
+											} as MetaType,
+										}),
+									)
+								}
+							>
+								⧉
+							</button>
+						</span>
 					))}
 				</div>
 			) : null}

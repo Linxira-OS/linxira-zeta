@@ -47,6 +47,7 @@ import {
 	trimTerminalSelection,
 } from "./termutil";
 import { TspHost, type TspHostSnapshot } from "./tsp/host";
+import { registerTspHost, unregisterTspHost } from "./tsp/host-registry";
 
 const dlog = debug("wave:termwrap");
 
@@ -350,6 +351,7 @@ export class TermWrap {
 			replyFraming: typeof navigator !== "undefined" && /Windows/i.test(navigator.userAgent) ? "osc" : "apc",
 			wrapRepliesInPaste: typeof navigator !== "undefined" && /Windows/i.test(navigator.userAgent),
 		});
+		registerTspHost(this.blockId, this.tspHost);
 		this.tspSnapshotAtom = jotai.atom(this.tspHost.getSnapshot());
 		this.tspHost.subscribe(snapshot => {
 			globalStore.set(this.tspSnapshotAtom, snapshot);
@@ -582,6 +584,7 @@ export class TermWrap {
 			document.removeEventListener("visibilitychange", this.tspVisibilityListener);
 		}
 		this.tspVisibilityListener = null;
+		if (this.tspHost) unregisterTspHost(this.blockId, this.tspHost);
 		this.tspHost?.dispose();
 		this.tspHost = null;
 		this.tspSurfaceHost?.remove();

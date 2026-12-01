@@ -17,11 +17,13 @@ import { blockViewToIcon, blockViewToName } from "./blockutil";
 import { HelpViewModel } from "@/view/helpview/helpview";
 import { TermViewModel } from "@/view/term/term-model";
 import { WebViewModel } from "@/view/webview/webview";
+import { TspViewModel } from "@/view/tspview/tsp-view";
 
 const BlockRegistry: Map<string, ViewModelClass> = new Map();
 BlockRegistry.set("term", TermViewModel);
 BlockRegistry.set("preview", PreviewModel);
 BlockRegistry.set("web", WebViewModel);
+BlockRegistry.set("tsp", TspViewModel);
 BlockRegistry.set("cpuplot", SysinfoViewModel);
 BlockRegistry.set("sysinfo", SysinfoViewModel);
 BlockRegistry.set("vdom", VDomModel);
@@ -33,29 +35,29 @@ BlockRegistry.set("waveconfig", WaveConfigViewModel);
 BlockRegistry.set("processviewer", ProcessViewerViewModel);
 
 function makeDefaultViewModel(viewType: string): ViewModel {
-    const viewModel: ViewModel = {
-        viewType: viewType,
-        viewIcon: atom(blockViewToIcon(viewType)),
-        viewName: atom(blockViewToName(viewType)),
-        preIconButton: atom(null),
-        endIconButtons: atom(null),
-        viewComponent: null,
-    };
-    return viewModel;
+	const viewModel: ViewModel = {
+		viewType: viewType,
+		viewIcon: atom(blockViewToIcon(viewType)),
+		viewName: atom(blockViewToName(viewType)),
+		preIconButton: atom(null),
+		endIconButtons: atom(null),
+		viewComponent: null,
+	};
+	return viewModel;
 }
 
 function makeViewModel(
-    blockId: string,
-    blockView: string,
-    nodeModel: BlockNodeModel,
-    tabModel: TabModel,
-    waveEnv: WaveEnv
+	blockId: string,
+	blockView: string,
+	nodeModel: BlockNodeModel,
+	tabModel: TabModel,
+	waveEnv: WaveEnv,
 ): ViewModel {
-    const ctor = BlockRegistry.get(blockView);
-    if (ctor != null) {
-        return new ctor({ blockId, nodeModel, tabModel, waveEnv });
-    }
-    return makeDefaultViewModel(blockView);
+	const ctor = BlockRegistry.get(blockView);
+	if (ctor != null) {
+		return new ctor({ blockId, nodeModel, tabModel, waveEnv });
+	}
+	return makeDefaultViewModel(blockView);
 }
 
 export { makeViewModel };
