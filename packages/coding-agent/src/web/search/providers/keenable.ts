@@ -27,7 +27,7 @@ import {
 const KEENABLE_SEARCH_URL = "https://api.keenable.ai/v1/search";
 const KEENABLE_PUBLIC_SEARCH_URL = "https://api.keenable.ai/v1/search/public";
 /** App identifier the keyless endpoint requires; requests without it are rejected with 400. */
-const KEENABLE_APP_TITLE = "Zeta";
+const KEENABLE_APP_TITLE = "linxira-zeta";
 const DEFAULT_NUM_RESULTS = 10;
 const MAX_NUM_RESULTS = 50;
 const MAX_RESPONSE_BYTES = 2 * 1024 * 1024;
