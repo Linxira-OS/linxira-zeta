@@ -4118,8 +4118,12 @@ export class InteractiveMode implements InteractiveModeContext {
 			const resolved = livePendingTools.get(message.toolCallId);
 			if (!resolved) continue;
 			const details = message.details as { async?: { state?: string } } | undefined;
+			// A background job's persisted result is only its running snapshot; the replay
+			// rebuilds the card at the call's chronological position from the live frame and
+			// re-registers it. Keeping the old block would park it after later replies.
 			if (details?.async?.state === "running") {
-				preservedLiveToolCallIds.add(message.toolCallId);
+				livePendingTools.delete(message.toolCallId);
+				live.delete(resolved.block);
 				continue;
 			}
 			livePendingTools.delete(message.toolCallId);
