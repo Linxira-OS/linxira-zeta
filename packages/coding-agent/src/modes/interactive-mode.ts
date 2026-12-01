@@ -1613,7 +1613,7 @@ export class InteractiveMode implements InteractiveModeContext {
 				input: () =>
 					collectTrayInput({
 						observers: this.#observerRegistry,
-						refs: getRunningSubagentBadgeRegistry(AgentRegistry.global())
+						refs: getRunningSubagentBadgeRegistry(this.collabGuest, AgentRegistry.global())
 							.list()
 							.filter(ref => isCurrentSessionRosterRef(ref, this.sessionManager.getSessionFile() ?? undefined)),
 						manager: this.session.asyncJobManager,
@@ -4012,7 +4012,7 @@ export class InteractiveMode implements InteractiveModeContext {
 	#subagentTreeCost = 0;
 
 	syncRunningSubagentBadge(): boolean {
-		const registry = getRunningSubagentBadgeRegistry(AgentRegistry.global());
+		const registry = getRunningSubagentBadgeRegistry(this.collabGuest, AgentRegistry.global());
 		if (this.#agentRegistrySubscriptionTarget !== registry) {
 			this.#agentRegistryUnsubscribe?.();
 			this.#agentRegistrySubscriptionTarget = registry;

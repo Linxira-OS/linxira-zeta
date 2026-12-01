@@ -795,12 +795,14 @@ function isUserAttributedCollabPrompt(message: AgentMessage): boolean {
 function wrapCollabPromptForModel(message: CustomMessage): UserMessage {
 	const raw = typeof message.content === "string" ? message.content : getArrayContentText(message.content);
 	const images = typeof message.content === "string" ? [] : getArrayContentImages(message.content);
-	return {
+	const userMessage: UserMessage = {
 		role: "user",
 		content: [{ type: "text", text: renderSteeringEnvelope(raw) }, ...images],
 		attribution: "user",
 		timestamp: message.timestamp,
 	};
+	copyPerCallContextMessage(userMessage, message);
+	return userMessage;
 }
 
 function getArrayContentText(content: (TextContent | ImageContent)[]): string {
