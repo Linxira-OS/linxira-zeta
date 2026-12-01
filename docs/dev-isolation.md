@@ -208,8 +208,9 @@ guard and the unit test on every PR.
 
 ## Warnings
 
-- `ZETA_CONFIG_DIR` must stay a relative dirname under home; the resolver
-  rejects absolute paths and `..`.
+- `ZETA_CONFIG_DIR` is a relative path joined to home; the resolver rejects
+  absolute paths. A relative path may climb with `..` (tests relocate the root
+  under a temp directory that way).
 - Do not run two `serve` stacks on the same ports. The dev stack is separate by
   construction; the shared browser relay port is the one exception.
 - The dev profile's data is disposable. Never point `ZETA_CONFIG_DIR` at

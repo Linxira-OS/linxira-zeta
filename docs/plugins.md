@@ -43,7 +43,7 @@ Project scope (created by an explicit `--scope project` marketplace install, or 
 `zeta-plugins.lock.json` is the canonical name every writer targets and every
 reader asks for. A pre-rename `zeta-plugins.lock.json` is **not** read.
 
-`.zeta` here is the config-dir name, so `ZETA_CONFIG_DIR=<name>` moves the project tree to `<project>/<name>/plugins` as well. The value is a **relative** directory name under the user's home; absolute paths and `..` are rejected instead of being re-joined to home.
+`.zeta` here is the config-dir name, so `ZETA_CONFIG_DIR=<path>` moves the project tree to `<project>/<path>/plugins` as well. The value is a **relative** path joined to the user's home; absolute paths are rejected instead of being re-joined to home, and `..` climbs from home like any relative path.
 
 Read [`marketplace.md`](./marketplace.md#on-disk-layout) for the cache layout and the version-keying rules.
 

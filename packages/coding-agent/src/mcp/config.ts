@@ -197,6 +197,9 @@ export async function loadAllMCPConfigs(cwd: string, options?: LoadMCPConfigsOpt
 		extensionRoots: options?.extensionRoots,
 		filter: includeServer,
 		suppress: suppressServer,
+		// `/mcp enable` records the server in the user allowlist: that named entry is the
+		// user's consent for this one foreign project server.
+		allowForeignProjectItem: server => overrideLists.enabledServers.has(server.name),
 	});
 
 	// Discovery warnings (e.g. a Claude plugin manifest timeout below Claude
