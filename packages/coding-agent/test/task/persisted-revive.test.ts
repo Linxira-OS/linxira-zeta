@@ -1062,6 +1062,7 @@ describe("persisted subagent revival", () => {
 				// parent revival can restore its own authorization before retrying the child.
 				const reopened = await SessionManager.open(sessionFile);
 				await reopened.close();
+				registry.unregister(parentId);
 				registry.register({
 					id: parentId,
 					displayName: parentId,
@@ -1786,6 +1787,7 @@ describe("persisted subagent revival", () => {
 			expect(observer).toBeDefined();
 
 			const delivered: IrcMessage[] = [];
+			AgentRegistry.global().unregister("Main");
 			AgentRegistry.global().register({
 				id: "Main",
 				displayName: "Main",
