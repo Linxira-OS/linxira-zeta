@@ -471,6 +471,19 @@ interface ToolCommandMountNoticeProjection {
 	announcedMounts: Set<string>;
 }
 
+/** Resolve and de-duplicate a watch-path candidate list, keeping first-seen order. */
+function resolveUniquePaths(candidates: readonly string[]): string[] {
+	const seen = new Set<string>();
+	const paths: string[] = [];
+	for (const candidate of candidates) {
+		const resolved = path.resolve(candidate);
+		if (seen.has(resolved)) continue;
+		seen.add(resolved);
+		paths.push(resolved);
+	}
+	return paths;
+}
+
 /** Owns tool registration, presentation, prompt rebuilding, skills, and permissions. */
 export class SessionTools {
 	readonly #host: SessionToolsHost;
@@ -679,6 +692,9 @@ export class SessionTools {
 		this.#ensureGoalRegistered = options.ensureGoalRegistered;
 		this.#reconcileSettingsGatedTools = options.reconcileSettingsGatedTools;
 		this.#rebuildSystemPrompt = options.rebuildSystemPrompt;
+		// Seed the config-file candidates synchronously: the async custom-prompt discovery below
+		// must not race the first turn's watch baseline and look like a change on the next prompt.
+		this.#promptSourcePaths = this.#configPromptSourcePaths();
 		void this.#adoptPromptSourcePaths();
 		this.#contextReload = createContextReloadService({
 			readWatchPaths: () => [
@@ -808,25 +824,22 @@ export class SessionTools {
 		this.#turnSystemPromptOverride = undefined;
 	}
 
+	/** The config-file candidates every session watches, without the async custom-prompt discovery. */
+	#configPromptSourcePaths(): string[] {
+		return resolveUniquePaths([...getConfigDirPaths("APPEND_SYSTEM.md"), path.join(getAgentDir(), "PERSONALITY.md")]);
+	}
+
 	/** Resolve custom-prompt candidates with the builder's own discovery; keep paths only. */
 	async #adoptPromptSourcePaths(): Promise<void> {
 		const cwd = this.#host.sessionManager.getCwd();
-		const candidates = [...getConfigDirPaths("APPEND_SYSTEM.md"), path.join(getAgentDir(), "PERSONALITY.md")];
+		const candidates = this.#configPromptSourcePaths();
 		try {
 			const override = await discoverSystemPromptOverride(cwd);
 			if (override?.path) candidates.push(override.path);
 		} catch (error) {
 			logger.debug("Could not resolve custom-prompt sources for context reload", { error: String(error) });
 		}
-		const seen = new Set<string>();
-		const paths: string[] = [];
-		for (const candidate of candidates) {
-			const resolved = path.resolve(candidate);
-			if (seen.has(resolved)) continue;
-			seen.add(resolved);
-			paths.push(resolved);
-		}
-		this.#promptSourcePaths = paths;
+		this.#promptSourcePaths = resolveUniquePaths(candidates);
 	}
 
 	/** Replace the context-reload watch set (hosts that build the prompt outside the rebuilder). */
@@ -2273,9 +2286,13 @@ export class SessionTools {
 			removedNames,
 		);
 		if (cfgStartupQuiet.get(this.#host.settings) || !cfgToolsCommandNotices.get(this.#host.settings)) return;
+		// The startup connect reports its servers itself ("MCP finished …"): their first mounts are no change to announce.
+		const shownAdded = addedNames.filter(name => !this.#host.mcpStartupMount?.(name));
+		const shownRemoved = removedNames.filter(name => !this.#host.mcpStartupMount?.(name));
+		if (shownAdded.length === 0 && shownRemoved.length === 0) return;
 		const parts: string[] = [];
-		if (addedNames.length > 0) parts.push(`added ${addedNames.join(", ")}`);
-		if (removedNames.length > 0) parts.push(`removed ${removedNames.join(", ")}`);
+		if (shownAdded.length > 0) parts.push(`added ${shownAdded.join(", ")}`);
+		if (shownRemoved.length > 0) parts.push(`removed ${shownRemoved.join(", ")}`);
 		this.#host.emitNotice("info", `Tool commands: ${parts.join("; ")}`, "toolCommands");
 	}
 
