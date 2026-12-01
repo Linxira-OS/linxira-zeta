@@ -210,12 +210,16 @@ export function expandDefaultRetryFallbackChains(
 	for (const [key, chain] of Object.entries(chains)) {
 		if (!Array.isArray(chain)) continue;
 		const normalized = modelLookup ? normalizeRetryFallbackChain(chain, modelLookup) : normalizeFallbackChain(chain);
-		chains[key] = [...normalized.chain];
+		// An already-normalized chain keeps its identity, so roles inheriting it
+		// share the configured array instead of each holding a private copy.
+		const unchanged =
+			normalized.chain.length === chain.length && normalized.chain.every((entry, index) => entry === chain[index]);
+		chains[key] = unchanged ? chain : [...normalized.chain];
 	}
 	const defaultChain = chains.default;
 	if (!Array.isArray(defaultChain)) return chains;
 	for (const role of roleNames) {
-		if (role !== "default" && !isKindRole(role) && chains[role] === undefined) chains[role] = [...defaultChain];
+		if (role !== "default" && !isKindRole(role) && chains[role] === undefined) chains[role] = defaultChain;
 	}
 	return chains;
 }

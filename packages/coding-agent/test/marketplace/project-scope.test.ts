@@ -189,18 +189,18 @@ describe("resolveActiveProjectRegistryPath", () => {
 		const cwd = path.join(anchor, "work");
 		const home = path.join(tmpDir, "isolated-home");
 		const pluginsDir = path.join(anchor, ".zeta", "plugins");
-		const pluginDir = path.join(pluginsDir, "node_modules", "omp-project-agent");
+		const pluginDir = path.join(pluginsDir, "node_modules", "zeta-project-agent");
 		fs.mkdirSync(path.join(project, ".git"), { recursive: true });
 		fs.mkdirSync(path.join(anchor, ".zeta", "agent"), { recursive: true });
 		fs.mkdirSync(cwd, { recursive: true });
 		fs.mkdirSync(pluginDir, { recursive: true });
 		await Bun.write(
 			path.join(pluginsDir, "package.json"),
-			JSON.stringify({ dependencies: { "omp-project-agent": "*" } }),
+			JSON.stringify({ dependencies: { "zeta-project-agent": "*" } }),
 		);
 		await Bun.write(
 			path.join(pluginDir, "package.json"),
-			JSON.stringify({ name: "omp-project-agent", version: "1.0.0", omp: { tools: "tools" } }),
+			JSON.stringify({ name: "zeta-project-agent", version: "1.0.0", zeta: { tools: "tools" } }),
 		);
 		vi.spyOn(os, "homedir").mockReturnValue(home);
 		vi.spyOn(piUtils, "getAgentDir").mockReturnValue(path.join(home, ".zeta", "agent"));
@@ -210,7 +210,7 @@ describe("resolveActiveProjectRegistryPath", () => {
 		expect(await resolveOrDefaultProjectRegistryPath(anchor)).toBe(registry);
 		const plugins = await getEnabledPlugins(cwd, { home });
 		expect(plugins.map(plugin => [plugin.name, plugin.scope, plugin.path])).toEqual([
-			["omp-project-agent", "project", pluginDir],
+			["zeta-project-agent", "project", pluginDir],
 		]);
 	});
 
