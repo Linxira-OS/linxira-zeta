@@ -6309,6 +6309,17 @@ export const SETTINGS_SCHEMA = {
 		},
 	},
 
+	"dev.autoqaPush.endpoint": {
+		type: "string",
+		default: "https://qa.zeta.sh/v1/grievances",
+		ui: {
+			tab: "tools",
+			group: "Developer",
+			label: "Auto QA Push Endpoint",
+			description: "Full URL receiving Auto QA JSON reports (default https://qa.zeta.sh/v1/grievances)",
+		},
+	},
+
 	"dev.autoqaPush.token": {
 		type: "string",
 		default: undefined,
