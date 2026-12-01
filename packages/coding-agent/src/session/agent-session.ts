@@ -1075,6 +1075,8 @@ type AgentContinueSkipReason =
 
 type ScheduledAgentContinueOptions = {
 	source: string;
+	/** Start the continuation with queued input instead of an extra model call on the existing context. */
+	queuedOnly?: boolean;
 	delayMs?: number;
 	generation?: number;
 	shouldContinue?: () => boolean;
@@ -1336,9 +1338,6 @@ export class AgentSession implements SettingsScope, AgentViewSession {
 	activeVoiceCall?: symbol;
 	/** Shared subagent output manager, when attached. */
 	agentOutputManager?: any;
-
-	/** Set the MCP startup mount predicate. */
-	setMCPStartupMounts(_predicate?: (name: string) => boolean): void {}
 
 	/**
 	 * Put a `todo` call's change to the selected backend before it commits.
@@ -1908,6 +1907,8 @@ export class AgentSession implements SettingsScope, AgentViewSession {
 	 * otherwise the prompt changes on the next turn and the provider prompt cache misses.
 	 */
 	#pendingMCPDiscovery: Promise<void> | undefined;
+	/** Whether a tool name belongs to an MCP server still in its startup connect (its mount is no change). */
+	#mcpStartupMount: ((toolName: string) => boolean) | undefined;
 	/**
 	 * Startup-deferred extensions (see `startup-deferral.ts`): the loader binding
 	 * them into this session, then its in-flight run once started. Submissions and
@@ -4074,6 +4075,7 @@ export class AgentSession implements SettingsScope, AgentViewSession {
 			effectiveExtensionRoots: () => this.effectiveExtensionRoots,
 			modelRegistry: this.#modelRegistry,
 			mcpToolFilter: tool => this.#mcpToolFilter?.(tool) ?? true,
+			mcpStartupMount: toolName => this.#mcpStartupMount?.(toolName) === true,
 			buildMcpRefreshAnalysis: config.buildMcpRefreshAnalysis,
 			...(this.#skillFilter === undefined ? {} : { skillFilter: this.#skillFilter }),
 			...(this.#approvalCacheDir === undefined ? {} : { approvalCacheDir: this.#approvalCacheDir }),
@@ -7626,7 +7628,7 @@ export class AgentSession implements SettingsScope, AgentViewSession {
 			for (;;) {
 				try {
 					if (!this.agent.state.isStreaming) onStart?.();
-					await this.agent.continue(signal);
+					await this.agent.continue(signal, { queuedOnly: request.options.queuedOnly });
 					return { status: "completed" };
 				} catch (error) {
 					if (!(error instanceof AgentBusyError)) throw error;
@@ -7796,6 +7798,7 @@ export class AgentSession implements SettingsScope, AgentViewSession {
 		if (this.agent.hasQueuedMessages()) {
 			this.#scheduleAgentContinue({
 				source: "compaction-queued-message",
+				queuedOnly: true,
 				delayMs: 100,
 				generation: options.generation,
 				shouldContinue: () => this.agent.hasQueuedMessages(),
@@ -7840,6 +7843,7 @@ export class AgentSession implements SettingsScope, AgentViewSession {
 				if (this.agent.hasQueuedMessages()) {
 					this.#scheduleAgentContinue({
 						source: "auto-continue-queued-message",
+						queuedOnly: true,
 						generation,
 						shouldContinue: () => this.agent.hasQueuedMessages(),
 					});
@@ -10244,6 +10248,11 @@ export class AgentSession implements SettingsScope, AgentViewSession {
 		};
 		const pending = discovery.then(settled, settled);
 		this.#pendingMCPDiscovery = pending;
+	}
+
+	/** Names the tools of MCP servers still in their startup connect: their mounts are not announced as changes. */
+	setMCPStartupMounts(isStartupMount: (toolName: string) => boolean): void {
+		this.#mcpStartupMount = isStartupMount;
 	}
 
 	/** Bind startup-deferred extensions on the first {@link loadDeferredExtensions} call. */
@@ -13428,6 +13437,7 @@ export class AgentSession implements SettingsScope, AgentViewSession {
 		this.#queuedMessageDrainScheduled = true;
 		this.#scheduleAgentContinue({
 			source: "queued-message-drain",
+			queuedOnly: true,
 			shouldContinue: () => {
 				this.#queuedMessageDrainScheduled = false;
 				return (
@@ -13457,34 +13467,15 @@ export class AgentSession implements SettingsScope, AgentViewSession {
 		// and can cancel it. Autonomous brackets (IRC wakes, idle injections,
 		// scheduler continuations) do not count: a drain there would be an
 		// autonomous run the client can neither see nor cancel. Inside a client
-		// bracket the ordinary gates below still apply (not streaming,
-		// user-interrupt suppression, provider-valid tail for follow-up-only
-		// resumes).
+		// bracket the ordinary streaming and user-interrupt gates still apply.
 		if (this.#clientBridge?.deferAgentInitiatedTurns === true && this.#clientPromptInFlightCount === 0) {
 			return false;
 		}
 		if (this.isStreaming) return false;
-		// A queued steer resumes from ANY tail: Agent.continue() runs #runLoop(undefined),
-		// whose initial steering poll injects the steer before the first provider call, so the
-		// request tail becomes the steer (valid) regardless of any injected custom / bashExecution
-		// / pythonExecution record a user interrupt left as the literal transcript tail. This is
-		// why a queued user steer stranded behind a preserved advisor card (or a flushed IRC aside
-		// / eval execution record) still resumes — no tail-role enumeration needed.
-		if (this.agent.peekSteeringQueue().length > 0) return true;
-		// Follow-up-only auto-resume stays suppressed while a deliberate user interrupt is in effect
-		// (#advisorAutoResumeSuppressed, cleared on the next user prompt or manual retry): the user
-		// stopped, so their queued follow-up waits for an explicit resume — even if an interleaving
-		// IRC wake turn has since left a provider-valid tail.
-		if (this.#advisors.autoResumeSuppressed) return false;
-		// Follow-up-only resume has no steer to inject, so Agent.continue() continues from the
-		// existing context tail — which must itself be a valid provider tail. An injected
-		// non-conversational tail (advisor card → `developer`, bash/python execution) would make
-		// the first model call invalid, so leave the follow-up queued for the next explicit resume.
-		// A row the model never sees is not part of the provider tail. An excluded
-		// custom row recorded between turns must not strand the follow-up behind it.
-		const messages = this.agent.state.messages;
-		const last = messages.findLast(message => !(message.role === "custom" && message.excludeFromContext === true));
-		return last?.role === "assistant" || last?.role === "toolResult";
+		// A deliberate user interrupt holds follow-ups until explicit input resumes the
+		// session. A queued steer may still wake it; the drain starts with queued input
+		// regardless of the existing context tail.
+		return this.agent.peekSteeringQueue().length > 0 || !this.#advisors.autoResumeSuppressed;
 	}
 
 	queueDeferredMessage(message: CustomMessage): void {
