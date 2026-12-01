@@ -8,9 +8,10 @@
   <img src="https://img.shields.io/badge/language-TypeScript-3178C6?style=flat-square&logo=typescript&logoColor=white" alt="语言：TypeScript">
   <img src="https://img.shields.io/badge/native-Rust-dea584?style=flat-square&logo=rust&logoColor=white" alt="原生：Rust">
   <a href="https://github.com/Linxira-OS/linxira-zeta/actions"><img src="https://img.shields.io/github/actions/workflow/status/Linxira-OS/linxira-zeta/ci.yml?style=flat-square" alt="CI"></a>
+  <a href="https://discord.gg/Tt4jpEb2xF"><img src="https://img.shields.io/badge/Discord-join-5865F2?style=flat-square&logo=discord&logoColor=white" alt="社区 Discord"></a>
 </p>
 
-[English](README.md) · **简体中文**
+[English](README.md) · **简体中文** · [社区 Discord](https://discord.gg/Tt4jpEb2xF)
 
 Zeta 是**终端优先**的 agent 工作区：编码 Agent（`zetacode`）、终端 IDE
 （`zetaide`）和 **Zeta Terminal**（`terminal/` 中的 Wave 分支）就是产品。
