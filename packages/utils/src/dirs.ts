@@ -1009,33 +1009,33 @@ export function getWorktreeDir(segment: string): string {
 
 /**
  * Get the GitHub view cache database path (~/.zeta/cache/github-cache.db).
- * Honors the `ZETA_GITHUB_CACHE_DB` env var (`ZETA_GITHUB_CACHE_DB` kept as a
+ * Honors the `ZETA_GITHUB_CACHE_DB` env var (`OMP_GITHUB_CACHE_DB` kept as a
  * read alias) when set so tests can isolate the cache file without touching
  * the rest of the config root.
  */
 export function getGithubCacheDbPath(): string {
-	const override = readAliasedEnv("ZETA_GITHUB_CACHE_DB", "ZETA_GITHUB_CACHE_DB");
+	const override = readAliasedEnv("ZETA_GITHUB_CACHE_DB", "OMP_GITHUB_CACHE_DB");
 	if (override) return override;
 	return dirs.rootSubdir(path.join("cache", "github-cache.db"), "cache");
 }
 /**
  * Get the conventional commit inference cache database path (~/.zeta/cache/commit-inference.db).
- * Honors `ZETA_COMMIT_CACHE_DB` (`ZETA_COMMIT_CACHE_DB` kept as a read alias)
+ * Honors `ZETA_COMMIT_CACHE_DB` (`OMP_COMMIT_CACHE_DB` kept as a read alias)
  * so tests and operators can isolate the cache.
  */
 export function getCommitCacheDbPath(): string {
-	const override = readAliasedEnv("ZETA_COMMIT_CACHE_DB", "ZETA_COMMIT_CACHE_DB");
+	const override = readAliasedEnv("ZETA_COMMIT_CACHE_DB", "OMP_COMMIT_CACHE_DB");
 	if (override) return override;
 	return dirs.rootSubdir(path.join("cache", "commit-inference.db"), "cache");
 }
 
 /**
  * Get the judgment answer cache database path (~/.zeta/cache/judgment-cache.db).
- * Honors `ZETA_JUDGMENT_CACHE_DB` (`ZETA_JUDGMENT_CACHE_DB` kept as a read
+ * Honors `ZETA_JUDGMENT_CACHE_DB` (`OMP_JUDGMENT_CACHE_DB` kept as a read
  * alias) so tests and operators can isolate the cache.
  */
 export function getJudgmentCacheDbPath(): string {
-	const override = readAliasedEnv("ZETA_JUDGMENT_CACHE_DB", "ZETA_JUDGMENT_CACHE_DB");
+	const override = readAliasedEnv("ZETA_JUDGMENT_CACHE_DB", "OMP_JUDGMENT_CACHE_DB");
 	if (override) return override;
 	return dirs.rootSubdir(path.join("cache", "judgment-cache.db"), "cache");
 }
@@ -1427,13 +1427,13 @@ let cachedInstallId: string | null = null;
 const INSTALL_ID_FILE = "install-id";
 /**
  * Application label for usage attribution (`ZETA_APP_NAME`, with
- * `ZETA_APP_NAME` kept as a read alias), defaulting to `zeta`. Embedders that
+ * `OMP_APP_NAME` kept as a read alias), defaulting to `zeta`. Embedders that
  * drive zeta programmatically (robomp, CI bots, …) set the env var so
  * broker-side per-client burn tracking can answer "what did app X use" instead
  * of folding everything into one install-wide bucket.
  */
 export function getAppName(): string {
-	const value = readAliasedEnv("ZETA_APP_NAME", "ZETA_APP_NAME");
+	const value = readAliasedEnv("ZETA_APP_NAME", "OMP_APP_NAME");
 	return value ? value : "zeta";
 }
 
