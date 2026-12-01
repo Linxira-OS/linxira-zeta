@@ -819,6 +819,7 @@ export class TodoTool implements AgentTool<typeof todoSchema, TodoToolDetails> {
 		const completedTasks = readOnly || failed ? [] : getCompletionTransitions(previousPhases, updated);
 		const details: TodoToolDetails = { op, phases: effective, storage };
 		if (uncommitted) details.uncommitted = uncommitted;
+		if (uncommitted === "refused") details.refused = true;
 		if (completedTasks.length > 0) details.completedTasks = completedTasks;
 
 		return {
