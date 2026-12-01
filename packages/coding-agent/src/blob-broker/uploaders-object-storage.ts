@@ -280,7 +280,7 @@ function createGcsUploader(config: DestinationRuntimeConfig): BlobUploader {
 		destination,
 		async upload(uploadRequest) {
 			const key = objectKey(prefix, fileNameFor(uploadRequest));
-			const boundary = `zetacode-${crypto.randomUUID()}`;
+			const boundary = `zeta-${crypto.randomUUID()}`;
 			const metadata: Record<string, string> = { name: key, contentType: uploadRequest.mimeType };
 			if (cacheControl) metadata.cacheControl = cacheControl;
 			const opening = encoder.encode(
