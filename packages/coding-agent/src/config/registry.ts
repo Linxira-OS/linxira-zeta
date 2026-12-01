@@ -868,10 +868,13 @@ const ordered: AnySetting[] = [];
 /**
  * Declares a setting and returns its typed handle.
  *
- * @throws Error when `id` is already registered.
+ * Re-registering the same id returns the existing handle. Source installs and
+ * extension reloads can load this module through two specifiers; a duplicate
+ * declaration must not break an otherwise valid process.
  */
 export function register<const D extends SettingDefinition>(definition: D): Setting<DefinitionValue<D>, D["id"]> {
-	if (byId.has(definition.id)) throw new Error(`Setting "${definition.id}" is registered twice`);
+	const existing = byId.get(definition.id);
+	if (existing) return existing as Setting<DefinitionValue<D>, D["id"]>;
 	const handle = new Setting<DefinitionValue<D>, D["id"]>(definition);
 	byId.set(definition.id, handle as AnySetting);
 	ordered.push(handle as AnySetting);
