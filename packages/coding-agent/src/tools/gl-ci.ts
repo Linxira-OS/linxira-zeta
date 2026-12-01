@@ -21,7 +21,6 @@ import {
 	parseTimestampMs,
 	resolveTailLimit,
 	RUN_WATCH_FAST_WINDOW_MS,
-	RUN_WATCH_GRACE_DEFAULT,
 	RUN_WATCH_INTERVAL_DEFAULT,
 	RUN_WATCH_INTERVAL_SLOW,
 	RUN_WATCH_MAX_POLL_FAILURES,
@@ -727,7 +726,6 @@ export async function executePipelineWatch(
 	const urlProject = requireConsistentUrlProject([pipelineUrl.project, mrUrl.project]);
 	const projectRef = await resolveGitlabProject(session.cwd, normalizeOptionalString(params.repo), urlProject, signal);
 	const tail = resolveTailLimit(params.tail);
-	const graceSeconds = RUN_WATCH_GRACE_DEFAULT;
 	const watchStartMs = Date.now();
 	const currentIntervalSeconds = () =>
 		Date.now() - watchStartMs < RUN_WATCH_FAST_WINDOW_MS ? RUN_WATCH_INTERVAL_DEFAULT : RUN_WATCH_INTERVAL_SLOW;
@@ -832,115 +830,67 @@ export async function executePipelineWatch(
 			},
 		});
 
-		let failedJobs = jobs.filter(isRealFailedJob);
-		let failedBridges = bridges.filter(isRealFailedBridge);
-		let isTerminal = pipeline.status !== undefined && TERMINAL_PIPELINE_STATUSES.has(pipeline.status);
+		const failedJobs = jobs.filter(isRealFailedJob);
+		const failedBridges = bridges.filter(isRealFailedBridge);
+		const isTerminal = pipeline.status !== undefined && TERMINAL_PIPELINE_STATUSES.has(pipeline.status);
 
-		if (failedJobs.length > 0 || failedBridges.length > 0) {
-			if (!isTerminal && graceSeconds > 0) {
-				const note = `Failure detected. Waiting ${graceSeconds}s to capture concurrent failures before fetching logs.`;
-				const graceWatch = buildWatchDetails(projectRef.full, pipeline, jobs, bridges, {
-					state: "watching",
-					pollCount,
-					note,
-				});
-				onUpdate?.({
-					content: [
-						{
-							type: "text",
-							text: formatWatchSnapshotText(projectRef.full, pipeline, jobs, bridges, pollCount, note),
-						},
-					],
-					details: {
-						repo: projectRef.full,
-						branch: pipeline.ref,
-						headSha: pipeline.sha,
-						pipelineId,
-						status: pipeline.status,
-						watch: graceWatch,
-					},
-				});
-				await scheduler.wait(graceSeconds * 1000, { signal });
-				try {
-					const refetched = await fetchPipelineSnapshot(
-						session.cwd,
-						projectRef.host,
-						projectApiId,
-						pipelineId,
-						signal,
-					);
-					// Always adopt the fresher snapshot: if an auto-retry replaced the failed attempt,
-					// refetched failures drop to 0 and we must resume watching or report the new status.
-					pipeline = refetched.pipeline;
-					jobs = refetched.jobs;
-					bridges = refetched.bridges;
-					failedJobs = jobs.filter(isRealFailedJob);
-					failedBridges = bridges.filter(isRealFailedBridge);
-					isTerminal = pipeline.status !== undefined && TERMINAL_PIPELINE_STATUSES.has(pipeline.status);
-				} catch (err) {
-					if (signal?.aborted) throw err;
-					if (isRateLimitedGhError(err)) {
-						await handlePollError(err);
-						continue;
-					}
-				}
-			}
+		// A failed job while the pipeline is still running is not a verdict:
+		// later jobs can still finish. Wait for the pipeline's terminal status,
+		// then collect every failed job trace in one final result.
+		if (isTerminal && (failedJobs.length > 0 || failedBridges.length > 0)) {
+			const failedTraces = await fetchFailedJobTraces(
+				session.cwd,
+				projectRef.host,
+				projectApiId,
+				failedJobs,
+				failedBridges,
+				tail,
+				signal,
+			);
+			const failedLogDetails: GlPipelineWatchFailedLogDetails[] = failedTraces.map(entry => ({
+				pipelineId,
+				jobId: entry.job.id ?? 0,
+				jobName: entry.job.name ?? `job-${entry.job.id ?? "?"}`,
+				stage: entry.job.stage,
+				status: entry.job.status,
+				tail: entry.tail,
+				available: entry.available,
+				unavailableReason: entry.unavailableReason,
+			}));
+			const finalWatch = buildWatchDetails(projectRef.full, pipeline, jobs, bridges, {
+				state: "completed",
+				pollCount,
+				failedLogs: failedLogDetails,
+			});
+			const anyTruncated = failedTraces.some(entry => entry.truncated === true);
+			const artifactId = await saveArtifactText(
+				session,
+				formatWatchFinalResult(projectRef.full, pipeline, jobs, bridges, failedTraces, tail, "full"),
+			);
+			const prefix = anyTruncated ? "Partial log (capture truncated after 8 MiB)" : "Full log";
+			const artifactLabel =
+				failedTraces.length === 1
+					? `${prefix} for failed job '${failedTraces[0]!.job.name ?? failedTraces[0]!.job.id}'`
+					: `${prefix}s for ${failedTraces.length} failed jobs`;
 
-			if (failedJobs.length > 0 || failedBridges.length > 0) {
-				const failedTraces = await fetchFailedJobTraces(
-					session.cwd,
-					projectRef.host,
-					projectApiId,
-					failedJobs,
-					failedBridges,
-					tail,
-					signal,
-				);
-				const failedLogDetails: GlPipelineWatchFailedLogDetails[] = failedTraces.map(entry => ({
+			return buildGlTextResult(
+				formatWatchFinalResult(projectRef.full, pipeline, jobs, bridges, failedTraces, tail, "tail"),
+				pipeline.web_url,
+				{
+					repo: projectRef.full,
+					branch: pipeline.ref,
+					headSha: pipeline.sha,
 					pipelineId,
-					jobId: entry.job.id ?? 0,
-					jobName: entry.job.name ?? `job-${entry.job.id ?? "?"}`,
-					stage: entry.job.stage,
-					status: entry.job.status,
-					tail: entry.tail,
-					available: entry.available,
-					unavailableReason: entry.unavailableReason,
-				}));
-				const finalWatch = buildWatchDetails(projectRef.full, pipeline, jobs, bridges, {
-					state: "completed",
-					pollCount,
-					failedLogs: failedLogDetails,
-				});
-				const anyTruncated = failedTraces.some(entry => entry.truncated === true);
-				const artifactId = await saveArtifactText(
-					session,
-					formatWatchFinalResult(projectRef.full, pipeline, jobs, bridges, failedTraces, tail, "full"),
-				);
-				const prefix = anyTruncated ? "Partial log (capture truncated after 8 MiB)" : "Full log";
-				const artifactLabel =
-					failedTraces.length === 1
-						? `${prefix} for failed job '${failedTraces[0]!.job.name ?? failedTraces[0]!.job.id}'`
-						: `${prefix}s for ${failedTraces.length} failed jobs`;
-
-				return buildGlTextResult(
-					formatWatchFinalResult(projectRef.full, pipeline, jobs, bridges, failedTraces, tail, "tail"),
-					pipeline.web_url,
-					{
-						repo: projectRef.full,
-						branch: pipeline.ref,
-						headSha: pipeline.sha,
-						pipelineId,
-						status: pipeline.status,
-						failedJobs: [
-							...failedJobs.map(job => job.name ?? String(job.id ?? "job")),
-							...failedBridges.map(bridge => `${bridge.name ?? String(bridge.id ?? "trigger")} [trigger]`),
-						],
-						artifactId,
-						watch: finalWatch,
-					},
-					{ artifactId, artifactLabel },
-				);
-			}
+					status: pipeline.status,
+					failedJobs: [
+						...failedJobs.map(job => job.name ?? String(job.id ?? "job")),
+						...failedBridges.map(bridge => `${bridge.name ?? String(bridge.id ?? "trigger")} [trigger]`),
+					],
+					artifactId,
+					watch: finalWatch,
+				},
+				{ artifactId, artifactLabel },
+			);
 		}
 
 		if (isTerminal) {

@@ -656,15 +656,17 @@ describe("GitlabTool CI pipelines & jobs", () => {
 		expect(textOf(view)).toContain("# Pipeline #505 [success]");
 	});
 
-	it("pipeline_watch ignores allow_failure jobs, fast-fails on real failure with grace refetch, strips GitLab ANSI sections, and saves artifact", async () => {
+	it("pipeline_watch ignores allow_failure jobs, waits for the terminal pipeline, strips GitLab ANSI sections, and saves artifact", async () => {
 		mockSchedulerWaitWithClock();
 		let poll = 0;
+		let pipelinePoll = 0;
 		spyGitlabJson(async (_cwd, args) => {
 			const endpoint = args.find(arg => arg.startsWith("projects/")) ?? "";
 			if (endpoint === "projects/acme%2Fapi/pipelines/700") {
+				pipelinePoll += 1;
 				return {
 					id: 700,
-					status: "running",
+					status: pipelinePoll === 1 ? "running" : "failed",
 					ref: "main",
 					sha: "abcdef123456",
 					web_url: "https://gitlab.example.com/acme/api/-/pipelines/700",

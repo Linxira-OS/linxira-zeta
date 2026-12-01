@@ -751,7 +751,6 @@ export async function executeRunWatch(
 	const explicitRepo = normalizeOptionalString(params.repo);
 	const runReference = parseRunReference(params.run);
 	const repo = await resolveGitHubRepo(session.cwd, explicitRepo, runReference.repo, signal);
-	const graceSeconds = RUN_WATCH_GRACE_DEFAULT;
 	const tail = resolveTailLimit(params.tail);
 	const watchStartMs = Date.now();
 	// Fast polls for the first minute for snappy feedback, then back off:
@@ -794,44 +793,13 @@ export async function executeRunWatch(
 				details,
 			});
 
-			let failedJobs = run.jobs.filter(isFailedJob);
+			const failedJobs = run.jobs.filter(isFailedJob);
 			const runCompleted = run.status === "completed";
-
-			if (failedJobs.length > 0) {
-				if (!runCompleted && graceSeconds > 0) {
-					const note = `Failure detected. Waiting ${graceSeconds}s to capture concurrent failures before fetching logs.`;
-					onUpdate?.({
-						content: [
-							{
-								type: "text",
-								text: formatRunWatchSnapshot(repo, run, pollCount, note),
-							},
-						],
-						details: buildRunWatchDetails(repo, run, {
-							state: "watching",
-							pollCount,
-							note,
-						}),
-					});
-					await scheduler.wait(graceSeconds * 1000, { signal });
-					try {
-						const refetched = await fetchRunSnapshot(session.cwd, repo, runId, signal);
-						const refetchedFailed = refetched.jobs.filter(isFailedJob);
-						// An auto-retry can reset job conclusions between
-						// detection and refetch; keep the originally-detected
-						// failure list (and its snapshot) when the refetch no
-						// longer shows any failures so the watch never ends
-						// with a failure result and zero logs.
-						if (refetchedFailed.length > 0) {
-							run = refetched;
-							failedJobs = refetchedFailed;
-						}
-					} catch (err) {
-						if (signal?.aborted) throw err;
-						// Refetch failure: report from the original snapshot.
-					}
-				}
-
+			// A failed job does not end the watch: other jobs in the same run are
+			// still executing, and reporting now would hand the caller a partial
+			// action. Wait for the run itself to reach `completed`, then collect
+			// every failed job and its log in one final result.
+			if (runCompleted && failedJobs.length > 0) {
 				const failedJobLogs = await fetchFailedJobLogs(
 					session.cwd,
 					repo,
@@ -854,7 +822,6 @@ export async function executeRunWatch(
 					{ artifactId, artifactLabel: failedJobLogsArtifactLabel(failedJobLogs) },
 				);
 			}
-
 			if (runCompleted) {
 				const finalDetails = buildRunWatchDetails(repo, run, {
 					state: "completed",
@@ -916,40 +883,11 @@ export async function executeRunWatch(
 		});
 
 		const outcome = getRunCollectionOutcome(runs);
-		if (outcome === "failure") {
-			let failedPairs = runs.flatMap(run => run.jobs.filter(isFailedJob).map(job => ({ run, job })));
-			if (graceSeconds > 0) {
-				const note = `Failure detected. Waiting ${graceSeconds}s to capture concurrent failures before fetching logs.`;
-				onUpdate?.({
-					content: [
-						{
-							type: "text",
-							text: formatCommitRunWatchSnapshot(repo, headSha, branch, runs, pollCount, note),
-						},
-					],
-					details: buildCommitRunWatchDetails(repo, headSha, branch, runs, {
-						state: "watching",
-						pollCount,
-						note,
-					}),
-				});
-				await scheduler.wait(graceSeconds * 1000, { signal });
-				try {
-					const refetched = await fetchRunsForCommit(session.cwd, repo, headSha, signal, completedRunJobsCache);
-					const refetchedPairs = refetched.flatMap(run => run.jobs.filter(isFailedJob).map(job => ({ run, job })));
-					// Keep the originally-detected failure list when an
-					// auto-retry reset the conclusions during the grace window
-					// (see the run-id branch above).
-					if (refetchedPairs.length > 0) {
-						runs = refetched;
-						failedPairs = refetchedPairs;
-					}
-				} catch (err) {
-					if (signal?.aborted) throw err;
-					// Refetch failure: report from the original snapshots.
-				}
-			}
-
+		// Only a fully completed set of runs is a verdict. One failed run while
+		// another is still queued/running is still an in-flight action.
+		const allRunsCompleted = runs.length > 0 && runs.every(run => run.status === "completed");
+		if (outcome === "failure" && allRunsCompleted) {
+			const failedPairs = runs.flatMap(run => run.jobs.filter(isFailedJob).map(job => ({ run, job })));
 			const failedJobLogs = await fetchFailedJobLogs(session.cwd, repo, failedPairs, tail, signal);
 			const finalDetails = buildCommitRunWatchDetails(repo, headSha, branch, runs, {
 				state: "completed",

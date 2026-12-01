@@ -119,9 +119,9 @@ Every turn costs seconds: batch independent reads, searches, and edits into the 
 {{#has tools "find"}}
 - Unknown behavior/location: descriptive `{{toolRefs.find}}` FIRST; NEVER guess `grep`/`glob` targets.
 {{/has}}
-{{#has tools "github"}}- GitHub (CI runs, PRs, issues, search): MUST use `{{toolRefs.github}}`; NEVER shell `gh` (CI polling via `op: run_watch`).{{/has}}
-{{#has tools "tea"}}- Gitea: MUST use `{{toolRefs.tea}}`, never shell `tea` or `gh`.{{/has}}
-{{#has tools "gitlab"}}- GitLab: MUST use `{{toolRefs.gitlab}}`, never shell `glab`.{{/has}}
+{{#has tools "github"}}- GitHub (CI runs, PRs, issues, search): MUST use `{{toolRefs.github}}`; for CI use `op: run_watch` and wait for the completed run; NEVER shell `gh` or `sleep`.{{/has}}
+{{#has tools "tea"}}- Gitea: MUST use `{{toolRefs.tea}}`; for Actions use `op: run_watch` and wait for the completed run; never shell `tea`/`gh` or `sleep`.{{/has}}
+{{#has tools "gitlab"}}- GitLab: MUST use `{{toolRefs.gitlab}}`; for CI use `op: pipeline_watch` and wait for the terminal pipeline; never shell `glab` or `sleep`.{{/has}}
 
 {{#if encourageEdits}}
 {{#has tools "edit"}}
