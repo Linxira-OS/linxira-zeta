@@ -990,7 +990,7 @@ async function replayFilteredAgentCommits(opts: FilteredAgentReplayOptions): Pro
 
 /**
  * Capture task-only changes from the isolation worktree onto a parent-repo
- * branch named `zetacode/task/${taskId}`. Only root-repo changes go on the branch;
+ * branch named `omp/task/${taskId}`. Only root-repo changes go on the branch;
  * nested-repo patches are returned separately because the parent git can't
  * track files inside gitlinks.
  *
@@ -1032,7 +1032,7 @@ export async function commitToBranch(
 
 	const repoRoot = baseline.root.repoRoot;
 	const repo = vcs.requireGit(repoRoot);
-	const branchName = `zetacode/task/${taskId}`;
+	const branchName = `omp/task/${taskId}`;
 	const fallbackMessage = description || taskId;
 
 	let tip: string;
