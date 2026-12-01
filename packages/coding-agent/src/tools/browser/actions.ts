@@ -78,7 +78,7 @@ const browserSchema = type({
 	"name?": type("string").describe("tab id (default 'main')"),
 	"url?": type("string").describe("url to open"),
 	"app?": type("string").describe(
-		"browser to drive: 'relay' (the user's Chrome), 'tern' (Tern picture-in-picture), 'webkit', 'chromium' (managed), 'own' (omp's own browser: WebKit if installed, else Chromium), 'auto' (default choice without the relay), a CDP endpoint URL to attach to, or an executable path to spawn",
+		"browser to drive: 'relay' (the user's Chrome), 'tern' (Tern picture-in-picture), 'webkit', 'chromium' (managed), 'own' (zeta's own browser: WebKit if installed, else Chromium), 'auto' (default choice without the relay), a CDP endpoint URL to attach to, or an executable path to spawn",
 	),
 	"argv?": type("string[]").describe("extra cli args when app is an executable path"),
 	"target?": type("string").describe(
@@ -103,7 +103,7 @@ const browserSchema = type({
 	"all?": type("boolean").describe("release every managed tab this agent opened"),
 	"kill?": type("boolean").describe("also kill spawned-app browsers"),
 	"persist?": type("boolean").describe(
-		"keep tab live across turn settle and idle close; on a relay tab omp opened, keep it open after the session ends",
+		"keep tab live across turn settle and idle close; on a relay tab zeta opened, keep it open after the session ends",
 	),
 });
 
@@ -279,13 +279,13 @@ function puppeteerViewport(viewport: EmulationViewport): Viewport {
  * cannot host it, and saying so in the result:
  * - A Tern PiP (not forced with `app: "tern"`) that Tern cannot show — no
  *   window, an unsupported platform, a refused or failed connection — goes to
- *   omp's own browser, as an open outside Tern would. Adopting a Tern block
+ *   zeta's own browser, as an open outside Tern would. Adopting a Tern block
  *   (`target`) never falls back: no other browser has that page.
- * - omp's WebKit host (not forced with `app: "webkit"`) that cannot start,
+ * - zeta's WebKit host (not forced with `app: "webkit"`) that cannot start,
  *   cannot open its first tab, or could not be downloaded
  *   ({@link installWebKitForOpen}) goes to managed Chromium.
  * - A cmux surface (always an automatic choice) that fails to open goes to
- *   omp's own browser.
+ *   zeta's own browser.
  *
  * A tab that already fell back keeps its browser.
  */
@@ -339,7 +339,7 @@ async function openBrowser(
 			failures.push({ backend: "webkit", reason: chromiumOnly });
 			kind = chromiumKind(params, session);
 		}
-		const opened = kind.kind === "webkit" ? "omp's WebKit browser" : "Chromium";
+		const opened = kind.kind === "webkit" ? "zeta's WebKit browser" : "Chromium";
 		const notes = failures.map(failure =>
 			failure.backend === "tern"
 				? `Tern cannot show a browser here (${failure.reason}); opened ${opened} instead. Pass app: "own" to skip Tern, or app: "tern" to require it.`
@@ -384,12 +384,12 @@ async function openBrowser(
 const failedWebKitUpdates = new Set<string>();
 
 /**
- * Download omp's WebKit engine into its default location
+ * Download zeta's WebKit engine into its default location
  * ({@link webKitEngineToInstall}) before an open that needs it. A missing
  * engine is downloaded for an open with `app: "webkit"`, or one that otherwise
  * ends at managed Chromium (headless, or visible where released engines ship a
  * viewer) while Chromium itself would first be downloaded: with no browser
- * installed, omp's own engine comes before Chrome for Testing. An installed
+ * installed, zeta's own engine comes before Chrome for Testing. An installed
  * engine is updated to ABKit's newest build before an open that would run it,
  * checked once per process. Like Chrome's download, it runs before the open's
  * deadline starts.
@@ -420,7 +420,7 @@ async function installWebKitForOpen(
 		} catch (error) {
 			if (signal?.aborted) throw error;
 			failedWebKitUpdates.add(engineDir);
-			logger.warn("Could not update omp's WebKit engine; running the installed one", {
+			logger.warn("Could not update zeta's WebKit engine; running the installed one", {
 				engineDir,
 				error: error instanceof Error ? error.message : String(error),
 			});
@@ -440,7 +440,7 @@ async function installWebKitForOpen(
 		if (signal?.aborted) throw error;
 		const cause = error instanceof Error ? error.message : String(error);
 		if (explicit)
-			throw new ToolError(`app: "webkit" requires omp's WebKit engine, which could not be downloaded: ${cause}`);
+			throw new ToolError(`app: "webkit" requires zeta's WebKit engine, which could not be downloaded: ${cause}`);
 		return `its engine could not be downloaded: ${cause}`;
 	}
 }
@@ -480,13 +480,13 @@ async function openOnKind(
 	// Chrome's extension debugger API exposes no Security domain, so the relay cannot honor the override.
 	if (params.insecure && kind.kind === "relay") {
 		throw new ToolError(
-			'insecure is not supported through the Chrome relay: the extension debugger API does not expose the CDP Security domain. Pass app: "chromium" to use omp\'s Chromium instead.',
+			'insecure is not supported through the Chrome relay: the extension debugger API does not expose the CDP Security domain. Pass app: "chromium" to use zeta\'s Chromium instead.',
 		);
 	}
 	// Chrome never lets an extension choose where downloads go. Refused here, before an existing tab is closed to reopen.
 	if (params.downloads !== undefined && kind.kind === "relay") {
 		throw new ToolError(
-			"The omp browser relay cannot choose where Chrome saves downloads: open the tab without `downloads`, and tab.waitForDownload() and tab.downloads() report where Chrome saved each file.",
+			"The Zeta browser relay cannot choose where Chrome saves downloads: open the tab without `downloads`, and tab.waitForDownload() and tab.downloads() report where Chrome saved each file.",
 		);
 	}
 
@@ -653,7 +653,7 @@ async function listTargets(
 	const resolved = await resolveBrowserKind({ ...params, target: params.target ?? "" }, session);
 	if (resolved.kind !== "tern" && resolved.kind !== "relay" && resolved.kind !== "connected") {
 		throw new ToolError(
-			`No pages to adopt here (the browser would be ${describeKind(resolved)}): targets exist only inside a Tern pane (its browser blocks), with the omp relay (app: "relay" or the browser.relay setting), or at a CDP endpoint (app: "http://127.0.0.1:9222" or the browser.cdpUrl setting).`,
+			`No pages to adopt here (the browser would be ${describeKind(resolved)}): targets exist only inside a Tern pane (its browser blocks), with the Zeta relay (app: "relay" or the browser.relay setting), or at a CDP endpoint (app: "http://127.0.0.1:9222" or the browser.cdpUrl setting).`,
 		);
 	}
 	details.browser = resolved.kind;
@@ -818,8 +818,8 @@ function describeBrowser(tab: TabSession): string {
 	}
 	if (tab.backend === "webkit") {
 		return tab.browser.webkit.isShown(tab.ternTab.block)
-			? "omp's WebKit browser (in a window)"
-			: "omp's headless WebKit browser";
+			? "zeta's WebKit browser (in a window)"
+			: "zeta's headless WebKit browser";
 	}
 	const handle = tab.browser;
 	if (!("browser" in handle)) {
@@ -885,6 +885,6 @@ function describeKind(kind: BrowserKind): string {
 		case "tern":
 			return `tern:pane ${kind.pane}`;
 		case "webkit":
-			return "omp's headless WebKit";
+			return "zeta's headless WebKit";
 	}
 }

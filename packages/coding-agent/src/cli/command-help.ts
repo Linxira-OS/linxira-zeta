@@ -38,7 +38,7 @@ export const benchHelp = {
 		"Benchmark models: TTFT/prefill vs decode throughput with p50/p95, across chat, prefill, generation, and prompt-cache workloads, or single-user vs parallel load (--detailed)",
 } satisfies CommandMetadata;
 
-/** Root help description for managing omp's Chrome extension and relay. */
+/** Root help description for managing zeta's Chrome extension and relay. */
 export const browserRelayHelp = {
 	description: "Install or sync the zetacode Chrome extension; its native host serves the browser relay",
 } satisfies CommandMetadata;

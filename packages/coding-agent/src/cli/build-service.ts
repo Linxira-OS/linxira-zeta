@@ -1,5 +1,5 @@
 /**
- * Client for Stencil's build service, the source of omp's standalone binaries
+ * Client for Stencil's build service, the source of zeta's standalone binaries
  * ({@link ZETA_BUILD}) and of the engine its WebKit browser downloads (ABKit).
  *
  * `zetacode update` on a standalone binary install, the binary takeover of a
@@ -79,7 +79,7 @@ export interface BuildProduct {
 	fileName(host: BuildHost, version: string): string;
 }
 
-/** omp's standalone binary, named like its GitHub release asset: `zetacode-darwin-arm64`, `zetacode-windows-x64.exe`. */
+/** zeta's standalone binary, named like its GitHub release asset: `zetacode-darwin-arm64`, `zetacode-windows-x64.exe`. */
 export const ZETA_BUILD: BuildProduct = {
 	id: "omp",
 	fileName: host => `${APP_NAME}-${host.asset}${host.windows ? ".exe" : ""}`,

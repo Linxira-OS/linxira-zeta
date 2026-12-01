@@ -1,6 +1,6 @@
 /**
  * Client for the Tern session daemon: a byte stream (the daemon's Unix socket,
- * or any other {@link TernTransport}: omp's own WebKit host answers the same
+ * or any other {@link TernTransport}: zeta's own WebKit host answers the same
  * protocol over its standard streams) speaking Tern's JSON
  * script protocol (`crates/tern/src/daemon/json.rs` in the stencil
  * repository), frames of a `u32` LE length then one UTF-8 JSON object. omp
@@ -46,7 +46,7 @@ export type TernErrorKind =
 /**
  * A failed request or connection of the Tern protocol, carrying the protocol's
  * error kind. Its `name` stays `ToolError`: page-run code can print it, and
- * omp's WebKit host raises these too, so it must not name Tern.
+ * zeta's WebKit host raises these too, so it must not name Tern.
  */
 export class TernError extends ToolError {
 	/** Why it failed (the protocol's `error.kind`, or the client's own). */
@@ -269,14 +269,14 @@ export interface TernTransportEvents {
 export interface TernTransport {
 	/**
 	 * The backend's display name, one word: `Tern` for the daemon, `WebKit` for
-	 * omp's own host. Every message a user or the model reads names the backend
+	 * zeta's own host. Every message a user or the model reads names the backend
 	 * by it (`WebKit browser open failed (…)`), in the client and in the tab driver.
 	 */
 	readonly product: string;
 	/** The peer as errors name it, after "the": `Tern daemon at /run/tern.sock`. */
 	readonly peer: string;
 	/**
-	 * Whether the peer holds an `events` call with `wait: true` until the block has an event after `after` (omp's
+	 * Whether the peer holds an `events` call with `wait: true` until the block has an event after `after` (zeta's
 	 * WebKit host does; the Tern daemon answers it at once, like any `events` call).
 	 */
 	readonly waitsForEvents: boolean;
@@ -297,7 +297,7 @@ class TernSocketTransport implements TernTransport {
 	readonly product = "Tern";
 	readonly waitsForEvents = false;
 	readonly peer: string;
-	readonly greetingHint = "a Tern without omp's JSON protocol cannot read its hello (update Tern)";
+	readonly greetingHint = "a Tern without zeta's JSON protocol cannot read its hello (update Tern)";
 	readonly #socketPath: string;
 	#socket: net.Socket | undefined;
 
@@ -356,7 +356,7 @@ const PROTOCOL_ERROR_KINDS: Record<string, TernErrorKind> = {
 	unsupported: "unsupported",
 	js: "js",
 	failed: "failed",
-	// omp's WebKit host: the page's web process stopped answering (a script keeps it busy).
+	// zeta's WebKit host: the page's web process stopped answering (a script keeps it busy).
 	unresponsive: "unresponsive",
 };
 

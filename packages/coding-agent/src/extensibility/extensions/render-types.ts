@@ -171,8 +171,8 @@ export type TranscriptBlock =
 
 /**
  * How a transcript block is drawn: `undefined` defers to the next presenter (and, after the
- * last, to `"full"`); `"full"` is omp's own card; `"hidden"` draws nothing, as hidden tool
- * activity does; `"compact"` is one row from omp's own summary. `{ compact: { label, rows } }`
+ * last, to `"full"`); `"full"` is zeta's own card; `"hidden"` draws nothing, as hidden tool
+ * activity does; `"compact"` is one row from zeta's own summary. `{ compact: { label, rows } }`
  * replaces that row's text with `label` and adds one row per `rows` entry below it. Spans use the
  * semantic tokens and theme colour names of {@link TspText}.
  */

@@ -17,7 +17,7 @@ export function createBrowserPrelude(session: ToolSession): HostEvalPreludeDefin
 			const { describeBrowserCall } = require("./actions") as typeof import("./actions");
 			return describeBrowserCall(parameters, result);
 		},
-		// The documentation promises omp's own browser for an open without `app`; while
+		// The documentation promises zeta's own browser for an open without `app`; while
 		// the relay takes that open, the prompt says so: the only browser in relay-only
 		// mode, otherwise naming where `app: "auto"` goes instead.
 		get relay(): BrowserRelayGuidance | undefined {

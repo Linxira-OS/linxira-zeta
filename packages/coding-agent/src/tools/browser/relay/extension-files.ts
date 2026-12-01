@@ -63,7 +63,7 @@ type ExtensionFiles = Record<string, string | Buffer> & {
 };
 
 /**
- * The extension files `zetacode browser-relay install` writes, stamped with the installing omp's version.
+ * The extension files `zetacode browser-relay install` writes, stamped with the installing zeta's version.
  *
  * @throws Error when the extension is missing (see {@link loadRelayExtension}) or lacks its manifest or service worker.
  */

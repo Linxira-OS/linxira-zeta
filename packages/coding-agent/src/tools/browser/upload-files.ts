@@ -44,7 +44,7 @@ export interface UploadSource {
 
 /**
  * How a browser gets uploaded files: `paths` of staged copies it reads itself, or `contents` zetacode reads and streams in,
- * for a browser that may not open omp's files (a relay without file-URL access, a Chrome on another machine).
+ * for a browser that may not open zeta's files (a relay without file-URL access, a Chrome on another machine).
  */
 export type UploadRoute = "paths" | "contents";
 
@@ -89,7 +89,7 @@ export function refuseFolders(sources: UploadSource[]): void {
 	const folder = sources.find(source => source.directory);
 	if (!folder) return;
 	throw new ToolError(
-		`${folder.path} is a folder, and this browser cannot read omp's files (a relay without file-URL access, or a browser on another machine), so it takes files only; upload the files inside it instead`,
+		`${folder.path} is a folder, and this browser cannot read zeta's files (a relay without file-URL access, or a browser on another machine), so it takes files only; upload the files inside it instead`,
 	);
 }
 

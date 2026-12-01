@@ -86,13 +86,13 @@ Browser choice:
   2. `browser.cdpUrl`
   3. Tern inside a Tern pane
   4. cmux
-  5. omp's own browser: headless WebKit when installed, downloaded first when no browser is (off with the `browser.webkit` setting or `PI_BROWSER_WEBKIT=0`),
+  5. zeta's own browser: headless WebKit when installed, downloaded first when no browser is (off with the `browser.webkit` setting or `PI_BROWSER_WEBKIT=0`),
      else managed Chromium (installs on first use)
 - A subagent skips the relay, Tern and cmux: pass `app: "relay"` or `app: "tern"` when the task needs the user's browser or pane.
 - The open result names the browser and any fallback it took.
 - `app` is one string:
   - `"relay"` (the user's Chrome), `"tern"`, `"webkit"`, `"chromium"` (managed)
-  - `"own"` (omp's own browser: WebKit when installed, else Chromium; skips the relay, `browser.cdpUrl`, Tern and cmux)
+  - `"own"` (zeta's own browser: WebKit when installed, else Chromium; skips the relay, `browser.cdpUrl`, Tern and cmux)
   - `"auto"` (the choice above without the relay)
   - a CDP endpoint URL (`http://127.0.0.1:9222`) to attach to
   - or an executable path to launch (Chromium-family browsers use an zeta-owned profile unless `argv` supplies `--user-data-dir`)
@@ -119,7 +119,7 @@ WebKit (open result: `zeta's headless WebKit browser`, or `zeta's WebKit browser
   - whatever `evaluate` code leaves behind
 
 Relay (`app: "relay"`: the user's Chrome through the omp relay):
-- No `target`: a new name opens omp's own background tab, leaving the user's tab alone (an outdated relay extension selects it instead).
+- No `target`: a new name opens zeta's own background tab, leaving the user's tab alone (an outdated relay extension selects it instead).
   - `url` navigates that tab.
 - `target` borrows an existing tab by URL/title substring. Reopening an open name keeps its tab.
 - `app: "auto"` skips the relay however it is enabled; the next default applies.
@@ -137,7 +137,7 @@ Tern:
 - `app: "own"` skips Tern, the user's Chrome, `browser.cdpUrl` and cmux (e.g. parallel scraping by subagents, where PiPs would pile up over one pane).
 - `app: "auto"` skips only the relay.
 - `app: "tern"` requires Tern; `headed` never chooses between Tern and Chromium.
-- No Tern window can host a PiP → omp's own browser.
+- No Tern window can host a PiP → zeta's own browser.
 
 Tern and WebKit tab limits:
 - Input is trusted native mouse/keyboard events at element centres; `evaluate` runs in the page world.

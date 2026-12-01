@@ -274,7 +274,7 @@ export function buildSpawnArgs(exe: string, appArgs: string[]): string[] {
 	const launchArgs = [...appArgs];
 	if (!appArgs.includes("--allow-file-access-from-files")) launchArgs.push("--allow-file-access-from-files");
 	if (!isChromiumBrowserExecutable(exe) || findUserDataDirInArgs(appArgs) !== null) return launchArgs;
-	// Skip first-run tabs and keychain prompts on omp's profile. A caller-supplied profile keeps the
+	// Skip first-run tabs and keychain prompts on zeta's profile. A caller-supplied profile keeps the
 	// real keystore: its existing cookies are encrypted with that key.
 	for (const flag of ["--no-first-run", "--no-default-browser-check", "--use-mock-keychain"]) {
 		if (!appArgs.includes(flag)) launchArgs.push(flag);
@@ -674,7 +674,7 @@ function selectRelayEntry(entries: RelayJsonEntry[], options: PickTargetOptions)
 		}
 		const summary = entries.map(e => `- ${e.id}  ${e.title || "(untitled)"}  ${e.url}`).join("\n");
 		throw new ToolError(
-			`No page target matched ${JSON.stringify(options.matcher)} after waiting ${RELAY_MATCH_SETTLE_MS / 1000}s for a newly opened tab. Pass a target id, URL or title substring (browser.targets() lists URLs before adopting), or omit target to open omp's own tab, with url to load the page there. Available pages:\n${summary}`,
+			`No page target matched ${JSON.stringify(options.matcher)} after waiting ${RELAY_MATCH_SETTLE_MS / 1000}s for a newly opened tab. Pass a target id, URL or title substring (browser.targets() lists URLs before adopting), or omit target to open zeta's own tab, with url to load the page there. Available pages:\n${summary}`,
 		);
 	}
 	const usable = entries.filter(isAdoptableRelayEntry);

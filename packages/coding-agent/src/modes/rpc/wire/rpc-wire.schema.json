@@ -462,7 +462,7 @@
 			},
 			{
 				"name": "get_model_picker",
-				"doc": "Model picker rows ordered and ranked as omp's session model picker shows them; a query starting with `@` lists quick roles.",
+				"doc": "Model picker rows ordered and ranked as zeta's session model picker shows them; a query starting with `@` lists quick roles.",
 				"params": "GetModelPickerParams",
 				"result": "ModelPickerResult",
 				"nullable": false,
@@ -4347,7 +4347,7 @@
 				},
 				"retryable": {
 					"type": "boolean",
-					"description": "Transient: resubmitting later may succeed (omp's own retries are exhausted)."
+					"description": "Transient: resubmitting later may succeed (zeta's own retries are exhausted)."
 				},
 				"provider": {
 					"type": "string"

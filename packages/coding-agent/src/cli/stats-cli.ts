@@ -137,7 +137,7 @@ export async function runStatsCommand(cmd: StatsCommandArgs): Promise<void> {
 		console.log(`Press ${formatKeyHint("ctrl+c")} to stop\n`);
 	}
 
-	// Ctrl+C and the other signals exit through omp's cleanup, which takes the
+	// Ctrl+C and the other signals exit through zeta's cleanup, which takes the
 	// page away with the dashboard.
 	postmortem.register("stats-dashboard", async () => {
 		await page?.close();

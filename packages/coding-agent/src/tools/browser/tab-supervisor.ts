@@ -193,14 +193,14 @@ export interface CmuxTabSession extends TabSessionBase<CmuxBrowserHandle> {
 	cmuxAttachedSurface?: string;
 }
 
-/** A tab shown as a Tern browser picture-in-picture over omp's pane, or the user's browser block it adopted. */
+/** A tab shown as a Tern browser picture-in-picture over zeta's pane, or the user's browser block it adopted. */
 export interface TernTabSession extends TabSessionBase<TernBrowserHandle> {
 	backend: "tern";
 	/** The PiP's driver. */
 	ternTab: Tern.TernTab;
 }
 
-/** A tab that is one block (a headless web view) of omp's own WebKit host process. */
+/** A tab that is one block (a headless web view) of zeta's own WebKit host process. */
 export interface WebKitTabSession extends TabSessionBase<WebKitBrowserHandle> {
 	backend: "webkit";
 	/** The block's driver: the host speaks Tern's browser protocol, so it is the Tern tab driver. */
@@ -238,7 +238,7 @@ export interface AcquireTabOptions {
 	insecure?: boolean;
 	/**
 	 * Whether the tab should have a window, for a browser that can give or take
-	 * one while the tab lives (omp's WebKit host). Omitted leaves a reused tab
+	 * one while the tab lives (zeta's WebKit host). Omitted leaves a reused tab
 	 * as it is; other browsers decide visibility when they launch.
 	 */
 	visible?: boolean;
@@ -1044,7 +1044,7 @@ async function adoptsSameBlock(existing: TernTabSession, opts: AcquireTabOptions
 }
 
 /**
- * Open a Tern browser PiP over omp's pane and configure it before its first
+ * Open a Tern browser PiP over zeta's pane and configure it before its first
  * real navigation (the PiP closes again when anything after `open` fails), or
  * with `opts.target` adopt the user's browser block it names (released again,
  * never closed, on failure and on close).
@@ -1115,7 +1115,7 @@ async function acquireTernTab(
 }
 
 /**
- * Open a block of omp's WebKit host through the Tern tab driver: a blank
+ * Open a block of zeta's WebKit host through the Tern tab driver: a blank
  * block configured like a Tern PiP (plus the host's `identity` noise seed,
  * one per session), then the first real navigation. The block closes again
  * when anything after its open fails. A host that cannot open and configure
@@ -2052,7 +2052,7 @@ export async function dropHeadlessTabs(): Promise<void> {
  *
  * A `persist` tab zetacode opened in the user's Chrome through the relay, which
  * outlives omp, is let go instead of closed: the page stays open for the
- * user. Tabs in browsers zetacode launched stay omp's to close, persist or not.
+ * user. Tabs in browsers zetacode launched stay zeta's to close, persist or not.
  */
 export async function releaseTabsForOwner(ownerId: string, opts: ReleaseTabOptions = {}): Promise<number> {
 	if (!ownerId) return 0;
@@ -2484,7 +2484,7 @@ function sweepClosedTabUploads(): void {
 
 /**
  * The tab list that says whether a call's tab is the one in front of its window, for a browser that draws its windows
- * on the user's screen; undefined names no native window. omp's own Chromium (the managed launch, or a Chromium browser
+ * on the user's screen; undefined names no native window. zeta's own Chromium (the managed launch, or a Chromium browser
  * zetacode spawned) ranks its `/json/list` by when each tab was last shown; the loopback relay's marks the extension's active
  * tab of each window. A headless browser keeps that through a tab's recycle. A connected endpoint may be remote,
  * headless or a build whose list was never measured, and a spawned app's windows are not browser tabs.

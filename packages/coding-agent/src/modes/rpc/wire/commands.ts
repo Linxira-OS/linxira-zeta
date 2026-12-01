@@ -265,7 +265,7 @@ export const rpcCommands: readonly RpcCommandSpec[] = [
 	},
 	{
 		name: "get_model_picker",
-		doc: "Model picker rows ordered and ranked as omp's session model picker shows them; a query starting with `@` lists quick roles.",
+		doc: "Model picker rows ordered and ranked as zeta's session model picker shows them; a query starting with `@` lists quick roles.",
 		params: {
 			"query?": doc("string", "Search text; blank browses every model, `provider/` limits matches to a provider."),
 			"limit?": doc("number.integer", "Most rows to return; default 100."),

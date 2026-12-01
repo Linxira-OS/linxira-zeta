@@ -1,5 +1,5 @@
 /**
- * Downloads omp's WebKit engine, ABKit, from Stencil's build service (product
+ * Downloads zeta's WebKit engine, ABKit, from Stencil's build service (product
  * `abkit`, its newest {@link ABKIT_CHANNEL} build) into an engine directory,
  * normally `~/.o2/lib/abkit` ({@link webKitEngineToInstall}): when it holds no
  * engine, and to update one older than that build, asked once per process. An
@@ -164,12 +164,12 @@ const current = new Set<string>();
  * Bring `engineDir` to ABKit's newest {@link ABKIT_CHANNEL} build and resolve
  * to its host executable: download it when the directory holds no engine, or
  * an engine naming no version or an older release, and point `engineDir` at
- * it; keep a current or newer one (another omp's update), a local build, or
+ * it; keep a current or newer one (another zeta's update), a local build, or
  * an engine another app manages. Each directory is checked once per process;
  * concurrent calls share the check. The check of an installed engine waits
  * {@link UPDATE_CHECK_TIMEOUT_MS} for the build service and keeps the engine
  * when it does not answer, and is skipped while another process installs or
- * updates it: an open never waits on another omp's download.
+ * updates it: an open never waits on another zeta's download.
  *
  * Throws when no engine is installed and the build service does not answer or
  * publishes no ABKit build for this host (the message names the target), an
@@ -263,7 +263,7 @@ async function installLocked(engineDir: string, options: InstallWebKitEngineOpti
 	}
 	const target = path.join(versionsDir, build.version);
 	if (hostExecutableAt(target, process.platform) === null) {
-		logger.warn(installed === null ? "Downloading omp's WebKit engine" : "Updating omp's WebKit engine", {
+		logger.warn(installed === null ? "Downloading zeta's WebKit engine" : "Updating zeta's WebKit engine", {
 			version: build.version,
 			file: build.file.name,
 			engineDir,

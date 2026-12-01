@@ -37,13 +37,13 @@ export function configuredRelayUrl(session: ToolSession, env: Record<string, str
  * path or CDP URL, or a keyword: `relay`, `tern`, `webkit`, `chromium`, `own`),
  * the relay, `browser.cdpUrl`, Tern (inside a Tern pane; `target` selects it
  * over the `browser.tern` setting to adopt a block; `headed` does not opt out),
- * a cmux surface, then omp's own browser ({@link ownBrowserKind}). `app: "auto"`
+ * a cmux surface, then zeta's own browser ({@link ownBrowserKind}). `app: "auto"`
  * is that chain without the relay. Tern and cmux are automatic only while no
  * other omp owns the terminal, and none of the user's own surfaces (relay, Tern,
  * cmux) is automatic for a subagent. With `PI_BROWSER_RELAY=only` (a session
  * started from the extension's side panel) every open, a subagent's included,
  * goes to the relay, and any `app` but `"relay"` throws. `app: "tern"` and `app: "webkit"` are explicit:
- * they throw when Tern or omp's WebKit host is unavailable.
+ * they throw when Tern or zeta's WebKit host is unavailable.
  */
 export function selectBrowserKind(
 	params: BrowserParams,
@@ -100,7 +100,7 @@ export function selectBrowserKind(
 		);
 		if (!webkitKind) {
 			throw new ToolError(
-				`app: "webkit" requires omp's WebKit engine, and none is installed: its host executable must be ${getWebKitHostPath()}, or be named by PI_BROWSER_WEBKIT_PATH or the browser.webkitPath setting, with PI_BROWSER_WEBKIT not set to 0.`,
+				`app: "webkit" requires zeta's WebKit engine, and none is installed: its host executable must be ${getWebKitHostPath()}, or be named by PI_BROWSER_WEBKIT_PATH or the browser.webkitPath setting, with PI_BROWSER_WEBKIT not set to 0.`,
 			);
 		}
 		return webkitKind;
@@ -158,7 +158,7 @@ export async function resolveBrowserKind(
 }
 
 /**
- * omp's own browser, where an open ends when nothing else takes it: its
+ * zeta's own browser, where an open ends when nothing else takes it: its
  * WebKit host when that backend is on (`browser.webkit`,
  * `PI_BROWSER_WEBKIT`; `app: "chromium"` opts one open out) and its
  * executable is installed (`PI_BROWSER_WEBKIT_PATH`, `browser.webkitPath`,
@@ -184,7 +184,7 @@ export function ownBrowserKind(
 	return webkit;
 }
 
-/** The Chromium browser an open launches when no attach/app mode applies and omp's WebKit host does not take it. */
+/** The Chromium browser an open launches when no attach/app mode applies and zeta's WebKit host does not take it. */
 export function chromiumKind(
 	params: BrowserParams,
 	session: ToolSession,

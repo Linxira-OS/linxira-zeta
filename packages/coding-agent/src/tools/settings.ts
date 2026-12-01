@@ -510,7 +510,7 @@ export const cfgTodoEager = register({
 	},
 });
 
-/** `todo.backend` value for omp's own todo list, with no extension backend. */
+/** `todo.backend` value for zeta's own todo list, with no extension backend. */
 export const NATIVE_TODO_BACKEND = "native";
 
 export const cfgTodoBackend = register({

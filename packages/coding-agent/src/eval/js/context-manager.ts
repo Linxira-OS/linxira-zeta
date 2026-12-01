@@ -418,7 +418,7 @@ export async function smokeTestJsEvalWorker(): Promise<void> {
 		// `bun` in the kernel must be a real bun or the stub that says bun is missing, never
 		// this executable: in a compiled omp with no bun on PATH, Bun's shell would otherwise
 		// resolve `bun` to omp (kernel-env.ts). `--version` is the only word that ever follows
-		// `bun` here, so a regression prints omp's version, never starts an agent.
+		// `bun` here, so a regression prints zeta's version, never starts an agent.
 		const output = await smokeRun(session, {
 			runId: "smoke-bun",
 			code: "const r = await Bun.$`bun --version`.nothrow().quiet(); console.log(JSON.stringify({ exitCode: r.exitCode, stdout: r.stdout.toString().trim(), stderr: r.stderr.toString().trim() }));",
