@@ -1825,6 +1825,7 @@ export class InteractiveMode implements InteractiveModeContext {
 		await this.#frame.start({
 			clearHistory,
 			resizeScrollback: cfgTuiResizeScrollback.get(this.settings),
+			driver: { imageBudget: cfgTuiMaxInlineImages.get(this.settings) },
 		});
 	}
 
@@ -3633,6 +3634,8 @@ export class InteractiveMode implements InteractiveModeContext {
 		if (any("git.enabled")) void this.#sidebarGit.refresh();
 		if (any("showHardwareCursor"))
 			this.composer.setCaret(cfgShowHardwareCursor.get(this.settings) ? "terminal" : "drawn");
+		if (any("tui.maxInlineImages"))
+			this.shell.host?.driver.images.setBudget(cfgTuiMaxInlineImages.get(this.settings));
 		if (any("autocompleteMaxVisible"))
 			this.composer.setAutocompleteMaxVisible(cfgAutocompleteMaxVisible.get(this.settings));
 		if (any("composer.shape")) this.syncComposerShape();
