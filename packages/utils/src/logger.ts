@@ -207,7 +207,20 @@ async function pruneStaleProcessLogs(dir: string): Promise<void> {
 	const cutoffMs = cutoff.getTime();
 
 	// A lone in-window log survives regardless of PID liveness. Only probe a PID or
-	// stat its files when there is something we might actually delete.
+	// stat its files when there is something we might actually delete. Liveness
+	// probes are synchronous process-table lookups; yield between batches so a
+	// large logs directory cannot stall timers (and shutdown budgets) behind a
+	// best-effort retention scan.
+	const yieldToEventLoop = () => new Promise<void>(resolve => setTimeout(resolve, 0));
+	let probesSinceYield = 0;
+	const probePid = async (pid: number): Promise<boolean> => {
+		const alive = isPidAlive(pid);
+		if (++probesSinceYield >= 16) {
+			probesSinceYield = 0;
+			await yieldToEventLoop();
+		}
+		return alive;
+	};
 	const logsByProcessDay = new Map<string, string | string[]>();
 	for (const entry of entries) {
 		if (!entry.isFile()) continue;
@@ -216,7 +229,7 @@ async function pruneStaleProcessLogs(dir: string): Promise<void> {
 		if (log) {
 			const day = log[1]!;
 			if (day < cutoffDate || day > currentDate) {
-				if (!isPidAlive(Number(log[2]))) await removeBestEffort(path.join(dir, name));
+				if (!(await probePid(Number(log[2])))) await removeBestEffort(path.join(dir, name));
 				continue;
 			}
 			const base = log[3] ? name.slice(0, -log[3].length - 1) : name;
@@ -228,7 +241,7 @@ async function pruneStaleProcessLogs(dir: string): Promise<void> {
 		}
 		const audit = PROCESS_AUDIT_PATTERN.exec(name);
 		if (audit) {
-			if (!isPidAlive(Number(audit[1]))) await removeBestEffort(path.join(dir, name));
+			if (!(await probePid(Number(audit[1])))) await removeBestEffort(path.join(dir, name));
 			continue;
 		}
 		const legacy = LEGACY_LOG_PATTERN.exec(name);
@@ -247,7 +260,7 @@ async function pruneStaleProcessLogs(dir: string): Promise<void> {
 	for (const [base, names] of logsByProcessDay) {
 		if (typeof names === "string" || names.length <= RETAINED_STALE_LOGS_PER_PROCESS_DAY) continue;
 		const pid = Number(PROCESS_LOG_PATTERN.exec(base)![2]);
-		if (isPidAlive(pid)) continue;
+		if (await probePid(pid)) continue;
 		const ranked: Array<{ path: string; mtimeMs: number; rollover: number }> = [];
 		for (const name of names) {
 			const file = path.join(dir, name);
@@ -262,7 +275,7 @@ async function pruneStaleProcessLogs(dir: string): Promise<void> {
 			(a, b) => b.mtimeMs - a.mtimeMs || b.rollover - a.rollover || (a.path < b.path ? -1 : a.path > b.path ? 1 : 0),
 		);
 		for (let i = RETAINED_STALE_LOGS_PER_PROCESS_DAY; i < ranked.length; i++) {
-			if (isPidAlive(pid)) break;
+			if (await probePid(pid)) break;
 			await removeBestEffort(ranked[i]!.path);
 		}
 	}
@@ -277,19 +290,27 @@ async function removeBestEffort(filePath: string): Promise<void> {
 }
 
 const scheduledPruneDirs = new Set<string>();
+/** Delay before the background retention pass starts; keeps it off startup and shutdown. */
+const PRUNE_START_DELAY_MS = 1_000;
 
-/** Run shared retention only after logger construction has returned to the event loop. */
+/**
+ * Run shared retention in the background, off the first-log path. A delayed
+ * unref'd timer (rather than a setImmediate) keeps best-effort retention out
+ * of shutdown/flush budgets: the scan probes process liveness synchronously,
+ * which can block for seconds on some platforms, and a short-lived process
+ * (a probe, a CLI invocation) must not pay for it before exit.
+ */
 function schedulePruneStaleProcessLogs(dir: string): void {
 	if (scheduledPruneDirs.has(dir)) return;
 	scheduledPruneDirs.add(dir);
-	const immediate = setImmediate(async () => {
+	const timer = setTimeout(async () => {
 		try {
 			await pruneStaleProcessLogs(dir);
 		} finally {
 			scheduledPruneDirs.delete(dir);
 		}
-	});
-	immediate.unref();
+	}, PRUNE_START_DELAY_MS);
+	timer.unref();
 }
 
 /** Ensure a logs directory exists; return the resolved path. */
