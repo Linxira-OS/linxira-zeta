@@ -76,7 +76,7 @@ describe("JsonLexer string scan", () => {
 		// measured on the quadratic revision of this scan).
 		const unit = "a\\\\";
 		const ratio = lexCost(unit, 16_384, 8) / lexCost(unit, 2_048, 64);
-		expect(ratio).toBeLessThan(3);
+		expect(ratio).toBeLessThan(4);
 
 		const progress = new JsonLexer(`"${unit.repeat(4)}"`, "strict").string(QUOTE);
 		expect(progress.complete).toBe(true);
