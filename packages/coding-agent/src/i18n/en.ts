@@ -1880,6 +1880,7 @@ export const en = {
 	cmdSetup: "Open provider setup",
 	cmdSetupProviders: "Configure sign-in and web search providers",
 	cmdPlanUltra: "Toggle ultra plan mode (incremental plan discipline and depth check)",
+	cmdStrategy: "Toggle a prompt-only engineering strategy (review, qa, speed, delete-half, gremlin)",
 	cmdPlan: "Toggle plan mode (agent plans before executing)",
 	toolTrackingLabel: "Tracking Update",
 	toolTrackingSummary: "Update project tracking documents (status, index, actions, plans)",

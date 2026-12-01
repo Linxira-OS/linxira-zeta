@@ -332,6 +332,9 @@ These execution policies and helpers have separate responsibilities:
   and returns it to the main session, which spawns the `reviewer` task agent.
   It is neither Vibe nor Advisor. See
   [slash-command-internals.md](./slash-command-internals.md).
+- **`/strategy`** is a prompt-only discipline layer (`review`, `qa`, `speed`,
+  `delete-half`, `gremlin`). It does not add tools or replace `/review`/`/green`.
+  See [strategy-mode.md](./strategy-mode.md).
 
 A Coding Agent and a Personal Harness may run Vibe or an Advisor without
 changing their mode. A PM runs Lead (PM) mode instead of Vibe: the two are

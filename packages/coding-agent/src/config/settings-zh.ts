@@ -34,6 +34,7 @@ export const ZH_TAB_LABELS: Record<SettingTab, string> = {
 /** Group heading labels, keyed by the raw group id used in TAB_GROUPS. */
 export const ZH_GROUP_LABELS: Record<string, string> = {
 	General: "通用",
+	Strategy: "策略",
 	Theme: "主题",
 	"Status Line": "状态栏",
 	Display: "显示",
@@ -567,6 +568,11 @@ export const ZH_SETTING_TEXTS: Partial<Record<SettingPath, { label: string; desc
 		label: "内联图像最大高度",
 		description: "内联图像的最大高度（终端行数，默认 20）。设为 0 表示仅使用视口比例限制（终端高度的 60%）。",
 	},
+	"strategy.promptInjection": {
+		label: "提示词注入",
+		description: "将当前 /strategy 指令注入对话；关闭后保留模式选择但不改变模型行为。",
+	},
+
 	"tui.maxInlineImages": {
 		label: "内联图像上限",
 		description:

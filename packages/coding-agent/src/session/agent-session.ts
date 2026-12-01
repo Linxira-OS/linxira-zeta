@@ -415,6 +415,7 @@ import {
 	VibeSessionRegistry,
 } from "../vibe/runtime";
 import type { VibeModeState } from "../vibe/state";
+import { StrategyMode, type StrategyModeSnapshot, type StrategyProfile } from "./strategy-mode";
 import type { AgentSessionEvent, AgentSessionEventListener, WakeSources } from "./agent-session-events";
 import {
 	type AgentModelChange,
@@ -598,6 +599,7 @@ import {
 	USER_INTERRUPT_LABEL,
 	LEAD_MODE_CONTEXT_MESSAGE_TYPE,
 	TEAM_MODE_CONTEXT_MESSAGE_TYPE,
+	STRATEGY_MODE_CONTEXT_MESSAGE_TYPE,
 	VIBE_MODE_CONTEXT_MESSAGE_TYPE,
 	operatorTitleText,
 } from "./messages";
@@ -752,6 +754,7 @@ import { cfgEvalJs, cfgEvalPy, cfgEvalToolsEnabled, cfgEvalWorkpoolFreshAgents }
 import { cfgExtensions, type SkillsSettings } from "../extensibility/settings";
 import {
 	cfgImagesAutoResize,
+	cfgStrategyPromptInjection,
 	cfgMagicKeyword,
 	cfgMagicKeywordsEnabled,
 	cfgThemeDark,
@@ -1622,6 +1625,7 @@ export class AgentSession implements SettingsScope, AgentViewSession {
 	#experimentalContextNotesReminder: { prompt: string; generation: number } | undefined;
 	#planModeState: PlanModeState | undefined;
 	#vibeModeState: VibeModeState | undefined;
+	readonly #strategyMode = new StrategyMode();
 	#leadModeState: LeadModeState | undefined;
 	#teamModeEnabled = false;
 	#teamModePreviousTools: string[] | undefined;
@@ -10758,6 +10762,18 @@ export class AgentSession implements SettingsScope, AgentViewSession {
 		return this.#vibeModeState;
 	}
 
+	getStrategyModeState(): StrategyModeSnapshot {
+		return this.#strategyMode.snapshot;
+	}
+
+	setStrategyMode(profiles: readonly StrategyProfile[]): void {
+		this.#strategyMode.set(profiles);
+		if (profiles.length === 0) {
+			this.#dropModeContext(STRATEGY_MODE_CONTEXT_MESSAGE_TYPE, "strategy-mode-exit");
+		}
+		this.bumpStateVersion();
+	}
+
 	getLeadModeState(): LeadModeState | undefined {
 		return this.#leadModeState;
 	}
@@ -11239,6 +11255,19 @@ export class AgentSession implements SettingsScope, AgentViewSession {
 			content: prompt.render(vibeModeActivePrompt, {
 				todoAvailable: this.getActiveToolNames().includes("todo"),
 			}),
+			display: false,
+			attribution: "agent",
+			timestamp: Date.now(),
+		};
+	}
+
+	#buildStrategyModeMessage(): CustomMessage | null {
+		const content = this.#strategyMode.render(cfgStrategyPromptInjection.get(this.settings));
+		if (!content) return null;
+		return {
+			role: "custom",
+			customType: STRATEGY_MODE_CONTEXT_MESSAGE_TYPE,
+			content,
 			display: false,
 			attribution: "agent",
 			timestamp: Date.now(),
@@ -12508,6 +12537,10 @@ export class AgentSession implements SettingsScope, AgentViewSession {
 			const leadModeMessage = this.#buildLeadModeMessage();
 			if (leadModeMessage) {
 				messages.push(leadModeMessage);
+			}
+			const strategyModeMessage = this.#buildStrategyModeMessage();
+			if (strategyModeMessage) {
+				messages.push(strategyModeMessage);
 			}
 			if (options?.prependMessages) {
 				messages.push(...options.prependMessages);

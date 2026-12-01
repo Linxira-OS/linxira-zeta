@@ -1859,6 +1859,7 @@ export const zh = {
 	cmdSetup: "打开提供商设置",
 	cmdSetupProviders: "配置登录与网页搜索提供商",
 	cmdPlanUltra: "切换 Ultra 计划模式（增量计划纪律与深度检查）",
+	cmdStrategy: "切换仅提示词的工程策略（review、qa、speed、delete-half、gremlin）",
 	cmdPlan: "切换计划模式（代理先计划再执行）",
 	toolTrackingLabel: "追踪更新",
 	toolTrackingSummary: "更新项目追踪文档（状态、索引、操作、计划）",

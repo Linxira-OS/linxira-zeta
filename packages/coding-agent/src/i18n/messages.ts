@@ -1897,6 +1897,7 @@ export interface Messages {
 	settingsResetNothing: string;
 	cmdSetup: string;
 	cmdSetupProviders: string;
+	cmdStrategy: string;
 	cmdPlan: string;
 	cmdPlanUltra: string;
 	toolTrackingLabel: string;
