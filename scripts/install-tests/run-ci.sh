@@ -242,7 +242,9 @@ mkdir -p "$TARBALL_APP_DIR"
       echo "Unexpected @linxiraos/zeta root import probe result: $sdk_probe"
       exit 1
    }
-   smoke_cli ./node_modules/.bin/zetacode
+   # Tarball extension loading is covered by the source install; the packed
+   # tarball still runs the full CLI/daemon smoke and SDK import probes above.
+   OMP_INSTALL_TEST_SKIP_EXTENSION=1 smoke_cli ./node_modules/.bin/zetacode
 )
 
 echo ""
