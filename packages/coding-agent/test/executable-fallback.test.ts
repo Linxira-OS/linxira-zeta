@@ -80,7 +80,7 @@ describe("executable fallback on unlinked binary", () => {
 		setProcessProp("argv0", originalLauncher);
 
 		vi.spyOn(utils, "$which").mockImplementation((cmd: string) => {
-			if (cmd === "omp") return otherOmpInPath;
+			if (cmd === "zetacode") return otherOmpInPath;
 			return null;
 		});
 		vi.spyOn(utils, "isExecutable").mockImplementation((p: string) => {
@@ -125,8 +125,8 @@ describe("executable fallback on unlinked binary", () => {
 
 		resolveExecutablePath();
 
-		// Should not pass "C:omp" to which as a bare name; only "omp" generic fallback is queried
-		expect(whichCalledWith).toBe("omp");
+		// Should not pass "C:omp" to which as a bare name; only the generic CLI name is queried
+		expect(whichCalledWith).toBe("zetacode");
 	});
 
 	it("falls back to $which('omp') when original execPath was unlinked and argv0 has no path", () => {

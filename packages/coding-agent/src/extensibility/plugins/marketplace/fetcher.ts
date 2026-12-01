@@ -225,11 +225,11 @@ export function parseMarketplaceCatalog(content: string, filePath: string): Mark
 // ── fetchMarketplace ──────────────────────────────────────────────────
 
 /**
- * Catalog paths tried in priority order. Zeta reads the Claude
- * Code-compatible `.claude-plugin/marketplace.json` so existing marketplaces
- * keep loading.
+ * Catalog paths tried in priority order. Zeta's own `.zeta-plugin/` manifest
+ * wins, then the Claude Code-compatible `.claude-plugin/marketplace.json` so
+ * existing marketplaces keep loading.
  */
-const CATALOG_RELATIVE_PATHS: readonly string[] = [".claude-plugin/marketplace.json"];
+const CATALOG_RELATIVE_PATHS: readonly string[] = [".zeta-plugin/marketplace.json", ".claude-plugin/marketplace.json"];
 
 async function readMarketplaceCatalog(
 	root: string,
