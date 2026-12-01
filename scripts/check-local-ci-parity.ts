@@ -43,6 +43,7 @@ const EXCLUDED: Record<string, string> = {
 	release_product_binaries: "release chain",
 	release_native_leaves: "release chain",
 	release_github: "release chain",
+	release_terminal: "release chain (Terminal packaging runs after the GitHub release; never local)",
 	verify_linux_upgrade: "release chain (post-release advisory; needs published release assets + docker)",
 	release_npm: "release chain",
 	release_ide_packages: "release chain",
