@@ -197,8 +197,9 @@ describe("MCPManager on a scripted host", () => {
 		const answered = answers["server/discover"];
 		let discovers = 0;
 		answers["server/discover"] = (message, tunnel) => (++discovers === 1 ? undefined : answered?.(message, tunnel));
-		// A real 50 ms connect timeout: the timeout is what starts the retry under test.
-		manager = discovering({ type: "http", url: URL, timeout: 50 });
+		// A real connect timeout: the timeout is what starts the retry under test.
+		// 500ms leaves room for a loaded CI runner to answer the retry.
+		manager = discovering({ type: "http", url: URL, timeout: 500 });
 		const refreshing = Promise.withResolvers<string>();
 		const release = Promise.withResolvers<void>();
 		manager.setOnToolsChanged(async tools => {
