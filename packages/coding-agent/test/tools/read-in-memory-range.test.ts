@@ -101,7 +101,7 @@ describe("in-memory range reads keep the requested lines", () => {
 
 		const output = await read("remote://host/rows.txt:1-200");
 
-		// The 50KB budget reserves each row's `NNN:` prefix: 51,200 - 200 * 4 = 50,400 bytes.
-		expect(output).toMatch(/\[Showing lines 1-\d+ of 200 \(49\.2KB limit\)\. Use :\d+- to continue\]/);
+		// The notice reports the configured 50KB page budget, not the shorter post-prefix projection.
+		expect(output).toMatch(/\[Showing lines 1-\d+ of 200 \(50\.0KB limit\)\. Use :\d+- to continue\]/);
 	});
 });
