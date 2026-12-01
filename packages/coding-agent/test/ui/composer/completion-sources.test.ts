@@ -155,12 +155,12 @@ describe("composer completion sources", () => {
 		composer.setAutocomplete(provider);
 		expect(offers(composer.node, "switch")).toBe(true);
 		type(composer, "itch ");
-		await offered(composer, "list ");
+		await offered(composer, "list");
 		type(composer, "lx");
 		await settle();
 		expect(composer.completing()).toBe(false);
 		type(composer, "\x7f");
-		await offered(composer, "list ");
+		await offered(composer, "list");
 		composer.setText("review this\n");
 		type(composer, "/sec");
 		await offered(composer, "skill:security-review");
