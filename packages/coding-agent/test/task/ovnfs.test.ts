@@ -419,7 +419,7 @@ describe("ovnfs checkout recovery", () => {
 		};
 		const captured = vi.spyOn(worktreeModule, "captureIsolationBaseline").mockResolvedValue(baseline);
 		const committed = vi.spyOn(worktreeModule, "commitToBranch").mockResolvedValue({
-			branchName: `omp/task/${agentId}`,
+			branchName: `zeta/task/${agentId}`,
 			baseSha: "base",
 			rootPatch: patch,
 			nestedPatches: [],
@@ -481,7 +481,7 @@ describe("ovnfs checkout recovery", () => {
 			"branch",
 			binaryPatch,
 		);
-		expect(result.branchName).toBe("omp/task/BranchRun");
+		expect(result.branchName).toBe("zeta/task/BranchRun");
 		const start = opened.find(op => op.base);
 		expect(start?.base).toBe("b_1");
 		expect(captured.mock.calls).toEqual([[`/mnt/ovnfs/${start?.name}`, repo]]);
