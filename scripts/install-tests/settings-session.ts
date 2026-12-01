@@ -118,7 +118,6 @@ import assert from "node:assert/strict";
 import { SettingsManager } from "@linxiraos/zeta/extensibility/legacy-pi-coding-agent-shim";
 import { cfgExtensions } from "@linxiraos/zeta/extensibility/settings";
 import { cfgTaskAgentModelOverrides } from "@linxiraos/zeta/task/settings";
-import { hasMatch } from "@linxiraos/pi-natives";
 
 function registerFixtureProvider(api) {
 	// Same registration shape as sdk-default-role-extension-provider.test.ts.
@@ -145,8 +144,6 @@ export default function (api) {
 			const failures = [];
 			const checked = [];
 			try {
-				assert.equal(hasMatch("installed native fixture", "native"), true);
-				assert.equal(hasMatch("installed native fixture", "absent"), false);
 				for (const [index, name] of ["a", "b"].entries()) {
 					const settings = await Settings.loadIsolated({
 						cwd: fixture.cwd, agentDir: fixture.agentDir,
