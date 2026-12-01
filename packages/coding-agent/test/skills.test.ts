@@ -49,7 +49,14 @@ const DISABLE_ALL_BUILTIN_SKILLS = {
 // so real `~/.zeta/plugins` and `~/.agents/skills`
 // installs never leak into these tests. On POSIX, Bun fixes `os.homedir()` at
 // process start, so setting HOME alone is not enough; spy on it as well.
-const isolatedEnvKeys = ["HOME", "USERPROFILE", "ZETA_CODING_AGENT_DIR", "ZETA_PROFILE", "PI_PROFILE"] as const;
+const isolatedEnvKeys = [
+	"HOME",
+	"USERPROFILE",
+	"ZETA_CODING_AGENT_DIR",
+	"ZETA_PROFILE",
+	"PI_PROFILE",
+	"ZETA_FOREIGN_PROJECT_SOURCES",
+] as const;
 const originalEnv: Record<string, string | undefined> = Object.fromEntries(
 	isolatedEnvKeys.map(key => [key, process.env[key]]),
 );
@@ -65,6 +72,10 @@ beforeAll(async () => {
 		process.env[key] = isolatedHome;
 		Bun.env[key] = isolatedHome;
 	}
+	// Provider-collision tests exercise project `.claude`/`.agents` skills, which
+	// are foreign project sources: approve them for the process exactly like the
+	// dedicated discovery suites do.
+	process.env.ZETA_FOREIGN_PROJECT_SOURCES = "claude,agents";
 	setAgentDir(path.join(isolatedHome, ".zeta", "agent"));
 });
 

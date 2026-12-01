@@ -11,7 +11,7 @@ import type { ScopedModel } from "@linxiraos/zeta/config/model-resolver";
 import { ModelRegistry } from "@linxiraos/zeta/config/model-registry";
 import { resetSettingsForTest, Settings } from "@linxiraos/zeta/config/settings";
 import * as pluginHelpers from "@linxiraos/zeta/discovery/helpers";
-import { clearOmpExtensionCliRoots } from "@linxiraos/zeta/discovery/omp-extension-roots";
+import { clearZetaExtensionCliRoots } from "@linxiraos/zeta/discovery/zeta-extension-roots";
 import { buildModelScopeNotification, runRootCommand } from "@linxiraos/zeta/main";
 import { InteractiveMode } from "@linxiraos/zeta/modes/interactive-mode";
 import { beginStartupComposer } from "@linxiraos/zeta/modes/startup-composer";
@@ -109,7 +109,7 @@ describe("startup model fallback notice after first-run setup", () => {
 		stopPendingStartupComposer();
 		await testSession.cleanup();
 		vi.restoreAllMocks();
-		clearOmpExtensionCliRoots();
+		clearZetaExtensionCliRoots();
 		resetSettingsForTest();
 		setProjectDir(originalProject);
 		setInteractiveHost(savedInteractiveHost);

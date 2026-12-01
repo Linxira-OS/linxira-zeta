@@ -16,7 +16,7 @@ It covers runtime behavior as implemented today, including precedence, invalid-d
 - [`src/prompts/agents/task.md`](../packages/coding-agent/src/prompts/agents/task.md)
 - [`src/prompts/tools/task.md`](../packages/coding-agent/src/prompts/tools/task.md)
 - [`src/discovery/helpers.ts`](../packages/coding-agent/src/discovery/helpers.ts)
-- [`src/discovery/omp-extension-roots.ts`](../packages/coding-agent/src/discovery/omp-extension-roots.ts)
+- [`src/discovery/zeta-extension-roots.ts`](../packages/coding-agent/src/discovery/zeta-extension-roots.ts)
 - [`src/config.ts`](../packages/coding-agent/src/config.ts)
 - [`src/task/executor.ts`](../packages/coding-agent/src/task/executor.ts)
 
@@ -165,7 +165,7 @@ Because bundled parsing uses `level: "fatal"`, unrecoverable YAML errors or inva
 
 1. Nearest project `.zeta/agents` dir from `findAllNearestProjectConfigDirs("agents", cwd)` (first `.zeta` hit only)
 2. User `.zeta/agents` dir from `getConfigDirs("agents", { project: false })` (first `.zeta` hit only)
-3. `<extension-root>/agents` for every enabled OMP extension package returned by `listOmpExtensionRoots(...)`, in this order:
+3. `<extension-root>/agents` for every enabled OMP extension package returned by `listZetaExtensionRoots(...)`, in this order:
    - explicit CLI `--extension` / SDK `additionalExtensionPaths` directory roots
    - the session's effective `extensions:` array, in its configured order
    - installed npm/link plugins
@@ -173,7 +173,7 @@ Because bundled parsing uses `level: "fatal"`, unrecoverable YAML errors or inva
 4. Marketplace plugin roots (`listClaudePluginRoots(home, cwd)`: OMP marketplace installs, the project plugin registry, and `--plugin-dir` roots) with `agents/` subdirs — only when `isProviderEnabled("claude-plugins")`; project-scope plugins sort before user-scope. Claude Code's own `~/.claude/plugins` registry is not read.
 5. Bundled agents (`loadBundledAgents()`)
 
-The OMP extension-package surface is disabled when the `omp-plugins` capability provider is disabled. Marketplace roots are excluded from `listOmpExtensionRoots` and enter only through the separately gated Claude-plugin path.
+The OMP extension-package surface is disabled when the `omp-plugins` capability provider is disabled. Marketplace roots are excluded from `listZetaExtensionRoots` and enter only through the separately gated Claude-plugin path.
 
 Claude-dialect plugin agents discard their frontmatter `model` so Claude aliases are not misread as OMP selectors, and translate their `tools` from Claude Code names (`Read`, `WebFetch`, `TodoWrite`, `AskUserQuestion`, `MultiEdit`, `Agent`, …) into OMP built-ins, leaving names with no equivalent such as `ExitPlanMode` untouched. This applies to foreign Claude roots and packages whose manifest declares the Claude format, including OMP installs or `--plugin-dir` roots. OMP-native and Agent-Plugins-standard packages retain their model selectors and OMP tool names.
 

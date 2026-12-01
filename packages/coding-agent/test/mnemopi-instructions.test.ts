@@ -104,7 +104,7 @@ async function sdkHarness(dir: TempDir, overrides: Record<string, unknown>) {
 			rules: [],
 			enableMCP: false,
 			enableLsp: false,
-			...(subagentOf ? { taskDepth: 1, parentMnemopiSessionState: parentState } : {}),
+			...(subagentOf ? { taskDepth: 1, agentId: name, parentMnemopiSessionState: parentState } : {}),
 		});
 		sessions.push(session);
 		return session;

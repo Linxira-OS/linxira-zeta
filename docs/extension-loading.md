@@ -21,7 +21,7 @@ Extension loading builds an ordered list of module entry files, imports the modu
 - `src/extensibility/plugins/legacy-pi-compat.ts` — in-place module graph loading and host-package compatibility rewriting
 - `src/config/settings.ts` — loads merged `extensions` / `disabledExtensions` settings
 - `src/sdk.ts` — session-specific discovery, prepared-factory rebinding, and live source reconciliation
-- `src/discovery/omp-extension-roots.ts` — sibling capability roots from extension packages
+- `src/discovery/zeta-extension-roots.ts` — sibling capability roots from extension packages
 
 ---
 
