@@ -14,6 +14,7 @@ import type {
 } from "@linxiraos/zeta/archive/archive";
 import { createArchivePrelude } from "@linxiraos/zeta/archive/prelude-definition";
 import { Settings } from "@linxiraos/zeta/config/settings";
+import { AgentStorage } from "@linxiraos/zeta/session/agent-storage";
 import { HistoryStorage } from "@linxiraos/zeta/session/history-storage";
 import { closeSessionIndex, recordSessionRecap, recordSessionTitle } from "@linxiraos/zeta/session/session-index";
 import { sessionDirForCwd } from "@linxiraos/zeta/session/session-paths";
@@ -97,13 +98,22 @@ beforeEach(() => {
 afterEach(() => {
 	HistoryStorage.close();
 	closeSessionIndex();
+	AgentStorage.close();
 	if (originalAgentDir) {
 		setAgentDir(originalAgentDir);
 	} else {
 		setAgentDir(path.join(getConfigRootDir(), "agent"));
 		delete process.env.ZETA_CODING_AGENT_DIR;
 	}
-	removeSyncWithRetries(root);
+	if (process.platform === "win32") {
+		// Windows can hold agent.db past close(); the retry window would consume the
+		// hook budget, so drop the retry and ignore a still-locked tree.
+		try {
+			fs.rmSync(root, { recursive: true, force: true });
+		} catch {}
+	} else {
+		removeSyncWithRetries(root);
+	}
 });
 
 describe("archive prelude", () => {

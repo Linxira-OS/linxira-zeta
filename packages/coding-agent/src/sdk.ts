@@ -5815,6 +5815,7 @@ async function createAgentSessionScoped(options: CreateAgentSessionOptions): Pro
 			cacheWarmer,
 			costGate: options.costGate,
 			advisorWatchdogPrompt,
+			advisorConfigDir: agentDir,
 			advisorContextPrompt,
 			advisorMemoryPrompt,
 			advisorSharedInstructions: discoveredAdvisors.sharedInstructions,

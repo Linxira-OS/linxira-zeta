@@ -6,6 +6,7 @@ import {
 	MCP_HOST_ERROR_CODE,
 	MCP_RESTART_METHOD,
 	MCP_ROOTS_METHOD,
+	MCP_STATUS_METHOD,
 	mcpIdentity,
 } from "@linxiraos/zeta/mcp/host/contract";
 import type { McpEndpoint } from "@linxiraos/zeta/mcp/host/endpoint";
@@ -206,7 +207,7 @@ describe("McpEndpoint upstream lifecycle", () => {
 		const link = attachLink(unit());
 		for (let attempt = 1; attempt <= 5; attempt++) {
 			hostError(await link.call(attempt, "tools/call", { name: "crash" }));
-			await until(() => link.named("omp/status").some(m => JSON.stringify(m.params).includes('"failed"')), "failed");
+			await until(() => link.named(MCP_STATUS_METHOD).some(m => JSON.stringify(m.params).includes('"failed"')), "failed");
 			link.clear();
 		}
 		expect(upstreams.startAttempts).toBe(5);
