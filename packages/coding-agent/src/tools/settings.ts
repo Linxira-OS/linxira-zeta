@@ -1243,7 +1243,7 @@ export const cfgAsyncMaxJobs = register({
 export const cfgAsyncPrintWake = register({
 	id: "async.printWake",
 	type: "boolean",
-	default: false,
+	default: true,
 	ui: {
 		tab: "tools",
 		group: "Execution",
