@@ -17,6 +17,7 @@ import { AppFrame } from "./interactive/frame";
 import { type StartupCache, type StartupPreferences, sharedStartupCache } from "./interactive/startup-cache";
 import { predictedStatusLine, type StatusPrediction } from "./interactive/status-prediction";
 import type { ComposerThemePreferences } from "./view-model/prompt/composer-cache";
+import { ownStartupFrame } from "./startup-frame";
 
 /** The preferences a frame starts with when nothing is cached. */
 const STARTUP_DEFAULTS: StartupPreferences = {
@@ -53,54 +54,15 @@ export interface PrepaintComposerPreferences extends StartupPreferences {
 	readonly theme: ComposerThemePreferences;
 }
 
-interface PendingFrame {
-	readonly frame: AppFrame;
-	/** Settles once the frame drew its first frame. */
-	readonly started: Promise<void>;
-	readonly cwd: string;
-	/** Speculation store to refresh; `undefined` when caching is off or unavailable. */
-	readonly cache: StartupCache | undefined;
-	/** Drops the prepaint key handler (emergency Ctrl+C / Ctrl+D). */
-	readonly releaseKeys: () => void;
-}
-
-let pending: PendingFrame | undefined;
-
-/** Ownership token that transfers one started frame to InteractiveMode. */
-export class ComposerLease {
-	readonly frame: AppFrame;
-	/** Settles once the frame drew its first frame (the interactive mode adopts a started frame). */
-	readonly ready: Promise<void>;
-	readonly #releaseKeys: () => void;
-	#adopted = false;
-
-	constructor(frame: AppFrame, ready: Promise<void>, releaseKeys: () => void) {
-		this.frame = frame;
-		this.ready = ready;
-		this.#releaseKeys = releaseKeys;
-	}
-
-	/**
-	 * The interactive mode owns the frame from now on. The emergency keys stay live until its own key
-	 * handlers are installed ({@link AppFrame.releaseStartupKeys}): a stalled startup still exits.
-	 */
-	adopt(): void {
-		if (this.#adopted) return;
-		this.frame.holdStartupKeys(this.#releaseKeys);
-		this.#adopted = true;
-	}
-
-	/** Stop an unadopted frame when startup exits before InteractiveMode. */
-	dispose(): void {
-		if (this.#adopted) return;
-		this.#releaseKeys();
-		void this.frame.shell.stop();
-	}
-}
+export {
+	ComposerLease,
+	applyStartupComposerPreferences,
+	stopPendingStartupComposer,
+	takeStartupComposerLease,
+} from "./startup-frame";
 
 /** Start the frame with the cached preferences. */
 export function beginStartupComposer(options: PrepaintComposerOptions = {}): void {
-	if (pending) throw new Error("A prepaint composer is already active");
 	// The project dir the session will report (macOS `/private/tmp` → `/tmp`): the cache key the
 	// live bar writes under, and the path the predicted bar shows.
 	wireTuiTexts();
@@ -124,6 +86,8 @@ export function beginStartupComposer(options: PrepaintComposerOptions = {}): voi
 		vim: preferences.vim,
 		autocompleteMaxVisible: preferences.autocompleteMaxVisible,
 	});
+	frame.screen.set(preferences.screen ?? "inline");
+	frame.setImeSafeCursor(preferences.imeSafeCursor ?? false);
 	// Nothing would submit yet: the interactive mode lifts this once its pipeline exists.
 	frame.composer.setDisableSubmit(true);
 	// The bar and border a fresh session here will show; the interactive mode swaps in the live ones.
@@ -137,7 +101,17 @@ export function beginStartupComposer(options: PrepaintComposerOptions = {}): voi
 			thinkingLevel: status?.facts.thinkingLevel ?? "off",
 		}),
 	);
-	const exit = options.exit ?? ((code: number) => process.exit(code));
+	const rawExit = process.exit;
+	const rawReallyExit = process.reallyExit.bind(process);
+	const exit =
+		options.exit ??
+		((code: number) => {
+			try {
+				rawExit(code);
+			} catch {
+				rawReallyExit(code);
+			}
+		});
 	// Until the interactive mode's keys exist: Ctrl+C clears a draft, then exits (130); Ctrl+D
 	// forward-deletes in a draft and exits (0) on an empty one, so a raw-mode user can always abort.
 	// Ahead of the focused composer, which takes both keys for its own editing.
@@ -160,7 +134,7 @@ export function beginStartupComposer(options: PrepaintComposerOptions = {}): voi
 	});
 	// Remember the background the terminal reports (OSC 11), so the next launch paints for it.
 	if (cache) void started.then(() => rememberAppearance(frame, cache, cwd));
-	pending = { frame, started, cwd, cache, releaseKeys };
+	ownStartupFrame(() => ({ frame, started, cwd, cache, releaseKeys }));
 }
 
 /** Cache each appearance the terminal reports for the frame's lifetime (its driver's). */
@@ -173,34 +147,6 @@ function rememberAppearance(frame: AppFrame, cache: StartupCache, cwd: string): 
 	};
 	record(driver.capabilities);
 	driver.onCapabilities(record);
-}
-
-/** Take the prepaint frame away from the module-level startup owner. */
-export function takeStartupComposerLease(): ComposerLease | undefined {
-	const current = pending;
-	pending = undefined;
-	return current ? new ComposerLease(current.frame, current.started, current.releaseKeys) : undefined;
-}
-
-/** Stop and forget a prepaint frame that never reached InteractiveMode. */
-export function stopPendingStartupComposer(): void {
-	if (!pending) return;
-	pending.releaseKeys();
-	void pending.frame.shell.stop();
-	pending = undefined;
-}
-
-/** Apply the resolved settings to the pending frame and cache them for the next first frame. */
-export function applyStartupComposerPreferences(update: PrepaintComposerPreferences): void {
-	const current = pending;
-	if (!current) return;
-	const { theme, ...preferences } = update;
-	const { frame } = current;
-	frame.setShape(preferences.composerShape);
-	frame.setQuiet(preferences.quiet);
-	frame.composer.setVim(preferences.vim);
-	frame.composer.setAutocompleteMaxVisible(preferences.autocompleteMaxVisible);
-	current.cache?.write(current.cwd, preferences, theme);
 }
 
 /** Whether the startup composer's prepaint can survive these overlays. */

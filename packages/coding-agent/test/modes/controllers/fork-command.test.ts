@@ -178,7 +178,7 @@ describe("/fork terminal placement", () => {
 		expect(command[0]).toBe("env");
 		expect(command).toContain("ZETA_CODING_AGENT_DIR=/user/agent");
 		expect(command).toContain("ZETA_PROFILE=active-profile");
-		expect(command).toContain("PI_PROFILE=active-profile");
+		expect(command).toContain("ZETA_PROFILE=active-profile");
 		expect(command.slice(command.indexOf("zeta-entry") + 1)).toEqual([
 			"--profile",
 			"active-profile",
@@ -227,7 +227,7 @@ describe("/fork terminal placement", () => {
 		await controller.handleForkCommand("pane");
 		const command = launchTerminal.mock.calls[0]?.[0].command ?? [];
 		const envArgs = command.slice(0, command.indexOf("zeta-entry"));
-		for (const name of ["XDG_DATA_HOME", "XDG_STATE_HOME", "XDG_CACHE_HOME", "ZETA_PROFILE", "PI_PROFILE"]) {
+		for (const name of ["XDG_DATA_HOME", "XDG_STATE_HOME", "XDG_CACHE_HOME", "ZETA_PROFILE", "ZETA_PROFILE"]) {
 			expect(envArgs[envArgs.indexOf(name) - 1]).toBe("-u");
 			expect(envArgs.some(arg => arg.startsWith(`${name}=`))).toBe(false);
 		}
@@ -274,7 +274,7 @@ describe("/fork terminal placement", () => {
 					TMUX: "server,1,0",
 					TMUX_PANE: "%1",
 					ZETA_PROFILE: "stale-server-profile",
-					PI_PROFILE: "stale-server-profile",
+					ZETA_PROFILE: "stale-server-profile",
 					ZETA_CODING_AGENT_DIR: "/stale/server/agent",
 					PI_CONFIG_FILES: configFiles,
 					XDG_DATA_HOME: dataDir,
@@ -463,7 +463,7 @@ describe("/fork inside Tern", () => {
 		fork: () => FakeAnswer,
 	): Promise<{ tern: FakeDaemon; environment: () => NodeJS.ProcessEnv }> {
 		daemon = await startFakeDaemon(() => ({ ok: {} }), { welcome: { ops: ["browser", "fork"] }, fork });
-		const environment = { TERN_PANE_SOCKET: daemon.socketPath, TERN_PANE: "5" };
+		const environment = { ZETA_PANE_SOCKET: daemon.socketPath, ZETA_PANE: "5" };
 		return { tern: daemon, environment: () => environment };
 	}
 
