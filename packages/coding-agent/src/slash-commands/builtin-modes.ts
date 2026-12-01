@@ -299,6 +299,7 @@ export const BUILTIN_MODE_SLASH_COMMANDS: ReadonlyArray<SlashCommandSpec> = [
 			}
 			if (args === "prompt on" || args === "prompt off") {
 				cfgStrategyPromptInjection.set(runtime.ctx.settings, args === "prompt on");
+				if (args === "prompt off") runtime.ctx.session.clearStrategyModeContext();
 				runtime.ctx.showStatus(`Strategy prompt injection: ${args === "prompt on" ? "on" : "off"}`);
 				clearSubmittedText(runtime);
 				return;
