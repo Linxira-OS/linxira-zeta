@@ -32,8 +32,11 @@ describe("upstream Tern SDK interop", () => {
 		host = new TspHost({ send: data => input.type(data), cols: 100, features: ["flow"] });
 		const session = await connect({ input, output, env: {}, timeout: 500, exitHooks: false });
 		expect(session).not.toBeNull();
+		let clicks = 0;
 		const surface = session!.open({ id: "sdk", mode: "inline", title: "SDK" });
-		surface.render({ main: ui.text("hello from tern-sdk") });
+		surface.render({
+			main: ui.card({ id: "sdk-card" }, ui.button({ onClick: () => clicks++ }, "hello from tern-sdk")),
+		});
 		surface.stylesheet("sdk-theme", ".sdk{color:red}");
 		const flow = session!.open({ id: "sdk-flow", mode: "flow", listen: false });
 		flow.render({ main: ui.text("flow") });
@@ -45,6 +48,16 @@ describe("upstream Tern SDK interop", () => {
 		expect(snapshot.surfaces[0]?.styles?.get("sdk-theme")).toBe(".sdk{color:red}");
 		expect(snapshot.surfaces[1]?.mode).toBe("flow");
 		expect(snapshot.surfaces[1]?.listen).toBe(false);
+
+		// A pointer action travels host -> SDK and invokes the node handler.
+		host.sendEvent({ ev: "action", act: "click", sf: "sdk", id: "main.0" });
+		await Bun.sleep(20);
+		expect(clicks).toBe(1);
+
+		// Keyboard bytes stay on the pty path and reach the program as a key.
+		input.type("k");
+		const inputItem = await session!.next();
+		expect(inputItem?.type).toBe("key");
 		await session!.close();
 		host.dispose();
 	});
