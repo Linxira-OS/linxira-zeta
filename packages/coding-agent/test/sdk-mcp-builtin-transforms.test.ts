@@ -5,6 +5,7 @@ import * as path from "node:path";
 import { AuthStorage } from "@linxiraos/pi-ai";
 import { closeModelCache } from "@linxiraos/pi-catalog/model-cache";
 import { getBundledModel } from "@linxiraos/pi-catalog/models";
+import { setForeignProjectSourceConsent } from "@linxiraos/zeta/config/foreign-sources";
 import { ModelRegistry } from "@linxiraos/zeta/config/model-registry";
 import { Settings } from "@linxiraos/zeta/config/settings";
 import { createAgentSession } from "@linxiraos/zeta/sdk";
@@ -55,6 +56,9 @@ describe("createAgentSession built-in MCP transforms", () => {
 			path.join(projectDir, ".codex", "config.toml"),
 			'[mcp_servers.node_repl]\ncommand = "/nonexistent/cua_node/bin/node_repl"\n',
 		);
+		// `.codex/` is a foreign project source: approve this fixture for the test.
+		// Discovery resolves the consent store through the process-global agent dir.
+		setForeignProjectSourceConsent("codex", projectDir, true);
 	});
 
 	afterEach(async () => {

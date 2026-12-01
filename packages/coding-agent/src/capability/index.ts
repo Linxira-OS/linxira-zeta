@@ -229,6 +229,9 @@ async function loadImpl<T>(
 			}
 
 			const foreignProjectSource =
+				// The extensions dashboard (`includeDisabled`) is an inventory of what
+				// the project configures; consent governs whether it loads at runtime.
+				options.includeDisabled !== true &&
 				itemWithSource._source.level === "project" &&
 				isForeignProjectProvider(provider.id) &&
 				// `claude-plugins` also serves Zeta's own project registry
