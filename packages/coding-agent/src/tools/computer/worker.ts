@@ -39,7 +39,7 @@ import * as postmortem from "@linxiraos/pi-utils/postmortem";
 import { Snowflake } from "@linxiraos/pi-utils/snowflake";
 import { JsRuntime, type RuntimeHooks } from "../../eval/js/shared/runtime";
 import { cloneSafe, RunOutput } from "../browser/run-output";
-import { prompt } from "@linxiraos/pi-utils";
+import * as prompt from "@linxiraos/pi-utils/prompt";
 import backgroundMoveNote from "../../prompts/tools/computer-background-move.md" with { type: "text" };
 import {
 	bindRunFacade,
