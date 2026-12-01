@@ -83,8 +83,8 @@ function seedPr(number: number, repo = REPO): void {
 let originalEnv: string | undefined;
 
 beforeAll(() => {
-	originalEnv = process.env.OMP_GITHUB_CACHE_DB;
-	process.env.OMP_GITHUB_CACHE_DB = ":memory:";
+	originalEnv = process.env.ZETA_GITHUB_CACHE_DB;
+	process.env.ZETA_GITHUB_CACHE_DB = ":memory:";
 	resetCacheForTests();
 });
 
@@ -95,9 +95,9 @@ beforeEach(() => {
 afterAll(() => {
 	resetCacheForTests();
 	if (originalEnv === undefined) {
-		delete process.env.OMP_GITHUB_CACHE_DB;
+		delete process.env.ZETA_GITHUB_CACHE_DB;
 	} else {
-		process.env.OMP_GITHUB_CACHE_DB = originalEnv;
+		process.env.ZETA_GITHUB_CACHE_DB = originalEnv;
 	}
 });
 

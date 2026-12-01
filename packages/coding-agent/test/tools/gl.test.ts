@@ -17,7 +17,7 @@ import { mockSchedulerWaitWithClock } from "../helpers/mock-scheduler-clock";
 import { ToolError } from "@linxiraos/zeta/tools/tool-errors";
 
 const ENV_KEYS = [
-	"OMP_GITHUB_CACHE_DB",
+	"ZETA_GITHUB_CACHE_DB",
 	"GITLAB_TOKEN",
 	"GITLAB_ACCESS_TOKEN",
 	"OAUTH_TOKEN",
@@ -103,7 +103,7 @@ beforeEach(async () => {
 		savedEnv[key] = process.env[key];
 		delete process.env[key];
 	}
-	process.env.OMP_GITHUB_CACHE_DB = path.join(tempDir, "github-cache.db");
+	process.env.ZETA_GITHUB_CACHE_DB = path.join(tempDir, "github-cache.db");
 	process.env.GITLAB_TOKEN = "test-token";
 	process.env.GITLAB_HOST = "gitlab.example.com";
 	process.env.GLAB_CONFIG_DIR = tempDir;
