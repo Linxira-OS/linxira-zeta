@@ -504,6 +504,7 @@ import {
 	ASYNC_RESULT_MESSAGE_TYPE,
 	type AsyncResultEntry,
 	buildAsyncResultBatchMessage,
+	buildTanResultMessages,
 } from "./async-job-delivery";
 import { type BashExecuteOptions, BashRunner, type BashRunnerHost } from "./bash-runner";
 import {
@@ -5796,6 +5797,11 @@ export class AgentSession implements SettingsScope, AgentViewSession {
 	): Promise<void> {
 		if (this.#isDisposed) return;
 		if (manager.isDeliverySuppressed(jobId)) return;
+		const tanRequest = job?.request;
+		if (job && tanRequest !== undefined) {
+			await this.#deliverTanResult(jobId, job, tanRequest);
+			return;
+		}
 		const origin = this.#resolveAsyncDeliveryOrigin(jobId, job);
 		if (origin) {
 			// A source-bound completion is never injected into the conversation
@@ -5814,6 +5820,18 @@ export class AgentSession implements SettingsScope, AgentViewSession {
 		if (epoch !== this.#asyncDeliveryEpoch) return;
 		if (manager.isDeliverySuppressed(jobId)) return;
 		await this.#enqueueAsyncResult(jobId, formatted, job);
+	}
+
+	/**
+	 * A finished `/tan` never starts or extends a turn: the tangent was the user's
+	 * work, not this agent's. The user sees its breadcrumb now; the model gets a
+	 * hidden record linking the clone's output, appended now when idle, else with
+	 * the next prompt (see {@link buildTanResultMessages}).
+	 */
+	async #deliverTanResult(jobId: string, job: AsyncJob, request: string): Promise<void> {
+		const { breadcrumb, record } = buildTanResultMessages(jobId, job, request);
+		await this.sendCustomMessage(breadcrumb);
+		await this.sendCustomMessage(record, { deliverAs: "nextTurn" });
 	}
 
 	/**
@@ -12360,13 +12378,17 @@ export class AgentSession implements SettingsScope, AgentViewSession {
 		// directly (auto-continue, queued-hidden drain) are autonomous and
 		// deliberately do not claim it.
 		const generation = this.#promptGeneration;
+		// A direct prompt admitted while the session is already disposing still
+		// reaches the agent: the turn then settles on the abort shape instead of
+		// vanishing. Only a disposal that lands during the setup await below drops it.
+		const disposedAtAdmission = this.#isDisposed;
 		this.#promptSequence++;
 		const setupAbort = new AbortController();
 		this.#promptSetupAbortController = setupAbort;
 		try {
 			options?.onPromptAdmitted?.();
 			if (isUserAuthoredQueuedMessage(message)) await this.#beforeNextUserTurn?.();
-			if (this.#isDisposed || generation !== this.#promptGeneration) return false;
+			if ((this.#isDisposed && !disposedAtAdmission) || generation !== this.#promptGeneration) return false;
 			await this.#recovery.maybeRestoreRetryFallbackPrimary();
 			// Auto-prewalk: return from the previous task's handoff before the usage preflight checks the model,
 			// then judge this task alongside the rest of setup; the decision is applied right before dispatch.

@@ -1239,6 +1239,7 @@ export class SessionMaintenance {
 		};
 		let { replacements, replacementTokenCounts, savings } = calculateReplacementState(artifactId);
 		if (opts.toolResultsOnly && savings < config.minSavings) {
+			if (reservedArtifact.path) await this.#host.sessionManager.discardArtifactPath(reservedArtifact.path);
 			return { mode, toolResultsDropped: 0, blocksDropped: 0, tokensFreed: 0 };
 		}
 		if (reservedArtifact.path && reservedArtifact.id) {
@@ -1257,6 +1258,8 @@ export class SessionMaintenance {
 			}
 			({ replacements, replacementTokenCounts, savings } = calculateReplacementState(artifactId));
 			if (opts.toolResultsOnly && savings < config.minSavings) {
+				const artifactPath = artifactId ? await this.#host.sessionManager.getArtifactPath(artifactId) : null;
+				if (artifactPath) await this.#host.sessionManager.discardArtifactPath(artifactPath);
 				return { mode, toolResultsDropped: 0, blocksDropped: 0, tokensFreed: 0 };
 			}
 		}
@@ -2694,10 +2697,13 @@ export class SessionMaintenance {
 		if (current) {
 			if (!current.armed) return; // one run at a time
 			// Refresh-on-growth: the armed summary's kept tail grows with every
-			// turn; once the growth exceeds the keep-recent budget, a fresh cut
-			// reclaims materially more context at apply time.
+			// turn; once growth exceeds the speculation lead, a fresh cut reclaims
+			// materially more context at apply time. The kept-tail budget alone is
+			// too small a gauge on wide windows: growth can stay inside the lead
+			// band (the distance the speculation is designed to absorb) while far
+			// exceeding it, and re-summarizing there discards a still-fresh result.
 			const growth = contextTokens - current.armed.contextTokensAtStart;
-			const refreshBudget = Math.max(settings.keepRecentTokens, SPECULATION_LEAD_MIN_TOKENS);
+			const refreshBudget = resolveSpeculationLeadTokens(thresholdTokens);
 			if (
 				(growth <= refreshBudget || isRecord(current.armed.result.preserveData?.anthropicCompaction)) &&
 				this.#armedSpeculationValid(current.armed, contextTokens)

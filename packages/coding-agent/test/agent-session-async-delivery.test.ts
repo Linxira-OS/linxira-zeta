@@ -1415,23 +1415,24 @@ describe("AgentSession owner-routed async delivery", () => {
 		return { manager, mock, targetSessionFile };
 	}
 
-	it("cancels the outgoing session's background jobs when resuming another session", async () => {
+	it("keeps the outgoing session's background job running and persists its result into that transcript", async () => {
 		using tempDir = TempDir.createSync("@pi-resume-async-jobs-");
 		const { manager, mock, targetSessionFile } = await startResumableSession(tempDir);
 		const gate = Promise.withResolvers<void>();
 		manager.register(
 			"bash",
 			"outgoing session job",
-			async ({ signal }) => {
-				signal.addEventListener("abort", () => gate.resolve(), { once: true });
+			async () => {
 				await gate.promise;
 				return "PRIOR SESSION RESULT";
 			},
 			{ id: "outgoing-job", ownerId: "Main" },
 		);
 		expect(session.wakeSources).toBeDefined();
+		const sourceSessionFile = session.sessionFile!;
 
 		expect(await session.switchSession(targetSessionFile)).toBe(true);
+		expect(manager.getJob("outgoing-job")?.status).toBe("running");
 		gate.resolve();
 		await manager.waitForAll();
 		await manager.drainDeliveries({
@@ -1440,13 +1441,22 @@ describe("AgentSession owner-routed async delivery", () => {
 		});
 		await settleOwnedJobs(session, manager);
 
-		expect(manager.getJob("outgoing-job")?.status).toBe("cancelled");
+		expect(manager.getJob("outgoing-job")?.status).toBe("completed");
 		expect(session.wakeSources).toBeUndefined();
 		expect(mock.calls).toHaveLength(0);
 		const leaked = session.sessionManager
 			.getEntries()
 			.some(entry => JSON.stringify(entry).includes("PRIOR SESSION RESULT"));
 		expect(leaked).toBe(false);
+		// It was persisted into the transcript that owned the job.
+		const source = await SessionManager.open(sourceSessionFile, undefined, undefined, { throwIfMissing: true });
+		try {
+			expect(source.getEntries().some(entry => JSON.stringify(entry).includes("PRIOR SESSION RESULT"))).toBe(
+				true,
+			);
+		} finally {
+			await source.close();
+		}
 	});
 
 	it("keeps background jobs running across a same-session reload", async () => {

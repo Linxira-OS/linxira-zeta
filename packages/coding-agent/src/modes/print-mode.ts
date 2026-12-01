@@ -30,6 +30,7 @@ import {
 } from "./persistence-failure";
 import { initializeExtensions } from "./runtime-init";
 
+import { cfgBashAutoBackgroundEnabled } from "../exec/settings";
 import { cfgPlanDefaultOnStartup, cfgPlanEnabled } from "../plan-mode/settings";
 import { cfgAsyncPrintWake } from "../tools/settings";
 
@@ -192,6 +193,12 @@ async function runPrintModeCore(
 	signalTeardownActive: () => boolean,
 ): Promise<number> {
 	const { mode, messages = [], initialMessage, initialImages, printThoughts, planYolo = false } = options;
+	// With `async.printWake` off, nothing resumes this run for a backgrounded
+	// call; foreground bash commands must finish in the turn so the model sees
+	// their output before print mode exits.
+	if (!cfgAsyncPrintWake.get(session.settings)) {
+		cfgBashAutoBackgroundEnabled.override(session.settings, false);
+	}
 	session.disableStopTimeTodoReminders();
 
 	// Emit session header for JSON mode

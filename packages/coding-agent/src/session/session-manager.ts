@@ -3522,6 +3522,23 @@ export class SessionManager {
 		return this.#artifactManagerForSession().allocatePath();
 	}
 
+	/**
+	 * Drop a reserved spill file whose content was never written. A caller that
+	 * allocates first (to learn the placeholder's exact length) and then decides
+	 * the spill is not worth keeping must not leave the empty reservation behind.
+	 */
+	async discardArtifactPath(path: string): Promise<void> {
+		if (this.#released) return;
+		try {
+			await fs.promises.rm(path, { force: true });
+		} catch (error) {
+			logger.warn("Failed to remove a reserved spill file", {
+				path,
+				error: error instanceof Error ? error.message : String(error),
+			});
+		}
+	}
+
 	/** Save `content` as a spill read back at `spillUrl(id)`; undefined once released. */
 	async saveArtifact(content: string, _source?: string): Promise<string | undefined> {
 		if (this.#released) return undefined;
