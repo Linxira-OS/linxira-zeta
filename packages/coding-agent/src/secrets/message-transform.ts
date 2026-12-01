@@ -9,6 +9,7 @@ import type {
 	ProviderPayload,
 	TextContent,
 } from "@linxiraos/pi-ai";
+import { dropReasoningDetailsEnvelopes } from "@linxiraos/pi-ai/utils/reasoning-source";
 import { isRecord } from "@linxiraos/pi-utils";
 
 import type { SessionContext } from "../session/session-context";
@@ -563,6 +564,7 @@ function obfuscateAssistantContentForReplay(
 			sharedRegexSecretValues,
 		);
 	let changed = false;
+	let replayStateChanged = false;
 	const result = content.map((block): AssistantMessage["content"][number] => {
 		if (block.type === "text") {
 			const text = obfuscate(block.text);
@@ -574,6 +576,7 @@ function obfuscateAssistantContentForReplay(
 			const thinking = obfuscate(block.thinking);
 			if (thinking === block.thinking) return block;
 			changed = true;
+			replayStateChanged = true;
 			return { ...block, thinking, thinkingSignature: undefined };
 		}
 		if (block.type === "toolCall") {
@@ -582,13 +585,19 @@ function obfuscateAssistantContentForReplay(
 			const rawBlock = block.rawBlock === undefined ? undefined : obfuscate(block.rawBlock);
 			if (args === block.arguments && intent === block.intent && rawBlock === block.rawBlock) return block;
 			changed = true;
+			if (args !== block.arguments) replayStateChanged = true;
 			return args === block.arguments
 				? { ...block, intent, rawBlock }
 				: { ...block, arguments: args, intent, rawBlock, thoughtSignature: undefined };
 		}
 		return block;
 	});
-	return changed ? result : content;
+	if (!changed) return content;
+	// A chat-completions turn stores every thinking block's text and each call's
+	// encrypted signature in one `reasoning_details` envelope on its first
+	// thinking block. Rewriting any of that leaves the envelope describing bytes
+	// that no longer replay, so the whole turn drops it.
+	return replayStateChanged ? dropReasoningDetailsEnvelopes(result) : result;
 }
 
 /**

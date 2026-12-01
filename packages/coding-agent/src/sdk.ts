@@ -5120,6 +5120,12 @@ async function createAgentSessionScoped(options: CreateAgentSessionOptions): Pro
 					initialToolNames.push(name);
 				}
 			}
+			// The special tools are built-ins appended after the first pass, so
+			// re-sort once more: a session that later restores this exact
+			// presentation (`setActiveToolPresentation`, e.g. a subagent inheriting
+			// its parent's request tools) orders non-built-ins last, and the two
+			// passes must agree or the inherited request prefix changes.
+			initialToolNames = presentationOrder(initialToolNames, builtInRegistryToolNames);
 		}
 
 		setSessionActiveToolNames(initialToolNames);
