@@ -8,6 +8,8 @@ import {
 	type AgentToolContext,
 	type AgentToolResult,
 	type AgentToolUpdateCallback,
+	agentMessageIdentity,
+	identifyAgentMessage,
 	isNonBlankContext,
 	joinAdditionalContext,
 } from "@linxiraos/pi-agent-core";
@@ -2876,7 +2878,13 @@ export class ExtensionRunner {
 		}
 		for (let index = 0; index < currentMessages.length; index++) {
 			const message = currentMessages[index];
-			if (message) setContextHistoryIndex(message, index);
+			if (!message) continue;
+			setContextHistoryIndex(message, index);
+			// `structuredClone` drops symbol-keyed metadata; carry the persisted
+			// message identity onto the clone so a byte-identical history message
+			// still compares equal below (identity never reaches the provider).
+			const identity = agentMessageIdentity(messages[index]!);
+			if (identity) identifyAgentMessage(message, identity);
 		}
 
 		for (const ext of this.extensions) {

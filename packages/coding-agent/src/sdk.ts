@@ -449,6 +449,7 @@ import {
 	cfgSkillful,
 	cfgThinkingBudgets,
 	cfgTierAnthropic,
+	cfgTierDevin,
 	cfgTierGoogle,
 	cfgTierOpenai,
 	systemPromptTemplatePatterns,
@@ -5292,6 +5293,7 @@ async function createAgentSessionScoped(options: CreateAgentSessionOptions): Pro
 						openai: cfgTierOpenai.get(settings),
 						anthropic: cfgTierAnthropic.get(settings),
 						google: cfgTierGoogle.get(settings),
+						devin: cfgTierDevin.get(settings),
 					}));
 		const persistInitialServiceTier =
 			options.openAIServiceTier !== undefined || resolvedServiceTierByFamily !== undefined;
