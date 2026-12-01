@@ -4,6 +4,7 @@ import { TempDir } from "@linxiraos/pi-utils";
 import type { SessionData } from "../src/export/html";
 import {
 	buildShareSnapshot,
+	DEFAULT_SHARE_URL,
 	normalizeShareServerUrl,
 	SERVER_MAX_SEALED_BYTES,
 	sealToFit,
@@ -707,8 +708,8 @@ describe("normalizeShareServerUrl", () => {
 	test("strips trailing slashes and falls back to the default", () => {
 		expect(normalizeShareServerUrl("https://my.zeta.sh/s/")).toBe("https://my.zeta.sh/s");
 		expect(normalizeShareServerUrl("https://example.com/s///")).toBe("https://example.com/s");
-		expect(normalizeShareServerUrl(undefined)).toBe("https://my.zeta.sh/s");
-		expect(normalizeShareServerUrl("   ")).toBe("https://my.zeta.sh/s");
+		expect(normalizeShareServerUrl(undefined)).toBe(DEFAULT_SHARE_URL);
+		expect(normalizeShareServerUrl("   ")).toBe(DEFAULT_SHARE_URL);
 	});
 });
 
