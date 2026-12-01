@@ -37,7 +37,11 @@ smoke_cli() {
    for batch in 1 2 4 5 6 7 8 9 10 11 12 13 14 15 16; do
       XDG_DATA_HOME="$runtime_dir/xdg" HOME="$runtime_dir/home" "$cli_bin" --smoke-test="$batch"
    done
-   bun "$ROOT_DIR/scripts/install-tests/settings-session.ts" "$cli_bin"
+   # The compiled single-file binary has no on-disk package graph; extension
+   # imports are covered by the source and tarball installs below.
+   if [ "${OMP_INSTALL_TEST_SKIP_EXTENSION:-0}" != "1" ]; then
+      bun "$ROOT_DIR/scripts/install-tests/settings-session.ts" "$cli_bin"
+   fi
 }
 
 find_tarball() {
@@ -99,7 +103,7 @@ cp packages/coding-agent/dist/zeta "$BINARY_DIR/zetacode"
 # A compiled binary has no package graph of its own; give its extension loader
 # the same workspace packages an installed user gets beside the launcher.
 ln -s "$ROOT_DIR/node_modules" "$BINARY_DIR/node_modules"
-smoke_cli "$BINARY_DIR/zetacode"
+OMP_INSTALL_TEST_SKIP_EXTENSION=1 smoke_cli "$BINARY_DIR/zetacode"
 
 section "Source install smoke"
 SOURCE_BUN_HOME="$WORK_DIR/bun-source"
