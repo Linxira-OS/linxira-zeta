@@ -10,7 +10,7 @@ import { type RelayServer, startRelayServer } from "@linxiraos/zeta/tools/browse
 import type { FromNativeHost, ToNativeHost } from "../../../browser-relay/extension/messages";
 
 /**
- * The worker's port to omp's native host. Like the host Chrome starts, it serves the worker's `link` with omp's relay
+ * The worker's port to zeta's native host. Like the host Chrome starts, it serves the worker's `link` with zeta's relay
  * link on `relayPort`; {@link close} ends the host's side, as when the worker stops.
  */
 class NativeHostPort {
@@ -157,7 +157,7 @@ describe("zetacode browser-relay install", () => {
 		await dir.remove();
 	});
 
-	it("stamps the installing omp's version into the extension manifest", async () => {
+	it("stamps the installing zeta's version into the extension manifest", async () => {
 		// The shared registry stays inside the test's directory, never the user's.
 		const installed = await installRelayExtension(dir.join("extension"), { registryFile: dir.join("installs.json") });
 		const registry = await Bun.file(dir.join("installs.json")).json();

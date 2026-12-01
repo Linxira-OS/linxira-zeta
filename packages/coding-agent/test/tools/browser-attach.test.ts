@@ -61,7 +61,7 @@ function makeSession(): ToolSession {
 		getSessionFile: () => null,
 		getSessionSpawns: () => "*",
 		settings: Settings.isolated({
-			// Managed Chromium, whether or not omp's WebKit engine is installed on this machine.
+			// Managed Chromium, whether or not zeta's WebKit engine is installed on this machine.
 			"browser.webkit": false,
 			"browser.enabled": true,
 			"browser.headless": true,
@@ -1043,7 +1043,7 @@ try {
 
 			try {
 				await prelude.invoke({ action: "open", name, url, app: proxy.url }, context);
-				// Another client closes the page: a connection that sees every target, as omp's never does here.
+				// Another client closes the page: a connection that sees every target, as zeta's never does here.
 				const page = (await launched.browser.pages()).find(candidate => candidate.url() === url);
 				if (!page) throw new Error("Expected the tab's page in the browser");
 				await page.close();

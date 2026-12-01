@@ -1186,6 +1186,20 @@ export async function probeDaemon(): Promise<DaemonClient | undefined> {
 /** How long smoke-test cleanup waits for the shut-down daemon to exit before removing its dir. */
 const SMOKE_DAEMON_EXIT_MS = 10_000;
 
+/** Windows can keep a smoke daemon's SQLite/log handles open briefly after its PID exits. */
+async function removeSmokeRoot(root: string): Promise<void> {
+	for (let attempt = 0; ; attempt++) {
+		try {
+			await removeSmokeRoot(root);
+			return;
+		} catch (error) {
+			const code = (error as NodeJS.ErrnoException | undefined)?.code;
+			if (attempt >= 20 || (code !== "EBUSY" && code !== "EPERM")) throw error;
+			await Bun.sleep(100);
+		}
+	}
+}
+
 /**
  * Point every daemon use of this process at a fresh private runtime dir (and
  * off any `ZETA_DAEMON_TCP`), for the distribution smoke test. The returned

@@ -378,7 +378,7 @@ describe("EventController async update finalization", () => {
 		}
 	});
 
-	it("reports plain-terminal background job results to presenters as final, as omp's own card draws them", async () => {
+	it("reports plain-terminal background job results to presenters as final, as zeta's own card draws them", async () => {
 		const { controller } = createFixture();
 		const asked = vi.spyOn(TranscriptPresenter.prototype, "presentationOf");
 		const lastPartial = (text: string) =>

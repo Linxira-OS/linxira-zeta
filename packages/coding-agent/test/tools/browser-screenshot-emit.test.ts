@@ -77,7 +77,7 @@ async function emit(
 
 describe("emitScreenshot", () => {
 	it.each([
-		// The reported capture: a 1003x903 viewport at omp's 1.25 device scale came back 1024x922 with a factor.
+		// The reported capture: a 1003x903 viewport at zeta's 1.25 device scale came back 1024x922 with a factor.
 		{ name: "a 1.25x capture", device: [1254, 1129], scale: 1.25, css: [1003, 903] },
 		// Already in CSS pixels: nothing to resample.
 		{ name: "a 1x capture", device: [1365, 768], scale: 1, css: [1365, 768] },

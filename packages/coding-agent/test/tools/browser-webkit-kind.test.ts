@@ -38,7 +38,7 @@ function session(settings: Record<string, unknown> = {}): ToolSession {
 	};
 }
 
-describe("resolveBrowserKind with omp's WebKit host", () => {
+describe("resolveBrowserKind with zeta's WebKit host", () => {
 	it("defaults to the WebKit host found through the env override or the path setting", async () => {
 		const webkit: WebKitKind = { kind: "webkit", path: executable };
 		expect(await resolveBrowserKind({ action: "open" }, session(), { PI_BROWSER_WEBKIT_PATH: engineDir })).toEqual(
@@ -58,7 +58,7 @@ describe("resolveBrowserKind with omp's WebKit host", () => {
 		).toBe("headless");
 	});
 
-	it("keeps a subagent on omp's WebKit host even when the parent's relay and panes are enabled", async () => {
+	it("keeps a subagent on zeta's WebKit host even when the parent's relay and panes are enabled", async () => {
 		const child = { ...session({ "browser.relay": true }), taskDepth: 1 };
 		expect(
 			await resolveBrowserKind({ action: "open" }, child, {
@@ -164,10 +164,10 @@ describe("resolveBrowserKind with omp's WebKit host", () => {
 
 		// Required and unavailable is an error, never a quiet Chromium.
 		await expect(resolveBrowserKind(required, session(), { PI_BROWSER_WEBKIT_PATH: emptyDir })).rejects.toThrow(
-			/app: "webkit" requires omp's WebKit engine/,
+			/app: "webkit" requires zeta's WebKit engine/,
 		);
 		await expect(resolveBrowserKind(required, session(), { ...env, PI_BROWSER_WEBKIT: "0" })).rejects.toThrow(
-			/app: "webkit" requires omp's WebKit engine/,
+			/app: "webkit" requires zeta's WebKit engine/,
 		);
 		// Nothing an open asks for sends a required open elsewhere: a window it cannot show fails when it is shown.
 		expect((await resolveBrowserKind({ ...required, headed: true }, session(), env)).kind).toBe("webkit");
@@ -214,7 +214,7 @@ describe("resolveBrowserKind with omp's WebKit host", () => {
 		expect(
 			(await resolveBrowserKind({ action: "open" }, session(), { ...env, CMUX_SOCKET_PATH: "/tmp/cmux.sock" })).kind,
 		).toBe("cmux");
-		// Opting out of Tern lands on omp's own browser, which is now WebKit.
+		// Opting out of Tern lands on zeta's own browser, which is now WebKit.
 		expect((await resolveBrowserKind({ action: "open", app: "own" }, session(), { ...env, ...pane })).kind).toBe(
 			"webkit",
 		);

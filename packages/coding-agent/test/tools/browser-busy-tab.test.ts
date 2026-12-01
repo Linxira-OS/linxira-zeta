@@ -81,7 +81,7 @@ async function startRedirectingWindow(): Promise<RedirectingWindow> {
 					},
 				};
 			case "eval":
-				// omp's own evaluations (the kit's `frames`, script installers) answer; the call's never does.
+				// zeta's own evaluations (the kit's `frames`, script installers) answer; the call's never does.
 				if (typeof op.function !== "string" || !op.function.includes("document.title")) {
 					return { ok: { value: { value: [] } } };
 				}

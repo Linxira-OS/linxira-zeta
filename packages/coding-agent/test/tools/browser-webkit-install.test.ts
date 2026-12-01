@@ -75,7 +75,7 @@ async function versionFolder(engineDir: string, version: string): Promise<string
 }
 
 // ABKit ships a `.zip` on Windows, which this tar fixture does not stand in for.
-describe.skipIf(process.platform === "win32")("omp's WebKit engine install", () => {
+describe.skipIf(process.platform === "win32")("zeta's WebKit engine install", () => {
 	it("replaces a partial engine directory with the archive's abkit/ and downloads nothing once installed", async () => {
 		const bytes = await archive({ "abkit/ABHost": "#!/bin/sh\n", "abkit/lib/libengine.so": "engine" });
 		const requests: string[] = [];
@@ -120,7 +120,7 @@ describe.skipIf(process.platform === "win32")("omp's WebKit engine install", () 
 		// Engines installed before omp recorded a version, and older releases, are updated.
 		expect(await installed(undefined)).toEqual({ engine: "new engine", requests: 2 });
 		expect(await installed("0.1.9")).toEqual({ engine: "new engine", requests: 2 });
-		// The newest build and a newer one (another omp's or Tern's) stay after the check; a local build asks nothing.
+		// The newest build and a newer one (another zeta's or Tern's) stay after the check; a local build asks nothing.
 		expect(await installed(LATEST)).toEqual({ engine: "old engine", requests: 1 });
 		expect(await installed("999.0.0")).toEqual({ engine: "old engine", requests: 1 });
 		expect(await installed("dev")).toEqual({ engine: "old engine", requests: 0 });

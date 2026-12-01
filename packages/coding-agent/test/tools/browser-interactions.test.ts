@@ -77,7 +77,7 @@ function makeSession(): ToolSession {
 		getSessionFile: () => null,
 		getSessionSpawns: () => "*",
 		settings: Settings.isolated({
-			// Managed Chromium, whether or not omp's WebKit engine is installed on this machine.
+			// Managed Chromium, whether or not zeta's WebKit engine is installed on this machine.
 			"browser.webkit": false,
 			"browser.enabled": true,
 			"browser.headless": true,
@@ -191,7 +191,7 @@ describe.skipIf(!CHROMIUM_AVAILABLE)("browser fill aborts", () => {
 
 describe.skipIf(!CHROMIUM_AVAILABLE)("browser input cut off mid-gesture", () => {
 	// `blockNow(ms)` blocks the page's main thread in its own script right after the current call answers; with
-	// `blockMs` set, the next mousedown or keydown handler blocks instead. Either way omp's input waits on the page
+	// `blockMs` set, the next mousedown or keydown handler blocks instead. Either way zeta's input waits on the page
 	// for BLOCK_MS, past the 1 s per-op ceiling of a BLOCKED_CELL_S cell (`resolveOpTimeouts`: the budget less 1 s),
 	// and the cell's cleanup returns once the page answers, inside that budget.
 	const BLOCKED_CELL_S = 2;

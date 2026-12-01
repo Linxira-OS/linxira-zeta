@@ -30,7 +30,7 @@ import {
 } from "@linxiraos/zeta/extensibility/legacy-pi-ai-shim";
 
 // Issue #6859: pi extensions import runtime helpers from the `@earendil-works/pi-ai`
-// (aliased to `@linxiraos/pi-ai`) package root that omp's barrel no longer forwards.
+// (aliased to `@linxiraos/pi-ai`) package root that zeta's barrel no longer forwards.
 // `isContextOverflow` moved under `@linxiraos/pi-ai/error` and the JSON-repair
 // helpers moved to `@linxiraos/pi-utils`, so `export * from "@linxiraos/pi-ai"` left
 // them off the shim surface and a named import tripped Bun's static

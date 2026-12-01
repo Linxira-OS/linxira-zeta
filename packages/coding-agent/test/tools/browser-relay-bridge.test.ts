@@ -1206,7 +1206,7 @@ describe("RelayBridge command deadlines", () => {
 		["Runtime.callFunctionOn", { functionDeclaration: "() => new Promise(() => {})", awaitPromise: true }],
 		["Runtime.awaitPromise", { promiseObjectId: "1" }],
 		["Page.navigate", { url: "https://example.com/slow" }],
-	])("keeps waiting on %s, whose answer waits on the page, until omp's own client gave up", async (method, params) => {
+	])("keeps waiting on %s, whose answer waits on the page, until zeta's own client gave up", async (method, params) => {
 		expect(await unansweredFor(method, params, clientGivesUpMs)).toBeUndefined();
 		expect(JSON.stringify(await unansweredFor(method, params, pageBoundMs))).toContain(
 			`${method} on tab 1: Chrome sent no answer within ${pageBoundMs}ms`,
@@ -1636,7 +1636,7 @@ describe("RelayBridge attachment release", () => {
 
 		const cdp = new FakeCdpSocket();
 		const connId = bridge.cdpConnected(cdp);
-		// omp's own patched-puppeteer client pull-acquires contexts and never
+		// zeta's own patched-puppeteer client pull-acquires contexts and never
 		// sends Runtime.enable, yet still waits on executionContextCreated.
 		const sessionId = await attachPage(bridge, ext, cdp, connId, 1);
 
@@ -2597,7 +2597,7 @@ describe("RelayBridge auto-attach gating", () => {
 	});
 });
 
-describe("RelayBridge front app on a window omp's input opens", () => {
+describe("RelayBridge front app on a window zeta's input opens", () => {
 	/** A relay reading the front app as `n` (the read count), recording each app it holds in front and for how long. */
 	function frontAppRecorder(): { holds: Array<{ app: number; ms: number }>; frontApp: () => FrontApp } {
 		const holds: Array<{ app: number; ms: number }> = [];
@@ -2638,7 +2638,7 @@ describe("RelayBridge front app on a window omp's input opens", () => {
 		bridge.extMessage(ext, JSON.stringify({ t: "cdpEvent", tabId, sessionId, method: "Page.windowOpen", params }));
 	}
 
-	it("holds the app that was in front at omp's input to a tab in front once that tab's page opens a window", async () => {
+	it("holds the app that was in front at zeta's input to a tab in front once that tab's page opens a window", async () => {
 		const { holds, frontApp } = frontAppRecorder();
 		const bridge = new RelayBridge();
 		bridge.keepFrontAppWith(frontApp);
@@ -2654,7 +2654,7 @@ describe("RelayBridge front app on a window omp's input opens", () => {
 			JSON.stringify({ id: ++msgSeq, sessionId: first, method: "Runtime.evaluate", params: {} }),
 		);
 		ack(bridge, ext, "send");
-		// Reads 1 and 2 for tab 1, then 3 and 4 for omp's other tab.
+		// Reads 1 and 2 for tab 1, then 3 and 4 for zeta's other tab.
 		await sendInput(bridge, ext, connId, first);
 		await sendInput(bridge, ext, connId, second);
 
@@ -2664,7 +2664,7 @@ describe("RelayBridge front app on a window omp's input opens", () => {
 		windowOpen(bridge, ext, 9);
 		await flush();
 		expect(holds).toEqual([{ app: 2, ms: 500 }]);
-		// A frame of omp's other tab opens one, reported on the frame's own session.
+		// A frame of zeta's other tab opens one, reported on the frame's own session.
 		windowOpen(bridge, ext, 2, "CHILD1");
 		await flush();
 		expect(holds).toEqual([
@@ -2678,9 +2678,9 @@ describe("RelayBridge front app on a window omp's input opens", () => {
 	});
 
 	it.each([
-		{ case: "no input of omp's came before it", inputTab: null, after: 0 },
-		{ case: "omp's last input to its tab was over a second before it", inputTab: 1, after: 1_001 },
-		{ case: "omp's input went to another of its tabs", inputTab: 2, after: 0 },
+		{ case: "no input of zeta's came before it", inputTab: null, after: 0 },
+		{ case: "zeta's last input to its tab was over a second before it", inputTab: 1, after: 1_001 },
+		{ case: "zeta's input went to another of its tabs", inputTab: 2, after: 0 },
 	])("holds no app in front for a window when $case", async ({ inputTab, after }) => {
 		jest.useFakeTimers();
 		try {
@@ -2703,7 +2703,7 @@ describe("RelayBridge front app on a window omp's input opens", () => {
 		}
 	});
 
-	it("reads the front app only on omp's inputs that can open a window, not on moves, key-ups or inserted text", async () => {
+	it("reads the front app only on zeta's inputs that can open a window, not on moves, key-ups or inserted text", async () => {
 		const { holds, frontApp } = frontAppRecorder();
 		const bridge = new RelayBridge();
 		bridge.keepFrontAppWith(frontApp);
@@ -2731,7 +2731,7 @@ describe("RelayBridge front app on a window omp's input opens", () => {
 		expect(holds).toEqual([{ app: 1, ms: 500 }]);
 	});
 
-	it("still forwards omp's input when reading the front app throws, and stops reading it", async () => {
+	it("still forwards zeta's input when reading the front app throws, and stops reading it", async () => {
 		let reads = 0;
 		const bridge = new RelayBridge();
 		bridge.keepFrontAppWith(() => {
@@ -3514,7 +3514,7 @@ describe("RelayBridge page overlay", () => {
 		expect(await mouse(driverId, session, { type: "mouseReleased", x: 10, y: 20, button: "right" })).toEqual([
 			[1, { kind: "release", x: 10, y: 20 }],
 		]);
-		// A cancelled press is moved off the page and released there: that is not where omp's pointer is.
+		// A cancelled press is moved off the page and released there: that is not where zeta's pointer is.
 		const off = { x: -7919, y: -7919 };
 		expect(await mouse(driverId, session, { type: "mouseMoved", ...off })).toEqual([]);
 		expect(await mouse(driverId, session, { type: "mouseReleased", ...off, button: "left" })).toEqual([]);

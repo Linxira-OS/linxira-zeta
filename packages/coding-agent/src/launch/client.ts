@@ -522,6 +522,15 @@ export async function smokeTestDaemonBroker(): Promise<void> {
 		await client.request({ op: "shutdown" });
 	} finally {
 		client.close();
-		await fs.rm(smokeRoot, { recursive: true, force: true });
+		for (let attempt = 0; ; attempt++) {
+			try {
+				await fs.rm(smokeRoot, { recursive: true, force: true });
+				break;
+			} catch (error) {
+				const code = (error as NodeJS.ErrnoException | undefined)?.code;
+				if (attempt >= 20 || (code !== "EBUSY" && code !== "EPERM")) throw error;
+				await Bun.sleep(100);
+			}
+		}
 	}
 }

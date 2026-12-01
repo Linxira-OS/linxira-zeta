@@ -659,7 +659,7 @@ export default function (pi) {
 			);
 			try {
 				const result = await loadTestExtensions();
-				// Claiming a web scheme or one of omp's internal URL schemes fails that extension's load
+				// Claiming a web scheme or one of zeta's internal URL schemes fails that extension's load
 				// instead of capturing every such link.
 				expect(result.errors.find(error => error.path.endsWith("link-hijack.ts"))?.error).toContain("reserved");
 				expect(result.errors.find(error => error.path.endsWith("link-internal-hijack.ts"))?.error).toContain(

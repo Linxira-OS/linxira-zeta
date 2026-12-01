@@ -16,7 +16,7 @@ const okResult = { content: [{ type: "text" as const, text: "ok" }] };
 // Regression for the pi-fabric startup crash (`undefined is not an object
 // (evaluating 'anchor.sourceInfo.path')`): extensions authored against upstream
 // `@earendil-works/pi-coding-agent` read `sourceInfo.path` off every entry
-// returned by `getAllRegisteredTools()`. omp's RegisteredTool must carry that
+// returned by `getAllRegisteredTools()`. zeta's RegisteredTool must carry that
 // upstream-shaped provenance, matching the SourceInfo synthesized for the
 // public `getAllToolInfos()` path.
 describe("RegisteredTool sourceInfo (upstream pi compat)", () => {
@@ -142,7 +142,7 @@ describe("RegisteredTool sourceInfo (upstream pi compat)", () => {
 const uiTheme = await getThemeByName("dark");
 if (!uiTheme) throw new Error("dark theme missing");
 
-/** omp's declared tool-call renderer contract. */
+/** zeta's declared tool-call renderer contract. */
 type RenderCall = (args: unknown, options: ToolRenderResultOptions, theme: ExtensionTheme) => ExtensionRows;
 
 function queryOf(args: unknown): string {
@@ -156,13 +156,13 @@ function textRows(text: string): ExtensionRows {
 
 /**
  * Renderer in upstream pi's `renderCall(args, theme, context)` order. Shipped
- * plugins are compiled JavaScript, so the declaration mismatch omp's type
+ * plugins are compiled JavaScript, so the declaration mismatch zeta's type
  * forbids is exactly what reaches the adapter at runtime.
  */
 const piOrderRenderer = ((args: unknown, theme: ExtensionTheme): ExtensionRows =>
 	textRows(theme.fg("toolTitle", theme.bold("aft_search ")) + queryOf(args))) as unknown as RenderCall;
 
-/** Renderer in omp's documented `renderCall(args, options, theme)` order. */
+/** Renderer in zeta's documented `renderCall(args, options, theme)` order. */
 const ompOrderRenderer: RenderCall = (args, options, theme) =>
 	textRows(theme.fg("toolTitle", theme.bold("aft_search ")) + queryOf(args) + (options.expanded ? " [expanded]" : ""));
 

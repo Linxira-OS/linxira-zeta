@@ -1,6 +1,6 @@
 /**
  * A tab on a server that observes pages natively (its welcome lists `console`
- * and `network`, as omp's WebKit host's does): what omp puts in the page's
+ * and `network`, as zeta's WebKit host's does): what omp puts in the page's
  * world, and where the console and request logs come from. Driven through the
  * prelude against a fake `ABHost` process.
  */

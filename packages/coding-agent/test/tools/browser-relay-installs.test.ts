@@ -311,7 +311,7 @@ describe("Chrome native host install", () => {
 		"execs a source launcher with quoted arguments and discards Chrome's transport arguments",
 		async () => {
 			const dir = home.join("relay");
-			const source = home.join("omp's launcher.ts");
+			const source = home.join("zeta's launcher.ts");
 			await Bun.write(source, "process.stdout.write(JSON.stringify(process.argv.slice(2)));\n");
 			await writeRelayNativeHost([], {
 				platform: "linux",

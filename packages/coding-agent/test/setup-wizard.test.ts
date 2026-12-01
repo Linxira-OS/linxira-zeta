@@ -152,7 +152,7 @@ describe("setup wizard scene selection", () => {
 		);
 	});
 
-	it("drops the glyph scene once the terminal renders omp's bundled icons in-band", async () => {
+	it("drops the glyph scene once the terminal renders zeta's bundled icons in-band", async () => {
 		const identity = terminalSession.terminalIdentity();
 		vi.spyOn(terminalSession, "terminalIdentity").mockReturnValue({
 			...identity,
