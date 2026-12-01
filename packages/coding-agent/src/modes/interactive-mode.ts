@@ -274,6 +274,7 @@ import type {
 	WorkingKind,
 	CompactionQueuedMessage,
 	ComposerOwner,
+	CwdChangeOptions,
 	InteractiveModeContext,
 	InteractiveModeInitOptions,
 	InteractiveSelectorDialogOptions,
@@ -2687,7 +2688,7 @@ export class InteractiveMode implements InteractiveModeContext {
 	 * a session from another project). The SessionManager's cwd MUST already
 	 * reflect `newCwd` before this is called.
 	 */
-	async applyCwdChange(newCwd: string, _options?: import("./types").CwdChangeOptions): Promise<boolean> {
+	async applyCwdChange(newCwd: string, options?: CwdChangeOptions): Promise<boolean> {
 		const previousCwd = getProjectDir();
 		try {
 			setProjectDir(newCwd);
@@ -2701,8 +2702,11 @@ export class InteractiveMode implements InteractiveModeContext {
 		// fails, undo the chdir so `false` reliably means "nothing committed";
 		// callers roll back their own session/manager state on false.
 		const scopedSettings = isSettingsInitialized() ? settings : undefined;
+		const reportWarning = (warning: string | undefined): void => {
+			if (warning) options?.onWarning(warning);
+		};
 		try {
-			await rescopeSessionToCwd(this.session, scopedSettings, newCwd);
+			reportWarning(await rescopeSessionToCwd(this.session, scopedSettings, newCwd, { restore: options?.restore }));
 		} catch (error) {
 			// Undo the whole transition: the process cwd, Settings scope, and
 			// cwd-derived state (memory, plugin roots, agents, extensions, custom
@@ -2711,12 +2715,12 @@ export class InteractiveMode implements InteractiveModeContext {
 			this.sessionManager.setCwdWithoutRelocation(previousCwd);
 			try {
 				setProjectDir(previousCwd);
-				await rescopeSessionToCwd(this.session, scopedSettings, previousCwd);
+				reportWarning(await rescopeSessionToCwd(this.session, scopedSettings, previousCwd, { restore: true }));
 			} catch (restoreError) {
 				const actual = this.sessionManager.getCwd();
 				try {
 					setProjectDir(actual);
-					await rescopeSessionToCwd(this.session, scopedSettings, actual);
+					reportWarning(await rescopeSessionToCwd(this.session, scopedSettings, actual, { restore: true }));
 				} catch {}
 				this.showError(
 					`Failed to switch to ${newCwd} (${error instanceof Error ? error.message : String(error)}), and restoring the previous workspace failed: ${restoreError instanceof Error ? restoreError.message : String(restoreError)}`,

@@ -103,7 +103,7 @@ await Bun.sleep(300_000);
 		expect(leftoverPid).toBeGreaterThan(0);
 		if (process.platform === "linux") {
 			// Tagged as a leftover of this session id.
-			expect(fs.readFileSync(`/proc/${leftoverPid}/environ`, "utf8")).toContain(`OMP_BASH_SESSION=${sessionId}`);
+			expect(fs.readFileSync(`/proc/${leftoverPid}/environ`, "utf8")).toContain(`ZETA_BASH_SESSION=${sessionId}`);
 		}
 		return leftoverPid;
 	}

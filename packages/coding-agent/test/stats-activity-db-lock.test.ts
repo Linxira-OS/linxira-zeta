@@ -17,7 +17,10 @@ const originalEnv: Record<string, string | undefined> = {};
 let tempDir: TempDir | undefined;
 
 beforeEach(() => {
-	tempDir = TempDir.createSync("@zeta-stats-activity-lock-");
+	// ZETA_CONFIG_DIR is a directory name under home (absolute paths and `..`
+	// escapes are rejected), so the fixture tree must live inside home for the
+	// relative config dir below to be valid on every platform's temp location.
+	tempDir = TempDir.createSync(path.join(os.homedir(), "@zeta-stats-activity-lock-"));
 	for (const key of [...XDG_KEYS, "ZETA_CONFIG_DIR", STATS_BUSY_TIMEOUT_MS_ENV]) {
 		originalEnv[key] = process.env[key];
 		delete process.env[key];
