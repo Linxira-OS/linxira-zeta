@@ -42,6 +42,8 @@ export interface TodoToolDetails {
 	completedTasks?: TodoCompletionTransition[];
 	/** The todo backend kept a valid change from committing: the payload was fine, so the call gets no retry reminder. */
 	uncommitted?: "refused" | "stale";
+	/** The backend refused this call; it is not a malformed payload. */
+	refused?: boolean;
 }
 
 /** How a `todo` call's change fared with the selected todo backend. Host-only: the package root does not export it. */

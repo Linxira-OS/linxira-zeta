@@ -245,7 +245,8 @@ import { UNAVAILABLE_ANNOTATIONS } from "../extensibility/extensions";
 import { extensionEventFromSessionEvent } from "../extensibility/extensions/lifecycle-mirror";
 import { ManagedTimers } from "../extensibility/extensions/managed-timers";
 import { createExtensionModelQuery } from "../extensibility/extensions/model-api";
-import type { CompactOptions, ContextUsage } from "../extensibility/extensions/types";
+import type { CompactOptions, ContextUsage, TodoBackendChange } from "../extensibility/extensions/types";
+import type { TodoApplyOutcome } from "../tools/details/todo";
 import { DevPluginRuntime } from "../extensibility/plugins/dev";
 import type { CustomCommandContext } from "../extensibility/custom-commands/types";
 import { SkillDescriptionCatalog } from "../extensibility/skill-descriptions";
@@ -1339,9 +1340,26 @@ export class AgentSession implements SettingsScope, AgentViewSession {
 	/** Set the MCP startup mount predicate. */
 	setMCPStartupMounts(_predicate?: (name: string) => boolean): void {}
 
-	/** Apply a todo backend change. */
-	applyTodoChange(..._args: any[]): unknown {
-		return undefined;
+	/**
+	 * Put a `todo` call's change to the selected backend before it commits.
+	 * Undefined means native (`todo.backend` unset): the caller commits directly.
+	 */
+	applyTodoChange(
+		change: TodoBackendChange,
+		commit: () => void,
+		signal?: AbortSignal,
+	): TodoApplyOutcome | Promise<TodoApplyOutcome> | undefined {
+		const backend = this.#todoBackend();
+		if (backend === undefined || !this.#extensionRunner) return undefined;
+		return this.#extensionRunner.applyTodoBackend({
+			backend,
+			change,
+			current: () => this.#todo.phases,
+			commit,
+			closing: () => this.#isDisposed,
+			selected: () => this.#todoBackend(),
+			signal,
+		});
 	}
 
 	/**
@@ -7041,7 +7059,12 @@ export class AgentSession implements SettingsScope, AgentViewSession {
 					const retry = this.#todoCallArguments(toolCallId);
 					if (retry) this.#dropSupersededTodoReminders(retry, details && stringProperty(details, "op"));
 				}
-				if (toolName === "todo" && isError) {
+				// A refused corrected retry still proves the earlier payload was fixed: drop its reminder.
+				if (toolName === "todo" && details?.refused === true && details.op !== "view") {
+					const retry = this.#todoCallArguments(toolCallId);
+					if (retry) this.#dropSupersededTodoReminders(retry, stringProperty(details, "op"));
+				}
+				if (toolName === "todo" && isError && details?.uncommitted === undefined) {
 					const errorText = content.find(part => part.type === "text")?.text;
 					const attemptedArgs = this.#todoCallArguments(toolCallId);
 					// The tool result already contains the full snapshot. Only carry the
