@@ -48,6 +48,16 @@ async function makeProbe(logsDir: string): Promise<string> {
 	return probePath;
 }
 
+async function waitForRetention(logsDir: string, expired: readonly string[]): Promise<string[]> {
+	let entries: string[] = [];
+	for (let attempt = 0; attempt < 100; attempt++) {
+		entries = await fs.readdir(logsDir);
+		if (expired.every(name => !entries.includes(name))) return entries;
+		await Bun.sleep(50);
+	}
+	return entries;
+}
+
 describe("multiprocess file logging", () => {
 	it("prunes completed PID namespaces across short-lived invocations", async () => {
 		const logsDir = await fs.mkdtemp(path.join(os.tmpdir(), "omp-logger-retention-"));
@@ -96,7 +106,7 @@ describe("multiprocess file logging", () => {
 			expect(await current.exited).toBe(0);
 		}
 
-		const entries = await fs.readdir(logsDir);
+		const entries = await waitForRetention(logsDir, expiredNames);
 		for (const expected of retainedNames) expect(entries).toContain(expected);
 		for (const expired of expiredNames) expect(entries).not.toContain(expired);
 		expect(entries.filter(name => name.endsWith(".log.1"))).toHaveLength(exitedPids.length);
@@ -139,7 +149,7 @@ describe("multiprocess file logging", () => {
 		probe.stdin.end();
 		expect(await probe.exited).toBe(0);
 
-		const entries = await fs.readdir(logsDir);
+		const entries = await waitForRetention(logsDir, expired);
 		for (const name of expired) expect(entries).not.toContain(name);
 		for (const name of retained) expect(entries).toContain(name);
 	});

@@ -214,7 +214,8 @@ async function pruneStaleProcessLogs(dir: string): Promise<void> {
 	const yieldToEventLoop = () => new Promise<void>(resolve => setTimeout(resolve, 0));
 	let probesSinceYield = 0;
 	const probePid = async (pid: number): Promise<boolean> => {
-		const alive = isPidAlive(pid);
+		// Our own namespace is definitionally live; probing it can block on Windows.
+		const alive = pid === process.pid || isPidAlive(pid);
 		if (++probesSinceYield >= 16) {
 			probesSinceYield = 0;
 			await yieldToEventLoop();
@@ -290,8 +291,6 @@ async function removeBestEffort(filePath: string): Promise<void> {
 }
 
 const scheduledPruneDirs = new Set<string>();
-/** Delay before the background retention pass starts; keeps it off startup and shutdown. */
-const PRUNE_START_DELAY_MS = 1_000;
 
 /**
  * Run shared retention in the background, off the first-log path. A delayed
@@ -303,14 +302,13 @@ const PRUNE_START_DELAY_MS = 1_000;
 function schedulePruneStaleProcessLogs(dir: string): void {
 	if (scheduledPruneDirs.has(dir)) return;
 	scheduledPruneDirs.add(dir);
-	const timer = setTimeout(async () => {
+	setImmediate(async () => {
 		try {
 			await pruneStaleProcessLogs(dir);
 		} finally {
 			scheduledPruneDirs.delete(dir);
 		}
-	}, PRUNE_START_DELAY_MS);
-	timer.unref();
+	});
 }
 
 /** Ensure a logs directory exists; return the resolved path. */
