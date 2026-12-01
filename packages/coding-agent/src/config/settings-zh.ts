@@ -89,6 +89,7 @@ export const ZH_GROUP_LABELS: Record<string, string> = {
 	"Discovery & MCP": "发现与 MCP",
 	Extensions: "扩展",
 	Developer: "开发者",
+	Collab: "协作",
 	Exposure: "暴露范围",
 	Modes: "模式",
 	Subagents: "子代理",
@@ -2215,6 +2216,27 @@ export const ZH_SETTING_TEXTS: Partial<Record<SettingPath, { label: string; desc
 		description:
 			"自动化工具问题上报（xd://report_issue）。报告以 GitHub issue 形式提交到 ZETA_ISSUE_REPO。默认开启；首次上报请求同意，拒绝后上报被禁用，直到显式重新启用",
 	},
+	"dev.autoqaPush.endpoint": {
+		label: "自动 QA 推送端点",
+		description: "接收自动 QA JSON 报告的完整 URL；留空则禁用推送",
+	},
+	"collab.relayUrl": {
+		label: "中继 URL",
+		description: "供 /collab 使用的中继（wss://host[:port]）",
+	},
+	"collab.webUrl": {
+		label: "Web UI URL",
+		description: "供 /collab 链接使用的浏览器界面；留空则从 collab.relayUrl 推导；显式 http:// 仅限 localhost",
+	},
+	"collab.displayName": {
+		label: "显示名称",
+		description: "向其他协作参与者显示的名称（默认：操作系统用户名）",
+	},
+	"collab.autoStart": {
+		label: "自动启动",
+		description:
+			"会话启动时通过 collab.relayUrl 托管每个交互会话，并发布到本地注册表（zetacode collab list）；切换会话时轮换房间",
+	},
 	"zeta.contextCache.enabled": {
 		label: "启用上下文缓存",
 		description: "为上下文感知的记忆写入和 endTurn 压缩启用双状态机",
@@ -2723,6 +2745,18 @@ export const ZH_OPTION_TEXTS: Partial<Record<string, { label: string; descriptio
 			[`speech.voice::${voice}`, { label }],
 		]),
 	),
+	"collab.autoStart::off": {
+		label: "关闭",
+		description: "仅在运行 /collab 时共享",
+	},
+	"collab.autoStart::view": {
+		label: "查看",
+		description: "自动托管；注册表发放只读链接（zetacode collab link --view）",
+	},
+	"collab.autoStart::control": {
+		label: "控制",
+		description: "自动托管；注册表发放可向会话发送提示的控制链接",
+	},
 	"task.autoParallel::off": { label: "关闭", description: "从不拆分提示" },
 	"task.autoParallel::suggest": {
 		label: "建议",

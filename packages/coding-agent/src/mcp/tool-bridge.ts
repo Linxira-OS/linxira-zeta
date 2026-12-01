@@ -503,15 +503,11 @@ async function callToolWithAuthRetry(
 	}
 	if (!authChallenge || !reconnect) return refused;
 
-	let newConnection: MCPServerConnection | null;
-	try {
-		newConnection = await reconnectWithAbort(reconnect, signal, { authChallenge });
-	} catch (error) {
-		rethrowIfAborted(error, signal);
-		return { connection, error };
-	}
+	const outcome = await reconnectWithAbort(reconnect, signal, { authChallenge });
+	if (outcome.error !== undefined) return { connection, error: outcome.error };
 	// Authorization declined or failed: the refusal stands.
-	if (!newConnection) return refused;
+	if (!outcome.connection) return refused;
+	const newConnection = outcome.connection;
 
 	try {
 		return {
@@ -531,16 +527,22 @@ function rethrowIfAborted(error: unknown, signal?: AbortSignal): void {
 	if (signal?.aborted) throw new ToolAbortError();
 }
 
+/** What a reconnect attempt produced: a replacement connection, or the failure that stopped it. */
+interface MCPReconnectOutcome {
+	connection: MCPServerConnection | null;
+	error?: unknown;
+}
+
 async function reconnectWithAbort(
 	reconnect: MCPReconnect,
 	signal?: AbortSignal,
 	options?: MCPReconnectOptions,
-): Promise<MCPServerConnection | null> {
+): Promise<MCPReconnectOutcome> {
 	try {
-		return await untilAborted(signal, () => reconnect(options));
+		return { connection: await untilAborted(signal, () => reconnect(options)) };
 	} catch (error) {
 		rethrowIfAborted(error, signal);
-		return null;
+		return { connection: null, error };
 	}
 }
 
@@ -922,7 +924,14 @@ export class MCPTool implements CustomTool<TSchema, MCPToolDetails> {
 			rethrowIfAborted(error, signal);
 			if (this.reconnect && isRetriableConnectionError(error)) {
 				const staleSession = isStaleSessionError(error) && !error.retryable;
-				const newConn = await reconnectWithAbort(this.reconnect, signal, { staleSession });
+				const outcome = await reconnectWithAbort(this.reconnect, signal, { staleSession });
+				// A reconnect that reached the server and failed knows why (e.g. an
+				// HTTP 503 while it redeploys); that diagnostic is more useful than
+				// the stale connection's close.
+				if (outcome.error !== undefined) {
+					return buildErrorResult(outcome.error, this.connection.name, this.tool.name, provider, providerName);
+				}
+				const newConn = outcome.connection;
 				if (newConn) {
 					// Rebind so subsequent calls on this instance use the fresh connection
 					this.connection = newConn;

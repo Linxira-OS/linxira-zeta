@@ -37,6 +37,7 @@ import {
 	loadAllMCPConfigs,
 	validateServerConfig,
 } from "./config";
+import { MCPTransportError } from "./errors";
 import { type McpHostAccess, type McpUpstreamStatus, mcpIdentity } from "./host/contract";
 import type { HostLinkReattach } from "./link";
 import { setGeneratedHeader } from "./host/header-policy";
@@ -1970,9 +1971,35 @@ export class MCPManager implements MCPManagerApi {
 		void this.#loadServerResourcesAndPrompts(name, connection);
 	}
 
+	/**
+	 * The reconnect a tool call retries through. A failed attempt usually has a
+	 * diagnostic the user needs (`HTTP 503: restarting`, a refused port) that a
+	 * bare `null` would hide behind the stale connection's close, so surface it
+	 * as the failure; a declined authorization still returns `null` so the
+	 * original refusal stands.
+	 */
+	#toolReconnect(name: string): MCPReconnect {
+		return async options => {
+			const connection = await this.reconnectServer(name, options);
+			if (connection) return connection;
+			const detail = this.#lastConnectErrors.get(name);
+			if (detail === undefined) return null;
+			const status = /^HTTP (\d{3}):/.exec(detail)?.[1];
+			const type = this.#serverConfigs.get(name)?.type;
+			throw new MCPTransportError({
+				transport: type === "stdio" ? "stdio" : type === "http" || type === "sse" ? "http" : "unknown",
+				stage: "connect",
+				failure: status === undefined ? "closed" : "http_status",
+				message: detail,
+				retryable: status === undefined ? true : status === "404" || status === "502" || status === "503",
+				...(status === undefined ? {} : { code: Number(status) }),
+			});
+		};
+	}
+
 	/** Register `serverTools` as what `name` offers on its current attachment; the server is ready from here. */
 	#publishServerTools(name: string, connection: MCPServerConnection, serverTools: MCPToolDefinition[]): void {
-		const reconnect: MCPReconnect = options => this.reconnectServer(name, options);
+		const reconnect = this.#toolReconnect(name);
 		this.#replaceServerTools(
 			name,
 			MCPTool.fromTools(connection, serverTools, reconnect, this.#observeToolCall(name)),
@@ -2227,7 +2254,7 @@ export class MCPManager implements MCPManagerApi {
 			if (callProvoked) this.#callProvokedToolRefreshes.add(name);
 			throw error;
 		}
-		const reconnect: MCPReconnect = options => this.reconnectServer(name, options);
+		const reconnect = this.#toolReconnect(name);
 		const customTools = MCPTool.fromTools(connection, serverTools, reconnect, this.#observeToolCall(name));
 		if (callProvoked) this.#scopeAddedTools(name, customTools);
 

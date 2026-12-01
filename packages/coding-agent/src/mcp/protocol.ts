@@ -52,7 +52,7 @@ export function isModernErrorCode(code: unknown): boolean {
 }
 
 /** Identity zeta reports in `_meta` on every request. */
-export const MCP_CLIENT_INFO: MCPImplementation = { name: "zeta-coding-agent", version: "1.0.0" };
+export const MCP_CLIENT_INFO: MCPImplementation = { name: "zeta", version: "1.0.0" };
 
 /**
  * Capabilities zeta declares on every request. Roots are the only server ask it

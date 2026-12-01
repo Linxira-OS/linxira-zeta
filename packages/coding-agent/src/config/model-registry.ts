@@ -606,6 +606,10 @@ export class ModelRegistry {
 	#catalogMetricRowKeys = new Set<string>();
 	#internedStaticModels: Map<string, Model<Api>> = new Map();
 	#providerLookupSnapshots: Map<string, Model<Api>[]> = new Map();
+	/** Credential generation the lookup snapshots were composed under; a login/logout may enable or disable hooks. */
+	#providerLookupCredentialGeneration: number | undefined;
+	/** Refresh passes currently awaiting discovery; their landing may replace any provider's projected rows. */
+	#refreshPasses = 0;
 	#fullKindSnapshots = new WeakMap<Model<Api>[], Partial<Record<ModelKind, Model<Api>[]>>>();
 	#customProviderApiKeys: Map<string, string> = new Map();
 	// Every command-backed (`!cmd`) config value a provider carries — apiKey plus
@@ -1989,6 +1993,7 @@ export class ModelRegistry {
 				this.#warnModelModifierFailure(providerName, error instanceof Error ? error.message : String(error));
 			}
 		}
+		this.#providerLookupCredentialGeneration = this.authStorage.credentials.generation;
 		return projected;
 	}
 
@@ -2250,7 +2255,9 @@ export class ModelRegistry {
 		const unprojected = this.#projectBaseModels(this.#composeBaseModels(compositionFilter), compositionFilter);
 		const projected = this.#finalizeModels(this.#applyRuntimeModelModifiers(unprojected));
 		const selected = projectFullCatalog ? projected.filter(model => providerFilter.has(model.provider)) : projected;
-		return this.#internStaticModels(selected);
+		// Hook output is transient — it reads live credentials and may differ between
+		// runs — so interning it by provider/id would serve one run's row forever.
+		return projectFullCatalog ? selected : this.#internStaticModels(selected);
 	}
 
 	#ensureFullSnapshot(prewarmedStandard?: Model<Api>[]): Model<Api>[] {
@@ -2999,9 +3006,11 @@ export class ModelRegistry {
 		providerFilter?: ReadonlySet<string>,
 		credentialScoped?: CredentialScopedCacheDiscovery,
 	): Promise<void> {
+		this.#refreshPasses++;
 		try {
 			await this.#runRuntimeDiscoveries(strategy, providerFilter, credentialScoped);
 		} finally {
+			this.#refreshPasses--;
 			// Mirrors follow every discovery-layer change the pass made, including failure states.
 			this.#scheduleMirrorFlush();
 		}
@@ -4315,7 +4324,7 @@ export class ModelRegistry {
 	 */
 	contextWindowTiers(model: { provider: string; id: string }): ContextWindowTiers | undefined {
 		// Tiers are recorded as the provider's rows compose; compose them first.
-		this.#modelsForProviderLookup(model.provider);
+		this.#modelsForProviderLookup(model.provider, false);
 		return this.#windowTiers.get(contextWindowKey(model));
 	}
 
@@ -4523,17 +4532,38 @@ export class ModelRegistry {
 		return models;
 	}
 
-	#modelsForProviderLookup(provider: string): Model<Api>[] {
-		if (this.#hasFullSnapshot) return this.#models;
+	#modelsForProviderLookup(provider: string, fresh = true): Model<Api>[] {
+		// A modifier runs only while its provider holds OAuth credentials, so a
+		// login/logout can change every provider's projected rows without touching
+		// the catalog inputs. Keep snapshots, the full snapshot included, downstream
+		// of the generation that produced them.
+		if (this.#runtimeModelModifiers.size > 0) {
+			const generation = this.authStorage.credentials.generation;
+			if (this.#providerLookupCredentialGeneration === undefined) {
+				this.#providerLookupCredentialGeneration = generation;
+			} else if (this.#providerLookupCredentialGeneration !== generation) {
+				this.#providerLookupCredentialGeneration = generation;
+				this.#providerLookupSnapshots.clear();
+				if (this.#hasFullSnapshot) {
+					this.#models = this.#finalizeModels(this.#applyRuntimeModelModifiers(this.#unprojectedModels));
+				}
+			}
+		}
+		// While a refresh is awaiting discovery, its landing may replace any
+		// provider's projected rows. Compose provider-scoped lookups from the
+		// unprojected inputs instead of serving the previous pass's output, and do
+		// not intern that transient projection.
+		const projectingRefresh = fresh && this.#runtimeModelModifiers.size > 0 && this.#refreshPasses > 0;
+		if (this.#hasFullSnapshot && !projectingRefresh) return this.#models;
 		const normalizedProvider = provider.trim().toLowerCase();
 		if (!normalizedProvider) return [];
-		const cached = this.#providerLookupSnapshots.get(normalizedProvider);
+		const cached = projectingRefresh ? undefined : this.#providerLookupSnapshots.get(normalizedProvider);
 		if (cached) return cached;
 		const matchingProviders = new Set(
 			this.#knownStaticProviders().filter(candidate => candidate.toLowerCase() === normalizedProvider),
 		);
 		const models = this.#composeStaticModels(matchingProviders);
-		this.#providerLookupSnapshots.set(normalizedProvider, models);
+		if (!projectingRefresh) this.#providerLookupSnapshots.set(normalizedProvider, models);
 		return models;
 	}
 
@@ -5142,7 +5172,7 @@ export class ModelRegistry {
 			this.#runtimeProviderOverrides.get(provider)?.baseUrl ?? this.#providerOverrides.get(provider)?.baseUrl;
 		if (override !== undefined) return override;
 		let fallback: string | undefined;
-		for (const model of this.#modelsForProviderLookup(provider)) {
+		for (const model of this.#modelsForProviderLookup(provider, false)) {
 			if (model.provider !== provider || !model.baseUrl) continue;
 			if (modelKind(model) === "chat") return model.baseUrl;
 			fallback ??= model.baseUrl;

@@ -20,13 +20,12 @@ async function runProbe(
 	for (const key of ["ZETA_CODING_AGENT_DIR", "ZETA_PROFILE", "PI_PROFILE", "ZETA_CONFIG_DIR"]) {
 		delete env[key];
 	}
-	// XDG is honored only on Linux/macOS; elsewhere point the config root
-	// (home/ZETA_CONFIG_DIR) at the same `<cacheRoot>/omp` layout.
-	if (process.platform === "win32") {
-		env.HOME = cacheRoot;
-		env.USERPROFILE = cacheRoot;
-		env.ZETA_CONFIG_DIR = "omp";
-	}
+	// Point every platform's config root at the same `<cacheRoot>/zeta` layout:
+	// XDG cache resolution on Linux/macOS looks for `$XDG_CACHE_HOME/zeta`, while
+	// Windows (and a non-XDG home) joins HOME + ZETA_CONFIG_DIR.
+	env.HOME = cacheRoot;
+	env.USERPROFILE = cacheRoot;
+	env.ZETA_CONFIG_DIR = "zeta";
 	const proc = Bun.spawn([process.execPath, script, ...args], {
 		cwd: path.resolve(import.meta.dir, "../.."),
 		env,
@@ -50,7 +49,7 @@ test("warm extension analysis preserves import rewriting without reparsing", asy
 	const tempDir = TempDir.createSync("@legacy-pi-extension-cache-");
 	tempDirs.push(tempDir);
 	const cacheRoot = tempDir.path();
-	await fs.mkdir(path.join(cacheRoot, "omp"), { recursive: true });
+	await fs.mkdir(path.join(cacheRoot, "zeta"), { recursive: true });
 
 	expect(await runProbe(cacheRoot)).toBe('import value from "./dependency.js?mtime=7";\n');
 
@@ -64,7 +63,7 @@ test("warm CommonJS classification of type-less script dependencies does not rep
 	const tempDir = TempDir.createSync("@legacy-pi-extension-cjs-cache-");
 	tempDirs.push(tempDir);
 	const cacheRoot = path.join(tempDir.path(), "cache");
-	await fs.mkdir(path.join(cacheRoot, "omp"), { recursive: true });
+	await fs.mkdir(path.join(cacheRoot, "zeta"), { recursive: true });
 	// No `type` in package.json forces the source-level CommonJS syntax check
 	// on `dep.js`, the path every type-less npm dependency takes.
 	const extensionDir = path.join(tempDir.path(), "extension");
@@ -85,7 +84,7 @@ test("legacy extension parse cache drops obsolete CommonJS export-analysis colum
 	const tempDir = TempDir.createSync("@legacy-pi-extension-cache-schema-");
 	tempDirs.push(tempDir);
 	const cacheRoot = tempDir.path();
-	const cachePath = path.join(cacheRoot, "omp", "cache", "legacy-pi-extension-cache.db");
+	const cachePath = path.join(cacheRoot, "zeta", "cache", "legacy-pi-extension-cache.db");
 	await fs.mkdir(path.dirname(cachePath), { recursive: true });
 
 	const seed = new Database(cachePath, { create: true });
@@ -115,7 +114,7 @@ test("legacy extension parse cache opens in WAL mode (#9549)", async () => {
 	const tempDir = TempDir.createSync("@legacy-pi-extension-cache-wal-");
 	tempDirs.push(tempDir);
 	const cacheRoot = tempDir.path();
-	await fs.mkdir(path.join(cacheRoot, "omp"), { recursive: true });
+	await fs.mkdir(path.join(cacheRoot, "zeta"), { recursive: true });
 
 	await runProbe(cacheRoot);
 
@@ -123,7 +122,7 @@ test("legacy extension parse cache opens in WAL mode (#9549)", async () => {
 	// default delete-journal mode serialized cache writes behind per-entry
 	// journal create/delete + fsync and blocked startup for ~20s under
 	// concurrent omp processes.
-	const cachePath = path.join(cacheRoot, "omp", "cache", "legacy-pi-extension-cache.db");
+	const cachePath = path.join(cacheRoot, "zeta", "cache", "legacy-pi-extension-cache.db");
 	const db = new Database(cachePath);
 	try {
 		const mode = db.query<{ journal_mode: string }, []>("PRAGMA journal_mode").get()?.journal_mode;
@@ -137,7 +136,7 @@ test("oversized-cache eviction keeps the parse cache usable when a concurrent pr
 	const tempDir = TempDir.createSync("@legacy-pi-extension-cache-evict-");
 	tempDirs.push(tempDir);
 	const cacheRoot = tempDir.path();
-	const cachePath = path.join(cacheRoot, "omp", "cache", "legacy-pi-extension-cache.db");
+	const cachePath = path.join(cacheRoot, "zeta", "cache", "legacy-pi-extension-cache.db");
 	await fs.mkdir(path.dirname(cachePath), { recursive: true });
 
 	// Seed a cache whose main db file exceeds the 8 MiB eviction cap.
@@ -177,7 +176,7 @@ test("relaunching with an unchanged extension adds no Bun transpiler cache entri
 	const cacheRoot = path.join(tempDir.path(), "cache");
 	const transpilerCache = path.join(tempDir.path(), "transpiler-cache");
 	const entry = path.join(tempDir.path(), "extension", "index.ts");
-	await fs.mkdir(path.join(cacheRoot, "omp"), { recursive: true });
+	await fs.mkdir(path.join(cacheRoot, "zeta"), { recursive: true });
 	await fs.mkdir(transpilerCache, { recursive: true });
 	// Bun caches only sources above a size floor (50 KiB in older releases). The
 	// entry is the module whose relative import the loader rewrites with a tag.
