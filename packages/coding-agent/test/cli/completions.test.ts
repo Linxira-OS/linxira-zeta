@@ -111,7 +111,7 @@ describe.skipIf(!hasBash)("Bash path completion", () => {
 compopt() { :; }
 COMP_WORDS=(zeta "$@")
 COMP_CWORD=2
-_omp
+_zeta
 printf '%s\\n' "\${COMPREPLY[@]}"
 `;
 		const result = Bun.spawnSync(["bash", "--noprofile", "--norc", "-c", script, "bash", arg, prefix], {
@@ -142,7 +142,7 @@ describe.skipIf(!hasZsh)("zsh action helper under _arguments' calling convention
 		try {
 			// `command zetacode` bypasses shell functions, so the stub must be an
 			// executable on PATH.
-			const bin = path.join(dir, "zeta");
+			const bin = path.join(dir, "zetacode");
 			fs.writeFileSync(bin, `#!/bin/sh\nprintf '%s\\n' "$*" >> "${dir}/argv.log"\n`, { mode: 0o755 });
 			fs.writeFileSync(
 				path.join(dir, "harness.zsh"),

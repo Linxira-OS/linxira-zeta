@@ -81,7 +81,7 @@ export interface BuildProduct {
 
 /** zeta's standalone binary, named like its GitHub release asset: `zetacode-darwin-arm64`, `zetacode-windows-x64.exe`. */
 export const ZETA_BUILD: BuildProduct = {
-	id: "omp",
+	id: "zeta",
 	fileName: host => `${APP_NAME}-${host.asset}${host.windows ? ".exe" : ""}`,
 };
 
