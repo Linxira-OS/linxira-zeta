@@ -33,7 +33,7 @@ import { createGzip } from "node:zlib";
 import type { AgentMessage } from "@linxiraos/pi-agent-core";
 import type { ProviderPayload } from "@linxiraos/pi-ai";
 import { isReplayTurnBoundary, isSurvivingAssistant } from "@linxiraos/pi-ai/providers/transform-messages";
-import { isReasoningSourceSignature } from "@linxiraos/pi-ai/utils/reasoning-source";
+import { isReasoningSourceSignature, parseReasoningDetailsSignature } from "@linxiraos/pi-ai/utils/reasoning-source";
 import { isRecord, readLines, tryParseJson } from "@linxiraos/pi-utils";
 import { convertMessagesForContextView } from "../session/messages";
 import { buildSessionContext } from "../session/session-context";
@@ -105,6 +105,12 @@ function stripBlock(block: Record<string, unknown>): boolean {
 	switch (block.type) {
 		case "thinking": {
 			const signature = block.thinkingSignature;
+			const envelope = typeof signature === "string" ? parseReasoningDetailsSignature(signature) : undefined;
+			if (envelope?.field) {
+				block.thinkingSignature = envelope.field;
+				drop(block, ["itemId"]);
+				return true;
+			}
 			const opaque = typeof signature === "string" && !isReasoningSourceSignature(signature);
 			return drop(block, opaque ? ["thinkingSignature", "itemId"] : ["itemId"]);
 		}
