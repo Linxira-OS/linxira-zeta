@@ -118,7 +118,7 @@ on:
             type: boolean
             default: false
          browser_tests:
-            description: "Run the coding-agent browser/Chromium bucket (otherwise nightly schedule and release-state runs only)"
+            description: "Run the coding-agent browser/Chromium bucket (otherwise nightly schedule and manual runs only)"
             type: boolean
             default: false
          # Historical override for the 1.5.2 assets-only review. Normal
@@ -989,7 +989,7 @@ jobs:
       # before investigating.
       # Same class (2026-10-17): launch/broker-endpoint-loss — see the
       # concurrency note on the test step. The browser-relay suites that used to
-      # flake here now live in `test_coding_agent_browser` (nightly/release).
+      # flake here now live in `test_coding_agent_browser` (nightly/manual).
       strategy:
          fail-fast: false
          matrix:
@@ -1148,7 +1148,7 @@ jobs:
       # tail of the per-push native bucket. Local full runs still cover them
       # (`coding-agent-heavy` includes the bucket).
       if: ${{ !cancelled() && needs.native_addons.result == 'success' &&
-         (needs.release_metadata.outputs.is-release == 'true' || github.event_name == 'schedule' || inputs.browser_tests == true) }}
+         (github.event_name == 'schedule' || inputs.browser_tests == true) }}
       runs-on: ubuntu-22.04
       timeout-minutes: 35
       steps:
@@ -1225,7 +1225,6 @@ jobs:
             native_addons,
             native_addons_cross,
             install_methods,
-            test_coding_agent_browser,
          ]
       runs-on: ubuntu-22.04
       steps:
@@ -1248,17 +1247,9 @@ jobs:
          # publishing, never ordinary CI.
          - name: Check generated clippy config
            run: bun scripts/gen-clippy-bazelrc.ts --check
-         # `test_coding_agent_browser` is release-state-only (skipped on push/PR),
-         # so unlike the other buckets its result is not already covered by the
-         # green push run `scripts/release-v2.ts` verified before tagging. A
-         # skipped prerequisite never appears as a failure, and the gate's `if`
-         # only rejects failure/cancelled — assert `success` explicitly so a
-         # skipped browser bucket fails the gate instead of silently shipping.
-         - name: Assert the browser bucket ran
-           if: ${{ needs.test_coding_agent_browser.result != 'success' }}
-           run: |
-              echo "::error::test_coding_agent_browser result is '${{ needs.test_coding_agent_browser.result }}', not 'success' — the release gate requires the browser/Chromium bucket"
-              exit 1
+         # The WebKit/relay browser bucket runs on its own schedule and explicit
+         # dispatch; it is not a release-gate prerequisite because it depends on
+         # an optional WebKit engine and a live Chrome relay.
          - run: echo "release validation green"
 
    # Builds (does not publish) the Linux-hosted release binaries in parallel
