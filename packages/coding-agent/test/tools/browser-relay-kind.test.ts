@@ -123,8 +123,8 @@ describe("browser prelude relay guidance", () => {
 		"PI_BROWSER_RELAY",
 		"PI_BROWSER_TERN",
 		"PI_BROWSER_CMUX",
-		"TERN_PANE_SOCKET",
-		"TERN_PANE",
+		"ZETA_PANE_SOCKET",
+		"ZETA_PANE",
 		"CMUX_SOCKET_PATH",
 		// Inherited from an interactive omp when the tests run from its bash tool.
 		"PI_TERMINAL_OWNER_PID",
@@ -181,7 +181,7 @@ describe("browser prelude relay guidance", () => {
 			},
 			{
 				settings: {},
-				env: { TERN_PANE_SOCKET: "/tmp/tern.sock", TERN_PANE: "1" },
+				env: { ZETA_PANE_SOCKET: "/tmp/tern.sock", ZETA_PANE: "1" },
 				kind: "tern",
 				says: "zeta's own Tern picture-in-picture instead",
 			},
@@ -215,8 +215,8 @@ describe("resolveBrowserKind in a subagent", () => {
 			settings: Settings.isolated(settings),
 		}) as ToolSession;
 	const pane = {
-		TERN_PANE_SOCKET: "/tmp/tern.sock",
-		TERN_PANE: "1",
+		ZETA_PANE_SOCKET: "/tmp/tern.sock",
+		ZETA_PANE: "1",
 		CMUX_SOCKET_PATH: "/tmp/cmux.sock",
 		PI_BROWSER_WEBKIT: "0",
 	};
