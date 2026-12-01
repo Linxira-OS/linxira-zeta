@@ -2903,7 +2903,7 @@ describe("Settings", () => {
 			const settings = await Settings.init({ cwd: projectDir, agentDir, inMemory: true });
 			expect(cfgSymbolPreset.get(settings)).toBe("unicode");
 			expect(warnSpy).toHaveBeenCalledWith(
-				expect.stringMatching(/Settings: \[OMP\] Failed to parse .*settings\.json/),
+				expect.stringMatching(/Settings: \[Zeta\] Failed to parse .*settings\.json/),
 			);
 
 			warnSpy.mockRestore();
@@ -2915,9 +2915,9 @@ describe("Settings", () => {
 				items: [],
 				all: [],
 				warnings: [
-					`[OMP] Failed to parse ${path.join(tempDir.path(), "home", ".zeta", "agent", "settings.json")}`,
-					"[OMP] Failed to load: boom",
-					`[OMP] Failed to parse ${projectSettingsJson}`,
+					`[Zeta] Failed to parse ${path.join(tempDir.path(), "home", ".zeta", "agent", "settings.json")}`,
+					"[Zeta] Failed to load: boom",
+					`[Zeta] Failed to parse ${projectSettingsJson}`,
 				],
 				providers: [],
 			});
@@ -2935,7 +2935,7 @@ describe("Settings", () => {
 			vi.spyOn(discovery, "loadCapability").mockResolvedValue({
 				items: [],
 				all: [],
-				warnings: [`[OMP] Failed to parse ${rootSettingsJson}`],
+				warnings: [`[Zeta] Failed to parse ${rootSettingsJson}`],
 				providers: [],
 			});
 			const warnSpy = vi.spyOn(logger, "warn").mockImplementation(() => {});
