@@ -66,6 +66,7 @@ import {
 	type WorkerInitPayload,
 	type WorkerOutbound,
 } from "./tab-protocol";
+import { renderTabCall, type TabCallStep } from "./tab-call";
 
 import { cfgBrowserScreenshotDir } from "./settings";
 import { listTernBlocks, noTernBlockError, pickTernBlock } from "./tern/blocks";
@@ -499,7 +500,9 @@ export function listTabs(): ManagedTabInfo[] {
 			continue;
 		}
 		// The browser no longer lists the tab's page: release the name rather than list a tab every call fails on.
-		void forceKillTab(tab.name, `Tab ${JSON.stringify(tab.name)}'s page closed outside omp`).catch(() => undefined);
+		void forceKillTab(tab.name, `Tab ${JSON.stringify(tab.name)}'s page closed outside zetacode`).catch(
+			() => undefined,
+		);
 	}
 	return live.map(tab => ({
 		name: tab.name,
@@ -1258,10 +1261,12 @@ function notAliveMessage(name: string): string {
 
 export async function runInTab(name: string, opts: RunInTabOptions): Promise<RunResultOk> {
 	const model = opts.session.getActiveModel?.();
+	const code =
+		opts.code ?? (opts.callChain === undefined ? "" : renderTabCall(opts.callChain as readonly TabCallStep[]));
 	const result = await runInTabWithSnapshot(
 		name,
 		{
-			code: opts.code ?? "",
+			code,
 			timeoutMs: opts.timeoutMs,
 			signal: opts.signal,
 			session: opts.session,
@@ -1635,7 +1640,7 @@ async function dispatchRun(
 				// A connection-scoped page that closed was closed outside omp: release the tab, as `listTabs` does for a
 				// page the target list no longer shows, instead of re-creating it.
 				if (error.closed && tab.connectionScoped) {
-					const closedOutside = `Tab ${JSON.stringify(name)}'s page closed outside omp`;
+					const closedOutside = `Tab ${JSON.stringify(name)}'s page closed outside zetacode`;
 					if (tabs.get(name) === tab && tab.state === "alive") await forceKillTab(name, closedOutside);
 					throw new ToolError(
 						`${error.message}. ${closedOutside}, so zetacode released the tab; open it again with browser.open()`,
@@ -2753,7 +2758,9 @@ function attachTabWorker(tab: WorkerTabSession, worker: WorkerHandle): void {
 		if (tabs.get(tab.name) !== tab || tab.worker !== worker || tab.state !== "alive" || releaseInflight.has(tab))
 			return;
 		if (!tab.connectionScoped) return;
-		void forceKillTab(tab.name, `Tab ${JSON.stringify(tab.name)}'s page closed outside omp`).catch(() => undefined);
+		void forceKillTab(tab.name, `Tab ${JSON.stringify(tab.name)}'s page closed outside zetacode`).catch(
+			() => undefined,
+		);
 	});
 	let lastError: Error | undefined;
 	worker.onError(error => {

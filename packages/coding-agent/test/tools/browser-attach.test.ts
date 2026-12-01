@@ -1005,7 +1005,7 @@ try {
 
 				const exit = await rejectionOf(prelude.invoke({ action: "run", name, code: END_WORKER }, context));
 				expect(exit instanceof Error ? exit.message : String(exit)).toContain(
-					"the tab's page closed with it, so omp is opening a new page for the tab on a new worker",
+					"the tab's page closed with it, so zetacode is opening a new page for the tab on a new worker",
 				);
 				const after = await prelude.invoke(
 					{
@@ -1030,7 +1030,7 @@ try {
 
 	// Launches real headless Chromium; skipped where Chrome's system libraries are absent.
 	test.skipIf(!CHROMIUM_AVAILABLE)(
-		"releases a connection-scoped tab whose page closed outside omp instead of re-creating it",
+		"releases a connection-scoped tab whose page closed outside zetacode instead of re-creating it",
 		async () => {
 			const launched = sharedHeadless;
 			if (!launched || !("browser" in launched)) throw new Error("Expected a shared Puppeteer browser");
@@ -1051,7 +1051,7 @@ try {
 				const error = await rejectionOf(
 					prelude.invoke({ action: "run", name, code: "return await tab.evaluate(() => 1);" }, context),
 				);
-				expect(error instanceof Error ? error.message : String(error)).toContain("page closed outside omp");
+				expect(error instanceof Error ? error.message : String(error)).toContain("page closed outside zetacode");
 				expect(listTabs().map(tab => tab.name)).not.toContain(name);
 				expect((await launched.browser.pages()).some(candidate => candidate.url() === url)).toBe(false);
 			} finally {
