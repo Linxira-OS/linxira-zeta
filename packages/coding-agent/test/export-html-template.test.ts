@@ -2,7 +2,6 @@ import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import * as fs from "node:fs/promises";
 import * as os from "node:os";
 import * as path from "node:path";
-import { VERSION } from "@linxiraos/pi-utils";
 import { parseHTML } from "@linxiraos/pi-utils/dom";
 import type { BunPlugin } from "bun";
 import { getTemplate } from "../src/export/html/index";
@@ -20,7 +19,7 @@ let bundlePath: string;
 const dependencyStubs: Record<string, string> = {
 	"@linxiraos/pi-stats/trace":
 		'export const buildSessionTraceFromSnapshots = () => { throw new Error("Trace assembly is outside the template probe"); };',
-	"@linxiraos/pi-utils": `export const APP_NAME = "zeta"; export const VERSION = ${JSON.stringify(VERSION)}; export const isEnoent = err => err?.code === "ENOENT"; export const isCompiledBinary = () => false;`,
+	"@linxiraos/pi-utils": `export const APP_NAME = "zeta"; export const isEnoent = err => err?.code === "ENOENT"; export const isCompiledBinary = () => false;`,
 	"../../ui/theme/service":
 		"export const getResolvedThemeColors = async () => ({}); export const getThemeExportColors = async () => ({});",
 	"../../session/sub-sessions": "export const collectSubSessions = async () => ({});",
@@ -80,13 +79,14 @@ afterAll(async () => {
 });
 
 describe("HTML export template", () => {
-	test("source exports inline the viewer but load both shared libraries", async () => {
+	test("source exports inline the viewer and both libraries without remote scripts", async () => {
 		const html = getTemplate();
 		const { document } = parseHTML(html);
-		const scripts = document.querySelectorAll("script[src]");
-		expect(scripts).toHaveLength(2);
-		expect(scripts[0]!.getAttribute("src")).toStartWith("https://stencil.so/assets/zeta/marked.");
-		expect(scripts[1]!.getAttribute("src")).toStartWith("https://stencil.so/assets/zeta/highlight.");
+		expect(document.querySelectorAll("script[src]")).toHaveLength(0);
+		expect(html).not.toContain("stencil.so");
+		expect(html).not.toContain("build.stencil");
+		expect(html).toContain("globalThis.zetaMarkdown");
+		expect(html).toContain("hljs");
 		expect(html).toBe(await runProbe([process.execPath, probePath]));
 	});
 
@@ -122,42 +122,25 @@ describe("HTML export template", () => {
 		);
 		expect(reported).toContain(missingViewer);
 		expect(reported).toContain("Run bun gen:export-viewer");
-		expect(reported).toContain("packages/collab-web/scripts/build-export-viewer.ts");
+		expect(reported).toContain("packages/export-web/scripts/build-export-viewer.ts");
 	});
 
-	test("packaged exports load the version-pinned viewer after both integrity-checked shared libraries", async () => {
+	test("packaged exports inline the same offline viewer as source exports", async () => {
 		const html = await runProbe([process.execPath, bundlePath]);
 		const { document } = parseHTML(html);
-		const scripts = document.querySelectorAll("script[src]");
-		expect(Buffer.byteLength(html)).toBeLessThan(3072);
-		expect(scripts).toHaveLength(3);
-		for (const [index, name] of ["marked", "highlight"].entries()) {
-			const script = scripts[index]!;
-			const url = new URL(script.getAttribute("src")!);
-			expect(url.origin).toBe("https://stencil.so");
-			const match = new RegExp(`^/assets/zeta/${name}\\.([a-f0-9]{8})\\.js$`).exec(url.pathname);
-			expect(match).not.toBeNull();
-			const integrity = script.getAttribute("integrity");
-			expect(integrity).toMatch(/^sha256-[A-Za-z0-9+/]{43}=$/);
-			expect(Buffer.from(integrity!.slice("sha256-".length), "base64").toHex()).toStartWith(match![1]!);
-		}
-		expect(scripts[2]!.getAttribute("src")).toBe(
-			`https://build.stencil.so/web/zeta/${encodeURIComponent(VERSION)}/${viewerAsset.file}`,
-		);
-		expect(scripts[2]!.getAttribute("integrity")).toBe(viewerAsset.integrity);
-		for (const script of scripts) {
-			expect(script.getAttribute("crossorigin")).toBe("anonymous");
-			expect(script.hasAttribute("defer")).toBe(true);
-		}
+		expect(document.querySelectorAll("script[src]")).toHaveLength(0);
+		expect(html).not.toContain("stencil.so");
+		expect(html).not.toContain("build.stencil");
+		expect(Buffer.byteLength(html)).toBeGreaterThan(800_000);
 	});
 
-	test("npm-style bundle and compiled binary export identical hosted HTML from an unrelated directory", async () => {
+	test("npm-style bundle and compiled binary export identical offline HTML from an unrelated directory", async () => {
 		const expected = await runProbe([process.execPath, bundlePath]);
 		expect(await runProbe([compiledPath])).toBe(expected);
 		expect(await fs.readdir(bundleDir)).toEqual([path.basename(bundlePath)]);
 	});
 
-	test("npm packages keep the tiny loader and metadata but omit hosted viewer source assets", async () => {
+	test("npm packages ship the inline viewer and omit hosted viewer source assets", async () => {
 		const productionDir = path.join(tempRoot, "production-bundle");
 		const staleAsset = path.join(productionDir, "template-stale.css");
 		await Bun.write(staleAsset, "obsolete viewer sidecar");
@@ -190,11 +173,7 @@ describe("HTML export template", () => {
 		const packDir = path.join(packWorkspace, packageRel);
 		await Bun.write(path.join(packDir, "package.json"), Bun.file(path.join(packageDir, "package.json")));
 		await fs.cp(productionDir, path.join(packDir, "dist"), { recursive: true });
-		const hostedAssets = ["shell.html", "template.css", "template.js", "share-loader.js"];
-		for (const name of ["template.html.txt", "viewer.generated.json", ...hostedAssets]) {
-			const relative = path.join("src/export/html", name);
-			await Bun.write(path.join(packDir, relative), Bun.file(path.join(packageDir, relative)));
-		}
+		await fs.cp(path.join(packageDir, "src/export/html"), path.join(packDir, "src/export/html"), { recursive: true });
 		const pack = Bun.spawn([process.execPath, "pm", "pack", "--dry-run", "--ignore-scripts"], {
 			cwd: packDir,
 			stdin: "ignore",
@@ -210,7 +189,10 @@ describe("HTML export template", () => {
 		const packed = Array.from(packOut.matchAll(/^packed \S+ (.+)$/gm), match => match[1]);
 		expect(packed).toContain("src/export/html/template.html.txt");
 		expect(packed).toContain("src/export/html/viewer.generated.json");
-		for (const name of hostedAssets) {
+		expect(packed).toContain("src/export/html/viewer.generated.ts");
+		expect(packed).toContain("src/export/html/vendor/marked.min.js");
+		expect(packed).toContain("src/export/html/vendor/highlight.min.js");
+		for (const name of ["shell.html", "template.css", "template.js", "share-loader.js"]) {
 			expect(packed).not.toContain(`src/export/html/${name}`);
 		}
 		expect(packed.filter(file => /^dist\/(template-|tool-views\.|marked\.|highlight\.)/.test(file))).toEqual([]);

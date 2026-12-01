@@ -3,7 +3,7 @@ import * as path from "node:path";
 import { buildSessionTraceFromSnapshots } from "@linxiraos/pi-stats/trace";
 import type { SessionTrace } from "@linxiraos/pi-stats/types";
 import type { AgentState } from "@linxiraos/pi-agent-core";
-import { APP_NAME, isCompiledBinary, isEnoent, VERSION } from "@linxiraos/pi-utils";
+import { APP_NAME, isCompiledBinary, isEnoent } from "@linxiraos/pi-utils";
 import type { SessionEntry, SessionHeader } from "../../session/session-entries";
 import { SessionManager } from "../../session/session-manager";
 import { collectSubSessions, type SubSession } from "../../session/sub-sessions";
@@ -12,6 +12,8 @@ import { writeBase64Json } from "./payload";
 import templateHtml from "./template.html.txt" with { type: "text" };
 import viewerAsset from "./viewer.generated.json" with { type: "json" };
 import { viewerSource } from "./viewer.generated";
+import highlightJs from "./vendor/highlight.min.js" with { type: "text" };
+import markedJs from "./vendor/marked.min.js" with { type: "text" };
 import { exportThemeStyles, webExportThemeVars } from "./web-palette";
 import { getResolvedThemeColors, getThemeExportColors } from "../../ui/theme/service";
 
@@ -20,7 +22,13 @@ export { type ExportThemeNames, parseExportArgs } from "./args";
 let cachedTemplate: string | undefined;
 const SESSION_DATA_MARKER = "{{SESSION_DATA}}";
 
-/** Create an export document with a checkout viewer or an integrity-pinned release viewer. */
+/** Inline a classic script and prevent its text from closing the surrounding tag. */
+function inlineScript(source: string): string {
+	const escaped = source.replace(/<\/script/gi, match => `<\\/${match.slice(2)}`);
+	return `<script>${escaped}</script>`;
+}
+
+/** Create a self-contained export document with every library and the viewer inlined. */
 export function getTemplate(): string {
 	if (cachedTemplate) return cachedTemplate;
 	const sourceCheckout =
@@ -28,31 +36,30 @@ export function getTemplate(): string {
 		!process.env.PI_BUNDLED &&
 		!import.meta.dir.split(/[\\/]/).includes("node_modules") &&
 		fs.existsSync(path.join(import.meta.dir, "shell.html"));
-	let viewerScript: string;
+	let viewer: string;
 	if (sourceCheckout) {
 		const viewerPath = path.resolve(import.meta.dir, "../../../export-assets", viewerAsset.file);
-		let viewer: string;
 		try {
 			viewer = fs.readFileSync(viewerPath, "utf8");
 		} catch (err) {
 			if (isEnoent(err)) {
 				throw new Error(
-					`Development export viewer not found: ${viewerPath}. Run bun gen:export-viewer (packages/collab-web/scripts/build-export-viewer.ts).`,
+					`Development export viewer not found: ${viewerPath}. Run bun gen:export-viewer (packages/export-web/scripts/build-export-viewer.ts).`,
 				);
 			}
 			throw err;
 		}
-		// Inline classic scripts run before deferred external scripts. Wait for
-		// both shared libraries, and prevent embedded text from closing the tag.
-		const escaped = viewer.replace(/<\/script/gi, match => `<\\/${match.slice(2)}`);
-		viewerScript = `<script>window.addEventListener("DOMContentLoaded",function(){\n${escaped}\n});</script>`;
 	} else {
-		// Compiled installs carry the generated viewer; inline it so export never
-		// loads Stencil's upstream assets.
-		const escaped = viewerSource.replace(/<\/script/gi, match => `<\\/${match.slice(2)}`);
-		viewerScript = `<script>window.addEventListener("DOMContentLoaded",function(){\n${escaped}\n});</script>`;
+		// Compiled installs carry the generated viewer, so exports never load a CDN.
+		viewer = viewerSource;
 	}
-	cachedTemplate = templateHtml.replace("<viewer-script/>", () => viewerScript);
+	// The viewer resolves `zetaMarkdown.Marked`; the vendored browser build
+	// exposes the same constructor on `marked`. Bridge it before the viewer runs.
+	const markdownBootstrap = `${markedJs}\n;globalThis.zetaMarkdown={Marked:(globalThis.marked&&(globalThis.marked.Marked||globalThis.marked))};`;
+	cachedTemplate = templateHtml
+		.replace("<template-marked/>", () => inlineScript(markdownBootstrap))
+		.replace("<template-highlight/>", () => inlineScript(highlightJs))
+		.replace("<viewer-script/>", () => inlineScript(viewer));
 	return cachedTemplate;
 }
 
