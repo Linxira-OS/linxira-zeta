@@ -5216,7 +5216,7 @@ func (v *PromptStatus) UnmarshalJSON(data []byte) error {
 // Failure detail of a `prompt_result` with `status: "error"`.
 type PromptError struct {
 	Message string `json:"message"`
-	// Transient: resubmitting later may succeed (omp's own retries are exhausted).
+	// Transient: resubmitting later may succeed (zeta's own retries are exhausted).
 	Retryable  bool    `json:"retryable"`
 	Provider   *string `json:"provider,omitempty"`
 	Model      *string `json:"model,omitempty"`
@@ -8798,7 +8798,7 @@ type GetModelPickerCommand struct {
 	Limit *int64 `json:"limit,omitempty"`
 }
 
-// GetModelPicker sends "get_model_picker": Model picker rows ordered and ranked as omp's session model picker shows them; a query starting with `@` lists quick roles.
+// GetModelPicker sends "get_model_picker": Model picker rows ordered and ranked as zeta's session model picker shows them; a query starting with `@` lists quick roles.
 func (c Commands) GetModelPicker(ctx context.Context, p GetModelPickerCommand) (ModelPickerResult, error) {
 	var out ModelPickerResult
 	err := c.call(ctx, "get_model_picker", p, 0, &out)

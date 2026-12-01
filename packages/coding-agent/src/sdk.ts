@@ -329,44 +329,43 @@ import {
 	toReasoningEffort,
 } from "./thinking/levels";
 import { type ConfiguredThinkingLevel } from "./utils/render-utils";
+import { EditTool } from "./edit";
+import { discoverStartupLspServers, type LspStartupServerInfo, warmupLspServers } from "./lsp/servers";
+import { TaskTool } from "./task";
+import { WebSearchTool } from "./web/search";
+import { BashTool } from "./tools/bash";
+import { releaseComputerSessionsForOwner } from "./tools/computer/owner-state";
+import { defaultLoadModeForToolName } from "./tools/essential-tools";
+import { EvalTool } from "./tools/eval";
+import { GlobTool } from "./tools/glob";
+import { GrepTool } from "./tools/grep";
+import { ReadTool } from "./tools/read";
 import {
-	BashTool,
 	BUILTIN_TOOLS,
 	createTools,
-	createVibeTools,
 	createToolCommandState,
 	type DeferredDiagnosticsEntry,
-	defaultLoadModeForToolName,
-	discoverStartupLspServers,
-	EditTool,
-	EvalTool,
-	GlobTool,
-	GrepTool,
 	HIDDEN_TOOLS,
 	isBuiltinTaskPlanned,
-	isMountableAsToolCommand,
-	type LspStartupServerInfo,
-	listToolCommands,
-	planToolCommandPromptDocs,
-	ReadTool,
-	releaseComputerSessionsForOwner,
-	renderToolCommandPromptDocs,
 	resolveBuiltinToolPlan,
-	resolveMountedToolCommandExecutable,
 	SETTINGS_GATED_BUILTIN_TOOL_NAMES,
-	SPECIAL_TOOL_NAMES,
-	specialToolApplies,
-	supportsExternalThinking,
 	type Tool,
 	type ToolSession,
-	TaskTool,
-	ToolConversationState,
-	WebSearchTool,
-	WriteTool,
-	warmupLspServers,
+} from "./tools/registry";
+import { SPECIAL_TOOL_NAMES, specialToolApplies } from "./tools/special-tools";
+import { supportsExternalThinking } from "./tools/think";
+import {
+	isMountableAsToolCommand,
+	listToolCommands,
+	planToolCommandPromptDocs,
+	renderToolCommandPromptDocs,
+	resolveMountedToolCommandExecutable,
 	toolCommandEntries,
 	toolCommandHostAvailable,
-} from "./tools";
+} from "./tools/tool-commands";
+import { ToolConversationState } from "./tools/tool-state";
+import { WriteTool } from "./tools/write";
+import { createVibeTools } from "./tools/vibe";
 import {
 	createModelJobCaptionWriter,
 	createModelJobWidgetAuthor,
@@ -376,9 +375,9 @@ import {
 	type ModelJobWidgetAuthorOptions,
 	resolveToolCallIntent,
 } from "./job-widgets";
-import { createBrowserPrelude } from "./tools/browser";
+import { createBrowserPrelude } from "./tools/browser/host-prelude";
 import { isMCPToolName, normalizeToolNames, presentationOrder } from "./tools/builtin-names";
-import { createComputerPrelude } from "./tools/computer";
+import type * as ComputerPreludeModule from "./tools/computer";
 import { createRatchetPrelude } from "./ratchet/prelude-definition";
 import { createArchivePrelude } from "./archive/prelude-definition";
 import { ToolContextStore } from "./tools/context";
@@ -2451,8 +2450,7 @@ async function createAgentSessionScoped(options: CreateAgentSessionOptions): Pro
 		return hydration;
 	};
 	let fullStartupModelCaches: Promise<void> | undefined;
-	const hydrateFullStartupModelCaches = () =>
-		(fullStartupModelCaches ??= startStartupModelCacheHydration());
+	const hydrateFullStartupModelCaches = () => (fullStartupModelCaches ??= startStartupModelCacheHydration());
 	// Start local cache I/O while cwd discovery runs, but wait for the journal
 	// before naming resume providers. Unknown or unqualified selectors widen.
 	const startupDefaultRole = defaultRoleValue;
@@ -3123,6 +3121,7 @@ async function createAgentSessionScoped(options: CreateAgentSessionOptions): Pro
 				builtins.push(browserPrelude);
 			}
 			if (cfgComputerEnabled.get(settings)) {
+				const { createComputerPrelude } = require("./tools/computer") as typeof ComputerPreludeModule;
 				computerPrelude ??= createComputerPrelude(toolSession);
 				builtins.push(computerPrelude);
 			}
@@ -5788,7 +5787,10 @@ async function createAgentSessionScoped(options: CreateAgentSessionOptions): Pro
 		// Owned only when this session created the manager; subagents receive a
 		// parent's manager via `options.mcpManager` and MUST NOT disconnect it.
 		// Settings can opt into a synchronous startup reader while other setup yields.
-		if (!fullStartupModelCaches && (cfgAdvisorEnabled.get(settings) || modelGrantAdvertisementNeedsCatalog(settings))) {
+		if (
+			!fullStartupModelCaches &&
+			(cfgAdvisorEnabled.get(settings) || modelGrantAdvertisementNeedsCatalog(settings))
+		) {
 			await hydrateFullStartupModelCaches();
 		}
 		// Advisor spend recorded before this resume is restored off the critical
