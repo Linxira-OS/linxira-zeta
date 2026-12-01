@@ -16,10 +16,14 @@ async function writeFile(filePath: string, content: string): Promise<void> {
 describe("Claude Code slash command discovery", () => {
 	let root = "";
 	let project = "";
+	let originalForeignSources: string | undefined;
 
 	beforeEach(async () => {
 		clearFsCache();
 		resetSettingsForTest();
+		// `.claude/` is a foreign project source: this fixture is the approval.
+		originalForeignSources = process.env.ZETA_FOREIGN_PROJECT_SOURCES;
+		process.env.ZETA_FOREIGN_PROJECT_SOURCES = "claude";
 		root = await fs.mkdtemp(path.join(os.tmpdir(), "omp-claude-commands-"));
 		project = path.join(root, "project");
 		await fs.mkdir(path.join(project, ".git"), { recursive: true });
@@ -28,6 +32,8 @@ describe("Claude Code slash command discovery", () => {
 	afterEach(async () => {
 		clearFsCache();
 		resetSettingsForTest();
+		if (originalForeignSources === undefined) delete process.env.ZETA_FOREIGN_PROJECT_SOURCES;
+		else process.env.ZETA_FOREIGN_PROJECT_SOURCES = originalForeignSources;
 		await removeWithRetries(root);
 	});
 

@@ -2692,6 +2692,11 @@ export const ZH_SETTING_TEXTS: Partial<Record<SettingPath, { label: string; desc
 		description:
 			"当智能体停止时提醒它 bash 调用遗留的进程（`cmd &`、`nohup`），并在会话结束时杀掉 `&` 启动的进程，除非注册为服务；RPC 模式关闭",
 	},
+	"wait.idleTimeout": {
+		label: "等待空闲超时",
+		description:
+			"`wait` 在等待智能体自己的后台任务或服务且没有新进展时阻塞多久后返回仍在运行的快照。ladder：默认，5 秒，背靠背等待时为 4 分钟。时长：每次都使用该固定窗口。none：只有任务或服务结束、收到消息、转向或中断才结束等待。等待回复始终保持 ladder",
+	},
 };
 export type ZetaSettingsZhOverlay = typeof ZH_SETTING_TEXTS;
 
@@ -6260,6 +6265,19 @@ export const ZH_OPTION_TEXTS: Partial<Record<string, { label: string; descriptio
 	},
 	"compaction.handoffTimeoutSeconds::1800": {
 		label: "30 分钟",
+	},
+	"wait.idleTimeout::ladder": {
+		label: "阶梯",
+		description: "默认；先 5 秒，背靠背等待时 4 分钟",
+	},
+	"wait.idleTimeout::1m": { label: "1 分钟" },
+	"wait.idleTimeout::5m": { label: "5 分钟" },
+	"wait.idleTimeout::15m": { label: "15 分钟" },
+	"wait.idleTimeout::30m": { label: "30 分钟" },
+	"wait.idleTimeout::1h": { label: "1 小时" },
+	"wait.idleTimeout::none": {
+		label: "无",
+		description: "一直阻塞，直到任务或服务结束或收到消息",
 	},
 };
 
