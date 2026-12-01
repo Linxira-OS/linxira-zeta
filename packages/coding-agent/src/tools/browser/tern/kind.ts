@@ -21,8 +21,9 @@ export interface TernKind extends TernPane {
 
 /** The Tern pane zetacode runs in, or null outside Tern (`ZETA_PANE_SOCKET` unset or `ZETA_PANE` not a block id). */
 export function resolveTernPane(env: Record<string, string | undefined> = process.env): TernPane | null {
-	const socketPath = env.ZETA_PANE_SOCKET?.trim();
-	const pane = env.ZETA_PANE?.trim();
+	// Zeta Terminal exports the ZETA_* names; upstream Tern exports TERN_*.
+	const socketPath = (env.ZETA_PANE_SOCKET ?? env.TERN_PANE_SOCKET)?.trim();
+	const pane = (env.ZETA_PANE ?? env.TERN_PANE)?.trim();
 	if (!socketPath || !pane || !/^\d+$/.test(pane)) return null;
 	const id = Number(pane);
 	if (!Number.isSafeInteger(id)) return null;
