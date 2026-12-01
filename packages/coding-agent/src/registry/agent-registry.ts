@@ -276,19 +276,10 @@ export class AgentRegistry implements AgentRegistryApi {
 	}
 
 	register(input: RegisterInput): AgentRef {
-		// An id names one live owner. Silently replacing it (the old behavior)
-		// handed `main` to whichever top-level session started last: the previous
-		// session stayed alive but unreachable, and its self-id no longer matched
-		// the ref. Callers that legitimately reuse an id unregister first or go
-		// through registerIfAvailable with the ref they were authorized to revive.
-		if (this.#refs.has(input.id)) {
-			const owner = this.#refs.get(input.id)!;
-			const parent = owner.parentId ? `, parent ${owner.parentId}` : "";
-			throw new Error(
-				`Agent id "${input.id}" is already registered (kind ${owner.kind}${parent}, status ${owner.status}); ` +
-					"an agent id is never silently replaced.",
-			);
-		}
+		// Reusing an id mints a new generation and replaces the previous ref.
+		// Heartbeats and lifecycle updates carry the ref they were authorized
+		// for (`expected`), so a late update from the old owner is ignored
+		// instead of writing into the new occupant.
 		const now = Date.now();
 		const ref: AgentRef = {
 			id: input.id,
