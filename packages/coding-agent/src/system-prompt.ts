@@ -1227,8 +1227,12 @@ export async function buildSystemPrompt(options: BuildSystemPromptOptions = {}):
 	// Claim delivery only when the rendered block 0 actually carries the xd://
 	// section, so a template that references {{xdevDocs}} keeps mount-notice
 	// dedupe while one that omits it stays honest.
+	const catalogRendered =
+		toolCommandDocs.trim().length > 0
+			? rendered.text.includes(toolCommandDocs.trim())
+			: rendered.text.includes("xd://");
 	const toolCommandCatalogNames =
-		!resolvedCustomPrompt && mountedCommands.length > 0 && rendered.text.includes("xd://")
+		!resolvedCustomPrompt && mountedCommands.length > 0 && catalogRendered
 			? mountedCommands.map(mounted => mounted.name)
 			: undefined;
 	return {
