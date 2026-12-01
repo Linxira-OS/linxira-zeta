@@ -786,6 +786,23 @@ function renderSteeringEnvelope(message: string): string {
 	return prompt.render(userInterjectionTemplate, { message });
 }
 
+function isUserAttributedCollabPrompt(message: AgentMessage): boolean {
+	return (
+		message.role === "custom" && message.customType === COLLAB_PROMPT_MESSAGE_TYPE && message.attribution === "user"
+	);
+}
+
+function wrapCollabPromptForModel(message: CustomMessage): UserMessage {
+	const raw = typeof message.content === "string" ? message.content : getArrayContentText(message.content);
+	const images = typeof message.content === "string" ? [] : getArrayContentImages(message.content);
+	return {
+		role: "user",
+		content: [{ type: "text", text: renderSteeringEnvelope(raw) }, ...images],
+		attribution: "user",
+		timestamp: message.timestamp,
+	};
+}
+
 function getArrayContentText(content: (TextContent | ImageContent)[]): string {
 	let firstText: string | undefined;
 	let textParts: string[] | undefined;
@@ -854,10 +871,13 @@ export function wrapSteeringForModel(messages: AgentMessage[]): AgentMessage[] {
 	let wrappedMessages: AgentMessage[] | undefined;
 	for (let i = 0; i < messages.length; i++) {
 		const message = messages[i];
-		if (!isSteeringUserMessage(message)) continue;
+		const collabPrompt = isUserAttributedCollabPrompt(message);
+		if (!isSteeringUserMessage(message) && !collabPrompt) continue;
 		let wrappedMessage = steeringWrapperCache.get(message);
 		if (wrappedMessage === undefined) {
-			wrappedMessage = wrapSteeringUserMessage(message);
+			wrappedMessage = collabPrompt
+				? wrapCollabPromptForModel(message as CustomMessage)
+				: wrapSteeringUserMessage(message as SteeringUserMessage);
 			steeringWrapperCache.set(message, wrappedMessage);
 		}
 		if (wrappedMessage === message) continue;
@@ -1243,6 +1263,10 @@ function convertOne(m: AgentMessage, interruptedNext: boolean): Message[] {
 		}
 		case "custom": {
 			if (!isCustomMessageContent(m.content)) return [];
+			if (isUserAttributedCollabPrompt(m)) {
+				const converted = convertMessageToLlm(wrapCollabPromptForModel(m));
+				return converted ? [converted] : [];
+			}
 			if (isSteeringUserMessage(m)) {
 				const converted = convertMessageToLlm(wrapSteeringUserMessage(m));
 				return converted ? [converted] : [];

@@ -1134,7 +1134,7 @@ export class ModelControls {
 	 */
 	#reapplyThinkingLevel(fallback?: ThinkingLevel): void {
 		this.setThinkingLevel(
-			this.#autoThinking ? AUTO_THINKING : automaticThinkingLevel(this.#model, fallback ?? this.#thinkingLevel),
+			this.#autoThinking ? AUTO_THINKING : automaticThinkingLevel(this.#model, this.#thinkingLevel ?? fallback),
 		);
 	}
 
