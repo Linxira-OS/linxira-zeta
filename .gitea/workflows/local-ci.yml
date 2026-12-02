@@ -14,9 +14,11 @@ name: local-ci
 #        test_ts_native / test_coding_agent_ui / test_coding_agent_runtime /
 #        test_smoke / install_methods / termide_tests / main_tests
 #   裁掉：release_metadata / release_gate / release_binary /
-#        release_product_binaries / release_native_leaves / release_github /
-#        release_npm / release_{main,ide,web_ui,plugin}_packages（发布链，永不在此跑）
-#        desktop_windows、native_addons_cross 的 win32/darwin 腿（Windows/macOS）
+#        release_native_leaves / release_github /
+#        release_npm / release_plugin_packages（发布链，永不在此跑）。
+#        zetaide 与 Terminal 的发布在各自的独立 workflow
+#        （zetaide-release.yml / terminal-release.yml），本镜像不覆盖。
+#        native_addons_cross 的 win32/darwin 腿（Windows/macOS）
 #
 # 与 GitHub 侧刻意保持一致的地方：命令行入口全部走仓库脚本
 # （`bun run ci:test:*`、`bun scripts/*.ts`、`cargo fmt/check/clippy/nextest`），

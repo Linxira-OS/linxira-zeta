@@ -1,0 +1,184 @@
+name: zetaide release
+
+# zetaide is an independent product line: the vendored TermIDE workbench and
+# editor npm packages (@linxiraos/ide*, @linxiraos/editor*) plus the bare
+# zeta-ide-* binaries. It tags `zetaide-vX.Y.Z` and publishes its own GitHub
+# Release; the Zetacode `v*` release no longer builds or uploads any of it.
+#
+# The payload gate runs before both npm dispatches: the committed leaf
+# binaries must report the same product version as the manifests, otherwise a
+# launcher at the new tag would install a binary announcing the old release.
+on:
+   push:
+      tags: ["zetaide-v*"]
+   workflow_dispatch:
+      inputs:
+         tag:
+            description: "Existing zetaide-vX.Y.Z tag to build and release"
+            required: true
+            type: string
+
+permissions:
+   contents: read
+
+concurrency:
+   group: zetaide-release-${{ inputs.tag || github.ref_name }}
+   cancel-in-progress: false
+
+jobs:
+   build_binaries:
+      name: "Build zetaide binary: ${{ matrix.target_id }}"
+      runs-on: ${{ matrix.os }}
+      permissions:
+         contents: read
+      strategy:
+         fail-fast: false
+         matrix:
+            include:
+               - { os: ubuntu-22.04, platform: linux, target_id: zeta-ide-linux-x64, artifact: zeta-ide-linux-x64 }
+               - { os: ubuntu-22.04, platform: win32, target_id: zeta-ide-win-x64, artifact: zeta-ide-win-x64.exe }
+      steps:
+         - uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10 # v6.0.3
+           with:
+              ref: ${{ inputs.tag || github.ref }}
+              fetch-depth: 0
+         - uses: ./.github/actions/bun-install
+         - name: Verify zetaide line version and payload
+           shell: bash
+           run: |
+              set -euo pipefail
+              tag="${{ inputs.tag || github.ref_name }}"
+              bun scripts/release-lines.ts resolve-tag "$tag" --line zetaide --github-output
+              version="${tag#zetaide-v}"
+              bun scripts/check-component-versions.ts --line zetaide --version "$version"
+         - name: Install mingw-w64 cross toolchain
+           if: matrix.platform == 'win32'
+           run: |
+              sudo apt-get update
+              sudo apt-get install -y --no-install-recommends mingw-w64 nasm
+         - name: Resolve Rust toolchain pin
+           id: rust-pin
+           run: |
+              channel="$(sed -n 's/^channel *= *"\(.*\)"/\1/p' termide/rust-toolchain.toml | head -1)"
+              if [ -z "$channel" ]; then
+                 echo "::error::termide/rust-toolchain.toml has no channel pin"
+                 exit 1
+              fi
+              echo "channel=$channel" >> "$GITHUB_OUTPUT"
+         - uses: dtolnay/rust-toolchain@master
+           with:
+              toolchain: ${{ steps.rust-pin.outputs.channel }}
+              components: rustfmt, clippy
+              targets: ${{ matrix.platform == 'win32' && 'x86_64-pc-windows-gnu' || 'x86_64-unknown-linux-gnu' }}
+         - uses: Swatinem/rust-cache@v2
+           with:
+              workspaces: termide
+         - name: Build zetaide binary
+           env:
+              RELEASE_TARGETS: ${{ matrix.target_id }}
+              CARGO_TARGET_X86_64_PC_WINDOWS_GNU_LINKER: ${{ matrix.platform == 'win32' && 'x86_64-w64-mingw32-gcc' || '' }}
+           run: bun run ci:release:build-binaries
+         - name: Verify Windows icon resources
+           if: matrix.platform == 'win32'
+           run: bun scripts/check-windows-icons.ts --binaries "packages/coding-agent/binaries/${{ matrix.artifact }}"
+         - name: Smoke release product binary
+           if: matrix.platform == 'linux'
+           run: |
+              runtime_dir="$(mktemp -d)"
+              HOME="$runtime_dir/home" XDG_DATA_HOME="$runtime_dir/xdg" "packages/coding-agent/binaries/${{ matrix.artifact }}" --version
+         - name: Upload zetaide binary artifact
+           uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+           with:
+              name: zetaide-binary-${{ matrix.target_id }}
+              path: packages/coding-agent/binaries/${{ matrix.target_id }}*
+              if-no-files-found: error
+
+   publish_packages:
+      name: Publish zetaide npm packages
+      runs-on: ubuntu-22.04
+      permissions:
+         contents: read
+         actions: write
+      steps:
+         - uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10 # v6.0.3
+           with:
+              ref: ${{ inputs.tag || github.ref }}
+         - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+         - name: Verify zetaide line version and payload
+           shell: bash
+           run: |
+              set -euo pipefail
+              tag="${{ inputs.tag || github.ref_name }}"
+              bun scripts/release-lines.ts resolve-tag "$tag" --line zetaide --github-output
+              version="${tag#zetaide-v}"
+              bun scripts/check-component-versions.ts --line zetaide --version "$version"
+         # npm trusted publishing binds the workflow FILE that executes the
+         # publish, so dispatch the dedicated workflows instead of calling them
+         # with `uses:` (v1.1.19's E404 lesson). Both must be green before the
+         # GitHub Release is created.
+         - name: Dispatch editor-publish.yml and ide-publish.yml
+           shell: bash
+           env:
+              GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+              TAG: ${{ inputs.tag || github.ref_name }}
+           run: |
+              set -euo pipefail
+              for workflow in editor-publish.yml ide-publish.yml; do
+                 gh workflow run "$workflow" --ref "$TAG"
+                 rid=""
+                 for _ in $(seq 1 30); do
+                    sleep 10
+                    rid=$(gh run list --workflow="$workflow" --limit 20 --json databaseId,headSha \
+                       --jq ".[] | select(.headSha == \"${GITHUB_SHA}\") | .databaseId" 2>/dev/null | head -n1 || true)
+                    [ -n "$rid" ] && break
+                 done
+                 if [ -z "$rid" ]; then
+                    echo "::error::$workflow run never appeared for ${GITHUB_SHA}"
+                    exit 1
+                 fi
+                 gh run watch "$rid" --exit-status --interval 15
+              done
+
+   create_release:
+      name: Create zetaide GitHub Release
+      needs: [build_binaries, publish_packages]
+      runs-on: ubuntu-22.04
+      permissions:
+         contents: write
+      steps:
+         - uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10 # v6.0.3
+           with:
+              ref: ${{ inputs.tag || github.ref }}
+         - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+         - name: Download zetaide binaries
+           uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
+           with:
+              pattern: zetaide-binary-*
+              path: packages/coding-agent/binaries
+              merge-multiple: true
+         - name: Preflight zetaide assets
+           run: |
+              set -euo pipefail
+              count=$(ls packages/coding-agent/binaries/zeta-ide-* 2>/dev/null | wc -l)
+              if [ "$count" -lt 2 ]; then
+                 echo "::error::Expected at least 2 zeta-ide-* product binaries, found $count"
+                 exit 1
+              fi
+         - name: Generate checksums
+           run: |
+              bun run ci:release:checksums SHA256SUMS.txt \
+                packages/coding-agent/binaries/zeta-ide-* \
+                LICENSE \
+                THIRD-PARTY-NOTICES.txt
+         - name: Create zetaide GitHub Release
+           uses: softprops/action-gh-release@3bb12739c298aeb8a4eeaf626c5b8d85266b0e65 # v2.6.2
+           with:
+              tag_name: ${{ inputs.tag || github.ref_name }}
+              name: zetaide ${{ inputs.tag || github.ref_name }}
+              files: |
+                 packages/coding-agent/binaries/zeta-ide-*
+                 LICENSE
+                 THIRD-PARTY-NOTICES.txt
+                 SHA256SUMS.txt
+              generate_release_notes: true
+              make_latest: false

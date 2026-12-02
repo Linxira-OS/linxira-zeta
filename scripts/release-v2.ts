@@ -13,105 +13,39 @@ import { runChangelogFixer } from "./fix-changelogs";
  *
  * Example: bun scripts/release-v2.ts 1.0.8
  *
- * v2 (unified version line): every published @linxiraos/* package rides the
- * release version (see ALL_PACKAGES below — core packages plus the native
- * leaves natives/omptype/wire all become `X.Y.Z`). The root catalog
+ * v2 (runtime lockstep line): every published @linxiraos/* *runtime* package
+ * rides the release version (see ALL_PACKAGES below — core packages plus the
+ * native leaves natives/omptype/wire all become `X.Y.Z`). The root catalog
  * (CATALOG_KEYS) and the Cargo.toml workspace version follow in lock-step
  * (the natives line rides a stable build-version stamp, never a per-release
- * name), so npm installs never
- * mix version lines (the 1.0.6/1.0.7
- * releases shipped natives@1.0.2/1.0.4 while zeta rode 1.0.6/1.0.7, and
- * `zeta update` failed with ETARGET because it pinned every package to the
- * release version). The commit subject is fixed (`chore: bump version to
- * X.Y.Z`) so CI's release-run concurrency group and selectLatestZetaTag both
- * match.
+ * name), so npm installs never mix version lines (the 1.0.6/1.0.7 releases
+ * shipped natives@1.0.2/1.0.4 while zeta rode 1.0.6/1.0.7, and `zeta update`
+ * failed with ETARGET because it pinned every package to the release
+ * version). zetaide (`@linxiraos/ide*`, `@linxiraos/editor*`) and Zeta
+ * Terminal ride their own lines; desktop/ is frozen. The commit subject is
+ * fixed (`chore: bump version to X.Y.Z`) so CI's release-run concurrency group
+ * and selectLatestZetaTag both match.
  */
 import { generateNixBunDeps, normalizeLockfileVersion } from "./gen-nix-bun";
-import { distributionManifests, distributionPins, NPM_DISTRIBUTIONS } from "./npm-distributions";
+import { extractSectionBody, finalizeChangelogsForRelease } from "./release-changelog";
 import { selectLatestZetaTag, validateExplicitVersion, watchCI } from "./release";
 import { assertTagAllowed, INTERNAL_BUILD_MARKER, internalBuildTagMessage } from "./release-policy";
 import { checkReleaseScope, formatProblems, isVerifiedCiConclusion } from "./release-scope";
 import type { PublishPolicyDecision } from "./release-policy";
+import { assertVersionSelectable, RUNTIME_CATALOG_KEYS, RUNTIME_PACKAGE_DIRS } from "./release-lines";
 
-// All published packages ride the release version in lock-step. Entries are
-// repo-relative package directories — official plugins (plugins/official/<id>)
-// follow the line too, so a plugin never lags the runtime it peers into.
-const ALL_PACKAGES = [
-	"packages/utils",
-	"packages/agent",
-	"packages/catalog",
-	"packages/ai",
-	"packages/tui",
-	"packages/mnemopi",
-	"packages/snapcompact",
-	"packages/stats",
-	"packages/coding-agent",
-	"packages/channels",
-	"packages/natives",
-	"packages/omptype",
-	"packages/wire",
-	"plugins/official/pi-messenger",
-] as const;
+// The runtime lockstep group is defined once in scripts/release-lines.ts.
+// `set-version.ts` and `check-version-consistency.ts` read the same list.
+// zetaide (editor/ide npm + binaries) and Terminal ride their own lines and
+// are deliberately absent here; desktop/ is frozen and absent too.
+const ALL_PACKAGES = RUNTIME_PACKAGE_DIRS;
 
 // Root catalog key → package dir mapping. Exactly these keys may carry a
 // `@linxiraos/*` workspace dependency; any other count is a drift error.
-const CATALOG_KEYS: ReadonlyArray<{ key: string; pkg: string }> = [
-	{ key: "@linxiraos/pi-utils", pkg: "utils" },
-	{ key: "@linxiraos/pi-agent-core", pkg: "agent" },
-	{ key: "@linxiraos/pi-catalog", pkg: "catalog" },
-	{ key: "@linxiraos/pi-ai", pkg: "ai" },
-	{ key: "@linxiraos/pi-tui", pkg: "tui" },
-	{ key: "@linxiraos/pi-mnemopi", pkg: "mnemopi" },
-	{ key: "@linxiraos/zeta-compact", pkg: "snapcompact" },
-	{ key: "@linxiraos/pi-stats", pkg: "stats" },
-	{ key: "@linxiraos/zeta", pkg: "coding-agent" },
-	{ key: "@linxiraos/pi-channels", pkg: "channels" },
-	{ key: "@linxiraos/pi-natives", pkg: "natives" },
-	{ key: "@linxiraos/zeta-schema", pkg: "omptype" },
-	{ key: "@linxiraos/pi-wire", pkg: "wire" },
-];
+const CATALOG_KEYS = RUNTIME_CATALOG_KEYS;
 
 function git(args: readonly string[]) {
 	return $`git -c core.fsmonitor=false -c core.untrackedCache=false -c fetch.pruneTags=false ${args}`;
-}
-
-function removeEmptyVersionEntries(content: string): string {
-	return content.replace(/## \[\d+\.\d+\.\d+\] - \d{4}-\d{2}-\d{2}\s*\n(?=## \[|\s*$)/g, "");
-}
-
-/**
- * Finalize CHANGELOGs for exactly the given package dirs: promote
- * `## [Unreleased]` → `## [version] - <date>`, then re-open a fresh
- * `## [Unreleased]` under the `# Changelog` header. Packages whose changelog
- * lacks the Unreleased header get one created first (a missing header meant
- * the old script silently skipped them, leaving the embedded-changelog
- * fallback asserting a stale latest version).
- */
-async function finalizeChangelogsForRelease(version: string, packageDirs: readonly string[]): Promise<void> {
-	const date = new Date().toISOString().split("T")[0];
-
-	for (const dir of packageDirs) {
-		const changelog = `${dir}/CHANGELOG.md`;
-		let content = await Bun.file(changelog).text();
-
-		if (!content.includes("## [Unreleased]")) {
-			console.log(`  Creating [Unreleased] header in ${changelog}`);
-			content = content.replace(/^(# Changelog\n\n)?/, `# Changelog\n\n## [Unreleased]\n\n`);
-		}
-
-		content = removeEmptyVersionEntries(content);
-		content = content.replace("## [Unreleased]", `## [${version}] - ${date}`);
-		// Re-open a fresh [Unreleased] for the next cycle. Most package
-		// changelogs have no `# Changelog` title, so anchoring the insert on
-		// that header alone left them without an [Unreleased] section at all
-		// (check-version-consistency then flagged the drift).
-		content = content.startsWith("# Changelog\n\n")
-			? content.replace(/^(# Changelog\n\n)/, () => `$1## [Unreleased]\n\n`)
-			: `## [Unreleased]\n\n${content}`;
-
-		await Bun.write(changelog, content);
-		console.log(`  Updated ${changelog}`);
-	}
 }
 
 /** Read root package.json's workspaces.catalog `@linxiraos/*` entries. */
@@ -176,41 +110,9 @@ async function assertConsistency(version: string): Promise<void> {
 		const pkgJson = await Bun.file(`${pkg}/package.json`).json();
 		if (pkgJson.version !== version) problems.push(`${pkg}: ${pkgJson.version} != ${version}`);
 	}
-	for (const manifestPath of [
-		"desktop/package.json",
-		"desktop/package-lock.json",
-		"terminal/package.json",
-		"terminal/package-lock.json",
-	]) {
-		const manifest = await Bun.file(manifestPath).json();
-		if (manifest.version !== version) problems.push(`${manifestPath}: ${manifest.version} != ${version}`);
-		const rootManifest = manifest.packages?.[""];
-		if (rootManifest && rootManifest.version !== version) {
-			problems.push(`${manifestPath} packages[""]: ${rootManifest.version} != ${version}`);
-		}
-	}
-
-	// Vendored npm distributions: launcher, platform leaves and same-line
-	// companions ride the line, and the launcher's optionalDependencies pins
-	// must have moved with them — a pin left behind publishes a launcher that
-	// installs the previous release's leaf/companion (PR #119). Runs after the
-	// Step 2f bump, so a pin whose sed pattern missed fails here instead of
-	// reaching npm.
-	for (const dist of NPM_DISTRIBUTIONS) {
-		// Suspended products keep their frozen line; see npm-distributions.ts.
-		if (dist.paused) continue;
-		for (const rel of distributionManifests(dist)) {
-			const manifest = await Bun.file(rel).json();
-			if (manifest.version !== version) problems.push(`${rel}: ${manifest.version} != ${version}`);
-		}
-		const parent = await Bun.file(`${dist.dir}/package.json`).json();
-		for (const pin of distributionPins(dist)) {
-			const pinned = parent.optionalDependencies?.[pin.name];
-			if (pinned !== version) {
-				problems.push(`${dist.dir}/package.json optionalDependencies ${pin.name}: ${pinned} != ${version}`);
-			}
-		}
-	}
+	// desktop/ is frozen and terminal/, editor/ and termide/npm/ide ride the
+	// independent zetaide/Terminal lines. They are deliberately absent from
+	// this gate: a Zetacode release no longer claims their version.
 
 	const catalog = await readCatalog();
 	for (const { key } of CATALOG_KEYS) {
@@ -247,25 +149,8 @@ async function assertConsistency(version: string): Promise<void> {
 		process.exit(1);
 	}
 	console.log(
-		`  Consistency: ${ALL_PACKAGES.length} packages == ${version}, desktop/catalog/Cargo/natives-stamp/npm leaf pins OK, tag absent`,
+		`  Consistency: ${ALL_PACKAGES.length} runtime packages + catalog/Cargo/natives-stamp OK, tag absent (desktop frozen; zetaide/Terminal excluded)`,
 	);
-}
-
-/**
- * Body text between a `## [Header]` line and the next `## `-level header (or
- * end of file). Returns undefined when the header is absent. indexOf-based so
- * it is immune to `$`/`\s*$` lookahead pitfalls that match line ends under
- * the `m` flag (which would wrongly report a populated section as empty).
- */
-function extractSectionBody(content: string, header: string): string | undefined {
-	const start = content.indexOf(header);
-	if (start === -1) return undefined;
-	const afterHeader = content.indexOf("\n", start);
-	if (afterHeader === -1) return "";
-	const bodyStart = afterHeader + 1;
-	const nextHeader = content.slice(bodyStart).search(/^## /m);
-	const body = nextHeader === -1 ? content.slice(bodyStart) : content.slice(bodyStart, bodyStart + nextHeader);
-	return body;
 }
 
 /**
@@ -393,7 +278,13 @@ async function assertReleaseLogs(): Promise<void> {
 	console.log("  Log gate: no upstream OMP sections, all [Unreleased] non-empty, UPDATE-LOG updated");
 }
 
-async function cmdRelease(versionArg: string, watch: boolean, noCiWait: boolean, resume = false): Promise<void> {
+async function cmdRelease(
+	versionArg: string,
+	watch: boolean,
+	noCiWait: boolean,
+	resume = false,
+	ownerConfirmed16 = false,
+): Promise<void> {
 	console.log("\n=== Release v2 ===\n");
 
 	// Step 0: pre-tag log gate — see assertReleaseLogs above. A resumed run
@@ -408,6 +299,15 @@ async function cmdRelease(versionArg: string, watch: boolean, noCiWait: boolean,
 		console.error(
 			`Error: Invalid version "${versionArg}". Expected a semver like 1.0.6 or v1.0.6 (prereleases such as 1.0.6-rc.1 are not supported; pass an explicit version, bump keywords are not accepted).`,
 		);
+		process.exit(1);
+	}
+	// 1.6.0 is reserved for explicit manual owner confirmation. This script
+	// never infers a version, but the reserved release still needs a recorded
+	// owner decision rather than a routine patch bump landing on it.
+	try {
+		assertVersionSelectable(version, { ownerConfirmed: ownerConfirmed16 });
+	} catch (err) {
+		console.error(`Error: ${err instanceof Error ? err.message : String(err)}`);
 		process.exit(1);
 	}
 
@@ -580,73 +480,11 @@ async function cmdRelease(versionArg: string, watch: boolean, noCiWait: boolean,
 		if (next !== text) await Bun.write(buildFile, next);
 	}
 
-	// Step 2f: vendored npm distributions (editor, termide/ide, the zeta
-	// workbench; not Bun workspaces — bumped here so the CI trusted-publishing
-	// jobs release them on the same release version). The launcher pins its
-	// platform leaves AND its same-line companions (zetacode/zetaide) EXACTLY
-	// in optionalDependencies, so those refs move in the same pass: a launcher
-	// bumped without its pins installs the previous release's leaf/companion
-	// (the 1.2.0 editor launcher shipped pinning 1.1.28 and was hand-fixed in
-	// PR #119). Registry: scripts/npm-distributions.ts.
-	for (const dist of NPM_DISTRIBUTIONS) {
-		if (dist.paused) {
-			console.log(`Skipping ${dist.dir}: ${dist.paused}`);
-			continue;
-		}
-		console.log(`Updating ${dist.dir} npm distribution to ${version}...`);
-		for (const dir of [dist.dir, ...dist.leaves.map(leaf => leaf.dir)]) {
-			await $`sd '"version": "[^"]+"' ${`"version": "${version}"`} ${dir}/package.json`;
-		}
-		for (const pin of distributionPins(dist)) {
-			// Interpolated args reach `sd` verbatim (Bun strips shell quotes only
-			// from the template's literal parts), so the pattern is the plain
-			// regex — wrapping it in quotes makes `sd` look for a leading `'` and
-			// silently rewrite nothing (the post-bump consistency gate catches
-			// that, but only after a wasted release run).
-			await $`sd ${`"${pin.name}": "[^"]+"`} ${`"${pin.name}": "${version}"`} ${dist.dir}/package.json`;
-		}
-	}
-
-	// Step 3: desktop shell (package.json + package-lock.json root version).
-	console.log("Updating desktop and Terminal versions...");
-	for (const manifestPath of [
-		"desktop/package.json",
-		"desktop/package-lock.json",
-		"terminal/package.json",
-		"terminal/package-lock.json",
-	]) {
-		const raw = await Bun.file(manifestPath).text();
-		const manifest = JSON.parse(raw);
-		manifest.version = version;
-		// package-lock.json also embeds the version at packages[""]; npm ci
-		// only reads the root, but keeping both in sync avoids drift.
-		if (manifestPath.endsWith("package-lock.json") && manifest.packages?.[""]) {
-			manifest.packages[""].version = version;
-		}
-		// Terminal's manifests are 4-space indented; preserve the file's own
-		// indentation and newline style instead of rewriting it.
-		const indent = /^([ \t]+)"/m.exec(raw)?.[1] ?? "	";
-		const eol = raw.includes("\r\n") ? "\r\n" : "\n";
-		const body = JSON.stringify(manifest, null, indent).replace(/\n/g, eol);
-		await Bun.write(manifestPath, raw.endsWith(eol) ? `${body}${eol}` : body);
-	}
-
-	// Step 3a: the package-linkage manifest records the desktop shell version
-	// external repositories map onto; check-package-linkage.ts fails the release
-	// when it lags `desktop/package.json`. Replace the one npm zeta-desktop row
-	// textually so the manifest's hand-formatted layout survives the bump.
-	console.log("Updating package-linkage desktop version...");
-	const linkagePath = "packaging/package-linkage.json";
-	const linkageText = await Bun.file(linkagePath).text();
-	const bumpedLinkage = linkageText.replace(
-		/("ecosystem": "npm",\s*\n\s*"name": "zeta-desktop",\s*\n\s*"version": ")[^"]+/,
-		`$1${version}`,
-	);
-	if (bumpedLinkage === linkageText) {
-		console.log("  package-linkage: no zeta-desktop version row (retired surface), skipping");
-	} else {
-		await Bun.write(linkagePath, bumpedLinkage);
-	}
+	// zetaide (editor/npm/editor*, termide/npm/ide*) and Terminal
+	// (terminal/package*.json) ride their own lines and are never bumped here.
+	// desktop/ is frozen: no manifest, lockfile or package-linkage row moves.
+	// Their gates live in scripts/check-component-versions.ts and
+	// scripts/release-component.ts.
 
 	// Step 4: root catalog explicit mapping (workspace deps resolve to the
 	// release version — without this, catalog stays on the old version and
@@ -704,15 +542,19 @@ async function cmdRelease(versionArg: string, watch: boolean, noCiWait: boolean,
 			`  Fixed ${fixed.path}: ${fixed.promotedItems} promoted, ${fixed.mergedDuplicateHeadings} duplicate heading(s) merged, ${fixed.removedEmptyHeadings} empty heading(s) removed`,
 		);
 	}
-	await finalizeChangelogsForRelease(version, [...ALL_PACKAGES]);
+	await finalizeChangelogsForRelease(
+		version,
+		ALL_PACKAGES.map(pkg => `${pkg}/CHANGELOG.md`),
+	);
 	console.log();
 
 	// Step 7: pre-commit consistency gate.
 	console.log("Verifying consistency before commit...");
 	await assertConsistency(version);
-	// The release manifest gate above covers packages, catalog and desktop.
-	// Check the remaining line — crate BUILD.bazel versions, Cargo.lock,
-	// natives stamp and the README badge — with the same script CI runs.
+	// The release manifest gate above covers the runtime packages, catalog and
+	// Cargo. Check the remaining Zetacode surfaces — crate BUILD.bazel versions,
+	// Cargo.lock, natives stamp and the README badge — with the same script CI
+	// runs.
 	await $`bun scripts/check-version-consistency.ts`;
 
 	// Step 8: full checks. `bun run check` also runs check:rs (Rust
@@ -837,8 +679,17 @@ if (import.meta.main) {
 		console.error("  --no-ci-wait  Skip verifying that the release source commit's");
 		console.error("                push run is green before pushing branch+tag atomically.");
 		console.error("                (Escape hatch; the default verifies the source commit.)");
+		console.error("  --owner-confirmed-1.6.0");
+		console.error("                Required for 1.6.0, which is reserved for explicit");
+		console.error("                manual owner confirmation (never auto-selected).");
 		process.exit(1);
 	}
 
-	await cmdRelease(args[0], args.includes("--watch"), args.includes("--no-ci-wait"), args.includes("--resume"));
+	await cmdRelease(
+		args[0],
+		args.includes("--watch"),
+		args.includes("--no-ci-wait"),
+		args.includes("--resume"),
+		args.includes("--owner-confirmed-1.6.0"),
+	);
 }

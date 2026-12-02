@@ -1,109 +1,45 @@
 #!/usr/bin/env bun
 
 /**
- * Quick lockstep version bump for Zeta.
+ * Version bump for one product release line.
  *
- * Rewrites every hard-coded release version to <version> in one pass:
- *   - all 15 published @linxiraos packages (packages/{pkg}/package.json plus
- *     the official plugin and the standalone web-ui snapshot)
- *   - Cargo.toml workspace version
- *   - desktop/package.json + desktop/package-lock.json
- *   - the root workspaces.catalog @linxiraos keys
- *   - the vendored npm distributions (editor / main / termide): the launcher
- *     package and its platform leaves, plus the launcher's exact
- *     optionalDependencies pins — a stale pin ships the previous release's
- *     binary (scripts/npm-distributions.ts holds the registry)
- *   - web-ui/package.json (@linxiraos/zeta-web) version, so the web UI
- *     publishes in step with the gateway it talks to (release_web_ui_packages
- *     in ci.yml). That manifest declares no @linxiraos/* dependency today, so
- *     there is no range to move; a range added later needs a step here the way
- *     the vendored launcher pins have one.
+ *   zetacode (default)  runtime packages, Cargo workspace, catalog, README
+ *   zetaide             @linxiraos/ide* + @linxiraos/editor* (launcher, leaves, pins)
+ *   terminal            terminal/package.json + terminal/package-lock.json
+ *
+ * The lines are independent: a zetaide or Terminal bump never touches the
+ * Zetacode runtime, and a Zetacode bump never touches zetaide/Terminal npm or
+ * Electron manifests. `desktop/` is frozen and is not part of any line.
  *
  * It deliberately does NOT touch CHANGELOGs, commit, tag, or push — that is
- * `bun scripts/release-v2.ts <version>`'s job. Use this when you need the
- * version line moved (e.g. a local test build) without running a release.
- * After a real run, regenerate the lockfile (`bun install`) or let
- * release-v2.ts do it — a stale bun.lock is the usual npm-publish hazard.
+ * `scripts/release-v2.ts` (Zetacode) or `scripts/release-component.ts`
+ * (zetaide/Terminal). Use this when you need the version line moved (e.g. a
+ * local test build or the payload rebuild flow) without running a release.
  *
  * Usage:
- *   bun scripts/set-version.ts <version>          apply and write
- *   bun scripts/set-version.ts <version> --dry-run  preview only
+ *   bun scripts/set-version.ts <version> [--line zetacode|zetaide|terminal] [--dry-run]
  */
 
 import * as fs from "node:fs";
 import * as path from "node:path";
 import { distributionPins, NPM_DISTRIBUTIONS } from "./npm-distributions";
+import { RUNTIME_CATALOG_KEYS, RUNTIME_PACKAGE_DIRS, type ReleaseLineId, RELEASE_LINES } from "./release-lines";
 
-const repoRoot = path.join(import.meta.dir, "..");
-const DRY_RUN = process.argv.includes("--dry-run");
+const DEFAULT_ROOT = path.join(import.meta.dir, "..");
+const SEMVER =
+	/^\d+\.\d+\.\d+(-(?:0|[1-9]\d*|\d*[A-Za-z-][0-9A-Za-z-]*)(?:\.(?:0|[1-9]\d*|\d*[A-Za-z-][0-9A-Za-z-]*))*)?$/;
 
-// Mirrors scripts/release-v2.ts ALL_PACKAGES. Keep the two lists (here and
-// release-v2) in lock-step. Entries are repo-relative package directories:
-// official plugins ride the same line. The retired web-ui snapshot is no
-// longer published or versioned.
-const ALL_PACKAGES = [
-	"packages/utils",
-	"packages/agent",
-	"packages/catalog",
-	"packages/ai",
-	"packages/tui",
-	"packages/mnemopi",
-	"packages/snapcompact",
-	"packages/stats",
-	"packages/coding-agent",
-	"packages/channels",
-	"packages/natives",
-	"packages/omptype",
-	"packages/wire",
-	"plugins/official/pi-messenger",
-] as const;
-
-// Mirrors release-v2.ts CATALOG_KEYS — the exact @linxiraos workspace-catalog keys.
-const CATALOG_KEYS = [
-	"@linxiraos/pi-utils",
-	"@linxiraos/pi-agent-core",
-	"@linxiraos/pi-catalog",
-	"@linxiraos/pi-ai",
-	"@linxiraos/pi-tui",
-	"@linxiraos/pi-mnemopi",
-	"@linxiraos/zeta-compact",
-	"@linxiraos/pi-stats",
-	"@linxiraos/zeta",
-	"@linxiraos/pi-channels",
-	"@linxiraos/pi-natives",
-	"@linxiraos/zeta-schema",
-	"@linxiraos/pi-wire",
-] as const;
-
-function readJson(rel: string): unknown {
-	return JSON.parse(fs.readFileSync(path.join(repoRoot, rel), "utf8"));
+export interface ApplyVersionOptions {
+	dryRun?: boolean;
+	/** Repository root; tests point this at a fixture tree. */
+	root?: string;
 }
 
-function writeJson(rel: string, data: unknown): void {
-	if (!DRY_RUN) {
-		// Preserve the file's existing indentation and line endings: the
-		// manifests are tab-indented with CRLF on Windows checkouts, and a
-		// blanket 2-space/LF rewrite shows up as a whole-file diff in every
-		// release commit. Only the version value actually changes.
-		const abs = path.join(repoRoot, rel);
-		const original = fs.readFileSync(abs, "utf8");
-		const crlf = original.includes("\r\n");
-		// Preserve the actual indentation width: editor/desktop use tabs, while
-		// Terminal's Electron manifests use four spaces.
-		const indent = /^\{\r?\n([ \t]+)"/.exec(original)?.[1] ?? "\t";
-		const text = JSON.stringify(data, null, indent);
-		fs.writeFileSync(abs, crlf ? `${text.replace(/\n/g, "\r\n")}\r\n` : `${text}\n`);
-	}
-}
-
-function replaceInFile(rel: string, pattern: RegExp, replacement: string): boolean {
-	const file = path.join(repoRoot, rel);
-	const text = fs.readFileSync(file, "utf8");
-	const next = text.replace(pattern, replacement);
-	if (next !== text && !DRY_RUN) {
-		fs.writeFileSync(file, next);
-	}
-	return next !== text;
+export interface ApplyVersionResult {
+	version: string;
+	line: ReleaseLineId;
+	changed: string[];
+	unchanged: string[];
 }
 
 function fail(msg: string): never {
@@ -111,64 +47,91 @@ function fail(msg: string): never {
 	process.exit(1);
 }
 
-function hasCatalog(rootPkg: unknown): rootPkg is { workspaces: { catalog: Record<string, string> } } {
-	return (
-		typeof rootPkg === "object" &&
-		rootPkg !== null &&
-		"workspaces" in rootPkg &&
-		typeof rootPkg.workspaces === "object" &&
-		rootPkg.workspaces !== null &&
-		"catalog" in rootPkg.workspaces &&
-		typeof rootPkg.workspaces.catalog === "object" &&
-		rootPkg.workspaces.catalog !== null
-	);
+function readJson(root: string, rel: string): unknown {
+	return JSON.parse(fs.readFileSync(path.join(root, rel), "utf8"));
 }
 
-async function main(): Promise<void> {
-	const versionArg = process.argv[2];
-	if (!versionArg) {
-		console.error("Usage: bun scripts/set-version.ts <version> [--dry-run]");
-		process.exit(1);
+function writeJson(root: string, rel: string, data: unknown, dryRun: boolean): void {
+	if (dryRun) return;
+	// Preserve the file's existing indentation and line endings: the
+	// manifests are tab-indented (npm distributions) or four-space indented
+	// (Terminal) with CRLF on Windows checkouts, and a blanket rewrite shows
+	// up as a whole-file diff in every release commit.
+	const abs = path.join(root, rel);
+	const original = fs.readFileSync(abs, "utf8");
+	const crlf = original.includes("\r\n");
+	const indent = /^\{\r?\n([ \t]+)"/.exec(original)?.[1] ?? "\t";
+	const text = JSON.stringify(data, null, indent);
+	fs.writeFileSync(abs, crlf ? `${text.replace(/\n/g, "\r\n")}\r\n` : `${text}\n`);
+}
+
+function replaceInFile(root: string, rel: string, pattern: RegExp, replacement: string, dryRun: boolean): boolean {
+	const file = path.join(root, rel);
+	const text = fs.readFileSync(file, "utf8");
+	const next = text.replace(pattern, replacement);
+	if (next !== text && !dryRun) {
+		fs.writeFileSync(file, next);
 	}
+	return next !== text;
+}
+
+function assertVersion(version: string, line: ReleaseLineId): void {
+	if (!SEMVER.test(version)) {
+		fail(`Invalid version "${version}". Expected semver like 1.5.21 or 1.5.21-rc.1.`);
+	}
+	// Component releases are stable-only for the first cutover. A prerelease
+	// would need an explicit npm dist-tag policy (`next`, never `latest`).
+	if (line !== "zetacode" && version.includes("-")) {
+		fail(
+			`${RELEASE_LINES[line].displayName} releases are stable-only right now; ` +
+				`"${version}" needs an explicit owner policy and npm dist-tag handling.`,
+		);
+	}
+}
+
+/**
+ * Apply one line's version bump. Exported so `scripts/release-component.ts`
+ * and focused tests use the exact same writer as the CLI.
+ */
+export function applyVersion(
+	lineId: ReleaseLineId,
+	versionArg: string,
+	options: ApplyVersionOptions = {},
+): ApplyVersionResult {
+	const root = options.root ?? DEFAULT_ROOT;
+	const dryRun = options.dryRun ?? false;
+	const line = RELEASE_LINES[lineId];
+	if (!line) fail(`unknown release line "${lineId}" (expected zetacode|zetaide|terminal)`);
+
 	const version = versionArg.replace(/^v/, "");
-	// Semver: numeric x.y.z on the stable line, optional prerelease segment
-	// (1.1.0-rc.1) for internal/RC lines. Build metadata is deliberately NOT
-	// accepted — it does not compare, so it cannot order a release line.
-	// Identifiers must be non-empty dot-separated alphanumeric runs; a numeric
-	// identifier may not carry leading zeros (semver §9). "alpha..1" and
-	// "rc.01" are rejected here rather than by npm/publisher later.
-	if (
-		!/^\d+\.\d+\.\d+(-(?:0|[1-9]\d*|\d*[A-Za-z-][0-9A-Za-z-]*)(?:\.(?:0|[1-9]\d*|\d*[A-Za-z-][0-9A-Za-z-]*))*)?$/.test(
-			version,
-		)
-	) {
-		fail(`Invalid version "${versionArg}". Expected semver like 1.1.0 or 1.1.0-rc.1.`);
-	}
+	assertVersion(version, lineId);
 
 	const changed: string[] = [];
 	const unchanged: string[] = [];
 
-	// Fail before writing anything when the pin registry and the tree disagree:
-	// a renamed or removed leaf/companion would otherwise half-apply the bump.
-	for (const dist of NPM_DISTRIBUTIONS) {
-		if (dist.paused) continue;
-		const parentRel = `${dist.dir}/package.json`;
-		const parent = readJson(parentRel) as { optionalDependencies?: Record<string, string> };
-		for (const pin of distributionPins(dist)) {
-			if (!parent.optionalDependencies?.[pin.name]) {
-				fail(`${parentRel}: ${pin.name} is not pinned in optionalDependencies`);
-			}
-			if (!fs.existsSync(path.join(repoRoot, `${pin.dir}/package.json`))) {
-				fail(`${pin.dir}/package.json: missing (registered as a pin of ${dist.dir})`);
+	// Fail before writing anything when a registry and the tree disagree: a
+	// renamed or removed leaf would otherwise half-apply the bump.
+	if (lineId === "zetaide") {
+		for (const dist of NPM_DISTRIBUTIONS) {
+			if (dist.line !== line.npmDistributionLine || dist.paused) continue;
+			const parentRel = `${dist.dir}/package.json`;
+			const parent = readJson(root, parentRel) as { optionalDependencies?: Record<string, string> };
+			for (const pin of distributionPins(dist)) {
+				if (!parent.optionalDependencies?.[pin.name]) {
+					fail(`${parentRel}: ${pin.name} is not pinned in optionalDependencies`);
+				}
+				if (!fs.existsSync(path.join(root, `${pin.dir}/package.json`))) {
+					fail(`${pin.dir}/package.json: missing (registered as a pin of ${dist.dir})`);
+				}
 			}
 		}
 	}
 
 	// Bump one manifest's version, plus any leaf pins it carries. Pins are
 	// rewritten even when the version already matches: a stale pin next to a
-	// correct version is exactly the drift check-version-consistency.ts gates on.
+	// correct version is exactly the drift the component gate catches.
 	const bumpManifest = (rel: string, pins: readonly string[] = []): void => {
-		const manifest = readJson(rel) as { version?: string; optionalDependencies?: Record<string, string> };
+		const manifest = readJson(root, rel) as { version?: string; optionalDependencies?: Record<string, string> };
 		let touched = manifest.version !== version;
 		manifest.version = version;
 		for (const pin of pins) {
@@ -184,157 +147,181 @@ async function main(): Promise<void> {
 			unchanged.push(rel);
 			return;
 		}
-		writeJson(rel, manifest);
+		writeJson(root, rel, manifest, dryRun);
 		changed.push(rel);
 	};
 
-	// 1. All published packages.
-	for (const pkg of ALL_PACKAGES) {
-		const rel = `${pkg}/package.json`;
-		const manifest = readJson(rel) as { version?: string };
-		if (manifest.version === version) {
-			unchanged.push(rel);
-			continue;
-		}
-		manifest.version = version;
-		writeJson(rel, manifest);
-		changed.push(rel);
-	}
-
-	// 2. Cargo workspace version.
-	const cargoRel = "Cargo.toml";
-	if (replaceInFile(cargoRel, /^version = "[^"]+"/m, `version = "${version}"`)) {
-		changed.push(cargoRel);
-	} else {
-		unchanged.push(cargoRel);
-	}
-
-	// 2b. Cargo.lock workspace members. Cargo does not rewrite local member
-	// versions from Cargo.toml alone, and the release consistency gate reads
-	// the lock; keep every omp-* workspace entry on the release line.
-	const cargoLockRel = "Cargo.lock";
-	if (fs.existsSync(path.join(repoRoot, cargoLockRel))) {
-		const lock = fs.readFileSync(path.join(repoRoot, cargoLockRel), "utf8");
-		const nextLock = lock.replace(/(name = "omp-[^"]+"\nversion = ")[^"]+(")/g, `$1${version}$2`);
-		if (nextLock !== lock) {
-			if (!DRY_RUN) fs.writeFileSync(path.join(repoRoot, cargoLockRel), nextLock);
-			changed.push(cargoLockRel);
-		} else {
-			unchanged.push(cargoLockRel);
-		}
-	}
-
-	// 3. Desktop shell and Terminal Electron app. Terminal has its own npm
-	// toolchain (not a root workspace), but its package.json version names the
-	// release zip, so it must ride the product line.
-	for (const rel of [
-		"desktop/package.json",
-		"desktop/package-lock.json",
-		"terminal/package.json",
-		"terminal/package-lock.json",
-	]) {
-		const manifest = readJson(rel) as { version?: string; packages?: Record<string, { version?: string }> };
-		let touched = false;
-		if (manifest.version !== version) {
+	if (lineId === "zetacode") {
+		// 1. Runtime package versions.
+		for (const pkg of RUNTIME_PACKAGE_DIRS) {
+			const rel = `${pkg}/package.json`;
+			const manifest = readJson(root, rel) as { version?: string };
+			if (manifest.version === version) {
+				unchanged.push(rel);
+				continue;
+			}
 			manifest.version = version;
-			touched = true;
-		}
-		const rootPkg = manifest.packages?.[""];
-		if (rootPkg && rootPkg.version !== version) {
-			rootPkg.version = version;
-			touched = true;
-		}
-		if (touched) {
-			writeJson(rel, manifest);
+			writeJson(root, rel, manifest, dryRun);
 			changed.push(rel);
-		} else {
-			unchanged.push(rel);
 		}
-	}
 
-	// 3b. Vendored npm distributions (editor / main / termide — published by
-	// `ci-release-publish.ts --editor`/`--ide` and the workbench job). Not Bun
-	// workspaces: the launcher, its platform leaves, its same-line companions
-	// (zetacode/zetaide under `@linxiraos/main`), and the launcher's exact pins
-	// all ride the release line. The 1.2.0 editor launcher was lifted to the
-	// line while its pins stayed at 1.1.28 (hand-fixed in PR #119), so the pins
-	// are part of this pass. The editor distribution is registered again: its
-	// payload is the built-in editor's termide-editor entry.
-	for (const dist of NPM_DISTRIBUTIONS) {
-		if (dist.paused) continue;
-		bumpManifest(
-			`${dist.dir}/package.json`,
-			distributionPins(dist).map(pin => pin.name),
-		);
-		for (const leaf of dist.leaves) bumpManifest(`${leaf.dir}/package.json`);
-	}
+		// 2. Cargo workspace version.
+		const cargoRel = "Cargo.toml";
+		if (replaceInFile(root, cargoRel, /^version = "[^"]+"/m, `version = "${version}"`, dryRun)) {
+			changed.push(cargoRel);
+		} else {
+			unchanged.push(cargoRel);
+		}
 
-	// 4. Root catalog @linxiraos keys.
-	const rootPkg = readJson("package.json");
-	if (!hasCatalog(rootPkg)) {
-		fail("Root package.json has no workspaces.catalog");
-	}
-	const catalog = rootPkg.workspaces.catalog;
-	for (const key of CATALOG_KEYS) {
-		if (key in catalog) {
+		// 2b. Cargo.lock workspace members. Cargo does not rewrite local
+		// member versions from Cargo.toml alone, and the release consistency
+		// gate reads the lock.
+		const cargoLockRel = "Cargo.lock";
+		if (fs.existsSync(path.join(root, cargoLockRel))) {
+			const lock = fs.readFileSync(path.join(root, cargoLockRel), "utf8");
+			const nextLock = lock.replace(/(name = "omp-[^"]+"\r?\nversion = ")[^"]+(")/g, `$1${version}$2`);
+			if (nextLock !== lock) {
+				if (!dryRun) fs.writeFileSync(path.join(root, cargoLockRel), nextLock);
+				changed.push(cargoLockRel);
+			} else {
+				unchanged.push(cargoLockRel);
+			}
+		}
+
+		// 3. Root catalog @linxiraos keys.
+		const rootPkgRel = "package.json";
+		const rootPkg = readJson(root, rootPkgRel) as {
+			workspaces?: { catalog?: Record<string, string> };
+		};
+		const catalog = rootPkg.workspaces?.catalog;
+		if (!catalog) fail("Root package.json has no workspaces.catalog");
+		let catalogTouched = false;
+		for (const { key } of RUNTIME_CATALOG_KEYS) {
+			if (!(key in catalog)) {
+				console.warn(`  (warn) catalog key ${key} missing — skipped`);
+				continue;
+			}
 			if (catalog[key] !== version) {
 				catalog[key] = version;
+				catalogTouched = true;
 				changed.push(`workspaces.catalog.${key}`);
 			} else {
 				unchanged.push(`workspaces.catalog.${key}`);
 			}
-		} else {
-			console.warn(`  (warn) catalog key ${key} missing — skipped`);
 		}
-	}
-	writeJson("package.json", rootPkg);
+		if (catalogTouched) writeJson(root, rootPkgRel, rootPkg, dryRun);
 
-	// 5. Bazel-face crate versions: the hand-written crates/*/BUILD.bazel
-	// rust_library/rust_shared_library targets carry a `version` attr that
-	// shows up in bazel build logs and cache keys. Keep it on the line so CI
-	// logs stop printing a ghost version next to the real one.
-	const cratesDir = path.join(repoRoot, "crates");
-	if (fs.existsSync(cratesDir)) {
-		for (const dir of fs.readdirSync(cratesDir)) {
-			const file = path.join(cratesDir, dir, "BUILD.bazel");
-			if (!fs.existsSync(file)) continue;
-			const text = fs.readFileSync(file, "utf8");
-			// Indentation varies by target nesting (4 spaces for the crate
-			// attr, deeper inside generated/macro expansions); the checker
-			// greps exactly 4, so mirror that: any leading run of spaces is
-			// rewritten. `version` attrs on non-rust targets in the same file
-			// are intentionally rewritten too — they ride the same line.
-			const next = text.replace(/^([ \t]+version = ")[^"]+(")/gm, `$1${version}$2`);
-			if (next !== text) {
-				if (!DRY_RUN) fs.writeFileSync(file, next);
-				changed.push(`crates/${dir}/BUILD.bazel`);
+		// 4. Bazel-face crate versions.
+		const cratesDir = path.join(root, "crates");
+		if (fs.existsSync(cratesDir)) {
+			for (const dir of fs.readdirSync(cratesDir)) {
+				const file = path.join(cratesDir, dir, "BUILD.bazel");
+				if (!fs.existsSync(file)) continue;
+				const text = fs.readFileSync(file, "utf8");
+				const next = text.replace(/^([ \t]+version = ")[^"]+(")/gm, `$1${version}$2`);
+				if (next !== text) {
+					if (!dryRun) fs.writeFileSync(file, next);
+					changed.push(`crates/${dir}/BUILD.bazel`);
+				} else {
+					unchanged.push(`crates/${dir}/BUILD.bazel`);
+				}
+			}
+		}
+
+		// 5. README version badge.
+		const readmeRel = "README.md";
+		if (
+			replaceInFile(
+				root,
+				readmeRel,
+				/badge\/zeta-\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?-/,
+				`badge/zeta-${version}-`,
+				dryRun,
+			)
+		) {
+			changed.push(readmeRel);
+		} else {
+			unchanged.push(readmeRel);
+		}
+	} else if (lineId === "zetaide") {
+		for (const dist of NPM_DISTRIBUTIONS) {
+			if (dist.line !== line.npmDistributionLine || dist.paused) continue;
+			bumpManifest(
+				`${dist.dir}/package.json`,
+				distributionPins(dist).map(pin => pin.name),
+			);
+			for (const leaf of dist.leaves) bumpManifest(`${leaf.dir}/package.json`);
+		}
+	} else {
+		// Terminal is an independent Electron/npm toolchain, not a root
+		// workspace. Its package version names the release zip and app.
+		const manifests = [...line.manifests, ...(line.lockManifests ?? [])];
+		for (const rel of manifests) {
+			const manifest = readJson(root, rel) as {
+				version?: string;
+				packages?: Record<string, { version?: string }>;
+			};
+			let touched = false;
+			if (manifest.version !== version) {
+				manifest.version = version;
+				touched = true;
+			}
+			const rootManifest = manifest.packages?.[""];
+			if (rootManifest && rootManifest.version !== version) {
+				rootManifest.version = version;
+				touched = true;
+			}
+			if (touched) {
+				writeJson(root, rel, manifest, dryRun);
+				changed.push(rel);
 			} else {
-				unchanged.push(`crates/${dir}/BUILD.bazel`);
+				unchanged.push(rel);
 			}
 		}
 	}
 
-	// 6. README version badge (shields.io `badge/zeta-<version>-…`), kept in
-	// lock-step so the product front door shows the release version.
-	const readmeRel = "README.md";
-	if (replaceInFile(readmeRel, /badge\/zeta-\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?-/, `badge/zeta-${version}-`)) {
-		changed.push(readmeRel);
-	} else {
-		unchanged.push(readmeRel);
+	return { version, line: lineId, changed, unchanged };
+}
+
+async function main(): Promise<void> {
+	const args = process.argv.slice(2);
+	const versionArg = args.find(
+		arg => !arg.startsWith("--") && arg !== "zetacode" && arg !== "zetaide" && arg !== "terminal",
+	);
+	if (!versionArg) {
+		console.error("Usage: bun scripts/set-version.ts <version> [--line zetacode|zetaide|terminal] [--dry-run]");
+		process.exit(1);
 	}
-	console.log(`${DRY_RUN ? "[dry-run] " : ""}Version ${version} applied:`);
-	console.log(`  changed (${changed.length}):`);
-	for (const rel of changed) console.log(`    ${rel}`);
-	console.log(`  already at ${version} (${unchanged.length}):`);
-	for (const rel of unchanged.slice(0, 10)) console.log(`    ${rel}`);
-	if (unchanged.length > 10) console.log(`    … and ${unchanged.length - 10} more`);
+	const lineIndex = args.indexOf("--line");
+	const lineValue =
+		args.find(arg => arg.startsWith("--line="))?.split("=", 2)[1] ?? (lineIndex === -1 ? null : args[lineIndex + 1]);
+	const lineId = (lineValue ?? "zetacode") as ReleaseLineId;
+	if (!(lineId in RELEASE_LINES)) {
+		console.error(`error: unknown release line "${lineValue}" (expected zetacode|zetaide|terminal)`);
+		process.exit(1);
+	}
+	const dryRun = args.includes("--dry-run");
+	const result = applyVersion(lineId, versionArg, { dryRun });
+
+	console.log(
+		`${dryRun ? "[dry-run] " : ""}Version ${result.version} applied to ${RELEASE_LINES[lineId].displayName}:`,
+	);
+	console.log(`  changed (${result.changed.length}):`);
+	for (const rel of result.changed) console.log(`    ${rel}`);
+	console.log(`  already at ${result.version} (${result.unchanged.length}):`);
+	for (const rel of result.unchanged.slice(0, 10)) console.log(`    ${rel}`);
+	if (result.unchanged.length > 10) console.log(`    … and ${result.unchanged.length - 10} more`);
 	console.log();
-	if (DRY_RUN) {
+	if (dryRun) {
 		console.log("Dry run — nothing written.");
+	} else if (lineId === "zetacode") {
+		console.log("Next: regenerate the lockfile (bun install), then run the full release:");
+		console.log("  bun scripts/release-v2.ts <version>");
 	} else {
-		console.log("Next: regenerate the lockfile (bun install), then either commit directly");
-		console.log("or run the full release: bun scripts/release-v2.ts <version>");
+		console.log("Next: rebuild/commit the payload where the line has one, then run the component release:");
+		console.log(`  bun scripts/check-component-versions.ts --line ${lineId}`);
+		console.log(`  bun scripts/release-component.ts ${lineId} <version>`);
 	}
 }
 
-await main();
+if (import.meta.main) await main();

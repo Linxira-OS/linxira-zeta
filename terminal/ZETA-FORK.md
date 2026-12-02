@@ -48,9 +48,11 @@ Planned Zeta-owned changes, in order:
 
 Until release/publish work starts, this directory is excluded from brand
 scanning as a vendored upstream snapshot. It now has a root-owned CI entry
-(`.github/workflows/terminal-ci.yml`) for its frontend and Go tests, but no root
-workflow packages or publishes it. See
-`document/adr/0097-wave-terminal-fork.md` and REQ-149.
+(`.github/workflows/terminal-ci.yml`) for its frontend and Go tests, and an
+independent release train (`.github/workflows/terminal-release.yml`) on the
+`zeta-terminal-v*` tag namespace. See
+`document/adr/0097-wave-terminal-fork.md`, `document/adr/0100-terminal-product-line-work-studio-retirement.md`
+and REQ-149.
 
 ## Modification log
 

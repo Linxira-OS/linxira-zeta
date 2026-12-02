@@ -1,13 +1,14 @@
 /**
- * Vendored npm distributions on the Zeta release line — single source of truth
- * for the three places that touch them:
+ * Vendored npm distributions on the zetaide release line — single source of
+ * truth for the places that touch them:
  *
- *   - `scripts/release-v2.ts` (Step 2f: release bump + pre-commit gate)
- *   - `scripts/set-version.ts` (Step 3b: local/test bump)
- *   - `scripts/check-version-consistency.ts` (drift gate)
+ *   - `scripts/set-version.ts --line zetaide` (bump)
+ *   - `scripts/check-component-versions.ts --line zetaide` (drift gate)
+ *   - `scripts/check-version-consistency.ts` (registered-pin discovery)
+ *   - `scripts/release-lines.ts` (line registry)
  *
- * A distribution is a launcher package (`editor/npm/editor`, `main/npm/main`)
- * plus the platform leaves it pins EXACTLY in `optionalDependencies`
+ * A distribution is a launcher package (`editor/npm/editor`) plus the platform
+ * leaves it pins EXACTLY in `optionalDependencies`
  * (`@linxiraos/editor-windows-x64`). None of them is a Bun workspace member,
  * so the version line has no other writer. The launcher ships no binary
  * itself: a pin that lags the line silently installs the previous release's
@@ -19,19 +20,21 @@
  * directory is missing would make every bump walk a non-existent tree, which
  * is why it was absent only while no payload existed.
  *
- * Adding a distribution: register it here. `check-version-consistency.ts`
- * fails on any unregistered `@linxiraos/*` entry under an npm distribution's
- * `optionalDependencies`, so the table cannot silently fall behind the tree.
+ * `line` is explicit: both distributions ride the independent zetaide train.
+ * `@linxiraos/editor*` belongs there because its payload is the same TermIDE
+ * build as `@linxiraos/ide*`; neither is part of the Zetacode runtime lockstep.
+ *
+ * Adding a distribution: register it here with its line. The consistency
+ * discovery pass fails on any unregistered `@linxiraos/*` entry under an npm
+ * distribution's `optionalDependencies`, so the table cannot silently fall
+ * behind the tree.
  *
  * `companions` are the same shape of pin for a *different product* the
  * launcher installs beside itself. `@linxiraos/main` (the zetawork workbench)
- * pins `@linxiraos/zeta` (bin `zetacode`) and `@linxiraos/ide` (bin `zetaide`)
- * in the same `optionalDependencies` block, so one install yields the whole
- * suite. They are not leaves: no `os`/`cpu` gate, no binary of their own — the
- * binary stays in that product's own platform leaf, and the pin is what makes
- * npm materialize it. The pin still rides the line exactly (a stale pin
- * installs the previous release's companion), so every bump/check pass treats
- * it like a leaf pin.
+ * pinned `@linxiraos/zeta` (bin `zetacode`) and `@linxiraos/ide` (bin
+ * `zetaide`) in the same `optionalDependencies` block. The workbench line is
+ * paused, so no companion distribution is registered today; the pin semantics
+ * remain for a future revival.
  */
 
 export interface NpmLeafPin {
@@ -52,6 +55,12 @@ export interface NpmDistribution {
 	/** Repo-relative dir of the launcher package that pins `leaves`. */
 	readonly dir: string;
 	/**
+	 * Release line that owns this distribution. The runtime lockstep group has
+	 * no vendored distributions today; the editor/ide launchers ride `zetaide`
+	 * and are bumped only by that line.
+	 */
+	readonly line: "zetaide";
+	/**
 	 * Set while the product is suspended: its npm manifests keep the last
 	 * published version and are exempt from the release-line bump/checks until
 	 * the product returns. The leaves and pins must still agree with that
@@ -70,6 +79,7 @@ export const NPM_DISTRIBUTIONS: readonly NpmDistribution[] = [
 		// The built-in editor's payload (termide's editor-only entry), launcher
 		// without a `bin` plus its platform leaves — see termide/VENDOR.md.
 		dir: "editor/npm/editor",
+		line: "zetaide",
 		leaves: [
 			{ dir: "editor/npm/editor-windows-x64", name: "@linxiraos/editor-windows-x64" },
 			{ dir: "editor/npm/editor-linux-x64", name: "@linxiraos/editor-linux-x64" },
@@ -77,6 +87,7 @@ export const NPM_DISTRIBUTIONS: readonly NpmDistribution[] = [
 	},
 	{
 		dir: "termide/npm/ide",
+		line: "zetaide",
 		leaves: [
 			{ dir: "termide/npm/ide-windows-x64", name: "@linxiraos/ide-windows-x64" },
 			{ dir: "termide/npm/ide-linux-x64", name: "@linxiraos/ide-linux-x64" },

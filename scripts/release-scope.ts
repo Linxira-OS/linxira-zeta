@@ -20,7 +20,8 @@
  */
 import { readFileSync, readdirSync } from "node:fs";
 import { join } from "node:path";
-import { evaluateFromEnv } from "./release-policy";
+import { evaluateFromEnv, classifyComponentVersion } from "./release-policy";
+import { parseReleaseTag } from "./release-lines";
 
 /**
  * A release may only trust a CI verdict that actually completed green.
@@ -37,6 +38,9 @@ export const ADR_DIR = "document/adr";
 export const ADR_INDEX_PATH = "document/adr/README.md";
 const ID_PATTERN = /^REQ-\d{3}$/;
 
+/** Product line a scope check applies to. */
+export type ReleaseScopeLine = "zetacode" | "zetaide" | "terminal";
+
 export interface ApprovedDeferral {
 	id: string;
 	approvedBy: string;
@@ -52,6 +56,11 @@ export interface ReleaseScopeEntry {
 
 export interface ReleaseScopeManifest {
 	releases: Record<string, ReleaseScopeEntry>;
+	/**
+	 * Independent component lines. Keys are `zetaide` / `zeta-terminal`; a
+	 * Zetacode entry never satisfies a component check and vice versa.
+	 */
+	componentReleases?: Record<string, Record<string, ReleaseScopeEntry>>;
 }
 
 export interface LedgerRequirement {
@@ -144,10 +153,23 @@ export function readReleaseScope(root = "."): ReleaseScopeManifest {
 	const path = join(root, RELEASE_SCOPE_PATH);
 	try {
 		const parsed = JSON.parse(readFileSync(path, "utf8")) as Partial<ReleaseScopeManifest>;
-		return { releases: parsed.releases ?? {} };
+		return {
+			releases: parsed.releases ?? {},
+			componentReleases: parsed.componentReleases ?? {},
+		};
 	} catch (err) {
 		throw new Error(`${RELEASE_SCOPE_PATH}: ${err instanceof Error ? err.message : String(err)}`);
 	}
+}
+
+/** Scope key for a line: `releases` for Zetacode, `componentReleases.<key>` otherwise. */
+export function scopeKeyForLine(line: ReleaseScopeLine): string {
+	return line === "terminal" ? "zeta-terminal" : line;
+}
+
+export function readComponentReleaseScope(line: ReleaseScopeLine, root = "."): Record<string, ReleaseScopeEntry> {
+	const manifest = readReleaseScope(root);
+	return manifest.componentReleases?.[scopeKeyForLine(line)] ?? {};
 }
 
 /** Release-notes traceability block for `ci-release-notes.ts`. */
@@ -172,15 +194,19 @@ export interface EvaluateScopeInput {
 	adrs: AdrRecord[];
 	notes?: string;
 	mode?: "structural" | "release";
+	/** Defaults to `zetacode`; component lines read `componentReleases`. */
+	line?: ReleaseScopeLine;
 }
 
 export function evaluateScope(input: EvaluateScopeInput): ReleaseScopeReport {
 	const { version, manifest, ledger, adrs, notes } = input;
 	const mode = input.mode ?? "release";
+	const line = input.line ?? "zetacode";
 	const problems: ScopeProblem[] = [];
 	const byId = new Map(ledger.map(row => [row.id, row]));
 	const adrById = new Map(adrs.map(adr => [adr.id, adr]));
-	const entry = manifest.releases[version];
+	const componentKey = line === "zetacode" ? null : scopeKeyForLine(line);
+	const entry = componentKey ? manifest.componentReleases?.[componentKey]?.[version] : manifest.releases[version];
 
 	if (mode === "structural") {
 		for (const adr of adrs) {
@@ -204,7 +230,10 @@ export function evaluateScope(input: EvaluateScopeInput): ReleaseScopeReport {
 	if (!entry) {
 		problems.push({
 			code: "scope-missing",
-			message: `${RELEASE_SCOPE_PATH} has no entry for ${version}; a public release needs a declared REQ scope`,
+			message:
+				componentKey === null
+					? `${RELEASE_SCOPE_PATH} has no releases["${version}"]; a public release needs a declared REQ scope`
+					: `${RELEASE_SCOPE_PATH} has no componentReleases["${componentKey}"]["${version}"]; a component release needs its own REQ/ADR scope (a Zetacode entry does not satisfy it)`,
 		});
 		return { version, mode, ok: false, problems, requirements: [], adrs: [] };
 	}
@@ -302,7 +331,12 @@ export function evaluateScope(input: EvaluateScopeInput): ReleaseScopeReport {
 /** Read the repository inputs and evaluate one version. */
 export function checkReleaseScope(
 	version: string,
-	options: { notes?: string; structuralOnly?: boolean; root?: string } = {},
+	options: {
+		notes?: string;
+		structuralOnly?: boolean;
+		root?: string;
+		line?: ReleaseScopeLine;
+	} = {},
 ): ReleaseScopeReport {
 	const root = options.root ?? ".";
 	const ledger = parseLedger(readFileSync(join(root, LEDGER_PATH), "utf8"));
@@ -315,11 +349,19 @@ export function checkReleaseScope(
 		adrs,
 		notes: options.notes,
 		mode: options.structuralOnly ? "structural" : "release",
+		line: options.line,
 	});
 }
 
-/** Whether a release for `version` is public (publish/assets allowed). */
-export function isPublicRelease(version: string): boolean {
+/** Whether a release for `version` on `line` is public (publish/assets allowed). */
+export function isPublicRelease(version: string, line: ReleaseScopeLine = "zetacode"): boolean {
+	if (line !== "zetacode") {
+		// Scope applies to every stable component version, including the
+		// owner-reserved 1.6.0 (release policy still refuses to tag it without
+		// confirmation). Only prereleases skip the release-scope rules.
+		const decision = classifyComponentVersion(version, { ownerConfirmed: true });
+		return decision.publishAllowed || decision.assetsAllowed;
+	}
 	const decision = evaluateFromEnv(version);
 	if (decision.publishAllowed || decision.assetsAllowed) return true;
 	// The release_github job knows `assets-allowed` from release_metadata; trust
@@ -341,22 +383,35 @@ if (import.meta.main) {
 	const args = process.argv.slice(2);
 	const command = args[0] ?? "structural";
 	if (command !== "structural" && command !== "check") {
-		console.error("usage: bun scripts/release-scope.ts <structural|check> [--version X.Y.Z] [--notes file] [--json]");
+		console.error(
+			"usage: bun scripts/release-scope.ts <structural|check> [--line zetacode|zetaide|terminal] [--version X.Y.Z] [--notes file] [--json]",
+		);
 		process.exit(2);
 	}
-	const version = argValue(args, "--version") ?? process.env.GITHUB_REF_NAME?.replace(/^v/, "") ?? "";
+	const lineArg = argValue(args, "--line") ?? "zetacode";
+	if (lineArg !== "zetacode" && lineArg !== "zetaide" && lineArg !== "terminal") {
+		console.error(`release-scope: unknown line "${lineArg}" (expected zetacode|zetaide|terminal)`);
+		process.exit(2);
+	}
+	const line = lineArg as ReleaseScopeLine;
+	const refTag = process.env.GITHUB_REF_NAME ?? "";
+	const parsedRef = parseReleaseTag(refTag);
+	const version =
+		argValue(args, "--version") ??
+		(parsedRef && parsedRef.line === line ? parsedRef.version : refTag.replace(/^v/, ""));
 	if (command === "check" && !version) {
 		console.error("release-scope check requires --version (or GITHUB_REF_NAME).");
 		process.exit(2);
 	}
 	const structuralOnly = command === "structural";
-	if (command === "check" && !isPublicRelease(version)) {
-		console.log(`release-scope: ${version} does not publish (freeze policy); running structural checks only.`);
+	if (command === "check" && !isPublicRelease(version, line)) {
+		console.log(`release-scope: ${version} does not publish (release policy); running structural checks only.`);
 	}
 	const notesPath = argValue(args, "--notes");
 	const report = checkReleaseScope(version, {
 		notes: notesPath ? readFileSync(notesPath, "utf8") : undefined,
-		structuralOnly: structuralOnly || (command === "check" && !isPublicRelease(version)),
+		structuralOnly: structuralOnly || (command === "check" && !isPublicRelease(version, line)),
+		line,
 	});
 	if (args.includes("--json")) console.log(JSON.stringify(report, null, 2));
 	if (!report.ok) {
@@ -367,6 +422,6 @@ if (import.meta.main) {
 	console.log(
 		report.mode === "structural"
 			? "Release scope structural check passed (ledger + ADR index)."
-			: `Release scope passed for ${report.version}: ${report.requirements.length} REQ(s), ${report.adrs.length} ADR(s).`,
+			: `Release scope passed for ${report.version} (${line}): ${report.requirements.length} REQ(s), ${report.adrs.length} ADR(s).`,
 	);
 }
