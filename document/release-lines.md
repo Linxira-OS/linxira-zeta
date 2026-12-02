@@ -1,8 +1,11 @@
 # Decoupled product release lines — decision and migration plan
 
-**Status:** owner-review draft, 2026-12-02. No product code, workflow, release
-automation, build, tag, or publish was changed by this document. The companion
-decision record is
+**Status:** owner direction recorded 2026-12-02; the ADR draft remains Proposed
+until its number and index row land. No product code, workflow, release
+automation, build, tag, or publish was changed by this document. The owner
+adopted the recommended defaults with the first cutover at `1.5.21` (`1.6.0` is
+reserved for explicit manual owner confirmation) and deferred the suite. The
+companion decision record is
 [`document/adr/drafts/decoupled-release-lines.md`](adr/drafts/decoupled-release-lines.md).
 
 This plan turns REQ-150 / ADR-0098 into a concrete line split while keeping
@@ -12,29 +15,31 @@ leg is superseded.
 
 ## 1. Target matrix at a glance
 
-Every line currently sits at `1.5.20`. The first independent release must be
-greater than `1.5.20` because `1.5.20` npm packages and Terminal assets already
-exist. `1.6.0` is the recommended first cutover version for all three lines;
-`1.5.21` is valid if the owner wants a fix-only first cutover. After that, each
-line increments from its own last tag, never from another line's version.
+Every line currently sits at `1.5.20`. The owner-selected first cutover is
+`1.5.21` for all three active lines; `1.6.0` is reserved for a separate explicit
+manual owner confirmation and is not used by this plan's first cutover. After
+that, each line increments from its own last tag, never from another line's
+version.
 
 | Line | Ships | Version source of truth | Current | First cutover | Tag | GitHub Release |
 | --- | --- | --- | --- | --- | --- | --- |
-| `zetacode` | CLI/TUI agent, runtime npm packages, native leaves, `pi-messenger` | `packages/coding-agent/package.json` + root catalog | `1.5.20` | next Zetacode semver, e.g. `1.6.0` | `vX.Y.Z` (unchanged) | `vX.Y.Z` |
-| `zetaide` | `zetaide` binary, `@linxiraos/ide*`, `@linxiraos/editor*` | `termide/npm/ide/package.json` | `1.5.20` | `1.6.0` | `zetaide-vX.Y.Z` | `zetaide-vX.Y.Z` |
-| `Zeta Terminal` | Terminal Linux/Windows packages | `terminal/package.json` | `1.5.20` | `1.6.0` | `zeta-terminal-vX.Y.Z` | `zeta-terminal-vX.Y.Z` |
-| `suite` (optional) | pins only, no rebuild | component release metadata | none | `1.6.0` | `suite-vX.Y.Z` | `suite-vX.Y.Z` |
+| `zetacode` | CLI/TUI agent, runtime npm packages, native leaves, `pi-messenger` | `packages/coding-agent/package.json` + root catalog | `1.5.20` | `1.5.21` | `vX.Y.Z` (unchanged) | `vX.Y.Z` |
+| `zetaide` | `zetaide` binary, `@linxiraos/ide*`, `@linxiraos/editor*` | `termide/npm/ide/package.json` | `1.5.20` | `1.5.21` | `zetaide-vX.Y.Z` | `zetaide-vX.Y.Z` |
+| `Zeta Terminal` | Terminal Linux/Windows packages | `terminal/package.json` | `1.5.20` | `1.5.21` | `zeta-terminal-vX.Y.Z` | `zeta-terminal-vX.Y.Z` |
+| `suite` (optional) | pins only, no rebuild | component release metadata | none | deferred (no tag) | `suite-vX.Y.Z` (future) | `suite-vX.Y.Z` (future) |
 
 Version rules for the independent lines:
 
-- Stable versions are `X.Y.Z` with numeric segments. Prereleases are
-  `X.Y.Z-rc.N` (or `-alpha.N`/`-beta.N`) and must publish with the npm dist-tag
-  `next`, never `latest`.
+- Stable versions are `X.Y.Z` with numeric segments. The first cutover ships
+  stable only; prereleases are deferred until an owner policy authorizes them
+  and their npm dist-tag (`next`, never `latest`).
 - Tags are immutable once pushed. A failed release publishes the next patch; it
   never force-moves a published tag.
+- `1.6.0` is reserved for explicit manual owner confirmation. No component
+  script may infer or auto-bump to it.
 - The upstream TermIDE version (`termide/Cargo.toml` `0.49.0`) stays upstream
   for snapshot mergeability. It appears only in `zetaide --version` output as
-  `zetaide 1.6.0 (termide 0.49.0)`.
+  `zetaide 1.5.21 (termide 0.49.0)`.
 - The product version is not the OMP baseline and is not the Wave/TermIDE
   upstream version.
 
@@ -112,13 +117,15 @@ while all manifests say `1.5.20`. `ci-release-publish.ts --ide` publishes the
 leaves as-authored and only `--editor` checks that a payload file exists; neither
 checks the payload version. `release-v2.ts` bumps the manifests without
 rebuilding the binaries. An independent zetaide release must therefore add a
-payload-version gate and a rebuild step; otherwise a `zetaide-v1.6.0` release
-can publish a launcher at 1.6.0 whose binary says 1.5.12.
+payload-version gate and a rebuild step; otherwise a `zetaide-v1.5.21` release
+can publish a launcher at 1.5.21 whose binary says 1.5.12.
 
 ## 3. Version/tag/release matrix
 
 ### 3.1 `zetacode` (unchanged tag, reduced surface)
 
+- **First cutover:** `1.5.21` (`v1.5.21`). `1.6.0` remains reserved for an
+  explicit manual owner confirmation.
 - **Tag:** `vX.Y.Z`.
 - **Release commit subject:** `chore: bump version to X.Y.Z` (the root CI
   concurrency group and `selectLatestZetaTag` depend on this exact prefix).
@@ -144,6 +151,7 @@ after the bump commit is already on `main`.
 
 ### 3.3 `zetaide` (new independent line)
 
+- **First cutover:** `1.5.21` (`zetaide-v1.5.21`); stable only.
 - **Tag:** `zetaide-vX.Y.Z`.
 - **Release commit subject:** `chore: bump zetaide version to X.Y.Z` (does not
   match the Zetacode bump prefix, so `selectLatestZetaTag` ignores it).
@@ -160,6 +168,7 @@ after the bump commit is already on `main`.
 
 ### 3.4 `Zeta Terminal` (new independent line)
 
+- **First cutover:** `1.5.21` (`zeta-terminal-v1.5.21`); stable only.
 - **Tag:** `zeta-terminal-vX.Y.Z`.
 - **Release commit subject:** `chore: bump terminal version to X.Y.Z`.
 - **Version source:** `terminal/package.json`; `terminal/package-lock.json`
@@ -173,14 +182,17 @@ after the bump commit is already on `main`.
   workspace member.
 - **Release notes:** new `terminal/CHANGELOG.md`, generated per §6.
 
-### 3.5 `suite` (optional, pins only)
+### 3.5 `suite` (deferred, pins only)
 
-- **Tag:** `suite-vX.Y.Z`.
+- **Status:** deferred by the owner on 2026-12-02; no `suite-v*` tag is created
+  in the first cutover.
+- **Future tag:** `suite-vX.Y.Z`.
 - **Contents:** `zeta-suite-pins.json` with exact component versions, source
   SHAs, asset URLs and checksums. No source build, no npm publish, no re-tag.
 - **Release notes:** generated from the pins and the component release links.
-- Implement only after at least one independent release of each line exists;
-  until then a suite tag would have nothing meaningful to pin.
+- Implement only after at least one independent release of each line exists and
+  the owner reopens the suite line; until then a suite tag would have nothing
+  meaningful to pin.
 
 ### 3.6 Frozen / retired surfaces
 
@@ -311,10 +323,10 @@ rather than re-keying the existing `releases` map:
 
 ```json
 {
-  "releases": { "1.6.0": { "requirements": ["REQ-..."], "adrs": ["...."] } },
+  "releases": { "1.5.21": { "requirements": ["REQ-..."], "adrs": ["...."] } },
   "componentReleases": {
-    "zetaide": { "1.6.0": { "requirements": ["REQ-..."], "adrs": ["...."] } },
-    "zeta-terminal": { "1.6.0": { "requirements": ["REQ-..."], "adrs": ["...."] } }
+    "zetaide": { "1.5.21": { "requirements": ["REQ-..."], "adrs": ["...."] } },
+    "zeta-terminal": { "1.5.21": { "requirements": ["REQ-..."], "adrs": ["...."] } }
   }
 }
 ```
@@ -330,7 +342,7 @@ failure, not a shortcut.
   `isPublicRelease(version, line?)`.
 - `evaluateScope()` accepts a `line` argument (`zetacode` default); the
   structural ADR-index pass stays global.
-- CLI: `bun scripts/release-scope.ts check --line zetaide --version 1.6.0`.
+- CLI: `bun scripts/release-scope.ts check --line zetaide --version 1.5.21`.
 
 `release-policy.ts` changes later:
 
@@ -382,9 +394,9 @@ Validation for Phase 1 (no builds):
 ```bash
 bun test scripts/release-chain.test.ts scripts/release-freeze.test.ts scripts/release-scope.test.ts
 bun scripts/check-version-consistency.ts
-bun scripts/set-version.ts 1.6.0 --line zetacode --dry-run
-bun scripts/set-version.ts 1.6.0 --line zetaide --dry-run
-bun scripts/set-version.ts 1.6.0 --line terminal --dry-run
+bun scripts/set-version.ts 1.5.21 --line zetacode --dry-run
+bun scripts/set-version.ts 1.5.21 --line zetaide --dry-run
+bun scripts/set-version.ts 1.5.21 --line terminal --dry-run
 bun scripts/check-component-versions.ts --line zetaide
 bun scripts/check-component-versions.ts --line terminal
 ```
@@ -459,57 +471,52 @@ Zetaide (after Phase 1+2 are on `main`):
 
 ```bash
 # 1. Bump only the zetaide line.
-bun scripts/set-version.ts 1.6.0 --line zetaide
-# 2. Rebuild and commit the two leaf payloads at 1.6.0 (termide/VENDOR.md recipe),
+bun scripts/set-version.ts 1.5.21 --line zetaide
+# 2. Rebuild and commit the two leaf payloads at 1.5.21 (termide/VENDOR.md recipe),
 #    then run the new payload-version gate:
 bun scripts/check-component-versions.ts --line zetaide
 # 3. Release.
-bun scripts/release-component.ts zetaide 1.6.0 --watch
+bun scripts/release-component.ts zetaide 1.5.21 --watch
 ```
 
-The component release script must commit `chore: bump zetaide version to 1.6.0`,
-wait for the source commit's push run to be green, tag `zetaide-v1.6.0`, and
+The component release script must commit `chore: bump zetaide version to 1.5.21`,
+wait for the source commit's push run to be green, tag `zetaide-v1.5.21`, and
 push the tag. It must not force an existing tag or reuse a published version.
 
 Terminal:
 
 ```bash
-bun scripts/set-version.ts 1.6.0 --line terminal
-bun scripts/release-component.ts terminal 1.6.0 --watch
+bun scripts/set-version.ts 1.5.21 --line terminal
+bun scripts/release-component.ts terminal 1.5.21 --watch
 ```
 
 Zetacode (unchanged command, reduced surface):
 
 ```bash
-bun scripts/release-v2.ts 1.6.0 --watch
+bun scripts/release-v2.ts 1.5.21 --watch
 ```
 
-Suite (only after all three components exist):
-
-```bash
-bun scripts/release-component.ts suite 1.6.0 \
-  --pin zetacode=1.6.0 \
-  --pin zetaide=1.6.0 \
-  --pin terminal=1.6.0
-```
+Suite: deferred by the owner. Do not create a `suite-v*` tag or run a suite
+release in this cutover. The future pins-only command belongs to §3.5 and needs
+a separate owner re-open.
 
 Manual recovery (never re-tag):
 
 ```bash
-gh workflow run zetaide-release.yml --ref zetaide-v1.6.0
-gh workflow run terminal-release.yml --ref zeta-terminal-v1.6.0
-gh workflow run editor-publish.yml --ref zetaide-v1.6.0
-gh workflow run ide-publish.yml --ref zetaide-v1.6.0
+gh workflow run zetaide-release.yml --ref zetaide-v1.5.21
+gh workflow run terminal-release.yml --ref zeta-terminal-v1.5.21
+gh workflow run editor-publish.yml --ref zetaide-v1.5.21
+gh workflow run ide-publish.yml --ref zetaide-v1.5.21
 ```
 
 Post-release verification:
 
 ```bash
-gh release view zetaide-v1.6.0
-gh release view zeta-terminal-v1.6.0
-npm view @linxiraos/ide@1.6.0 version
-npm view @linxiraos/editor@1.6.0 version
-npm view @linxiraos/zeta@1.6.0 version
+gh release view zetaide-v1.5.21
+gh release view zeta-terminal-v1.5.21
+npm view @linxiraos/ide@1.5.21 version
+npm view @linxiraos/editor@1.5.21 version
+npm view @linxiraos/zeta@1.5.21 version
 git tag --points-at HEAD
 ```
 
@@ -592,29 +599,32 @@ git tag --points-at HEAD
 - `docs/package-repository-linkage.md`.
 - New `terminal/CHANGELOG.md`.
 
-## 10. Open decisions for the owner
+## 10. Owner decisions recorded (2026-12-02)
 
-1. **Terminal release shape.** Confirm Terminal gets its own GitHub Release
-   (`zeta-terminal-v*`) instead of remaining attached to the Zetacode release.
-   Recommendation: independent; this requires superseding ADR-0107 decision 3.
-2. **First independent versions.** Confirm `1.6.0` for both zetaide and Terminal
-   (or `1.5.21` for a fix-only cutover). It must be greater than the already
-   published `1.5.20`.
-3. **Editor group.** Confirm `@linxiraos/editor*` rides the zetaide line rather
-   than staying lockstep with `zetacode`. Recommendation: zetaide line, because
-   it shares the TermIDE payload and build recipe.
-4. **Desktop.** Confirm `desktop/` is frozen and removed from all version gates
-   and release assets. Recommendation: freeze; archive separately.
-5. **Suite timing.** Confirm `suite-v*` is deferred until all three independent
-   lines have at least one release. Recommendation: defer.
-6. **Component prerelease policy.** Confirm stable-only component releases for
-   now, or authorize `-rc.N` + npm `next` in the first implementation.
-7. **External packaging timing.** Confirm when Linxira-OS package repositories
-   switch from `v<ver>` to `zetaide-v<ver>` / `zeta-terminal-v<ver>` URLs. The
-   first component releases are not complete until those consumers are updated.
-8. **Zetaide version semantics.** Confirm zetaide uses product semver (minor for
-   user-visible features, patch for fixes) with the upstream TermIDE version only
-   in parentheses, rather than mirroring upstream `0.49.0`/`0.50.0` snapshots.
+The owner adopted the recommended defaults with these binding adjustments:
+
+1. **First cutover is `1.5.21`, not `1.6.0`.** `1.6.0` is reserved for explicit
+   manual owner confirmation; no component script may select it automatically.
+2. **Terminal gets its own GitHub Release** (`zeta-terminal-v*`) instead of
+   remaining attached to the Zetacode release. This supersedes ADR-0107
+   decision 3.
+3. **`@linxiraos/editor*` rides the zetaide line**, not the Zetacode runtime
+   lockstep group.
+4. **Desktop is frozen** and removed from all version gates and release assets.
+5. **The suite is deferred.** No `suite-v*` tag is created in the first cutover;
+   a later explicit owner decision reopens it.
+6. **Component releases are stable-only for now.** Prereleases require a later
+   owner policy and npm dist-tag handling.
+7. **Zetaide uses product semver** (minor for user-visible features, patch for
+   fixes), with the upstream TermIDE version only in parentheses.
+
+Remaining implementation dependency (not a product decision):
+
+- Linxira-OS package repositories must switch from `v<ver>` to
+  `zetaide-v<ver>` / `zeta-terminal-v<ver>` URLs when the component releases
+  publish. The cutover is not complete until those consumers are updated.
+- Each line still needs its own verified scope entry and changelog content
+  before tagging; those are release-owner tasks under the existing gates.
 
 ## 11. Acceptance checklist for the implementation phase
 
@@ -626,4 +636,6 @@ git tag --points-at HEAD
 - [ ] A `zetaide-v*` release publishes both npm groups and both bare binaries; the leaf binaries report the tag version.
 - [ ] A `zeta-terminal-v*` release contains both zips and no npm publish.
 - [ ] `selectLatestZetaTag` ignores component tags and still finds the latest `v*`.
+- [ ] The first cutover tags are `v1.5.21`, `zetaide-v1.5.21` and `zeta-terminal-v1.5.21`; no `1.6.0` tag exists without explicit owner confirmation.
+- [ ] No `suite-v*` tag is created while the suite remains deferred.
 - [ ] No published tag is moved, and no upstream changelog section is rewritten.
