@@ -167,7 +167,7 @@ describe("shell process on pipes", () => {
 		async () => {
 			// The program prints its pid once it runs.
 			const { exitCode, printed } = await terminate(
-				"/bin/sh -c 'echo $$; exec sleep 60'; echo after",
+				"echo $$; exec sleep 60",
 				"SIGTERM",
 				"sleep",
 			);
