@@ -571,7 +571,7 @@ describe("TspSurface events", () => {
 	it("diffs editor text into range and full-value events", () => {
 		const editor = node("e1", "editor", { text: "hello", mode: "NORMAL", cursor: 5 });
 		const insertion = buildEditorEvents(editor, "hello", "hello world", 11);
-		expect(insertion).toHaveLength(2);
+		expect(insertion).toHaveLength(3);
 		expect(insertion[0]).toEqual({
 			ev: "edit",
 			id: "e1",
@@ -581,7 +581,22 @@ describe("TspSurface events", () => {
 			cursor: 11,
 			len: 5,
 		});
-		expect(insertion[1]).toEqual({ ev: "editor", id: "e1", text: "hello world", cursor: 11, mode: "NORMAL" });
+		expect(insertion[1]).toEqual({
+			ev: "editor",
+			id: "e1",
+			text: "hello world",
+			cursor: 11,
+			anchor: null,
+			mode: "NORMAL",
+		});
+		expect(insertion[2]).toEqual({
+			ev: "change",
+			id: "e1",
+			text: "hello world",
+			cursor: 11,
+			anchor: null,
+			mode: "NORMAL",
+		});
 
 		const replacement = buildEditorEvents(editor, "hello world", "hello brave world", 10);
 		expect(replacement[0]).toMatchObject({ from: 6, to: 6, text: "brave ", len: 11 });
@@ -591,7 +606,15 @@ describe("TspSurface events", () => {
 		const emitted: TspSurfaceEvent[] = [];
 		emitEditorChange(editor, "hello", "hello!", 6, event => emitted.push(event));
 		expect(emitted[0]).toMatchObject({ ev: "edit", id: "e1", from: 5, to: 5, text: "!", cursor: 6, len: 5 });
-		expect(emitted[1]).toEqual({ ev: "editor", id: "e1", text: "hello!", cursor: 6, mode: "NORMAL" });
+		expect(emitted[1]).toEqual({
+			ev: "editor",
+			id: "e1",
+			text: "hello!",
+			cursor: 6,
+			anchor: null,
+			mode: "NORMAL",
+		});
+		expect(emitted[2]).toMatchObject({ ev: "change", id: "e1", text: "hello!", cursor: 6 });
 	});
 
 	it("renders an editor with its value, mode and accessible name", () => {
@@ -1060,7 +1083,15 @@ describe("TspSurface composer field", () => {
 		expect(typeaheadHandoff(composer, "hi", { text: "hi", cursor: 2 })).toEqual([]);
 		expect(typeaheadHandoff(composer, "hi", { text: "hi there", cursor: 8 })).toEqual([
 			{ ev: "edit", id: "composer", from: 2, to: 2, text: " there", cursor: 8, len: 2 },
-			{ ev: "editor", id: "composer", text: "hi there", cursor: 8, mode: "NORMAL" },
+			{ ev: "editor", id: "composer", text: "hi there", cursor: 8, anchor: null, mode: "NORMAL" },
+			{
+				ev: "change",
+				id: "composer",
+				text: "hi there",
+				cursor: 8,
+				anchor: null,
+				mode: "NORMAL",
+			},
 		]);
 	});
 

@@ -404,6 +404,33 @@
     color: var(--error-color);
     text-decoration: line-through;
 }
+.tsp-tok-syntaxComment {
+    color: var(--grey-text-color);
+    font-style: italic;
+}
+.tsp-tok-syntaxString {
+    color: var(--success-color);
+}
+.tsp-tok-syntaxNumber,
+.tsp-tok-syntaxConstant {
+    color: #d19a66;
+}
+.tsp-tok-syntaxKeyword,
+.tsp-tok-syntaxType {
+    color: #c678dd;
+}
+.tsp-tok-syntaxFunction,
+.tsp-tok-syntaxProperty {
+    color: #61afef;
+}
+.tsp-tok-syntaxVariable,
+.tsp-tok-syntaxOperator {
+    color: var(--main-text-color);
+}
+.tsp-tok-syntaxError {
+    color: var(--error-color);
+    text-decoration: underline wavy var(--error-color);
+}
 .tsp-tok-mark {
     color: var(--main-text-color);
     background: rgba(224, 185, 86, 0.28);
@@ -1338,11 +1365,14 @@
     border: none;
     outline: none;
     resize: none;
+    box-sizing: border-box;
     background: transparent;
     color: var(--main-text-color);
     font: var(--fixed-font);
     font-size: 12px;
     line-height: 1.5;
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
 }
 
 .tsp-field-input::placeholder {
@@ -3827,7 +3857,75 @@ input.tsp-input {
     pointer-events: none;
 }
 
+.tsp-field-lines {
+    display: flex;
+    flex-direction: column;
+    min-width: 0;
+}
+
+.tsp-field-line {
+    display: flex;
+    align-items: flex-start;
+    min-height: 1.5em;
+    min-width: 0;
+}
+
+.tsp-field-gutter {
+    flex: 0 0 var(--tsp-gutter-ch, 0ch);
+    min-width: 0;
+    padding-right: 6px;
+    overflow: hidden;
+    color: var(--grey-text-color);
+    white-space: pre;
+    text-align: right;
+    font-variant-numeric: tabular-nums;
+    user-select: none;
+}
+
+.tsp-field-line-text {
+    flex: 1 1 auto;
+    min-width: 0;
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+}
+
+.tsp-field-virt {
+    color: var(--grey-text-color);
+    opacity: 0.75;
+    font-style: italic;
+    white-space: pre;
+}
+
+.tsp-field-preedit {
+    text-decoration: underline;
+    text-underline-offset: 2px;
+}
+
+.tsp-field-nowrap .tsp-field-line-text {
+    white-space: pre;
+    overflow-wrap: normal;
+}
+
+.tsp-field-nowrap .tsp-field-input {
+    white-space: pre;
+    overflow-wrap: normal;
+    overflow-x: auto;
+}
+
+.tsp-field-readonly .tsp-field-body {
+    border-style: dashed;
+}
+
+.tsp-field-readonly .tsp-field-input {
+    cursor: default;
+}
+
 .tsp-input .tsp-field-mirror {
+    white-space: pre;
+    overflow-wrap: normal;
+}
+
+.tsp-input .tsp-field-line-text {
     white-space: pre;
     overflow-wrap: normal;
 }
@@ -3846,6 +3944,13 @@ input.tsp-input {
 .tsp-field-selection {
     border-radius: 2px;
     background: color-mix(in srgb, var(--accent-color) 30%, transparent);
+}
+
+.tsp-field-linebreak {
+    display: inline-block;
+    width: 0.5ch;
+    height: 1.15em;
+    vertical-align: text-bottom;
 }
 
 .tsp-field-query {

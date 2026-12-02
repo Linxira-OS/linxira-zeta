@@ -88,8 +88,10 @@ export interface TspPicture {
  * An event the renderer reports to the host.
  *
  * It mirrors the TSP event vocabulary minus `sf` (the host knows the surface)
- * and adds `editor`, a full-value convenience for adapters that cannot apply
- * range edits. A TSP host should forward `edit` and ignore `editor`.
+ * and adds full-value editor state: an editor `change` with the new text,
+ * caret and selection, and `editor` after every text, caret or selection move.
+ * `edit` stays the wire contract; adapters that cannot apply range edits use
+ * the full-value events.
  */
 export type TspSurfaceEvent =
     | {
@@ -112,6 +114,21 @@ export type TspSurfaceEvent =
     | { ev: "change"; id: string; value: TspPicture }
     /** A `doc`'s full new Markdown source after in-place editing. */
     | { ev: "change"; id: string; text: string }
+    /**
+     * An `editor`/`input`'s full new text after one user mutation. `cursor` is
+     * the caret (UTF-16); `anchor` its selection anchor (`null` when collapsed).
+     * The range edit above is the wire contract; this carries the whole value
+     * for adapters that cannot apply range edits.
+     */
+    | {
+          ev: "change";
+          id: string;
+          text: string;
+          cursor: number;
+          anchor: number | null;
+          selection?: readonly [number, number];
+          mode?: string;
+      }
     /** In-place editing of a `doc` started (`on: true`) or ended. */
     | { ev: "editing"; id: string; on: boolean }
     | {
@@ -124,11 +141,18 @@ export type TspSurfaceEvent =
           /** Length of the text the user edited; a mismatch makes the edit stale. */
           len: number;
       }
+    /**
+     * Full editor state after a text, caret or selection change. `edit` carries
+     * the minimal range a wire guest should apply; `editor` is the local
+     * convenience state event (TSP v1 has no wire event for a selection move).
+     */
     | {
           ev: "editor";
           id: string;
           text: string;
           cursor: number;
+          anchor: number | null;
+          selection?: readonly [number, number];
           mode?: string;
       }
     | { ev: "focus"; id: string };
@@ -155,6 +179,11 @@ export interface TspSurfaceProps {
     blobs?: ReadonlyMap<string, TspBlobData>;
     /** Features the host advertised in its hello reply (`annotate`, …). */
     features?: readonly string[];
+    /**
+     * Id of the node that owns keyboard focus from the wire `focus` op, when
+     * the host forwards it. An editor matching it takes the DOM focus.
+     */
+    focusedId?: string | null;
     /** Stylesheets installed by the program's `stylesheet` messages. */
     styles?: ReadonlyMap<string, string>;
     /** The program allows the user to dismiss this surface. */
