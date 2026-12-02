@@ -148,6 +148,7 @@ export function TspSurfaceMount({ termWrap }: { termWrap: TermWrap | null }) {
 			<TspSurface
 				doc={doc}
 				blobs={host?.getBlobs()}
+				features={snapshot?.features}
 				onEvent={onEvent}
 				font={active.font}
 				styles={active.styles}

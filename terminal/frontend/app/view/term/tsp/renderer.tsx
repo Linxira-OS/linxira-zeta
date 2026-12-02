@@ -18,6 +18,7 @@ import clsx from "clsx";
 import {
 	Fragment,
 	createContext,
+	useCallback,
 	useContext,
 	useEffect,
 	useLayoutEffect,
@@ -34,6 +35,11 @@ import {
 import zetaLogoUrl from "@/app/asset/logo.svg?url";
 import { useI18n, type MessageKey } from "../../../../i18n";
 import { MarkdownView, linkAttrs, safeHref, spanClasses } from "./markdown";
+import {
+	TspAnnotatorOverlay,
+	imageAnnotatorTarget,
+	type TspAnnotatorTarget,
+} from "./annotator";
 import type {
 	TspBlobData,
 	TspDocument,
@@ -58,6 +64,10 @@ interface RenderContext {
 	readonly emit: (event: TspSurfaceEvent) => void;
 	readonly tt: Translate;
 	readonly blobs: ReadonlyMap<string, TspBlobData>;
+	/** Features the host advertised (`annotate`, …), copied from the surface props. */
+	readonly features: readonly string[];
+	/** Open the annotator for one blob image. */
+	readonly openAnnotator: (target: TspAnnotatorTarget) => void;
 	/** Ranges a `search: "bar"` picker draws in its own query bar instead of the editor. */
 	readonly queryRanges: ReadonlyMap<string, readonly [number, number]>;
 }
@@ -77,6 +87,7 @@ interface NodeProps {
 
 const NOOP_EMIT = () => {};
 const EMPTY_BLOBS: ReadonlyMap<string, TspBlobData> = new Map();
+const EMPTY_FEATURES: readonly string[] = Object.freeze([]);
 
 const MAX_DEPTH = 256;
 /** The surface's top-level regions; the host document root is their synthetic `col`. */
@@ -394,6 +405,7 @@ interface DomAttrs {
 	title?: string;
 	role?: string;
 	"aria-label"?: string;
+	tabIndex?: number;
 	onClick?: (event: MouseEvent<HTMLElement>) => void;
 	onDoubleClick?: (event: MouseEvent<HTMLElement>) => void;
 }
@@ -4411,14 +4423,38 @@ function ImageView({ node, ctx }: NodeProps) {
 	const [failed, setFailed] = useState(false);
 	useEffect(() => setFailed(false), [blobSrc, builtin]);
 	const src = builtin ? zetaLogoUrl : blobSrc;
+	const annotator = useMemo(() => imageAnnotatorTarget(node, ctx.blobs, ctx.features), [node, ctx.blobs, ctx.features]);
 	if (!src || failed) return <ImageFallbackView node={node} ctx={ctx} depth={0} />;
-	const dom = domAttrs(node, ctx, { label: mediaCaption(props) });
+	const dom = domAttrs(node, ctx, { label: mediaCaption(props), noClick: Boolean(annotator) });
+	if (annotator) {
+		dom.role = dom.role || "button";
+		dom.tabIndex = 0;
+		dom.title = dom.title || ctx.tt("tsp.annotate.open");
+	}
+	const openAnnotator = (event: MouseEvent<HTMLElement>): void => {
+		if (!annotator) return;
+		event.preventDefault();
+		event.stopPropagation();
+		ctx.openAnnotator(annotator);
+	};
 	return (
 		<figure
 			{...dom}
-			className={clsx(dom.className, "tsp-media-real", "tsp-image")}
+			className={clsx(dom.className, "tsp-media-real", "tsp-image", annotator && "tsp-image-annotatable")}
 			data-kind="image"
 			data-builtin={builtin ? "zeta" : undefined}
+			data-annotatable={annotator ? "true" : undefined}
+			onClick={annotator ? openAnnotator : dom.onClick}
+			onDoubleClick={annotator ? undefined : dom.onDoubleClick}
+			onKeyDown={
+				annotator
+					? (event: KeyboardEvent<HTMLElement>) => {
+							if (event.key !== "Enter" && event.key !== " ") return;
+							event.preventDefault();
+							ctx.openAnnotator(annotator);
+						}
+					: undefined
+			}
 		>
 			<img
 				className="tsp-media-image"
@@ -4429,6 +4465,20 @@ function ImageView({ node, ctx }: NodeProps) {
 				data-builtin={builtin ? "zeta" : undefined}
 				onError={() => setFailed(true)}
 			/>
+			{annotator ? (
+				<button
+					type="button"
+					className="tsp-image-annotate-button"
+					title={ctx.tt("tsp.annotate.open")}
+					aria-label={ctx.tt("tsp.annotate.open")}
+					onClick={event => {
+						event.stopPropagation();
+						ctx.openAnnotator(annotator);
+					}}
+				>
+					<span aria-hidden="true">✎</span>
+				</button>
+			) : null}
 		</figure>
 	);
 }
@@ -5642,12 +5692,34 @@ function HovercardLayer({
  * Controlled TSP surface. Render it wherever the host wants a document; the
  * component owns no global state and paints exactly the document it is given.
  */
-export function TspSurface({ doc, onEvent, onResize, className, font, blobs, styles, closable, onClose }: TspSurfaceProps) {
+export function TspSurface({
+	doc,
+	onEvent,
+	onResize,
+	className,
+	font,
+	blobs,
+	features,
+	styles,
+	closable,
+	onClose,
+}: TspSurfaceProps) {
 	const { t: tt } = useI18n();
 	const queryRanges = useMemo(() => collectPickerQueryRanges(doc), [doc]);
+	const [annotator, setAnnotator] = useState<TspAnnotatorTarget | null>(null);
+	const openAnnotator = useCallback((target: TspAnnotatorTarget) => setAnnotator(target), []);
+	const surfaceFeatures = features ?? EMPTY_FEATURES;
 	const ctx = useMemo<RenderContext>(
-		() => ({ doc, emit: onEvent ?? NOOP_EMIT, tt, blobs: blobs ?? EMPTY_BLOBS, queryRanges }),
-		[doc, onEvent, tt, blobs, queryRanges],
+		() => ({
+			doc,
+			emit: onEvent ?? NOOP_EMIT,
+			tt,
+			blobs: blobs ?? EMPTY_BLOBS,
+			features: surfaceFeatures,
+			openAnnotator,
+			queryRanges,
+		}),
+		[doc, onEvent, tt, blobs, surfaceFeatures, openAnnotator, queryRanges],
 	);
 	const rootRef = useRef<HTMLDivElement | null>(null);
 	const directivesRef = useRef<Map<string, string>>(new Map());
@@ -6139,6 +6211,17 @@ export function TspSurface({ doc, onEvent, onResize, className, font, blobs, sty
 				>
 					↓
 				</button>
+			) : null}
+			{annotator ? (
+				<TspAnnotatorOverlay
+					target={annotator}
+					onCancel={() => setAnnotator(null)}
+					onDone={picture => {
+						const nodeId = annotator.nodeId;
+						setAnnotator(null);
+						(onEvent ?? NOOP_EMIT)({ ev: "change", id: nodeId, value: picture });
+					}}
+				/>
 			) : null}
 		</div>
 	);

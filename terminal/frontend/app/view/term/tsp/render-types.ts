@@ -73,6 +73,18 @@ export interface TspBlobData {
 }
 
 /**
+ * An annotated picture the surface hands back for an `image` node: standard
+ * base64 `data` of a `mime` image at its new pixel size. The wire's
+ * `TspPicture`; a crop makes the size smaller than the original blob.
+ */
+export interface TspPicture {
+    mime: "image/png" | "image/jpeg";
+    data: string;
+    w: number;
+    h: number;
+}
+
+/**
  * An event the renderer reports to the host.
  *
  * It mirrors the TSP event vocabulary minus `sf` (the host knows the surface)
@@ -92,6 +104,12 @@ export type TspSurfaceEvent =
     | { ev: "activate"; id: string; item: string }
     | { ev: "toggle"; id: string; open?: boolean; item?: string; collapsed?: boolean }
     | { ev: "change"; id: string; item: string; value: TspEventValue }
+    /**
+     * An `image` node's annotated picture, sent when the user finishes in the
+     * annotator. Only these flattened bytes reach the guest: the original blob
+     * id, bytes and annotation marks stay local.
+     */
+    | { ev: "change"; id: string; value: TspPicture }
     /** A `doc`'s full new Markdown source after in-place editing. */
     | { ev: "change"; id: string; text: string }
     /** In-place editing of a `doc` started (`on: true`) or ended. */
@@ -135,6 +153,8 @@ export interface TspSurfaceProps {
     font?: "sans" | "mono";
     /** Decoded image blobs held by the host, keyed by content address. */
     blobs?: ReadonlyMap<string, TspBlobData>;
+    /** Features the host advertised in its hello reply (`annotate`, …). */
+    features?: readonly string[];
     /** Stylesheets installed by the program's `stylesheet` messages. */
     styles?: ReadonlyMap<string, string>;
     /** The program allows the user to dismiss this surface. */
