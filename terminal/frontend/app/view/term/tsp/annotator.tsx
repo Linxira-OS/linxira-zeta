@@ -119,7 +119,10 @@ const DEFAULT_TEXT_PX = 24;
 /** A surface advertised annotation and this node's blob is a drawable image. */
 export function canAnnotateNode(node: Pick<TspNode, "kind" | "props">, features: readonly string[]): boolean {
 	if (node.kind !== "image" || !features.includes(ANNOTATOR_FEATURE)) return false;
-	if (node.props.builtin === "zeta") return false;
+	if (node.props.builtin !== undefined && node.props.builtin !== null) return false;
+	const role = typeof node.props.role === "string" ? node.props.role : "";
+	const alt = typeof node.props.alt === "string" ? node.props.alt : "";
+	if (/logo/i.test(role) || /logo/i.test(alt)) return false;
 	if (typeof node.props.blob !== "string" || node.props.blob.length === 0) return false;
 	// An explicit click action other than `annotate` keeps its own meaning; a
 	// plain blob image (no action) opens the annotator as well.
