@@ -88,8 +88,10 @@ function writeJson(rel: string, data: unknown): void {
 		const abs = path.join(repoRoot, rel);
 		const original = fs.readFileSync(abs, "utf8");
 		const crlf = original.includes("\r\n");
-		const tabIndent = /^\t"/m.test(original);
-		const text = tabIndent ? JSON.stringify(data, null, "\t") : JSON.stringify(data, null, 2);
+		// Preserve the actual indentation width: editor/desktop use tabs, while
+		// Terminal's Electron manifests use four spaces.
+		const indent = /^\{\r?\n([ \t]+)"/.exec(original)?.[1] ?? "\t";
+		const text = JSON.stringify(data, null, indent);
 		fs.writeFileSync(abs, crlf ? `${text.replace(/\n/g, "\r\n")}\r\n` : `${text}\n`);
 	}
 }
@@ -222,8 +224,15 @@ async function main(): Promise<void> {
 		}
 	}
 
-	// 3. Desktop shell.
-	for (const rel of ["desktop/package.json", "desktop/package-lock.json"]) {
+	// 3. Desktop shell and Terminal Electron app. Terminal has its own npm
+	// toolchain (not a root workspace), but its package.json version names the
+	// release zip, so it must ride the product line.
+	for (const rel of [
+		"desktop/package.json",
+		"desktop/package-lock.json",
+		"terminal/package.json",
+		"terminal/package-lock.json",
+	]) {
 		const manifest = readJson(rel) as { version?: string; packages?: Record<string, { version?: string }> };
 		let touched = false;
 		if (manifest.version !== version) {
