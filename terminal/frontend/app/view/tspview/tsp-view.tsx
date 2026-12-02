@@ -52,6 +52,7 @@ function TspDetachedView({ model }: { model: TspViewModel }) {
 			<TspSurface
 				doc={doc}
 				blobs={host.getBlobs()}
+				features={snapshot?.features}
 				onEvent={event => {
 					if (surface.listen === false) return;
 					host.sendEvent({ ...event, sf: surface.id });

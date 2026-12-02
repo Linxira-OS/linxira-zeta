@@ -72,7 +72,9 @@ export function TspSurfaceMount({ termWrap }: { termWrap: TermWrap | null }) {
 			if (!event.ctrlKey || event.altKey || event.metaKey) return;
 			if (event.key !== "c" && event.key !== "d") return;
 			const target = event.target as HTMLElement | null;
-			if (target?.closest("textarea, input, [contenteditable='true'], .tsp-editor")) return;
+			if (target?.closest("textarea, input, [contenteditable='true'], .tsp-editor, .tsp-annotator-overlay")) {
+				return;
+			}
 			event.preventDefault();
 			event.stopPropagation();
 			termWrap?.focusTerminal();

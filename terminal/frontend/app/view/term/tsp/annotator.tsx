@@ -97,7 +97,15 @@ const DEFAULT_TEXT_PX = 24;
 export function canAnnotateNode(node: Pick<TspNode, "kind" | "props">, features: readonly string[]): boolean {
 	if (node.kind !== "image" || !features.includes(ANNOTATOR_FEATURE)) return false;
 	if (node.props.builtin === "zeta") return false;
-	return typeof node.props.blob === "string" && node.props.blob.length > 0;
+	if (typeof node.props.blob !== "string" || node.props.blob.length === 0) return false;
+	// An explicit click action other than `annotate` keeps its own meaning; a
+	// plain blob image (no action) opens the annotator as well.
+	const actions = node.props.actions;
+	if (actions !== null && typeof actions === "object") {
+		const click = (actions as Readonly<Record<string, unknown>>).click;
+		if (typeof click === "string" && click !== "annotate") return false;
+	}
+	return true;
 }
 
 /** The overlay target a click on `node` opens, or undefined when it cannot be annotated. */
@@ -559,6 +567,13 @@ interface TextDraft {
 	readonly value: string;
 }
 
+/** A ready-to-rasterize text note, or null for an empty draft. */
+function textAnnotationFromDraft(draft: TextDraft, fontSize: number): AnnotatorAnnotation | null {
+	const text = draft.value.trim();
+	if (!text) return null;
+	return { kind: "text", at: draft.at, text, color: ANNOTATION_COLOR, fontSize };
+}
+
 export interface TspAnnotatorOverlayProps {
 	readonly target: TspAnnotatorTarget;
 	readonly onCancel: () => void;
@@ -625,13 +640,10 @@ export function TspAnnotatorOverlay({ target, onCancel, onDone }: TspAnnotatorOv
 	};
 
 	const commitTextDraft = (draftValue: TextDraft): void => {
-		const value = draftValue.value.trim();
+		const annotation = textAnnotationFromDraft(draftValue, fontSize);
 		setTextDraft(null);
-		if (!value) return;
-		setAnnotations(previous => [
-			...previous,
-			{ kind: "text", at: draftValue.at, text: value, color: ANNOTATION_COLOR, fontSize },
-		]);
+		if (!annotation) return;
+		setAnnotations(previous => [...previous, annotation]);
 	};
 
 	const addAnnotation = (annotation: AnnotatorAnnotation | null): void => {
@@ -724,13 +736,11 @@ export function TspAnnotatorOverlay({ target, onCancel, onDone }: TspAnnotatorOv
 		setBusy(true);
 		setError(null);
 		try {
-			const picture = await flattenAnnotatedImage(
-				image,
-				natural.w,
-				natural.h,
-				annotations,
-				crop ?? undefined,
-			);
+			// A note still being typed (Done blurred its input) is part of what
+			// the user sees. Include it without waiting for the state update.
+			const pendingText = textDraft ? textAnnotationFromDraft(textDraft, fontSize) : null;
+			const marks = pendingText ? [...annotations, pendingText] : annotations;
+			const picture = await flattenAnnotatedImage(image, natural.w, natural.h, marks, crop ?? undefined);
 			onDone(picture);
 		} catch (reason) {
 			setError(

@@ -45,6 +45,7 @@ import type {
 	TspDocument,
 	TspEventValue,
 	TspNode,
+	TspPicture,
 	TspRevealAt,
 	TspScrollBy,
 	TspSpan,
@@ -1651,6 +1652,14 @@ export function emitEditorChange(
 	emit: (event: TspSurfaceEvent) => void,
 ): void {
 	for (const event of buildEditorEvents(node, oldText, newText, cursor)) emit(event);
+}
+
+/**
+ * The single event an annotated image reports. Only the flattened picture is
+ * carried: no blob id, original bytes or annotation list reaches the guest.
+ */
+export function buildAnnotatorChangeEvent(id: string, picture: TspPicture): TspSurfaceEvent {
+	return { ev: "change", id, value: picture };
 }
 
 /** Events an editor/input reports for one controlled value change. */
@@ -6219,7 +6228,7 @@ export function TspSurface({
 					onDone={picture => {
 						const nodeId = annotator.nodeId;
 						setAnnotator(null);
-						(onEvent ?? NOOP_EMIT)({ ev: "change", id: nodeId, value: picture });
+						(onEvent ?? NOOP_EMIT)(buildAnnotatorChangeEvent(nodeId, picture));
 					}}
 				/>
 			) : null}

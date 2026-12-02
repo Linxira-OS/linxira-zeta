@@ -6,7 +6,7 @@ import { describe, expect, it } from "vitest";
 import zetaLogoUrl from "@/app/asset/logo.svg?url";
 import type { TspHostNode, TspSurfaceSnapshot } from "./host";
 import { shouldRefocusTerminal, toTspDocument } from "./mount";
-import { imageAnnotatorTarget, TspAnnotatorOverlay, ANNOTATOR_FEATURE } from "./annotator";
+import { imageAnnotatorTarget, TspAnnotatorOverlay, ANNOTATOR_FEATURE, canAnnotateNode } from "./annotator";
 import { TSP_KINDS } from "./protocol";
 import type { TspBlobData, TspDocument, TspNode, TspSurfaceEvent } from "./render-types";
 import {
@@ -14,6 +14,7 @@ import {
 	TspSurface,
 	ansiSegments,
 	applyScroll,
+	buildAnnotatorChangeEvent,
 	buildButtonActionEvent,
 	buildEditorEvents,
 	contextMenuEntries,
@@ -366,6 +367,23 @@ describe("TspSurface media bytes", () => {
 		expect(target?.blobId).toBe("img-1");
 		expect(imageAnnotatorTarget(image, blobs, [])).toBeUndefined();
 		expect(imageAnnotatorTarget(node("missing", "image", { blob: "nope" }), blobs, [ANNOTATOR_FEATURE])).toBeUndefined();
+
+		// An explicit click action keeps its own meaning unless it is annotate.
+		const zoomImage = node("zoom", "image", { blob: "img-1", actions: { click: "zoom" } });
+		expect(canAnnotateNode(zoomImage, [ANNOTATOR_FEATURE])).toBe(false);
+		const annotateImage = node("annotate", "image", { blob: "img-1", actions: { click: "annotate" } });
+		expect(canAnnotateNode(annotateImage, [ANNOTATOR_FEATURE])).toBe(true);
+	});
+
+	it("builds a change event carrying only the flattened picture", () => {
+		const picture = { mime: "image/png" as const, data: "AQID", w: 40, h: 30 };
+		const event = buildAnnotatorChangeEvent("img-1", picture);
+		expect(event).toEqual({ ev: "change", id: "img-1", value: picture });
+		expect(Object.keys(event).sort()).toEqual(["ev", "id", "value"]);
+		const wire = JSON.stringify(event);
+		expect(wire).not.toContain("original");
+		expect(wire).not.toContain("blobId");
+		expect(wire).not.toContain("redact");
 	});
 
 	it("renders the annotator dialog for a blob-image target", () => {
