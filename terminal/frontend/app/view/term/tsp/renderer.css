@@ -3357,8 +3357,8 @@ input.tsp-input {
 .tsp-media-image[data-builtin="zeta"] {
     width: auto;
     height: auto;
-    max-width: 96px;
-    max-height: 96px;
+    max-width: 220px;
+    max-height: 220px;
     margin-inline: auto;
     image-rendering: auto;
     background: transparent;

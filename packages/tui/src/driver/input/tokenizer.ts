@@ -180,6 +180,8 @@ interface PasteState {
 	bytes: number;
 	/** A trailing head that may be the end marker or a TSP message. */
 	pending: string;
+	/** A terminal message was routed out of this paste, leaving no user text. */
+	sawTsp: boolean;
 }
 
 export class InputTokenizer {
@@ -747,7 +749,7 @@ export class InputTokenizer {
 	// ── Bracketed paste ───────────────────────────────────────────────────
 
 	#startPaste(rest: string): void {
-		this.#paste = { chunks: [], bytes: 0, pending: "" };
+		this.#paste = { chunks: [], bytes: 0, pending: "", sawTsp: false };
 		this.#armPasteWatchdog();
 		if (rest) this.#feedPaste(rest);
 	}
@@ -795,6 +797,7 @@ export class InputTokenizer {
 					paste.pending = text.slice(k);
 					break;
 				}
+				paste.sawTsp = true;
 				this.#emitSequence(text.slice(k, end));
 				i = end;
 				continue;
@@ -840,7 +843,11 @@ export class InputTokenizer {
 		this.#paste = null;
 		this.#cancelPasteWatchdog?.();
 		this.#cancelPasteWatchdog = null;
-		this.#sink.paste(paste.chunks.join(""));
+		// A TSP-only bracketed paste is the ConPTY transport for a terminal
+		// reply, not a user paste. Emitting an empty paste here makes the
+		// composer mistake it for the clipboard-image cue and auto-attach an
+		// image. A genuine empty user paste still reaches the composer.
+		if (paste.chunks.length > 0 || !paste.sawTsp) this.#sink.paste(paste.chunks.join(""));
 		// An unfinished TSP message stays on the report path; a partial end marker is dropped.
 		const pending = TSP_OPENERS.some(prefix => paste.pending.startsWith(prefix)) ? paste.pending : "";
 		const after = pending + rest;

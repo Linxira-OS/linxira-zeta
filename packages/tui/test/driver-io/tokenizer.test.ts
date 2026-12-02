@@ -225,6 +225,19 @@ describe("InputTokenizer bracketed paste", () => {
 		expect(log).toEqual(["<paste:ab>", "x"]);
 	});
 
+	it("does not emit an empty paste for a TSP-only ConPTY reply", () => {
+		const { log, feed } = setup();
+		const reply = '\x1b]877;tsp;e;{"ev":"ack","sf":"s:1","s":11}\x1b\\';
+		feed(`\x1b[200~${reply}\x1b[201~`);
+		expect(log).toEqual([reply]);
+	});
+
+	it("still emits a genuinely empty user paste", () => {
+		const { pastes, feed } = setup();
+		feed("\x1b[200~\x1b[201~");
+		expect(pastes).toEqual([""]);
+	});
+
 	it("keeps escapes and partial end markers inside paste content", () => {
 		const { pastes, seqs, feed } = setup();
 		const content = "before\x1b[31mred\x1b[0m\x1b[201after\x1b";
