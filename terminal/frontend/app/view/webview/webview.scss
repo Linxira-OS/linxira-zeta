@@ -64,6 +64,59 @@
     min-height: 0;
 }
 
+.webview-tab-track {
+    display: flex;
+    flex: 1 1 auto;
+    min-height: 0;
+    position: relative;
+}
+
+.webview-tab-pane {
+    display: none;
+    flex: 1 1 auto;
+    min-height: 0;
+    min-width: 0;
+    position: relative;
+}
+
+.webview-tab-pane.is-active {
+    display: flex;
+}
+
+.webview-tab-pane > .webview,
+.webview-tab-pane > .webview-container {
+    flex: 1 1 auto;
+    min-height: 0;
+}
+
+.webview-tab-pane .webview-error {
+    position: absolute;
+}
+
+.webview-empty {
+    display: flex;
+    flex: 1 1 auto;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 8px;
+    color: var(--secondary-text-color, inherit);
+    background: var(--block-bg-color, transparent);
+}
+
+.webview-empty-add {
+    width: 36px;
+    height: 36px;
+    font-size: 22px;
+    border: 1px solid var(--border-color, rgba(255, 255, 255, 0.16));
+    border-radius: 8px;
+}
+
+.webview-empty-hint {
+    font-size: 12px;
+    opacity: 0.6;
+}
+
 .webview-tabs {
     display: flex;
     flex: 0 0 auto;
