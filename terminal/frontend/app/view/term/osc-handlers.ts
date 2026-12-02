@@ -45,6 +45,29 @@ type Osc16162Command =
     | { command: "I"; data: { inputempty?: boolean } }
     | { command: "R"; data: Record<string, never> };
 
+export type ParsedOsc16162 = {
+    command: string;
+    data: Record<string, any>;
+};
+
+export function parseOsc16162(data: string): ParsedOsc16162 | null {
+    if (!data || data.length === 0) {
+        return null;
+    }
+    const parts = data.split(";");
+    const commandStr = parts[0];
+    const jsonDataStr = parts.length > 1 ? parts.slice(1).join(";") : null;
+    let parsedData: Record<string, any> = {};
+    if (jsonDataStr) {
+        try {
+            parsedData = JSON.parse(jsonDataStr);
+        } catch (e) {
+            console.error("Error parsing OSC 16162 JSON data:", e);
+        }
+    }
+    return { command: commandStr, data: parsedData };
+}
+
 function normalizeCmd(decodedCmd: string): string {
     let normalizedCmd = decodedCmd.trim();
     normalizedCmd = normalizedCmd.replace(/^env\s+/, "");
@@ -286,23 +309,11 @@ export function handleOsc16162Command(data: string, blockId: string, loaded: boo
     if (!loaded) {
         return true;
     }
-    if (!data || data.length === 0) {
+    const parsed = parseOsc16162(data);
+    if (parsed == null) {
         return true;
     }
-
-    const parts = data.split(";");
-    const commandStr = parts[0];
-    const jsonDataStr = parts.length > 1 ? parts.slice(1).join(";") : null;
-    let parsedData: Record<string, any> = {};
-    if (jsonDataStr) {
-        try {
-            parsedData = JSON.parse(jsonDataStr);
-        } catch (e) {
-            console.error("Error parsing OSC 16162 JSON data:", e);
-        }
-    }
-
-    const cmd: Osc16162Command = { command: commandStr, data: parsedData } as Osc16162Command;
+    const cmd: Osc16162Command = parsed as Osc16162Command;
     const rtInfo: ObjRTInfo = {};
     switch (cmd.command) {
         case "A": {

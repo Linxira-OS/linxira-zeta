@@ -7,6 +7,8 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"fmt"
+	"sort"
+	"strings"
 	"sync"
 	"time"
 
@@ -132,12 +134,35 @@ func encodeEnvVarsForPowerShell(env map[string]string) (string, error) {
 	return encoded, nil
 }
 
+func encodeEnvVarsForNushell(env map[string]string) (string, error) {
+	keys := make([]string, 0, len(env))
+	for k := range env {
+		keys = append(keys, k)
+	}
+	sort.Strings(keys)
+	var encoded strings.Builder
+	for _, k := range keys {
+		// validate key
+		if !IsValidEnvVarName(k) {
+			return "", fmt.Errorf("invalid env var name: %q", k)
+		}
+		encoded.WriteString("$env.")
+		encoded.WriteString(k)
+		encoded.WriteString(" = ")
+		encoded.WriteString(HardQuoteNu(env[k]))
+		encoded.WriteByte('\n')
+	}
+	return encoded.String(), nil
+}
+
 func EncodeEnvVarsForShell(shellType string, env map[string]string) (string, error) {
 	switch shellType {
 	case ShellType_bash, ShellType_zsh:
 		return encodeEnvVarsForBash(env)
 	case ShellType_fish:
 		return encodeEnvVarsForFish(env)
+	case ShellType_nushell:
+		return encodeEnvVarsForNushell(env)
 	case ShellType_pwsh:
 		return encodeEnvVarsForPowerShell(env)
 	default:

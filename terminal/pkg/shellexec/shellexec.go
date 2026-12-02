@@ -615,6 +615,13 @@ func StartLocalShellProc(logCtx context.Context, termSize waveobj.TermSize, cmdS
 			shellOpts = append(shellOpts, "-C", carg)
 		} else if shellType == shellutil.ShellType_pwsh {
 			shellOpts = append(shellOpts, "-ExecutionPolicy", "Bypass", "-NoExit", "-File", shellutil.GetLocalWavePowershellEnv())
+		} else if shellType == shellutil.ShellType_nushell {
+			// Pass the generated config instead of touching the user's config.nu.
+			// The generated file sources the user's config before adding hooks.
+			if cmdOpts.Login {
+				shellOpts = append(shellOpts, "-l")
+			}
+			shellOpts = append(shellOpts, "--config", shellutil.GetLocalNuConfigPath())
 		} else {
 			if cmdOpts.Login {
 				shellOpts = append(shellOpts, "-l")
@@ -682,6 +689,15 @@ func StartLocalShellProc(logCtx context.Context, termSize waveobj.TermSize, cmdS
 		envToAdd["LANG"] = wavebase.DetermineLang()
 	}
 	shellutil.UpdateCmdEnv(ecmd, envToAdd)
+	if isShell && shellType == shellutil.ShellType_nushell {
+		// Nu resolves `source` paths at parse time, so the generated config
+		// cannot source the dynamic `wsh token` output. Inject the same
+		// per-block environment directly and drop the one-shot swap token.
+		// Run after WaveshellLocalEnvVars so token values keep precedence,
+		// matching what `wsh token` does in the other shells' startup files.
+		shellutil.UpdateCmdEnv(ecmd, cmdOpts.SwapToken.Env)
+		shellutil.UpdateCmdEnv(ecmd, map[string]string{wavebase.WaveSwapTokenVarName: ""})
+	}
 	if termSize.Rows == 0 || termSize.Cols == 0 {
 		termSize.Rows = shellutil.DefaultTermRows
 		termSize.Cols = shellutil.DefaultTermCols

@@ -4,8 +4,10 @@
 package shellutil
 
 import (
+	"fmt"
 	"log"
 	"regexp"
+	"strings"
 )
 
 const (
@@ -106,6 +108,43 @@ func HardQuotePowerShell(s string) string {
 
 	buf = append(buf, '"')
 	return string(buf)
+}
+
+// HardQuoteNu quotes a string for Nushell source. Values are always quoted so
+// strings such as "true" or "42" keep their string type when assigned to $env.
+// Nushell double-quoted strings support \\, \", \n, \r, \t, \$ and \u{...}
+// escapes; anything else must be escaped or the config fails to parse.
+func HardQuoteNu(s string) string {
+	if !checkQuoteSize(s) {
+		return "\"\""
+	}
+	var buf strings.Builder
+	buf.Grow(len(s) + 2)
+	buf.WriteByte('"')
+	for _, r := range s {
+		switch r {
+		case '\\':
+			buf.WriteString(`\\`)
+		case '"':
+			buf.WriteString(`\"`)
+		case '$':
+			buf.WriteString(`\$`)
+		case '\n':
+			buf.WriteString(`\n`)
+		case '\r':
+			buf.WriteString(`\r`)
+		case '\t':
+			buf.WriteString(`\t`)
+		default:
+			if r < 0x20 || r == 0x7f {
+				fmt.Fprintf(&buf, `\u{%x}`, r)
+			} else {
+				buf.WriteRune(r)
+			}
+		}
+	}
+	buf.WriteByte('"')
+	return buf.String()
 }
 
 func SoftQuote(s string) string {

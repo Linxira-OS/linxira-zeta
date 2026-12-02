@@ -36,6 +36,26 @@ From the same context menu you can also change the font-size of the terminal. To
 
 There is no UI to edit your default terminal font family. But, it _can_ be overridden. In your settings.json file you can add the key `term:fontfamily` and set it to a font that is _installed_ on your local system. If type a font that is not installed, or use a non-monospace font, your terminal will look terrible (don't do that 🙂), delete the key to return to using the default.
 
+#### Shell Selection and Nushell Integration
+
+Zeta Terminal prefers Nushell (`nu`) when it is available on `PATH`. This choice only affects new local terminal blocks; it never changes the system login shell, `/etc/passwd`, `chsh`, desktop autostart, or shells used by Konsole/COSMIC.
+
+Detection order when `term:localshellpath` is empty:
+
+- **Linux/macOS:** `nu`, then the user's login shell (`$SHELL`, or the macOS `UserShell`; typically Bash, Fish, or Zsh), then `/bin/bash`.
+- **Windows:** `nu`, then PowerShell 7+ (`pwsh`). Windows PowerShell 5.1 and `cmd.exe` are never selected.
+
+Set `term:localshellpath` to a shell executable to override detection for local terminals. Use the **Shell** section in Settings to pick Nushell, Bash, Zsh, Fish, PowerShell 7+, or a custom path; clear the path to use automatic detection.
+
+Nushell sessions are started with a generated config at `<Zeta data dir>/shell/nu/config.nu` through `nu --config`. Zeta does not modify your own Nushell config: the generated file sources your normal config first, then appends prompt hooks. The hooks emit:
+
+- OSC 133 prompt/command markers and OSC 7 working-directory metadata (Nu's native `shell_integration` support).
+- OSC 16162 `M` (shell metadata, once), `A` (prompt start), `C` (command start with the base64 command line), and `D` (exit code) events used by Zeta's AI command-context and shell-ready state.
+
+Nu 0.100.0 or newer is required. Older versions are not given hooks and do not claim shell readiness, so Zeta AI reports that command context is unavailable instead of assuming the shell is ready.
+
+**Not supported:** changing the system login shell, applying Bash/Zsh/Fish startup files to Nu, Nu hook injection on SSH/WSL sessions that use a remote shell, and `cmd:initscript` execution inside Nu sessions. Run `nu` locally on the machine that runs Zeta Terminal for integrated behavior.
+
 ## Widgets Sidebar
 
 ![Terminal Context Menu](./img/custom-widgets.png#right)
