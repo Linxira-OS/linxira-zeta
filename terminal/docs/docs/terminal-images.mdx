@@ -6,35 +6,93 @@ title: "Terminal Images"
 
 # Terminal Images
 
-Zeta renders inline images from the PTY through
+Zeta renders inline images from the PTY. SIXEL and iTerm2 images go through
 [`@xterm/addon-image`](https://www.npmjs.com/package/@xterm/addon-image) on
-xterm.js 6. Text still uses the stable DOM renderer by default; WebGL remains an
+xterm.js 6. Kitty graphics uses Zeta's own scanner, protocol state machine and
+canvas overlay, because the upstream addon does not implement the Kitty
+protocol. Text still uses the stable DOM renderer by default; WebGL remains an
 explicit opt-in and is not required for images.
 
 ## Support matrix
 
-| Protocol | Status | Notes |
-| --- | --- | --- |
-| SIXEL (DEC DCS `q`) | Supported | Up to 4096 palette entries (256 by default), 25 MB per sequence, one image per sequence. Shared/late-bound palettes are not supported. |
-| iTerm2 inline image protocol (OSC 1337 `File=inline=1`) | Supported | PNG, JPEG and GIF. No animation, file download, or multipart payloads. 20 MB per sequence. |
-| Kitty graphics protocol (APC `G`) | **Not supported** | Detected and removed before xterm sees it. Support queries (`a=q`) receive an `ENOTSUP` reply when they include an image id and do not set `q=2`; Windows ConPTY may drop that APC reply, in which case the program sees no confirmation and falls back on timeout. No image is rendered and placements/transmissions are not implemented. |
+| Protocol                                                | Status           | Notes                                                                                                                                                                                                                                                           |
+| ------------------------------------------------------- | ---------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| SIXEL (DEC DCS `q`)                                     | Supported        | Up to 4096 palette entries (256 by default), 25 MB per sequence, one image per sequence. Shared/late-bound palettes are not supported.                                                                                                                          |
+| iTerm2 inline image protocol (OSC 1337 `File=inline=1`) | Supported        | PNG, JPEG and GIF. No animation, file download, or multipart payloads. 20 MB per sequence.                                                                                                                                                                      |
+| Kitty graphics protocol (APC `G`)                       | Supported subset | Transmit, transmit-and-display, place, delete and query; PNG, RGB and RGBA payloads; chunked transfers; image and placement ids; source/destination rectangles; quiet levels. See [Kitty graphics](#kitty-graphics) for the exact subset and rejected controls. |
+
+## Kitty graphics
+
+The supported subset covers the commands used by terminal image viewers and
+editors:
+
+| Control                 | Support                                                                                                                                              |
+| ----------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `a=t`, `a=T`            | Transmit, and transmit + display. `a=t` keeps the image for later `a=p` placements.                                                                  |
+| `a=p`                   | Place a previously transmitted image, including multiple placements per image.                                                                       |
+| `a=d`                   | Delete by `a`, `i`, `c`, `p`, `q`, `r`, `x`, `y` and `z` (lowercase keeps image data, uppercase frees unreferenced data).                            |
+| `a=q`                   | Support and feature queries, answered with `OK`/error responses. `e=` feature queries report the supported actions/keys.                             |
+| `f=100`, `f=32`, `f=24` | PNG, RGBA and RGB. PNG dimensions are read from the IHDR header.                                                                                     |
+| `m=0/1`                 | Chunked direct transmission. Only the final chunk displays the image, at the cursor position of that chunk.                                          |
+| `i`, `p`                | Image and placement ids. Re-transmitting an image id replaces the old image and its placements; the same placement id replaces that placement.       |
+| `x, y, w, h`            | Source rectangle in image pixels, intersected with the image.                                                                                        |
+| `X, Y, c, r`            | Pixel offsets in the first cell and destination size in cells. The image is scaled without distortion and letterboxed when both `c` and `r` are set. |
+| `C`                     | Cursor movement policy. By default the cursor moves right by the placement columns and down by the placement rows; `C=1` leaves it unchanged.        |
+| `z`                     | Stacking order between placements. Negative z-index values are accepted for ordering, but all Kitty images are drawn above the text.                 |
+| `q=0/1/2`               | Normal replies, suppress `OK`, suppress all replies. Errors are still returned for `q=0` and `q=1`.                                                  |
+
+Controls that are parsed but deliberately rejected with an `ENOTSUP` response
+instead of being misinterpreted:
+
+- File, temporary-file and shared-memory transmission (`t=f`, `t=t`, `t=s`).
+  The browser frontend has no safe access to the guest's filesystem.
+- Compression (`o=z`).
+- Indexed-colour formats (`f=8`, `f=16`).
+- Image numbers (`I`); use image ids (`i`) instead.
+- Unicode placeholders (`U=1`) and relative placements (`P`, `Q`, `H`, `V`).
+- Animation actions (`a=f`, `a=a`, `a=c`) and animation delete modes (`d=f`).
+
+Unknown control keys are ignored, matching the protocol's forward-compatibility
+rule. Malformed base64, wrong raw payload sizes, invalid PNG headers, missing
+dimensions, both `i` and `I` in one command, and commands that interrupt a
+chunked upload receive `EINVAL`. Missing images receive `ENOENT`; exceeded
+limits receive `ENOSPC`.
+
+Kitty images are anchored to terminal lines with xterm markers, so they scroll
+with text and are dropped when their scrollback line is trimmed. Entering or
+leaving the alternate screen clears alternate-screen images, `CSI 2 J` clears
+placements visible on screen, and a terminal reset or cache truncate clears all
+Kitty state. Placements are painted on a separate canvas with
+`pointer-events: none`, so text selection, link hover/click and terminal mouse
+reporting keep working over image rows. WebGL does not affect the overlay.
 
 ## Limits
 
-The addon is configured with fixed, bounded limits:
+Image support uses fixed, bounded limits:
 
-- 16,777,216 pixels per image (equivalent to 4096 x 4096 RGBA).
-- 64 MB image storage, evicted FIFO when exceeded.
+- 16,777,216 pixels per image (equivalent to 4096 x 4096 RGBA) and a longest
+  edge of 16,384 pixels.
+- 64 MB of pixel storage for all retained images, evicted oldest-first when
+  exceeded (images without placements are evicted preferentially).
+- 20 MB decoded payload per image, at most 128 retained images and 512
+  placements.
+- 16 MB in one graphics escape sequence; normal clients chunk at 4 KB.
 - 25 MB per SIXEL sequence and 20 MB per iTerm2 sequence.
+- Scanner control data is capped at 4 KB per escape sequence; payload-sized
+  buffers are never retained as terminal output.
 - Terminal window-size reports (`CSI 14 t`, `CSI 16 t`, `CSI 18 t`) are left alone;
   image support does not change existing report behaviour.
 
-Images are drawn on a separate canvas above the text. That layer does not take
-pointer events, so selection, link hover/click, and terminal mouse reporting keep
-working over image rows.
+PNG data is validated by its signature and IHDR header before it is accepted;
+the asynchronous browser decode can still fail on a corrupt image, in which case
+nothing is painted but the terminal keeps running.
 
 Images are not part of xterm's serialized scrollback. Reopening a terminal from
 its cache restores text, not previously drawn images.
+
+The Kitty reply is an APC sequence. Windows ConPTY configurations that drop APC
+input may not deliver replies back to the program; the image rendering itself is
+unaffected.
 
 ## Disabling images
 
@@ -47,5 +105,5 @@ Set `term:disableinlineimages` to `true` in `settings.json`:
 ```
 
 The setting applies to new terminals in the window. When image support is
-disabled, or when the addon cannot load, the terminal continues with plain text
-and no graphics.
+disabled, the terminal continues with plain text and no graphics. If the
+upstream SIXEL/iTerm2 addon cannot load, Kitty graphics still works.
