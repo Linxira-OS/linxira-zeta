@@ -16,7 +16,7 @@ import {
 import { MockBoundary } from "@/app/waveenv/mockboundary";
 import { useWaveEnv } from "@/app/waveenv/waveenv";
 import { t, useI18n } from "../../../i18n";
-import { openLink } from "@/store/global";
+import { getApi, openLink } from "@/store/global";
 import { adaptFromReactOrNativeKeyEvent, checkKeyPressed } from "@/util/keyutil";
 import { fireAndForget, useAtomValueSafe } from "@/util/util";
 import clsx from "clsx";
@@ -25,13 +25,54 @@ import { Atom, PrimitiveAtom, atom, useAtomValue, useSetAtom } from "jotai";
 import { Fragment, createRef, memo, useCallback, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from "react";
 import "./webview.scss";
 import type { WebViewEnv } from "./webviewenv";
-import { BrowserTabsModel, type BrowserTab } from "./browser-tabs";
+import { BrowserTabsModel, isAutomationTab, type BrowserTab, type BrowserTabAddOptions } from "./browser-tabs";
 
 // User agent strings for mobile emulation
 const USER_AGENT_IPHONE =
     "Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.0 Mobile/15E148 Safari/604.1";
 const USER_AGENT_ANDROID =
     "Mozilla/5.0 (Linux; Android 13) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.6099.43 Mobile Safari/537.36";
+
+/**
+ * Renderer <-> Electron-main contract for agent automation tabs.
+ *
+ * Main sends `web-tab-request` to the Terminal tab's renderer; the preload
+ * exposes `onWebTabRequest(callback)` and `sendWebTabReply(requestid, result)`
+ * through `window.api` and forwards replies on the `web-tab-reply` IPC
+ * channel. A DOM event transport (`zeta-web-tab-request`/`zeta-web-tab-reply`)
+ * remains as a fallback for preloads without those methods. Keeping the
+ * transport in the preload lets the main-process bridge address a renderer
+ * without knowing its React tree.
+ */
+export type WebTabInfo = {
+    blockid: string;
+    tabid: string;
+    /** 0 while the guest is still starting; open/activate only resolve with >0. */
+    webcontentsid: number;
+    /** Filled by Electron main from webContents.debugger; renderer never invents it. */
+    targetid?: string;
+    url?: string;
+    title?: string;
+    persist?: boolean;
+    active?: boolean;
+};
+
+export type WebTabRequest = {
+    requestid: string;
+    op: "open" | "close" | "activate" | "list" | "persist";
+    blockid: string;
+    tabid?: string;
+    url?: string;
+    persist?: boolean;
+    automation?: boolean;
+};
+
+export type WebTabResult = {
+    ok: boolean;
+    error?: string;
+    tabs?: WebTabInfo[];
+    activeTabId?: string;
+};
 
 let webviewPreloadUrl = null;
 
@@ -62,12 +103,21 @@ export class WebViewModel implements ViewModel {
     isLoading: PrimitiveAtom<boolean>;
     urlWrapperClassName: PrimitiveAtom<string>;
     refreshIcon: PrimitiveAtom<string>;
-    webviewRef: React.RefObject<WebviewTag>;
     urlInputRef: React.RefObject<HTMLInputElement>;
+    private readonly fallbackWebviewRef: React.RefObject<WebviewTag>;
+    private readonly tabWebviewRefs = new Map<string, React.RefObject<WebviewTag>>();
+    private readonly tabWebContentsIds = new Map<string, number>();
+    private readonly tabReady = new Set<string>();
+    private readonly tabLoading = new Set<string>();
+    private readonly tabMediaPlaying = new Set<string>();
+    private readonly tabMuted = new Set<string>();
+    private readonly tabReadyWaiters = new Map<string, Array<(webContentsId: number) => void>>();
+    private agentControlled = false;
     nodeModel: BlockNodeModel;
     endIconButtons?: Atom<IconButtonDecl[]>;
     mediaPlaying: PrimitiveAtom<boolean>;
     mediaMuted: PrimitiveAtom<boolean>;
+    tabStateVersion: PrimitiveAtom<number>;
     modifyExternalUrl?: (url: string) => string;
     domReady: PrimitiveAtom<boolean>;
     hideNav: Atom<boolean>;
@@ -87,7 +137,6 @@ export class WebViewModel implements ViewModel {
         this.env = waveEnv;
         this.noPadding = atom(true);
         this.blockAtom = this.env.wos.getWaveObjectAtom<Block>(`block:${blockId}`);
-        this.url = atom();
         const defaultUrlAtom = this.env.getSettingsKeyAtom("web:defaulturl");
         this.homepageUrl = atom((get) => {
             const defaultUrl = get(defaultUrlAtom);
@@ -98,6 +147,7 @@ export class WebViewModel implements ViewModel {
             blockId,
             globalStore.get(this.blockAtom)?.meta?.url || globalStore.get(this.homepageUrl) || "about:blank"
         );
+        this.url = atom<string>(this.browserTabs.activeTab?.url ?? "");
         this.urlWrapperClassName = atom("");
         this.urlInputFocused = atom(false);
         this.isLoading = atom(false);
@@ -106,7 +156,7 @@ export class WebViewModel implements ViewModel {
         this.viewName = atom(t("webview.title"));
         this.hideViewName = atom(true);
         this.urlInputRef = createRef<HTMLInputElement>();
-        this.webviewRef = createRef<WebviewTag>();
+        this.fallbackWebviewRef = createRef<WebviewTag>();
         this.domReady = atom(false);
         this.hideNav = this.env.getBlockMetaKeyAtom(blockId, "web:hidenav");
         this.typeaheadOpen = atom(false);
@@ -115,8 +165,12 @@ export class WebViewModel implements ViewModel {
 
         this.mediaPlaying = atom(false);
         this.mediaMuted = atom(false);
+        this.tabStateVersion = atom(0);
 
         this.viewText = atom((get) => {
+            // Recompute navigation disables when the active tab changes even
+            // if two tabs happen to share the same URL.
+            get(this.tabStateVersion);
             const homepageUrl = get(this.homepageUrl);
             const metaUrl = get(this.blockAtom)?.meta?.url;
             const currUrl = get(this.url);
@@ -221,6 +275,125 @@ export class WebViewModel implements ViewModel {
         });
     }
 
+    /** Ref for one tab's live <webview>. Created on first use and stable per tab. */
+    getTabRef(tabId: string): React.RefObject<WebviewTag> {
+        let ref = this.tabWebviewRefs.get(tabId);
+        if (!ref) {
+            ref = createRef<WebviewTag>();
+            this.tabWebviewRefs.set(tabId, ref);
+        }
+        return ref;
+    }
+
+    /** Ref for the active tab's <webview>; empty when every tab is closed. */
+    get webviewRef(): React.RefObject<WebviewTag> {
+        const tab = this.browserTabs.activeTab;
+        return tab ? this.getTabRef(tab.id) : this.fallbackWebviewRef;
+    }
+
+    getActiveWebview(): WebviewTag | null {
+        try {
+            return this.webviewRef.current ?? null;
+        } catch {
+            return null;
+        }
+    }
+
+    getTabWebContentsId(tabId: string): number | null {
+        return this.tabWebContentsIds.get(tabId) ?? null;
+    }
+
+    getTabByWebContentsId(webContentsId: number): BrowserTab | null {
+        if (webContentsId == null) return null;
+        for (const [tabId, id] of this.tabWebContentsIds) {
+            if (id === webContentsId) {
+                return this.browserTabs.getTab(tabId);
+            }
+        }
+        return null;
+    }
+
+    markTabAgentControlled(): void {
+        this.agentControlled = true;
+    }
+
+    isAutomationBlock(): boolean {
+        return (
+            this.agentControlled ||
+            this.browserTabs.tabs.some((tab) => tab.automation || isAutomationTab(tab))
+        );
+    }
+
+    registerTabWebContents(tabId: string, webContentsId: number): void {
+        if (!tabId || webContentsId == null || webContentsId <= 0) return;
+        this.tabWebContentsIds.set(tabId, webContentsId);
+        this.tabReady.add(tabId);
+        const waiters = this.tabReadyWaiters.get(tabId);
+        if (waiters?.length) {
+            this.tabReadyWaiters.delete(tabId);
+            for (const resolve of waiters) resolve(webContentsId);
+        }
+        if (this.browserTabs.activeTabId === tabId) {
+            globalStore.set(this.domReady, true);
+        }
+    }
+
+    /**
+     * Resolve after the tab's guest exists. `open` waits for this so the
+     * bridge always receives a usable webContentsId.
+     */
+    waitForTabWebContents(tabId: string, timeoutMs = 10000): Promise<number> {
+        const existing = this.tabWebContentsIds.get(tabId);
+        if (existing) return Promise.resolve(existing);
+        return new Promise((resolve, reject) => {
+            const timer = setTimeout(() => {
+                const waiters = this.tabReadyWaiters.get(tabId);
+                if (waiters) {
+                    const index = waiters.indexOf(onReady);
+                    if (index >= 0) waiters.splice(index, 1);
+                    if (!waiters.length) this.tabReadyWaiters.delete(tabId);
+                }
+                reject(new Error(`tab ${tabId} did not create a webContents in time`));
+            }, timeoutMs);
+            const onReady = (webContentsId: number) => {
+                clearTimeout(timer);
+                resolve(webContentsId);
+            };
+            const waiters = this.tabReadyWaiters.get(tabId) ?? [];
+            waiters.push(onReady);
+            this.tabReadyWaiters.set(tabId, waiters);
+        });
+    }
+
+    private dropTabRuntimeState(tabId: string): void {
+        this.tabWebviewRefs.delete(tabId);
+        this.tabWebContentsIds.delete(tabId);
+        this.tabReady.delete(tabId);
+        this.tabLoading.delete(tabId);
+        this.tabMediaPlaying.delete(tabId);
+        this.tabMuted.delete(tabId);
+        this.tabReadyWaiters.delete(tabId);
+    }
+
+    private syncActiveTabState(tab: BrowserTab): void {
+        globalStore.set(this.tabStateVersion, globalStore.get(this.tabStateVersion) + 1);
+        if (this.searchAtoms) {
+            globalStore.set(this.searchAtoms.isOpen, false);
+        }
+        globalStore.set(this.url, tab.url ?? "");
+        globalStore.set(this.domReady, this.tabReady.has(tab.id));
+        globalStore.set(this.isLoading, this.tabLoading.has(tab.id));
+        globalStore.set(this.refreshIcon, this.tabLoading.has(tab.id) ? "xmark-large" : "rotate-right");
+        globalStore.set(this.mediaPlaying, this.tabMediaPlaying.has(tab.id));
+        globalStore.set(this.mediaMuted, this.tabMuted.has(tab.id));
+        fireAndForget(() =>
+            this.env.rpc.SetMetaCommand(TabRpcClient, {
+                oref: makeORef("block", this.blockId),
+                meta: { url: tab.url },
+            })
+        );
+    }
+
     dispose() {
         this.ctrlShiftUnsubFn?.();
         this.ctrlShiftUnsubFn = null;
@@ -281,8 +454,16 @@ export class WebViewModel implements ViewModel {
             e.preventDefault();
             e.stopPropagation();
         }
+        const activeTab = this.browserTabs.activeTab;
         try {
             const newMutedVal = !this.webviewRef.current?.isAudioMuted();
+            if (activeTab) {
+                if (newMutedVal) {
+                    this.tabMuted.add(activeTab.id);
+                } else {
+                    this.tabMuted.delete(activeTab.id);
+                }
+            }
             globalStore.set(this.mediaMuted, newMutedVal);
             this.webviewRef.current?.setAudioMuted(newMutedVal);
         } catch (e) {
@@ -382,27 +563,67 @@ export class WebViewModel implements ViewModel {
         globalStore.set(this.urlInputFocused, false);
     }
 
-    getActiveBrowserTab(): BrowserTab {
+    getActiveBrowserTab(): BrowserTab | null {
         return this.browserTabs.activeTab;
     }
 
-    selectBrowserTab(tabId: string) {
+    getBrowserTabInfo(tab: BrowserTab): WebTabInfo {
+        return {
+            blockid: this.blockId,
+            tabid: tab.id,
+            webcontentsid: this.getTabWebContentsId(tab.id) ?? 0,
+            url: tab.url,
+            title: tab.title,
+            persist: tab.persist === true,
+            active: tab.id === this.browserTabs.activeTabId,
+        };
+    }
+
+    listBrowserTabs(): WebTabInfo[] {
+        return this.browserTabs.tabs.map((tab) => this.getBrowserTabInfo(tab));
+    }
+
+    selectBrowserTab(tabId: string): BrowserTab | null {
         const tab = this.browserTabs.activate(tabId);
-        this.loadUrl(tab.url, "tab");
+        if (tab) this.syncActiveTabState(tab);
+        return tab;
     }
 
-    addBrowserTab() {
-        const fallback = globalStore.get(this.homepageUrl) || "about:blank";
-        const tab = this.browserTabs.add(fallback);
-        this.loadUrl(tab.url, "tab-new");
+    addBrowserTab(url?: string, options: BrowserTabAddOptions = {}): BrowserTab | null {
+        const fallback = url ?? globalStore.get(this.homepageUrl) ?? "about:blank";
+        const tab = this.browserTabs.add(fallback, options);
+        if (tab && this.browserTabs.activeTabId === tab.id) {
+            this.syncActiveTabState(tab);
+        }
+        return tab;
     }
 
-    closeBrowserTab(tabId: string) {
-        const wasActive = this.browserTabs.activeTab.id === tabId;
+    setBrowserTabPersist(tabId: string, persist: boolean): BrowserTab | null {
+        const tab = this.browserTabs.getTab(tabId);
+        if (!tab) return null;
+        this.browserTabs.updateTab(tabId, { persist });
+        return this.browserTabs.getTab(tabId);
+    }
+
+    /** Close the tab and return its last-known info; null when the tab is unknown. */
+    closeBrowserTab(tabId: string): BrowserTab | null {
+        const closed = this.browserTabs.getTab(tabId);
+        if (!closed) return null;
+        const wasActive = this.browserTabs.activeTabId === tabId;
+        this.dropTabRuntimeState(tabId);
         const next = this.browserTabs.close(tabId);
         if (wasActive) {
-            this.loadUrl(next.url, "tab-close");
+            if (next) {
+                this.syncActiveTabState(next);
+            } else {
+                globalStore.set(this.url, "");
+                globalStore.set(this.domReady, false);
+                globalStore.set(this.isLoading, false);
+                globalStore.set(this.refreshIcon, "rotate-right");
+                globalStore.set(this.mediaPlaying, false);
+            }
         }
+        return closed;
     }
 
     moveBrowserTab(tabId: string, toIndex: number) {
@@ -410,20 +631,73 @@ export class WebViewModel implements ViewModel {
     }
 
     /**
-     * Update the URL in the state when a navigation event has occurred.
+     * Update the URL for one tab when its guest navigates.
+     * @param tabId The tab whose guest navigated.
      * @param url The URL that has been navigated to.
      */
-    handleNavigate(url: string) {
+    handleTabNavigate(tabId: string, url: string) {
+        if (!url || !this.browserTabs.getTab(tabId)) return;
+        this.browserTabs.updateTab(tabId, { url });
+        if (this.browserTabs.activeTabId !== tabId) return;
+        globalStore.set(this.url, url);
         fireAndForget(() =>
             this.env.rpc.SetMetaCommand(TabRpcClient, {
                 oref: makeORef("block", this.blockId),
                 meta: { url },
             })
         );
-        this.browserTabs.updateTab(this.browserTabs.activeTab.id, { url });
-        globalStore.set(this.url, url);
         if (this.searchAtoms) {
             globalStore.set(this.searchAtoms.isOpen, false);
+        }
+    }
+
+    handleTabTitle(tabId: string, title: string) {
+        if (typeof title !== "string") return;
+        this.browserTabs.updateTab(tabId, { title });
+    }
+
+    handleTabLoading(tabId: string, loading: boolean) {
+        if (loading) {
+            this.tabLoading.add(tabId);
+        } else {
+            this.tabLoading.delete(tabId);
+        }
+        if (this.browserTabs.activeTabId !== tabId) return;
+        this.setRefreshIcon(loading ? "xmark-large" : "rotate-right");
+        this.setIsLoading(loading);
+    }
+
+    handleTabMediaPlaying(tabId: string, playing: boolean) {
+        if (playing) {
+            this.tabMediaPlaying.add(tabId);
+        } else {
+            this.tabMediaPlaying.delete(tabId);
+        }
+        if (this.browserTabs.activeTabId !== tabId) return;
+        this.setMediaPlaying(playing);
+    }
+
+    /**
+     * Route window.open from a tab. Agent-controlled blocks keep the popup as
+     * a new tab in the same block; normal blocks keep the existing behavior.
+     */
+    handleTabNewWindow(tabId: string, url: string) {
+        if (!url) return;
+        if (!this.isAutomationBlock()) {
+            fireAndForget(() => openLink(url, true));
+            return;
+        }
+        const source = this.browserTabs.getTab(tabId);
+        const tab = this.addBrowserTab(url, {
+            activate: true,
+            persist: source?.persist,
+            pin: source?.pin,
+            agentName: source?.agentName,
+            ownerId: source?.ownerId,
+            automation: true,
+        });
+        if (!tab) {
+            console.warn("webview: cannot open automation popup, tab limit reached", url);
         }
     }
 
@@ -469,17 +743,21 @@ export class WebViewModel implements ViewModel {
         const defaultSearchAtom = this.env.getSettingsKeyAtom("web:defaultsearch");
         const searchTemplate = globalStore.get(defaultSearchAtom);
         const nextUrl = this.ensureUrlScheme(newUrl, searchTemplate);
-        console.log("webview loadUrl", reason, nextUrl, "cur=", this.webviewRef.current.getURL());
-        if (!this.webviewRef.current) {
+        const activeTab = this.browserTabs.activeTab;
+        if (!activeTab) {
+            // The empty container starts its first tab on navigation.
+            this.addBrowserTab(nextUrl);
             return;
         }
-        if (this.webviewRef.current.getURL() != nextUrl) {
-            fireAndForget(() => this.webviewRef.current.loadURL(nextUrl));
-        }
+        const webview = this.webviewRef.current;
+        console.log("webview loadUrl", reason, nextUrl, "cur=", webview?.getURL());
         if (newUrl != nextUrl) {
             globalStore.set(this.url, nextUrl);
         }
-        this.browserTabs.updateTab(this.browserTabs.activeTab.id, { url: nextUrl });
+        this.browserTabs.updateTab(activeTab.id, { url: nextUrl });
+        if (webview && webview.getURL() != nextUrl) {
+            fireAndForget(() => webview.loadURL(nextUrl));
+        }
     }
 
     /**
@@ -492,18 +770,24 @@ export class WebViewModel implements ViewModel {
         const defaultSearchAtom = this.env.getSettingsKeyAtom("web:defaultsearch");
         const searchTemplate = globalStore.get(defaultSearchAtom);
         const nextUrl = this.ensureUrlScheme(newUrl, searchTemplate);
-        console.log("webview loadUrlPromise", reason, nextUrl, "cur=", this.webviewRef.current?.getURL());
-
-        if (!this.webviewRef.current) {
-            return Promise.reject(new Error("WebView ref not available"));
-        }
+        const activeTab = this.browserTabs.activeTab;
+        const webview = this.webviewRef.current;
+        console.log("webview loadUrlPromise", reason, nextUrl, "cur=", webview?.getURL());
 
         if (newUrl != nextUrl) {
             globalStore.set(this.url, nextUrl);
         }
+        if (!activeTab) {
+            this.addBrowserTab(nextUrl);
+            return Promise.resolve();
+        }
+        this.browserTabs.updateTab(activeTab.id, { url: nextUrl });
+        if (!webview) {
+            return Promise.reject(new Error("WebView ref not available"));
+        }
 
-        if (this.webviewRef.current.getURL() != nextUrl) {
-            return this.webviewRef.current.loadURL(nextUrl);
+        if (webview.getURL() != nextUrl) {
+            return webview.loadURL(nextUrl);
         }
 
         return Promise.resolve();
@@ -948,6 +1232,508 @@ function WebViewPreviewFallback({ url }: { url?: string | null }) {
     );
 }
 
+function userAgentForType(userAgentType: string): string | undefined {
+    if (userAgentType === "mobile:iphone") return USER_AGENT_IPHONE;
+    if (userAgentType === "mobile:android") return USER_AGENT_ANDROID;
+    return undefined;
+}
+
+type BrowserTabWebviewProps = {
+    model: WebViewModel;
+    tab: BrowserTab;
+    active: boolean;
+    initialSrc?: string;
+    onFailLoad?: (url: string) => void;
+    onFoundInPage?: (event: any) => void;
+};
+
+/**
+ * One live guest. Mounted for every tab in the strip; only the active pane is
+ * visible, so switching tabs never reloads or re-creates a page.
+ */
+const BrowserTabWebview = memo(({ model, tab, active, initialSrc, onFailLoad, onFoundInPage }: BrowserTabWebviewProps) => {
+    const env = useWaveEnv<WebViewEnv>();
+    const ref = model.getTabRef(tab.id);
+    // The src attribute is a mount-time snapshot: later navigation goes through
+    // loadURL so a title/url state update cannot restart the guest.
+    const [startUrl] = useState(() => initialSrc || tab.url || "about:blank");
+    const [webContentsId, setWebContentsId] = useState<number | null>(null);
+    const [ready, setReady] = useState(false);
+    const [errorText, setErrorText] = useState("");
+    const activeRef = useRef(active);
+    activeRef.current = active;
+
+    const zoomFactor = useAtomValue(env.getBlockMetaKeyAtom(model.blockId, "web:zoom")) || 1;
+    const partitionOverride = useAtomValueSafe(model.partitionOverride);
+    const metaPartition = useAtomValue(env.getBlockMetaKeyAtom(model.blockId, "web:partition"));
+    const webPartition = partitionOverride || metaPartition || undefined;
+    const userAgentType = useAtomValue(model.userAgentType) || "default";
+    const userAgent = userAgentForType(userAgentType);
+    const prevUserAgentTypeRef = useRef(userAgentType);
+
+    function setBgColor() {
+        const webview = ref.current;
+        if (!webview) {
+            return;
+        }
+        setTimeout(() => {
+            try {
+                webview
+                    .executeJavaScript(
+                        `!!document.querySelector('meta[name="color-scheme"]') && document.querySelector('meta[name="color-scheme"]').content?.includes('dark') || false`
+                    )
+                    .then((hasDarkMode) => {
+                        webview.style.backgroundColor = hasDarkMode ? "black" : "white";
+                    })
+                    .catch((e) => {
+                        webview.style.backgroundColor = "black";
+                        console.log("Error getting color scheme, defaulting to dark", e);
+                    });
+            } catch (e) {
+                console.log("webview color scheme check failed", e);
+            }
+        }, 100);
+    }
+
+    useLayoutEffect(() => {
+        return () => {
+            const webview = ref.current;
+            if (webview?.isDevToolsOpened()) {
+                webview.closeDevTools();
+            }
+        };
+    }, []);
+
+    useEffect(() => {
+        if (!ready) return;
+        const webview = ref.current;
+        if (!webview) return;
+        try {
+            if (webview.getZoomFactor() != zoomFactor) {
+                webview.setZoomFactor(zoomFactor || 1);
+            }
+        } catch (e) {
+            console.error("Failed to set zoom factor (webview)", e);
+        }
+    }, [ready, zoomFactor]);
+
+    useEffect(() => {
+        if (prevUserAgentTypeRef.current === userAgentType) return;
+        prevUserAgentTypeRef.current = userAgentType;
+        const webview = ref.current;
+        if (!ready || !webview) return;
+        try {
+            webview.setUserAgent(userAgentForType(userAgentType) ?? "");
+            webview.reload();
+        } catch (e) {
+            console.error("Failed to change webview user agent", e);
+        }
+    }, [userAgentType, ready]);
+
+    useEffect(() => {
+        const webview = ref.current;
+        if (!webview) {
+            return;
+        }
+        const navigateListener = (e: any) => {
+            setErrorText("");
+            if (e?.url) model.handleTabNavigate(tab.id, e.url);
+        };
+        const frameNavigateListener = (e: any) => {
+            if (e?.isMainFrame) navigateListener(e);
+        };
+        const newWindowHandler = (e: any) => {
+            e.preventDefault();
+            const detail = e.detail ?? {};
+            model.handleTabNewWindow(tab.id, detail.url);
+        };
+        const startLoadingHandler = () => {
+            model.handleTabLoading(tab.id, true);
+            webview.style.backgroundColor = "transparent";
+        };
+        const stopLoadingHandler = () => {
+            model.handleTabLoading(tab.id, false);
+            setBgColor();
+        };
+        const failLoadHandler = (e: any) => {
+            if (e.errorCode === -3) {
+                console.warn("Suppressed ERR_ABORTED error", e);
+            } else {
+                const errorMessage = `Failed to load ${e.validatedURL}: ${e.errorDescription}`;
+                console.error(errorMessage);
+                setErrorText(errorMessage);
+                onFailLoad?.(webview.getURL());
+            }
+        };
+        const webviewFocus = () => {
+            try {
+                env.electron.setWebviewFocus(webview.getWebContentsId());
+            } catch (e) {
+                console.warn("webview focus failed", e);
+            }
+            model.nodeModel.focusNode();
+        };
+        const webviewBlur = () => {
+            env.electron.setWebviewFocus(null);
+        };
+        const handleDomReady = () => {
+            let wcId: number | null = null;
+            try {
+                wcId = webview.getWebContentsId?.() ?? null;
+            } catch (e) {
+                console.error("Failed to get webcontentsid (webview)", e);
+            }
+            if (wcId) {
+                // Set the DOM attribute synchronously: the bridge may read it
+                // as soon as the tab-ready promise resolves, before React commits.
+                webview.dataset.webcontentsid = String(wcId);
+                setWebContentsId(wcId);
+            }
+            setReady(true);
+            model.registerTabWebContents(tab.id, wcId);
+            setBgColor();
+        };
+        const handleMediaPlaying = () => {
+            model.handleTabMediaPlaying(tab.id, true);
+        };
+        const handleMediaPaused = () => {
+            model.handleTabMediaPlaying(tab.id, false);
+        };
+        const handleTitle = (e: any) => {
+            model.handleTabTitle(tab.id, e?.title);
+        };
+        const handleFound = (e: any) => {
+            if (activeRef.current) onFoundInPage?.(e);
+        };
+
+        webview.addEventListener("did-frame-navigate", frameNavigateListener);
+        webview.addEventListener("did-navigate-in-page", navigateListener);
+        webview.addEventListener("did-navigate", navigateListener);
+        webview.addEventListener("did-start-loading", startLoadingHandler);
+        webview.addEventListener("did-stop-loading", stopLoadingHandler);
+        webview.addEventListener("new-window", newWindowHandler);
+        webview.addEventListener("did-fail-load", failLoadHandler);
+        webview.addEventListener("focus", webviewFocus);
+        webview.addEventListener("blur", webviewBlur);
+        webview.addEventListener("dom-ready", handleDomReady);
+        webview.addEventListener("media-started-playing", handleMediaPlaying);
+        webview.addEventListener("media-paused", handleMediaPaused);
+        webview.addEventListener("page-title-updated", handleTitle);
+        webview.addEventListener("found-in-page", handleFound);
+
+        // Clean up event listeners on component unmount
+        return () => {
+            webview.removeEventListener("did-frame-navigate", frameNavigateListener);
+            webview.removeEventListener("did-navigate", navigateListener);
+            webview.removeEventListener("did-navigate-in-page", navigateListener);
+            webview.removeEventListener("new-window", newWindowHandler);
+            webview.removeEventListener("did-fail-load", failLoadHandler);
+            webview.removeEventListener("did-start-loading", startLoadingHandler);
+            webview.removeEventListener("did-stop-loading", stopLoadingHandler);
+            webview.removeEventListener("focus", webviewFocus);
+            webview.removeEventListener("blur", webviewBlur);
+            webview.removeEventListener("dom-ready", handleDomReady);
+            webview.removeEventListener("media-started-playing", handleMediaPlaying);
+            webview.removeEventListener("media-paused", handleMediaPaused);
+            webview.removeEventListener("page-title-updated", handleTitle);
+            webview.removeEventListener("found-in-page", handleFound);
+        };
+    }, []);
+
+    return (
+        <Fragment>
+            <MockBoundary fallback={<WebViewPreviewFallback url={startUrl} />}>
+                <webview
+                    id={`webview-${model.blockId}-${tab.id}`}
+                    className="webview"
+                    ref={ref}
+                    src={startUrl}
+                    data-blockid={model.blockId}
+                    data-tabid={tab.id}
+                    data-webcontentsid={webContentsId} // needed for emain
+                    data-active={active ? "true" : "false"}
+                    preload={getWebviewPreloadUrl(env)}
+                    // @ts-expect-error This is a discrepancy between the React typing and the Chromium impl for webviewTag. Chrome webviewTag expects a string, while React expects a boolean.
+                    allowpopups="true"
+                    partition={webPartition}
+                    useragent={userAgent}
+                />
+            </MockBoundary>
+            {errorText && (
+                <div className="webview-error">
+                    <div>{errorText}</div>
+                </div>
+            )}
+        </Fragment>
+    );
+});
+
+const WEB_TAB_REQUEST_EVENT = "zeta-web-tab-request";
+const WEB_TAB_REPLY_EVENT = "zeta-web-tab-reply";
+const browserTabModels = new Map<string, WebViewModel>();
+let browserTabsBridgeInstalled = false;
+
+type BrowserTabTargetArg = string | { tabid?: string; webcontentsid?: number };
+
+function resolveBrowserTab(model: WebViewModel, target: BrowserTabTargetArg): BrowserTab | null {
+    if (typeof target === "string") {
+        return model.browserTabs.getTab(target);
+    }
+    if (typeof target?.tabid === "string") {
+        return model.browserTabs.getTab(target.tabid);
+    }
+    if (typeof target?.webcontentsid === "number") {
+        return model.getTabByWebContentsId(target.webcontentsid);
+    }
+    return null;
+}
+
+function errorResult(error: unknown): WebTabResult {
+    return { ok: false, error: error instanceof Error ? error.message : String(error) };
+}
+
+function delay(ms: number): Promise<void> {
+    return new Promise((resolve) => setTimeout(resolve, ms));
+}
+
+/**
+ * A newly created block can receive the bridge request before its WebView
+ * effect has registered the model. Give that commit a short grace period.
+ */
+async function waitForBrowserTabsModel(blockId: string, timeoutMs = 2000): Promise<WebViewModel | null> {
+    const deadline = Date.now() + timeoutMs;
+    let model = browserTabModels.get(blockId);
+    while (!model && Date.now() < deadline) {
+        await delay(50);
+        model = browserTabModels.get(blockId);
+    }
+    return model ?? null;
+}
+
+async function executeWebTabRequest(request: WebTabRequest): Promise<WebTabResult> {
+    if (!request || typeof request !== "object" || typeof request.blockid !== "string") {
+        return { ok: false, error: "invalid web-tab request" };
+    }
+    const model = await waitForBrowserTabsModel(request.blockid);
+    if (!model) {
+        return { ok: false, error: `no mounted web block ${request.blockid}` };
+    }
+    model.markTabAgentControlled();
+    try {
+        switch (request.op) {
+            case "list": {
+                return {
+                    ok: true,
+                    tabs: model.listBrowserTabs(),
+                    activeTabId: model.browserTabs.activeTabId,
+                };
+            }
+            case "open": {
+                const tab = model.addBrowserTab(request.url || "about:blank", {
+                    persist: typeof request.persist === "boolean" ? request.persist : undefined,
+                    automation: request.automation === true,
+                });
+                if (!tab) {
+                    return { ok: false, error: `block ${request.blockid} reached the tab limit` };
+                }
+                const webContentsId = await model.waitForTabWebContents(tab.id);
+                return {
+                    ok: true,
+                    tabs: [{ ...model.getBrowserTabInfo(tab), webcontentsid: webContentsId }],
+                    activeTabId: model.browserTabs.activeTabId,
+                };
+            }
+            case "close": {
+                const tab = model.browserTabs.getTab(request.tabid);
+                if (!tab) {
+                    return { ok: false, error: `unknown tab ${request.tabid}` };
+                }
+                const info = model.getBrowserTabInfo(tab);
+                model.closeBrowserTab(tab.id);
+                return { ok: true, tabs: [info], activeTabId: model.browserTabs.activeTabId };
+            }
+            case "activate": {
+                const tab = model.browserTabs.getTab(request.tabid);
+                if (!tab) {
+                    return { ok: false, error: `unknown tab ${request.tabid}` };
+                }
+                model.selectBrowserTab(tab.id);
+                let webContentsId = model.getTabWebContentsId(tab.id) ?? 0;
+                if (!webContentsId) {
+                    try {
+                        webContentsId = await model.waitForTabWebContents(tab.id, 5000);
+                    } catch {
+                        // The tab exists even if its guest is already gone.
+                    }
+                }
+                return {
+                    ok: true,
+                    tabs: [{ ...model.getBrowserTabInfo(tab), webcontentsid: webContentsId }],
+                    activeTabId: model.browserTabs.activeTabId,
+                };
+            }
+            case "persist": {
+                const tab = model.setBrowserTabPersist(request.tabid, request.persist === true);
+                if (!tab) {
+                    return { ok: false, error: `unknown tab ${request.tabid}` };
+                }
+                return {
+                    ok: true,
+                    tabs: [model.getBrowserTabInfo(tab)],
+                    activeTabId: model.browserTabs.activeTabId,
+                };
+            }
+            default:
+                return { ok: false, error: `unknown web-tab operation ${String(request.op)}` };
+        }
+    } catch (error) {
+        return errorResult(error);
+    }
+}
+
+export type ZetaBrowserTabAddOptions = {
+    url?: string;
+    persist?: boolean;
+    pin?: boolean;
+    agentName?: string;
+    ownerId?: string;
+    automation?: boolean;
+    activate?: boolean;
+};
+
+/**
+ * Renderer API kept for diagnostics and future bridge work. The production
+ * path is the preload IPC below; these methods use the same tab model.
+ */
+export type ZetaBrowserTabsApi = {
+    list(blockid?: string): WebTabInfo[];
+    add(blockid: string, options?: ZetaBrowserTabAddOptions): Promise<WebTabInfo>;
+    close(blockid: string, target: BrowserTabTargetArg): WebTabInfo | null;
+    activate(blockid: string, target: BrowserTabTargetArg): WebTabInfo | null;
+    persist(blockid: string, target: BrowserTabTargetArg, persist: boolean): WebTabInfo | null;
+    select(webContentsId: number, blockid?: string): WebTabInfo | null;
+    selectByWebContentsId(webContentsId: number, blockid?: string): WebTabInfo | null;
+};
+
+type WebTabBridgeApi = {
+    onWebTabRequest?: (callback: (requestJson: string) => void) => void;
+    sendWebTabReply?: (requestid: string, result: WebTabResult) => void;
+};
+
+function installBrowserTabsBridge() {
+    if (typeof window === "undefined" || browserTabsBridgeInstalled) return;
+    browserTabsBridgeInstalled = true;
+    const globalWindow = window as Window & { __zetaBrowserTabs?: ZetaBrowserTabsApi };
+    const bridgeApi = getApi() as unknown as WebTabBridgeApi;
+
+    const reply = (requestid: string, result: WebTabResult) => {
+        if (bridgeApi?.sendWebTabReply) {
+            bridgeApi.sendWebTabReply(requestid, result);
+            return;
+        }
+        window.dispatchEvent(
+            new CustomEvent(WEB_TAB_REPLY_EVENT, {
+                detail: JSON.stringify({ requestid, result }),
+            })
+        );
+    };
+    const handleRequestJson = (requestJson: string) => {
+        let request: WebTabRequest;
+        try {
+            request = JSON.parse(requestJson);
+        } catch {
+            return;
+        }
+        if (!request?.requestid) return;
+        void executeWebTabRequest(request).then((result) => reply(request.requestid, result));
+    };
+
+    if (bridgeApi?.onWebTabRequest) {
+        bridgeApi.onWebTabRequest(handleRequestJson);
+    } else {
+        // Older preload: the request arrives as a DOM event carrying JSON.
+        window.addEventListener(WEB_TAB_REQUEST_EVENT, (event: Event) => {
+            handleRequestJson(String((event as CustomEvent).detail ?? ""));
+        });
+    }
+
+    const selectByWebContentsId = (webContentsId: number, blockid?: string): WebTabInfo | null => {
+        const models = blockid ? [browserTabModels.get(blockid)] : [...browserTabModels.values()];
+        for (const model of models) {
+            if (!model) continue;
+            const tab = model.getTabByWebContentsId(webContentsId);
+            if (!tab) continue;
+            model.selectBrowserTab(tab.id);
+            return model.getBrowserTabInfo(tab);
+        }
+        return null;
+    };
+
+    globalWindow.__zetaBrowserTabs = {
+        list: (blockid?: string): WebTabInfo[] => {
+            if (blockid) {
+                const model = browserTabModels.get(blockid);
+                return model ? model.listBrowserTabs() : [];
+            }
+            return [...browserTabModels.values()].flatMap((model) => model.listBrowserTabs());
+        },
+        add: async (
+            blockid: string,
+            options: {
+                url?: string;
+                persist?: boolean;
+                pin?: boolean;
+                agentName?: string;
+                ownerId?: string;
+                automation?: boolean;
+                activate?: boolean;
+            } = {}
+        ): Promise<WebTabInfo> => {
+            const model = browserTabModels.get(blockid);
+            if (!model) throw new Error(`no mounted web block ${blockid}`);
+            const tab = model.addBrowserTab(options.url, options);
+            if (!tab) throw new Error(`block ${blockid} reached the tab limit`);
+            const webContentsId = await model.waitForTabWebContents(tab.id);
+            return { ...model.getBrowserTabInfo(tab), webcontentsid: webContentsId };
+        },
+        close: (blockid: string, target: BrowserTabTargetArg): WebTabInfo | null => {
+            const model = browserTabModels.get(blockid);
+            const tab = model ? resolveBrowserTab(model, target) : null;
+            if (!model || !tab) return null;
+            const info = model.getBrowserTabInfo(tab);
+            model.closeBrowserTab(tab.id);
+            return info;
+        },
+        activate: (blockid: string, target: BrowserTabTargetArg): WebTabInfo | null => {
+            const model = browserTabModels.get(blockid);
+            const tab = model ? resolveBrowserTab(model, target) : null;
+            if (!model || !tab) return null;
+            model.selectBrowserTab(tab.id);
+            return model.getBrowserTabInfo(tab);
+        },
+        persist: (blockid: string, target: BrowserTabTargetArg, persist: boolean): WebTabInfo | null => {
+            const model = browserTabModels.get(blockid);
+            const tab = model ? resolveBrowserTab(model, target) : null;
+            if (!model || !tab) return null;
+            const updated = model.setBrowserTabPersist(tab.id, persist);
+            return updated ? model.getBrowserTabInfo(updated) : null;
+        },
+        select: selectByWebContentsId,
+        selectByWebContentsId,
+    };
+}
+
+function registerBrowserTabsModel(model: WebViewModel) {
+    browserTabModels.set(model.blockId, model);
+    installBrowserTabsBridge();
+}
+
+function unregisterBrowserTabsModel(blockId: string, model: WebViewModel) {
+    if (browserTabModels.get(blockId) === model) {
+        browserTabModels.delete(blockId);
+    }
+}
+
 const WebView = memo(({ model, onFailLoad, blockRef, initialSrc }: WebViewProps) => {
     const env = useWaveEnv<WebViewEnv>();
     const blockData = useAtomValue(model.blockAtom);
@@ -959,25 +1745,12 @@ const WebView = memo(({ model, onFailLoad, blockRef, initialSrc }: WebViewProps)
         metaUrl = model.ensureUrlScheme(metaUrl, defaultSearch);
     }
     const metaUrlRef = useRef(metaUrl);
-    const zoomFactor = useAtomValue(env.getBlockMetaKeyAtom(model.blockId, "web:zoom")) || 1;
-    const partitionOverride = useAtomValueSafe(model.partitionOverride);
-    const metaPartition = useAtomValue(env.getBlockMetaKeyAtom(model.blockId, "web:partition"));
-    const webPartition = partitionOverride || metaPartition || undefined;
-    const userAgentType = useAtomValue(model.userAgentType) || "default";
     const tabState = useSyncExternalStore(
         model.browserTabs.subscribe,
         model.browserTabs.getSnapshot,
         model.browserTabs.getSnapshot
     );
-    const activeTab = tabState.tabs.find((tab) => tab.id === tabState.activeTabId) ?? tabState.tabs[0];
-
-    // Determine user agent string based on type
-    let userAgent: string | undefined = undefined;
-    if (userAgentType === "mobile:iphone") {
-        userAgent = USER_AGENT_IPHONE;
-    } else if (userAgentType === "mobile:android") {
-        userAgent = USER_AGENT_ANDROID;
-    }
+    const activeTab = tabState.tabs.find((tab) => tab.id === tabState.activeTabId) ?? tabState.tabs[0] ?? null;
 
     // Search
     const searchProps = useSearch({ anchorRef: model.webviewRef, viewModel: model });
@@ -1022,7 +1795,6 @@ const WebView = memo(({ model, onFailLoad, blockRef, initialSrc }: WebViewProps)
     }, [searchVal]);
     const onFoundInPage = useCallback((event: any) => {
         const result = event.result;
-        console.log("found in page", result);
         if (!result) {
             return;
         }
@@ -1031,78 +1803,13 @@ const WebView = memo(({ model, onFailLoad, blockRef, initialSrc }: WebViewProps)
     }, []);
     // End Search
 
-    // The initial value of the block metadata URL when the component first renders. Used to set the starting src value for the webview.
-    const [metaUrlInitial] = useState(initialSrc || activeTab?.url || metaUrl);
-    const prevUserAgentTypeRef = useRef(userAgentType);
-
-    const [webContentsId, setWebContentsId] = useState(null);
-    const domReady = useAtomValue(model.domReady);
-
-    const [errorText, setErrorText] = useState("");
-
-    function setBgColor() {
-        const webview = model.webviewRef.current;
-        if (!webview) {
-            return;
-        }
-        setTimeout(() => {
-            webview
-                .executeJavaScript(
-                    `!!document.querySelector('meta[name="color-scheme"]') && document.querySelector('meta[name="color-scheme"]').content?.includes('dark') || false`
-                )
-                .then((hasDarkMode) => {
-                    if (hasDarkMode) {
-                        webview.style.backgroundColor = "black"; // Dark mode background
-                    } else {
-                        webview.style.backgroundColor = "white"; // Light mode background
-                    }
-                })
-                .catch((e) => {
-                    webview.style.backgroundColor = "black"; // Dark mode background
-                    console.log("Error getting color scheme, defaulting to dark", e);
-                });
-        }, 100);
-    }
-
-    useLayoutEffect(() => {
-        return () => {
-            const webview = model.webviewRef.current;
-            if (webview?.isDevToolsOpened()) {
-                webview.closeDevTools();
-            }
-        };
-    }, []);
-
     useEffect(() => {
+        registerBrowserTabsModel(model);
         return () => {
+            unregisterBrowserTabsModel(model.blockId, model);
             globalStore.set(model.domReady, false);
         };
-    }, []);
-
-    useEffect(() => {
-        if (initialSrc) return;
-        const active = model.browserTabs.activeTab;
-        if (active?.url && active.url !== metaUrlInitial) {
-            model.loadUrl(active.url, "tab-restore");
-        }
-    }, []);
-
-    useEffect(() => {
-        if (model.webviewRef.current == null || !domReady) {
-            return;
-        }
-        try {
-            const wcId = model.webviewRef.current.getWebContentsId?.();
-            if (wcId) {
-                setWebContentsId(wcId);
-                if (model.webviewRef.current.getZoomFactor() != zoomFactor) {
-                    model.webviewRef.current.setZoomFactor(zoomFactor);
-                }
-            }
-        } catch (e) {
-            console.error("Failed to get webcontentsid / setzoomlevel (webview)", e);
-        }
-    }, [model.webviewRef.current, domReady, zoomFactor]);
+    }, [model]);
 
     // Load a new URL if the block metadata is updated.
     useEffect(() => {
@@ -1116,150 +1823,56 @@ const WebView = memo(({ model, onFailLoad, blockRef, initialSrc }: WebViewProps)
         }
     }, [metaUrl, initialSrc]);
 
-    // Reload webview when user agent type changes
-    useEffect(() => {
-        if (prevUserAgentTypeRef.current !== userAgentType && domReady && model.webviewRef.current) {
-            let newUserAgent: string | undefined = undefined;
-            if (userAgentType === "mobile:iphone") {
-                newUserAgent = USER_AGENT_IPHONE;
-            } else if (userAgentType === "mobile:android") {
-                newUserAgent = USER_AGENT_ANDROID;
-            }
-
-            if (newUserAgent) {
-                model.webviewRef.current.setUserAgent(newUserAgent);
-            } else {
-                model.webviewRef.current.setUserAgent("");
-            }
-            model.webviewRef.current.reload();
-        }
-        prevUserAgentTypeRef.current = userAgentType;
-    }, [userAgentType, domReady]);
-
-    useEffect(() => {
-        const webview = model.webviewRef.current;
-        if (!webview) {
-            return;
-        }
-        const navigateListener = (e: any) => {
-            setErrorText("");
-            if (e.isMainFrame) {
-                model.handleNavigate(e.url);
-            }
-        };
-        const newWindowHandler = (e: any) => {
-            e.preventDefault();
-            const newUrl = e.detail.url;
-            fireAndForget(() => openLink(newUrl, true));
-        };
-        const startLoadingHandler = () => {
-            model.setRefreshIcon("xmark-large");
-            model.setIsLoading(true);
-            webview.style.backgroundColor = "transparent";
-        };
-        const stopLoadingHandler = () => {
-            model.setRefreshIcon("rotate-right");
-            model.setIsLoading(false);
-            setBgColor();
-        };
-        const failLoadHandler = (e: any) => {
-            if (e.errorCode === -3) {
-                console.warn("Suppressed ERR_ABORTED error", e);
-            } else {
-                const errorMessage = `Failed to load ${e.validatedURL}: ${e.errorDescription}`;
-                console.error(errorMessage);
-                setErrorText(errorMessage);
-                if (onFailLoad) {
-                    const curUrl = model.webviewRef.current.getURL();
-                    onFailLoad(curUrl);
-                }
-            }
-        };
-        const webviewFocus = () => {
-            env.electron.setWebviewFocus(webview.getWebContentsId());
-            model.nodeModel.focusNode();
-        };
-        const webviewBlur = () => {
-            env.electron.setWebviewFocus(null);
-        };
-        const handleDomReady = () => {
-            globalStore.set(model.domReady, true);
-            setBgColor();
-        };
-        const handleMediaPlaying = () => {
-            model.setMediaPlaying(true);
-        };
-        const handleMediaPaused = () => {
-            model.setMediaPlaying(false);
-        };
-        const handleTitle = (e: any) => {
-            if (typeof e.title === "string") {
-                model.browserTabs.updateTab(model.browserTabs.activeTab.id, { title: e.title });
-            }
-        };
-
-        webview.addEventListener("did-frame-navigate", navigateListener);
-        webview.addEventListener("did-navigate-in-page", navigateListener);
-        webview.addEventListener("did-navigate", navigateListener);
-        webview.addEventListener("did-start-loading", startLoadingHandler);
-        webview.addEventListener("did-stop-loading", stopLoadingHandler);
-        webview.addEventListener("new-window", newWindowHandler);
-        webview.addEventListener("did-fail-load", failLoadHandler);
-        webview.addEventListener("focus", webviewFocus);
-        webview.addEventListener("blur", webviewBlur);
-        webview.addEventListener("dom-ready", handleDomReady);
-        webview.addEventListener("media-started-playing", handleMediaPlaying);
-        webview.addEventListener("media-paused", handleMediaPaused);
-        webview.addEventListener("page-title-updated", handleTitle);
-        webview.addEventListener("found-in-page", onFoundInPage);
-
-        // Clean up event listeners on component unmount
-        return () => {
-            webview.removeEventListener("did-frame-navigate", navigateListener);
-            webview.removeEventListener("did-navigate", navigateListener);
-            webview.removeEventListener("did-navigate-in-page", navigateListener);
-            webview.removeEventListener("new-window", newWindowHandler);
-            webview.removeEventListener("did-fail-load", failLoadHandler);
-            webview.removeEventListener("did-start-loading", startLoadingHandler);
-            webview.removeEventListener("did-stop-loading", stopLoadingHandler);
-            webview.removeEventListener("focus", webviewFocus);
-            webview.removeEventListener("blur", webviewBlur);
-            webview.removeEventListener("dom-ready", handleDomReady);
-            webview.removeEventListener("media-started-playing", handleMediaPlaying);
-            webview.removeEventListener("media-paused", handleMediaPaused);
-            webview.removeEventListener("page-title-updated", handleTitle);
-            webview.removeEventListener("found-in-page", onFoundInPage);
-        };
-    }, []);
+    const singleTab =
+        activeTab ??
+        (initialSrc ? { id: `single-${model.blockId}`, url: initialSrc, title: "" } : null);
 
     return (
         <Fragment>
             <div className="webview-shell">
                 {!initialSrc && <BrowserTabStrip model={model} />}
-                <MockBoundary fallback={<WebViewPreviewFallback url={metaUrl} />}>
-                    <webview
-                        id="webview"
-                        className="webview"
-                        ref={model.webviewRef}
-                        src={metaUrlInitial}
-                        data-blockid={model.blockId}
-                        data-webcontentsid={webContentsId} // needed for emain
-                        preload={getWebviewPreloadUrl(env)}
-                        // @ts-expect-error This is a discrepancy between the React typing and the Chromium impl for webviewTag. Chrome webviewTag expects a string, while React expects a boolean.
-                        allowpopups="true"
-                        partition={webPartition}
-                        useragent={userAgent}
-                    />
-                </MockBoundary></div>
-            {errorText && (
-                <div className="webview-error">
-                    <div>{errorText}</div>
+                <div className={clsx("webview-tab-track", initialSrc && "is-single")}>
+                    {singleTab ? (
+                        <div
+                            className={clsx("webview-tab-pane", "is-active")}
+                            data-browser-tabid={singleTab.id}
+                        >
+                            <BrowserTabWebview
+                                model={model}
+                                tab={singleTab}
+                                active={true}
+                                initialSrc={initialSrc}
+                                onFailLoad={onFailLoad}
+                                onFoundInPage={onFoundInPage}
+                            />
+                        </div>
+                    ) : (
+                        <div className="webview-empty">
+                            <button
+                                type="button"
+                                className="webview-tab-add webview-empty-add"
+                                aria-label="New tab"
+                                title="New tab"
+                                onClick={() => model.addBrowserTab()}
+                            >
+                                +
+                            </button>
+                            <div className="webview-empty-hint">No tabs open</div>
+                        </div>
+                    )}
                 </div>
-            )}
+            </div>
             <Search {...searchProps} />
             <BookmarkTypeahead model={model} blockRef={blockRef} />
         </Fragment>
     );
 });
+
+// Register the IPC subscription before any block mounts: a bridge request may
+// arrive right after the host block is created. Requests wait briefly for the
+// matching model (see waitForBrowserTabsModel).
+if (typeof window !== "undefined") {
+    installBrowserTabsBridge();
+}
 
 export { BrowserTabStrip, WebView, WebViewPreviewFallback, getWebPreviewDisplayUrl };

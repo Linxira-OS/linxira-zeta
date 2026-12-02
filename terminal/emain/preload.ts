@@ -72,16 +72,74 @@ contextBridge.exposeInMainWorld("api", {
     getPathForFile: (file: File): string => webUtils.getPathForFile(file),
     saveTextFile: (fileName: string, content: string) => ipcRenderer.invoke("save-text-file", fileName, content),
     setIsActive: () => ipcRenderer.invoke("set-is-active"),
+    onWebTabRequest: (callback: (requestJson: string) => void) =>
+        ipcRenderer.on("web-tab-request", (_event, request) => callback(JSON.stringify(request))),
+    sendWebTabReply: (requestid: string, result: unknown) => ipcRenderer.send("web-tab-reply", requestid, result),
 });
 
-// Custom event for "new-window"
-ipcRenderer.on("webview-new-window", (e, webContentsId, details) => {
-    const event = new CustomEvent("new-window", { detail: details });
-    document.getElementById("webview").dispatchEvent(event);
+function cssAttr(value: string): string {
+    const text = String(value ?? "");
+    if (typeof CSS !== "undefined" && typeof CSS.escape === "function") {
+        return CSS.escape(text);
+    }
+    return text.replace(/\\/g, "\\\\").replace(/"/g, '\\"');
+}
+
+function findWebviewByWebContentsId(webContentsId: number): WebviewTag | null {
+    if (webContentsId == null) return null;
+    return document.querySelector<WebviewTag>(`webview[data-webcontentsid="${cssAttr(String(webContentsId))}"]`);
+}
+
+function findBlockWebview(blockId: string, tabId?: string): WebviewTag | null {
+    const blockScope = document.querySelector<HTMLElement>(`div[data-blockid="${cssAttr(blockId)}"]`);
+    if (tabId) {
+        const tabWebview =
+            document.querySelector<WebviewTag>(
+                `webview[data-blockid="${cssAttr(blockId)}"][data-tabid="${cssAttr(tabId)}"]`
+            ) ?? blockScope?.querySelector<WebviewTag>(`webview[data-tabid="${cssAttr(tabId)}"]`);
+        if (tabWebview) return tabWebview;
+    }
+    const blockWebviews = Array.from(
+        document.querySelectorAll<WebviewTag>(`webview[data-blockid="${cssAttr(blockId)}"]`)
+    );
+    return (
+        blockWebviews.find((webview) => webview.dataset?.active === "true") ??
+        blockWebviews[0] ??
+        blockScope?.querySelector<WebviewTag>("webview[data-active='true']") ??
+        blockScope?.querySelector<WebviewTag>("webview") ??
+        null
+    );
+}
+
+// Custom event for "new-window"; route to the guest that opened the popup.
+ipcRenderer.on("webview-new-window", (_event, webContentsId, details) => {
+    const webview =
+        findWebviewByWebContentsId(webContentsId) ??
+        document.querySelector<WebviewTag>('webview[data-active="true"]') ??
+        document.querySelector<WebviewTag>("webview");
+    if (!webview) {
+        console.warn("webview-new-window: no webview found for webContentsId", webContentsId);
+        return;
+    }
+    webview.dispatchEvent(
+        new CustomEvent("new-window", { detail: { ...(details ?? {}), webContentsId } })
+    );
 });
 
-ipcRenderer.on("webcontentsid-from-blockid", (e, blockId, responseCh) => {
-    const webviewElem: WebviewTag = document.querySelector("div[data-blockid='" + blockId + "'] webview");
-    const wcId = webviewElem?.dataset?.webcontentsid;
-    ipcRenderer.send(responseCh, wcId);
-});
+type WebContentsIdRequest = { blockid?: string; tabid?: string } | string;
+
+ipcRenderer.on(
+    "webcontentsid-from-blockid",
+    (_event, request: WebContentsIdRequest, responseChOrTabId?: string, responseChMaybe?: string) => {
+        // Old senders used (blockId, responseCh); new senders use
+        // ({blockid, tabid}, responseCh).
+        const responseCh = responseChMaybe ?? responseChOrTabId;
+        const blockId = typeof request === "string" ? request : request?.blockid;
+        const tabId = typeof request === "object" ? request?.tabid : undefined;
+        const webviewElem = blockId ? findBlockWebview(blockId, tabId) : null;
+        const wcId = webviewElem?.dataset?.webcontentsid;
+        if (responseCh) {
+            ipcRenderer.send(responseCh, wcId ?? null);
+        }
+    }
+);

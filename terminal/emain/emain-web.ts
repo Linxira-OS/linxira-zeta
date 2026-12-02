@@ -2,19 +2,29 @@
 // SPDX-License-Identifier: Apache-2.0
 
 import { ipcMain, webContents, WebContents } from "electron";
+import { getWaveTabView } from "./emain-tabview";
 import { WaveBrowserWindow } from "./emain-window";
 
 export function getWebContentsByBlockId(ww: WaveBrowserWindow, tabId: string, blockId: string): Promise<WebContents> {
     const prtn = new Promise<WebContents>((resolve, reject) => {
         const randId = Math.floor(Math.random() * 1000000000).toString();
         const respCh = `getWebContentsByBlockId-${randId}`;
-        ww?.activeTabView?.webContents.send("webcontentsid-from-blockid", blockId, respCh);
+        // The renderer mounts one <webview> per browser tab; address the block
+        // and optionally a browser tab id, falling back to the block's active tab.
+        // Prefer the wave tab that owns the block over the focused tab.
+        const tabView = (tabId ? getWaveTabView(tabId) : null) ?? ww?.activeTabView;
+        tabView?.webContents.send("webcontentsid-from-blockid", { blockid: blockId, tabid: tabId }, respCh);
         ipcMain.once(respCh, (event, webContentsId) => {
             if (webContentsId == null) {
                 resolve(null);
                 return;
             }
-            const wc = webContents.fromId(parseInt(webContentsId));
+            const numericId = typeof webContentsId === "number" ? webContentsId : parseInt(webContentsId, 10);
+            if (!Number.isFinite(numericId)) {
+                resolve(null);
+                return;
+            }
+            const wc = webContents.fromId(numericId);
             resolve(wc);
         });
         setTimeout(() => {

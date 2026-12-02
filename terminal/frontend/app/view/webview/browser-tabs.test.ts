@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 import { beforeEach, describe, expect, it } from "vitest";
-import { BrowserTabsModel, normalizeTabState } from "./browser-tabs";
+import { BrowserTabsModel, isAutomationTab, normalizeTabState } from "./browser-tabs";
 
 function installStorage() {
     const values = new Map<string, string>();
@@ -33,7 +33,7 @@ describe("browser tabs", () => {
         expect(restored.activeTab.id).toBe(second.id);
     });
 
-    it("selects the next tab when the active one closes and keeps one tab alive", () => {
+    it("selects the next tab when the active one closes and leaves an empty container for the last tab", () => {
         const model = new BrowserTabsModel("block-b", "https://one.example");
         const first = model.activeTab;
         const second = model.add("https://two.example");
@@ -42,8 +42,14 @@ describe("browser tabs", () => {
         model.activate(second.id);
         expect(model.close(second.id).id).toBe(third.id);
         expect(model.close(third.id).id).toBe(first.id);
-        expect(model.close(first.id).url).toBe("about:blank");
-        expect(model.tabs).toHaveLength(1);
+        expect(model.close(first.id)).toBeNull();
+        expect(model.tabs).toHaveLength(0);
+        expect(model.activeTab).toBeNull();
+        expect(model.isEmpty).toBe(true);
+
+        const restored = new BrowserTabsModel("block-b", "https://fallback.example");
+        expect(restored.tabs).toHaveLength(0);
+        expect(restored.activeTab).toBeNull();
     });
 
     it("moves tabs without changing the active tab", () => {
@@ -57,9 +63,48 @@ describe("browser tabs", () => {
         expect(model.activeTab.id).toBe(third.id);
     });
 
-    it("rejects malformed stored state", () => {
+    it("preserves persist, pin, agentName, ownerId and automation in storage", () => {
+        const model = new BrowserTabsModel("block-d", "https://one.example");
+        const tab = model.add("https://agent.example", {
+            persist: true,
+            pin: true,
+            agentName: "Main",
+            ownerId: "owner-1",
+            automation: true,
+        });
+        model.updateTab(tab.id, { persist: false });
+
+        const restored = new BrowserTabsModel("block-d", "https://fallback.example");
+        const restoredTab = restored.tabs.find((entry) => entry.id === tab.id);
+        expect(restoredTab.persist).toBe(false);
+        expect(restoredTab.pin).toBe(true);
+        expect(restoredTab.agentName).toBe("Main");
+        expect(restoredTab.ownerId).toBe("owner-1");
+        expect(restoredTab.automation).toBe(true);
+        expect(isAutomationTab(restoredTab)).toBe(true);
+    });
+
+    it("does not rewrite a tab when a patch has no effective change", () => {
+        const model = new BrowserTabsModel("block-e", "https://one.example");
+        const tab = model.activeTab;
+        let notifications = 0;
+        const unsubscribe = model.subscribe(() => notifications++);
+
+        model.updateTab(tab.id, { title: tab.title, url: tab.url });
+        expect(notifications).toBe(0);
+
+        model.updateTab(tab.id, { title: "Changed" });
+        expect(notifications).toBe(1);
+        unsubscribe();
+    });
+
+    it("rejects malformed stored state but accepts an explicitly empty session", () => {
         const state = normalizeTabState({ tabs: [{ url: "https://missing-id.example" }], activeTabId: "x" }, "https://fallback.example");
         expect(state.tabs).toHaveLength(1);
         expect(state.tabs[0].url).toBe("https://fallback.example");
+
+        const empty = normalizeTabState({ tabs: [], activeTabId: "" }, "https://fallback.example");
+        expect(empty.tabs).toHaveLength(0);
+        expect(empty.activeTabId).toBe("");
     });
 });
