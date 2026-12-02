@@ -100,7 +100,7 @@ batch's DA1 sentinel; the guest waits a short grace period before falling back
 to the ANSI renderer. On ConPTY, the guest advertises a private `paste`
 extension: the host wraps only those replies in a bracketed paste so the
 stock ConPTY forwards them; upstream Tern/OMP guests keep the standard raw
-OSC/APC transport. `TSP` handshake logs also say `hello confirmed`,
+OSC/APC transport. Real Tern bundles its own ConPTY, so the guest sends it APC (OSC 877 is terminal to program only); other ConPTY hosts and Zeta Terminal builds get OSC 877 guest output. `TSP` handshake logs also say `hello confirmed`,
 `hello not confirmed`, or `unsupported protocol version`, so the recorder and
 the terminal log share the same decision point.
 
