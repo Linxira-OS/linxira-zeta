@@ -112,6 +112,12 @@
     top: 0;
 }
 
+/* Inline images are painted on a canvas above the text. Keep mouse selection,
+ * link hover/click and terminal mouse reporting on the text layer. */
+.xterm .xterm-screen .xterm-image-layer {
+    pointer-events: none;
+}
+
 .xterm-char-measure-element {
     display: inline-block;
     visibility: hidden;

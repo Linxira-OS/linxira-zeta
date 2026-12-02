@@ -195,6 +195,7 @@ const TerminalView = ({ blockId, model }: ViewComponentProps<TermViewModel>) => 
 
     const tabModel = useTabModel();
     const termFontSize = jotai.useAtomValue(model.fontSizeAtom);
+    const termDisableInlineImages = jotai.useAtomValue(getOverrideConfigAtom(blockId, "term:disableinlineimages"));
     const fullConfig = globalStore.get(atoms.fullConfigAtom);
     const connFontFamily = fullConfig.connections?.[blockData?.meta?.connection]?.["term:fontfamily"];
     const isFocused = jotai.useAtomValue(model.nodeModel.isFocused);
@@ -319,6 +320,7 @@ const TerminalView = ({ blockId, model }: ViewComponentProps<TermViewModel>) => 
                 // Stable default: DOM. WebGL requires the user to set
                 // `term:disablewebgl` to false explicitly.
                 useWebGl: termSettings?.["term:disablewebgl"] === false,
+                enableInlineImages: !termDisableInlineImages,
                 sendDataHandler: model.sendDataToController.bind(model),
                 nodeModel: model.nodeModel,
                 themeBackground: termBgColor,
@@ -346,7 +348,7 @@ const TerminalView = ({ blockId, model }: ViewComponentProps<TermViewModel>) => 
             rszObs.disconnect();
             setTermWrapInst(null);
         };
-    }, [blockId, termSettings, termFontSize, connFontFamily]);
+    }, [blockId, termSettings, termFontSize, connFontFamily, termDisableInlineImages]);
 
     React.useEffect(() => {
         if (termModeRef.current == "vdom" && termMode == "term") {
