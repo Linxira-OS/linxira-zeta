@@ -341,3 +341,49 @@
 		display: none;
 	}
 }
+
+
+/* Clicking the empty tank drops food symbols into the water. The layer is
+   pointer-events: none; the terminal container listener records the click. */
+.term-ambient-feed {
+    position: absolute;
+    z-index: 2;
+    width: 0;
+    height: 0;
+    pointer-events: none;
+}
+
+.term-ambient-feed span {
+    position: absolute;
+    left: 0;
+    top: 0;
+    color: color-mix(in srgb, var(--term-yellow) 82%, white);
+    font-size: 13px;
+    animation: term-ambient-feed-drop 1.7s ease-out forwards;
+}
+
+.term-ambient-feed span:nth-child(2) {
+    color: color-mix(in srgb, var(--term-cyan) 78%, white);
+    font-size: 10px;
+    animation-delay: 0.08s;
+}
+
+.term-ambient-feed span:nth-child(3) {
+    color: color-mix(in srgb, var(--term-magenta) 70%, white);
+    font-size: 11px;
+    animation-delay: 0.16s;
+}
+
+@keyframes term-ambient-feed-drop {
+    0% {
+        transform: translate(0, -10px) scale(0.7);
+        opacity: 0;
+    }
+    18% {
+        opacity: 1;
+    }
+    100% {
+        transform: translate(var(--term-ambient-feed-x, 10px), 34px) scale(1);
+        opacity: 0;
+    }
+}
