@@ -38,6 +38,8 @@ import {
 	type ShellIntegrationStatus,
 } from "./osc-handlers";
 import { makeTermLinkHandlers } from "./term-links";
+import { watchDevicePixelRatio } from "./termmetrics";
+import { resolveTermRenderer } from "./termrenderer";
 import {
 	bufferLinesToText,
 	createTempFileFromBlob,
@@ -57,12 +59,19 @@ const MinDataProcessedForCache = 100 * 1024;
 export const SupportsImageInput = true;
 const MaxRepaintTransactionMs = 2000;
 
-// detect webgl support
+// detect webgl support. The probe creates a real GPU context, so release it
+// immediately; Chromium caps live contexts and a leaked probe can evict a
+// terminal's own context later. This only queries the browser's existing GPU
+// policy -- no Chromium flags are forced.
 function detectWebGLSupport(): boolean {
 	try {
 		const canvas = document.createElement("canvas");
 		const ctx = canvas.getContext("webgl2");
-		return !!ctx;
+		if (ctx == null) {
+			return false;
+		}
+		(ctx as WebGL2RenderingContext).getExtension("WEBGL_lose_context")?.loseContext();
+		return true;
 	} catch (e) {
 		return false;
 	}
@@ -227,7 +236,7 @@ export class TermWrap {
 		this.terminal.loadAddon(
 			new WebLinksAddon(linkHandlers.activate, { hover: linkHandlers.hover, leave: linkHandlers.leave }),
 		);
-		this.setTermRenderer(WebGLSupported && waveOptions.useWebGl ? "webgl" : "dom");
+		this.setTermRenderer(resolveTermRenderer(WebGLSupported, waveOptions.useWebGl));
 		// Register OSC handlers
 		this.terminal.parser.registerOscHandler(7, (data: string) => {
 			try {
@@ -397,6 +406,14 @@ export class TermWrap {
 			},
 		});
 		this.handleResize();
+		this.toDispose.push({
+			dispose: watchDevicePixelRatio(() => {
+				// xterm measured glyphs at the old DPR; repaint and re-fit on the
+				// new display before the user sees blurred/stale cells.
+				this.refreshRendererAfterMetricsChange();
+				this.handleResize_debounced();
+			}),
+		});
 		const pasteHandler = this.pasteHandler.bind(this);
 		this.connectElem.addEventListener("paste", pasteHandler, true);
 		this.toDispose.push({
@@ -492,11 +509,27 @@ export class TermWrap {
 			globalStore.set(this.webglEnabledAtom, false);
 		}
 		if (renderer === "webgl") {
-			const addon = new WebglAddon();
-			this.webglContextLossDisposable = addon.onContextLoss(() => {
-				this.setTermRenderer("dom");
-			});
-			this.terminal.loadAddon(addon);
+			let addon: WebglAddon;
+			try {
+				addon = new WebglAddon();
+			} catch (e) {
+				console.warn("[termwrap] WebGL renderer unavailable, staying on DOM", this.blockId, e);
+				globalStore.set(this.webglEnabledAtom, false);
+				return;
+			}
+			try {
+				this.webglContextLossDisposable = addon.onContextLoss(() => {
+					this.setTermRenderer("dom");
+				});
+				this.terminal.loadAddon(addon);
+			} catch (e) {
+				this.webglContextLossDisposable?.dispose();
+				this.webglContextLossDisposable = null;
+				addon.dispose();
+				console.warn("[termwrap] WebGL addon failed to load, staying on DOM", this.blockId, e);
+				globalStore.set(this.webglEnabledAtom, false);
+				return;
+			}
 			this.webglAddon = addon;
 			globalStore.set(this.webglEnabledAtom, true);
 			this.terminal.refresh(0, Math.max(0, this.terminal.rows - 1));
@@ -504,6 +537,16 @@ export class TermWrap {
 				console.log("loaded webgl!");
 				loggedWebGL = true;
 			}
+		}
+	}
+
+	/** Repaint after font metrics/DPR changes so xterm discards stale glyph metrics. */
+	private refreshRendererAfterMetricsChange(): void {
+		try {
+			this.terminal.clearTextureAtlas();
+			this.terminal.refresh(0, Math.max(0, this.terminal.rows - 1));
+		} catch (e) {
+			dlog("renderer refresh after metrics change failed", e);
 		}
 	}
 

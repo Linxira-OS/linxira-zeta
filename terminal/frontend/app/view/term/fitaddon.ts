@@ -8,6 +8,7 @@
 
 import type { FitAddon as IFitApi } from "@xterm/addon-fit";
 import type { ITerminalAddon, Terminal } from "@xterm/xterm";
+import { computeProposedDimensions, parseCssPixel } from "./termmetrics";
 
 interface IDimensions {
     width: number;
@@ -93,23 +94,23 @@ export class FitAddon implements ITerminalAddon, IFitApi {
         // END UPDATED CODE
 
         const parentElementStyle = window.getComputedStyle(this._terminal.element.parentElement);
-        const parentElementHeight = parseInt(parentElementStyle.getPropertyValue("height"));
-        const parentElementWidth = Math.max(0, parseInt(parentElementStyle.getPropertyValue("width")));
+        const parentElementHeight = parseCssPixel(parentElementStyle.getPropertyValue("height"));
+        const parentElementWidth = Math.max(0, parseCssPixel(parentElementStyle.getPropertyValue("width")));
         const elementStyle = window.getComputedStyle(this._terminal.element);
-        const elementPadding = {
-            top: parseInt(elementStyle.getPropertyValue("padding-top")),
-            bottom: parseInt(elementStyle.getPropertyValue("padding-bottom")),
-            right: parseInt(elementStyle.getPropertyValue("padding-right")),
-            left: parseInt(elementStyle.getPropertyValue("padding-left")),
-        };
-        const elementPaddingVer = elementPadding.top + elementPadding.bottom;
-        const elementPaddingHor = elementPadding.right + elementPadding.left;
-        const availableHeight = parentElementHeight - elementPaddingVer;
-        const availableWidth = parentElementWidth - elementPaddingHor - scrollbarWidth;
-        const geometry = {
-            cols: Math.max(MINIMUM_COLS, Math.floor(availableWidth / dims.css.cell.width)),
-            rows: Math.max(MINIMUM_ROWS, Math.floor(availableHeight / dims.css.cell.height)),
-        };
-        return geometry;
+        return computeProposedDimensions(
+            {
+                parentWidth: parentElementWidth,
+                parentHeight: parentElementHeight,
+                paddingTop: parseCssPixel(elementStyle.getPropertyValue("padding-top")),
+                paddingBottom: parseCssPixel(elementStyle.getPropertyValue("padding-bottom")),
+                paddingLeft: parseCssPixel(elementStyle.getPropertyValue("padding-left")),
+                paddingRight: parseCssPixel(elementStyle.getPropertyValue("padding-right")),
+                scrollbarWidth,
+                cellWidth: dims.css.cell.width,
+                cellHeight: dims.css.cell.height,
+            },
+            MINIMUM_COLS,
+            MINIMUM_ROWS
+        );
     }
 }
