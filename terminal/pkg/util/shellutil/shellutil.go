@@ -51,6 +51,9 @@ var (
 	//go:embed shellintegration/pwsh_wavepwsh.sh
 	PwshStartup_wavepwsh string
 
+	//go:embed shellintegration/nu_config.nu
+	NuStartup_Config string
+
 	ZshExtendedHistoryPattern = regexp.MustCompile(`^: [0-9]+:`)
 )
 
@@ -81,9 +84,23 @@ const (
 	BashIntegrationDir = "shell/bash"
 	PwshIntegrationDir = "shell/pwsh"
 	FishIntegrationDir = "shell/fish"
+	NuIntegrationDir   = "shell/nu"
 	WaveHomeBinDir     = "bin"
 	ZshHistoryFileName = ".zsh_history"
 )
+
+// resolveLocalShellPath returns the shell Zeta should launch locally. Nushell
+// wins when it is installed; otherwise the user's login shell (Bash, Fish,
+// Zsh, ...) is used untouched. This does not change the system login shell.
+func resolveLocalShellPath(nuPath string, loginShellPath string, defaultShellPath string) string {
+	if nuPath != "" {
+		return nuPath
+	}
+	if loginShellPath != "" {
+		return loginShellPath
+	}
+	return defaultShellPath
+}
 
 func DetectLocalShellPath() string {
 	if runtime.GOOS == "windows" {
@@ -99,17 +116,12 @@ func DetectLocalShellPath() string {
 		}
 		return ""
 	}
-	if nuPath, lpErr := exec.LookPath("nu"); lpErr == nil {
-		return nuPath
+	nuPath, _ := exec.LookPath("nu")
+	loginShellPath := GetMacUserShell()
+	if loginShellPath == "" {
+		loginShellPath = os.Getenv("SHELL")
 	}
-	shellPath := GetMacUserShell()
-	if shellPath == "" {
-		shellPath = os.Getenv("SHELL")
-	}
-	if shellPath == "" {
-		return DefaultShellPath
-	}
-	return shellPath
+	return resolveLocalShellPath(nuPath, loginShellPath, DefaultShellPath)
 }
 
 func pwshMajorVersion(shellPath string) (int, error) {
@@ -325,6 +337,41 @@ func GetLocalZshZDotDir() string {
 	return filepath.Join(wavebase.GetWaveDataDir(), ZshIntegrationDir)
 }
 
+func GetLocalNuConfigPath() string {
+	return filepath.Join(wavebase.GetWaveDataDir(), NuIntegrationDir, "config.nu")
+}
+
+// getNuUserConfigPath returns the user's normal Nushell config when it exists.
+// Nu resolves `source` arguments at parse time, so the generated Zeta config
+// must contain a literal path that exists when Nu starts rather than a runtime
+// lookup such as $nu.default-config-dir.
+func getNuUserConfigPath() string {
+	configDir, err := os.UserConfigDir()
+	if err != nil {
+		return ""
+	}
+	configPath := filepath.Join(configDir, "nushell", "config.nu")
+	info, err := os.Stat(configPath)
+	if err != nil || info.IsDir() {
+		return ""
+	}
+	return configPath
+}
+
+// ensureNuUserConfig returns a path the generated Nu config can `source`. When
+// the user has no config, a generated empty file is used so the parse-time
+// source always has a real target (Nu rejects non-existent paths at parse time).
+func ensureNuUserConfig(nuDir string, userConfigPath string) (string, error) {
+	if userConfigPath != "" {
+		return userConfigPath, nil
+	}
+	emptyConfigPath := filepath.Join(nuDir, "empty_user_config.nu")
+	if err := os.WriteFile(emptyConfigPath, []byte{}, 0644); err != nil {
+		return "", fmt.Errorf("error writing empty Nu user config: %w", err)
+	}
+	return emptyConfigPath, nil
+}
+
 func HasWaveZshHistory() (bool, int64) {
 	zshDir := GetLocalZshZDotDir()
 	historyFile := filepath.Join(zshDir, ZshHistoryFileName)
@@ -407,6 +454,16 @@ func InitRcFiles(waveHome string, absWshBinDir string) error {
 	if err != nil {
 		return err
 	}
+	nuDir := filepath.Join(waveHome, NuIntegrationDir)
+	err = wavebase.CacheEnsureDir(nuDir, NuIntegrationDir, 0755, NuIntegrationDir)
+	if err != nil {
+		return err
+	}
+
+	nuUserConfigPath, err := ensureNuUserConfig(nuDir, getNuUserConfigPath())
+	if err != nil {
+		return err
+	}
 
 	var pathSep string
 	if runtime.GOOS == "windows" {
@@ -417,7 +474,9 @@ func InitRcFiles(waveHome string, absWshBinDir string) error {
 	params := map[string]string{
 		"WSHBINDIR":      HardQuote(absWshBinDir),
 		"WSHBINDIR_PWSH": HardQuotePowerShell(absWshBinDir),
+		"WSHBINDIR_NU":   HardQuoteNu(absWshBinDir),
 		"PATHSEP":        pathSep,
+		"NUUSERCONFIG":   HardQuoteNu(nuUserConfigPath),
 	}
 
 	// write files to directory
@@ -452,6 +511,10 @@ func InitRcFiles(waveHome string, absWshBinDir string) error {
 	err = utilfn.WriteTemplateToFile(filepath.Join(pwshDir, "wavepwsh.ps1"), PwshStartup_wavepwsh, params)
 	if err != nil {
 		return fmt.Errorf("error writing pwsh-integration wavepwsh.ps1: %v", err)
+	}
+	err = utilfn.WriteTemplateToFile(filepath.Join(nuDir, "config.nu"), NuStartup_Config, params)
+	if err != nil {
+		return fmt.Errorf("error writing nu-integration config.nu: %v", err)
 	}
 
 	return nil
