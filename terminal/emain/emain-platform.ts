@@ -10,11 +10,9 @@ import path from "path";
 import { WaveDevVarName, WaveDevViteVarName } from "../frontend/util/isdev";
 import * as keyutil from "../frontend/util/keyutil";
 
-// This is a little trick to ensure that Electron puts all its runtime data into a subdirectory to avoid conflicts with our own data.
-// On macOS, it will store to ~/Library/Application \Support/waveterm/electron
-// On Linux, it will store to ~/.config/waveterm/electron
-// On Windows, it will store to %LOCALAPPDATA%/waveterm/electron
-app.setName("waveterm/electron");
+// Keep Electron's runtime data in a product-owned directory so it never
+// collides with Zeta Terminal's own data or with upstream Wave.
+app.setName("zeta-terminal/electron");
 
 const isDev = !app.isPackaged;
 const isDevVite = isDev && process.env.ELECTRON_RENDERER_URL;
@@ -26,20 +24,23 @@ if (isDevVite) {
     process.env[WaveDevViteVarName] = "1";
 }
 
-const waveDirNamePrefix = "waveterm";
-const waveDirNameSuffix = isDev ? "dev" : "";
-const waveDirName = `${waveDirNamePrefix}${waveDirNameSuffix ? `-${waveDirNameSuffix}` : ""}`;
+const zetaTerminalDirName = isDev ? "zeta-terminal-dev" : "zeta-terminal";
 
-const paths = envPaths("waveterm", { suffix: waveDirNameSuffix });
+const paths = envPaths("zeta-terminal", { suffix: isDev ? "dev" : "" });
 
 app.setName(isDev ? "Zeta Terminal (Dev)" : "Zeta Terminal");
+if (process.platform === "win32") {
+    app.setAppUserModelId("so.linxira.ZetaTerminal");
+}
 const unamePlatform = process.platform;
 const unameArch: string = process.arch;
 keyutil.setKeyUtilPlatform(unamePlatform);
 
+const ZetaConfigHomeVarName = "ZETA_TERMINAL_CONFIG_HOME";
+const ZetaDataHomeVarName = "ZETA_TERMINAL_DATA_HOME";
+// The wavesrv child still consumes these names across its Go process boundary.
 const WaveConfigHomeVarName = "WAVETERM_CONFIG_HOME";
 const WaveDataHomeVarName = "WAVETERM_DATA_HOME";
-const WaveHomeVarName = "WAVETERM_HOME";
 
 export function checkIfRunningUnderARM64Translation(fullConfig: FullConfigType) {
     if (!fullConfig.settings["app:dismissarchitecturewarning"] && app.runningUnderARM64Translation) {
@@ -55,35 +56,12 @@ export function checkIfRunningUnderARM64Translation(fullConfig: FullConfigType) 
         if (choice === 1) {
             // Open the documentation URL
             console.log("User chose to learn more");
-            fireAndForget(() =>
-                shell.openExternal(
-                    "https://linxira-os.github.io/zh/docs/"
-                )
-            );
+            fireAndForget(() => shell.openExternal("https://linxira-os.github.io/zh/docs/"));
             throw new Error("User redirected to docsite to learn more about ARM64 translation, exiting");
         } else {
             console.log("User dismissed the dialog");
         }
     }
-}
-
-/**
- * Gets the path to the old Wave home directory (defaults to `~/.waveterm`).
- * @returns The path to the directory if it exists and contains valid data for the current app, otherwise null.
- */
-function getWaveHomeDir(): string {
-    let home = process.env[WaveHomeVarName];
-    if (!home) {
-        const homeDir = app.getPath("home");
-        if (homeDir) {
-            home = path.join(homeDir, `.${waveDirName}`);
-        }
-    }
-    // If home exists and it has `wave.lock` in it, we know it has valid data from Wave >=v0.8. Otherwise, it could be for WaveLegacy (<v0.8)
-    if (home && existsSync(home) && existsSync(path.join(home, "wave.lock"))) {
-        return home;
-    }
-    return null;
 }
 
 /**
@@ -104,21 +82,15 @@ function ensurePathExists(path: string): string {
  * @returns The path where configurations should be stored.
  */
 function getWaveConfigDir(): string {
-    // If wave home dir exists, use it for backwards compatibility
-    const waveHomeDir = getWaveHomeDir();
-    if (waveHomeDir) {
-        return path.join(waveHomeDir, "config");
-    }
-
-    const override = process.env[WaveConfigHomeVarName];
+    const override = process.env[ZetaConfigHomeVarName];
     const xdgConfigHome = process.env.XDG_CONFIG_HOME;
     let retVal: string;
     if (override) {
         retVal = override;
     } else if (xdgConfigHome) {
-        retVal = path.join(xdgConfigHome, waveDirName);
+        retVal = path.join(xdgConfigHome, zetaTerminalDirName);
     } else {
-        retVal = path.join(app.getPath("home"), ".config", waveDirName);
+        retVal = path.join(app.getPath("home"), ".config", zetaTerminalDirName);
     }
     return ensurePathExists(retVal);
 }
@@ -129,19 +101,13 @@ function getWaveConfigDir(): string {
  * @returns The path where data should be stored.
  */
 function getWaveDataDir(): string {
-    // If wave home dir exists, use it for backwards compatibility
-    const waveHomeDir = getWaveHomeDir();
-    if (waveHomeDir) {
-        return waveHomeDir;
-    }
-
-    const override = process.env[WaveDataHomeVarName];
+    const override = process.env[ZetaDataHomeVarName];
     const xdgDataHome = process.env.XDG_DATA_HOME;
     let retVal: string;
     if (override) {
         retVal = override;
     } else if (xdgDataHome) {
-        retVal = path.join(xdgDataHome, waveDirName);
+        retVal = path.join(xdgDataHome, zetaTerminalDirName);
     } else {
         retVal = paths.data;
     }
@@ -149,7 +115,7 @@ function getWaveDataDir(): string {
 }
 
 function getElectronAppBasePath(): string {
-    // import.meta.dirname in dev points to waveterm/dist/main
+    // import.meta.dirname in dev points to zeta-terminal/dist/main
     return path.dirname(import.meta.dirname);
 }
 
@@ -159,10 +125,23 @@ function getElectronAppUnpackedBasePath(): string {
 
 function getElectronAppResourcesPath(): string {
     if (isDev) {
-        // import.meta.dirname in dev points to waveterm/dist/main
+        // import.meta.dirname in dev points to zeta-terminal/dist/main
         return path.dirname(import.meta.dirname);
     }
     return process.resourcesPath;
+}
+
+/** The window/taskbar icon for dev runs (packaged builds use build/icon.ico). */
+export function getZetaTerminalIconPath(): string {
+    const candidates = [
+        path.join(getElectronAppBasePath(), "..", "assets", "zeta", "zeta-terminal-256.png"),
+        path.join(app.getAppPath(), "assets", "zeta", "zeta-terminal-256.png"),
+        path.join(getElectronAppBasePath(), "..", "build", "icon.ico"),
+    ];
+    for (const candidate of candidates) {
+        if (existsSync(candidate)) return path.resolve(candidate);
+    }
+    return path.join(getElectronAppBasePath(), "..", "assets", "zeta", "zeta-terminal.ico");
 }
 
 const wavesrvBinName = `wavesrv.${unameArch}`;

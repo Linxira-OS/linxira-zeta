@@ -251,6 +251,7 @@ func WaveshellLocalEnvVars(termType string) map[string]string {
 	rtn["TERM_PROGRAM"] = "tern"
 	rtn["TERM_PROGRAM_VERSION"] = wavebase.WaveVersion
 	rtn["ZETA_TERMINAL"] = "1"
+	rtn["PI_TUI_NATIVE"] = "1"
 	rtn["ZETA_BROWSER_CDP_URL"] = "http://127.0.0.1:43155"
 	if os.Getenv("COLORTERM") == "" {
 		rtn["COLORTERM"] = "truecolor"

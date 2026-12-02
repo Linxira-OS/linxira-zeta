@@ -3,8 +3,9 @@
 
 import { handleWaveAIContextMenu } from "@/app/aipanel/aipanel-contextmenu";
 import { PanelShortcuts } from "@/app/aipanel/panel-shortcuts";
-import { useI18n } from "../../i18n";
+import { ZetaAIIcon } from "@/app/element/zeta-ai-icon";
 import { memo } from "react";
+import { useI18n } from "../../i18n";
 
 export const AIPanelHeader = memo(() => {
     const { t } = useI18n();
@@ -23,8 +24,8 @@ export const AIPanelHeader = memo(() => {
             onContextMenu={handleContextMenu}
         >
             <h2 className="text-white text-sm @xs:text-lg font-semibold flex items-center gap-2 flex-shrink-0 whitespace-nowrap">
-                <i className="fa fa-sparkles text-accent"></i>
-                Zeta AI
+                <ZetaAIIcon className="w-4 h-4 text-accent" />
+                Zeta Assistant
             </h2>
 
             <div className="flex items-center flex-shrink-0 whitespace-nowrap">

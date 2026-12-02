@@ -208,9 +208,9 @@ func EnsureWavePresetsDir() error {
 
 func resolveWaveCachesDir() string {
 	var cacheDir string
-	appBundle := "waveterm"
+	appBundle := "zeta-terminal"
 	if IsDevMode() {
-		appBundle = "waveterm-dev"
+		appBundle = "zeta-terminal-dev"
 	}
 
 	switch runtime.GOOS {
