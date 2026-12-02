@@ -118,6 +118,13 @@
     pointer-events: none;
 }
 
+/* Kitty graphics placements. The canvas is anchored to the terminal screen and
+ * scrolls with the text via redraws; it must never take pointer events. */
+.xterm .xterm-screen .xterm-kitty-image-layer {
+    pointer-events: none;
+    z-index: 1;
+}
+
 .xterm-char-measure-element {
     display: inline-block;
     visibility: hidden;

@@ -31,7 +31,12 @@ import { Terminal } from "@xterm/xterm";
 import debug from "debug";
 import * as jotai from "jotai";
 import { debounce } from "throttle-debounce";
-import { KittyGraphicsScanner, kittyUnsupportedResponse, type KittyGraphicsEvent } from "./kittygraphics";
+import {
+	KittyGraphicsScanner,
+	KittyGraphicsSession,
+	KittyImageOverlay,
+	type KittyAnchor,
+} from "./kittygraphics";
 import {
 	handleOsc16162Command,
 	handleOsc52Command,
@@ -82,6 +87,26 @@ function detectWebGLSupport(): boolean {
 
 export const WebGLSupported = detectWebGLSupport();
 let loggedWebGL = false;
+
+/** The slice of xterm's private core the Kitty renderer needs; xterm does not type it. */
+interface TermCoreAccess {
+	_renderService?: {
+		dimensions?: {
+			css?: {
+				cell?: { width?: number; height?: number };
+			};
+		};
+	};
+	_inputHandler?: {
+		cursorForward?: (handler: { params: number[] }) => void;
+		cursorDown?: (handler: { params: number[] }) => void;
+	};
+}
+
+function termCore(terminal: Terminal): TermCoreAccess | undefined {
+	// xterm keeps cursor and cell metrics behind _core; the image addon uses the same surface.
+	return (terminal as unknown as { _core?: TermCoreAccess })._core;
+}
 
 /** Whether a CSS colour is dark, using WCAG relative luminance. */
 export function isDarkBackground(color?: string): boolean {
@@ -161,11 +186,10 @@ export class TermWrap {
 	/** Upstream SIXEL/iTerm2 image addon; null when disabled or unavailable. */
 	imageAddon: ImageAddon | null = null;
 	inlineImagesEnabled: boolean;
-	/** Detects and strips Kitty APC G sequences; Kitty rendering is not supported. */
+	/** Kitty graphics protocol scanner and store. */
 	kittyGraphicsScanner: KittyGraphicsScanner | null = null;
-	kittyGraphicsSeen: boolean = false;
-	kittyResponseCount: number = 0;
-	lastKittyResponseTs: number = 0;
+	kittyGraphicsSession: KittyGraphicsSession | null = null;
+	kittyGraphicsOverlay: KittyImageOverlay | null = null;
 	pasteActive: boolean = false;
 	lastUpdated: number;
 	promptMarkers: TermTypes.IMarker[] = [];
@@ -280,6 +304,9 @@ export class TermWrap {
 			this.terminal.parser.registerCsiHandler({ final: "J" }, params => {
 				if (params == null || params.length < 1) {
 					return false;
+				}
+				if (params[0] === 2) {
+					this.kittyGraphicsOverlay?.clearVisible();
 				}
 				if (params[0] === 3) {
 					this.lastClearScrollbackTs = Date.now();
@@ -447,7 +474,10 @@ export class TermWrap {
 		if (!this.inlineImagesEnabled) {
 			return;
 		}
-		this.kittyGraphicsScanner = new KittyGraphicsScanner();
+		this.initializeKittyGraphics();
+		this.kittyGraphicsScanner = new KittyGraphicsScanner({
+			replaceSequence: event => this.kittyGraphicsSession?.markerFor(event) ?? "",
+		});
 		const addon = createInlineImageAddon(ImageAddon, true);
 		if (addon == null) {
 			this.inlineImagesEnabled = false;
@@ -470,33 +500,104 @@ export class TermWrap {
 	}
 
 	/**
-	 * Kitty graphics is detection-only. Answer support queries with ENOTSUP so
-	 * programs can fall back; rate-limit the replies so a noisy stream cannot
-	 * turn into an input amplification loop.
+	 * Kitty graphics is rendered by our own overlay rather than the upstream image addon. The
+	 * scanner replaces each APC G sequence with a private CSI marker; the handler below runs at
+	 * the same point in xterm's parse stream, so placements see the right cursor position.
 	 */
-	private handleKittyGraphics(events: KittyGraphicsEvent[]): void {
-		if (!this.kittyGraphicsSeen) {
-			this.kittyGraphicsSeen = true;
-			console.info(
-				"[termwrap] Kitty graphics protocol detected but not supported; images are not rendered",
-				this.blockId,
+	private initializeKittyGraphics(): void {
+		try {
+			this.kittyGraphicsSession = new KittyGraphicsSession({
+				cursor: () => {
+					const buffer = this.terminal.buffer.active;
+					return {
+						col: buffer.cursorX,
+						line: buffer.baseY + buffer.cursorY,
+						viewportY: buffer.viewportY,
+						rows: this.terminal.rows,
+						cols: this.terminal.cols,
+						bufferType: buffer.type === "alternate" ? "alternate" : "normal",
+					};
+				},
+				createAnchor: () => this.createKittyAnchor(),
+				moveCursor: (columns, rows) => this.moveKittyCursor(columns, rows),
+				cellSize: () => {
+					const dimensions = termCore(this.terminal)?._renderService?.dimensions;
+					return {
+						width: dimensions?.css?.cell?.width ?? 0,
+						height: dimensions?.css?.cell?.height ?? 0,
+					};
+				},
+				changed: () => this.kittyGraphicsOverlay?.requestRedraw(),
+				respond: data => {
+					if (this.loaded) {
+						this.sendDataHandler?.(data);
+					}
+				},
+			});
+			this.kittyGraphicsOverlay = new KittyImageOverlay(this.terminal, this.kittyGraphicsSession);
+			this.toDispose.push(
+				this.terminal.parser.registerCsiHandler({ prefix: ">", final: "z" }, params => {
+					this.kittyGraphicsSession?.handleMarker(params);
+					return true;
+				})
 			);
+			this.toDispose.push(
+				this.terminal.parser.registerEscHandler({ final: "c" }, () => {
+					this.kittyGraphicsSession?.reset();
+					return false;
+				})
+			);
+		} catch (e) {
+			this.kittyGraphicsSession = null;
+			this.kittyGraphicsOverlay = null;
+			console.warn("[termwrap] Kitty graphics failed to initialize, continuing without it", this.blockId, e);
 		}
-		if (!this.loaded) {
+	}
+
+	/** Anchor a Kitty placement to the current line so it scrolls with text. */
+	private createKittyAnchor(): KittyAnchor {
+		const buffer = this.terminal.buffer.active;
+		if (buffer.type === "alternate") {
+			const line = buffer.baseY + buffer.cursorY;
+			return { line, dispose: () => {} };
+		}
+		const marker = this.terminal.registerMarker(0);
+		if (marker == null) {
+			const line = buffer.baseY + buffer.cursorY;
+			return { line, dispose: () => {} };
+		}
+		let disposed = false;
+		return {
+			get line() {
+				return marker.line;
+			},
+			onDispose: handler => {
+				marker.onDispose(handler);
+			},
+			dispose() {
+				if (disposed) {
+					return;
+				}
+				disposed = true;
+				marker.dispose();
+			},
+		};
+	}
+
+	/**
+	 * Apply the Kitty cursor movement rule through xterm's input handler. Calling it from the
+	 * marker handler makes the move happen at the sequence position instead of after the write.
+	 */
+	private moveKittyCursor(columns: number, rows: number): void {
+		const inputHandler = termCore(this.terminal)?._inputHandler;
+		if (inputHandler == null) {
 			return;
 		}
-		const now = Date.now();
-		for (const event of events) {
-			const response = kittyUnsupportedResponse(event);
-			if (response == null) {
-				continue;
-			}
-			if (this.kittyResponseCount >= 32 || now - this.lastKittyResponseTs < 250) {
-				continue;
-			}
-			this.kittyResponseCount++;
-			this.lastKittyResponseTs = now;
-			this.sendDataHandler?.(response);
+		if (columns > 0) {
+			inputHandler.cursorForward?.({ params: [columns] });
+		}
+		if (rows > 0) {
+			inputHandler.cursorDown?.({ params: [rows] });
 		}
 	}
 
@@ -725,6 +826,10 @@ export class TermWrap {
 		this.webglContextLossDisposable = null;
 		this.imageAddon?.dispose();
 		this.imageAddon = null;
+		this.kittyGraphicsOverlay?.dispose();
+		this.kittyGraphicsOverlay = null;
+		this.kittyGraphicsSession?.dispose();
+		this.kittyGraphicsSession = null;
 		this.kittyGraphicsScanner?.reset();
 		this.kittyGraphicsScanner = null;
 		this.terminal.dispose();
@@ -758,6 +863,7 @@ export class TermWrap {
 			this.heldData = [];
 			this.tspHost?.reset();
 			this.imageAddon?.reset();
+			this.kittyGraphicsSession?.reset();
 			this.kittyGraphicsScanner?.reset();
 		} else if (msg.fileop == "append") {
 			const decodedData = base64ToArray(msg.data64);
@@ -804,19 +910,14 @@ export class TermWrap {
 	}
 
 	/**
-	 * Strip Kitty APC G sequences before xterm sees them. xterm 6.0 has no APC
-	 * handler, so this only removes bytes it would already ignore and reports
-	 * the bounded summary to the unsupported-protocol fallback.
+	 * Strip Kitty APC G sequences before xterm sees them. Each sequence has already been replaced
+	 * by a private CSI marker that the session handler consumes at the same parse position.
 	 */
 	private scanForKittyGraphics(data: string | Uint8Array): string | Uint8Array {
 		if (this.kittyGraphicsScanner == null) {
 			return data;
 		}
-		const result = this.kittyGraphicsScanner.accept(data);
-		if (result.events.length > 0) {
-			this.handleKittyGraphics(result.events);
-		}
-		return result.data;
+		return this.kittyGraphicsScanner.accept(data).data;
 	}
 
 	async loadInitialTerminalData(): Promise<void> {
@@ -875,6 +976,7 @@ export class TermWrap {
 		const oldViewportY = oldBuffer.viewportY;
 		this.fitAddon.fit();
 		this.tspHost?.resize(this.terminal.cols);
+		this.kittyGraphicsOverlay?.requestRedraw();
 		if (oldRows !== this.terminal.rows || oldCols !== this.terminal.cols) {
 			// WebGL keeps a glyph atlas; a resize can leave stale cells at the old
 			// right edge until the texture is discarded and every row repainted.
