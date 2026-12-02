@@ -1334,7 +1334,13 @@ export class EventController {
 		}
 
 		const run = this.#handlers[event.type] as (e: AgentSessionEvent) => Promise<void>;
-		await run(event);
+		try {
+			await run(event);
+		} finally {
+			// The agent state behind the viewed session is already updated when
+			// its event reaches this handler: publish it for Tern's ambient tank.
+			this.ctx.syncAmbientState();
+		}
 	}
 
 	#setTerminalProgress(active: boolean): void {
@@ -2967,6 +2973,9 @@ export class EventController {
 	async #handleRetryFallbackApplied(
 		event: Extract<AgentSessionEvent, { type: "retry_fallback_applied" }>,
 	): Promise<void> {
+		// A provider fallback is no longer a pristine new conversation, even
+		// before its first message commits.
+		this.ctx.shell.ambient.touch();
 		const reason = event.reason
 			? `\n${previewLine(sanitizeText(event.reason), TRUNCATE_LENGTHS.LINE * PREVIEW_LIMITS.COLLAPSED_LINES)}`
 			: "";
