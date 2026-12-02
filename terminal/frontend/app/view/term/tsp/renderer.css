@@ -70,7 +70,7 @@
    a one-line field across the whole terminal. */
 .tsp-surface > [data-tsp-region="dock"] > * {
     width: 100%;
-    max-width: min(100%, 980px);
+    max-width: min(100%, 760px);
     margin-inline: auto;
 }
 
@@ -1345,12 +1345,13 @@
     position: relative;
     display: flex;
     align-items: flex-start;
-    gap: 6px;
+    gap: 7px;
     min-width: 0;
-    padding: 4px 7px;
+    padding: 8px 10px;
     border: 1px solid var(--form-element-border-color);
-    border-radius: var(--tsp-radius);
-    background: var(--form-element-bg-color);
+    border-radius: calc(var(--tsp-radius) + 4px);
+    background: color-mix(in srgb, var(--form-element-bg-color) 88%, transparent);
+    box-shadow: 0 8px 24px color-mix(in srgb, #000 18%, transparent);
 }
 
 .tsp-field-body:focus-within {
@@ -3354,6 +3355,11 @@ input.tsp-input {
 }
 
 .tsp-media-image[data-builtin="zeta"] {
+    width: auto;
+    height: auto;
+    max-width: 96px;
+    max-height: 96px;
+    margin-inline: auto;
     image-rendering: auto;
     background: transparent;
 }
