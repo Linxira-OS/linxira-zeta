@@ -67,14 +67,21 @@ type MdBlock =
 interface MdListItem {
     text: string;
     depth: number;
+    /** Checkbox state for a task-list item; `undefined` for a plain item. */
+    task?: boolean;
+    /** Nested block content (indented fenced code, loose paragraphs) in the item. */
+    blocks: MdBlock[];
     children: MdListItem[];
 }
 
 const FENCE = /^\s*(```|~~~)\s*([\w#+.-]*)\s*$/;
 const HEADING = /^\s{0,3}(#{1,6})\s+(.*?)\s*#*\s*$/;
+const SETEXT = /^\s{0,3}(=+|-+)\s*$/;
 const RULE = /^\s{0,3}((\*\s*){3,}|(-\s*){3,}|(_\s*){3,})$/;
 const LIST_ITEM = /^(\s*)([-*+]|\d+[.)])\s+(.*)$/;
+const TASK_MARKER = /^\[([ xX])\]\s+(.*)$/;
 const TABLE_SEPARATOR = /^\s*\|?\s*:?-{1,}:?\s*(\|\s*:?-{1,}:?\s*)+\|?\s*$/;
+const REF_DEFINITION = /^\s{0,3}\[([^\]\n]+)\]:\s*<?([^\s>]+)>?(?:\s+(?:"[^"]*"|'[^']*'|\([^)]*\)))?\s*$/;
 
 function splitTableRow(line: string): string[] {
     let body = line.trim();
@@ -105,24 +112,139 @@ function tableAlign(separator: string): MdAlign {
     return "start";
 }
 
+function stripIndent(line: string, count: number): string {
+    let removed = 0;
+    let index = 0;
+    while (index < line.length && removed < count) {
+        if (line[index] === " ") removed++;
+        else if (line[index] === "\t") removed += 2;
+        else break;
+        index++;
+    }
+    return line.slice(index);
+}
+
 function buildListItems(lines: readonly string[]): MdListItem[] {
     const roots: MdListItem[] = [];
     const stack: { depth: number; item: MdListItem }[] = [];
+    let fence: {
+        lang?: string;
+        indent: number;
+        close: RegExp;
+        body: string[];
+        item: MdListItem;
+    } | null = null;
+    let paragraph: { item: MdListItem; lines: string[] } | null = null;
+    let blank = false;
+
+    const flushParagraph = () => {
+        if (!paragraph) return;
+        const text = paragraph.lines.join(" ").trim();
+        if (text) paragraph.item.blocks.push({ type: "paragraph", text });
+        paragraph = null;
+    };
+    const finishFence = () => {
+        if (!fence) return;
+        const { indent, lang, body, item } = fence;
+        item.blocks.push({
+            type: "code",
+            lang,
+            text: body.map((entry) => stripIndent(entry, indent)).join("\n"),
+        });
+        fence = null;
+    };
+
     for (const line of lines) {
-        const match = LIST_ITEM.exec(line);
-        if (!match) {
-            const top = stack.at(-1);
-            if (top) top.item.text += ` ${line.trim()}`;
+        if (fence) {
+            if (fence.close.test(line)) finishFence();
+            else fence.body.push(line);
             continue;
         }
-        const depth = Math.floor(match[1].replace(/\t/g, "  ").length / 2);
-        const item: MdListItem = { text: match[3], depth, children: [] };
-        while (stack.length > 0 && stack.at(-1)!.depth >= depth) stack.pop();
-        if (stack.length === 0) roots.push(item);
-        else stack.at(-1)!.item.children.push(item);
-        stack.push({ depth, item });
+        if (line.trim() === "") {
+            flushParagraph();
+            blank = true;
+            continue;
+        }
+        const current = stack.at(-1)?.item;
+        const match = LIST_ITEM.exec(line);
+        if (match) {
+            flushParagraph();
+            const depth = Math.floor(match[1].replace(/\t/g, "  ").length / 2);
+            let text = match[3];
+            let task: boolean | undefined;
+            const taskMatch = TASK_MARKER.exec(text);
+            if (taskMatch) {
+                task = taskMatch[1].toLowerCase() === "x";
+                text = taskMatch[2];
+            }
+            const item: MdListItem = { text, depth, blocks: [], children: [] };
+            if (task !== undefined) item.task = task;
+            while (stack.length > 0 && stack.at(-1)!.depth >= depth) stack.pop();
+            if (stack.length === 0) roots.push(item);
+            else stack.at(-1)!.item.children.push(item);
+            stack.push({ depth, item });
+            blank = false;
+            continue;
+        }
+        if (!current) continue;
+        const fenceStart = FENCE.exec(line);
+        if (fenceStart) {
+            flushParagraph();
+            const indent = /^\s*/.exec(line)?.[0].length ?? 0;
+            fence = {
+                lang: fenceStart[2] || undefined,
+                indent,
+                close: new RegExp(`^\\s*${fenceStart[1]}\\s*$`),
+                body: [],
+                item: current,
+            };
+            blank = false;
+            continue;
+        }
+        if (paragraph) {
+            paragraph.lines.push(line.trim());
+        } else if (blank) {
+            paragraph = { item: current, lines: [line.trim()] };
+        } else {
+            current.text += ` ${line.trim()}`;
+        }
+        blank = false;
     }
+    flushParagraph();
+    finishFence();
     return roots;
+}
+
+function normalizeRefLabel(label: string): string {
+    return label.trim().replace(/\s+/g, " ").toLowerCase();
+}
+
+/** Pull `[label]: url` definitions out of the source (but never out of a fence). */
+function collectReferences(source: string): { body: string; refs: Map<string, string> } {
+    const lines = source.replace(/\r\n?/g, "\n").split("\n");
+    const body: string[] = [];
+    const refs = new Map<string, string>();
+    let fence: string | null = null;
+    for (const line of lines) {
+        if (fence) {
+            body.push(line);
+            if (line.trim() === fence) fence = null;
+            continue;
+        }
+        const fenceStart = FENCE.exec(line);
+        if (fenceStart) {
+            fence = fenceStart[1];
+            body.push(line);
+            continue;
+        }
+        const match = REF_DEFINITION.exec(line);
+        if (match) {
+            refs.set(normalizeRefLabel(match[1]), match[2]);
+            continue;
+        }
+        body.push(line);
+    }
+    return { body: body.join("\n"), refs };
 }
 
 /** Split Markdown source into simple blocks. */
@@ -195,8 +317,17 @@ function parseBlocks(source: string): MdBlock[] {
             const listLines: string[] = [];
             while (index < lines.length) {
                 const next = lines[index]!;
-                if (next.trim() === "") break;
-                if (LIST_ITEM.test(next) || (next.startsWith(" ") && !RULE.test(next) && !HEADING.test(next))) {
+                if (next.trim() === "") {
+                    let look = index + 1;
+                    while (look < lines.length && lines[look]!.trim() === "") look++;
+                    if (look < lines.length && (LIST_ITEM.test(lines[look]!) || /^[ \t]+\S/.test(lines[look]!))) {
+                        listLines.push("");
+                        index++;
+                        continue;
+                    }
+                    break;
+                }
+                if (LIST_ITEM.test(next) || (/^[ \t]+\S/.test(next) && !RULE.test(next) && !HEADING.test(next))) {
                     listLines.push(next);
                     index++;
                     continue;
@@ -208,9 +339,15 @@ function parseBlocks(source: string): MdBlock[] {
         }
 
         const paragraph: string[] = [];
+        let setextLevel = 0;
         while (index < lines.length) {
             const next = lines[index]!;
             if (next.trim() === "") break;
+            if (paragraph.length > 0 && SETEXT.test(next)) {
+                setextLevel = next.trim().startsWith("=") ? 1 : 2;
+                index++;
+                break;
+            }
             if (
                 FENCE.test(next) ||
                 HEADING.test(next) ||
@@ -229,7 +366,11 @@ function parseBlocks(source: string): MdBlock[] {
             paragraph.push(line);
             index++;
         }
-        blocks.push({ type: "paragraph", text: paragraph.join(" ") });
+        if (setextLevel > 0) {
+            blocks.push({ type: "heading", level: setextLevel, text: paragraph.join(" ") });
+        } else {
+            blocks.push({ type: "paragraph", text: paragraph.join(" ") });
+        }
     }
     return blocks;
 }
@@ -263,26 +404,44 @@ function renderPlainWithMarks(text: string, marks: readonly TspSpan[] | undefine
     return nodes;
 }
 
-function renderEmphasis(inner: string, marks: readonly TspSpan[] | undefined, key: string, kind: string): ReactNode {
+function renderEmphasis(
+    inner: string,
+    marks: readonly TspSpan[] | undefined,
+    key: string,
+    kind: string,
+    refs?: ReadonlyMap<string, string>
+): ReactNode {
     return (
         <span className={`tsp-md-${kind}`} key={key}>
-            {parseInline(inner, key, marks)}
+            {parseInline(inner, key, marks, refs)}
         </span>
     );
 }
 
-function parseLink(label: string, rawHref: string, marks: readonly TspSpan[] | undefined, key: string): ReactNode {
+function parseLink(
+    label: string,
+    rawHref: string,
+    marks: readonly TspSpan[] | undefined,
+    key: string,
+    refs?: ReadonlyMap<string, string>,
+    fallback = `[${label}](${rawHref})`
+): ReactNode {
     const href = safeHref(rawHref);
-    if (href === undefined) return <Fragment key={key}>{`[${label}](${rawHref})`}</Fragment>;
+    if (href === undefined) return <Fragment key={key}>{fallback}</Fragment>;
     return (
         <a key={key} className="tsp-md-link" {...linkAttrs(href)} onClick={(event) => event.stopPropagation()}>
-            {parseInline(label, key, marks)}
+            {parseInline(label, key, marks, refs)}
         </a>
     );
 }
 
 /** Parse one line/run of inline Markdown to React nodes. */
-export function parseInline(source: string, keyPrefix: string, marks?: readonly TspSpan[]): ReactNode[] {
+export function parseInline(
+    source: string,
+    keyPrefix: string,
+    marks?: readonly TspSpan[],
+    refs?: ReadonlyMap<string, string>
+): ReactNode[] {
     const nodes: ReactNode[] = [];
     let buffer = "";
     let index = 0;
@@ -313,11 +472,24 @@ export function parseInline(source: string, keyPrefix: string, marks?: readonly 
             index += match[0].length;
             continue;
         }
-        if ((match = /^!\[([^\]]*)\]\(([^)\s]+)(?:\s+"[^"]*")?\)/.exec(rest))) {
+        if (rest[0] === "$" && (match = /^\$(?![\s$])((?:[^\\$\n]|\\.)*[^\\\s$])\$(?!\$)/.exec(rest))) {
             flush();
             nodes.push(
-                <span key={nextKey()} className="tsp-md-image" role="img" aria-label={match[1]}>
-                    {match[1] || "▧"}
+                <code key={nextKey()} className="tsp-md-code tsp-md-math">
+                    {match[1]}
+                </code>
+            );
+            index += match[0].length;
+            continue;
+        }
+        if ((match = /^!\[([^\]]*)\]\(([^)\s]+)(?:\s+"([^"]*)")?\)/.exec(rest))) {
+            flush();
+            const alt = match[1];
+            const title = match[3];
+            nodes.push(
+                <span key={nextKey()} className="tsp-md-image" role="img" aria-label={alt || title || "image"}>
+                    {alt || title || "▧"}
+                    {title && alt ? <span className="tsp-md-image-caption">{title}</span> : null}
                 </span>
             );
             index += match[0].length;
@@ -325,43 +497,65 @@ export function parseInline(source: string, keyPrefix: string, marks?: readonly 
         }
         if ((match = /^\[([^\]]+)\]\(([^)\s]+)(?:\s+"[^"]*")?\)/.exec(rest))) {
             flush();
-            nodes.push(parseLink(match[1], match[2], marks, nextKey()));
+            nodes.push(parseLink(match[1], match[2], marks, nextKey(), refs));
             index += match[0].length;
             continue;
         }
         if ((match = /^<((?:https?|mailto|file):[^>\s]+)>/.exec(rest))) {
             flush();
-            nodes.push(parseLink(match[1], match[1], marks, nextKey()));
+            nodes.push(parseLink(match[1], match[1], marks, nextKey(), refs));
             index += match[0].length;
             continue;
         }
+        if ((match = /^\[([^\]\n]+)\]\[([^\]\n]*)\]/.exec(rest))) {
+            const label = match[1];
+            const id = match[2] || label;
+            const href = refs?.get(normalizeRefLabel(id));
+            if (href === undefined) {
+                buffer += match[0];
+            } else {
+                flush();
+                nodes.push(parseLink(label, href, marks, nextKey(), refs, match[0]));
+            }
+            index += match[0].length;
+            continue;
+        }
+        if (refs && (match = /^\[([^\]\n]+)\]/.exec(rest))) {
+            const href = refs.get(normalizeRefLabel(match[1]));
+            if (href !== undefined) {
+                flush();
+                nodes.push(parseLink(match[1], href, marks, nextKey(), refs, match[0]));
+                index += match[0].length;
+                continue;
+            }
+        }
         if (rest.startsWith("**") && (match = /^\*\*([\s\S]+?)\*\*/.exec(rest))) {
             flush();
-            nodes.push(renderEmphasis(match[1], marks, nextKey(), "strong"));
+            nodes.push(renderEmphasis(match[1], marks, nextKey(), "strong", refs));
             index += match[0].length;
             continue;
         }
         if (rest.startsWith("__") && (match = /^__([\s\S]+?)__/.exec(rest))) {
             flush();
-            nodes.push(renderEmphasis(match[1], marks, nextKey(), "strong"));
+            nodes.push(renderEmphasis(match[1], marks, nextKey(), "strong", refs));
             index += match[0].length;
             continue;
         }
         if (rest.startsWith("~~") && (match = /^~~([\s\S]+?)~~/.exec(rest))) {
             flush();
-            nodes.push(renderEmphasis(match[1], marks, nextKey(), "del"));
+            nodes.push(renderEmphasis(match[1], marks, nextKey(), "del", refs));
             index += match[0].length;
             continue;
         }
         if (rest[0] === "*" && (match = /^\*([^*\n]+)\*/.exec(rest))) {
             flush();
-            nodes.push(renderEmphasis(match[1], marks, nextKey(), "em"));
+            nodes.push(renderEmphasis(match[1], marks, nextKey(), "em", refs));
             index += match[0].length;
             continue;
         }
         if (rest[0] === "_" && (match = /^_([^_\n]+)_/.exec(rest))) {
             flush();
-            nodes.push(renderEmphasis(match[1], marks, nextKey(), "em"));
+            nodes.push(renderEmphasis(match[1], marks, nextKey(), "em", refs));
             index += match[0].length;
             continue;
         }
@@ -377,44 +571,90 @@ function ListItems({
     items,
     ordered,
     depth = 0,
+    marks,
+    refs,
 }: {
     items: readonly MdListItem[];
     ordered: boolean;
     depth?: number;
+    marks?: readonly TspSpan[];
+    refs?: ReadonlyMap<string, string>;
 }): ReactNode {
     if (items.length === 0) return null;
     const Tag = ordered ? "ol" : "ul";
     return (
         <Tag className="tsp-md-list" data-depth={depth}>
-            {items.map((item) => (
-                <li key={`${depth}-${item.text}`} className="tsp-md-list-item">
-                    {parseInline(item.text, `li-${depth}-${item.text}`)}
-                    {item.children.length > 0 ? (
-                        <ListItems items={item.children} ordered={ordered} depth={depth + 1} />
-                    ) : null}
-                </li>
-            ))}
+            {items.map((item, itemIndex) => {
+                const key = `${depth}-${itemIndex}-${item.text}`;
+                return (
+                    <li key={key} className="tsp-md-list-item">
+                        {item.task !== undefined ? (
+                            <input
+                                type="checkbox"
+                                className="tsp-md-task"
+                                checked={item.task}
+                                disabled
+                                readOnly
+                                aria-label={item.task ? "Completed task" : "Incomplete task"}
+                            />
+                        ) : null}
+                        {item.task !== undefined ? " " : null}
+                        {parseInline(item.text, `li-${key}`, marks, refs)}
+                        {item.blocks.length > 0 ? (
+                            <MarkdownBlocks blocks={item.blocks} marks={marks} refs={refs} />
+                        ) : null}
+                        {item.children.length > 0 ? (
+                            <ListItems
+                                items={item.children}
+                                ordered={ordered}
+                                depth={depth + 1}
+                                marks={marks}
+                                refs={refs}
+                            />
+                        ) : null}
+                    </li>
+                );
+            })}
         </Tag>
     );
 }
 
-function MarkdownBlocks({ blocks, marks }: { blocks: readonly MdBlock[]; marks?: readonly TspSpan[] }): ReactNode {
+function MarkdownBlocks({
+    blocks,
+    marks,
+    refs,
+}: {
+    blocks: readonly MdBlock[];
+    marks?: readonly TspSpan[];
+    refs?: ReadonlyMap<string, string>;
+}): ReactNode {
     return (
         <>
             {blocks.map((block, index) => {
                 const key = `b${index}`;
                 switch (block.type) {
-                    case "code":
+                    case "code": {
+                        if (block.lang?.toLowerCase() === "mermaid") {
+                            return (
+                                <figure key={key} className="tsp-md-mermaid" data-lang="mermaid">
+                                    <figcaption className="tsp-md-mermaid-label">Mermaid diagram</figcaption>
+                                    <pre className="tsp-md-pre" data-lang={block.lang}>
+                                        <code>{block.text}</code>
+                                    </pre>
+                                </figure>
+                            );
+                        }
                         return (
                             <pre key={key} className="tsp-md-pre" data-lang={block.lang}>
                                 <code>{block.text}</code>
                             </pre>
                         );
+                    }
                     case "heading": {
                         const Tag = `h${Math.min(6, Math.max(1, block.level))}` as "h1";
                         return (
                             <Tag key={key} className="tsp-md-heading" data-level={block.level}>
-                                {parseInline(block.text, key, marks)}
+                                {parseInline(block.text, key, marks, refs)}
                             </Tag>
                         );
                     }
@@ -423,11 +663,19 @@ function MarkdownBlocks({ blocks, marks }: { blocks: readonly MdBlock[]; marks?:
                     case "quote":
                         return (
                             <blockquote key={key} className="tsp-md-quote">
-                                {parseInline(block.text, key, marks)}
+                                {parseInline(block.text, key, marks, refs)}
                             </blockquote>
                         );
                     case "list":
-                        return <ListItems key={key} items={block.items} ordered={block.ordered} />;
+                        return (
+                            <ListItems
+                                key={key}
+                                items={block.items}
+                                ordered={block.ordered}
+                                marks={marks}
+                                refs={refs}
+                            />
+                        );
                     case "table":
                         return (
                             <div key={key} className="tsp-md-table-wrap">
@@ -436,7 +684,7 @@ function MarkdownBlocks({ blocks, marks }: { blocks: readonly MdBlock[]; marks?:
                                         <tr>
                                             {block.head.map((cell, cellIndex) => (
                                                 <th key={cellIndex} style={{ textAlign: block.align[cellIndex] }}>
-                                                    {parseInline(cell, `${key}-h${cellIndex}`, marks)}
+                                                    {parseInline(cell, `${key}-h${cellIndex}`, marks, refs)}
                                                 </th>
                                             ))}
                                         </tr>
@@ -446,7 +694,12 @@ function MarkdownBlocks({ blocks, marks }: { blocks: readonly MdBlock[]; marks?:
                                             <tr key={rowIndex}>
                                                 {row.map((cell, cellIndex) => (
                                                     <td key={cellIndex} style={{ textAlign: block.align[cellIndex] }}>
-                                                        {parseInline(cell, `${key}-r${rowIndex}c${cellIndex}`, marks)}
+                                                        {parseInline(
+                                                            cell,
+                                                            `${key}-r${rowIndex}c${cellIndex}`,
+                                                            marks,
+                                                            refs
+                                                        )}
                                                     </td>
                                                 ))}
                                             </tr>
@@ -458,7 +711,7 @@ function MarkdownBlocks({ blocks, marks }: { blocks: readonly MdBlock[]; marks?:
                     case "paragraph":
                         return (
                             <p key={key} className="tsp-md-paragraph">
-                                {parseInline(block.text, key, marks)}
+                                {parseInline(block.text, key, marks, refs)}
                             </p>
                         );
                 }
@@ -476,10 +729,11 @@ export interface MarkdownViewProps {
 
 /** Render Markdown source as safe React nodes. */
 export function MarkdownView({ text, marks, streaming }: MarkdownViewProps) {
-    const blocks = parseBlocks(text);
+    const { body, refs } = collectReferences(text);
+    const blocks = parseBlocks(body);
     return (
         <div className={streaming ? "tsp-md tsp-md-streaming" : "tsp-md"}>
-            <MarkdownBlocks blocks={blocks} marks={marks} />
+            <MarkdownBlocks blocks={blocks} marks={marks} refs={refs.size > 0 ? refs : undefined} />
         </div>
     );
 }
