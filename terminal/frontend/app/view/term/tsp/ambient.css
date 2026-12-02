@@ -10,7 +10,7 @@
 	position: relative;
 }
 
-.term-connectelem:has(> .term-ambient) > .tsp-surface {
+.term-connectelem:has(> .term-ambient) .tsp-surface {
 	background: transparent;
 }
 

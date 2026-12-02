@@ -70,7 +70,7 @@ export interface HostOptions extends Pick<
 	readonly intercept?: (event: InputEvent) => boolean;
 	/** Render natively when the terminal speaks TSP. Default true. */
 	readonly native?: boolean;
-	/** TSP output framing. Default: OSC 877 on ConPTY/Windows, APC elsewhere. */
+	/** TSP output framing. Default: OSC 877 on ConPTY/Windows, APC elsewhere and in real Tern (it bundles its own ConPTY; see {@link defaultTspFraming}). */
 	readonly framing?: TspFraming;
 	/** Blank rows between two non-empty main blocks in the terminal renderer. Default 1. */
 	readonly separator?: (above: UiNode, below: UiNode) => number;
@@ -283,6 +283,20 @@ type Renderer = Pick<
 };
 
 /**
+ * Program → terminal framing when the caller names none. The spec keeps these
+ * messages APC: Tern bundles its own ConPTY (`conpty.dll`, `OpenConsole.exe`), which
+ * passes APC through, and OSC 877 is defined only terminal → program. Other ConPTY
+ * hosts and Zeta Terminal builds (whose parser reads both) keep OSC 877.
+ */
+export function defaultTspFraming(
+	env: Parameters<typeof isTernPane>[0],
+	conpty: boolean = process.platform === "win32",
+): TspFraming {
+	if (isTernPane(env) && !isZetaTerminalPane(env)) return "apc";
+	return conpty ? "osc" : "apc";
+}
+
+/**
  * Start the driver, negotiate TSP, and render `surface` with the backend the
  * terminal supports.
  *
@@ -297,8 +311,8 @@ type Renderer = Pick<
 export async function startHost(options: HostOptions): Promise<Host> {
 	const native = options.native ?? true;
 	const watchdog = new LoopWatchdog();
-	const framing: TspFraming =
-		options.framing ?? ((options.driver?.conpty ?? process.platform === "win32") ? "osc" : "apc");
+	const env = options.driver?.env ?? Bun.env;
+	const framing: TspFraming = options.framing ?? defaultTspFraming(env, options.driver?.conpty);
 	let stopped = false;
 	let haltRenderer: (() => void) | undefined;
 	let cancelConfirmation: (() => void) | undefined;
@@ -318,7 +332,6 @@ export async function startHost(options: HostOptions): Promise<Host> {
 		},
 	);
 	// Both read the reply to the driver's `hello` probe, so they exist before it starts.
-	const env = options.driver?.env ?? Bun.env;
 	const optimistic = native && (isTernPane(env) || isZetaTerminalPane(env));
 	// Zeta Terminal always hosts the TSP surface. Its PTY input path may not
 	// carry the host's OSC/APC reply on Windows, so the local terminal marker is
