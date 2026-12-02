@@ -6,6 +6,7 @@ import { describe, expect, it } from "vitest";
 import zetaLogoUrl from "@/app/asset/logo.svg?url";
 import type { TspHostNode, TspSurfaceSnapshot } from "./host";
 import { shouldRefocusTerminal, toTspDocument } from "./mount";
+import { imageAnnotatorTarget, TspAnnotatorOverlay, ANNOTATOR_FEATURE } from "./annotator";
 import { TSP_KINDS } from "./protocol";
 import type { TspBlobData, TspDocument, TspNode, TspSurfaceEvent } from "./render-types";
 import {
@@ -39,8 +40,12 @@ function makeDoc(roots: TspNode[]): TspDocument {
 	return { rootIds: roots.map(root => root.id), nodes };
 }
 
-function render(roots: TspNode[], blobs?: ReadonlyMap<string, TspBlobData>): string {
-	return renderToStaticMarkup(<TspSurface doc={makeDoc(roots)} blobs={blobs} />);
+function render(
+	roots: TspNode[],
+	blobs?: ReadonlyMap<string, TspBlobData>,
+	features?: readonly string[],
+): string {
+	return renderToStaticMarkup(<TspSurface doc={makeDoc(roots)} blobs={blobs} features={features} />);
 }
 
 function blobMap(entries: Readonly<Record<string, TspBlobData>>): ReadonlyMap<string, TspBlobData> {
@@ -338,6 +343,47 @@ describe("TspSurface media bytes", () => {
 		expect(markup).toContain('width="320"');
 		expect(markup).toContain('height="180"');
 		expect(markup).not.toContain("tsp-media-fallback");
+	});
+
+	it("opens the annotator only for blob images on an annotate-capable surface", () => {
+		const image = node("img", "image", { blob: "img-1", alt: "Screenshot" });
+		const markup = render([image], blobs, [ANNOTATOR_FEATURE]);
+		expect(markup).toContain('data-annotatable="true"');
+		expect(markup).toContain('class="tsp-media-real tsp-image tsp-image-annotatable"');
+		expect(markup).toContain('aria-label="Annotate image"');
+		expect(markup).toContain("tsp-image-annotate-button");
+
+		const withoutFeature = render([image], blobs);
+		expect(withoutFeature).not.toContain('data-annotatable="true"');
+		expect(withoutFeature).not.toContain("tsp-image-annotate-button");
+
+		const builtin = node("logo", "image", { builtin: "zeta", blob: "img-1" });
+		const builtinMarkup = render([builtin], blobs, [ANNOTATOR_FEATURE]);
+		expect(builtinMarkup).not.toContain('data-annotatable="true"');
+
+		const target = imageAnnotatorTarget(image, blobs, [ANNOTATOR_FEATURE]);
+		expect(target?.nodeId).toBe("img");
+		expect(target?.blobId).toBe("img-1");
+		expect(imageAnnotatorTarget(image, blobs, [])).toBeUndefined();
+		expect(imageAnnotatorTarget(node("missing", "image", { blob: "nope" }), blobs, [ANNOTATOR_FEATURE])).toBeUndefined();
+	});
+
+	it("renders the annotator dialog for a blob-image target", () => {
+		const target = imageAnnotatorTarget(
+			node("img", "image", { blob: "img-1", alt: "Pasted screenshot" }),
+			blobs,
+			[ANNOTATOR_FEATURE],
+		);
+		expect(target).toBeDefined();
+		const markup = renderToStaticMarkup(
+			<TspAnnotatorOverlay target={target!} onCancel={() => {}} onDone={() => {}} />,
+		);
+		expect(markup).toContain('role="dialog"');
+		expect(markup).toContain("Annotate image");
+		expect(markup).toContain("Pasted screenshot");
+		expect(markup).toContain("Redact");
+		expect(markup).toContain("Done");
+		expect(markup).toContain("Only the flattened result is sent");
 	});
 
 	it("draws builtin zeta from the bundled Zeta mark, not a blob", () => {
