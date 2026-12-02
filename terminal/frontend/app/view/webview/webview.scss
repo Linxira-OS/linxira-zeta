@@ -49,3 +49,86 @@
         margin-right: 5px;
     }
 }
+
+.webview-shell {
+    display: flex;
+    flex-direction: column;
+    height: 100%;
+    width: 100%;
+    min-height: 0;
+}
+
+.webview-shell > .webview,
+.webview-shell > .webview-container {
+    flex: 1 1 auto;
+    min-height: 0;
+}
+
+.webview-tabs {
+    display: flex;
+    flex: 0 0 auto;
+    align-items: center;
+    gap: 2px;
+    height: 30px;
+    padding: 3px 6px;
+    overflow-x: auto;
+    background: var(--block-bg-color, rgba(0, 0, 0, 0.18));
+    border-bottom: 1px solid var(--border-color, rgba(255, 255, 255, 0.1));
+    user-select: none;
+}
+
+.webview-tab {
+    display: flex;
+    align-items: center;
+    gap: 4px;
+    max-width: 220px;
+    min-width: 72px;
+    height: 24px;
+    padding: 0 6px 0 9px;
+    border-radius: 5px;
+    color: var(--secondary-text-color, inherit);
+    font-size: 12px;
+    cursor: default;
+    flex: 0 1 auto;
+    overflow: hidden;
+}
+
+.webview-tab.is-active {
+    background: var(--block-bg-color, rgba(255, 255, 255, 0.12));
+    color: var(--main-text-color, inherit);
+}
+
+.webview-tab-title {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    flex: 1 1 auto;
+}
+
+.webview-tab-close,
+.webview-tab-add {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 18px;
+    height: 18px;
+    border: none;
+    border-radius: 4px;
+    background: transparent;
+    color: inherit;
+    font-size: 13px;
+    line-height: 1;
+    cursor: pointer;
+    opacity: 0.65;
+}
+
+.webview-tab-close:hover,
+.webview-tab-add:hover {
+    opacity: 1;
+    background: var(--hover-bg-color, rgba(255, 255, 255, 0.12));
+}
+
+.webview-tab-add {
+    flex: 0 0 auto;
+    font-size: 16px;
+}

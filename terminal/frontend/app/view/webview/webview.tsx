@@ -22,9 +22,10 @@ import { fireAndForget, useAtomValueSafe } from "@/util/util";
 import clsx from "clsx";
 import type { WebviewTag } from "electron";
 import { Atom, PrimitiveAtom, atom, useAtomValue, useSetAtom } from "jotai";
-import { Fragment, createRef, memo, useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { Fragment, createRef, memo, useCallback, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from "react";
 import "./webview.scss";
 import type { WebViewEnv } from "./webviewenv";
+import { BrowserTabsModel, type BrowserTab } from "./browser-tabs";
 
 // User agent strings for mobile emulation
 const USER_AGENT_IPHONE =
@@ -76,6 +77,7 @@ export class WebViewModel implements ViewModel {
     userAgentType: Atom<string>;
     env: WebViewEnv;
     ctrlShiftUnsubFn: (() => void) | null = null;
+    browserTabs: BrowserTabsModel;
 
     constructor({ blockId, nodeModel, tabModel, waveEnv }: ViewModelInitType) {
         this.nodeModel = nodeModel;
@@ -92,6 +94,10 @@ export class WebViewModel implements ViewModel {
             const pinnedUrl = get(this.blockAtom)?.meta?.pinnedurl;
             return pinnedUrl ?? defaultUrl;
         });
+        this.browserTabs = new BrowserTabsModel(
+            blockId,
+            globalStore.get(this.blockAtom)?.meta?.url || globalStore.get(this.homepageUrl) || "about:blank"
+        );
         this.urlWrapperClassName = atom("");
         this.urlInputFocused = atom(false);
         this.isLoading = atom(false);
@@ -376,6 +382,33 @@ export class WebViewModel implements ViewModel {
         globalStore.set(this.urlInputFocused, false);
     }
 
+    getActiveBrowserTab(): BrowserTab {
+        return this.browserTabs.activeTab;
+    }
+
+    selectBrowserTab(tabId: string) {
+        const tab = this.browserTabs.activate(tabId);
+        this.loadUrl(tab.url, "tab");
+    }
+
+    addBrowserTab() {
+        const fallback = globalStore.get(this.homepageUrl) || "about:blank";
+        const tab = this.browserTabs.add(fallback);
+        this.loadUrl(tab.url, "tab-new");
+    }
+
+    closeBrowserTab(tabId: string) {
+        const wasActive = this.browserTabs.activeTab.id === tabId;
+        const next = this.browserTabs.close(tabId);
+        if (wasActive) {
+            this.loadUrl(next.url, "tab-close");
+        }
+    }
+
+    moveBrowserTab(tabId: string, toIndex: number) {
+        this.browserTabs.move(tabId, toIndex);
+    }
+
     /**
      * Update the URL in the state when a navigation event has occurred.
      * @param url The URL that has been navigated to.
@@ -387,6 +420,7 @@ export class WebViewModel implements ViewModel {
                 meta: { url },
             })
         );
+        this.browserTabs.updateTab(this.browserTabs.activeTab.id, { url });
         globalStore.set(this.url, url);
         if (this.searchAtoms) {
             globalStore.set(this.searchAtoms.isOpen, false);
@@ -398,7 +432,7 @@ export class WebViewModel implements ViewModel {
             url = "";
         }
 
-        if (/^(http|https|file):/.test(url)) {
+        if (/^(http|https|file|about|data|chrome):/.test(url)) {
             // If the URL starts with http: or https:, return it as is
             return url;
         }
@@ -445,6 +479,7 @@ export class WebViewModel implements ViewModel {
         if (newUrl != nextUrl) {
             globalStore.set(this.url, nextUrl);
         }
+        this.browserTabs.updateTab(this.browserTabs.activeTab.id, { url: nextUrl });
     }
 
     /**
@@ -827,6 +862,71 @@ interface WebViewProps {
     initialSrc?: string;
 }
 
+function BrowserTabStrip({ model }: { model: WebViewModel }) {
+    const state = useSyncExternalStore(
+        model.browserTabs.subscribe,
+        model.browserTabs.getSnapshot,
+        model.browserTabs.getSnapshot
+    );
+    return (
+        <div className="webview-tabs" role="tablist" aria-label="Browser tabs">
+            {state.tabs.map((tab, index) => {
+                const active = tab.id === state.activeTabId;
+                const label = tab.title?.trim() || tab.url || "New tab";
+                return (
+                    <div
+                        key={tab.id}
+                        role="tab"
+                        aria-selected={active}
+                        tabIndex={0}
+                        className={clsx("webview-tab", active && "is-active")}
+                        title={tab.url}
+                        onClick={() => model.selectBrowserTab(tab.id)}
+                        onKeyDown={(event) => {
+                            if (event.key === "Enter" || event.key === " ") {
+                                event.preventDefault();
+                                model.selectBrowserTab(tab.id);
+                            }
+                        }}
+                        onDragStart={(event) => {
+                            event.dataTransfer.setData("text/zeta-browser-tab", tab.id);
+                            event.dataTransfer.effectAllowed = "move";
+                        }}
+                        onDragOver={(event) => event.preventDefault()}
+                        onDrop={(event) => {
+                            event.preventDefault();
+                            const dragged = event.dataTransfer.getData("text/zeta-browser-tab");
+                            if (dragged) model.moveBrowserTab(dragged, index);
+                        }}
+                    >
+                        <span className="webview-tab-title">{label}</span>
+                        <button
+                            type="button"
+                            className="webview-tab-close"
+                            aria-label={`Close ${label}`}
+                            onClick={(event) => {
+                                event.stopPropagation();
+                                model.closeBrowserTab(tab.id);
+                            }}
+                        >
+                            ×
+                        </button>
+                    </div>
+                );
+            })}
+            <button
+                type="button"
+                className="webview-tab-add"
+                aria-label="New tab"
+                title="New tab"
+                onClick={() => model.addBrowserTab()}
+            >
+                +
+            </button>
+        </div>
+    );
+}
+
 function getWebPreviewDisplayUrl(url?: string | null): string {
     return url?.trim() || "about:blank";
 }
@@ -864,6 +964,12 @@ const WebView = memo(({ model, onFailLoad, blockRef, initialSrc }: WebViewProps)
     const metaPartition = useAtomValue(env.getBlockMetaKeyAtom(model.blockId, "web:partition"));
     const webPartition = partitionOverride || metaPartition || undefined;
     const userAgentType = useAtomValue(model.userAgentType) || "default";
+    const tabState = useSyncExternalStore(
+        model.browserTabs.subscribe,
+        model.browserTabs.getSnapshot,
+        model.browserTabs.getSnapshot
+    );
+    const activeTab = tabState.tabs.find((tab) => tab.id === tabState.activeTabId) ?? tabState.tabs[0];
 
     // Determine user agent string based on type
     let userAgent: string | undefined = undefined;
@@ -926,7 +1032,7 @@ const WebView = memo(({ model, onFailLoad, blockRef, initialSrc }: WebViewProps)
     // End Search
 
     // The initial value of the block metadata URL when the component first renders. Used to set the starting src value for the webview.
-    const [metaUrlInitial] = useState(initialSrc || metaUrl);
+    const [metaUrlInitial] = useState(initialSrc || activeTab?.url || metaUrl);
     const prevUserAgentTypeRef = useRef(userAgentType);
 
     const [webContentsId, setWebContentsId] = useState(null);
@@ -971,6 +1077,14 @@ const WebView = memo(({ model, onFailLoad, blockRef, initialSrc }: WebViewProps)
         return () => {
             globalStore.set(model.domReady, false);
         };
+    }, []);
+
+    useEffect(() => {
+        if (initialSrc) return;
+        const active = model.browserTabs.activeTab;
+        if (active?.url && active.url !== metaUrlInitial) {
+            model.loadUrl(active.url, "tab-restore");
+        }
     }, []);
 
     useEffect(() => {
@@ -1078,6 +1192,11 @@ const WebView = memo(({ model, onFailLoad, blockRef, initialSrc }: WebViewProps)
         const handleMediaPaused = () => {
             model.setMediaPlaying(false);
         };
+        const handleTitle = (e: any) => {
+            if (typeof e.title === "string") {
+                model.browserTabs.updateTab(model.browserTabs.activeTab.id, { title: e.title });
+            }
+        };
 
         webview.addEventListener("did-frame-navigate", navigateListener);
         webview.addEventListener("did-navigate-in-page", navigateListener);
@@ -1091,6 +1210,7 @@ const WebView = memo(({ model, onFailLoad, blockRef, initialSrc }: WebViewProps)
         webview.addEventListener("dom-ready", handleDomReady);
         webview.addEventListener("media-started-playing", handleMediaPlaying);
         webview.addEventListener("media-paused", handleMediaPaused);
+        webview.addEventListener("page-title-updated", handleTitle);
         webview.addEventListener("found-in-page", onFoundInPage);
 
         // Clean up event listeners on component unmount
@@ -1107,27 +1227,30 @@ const WebView = memo(({ model, onFailLoad, blockRef, initialSrc }: WebViewProps)
             webview.removeEventListener("dom-ready", handleDomReady);
             webview.removeEventListener("media-started-playing", handleMediaPlaying);
             webview.removeEventListener("media-paused", handleMediaPaused);
+            webview.removeEventListener("page-title-updated", handleTitle);
             webview.removeEventListener("found-in-page", onFoundInPage);
         };
     }, []);
 
     return (
         <Fragment>
-            <MockBoundary fallback={<WebViewPreviewFallback url={metaUrl} />}>
-                <webview
-                    id="webview"
-                    className="webview"
-                    ref={model.webviewRef}
-                    src={metaUrlInitial}
-                    data-blockid={model.blockId}
-                    data-webcontentsid={webContentsId} // needed for emain
-                    preload={getWebviewPreloadUrl(env)}
-                    // @ts-expect-error This is a discrepancy between the React typing and the Chromium impl for webviewTag. Chrome webviewTag expects a string, while React expects a boolean.
-                    allowpopups="true"
-                    partition={webPartition}
-                    useragent={userAgent}
-                />
-            </MockBoundary>
+            <div className="webview-shell">
+                {!initialSrc && <BrowserTabStrip model={model} />}
+                <MockBoundary fallback={<WebViewPreviewFallback url={metaUrl} />}>
+                    <webview
+                        id="webview"
+                        className="webview"
+                        ref={model.webviewRef}
+                        src={metaUrlInitial}
+                        data-blockid={model.blockId}
+                        data-webcontentsid={webContentsId} // needed for emain
+                        preload={getWebviewPreloadUrl(env)}
+                        // @ts-expect-error This is a discrepancy between the React typing and the Chromium impl for webviewTag. Chrome webviewTag expects a string, while React expects a boolean.
+                        allowpopups="true"
+                        partition={webPartition}
+                        useragent={userAgent}
+                    />
+                </MockBoundary></div>
             {errorText && (
                 <div className="webview-error">
                     <div>{errorText}</div>
@@ -1139,4 +1262,4 @@ const WebView = memo(({ model, onFailLoad, blockRef, initialSrc }: WebViewProps)
     );
 });
 
-export { WebView, WebViewPreviewFallback, getWebPreviewDisplayUrl };
+export { BrowserTabStrip, WebView, WebViewPreviewFallback, getWebPreviewDisplayUrl };
