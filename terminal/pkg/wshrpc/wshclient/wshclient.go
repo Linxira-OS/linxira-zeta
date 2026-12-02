@@ -963,6 +963,36 @@ func WebSelectorCommand(w *wshutil.WshRpc, data wshrpc.CommandWebSelectorData, o
 	return resp, err
 }
 
+// command "webtabactivate", wshserver.WebTabActivateCommand
+func WebTabActivateCommand(w *wshutil.WshRpc, data wshrpc.CommandWebTabData, opts *wshrpc.RpcOpts) (wshrpc.CommandWebTabInfo, error) {
+	resp, err := sendRpcRequestCallHelper[wshrpc.CommandWebTabInfo](w, "webtabactivate", data, opts)
+	return resp, err
+}
+
+// command "webtabclose", wshserver.WebTabCloseCommand
+func WebTabCloseCommand(w *wshutil.WshRpc, data wshrpc.CommandWebTabData, opts *wshrpc.RpcOpts) (wshrpc.CommandWebTabInfo, error) {
+	resp, err := sendRpcRequestCallHelper[wshrpc.CommandWebTabInfo](w, "webtabclose", data, opts)
+	return resp, err
+}
+
+// command "webtablist", wshserver.WebTabListCommand
+func WebTabListCommand(w *wshutil.WshRpc, data wshrpc.CommandWebTabData, opts *wshrpc.RpcOpts) ([]wshrpc.CommandWebTabInfo, error) {
+	resp, err := sendRpcRequestCallHelper[[]wshrpc.CommandWebTabInfo](w, "webtablist", data, opts)
+	return resp, err
+}
+
+// command "webtabopen", wshserver.WebTabOpenCommand
+func WebTabOpenCommand(w *wshutil.WshRpc, data wshrpc.CommandWebTabData, opts *wshrpc.RpcOpts) (wshrpc.CommandWebTabInfo, error) {
+	resp, err := sendRpcRequestCallHelper[wshrpc.CommandWebTabInfo](w, "webtabopen", data, opts)
+	return resp, err
+}
+
+// command "webtabpersist", wshserver.WebTabPersistCommand
+func WebTabPersistCommand(w *wshutil.WshRpc, data wshrpc.CommandWebTabData, opts *wshrpc.RpcOpts) (wshrpc.CommandWebTabInfo, error) {
+	resp, err := sendRpcRequestCallHelper[wshrpc.CommandWebTabInfo](w, "webtabpersist", data, opts)
+	return resp, err
+}
+
 // command "workspacelist", wshserver.WorkspaceListCommand
 func WorkspaceListCommand(w *wshutil.WshRpc, opts *wshrpc.RpcOpts) ([]wshrpc.WorkspaceInfoData, error) {
 	resp, err := sendRpcRequestCallHelper[[]wshrpc.WorkspaceInfoData](w, "workspacelist", nil, opts)
@@ -1022,5 +1052,3 @@ func WslStatusCommand(w *wshutil.WshRpc, opts *wshrpc.RpcOpts) ([]wshrpc.ConnSta
 	resp, err := sendRpcRequestCallHelper[[]wshrpc.ConnStatus](w, "wslstatus", nil, opts)
 	return resp, err
 }
-
-

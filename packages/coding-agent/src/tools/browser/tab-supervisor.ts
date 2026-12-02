@@ -1,3 +1,4 @@
+import * as path from "node:path";
 import {
 	getProjectDir,
 	getPuppeteerDir,
@@ -24,7 +25,7 @@ import { ToolError } from "../tool-errors";
 import { gracefulKillTreeOnce, isChromiumBrowserExecutable, pickElectronTarget } from "./attach";
 import type * as Cmux from "./cmux/cmux-tab";
 import { CmuxUnavailableError, mapWaitUntil } from "./cmux/rpc";
-import { browserConnection, DEFAULT_VIEWPORT, privateTargetId } from "./launch";
+import { BROWSER_PROTOCOL_TIMEOUT_MS, browserConnection, DEFAULT_VIEWPORT, privateTargetId } from "./launch";
 import type { FrontTabSource } from "./native-windows";
 import {
 	closeCdpTarget,
@@ -150,11 +151,26 @@ interface TabSessionBase<TBrowser extends BrowserHandle = BrowserHandle> {
 	frozen: boolean;
 }
 
+/** The automation handle `wsh web tab open --json` returns for a Terminal web block tab. */
+export interface InternalBrowserTab {
+	blockId: string;
+	tabId: string;
+	/** CDP target the agent attaches to; unique for the tab's lifetime. */
+	targetId: string;
+	webContentsId: number;
+}
+
 export interface WorkerTabSession extends TabSessionBase<PuppeteerBrowserHandle> {
 	backend: "worker";
 	worker: WorkerHandle;
 	/** zetacode created this page (headless, or a relay open without a target): closing the tab closes it. */
 	ownsPage: boolean;
+	/**
+	 * A tab created through Terminal's `wsh web tab open` bridge. The page is
+	 * borrowed over CDP, but the tab (and its UI strip entry) is zetacode's to
+	 * close through the same bridge.
+	 */
+	internalTab?: InternalBrowserTab;
 	/**
 	 * zetacode created this page on a CDP endpoint that keeps pages per connection (Lightpanda): the page closes with its
 	 * worker's connection, so a replacement worker opens a new page and loads the last URL instead of re-adopting it.
@@ -646,6 +662,9 @@ async function acquireTabImpl(
 				// Applied after the resume above for the reason stated there.
 				if (opts.persist !== undefined && existing.ownerSessionId === opts.ownerSessionId) {
 					existing.persist = opts.persist;
+					if (existing.backend === "worker" && existing.internalTab) {
+						await setInternalBrowserTabPersist(existing.internalTab, opts.persist);
+					}
 				}
 				// A re-created connection-scoped page takes the size the tab last asked for.
 				if (opts.viewport && existing.backend === "worker" && existing.openOptions) {
@@ -731,6 +750,20 @@ async function acquireTabImpl(
 			throw error;
 		}
 	}
+	// Terminal's embedded Chromium has no `Target.createTarget`: ask the web
+	// block's renderer for a tab, then adopt the target it created. An explicit
+	// `target` still borrows an existing tab as any CDP endpoint does.
+	let internalTab: InternalBrowserTab | undefined;
+	if (!opts.target && isInternalTerminalBrowser(browser.kind)) {
+		internalTab = await requestInternalBrowserTab(opts);
+		opts = { ...opts, target: internalTab.targetId };
+	}
+	const abandonInternalTab = async (): Promise<void> => {
+		if (internalTab) {
+			await closeInternalBrowserTab(internalTab, DEFAULT_TAB_CLOSE_TIMEOUT_MS);
+			internalTab = undefined;
+		}
+	};
 	let initPayload: WorkerInitPayload;
 	let worker: WorkerHandle;
 	try {
@@ -739,6 +772,7 @@ async function acquireTabImpl(
 	} catch (error) {
 		// Failing before the worker took its own hold must release the
 		// temporary one, or the browser's refCount never reaches 0 again.
+		await abandonInternalTab();
 		if (tempHold || browser.refCount === 0) await releaseBrowser(browser, { kill: false });
 		throw error;
 	}
@@ -761,6 +795,7 @@ async function acquireTabImpl(
 		// the relay, or a spawned Chrome — close exactly the reported target.
 		closeAbandonedWorkerPage(browser, worker);
 		if (worker.mode === "inline" || isReportedInitFailure(error)) {
+			await abandonInternalTab();
 			if (tempHold || browser.refCount === 0) await releaseBrowser(browser, { kill: false });
 			throw error;
 		}
@@ -768,6 +803,7 @@ async function acquireTabImpl(
 		// fired, so a retried result would only be discarded by the post-init abort check —
 		// don't spend the phase floors' excess on a cold start nobody is waiting for.
 		if (initBudgetExhausted(initBudgetMs, startedAt)) {
+			await abandonInternalTab();
 			if (tempHold || browser.refCount === 0) await releaseBrowser(browser, { kill: false });
 			throw error;
 		}
@@ -780,6 +816,7 @@ async function acquireTabImpl(
 		} catch (inlineError) {
 			await worker.terminate().catch(() => undefined);
 			closeAbandonedWorkerPage(browser, worker);
+			await abandonInternalTab();
 			if (tempHold || browser.refCount === 0) await releaseBrowser(browser, { kill: false });
 			const finalError = new ToolError(
 				`Failed to start browser tab worker (inline fallback also failed): ${inlineError instanceof Error ? inlineError.message : String(inlineError)}`,
@@ -806,6 +843,7 @@ async function acquireTabImpl(
 	if (opts.signal?.aborted) {
 		await worker.terminate().catch(() => undefined);
 		closeAbandonedWorkerPage(browser, worker);
+		await abandonInternalTab();
 		if (tempHold || browser.refCount === 0) await releaseBrowser(browser, { kill: false }).catch(() => undefined);
 		throw new ToolAbortError("Browser tab open aborted");
 	}
@@ -825,6 +863,7 @@ async function acquireTabImpl(
 		allowedDomains: opts.allowedDomains ? [...opts.allowedDomains] : undefined,
 		kindTag: browser.kind.kind,
 		internal: browser.kind.kind === "connected" ? browser.kind.internal === true : false,
+		internalTab,
 		ownsPage: ownsPage(initPayload),
 		ownerSessionId: opts.ownerSessionId,
 		persist: opts.persist ?? false,
@@ -1814,8 +1853,12 @@ export async function releaseTab(name: string, opts: ReleaseTabOptions = {}): Pr
 					!(await waitForTabCleanup(
 						tab,
 						timeoutMs,
-						`joined CDP target ${JSON.stringify(tab.targetId)} (Page.close)`,
-						closeTargetById(browser, tab.targetId, timeoutMs / 2),
+						tab.internalTab
+							? `embedded browser tab ${tab.internalTab.tabId}`
+							: `joined CDP target ${JSON.stringify(tab.targetId)} (Page.close)`,
+						tab.internalTab
+							? closeInternalBrowserTab(tab.internalTab, timeoutMs)
+							: closeTargetById(browser, tab.targetId, timeoutMs / 2),
 					))
 				) {
 					throw new ToolError(`Could not confirm closure of tab ${JSON.stringify(name)}`);
@@ -1963,7 +2006,8 @@ async function releaseTabInner(tab: TabSession, name: string, opts: ReleaseTabOp
 	// Decided after the worker is gone, so a close that joined meanwhile still closes the page by id below. A page
 	// kept open stays the user's: its staged uploads wait for the sweep like a borrowed page's. A connection-scoped
 	// page cannot be kept: it closed with its worker's connection.
-	const closesPage = tab.ownsPage && (!opts.keepPage || tab.connectionScoped === true);
+	const closesPage =
+		(tab.ownsPage || tab.internalTab !== undefined) && (!opts.keepPage || tab.connectionScoped === true);
 	// zetacode closes the pages it owns, and with them goes the last reader of their staged uploads.
 	if (closesPage) await removeUploadStaging(tab.uploadDir);
 	// Close a live tab's owned page by id as well, which confirms it is gone: a worker's own
@@ -1979,7 +2023,9 @@ async function releaseTabInner(tab: TabSession, name: string, opts: ReleaseTabOp
 			targetCloseFailed = !(await waitForTabCleanup(
 				tab,
 				timeoutMs,
-				`orphan CDP target ${JSON.stringify(tab.targetId)} (Page.close)`,
+				tab.internalTab
+					? `embedded browser tab ${tab.internalTab.tabId}`
+					: `orphan CDP target ${JSON.stringify(tab.targetId)} (Page.close)`,
 				closeOrphanTarget(tab, timeoutMs),
 			));
 		} catch (error) {
@@ -2501,6 +2547,180 @@ export function frontTabSource(kind: PuppeteerBrowserKind): FrontTabSource | und
 			return undefined;
 	}
 }
+/**
+ * The `wsh` executable Terminal installs for its shells. `wsh web tab ...`
+ * reaches the Electron main process, which asks the web block's renderer for
+ * the tab; this is how an agent gets a page in the embedded Chromium without
+ * `Target.createTarget` (which Electron does not implement).
+ */
+export function terminalWshBinary(env: Record<string, string | undefined> = process.env): string | undefined {
+	const binDir = env.WAVETERM_WSHBINDIR?.trim();
+	if (binDir) {
+		return path.join(binDir, process.platform === "win32" ? "wsh.exe" : "wsh");
+	}
+	return Bun.which("wsh") ?? undefined;
+}
+
+/** Whether this browser is Terminal's embedded Chromium, whose pages live in a renderer tab strip. */
+export function isInternalTerminalBrowser(kind: PuppeteerBrowserKind): boolean {
+	return kind.kind === "connected" && kind.internal === true;
+}
+
+export function internalBrowserTabOpenArgs(persist: boolean | undefined, url = "about:blank"): string[] {
+	const args = ["web", "tab", "open", url || "about:blank", "--json"];
+	if (persist === true) args.push("--persist");
+	return args;
+}
+
+/** Validate the JSON `wsh web tab open --json` returns; a tab without a CDP target is unusable for automation. */
+export function parseInternalBrowserTabInfo(value: unknown): InternalBrowserTab {
+	const raw = (value ?? {}) as Record<string, unknown>;
+	const blockId = typeof raw.blockid === "string" ? raw.blockid.trim() : "";
+	const tabId = typeof raw.tabid === "string" ? raw.tabid.trim() : "";
+	const targetId = typeof raw.targetid === "string" ? raw.targetid.trim() : "";
+	const webContentsId = typeof raw.webcontentsid === "number" ? raw.webcontentsid : 0;
+	if (!blockId || !tabId) {
+		throw new ToolError("Terminal did not return a browser tab id (wsh web tab open --json)");
+	}
+	if (!targetId) {
+		throw new ToolError(
+			`Terminal created browser tab ${tabId} but did not report its CDP target id; the tab cannot be automated`,
+		);
+	}
+	if (!Number.isInteger(webContentsId) || webContentsId <= 0) {
+		throw new ToolError(`Terminal created browser tab ${tabId} without a webContents id`);
+	}
+	return { blockId, tabId, targetId, webContentsId };
+}
+
+interface InternalWshRunOptions {
+	signal?: AbortSignal;
+	timeoutMs: number;
+	/** What the command does, for error messages. */
+	purpose: string;
+}
+
+async function runInternalWshTabCommand(args: string[], opts: InternalWshRunOptions): Promise<unknown> {
+	const binary = terminalWshBinary();
+	if (!binary) {
+		throw new ToolError(
+			"Could not find Terminal's wsh executable (WAVETERM_WSHBINDIR is unset and wsh is not on PATH); the embedded browser cannot be driven",
+		);
+	}
+	const timeout = AbortSignal.timeout(opts.timeoutMs);
+	const signal = opts.signal ? AbortSignal.any([opts.signal, timeout]) : timeout;
+	let proc: Bun.Subprocess<"ignore", "pipe", "pipe">;
+	try {
+		proc = Bun.spawn([binary, ...args], {
+			cwd: getProjectDir(),
+			stdout: "pipe",
+			stderr: "pipe",
+			stdin: "ignore",
+			signal,
+			killSignal: "SIGKILL",
+		});
+	} catch (error) {
+		throw new ToolError(
+			`Could not run ${binary} to ${opts.purpose}: ${error instanceof Error ? error.message : String(error)}`,
+		);
+	}
+	const [stdout, stderr, exitCode] = await Promise.all([
+		new Response(proc.stdout).text(),
+		new Response(proc.stderr).text(),
+		proc.exited,
+	]);
+	if (opts.signal?.aborted) throw new ToolAbortError("Browser tab open aborted");
+	if (timeout.aborted) {
+		throw new ToolError(`Terminal did not answer ${opts.purpose} within ${opts.timeoutMs}ms`);
+	}
+	if (exitCode !== 0) {
+		const detail = stderr.trim() || stdout.trim();
+		throw new ToolError(`wsh failed to ${opts.purpose}${detail ? `: ${detail}` : ` (exit ${exitCode})`}`);
+	}
+	const text = stdout.trim();
+	if (!text) throw new ToolError(`wsh returned no output while trying to ${opts.purpose}`);
+	try {
+		return JSON.parse(text);
+	} catch {
+		throw new ToolError(`wsh returned invalid JSON while trying to ${opts.purpose}: ${text.slice(0, 200)}`);
+	}
+}
+
+/** Ask Terminal's renderer for a tab and return the CDP target the agent can adopt. */
+async function requestInternalBrowserTab(opts: AcquireTabOptions): Promise<InternalBrowserTab> {
+	const info = await runInternalWshTabCommand(internalBrowserTabOpenArgs(opts.persist), {
+		signal: opts.signal,
+		timeoutMs: 15000,
+		purpose: "open an embedded browser tab",
+	});
+	return parseInternalBrowserTabInfo(info);
+}
+
+/** Close a bridge-created tab, idempotently: the guest may already be gone. */
+async function closeInternalBrowserTab(tab: InternalBrowserTab, timeoutMs: number): Promise<boolean> {
+	try {
+		await runInternalWshTabCommand(["web", "tab", "close", tab.tabId, "--block", tab.blockId, "--json"], {
+			timeoutMs,
+			purpose: `close embedded browser tab ${tab.tabId}`,
+		});
+		return true;
+	} catch (error) {
+		logger.warn("Could not close an embedded browser tab through Terminal", {
+			blockId: tab.blockId,
+			tabId: tab.tabId,
+			error: error instanceof Error ? error.message : String(error),
+		});
+		return false;
+	}
+}
+
+/** Mirror a reuse's explicit `persist` change into the renderer tab. Best-effort. */
+async function setInternalBrowserTabPersist(tab: InternalBrowserTab, persist: boolean): Promise<void> {
+	try {
+		const args = ["web", "tab", "persist", tab.tabId, "--block", tab.blockId, "--json"];
+		if (!persist) args.push("--off");
+		await runInternalWshTabCommand(args, {
+			timeoutMs: 5000,
+			purpose: `set persist on embedded browser tab ${tab.tabId}`,
+		});
+	} catch (error) {
+		logger.debug("Could not update an embedded browser tab's persist flag", {
+			blockId: tab.blockId,
+			tabId: tab.tabId,
+			error: error instanceof Error ? error.message : String(error),
+		});
+	}
+}
+
+/**
+ * Find and attach to the CDP target a Terminal web block's renderer just
+ * created. Electron reports `<webview>` guests as `webview` targets, which the
+ * ordinary explicit-target picker skips (it looks for `page` targets), but
+ * Puppeteer can drive their Page domain through the same target session.
+ */
+async function pickInternalTerminalTarget(
+	browser: PuppeteerBrowserHandle,
+	targetId: string,
+	signal?: AbortSignal,
+): Promise<Page> {
+	const find = (): Target | undefined =>
+		browser.browser.targets().find(candidate => privateTargetId(candidate) === targetId);
+	let target = find();
+	if (!target) {
+		target = await browser.browser.waitForTarget(candidate => privateTargetId(candidate) === targetId, {
+			timeout: BROWSER_PROTOCOL_TIMEOUT_MS,
+			signal,
+		});
+	}
+	const page = await target.page();
+	if (!page) {
+		throw new ToolError(
+			`Terminal browser tab target ${JSON.stringify(targetId)} did not expose a page (target type ${target.type()})`,
+		);
+	}
+	return page;
+}
+
 async function buildInitPayload(browser: PuppeteerBrowserHandle, opts: AcquireTabOptions): Promise<WorkerInitPayload> {
 	const safeDir = getPuppeteerDir();
 	const uploadDir = newUploadStagingDir();
@@ -2541,6 +2761,11 @@ async function buildInitPayload(browser: PuppeteerBrowserHandle, opts: AcquireTa
 		// a new name opens its own page there and never navigates one it found (or one another name drives).
 		// Only `target` borrows an existing page.
 		page = { kind: "create" };
+	} else if (isInternalTerminalBrowser(browser.kind) && opts.target) {
+		// Terminal's `<webview>` guests are `webview` targets; attach to this one by id.
+		await pickInternalTerminalTarget(browser, opts.target, opts.signal);
+		assertTargetUnbound(browser, opts.target);
+		page = { kind: "borrowed", targetId: opts.target };
 	} else {
 		// A spawned app (Electron) without a target adopts its first window; an explicit target is borrowed.
 		const picked = await pickElectronTarget(browser.browser, {
@@ -2966,14 +3191,16 @@ async function forceKillSurfaceTab(
  */
 async function forceKillTabTeardown(tab: WorkerTabSession): Promise<void> {
 	await tab.worker.terminate().catch(() => undefined);
-	if (tab.ownsPage) await removeUploadStaging(tab.uploadDir);
+	if (tab.ownsPage || tab.internalTab !== undefined) await removeUploadStaging(tab.uploadDir);
 	let targetClosed = true;
 	// A connection-scoped page closed with the worker's connection, and no other connection can see it.
-	if (tab.ownsPage && !tab.connectionScoped) {
+	if ((tab.ownsPage || tab.internalTab !== undefined) && !tab.connectionScoped) {
 		targetClosed = await waitForTabCleanup(
 			tab,
 			DEFAULT_TAB_CLOSE_TIMEOUT_MS,
-			`orphan CDP target ${JSON.stringify(tab.targetId)} (Page.close)`,
+			tab.internalTab
+				? `embedded browser tab ${tab.internalTab.tabId}`
+				: `orphan CDP target ${JSON.stringify(tab.targetId)} (Page.close)`,
 			closeOrphanTarget(tab, DEFAULT_TAB_CLOSE_TIMEOUT_MS),
 		).catch(() => false);
 	}
@@ -3048,6 +3275,9 @@ function recheckSharedBrowser(scope: SharedTargetScope): void {
  * wait gets half of it, leaving the rest for the `Target.getTargets` fallback.
  */
 async function closeOrphanTarget(tab: WorkerTabSession, budgetMs: number): Promise<boolean> {
+	// A bridge-created tab is borrowed over CDP: close its UI tab through
+	// Terminal, which also takes the guest down and updates the tab strip.
+	if (tab.internalTab) return await closeInternalBrowserTab(tab.internalTab, budgetMs);
 	return await closeTargetById(tab.browser, tab.targetId, budgetMs / 2);
 }
 
