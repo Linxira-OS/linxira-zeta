@@ -35,7 +35,7 @@ import "./annotator.css";
 export const ANNOTATOR_FEATURE = "annotate";
 
 /** Marks and redactions are drawn relative to the image's natural pixels. */
-export type AnnotatorTool = "select" | "pen" | "arrow" | "box" | "text" | "redact";
+export type AnnotatorTool = "select" | "pen" | "arrow" | "box" | "triangle" | "ellipse" | "text" | "redact";
 
 export interface AnnotatorPoint {
 	readonly x: number;
@@ -70,6 +70,18 @@ export type AnnotatorAnnotation =
 			readonly width: number;
 	  }
 	| {
+			readonly kind: "triangle";
+			readonly rect: AnnotatorRect;
+			readonly color: string;
+			readonly width: number;
+	  }
+	| {
+			readonly kind: "ellipse";
+			readonly rect: AnnotatorRect;
+			readonly color: string;
+			readonly width: number;
+	  }
+	| {
 			readonly kind: "text";
 			readonly at: AnnotatorPoint;
 			readonly text: string;
@@ -88,6 +100,17 @@ export interface TspAnnotatorTarget {
 
 export const ANNOTATION_COLOR = "#ff453a";
 export const REDACTION_COLOR = "#000000";
+/** Common ink colors, ordered light-to-dark for both light and dark images. */
+export const ANNOTATION_COLORS = [
+	"#ff453a",
+	"#ff9f0a",
+	"#ffd60a",
+	"#30d158",
+	"#2ac9c1",
+	"#0a84ff",
+	"#ffffff",
+	"#000000",
+] as const;
 
 const MIN_DRAG_IMAGE_PX = 2;
 const DEFAULT_STROKE_PX = 4;
@@ -280,6 +303,33 @@ export function rasterizeAnnotations(
 			ctx.strokeStyle = annotation.color;
 			ctx.lineWidth = Math.max(1, annotation.width);
 			ctx.strokeRect(x(annotation.rect.x), y(annotation.rect.y), annotation.rect.w, annotation.rect.h);
+			continue;
+		}
+		if (annotation.kind === "triangle") {
+			ctx.strokeStyle = annotation.color;
+			ctx.lineWidth = Math.max(1, annotation.width);
+			ctx.beginPath();
+			ctx.moveTo(x(annotation.rect.x + annotation.rect.w / 2), y(annotation.rect.y));
+			ctx.lineTo(x(annotation.rect.x + annotation.rect.w), y(annotation.rect.y + annotation.rect.h));
+			ctx.lineTo(x(annotation.rect.x), y(annotation.rect.y + annotation.rect.h));
+			ctx.closePath();
+			ctx.stroke();
+			continue;
+		}
+		if (annotation.kind === "ellipse") {
+			ctx.strokeStyle = annotation.color;
+			ctx.lineWidth = Math.max(1, annotation.width);
+			ctx.beginPath();
+			ctx.ellipse(
+				x(annotation.rect.x + annotation.rect.w / 2),
+				y(annotation.rect.y + annotation.rect.h / 2),
+				Math.max(1, annotation.rect.w / 2),
+				Math.max(1, annotation.rect.h / 2),
+				0,
+				0,
+				Math.PI * 2,
+			);
+			ctx.stroke();
 			continue;
 		}
 		// A text note is outlined so it stays readable on light and dark images.
@@ -502,6 +552,29 @@ function Shape({ annotation }: ShapeProps): ReactNode {
 			/>
 		);
 	}
+	if (annotation.kind === "triangle") {
+		return (
+			<polygon
+				points={`${annotation.rect.x + annotation.rect.w / 2},${annotation.rect.y} ${annotation.rect.x + annotation.rect.w},${annotation.rect.y + annotation.rect.h} ${annotation.rect.x},${annotation.rect.y + annotation.rect.h}`}
+				fill="none"
+				stroke={annotation.color}
+				strokeWidth={annotation.width}
+			/>
+		);
+	}
+	if (annotation.kind === "ellipse") {
+		return (
+			<ellipse
+				cx={annotation.rect.x + annotation.rect.w / 2}
+				cy={annotation.rect.y + annotation.rect.h / 2}
+				rx={Math.max(1, annotation.rect.w / 2)}
+				ry={Math.max(1, annotation.rect.h / 2)}
+				fill="none"
+				stroke={annotation.color}
+				strokeWidth={annotation.width}
+			/>
+		);
+	}
 	if (annotation.kind === "text") {
 		return (
 			<text
@@ -549,11 +622,13 @@ const TOOL_META: Readonly<Record<AnnotatorTool, { readonly icon: string; readonl
 	pen: { icon: "✎", label: "tsp.annotate.pen" },
 	arrow: { icon: "↗", label: "tsp.annotate.arrow" },
 	box: { icon: "□", label: "tsp.annotate.box" },
+	triangle: { icon: "△", label: "tsp.annotate.triangle" },
+	ellipse: { icon: "○", label: "tsp.annotate.circle" },
 	text: { icon: "T", label: "tsp.annotate.text" },
 	redact: { icon: "█", label: "tsp.annotate.redact" },
 };
 
-const TOOL_ORDER: readonly AnnotatorTool[] = ["select", "pen", "arrow", "box", "text", "redact"];
+const TOOL_ORDER: readonly AnnotatorTool[] = ["select", "pen", "arrow", "box", "triangle", "ellipse", "text", "redact"];
 
 interface DragState {
 	readonly tool: AnnotatorTool;
@@ -568,10 +643,10 @@ interface TextDraft {
 }
 
 /** A ready-to-rasterize text note, or null for an empty draft. */
-function textAnnotationFromDraft(draft: TextDraft, fontSize: number): AnnotatorAnnotation | null {
+function textAnnotationFromDraft(draft: TextDraft, fontSize: number, color: string): AnnotatorAnnotation | null {
 	const text = draft.value.trim();
 	if (!text) return null;
-	return { kind: "text", at: draft.at, text, color: ANNOTATION_COLOR, fontSize };
+	return { kind: "text", at: draft.at, text, color, fontSize };
 }
 
 export interface TspAnnotatorOverlayProps {
@@ -586,15 +661,22 @@ function draftAnnotation(
 	end: AnnotatorPoint,
 	points: readonly AnnotatorPoint[],
 	strokeWidth: number,
+	color: string,
 ): AnnotatorAnnotation | null {
 	if (tool === "pen") {
-		return { kind: "pen", points, color: ANNOTATION_COLOR, width: strokeWidth };
+		return { kind: "pen", points, color, width: strokeWidth };
 	}
 	if (tool === "arrow") {
-		return { kind: "arrow", from: start, to: end, color: ANNOTATION_COLOR, width: strokeWidth };
+		return { kind: "arrow", from: start, to: end, color, width: strokeWidth };
 	}
 	if (tool === "box") {
-		return { kind: "box", rect: normalizeRect(start, end), color: ANNOTATION_COLOR, width: strokeWidth };
+		return { kind: "box", rect: normalizeRect(start, end), color, width: strokeWidth };
+	}
+	if (tool === "triangle") {
+		return { kind: "triangle", rect: normalizeRect(start, end), color, width: strokeWidth };
+	}
+	if (tool === "ellipse") {
+		return { kind: "ellipse", rect: normalizeRect(start, end), color, width: strokeWidth };
 	}
 	if (tool === "redact") {
 		return { kind: "redact", rect: normalizeRect(start, end) };
@@ -612,7 +694,8 @@ export function TspAnnotatorOverlay({ target, onCancel, onDone }: TspAnnotatorOv
 	const src = useMemo(() => imageBlobDataUrl(target.blob), [target.blob]);
 	const [natural, setNatural] = useState<{ readonly w: number; readonly h: number } | null>(null);
 	const [failed, setFailed] = useState(false);
-	const [tool, setTool] = useState<AnnotatorTool>("select");
+	const [tool, setTool] = useState<AnnotatorTool>("pen");
+	const [color, setColor] = useState<string>(ANNOTATION_COLOR);
 	const [annotations, setAnnotations] = useState<readonly AnnotatorAnnotation[]>([]);
 	const [draft, setDraft] = useState<AnnotatorAnnotation | null>(null);
 	const [selection, setSelection] = useState<AnnotatorRect | null>(null);
@@ -640,7 +723,7 @@ export function TspAnnotatorOverlay({ target, onCancel, onDone }: TspAnnotatorOv
 	};
 
 	const commitTextDraft = (draftValue: TextDraft): void => {
-		const annotation = textAnnotationFromDraft(draftValue, fontSize);
+		const annotation = textAnnotationFromDraft(draftValue, fontSize, color);
 		setTextDraft(null);
 		if (!annotation) return;
 		setAnnotations(previous => [...previous, annotation]);
@@ -648,7 +731,12 @@ export function TspAnnotatorOverlay({ target, onCancel, onDone }: TspAnnotatorOv
 
 	const addAnnotation = (annotation: AnnotatorAnnotation | null): void => {
 		if (!annotation) return;
-		if (annotation.kind === "redact" || annotation.kind === "box") {
+		if (
+			annotation.kind === "redact" ||
+			annotation.kind === "box" ||
+			annotation.kind === "triangle" ||
+			annotation.kind === "ellipse"
+		) {
 			if (!isUsableRect(annotation.rect)) return;
 		}
 		if (annotation.kind === "arrow") {
@@ -681,7 +769,7 @@ export function TspAnnotatorOverlay({ target, onCancel, onDone }: TspAnnotatorOv
 			setDraft(null);
 			return;
 		}
-		setDraft(draftAnnotation(tool, point, point, [point], strokeWidth));
+		setDraft(draftAnnotation(tool, point, point, [point], strokeWidth, color));
 	};
 
 	const handlePointerMove = (event: ReactPointerEvent<HTMLDivElement>): void => {
@@ -691,14 +779,14 @@ export function TspAnnotatorOverlay({ target, onCancel, onDone }: TspAnnotatorOv
 		if (!point) return;
 		if (drag.tool === "pen") {
 			drag.points.push(point);
-			setDraft(draftAnnotation("pen", drag.start, point, drag.points.slice(), strokeWidth));
+			setDraft(draftAnnotation("pen", drag.start, point, drag.points.slice(), strokeWidth, color));
 			return;
 		}
 		if (drag.tool === "select") {
 			setSelection(normalizeRect(drag.start, point));
 			return;
 		}
-		setDraft(draftAnnotation(drag.tool, drag.start, point, drag.points, strokeWidth));
+		setDraft(draftAnnotation(drag.tool, drag.start, point, drag.points, strokeWidth, color));
 	};
 
 	const finishDrag = (event?: ReactPointerEvent<HTMLDivElement>): void => {
@@ -718,7 +806,7 @@ export function TspAnnotatorOverlay({ target, onCancel, onDone }: TspAnnotatorOv
 			setDraft(null);
 			return;
 		}
-		addAnnotation(draftAnnotation(drag.tool, drag.start, end, drag.points, strokeWidth));
+		addAnnotation(draftAnnotation(drag.tool, drag.start, end, drag.points, strokeWidth, color));
 		setDraft(null);
 	};
 
@@ -738,7 +826,7 @@ export function TspAnnotatorOverlay({ target, onCancel, onDone }: TspAnnotatorOv
 		try {
 			// A note still being typed (Done blurred its input) is part of what
 			// the user sees. Include it without waiting for the state update.
-			const pendingText = textDraft ? textAnnotationFromDraft(textDraft, fontSize) : null;
+			const pendingText = textDraft ? textAnnotationFromDraft(textDraft, fontSize, color) : null;
 			const marks = pendingText ? [...annotations, pendingText] : annotations;
 			const picture = await flattenAnnotatedImage(image, natural.w, natural.h, marks, crop ?? undefined);
 			onDone(picture);
@@ -833,6 +921,19 @@ export function TspAnnotatorOverlay({ target, onCancel, onDone }: TspAnnotatorOv
 							</button>
 						);
 					})}
+					<span className="tsp-annotator-separator" aria-hidden="true" />
+					{ANNOTATION_COLORS.map(swatch => (
+						<button
+							key={swatch}
+							type="button"
+							className={clsx("tsp-annotator-swatch", color === swatch && "is-selected")}
+							style={{ background: swatch }}
+							aria-label={tt("tsp.annotate.color", { color: swatch })}
+							aria-pressed={color === swatch}
+							title={tt("tsp.annotate.color", { color: swatch })}
+							onClick={() => setColor(swatch)}
+						/>
+					))}
 					<span className="tsp-annotator-separator" aria-hidden="true" />
 					<button
 						type="button"

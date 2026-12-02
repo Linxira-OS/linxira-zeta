@@ -60,7 +60,18 @@
     position: relative;
     z-index: 2;
     flex: 0 0 auto;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
     background: var(--main-bg-color);
+}
+
+/* Keep the composer readable and centered on wide panes instead of stretching
+   a one-line field across the whole terminal. */
+.tsp-surface > [data-tsp-region="dock"] > * {
+    width: 100%;
+    max-width: min(100%, 980px);
+    margin-inline: auto;
 }
 
 .tsp-surface > [data-tsp-region="layer"] {

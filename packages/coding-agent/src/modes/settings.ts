@@ -1583,7 +1583,7 @@ export const cfgRecap = combine({ enabled: cfgRecapEnabled, idleSeconds: cfgReca
 export const cfgTuiSidebar = register({
 	id: "tui.sidebar",
 	type: "boolean",
-	default: true,
+	default: false,
 	ui: {
 		tab: "appearance",
 		group: "Display",

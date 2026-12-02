@@ -261,3 +261,19 @@
     border-color: var(--accent-color);
     color: var(--accent-color);
 }
+
+.tsp-annotator-swatch {
+    width: 18px;
+    height: 18px;
+    flex: 0 0 auto;
+    border-radius: 50%;
+    border: 2px solid color-mix(in srgb, var(--main-text-color) 35%, transparent);
+    cursor: pointer;
+    padding: 0;
+    box-shadow: 0 0 0 1px color-mix(in srgb, #000 55%, transparent);
+}
+
+.tsp-annotator-swatch.is-selected {
+    border-color: var(--accent-color);
+    box-shadow: 0 0 0 2px color-mix(in srgb, var(--accent-color) 45%, transparent);
+}
