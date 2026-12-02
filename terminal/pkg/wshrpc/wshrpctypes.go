@@ -129,6 +129,11 @@ type WshRpcInterface interface {
 
 	// emain
 	WebSelectorCommand(ctx context.Context, data CommandWebSelectorData) ([]string, error)
+	WebTabOpenCommand(ctx context.Context, data CommandWebTabData) (CommandWebTabInfo, error)
+	WebTabCloseCommand(ctx context.Context, data CommandWebTabData) (CommandWebTabInfo, error)
+	WebTabActivateCommand(ctx context.Context, data CommandWebTabData) (CommandWebTabInfo, error)
+	WebTabListCommand(ctx context.Context, data CommandWebTabData) ([]CommandWebTabInfo, error)
+	WebTabPersistCommand(ctx context.Context, data CommandWebTabData) (CommandWebTabInfo, error)
 	NotifyCommand(ctx context.Context, notificationOptions WaveNotificationOptions) error
 	FocusWindowCommand(ctx context.Context, windowId string) error
 	ElectronEncryptCommand(ctx context.Context, data CommandElectronEncryptData) (*CommandElectronEncryptRtnData, error)
@@ -429,6 +434,34 @@ type CommandWebSelectorData struct {
 	TabId       string           `json:"tabid"`
 	Selector    string           `json:"selector"`
 	Opts        *WebSelectorOpts `json:"opts,omitempty"`
+}
+
+// CommandWebTabData identifies the web block whose browser tab strip an
+// agent-side command drives. TabId is the logical tab inside BlockId (the
+// renderer's BrowserTab id), not a Terminal tab. Url is the page a new tab
+// starts on, and Persist opts a tab out of agent-session cleanup. These
+// commands are answered by the Electron route; see emain-wsh.ts for the
+// renderer IPC contract.
+type CommandWebTabData struct {
+	WorkspaceId string `json:"workspaceid,omitempty"`
+	BlockId     string `json:"blockid,omitempty"`
+	TabId       string `json:"tabid,omitempty"`
+	Url         string `json:"url,omitempty"`
+	Persist     bool   `json:"persist,omitempty"`
+}
+
+// CommandWebTabInfo is the automation handle for one embedded-browser tab:
+// the block that owns the tab strip, the renderer's tab id, the CDP target the
+// agent attaches to, and the Electron webContents hosting the page.
+type CommandWebTabInfo struct {
+	BlockId       string `json:"blockid"`
+	TabId         string `json:"tabid"`
+	TargetId      string `json:"targetid"`
+	WebContentsId int    `json:"webcontentsid"`
+	Url           string `json:"url,omitempty"`
+	Title         string `json:"title,omitempty"`
+	Persist       bool   `json:"persist,omitempty"`
+	Active        bool   `json:"active,omitempty"`
 }
 
 type BlockInfoData struct {
