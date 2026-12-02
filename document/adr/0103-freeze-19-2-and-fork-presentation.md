@@ -1,9 +1,9 @@
 # 0103. Freeze on the upstream 19.2 line and fork the presentation layer
 
-- **Status:** Accepted
+- **Status:** Superseded
 - **Date:** 2026-11-28
 - **Deciders:** Zeta owner
-- **Links:** [0005](0005-adr-and-release-traceability.md), [0100](0100-terminal-product-line-work-studio-retirement.md), [upstream sync ledger](../upstream-sync.md), [backport ledger](../upstream-backports.md)
+- **Links:** [0108](0108-omp-19-3-product-fork.md) (moves the freeze baseline to 19.3.0), [0005](0005-adr-and-release-traceability.md), [0100](0100-terminal-product-line-work-studio-retirement.md), [upstream sync ledger](../upstream-sync.md), [backport ledger](../upstream-backports.md)
 
 ## Context
 

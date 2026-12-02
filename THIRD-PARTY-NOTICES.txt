@@ -24,6 +24,7 @@ Forked application trees:
 | `retired/web-app/` (`src/studio`, `src/vendor/*`) | OMP Studio, https://github.com/the-snowpear/omp-studio | official `v0.2.1` (`6d0b764bb9eac88c1671c0380229823c5630cc74`) integrated 2026-11-16; `web-ui/` is a separate frozen OMP Web snapshot | MIT | archived by Zeta (ADR-0100); not built, packaged, or served. Retained as reference and licence lineage only |
 | `termide/` | TermIDE, https://github.com/termide/termide | tag `0.49.0` = `057eb55e0a7c4ee969982fab62dc83bde028e052` | MIT | deviations listed in `termide/VENDOR.md` |
 | `editor/npm/*` (`@linxiraos/editor*`) | TermIDE `panel-editor` | same tree as `termide/` | MIT | built as the editor-only bin `termide-editor` (`editor/npm/editor/VENDOR.md`) |
+| TSP SDK fork (external clone, not in this tree) | Tern SDK, https://github.com/stencil-hq/tern-sdk; Zeta fork https://github.com/Linxira-OS/TSP-sdk | fork HEAD `9a8766b4e29044401543ab4114d0aa06de9d4a95` | MIT | TSP contract source (ADR-0109); changes land in the fork first, then `packages/wire/src/tsp.ts`, host, renderer |
 | `plugins/official/*` | per plugin | per plugin | per plugin | each directory carries `plugin.json`, README with source, and its license |
 
 Why the fork renames things: Zeta keeps its product identity distinct from its

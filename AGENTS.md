@@ -13,7 +13,7 @@ Zeta Terminal 作为 TSP 的开源实现。运行时树、包布局、Bun 工作
 
 | 上游 | 角色 |
 |---|---|
-| OMP（`omp-upstream`） | 运行时树；**只按官方 release tag 集成**（§6）；19.2.x 冻结见 ADR-0103 |
+| OMP（`omp-upstream`） | 运行时树；**只按官方 release tag 集成**（§6）；19.3.0 分叉后冻结（最后一棵完整上游树）见 ADR-0108 |
 | Wave Terminal（`wavetermdev/waveterm`） | **Zeta Terminal**：`terminal/` 的 Apache-2.0 快照；按 `terminal/ZETA-FORK.md` 的 named snapshot 导入，不复用其 Git 历史 |
 | TermIDE（`termide/termide`） | `zetaide` 与内置编辑器的 vendored 上游；按自己的 release tag 独立同步（`termide/VENDOR.md`） |
 | Pi（`pi-upstream`） | 语义移植来源；永不直接 merge（`port/pi/<scope>` 分支） |
