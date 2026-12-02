@@ -6,7 +6,7 @@ import { makeMockWaveEnv } from "@/preview/mock/mockwaveenv";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
 import { atom } from "jotai";
-import { getWebPreviewDisplayUrl, WebViewModel, WebViewPreviewFallback } from "./webview";
+import { BrowserTabStrip, getWebPreviewDisplayUrl, WebViewModel, WebViewPreviewFallback } from "./webview";
 
 describe("webview preview fallback", () => {
     it("shows the requested URL", () => {
@@ -19,6 +19,19 @@ describe("webview preview fallback", () => {
     it("falls back to about:blank when no URL is available", () => {
         expect(getWebPreviewDisplayUrl("")).toBe("about:blank");
         expect(getWebPreviewDisplayUrl(null)).toBe("about:blank");
+    });
+
+    it("renders the tab strip with the active tab and add control", () => {
+        const model = new WebViewModel({
+            blockId: "webview-tabs-block",
+            nodeModel: { isFocused: atom(true), focusNode: () => {} } as any,
+            tabModel: {} as any,
+            waveEnv: makeMockWaveEnv({}),
+        });
+        const markup = renderToStaticMarkup(<BrowserTabStrip model={model} />);
+        expect(markup).toContain('role="tablist"');
+        expect(markup).toContain('aria-selected="true"');
+        expect(markup).toContain("New tab");
     });
 
     it("uses the supplied env for homepage atoms and config updates", async () => {

@@ -108,6 +108,11 @@ Zeta Terminal inherits Wave's code but not its telemetry: diagnostic pings,
 telemetry uploads, local telemetry writes and the Wave AI telemetry opt-in are
 disabled at the package boundary. The setting and upstream code stay for merge
 compatibility but never send or record usage.
+Zeta Terminal's web block is a tab container: `+` opens a tab, the tab strip
+switches/closes tabs, and drag reorders them. Tabs are scoped to the block and
+restored from local storage after a restart; the block's `url` meta still tracks
+the active tab for compatibility with older clients.
+
 
 ## Ultra plan mode## Ultra plan mode
 
