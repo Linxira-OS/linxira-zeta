@@ -60,7 +60,7 @@ fn main() {
 
     println!("cargo:rerun-if-changed=assets/termide.rc");
     println!("cargo:rerun-if-changed=../assets/legacy/zetawork/icon.ico");
-    println!("cargo:rerun-if-changed=../packages/coding-agent/package.json");
+    println!("cargo:rerun-if-changed=npm/ide/package.json");
 
     // The vendored TermIDE workspace keeps its upstream 0.49.0 crate version
     // so future snapshots stay mergeable. The product-facing `--version` still
@@ -106,17 +106,11 @@ fn main() {
     }
 }
 
-/// Zeta product version (`packages/coding-agent/package.json`). The vendored
-/// workspace itself stays on the upstream TermIDE version.
+/// Zetaide product version (`termide/npm/ide/package.json`). The vendored
+/// workspace itself stays on the upstream TermIDE version, and the zetaide
+/// line is independent of the Zetacode runtime version.
 fn zeta_version(manifest_dir: &Path) -> Option<String> {
-    let text = fs::read_to_string(
-        manifest_dir
-            .join("..")
-            .join("packages")
-            .join("coding-agent")
-            .join("package.json"),
-    )
-    .ok()?;
+    let text = fs::read_to_string(manifest_dir.join("npm").join("ide").join("package.json")).ok()?;
     let key = "\"version\"";
     let after_key = &text[text.find(key)? + key.len()..];
     let after_colon = &after_key[after_key.find(':')? + 1..];

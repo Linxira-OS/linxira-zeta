@@ -1,8 +1,12 @@
 import { describe, expect, it } from "bun:test";
 import {
 	assertAssetsAllowed,
+	assertComponentAssetsAllowed,
+	assertComponentPublishAllowed,
+	assertComponentTagAllowed,
 	assertPublishAllowed,
 	assertTagAllowed,
+	classifyComponentVersion,
 	classifyReleaseVersion,
 	evaluatePublishPolicy,
 } from "./release-policy";
@@ -112,5 +116,43 @@ describe("stable release policy (ADR 0072)", () => {
 		expect(() => assertTagAllowed("1.5.10-rc.1", {})).toThrow(/release freeze/);
 		expect(() => assertPublishAllowed("1.5.2", {})).toThrow(/release freeze/);
 		expect(() => assertAssetsAllowed("1.4.13", {})).toThrow(/release freeze/);
+	});
+});
+
+describe("component release policy (independent lines)", () => {
+	it("publishes stable component versions below the Zetacode freeze line", () => {
+		for (const version of ["0.9.0", "1.0.1", "1.5.21", "2.0.0"]) {
+			expect(classifyComponentVersion(version)).toMatchObject({
+				channel: "public",
+				tagAllowed: true,
+				publishAllowed: true,
+				assetsAllowed: true,
+			});
+		}
+	});
+
+	it("is independent of the Zetacode freeze line", () => {
+		expect(classifyReleaseVersion("1.0.1").publishAllowed).toBe(false);
+		expect(classifyComponentVersion("1.0.1").publishAllowed).toBe(true);
+	});
+
+	it("keeps 1.6.0 behind explicit owner confirmation", () => {
+		expect(classifyComponentVersion("1.6.0").tagAllowed).toBe(false);
+		expect(() => assertComponentTagAllowed("1.6.0")).toThrow(/reserved/);
+		expect(classifyComponentVersion("1.6.0", { ownerConfirmed: true }).tagAllowed).toBe(true);
+	});
+
+	it("rejects component prereleases", () => {
+		for (const version of ["1.5.21-rc.1", "1.5.21-next.1"]) {
+			const decision = classifyComponentVersion(version);
+			expect(decision.tagAllowed).toBe(false);
+			expect(decision.publishAllowed).toBe(false);
+			expect(decision.assetsAllowed).toBe(false);
+		}
+	});
+
+	it("throws for denied component actions", () => {
+		expect(() => assertComponentPublishAllowed("1.5.21-rc.1")).toThrow(/prerelease/);
+		expect(() => assertComponentAssetsAllowed("1.6.0")).toThrow(/reserved/);
 	});
 });

@@ -346,10 +346,11 @@ async function main(): Promise<void> {
 
 /**
  * Build the release asset index appended to the release body: the CLI binaries
- * (`zeta-cli-<target>`, matching `ci-release-build-binaries.ts` outfiles), the
- * bare product binaries (`zeta-ide-*` from the release_product_binaries job),
- * then the remaining release assets (`LICENSE`, `SHA256SUMS.txt`,
+ * (`zeta-cli-<target>`, matching `ci-release-build-binaries.ts` outfiles) and
+ * the remaining Zetacode assets (`LICENSE`, `SHA256SUMS.txt`,
  * `THIRD-PARTY-NOTICES.txt`, and the browser relay extension).
+ * zetaide and Terminal assets belong to their own releases
+ * (`zetaide-v*`, `zeta-terminal-v*`) and are deliberately absent here.
  * Every line links to its `releases/download` URL so release assets stay
  * discoverable from the notes without scripting.
  *
@@ -364,9 +365,6 @@ function buildAssetSections(version: string): string {
 		`- [\`${name}\`](https://github.com/${REPO}/releases/download/${releaseTag}/${name})`;
 
 	const cliAssets = ["zeta-cli-linux-x64", "zeta-cli-linux-musl-x64", "zeta-cli-windows-x64.exe"];
-	// Bare product binaries from the release_product_binaries job; the
-	// distribution PKGBUILDs fetch these URLs verbatim.
-	const productAssets = ["zeta-ide-linux-x64", "zeta-ide-win-x64.exe"];
 	// Remaining release_github assets: root license, third-party notices, the
 	// checksum manifest, the browser relay extension, and the example-plugin
 	// environment. Keep in sync with that job's `files:` list.
@@ -378,7 +376,7 @@ function buildAssetSections(version: string): string {
 		EXAMPLE_PLUGIN_ZIP,
 	];
 
-	return `## CLI binaries\n\n${cliAssets.map(link).join("\n")}\n\n## Product binaries\n\n${productAssets.map(link).join("\n")}\n\n## Other assets\n\n${miscAssets.map(link).join("\n")}`;
+	return `## CLI binaries\n\n${cliAssets.map(link).join("\n")}\n\n## Other assets\n\n${miscAssets.map(link).join("\n")}`;
 }
 
 if (import.meta.main) {

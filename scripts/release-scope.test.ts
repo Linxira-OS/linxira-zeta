@@ -9,6 +9,7 @@ import {
 	type LedgerRequirement,
 	parseAdrs,
 	type ReleaseScopeManifest,
+	scopeKeyForLine,
 } from "./release-scope";
 
 const ledger: LedgerRequirement[] = [
@@ -190,5 +191,80 @@ describe("ADR index parsing", () => {
 			"| [0016](0016-x.md) | X | Accepted | 2026-11-11 | — | x |",
 		);
 		expect(parsed).toEqual([{ id: "0016", status: "Accepted", indexed: true }]);
+	});
+});
+
+describe("component release scope", () => {
+	const approvedDeferrals = [
+		{ id: "REQ-030", approvedBy: "owner", reason: "not this train", reentryTrigger: "owner names it" },
+	];
+	const componentManifest = (): ReleaseScopeManifest => ({
+		releases: {
+			"1.5.21": {
+				requirements: ["REQ-020"],
+				adrs: ["0006"],
+				approvedDeferrals,
+			},
+		},
+		componentReleases: {
+			zetaide: {
+				"1.5.21": { requirements: ["REQ-021"], adrs: ["0016"], approvedDeferrals },
+			},
+			"zeta-terminal": {
+				"1.5.21": { requirements: ["REQ-021"], adrs: ["0016"], approvedDeferrals },
+			},
+		},
+	});
+
+	it("reads the line's own map, never the Zetacode entry", () => {
+		const zetaide = evaluateScope({
+			version: "1.5.21",
+			line: "zetaide",
+			manifest: componentManifest(),
+			ledger,
+			adrs,
+		});
+		expect(zetaide.ok).toBe(true);
+		expect(zetaide.requirements).toEqual(["REQ-021"]);
+
+		const zetacode = evaluateScope({
+			version: "1.5.21",
+			manifest: componentManifest(),
+			ledger,
+			adrs,
+		});
+		expect(zetacode.ok).toBe(true);
+		expect(zetacode.requirements).toEqual(["REQ-020"]);
+	});
+
+	it("maps terminal to the zeta-terminal key", () => {
+		expect(scopeKeyForLine("terminal")).toBe("zeta-terminal");
+		const report = evaluateScope({
+			version: "1.5.21",
+			line: "terminal",
+			manifest: componentManifest(),
+			ledger,
+			adrs,
+		});
+		expect(report.ok).toBe(true);
+	});
+
+	it("does not let a Zetacode entry satisfy a component", () => {
+		const report = evaluateScope({
+			version: "1.5.21",
+			line: "zetaide",
+			manifest: {
+				releases: componentManifest().releases,
+			},
+			ledger,
+			adrs,
+		});
+		expect(report.ok).toBe(false);
+		expect(report.problems.map(problem => problem.code)).toContain("scope-missing");
+	});
+
+	it("classifies a component version independently of the freeze", () => {
+		expect(isPublicRelease("1.0.1", "zetaide")).toBe(true);
+		expect(isPublicRelease("1.0.1", "zetacode")).toBe(false);
 	});
 });

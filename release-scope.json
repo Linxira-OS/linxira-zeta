@@ -1,5 +1,6 @@
 {
-	"$comment": "Release scope manifest (REQ-021). Public releases must declare their verified requirements, applicable ADRs and approved deferrals.",
+	"$comment": "Release scope manifest (REQ-021). Public releases must declare their verified requirements, applicable ADRs and approved deferrals. Zetacode entries live under releases; zetaide and Zeta Terminal entries live under componentReleases and never share a Zetacode entry.",
+	"componentReleases": {},
 	"releases": {
 		"1.5.2": {
 			"requirements": [

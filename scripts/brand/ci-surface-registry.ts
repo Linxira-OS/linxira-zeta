@@ -51,7 +51,7 @@ export interface WorkflowSurface {
  * registry itself must never hold fewer required jobs (both checked by
  * scripts/check-ci-surface.ts, zeta-sentinels MIN floor style).
  */
-export const MIN_CI_JOBS = 27;
+export const MIN_CI_JOBS = 26;
 
 export const CI_SURFACE: WorkflowSurface[] = [
 	{
@@ -102,10 +102,6 @@ export const CI_SURFACE: WorkflowSurface[] = [
 				why: "primary zeta binary build/upload; feeds release_github checksums and installer assets",
 			},
 			{
-				job: "release_product_binaries",
-				why: "bare zeta-ide binary build/upload for distribution repackaging; release_github preflight expects zeta-ide-* assets (zetawork paused 2026-11-05: the zeta-work-*/zetawork-gui-* legs left the matrix, and the zeta-editor-* legs retired 2026-10-16)",
-			},
-			{
 				job: "release_plugin_packages_manual",
 				why: "Zeta-only: the plugin publish without the release gate, driven by the `publish_plugins` dispatch input. npm validates a trusted-publisher entry only through a real publish and its window is days wide; retries must not queue behind the 40-minute bazel chain. Mutually exclusive with release_plugin_packages",
 			},
@@ -119,18 +115,10 @@ export const CI_SURFACE: WorkflowSurface[] = [
 			},
 			{ job: "release_npm", why: "npm publish of the zeta CLI package" },
 			{
-				job: "release_editor_packages",
-				why: "Zeta-only editor package publish — the @linxiraos/editor distribution (the built-in editor's termide-editor payload, which took the name over from the retired TTT editor on 2026-10-17); v18.4.3 merge dropped it, breaking tag-triggered publishing (damage class 7 追记)",
-			},
-			{
 				job: "termide_tests",
 				why: "Zeta-only termide test bucket; v18.4.3 merge 7137261d83e silently dropped it (damage class 7 追记)",
 			},
 			{ job: "main_tests", why: "main test bucket" },
-			{
-				job: "release_ide_packages",
-				why: "Zeta-only ide package publish (renamed from release_work_packages in 7d588b2503b; damage class 7 追记)",
-			},
 			{
 				job: "release_plugin_packages",
 				why: "Zeta-only official-plugin publish leg (@linxiraos/pi-messenger). Before it existed the plugin had no CI publish path at all: it was last shipped by hand via scripts/publish-missing-packages.ts, so the repo version (1.2.1) and the npm version (1.1.1) had drifted apart while the manifest kept advertising a publish that never happened. It packs the plugin directory as-authored rather than riding release_npm's workspace table, because that table's `typescript` kind emits declarations this source-shipped plugin cannot consume. Losing this job silently returns the plugin to the hand-publish regime",
@@ -139,8 +127,8 @@ export const CI_SURFACE: WorkflowSurface[] = [
 		needsEdges: [
 			{
 				job: "release_github",
-				needs: ["release_metadata", "release_gate", "release_binary", "release_product_binaries"],
-				why: "damage class 10: every family the release uploads must be built and uploaded before the release is created (zetawork paused 2026-11-05: zeta-cli-* and zeta-ide-*; the dispatch-only archives job is deliberately not an edge)",
+				needs: ["release_metadata", "release_gate", "release_binary"],
+				why: "damage class 10: every family the Zetacode release uploads must be built and uploaded before the release is created. zetaide and Terminal assets are owned by their own workflows now, not by this edge",
 			},
 			{
 				job: "release_plugin_packages",
@@ -198,8 +186,8 @@ export const CI_SURFACE: WorkflowSurface[] = [
 		file: ".github/workflows/editor-publish.yml",
 		// Kept as a file and as this requirement: npm binds a trusted publisher
 		// to the workflow FILE that runs the publish, so the editor leg must
-		// keep its own dispatchable entry point (ci.yml's
-		// release_editor_packages dispatches it and waits).
+		// keep its own dispatchable entry point (zetaide-release.yml dispatches
+		// it and waits).
 		requiresAll: [
 			{
 				job: "publish",
@@ -235,5 +223,73 @@ export const CI_SURFACE: WorkflowSurface[] = [
 		],
 		needsEdges: [],
 		artifactRules: [],
+	},
+	{
+		file: ".github/workflows/zetaide-release.yml",
+		minJobs: 3,
+		requiresAll: [
+			{
+				job: "build_binaries",
+				why: "zetaide's bare zeta-ide-* release assets are built by its own line, not the Zetacode release",
+			},
+			{
+				job: "publish_packages",
+				why: "the container build dispatches editor-publish.yml and ide-publish.yml so the npm trusted-publisher files stay authoritative",
+			},
+			{
+				job: "create_release",
+				why: "creates zetaide-vX.Y.Z and uploads only its own binaries, common texts and checksums",
+			},
+		],
+		needsEdges: [
+			{
+				job: "create_release",
+				needs: ["build_binaries", "publish_packages"],
+				why: "a zetaide GitHub Release must not appear before its binaries and both npm groups are published",
+			},
+		],
+		artifactRules: [
+			{
+				scope: /\b(?:name|path):/,
+				mustNotContain: [
+					{
+						needle: /linxira-zeta-terminal-|zeta-cli-/,
+						why: "zetaide must never upload another line's assets",
+					},
+				],
+			},
+		],
+	},
+	{
+		file: ".github/workflows/terminal-release.yml",
+		minJobs: 2,
+		requiresAll: [
+			{
+				job: "package",
+				why: "Terminal builds its Linux/Windows zips on the component tag",
+			},
+			{
+				job: "create_release",
+				why: "creates zeta-terminal-vX.Y.Z instead of attaching Terminal zips to the Zetacode release (supersedes ADR-0107 decision 3)",
+			},
+		],
+		needsEdges: [
+			{
+				job: "create_release",
+				needs: ["package"],
+				why: "both platform zips must exist before the Terminal release is created",
+			},
+		],
+		artifactRules: [
+			{
+				scope: /\b(?:name|path):/,
+				mustNotContain: [
+					{
+						needle: /zeta-ide-|zeta-cli-/,
+						why: "Terminal must never upload another line's assets",
+					},
+				],
+			},
+		],
 	},
 ];

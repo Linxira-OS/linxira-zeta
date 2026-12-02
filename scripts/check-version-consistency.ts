@@ -1,24 +1,28 @@
 /**
- * Version-line consistency check for the Zeta monorepo.
+ * Version-line consistency check for the Zetacode runtime line.
  *
- * Zeta rides ONE version line across every published surface: the 14
- * @linxiraos/* packages (13 workspace packages + the `pi-messenger` official
- * plugin, which follows the line even though it lives outside packages/), the
- * root workspaces.catalog keys, the Rust workspace
- * version, the pi-natives build-version mechanism (`pi_natives_build_version()`
- * symbol + the stamped `__piNativesBuildVersion` value — the per-release
- * __piNativesVX_Y_Z sentinel name is gone), the desktop app, the vendored npm
- * distributions (launcher + platform leaves + the launcher's exact
- * optionalDependencies pins), and the README version badge. Any drift is a
+ * Zetacode rides ONE version line across its own surfaces: the 14 @linxiraos/*
+ * runtime packages (13 workspace packages + the `pi-messenger` official plugin,
+ * which follows the line even though it lives outside packages/), the root
+ * workspaces.catalog keys, the Rust workspace version, the pi-natives
+ * build-version mechanism, and the README version badge. Any drift is a
  * release-blocking bug (the 1.0.6/1.0.7 era shipped natives at 1.0.2/1.0.4 and
  * broke `zeta update` with ETARGET).
+ *
+ * It deliberately does NOT check desktop/ (frozen), terminal/ (independent
+ * Zeta Terminal line) or the zetaide npm distributions (independent zetaide
+ * line). Those have their own gates:
+ *   - desktop: out of every release line; check-package-linkage keeps its
+ *     internal linkage row consistent;
+ *   - zetaide: scripts/check-component-versions.ts --line zetaide;
+ *   - Terminal: scripts/check-component-versions.ts --line terminal.
  *
  * Usage:
  *   bun scripts/check-version-consistency.ts
  *
- * Exits non-zero listing every drifted surface. Kept in lock-step with the
- * package/catalog lists and natives mechanism symbols in
- * scripts/release-v2.ts and scripts/set-version.ts (update all three together).
+ * Exits non-zero listing every drifted surface. Package/catalog lists come from
+ * scripts/release-lines.ts so this gate, set-version.ts and release-v2.ts
+ * cannot drift apart.
  *
  */
 
@@ -26,7 +30,8 @@ import { Glob } from "bun";
 import * as fs from "node:fs";
 import * as path from "node:path";
 import { workspaceMemberManifests } from "./cargo-workspace-lock";
-import { distributionManifests, distributionPins, NPM_DISTRIBUTIONS, NPM_MANIFEST_GLOB } from "./npm-distributions";
+import { distributionPins, NPM_DISTRIBUTIONS, NPM_MANIFEST_GLOB } from "./npm-distributions";
+import { RUNTIME_CATALOG_KEYS, RUNTIME_PACKAGE_DIRS } from "./release-lines";
 
 const root = path.resolve(import.meta.dir, "..");
 
@@ -49,42 +54,12 @@ function rustWorkspaceMembers(): string[] {
 	});
 }
 
-// Must match ALL_PACKAGES in scripts/release-v2.ts / set-version.ts. Entries are
-// repo-relative package directories — official plugins (plugins/official/<id>)
-// ride the same line as the packages even though they live outside packages/.
-const ALL_PACKAGES = [
-	"packages/utils",
-	"packages/agent",
-	"packages/catalog",
-	"packages/ai",
-	"packages/tui",
-	"packages/mnemopi",
-	"packages/snapcompact",
-	"packages/stats",
-	"packages/coding-agent",
-	"packages/channels",
-	"packages/natives",
-	"packages/omptype",
-	"packages/wire",
-	"plugins/official/pi-messenger",
-] as const;
+// The runtime lockstep group is defined once in scripts/release-lines.ts.
+// `set-version.ts`, `release-v2.ts` and this gate all read the same list.
+const ALL_PACKAGES = RUNTIME_PACKAGE_DIRS;
 
-// Must match CATALOG_KEYS in scripts/release-v2.ts / set-version.ts.
-const CATALOG_KEYS: ReadonlyArray<string> = [
-	"@linxiraos/pi-utils",
-	"@linxiraos/pi-agent-core",
-	"@linxiraos/pi-catalog",
-	"@linxiraos/pi-ai",
-	"@linxiraos/pi-tui",
-	"@linxiraos/pi-mnemopi",
-	"@linxiraos/zeta-compact",
-	"@linxiraos/pi-stats",
-	"@linxiraos/zeta",
-	"@linxiraos/pi-channels",
-	"@linxiraos/pi-natives",
-	"@linxiraos/zeta-schema",
-	"@linxiraos/pi-wire",
-];
+// Root catalog keys for the same runtime group.
+const CATALOG_KEYS: ReadonlyArray<string> = RUNTIME_CATALOG_KEYS.map(entry => entry.key);
 
 const problems: string[] = [];
 
@@ -190,43 +165,19 @@ function main(): void {
 		}
 	}
 
-	// Desktop rides the same line (electron-builder + ZETA_APP_VERSION read it).
-	const desktopVersion = readVersion("desktop/package.json");
-	if (desktopVersion !== expected) problems.push(`desktop/package.json: ${desktopVersion} != ${expected}`);
-	// Terminal is its own Electron/npm toolchain; its zip name and app version
-	// come from these manifests.
-	for (const manifestPath of ["terminal/package.json", "terminal/package-lock.json"]) {
-		const terminalVersion = readVersion(manifestPath);
-		if (terminalVersion !== expected) problems.push(`${manifestPath}: ${terminalVersion} != ${expected}`);
-	}
-
-	// Vendored npm distributions (scripts/npm-distributions.ts): the launcher
-	// package, its platform leaves, and the launcher's exact
-	// optionalDependencies pins all ride the one line. A launcher lifted to the
-	// new version while its pins stay behind publishes a package that installs
-	// the PREVIOUS release's binary and nothing on npm's side complains — the
-	// 1.2.0 editor launcher shipped pinning @linxiraos/editor-{windows,linux}-x64
-	// at 1.1.28 and had to be hand-fixed (PR #119). The editor distribution
-	// changed payload on 2026-10-16/17 (TTT out, the built-in editor's
-	// termide-editor entry in) and is registered again, so the registry holds
-	// editor/ + termide/.
+	// desktop/ is frozen: it is deliberately not compared to the Zetacode
+	// version any more. Its private manifest and package-linkage row stay at
+	// their last value; `check-package-linkage.ts` keeps those two internally
+	// consistent without making the frozen tree part of a release line.
+	//
+	// zetaide's vendored npm distributions (editor/ + termide/) and the
+	// Terminal Electron manifests ride their own lines. Their version gates are
+	// `scripts/check-component-versions.ts`; this checker only keeps the
+	// registry complete so a new @linxiraos pin cannot escape a component gate.
 	const registeredPins: Record<string, ReadonlySet<string>> = {};
 	for (const dist of NPM_DISTRIBUTIONS) {
 		const parentRel = `${dist.dir}/package.json`;
 		registeredPins[parentRel] = new Set(distributionPins(dist).map(pin => pin.name));
-		// Suspended products keep their frozen line; see npm-distributions.ts.
-		if (dist.paused) continue;
-		for (const rel of distributionManifests(dist)) {
-			const manifestVersion = readVersion(rel);
-			if (manifestVersion !== expected) problems.push(`${rel}: ${manifestVersion} != ${expected}`);
-		}
-		const parent = JSON.parse(fs.readFileSync(path.join(root, parentRel), "utf8"));
-		for (const pin of distributionPins(dist)) {
-			const pinned = parent.optionalDependencies?.[pin.name];
-			if (pinned !== expected) {
-				problems.push(`${parentRel} optionalDependencies ${pin.name}: ${pinned} != ${expected}`);
-			}
-		}
 	}
 
 	// Discovery half: every @linxiraos/* optionalDependency inside the vendored
@@ -305,7 +256,7 @@ function main(): void {
 		process.exit(1);
 	}
 	console.log(
-		`Version line consistent at ${expected}: ${ALL_PACKAGES.length} packages + ${CATALOG_KEYS.length} catalog keys + Cargo + natives stamp + desktop + Terminal + npm distribution leaf/companion pins + README badge + crates/*/BUILD.bazel + Cargo.lock members (verified)`,
+		`Zetacode version line consistent at ${expected}: ${ALL_PACKAGES.length} packages + ${CATALOG_KEYS.length} catalog keys + Cargo + natives stamp + README badge + crates/*/BUILD.bazel + Cargo.lock members (verified); desktop frozen, zetaide/Terminal checked by their own gates`,
 	);
 }
 

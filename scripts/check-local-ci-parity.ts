@@ -33,20 +33,13 @@ type Workflow = { jobs: Record<string, Job> };
 
 /** ci.yml jobs that must never run locally, with the reason they are cut. */
 const EXCLUDED: Record<string, string> = {
-	// Back in ci.yml with the built-in editor's payload (2026-10-17), so the
-	// job must be classified again; `editor_tests` stays retired (its Go suites
-	// went with the TTT tree, and termide_tests covers the Rust payload).
-	release_editor_packages: "release chain",
 	release_metadata: "release chain",
 	release_gate: "release chain",
 	release_binary: "release chain",
-	release_product_binaries: "release chain",
 	release_native_leaves: "release chain",
 	release_github: "release chain",
-	release_terminal: "release chain (Terminal packaging runs after the GitHub release; never local)",
 	verify_linux_upgrade: "release chain (post-release advisory; needs published release assets + docker)",
 	release_npm: "release chain",
-	release_ide_packages: "release chain",
 	release_plugin_packages: "release chain",
 	release_plugin_packages_manual: "release chain",
 	"notify-packages": "GitHub-only release dispatch (packages reusable workflow + org secret)",

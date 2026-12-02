@@ -28,6 +28,7 @@
  * the `assert-*` commands exit 1 when their action is denied.
  */
 import { compareVersions } from "../packages/utils/src/version";
+import { isOwnerReservedVersion } from "./release-lines";
 
 export const RELEASE_FREEZE = {
 	/** Historical internal build line. */
@@ -166,6 +167,50 @@ export function classifyReleaseVersion(input: string): PublishPolicyDecision {
 	};
 }
 
+/**
+ * Classify a component-line version (zetaide / Zeta Terminal). The Zetacode
+ * freeze line does not apply: a component may legitimately ship 1.0.1 while
+ * the runtime is on 1.5.x. Component releases are stable-only for now, and
+ * `1.6.0` stays behind explicit owner confirmation.
+ */
+export function classifyComponentVersion(
+	input: string,
+	options: { ownerConfirmed?: boolean } = {},
+): PublishPolicyDecision {
+	const parsed = parseReleaseVersion(input);
+	if (!parsed) {
+		return denied(
+			null,
+			"invalid",
+			`"${input}" is not an explicit stable semver (X.Y.Z); component tags carry no prerelease suffix`,
+		);
+	}
+	if (parsed.prerelease) {
+		return denied(
+			parsed.version,
+			"invalid",
+			`${parsed.version}-${parsed.prerelease} is a prerelease; component releases are stable-only until an owner policy adds a dist-tag`,
+		);
+	}
+	if (isOwnerReservedVersion(parsed.version) && options.ownerConfirmed !== true) {
+		return denied(
+			parsed.version,
+			"invalid",
+			`${parsed.version} is reserved for explicit manual owner confirmation; no component script may select it`,
+		);
+	}
+	return {
+		version: parsed.version,
+		channel: "public",
+		tagAllowed: true,
+		publishAllowed: true,
+		assetsAllowed: true,
+		requiresOverride: false,
+		overrideApplied: false,
+		reason: `${parsed.version} is a stable component release (independent of the Zetacode freeze line)`,
+	};
+}
+
 /** Resolve the release decision, including the owner override. */
 export function evaluatePublishPolicy(input: PublishPolicyInput): PublishPolicyDecision {
 	const decision = classifyReleaseVersion(input.version);
@@ -267,6 +312,32 @@ export function assertAssetsAllowed(version: string, env: Record<string, string 
 	);
 }
 
+/** Throw when a component version may not be tagged. */
+export function assertComponentTagAllowed(
+	version: string,
+	options: { ownerConfirmed?: boolean } = {},
+): PublishPolicyDecision {
+	const decision = classifyComponentVersion(version, options);
+	if (decision.tagAllowed) return decision;
+	throw new Error(`component release: refusing to tag ${decision.version ?? version}.\n  ${decision.reason}`);
+}
+
+/** Throw when a component version may not publish to npm. */
+export function assertComponentPublishAllowed(version: string, options: { ownerConfirmed?: boolean } = {}): void {
+	const decision = classifyComponentVersion(version, options);
+	if (decision.publishAllowed) return;
+	throw new Error(`component release: refusing to publish ${decision.version ?? version}.\n  ${decision.reason}`);
+}
+
+/** Throw when a component version may not upload GitHub Release assets. */
+export function assertComponentAssetsAllowed(version: string, options: { ownerConfirmed?: boolean } = {}): void {
+	const decision = classifyComponentVersion(version, options);
+	if (decision.assetsAllowed) return;
+	throw new Error(
+		`component release: refusing to upload assets for ${decision.version ?? version}.\n  ${decision.reason}`,
+	);
+}
+
 // =============================================================================
 // CLI
 // =============================================================================
@@ -295,15 +366,24 @@ if (import.meta.main) {
 	const args = process.argv.slice(2);
 	const command = args[0] ?? "decide";
 	const version = argValue(args, "--version");
+	const line = argValue(args, "--line");
 	if (!version) {
 		console.error(
-			"usage: bun scripts/release-policy.ts <decide|assert-release|assert-publish|assert-assets> --version X.Y.Z",
+			"usage: bun scripts/release-policy.ts <decide|decide-component|assert-release|assert-publish|assert-assets|assert-component-release|assert-component-publish|assert-component-assets> " +
+				"[--line zetaide|terminal] [--owner-confirmed-1.6.0] --version X.Y.Z",
 		);
 		process.exit(2);
 	}
-	const decision = evaluateFromEnv(version);
+	if (line !== null && line !== "zetaide" && line !== "terminal") {
+		console.error(`error: unknown component line "${line}" (expected zetaide|terminal)`);
+		process.exit(2);
+	}
+	const decision =
+		line !== null
+			? classifyComponentVersion(version, { ownerConfirmed: args.includes("--owner-confirmed-1.6.0") })
+			: evaluateFromEnv(version);
 
-	if (command === "decide") {
+	if (command === "decide" || command === "decide-component") {
 		if (args.includes("--json")) console.log(JSON.stringify(decision, null, 2));
 		else {
 			console.log(`release-policy: ${decision.version ?? version} -> ${decision.channel}`);
@@ -321,17 +401,22 @@ if (import.meta.main) {
 		"assert-release": { allowed: decision.tagAllowed, verb: "tag/release" },
 		"assert-publish": { allowed: decision.publishAllowed, verb: "publish" },
 		"assert-assets": { allowed: decision.assetsAllowed, verb: "upload release assets for" },
+		"assert-component-release": { allowed: decision.tagAllowed, verb: "tag/release" },
+		"assert-component-publish": { allowed: decision.publishAllowed, verb: "publish" },
+		"assert-component-assets": { allowed: decision.assetsAllowed, verb: "upload release assets for" },
 	} as const;
 	const action = actions[command as keyof typeof actions];
 	if (!action) {
-		console.error(`unknown command "${command}" (expected decide|assert-release|assert-publish|assert-assets)`);
+		console.error(
+			`unknown command "${command}" (expected decide|decide-component|assert-release|assert-publish|assert-assets|assert-component-release|assert-component-publish|assert-component-assets)`,
+		);
 		process.exit(2);
 	}
 	if (action.allowed) {
 		console.log(`release-policy: ${decision.version} may ${action.verb} — ${decision.reason}`);
 		process.exit(0);
 	}
-	console.error(`release freeze: refusing to ${action.verb} ${decision.version ?? version}.`);
+	console.error(`release policy: refusing to ${action.verb} ${decision.version ?? version}.`);
 	console.error(`  ${decision.reason}`);
 	process.exit(1);
 }

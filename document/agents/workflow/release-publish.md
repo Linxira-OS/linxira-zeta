@@ -26,8 +26,10 @@
   `Pending validation` 并带截止时间，必须在窗口内成功发布一次才会生效；逾期
   变 `Expired`。发布失败表现为 `404 Not Found - PUT ...`（v1.3.0 的
   `@linxiraos/pi-messenger` 即此）。仓库与实际执行 `npm publish` 的 workflow 必须精确匹配。
-  工作区、原生叶包和官方插件使用 `ci.yml`。Editor、TermIDE 和暂停的 zetawork 分别使用
-  `editor-publish.yml`、`ide-publish.yml`、`main-publish.yml`。用
+  工作区、原生叶包和官方插件使用 `ci.yml`。Editor 与 TermIDE 同属
+  zetaide 独立线：`zetaide-release.yml` 在 `zetaide-v*` tag 上 dispatch
+  `editor-publish.yml` / `ide-publish.yml`，实际执行 `npm publish` 的文件仍是
+  这两个；暂停的 zetawork 使用 `main-publish.yml`。用
   `bun scripts/setup-npm-trust.ts --dry-run` 查看逐包配置。
 - **新包的引导顺序固定**：先由维护者**手动**发第一个版本（npm 后台 + 2FA），
   再在 npm 后台为该包配置 repository + workflow，之后才允许 CI 自动发布。

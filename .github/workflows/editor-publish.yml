@@ -1,9 +1,9 @@
 name: Publish editor packages
-# Standalone dispatchable entry for the editor npm distribution
+# Standalone dispatchable entry for the zetaide editor npm distribution
 # (@linxiraos/editor + platform leaves). Exists so a missed or skipped editor
-# publish on a release run can be republished without re-tagging:
-# `gh workflow run editor-publish.yml`. The release pipeline runs the same
-# step in release_editor_packages; keep both in sync.
+# publish on a zetaide release can be republished without re-tagging:
+# `gh workflow run editor-publish.yml --ref zetaide-vX.Y.Z`. The
+# zetaide-release.yml workflow dispatches the same file; keep both in sync.
 #
 # The payload is Zeta's built-in editor — the editor-only entry of the vendored
 # TermIDE workspace (`termide/src/bin/termide-editor.rs`), built and committed
@@ -33,7 +33,9 @@ jobs:
          - name: Check publishable version
            run: |
               version=$(node -p "require('./editor/npm/editor/package.json').version")
-              bun scripts/release-policy.ts assert-publish --version "$version"
+              bun scripts/release-policy.ts assert-component-publish --line zetaide --version "$version"
+         - name: Verify zetaide payload version
+           run: bun scripts/check-component-versions.ts --line zetaide
          - uses: actions/setup-node@48b55a011bda9f5d6aeb4c2d9c7362e8dae4041e # v6.4.0
            with:
               node-version: "24"

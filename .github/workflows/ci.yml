@@ -238,6 +238,9 @@ jobs:
               is_release=false
               release_tag=""
               channel=stable
+              # Only a `vX.Y.Z` tag is the Zetacode line. Component tags
+              # (`zetaide-v*`, `zeta-terminal-v*`) are owned by their own
+              # workflows and never enter this release detector.
               case "${{ github.ref }}" in
                 refs/tags/v[0-9]*)
                   release_tag="${{ github.ref_name }}"
@@ -1380,98 +1383,6 @@ jobs:
               path: ~/.bun/install/cache
               key: bun-${{ runner.os }}-${{ hashFiles('**/bun.lock') }}
 
-   # Bare native binary of zetaide (the vendored termide workspace), published
-   # as a release asset for distribution repackaging: the asset file name is
-   # the target id and the Linxira pacman PKGBUILDs fetch it verbatim from
-   # releases/download/v<pkgver>/. Same artifact family as release_binary
-   # (zeta-binary-* names merged into the same release staging dir) so every
-   # asset enters SHA256SUMS.txt. No native-addon dependency — this product
-   # embeds no node addons — so this job runs purely in parallel with the test
-   # fan-out. The cargo legs compile under the workspace's own
-   # rust-toolchain.toml pin (currently 1.97.1, read at run time — the
-   # same toolchain main_tests / termide_tests gate with). Windows assets cross-compile on the Linux
-   # runner like the zeta-cli-* win32-x64 leg: cargo via the GNU target (the
-   # same "Win GNU target" method the committed npm leaf binaries are
-   # rebuilt with, no Windows runner needed).
-   #
-   # zetawork is paused (2026-11-05 ruling): its `zeta-work-*` TUI and
-   # `zetawork-gui-*` desktop legs are not built or shipped here any more, and
-   # scripts/ci-release-build-binaries.ts no longer declares them, so a stale
-   # `RELEASE_TARGETS` value naming one fails as an unknown target.
-   release_product_binaries:
-      name: "Release product binary: ${{ matrix.target_id }}"
-      # `build_desktop_archives` is the paused archives dry run: it still wants
-      # the zetaide legs the desktop packaging carries as a companion.
-      if: ${{ !cancelled() &&
-         needs.release_metadata.outputs.is-release == 'true' }}
-      needs: [release_metadata]
-      strategy:
-         fail-fast: false
-         matrix:
-            include:
-               - { os: ubuntu-22.04, platform: linux, target_id: zeta-ide-linux-x64, artifact: zeta-ide-linux-x64 }
-               - { os: ubuntu-22.04, platform: win32, target_id: zeta-ide-win-x64, artifact: zeta-ide-win-x64.exe }
-      runs-on: ${{ matrix.os }}
-      permissions:
-         contents: read
-      steps:
-         - uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10 # v6.0.3
-         # The build script statically imports the coding-agent compile
-         # helper, so the workspace install runs even though these legs
-         # never bundle the CLI.
-         - uses: ./.github/actions/bun-install
-         - name: Install mingw-w64 cross toolchain
-           if: matrix.platform == 'win32'
-           run: |
-              sudo apt-get update
-              # mingw-w64: GNU cross toolchain (linker + cc auto-detection);
-              # nasm: aws-lc-sys (pulled in by russh through the vendored
-              # termide crates) assembles its windows-gnu crypto sources.
-              sudo apt-get install -y --no-install-recommends mingw-w64 nasm
-         # `termide/` is the only active Rust workspace for this matrix.
-         - name: Resolve Rust toolchain pin
-           id: rust-pin
-           run: |
-              channel="$(sed -n 's/^channel *= *"\(.*\)"/\1/p' termide/rust-toolchain.toml | head -1)"
-              if [ -z "$channel" ]; then
-                 echo "::error::termide/rust-toolchain.toml has no channel pin"
-                 exit 1
-              fi
-              echo "channel=$channel" >> "$GITHUB_OUTPUT"
-         - uses: dtolnay/rust-toolchain@master
-           with:
-              toolchain: ${{ steps.rust-pin.outputs.channel }}
-              components: rustfmt, clippy
-              targets: ${{ matrix.platform == 'win32' && 'x86_64-pc-windows-gnu' || 'x86_64-unknown-linux-gnu' }}
-         - uses: Swatinem/rust-cache@v2
-           with:
-              workspaces: termide
-         - name: Build release product binary
-           env:
-              RELEASE_TARGETS: ${{ matrix.target_id }}
-              # GNU cross linker for the cargo win32 legs; unset (empty) on
-              # native Linux legs where cargo uses the default host linker.
-              CARGO_TARGET_X86_64_PC_WINDOWS_GNU_LINKER: ${{ matrix.platform == 'win32' && 'x86_64-w64-mingw32-gcc' || '' }}
-           run: bun run ci:release:build-binaries
-         # zetaide: --version short-circuits before any terminal setup
-         # (termide flag parse), so a bare runner probe is safe. Windows
-         # assets are cross-built — nothing on the Linux runner can exec them
-         # (same policy as the zeta-cli-* win32-x64 leg).
-         - name: Verify Windows icon resources
-           if: matrix.platform == 'win32'
-           run: bun scripts/check-windows-icons.ts --binaries "packages/coding-agent/binaries/${{ matrix.artifact }}"
-         - name: Smoke release product binary
-           if: matrix.platform == 'linux'
-           run: |
-              runtime_dir="$(mktemp -d)"
-              HOME="$runtime_dir/home" XDG_DATA_HOME="$runtime_dir/xdg" "packages/coding-agent/binaries/${{ matrix.artifact }}" --version
-         - name: Upload release product binary artifact
-           uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
-           with:
-              name: zeta-binary-${{ matrix.target_id }}
-              path: packages/coding-agent/binaries/${{ matrix.target_id }}*
-              if-no-files-found: error
-
    # PAUSED (user ruling 2026-11-05: zetawork suspended, roadmap P0). This job
    # is dispatch-only now — a release never runs it and release_github no
    # longer waits on it, so the installer/AppImage/Arch archives are not
@@ -1557,12 +1468,12 @@ jobs:
       if: ${{ needs.release_metadata.outputs.is-release == 'true' && !cancelled() &&
          needs.release_metadata.outputs.assets-allowed == 'true' &&
          needs.release_gate.result == 'success' &&
-         needs.release_binary.result == 'success' &&
-         needs.release_product_binaries.result == 'success' }}
+         needs.release_binary.result == 'success' }}
       # Work Studio / desktop / zetawork have left the release surface (ADR-0100).
-      # This job uploads only the CLI binaries, zetaide, the relay extension, the
-      # example-plugin zip and the root texts.
-      needs: [release_metadata, release_gate, release_binary, release_product_binaries]
+      # zetaide and Terminal ship their own GitHub Releases from their own
+      # workflows; this release carries only the CLI binaries, the relay
+      # extension, the example-plugin zip and the root texts.
+      needs: [release_metadata, release_gate, release_binary]
       runs-on: ubuntu-22.04
       permissions:
          contents: write
@@ -1632,12 +1543,6 @@ jobs:
                 echo "::error::Expected at least 3 zeta-cli-* binaries, found $count"
                 missing=1
               fi
-              product_count=$(ls packages/coding-agent/binaries/zeta-ide-* 2>/dev/null | wc -l)
-              if [ "$product_count" -lt 2 ]; then
-                # Product matrix: zetaide linux+win only (release_product_binaries).
-                echo "::error::Expected at least 2 zeta-ide-* product binaries, found $product_count"
-                missing=1
-              fi
               plugin_zips=$(ls plugins/dist/zeta-plugin-example-*.zip 2>/dev/null | wc -l)
               if [ "$plugin_zips" -lt 1 ]; then
                 # The example-plugin environment (zeta-plugin-example-<version>.zip)
@@ -1655,7 +1560,6 @@ jobs:
            run: |
               bun run ci:release:checksums SHA256SUMS.txt \
                 packages/coding-agent/binaries/zeta-cli-* \
-                packages/coding-agent/binaries/zeta-ide-* \
                 packages/browser-relay/dist/zeta-browser-relay-extension.zip \
                 plugins/dist/zeta-plugin-example-*.zip \
                 packaging/package-linkage.json \
@@ -1668,7 +1572,6 @@ jobs:
               prerelease: ${{ needs.release_metadata.outputs.channel == 'canary' }}
               files: |
                  packages/coding-agent/binaries/zeta-cli-*
-                 packages/coding-agent/binaries/zeta-ide-*
                  packages/browser-relay/dist/zeta-browser-relay-extension.zip
                  plugins/dist/zeta-plugin-example-*.zip
                  packaging/package-linkage.json
@@ -1763,17 +1666,6 @@ jobs:
                     --component "$COMPONENT_C" --component "$COMPONENT_IDE" \
                     --expect-old "$OLD_VER" --expect-new "$NEW_VER"
                 '
-
-   release_terminal:
-      name: Package Terminal assets
-      needs: [release_metadata, release_github]
-      if: ${{ needs.release_metadata.outputs.is-release == 'true' && !cancelled() &&
-         needs.release_github.result == 'success' }}
-      permissions:
-         contents: write
-      uses: ./.github/workflows/terminal-release.yml
-      with:
-         tag: ${{ needs.release_metadata.outputs.release-tag }}
 
    release_npm:
       name: Publish to npm
@@ -2016,105 +1908,6 @@ jobs:
            # tray queue/wakeup tests were never compiled. This step runs the
            # same tests with the features the release binary ships.
            run: cargo test -p zetawork-gui --features tray,os-notify
-
-   # Publishes the built-in editor's npm distribution (@linxiraos/editor plus
-   # its windows/linux x64 platform leaves) on release tags via npm trusted
-   # publishing, dispatching the dedicated editor-publish.yml so the OIDC
-   # claim matches the workflow binding (same lesson as v1.1.19's editor
-   # E404). The payload binaries are built and committed in termide/ before
-   # the tag (termide/VENDOR.md's rebuild recipe) — this job publishes what
-   # the leaves carry. Does not gate the GitHub release itself (same policy as
-   # the other package legs).
-
-   release_editor_packages:
-      name: Publish editor npm packages
-      if: ${{ needs.release_metadata.outputs.is-release == 'true' && !cancelled() &&
-         needs.release_metadata.outputs.publish-allowed == 'true' &&
-         needs.release_gate.result == 'success' &&
-         !inputs.skip_npm }}
-      # npm Trusted Publisher binds the workflow file that EXECUTES the
-      # publish. A `uses:` call keeps editor-publish.yml as the callee, but
-      # the OIDC claim still names the caller (ci.yml) — v1.1.19's E404. So
-      # dispatch the dedicated workflow instead and wait for it: the publish
-      # truly runs inside editor-publish.yml, matching the binding, and the
-      # same file keeps serving manual republishes via `gh workflow run`.
-      needs: [release_metadata, release_gate]
-      runs-on: ubuntu-22.04
-      permissions:
-         contents: read
-         actions: write
-      steps:
-         - uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10 # v6.0.3
-         - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
-         - name: Dispatch editor-publish.yml and wait for it
-           env:
-              GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-           run: |
-              set -euo pipefail
-              gh workflow run editor-publish.yml --ref "${GITHUB_REF_NAME}"
-              rid=""
-              for _ in $(seq 1 30); do
-                 sleep 10
-                 rid=$(gh run list --workflow=editor-publish.yml --branch "${GITHUB_REF_NAME}" --limit 1 --json databaseId --jq '.[0].databaseId' 2>/dev/null || true)
-                 [ -n "$rid" ] && break
-              done
-              if [ -z "$rid" ]; then
-                 echo "::error::editor-publish run never appeared"
-                 exit 1
-              fi
-              gh run watch "$rid" --exit-status --interval 15
-
-   # Publishes the zeta workbench npm distribution (@linxiraos/main plus its
-   # windows/linux x64 platform leaves) on release tags via npm trusted
-   # publishing, dispatching main-publish.yml so the OIDC claim matches the
-   # workflow binding (same lesson as v1.1.19's editor E404).
-   #
-   # The launcher pins zetacode (@linxiraos/zeta) and zetaide
-   # (@linxiraos/ide) as its same-line companions, so it must publish LAST:
-   # npm install of the workbench resolves those pins, and a launcher that
-   # lands before its companions exists only as an install with two missing
-   # commands (optionalDependencies skip silently). Hence the needs below —
-   # scripts/check-workbench-bundles.ts holds this edge.
-
-   # Publishes the vendored termide (zetaide) npm distribution
-   # (@linxiraos/ide plus its windows/linux x64 platform leaves) on release
-   # tags via npm trusted publishing, dispatching the dedicated
-   # ide-publish.yml so the OIDC claim matches the workflow binding (same
-   # lesson as v1.1.19's editor E404). Does not gate the GitHub release
-   # itself (same policy as the other package legs). 1.3.0 ships zetaide, so
-   # this leg stays in the release chain.
-
-   release_ide_packages:
-      name: Publish ide npm packages
-      if: ${{ needs.release_metadata.outputs.is-release == 'true' && !cancelled() &&
-         needs.release_metadata.outputs.publish-allowed == 'true' &&
-         needs.release_gate.result == 'success' &&
-         !inputs.skip_npm }}
-      needs: [release_metadata, release_gate]
-      runs-on: ubuntu-22.04
-      permissions:
-         contents: read
-         actions: write
-      steps:
-         - uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10 # v6.0.3
-         - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
-         - name: Dispatch ide-publish.yml and wait for it
-           env:
-              GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-           run: |
-              set -euo pipefail
-              gh workflow run ide-publish.yml --ref "${GITHUB_REF_NAME}"
-              rid=""
-              for _ in $(seq 1 30); do
-                 sleep 10
-                 rid=$(gh run list --workflow=ide-publish.yml --branch "${GITHUB_REF_NAME}" --limit 1 --json databaseId --jq '.[0].databaseId' 2>/dev/null || true)
-                 [ -n "$rid" ] && break
-              done
-              if [ -z "$rid" ]; then
-                 echo "::error::ide-publish run never appeared"
-                 exit 1
-              fi
-              gh run watch "$rid" --exit-status --interval 15
 
    # Publishes the standalone web-ui package (@linxiraos/zeta-web) on release
    # tags via npm trusted publishing. The publish leg lives INSIDE ci.yml rather

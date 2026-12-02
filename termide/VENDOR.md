@@ -35,7 +35,7 @@
 | 29 | `src/main.rs` | **CLI 展示名**：`#[command(name = "termide", about = "Terminal IDE")]` → `name = "zetaide"`、`about = "Linxira Zeta IDE"`；`--help` 的 `Usage:` 行原本印上游 `termide.exe` | 上游写自家产品名 | **保留**（Zeta 2026-10-22：`zetaide --help` 是对外品牌面，与偏离 28 的窗口标题同一决定） | 2026-10-22 |
 
 | 30 | `build.rs`、`assets/termide.rc`（新增） | **Windows PE 图标**：为 `termide` / `termide-editor` 编入与 zetawork 共用的 `icon.ico`；上游无 Windows 资源，Explorer/安装器原本显示通用图标。`build.rs` 把模板里的 `@ZETA_ICON@` 换成绝对路径再交给 windres（旧版 windres 按 CWD 解析 `ICON`，新版按 rc 文件目录解析，绝对路径两边都对） | 上游无此物 | **保留**（Zeta 2026-10-25：所有 Zeta 主 exe 同一 logo，名称区分产品；release windows-gnu 缺 windres 时构建失败，避免发无图标二进制） | 2026-10-25 |
-| 35 | `build.rs`、`src/main.rs`、`src/editor_entry.rs` | **`--version` 显示 Zeta 产品线**：Cargo workspace 保持本次上游 `0.49.0`（便于后续快照重放）；`build.rs` 从根 `package.json` 读取 Zeta 版本，注入 `ZETA_DISPLAY_VERSION`，`zetaide --version` / `termide-editor --version` 输出 `1.4.x (termide 0.49.0)` | 上游只显示自身 crate 版本 | **保留**（Zeta 2026-10-25：IDE 是 Zeta 产品，但 vendored 内部版本不追 Zeta 线） | 2026-10-25 |
+| 35 | `build.rs`、`src/main.rs`、`src/editor_entry.rs` | **`--version` 显示 zetaide 产品线**：Cargo workspace 保持本次上游 `0.49.0`（便于后续快照重放）；`build.rs` 从 `termide/npm/ide/package.json` 读取 zetaide 版本，注入 `ZETA_DISPLAY_VERSION`，`zetaide --version` / `termide-editor --version` 输出 `1.5.x (termide 0.49.0)` | 上游只显示自身 crate 版本 | **保留**（2026-12-02：zetaide 独立发版，版本源不再是 Zetacode 的 `packages/coding-agent/package.json`） | 2026-10-25 |
 
 ## 与仓库其余部分的关系
 
@@ -241,7 +241,7 @@ linux 叶子要在一个 **native checkout(clone)** 里构建(旧的 0.38.0 叶�
 | 32 | panic 现场捕获 + `logger::file_path()` | **保留**；0.49 把版本 stamp 从 `crates/core/build.rs`（上游删除）移到根 `build.rs`——根 `build.rs` 现同时做 `TERMIDE_VERSION` stamp 和 Zeta 图标/`ZETA_DISPLAY_VERSION`；**stamp 陷阱改为根 `build.rs`** |
 | 33 | `project_key` 保留卷名 + 迁移 | **保留**（上游 project 层新增 claim/lease，未冲突） |
 | 34 | Windows dead-code `cfg` 门 | **保留** |
-| 35 | `--version` 显示 Zeta 产品线 | **保留**：workspace 版本随上游 `0.49.0`，`ZETA_DISPLAY_VERSION` 输出 `1.4.x (termide 0.49.0)`；`termide-editor` 同 |
+| 35 | `--version` 显示 zetaide 产品线 | **保留**：workspace 版本随上游 `0.49.0`，`ZETA_DISPLAY_VERSION` 读 `termide/npm/ide/package.json` 并输出 `1.5.x (termide 0.49.0)`；`termide-editor` 同 |
 
 - 0.49 新增代码的 1.97.1 clippy 修（本机 Windows GNU `-D warnings` 实际驱动）：
   `agent-mcp`/`dir_tree`/`panel-agent` 的 `sort_by` → `sort_by_key(Reverse(..))`；

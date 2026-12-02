@@ -1,93 +1,144 @@
-name: Terminal release assets
+name: Terminal release
 
-# Terminal has its own npm/Go toolchain, so it packages independently and
-# attaches the resulting installers to the Zeta GitHub Release that triggered
-# this workflow. The upstream Wave publish workflow is intentionally not used:
-# Zeta ships its own product identity and release bucket.
+# Zeta Terminal is an independent product line. It packages the Electron/Go
+# fork on its own `zeta-terminal-vX.Y.Z` tag and creates its own GitHub
+# Release; nothing here attaches assets to the Zetacode `v*` release
+# (supersedes ADR-0107 decision 3). The upstream Wave publish workflow is
+# intentionally not used: Zeta ships its own product identity.
 on:
-  release:
-    types: [published]
-  workflow_dispatch:
-    inputs:
-      tag:
-        description: Existing release tag to attach Terminal assets to
-        required: true
-        type: string
-  workflow_call:
-    inputs:
-      tag:
-        description: Release tag to attach Terminal assets to
-        required: true
-        type: string
+   push:
+      tags: ["zeta-terminal-v*"]
+   workflow_dispatch:
+      inputs:
+         tag:
+            description: "Existing zeta-terminal-vX.Y.Z tag to build and release"
+            required: true
+            type: string
 
 permissions:
-  contents: write
+   contents: write
 
 concurrency:
-  group: terminal-release-${{ github.event.release.tag_name || inputs.tag }}
-  cancel-in-progress: false
+   group: terminal-release-${{ inputs.tag || github.ref_name }}
+   cancel-in-progress: false
 
 jobs:
-  package:
-    name: Package Terminal (${{ matrix.platform }})
-    runs-on: ${{ matrix.runner }}
-    timeout-minutes: 60
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - platform: linux-x64
-            runner: ubuntu-22.04
-            build_args: "--linux zip"
-          - platform: win-x64
-            runner: windows-latest
-            build_args: "--win zip"
-    env:
-      WAVETERM_SKIP_APP_DEPS: "1"
-      GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-    steps:
-      - uses: actions/checkout@v4
-        with:
-          ref: ${{ inputs.tag || github.event.release.tag_name || github.ref }}
-          fetch-depth: 0
-      - uses: actions/setup-node@v4
-        with:
-          node-version: 22
-          cache: npm
-          cache-dependency-path: terminal/package-lock.json
-      - uses: actions/setup-go@v5
-        with:
-          go-version-file: terminal/go.mod
-          cache-dependency-path: terminal/go.sum
-      - uses: arduino/setup-task@v2
-        with:
-          version: 3.x
-          repo-token: ${{ secrets.GITHUB_TOKEN }}
-      - name: Install Zig (CGO cross-linker)
-        uses: mlugg/setup-zig@v2
-      - name: Install dependencies
-        working-directory: terminal
-        run: npm ci --no-audit --no-fund
-      - name: Build frontend and backend
-        working-directory: terminal
-        run: |
-          npm run build:prod
-          task build:backend
-          task build:tsunamiscaffold
-        shell: bash
-      - name: Package
-        working-directory: terminal
-        run: npm exec electron-builder -- -c electron-builder.config.cjs -p never ${{ matrix.build_args }}
-        shell: bash
-      - name: Attach to release
-        working-directory: terminal
-        shell: bash
-        run: |
-          tag="${{ github.event.release.tag_name || inputs.tag }}"
-          shopt -s nullglob
-          assets=(make/*.zip make/*.exe make/*.AppImage)
-          if [ ${#assets[@]} -eq 0 ]; then
-            echo "no Terminal package artifacts produced" >&2
-            exit 1
-          fi
-          gh release upload "$tag" "${assets[@]}" --clobber
+   package:
+      name: Package Terminal (${{ matrix.platform }})
+      runs-on: ${{ matrix.runner }}
+      timeout-minutes: 60
+      strategy:
+         fail-fast: false
+         matrix:
+            include:
+               - platform: linux-x64
+                 runner: ubuntu-22.04
+                 build_args: "--linux zip"
+               - platform: win-x64
+                 runner: windows-latest
+                 build_args: "--win zip"
+      env:
+         WAVETERM_SKIP_APP_DEPS: "1"
+         GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      steps:
+         - uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10 # v6.0.3
+           with:
+              ref: ${{ inputs.tag || github.ref }}
+              fetch-depth: 0
+         - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+         - uses: actions/setup-node@48b55a011bda9f5d6aeb4c2d9c7362e8dae4041e # v6.4.0
+           with:
+              node-version: 22
+              cache: npm
+              cache-dependency-path: terminal/package-lock.json
+         - uses: actions/setup-go@v5
+           with:
+              go-version-file: terminal/go.mod
+              cache-dependency-path: terminal/go.sum
+         - uses: arduino/setup-task@v2
+           with:
+              version: 3.x
+              repo-token: ${{ secrets.GITHUB_TOKEN }}
+         - name: Install Zig (CGO cross-linker)
+           uses: mlugg/setup-zig@v2
+         - name: Verify the tag owns the Terminal line
+           shell: bash
+           run: |
+              set -euo pipefail
+              tag="${{ inputs.tag || github.ref_name }}"
+              bun scripts/release-lines.ts resolve-tag "$tag" --line terminal --github-output
+              version="${tag#zeta-terminal-v}"
+              bun scripts/check-component-versions.ts --line terminal --version "$version"
+         - name: Install dependencies
+           working-directory: terminal
+           run: npm ci --no-audit --no-fund
+         - name: Build frontend and backend
+           working-directory: terminal
+           run: |
+              npm run build:prod
+              task build:backend
+              task build:tsunamiscaffold
+           shell: bash
+         - name: Package
+           working-directory: terminal
+           run: npm exec electron-builder -- -c electron-builder.config.cjs -p never ${{ matrix.build_args }}
+           shell: bash
+         - name: Upload Terminal package
+           uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+           with:
+              name: terminal-${{ matrix.platform }}
+              path: terminal/make/*.zip
+              if-no-files-found: error
+
+   create_release:
+      name: Create Terminal GitHub Release
+      needs: [package]
+      runs-on: ubuntu-22.04
+      permissions:
+         contents: write
+      steps:
+         - uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10 # v6.0.3
+           with:
+              ref: ${{ inputs.tag || github.ref }}
+         - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+         - name: Download Terminal packages
+           uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
+           with:
+              pattern: terminal-*
+              path: terminal/make
+              merge-multiple: true
+         - name: Preflight Terminal assets
+           run: |
+              set -euo pipefail
+              version="${{ inputs.tag || github.ref_name }}"
+              version="${version#zeta-terminal-v}"
+              linux_count=$(ls terminal/make/linxira-zeta-terminal-linux-x64-*.zip 2>/dev/null | wc -l)
+              win_count=$(ls terminal/make/linxira-zeta-terminal-win-x64-*.zip 2>/dev/null | wc -l)
+              if [ "$linux_count" -lt 1 ] || [ "$win_count" -lt 1 ]; then
+                 echo "::error::Expected Linux and Windows Terminal zips for ${version} (linux=${linux_count} win=${win_count})"
+                 exit 1
+              fi
+              for asset in terminal/make/*.zip; do
+                 if ! echo "$asset" | grep -q -- "-${version}.zip$"; then
+                    echo "::error::Terminal asset $asset does not carry the tag version ${version}"
+                    exit 1
+                 fi
+              done
+         - name: Generate checksums
+           run: |
+              bun run ci:release:checksums SHA256SUMS.txt \
+                terminal/make/*.zip \
+                LICENSE \
+                THIRD-PARTY-NOTICES.txt
+         - name: Create Terminal GitHub Release
+           uses: softprops/action-gh-release@3bb12739c298aeb8a4eeaf626c5b8d85266b0e65 # v2.6.2
+           with:
+              tag_name: ${{ inputs.tag || github.ref_name }}
+              name: Zeta Terminal ${{ inputs.tag || github.ref_name }}
+              files: |
+                 terminal/make/*.zip
+                 LICENSE
+                 THIRD-PARTY-NOTICES.txt
+                 SHA256SUMS.txt
+              generate_release_notes: true
+              make_latest: false

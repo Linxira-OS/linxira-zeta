@@ -821,13 +821,12 @@ const MAIN_NPM_DIRS = ["main/npm/main-windows-x64", "main/npm/main-linux-x64", "
  * reach for a separate global install.
  *
  * They are **not published here**: each has its own trusted-publisher
- * workflow (`release_npm` → @linxiraos/zeta, `release_ide_packages` →
- * @linxiraos/ide), and `release_main_packages` is ordered after both in
- * ci.yml (`scripts/check-workbench-bundles.ts` holds that edge). What this
- * leg must guarantee is that the tree it is about to publish actually carries
- * them at the launcher's version — a launcher whose pins point at packages
- * this tree does not carry installs with two silently missing commands,
- * because optionalDependencies never fail an install.
+ * workflow (`release_npm` → @linxiraos/zeta, `zetaide-release.yml` →
+ * @linxiraos/ide), and a workbench revival must be ordered after both. What
+ * this leg must guarantee is that the tree it is about to publish actually
+ * carries them at the launcher's version — a launcher whose pins point at
+ * packages this tree does not carry installs with two silently missing
+ * commands, because optionalDependencies never fail an install.
  */
 const MAIN_COMPANIONS: ReadonlyArray<{
 	dir: string;

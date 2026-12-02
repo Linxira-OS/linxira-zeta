@@ -156,10 +156,13 @@ describe("release asset surfaces", () => {
 	const checksums = stepRun("release_github", "Generate checksums");
 	const preflight = stepRun("release_github", "Preflight release assets");
 
-	it("uploads, hashes and preflights the same families", () => {
+	const workflowAt = (rel: string): Workflow => parse(fs.readFileSync(path.join(ROOT, rel), "utf8")) as Workflow;
+	const fileList = (workflowFile: Workflow, job: string, step: string): string =>
+		String(workflowFile.jobs?.[job]?.steps?.find(candidate => candidate.name === step)?.with?.files ?? "");
+
+	it("uploads, hashes and preflights the same Zetacode families", () => {
 		for (const family of [
 			`${STAGED_DIR}/zeta-cli-*`,
-			`${STAGED_DIR}/zeta-ide-*`,
 			"packages/browser-relay/dist/zeta-browser-relay-extension.zip",
 			"plugins/dist/zeta-plugin-example-*.zip",
 			"LICENSE",
@@ -168,6 +171,15 @@ describe("release asset surfaces", () => {
 			expect(upload).toContain(family);
 			expect(checksums).toContain(family);
 		}
+	});
+
+	it("keeps zetaide and Terminal assets off the Zetacode release", () => {
+		for (const foreign of [`${STAGED_DIR}/zeta-ide-*`, "linxira-zeta-terminal-*"]) {
+			expect(upload).not.toContain(foreign);
+			expect(checksums).not.toContain(foreign);
+			expect(preflight).not.toContain(foreign);
+		}
+		expect(preflight).toContain("packages/browser-relay/dist/zeta-browser-relay-extension.zip");
 	});
 
 	it("leaves the paused zetawork families off every release surface", () => {
@@ -190,5 +202,44 @@ describe("release asset surfaces", () => {
 		);
 		expect(preflight).toContain("plugins/dist/zeta-plugin-example-*.zip");
 		expect(preflight).toContain("packages/browser-relay/dist/zeta-browser-relay-extension.zip");
+	});
+
+	it("removes the zetaide and Terminal release jobs from the Zetacode workflow", () => {
+		for (const job of [
+			"release_product_binaries",
+			"release_editor_packages",
+			"release_ide_packages",
+			"release_terminal",
+		]) {
+			expect(workflow.jobs?.[job]).toBeUndefined();
+		}
+	});
+
+	it("owns zetaide binaries, npm dispatches and release assets in its own workflow", () => {
+		const zetaide = workflowAt(".github/workflows/zetaide-release.yml");
+		expect(Object.keys(zetaide.jobs ?? {})).toEqual(
+			expect.arrayContaining(["build_binaries", "publish_packages", "create_release"]),
+		);
+		expect(fileList(zetaide, "create_release", "Create zetaide GitHub Release")).toContain(
+			`${STAGED_DIR}/zeta-ide-*`,
+		);
+		expect(fileList(zetaide, "create_release", "Create zetaide GitHub Release")).not.toContain("zeta-cli-");
+		const publish = zetaide.jobs?.publish_packages?.steps?.find(
+			step => step.name === "Dispatch editor-publish.yml and ide-publish.yml",
+		)?.run;
+		expect(publish).toContain("editor-publish.yml");
+		expect(publish).toContain("ide-publish.yml");
+		expect(publish).toContain('--ref "$TAG"');
+	});
+
+	it("creates the Terminal release on zeta-terminal-v* with only Terminal zips", () => {
+		const terminal = workflowAt(".github/workflows/terminal-release.yml");
+		const releaseFiles = fileList(terminal, "create_release", "Create Terminal GitHub Release");
+		expect(releaseFiles).toContain("terminal/make/*.zip");
+		expect(releaseFiles).not.toContain("zeta-cli-");
+		expect(releaseFiles).not.toContain("zeta-ide-");
+		const trigger = fs.readFileSync(path.join(ROOT, ".github/workflows/terminal-release.yml"), "utf8");
+		expect(trigger).toMatch(/tags:\s*\["zeta-terminal-v\*"\]/u);
+		expect(trigger).toMatch(/tag_name:\s*\$\{\{\s*inputs\.tag \|\| github\.ref_name\s*\}\}/u);
 	});
 });
