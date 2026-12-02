@@ -193,6 +193,12 @@ function main(): void {
 	// Desktop rides the same line (electron-builder + ZETA_APP_VERSION read it).
 	const desktopVersion = readVersion("desktop/package.json");
 	if (desktopVersion !== expected) problems.push(`desktop/package.json: ${desktopVersion} != ${expected}`);
+	// Terminal is its own Electron/npm toolchain; its zip name and app version
+	// come from these manifests.
+	for (const manifestPath of ["terminal/package.json", "terminal/package-lock.json"]) {
+		const terminalVersion = readVersion(manifestPath);
+		if (terminalVersion !== expected) problems.push(`${manifestPath}: ${terminalVersion} != ${expected}`);
+	}
 
 	// Vendored npm distributions (scripts/npm-distributions.ts): the launcher
 	// package, its platform leaves, and the launcher's exact
@@ -299,7 +305,7 @@ function main(): void {
 		process.exit(1);
 	}
 	console.log(
-		`Version line consistent at ${expected}: ${ALL_PACKAGES.length} packages + ${CATALOG_KEYS.length} catalog keys + Cargo + natives stamp + desktop + npm distribution leaf/companion pins + README badge + crates/*/BUILD.bazel + Cargo.lock members (verified)`,
+		`Version line consistent at ${expected}: ${ALL_PACKAGES.length} packages + ${CATALOG_KEYS.length} catalog keys + Cargo + natives stamp + desktop + Terminal + npm distribution leaf/companion pins + README badge + crates/*/BUILD.bazel + Cargo.lock members (verified)`,
 	);
 }
 

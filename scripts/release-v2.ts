@@ -176,9 +176,18 @@ async function assertConsistency(version: string): Promise<void> {
 		const pkgJson = await Bun.file(`${pkg}/package.json`).json();
 		if (pkgJson.version !== version) problems.push(`${pkg}: ${pkgJson.version} != ${version}`);
 	}
-	for (const manifestPath of ["desktop/package.json", "desktop/package-lock.json"]) {
+	for (const manifestPath of [
+		"desktop/package.json",
+		"desktop/package-lock.json",
+		"terminal/package.json",
+		"terminal/package-lock.json",
+	]) {
 		const manifest = await Bun.file(manifestPath).json();
 		if (manifest.version !== version) problems.push(`${manifestPath}: ${manifest.version} != ${version}`);
+		const rootManifest = manifest.packages?.[""];
+		if (rootManifest && rootManifest.version !== version) {
+			problems.push(`${manifestPath} packages[""]: ${rootManifest.version} != ${version}`);
+		}
 	}
 
 	// Vendored npm distributions: launcher, platform leaves and same-line
@@ -562,7 +571,10 @@ async function cmdRelease(versionArg: string, watch: boolean, noCiWait: boolean,
 	// rust targets carry a `version` attr printed in bazel logs and cache keys;
 	// check-version-consistency.ts fails the release while they lag the line.
 	console.log("Updating crates/*/BUILD.bazel bazel-face versions...");
-	for (const buildFile of await Array.fromAsync(new Glob("crates/*/BUILD.bazel"))) {
+	const crateDirs = Array.fromAsync(new Glob("crates/*").scan({ cwd: "." }));
+	for await (const crateDir of crateDirs) {
+		const buildFile = `${crateDir}/BUILD.bazel`;
+		if (!(await Bun.file(buildFile).exists())) continue;
 		const text = await Bun.file(buildFile).text();
 		const next = text.replace(/^([ \t]+version = ")[^"]+(")/gm, `$1${version}$2`);
 		if (next !== text) await Bun.write(buildFile, next);
@@ -596,16 +608,27 @@ async function cmdRelease(versionArg: string, watch: boolean, noCiWait: boolean,
 	}
 
 	// Step 3: desktop shell (package.json + package-lock.json root version).
-	console.log("Updating desktop version...");
-	for (const manifestPath of ["desktop/package.json", "desktop/package-lock.json"]) {
-		const manifest = await Bun.file(manifestPath).json();
+	console.log("Updating desktop and Terminal versions...");
+	for (const manifestPath of [
+		"desktop/package.json",
+		"desktop/package-lock.json",
+		"terminal/package.json",
+		"terminal/package-lock.json",
+	]) {
+		const raw = await Bun.file(manifestPath).text();
+		const manifest = JSON.parse(raw);
 		manifest.version = version;
 		// package-lock.json also embeds the version at packages[""]; npm ci
 		// only reads the root, but keeping both in sync avoids drift.
-		if (manifestPath === "desktop/package-lock.json" && manifest.packages?.[""]) {
+		if (manifestPath.endsWith("package-lock.json") && manifest.packages?.[""]) {
 			manifest.packages[""].version = version;
 		}
-		await Bun.write(manifestPath, `${JSON.stringify(manifest, null, 2)}\n`);
+		// Terminal's manifests are 4-space indented; preserve the file's own
+		// indentation and newline style instead of rewriting it.
+		const indent = /^([ \t]+)"/m.exec(raw)?.[1] ?? "	";
+		const eol = raw.includes("\r\n") ? "\r\n" : "\n";
+		const body = JSON.stringify(manifest, null, indent).replace(/\n/g, eol);
+		await Bun.write(manifestPath, raw.endsWith(eol) ? `${body}${eol}` : body);
 	}
 
 	// Step 3a: the package-linkage manifest records the desktop shell version
