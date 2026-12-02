@@ -110,7 +110,8 @@ fn main() {
 /// workspace itself stays on the upstream TermIDE version, and the zetaide
 /// line is independent of the Zetacode runtime version.
 fn zeta_version(manifest_dir: &Path) -> Option<String> {
-    let text = fs::read_to_string(manifest_dir.join("npm").join("ide").join("package.json")).ok()?;
+    let text =
+        fs::read_to_string(manifest_dir.join("npm").join("ide").join("package.json")).ok()?;
     let key = "\"version\"";
     let after_key = &text[text.find(key)? + key.len()..];
     let after_colon = &after_key[after_key.find(':')? + 1..];

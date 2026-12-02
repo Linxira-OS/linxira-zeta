@@ -63,8 +63,8 @@ describe("line registry scope", () => {
 			expect(entry.scopeKey).not.toBe("releases");
 			expect(entry.releaseWorkflow).not.toBe(".github/workflows/ci.yml");
 		}
-		expect(RELEASE_LINES.zetacode.tagPrefix).toBe("v");
-		expect(RELEASE_LINES.zetacode.scopeKey).toBe("releases");
+		expect(RELEASE_LINES["zetacode"].tagPrefix).toBe("v");
+		expect(RELEASE_LINES["zetacode"].scopeKey).toBe("releases");
 		expect(RELEASE_LINES.zetaide.manifests).toContain("editor/npm/editor/package.json");
 		expect(RELEASE_LINES.zetaide.manifests).toContain("termide/npm/ide/package.json");
 		expect(RELEASE_LINES.terminal.lockManifests).toContain("terminal/package-lock.json");
