@@ -12,7 +12,7 @@
  * and SVG sized by the container.
  */
 
-import { memo, useCallback, useMemo, useSyncExternalStore, type CSSProperties } from "react";
+import { memo, useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore, type CSSProperties } from "react";
 import { createPortal } from "react-dom";
 import type { TermWrap } from "../termwrap";
 import { evaluateAmbientEligibility, type AmbientEligibility } from "./ambient-eligibility";
@@ -208,7 +208,21 @@ function AmbientPlant({ plant }: { plant: AmbientPlantConfig }) {
  * The scene itself. Exported so tests can render its static markup; its only
  * animation is CSS, and no code path here touches focus or input.
  */
-export const AmbientTank = memo(function AmbientTank({ dark, reduceMotion }: { dark: boolean; reduceMotion: boolean }) {
+export interface AmbientFeed {
+	readonly id: number;
+	readonly x: number;
+	readonly y: number;
+}
+
+export const AmbientTank = memo(function AmbientTank({
+	dark,
+	reduceMotion,
+	feeds = [],
+}: {
+	dark: boolean;
+	reduceMotion: boolean;
+	feeds?: readonly AmbientFeed[];
+}) {
 	return (
 		<div
 			className="term-ambient"
@@ -267,6 +281,13 @@ export const AmbientTank = memo(function AmbientTank({ dark, reduceMotion }: { d
 			</svg>
 			<div className="term-ambient-vignette" />
 			<div className="term-ambient-scan" />
+			{feeds.map(feed => (
+				<span key={feed.id} className="term-ambient-feed" style={{ left: feed.x, top: feed.y }}>
+					<span>✶</span>
+					<span>·</span>
+					<span>✧</span>
+				</span>
+			))}
 		</div>
 	);
 });
@@ -289,7 +310,35 @@ export function TermAmbient({ termWrap }: { termWrap: TermWrap | null }) {
 		() => (snapshot ? evaluateAmbientEligibility(snapshot) : null),
 		[snapshot],
 	);
+	const [feeds, setFeeds] = useState<readonly AmbientFeed[]>([]);
+	const feedId = useRef(0);
+
+	useEffect(() => {
+		if (!container || !eligibility?.eligible) {
+			setFeeds([]);
+			return;
+		}
+		const onPointerDown = (event: PointerEvent): void => {
+			if (event.button !== 0) return;
+			const target = event.target as HTMLElement | null;
+			if (target?.closest("button, input, textarea, a, [role='button'], [role='link'], .tsp-field, [data-tsp-region='dock']")) {
+				return;
+			}
+			const box = container.getBoundingClientRect();
+			const next: AmbientFeed = {
+				id: ++feedId.current,
+				x: event.clientX - box.left,
+				y: event.clientY - box.top,
+			};
+			setFeeds(previous => [...previous.slice(-31), next]);
+			window.setTimeout(() => {
+				setFeeds(previous => previous.filter(feed => feed.id !== next.id));
+			}, 1800);
+		};
+		container.addEventListener("pointerdown", onPointerDown, true);
+		return () => container.removeEventListener("pointerdown", onPointerDown, true);
+	}, [container, eligibility?.eligible]);
 
 	if (!snapshot || !container || !eligibility?.eligible) return null;
-	return createPortal(<AmbientTank dark={snapshot.dark} reduceMotion={snapshot.reduceMotion} />, container);
+	return createPortal(<AmbientTank dark={snapshot.dark} reduceMotion={snapshot.reduceMotion} feeds={feeds} />, container);
 }
