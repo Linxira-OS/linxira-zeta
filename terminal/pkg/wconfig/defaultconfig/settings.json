@@ -35,5 +35,6 @@
     "term:trimtrailingwhitespace": true,
     "term:durable": false,
     "term:disablewebgl": true,
+    "term:disableinlineimages": false,
     "preview:defaultsort": "name"
 }

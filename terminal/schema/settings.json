@@ -68,6 +68,9 @@
         "term:disablewebgl": {
           "type": "boolean"
         },
+        "term:disableinlineimages": {
+          "type": "boolean"
+        },
         "term:localshellpath": {
           "type": "string"
         },
