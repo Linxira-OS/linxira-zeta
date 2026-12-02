@@ -3,10 +3,13 @@
 
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
+import zetaLogoUrl from "@/app/asset/logo.svg?url";
 import type { TspHostNode, TspSurfaceSnapshot } from "./host";
 import { toTspDocument } from "./mount";
-import type { TspDocument, TspNode, TspSurfaceEvent } from "./render-types";
+import { TSP_KINDS } from "./protocol";
+import type { TspBlobData, TspDocument, TspNode, TspSurfaceEvent } from "./render-types";
 import {
+	TSP_RENDERED_KINDS,
 	TspSurface,
 	ansiSegments,
 	applyScroll,
@@ -33,8 +36,12 @@ function makeDoc(roots: TspNode[]): TspDocument {
 	return { rootIds: roots.map(root => root.id), nodes };
 }
 
-function render(roots: TspNode[]): string {
-	return renderToStaticMarkup(<TspSurface doc={makeDoc(roots)} />);
+function render(roots: TspNode[], blobs?: ReadonlyMap<string, TspBlobData>): string {
+	return renderToStaticMarkup(<TspSurface doc={makeDoc(roots)} blobs={blobs} />);
+}
+
+function blobMap(entries: Readonly<Record<string, TspBlobData>>): ReadonlyMap<string, TspBlobData> {
+	return new Map(Object.entries(entries));
 }
 
 describe("TspSurface text and spans", () => {
@@ -282,11 +289,11 @@ describe("TspSurface data-first fallbacks", () => {
 		expect(markup).toContain("tsp-tok-success");
 	});
 
-	it("renders image, media and web nodes readably without their native viewers", () => {
+	it("keeps a readable card only when no picture or page can be loaded", () => {
 		const markup = render([
-			node("img", "image", { alt: "Zeta mark", builtin: "zeta", w: 128, h: 64 }),
+			node("img", "image", { alt: "Zeta mark", w: 128, h: 64 }),
 			node("media", "media", { path: "C:\\shots\\before.png", rev: "HEAD" }),
-			node("web", "web", { title: "Docs", url: "https://example.com/a" }),
+			node("web", "web", { title: "Unsafe", url: "javascript:alert(1)" }),
 		]);
 		expect(markup).toContain("tsp-media-fallback");
 		expect(markup).toContain("Zeta mark");
@@ -294,18 +301,84 @@ describe("TspSurface data-first fallbacks", () => {
 		expect(markup).toContain("before.png");
 		expect(markup).toContain("C:\\shots\\before.png");
 		expect(markup).toContain("@HEAD");
-		expect(markup).toContain('href="https://example.com/a"');
-		expect(markup).toContain("Docs");
+		expect(markup).not.toContain('src="javascript:');
+		expect(markup).toContain("Unsafe");
 	});
 
 	it("renders elapsed clocks and unknown-kind payloads", () => {
 		const markup = render([
 			node("elapsed", "elapsed", { age: 1250, stopped: 1250 }),
-			node("future", "json", { value: { alpha: 1 } }),
+			node("future", "quantum-json", { value: { alpha: 1 } }),
 		]);
 		expect(markup).toContain("1.3s");
-		expect(markup).toContain("Unsupported content: json");
+		expect(markup).toContain("Unsupported content: quantum-json");
 		expect(markup).toContain("&quot;alpha&quot;: 1");
+	});
+});
+
+describe("TspSurface media bytes", () => {
+	const pngBytes = new Uint8Array([137, 80, 78, 71, 13, 10, 26, 10, 1, 2, 3]);
+	const blobs = blobMap({
+		"img-1": { mime: "image/png", bytes: pngBytes },
+		"media-1": { mime: "image/webp", bytes: new Uint8Array([82, 73, 70, 70]) },
+	});
+
+	it("draws an uploaded blob as a real image with its size and alt text", () => {
+		const markup = render(
+			[node("img", "image", { blob: "img-1", alt: "Screenshot", w: 320, h: 180 })],
+			blobs,
+		);
+		expect(markup).toContain('class="tsp-media-real tsp-image"');
+		expect(markup).toContain("<img");
+		expect(markup).toContain('src="data:image/png;base64,');
+		expect(markup).toContain('alt="Screenshot"');
+		expect(markup).toContain('width="320"');
+		expect(markup).toContain('height="180"');
+		expect(markup).not.toContain("tsp-media-fallback");
+	});
+
+	it("draws builtin zeta from the bundled Zeta mark, not a blob", () => {
+		const markup = render(
+			[node("img", "image", { builtin: "zeta", alt: "Zeta mark", w: 128, h: 64, blob: "img-1" })],
+			blobs,
+		);
+		expect(zetaLogoUrl.startsWith("data:image/svg+xml,")).toBe(true);
+		expect(zetaLogoUrl).toContain("Zeta%20Terminal");
+		expect(markup).toContain('data-builtin="zeta"');
+		expect(markup).toContain('src="data:image/svg+xml,');
+		expect(markup).toContain('alt="Zeta mark"');
+		expect(markup).not.toContain("data:image/png;base64,");
+		expect(markup).not.toContain("wave-logo");
+	});
+
+	it("falls back when a referenced blob bytes are absent", () => {
+		const markup = render([node("img", "image", { blob: "missing", alt: "Gone" })], blobs);
+		expect(markup).toContain("tsp-media-fallback");
+		expect(markup).toContain("Gone");
+	});
+
+	it("draws media from a blob or an absolute image path", () => {
+		const fromBlob = render(
+			[node("media", "media", { path: "before.webp", blob: "media-1" })],
+			blobs,
+		);
+		expect(fromBlob).toContain('src="data:image/webp;base64,');
+		expect(fromBlob).toContain("before.webp");
+
+		const fromPath = render([node("media", "media", { path: "C:\\shots\\after.png" })]);
+		expect(fromPath).toContain("<img");
+		expect(fromPath).toContain('src="file:///C:/shots/after.png"');
+		expect(fromPath).not.toContain("tsp-media-fallback");
+	});
+
+	it("draws a web URL in a sandboxed frame", () => {
+		const markup = render([node("web", "web", { title: "Docs", url: "https://example.com/a", h: "320px" })]);
+		expect(markup).toContain("<iframe");
+		expect(markup).toContain('src="https://example.com/a"');
+		expect(markup).toContain('sandbox="allow-scripts allow-forms allow-popups"');
+		expect(markup).toContain('title="Docs"');
+		expect(markup).toContain("height:320px");
+		expect(markup).not.toContain("tsp-web-fallback");
 	});
 });
 
@@ -482,11 +555,123 @@ describe("TspSurface fallback", () => {
 
 	it("shows a text or JSON payload in an unknown kind instead of a blank box", () => {
 		const markup = render([
-			node("future-text", "math", { text: "x < y" }),
+			node("future-text", "quantum-math", { text: "x < y" }),
 			node("future-json", "mystery", { value: { alpha: 1 } }),
 		]);
 		expect(markup).toContain("x &lt; y");
 		expect(markup).toContain("&quot;alpha&quot;: 1");
+	});
+});
+
+describe("TspSurface math, tree, json, doc, shell and empty", () => {
+	it("renders math source in a semantic math region", () => {
+		const markup = render([node("m1", "math", { text: "E = mc^2", display: true })]);
+		expect(markup).toContain("tsp-math");
+		expect(markup).toContain('role="math"');
+		expect(markup).toContain('data-display="true"');
+		expect(markup).toContain("E = mc^2");
+		expect(markup).not.toContain("data-tsp-unknown");
+	});
+
+	it("renders open tree branches and hides folded children", () => {
+		const markup = render([
+			node("tree", "tree", {
+				nodes: [
+					{
+						id: "root",
+						label: "Root",
+						open: true,
+						children: [{ id: "child", label: "Child" }],
+					},
+					{
+						id: "closed",
+						label: "Closed",
+						children: [{ id: "hidden", label: "Hidden" }],
+					},
+				],
+			}),
+		]);
+		expect(markup).toContain('role="tree"');
+		expect(markup).toContain('role="treeitem"');
+		expect(markup).toContain("Root");
+		expect(markup).toContain("Child");
+		expect(markup).not.toContain("Hidden");
+		expect(markup).toContain('aria-expanded="false"');
+	});
+
+	it("renders JSON values as an expandable tree", () => {
+		const markup = render([
+			node("json", "json", { value: { alpha: 1, nested: { beta: 2 } }, open: 1 }),
+		]);
+		expect(markup).toContain("tsp-json");
+		expect(markup).toContain("alpha");
+		expect(markup).toContain("nested");
+		expect(markup).toContain("beta");
+		expect(markup).toContain("<details open");
+		expect(markup).not.toContain("data-tsp-unknown");
+	});
+
+	it("renders a Markdown doc with its comments", () => {
+		const markup = render([
+			node("doc", "doc", {
+				text: "## Notes\n\nSome **bold** text.",
+				comments: [{ id: "c1", quote: "Some", note: "Clarify this" }],
+			}),
+		]);
+		expect(markup).toContain("tsp-doc");
+		expect(markup).toContain("<h2");
+		expect(markup).toContain("tsp-md-strong");
+		expect(markup).toContain("Notes");
+		expect(markup).toContain("Clarify this");
+		expect(markup).not.toContain("data-tsp-unknown");
+	});
+
+	it("renders shell presentation rows and effect chips", () => {
+		const markup = render([
+			node("shell", "shell", {
+				cwd: "/repo",
+				presentation: {
+					rows: [
+						{
+							id: "r1",
+							segments: [{ text: "bun test", style: "accent" }],
+							effects: [{ kind: "network", glyph: "⇅", label: "network", why: "fetches" }],
+							meta: "1ms",
+						},
+					],
+				},
+			}),
+		]);
+		expect(markup).toContain("tsp-shell");
+		expect(markup).toContain("bun test");
+		expect(markup).toContain("network");
+		expect(markup).toContain("1ms");
+		expect(markup).not.toContain("data-tsp-unknown");
+	});
+
+	it("renders select as a picker and empty as a placeholder", () => {
+		const markup = render([
+			node("select", "select", { title: "Models", items: [{ id: "m1", label: "alpha" }], query: "" }),
+			node("empty", "empty"),
+		]);
+		expect(markup).toContain("tsp-picker");
+		expect(markup).toContain("alpha");
+		expect(markup).toContain("tsp-empty-state");
+		expect(markup).not.toContain("data-tsp-unknown");
+	});
+});
+
+describe("kind coverage", () => {
+	it("implements exactly the advertised hello vocabulary", () => {
+		expect([...TSP_RENDERED_KINDS].sort()).toEqual([...TSP_KINDS].sort());
+	});
+
+	it("renders every advertised kind without the unknown fallback", () => {
+		for (const kind of TSP_KINDS) {
+			const markup = render([node(`kind-${kind}`, kind)]);
+			expect(markup, kind).not.toContain(`data-tsp-unknown="${kind}"`);
+			expect(markup, kind).not.toContain("tsp-unknown-label");
+		}
 	});
 });
 

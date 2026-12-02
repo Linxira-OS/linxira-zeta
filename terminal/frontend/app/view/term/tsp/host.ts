@@ -23,6 +23,9 @@ import {
 	TSP_DEFAULT_APC_LIMIT,
 	TSP_DEFAULT_CREDITS,
 	TSP_KINDS,
+	TSP_MAX_BLOB_BYTES,
+	TSP_MAX_BLOBS,
+	TSP_MAX_BLOB_TOTAL_BYTES,
 	TSP_MAX_NODE_DEPTH,
 	TSP_MAX_NODES_PER_SURFACE,
 	TSP_MAX_OPS_PER_FRAME,
@@ -94,6 +97,12 @@ export interface TspHostEvent {
 	readonly [key: string]: unknown;
 }
 
+/** One content-addressed blob held for image nodes, decoded from a `b` upload. */
+export interface TspBlob {
+	readonly mime: string;
+	readonly bytes: Uint8Array;
+}
+
 export interface TspHostOptions {
 	/** Writes to the guest pty (the existing `ControllerInputCommand` path). */
 	readonly send: (data: string) => void;
@@ -157,6 +166,35 @@ function isId(value: unknown): value is string {
 
 function isCell(value: unknown): value is CellSize {
 	return isRecord(value) && typeof value.w === "number" && typeof value.h === "number" && value.w > 0 && value.h > 0;
+}
+
+/** A blob id from the wire: the SDK's sha256 hex, kept permissive for other producers. */
+const BLOB_ID = /^[A-Za-z0-9._:-]{1,128}$/;
+/** `type/subtype`, with no parameters (the data URL the renderer builds needs a bare mime). */
+const BLOB_MIME = /^[A-Za-z0-9][A-Za-z0-9.+-]*\/[A-Za-z0-9][A-Za-z0-9.+-]*$/;
+const BASE64 = /^[A-Za-z0-9+/]*={0,2}$/;
+
+/** Decode one base64 upload body, rejecting malformed or oversized input. */
+function decodeBlob(body: string): Uint8Array | null {
+	if (body.length === 0 || body.length % 4 !== 0 || body.length > Math.ceil(TSP_MAX_BLOB_BYTES / 3) * 4 + 4) {
+		return null;
+	}
+	if (!BASE64.test(body)) {
+		return null;
+	}
+	try {
+		const binary = atob(body);
+		if (binary.length > TSP_MAX_BLOB_BYTES) {
+			return null;
+		}
+		const bytes = new Uint8Array(binary.length);
+		for (let index = 0; index < binary.length; index++) {
+			bytes[index] = binary.charCodeAt(index);
+		}
+		return bytes;
+	} catch {
+		return null;
+	}
 }
 
 /** The advertised feature list: non-empty strings only, at most 64 entries. */
@@ -451,6 +489,8 @@ export class TspHost {
 	#revision = 0;
 	#activeSurfaceId: string | null = null;
 	#surfaces = new Map<string, SurfaceState>();
+	#blobs = new Map<string, TspBlob>();
+	#blobBytes = 0;
 	#acceptDepth = 0;
 	#flushing = false;
 	#pendingReplies: Array<{ verb: "r" | "e"; value: unknown }> = [];
@@ -582,6 +622,11 @@ export class TspHost {
 		return this.#snapshot;
 	}
 
+	/** Blobs held for image nodes, keyed by their content address. */
+	getBlobs(): ReadonlyMap<string, TspBlob> {
+		return new Map(this.#blobs);
+	}
+
 	/** Bring one live surface to the viewport (the mount's surface tabs). */
 	activateSurface(id: string): void {
 		const surface = this.#surfaces.get(id);
@@ -619,6 +664,8 @@ export class TspHost {
 		this.#parser.reset();
 		this.#chunks.clear();
 		this.#surfaces.clear();
+		this.#blobs.clear();
+		this.#blobBytes = 0;
 		this.#pendingReplies = [];
 		this.#activeSurfaceId = null;
 		this.#fallback = false;
@@ -637,6 +684,8 @@ export class TspHost {
 		this.#parser.reset();
 		this.#chunks.clear();
 		this.#surfaces.clear();
+		this.#blobs.clear();
+		this.#blobBytes = 0;
 		this.#activeSurfaceId = null;
 		this.#emit();
 		this.#listeners.clear();
@@ -660,6 +709,9 @@ export class TspHost {
 				break;
 			case "s":
 				this.#onStylesheet(message.body);
+				break;
+			case "b":
+				this.#onBlob(message);
 				break;
 			case "x":
 				this.#onClose(message.body);
@@ -705,8 +757,56 @@ export class TspHost {
 			this.#scheduleActivationTimeout();
 		} else if (query.q === "blobs") {
 			this.#engaged = true;
-			this.#sendJson("r", { r: "blobs", have: [] });
+			const have: string[] = [];
+			const seen = new Set<string>();
+			for (const id of Array.isArray(query.ids) ? query.ids : []) {
+				if (typeof id !== "string" || seen.has(id) || !this.#blobs.has(id)) {
+					continue;
+				}
+				seen.add(id);
+				have.push(id);
+			}
+			this.#sendJson("r", { r: "blobs", have });
 		}
+	}
+
+	/**
+	 * Verb `b`: body is base64 image bytes, parameters name the content
+	 * address and mime. Bytes are bounded and the oldest blob is evicted when
+	 * the store is full; a malformed or oversized upload is ignored so the
+	 * guest's next `q blobs` asks it to resend.
+	 */
+	#onBlob(message: RawTspMessage): void {
+		const id = message.params.id;
+		const mime = message.params.mime;
+		if (!id || !BLOB_ID.test(id) || !mime || mime.length > 128 || !BLOB_MIME.test(mime)) {
+			return;
+		}
+		if (this.#blobs.has(id)) {
+			return;
+		}
+		const bytes = decodeBlob(message.body);
+		if (!bytes) {
+			return;
+		}
+		while (
+			this.#blobs.size > 0 &&
+			(this.#blobs.size >= TSP_MAX_BLOBS || this.#blobBytes + bytes.length > TSP_MAX_BLOB_TOTAL_BYTES)
+		) {
+			const oldest = this.#blobs.keys().next().value;
+			if (oldest === undefined) {
+				break;
+			}
+			const evicted = this.#blobs.get(oldest);
+			this.#blobs.delete(oldest);
+			this.#blobBytes -= evicted?.bytes.length ?? 0;
+		}
+		if (this.#blobBytes + bytes.length > TSP_MAX_BLOB_TOTAL_BYTES) {
+			return;
+		}
+		this.#blobs.set(id, { mime, bytes });
+		this.#blobBytes += bytes.length;
+		this.#emit();
 	}
 
 	#onOpen(body: string): void {

@@ -64,6 +64,14 @@ export interface TspDocument {
 /** A typed value carried by `change` events. */
 export type TspEventValue = boolean | number | string | readonly string[] | null;
 
+/** A decoded blob the host holds for `image`/`media` nodes. */
+export interface TspBlobData {
+    /** MIME type from the upload (`image/png`, `image/svg+xml`, …). */
+    mime: string;
+    /** Raw bytes, content-addressed by the node's `blob` prop. */
+    bytes: Uint8Array;
+}
+
 /**
  * An event the renderer reports to the host.
  *
@@ -84,6 +92,10 @@ export type TspSurfaceEvent =
     | { ev: "activate"; id: string; item: string }
     | { ev: "toggle"; id: string; open?: boolean; item?: string; collapsed?: boolean }
     | { ev: "change"; id: string; item: string; value: TspEventValue }
+    /** A `doc`'s full new Markdown source after in-place editing. */
+    | { ev: "change"; id: string; text: string }
+    /** In-place editing of a `doc` started (`on: true`) or ended. */
+    | { ev: "editing"; id: string; on: boolean }
     | {
           ev: "edit";
           id: string;
@@ -121,6 +133,8 @@ export interface TspSurfaceProps {
     className?: string;
     /** Base face requested by the program's `open` font. */
     font?: "sans" | "mono";
+    /** Decoded image blobs held by the host, keyed by content address. */
+    blobs?: ReadonlyMap<string, TspBlobData>;
     /** Stylesheets installed by the program's `stylesheet` messages. */
     styles?: ReadonlyMap<string, string>;
     /** The program allows the user to dismiss this surface. */

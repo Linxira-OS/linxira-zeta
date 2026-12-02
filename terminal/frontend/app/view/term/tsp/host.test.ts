@@ -5,6 +5,8 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { TspHost, type TspHostOptions } from "./host";
 import {
 	TSP_KINDS,
+	TSP_MAX_BLOBS,
+	TSP_MAX_BLOB_BYTES,
 	TSP_MAX_NODES_PER_SURFACE,
 	TSP_MAX_OPS_PER_FRAME,
 	TSP_MAX_SURFACES,
@@ -16,6 +18,19 @@ const ESC = "\x1b";
 
 function guest(verb: string, body: unknown): string {
 	return `${ESC}_tsp;${verb};${JSON.stringify(body)}${ESC}\\`;
+}
+
+function guestParams(verb: string, params: Readonly<Record<string, string>>, body: string): string {
+	let head = `${ESC}_tsp;${verb};`;
+	for (const [key, value] of Object.entries(params)) {
+		head += `${key}=${value};`;
+	}
+	return `${head}${body}${ESC}\\`;
+}
+
+function uploadBlob(host: TspHost, id: string, bytes: Uint8Array, mime = "image/png"): void {
+	const body = Buffer.from(bytes).toString("base64");
+	host.accept(guestParams("b", { id, mime }, body));
 }
 
 function decodeSent(sent: readonly string[]): RawTspMessage[] {
@@ -150,6 +165,92 @@ describe("TspHost hello", () => {
 		host.accept(secondChunk);
 		expect(bodyOf(decodeSent(sent)[0])).toMatchObject({ r: "hello", v: 1, term: "zeta" });
 		host.dispose();
+	});
+});
+
+describe("TspHost blobs", () => {
+	const blobId = "a".repeat(64);
+
+	it("stores an uploaded blob and answers a blobs query with the ones it holds", () => {
+		const { host, sent } = createHost();
+		hello(host);
+		uploadBlob(host, blobId, new Uint8Array([137, 80, 78, 71]));
+
+		const stored = host.getBlobs().get(blobId);
+		expect(stored?.mime).toBe("image/png");
+		expect([...stored!.bytes]).toEqual([137, 80, 78, 71]);
+
+		sent.length = 0;
+		host.accept(guest("q", { q: "blobs", ids: [blobId, "missing", blobId] }));
+		expect(sentBodies(sent)).toEqual([{ r: "blobs", have: [blobId] }]);
+		host.dispose();
+	});
+
+	it("reassembles a chunked blob upload", () => {
+		const { host } = createHost();
+		hello(host);
+		const bytes = new TextEncoder().encode("chunked-image-bytes");
+		const body = Buffer.from(bytes).toString("base64");
+		const half = Math.floor(body.length / 2);
+		host.accept(guestParams("b", { id: blobId, mime: "image/webp", c: "z", m: "1" }, body.slice(0, half)));
+		host.accept(guestParams("b", { c: "z" }, body.slice(half)));
+
+		expect([...host.getBlobs().get(blobId)!.bytes]).toEqual([...bytes]);
+		host.dispose();
+	});
+
+	it("keeps the ConPTY paste wrapping on a blobs reply", () => {
+		const { host, sent } = createHost({ replyFraming: "osc", wrapRepliesInPaste: true });
+		hello(host);
+		uploadBlob(host, blobId, new Uint8Array([1, 2, 3]));
+		sent.length = 0;
+		host.accept(guest("q", { q: "blobs", ids: [blobId] }));
+
+		expect(sent).toHaveLength(1);
+		expect(sent[0]?.startsWith(`${ESC}[200~${ESC}]877;tsp;r;`)).toBe(true);
+		const body = sent[0].slice(`${ESC}[200~`.length, -`${ESC}[201~`.length);
+		expect(bodyOf(decodeSent([body])[0])).toEqual({ r: "blobs", have: [blobId] });
+		host.dispose();
+	});
+
+	it("ignores malformed and oversized uploads", () => {
+		const { host } = createHost();
+		hello(host);
+		host.accept(guestParams("b", { id: blobId, mime: "image/png" }, "not base64!"));
+		host.accept(guestParams("b", { id: "b2", mime: "not a mime" }, "AAAA"));
+		host.accept(guestParams("b", { id: "b3", mime: "image/png" }, ""));
+		const oversized = new Uint8Array(TSP_MAX_BLOB_BYTES + 1);
+		uploadBlob(host, "b4", oversized);
+
+		expect(host.getBlobs().size).toBe(0);
+		host.dispose();
+	});
+
+	it("evicts the oldest blob when the store reaches its bound", () => {
+		const { host } = createHost();
+		hello(host);
+		for (let index = 0; index <= TSP_MAX_BLOBS; index++) {
+			uploadBlob(host, `blob-${index}`, new Uint8Array([index]));
+		}
+
+		const blobs = host.getBlobs();
+		expect(blobs.size).toBe(TSP_MAX_BLOBS);
+		expect(blobs.has("blob-0")).toBe(false);
+		expect(blobs.has(`blob-${TSP_MAX_BLOBS}`)).toBe(true);
+		host.dispose();
+	});
+
+	it("clears blobs on reset and dispose", () => {
+		const { host } = createHost();
+		hello(host);
+		uploadBlob(host, blobId, new Uint8Array([9]));
+		expect(host.getBlobs().size).toBe(1);
+		host.reset();
+		expect(host.getBlobs().size).toBe(0);
+
+		uploadBlob(host, blobId, new Uint8Array([9]));
+		host.dispose();
+		expect(host.getBlobs().size).toBe(0);
 	});
 });
 

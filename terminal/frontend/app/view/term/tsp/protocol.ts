@@ -50,7 +50,18 @@ export const TSP_MAX_NODE_DEPTH = 64;
 /** Primary text an op may grow a node to. */
 export const TSP_MAX_TEXT_LENGTH = 4 * 1024 * 1024;
 
-/** Every component kind in the v1 vocabulary. Sent verbatim in the hello reply. */
+/** Blobs one connection may keep at once; the oldest is evicted past this. */
+export const TSP_MAX_BLOBS = 32;
+/** Largest decoded blob the host accepts, in bytes. */
+export const TSP_MAX_BLOB_BYTES = 2 * 1024 * 1024;
+/** Decoded bytes all kept blobs may occupy together. */
+export const TSP_MAX_BLOB_TOTAL_BYTES = 16 * 1024 * 1024;
+
+/**
+ * Every component kind in the v1 vocabulary, in wire order. The host sends
+ * this list verbatim in its hello reply and the renderer implements all of
+ * them (plus the forward-compatible unknown fallback).
+ */
 export const TSP_KINDS = [
 	"col",
 	"row",
@@ -68,6 +79,7 @@ export const TSP_KINDS = [
 	"media",
 	"web",
 	"kv",
+	"stats",
 	"table",
 	"tree",
 	"json",
@@ -101,6 +113,32 @@ export const TSP_KINDS = [
 	"chart",
 	"meter",
 	"effort",
+	"el",
+	"select",
+	"switch",
+	"slider",
+	"field",
+	"otp",
+	"avatar",
+	"avatars",
+	"breadcrumb",
+	"pager",
+	"empty",
+	"skeleton",
+	"calendar",
+	"date",
+	"menubar",
+	"nav",
+	"split",
+	"scroll",
+	"carousel",
+	"message",
+	"attachment",
+	"trace",
+	"stacktrace",
+	"suggestions",
+	"questions",
+	"block",
 	"shell",
 ] as const;
 
