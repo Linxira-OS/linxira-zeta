@@ -5,17 +5,18 @@ import { handleWaveAIContextMenu } from "@/app/aipanel/aipanel-contextmenu";
 import { waveAIHasSelection } from "@/app/aipanel/waveai-focus-utils";
 import { useTabBackground } from "@/app/block/blockutil";
 import { ErrorBoundary } from "@/app/element/errorboundary";
+import { ZetaAIIcon } from "@/app/element/zeta-ai-icon";
 import { atoms, getSettingsKeyAtom } from "@/app/store/global";
 import { globalStore } from "@/app/store/jotaiStore";
 import { useTabModelMaybe } from "@/app/store/tab-model";
 import { useWaveEnv } from "@/app/waveenv/waveenv";
-import { useI18n } from "../../i18n";
 import { checkKeyPressed, keydownWrapper } from "@/util/keyutil";
 import { isMacOS, isWindows } from "@/util/platformutil";
 import { cn } from "@/util/util";
 import * as jotai from "jotai";
 import { memo, useCallback, useEffect, useRef, useState } from "react";
 import { useDrop } from "react-dnd";
+import { useI18n } from "../../i18n";
 import { formatFileSizeError, isAcceptableFile, validateFileSize } from "./ai-utils";
 import { AIDroppedFiles } from "./aidroppedfiles";
 import { AIModeDropdown } from "./aimode";
@@ -89,13 +90,11 @@ const AIWelcomeMessage = memo(() => {
     return (
         <div className="text-secondary py-8">
             <div className="text-center">
-                <i className="fa fa-sparkles text-4xl text-accent mb-2 block"></i>
+                <ZetaAIIcon className="w-9 h-9 text-accent mb-2 mx-auto block" />
                 <p className="text-lg font-bold text-primary">{t("ai.welcome")}</p>
             </div>
             <div className="mt-4 text-left max-w-md mx-auto">
-                <p className="text-sm mb-6">
-                    {t("ai.welcomeDesc")}
-                </p>
+                <p className="text-sm mb-6">{t("ai.welcomeDesc")}</p>
                 <div className="bg-accent/10 border border-accent/30 rounded-lg p-4">
                     <div className="text-sm font-semibold mb-3 text-accent">{t("ai.gettingStarted")}</div>
                     <div className="space-y-3 text-sm">
@@ -141,13 +140,13 @@ const AIWelcomeMessage = memo(() => {
                         </div>
                         <div className="flex items-start gap-3">
                             <div className="w-4 text-center flex-shrink-0">
-                                <i className="fa-brands fa-discord text-accent"></i>
+                                <i className="fa-regular fa-comments text-accent"></i>
                             </div>
                             <div>
                                 {t("ai.questionsFeedback")}{" "}
                                 <a
                                     target="_blank"
-                                    href="https://discord.gg/XfvZ334gwU"
+                                    href="https://github.com/Linxira-OS/linxira-zeta/discussions"
                                     rel="noopener"
                                     className="text-accent hover:underline cursor-pointer"
                                 >
@@ -157,9 +156,7 @@ const AIWelcomeMessage = memo(() => {
                         </div>
                     </div>
                 </div>
-                <div className="mt-4 text-center text-[12px] text-muted">
-                    {t("ai.betaNotice")}
-                </div>
+                <div className="mt-4 text-center text-[12px] text-muted">{t("ai.betaNotice")}</div>
             </div>
         </div>
     );
@@ -172,13 +169,11 @@ const AIBuilderWelcomeMessage = memo(() => {
     return (
         <div className="text-secondary py-8">
             <div className="text-center">
-                <i className="fa fa-sparkles text-4xl text-accent mb-4 block"></i>
+                <ZetaAIIcon className="w-9 h-9 text-accent mb-4 mx-auto block" />
                 <p className="text-lg font-bold text-primary">{t("ai.builderTitle")}</p>
             </div>
             <div className="mt-4 text-left max-w-md mx-auto">
-                <p className="text-sm mb-6">
-                    {t("ai.builderDesc")}
-                </p>
+                <p className="text-sm mb-6">{t("ai.builderDesc")}</p>
             </div>
         </div>
     );
@@ -390,9 +385,7 @@ const AIPanelComponentInner = memo(({ roundTopLeft }: AIPanelComponentInnerProps
             const rejectedCount = files.length - acceptableFiles.length;
             const rejectedFiles = files.filter((f) => !isAcceptableFile(f));
             const fileNames = rejectedFiles.map((f) => f.name).join(", ");
-            model.setError(
-                t("ai.attachmentsRejected", { count: rejectedCount, names: fileNames })
-            );
+            model.setError(t("ai.attachmentsRejected", { count: rejectedCount, names: fileNames }));
         }
     };
 

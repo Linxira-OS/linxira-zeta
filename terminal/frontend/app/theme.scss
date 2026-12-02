@@ -7,11 +7,13 @@
     --window-opacity: 1;
     --secondary-text-color: rgb(195, 200, 194);
     --grey-text-color: #666;
-    --main-bg-color: rgb(34, 34, 34);
+    --main-bg-color: #0e1417;
     --border-color: rgba(255, 255, 255, 0.16);
     --base-font: normal 14px / normal "Inter", sans-serif;
-    --fixed-font: normal 12px / normal "Hack", monospace;
-    --accent-color: rgb(88, 193, 66);
+    --fixed-font:
+        normal 12px / normal "Sarasa Mono SC", "Noto Sans Mono CJK SC", "Source Han Mono SC", "Cascadia Code",
+        "JetBrains Mono", "Hack", monospace;
+    --accent-color: #2ac9c1;
     --panel-bg-color: rgba(31, 33, 31, 0.5);
     --highlight-bg-color: rgba(255, 255, 255, 0.2);
     --markdown-font-family:
@@ -19,7 +21,7 @@
         "Segoe UI Emoji";
     --markdown-font-size: 14px;
     --markdown-fixed-font-size: 12px;
-    --error-color: rgb(229, 77, 46);
+    --error-color: #f36f5d;
     --warning-color: rgb(224, 185, 86);
     --success-color: rgb(78, 154, 6);
     --hover-bg-color: rgba(255, 255, 255, 0.1);
@@ -42,7 +44,7 @@
     --header-icon-width: 16px;
     --header-height: 30px;
 
-    --tab-green: rgb(88, 193, 66);
+    --tab-green: #2ac9c1;
 
     /* z-index values */
     --zindex-header-hover: 100;
@@ -90,7 +92,7 @@
     --toggle-checked-bg-color: var(--accent-color);
 
     // link color
-    --link-color: #58c142;
+    --link-color: #2ac9c1;
 
     // form colors
     --form-element-border-color: rgba(241, 246, 243, 0.15);
@@ -146,7 +148,7 @@
     // button colors
     --button-text-color: #000000;
     --button-green-bg: var(--term-green);
-    --button-green-border-color: #29f200;
+    --button-green-border-color: #54d9d1;
     --button-grey-bg: rgba(255, 255, 255, 0.04);
     --button-grey-hover-bg: rgba(255, 255, 255, 0.09);
     --button-grey-border-color: rgba(255, 255, 255, 0.1);

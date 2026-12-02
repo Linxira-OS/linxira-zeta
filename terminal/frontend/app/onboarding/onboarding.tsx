@@ -15,11 +15,11 @@ import { TabRpcClient } from "@/app/store/wshrpcutil";
 import { WorkspaceLayoutModel } from "@/app/workspace/workspace-layout-model";
 import * as services from "@/store/services";
 import { fireAndForget } from "@/util/util";
-import { useI18n } from "../../i18n";
 import { atom, PrimitiveAtom, useAtom, useAtomValue, useSetAtom } from "jotai";
 import { OverlayScrollbarsComponent } from "overlayscrollbars-react";
 import { useEffect, useRef, useState } from "react";
 import { debounce } from "throttle-debounce";
+import { useI18n } from "../../i18n";
 
 // Page flow:
 //   init -> (telemetry enabled) -> features
@@ -103,7 +103,9 @@ const InitPage = ({
                             </a>
                         </div>
                         <div className="flex flex-col items-start gap-1 flex-1">
-                            <div className="text-foreground text-base leading-[18px]">{t("onboarding.supportGithub")}</div>
+                            <div className="text-foreground text-base leading-[18px]">
+                                {t("onboarding.supportGithub")}
+                            </div>
                             <div className="text-secondary leading-5">
                                 {t("onboarding.openSourceDesc")}{" "}
                                 <a
@@ -122,7 +124,7 @@ const InitPage = ({
                         <div>
                             <a
                                 target="_blank"
-                                href="https://discord.gg/XfvZ334gwU"
+                                href="https://github.com/Linxira-OS/linxira-zeta/discussions"
                                 rel="noopener"
                                 className="text-accent"
                             >
@@ -130,13 +132,15 @@ const InitPage = ({
                             </a>
                         </div>
                         <div className="flex flex-col items-start gap-1 flex-1">
-                            <div className="text-foreground text-base leading-[18px]">{t("onboarding.joinCommunity")}</div>
+                            <div className="text-foreground text-base leading-[18px]">
+                                {t("onboarding.joinCommunity")}
+                            </div>
                             <div className="text-secondary leading-5">
                                 {t("onboarding.communityDesc")}
                                 <br />
                                 <a
                                     target="_blank"
-                                    href="https://discord.gg/XfvZ334gwU"
+                                    href="https://github.com/Linxira-OS/linxira-zeta/discussions"
                                     rel="noopener"
                                     className="text-accent"
                                 >
@@ -233,7 +237,9 @@ const NoTelemetryStarPage = ({ isCompact }: { isCompact: boolean }) => {
                 <div className={`flex justify-center`}>
                     <Logo />
                 </div>
-                <div className="text-center text-[25px] font-normal text-foreground">{t("onboarding.telemetryDisabled")}</div>
+                <div className="text-center text-[25px] font-normal text-foreground">
+                    {t("onboarding.telemetryDisabled")}
+                </div>
             </header>
             <OverlayScrollbarsComponent
                 className="flex-1 overflow-y-auto min-h-0"
@@ -242,9 +248,7 @@ const NoTelemetryStarPage = ({ isCompact }: { isCompact: boolean }) => {
                 <div className="flex flex-col items-center gap-6 w-full mb-2 unselectable">
                     <div className="text-center text-secondary leading-relaxed max-w-md">
                         <p className="mb-4">{t("onboarding.noProblem")}</p>
-                        <p className="mb-4">
-                            {t("onboarding.starPitch")}
-                        </p>
+                        <p className="mb-4">{t("onboarding.starPitch")}</p>
                     </div>
                 </div>
             </OverlayScrollbarsComponent>
@@ -323,7 +327,12 @@ const NewInstallOnboardingModal = () => {
     let pageComp: React.JSX.Element = null;
     switch (pageName) {
         case "init":
-            pageComp = <InitPage isCompact={isCompact} telemetryUpdateFn={(value) => services.ClientService.TelemetryUpdate(value)} />;
+            pageComp = (
+                <InitPage
+                    isCompact={isCompact}
+                    telemetryUpdateFn={(value) => services.ClientService.TelemetryUpdate(value)}
+                />
+            );
             break;
         case "notelemetrystar":
             pageComp = <NoTelemetryStarPage isCompact={isCompact} />;

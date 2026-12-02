@@ -84,6 +84,18 @@ describe("TspHost hello", () => {
 		host.dispose();
 	});
 
+	it("wraps ConPTY replies in bracketed paste without a guest feature claim", () => {
+		const { host, sent } = createHost({ replyFraming: "osc", wrapRepliesInPaste: true });
+		hello(host);
+
+		expect(sent).toHaveLength(1);
+		expect(sent[0]?.startsWith(`${ESC}[200~${ESC}]877;tsp;r;`)).toBe(true);
+		expect(sent[0]?.endsWith(`${ESC}\\${ESC}[201~`)).toBe(true);
+		const body = sent[0].slice(`${ESC}[200~`.length, -`${ESC}[201~`.length);
+		expect(bodyOf(decodeSent([body])[0])).toMatchObject({ r: "hello", term: "zeta" });
+		host.dispose();
+	});
+
 	it("answers a hello query with the Zeta v1 capabilities", () => {
 		const { host, sent } = createHost();
 		hello(host);

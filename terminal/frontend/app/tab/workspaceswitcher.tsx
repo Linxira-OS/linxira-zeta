@@ -18,7 +18,7 @@ import { atom, PrimitiveAtom, useAtom, useAtomValue, useSetAtom } from "jotai";
 import { splitAtom } from "jotai/utils";
 import { OverlayScrollbarsComponent } from "overlayscrollbars-react";
 import { CSSProperties, forwardRef, useCallback, useEffect } from "react";
-import WorkspaceSVG from "../asset/workspace.svg";
+import { ZetaAIIcon } from "@/app/element/zeta-ai-icon";
 import { IconButton } from "../element/iconbutton";
 import { globalStore } from "@/app/store/jotaiStore";
 import { makeORef } from "../store/wos";
@@ -97,7 +97,7 @@ const WorkspaceSwitcher = forwardRef<HTMLDivElement>((_, ref) => {
     const workspaceIcon = isActiveWorkspaceSaved ? (
         <i className={makeIconClass(activeWorkspace.icon, false)} style={{ color: activeWorkspace.color }}></i>
     ) : (
-        <WorkspaceSVG />
+        <ZetaAIIcon className="w-4 h-4" />
     );
 
     const saveWorkspace = () => {

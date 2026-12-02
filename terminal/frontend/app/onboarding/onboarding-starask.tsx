@@ -86,20 +86,20 @@ export function StarAskPage({ onClose, page = "upgrade" }: StarAskPageProps) {
                 <div className="flex justify-center">
                     <Logo />
                 </div>
-                <div className="text-center text-[25px] font-normal text-foreground">{t("onboarding.starAskTitle")}</div>
+                <div className="text-center text-[25px] font-normal text-foreground">
+                    {t("onboarding.starAskTitle")}
+                </div>
             </header>
             <div className="flex-1 flex flex-col items-center justify-center gap-5 unselectable">
                 <div className="flex flex-col items-center gap-4 max-w-[460px] text-center">
-                    <div className="text-secondary text-sm leading-relaxed">
-                        {t("onboarding.starAskDesc")}
-                    </div>
+                    <div className="text-secondary text-sm leading-relaxed">{t("onboarding.starAskDesc")}</div>
                     <div
                         className="group flex items-center justify-center gap-2 text-secondary text-sm mt-1 cursor-pointer transition-colors"
                         onClick={handleRepoLinkClick}
                     >
                         <i className="fa-brands fa-github text-foreground text-lg group-hover:text-accent transition-colors" />
                         <span className="text-foreground font-mono text-sm group-hover:text-accent group-hover:underline transition-colors">
-                            wavetermdev/waveterm
+                            Linxira-OS/linxira-zeta
                         </span>
                     </div>
                 </div>
@@ -120,4 +120,3 @@ export function StarAskPage({ onClose, page = "upgrade" }: StarAskPageProps) {
         </div>
     );
 }
-

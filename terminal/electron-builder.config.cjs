@@ -29,6 +29,11 @@ const config = {
             to: ".",
             filter: ["package.json"],
         },
+        {
+            from: "assets/zeta",
+            to: "assets/zeta",
+            filter: ["zeta-terminal-*.png", "zeta-terminal.ico", "zeta-terminal.svg"],
+        },
         "!node_modules", // We don't need electron-builder to package in Node modules as Vite has already bundled any code that our program is using.
     ],
     extraResources: [

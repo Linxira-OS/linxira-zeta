@@ -2,17 +2,18 @@
 // SPDX-License-Identifier: Apache-2.0
 
 import { Tooltip } from "@/app/element/tooltip";
+import { ZetaAIIcon } from "@/app/element/zeta-ai-icon";
 import { getTabBadgeAtom } from "@/app/store/badge";
 import { getTabModelByTabId } from "@/app/store/tab-model";
 import { makeORef } from "@/app/store/wos";
 import { TabRpcClient } from "@/app/store/wshrpcutil";
 import { useWaveEnv } from "@/app/waveenv/waveenv";
 import { WorkspaceLayoutModel } from "@/app/workspace/workspace-layout-model";
-import { useI18n } from "../../i18n";
 import { validateCssColor } from "@/util/color-validator";
 import { cn, fireAndForget } from "@/util/util";
 import { useAtomValue } from "jotai";
 import { memo, useCallback, useEffect, useRef, useState } from "react";
+import { useI18n } from "../../i18n";
 import { buildTabBarContextMenu, buildTabContextMenu } from "./tabcontextmenu";
 import { UpdateStatusBanner } from "./updatebanner";
 import { VTab, VTabItem } from "./vtab";
@@ -44,7 +45,7 @@ const VTabBarAIButton = memo(() => {
             divStyle={{ WebkitAppRegion: "no-drag" } as React.CSSProperties}
             divOnClick={onClick}
         >
-            <i className="fa fa-sparkles" />
+            <ZetaAIIcon className="w-3.5 h-3.5" />
         </Tooltip>
     );
 });
@@ -72,7 +73,12 @@ const MacOSHeader = memo(() => {
                 style={{ WebkitAppRegion: "no-drag" } as React.CSSProperties}
             >
                 <VTabBarAIButton />
-                <Tooltip content={t("tab.workspaceSwitcher")} placement="bottom" hideOnClick divClassName="flex items-center">
+                <Tooltip
+                    content={t("tab.workspaceSwitcher")}
+                    placement="bottom"
+                    hideOnClick
+                    divClassName="flex items-center"
+                >
                     <WorkspaceSwitcher />
                 </Tooltip>
                 <UpdateStatusBanner />
