@@ -1,5 +1,9 @@
 ## [Unreleased]
 
+### Fixed
+
+- TSP guest output stays APC in real Tern on Windows. Tern bundles its own ConPTY (`conpty.dll`, `OpenConsole.exe`) and its spec defines OSC 877 only terminal to program; other ConPTY hosts and Zeta Terminal builds keep OSC 877. See `defaultTspFraming`.
+
 ## [1.5.20] - 2026-12-01
 
 ### Fixed

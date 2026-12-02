@@ -20,7 +20,7 @@ import { openableImage } from "../../transcript/messages/image";
 /** Cells of the truecolor sweep in the styling sample. */
 export const TRUECOLOR_CELLS = 32;
 
-const REPO_URL = "https://github.com/can1357/oh-my-pi";
+const REPO_URL = "https://github.com/Linxira-OS/linxira-zeta";
 const SIZED_SAMPLE = "Aa Bb 123";
 
 /** What the terminal supports, as the driver probed it. */
