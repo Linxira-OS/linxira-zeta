@@ -208,6 +208,9 @@ export class AppFrame {
 
 	constructor(options: AppFrameOptions) {
 		this.#terminal = options.terminal;
+		// Every AppFrame is a chat session surface: publish the ambient-state
+		// node Tern reads. Standalone shell apps never construct a frame.
+		this.shell.ambient.enable();
 		this.#rolls = { nag: Math.random(), tip: Math.random() };
 		this.#shape = signal(options.shape);
 		this.#quiet = signal(options.quiet === true);

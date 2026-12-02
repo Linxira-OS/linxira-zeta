@@ -1,3 +1,4 @@
+export * from "./ambient";
 export * from "./dock";
 export * from "./overlays";
 export * from "./shell";

@@ -592,6 +592,8 @@ export interface InteractiveModeContext {
 	/** Clear working rows, transient HUD/pending slots, streaming state, and pending tools. `viewOnly`
 	 *  (focus switch, main session unchanged) keeps the main session's compaction queues. */
 	clearTransientSessionUi(options?: { viewOnly?: boolean }): void;
+	/** Publish the viewed conversation into the hidden TSP ambient-state node Terminal reads. */
+	syncAmbientState(): void;
 	settings: Settings;
 	keybindings: KeybindingsManager;
 	agent: AgentSession["agent"];

@@ -1391,6 +1391,9 @@ export class InteractiveMode implements InteractiveModeContext {
 	}
 
 	clearTransientSessionUi(options?: { viewOnly?: boolean }): void {
+		// While a session/view rebuild replaces the transcript, keep the ambient
+		// tank hidden; the replay's own sync restores `blank` only if it is.
+		this.shell.ambient.touch();
 		this.#hideSessionInfo();
 		this.#working.clear();
 		this.#presenter.clearPendingExecRuns();
@@ -1411,6 +1414,26 @@ export class InteractiveMode implements InteractiveModeContext {
 		this.servedModelTracker = new ServedModelTracker();
 		this.pendingTools.clear();
 	}
+
+	/**
+	 * Publish the viewed conversation into the hidden TSP ambient-state node
+	 * Tern reads for its aquarium. The node is a hint, never structure: it
+	 * takes no layout, focus or surface id. An in-flight prompt counts as a
+	 * message so the tank never outlives the first submission, and a
+	 * compaction or background job keeps it hidden after `/clear`.
+	 */
+	syncAmbientState(): void {
+		const session = this.viewSession;
+		const messages = session.messages.length + (session.agent.state.streamMessage ? 1 : 0);
+		const lastAssistant = session.messages.findLast(message => message.role === "assistant");
+		const error = session.isRetrying || lastAssistant?.stopReason === "error";
+		const tools =
+			session.isCompacting ||
+			session.agent.state.pendingToolCalls.size > 0 ||
+			(session.getAsyncJobSnapshot()?.running.length ?? 0) > 0;
+		this.shell.ambient.update({ messages, error, tools });
+	}
+
 	readonly #uiHelpers: UiHelpers;
 	#sttController: STTController | undefined;
 	#dictationStarting = false;
@@ -1777,6 +1800,8 @@ export class InteractiveMode implements InteractiveModeContext {
 			this.#frame.dictation.set(enabled ? (this.#sttController?.state ?? "idle") : undefined);
 		syncDictation(cfgSttEnabled.get(settings));
 		this.#eventBusUnsubscribers.push(cfgSttEnabled.listen(settings, syncDictation));
+		// A resumed session is not blank before its first transcript replay.
+		this.syncAmbientState();
 	}
 
 	/** Show the session's status line in the composer chrome, with the generation-rate readout. */
@@ -7859,6 +7884,9 @@ export class InteractiveMode implements InteractiveModeContext {
 		this.#frame.showWelcome();
 		this.#syncHeaderExtras();
 		this.#commandController.clearCommandReport();
+		// `/clear`, `/new` and a context reset leave a brand-new conversation.
+		this.shell.ambient.reset();
+		this.syncAmbientState();
 	}
 
 	showStatus(message: string, options?: ShowStatusOptions): void {
@@ -8063,6 +8091,10 @@ export class InteractiveMode implements InteractiveModeContext {
 		this.#applyExtensionLinks();
 		this.#applyTranscriptPresenters();
 		await this.#uiHelpers.renderInitialMessages(options);
+		// The replay is the authoritative conversation now (resume, switch, tree):
+		// a replay with no messages is a genuinely blank surface again.
+		this.shell.ambient.reset();
+		this.syncAmbientState();
 		void this.#btwController.placeNotes();
 		this.syncRetryHintRow();
 		// A switch or tree move that replays the transcript strands a `/compact` queued for the old position.

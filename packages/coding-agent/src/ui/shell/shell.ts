@@ -51,6 +51,7 @@ function ensureTerminalStylesLoaded(): void {
 }
 import type { Theme } from "@linxiraos/pi-tui/theme/contract";
 import { copyToClipboard, isClipboardTerminalLocal } from "../../utils/clipboard";
+import { AmbientStateSignal } from "./ambient";
 import { Dock, type DockSlot, NATIVE_DOCK, NATIVE_TAIL, TERMINAL_DOCK } from "./dock";
 import { Overlays } from "./overlays";
 import { Transcript } from "./transcript";
@@ -106,6 +107,11 @@ export class Shell {
 	readonly transcript = new Transcript();
 	readonly dock = new Dock();
 	/**
+	 * Hidden conversation-state node Terminal reads for its ambient tank. A
+	 * chat surface enables it and keeps it updated; other shells never do.
+	 */
+	readonly ambient = new AmbientStateSignal();
+	/**
 	 * The right-hand rail: a fourth top-level region beside the transcript,
 	 * dock and overlays. Empty until {@link setSidebar} mounts a view; a plain
 	 * ANSI terminal ignores it rather than folding it into the dock.
@@ -138,12 +144,16 @@ export class Shell {
 		const terminalDock = this.dock.terminalViews();
 		const nativeDock = this.dock.views(NATIVE_DOCK);
 		const nativeTail = this.dock.views(NATIVE_TAIL);
-		this.surface = createSurface(() => ({
-			main: () => (this.#native() ? [this.transcript.nativeNodes, nativeTail] : this.transcript.nodes),
-			dock: () => (this.#native() ? nativeDock : terminalDock),
-			layer: this.overlays.nodes,
-			side: this.side.view,
-		}));
+		this.surface = createSurface(() => {
+			// Built inside the surface's root so it is disposed with the surface.
+			const ambient = this.ambient.createNode();
+			return {
+				main: () => (this.#native() ? [this.transcript.nativeNodes, nativeTail] : this.transcript.nodes),
+				dock: () => [this.ambient.enabled() ? ambient : undefined, this.#native() ? nativeDock : terminalDock],
+				layer: this.overlays.nodes,
+				side: this.side.view,
+			};
+		});
 	}
 
 	/** Whether Tern renders the UI natively (reactive; false until started). */
