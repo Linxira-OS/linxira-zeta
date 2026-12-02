@@ -136,7 +136,12 @@ async function requestWebTab(
     }
     ensureWebTabReplyListener();
     const requestid = crypto.randomUUID();
-    const { promise, resolve, reject } = Promise.withResolvers<WebTabReply>();
+    let resolve!: (reply: WebTabReply) => void;
+    let reject!: (error: unknown) => void;
+    const promise = new Promise<WebTabReply>((res, rej) => {
+        resolve = res;
+        reject = rej;
+    });
     const timer = setTimeout(() => {
         pendingWebTabRequests.delete(requestid);
         reject(new Error(`timed out after ${WEB_TAB_REPLY_TIMEOUT_MS}ms waiting for the browser tab UI`));

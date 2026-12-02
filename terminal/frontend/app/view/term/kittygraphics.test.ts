@@ -741,9 +741,12 @@ describe("Kitty marker integration with xterm", () => {
         const scanner = new KittyGraphicsScanner({ replaceSequence: (event) => session.markerFor(event) });
         const sequence = `${APC_START}a=T,i=1,f=24,s=1,v=1;AAAA${ST}`;
         const data = scanner.accept(`ab${sequence}cd`).data;
-        const written = Promise.withResolvers<void>();
-        terminal.write(data, written.resolve);
-        await written.promise;
+        let resolveWritten!: () => void;
+        const written = new Promise<void>(resolve => {
+            resolveWritten = resolve;
+        });
+        terminal.write(data, resolveWritten);
+        await written;
         expect(responses).toEqual(["\x1b_Gi=1;OK\x1b\\"]);
         expect(session.placementCount).toBe(1);
         expect(session.getPlacements()[0].col).toBe(2);

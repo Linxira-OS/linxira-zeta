@@ -61,9 +61,12 @@ describe("inline image addon options", () => {
         terminal.onData(chunk => {
             response += chunk;
         });
-        const written = Promise.withResolvers<void>();
-        terminal.write("\x1b[?1;2S", written.resolve);
-        await written.promise;
+        let resolveWritten!: () => void;
+        const written = new Promise<void>(resolve => {
+            resolveWritten = resolve;
+        });
+        terminal.write("\x1b[?1;2S", resolveWritten);
+        await written;
         expect(response).toBe("\x1b[?1;0;256S");
         addon.dispose();
         terminal.dispose();
