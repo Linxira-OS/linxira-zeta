@@ -27,6 +27,7 @@ import { TermStickers } from "./termsticker";
 import { TermThemeUpdater } from "./termtheme";
 import { computeTheme, normalizeCursorStyle } from "./termutil";
 import { TermWrap } from "./termwrap";
+import { TermAmbient } from "./tsp/ambient";
 import { TspSurfaceMount } from "./tsp/mount";
 import "./xterm.css";
 
@@ -400,6 +401,7 @@ const TerminalView = ({ blockId, model }: ViewComponentProps<TermViewModel>) => 
             <TermVDomNode key="vdom" blockId={blockId} model={model} />
             <div key="connect-elem" className="term-connectelem" ref={connectElemRef} />
             <TspSurfaceMount termWrap={termWrapInst} />
+            <TermAmbient termWrap={termWrapInst} />
             <NullErrorBoundary debugName="TermLinkTooltip">
                 <TermLinkTooltip termWrap={termWrapInst} />
             </NullErrorBoundary>
