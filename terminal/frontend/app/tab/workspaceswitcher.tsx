@@ -94,11 +94,9 @@ const WorkspaceSwitcher = forwardRef<HTMLDivElement>((_, ref) => {
 
     const isActiveWorkspaceSaved = !!(activeWorkspace.name && activeWorkspace.icon);
 
-    const workspaceIcon = isActiveWorkspaceSaved ? (
-        <i className={makeIconClass(activeWorkspace.icon, false)} style={{ color: activeWorkspace.color }}></i>
-    ) : (
-        <ZetaAIIcon className="w-4 h-4" />
-    );
+    // The title-bar button is Zeta's identity, not a workspace badge. Saved
+    // workspace icons/colors stay in the switcher menu where they belong.
+    const workspaceIcon = <ZetaAIIcon className="w-4 h-4" />;
 
     const saveWorkspace = () => {
         fireAndForget(async () => {
