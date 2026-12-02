@@ -26,6 +26,7 @@ import {
 	useRef,
 	useState,
 	type ComponentType,
+	type ChangeEvent,
 	type CSSProperties,
 	type KeyboardEvent,
 	type MouseEvent,
@@ -67,6 +68,8 @@ interface RenderContext {
 	readonly blobs: ReadonlyMap<string, TspBlobData>;
 	/** Features the host advertised (`annotate`, …), copied from the surface props. */
 	readonly features: readonly string[];
+	/** Node id named by the wire `focus` op, when the host forwards it. */
+	readonly focusedId?: string | null;
 	/** Open the annotator for one blob image. */
 	readonly openAnnotator: (target: TspAnnotatorTarget) => void;
 	/** Ranges a `search: "bar"` picker draws in its own query bar instead of the editor. */
@@ -1643,6 +1646,490 @@ export function diffText(oldText: string, newText: string): TspTextEdit {
 	return { from, to: oldEnd, text: newText.slice(from, newEnd), len: oldText.length };
 }
 
+interface EditorDecor {
+	from: number;
+	to: number;
+	s: string;
+	fx?: string;
+	blob?: string;
+}
+
+/** Clamp a UTF-16 offset to `text`, rounding a split surrogate pair down. */
+export function clampEditorOffset(text: string, offset: number): number {
+	if (!Number.isFinite(offset)) return 0;
+	let at = Math.max(0, Math.min(text.length, Math.trunc(offset)));
+	if (at > 0 && at < text.length) {
+		const unit = text.charCodeAt(at);
+		const previous = text.charCodeAt(at - 1);
+		if (unit >= 0xdc00 && unit <= 0xdfff && previous >= 0xd800 && previous <= 0xdbff) at--;
+	}
+	return at;
+}
+
+/** The `[start, end)` a caret and anchor describe, or undefined when collapsed. */
+export function editorSelectionRange(
+	anchor: number | null | undefined,
+	cursor: number | null | undefined,
+): readonly [number, number] | undefined {
+	if (anchor === null || anchor === undefined || cursor === null || cursor === undefined) return undefined;
+	const start = Math.min(anchor, cursor);
+	const end = Math.max(anchor, cursor);
+	return end > start ? [start, end] : undefined;
+}
+
+/** Offsets at which each logical line starts; always at least `[0]`. */
+export function editorLineStarts(text: string): number[] {
+	const starts = [0];
+	for (let index = 0; index < text.length; index++) {
+		if (text.charCodeAt(index) === 10) starts.push(index + 1);
+	}
+	return starts;
+}
+
+/** Plain text of a `TspText` value, for accessible names and gutter widths. */
+export function plainEditorText(value: TspText | undefined): string {
+	if (typeof value === "string") return value;
+	if (!Array.isArray(value)) return "";
+	return value.map(span => (typeof span?.t === "string" ? span.t : "")).join("");
+}
+
+/**
+ * A `gutter`/`virt` array trimmed to `lineCount`. Undefined when the prop is
+ * absent or empty, so a field without that metadata draws no column.
+ */
+export function editorLineSpans(value: unknown, lineCount: number): readonly (TspText | undefined)[] | undefined {
+	const source = asArray<unknown>(value);
+	if (source.length === 0) return undefined;
+	const entries = Array.from({ length: lineCount }, (_, index) => asText(source[index]));
+	return entries.some(entry => entry !== undefined) ? entries : undefined;
+}
+
+/** Line numbers for a gutter when only `numbers`/`start` metadata is present. */
+export function numberGutter(lineCount: number, start = 1): string[] {
+	const first = Number.isFinite(start) ? Math.trunc(start) : 1;
+	return Array.from({ length: Math.max(0, lineCount) }, (_, index) => String(first + index));
+}
+
+const SYNTAX_KEYWORDS: Readonly<Record<string, readonly string[]>> = {
+	ts: "abstract as async await break case catch class const continue declare default delete do else enum export extends false finally for from function get if implements import in instanceof interface let namespace new null of private protected public readonly return set static super switch this throw true try type typeof undefined var void while with yield".split(
+		" ",
+	),
+	python:
+		"and as assert async await break class continue def del elif else except False finally for from global if import in is lambda None nonlocal not or pass raise return True try while with yield".split(
+			" ",
+		),
+	bash: "case do done elif else esac fi for function if in local return select then until while export readonly declare".split(" "),
+	rust: "as async await break const continue crate dyn else enum extern false fn for if impl in let loop match mod move mut pub ref return self Self static struct super trait true type unsafe use where while".split(
+		" ",
+	),
+	lua: "and break do else elseif end false for function goto if in local nil not or repeat return then true until while".split(" "),
+	go: "break case chan const continue default defer else fallthrough for func go goto if import interface map package range return select struct switch type var true false nil".split(
+		" ",
+	),
+	json: "true false null".split(" "),
+	css: "important inherit initial unset var calc".split(" "),
+};
+const SYNTAX_ALIASES: Readonly<Record<string, string>> = {
+	javascript: "ts",
+	js: "ts",
+	jsx: "ts",
+	typescript: "ts",
+	tsx: "ts",
+	jsonc: "json",
+	py: "python",
+	sh: "bash",
+	shell: "bash",
+	zsh: "bash",
+	rs: "rust",
+};
+const SYNTAX_PATTERNS = new Map<string, RegExp>();
+
+function syntaxCommentPattern(family: string): string {
+	const parts: string[] = [];
+	if (family === "python" || family === "bash") parts.push("#[^\\n]*");
+	if (family === "lua") parts.push("--\\[\\[[\\s\\S]*?\\]\\]", "--[^\\n]*");
+	if (family === "ts" || family === "rust" || family === "go" || family === "json") {
+		parts.push("\\/\\/[^\\n]*", "\\/\\*[\\s\\S]*?\\*\\/");
+	}
+	if (family === "css") parts.push("\\/\\*[\\s\\S]*?\\*\\/");
+	return parts.length > 0 ? parts.join("|") : "\\u0000";
+}
+
+function syntaxPattern(family: string): RegExp {
+	const cached = SYNTAX_PATTERNS.get(family);
+	if (cached) return cached;
+	const keywords = [...SYNTAX_KEYWORDS[family]].sort((left, right) => right.length - left.length).join("|");
+	const keywordPattern = keywords ? `|\\b(?:${keywords})\\b` : "";
+	const pattern = new RegExp(
+		`(${syntaxCommentPattern(family)})|("(?:[^"\\\\\\n]|\\\\.)*"|'(?:[^'\\\\\\n]|\\\\.)*'|\`(?:[^\`\\\\]|\\\\.)*\`)|\\b(0x[\\da-fA-F]+|\\d+(?:\\.\\d+)?)\\b${keywordPattern}`,
+		"g",
+	);
+	SYNTAX_PATTERNS.set(family, pattern);
+	return pattern;
+}
+
+function syntaxFamily(lang: string): string | undefined {
+	const normalized = lang.trim().toLowerCase();
+	const family = SYNTAX_ALIASES[normalized] ?? normalized;
+	return SYNTAX_KEYWORDS[family] ? family : undefined;
+}
+
+const SYNTAX_EXTENSIONS: Readonly<Record<string, string>> = {
+	ts: "ts",
+	tsx: "ts",
+	mts: "ts",
+	cts: "ts",
+	js: "ts",
+	jsx: "ts",
+	mjs: "ts",
+	cjs: "ts",
+	py: "python",
+	pyi: "python",
+	rs: "rust",
+	go: "go",
+	lua: "lua",
+	sh: "bash",
+	bash: "bash",
+	zsh: "bash",
+	json: "json",
+	jsonc: "json",
+	css: "css",
+};
+
+/** Grammar for an editor: `lang` wins, else the path's extension; undefined draws plain. */
+export function editorLanguage(lang: string | undefined, path: string | undefined): string | undefined {
+	if (lang) return syntaxFamily(lang) ? lang.trim().toLowerCase() : undefined;
+	if (!path) return undefined;
+	const name = path.split(/[\\/]/).pop() ?? "";
+	const dot = name.lastIndexOf(".");
+	if (dot < 0) return undefined;
+	return SYNTAX_EXTENSIONS[name.slice(dot + 1).toLowerCase()];
+}
+
+/** Index of the logical line a caret at `cursor` belongs to. */
+export function editorCaretLine(text: string, cursor: number): number {
+	const starts = editorLineStarts(text);
+	const at = clampEditorOffset(text, cursor);
+	for (let index = 0; index < starts.length; index++) {
+		const start = starts[index];
+		const end = start + (text.indexOf("\n", start) === -1 ? text.length - start : text.indexOf("\n", start) - start);
+		if (end === start) {
+			if (at === start) return index;
+			continue;
+		}
+		if (at >= start && at < end) return index;
+		if (at === end && index < starts.length - 1) return index;
+		if (index === starts.length - 1 && at === end) return index;
+	}
+	return starts.length - 1;
+}
+
+/**
+ * A small built-in highlighter for the languages `lang` names. It colors
+ * comments, strings, numbers and keywords; a program that wants exact colors
+ * sends `decor` ranges and `highlight: false` instead. Unknown languages draw
+ * plain, so the absence of syntax metadata degrades explicitly.
+ */
+export function syntaxDecorations(text: string, lang: string | undefined): EditorDecor[] {
+	if (!text || !lang) return [];
+	const family = syntaxFamily(lang);
+	if (!family) return [];
+	const decor: EditorDecor[] = [];
+	for (const match of text.matchAll(syntaxPattern(family))) {
+		const start = match.index ?? 0;
+		const token = match[0];
+		const s = match[1]
+			? "syntaxComment"
+			: match[2]
+				? "syntaxString"
+				: match[3]
+					? "syntaxNumber"
+					: "syntaxKeyword";
+		decor.push({ from: start, to: start + token.length, s });
+	}
+	return decor;
+}
+
+/** One editor text/caret/selection snapshot. */
+export interface EditorTextState {
+	text: string;
+	cursor: number;
+	anchor: number | null;
+}
+
+/** The controlled values a guest last sent for a field. */
+export interface EditorHostValues {
+	text: string;
+	cursor: number | null;
+	/** Absent means the guest did not speak about the anchor; null clears it. */
+	anchor?: number | null;
+}
+
+/** The field's editing model: guest state, optimistic local state and history. */
+export interface EditorReducerState extends EditorTextState {
+	hostText: string;
+	dirty: boolean;
+	composing: boolean;
+	composition: EditorTextState | null;
+	pendingHost: EditorHostValues | null;
+	undos: readonly EditorTextState[];
+	redos: readonly EditorTextState[];
+	/** Text values this field already sent, newest last; echoes of older ones are stale. */
+	sent: readonly string[];
+}
+
+export type EditorAction =
+	| { type: "host"; host: EditorHostValues }
+	| { type: "input"; text: string; cursor: number; anchor: number | null }
+	| { type: "select"; cursor: number; anchor: number | null }
+	| { type: "compositionStart"; cursor: number; anchor: number | null }
+	| { type: "compositionUpdate"; text: string; cursor: number; anchor: number | null }
+	| { type: "compositionEnd"; text: string; cursor: number; anchor: number | null }
+	| { type: "undo" }
+	| { type: "redo" }
+	| { type: "sent"; text: string };
+
+export const EDITOR_HISTORY_LIMIT = 200;
+const EDITOR_SENT_LIMIT = 8;
+
+function editorSnapshot(state: EditorTextState): EditorTextState {
+	return { text: state.text, cursor: state.cursor, anchor: state.anchor };
+}
+
+function normalizeEditorAnchor(text: string, cursor: number, anchor: number | null | undefined): number | null {
+	if (anchor === null || anchor === undefined) return null;
+	const at = clampEditorOffset(text, anchor);
+	return at === cursor ? null : at;
+}
+
+function editorStateAt(text: string, cursor: number | null, anchor: number | null): EditorTextState {
+	const caret = clampEditorOffset(text, cursor ?? text.length);
+	return { text, cursor: caret, anchor: normalizeEditorAnchor(text, caret, anchor) };
+}
+
+function pushHistory(stack: readonly EditorTextState[], entry: EditorTextState): EditorTextState[] {
+	const next = [...stack, editorSnapshot(entry)];
+	return next.length > EDITOR_HISTORY_LIMIT ? next.slice(-EDITOR_HISTORY_LIMIT) : next;
+}
+
+function pushSent(stack: readonly string[], text: string): string[] {
+	if (stack.at(-1) === text) return [...stack];
+	return [...stack, text].slice(-EDITOR_SENT_LIMIT);
+}
+
+/** Initial model for a field's current guest props. */
+export function initEditorState(host: EditorHostValues): EditorReducerState {
+	const state = editorStateAt(host.text, host.cursor, host.anchor);
+	return {
+		...state,
+		hostText: host.text,
+		dirty: false,
+		composing: false,
+		composition: null,
+		pendingHost: null,
+		undos: [],
+		redos: [],
+		sent: [],
+	};
+}
+
+function adoptHost(state: EditorReducerState, host: EditorHostValues): EditorReducerState {
+	const next = editorStateAt(host.text, host.cursor, host.anchor ?? null);
+	return {
+		...state,
+		...next,
+		hostText: host.text,
+		dirty: false,
+		composition: null,
+		pendingHost: null,
+		redos: [],
+		sent: [],
+	};
+}
+
+function reduceEditorHost(state: EditorReducerState, host: EditorHostValues): EditorReducerState {
+	if (state.composing) return { ...state, pendingHost: host };
+	if (host.text === state.text) {
+		const cursor = host.cursor === null ? state.cursor : clampEditorOffset(host.text, host.cursor);
+		const anchor =
+			host.anchor === undefined ? state.anchor : normalizeEditorAnchor(host.text, cursor, host.anchor);
+		return { ...state, hostText: host.text, cursor, anchor, dirty: false, pendingHost: null, sent: [] };
+	}
+	// A guest echo of an older edit, or of the text this one was based on, is
+	// behind the optimistic buffer already drawn; keep the user's text.
+	if (state.dirty && (state.sent.includes(host.text) || host.text === state.hostText)) return state;
+	return adoptHost(state, host);
+}
+
+function reduceEditorInput(
+	state: EditorReducerState,
+	text: string,
+	cursor: number,
+	anchor: number | null,
+): EditorReducerState {
+	const next = editorStateAt(text, cursor, anchor);
+	const changed = next.text !== state.text;
+	if (state.composing) {
+		return { ...state, ...next, dirty: next.text !== state.hostText };
+	}
+	return {
+		...state,
+		...next,
+		dirty: next.text !== state.hostText,
+		undos: changed ? pushHistory(state.undos, state) : state.undos,
+		redos: changed ? [] : state.redos,
+		sent: changed ? pushSent(state.sent, next.text) : state.sent,
+	};
+}
+
+function reduceCompositionEnd(
+	state: EditorReducerState,
+	text: string,
+	cursor: number,
+	anchor: number | null,
+): EditorReducerState {
+	const next = editorStateAt(text, cursor, anchor);
+	const base = state.composition ?? editorSnapshot(state);
+	const changed = next.text !== base.text;
+	let result: EditorReducerState = {
+		...state,
+		...next,
+		composing: false,
+		composition: null,
+		pendingHost: null,
+		dirty: next.text !== state.hostText,
+		undos: changed ? pushHistory(state.undos, base) : state.undos,
+		redos: changed ? [] : state.redos,
+		sent: changed ? pushSent(state.sent, next.text) : state.sent,
+	};
+	const pending = state.pendingHost;
+	if (!pending) return result;
+	if (pending.text === next.text) {
+		result = { ...result, hostText: next.text, dirty: false, sent: [] };
+		if (pending.cursor !== null) result.cursor = clampEditorOffset(next.text, pending.cursor);
+		if (pending.anchor !== undefined) {
+			result.anchor = normalizeEditorAnchor(next.text, result.cursor, pending.anchor);
+		}
+		return result;
+	}
+	// A frame that predates or points at the composition text is the guest
+	// catching up; it must not clobber what the IME just committed.
+	if (pending.text === base.text || pending.text === state.hostText || state.sent.includes(pending.text)) return result;
+	return adoptHost(result, pending);
+}
+
+/** Pure editor model used by `FieldView`; exported for state-machine tests. */
+export function reduceEditorState(state: EditorReducerState, action: EditorAction): EditorReducerState {
+	switch (action.type) {
+		case "host":
+			return reduceEditorHost(state, action.host);
+		case "input":
+			return reduceEditorInput(state, action.text, action.cursor, action.anchor);
+		case "select": {
+			const cursor = clampEditorOffset(state.text, action.cursor);
+			return { ...state, cursor, anchor: normalizeEditorAnchor(state.text, cursor, action.anchor) };
+		}
+		case "compositionStart": {
+			if (state.composing) return state;
+			const cursor = clampEditorOffset(state.text, action.cursor);
+			return {
+				...state,
+				cursor,
+				anchor: normalizeEditorAnchor(state.text, cursor, action.anchor),
+				composing: true,
+				composition: editorSnapshot(state),
+				pendingHost: null,
+			};
+		}
+		case "compositionUpdate":
+			if (!state.composing) return reduceEditorInput(state, action.text, action.cursor, action.anchor);
+			return reduceEditorInput(state, action.text, action.cursor, action.anchor);
+		case "compositionEnd":
+			return reduceCompositionEnd(state, action.text, action.cursor, action.anchor);
+		case "undo": {
+			if (state.composing || state.undos.length === 0) return state;
+			const previous = state.undos[state.undos.length - 1];
+			return {
+				...state,
+				...previous,
+				dirty: previous.text !== state.hostText,
+				undos: state.undos.slice(0, -1),
+				redos: pushHistory(state.redos, state),
+				pendingHost: null,
+			};
+		}
+		case "redo": {
+			if (state.composing || state.redos.length === 0) return state;
+			const next = state.redos[state.redos.length - 1];
+			return {
+				...state,
+				...next,
+				dirty: next.text !== state.hostText,
+				undos: pushHistory(state.undos, state),
+				redos: state.redos.slice(0, -1),
+				pendingHost: null,
+			};
+		}
+		case "sent":
+			return { ...state, sent: pushSent(state.sent, action.text) };
+	}
+}
+
+function editorEventFields(
+	node: Pick<TspNode, "id" | "props">,
+	state: EditorTextState,
+): Extract<TspSurfaceEvent, { ev: "editor" }> {
+	const selection = editorSelectionRange(state.anchor, state.cursor);
+	const mode = asString(node.props.mode);
+	return {
+		ev: "editor",
+		id: node.id,
+		text: state.text,
+		cursor: state.cursor,
+		anchor: state.anchor,
+		...(selection ? { selection } : {}),
+		...(mode ? { mode } : {}),
+	};
+}
+
+/**
+ * Events one editor transition owes: a range `edit` and a full-value `change`
+ * when the text moved, and the full `editor` state for every text, caret or
+ * selection move. Relative to `baseText` when given (an IME commit or typeahead
+ * handoff reports one diff from the text the guest last saw).
+ */
+export function buildEditorTransitionEvents(
+	node: Pick<TspNode, "id" | "kind" | "props">,
+	before: EditorTextState,
+	after: EditorTextState,
+	baseText?: string,
+): TspSurfaceEvent[] {
+	const base = baseText ?? before.text;
+	const changed = base !== after.text;
+	const selectionChanged = before.cursor !== after.cursor || before.anchor !== after.anchor;
+	if (!changed && !selectionChanged) return [];
+	const events: TspSurfaceEvent[] = [];
+	if (changed) {
+		const edit = diffText(base, after.text);
+		events.push({ ev: "edit", id: node.id, ...edit, cursor: after.cursor });
+	}
+	events.push(editorEventFields(node, after));
+	if (changed) {
+		const selection = editorSelectionRange(after.anchor, after.cursor);
+		const mode = asString(node.props.mode);
+		events.push({
+			ev: "change",
+			id: node.id,
+			text: after.text,
+			cursor: after.cursor,
+			anchor: after.anchor,
+			...(selection ? { selection } : {}),
+			...(mode ? { mode } : {}),
+		});
+	}
+	return events;
+}
+
 /** Report one controlled edit: its range event plus the full-value convenience. */
 export function emitEditorChange(
 	node: Pick<TspNode, "id" | "kind" | "props">,
@@ -1650,8 +2137,9 @@ export function emitEditorChange(
 	newText: string,
 	cursor: number,
 	emit: (event: TspSurfaceEvent) => void,
+	anchor: number | null = null,
 ): void {
-	for (const event of buildEditorEvents(node, oldText, newText, cursor)) emit(event);
+	for (const event of buildEditorEvents(node, oldText, newText, cursor, anchor)) emit(event);
 }
 
 /**
@@ -1668,13 +2156,11 @@ export function buildEditorEvents(
 	oldText: string,
 	newText: string,
 	cursor: number,
+	anchor: number | null = null,
 ): TspSurfaceEvent[] {
-	const edit = diffText(oldText, newText);
-	const mode = asString(node.props.mode);
-	return [
-		{ ev: "edit", id: node.id, ...edit, cursor },
-		{ ev: "editor", id: node.id, text: newText, cursor, ...(mode ? { mode } : {}) },
-	];
+	const after = editorStateAt(newText, cursor, anchor);
+	const before: EditorTextState = { text: oldText, cursor: after.cursor, anchor: null };
+	return buildEditorTransitionEvents(node, before, after, oldText);
 }
 
 /**
@@ -1685,11 +2171,12 @@ export function buildEditorEvents(
 export function typeaheadHandoff(
 	node: Pick<TspNode, "id" | "kind" | "props">,
 	hostText: string,
-	buffered: { text: string; cursor: number } | null,
+	buffered: { text: string; cursor: number; anchor?: number | null } | null,
 ): TspSurfaceEvent[] {
 	if (!buffered || buffered.text === hostText) return [];
-	return buildEditorEvents(node, hostText, buffered.text, buffered.cursor);
+	return buildEditorEvents(node, hostText, buffered.text, buffered.cursor, buffered.anchor ?? null);
 }
+
 
 interface EditorLikeProps {
 	text?: string;
@@ -1701,18 +2188,21 @@ interface EditorLikeProps {
 	prompt?: TspText;
 	mode?: string;
 	lang?: string;
+	path?: string;
+	highlight?: boolean;
 	readonly?: boolean;
 	maxLines?: number;
+	nowrap?: boolean;
+	topline?: number;
+	followCursor?: boolean;
+	gutter?: unknown;
+	virt?: unknown;
+	numbers?: unknown;
+	start?: unknown;
 	sendable?: unknown;
 	typeahead?: unknown;
-}
-
-interface EditorDecor {
-	from: number;
-	to: number;
-	s: string;
-	fx?: string;
-	blob?: string;
+	aria?: unknown;
+	title?: unknown;
 }
 
 function editorDecorations(value: unknown, length: number): EditorDecor[] {
@@ -1740,6 +2230,7 @@ function EditorRange({
 	decor,
 	selection,
 	hidden,
+	preedit,
 }: {
 	text: string;
 	from: number;
@@ -1747,6 +2238,7 @@ function EditorRange({
 	decor: readonly EditorDecor[];
 	selection: readonly [number, number] | undefined;
 	hidden: readonly [number, number] | undefined;
+	preedit?: readonly [number, number] | undefined;
 }): ReactNode {
 	const cuts = new Set<number>([from, to]);
 	for (const item of decor) {
@@ -1754,7 +2246,7 @@ function EditorRange({
 		cuts.add(Math.max(from, item.from));
 		cuts.add(Math.min(to, item.to));
 	}
-	for (const range of [selection, hidden]) {
+	for (const range of [selection, hidden, preedit]) {
 		if (!range) continue;
 		if (range[1] <= from || range[0] >= to) continue;
 		cuts.add(Math.max(from, range[0]));
@@ -1780,6 +2272,7 @@ function EditorRange({
 		}
 		if (selection && start >= selection[0] && end <= selection[1]) classes.push("tsp-field-selection");
 		if (hidden && start >= hidden[0] && end <= hidden[1]) classes.push("tsp-field-query");
+		if (preedit && start >= preedit[0] && end <= preedit[1]) classes.push("tsp-field-preedit");
 		pieces.push(
 			<span
 				key={`${start}-${end}`}
@@ -1794,84 +2287,184 @@ function EditorRange({
 	return <>{pieces}</>;
 }
 
+function selectionFromElement(element: HTMLTextAreaElement | HTMLInputElement): {
+	cursor: number;
+	anchor: number | null;
+} {
+	const start = element.selectionStart ?? element.value.length;
+	const end = element.selectionEnd ?? start;
+	if (element.selectionDirection === "backward") {
+		return { cursor: start, anchor: end === start ? null : end };
+	}
+	return { cursor: end, anchor: end === start ? null : start };
+}
+
+interface TypedBuffer extends EditorTextState {
+	base: string;
+}
+
 function FieldView({ node, ctx, multiline }: NodeProps & { multiline: boolean }) {
 	const props = node.props as EditorLikeProps & Props;
 	const value = typeof props.text === "string" ? props.text : "";
-	const cursor = asNumber(props.cursor);
-	const anchor = asNumber(props.anchor);
+	const cursorProp = asNumber(props.cursor);
+	const anchorValue: number | null | undefined =
+		typeof props.anchor === "number" ? props.anchor : props.anchor === null ? null : undefined;
 	const typeahead = props.typeahead === true;
 	const sendable = props.sendable === true;
 	const readonly = props.readonly === true;
 	const prompt = asText(props.prompt);
 	const mode = asString(props.mode);
 	const placeholder = asText(props.placeholder);
+	const placeholderText = plainEditorText(placeholder);
 	const ghost = asString(props.ghost);
-	const decor = useMemo(() => editorDecorations(props.decor, value.length), [props.decor, value.length]);
+	const lang = asString(props.lang);
+	const path = asString(props.path);
+	const highlight = props.highlight !== false;
+	const language = useMemo(() => editorLanguage(lang, path), [lang, path]);
+	const maxLines = asNumber(props.maxLines);
+	const nowrap = !multiline || props.nowrap === true;
+	const topLine = asNumber(props.topline);
+	const followCursor = props.followCursor !== false;
 	const dom = domAttrs(node, ctx, {
 		noClick: true,
 		label: multiline ? ctx.tt("tsp.role.editor") : ctx.tt("tsp.role.input"),
 	});
 	const ref = useRef<HTMLTextAreaElement | HTMLInputElement | null>(null);
-	const lastEmitRef = useRef<string | null>(null);
-	const currentValueRef = useRef(value);
-	const [typed, setTyped] = useState<{ text: string; cursor: number; base: string } | null>(null);
-	const typedRef = useRef<typeof typed>(null);
+	const mirrorRef = useRef<HTMLDivElement | null>(null);
+	const [model, setModel] = useState<EditorReducerState>(() =>
+		initEditorState({ text: value, cursor: cursorProp ?? null, anchor: anchorValue }),
+	);
+	const modelRef = useRef(model);
+	const [typed, setTyped] = useState<TypedBuffer | null>(null);
+	const typedRef = useRef<TypedBuffer | null>(null);
+	const typeaheadRef = useRef(typeahead);
 	const wasTypeahead = useRef(typeahead);
-	const dirtyRef = useRef(false);
+	const typedDirtyRef = useRef(false);
+	const composingRef = useRef(false);
+	const programmaticFocusRef = useRef(false);
+	const [composing, setComposing] = useState(false);
+	const [preeditStart, setPreeditStart] = useState<number | null>(null);
+	const [focused, setFocused] = useState(false);
 	const [scroll, setScroll] = useState({ top: 0, left: 0 });
+	typeaheadRef.current = typeahead;
 
+	const shown = typed?.text ?? model.text;
+	const shownCursor = typed ? typed.cursor : model.cursor;
+	const shownAnchor = typed ? typed.anchor : model.anchor;
+	const selection = editorSelectionRange(shownAnchor, shownCursor);
+	const queryRange = ctx.queryRanges.get(node.id);
+	const lines = useMemo(() => shown.split("\n"), [shown]);
+	const lineStarts = useMemo(() => editorLineStarts(shown), [shown]);
+	const lineCount = lines.length;
+	const caretLine = editorCaretLine(shown, shownCursor);
+	const selectionDir: "forward" | "backward" = shownAnchor !== null && shownAnchor > shownCursor ? "backward" : "forward";
+
+	const applyAction = useCallback(
+		(action: EditorAction, options: { emit?: boolean; baseText?: string } = {}): EditorReducerState => {
+			const before = modelRef.current;
+			const after = reduceEditorState(before, action);
+			if (after === before) return after;
+			modelRef.current = after;
+			setModel(after);
+			if (options.emit !== false && !readonly) {
+				for (const event of buildEditorTransitionEvents(node, before, after, options.baseText)) ctx.emit(event);
+			}
+			return after;
+		},
+		[ctx.emit, node, readonly],
+	);
+
+	// The guest's props are authoritative once they change; the optimistic
+	// buffer keeps what the user typed while an older frame is in flight. A
+	// host frame that arrives mid-composition is parked until the IME commits.
 	useLayoutEffect(() => {
-		currentValueRef.current = value;
-	}, [value]);
+		const before = modelRef.current;
+		const after = reduceEditorState(before, {
+			type: "host",
+			host: { text: value, cursor: cursorProp ?? null, anchor: anchorValue },
+		});
+		if (after === before) return;
+		modelRef.current = after;
+		setModel(after);
+	}, [value, cursorProp, anchorValue]);
 
 	// A field the guest cannot read yet keeps the user's keystrokes locally and
 	// draws them at the caret. The whole buffered run is sent once the guest
 	// clears `typeahead`, matching the terminal's atomic typeahead handoff.
 	useEffect(() => {
 		if (typeahead && !wasTypeahead.current) {
-			const next = { text: value, cursor: cursor ?? value.length, base: value };
+			const next: TypedBuffer = {
+				text: value,
+				cursor: cursorProp ?? value.length,
+				anchor: anchorValue ?? null,
+				base: value,
+			};
 			typedRef.current = next;
-			dirtyRef.current = false;
+			typedDirtyRef.current = false;
 			setTyped(next);
-		} else if (typeahead && !dirtyRef.current && typedRef.current && value !== typedRef.current.base) {
-			const next = { text: value, cursor: cursor ?? value.length, base: value };
+		} else if (typeahead && !typedDirtyRef.current && typedRef.current && value !== typedRef.current.base) {
+			const next: TypedBuffer = {
+				text: value,
+				cursor: cursorProp ?? value.length,
+				anchor: anchorValue ?? null,
+				base: value,
+			};
 			typedRef.current = next;
 			setTyped(next);
 		} else if (!typeahead && wasTypeahead.current) {
 			const pending = typedRef.current;
 			typedRef.current = null;
-			dirtyRef.current = false;
+			typedDirtyRef.current = false;
 			setTyped(null);
-			for (const event of typeaheadHandoff(node, value, pending)) ctx.emit(event);
+			if (pending) {
+				if (pending.text !== value) {
+					applyAction(
+						{ type: "input", text: pending.text, cursor: pending.cursor, anchor: pending.anchor },
+						{ baseText: value },
+					);
+				} else {
+					applyAction({ type: "select", cursor: pending.cursor, anchor: pending.anchor });
+				}
+			}
 		}
 		wasTypeahead.current = typeahead;
-	}, [typeahead, value, cursor, node, ctx.emit]);
+	}, [typeahead, value, cursorProp, anchorValue, applyAction]);
 
-	useLayoutEffect(() => {
-		const element = ref.current;
-		if (!element || cursor === undefined) return;
-		if (lastEmitRef.current === value) {
-			lastEmitRef.current = null;
-			return;
+	const gutter = useMemo(() => {
+		const spans = editorLineSpans(props.gutter, lineCount);
+		if (spans) return spans;
+		if (props.numbers === true || typeof props.numbers === "number") {
+			const start = typeof props.numbers === "number" ? props.numbers : (asNumber(props.start) ?? 1);
+			return numberGutter(lineCount, start);
 		}
-		try {
-			const start = anchor !== undefined && anchor !== null ? anchor : cursor;
-			element.setSelectionRange(Math.min(start, cursor), Math.max(start, cursor));
-		} catch {
-			// Some input types do not expose a selection; ignore.
-		}
-	}, [cursor, anchor, value]);
-
-	const shown = typed?.text ?? value;
-	const shownCursor = typed?.cursor ?? cursor;
-	const maxLines = asNumber(props.maxLines);
-	const lineCount = Math.max(1, shown.split("\n").length);
-	const rows = multiline ? Math.max(1, Math.min(maxLines ?? 8, lineCount)) : undefined;
-	const selection =
-		anchor !== undefined && anchor !== null && shownCursor !== undefined
-			? ([Math.min(anchor, shownCursor), Math.max(anchor, shownCursor)] as const)
+		return undefined;
+	}, [props.gutter, props.numbers, props.start, lineCount]);
+	const virt = useMemo(() => editorLineSpans(props.virt, lineCount), [props.virt, lineCount]);
+	const gutterWidth = useMemo(() => {
+		if (!gutter) return 0;
+		let widest = 0;
+		for (const entry of gutter) widest = Math.max(widest, plainEditorText(entry).length);
+		return Math.min(12, widest);
+	}, [gutter]);
+	const gutterVisible = gutterWidth > 0;
+	const syntax = useMemo(
+		() => (language && highlight ? syntaxDecorations(shown, language) : []),
+		[shown, language, highlight],
+	);
+	const decor = useMemo(
+		() =>
+			[...syntax, ...editorDecorations(props.decor, shown.length)].sort(
+				(left, right) => left.from - right.from || left.to - right.to,
+			),
+		[syntax, props.decor, shown.length],
+	);
+	const preedit =
+		preeditStart !== null && shownCursor > preeditStart
+			? ([preeditStart, Math.min(shownCursor, shown.length)] as const)
 			: undefined;
-	const queryRange = ctx.queryRanges.get(node.id);
+	const effectivePlaceholder = typeof placeholder === "string" ? placeholder : undefined;
+	const cappedLines = maxLines !== undefined && maxLines > 0 ? maxLines : undefined;
+	const rows = multiline ? Math.max(1, cappedLines !== undefined ? Math.min(cappedLines, lineCount) : lineCount) : undefined;
 	const rich =
 		mode.length > 0 ||
 		props.cursor !== undefined ||
@@ -1879,26 +2472,187 @@ function FieldView({ node, ctx, multiline }: NodeProps & { multiline: boolean })
 		props.decor !== undefined ||
 		props.ghost !== undefined ||
 		props.sendable !== undefined ||
-		typeahead;
-	const effectivePlaceholder = typeof placeholder === "string" ? placeholder : undefined;
+		typeahead ||
+		gutter !== undefined ||
+		virt !== undefined ||
+		language !== undefined ||
+		topLine !== undefined;
 
-	const change = (next: string, caret: number) => {
-		if (typeahead) {
-			const buffer = { text: next, cursor: caret, base: value };
-			typedRef.current = buffer;
-			dirtyRef.current = true;
-			setTyped(buffer);
+	const updateTyped = (next: string, cursor: number, anchor: number | null) => {
+		const buffer: TypedBuffer = {
+			text: next,
+			cursor,
+			anchor,
+			base: typedRef.current?.base ?? value,
+		};
+		typedDirtyRef.current = true;
+		typedRef.current = buffer;
+		setTyped(buffer);
+	};
+
+	const handleChange = (
+		target: HTMLTextAreaElement | HTMLInputElement,
+		nativeComposing: boolean,
+	): void => {
+		const picked = selectionFromElement(target);
+		if (typeaheadRef.current) {
+			updateTyped(target.value, picked.cursor, picked.anchor);
+			if (nativeComposing) {
+				composingRef.current = true;
+				setComposing(true);
+			}
 			return;
 		}
-		lastEmitRef.current = next;
-		const oldText = currentValueRef.current;
-		currentValueRef.current = next;
-		emitEditorChange(node, oldText, next, caret, ctx.emit);
+		if (readonly) return;
+		if (nativeComposing || composingRef.current) {
+			setComposing(true);
+			applyAction(
+				{ type: "compositionUpdate", text: target.value, cursor: picked.cursor, anchor: picked.anchor },
+				{ emit: false },
+			);
+			return;
+		}
+		applyAction({ type: "input", text: target.value, cursor: picked.cursor, anchor: picked.anchor });
 	};
+
+	const handleSelect = (target: HTMLTextAreaElement | HTMLInputElement): void => {
+		if (readonly || composingRef.current) return;
+		const picked = selectionFromElement(target);
+		if (typeaheadRef.current) {
+			const current = typedRef.current;
+			if (
+				current &&
+				target.value === current.text &&
+				(current.cursor !== picked.cursor || current.anchor !== picked.anchor)
+			) {
+				const next = { ...current, cursor: picked.cursor, anchor: picked.anchor };
+				typedRef.current = next;
+				setTyped(next);
+			}
+			return;
+		}
+		const current = modelRef.current;
+		if (target.value !== current.text) return;
+		if (current.cursor === picked.cursor && current.anchor === picked.anchor) return;
+		applyAction({ type: "select", cursor: picked.cursor, anchor: picked.anchor });
+	};
+
+	const handleCompositionStart = (target: HTMLTextAreaElement | HTMLInputElement): void => {
+		if (readonly) return;
+		composingRef.current = true;
+		setComposing(true);
+		const picked = selectionFromElement(target);
+		setPreeditStart(Math.min(picked.cursor, picked.anchor ?? picked.cursor));
+		if (typeaheadRef.current) return;
+		applyAction(
+			{ type: "compositionStart", cursor: picked.cursor, anchor: picked.anchor },
+			{ emit: false },
+		);
+	};
+
+	const handleCompositionEnd = (target: HTMLTextAreaElement | HTMLInputElement): void => {
+		if (!composingRef.current && !modelRef.current.composing) return;
+		composingRef.current = false;
+		setComposing(false);
+		setPreeditStart(null);
+		const picked = selectionFromElement(target);
+		if (typeaheadRef.current) {
+			updateTyped(target.value, picked.cursor, picked.anchor);
+			return;
+		}
+		const before = modelRef.current;
+		applyAction(
+			{ type: "compositionEnd", text: target.value, cursor: picked.cursor, anchor: picked.anchor },
+			{ baseText: before.composition?.text ?? before.text },
+		);
+	};
+
+	const handleKeyDown = (event: KeyboardEvent<HTMLTextAreaElement | HTMLInputElement>): void => {
+		if (readonly || composingRef.current || typeaheadRef.current) return;
+		if (!event.ctrlKey && !event.metaKey) return;
+		if (event.altKey) return;
+		const key = event.key.toLowerCase();
+		if (key !== "z" && key !== "y") return;
+		if (key === "y" && event.shiftKey) return;
+		event.preventDefault();
+		event.stopPropagation();
+		applyAction({ type: key === "z" && !event.shiftKey ? "undo" : "redo" });
+	};
+
+	// A wire `focus` op names the field that owns the caret. The host forwards
+	// it as `focusedId`; focusing from here also makes a click event follow.
+	useLayoutEffect(() => {
+		if (ctx.focusedId !== node.id || readonly) return;
+		const element = ref.current;
+		if (!element || typeof document === "undefined" || document.activeElement === element) return;
+		programmaticFocusRef.current = true;
+		element.focus();
+		if (typeof setTimeout === "function") {
+			setTimeout(() => {
+				programmaticFocusRef.current = false;
+			}, 0);
+		}
+		const state = modelRef.current;
+		const start = state.anchor ?? state.cursor;
+		try {
+			element.setSelectionRange(
+				Math.min(start, state.cursor),
+				Math.max(start, state.cursor),
+				state.anchor !== null && state.anchor > state.cursor ? "backward" : "forward",
+			);
+		} catch {
+			// Inputs without a selection API keep their native caret.
+		}
+	}, [ctx.focusedId, node.id, readonly]);
+
+	// Controlled caret/selection application. It never runs mid-composition:
+	// the IME owns the range until it commits.
+	useLayoutEffect(() => {
+		const element = ref.current;
+		if (!element || composingRef.current) return;
+		const start = shownAnchor ?? shownCursor;
+		const from = Math.min(start, shownCursor);
+		const to = Math.max(start, shownCursor);
+		if (element.selectionStart === from && element.selectionEnd === to) return;
+		const previousTop = element.scrollTop;
+		const previousLeft = element.scrollLeft;
+		try {
+			element.setSelectionRange(from, to, selectionDir);
+		} catch {
+			return;
+		}
+		if (!followCursor && topLine === undefined) {
+			element.scrollTop = previousTop;
+			element.scrollLeft = previousLeft;
+		}
+	}, [shownAnchor, shownCursor, shown, followCursor, topLine, composing]);
+
+	// `topline` is program-owned scroll: that logical line sits at the top and
+	// the caret no longer moves the field.
+	useLayoutEffect(() => {
+		const element = ref.current;
+		if (!element || topLine === undefined) return;
+		const index = Math.max(0, Math.trunc(topLine));
+		const line = mirrorRef.current?.querySelectorAll<HTMLElement>(".tsp-field-line")[index];
+		let lineHeight = 18;
+		if (typeof getComputedStyle === "function") {
+			const parsed = Number.parseFloat(getComputedStyle(element).lineHeight);
+			if (Number.isFinite(parsed) && parsed > 0) lineHeight = parsed;
+		}
+		const top = line ? line.offsetTop : index * lineHeight;
+		if (Math.abs(element.scrollTop - top) < 0.5) return;
+		element.scrollTop = top;
+		setScroll({ top: element.scrollTop, left: element.scrollLeft });
+	}, [topLine, shown, gutterVisible]);
+
+	const fieldStyle = {
+		...(dom.style ?? {}),
+		...(gutterVisible ? { "--tsp-gutter-ch": `${gutterWidth}ch` } : {}),
+	} as CSSProperties;
 
 	const common = {
 		ref: ref as never,
-		className: clsx("tsp-field-input", rich && "tsp-field-input-rich", props.lang ? "tsp-mono" : undefined),
+		className: clsx("tsp-field-input", rich && "tsp-field-input-rich", props.lang || language ? "tsp-mono" : undefined),
 		value: shown,
 		readOnly: readonly,
 		spellCheck: false,
@@ -1906,21 +2660,122 @@ function FieldView({ node, ctx, multiline }: NodeProps & { multiline: boolean })
 			asString(props.aria) ||
 			asString(props.title) ||
 			(multiline ? ctx.tt("tsp.role.editor") : ctx.tt("tsp.role.input")),
+		"aria-multiline": multiline,
+		"aria-readonly": readonly || undefined,
+		"aria-placeholder": placeholderText || undefined,
 		placeholder: rich ? undefined : effectivePlaceholder,
-		onChange: (event: { target: { value: string; selectionStart: number | null } }) =>
-			change(event.target.value, event.target.selectionStart ?? event.target.value.length),
-		onFocus: () => ctx.emit({ ev: "focus", id: node.id }),
-		onScroll: (event: { currentTarget: { scrollTop: number; scrollLeft: number } }) =>
+		style: {
+			...(gutterVisible ? { paddingLeft: "calc(var(--tsp-gutter-ch) + 6px)" } : {}),
+			...(cappedLines !== undefined ? { maxHeight: `calc(${cappedLines} * 1.5em)` } : {}),
+		},
+		onChange: (event: ChangeEvent<HTMLTextAreaElement | HTMLInputElement>) =>
+			handleChange(event.target, (event.nativeEvent as InputEvent).isComposing === true),
+		onFocus: () => {
+			setFocused(true);
+			if (programmaticFocusRef.current) {
+				programmaticFocusRef.current = false;
+				return;
+			}
+			if (!readonly) ctx.emit({ ev: "focus", id: node.id });
+		},
+		onBlur: () => setFocused(false),
+		onSelect: (event: { currentTarget: HTMLTextAreaElement | HTMLInputElement }) =>
+			handleSelect(event.currentTarget),
+		onKeyDown: handleKeyDown,
+		onCompositionStart: (event: { currentTarget: HTMLTextAreaElement | HTMLInputElement }) =>
+			handleCompositionStart(event.currentTarget),
+		onCompositionEnd: (event: { currentTarget: HTMLTextAreaElement | HTMLInputElement }) =>
+			handleCompositionEnd(event.currentTarget),
+		onScroll: (event: { currentTarget: HTMLTextAreaElement | HTMLInputElement }) =>
 			setScroll({ top: event.currentTarget.scrollTop, left: event.currentTarget.scrollLeft }),
+	};
+
+	const renderLine = (line: string, index: number): ReactNode => {
+		const lineStart = lineStarts[index] ?? 0;
+		const lineEnd = lineStart + line.length;
+		const caretHere = queryRange === undefined && index === caretLine;
+		const localCursor = Math.max(lineStart, Math.min(lineEnd, shownCursor));
+		return (
+			<div className="tsp-field-line" key={index}>
+				{gutter ? (
+					<span className="tsp-field-gutter">
+						{gutter[index] !== undefined ? <RichText text={gutter[index] as TspText} /> : null}
+					</span>
+				) : null}
+				<span className="tsp-field-line-text">
+					{shown.length === 0 && index === 0 && placeholder !== undefined && !ghost ? (
+						<>
+							{caretHere ? <span className="tsp-field-caret" /> : null}
+							<span className="tsp-field-placeholder-text">
+								<RichText text={placeholder} />
+							</span>
+						</>
+					) : caretHere ? (
+						<>
+							<EditorRange
+								text={shown}
+								from={lineStart}
+								to={localCursor}
+								decor={decor}
+								selection={selection}
+								hidden={queryRange}
+								preedit={preedit}
+							/>
+							<span className="tsp-field-caret" />
+							{ghost && !queryRange ? <span className="tsp-field-ghost">{ghost}</span> : null}
+							<EditorRange
+								text={shown}
+								from={localCursor}
+								to={lineEnd}
+								decor={decor}
+								selection={selection}
+								hidden={queryRange}
+								preedit={preedit}
+							/>
+						</>
+					) : (
+						<EditorRange
+							text={shown}
+							from={lineStart}
+							to={lineEnd}
+							decor={decor}
+							selection={selection}
+							hidden={queryRange}
+							preedit={preedit}
+						/>
+					)}
+					{virt?.[index] !== undefined ? (
+						<span className="tsp-field-virt">
+							<RichText text={virt[index] as TspText} />
+						</span>
+					) : null}
+					{selection && index < lines.length - 1 && selection[0] <= lineEnd && selection[1] > lineEnd ? (
+						<span className="tsp-field-selection tsp-field-linebreak" />
+					) : null}
+				</span>
+			</div>
+		);
 	};
 
 	return (
 		<div
 			{...dom}
+			style={fieldStyle}
 			data-sendable={props.sendable === undefined ? undefined : sendable ? "true" : "false"}
 			data-typeahead={typeahead ? "true" : undefined}
 			data-cursor={shownCursor}
-			data-anchor={anchor}
+			data-anchor={shownAnchor ?? undefined}
+			data-selection={selection ? `${selection[0]}-${selection[1]}` : undefined}
+			data-mode={mode ? mode.toLowerCase() : undefined}
+			data-lang={language}
+			data-readonly={readonly ? "true" : undefined}
+			data-nowrap={nowrap ? "true" : undefined}
+			data-topline={topLine}
+			data-max-lines={cappedLines}
+			data-lines={lineCount}
+			data-cursor-line={caretLine}
+			data-composing={composing ? "true" : undefined}
+			data-focused={focused ? "true" : undefined}
 			className={clsx(
 				dom.className,
 				"tsp-field",
@@ -1928,6 +2783,11 @@ function FieldView({ node, ctx, multiline }: NodeProps & { multiline: boolean })
 				rich && "tsp-field-rich",
 				sendable && "tsp-field-sendable",
 				typeahead && "tsp-field-typeahead",
+				readonly && "tsp-field-readonly",
+				language && highlight && "tsp-field-code",
+				cappedLines !== undefined && "tsp-field-capped",
+				nowrap && multiline && "tsp-field-nowrap",
+				composing && "tsp-field-composing",
 			)}
 		>
 			{prompt !== undefined ? (
@@ -1936,57 +2796,24 @@ function FieldView({ node, ctx, multiline }: NodeProps & { multiline: boolean })
 				</span>
 			) : null}
 			<div className="tsp-field-body">
-				{mode ? <span className="tsp-field-mode">{mode}</span> : null}
+				{mode ? (
+					<span className="tsp-field-mode" data-mode={mode.toLowerCase()} title={`Mode: ${mode}`}>
+						{mode}
+					</span>
+				) : null}
 				<div className="tsp-field-editor">
 					{rich ? (
 						<div
+							ref={mirrorRef}
 							className="tsp-field-mirror"
 							aria-hidden="true"
 							style={{ transform: `translate(${-scroll.left}px, ${-scroll.top}px)` }}
 						>
-							{shown.length === 0 && placeholder !== undefined ? (
-								<span className="tsp-field-placeholder-text">
-									<RichText text={placeholder} />
-								</span>
-							) : null}
-							{shownCursor !== undefined ? (
-								<>
-									<EditorRange
-										text={shown}
-										from={0}
-										to={Math.min(shownCursor, shown.length)}
-										decor={decor}
-										selection={selection}
-										hidden={queryRange}
-									/>
-									{!queryRange ? <span className="tsp-field-caret" /> : null}
-									{ghost && !queryRange ? <span className="tsp-field-ghost">{ghost}</span> : null}
-									<EditorRange
-										text={shown}
-										from={Math.min(shownCursor, shown.length)}
-										to={shown.length}
-										decor={decor}
-										selection={selection}
-										hidden={queryRange}
-									/>
-								</>
-							) : (
-								<>
-									<EditorRange
-										text={shown}
-										from={0}
-										to={shown.length}
-										decor={decor}
-										selection={selection}
-										hidden={queryRange}
-									/>
-									{ghost && !queryRange ? <span className="tsp-field-ghost">{ghost}</span> : null}
-								</>
-							)}
+							<div className="tsp-field-lines">{lines.map(renderLine)}</div>
 						</div>
 					) : null}
 					{multiline ? (
-						<textarea {...common} rows={rows} />
+						<textarea {...common} rows={rows} wrap={nowrap ? "off" : undefined} />
 					) : (
 						<input {...common} type="text" />
 					)}
@@ -5709,6 +6536,7 @@ export function TspSurface({
 	font,
 	blobs,
 	features,
+	focusedId,
 	styles,
 	closable,
 	onClose,
@@ -5725,10 +6553,11 @@ export function TspSurface({
 			tt,
 			blobs: blobs ?? EMPTY_BLOBS,
 			features: surfaceFeatures,
+			focusedId,
 			openAnnotator,
 			queryRanges,
 		}),
-		[doc, onEvent, tt, blobs, surfaceFeatures, openAnnotator, queryRanges],
+		[doc, onEvent, tt, blobs, surfaceFeatures, focusedId, openAnnotator, queryRanges],
 	);
 	const rootRef = useRef<HTMLDivElement | null>(null);
 	const directivesRef = useRef<Map<string, string>>(new Map());

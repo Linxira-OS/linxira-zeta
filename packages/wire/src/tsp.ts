@@ -712,11 +712,25 @@ export interface TspEditorProps {
 	mode?: string;
 	/** The text is code in this language (`python`, `bash`): highlighted, in the mono face. */
 	lang?: string;
+	/** The file the text comes from: picks the grammar when `lang` is absent. */
+	path?: string;
+	/** Syntax highlighting on (default); false uses only the program's `decor` colors. */
+	highlight?: boolean;
 	readonly?: boolean;
 	/** Ready to accept an atomic `send` when advertised in `hello.features`.
 	 *  Independent of text editability or keyboard focus; absent or false is not ready. */
 	sendable?: boolean;
 	maxLines?: number;
+	/** A long line clips like a terminal row instead of soft-wrapping. */
+	nowrap?: boolean;
+	/** Program-owned scroll: this 0-based logical line sits at the top. */
+	topline?: number;
+	/** Keep the caret in view when it moves (default true); false leaves the scroll alone. */
+	followCursor?: boolean;
+	/** Spans drawn in a nonwrapping column at each logical line's first row (numbers, signs). Not part of `text`. */
+	gutter?: readonly TspText[];
+	/** Spans drawn at each logical line's end (inlay hints, diagnostics). Not part of `text`. */
+	virt?: readonly TspText[];
 	/** The program cannot read input yet: while the field has the focus, the terminal keeps
 	 *  what is typed into it, draws it at the caret, and sends it once this clears. */
 	typeahead?: boolean;
