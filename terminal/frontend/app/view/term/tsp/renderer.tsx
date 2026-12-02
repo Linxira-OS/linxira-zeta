@@ -17,6 +17,8 @@
 import clsx from "clsx";
 import {
 	Fragment,
+	createContext,
+	useContext,
 	useEffect,
 	useLayoutEffect,
 	useMemo,
@@ -26,6 +28,7 @@ import {
 	type CSSProperties,
 	type KeyboardEvent,
 	type MouseEvent,
+	type PointerEvent as ReactPointerEvent,
 	type ReactNode,
 } from "react";
 import zetaLogoUrl from "@/app/asset/logo.svg?url";
@@ -55,7 +58,16 @@ interface RenderContext {
 	readonly emit: (event: TspSurfaceEvent) => void;
 	readonly tt: Translate;
 	readonly blobs: ReadonlyMap<string, TspBlobData>;
+	/** Ranges a `search: "bar"` picker draws in its own query bar instead of the editor. */
+	readonly queryRanges: ReadonlyMap<string, readonly [number, number]>;
 }
+
+/**
+ * True inside the surface's `side` region. The side rail's extent is measured
+ * in terminal cells there, not in fractions of the surface (OMP sends
+ * `basis: 36` for its 36-column rail).
+ */
+const SideRegionContext = createContext(false);
 
 interface NodeProps {
 	readonly node: TspNode;
@@ -143,15 +155,26 @@ function extent(value: unknown): string | undefined {
 	return undefined;
 }
 
-function commonStyle(props: Props): CSSProperties {
+function commonStyle(props: Props, cells = false): CSSProperties {
 	const style: CSSProperties = {};
 	const grow = asNumber(props.grow);
 	const shrink = asNumber(props.shrink);
 	if (grow !== undefined) style.flexGrow = grow;
 	if (shrink !== undefined) style.flexShrink = shrink;
 	const basis = props.basis;
-	if (typeof basis === "number") style.flexBasis = `${Math.max(0, basis) * 100}%`;
-	else if (basis === "auto" || basis === "content") style.flexBasis = basis;
+	if (typeof basis === "number") {
+		const amount = Math.max(0, basis);
+		// Inside the side rail a numeric basis counts terminal cells. A value
+		// above 1 is a cell count anywhere: the wire's fraction form is 0–1,
+		// and reading OMP's `basis: 36` as 3600% blows the rail out.
+		if (cells || amount > 1) {
+			style.width = `${amount}ch`;
+			style.flex = "0 0 auto";
+			style.maxWidth = "100%";
+		} else {
+			style.flexBasis = `${amount * 100}%`;
+		}
+	} else if (basis === "auto" || basis === "content") style.flexBasis = basis;
 	const min = asRecord(props.min);
 	const minW = extent(min.w);
 	const minH = extent(min.h);
@@ -359,6 +382,15 @@ interface DomAttrs {
 	"data-tsp-id": string;
 	"data-tone"?: string;
 	"data-mark"?: string;
+	"data-role"?: string;
+	"data-hovercard"?: string;
+	"data-actions-menu"?: string;
+	"data-actions-hold"?: string;
+	"data-actions-outside"?: string;
+	"data-transition"?: string;
+	"data-transition-ms"?: number;
+	"data-motion-key"?: string;
+	"data-folded"?: string;
 	title?: string;
 	role?: string;
 	"aria-label"?: string;
@@ -373,13 +405,15 @@ interface DomOptions {
 	noClick?: boolean;
 	/** Include `title` as the accessible name (visual-only nodes). */
 	titleAsLabel?: boolean;
+	/** Inside the side rail, where a numeric `basis` counts terminal cells. */
+	cells?: boolean;
 }
 
 function domAttrs(node: TspNode, ctx: RenderContext, options: DomOptions = {}): DomAttrs {
 	const props = node.props;
 	const attrs: DomAttrs = {
 		className: "",
-		style: commonStyle(props),
+		style: commonStyle(props, options.cells),
 		"data-tsp-id": node.id,
 	};
 	const tone = toneOf(props.tone);
@@ -390,7 +424,25 @@ function domAttrs(node: TspNode, ctx: RenderContext, options: DomOptions = {}): 
 	const aria = asString(props.aria) || (options.titleAsLabel ? title : "") || options.label;
 	if (aria) attrs["aria-label"] = aria;
 	const role = asString(props.role);
-	if (role) attrs.role = role;
+	if (role) {
+		// The wire `role` is a program semantic marker (`zeta.composer`). Keep
+		// it on `role` for existing selectors and mirror it on `data-role` so
+		// styles can anchor to a semantic role without guessing its ARIA shape.
+		attrs["data-role"] = role;
+		attrs.role = role;
+	}
+	const actions = asRecord(props.actions);
+	if (Array.isArray(actions.menu) && actions.menu.length > 0) attrs["data-actions-menu"] = "true";
+	if (Array.isArray(actions.hold) && actions.hold.length > 0) attrs["data-actions-hold"] = "true";
+	if (typeof actions.outside === "string" && actions.outside.length > 0) attrs["data-actions-outside"] = actions.outside;
+	if (props.hovercard !== null && typeof props.hovercard === "object") attrs["data-hovercard"] = "true";
+	if (props.transition === "layout") {
+		attrs["data-transition"] = "layout";
+		const duration = asNumber(props.transitionMs);
+		attrs["data-transition-ms"] = duration === undefined ? 200 : Math.max(0, Math.min(1000, duration));
+	}
+	const motionKey = asString(props.motionKey);
+	if (motionKey) attrs["data-motion-key"] = motionKey;
 	if (!options.noClick) {
 		attrs.onClick = commonClickHandler(node, ctx);
 		const dblclick = asRecord(props.actions).dblclick;
@@ -485,23 +537,56 @@ function RichText({ text, fallbackHref }: { text: TspText | undefined; fallbackH
 // Layout kinds
 // ═══════════════════════════════════════════════════════════════════════════
 
+/** The program roles that mark a dock composer's container. */
+function isComposerRole(role: unknown): boolean {
+	return (
+		typeof role === "string" &&
+		(role.startsWith("zeta.editor") || role.startsWith("zeta.composer") || role.includes("composer"))
+	);
+}
+
+function hasEditorField(node: TspNode): boolean {
+	return node.kind === "editor" || node.kind === "input" || node.children.some(hasEditorField);
+}
+
 function ColView({ node, ctx, depth }: NodeProps) {
-	const dom = domAttrs(node, ctx);
+	const cells = useContext(SideRegionContext);
+	const dom = domAttrs(node, ctx, { cells });
 	const props = node.props;
 	const region = SURFACE_REGIONS[node.id] ? node.id : undefined;
+	const composer = isComposerRole(props.role);
+	const folded = composer && props.folded === true;
+	// A folded composer keeps its compact line row. The context, chips, status
+	// bar and completion popup stay out. Without a line row it cannot be folded
+	// safely, so every child is kept.
+	const foldedRows = node.children.filter(child => {
+		const role = asString(child.props.role);
+		return role === "zeta.composer.line" || child.id.endsWith("/line");
+	});
+	const fieldRows = foldedRows.length > 0 ? foldedRows : node.children.filter(hasEditorField);
+	const kept = folded ? (fieldRows.length > 0 ? fieldRows : node.children) : node.children;
+	const children = kept.map(child => <NodeView key={child.id} node={child} ctx={ctx} depth={depth + 1} />);
 	return (
 		<div
 			{...dom}
 			data-tsp-region={region}
-			className={clsx(dom.className, "tsp-col", gapClass(props.gap), alignClass(props.align))}
+			data-folded={folded ? "true" : undefined}
+			className={clsx(
+				dom.className,
+				"tsp-col",
+				composer && "tsp-composer",
+				folded && "tsp-composer-folded",
+				gapClass(props.gap),
+				alignClass(props.align),
+			)}
 		>
-			{renderChildren(node, ctx, depth)}
+			{children}
 		</div>
 	);
 }
 
 function RowView({ node, ctx, depth }: NodeProps) {
-	const dom = domAttrs(node, ctx);
+	const dom = domAttrs(node, ctx, { cells: useContext(SideRegionContext) });
 	const props = node.props;
 	return (
 		<div
@@ -1571,25 +1656,136 @@ export function buildEditorEvents(
 	];
 }
 
+/**
+ * The single handoff an unreadable field owes when `typeahead` clears: one
+ * diff from the guest's last known text to everything the user typed. An
+ * unchanged buffer sends nothing.
+ */
+export function typeaheadHandoff(
+	node: Pick<TspNode, "id" | "kind" | "props">,
+	hostText: string,
+	buffered: { text: string; cursor: number } | null,
+): TspSurfaceEvent[] {
+	if (!buffered || buffered.text === hostText) return [];
+	return buildEditorEvents(node, hostText, buffered.text, buffered.cursor);
+}
+
 interface EditorLikeProps {
 	text?: string;
 	cursor?: number;
+	anchor?: number | null;
+	decor?: unknown;
+	ghost?: unknown;
 	placeholder?: TspText;
 	prompt?: TspText;
 	mode?: string;
 	lang?: string;
 	readonly?: boolean;
 	maxLines?: number;
+	sendable?: unknown;
+	typeahead?: unknown;
+}
+
+interface EditorDecor {
+	from: number;
+	to: number;
+	s: string;
+	fx?: string;
+	blob?: string;
+}
+
+function editorDecorations(value: unknown, length: number): EditorDecor[] {
+	const decor: EditorDecor[] = [];
+	for (const entry of asArray<Record<string, unknown>>(value)) {
+		const from = asNumber(entry?.from);
+		const to = asNumber(entry?.to);
+		if (from === undefined || to === undefined) continue;
+		const start = Math.max(0, Math.min(length, Math.trunc(from)));
+		const end = Math.max(0, Math.min(length, Math.trunc(to)));
+		if (end <= start) continue;
+		const s = asString(entry.s);
+		const fx = asString(entry.fx);
+		const blob = asString(entry.blob);
+		decor.push({ from: start, to: end, s, ...(fx ? { fx } : {}), ...(blob ? { blob } : {}) });
+	}
+	return decor.sort((left, right) => left.from - right.from || left.to - right.to);
+}
+
+/** Draw `[from, to)` with the decorations and selection that cover it. */
+function EditorRange({
+	text,
+	from,
+	to,
+	decor,
+	selection,
+	hidden,
+}: {
+	text: string;
+	from: number;
+	to: number;
+	decor: readonly EditorDecor[];
+	selection: readonly [number, number] | undefined;
+	hidden: readonly [number, number] | undefined;
+}): ReactNode {
+	const cuts = new Set<number>([from, to]);
+	for (const item of decor) {
+		if (item.to <= from || item.from >= to) continue;
+		cuts.add(Math.max(from, item.from));
+		cuts.add(Math.min(to, item.to));
+	}
+	for (const range of [selection, hidden]) {
+		if (!range) continue;
+		if (range[1] <= from || range[0] >= to) continue;
+		cuts.add(Math.max(from, range[0]));
+		cuts.add(Math.min(to, range[1]));
+	}
+	const points = [...cuts].sort((left, right) => left - right);
+	const pieces: ReactNode[] = [];
+	for (let index = 0; index < points.length - 1; index++) {
+		const start = points[index];
+		const end = points[index + 1];
+		if (end <= start) continue;
+		const classes = ["tsp-span"];
+		let blob: string | undefined;
+		for (const item of decor) {
+			if (item.from >= end || item.to <= start) continue;
+			for (const token of (item.s ?? "").split(/\s+/)) {
+				if (!token) continue;
+				if (/^[A-Za-z][\w.-]*$/.test(token)) classes.push(`tsp-tok-${token}`);
+			}
+			if (item.fx === "shimmer") classes.push("tsp-fx-shimmer");
+			else if (item.fx === "pulse") classes.push("tsp-fx-pulse");
+			blob = item.blob ?? blob;
+		}
+		if (selection && start >= selection[0] && end <= selection[1]) classes.push("tsp-field-selection");
+		if (hidden && start >= hidden[0] && end <= hidden[1]) classes.push("tsp-field-query");
+		pieces.push(
+			<span
+				key={`${start}-${end}`}
+				className={classes.join(" ")}
+				data-decor-blob={blob}
+				aria-hidden="true"
+			>
+				{text.slice(start, end)}
+			</span>,
+		);
+	}
+	return <>{pieces}</>;
 }
 
 function FieldView({ node, ctx, multiline }: NodeProps & { multiline: boolean }) {
 	const props = node.props as EditorLikeProps & Props;
 	const value = typeof props.text === "string" ? props.text : "";
 	const cursor = asNumber(props.cursor);
+	const anchor = asNumber(props.anchor);
+	const typeahead = props.typeahead === true;
+	const sendable = props.sendable === true;
 	const readonly = props.readonly === true;
 	const prompt = asText(props.prompt);
 	const mode = asString(props.mode);
 	const placeholder = asText(props.placeholder);
+	const ghost = asString(props.ghost);
+	const decor = useMemo(() => editorDecorations(props.decor, value.length), [props.decor, value.length]);
 	const dom = domAttrs(node, ctx, {
 		noClick: true,
 		label: multiline ? ctx.tt("tsp.role.editor") : ctx.tt("tsp.role.input"),
@@ -1597,12 +1793,38 @@ function FieldView({ node, ctx, multiline }: NodeProps & { multiline: boolean })
 	const ref = useRef<HTMLTextAreaElement | HTMLInputElement | null>(null);
 	const lastEmitRef = useRef<string | null>(null);
 	const currentValueRef = useRef(value);
+	const [typed, setTyped] = useState<{ text: string; cursor: number; base: string } | null>(null);
+	const typedRef = useRef<typeof typed>(null);
+	const wasTypeahead = useRef(typeahead);
+	const dirtyRef = useRef(false);
+	const [scroll, setScroll] = useState({ top: 0, left: 0 });
+
 	useLayoutEffect(() => {
 		currentValueRef.current = value;
 	}, [value]);
-	const maxLines = asNumber(props.maxLines);
-	const lineCount = Math.max(1, value.split("\n").length);
-	const rows = multiline ? Math.max(1, Math.min(maxLines ?? 8, lineCount)) : undefined;
+
+	// A field the guest cannot read yet keeps the user's keystrokes locally and
+	// draws them at the caret. The whole buffered run is sent once the guest
+	// clears `typeahead`, matching the terminal's atomic typeahead handoff.
+	useEffect(() => {
+		if (typeahead && !wasTypeahead.current) {
+			const next = { text: value, cursor: cursor ?? value.length, base: value };
+			typedRef.current = next;
+			dirtyRef.current = false;
+			setTyped(next);
+		} else if (typeahead && !dirtyRef.current && typedRef.current && value !== typedRef.current.base) {
+			const next = { text: value, cursor: cursor ?? value.length, base: value };
+			typedRef.current = next;
+			setTyped(next);
+		} else if (!typeahead && wasTypeahead.current) {
+			const pending = typedRef.current;
+			typedRef.current = null;
+			dirtyRef.current = false;
+			setTyped(null);
+			for (const event of typeaheadHandoff(node, value, pending)) ctx.emit(event);
+		}
+		wasTypeahead.current = typeahead;
+	}, [typeahead, value, cursor, node, ctx.emit]);
 
 	useLayoutEffect(() => {
 		const element = ref.current;
@@ -1612,16 +1834,42 @@ function FieldView({ node, ctx, multiline }: NodeProps & { multiline: boolean })
 			return;
 		}
 		try {
-			element.setSelectionRange(cursor, cursor);
+			const start = anchor !== undefined && anchor !== null ? anchor : cursor;
+			element.setSelectionRange(Math.min(start, cursor), Math.max(start, cursor));
 		} catch {
 			// Some input types do not expose a selection; ignore.
 		}
-	}, [cursor, value]);
+	}, [cursor, anchor, value]);
 
-	const change = (next: string) => {
+	const shown = typed?.text ?? value;
+	const shownCursor = typed?.cursor ?? cursor;
+	const maxLines = asNumber(props.maxLines);
+	const lineCount = Math.max(1, shown.split("\n").length);
+	const rows = multiline ? Math.max(1, Math.min(maxLines ?? 8, lineCount)) : undefined;
+	const selection =
+		anchor !== undefined && anchor !== null && shownCursor !== undefined
+			? ([Math.min(anchor, shownCursor), Math.max(anchor, shownCursor)] as const)
+			: undefined;
+	const queryRange = ctx.queryRanges.get(node.id);
+	const rich =
+		mode.length > 0 ||
+		props.cursor !== undefined ||
+		props.anchor !== undefined ||
+		props.decor !== undefined ||
+		props.ghost !== undefined ||
+		props.sendable !== undefined ||
+		typeahead;
+	const effectivePlaceholder = typeof placeholder === "string" ? placeholder : undefined;
+
+	const change = (next: string, caret: number) => {
+		if (typeahead) {
+			const buffer = { text: next, cursor: caret, base: value };
+			typedRef.current = buffer;
+			dirtyRef.current = true;
+			setTyped(buffer);
+			return;
+		}
 		lastEmitRef.current = next;
-		const element = ref.current;
-		const caret = element?.selectionStart ?? next.length;
 		const oldText = currentValueRef.current;
 		currentValueRef.current = next;
 		emitEditorChange(node, oldText, next, caret, ctx.emit);
@@ -1629,21 +1877,38 @@ function FieldView({ node, ctx, multiline }: NodeProps & { multiline: boolean })
 
 	const common = {
 		ref: ref as never,
-		className: clsx("tsp-field-input", props.lang ? "tsp-mono" : undefined),
-		value,
+		className: clsx("tsp-field-input", rich && "tsp-field-input-rich", props.lang ? "tsp-mono" : undefined),
+		value: shown,
 		readOnly: readonly,
 		spellCheck: false,
 		"aria-label":
 			asString(props.aria) ||
 			asString(props.title) ||
 			(multiline ? ctx.tt("tsp.role.editor") : ctx.tt("tsp.role.input")),
-		placeholder: typeof placeholder === "string" ? placeholder : undefined,
-		onChange: (event: { target: { value: string } }) => change(event.target.value),
+		placeholder: rich ? undefined : effectivePlaceholder,
+		onChange: (event: { target: { value: string; selectionStart: number | null } }) =>
+			change(event.target.value, event.target.selectionStart ?? event.target.value.length),
 		onFocus: () => ctx.emit({ ev: "focus", id: node.id }),
+		onScroll: (event: { currentTarget: { scrollTop: number; scrollLeft: number } }) =>
+			setScroll({ top: event.currentTarget.scrollTop, left: event.currentTarget.scrollLeft }),
 	};
 
 	return (
-		<div {...dom} className={clsx(dom.className, "tsp-field", multiline ? "tsp-editor" : "tsp-input")}>
+		<div
+			{...dom}
+			data-sendable={props.sendable === undefined ? undefined : sendable ? "true" : "false"}
+			data-typeahead={typeahead ? "true" : undefined}
+			data-cursor={shownCursor}
+			data-anchor={anchor}
+			className={clsx(
+				dom.className,
+				"tsp-field",
+				multiline ? "tsp-editor" : "tsp-input",
+				rich && "tsp-field-rich",
+				sendable && "tsp-field-sendable",
+				typeahead && "tsp-field-typeahead",
+			)}
+		>
 			{prompt !== undefined ? (
 				<span className="tsp-field-prompt">
 					<RichText text={prompt} />
@@ -1651,12 +1916,65 @@ function FieldView({ node, ctx, multiline }: NodeProps & { multiline: boolean })
 			) : null}
 			<div className="tsp-field-body">
 				{mode ? <span className="tsp-field-mode">{mode}</span> : null}
-				{multiline ? <textarea {...common} rows={rows} /> : <input {...common} type="text" />}
-				{value.length === 0 && Array.isArray(placeholder) ? (
-					<div className="tsp-field-placeholder" aria-hidden="true">
-						<RichText text={placeholder as readonly TspSpan[]} />
-					</div>
-				) : null}
+				<div className="tsp-field-editor">
+					{rich ? (
+						<div
+							className="tsp-field-mirror"
+							aria-hidden="true"
+							style={{ transform: `translate(${-scroll.left}px, ${-scroll.top}px)` }}
+						>
+							{shown.length === 0 && placeholder !== undefined ? (
+								<span className="tsp-field-placeholder-text">
+									<RichText text={placeholder} />
+								</span>
+							) : null}
+							{shownCursor !== undefined ? (
+								<>
+									<EditorRange
+										text={shown}
+										from={0}
+										to={Math.min(shownCursor, shown.length)}
+										decor={decor}
+										selection={selection}
+										hidden={queryRange}
+									/>
+									{!queryRange ? <span className="tsp-field-caret" /> : null}
+									{ghost && !queryRange ? <span className="tsp-field-ghost">{ghost}</span> : null}
+									<EditorRange
+										text={shown}
+										from={Math.min(shownCursor, shown.length)}
+										to={shown.length}
+										decor={decor}
+										selection={selection}
+										hidden={queryRange}
+									/>
+								</>
+							) : (
+								<>
+									<EditorRange
+										text={shown}
+										from={0}
+										to={shown.length}
+										decor={decor}
+										selection={selection}
+										hidden={queryRange}
+									/>
+									{ghost && !queryRange ? <span className="tsp-field-ghost">{ghost}</span> : null}
+								</>
+							)}
+						</div>
+					) : null}
+					{multiline ? (
+						<textarea {...common} rows={rows} />
+					) : (
+						<input {...common} type="text" />
+					)}
+					{!rich && shown.length === 0 && Array.isArray(placeholder) ? (
+						<div className="tsp-field-placeholder" aria-hidden="true">
+							<RichText text={placeholder as readonly TspSpan[]} />
+						</div>
+					) : null}
+				</div>
 			</div>
 		</div>
 	);
@@ -2234,6 +2552,147 @@ function PickerItemRow({
 	);
 }
 
+/**
+ * One picker item in a non-row layout. Tiles keep their facts on one strip,
+ * cards stack a preview, the timeline gives every item a marker on a rail and
+ * the tree indents by `depth`. All four report the same select/activate events
+ * and stay keyboard focusable.
+ */
+function PickerVariantRow({
+	item,
+	node,
+	ctx,
+	columns,
+	selected,
+	current,
+	layout,
+	onHover,
+}: {
+	item: PickerItem;
+	node: TspNode;
+	ctx: RenderContext;
+	columns: readonly PickerColumn[];
+	selected: boolean;
+	current: boolean;
+	layout: "tiles" | "cards" | "timeline" | "tree";
+	onHover?: (id: string) => void;
+}) {
+	const disabled = item.disabled === true || typeof item.disabled === "string";
+	const choose = () => {
+		if (disabled) return;
+		if (selected) ctx.emit({ ev: "activate", id: node.id, item: item.id });
+		else ctx.emit({ ev: "select", id: node.id, item: item.id });
+	};
+	const facts = columns.map(column => (
+		<span key={column.id} className="tsp-picker-fact" data-format={column.format}>
+			{factValue(column, item.facts?.[column.id], ctx)}
+		</span>
+	));
+	const label = (
+		<span className={clsx("tsp-picker-label", item.mono && "tsp-mono")}>
+			<HighlightedLabel label={item.label} hits={item.hits} />
+		</span>
+	);
+	const avatar = item.mark || item.icon ? <Avatar mark={item.mark} icon={item.icon} fallback={plainText(item.label)} /> : null;
+	const depth = Math.max(0, Math.floor(item.depth ?? 0));
+	const common = {
+		type: "button" as const,
+		role: layout === "tree" ? "treeitem" : "option",
+		"aria-selected": selected,
+		"aria-disabled": disabled || undefined,
+		"aria-level": layout === "tree" ? depth + 1 : undefined,
+		"aria-expanded": layout === "tree" && item.open !== undefined ? item.open : undefined,
+		tabIndex: disabled ? -1 : 0,
+		"data-item-id": item.id,
+		"data-selected": selected || undefined,
+		"data-current": current || undefined,
+		"data-depth": layout === "tree" ? depth : undefined,
+		"data-tone": toneOf(item.tone),
+		disabled: disabled,
+		title: item.title ?? (typeof item.disabled === "string" ? item.disabled : undefined),
+		onClick: choose,
+		onDoubleClick: choose,
+		onPointerEnter: onHover ? () => onHover(item.id) : undefined,
+		onFocus: onHover ? () => onHover(item.id) : undefined,
+		onKeyDown: (event: KeyboardEvent<HTMLButtonElement>) => {
+			if (event.key === "Enter") {
+				event.preventDefault();
+				ctx.emit({ ev: "activate", id: node.id, item: item.id });
+			} else if (event.key === " ") {
+				event.preventDefault();
+				ctx.emit({ ev: "select", id: node.id, item: item.id });
+			}
+		},
+	};
+	if (layout === "tiles") {
+		const first = columns[0];
+		const rest = columns.slice(first ? 1 : 0);
+		return (
+			<button {...common} className="tsp-picker-tile">
+				{avatar}
+				{label}
+				{first ? (
+					<span className="tsp-picker-tile-short">{factValue(first, item.facts?.[first.id], ctx)}</span>
+				) : null}
+				{rest.map(column => (
+					<span key={column.id} className="tsp-picker-fact" data-format={column.format}>
+						{factValue(column, item.facts?.[column.id], ctx)}
+					</span>
+				))}
+			</button>
+		);
+	}
+	if (layout === "cards") {
+		return (
+			<button {...common} className="tsp-picker-card-item">
+				<span className="tsp-picker-card-head">
+					{avatar}
+					{label}
+					{current ? <span className="tsp-picker-current">●</span> : null}
+				</span>
+				{item.detail !== undefined ? (
+					<span className="tsp-picker-detail">
+						<RichText text={item.detail} />
+					</span>
+				) : null}
+				{facts.length > 0 ? <span className="tsp-picker-card-facts">{facts}</span> : null}
+				{item.badges?.map((badge, index) => (
+					<span key={index} className="tsp-badge" data-tone={toneOf(badge.tone)} title={badge.title}>
+						{badge.text}
+					</span>
+				))}
+			</button>
+		);
+	}
+	if (layout === "timeline") {
+		return (
+			<button {...common} className="tsp-picker-timeline-item">
+				<span className="tsp-picker-timeline-mark" data-tone={toneOf(item.tone)} aria-hidden="true" />
+				{avatar}
+				{label}
+				{item.detail !== undefined ? (
+					<span className="tsp-picker-detail">
+						<RichText text={item.detail} />
+					</span>
+				) : null}
+				{facts}
+			</button>
+		);
+	}
+	return (
+		<button {...common} className="tsp-picker-tree-item" style={{ paddingLeft: `${8 + depth * 16}px` }}>
+			{item.open !== undefined ? (
+				<span className="tsp-picker-tree-caret" aria-hidden="true">
+					{item.open ? "▾" : "▸"}
+				</span>
+			) : null}
+			{avatar}
+			{label}
+			{facts}
+		</button>
+	);
+}
+
 function PickerActionButton({ action, node, ctx }: { action: PickerAction; node: TspNode; ctx: RenderContext }) {
 	const disabled = action.disabled === true || typeof action.disabled === "string";
 	return (
@@ -2283,85 +2742,128 @@ function PickerView({ node, ctx, depth }: NodeProps) {
 	const current = new Set(asArray<string>(props.current));
 	const state = asString(props.state, "ready");
 	const order = Array.isArray(props.order) ? (props.order as readonly (string | PickerGroup)[]) : undefined;
-	const groups: { type: "group"; entry: PickerGroup }[] = order
-		? order
-				.filter(
-					(entry): entry is PickerGroup =>
-						typeof entry === "object" && entry !== null && typeof (entry as PickerGroup).group === "string",
-				)
-				.map(entry => ({ type: "group", entry }))
-		: [];
-	const showSearch = props.query !== null;
+	const layout =
+		props.layout === "tiles" ||
+		props.layout === "cards" ||
+		props.layout === "timeline" ||
+		props.layout === "tree"
+			? props.layout
+			: "rows";
+	const search =
+		props.search === "list" || props.search === "none" || props.search === "bar" ? props.search : "head";
+	const showSearch = props.query !== null && search !== "none";
 	const headActions = actions.filter(action => action.head);
 	const bodyActions = actions.filter(action => !action.head);
+	const anchorRecord = asRecord(props.anchor);
+	const anchorKind =
+		props.anchor === "composer" ? "composer" : typeof anchorRecord.caret === "string" ? "caret" : "none";
+	const anchorCaret = typeof anchorRecord.caret === "string" ? anchorRecord.caret : undefined;
+	const pickerRef = useRef<HTMLDivElement | null>(null);
+	const [hovered, setHovered] = useState<string | undefined>(undefined);
+	const [anchored, setAnchored] = useState(false);
 
-	const itemRows: ReactNode[] = [];
-	const pushItem = (id: string) => {
-		const item = items.get(id);
-		if (!item) return;
-		itemRows.push(
-			<PickerItemRow
-				key={id}
-				item={{
-					...item,
-					hits:
-						item.hits ??
-						(props.hits as Readonly<Record<string, readonly (readonly [number, number])[]>> | undefined)?.[id],
-				}}
-				node={node}
-				ctx={ctx}
-				columns={columns}
-				selected={selected === id}
-				current={current.has(id)}
-			/>,
+	// A picker anchored to the composer rises from it (left edges aligned); a
+	// caret anchor follows that editor's caret, clamped to the composer's
+	// bounds. Without a composer it keeps the layer's default placement.
+	useLayoutEffect(() => {
+		const picker = pickerRef.current;
+		if (!picker || anchorKind === "none") return;
+		const surface = picker.closest<HTMLElement>(".tsp-surface");
+		const composer = surface?.querySelector<HTMLElement>(
+			'[data-role^="zeta.editor"], [data-role^="zeta.composer"]',
 		);
-	};
-	if (order) {
-		for (const entry of order) {
-			if (typeof entry === "string") pushItem(entry);
+		if (!surface || !composer) {
+			setAnchored(false);
+			return;
 		}
-	} else {
-		for (const id of items.keys()) pushItem(id);
-	}
-	// Group headers are painted in order; this simpler rendering folds them above the rows they head.
-	const orderedRows: ReactNode[] = [];
-	if (order && groups.length > 0) {
+		setAnchored(true);
+		const base = picker.parentElement?.getBoundingClientRect() ?? surface.getBoundingClientRect();
+		const composerBox = composer.getBoundingClientRect();
+		const pad = 8;
+		const gap = 6;
+		const width = Math.max(240, Math.min(base.width - pad * 2, Math.max(320, composerBox.width)));
+		picker.style.setProperty("--tsp-picker-width", `${width}px`);
+		const target = anchorCaret
+			? surface.querySelector<HTMLElement>(`[data-tsp-id="${CSS.escape(anchorCaret)}"]`)
+			: undefined;
+		const caret = target ? caretBox(target) : undefined;
+		const desiredLeft = caret
+			? Math.max(composerBox.left, Math.min(composerBox.right - width, caret.left))
+			: composerBox.left;
+		const left = Math.max(pad, Math.min(base.width - width - pad, desiredLeft - base.left));
+		const height = picker.getBoundingClientRect().height;
+		let top = composerBox.top - base.top - height - gap;
+		if (top < pad) top = Math.min(base.height - height - pad, composerBox.bottom - base.top + gap);
+		picker.style.setProperty("--tsp-picker-left", `${left}px`);
+		picker.style.setProperty("--tsp-picker-top", `${Math.max(pad, top)}px`);
+	}, [anchorKind, anchorCaret, ctx.doc]);
+
+	const hitsMap = props.hits as
+		| Readonly<Record<string, readonly (readonly [number, number])[]>>
+		| undefined;
+	const entries: ({ key: string; item: PickerItem } | { key: string; group: PickerGroup })[] = [];
+	if (order) {
 		for (const entry of order) {
 			if (typeof entry === "string") {
 				const item = items.get(entry);
-				if (!item) continue;
-				orderedRows.push(
-					<PickerItemRow
-						key={entry}
-						item={{
-							...item,
-							hits:
-								item.hits ??
-								(props.hits as Readonly<Record<string, readonly (readonly [number, number])[]>> | undefined)?.[
-									entry
-								],
-						}}
-						node={node}
-						ctx={ctx}
-						columns={columns}
-						selected={selected === entry}
-						current={current.has(entry)}
-					/>,
-				);
-			} else if (entry && typeof entry === "object") {
-				orderedRows.push(
-					<div key={`g-${entry.group}`} className="tsp-picker-group" role="presentation">
-						<span>
-							<RichText text={entry.label} />
-						</span>
-						{entry.count !== undefined ? <span className="tsp-picker-group-count">{entry.count}</span> : null}
-					</div>,
-				);
+				if (item) entries.push({ key: entry, item: { ...item, hits: item.hits ?? hitsMap?.[entry] } });
+			} else if (entry && typeof entry === "object" && typeof entry.group === "string") {
+				entries.push({ key: `g-${entry.group}`, group: entry });
 			}
 		}
+	} else {
+		for (const [id, item] of items) entries.push({ key: id, item: { ...item, hits: item.hits ?? hitsMap?.[id] } });
 	}
-
-	const showEmpty = state === "ready" && (order ? orderedRows : itemRows).length === 0;
+	const itemCount = entries.reduce((count, entry) => count + ("item" in entry ? 1 : 0), 0);
+	const orderedRows = entries.map(entry =>
+		"group" in entry ? (
+			<div key={entry.key} className="tsp-picker-group" role="presentation">
+				<span>
+					<RichText text={entry.group.label} />
+				</span>
+				{entry.group.count !== undefined ? (
+					<span className="tsp-picker-group-count">{entry.group.count}</span>
+				) : null}
+			</div>
+		) : (
+			<PickerItemRow
+				key={entry.key}
+				item={entry.item}
+				node={node}
+				ctx={ctx}
+				columns={columns}
+				selected={selected === entry.item.id}
+				current={current.has(entry.item.id)}
+			/>
+		),
+	);
+	const variantRows = entries.map(entry =>
+		"group" in entry ? (
+			<div key={entry.key} className="tsp-picker-group" role="presentation">
+				<span>
+					<RichText text={entry.group.label} />
+				</span>
+				{entry.group.count !== undefined ? (
+					<span className="tsp-picker-group-count">{entry.group.count}</span>
+				) : null}
+			</div>
+		) : (
+			<PickerVariantRow
+				key={entry.key}
+				item={entry.item}
+				node={node}
+				ctx={ctx}
+				columns={columns}
+				selected={selected === entry.item.id}
+				current={current.has(entry.item.id)}
+				layout={layout === "rows" ? "cards" : layout}
+				onHover={setHovered}
+			/>
+		),
+	);
+	const detailItem = items.get(hovered ?? selected ?? "");
+	const tileDetail = layout === "tiles" && detailItem?.detail !== undefined;
+	const showEmpty = state === "ready" && itemCount === 0;
 	const total = asNumber(props.total) ?? items.size;
 	const head = (
 		<div className="tsp-picker-head">
@@ -2377,7 +2879,7 @@ function PickerView({ node, ctx, depth }: NodeProps) {
 			{headActions.map(action => (
 				<PickerActionButton key={action.id} action={action} node={node} ctx={ctx} />
 			))}
-			{showSearch && props.search !== "list" ? (
+			{showSearch && search === "head" ? (
 				<input
 					className="tsp-picker-search"
 					type="text"
@@ -2400,6 +2902,7 @@ function PickerView({ node, ctx, depth }: NodeProps) {
 
 	return (
 		<div
+			ref={pickerRef}
 			{...dom}
 			className={clsx(
 				dom.className,
@@ -2407,9 +2910,14 @@ function PickerView({ node, ctx, depth }: NodeProps) {
 				props.size === "lg" && "tsp-picker-lg",
 				props.size === "screen" && "tsp-picker-screen",
 				props.density === "snug" && "tsp-picker-snug",
-				props.anchor === "composer" && "tsp-picker-composer",
+				anchored && "tsp-picker-anchored",
+				anchorKind === "composer" && "tsp-picker-composer",
+				anchorKind === "caret" && "tsp-picker-caret",
 			)}
-			data-layout={asString(props.layout, "rows")}
+			data-layout={layout}
+			data-search={search}
+			data-anchor={anchorKind === "none" ? undefined : anchorKind}
+			data-anchor-node={anchorCaret}
 			data-focus={asString(props.focus) || undefined}
 			data-scope-style={asString(props.scopeStyle, "column")}
 			role="dialog"
@@ -2417,7 +2925,7 @@ function PickerView({ node, ctx, depth }: NodeProps) {
 		>
 			{head}
 			<div className="tsp-picker-body">
-				{scopes.length > 0 && props.scopeStyle !== "rail" ? (
+				{scopes.length > 0 && search !== "bar" && props.scopeStyle !== "rail" ? (
 					<div
 						className="tsp-picker-scopes"
 						role="listbox"
@@ -2447,7 +2955,7 @@ function PickerView({ node, ctx, depth }: NodeProps) {
 						))}
 					</div>
 				) : null}
-				{scopes.length > 0 && props.scopeStyle === "rail" ? (
+				{scopes.length > 0 && search !== "bar" && props.scopeStyle === "rail" ? (
 					<div className="tsp-picker-rail" role="tablist">
 						{scopes.map(scope => (
 							<button
@@ -2469,7 +2977,49 @@ function PickerView({ node, ctx, depth }: NodeProps) {
 					</div>
 				) : null}
 				<div className="tsp-picker-main">
-					{showSearch && props.search === "list" ? (
+					{showSearch && search === "bar" ? (
+						<div className="tsp-picker-search-bar">
+							<input
+								className="tsp-picker-search-pill"
+								type="text"
+								value={query ?? ""}
+								placeholder={asString(props.placeholder) || undefined}
+								aria-label={asString(props.placeholder) || ctx.tt("tsp.role.picker")}
+								onChange={event =>
+									ctx.emit({ ev: "change", id: node.id, item: "query", value: event.target.value })
+								}
+								onKeyDown={event => {
+									if (event.key === "Enter") ctx.emit({ ev: "action", id: node.id, act: "search" });
+								}}
+							/>
+							{scopes.map(scope => (
+								<button
+									key={scope.id}
+									type="button"
+									className="tsp-picker-search-scope"
+									aria-pressed={scopeId === scope.id}
+									data-active={scopeId === scope.id || undefined}
+									disabled={scope.disabled === true || typeof scope.disabled === "string"}
+									title={
+										typeof scope.disabled === "string"
+											? scope.disabled
+											: plainText(scope.label) || scope.id
+									}
+									onClick={() => ctx.emit({ ev: "action", id: node.id, act: "scope", value: scope.id })}
+								>
+									{scope.mark || scope.icon ? (
+										<Avatar mark={scope.mark} icon={scope.icon} fallback={plainText(scope.label)} />
+									) : (
+										<span>{plainText(scope.label) || scope.id}</span>
+									)}
+									{scope.count !== undefined ? (
+										<span className="tsp-picker-count">{scope.count}</span>
+									) : null}
+								</button>
+							))}
+						</div>
+					) : null}
+					{showSearch && search === "list" ? (
 						<input
 							className="tsp-picker-search"
 							type="text"
@@ -2499,7 +3049,7 @@ function PickerView({ node, ctx, depth }: NodeProps) {
 							))}
 						</div>
 					) : null}
-					{columns.length > 0 ? (
+					{layout === "rows" && columns.length > 0 ? (
 						<div className="tsp-picker-columns" role="presentation">
 							<span />
 							<span />
@@ -2524,32 +3074,36 @@ function PickerView({ node, ctx, depth }: NodeProps) {
 						</div>
 					) : (
 						<div
-							className="tsp-picker-list"
-							role="listbox"
+							className={clsx(
+								"tsp-picker-list",
+								layout !== "rows" && `tsp-picker-list-${layout}`,
+							)}
+							role={layout === "tree" ? "tree" : "listbox"}
 							tabIndex={0}
-							onKeyDown={event => {
-								const list = event.currentTarget;
-								if (event.key === "ArrowDown" || event.key === "ArrowUp") {
-									event.preventDefault();
-									const id = movePickerItem(list, event.key === "ArrowDown" ? 1 : -1);
-									if (id) ctx.emit({ ev: "select", id: node.id, item: id });
-								} else if (event.key === "Home" || event.key === "End") {
-									event.preventDefault();
-									const first = list.querySelector<HTMLElement>('[role="option"][data-item-id]');
-									const all = list.querySelectorAll<HTMLElement>('[role="option"][data-item-id]');
-									const target = event.key === "Home" ? first : all[all.length - 1];
-									if (target) {
-										target.focus();
-										const id = target.getAttribute("data-item-id");
-										if (id) ctx.emit({ ev: "select", id: node.id, item: id });
-									}
-								} else if (event.key === "Enter" && !event.defaultPrevented && selected) {
-									event.preventDefault();
-									ctx.emit({ ev: "activate", id: node.id, item: selected });
-								}
-							}}
+							onKeyDown={event => pickerListKeyDown(event, node, ctx, selected)}
 						>
-							{order && groups.length > 0 ? orderedRows : itemRows}
+							{layout === "tiles" ? (
+								<>
+									<div className="tsp-picker-tiles" role="presentation">
+										{variantRows}
+									</div>
+									{tileDetail ? (
+										<div className="tsp-picker-tile-detail">
+											<RichText text={detailItem?.detail} />
+										</div>
+									) : null}
+								</>
+							) : layout === "rows" ? (
+								orderedRows
+							) : layout === "cards" ? (
+								<div className="tsp-picker-cards">{variantRows}</div>
+							) : layout === "timeline" ? (
+								<div className="tsp-picker-timeline">{variantRows}</div>
+							) : layout === "tree" ? (
+								<div className="tsp-picker-tree">{variantRows}</div>
+							) : (
+								variantRows
+							)}
 							{showEmpty ? (
 								<div className="tsp-empty">
 									{asText(props.empty) !== undefined ? (
@@ -2639,9 +3193,11 @@ function PickerView({ node, ctx, depth }: NodeProps) {
 	);
 }
 
+const PICKER_ITEM_SELECTOR = '[role="option"][data-item-id], [role="treeitem"][data-item-id]';
+
 /** Move keyboard focus inside a picker list and return the item it landed on. */
 function movePickerItem(list: HTMLElement, delta: number): string | undefined {
-	const options = Array.from(list.querySelectorAll<HTMLElement>('[role="option"][data-item-id]'));
+	const options = Array.from(list.querySelectorAll<HTMLElement>(PICKER_ITEM_SELECTOR));
 	if (options.length === 0) return undefined;
 	const at = options.indexOf(document.activeElement as HTMLElement);
 	const next = at < 0 ? (delta > 0 ? 0 : options.length - 1) : Math.max(0, Math.min(options.length - 1, at + delta));
@@ -2649,6 +3205,32 @@ function movePickerItem(list: HTMLElement, delta: number): string | undefined {
 	if (!target) return undefined;
 	target.focus();
 	return target.getAttribute("data-item-id") ?? undefined;
+}
+
+function pickerListKeyDown(
+	event: KeyboardEvent<HTMLDivElement>,
+	node: TspNode,
+	ctx: RenderContext,
+	selected: string,
+): void {
+	const list = event.currentTarget;
+	if (event.key === "ArrowDown" || event.key === "ArrowUp") {
+		event.preventDefault();
+		const id = movePickerItem(list, event.key === "ArrowDown" ? 1 : -1);
+		if (id) ctx.emit({ ev: "select", id: node.id, item: id });
+	} else if (event.key === "Home" || event.key === "End") {
+		event.preventDefault();
+		const all = list.querySelectorAll<HTMLElement>(PICKER_ITEM_SELECTOR);
+		const target = event.key === "Home" ? all[0] : all[all.length - 1];
+		if (target) {
+			target.focus();
+			const id = target.getAttribute("data-item-id");
+			if (id) ctx.emit({ ev: "select", id: node.id, item: id });
+		}
+	} else if (event.key === "Enter" && !event.defaultPrevented && selected) {
+		event.preventDefault();
+		ctx.emit({ ev: "activate", id: node.id, item: selected });
+	}
 }
 
 function shownCount(
@@ -4019,6 +4601,20 @@ function RowsView({ node, ctx }: NodeProps) {
 	);
 }
 
+/**
+ * The caret's box inside a field, falling back to the field itself. The rich
+ * field mirror draws the program cursor, so overlays anchored to a caret land
+ * on the character the guest means rather than the field's bottom edge.
+ */
+function caretBox(target: HTMLElement): DOMRect {
+	const caret = target.querySelector<HTMLElement>(".tsp-field-caret");
+	if (caret) {
+		const box = caret.getBoundingClientRect();
+		if (box.width > 0 || box.height > 0) return box;
+	}
+	return target.getBoundingClientRect();
+}
+
 function OverlayView({ node, ctx, depth }: NodeProps) {
 	const props = node.props;
 	const dom = domAttrs(node, ctx, { noClick: true });
@@ -4034,6 +4630,7 @@ function OverlayView({ node, ctx, depth }: NodeProps) {
 					: anchorRecord.caret !== undefined
 						? "caret"
 						: "center";
+	const anchorSide = anchorRecord.side === "above" ? "above" : "below";
 	const size = props.size === "sm" || props.size === "lg" || props.size === "full" ? props.size : "md";
 	const modal = props.modal === true;
 	const head = asText(props.head);
@@ -4050,15 +4647,44 @@ function OverlayView({ node, ctx, depth }: NodeProps) {
 		const surface = overlay.closest<HTMLElement>(".tsp-surface");
 		const target = surface?.querySelector<HTMLElement>(`[data-tsp-id="${CSS.escape(anchorTarget)}"]`);
 		if (!surface || !target) return;
-		const base = surface.getBoundingClientRect();
-		const box = target.getBoundingClientRect();
-		overlay.style.setProperty("--tsp-anchor-left", `${Math.max(0, box.left - base.left)}px`);
-		overlay.style.setProperty(
-			"--tsp-anchor-top",
-			`${Math.max(0, (anchorRecord.caret !== undefined ? box.bottom : box.top) - base.top)}px`,
-		);
-		overlay.style.setProperty("--tsp-anchor-width", `${Math.max(220, Math.min(base.width, box.width))}px`);
-	}, [anchorTarget, anchorRecord.caret, ctx.doc]);
+		const base = overlay.parentElement?.getBoundingClientRect() ?? surface.getBoundingClientRect();
+		const box = anchorRecord.caret !== undefined ? caretBox(target) : target.getBoundingClientRect();
+		const pad = 8;
+		const gap = 6;
+		const desiredWidth =
+			anchorRecord.caret !== undefined
+				? Math.max(240, Math.min(420, base.width - pad * 2))
+				: Math.max(220, Math.min(base.width - pad * 2, box.width));
+		const desiredLeft = box.left - base.left;
+		const below = anchorRecord.caret !== undefined || anchorSide === "below";
+		overlay.style.setProperty("--tsp-anchor-left", `${desiredLeft}px`);
+		overlay.style.setProperty("--tsp-anchor-top", `${box.top - base.top}px`);
+		overlay.style.setProperty("--tsp-anchor-width", `${desiredWidth}px`);
+		const card = overlay.querySelector<HTMLElement>(".tsp-overlay-card");
+		const cardBox = card?.getBoundingClientRect();
+		const cardWidth = cardBox?.width || desiredWidth;
+		const cardHeight = cardBox?.height || 0;
+		const left = Math.max(pad, Math.min(base.width - cardWidth - pad, desiredLeft));
+		let top = below ? box.bottom - base.top + gap : box.top - base.top - cardHeight - gap;
+		let flipped = false;
+		if (below && cardHeight > 0 && top + cardHeight > base.height - pad) {
+			const above = box.top - base.top - cardHeight - gap;
+			if (above >= pad) {
+				top = above;
+				flipped = true;
+			}
+		} else if (!below && top < pad) {
+			const under = box.bottom - base.top + gap;
+			if (under + cardHeight <= base.height - pad) {
+				top = under;
+				flipped = true;
+			}
+		}
+		top = Math.max(pad, Math.min(base.height - cardHeight - pad, top));
+		overlay.style.setProperty("--tsp-anchor-left", `${left}px`);
+		overlay.style.setProperty("--tsp-anchor-top", `${top}px`);
+		overlay.dataset.flipped = flipped ? "true" : "false";
+	}, [anchorTarget, anchorRecord.caret, anchorSide, ctx.doc]);
 	return (
 		<div
 			ref={overlayRef}
@@ -4066,6 +4692,7 @@ function OverlayView({ node, ctx, depth }: NodeProps) {
 			className={clsx(dom.className, "tsp-overlay")}
 			data-anchor={anchorName}
 			data-anchor-node={anchorTarget}
+			data-anchor-side={anchorName === "node" ? anchorSide : undefined}
 			data-size={size}
 			data-modal={modal || undefined}
 		>
@@ -4856,10 +5483,159 @@ function NodeView({ node, ctx, depth }: NodeProps): ReactNode {
 function surfaceRoots(roots: readonly TspNode[]): readonly TspNode[] {
 	const root = roots.length === 1 ? roots[0] : undefined;
 	if (!root || root.kind !== "col" || !root.children.some(child => SURFACE_REGIONS[child.id])) return roots;
-	// The reconciler always describes all four regions, including an empty
-	// `side`. The CSS reserves a right column for any side region, so drop an
-	// empty one here: a hidden sidebar must leave the single-column layout.
-	return root.children.filter(child => child.id !== "side" || child.children.length > 0);
+	// The side region is opened by visible content, not by its presence: the
+	// reconciler always describes all regions, and OMP empties the rail when
+	// `tui.sidebar` is off. An empty or all-hidden side must not reserve a
+	// column, otherwise the transcript collapses to half the pane.
+	return root.children.filter(child => child.id !== "side" || sideHasVisibleContent(child));
+}
+
+function sideHasVisibleContent(node: TspNode): boolean {
+	if (node.props.hidden === true) return false;
+	if (node.children.length === 0) return node.kind !== "col" && node.kind !== "row" && node.kind !== "spacer";
+	return node.children.some(sideHasVisibleContent);
+}
+
+/** The first numeric rail extent in a side region, in terminal cells. */
+function sideBasisCells(node: TspNode): number | undefined {
+	const own = node.props.basis;
+	if (typeof own === "number" && own > 0) return own;
+	for (const child of node.children) {
+		const cells = sideBasisCells(child);
+		if (cells !== undefined) return cells;
+	}
+	return undefined;
+}
+
+/** Convert a prop-carried node tree (a hovercard) to the view's node shape. */
+export function propNodeToTspNode(value: unknown, id = "prop"): TspNode | undefined {
+	const record = asRecord(value);
+	const kind = asString(record.k);
+	if (!kind) return undefined;
+	const children = asArray<unknown>(record.c)
+		.map((child, index) => propNodeToTspNode(child, `${id}.${index}`))
+		.filter((child): child is TspNode => child !== undefined);
+	return { id, kind, props: asRecord(record.p), children };
+}
+
+/**
+ * A `search: "bar"` picker takes over drawing its query range and caret from
+ * the anchored editor. Collect those ranges once per document so the field
+ * mirror can leave the range out.
+ */
+function collectPickerQueryRanges(doc: TspDocument): ReadonlyMap<string, readonly [number, number]> {
+	const ranges = new Map<string, readonly [number, number]>();
+	for (const node of doc.nodes.values()) {
+		if (node.props.hidden === true || node.kind !== "picker" || node.props.search !== "bar") continue;
+		const anchor = asRecord(node.props.anchor);
+		if (typeof anchor.caret !== "string") continue;
+		const query = anchor.query;
+		if (!Array.isArray(query) || query.length !== 2) continue;
+		const from = asNumber(query[0]);
+		const to = asNumber(query[1]);
+		if (from === undefined || to === undefined) continue;
+		ranges.set(anchor.caret, [Math.min(from, to), Math.max(from, to)]);
+	}
+	return ranges;
+}
+
+interface ContextEntry {
+	kind: "action" | "separator" | "header";
+	id?: string;
+	label?: string;
+	icon?: string;
+	detail?: string;
+	disabled?: boolean | string;
+	danger?: boolean;
+}
+
+function contextMenuLabel(action: string): string {
+	const cleaned = action.replace(/[._-]+/g, " ").trim();
+	return cleaned.length > 0 ? cleaned.charAt(0).toUpperCase() + cleaned.slice(1) : action;
+}
+
+/** Decode `actions.menu` / `actions.hold` rows into a renderable menu. */
+export function contextMenuEntries(value: unknown): ContextEntry[] {
+	const entries: ContextEntry[] = [];
+	for (const entry of asArray<unknown>(value)) {
+		if (typeof entry === "string") {
+			if (entry === "-") entries.push({ kind: "separator" });
+			else if (entry.length > 0) entries.push({ kind: "action", id: entry, label: contextMenuLabel(entry) });
+			continue;
+		}
+		const record = asRecord(entry);
+		if (typeof record.header === "string") {
+			entries.push({ kind: "header", label: record.header });
+			continue;
+		}
+		const id = asString(record.id);
+		if (!id) continue;
+		const disabled = record.disabled;
+		entries.push({
+			kind: "action",
+			id,
+			label: asString(record.label) || contextMenuLabel(id),
+			icon: asString(record.icon) || undefined,
+			detail: asString(record.detail) || undefined,
+			disabled: disabled === true || typeof disabled === "string" ? disabled : undefined,
+			danger: record.danger === true,
+		});
+	}
+	return entries;
+}
+
+/**
+ * A floating card for a node's common `hovercard` prop. It is placed under the
+ * node, flips above when the viewport bottom is close, and is clamped on both
+ * axes. A lone `md` card is a read-only wide preview the pointer passes
+ * through.
+ */
+function HovercardLayer({
+	hostId,
+	card,
+	ctx,
+}: {
+	hostId: string;
+	card: TspNode;
+	ctx: RenderContext;
+}) {
+	const ref = useRef<HTMLDivElement | null>(null);
+	useLayoutEffect(() => {
+		const element = ref.current;
+		const surface = element?.closest<HTMLElement>(".tsp-surface");
+		const host = surface?.querySelector<HTMLElement>(`[data-tsp-id="${CSS.escape(hostId)}"]`);
+		if (!element || !surface || !host) return;
+		const base = surface.getBoundingClientRect();
+		const anchor = host.getBoundingClientRect();
+		const width = Math.max(220, Math.min(420, base.width - 16));
+		element.style.maxWidth = `${width}px`;
+		const box = element.getBoundingClientRect();
+		const left = Math.max(8, Math.min(base.width - width - 8, anchor.left - base.left));
+		let top = anchor.bottom - base.top + 6;
+		let side = "below";
+		if (top + box.height > base.height - 8) {
+			const above = anchor.top - base.top - box.height - 6;
+			if (above >= 8) {
+				top = above;
+				side = "above";
+			}
+		}
+		top = Math.max(8, Math.min(base.height - box.height - 8, top));
+		element.dataset.side = side;
+		element.style.left = `${left}px`;
+		element.style.top = `${top}px`;
+	}, [hostId, card]);
+	return (
+		<div
+			ref={ref}
+			className="tsp-hovercard"
+			role="tooltip"
+			data-hovercard-for={hostId}
+			data-passthrough={card.kind === "md" ? "true" : undefined}
+		>
+			<NodeView node={card} ctx={ctx} depth={0} />
+		</div>
+	);
 }
 
 /**
@@ -4868,19 +5644,40 @@ function surfaceRoots(roots: readonly TspNode[]): readonly TspNode[] {
  */
 export function TspSurface({ doc, onEvent, onResize, className, font, blobs, styles, closable, onClose }: TspSurfaceProps) {
 	const { t: tt } = useI18n();
+	const queryRanges = useMemo(() => collectPickerQueryRanges(doc), [doc]);
 	const ctx = useMemo<RenderContext>(
-		() => ({ doc, emit: onEvent ?? NOOP_EMIT, tt, blobs: blobs ?? EMPTY_BLOBS }),
-		[doc, onEvent, tt, blobs],
+		() => ({ doc, emit: onEvent ?? NOOP_EMIT, tt, blobs: blobs ?? EMPTY_BLOBS, queryRanges }),
+		[doc, onEvent, tt, blobs, queryRanges],
 	);
 	const rootRef = useRef<HTMLDivElement | null>(null);
 	const directivesRef = useRef<Map<string, string>>(new Map());
 	const scrollerRef = useRef<HTMLElement | null>(null);
 	const markerElements = useRef<Map<string, HTMLElement>>(new Map());
+	const hoverTimerRef = useRef<number | undefined>(undefined);
+	const hideTimerRef = useRef<number | undefined>(undefined);
+	const pendingHoverRef = useRef<string | undefined>(undefined);
+	const hoverSeenRef = useRef(false);
+	const motionRef = useRef<Map<string, DOMRect>>(new Map());
+	const motionPrimedRef = useRef(false);
+	const menuRef = useRef<HTMLDivElement | null>(null);
+	const holdRef = useRef<{ timer: number; x: number; y: number; pointerId: number } | null>(null);
+	const suppressClickRef = useRef(false);
+	const [hover, setHover] = useState<{ hostId: string; card: TspNode } | null>(null);
+	const hoverRef = useRef(hover);
+	const [menu, setMenu] = useState<{
+		nodeId: string;
+		left: number;
+		top: number;
+		entries: ContextEntry[];
+	} | null>(null);
 	const [scrollRail, setScrollRail] = useState<{
 		markers: readonly { id: string; pct: number }[];
 		canScroll: boolean;
 		atBottom: boolean;
 	}>({ markers: [], canScroll: false, atBottom: true });
+	useEffect(() => {
+		hoverRef.current = hover;
+	}, [hover]);
 
 	// A wire reveal/scroll op is a one-shot directive stored on its node. Act on
 	// each directive value once, so a re-render or unrelated host revision does
@@ -4944,7 +5741,9 @@ export function TspSurface({ doc, onEvent, onResize, className, font, blobs, sty
 			const base = scroller.getBoundingClientRect();
 			const height = scroller.scrollHeight;
 			const max = Math.max(0, height - scroller.clientHeight);
-			const elements = Array.from(scroller.querySelectorAll<HTMLElement>('[role="zeta.user"]'));
+			const elements = Array.from(
+				scroller.querySelectorAll<HTMLElement>('[data-role="zeta.user"], [role="zeta.user"]'),
+			);
 			const elementsById = new Map<string, HTMLElement>();
 			const markers: { id: string; pct: number }[] = [];
 			for (const element of elements) {
@@ -4986,10 +5785,275 @@ export function TspSurface({ doc, onEvent, onResize, className, font, blobs, sty
 		};
 	}, [doc]);
 
+	function clearHoverTimers(): void {
+		if (hoverTimerRef.current !== undefined) {
+			window.clearTimeout(hoverTimerRef.current);
+			hoverTimerRef.current = undefined;
+		}
+		if (hideTimerRef.current !== undefined) {
+			window.clearTimeout(hideTimerRef.current);
+			hideTimerRef.current = undefined;
+		}
+		pendingHoverRef.current = undefined;
+	}
+
+	function cancelHold(): void {
+		if (!holdRef.current) return;
+		window.clearTimeout(holdRef.current.timer);
+		holdRef.current = null;
+	}
+
+	function openContextMenu(nodeId: string, entries: ContextEntry[], clientX: number, clientY: number): void {
+		const root = rootRef.current;
+		if (!root || entries.length === 0) return;
+		const base = root.getBoundingClientRect();
+		const width = 224;
+		const height = Math.min(entries.length * 27 + 10, Math.max(80, base.height - 8));
+		setMenu({
+			nodeId,
+			left: Math.max(4, Math.min(base.width - width - 4, clientX - base.left)),
+			top: Math.max(4, Math.min(base.height - height - 4, clientY - base.top)),
+			entries,
+		});
+	}
+
+	// Layout transitions: measure motion keys before each document update and
+	// play the delta after it. New keys fade in; removed keys cannot animate
+	// after unmount, so they snap out (a deliberate fallback).
+	useLayoutEffect(() => {
+		const root = rootRef.current;
+		if (!root) return;
+		const reduce =
+			typeof window.matchMedia === "function" && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+		const animate = motionPrimedRef.current && !reduce;
+		const next = new Map<string, DOMRect>();
+		for (const element of root.querySelectorAll<HTMLElement>("[data-motion-key]")) {
+			const key = element.dataset.motionKey;
+			const container = element.closest<HTMLElement>("[data-transition='layout']");
+			if (!key || !container) continue;
+			// A motion key is scoped to its nearest transition container, so two
+			// cards can both use `header` without animating into each other.
+			const mapKey = `${container.getAttribute("data-tsp-id") ?? ""}:${key}`;
+			const box = element.getBoundingClientRect();
+			next.set(mapKey, box);
+			if (!animate || typeof element.animate !== "function") continue;
+			const duration = Math.max(0, Math.min(1000, Number(container.dataset.transitionMs ?? 200) || 200));
+			if (duration === 0) continue;
+			const previous = motionRef.current.get(mapKey);
+			if (previous) {
+				const dx = previous.left - box.left;
+				const dy = previous.top - box.top;
+				if (dx !== 0 || dy !== 0) {
+					element.animate([{ transform: `translate(${dx}px, ${dy}px)` }, { transform: "none" }], {
+						duration,
+						easing: "cubic-bezier(0.2, 0.8, 0.2, 1)",
+					});
+				}
+			} else {
+				element.animate([{ opacity: 0 }, { opacity: 1 }], { duration, easing: "ease-out" });
+			}
+		}
+		motionRef.current = next;
+		motionPrimedRef.current = true;
+	}, [doc]);
+
+	useEffect(() => {
+		return () => {
+			clearHoverTimers();
+			cancelHold();
+		};
+		// Timers live in refs; cleanup only at unmount.
+		// eslint-disable-next-line react-hooks/exhaustive-deps
+	}, []);
+
+	// The hovercard replaces the host's title tooltip while it is open; restore
+	// the title when the card closes so the native tooltip works again.
+	useEffect(() => {
+		const root = rootRef.current;
+		const host = hover ? root?.querySelector<HTMLElement>(`[data-tsp-id="${CSS.escape(hover.hostId)}"]`) : null;
+		if (!host) return;
+		const title = host.getAttribute("title");
+		host.removeAttribute("title");
+		return () => {
+			if (title !== null) host.setAttribute("title", title);
+		};
+	}, [hover]);
+
+	useEffect(() => {
+		if (!hover) return;
+		const root = rootRef.current;
+		const close = (): void => setHover(null);
+		const onKey = (event: globalThis.KeyboardEvent): void => {
+			if (event.key === "Escape") close();
+		};
+		document.addEventListener("keydown", onKey, true);
+		root?.addEventListener("scroll", close, true);
+		return () => {
+			document.removeEventListener("keydown", onKey, true);
+			root?.removeEventListener("scroll", close, true);
+		};
+	}, [hover]);
+
+	useEffect(() => {
+		if (!menu) return;
+		const onKey = (event: globalThis.KeyboardEvent): void => {
+			if (event.key === "Escape") {
+				event.preventDefault();
+				setMenu(null);
+			}
+		};
+		document.addEventListener("keydown", onKey, true);
+		return () => document.removeEventListener("keydown", onKey, true);
+	}, [menu]);
+
+	const handlePointerOver = (event: ReactPointerEvent<HTMLDivElement>): void => {
+		const target = event.target instanceof Element ? event.target : null;
+		if (!target) return;
+		if (target.closest(".tsp-hovercard")) {
+			clearHoverTimers();
+			return;
+		}
+		const host = target.closest<HTMLElement>("[data-hovercard='true']");
+		const hostId = host?.getAttribute("data-tsp-id");
+		if (!hostId || hoverRef.current?.hostId === hostId || pendingHoverRef.current === hostId) return;
+		clearHoverTimers();
+		pendingHoverRef.current = hostId;
+		hoverTimerRef.current = window.setTimeout(
+			() => {
+				hoverTimerRef.current = undefined;
+				pendingHoverRef.current = undefined;
+				const node = doc.nodes.get(hostId);
+				const card = node ? propNodeToTspNode(node.props.hovercard, `hovercard:${hostId}`) : undefined;
+				if (!card) return;
+				hoverSeenRef.current = true;
+				setHover({ hostId, card });
+			},
+			hoverSeenRef.current ? 200 : 350,
+		);
+	};
+
+	const handlePointerOut = (event: ReactPointerEvent<HTMLDivElement>): void => {
+		const related = event.relatedTarget instanceof Element ? event.relatedTarget : null;
+		const root = rootRef.current;
+		const current = hoverRef.current;
+		if (!current) {
+			const pending = pendingHoverRef.current;
+			const host = pending
+				? root?.querySelector<HTMLElement>(`[data-tsp-id="${CSS.escape(pending)}"]`)
+				: null;
+			if (!host?.contains(related)) clearHoverTimers();
+			return;
+		}
+		const host = root?.querySelector<HTMLElement>(`[data-tsp-id="${CSS.escape(current.hostId)}"]`);
+		if (host?.contains(related)) return;
+		const card = root?.querySelector<HTMLElement>(
+			`.tsp-hovercard[data-hovercard-for="${CSS.escape(current.hostId)}"]`,
+		);
+		if (card?.contains(related)) return;
+		if (hideTimerRef.current !== undefined) window.clearTimeout(hideTimerRef.current);
+		hideTimerRef.current = window.setTimeout(() => {
+			hideTimerRef.current = undefined;
+			setHover(null);
+		}, 150);
+	};
+
+	const handlePointerDown = (event: ReactPointerEvent<HTMLDivElement>): void => {
+		const target = event.target instanceof Element ? event.target : null;
+		if (!target) return;
+		if (target.closest(".tsp-context-menu")) return;
+		if (menuRef.current && !menuRef.current.contains(target)) setMenu(null);
+		if (hoverRef.current && !target.closest(".tsp-hovercard")) {
+			clearHoverTimers();
+			setHover(null);
+		}
+		// A transcript card can ask to hear presses outside itself. Presses in
+		// the dock composer never count; the user is typing, not navigating.
+		if (!target.closest('[data-role^="zeta.editor"], .tsp-field')) {
+			for (const node of outsideNodes) {
+				const outside = asString(asRecord(node.props.actions).outside);
+				const element = rootRef.current ? nodeElement(rootRef.current, node.id) : null;
+				if (!outside || !element || element.contains(target)) continue;
+				ctx.emit({ ev: "action", id: node.id, act: outside });
+			}
+		}
+		// A long press on a touch screen opens the hold menu; a desktop ignores
+		// it, as the wire asks.
+		if (event.pointerType === "mouse") return;
+		const host = target.closest<HTMLElement>("[data-actions-hold='true']");
+		const hostId = host?.getAttribute("data-tsp-id");
+		const node = hostId ? doc.nodes.get(hostId) : undefined;
+		const entries = node ? contextMenuEntries(asRecord(node.props.actions).hold) : [];
+		if (!node || entries.length === 0) return;
+		cancelHold();
+		const x = event.clientX;
+		const y = event.clientY;
+		const pointerId = event.pointerId;
+		const timer = window.setTimeout(() => {
+			holdRef.current = null;
+			suppressClickRef.current = true;
+			openContextMenu(node.id, entries, x, y);
+		}, 500);
+		holdRef.current = { timer, x, y, pointerId };
+	};
+
+	const handlePointerMove = (event: ReactPointerEvent<HTMLDivElement>): void => {
+		const hold = holdRef.current;
+		if (!hold) return;
+		if (Math.abs(event.clientX - hold.x) > 8 || Math.abs(event.clientY - hold.y) > 8) cancelHold();
+	};
+
+	const handleContextMenu = (event: MouseEvent<HTMLDivElement>): void => {
+		const target = event.target instanceof Element ? event.target : null;
+		const host = target?.closest<HTMLElement>("[data-tsp-id]");
+		const nodeId = host?.getAttribute("data-tsp-id");
+		const node = nodeId ? doc.nodes.get(nodeId) : undefined;
+		const entries = node ? contextMenuEntries(asRecord(node.props.actions).menu) : [];
+		if (!node || entries.length === 0) return;
+		event.preventDefault();
+		event.stopPropagation();
+		openContextMenu(node.id, entries, event.clientX, event.clientY);
+	};
+
+	const handleClickCapture = (event: MouseEvent<HTMLDivElement>): void => {
+		if (!suppressClickRef.current) return;
+		suppressClickRef.current = false;
+		event.preventDefault();
+		event.stopPropagation();
+	};
+
 	const roots = doc.rootIds.map(id => doc.nodes.get(id)).filter((node): node is TspNode => node !== undefined);
 	const laidOut = surfaceRoots(roots);
+	const sideNode = laidOut.find(node => node.id === "side");
+	const sideCells = sideNode ? sideBasisCells(sideNode) : undefined;
+	const sideStyle =
+		sideCells !== undefined
+			? ({
+					"--tsp-side-width": `calc(${sideCells}ch + var(--tsp-gap-md) + 1px)`,
+					"--tsp-side-cells": `${sideCells}`,
+				} as CSSProperties)
+			: undefined;
+	const outsideNodes = useMemo(
+		() =>
+			[...doc.nodes.values()].filter(
+				node => node.props.hidden !== true && typeof asRecord(node.props.actions).outside === "string",
+			),
+		[doc],
+	);
 	return (
-		<div ref={rootRef} className={clsx("tsp-surface", font && `tsp-font-${font}`, className)} data-tsp-surface="">
+		<div
+			ref={rootRef}
+			className={clsx("tsp-surface", font && `tsp-font-${font}`, className)}
+			style={sideStyle}
+			data-tsp-surface=""
+			onPointerOver={handlePointerOver}
+			onPointerOut={handlePointerOut}
+			onPointerDown={handlePointerDown}
+			onPointerMove={handlePointerMove}
+			onPointerUp={cancelHold}
+			onPointerCancel={cancelHold}
+			onContextMenu={handleContextMenu}
+			onClickCapture={handleClickCapture}
+		>
 			{styles
 				? [...styles].map(([name, css]) => <style key={name} data-tsp-sheet={name}>{css}</style>)
 				: null}
@@ -4998,9 +6062,53 @@ export function TspSurface({ doc, onEvent, onResize, className, font, blobs, sty
 					×
 				</button>
 			) : null}
-			{laidOut.map(node => (
-				<NodeView key={node.id} node={node} ctx={ctx} depth={0} />
-			))}
+			{laidOut.map(node =>
+				node.id === "side" ? (
+					<SideRegionContext.Provider key={node.id} value={true}>
+						<NodeView node={node} ctx={ctx} depth={0} />
+					</SideRegionContext.Provider>
+				) : (
+					<NodeView key={node.id} node={node} ctx={ctx} depth={0} />
+				),
+			)}
+			{hover ? <HovercardLayer hostId={hover.hostId} card={hover.card} ctx={ctx} /> : null}
+			{menu ? (
+				<div
+					ref={menuRef}
+					className="tsp-context-menu"
+					role="menu"
+					data-node-id={menu.nodeId}
+					style={{ left: menu.left, top: menu.top }}
+					onPointerDown={event => event.stopPropagation()}
+				>
+					{menu.entries.map((entry, index) =>
+						entry.kind === "separator" ? (
+							<div key={`sep-${index}`} className="tsp-context-separator" role="separator" />
+						) : entry.kind === "header" ? (
+							<div key={`head-${index}`} className="tsp-context-header" role="presentation">
+								{entry.label}
+							</div>
+						) : (
+							<button
+								key={entry.id}
+								type="button"
+								role="menuitem"
+								className={clsx("tsp-context-item", entry.danger && "tsp-context-danger")}
+								disabled={entry.disabled === true || typeof entry.disabled === "string"}
+								title={typeof entry.disabled === "string" ? entry.disabled : undefined}
+								onClick={() => {
+									setMenu(null);
+									if (entry.id) ctx.emit({ ev: "action", id: menu.nodeId, act: entry.id });
+								}}
+							>
+								{entry.icon ? <IconGlyph name={entry.icon} /> : null}
+								<span className="tsp-context-label">{entry.label}</span>
+								{entry.detail ? <span className="tsp-context-detail">{entry.detail}</span> : null}
+							</button>
+						),
+					)}
+				</div>
+			) : null}
 			{scrollRail.markers.length > 0 ? (
 				<div className="tsp-scroll-rail" role="navigation" aria-label={tt("tsp.scroll.toMessage")}>
 					{scrollRail.markers.map(marker => (

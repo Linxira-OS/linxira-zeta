@@ -5,7 +5,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
 import zetaLogoUrl from "@/app/asset/logo.svg?url";
 import type { TspHostNode, TspSurfaceSnapshot } from "./host";
-import { toTspDocument } from "./mount";
+import { shouldRefocusTerminal, toTspDocument } from "./mount";
 import { TSP_KINDS } from "./protocol";
 import type { TspBlobData, TspDocument, TspNode, TspSurfaceEvent } from "./render-types";
 import {
@@ -15,11 +15,14 @@ import {
 	applyScroll,
 	buildButtonActionEvent,
 	buildEditorEvents,
+	contextMenuEntries,
 	diffText,
 	emitButtonAction,
 	emitEditorChange,
+	propNodeToTspNode,
 	revealElement,
 	scrollNodeIntoDirection,
+	typeaheadHandoff,
 } from "./renderer";
 
 function node(id: string, kind: string, props: Record<string, unknown> = {}, children: TspNode[] = []): TspNode {
@@ -913,5 +916,314 @@ describe("TspSurface extended conversation kinds", () => {
 		expect(markup).toContain("Try again");
 		expect(markup).toContain("Continue?");
 		expect(markup).toContain("TypeError: boom");
+	});
+});
+
+describe("TspSurface composer field", () => {
+	it("draws decorations, the selection anchor, ghost text, sendable state and a caret", () => {
+		const markup = render([
+			node("composer", "editor", {
+				text: "hello world",
+				cursor: 8,
+				anchor: 2,
+				decor: [
+					{ from: 0, to: 5, s: "accent strong", blob: "img-1" },
+					{ from: 6, to: 11, s: "success", fx: "pulse" },
+				],
+				ghost: " everyone",
+				sendable: true,
+				typeahead: true,
+			}),
+		]);
+		expect(markup).toContain('data-sendable="true"');
+		expect(markup).toContain('data-typeahead="true"');
+		expect(markup).toContain('data-cursor="8"');
+		expect(markup).toContain('data-anchor="2"');
+		expect(markup).toContain("tsp-field-rich");
+		expect(markup).toContain("tsp-field-caret");
+		expect(markup).toContain("tsp-field-ghost");
+		expect(markup).toContain("everyone");
+		expect(markup).toContain("tsp-tok-accent");
+		expect(markup).toContain("tsp-tok-strong");
+		expect(markup).toContain("tsp-tok-success");
+		expect(markup).toContain("tsp-fx-pulse");
+		expect(markup).toContain("tsp-field-selection");
+		expect(markup).toContain('data-decor-blob="img-1"');
+		expect(markup).toContain("hello");
+		expect(markup).toContain("world");
+	});
+
+	it("keeps sendable independent of editability and marks a non-ready field", () => {
+		const markup = render([
+			node("readonly", "editor", { text: "locked", readonly: true, sendable: true }),
+			node("not-ready", "editor", { text: "draft", sendable: false }),
+		]);
+		expect(markup).toContain('data-sendable="true"');
+		expect(markup).toContain('data-sendable="false"');
+		expect(markup).toContain("readonly");
+	});
+
+	it("folds a composer col to its compact line", () => {
+		const markup = render([
+			node("composer", "col", { role: "zeta.editor", folded: true }, [
+				node("context", "col", { role: "zeta.composer.context" }, [
+					node("context-text", "text", { text: "context line" }),
+				]),
+				node("line", "row", { role: "zeta.composer.line" }, [
+					node("input", "editor", { text: "draft prompt", cursor: 12 }),
+				]),
+				node("bar", "row", { role: "zeta.composer.bar" }, [
+					node("bar-text", "text", { text: "status bar" }),
+				]),
+			]),
+		]);
+		expect(markup).toContain('data-folded="true"');
+		expect(markup).toContain("tsp-composer tsp-composer-folded");
+		expect(markup).toContain("draft prompt");
+		expect(markup).not.toContain("context line");
+		expect(markup).not.toContain("status bar");
+	});
+
+	it("does not hand focus back to the pty from an editable field", () => {
+		expect(shouldRefocusTerminal(null)).toBe(true);
+		expect(shouldRefocusTerminal({ closest: () => null } as unknown as EventTarget)).toBe(true);
+		expect(shouldRefocusTerminal({ closest: () => ({}) } as unknown as EventTarget)).toBe(false);
+	});
+
+	it("sends the whole buffered run once a typeahead field clears", () => {
+		const composer = node("composer", "editor", { text: "hi", mode: "NORMAL" });
+		expect(typeaheadHandoff(composer, "hi", null)).toEqual([]);
+		expect(typeaheadHandoff(composer, "hi", { text: "hi", cursor: 2 })).toEqual([]);
+		expect(typeaheadHandoff(composer, "hi", { text: "hi there", cursor: 8 })).toEqual([
+			{ ev: "edit", id: "composer", from: 2, to: 2, text: " there", cursor: 8, len: 2 },
+			{ ev: "editor", id: "composer", text: "hi there", cursor: 8, mode: "NORMAL" },
+		]);
+	});
+
+	it("leaves a bar picker's query range and caret out of the editor drawing", () => {
+		const markup = render([
+			node("root", "col", {}, [
+				node("dock", "col", {}, [
+					node("composer-input", "editor", { text: "hello world", cursor: 8 }),
+				]),
+				node("layer", "col", {}, [
+					node("picker", "picker", {
+						search: "bar",
+						anchor: { caret: "composer-input", query: [0, 5] },
+						query: "hello",
+						scopes: [{ id: "all", label: "All" }],
+						items: [{ id: "m1", label: "alpha" }],
+						order: ["m1"],
+					}),
+				]),
+			]),
+		]);
+		expect(markup).toContain("tsp-picker-search-bar");
+		expect(markup).toContain("tsp-picker-search-scope");
+		expect(markup).toContain('data-search="bar"');
+		expect(markup).toContain('data-anchor-node="composer-input"');
+		expect(markup).toContain("tsp-field-query");
+		expect(markup).not.toContain("tsp-field-caret");
+		expect(markup).toContain("hello");
+	});
+});
+
+describe("TspSurface dialogs, pickers and interaction props", () => {
+	it("records the side an anchored overlay was asked to sit on", () => {
+		const above = render([
+			node("anchor", "text", { text: "anchor" }),
+			node("dialog", "overlay", { anchor: { node: "anchor", side: "above" }, head: "Above" }, []),
+		]);
+		expect(above).toContain('data-anchor="node"');
+		expect(above).toContain('data-anchor-side="above"');
+		const below = render([
+			node("anchor", "text", { text: "anchor" }),
+			node("dialog", "overlay", { anchor: { node: "anchor", side: "below" } }, []),
+		]);
+		expect(below).toContain('data-anchor-side="below"');
+	});
+
+	it("renders the tiles layout with a short fact and the selected detail line", () => {
+		const markup = render([
+			node("picker", "picker", {
+				title: "Models",
+				layout: "tiles",
+				density: "snug",
+				query: "",
+				selected: "m1",
+				columns: [
+					{ id: "name", head: "Name" },
+					{ id: "ctx", head: "Context", format: "num" },
+				],
+				items: [
+					{ id: "m1", label: "alpha", detail: "Fast model", facts: { name: "a-1", ctx: 200000 } },
+					{ id: "m2", label: "beta", facts: { name: "b-2", ctx: 100000 } },
+				],
+				order: ["m1", "m2"],
+			}),
+		]);
+		expect(markup).toContain('data-layout="tiles"');
+		expect(markup).toContain("tsp-picker-snug");
+		expect(markup).toContain("tsp-picker-tiles");
+		expect(markup).toContain("tsp-picker-tile");
+		expect(markup).toContain("tsp-picker-tile-short");
+		expect(markup).toContain("a-1");
+		expect(markup).toContain("tsp-picker-tile-detail");
+		expect(markup).toContain("Fast model");
+	});
+
+	it("renders cards, timeline and tree layouts without collapsing to rows", () => {
+		const base = {
+			title: "Sessions",
+			query: "",
+			items: [
+				{ id: "s1", label: "one", detail: "first", open: true, depth: 0 },
+				{ id: "s2", label: "two", depth: 1 },
+			],
+			order: ["s1", "s2"],
+		};
+		const cards = render([node("cards", "picker", { ...base, layout: "cards" })]);
+		expect(cards).toContain('data-layout="cards"');
+		expect(cards).toContain("tsp-picker-cards");
+		expect(cards).toContain("tsp-picker-card-item");
+		expect(cards).toContain("first");
+
+		const timeline = render([node("timeline", "picker", { ...base, layout: "timeline" })]);
+		expect(timeline).toContain('data-layout="timeline"');
+		expect(timeline).toContain("tsp-picker-timeline");
+		expect(timeline).toContain("tsp-picker-timeline-mark");
+
+		const tree = render([node("tree", "picker", { ...base, layout: "tree" })]);
+		expect(tree).toContain('data-layout="tree"');
+		expect(tree).toContain("tsp-picker-tree");
+		expect(tree).toContain('role="treeitem"');
+		expect(tree).toContain('aria-level="2"');
+		expect(tree).toContain("padding-left:24px");
+	});
+
+	it("renders hovercard, action menu/hold/outside and layout motion props", () => {
+		const markup = render([
+			node("thing", "card", {
+				hovercard: { k: "md", p: { text: "More detail" } },
+				actions: {
+					menu: ["copy", "-", { header: "Danger" }, { id: "delete", label: "Delete", danger: true }],
+					hold: [{ id: "copy", label: "Copy" }],
+					outside: "dismiss",
+				},
+				transition: "layout",
+				transitionMs: 300,
+				motionKey: "thing-1",
+			}),
+		]);
+		expect(markup).toContain('data-hovercard="true"');
+		expect(markup).toContain('data-actions-menu="true"');
+		expect(markup).toContain('data-actions-hold="true"');
+		expect(markup).toContain('data-actions-outside="dismiss"');
+		expect(markup).toContain('data-transition="layout"');
+		expect(markup).toContain('data-transition-ms="300"');
+		expect(markup).toContain('data-motion-key="thing-1"');
+	});
+
+	it("decodes action menus and hovercard prop nodes", () => {
+		expect(contextMenuEntries(["copy", "-", { header: "Danger" }, { id: "delete", label: "Delete", danger: true }])).toEqual([
+			{ kind: "action", id: "copy", label: "Copy" },
+			{ kind: "separator" },
+			{ kind: "header", label: "Danger" },
+			{ kind: "action", id: "delete", label: "Delete", danger: true },
+		]);
+		const card = propNodeToTspNode({
+			k: "col",
+			p: { gap: "sm" },
+			c: [{ k: "text", p: { text: "inside" } }],
+		});
+		expect(card?.kind).toBe("col");
+		expect(card?.props.gap).toBe("sm");
+		expect(card?.children[0]).toMatchObject({ kind: "text", props: { text: "inside" } });
+	});
+});
+
+describe("TspSurface side rail", () => {
+	it("treats a side region's numeric basis as terminal cells", () => {
+		const markup = render([
+			node("root", "col", {}, [
+				node("main", "col", {}, [node("transcript", "text", { text: "transcript" })]),
+				node("side", "col", {}, [
+					node("rail", "col", { role: "zeta.sidebar.rail", basis: 36, shrink: 0 }, [
+						node("sidebar", "col", { role: "zeta.sidebar" }, [
+							node("sidebar-text", "text", { text: "context gauge" }),
+						]),
+					]),
+				]),
+			]),
+		]);
+		expect(markup).toContain('data-tsp-region="side"');
+		expect(markup).toContain('data-role="zeta.sidebar.rail"');
+		expect(markup).toContain("width:36ch");
+		expect(markup).toContain("36ch");
+		expect(markup).not.toContain("3600%");
+	});
+
+	it("drops a side region whose content is entirely hidden", () => {
+		const markup = render([
+			node("root", "col", {}, [
+				node("main", "col", {}, [node("t1", "text", { text: "transcript" })]),
+				node("side", "col", {}, [
+					node("rail", "col", { role: "zeta.sidebar.rail", basis: 36 }, [
+						node("hidden-text", "text", { text: "hidden sidebar", hidden: true }),
+						node("hidden-col", "col", {}, [
+							node("nested-hidden", "text", { text: "also hidden", hidden: true }),
+						]),
+					]),
+				]),
+			]),
+		]);
+		expect(markup).toContain('data-tsp-region="main"');
+		expect(markup).not.toContain('data-tsp-region="side"');
+		expect(markup).not.toContain("hidden sidebar");
+		expect(markup).not.toContain("also hidden");
+	});
+
+	it("keeps the first screen composed: cards, composer and a cell-sized rail", () => {
+		const markup = render([
+			node("root", "col", {}, [
+				node("main", "col", {}, [
+					node("summary", "card", { head: "Summary" }, [
+						node("summary-md", "md", { text: "All **checks** passed." }),
+					]),
+					node("composer", "col", { role: "zeta.editor" }, [
+						node("composer-context", "col", { role: "zeta.composer.context" }, [
+							node("context-text", "text", { text: "context" }),
+						]),
+						node("composer-line", "row", { role: "zeta.composer.line" }, [
+							node("composer-input", "editor", {
+								text: "ask zeta",
+								cursor: 8,
+								sendable: true,
+							}),
+						]),
+					]),
+				]),
+				node("side", "col", {}, [
+					node("rail", "col", { role: "zeta.sidebar.rail", basis: 36, shrink: 0 }, [
+						node("sidebar", "col", { role: "zeta.sidebar" }, [
+							node("sidebar-tree", "tree", {
+								nodes: [{ id: "n1", label: "context", open: true }],
+							}),
+						]),
+					]),
+				]),
+				node("layer", "col", {}, []),
+			]),
+		]);
+		expect(markup).toContain('data-tsp-region="main"');
+		expect(markup).toContain('data-tsp-region="side"');
+		expect(markup).toContain("tsp-card");
+		expect(markup).toContain("checks");
+		expect(markup).toContain("tsp-md-strong");
+		expect(markup).toContain("ask zeta");
+		expect(markup).toContain("tsp-field-caret");
+		expect(markup).toContain("width:36ch");
+		expect(markup).not.toContain("3600%");
+		expect(markup).not.toContain("data-tsp-unknown");
 	});
 });

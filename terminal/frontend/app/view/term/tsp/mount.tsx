@@ -34,6 +34,18 @@ export function toTspDocument(surface: TspSurfaceSnapshot): TspDocument {
 	return { rootIds: root ? [root.id] : [], nodes };
 }
 
+/**
+ * Whether a surface event may hand keyboard focus back to the pty. A control
+ * event must not yank focus out of an editable field: a composer may be the
+ * very thing the event came from, and a click on a transcript card should not
+ * cancel typing.
+ */
+export function shouldRefocusTerminal(target: EventTarget | null): boolean {
+	const element = target as { closest?: (selector: string) => unknown } | null;
+	if (!element || typeof element.closest !== "function") return true;
+	return element.closest("textarea, input, [contenteditable='true'], .tsp-editor, .tsp-field") === null;
+}
+
 /** Mount TSP surfaces into the container TermWrap exposes once a guest engages. */
 export function TspSurfaceMount({ termWrap }: { termWrap: TermWrap | null }) {
 	const host = termWrap?.tspHost ?? null;
@@ -80,9 +92,12 @@ export function TspSurfaceMount({ termWrap }: { termWrap: TermWrap | null }) {
 	const onEvent = (event: TspSurfaceEvent): void => {
 		if (active.listen === false) return;
 		host?.sendEvent({ ...event, ...(snapshot?.activeSurfaceId ? { sf: snapshot.activeSurfaceId } : {}) });
-		// The guest's native backend routes keyboard input from the pty; a
-		// pointer event must not leave focus on the DOM control.
-		termWrap?.focusTerminal();
+		// The guest's native backend routes keyboard input from the pty, but an
+		// editable field inside the surface owns the keyboard while it has
+		// focus. Only non-editable controls hand focus back.
+		if (shouldRefocusTerminal(typeof document === "undefined" ? null : document.activeElement)) {
+			termWrap?.focusTerminal();
+		}
 	};
 
 	return createPortal(
