@@ -22,13 +22,17 @@ import {
 	useMemo,
 	useRef,
 	useState,
+	type ComponentType,
 	type CSSProperties,
+	type KeyboardEvent,
 	type MouseEvent,
 	type ReactNode,
 } from "react";
+import zetaLogoUrl from "@/app/asset/logo.svg?url";
 import { useI18n, type MessageKey } from "../../../../i18n";
 import { MarkdownView, linkAttrs, safeHref, spanClasses } from "./markdown";
 import type {
+	TspBlobData,
 	TspDocument,
 	TspEventValue,
 	TspNode,
@@ -50,6 +54,7 @@ interface RenderContext {
 	readonly doc: TspDocument;
 	readonly emit: (event: TspSurfaceEvent) => void;
 	readonly tt: Translate;
+	readonly blobs: ReadonlyMap<string, TspBlobData>;
 }
 
 interface NodeProps {
@@ -59,6 +64,7 @@ interface NodeProps {
 }
 
 const NOOP_EMIT = () => {};
+const EMPTY_BLOBS: ReadonlyMap<string, TspBlobData> = new Map();
 
 const MAX_DEPTH = 256;
 /** The surface's top-level regions; the host document root is their synthetic `col`. */
@@ -3763,6 +3769,36 @@ function mediaNote(props: Props): string {
 	return notes.join(" · ");
 }
 
+const IMAGE_PATH = /\.(?:png|jpe?g|gif|webp|avif|bmp|ico|svg)$/i;
+
+/** Base64 text for blob bytes; used to build a data URL the browser can draw. */
+function bytesToBase64(bytes: Uint8Array): string {
+	if (typeof btoa !== "function") return "";
+	let binary = "";
+	const chunk = 0x8000;
+	for (let start = 0; start < bytes.length; start += chunk) {
+		binary += String.fromCharCode(...bytes.subarray(start, Math.min(bytes.length, start + chunk)));
+	}
+	return btoa(binary);
+}
+
+function blobDataUrl(blob: TspBlobData): string {
+	return `data:${blob.mime};base64,${bytesToBase64(blob.bytes)}`;
+}
+
+/** A file URL for an absolute image path the renderer may load directly; undefined for relative paths. */
+function imageFileUrl(path: string): string | undefined {
+	if (!IMAGE_PATH.test(path)) return undefined;
+	const normalized = path.replace(/\\/g, "/");
+	if (!/^(?:[A-Za-z]:\/|\/\/|\/)/.test(normalized)) return undefined;
+	const url = normalized.startsWith("//")
+		? `file:${normalized}`
+		: normalized.startsWith("/")
+			? `file://${normalized}`
+			: `file:///${normalized}`;
+	return encodeURI(url).replace(/[?#]/g, char => (char === "?" ? "%3F" : "%23"));
+}
+
 function ImageFallbackView({ node, ctx }: NodeProps) {
 	const props = node.props;
 	const dom = domAttrs(node, ctx, { label: mediaCaption(props) });
@@ -3775,6 +3811,42 @@ function ImageFallbackView({ node, ctx }: NodeProps) {
 				<span className="tsp-media-title">{mediaCaption(props)}</span>
 				{mediaNote(props) ? <span className="tsp-media-note">{mediaNote(props)}</span> : null}
 			</figcaption>
+		</figure>
+	);
+}
+
+/**
+ * `image`: a builtin zeta mark or an uploaded blob drawn as a real picture.
+ * The fallback card appears only when no bytes are available (or the browser
+ * refuses to decode them).
+ */
+function ImageView({ node, ctx }: NodeProps) {
+	const props = node.props;
+	const builtin = props.builtin === "zeta";
+	const blobId = asString(props.blob);
+	const blob = blobId ? ctx.blobs.get(blobId) : undefined;
+	const blobSrc = useMemo(() => (blob ? blobDataUrl(blob) : undefined), [blob]);
+	const [failed, setFailed] = useState(false);
+	useEffect(() => setFailed(false), [blobSrc, builtin]);
+	const src = builtin ? zetaLogoUrl : blobSrc;
+	if (!src || failed) return <ImageFallbackView node={node} ctx={ctx} depth={0} />;
+	const dom = domAttrs(node, ctx, { label: mediaCaption(props) });
+	return (
+		<figure
+			{...dom}
+			className={clsx(dom.className, "tsp-media-real", "tsp-image")}
+			data-kind="image"
+			data-builtin={builtin ? "zeta" : undefined}
+		>
+			<img
+				className="tsp-media-image"
+				src={src}
+				alt={asString(props.alt) || (builtin ? "Zeta" : "image")}
+				width={asNumber(props.w)}
+				height={asNumber(props.h)}
+				data-builtin={builtin ? "zeta" : undefined}
+				onError={() => setFailed(true)}
+			/>
 		</figure>
 	);
 }
@@ -3797,6 +3869,46 @@ function MediaFallbackView({ node, ctx }: NodeProps) {
 	);
 }
 
+/**
+ * `media`: a file path, or an optional blob extension, drawn as a real image
+ * when it decodes to one. A git revision or a non-image/relative path has no
+ * bytes the renderer can read, so it keeps the card.
+ */
+function MediaView({ node, ctx }: NodeProps) {
+	const props = node.props;
+	const path = asString(props.path);
+	const rev = asString(props.rev);
+	const blobId = asString(props.blob);
+	const blob = blobId ? ctx.blobs.get(blobId) : undefined;
+	const blobSrc = useMemo(() => (blob ? blobDataUrl(blob) : undefined), [blob]);
+	const fileSrc = useMemo(
+		() => (!blobSrc && path && !rev ? imageFileUrl(path) : undefined),
+		[blobSrc, path, rev],
+	);
+	const [failed, setFailed] = useState(false);
+	useEffect(() => setFailed(false), [blobSrc, fileSrc]);
+	const src = blobSrc ?? fileSrc;
+	if (!src || failed) return <MediaFallbackView node={node} ctx={ctx} depth={0} />;
+	const dom = domAttrs(node, ctx, { label: mediaCaption(props) });
+	return (
+		<figure {...dom} className={clsx(dom.className, "tsp-media-real", "tsp-media")} data-kind="media">
+			<img
+				className="tsp-media-image"
+				src={src}
+				alt={mediaCaption(props)}
+				width={asNumber(props.w)}
+				height={asNumber(props.h)}
+				onError={() => setFailed(true)}
+			/>
+			{path ? (
+				<figcaption className="tsp-media-caption">
+					<span className="tsp-media-path">{path}</span>
+				</figcaption>
+			) : null}
+		</figure>
+	);
+}
+
 function WebFallbackView({ node, ctx }: NodeProps) {
 	const props = node.props;
 	const url = asString(props.url);
@@ -3815,6 +3927,30 @@ function WebFallbackView({ node, ctx }: NodeProps) {
 					<span className="tsp-media-path">{url}</span>
 				) : null}
 			</span>
+		</div>
+	);
+}
+
+/** `web`: a live page in a sandboxed frame when the URL is one a frame may load. */
+function WebView({ node, ctx }: NodeProps) {
+	const props = node.props;
+	const url = asString(props.url);
+	const href = /^(?:https?:|file:)/i.test(url) && safeHref(url) ? url : undefined;
+	if (!href) return <WebFallbackView node={node} ctx={ctx} depth={0} />;
+	const dom = domAttrs(node, ctx, { label: asString(props.title) || url });
+	const width = asString(props.w);
+	const height = asString(props.h);
+	return (
+		<div {...dom} className={clsx(dom.className, "tsp-web")} data-kind="web">
+			<iframe
+				className="tsp-web-frame"
+				src={href}
+				title={asString(props.title) || url}
+				loading="lazy"
+				sandbox="allow-scripts allow-forms allow-popups"
+				referrerPolicy="no-referrer"
+				style={{ width: width || undefined, height: height || undefined }}
+			/>
 		</div>
 	);
 }
@@ -4156,6 +4292,416 @@ function QuestionsView({ node, ctx }: NodeProps) {
 }
 
 // ═══════════════════════════════════════════════════════════════════════════
+// Mathematics, trees, JSON, documents, shell traces and empty states
+// ═══════════════════════════════════════════════════════════════════════════
+
+/**
+ * `math`: the TeX source in a semantic math region. Terminal renders it as
+ * text (there is no TeX engine in the renderer); `display` gives it a block
+ * row of its own.
+ */
+function MathView({ node, ctx }: NodeProps) {
+	const text = asString(node.props.text);
+	const display = node.props.display === true;
+	const dom = domAttrs(node, ctx, { label: text || "math" });
+	return (
+		<span
+			{...dom}
+			className={clsx(dom.className, "tsp-math")}
+			data-display={display ? "true" : undefined}
+			role="math"
+		>
+			<span className="tsp-math-tex">{text}</span>
+		</span>
+	);
+}
+
+interface TreeEntry {
+	readonly id?: string;
+	readonly label?: TspText;
+	readonly icon?: string;
+	readonly open?: boolean;
+	readonly children?: readonly TreeEntry[];
+}
+
+function TreeView({ node, ctx }: NodeProps) {
+	const items = asArray<TreeEntry>(node.props.nodes);
+	const [toggled, setToggled] = useState<ReadonlyMap<string, boolean>>(() => new Map());
+	const openOf = (entry: TreeEntry, id: string): boolean => {
+		const override = toggled.get(id);
+		return override === undefined ? entry.open === true : override;
+	};
+	const toggle = (entry: TreeEntry, id: string): void => {
+		const next = !openOf(entry, id);
+		setToggled(current => {
+			const copy = new Map(current);
+			copy.set(id, next);
+			return copy;
+		});
+		ctx.emit({ ev: "toggle", id: node.id, item: id, open: next });
+	};
+	const renderEntries = (entries: readonly TreeEntry[], depth: number, prefix: string): ReactNode =>
+		entries.map((entry, index) => {
+			const id = asString(entry.id) || `${prefix}-${index}`;
+			const children = asArray<TreeEntry>(entry.children);
+			const open = openOf(entry, id);
+			return (
+				<li key={id} className="tsp-tree-item" data-open={open || undefined} role="treeitem" aria-expanded={children.length > 0 ? open : undefined}>
+					<button
+						type="button"
+						className="tsp-tree-row"
+						disabled={children.length === 0}
+						onClick={() => {
+							if (children.length > 0) toggle(entry, id);
+						}}
+					>
+						<span className="tsp-tree-fold" aria-hidden="true">
+							{children.length > 0 ? (open ? "▾" : "▸") : " "}
+						</span>
+						{entry.icon ? (
+							<span className="tsp-tree-icon" aria-hidden="true">
+								{entry.icon}
+							</span>
+						) : null}
+						<span className="tsp-tree-label">
+							<RichText text={entry.label} />
+						</span>
+					</button>
+					{children.length > 0 && open ? (
+						<ul className="tsp-tree-list" role="group">
+							{renderEntries(children, depth + 1, id)}
+						</ul>
+					) : null}
+				</li>
+			);
+		});
+	const dom = domAttrs(node, ctx);
+	return (
+		<ul {...dom} className={clsx(dom.className, "tsp-tree")} role="tree">
+			{renderEntries(items, 0, node.id)}
+		</ul>
+	);
+}
+
+const JSON_MAX_DEPTH = 32;
+const JSON_PREVIEW_CHARS = 240;
+
+function isJsonContainer(value: unknown): value is Readonly<Record<string, unknown>> | readonly unknown[] {
+	return typeof value === "object" && value !== null;
+}
+
+function jsonEntries(value: Readonly<Record<string, unknown>> | readonly unknown[]): readonly (readonly [string, unknown])[] {
+	return Array.isArray(value)
+		? value.map((item, index) => [String(index), item] as const)
+		: Object.entries(value);
+}
+
+function jsonPreview(value: unknown): string {
+	try {
+		const text = JSON.stringify(value);
+		if (text === undefined) return String(value);
+		return text.length > JSON_PREVIEW_CHARS ? `${text.slice(0, JSON_PREVIEW_CHARS)}…` : text;
+	} catch {
+		return String(value);
+	}
+}
+
+function jsonSize(value: Readonly<Record<string, unknown>> | readonly unknown[]): string {
+	return Array.isArray(value) ? `[${value.length}]` : `{${Object.keys(value).length}}`;
+}
+
+function JsonEntryView({
+	name,
+	value,
+	depth,
+	open,
+}: {
+	name: string;
+	value: unknown;
+	depth: number;
+	open: number;
+}): ReactNode {
+	const container = isJsonContainer(value);
+	const entries = container ? jsonEntries(value) : [];
+	if (!container || entries.length === 0 || depth >= open || depth >= JSON_MAX_DEPTH) {
+		return (
+			<li className="tsp-json-row">
+				<span className="tsp-json-key">{name}</span>
+				<span className="tsp-json-colon">: </span>
+				<code className="tsp-json-value">{jsonPreview(value)}</code>
+			</li>
+		);
+	}
+	return (
+		<li className="tsp-json-entry">
+			<details open>
+				<summary className="tsp-json-summary">
+					<span className="tsp-json-key">{name}</span>
+					<span className="tsp-json-size">{jsonSize(value)}</span>
+				</summary>
+				<ul className="tsp-json-list" role="group">
+					{entries.map(([childName, child], index) => (
+						<JsonEntryView key={`${childName}:${index}`} name={childName} value={child} depth={depth + 1} open={open} />
+					))}
+				</ul>
+			</details>
+		</li>
+	);
+}
+
+/** `json`: an expandable value tree; containers past `open` fold to an inline preview. */
+function JsonView({ node, ctx }: NodeProps) {
+	const value = node.props.value ?? null;
+	const open = Math.max(0, Math.floor(asNumber(node.props.open) ?? 0));
+	const dom = domAttrs(node, ctx, { label: "JSON" });
+	const container = isJsonContainer(value);
+	const entries = container ? jsonEntries(value) : [];
+	if (!container || entries.length === 0) {
+		return (
+			<div {...dom} className={clsx(dom.className, "tsp-json")} data-kind="json">
+				<code className="tsp-json-value">{jsonPreview(value)}</code>
+			</div>
+		);
+	}
+	return (
+		<div {...dom} className={clsx(dom.className, "tsp-json")} data-kind="json" role="tree">
+			<ul className="tsp-json-list">
+				{entries.map(([name, child], index) => (
+					<JsonEntryView key={`${name}:${index}`} name={name} value={child} depth={0} open={open} />
+				))}
+			</ul>
+		</div>
+	);
+}
+
+interface DocCommentEntry {
+	readonly id?: string;
+	readonly quote?: string;
+	readonly note?: string;
+}
+
+/**
+ * `doc`: a Markdown document with its anchored comments. With `edit`, a
+ * double-click swaps the rendered text for a source textarea; committing
+ * reports the full new source (`change` + `editing`).
+ */
+function DocView({ node, ctx }: NodeProps) {
+	const props = node.props;
+	const text = asString(props.text);
+	const editable = props.edit === true;
+	const comments = asArray<DocCommentEntry>(props.comments);
+	const [draft, setDraft] = useState<string | null>(null);
+	const articleRef = useRef<HTMLElement | null>(null);
+	const lastJump = useRef<number | undefined>(undefined);
+	const jump = asRecord(props.jump);
+	const jumpN = asNumber(jump.n);
+	const heading = asNumber(jump.heading);
+	useLayoutEffect(() => {
+		if (jumpN === undefined || jumpN === lastJump.current) return;
+		lastJump.current = jumpN;
+		const root = articleRef.current;
+		if (!root || heading === undefined) return;
+		const headings = root.querySelectorAll<HTMLElement>("h1, h2, h3, h4, h5, h6");
+		headings[Math.max(0, Math.floor(heading))]?.scrollIntoView({ block: "start", inline: "nearest" });
+	}, [jumpN, heading, text]);
+	const startEditing = (): void => {
+		if (!editable || draft !== null) return;
+		setDraft(text);
+		ctx.emit({ ev: "editing", id: node.id, on: true });
+	};
+	const endEditing = (commit: boolean): void => {
+		if (draft === null) return;
+		if (commit && draft !== text) ctx.emit({ ev: "change", id: node.id, text: draft });
+		setDraft(null);
+		ctx.emit({ ev: "editing", id: node.id, on: false });
+	};
+	const dom = domAttrs(node, ctx, { label: asString(props.title) || "document" });
+	return (
+		<article
+			{...dom}
+			ref={articleRef}
+			className={clsx(dom.className, "tsp-doc")}
+			data-kind="doc"
+			onDoubleClick={editable ? startEditing : undefined}
+		>
+			{draft !== null ? (
+				<textarea
+					className="tsp-doc-editor"
+					value={draft}
+					autoFocus
+					aria-label={asString(props.title) || "document source"}
+					onChange={event => setDraft(event.target.value)}
+					onBlur={() => endEditing(true)}
+					onKeyDown={(event: KeyboardEvent<HTMLTextAreaElement>) => {
+						if (event.key === "Escape") {
+							event.preventDefault();
+							endEditing(false);
+						} else if (event.key === "Enter" && (event.ctrlKey || event.metaKey)) {
+							event.preventDefault();
+							endEditing(true);
+						}
+					}}
+				/>
+			) : (
+				<MarkdownView text={text} />
+			)}
+			{comments.length > 0 ? (
+				<div className="tsp-doc-comments" role="list">
+					{comments.map((comment, index) => (
+						<div key={asString(comment.id) || String(index)} className="tsp-doc-comment" role="listitem">
+							<blockquote className="tsp-doc-quote">{asString(comment.quote)}</blockquote>
+							<div className="tsp-doc-note">{asString(comment.note)}</div>
+						</div>
+					))}
+				</div>
+			) : null}
+		</article>
+	);
+}
+
+interface ShellSegment {
+	readonly text?: unknown;
+	readonly style?: unknown;
+	readonly active?: unknown;
+	readonly state?: unknown;
+	readonly tip?: unknown;
+	readonly node?: unknown;
+	readonly executionNode?: unknown;
+}
+
+interface ShellEffect {
+	readonly kind?: unknown;
+	readonly glyph?: unknown;
+	readonly label?: unknown;
+	readonly why?: unknown;
+}
+
+interface ShellRow {
+	readonly id?: unknown;
+	readonly depth?: unknown;
+	readonly node?: unknown;
+	readonly active?: unknown;
+	readonly role?: unknown;
+	readonly state?: unknown;
+	readonly segments?: unknown;
+	readonly effects?: unknown;
+	readonly meta?: unknown;
+	readonly detail?: unknown;
+}
+
+/** `shell`: engine rows as semantic text; step rows select their execution node. */
+function ShellView({ node, ctx }: NodeProps) {
+	const props = node.props;
+	const presentation = asRecord(props.presentation);
+	const rows = asArray<ShellRow>(presentation.rows);
+	const steps = props.steps === true;
+	const message = asText(presentation.message) ?? asText(props.message);
+	const cwd = asString(props.cwd);
+	const emptyOutput = rows.length === 0 ? asString(presentation.output) : "";
+	const dom = domAttrs(node, ctx, { label: cwd || "shell" });
+	const select = (key: string): void => {
+		ctx.emit({ ev: "action", id: node.id, act: "shell-viz", value: `select:${key}` });
+	};
+	return (
+		<div {...dom} className={clsx(dom.className, "tsp-shell")} data-kind="shell">
+			{cwd ? <div className="tsp-shell-cwd">{cwd}</div> : null}
+			{rows.length > 0 ? (
+				<div className="tsp-shell-rows" role="tree">
+					{rows.map((row, index) => {
+						const segments = asArray<ShellSegment>(row.segments);
+						const effects = asArray<ShellEffect>(row.effects);
+						const key =
+							asString(row.node) ||
+							segments.map(segment => asString(segment.executionNode) || asString(segment.node)).find(Boolean) ||
+							"";
+						const rowId = asString(row.id) || String(index);
+						const depth = Math.max(0, Math.min(12, Math.floor(asNumber(row.depth) ?? 0)));
+						return (
+							<div
+								key={rowId}
+								className="tsp-shell-row"
+								data-role={asString(row.role) || undefined}
+								data-state={asString(row.state) || undefined}
+								data-active={row.active === true || undefined}
+								style={{ paddingLeft: `${depth * 2}ch` }}
+								role={steps && key ? "button" : "treeitem"}
+								tabIndex={steps && key ? 0 : undefined}
+								onClick={
+									steps && key
+										? event => {
+												event.stopPropagation();
+												select(key);
+											}
+										: undefined
+								}
+								onKeyDown={
+									steps && key
+										? event => {
+												if (event.key === "Enter" || event.key === " ") {
+													event.preventDefault();
+													select(key);
+												}
+											}
+										: undefined
+								}
+							>
+								<span className="tsp-shell-segments">
+									{segments.map((segment, segmentIndex) => {
+										const segmentText = asString(segment.text);
+										const style = asString(segment.style);
+										return (
+											<span
+												key={segmentIndex}
+												className={clsx("tsp-shell-seg", spanClasses({ t: segmentText, s: style }))}
+												data-state={asString(segment.state) || undefined}
+												data-active={segment.active === true || undefined}
+												title={asString(segment.tip) || undefined}
+											>
+												{segmentText}
+											</span>
+										);
+									})}
+								</span>
+								{effects.length > 0 ? (
+									<span className="tsp-shell-effects">
+										{effects.map((effect, effectIndex) => (
+											<span
+												key={effectIndex}
+												className="tsp-shell-effect"
+												data-effect={asString(effect.kind) || undefined}
+												title={asString(effect.why) || asString(effect.label) || undefined}
+											>
+												{asString(effect.glyph)}
+												{asString(effect.label)}
+											</span>
+										))}
+									</span>
+								) : null}
+								{asString(row.meta) ? <span className="tsp-shell-meta">{asString(row.meta)}</span> : null}
+								{asString(row.detail) ? <span className="tsp-shell-detail">{asString(row.detail)}</span> : null}
+							</div>
+						);
+					})}
+				</div>
+			) : emptyOutput ? (
+				<pre className="tsp-shell-output">{emptyOutput}</pre>
+			) : null}
+			{message ? <div className="tsp-shell-message"><RichText text={message} /></div> : null}
+		</div>
+	);
+}
+
+/** `empty`: a named placeholder region; children still render when a program puts content in it. */
+function EmptyView({ node, ctx, depth }: NodeProps) {
+	const dom = domAttrs(node, ctx, { label: ctx.tt("tsp.empty") });
+	return (
+		<div {...dom} className={clsx(dom.className, "tsp-empty", "tsp-empty-state")} data-kind="empty">
+			{renderChildren(node, ctx, depth)}
+		</div>
+	);
+}
+
+// ═══════════════════════════════════════════════════════════════════════════
 // Dispatch
 // ═══════════════════════════════════════════════════════════════════════════
 
@@ -4194,6 +4740,94 @@ function UnknownView({ node, ctx, depth }: NodeProps) {
 	);
 }
 
+/**
+ * The kinds this renderer implements, one view per kind. The map is the
+ * dispatch table and, through {@link TSP_RENDERED_KINDS}, the runtime list the
+ * tests reconcile against the hello vocabulary.
+ */
+const KIND_VIEWS: Readonly<Record<string, ComponentType<NodeProps>>> = {
+	col: ColView,
+	row: RowView,
+	card: CardView,
+	section: SectionView,
+	rule: RuleView,
+	spacer: SpacerView,
+	text: TextNodeView,
+	md: MdNodeView,
+	code: CodeView,
+	diff: DiffView,
+	ansi: AnsiView,
+	math: MathView,
+	image: ImageView,
+	media: MediaView,
+	web: WebView,
+	kv: KvView,
+	stats: KvView,
+	table: TableView,
+	tree: TreeView,
+	json: JsonView,
+	badge: BadgeView,
+	kbd: KbdView,
+	icon: IconView,
+	spinner: SpinnerView,
+	shimmer: ShimmerView,
+	elapsed: ElapsedView,
+	progress: ProgressView,
+	rate: RateView,
+	list: ListView,
+	item: ItemView,
+	tabs: TabsView,
+	editor: EditorView,
+	input: InputView,
+	button: ButtonView,
+	buttons: ButtonsView,
+	menu: MenuView,
+	doc: DocView,
+	status: StatusView,
+	seg: SegView,
+	overlay: OverlayView,
+	toast: ToastView,
+	rows: RowsView,
+	picker: PickerView,
+	prefs: PrefsView,
+	tool: ToolView,
+	checklist: ChecklistView,
+	agent: AgentView,
+	chart: ChartView,
+	meter: MeterView,
+	effort: EffortView,
+	el: TextNodeView,
+	select: PickerView,
+	switch: ButtonView,
+	slider: MeterView,
+	field: InputView,
+	otp: InputView,
+	avatar: BadgeView,
+	avatars: BadgeView,
+	breadcrumb: ButtonsView,
+	pager: ButtonsView,
+	empty: EmptyView,
+	skeleton: ShimmerView,
+	calendar: TextNodeView,
+	date: TextNodeView,
+	menubar: ButtonsView,
+	nav: ButtonsView,
+	split: ColView,
+	scroll: ColView,
+	carousel: ColView,
+	message: MessageView,
+	attachment: AttachmentView,
+	trace: TraceView,
+	stacktrace: StacktraceView,
+	suggestions: SuggestionsView,
+	questions: QuestionsView,
+	block: BlockView,
+	shell: ShellView,
+};
+
+/** Every kind this renderer implements, for reconciliation with the hello vocabulary. */
+export const TSP_RENDERED_KINDS: readonly string[] = Object.freeze(Object.keys(KIND_VIEWS));
+
 function NodeView({ node, ctx, depth }: NodeProps): ReactNode {
 	if (node.props.hidden === true) return null;
 	if (depth > MAX_DEPTH) {
@@ -4208,142 +4842,9 @@ function NodeView({ node, ctx, depth }: NodeProps): ReactNode {
 			</div>
 		);
 	}
-	switch (node.kind) {
-		case "col":
-			return <ColView node={node} ctx={ctx} depth={depth} />;
-		case "row":
-			return <RowView node={node} ctx={ctx} depth={depth} />;
-		case "text":
-			return <TextNodeView node={node} ctx={ctx} depth={depth} />;
-		case "md":
-			return <MdNodeView node={node} ctx={ctx} depth={depth} />;
-		case "code":
-			return <CodeView node={node} ctx={ctx} depth={depth} />;
-		case "diff":
-			return <DiffView node={node} ctx={ctx} depth={depth} />;
-		case "ansi":
-			return <AnsiView node={node} ctx={ctx} depth={depth} />;
-		case "table":
-			return <TableView node={node} ctx={ctx} depth={depth} />;
-		case "list":
-			return <ListView node={node} ctx={ctx} depth={depth} />;
-		case "item":
-			return <ItemView node={node} ctx={ctx} depth={depth} />;
-		case "tabs":
-			return <TabsView node={node} ctx={ctx} depth={depth} />;
-		case "card":
-			return <CardView node={node} ctx={ctx} depth={depth} />;
-		case "section":
-			return <SectionView node={node} ctx={ctx} depth={depth} />;
-		case "rule":
-			return <RuleView node={node} ctx={ctx} depth={depth} />;
-		case "spacer":
-			return <SpacerView node={node} ctx={ctx} depth={depth} />;
-		case "badge":
-			return <BadgeView node={node} ctx={ctx} depth={depth} />;
-		case "kbd":
-			return <KbdView node={node} ctx={ctx} depth={depth} />;
-		case "icon":
-			return <IconView node={node} ctx={ctx} depth={depth} />;
-		case "spinner":
-			return <SpinnerView node={node} ctx={ctx} depth={depth} />;
-		case "progress":
-			return <ProgressView node={node} ctx={ctx} depth={depth} />;
-		case "status":
-			return <StatusView node={node} ctx={ctx} depth={depth} />;
-		case "seg":
-			return <SegView node={node} ctx={ctx} depth={depth} />;
-		case "kv":
-			return <KvView node={node} ctx={ctx} depth={depth} />;
-		case "stats":
-			return <KvView node={node} ctx={ctx} depth={depth} />;
-		case "el":
-			return <TextNodeView node={node} ctx={ctx} depth={depth} />;
-		case "switch":
-			return <ButtonView node={node} ctx={ctx} depth={depth} />;
-		case "slider":
-			return <MeterView node={node} ctx={ctx} depth={depth} />;
-		case "field":
-		case "otp":
-			return <InputView node={node} ctx={ctx} depth={depth} />;
-		case "avatar":
-		case "avatars":
-			return <BadgeView node={node} ctx={ctx} depth={depth} />;
-		case "breadcrumb":
-		case "pager":
-		case "nav":
-		case "menubar":
-			return <ButtonsView node={node} ctx={ctx} depth={depth} />;
-		case "skeleton":
-			return <ShimmerView node={node} ctx={ctx} depth={depth} />;
-		case "date":
-		case "calendar":
-			return <TextNodeView node={node} ctx={ctx} depth={depth} />;
-		case "split":
-		case "scroll":
-		case "carousel":
-			return <ColView node={node} ctx={ctx} depth={depth} />;
-		case "block":
-			return <BlockView node={node} ctx={ctx} depth={depth} />;
-		case "message":
-			return <MessageView node={node} ctx={ctx} depth={depth} />;
-		case "attachment":
-			return <AttachmentView node={node} ctx={ctx} depth={depth} />;
-		case "trace":
-			return <TraceView node={node} ctx={ctx} depth={depth} />;
-		case "stacktrace":
-			return <StacktraceView node={node} ctx={ctx} depth={depth} />;
-		case "suggestions":
-			return <SuggestionsView node={node} ctx={ctx} depth={depth} />;
-		case "questions":
-			return <QuestionsView node={node} ctx={ctx} depth={depth} />;
-		case "elapsed":
-			return <ElapsedView node={node} ctx={ctx} depth={depth} />;
-		case "shimmer":
-			return <ShimmerView node={node} ctx={ctx} depth={depth} />;
-		case "rate":
-			return <RateView node={node} ctx={ctx} depth={depth} />;
-		case "image":
-			return <ImageFallbackView node={node} ctx={ctx} depth={depth} />;
-		case "media":
-			return <MediaFallbackView node={node} ctx={ctx} depth={depth} />;
-		case "web":
-			return <WebFallbackView node={node} ctx={ctx} depth={depth} />;
-		case "editor":
-			return <EditorView node={node} ctx={ctx} depth={depth} />;
-		case "input":
-			return <InputView node={node} ctx={ctx} depth={depth} />;
-		case "button":
-			return <ButtonView node={node} ctx={ctx} depth={depth} />;
-		case "buttons":
-			return <ButtonsView node={node} ctx={ctx} depth={depth} />;
-		case "menu":
-			return <MenuView node={node} ctx={ctx} depth={depth} />;
-		case "picker":
-			return <PickerView node={node} ctx={ctx} depth={depth} />;
-		case "prefs":
-			return <PrefsView node={node} ctx={ctx} depth={depth} />;
-		case "tool":
-			return <ToolView node={node} ctx={ctx} depth={depth} />;
-		case "checklist":
-			return <ChecklistView node={node} ctx={ctx} depth={depth} />;
-		case "agent":
-			return <AgentView node={node} ctx={ctx} depth={depth} />;
-		case "chart":
-			return <ChartView node={node} ctx={ctx} depth={depth} />;
-		case "meter":
-			return <MeterView node={node} ctx={ctx} depth={depth} />;
-		case "effort":
-			return <EffortView node={node} ctx={ctx} depth={depth} />;
-		case "rows":
-			return <RowsView node={node} ctx={ctx} depth={depth} />;
-		case "overlay":
-			return <OverlayView node={node} ctx={ctx} depth={depth} />;
-		case "toast":
-			return <ToastView node={node} ctx={ctx} depth={depth} />;
-		default:
-			return <UnknownView node={node} ctx={ctx} depth={depth} />;
-	}
+	const View = KIND_VIEWS[node.kind];
+	if (View) return <View node={node} ctx={ctx} depth={depth} />;
+	return <UnknownView node={node} ctx={ctx} depth={depth} />;
 }
 
 /**
@@ -4365,9 +4866,12 @@ function surfaceRoots(roots: readonly TspNode[]): readonly TspNode[] {
  * Controlled TSP surface. Render it wherever the host wants a document; the
  * component owns no global state and paints exactly the document it is given.
  */
-export function TspSurface({ doc, onEvent, onResize, className, font, styles, closable, onClose }: TspSurfaceProps) {
+export function TspSurface({ doc, onEvent, onResize, className, font, blobs, styles, closable, onClose }: TspSurfaceProps) {
 	const { t: tt } = useI18n();
-	const ctx = useMemo<RenderContext>(() => ({ doc, emit: onEvent ?? NOOP_EMIT, tt }), [doc, onEvent, tt]);
+	const ctx = useMemo<RenderContext>(
+		() => ({ doc, emit: onEvent ?? NOOP_EMIT, tt, blobs: blobs ?? EMPTY_BLOBS }),
+		[doc, onEvent, tt, blobs],
+	);
 	const rootRef = useRef<HTMLDivElement | null>(null);
 	const directivesRef = useRef<Map<string, string>>(new Map());
 	const scrollerRef = useRef<HTMLElement | null>(null);

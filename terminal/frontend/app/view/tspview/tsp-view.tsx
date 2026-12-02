@@ -51,6 +51,7 @@ function TspDetachedView({ model }: { model: TspViewModel }) {
 		<div className="tsp-detached">
 			<TspSurface
 				doc={doc}
+				blobs={host.getBlobs()}
 				onEvent={event => {
 					if (surface.listen === false) return;
 					host.sendEvent({ ...event, sf: surface.id });

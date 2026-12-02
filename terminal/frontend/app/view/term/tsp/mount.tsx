@@ -1,7 +1,7 @@
 // Copyright 2026, Linxira OS
 // SPDX-License-Identifier: Apache-2.0
 
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useState, type CSSProperties } from "react";
 import { createPortal } from "react-dom";
 import { fireAndForget } from "@/util/util";
 import { createBlock } from "@/store/global";
@@ -86,7 +86,14 @@ export function TspSurfaceMount({ termWrap }: { termWrap: TermWrap | null }) {
 	};
 
 	return createPortal(
-		<div className="tsp-surface-shell">
+		<div
+			className="tsp-surface-shell"
+			style={
+				termWrap?.terminal?.options?.fontFamily
+					? ({ "--term-font-family": termWrap.terminal.options.fontFamily } as CSSProperties)
+					: undefined
+			}
+		>
 			{surfaces.length > 1 ? (
 				<div className="tsp-surface-tabs" role="tablist" aria-label="Terminal program pages">
 					{surfaces.map(surface => (
@@ -125,6 +132,7 @@ export function TspSurfaceMount({ termWrap }: { termWrap: TermWrap | null }) {
 			) : null}
 			<TspSurface
 				doc={doc}
+				blobs={host?.getBlobs()}
 				onEvent={onEvent}
 				font={active.font}
 				styles={active.styles}
