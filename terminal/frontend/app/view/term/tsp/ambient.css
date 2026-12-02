@@ -1,0 +1,343 @@
+/* Copyright 2026, Linxira OS.
+   SPDX-License-Identifier: Apache-2.0 */
+
+/* Ambient fish tank: a host-owned background behind a TSP session surface.
+   The layer never receives pointer events or focus. Its presence makes the
+   TSP surface background transparent, so the tank shows through the gaps
+   between guest cards while the dock and cards stay readable. */
+
+.term-connectelem:has(> .term-ambient) {
+	position: relative;
+}
+
+.term-connectelem:has(> .term-ambient) > .tsp-surface {
+	background: transparent;
+}
+
+.term-ambient {
+	position: absolute;
+	inset: 0;
+	z-index: 0;
+	overflow: hidden;
+	pointer-events: none;
+	user-select: none;
+	-webkit-user-select: none;
+	contain: layout paint style;
+	isolation: isolate;
+	background:
+		radial-gradient(120% 90% at 50% 112%, color-mix(in srgb, var(--term-cyan) 24%, transparent) 0%, transparent 58%),
+		linear-gradient(
+			180deg,
+			color-mix(in srgb, var(--main-bg-color) 88%, var(--term-blue)) 0%,
+			var(--main-bg-color) 100%
+		);
+}
+
+.term-ambient[data-dark="false"] {
+	background:
+		radial-gradient(120% 90% at 50% 112%, color-mix(in srgb, var(--term-cyan) 13%, transparent) 0%, transparent 62%),
+		linear-gradient(
+			180deg,
+			color-mix(in srgb, var(--main-bg-color) 94%, var(--term-cyan)) 0%,
+			var(--main-bg-color) 100%
+		);
+}
+
+.term-ambient-water,
+.term-ambient-grid,
+.term-ambient-vignette,
+.term-ambient-scan {
+	position: absolute;
+	inset: 0;
+	pointer-events: none;
+}
+
+.term-ambient-water {
+	inset: -12%;
+	opacity: 0.7;
+	background:
+		radial-gradient(
+			ellipse 42% 34% at 32% 30%,
+			color-mix(in srgb, var(--term-cyan) 14%, transparent),
+			transparent 68%
+		),
+		radial-gradient(
+			ellipse 38% 28% at 74% 58%,
+			color-mix(in srgb, var(--term-blue) 12%, transparent),
+			transparent 70%
+		);
+	animation: term-ambient-drift 24s ease-in-out infinite alternate;
+}
+
+.term-ambient-grid {
+	opacity: 0.22;
+	background-image:
+		linear-gradient(color-mix(in srgb, var(--term-cyan) 18%, transparent) 1px, transparent 1px),
+		linear-gradient(90deg, color-mix(in srgb, var(--term-cyan) 18%, transparent) 1px, transparent 1px);
+	background-size: 48px 48px;
+	mask-image: radial-gradient(ellipse 80% 70% at 50% 100%, black 10%, transparent 78%);
+}
+
+.term-ambient-vignette {
+	background: radial-gradient(
+		ellipse 76% 64% at 50% 42%,
+		transparent 36%,
+		color-mix(in srgb, var(--main-bg-color) 62%, transparent) 100%
+	);
+}
+
+.term-ambient-scan {
+	opacity: 0.12;
+	background: repeating-linear-gradient(
+		180deg,
+		color-mix(in srgb, var(--main-bg-color) 80%, black) 0 1px,
+		transparent 1px 4px
+	);
+	animation: term-ambient-scan 9s linear infinite;
+}
+
+.term-ambient-scene {
+	position: absolute;
+	inset: 0;
+	display: block;
+	width: 100%;
+	height: 100%;
+}
+
+/* ── fish ───────────────────────────────────────────────────────────────── */
+
+.term-ambient-fish {
+	overflow: visible;
+}
+
+.term-ambient-swim {
+	animation: term-ambient-swim-right var(--term-ambient-swim-duration, 42s) linear infinite;
+	animation-delay: var(--term-ambient-swim-delay, 0s);
+	will-change: transform;
+}
+
+.term-ambient-swim-reverse {
+	animation-name: term-ambient-swim-left;
+}
+
+.term-ambient-bob {
+	animation: term-ambient-bob var(--term-ambient-bob-duration, 8s) ease-in-out infinite alternate;
+	animation-delay: var(--term-ambient-bob-delay, 0s);
+	will-change: transform;
+}
+
+.term-ambient-fish-shape {
+	opacity: 0.66;
+	filter: drop-shadow(0 0 6px currentColor);
+}
+
+.term-ambient-fish-body {
+	fill: currentColor;
+	fill-opacity: 0.68;
+	stroke: currentColor;
+	stroke-opacity: 0.55;
+	stroke-width: 1.1;
+}
+
+.term-ambient-fish-tail,
+.term-ambient-fish-fin {
+	fill: currentColor;
+}
+
+.term-ambient-fish-tail {
+	fill-opacity: 0.52;
+}
+
+.term-ambient-fish-fin {
+	fill-opacity: 0.32;
+}
+
+.term-ambient-fish-eye {
+	fill: var(--main-bg-color);
+	opacity: 0.9;
+}
+
+.term-ambient-tail {
+	transform-box: fill-box;
+	transform-origin: right center;
+	animation: term-ambient-tail var(--term-ambient-tail-duration, 1.2s) ease-in-out infinite alternate;
+	animation-delay: var(--term-ambient-tail-delay, 0s);
+}
+
+/* ── plants, floor and bubbles ─────────────────────────────────────────── */
+
+.term-ambient-plant-sway {
+	transform-box: fill-box;
+	transform-origin: bottom center;
+	animation: term-ambient-sway var(--term-ambient-sway-duration, 9s) ease-in-out infinite alternate;
+	animation-delay: var(--term-ambient-sway-delay, 0s);
+}
+
+.term-ambient-plant path {
+	fill: none;
+	stroke: currentColor;
+	stroke-linecap: round;
+	stroke-width: 3;
+	opacity: 0.3;
+}
+
+.term-ambient-plant .term-ambient-plant-leaf {
+	stroke-width: 2;
+	opacity: 0.18;
+}
+
+.term-ambient-floor path {
+	fill: color-mix(in srgb, var(--main-text-color) 10%, transparent);
+}
+
+.term-ambient[data-dark="true"] .term-ambient-floor path {
+	fill: color-mix(in srgb, var(--main-text-color) 16%, transparent);
+}
+
+.term-ambient-bubble-dot {
+	fill: none;
+	stroke: color-mix(in srgb, var(--term-cyan) 72%, white);
+	stroke-width: 1;
+	opacity: 0.42;
+}
+
+.term-ambient-bubble {
+	animation: term-ambient-bubble-rise var(--term-ambient-bubble-duration, 14s) linear infinite;
+	animation-delay: var(--term-ambient-bubble-delay, 0s);
+}
+
+/* ── light rays ────────────────────────────────────────────────────────── */
+
+.term-ambient-ray {
+	fill: color-mix(in srgb, var(--term-cyan) 8%, transparent);
+	animation: term-ambient-ray 18s ease-in-out infinite alternate;
+}
+
+.term-ambient-ray:nth-child(2) {
+	animation-delay: -6s;
+}
+
+.term-ambient-ray:nth-child(3) {
+	animation-delay: -11s;
+}
+
+/* ── motion ────────────────────────────────────────────────────────────── */
+
+@keyframes term-ambient-swim-right {
+	from {
+		transform: translateX(var(--term-ambient-swim-from, -400px));
+	}
+	to {
+		transform: translateX(var(--term-ambient-swim-to, 1500px));
+	}
+}
+
+@keyframes term-ambient-swim-left {
+	from {
+		transform: translateX(var(--term-ambient-swim-to, 1500px));
+	}
+	to {
+		transform: translateX(var(--term-ambient-swim-from, -400px));
+	}
+}
+
+@keyframes term-ambient-bob {
+	from {
+		transform: translateY(-5px);
+	}
+	to {
+		transform: translateY(5px);
+	}
+}
+
+@keyframes term-ambient-tail {
+	from {
+		transform: rotate(-9deg);
+	}
+	to {
+		transform: rotate(9deg);
+	}
+}
+
+@keyframes term-ambient-sway {
+	from {
+		transform: rotate(-2.4deg);
+	}
+	to {
+		transform: rotate(2.4deg);
+	}
+}
+
+@keyframes term-ambient-bubble-rise {
+	0% {
+		transform: translate(0, 0);
+		opacity: 0;
+	}
+	12% {
+		opacity: 0.55;
+	}
+	82% {
+		opacity: 0.4;
+	}
+	100% {
+		transform: translate(var(--term-ambient-bubble-drift, 0), -748px);
+		opacity: 0;
+	}
+}
+
+@keyframes term-ambient-ray {
+	from {
+		opacity: 0.32;
+	}
+	to {
+		opacity: 0.72;
+	}
+}
+
+@keyframes term-ambient-drift {
+	from {
+		transform: translate3d(-1.5%, 1%, 0) scale(1);
+	}
+	to {
+		transform: translate3d(1.5%, -1%, 0) scale(1.04);
+	}
+}
+
+@keyframes term-ambient-scan {
+	from {
+		transform: translateY(-4px);
+	}
+	to {
+		transform: translateY(4px);
+	}
+}
+
+.term-ambient[data-motion="reduced"] .term-ambient-water,
+.term-ambient[data-motion="reduced"] .term-ambient-scan,
+.term-ambient[data-motion="reduced"] .term-ambient-swim,
+.term-ambient[data-motion="reduced"] .term-ambient-bob,
+.term-ambient[data-motion="reduced"] .term-ambient-tail,
+.term-ambient[data-motion="reduced"] .term-ambient-plant-sway,
+.term-ambient[data-motion="reduced"] .term-ambient-ray {
+	animation: none;
+}
+
+.term-ambient[data-motion="reduced"] .term-ambient-bubbles {
+	display: none;
+}
+
+@media (prefers-reduced-motion: reduce) {
+	.term-ambient-water,
+	.term-ambient-scan,
+	.term-ambient-swim,
+	.term-ambient-bob,
+	.term-ambient-tail,
+	.term-ambient-plant-sway,
+	.term-ambient-ray {
+		animation: none;
+	}
+
+	.term-ambient-bubbles {
+		display: none;
+	}
+}
