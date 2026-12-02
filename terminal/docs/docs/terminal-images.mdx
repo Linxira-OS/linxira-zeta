@@ -1,0 +1,51 @@
+---
+sidebar_position: 3.46
+id: "terminal-images"
+title: "Terminal Images"
+---
+
+# Terminal Images
+
+Zeta renders inline images from the PTY through
+[`@xterm/addon-image`](https://www.npmjs.com/package/@xterm/addon-image) on
+xterm.js 6. Text still uses the stable DOM renderer by default; WebGL remains an
+explicit opt-in and is not required for images.
+
+## Support matrix
+
+| Protocol | Status | Notes |
+| --- | --- | --- |
+| SIXEL (DEC DCS `q`) | Supported | Up to 4096 palette entries (256 by default), 25 MB per sequence, one image per sequence. Shared/late-bound palettes are not supported. |
+| iTerm2 inline image protocol (OSC 1337 `File=inline=1`) | Supported | PNG, JPEG and GIF. No animation, file download, or multipart payloads. 20 MB per sequence. |
+| Kitty graphics protocol (APC `G`) | **Not supported** | Detected and removed before xterm sees it. Support queries (`a=q`) receive an `ENOTSUP` reply when they include an image id and do not set `q=2`; Windows ConPTY may drop that APC reply, in which case the program sees no confirmation and falls back on timeout. No image is rendered and placements/transmissions are not implemented. |
+
+## Limits
+
+The addon is configured with fixed, bounded limits:
+
+- 16,777,216 pixels per image (equivalent to 4096 x 4096 RGBA).
+- 64 MB image storage, evicted FIFO when exceeded.
+- 25 MB per SIXEL sequence and 20 MB per iTerm2 sequence.
+- Terminal window-size reports (`CSI 14 t`, `CSI 16 t`, `CSI 18 t`) are left alone;
+  image support does not change existing report behaviour.
+
+Images are drawn on a separate canvas above the text. That layer does not take
+pointer events, so selection, link hover/click, and terminal mouse reporting keep
+working over image rows.
+
+Images are not part of xterm's serialized scrollback. Reopening a terminal from
+its cache restores text, not previously drawn images.
+
+## Disabling images
+
+Set `term:disableinlineimages` to `true` in `settings.json`:
+
+```json
+{
+  "term:disableinlineimages": true
+}
+```
+
+The setting applies to new terminals in the window. When image support is
+disabled, or when the addon cannot load, the terminal continues with plain text
+and no graphics.

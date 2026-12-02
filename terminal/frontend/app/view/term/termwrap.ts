@@ -21,6 +21,7 @@ import * as services from "@/store/services";
 import { PLATFORM, PlatformMacOS } from "@/util/platformutil";
 import { base64ToArray, fireAndForget } from "@/util/util";
 import { FitAddon } from "@xterm/addon-fit";
+import { ImageAddon } from "@xterm/addon-image";
 import { SearchAddon } from "@xterm/addon-search";
 import { SerializeAddon } from "@xterm/addon-serialize";
 import { WebLinksAddon } from "@xterm/addon-web-links";
@@ -30,6 +31,7 @@ import { Terminal } from "@xterm/xterm";
 import debug from "debug";
 import * as jotai from "jotai";
 import { debounce } from "throttle-debounce";
+import { KittyGraphicsScanner, kittyUnsupportedResponse, type KittyGraphicsEvent } from "./kittygraphics";
 import {
 	handleOsc16162Command,
 	handleOsc52Command,
@@ -40,6 +42,7 @@ import {
 import { makeTermLinkHandlers } from "./term-links";
 import { watchDevicePixelRatio } from "./termmetrics";
 import { resolveTermRenderer } from "./termrenderer";
+import { createInlineImageAddon, resolveInlineImagesEnabled } from "./terminlineimages";
 import {
 	bufferLinesToText,
 	createTempFileFromBlob,
@@ -127,6 +130,8 @@ type TermWrapOptions = {
 	useWebGl?: boolean;
 	sendDataHandler?: (data: string) => void;
 	nodeModel?: BlockNodeModel;
+	/** Inline SIXEL/iTerm2 images; absent means enabled. */
+	enableInlineImages?: boolean;
 	/** The terminal theme's opaque background, used for the TSP hello reply. */
 	themeBackground?: string;
 };
@@ -153,6 +158,14 @@ export class TermWrap {
 	webglAddon: WebglAddon | null = null;
 	webglContextLossDisposable: TermTypes.IDisposable | null = null;
 	webglEnabledAtom: jotai.PrimitiveAtom<boolean>;
+	/** Upstream SIXEL/iTerm2 image addon; null when disabled or unavailable. */
+	imageAddon: ImageAddon | null = null;
+	inlineImagesEnabled: boolean;
+	/** Detects and strips Kitty APC G sequences; Kitty rendering is not supported. */
+	kittyGraphicsScanner: KittyGraphicsScanner | null = null;
+	kittyGraphicsSeen: boolean = false;
+	kittyResponseCount: number = 0;
+	lastKittyResponseTs: number = 0;
 	pasteActive: boolean = false;
 	lastUpdated: number;
 	promptMarkers: TermTypes.IMarker[] = [];
@@ -202,6 +215,7 @@ export class TermWrap {
 		this.blockId = blockId;
 		this.sendDataHandler = waveOptions.sendDataHandler;
 		this.nodeModel = waveOptions.nodeModel;
+		this.inlineImagesEnabled = resolveInlineImagesEnabled(waveOptions.enableInlineImages);
 		this.ptyOffset = 0;
 		this.dataBytesProcessed = 0;
 		this.hasResized = false;
@@ -347,6 +361,7 @@ export class TermWrap {
 		this.heldData = [];
 		this.handleResize_debounced = debounce(50, this.handleResize.bind(this));
 		this.terminal.open(this.connectElem);
+		this.initializeInlineImages();
 
 		this.tspHost = new TspHost({
 			send: data => this.sendDataHandler?.(data),
@@ -421,6 +436,68 @@ export class TermWrap {
 				this.connectElem.removeEventListener("paste", pasteHandler, true);
 			},
 		});
+	}
+
+	/**
+	 * Loads the upstream SIXEL/iTerm2 image addon. A missing/broken addon or a
+	 * failed activation disables graphics for this terminal only; text output
+	 * and the existing renderer keep working.
+	 */
+	private initializeInlineImages(): void {
+		if (!this.inlineImagesEnabled) {
+			return;
+		}
+		this.kittyGraphicsScanner = new KittyGraphicsScanner();
+		const addon = createInlineImageAddon(ImageAddon, true);
+		if (addon == null) {
+			this.inlineImagesEnabled = false;
+			console.warn("[termwrap] inline image addon unavailable, continuing without graphics", this.blockId);
+			return;
+		}
+		try {
+			this.terminal.loadAddon(addon);
+		} catch (e) {
+			try {
+				addon.dispose();
+			} catch {
+				/* the addon may have partially activated */
+			}
+			this.inlineImagesEnabled = false;
+			console.warn("[termwrap] inline image addon failed to load, continuing without graphics", this.blockId, e);
+			return;
+		}
+		this.imageAddon = addon;
+	}
+
+	/**
+	 * Kitty graphics is detection-only. Answer support queries with ENOTSUP so
+	 * programs can fall back; rate-limit the replies so a noisy stream cannot
+	 * turn into an input amplification loop.
+	 */
+	private handleKittyGraphics(events: KittyGraphicsEvent[]): void {
+		if (!this.kittyGraphicsSeen) {
+			this.kittyGraphicsSeen = true;
+			console.info(
+				"[termwrap] Kitty graphics protocol detected but not supported; images are not rendered",
+				this.blockId,
+			);
+		}
+		if (!this.loaded) {
+			return;
+		}
+		const now = Date.now();
+		for (const event of events) {
+			const response = kittyUnsupportedResponse(event);
+			if (response == null) {
+				continue;
+			}
+			if (this.kittyResponseCount >= 32 || now - this.lastKittyResponseTs < 250) {
+				continue;
+			}
+			this.kittyResponseCount++;
+			this.lastKittyResponseTs = now;
+			this.sendDataHandler?.(response);
+		}
 	}
 
 	getZoneId(): string {
@@ -646,6 +723,10 @@ export class TermWrap {
 		this.promptMarkers = [];
 		this.webglContextLossDisposable?.dispose();
 		this.webglContextLossDisposable = null;
+		this.imageAddon?.dispose();
+		this.imageAddon = null;
+		this.kittyGraphicsScanner?.reset();
+		this.kittyGraphicsScanner = null;
 		this.terminal.dispose();
 		this.toDispose.forEach(d => {
 			try {
@@ -676,6 +757,8 @@ export class TermWrap {
 			this.terminal.refresh(0, Math.max(0, this.terminal.rows - 1));
 			this.heldData = [];
 			this.tspHost?.reset();
+			this.imageAddon?.reset();
+			this.kittyGraphicsScanner?.reset();
 		} else if (msg.fileop == "append") {
 			const decodedData = base64ToArray(msg.data64);
 			if (this.loaded) {
@@ -701,7 +784,7 @@ export class TermWrap {
 		const prtn = new Promise<void>((presolve, _) => {
 			resolve = presolve;
 		});
-		const writeData = this.tspHost ? this.tspHost.accept(data) : data;
+		const writeData = this.scanForKittyGraphics(this.tspHost ? this.tspHost.accept(data) : data);
 		const finishWrite = () => {
 			if (setPtyOffset != null) {
 				this.ptyOffset = setPtyOffset;
@@ -712,12 +795,28 @@ export class TermWrap {
 			this.lastUpdated = Date.now();
 			resolve();
 		};
-		if (writeData instanceof Uint8Array && writeData.byteLength === 0) {
+		if (writeData instanceof Uint8Array ? writeData.byteLength === 0 : writeData.length === 0) {
 			finishWrite();
 			return prtn;
 		}
 		this.terminal.write(writeData, finishWrite);
 		return prtn;
+	}
+
+	/**
+	 * Strip Kitty APC G sequences before xterm sees them. xterm 6.0 has no APC
+	 * handler, so this only removes bytes it would already ignore and reports
+	 * the bounded summary to the unsupported-protocol fallback.
+	 */
+	private scanForKittyGraphics(data: string | Uint8Array): string | Uint8Array {
+		if (this.kittyGraphicsScanner == null) {
+			return data;
+		}
+		const result = this.kittyGraphicsScanner.accept(data);
+		if (result.events.length > 0) {
+			this.handleKittyGraphics(result.events);
+		}
+		return result.data;
 	}
 
 	async loadInitialTerminalData(): Promise<void> {

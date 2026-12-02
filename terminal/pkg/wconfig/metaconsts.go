@@ -26,6 +26,7 @@ const (
 	ConfigKey_TermFontFamily                 = "term:fontfamily"
 	ConfigKey_TermTheme                      = "term:theme"
 	ConfigKey_TermDisableWebGl               = "term:disablewebgl"
+	ConfigKey_TermDisableInlineImages        = "term:disableinlineimages"
 	ConfigKey_TermLocalShellPath             = "term:localshellpath"
 	ConfigKey_TermLocalShellOpts             = "term:localshellopts"
 	ConfigKey_TermGitBashPath                = "term:gitbashpath"

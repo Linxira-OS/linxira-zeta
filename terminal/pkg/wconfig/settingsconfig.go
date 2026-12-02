@@ -57,6 +57,7 @@ type SettingsType struct {
 	TermFontFamily             string   `json:"term:fontfamily,omitempty"`
 	TermTheme                  string   `json:"term:theme,omitempty"`
 	TermDisableWebGl           *bool    `json:"term:disablewebgl,omitempty"`
+	TermDisableInlineImages    *bool    `json:"term:disableinlineimages,omitempty"`
 	TermLocalShellPath         string   `json:"term:localshellpath,omitempty"`
 	TermLocalShellOpts         []string `json:"term:localshellopts,omitempty"`
 	TermGitBashPath            string   `json:"term:gitbashpath,omitempty"`

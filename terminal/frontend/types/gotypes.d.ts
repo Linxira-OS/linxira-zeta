@@ -1342,6 +1342,7 @@ declare global {
         "term:fontfamily"?: string;
         "term:theme"?: string;
         "term:disablewebgl"?: boolean;
+        "term:disableinlineimages"?: boolean;
         "term:localshellpath"?: string;
         "term:localshellopts"?: string[];
         "term:gitbashpath"?: string;
