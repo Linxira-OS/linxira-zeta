@@ -22,6 +22,7 @@ import debug from "debug";
 import * as jotai from "jotai";
 import * as React from "react";
 import { TermLinkTooltip } from "./term-tooltip";
+import { resolveTermFontFamily } from "./termfonts";
 import { TermStickers } from "./termsticker";
 import { TermThemeUpdater } from "./termtheme";
 import { computeTheme, normalizeCursorStyle } from "./termutil";
@@ -301,10 +302,7 @@ const TerminalView = ({ blockId, model }: ViewComponentProps<TermViewModel>) => 
             {
                 theme: termTheme,
                 fontSize: termFontSize,
-                fontFamily:
-                    termSettings?.["term:fontfamily"] ??
-                    connFontFamily ??
-                    '"Sarasa Mono SC", "Noto Sans Mono CJK SC", "Source Han Mono SC", "Cascadia Code", "JetBrains Mono", "Hack", monospace',
+                fontFamily: resolveTermFontFamily(termSettings?.["term:fontfamily"], connFontFamily),
                 drawBoldTextInBrightColors: false,
                 fontWeight: "normal",
                 fontWeightBold: "bold",
@@ -318,7 +316,9 @@ const TerminalView = ({ blockId, model }: ViewComponentProps<TermViewModel>) => 
             },
             {
                 keydownHandler: model.handleTerminalKeydown.bind(model),
-                useWebGl: !termSettings?.["term:disablewebgl"],
+                // Stable default: DOM. WebGL requires the user to set
+                // `term:disablewebgl` to false explicitly.
+                useWebGl: termSettings?.["term:disablewebgl"] === false,
                 sendDataHandler: model.sendDataToController.bind(model),
                 nodeModel: model.nodeModel,
                 themeBackground: termBgColor,
