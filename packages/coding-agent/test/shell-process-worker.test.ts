@@ -30,7 +30,25 @@ async function run(spec: ShellProcessSpec, stdin = ""): Promise<{ stdout: string
  * Run `command` as a shell process on pipes, send it `signal` once it printed
  * a first line, and collect everything it printed until its output closed.
  */
-async function terminate(command: string, signal: NodeJS.Signals): Promise<{ exitCode: number; printed: string }> {
+async function waitForProcessName(pid: number, name: string, timeoutMs = 5000): Promise<void> {
+	const deadline = Date.now() + timeoutMs;
+	while (Date.now() < deadline) {
+		try {
+			const comm = (await fs.readFile(`/proc/${pid}/comm`, "utf8")).trim();
+			if (comm === name) return;
+		} catch {
+			// The process may have exited between the pid print and this read.
+		}
+		await Bun.sleep(20);
+	}
+	throw new Error(`process ${pid} did not become ${name}`);
+}
+
+async function terminate(
+	command: string,
+	signal: NodeJS.Signals,
+	execAs?: string,
+): Promise<{ exitCode: number; printed: string }> {
 	const { application, args } = shellProcessCommand({ command });
 	const child = Bun.spawn([application, ...args], { stdout: "pipe", stderr: "pipe" });
 	const reader = child.stdout.getReader();
@@ -44,7 +62,11 @@ async function terminate(command: string, signal: NodeJS.Signals): Promise<{ exi
 
 	// Let the shell reach the exec'd program before signalling; otherwise the
 	// signal can race the next compound command on a loaded runner.
-	await Bun.sleep(50);
+	if (execAs) {
+		await waitForProcessName(Number(printed.trim()), execAs);
+	} else {
+		await Bun.sleep(50);
+	}
 	child.kill(signal);
 	const exitCode = await child.exited;
 	for (let read = await reader.read(); !read.done; read = await reader.read()) {
@@ -144,7 +166,11 @@ describe("shell process on pipes", () => {
 		"ends its command and exits 143 when terminated",
 		async () => {
 			// The program prints its pid once it runs.
-			const { exitCode, printed } = await terminate("/bin/sh -c 'echo $$; exec sleep 60'; echo after", "SIGTERM");
+			const { exitCode, printed } = await terminate(
+				"/bin/sh -c 'echo $$; exec sleep 60'; echo after",
+				"SIGTERM",
+				"sleep",
+			);
 
 			expect(exitCode).toBe(143);
 			// Nothing after the program ran, and the program is gone with its shell.
