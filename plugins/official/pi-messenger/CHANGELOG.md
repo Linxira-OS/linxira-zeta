@@ -1,5 +1,9 @@
 ## [Unreleased]
 
+### Changed
+
+- Kept pi-messenger compatible with the 1.5.21 runtime.
+
 ## [1.5.20] - 2026-12-01
 
 ### Fixed

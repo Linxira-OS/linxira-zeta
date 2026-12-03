@@ -1,5 +1,9 @@
 ## [Unreleased]
 
+### Changed
+
+- Maintained channel runtime contracts for the 1.5.21 release.
+
 ## [1.5.20] - 2026-12-01
 
 ### Fixed

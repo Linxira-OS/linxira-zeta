@@ -1,5 +1,9 @@
 ## [Unreleased]
 
+### Changed
+
+- Maintained activity history and lock-safe database migration behavior for 1.5.21.
+
 ## [1.5.20] - 2026-12-01
 
 ### Fixed

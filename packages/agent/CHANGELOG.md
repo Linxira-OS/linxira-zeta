@@ -1,5 +1,9 @@
 ## [Unreleased]
 
+### Added
+
+- Added the TSP ambient conversation signal and preserved full job reports, modal focus, and shortcut routing.
+
 ## [1.5.20] - 2026-12-01
 
 ### Fixed

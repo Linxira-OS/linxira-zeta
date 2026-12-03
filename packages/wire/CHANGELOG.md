@@ -1,5 +1,9 @@
 ## [Unreleased]
 
+### Changed
+
+- Kept wire schemas aligned with the TSP 1.5.21 surface, including ambient conversation and editor focus events.
+
 ## [1.5.20] - 2026-12-01
 
 ### Fixed
