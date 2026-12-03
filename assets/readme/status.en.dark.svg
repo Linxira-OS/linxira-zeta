@@ -1,0 +1,71 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 960 480" role="img" aria-labelledby="title desc">
+  <title id="title">TSP today</title>
+  <desc id="desc">Usable, not yet the default. TUI stays the safe path. TUI is the default renderer. Set agent:renderer = tsp to opt in; existing panes keep their renderer.</desc>
+  <defs>
+    <style>
+      .bg { fill: #0b0c12; }
+      .panel { fill: #12141d; stroke: #2d3142; }
+      .panel2 { fill: #171a26; stroke: #2d3142; }
+      .accent { fill: #211a38; stroke: #c4b5fd; }
+      .green { fill: #10251f; stroke: #34d399; }
+      .label { fill: #f1f2f6; font: 600 15px 'ui-sans-serif, system-ui, -apple-system, Segoe UI, Noto Sans SC, Microsoft YaHei, sans-serif'; }
+      .small { fill: #8b91a3; font: 12px 'ui-sans-serif, system-ui, -apple-system, Segoe UI, Noto Sans SC, Microsoft YaHei, sans-serif'; }
+      .mono { fill: #f1f2f6; font: 12px 'ui-monospace, SFMono-Regular, Menlo, Consolas, monospace'; }
+      .mono-muted { fill: #8b91a3; font: 12px 'ui-monospace, SFMono-Regular, Menlo, Consolas, monospace'; }
+      .tag { fill: #c4b5fd; font: 600 11px 'ui-monospace, SFMono-Regular, Menlo, Consolas, monospace'; letter-spacing: .12em; }
+      .green-text { fill: #34d399; font: 600 11px 'ui-monospace, SFMono-Regular, Menlo, Consolas, monospace'; }
+      .line { stroke: #4b5263; stroke-width: 1.5; fill: none; }
+      .dot { fill: #c4b5fd; }
+      .rule { stroke: #2d3142; }
+    </style>
+  </defs>
+  <rect class="bg" width="960" height="480" rx="20"/>
+  <text x="40" y="48" fill="#f1f2f6" font-family='ui-sans-serif, system-ui, -apple-system, Segoe UI, Noto Sans SC, Microsoft YaHei, sans-serif' font-size="26" font-weight="700">TSP today</text>
+  <text class="small" x="40" y="74" font-size="14">Usable, not yet the default. TUI stays the safe path.</text>
+  <rect class="accent" x="716" y="26" width="200" height="26" rx="7"/>
+  <text class="green-text" x="730" y="44" font-size="11">TUI default · TSP opt-in</text>
+  <text class="tag" x="48" y="114">SURFACE</text>
+  <text class="tag" x="310" y="114">TUI</text>
+  <text class="tag" x="412" y="114">TSP</text>
+  <text class="tag" x="516" y="114">NOTE</text>
+  <rect x="28" y="128" width="904" height="40" rx="8" fill="#171a26" opacity=".7"/>
+  <text class="mono" x="48" y="153" font-size="13">Transcript &amp; tool work</text>
+  <rect class="panel2" x="290" y="136" width="88" height="24" rx="6"/>
+  <text class="mono-muted" x="334" y="153" text-anchor="middle" font-size="11">Built-in</text>
+  <rect class="green" x="392" y="136" width="88" height="24" rx="6"/>
+  <text class="green-text" x="436" y="153" text-anchor="middle" font-size="11">Usable</text>
+  <text class="small" x="516" y="153" font-size="12">Grouped intermediate tools; live target and line counts.</text>
+  <text class="mono" x="48" y="201" font-size="13">Model / session pickers</text>
+  <rect class="panel2" x="290" y="184" width="88" height="24" rx="6"/>
+  <text class="mono-muted" x="334" y="201" text-anchor="middle" font-size="11">Built-in</text>
+  <rect class="green" x="392" y="184" width="88" height="24" rx="6"/>
+  <text class="green-text" x="436" y="201" text-anchor="middle" font-size="11">Usable</text>
+  <text class="small" x="516" y="201" font-size="12">Readable provider names; close and drag controls.</text>
+  <rect x="28" y="224" width="904" height="40" rx="8" fill="#171a26" opacity=".7"/>
+  <text class="mono" x="48" y="249" font-size="13">Settings &amp; Runtime</text>
+  <rect class="panel2" x="290" y="232" width="88" height="24" rx="6"/>
+  <text class="mono-muted" x="334" y="249" text-anchor="middle" font-size="11">Built-in</text>
+  <rect class="green" x="392" y="232" width="88" height="24" rx="6"/>
+  <text class="green-text" x="436" y="249" text-anchor="middle" font-size="11">Usable</text>
+  <text class="small" x="516" y="249" font-size="12">Live EN/中文; IM and 2FA pages.</text>
+  <text class="mono" x="48" y="297" font-size="13">Git / slash / dialogs</text>
+  <rect class="panel2" x="290" y="280" width="88" height="24" rx="6"/>
+  <text class="mono-muted" x="334" y="297" text-anchor="middle" font-size="11">ANSI</text>
+  <rect class="green" x="392" y="280" width="88" height="24" rx="6"/>
+  <text class="green-text" x="436" y="297" text-anchor="middle" font-size="11">Usable</text>
+  <text class="small" x="516" y="297" font-size="12">Keycap help, real dialog buttons, focus ownership.</text>
+  <rect x="28" y="320" width="904" height="40" rx="8" fill="#171a26" opacity=".7"/>
+  <text class="mono" x="48" y="345" font-size="13">Theme &amp; transparency</text>
+  <rect class="panel2" x="290" y="328" width="88" height="24" rx="6"/>
+  <text class="mono-muted" x="334" y="345" text-anchor="middle" font-size="11">Built-in</text>
+  <rect class="green" x="392" y="328" width="88" height="24" rx="6"/>
+  <text class="green-text" x="436" y="345" text-anchor="middle" font-size="11">Usable</text>
+  <text class="small" x="516" y="345" font-size="12">Scoped --tsp-theme-* tokens.</text>
+  <text class="mono" x="48" y="393" font-size="13">Drag &amp; window controls</text>
+  <rect class="panel2" x="290" y="376" width="88" height="24" rx="6"/>
+  <text class="mono-muted" x="334" y="393" text-anchor="middle" font-size="11">Built-in</text>
+  <rect class="green" x="392" y="376" width="88" height="24" rx="6"/>
+  <text class="green-text" x="436" y="393" text-anchor="middle" font-size="11">Usable</text>
+  <text class="small" x="516" y="393" font-size="12">Grip drag; close on every subpage.</text>
+  <text class="small" x="40" y="450" font-size="13">TUI is the default renderer. Set agent:renderer = tsp to opt in; existing panes keep their renderer.</text>
+</svg>

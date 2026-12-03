@@ -1,0 +1,71 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 960 480" role="img" aria-labelledby="title desc">
+  <title id="title">TSP 当前状态</title>
+  <desc id="desc">可用，但还不是默认。TUI 仍是安全路径。 默认 TUI。设置 agent:renderer = tsp 开启；已有 pane 保持原 renderer。</desc>
+  <defs>
+    <style>
+      .bg { fill: #0b0c12; }
+      .panel { fill: #12141d; stroke: #2d3142; }
+      .panel2 { fill: #171a26; stroke: #2d3142; }
+      .accent { fill: #211a38; stroke: #c4b5fd; }
+      .green { fill: #10251f; stroke: #34d399; }
+      .label { fill: #f1f2f6; font: 600 15px 'ui-sans-serif, system-ui, -apple-system, Segoe UI, Noto Sans SC, Microsoft YaHei, sans-serif'; }
+      .small { fill: #8b91a3; font: 12px 'ui-sans-serif, system-ui, -apple-system, Segoe UI, Noto Sans SC, Microsoft YaHei, sans-serif'; }
+      .mono { fill: #f1f2f6; font: 12px 'ui-monospace, SFMono-Regular, Menlo, Consolas, monospace'; }
+      .mono-muted { fill: #8b91a3; font: 12px 'ui-monospace, SFMono-Regular, Menlo, Consolas, monospace'; }
+      .tag { fill: #c4b5fd; font: 600 11px 'ui-monospace, SFMono-Regular, Menlo, Consolas, monospace'; letter-spacing: .12em; }
+      .green-text { fill: #34d399; font: 600 11px 'ui-monospace, SFMono-Regular, Menlo, Consolas, monospace'; }
+      .line { stroke: #4b5263; stroke-width: 1.5; fill: none; }
+      .dot { fill: #c4b5fd; }
+      .rule { stroke: #2d3142; }
+    </style>
+  </defs>
+  <rect class="bg" width="960" height="480" rx="20"/>
+  <text x="40" y="48" fill="#f1f2f6" font-family='ui-sans-serif, system-ui, -apple-system, Segoe UI, Noto Sans SC, Microsoft YaHei, sans-serif' font-size="26" font-weight="700">TSP 当前状态</text>
+  <text class="small" x="40" y="74" font-size="14">可用，但还不是默认。TUI 仍是安全路径。</text>
+  <rect class="accent" x="716" y="26" width="200" height="26" rx="7"/>
+  <text class="green-text" x="742" y="44" font-size="11">TUI 默认 · TSP 可选</text>
+  <text class="tag" x="48" y="114">呈现面</text>
+  <text class="tag" x="310" y="114">TUI</text>
+  <text class="tag" x="412" y="114">TSP</text>
+  <text class="tag" x="516" y="114">说明</text>
+  <rect x="28" y="128" width="904" height="40" rx="8" fill="#171a26" opacity=".7"/>
+  <text class="mono" x="48" y="153" font-size="13">对话与工具工作</text>
+  <rect class="panel2" x="290" y="136" width="88" height="24" rx="6"/>
+  <text class="mono-muted" x="334" y="153" text-anchor="middle" font-size="11">内置</text>
+  <rect class="green" x="392" y="136" width="88" height="24" rx="6"/>
+  <text class="green-text" x="436" y="153" text-anchor="middle" font-size="11">可用</text>
+  <text class="small" x="516" y="153" font-size="12">中间工具分组；显示当前目标与增删行数。</text>
+  <text class="mono" x="48" y="201" font-size="13">模型/会话选择器</text>
+  <rect class="panel2" x="290" y="184" width="88" height="24" rx="6"/>
+  <text class="mono-muted" x="334" y="201" text-anchor="middle" font-size="11">内置</text>
+  <rect class="green" x="392" y="184" width="88" height="24" rx="6"/>
+  <text class="green-text" x="436" y="201" text-anchor="middle" font-size="11">可用</text>
+  <text class="small" x="516" y="201" font-size="12">Provider 名可读；关闭与拖动控件齐全。</text>
+  <rect x="28" y="224" width="904" height="40" rx="8" fill="#171a26" opacity=".7"/>
+  <text class="mono" x="48" y="249" font-size="13">设置与 Runtime</text>
+  <rect class="panel2" x="290" y="232" width="88" height="24" rx="6"/>
+  <text class="mono-muted" x="334" y="249" text-anchor="middle" font-size="11">内置</text>
+  <rect class="green" x="392" y="232" width="88" height="24" rx="6"/>
+  <text class="green-text" x="436" y="249" text-anchor="middle" font-size="11">可用</text>
+  <text class="small" x="516" y="249" font-size="12">中英文实时切换；IM 与 2FA 页面。</text>
+  <text class="mono" x="48" y="297" font-size="13">Git/slash/对话框</text>
+  <rect class="panel2" x="290" y="280" width="88" height="24" rx="6"/>
+  <text class="mono-muted" x="334" y="297" text-anchor="middle" font-size="11">ANSI</text>
+  <rect class="green" x="392" y="280" width="88" height="24" rx="6"/>
+  <text class="green-text" x="436" y="297" text-anchor="middle" font-size="11">可用</text>
+  <text class="small" x="516" y="297" font-size="12">键帽帮助、真实按钮、焦点归属。</text>
+  <rect x="28" y="320" width="904" height="40" rx="8" fill="#171a26" opacity=".7"/>
+  <text class="mono" x="48" y="345" font-size="13">主题与透明度</text>
+  <rect class="panel2" x="290" y="328" width="88" height="24" rx="6"/>
+  <text class="mono-muted" x="334" y="345" text-anchor="middle" font-size="11">内置</text>
+  <rect class="green" x="392" y="328" width="88" height="24" rx="6"/>
+  <text class="green-text" x="436" y="345" text-anchor="middle" font-size="11">可用</text>
+  <text class="small" x="516" y="345" font-size="12">Scoped --tsp-theme-* token。</text>
+  <text class="mono" x="48" y="393" font-size="13">拖动与窗口控件</text>
+  <rect class="panel2" x="290" y="376" width="88" height="24" rx="6"/>
+  <text class="mono-muted" x="334" y="393" text-anchor="middle" font-size="11">内置</text>
+  <rect class="green" x="392" y="376" width="88" height="24" rx="6"/>
+  <text class="green-text" x="436" y="393" text-anchor="middle" font-size="11">可用</text>
+  <text class="small" x="516" y="393" font-size="12">Grip 拖动；每个子页面有关闭。</text>
+  <text class="small" x="40" y="450" font-size="13">默认 TUI。设置 agent:renderer = tsp 开启；已有 pane 保持原 renderer。</text>
+</svg>
