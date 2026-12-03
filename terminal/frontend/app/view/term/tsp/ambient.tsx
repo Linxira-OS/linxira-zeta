@@ -4,29 +4,20 @@
 /**
  * The ambient fish tank: a host-owned background behind the TSP surface.
  *
- * It draws only while {@link evaluateAmbientEligibility} says the conversation
- * is pristine. The layer is portal-mounted into the terminal's connect
- * element (not into the TSP surface container), has no tab stop, no pointer
- * events and no ARIA surface, and never asks the host to focus it. Resizes,
- * sidebar changes and guest dialogs do not unmount it: the scene is pure CSS
- * and SVG sized by the container.
+ * The mount shows it only behind an empty TSP conversation. This layer has
+ * no tab stop or hit targets. The terminal container observes feeding clicks.
  */
 
-import { memo, useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore, type CSSProperties } from "react";
-import { createPortal } from "react-dom";
-import type { TermWrap } from "../termwrap";
-import { evaluateAmbientEligibility, type AmbientEligibility } from "./ambient-eligibility";
+import { memo, useEffect, useRef, useState, type CSSProperties } from "react";
 import "./ambient.css";
 
-interface AmbientFishConfig {
-	readonly lane: number;
-	readonly rest: number;
-	readonly scale: number;
-	readonly duration: number;
-	readonly delay: number;
-	readonly bobDuration: number;
-	readonly tailDuration: number;
-	readonly reverse: boolean;
+interface AmbientFish {
+	readonly x: number;
+	readonly y: number;
+	readonly size: number;
+	readonly speed: number;
+	readonly heading: number;
+	readonly direction: 1 | -1;
 	readonly color: string;
 }
 
@@ -47,74 +38,19 @@ interface AmbientBubbleConfig {
 	readonly drift: number;
 }
 
-const FISH: readonly AmbientFishConfig[] = [
-	{
-		lane: 140,
-		rest: 250,
-		scale: 1.3,
-		duration: 42,
-		delay: -6,
-		bobDuration: 7.6,
-		tailDuration: 1.2,
-		reverse: false,
-		color: "var(--term-cyan)",
-	},
-	{
-		lane: 260,
-		rest: 780,
-		scale: 0.85,
-		duration: 55,
-		delay: -26,
-		bobDuration: 9.2,
-		tailDuration: 1.45,
-		reverse: true,
-		color: "var(--term-blue)",
-	},
-	{
-		lane: 372,
-		rest: 430,
-		scale: 1.05,
-		duration: 36,
-		delay: -15,
-		bobDuration: 6.4,
-		tailDuration: 1.05,
-		reverse: false,
-		color: "var(--term-green)",
-	},
-	{
-		lane: 492,
-		rest: 900,
-		scale: 0.72,
-		duration: 62,
-		delay: -41,
-		bobDuration: 10.5,
-		tailDuration: 1.6,
-		reverse: true,
-		color: "var(--term-yellow)",
-	},
-	{
-		lane: 586,
-		rest: 610,
-		scale: 0.95,
-		duration: 48,
-		delay: -31,
-		bobDuration: 8.1,
-		tailDuration: 1.3,
-		reverse: false,
-		color: "var(--term-magenta)",
-	},
-	{
-		lane: 326,
-		rest: 70,
-		scale: 0.66,
-		duration: 70,
-		delay: -52,
-		bobDuration: 11,
-		tailDuration: 1.5,
-		reverse: false,
-		color: "var(--accent-color)",
-	},
+const FISH: readonly AmbientFish[] = [
+	{ x: 21, y: 20, size: 20, speed: 0.37, direction: 1, heading: 0, color: "var(--term-cyan)" },
+	{ x: 65, y: 37, size: 14, speed: 0.29, direction: -1, heading: Math.PI, color: "var(--term-blue)" },
+	{ x: 36, y: 53, size: 17, speed: 0.42, direction: 1, heading: 0, color: "var(--term-green)" },
+	{ x: 75, y: 70, size: 13, speed: 0.26, direction: -1, heading: Math.PI, color: "var(--term-yellow)" },
+	{ x: 51, y: 84, size: 16, speed: 0.33, direction: 1, heading: 0, color: "var(--term-magenta)" },
+	{ x: 8, y: 46, size: 12, speed: 0.24, direction: 1, heading: 0, color: "var(--accent-color)" },
 ];
+
+const SWIM_TICK_MS = 110;
+const FEED_LIFETIME_MS = 4500;
+const FEED_RADIUS = 19;
+const TURN_PER_TICK = 0.29;
 
 const PLANTS: readonly AmbientPlantConfig[] = [
 	{ x: 64, height: 178, lean: -18, duration: 7.4, delay: -2.2, color: "var(--term-green)" },
@@ -123,59 +59,18 @@ const PLANTS: readonly AmbientPlantConfig[] = [
 	{ x: 1018, height: 192, lean: -24, duration: 8.6, delay: -4.7, color: "var(--term-cyan)" },
 	{ x: 1104, height: 146, lean: 16, duration: 10.3, delay: -7.2, color: "var(--term-green)" },
 	{ x: 1176, height: 224, lean: -14, duration: 12.4, delay: -3.6, color: "var(--term-blue)" },
+	{ x: 295, height: 98, lean: -15, duration: 9.9, delay: -4.3, color: "var(--term-green)" },
+	{ x: 932, height: 116, lean: 28, duration: 11.4, delay: -7.1, color: "var(--term-green)" },
 ];
 
-const BUBBLES: readonly AmbientBubbleConfig[] = Array.from({ length: 16 }, (_, index) => ({
-	x: 70 + ((index * 173) % 1040),
-	radius: 2 + (index % 4) * 0.8,
+const BUBBLE_SOURCES = [100, 280, 572, 918, 1112];
+const BUBBLES: readonly AmbientBubbleConfig[] = Array.from({ length: 20 }, (_, index) => ({
+	x: BUBBLE_SOURCES[index % BUBBLE_SOURCES.length] + (index % 4) * 12,
+	radius: 1.8 + (index % 4) * 0.9,
 	duration: 11 + (index % 5) * 3.2,
 	delay: -(index * 1.7),
 	drift: (index % 2 === 0 ? 1 : -1) * (8 + (index % 3) * 6),
 }));
-
-function fishSwimVars(fish: AmbientFishConfig): CSSProperties {
-	const from = -(fish.rest + 280);
-	const to = 1200 - fish.rest + 280;
-	return {
-		"--term-ambient-swim-from": `${from}px`,
-		"--term-ambient-swim-to": `${to}px`,
-		"--term-ambient-swim-duration": `${fish.duration}s`,
-		"--term-ambient-swim-delay": `${fish.delay}s`,
-		"--term-ambient-bob-duration": `${fish.bobDuration}s`,
-		"--term-ambient-bob-delay": `${fish.delay / 2}s`,
-		"--term-ambient-tail-duration": `${fish.tailDuration}s`,
-		"--term-ambient-tail-delay": `${fish.delay / 3}s`,
-	} as CSSProperties;
-}
-
-function AmbientFishFigure({ fish }: { fish: AmbientFishConfig }) {
-	return (
-		<g transform={`translate(${fish.rest} ${fish.lane})`} className="term-ambient-fish">
-			<g
-				className={fish.reverse ? "term-ambient-swim term-ambient-swim-reverse" : "term-ambient-swim"}
-				style={fishSwimVars(fish)}
-			>
-				<g className="term-ambient-bob">
-					<g
-						className="term-ambient-fish-shape"
-						style={{ color: fish.color }}
-						transform={`scale(${fish.reverse ? -fish.scale : fish.scale} ${fish.scale})`}
-					>
-						<path
-							className="term-ambient-fish-body"
-							d="M -20 0 C -12 -11, 10 -11, 20 0 C 10 11, -12 11, -20 0 Z"
-						/>
-						<path className="term-ambient-fish-fin" d="M 1 -7 L 8 -18 L 13 -4 Z" />
-						<g className="term-ambient-tail">
-							<path className="term-ambient-fish-tail" d="M -18 0 L -32 -10 L -26 0 L -32 10 Z" />
-						</g>
-						<circle className="term-ambient-fish-eye" cx="14" cy="-2.2" r="1.8" />
-					</g>
-				</g>
-			</g>
-		</g>
-	);
-}
 
 function AmbientPlant({ plant }: { plant: AmbientPlantConfig }) {
 	const tipX = plant.lean;
@@ -199,44 +94,80 @@ function AmbientPlant({ plant }: { plant: AmbientPlantConfig }) {
 					className="term-ambient-plant-leaf"
 					d={`M 0 0 C ${-midX} ${-plant.height * 0.18}, ${tipX * 0.9} ${-plant.height * 0.42}, ${-tipX * 0.3} ${-plant.height * 0.58}`}
 				/>
+				{[0.73, 0.52, 0.33].map((at, index) => {
+					const y = -plant.height * at;
+					const side = index % 2 === 0 ? 1 : -1;
+					const width = plant.height * (0.12 + index * 0.018) * side;
+					return (
+						<path
+							key={at}
+							className="term-ambient-kelp-leaf"
+							d={`M 0 ${y} Q ${width * 0.45} ${y - 27} ${width} ${y - 30} Q ${width * 0.84} ${y - 9} 0 ${y} Z`}
+						/>
+					);
+				})}
 			</g>
 		</g>
 	);
 }
 
-/**
- * The scene itself. Exported so tests can render its static markup; its only
- * animation is CSS, and no code path here touches focus or input.
- */
-export interface AmbientFeed {
+interface AmbientFood {
 	readonly id: number;
 	readonly x: number;
 	readonly y: number;
+	readonly expiresAt: number;
 }
 
-export const AmbientTank = memo(function AmbientTank({
-	dark,
-	reduceMotion,
-	feeds = [],
-}: {
-	dark: boolean;
-	reduceMotion: boolean;
-	feeds?: readonly AmbientFeed[];
-}) {
+interface AmbientTankState {
+	readonly fish: readonly AmbientFish[];
+	readonly food: readonly AmbientFood[];
+}
+
+export function advanceAmbientTank(current: AmbientTankState, now: number, reduceMotion: boolean): AmbientTankState {
+	const food = current.food.filter(item => item.expiresAt > now);
+	if (reduceMotion) return food.length === current.food.length ? current : { fish: current.fish, food };
+	const fish = current.fish.map((member, index): AmbientFish => {
+		let nearest = -1;
+		let distance = FEED_RADIUS;
+		for (let i = 0; i < food.length; i++) {
+			const item = food[i];
+			const d = Math.hypot(item.x - member.x, item.y - member.y);
+			if (d < distance) {
+				nearest = i;
+				distance = d;
+			}
+		}
+		let target: AmbientFood | undefined = food[nearest];
+		if (target && distance < 1.7) {
+			food.splice(nearest, 1);
+			target = undefined;
+		}
+		const direction = member.x < 9 ? 1 : member.x > 91 ? -1 : member.direction;
+		const drift = member.y < 10 ? 0.6 : member.y > 86 ? -0.6 : 0.24 * Math.sin(now / 2700 + index * 2);
+		const course = target ? Math.atan2(target.y - member.y, target.x - member.x) : Math.atan2(drift, direction);
+		const delta = course - member.heading;
+		const turn = Math.atan2(Math.sin(delta), Math.cos(delta));
+		const heading = member.heading + Math.max(-TURN_PER_TICK, Math.min(TURN_PER_TICK, turn));
+		const speed = target ? member.speed + 0.42 : member.speed;
+		return {
+			...member,
+			direction,
+			heading,
+			x: Math.max(4, Math.min(96, member.x + Math.cos(heading) * speed)),
+			y: Math.max(6, Math.min(93, member.y + Math.sin(heading) * speed)),
+		};
+	});
+	return { fish, food };
+}
+
+const AmbientScenery = memo(function AmbientScenery() {
 	return (
-		<div
-			className="term-ambient"
-			data-dark={dark ? "true" : "false"}
-			data-motion={reduceMotion ? "reduced" : "full"}
-			aria-hidden="true"
-			role="presentation"
-		>
+		<>
 			<div className="term-ambient-water" />
-			<div className="term-ambient-grid" />
 			<svg
 				className="term-ambient-scene"
 				viewBox="0 0 1200 700"
-				preserveAspectRatio="xMidYMid slice"
+				preserveAspectRatio="none"
 				focusable="false"
 				aria-hidden="true"
 			>
@@ -244,6 +175,10 @@ export const AmbientTank = memo(function AmbientTank({
 					<path className="term-ambient-ray" d="M 120 0 L 236 0 L 430 700 L 300 700 Z" />
 					<path className="term-ambient-ray" d="M 610 0 L 690 0 L 840 700 L 744 700 Z" />
 					<path className="term-ambient-ray" d="M 980 0 L 1092 0 L 1188 700 L 1042 700 Z" />
+				</g>
+				<g className="term-ambient-ripples">
+					<path d="M -80 36 Q 74 10 230 37 T 548 34 T 866 31 T 1240 35" />
+					<path d="M -60 59 Q 104 40 275 63 T 572 62 T 902 60 T 1240 63" />
 				</g>
 				<g className="term-ambient-plants">
 					{PLANTS.map(plant => (
@@ -254,6 +189,13 @@ export const AmbientTank = memo(function AmbientTank({
 					<path d="M 0 700 L 0 664 Q 92 612 208 652 Q 294 681 372 662 L 392 700 Z" />
 					<path d="M 792 700 L 812 646 Q 920 596 1024 648 Q 1104 687 1200 654 L 1200 700 Z" />
 					<path d="M 468 700 L 494 676 Q 570 650 646 678 L 668 700 Z" />
+				</g>
+				<g className="term-ambient-rocks">
+					<path d="M 30 688 L 52 657 Q 84 631 112 652 L 141 688 Z" />
+					<path d="M 112 698 L 147 647 Q 178 622 209 643 L 236 672 L 263 698 Z" />
+					<path d="M 481 700 L 508 671 Q 529 654 558 674 L 579 700 Z" />
+					<path d="M 927 698 L 953 670 L 989 662 L 1020 698 Z" />
+					<path d="M 1010 700 L 1047 652 Q 1080 618 1124 652 L 1161 700 Z" />
 				</g>
 				<g className="term-ambient-bubbles">
 					{BUBBLES.map((bubble, index) => (
@@ -273,72 +215,89 @@ export const AmbientTank = memo(function AmbientTank({
 						</g>
 					))}
 				</g>
-				<g className="term-ambient-school">
-					{FISH.map(fish => (
-						<AmbientFishFigure key={`${fish.lane}-${fish.rest}`} fish={fish} />
-					))}
-				</g>
 			</svg>
 			<div className="term-ambient-vignette" />
-			<div className="term-ambient-scan" />
-			{feeds.map(feed => (
-				<span key={feed.id} className="term-ambient-feed" style={{ left: feed.x, top: feed.y }}>
-					<span>✶</span>
-					<span>·</span>
-					<span>✧</span>
-				</span>
-			))}
-		</div>
+		</>
 	);
 });
 
-/**
- * Mount the tank behind the TSP surface. Subscribes to the host snapshot the
- * same way the surface mount does; when ineligible it renders nothing, so the
- * TSP surface regains its own background and no layer remains in the DOM.
- */
-export function TermAmbient({ termWrap }: { termWrap: TermWrap | null }) {
-	const host = termWrap?.tspHost ?? null;
-	const subscribe = useCallback((listener: () => void) => host?.subscribe(listener) ?? (() => {}), [host]);
-	const snapshot = useSyncExternalStore(
-		subscribe,
-		useCallback(() => host?.getSnapshot() ?? null, [host]),
-		() => null,
-	);
-	const container = termWrap?.connectElem ?? null;
-	const eligibility: AmbientEligibility | null = useMemo(
-		() => (snapshot ? evaluateAmbientEligibility(snapshot) : null),
-		[snapshot],
-	);
-	const [feeds, setFeeds] = useState<readonly AmbientFeed[]>([]);
-	const feedId = useRef(0);
+export const AmbientTank = memo(function AmbientTank({
+	container,
+	dark,
+	reduceMotion,
+	visible = true,
+}: {
+	container?: HTMLDivElement;
+	dark: boolean;
+	reduceMotion: boolean;
+	visible?: boolean;
+}) {
+	const [tank, setTank] = useState<AmbientTankState>({ fish: FISH, food: [] });
+	const foodId = useRef(0);
+	const hasFood = tank.food.length > 0;
 
 	useEffect(() => {
-		if (!container || !eligibility?.eligible) {
-			setFeeds([]);
-			return;
-		}
+		if (!container || !visible) return;
 		const onPointerDown = (event: PointerEvent): void => {
-			if (event.button !== 0) return;
-			const target = event.target as HTMLElement | null;
-			if (target?.closest("button, input, textarea, a, [role='button'], [role='link'], .tsp-field, [data-tsp-region='dock']")) {
-				return;
-			}
+			if (event.button !== 0 || !(event.target instanceof Element)) return;
+			if (!event.target.matches('.tsp-surface, [data-tsp-region="main"]')) return;
+			event.preventDefault();
 			const box = container.getBoundingClientRect();
-			const next: AmbientFeed = {
-				id: ++feedId.current,
-				x: event.clientX - box.left,
-				y: event.clientY - box.top,
+			const food = {
+				id: ++foodId.current,
+				x: Math.max(4, Math.min(96, ((event.clientX - box.left) / box.width) * 100)),
+				y: Math.max(6, Math.min(93, ((event.clientY - box.top) / box.height) * 100)),
+				expiresAt: performance.now() + FEED_LIFETIME_MS,
 			};
-			setFeeds(previous => [...previous.slice(-31), next]);
-			window.setTimeout(() => {
-				setFeeds(previous => previous.filter(feed => feed.id !== next.id));
-			}, 1800);
+			setTank(current => ({ fish: current.fish, food: [...current.food.slice(-7), food] }));
 		};
 		container.addEventListener("pointerdown", onPointerDown, true);
 		return () => container.removeEventListener("pointerdown", onPointerDown, true);
-	}, [container, eligibility?.eligible]);
+	}, [container, visible]);
 
-	if (!snapshot || !container || !eligibility?.eligible) return null;
-	return createPortal(<AmbientTank dark={snapshot.dark} reduceMotion={snapshot.reduceMotion} feeds={feeds} />, container);
-}
+	useEffect(() => {
+		if (!visible || (reduceMotion && !hasFood)) return;
+		const timer = window.setInterval(() => {
+			const now = performance.now();
+			setTank(current => advanceAmbientTank(current, now, reduceMotion));
+		}, SWIM_TICK_MS);
+		return () => window.clearInterval(timer);
+	}, [hasFood, reduceMotion, visible]);
+
+	return (
+		<div
+			className="term-ambient"
+			data-dark={dark ? "true" : "false"}
+			data-motion={reduceMotion ? "reduced" : "full"}
+			data-visible={visible ? undefined : "false"}
+			aria-hidden="true"
+		>
+			<AmbientScenery />
+			<div className="term-ambient-school">
+				{tank.fish.map((fish, index) => {
+					const facing = Math.cos(fish.heading);
+					return (
+						<span
+							key={index}
+							className="term-ambient-fish"
+							style={{
+								translate: `${fish.x}cqw ${fish.y}cqh`,
+								rotate: `${Math.sin(2 * fish.heading) * 20}deg`,
+								scale: `${0.2 + Math.abs(facing) * 0.8} 1`,
+								color: fish.color,
+								fontSize: fish.size,
+							}}
+						>
+							{facing >= 0 ? "><((o>" : "<o))><"}
+						</span>
+					);
+				})}
+				{tank.food.map(food => (
+					<span key={food.id} className="term-ambient-food" style={{ left: `${food.x}%`, top: `${food.y}%` }}>
+						*
+					</span>
+				))}
+			</div>
+		</div>
+	);
+});

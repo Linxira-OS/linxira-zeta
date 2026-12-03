@@ -438,6 +438,8 @@ export interface AgentHubOpenOptions {
 	requireContent?: boolean;
 	armCloseTap?: boolean;
 	initialSection?: "agents" | "activity";
+	/** Open Activity filtered to this subagent. */
+	activityAgentId?: string;
 	/** The agents-hub key: on a native host showing tray cards, focus moves into the tray instead. */
 	trayFirst?: boolean;
 }

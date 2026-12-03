@@ -7,6 +7,7 @@
  */
 import type { Accessor, JSXNode, KeyEvent } from "@linxiraos/pi-tui";
 import type { TspSpan } from "@linxiraos/pi-wire";
+import { M } from "../../../i18n";
 import "../../styles/apps/git/help";
 import "../../styles/overlays/bare-sheet";
 import { ActionButton } from "../../overlays/panels/common";
@@ -26,49 +27,51 @@ export interface GitShortcutGroup {
 }
 
 /** Every shortcut of the git app, grouped as the sheet lists them. */
-export const GIT_SHORTCUTS: readonly GitShortcutGroup[] = [
-	{
-		title: "Move",
-		rows: [
-			{ keys: ["up", "down"], label: "Move the selection" },
-			{ keys: ["left", "right"], label: "Fold or unfold a folder or section" },
-			{ keys: ["enter"], label: "Open the file in the diff" },
-			{ keys: ["tab"], label: "Switch between the diff and the changes" },
-			{ keys: ["]", "["], label: "Next or previous file" },
-			{ keys: ["alt+down", "alt+up"], label: "Next or previous change" },
-			{ keys: ["g", "shift+g"], label: "First or last row" },
-		],
-	},
-	{
-		title: "Stage",
-		rows: [
-			{ keys: ["space"], label: "Stage or unstage the row" },
-			{ keys: ["s", "u"], label: "Stage or unstage (the hunk or selected lines in the diff)" },
-			{ keys: ["shift+up", "shift+down"], label: "Select lines in the diff" },
-			{ keys: ["x"], label: "Discard the hunk or selected lines (press twice)" },
-			{ keys: ["delete"], label: "Discard the file or folder (press twice)" },
-		],
-	},
-	{
-		title: "View",
-		rows: [
-			{ keys: ["v"], label: "Cycle the diff view" },
-			{ keys: ["1", "2", "3", "4"], label: "File, split, inline or hunk view" },
-			{ keys: ["w"], label: "Wrap long lines" },
-			{ keys: ["b"], label: "Ignore whitespace, then formatting" },
-			{ keys: ["t"], label: "Paths or folder tree" },
-			{ keys: ["r"], label: "Refresh" },
-		],
-	},
-	{
-		title: "Commit",
-		rows: [
-			{ keys: ["c"], label: "Write the commit message (empty: generate one)" },
-			{ keys: ["escape"], label: "Leave the field" },
-			{ keys: ["q"], label: "Quit" },
-		],
-	},
-];
+export function gitShortcuts(): readonly GitShortcutGroup[] {
+	return [
+		{
+			title: M.gitHelpGroupMove,
+			rows: [
+				{ keys: ["up", "down"], label: M.gitHelpMoveSelection },
+				{ keys: ["left", "right"], label: M.gitHelpFold },
+				{ keys: ["enter"], label: M.gitHelpOpenFile },
+				{ keys: ["tab"], label: M.gitHelpSwitchPane },
+				{ keys: ["]", "["], label: M.gitHelpNextFile },
+				{ keys: ["alt+down", "alt+up"], label: M.gitHelpNextChange },
+				{ keys: ["g", "shift+g"], label: M.gitHelpFirstLast },
+			],
+		},
+		{
+			title: M.gitHelpGroupStage,
+			rows: [
+				{ keys: ["space"], label: M.gitHelpStageRow },
+				{ keys: ["s", "u"], label: M.gitHelpStageHunk },
+				{ keys: ["shift+up", "shift+down"], label: M.gitHelpSelectLines },
+				{ keys: ["x"], label: M.gitHelpDiscardHunk },
+				{ keys: ["delete"], label: M.gitHelpDiscardFile },
+			],
+		},
+		{
+			title: M.gitHelpGroupView,
+			rows: [
+				{ keys: ["v"], label: M.gitHelpCycleView },
+				{ keys: ["1", "2", "3", "4"], label: M.gitHelpViewModes },
+				{ keys: ["w"], label: M.gitHelpWrap },
+				{ keys: ["b"], label: M.gitHelpWhitespace },
+				{ keys: ["t"], label: M.gitHelpPaths },
+				{ keys: ["r"], label: M.gitHelpRefresh },
+			],
+		},
+		{
+			title: M.gitHelpGroupCommit,
+			rows: [
+				{ keys: ["c"], label: M.gitHelpCommitMessage },
+				{ keys: ["escape"], label: M.gitHelpLeaveField },
+				{ keys: ["q"], label: M.gitHelpQuit },
+			],
+		},
+	];
+}
 
 /** Keys that close the sheet. */
 const CLOSE_KEYS: Readonly<Record<string, true>> = { "?": true, "shift+/": true, escape: true, q: true };
@@ -84,7 +87,7 @@ export function closesGitHelp(key: KeyEvent): boolean {
  */
 export function gitHelpSheet(native: boolean, columns: Accessor<number>): SheetAttributes {
 	return native
-		? { anchor: "center", size: "lg", modal: true, role: "zeta.overlay.hotkeys", head: "Keyboard shortcuts" }
+		? { anchor: "center", size: "lg", modal: true, role: "zeta.overlay.hotkeys", head: M.hotkeysSheetTitle }
 		: {
 				anchor: "center",
 				modal: true,
@@ -103,11 +106,12 @@ const keySpans = (keys: readonly string[]): TspSpan[] => keys.map(key => ({ s: "
 
 /** The shortcuts sheet (see the module docs). */
 export function GitHelp(props: GitHelpProps): JSXNode {
+	const groups = gitShortcuts();
 	return (
 		<col
 			role="zeta.app.git.help"
 			gap="lg"
-			term={{ groups: GIT_SHORTCUTS }}
+			term={{ groups }}
 			onAction={act => {
 				if (act === "close") props.onClose();
 			}}
@@ -117,13 +121,13 @@ export function GitHelp(props: GitHelpProps): JSXNode {
 				return true;
 			}}
 		>
-			{GIT_SHORTCUTS.map(group => (
+			{groups.map(group => (
 				<section key={group.title} head={group.title} role="zeta.hotkeys.group">
 					<table
 						role="zeta.hotkeys.table"
 						cols={[
-							{ id: "keys", head: "Keys" },
-							{ id: "does", head: "Action", grow: 1 },
+							{ id: "keys", head: M.gitHelpColKeys },
+							{ id: "does", head: M.hotkeyColAction, grow: 1 },
 						]}
 						rows={group.rows.map((row, index) => ({
 							id: String(index),
@@ -134,7 +138,7 @@ export function GitHelp(props: GitHelpProps): JSXNode {
 			))}
 			<row key="actions" role="zeta.actions" align="center" gap="sm">
 				<spacer grow={1} />
-				<ActionButton id="close" label="Close" title="Close  esc" keys={["escape"]} />
+				<ActionButton id="close" label={M.hotkeyClose} title={`${M.hotkeyClose}  esc`} keys={["escape"]} />
 			</row>
 		</col>
 	);

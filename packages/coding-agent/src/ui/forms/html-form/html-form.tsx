@@ -521,6 +521,7 @@ export function HtmlFormDialog(props: HtmlFormProps): JSXNode {
 	return (
 		<col
 			role="zeta.ask.card"
+			closeAction="cancel"
 			gap="md"
 			transition="layout"
 			reveal="start"

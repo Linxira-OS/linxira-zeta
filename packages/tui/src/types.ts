@@ -43,6 +43,8 @@ export interface PageProps {
 	readonly role?: string;
 	/** How many trailing children form the page's dock (controls pinned under its `main`). Default 0. */
 	readonly dock?: number;
+	/** Dismiss this page through its own cancellation path when the terminal closes it. */
+	readonly onClose?: () => void;
 }
 
 /** `overlay` attributes that never travel as props. */

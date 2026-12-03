@@ -143,12 +143,46 @@ test("Clear search restores the roster and activity results on their respective 
 		const initial = shown().items!.map(item => item.id);
 		expect(initial.length).toBeGreaterThan(0);
 		const filter = shown().actions!.find(action => action.keys?.includes("/"))!;
-		ui.send({ ev: "action", sf: ui.sf, id: picker.id, act: filter.id });
-		ui.type("zzzz");
+		ui.send({ ev: "action", sf: ui.sf, id: ui.node("picker").id, act: filter.id });
+		ui.send({ ev: "change", sf: ui.sf, id: ui.node("picker").id, item: "query", value: "zzzz" });
 		expect(shown().items).toEqual([]);
-		ui.send({ ev: "action", sf: ui.sf, id: picker.id, act: "clear" });
+		ui.send({ ev: "action", sf: ui.sf, id: ui.node("picker").id, act: "clear" });
 		expect(shown().items!.map(item => item.id)).toEqual(initial);
 	}
+});
+
+test("opens activity for the requested subagent and opens the selected action's transcript", async () => {
+	await using ui = await nativeShell();
+	const agents = roster();
+	const activity = activityRows();
+	const opened: [string, string | undefined][] = [];
+	ui.shell.overlays.show(() => (
+		<AgentHub
+			registry={{ list: () => agents, get: id => agents.find(agent => agent.id === id), onChange: () => () => {} }}
+			observers={{ getSessions: () => [], getSession: () => undefined, onChange: () => () => {} }}
+			activity={{
+				setLive: () => {},
+				sync: async () => {},
+				query: ({ agentIds }) => activity.filter(row => !agentIds || agentIds.has(row.agentId)),
+				recent: () => [],
+			}}
+			irc={{ unreadCount: () => 0 }}
+			lifecycle={() => ({ ensureLive: async () => {}, release: async () => false })}
+			loadPersisted={async () => {}}
+			hubKeys={[]}
+			activityAgentId="Beta"
+			rows={() => 30}
+			openTranscript={(id, entryId) => opened.push([id, entryId])}
+			onDone={() => {}}
+		/>
+	));
+	const picker = ui.node("picker");
+	const props: TspPickerProps = picker.p;
+	const beta = activity.filter(row => row.agentId === "Beta");
+	expect(props).toMatchObject({ tab: "activity", size: "screen", selected: beta.at(-1)!.id });
+	expect(props.items?.map(item => item.id)).toEqual(beta.map(row => row.id));
+	ui.send({ ev: "activate", sf: ui.sf, id: picker.id, item: beta[0]!.id });
+	expect(opened).toEqual([["Beta", beta[0]!.entryId]]);
 });
 
 pickerSuite({

@@ -2483,11 +2483,10 @@ export class Composer {
 				folded={() => (this.#faint() ? true : undefined)}
 				term={composerTerm}
 				onAction={(act, event) => {
-					if (act === "submit") {
-						if (!this.#options.dictating?.()) this.submit();
-					} else if (!this.#actionHandlers.some(handler => handler(act, event.value))) {
-						logger.debug("Unhandled composer action", { action: act, key: event.key });
-					}
+					if (act === "submit" && this.#options.dictating?.()) return;
+					if (this.#actionHandlers.some(handler => handler(act, event.value))) return;
+					if (act === "submit") this.submit();
+					else logger.debug("Unhandled composer action", { action: act, key: event.key });
 				}}
 			>
 				{() => this.#slots().context}

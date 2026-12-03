@@ -1635,6 +1635,27 @@ export const cfgDisplayToolActivity = register({
 	},
 });
 
+export const cfgTspToolCards = register({
+	id: "display.tspToolCards",
+	type: "enum",
+	values: ["grouped", "full"] as const,
+	default: "grouped",
+	ui: {
+		tab: "appearance",
+		group: "Display",
+		label: "Tool cards in Zeta Terminal",
+		description: "Group consecutive tool calls in expandable summaries, or show individual cards.",
+		options: [
+			{
+				value: "grouped",
+				label: "Grouped",
+				description: "Collapse intermediate tool calls. Show the current operation and reported changes.",
+			},
+			{ value: "full", label: "Full cards", description: "Show individual tool cards in the transcript." },
+		],
+	},
+});
+
 /** Whether a cwd outside any repository adopts its single direct-child checkout. */
 export const cfgGitChildRepoDiscovery = register({
 	id: "git.childRepoDiscovery",

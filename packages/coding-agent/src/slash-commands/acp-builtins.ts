@@ -48,7 +48,7 @@ export function buildAcpBuiltinSlashCommands(): AvailableCommand[] {
 		const hint = command.acpInputHint ?? command.inlineHint;
 		return {
 			name: command.name,
-			description: resolveCommandDescription(command.acpDescription ?? command.description),
+			description: resolveCommandDescription(command.acpDescription ?? command.description, command.name),
 			input: hint ? { hint } : undefined,
 		};
 	});

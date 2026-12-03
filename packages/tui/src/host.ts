@@ -408,6 +408,7 @@ export async function startHost(options: HostOptions): Promise<Host> {
 		const surfaceTitle = options.surfaceTitle ?? options.title;
 		const backend = new NativeSurfaces({
 			surface: options.surface,
+			theme: options.theme,
 			...(surfaceTitle ? { title: surfaceTitle } : {}),
 			...(options.role ? { role: options.role } : {}),
 			...(options.onKey ? { onKey: options.onKey } : {}),

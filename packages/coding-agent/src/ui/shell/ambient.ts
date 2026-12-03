@@ -45,6 +45,10 @@ export class AmbientStateSignal {
 	readonly #error = signal(false);
 	readonly #tools = signal(false);
 	/** False once anything has happened; only {@link reset} makes a conversation pristine again. */
+	readonly #viewport = signal(0);
+	readonly #accent = signal<string | undefined>(undefined);
+	readonly #toolCards = signal<"grouped" | "full">("grouped");
+	#conversation: string | undefined;
 	readonly #pristine = signal(true);
 
 	/** True only before the first message/tool/error of a new or cleared conversation. */
@@ -58,6 +62,21 @@ export class AmbientStateSignal {
 	/** Publish the node (a chat surface); idempotent. */
 	enable(): void {
 		this.#enabled.set(true);
+	}
+
+	/** Change the viewport identity only when a conversation commits or is cleared. */
+	setConversation(id: string, clear = false): void {
+		if (!clear && id === this.#conversation) return;
+		this.#conversation = id;
+		this.#viewport.update(value => value + 1);
+	}
+
+	setAccent(accent: string | undefined): void {
+		this.#accent.set(accent);
+	}
+
+	setToolCards(mode: "grouped" | "full"): void {
+		this.#toolCards.set(mode);
 	}
 
 	/** Report the viewed conversation's current totals. */
@@ -101,6 +120,9 @@ export class AmbientStateSignal {
 				messages: this.#messages,
 				error: this.#error,
 				tools: this.#tools,
+				viewport: this.#viewport,
+				accent: this.#accent,
+				toolCards: this.#toolCards,
 			},
 			"ambient",
 		);

@@ -670,6 +670,7 @@ export function ModelHub(props: ModelHubProps): JSXNode {
 			scopes={prop("scopes")}
 			scope={prop("scope")}
 			actions={prop("actions")}
+			closeAction="dismiss"
 			strip={prop("strip")}
 			focus={prop("focus")}
 			tabs={prop("tabs")}
@@ -690,7 +691,10 @@ export function ModelHub(props: ModelHubProps): JSXNode {
 			onKey={key => hub.handleKey(key)}
 			onSelect={item => hub.handleEvent({ type: "select", item })}
 			onActivate={item => hub.handleEvent({ type: "activate", item })}
-			onAction={(act, event) => hub.handleEvent({ type: "action", act, value: event.value })}
+			onAction={(act, event) => {
+				if (act === "dismiss") props.callbacks.onCancel();
+				else hub.handleEvent({ type: "action", act, value: event.value });
+			}}
 		>
 			{() => hubPreview(hub)}
 		</picker>

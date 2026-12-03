@@ -1,14 +1,13 @@
 /** @jsxImportSource @linxiraos/pi-tui */
 /**
- * Resume a session (`/resume`): the sessions of this folder (Tab: all
- * projects, loaded on first switch) as a `cards` picker grouped by day, pins
- * first, ranked by the search (title matches lead, then literal matches by
- * recency, then strong fuzzy matches). The selected session's preview shows
- * its facts and conversation; it follows the selection once it rests.
+ * Resume a session (`/resume`). Tab switches to projects ordered by latest
+ * activity, with up to five conversations per path until expanded. Search
+ * still ranks matches across the full scope. The preview follows selection.
  *
  * Enter resumes; Backspace (on an empty query) asks to delete; F2 renames in
  * a form that takes the sheet's place; Alt+K / Alt+Shift+K pin and unpin.
  */
+import * as path from "node:path";
 import {
 	batch,
 	computed,
@@ -19,16 +18,21 @@ import {
 	read,
 	signal,
 	type UiNode,
+	tuiText,
+	tuiTextFmt,
 } from "@linxiraos/pi-tui";
 import { formatBytes } from "@linxiraos/pi-utils";
 import type { TspPickerAction, TspPickerGroup, TspPickerItem, TspSpan, TspTone } from "@linxiraos/pi-wire";
+import { RECENT_CONVERSATION_LIMIT } from "../../../modes/view-model/overlays/resume-tree";
 import {
+	compareSessionRecency,
 	rankSessionSearchMatches,
 	type SessionHistoryMatcher,
 	type SessionListing,
 	type SessionSelectorEntry,
 	type SessionSelectorStatus,
 } from "../../../modes/view-model/overlays/session-selector";
+import { resumePathKey } from "../../../resume/paths";
 import { tokenHits } from "../../styles/pickers/common";
 import "../../styles/pickers/sessions";
 import type { SessionsLookTerm } from "../../styles/pickers/sessions";
@@ -96,6 +100,10 @@ const PREVIEW_SETTLE_MS = 60;
 /** Prompt-history lookups wait for typing to pause (they hit SQLite synchronously). */
 const HISTORY_MERGE_DEBOUNCE_MS = 150;
 const HISTORY_MERGE_MIN_QUERY = 2;
+
+type SessionRow =
+	| { id: string; session: SessionSelectorEntry; group?: { group: string; label: string; count: number } }
+	| { id: string; projectKey: string; label: string };
 
 function statusTone(status: SessionSelectorStatus | undefined): TspTone | undefined {
 	switch (status) {
@@ -205,6 +213,8 @@ export function SessionSelector(props: SessionSelectorProps): JSXNode {
 	const rename = signal<{ session: SessionSelectorEntry; line: LineState } | undefined>(undefined);
 	const search = signal<LineState>({ text: "", cursor: 0 });
 	const folderSessions = signal<readonly SessionSelectorEntry[]>(props.sessions);
+	const expandedProjects = signal<ReadonlySet<string>>(new Set());
+	const projectKeys = new Map<string, string>();
 	/** Prompt-history matches of `query` (the search they answered). */
 	const history = signal<{ query: string; ids: string[] } | undefined>(undefined);
 	let historyTimer: Timer | undefined;
@@ -241,15 +251,56 @@ export function SessionSelector(props: SessionSelectorProps): JSXNode {
 		const pinned = list.filter(session => pins().has(session.id));
 		return pinned.length > 0 ? [...pinned, ...list.filter(session => !pins().has(session.id))] : [...list];
 	};
-	const tokens = (): string[] => {
-		const trimmed = search().text.trim().toLowerCase();
-		return trimmed ? trimmed.split(/\s+/) : [];
-	};
-	const visible = computed(() => {
-		if (tokens().length === 0) return pinnedFirst(all());
+	const tokens = computed(() => search().text.trim().toLowerCase().split(/\s+/).filter(Boolean));
+	const browseProjects = () => scope() === "all" && tokens().length === 0;
+	const projects = computed(() => {
+		if (!browseProjects()) return undefined;
+		const groups = new Map<string, { label: string; sessions: SessionSelectorEntry[] }>();
+		for (const session of all().toSorted(compareSessionRecency)) {
+			const cwd = session.cwd || path.dirname(session.path);
+			let key = projectKeys.get(cwd);
+			if (key === undefined) {
+				key = resumePathKey(cwd);
+				projectKeys.set(cwd, key);
+			}
+			const group = groups.get(key);
+			if (group) group.sessions.push(session);
+			else groups.set(key, { label: shortenPath(cwd), sessions: [session] });
+		}
+		return groups;
+	});
+	const visible = computed<SessionRow[]>(() => {
+		const groups = projects();
+		if (groups) {
+			const expanded = expandedProjects();
+			const rows: SessionRow[] = [];
+			for (const [key, { label, sessions }] of groups) {
+				const count = sessions.length;
+				const shown = expanded.has(key) ? count : Math.min(count, RECENT_CONVERSATION_LIMIT);
+				for (let i = 0; i < shown; i++) {
+					const session = sessions[i]!;
+					rows.push({
+						id: session.path,
+						session,
+						...(i === 0 ? { group: { group: `project:${key}`, label, count } } : {}),
+					});
+				}
+				if (shown < count) {
+					rows.push({
+						id: `resume:more:${key}`,
+						projectKey: key,
+						label: tuiTextFmt("resumeShowMoreFmt", "Show more (%d)", count - shown),
+					});
+				}
+			}
+			return rows;
+		}
+		const list = all();
+		if (tokens().length === 0) return pinnedFirst(list).map(session => ({ id: session.path, session }));
 		const found = history();
 		const historyIds = found && found.query === search().text.trim() ? found.ids : [];
-		return pinnedFirst(rankSessionSearchMatches([...all()], search().text, historyIds));
+		const matches = rankSessionSearchMatches([...list], search().text, historyIds);
+		return (scope() === "all" ? matches : pinnedFirst(matches)).map(session => ({ id: session.path, session }));
 	});
 	/** Look the query up in prompt history once typing pauses. */
 	const scheduleHistory = (query: string): void => {
@@ -265,18 +316,27 @@ export function SessionSelector(props: SessionSelectorProps): JSXNode {
 	};
 	const selectedPath = signal<string | null>(null);
 	const pickCurrent = (): void => {
+		if (scope() === "all") {
+			// Follow the leading row as the complete listing arrives until the user moves.
+			selectedPath.set(null);
+			return;
+		}
 		const list = visible();
-		const current = list.find(s => s.path === props.currentSessionPath);
-		selectedPath.set((current ?? list[0])?.path ?? null);
+		const current = list.find(row => row.id === props.currentSessionPath);
+		selectedPath.set((current ?? list[0])?.id ?? null);
 	};
 	pickCurrent();
 	/** The selection, clamped onto a visible session. */
 	const selectedIndex = computed(() => {
 		const list = visible();
-		const at = list.findIndex(s => s.path === selectedPath());
+		const at = list.findIndex(row => row.id === selectedPath());
 		return at >= 0 ? at : list.length > 0 ? 0 : -1;
 	});
-	const selected = (): SessionSelectorEntry | undefined => visible()[selectedIndex()];
+	const selectedRow = () => visible()[selectedIndex()];
+	const selected = (): SessionSelectorEntry | undefined => {
+		const row = selectedRow();
+		return row && "session" in row ? row.session : undefined;
+	};
 
 	// The preview follows the selection once it rests (the first selection shows at once).
 	const previewed = signal<SessionSelectorEntry | undefined>(selected());
@@ -288,10 +348,11 @@ export function SessionSelector(props: SessionSelectorProps): JSXNode {
 	};
 	const selectAt = (index: number): void => {
 		const target = visible()[index];
-		if (!target || target.path === selectedPath()) return;
+		if (!target) return;
 		// The user picked a row: a late history merge must not reorder the list under it.
 		clearTimeout(historyTimer);
-		selectedPath.set(target.path);
+		if (target.id === selectedPath()) return;
+		selectedPath.set(target.id);
 		followPreview();
 	};
 	const move = (delta: number): void => {
@@ -311,13 +372,25 @@ export function SessionSelector(props: SessionSelectorProps): JSXNode {
 			search.set(line);
 			if (!changed) return;
 			scheduleHistory(line.text);
-			if (tokens().length > 0) selectedPath.set(visible()[0]?.path ?? null);
+			if (tokens().length > 0) selectedPath.set(visible()[0]?.id ?? null);
 			else if (before) pickCurrent();
 		});
+		if (changed) followPreview();
+	};
+	const expand = (row: Extract<SessionRow, { projectKey: string }>): void => {
+		const next = projects()?.get(row.projectKey)?.sessions[RECENT_CONVERSATION_LIMIT];
+		if (!next) return;
+		batch(() => {
+			expandedProjects.set(new Set([...expandedProjects(), row.projectKey]));
+			selectedPath.set(next.path);
+		});
+		followPreview();
 	};
 	const resume = (): void => {
-		const session = selected();
-		if (session) props.onSelect(session);
+		const row = selectedRow();
+		if (!row) return;
+		if ("session" in row) props.onSelect(row.session);
+		else expand(row);
 	};
 	const requestDelete = (): void => {
 		const session = selected();
@@ -338,7 +411,7 @@ export function SessionSelector(props: SessionSelectorProps): JSXNode {
 				batch(() => {
 					deleted.set(new Set([...deleted(), session.path]));
 					const list = visible();
-					selectedPath.set(list[Math.min(index, list.length - 1)]?.path ?? null);
+					selectedPath.set(list[Math.min(index, list.length - 1)]?.id ?? null);
 				});
 			}
 		} catch (err) {
@@ -393,6 +466,7 @@ export function SessionSelector(props: SessionSelectorProps): JSXNode {
 				scope.set("folder");
 				pickCurrent();
 			});
+			followPreview();
 			return;
 		}
 		if (!global()) {
@@ -401,8 +475,16 @@ export function SessionSelector(props: SessionSelectorProps): JSXNode {
 			message.set({ kind: "loading", text: "Loading all projects…" });
 			try {
 				const listing = await props.loadAllSessions();
-				global.set(listing.sessions);
-				adoptComplete(listing.complete, sessions => global.set(sessions));
+				if (listing.complete && listing.sessions.some(session => !session.cwd)) {
+					// Index-only rows do not yet have the working directory used to group them.
+					global.set(await listing.complete);
+				} else {
+					global.set(listing.sessions);
+					adoptComplete(listing.complete, sessions => {
+						global.set(sessions);
+						if (scope() === "all") followPreview();
+					});
+				}
 				message.set(undefined);
 			} catch (err) {
 				toggling = false;
@@ -415,6 +497,7 @@ export function SessionSelector(props: SessionSelectorProps): JSXNode {
 			scope.set("all");
 			pickCurrent();
 		});
+		followPreview();
 	};
 
 	const onKey = (key: KeyEvent): boolean => {
@@ -500,8 +583,9 @@ export function SessionSelector(props: SessionSelectorProps): JSXNode {
 	};
 	const items = computed<TspPickerItem[]>(() => {
 		const at = now();
-		const cwd = showCwd();
-		return all().map(session => {
+		const grouped = browseProjects();
+		const cwd = showCwd() && !grouped;
+		const sessionItem = (session: SessionSelectorEntry): TspPickerItem => {
 			const first = session.firstMessage.replace(/\s+/g, " ").trim();
 			const title = session.title?.trim() ?? "";
 			const badges: NonNullable<TspPickerItem["badges"]>[number][] = [];
@@ -509,7 +593,7 @@ export function SessionSelector(props: SessionSelectorProps): JSXNode {
 				badges.push({ text: "fork", title: `Forked from “${parentLabel(session.parentSessionPath)}”` });
 			if (session.path === props.currentSessionPath) badges.push({ text: "current", tone: "accent" });
 			const when = pickerDate(session.modified.getTime());
-			const detail = cwd ? (session.cwd ? cwdSpans(session.cwd) : undefined) : title ? first : undefined;
+			const detail = cwd && session.cwd ? cwdSpans(session.cwd) : !grouped && title ? first : undefined;
 			const dot = statusTone(session.status);
 			return {
 				id: session.path,
@@ -519,16 +603,36 @@ export function SessionSelector(props: SessionSelectorProps): JSXNode {
 				...(dot ? { dot } : {}),
 				...(pins().has(session.id) ? { icon: "pin" } : {}),
 				...(badges.length > 0 ? { badges } : {}),
-				title: cwd && first ? `${first}\n${when}` : when,
+				title: (grouped || cwd) && first ? `${first}\n${when}` : when,
 			};
-		});
+		};
+		if (!grouped) return all().map(sessionItem);
+		return visible().map(row =>
+			"session" in row
+				? sessionItem(row.session)
+				: { id: row.id, label: row.label, role: "zeta.resume.more", icon: "chev", tone: "accent" },
+		);
 	});
 	const order = computed<(string | TspPickerGroup)[]>(() => {
 		const list = visible();
-		if (tokens().length > 0) return list.map(s => s.path);
+		if (browseProjects()) {
+			const out: (string | TspPickerGroup)[] = [];
+			for (const row of list) {
+				if ("session" in row && row.group) out.push(row.group);
+				out.push(row.id);
+			}
+			return out;
+		}
+		if (tokens().length > 0) return list.map(row => row.id);
 		const start = props.dayStart?.() ?? new Date(new Date(now()).toDateString()).getTime();
-		const groups = list.map(s =>
-			pins().has(s.id) ? { id: "pinned", label: "Pinned" } : dayGroup(s.modified.getTime(), start),
+		const groups = list.flatMap(row =>
+			"session" in row
+				? [
+						pins().has(row.session.id)
+							? { id: "pinned", label: "Pinned" }
+							: dayGroup(row.session.modified.getTime(), start),
+					]
+				: [],
 		);
 		const out: (string | TspPickerGroup)[] = [];
 		for (let i = 0; i < list.length; i++) {
@@ -538,26 +642,28 @@ export function SessionSelector(props: SessionSelectorProps): JSXNode {
 				while (i + count < list.length && groups[i + count]!.id === group.id) count++;
 				out.push({ group: `${group.id}-${i}`, label: group.label, count });
 			}
-			out.push(list[i]!.path);
+			out.push(list[i]!.id);
 		}
 		return out;
 	});
 	const hits = (): Record<string, [number, number][]> | undefined => {
 		if (tokens().length === 0) return undefined;
 		let out: Record<string, [number, number][]> | undefined;
-		const labels = new Map(items().map(item => [item.id, item.label as string]));
-		for (const session of visible()) {
-			const ranges = tokenHits(labels.get(session.path) ?? "", tokens());
-			if (ranges.length > 0) (out ??= {})[session.path] = ranges;
+		const labels = new Map(items().map(item => [item.id, typeof item.label === "string" ? item.label : ""]));
+		for (const row of visible()) {
+			const ranges = tokenHits(labels.get(row.id) ?? "", tokens());
+			if (ranges.length > 0) (out ??= {})[row.id] = ranges;
 		}
 		return out;
 	};
 	const actions = (): TspPickerAction[] => {
-		const out = [pickerAction("resume", "Resume", confirmKbd(), { primary: true })];
-		const [deleteKey] = getKeybindings().keysFor("app.session.delete");
-		if (props.onDelete && deleteKey) out.push(pickerAction("delete", "Delete", kbdOf(deleteKey)));
-		if (props.onRename) out.push(pickerAction("rename", "Rename", "f2"));
+		const row = selectedRow();
+		const more = row && "projectKey" in row;
+		const out = [pickerAction("resume", more ? row.label : "Resume", confirmKbd(), { primary: true })];
 		const session = selected();
+		const [deleteKey] = getKeybindings().keysFor("app.session.delete");
+		if (!more && props.onDelete && deleteKey) out.push(pickerAction("delete", "Delete", kbdOf(deleteKey)));
+		if (!more && props.onRename) out.push(pickerAction("rename", "Rename", "f2"));
 		if (props.onSetPinned && session) {
 			const pinned = pins().has(session.id);
 			out.push(
@@ -584,7 +690,7 @@ export function SessionSelector(props: SessionSelectorProps): JSXNode {
 		message()?.kind === "loading" ? "loading" : errorOpen() && message()?.kind === "error" ? "error" : "ready";
 	const preview = (): JSXNode => {
 		const rested = previewed();
-		if (!rested) return null;
+		if (!rested || !selected()) return null;
 		// The complete listing replaces the preliminary entries (it adds their folder, status and text).
 		const session = all().find(entry => entry.path === rested.path) ?? rested;
 		const shown = titles().has(session.path) ? { ...session, title: titles().get(session.path) } : session;
@@ -641,6 +747,7 @@ export function SessionSelector(props: SessionSelectorProps): JSXNode {
 	const term = (): SessionsLookTerm => {
 		const at = now();
 		const cwd = showCwd();
+		const grouped = browseProjects();
 		const choice = confirmDelete();
 		const dialog = rename();
 		return {
@@ -649,19 +756,24 @@ export function SessionSelector(props: SessionSelectorProps): JSXNode {
 				props.title ??
 				`Resume Session (${props.scopeLabel ?? (scope() === "all" ? "all projects" : "current folder")})`,
 			field: search(),
-			sessions: visible().map(session => ({
-				id: session.path,
-				title: session.title ?? "",
-				first: replaceTabs(session.firstMessage.replace(/\n/g, " ").trim()),
-				age: sessionAge(session.modified, at),
-				size: formatBytes(session.size),
-				current: session.path === props.currentSessionPath,
-				pinned: pins().has(session.id),
-				status: session.status,
-				fork: session.parentSessionPath !== undefined,
-				// Folders show only across folders (all projects, worktrees) or when asked.
-				cwd: cwd && session.cwd ? shortenPath(session.cwd) : "",
-			})),
+			grouped,
+			sessions: visible().map(row => {
+				if (!("session" in row)) return { id: row.id, more: row.label };
+				const { session, group } = row;
+				return {
+					id: session.path,
+					title: session.title ?? "",
+					first: replaceTabs(session.firstMessage.replace(/\n/g, " ").trim()),
+					age: sessionAge(session.modified, at),
+					size: formatBytes(session.size),
+					current: session.path === props.currentSessionPath,
+					pinned: pins().has(session.id),
+					status: session.status,
+					fork: session.parentSessionPath !== undefined,
+					cwd: cwd && session.cwd && !grouped ? shortenPath(session.cwd) : "",
+					group,
+				};
+			}),
 			message: message(),
 			...(choice ? { confirm: { name: sessionLabel(choice), answer: deleteAnswer() } } : {}),
 			...(dialog ? { rename: dialog.line } : {}),
@@ -692,6 +804,10 @@ export function SessionSelector(props: SessionSelectorProps): JSXNode {
 		else if (act === "scope") {
 			if (props.loadAllSessions) void toggleScope();
 		} else if (act === "clear") setQuery({ text: "", cursor: 0 });
+		else {
+			const row = visible().find(row => row.id === act);
+			if (row && "projectKey" in row) expand(row);
+		}
 	};
 
 	/** While renaming, the sheet gives way to the session card holding the rename form. */
@@ -708,6 +824,8 @@ export function SessionSelector(props: SessionSelectorProps): JSXNode {
 			<card
 				head={props.title ?? (props.scopeLabel ? `Resume Session (${props.scopeLabel})` : "Resume Session")}
 				role="zeta.overlay.sessions"
+				closeAction="close"
+				onAction={handleAction}
 				term={term}
 				onKey={onKey}
 			>
@@ -759,8 +877,10 @@ export function SessionSelector(props: SessionSelectorProps): JSXNode {
 			<picker
 				icon="history"
 				noun="sessions"
+				role={() => (browseProjects() ? "zeta.resume.projects" : props.loadAllSessions ? "zeta.resume" : undefined)}
+				title={() => (scope() === "all" ? tuiText("resumeScopeAll", "All projects") : undefined)}
 				size={props.standalone ? "screen" : "lg"}
-				layout="cards"
+				layout={() => (browseProjects() ? "rows" : "cards")}
 				preview="side"
 				query={() => search().text}
 				cursor={() => search().cursor}
@@ -772,9 +892,10 @@ export function SessionSelector(props: SessionSelectorProps): JSXNode {
 				items={items}
 				order={order}
 				hits={hits}
-				selected={() => selected()?.path ?? null}
+				selected={() => selectedRow()?.id ?? null}
 				current={props.currentSessionPath ? [props.currentSessionPath] : []}
 				total={() => all().length}
+				closeAction="close"
 				actions={actions}
 				state={state}
 				message={() => (state() !== "ready" ? message()?.text : undefined)}
@@ -793,15 +914,26 @@ export function SessionSelector(props: SessionSelectorProps): JSXNode {
 				}}
 				term={term}
 				onKey={onKey}
+				onChange={event => {
+					if (
+						props.locked?.() ||
+						confirmDelete() ||
+						!("item" in event) ||
+						event.item !== "query" ||
+						typeof event.value !== "string"
+					)
+						return;
+					setQuery({ text: event.value, cursor: event.value.length });
+				}}
 				onSelect={id => {
 					if (props.locked?.() || confirmDelete() || rename()) return;
 					errorOpen.set(false);
-					const index = visible().findIndex(s => s.path === id);
+					const index = visible().findIndex(row => row.id === id);
 					if (index >= 0) selectAt(index);
 				}}
 				onActivate={id => {
 					if (props.locked?.() || confirmDelete() || rename()) return;
-					const index = visible().findIndex(s => s.path === id);
+					const index = visible().findIndex(row => row.id === id);
 					if (index < 0) return;
 					selectAt(index);
 					resume();

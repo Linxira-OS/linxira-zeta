@@ -25,6 +25,7 @@ import { type BashResult, isPersistentShellCdCommand } from "../../exec/bash-exe
 import { type LoadedCustomShare, loadCustomShare } from "../../export/custom-share";
 import { parseExportArgs } from "../../export/html/args";
 import { shareSession } from "../../export/share";
+import { M } from "../../i18n";
 import type { CompactOptions } from "../../extensibility/extensions/types";
 import {
 	diffMentalModelContent,
@@ -1009,7 +1010,7 @@ export class CommandController {
 
 	handleHotkeysCommand(): void {
 		if (!this.ctx.shell.native()) {
-			this.#showMarkdownPanel("Keyboard Shortcuts", buildHotkeysMarkdown(this.ctx.keybindings));
+			this.#showMarkdownPanel(M.hotkeysSheetTitle, buildHotkeysMarkdown(this.ctx.keybindings));
 			return;
 		}
 		// A native terminal gets a dismissable sheet with keycaps instead of a markdown table.
@@ -1025,7 +1026,7 @@ export class CommandController {
 		this.#showSheet(node, dispose, {
 			page: false,
 			role: "zeta.overlay.hotkeys",
-			head: "Keyboard shortcuts",
+			head: M.hotkeysSheetTitle,
 			focus: node,
 		});
 	}
@@ -1728,6 +1729,15 @@ export class CommandController {
 			return;
 		}
 		const allowCreate = options.allowCreate !== false;
+		if (!allowCreate && targetPath && this.ctx.backendAttach) {
+			try {
+				await this.ctx.backendAttach.changeCwd(targetPath);
+				this.ctx.showStatus(`Changed directory to ${this.ctx.sessionManager.getCwd()}.`);
+			} catch (err) {
+				this.ctx.showError(err instanceof Error ? err.message : String(err));
+			}
+			return;
+		}
 
 		let input: string | undefined = targetPath?.trim() || undefined;
 

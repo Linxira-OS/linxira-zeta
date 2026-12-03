@@ -91,7 +91,7 @@ describe("native handshake", () => {
 		const clock = new ManualClock();
 		const pending = TspConnection.connect(tern, { clock, ver: "9" });
 		expect(tern.sent("q")).toEqual([
-			{ q: "hello", v: [1], app: "zetacode", features: ["edit", "undo", "send", "paste"], ver: "9" },
+			{ q: "hello", v: [1], app: "zetacode", features: ["edit", "undo", "send", "paste", "zeta-input"], ver: "9" },
 		]);
 		tern.pump();
 		const connection = (await pending)!;
@@ -1735,6 +1735,36 @@ describe("native events", () => {
 		h.settle();
 		expect(text()).toBe("hi there");
 		expect(h.tern.doc("s:t").shape("dock")).toEqual([{ k: "editor", p: { text: "hi there" } }]);
+	});
+
+	it("replaces the selected text in the addressed field and leaves the other surface untouched", async () => {
+		const text = signal("one two three");
+		const cursor = signal(13);
+		const h = await mount(
+			() => ({
+				dock: (
+					<editor
+						text={text}
+						cursor={cursor}
+						onEdit={event => {
+							text.set(text().slice(0, event.from) + event.text + text().slice(event.to));
+							cursor.set(event.cursor);
+						}}
+					/>
+				),
+			}),
+			{ features: ["zeta-input"] },
+		);
+		h.tern.event({ ev: "paste", sf: "other", id: "dock/0", text: "wrong" });
+		h.tern.event({ ev: "paste", sf: "s:t", id: "dock/0", text: "first\nsecond", cursor: 4, anchor: 7 });
+		h.settle();
+		expect(text()).toBe("one first\nsecond three");
+		expect(cursor()).toBe(16);
+		h.surface.focus(h.surface.dock()[0]!);
+		h.tern.event({ ev: "key", sf: "other", seq: "x" });
+		h.tern.event({ ev: "key", sf: "s:t", seq: "!" });
+		h.settle();
+		expect(text()).toBe("one first\nsecond! three");
 	});
 
 	it("shows a raw selection on Tern and honors a subsequent native caret move to the same offset", async () => {

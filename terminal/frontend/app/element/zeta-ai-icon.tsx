@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 /** The Zeta AI mark: the Zeta Z, drawn with the product accent. */
-export function ZetaAIIcon({ className = "w-4 h-4" }: { className?: string }) {
+export function ZetaAIIcon({ className = "w-4 h-4", monochrome = false }: { className?: string; monochrome?: boolean }) {
     return (
         <svg
             viewBox="0 0 24 24"
@@ -15,7 +15,7 @@ export function ZetaAIIcon({ className = "w-4 h-4" }: { className?: string }) {
             aria-hidden="true"
         >
             <path d="M4.5 5h15L9.5 19h10" />
-            <rect x="16.5" y="16.5" width="3" height="3" fill="#f36f5d" stroke="none" />
+            <rect x="16.5" y="16.5" width="3" height="3" fill={monochrome ? "currentColor" : "#f36f5d"} stroke="none" />
         </svg>
     );
 }

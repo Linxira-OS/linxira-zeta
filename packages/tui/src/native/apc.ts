@@ -246,6 +246,8 @@ const EVENT_SHAPES = {
 	edit: [{ ...UI, from: isNumber, to: isNumber, text: isString, cursor: isNumber, len: isNumber }],
 	undo: [UI],
 	send: [{ ...UI, text: isString }],
+	key: [{ sf: isId, seq: isId }],
+	paste: [{ ...UI, text: isId, cursor: optional(isNumber), anchor: optional(isNumber) }],
 	focus: [UI],
 	error: [{ sf: optional(isId), s: optional(isNumber), op: optional(isNumber), msg: isString }],
 	gone: [{ sf: optional(isId), ids: isStrings }],
@@ -286,7 +288,7 @@ export interface TspHelloOptions {
 	/** Program name. Default `zetacode`. */
 	readonly app?: string;
 	readonly ver?: string;
-	/** Program features. Default `edit`, `undo`, `send`. */
+	/** Program features. Defaults to the editing, paste and surface input features. */
 	readonly features?: readonly string[];
 }
 
@@ -296,7 +298,7 @@ export function encodeHelloQuery(options: TspHelloOptions = {}, framing: TspFram
 		q: "hello",
 		v: [TSP_VERSION],
 		app: options.app ?? "zetacode",
-		features: options.features ?? ["edit", "undo", "send", "paste"],
+		features: options.features ?? ["edit", "undo", "send", "paste", "zeta-input"],
 		...(options.ver === undefined ? {} : { ver: options.ver }),
 	};
 	return encodeTspJson("q", query, undefined, framing);

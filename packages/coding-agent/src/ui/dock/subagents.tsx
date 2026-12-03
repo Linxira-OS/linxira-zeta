@@ -1,7 +1,7 @@
 /** @jsxImportSource @linxiraos/pi-tui */
 /**
- * The pinned subagents HUD (`subagents` slot, text terminals only; a Tern
- * host shows running agents in the HUD pills or the tray).
+ * The pinned subagents HUD (`subagents` slot) shows running agents while the
+ * conversation has no sidebar. The terminal look draws compact text rows.
  *
  * A blank row, a bold accent `Subagents · 2 running` header (the agent-hub
  * key right-aligned when it fits), then one tree row per running subagent —
@@ -17,10 +17,11 @@
  * expander toggles the list (`onToggle`). Terminal look:
  * `src/ui/styles/dock/subagents.ts`.
  */
-import { type JSXNode, signal } from "@linxiraos/pi-tui";
+import { type JSXNode, nativeRendering, signal } from "@linxiraos/pi-tui";
 import { replaceTabs } from "@linxiraos/pi-tui/text/width";
 import { sanitizeText } from "@linxiraos/pi-utils";
 import { toolIntentLabel } from "@linxiraos/pi-wire";
+import { M } from "../../i18n";
 import type { ObservableSession } from "../../task/session-observer-registry";
 import { formatTaskId, isWaitingOnOwnWork, labelEchoesHandle } from "../../task/task-details";
 import { shortenEmbeddedPaths, shortenToolArgumentPaths } from "../../utils/render-utils";
@@ -58,6 +59,8 @@ export interface SubagentEntry {
 		readonly advisor?: boolean;
 	};
 	readonly call?: SubagentCall;
+	readonly stage?: string;
+	readonly completionPercent?: number;
 	/** It runs, but only waits on its own agents or jobs ({@link isWaitingOnOwnWork}). */
 	readonly waiting?: boolean;
 }
@@ -72,6 +75,8 @@ export class SubagentHudModel {
 	readonly hubKey = signal<string | undefined>(undefined);
 	/** A click on an agent's rows. */
 	onFocus: ((id: string) => void) | undefined;
+	/** Open the activity page from a native row. */
+	onActivity: ((id: string) => void) | undefined;
 	/** A click on the expander row. */
 	onToggle: (() => void) | undefined;
 }
@@ -158,6 +163,8 @@ export function subagentEntries(sessions: readonly ObservableSession[], modelBad
 					}
 				: {}),
 			...(call ? { call } : {}),
+			...(progress?.stage ? { stage: oneLine(progress.stage) } : {}),
+			...(progress?.completionPercent === undefined ? {} : { completionPercent: progress.completionPercent }),
 			...(isWaitingOnOwnWork(progress) ? { waiting: true } : {}),
 		});
 	}
@@ -168,7 +175,10 @@ export function subagentEntries(sessions: readonly ObservableSession[], modelBad
 export function SubagentHud(props: { readonly model: SubagentHudModel }): JSXNode {
 	const model = props.model;
 	return () => {
-		if (model.entries().length === 0) return undefined;
+		const entries = model.entries();
+		if (entries.length === 0) return undefined;
+		const native = nativeRendering();
+		const layout = native ? subagentLayout(entries.length, model.expanded()) : undefined;
 		return (
 			<col
 				role="zeta.hud.subagents"
@@ -176,8 +186,38 @@ export function SubagentHud(props: { readonly model: SubagentHudModel }): JSXNod
 				onAction={act => {
 					if (act === "subagents.toggle") model.onToggle?.();
 					else if (act.startsWith("subagents.focus=")) model.onFocus?.(act.slice("subagents.focus=".length));
+					else if (act.startsWith("subagents.activity="))
+						model.onActivity?.(act.slice("subagents.activity=".length));
 				}}
-			/>
+			>
+				{layout && <text tone="muted" text={`${M.sidebarSubagents} · ${entries.length} ${M.sidebarRunning}`} />}
+				{layout &&
+					entries
+						.slice(0, layout.items)
+						.map(entry => (
+							<agent
+								key={entry.id}
+								name={entry.displayId}
+								status="running"
+								task={entry.stage ?? entry.description ?? entry.preview}
+								tool={entry.call?.live ? { name: entry.call.tool, intent: entry.call.detail } : undefined}
+								stats={
+									entry.completionPercent === undefined ? undefined : { done: entry.completionPercent / 100 }
+								}
+								actions={{ click: `subagents.activity=${entry.id}` }}
+							/>
+						))}
+				{layout?.toggle && (
+					<button
+						text={
+							layout.toggle === "expand"
+								? M.sidebarMoreAgentsFmt(entries.length - layout.items)
+								: M.sidebarFewerAgents
+						}
+						actions={{ click: "subagents.toggle" }}
+					/>
+				)}
+			</col>
 		);
 	};
 }

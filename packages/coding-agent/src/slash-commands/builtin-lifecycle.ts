@@ -21,7 +21,7 @@ import {
 } from "../session/session-worktree";
 import type { SessionWorktree } from "../worktree/backend";
 import { formatShakeSummary, type ShakeMode } from "../session/shake-types";
-import { resolveToCwd } from "../tools/path-utils";
+import { resolveShellDirectory, resolveToCwd, stripOuterDoubleQuotes } from "../tools/path-utils";
 import { commandConsumed, usage } from "./helpers/parse";
 import { handleSshAcp } from "./helpers/ssh";
 import type {
@@ -175,6 +175,14 @@ async function relocateHeadlessSession(
 	runtime: SlashCommandRuntime,
 	resolvedPath: string,
 ): Promise<SlashCommandResult | undefined> {
+	if (runtime.changeCwd) {
+		try {
+			await runtime.changeCwd(resolvedPath);
+		} catch (err) {
+			return usage(errorMessage(err), runtime);
+		}
+		return undefined;
+	}
 	try {
 		await runtime.settings.flush();
 	} catch (err) {
@@ -704,6 +712,38 @@ export const BUILTIN_LIFECYCLE_SLASH_COMMANDS: ReadonlyArray<SlashCommandSpec> =
 				return;
 			}
 			await runtime.ctx.handleRenameCommand(title);
+		},
+	},
+	{
+		name: "cd",
+		aliases: ["chdir"],
+		icon: "folderMove",
+		description: () => M.cmdCd,
+		acpDescription: () => M.cmdCdAcp,
+		inlineHint: "[<path>]",
+		allowArgs: true,
+		argumentCompletionOnly: true,
+		handle: async (command, runtime) => {
+			const target = stripOuterDoubleQuotes(command.args.trim());
+			if (!target) return usage("Usage: /cd <path>", runtime);
+			if (runtime.session.isStreaming) return usage("Cannot change directory while streaming.", runtime);
+			const cwd = resolveShellDirectory(target, runtime.cwd);
+			try {
+				if (!(await fs.stat(cwd)).isDirectory()) return usage(`Not a directory: ${cwd}`, runtime);
+			} catch {
+				return usage(`Directory does not exist: ${cwd}`, runtime);
+			}
+			const failure = await relocateHeadlessSession(runtime, cwd);
+			if (failure) return failure;
+			await runtime.output(`Changed directory to ${runtime.sessionManager.getCwd()}.`);
+			return commandConsumed();
+		},
+		handleTui: async (command, runtime) => {
+			runtime.ctx.composer.addToHistory(command.text);
+			clearSubmittedText(runtime);
+			if (command.args) await runtime.ctx.handleMoveCommand(command.args, { allowCreate: false });
+			else if (runtime.ctx.showDirectoryPicker) await runtime.ctx.showDirectoryPicker();
+			else runtime.ctx.showError(M.cdPickerUnavailable);
 		},
 	},
 	{

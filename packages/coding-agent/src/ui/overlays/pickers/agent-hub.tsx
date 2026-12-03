@@ -152,6 +152,7 @@ export interface AgentHubProps<T extends AgentRecordLike = AgentRecordLike> {
 	/** Key ids that close the hub from inside (its own toggle keys). */
 	readonly hubKeys: readonly string[];
 	readonly initialSection?: AgentHubSection;
+	readonly activityAgentId?: string;
 	/** Whether the hub feeds observer progress into the live activity rows (default true). */
 	readonly manageActivityLive?: boolean;
 	/** Terminal rows the hub may fill. */
@@ -170,6 +171,8 @@ export interface AgentHubProps<T extends AgentRecordLike = AgentRecordLike> {
 export interface AgentHubHandle {
 	/** Show a section (a slash command deep-linking into the open hub). */
 	showSection(section: AgentHubSection): void;
+	/** Show live activity for one agent. */
+	showActivity(id: string): void;
 	/** Let one `←` close the hub (the editor's `←←` that opened it consumed the first tap). */
 	armCloseTap(): void;
 	/** Resolves once saved subagents are registered. */
@@ -293,7 +296,7 @@ export function AgentHub<T extends AgentRecordLike>(
 	const split = (): boolean => sheet !== undefined && hubPaintedSplit(sheet);
 
 	let disposed = false;
-	let section: AgentHubSection = props.initialSection ?? "agents";
+	let section: AgentHubSection = props.activityAgentId ? "activity" : (props.initialSection ?? "agents");
 	let loading = !props.remote && Boolean(props.sessionFile?.endsWith(".jsonl"));
 	let viewMode: ViewMode = "roster";
 	let statusScope: StatusScope = "all";
@@ -301,6 +304,7 @@ export function AgentHub<T extends AgentRecordLike>(
 	const search: LineInput = { text: "", cursor: 0, editing: false };
 	let activityFilter: ActivityFilter = "all";
 	let activityScope: ActivityScope = "all";
+	let activityAgentId = props.activityAgentId;
 	let follow = true;
 	let notice: string | undefined;
 	let narrowDetails = false;
@@ -360,6 +364,7 @@ export function AgentHub<T extends AgentRecordLike>(
 	};
 
 	const activityAgentIds = (): ReadonlySet<string> | undefined => {
+		if (activityAgentId) return new Set([activityAgentId]);
 		if (activityScope === "all") return undefined;
 		const selected = rows[selectedRow]?.id;
 		if (!selected) return new Set();
@@ -398,11 +403,11 @@ export function AgentHub<T extends AgentRecordLike>(
 
 	const syncActivity = (refs: readonly T[]): void => {
 		if (props.manageActivityLive ?? true) {
-			for (const ref of refs) {
-				const progress = observedById.get(ref.id)?.progress;
+			for (const session of observedById.values()) {
+				if (session.kind !== "subagent") continue;
 				props.activity.setLive(
-					ref.id,
-					progress ? activityRowsFromProgress(progress, observedById.get(ref.id)!.lastUpdate) : [],
+					session.id,
+					session.progress ? activityRowsFromProgress(session.progress, session.lastUpdate) : [],
 				);
 			}
 		}
@@ -618,7 +623,10 @@ export function AgentHub<T extends AgentRecordLike>(
 	};
 
 	const cycleActivityScope = (): void => {
-		activityScope = ACTIVITY_SCOPES[(ACTIVITY_SCOPES.indexOf(activityScope) + 1) % ACTIVITY_SCOPES.length]!;
+		activityScope = activityAgentId
+			? "all"
+			: ACTIVITY_SCOPES[(ACTIVITY_SCOPES.indexOf(activityScope) + 1) % ACTIVITY_SCOPES.length]!;
+		activityAgentId = undefined;
 		refreshActivityRows();
 		touch();
 	};
@@ -896,6 +904,16 @@ export function AgentHub<T extends AgentRecordLike>(
 
 	props.ref?.({
 		showSection: switchSection,
+		showActivity: id => {
+			activityAgentId = id;
+			activityFilter = "all";
+			search.text = "";
+			search.cursor = 0;
+			follow = true;
+			section = "activity";
+			refreshActivityRows();
+			touch();
+		},
 		armCloseTap: () => {
 			lastLeftTap = now();
 		},
@@ -1100,6 +1118,7 @@ export function AgentHub<T extends AgentRecordLike>(
 	});
 
 	const activityScopeLabel = (capitalized: boolean): string => {
+		if (activityAgentId) return registry.get(activityAgentId)?.displayName ?? activityAgentId;
 		const agent = rows[selectedRow]?.id;
 		if (activityScope === "all") return capitalized ? "All agents" : "all agents";
 		if (activityScope === "agent") return agent ?? (capitalized ? "Selected agent" : "selected agent");
@@ -1334,7 +1353,10 @@ export function AgentHub<T extends AgentRecordLike>(
 			title="Agents"
 			subtitle={() => pickerProps().subtitle}
 			icon="users"
-			size="lg"
+			size={() => {
+				revision();
+				return section === "activity" ? "screen" : "lg";
+			}}
 			tabs={PICKER_TABS}
 			tab={() => pickerProps().tab}
 			noun={() => pickerProps().noun}
@@ -1358,6 +1380,16 @@ export function AgentHub<T extends AgentRecordLike>(
 				sheet = node;
 			}}
 			onKey={onKey}
+			onChange={event => {
+				if (!("item" in event) || event.item !== "query" || typeof event.value !== "string") return;
+				const activity = section === "activity";
+				const input = activity ? search : filter;
+				input.text = event.value;
+				input.cursor = input.text.length;
+				if (activity) refreshActivityRows();
+				else refreshRows();
+				touch();
+			}}
 			onAction={onAction}
 			onSelect={item => pick(item, false)}
 			onActivate={item => pick(item, true)}

@@ -48,6 +48,7 @@ export interface ToolHead {
 	readonly href?: string;
 	/** Short facts after the target (`+8 −1`, `5 matches · 2 files`). */
 	readonly meta?: readonly TspText[];
+	readonly changes?: TspToolProps["changes"];
 	readonly badges?: TspToolProps["badges"];
 	/** A one-word state note ("timed out", "partial"). */
 	readonly note?: TspText;

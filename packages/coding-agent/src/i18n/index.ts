@@ -1,3 +1,4 @@
+import { signal } from "@linxiraos/pi-tui/reactive";
 import { en } from "./en";
 import type { Messages } from "./messages";
 import { zh } from "./zh";
@@ -31,8 +32,7 @@ export const LANGUAGE_TAGS: readonly ZetaLanguage[] = ["en", "zh"];
 
 const CATALOGUES: Record<ZetaLanguage, Messages> = { en, zh };
 
-let active: Messages | null = null;
-let current: ZetaLanguage = "en";
+const current = signal<ZetaLanguage>("en");
 let detected = false;
 
 /**
@@ -44,15 +44,24 @@ let detected = false;
 export const M: Messages = new Proxy(en, {
 	get: (_target, prop) => {
 		ensureDetected();
-		const value = active?.[prop as keyof Messages];
-		return value;
+		return CATALOGUES[current()][prop as keyof Messages];
 	},
 });
 
 /** The resolved language tag installed by the latest detection/set call. */
 export function currentLanguage(): ZetaLanguage {
 	ensureDetected();
-	return current;
+	return current();
+}
+
+const languageListeners = new Set<() => void>();
+
+/** Notifies when the active catalogue changes (slash menus and cached lists rebuild). */
+export function onLanguageChange(listener: () => void): () => void {
+	languageListeners.add(listener);
+	return () => {
+		languageListeners.delete(listener);
+	};
 }
 
 /**
@@ -62,9 +71,10 @@ export function currentLanguage(): ZetaLanguage {
  * overwrites an explicit choice with environment detection.
  */
 export function setLanguage(tag: ZetaLanguage): ZetaLanguage {
+	const changed = detected ? current() !== tag : true;
 	detected = true;
-	active = CATALOGUES[tag];
-	current = tag;
+	current.set(tag);
+	if (changed) for (const listener of languageListeners) listener();
 	return tag;
 }
 

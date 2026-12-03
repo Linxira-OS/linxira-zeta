@@ -254,6 +254,12 @@ func DefaultTermSize() waveobj.TermSize {
 	return waveobj.TermSize{Rows: DefaultTermRows, Cols: DefaultTermCols}
 }
 
+// AgentRendererIsTui reports whether Terminal should force the plain TUI for
+// agent sessions (`agent:renderer: "tui"`), keeping TSP opt-in while it matures.
+func AgentRendererIsTui() bool {
+	return wconfig.GetWatcher().GetFullConfig().Settings.AgentRenderer != "tsp"
+}
+
 func WaveshellLocalEnvVars(termType string) map[string]string {
 	rtn := make(map[string]string)
 	if termType != "" {
@@ -264,6 +270,13 @@ func WaveshellLocalEnvVars(termType string) map[string]string {
 	rtn["TERM_PROGRAM_VERSION"] = wavebase.WaveVersion
 	rtn["ZETA_TERMINAL"] = "1"
 	rtn["PI_TUI_NATIVE"] = "1"
+	if AgentRendererIsTui() {
+		rtn["PI_TUI_NATIVE"] = "0"
+	}
+	rtn["ZETA_AGENT_RENDERER"] = "tsp"
+	if rtn["PI_TUI_NATIVE"] == "0" {
+		rtn["ZETA_AGENT_RENDERER"] = "tui"
+	}
 	rtn["ZETA_BROWSER_CDP_URL"] = "http://127.0.0.1:43155"
 	if os.Getenv("COLORTERM") == "" {
 		rtn["COLORTERM"] = "truecolor"

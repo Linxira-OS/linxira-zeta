@@ -972,6 +972,36 @@ export class RpcApiType {
         return client.wshRpcCall("webselector", data, opts);
     }
 
+    // command "webtabactivate" [call]
+    WebTabActivateCommand(client: WshClient, data: CommandWebTabData, opts?: RpcOpts): Promise<CommandWebTabInfo> {
+        if (this.mockClient) return this.mockClient.mockWshRpcCall(client, "webtabactivate", data, opts);
+        return client.wshRpcCall("webtabactivate", data, opts);
+    }
+
+    // command "webtabclose" [call]
+    WebTabCloseCommand(client: WshClient, data: CommandWebTabData, opts?: RpcOpts): Promise<CommandWebTabInfo> {
+        if (this.mockClient) return this.mockClient.mockWshRpcCall(client, "webtabclose", data, opts);
+        return client.wshRpcCall("webtabclose", data, opts);
+    }
+
+    // command "webtablist" [call]
+    WebTabListCommand(client: WshClient, data: CommandWebTabData, opts?: RpcOpts): Promise<CommandWebTabInfo[]> {
+        if (this.mockClient) return this.mockClient.mockWshRpcCall(client, "webtablist", data, opts);
+        return client.wshRpcCall("webtablist", data, opts);
+    }
+
+    // command "webtabopen" [call]
+    WebTabOpenCommand(client: WshClient, data: CommandWebTabData, opts?: RpcOpts): Promise<CommandWebTabInfo> {
+        if (this.mockClient) return this.mockClient.mockWshRpcCall(client, "webtabopen", data, opts);
+        return client.wshRpcCall("webtabopen", data, opts);
+    }
+
+    // command "webtabpersist" [call]
+    WebTabPersistCommand(client: WshClient, data: CommandWebTabData, opts?: RpcOpts): Promise<CommandWebTabInfo> {
+        if (this.mockClient) return this.mockClient.mockWshRpcCall(client, "webtabpersist", data, opts);
+        return client.wshRpcCall("webtabpersist", data, opts);
+    }
+
     // command "workspacelist" [call]
     WorkspaceListCommand(client: WshClient, opts?: RpcOpts): Promise<WorkspaceInfoData[]> {
         if (this.mockClient) return this.mockClient.mockWshRpcCall(client, "workspacelist", null, opts);

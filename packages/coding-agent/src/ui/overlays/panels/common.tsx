@@ -53,45 +53,23 @@ export function ActionButton(props: ActionButtonProps): JSXNode {
 	const disabled = props.disabled;
 	const tone = (): TspTone | undefined => (disabled === undefined ? read(props.tone) : "muted");
 	const keycap = props.keys && props.keys.length > 0 ? props.keys : undefined;
-	return () => {
-		if (nativeSupports("button")) {
-			return (
-				<button
-					key={key}
-					role="zeta.btn"
-					text={props.label}
-					actions={{ click: props.id }}
-					title={title}
-					keys={keycap}
-					icon={props.icon}
-					variant={() => (tone() === "accent" ? "primary" : tone() === "error" ? "danger" : undefined)}
-					tone={tone}
-					disabled={disabled === undefined ? undefined : disabled || true}
-					busy={props.busy || undefined}
-					href={props.href}
-					mark={props.mark}
-				/>
-			);
-		}
-		return (
-			<row
-				key={key}
-				role="zeta.btn"
-				align="center"
-				gap="xs"
-				actions={disabled === undefined ? { click: props.id } : undefined}
-				title={title}
-				tone={tone}
-				href={props.href}
-				mark={props.mark}
-			>
-				{props.busy ? <spinner style="dots" /> : null}
-				<text text={props.label} />
-				{props.icon ? <icon key="icon" name={props.icon} /> : null}
-				{keycap && <kbd keys={keycap} />}
-			</row>
-		);
-	};
+	return () => (
+		<button
+			key={key}
+			role="zeta.btn"
+			text={props.label}
+			actions={{ click: props.id }}
+			title={title}
+			keys={keycap}
+			icon={props.icon}
+			variant={() => (tone() === "accent" ? "primary" : tone() === "error" ? "danger" : undefined)}
+			tone={tone}
+			disabled={disabled === undefined ? undefined : disabled || true}
+			busy={props.busy || undefined}
+			href={props.href}
+			mark={props.mark}
+		/>
+	);
 }
 
 /** A bare `esc` keycap button for a view's corner: a click sends `act`. */

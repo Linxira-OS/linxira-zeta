@@ -18,6 +18,7 @@ import {
 	WOS,
 } from "@/store/global";
 import * as services from "@/store/services";
+import { isPasteTraceEnabled, pasteTrace } from "@/util/paste-trace";
 import { PLATFORM, PlatformMacOS } from "@/util/platformutil";
 import { base64ToArray, fireAndForget } from "@/util/util";
 import { FitAddon } from "@xterm/addon-fit";
@@ -51,20 +52,20 @@ import { createInlineImageAddon, resolveInlineImagesEnabled } from "./terminline
 import {
 	bufferLinesToText,
 	createTempFileFromBlob,
-	extractAllClipboardData,
 	normalizeCursorStyle,
 	quoteForPosixShell,
 	trimTerminalSelection,
+	terminalClipboardItems,
 } from "./termutil";
-import { TspHost, type TspHostSnapshot } from "./tsp/host";
+import { SURFACE_INPUT_FEATURE, TspHost, type TspHostSnapshot } from "./tsp/host";
 import { registerTspHost, unregisterTspHost } from "./tsp/host-registry";
+import { surfacePasteSelection } from "./tsp/surface-input";
 
 const dlog = debug("wave:termwrap");
 
 const TermFileName = "term";
 const TermCacheFileName = "cache:term:full";
 const MinDataProcessedForCache = 100 * 1024;
-export const SupportsImageInput = true;
 const MaxRepaintTransactionMs = 2000;
 
 // detect webgl support. The probe creates a real GPU context, so release it
@@ -157,6 +158,8 @@ type TermWrapOptions = {
 	nodeModel?: BlockNodeModel;
 	/** Inline SIXEL/iTerm2 images; absent means enabled. */
 	enableInlineImages?: boolean;
+	/** Local Windows pseudoconsole, including a pane launching wsl.exe. */
+	conpty?: boolean;
 	/** The terminal theme's opaque background, used for the TSP hello reply. */
 	themeBackground?: string;
 };
@@ -190,7 +193,6 @@ export class TermWrap {
 	kittyGraphicsScanner: KittyGraphicsScanner | null = null;
 	kittyGraphicsSession: KittyGraphicsSession | null = null;
 	kittyGraphicsOverlay: KittyImageOverlay | null = null;
-	pasteActive: boolean = false;
 	lastUpdated: number;
 	promptMarkers: TermTypes.IMarker[] = [];
 	shellIntegrationStatusAtom: jotai.PrimitiveAtom<ShellIntegrationStatus | null>;
@@ -208,11 +210,7 @@ export class TermWrap {
 	tspSurfaceHost: HTMLDivElement | null = null;
 	tspMotionSettingUnsub: (() => void) | null = null;
 	tspVisibilityListener: (() => void) | null = null;
-
-	// Paste deduplication
-	// xterm.js paste() method triggers onData event, which can cause duplicate sends
-	lastPasteData: string = "";
-	lastPasteTime: number = 0;
+	private pendingPaste: Promise<void> | undefined;
 
 	// dev only (for debugging)
 	recentWrites: { idx: number; data: string; ts: number }[] = [];
@@ -390,17 +388,20 @@ export class TermWrap {
 		this.terminal.open(this.connectElem);
 		this.initializeInlineImages();
 
+		const tracePaste = isPasteTraceEnabled();
 		this.tspHost = new TspHost({
-			send: data => this.sendDataHandler?.(data),
+			send: data => {
+				if (tracePaste) {
+					pasteTrace(`tsp-send pane=${this.blockId} transport=${waveOptions.conpty ? "conpty" : "apc"}`);
+				}
+				this.sendDataHandler?.(data);
+			},
 			cols: () => this.terminal.cols,
 			dark: isDarkBackground(waveOptions.themeBackground),
 			reduceMotion: globalStore.get(atoms.prefersReducedMotionAtom),
 			visible: typeof document === "undefined" ? true : !document.hidden,
-			features: ["blobs", "settle", "adopt", "dock", "aside", "reduce-motion", "scroll", "flow", "font", "styles", "annotate"],
-			// ConPTY's input parser drops APC, so Windows replies use the guest's
-			// OSC 877 framing; Linux/macOS keep the protocol's APC framing.
-			replyFraming: typeof navigator !== "undefined" && /Windows/i.test(navigator.userAgent) ? "osc" : "apc",
-			wrapRepliesInPaste: typeof navigator !== "undefined" && /Windows/i.test(navigator.userAgent),
+			features: ["blobs", "settle", "adopt", "dock", "aside", "reduce-motion", "scroll", "flow", "font", "styles", "annotate", SURFACE_INPUT_FEATURE],
+			replyFraming: waveOptions.conpty ? "conpty" : "apc",
 		});
 		registerTspHost(this.blockId, this.tspHost);
 		this.tspSnapshotAtom = jotai.atom(this.tspHost.getSnapshot());
@@ -620,12 +621,9 @@ export class TermWrap {
 			return this.tspSurfaceHost;
 		}
 		const container = document.createElement("div");
-		container.className = "tsp-surface";
+		container.className = "tsp-surface-host";
+		container.tabIndex = -1;
 		container.setAttribute("role", "presentation");
-		container.style.position = "absolute";
-		container.style.inset = "0";
-		container.style.overflow = "hidden";
-		container.style.zIndex = "2";
 		container.style.display = "none";
 		this.connectElem.style.position = "relative";
 		this.connectElem.appendChild(container);
@@ -636,26 +634,42 @@ export class TermWrap {
 	/** Hide xterm only once an open/frame proves a TSP guest owns the viewport. */
 	private syncTspSurface(snapshot: TspHostSnapshot): void {
 		if (snapshot.active && !snapshot.disposed) {
-			this.ensureTspSurfaceContainer().style.display = "block";
-			// The guest's native backend takes keyboard input from the pty, so
-			// xterm's textarea must stay focusable through the surface: hide the
-			// drawing with opacity (visibility:hidden would remove the focus
-			// target), and keep clicks on the DOM surface.
-			this.terminal.element?.style.setProperty("opacity", "0");
-			this.terminal.element?.style.setProperty("pointer-events", "none");
+			const host = this.ensureTspSurfaceContainer();
+			host.style.display = "block";
+			const xterm = this.terminal.element;
+			if (xterm && !xterm.inert) {
+				const hadFocus = xterm.contains(document.activeElement);
+				xterm.inert = true;
+				xterm.style.visibility = "hidden";
+				if (hadFocus) host.focus({ preventScroll: true });
+			}
+			return;
+		}
+		const hadFocus = this.tspSurfaceHost?.contains(document.activeElement);
+		if (this.tspSurfaceHost) this.tspSurfaceHost.style.display = "none";
+		const xterm = this.terminal.element;
+		if (xterm) {
+			xterm.inert = false;
+			xterm.style.removeProperty("visibility");
+		}
+		if (hadFocus) this.terminal.focus();
+	}
+
+	/** Restore pane focus without taking it away from a visible control. */
+	focusInput(restoreField = false): void {
+		const host = this.tspSurfaceHost;
+		const snapshot = this.tspHost?.getSnapshot();
+		if (!host || !snapshot?.active) {
 			this.terminal.focus();
 			return;
 		}
-		if (this.tspSurfaceHost) {
-			this.tspSurfaceHost.style.display = "none";
-		}
-		this.terminal.element?.style.removeProperty("opacity");
-		this.terminal.element?.style.removeProperty("pointer-events");
-	}
-
-	/** Return keyboard focus to the pty after a TSP control handled a pointer event. */
-	focusTerminal(): void {
-		this.terminal.focus();
+		if (!restoreField && host.contains(document.activeElement)) return;
+		const field = snapshot.surfaces.find(surface => surface.id === snapshot.activeSurfaceId)?.focusedId;
+		const input = field ? host.querySelector<HTMLElement>(
+			`[data-tsp-id="${CSS.escape(field)}"] :is(textarea, input):not([readonly], [disabled]), [data-tsp-id="${CSS.escape(field)}"] [tabindex="0"]`,
+		) : null;
+		const focus = input?.getClientRects().length ? input : host.querySelector<HTMLElement>(".tsp-surface") ?? host;
+		focus.focus({ preventScroll: true });
 	}
 
 	setCursorStyle(cursorStyle: string) {
@@ -1027,34 +1041,60 @@ export class TermWrap {
 		}, 5000);
 	}
 
-	async pasteHandler(e?: ClipboardEvent): Promise<void> {
-		this.pasteActive = true;
-		e?.preventDefault();
-		e?.stopPropagation();
+	/** Let a submission include clipboard attachments still being written. */
+	afterPaste(send: () => void): void {
+		const pending = this.pendingPaste;
+		if (!pending) {
+			send();
+			return;
+		}
+		const surfaceId = this.tspHost?.getSnapshot().activeSurfaceId;
+		void pending.then(() => {
+			if (this.tspHost?.getSnapshot().activeSurfaceId === surfaceId) send();
+		});
+	}
 
-		try {
-			const clipboardData = await extractAllClipboardData(e);
-			let firstImage = true;
-			for (const data of clipboardData) {
-				if (data.image && SupportsImageInput) {
-					if (!firstImage) {
-						await new Promise(r => setTimeout(r, 150));
-					}
-					const tempPath = await createTempFileFromBlob(data.image);
-					this.terminal.paste(tempPath + " ");
-					firstImage = false;
+	async pasteHandler(e: ClipboardEvent): Promise<void> {
+		const surfaceId = this.tspHost?.getSnapshot().activeSurfaceId;
+		const target = e.target;
+		const field = target instanceof HTMLTextAreaElement && !target.readOnly && this.tspSurfaceHost?.contains(target)
+			? target.closest('[data-tsp-region="dock"] [data-role^="zeta.editor"]') && target.closest<HTMLElement>(".tsp-field[data-tsp-id]")
+			: null;
+		if (surfaceId && !field) return; // The other DOM fields take their own text paste.
+		e.preventDefault();
+		e.stopPropagation();
+		const dataTransfer = e.clipboardData;
+		if (!e.isTrusted || !dataTransfer) return;
+		const fieldId = field?.dataset.tspId;
+		const selection = target instanceof HTMLTextAreaElement ? surfacePasteSelection(target) : {};
+		const tracePaste = isPasteTraceEnabled();
+		if (tracePaste) pasteTrace(`terminal-paste pane=${this.blockId} event=${e.timeStamp}`);
+		// Clipboard data expires with the event. Start extraction before waiting for earlier writes.
+		const items = terminalClipboardItems(dataTransfer);
+		if (items.length === 0) return;
+		const previous = this.pendingPaste;
+		const write = (async () => {
+			if (previous) await previous;
+			for (const data of items) {
+				const text = data.image ? (await createTempFileFromBlob(data.image)) + " " : data.text;
+				const host = this.tspHost;
+				if (host?.getSnapshot().activeSurfaceId !== surfaceId) return;
+				if (!text) continue;
+				if (tracePaste) {
+					const kind = data.image ? "image" : "text";
+					pasteTrace(`terminal-paste-send pane=${this.blockId} event=${e.timeStamp} kind=${kind}`);
 				}
-				if (data.text) {
-					this.terminal.paste(data.text);
+				if (fieldId && host?.supportsSurfaceInput()) {
+					if (!host.getSnapshot().surfaces.find(surface => surface.id === surfaceId)?.nodes.has(fieldId)) return;
+					host.sendEvent({ ev: "paste", sf: surfaceId, id: fieldId, text, ...(data.image ? {} : selection) });
+				} else {
+					this.terminal.paste(text);
 				}
 			}
-		} catch (err) {
-			console.error("Paste error:", err);
-		} finally {
-			setTimeout(() => {
-				this.pasteActive = false;
-			}, 30);
-		}
+		})().catch(error => console.error("Paste error:", error));
+		this.pendingPaste = write;
+		await write;
+		if (this.pendingPaste === write) this.pendingPaste = undefined;
 	}
 
 	getScrollbackContent(): string {

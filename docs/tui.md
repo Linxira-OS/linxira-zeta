@@ -95,14 +95,17 @@ assigned to one side instead of guessed at:
 | `send o`, no `[tsp] open surface` | no surface                              | terminal dropped the open: host parser/validation issue.                                                    |
 | `send o`                          | `[tsp] open surface`, but no visible UI | terminal accepted the surface; renderer/mount/layout issue.                                                 |
 
-A TSP reply may legitimately arrive just after the terminal answers the
-batch's DA1 sentinel; the guest waits a short grace period before falling back
-to the ANSI renderer. On ConPTY, the guest advertises a private `paste`
-extension: the host wraps only those replies in a bracketed paste so the
-stock ConPTY forwards them; upstream Tern/OMP guests keep the standard raw
-OSC/APC transport. Real Tern bundles its own ConPTY, so the guest sends it APC (OSC 877 is terminal to program only); other ConPTY hosts and Zeta Terminal builds get OSC 877 guest output. `TSP` handshake logs also say `hello confirmed`,
-`hello not confirmed`, or `unsupported protocol version`, so the recorder and
-the terminal log share the same decision point.
+A TSP reply may arrive after the terminal answers the DA1 probe. The guest
+waits briefly for the reply before falling back to ANSI. Local Windows panes
+transport the escape bytes of each OSC 877 reply as Win32 Unicode input records
+so stock ConPTY passes them through. The guest's input decoder restores the
+OSC reply. Real Tern uses its bundled ConPTY, so the guest sends it APC. The
+logs distinguish `hello confirmed`, `hello not confirmed`, and `unsupported
+protocol version`.
+
+On Windows, a guest that sends only APC may fall back to ANSI. OMP v19.4.1 did so in the stock ConPTY used by the Windows trial. ConPTY dropped the guest's APC output before Terminal could receive the hello. The bundled `zetacode` uses OSC 877 for local Windows panes.
+
+Native pickers, Settings, dialogs, app-screen overlays and closable pages render a move grip next to their close control. Dragging translates the panel inside the Terminal window with pointer capture, clamped to the viewport; it is an in-app position, not a separate OS window. The grip does not trigger the panel's own click action.
 
 ## Component model (`@linxiraos/pi-tui`)
 
@@ -260,6 +263,21 @@ export default function extension(pi: ExtensionAPI): void {
 	});
 }
 ```
+
+## Composer and activity in Zeta Terminal
+
+Click open water in a fresh conversation to feed nearby fish. The composer
+keeps focus while the aquarium runs. Use `Shift+Enter` for a new line and
+`Enter` to send. Paste text or images with the terminal's Paste command.
+
+Click the model at the lower left to search or filter by provider. Select a
+model to preview its effort settings, then press Enter or double-click to apply.
+The current draft stays in the composer.
+
+Click a running subagent's name in the transcript, sidebar, or status above
+the composer to open its Activity page. The page lists its current and recent
+actions, and an action can open the subagent transcript at the recorded entry.
+A completion percentage appears when the subagent reports an estimate.
 
 ## Ambient mode
 

@@ -4,7 +4,7 @@ import type { AgentMessage } from "@linxiraos/pi-agent-core";
 import type { AssistantMessage, ImageContent, Usage } from "@linxiraos/pi-ai";
 import { getStreamingPartialJson } from "@linxiraos/pi-ai/utils/block-symbols";
 import { providerActiveNotice } from "@linxiraos/pi-catalog/compat/auth";
-import { jsx } from "@linxiraos/pi-tui";
+import { batch, jsx } from "@linxiraos/pi-tui";
 import { logger } from "@linxiraos/pi-utils";
 import { settings } from "../../config/settings";
 import { InternalUrlRouter } from "../../internal-urls";
@@ -1036,13 +1036,15 @@ export class UiHelpers {
 			// the direct renderer-change rebuild does.
 			const staleRendererRows = this.#textRendererSetChangedDuringReplay && this.#chatRenderedBeforeReplay;
 			this.#textRendererSetChangedDuringReplay = false;
-			transcript.commit({
-				preserve: options.preserveExistingChat === true,
-				history: options.clearTerminalHistory === true || staleRendererRows,
+			batch(() => {
+				transcript.commit({
+					preserve: options.preserveExistingChat === true,
+					history: options.clearTerminalHistory === true || staleRendererRows,
+				});
+				committed = true;
+				options.onCommit?.(context);
 			});
 			this.#lastStatus = undefined;
-			committed = true;
-			options.onCommit?.(context);
 
 			// Show compaction info if session was compacted.
 			let compactionCount = 0;

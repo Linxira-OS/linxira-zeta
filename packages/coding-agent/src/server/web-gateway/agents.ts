@@ -23,6 +23,7 @@ import { getAgentDir } from "@linxiraos/pi-utils/dirs";
 import type { AgentProfileOptions } from "../../agent-profile";
 import type { ImControlParams, ImControlResult } from "../../channels/im-control";
 import { approveRemotePlan } from "../../channels/plan-approval";
+import { Settings } from "../../config/settings";
 import type { BashResult } from "../../exec/bash-executor";
 import { type AskDialogAnswer, parseAskDialogResponse } from "../../extensibility/extensions/ask-dialog-response";
 import { getSessionSlashCommands } from "../../extensibility/extensions/get-commands-handler";
@@ -42,15 +43,18 @@ import { type BackendLoopState, LoopContinuationController } from "../../loop/co
 import type { GoalModeState } from "../../goals/state";
 import type { LocalProtocolOptions } from "../../internal-urls";
 import type { PlanModeState } from "../../plan-mode/state";
+import { sameResumePath } from "../../resume/paths";
 import { createAgentSession } from "../../sdk";
 import { type AgentSession, type ModeId } from "../../session/agent-session";
 import { attachStudioTimeTravel } from "../studio-host/services/time-travel-boundary";
 import type { AgentSessionEvent } from "../../session/agent-session-events";
 import type { SessionClient } from "../../session/session-entries";
 import { SESSION_CLIENT_HEADER, clientFromHeaderValue } from "../../session/session-client";
+import { rescopeSessionToCwd } from "../../session/cwd-rescope";
 import { SessionManager } from "../../session/session-manager";
 import type { SessionOrigin } from "../../session/session-origin";
 import { type TodoPhase } from "../../tools/details/todo";
+import { resolveShellDirectory, stripOuterDoubleQuotes } from "../../tools/path-utils";
 import { PROPOSE_DEVICE_NAME } from "../../tools/xd-url";
 import type { ConfiguredThinkingLevel } from "../../thinking";
 import { writeDeviceDispatch } from "../../tools/resolve";
@@ -526,6 +530,36 @@ export class AgentSessionWrapper {
 		}
 	}
 
+	/** Change only this hosted session's workspace. Existing jobs retain their launch directory. */
+	async changeCwd(target: string): Promise<string> {
+		const session = this.#inner;
+		const manager = session.sessionManager;
+		const input = stripOuterDoubleQuotes(target.trim());
+		if (!input) throw new Error("Usage: /cd <path>");
+		const cwd = resolveShellDirectory(input, manager.getCwd());
+		if (sameResumePath(cwd, manager.getCwd())) return manager.getCwd();
+		if (session.isStreaming) throw new Error("Wait for the current response to finish before changing directory.");
+		if (!statSync(cwd, { throwIfNoEntry: false })?.isDirectory()) {
+			throw new Error(`Not an existing directory: ${cwd}`);
+		}
+		await session.settings.flush();
+		const previous = manager.captureState();
+		await session.moveSession(cwd);
+		try {
+			const warning = await rescopeSessionToCwd(session, session.settings, manager.getCwd());
+			if (warning) this.#emit({ type: "command_output", text: warning });
+		} catch (error) {
+			await manager.rollbackMove(previous);
+			await rescopeSessionToCwd(session, session.settings, manager.getCwd(), { restore: true });
+			throw error;
+		} finally {
+			this.sessionFile = manager.getSessionFile() ?? null;
+			if (this.sessionFile) cacheSessionPath(this.realSessionId, this.sessionFile);
+			invalidateSessionListCache();
+		}
+		return manager.getCwd();
+	}
+
 	#emitQueuedMessages(): void {
 		const queued = this.#inner.getQueuedMessages();
 		this.#emit({ type: "queue_update", steering: [...queued.steering], followUp: [...queued.followUp] });
@@ -591,6 +625,7 @@ export class AgentSessionWrapper {
 			// idle transition. agent_end is terminal, so drop the stale
 			// not-running fallback that would otherwise double-fire.
 			this.#emitQueuedMessages();
+			invalidateSessionListCache();
 			this.#lastRunningEvent = null;
 			this.updateRunningState();
 		} else if (
@@ -710,6 +745,7 @@ export class AgentSessionWrapper {
 					sessionManager: this.#inner.sessionManager,
 					settings: this.#inner.settings,
 					cwd: this.#inner.sessionManager.getCwd(),
+					changeCwd: target => this.changeCwd(target),
 					images: images as ImageContent[] | undefined,
 					...(language === undefined ? {} : { language }),
 					output: text => this.#emit({ type: "command_output", text }),
@@ -814,17 +850,8 @@ export class AgentSessionWrapper {
 					throw error;
 				}
 			}
-			case "change_cwd": {
-				try {
-					if (!statSync(command.cwd).isDirectory()) throw new Error("not a directory");
-				} catch {
-					throw new Error(`Directory does not exist: ${command.cwd}`);
-				}
-				// A cwd move belongs to the same session. It must not abort a turn,
-				// stop a loop, or end goal/vibe state.
-				await this.#inner.moveSession(command.cwd);
-				return { cwd: this.#inner.sessionManager.getCwd() };
-			}
+			case "change_cwd":
+				return { cwd: await this.changeCwd(command.cwd) };
 			case "python": {
 				if (command.excludeFromContext !== undefined && typeof command.excludeFromContext !== "boolean") {
 					throw new Error("excludeFromContext must be a boolean");
@@ -1543,6 +1570,7 @@ export async function startRpcSession(
 		const { session, setToolUIContext } = await createAgentSession({
 			cwd: manager.getCwd(),
 			agentDir,
+			settings: await (await Settings.init({ cwd: manager.getCwd(), agentDir })).cloneForCwd(manager.getCwd()),
 			sessionManager: manager,
 			subagentEventBus,
 			channelSend: channelHooks?.channelSend,

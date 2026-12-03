@@ -122,6 +122,7 @@ declare global {
         openNativePath(filePath: string): void; // open-native-path
         captureScreenshot(rect: Electron.Rectangle): Promise<string>; // capture-screenshot
         setKeyboardChordMode: () => void; // set-keyboard-chord-mode
+        setTspInputFocus: (focused: boolean) => void;
         clearWebviewStorage: (webContentsId: number) => Promise<void>; // clear-webview-storage
         closeBuilderWindow: () => void; // close-builder-window
         incrementTermCommands: (opts?: { isRemote?: boolean; isWsl?: boolean; isDurable?: boolean }) => void; // increment-term-commands

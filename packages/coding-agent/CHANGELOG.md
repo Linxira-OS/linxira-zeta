@@ -1,5 +1,15 @@
 ## [Unreleased]
 
+- Zeta Terminal's terminal cog menu defaults **Agent rendering** to TUI and can opt into TSP from the same menu (new panes; the default path sets `PI_TUI_NATIVE=0`) and switches the interface language between English and 中文. A first run follows the system language. The packaged Terminal carries a matching `zetacode` and prefers it over PATH, so no npm uninstall is required.
+- Settings → Runtime → Identity (two-factor) and IM pages are mounted again and follow the selected language, including status rows, hints, choice labels and dynamic instance/conversation summaries.
+- Zeta Terminal keeps input focus in the visible conversation. Model search and effort controls work with the keyboard and pointer, and live subagent rows open a dedicated Activity page. See ADR 0110 for the input contract.
+- In Terminal Resume, All projects lists paths by latest activity and shows five conversations per path, with an option to reveal older entries. Saved pins remain visible without changing that order.
+- Native TSP subpages, Git, Model, Resume and Settings close through an upper-right control and carry a grip that moves the panel within the Terminal. Provider marks render their initials instead of a fallback dot, and dialog actions are real buttons in both the plain TUI and TSP. Dialogs keep keyboard and pointer focus while covered cards stay inert, and a committed conversation opens at its latest message without losing a manual scroll.
+- Intermediate tool calls fold into one expandable group that keeps the current file and summed red/green line counts visible; `display.tspToolCards: full` restores full cards. `/hotkeys`, Git help and Settings labels, descriptions and provider-limit copy follow the selected language live. Every visible builtin slash description and the welcome tip body now switch too, with a parity test that blocks an untranslated builtin after a sync.
+- TSP panels consume the active light/dark palette and session accent, blend transparent backgrounds, and fit narrow pickers, Git toolbars and slash descriptions without horizontal page scroll. Picker, Git and expanded tool rows carry table separators, and the open Settings window keeps switching labels and descriptions live after an upstream merge.
+- Attached Resume switches between backend sessions. `/cd` changes the directory for new work while background jobs keep their launch directory and deliver results to their original session. See ADR 0088.
+- Correction to the 19.3.0 notes. The right sidebar is available through `/sidebar`. It is off by default.
+
 ## [1.5.20] - 2026-12-01
 
 ### Fixed

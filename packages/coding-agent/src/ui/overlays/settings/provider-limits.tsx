@@ -8,6 +8,7 @@
  */
 import { type JSXNode, type KeyEvent, signal } from "@linxiraos/pi-tui";
 import type { SettingsHost } from "../../../config/settings-defs";
+import { M } from "../../../i18n";
 import { editLine, type LineState } from "./line-edit";
 import { listKeyId, matchesSelectCancel } from "../../../config/keybindings/matchers";
 import { getKeybindings } from "../../../config/keybindings/keybindings";
@@ -65,10 +66,10 @@ export function createProviderLimitsEditor(
 		const out: Choice[] = ids.map(id => ({
 			value: id,
 			label: id,
-			detail: current[id] === undefined ? "Unlimited" : `Limit: ${current[id]}`,
+			detail: current[id] === undefined ? M.settingsLimitsUnlimited : M.settingsLimitsLimitFmt(String(current[id])),
 		}));
 		if (Object.keys(current).length > 0)
-			out.push({ value: CLEAR_ALL, label: "Clear all limits", detail: "Make every provider unlimited" });
+			out.push({ value: CLEAR_ALL, label: M.settingsLimitsClearAll, detail: M.settingsLimitsClearAllDetail });
 		return out;
 	};
 	const list = signal(choices());

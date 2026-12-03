@@ -1,3 +1,4 @@
+import { ZetaAIIcon } from "@/app/element/zeta-ai-icon";
 import { fireAndForget, makeIconClass } from "@/util/util";
 import { useI18n } from "../../i18n";
 import clsx from "clsx";
@@ -6,6 +7,31 @@ import { Button } from "../element/button";
 import { Input } from "../element/input";
 import { WorkspaceService } from "../store/services";
 import "./workspaceeditor.scss";
+
+export const ZETA_WORKSPACE_ICON = "custom@zeta-logo";
+
+export function WorkspaceIcon({
+    icon,
+    className,
+    color,
+    onClick,
+}: {
+    icon: string;
+    className: string;
+    color?: string;
+    onClick?: () => void;
+}) {
+    const branded = icon === ZETA_WORKSPACE_ICON;
+    return (
+        <i
+            className={clsx(className, branded ? "inline-flex w-[1.25em] justify-center" : makeIconClass(icon, true))}
+            style={color ? { color } : undefined}
+            onClick={onClick}
+        >
+            {branded && <ZetaAIIcon className="size-[1em]" monochrome />}
+        </i>
+    );
+}
 
 interface ColorSelectorProps {
     colors: string[];
@@ -41,22 +67,16 @@ interface IconSelectorProps {
 }
 
 const IconSelector = memo(({ icons, selectedIcon, onSelect, className }: IconSelectorProps) => {
-    const handleIconClick = (icon: string) => {
-        onSelect(icon);
-    };
-
     return (
         <div className={clsx("icon-selector", className)}>
-            {icons.map((icon) => {
-                const iconClass = makeIconClass(icon, true);
-                return (
-                    <i
-                        key={icon}
-                        className={clsx(iconClass, "icon-item", { selected: selectedIcon === icon })}
-                        onClick={() => handleIconClick(icon)}
-                    />
-                );
-            })}
+            {icons.map((icon) => (
+                <WorkspaceIcon
+                    key={icon}
+                    icon={icon}
+                    className={clsx("icon-item", { selected: selectedIcon === icon })}
+                    onClick={() => onSelect(icon)}
+                />
+            ))}
         </div>
     );
 });

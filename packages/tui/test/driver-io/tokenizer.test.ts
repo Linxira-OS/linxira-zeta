@@ -238,6 +238,14 @@ describe("InputTokenizer bracketed paste", () => {
 		expect(pastes).toEqual([""]);
 	});
 
+	it("does not request a clipboard image when an empty wrapper times out", () => {
+		const { log, feed, clock } = setup({ pasteTimeout: 500 });
+		feed("\x1b[200~");
+		clock.advance(500);
+		feed("x");
+		expect(log).toEqual(["x"]);
+	});
+
 	it("keeps escapes and partial end markers inside paste content", () => {
 		const { pastes, seqs, feed } = setup();
 		const content = "before\x1b[31mred\x1b[0m\x1b[201after\x1b";

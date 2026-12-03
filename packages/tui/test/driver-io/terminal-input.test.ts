@@ -489,6 +489,18 @@ describe("ProcessTerminalInput input, resize, title and mouse", () => {
 		]);
 	});
 
+	it("drops empty Zeta Terminal transport pastes while preserving deliberate text", () => {
+		const h = setup({
+			env: { ZETA_TERMINAL: "1", TERM_PROGRAM: "tern" },
+			platform: "win32",
+			conpty: true,
+			nativeWindowsConsole: false,
+		});
+		void h.input.start();
+		h.feed("\x1b[200~\x1b[201~", "\x1b[200~line one\nline two\x1b[201~");
+		expect(h.received).toEqual([{ type: "paste", paste: { text: "line one\nline two" } }]);
+	});
+
 	it("coalesces an unbracketed burst unless the loop was stalled", () => {
 		let stalled = false;
 		const h = setup({ isLoopStalled: () => stalled });

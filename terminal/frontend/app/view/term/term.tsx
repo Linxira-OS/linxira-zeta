@@ -14,7 +14,8 @@ import { RpcApi } from "@/app/store/wshclientapi";
 import { TabRpcClient } from "@/app/store/wshrpcutil";
 import type { TermViewModel } from "@/app/view/term/term-model";
 import { atoms, getOverrideConfigAtom, getSettingsPrefixAtom, WOS } from "@/store/global";
-import { fireAndForget, useAtomValueSafe } from "@/util/util";
+import { isWindows } from "@/util/platformutil";
+import { fireAndForget, isSshConnName, useAtomValueSafe } from "@/util/util";
 import { computeBgStyleFromMeta } from "@/util/waveutil";
 import { ISearchOptions } from "@xterm/addon-search";
 import clsx from "clsx";
@@ -27,7 +28,6 @@ import { TermStickers } from "./termsticker";
 import { TermThemeUpdater } from "./termtheme";
 import { computeTheme, normalizeCursorStyle } from "./termutil";
 import { TermWrap } from "./termwrap";
-import { TermAmbient } from "./tsp/ambient";
 import { TspSurfaceMount } from "./tsp/mount";
 import "./xterm.css";
 
@@ -196,9 +196,12 @@ const TerminalView = ({ blockId, model }: ViewComponentProps<TermViewModel>) => 
 
     const tabModel = useTabModel();
     const termFontSize = jotai.useAtomValue(model.fontSizeAtom);
+    const tspTransparency = jotai.useAtomValue(model.termTransparencyAtom);
     const termDisableInlineImages = jotai.useAtomValue(getOverrideConfigAtom(blockId, "term:disableinlineimages"));
     const fullConfig = globalStore.get(atoms.fullConfigAtom);
-    const connFontFamily = fullConfig.connections?.[blockData?.meta?.connection]?.["term:fontfamily"];
+    const connection = blockData?.meta?.connection ?? "";
+    const conpty = isWindows() && !isSshConnName(connection);
+    const connFontFamily = fullConfig.connections?.[connection]?.["term:fontfamily"];
     const isFocused = jotai.useAtomValue(model.nodeModel.isFocused);
     const isMI = jotai.useAtomValue(tabModel.isTermMultiInput);
     const isBasicTerm = termMode != "vdom" && blockData?.meta?.controller != "cmd"; // needs to match isBasicTerm
@@ -322,6 +325,7 @@ const TerminalView = ({ blockId, model }: ViewComponentProps<TermViewModel>) => 
                 // `term:disablewebgl` to false explicitly.
                 useWebGl: termSettings?.["term:disablewebgl"] === false,
                 enableInlineImages: !termDisableInlineImages,
+                conpty,
                 sendDataHandler: model.sendDataToController.bind(model),
                 nodeModel: model.nodeModel,
                 themeBackground: termBgColor,
@@ -349,7 +353,7 @@ const TerminalView = ({ blockId, model }: ViewComponentProps<TermViewModel>) => 
             rszObs.disconnect();
             setTermWrapInst(null);
         };
-    }, [blockId, termSettings, termFontSize, connFontFamily, termDisableInlineImages]);
+    }, [blockId, termSettings, termFontSize, connFontFamily, termDisableInlineImages, conpty]);
 
     React.useEffect(() => {
         if (termModeRef.current == "vdom" && termMode == "term") {
@@ -400,8 +404,7 @@ const TerminalView = ({ blockId, model }: ViewComponentProps<TermViewModel>) => 
             <TermToolbarVDomNode key="vdom-toolbar" blockId={blockId} model={model} />
             <TermVDomNode key="vdom" blockId={blockId} model={model} />
             <div key="connect-elem" className="term-connectelem" ref={connectElemRef} />
-            <TspSurfaceMount termWrap={termWrapInst} />
-            <TermAmbient termWrap={termWrapInst} />
+            <TspSurfaceMount termWrap={termWrapInst} focused={isFocused && termMode === "term"} transparency={tspTransparency} />
             <NullErrorBoundary debugName="TermLinkTooltip">
                 <TermLinkTooltip termWrap={termWrapInst} />
             </NullErrorBoundary>

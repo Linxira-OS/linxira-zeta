@@ -5,7 +5,6 @@ export const DefaultTermTheme = "default-dark";
 import { RpcApi } from "@/app/store/wshclientapi";
 import { TabRpcClient } from "@/app/store/wshrpcutil";
 import * as TermTypes from "@xterm/xterm";
-import base64 from "base64-js";
 import { colord } from "colord";
 
 export type GenClipboardItem = { text?: string; image?: Blob };
@@ -95,244 +94,39 @@ export async function createTempFileFromBlob(blob: Blob): Promise<string> {
     const random = Math.random().toString(36).substring(2, 8);
     const filename = `waveterm_paste_${timestamp}_${random}.${ext}`;
 
-    const arrayBuffer = await new Promise<ArrayBuffer>((resolve, reject) => {
-        const reader = new FileReader();
-        reader.onload = () => resolve(reader.result as ArrayBuffer);
-        reader.onerror = reject;
-        reader.readAsArrayBuffer(blob);
-    });
-
-    const base64Data = base64.fromByteArray(new Uint8Array(arrayBuffer));
+    const reader = new FileReader();
+    const { promise, resolve, reject } = Promise.withResolvers<string>();
+    reader.onload = () => {
+        if (typeof reader.result === "string") resolve(reader.result);
+        else reject(new Error("Unable to encode clipboard image"));
+    };
+    reader.onerror = () => reject(reader.error);
+    reader.readAsDataURL(blob);
+    const encoded = await promise;
 
     // Write image to temp file and get path
     const tempPath = await RpcApi.WriteTempFileCommand(TabRpcClient, {
         filename,
-        data64: base64Data,
+        data64: encoded.slice(encoded.indexOf(",") + 1),
     });
 
     return tempPath;
 }
 
-/**
- * Extracts text or image data from a ClipboardItem using prioritized extraction modes.
- *
- * Mode 1 (Images): If image types are present, returns the first image
- * Mode 2 (Plain Text): If text/plain, text/plain;*, or "text" is found
- * Mode 3 (HTML): If text/html is found, extracts text content via DOM
- * Mode 4 (Generic): If empty string or null type exists
- *
- * @param item - ClipboardItem to extract data from
- * @returns Object with either text or image, or null if no supported content found
- */
-export async function extractClipboardData(item: ClipboardItem): Promise<GenClipboardItem | null> {
-    // Mode #1: Check for image first
-    const imageTypes = item.types.filter((type) => type.startsWith("image/"));
-    if (imageTypes.length > 0) {
-        const blob = await item.getType(imageTypes[0]);
-        return { image: blob };
+/** Snapshot a paste during dispatch, preferring actual image files over their text aliases. */
+export function terminalClipboardItems(clipboard: DataTransfer): GenClipboardItem[] {
+    const images: GenClipboardItem[] = [];
+    for (const item of clipboard.items) {
+        if (item.kind !== "file" || !item.type.startsWith("image/")) continue;
+        const image = item.getAsFile();
+        if (image) images.push({ image });
     }
-
-    // Mode #2: Try text/plain, text/plain;*, or "text"
-    const plainTextType = item.types.find((t) => t === "text" || t === "text/plain" || t.startsWith("text/plain;"));
-    if (plainTextType) {
-        const blob = await item.getType(plainTextType);
-        const text = await blob.text();
-        return text ? { text } : null;
-    }
-
-    // Mode #3: Try text/html - extract text via DOM
-    const htmlType = item.types.find((t) => t === "text/html" || t.startsWith("text/html;"));
-    if (htmlType) {
-        const blob = await item.getType(htmlType);
-        const html = await blob.text();
-        if (!html) {
-            return null;
-        }
-        const tempDiv = document.createElement("div");
-        tempDiv.innerHTML = html;
-        const text = tempDiv.textContent || "";
-        return text ? { text } : null;
-    }
-
-    // Mode #4: Try empty string or null type
-    const genericType = item.types.find((t) => t === "");
-    if (genericType != null) {
-        const blob = await item.getType(genericType);
-        const text = await blob.text();
-        return text ? { text } : null;
-    }
-
-    return null;
-}
-
-/**
- * Finds the first DataTransferItem matching the specified kind and type predicate.
- *
- * @param items - The DataTransferItemList to search
- * @param kind - The kind to match ("file" or "string")
- * @param typePredicate - Function that returns true if the type matches
- * @returns The first matching DataTransferItem, or null if none found
- */
-function findFirstDataTransferItem(
-    items: DataTransferItemList,
-    kind: string,
-    typePredicate: (type: string) => boolean
-): DataTransferItem | null {
-    for (let i = 0; i < items.length; i++) {
-        const item = items[i];
-        if (item.kind === kind && typePredicate(item.type)) {
-            return item;
-        }
-    }
-    return null;
-}
-
-/**
- * Finds all DataTransferItems matching the specified kind and type predicate.
- *
- * @param items - The DataTransferItemList to search
- * @param kind - The kind to match ("file" or "string")
- * @param typePredicate - Function that returns true if the type matches
- * @returns Array of matching DataTransferItems
- */
-function findAllDataTransferItems(
-    items: DataTransferItemList,
-    kind: string,
-    typePredicate: (type: string) => boolean
-): DataTransferItem[] {
-    const results: DataTransferItem[] = [];
-    for (let i = 0; i < items.length; i++) {
-        const item = items[i];
-        if (item.kind === kind && typePredicate(item.type)) {
-            results.push(item);
-        }
-    }
-    return results;
-}
-
-/**
- * Extracts clipboard data from a DataTransferItemList using prioritized extraction modes.
- *
- * The function uses a hierarchical approach to determine what data to extract:
- *
- * Mode 1 (Image Files): If any image file items are present, extracts only image files
- * - Returns array of {image: Blob} for each image/* MIME type
- * - Ignores all non-image items when image files are present
- * - Non-image files (e.g., PDFs) allow fallthrough to text modes
- *
- * Mode 2 (Plain Text): If text/plain is found (and no image files)
- * - Returns single-item array with first text/plain content as {text: string}
- * - Matches: "text", "text/plain", or types starting with "text/plain"
- *
- * Mode 3 (HTML): If text/html is found (and no image files or plain text)
- * - Extracts text content from first HTML item using DOM parsing
- * - Returns single-item array as {text: string}
- *
- * Mode 4 (Generic String): If string item with empty/null type exists
- * - Returns first string item with no type identifier
- * - Returns single-item array as {text: string}
- *
- * @param items - The DataTransferItemList to process
- * @returns Array of GenClipboardItem objects, or empty array if no supported content found
- */
-export async function extractDataTransferItems(items: DataTransferItemList): Promise<GenClipboardItem[]> {
-    // Mode #1: If image files are present, only extract image files
-    const imageFiles = findAllDataTransferItems(items, "file", (type) => type.startsWith("image/"));
-    if (imageFiles.length > 0) {
-        const results: GenClipboardItem[] = [];
-        for (const item of imageFiles) {
-            const blob = item.getAsFile();
-            if (blob) {
-                results.push({ image: blob });
-            }
-        }
-        return results;
-    }
-
-    // Mode #2: If text/plain is present, only extract the first text/plain
-    const plainTextItem = findFirstDataTransferItem(
-        items,
-        "string",
-        (type) => type === "text" || type === "text/plain" || type.startsWith("text/plain;")
-    );
-    if (plainTextItem) {
-        return new Promise((resolve) => {
-            plainTextItem.getAsString((text) => {
-                resolve(text ? [{ text }] : []);
-            });
-        });
-    }
-
-    // Mode #3: If text/html is present, extract text from first HTML
-    const htmlItem = findFirstDataTransferItem(
-        items,
-        "string",
-        (type) => type === "text/html" || type.startsWith("text/html;")
-    );
-    if (htmlItem) {
-        return new Promise((resolve) => {
-            htmlItem.getAsString((html) => {
-                if (!html) {
-                    resolve([]);
-                    return;
-                }
-                const tempDiv = document.createElement("div");
-                tempDiv.innerHTML = html;
-                const text = tempDiv.textContent || "";
-                resolve(text ? [{ text }] : []);
-            });
-        });
-    }
-
-    // Mode #4: If there's a string item with empty/null type, extract first one
-    const genericStringItem = findFirstDataTransferItem(items, "string", (type) => type === "" || type == null);
-    if (genericStringItem) {
-        return new Promise((resolve) => {
-            genericStringItem.getAsString((text) => {
-                resolve(text ? [{ text }] : []);
-            });
-        });
-    }
-
-    return [];
-}
-
-/**
- * Extracts all clipboard data from a ClipboardEvent using multiple fallback methods.
- * Tries ClipboardEvent.clipboardData.items first, then Clipboard API, then simple getData().
- *
- * @param e - The ClipboardEvent (optional)
- * @returns Array of objects containing text and/or image data
- */
-export async function extractAllClipboardData(e?: ClipboardEvent): Promise<Array<GenClipboardItem>> {
-    const results: Array<GenClipboardItem> = [];
-
-    try {
-        // First try using ClipboardEvent.clipboardData.items
-        if (e?.clipboardData?.items) {
-            return await extractDataTransferItems(e.clipboardData.items);
-        }
-
-        // Fallback: Try Clipboard API
-        const clipboardItems = await navigator.clipboard.read();
-        for (const item of clipboardItems) {
-            const data = await extractClipboardData(item);
-            if (data) {
-                results.push(data);
-            }
-        }
-        return results;
-    } catch (err) {
-        console.error("Clipboard read error:", err);
-        // Final fallback: simple text paste
-        if (e?.clipboardData) {
-            const text = e.clipboardData.getData("text/plain");
-            if (text) {
-                results.push({ text });
-            }
-        }
-        return results;
-    }
+    if (images.length > 0) return images;
+    const plain = clipboard.types.find(type => type === "text" || type.startsWith("text/plain"));
+    const html = clipboard.types.find(type => type.startsWith("text/html"));
+    let text = clipboard.getData(plain ?? "text/plain");
+    if (!text && html) text = new DOMParser().parseFromString(clipboard.getData(html), "text/html").body.textContent ?? "";
+    return text ? [{ text }] : [];
 }
 
 /**

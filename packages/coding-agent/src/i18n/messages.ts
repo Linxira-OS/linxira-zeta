@@ -633,6 +633,7 @@ export interface Messages {
 	resumeNoMatchFmt: string; // No conversations match “%s”
 	resumeMoreProjectsFmt: string; // + %d more projects
 	resumeMoreConversationsFmt: string; // + %d more conversations
+	resumeShowMoreFmt: string; // Show more (%d)
 	resumeLoading: string; // Loading conversations…
 	resumeCurrentLabel: string; // current
 	resumePinnedLabel: string; // pinned
@@ -3329,6 +3330,8 @@ export interface Messages {
 	sidebarSubagents: string; // Subagents panel title
 	sidebarAgents: string; // Agents header
 	sidebarRunning: string; // Running count label
+	sidebarMoreAgentsFmt: (count: number) => string;
+	sidebarFewerAgents: string;
 	sidebarMcp: string; // MCP panel title
 	sidebarMcpServersFmt: (count: number) => string; // N MCP servers
 	sidebarDetached: string; // Detached HEAD label
@@ -3433,10 +3436,106 @@ export interface Messages {
 	settingsWhileOn: string;
 	settingsWhileOff: string;
 	settingsEdit: string;
+	settingsSearch: string;
+	settingsLoadingPlugins: string;
+	settingsPreviewUnavailable: string;
+	settingsFooterSearch: string;
+	settingsFooterBody: string;
+	settingsFooterSections: string;
+	settingsFooterDefault: string;
 	runtimeServeMissing: string;
 	runtimeServeVersionFmt: (serve: string, cli: string) => string;
 	runtimeServeLocalOnly: string;
 	runtimeServeStartFailedFmt: (reason: string) => string;
+	hotkeysSheetTitle: string;
+	hotkeyColKey: string;
+	hotkeyColAction: string;
+	hotkeyClose: string;
+	hotkeyDisabled: string;
+	hotkeyGroupNavigation: string;
+	hotkeyGroupEditing: string;
+	hotkeyGroupOther: string;
+	hotkeyMoveCursorFmt: (key: string) => string;
+	hotkeyMoveByWord: string;
+	hotkeyLineStart: string;
+	hotkeyLineEnd: string;
+	hotkeySend: string;
+	hotkeyNewLine: string;
+	hotkeyDeleteWordBack: string;
+	hotkeyDeleteToStart: string;
+	hotkeyDeleteToEnd: string;
+	hotkeyCopyLine: string;
+	hotkeyCopyPrompt: string;
+	hotkeyTabComplete: string;
+	hotkeyInterrupt: string;
+	hotkeyClearOrExit: string;
+	hotkeyDeleteForwardOrExit: string;
+	hotkeyExit: string;
+	hotkeySuspend: string;
+	hotkeyResetDisplay: string;
+	hotkeyTranscriptPage: string;
+	hotkeyTranscriptStartEnd: string;
+	hotkeyTranscriptSearch: string;
+	hotkeyTranscriptCopy: string;
+	hotkeyThinkingCycle: string;
+	hotkeyModelCycle: string;
+	hotkeyModelCycleBack: string;
+	hotkeyModelTemporary: string;
+	hotkeyModelRoles: string;
+	hotkeyPlanToggle: string;
+	hotkeyHistorySearch: string;
+	hotkeyToolsExpand: string;
+	hotkeyToolsActivity: string;
+	hotkeyLinksHint: string;
+	hotkeyAskHide: string;
+	hotkeyAskNote: string;
+	hotkeyApprovalApprove: string;
+	hotkeyThinkingToggle: string;
+	hotkeyExternalEditor: string;
+	hotkeyLocalOpen: string;
+	hotkeyRetry: string;
+	hotkeyPasteImage: string;
+	hotkeySpeechPushToTalk: string;
+	hotkeySpeechDisabled: string;
+	hotkeyLiveVoice: string;
+	hotkeyAgentHub: string;
+	hotkeyIssueRef: string;
+	hotkeyPromptActions: string;
+	hotkeySlashCommands: string;
+	hotkeyBash: string;
+	hotkeyBashExcluded: string;
+	hotkeyPython: string;
+	hotkeyPythonExcluded: string;
+	gitHelpGroupMove: string;
+	gitHelpGroupStage: string;
+	gitHelpGroupView: string;
+	gitHelpGroupCommit: string;
+	gitHelpColKeys: string;
+	gitHelpMoveSelection: string;
+	gitHelpFold: string;
+	gitHelpOpenFile: string;
+	gitHelpSwitchPane: string;
+	gitHelpNextFile: string;
+	gitHelpNextChange: string;
+	gitHelpFirstLast: string;
+	gitHelpStageRow: string;
+	gitHelpStageHunk: string;
+	gitHelpSelectLines: string;
+	gitHelpDiscardHunk: string;
+	gitHelpDiscardFile: string;
+	gitHelpCycleView: string;
+	gitHelpViewModes: string;
+	gitHelpWrap: string;
+	gitHelpWhitespace: string;
+	gitHelpPaths: string;
+	gitHelpRefresh: string;
+	gitHelpCommitMessage: string;
+	gitHelpLeaveField: string;
+	gitHelpQuit: string;
+	settingsLimitsUnlimited: string;
+	settingsLimitsLimitFmt: (value: string) => string;
+	settingsLimitsClearAll: string;
+	settingsLimitsClearAllDetail: string;
 }
 
 export { M } from "./index";

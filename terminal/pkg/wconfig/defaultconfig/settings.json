@@ -3,6 +3,7 @@
     "app:tabbar": "top",
     "app:confirmquit": true,
     "app:hideaibutton": true,
+    "agent:renderer": "tui",
     "term:showsplitbuttons": false,
     "app:disablectrlshiftarrows": false,
     "app:disablectrlshiftdisplay": false,

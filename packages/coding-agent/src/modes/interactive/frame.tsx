@@ -528,7 +528,7 @@ export class AppFrame {
 
 	/** The welcome card at the top of the transcript (no-op when shown or quiet). */
 	showWelcome(): void {
-		if (this.welcomeBlock || this.#quiet()) return;
+		if (this.welcomeBlock || this.#quiet() || !this.shell.ambient.blank()) return;
 		// The card sits between blank rows, apart from the screen's top and from what follows.
 		this.welcomeBlock = this.shell.transcript.append(
 			() => {

@@ -18,10 +18,11 @@ import { Workspace } from "@/app/workspace/workspace";
 import { t, useI18n } from "../i18n";
 import { getLayoutModelForStaticTab } from "@/layout/index";
 import { ContextMenuModel } from "@/store/contextmenu";
-import { atoms, createBlock, getSettingsPrefixAtom, refocusNode } from "@/store/global";
+import { atoms, createBlock, getApi, getSettingsPrefixAtom, refocusNode } from "@/store/global";
 import { appHandleKeyDown, keyboardMouseDownHandler } from "@/store/keymodel";
 import { getElemAsStr } from "@/util/focusutil";
 import * as keyutil from "@/util/keyutil";
+import { isPasteTraceEnabled, pasteTrace } from "@/util/paste-trace";
 import { PLATFORM } from "@/util/platformutil";
 import * as util from "@/util/util";
 import clsx from "clsx";
@@ -285,16 +286,58 @@ const MacOSFirstClickHandler = () => {
 const AppKeyHandlers = () => {
     useEffect(() => {
         const staticKeyDownHandler = keyutil.keydownWrapper(appHandleKeyDown);
+        let tspFocused = false;
+        const updateTspFocus = (target: EventTarget | null) => {
+            const focused = target instanceof Element && !!target.closest('[data-tsp-input="true"]');
+            if (focused === tspFocused) return;
+            tspFocused = focused;
+            getApi().setTspInputFocus(focused);
+        };
+        const focusIn = (event: FocusEvent) => updateTspFocus(event.target);
+        const focusOut = (event: FocusEvent) => updateTspFocus(event.relatedTarget);
+        // Removing a focused TSP field does not always fire focusout; recalibrate
+        // before the menu treats the next chord as an app shortcut.
+        const focusCheck = () => updateTspFocus(document.activeElement);
+        const blurCheck = () => updateTspFocus(null);
         const staticMouseDownHandler = (e: MouseEvent) => {
             keyboardMouseDownHandler(e);
             GlobalModel.getInstance().setIsActive();
         };
         document.addEventListener("keydown", staticKeyDownHandler);
+        document.addEventListener("keydown", focusCheck, true);
+        window.addEventListener("blur", blurCheck);
         document.addEventListener("mousedown", staticMouseDownHandler);
-
+        document.addEventListener("focusin", focusIn);
+        document.addEventListener("focusout", focusOut);
         return () => {
             document.removeEventListener("keydown", staticKeyDownHandler);
+            document.removeEventListener("keydown", focusCheck, true);
+            window.removeEventListener("blur", blurCheck);
             document.removeEventListener("mousedown", staticMouseDownHandler);
+            document.removeEventListener("focusin", focusIn);
+            document.removeEventListener("focusout", focusOut);
+        };
+    }, []);
+
+    useEffect(() => {
+        if (!isPasteTraceEnabled()) return;
+        const onPaste = (event: ClipboardEvent) => {
+            const target = event.target instanceof Element ? event.target : null;
+            const surface = target?.closest(".xterm") ? "xterm" : target?.closest(".tsp-surface") ? "tsp" : "app";
+            const types = event.clipboardData?.types ?? [];
+            pasteTrace(
+                `dom-paste event=${event.timeStamp} surface=${surface} target=${target?.localName ?? "none"} trusted=${event.isTrusted} focused=${document.hasFocus()} text=${types.includes("text/plain")} files=${event.clipboardData?.files.length ?? 0}`
+            );
+        };
+        const onFocusChange = (event: FocusEvent) => pasteTrace(`window-${event.type}`);
+        document.addEventListener("paste", onPaste, true);
+        window.addEventListener("focus", onFocusChange);
+        window.addEventListener("blur", onFocusChange);
+        pasteTrace("renderer-trace-ready");
+        return () => {
+            document.removeEventListener("paste", onPaste, true);
+            window.removeEventListener("focus", onFocusChange);
+            window.removeEventListener("blur", onFocusChange);
         };
     }, []);
     return null;

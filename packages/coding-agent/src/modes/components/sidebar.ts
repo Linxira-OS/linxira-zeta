@@ -11,7 +11,7 @@
  */
 import { type JSXNode, UiNode } from "@linxiraos/pi-tui";
 import { currentTheme } from "@linxiraos/pi-tui/theme/runtime";
-import type { TspTone } from "@linxiraos/pi-wire";
+import { toolIntentLabel, type TspAgentProps, type TspTone } from "@linxiraos/pi-wire";
 import { M } from "../../i18n";
 import { settings } from "../../config/settings";
 import { isClosedTodo, selectCollapsedTodos, type TodoItem, type TodoPhase } from "../../tools/details/todo";
@@ -42,6 +42,8 @@ export interface SidebarSources {
 	session: SidebarSessionSource;
 	/** Detached-subagent registry snapshot provider. */
 	subagents?: () => ObservableSession[];
+	/** Show the selected subagent's activity page. */
+	openSubagentActivity?: (id: string) => void;
 	/** Live MCP server health sets. */
 	mcp?: SidebarMcpSource;
 	/** Cached Git snapshot provider; `null` hides the Git widget (no repo / error). */
@@ -75,27 +77,12 @@ function row(text: string, tone: TspTone, role: string): UiNode {
 	return new UiNode("text", { text, tone, role, truncate: "end" });
 }
 
-/** Status glyph and tone of a detached subagent. */
-function subagentStatus(session: ObservableSession): { glyph: string; tone: TspTone } {
-	const symbols = currentTheme().symbols;
-	switch (session.status) {
-		case "active":
-			return { glyph: symbols.symbol("status.running"), tone: "success" };
-		case "completed":
-			return { glyph: symbols.symbol("status.success"), tone: "muted" };
-		case "failed":
-			return { glyph: symbols.symbol("status.error"), tone: "error" };
-		case "aborted":
-			return { glyph: symbols.symbol("status.aborted"), tone: "neutral" };
-	}
-}
-
-/** The row's plain text: the status glyph plus the label and current activity. */
-function subagentLabel(session: ObservableSession): string {
-	const activity = session.progress?.currentTool ?? session.progress?.assignment ?? session.description;
-	const suffix = activity === undefined || activity === "" ? "" : ` · ${activity}`;
-	return `${subagentStatus(session).glyph} ${session.label}${suffix}`;
-}
+const agentStatus: Record<ObservableSession["status"], TspAgentProps["status"]> = {
+	active: "running",
+	completed: "done",
+	failed: "failed",
+	aborted: "aborted",
+};
 
 /** The task row's plain text. */
 function todoLabel(todo: TodoItem): string {
@@ -279,11 +266,40 @@ function createBuiltinWidgets(sources: SidebarSources): SidebarWidget[] {
 			build: () => {
 				const panel = subagentPanel(sources.subagents);
 				if (!panel) return null;
-				const children: JSXNode[] = [row(panel.header, "muted", "zeta.sidebar.subagents.header")];
-				for (const session of panel.rows) {
-					children.push(row(subagentLabel(session), subagentStatus(session).tone, "zeta.sidebar.subagents.item"));
-				}
-				return new UiNode("col", { role: "zeta.sidebar.subagents", children });
+				return new UiNode("col", {
+					role: "zeta.sidebar.subagents",
+					children: [
+						row(panel.header, "muted", "zeta.sidebar.subagents.header"),
+						...panel.rows.map(session => {
+							const progress = session.progress;
+							const running = session.status === "active";
+							return new UiNode("agent", {
+								key: session.id,
+								role: "zeta.sidebar.subagents.item",
+								name: session.label,
+								status: agentStatus[session.status],
+								task: progress?.stage ?? session.description ?? progress?.assignment,
+								tool:
+									running && progress?.currentTool
+										? {
+												name: progress.currentTool,
+												intent: progress.currentToolIntent
+													? toolIntentLabel(progress.currentToolIntent)
+													: undefined,
+											}
+										: undefined,
+								stats:
+									running && progress?.completionPercent !== undefined
+										? { done: progress.completionPercent / 100 }
+										: undefined,
+								actions: sources.openSubagentActivity ? { click: "activity" } : undefined,
+								onAction: (act: string) => {
+									if (act === "activity") sources.openSubagentActivity?.(session.id);
+								},
+							});
+						}),
+					],
+				});
 			},
 		},
 		{
@@ -332,7 +348,7 @@ function createBuiltinWidgets(sources: SidebarSources): SidebarWidget[] {
 
 interface RegisteredWidget {
 	widget: SidebarWidget;
-	/** Built-ins ignore the `tui.sidebar.widgets` gate. */
+	/** Built-ins ignore the `tui.sidebarWidgets` gate. */
 	builtin: boolean;
 }
 
@@ -341,11 +357,9 @@ interface RegisteredWidget {
  * {@link build} into its own slot; the tree is plain TSP nodes.
  */
 export class SidebarComponent {
-	readonly #sources: SidebarSources;
 	#widgets = new Map<string, RegisteredWidget>();
 
 	constructor(sources: SidebarSources) {
-		this.#sources = sources;
 		for (const widget of createBuiltinWidgets(sources)) {
 			this.#widgets.set(widget.id, { widget, builtin: true });
 		}

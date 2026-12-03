@@ -22,26 +22,31 @@ import {
 	sheetHit,
 } from "@linxiraos/pi-tui/term/painters/picker";
 import { padTo, truncate, visibleWidth } from "@linxiraos/pi-tui/text/width";
+import { truncateResumePath } from "../../../modes/view-model/overlays/resume-tree";
 import { replaceTabs } from "../../../utils/text-width";
 import { paintHookPanel } from "./hook";
 import type { TspPickerProps } from "@linxiraos/pi-wire";
 import { caretField } from "./common";
 
 /** One session row. */
-export type SessionsLookRow = {
-	readonly id: string;
-	/** The session's title; empty when it has none (its first message then heads the row). */
-	readonly title: string;
-	readonly first: string;
-	readonly age: string;
-	readonly size: string;
-	readonly current: boolean;
-	readonly pinned: boolean;
-	readonly status?: string;
-	readonly fork: boolean;
-	/** The session's folder; empty when the picker does not show folders. */
-	readonly cwd: string;
-};
+export type SessionsLookRow =
+	| { readonly id: string; readonly more: string }
+	| {
+			readonly id: string;
+			/** The session's title; empty when it has none (its first message then heads the row). */
+			readonly title: string;
+			readonly first: string;
+			readonly age: string;
+			readonly size: string;
+			readonly current: boolean;
+			readonly pinned: boolean;
+			readonly status?: string;
+			readonly fork: boolean;
+			/** The session's folder; empty when the picker does not show folders. */
+			readonly cwd: string;
+			/** Heading before the first session of an all-projects group. */
+			readonly group?: { readonly label: string; readonly count: number };
+	  };
 
 /** The look's term facts. */
 export type SessionsLookTerm = PickerTerm & {
@@ -49,6 +54,7 @@ export type SessionsLookTerm = PickerTerm & {
 	readonly title: string;
 	readonly field: { readonly text: string; readonly cursor: number };
 	readonly sessions: readonly SessionsLookRow[];
+	readonly grouped?: boolean;
 	readonly message?: { readonly kind: "loading" | "error"; readonly text: string };
 	/** The session a delete waits on, and the highlighted answer. */
 	readonly confirm?: { readonly name: string; readonly answer: "yes" | "no" };
@@ -72,9 +78,6 @@ const STATUS: Readonly<Record<string, SessionStatusLook>> = {
 	error: ["error", "status.error", "error"],
 	pending: ["accent", "status.pending", "pending"],
 };
-
-/** Rows a session takes: its heading, its first message under a title, its facts and the blank after. */
-const rowHeight = (row: SessionsLookRow): number => (row.title ? 4 : 3);
 
 /**
  * The sessions shown: as many whole ones around `selected` as fit `budget` rows. A list that just
@@ -135,13 +138,14 @@ function listRows(
 ) {
 	const theme = cx.theme;
 	const rows: string[] = [];
-	const ids: string[] = [];
+	const targets: ({ item: string } | { act: string } | undefined)[] = [];
 	const sessions = term.sessions;
 	const selectedIndex = sessions.findIndex(row => row.id === selectedId);
 	const key = `${term.title}\0${term.field.text}`;
 	const state = pickerState<{ start: number; key: string } | null>(node, PICKER_WINDOW, () => null);
 	const last = state.peek();
-	const heights = sessions.map(rowHeight);
+	const grouped = term.grouped === true;
+	const heights = sessions.map(row => ("more" in row ? 1 : grouped ? (row.group ? 2 : 1) : row.title ? 4 : 3));
 	const window = sessionWindow(
 		heights,
 		selectedIndex,
@@ -157,10 +161,29 @@ function listRows(
 		const row = sessions[i]!;
 		const selected = i === selectedIndex;
 		const lead = selected ? theme.style("accent", `${theme.symbols.symbol("nav.cursor")} `) : "  ";
+		if ("more" in row) {
+			targets[rows.length] = { act: row.id };
+			rows.push(`${lead}${theme.style("accent", truncate(row.more, Math.max(0, rowWidth - 2)))}`);
+			continue;
+		}
+		if (grouped && row.group) {
+			const count = `[${row.group.count}]`;
+			const label = truncateResumePath(replaceTabs(row.group.label), Math.max(0, rowWidth - count.length - 1));
+			rows.push(truncate(`${theme.style("strong", label)} ${dim(count)}`, rowWidth));
+		}
 		const pin = row.pinned ? `${theme.style("accent", theme.symbols.symbol("icon.pin"))} ` : "";
 		const room = Math.max(0, rowWidth - 2 - visibleWidth(pin));
-		const heading = truncate(row.title || row.first, room);
 		const from = rows.length;
+		if (grouped) {
+			let facts = rowWidth >= 40 ? dim(row.age) : "";
+			if (row.current && rowWidth >= 52) facts += ` ${dot} ${theme.style("accent", "current")}`;
+			const label = truncate(row.title || row.first, Math.max(0, room - visibleWidth(facts) - 2));
+			const left = `${lead}${pin}${selected ? theme.style("strong", label) : label}`;
+			targets[from] = { item: row.id };
+			rows.push(facts ? padTo(left, rowWidth - visibleWidth(facts)) + facts : left);
+			continue;
+		}
+		const heading = truncate(row.title || row.first, room);
 		rows.push(`${lead}${pin}${selected ? theme.style("strong", heading) : heading}`);
 		if (row.title) rows.push(`  ${dim(truncate(row.first, Math.max(0, rowWidth - 2)))}`);
 		let facts = `  ${dim(row.age)} ${dot} ${dim(row.size)}`;
@@ -175,12 +198,13 @@ function listRows(
 		rows.push(truncate(facts, rowWidth));
 		// The last session ends flush against the hints, whose blank row stands in for its own.
 		if (i < window.end - 1) rows.push("");
-		for (let k = from; k < rows.length; k++) ids[k] = row.id;
+		const target = { item: row.id };
+		for (let k = from; k < rows.length; k++) targets[k] = target;
 	}
-	const total = window.total - 1;
-	if (total <= rows.length) return { rows, ids };
+	const total = window.total - (grouped ? 0 : 1);
+	if (total <= rows.length) return { rows, targets };
 	const bar = scrollColumn(theme, rows.length, total, window.offset);
-	return { rows: rows.map((row, index) => `${padTo(truncate(row, width - 1, ""), width - 1)}${bar[index]}`), ids };
+	return { rows: rows.map((row, index) => `${padTo(truncate(row, width - 1, ""), width - 1)}${bar[index]}`), targets };
 }
 
 /** The delete question in place of the list: the session's name and a Yes/No choice. */
@@ -242,7 +266,8 @@ function paintFrame(
 		else {
 			const list = listRows(node, term, selected, cx, inner);
 			list.rows.forEach((row, index) => {
-				hits.push({ row: body.length + 1, col: 2, width: inner, height: 1, node, item: list.ids[index] });
+				const target = list.targets[index];
+				if (target) hits.push({ row: body.length + 1, col: 2, width: inner, height: 1, node, ...target });
 				body.push(row);
 			});
 		}

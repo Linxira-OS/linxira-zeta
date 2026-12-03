@@ -41,6 +41,11 @@ func InitWStore() error {
 	return nil
 }
 
+// CloseWStore releases the active database and its SQLite file handles.
+func CloseWStore() error {
+	return globalDB.Close()
+}
+
 func GetDBName() string {
 	waveHome := wavebase.GetWaveDataDir()
 	return filepath.Join(waveHome, wavebase.WaveDBDir, WStoreDBName)

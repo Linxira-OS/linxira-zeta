@@ -79,6 +79,17 @@ jobs:
               task build:backend
               task build:tsunamiscaffold
            shell: bash
+         - name: Install root workspace dependencies
+           run: bun install --frozen-lockfile
+         - name: Build matching Zeta Code CLI
+           shell: bash
+           run: |
+              set -euo pipefail
+              if [ "${{ matrix.platform }}" = "win-x64" ]; then
+                 CROSS_TARGET=win32-x64 bun --cwd=packages/coding-agent run build
+              else
+                 CROSS_TARGET=linux-x64 bun --cwd=packages/coding-agent run build
+              fi
          - name: Package
            working-directory: terminal
            run: npm exec electron-builder -- -c electron-builder.config.cjs -p never ${{ matrix.build_args }}

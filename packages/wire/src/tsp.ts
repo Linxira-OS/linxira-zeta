@@ -28,7 +28,7 @@ export const TSP_DEFAULT_APC_LIMIT = 65_536;
 export const TSP_DEFAULT_CREDITS = 2;
 
 /** One-letter message verb. */
-export type TspVerb = "q" | "o" | "f" | "b" | "x" | "r" | "e";
+export type TspVerb = "q" | "o" | "f" | "b" | "s" | "x" | "r" | "e";
 
 // ═══════════════════════════════════════════════════════════════════════════
 // Vocabulary
@@ -202,6 +202,8 @@ export interface TspCommonProps {
 		/** Runs on every press starting outside the node (and outside the dock's composer). */
 		outside?: TspAction;
 	};
+	/** Addressed action used by the host's dialog close control. */
+	closeAction?: TspAction;
 	title?: string;
 	/** Accessible name for icon-only or visual-only nodes. */
 	aria?: string;
@@ -1056,6 +1058,11 @@ export interface TspPrefsProps {
 	editing?: { row: string; draft?: string; cursor?: number; option?: string } | null;
 }
 
+export interface TspLineChanges {
+	readonly added: number;
+	readonly removed: number;
+}
+
 /**
  * One tool call (NATIVE_REDESIGN §7.2): data for the head plus generic
  * children for the body. The terminal draws the head, the single frame (or
@@ -1079,6 +1086,8 @@ export interface TspToolProps {
 	href?: string;
 	/** Short facts after the target: `+8 −1`, `5 matches · 2 files`, `22 lines`. */
 	meta?: readonly TspText[];
+	/** Lines changed by this operation. Absent when the tool cannot verify the delta. */
+	changes?: TspLineChanges;
 	/** Badges in the head (`you`, `background`, `new file`, `python`). */
 	badges?: readonly { text: string; tone?: TspTone; title?: string }[];
 	status: TspCardStatus;
@@ -1426,6 +1435,8 @@ export interface TspOpen {
 	title?: string;
 	role?: string;
 	adopt?: boolean;
+	/** The host can dismiss the page and report `gone` for its surface. */
+	closable?: boolean;
 }
 
 /** Verb `x`: close a surface. */
@@ -1545,6 +1556,10 @@ export type TspEvent =
 	 * the supplied prompt.
 	 */
 	| { ev: "send"; sf: string; id: string; text: string }
+	/** A complete key sequence for the addressed surface (`zeta-input`). */
+	| { ev: "key"; sf: string; seq: string }
+	/** Nonempty clipboard content for a field, with its native selection when available (`zeta-input`). */
+	| { ev: "paste"; sf: string; id: string; text: string; cursor?: number; anchor?: number }
 	/**
 	 * The user clicked into node `id` (an `editor`/`input` without the focus, or
 	 * a `prefs` sheet while the focus is outside it): the program moves its

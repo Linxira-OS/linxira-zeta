@@ -24,6 +24,8 @@ import (
 func initTestWStore(t *testing.T) context.Context {
 	t.Helper()
 	dataDir := t.TempDir()
+	previousDataDir := wavebase.DataHome_VarCache
+	t.Cleanup(func() { wavebase.DataHome_VarCache = previousDataDir })
 	wavebase.DataHome_VarCache = dataDir
 	if err := os.MkdirAll(filepath.Join(dataDir, wavebase.WaveDBDir), 0700); err != nil {
 		t.Fatalf("failed to create wave db dir: %v", err)
@@ -31,6 +33,11 @@ func initTestWStore(t *testing.T) context.Context {
 	if err := wstore.InitWStore(); err != nil {
 		t.Fatalf("failed to init wstore: %v", err)
 	}
+	t.Cleanup(func() {
+		if err := wstore.CloseWStore(); err != nil {
+			t.Error(err)
+		}
+	})
 	return context.Background()
 }
 
@@ -100,6 +107,34 @@ func TestListWorkspaces_ExcludesUnsavedWithoutMutating(t *testing.T) {
 	}
 	if len(refetched.TabIds) != 1 || refetched.TabIds[0] != unsavedTabId {
 		t.Fatalf("ListWorkspaces must not disturb existing fields, got TabIds=%v", refetched.TabIds)
+	}
+}
+
+func TestUpdateWorkspace_SavesWithZetaBadge(t *testing.T) {
+	ctx := initTestWStore(t)
+	workspace := &waveobj.Workspace{OID: uuid.NewString()}
+	if err := wstore.DBInsert(ctx, workspace); err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := UpdateWorkspace(ctx, workspace.OID, "Project", "", "#FF453A", true); err != nil {
+		t.Fatal(err)
+	}
+	saved, err := GetWorkspace(ctx, workspace.OID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if saved.Icon != "custom@zeta-logo" || saved.Color != "#FF453A" {
+		t.Fatalf("saved workspace has badge %q with color %q", saved.Icon, saved.Color)
+	}
+	if _, _, err := UpdateWorkspace(ctx, workspace.OID, "", "rocket", "", true); err != nil {
+		t.Fatal(err)
+	}
+	saved, err = GetWorkspace(ctx, workspace.OID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if saved.Icon != "rocket" || saved.Color != "#FF453A" {
+		t.Fatalf("editing a badge changed its icon or color to %q / %q", saved.Icon, saved.Color)
 	}
 }
 

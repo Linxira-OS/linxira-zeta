@@ -969,6 +969,9 @@ func resolvePanelCommand() (string, []string, error) {
 		}
 		return custom, []string{"acp"}, nil
 	}
+	if path, ok := acp.BundledZetcode(); ok {
+		return path, []string{"acp"}, nil
+	}
 	for _, name := range []string{"zetacode", "zetacode.exe"} {
 		if path, err := exec.LookPath(name); err == nil {
 			if isPanelScriptWrapper(path) {

@@ -10,6 +10,7 @@ import { isSettingsInitialized, Settings } from "@linxiraos/zeta/config/settings
 import { ExtensionUiController } from "@linxiraos/zeta/modes/controllers/extension-ui-controller";
 import { InputController } from "@linxiraos/zeta/modes/controllers/input-controller";
 import type { InteractiveModeContext } from "@linxiraos/zeta/modes/types";
+import { bubbleEvent } from "@linxiraos/pi-tui/dispatch";
 import { currentTheme, setCurrentTheme } from "@linxiraos/pi-tui/theme/runtime";
 import { initTheme } from "../src/ui/theme/service";
 import { attachTerminal, createInteractiveModeContext } from "./helpers/interactive-mode-context";
@@ -89,7 +90,7 @@ describe("paste then Enter in one read", () => {
 });
 
 describe("keys typed during an image paste", () => {
-	it("wait for the image and replay in order", async () => {
+	it.each(["Enter", "the send button"])("waits for the image before submitting with %s", async action => {
 		const { promise: gate, resolve: release } = Promise.withResolvers<void>();
 		const { ctx, term, submitted } = setup(async () => {
 			await gate;
@@ -97,7 +98,8 @@ describe("keys typed during an image paste", () => {
 		});
 		term.paste("");
 		term.type("hi");
-		enter(ctx, false);
+		if (action === "Enter") enter(ctx, false);
+		else bubbleEvent([ctx.composer.node], { type: "action", key: "send", act: "submit", mods: [] });
 		expect(ctx.composer.text()).toBe("");
 		expect(submitted).toEqual([]);
 

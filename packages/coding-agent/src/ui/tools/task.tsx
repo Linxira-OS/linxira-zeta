@@ -197,6 +197,7 @@ function progressAgent(progress: AgentProgress, state: DescribeState, depth: num
 			agent={progress.agent || undefined}
 			task={task}
 			status={status}
+			actions={running ? { click: `subagents.activity=${progress.id}` } : undefined}
 			model={progress.resolvedModelIdentity ?? progress.resolvedModel}
 			thinking={thinkingToken(progress.resolvedThinkingLevel)}
 			tool={tool}

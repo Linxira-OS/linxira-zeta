@@ -7,6 +7,7 @@
  */
 import { defineRolePainter } from "@linxiraos/pi-tui/term/paint";
 import { padTo, truncate, visibleWidth } from "@linxiraos/pi-tui/text/width";
+import { M } from "../../../../i18n";
 import type { GitShortcutGroup } from "../../../apps/git/help";
 import { keyLabel } from "../../../keys/hints";
 import { termOf } from "../../panels/common";
@@ -21,7 +22,7 @@ defineRolePainter("col", "zeta.app.git.help", (node, cx) => {
 	const keyWidth = Math.max(0, ...groups.flatMap(group => group.rows.map(row => visibleWidth(row.keys)))) + 2;
 	const limit = Math.max(1, cx.width - 1);
 	const fit = (text: string): string => ` ${truncate(text, limit, theme.symbols.ellipsis)}`;
-	const rows = [fit(theme.style("strong", "Keyboard shortcuts"))];
+	const rows = [fit(theme.style("strong", M.hotkeysSheetTitle))];
 	for (const group of groups) {
 		rows.push("");
 		rows.push(fit(theme.fg("muted", group.head)));
@@ -30,6 +31,6 @@ defineRolePainter("col", "zeta.app.git.help", (node, cx) => {
 			rows.push(fit(`  ${padTo(keys, keyWidth)}${row.does}`));
 		}
 	}
-	rows.push("", fit(theme.fg("dim", `${keyLabel(theme, "escape")} close`)));
+	rows.push("", fit(theme.fg("dim", `${keyLabel(theme, "escape")} ${M.hotkeyClose}`)));
 	return { rows };
 });

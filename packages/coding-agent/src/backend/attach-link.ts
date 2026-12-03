@@ -123,6 +123,7 @@ export class BackendAttachLink {
 	#applyChain: Promise<void> = Promise.resolve();
 	#closed = false;
 	#joined = false;
+	#switching = false;
 	#sessionId = "";
 	#knownEntryIds = new Set<string>();
 	#pendingDialogs = new Map<string, PendingDialog>();
@@ -170,6 +171,10 @@ export class BackendAttachLink {
 		return this.#sessionId;
 	}
 
+	get isLocal(): boolean {
+		return backendIsLoopback(this.client.baseUrl);
+	}
+
 	/** The backend loop state last mirrored; `null` when no loop is active. */
 	get loopState(): BackendLoopState | null {
 		return this.#loopState;
@@ -182,6 +187,10 @@ export class BackendAttachLink {
 
 	get attached(): boolean {
 		return this.#joined && !this.#closed;
+	}
+
+	get switching(): boolean {
+		return this.#switching;
 	}
 
 	/** Backend turn activity (drives Esc/loading decisions; the replica is idle). */
@@ -203,11 +212,20 @@ export class BackendAttachLink {
 			signal: this.#abort.signal,
 		});
 		this.#sessionId = sessionId;
-		// The control plane is the wire protocol. The REST command path stays as
-		// the fallback for a backend without it, and SSE keeps mirroring either
-		// way; only dialogs move to the socket, so they are not presented twice.
-		await this.#connectWire(sessionId);
-		const detail = await this.client.getSession(sessionId, this.#abort.signal);
+		// Open the stream before the snapshot: this activates saved sessions for RPC
+		// and queues durable entries that arrive while the replica loads.
+		const events = this.client.events(sessionId, { signal: this.#abort.signal });
+		const detail = await (async () => {
+			try {
+				await events.next();
+				const snapshot = await this.client.getSession(sessionId, this.#abort.signal);
+				await this.#activateReplica(snapshot);
+				return snapshot;
+			} catch (error) {
+				await events.return(undefined);
+				throw error;
+			}
+		})();
 		// A session belongs to the workspace and branch it was created on. An
 		// explicit id can name another one; say so instead of silently editing a
 		// transcript from a different checkout.
@@ -218,13 +236,20 @@ export class BackendAttachLink {
 				`Attached session runs on ${sessionBranch}, this workspace is on ${branch}; prompts still go to the session's ${sessionCwd}.`,
 			);
 		}
-		await this.#activateReplica(detail);
-		if (this.#closed) return;
+		await this.#connectWire(sessionId);
+		if (this.#switching) {
+			this.#ctx.clearTransientSessionUi();
+			this.#ctx.resetObserverRegistry();
+			this.#ctx.statusLine.refresh();
+			await this.#ctx.renderInitialMessages({ clearTerminalHistory: true });
+			await this.#ctx.reloadTodos();
+		}
+		if (this.#closed) {
+			await events.return(undefined);
+			return;
+		}
 
-		// The event stream auto-starts the backend session from disk and streams
-		// live turn/tool/dialog frames. Started only after the snapshot so a
-		// frame cannot duplicate an entry already in the replica.
-		void this.#pumpEvents();
+		void this.#pumpEvents(events);
 		// The Agent Hub reads the local observer bus. Tail the backend roster and
 		// re-emit its frames there, so /agents, /hub, the subagent HUD and the
 		// running badge all describe the backend session rather than the replica.
@@ -525,15 +550,27 @@ export class BackendAttachLink {
 		code: string,
 		excludeFromContext: boolean,
 	): Promise<{ output: string; exitCode?: number; cancelled: boolean; truncated: boolean }> {
-		if (!this.#wire) throw new Error("The backend has no protocol link; cannot run Python.");
-		return await this.#wire.python(code, excludeFromContext);
+		return (await this.client.send(this.#sessionId, { type: "python", code, excludeFromContext })) as {
+			output: string;
+			exitCode?: number;
+			cancelled: boolean;
+			truncated: boolean;
+		};
 	}
 
 	/** Move the backend session and reattach the local replica to its new cwd. */
 	async changeCwd(cwd: string): Promise<void> {
-		if (!this.#wire) throw new Error("The backend has no protocol link; cannot change directory.");
-		await this.#wire.changeCwd(cwd);
+		await this.client.send(this.#sessionId, { type: "change_cwd", cwd });
 		await this.reattach(this.#sessionId);
+	}
+
+	/** Resolve a listed id prefix before disconnecting from the visible session. */
+	async resumeSession(input: string): Promise<void> {
+		const { sessions } = await this.client.listSessions();
+		const exact = sessions.find(session => session.id === input);
+		const matches = exact ? [exact] : sessions.filter(session => session.id.startsWith(input));
+		if (matches.length > 1) throw new Error(`Session prefix "${input}" is ambiguous`);
+		await this.reattach(matches[0]?.id ?? input);
 	}
 
 	/** Cancel the backend's in-flight turn. */
@@ -556,7 +593,27 @@ export class BackendAttachLink {
 	 * backend session keeps running.
 	 */
 	async reattach(sessionId: string): Promise<void> {
-		if (this.#joined) await this.detach();
+		if (this.#switching) throw new Error("A backend session switch is already in progress");
+		this.#switching = true;
+		const previous = this.#sessionId;
+		try {
+			// Validate the destination before releasing the current subscription.
+			await this.client.getSession(sessionId, this.#abort.signal);
+			await this.#ctx.settings.flush();
+			await this.#ctx.prepareSessionSwitch();
+			try {
+				await this.#switchAttachment(sessionId);
+			} catch (error) {
+				await this.#switchAttachment(previous);
+				throw error;
+			}
+		} finally {
+			this.#switching = false;
+		}
+	}
+
+	async #switchAttachment(sessionId: string): Promise<void> {
+		await this.detach();
 		this.#closed = false;
 		this.#joined = false;
 		this.#abort = new AbortController();
@@ -578,11 +635,11 @@ export class BackendAttachLink {
 	async detach(): Promise<void> {
 		if (this.#closed) return;
 		this.#closed = true;
+		this.#abort.abort();
 		this.#wire?.close();
 		this.#wire = undefined;
 		this.#unsubscribeLocal?.();
 		this.#unsubscribeLocal = undefined;
-		this.#abort.abort();
 		if (this.#reconnectTimer) {
 			clearTimeout(this.#reconnectTimer);
 			this.#reconnectTimer = undefined;
@@ -595,10 +652,11 @@ export class BackendAttachLink {
 		for (const dialog of this.#pendingDialogs.values()) dialog.abort.abort();
 		this.#pendingDialogs.clear();
 		await this.#applyChain.catch(() => undefined);
+		await this.#stateRefresh;
 		this.#replicaLease?.();
 		this.#replicaLease = undefined;
 		this.#ctx.setGuidedGoalInterviewActive?.(false);
-		this.#ctx.backendAttach = undefined;
+		if (!this.#switching) this.#ctx.backendAttach = undefined;
 		this.#queue = undefined;
 		this.#ctx.backendQueue = undefined;
 		this.#ctx.updatePendingMessagesDisplay();
@@ -797,21 +855,25 @@ export class BackendAttachLink {
 	/** Open the protocol control plane; absent sockets fall back to HTTP. */
 	async #connectWire(sessionId: string): Promise<void> {
 		if (this.#closed || this.#wire) return;
+		const { signal } = this.#abort;
 		try {
-			this.#wire = await AttachWire.connect({
+			const wire = await AttachWire.connect({
 				baseUrl: this.#target.backend.baseUrl,
 				sessionId,
-				onDialog: event => void this.#presentUiRequest(event),
+				onDialog: event => {
+					if (!signal.aborted) void this.#presentUiRequest(event);
+				},
 				onDialogResolved: id => {
+					if (signal.aborted) return;
 					this.#pendingDialogs.get(id)?.abort.abort();
 					this.#pendingDialogs.delete(id);
 				},
 				onCommandOutput: text => {
-					if (this.#closed) return;
+					if (signal.aborted) return;
 					this.#ctx.showStatus(text, { dim: true });
 				},
 				onClose: reason => {
-					if (this.#closed) return;
+					if (signal.aborted) return;
 					this.#wire = undefined;
 					logger.warn("backend attach protocol link closed", { reason });
 					// Do not announce the HTTP fallback during a backend restart:
@@ -819,24 +881,24 @@ export class BackendAttachLink {
 					if (this.#joined) this.#scheduleReconnect();
 				},
 			});
+			if (signal.aborted) wire.close();
+			else this.#wire = wire;
 		} catch (error) {
 			logger.debug("backend attach: protocol link unavailable", { error: String(error) });
 			// The initial join reports a missing socket to its caller; only an
 			// established link retries in the background.
-			if (this.#joined || this.#pumping) this.#scheduleReconnect();
+			if (!signal.aborted && (this.#joined || this.#pumping)) this.#scheduleReconnect();
 		}
 	}
 
-	async #pumpEvents(): Promise<void> {
+	async #pumpEvents(events?: AsyncGenerator<BackendEvent>): Promise<void> {
 		if (this.#pumping || this.#closed) return;
+		const { signal } = this.#abort;
 		this.#pumping = true;
 		let dropped: unknown;
 		try {
-			for await (const event of this.client.events(this.#sessionId, {
-				since: this.#lastSeq,
-				signal: this.#abort.signal,
-			})) {
-				if (this.#closed) break;
+			for await (const event of events ?? this.client.events(this.#sessionId, { since: this.#lastSeq, signal })) {
+				if (signal.aborted) return;
 				this.#applyChain = this.#applyChain
 					.then(() => this.#applyEvent(event))
 					.catch(error => {
@@ -846,9 +908,9 @@ export class BackendAttachLink {
 		} catch (error) {
 			dropped = error;
 		} finally {
-			this.#pumping = false;
+			if (!signal.aborted) this.#pumping = false;
 		}
-		if (this.#closed || this.#abort.signal.aborted) return;
+		if (signal.aborted) return;
 		if (dropped !== undefined) {
 			logger.warn("backend attach stream dropped", {
 				error: dropped instanceof Error ? dropped.message : String(dropped),
@@ -874,14 +936,16 @@ export class BackendAttachLink {
 
 	async #attemptReconnect(): Promise<void> {
 		if (this.#closed || this.#abort.signal.aborted) return;
+		const { signal } = this.#abort;
 		try {
 			// The session must still exist on the restarted instance; a fresh
 			// process that lost its store must report that rather than silently
 			// showing a frozen transcript as if it were live.
-			await this.client.getSession(this.#sessionId, this.#abort.signal);
-			if (this.#closed || this.#abort.signal.aborted) return;
+			await this.client.getSession(this.#sessionId, signal);
+			if (signal.aborted) return;
 			this.#reconnectAttempts = 0;
 			await this.#connectWire(this.#sessionId);
+			if (signal.aborted) return;
 			if (this.#reconnectNoticeShown) {
 				this.#reconnectNoticeShown = false;
 				this.#ctx.showStatus("Backend reconnected.", { dim: true });
@@ -889,7 +953,7 @@ export class BackendAttachLink {
 			void this.#pumpEvents();
 			this.#scheduleStateRefresh();
 		} catch (error) {
-			if (this.#closed || this.#abort.signal.aborted) return;
+			if (signal.aborted) return;
 			this.#reconnectAttempts += 1;
 			logger.debug("backend attach reconnect failed", { error: String(error) });
 			this.#scheduleReconnect();
@@ -1178,7 +1242,7 @@ export class BackendAttachLink {
 		this.#stateRefresh = (async () => {
 			const loopSeq = this.#loopStateSeq;
 			try {
-				const state = (await this.client.send(this.#sessionId, { type: "get_state" })) as {
+				const state = (await this.client.send(this.#sessionId, { type: "get_state" }, this.#abort.signal)) as {
 					model?: { provider?: string; modelId?: string } | null;
 					thinkingLevel?: string | null;
 					isStreaming?: unknown;
@@ -1227,10 +1291,6 @@ export class BackendAttachLink {
 
 	/** Enter a mode on the backend (the same switch the replica mirrors). */
 	async enterMode(mode: "plan" | "goal" | "vibe", options?: unknown): Promise<void> {
-		if (this.#wire) {
-			await this.#wire.enterMode(mode, options);
-			return;
-		}
 		await this.client.send(this.#sessionId, {
 			type: "mode_enter",
 			mode,
@@ -1240,10 +1300,6 @@ export class BackendAttachLink {
 
 	/** Exit a mode on the backend. */
 	async exitMode(mode: "plan" | "goal" | "vibe"): Promise<void> {
-		if (this.#wire) {
-			await this.#wire.exitMode(mode);
-			return;
-		}
 		await this.client.send(this.#sessionId, { type: "mode_exit", mode });
 	}
 
@@ -1294,12 +1350,6 @@ export class BackendAttachLink {
 		type: "loop_start" | "loop_stop" | "loop_pause" | "loop_resume",
 		extra: { args: string } | undefined,
 	): Promise<void> {
-		if (this.#wire) {
-			if (type === "loop_start") return this.#wire.loopStart(extra?.args ?? "");
-			if (type === "loop_pause") return this.#wire.loopPause();
-			if (type === "loop_resume") return this.#wire.loopResume();
-			return this.#wire.loopStop();
-		}
 		const response = (await this.client.send(this.#sessionId, {
 			type,
 			...(extra ? extra : {}),

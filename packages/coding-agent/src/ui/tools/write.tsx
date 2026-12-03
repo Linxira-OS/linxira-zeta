@@ -51,6 +51,7 @@ interface Receipt {
 export interface WriteDetails {
 	readonly diagnostics?: FileDiagnostics;
 	readonly madeExecutable?: boolean;
+	readonly changes?: ToolHead["changes"];
 	readonly resolvedPath?: string;
 	readonly message?: {
 		readonly to?: string;
@@ -447,6 +448,7 @@ function fileHead(raw: string, content: string, details?: WriteDetails): ToolHea
 		targetKind: "path",
 		href: fileHref(details?.resolvedPath),
 		meta: lines > 0 ? [`${lines} line${lines === 1 ? "" : "s"}`] : undefined,
+		changes: details?.changes,
 		badges: badges.length > 0 ? badges : undefined,
 	};
 }
@@ -511,6 +513,7 @@ export const writePresenter: ToolPresenter<WriteArgs, WriteDetails> = {
 			madeExecutable: !partial && result.details?.madeExecutable === true,
 			resolvedPath: result.details?.resolvedPath,
 			diagnostics,
+			changes: !partial && !result.isError ? result.details?.changes : undefined,
 		});
 		const term = {
 			look: "write",

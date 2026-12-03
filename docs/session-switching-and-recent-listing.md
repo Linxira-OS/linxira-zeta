@@ -166,6 +166,21 @@ Flow:
 
 `/resume <id-prefix>` resolves local then global matches with `resolveResumeTarget`, the same resolver the CLI's `--resume <id>` uses, and switches to the copy it picks. `/resume @claude` and `/resume @codex` instead open read-only-source import pickers: the selected foreign transcript is persisted as a Zeta session, then switched to; deletion, history augmentation, and all-project scope are not offered in those pickers.
 
+### All projects
+
+In `/resume` or `zetacode --resume`, press Tab or choose **All projects**. Each working directory has a heading with its path and conversation count. Projects with the latest activity appear first. Conversations within each path are sorted by their last update, and the picker starts on the newest conversation. Saved pins still appear on their rows.
+
+Each path initially shows up to five conversations. Click **Show more** or select it and press Enter to reveal the rest of that path. Search can match conversations beyond the first five without expanding the group first.
+
+### Attached to `zetacode serve`
+
+Resume lists the backend's conversations. Selecting one switches the view
+to that session. Work in the previous session continues and writes its updates
+and results there. `/cd <path>` changes the working directory for new work in
+the current backend session, including paths quoted with double quotes. Local
+attachments can use `/cd` without a path to open a directory picker. Running
+background jobs keep the directory they started in.
+
 ## Resume tree (three-level picker)
 
 When the host supplies a resume source, the ANSI picker renders a project → workspace → conversation tree instead of the flat list. Every row is exactly one rendered line, and nothing wraps at any width:

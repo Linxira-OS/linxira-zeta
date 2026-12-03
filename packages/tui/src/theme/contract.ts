@@ -83,5 +83,7 @@ export interface Theme {
 	fgSgr(color: string): string;
 	/** Hex a color key stands for (gradients, accent blends); throws for unknown keys. */
 	hex(color: string): string;
+	/** Explicit terminal palette or chrome color, if the theme defines one. */
+	terminalColor?(key: "background" | "foreground" | "widget" | "chrome" | number): string | undefined;
 	readonly symbols: SymbolSet;
 }

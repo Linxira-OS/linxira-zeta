@@ -14,7 +14,7 @@ import { TerminalView } from "@/app/view/term/term";
 import { TermWshClient } from "@/app/view/term/term-wsh";
 import { VDomModel } from "@/app/view/vdom/vdom-model";
 import { WorkspaceLayoutModel } from "@/app/workspace/workspace-layout-model";
-import { t } from "../../../i18n";
+import { getLocale, setLocale, t } from "../../../i18n";
 import {
     atoms,
     createBlock,
@@ -546,11 +546,10 @@ export class TermViewModel implements ViewModel {
             return true;
         }
         const termMode = globalStore.get(this.termMode);
-        if (termMode == "term") {
-            if (this.termRef?.current?.terminal) {
-                this.termRef.current.terminal.focus();
-                return true;
-            }
+        const termWrap = this.termRef.current;
+        if (termMode === "term" && termWrap) {
+            termWrap.focusInput();
+            return true;
         }
         return false;
     }
@@ -687,7 +686,6 @@ export class TermViewModel implements ViewModel {
             event.preventDefault();
             event.stopPropagation();
             getApi().nativePaste();
-            // this.termRef.current?.pasteHandler();
             return false;
         } else if (keyutil.checkKeyPressed(waveEvent, "Ctrl:Shift:c")) {
             event.preventDefault();
@@ -880,6 +878,23 @@ export class TermViewModel implements ViewModel {
         };
 
         const fullMenu: ContextMenuItem[] = [];
+        const agentRenderer = globalStore.get(getSettingsKeyAtom("agent:renderer")) ?? "tui";
+        fullMenu.push({
+            label: `${t("terminal.agentRenderer")}: ${agentRenderer === "tui" ? t("terminal.agentRendererTui") : t("terminal.agentRendererTsp")}`,
+            click: () => {
+                fireAndForget(() =>
+                    RpcApi.SetConfigCommand(TabRpcClient, { "agent:renderer": agentRenderer === "tui" ? "tsp" : "tui" })
+                );
+            },
+        });
+        const locale = getLocale();
+        fullMenu.push({
+            label: `${t("terminal.language")}: ${locale === "zh-CN" ? t("terminal.languageZh") : t("terminal.languageEn")}`,
+            click: () => {
+                setLocale(getLocale() === "zh-CN" ? "en" : "zh-CN");
+            },
+        });
+        fullMenu.push({ type: "separator" });
         fullMenu.push({
             label: t("block.splitHorizontally"),
             click: () => {

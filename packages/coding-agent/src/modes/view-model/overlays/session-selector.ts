@@ -76,7 +76,7 @@ function tokenizeSessionQuery(query: string): string[] {
 	return trimmed ? trimmed.split(/\s+/) : [];
 }
 
-function compareSessionRecency(a: SessionSelectorEntry, b: SessionSelectorEntry): number {
+export function compareSessionRecency(a: SessionSelectorEntry, b: SessionSelectorEntry): number {
 	return b.modified.getTime() - a.modified.getTime();
 }
 

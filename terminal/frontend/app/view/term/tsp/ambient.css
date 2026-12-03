@@ -44,9 +44,7 @@
 }
 
 .term-ambient-water,
-.term-ambient-grid,
-.term-ambient-vignette,
-.term-ambient-scan {
+.term-ambient-vignette {
 	position: absolute;
 	inset: 0;
 	pointer-events: none;
@@ -69,13 +67,15 @@
 	animation: term-ambient-drift 24s ease-in-out infinite alternate;
 }
 
-.term-ambient-grid {
-	opacity: 0.22;
-	background-image:
-		linear-gradient(color-mix(in srgb, var(--term-cyan) 18%, transparent) 1px, transparent 1px),
-		linear-gradient(90deg, color-mix(in srgb, var(--term-cyan) 18%, transparent) 1px, transparent 1px);
-	background-size: 48px 48px;
-	mask-image: radial-gradient(ellipse 80% 70% at 50% 100%, black 10%, transparent 78%);
+.term-ambient-ripples {
+	fill: none;
+	stroke: color-mix(in srgb, var(--term-cyan) 24%, transparent);
+	stroke-width: 2;
+	animation: term-ambient-ripple 9s ease-in-out infinite alternate;
+}
+
+.term-ambient-ripples path + path {
+	opacity: 0.45;
 }
 
 .term-ambient-vignette {
@@ -84,16 +84,6 @@
 		transparent 36%,
 		color-mix(in srgb, var(--main-bg-color) 62%, transparent) 100%
 	);
-}
-
-.term-ambient-scan {
-	opacity: 0.12;
-	background: repeating-linear-gradient(
-		180deg,
-		color-mix(in srgb, var(--main-bg-color) 80%, black) 0 1px,
-		transparent 1px 4px
-	);
-	animation: term-ambient-scan 9s linear infinite;
 }
 
 .term-ambient-scene {
@@ -106,62 +96,32 @@
 
 /* ── fish ───────────────────────────────────────────────────────────────── */
 
+.term-ambient-school {
+	position: absolute;
+	inset: 0;
+	container-type: size;
+	font: var(--fixed-font);
+	font-variant-ligatures: none;
+}
+
+.term-ambient-fish,
+.term-ambient-food {
+	position: absolute;
+	transform: translate(-50%, -50%);
+	white-space: pre;
+	line-height: 1;
+}
+
 .term-ambient-fish {
-	overflow: visible;
+	left: 0;
+	top: 0;
+	opacity: 0.76;
+	text-shadow: 0 0 0.5em currentColor;
+	transition: translate 110ms linear, rotate 110ms linear, scale 110ms linear;
 }
 
-.term-ambient-swim {
-	animation: term-ambient-swim-right var(--term-ambient-swim-duration, 42s) linear infinite;
-	animation-delay: var(--term-ambient-swim-delay, 0s);
-	will-change: transform;
-}
-
-.term-ambient-swim-reverse {
-	animation-name: term-ambient-swim-left;
-}
-
-.term-ambient-bob {
-	animation: term-ambient-bob var(--term-ambient-bob-duration, 8s) ease-in-out infinite alternate;
-	animation-delay: var(--term-ambient-bob-delay, 0s);
-	will-change: transform;
-}
-
-.term-ambient-fish-shape {
-	opacity: 0.66;
-	filter: drop-shadow(0 0 6px currentColor);
-}
-
-.term-ambient-fish-body {
-	fill: currentColor;
-	fill-opacity: 0.68;
-	stroke: currentColor;
-	stroke-opacity: 0.55;
-	stroke-width: 1.1;
-}
-
-.term-ambient-fish-tail,
-.term-ambient-fish-fin {
-	fill: currentColor;
-}
-
-.term-ambient-fish-tail {
-	fill-opacity: 0.52;
-}
-
-.term-ambient-fish-fin {
-	fill-opacity: 0.32;
-}
-
-.term-ambient-fish-eye {
-	fill: var(--main-bg-color);
-	opacity: 0.9;
-}
-
-.term-ambient-tail {
-	transform-box: fill-box;
-	transform-origin: right center;
-	animation: term-ambient-tail var(--term-ambient-tail-duration, 1.2s) ease-in-out infinite alternate;
-	animation-delay: var(--term-ambient-tail-delay, 0s);
+.term-ambient-food {
+	color: var(--term-yellow);
 }
 
 /* ── plants, floor and bubbles ─────────────────────────────────────────── */
@@ -184,6 +144,18 @@
 .term-ambient-plant .term-ambient-plant-leaf {
 	stroke-width: 2;
 	opacity: 0.18;
+}
+
+.term-ambient-plant .term-ambient-kelp-leaf {
+	fill: currentColor;
+	stroke-width: 0;
+	opacity: 0.24;
+}
+
+.term-ambient-rocks {
+	fill: color-mix(in srgb, var(--main-bg-color) 75%, var(--main-text-color));
+	stroke: color-mix(in srgb, var(--term-blue) 28%, transparent);
+	stroke-width: 1;
 }
 
 .term-ambient-floor path {
@@ -222,42 +194,6 @@
 }
 
 /* ── motion ────────────────────────────────────────────────────────────── */
-
-@keyframes term-ambient-swim-right {
-	from {
-		transform: translateX(var(--term-ambient-swim-from, -400px));
-	}
-	to {
-		transform: translateX(var(--term-ambient-swim-to, 1500px));
-	}
-}
-
-@keyframes term-ambient-swim-left {
-	from {
-		transform: translateX(var(--term-ambient-swim-to, 1500px));
-	}
-	to {
-		transform: translateX(var(--term-ambient-swim-from, -400px));
-	}
-}
-
-@keyframes term-ambient-bob {
-	from {
-		transform: translateY(-5px);
-	}
-	to {
-		transform: translateY(5px);
-	}
-}
-
-@keyframes term-ambient-tail {
-	from {
-		transform: rotate(-9deg);
-	}
-	to {
-		transform: rotate(9deg);
-	}
-}
 
 @keyframes term-ambient-sway {
 	from {
@@ -303,20 +239,17 @@
 	}
 }
 
-@keyframes term-ambient-scan {
+@keyframes term-ambient-ripple {
 	from {
-		transform: translateY(-4px);
+		transform: translate(-22px, -3px);
 	}
 	to {
-		transform: translateY(4px);
+		transform: translate(22px, 3px);
 	}
 }
 
 .term-ambient[data-motion="reduced"] .term-ambient-water,
-.term-ambient[data-motion="reduced"] .term-ambient-scan,
-.term-ambient[data-motion="reduced"] .term-ambient-swim,
-.term-ambient[data-motion="reduced"] .term-ambient-bob,
-.term-ambient[data-motion="reduced"] .term-ambient-tail,
+.term-ambient[data-motion="reduced"] .term-ambient-ripples,
 .term-ambient[data-motion="reduced"] .term-ambient-plant-sway,
 .term-ambient[data-motion="reduced"] .term-ambient-ray {
 	animation: none;
@@ -326,15 +259,24 @@
 	display: none;
 }
 
+.term-ambient[data-motion="reduced"] .term-ambient-fish {
+	transition: none;
+}
+
+.term-ambient[data-visible="false"] * {
+	animation-play-state: paused;
+}
+
 @media (prefers-reduced-motion: reduce) {
 	.term-ambient-water,
-	.term-ambient-scan,
-	.term-ambient-swim,
-	.term-ambient-bob,
-	.term-ambient-tail,
+	.term-ambient-ripples,
 	.term-ambient-plant-sway,
 	.term-ambient-ray {
 		animation: none;
+	}
+
+	.term-ambient-fish {
+		transition: none;
 	}
 
 	.term-ambient-bubbles {
@@ -342,48 +284,3 @@
 	}
 }
 
-
-/* Clicking the empty tank drops food symbols into the water. The layer is
-   pointer-events: none; the terminal container listener records the click. */
-.term-ambient-feed {
-    position: absolute;
-    z-index: 2;
-    width: 0;
-    height: 0;
-    pointer-events: none;
-}
-
-.term-ambient-feed span {
-    position: absolute;
-    left: 0;
-    top: 0;
-    color: color-mix(in srgb, var(--term-yellow) 82%, white);
-    font-size: 13px;
-    animation: term-ambient-feed-drop 1.7s ease-out forwards;
-}
-
-.term-ambient-feed span:nth-child(2) {
-    color: color-mix(in srgb, var(--term-cyan) 78%, white);
-    font-size: 10px;
-    animation-delay: 0.08s;
-}
-
-.term-ambient-feed span:nth-child(3) {
-    color: color-mix(in srgb, var(--term-magenta) 70%, white);
-    font-size: 11px;
-    animation-delay: 0.16s;
-}
-
-@keyframes term-ambient-feed-drop {
-    0% {
-        transform: translate(0, -10px) scale(0.7);
-        opacity: 0;
-    }
-    18% {
-        opacity: 1;
-    }
-    100% {
-        transform: translate(var(--term-ambient-feed-x, 10px), 34px) scale(1);
-        opacity: 0;
-    }
-}

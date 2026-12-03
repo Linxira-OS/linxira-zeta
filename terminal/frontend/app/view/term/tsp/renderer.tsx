@@ -27,12 +27,16 @@ import {
 	useState,
 	type ComponentType,
 	type ChangeEvent,
+	type ClipboardEvent as ReactClipboardEvent,
 	type CSSProperties,
 	type KeyboardEvent,
 	type MouseEvent,
 	type PointerEvent as ReactPointerEvent,
 	type ReactNode,
 } from "react";
+import { getApi } from "@/store/global";
+import { appHandleKeyDown } from "@/store/keymodel";
+import { adaptFromReactOrNativeKeyEvent } from "@/util/keyutil";
 import zetaLogoUrl from "@/app/asset/logo.svg?url";
 import { useI18n, type MessageKey } from "../../../../i18n";
 import { MarkdownView, linkAttrs, safeHref, spanClasses } from "./markdown";
@@ -41,6 +45,8 @@ import {
 	imageAnnotatorTarget,
 	type TspAnnotatorTarget,
 } from "./annotator";
+import { useImageSource } from "./image-source";
+import { encodeSurfaceKey, surfacePasteSelection } from "./surface-input";
 import type {
 	TspBlobData,
 	TspDocument,
@@ -70,10 +76,17 @@ interface RenderContext {
 	readonly features: readonly string[];
 	/** Node id named by the wire `focus` op, when the host forwards it. */
 	readonly focusedId?: string | null;
+	readonly focusEnabled: boolean;
+	readonly onKeySequence?: (sequence: string) => void;
 	/** Open the annotator for one blob image. */
 	readonly openAnnotator: (target: TspAnnotatorTarget) => void;
 	/** Ranges a `search: "bar"` picker draws in its own query bar instead of the editor. */
 	readonly queryRanges: ReadonlyMap<string, readonly [number, number]>;
+	readonly foreground?: TspNode;
+	readonly covered: ReadonlySet<string>;
+	readonly viewport?: number;
+	readonly conversation: boolean;
+	readonly groupTools: boolean;
 }
 
 /**
@@ -146,6 +159,26 @@ function plainText(value: unknown): string {
 	const text = asText(value);
 	if (text === undefined) return "";
 	return typeof text === "string" ? text : text.map(span => span.t).join("");
+}
+
+function lineChanges(props: Props): { added: number; removed: number } | undefined {
+	const value = asRecord(props.changes);
+	const added = asNumber(value.added);
+	const removed = asNumber(value.removed);
+	return added === undefined || removed === undefined ? undefined : { added, removed };
+}
+
+function ChangeCounts({ added, removed, tt }: { added: number; removed: number; tt: Translate }) {
+	return (
+		<span className="tsp-change-counts">
+			<span key={`a${added}`} className="tsp-change-added" aria-label={tt("tsp.toolGroup.added", { count: added })}>
+				+{added}
+			</span>
+			<span key={`r${removed}`} className="tsp-change-removed" aria-label={tt("tsp.toolGroup.removed", { count: removed })}>
+				−{removed}
+			</span>
+		</span>
+	);
 }
 
 function toneOf(value: unknown): TspTone | undefined {
@@ -376,7 +409,7 @@ function nodeElement(root: HTMLElement, id: string): HTMLElement | null {
 }
 
 const CONTROL_SELECTOR =
-	"button, a, input, select, textarea, [role='option'], [role='menuitem'], [role='menuitemcheckbox'], [role='menuitemradio'], [role='tab'], [role='switch']";
+	"button, a, input, select, textarea, [data-actions-click], [role='button'], [role='option'], [role='menuitem'], [role='menuitemcheckbox'], [role='menuitemradio'], [role='tab'], [role='switch']";
 
 function commonClickHandler(node: TspNode, ctx: RenderContext): ((event: MouseEvent<HTMLElement>) => void) | undefined {
 	const act = clickAction(node.props);
@@ -385,7 +418,10 @@ function commonClickHandler(node: TspNode, ctx: RenderContext): ((event: MouseEv
 		// A click on a nested control belongs to that control, as the terminal's
 		// topmost hit wins; only clicks on the node's own surface run its action.
 		const target = event.target;
-		if (target instanceof Element && target !== event.currentTarget && target.closest(CONTROL_SELECTOR)) return;
+		if (target instanceof Element) {
+			const nested = target.closest(CONTROL_SELECTOR);
+			if (nested && nested !== event.currentTarget && event.currentTarget.contains(nested)) return;
+		}
 		event.stopPropagation();
 		ctx.emit({ ev: "action", id: node.id, act, mods: modifiers(event) });
 	};
@@ -397,6 +433,7 @@ interface DomAttrs {
 	"data-tsp-id": string;
 	"data-tone"?: string;
 	"data-mark"?: string;
+	"data-actions-click"?: string;
 	"data-role"?: string;
 	"data-hovercard"?: string;
 	"data-actions-menu"?: string;
@@ -408,6 +445,7 @@ interface DomAttrs {
 	"data-folded"?: string;
 	title?: string;
 	role?: string;
+	inert?: boolean;
 	"aria-label"?: string;
 	tabIndex?: number;
 	onClick?: (event: MouseEvent<HTMLElement>) => void;
@@ -432,6 +470,7 @@ function domAttrs(node: TspNode, ctx: RenderContext, options: DomOptions = {}): 
 		style: commonStyle(props, options.cells),
 		"data-tsp-id": node.id,
 	};
+	if (ctx.covered.has(node.id)) attrs.inert = true;
 	const tone = toneOf(props.tone);
 	if (tone) attrs["data-tone"] = tone;
 	if (props.mark === "pick" || props.mark === "drop") attrs["data-mark"] = props.mark;
@@ -461,11 +500,20 @@ function domAttrs(node: TspNode, ctx: RenderContext, options: DomOptions = {}): 
 	if (motionKey) attrs["data-motion-key"] = motionKey;
 	if (!options.noClick) {
 		attrs.onClick = commonClickHandler(node, ctx);
+		const act = clickAction(props);
+		if (act && (node.kind === "row" || node.kind === "text" || node.kind === "meter" || node.kind === "effort")) {
+			attrs["data-actions-click"] = act;
+			attrs.role = "button";
+			attrs.tabIndex = 0;
+		}
 		const dblclick = asRecord(props.actions).dblclick;
 		if (typeof dblclick === "string" && dblclick.length > 0) {
 			attrs.onDoubleClick = event => {
 				const target = event.target;
-				if (target instanceof Element && target !== event.currentTarget && target.closest(CONTROL_SELECTOR)) return;
+				if (target instanceof Element) {
+					const nested = target.closest(CONTROL_SELECTOR);
+					if (nested && nested !== event.currentTarget && event.currentTarget.contains(nested)) return;
+				}
 				event.stopPropagation();
 				ctx.emit({ ev: "action", id: node.id, act: dblclick, mods: modifiers(event) });
 			};
@@ -553,6 +601,96 @@ function RichText({ text, fallbackHref }: { text: TspText | undefined; fallbackH
 // Layout kinds
 // ═══════════════════════════════════════════════════════════════════════════
 
+interface PanelDrag {
+	readonly enabled: boolean;
+	readonly style: CSSProperties | undefined;
+	readonly dragging: boolean;
+	readonly reset: () => void;
+	readonly gripProps: {
+		onPointerDown: (event: ReactPointerEvent<HTMLElement>) => void;
+		onPointerMove: (event: ReactPointerEvent<HTMLElement>) => void;
+		onPointerUp: (event: ReactPointerEvent<HTMLElement>) => void;
+		onPointerCancel: (event: ReactPointerEvent<HTMLElement>) => void;
+	};
+}
+
+/** Let a panel's grip move it within the terminal instead of opening an OS window. */
+function usePanelDrag(enabled: boolean): PanelDrag {
+	const [offset, setOffset] = useState({ x: 0, y: 0 });
+	const [dragging, setDragging] = useState(false);
+	const start = useRef<{ px: number; py: number; ox: number; oy: number } | null>(null);
+	const onPointerDown = (event: ReactPointerEvent<HTMLElement>): void => {
+		if (!enabled || event.button !== 0) return;
+		event.preventDefault();
+		event.stopPropagation();
+		event.currentTarget.setPointerCapture(event.pointerId);
+		start.current = { px: event.clientX, py: event.clientY, ox: offset.x, oy: offset.y };
+		setDragging(true);
+	};
+	const onPointerMove = (event: ReactPointerEvent<HTMLElement>): void => {
+		const state = start.current;
+		if (!state) return;
+		const limitX = Math.min(320, Math.max(120, window.innerWidth * 0.18));
+		const limitY = Math.min(220, Math.max(80, window.innerHeight * 0.18));
+		setOffset({
+			x: Math.max(-limitX, Math.min(limitX, state.ox + event.clientX - state.px)),
+			y: Math.max(-limitY, Math.min(limitY, state.oy + event.clientY - state.py)),
+		});
+	};
+	const end = (event: ReactPointerEvent<HTMLElement>): void => {
+		if (!start.current) return;
+		start.current = null;
+		setDragging(false);
+		if (event.currentTarget.hasPointerCapture(event.pointerId)) event.currentTarget.releasePointerCapture(event.pointerId);
+	};
+	return {
+		enabled,
+		style: offset.x === 0 && offset.y === 0 ? undefined : { transform: `translate(${offset.x}px, ${offset.y}px)` },
+		dragging,
+		reset: () => setOffset({ x: 0, y: 0 }),
+		gripProps: { onPointerDown, onPointerMove, onPointerUp: end, onPointerCancel: end },
+	};
+}
+
+function DragGrip({ drag, label, hint }: { drag: PanelDrag; label: string; hint: string }): ReactNode {
+	if (!drag.enabled) return null;
+	return (
+		<button
+			type="button"
+			className="tsp-drag-grip"
+			aria-label={label}
+			title={hint}
+			onClick={event => event.stopPropagation()}
+			onDoubleClick={event => {
+				event.stopPropagation();
+				drag.reset();
+			}}
+			{...drag.gripProps}
+		>
+			⠿
+		</button>
+	);
+}
+
+function DialogClose({ node, ctx }: Pick<NodeProps, "node" | "ctx">) {
+	const act = asString(node.props.closeAction);
+	if (ctx.foreground?.id !== node.id || (!act && !ctx.onKeySequence)) return null;
+	return (
+		<button
+			type="button"
+			className="tsp-button tsp-button-sm tsp-dialog-close"
+			aria-label={ctx.tt("common.close")}
+			title={ctx.tt("common.close")}
+			onClick={() => {
+				if (act) ctx.emit({ ev: "action", id: node.id, act });
+				else ctx.onKeySequence?.("\x1b");
+			}}
+		>
+			×
+		</button>
+	);
+}
+
 /** The program roles that mark a dock composer's container. */
 function isComposerRole(role: unknown): boolean {
 	return (
@@ -565,9 +703,93 @@ function hasEditorField(node: TspNode): boolean {
 	return node.kind === "editor" || node.kind === "input" || node.children.some(hasEditorField);
 }
 
+function dialogPath(nodes: readonly TspNode[], focusedId: string | null | undefined, inLayer: boolean): TspNode[] {
+	for (let index = nodes.length - 1; index >= 0; index--) {
+		const node = nodes[index];
+		const { props, kind } = node;
+		if (props.hidden === true || props.anchor === "caret" || asRecord(props.anchor).caret) continue;
+		if ((kind === "overlay" && props.modal === true) || props.closeAction || kind === "picker" || kind === "prefs") {
+			// An unanswered question can share the pane with a draft the guest left in focus.
+			if (props.role !== "zeta.ask.card" || inLayer || !focusedId || focusedId === node.id || focusedId.startsWith(`${node.id}/`)) return [node];
+		}
+		if (kind === "row" || kind === "col") {
+			const path = dialogPath(node.children, focusedId, inLayer);
+			if (path.length > 0) return [node, ...path];
+		}
+	}
+	return [];
+}
+
+/** The last node in `nodes` matching `match` (older runtimes lack `Array.prototype.findLast`). */
+function lastMatching(nodes: readonly TspNode[], match: (node: TspNode) => boolean): TspNode | undefined {
+	for (let index = nodes.length - 1; index >= 0; index--) {
+		const node = nodes[index];
+		if (match(node)) return node;
+	}
+	return undefined;
+}
+
+/** Only group transcript tools. Answer text, failure cards and dialogs stay on their own. */
+function TranscriptContent({ nodes, ctx, depth }: { nodes: readonly TspNode[]; ctx: RenderContext; depth: number }) {
+	const children: ReactNode[] = [];
+	let run: TspNode[] = [];
+	const flush = () => {
+		if (run.length === 0) return;
+		children.push(<ToolWorkGroup key={`work:${run[0].id}`} nodes={run} ctx={ctx} depth={depth} />);
+		run = [];
+	};
+	const append = (node: TspNode) => {
+		if (node.props.hidden === true) return;
+		if (ctx.groupTools && (node.props.role === "zeta.compact" || node.props.role === "zeta.activity")) {
+			for (const child of node.children) append(child);
+		} else if (ctx.groupTools && node.kind === "tool" && node.props.status !== "error" && node.props.tone !== "error") {
+			run.push(node);
+		} else {
+			flush();
+			children.push(<NodeView key={node.id} node={node} ctx={ctx} depth={depth} />);
+		}
+	};
+	for (const node of nodes) append(node);
+	flush();
+	return <div className="tsp-transcript-content">{children}</div>;
+}
+
+function ToolWorkGroup({ nodes, ctx, depth }: { nodes: readonly TspNode[]; ctx: RenderContext; depth: number }) {
+	const [open, setOpen] = useState(false);
+	const live = lastMatching(nodes, node => node.props.status === "running") ?? lastMatching(nodes, node => node.props.status === "pending");
+	const current = (live ?? nodes[nodes.length - 1]).props;
+	const target = plainText(current.activityTarget ?? current.target);
+	let added = 0;
+	let removed = 0;
+	let measured = false;
+	let count = 0;
+	for (const node of nodes) {
+		count += asNumber(node.props.calls) ?? 1;
+		const changes = lineChanges(node.props);
+		if (!changes) continue;
+		measured = true;
+		added += changes.added;
+		removed += changes.removed;
+	}
+	return (
+		<section className="tsp-tool-work" inert={nodes.every(node => ctx.covered.has(node.id))}>
+			<button type="button" className="tsp-tool-work-head" aria-expanded={open} onClick={() => setOpen(value => !value)}>
+				<span className="tsp-disclosure" aria-hidden="true" data-open={open} />
+				<span className="tsp-tool-state" aria-hidden="true" data-status={asString(live?.props.status, "done")} />
+				<span className="tsp-tool-work-label">{ctx.tt(live ? "tsp.toolGroup.active" : "tsp.toolGroup.done", { count })}</span>
+				<span className="tsp-tool-title">{plainText(current.title) || asString(current.name)}</span>
+				{target ? <span className="tsp-tool-work-target tsp-mono" title={target}>{target}</span> : null}
+				{measured ? <ChangeCounts added={added} removed={removed} tt={ctx.tt} /> : null}
+			</button>
+			{open ? <div className="tsp-tool-work-body">{nodes.map(node => <NodeView key={node.id} node={node} ctx={ctx} depth={depth} />)}</div> : null}
+		</section>
+	);
+}
+
 function ColView({ node, ctx, depth }: NodeProps) {
 	const cells = useContext(SideRegionContext);
 	const dom = domAttrs(node, ctx, { cells });
+	const drag = usePanelDrag(ctx.foreground?.id === node.id);
 	const props = node.props;
 	const region = SURFACE_REGIONS[node.id] ? node.id : undefined;
 	const composer = isComposerRole(props.role);
@@ -581,21 +803,28 @@ function ColView({ node, ctx, depth }: NodeProps) {
 	});
 	const fieldRows = foldedRows.length > 0 ? foldedRows : node.children.filter(hasEditorField);
 	const kept = folded ? (fieldRows.length > 0 ? fieldRows : node.children) : node.children;
-	const children = kept.map(child => <NodeView key={child.id} node={child} ctx={ctx} depth={depth + 1} />);
+	const children = region === "main" && ctx.conversation
+		? <TranscriptContent key={ctx.viewport} nodes={kept} ctx={ctx} depth={depth + 1} />
+		: kept.map(child => <NodeView key={child.id} node={child} ctx={ctx} depth={depth + 1} />);
 	return (
 		<div
 			{...dom}
 			data-tsp-region={region}
 			data-folded={folded ? "true" : undefined}
+			data-dragging={drag.dragging || undefined}
+			style={drag.style ? { ...dom.style, ...drag.style } : dom.style}
 			className={clsx(
 				dom.className,
 				"tsp-col",
 				composer && "tsp-composer",
 				folded && "tsp-composer-folded",
 				gapClass(props.gap),
+				ctx.foreground?.id === node.id && "tsp-dialog-panel",
 				alignClass(props.align),
 			)}
 		>
+			<DragGrip drag={drag} label={ctx.tt("tsp.movePanel")} hint={ctx.tt("tsp.movePanelHint")} />
+			<DialogClose node={node} ctx={ctx} />
 			{children}
 		</div>
 	);
@@ -604,6 +833,20 @@ function ColView({ node, ctx, depth }: NodeProps) {
 function RowView({ node, ctx, depth }: NodeProps) {
 	const dom = domAttrs(node, ctx, { cells: useContext(SideRegionContext) });
 	const props = node.props;
+	if (props.role === "zeta.btn") {
+		const act = clickAction(props);
+		return (
+			<button
+				{...dom}
+				type="button"
+				role={undefined}
+				className={clsx("tsp-button", props.tone === "accent" && "tsp-button-primary", props.tone === "error" && "tsp-button-danger")}
+				disabled={!act}
+			>
+				{renderChildren(node, ctx, depth)}
+			</button>
+		);
+	}
 	return (
 		<div
 			{...dom}
@@ -1195,6 +1438,13 @@ function ListView({ node, ctx }: NodeProps) {
 	const dom = domAttrs(node, ctx, { label: ctx.tt("tsp.role.list") });
 	const selected = asString(props.selected);
 	const empty = asText(props.empty);
+	const listRef = useRef<HTMLUListElement | null>(null);
+	useLayoutEffect(() => {
+		const list = listRef.current;
+		if (ctx.focusEnabled && ctx.focusedId === node.id && list && !list.contains(document.activeElement)) {
+			list.focus({ preventScroll: true });
+		}
+	}, [ctx.focusEnabled, ctx.focusedId, node.id]);
 	const max = props.max;
 	const maxStyle: CSSProperties = {};
 	if (typeof max === "number") maxStyle.maxHeight = `calc(${Math.max(0, max)} * var(--tsp-line-height, 1.5em))`;
@@ -1205,10 +1455,13 @@ function ListView({ node, ctx }: NodeProps) {
 	return (
 		<ul
 			{...dom}
+			ref={listRef}
+			tabIndex={-1}
 			role="listbox"
 			style={{ ...dom.style, ...maxStyle }}
 			className={clsx(dom.className, "tsp-list")}
 			onKeyDown={event => {
+				if (ctx.focusedId === node.id && ctx.onKeySequence) return;
 				if (event.key === "ArrowDown" || event.key === "ArrowUp") {
 					event.preventDefault();
 					moveFocusWithin(event.currentTarget, '[role="option"]', event.key === "ArrowDown" ? 1 : -1);
@@ -1339,12 +1592,14 @@ function CardView({ node, ctx, depth }: NodeProps) {
 				"tsp-card",
 				props.variant === "bare" && "tsp-card-bare",
 				props.inset === true && "tsp-card-inset",
+				ctx.foreground?.id === node.id && "tsp-dialog-panel",
 				selected && "tsp-card-selected",
 			)}
 			data-status={typeof status === "string" ? status : undefined}
 			data-selected={selected || undefined}
 			onClick={commonClickHandler(node, ctx)}
 		>
+			<DialogClose node={node} ctx={ctx} />
 			{head !== undefined || collapsible ? (
 				<header
 					className="tsp-card-head"
@@ -1482,9 +1737,25 @@ function KbdKeys({ keys }: { keys: readonly string[] }) {
 	);
 }
 
-function KbdView({ node }: NodeProps) {
+function KbdView({ node, ctx }: NodeProps) {
 	const keys = asArray<unknown>(node.props.keys).filter((key): key is string => typeof key === "string");
-	return <KbdKeys keys={keys} />;
+	const act = clickAction(node.props);
+	if (!act) return <KbdKeys keys={keys} />;
+	const dom = domAttrs(node, ctx, { noClick: true, titleAsLabel: true });
+	return (
+		<button
+			{...dom}
+			role={undefined}
+			type="button"
+			className="tsp-kbd-action"
+			onClick={event => {
+				event.stopPropagation();
+				ctx.emit({ ev: "action", id: node.id, act, mods: modifiers(event) });
+			}}
+		>
+			<KbdKeys keys={keys} />
+		</button>
+	);
 }
 
 const ICON_GLYPHS: Readonly<Record<string, string>> = {
@@ -1500,6 +1771,21 @@ const ICON_GLYPHS: Readonly<Record<string, string>> = {
 	"chevron-down": "⌄",
 	"chevron-left": "‹",
 	"chevron-right": "›",
+	"chev-up": "⌃",
+	"chev-down": "⌄",
+	"chev-l": "‹",
+	"chev-r": "›",
+	chev: "⌄",
+	cpu: "▣",
+	users: "☰",
+	brain: "✦",
+	wand: "✦",
+	sparkles: "✦",
+	keyboard: "⌨",
+	type: "⌨",
+	"corner-down-right": "↳",
+	commit: "●",
+	open: "↗",
 	search: "⌕",
 	copy: "⧉",
 	warning: "⚠",
@@ -1520,7 +1806,7 @@ const ICON_GLYPHS: Readonly<Record<string, string>> = {
 };
 
 function IconGlyph({ name, label, decorative = true }: { name: string; label?: string; decorative?: boolean }) {
-	const glyph = ICON_GLYPHS[name] ?? "◦";
+	const glyph = ICON_GLYPHS[name];
 	return (
 		<span
 			className="tsp-icon"
@@ -1530,7 +1816,7 @@ function IconGlyph({ name, label, decorative = true }: { name: string; label?: s
 			title={label ?? (name || undefined)}
 			data-icon={name}
 		>
-			{glyph}
+			{glyph ?? (decorative ? "" : (label ?? name))}
 		</span>
 	);
 }
@@ -2582,11 +2868,11 @@ function FieldView({ node, ctx, multiline }: NodeProps & { multiline: boolean })
 	// A wire `focus` op names the field that owns the caret. The host forwards
 	// it as `focusedId`; focusing from here also makes a click event follow.
 	useLayoutEffect(() => {
-		if (ctx.focusedId !== node.id || readonly) return;
+		if (!ctx.focusEnabled || ctx.focusedId !== node.id || readonly) return;
 		const element = ref.current;
 		if (!element || typeof document === "undefined" || document.activeElement === element) return;
 		programmaticFocusRef.current = true;
-		element.focus();
+		element.focus({ preventScroll: true });
 		if (typeof setTimeout === "function") {
 			setTimeout(() => {
 				programmaticFocusRef.current = false;
@@ -2603,7 +2889,7 @@ function FieldView({ node, ctx, multiline }: NodeProps & { multiline: boolean })
 		} catch {
 			// Inputs without a selection API keep their native caret.
 		}
-	}, [ctx.focusedId, node.id, readonly]);
+	}, [ctx.focusEnabled, ctx.focusedId, node.id, readonly]);
 
 	// Controlled caret/selection application. It never runs mid-composition:
 	// the IME owns the range until it commits.
@@ -2884,6 +3170,7 @@ function ButtonView({ node, ctx }: NodeProps) {
 		<button
 			{...dom}
 			type="button"
+			role={undefined}
 			className={clsx(
 				dom.className,
 				"tsp-button",
@@ -3242,20 +3529,18 @@ function avatarHue(seed: string): number {
 
 function Avatar({ mark, icon, fallback }: { mark?: PickerItem["mark"]; icon?: string; fallback?: string }) {
 	const name = mark?.text ?? fallback ?? "";
-	if (mark?.icon || (icon && !mark)) return <IconGlyph name={mark?.icon ?? icon ?? ""} />;
-	const initials = name
-		.split(/\s+/)
-		.filter(Boolean)
-		.slice(0, 2)
-		.map(part => part[0]?.toUpperCase() ?? "")
-		.join("");
+	const iconName = mark?.icon ?? (icon && !mark ? icon : undefined);
+	// `provider:<id>` marks have no icon in the table; their text is the provider initials.
+	if (iconName && !iconName.startsWith("provider:")) return <IconGlyph name={iconName} />;
+	const words = name.trim().split(/\s+/).filter(Boolean);
+	const label = words.length > 1 ? words.slice(0, 2).map(part => part[0] ?? "").join("") : (words[0]?.slice(0, 2) ?? "");
 	return (
 		<span
 			className="tsp-avatar"
 			style={{ "--tsp-avatar-hue": avatarHue(mark?.seed ?? name) } as CSSProperties}
 			aria-hidden="true"
 		>
-			{initials || "•"}
+			{label.toUpperCase()}
 		</span>
 	);
 }
@@ -3319,6 +3604,28 @@ function factValue(column: PickerColumn, value: TspText | number | undefined, ct
 	return <RichText text={value} />;
 }
 
+function usePickerItemActions(item: PickerItem, node: TspNode, ctx: RenderContext, selected: boolean) {
+	const disabled = item.disabled === true || typeof item.disabled === "string";
+	const immediate = item.role === "zeta.resume.more";
+	const activatedOnClick = useRef(false);
+	return {
+		onClick(event: MouseEvent<HTMLElement>) {
+			if (disabled || event.detail > 1) return;
+			activatedOnClick.current = selected || immediate;
+			ctx.emit({ ev: activatedOnClick.current ? "activate" : "select", id: node.id, item: item.id });
+		},
+		onDoubleClick() {
+			if (!disabled && !activatedOnClick.current) ctx.emit({ ev: "activate", id: node.id, item: item.id });
+		},
+		onKeyDown(event: KeyboardEvent<HTMLElement>) {
+			if (disabled || (event.key !== "Enter" && event.key !== " ")) return;
+			event.preventDefault();
+			if (event.repeat) return;
+			ctx.emit({ ev: event.key === "Enter" || immediate ? "activate" : "select", id: node.id, item: item.id });
+		},
+	};
+}
+
 function PickerItemRow({
 	item,
 	node,
@@ -3335,6 +3642,7 @@ function PickerItemRow({
 	current: boolean;
 }) {
 	const disabled = item.disabled === true || typeof item.disabled === "string";
+	const handlers = usePickerItemActions(item, node, ctx, selected);
 	return (
 		<div
 			className="tsp-picker-item"
@@ -3348,24 +3656,8 @@ function PickerItemRow({
 			data-disabled={disabled || undefined}
 			data-item-id={item.id}
 			title={item.title ?? (typeof item.disabled === "string" ? item.disabled : undefined)}
-			onClick={() => {
-				if (disabled) return;
-				if (selected) ctx.emit({ ev: "activate", id: node.id, item: item.id });
-				else ctx.emit({ ev: "select", id: node.id, item: item.id });
-			}}
-			onDoubleClick={() => {
-				if (!disabled) ctx.emit({ ev: "activate", id: node.id, item: item.id });
-			}}
-			onKeyDown={event => {
-				if (disabled) return;
-				if (event.key === "Enter") {
-					event.preventDefault();
-					ctx.emit({ ev: "activate", id: node.id, item: item.id });
-				} else if (event.key === " ") {
-					event.preventDefault();
-					ctx.emit({ ev: "select", id: node.id, item: item.id });
-				}
-			}}
+			data-role={item.role}
+			{...handlers}
 		>
 			<span className="tsp-picker-check" aria-hidden="true" data-on={selected || current || undefined}>
 				{current ? "●" : selected ? "✓" : ""}
@@ -3426,11 +3718,7 @@ function PickerVariantRow({
 	onHover?: (id: string) => void;
 }) {
 	const disabled = item.disabled === true || typeof item.disabled === "string";
-	const choose = () => {
-		if (disabled) return;
-		if (selected) ctx.emit({ ev: "activate", id: node.id, item: item.id });
-		else ctx.emit({ ev: "select", id: node.id, item: item.id });
-	};
+	const handlers = usePickerItemActions(item, node, ctx, selected);
 	const facts = columns.map(column => (
 		<span key={column.id} className="tsp-picker-fact" data-format={column.format}>
 			{factValue(column, item.facts?.[column.id], ctx)}
@@ -3458,19 +3746,10 @@ function PickerVariantRow({
 		"data-tone": toneOf(item.tone),
 		disabled: disabled,
 		title: item.title ?? (typeof item.disabled === "string" ? item.disabled : undefined),
-		onClick: choose,
-		onDoubleClick: choose,
+		...handlers,
 		onPointerEnter: onHover ? () => onHover(item.id) : undefined,
 		onFocus: onHover ? () => onHover(item.id) : undefined,
-		onKeyDown: (event: KeyboardEvent<HTMLButtonElement>) => {
-			if (event.key === "Enter") {
-				event.preventDefault();
-				ctx.emit({ ev: "activate", id: node.id, item: item.id });
-			} else if (event.key === " ") {
-				event.preventDefault();
-				ctx.emit({ ev: "select", id: node.id, item: item.id });
-			}
-		},
+		"data-role": item.role,
 	};
 	if (layout === "tiles") {
 		const first = columns[0];
@@ -3568,6 +3847,7 @@ function PickerActionButton({ action, node, ctx }: { action: PickerAction; node:
 function PickerView({ node, ctx, depth }: NodeProps) {
 	const props = node.props;
 	const dom = domAttrs(node, ctx, { label: asString(props.title) || ctx.tt("tsp.role.picker") });
+	const drag = usePanelDrag(ctx.foreground?.id === node.id);
 	const items = useMemo(() => {
 		const base = asArray<PickerItem>(props.items);
 		const byId = new Map<string, PickerItem>();
@@ -3606,9 +3886,68 @@ function PickerView({ node, ctx, depth }: NodeProps) {
 	const anchorKind =
 		props.anchor === "composer" ? "composer" : typeof anchorRecord.caret === "string" ? "caret" : "none";
 	const anchorCaret = typeof anchorRecord.caret === "string" ? anchorRecord.caret : undefined;
+	const projectList = props.role === "zeta.resume.projects";
 	const pickerRef = useRef<HTMLDivElement | null>(null);
 	const [hovered, setHovered] = useState<string | undefined>(undefined);
 	const [anchored, setAnchored] = useState(false);
+	const [queryDraft, setQueryDraft] = useState<string | null>(null);
+	const pendingQueries = useRef<string[]>([]);
+	useLayoutEffect(() => {
+		const pending = pendingQueries.current;
+		const match = pending.indexOf(query ?? "");
+		if (match >= 0) pending.splice(0, match + 1);
+		else pending.length = 0;
+		if (pending.length === 0) setQueryDraft(null);
+	}, [query]);
+
+	useLayoutEffect(() => {
+		const picker = pickerRef.current;
+		if (!ctx.focusEnabled || !picker || ctx.focusedId !== node.id || picker.contains(document.activeElement)) return;
+		const target = picker.querySelector<HTMLElement>(
+			props.focus === "list" ? ".tsp-picker-list" : ".tsp-picker-search, .tsp-picker-search-pill",
+		);
+		(target ?? picker).focus({ preventScroll: true });
+	}, [ctx.focusEnabled, ctx.focusedId, node.id, props.focus]);
+
+	useLayoutEffect(() => {
+		if (!projectList || !selected) return;
+		const item = pickerRef.current?.querySelector<HTMLElement>(`[data-item-id="${CSS.escape(selected)}"]`);
+		if (!item) return;
+		const previous = item.previousElementSibling;
+		revealElement(previous?.classList.contains("tsp-picker-group") ? previous : item, "nearest");
+		if (ctx.focusEnabled && ctx.focusedId === node.id && document.activeElement === document.body) {
+			item.focus({ preventScroll: true });
+		}
+	}, [projectList, selected, ctx.focusEnabled, ctx.focusedId, node.id]);
+
+	const searchInput = {
+		type: "text",
+		value: queryDraft ?? query ?? "",
+		placeholder: asString(props.placeholder) || undefined,
+		"aria-label": asString(props.placeholder) || asString(props.title) || ctx.tt("tsp.role.picker"),
+		onChange: (event: ChangeEvent<HTMLInputElement>) => {
+			const value = event.currentTarget.value;
+			const pending = pendingQueries.current;
+			if (pending.length === EDITOR_SENT_LIMIT) pending.shift();
+			pending.push(value);
+			setQueryDraft(value);
+			ctx.emit({ ev: "change", id: node.id, item: "query", value });
+		},
+		onKeyDown: (event: KeyboardEvent<HTMLInputElement>) => {
+			if (event.nativeEvent.isComposing) return;
+			const list = pickerRef.current?.querySelector<HTMLElement>(".tsp-picker-list");
+			if ((event.key === "ArrowDown" || event.key === "ArrowUp") && list) {
+				const id = movePickerItem(list, event.key === "ArrowDown" ? 1 : -1);
+				if (id) ctx.emit({ ev: "select", id: node.id, item: id });
+				event.preventDefault();
+			} else if (event.key === "Enter" && (selected || ctx.onKeySequence)) {
+				event.preventDefault();
+				if (event.repeat) return;
+				if (ctx.onKeySequence) ctx.onKeySequence("\r");
+				else ctx.emit({ ev: "activate", id: node.id, item: selected });
+			}
+		},
+	};
 
 	// A picker anchored to the composer rises from it (left edges aligned); a
 	// caret anchor follows that editor's caret, clamped to the composer's
@@ -3617,34 +3956,33 @@ function PickerView({ node, ctx, depth }: NodeProps) {
 		const picker = pickerRef.current;
 		if (!picker || anchorKind === "none") return;
 		const surface = picker.closest<HTMLElement>(".tsp-surface");
-		const composer = surface?.querySelector<HTMLElement>(
-			'[data-role^="zeta.editor"], [data-role^="zeta.composer"]',
-		);
-		if (!surface || !composer) {
-			setAnchored(false);
-			return;
-		}
+		const composer = surface?.querySelector<HTMLElement>('[data-tsp-region="dock"] [data-role^="zeta.editor"]');
+		if (!surface || !composer) return;
+		const baseElement = picker.parentElement ?? surface;
+		const target = anchorCaret ? nodeElement(surface, anchorCaret) : null;
+		const place = () => {
+			const base = baseElement.getBoundingClientRect();
+			const bounds = composer.getBoundingClientRect();
+			const pad = 8;
+			const gap = 6;
+			const width = Math.min(Math.max(0, base.width - 2 * pad), Math.max(320, bounds.width));
+			picker.style.setProperty("--tsp-picker-width", `${width}px`);
+			const caret = target ? caretBox(target) : undefined;
+			const left = (caret ? Math.min(bounds.right - width, Math.max(bounds.left, caret.left)) : bounds.left) - base.left;
+			const height = picker.getBoundingClientRect().height;
+			const above = bounds.top - base.top - height - gap;
+			const top = above >= pad ? above : bounds.bottom - base.top + gap;
+			picker.style.setProperty("--tsp-picker-left", `${Math.max(pad, Math.min(base.width - width - pad, left))}px`);
+			picker.style.setProperty("--tsp-picker-top", `${Math.max(pad, Math.min(base.height - height - pad, top))}px`);
+		};
 		setAnchored(true);
-		const base = picker.parentElement?.getBoundingClientRect() ?? surface.getBoundingClientRect();
-		const composerBox = composer.getBoundingClientRect();
-		const pad = 8;
-		const gap = 6;
-		const width = Math.max(240, Math.min(base.width - pad * 2, Math.max(320, composerBox.width)));
-		picker.style.setProperty("--tsp-picker-width", `${width}px`);
-		const target = anchorCaret
-			? surface.querySelector<HTMLElement>(`[data-tsp-id="${CSS.escape(anchorCaret)}"]`)
-			: undefined;
-		const caret = target ? caretBox(target) : undefined;
-		const desiredLeft = caret
-			? Math.max(composerBox.left, Math.min(composerBox.right - width, caret.left))
-			: composerBox.left;
-		const left = Math.max(pad, Math.min(base.width - width - pad, desiredLeft - base.left));
-		const height = picker.getBoundingClientRect().height;
-		let top = composerBox.top - base.top - height - gap;
-		if (top < pad) top = Math.min(base.height - height - pad, composerBox.bottom - base.top + gap);
-		picker.style.setProperty("--tsp-picker-left", `${left}px`);
-		picker.style.setProperty("--tsp-picker-top", `${Math.max(pad, top)}px`);
-	}, [anchorKind, anchorCaret, ctx.doc]);
+		place();
+		const observer = new ResizeObserver(place);
+		observer.observe(surface);
+		observer.observe(composer);
+		observer.observe(picker);
+		return () => observer.disconnect();
+	}, [anchorKind, anchorCaret]);
 
 	const hitsMap = props.hits as
 		| Readonly<Record<string, readonly (readonly [number, number])[]>>
@@ -3666,7 +4004,7 @@ function PickerView({ node, ctx, depth }: NodeProps) {
 	const orderedRows = entries.map(entry =>
 		"group" in entry ? (
 			<div key={entry.key} className="tsp-picker-group" role="presentation">
-				<span>
+				<span title={projectList ? plainText(entry.group.label) : undefined}>
 					<RichText text={entry.group.label} />
 				</span>
 				{entry.group.count !== undefined ? (
@@ -3727,24 +4065,14 @@ function PickerView({ node, ctx, depth }: NodeProps) {
 			{headActions.map(action => (
 				<PickerActionButton key={action.id} action={action} node={node} ctx={ctx} />
 			))}
-			{showSearch && search === "head" ? (
-				<input
-					className="tsp-picker-search"
-					type="text"
-					value={query ?? ""}
-					placeholder={asString(props.placeholder) || undefined}
-					aria-label={asString(props.placeholder) || asString(props.title) || ctx.tt("tsp.role.picker")}
-					onChange={event => ctx.emit({ ev: "change", id: node.id, item: "query", value: event.target.value })}
-					onKeyDown={event => {
-						if (event.key === "Enter") ctx.emit({ ev: "action", id: node.id, act: "search" });
-					}}
-				/>
-			) : null}
-			{typeof props.query === "string" ? (
+			{showSearch && search === "head" ? <input {...searchInput} className="tsp-picker-search" /> : null}
+			{typeof props.query === "string" && !projectList ? (
 				<span className="tsp-picker-count">
 					{shownCount(order, items)} / {total}
 				</span>
 			) : null}
+			<DragGrip drag={drag} label={ctx.tt("tsp.movePanel")} hint={ctx.tt("tsp.movePanelHint")} />
+			<DialogClose node={node} ctx={ctx} />
 		</div>
 	);
 
@@ -3768,8 +4096,18 @@ function PickerView({ node, ctx, depth }: NodeProps) {
 			data-anchor-node={anchorCaret}
 			data-focus={asString(props.focus) || undefined}
 			data-scope-style={asString(props.scopeStyle, "column")}
+			data-dragging={drag.dragging || undefined}
+			style={drag.style ? { ...dom.style, ...drag.style } : dom.style}
 			role="dialog"
+			aria-modal={ctx.foreground?.id === node.id || undefined}
 			aria-label={asString(props.title) || ctx.tt("tsp.role.picker")}
+			tabIndex={-1}
+			onKeyDown={event => {
+				if (event.key !== "Tab" || event.shiftKey || event.ctrlKey || event.altKey || event.metaKey) return;
+				if (!(projectList || props.role === "zeta.resume") || !actions.some(action => action.id === "scope")) return;
+				event.preventDefault();
+				if (!event.repeat) ctx.emit({ ev: "action", id: node.id, act: "scope" });
+			}}
 		>
 			{head}
 			<div className="tsp-picker-body">
@@ -3813,12 +4151,13 @@ function PickerView({ node, ctx, depth }: NodeProps) {
 								aria-selected={scopeId === scope.id}
 								className="tsp-picker-rail-item"
 								disabled={scope.disabled === true || typeof scope.disabled === "string"}
-								title={typeof scope.disabled === "string" ? scope.disabled : plainText(scope.label)}
+								title={typeof scope.disabled === "string" ? scope.disabled : plainText(scope.label) || scope.id}
 								onClick={() => ctx.emit({ ev: "action", id: node.id, act: "scope", value: scope.id })}
 							>
 								{scope.mark || scope.icon ? (
 									<Avatar mark={scope.mark} icon={scope.icon} fallback={plainText(scope.label)} />
 								) : null}
+								<span className="tsp-picker-scope-label"><RichText text={scope.label ?? scope.id} /></span>
 								{scope.dot ? <span className="tsp-dot" data-tone={toneOf(scope.dot)} /> : null}
 							</button>
 						))}
@@ -3827,19 +4166,7 @@ function PickerView({ node, ctx, depth }: NodeProps) {
 				<div className="tsp-picker-main">
 					{showSearch && search === "bar" ? (
 						<div className="tsp-picker-search-bar">
-							<input
-								className="tsp-picker-search-pill"
-								type="text"
-								value={query ?? ""}
-								placeholder={asString(props.placeholder) || undefined}
-								aria-label={asString(props.placeholder) || ctx.tt("tsp.role.picker")}
-								onChange={event =>
-									ctx.emit({ ev: "change", id: node.id, item: "query", value: event.target.value })
-								}
-								onKeyDown={event => {
-									if (event.key === "Enter") ctx.emit({ ev: "action", id: node.id, act: "search" });
-								}}
-							/>
+							<input {...searchInput} className="tsp-picker-search-pill" />
 							{scopes.map(scope => (
 								<button
 									key={scope.id}
@@ -3857,28 +4184,14 @@ function PickerView({ node, ctx, depth }: NodeProps) {
 								>
 									{scope.mark || scope.icon ? (
 										<Avatar mark={scope.mark} icon={scope.icon} fallback={plainText(scope.label)} />
-									) : (
-										<span>{plainText(scope.label) || scope.id}</span>
-									)}
-									{scope.count !== undefined ? (
-										<span className="tsp-picker-count">{scope.count}</span>
 									) : null}
+									<span className="tsp-picker-scope-label"><RichText text={scope.label ?? scope.id} /></span>
+									{scope.count !== undefined ? <span className="tsp-picker-count">{scope.count}</span> : null}
 								</button>
 							))}
 						</div>
 					) : null}
-					{showSearch && search === "list" ? (
-						<input
-							className="tsp-picker-search"
-							type="text"
-							value={query ?? ""}
-							placeholder={asString(props.placeholder) || undefined}
-							aria-label={asString(props.placeholder) || ctx.tt("tsp.role.picker")}
-							onChange={event =>
-								ctx.emit({ ev: "change", id: node.id, item: "query", value: event.target.value })
-							}
-						/>
-					) : null}
+					{showSearch && search === "list" ? <input {...searchInput} className="tsp-picker-search" /> : null}
 					{tabs.length > 0 ? (
 						<div className="tsp-tabs tsp-picker-tabs" role="tablist">
 							{tabs.map(tab => (
@@ -4041,7 +4354,7 @@ function PickerView({ node, ctx, depth }: NodeProps) {
 	);
 }
 
-const PICKER_ITEM_SELECTOR = '[role="option"][data-item-id], [role="treeitem"][data-item-id]';
+const PICKER_ITEM_SELECTOR = ':is([role="option"], [role="treeitem"])[data-item-id]:not([aria-disabled="true"])';
 
 /** Move keyboard focus inside a picker list and return the item it landed on. */
 function movePickerItem(list: HTMLElement, delta: number): string | undefined {
@@ -4331,6 +4644,7 @@ function PrefControlView({
 function PrefsView({ node, ctx }: NodeProps) {
 	const props = node.props;
 	const dom = domAttrs(node, ctx, { label: asString(props.title) || ctx.tt("tsp.role.prefs") });
+	const drag = usePanelDrag(ctx.foreground?.id === node.id);
 	const pages = asArray<{ id: string; label?: string; icon?: string; changed?: number; disabled?: string }>(
 		props.pages,
 	);
@@ -4344,6 +4658,8 @@ function PrefsView({ node, ctx }: NodeProps) {
 		<div
 			{...dom}
 			className={clsx(dom.className, "tsp-prefs")}
+			data-dragging={drag.dragging || undefined}
+			style={drag.style ? { ...dom.style, ...drag.style } : dom.style}
 			role="dialog"
 			aria-label={asString(props.title) || ctx.tt("tsp.role.prefs")}
 			onFocusCapture={event => {
@@ -4353,6 +4669,8 @@ function PrefsView({ node, ctx }: NodeProps) {
 		>
 			<div className="tsp-prefs-head">
 				<h2 className="tsp-prefs-title">{asString(props.title)}</h2>
+				<DragGrip drag={drag} label={ctx.tt("tsp.movePanel")} hint={ctx.tt("tsp.movePanelHint")} />
+				<DialogClose node={node} ctx={ctx} />
 				<input
 					className="tsp-input tsp-prefs-search"
 					type="text"
@@ -4464,7 +4782,8 @@ function ToolView({ node, ctx, depth }: NodeProps) {
 	const collapsible = props.collapsible === true;
 	const { open, toggle } = useDisclosure(node);
 	const status = asString(props.status, "done");
-	const meta = asTextArray(props.meta);
+	const changes = lineChanges(props);
+	const meta = asTextArray(props.meta).filter(item => !changes || !/^[+−]\d+(?: −\d+)?$/.test(plainText(item)));
 	const badges = asArray<ToolBadge>(props.badges);
 	const actions = asArray<ToolAction>(props.tools);
 	const exit = props.exit;
@@ -4500,6 +4819,7 @@ function ToolView({ node, ctx, depth }: NodeProps) {
 				onKeyDown={
 					collapsible
 						? event => {
+								if (event.target !== event.currentTarget || event.nativeEvent.isComposing || event.repeat) return;
 								if (event.key === "Enter" || event.key === " ") {
 									event.preventDefault();
 									toggle(ctx);
@@ -4523,6 +4843,7 @@ function ToolView({ node, ctx, depth }: NodeProps) {
 						)}
 					</span>
 				) : null}
+				{changes ? <ChangeCounts {...changes} tt={ctx.tt} /> : null}
 				{meta.length > 0 ? (
 					<span className="tsp-tool-meta">
 						{meta.map((item, index) => (
@@ -4715,6 +5036,11 @@ function AgentView({ node, ctx, depth }: NodeProps) {
 		| undefined;
 	const badges = asArray<AgentBadge>(props.badges);
 	const nestDepth = asNumber(props.depth) ?? 0;
+	const openAction = clickAction(props);
+	const name = asString(props.name);
+	const done = status === "running" && stats.done !== undefined
+		? Math.round(Math.max(0, Math.min(1, stats.done)) * 100)
+		: undefined;
 	return (
 		<article
 			{...dom}
@@ -4725,7 +5051,18 @@ function AgentView({ node, ctx, depth }: NodeProps) {
 		>
 			<header className="tsp-agent-head">
 				<span className="tsp-agent-state" data-status={status} aria-hidden="true" />
-				<span className="tsp-agent-name">{asString(props.name)}</span>
+				{openAction ? (
+					<button
+						type="button"
+						className="tsp-agent-name tsp-agent-open"
+						onClick={event => {
+							event.stopPropagation();
+							ctx.emit({ ev: "action", id: node.id, act: openAction, mods: modifiers(event) });
+						}}
+					>
+						{name}
+					</button>
+				) : <span className="tsp-agent-name">{name}</span>}
 				{asString(props.agent) ? <span className="tsp-badge">{asString(props.agent)}</span> : null}
 				{asString(props.model) ? (
 					<span className="tsp-agent-model" title={asString(props.model)}>
@@ -4791,10 +5128,18 @@ function AgentView({ node, ctx, depth }: NodeProps) {
 				{stats.cost !== undefined ? <span>${stats.cost.toFixed(2)}</span> : null}
 				{stats.age !== undefined ? <span>{formatDuration(stats.age)}</span> : null}
 				{stats.took !== undefined ? <span>{formatDuration(stats.took)}</span> : null}
-				{stats.done !== undefined ? (
-					<span className="tsp-agent-done" title={`${Math.round(stats.done * 100)}%`}>
-						<span style={{ width: `${Math.max(0, Math.min(1, stats.done)) * 100}%` }} />
-					</span>
+				{done !== undefined ? (
+					<>
+						<span
+							className="tsp-agent-done"
+							role="progressbar"
+							aria-label={ctx.tt("tsp.agent.progress", { name })}
+							aria-valuenow={done}
+						>
+							<span style={{ width: `${done}%` }} />
+						</span>
+						<span className="tsp-num" aria-hidden="true">{done}%</span>
+					</>
 				) : null}
 			</div>
 			{open && node.children.length > 0 ? (
@@ -5122,17 +5467,19 @@ const EFFORT_LEVELS: Readonly<Record<string, number>> = {
 	max: 6,
 };
 
-function EffortView({ node }: NodeProps) {
+function EffortView({ node, ctx }: NodeProps) {
+	const dom = domAttrs(node, ctx);
 	const level = asString(node.props.level);
 	const index = EFFORT_LEVELS[level];
 	const known = index !== undefined;
 	const max = level === "max";
 	return (
 		<span
+			{...dom}
 			className={clsx("tsp-effort", max && "tsp-effort-max")}
-			role="img"
-			aria-label={level}
-			title={level}
+			role={dom.onClick ? "button" : "img"}
+			aria-label={dom["aria-label"] ?? dom.title ?? level}
+			title={dom.title ?? level}
 			data-level={known ? level : "auto"}
 		>
 			{Array.from({ length: 6 }, (_, rung) => (
@@ -5201,21 +5548,6 @@ function mediaNote(props: Props): string {
 
 const IMAGE_PATH = /\.(?:png|jpe?g|gif|webp|avif|bmp|ico|svg)$/i;
 
-/** Base64 text for blob bytes; used to build a data URL the browser can draw. */
-function bytesToBase64(bytes: Uint8Array): string {
-	if (typeof btoa !== "function") return "";
-	let binary = "";
-	const chunk = 0x8000;
-	for (let start = 0; start < bytes.length; start += chunk) {
-		binary += String.fromCharCode(...bytes.subarray(start, Math.min(bytes.length, start + chunk)));
-	}
-	return btoa(binary);
-}
-
-function blobDataUrl(blob: TspBlobData): string {
-	return `data:${blob.mime};base64,${bytesToBase64(blob.bytes)}`;
-}
-
 /** A file URL for an absolute image path the renderer may load directly; undefined for relative paths. */
 function imageFileUrl(path: string): string | undefined {
 	if (!IMAGE_PATH.test(path)) return undefined;
@@ -5255,12 +5587,12 @@ function ImageView({ node, ctx }: NodeProps) {
 	const builtin = props.builtin === "zeta";
 	const blobId = asString(props.blob);
 	const blob = blobId ? ctx.blobs.get(blobId) : undefined;
-	const blobSrc = useMemo(() => (blob ? blobDataUrl(blob) : undefined), [blob]);
+	const blobSrc = useImageSource(builtin ? undefined : blob);
 	const [failed, setFailed] = useState(false);
 	useEffect(() => setFailed(false), [blobSrc, builtin]);
 	const src = builtin ? zetaLogoUrl : blobSrc;
 	const annotator = useMemo(() => imageAnnotatorTarget(node, ctx.blobs, ctx.features), [node, ctx.blobs, ctx.features]);
-	if (!src || failed) return <ImageFallbackView node={node} ctx={ctx} depth={0} />;
+	if ((!builtin && !blob) || failed) return <ImageFallbackView node={node} ctx={ctx} depth={0} />;
 	const dom = domAttrs(node, ctx, { label: mediaCaption(props), noClick: Boolean(annotator) });
 	if (annotator) {
 		dom.role = dom.role || "button";
@@ -5295,10 +5627,12 @@ function ImageView({ node, ctx }: NodeProps) {
 			<img
 				className="tsp-media-image"
 				src={src}
+				decoding={builtin ? undefined : "async"}
 				alt={asString(props.alt) || (builtin ? "Zeta" : "image")}
 				width={asNumber(props.w)}
 				height={asNumber(props.h)}
 				data-builtin={builtin ? "zeta" : undefined}
+				style={dom.style.maxHeight === undefined ? undefined : { maxHeight: dom.style.maxHeight }}
 				onError={() => setFailed(true)}
 			/>
 			{annotator ? (
@@ -5348,24 +5682,23 @@ function MediaView({ node, ctx }: NodeProps) {
 	const rev = asString(props.rev);
 	const blobId = asString(props.blob);
 	const blob = blobId ? ctx.blobs.get(blobId) : undefined;
-	const blobSrc = useMemo(() => (blob ? blobDataUrl(blob) : undefined), [blob]);
-	const fileSrc = useMemo(
-		() => (!blobSrc && path && !rev ? imageFileUrl(path) : undefined),
-		[blobSrc, path, rev],
-	);
+	const blobSrc = useImageSource(blob);
+	const fileSrc = !blob && path && !rev ? imageFileUrl(path) : undefined;
 	const [failed, setFailed] = useState(false);
-	useEffect(() => setFailed(false), [blobSrc, fileSrc]);
+	useEffect(() => setFailed(false), [blob, fileSrc]);
 	const src = blobSrc ?? fileSrc;
-	if (!src || failed) return <MediaFallbackView node={node} ctx={ctx} depth={0} />;
+	if ((!blob && !fileSrc) || failed) return <MediaFallbackView node={node} ctx={ctx} depth={0} />;
 	const dom = domAttrs(node, ctx, { label: mediaCaption(props) });
 	return (
 		<figure {...dom} className={clsx(dom.className, "tsp-media-real", "tsp-media")} data-kind="media">
 			<img
 				className="tsp-media-image"
 				src={src}
+				decoding="async"
 				alt={mediaCaption(props)}
 				width={asNumber(props.w)}
 				height={asNumber(props.h)}
+				style={dom.style.maxHeight === undefined ? undefined : { maxHeight: dom.style.maxHeight }}
 				onError={() => setFailed(true)}
 			/>
 			{path ? (
@@ -5519,6 +5852,7 @@ function OverlayView({ node, ctx, depth }: NodeProps) {
 	const anchorSide = anchorRecord.side === "above" ? "above" : "below";
 	const size = props.size === "sm" || props.size === "lg" || props.size === "full" ? props.size : "md";
 	const modal = props.modal === true;
+	const drag = usePanelDrag(props.role === "zeta.app.screen" || modal);
 	const head = asText(props.head);
 	const anchorTarget =
 		typeof anchorRecord.node === "string"
@@ -5539,8 +5873,8 @@ function OverlayView({ node, ctx, depth }: NodeProps) {
 		const gap = 6;
 		const desiredWidth =
 			anchorRecord.caret !== undefined
-				? Math.max(240, Math.min(420, base.width - pad * 2))
-				: Math.max(220, Math.min(base.width - pad * 2, box.width));
+				? Math.min(560, Math.max(0, base.width - pad * 2))
+				: Math.min(Math.max(220, box.width), Math.max(0, base.width - pad * 2));
 		const desiredLeft = box.left - base.left;
 		const below = anchorRecord.caret !== undefined || anchorSide === "below";
 		overlay.style.setProperty("--tsp-anchor-left", `${desiredLeft}px`);
@@ -5588,8 +5922,12 @@ function OverlayView({ node, ctx, depth }: NodeProps) {
 				role="dialog"
 				aria-modal={modal ? true : undefined}
 				aria-label={asString(props.aria) || plainText(head) || undefined}
+				data-dragging={drag.dragging || undefined}
+				style={drag.style}
 				onClick={commonClickHandler(node, ctx)}
 			>
+				<DragGrip drag={drag} label={ctx.tt("tsp.movePanel")} hint={ctx.tt("tsp.movePanelHint")} />
+				<DialogClose node={node} ctx={ctx} />
 				{head !== undefined ? (
 					<header className="tsp-overlay-head">
 						<RichText text={head} />
@@ -6531,17 +6869,57 @@ function HovercardLayer({
 export function TspSurface({
 	doc,
 	onEvent,
+	onKeySequence,
+	pasteToField,
 	onResize,
 	className,
 	font,
 	blobs,
 	features,
 	focusedId,
+	focusEnabled = true,
+	interactive = true,
+	visible = true,
+	conversation = false,
+	transparency,
 	styles,
 	closable,
 	onClose,
 }: TspSurfaceProps) {
 	const { t: tt } = useI18n();
+	const state = conversation ? doc.nodes.get("dock/ambient")?.props : undefined;
+	const pageDrag = usePanelDrag(closable === true && !conversation);
+	const viewport = asNumber(state?.viewport);
+	const groupTools = conversation && state?.toolCards !== "full";
+	const { laidOut, foreground, foregroundNodes, covered } = useMemo(() => {
+		const roots = doc.rootIds.map(id => doc.nodes.get(id)).filter((node): node is TspNode => node !== undefined);
+		const laidOut = surfaceRoots(roots);
+		const layer = laidOut.find(node => node.id === "layer");
+		const nested = layer ? dialogPath(layer.children, focusedId, true) : [];
+		// Look for dock and transcript-tail prompts without scanning old message bodies.
+		const main = laidOut.find(node => node.id === "main");
+		const tail = main ? lastMatching(main.children, node => node.props.role === "zeta.ask.card" && !node.props.hidden) : undefined;
+		const dock = laidOut.find(node => node.id === "dock");
+		const dockPath = dock ? dialogPath(dock.children, focusedId, false) : [];
+		const path = nested.length ? [layer!, ...nested] : dockPath.length ? [dock!, ...dockPath]
+			: tail && dialogPath([tail], focusedId, false).length ? [main!, tail]
+			: dialogPath(laidOut.filter(node => !SURFACE_REGIONS[node.id] || node.id === "main" && !conversation), focusedId, false);
+		const foreground = path.at(-1);
+		const covered = new Set<string>();
+		let siblings = laidOut;
+		for (const child of path) {
+			for (const sibling of siblings) if (sibling !== child) covered.add(sibling.id);
+			siblings = child.children;
+		}
+		const foregroundNodes = new Set<string>();
+		const pending = foreground ? [foreground] : [];
+		for (const node of pending) {
+			foregroundNodes.add(node.id);
+			for (const child of node.children) pending.push(child);
+		}
+		return { laidOut, foreground, foregroundNodes, covered };
+	}, [doc, focusedId, conversation]);
+	const canFocus = interactive && visible && focusEnabled;
 	const queryRanges = useMemo(() => collectPickerQueryRanges(doc), [doc]);
 	const [annotator, setAnnotator] = useState<TspAnnotatorTarget | null>(null);
 	const openAnnotator = useCallback((target: TspAnnotatorTarget) => setAnnotator(target), []);
@@ -6549,19 +6927,30 @@ export function TspSurface({
 	const ctx = useMemo<RenderContext>(
 		() => ({
 			doc,
-			emit: onEvent ?? NOOP_EMIT,
+			emit: interactive && visible && onEvent ? event => {
+				if (!foreground || foregroundNodes.has(event.id)) onEvent(event);
+			} : NOOP_EMIT,
 			tt,
 			blobs: blobs ?? EMPTY_BLOBS,
 			features: surfaceFeatures,
 			focusedId,
+			focusEnabled: canFocus,
+			onKeySequence: interactive && visible ? onKeySequence : undefined,
+			foreground,
+			covered,
+			conversation,
+			viewport,
+			groupTools,
 			openAnnotator,
 			queryRanges,
 		}),
-		[doc, onEvent, tt, blobs, surfaceFeatures, focusedId, openAnnotator, queryRanges],
+		[doc, onEvent, tt, blobs, surfaceFeatures, focusedId, canFocus, interactive, visible, onKeySequence, foreground, foregroundNodes, covered, conversation, viewport, groupTools, openAnnotator, queryRanges],
 	);
 	const rootRef = useRef<HTMLDivElement | null>(null);
 	const directivesRef = useRef<Map<string, string>>(new Map());
 	const scrollerRef = useRef<HTMLElement | null>(null);
+	const transcriptPosition = useRef({ pinned: true, top: 0, viewport });
+	const hasMain = doc.nodes.has("main");
 	const markerElements = useRef<Map<string, HTMLElement>>(new Map());
 	const hoverTimerRef = useRef<number | undefined>(undefined);
 	const hideTimerRef = useRef<number | undefined>(undefined);
@@ -6589,13 +6978,25 @@ export function TspSurface({
 		hoverRef.current = hover;
 	}, [hover]);
 
+	const foregroundId = foreground?.id;
+	useLayoutEffect(() => {
+		const root = rootRef.current;
+		if (!canFocus || !root || !root.hasAttribute("tabindex")) return;
+		const active = document.activeElement;
+		const panel = foregroundId ? nodeElement(root, foregroundId) : null;
+		if (panel ? panel.contains(active) : root.contains(active)) return;
+		const focused = focusedId ? nodeElement(root, focusedId) : null;
+		const target = focused && !focused.closest("[inert]") && focused.hasAttribute("tabindex") ? focused : root;
+		target.focus({ preventScroll: true });
+	}, [canFocus, foregroundId, focusedId]);
+
 	// A wire reveal/scroll op is a one-shot directive stored on its node. Act on
 	// each directive value once, so a re-render or unrelated host revision does
 	// not fight the user's own scrolling. A repeated identical op takes the
 	// host clearing/re-setting the field (the wire carries no sequence number).
 	useLayoutEffect(() => {
 		const root = rootRef.current;
-		if (!root) return;
+		if (!root || !visible || !interactive) return;
 		const seen = directivesRef.current;
 		for (const [id, node] of doc.nodes) {
 			if (node.props.hidden === true) continue;
@@ -6616,7 +7017,7 @@ export function TspSurface({
 		for (const id of seen.keys()) {
 			if (!doc.nodes.has(id)) seen.delete(id);
 		}
-	}, [doc]);
+	}, [doc, visible, interactive]);
 
 	useEffect(() => {
 		const element = rootRef.current;
@@ -6640,11 +7041,19 @@ export function TspSurface({
 	// one-click return to the newest row. The surface itself never scrolls when
 	// the guest describes `main`/`dock` regions: `main` owns the transcript
 	// scroller and `dock` stays pinned.
-	useEffect(() => {
+	useLayoutEffect(() => {
 		const root = rootRef.current;
 		if (!root) return;
+		if (!visible) return;
 		const scroller = root.querySelector<HTMLElement>('[data-tsp-region="main"]') ?? root;
 		scrollerRef.current = scroller;
+		const position = transcriptPosition.current;
+		if (position.viewport !== viewport) {
+			position.viewport = viewport;
+			position.pinned = true;
+			position.top = 0;
+		}
+		if (conversation) scroller.scrollTop = position.pinned ? scroller.scrollHeight : position.top;
 		let frame = 0;
 		const update = (): void => {
 			frame = 0;
@@ -6678,14 +7087,29 @@ export function TspSurface({
 					: (setTimeout(update, 16) as unknown as number);
 		};
 		update();
-		scroller.addEventListener("scroll", schedule, { passive: true });
-		const resize = typeof ResizeObserver === "undefined" ? undefined : new ResizeObserver(schedule);
+		const onScroll = () => {
+			if (conversation && scroller.clientHeight > 0) {
+				position.top = scroller.scrollTop;
+				position.pinned = scroller.scrollHeight - scroller.clientHeight - position.top <= 4;
+				scroller.dataset.followTail = position.pinned ? "true" : "false";
+			}
+			schedule();
+		};
+		scroller.addEventListener("scroll", onScroll, { passive: true });
+		const resize = typeof ResizeObserver === "undefined" ? undefined : new ResizeObserver(() => {
+			if (conversation && position.pinned && scroller.clientHeight > 0) scroller.scrollTop = scroller.scrollHeight;
+			schedule();
+		});
 		resize?.observe(scroller);
 		resize?.observe(root);
+		if (conversation) {
+			const content = scroller.querySelector(".tsp-transcript-content");
+			if (content) resize?.observe(content);
+		}
 		const mutation = typeof MutationObserver === "undefined" ? undefined : new MutationObserver(schedule);
 		mutation?.observe(scroller, { childList: true, subtree: true });
 		return () => {
-			scroller.removeEventListener("scroll", schedule);
+			scroller.removeEventListener("scroll", onScroll);
 			resize?.disconnect();
 			mutation?.disconnect();
 			if (frame !== 0) {
@@ -6693,7 +7117,7 @@ export function TspSurface({
 				else clearTimeout(frame as unknown as ReturnType<typeof setTimeout>);
 			}
 		};
-	}, [doc]);
+	}, [conversation, hasMain, viewport, visible]);
 
 	function clearHoverTimers(): void {
 		if (hoverTimerRef.current !== undefined) {
@@ -6712,6 +7136,15 @@ export function TspSurface({
 		window.clearTimeout(holdRef.current.timer);
 		holdRef.current = null;
 	}
+
+	useLayoutEffect(() => {
+		if (interactive && visible && !foregroundId) return;
+		clearHoverTimers();
+		cancelHold();
+		setHover(null);
+		setMenu(null);
+		setAnnotator(null);
+	}, [interactive, visible, foregroundId]);
 
 	function openContextMenu(nodeId: string, entries: ContextEntry[], clientX: number, clientY: number): void {
 		const root = rootRef.current;
@@ -6817,6 +7250,7 @@ export function TspSurface({
 	}, [menu]);
 
 	const handlePointerOver = (event: ReactPointerEvent<HTMLDivElement>): void => {
+		if (foreground) return;
 		const target = event.target instanceof Element ? event.target : null;
 		if (!target) return;
 		if (target.closest(".tsp-hovercard")) {
@@ -6870,6 +7304,11 @@ export function TspSurface({
 	const handlePointerDown = (event: ReactPointerEvent<HTMLDivElement>): void => {
 		const target = event.target instanceof Element ? event.target : null;
 		if (!target) return;
+		if (foreground) {
+			const panel = nodeElement(event.currentTarget, foreground.id);
+			if (!panel?.contains(target)) event.preventDefault();
+			return;
+		}
 		if (target.closest(".tsp-context-menu")) return;
 		if (menuRef.current && !menuRef.current.contains(target)) setMenu(null);
 		if (hoverRef.current && !target.closest(".tsp-hovercard")) {
@@ -6913,6 +7352,7 @@ export function TspSurface({
 	};
 
 	const handleContextMenu = (event: MouseEvent<HTMLDivElement>): void => {
+		if (foreground) return;
 		const target = event.target instanceof Element ? event.target : null;
 		const host = target?.closest<HTMLElement>("[data-tsp-id]");
 		const nodeId = host?.getAttribute("data-tsp-id");
@@ -6931,17 +7371,99 @@ export function TspSurface({
 		event.stopPropagation();
 	};
 
-	const roots = doc.rootIds.map(id => doc.nodes.get(id)).filter((node): node is TspNode => node !== undefined);
-	const laidOut = surfaceRoots(roots);
 	const sideNode = laidOut.find(node => node.id === "side");
 	const sideCells = sideNode ? sideBasisCells(sideNode) : undefined;
-	const sideStyle =
-		sideCells !== undefined
-			? ({
-					"--tsp-side-width": `calc(${sideCells}ch + var(--tsp-gap-md) + 1px)`,
-					"--tsp-side-cells": `${sideCells}`,
-				} as CSSProperties)
-			: undefined;
+	const sideStyle = {
+		...(sideCells === undefined ? {} : {
+			"--tsp-side-width": `calc(${sideCells}ch + var(--tsp-gap-md) + 1px)`,
+			"--tsp-side-cells": sideCells,
+		}),
+		"--tsp-background-opacity": `${(1 - (transparency ?? 0)) * 100}%`,
+		"--tsp-session-accent": /^#[0-9a-f]{6}$/i.test(asString(state?.accent)) ? state?.accent : undefined,
+	} as CSSProperties;
+	const handleKeyDown = (event: KeyboardEvent<HTMLDivElement>): void => {
+		if (!interactive || !visible || !onKeySequence || event.defaultPrevented || event.nativeEvent.isComposing) return;
+		const target = event.target;
+		if (!(target instanceof Element) || target.closest(".tsp-annotator-overlay, .tsp-context-menu")) return;
+		if (foreground) event.stopPropagation();
+		const { key, ctrlKey, altKey, shiftKey, metaKey, repeat } = event;
+		const lower = key.toLowerCase();
+		const plain = !ctrlKey && !altKey && !metaKey;
+		if (foreground && key === "Tab") {
+			const root = event.currentTarget;
+			const panel = nodeElement(root, foreground.id);
+			const controls = [...(panel?.querySelectorAll<HTMLElement>(CONTROL_SELECTOR) ?? [])].filter(control =>
+				control.tabIndex >= 0 && !control.matches(":disabled") && control.getClientRects().length > 0,
+			);
+			const index = controls.indexOf(document.activeElement as HTMLElement);
+			if (controls.length === 0 || index < 0 || (shiftKey ? index === 0 : index === controls.length - 1)) {
+				event.preventDefault();
+				event.stopPropagation();
+				(controls.at(shiftKey ? -1 : 0) ?? root).focus({ preventScroll: true });
+				return;
+			}
+		}
+		const editable = target.closest("input, textarea, [contenteditable='true']");
+		if (ctrlKey && !altKey && !metaKey && shiftKey && lower === "v") {
+			event.preventDefault();
+			event.stopPropagation();
+			if (!repeat) getApi().nativePaste();
+			return;
+		}
+		if ((ctrlKey || metaKey) && !altKey) {
+			if (lower === "v" || lower === "x") return;
+			if (lower === "c" && (document.getSelection()?.isCollapsed === false ||
+				((target instanceof HTMLTextAreaElement || target instanceof HTMLInputElement) &&
+					target.selectionStart !== target.selectionEnd))) return;
+		}
+		const field = editable?.closest<HTMLElement>(".tsp-field");
+		if (field?.dataset.composing === "true" || (field?.dataset.typeahead === "true" && key !== "Escape")) return;
+		const composer = field?.closest('[data-role^="zeta.editor"]');
+		const commandField = field?.matches('[data-mode="normal"], [data-mode="visual"], [data-mode="replace"], [data-mode="pty"]');
+		if (editable && !commandField && key !== "Escape") {
+			if (key === "Enter" && (!field || (target instanceof HTMLTextAreaElement && plain && (shiftKey || !composer)))) return;
+			const completionKey = composer && target.closest('[data-tsp-region="dock"]') &&
+				event.currentTarget.querySelector('.tsp-picker[data-anchor="caret"], [data-role="zeta.autocomplete"]') &&
+				["ArrowUp", "ArrowDown", "PageUp", "PageDown"].includes(key);
+			const appChord = /^F\d+$/.test(key) || altKey || (ctrlKey && (shiftKey || !["a", "z", "y", "x", "v", "backspace", "delete"].includes(lower)));
+			if (key !== "Enter" && !completionKey && !(key === "Tab" && composer) && !appChord) return;
+		}
+		const action = target.closest<HTMLElement>("[data-actions-click]");
+		if (repeat && plain && (key === "Enter" || key === " ") && target.closest(CONTROL_SELECTOR)) {
+			event.preventDefault();
+			event.stopPropagation();
+			return;
+		}
+		if (!ctrlKey && !altKey && !metaKey && (key === "Enter" || key === " ") && action === target) {
+			event.preventDefault();
+			if (!repeat) action.click();
+			return;
+		}
+		if (!editable && (key === "Tab" || (target.closest(CONTROL_SELECTOR) && plain && (key === "Enter" || key === " ")))) return;
+		if (!foreground && (ctrlKey || altKey || metaKey) && appHandleKeyDown(adaptFromReactOrNativeKeyEvent(event.nativeEvent))) {
+			event.preventDefault();
+			event.stopPropagation();
+			return;
+		}
+		const seq = encodeSurfaceKey(event);
+		if (!seq) return;
+		event.preventDefault();
+		event.stopPropagation();
+		if (key !== "Enter" || !repeat) onKeySequence(seq);
+	};
+
+	const handlePaste = (event: ReactClipboardEvent<HTMLDivElement>): void => {
+		if (!interactive || !visible || !pasteToField || !onEvent) return;
+		const target = event.target;
+		if (!(target instanceof HTMLTextAreaElement || target instanceof HTMLInputElement) || target.readOnly) return;
+		const id = target.closest<HTMLElement>(".tsp-field[data-tsp-id]")?.dataset.tspId;
+		if (!id) return;
+		event.preventDefault();
+		if (!event.nativeEvent.isTrusted) return;
+		const text = event.clipboardData.getData("text/plain");
+		if (text) ctx.emit({ ev: "paste", id, text, ...surfacePasteSelection(target) });
+	};
+
 	const outsideNodes = useMemo(
 		() =>
 			[...doc.nodes.values()].filter(
@@ -6953,8 +7475,17 @@ export function TspSurface({
 		<div
 			ref={rootRef}
 			className={clsx("tsp-surface", font && `tsp-font-${font}`, className)}
-			style={sideStyle}
+			style={{ ...sideStyle, ...pageDrag.style }}
 			data-tsp-surface=""
+			data-tsp-foreground={foreground ? "true" : undefined}
+			data-tsp-palette={styles?.has("zeta-theme") || undefined}
+			data-tsp-started={state?.blank === false || undefined}
+			data-tsp-closable={closable || undefined}
+			data-tsp-input={interactive && visible && onKeySequence ? "true" : undefined}
+			inert={!interactive || !visible}
+			tabIndex={onKeySequence ? -1 : undefined}
+			onKeyDown={handleKeyDown}
+			onPaste={handlePaste}
 			onPointerOver={handlePointerOver}
 			onPointerOut={handlePointerOut}
 			onPointerDown={handlePointerDown}
@@ -6967,10 +7498,13 @@ export function TspSurface({
 			{styles
 				? [...styles].map(([name, css]) => <style key={name} data-tsp-sheet={name}>{css}</style>)
 				: null}
-			{closable && onClose ? (
-				<button type="button" className="tsp-surface-close" aria-label={tt("common.close")} onClick={onClose}>
-					×
-				</button>
+			{interactive && !foreground && closable && onClose ? (
+				<>
+					<DragGrip drag={pageDrag} label={tt("tsp.movePanel")} hint={tt("tsp.movePanelHint")} />
+					<button type="button" className="tsp-button tsp-surface-close" aria-label={tt("common.close")} title={tt("common.close")} onClick={onClose}>
+						×
+					</button>
+				</>
 			) : null}
 			{laidOut.map(node =>
 				node.id === "side" ? (
@@ -6981,8 +7515,8 @@ export function TspSurface({
 					<NodeView key={node.id} node={node} ctx={ctx} depth={0} />
 				),
 			)}
-			{hover ? <HovercardLayer hostId={hover.hostId} card={hover.card} ctx={ctx} /> : null}
-			{menu ? (
+			{interactive && !foreground && hover ? <HovercardLayer hostId={hover.hostId} card={hover.card} ctx={ctx} /> : null}
+			{interactive && !foreground && menu ? (
 				<div
 					ref={menuRef}
 					className="tsp-context-menu"
@@ -7019,7 +7553,7 @@ export function TspSurface({
 					)}
 				</div>
 			) : null}
-			{scrollRail.markers.length > 0 ? (
+			{interactive && !foreground && scrollRail.markers.length > 0 ? (
 				<div className="tsp-scroll-rail" role="navigation" aria-label={tt("tsp.scroll.toMessage")}>
 					{scrollRail.markers.map(marker => (
 						<button
@@ -7036,7 +7570,7 @@ export function TspSurface({
 					))}
 				</div>
 			) : null}
-			{scrollRail.canScroll && !scrollRail.atBottom ? (
+			{interactive && !foreground && scrollRail.canScroll && !scrollRail.atBottom ? (
 				<button
 					type="button"
 					className="tsp-scroll-bottom"
@@ -7044,7 +7578,8 @@ export function TspSurface({
 					aria-label={tt("tsp.scroll.toBottom")}
 					onClick={() => {
 						const scroller = scrollerRef.current;
-						scroller?.scrollTo({ top: scroller.scrollHeight, behavior: "smooth" });
+						transcriptPosition.current.pinned = true;
+						if (scroller) scroller.scrollTop = scroller.scrollHeight;
 					}}
 				>
 					↓

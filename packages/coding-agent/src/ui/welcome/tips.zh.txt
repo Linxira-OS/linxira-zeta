@@ -1,0 +1,33 @@
+懒得一直打 “keep going”？直接发送一个 `.`
+在提示词任意位置输入 `#` 打开快捷操作——复制当前行或整段、撤销、移动光标
+在提示词开头输入 `/` 浏览所有命令
+用 `!` 开头把提示词当作 bash 运行——`!!` 运行但不把输出加入上下文
+用 `$ ` 开头运行 Python——`$$ ` 运行但不把输出加入上下文
+可以用 /btw 提一个旁支问题
+用 /tan 把当前对话分叉到后台 agent
+默认键位下，{key:ctrl+d} 删除光标处字符而不是退出草稿——用 /hotkeys 查看你的退出键
+用 `zetacode stats` 看看你最常“虐待”哪个模型
+用任务隔离创建 CoW worktree
+需要便宜的嵌套模型调用？用 `completion(x...)`
+代码像意大利面？试试用 /omfg 抱怨一下
+你知道吗？每个 kitty/tmux/cmux/zellij/wezterm 分屏都有自己的会话——`zetacode -c` 会恢复对应那个
+在消息里加上 `ultrathink` 进行更困难的多步推理——输入时会发出彩虹光
+Agent 想太多了？说 `chillax`——在支持逐消息 effort 的模型上，思考会降到最低等级，即使回合进行中——输入时会发光
+在消息里说 `orchestrate`，用并行子代理驱动多阶段任务——输入时会发光
+在消息里说 `workflowz`，在 eval 中用并行子代理驱动任务——输入时会发光
+有大批数据要分类或分诊？在消息里说 `jevify`——eval 内核的 `judge()` 会处理整批，你只看它标记出来的——输入时会发光
+同一提供方可以登录多个账号——再执行 `/login`——zeta 会自动在它们之间负载均衡
+运行一次 `zetacode auth-broker serve`，所有机器就能通过网络拉取实时令牌——刷新密钥永不离开主机；`zetacode auth-gateway` 把它前置为任何 OpenAI 兼容客户端都能访问的代理
+按 {key:alt+p}（或 /switch）切换提供方，按 {key:ctrl+p} 循环角色模型 smol -> slow -> …
+按 {key:ctrl+r} 搜索提示词历史并复用过去的消息
+模型总选错工具时，`/force read` 把下一回合固定到一个工具
+`/copy code` 把最后一个代码块复制到剪贴板——`/copy cmd` 复制最后一条 shell/python 命令
+`/shake` 把沉重的工具结果从上下文剥离，不用完整 /compact 就能回收 token——`/shake images` 只丢弃图片
+实时结对：`/collab` 通过端到端加密中继链接分享会话——队友运行 `/join <link>` 观看工具调用流，并从自己的 zeta 提示 agent
+按 {tap:left} 进入运行中或已结束的 agent，检查它的工具调用和转录
+遇到 Codex 速率限制？`/usage reset` 使用保存的重置额度立即恢复配额
+开启 `/advisor` 附加第二个模型，审查每一轮并悄悄注入建议
+试着用 `->` 开头写提示词，然后列清单（1. 做 X，2. 做 Y）
+按 {key:shift+tab} 循环推理强度等级
+zeta 可以重新配置并扩展自己——有问题尽管问！
+Lint/type 错误堆积？`zetacode cleanse`（或这里的 /cleanse）会查找项目诊断并用并行子代理修复——{key:escape} 取消

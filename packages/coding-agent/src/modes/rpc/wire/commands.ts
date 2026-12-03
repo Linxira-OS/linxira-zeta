@@ -41,7 +41,15 @@ export const rpcCommands: readonly RpcCommandSpec[] = [
 	{
 		name: "prompt",
 		doc: "Submit a prompt; acknowledged once admitted, completed by its `prompt_result`.",
-		params: { message: "string", "images?": IMAGES, "streamingBehavior?": "StreamingBehavior" },
+		params: {
+			message: "string",
+			"images?": IMAGES,
+			"streamingBehavior?": "StreamingBehavior",
+			"loopBody?": doc(
+				"boolean",
+				"Set false for a forwarded slash command to leave the hosted loop waiting for input.",
+			),
+		},
 		result: "PromptAck",
 		completion: "prompt_result",
 	},

@@ -1706,6 +1706,8 @@ export interface PromptParams {
 	/** Images attached to the message. */
 	images?: ImageContent[];
 	streamingBehavior?: StreamingBehavior;
+	/** Set false for a forwarded slash command to leave the hosted loop waiting for input. */
+	loopBody?: boolean;
 }
 
 export interface SteerParams {

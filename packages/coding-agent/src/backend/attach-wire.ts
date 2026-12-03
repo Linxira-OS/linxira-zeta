@@ -46,8 +46,6 @@ export interface AttachWireOptions {
 	onClose?: (reason: string) => void;
 }
 
-export type AttachPlanApproval = "preserve" | "compact" | "fresh" | "cancel";
-
 export class AttachWire {
 	#client: RpcSocketClient;
 
@@ -126,26 +124,6 @@ export class AttachWire {
 		}>;
 	}
 
-	loopStart(args: string): Promise<void> {
-		return this.#client.call("loop_start", { args }).then(() => undefined);
-	}
-
-	loopStop(): Promise<void> {
-		return this.#client.call("loop_stop").then(() => undefined);
-	}
-
-	loopPause(): Promise<void> {
-		return this.#client.call("loop_pause").then(() => undefined);
-	}
-
-	loopResume(): Promise<void> {
-		return this.#client.call("loop_resume").then(() => undefined);
-	}
-
-	approvePlan(planFilePath: string, mode: AttachPlanApproval): Promise<void> {
-		return this.#client.call("plan_approve", { planFilePath, mode }).then(() => undefined);
-	}
-
 	/** Apply a model switch to the backend session. */
 	setModel(provider: string, modelId: string): Promise<void> {
 		return this.#client.call("set_model", { provider, modelId }).then(() => undefined);
@@ -154,16 +132,6 @@ export class AttachWire {
 	/** Apply a thinking-level switch to the backend session. */
 	setThinking(level: string): Promise<void> {
 		return this.#client.call("set_thinking_level", { level }).then(() => undefined);
-	}
-
-	enterMode(mode: "plan" | "goal" | "vibe", options?: unknown): Promise<void> {
-		return this.#client
-			.call("mode_enter", options === undefined ? { mode } : { mode, options })
-			.then(() => undefined);
-	}
-
-	exitMode(mode: "plan" | "goal" | "vibe", options?: unknown): Promise<void> {
-		return this.#client.call("mode_exit", options === undefined ? { mode } : { mode, options }).then(() => undefined);
 	}
 
 	/** Run one `/goal` lifecycle operation on the backend session. */
@@ -193,30 +161,12 @@ export class AttachWire {
 		return this.#client.call("goal", { op: "drop" }).then(() => undefined);
 	}
 
-	/** Move the backend session's working directory, preserving its identity. */
-	changeCwd(cwd: string): Promise<{ cwd: string }> {
-		return this.#client.call("change_cwd", { cwd }) as Promise<{ cwd: string }>;
-	}
-
 	/** Run a shell command on the backend and return its recorded result. */
 	bash(
 		command: string,
 		excludeFromContext: boolean,
 	): Promise<{ output: string; exitCode?: number; cancelled: boolean; truncated: boolean }> {
 		return this.#client.call("bash", { command, excludeFromContext }) as Promise<{
-			output: string;
-			exitCode?: number;
-			cancelled: boolean;
-			truncated: boolean;
-		}>;
-	}
-
-	/** Run Python on the backend's session kernel. */
-	python(
-		code: string,
-		excludeFromContext: boolean,
-	): Promise<{ output: string; exitCode?: number; cancelled: boolean; truncated: boolean }> {
-		return this.#client.call("python", { code, excludeFromContext }) as Promise<{
 			output: string;
 			exitCode?: number;
 			cancelled: boolean;

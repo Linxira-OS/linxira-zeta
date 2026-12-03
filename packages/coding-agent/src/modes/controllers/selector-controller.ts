@@ -2,6 +2,7 @@ import { type AgentMessage, type AgentToolResult, ThinkingLevel } from "@linxira
 import type { CompactionOutcome } from "@linxiraos/pi-agent-core/compaction";
 import type { ImageContent, Model, UsageReport } from "@linxiraos/pi-ai";
 import { LoginCancelledError } from "@linxiraos/pi-ai/error";
+import * as os from "node:os";
 import * as path from "node:path";
 import * as vcs from "@linxiraos/pi-natives/vcs";
 import { type JSXNode, type KeyEvent, signal, type UiNode, untrack } from "@linxiraos/pi-tui";
@@ -60,9 +61,10 @@ import { isTranscriptEntry, type TranscriptEntry } from "../../session/session-c
 import { isUserRequestEntry } from "../../session/transcript/transcript-entry";
 import type { TurnAct, TurnMessage } from "../../session/transcript/transcript-actions";
 import type { SessionEntry, SessionTreeNode } from "../../session/session-entries";
-import { findSessionContinuation, readSessionInfo, type SessionInfo } from "../../session/session-listing";
+import { findSessionContinuation, readSessionInfo } from "../../session/session-listing";
 import { SessionManager } from "../../session/session-manager";
 import { loadPinnedSessionIds, setSessionPinned } from "../../session/session-pins";
+import { sameResumePath } from "../../resume/paths";
 import { FileSessionStorage } from "../../session/session-storage";
 import { listLogoutAccounts, logoutCredential } from "../../slash-commands/helpers/logout";
 import { connectedProviderName } from "../view-model/chrome/format";
@@ -92,6 +94,8 @@ import { setSessionTerminalTitle } from "../../utils/title-generator";
 import { createAgentsHubDeps } from "../agents-hub-deps";
 import { getEditorCommand, openInEditor } from "../../utils/external-editor";
 import { collapseSharedUsageReports } from "../../session/usage-display";
+import { loadDirectoryPickerSource } from "../directory-picker-source";
+import { compareSessionRecency, type SessionSelectorEntry } from "../view-model/overlays/session-selector";
 import { limitMatchesActiveAccount } from "../../slash-commands/helpers/active-oauth-account";
 import { createAgentHubRuntime } from "../agent-hub-runtime";
 import { AgentLifecycleManager } from "../../registry/agent-lifecycle";
@@ -122,6 +126,7 @@ import { UsageDashboardModel } from "../../ui/overlays/panels/usage-dashboard-mo
 import { AgentHub, type AgentHubHandle, type AgentHubProps } from "../../ui/overlays/pickers/agent-hub";
 import { AgentsHub, type AgentsHubHandle } from "../../ui/overlays/pickers/agents-hub";
 import { CopySelector } from "../../ui/overlays/pickers/copy-selector";
+import { DirectoryPickerOverlay } from "../../ui/overlays/pickers/directory-picker";
 import { HistorySearch } from "../../ui/overlays/pickers/history-search";
 import { LogoutAccountSelector } from "../../ui/overlays/pickers/logout-account-selector";
 import { ModelHub, type ModelHubProps } from "../../ui/overlays/pickers/model-hub";
@@ -140,7 +145,14 @@ import { ThinkingSelector } from "../../ui/overlays/pickers/thinking-selector";
 import { TreeSelector } from "../../ui/overlays/pickers/tree-selector";
 import { PluginSelector } from "../../ui/overlays/plugins/selector";
 import { createPluginSettingsPage } from "../../ui/overlays/plugins/settings";
+import { M } from "../../i18n";
 import { SettingsWindow, type StatusLinePreview } from "../../ui/overlays/settings/settings";
+import {
+	createImRuntimeSettingsPage,
+	createRuntimeSettingsPage,
+	createTwoFactorRuntimeSettingsPage,
+} from "../../ui/overlays/settings/runtime-pages";
+import { RUNTIME_SETTINGS_PAGE_ID, takeSettingsPageRequest } from "../../ui/overlays/settings/page-request";
 import type { OverlayHandle, OverlayOptions } from "../../ui/shell/overlays";
 import { StatusBarPreview } from "../../ui/status/composer-facts";
 import type { StatusLineSettings } from "../view-model/status-line/types";
@@ -228,9 +240,6 @@ export function focusActiveEditorArea(ctx: InteractiveModeContext): void {
 }
 
 export class SelectorController {
-	/** Open the directory picker; the host owns the concrete sheet. */
-	async showDirectoryPicker(): Promise<void> {}
-
 	/**
 	 * Each single-instance menu from the moment it is requested until it closes,
 	 * so a repeat request (typed or clicked while the first is still loading,
@@ -260,8 +269,9 @@ export class SelectorController {
 	): OverlayHandle {
 		// Tern docks a prefs sheet beside the session when it is a direct layer child.
 		const sheet = kind === "settings" && this.ctx.shell.host?.feature("aside");
+		const page = { onClose: () => this.#closeMenu(menu) };
 		const handle = this.ctx.shell.overlays.show(
-			sheet ? view : () => fullscreenMenuView(kind, view(), options.onKey),
+			sheet ? view : () => fullscreenMenuView(kind, view(), options.onKey, page),
 			{
 				focus: root => {
 					const screen = sheet ? root : layerContent(root);
@@ -400,6 +410,7 @@ export class SelectorController {
 			.then(availableThemes => {
 				if (this.#openMenus.get("settings") !== menu) return;
 				// Fullscreen settings editor on the alternate screen: the transcript stays untouched underneath.
+				const initialRuntimePage = takeSettingsPageRequest();
 				const done = () => this.#closeMenu(menu);
 				this.#showFullscreenMenu(
 					"settings",
@@ -423,6 +434,33 @@ export class SelectorController {
 								graphics: this.ctx.shell.host?.driver.capabilities.images != null,
 							},
 							pluginsPage: createPluginSettingsPage,
+							runtimePages: [
+								{
+									id: RUNTIME_SETTINGS_PAGE_ID,
+									label: M.settingsRuntimeTitle,
+									description: M.settingsRuntimeLead,
+									icon: "settings",
+									listed: true,
+									create: options => createRuntimeSettingsPage(options),
+								},
+								{
+									id: "identity",
+									label: M.settingsRuntimeIdentity,
+									description: M.settingsRuntimeIdentityHint,
+									icon: "shield",
+									listed: false,
+									create: options => createTwoFactorRuntimeSettingsPage(options),
+								},
+								{
+									id: "im",
+									label: M.settingsRuntimeIm,
+									description: M.settingsRuntimeImHint,
+									icon: "chat",
+									listed: false,
+									create: options => createImRuntimeSettingsPage(options),
+								},
+							],
+							initialRuntimePage,
 							callbacks: {
 								onChange: (id, value) => {
 									this.handleSettingChange(id, value);
@@ -1995,9 +2033,37 @@ export class SelectorController {
 		}
 	}
 
-	async showSessionSelector(source?: ForeignSessionSource): Promise<void> {
-		let sessions: SessionInfo[];
-		let onSelectSession: (session: SessionInfo) => Promise<boolean>;
+	async showDirectoryPicker(): Promise<void> {
+		const initialPath = this.ctx.sessionManager.getCwd();
+		if (this.ctx.backendAttach && !this.ctx.backendAttach.isLocal) {
+			this.ctx.showStatus("Use /cd <path> to select a directory on the backend host.");
+			return;
+		}
+		const source = await loadDirectoryPickerSource();
+		const handle = this.ctx.showEditorAreaDialog(
+			() =>
+				DirectoryPickerOverlay({
+					source,
+					initialPath,
+					home: os.homedir(),
+					onSelect: directory => {
+						handle.close();
+						void this.ctx.handleMoveCommand(directory, { allowCreate: false });
+					},
+					onResume: directory => {
+						handle.close();
+						void this.showSessionSelector(undefined, directory).catch(error => this.ctx.showError(String(error)));
+					},
+					onCancel: () => handle.close(),
+				}),
+			{ focus: root => firstOfKind(root, "list") },
+		);
+	}
+
+	async showSessionSelector(source?: ForeignSessionSource, workspacePath?: string): Promise<void> {
+		const cwd = workspacePath ?? this.ctx.sessionManager.getCwd();
+		let sessions: SessionSelectorEntry[];
+		let onSelectSession: (session: SessionSelectorEntry) => Promise<boolean>;
 		let selectorOptions: Omit<SessionSelectorProps, "sessions" | "onSelect" | "onCancel" | "onExit">;
 
 		if (source) {
@@ -2042,11 +2108,50 @@ export class SelectorController {
 				title: `Import ${sourceName} Session`,
 				showCwd: true,
 			};
+		} else if (this.ctx.backendAttach) {
+			const attached = this.ctx.backendAttach;
+			const [{ sessions: backendSessions, runningSessionIds }, pinnedIds] = await Promise.all([
+				attached.client.listSessions(),
+				loadPinnedSessionIds(),
+			]);
+			const running = new Set(runningSessionIds);
+			const allSessions: SessionSelectorEntry[] = backendSessions
+				.filter(info => !info.tag || info.id === attached.sessionId)
+				.map(info => ({
+					path: `backend:${info.id}`,
+					id: info.id,
+					cwd: info.cwd,
+					branch: info.branch,
+					title: info.name,
+					created: new Date(info.created ?? 0),
+					modified: new Date(info.modified ?? 0),
+					size: 0,
+					status: running.has(info.id) ? "pending" : undefined,
+					parentSessionPath: info.parentSessionId ? `backend:${info.parentSessionId}` : undefined,
+					firstMessage: info.firstMessage ?? "",
+					allMessagesText: "",
+				}));
+			allSessions.sort(compareSessionRecency);
+			sessions = allSessions.filter(session => sameResumePath(session.cwd, cwd));
+			onSelectSession = async session => {
+				if (session.id !== attached.sessionId) await attached.reattach(session.id);
+				return true;
+			};
+			selectorOptions = {
+				projectName: path.basename(cwd),
+				loadAllSessions: async () => ({ sessions: allSessions }),
+				currentSessionPath: `backend:${attached.sessionId}`,
+				pinnedIds,
+				onSetPinned: async (session, pinned) => {
+					await setSessionPinned(session.id, pinned);
+					this.ctx.applySessionPin(session.id, pinned);
+				},
+			};
 		} else {
 			const [listing, pinnedIds] = await Promise.all([
 				SessionManager.listForPicker(
-					this.ctx.sessionManager.getCwd(),
-					this.ctx.sessionManager.getSessionDir(),
+					cwd,
+					workspacePath === undefined ? this.ctx.sessionManager.getSessionDir() : undefined,
 					undefined,
 					cfgSessionWorktreeScope.get(this.ctx.settings),
 					this.ctx.settings,
@@ -2111,7 +2216,7 @@ export class SelectorController {
 					this.ctx.applySessionPin(session.id, pinned);
 				},
 				historyMatcher,
-				projectName: path.basename(getProjectDir()),
+				projectName: path.basename(cwd),
 				completeSessions: listing.complete,
 				loadAllSessions: () => SessionManager.listAllForPicker(),
 				pinnedIds,
@@ -2143,8 +2248,9 @@ export class SelectorController {
 							void (async () => {
 								let keepOpen = false;
 								try {
-									keepOpen = !(await onSelectSession(session as SessionInfo));
+									keepOpen = !(await onSelectSession(session));
 								} catch (error) {
+									keepOpen = true;
 									this.ctx.showError(error instanceof Error ? error.message : String(error));
 								} finally {
 									if (keepOpen) locked.set(false);
@@ -2160,6 +2266,8 @@ export class SelectorController {
 							void this.ctx.shutdown();
 						},
 					}),
+					undefined,
+					{ role: "zeta.resume", onClose: done },
 				),
 			{ focus: sessionSelectorFocus },
 		);
@@ -2757,7 +2865,8 @@ export class SelectorController {
 		// A repeat request reuses the open hub, still honoring its deep link (`/hub` → activity).
 		const reuseOpenHub = (): boolean => {
 			if (!this.#focusOpenMenu("agent-hub")) return false;
-			if (options?.initialSection) this.#agentHub?.showSection(options.initialSection);
+			if (options?.activityAgentId) this.#agentHub?.showActivity(options.activityAgentId);
+			else if (options?.initialSection) this.#agentHub?.showSection(options.initialSection);
 			return true;
 		};
 		if (reuseOpenHub()) return;
@@ -2825,6 +2934,7 @@ export class SelectorController {
 						observers,
 						hubKeys,
 						initialSection: options?.initialSection,
+						activityAgentId: options?.activityAgentId,
 						rows: () => size().rows,
 						focusAgent: id => this.ctx.focusAgentSession(id),
 						openTranscript,

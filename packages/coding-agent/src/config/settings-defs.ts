@@ -113,6 +113,7 @@ export interface SettingsDisplayEntry {
 	type: string;
 	defaultValue: unknown;
 	ui?: AnyUiMetadata;
+	searchAliases?: string;
 	/** Untranslated `ui.group`; ordering uses this when `ui.group` is localized. */
 	groupKey?: string;
 	enumValues?: readonly string[];
@@ -139,6 +140,7 @@ interface BaseSettingDef {
 	schemaType: string;
 	label: string;
 	description: string;
+	searchAliases?: string;
 	/** Risk note shown in warning styling; set for settings that can get the user flagged or banned. */
 	warning?: string;
 	tab: SettingTab;
@@ -214,6 +216,7 @@ function entryToSettingDef(entry: SettingsDisplayEntry): SettingDef | null {
 		schemaType,
 		label: ui.label,
 		description: ui.description,
+		searchAliases: entry.searchAliases,
 		warning: ui.warning,
 		tab: ui.tab,
 		group: ui.group,

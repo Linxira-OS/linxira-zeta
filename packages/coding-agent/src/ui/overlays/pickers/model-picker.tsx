@@ -491,6 +491,7 @@ export function ModelPicker(props: ModelPickerProps): JSXNode {
 			density="snug"
 			layout="rows"
 			preview="none"
+			closeAction="dismiss"
 			placeholder={() => (mode() === "task" ? "Search Task models…" : "Search, @ for roles…")}
 			scopes={() => (mode() === "role" ? undefined : scopes())}
 			scope={() => (mode() === "role" ? undefined : scope())}
@@ -528,8 +529,16 @@ export function ModelPicker(props: ModelPickerProps): JSXNode {
 			onKey={onKey}
 			onSelect={id => void browser.routePickerItem(id, false)}
 			onActivate={id => void browser.routePickerItem(id, true)}
+			onChange={event => {
+				if ("item" in event && event.item === "query" && typeof event.value === "string") {
+					browser.editQuery({ text: event.value, cursor: event.value.length });
+				}
+			}}
 			onAction={(act, event) => {
 				switch (act) {
+					case "dismiss":
+						browser.onCancel?.();
+						return;
 					case "close":
 						browser.handleCancel();
 						return;

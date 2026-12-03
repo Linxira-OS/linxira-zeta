@@ -75,6 +75,10 @@ export function presentGitApp(shell: FullscreenShell, host: GitTuiHost): Promise
 			view: () => <GitApp app={app} media={() => shell.native()} />,
 			focus: root => findNode(root, node => node.key() === "main") ?? root,
 			done: app.run(),
+			page: { role: "zeta.git" },
+			onClose: () => {
+				app.runAction("close");
+			},
 			mouse: "drag",
 			dispose: () => {
 				stopHelp();
