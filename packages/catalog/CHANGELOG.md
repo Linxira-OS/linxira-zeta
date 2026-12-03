@@ -1,5 +1,9 @@
 ## [Unreleased]
 
+### Changed
+
+- Kept provider catalogs aligned with the TSP 1.5.21 runtime.
+
 ## [1.5.20] - 2026-12-01
 
 ### Fixed

@@ -1,5 +1,9 @@
 ## [Unreleased]
 
+### Changed
+
+- Maintained native snapshot and font fallback compatibility for 1.5.21.
+
 ## [1.5.20] - 2026-12-01
 
 ### Fixed

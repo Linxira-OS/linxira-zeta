@@ -2,6 +2,13 @@
 
 ## 下一版本（Unreleased）
 
+### Zeta 1.5.21 发布候选
+
+- 发布线拆分后的首个稳定版：Zetacode 使用 `v1.5.21`，组件发布与包仓库按独立 tag 解析。
+- TSP 表面完成 ambient conversation、编辑器焦点、Kitty 图像、标注与浏览器 tab 容器接入。
+- 全量保留 job 报告与真实模态焦点，快捷键说明、侧栏默认值与 dock 布局同步收敛。
+- Terminal 同包携带匹配版本的 `zetacode` CLI，安装后不再依赖 PATH 或额外 npm 安装。
+
 ### Zeta 1.5.20 发布候选
 
 - 新增 `/strategy` 纯提示词模式：review、qa、speed、delete-half、gremlin；不注入工具，可关闭提示词注入。

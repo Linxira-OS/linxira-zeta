@@ -1,5 +1,9 @@
 ## [Unreleased]
 
+### Changed
+
+- Kept release tooling and runtime utilities aligned with the 1.5.21 TSP release line.
+
 ## [1.5.20] - 2026-12-01
 
 ### Fixed
