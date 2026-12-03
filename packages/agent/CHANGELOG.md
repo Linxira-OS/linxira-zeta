@@ -1,14 +1,10 @@
 ## [Unreleased]
 
+## [1.5.21] - 2026-12-03
+
 ### Added
 
 - Added the TSP ambient conversation signal and preserved full job reports, modal focus, and shortcut routing.
-
-## [1.5.20] - 2026-12-01
-
-### Fixed
-
-- Kept transcript and replay envelopes consistent for title usage, advisor forks, and queued deliveries.
 
 ## [19.3.0] - 2026-11-28
 
@@ -198,6 +194,12 @@
 ## [1.337.0] - 2026-01-02
 
 Initial release under @linxiraos scope. See previous releases at [badlogic/pi-mono](https://github.com/badlogic/pi-mono).
+
+## [1.5.20] - 2026-12-01
+
+### Fixed
+
+- Kept transcript and replay envelopes consistent for title usage, advisor forks, and queued deliveries.
 
 ## [1.5.19] - 2026-11-30
 

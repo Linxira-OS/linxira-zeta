@@ -1,14 +1,10 @@
 ## [Unreleased]
 
+## [1.5.21] - 2026-12-03
+
 ### Changed
 
 - Maintained native addon resolution and TSP surface compatibility for 1.5.21.
-
-## [1.5.20] - 2026-12-01
-
-### Fixed
-
-- Kept native addon resolution and snapcompact exports compatible with 1.5.20.
 
 ## [19.3.0] - 2026-11-28
 
@@ -661,6 +657,12 @@
 ### Fixed
 
 - Fixed potential crashes when updating native binaries by using safe copy strategy that avoids overwriting in-memory binaries
+
+## [1.5.20] - 2026-12-01
+
+### Fixed
+
+- Kept native addon resolution and snapcompact exports compatible with 1.5.20.
 
 ## [1.5.19] - 2026-11-30
 

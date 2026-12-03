@@ -1,14 +1,10 @@
 ## [Unreleased]
 
+## [1.5.21] - 2026-12-03
+
 ### Changed
 
 - Kept provider catalogs aligned with the TSP 1.5.21 runtime.
-
-## [1.5.20] - 2026-12-01
-
-### Fixed
-
-- Restored runtime provider projection refresh and Copilot catalog preservation during background refresh.
 
 ## [19.3.0] - 2026-11-28
 
@@ -72,6 +68,12 @@
 ### Changed
 
 - Version 1.5.18 lockstep release; no package-specific source change.
+
+## [1.5.20] - 2026-12-01
+
+### Fixed
+
+- Restored runtime provider projection refresh and Copilot catalog preservation during background refresh.
 
 ## [1.5.19] - 2026-11-30
 

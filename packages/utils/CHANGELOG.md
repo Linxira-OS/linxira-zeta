@@ -1,14 +1,10 @@
 ## [Unreleased]
 
+## [1.5.21] - 2026-12-03
+
 ### Changed
 
 - Kept release tooling and runtime utilities aligned with the 1.5.21 TSP release line.
-
-## [1.5.20] - 2026-12-01
-
-### Fixed
-
-- Restored deterministic log retention, cache-path env isolation, and opener/path helpers for the 1.5.20 runtime.
 
 ## [19.3.0] - 2026-11-28
 
@@ -63,6 +59,12 @@
 ### Changed
 
 - Version 1.5.18 lockstep release; no package-specific source change.
+
+## [1.5.20] - 2026-12-01
+
+### Fixed
+
+- Restored deterministic log retention, cache-path env isolation, and opener/path helpers for the 1.5.20 runtime.
 
 ## [1.5.19] - 2026-11-30
 

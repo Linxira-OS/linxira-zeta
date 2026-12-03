@@ -471,10 +471,10 @@ async function cmdRelease(
 	// rust targets carry a `version` attr printed in bazel logs and cache keys;
 	// check-version-consistency.ts fails the release while they lag the line.
 	console.log("Updating crates/*/BUILD.bazel bazel-face versions...");
-	const crateDirs = Array.fromAsync(new Glob("crates/*").scan({ cwd: "." }));
-	for await (const crateDir of crateDirs) {
-		const buildFile = `${crateDir}/BUILD.bazel`;
-		if (!(await Bun.file(buildFile).exists())) continue;
+	// Match files, not directories: Bun's Glob does not return directory
+	// entries for `crates/*`, so Array.fromAsync(...scan) is both non-portable
+	// and empty on Bun 1.4. Match each BUILD.bazel directly instead.
+	for await (const buildFile of new Glob("crates/*/BUILD.bazel").scan({ cwd: "." })) {
 		const text = await Bun.file(buildFile).text();
 		const next = text.replace(/^([ \t]+version = ")[^"]+(")/gm, `$1${version}$2`);
 		if (next !== text) await Bun.write(buildFile, next);
