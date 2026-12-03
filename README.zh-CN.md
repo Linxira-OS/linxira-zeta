@@ -19,7 +19,7 @@
   <a href="./README.md">English</a> · <strong>简体中文</strong> · <a href="https://discord.gg/Tt4jpEb2xF">社区 Discord</a>
 </p>
 
-**Zeta 是终端优先的 agent 工作区。** 编码 Agent
+Zeta 是**终端优先**的 agent 工作区。 编码 Agent
 （[`zetacode`](./packages/coding-agent)）、终端 IDE（[`zetaide`](./termide)）和
 **Zeta Terminal**（[`terminal/`](./terminal)）就是产品。Work Studio 和 Electron
 桌面壳已退出发布；`zetacode serve` 保留为面向会话、远程客户端、Terminal 集成和
