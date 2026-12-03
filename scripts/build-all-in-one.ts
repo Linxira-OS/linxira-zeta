@@ -151,6 +151,15 @@ cloneTree(terminal, path.join(args.out, terminalName));
 fs.mkdirSync(path.join(args.out, "cli"), { recursive: true });
 const cliDest = path.join(args.out, "cli", `zetacode${exe}`);
 fs.copyFileSync(cli, cliDest);
+// The Terminal app and the standalone CLI must be the same build, not merely the
+// same version string. Overwrite the app's resources copy with the CLI given here.
+const bundledCli = path.join(args.out, terminalName, "resources", `zetacode${exe}`);
+if (fs.existsSync(bundledCli)) {
+	// cloneTree hard-links files; unlink first so replacing the bundled CLI does not
+	// write through to the source artifact.
+	fs.rmSync(bundledCli);
+	fs.copyFileSync(cli, bundledCli);
+}
 let ideDest: string | undefined;
 if (ide) {
 	fs.mkdirSync(path.join(args.out, "zetaide"), { recursive: true });
@@ -228,6 +237,7 @@ const manifest = {
 	platform: process.platform,
 	arch: process.arch,
 	terminalVersion,
+	matchingCli: fs.existsSync(bundledCli),
 	products,
 };
 await Bun.write(path.join(args.out, "manifest.json"), JSON.stringify(manifest, null, 2) + "\n");
