@@ -96,6 +96,8 @@ export interface SlashCommandRuntime {
 	sessionManager: SessionManager;
 	settings: Settings;
 	cwd: string;
+	/** Relocate a gateway-owned session without changing the server process directory. */
+	changeCwd?: (target: string) => Promise<string>;
 	/** Images attached to the host prompt that invoked this command, when any. */
 	images?: ImageContent[];
 	/** Language carried by the host prompt that invoked this command, for generated names. */

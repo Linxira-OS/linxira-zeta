@@ -253,6 +253,7 @@ function prefsLine(text: string): string {
 function searchText(item: Item): string {
 	let text = `${item.label} ${item.id} ${item.shown}`;
 	if (item.description) text += ` ${item.description}`;
+	if (item.def?.searchAliases) text += ` ${item.def.searchAliases}`;
 	if (item.warning) text += ` ${item.warning}`;
 	if (item.cycle) text += ` ${item.cycle.join(" ")}`;
 	return text
@@ -288,8 +289,6 @@ export function SettingsWindow(props: {
 }): JSXNode {
 	const { context, callbacks } = props;
 	const settings = context.settings;
-	const entries = settings.entries;
-	const sidebar = sidebarWidth(settings);
 
 	/** Bumped when the rows rebuild (values, conditions and changed counts re-read). */
 	const version = signal(0);
@@ -474,7 +473,7 @@ export function SettingsWindow(props: {
 	const tabItems = (id: SettingTab): Item[] => {
 		const items: Item[] = [];
 		let group: string | undefined;
-		for (const def of getSettingsForTab(entries, id)) {
+		for (const def of getSettingsForTab(settings.entries, id)) {
 			const item = toItem(def);
 			if (!item) continue;
 			if (def.group && def.group !== group) {
@@ -504,7 +503,7 @@ export function SettingsWindow(props: {
 		const counts = new Map<SettingTab, number>();
 		SETTING_TABS.forEach((id, order) => {
 			const candidates: Item[] = [];
-			for (const def of getSettingsForTab(entries, id)) {
+			for (const def of getSettingsForTab(settings.entries, id)) {
 				const item = toItem(def);
 				if (item) candidates.push({ ...item, page: id });
 			}
@@ -634,7 +633,7 @@ export function SettingsWindow(props: {
 
 	const setValue = (path: string, value: string): void => {
 		const current = settings.get(path);
-		const def = getSettingDef(entries, path);
+		const def = getSettingDef(settings.entries, path);
 		if ((path === "compaction.thresholdPercent" || path === "compaction.thresholdTokens") && value === "default") {
 			settings.set(path, -1);
 		} else if (def?.schemaType === "array") {
@@ -784,7 +783,7 @@ export function SettingsWindow(props: {
 
 	/** A pick from an open menu: store it and close. */
 	const pickMenu = (open: Extract<Editing, { kind: "menu" }>, value: string): void => {
-		const def = getSettingDef(entries, open.row);
+		const def = getSettingDef(settings.entries, open.row);
 		if (!def) return;
 		setValue(def.path, value);
 		callbacks.onChange(def.path, value);
@@ -792,7 +791,7 @@ export function SettingsWindow(props: {
 	};
 
 	const submitText = (open: Extract<Editing, { kind: "text" }>): void => {
-		const def = getSettingDef(entries, open.row);
+		const def = getSettingDef(settings.entries, open.row);
 		if (!def) return;
 		const value = open.line.text;
 		try {
@@ -807,7 +806,7 @@ export function SettingsWindow(props: {
 	};
 
 	const applyMulti = (id: string, values: readonly string[]): void => {
-		const def = getSettingDef(entries, id);
+		const def = getSettingDef(settings.entries, id);
 		if (def?.type !== "multiselect") return;
 		const next = values.filter(value => def.options.some(option => option.value === value));
 		settings.set(def.path, next);
@@ -933,7 +932,7 @@ export function SettingsWindow(props: {
 	/** Leave search: on the selected result's page with it selected, or back where search started. */
 	const endSearch = (jump: boolean): void => {
 		const id = jump ? untrack(selectedId) : undefined;
-		const def = id === undefined ? undefined : getSettingDef(entries, id);
+		const def = id === undefined ? undefined : getSettingDef(settings.entries, id);
 		batch(() => {
 			query.set({ text: "", cursor: 0 });
 			showTab(def?.tab ?? preSearchTab());
@@ -1101,7 +1100,7 @@ export function SettingsWindow(props: {
 					let option = event.item.slice(eq + 1);
 					if (open?.row !== row) return;
 					if (open.kind === "menu") {
-						const def = getSettingDef(entries, row);
+						const def = getSettingDef(settings.entries, row);
 						if (def && numberSteps(def)) {
 							const n = Number(option);
 							option =
@@ -1135,7 +1134,7 @@ export function SettingsWindow(props: {
 
 	/** A value change on row `id` (a click, a Tern control, a widget key): `null` resets to the default. */
 	const applyChange = (id: string, value: boolean | number | string | readonly string[] | null): void => {
-		const def = getSettingDef(entries, id);
+		const def = getSettingDef(settings.entries, id);
 		if (!def) return;
 		const item = findItem(id);
 		if (value === null) {
@@ -1206,7 +1205,7 @@ export function SettingsWindow(props: {
 	const changedCount = (id: SettingTab): number => {
 		version();
 		let count = 0;
-		for (const def of getSettingsForTab(entries, id)) {
+		for (const def of getSettingsForTab(settings.entries, id)) {
 			if (def.condition && !def.condition()) continue;
 			if (isChanged(def, settings.get(def.path))) count++;
 		}
@@ -1333,7 +1332,7 @@ export function SettingsWindow(props: {
 			case "multi":
 				return { row: open.row, option: open.option };
 			case "text": {
-				const def = getSettingDef(entries, open.row);
+				const def = getSettingDef(settings.entries, open.row);
 				const secret = def?.type === "text" && def.secret;
 				return {
 					row: open.row,
@@ -1365,25 +1364,33 @@ export function SettingsWindow(props: {
 		}
 		const open = editing();
 		const page = pluginsPage();
+		const bodyView = tab() === PLUGINS_PAGE && !searching() ? page?.view : undefined;
 		return {
 			title: M.settingsTitle,
 			values,
 			headless,
-			sidebar,
+			sidebar: sidebarWidth(settings),
 			order: searching() ? rows().map(item => item.id) : undefined,
 			page: searching() ? searchPage() : undefined,
 			sectionFocus: sectionFocus() || undefined,
 			selected: selectedId(),
 			hints,
+			hint: searching()
+				? M.settingsFooterSearch
+				: bodyView
+					? M.settingsFooterBody
+					: sectionFocus()
+						? M.settingsFooterSections
+						: M.settingsFooterDefault,
 			menuPreview: { rows: ["theme.dark", "theme.light"], line: previewLine() },
 			error: open?.kind === "text" ? open.error : undefined,
-			body: tab() === PLUGINS_PAGE && !searching() ? page?.view : undefined,
+			body: bodyView,
 		};
 	};
 
 	const previewLine = (): readonly TspSpan[] => {
 		version();
-		return callbacks.getStatusLinePreview?.() ?? [{ s: "dim", t: "(preview not available)" }];
+		return callbacks.getStatusLinePreview?.() ?? [{ s: "dim", t: M.settingsPreviewUnavailable }];
 	};
 
 	const hostPrefs = (): SettingsPluginsPrefs | undefined => {
@@ -1445,7 +1452,7 @@ export function SettingsWindow(props: {
 				role={PREFS_SEARCH_ROLE}
 				text={() => query().text}
 				cursor={() => query().cursor}
-				placeholder="Search settings"
+				placeholder={() => M.settingsSearch}
 				onEdit={onSearchEdit}
 				// A click into the field asks for the focus; the keys stay the window's (`onKey`), whose
 				// first field this is: a click elsewhere in the window takes them back from the composer.
@@ -1462,7 +1469,8 @@ export function SettingsWindow(props: {
 
 	return (
 		<prefs
-			title="zetacode settings"
+			title={() => M.settingsTitle}
+			closeAction="close"
 			pages={pages}
 			page={() => (searching() ? preSearchTab() : tab())}
 			lead={() => {
@@ -1470,7 +1478,7 @@ export function SettingsWindow(props: {
 				const id = tab();
 				const host = hostPrefs();
 				if (host) return host.lead;
-				if (id === PLUGINS_PAGE) return "Loading installed plugins…";
+				if (id === PLUGINS_PAGE) return M.settingsLoadingPlugins;
 				return isSettingTab(id) ? settingsPage(id).lead : undefined;
 			}}
 			query={() => (searching() ? query().text : undefined)}

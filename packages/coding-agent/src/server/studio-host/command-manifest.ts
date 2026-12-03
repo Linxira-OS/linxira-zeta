@@ -51,7 +51,7 @@ export function buildOperatorCommandManifest(instance?: Settings): OperatorComma
 		const classification = classifications.get(spec.name);
 		if (classification === undefined) unclassifiedBuiltins.push(spec.name);
 		const description = withActiveSettings(effective, () =>
-			resolveCommandDescription(spec.acpDescription ?? spec.description),
+			resolveCommandDescription(spec.acpDescription ?? spec.description, spec.name),
 		);
 		commands.push({
 			id: `builtin.${spec.name}`,

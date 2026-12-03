@@ -7,6 +7,7 @@ import type { Keybinding } from "../../config/keybindings/app-keybindings";
 import { canonicalKeyId } from "../../config/keybindings/key-id";
 import type { KeybindingsManager } from "../../config/keybindings/keybindings";
 import { keyHintPlatform } from "@linxiraos/pi-tui/theme/keys";
+import { M } from "../../i18n";
 import { formatKeyHint, formatKeyHints } from "./hints";
 
 /** One piece of a shortcut cell: key alternatives (ids like `ctrl+r`; none: unbound), a typed token (`#<number>`), or prose. */
@@ -27,7 +28,7 @@ export interface HotkeyGroup {
 function cell(part: HotkeyPart): string {
 	if ("text" in part) return part.text;
 	if ("token" in part) return `\`${part.token}\``;
-	return `\`${part.keys.length > 0 ? formatKeyHints(part.keys) : "Disabled"}\``;
+	return `\`${part.keys.length > 0 ? formatKeyHints(part.keys) : M.hotkeyDisabled}\``;
 }
 
 /** The shortcut groups (Navigation, Editing, Other), built from the effective bindings. */
@@ -45,86 +46,84 @@ export function hotkeyGroups(keybindings: KeybindingsManager): HotkeyGroup[] {
 	if (deletingExitKeys.length > 0)
 		exitRows.push({
 			keys: [{ keys: deletingExitKeys }],
-			action: "Delete char forward (with draft) / exit (empty prompt)",
+			action: M.hotkeyDeleteForwardOrExit,
 		});
 	if (quittingExitKeys.length > 0 || deletingExitKeys.length === 0)
-		exitRows.push({ keys: [{ keys: quittingExitKeys }], action: "Exit" });
+		exitRows.push({ keys: [{ keys: quittingExitKeys }], action: M.hotkeyExit });
 	const pushToTalk = keybindings.keysFor("app.stt.pushToTalk").length > 0;
 	return [
 		{
-			title: "Navigation",
+			title: M.hotkeyGroupNavigation,
 			rows: [
 				{
 					keys: [keys("up", "down", "left", "right")],
-					action: `Move cursor / browse history (${formatKeyHint("up")} when empty)`,
+					action: M.hotkeyMoveCursorFmt(formatKeyHint("up")),
 				},
-				{ keys: [keys("alt+left", "alt+right")], action: "Move by word" },
+				{ keys: [keys("alt+left", "alt+right")], action: M.hotkeyMoveByWord },
 				{
 					keys: [isMac ? keys("ctrl+a", "home", "super+left") : keys("ctrl+a", "home")],
-					action: "Start of line",
+					action: M.hotkeyLineStart,
 				},
-				{ keys: [isMac ? keys("ctrl+e", "end", "super+right") : keys("ctrl+e", "end")], action: "End of line" },
+				{ keys: [isMac ? keys("ctrl+e", "end", "super+right") : keys("ctrl+e", "end")], action: M.hotkeyLineEnd },
 			],
 		},
 		{
-			title: "Editing",
+			title: M.hotkeyGroupEditing,
 			rows: [
-				{ keys: [keys("enter")], action: "Send message" },
-				{ keys: [keys("shift+enter", "alt+enter")], action: "New line" },
-				{ keys: [keys("ctrl+w", "alt+backspace")], action: "Delete word backwards" },
-				{ keys: [keys("ctrl+u")], action: "Delete to start of line" },
-				{ keys: [keys("ctrl+k")], action: "Delete to end of line" },
-				{ keys: [act("app.clipboard.copyLine")], action: "Copy current line" },
-				{ keys: [act("app.clipboard.copyPrompt")], action: "Copy whole prompt" },
+				{ keys: [keys("enter")], action: M.hotkeySend },
+				{ keys: [keys("shift+enter", "alt+enter")], action: M.hotkeyNewLine },
+				{ keys: [keys("ctrl+w", "alt+backspace")], action: M.hotkeyDeleteWordBack },
+				{ keys: [keys("ctrl+u")], action: M.hotkeyDeleteToStart },
+				{ keys: [keys("ctrl+k")], action: M.hotkeyDeleteToEnd },
+				{ keys: [act("app.clipboard.copyLine")], action: M.hotkeyCopyLine },
+				{ keys: [act("app.clipboard.copyPrompt")], action: M.hotkeyCopyPrompt },
 			],
 		},
 		{
-			title: "Other",
+			title: M.hotkeyGroupOther,
 			rows: [
-				{ keys: [keys("tab")], action: "Path completion / accept autocomplete" },
-				{ keys: [act("app.interrupt")], action: "Cancel autocomplete / interrupt active work" },
-				{ keys: [act("app.clear")], action: "Clear editor (first) / exit (second)" },
+				{ keys: [keys("tab")], action: M.hotkeyTabComplete },
+				{ keys: [act("app.interrupt")], action: M.hotkeyInterrupt },
+				{ keys: [act("app.clear")], action: M.hotkeyClearOrExit },
 				...exitRows,
-				{ keys: [act("app.suspend")], action: "Suspend to background" },
-				{ keys: [act("app.display.reset")], action: "Reset terminal display" },
+				{ keys: [act("app.suspend")], action: M.hotkeySuspend },
+				{ keys: [act("app.display.reset")], action: M.hotkeyResetDisplay },
 				{
 					keys: [act("app.transcript.pageUp"), { text: " / " }, act("app.transcript.pageDown")],
-					action: "Scroll the transcript a page (fullscreen screen)",
+					action: M.hotkeyTranscriptPage,
 				},
 				{
 					keys: [act("app.transcript.top"), { text: " / " }, act("app.transcript.bottom")],
-					action: "Transcript start / end and follow (fullscreen screen)",
+					action: M.hotkeyTranscriptStartEnd,
 				},
-				{ keys: [act("app.transcript.search")], action: "Find text in the fullscreen transcript" },
-				{ keys: [act("app.transcript.copySelection")], action: "Copy selected fullscreen transcript text" },
-				{ keys: [act("app.thinking.cycle")], action: "Cycle thinking level" },
-				{ keys: [act("app.model.cycleForward")], action: "Cycle role models (slow/default/smol)" },
-				{ keys: [act("app.model.cycleBackward")], action: "Cycle role models (backward)" },
-				{ keys: [act("app.model.selectTemporary")], action: "Select model (temporary)" },
-				{ keys: [act("app.model.select")], action: "Select model (set roles)" },
-				{ keys: [act("app.plan.toggle")], action: "Toggle plan mode" },
-				{ keys: [act("app.history.search")], action: "Search prompt history" },
-				{ keys: [act("app.tools.expand")], action: "Toggle tool output expansion" },
-				{ keys: [act("app.tools.toggleVisibility")], action: "Cycle tool activity (detailed, concise, hidden)" },
+				{ keys: [act("app.transcript.search")], action: M.hotkeyTranscriptSearch },
+				{ keys: [act("app.transcript.copySelection")], action: M.hotkeyTranscriptCopy },
+				{ keys: [act("app.thinking.cycle")], action: M.hotkeyThinkingCycle },
+				{ keys: [act("app.model.cycleForward")], action: M.hotkeyModelCycle },
+				{ keys: [act("app.model.cycleBackward")], action: M.hotkeyModelCycleBack },
+				{ keys: [act("app.model.selectTemporary")], action: M.hotkeyModelTemporary },
+				{ keys: [act("app.model.select")], action: M.hotkeyModelRoles },
+				{ keys: [act("app.plan.toggle")], action: M.hotkeyPlanToggle },
+				{ keys: [act("app.history.search")], action: M.hotkeyHistorySearch },
+				{ keys: [act("app.tools.expand")], action: M.hotkeyToolsExpand },
+				{ keys: [act("app.tools.toggleVisibility")], action: M.hotkeyToolsActivity },
 				{
 					keys: [act("app.links.hint")],
-					action: "Pick an extension link on screen by its tag; press again to browse the whole transcript",
+					action: M.hotkeyLinksHint,
 				},
-				{ keys: [act("app.ask.hide")], action: "Hide/show a pending ask question" },
-				{ keys: [act("app.ask.note")], action: "Add or edit a note on an ask option" },
-				{ keys: [act("app.approval.approve")], action: "Approve a pending tool call" },
-				{ keys: [act("app.thinking.toggle")], action: "Toggle thinking block visibility" },
-				{ keys: [act("app.editor.external")], action: "Edit message in external editor" },
-				{ keys: [act("app.local.open")], action: "Open a local:// file in external editor" },
-				{ keys: [act("app.retry")], action: "Retry last failed assistant turn" },
-				{ keys: [act("app.clipboard.pasteImage")], action: "Paste image or text from clipboard" },
+				{ keys: [act("app.ask.hide")], action: M.hotkeyAskHide },
+				{ keys: [act("app.ask.note")], action: M.hotkeyAskNote },
+				{ keys: [act("app.approval.approve")], action: M.hotkeyApprovalApprove },
+				{ keys: [act("app.thinking.toggle")], action: M.hotkeyThinkingToggle },
+				{ keys: [act("app.editor.external")], action: M.hotkeyExternalEditor },
+				{ keys: [act("app.local.open")], action: M.hotkeyLocalOpen },
+				{ keys: [act("app.retry")], action: M.hotkeyRetry },
+				{ keys: [act("app.clipboard.pasteImage")], action: M.hotkeyPasteImage },
 				{
 					keys: pushToTalk ? [{ text: "Hold " }, act("app.stt.pushToTalk")] : [act("app.stt.pushToTalk")],
-					action: pushToTalk
-						? "Speech-to-text (push-to-talk): hold to record, release to transcribe"
-						: "Speech-to-text (push-to-talk) (disabled)",
+					action: pushToTalk ? M.hotkeySpeechPushToTalk : M.hotkeySpeechDisabled,
 				},
-				{ keys: [act("app.live.toggle")], action: "Start/stop live voice mode (/live)" },
+				{ keys: [act("app.live.toggle")], action: M.hotkeyLiveVoice },
 				{
 					keys: [
 						act("app.agents.hub"),
@@ -134,18 +133,18 @@ export function hotkeyGroups(keybindings: KeybindingsManager): HotkeyGroup[] {
 						keys("left"),
 						{ text: " (empty editor)" },
 					],
-					action: "Open the agent hub",
+					action: M.hotkeyAgentHub,
 				},
-				{ keys: [{ token: "#<number>" }], action: "GitHub issue/PR reference (e.g. `#3164` → `pr://`/`issue://`)" },
+				{ keys: [{ token: "#<number>" }], action: M.hotkeyIssueRef },
 				{
 					keys: [{ token: "#" }, { text: " / " }, { token: "#<text>" }],
-					action: "Prompt actions (copy / undo / move cursor)",
+					action: M.hotkeyPromptActions,
 				},
-				{ keys: [{ token: "/" }], action: "Slash commands" },
-				{ keys: [{ token: "!" }], action: "Run bash command" },
-				{ keys: [{ token: "!!" }], action: "Run bash command (excluded from context)" },
-				{ keys: [{ token: "$" }], action: "Run Python in shared kernel" },
-				{ keys: [{ token: "$$" }], action: "Run Python (excluded from context)" },
+				{ keys: [{ token: "/" }], action: M.hotkeySlashCommands },
+				{ keys: [{ token: "!" }], action: M.hotkeyBash },
+				{ keys: [{ token: "!!" }], action: M.hotkeyBashExcluded },
+				{ keys: [{ token: "$" }], action: M.hotkeyPython },
+				{ keys: [{ token: "$$" }], action: M.hotkeyPythonExcluded },
 			],
 		},
 	];
@@ -156,7 +155,7 @@ export function buildHotkeysMarkdown(keybindings: KeybindingsManager): string {
 	const lines: string[] = [];
 	for (const [index, group] of hotkeyGroups(keybindings).entries()) {
 		if (index > 0) lines.push("");
-		lines.push(`**${group.title}**`, "| Key | Action |", "|-----|--------|");
+		lines.push(`**${group.title}**`, `| ${M.hotkeyColKey} | ${M.hotkeyColAction} |`, "|-----|--------|");
 		for (const row of group.rows) lines.push(`| ${row.keys.map(cell).join("")} | ${row.action} |`);
 	}
 	return lines.join("\n");

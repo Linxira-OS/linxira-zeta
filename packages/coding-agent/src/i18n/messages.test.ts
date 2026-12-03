@@ -5,7 +5,7 @@ import * as os from "node:os";
 import * as path from "node:path";
 import { resetSettingsForTest, Settings, settings } from "../config/settings";
 import { en } from "./en";
-import { currentLanguage, detectLanguage, M, setLanguage, type ZetaLanguage } from "./index";
+import { currentLanguage, detectLanguage, M, onLanguageChange, setLanguage, type ZetaLanguage } from "./index";
 import { zh } from "./zh";
 
 const ENV_KEYS = ["ZETA_LANG", "LC_ALL", "LC_MESSAGES", "LANG"] as const;
@@ -153,5 +153,17 @@ describe("setLanguage", () => {
 	test("installs the requested catalogue and echoes the tag", () => {
 		expect(setLanguage("zh")).toBe("zh");
 		expect(currentLanguage() satisfies ZetaLanguage).toBe("zh");
+	});
+
+	test("notifies listeners on a real change only", () => {
+		setLanguage("en");
+		const seen: ZetaLanguage[] = [];
+		const off = onLanguageChange(() => seen.push(currentLanguage()));
+		setLanguage("zh");
+		setLanguage("zh");
+		setLanguage("en");
+		off();
+		setLanguage("zh");
+		expect(seen).toEqual(["zh", "en"]);
 	});
 });

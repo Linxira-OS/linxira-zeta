@@ -20,11 +20,13 @@ import {
     shNavHandler,
 } from "./emain-util";
 import { ElectronWshClient } from "./emain-wsh";
+import { pasteTrace, pasteTraceEnabled } from "./paste-trace";
 
 function handleWindowsMenuAccelerators(
     waveEvent: WaveKeyboardEvent,
     tabView: WaveTabView,
-    fullConfig: FullConfigType
+    fullConfig: FullConfigType,
+    repeat: boolean,
 ): boolean {
     const waveWindow = getWaveWindowById(tabView.waveWindowId);
 
@@ -33,7 +35,7 @@ function handleWindowsMenuAccelerators(
         return true;
     }
 
-    if (checkKeyPressed(waveEvent, "Ctrl:Shift:r")) {
+    if (!tabView.tspInputFocused && checkKeyPressed(waveEvent, "Ctrl:Shift:r")) {
         tabView.webContents.reloadIgnoringCache();
         return true;
     }
@@ -44,7 +46,10 @@ function handleWindowsMenuAccelerators(
         if (!shouldPaste) {
             return false;
         }
-        tabView.webContents.paste();
+        if (!repeat) {
+            pasteTrace(tabView.webContents.id, "windows-paste-accelerator");
+            tabView.webContents.paste();
+        }
         return true;
     }
 
@@ -130,6 +135,7 @@ export class WaveTabView extends WebContentsView {
     isWaveReady: boolean = false;
     isDestroyed: boolean = false;
     keyboardChordMode: boolean = false;
+    tspInputFocused = false;
     resetChordModeTimeout: NodeJS.Timeout = null;
 
     constructor(fullConfig: FullConfigType) {
@@ -321,7 +327,26 @@ export async function getOrCreateWebViewForTab(waveWindowId: string, tabId: stri
             return { action: "deny" };
         });
     });
+    if (pasteTraceEnabled) {
+        const wc = tabView.webContents;
+        const prefix = "[paste-trace] ";
+        wc.on("console-message", (event) => {
+            if (event.frame === wc.mainFrame && event.message.startsWith(prefix)) {
+                pasteTrace(wc.id, event.message.slice(prefix.length));
+            }
+        });
+        pasteTrace(wc.id, "tab-trace-ready");
+    }
     tabView.webContents.on("before-input-event", (e, input) => {
+        if (pasteTraceEnabled && (input.type === "keyDown" || input.type === "keyUp")) {
+            const pasteChord =
+                ((input.control || input.meta) && input.key.toLowerCase() === "v") ||
+                (input.shift && input.key === "Insert");
+            pasteTrace(
+                tabView.webContents.id,
+                `key type=${input.type} pasteChord=${pasteChord} ctrl=${input.control} shift=${input.shift} meta=${input.meta} repeat=${input.isAutoRepeat}`
+            );
+        }
         const waveEvent = adaptFromElectronKeyEvent(input);
         // console.log("WIN bie", tabView.waveTabId.substring(0, 8), waveEvent.type, waveEvent.code);
         handleCtrlShiftState(tabView.webContents, waveEvent);
@@ -334,7 +359,9 @@ export async function getOrCreateWebViewForTab(waveWindowId: string, tabId: stri
         }
 
         if (unamePlatform === "win32" && input.type == "keyDown") {
-            if (handleWindowsMenuAccelerators(waveEvent, tabView, fullConfig)) {
+            // Reload is also registered in the application menu.
+            tabView.webContents.setIgnoreMenuShortcuts(tabView.tspInputFocused && checkKeyPressed(waveEvent, "Ctrl:Shift:r"));
+            if (handleWindowsMenuAccelerators(waveEvent, tabView, fullConfig, input.isAutoRepeat)) {
                 e.preventDefault();
                 return;
             }

@@ -97,4 +97,24 @@ describe("session selector complete listing", () => {
 			picker.term.dispose();
 		}
 	});
+
+	it("keeps recent projects at the top when the full scan finds a newer path", async () => {
+		const complete = Promise.withResolvers<SessionSelectorEntry[]>();
+		const old = sessionEntry("old", "Old", "2024-01-01T00:00:00Z", { cwd: "/work/old" });
+		const recent = sessionEntry("recent", "Recent", "2024-01-02T00:00:00Z", { cwd: "/work/recent" });
+		const picker = mountSessionSelector({
+			sessions: [old],
+			currentSessionPath: old.path,
+			loadAllSessions: async () => ({ sessions: [old], complete: complete.promise }),
+		});
+		try {
+			picker.press("tab");
+			await Promise.resolve();
+			complete.resolve([old, recent]);
+			await complete.promise;
+			expect(picker.enter()?.id).toBe("recent");
+		} finally {
+			picker.term.dispose();
+		}
+	});
 });

@@ -33,8 +33,10 @@ var WorkspaceColors = [...]string{
 	"#FFE900", // Yellow
 }
 
+const defaultWorkspaceIcon = "custom@zeta-logo"
+
 var WorkspaceIcons = [...]string{
-	"custom@wave-logo-solid",
+	defaultWorkspaceIcon,
 	"triangle",
 	"star",
 	"heart",
@@ -93,7 +95,7 @@ func UpdateWorkspace(ctx context.Context, workspaceId string, name string, icon 
 		ws.Icon = icon
 		updated = true
 	} else if applyDefaults && ws.Icon == "" {
-		ws.Icon = WorkspaceIcons[0]
+		ws.Icon = defaultWorkspaceIcon
 		updated = true
 	}
 	if color != "" {

@@ -562,6 +562,7 @@ export interface ToolNodeProps {
 	readonly command?: string;
 	readonly href?: string;
 	readonly meta?: readonly TspText[];
+	readonly changes?: TspToolProps["changes"];
 	readonly badges?: NonNullable<ToolView["head"]>["badges"];
 	readonly age?: number;
 	readonly took?: number;
@@ -697,6 +698,7 @@ export function toolNodeProps(input: ToolNodeInput): ToolNodeProps {
 		frame: inline ? "inline" : "card",
 		collapsible,
 		...(input.id !== undefined ? { propKey: input.id } : {}),
+		changes: status === "error" || status === "cancelled" ? undefined : head?.changes,
 		role: `zeta.tool.${input.name}`,
 		// A concise row heads with its summary alone: the command, links and facts stay in the card.
 		...(compactSpec?.label !== undefined
@@ -850,6 +852,7 @@ export function ToolBlock(props: { readonly call: ToolCall }): JSXNode {
 			command={prop("command")}
 			href={prop("href")}
 			meta={prop("meta")}
+			changes={prop("changes")}
 			badges={prop("badges")}
 			age={prop("age")}
 			took={prop("took")}

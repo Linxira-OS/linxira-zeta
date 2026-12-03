@@ -84,6 +84,10 @@ describe("InteractiveMode model-cycle track", () => {
 		expect(ui.node("picker").parent).toBe("layer");
 		ui.type("sonnet");
 		expect(ui.node("picker").p.query).toBe("sonnet");
+		const picker = ui.node("picker");
+		ui.send({ ev: "change", sf: ui.sf, id: picker.id, item: "query", value: "missing model" });
+		expect(ui.node("picker").p.query).toBe("missing model");
+		expect(ui.node("picker").p.order).toEqual([]);
 		expect(mode.composer.text()).toBe("unfinished draft");
 	});
 

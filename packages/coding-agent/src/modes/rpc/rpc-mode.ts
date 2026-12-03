@@ -13,6 +13,7 @@
  */
 import * as fs from "node:fs";
 import * as path from "node:path";
+import type { Writable } from "node:stream";
 import { ThinkingLevel } from "@linxiraos/pi-agent-core";
 import type { ImageContent, Model } from "@linxiraos/pi-ai";
 import { getOAuthProviders } from "@linxiraos/pi-ai/oauth";
@@ -60,12 +61,14 @@ import { requestTextPrediction, textPredictionBackend } from "../../predict/clie
 import { type AgentSession, type NavigateTreeResult, SessionBusyError } from "../../session/agent-session";
 import type { AgentSessionHandle } from "../../session/agent-session-handle";
 import { disposeLocalMcpHost } from "../../mcp/host/local";
+import type { LoopContinuationController } from "../../loop/continuation-controller";
 import type { MCPManager } from "../../mcp/manager";
 import { reconnectMcpManagerServer } from "../../mcp/oauth-reauth";
 import type { RestoredQueuedMessage } from "../../session/agent-session-types";
 import { CACHE_WARMING_MODES } from "../../session/cache-warmer";
 import { findMostRecentNonEmptySession, findRecentSessionContinuation } from "../../session/session-listing";
 import { probeSessionLeases } from "../../session/session-storage";
+import type { SessionClient } from "../../session/session-client";
 import { SKILL_PROMPT_MESSAGE_TYPE, USER_INTERRUPT_LABEL } from "../../session/messages";
 import { executeAcpBuiltinSlashCommand } from "../../slash-commands/acp-builtins";
 import { buildAvailableSlashCommands } from "../../slash-commands/available-commands";
@@ -1567,9 +1570,15 @@ export interface RpcModeOptions {
 	createLiveSession?: RpcLiveSessionFactory;
 	/** Builds the native speech controller; tests may substitute the capture boundary. */
 	createDictationController?: RpcDictationControllerFactory;
-	/** Zeta: client that owns this RPC channel. */
-	client?: unknown;
-	sink?: unknown;
+	/** The client and transport of a session owned by a running gateway. */
+	client?: SessionClient;
+	sink?: Writable;
+	disposeSession?: boolean;
+	onClosed?: (code: number) => void;
+	goalController?: RpcGoalController;
+	loopController?: LoopContinuationController;
+	liveBridge?: RpcLiveBridge;
+	changeCwd?: (target: string) => Promise<string>;
 	/** The session's MCP manager, so `/mcp` builtins resolve and reconnect live servers. */
 	mcpManager?: MCPManager;
 }
@@ -1578,7 +1587,7 @@ export interface RpcModeOptions {
  * Run in RPC mode.
  * Listens for JSON commands on stdin, outputs events and responses on stdout.
  */
-export async function runRpcMode(session: AgentSession, options: RpcModeOptions = {}): Promise<never> {
+export async function runRpcMode(session: AgentSession, options: RpcModeOptions = {}): Promise<void> {
 	const modelPicker = new RpcModelPicker(session);
 	const {
 		setToolUIContext,
@@ -1593,18 +1602,25 @@ export async function runRpcMode(session: AgentSession, options: RpcModeOptions 
 	// process.stdout with no newline, which the reader merges with the next JSON line and
 	// breaks JSON.parse. In RPC mode stdout is the JSON protocol channel — nothing else
 	// may write there.
-	process.env.PI_NOTIFICATIONS = "off";
+	const hosted = options.disposeSession === false;
+	if (!hosted) process.env.PI_NOTIFICATIONS = "off";
 
 	const frameEncoder = new RpcFrameEncoder();
 	// Bun on Windows writes a piped process.stdout with a blocking WriteFile on the
 	// JS thread and never reports backpressure, so a client that stops reading
 	// stdout froze the whole worker, stdin reader included. An fd write stream
 	// writes from the threadpool and reports backpressure, letting the writer spool.
-	const stdout = process.platform === "win32" ? fs.createWriteStream("", { fd: 1, autoClose: false }) : process.stdout;
+	const stdout =
+		options.sink ??
+		(process.platform === "win32" ? fs.createWriteStream("", { fd: 1, autoClose: false }) : process.stdout);
 	// The writer can fail before the bridge is constructed.
 	let dictationBridge: RpcDictationBridge | undefined = undefined;
 	const outputWriter = new RpcOutputWriter(stdout, failure => {
 		logger.error("RPC output delivery failed", { error: String(failure) });
+		if (hosted) {
+			options.onClosed?.(1);
+			return;
+		}
 		dictationBridge?.dispose();
 		void session
 			.dispose()
@@ -1647,7 +1663,7 @@ export async function runRpcMode(session: AgentSession, options: RpcModeOptions 
 	const wordPredictor = new RpcWordPredictor();
 	const btw = new RpcBtwController(session, output);
 	// A continuation abandoned while waiting leaves nothing to end the activity stretch: re-check settlement.
-	const goalController = new RpcGoalController(session, () => void settleWatcher.check());
+	const goalController = options.goalController ?? new RpcGoalController(session, () => void settleWatcher.check());
 	// A scheduled or held goal turn will start a turn: every settle report treats it as busy,
 	// and any report of "not settled" for that reason is later closed by `session_settled`.
 	const goalTurnScheduled = watchedScheduledTurnProbe(
@@ -1665,7 +1681,7 @@ export async function runRpcMode(session: AgentSession, options: RpcModeOptions 
 	const hostToolBridge = new RpcHostToolBridge(output);
 	const hostUriBridge = new RpcHostUriBridge(output);
 	// Live frames go straight to `output`, so `set_event_filter` (session events only) never drops them.
-	const liveBridge = new RpcLiveBridge(session, output, createLiveSession);
+	const liveBridge = options.liveBridge ?? new RpcLiveBridge(session, output, createLiveSession);
 	let lastDictationError: { message: string } | undefined;
 	const sessionDictationBridge = new RpcDictationBridge(
 		session,
@@ -1950,66 +1966,69 @@ export async function runRpcMode(session: AgentSession, options: RpcModeOptions 
 	inputRead.then(rejectStartupDialogs, rejectStartupDialogs);
 
 	// Set up extensions with RPC-based UI context
-	await initializeExtensions(session, {
-		mode: "rpc",
-		// Extension-initiated session changes get the same goal quiesce/reattach as the commands below.
-		wrapSessionChange: <T extends { cancelled: boolean }>(
-			change: () => Promise<T>,
-			{ detachesRun }: { detachesRun: boolean },
-		): Promise<T> =>
-			withSessionChange(async () => {
-				await stopDictationForSessionChange();
-				await btw.close();
-				await goalController.beginSessionChange();
-				let result: T | undefined;
-				try {
-					result = await change();
-					return result;
-				} finally {
-					// Reattaches only if the session actually changed, then re-checks settlement.
-					// A change that throws may already have detached the run: count it as detached.
-					await goalController.endSessionChange({ detachedRun: detachesRun && result?.cancelled !== true });
-					if (result && !result.cancelled) {
-						// As for the host's new/switch commands: a detached run never yields, so
-						// close the prompts it was answering. Branch and navigation leave a live
-						// run streaming to its normal yield.
-						if (detachesRun) promptResults.abortOpen();
-						void settleWatcher.check();
+	if (!hosted)
+		await initializeExtensions(session, {
+			mode: "rpc",
+			// Extension-initiated session changes get the same goal quiesce/reattach as the commands below.
+			wrapSessionChange: <T extends { cancelled: boolean }>(
+				change: () => Promise<T>,
+				{ detachesRun }: { detachesRun: boolean },
+			): Promise<T> =>
+				withSessionChange(async () => {
+					await stopDictationForSessionChange();
+					await btw.close();
+					await goalController.beginSessionChange();
+					let result: T | undefined;
+					try {
+						result = await change();
+						return result;
+					} finally {
+						// Reattaches only if the session actually changed, then re-checks settlement.
+						// A change that throws may already have detached the run: count it as detached.
+						await goalController.endSessionChange({ detachedRun: detachesRun && result?.cancelled !== true });
+						if (result && !result.cancelled) {
+							// As for the host's new/switch commands: a detached run never yields, so
+							// close the prompts it was answering. Branch and navigation leave a live
+							// run streaming to its normal yield.
+							if (detachesRun) promptResults.abortOpen();
+							void settleWatcher.check();
+						}
 					}
-				}
-			}),
-		reportSendError: (action, err) => {
-			output(error(undefined, action, err.message));
-		},
-		reportRuntimeError: err => {
-			output({ type: "extension_error", extensionPath: err.extensionPath, event: err.event, error: err.error });
-		},
-		onShutdown: () => {
-			shutdownState.requested = true;
-			dictationBridge.dispose();
-		},
-		trackAgentInvokingMessage: task => {
-			extensionUserMessageTracker.trackAgentMessageTask(task);
-		},
-		// Headless hosts get the extension runner's no-op UI: hasUI=false, dialogs resolve to defaults.
-		uiContext: headless ? undefined : rpcUiContext,
-	});
+				}),
+			reportSendError: (action, err) => {
+				output(error(undefined, action, err.message));
+			},
+			reportRuntimeError: err => {
+				output({ type: "extension_error", extensionPath: err.extensionPath, event: err.event, error: err.error });
+			},
+			onShutdown: () => {
+				shutdownState.requested = true;
+				dictationBridge.dispose();
+			},
+			trackAgentInvokingMessage: task => {
+				extensionUserMessageTracker.trackAgentMessageTask(task);
+			},
+			// Headless hosts get the extension runner's no-op UI: hasUI=false, dialogs resolve to defaults.
+			uiContext: headless ? undefined : rpcUiContext,
+		});
 
 	// Output all agent events as JSON; prompt results follow the frame that settled them.
-	session.subscribe(event => {
+	const unsubscribeEvents = session.subscribe(event => {
 		sessionEvents.forward(event);
 		// Before the prompt-result and settle reports: a goal continuation decided at this
 		// agent_end is scheduled (and reported as pending) before either reads settlement.
-		goalController.observe(event);
+		if (!options.goalController) goalController.observe(event);
 		promptResults.observe(event);
 		settleWatcher.observe(event);
 	});
-	await goalController.reconcile();
-	await goalController.settled();
+	if (!options.goalController) {
+		await goalController.reconcile();
+		await goalController.settled();
+	}
 
 	// Discriminates a store failure from any other dispose rejection below.
 	let persistenceFailure: Error | undefined;
-	registerRpcPersistenceSurface(
+	const unsubscribePersistence = registerRpcPersistenceSurface(
 		session,
 		frame => output(frame),
 		error => {
@@ -2025,7 +2044,21 @@ export async function runRpcMode(session: AgentSession, options: RpcModeOptions 
 	 * loss is mirrored on stderr and the exit code is nonzero. A dispose
 	 * rejection with no latched store failure still surfaces to the caller.
 	 */
-	const disposeAndExit = async (): Promise<never> => {
+	const disposeAndExit = async (): Promise<void> => {
+		if (hosted) {
+			unsubscribeEvents();
+			unsubscribePersistence();
+			unsubscribeCommands();
+			pendingExtensionRequests.rejectAll("RPC client disconnected");
+			dictationBridge.dispose();
+			subagentRegistry?.dispose();
+			await outputWriter.close().then(
+				() => options.onClosed?.(0),
+				() => options.onClosed?.(1),
+			);
+			await btw.close();
+			return;
+		}
 		try {
 			// The process ends regardless; report an unsaved side answer instead of skipping dispose.
 			await btw.close().catch(btwError => {
@@ -2084,7 +2117,7 @@ export async function runRpcMode(session: AgentSession, options: RpcModeOptions 
 	const emitAvailableCommandsUpdate = async () => {
 		output({ type: "available_commands_update", commands: await getAvailableCommands() });
 	};
-	session.subscribeCommandMetadataChanged(() => {
+	const unsubscribeCommands = session.subscribeCommandMetadataChanged(() => {
 		void emitAvailableCommandsUpdate();
 	});
 	await emitAvailableCommandsUpdate();
@@ -2120,12 +2153,13 @@ export async function runRpcMode(session: AgentSession, options: RpcModeOptions 
 			}
 			if (!(await isCurrent())) return "cancelled";
 			if (!text.trim() && !images?.length) return "local";
+			if (command.type !== "prompt" || command.loopBody !== false) options.loopController?.noteUserPrompt(text);
 			if (command.type === "steer") {
-				await session.steer(text, images);
+				await session.steer(text, images, options.client ? { client: options.client } : undefined);
 				return "admitted";
 			}
 			if (command.type === "follow_up") {
-				await session.followUp(text, images);
+				await session.followUp(text, images, options.client ? { client: options.client } : undefined);
 				return "admitted";
 			}
 			if (command.type === "prompt") {
@@ -2152,6 +2186,7 @@ export async function runRpcMode(session: AgentSession, options: RpcModeOptions 
 					sessionManager: session.sessionManager,
 					settings: session.settings,
 					cwd: session.sessionManager.getCwd(),
+					changeCwd: options.changeCwd,
 					output: commandOutput => output({ type: "command_output", text: commandOutput }),
 					refreshCommands: emitAvailableCommandsUpdate,
 					reloadPlugins: reloadPluginState,
@@ -2210,6 +2245,7 @@ export async function runRpcMode(session: AgentSession, options: RpcModeOptions 
 				startPrompt: onPromptAdmitted =>
 					session.prompt(text, {
 						images,
+						...(options.client ? { client: options.client } : {}),
 						...(command.type === "prompt" ? { streamingBehavior: command.streamingBehavior } : {}),
 						onPromptAdmitted,
 					}),
@@ -2297,6 +2333,7 @@ export async function runRpcMode(session: AgentSession, options: RpcModeOptions 
 			}
 
 			case "abort": {
+				options.loopController?.pause();
 				goalController.stopForHostAbort();
 				abortBuiltinCommands("RPC command aborted by host");
 				await session.abort({ reason: USER_INTERRUPT_LABEL });
@@ -2308,6 +2345,7 @@ export async function runRpcMode(session: AgentSession, options: RpcModeOptions 
 				// dequeued but never recorded) before aborting, so neither the aborted turn nor
 				// abort()'s stranded-queue drain can run it.
 				const restored = session.clearQueue({ forInterrupt: true });
+				options.loopController?.pause();
 				goalController.stopForHostAbort();
 				abortBuiltinCommands("RPC command aborted by host");
 				await session.abort({
@@ -3228,6 +3266,11 @@ export async function runRpcMode(session: AgentSession, options: RpcModeOptions 
 	heldFrames = undefined;
 	for (const parsed of held) inputDispatcher.dispatch(parsed);
 	await inputRead;
+	if (hosted) {
+		hostToolBridge.close("RPC client disconnected before host tool execution completed");
+		hostUriBridge.clear("RPC client disconnected before host URI request completed");
+		return disposeAndExit();
+	}
 
 	// stdin closed — RPC client is gone. Fail pending side-channel requests
 	// first so active/queued commands can settle, then drain accepted work.
@@ -3243,11 +3286,5 @@ export async function runRpcMode(session: AgentSession, options: RpcModeOptions 
 	if (session.isBackgroundCompacting) session.abortCompaction("RPC client disconnected");
 	await shutdownCoordinator.drain();
 	subagentRegistry?.dispose();
-	// Dispose the main session before exiting so the browser reaper and other
-	// bounded teardown run on the stdin-EOF path too (#5643). Idempotent: a
-	// prior pi.shutdown() through the coordinator makes this await settle
-	// immediately. Returned rather than awaited: `runRpcMode` is typed
-	// `Promise<never>`, and only returning the `Promise<never>` keeps this end
-	// point unreachable for the compiler.
 	return disposeAndExit();
 }

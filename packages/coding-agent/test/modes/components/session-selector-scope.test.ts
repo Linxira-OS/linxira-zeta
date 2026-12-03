@@ -63,6 +63,50 @@ describe("session selector scope toggle", () => {
 		}
 	});
 
+	it("lists recent projects first and expands only the clicked path without resuming a session", async () => {
+		const recent = Array.from({ length: 7 }, (_, index) =>
+			sessionEntry(
+				`recent-${index}`,
+				`Recent conversation ${index}`,
+				new Date(Date.UTC(2026, 11, 2, 12 - index)).toISOString(),
+				{ cwd: "/work/recent" },
+			),
+		);
+		const old = Array.from({ length: 6 }, (_, index) =>
+			sessionEntry(
+				`old-${index}`,
+				`Old conversation ${index}`,
+				new Date(Date.UTC(2026, 11, 1, 12 - index)).toISOString(),
+				{ cwd: "/work/old" },
+			),
+		);
+		const picker = mountSessionSelector({
+			sessions: old,
+			currentSessionPath: old[5]!.path,
+			pinnedIds: new Set([old[5]!.id, recent[6]!.id]),
+			loadAllSessions: async () => ({ sessions: [...old, ...recent].reverse() }),
+		});
+		try {
+			picker.press("tab");
+			await settle();
+			const screen = picker.screen();
+			expect(screen.indexOf("/work/recent [7]")).toBeGreaterThanOrEqual(0);
+			expect(screen.indexOf("/work/old [6]")).toBeGreaterThan(screen.indexOf("/work/recent [7]"));
+			expect(screen).toContain("Recent conversation 4");
+			expect(screen).not.toContain("Recent conversation 5");
+			expect(screen).not.toContain("Recent conversation 6");
+			const more = screen.split("\n").findIndex(line => line.includes("Show more (2)"));
+			expect(more).toBeGreaterThanOrEqual(0);
+			picker.term.mouse({ row: more, col: 6, button: "left", action: "press", mods: [] });
+			expect(picker.picked).toEqual([]);
+			expect(picker.screen()).toContain("Recent conversation 6");
+			expect(picker.screen()).not.toContain("Old conversation 5");
+			expect(picker.enter()?.id).toBe(recent[5]!.id);
+		} finally {
+			picker.term.dispose();
+		}
+	});
+
 	it("shows directories in folder scope only when the list spans worktrees, across a Tab round-trip", async () => {
 		const single = mountSessionSelector({
 			sessions: [createSession("a", "Alpha", "/work/repo"), createSession("b", "Beta", "/work/repo")],

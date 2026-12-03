@@ -5547,6 +5547,9 @@ pub struct PromptParams {
 	pub images: Option<Vec<ImageContent>>,
 	#[serde(rename = "streamingBehavior", default, skip_serializing_if = "Option::is_none")]
 	pub streaming_behavior: Option<StreamingBehavior>,
+	/// Set false for a forwarded slash command to leave the hosted loop waiting for input.
+	#[serde(rename = "loopBody", default, skip_serializing_if = "Option::is_none")]
+	pub loop_body: Option<bool>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -6570,6 +6573,9 @@ pub struct PromptCommand {
 	pub images: Option<Vec<ImageContent>>,
 	#[serde(rename = "streamingBehavior", default, skip_serializing_if = "Option::is_none")]
 	pub streaming_behavior: Option<StreamingBehavior>,
+	/// Set false for a forwarded slash command to leave the hosted loop waiting for input.
+	#[serde(rename = "loopBody", default, skip_serializing_if = "Option::is_none")]
+	pub loop_body: Option<bool>,
 }
 
 impl Command for PromptCommand {

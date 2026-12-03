@@ -59,11 +59,11 @@ export async function buildAvailableSlashCommands(
 		appendCommand({
 			name: command.name,
 			aliases: command.aliases,
-			description: resolveCommandDescription(command.acpDescription ?? command.description),
+			description: resolveCommandDescription(command.acpDescription ?? command.description, command.name),
 			input: hint ? { hint } : undefined,
 			subcommands: command.subcommands?.map(s => ({
 				name: s.name,
-				description: resolveCommandDescription(s.description),
+				description: resolveCommandDescription(s.description, `${command.name} ${s.name}`),
 				usage: s.usage,
 			})),
 			source: "builtin",

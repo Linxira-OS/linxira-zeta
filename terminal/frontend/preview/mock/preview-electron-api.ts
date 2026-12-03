@@ -50,6 +50,7 @@ const previewElectronApi: ElectronApi = {
     openNativePath: (_filePath: string) => {},
     captureScreenshot: (_rect: Electron.Rectangle) => Promise.resolve(""),
     setKeyboardChordMode: () => {},
+    setTspInputFocus: (_focused: boolean) => {},
     clearWebviewStorage: (_webContentsId: number) => Promise.resolve(),
     closeBuilderWindow: () => {},
     incrementTermCommands: (_opts?: { isRemote?: boolean; isWsl?: boolean; isDurable?: boolean }) => {},

@@ -20,6 +20,13 @@
         monospace;
 }
 
+.tsp-surface-host {
+    position: absolute;
+    inset: 0;
+    z-index: 2;
+    overflow: hidden;
+}
+
 .tsp-surface {
     --tsp-line-height: 1.5em;
     --tsp-radius: 6px;
@@ -28,9 +35,12 @@
     --tsp-gap-md: 10px;
     --tsp-gap-lg: 16px;
     --tsp-surface-pad: 8px;
+    --tsp-conversation-width: 760px;
     --tsp-side-width: min(36ch, 30vw);
     --tsp-chart-color: var(--accent-color);
     --tsp-tone: var(--main-text-color);
+    container: tsp-pane / inline-size;
+    --tsp-canvas: var(--tsp-theme-background, var(--main-bg-color));
     position: relative;
     display: flex;
     flex-direction: column;
@@ -42,9 +52,55 @@
     padding: var(--tsp-surface-pad);
     overflow: hidden;
     color: var(--main-text-color);
-    background: var(--main-bg-color);
+    background: transparent;
     font: var(--base-font);
     line-height: var(--tsp-line-height);
+}
+
+.tsp-surface[data-tsp-palette] {
+    --main-text-color: var(--tsp-theme-text, var(--tsp-theme-foreground));
+    --main-bg-color: var(--tsp-theme-background, Canvas);
+    --secondary-text-color: var(--tsp-theme-muted, var(--main-text-color));
+    --grey-text-color: var(--secondary-text-color);
+    --accent-color: var(--tsp-theme-accent, AccentColor);
+    --success-color: var(--tsp-theme-success, #258345);
+    --error-color: var(--tsp-theme-error, #da4141);
+    --warning-color: var(--tsp-theme-warning, #b4792a);
+    --border-color: color-mix(in srgb, var(--main-text-color) 30%, transparent);
+    --modal-border-color: var(--border-color);
+    --modal-bg-color: var(--tsp-theme-widget, var(--main-bg-color));
+    --panel-bg-color: color-mix(in srgb, var(--modal-bg-color) 70%, transparent);
+    --form-element-border-color: var(--border-color);
+    --form-element-bg-color: color-mix(in srgb, var(--modal-bg-color) 78%, transparent);
+    --hover-bg-color: color-mix(in srgb, var(--main-text-color) 10%, transparent);
+    --keybinding-color: var(--main-text-color);
+    --keybinding-bg-color: var(--hover-bg-color);
+    background: color-mix(in srgb, var(--tsp-canvas) var(--tsp-background-opacity, 100%), transparent);
+}
+
+/* An active palette paints the pane once. The Terminal background remains underneath xterm. */
+.block-frame-default .block-frame-default-inner:has(.tsp-pane-surface:not([hidden]) > [data-tsp-palette]) {
+    background-color: transparent;
+}
+
+.tsp-conversation {
+    --tsp-editor-border: var(--tsp-session-accent, var(--form-element-border-color, var(--border-color)));
+}
+
+.tsp-conversation [data-role="zeta.composer.line"] .tsp-field-body {
+    border-color: var(--tsp-editor-border);
+}
+
+.tsp-surface[data-tsp-closable]:has(> .tsp-surface-close) > [data-tsp-region="main"] {
+    padding-inline-end: 34px;
+}
+
+.tsp-surface:focus {
+    outline: none;
+}
+
+.tsp-surface [data-actions-click] {
+    cursor: pointer;
 }
 
 /* A guest that describes the surface regions gets the native layout:
@@ -56,6 +112,10 @@
     overflow-y: auto;
 }
 
+.tsp-conversation > [data-tsp-region="main"][data-follow-tail="true"] {
+    overflow-anchor: none;
+}
+
 .tsp-surface > [data-tsp-region="dock"] {
     position: relative;
     z-index: 2;
@@ -63,15 +123,40 @@
     display: flex;
     flex-direction: column;
     align-items: center;
-    background: var(--main-bg-color);
+    background: transparent;
 }
 
 /* Keep the composer readable and centered on wide panes instead of stretching
    a one-line field across the whole terminal. */
 .tsp-surface > [data-tsp-region="dock"] > * {
     width: 100%;
-    max-width: min(100%, 760px);
+    max-width: var(--tsp-conversation-width);
     margin-inline: auto;
+}
+
+.tsp-conversation > [data-tsp-region="main"] > *,
+.tsp-conversation > [data-tsp-region="dock"] > * {
+    width: min(100%, var(--tsp-conversation-width));
+    margin-inline: auto;
+}
+
+.tsp-conversation-empty > [data-tsp-region="main"] {
+    flex: 0 1 auto;
+    margin-block-start: auto;
+}
+
+.tsp-conversation-empty > [data-tsp-region="dock"] {
+    margin-block-end: auto;
+    background: transparent;
+}
+
+.tsp-conversation [data-role="zeta.composer.line"] > .tsp-field {
+    flex: 1 1 0;
+}
+
+.tsp-conversation .tsp-composer:not(.tsp-composer-folded) [data-role="zeta.composer.line"]
+    > .tsp-editor:not([data-max-lines="1"]) textarea {
+    min-block-size: 2lh;
 }
 
 .tsp-surface > [data-tsp-region="layer"] {
@@ -81,12 +166,14 @@
     pointer-events: none;
 }
 
-.tsp-surface > [data-tsp-region="layer"] * {
+.tsp-surface > [data-tsp-region="layer"] :is(.tsp-overlay-card, .tsp-overlay-backdrop, .tsp-picker, .tsp-prefs, .tsp-toast, .tsp-menu),
+.tsp-surface > [data-tsp-region="layer"] > :not(.tsp-overlay, .tsp-col, .tsp-row),
+.tsp-surface > [data-tsp-region="layer"] :is(button, input, textarea, select, a, [data-actions-click]) {
     pointer-events: auto;
 }
 
 .tsp-surface:not(:has(> [data-tsp-region="main"])):not(:has(> [data-tsp-region="side"])) {
-    overflow: auto;
+    overflow: hidden auto;
 }
 
 /* A guest that also describes a `side` region lays out two columns: `main`
@@ -121,6 +208,22 @@
 .tsp-surface:has(> [data-tsp-region="side"]) > [data-tsp-region="side"] {
     grid-row: 1 / span 2;
     grid-column: 2;
+}
+
+.tsp-conversation-empty:has(> [data-tsp-region="side"]) {
+    grid-template-rows: minmax(0, 1fr) minmax(0, auto) auto minmax(0, 1fr);
+}
+
+.tsp-conversation-empty:has(> [data-tsp-region="side"]) > [data-tsp-region="main"] {
+    grid-row: 2;
+}
+
+.tsp-conversation-empty:has(> [data-tsp-region="side"]) > [data-tsp-region="dock"] {
+    grid-row: 3;
+}
+
+.tsp-conversation-empty:has(> [data-tsp-region="side"]) > [data-tsp-region="side"] {
+    grid-row: 1 / -1;
 }
 
 /* Right-edge transcript rail: one tick per user message, plus a return to the
@@ -372,7 +475,7 @@
 .tsp-tok-accent,
 .tsp-tok-link,
 .tsp-tok-path {
-    color: var(--accent-color);
+    color: var(--tsp-theme-mdLink, var(--accent-color));
 }
 .tsp-tok-success {
     color: var(--success-color);
@@ -384,7 +487,7 @@
     color: var(--error-color);
 }
 .tsp-tok-info {
-    color: #53b4ea;
+    color: var(--tsp-theme-accent, #53b4ea);
 }
 .tsp-tok-code,
 .tsp-tok-mono,
@@ -395,7 +498,8 @@
 .tsp-tok-code {
     padding: 0 3px;
     border-radius: 3px;
-    background: rgba(127, 127, 127, 0.14);
+    color: var(--tsp-theme-mdCode, inherit);
+    background: var(--hover-bg-color, rgba(127, 127, 127, 0.14));
 }
 .tsp-tok-key {
     color: var(--keybinding-color);
@@ -408,11 +512,11 @@
     text-underline-offset: 2px;
 }
 .tsp-tok-ins {
-    color: var(--success-color);
+    color: var(--tsp-theme-toolDiffAdded, var(--success-color));
     text-decoration: underline;
 }
 .tsp-tok-del {
-    color: var(--error-color);
+    color: var(--tsp-theme-toolDiffRemoved, var(--error-color));
     text-decoration: line-through;
 }
 .tsp-tok-syntaxComment {
@@ -775,6 +879,7 @@
 }
 .tsp-ansi-inverse {
     background: var(--main-text-color);
+    background-color: var(--main-text-color);
     color: var(--main-bg-color);
 }
 
@@ -914,6 +1019,7 @@
     display: flex;
     align-items: center;
     gap: var(--tsp-gap-sm);
+    min-width: 0;
     min-height: 24px;
     padding: 2px 6px;
     border-radius: 4px;
@@ -947,6 +1053,10 @@
 
 .tsp-item-detail {
     flex: 0 1 auto;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
     color: var(--grey-text-color);
     font-size: 0.9em;
 }
@@ -1183,6 +1293,18 @@
     display: inline-flex;
     align-items: center;
     gap: 2px;
+}
+
+.tsp-kbd-action {
+    width: fit-content;
+    padding: 0;
+    border: 0;
+    background: transparent;
+    cursor: pointer;
+}
+
+.tsp-kbd-action:hover .tsp-kbd {
+    border-color: var(--accent-color);
 }
 
 .tsp-kbd {
@@ -1431,9 +1553,9 @@ input.tsp-input {
     gap: 5px;
     min-height: 24px;
     padding: 1px 8px;
-    border: 1px solid var(--border-color);
-    border-radius: 5px;
-    background: transparent;
+    border: 1px solid var(--form-element-border-color, var(--border-color));
+    border-radius: var(--tsp-radius);
+    background: var(--form-element-bg-color);
     color: var(--main-text-color);
     font: inherit;
     line-height: 1.4;
@@ -1770,22 +1892,27 @@ input.tsp-input {
     min-width: 0;
     overflow: hidden;
     text-overflow: ellipsis;
+    white-space: nowrap;
 }
 
 .tsp-picker-rail {
     display: flex;
     flex-direction: column;
     gap: 2px;
-    width: 40px;
+    width: min(160px, 30cqw);
     flex: 0 0 auto;
     padding: 4px;
     border-right: 1px solid var(--border-color);
+    overflow: hidden auto;
 }
 
 .tsp-picker-rail-item {
     display: flex;
     align-items: center;
-    justify-content: center;
+    gap: 6px;
+    padding: 3px 5px;
+    font: inherit;
+    text-align: left;
     min-height: 26px;
     border: none;
     border-radius: 4px;
@@ -1830,7 +1957,7 @@ input.tsp-input {
 .tsp-picker-list {
     flex: 1 1 auto;
     min-height: 0;
-    overflow: auto;
+    overflow: hidden auto;
 }
 
 .tsp-picker-item {
@@ -1929,6 +2056,28 @@ input.tsp-input {
 
 .tsp-picker-group-count {
     margin-left: auto;
+}
+
+.tsp-picker[data-role="zeta.resume.projects"] .tsp-picker-group {
+    margin-top: 8px;
+    padding-bottom: 5px;
+    border-bottom: 1px solid var(--border-color);
+    color: var(--main-text-color);
+    font-size: 12px;
+    font-weight: 600;
+    text-transform: none;
+    letter-spacing: normal;
+}
+
+.tsp-picker[data-role="zeta.resume.projects"] .tsp-picker-group > :first-child {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.tsp-picker-item[data-role="zeta.resume.more"] {
+    color: var(--accent-color);
 }
 
 .tsp-picker-state {
@@ -2035,6 +2184,7 @@ input.tsp-input {
 
 .tsp-picker-actions {
     display: flex;
+    flex-wrap: wrap;
     align-items: center;
     gap: 4px;
     padding: 5px 8px;
@@ -2396,6 +2546,87 @@ input.tsp-input {
     background: transparent;
 }
 
+.tsp-tool-work {
+    min-width: 0;
+    border: 1px solid var(--border-color);
+    border-radius: var(--tsp-radius);
+    background: var(--panel-bg-color);
+}
+
+.tsp-tool-work-head {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 4px 8px;
+    width: 100%;
+    min-width: 0;
+    padding: 5px 9px;
+    border: 0;
+    border-radius: inherit;
+    background: transparent;
+    color: inherit;
+    font: inherit;
+    text-align: start;
+    cursor: pointer;
+}
+
+.tsp-tool-work-head:hover {
+    background-color: var(--hover-bg-color);
+}
+
+.tsp-tool-work-label {
+    color: var(--secondary-text-color);
+}
+
+.tsp-tool-work-target {
+    flex: 1 1 15ch;
+    min-width: 0;
+    overflow-wrap: anywhere;
+}
+
+.tsp-tool-work-body {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    padding: 4px 6px;
+    border-top: 1px solid var(--border-color);
+}
+
+.tsp-tool-work-body > * + * {
+    border-top: 1px solid color-mix(in srgb, var(--border-color) 55%, transparent);
+    padding-top: 4px;
+}
+
+.tsp-surface .tsp-list > .tsp-item + .tsp-item {
+    border-top: 1px solid color-mix(in srgb, var(--border-color) 45%, transparent);
+    border-radius: 0;
+}
+
+.tsp-picker-head,
+.tsp-prefs-head {
+    border-bottom: 1px solid var(--border-color);
+}
+
+.tsp-change-counts {
+    display: inline-flex;
+    gap: 6px;
+    margin-inline-start: auto;
+    font-variant-numeric: tabular-nums;
+    font-weight: 600;
+}
+
+.tsp-change-added { color: var(--tsp-theme-toolDiffAdded, var(--success-color)); }
+.tsp-change-removed { color: var(--tsp-theme-toolDiffRemoved, var(--error-color)); }
+
+@media (prefers-reduced-motion: no-preference) {
+    .tsp-change-counts > span { animation: tsp-count-arrived 220ms ease-out; }
+}
+
+@keyframes tsp-count-arrived {
+    from { opacity: 0.55; transform: translateY(2px); }
+    to { opacity: 1; transform: translateY(0); }
+}
+
 .tsp-tool-head {
     display: flex;
     align-items: center;
@@ -2726,6 +2957,29 @@ input.tsp-input {
 
 .tsp-agent-stat-key {
     color: var(--secondary-text-color);
+}
+
+.tsp-agent-open {
+    padding: 0;
+    border: 0;
+    background: transparent;
+    color: inherit;
+    font: inherit;
+    font-weight: 600;
+    text-align: start;
+    cursor: pointer;
+}
+
+.tsp-agent-open:hover {
+    text-decoration: underline;
+}
+
+.tsp-surface [data-role="zeta.sidebar.subagents.item"] .tsp-agent-head {
+    flex-wrap: wrap;
+}
+
+.tsp-surface [data-role="zeta.sidebar.subagents.item"] .tsp-agent-task {
+    flex-basis: 100%;
 }
 
 .tsp-agent-done {
@@ -3144,7 +3398,7 @@ input.tsp-input {
     gap: var(--tsp-gap-sm);
     min-height: 0;
     padding: 8px 10px;
-    overflow: auto;
+    overflow: hidden auto;
 }
 
 .tsp-toast {
@@ -3661,17 +3915,20 @@ input.tsp-input {
 
 .tsp-surface-close {
     position: absolute;
-    top: 6px;
-    right: 8px;
-    z-index: 5;
-    border: 0;
-    border-radius: var(--tsp-radius);
-    background: color-mix(in srgb, var(--main-text-color) 10%, transparent);
-    color: var(--main-text-color);
-    font-size: 16px;
+    inset: 8px 8px auto auto;
+    z-index: 3;
+    font-size: 18px;
     line-height: 1;
-    padding: 2px 7px;
+    padding: 0 7px;
     cursor: pointer;
+}
+
+.tsp-surface > .tsp-drag-grip {
+    position: absolute;
+    inset: 8px 34px auto auto;
+    z-index: 3;
+    background: var(--modal-bg-color, var(--main-bg-color));
+    border-color: var(--border-color);
 }
 
 .tsp-surface-close:hover {
@@ -3691,7 +3948,7 @@ input.tsp-input {
     flex: 0 0 auto;
     gap: 2px;
     padding: 4px 8px 0;
-    overflow-x: auto;
+    flex-wrap: wrap;
     border-bottom: 1px solid color-mix(in srgb, var(--main-text-color) 14%, transparent);
 }
 
@@ -3710,9 +3967,14 @@ input.tsp-input {
     color: var(--main-text-color);
 }
 
-.tsp-surface-shell > .tsp-surface {
-    flex: 1 1 auto;
+.tsp-pane-surface {
+    flex: 1 1 0;
     min-height: 0;
+    min-width: 0;
+}
+
+.tsp-pane-surface[hidden] {
+    display: none;
 }
 
 .tsp-block {
@@ -3817,7 +4079,7 @@ input.tsp-input {
 .tsp-detached-empty {
 	height: 100%;
 	min-height: 0;
-	overflow: auto;
+	overflow: hidden;
 }
 
 .tsp-detached-empty {
@@ -4420,11 +4682,6 @@ input.tsp-input {
     overflow-wrap: anywhere;
 }
 
-.tsp-surface > .tsp-surface-shell {
-    min-height: 0;
-    height: 100%;
-}
-
 .tsp-surface:has(> [data-tsp-region="side"]) {
     grid-template-columns: minmax(0, 1fr) auto;
 }
@@ -4443,13 +4700,10 @@ input.tsp-input {
     min-width: 0;
 }
 
-@media (max-width: 720px) {
-    .tsp-surface:has(> [data-tsp-region="side"]) {
-        grid-template-columns: minmax(0, 1fr);
-    }
-
-    .tsp-surface:has(> [data-tsp-region="side"]) > [data-tsp-region="side"] {
-        display: none;
+@container tsp-pane (max-width: 720px) {
+    .tsp-surface > [data-tsp-region="side"] {
+        min-width: 0;
+        max-width: min(42vw, 34cqw);
     }
 
     .tsp-picker-preview {
@@ -4457,8 +4711,264 @@ input.tsp-input {
     }
 }
 
-@media (max-width: 560px) {
+@container tsp-pane (max-width: 560px) {
     .tsp-picker-cards {
         grid-template-columns: minmax(0, 1fr);
     }
+}
+
+.tsp-surface > [data-tsp-region="main"] > .tsp-transcript-content {
+    width: 100%;
+}
+
+.tsp-transcript-content > * {
+    max-width: 100%;
+    min-width: 0;
+}
+
+.tsp-conversation .tsp-transcript-content > * {
+    width: min(100%, var(--tsp-conversation-width));
+    margin-inline: auto;
+}
+
+.tsp-transcript-content {
+    display: flex;
+    flex-direction: column;
+    gap: var(--tsp-gap-sm);
+    min-width: 0;
+}
+
+.tsp-surface[data-tsp-started] :is([data-role="zeta.welcome"], [data-role="zeta.welcome.block"]),
+.tsp-surface[data-tsp-started] [data-role="zeta.changelog"] {
+    display: none;
+}
+
+.tsp-dialog-close {
+    margin-inline-start: auto;
+    flex: 0 0 auto;
+    min-width: 26px;
+    font-size: 17px;
+    justify-content: center;
+}
+
+:is(.tsp-picker-head, .tsp-prefs-head) > .tsp-dialog-close {
+    order: 1;
+    align-self: flex-start;
+}
+
+.tsp-overlay-card > .tsp-dialog-close,
+.tsp-dialog-panel > .tsp-dialog-close {
+    position: absolute;
+    inset: 5px 6px auto auto;
+    z-index: 1;
+}
+
+.tsp-drag-grip {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 22px;
+    height: 22px;
+    flex: 0 0 auto;
+    padding: 0;
+    border: 1px solid transparent;
+    border-radius: 4px;
+    background: transparent;
+    color: var(--grey-text-color);
+    font-size: 13px;
+    line-height: 1;
+    cursor: grab;
+    touch-action: none;
+    user-select: none;
+}
+
+.tsp-drag-grip:hover {
+    background: var(--hover-bg-color);
+    color: var(--main-text-color);
+}
+
+.tsp-drag-grip:active {
+    cursor: grabbing;
+}
+
+.tsp-overlay-card > .tsp-drag-grip,
+.tsp-dialog-panel > .tsp-drag-grip {
+    position: absolute;
+    inset: 5px 34px auto auto;
+    z-index: 1;
+    background: var(--modal-bg-color, var(--main-bg-color));
+    border-color: var(--border-color);
+}
+
+[data-dragging="true"] {
+    user-select: none;
+}
+
+.tsp-overlay-card:has(> .tsp-dialog-close) > :is(.tsp-overlay-head, .tsp-overlay-body:first-of-type),
+.tsp-dialog-panel:has(> .tsp-dialog-close) {
+    padding-inline-end: 36px;
+}
+
+.tsp-dialog-panel {
+    position: relative;
+}
+
+.tsp-dialog-panel[data-role="zeta.ask.card"] {
+    border: 1px solid var(--border-color);
+    border-radius: var(--tsp-radius);
+    padding-block: 8px;
+    padding-inline-start: 10px;
+    background: var(--modal-bg-color);
+}
+
+.tsp-surface [inert] {
+    pointer-events: none !important;
+}
+
+.tsp-surface [data-role="zeta.actions"] {
+    flex-wrap: wrap;
+    min-width: 0;
+}
+
+.tsp-surface :is([data-role="zeta.autocomplete"], .tsp-overlay[data-anchor="caret"]) .tsp-list {
+    max-height: min(45vh, 100%) !important;
+    overflow: hidden auto;
+}
+
+.tsp-surface [data-role="zeta.autocomplete"] .tsp-item {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(0, max-content);
+    gap: 2px 8px;
+    min-width: 0;
+}
+
+.tsp-surface [data-role="zeta.autocomplete"] :is(.tsp-item-value, .tsp-keys) {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+
+
+/* Slash completion is a menu, not a table: no per-row rules and tighter rows. */
+.tsp-surface [data-role="zeta.autocomplete"] .tsp-list > .tsp-item + .tsp-item {
+    border-top: 0;
+}
+
+.tsp-surface [data-role="zeta.autocomplete"] .tsp-item {
+    padding: 3px 8px;
+}
+
+.tsp-surface [data-role="zeta.autocomplete"] .tsp-item-label {
+    grid-column: 1;
+    overflow-wrap: anywhere;
+}
+
+.tsp-surface [data-role="zeta.autocomplete"] .tsp-item-detail {
+    grid-column: 1 / -1;
+    grid-row: 2;
+    white-space: normal;
+    overflow-wrap: anywhere;
+}
+
+.tsp-surface [data-role="zeta.autocomplete"] .tsp-item > .tsp-icon {
+    display: none;
+}
+
+.tsp-surface :is([data-role="zeta.app.git"], [data-role="zeta.app.git-narrow"]) {
+    min-width: 0;
+    max-width: 100%;
+    overflow-wrap: anywhere;
+}
+
+.tsp-surface [data-role="zeta.app.git.main"] {
+    flex: 1 1 0;
+    min-width: 0;
+}
+
+.tsp-surface :is([data-role="zeta.app.git.bar"], [data-role="zeta.app.git.tools"]) {
+    flex-wrap: wrap;
+    gap: var(--tsp-gap-xs);
+}
+
+.tsp-surface [data-role="zeta.app.git.side"] {
+    flex: 0 0 30%;
+    min-width: 0;
+    max-width: 48ch;
+}
+
+.tsp-surface [data-role="zeta.app.git.side"] .tsp-list {
+    min-width: 0;
+}
+
+.tsp-surface [data-role="zeta.app.git.path"] {
+    min-width: 0;
+}
+
+.tsp-picker .tsp-picker-label {
+    white-space: normal;
+    overflow-wrap: anywhere;
+}
+
+.tsp-prefs-head,
+.tsp-picker-head,
+.tsp-picker-item {
+    flex-wrap: wrap;
+}
+
+@container tsp-pane (max-width: 480px) {
+    .tsp-picker :is(.tsp-picker-scopes, .tsp-picker-rail), .tsp-prefs-pages {
+        width: 28cqw;
+    }
+
+    .tsp-picker-columns,
+    .tsp-picker-item .tsp-picker-fact {
+        display: none;
+    }
+}
+
+.tsp-picker [data-item-id] .tsp-picker-label,
+.tsp-picker-scope-label {
+    flex: 1 1 12ch;
+}
+
+.tsp-picker .tsp-picker-detail {
+    min-width: 0;
+    max-width: 100%;
+    white-space: normal;
+    overflow-wrap: anywhere;
+}
+
+.tsp-picker-rail-item {
+    width: 100%;
+    min-width: 0;
+}
+
+.tsp-surface :is([data-role="zeta.app.git.where"], [data-role="zeta.app.git.acts"]) {
+    min-width: 0;
+    flex-wrap: wrap;
+}
+
+@container tsp-pane (max-width: 760px) {
+    .tsp-surface [data-role="zeta.app.git"] {
+        flex-direction: column;
+    }
+
+    .tsp-surface [data-role="zeta.app.git.files"] {
+        width: 100% !important;
+        max-width: 100%;
+    }
+}
+
+.tsp-detached {
+    position: relative;
+    padding-block-start: 28px;
+}
+
+.tsp-pane-return {
+    position: absolute;
+    inset: 2px 8px auto auto;
+}
+
+.tsp-pane-page-owner {
+    margin-inline-start: auto;
 }

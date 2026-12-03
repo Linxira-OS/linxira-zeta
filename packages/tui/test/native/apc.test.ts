@@ -85,7 +85,7 @@ describe("TSP framing", () => {
 			q: "hello",
 			v: [1],
 			app: "zetacode",
-			features: ["edit", "undo", "send", "paste"],
+			features: ["edit", "undo", "send", "paste", "zeta-input"],
 			ver: "1.2",
 		});
 	});

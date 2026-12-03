@@ -6650,6 +6650,10 @@
 				},
 				"streamingBehavior": {
 					"$ref": "#/$defs/StreamingBehavior"
+				},
+				"loopBody": {
+					"type": "boolean",
+					"description": "Set false for a forwarded slash command to leave the hosted loop waiting for input."
 				}
 			},
 			"required": [

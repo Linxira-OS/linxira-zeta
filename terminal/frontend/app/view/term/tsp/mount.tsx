@@ -1,12 +1,15 @@
 // Copyright 2026, Linxira OS
 // SPDX-License-Identifier: Apache-2.0
 
-import { useEffect, useMemo, useState, type CSSProperties } from "react";
+import { useCallback, useMemo, useRef, useSyncExternalStore, type CSSProperties } from "react";
 import { createPortal } from "react-dom";
+import { useI18n } from "../../../../i18n";
 import { fireAndForget } from "@/util/util";
-import { createBlock } from "@/store/global";
+import { createBlockSplitHorizontally } from "@/store/global";
 import type { TermWrap } from "../termwrap";
-import type { TspHostNode, TspHostSnapshot, TspSurfaceSnapshot } from "./host";
+import { AmbientTank } from "./ambient";
+import { activeAmbientSurface, AMBIENT_SESSION_ROLE, evaluateAmbientEligibility } from "./ambient-eligibility";
+import type { TspHost, TspHostNode, TspHostSnapshot, TspSurfaceSnapshot } from "./host";
 import type { TspDocument, TspNode, TspSurfaceEvent } from "./render-types";
 import { TspSurface } from "./renderer";
 import "./renderer.css";
@@ -34,72 +37,33 @@ export function toTspDocument(surface: TspSurfaceSnapshot): TspDocument {
 	return { rootIds: root ? [root.id] : [], nodes };
 }
 
-/**
- * Whether a surface event may hand keyboard focus back to the pty. A control
- * event must not yank focus out of an editable field: a composer may be the
- * very thing the event came from, and a click on a transcript card should not
- * cancel typing.
- */
-export function shouldRefocusTerminal(target: EventTarget | null): boolean {
-	const element = target as { closest?: (selector: string) => unknown } | null;
-	if (!element || typeof element.closest !== "function") return true;
-	return element.closest("textarea, input, [contenteditable='true'], .tsp-editor, .tsp-field") === null;
+export function useTspHostSnapshot(host: TspHost | null | undefined): TspHostSnapshot | null {
+	return useSyncExternalStore(
+		useCallback((listener: () => void) => host?.subscribe(listener) ?? (() => {}), [host]),
+		useCallback(() => host?.getSnapshot() ?? null, [host]),
+	);
 }
 
-/** Mount TSP surfaces into the container TermWrap exposes once a guest engages. */
-export function TspSurfaceMount({ termWrap }: { termWrap: TermWrap | null }) {
+/** Mount the pages owned by the terminal block. Keep the conversation mounted during navigation. */
+export function TspSurfaceMount({ termWrap, focused, transparency }: { termWrap: TermWrap | null; focused: boolean; transparency?: number }) {
+	const { t } = useI18n();
 	const host = termWrap?.tspHost ?? null;
-	const [snapshot, setSnapshot] = useState<TspHostSnapshot | null>(host?.getSnapshot() ?? null);
-
-	useEffect(() => {
-		if (!host) {
-			setSnapshot(null);
-			return;
-		}
-		setSnapshot(host.getSnapshot());
-		return host.subscribe(setSnapshot);
-	}, [host]);
-
-	const active = snapshot?.active
-		? (snapshot.surfaces.find(surface => surface.id === snapshot.activeSurfaceId) ?? snapshot.surfaces.at(-1))
-		: undefined;
-	const doc = useMemo(() => (active ? toTspDocument(active) : null), [active]);
+	const snapshot = useTspHostSnapshot(host);
+	const opening = useRef(false);
 	const container = termWrap?.getTspSurfaceContainer() ?? null;
 
-	useEffect(() => {
-		if (!container) return;
-		const onKeyDown = (event: KeyboardEvent): void => {
-			if (!event.ctrlKey || event.altKey || event.metaKey) return;
-			if (event.key !== "c" && event.key !== "d") return;
-			const target = event.target as HTMLElement | null;
-			if (target?.closest("textarea, input, [contenteditable='true'], .tsp-editor, .tsp-annotator-overlay")) {
-				return;
-			}
-			event.preventDefault();
-			event.stopPropagation();
-			termWrap?.focusTerminal();
-			termWrap?.sendDataHandler?.(event.key === "c" ? "\x03" : "\x04");
-		};
-		document.addEventListener("keydown", onKeyDown, true);
-		return () => document.removeEventListener("keydown", onKeyDown, true);
-	}, [container, termWrap]);
-
-	if (!active || !doc || !container) return null;
-	const surfaces = snapshot?.surfaces.filter(surface => !surface.kept) ?? [];
-
-	const onClose = (): void => {
-		if (!snapshot?.activeSurfaceId) return;
-		host?.closeSurface(snapshot.activeSurfaceId);
-	};
-	const onEvent = (event: TspSurfaceEvent): void => {
-		if (active.listen === false) return;
-		host?.sendEvent({ ...event, ...(snapshot?.activeSurfaceId ? { sf: snapshot.activeSurfaceId } : {}) });
-		// The guest's native backend routes keyboard input from the pty, but an
-		// editable field inside the surface owns the keyboard while it has
-		// focus. Only non-editable controls hand focus back.
-		if (shouldRefocusTerminal(typeof document === "undefined" ? null : document.activeElement)) {
-			termWrap?.focusTerminal();
-		}
+	if (!termWrap || !host || !snapshot?.active || !container) return null;
+	const surfaces = snapshot.surfaces.filter(surface => !surface.kept && !snapshot.detached?.has(surface.id));
+	// A live screen covers the conversation; an inline tab would only offer a
+	// field the guest suppresses while the page exists.
+	const tabs = surfaces.filter(surface => surface.mode !== "inline" || !surfaces.some(other => other.mode === "screen"));
+	const active = activeAmbientSurface(snapshot);
+	const visible = surfaces.find(surface => surface.id === active?.id) ?? surfaces[0];
+	const showAmbient = visible?.id === active?.id && evaluateAmbientEligibility(snapshot).eligible;
+	const title = (surface: TspSurfaceSnapshot): string => {
+		if (surface.role === "zeta.git") return t("tsp.gitPage");
+		if (surface.role === "zeta.resume") return t("tsp.resumePage");
+		return surface.title || t("tsp.page");
 	};
 
 	return createPortal(
@@ -111,54 +75,96 @@ export function TspSurfaceMount({ termWrap }: { termWrap: TermWrap | null }) {
 					: undefined
 			}
 		>
-			{surfaces.length > 1 ? (
-				<div className="tsp-surface-tabs" role="tablist" aria-label="Terminal program pages">
-					{surfaces.map(surface => (
+			{showAmbient && createPortal(
+				<AmbientTank
+					container={termWrap.connectElem}
+					dark={snapshot.dark}
+					reduceMotion={snapshot.reduceMotion}
+					visible={snapshot.visible}
+				/>,
+				termWrap.connectElem,
+			)}
+			{tabs.length > 1 ? (
+				<div className="tsp-surface-tabs" role="tablist" aria-label={t("tsp.pages")}>
+					{tabs.map(surface => (
 						<span key={surface.id} className="tsp-surface-tab-group">
 							<button
 								type="button"
 								role="tab"
-								aria-selected={surface.id === active.id}
+								aria-selected={surface.id === visible?.id}
 								className="tsp-surface-tab"
-								onClick={() => host?.activateSurface(surface.id)}
+								onClick={() => host.activateSurface(surface.id)}
 							>
-								{surface.title || surface.role || surface.id}
+								{title(surface)}
 							</button>
-							<button
-								type="button"
-								className="tsp-surface-tab-detach"
-								aria-label={`Open ${surface.title || surface.id} in a new tab`}
-								title="Open in a new tab"
-								onClick={() =>
-									fireAndForget(() =>
-										createBlock({
-											meta: {
-												view: "tsp",
-												"tsp:host": termWrap?.blockId,
-												"tsp:surface": surface.id,
-											} as MetaType,
-										}),
-									)
-								}
-							>
-								⧉
-							</button>
+							{surface.mode !== "inline" && (
+								<button
+									type="button"
+									className="tsp-surface-tab-detach"
+									aria-label={t("tsp.openPageInPane", { title: title(surface) })}
+									title={t("tsp.openPageInPane", { title: title(surface) })}
+									onClick={() => {
+										if (opening.current) return;
+										opening.current = true;
+										fireAndForget(async () => {
+											try {
+												await createBlockSplitHorizontally({ meta: {
+													view: "tsp", "tsp:host": termWrap.blockId, "tsp:surface": surface.id,
+												} }, termWrap.blockId, "after");
+											} finally {
+												opening.current = false;
+											}
+										});
+									}}
+								>⧉</button>
+							)}
 						</span>
 					))}
 				</div>
 			) : null}
-			<TspSurface
-				doc={doc}
-				blobs={host?.getBlobs()}
-				focusedId={active.focusedId}
-				features={snapshot?.features}
-				onEvent={onEvent}
-				font={active.font}
-				styles={active.styles}
-				closable={active.closable}
-				onClose={onClose}
-			/>
+			{surfaces.map(surface => (
+				<div key={surface.id} className="tsp-pane-surface" hidden={surface !== visible}>
+					<SourceSurface surface={surface} host={host} termWrap={termWrap} focused={focused}
+						visible={surface === visible} interactive={surface === active} empty={showAmbient}
+						transparency={transparency} snapshot={snapshot} />
+				</div>
+			))}
 		</div>,
 		container,
+	);
+}
+
+function SourceSurface({ surface, host, termWrap, focused, visible, interactive, empty, transparency, snapshot }: {
+	surface: TspSurfaceSnapshot;
+	host: TspHost;
+	termWrap: TermWrap;
+	focused: boolean;
+	visible: boolean;
+	interactive: boolean;
+	empty: boolean;
+	transparency?: number;
+	snapshot: TspHostSnapshot;
+}) {
+	const doc = useMemo(() => toTspDocument(surface), [surface]);
+	const conversation = surface.mode === "inline" && surface.role === AMBIENT_SESSION_ROLE;
+	const onEvent = (event: TspSurfaceEvent): void => {
+		if (event.ev === "editor" || surface.listen === false || host.getSnapshot().activeSurfaceId !== surface.id) return;
+		const send = () => host.sendEvent({ ...event, sf: surface.id });
+		if (conversation && event.ev === "action" && event.act === "submit" && doc.nodes.get(event.id)?.props.role === "zeta.composer.send") {
+			termWrap.focusInput(true);
+			termWrap.afterPaste(send);
+		} else send();
+	};
+	return (
+		<TspSurface doc={doc} conversation={conversation} visible={visible} interactive={interactive}
+			className={conversation ? (empty ? "tsp-conversation tsp-conversation-empty" : "tsp-conversation") : undefined}
+			blobs={host.getBlobs()} focusedId={surface.focusedId} focusEnabled={focused} features={snapshot.features}
+			transparency={transparency} pasteToField={surface.listen !== false && host.supportsSurfaceInput()} onEvent={onEvent}
+			onKeySequence={surface.listen === false ? undefined : seq => {
+				if (host.getSnapshot().activeSurfaceId !== surface.id) return;
+				if (seq === "\r") termWrap.afterPaste(() => host.sendKey(surface.id, seq));
+				else host.sendKey(surface.id, seq);
+			}}
+			font={surface.font} styles={surface.styles} closable={surface.closable} onClose={() => host.closeSurface(surface.id)} />
 	);
 }

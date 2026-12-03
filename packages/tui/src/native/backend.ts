@@ -29,14 +29,17 @@ import { logger } from "@linxiraos/pi-utils";
 import type { TspEvent, TspFrame, TspOp, TspOpen } from "@linxiraos/pi-wire";
 import { bubbleEvent, bubbleKey, bubblePaste, keypathOf, pathTo } from "../dispatch";
 import type { InputEvent } from "../driver/contract";
-import type { KeyEvent, UiEvent } from "../events";
+import { decodeKey } from "../driver/input/keys";
+import type { KeyEvent, PasteEvent, UiEvent } from "../events";
 import type { UiNode } from "../node";
-import { batch } from "../reactive";
+import { type Accessor, batch, createRoot, effect } from "../reactive";
 import type { Surface } from "../surface";
+import type { Theme } from "../theme/contract";
 import { type WidgetContext, widgetContext, widgetFor } from "../term/widgets";
 // The widgets register with their painters.
 import "../term/painters";
 import type { NativeClock, TspConnection } from "./connection";
+import { nativePalette } from "./palette";
 import { Reconciler } from "./reconcile";
 
 /** How long the oldest unacknowledged frame may wait before the credits reset. */
@@ -58,11 +61,14 @@ interface PendingOps {
 /** Options of a {@link NativeBackend}. */
 export interface NativeBackendOptions {
 	readonly surface: Surface;
+	readonly theme?: Accessor<Theme>;
 	/** Surface id. Default `s:<n>`, unique in the process. */
 	readonly id?: string;
 	readonly mode?: TspOpen["mode"];
 	readonly title?: string;
 	readonly role?: string;
+	/** Return true when a host close was handled by the owner of this page. */
+	readonly onClose?: () => boolean;
 	/** Keys nothing on the focus path consumed (global shortcuts). Return true when handled. */
 	readonly onKey?: (key: KeyEvent) => boolean;
 	/** Sees every decoded input event before routing; true consumes it. */
@@ -91,7 +97,7 @@ let nextSurface = 1;
 
 /** Map a terminal UI event to the {@link UiEvent} it means, with `key` the node's keypath. */
 function toUiEvent(
-	event: Extract<TspEvent, { id: string; sf: string }>,
+	event: Exclude<Extract<TspEvent, { id: string; sf: string }>, { ev: "paste" }>,
 	key: string,
 	item: (item: string) => string,
 ): UiEvent {
@@ -177,6 +183,7 @@ export class NativeBackend {
 	/** Input is being routed: whatever it changes is an echo. */
 	#echoing = false;
 	#unsubscribe: (() => void)[] = [];
+	#palette: string | undefined;
 
 	constructor(options: NativeBackendOptions) {
 		this.#options = options;
@@ -231,6 +238,20 @@ export class NativeBackend {
 			}),
 		);
 		this.#open(adopt);
+		const theme = this.#options.theme;
+		if (theme) {
+			this.#unsubscribe.push(
+				createRoot(dispose => {
+					effect(() => {
+						const css = connection.hasFeature("styles") ? nativePalette(theme()) : undefined;
+						if (css === this.#palette) return;
+						this.#palette = css;
+						connection.sendJson("s", { sf: this.id, name: "zeta-theme", css });
+					});
+					return dispose;
+				}),
+			);
+		}
 		this.flush();
 	}
 
@@ -284,6 +305,7 @@ export class NativeBackend {
 
 	#halt(): void {
 		this.#running = false;
+		this.#palette = undefined;
 		this.#clearFrames();
 		for (const off of this.#unsubscribe.splice(0)) off();
 	}
@@ -305,11 +327,13 @@ export class NativeBackend {
 			mode: this.#options.mode ?? "inline",
 			...(this.#options.title === undefined ? {} : { title: this.#options.title }),
 			...(this.#options.role === undefined ? {} : { role: this.#options.role }),
+			...(this.#options.onClose ? { closable: true } : {}),
 			...(adopt ? { adopt: true } : {}),
 		};
 		this.#openedAfter = this.#seq;
 		this.#opened = true;
 		this.#connection!.sendJson("o", open);
+		if (this.#palette) this.#connection!.sendJson("s", { sf: this.id, name: "zeta-theme", css: this.#palette });
 	}
 
 	#reopen(): void {
@@ -495,6 +519,7 @@ export class NativeBackend {
 					if (event.sf === this.id) this.#forget(event.ids);
 					return;
 				}
+				if (this.#options.onClose?.()) return;
 				this.#surfaceState = "open";
 				this.#reopen();
 				return;
@@ -524,13 +549,68 @@ export class NativeBackend {
 			case "checkout":
 				return;
 		}
-		if (event.sf !== this.id) return;
+		if (event.sf !== this.id || this.#options.active?.() === false) return;
+		if (event.ev === "key") {
+			if (!this.#connection?.hasFeature("zeta-input")) return;
+			const key = decodeKey(event.seq, { kitty: true, backspaceIsCtrl: true });
+			if (key) {
+				const input: InputEvent = { type: "key", key };
+				if (!this.#options.intercept?.(input)) this.#onInput(input);
+			}
+			return;
+		}
 		const resolved = this.#reconciler!.resolve(event);
 		if (!resolved) {
 			logger.debug("TSP: event for an unknown node", { ev: event.ev, id: event.id });
 			return;
 		}
 		const path = this.#rooted(resolved);
+		const modal = this.#focusPath().findLast(node => {
+			const props = node.props();
+			return (
+				!props.hidden &&
+				(node.kind === "picker" ||
+					node.kind === "prefs" ||
+					("closeAction" in props && typeof props.closeAction === "string") ||
+					(node.kind === "overlay" && "modal" in props && props.modal === true))
+			);
+		});
+		if (modal && !path.includes(modal)) return;
+		if (event.ev === "paste") {
+			if (!this.#connection?.hasFeature("zeta-input")) return;
+			const field = path.at(-1)!;
+			if (field.kind !== "editor" && field.kind !== "input") return;
+			const props = field.props();
+			if (
+				props.hidden ||
+				("readonly" in props && props.readonly) ||
+				("disabled" in props && props.disabled === true)
+			)
+				return;
+			this.#route(true, () => {
+				if (event.cursor !== undefined) {
+					const text = "text" in props && typeof props.text === "string" ? props.text : "";
+					const cursor = Math.max(0, Math.min(text.length, Math.trunc(event.cursor)));
+					if (cursor !== ("cursor" in props ? props.cursor : undefined)) {
+						bubbleEvent(path, {
+							type: "edit",
+							key: keypathOf(path),
+							from: cursor,
+							to: cursor,
+							cursor,
+							text: "",
+							len: text.length,
+						});
+					}
+					if (field.fieldSelection) {
+						field.fieldSelection.anchor =
+							event.anchor === undefined ? null : Math.max(0, Math.min(text.length, Math.trunc(event.anchor)));
+					}
+				}
+				this.#paste(path, { text: event.text });
+			});
+			return;
+		}
 		if (event.ev === "send") {
 			// A delayed send must still address a live, willing field, not merely
 			// a node whose ancestor happens to have an onSend handler.
@@ -563,16 +643,7 @@ export class NativeBackend {
 				if (ui.type === "undo" || ui.len === text.length) selection.anchor = null;
 			}
 			const handled = bubbleEvent(path, ui);
-			if (!handled && ui.type === "focus") {
-				// A pointer focus request can arrive after a modal took the keys.
-				// Sheets without a modal barrier (e.g. docked prefs) still yield focus.
-				const modal = this.#focusPath().findLast(node => {
-					if (node.kind !== "overlay") return false;
-					const props = node.props();
-					return "modal" in props && props.modal === true && !props.hidden;
-				});
-				if (!modal || path.includes(modal)) this.#surface.focus(path.at(-1)!);
-			}
+			if (!handled && ui.type === "focus") this.#surface.focus(path.at(-1)!);
 			if (!handled && ui.type === "action")
 				logger.debug("TSP: unhandled node action", { sf: event.sf, id: event.id, act: ui.act });
 		});
@@ -615,13 +686,14 @@ export class NativeBackend {
 				this.#options.onKey?.(event.key);
 			});
 		} else if (event.type === "paste") {
-			this.#route(true, () => {
-				const path = this.#focusPath();
-				if (bubblePaste(path, event.paste)) return;
-				const focused = path.at(-1);
-				if (focused) widgetFor(focused)?.paste?.(focused, event.paste, this.#widgetContext(path));
-			});
+			this.#route(true, () => this.#paste(this.#focusPath(), event.paste));
 		}
+	}
+
+	#paste(path: readonly UiNode[], paste: PasteEvent): void {
+		if (bubblePaste(path, paste)) return;
+		const focused = path.at(-1);
+		if (focused) widgetFor(focused)?.paste?.(focused, paste, this.#widgetContext(path));
 	}
 
 	/** Run `route` in one batch; with `echo`, whatever it changes is an echo that may overdraw the credits. */

@@ -754,7 +754,7 @@ export class ModelBrowserState {
 
 	/** A picker row's name, or its ID with an optional provider prefix. */
 	pickerLabel(item: ModelBrowserItem): string {
-		if (providerEntry(item.provider)?.useModelNamesInPicker) return item.model.name;
+		if (providerEntry(item.provider)?.useModelNamesInPicker) return item.model.name || item.id;
 		return item.provider === "" || !this.#pickerProvider() ? item.id : item.selector;
 	}
 

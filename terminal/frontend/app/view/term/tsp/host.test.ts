@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { TspHost, type TspHostOptions } from "./host";
+import { SURFACE_INPUT_FEATURE, TspHost, type TspHostOptions } from "./host";
 import {
 	TSP_KINDS,
 	TSP_MAX_BLOBS,
@@ -15,6 +15,7 @@ import {
 } from "./protocol";
 
 const ESC = "\x1b";
+const CONPTY_ESCAPE = "\x1b[0;0;27;1;0;1_";
 
 function guest(verb: string, body: unknown): string {
 	return `${ESC}_tsp;${verb};${JSON.stringify(body)}${ESC}\\`;
@@ -99,15 +100,35 @@ describe("TspHost hello", () => {
 		host.dispose();
 	});
 
-	it("wraps ConPTY replies in bracketed paste without a guest feature claim", () => {
-		const { host, sent } = createHost({ replyFraming: "osc", wrapRepliesInPaste: true });
+	it("delivers a ConPTY hello via Unicode escape records without a guest feature claim", () => {
+		const { host, sent } = createHost({ replyFraming: "conpty" });
 		hello(host);
 
 		expect(sent).toHaveLength(1);
-		expect(sent[0]?.startsWith(`${ESC}[200~${ESC}]877;tsp;r;`)).toBe(true);
-		expect(sent[0]?.endsWith(`${ESC}\\${ESC}[201~`)).toBe(true);
-		const body = sent[0].slice(`${ESC}[200~`.length, -`${ESC}[201~`.length);
-		expect(bodyOf(decodeSent([body])[0])).toMatchObject({ r: "hello", term: "zeta" });
+		expect(sent[0]?.startsWith(`${CONPTY_ESCAPE}]877;tsp;r;`)).toBe(true);
+		expect(sent[0]?.endsWith(`${CONPTY_ESCAPE}\\`)).toBe(true);
+		expect(sentBodies(sent.map(text => text.split(CONPTY_ESCAPE).join(ESC)))).toMatchObject([
+			{ r: "hello", term: "zeta" },
+		]);
+		host.dispose();
+	});
+
+	it("addresses keys to a negotiated page and uses raw keys for a legacy active page", () => {
+		const { host, sent } = createHost({ features: [SURFACE_INPUT_FEATURE], replyFraming: "conpty" });
+		hello(host);
+		host.accept(guest("o", { id: "first" }));
+		host.accept(guest("o", { id: "second" }));
+		sent.length = 0;
+		host.sendKey("first", "x");
+		host.sendKey("second", "\r");
+		expect(sent).toEqual(["\r"]);
+		host.accept(guest("q", { q: "hello", v: [1], app: "zetacode", features: [SURFACE_INPUT_FEATURE] }));
+		sent.length = 0;
+		host.sendKey("first", "\r");
+		expect(sent[0]).toContain(`${CONPTY_ESCAPE}]877;tsp;e;`);
+		expect(sentBodies(sent.map(text => text.split(CONPTY_ESCAPE).join(ESC)))).toEqual([
+			{ ev: "key", sf: "first", seq: "\r" },
+		]);
 		host.dispose();
 	});
 
@@ -122,7 +143,7 @@ describe("TspHost hello", () => {
 			r: "hello",
 			v: 1,
 			term: "zeta",
-			ver: "1.5.19",
+			ver: expect.stringMatching(/^\d+\.\d+\.\d+/),
 			features: [],
 			cell: { w: 8, h: 16 },
 			hour12: false,
@@ -199,17 +220,15 @@ describe("TspHost blobs", () => {
 		host.dispose();
 	});
 
-	it("keeps the ConPTY paste wrapping on a blobs reply", () => {
-		const { host, sent } = createHost({ replyFraming: "osc", wrapRepliesInPaste: true });
+	it("returns the blob reply over the same ConPTY transport", () => {
+		const { host, sent } = createHost({ replyFraming: "conpty" });
 		hello(host);
 		uploadBlob(host, blobId, new Uint8Array([1, 2, 3]));
 		sent.length = 0;
 		host.accept(guest("q", { q: "blobs", ids: [blobId] }));
 
 		expect(sent).toHaveLength(1);
-		expect(sent[0]?.startsWith(`${ESC}[200~${ESC}]877;tsp;r;`)).toBe(true);
-		const body = sent[0].slice(`${ESC}[200~`.length, -`${ESC}[201~`.length);
-		expect(bodyOf(decodeSent([body])[0])).toEqual({ r: "blobs", have: [blobId] });
+		expect(sentBodies(sent.map(text => text.split(CONPTY_ESCAPE).join(ESC)))).toEqual([{ r: "blobs", have: [blobId] }]);
 		host.dispose();
 	});
 
@@ -331,14 +350,17 @@ describe("TspHost frames", () => {
 		host.dispose();
 	});
 
-	it("activates a live surface for the mount tab strip", () => {
+	it("activates a live page surface for the mount tab strip and keeps the covered inline conversation out", () => {
 		const { host } = createHost();
 		hello(host);
 		host.accept(guest("o", { id: "first", mode: "inline" }));
 		host.accept(guest("o", { id: "second", mode: "screen", title: "Second" }));
+		host.accept(guest("o", { id: "third", mode: "screen", title: "Third" }));
+		expect(host.getSnapshot().activeSurfaceId).toBe("third");
+		host.activateSurface("second");
 		expect(host.getSnapshot().activeSurfaceId).toBe("second");
 		host.activateSurface("first");
-		expect(host.getSnapshot().activeSurfaceId).toBe("first");
+		expect(host.getSnapshot().activeSurfaceId).toBe("second");
 		host.dispose();
 	});
 
@@ -731,6 +753,46 @@ describe("TspHost fallback", () => {
 		expect(new TextDecoder().decode(host.accept(input))).toBe(input);
 		expect(sent).toHaveLength(0);
 		expect(host.getSnapshot().active).toBe(false);
+		host.dispose();
+	});
+});
+
+describe("pane ownership", () => {
+	it("gives a page one split owner, returns it on release, and closes closable pages through gone", () => {
+		const { host, sent } = createHost();
+		hello(host);
+		host.accept(guest("o", { id: "page", mode: "screen", title: "Details", closable: true }));
+		host.accept(guest("o", { id: "plain", mode: "screen", title: "Plain" }));
+		expect(host.getSnapshot().surfaces.map(surface => surface.id)).toEqual(["page", "plain"]);
+
+		expect(host.attachPagePane("page", "block-a")).toBe(true);
+		expect(host.attachPagePane("page", "block-b")).toBe(false);
+		expect(host.getSnapshot().detached?.get("page")).toBe("block-a");
+		host.releasePagePane("page", "block-b");
+		expect(host.getSnapshot().detached?.get("page")).toBe("block-a");
+		host.releasePagePane("page", "block-a");
+		expect(host.getSnapshot().detached?.has("page")).toBe(false);
+
+		sent.length = 0;
+		host.closeSurface("plain");
+		expect(host.getSnapshot().surfaces.some(surface => surface.id === "plain")).toBe(true);
+		host.closeSurface("page");
+		expect(host.getSnapshot().surfaces.some(surface => surface.id === "page")).toBe(false);
+		expect(sentBodies(sent)).toContainEqual({ ev: "gone", sf: "page", ids: ["page"] });
+
+		// A queued frame for the closed page must not resurrect it as inline.
+		sent.length = 0;
+		host.accept(guest("f", { sf: "page", s: 90, ops: [] }));
+		expect(host.getSnapshot().surfaces.some(surface => surface.id === "page")).toBe(false);
+		expect(sentBodies(sent)).toContainEqual(expect.objectContaining({ ev: "error", sf: "page", msg: "unknown surface page" }));
+
+		// A split owns its page: the source tabs cannot switch away.
+		expect(host.attachPagePane("page", "block-a")).toBe(false);
+		host.accept(guest("o", { id: "page", mode: "screen", title: "Details", closable: true }));
+		expect(host.attachPagePane("page", "block-a")).toBe(true);
+		host.activateSurface("plain");
+		expect(host.getSnapshot().activeSurfaceId).toBe("page");
+		host.releasePagePane("page", "block-a");
 		host.dispose();
 	});
 });

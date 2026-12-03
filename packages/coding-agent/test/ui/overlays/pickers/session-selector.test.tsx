@@ -115,6 +115,56 @@ test("native session selection, rename/edit, and Resume address the same session
 	expect(picked).toHaveBeenCalledWith(expect.objectContaining({ path: target.id }));
 });
 
+test("native Resume opens on the newest path, searches hidden rows and opens a single group's older sessions", async () => {
+	await using ui = await nativeShell();
+	const current = mk(100, "Old current", "old", "/w/old");
+	const recent = Array.from({ length: 7 }, (_, index) =>
+		mk(index + 1, `Recent title ${index + 1}`, "recent", "/w/recent"),
+	);
+	const picked = vi.fn();
+	ui.shell.overlays.show(
+		() =>
+			fullscreenMenuView(
+				"sessions",
+				<SessionSelector
+					sessions={[current]}
+					currentSessionPath={current.path}
+					pinnedIds={new Set([current.id, recent[6]!.id])}
+					loadAllSessions={async () => ({ sessions: [current, ...recent.toReversed()] })}
+					onSelect={picked}
+					onCancel={noop}
+				/>,
+			),
+		{ focus: sessionSelectorFocus },
+	);
+	const shown = (): TspPickerProps => ui.node("picker").p;
+	const send = (
+		event:
+			| { ev: "action"; act: string }
+			| { ev: "change"; item: string; value: string }
+			| { ev: "select" | "activate"; item: string },
+	) => {
+		ui.send({ ...event, sf: ui.sf, id: ui.node("picker").id });
+	};
+	send({ ev: "action", act: "scope" });
+	await Promise.resolve();
+	expect(shown().selected).toBe(recent[0]!.path);
+	expect(shown().order?.[0]).toMatchObject({ label: "/w/recent", count: 7 });
+	const more = shown().items?.find(item => item.role === "zeta.resume.more");
+	expect(more?.label).toBe("Show more (2)");
+	expect(shown().order?.slice(1, 7)).toEqual([...recent.slice(0, 5).map(session => session.path), more!.id]);
+	send({ ev: "change", item: "query", value: "Recent title 7" });
+	expect(shown().order?.[0]).toBe(recent[6]!.path);
+	send({ ev: "change", item: "query", value: "" });
+	send({ ev: "select", item: more!.id });
+	ui.type("\r");
+	expect(picked).not.toHaveBeenCalled();
+	expect(shown().selected).toBe(recent[5]!.path);
+	expect(shown().order?.slice(1, 8)).toEqual(recent.map(session => session.path));
+	send({ ev: "activate", item: recent[5]!.path });
+	expect(picked).toHaveBeenCalledWith(recent[5]);
+});
+
 pickerSuite({
 	dir: "overlays/session-selector",
 	mount(caseName) {

@@ -83,6 +83,7 @@ const hosts = new WeakMap<object, HostedRpc>();
 export function startHostedRpc(wrapper: AgentSessionWrapper, ws: RpcHostSocket): HostedRpc {
 	const sink = new Writable({
 		write(chunk: Buffer | string, _encoding, done) {
+			if (closed) return done();
 			try {
 				ws.send(typeof chunk === "string" ? chunk : chunk.toString("utf8"));
 				done();
@@ -107,29 +108,31 @@ export function startHostedRpc(wrapper: AgentSessionWrapper, ws: RpcHostSocket):
 		if (closed) return;
 		sink.write(`${JSON.stringify(frame)}\n`);
 	});
+	const close = (): void => {
+		if (closed) return;
+		closed = true;
+		unsubscribe();
+		controller?.close();
+		controller = null;
+	};
+	const closeSocket = (code: number): void => {
+		if (closed) return;
+		close();
+		ws.close(code === 0 ? 1000 : 1011, "rpc host closed");
+	};
 
 	const host = runRpcMode(wrapper.getSession(), {
 		client: ws.data.client,
 		sink,
 		input,
-		loopController: wrapper.getLoopController(),
 		goalController: wrapper.getGoalController(),
+		loopController: wrapper.getLoopController(),
 		liveBridge: wrapper.getLiveBridge(),
 		// The backend owns the session: detaching a client must not end it.
 		disposeSession: false,
-		onClosed: () => {
-			if (closed) return;
-			closed = true;
-			unsubscribe();
-			try {
-				ws.close(1000, "rpc host closed");
-			} catch {
-				// Socket already gone.
-			}
-		},
-	}).catch(() => {
-		// A host that fails after the socket closed has nowhere to report.
-	});
+		changeCwd: target => wrapper.changeCwd(target),
+		onClosed: closeSocket,
+	}).catch(() => closeSocket(1));
 
 	void host;
 
@@ -147,13 +150,7 @@ export function startHostedRpc(wrapper: AgentSessionWrapper, ws: RpcHostSocket):
 			}
 			controller.enqueue(encoder.encode(`${text}\n`));
 		},
-		close() {
-			if (closed) return;
-			closed = true;
-			unsubscribe();
-			controller?.close();
-			controller = null;
-		},
+		close,
 	};
 	hosts.set(ws, entry);
 	return entry;

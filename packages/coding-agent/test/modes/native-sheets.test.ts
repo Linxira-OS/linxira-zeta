@@ -578,7 +578,7 @@ describe("sheets Tern draws", () => {
 		// A large sheet whose shortcut tables are taller than this narrow pane fills it.
 		expect(props).toEqual({
 			role: "zeta.overlay.hotkeys",
-			head: "Keyboard shortcuts",
+			head: "Keyboard Shortcuts",
 			anchor: "center",
 			size: "full",
 			modal: true,

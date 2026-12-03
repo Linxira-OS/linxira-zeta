@@ -214,8 +214,29 @@ Restoring a policy gate by hand after a merge breaks it:
    dead wiring does not.
 4. Re-run `bun run check:ts` plus the affected bucket, then `brand-check`.
 
-## Sentinels maintenance rule
+## Localization after a merge
 
+An upstream merge must not turn the open Settings window or Terminal chrome
+back into a one-language snapshot. After merging, run:
+
+1. `bun test packages/coding-agent/test/modes/settings-language-live.test.ts` —
+   one mounted window must switch EN → ZH → EN across tabs, group headings,
+   row labels and descriptions.
+2. `bun test packages/coding-agent/src/config/settings-zh.test.ts` — every
+   registered setting still has a Chinese label and description.
+3. `bun test packages/coding-agent/test/slash-commands/builtin-description-zh.test.ts`
+   — every visible builtin slash description is translated (or uses a
+   localized function).
+4. `bun test packages/coding-agent/test/ui/welcome/tips-language.test.ts` —
+   the welcome tip pool switches language and keeps line-count parity.
+5. `cd terminal && npx vitest run frontend/i18n/index.test.ts` — the locale
+   switch updates copy and notifies mounted subscribers.
+
+If one fails, restore render-time reads (`settings.entries` getter, live
+`M`/`useI18n`, catalogue aliases) instead of re-copying strings into the
+upstream shape.
+
+## Sentinels maintenance rule
 Any PR that deletes or renames a listed symbol must update
 `scripts/brand/zeta-sentinels.ts` in the same PR. A review that finds a
 Zeta-only surface not yet in the registry should add it in the same PR.

@@ -17,7 +17,7 @@
  */
 
 import {
-	encodeTspJson,
+	encodeTsp,
 	TSP_ACTIVATION_TIMEOUT_MS,
 	TSP_APC_ID,
 	TSP_DEFAULT_APC_LIMIT,
@@ -39,7 +39,10 @@ import {
 	type TspKind,
 	type TspScrollBy,
 } from "./protocol";
+import { sha256Hex } from "./sha256";
 import { isRecord } from "./type-guards";
+
+export const SURFACE_INPUT_FEATURE = "zeta-input";
 
 /** One node in a surface document. Props stay opaque to the host. */
 export interface TspHostNode {
@@ -83,6 +86,8 @@ export interface TspHostSnapshot {
 	readonly disposed: boolean;
 	readonly revision: number;
 	readonly activeSurfaceId: string | null;
+	/** One split block per detached live page. The active id still addresses the guest. */
+	readonly detached?: ReadonlyMap<string, string>;
 	readonly surfaces: readonly TspSurfaceSnapshot[];
 	readonly cols: number;
 	readonly dark: boolean;
@@ -100,8 +105,10 @@ export interface TspHostEvent {
 /** One content-addressed blob held for image nodes, decoded from a `b` upload. */
 export interface TspBlob {
 	readonly mime: string;
-	readonly bytes: Uint8Array;
+	readonly bytes: Uint8Array<ArrayBuffer>;
 }
+
+type ReplyFraming = "apc" | "osc" | "conpty";
 
 export interface TspHostOptions {
 	/** Writes to the guest pty (the existing `ControllerInputCommand` path). */
@@ -114,15 +121,8 @@ export interface TspHostOptions {
 	readonly features?: readonly string[];
 	/** How long after hello to wait for an open/frame before declaring fallback. */
 	readonly activationTimeoutMs?: number;
-	/**
-	 * Framing of terminal → program messages. `apc` is the TSP standard;
-	 * `osc` is the ConPTY-safe `ESC ] 877 ; tsp ; … ST` form, which a Windows
-	 * pty needs because its input parser discards APC. The guest decoder reads
-	 * both.
-	 */
-	readonly replyFraming?: "apc" | "osc";
-	/** ConPTY input drops a bare OSC; wrap replies in a bracketed paste the guest extracts TSP from. */
-	readonly wrapRepliesInPaste?: boolean;
+	/** Local Windows PTYs use OSC 877 with Win32 records for the escape bytes. */
+	readonly replyFraming?: ReplyFraming;
 }
 
 interface SurfaceState {
@@ -150,14 +150,17 @@ const TSP_KIND_SET: ReadonlySet<string> = new Set(TSP_KINDS);
 const encoder = new TextEncoder();
 const APC_REPLY_PREFIX = `\x1b_${TSP_APC_ID};`;
 const OSC_REPLY_PREFIX = `\x1b]877;${TSP_APC_ID};`;
+const CONPTY_ESCAPE = "\x1b[0;0;27;1;0;1_";
 
 /**
- * Reframe one encoded reply for the pty's input side. Bodies are JSON (every
- * control character escaped), so a prefix replacement cannot touch content;
- * the APC terminator ST is also a valid OSC terminator.
+ * Stock ConPTY can discard bare OSC, even between bracketed paste markers.
+ * Its input parser forwards Unicode key records, letting the guest reconstruct
+ * the OSC without interpreting it in the PTY. JSON has no literal escape bytes.
  */
-function frameReply(message: string, framing: "apc" | "osc"): string {
-	return framing === "osc" ? message.split(APC_REPLY_PREFIX).join(OSC_REPLY_PREFIX) : message;
+function frameReply(message: string, framing: ReplyFraming): string {
+	if (framing === "apc") return message;
+	const osc = message.split(APC_REPLY_PREFIX).join(OSC_REPLY_PREFIX);
+	return framing === "conpty" ? osc.replace(/\x1b/g, CONPTY_ESCAPE) : osc;
 }
 
 function isId(value: unknown): value is string {
@@ -175,7 +178,7 @@ const BLOB_MIME = /^[A-Za-z0-9][A-Za-z0-9.+-]*\/[A-Za-z0-9][A-Za-z0-9.+-]*$/;
 const BASE64 = /^[A-Za-z0-9+/]*={0,2}$/;
 
 /** Decode one base64 upload body, rejecting malformed or oversized input. */
-function decodeBlob(body: string): Uint8Array | null {
+function decodeBlob(body: string): Uint8Array<ArrayBuffer> | null {
 	if (body.length === 0 || body.length % 4 !== 0 || body.length > Math.ceil(TSP_MAX_BLOB_BYTES / 3) * 4 + 4) {
 		return null;
 	}
@@ -479,16 +482,17 @@ export class TspHost {
 	#cols: number;
 	#cell: CellSize | null = null;
 	#activationTimeoutMs: number;
-	#replyFraming: "apc" | "osc";
-	#wrapRepliesInPaste: boolean;
+	#replyFraming: ReplyFraming;
 	#activationTimer: ReturnType<typeof setTimeout> | null = null;
 	#fallback = false;
 	#helloSeen = false;
+	#guestSurfaceInput = false;
 	#engaged = false;
 	#disposed = false;
 	#revision = 0;
 	#activeSurfaceId: string | null = null;
 	#surfaces = new Map<string, SurfaceState>();
+	#detached = new Map<string, string>();
 	#blobs = new Map<string, TspBlob>();
 	#blobBytes = 0;
 	#acceptDepth = 0;
@@ -512,8 +516,7 @@ export class TspHost {
 			requestedTimeout !== undefined && Number.isFinite(requestedTimeout)
 				? Math.max(0, requestedTimeout)
 				: TSP_ACTIVATION_TIMEOUT_MS;
-		this.#replyFraming = options.replyFraming === "osc" ? "osc" : "apc";
-		this.#wrapRepliesInPaste = options.wrapRepliesInPaste === true;
+		this.#replyFraming = options.replyFraming ?? "apc";
 		this.#snapshot = this.#buildSnapshot();
 	}
 
@@ -547,6 +550,18 @@ export class TspHost {
 			return;
 		}
 		this.#sendJson("e", event);
+	}
+
+	/** Whether both peers speak the addressed surface input events. */
+	supportsSurfaceInput(): boolean {
+		return this.#guestSurfaceInput && this.#features.includes(SURFACE_INPUT_FEATURE);
+	}
+
+	sendKey(id: string, seq: string): void {
+		const surface = this.#surfaces.get(id);
+		if (!surface || surface.kept || surface.listen === false) return;
+		if (this.supportsSurfaceInput()) this.sendEvent({ ev: "key", sf: id, seq });
+		else if (id === this.#activeSurfaceId) this.#send(seq);
 	}
 
 	/** Report a terminal width change; sends one `resize` event per actual change. */
@@ -630,16 +645,40 @@ export class TspHost {
 	/** Bring one live surface to the viewport (the mount's surface tabs). */
 	activateSurface(id: string): void {
 		const surface = this.#surfaces.get(id);
-		if (!surface || surface.kept || this.#activeSurfaceId === id) return;
+		if (!surface || surface.kept || this.#detached.has(id) || this.#activeSurfaceId === id) return;
+		// A split owns its page while it is open, and a live screen covers the
+		// inline conversation: neither can be swapped from the source tabs.
+		if (this.#detached.size > 0) return;
+		if (surface.mode === "inline" && [...this.#surfaces.values()].some(item => !item.kept && item.mode === "screen")) return;
 		this.#activate(id);
+		this.#emit();
+	}
+
+	/** Claim the page for one split, leaving the source conversation as context. */
+	attachPagePane(id: string, blockId: string): boolean {
+		const surface = this.#surfaces.get(id);
+		if (!surface || surface.kept || surface.mode === "inline") return false;
+		const owner = this.#detached.get(id);
+		if (owner) return owner === blockId;
+		this.#detached.set(id, blockId);
+		this.#activate(id);
+		this.#emit();
+		return true;
+	}
+
+	/** Closing the split returns a live page to the original terminal. */
+	releasePagePane(id: string, blockId: string): void {
+		if (this.#detached.get(id) !== blockId) return;
+		this.#detached.delete(id);
 		this.#emit();
 	}
 
 	/** Close a closable surface from the host chrome and tell the guest. */
 	closeSurface(id: string): void {
 		const surface = this.#surfaces.get(id);
-		if (!surface || surface.kept) return;
+		if (!surface?.closable || surface.kept) return;
 		this.#surfaces.delete(id);
+		this.#detached.delete(id);
 		if (this.#activeSurfaceId === id) {
 			this.#activeSurfaceId = this.#nextActiveSurface(id);
 		}
@@ -664,12 +703,14 @@ export class TspHost {
 		this.#parser.reset();
 		this.#chunks.clear();
 		this.#surfaces.clear();
+		this.#detached.clear();
 		this.#blobs.clear();
 		this.#blobBytes = 0;
 		this.#pendingReplies = [];
 		this.#activeSurfaceId = null;
 		this.#fallback = false;
 		this.#helloSeen = false;
+		this.#guestSurfaceInput = false;
 		this.#engaged = false;
 		this.#emit();
 	}
@@ -684,6 +725,7 @@ export class TspHost {
 		this.#parser.reset();
 		this.#chunks.clear();
 		this.#surfaces.clear();
+		this.#detached.clear();
 		this.#blobs.clear();
 		this.#blobBytes = 0;
 		this.#activeSurfaceId = null;
@@ -738,6 +780,7 @@ export class TspHost {
 		if (query.q === "hello") {
 			this.#engaged = true;
 			this.#helloSeen = true;
+			this.#guestSurfaceInput = Array.isArray(query.features) && query.features.includes(SURFACE_INPUT_FEATURE);
 			this.#sendJson("r", {
 				r: "hello",
 				v: TSP_VERSION,
@@ -777,16 +820,21 @@ export class TspHost {
 	 * guest's next `q blobs` asks it to resend.
 	 */
 	#onBlob(message: RawTspMessage): void {
-		const id = message.params.id;
 		const mime = message.params.mime;
-		if (!id || !BLOB_ID.test(id) || !mime || mime.length > 128 || !BLOB_MIME.test(mime)) {
+		if (!mime || mime.length > 128 || !BLOB_MIME.test(mime)) {
 			return;
 		}
-		if (this.#blobs.has(id)) {
+		const sentId = message.params.id;
+		if (sentId !== undefined && this.#blobs.has(sentId)) {
 			return;
 		}
 		const bytes = decodeBlob(message.body);
 		if (!bytes) {
+			return;
+		}
+		// The SDK sends no `id` (wire.ts: "the host hashes them itself"); producers that do send one keep it.
+		const id = sentId ?? sha256Hex(bytes);
+		if (!BLOB_ID.test(id) || this.#blobs.has(id)) {
 			return;
 		}
 		while (
@@ -889,6 +937,7 @@ export class TspHost {
 		if (!surface) {
 			return;
 		}
+		this.#detached.delete(close.id);
 		if (close.keep === true) {
 			// `keep` leaves the inline surface's main region behind: dock/layer
 			// are live UI and go away, and a later `o adopt` takes the surface
@@ -919,7 +968,7 @@ export class TspHost {
 	/** The surface that should own the viewport after `closedId` leaves it. */
 	#nextActiveSurface(closedId: string): string | null {
 		for (const [id, surface] of this.#surfaces) {
-			if (id !== closedId && !surface.kept) {
+			if (id !== closedId && !surface.kept && !this.#detached.has(id)) {
 				return id;
 			}
 		}
@@ -945,6 +994,17 @@ export class TspHost {
 		}
 		let surface = this.#surfaces.get(sf);
 		if (!surface) {
+			// First-frame adoption only before the handshake. A later frame for a
+			// closed page must not recreate it as an inline surface; report it so
+			// the guest reopens with its real mode and flags.
+			if (this.#surfaces.size >= TSP_MAX_SURFACES) {
+				this.#sendError(sf, seq, undefined, "surface limit");
+				return;
+			}
+			if (this.#helloSeen) {
+				this.#sendError(sf, seq, undefined, `unknown surface ${sf}`);
+				return;
+			}
 			surface = this.#createSurface(sf, "inline", undefined, undefined, false) ?? undefined;
 			if (!surface) {
 				this.#sendError(sf, seq, undefined, "surface limit");
@@ -958,7 +1018,7 @@ export class TspHost {
 		// in flight when the page opened must not pull the viewport back down;
 		// it is applied to its document, but the screen keeps the viewport.
 		const shown = this.#activeSurfaceId ? this.#surfaces.get(this.#activeSurfaceId) : undefined;
-		if (surface.mode === "screen" || shown?.mode !== "screen") {
+		if (this.#detached.size === 0 && (surface.mode === "screen" || shown?.mode !== "screen")) {
 			this.#activate(sf);
 		} else {
 			this.#engaged = true;
@@ -1108,13 +1168,12 @@ export class TspHost {
 
 	#writeJson(verb: "r" | "e", value: unknown): void {
 		try {
-			const payload = frameReply(encodeTspJson(verb, value), this.#replyFraming);
-			// ConPTY's input parser does not reliably forward a bare OSC/APC string
-			// to the child. Wrap it in a bracketed paste: the guest's tokenizer
-			// extracts TSP messages from paste content and routes the rest normally.
-			this.#send(
-				this.#wrapRepliesInPaste ? `\x1b[200~${payload}\x1b[201~` : payload,
-			);
+			let body = JSON.stringify(value);
+			if (this.#replyFraming === "conpty") {
+				// ConPTY treats raw DEL as a console editing key and loses surrogate units.
+				body = body.replace(/[\u007f-\u009f\uD800-\uDFFF]/g, unit => `\\u${unit.charCodeAt(0).toString(16).padStart(4, "0")}`);
+			}
+			this.#send(frameReply(encodeTsp(verb, body), this.#replyFraming));
 		} catch (error) {
 			console.warn("[tsp] failed to write to the guest", error);
 		}
@@ -1137,6 +1196,7 @@ export class TspHost {
 			disposed: this.#disposed,
 			revision: this.#revision,
 			activeSurfaceId: this.#activeSurfaceId,
+			detached: new Map(this.#detached),
 			surfaces,
 			cols: this.#cols,
 			dark: this.#dark,

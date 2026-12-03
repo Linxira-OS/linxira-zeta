@@ -9,6 +9,7 @@ import type { JSXNode } from "@linxiraos/pi-tui";
 import type { TspSpan } from "@linxiraos/pi-wire";
 import type { KeybindingsManager } from "../../../config/keybindings/keybindings";
 import { matchesSelectCancel } from "../../../config/keybindings/matchers";
+import { M } from "../../../i18n";
 import { type HotkeyPart, hotkeyGroups } from "../../keys/hotkeys";
 import { ActionButton } from "./common";
 
@@ -18,7 +19,7 @@ function keySpans(parts: readonly HotkeyPart[]): TspSpan[] {
 	for (const part of parts) {
 		if ("text" in part) spans.push({ t: part.text, s: "dim" });
 		else if ("token" in part) spans.push({ t: part.token, s: "code" });
-		else if (part.keys.length === 0) spans.push({ t: "Disabled", s: "dim" });
+		else if (part.keys.length === 0) spans.push({ t: M.hotkeyDisabled, s: "dim" });
 		else {
 			for (const [index, id] of part.keys.entries()) {
 				if (index > 0) spans.push({ t: " ", s: "dim" });
@@ -65,8 +66,8 @@ export function HotkeysSheet(props: HotkeysSheetProps): JSXNode {
 					<table
 						role="zeta.hotkeys.table"
 						cols={[
-							{ id: "keys", head: "Key" },
-							{ id: "action", head: "Action", grow: 1 },
+							{ id: "keys", head: M.hotkeyColKey },
+							{ id: "action", head: M.hotkeyColAction, grow: 1 },
 						]}
 						rows={group.rows.map((row, rowIndex) => ({
 							id: String(rowIndex),
@@ -77,7 +78,7 @@ export function HotkeysSheet(props: HotkeysSheetProps): JSXNode {
 			))}
 			<row key="actions" role="zeta.actions" align="center" gap="sm">
 				<spacer grow={1} />
-				<ActionButton id="close" label="Close" title="Close  esc" keys={["escape"]} />
+				<ActionButton id="close" label={M.hotkeyClose} title={`${M.hotkeyClose}  esc`} keys={["escape"]} />
 			</row>
 		</col>
 	);

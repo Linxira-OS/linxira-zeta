@@ -36,6 +36,9 @@ export const BACKEND_ATTACH_LOCAL_COMMANDS: Record<string, true> = {
 	tracking: true,
 	changelog: true,
 	stats: true,
+	// The TUI owns folder selection; the chosen directory goes back to the backend.
+	cd: true,
+	chdir: true,
 	git: true,
 	// Backend-session dashboards. `/agents` and `/hub` are TUI-only, so their
 	// data arrives through the backend subagent roster mirror (see

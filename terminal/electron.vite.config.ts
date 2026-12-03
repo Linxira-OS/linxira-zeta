@@ -86,11 +86,6 @@ export default defineConfig({
             externalizeDeps: false,
         },
         plugins: [tsconfigPaths()],
-        resolve: {
-            alias: {
-                "@": "frontend",
-            },
-        },
         server: {
             open: false,
         },

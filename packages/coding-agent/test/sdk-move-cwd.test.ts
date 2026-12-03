@@ -77,6 +77,8 @@ describe("createAgentSession cwd after /move", () => {
 			try {
 				// The failed-recall case keeps the bank but changes configuration.
 				const destinationBank = destinationRecall === "failed" ? "source" : "destination";
+				// Scratch directories may live below a checkout. Give each project its own recall tag.
+				await Promise.all([cwdA, cwdB].map(cwd => Bun.$`git init --quiet --template= ${cwd}`.quiet()));
 				await Promise.all(
 					[cwdA, cwdB].map(cwd =>
 						Bun.write(

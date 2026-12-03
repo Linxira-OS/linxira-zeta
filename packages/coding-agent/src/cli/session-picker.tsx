@@ -90,6 +90,8 @@ export async function selectSession<T extends SessionSelectorEntry>(
 			),
 			focus: sessionSelectorFocus,
 			done: done.promise,
+			page: { role: "zeta.resume" },
+			onClose: () => done.resolve(null),
 		};
 	});
 	if (exit) process.exit(0);

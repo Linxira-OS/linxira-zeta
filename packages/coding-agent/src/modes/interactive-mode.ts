@@ -15,7 +15,7 @@ import type { KeyId } from "../config/keybindings/key-id";
 import type { AsyncJobManagerApi } from "../async/job-manager";
 import { stopAgentRun } from "../async/job-control";
 import { IrcBus } from "../irc/bus";
-import { M } from "../i18n";
+import { M, onLanguageChange } from "../i18n";
 import { wireTuiTexts } from "../i18n/wire-tui";
 import { AgentLifecycleManager } from "../registry/agent-lifecycle";
 import { collectTrayInput, runsInlineAgent, TrayFeed, TrayMainActivity } from "./tray";
@@ -308,6 +308,7 @@ import {
 	cfgDisplayShowTokenUsage,
 	cfgDisplayShowTurnTime,
 	cfgDisplaySubagentLivePreview,
+	cfgTspToolCards,
 	cfgGitChildRepoDiscovery,
 	cfgGitEnabled,
 	cfgLoopConditionTimeoutMs,
@@ -459,6 +460,7 @@ import { WordCompletionProvider } from "./view-model/prompt/word-completion";
 import { currentTheme } from "@linxiraos/pi-tui/theme/runtime";
 
 import { composerBorderColor } from "./interactive/border-color";
+import { sessionAccentHex } from "../ui/status/accent";
 import { sharedStartupCache } from "./interactive/startup-cache";
 import { predictStatus } from "./interactive/status-prediction";
 import { bold } from "@linxiraos/pi-tui/theme/theme";
@@ -494,6 +496,7 @@ const cfgLiveUiSettings = combine({
 	"compaction.enabled": cfgCompactionEnabled,
 	"compaction.methodOrder": cfgCompactionMethodOrder,
 	"display.hideToolActivity": cfgDisplayHideToolActivity,
+	"display.tspToolCards": cfgTspToolCards,
 	"display.shellVisualization": cfgDisplayShellVisualization,
 	"terminal.showImages": cfgTerminalShowImages,
 	"terminal.programStatus": cfgTerminalProgramStatus,
@@ -539,6 +542,7 @@ const STILL_CLOSING_DELAY_MS = 3_000;
 const JUDGMENT_BATCH_PROGRESS_RETAIN_MS = 1_000;
 /** A transcript action naming an agent to view (a live task card's agent row). */
 const SUBAGENT_FOCUS_ACT = "subagents.focus=";
+const SUBAGENT_ACTIVITY_ACT = "subagents.activity=";
 /** The composer's hint while an ask waits above it. */
 const ASK_COMPOSER_HINT = "↑ answer the questions above, or type here to skip them";
 /** Tern's placeholder while an ask waits above the composer. */
@@ -1503,7 +1507,7 @@ export class InteractiveMode implements InteractiveModeContext {
 			new AppFrame({
 				version,
 				shape: cfgComposerShape.get(settings),
-				quiet: cfgStartupQuiet.get(settings),
+				quiet: cfgStartupQuiet.get(settings) || session.messages.length > 0,
 				intro: true,
 				vim: cfgTuiVimMode.get(settings),
 				autocompleteMaxVisible: cfgAutocompleteMaxVisible.get(settings),
@@ -1669,6 +1673,7 @@ export class InteractiveMode implements InteractiveModeContext {
 		this.hud.pills.onOpenAgents = () => this.showAgentHub();
 		this.hud.pills.onOpenJobs = () => this.showJobsSheet();
 		this.hud.subagents.onFocus = id => this.#focusSubagentFromHud(id);
+		this.hud.subagents.onActivity = id => this.showAgentHub({ activityAgentId: id });
 		this.hud.subagents.onToggle = () => this.#togglePinnedHudExpanded();
 		this.hud.queue.onEdit = () => this.handleDequeue();
 
@@ -1752,6 +1757,7 @@ export class InteractiveMode implements InteractiveModeContext {
 			new SidebarComponent({
 				session: this.session,
 				subagents: () => this.#observerRegistry.getSessions(),
+				openSubagentActivity: id => this.showAgentHub({ activityAgentId: id }),
 				mcp: {
 					pending: this.#mcpPendingServers,
 					connected: this.#mcpConnectedServers,
@@ -1801,7 +1807,17 @@ export class InteractiveMode implements InteractiveModeContext {
 		syncDictation(cfgSttEnabled.get(settings));
 		this.#eventBusUnsubscribers.push(cfgSttEnabled.listen(settings, syncDictation));
 		// A resumed session is not blank before its first transcript replay.
+		this.shell.ambient.setConversation(this.viewSession.sessionManager.getSessionId());
+		this.shell.ambient.setToolCards(cfgTspToolCards.get(this.settings));
 		this.syncAmbientState();
+		this.#effect(() => {
+			const blank = this.shell.ambient.blank();
+			untrack(() => {
+				if (blank) this.#frame.showWelcome();
+				else this.#frame.hideWelcome();
+				if (this.#headerAfter) this.#syncHeaderExtras();
+			});
+		});
 	}
 
 	/** Show the session's status line in the composer chrome, with the generation-rate readout. */
@@ -1895,9 +1911,11 @@ export class InteractiveMode implements InteractiveModeContext {
 			cfgGitChildRepoDiscovery.listen(this.settings, () => this.statusLine.invalidateVcs()),
 		);
 		this.shell.transcript.onSelect = href => this.#onTranscriptSelect(href);
-		// A live task card's agent row (terminal): view that agent.
+		// Running task cards link to the agent's activity; plain-terminal rows can focus its session.
 		this.shell.transcript.onAction = act => {
-			if (act.startsWith(SUBAGENT_FOCUS_ACT)) void this.focusAgentSession(act.slice(SUBAGENT_FOCUS_ACT.length));
+			if (act.startsWith(SUBAGENT_FOCUS_ACT)) this.#focusSubagentFromHud(act.slice(SUBAGENT_FOCUS_ACT.length));
+			else if (act.startsWith(SUBAGENT_ACTIVITY_ACT))
+				this.showAgentHub({ activityAgentId: act.slice(SUBAGENT_ACTIVITY_ACT.length) });
 		};
 		const host = this.shell.host;
 		if (!host) return;
@@ -1983,6 +2001,10 @@ export class InteractiveMode implements InteractiveModeContext {
 
 	/** A reply's transcript control (retry, copy, switch model, a turn's hold-menu action). */
 	#onTranscriptAction(act: string, message: AssistantMessage | undefined, copyText?: string): void {
+		if (act.startsWith(SUBAGENT_ACTIVITY_ACT)) {
+			this.showAgentHub({ activityAgentId: act.slice(SUBAGENT_ACTIVITY_ACT.length) });
+			return;
+		}
 		switch (act) {
 			case "retry":
 				void this.#inputController.handleRetry();
@@ -2226,8 +2248,7 @@ export class InteractiveMode implements InteractiveModeContext {
 			this.session.slashCommands,
 		);
 
-		if (cfgStartupQuiet.get(settings)) this.#frame.hideWelcome();
-		else this.#frame.showWelcome();
+		this.#frame.setQuiet(cfgStartupQuiet.get(settings));
 		this.#frame.welcome.version.set(this.#version);
 		this.#syncHeaderExtras();
 		this.syncComposerShape();
@@ -2497,6 +2518,15 @@ export class InteractiveMode implements InteractiveModeContext {
 				this.#rebuildSlashCommandAutocomplete(this.sessionManager.getCwd());
 			}),
 		);
+		this.#eventBusUnsubscribers.push(
+			onLanguageChange(() => {
+				// Descriptions are resolved from the catalogue when the list is built:
+				// rebuild so an open slash menu switches with the rest of the UI.
+				this.#pendingSlashCommands = this.#buildPendingSlashCommands();
+				this.#rebuildSlashCommandAutocomplete(this.sessionManager.getCwd());
+				this.statusLine.refresh();
+			}),
+		);
 		// Set up theme file watcher
 		this.#eventBusUnsubscribers.push(
 			onThemeChange(change => {
@@ -2553,7 +2583,7 @@ export class InteractiveMode implements InteractiveModeContext {
 			ctx: this as unknown as InteractiveModeContext,
 		}).map(cmd => ({
 			...cmd,
-			description: cmd.description === undefined ? undefined : resolveCommandDescription(cmd.description),
+			description: cmd.description === undefined ? undefined : resolveCommandDescription(cmd.description, cmd.name),
 			icon: slashCommandIcon(cmd.icon ?? "action"),
 			iconName: cmd.icon ?? "action",
 		}));
@@ -3711,6 +3741,7 @@ export class InteractiveMode implements InteractiveModeContext {
 			if (!hideToolActivity) this.toolOutputExpanded = false;
 			resetDisplay = true;
 		}
+		if (any("display.tspToolCards")) this.shell.ambient.setToolCards(next["display.tspToolCards"]);
 		if (any("terminal.showImages", "display.shellVisualization")) this.#syncTranscriptDisplaySettings();
 		if (any("tui.autoGraph")) {
 			this.#applyAutoGraphSetting();
@@ -3985,7 +4016,9 @@ export class InteractiveMode implements InteractiveModeContext {
 
 	updateEditorBorderColor(): void {
 		const accentEnabled = !isSettingsInitialized() || cfgStatusLineSessionAccent.get(settings) !== false;
-		const sessionName = accentEnabled ? this.sessionManager.getSessionName() : undefined;
+		const manager = this.viewSession.sessionManager;
+		const sessionName = accentEnabled ? manager.getSessionName() || manager.getSessionId() : undefined;
+		this.shell.ambient.setAccent(sessionAccentHex(currentTheme(), sessionName));
 		const inputMode = this.isBashMode ? "bash" : this.isPythonMode ? "python" : this.isBtwMode ? "btw" : undefined;
 		const color = composerBorderColor({
 			inputMode,
@@ -7880,13 +7913,15 @@ export class InteractiveMode implements InteractiveModeContext {
 		this.#frame.welcomeBlock = undefined;
 		this.#headerBlocks = [];
 		this.shell.transcript.clear();
-		// The header stands over every session: the welcome card and what follows it come back.
+		// `/clear`, `/new` and a context reset replace the transcript.
+		batch(() => {
+			this.shell.ambient.setConversation(this.viewSession.sessionManager.getSessionId(), true);
+			this.shell.ambient.reset();
+			this.syncAmbientState();
+		});
 		this.#frame.showWelcome();
 		this.#syncHeaderExtras();
 		this.#commandController.clearCommandReport();
-		// `/clear`, `/new` and a context reset leave a brand-new conversation.
-		this.shell.ambient.reset();
-		this.syncAmbientState();
 	}
 
 	showStatus(message: string, options?: ShowStatusOptions): void {
@@ -7949,7 +7984,7 @@ export class InteractiveMode implements InteractiveModeContext {
 		const factories: (() => JSXNode)[] = this.session.configWarnings.map(
 			warning => () => jsx(AnsiText, { text: `${currentTheme().fg("warning", `Warning: ${warning}`)}\n`, padX: 1 }),
 		);
-		if (this.#headerAfter) factories.push(this.#headerAfter);
+		if (this.#headerAfter && this.shell.ambient.blank()) factories.push(this.#headerAfter);
 		if (factories.length === 0) return;
 		// Right under the welcome card (or at the top without one), above everything since.
 		const blocks = transcript.blocks();
@@ -8090,11 +8125,18 @@ export class InteractiveMode implements InteractiveModeContext {
 		// A focus switch replays another session's transcript: claim that session's link schemes first.
 		this.#applyExtensionLinks();
 		this.#applyTranscriptPresenters();
-		await this.#uiHelpers.renderInitialMessages(options);
-		// The replay is the authoritative conversation now (resume, switch, tree):
-		// a replay with no messages is a genuinely blank surface again.
-		this.shell.ambient.reset();
-		this.syncAmbientState();
+		await this.#uiHelpers.renderInitialMessages({
+			...options,
+			onCommit: context => {
+				batch(() => {
+					this.shell.ambient.setConversation(this.viewSession.sessionManager.getSessionId());
+					this.shell.ambient.reset();
+					this.syncAmbientState();
+				});
+				this.updateEditorBorderColor();
+				options?.onCommit?.(context);
+			},
+		});
 		void this.#btwController.placeNotes();
 		this.syncRetryHintRow();
 		// A switch or tree move that replays the transcript strands a `/compact` queued for the old position.

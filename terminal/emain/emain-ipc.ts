@@ -26,6 +26,7 @@ import { handleCtrlShiftState } from "./emain-util";
 import { getWaveVersion } from "./emain-wavesrv";
 import { createNewWaveWindow, getWaveWindowByWebContentsId } from "./emain-window";
 import { ElectronWshClient } from "./emain-wsh";
+import { pasteTrace } from "./paste-trace";
 
 const electronApp = electron.app;
 
@@ -338,6 +339,11 @@ export function initIpcHandlers() {
         tabView?.setKeyboardChordMode(true);
     });
 
+    electron.ipcMain.on("tsp-input-focus", (event, focused: boolean) => {
+        const tabView = getWaveTabViewByWebContentsId(event.sender.id);
+        if (tabView) tabView.tspInputFocused = focused === true;
+    });
+
     electron.ipcMain.handle("set-is-active", () => {
         setWasActive(true);
     });
@@ -455,6 +461,7 @@ export function initIpcHandlers() {
     );
 
     electron.ipcMain.on("native-paste", (event) => {
+        pasteTrace(event.sender.id, "native-paste-ipc");
         event.sender.paste();
     });
 

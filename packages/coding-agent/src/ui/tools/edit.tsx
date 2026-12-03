@@ -348,6 +348,7 @@ interface HeadFacts {
 	readonly added: number;
 	readonly removed: number;
 	readonly diagnostics?: readonly (FileDiagnostics | undefined)[];
+	readonly committed?: boolean;
 }
 
 /** `Edit · path:line · +8 −1 · → new/path` for one file, `Edit · 3 files · +21 −4` for several. */
@@ -368,6 +369,7 @@ function editHead(facts: HeadFacts): ToolHead {
 		targetKind: multi ? "text" : "path",
 		href: multi ? undefined : facts.href,
 		meta: meta.length > 0 ? meta : undefined,
+		changes: facts.committed ? { added: facts.added, removed: facts.removed } : undefined,
 		badges: badge ? [badge] : undefined,
 	};
 }
@@ -716,6 +718,7 @@ function fileParts(
 			line,
 			rename: rename === undefined ? undefined : sanitizeText(rename),
 			href: fileHref(detailPath),
+			committed: !isError && details?.diff !== undefined,
 			...stats,
 		},
 		isError,
@@ -741,8 +744,10 @@ function resultView(
 		const cards: EditCard[] = [];
 		const body: JSXNode[] = perFile.map(file => {
 			const parts = fileParts({ content: [], details: file, isError: file.isError }, state, context);
-			added += parts.head.added;
-			removed += parts.head.removed;
+			if (parts.head.committed) {
+				added += parts.head.added;
+				removed += parts.head.removed;
+			}
 			cards.push(parts.card);
 			return (
 				<FileSection
@@ -764,6 +769,7 @@ function resultView(
 				files: Math.max(totalFiles, perFile.length),
 				added,
 				removed,
+				committed: perFile.some(file => !file.isError && file.diff !== undefined),
 				diagnostics: perFile.map(file => file.diagnostics as FileDiagnostics | undefined),
 			}),
 			body,

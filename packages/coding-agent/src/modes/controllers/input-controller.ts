@@ -333,8 +333,8 @@ export class InputController {
 	#armedBareCommand: { text: string; sessionId: string } | undefined;
 	/** Image pastes still landing (clipboard reads, path loads); input meanwhile waits in {@link #heldInput}. */
 	#imagePastes = 0;
-	/** Keys and pastes that arrived while an image paste was landing, replayed in order once it settles. */
-	readonly #heldInput: InputEvent[] = [];
+	/** Inputs and submit actions that arrived while an image paste was landing. */
+	readonly #heldInput: (InputEvent | (() => void))[] = [];
 	/**
 	 * A large paste whose menu waits for the rest of its stdin read: a submit key sent with the
 	 * paste stages it instead (nobody could answer the menu before that submit).
@@ -617,6 +617,10 @@ export class InputController {
 
 	/** Editor actions outside the status bar. */
 	#onComposerAction(act: string): boolean {
+		if (act === "submit" && this.#imagePastes > 0) {
+			this.#heldInput.push(() => this.ctx.composer.submit());
+			return true;
+		}
 		if (act === "interrupt") {
 			this.handleInterrupt();
 			return true;
@@ -766,7 +770,9 @@ export class InputController {
 	/** Replay held input through the hooks after the hold, then the focus path; a new image paste holds the rest again. */
 	#replayHeldInput(): void {
 		while (this.#imagePastes === 0 && this.#heldInput.length > 0) {
-			this.ctx.shell.input(this.#heldInput.shift()!, { after: this.#holdInput });
+			const next = this.#heldInput.shift()!;
+			if (typeof next === "function") next();
+			else this.ctx.shell.input(next, { after: this.#holdInput });
 		}
 	}
 
@@ -1327,6 +1333,10 @@ export class InputController {
 			// backend already loaded are refused.
 			const backendAttach = this.ctx.backendAttach;
 			if (backendAttach) {
+				if (backendAttach.switching) {
+					restoreDetachedDraft(this.ctx.composer, text, inputImages, inputImageLinks);
+					return;
+				}
 				const verb = text.startsWith("/") ? text.slice(1).split(/\s+/, 1)[0] : undefined;
 				const localCommand = isBackendAttachLocalCommand(verb);
 				if (backendAttach) {
@@ -1533,25 +1543,13 @@ export class InputController {
 					}
 					if (verb === "resume") {
 						const target = text.slice(`/${verb}`.length).trim();
-						if (!target) {
-							this.ctx.composer.clearDraft();
-							// Upstream default: `/resume` with no target opens the
-							// three-level resume page. Do not substitute an attach-only
-							// session list here.
-							await this.ctx.showSessionSelector();
-							return;
-						}
 						this.ctx.composer.clearDraft();
-						void (async () => {
-							try {
-								await backendAttach.reattach(target);
-								this.ctx.showStatus(`Attached to backend session ${target}`, { dim: true });
-							} catch (error) {
-								this.ctx.showError(
-									`Could not attach to ${target}: ${error instanceof Error ? error.message : String(error)}`,
-								);
-							}
-						})();
+						try {
+							if (target) await backendAttach.resumeSession(target);
+							else await this.ctx.showSessionSelector();
+						} catch (error) {
+							this.ctx.showError(error instanceof Error ? error.message : String(error));
+						}
 						return;
 					}
 					if (verb === "fork") {

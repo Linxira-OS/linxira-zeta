@@ -31,6 +31,8 @@ over that Host:
 - A session has one stable session id. Opening that id in the TUI and the web
   renderer displays the same task, turn state, tool results, and stopping state.
   UI-local state is presentation only; it never becomes execution state.
+- An attached TUI changes the session it views by reattaching. Closing its RPC connection leaves the session and its work in the Host. Changing directories retains the session id and applies the new scope to future work. In-flight jobs retain the working directory they started in.
+- Hosted RPC `prompt` accepts optional `loopBody: false` for a forwarded slash command. Default prompt admission remains eligible for the Host's waiting loop.
 - The Electron shell must adopt the shared serve registration and its
   authentication. It may start the Host when none exists, but it must not run a
   private agent beside a live shared Host. A version conflict fails closed with

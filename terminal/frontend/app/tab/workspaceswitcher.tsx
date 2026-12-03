@@ -12,7 +12,7 @@ import {
     ExpandableMenuItemRightElement,
 } from "@/element/expandablemenu";
 import { Popover, PopoverButton, PopoverContent } from "@/element/popover";
-import { fireAndForget, makeIconClass, useAtomValueSafe } from "@/util/util";
+import { fireAndForget, useAtomValueSafe } from "@/util/util";
 import clsx from "clsx";
 import { atom, PrimitiveAtom, useAtom, useAtomValue, useSetAtom } from "jotai";
 import { splitAtom } from "jotai/utils";
@@ -23,7 +23,7 @@ import { IconButton } from "../element/iconbutton";
 import { globalStore } from "@/app/store/jotaiStore";
 import { makeORef } from "../store/wos";
 import { waveEventSubscribeSingle } from "../store/wps";
-import { WorkspaceEditor } from "./workspaceeditor";
+import { WorkspaceEditor, WorkspaceIcon, ZETA_WORKSPACE_ICON } from "./workspaceeditor";
 import "./workspaceswitcher.scss";
 
 export type WorkspaceSwitcherEnv = WaveEnvSubset<{
@@ -168,6 +168,7 @@ const WorkspaceSwitcherItem = ({
     const [editingWorkspace, setEditingWorkspace] = useAtom(editingWorkspaceAtom);
 
     const workspace = workspaceEntry.workspace;
+    const badgeIcon = workspace.icon === "custom@wave-logo-solid" ? ZETA_WORKSPACE_ICON : workspace.icon;
     const isCurrentWorkspace = activeWorkspace.oid === workspace.oid;
 
     const setWorkspace = useCallback((newWorkspace: Workspace) => {
@@ -232,10 +233,7 @@ const WorkspaceSwitcherItem = ({
                     }
                 >
                     <ExpandableMenuItemLeftElement>
-                        <i
-                            className={clsx("left-icon", makeIconClass(workspace.icon, true))}
-                            style={{ color: workspace.color }}
-                        />
+                        <WorkspaceIcon className="left-icon" icon={badgeIcon} color={workspace.color} />
                     </ExpandableMenuItemLeftElement>
                     <div className="label">{workspace.name}</div>
                     <ExpandableMenuItemRightElement>
@@ -249,7 +247,7 @@ const WorkspaceSwitcherItem = ({
             <ExpandableMenuItem>
                 <WorkspaceEditor
                     title={workspace.name}
-                    icon={workspace.icon}
+                    icon={badgeIcon}
                     color={workspace.color}
                     focusInput={isEditing}
                     onTitleChange={(title) => setWorkspace({ ...workspace, name: title })}

@@ -13,6 +13,7 @@ import type {
 	ToolApprovalDecision,
 } from "@linxiraos/pi-agent-core";
 
+import { diffLineRuns } from "@linxiraos/pi-natives";
 import {
 	BINARY_SNIFF_BYTES,
 	isEnoent,
@@ -438,6 +439,7 @@ interface TextFileConvention {
 
 /** Bytes read per step while looking for a first line break past the binary sniff window. */
 const LINE_BREAK_SCAN_BYTES = 64 * 1024;
+const LINE_STATS_MAX_BYTES = 1024 * 1024;
 
 /**
  * Read the convention of the `size`-byte file at `absolutePath`: a leading UTF-8 BOM, and CRLF when
@@ -1174,7 +1176,12 @@ export class WriteTool implements AgentTool<typeof writeSchema, WriteToolDetails
 
 			emitWriteProgress(onUpdate, writeBytes, displayPath, absolutePath);
 
-			const before = this.session.recordFileChange ? await readSnapshot(absolutePath) : undefined;
+			const measureChanges =
+				!editorOwnsFile &&
+				batchRequest?.flush !== false &&
+				writeBytes <= LINE_STATS_MAX_BYTES &&
+				(!existing || (convention !== undefined && existing.size <= LINE_STATS_MAX_BYTES));
+			const before = this.session.recordFileChange || measureChanges ? await readSnapshot(absolutePath) : undefined;
 			const journal = (after: string) => {
 				if (!before) return;
 				this.session.recordFileChange?.({
@@ -1235,6 +1242,18 @@ export class WriteTool implements AgentTool<typeof writeSchema, WriteToolDetails
 
 			const header = maybeWriteSnapshotHeader(this.session, absolutePath, finalContent, displayPath);
 			const finalBytes = finalContent === writeContent ? writeBytes : Buffer.byteLength(finalContent, "utf8");
+			let changes: WriteToolDetails["changes"];
+			if (measureChanges && before && finalBytes <= LINE_STATS_MAX_BYTES && !finalContent.includes("\0")) {
+				let added = 0;
+				let removed = 0;
+				const oldText = normalizeToLF(before.text ?? "").replace(/^\uFEFF/, "");
+				const newText = normalizeToLF(finalContent).replace(/^\uFEFF/, "");
+				for (const run of diffLineRuns(oldText, newText)) {
+					if (run.added) added += run.count;
+					else if (run.removed) removed += run.count;
+				}
+				changes = { added, removed };
+			}
 			const writeLine = `Successfully wrote ${finalBytes} bytes to ${displayPath}`;
 			let resultText = header ? `${header}\n${writeLine}` : writeLine;
 			if (stripped) {
@@ -1252,7 +1271,7 @@ export class WriteTool implements AgentTool<typeof writeSchema, WriteToolDetails
 			if (!diagnostics.diagnostics) {
 				return {
 					content: [{ type: "text", text: resultText }],
-					details: { resolvedPath: absolutePath, madeExecutable: madeExecutable || undefined },
+					details: { resolvedPath: absolutePath, madeExecutable: madeExecutable || undefined, changes },
 				};
 			}
 
@@ -1262,6 +1281,7 @@ export class WriteTool implements AgentTool<typeof writeSchema, WriteToolDetails
 					resolvedPath: absolutePath,
 					diagnostics: diagnostics.diagnostics,
 					madeExecutable: madeExecutable || undefined,
+					changes,
 					meta: outputMeta()
 						.diagnostics(diagnostics.diagnostics.summary, diagnostics.diagnostics.messages ?? [])
 						.get(),

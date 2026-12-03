@@ -687,6 +687,27 @@ declare global {
         opts?: WebSelectorOpts;
     };
 
+    // wshrpc.CommandWebTabData
+    type CommandWebTabData = {
+        workspaceid?: string;
+        blockid?: string;
+        tabid?: string;
+        url?: string;
+        persist?: boolean;
+    };
+
+    // wshrpc.CommandWebTabInfo
+    type CommandWebTabInfo = {
+        blockid: string;
+        tabid: string;
+        targetid: string;
+        webcontentsid: number;
+        url?: string;
+        title?: string;
+        persist?: boolean;
+        active?: boolean;
+    };
+
     // wshrpc.CommandWriteAppFileData
     type CommandWriteAppFileData = {
         appid: string;
@@ -1031,6 +1052,8 @@ declare global {
     type MetaType = {
         view?: string;
         controller?: string;
+        "tsp:host"?: string;
+        "tsp:surface"?: string;
         file?: string;
         url?: string;
         pinnedurl?: string;
@@ -1336,6 +1359,7 @@ declare global {
         "app:disablectrlshiftdisplay"?: boolean;
         "app:focusfollowscursor"?: string;
         "app:tabbar"?: string;
+        "agent:renderer"?: string;
         "feature:waveappbuilder"?: boolean;
         "term:*"?: boolean;
         "term:fontsize"?: number;

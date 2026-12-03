@@ -143,7 +143,7 @@ describe("button-like controls in Tern", () => {
 		expect(ui.node("tabs", "views").p.active).toBe("b");
 	});
 
-	it("keeps the row and icon composition where no terminal draws buttons", async () => {
+	it("draws the shared actions as buttons even where no terminal advertises them", async () => {
 		const term = memoryTerminal({ columns: 100, rows: 30 });
 		const shell = new Shell();
 		await shell.start({ theme: currentTheme, driver: term.options, role: "omp.session" });
@@ -154,12 +154,12 @@ describe("button-like controls in Tern", () => {
 			if (typeof root !== "object" || root === null || !("children" in root)) throw new Error("no controls");
 			const kinds = root.children().map(child => `${child.kind}:${String(child.props().role ?? "")}`);
 			expect(kinds).toEqual([
-				"row:zeta.btn",
-				"row:zeta.btn",
-				"row:zeta.btn",
-				"row:zeta.btn",
-				"row:zeta.btn",
-				"row:zeta.btn",
+				"button:zeta.btn",
+				"button:zeta.btn",
+				"button:zeta.btn",
+				"button:zeta.btn",
+				"button:zeta.btn",
+				"button:zeta.btn",
 				"row:zeta.btn",
 				"icon:zeta.app.ibtn.set",
 				"icon:zeta.app.ibtn",
@@ -167,10 +167,12 @@ describe("button-like controls in Tern", () => {
 				"tabs:zeta.app.seg",
 			]);
 			const commit = root.children()[3]!;
-			// A disabled row sends no click at all.
-			expect(commit.props().actions).toBeUndefined();
-			expect(commit.props().tone).toBe("muted");
-			expect(root.children()[4]!.children()[0]!.kind).toBe("spinner");
+			// A disabled button keeps its reason and tone but still names its action.
+			const commitProps = commit.props();
+			expect("disabled" in commitProps ? commitProps.disabled : undefined).toBe("Nothing to commit");
+			expect(commitProps.tone).toBe("muted");
+			const generateProps = root.children()[4]!.props();
+			expect("busy" in generateProps ? generateProps.busy : undefined).toBe(true);
 			const tabs = root.children().at(-1)!.props();
 			expect("variant" in tabs ? tabs.variant : undefined).toBeUndefined();
 		} finally {

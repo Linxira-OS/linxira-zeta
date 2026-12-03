@@ -15,6 +15,7 @@ import { cfgMemoryBackend } from "../memory-backend/settings";
 import { cfgComposerPredictions, cfgTuiVimMode } from "../modes/settings";
 import { cfgAdvisorEnabled } from "../advisor/settings";
 import { currentLanguage } from "../i18n";
+import { computed } from "@linxiraos/pi-tui/reactive";
 import { cfgContextFilesExtra } from "../session/context-settings";
 import { cfgTaskPerCallModelAllow } from "../task/settings";
 import { cfgToolsRestrictedFolders } from "../tools/settings";
@@ -51,6 +52,11 @@ const CONDITIONS: Record<string, () => boolean> = {
 /** Description suffix telling the panel user that an environment variable is in play. */
 function envNote(setting: AnySetting): string {
 	if (!setting.envName || setting.envValue() === undefined) return "";
+	if (currentLanguage() === "zh") {
+		return setting.envFallback
+			? ` 未设置时使用 $${setting.envName}。`
+			: ` 设置后，$${setting.envName} 会覆盖此选项。`;
+	}
 	return setting.envFallback
 		? ` Unset, it falls back to $${setting.envName}.`
 		: ` $${setting.envName} overrides this setting while it is set.`;
@@ -62,32 +68,41 @@ function envNote(setting: AnySetting): string {
  * is never pre-filled or written to config); descriptions note an active environment variable.
  */
 export function createSettingsHost(): SettingsHost {
-	const entries: SettingsDisplayEntry[] = [];
-	for (const tab of SETTING_TABS) {
-		for (const setting of orderedSettings()) {
-			const ui = setting.ui;
-			if (ui?.tab !== tab) continue;
-			const localized = currentLanguage() === "zh" ? localizeSettingUi(setting.id, ui) : ui;
-			const note = envNote(setting);
-			entries.push({
-				path: setting.id,
-				type: setting.type,
-				defaultValue: setting.default,
-				ui: note ? { ...localized, description: `${localized.description}${note}` } : localized,
-				groupKey: ui.group,
-				enumValues: setting.enumValues,
-				credential: setting.isCredential,
-				condition: ui.condition ? CONDITIONS[ui.condition] : undefined,
-			});
+	const entries = computed((): SettingsDisplayEntry[] => {
+		const language = currentLanguage();
+		const entries: SettingsDisplayEntry[] = [];
+		for (const tab of SETTING_TABS) {
+			for (const setting of orderedSettings()) {
+				const ui = setting.ui;
+				if (ui?.tab !== tab) continue;
+				const zh = localizeSettingUi(setting.id, ui);
+				const localized = language === "zh" ? zh : ui;
+				const alternate = language === "zh" ? ui : zh;
+				const note = envNote(setting);
+				entries.push({
+					path: setting.id,
+					type: setting.type,
+					defaultValue: setting.default,
+					ui: note ? { ...localized, description: `${localized.description}${note}` } : localized,
+					searchAliases: `${alternate.label} ${alternate.description}`,
+					groupKey: ui.group,
+					enumValues: setting.enumValues,
+					credential: setting.isCredential,
+					condition: ui.condition ? CONDITIONS[ui.condition] : undefined,
+				});
+			}
 		}
-	}
+		return entries;
+	});
 	const resolve = (path: string): AnySetting => {
 		const setting = lookup(path);
 		if (!setting) throw new Error(`Unknown setting: ${path}`);
 		return setting;
 	};
 	return {
-		entries,
+		get entries() {
+			return entries();
+		},
 		get: path => lookup(path)?.layered(settings),
 		set: (path, value) => resolve(path).set(settings, value),
 		unset: path => resolve(path).unset(settings),

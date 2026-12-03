@@ -16,8 +16,8 @@
 
 import clsx from "clsx";
 import {
+	memo,
 	useEffect,
-	useMemo,
 	useRef,
 	useState,
 	type ChangeEvent,
@@ -27,6 +27,7 @@ import {
 	type ReactNode,
 } from "react";
 import { useI18n, type MessageKey } from "../../../../i18n";
+import { useImageSource } from "./image-source";
 import { TSP_MAX_MESSAGE_BYTES } from "./protocol";
 import type { TspBlobData, TspNode, TspPicture } from "./render-types";
 import "./annotator.css";
@@ -477,10 +478,6 @@ export function bytesToBase64(bytes: Uint8Array): string {
 	return btoa(binary);
 }
 
-/** A data URL for a blob the host holds; local preview only. */
-export function imageBlobDataUrl(blob: TspBlobData): string {
-	return `data:${blob.mime};base64,${bytesToBase64(blob.bytes)}`;
-}
 
 // ═══════════════════════════════════════════════════════════════════════════
 // Preview shapes
@@ -608,6 +605,10 @@ function Shape({ annotation }: ShapeProps): ReactNode {
 	);
 }
 
+const CommittedMarks = memo(function CommittedMarks({ annotations }: { annotations: readonly AnnotatorAnnotation[] }) {
+	return annotations.map((annotation, index) => <Shape key={index} annotation={annotation} />);
+});
+
 /** A dark veil over everything outside `area`, for crop/selection feedback. */
 function outsideMask(width: number, height: number, area: AnnotatorRect): string {
 	return [
@@ -636,6 +637,10 @@ const TOOL_ORDER: readonly AnnotatorTool[] = ["select", "pen", "arrow", "box", "
 interface DragState {
 	readonly tool: AnnotatorTool;
 	readonly start: AnnotatorPoint;
+	readonly box: DOMRect;
+	readonly strokeWidth: number;
+	readonly color: string;
+	end: AnnotatorPoint;
 	readonly points: AnnotatorPoint[];
 	readonly pointerId: number;
 }
@@ -694,7 +699,7 @@ function draftAnnotation(
  */
 export function TspAnnotatorOverlay({ target, onCancel, onDone }: TspAnnotatorOverlayProps) {
 	const { t: tt } = useI18n();
-	const src = useMemo(() => imageBlobDataUrl(target.blob), [target.blob]);
+	const src = useImageSource(target.blob);
 	const [natural, setNatural] = useState<{ readonly w: number; readonly h: number } | null>(null);
 	const [failed, setFailed] = useState(false);
 	const [tool, setTool] = useState<AnnotatorTool>("pen");
@@ -707,23 +712,21 @@ export function TspAnnotatorOverlay({ target, onCancel, onDone }: TspAnnotatorOv
 	const [busy, setBusy] = useState(false);
 	const [error, setError] = useState<string | null>(null);
 	const imageRef = useRef<HTMLImageElement | null>(null);
-	const stageRef = useRef<HTMLDivElement | null>(null);
 	const overlayRef = useRef<HTMLDivElement | null>(null);
 	const dragRef = useRef<DragState | null>(null);
+	const dragFrame = useRef<number | null>(null);
 
 	const strokeWidth = natural ? annotationStrokeWidth(natural.w, natural.h) : DEFAULT_STROKE_PX;
 	const fontSize = natural ? annotationFontSize(natural.w, natural.h) : DEFAULT_TEXT_PX;
 
 	useEffect(() => {
+		const focused = document.activeElement;
 		overlayRef.current?.focus();
+		return () => {
+			if (dragFrame.current !== null) cancelAnimationFrame(dragFrame.current);
+			if (focused instanceof HTMLElement && focused.isConnected) focused.focus({ preventScroll: true });
+		};
 	}, []);
-
-	const pointFromEvent = (event: { clientX: number; clientY: number }): AnnotatorPoint | null => {
-		const image = imageRef.current;
-		if (!image || !natural) return null;
-		const box = image.getBoundingClientRect();
-		return imagePointFromClient(event.clientX, event.clientY, box, natural.w, natural.h);
-	};
 
 	const commitTextDraft = (draftValue: TextDraft): void => {
 		const annotation = textAnnotationFromDraft(draftValue, fontSize, color);
@@ -750,23 +753,21 @@ export function TspAnnotatorOverlay({ target, onCancel, onDone }: TspAnnotatorOv
 	};
 
 	const handlePointerDown = (event: ReactPointerEvent<HTMLDivElement>): void => {
-		if (busy || failed || !natural) return;
+		const image = imageRef.current;
+		if (busy || failed || !natural || !image || dragRef.current) return;
 		if (event.button !== 0) return;
 		event.preventDefault();
 		event.stopPropagation();
-		const point = pointFromEvent(event);
-		if (!point) return;
+		const box = image.getBoundingClientRect();
+		const point = imagePointFromClient(event.clientX, event.clientY, box, natural.w, natural.h);
 		if (tool === "text") {
 			if (textDraft) commitTextDraft(textDraft);
 			setTextDraft({ at: point, value: "" });
 			return;
 		}
-		dragRef.current = { tool, start: point, points: [point], pointerId: event.pointerId };
-		try {
-			stageRef.current?.setPointerCapture(event.pointerId);
-		} catch {
-			// Pointer capture is an optimization; the stage still gets moves while inside.
-		}
+		const drag = { tool, start: point, end: point, box, strokeWidth, color, points: [point], pointerId: event.pointerId };
+		dragRef.current = drag;
+		event.currentTarget.setPointerCapture(event.pointerId);
 		if (tool === "select") {
 			setSelection({ x: point.x, y: point.y, w: 0, h: 0 });
 			setDraft(null);
@@ -777,40 +778,42 @@ export function TspAnnotatorOverlay({ target, onCancel, onDone }: TspAnnotatorOv
 
 	const handlePointerMove = (event: ReactPointerEvent<HTMLDivElement>): void => {
 		const drag = dragRef.current;
-		if (!drag) return;
-		const point = pointFromEvent(event);
-		if (!point) return;
-		if (drag.tool === "pen") {
-			drag.points.push(point);
-			setDraft(draftAnnotation("pen", drag.start, point, drag.points.slice(), strokeWidth, color));
-			return;
-		}
-		if (drag.tool === "select") {
-			setSelection(normalizeRect(drag.start, point));
-			return;
-		}
-		setDraft(draftAnnotation(drag.tool, drag.start, point, drag.points, strokeWidth, color));
+		if (!drag || drag.pointerId !== event.pointerId || !natural) return;
+		drag.end = imagePointFromClient(event.clientX, event.clientY, drag.box, natural.w, natural.h);
+		if (drag.tool === "pen") drag.points.push(drag.end);
+		if (dragFrame.current !== null) return;
+		dragFrame.current = requestAnimationFrame(() => {
+			dragFrame.current = null;
+			if (drag.tool === "select") {
+				setSelection(normalizeRect(drag.start, drag.end));
+			} else {
+				const points = drag.tool === "pen" ? drag.points.slice() : drag.points;
+				setDraft(draftAnnotation(drag.tool, drag.start, drag.end, points, drag.strokeWidth, drag.color));
+			}
+		});
 	};
 
-	const finishDrag = (event?: ReactPointerEvent<HTMLDivElement>): void => {
+	const finishDrag = (event: ReactPointerEvent<HTMLDivElement>): void => {
 		const drag = dragRef.current;
-		if (!drag) return;
+		if (!drag || drag.pointerId !== event.pointerId || !natural) return;
 		dragRef.current = null;
-		try {
-			stageRef.current?.releasePointerCapture(drag.pointerId);
-		} catch {
-			// Capture may already be gone (pointercancel).
+		if (dragFrame.current !== null) {
+			cancelAnimationFrame(dragFrame.current);
+			dragFrame.current = null;
 		}
-		const point = event ? pointFromEvent(event) : null;
-		const end = point ?? drag.points[drag.points.length - 1] ?? drag.start;
+		setDraft(null);
+		if (event.type !== "pointerup") {
+			if (drag.tool === "select") setSelection(null);
+			return;
+		}
+		const end = imagePointFromClient(event.clientX, event.clientY, drag.box, natural.w, natural.h);
 		if (drag.tool === "select") {
 			const rect = normalizeRect(drag.start, end);
 			setSelection(isUsableRect(rect) ? rect : null);
-			setDraft(null);
 			return;
 		}
-		addAnnotation(draftAnnotation(drag.tool, drag.start, end, drag.points, strokeWidth, color));
-		setDraft(null);
+		if (drag.tool === "pen" && (end.x !== drag.end.x || end.y !== drag.end.y)) drag.points.push(end);
+		addAnnotation(draftAnnotation(drag.tool, drag.start, end, drag.points, drag.strokeWidth, drag.color));
 	};
 
 	const applyCrop = (): void => {
@@ -998,18 +1001,19 @@ export function TspAnnotatorOverlay({ target, onCancel, onDone }: TspAnnotatorOv
 						</div>
 					) : null}
 					<div
-						ref={stageRef}
 						className={clsx("tsp-annotator-stage", `tsp-annotator-tool-${tool}`)}
 						data-tool={tool}
 						onPointerDown={handlePointerDown}
 						onPointerMove={handlePointerMove}
-						onPointerUp={event => finishDrag(event)}
-						onPointerCancel={() => finishDrag()}
+						onPointerUp={finishDrag}
+						onPointerCancel={finishDrag}
+						onLostPointerCapture={finishDrag}
 					>
 						<img
 							ref={imageRef}
 							className="tsp-annotator-image"
 							src={src}
+							decoding="async"
 							alt={target.alt || tt("tsp.annotate.title")}
 							draggable={false}
 							onLoad={event => {
@@ -1047,9 +1051,7 @@ export function TspAnnotatorOverlay({ target, onCancel, onDone }: TspAnnotatorOv
 										height={selection.h}
 									/>
 								) : null}
-								{annotations.map((annotation, index) => (
-									<Shape key={index} annotation={annotation} />
-								))}
+								<CommittedMarks annotations={annotations} />
 								{draft ? <Shape annotation={draft} /> : null}
 							</svg>
 						) : null}

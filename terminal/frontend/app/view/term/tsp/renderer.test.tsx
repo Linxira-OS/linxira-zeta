@@ -5,7 +5,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
 import zetaLogoUrl from "@/app/asset/logo.svg?url";
 import type { TspHostNode, TspSurfaceSnapshot } from "./host";
-import { shouldRefocusTerminal, toTspDocument } from "./mount";
+import { toTspDocument } from "./mount";
 import { imageAnnotatorTarget, TspAnnotatorOverlay, ANNOTATOR_FEATURE, canAnnotateNode } from "./annotator";
 import { TSP_KINDS } from "./protocol";
 import type { TspBlobData, TspDocument, TspNode, TspSurfaceEvent } from "./render-types";
@@ -339,7 +339,7 @@ describe("TspSurface media bytes", () => {
 		);
 		expect(markup).toContain('class="tsp-media-real tsp-image"');
 		expect(markup).toContain("<img");
-		expect(markup).toContain('src="data:image/png;base64,');
+		expect(markup).toContain('decoding="async"');
 		expect(markup).toContain('alt="Screenshot"');
 		expect(markup).toContain('width="320"');
 		expect(markup).toContain('height="180"');
@@ -429,7 +429,7 @@ describe("TspSurface media bytes", () => {
 			[node("media", "media", { path: "before.webp", blob: "media-1" })],
 			blobs,
 		);
-		expect(fromBlob).toContain('src="data:image/webp;base64,');
+		expect(fromBlob).toContain('decoding="async"');
 		expect(fromBlob).toContain("before.webp");
 
 		const fromPath = render([node("media", "media", { path: "C:\\shots\\after.png" })]);
@@ -1071,12 +1071,6 @@ describe("TspSurface composer field", () => {
 		expect(markup).not.toContain("status bar");
 	});
 
-	it("does not hand focus back to the pty from an editable field", () => {
-		expect(shouldRefocusTerminal(null)).toBe(true);
-		expect(shouldRefocusTerminal({ closest: () => null } as unknown as EventTarget)).toBe(true);
-		expect(shouldRefocusTerminal({ closest: () => ({}) } as unknown as EventTarget)).toBe(false);
-	});
-
 	it("sends the whole buffered run once a typeahead field clears", () => {
 		const composer = node("composer", "editor", { text: "hi", mode: "NORMAL" });
 		expect(typeaheadHandoff(composer, "hi", null)).toEqual([]);
@@ -1124,6 +1118,43 @@ describe("TspSurface composer field", () => {
 });
 
 describe("TspSurface dialogs, pickers and interaction props", () => {
+	it("gives movable panels a drag grip inside the terminal", () => {
+		const picker = render([
+			node("picker", "picker", { title: "Models", query: "", items: [], order: [] }),
+		]);
+		expect(picker).toContain('class="tsp-drag-grip"');
+		const overlay = render([node("app", "overlay", { role: "zeta.app.screen", size: "full" }, [])]);
+		expect(overlay).toContain('class="tsp-drag-grip"');
+		const page = renderToStaticMarkup(
+			<TspSurface doc={makeDoc([node("page", "col")])} closable onClose={() => {}} />,
+		);
+		expect(page).toContain('class="tsp-drag-grip"');
+		expect(page).toContain('class="tsp-button tsp-surface-close"');
+	});
+
+	it("draws provider marks as initials instead of a fallback glyph", () => {
+		const markup = render([
+			node("picker", "picker", {
+				title: "Models",
+				query: "",
+				selected: "m1",
+				scopeStyle: "rail",
+				scopes: [
+					{ id: "all", label: "All" },
+					{ id: "local", label: "Local provider", mark: { text: "An", icon: "provider:anthropic", seed: "anthropic" } },
+				],
+				items: [
+					{ id: "m1", label: "Claude", mark: { text: "An", icon: "provider:anthropic", seed: "anthropic" } },
+				],
+				order: ["m1"],
+			}),
+		]);
+		expect(markup).toContain('class="tsp-avatar"');
+		expect(markup).toContain(">AN<");
+		expect(markup).not.toContain("◦");
+		expect(markup).not.toContain('data-icon="provider:');
+	});
+
 	it("records the side an anchored overlay was asked to sit on", () => {
 		const above = render([
 			node("anchor", "text", { text: "anchor" }),

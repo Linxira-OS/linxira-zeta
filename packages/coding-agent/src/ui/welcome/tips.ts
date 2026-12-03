@@ -10,24 +10,32 @@
  */
 import { formatKey, formatKeys, formatKeyTwice, type KeyStyle } from "@linxiraos/pi-tui/theme/keys";
 import type { TspSpan, TspText } from "@linxiraos/pi-wire";
+import { currentLanguage } from "../../i18n";
 import tipsText from "./tips.txt" with { type: "text" };
+import tipsZhText from "./tips.zh.txt" with { type: "text" };
 
 const NO_TERN = /^\[NO-TERN\]\s*/;
 const NEW = /\s*\[NEW\]\s*$/;
 /** Pick weight of a `[NEW]` tip; others weigh 1. */
 const NEW_WEIGHT = 4;
 
-const LINES: readonly string[] = tipsText
-	.split("\n")
-	.map(line => line.trim())
-	.filter(line => line.length > 0);
+function parse(text: string): readonly string[] {
+	return text
+		.split("\n")
+		.map(line => line.trim())
+		.filter(line => line.length > 0);
+}
+
+const LINES: readonly string[] = parse(tipsText);
+const ZH_LINES: readonly string[] = parse(tipsZhText);
 
 /** The nag shown instead of a tip to one in ten sessions on the plain unicode preset. */
 export const NERD_FONT_NAG = "Please use nerdfont 😭.";
 
 /** Every tip with its markers resolved for the renderer: Tern pitches dropped under Tern, unmarked otherwise. */
 export function tipPool(tern: boolean): string[] {
-	return tern ? LINES.filter(line => !NO_TERN.test(line)) : LINES.map(line => line.replace(NO_TERN, ""));
+	const lines = currentLanguage() === "zh" ? ZH_LINES : LINES;
+	return tern ? lines.filter(line => !NO_TERN.test(line)) : lines.map(line => line.replace(NO_TERN, ""));
 }
 
 /** A tip from `tips` for the uniform sample `roll` in [0, 1), `[NEW]` tips weighted up; "" when empty. */
@@ -49,7 +57,9 @@ export function welcomeTip(options: {
 	readonly preset: string;
 	readonly tern: boolean;
 }): string | undefined {
-	if (options.preset === "unicode" && options.nagRoll < 0.1) return NERD_FONT_NAG;
+	if (options.preset === "unicode" && options.nagRoll < 0.1) {
+		return currentLanguage() === "zh" ? "请使用 Nerd Font 😭。" : NERD_FONT_NAG;
+	}
 	return pickTip(tipPool(options.tern), options.tipRoll) || undefined;
 }
 

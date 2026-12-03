@@ -20,10 +20,12 @@
  * renderer can interpret them.
  */
 
+import { version } from "../../../../../package.json";
+
 /** Protocol version this build speaks. */
 export const TSP_VERSION = 1;
 /** Host implementation version advertised in the hello reply. */
-export const TSP_HOST_VERSION = "1.5.19";
+export const TSP_HOST_VERSION = version;
 /** APC identifier: every TSP message body starts with `tsp;`. */
 export const TSP_APC_ID = "tsp";
 /** Largest APC body the host emits before chunking. */

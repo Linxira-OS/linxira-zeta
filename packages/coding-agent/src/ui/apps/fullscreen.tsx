@@ -43,6 +43,8 @@ export interface FullscreenApp<T> {
 	readonly page?: PageProps;
 	/** Tern draws the app in this sheet over the session instead of on a page of its own. */
 	readonly sheet?: SheetAttributes;
+	/** Normal cancellation of the app from its native page chrome. */
+	onClose?(): void;
 	/** Runs once after the app closed. */
 	dispose?(): void;
 }
@@ -68,12 +70,13 @@ export async function presentFullscreen<T>(
 	const size = terminalSize(shell);
 	const app = build({ shell, columns: size.columns, rows: size.rows });
 	const focus = app.focus;
+	const page = app.onClose ? { ...app.page, onClose: app.onClose } : (app.page ?? {});
 	const handle = shell.overlays.show(
 		() =>
 			app.sheet && shell.native() ? (
 				sheetView(true, app.sheet, app.view())
 			) : (
-				<overlay key="fullscreen" size="full" role="zeta.app.screen" page={app.page ?? {}}>
+				<overlay key="fullscreen" size="full" role="zeta.app.screen" page={page}>
 					{app.view()}
 				</overlay>
 			),

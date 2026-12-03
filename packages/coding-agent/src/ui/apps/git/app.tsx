@@ -124,7 +124,9 @@ function Bar(props: { readonly app: GitAppModel; readonly narrow: () => boolean 
 				act="help"
 				title={`Keyboard shortcuts (${formatTooltipKey("?")})`}
 			/>,
-			<IconButton nodeKey="close" name="x" act="close" title={`Close (${formatTooltipKey("q")})`} />,
+			!nativeRendering() && (
+				<IconButton nodeKey="close" name="x" act="close" title={`Close (${formatTooltipKey("q")})`} />
+			),
 		);
 		return out;
 	};

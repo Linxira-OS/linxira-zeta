@@ -190,6 +190,7 @@ export function DirectoryPickerOverlay(props: DirectoryPickerOverlayProps): JSXN
 		<overlay
 			role="zeta.overlay.cd"
 			head={tuiText("cdPickerTitle", "Change directory")}
+			closeAction="cancel"
 			onKey={onKey}
 			onPaste={onPaste}
 			onAction={onAction}

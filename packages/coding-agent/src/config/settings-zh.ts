@@ -2664,6 +2664,10 @@ export const ZH_SETTING_TEXTS: Partial<Record<SettingPath, { label: string; desc
 		label: "工具活动",
 		description: "模型发起的工具调用在转录中的显示方式",
 	},
+	"display.tspToolCards": {
+		label: "Zeta Terminal 工具卡片",
+		description: "将连续的工具调用收进可展开的摘要，或逐条显示工具卡片。",
+	},
 	"git.childRepoDiscovery": {
 		label: "发现子仓库",
 		description: "在仓库外扫描直接子目录，并采用唯一的子检出",
@@ -6244,6 +6248,14 @@ export const ZH_OPTION_TEXTS: Partial<Record<string, { label: string; descriptio
 	"display.toolActivity::hidden": {
 		label: "隐藏",
 		description: "从转录中隐藏工具调用与结果",
+	},
+	"display.tspToolCards::grouped": {
+		label: "折叠分组",
+		description: "折叠中间步骤，保留当前操作及已报告的改动。",
+	},
+	"display.tspToolCards::full": {
+		label: "完整卡片",
+		description: "在对话中逐条显示工具卡片。",
 	},
 	"tier.devin::none": {
 		label: "无",

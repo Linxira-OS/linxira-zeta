@@ -152,6 +152,11 @@ Publication requires the verified source CI run and the standard scope and artif
   reserved for explicit manual owner confirmation, and no component script may
   select it automatically. The migration matrix is
   [`release-lines.md`](./release-lines.md).
+  A Terminal payload carries the matching `zetacode` in `resources/` (and a
+  standalone CLI folder beside the app); the app prefers it over PATH, so no
+  npm install or `ZETACODE_PATH` is needed. `agent:renderer` selects TSP or the
+  plain TUI for new panes. `terminal-release.yml` builds that CLI for each
+  matrix platform before electron-builder packages the zip.
 - **Two publish legs are suspended (2026-11-05)**: `release_web_ui_packages`
   (`@linxiraos/zeta-web`) and `release_main_packages` (`@linxiraos/main` +
   leaves) only run when a dispatch sets `publish_web_ui` / `publish_zetawork`.

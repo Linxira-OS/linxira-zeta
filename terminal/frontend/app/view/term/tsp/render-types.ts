@@ -69,7 +69,7 @@ export interface TspBlobData {
     /** MIME type from the upload (`image/png`, `image/svg+xml`, …). */
     mime: string;
     /** Raw bytes, content-addressed by the node's `blob` prop. */
-    bytes: Uint8Array;
+    bytes: Uint8Array<ArrayBuffer>;
 }
 
 /**
@@ -155,6 +155,7 @@ export type TspSurfaceEvent =
           selection?: readonly [number, number];
           mode?: string;
       }
+    | { ev: "paste"; id: string; text: string; cursor?: number; anchor?: number }
     | { ev: "focus"; id: string };
 
 /** Size of the surface's viewport, in CSS pixels. */
@@ -169,6 +170,10 @@ export interface TspSurfaceProps {
     doc: TspDocument;
     /** Receives every user interaction; absent renders a read-only surface. */
     onEvent?: (event: TspSurfaceEvent) => void;
+    /** Sends application shortcuts and submit keys from the focused surface. */
+    onKeySequence?: (sequence: string) => void;
+    /** Send a targeted paste instead of treating its contents as typed characters. */
+    pasteToField?: boolean;
     /** Reports the surface's viewport after mount and whenever it changes. */
     onResize?: (size: TspSurfaceSize) => void;
     /** Extra class for the outer element (host theming/layout hooks). */
@@ -184,6 +189,15 @@ export interface TspSurfaceProps {
      * the host forwards it. An editor matching it takes the DOM focus.
      */
     focusedId?: string | null;
+    /** Whether the owning pane may take focus on a wire focus change. */
+    focusEnabled?: boolean;
+    /** Source surfaces covered by a page in a different pane are display-only. */
+    interactive?: boolean;
+    /** A window preference from the owning pane; 0 is opaque. */
+    transparency?: number;
+    /** Restore the view when the surface is shown again. */
+    visible?: boolean;
+    conversation?: boolean;
     /** Stylesheets installed by the program's `stylesheet` messages. */
     styles?: ReadonlyMap<string, string>;
     /** The program allows the user to dismiss this surface. */

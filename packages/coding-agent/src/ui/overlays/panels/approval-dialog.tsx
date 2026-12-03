@@ -200,6 +200,7 @@ export function ApprovalDialog(props: ApprovalDialogProps): JSXNode {
 	return (
 		<col
 			role="zeta.editor.ask.approval"
+			closeAction="deny"
 			gap="md"
 			term={() => ({
 				title: `${title}${options.timeout !== undefined ? ` (${Math.round(options.timeout / 1000)}s)` : ""}`,

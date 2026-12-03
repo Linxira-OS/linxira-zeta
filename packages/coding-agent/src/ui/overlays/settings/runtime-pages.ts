@@ -23,6 +23,7 @@ import type { EnrollmentResult } from "../../../server/auth/two-factor-store";
 import { editLine, type LineState } from "./line-edit";
 import { RUNTIME_SETTINGS_PAGE_ID, type SettingsPageRequest } from "./page-request";
 import type { SettingsHostPage, SettingsPluginsPrefs, SettingsRuntimePage } from "./settings";
+import { runtimeText } from "./runtime-i18n";
 import {
 	bindingDraftFrom,
 	imRuntimeOverview,
@@ -75,6 +76,21 @@ function rowLine(text: string): string {
 		.trim();
 }
 
+function localizeControl(control: RuntimeRow["control"]): RuntimeRow["control"] {
+	if (control.k === "choice") {
+		return {
+			...control,
+			options: control.options.map(option => ({
+				...option,
+				label: runtimeText(option.label),
+				...(option.detail === undefined ? {} : { detail: runtimeText(option.detail) }),
+			})),
+		};
+	}
+	if (control.k === "action") return { ...control, label: runtimeText(control.label) };
+	return control;
+}
+
 /** The shared navigation/loading/editor machinery. */
 abstract class RuntimePage implements SettingsHostPage {
 	protected readonly client: RuntimeSettingsClient;
@@ -104,10 +120,12 @@ abstract class RuntimePage implements SettingsHostPage {
 			const busy = this.#busy();
 			const editor = this.#editor();
 			return {
-				lead: [view.lead, notice, busy ? M.settingsRuntimeWorking : undefined].filter(Boolean).join(" · "),
+				lead: [runtimeText(view.lead), notice, busy ? M.settingsRuntimeWorking : undefined]
+					.filter(Boolean)
+					.join(" · "),
 				sections: view.sections.map(section => ({
 					id: section.id,
-					title: rowLine(section.title),
+					title: runtimeText(rowLine(section.title)),
 					rows: section.rows.map(row => this.#prefsRow(row)),
 				})),
 				focus: this.#selectedId() ?? null,
@@ -322,11 +340,11 @@ abstract class RuntimePage implements SettingsHostPage {
 	#prefsRow(row: RuntimeRow): TspPrefsRow {
 		return {
 			id: row.id,
-			label: rowLine(row.label),
-			...(row.hint ? { hint: rowLine(row.hint) } : {}),
-			...(row.warning ? { warning: rowLine(row.warning) } : {}),
-			...(row.disabled ? { disabled: rowLine(row.disabled) } : {}),
-			control: row.control as TspPrefsControl,
+			label: runtimeText(rowLine(row.label)),
+			...(row.hint ? { hint: runtimeText(rowLine(row.hint)) } : {}),
+			...(row.warning ? { warning: runtimeText(rowLine(row.warning)) } : {}),
+			...(row.disabled ? { disabled: runtimeText(rowLine(row.disabled)) } : {}),
+			control: localizeControl(row.control) as TspPrefsControl,
 		};
 	}
 
@@ -1414,21 +1432,31 @@ export function createRuntimeSettingsPages(
 	return [
 		{
 			id: RUNTIME_SETTINGS_PAGE_ID,
-			label: M.settingsRuntimeTitle,
+			get label() {
+				return M.settingsRuntimeTitle;
+			},
 			listed: false,
 			create: options => createRuntimeSettingsPage(options, clientFactory),
 		},
 		{
 			id: "identity",
-			label: M.settingsRuntimeIdentity,
-			description: M.settingsRuntimeIdentityHint,
+			get label() {
+				return M.settingsRuntimeIdentity;
+			},
+			get description() {
+				return M.settingsRuntimeIdentityHint;
+			},
 			listed: false,
 			create: options => new TwoFactorRuntimePage(options.onClose, clientFactory()),
 		},
 		{
 			id: "im",
-			label: M.settingsRuntimeIm,
-			description: M.settingsRuntimeImHint,
+			get label() {
+				return M.settingsRuntimeIm;
+			},
+			get description() {
+				return M.settingsRuntimeImHint;
+			},
 			listed: false,
 			create: options => new ImRuntimePage(options.onClose, clientFactory()),
 		},

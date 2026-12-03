@@ -28,12 +28,14 @@ import type { UiNode } from "../node";
 import { type Accessor, computed, createRoot, effect } from "../reactive";
 import type { Surface } from "../surface";
 import type { PageProps } from "../types";
+import type { Theme } from "../theme/contract";
 import { NativeBackend } from "./backend";
 import type { TspConnection } from "./connection";
 
 /** Options of {@link NativeSurfaces}. */
 export interface NativeSurfacesOptions {
 	readonly surface: Surface;
+	readonly theme?: Accessor<Theme>;
 	/** The title every surface opens with. */
 	readonly title?: string;
 	/** The inline surface's role, and a page's unless it names its own. */
@@ -52,6 +54,7 @@ interface Page {
 	readonly index: number;
 	readonly role: string | undefined;
 	readonly dock: number;
+	readonly onClose: (() => void) | undefined;
 }
 
 const NONE: readonly UiNode[] = [];
@@ -88,13 +91,19 @@ function topPage(layer: readonly UiNode[]): Page | undefined {
 		const node = layer[index]!;
 		const page = pageOf(node);
 		if (!page || sheetOf(node)) continue;
-		return { node, index, role: page.role, dock: Math.max(0, page.dock ?? 0) };
+		return { node, index, role: page.role, dock: Math.max(0, page.dock ?? 0), onClose: page.onClose };
 	}
 	return undefined;
 }
 
 function samePage(a: Page | undefined, b: Page | undefined): boolean {
-	return a?.node === b?.node && a?.index === b?.index && a?.role === b?.role && a?.dock === b?.dock;
+	return (
+		a?.node === b?.node &&
+		a?.index === b?.index &&
+		a?.role === b?.role &&
+		a?.dock === b?.dock &&
+		a?.onClose === b?.onClose
+	);
 }
 
 /** See the module docs. */
@@ -103,7 +112,14 @@ export class NativeSurfaces {
 	readonly #page: Accessor<Page | undefined>;
 	readonly #inline: NativeBackend;
 	readonly #pageSurface: Surface;
-	#screen: { readonly backend: NativeBackend; readonly role: string | undefined } | undefined;
+	#screen:
+		| {
+				readonly backend: NativeBackend;
+				readonly page: Page;
+				readonly role: string | undefined;
+				readonly closable: boolean;
+		  }
+		| undefined;
 	#connection: TspConnection | undefined;
 	#unwatch: (() => void) | undefined;
 
@@ -145,13 +161,14 @@ export class NativeSurfaces {
 		};
 	}
 
-	#shared(): Pick<NativeSurfacesOptions, "title" | "onKey" | "intercept" | "onFrame"> {
-		const { title, onKey, intercept, onFrame } = this.#options;
+	#shared(): Pick<NativeSurfacesOptions, "title" | "onKey" | "intercept" | "onFrame" | "theme"> {
+		const { title, onKey, intercept, onFrame, theme } = this.#options;
 		return {
 			...(title === undefined ? {} : { title }),
 			...(onKey ? { onKey } : {}),
 			...(intercept ? { intercept } : {}),
 			...(onFrame ? { onFrame } : {}),
+			...(theme ? { theme } : {}),
 		};
 	}
 
@@ -209,7 +226,11 @@ export class NativeSurfaces {
 		if (!connection) return;
 		const role = page ? (page.role ?? this.#options.role) : undefined;
 		const open = this.#screen;
-		if (open && (!page || open.role !== role)) {
+		const closable = page?.onClose !== undefined;
+		if (
+			open &&
+			(!page || open.role !== role || open.closable !== closable || (closable && open.page.node !== page.node))
+		) {
 			// A page with another role is another surface: the terminal styles it by the role it opened with.
 			this.#screen = undefined;
 			try {
@@ -231,12 +252,23 @@ export class NativeSurfaces {
 		});
 		const backend = new NativeBackend({
 			...this.#shared(),
+			active: () => this.#page() !== undefined,
 			surface: this.#pageSurface,
 			mode: "screen",
 			...(role === undefined ? {} : { role }),
+			...(closable
+				? {
+						onClose: () => {
+							const close = this.#page()?.onClose;
+							if (!close) return false;
+							close();
+							return true;
+						},
+					}
+				: {}),
 			parentOf: top => this.#parentOf(top, this.#page()),
 		});
-		this.#screen = { backend, role };
+		this.#screen = { backend, page, role, closable };
 		backend.start(connection);
 	}
 }

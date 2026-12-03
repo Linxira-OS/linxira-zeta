@@ -4,6 +4,12 @@ const fs = require("fs");
 const path = require("path");
 
 const windowsShouldSign = !!process.env.SM_CODE_SIGNING_CERT_SHA1_HASH;
+/** Matching Zeta Code CLI, shipped inside resources/ so no PATH or npm install is needed. */
+const cliFile = process.platform === "win32" ? "zeta-cli-win32-x64.exe" : "zeta-cli-linux-x64";
+const cliPath = path.resolve(__dirname, "../packages/coding-agent/dist", cliFile);
+const bundledCli = fs.existsSync(cliPath)
+    ? [{ from: cliPath, to: process.platform === "win32" ? "zetacode.exe" : "zetacode" }]
+    : [];
 
 /**
  * @type {import('electron-builder').Configuration}
@@ -27,7 +33,7 @@ const config = {
         {
             from: ".",
             to: ".",
-            filter: ["package.json"],
+            filter: ["package.json", "LICENSE", "NOTICE"],
         },
         {
             from: "assets/zeta",
@@ -41,6 +47,7 @@ const config = {
             from: "dist/tsunamiscaffold",
             to: "tsunamiscaffold",
         },
+        ...bundledCli,
     ],
     directories: {
         output: "make",
