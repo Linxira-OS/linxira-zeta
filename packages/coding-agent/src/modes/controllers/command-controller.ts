@@ -289,7 +289,7 @@ export class CommandController {
 	 * `/usage`, its body scrolled by the terminal once it is long, closed by
 	 * Esc or Close.
 	 */
-	showCommandReport(options: { title: string; head?: TspText; body: () => JSXNode }): void {
+	showCommandReport(options: { title: string; head?: TspText; body: () => JSXNode; maxRows?: number }): void {
 		this.#clearReport();
 		this.#closeReportSheet();
 		const native = this.ctx.shell.native();
@@ -306,11 +306,10 @@ export class CommandController {
 				maxRows: () => {
 					const at = placement();
 					const inlineLimit = this.ctx.commandReportRows();
-					return at === "page"
-						? size().rows
-						: at === "inline" && inlineLimit !== undefined
-							? Math.min(inlineLimit, INLINE_REPORT_ROWS)
-							: undefined;
+					const inlineRows =
+						options.maxRows ??
+						(inlineLimit === undefined ? undefined : Math.min(inlineLimit, INLINE_REPORT_ROWS));
+					return at === "page" ? size().rows : at === "inline" ? inlineRows : undefined;
 				},
 				onClose: () => this.#closeReportSheet(),
 			}) as UiNode,
@@ -928,7 +927,11 @@ export class CommandController {
 		let info = `${currentTheme().fg("dim", "Running:")} ${tree.running.length}\n`;
 		if (tree.running.length === 0 && tree.recent.length === 0) {
 			info += `\n${currentTheme().fg("dim", "No async jobs yet.")}`;
-			this.showCommandReport({ title: "Background Jobs", body: () => reportTextView(info) });
+			this.showCommandReport({
+				title: "Background Jobs",
+				body: () => reportTextView(info),
+				...(full ? { maxRows: this.ctx.commandReportRows() } : {}),
+			});
 			return;
 		}
 
@@ -964,7 +967,11 @@ export class CommandController {
 			}
 		}
 
-		this.showCommandReport({ title: "Background Jobs", body: () => reportTextView(info.trimEnd()) });
+		this.showCommandReport({
+			title: "Background Jobs",
+			body: () => reportTextView(info.trimEnd()),
+			...(full ? { maxRows: this.ctx.commandReportRows() } : {}),
+		});
 	}
 
 	async handleUsageCommand(reports?: UsageReport[] | null): Promise<void> {
