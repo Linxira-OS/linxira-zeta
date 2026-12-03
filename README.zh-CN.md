@@ -1,5 +1,8 @@
 <p align="center">
-  <img src="./assets/readme/hero.svg" width="960" alt="Zeta：终端优先的 agent 工作区，包含 zetacode、zetaide 与 Zeta Terminal">
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="./assets/readme/hero.zh.dark.svg">
+  <img src="./assets/readme/hero.zh.light.svg" width="960" alt="Zeta：终端优先的 agent 工作区，包含 zetacode、zetaide 与 Zeta Terminal">
+</picture>
 </p>
 
 <p align="center">
@@ -45,20 +48,19 @@ TSP 这一轮打磨签字之后才发，不按日期发。仅合并代码不会�
 **TSP 已经可用，但仍在打磨。** 因此 Zeta Terminal 默认用 **TUI** 启动
 `zetacode`；原生 TSP surface 需要显式开启：把 `agent:renderer` 设为 `tsp`
 （Settings → Terminal，或配置文件），然后打开新 pane。已有 pane 保持启动时的
-renderer。
+renderer。四个真实用户每天都在用，他们发现的边界情况就是 1.6.0 的打磨清单。
 
-| Surface | TUI（默认） | TSP（可选） | 说明 |
-| --- | --- | --- | --- |
-| 对话与工具工作 | 内置 | **可用** | 中间工具会分组，显示当前目标和增删行数；只有固定在底部时对话才跟随尾部。 |
-| 模型、会话与恢复选择器 | 内置 | **可用** | Provider/模型名可读；行有分隔；子页面右上角有关闭控件。 |
-| 设置与 Runtime | 内置 | **可用** | 中英文实时切换；Runtime 的 IM 与 Two-Factor 页面已接回并本地化。 |
-| Git、slash 与对话框 | ANSI/TUI | **可用** | 分组键帽帮助、真实对话框按钮、焦点归属和 `/cd` 编辑。窄屏与分屏布局还会继续打磨。 |
-| 主题与透明度 | 内置 | **可用** | Host 暴露 scoped `--tsp-theme-*` token，TSP 与 TUI 调色板一致。 |
-| 拖动与窗口控件 | 内置 | **可用** | 选择器、设置和对话框可用 grip 拖动，双击复位；每个子页面都有 close。 |
+<p align="center">
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="./assets/readme/status.zh.dark.svg">
+  <img src="./assets/readme/status.zh.light.svg" width="960" alt="TSP 状态矩阵：对话、选择器、设置、Git/slash/对话框、主题与窗口控件可用；默认仍是 TUI。">
+</picture>
+</p>
 
-仍然粗糙的是交互细节，不是架构缺口：窄分屏、部分 native-only 关闭/快捷键路径，
-以及四个真实用户持续发现的边界情况。这些正是 1.6.0 的工作。完成之前，TUI 是安全
-默认，TSP 保持可选——不是隐藏的 Web UI 兜底。
+简而言之：TSP 已覆盖对话与分组工具工作、模型/会话/恢复选择器、设置与
+Runtime（含 IM 与 Two-Factor）、Git、slash、对话框、TSP 调色板以及拖动/关闭
+控件。剩下的是打磨：窄屏与分屏、部分焦点与 native-only 快捷键路径，以及日常
+使用中发现的边界情况。TUI 仍是安全默认。
 
 ## TSP SDK
 
@@ -76,7 +78,10 @@ oracle，不是我们作为 UI 发布的代码。SDK 更新不频繁；我们会
 ## 为什么是这个形状
 
 <p align="center">
-  <img src="./assets/zeta-architecture.svg" alt="Zeta 架构：Terminal、zetacode 与 zetaide 共享一个 headless Host" width="920">
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="./assets/readme/architecture.zh.dark.svg">
+  <img src="./assets/readme/architecture.zh.light.svg" width="960" alt="Zeta 架构：Terminal、zetacode 与 zetaide 共享一个 headless Host">
+</picture>
 </p>
 
 五个刻意选择：
@@ -91,6 +96,52 @@ oracle，不是我们作为 UI 发布的代码。SDK 更新不频繁；我们会
 
 这些是产品边界，不是路线图承诺。运行时在 OMP `v19.3.0` 分叉；呈现层和 TSP host
 归 Zeta 所有。
+
+## 协作与计划
+
+Zeta 的协作模型刻意不是第二个任务调度器：agent 循环和 `task`/`workpool` 负责
+执行；Room 负责消息顺序和接收者；IM 负责把外部聊天绑定到一个会话。
+
+### Ultra plan
+
+<p align="center">
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="./assets/readme/plan.zh.dark.svg">
+  <img src="./assets/readme/plan.zh.light.svg" width="960" alt="Ultra plan 流程：/plan 或 /plan-ultra，扇出 scout，增量写计划，审查，然后进入 goal 模式。">
+</picture>
+</p>
+
+`/plan` 是默认的并行工作流。`/plan-ultra` 会按不同区域扇出 scout，边发现边增量
+写计划文件，并执行最深决策底线：每一步都写清动作、精确目标和新行为。计划是
+artifact，不是工作树文件；批准前代码保持只读。审查可以批准并保留上下文、批准并
+压缩、或批准并以全新上下文执行；取消则计划与会话都不变。批准会进入 goal 模式，
+执行轮已经携带目标，隐藏续跑会一直推进，直到目标完成或不再有进展。
+
+### Room、Team 与 IM
+
+<p align="center">
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="./assets/readme/collaboration.zh.dark.svg">
+  <img src="./assets/readme/collaboration.zh.light.svg" width="960" alt="协作：一个用户，Super/Repo/Main 房间，主代理与常驻代理，单仓库 Team，以及 IM 绑定。">
+</picture>
+</p>
+
+- **Room** 是持久、有序的日志。宿主分配 `seq` 与 `sentAt`；消息不会自动跨
+  Room 传播。Super Room 跨仓库联邦主代理，Repo Room 限定单仓库，Main Room 是
+  一个主代理加显式提升的常驻代理。
+- **Team** 是单仓库的 `Lead + 直接 teammates` 形态；teammate 是可持续的子代理。
+  活跃的 Team hub 读取 Team 与 mains 的 room 投影，展示 worker、生命周期和有
+  序历史。扇出仍归 `task`/`workpool`；Room 只决定接收者与顺序。
+- **IM** 通过 Agent Profile 和目标把平台聊天绑定到会话。绑定有 `answer`、
+  `mention`、`observe` 三种；跨入口共享会话必须显式选择，会话选择器按名称
+  而不是内部 ID。平台凭据只写不读。TUI 在 Settings → Runtime → IM runtime 与
+  Identity & devices 中提供页面；少量 HTML 兜底页面是范围受控的支撑面，不是
+  Work Studio 回归。
+
+Home 仓库的指令与 tracking 永远高于 Room 文本。外部消息是证据，不是权威；
+一个仓库的 tracking、taste 或 memory 不会注入另一个仓库。完整契约见
+[`docs/rooms.md`](./docs/rooms.md)、[`docs/team.md`](./docs/team.md) 与
+[`docs/im-runtime-ui.md`](./docs/im-runtime-ui.md)。
 
 ## 安装
 

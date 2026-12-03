@@ -1,0 +1,52 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 960 500" role="img" aria-labelledby="title desc">
+  <title id="title">Collaboration without a second scheduler</title>
+  <desc id="desc">Rooms are durable ordered logs; Team is one repo; IM is a binding to a session.</desc>
+  <defs>
+    <style>
+      .bg { fill: #fbfaff; }
+      .panel { fill: #ffffff; stroke: #ded8ee; }
+      .panel2 { fill: #f7f4ff; stroke: #ded8ee; }
+      .accent { fill: #f3e8ff; stroke: #6d28d9; }
+      .green { fill: #ecfdf5; stroke: #047857; }
+      .label { fill: #1c1729; font: 600 15px 'ui-sans-serif, system-ui, -apple-system, Segoe UI, Noto Sans SC, Microsoft YaHei, sans-serif'; }
+      .small { fill: #625b72; font: 12px 'ui-sans-serif, system-ui, -apple-system, Segoe UI, Noto Sans SC, Microsoft YaHei, sans-serif'; }
+      .mono { fill: #1c1729; font: 12px 'ui-monospace, SFMono-Regular, Menlo, Consolas, monospace'; }
+      .mono-muted { fill: #625b72; font: 12px 'ui-monospace, SFMono-Regular, Menlo, Consolas, monospace'; }
+      .tag { fill: #6d28d9; font: 600 11px 'ui-monospace, SFMono-Regular, Menlo, Consolas, monospace'; letter-spacing: .12em; }
+      .green-text { fill: #047857; font: 600 11px 'ui-monospace, SFMono-Regular, Menlo, Consolas, monospace'; }
+      .line { stroke: #b9b2cf; stroke-width: 1.5; fill: none; }
+      .dot { fill: #6d28d9; }
+      .rule { stroke: #ded8ee; }
+    </style>
+  </defs>
+  <rect class="bg" width="960" height="500" rx="20"/>
+  <text x="40" y="46" fill="#1c1729" font-family='ui-sans-serif, system-ui, -apple-system, Segoe UI, Noto Sans SC, Microsoft YaHei, sans-serif' font-size="26" font-weight="700">Collaboration without a second scheduler</text>
+  <text class="small" x="40" y="72" font-size="14">Rooms are durable ordered logs; Team is one repo; IM is a binding to a session.</text>
+  <rect class="panel" x="40" y="110" width="180" height="72" rx="12"/>
+  <text class="label" x="58" y="140" font-size="18">Operator</text>
+  <text class="small" x="58" y="162">one user, many agents</text>
+  <rect class="accent" x="270" y="100" width="400" height="240" rx="12"/>
+  <text class="tag" x="290" y="126">ROOMS</text>
+  <text class="label" x="290" y="152">Super Room</text>
+  <text class="small" x="290" y="170">cross-repo</text>
+  <text class="label" x="290" y="194">Repo Room</text>
+  <text class="small" x="290" y="212">one repo</text>
+  <text class="label" x="290" y="236">Main Room</text>
+  <text class="small" x="290" y="254">main + residents</text>
+  <text class="mono-muted" x="290" y="286" font-size="11">durable ordered log · host seq</text>
+  <text class="mono-muted" x="290" y="306" font-size="11">no automatic cross-room forwarding</text>
+  <rect class="panel" x="710" y="100" width="210" height="240" rx="12"/>
+  <text class="tag" x="730" y="126">AGENTS</text>
+  <text class="mono" x="730" y="158" font-size="13">main agents</text>
+  <text class="mono" x="730" y="188" font-size="13">residents</text>
+  <text class="mono" x="730" y="218" font-size="13">teammates</text>
+  <text class="small" x="730" y="272">home tracking wins</text>
+  <text class="small" x="730" y="292">taste/memory stays local</text>
+  <path class="line" d="M220 146h50"/>
+  <path class="line" d="M670 146h40"/>
+  <text class="small" x="40" y="372" font-size="12">Reuses mesh / IrcBus; fan-out stays in task/workpool.</text>
+  <rect class="green" x="270" y="356" width="650" height="48" rx="10"/>
+  <text class="mono" x="288" y="386" font-size="13">Team = Lead + direct teammates (one repo)</text>
+  <rect class="panel2" x="270" y="420" width="650" height="48" rx="10"/>
+  <text class="mono" x="288" y="450" font-size="13">IM: answer · mention · observe · explicit sharing</text>
+</svg>

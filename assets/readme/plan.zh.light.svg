@@ -1,0 +1,50 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 960 430" role="img" aria-labelledby="title desc">
+  <title id="title">Ultra plan：先决定，再写代码</title>
+  <desc id="desc">默认并行计划。Ultra 追加扇出侦察、增量写计划与最深决策底线。</desc>
+  <defs>
+    <style>
+      .bg { fill: #fbfaff; }
+      .panel { fill: #ffffff; stroke: #ded8ee; }
+      .panel2 { fill: #f7f4ff; stroke: #ded8ee; }
+      .accent { fill: #f3e8ff; stroke: #6d28d9; }
+      .green { fill: #ecfdf5; stroke: #047857; }
+      .label { fill: #1c1729; font: 600 15px 'ui-sans-serif, system-ui, -apple-system, Segoe UI, Noto Sans SC, Microsoft YaHei, sans-serif'; }
+      .small { fill: #625b72; font: 12px 'ui-sans-serif, system-ui, -apple-system, Segoe UI, Noto Sans SC, Microsoft YaHei, sans-serif'; }
+      .mono { fill: #1c1729; font: 12px 'ui-monospace, SFMono-Regular, Menlo, Consolas, monospace'; }
+      .mono-muted { fill: #625b72; font: 12px 'ui-monospace, SFMono-Regular, Menlo, Consolas, monospace'; }
+      .tag { fill: #6d28d9; font: 600 11px 'ui-monospace, SFMono-Regular, Menlo, Consolas, monospace'; letter-spacing: .12em; }
+      .green-text { fill: #047857; font: 600 11px 'ui-monospace, SFMono-Regular, Menlo, Consolas, monospace'; }
+      .line { stroke: #b9b2cf; stroke-width: 1.5; fill: none; }
+      .dot { fill: #6d28d9; }
+      .rule { stroke: #ded8ee; }
+    </style>
+  </defs>
+  <rect class="bg" width="960" height="430" rx="20"/>
+  <text x="40" y="46" fill="#1c1729" font-family='ui-sans-serif, system-ui, -apple-system, Segoe UI, Noto Sans SC, Microsoft YaHei, sans-serif' font-size="26" font-weight="700">Ultra plan：先决定，再写代码</text>
+  <text class="small" x="40" y="72" font-size="14">默认并行计划。Ultra 追加扇出侦察、增量写计划与最深决策底线。</text>
+  <rect class="panel" x="40" y="116" width="180" height="138" rx="12"/>
+  <text class="tag" x="58" y="142">进入</text>
+  <text class="mono" x="58" y="176" font-size="14">/plan  /plan-ultra</text>
+  <text class="small" x="58" y="204">并行 · ultra</text>
+  <rect class="panel" x="260" y="116" width="200" height="138" rx="12"/>
+  <text class="tag" x="278" y="142">侦察与写计划</text>
+  <text class="mono" x="278" y="176" font-size="14">扇出 scout</text>
+  <text class="small" x="278" y="204">增量写计划文件</text>
+  <rect class="green" x="500" y="116" width="190" height="138" rx="12"/>
+  <text class="tag" x="518" y="142">审查</text>
+  <text class="mono" x="518" y="176" font-size="14">保留 / 压缩 / 全新</text>
+  <text class="small" x="518" y="204">取消保持只读</text>
+  <rect class="green" x="730" y="116" width="190" height="138" rx="12"/>
+  <text class="tag" x="748" y="142">执行</text>
+  <text class="mono" x="748" y="176" font-size="14">goal 模式</text>
+  <text class="small" x="748" y="204">隐藏续跑</text>
+  <path class="line" d="M220 185h30"/>
+  <circle class="dot" cx="250" cy="185" r="3"/>
+  <path class="line" d="M460 185h30"/>
+  <circle class="dot" cx="490" cy="185" r="3"/>
+  <path class="line" d="M690 185h30"/>
+  <circle class="dot" cx="720" cy="185" r="3"/>
+  <text class="small" x="40" y="312" font-size="13">Ultra 追加最深决策底线：每一步写清动作、目标与新行为。</text>
+  <text class="small" x="40" y="340" font-size="13">计划批准前代码保持只读。批准后进入 goal 模式并启用续跑。</text>
+  <text class="small" x="40" y="368" font-size="13">计划文件是 artifact，不是工作树文件；继续 refine 会让 plan mode 保持开启。</text>
+</svg>

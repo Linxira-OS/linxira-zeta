@@ -1,0 +1,58 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 960 440" role="img" aria-labelledby="title desc">
+  <title id="title">One Host, three clients, one presentation protocol</title>
+  <desc id="desc">Zeta Terminal, zetacode and zetaide attach to one headless Host; TSP is the presentation protocol and Zeta Terminal is the open TSP host.</desc>
+  <defs>
+    <style>
+      .bg { fill: #0b0c12; }
+      .panel { fill: #12141d; stroke: #2d3142; }
+      .panel2 { fill: #171a26; stroke: #2d3142; }
+      .accent { fill: #211a38; stroke: #c4b5fd; }
+      .green { fill: #10251f; stroke: #34d399; }
+      .label { fill: #f1f2f6; font: 600 15px 'ui-sans-serif, system-ui, -apple-system, Segoe UI, Noto Sans SC, Microsoft YaHei, sans-serif'; }
+      .small { fill: #8b91a3; font: 12px 'ui-sans-serif, system-ui, -apple-system, Segoe UI, Noto Sans SC, Microsoft YaHei, sans-serif'; }
+      .mono { fill: #f1f2f6; font: 12px 'ui-monospace, SFMono-Regular, Menlo, Consolas, monospace'; }
+      .mono-muted { fill: #8b91a3; font: 12px 'ui-monospace, SFMono-Regular, Menlo, Consolas, monospace'; }
+      .tag { fill: #c4b5fd; font: 600 11px 'ui-monospace, SFMono-Regular, Menlo, Consolas, monospace'; letter-spacing: .12em; }
+      .green-text { fill: #34d399; font: 600 11px 'ui-monospace, SFMono-Regular, Menlo, Consolas, monospace'; }
+      .line { stroke: #4b5263; stroke-width: 1.5; fill: none; }
+      .dot { fill: #c4b5fd; }
+      .rule { stroke: #2d3142; }
+    </style>
+  </defs>
+  <rect class="bg" width="960" height="440" rx="20"/>
+  <text class="tag" x="28" y="34">CLIENTS</text>
+  <rect class="accent" x="28" y="48" width="280" height="82" rx="12"/>
+  <text class="label" x="46" y="78">Zeta Terminal</text>
+  <text class="small" x="46" y="99">panes · TSP host · embedded Chromium</text>
+  <text class="small" x="46" y="117">terminal/frontend/app/view/term</text>
+  <rect class="panel" x="328" y="48" width="280" height="82" rx="12"/>
+  <text class="label" x="346" y="78">zetacode</text>
+  <text class="small" x="346" y="99">CLI · TUI · ACP · one-shot runs</text>
+  <text class="small" x="346" y="117">@linxiraos/zeta</text>
+  <rect class="panel" x="628" y="48" width="304" height="82" rx="12"/>
+  <text class="label" x="646" y="78">zetaide</text>
+  <text class="small" x="646" y="99">terminal IDE · files · git · panels</text>
+  <text class="small" x="646" y="117">@linxiraos/ide</text>
+  <path class="line" d="M168 130v44h312v-44"/>
+  <path class="line" d="M468 174v-44"/>
+  <path class="line" d="M768 130v44h-300v-44"/>
+  <circle class="dot" cx="468" cy="174" r="3.5"/>
+  <text class="small" x="28" y="168">Tern Surface Protocol</text>
+  <text class="small" x="780" y="168">TermIDE</text>
+  <text class="tag" x="28" y="210">HEADLESS HOST</text>
+  <rect class="accent" x="28" y="222" width="904" height="88" rx="12"/>
+  <text class="label" x="48" y="251">zetacode serve</text>
+  <text class="small" x="48" y="272">one machine-wide backend · attach or local fallback · sessions, tools, providers, MCP, auth</text>
+  <text class="small" x="48" y="292">session identity is the unit of work; every client sees the same runtime contract</text>
+  <path class="line" d="M460 310v26"/>
+  <circle class="dot" cx="460" cy="336" r="3.5"/>
+  <text class="tag" x="28" y="368">SURFACES</text>
+  <rect class="panel" x="28" y="382" width="212" height="28" rx="8"/>
+  <text class="small" x="42" y="401">TSP host + renderer</text>
+  <rect class="panel" x="256" y="382" width="212" height="28" rx="8"/>
+  <text class="small" x="270" y="401">TUI / terminal UI</text>
+  <rect class="panel" x="484" y="382" width="212" height="28" rx="8"/>
+  <text class="small" x="498" y="401">embedded Chromium</text>
+  <rect class="panel" x="712" y="382" width="212" height="28" rx="8"/>
+  <text class="small" x="726" y="401">ACP / external clients</text>
+</svg>

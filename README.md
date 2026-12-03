@@ -1,5 +1,8 @@
 <p align="center">
-  <img src="./assets/readme/hero.svg" width="960" alt="Zeta: a terminal-first agent workspace with zetacode, zetaide and Zeta Terminal">
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="./assets/readme/hero.en.dark.svg">
+  <img src="./assets/readme/hero.en.light.svg" width="960" alt="Zeta: a terminal-first agent workspace with zetacode, zetaide and Zeta Terminal">
+</picture>
 </p>
 
 <p align="center">
@@ -49,22 +52,22 @@ reached. No release is created from this branch by a merge alone.
 **TSP is usable, and still being polished.** Zeta Terminal therefore launches
 `zetacode` in its **TUI by default**. The native TSP surface is an explicit
 opt-in: set `agent:renderer` to `tsp` (Settings → Terminal, or the config file)
-and open new panes. Existing panes keep the renderer they started with.
+and open new panes. Existing panes keep the renderer they started with. Four
+real users use it daily; their edge cases define the 1.6.0 pass.
 
-| Surface | TUI (default) | TSP (opt-in) | Notes |
-| --- | --- | --- | --- |
-| Transcript and tool work | Built-in | **Usable** | Intermediate tools group with a live target and additions/deletions; the transcript follows the tail only while pinned. |
-| Model, session and resume pickers | Built-in | **Usable** | Provider/model names are readable; rows are separated; pages close from the upper-right control. |
-| Settings and Runtime | Built-in | **Usable** | English/中文 switch live. Runtime IM and Two-Factor pages are wired and localized. |
-| Git, slash commands and dialogs | ANSI/TUI | **Usable** | Grouped keycap help, dialog buttons, focus ownership and `/cd` editing. Narrow and split layouts still get polish. |
-| Theme and transparency | Built-in | **Usable** | The host exposes scoped `--tsp-theme-*` tokens so TSP matches the TUI palette. |
-| Drag and window controls | Built-in | **Usable** | Pickers, settings and dialogs drag by their grip; double-click resets; close controls sit on every subpage. |
+<p align="center">
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="./assets/readme/status.en.dark.svg">
+  <img src="./assets/readme/status.en.light.svg" width="960" alt="TSP status matrix: transcript, pickers, settings, Git/slash/dialogs, theme and window controls are usable; TUI is the default.">
+</picture>
+</p>
 
-What is still rough is interaction polish, not a missing architecture: narrow
-split layouts, some native-only close/accelerator paths, and edge cases that
-four real users keep finding. Those are exactly the 1.6.0 work. Until they are
-done, the TUI is the safe default and TSP remains selectable — never a hidden
-Web UI fallback.
+In short: TSP now covers the transcript and grouped tool work, the
+model/session/resume pickers, Settings and Runtime (including IM and Two-Factor),
+Git, slash commands and dialogs, the TSP palette, and drag/close controls. What
+is left is polish — narrow and split layouts, some focus and native-only
+accelerator paths, and edge cases found in daily use. The TUI remains the safe
+default.
 
 ## TSP SDK
 
@@ -84,7 +87,10 @@ program falls back to plain text elsewhere.
 ## Why this shape
 
 <p align="center">
-  <img src="./assets/zeta-architecture.svg" alt="Zeta architecture: Terminal, zetacode and zetaide share one headless Host" width="920">
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="./assets/readme/architecture.en.dark.svg">
+  <img src="./assets/readme/architecture.en.light.svg" width="960" alt="Zeta architecture: Terminal, zetacode and zetaide share one headless Host">
+</picture>
 </p>
 
 Five choices are deliberate:
@@ -99,6 +105,61 @@ Five choices are deliberate:
 
 These are product boundaries, not roadmap claims. The runtime is forked at OMP
 `v19.3.0`; the presentation layer and the TSP host are Zeta-owned.
+
+## Collaboration and planning
+
+Zeta's collaboration model is deliberately not a second task scheduler. The
+agent loop and `task`/`workpool` own execution; rooms own conversation order and
+recipients; IM owns the binding from an external chat to one session.
+
+### Ultra plan
+
+<p align="center">
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="./assets/readme/plan.en.dark.svg">
+  <img src="./assets/readme/plan.en.light.svg" width="960" alt="Ultra plan flow: /plan or /plan-ultra, fan-out scouts, incremental plan writes, review, then goal mode.">
+</picture>
+</p>
+
+`/plan` is the default parallel workflow. `/plan-ultra` fans out scouts (one per
+distinct area), writes the plan file incrementally as findings land, and enforces
+the deepest decision floor: every step names the verb, exact target and new
+behavior. The plan is an artifact, not a worktree file; code stays read-only
+until approval. Review can approve and keep context, approve and compact, or
+approve and execute fresh; cancel leaves the plan and session untouched.
+Approval arms goal mode, so the execution turn already carries the objective and
+hidden continuation keeps it moving until the goal completes or stops making
+progress.
+
+### Rooms, Team and IM
+
+<p align="center">
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="./assets/readme/collaboration.en.dark.svg">
+  <img src="./assets/readme/collaboration.en.light.svg" width="960" alt="Collaboration: one user, Super/Repo/Main rooms, main agents and residents, one-repo Team, and IM bindings.">
+</picture>
+</p>
+
+- **Rooms** are durable, ordered logs. The host assigns `seq` and `sentAt`;
+  messages do not auto-forward between rooms. Super rooms federate main agents
+  across repositories, repo rooms stay inside one repository, and main rooms
+  hold one main agent plus explicitly promoted residents.
+- **Team** is the single-repository `Lead + direct teammates` shape; teammates
+  are continuable subagents. The active Team hub reads the Team and mains room
+  projections, showing workers, lifecycle and ordered history. Fan-out stays in
+  `task`/`workpool`; a room only chooses recipients and order.
+- **IM** binds a platform chat to a session through an Agent Profile and target.
+  Bindings are `answer`, `mention` or `observe`; sharing a session across
+  entries is explicit, and the conversation picker uses names, not internal IDs.
+  Platform credentials are write-only. The TUI exposes Settings → Runtime → IM
+  runtime and Identity & devices; the small HTML fallback pages are
+  scope-controlled support surfaces, not a return of Work Studio.
+
+Home-repository instructions and tracking always outrank room text. External
+messages are evidence, not authority; one repository's tracking, taste or memory
+is never injected into another. The full contracts are in
+[`docs/rooms.md`](./docs/rooms.md), [`docs/team.md`](./docs/team.md) and
+[`docs/im-runtime-ui.md`](./docs/im-runtime-ui.md).
 
 ## Install
 
