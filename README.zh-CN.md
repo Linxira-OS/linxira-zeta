@@ -1,48 +1,98 @@
 <p align="center">
-  <img src="./assets/zeta-mark.svg" width="360" alt="Zeta">
+  <img src="./assets/readme/hero.svg" width="960" alt="Zeta：终端优先的 agent 工作区，包含 zetacode、zetaide 与 Zeta Terminal">
 </p>
 
 <p align="center">
-  <a href="https://github.com/Linxira-OS/linxira-zeta/releases"><img src="https://img.shields.io/badge/zeta-1.5.19-8B5CF6?style=flat-square" alt="Zeta 版本"></a>
+  <a href="https://github.com/Linxira-OS/linxira-zeta/releases"><img src="https://img.shields.io/badge/zeta-1.5.x-8B5CF6?style=flat-square" alt="Zeta 1.5.x"></a>
+  <a href="https://github.com/Linxira-OS/linxira-zeta/actions"><img src="https://img.shields.io/github/actions/workflow/status/Linxira-OS/linxira-zeta/ci.yml?style=flat-square" alt="CI"></a>
   <img src="https://img.shields.io/badge/runtime-Bun-black?style=flat-square&logo=bun&logoColor=white" alt="运行时：Bun">
   <img src="https://img.shields.io/badge/language-TypeScript-3178C6?style=flat-square&logo=typescript&logoColor=white" alt="语言：TypeScript">
   <img src="https://img.shields.io/badge/native-Rust-dea584?style=flat-square&logo=rust&logoColor=white" alt="原生：Rust">
-  <a href="https://github.com/Linxira-OS/linxira-zeta/actions"><img src="https://img.shields.io/github/actions/workflow/status/Linxira-OS/linxira-zeta/ci.yml?style=flat-square" alt="CI"></a>
+  <img src="https://img.shields.io/badge/Terminal-Apache--2.0-8B5CF6?style=flat-square" alt="Zeta Terminal：Apache-2.0">
   <a href="https://discord.gg/Tt4jpEb2xF"><img src="https://img.shields.io/badge/Discord-join-5865F2?style=flat-square&logo=discord&logoColor=white" alt="社区 Discord"></a>
 </p>
 
-[English](README.md) · **简体中文** · [社区 Discord](https://discord.gg/Tt4jpEb2xF)
+<p align="center">
+  <a href="./README.md">English</a> · <strong>简体中文</strong> · <a href="https://discord.gg/Tt4jpEb2xF">社区 Discord</a>
+</p>
 
-Zeta 是**终端优先**的 agent 工作区：编码 Agent（`zetacode`）、终端 IDE
-（`zetaide`）和 **Zeta Terminal**（`terminal/` 中的 Wave 分支）就是产品。
-Work Studio 和 Electron 桌面壳已退出发布；`zetacode serve` 保留为面向会话、
-远程客户端、Terminal 集成和少量高交互兜底页面（Team、Rooms、IM）的 headless 后端。
+**Zeta 是终端优先的 agent 工作区。** 编码 Agent
+（[`zetacode`](./packages/coding-agent)）、终端 IDE（[`zetaide`](./termide)）和
+**Zeta Terminal**（[`terminal/`](./terminal)）就是产品。Work Studio 和 Electron
+桌面壳已退出发布；`zetacode serve` 保留为面向会话、远程客户端、Terminal 集成和
+少量高交互兜底页面（Team、Rooms、IM）的 headless Host。
 
 它是 **agent 开发环境（ADE）**，不是带聊天侧栏的 IDE：会话是工作单元，每个面板
-都是 agent 可以使用的 surface。Linux 是首要平台，支持 Windows x64，不构建 macOS。
+都是 agent 可以使用的 surface。Linux 是首要平台；支持 Windows x64；不构建 macOS。
 不存在 Rust 桌面 UI。
 
-## 为什么是 Zeta
+## 你会得到什么
+
+| Surface | 是什么 | 从哪开始 |
+| --- | --- | --- |
+| **`zetacode`** | Agent CLI 与 TUI、一次性运行、ACP，以及机器级 Host（`serve`）。 | `npm i -g @linxiraos/zeta` |
+| **`zetaide`** | Rust 终端 IDE（vendored TermIDE）：文件、搜索、git diff、编辑器、面板。 | `npm i -g @linxiraos/ide` |
+| **Zeta Terminal** | 终端产品线：pane、PTY、内嵌 Chromium，以及开源的 TSP 呈现 host。 | [Terminal 发布页](https://github.com/Linxira-OS/linxira-zeta/releases) |
+
+每条命令都能独立运行，并带自己的 `--help`。它们通过 Host 会合，而不是把 Agent
+塞进 IDE 的聊天侧栏。
+
+## 当前状态，如实说
+
+**1.5.x 是当前可安装的产品线。1.6.0 正在准备中**，由 owner 决定发布时机：
+TSP 这一轮打磨签字之后才发，不按日期发。仅合并代码不会自动产生 release。
+
+**TSP 已经可用，但仍在打磨。** 因此 Zeta Terminal 默认用 **TUI** 启动
+`zetacode`；原生 TSP surface 需要显式开启：把 `agent:renderer` 设为 `tsp`
+（Settings → Terminal，或配置文件），然后打开新 pane。已有 pane 保持启动时的
+renderer。
+
+| Surface | TUI（默认） | TSP（可选） | 说明 |
+| --- | --- | --- | --- |
+| 对话与工具工作 | 内置 | **可用** | 中间工具会分组，显示当前目标和增删行数；只有固定在底部时对话才跟随尾部。 |
+| 模型、会话与恢复选择器 | 内置 | **可用** | Provider/模型名可读；行有分隔；子页面右上角有关闭控件。 |
+| 设置与 Runtime | 内置 | **可用** | 中英文实时切换；Runtime 的 IM 与 Two-Factor 页面已接回并本地化。 |
+| Git、slash 与对话框 | ANSI/TUI | **可用** | 分组键帽帮助、真实对话框按钮、焦点归属和 `/cd` 编辑。窄屏与分屏布局还会继续打磨。 |
+| 主题与透明度 | 内置 | **可用** | Host 暴露 scoped `--tsp-theme-*` token，TSP 与 TUI 调色板一致。 |
+| 拖动与窗口控件 | 内置 | **可用** | 选择器、设置和对话框可用 grip 拖动，双击复位；每个子页面都有 close。 |
+
+仍然粗糙的是交互细节，不是架构缺口：窄分屏、部分 native-only 关闭/快捷键路径，
+以及四个真实用户持续发现的边界情况。这些正是 1.6.0 的工作。完成之前，TUI 是安全
+默认，TSP 保持可选——不是隐藏的 Web UI 兜底。
+
+## TSP SDK
+
+协议由我们自己的 SDK 实现：
+[**Linxira-OS/TSP-sdk**](https://github.com/Linxira-OS/TSP-sdk) — MIT，提供 Rust
+（`tsp-sdk`）、Python（`tsp-sdk`）、Go（`github.com/Linxira-OS/TSP-sdk/go/tsp`）
+与 TypeScript（`@linxiraos/tsp`）库。Zeta Terminal 是它的第一个 host。
+
+SDK 跟随开放的 **Tern Surface Protocol** wire format。上游
+[`stencil-hq/tern-sdk`](https://github.com/stencil-hq/tern-sdk) 是规范与一致性
+oracle，不是我们作为 UI 发布的代码。SDK 更新不频繁；我们会定期同步选定的上游
+协议与特性改动，并在同一仓库维护 Zeta 自己的新增。程序只描述一次 UI；TSP host
+原生绘制，离开 TSP 时同一个程序回退纯文本。
+
+## 为什么是这个形状
 
 <p align="center">
   <img src="./assets/zeta-architecture.svg" alt="Zeta 架构：Terminal、zetacode 与 zetaide 共享一个 headless Host" width="920">
 </p>
 
-Zeta 与浏览器优先的 agent 工作区有四个刻意不同的选择：
+五个刻意选择：
 
 | 选择 | 产品中的含义 |
 | --- | --- |
-| **TSP 是呈现层** | Agent 描述一棵带类型的 surface 树；Zeta Terminal 托管并原生绘制，离开 TSP 终端时回退纯文本。默认路径里没有 Web 渲染器。 |
-| **一个 Host，多客户端** | `zetacode serve` 是机器级后端。CLI、TUI、ACP 客户端和 Zeta Terminal 连接同一会话与工具运行时，不再各自启动 agent。 |
+| **TSP 是呈现层** | Agent 描述一棵带类型的 surface 树；Zeta Terminal 托管并原生绘制。离开 TSP 终端时，同一个程序回退纯文本。默认路径里没有 Web 渲染器。 |
+| **一个 Host，多客户端** | `zetacode serve` 是机器级后端。CLI、TUI、ACP 客户端和 Zeta Terminal 连接同一会话与工具运行时，不再各自启动 Agent。 |
 | **终端就是工作区** | Zeta Terminal 组合 PTY、pane、TSP 页面和内嵌 Chromium。Agent 浏览器默认走该 Chromium 的 loopback CDP，而不是再开第二个浏览器进程。 |
-| **IDE 与 Agent 是平级** | `zetaide` 是 Rust 终端 IDE，`zetacode` 是 Agent；两者都能独立使用，通过 Host 会合，而不是把 Agent 塞进 IDE 的聊天侧栏。 |
+| **IDE 与 Agent 是平级** | `zetaide` 是 Rust 终端 IDE，`zetacode` 是 Agent；两者都能独立使用，通过 Host 会合。 |
+| **TSP 成熟前 TUI 优先** | 原生 surface 在像 TUI 一样稳定之前保持可选。这是质量决策，不是承认 TSP 方向错误。 |
 
 这些是产品边界，不是路线图承诺。运行时在 OMP `v19.3.0` 分叉；呈现层和 TSP host
 归 Zeta 所有。
 
 ## 安装
-
-### 应用
 
 ```sh
 # 编码 Agent：zetacode，以及 local-first 的 `zeta` 别名
@@ -63,49 +113,29 @@ bun add -g @linxiraos/zeta @linxiraos/ide
 ```
 
 `@linxiraos/editor` 是内置编辑器载荷，不是独立命令，由 `zetaide` 解析。Zeta
-Terminal 从 `terminal/` 单独发布为 release 资产，不是 npm bin。
+Terminal 从 [`terminal/`](./terminal) 单独发布为 release 资产，不是 npm bin。
 
-Zeta 运行时是 OMP **v19.3.0**（MIT）的下游分支。`zetaide` vendored
-[TermIDE](https://github.com/termide/termide) **0.49.0**。Zeta Terminal 是 Wave
-Terminal 的 Apache-2.0 分支，也是 Zeta 对 TSP 呈现协议的**开源实现**；上游闭源
-Tern/Studio 面是协议参考，不是代码上游。分支策略见
-[`terminal/ZETA-FORK.md`](./terminal/ZETA-FORK.md)。上游版权声明和许可证文本保留在
-[`LICENSE`](./LICENSE) 与 [`NOTICE`](./NOTICE)；逐树修改记录在
-[`THIRD-PARTY-NOTICES.txt`](./THIRD-PARTY-NOTICES.txt)。
+### Zeta Terminal 与一体化包
 
-## TSP 是呈现层
+从[发布页](https://github.com/Linxira-OS/linxira-zeta/releases)下载对应平台的
+Terminal 资产。Windows 与 Linux 包内含一个**版本匹配的 `zetacode`**，放在应用
+旁边（以及包内的 CLI 目录，供 shell 使用），所以 Terminal 不需要 npm，也不需要
+改 PATH。`ZETACODE_PATH` 仍是显式覆盖。服务器、脚本和其他客户端仍可直接使用
+独立的 `zetacode` 包。
 
-> 一个 TSP 协议已经能够在很多情况下做出非常完美的显示。现有很多 WebUI 的显示
-> 其实都没有使用 TSP 协议来得更轻巧快捷，会显得比较笨重。我们第一次使用 WebUI、
-> 后面又转了其他家的 WebApp 之后，严肃地发现，还是 TSP 协议能够发挥得更好。
+发布线相互独立：`zetacode` 用 `v*`，IDE 用 `zetaide-v*`，Terminal 用
+`zeta-terminal-v*`。Terminal 由自己的 workflow 构建和发布，不挂在 Agent 的
+tag 上。
 
-这是记录在案的产品规则：浏览器 UI 不是默认答案，新增浏览器 UI 本身不是进步。
-TSP 保持轻量呈现层；`zetacode serve` 保持 headless 后端。
-
-协议是由 Stencil 的 Tern SDK 定义的 **Tern Surface Protocol**：
-[`stencil-hq/tern-sdk`](https://github.com/stencil-hq/tern-sdk)，npm 包名
-[`@stencil-hq/tern`](https://www.npmjs.com/package/@stencil-hq/tern)。Zeta
-Terminal 是独立的开源 TSP host 和 renderer；SDK 只作为互操作与一致性 oracle，
-不是终端 UI。
-
-## 运行
+## 运行 Host
 
 `zetacode serve` 是 headless Host：它拥有面向 CLI 客户端和 Zeta Terminal 的机器级
 会话服务，不服务浏览器渲染器。后端模式**默认开启**：裸 `zetacode` 会连接可达的
 Host，只有没有 Host 时才回退到本地进程；显式 `--backend` / `--attach` 仍然
 fail closed。
 
-Zeta Terminal 在 `terminal/` 用自己的工具链构建；发布资产是 Linux
-AppImage/zip 和 Windows zip/exe；NixOS 只支持源码构建。Terminal 不是根 Bun
-workspace 成员。
-
-从源码 checkout：
-
-```sh
-bun install
-bun run build:native
-bun run dev
-```
+每个用户只有一个后端；重复启动是 no-op；客户端 attach 到同一会话。Autostart
+只对打包版开放，由 `backend.autostart` 控制，延迟三分钟，安装包不会静默打开它。
 
 ## 套件
 
@@ -115,9 +145,6 @@ bun run dev
 | `zeta` | `@linxiraos/zeta` | local-first 别名；裸启动保持 standalone |
 | `zetaide` | `@linxiraos/ide` | 终端 IDE（TermIDE，vendored Rust） |
 | Zeta Terminal | `terminal/` | 终端产品线（Wave 分支，TSP） |
-
-每条命令都能独立启动并带自己的 `--help`。Zeta Terminal 是 TSP 呈现面；
-headless Host 共享 CLI 的运行时和设置，把编码/编辑交给 `zetacode` 和 `zetaide`。
 
 <details>
 <summary><strong>npm 包地图</strong></summary>
@@ -145,14 +172,52 @@ headless Host 共享 CLI 的运行时和设置，把编码/编辑交给 `zetacod
 
 </details>
 
-## 覆盖
+## 1.6.0 做什么
 
-覆盖率会被测量和审查，但不设阈值门禁。基线（2026-11-03）、loaded-file
-注意事项和逐包指标见
-[仓库与开发](rep-docs/development.zh-CN.md#coverage)；维护者政策见
-[`.github/MAINTAINERS.md`](./.github/MAINTAINERS.md)。
+1.6.0 是 **TSP 质量过关**，不是第二条产品线。工作包括：
 
-## 文档
+- 把原生 surface 的交互细节（焦点、分屏/窄屏、关闭与拖动）打磨到不再需要特殊处理；
+- 过渡期间保持 TUI 默认、TSP 可选；
+- 让 Terminal 一体化包与其匹配的 `zetacode` 在 Linux 和 Windows 上成为无聊但
+  可复现的路径；
+- 保持双向实时本地化：slash 帮助、提示和 Runtime 页面。
+
+它**不会**带回浏览器优先的渲染器、Rust 桌面 UI 或 Work Studio 发布。那些面已经
+按决策归档，不是在等某次打磨。
+
+## 开发
+
+从源码 checkout：
+
+```sh
+bun install
+bun run build:native
+bun run dev
+```
+
+Terminal 有自己的工具链，不是根 Bun workspace 成员：
+
+```sh
+cd terminal
+npm install
+npm run build:prod
+```
+
+用一条命令组装便携全家桶（打包好的 Terminal、匹配的 `zetacode`、`zetaide` 与
+编辑器载荷），生成 manifest，可选 zip：
+
+```sh
+bun scripts/build-all-in-one.ts --terminal <packaged-zeta-terminal-dir> --zip
+```
+
+常用检查：
+
+```sh
+bun check          # 仓库检查（用它，不要用 tsc）
+bun run test:rs    # Rust 测试（nextest + doctest）
+```
+
+## 文档与覆盖率
 
 - [产品与平台](./rep-docs/product.zh-CN.md) — 套件、Zeta Terminal、编码 Agent、
   ADE 模型、能力与平台支持。
@@ -164,6 +229,11 @@ headless Host 共享 CLI 的运行时和设置，把编码/编辑交给 `zetacod
   运维和扩展作者。
 - [`document/`](./document/) — **内部工程文档**，永不打包：架构、ADR、路线图、
   同步台账和发布流程。
+
+覆盖率会被测量和审查，但不设阈值门禁。基线（2026-11-03）、loaded-file
+注意事项和逐包指标见
+[仓库与开发](./rep-docs/development.zh-CN.md#coverage)；维护者政策见
+[`.github/MAINTAINERS.md`](./.github/MAINTAINERS.md)。
 
 ## 贡献与安全
 
@@ -220,4 +290,4 @@ Zeta 按路径分成两种许可证：
 [`THIRD-PARTY-NOTICES.txt`](./THIRD-PARTY-NOTICES.txt)。Zeta 的版权行只标注
 Zeta 的修改和新增；上游声明和许可证文本对上游部分继续有效。许可证文本不作翻译。
 
-**简体中文** · [English](README.md)
+**简体中文** · [English](./README.md)
