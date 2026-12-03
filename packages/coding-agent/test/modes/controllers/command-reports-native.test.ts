@@ -133,7 +133,7 @@ describe("command reports in Tern", () => {
 		// The peer is a narrow pane (under 100 columns): a centered sheet this tall fills it.
 		expect(overlay.p).toEqual({
 			role: "zeta.overlay.hotkeys",
-			head: "Keyboard shortcuts",
+			head: "Keyboard Shortcuts",
 			anchor: "center",
 			size: "full",
 			modal: true,

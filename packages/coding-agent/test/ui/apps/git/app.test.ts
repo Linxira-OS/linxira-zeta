@@ -152,9 +152,9 @@ it("draws the shortcuts as bare text over four fifths of the screen, hiding the 
 		term.feed("?");
 		await term.waitFor(screen => screen.some(row => row.includes("Move the selection")));
 		const screen = term.screen();
-		const at = screen.findIndex(row => row.includes("Keyboard shortcuts"));
+		const at = screen.findIndex(row => row.includes("Keyboard Shortcuts"));
 		// 112 of 140 columns, centered: no frame around the text, blank to the sheet's right edge.
-		expect(screen[at]!.slice(14, 126).trimEnd()).toBe(" Keyboard shortcuts");
+		expect(screen[at]!.slice(14, 126).trimEnd()).toBe(" Keyboard Shortcuts");
 		expect(screen.some(row => row[14] === "╭" || row[14] === "│")).toBe(false);
 		const move = screen.find(row => row.includes("Move the selection"))!;
 		expect(move.slice(14, 126).trim()).toBe("↑ ↓      Move the selection");
@@ -279,7 +279,8 @@ it("sends Tern the toolbar and sidebar as buttons whose clicks stage and close",
 	expect(ui.node("button", "stage-file").p).toMatchObject({ text: "Unstage file", title: "Unstage fixture.txt" });
 	expect(ui.node("button", "unstage-all").p.text).toBe("Unstage all");
 
-	ui.click("button", "close");
+	// Tern's surface draws the page close; the app does not add a second toolbar close.
+	ui.type("q");
 	await closed;
 	expect(ui.shell.overlays.open()).toBe(false);
 });

@@ -2250,7 +2250,9 @@ export class SelectorController {
 								try {
 									keepOpen = !(await onSelectSession(session));
 								} catch (error) {
-									keepOpen = true;
+									// A rejected switch has already left the source session intact; the
+									// selector closes so the user sees the error and gets the editor back.
+									keepOpen = false;
 									this.ctx.showError(error instanceof Error ? error.message : String(error));
 								} finally {
 									if (keepOpen) locked.set(false);
