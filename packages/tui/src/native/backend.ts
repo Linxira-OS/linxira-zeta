@@ -575,7 +575,9 @@ export class NativeBackend {
 					(node.kind === "overlay" && "modal" in props && props.modal === true))
 			);
 		});
-		if (modal && !path.includes(modal)) return;
+		// A focus request is how a click on a docked field moves the keys back to it; the
+		// docked settings sheet leaves the composer visible, so do not trap it as a modal.
+		if (event.ev !== "focus" && modal && !path.includes(modal)) return;
 		if (event.ev === "paste") {
 			if (!this.#connection?.hasFeature("zeta-input")) return;
 			const field = path.at(-1)!;

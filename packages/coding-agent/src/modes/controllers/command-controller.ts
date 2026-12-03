@@ -143,6 +143,9 @@ const TERN_FORK_UNCONFIRMED: Partial<Record<TernErrorKind, true>> = { closed: tr
 /** Rows `/session` spends on the builds that wrote the session, including the elision row. */
 const MAX_LISTED_BUILDS = 5;
 
+/** A docked report stays compact; longer bodies scroll instead of pushing the transcript up. */
+const INLINE_REPORT_ROWS = 8;
+
 function formatCreditValue(value: number): string {
 	return value.toLocaleString(undefined, { maximumFractionDigits: 4 });
 }
@@ -302,7 +305,12 @@ export class CommandController {
 				focused: () => placement() === "page" || placement() === "sheet",
 				maxRows: () => {
 					const at = placement();
-					return at === "page" ? size().rows : at === "inline" ? this.ctx.commandReportRows() : undefined;
+					const inlineLimit = this.ctx.commandReportRows();
+					return at === "page"
+						? size().rows
+						: at === "inline" && inlineLimit !== undefined
+							? Math.min(inlineLimit, INLINE_REPORT_ROWS)
+							: undefined;
 				},
 				onClose: () => this.#closeReportSheet(),
 			}) as UiNode,
