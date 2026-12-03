@@ -19,7 +19,7 @@
   <strong>English</strong> · <a href="./README.zh-CN.md">简体中文</a> · <a href="https://discord.gg/Tt4jpEb2xF">Community Discord</a>
 </p>
 
-**Zeta is a terminal-first agent workspace.** The coding agent
+Zeta is a **terminal-first** agent workspace. The coding agent
 ([`zetacode`](./packages/coding-agent)), the terminal IDE
 ([`zetaide`](./termide)) and **Zeta Terminal** ([`terminal/`](./terminal)) are
 the product. Work Studio and the Electron desktop shell are retired from
@@ -103,8 +103,7 @@ Five choices are deliberate:
 | **The IDE and the agent are peers** | `zetaide` is a Rust terminal IDE; `zetacode` is the agent. Both stay usable alone and meet through the Host. |
 | **TUI first while TSP matures** | The native surface is opt-in until it is as boring as the TUI. This is a product quality decision, not an admission that TSP is the wrong direction. |
 
-These are product boundaries, not roadmap claims. The runtime is forked at OMP
-`v19.3.0`; the presentation layer and the TSP host are Zeta-owned.
+These are product boundaries, not roadmap claims. The runtime is forked at OMP **v19.3.0**; the presentation layer and the TSP host are Zeta-owned.
 
 ## Collaboration and planning
 
