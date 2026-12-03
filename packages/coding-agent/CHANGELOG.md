@@ -1,5 +1,7 @@
 ## [Unreleased]
 
+## [1.5.21] - 2026-12-03
+
 - Zeta Terminal's terminal cog menu defaults **Agent rendering** to TUI and can opt into TSP from the same menu (new panes; the default path sets `PI_TUI_NATIVE=0`) and switches the interface language between English and 中文. A first run follows the system language. The packaged Terminal carries a matching `zetacode` and prefers it over PATH, so no npm uninstall is required.
 - Settings → Runtime → Identity (two-factor) and IM pages are mounted again and follow the selected language, including status rows, hints, choice labels and dynamic instance/conversation summaries.
 - Zeta Terminal keeps input focus in the visible conversation. Model search and effort controls work with the keyboard and pointer, and live subagent rows open a dedicated Activity page. See ADR 0110 for the input contract.
@@ -9,13 +11,6 @@
 - TSP panels consume the active light/dark palette and session accent, blend transparent backgrounds, and fit narrow pickers, Git toolbars and slash descriptions without horizontal page scroll. Picker, Git and expanded tool rows carry table separators, and the open Settings window keeps switching labels and descriptions live after an upstream merge.
 - Attached Resume switches between backend sessions. `/cd` changes the directory for new work while background jobs keep their launch directory and deliver results to their original session. See ADR 0088.
 - Correction to the 19.3.0 notes. The right sidebar is available through `/sidebar`. It is off by default.
-
-## [1.5.20] - 2026-12-01
-
-### Fixed
-
-- Added `/strategy` prompt-only review, QA, speed, delete-half, and gremlin directives.
-- Restored title usage accounting, restart safety, shell termination, MCP host lifecycle, and singleton-bucket contracts.
 
 ## [19.3.0] - 2026-11-28
 
@@ -175,6 +170,13 @@
 ## [19.2.0] - 2026-11-25
 
 - `zetacode update` backs up a retired workbench `zeta` launcher before npm takes the bin, so upgrading from 1.5.x no longer fails with `EEXIST`; foreign launchers still fail closed.
+
+## [1.5.20] - 2026-12-01
+
+### Fixed
+
+- Added `/strategy` prompt-only review, QA, speed, delete-half, and gremlin directives.
+- Restored title usage accounting, restart safety, shell termination, MCP host lifecycle, and singleton-bucket contracts.
 
 ## [1.5.19] - 2026-11-30
 

@@ -1,14 +1,10 @@
 ## [Unreleased]
 
+## [1.5.21] - 2026-12-03
+
 ### Changed
 
 - Maintained memory lifecycle compatibility for the 1.5.21 runtime.
-
-## [1.5.20] - 2026-12-01
-
-### Fixed
-
-- Restored cwd-move memory lifecycle, warnings, and extraction projections.
 
 ## [19.3.0] - 2026-11-28
 
@@ -26,6 +22,12 @@
 ### Fixed
 
 - Improved diagnostics when a configured embedding provider fails, making provider errors visible in logs while preserving the existing fallback behavior.
+
+## [1.5.20] - 2026-12-01
+
+### Fixed
+
+- Restored cwd-move memory lifecycle, warnings, and extraction projections.
 
 ## [1.5.19] - 2026-11-30
 

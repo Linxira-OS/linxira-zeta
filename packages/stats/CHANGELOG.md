@@ -1,14 +1,10 @@
 ## [Unreleased]
 
+## [1.5.21] - 2026-12-03
+
 ### Changed
 
 - Maintained activity history and lock-safe database migration behavior for 1.5.21.
-
-## [1.5.20] - 2026-12-01
-
-### Fixed
-
-- Restored activity history loading and lock-safe database migration.
 
 ## [19.3.0] - 2026-11-28
 
@@ -54,6 +50,12 @@
 ### Changed
 
 - Version 1.5.18 lockstep release; no package-specific source change.
+
+## [1.5.20] - 2026-12-01
+
+### Fixed
+
+- Restored activity history loading and lock-safe database migration.
 
 ## [1.5.19] - 2026-11-30
 
