@@ -41,8 +41,9 @@ field in the store. See `docs/tools/board.md` for the full input contract.
 ## File format
 
 Every card is one file named after its id (the file stem). The file is the only
-source of truth: the GUI page, the TUI page, the IDE page and the gateway all
-read and write these files, so a card can always be edited in a text editor.
+source of truth: the built-in tool, the TermIDE board panel and the web gateway
+all read and write these files, so a card can always be edited in a text
+editor.
 
 ```markdown
 ---
@@ -117,18 +118,20 @@ file exists but does not parse, and 500 for a filesystem failure.
 
 ## Panels
 
-- **GUI**: right column → 看板. Three columns; click a card to edit it (title,
-  column, assignee, tags, due, body), use `←`/`→` to move a card, `+` in a
-  column to create one. Saves write the card's own file.
-- **TUI**: `Alt+K` (or Pane → 🗂 Board). `j`/`k` select, `h`/`l` (or space)
-  move the card between columns, `e` edits the title inline, `r` re-reads. The
-  page re-reads at most once a second while visible.
-- **IDE page**: `Ctrl+T` in the IDE page's lower-left pane shows the same
-  board, grouped by column; `h`/`l` move, `Enter` opens the card file in the
-  editor.
+The current visual surface is the **TermIDE board panel**
+(`termide/crates/panel-ide/src/board.rs`). `Ctrl+T` shows it in the lower-left
+pane; `j`/`k` select, `h`/`l` (or space) move the selected card between
+columns, `Enter` opens the card file, and `r` re-reads. It writes the same card
+files through its own parser. There is no drag-and-drop board.
 
-All three read and write the same card format: the Rust panel implements it in
-`termide/crates/panel-ide/src/board.rs`, while the TypeScript side lives in
-`packages/coding-agent/src/tools/board-store.ts` and is used by the gateway
-routes (`packages/coding-agent/src/server/web-gateway/board.ts`) and the
-built-in `board` tool, so the formats cannot drift.
+The retired prototypes are not part of the current product and are not built:
+the GUI/TUI board pages in `retired/zetawork/` and the read-only board tab in
+the retired web app (`retired/web-app/src/studio/TeamWorkspacePage.tsx`). They
+must not be resurrected. No current UI calls `POST /api/board/<id>/move`; that
+route and the built-in `board` tool are the scriptable write surfaces.
+
+The TypeScript side lives in `packages/coding-agent/src/tools/board-store.ts`
+and is used by the gateway routes
+(`packages/coding-agent/src/server/web-gateway/board.ts`) and the built-in
+`board` tool. TermIDE's Rust panel implements the same file format, so a card
+written by either surface stays readable and editable in the other.
