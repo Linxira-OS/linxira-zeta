@@ -23,6 +23,10 @@ import {
 	type MediaRef,
 } from "./model/state";
 
+/** Mutation rejection for a Team base repository, which is a shared review target. */
+export const READ_ONLY_BASE_REPOSITORY_MESSAGE =
+	"Base repository checkouts are read-only in Team review. Open a worktree to make changes.";
+
 /** SHA of git's canonical empty tree: diff base for a root commit. */
 const EMPTY_TREE = "4b825dc642cb6eb9a060e54bf8d69288fbee4904";
 /** Files larger than this render as a placeholder instead of a diff. */
@@ -222,6 +226,8 @@ export class GitModel {
 	readonly #repo: VcsGitRepo;
 	/** Resolved SHA when the TUI is pinned to one commit (`zetacode git <rev>`). */
 	readonly pinnedSha: string | null;
+	/** Team base repositories open for review only: every mutation is rejected. */
+	readonly readOnly: boolean;
 	branch: string | null = null;
 	unstaged: ChangedFile[] = [];
 	staged: ChangedFile[] = [];
@@ -231,10 +237,15 @@ export class GitModel {
 	#headFilesLoad: Promise<boolean> | null = null;
 	#lfsMediaDir: Promise<string | null> | null = null;
 
-	constructor(cwd: string, options: { pinnedSha?: string } = {}) {
+	constructor(cwd: string, options: { pinnedSha?: string; readOnly?: boolean } = {}) {
 		this.cwd = cwd;
 		this.#repo = vcs.requireGit(cwd);
 		this.pinnedSha = options.pinnedSha ?? null;
+		this.readOnly = options.readOnly === true;
+	}
+
+	#assertWritable(): void {
+		if (this.readOnly) throw new Error(READ_ONLY_BASE_REPOSITORY_MESSAGE);
 	}
 
 	/** True when the working tree and index carry no changes. */
@@ -695,11 +706,13 @@ export class GitModel {
 
 	/** Stage the given files (or everything when omitted). */
 	async stage(files?: readonly ChangedFile[]): Promise<void> {
+		this.#assertWritable();
 		await this.#repo.stageFiles(files?.map(file => file.path) ?? []);
 	}
 
 	/** Unstage the given files (or everything when omitted). */
 	async unstage(files?: readonly ChangedFile[]): Promise<void> {
+		this.#assertWritable();
 		await this.#repo.unstage(files?.map(file => file.path) ?? []);
 	}
 
@@ -710,6 +723,7 @@ export class GitModel {
 	 * edits on the same path. Conflicted entries are skipped.
 	 */
 	async discard(files: readonly ChangedFile[]): Promise<void> {
+		this.#assertWritable();
 		const worktree: string[] = [];
 		const untracked: string[] = [];
 		const staged: string[] = [];
@@ -733,10 +747,12 @@ export class GitModel {
 
 	/** Create (or amend) a commit from the staged changes. */
 	async commit(message: string, options: { amend?: boolean } = {}): Promise<void> {
+		this.#assertWritable();
 		await this.#repo.commitCreate(message, { amend: options.amend });
 	}
 	/** Apply a patch to the index (`cached`) and/or worktree; `reverse` undoes it. */
 	async applyPatch(patchText: string, options: { cached?: boolean; reverse?: boolean } = {}): Promise<void> {
+		this.#assertWritable();
 		if (!patchText.trim()) return;
 		await this.#repo.applyPatch(patchText, options);
 	}
