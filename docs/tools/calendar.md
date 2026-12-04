@@ -4,22 +4,30 @@
 
 ## Status
 
-**IMPLEMENTED on `main` (PR #261); not yet in a tagged release.** The built-in
-tool writes `.zeta/calendar/events/<id>.json` in the session's project and has
-no path/cwd input, so projects stay isolated. Top-level sessions receive it by
+**Implemented and shipped** (first tagged release: v1.5.0). The built-in tool
+writes `.zeta/calendar/events/<id>.json` in the session's project and has no
+path/cwd input, so projects stay isolated. Top-level sessions receive it by
 default; a subagent receives it only with an explicit `calendar` grant.
 
-There is **no Work Studio calendar UI**: the Studio Team prototype
-(`retired/web-app/src/studio/team/TeamPage.tsx`) has a fixture-only Calendar view, and
-the gateway exposes no calendar route. The tool is the supported surface; see
-the sibling [`board`](./board.md) tool for the other project-scoped built-in
-with a gateway/panel surface.
+There is **no email import**: neither this tool nor the gateway reads mail,
+`.eml`/mbox files, or an external calendar feed. Events exist only when created
+through this tool (or written by hand into the events store). The retired web
+app has separate Mail and Calendar tabs that read `mail/*.eml` and
+`.zeta/calendar/events`; it does not convert one into the other and is not part
+of the current product.
+
+There is **no calendar UI in the current product**, and the gateway exposes no
+calendar route. The retired web app
+(`retired/web-app/src/studio/TeamWorkspacePage.tsx`) has a read-only Calendar
+tab over the same events directory; it is not built or shipped. The tool is the
+supported surface; see the sibling [`board`](./board.md) tool for the other
+project-scoped built-in with a gateway/panel surface.
 
 ## Source
 
 - Entry: `packages/coding-agent/src/tools/calendar.ts`
 - Model-facing prompt: `packages/coding-agent/src/prompts/tools/calendar.md`
-- Registration: `packages/coding-agent/src/tools/index.ts` (`BUILTIN_TOOLS.calendar`), `packages/coding-agent/src/tools/builtin-names.ts`
+- Registration: `packages/coding-agent/src/tools/registry.ts` (`BUILTIN_TOOLS.calendar`), `packages/coding-agent/src/tools/builtin-names.ts`
 
 ## Storage
 

@@ -38,7 +38,7 @@ defines them so they are not used interchangeably.
 | Session origin | **IMPLEMENTED** | Optional `origin` header (`im` + channel/chat/bot session/agent/binding/workspace alias); absent means `local`; legacy `relay` / `bot` / `draft` tags remain the fallback |
 | IM visibility in local lists | **IMPLEMENTED** (local surfaces) / **PLANNED** (binding-scoped mobile) | Work Studio, History, the resume picker, and `history.list` hide IM conversations by default behind an explicit IM / Bot filter; alias labels replace absolute cwds. A mobile client scoped to one binding is planned |
 | Context rotation | **PARTIAL** | A committed compaction starts a new JSONL sibling linked by `continuationOf`; JSONL is still not size-capped; `/handoff` summarizes in place; `/rotate` plus archive-and-link is planned |
-| Board and calendar tools | **IMPLEMENTED** | Both are built-in and project-scoped; subagents receive them only by explicit profile opt-in. No Work Studio calendar page |
+| Board and calendar tools | **IMPLEMENTED** | Both are built-in and project-scoped; subagents receive them only by explicit profile opt-in. No current calendar UI or gateway calendar route |
 
 ## 1. Runtime roles
 
@@ -222,9 +222,10 @@ the project may use.
   [tools/board.md](./tools/board.md).
 - The calendar is file-backed event storage with list/get/create/update/delete;
   see [tools/calendar.md](./tools/calendar.md).
-- The Work Studio **calendar UI is not implemented**. Calendar access is the
-  tool/API only. Having the board and calendar tools does not make either one
-  Team mode.
+- The current product has **no calendar UI and no gateway calendar route**;
+  calendar access is the built-in tool only. The retired web app's read-only
+  Calendar tab is not built or shipped. Having the board and calendar tools
+  does not make either one Team mode.
 
 ## 5. IM routing rules
 
