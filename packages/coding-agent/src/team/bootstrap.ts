@@ -602,13 +602,16 @@ export async function planTeamBootstrap(
 	);
 
 	if (mode === "team") {
+		const existingMarker = fs.existsSync(teamMarkerPath(root));
 		addCheck(
 			checks,
 			errors,
 			warnings,
 			"team.marker-absent",
-			!fs.existsSync(teamMarkerPath(root)),
-			`no marker at ${teamMarkerPath(root)}`,
+			!existingMarker,
+			existingMarker
+				? `marker already exists at ${teamMarkerPath(root)}; open that Team instead of initializing a new one`
+				: `no marker at ${teamMarkerPath(root)}`,
 		);
 		addCheck(
 			checks,
@@ -628,13 +631,16 @@ export async function planTeamBootstrap(
 			git === null && !fs.existsSync(path.join(root, ".git")),
 			git ? `inside Git repository ${git.info().repoRoot}` : "not a Git repository",
 		);
+		const rootAgents = fs.existsSync(path.join(root, "AGENTS.md"));
 		addCheck(
 			checks,
 			errors,
 			warnings,
 			"root.ownerless.no-agents-md",
-			!fs.existsSync(path.join(root, "AGENTS.md")),
-			"no root AGENTS.md",
+			!rootAgents,
+			rootAgents
+				? `AGENTS.md exists at ${path.join(root, "AGENTS.md")}; the Team root must stay ownerless`
+				: "no root AGENTS.md",
 		);
 		const nested = nestedGitEntries(root);
 		addCheck(
