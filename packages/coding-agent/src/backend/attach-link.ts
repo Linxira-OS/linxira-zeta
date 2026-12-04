@@ -1087,6 +1087,7 @@ export class BackendAttachLink {
 			this.#ctx.goalModePaused = !enabled && goal?.status === "paused";
 		}
 		if (mode === "vibe") this.#ctx.vibeModeEnabled = enabled;
+			this.#ctx.statusLine.setTeamMode?.(enabled);
 		this.#ctx.updateEditorBorderColor();
 	}
 
