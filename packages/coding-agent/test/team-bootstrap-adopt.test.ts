@@ -4,6 +4,7 @@ import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
 import { applyTeamBootstrap, planTeamBootstrap, rollbackBootstrapRun } from "../src/team/bootstrap";
+import { diagnoseTeam } from "../src/team/doctor";
 
 let tempRoot = "";
 
@@ -73,6 +74,9 @@ describe("team bootstrap adoption", () => {
 		expect(fs.existsSync(path.join(api, ".git"))).toBe(true);
 		expect(fs.existsSync(path.join(api, ".zeta", "team-member.json"))).toBe(true);
 		expect(fs.existsSync(path.join(worker, ".zeta", "team-member.json"))).toBe(true);
+
+		const report = await diagnoseTeam({ teamRoot: root, dbPath });
+		expect(report.ok).toBe(true);
 
 		const rollback = await rollbackBootstrapRun(result.run.runId, { dbPath });
 		expect(rollback.errors).toEqual([]);
