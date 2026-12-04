@@ -57,7 +57,13 @@ export interface ChannelInstanceConfig {
 	agentProfile: string;
 	allow: { peers: string[]; users?: string[] };
 	credentials: Record<string, unknown>;
-	options?: { peerTokens?: Record<string, string> };
+	options?: {
+		peerTokens?: Record<string, string>;
+		/** Feishu group receive policy; `all` needs `im:message.group_msg`. */
+		groupMode?: "mention" | "all";
+		/** Feishu: answer messages authored by other bots. Default false. */
+		respondToBots?: boolean;
+	};
 }
 
 export type ImTarget = { kind: "workspace"; workspace: "main" | string };
@@ -372,6 +378,24 @@ export function validateChannelInstances(value: unknown, profiles: readonly ImAg
 		const users = strings(allowRec.users, `${p}.allow.users`, issues, { optional: true });
 		const credentials = record(rec.credentials) ?? {};
 		const optionsRec = record(rec.options);
+		const options: NonNullable<ChannelInstanceConfig["options"]> = {};
+		if (optionsRec && record(optionsRec.peerTokens)) {
+			options.peerTokens = optionsRec.peerTokens as Record<string, string>;
+		}
+		if (optionsRec?.groupMode !== undefined) {
+			if (optionsRec.groupMode === "mention" || optionsRec.groupMode === "all") {
+				options.groupMode = optionsRec.groupMode;
+			} else {
+				issues.push({ path: `${p}.options.groupMode`, message: 'expected "mention" or "all"' });
+			}
+		}
+		if (optionsRec?.respondToBots !== undefined) {
+			if (typeof optionsRec.respondToBots === "boolean") {
+				options.respondToBots = optionsRec.respondToBots;
+			} else {
+				issues.push({ path: `${p}.options.respondToBots`, message: "expected a boolean" });
+			}
+		}
 		if (id && isPlatform(rec.platform) && label && agentProfile && profileIds.has(agentProfile)) {
 			instances.push({
 				id,
@@ -382,9 +406,7 @@ export function validateChannelInstances(value: unknown, profiles: readonly ImAg
 				agentProfile,
 				allow: { peers, ...(users.length > 0 ? { users } : {}) },
 				credentials,
-				...(optionsRec && record(optionsRec.peerTokens)
-					? { options: { peerTokens: optionsRec.peerTokens as Record<string, string> } }
-					: {}),
+				...(Object.keys(options).length > 0 ? { options } : {}),
 			});
 		}
 	}

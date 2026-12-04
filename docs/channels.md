@@ -230,6 +230,52 @@ button per channel, disabled while a check runs, showing 未验证 while empty,
 and asks a running `serve` to restart its channels. A blank secret re-validates
 the stored one.
 
+## Feishu / Lark context and group policy
+
+Feishu events carry `thread_id`, `root_id`, `parent_id`, `create_time`,
+`sender.sender_type`, and `mentions[]`. The adapter preserves them on the
+inbound message (`threadId`, `rootMessageId`, `replyToMessageId`, `senderType`,
+`mentions`) and, for a reply or thread message, fills `replyContext` with the
+quoted message (`im.message.get`) or up to 20 thread messages
+(`im.message.list`) before the agent sees the prompt. A failed lookup is kept
+as `[quoted message unavailable: …]` or `[thread context unavailable: …]`, so
+the agent knows context was lost instead of silently answering the wrong
+message.
+
+Outbound answers reply to the originating message with `im.message.reply`
+(and `reply_in_thread` when the inbound message belongs to a thread); ordinary
+sends still use `im.message.create`.
+
+Group messages are **@bot-only by default**. The adapter answers a group
+message only when it mentions the bot or replies to a bot message. An explicit
+`all` policy is available in `web.yml`:
+
+```yaml
+channels:
+  instances:
+    - id: feishu-main
+      platform: feishu
+      # ... credentials, allow, agentProfile ...
+      options:
+        groupMode: all # omit or "mention" for @bot-only
+        respondToBots: false
+```
+
+`groupMode: all` requires the app permission `im:message.group_msg` (or
+`im:message.group_msg.include_bot:read` when other bots must be received) and
+the corresponding **Receive messages** event subscription; without it Feishu
+never pushes unmentioned group messages. The default mention policy needs
+`im:message.group_at_msg`/`im:message.group_at_msg:readonly`. Messages authored
+by other bots are ignored unless `respondToBots: true`, which also requires an
+`include_bot` permission. The bot's own `open_id` is resolved via
+`/open-apis/bot/v3/info`; `FeishuChannelOptions.botOpenId` can pin it for
+deployments where that lookup is unavailable.
+
+Rich `post` content (including `content_v2`) is flattened to readable text;
+images/files/audio/video are stored in the instance inbox, and unsupported
+message types keep a readable `[Feishu <type> message …]` marker rather than
+being dropped.
+
 ## Discord and QQ
 
 Both channels are **deny-by-default**: a token/endpoint alone is not enough,

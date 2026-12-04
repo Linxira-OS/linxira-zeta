@@ -31,6 +31,20 @@ export interface ChatImage {
 
 export type AttachmentKind = "image" | "file" | "audio" | "video";
 
+/** One user mentioned by an inbound message. */
+export interface InboundMention {
+	/** Platform placeholder, e.g. Feishu's `@_user_1`. */
+	key?: string;
+	/** Resolved platform user id (the most specific id the platform reported). */
+	id?: string;
+	/** Which id namespace {@link id} belongs to. */
+	idType?: "open_id" | "user_id" | "union_id";
+	/** Display name, when the platform provides one. */
+	name?: string;
+	/** Whether the mention targets a user or a bot. */
+	type?: "user" | "bot";
+}
+
 /** One inbound file. `path` is set when the adapter stored a local copy. */
 export interface InboundAttachment {
 	kind: AttachmentKind;
@@ -55,12 +69,24 @@ export interface InboundMessage {
 	threadId?: string;
 	/** Display name, when the platform provides one. */
 	senderName?: string;
-	/** Text the user sent, with mentions and reply markers removed. */
+	/** Text the user sent, with the bot's own @ and reply markers removed. */
 	body: string;
 	/** Stable platform message id used for dedupe and reply correlation. */
 	messageId?: string;
 	/** Platform message id this message replies to, when it is a reply. */
 	replyToMessageId?: string;
+	/** Root message id when the platform separates a reply chain into a thread. */
+	rootMessageId?: string;
+	/** Author kind the platform reported; bot messages are filtered by default. */
+	senderType?: "user" | "bot";
+	/** Users mentioned by the message, with the platform's mention metadata. */
+	mentions?: readonly InboundMention[];
+	/**
+	 * Quoted message or thread history rendered as prompt context. Adapters set
+	 * this when the platform does not include the quoted text inline; a failed
+	 * fetch keeps an explicit unavailable marker here instead of dropping it.
+	 */
+	replyContext?: string;
 	attachments?: readonly InboundAttachment[];
 	/**
 	 * Extra identities an allowlist may match against, e.g. Discord's

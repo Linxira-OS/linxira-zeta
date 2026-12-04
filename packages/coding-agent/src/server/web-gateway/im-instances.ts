@@ -56,10 +56,17 @@ function maskedInstances(instances: readonly ChannelInstanceConfig[]): unknown[]
 					: instance.credentials[key],
 			]),
 		),
-		...(instance.options?.peerTokens
+		...(instance.options
 			? {
 					options: {
-						peerTokens: Object.fromEntries(Object.keys(instance.options.peerTokens).map(peer => [peer, "••••"])),
+						...instance.options,
+						...(instance.options.peerTokens
+							? {
+									peerTokens: Object.fromEntries(
+										Object.keys(instance.options.peerTokens).map(peer => [peer, "••••"]),
+									),
+								}
+							: {}),
 					},
 				}
 			: {}),

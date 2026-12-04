@@ -25,15 +25,33 @@ package directly (no channel listeners exist outside a `ZetaServer`).
   message it was started for, and Studio/attach turns on the same session
   never consume an IM reply slot.
 
-## Feishu / Lark inbound media
+## Feishu / Lark inbound context and media
 
-Text, image, and file events reach the same inbound session route. Image and
-file resources are fetched with the bot's SDK client and streamed into the
-instance's `channels-inbox/<instance>/<message-id>` directory. The shared
-attachment byte cap is 100 MiB; a failed or oversized download reaches the
-agent as an unavailable attachment, without a partial file or a fabricated
-download URL. Missing resource keys and disabled storage are also explicit
-attachment failures. Other Feishu message types are rejected with a warning.
-This does not add outbound file support or change secret storage (ADR-0030).
-The additive authenticated-source API is proposed in
+Text, rich `post` (including `content_v2`), image, file, audio, video, and
+media events reach the same inbound session route. Media resources are fetched
+with the bot's SDK client and streamed into the instance's
+`channels-inbox/<instance>/<message-id>` directory. The shared attachment byte
+cap is 100 MiB; a failed or oversized download reaches the agent as an
+unavailable attachment, without a partial file or a fabricated download URL.
+Missing resource keys and disabled storage are also explicit attachment
+failures. Unsupported types keep a readable `[Feishu <type> message …]` marker
+instead of being dropped silently. This does not add outbound file support or
+change secret storage (ADR-0030). The additive authenticated-source API is
+proposed in
 [ADR-0065](../../document/adr/0065-feishu-bounded-inbound-resources.md).
+
+Thread and reply ids (`thread_id`, `root_id`, `parent_id`), `create_time`,
+`sender.sender_type`, and `mentions[]` are carried on `InboundMessage`
+(`threadId`, `rootMessageId`, `replyToMessageId`, `senderType`, `mentions`,
+`replyContext`). On a reply or thread message the adapter fetches the quoted
+message (`im.message.get`) or bounded thread history (`im.message.list`, up to
+20 messages) and prepends it to the prompt; a failed fetch becomes an explicit
+`[quoted message unavailable: …]` / `[thread context unavailable: …]` marker.
+Outbound replies use `im.message.reply` with `reply_in_thread` for thread
+replies and a fresh `uuid`; non-replies still use `im.message.create`.
+
+Group messages default to @bot-only (`options.groupMode: "mention"`). An
+explicit `options.groupMode: "all"` answers every group message and requires
+the app permission `im:message.group_msg` (and the matching event-subscription
+scope). Messages authored by other bots are ignored unless
+`options.respondToBots: true`.
