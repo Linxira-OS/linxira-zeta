@@ -28,7 +28,17 @@ export const GUIDE_REQUIRED_MARKERS = [
 	"detectLocale",
 	"term-model.ts",
 	"SetConfigOption",
+	"languageLabel",
+	"LANGUAGE_LABEL_KEYS",
+	"agentLanguageToLocale",
+	"localeToAgentLanguage",
+	"syncLocaleFromAgentLanguage",
+	"LOCALE_AGENT_TAGS",
+	"modes/acp/acp-agent.ts",
+	"notifyConfigChanged",
+	"aipanel",
 	"check-i18n-consistency.ts",
+	"check-i18n-guide.ts",
 	"terminal/frontend/i18n/index.test.ts",
 ] as const;
 

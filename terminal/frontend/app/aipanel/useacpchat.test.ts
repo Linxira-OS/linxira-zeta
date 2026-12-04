@@ -1,7 +1,8 @@
 // Copyright 2026, Command Line Inc.
 // SPDX-License-Identifier: Apache-2.0
 
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { getLocale, setLocale } from "../../i18n";
 
 const mocks = vi.hoisted(() => ({
     PanelCancel: vi.fn(async () => {}),
@@ -76,6 +77,8 @@ async function beginChat(): Promise<AcpPanelChat> {
 }
 
 describe("AcpPanelChat panel state", () => {
+    afterEach(() => setLocale("en"));
+
     beforeEach(() => {
         handlers.clear();
         mocks.PanelCancel.mockClear();
@@ -135,6 +138,51 @@ describe("AcpPanelChat panel state", () => {
 
         expect(chat.getConfig().thinking?.currentValue).toBe("high");
         expect(chat.getConfig().model).toBeNull();
+    });
+
+    it("follows the agent language config without a terminal restart", async () => {
+        const chat = await beginChat();
+        const handler = handlers.get("agent:config");
+        expect(handler).toBeTypeOf("function");
+
+        handler?.({
+            data: {
+                sessionid: "panel-session",
+                configoptions: [
+                    {
+                        id: "language",
+                        name: "Language",
+                        category: "language",
+                        type: "select",
+                        currentValue: "zh",
+                        options: [
+                            { value: "en", name: "English" },
+                            { value: "zh", name: "中文" },
+                        ],
+                    },
+                ],
+            },
+        });
+
+        expect(chat.getConfig().language?.currentValue).toBe("zh");
+        expect(getLocale()).toBe("zh-CN");
+
+        handler?.({
+            data: {
+                sessionid: "panel-session",
+                configoptions: [
+                    {
+                        id: "language",
+                        name: "Language",
+                        category: "language",
+                        type: "select",
+                        currentValue: "fr",
+                        options: [{ value: "fr", name: "Français" }],
+                    },
+                ],
+            },
+        });
+        expect(getLocale()).toBe("zh-CN");
     });
 
     it("serializes effort changes through PanelSetConfigOption", async () => {

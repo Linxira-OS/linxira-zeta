@@ -565,6 +565,7 @@ export const en = {
     "terminal.closeToolbar": "Close Toolbar",
     "terminal.linkTooltip": "{key}-click to open link",
     "terminal.noLastCommand": "Cannot get last command data without shell integration",
+    "terminal.languageAgentNotApplied": "Language changed here, but no running agent accepted it: {error}. The next agent session may start in the previous language.",
 
     "ai.welcome": "Welcome to Zeta Assistant",
     "ai.welcomeDesc": "Zeta AI is your terminal assistant with context. I can read your terminal output, analyze widgets, access files, and help you solve problems faster.",
@@ -1994,6 +1995,7 @@ export const zhCN: Messages = {
     "terminal.closeToolbar": "关闭工具栏",
     "terminal.linkTooltip": "{key}+点击打开链接",
     "terminal.noLastCommand": "没有 Shell 集成时无法获取上一条命令的数据",
+    "terminal.languageAgentNotApplied": "此处语言已切换，但没有运行中的代理接受该设置：{error}。下次启动的代理会话可能仍使用之前的语言。",
 
     "ai.welcome": "欢迎使用 Zeta 助手",
     "ai.welcomeDesc": "Zeta AI 是具备上下文的终端助手。我可以读取终端输出、分析组件、访问文件，帮你更快解决问题。",
@@ -2853,10 +2855,66 @@ export const zhCN: Messages = {
 
 export type Locale = "en" | "zh-CN";
 
+/** Every shipped locale, in menu order. Extend this list with a new catalogue. */
+export const LOCALES: readonly Locale[] = ["en", "zh-CN"];
+
 const dictionaries: Record<Locale, Messages> = {
     en,
     "zh-CN": zhCN,
 };
+
+/** Menu label key per locale; a new locale needs its own `terminal.language*` key. */
+const LOCALE_LABEL_KEYS: Record<Locale, MessageKey> = {
+    en: "terminal.languageEn",
+    "zh-CN": "terminal.languageZh",
+};
+
+/** Agent-side language tags (short) per terminal locale; extend with a locale. */
+export const LOCALE_AGENT_TAGS: Record<Locale, string> = {
+    en: "en",
+    "zh-CN": "zh",
+};
+
+/** Presentation name for a locale in the active UI language. */
+export function localeLabel(locale: Locale = getLocale()): string {
+    return t(LOCALE_LABEL_KEYS[locale]);
+}
+
+/** Whether an untrusted value (storage, select event, agent payload) is a shipped locale. */
+export function isLocale(value: unknown): value is Locale {
+    return typeof value === "string" && Object.prototype.hasOwnProperty.call(LOCALE_LABEL_KEYS, value);
+}
+
+/** The short language tag the agent's ACP `language` option expects. */
+export function localeToAgentLanguage(locale: Locale = getLocale()): string {
+    return LOCALE_AGENT_TAGS[locale];
+}
+
+/**
+ * Map an agent language value to a terminal locale. Agent catalogues use short
+ * tags (`zh`, `en`); the terminal uses BCP-47 (`zh-CN`). Returns null for an
+ * unsupported value so callers never silently fall back to English.
+ */
+export function agentLanguageToLocale(value: unknown): Locale | null {
+    if (typeof value !== "string") return null;
+    const tag = value.trim().toLowerCase().split("_").join("-");
+    if (tag === "") return null;
+    if (tag === "zh" || tag.startsWith("zh-")) return "zh-CN";
+    if (tag === "en" || tag.startsWith("en-")) return "en";
+    return null;
+}
+
+/**
+ * Apply a language value pushed by the agent (`config_option_update` /
+ * `agent:config`). Returns false when the tag is unsupported; the terminal
+ * locale is left untouched in that case.
+ */
+export function syncLocaleFromAgentLanguage(value: unknown): boolean {
+    const locale = agentLanguageToLocale(value);
+    if (!locale) return false;
+    setLocale(locale);
+    return true;
+}
 
 const storageKey = "zeta:locale";
 const listeners = new Set<() => void>();
@@ -2865,7 +2923,7 @@ let currentLocale: Locale = detectLocale();
 function detectLocale(): Locale {
     try {
         const saved = localStorage.getItem(storageKey);
-        if (saved === "en" || saved === "zh-CN") {
+        if (isLocale(saved)) {
             return saved;
         }
         if (typeof navigator !== "undefined" && navigator.language.toLowerCase().startsWith("zh")) {
