@@ -43,6 +43,19 @@ function response(...chunks: number[][]): Response {
 }
 
 describe("Feishu inbound events", () => {
+	test("uses the platform message create_time as the inbound timestamp", async () => {
+		const received: InboundMessage[] = [];
+		const data = event("text", { text: "time check" });
+		data.message!.create_time = "1609073151345";
+		await receiveFeishuMessage(data, {
+			onMessage: message => received.push(message),
+			openResource: async () => {
+				throw new Error("text must not request media");
+			},
+		});
+		expect(received[0]!.ts).toBe(1_609_073_151_345);
+	});
+
 	test("preserves multiline text and sender attribution while removing bot mention gaps", async () => {
 		const received: InboundMessage[] = [];
 		await receiveFeishuMessage(event("text", { text: "@_user_1  first line\nsecond line" }), {

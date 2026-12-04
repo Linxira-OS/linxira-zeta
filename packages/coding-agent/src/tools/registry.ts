@@ -56,6 +56,8 @@ import { AskTool } from "./ask";
 import { AstEditTool } from "./ast-edit";
 import { AstGrepTool } from "./ast-grep";
 import { BashTool } from "./bash";
+import { BoardTool } from "./board";
+import { CalendarTool } from "./calendar";
 import { type BuiltinToolName, type HiddenToolName, normalizeToolName, normalizeToolNames } from "./builtin-names";
 import { type CheckpointState, CheckpointTool, type CompletedRewindState, RewindTool } from "./checkpoint";
 import { ContextNotesTool, NewContextTool } from "./context-notes";
@@ -83,6 +85,7 @@ import { ReadTool } from "./read";
 import { type PlanProposalHandler, specialToolCommands } from "./resolve";
 import { SecurityScanTool } from "./security-scan";
 import { supportsExternalThinking, ThinkTool } from "./think";
+import { TimeTool } from "./time";
 import { TodoTool } from "./todo";
 import { TrackingTool } from "./tracking";
 import { WriteTool } from "./write";
@@ -652,6 +655,9 @@ export const BUILTIN_TOOLS: Record<BuiltinToolName, ToolFactory> = {
 	wait: s => new WaitTool(s),
 	todo: s => new TodoTool(s),
 	mode: s => new ModeTool(s),
+	time: s => new TimeTool(s.settings),
+	calendar: s => new CalendarTool(s),
+	board: s => new BoardTool(s),
 	tracking_update: s => new TrackingTool(s),
 	web_search: s => new WebSearchTool(s),
 	write: s => new WriteTool(s),
