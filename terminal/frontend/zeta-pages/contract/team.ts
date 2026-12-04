@@ -147,6 +147,7 @@ export interface TeamBootstrapStepSummary {
 	readonly seq: number;
 	readonly kind: string;
 	readonly description: string;
+	readonly target?: string;
 	readonly createdByRun: boolean;
 	readonly status: TeamBootstrapStepStatus;
 	readonly error?: string;
@@ -224,6 +225,7 @@ export interface TeamBootstrapInput {
 	readonly engineers?: ReadonlyArray<TeamBootstrapEngineerInput>;
 	readonly rooms?: ReadonlyArray<TeamBootstrapRoomInput>;
 	readonly engineerOnly?: boolean;
+	readonly adoptExisting?: boolean;
 }
 
 export interface TeamBootstrapApplyInput extends TeamBootstrapInput {

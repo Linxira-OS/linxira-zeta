@@ -21,6 +21,10 @@ describe("terminal locale", () => {
 		expect(t("teamWorkspace.runStatusRolledBack")).toBe("已回滚");
 		expect(t("teamWorkspace.stepStatusCompensated")).toBe("已补偿");
 		expect(t("teamWorkspace.bootstrapModeEngineer")).toBe("工程师");
+		expect(t("teamWorkspace.adoptExisting")).toBe("接手目录中已有的仓库");
+		expect(t("teamWorkspace.rollbackOnFailure")).toBe("失败时自动回滚");
+		expect(t("teamWorkspace.stepKindInitTeam")).toBe("创建团队根目录");
+		expect(t("teamWorkspace.existingTeamHint")).toContain("该 Team 已存在");
 	});
 
 	it("switches copy, notifies subscribers once per change, and keeps the key when unsubscribed", () => {

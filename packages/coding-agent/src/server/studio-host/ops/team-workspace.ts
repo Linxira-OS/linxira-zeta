@@ -317,11 +317,37 @@ async function readTeam(teamId: string): Promise<TeamWorkspaceReadModel> {
 	}
 }
 
+function bootstrapStepTarget(step: { kind: string; payload: Record<string, unknown> }): string | undefined {
+	const payload = step.payload;
+	switch (step.kind) {
+		case "init-team":
+			return typeof payload.root === "string" ? payload.root : undefined;
+		case "add-pm":
+			return typeof payload.pm === "string" ? payload.pm : undefined;
+		case "add-repo-clone":
+		case "add-repo-link":
+			return typeof payload.repo === "string" ? payload.repo : undefined;
+		case "bind-repo":
+			return typeof payload.repo === "string" && typeof payload.pm === "string"
+				? `${payload.repo} → ${payload.pm}`
+				: undefined;
+		case "add-engineer":
+			return typeof payload.pm === "string" && typeof payload.name === "string"
+				? `${payload.pm}/${payload.name}`
+				: undefined;
+		case "create-room":
+			return typeof payload.name === "string" ? payload.name : undefined;
+		default:
+			return undefined;
+	}
+}
+
 function planStep(step: {
 	stepId: string;
 	seq: number;
 	kind: string;
 	description: string;
+	payload: Record<string, unknown>;
 	createdByRun: boolean;
 }): TeamBootstrapStepSummary {
 	return {
@@ -329,6 +355,7 @@ function planStep(step: {
 		seq: step.seq,
 		kind: step.kind,
 		description: step.description,
+		target: bootstrapStepTarget(step),
 		createdByRun: step.createdByRun,
 		status: "planned",
 	};
@@ -357,6 +384,7 @@ function bootstrapInput(input: TeamBootstrapInput): BootstrapInput {
 			...(room.members === undefined ? {} : { members: [...room.members] }),
 		})),
 		...(input.engineerOnly ? { engineerOnly: true } : {}),
+		...(input.adoptExisting ? { adoptExisting: true } : {}),
 	};
 }
 

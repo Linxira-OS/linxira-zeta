@@ -163,6 +163,7 @@ export interface OnboardingDraft {
   readonly repos: string;
   readonly engineers: string;
   readonly rooms: string;
+  readonly adoptExisting?: boolean;
 }
 
 /** Convert the visible form into the exact `team.bootstrap.plan` input. */
@@ -179,5 +180,6 @@ export function onboardingInput(draft: OnboardingDraft): TeamBootstrapInput {
     repos: parseRepoInput(draft.repos),
     engineers: parseEngineerInput(draft.engineers),
     rooms: parseRoomInput(draft.rooms),
+    ...(draft.adoptExisting ? { adoptExisting: true } : {}),
   };
 }
