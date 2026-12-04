@@ -43,8 +43,10 @@ describe("settings search selection", () => {
 	it("clamps a row that a longer query drops to its previous index, not the first row", () => {
 		const term = mountSettingsWindow();
 		term.type("comp");
-		expect(selectedRow(term)).toContain("Omit Thinking summaries");
-		// `Omit Thinking summaries` leaves the `compo` results; the released rule
+		// The Catalog setting's "models.dev-compatible" description is the last
+		// match now that the dynamic catalog controls exist.
+		expect(selectedRow(term)).toContain("Model Catalog");
+		// `Model Catalog` leaves the `compo` results; the released rule
 		// falls to its previous (last) index instead of restarting at the top.
 		term.type("o");
 		expect(selectedRow(term)).toContain("Cache Bridge Compaction Tokens");
