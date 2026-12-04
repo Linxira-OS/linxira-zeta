@@ -136,6 +136,6 @@ describe("attached Team Hub source", () => {
 			readTeamHub: async () => ({ active: false, reason: "not-in-team-mode" }),
 			postTeamRoom: async () => ({ seq: 1 }),
 		});
-		await expect(source.load()).rejects.toThrow(/local Super Team database is not this backend's active Team/);
+		await expect(source.load()).rejects.toThrow(/attached backend session is not in Team mode/);
 	});
 });
