@@ -456,6 +456,10 @@ export class SessionStatusLine implements StatusLineModel {
 		this.#modes.set({ ...this.#modes.peek(), ...update });
 	}
 
+	setTeamMode(enabled: boolean): void {
+		this.setModes({ team: enabled });
+	}
+
 	setAutoCompactEnabled(enabled: boolean): void {
 		this.#autoCompact.set(enabled);
 	}

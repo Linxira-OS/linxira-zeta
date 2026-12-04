@@ -206,6 +206,8 @@ export interface StatusLineModel extends StatusLineView {
 	setAwaitingAnswer(awaiting: boolean): void;
 	/** The collab segment (hosting or joined, participant count); `null` hides it. */
 	setCollabStatus(status: CollabStatus | null): void;
+	/** The Team mode badge (attached clients mirror it from the backend). */
+	setTeamMode?(enabled: boolean): void;
 	/** The running-subagents badge; returns whether the count changed. */
 	setRunningSubagents(agentIds: readonly string[]): boolean;
 	/** Read facts from another session (focus switch); `focusedAgentId` names a focused subagent. */
