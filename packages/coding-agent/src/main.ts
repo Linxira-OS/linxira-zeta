@@ -13,7 +13,6 @@ import type { ModelKind } from "@linxiraos/pi-catalog/types";
 import { CLI_BIN_NAME, ensureSqliteLockShim, isEnoent, isEnotdir } from "@linxiraos/pi-utils";
 import { bindAgentMesh } from "./irc/mesh";
 import {
-	APP_NAME,
 	directoryIsMissing,
 	getAgentDir,
 	getLogPath,
