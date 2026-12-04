@@ -3423,6 +3423,7 @@ export const en = {
 	activeTeamHubObserveHint: "Enter observes this agent in the main transcript.",
 	activeTeamHubNoAgent: "No agent selected.",
 	activeTeamHubMembersLabel: "MEMBERS",
+	activeTeamHubComposing: "Composing — press Enter to post.",
 	teamHubLoading: "Loading Team Hub…",
 	teamHubNoTeam: "Team Hub needs a Team directory; use /team to browse Teams.",
 	teamHubNoRooms: "No rooms in this team yet.",

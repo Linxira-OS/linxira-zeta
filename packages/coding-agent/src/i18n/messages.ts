@@ -3420,6 +3420,7 @@ export interface Messages {
 	activeTeamHubObserveHint: string;
 	activeTeamHubNoAgent: string;
 	activeTeamHubMembersLabel: string;
+	activeTeamHubComposing: string;
 	teamHubLoading: string;
 	teamHubNoTeam: string;
 	teamHubNoRooms: string;
