@@ -48,6 +48,7 @@ export interface BindingDraft {
 	agentProfileId: string;
 	conversationId: string;
 	role: ImBinding["role"];
+	room?: ImBinding["room"];
 	lang?: ImBinding["lang"];
 }
 
@@ -268,6 +269,7 @@ export class RuntimeSettingsClient {
 			sessionId: selected.id,
 			target: profile.location,
 			role: draft.role,
+			...(draft.room ? { room: draft.room } : {}),
 			...(draft.lang ? { lang: draft.lang } : {}),
 			...(selected.model
 				? { model: selected.model }
