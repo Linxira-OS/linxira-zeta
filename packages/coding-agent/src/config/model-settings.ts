@@ -353,7 +353,7 @@ function validateModelScenarios(raw: unknown): void {
 
 /**
  * Per-agent identity overrides. Each named agent (bundled or user) and each
- * Vibe/Team role target (`worker`, `reviewer`, `secretary`, `pm`) can carry its
+ * Vibe/Team role target (`worker`, `reviewer`) can carry its
  * own primary model, thinking level, and fallback chain instead of sharing the
  * `task` selector. Absent fields fall back to the target's model role, so a
  * plain `modelRoles` configuration keeps working with no migration.
