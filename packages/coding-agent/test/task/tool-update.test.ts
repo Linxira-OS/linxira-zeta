@@ -202,10 +202,13 @@ describe("lazy batch snapshots", () => {
 	it("enqueueToolUpdate builds eagerly for a plain callback", () => {
 		const seen: string[] = [];
 		let builds = 0;
-		enqueueToolUpdate<string>(value => seen.push(value), () => {
-			builds += 1;
-			return "plain";
-		});
+		enqueueToolUpdate<string>(
+			value => seen.push(value),
+			() => {
+				builds += 1;
+				return "plain";
+			},
+		);
 		expect(seen).toEqual(["plain"]);
 		expect(builds).toBe(1);
 	});
@@ -232,4 +235,3 @@ describe("lazy batch snapshots", () => {
 		expect(builds).toBe(2);
 	});
 });
-

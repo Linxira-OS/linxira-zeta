@@ -1347,9 +1347,8 @@ export class InputController {
 						const teamMode = backendAttachTeamMode(text);
 						if (teamMode) {
 							this.ctx.composer.clearDraft();
-							void (teamMode === "enter"
-								? backendAttach.enterMode("team")
-								: backendAttach.exitMode("team")
+							void (
+								teamMode === "enter" ? backendAttach.enterMode("team") : backendAttach.exitMode("team")
 							).catch(error => {
 								this.ctx.showError(
 									`Could not change Team mode: ${error instanceof Error ? error.message : String(error)}`,
