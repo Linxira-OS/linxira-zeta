@@ -37,6 +37,7 @@ export interface FeishuMessageEvent {
 		chat_type?: string;
 		message_type?: string;
 		content?: string;
+		create_time?: string;
 	};
 	sender?: { sender_id?: { open_id?: string; user_id?: string } };
 }
@@ -97,6 +98,7 @@ export async function receiveFeishuMessage(data: FeishuMessageEvent, options: Fe
 	}
 	if (body === "" && attachments.length === 0) return;
 	const sender = data.sender?.sender_id;
+	const created = Number.parseInt(message.create_time ?? "", 10);
 	options.onMessage({
 		peer: chatId,
 		chatType: message.chat_type === "group" ? "group" : "dm",
@@ -104,7 +106,7 @@ export async function receiveFeishuMessage(data: FeishuMessageEvent, options: Fe
 		body,
 		...(message.message_id ? { messageId: message.message_id } : {}),
 		...(attachments.length > 0 ? { attachments } : {}),
-		ts: Date.now(),
+		ts: Number.isFinite(created) ? created : Date.now(),
 	});
 }
 

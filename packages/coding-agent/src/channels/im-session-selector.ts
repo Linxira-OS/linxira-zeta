@@ -67,6 +67,8 @@ export interface BuildSessionListOptions {
 	now?: number;
 	/** Default 3 days; older conversations stay in Studio/history. */
 	maxAgeMs?: number;
+	/** Newest conversations shown per workspace; default 3. */
+	maxPerWorkspace?: number;
 }
 
 function entryTime(entry: BotSessionEntry, info: SessionInfo | undefined): number {
@@ -105,6 +107,7 @@ export async function buildImSessionList(
 ): Promise<ImSessionListSnapshot> {
 	const now = options.now ?? Date.now();
 	const maxAge = options.maxAgeMs ?? 3 * 24 * 60 * 60_000;
+	const maxPerWorkspace = Math.max(1, Math.trunc(options.maxPerWorkspace ?? 3));
 	const rows: Array<{
 		entry: BotSessionEntry;
 		info?: SessionInfo;
@@ -143,34 +146,41 @@ export async function buildImSessionList(
 		state.sessionNumber.set(row.entry.id, next);
 	}
 
-	const candidates: ImSessionCandidate[] = rows
+	const visibleRows: typeof rows = [];
+	const perWorkspace = new Map<string, number>();
+	for (const row of rows
 		.filter(row => row.modifiedAt > 0 && now - row.modifiedAt <= maxAge)
-		.sort((a, b) => b.modifiedAt - a.modifiedAt || a.entry.id.localeCompare(b.entry.id))
-		.map(row => {
-			const taskSummary = row.info?.taskSummary;
-			const summary = taskSummary?.status === "completed" ? taskSummary.result?.trim() : undefined;
-			const base = state.workspaceBase.get(row.workspaceAlias) ?? 1;
-			const sequence = state.sessionNumber.get(row.entry.id) ?? 1;
-			const selector = `${String(base).padStart(2, "0")}-${String(sequence).padStart(5, "0")}`;
-			const label = candidateLabel(row.entry, row.info, row.workspaceAlias);
-			return {
-				selector,
-				canonicalSessionId: row.entry.id,
-				// The registry key is what `!session use` switches by; the header
-				// id is the only key the gateway transcript route resolves. Keep
-				// both so a reader never has to guess which one a field means.
-				...(row.info?.id ? { transcriptSessionId: row.info.id } : {}),
-				...(row.entry.bindingId ? { bindingId: row.entry.bindingId } : {}),
-				workspaceAlias: row.workspaceAlias,
-				workspaceId: row.workspaceAlias,
-				label,
-				...(summary ? { latestTaskSummary: summary } : {}),
-				status: taskSummary?.status ?? "unknown",
-				...(taskSummary ? { taskSummary } : {}),
-				lastActiveAt: new Date(row.modifiedAt).toISOString(),
-				tag: row.entry.tag,
-			};
-		});
+		.sort((a, b) => b.modifiedAt - a.modifiedAt || a.entry.id.localeCompare(b.entry.id))) {
+		const count = perWorkspace.get(row.workspaceAlias) ?? 0;
+		if (count >= maxPerWorkspace) continue;
+		perWorkspace.set(row.workspaceAlias, count + 1);
+		visibleRows.push(row);
+	}
+	const candidates: ImSessionCandidate[] = visibleRows.map(row => {
+		const taskSummary = row.info?.taskSummary;
+		const summary = taskSummary?.status === "completed" ? taskSummary.result?.trim() : undefined;
+		const base = state.workspaceBase.get(row.workspaceAlias) ?? 1;
+		const sequence = state.sessionNumber.get(row.entry.id) ?? 1;
+		const selector = `${String(base).padStart(2, "0")}-${String(sequence).padStart(5, "0")}`;
+		const label = candidateLabel(row.entry, row.info, row.workspaceAlias);
+		return {
+			selector,
+			canonicalSessionId: row.entry.id,
+			// The registry key is what `!session use` switches by; the header
+			// id is the only key the gateway transcript route resolves. Keep
+			// both so a reader never has to guess which one a field means.
+			...(row.info?.id ? { transcriptSessionId: row.info.id } : {}),
+			...(row.entry.bindingId ? { bindingId: row.entry.bindingId } : {}),
+			workspaceAlias: row.workspaceAlias,
+			workspaceId: row.workspaceAlias,
+			label,
+			...(summary ? { latestTaskSummary: summary } : {}),
+			status: taskSummary?.status ?? "unknown",
+			...(taskSummary ? { taskSummary } : {}),
+			lastActiveAt: new Date(row.modifiedAt).toISOString(),
+			tag: row.entry.tag,
+		};
+	});
 	return {
 		generatedAt: now,
 		candidates,
