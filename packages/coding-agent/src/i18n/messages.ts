@@ -3372,33 +3372,6 @@ export interface Messages {
 	btwQueueDismiss: string; // Dismiss button
 	btwQueueInject: string; // Add to draft button
 	btwQueueOpen: string; // Open button
-	teamWorkspaceTitle: string;
-	teamWorkspaceTeamsFmt: (count: number) => string;
-	teamWorkspaceLoading: string;
-	teamWorkspaceNoDb: string;
-	teamWorkspaceSelectTeam: string;
-	teamWorkspaceCountsFmt: (
-		personas: number,
-		pms: number,
-		engineers: number,
-		rooms: number,
-		plans: number,
-		tasks: number,
-		memory: number,
-	) => string;
-	teamWorkspaceDefaultPersonaFmt: (id: string) => string;
-	teamWorkspaceEnterTeam: string;
-	teamWorkspacePersonaFmt: (name: string, role: string, revision: number) => string;
-	teamWorkspacePersonFmt: (name: string, detail: string) => string;
-	teamWorkspaceRoomFmt: (name: string, kind: string, members: number, seq: number) => string;
-	teamWorkspacePlanFmt: (id: string, status: string, revision: number) => string;
-	teamWorkspaceItemsFmt: (count: number, title: string) => string;
-	teamWorkspaceMemoryScope: string;
-	teamWorkspaceEditHint: string;
-	teamWorkspaceKeyHint: string;
-	teamWorkspaceClose: string;
-	teamWorkspaceRefresh: string;
-
 	teamHubTitle: string;
 	activeTeamHubAgentsLabel: string;
 	activeTeamHubRoomAnnotationFmt: (members: number, lastSeq: number) => string;
@@ -3441,44 +3414,6 @@ export interface Messages {
 	teamHubTaskKeyHint: string;
 	teamHubRoomsLabel: string;
 	teamHubTasksLabel: string;
-	teamHubPeopleLabel: string;
-	teamHubUnassigned: string;
-	teamHubNoWorktree: string;
-	teamHubRoomKindPm: string;
-	teamHubRoomKindShared: string;
-	teamHubRoomKindCustom: string;
-	teamHubRoomAnnotationFmt: (
-		kind: string,
-		owner: string,
-		members: number,
-		lastSeq: number | null,
-		unread: number,
-	) => string;
-	teamHubEngineerAnnotationFmt: (execution: string, worktrees: number) => string;
-	teamHubTaskAnnotationFmt: (status: string, owner: string, reqIds: readonly string[]) => string;
-	teamHubTaskLineFmt: (status: string, owner: string) => string;
-	teamHubTaskLeaseFmt: (expires: string) => string;
-	teamHubTaskReqsFmt: (reqIds: string) => string;
-	teamHubEngineerLineFmt: (pm: string, execution: string) => string;
-	teamHubWorktreeBranchFmt: (branch: string) => string;
-	teamHubNoticeNoSharedRoom: string;
-	teamHubNoticePmOwnsNoRoomFmt: (pm: string) => string;
-	teamHubNoticeNoPmRooms: string;
-	teamHubNoticeSelectRoom: string;
-	teamHubNoticeRoomNoMembersFmt: (room: string) => string;
-	teamHubNoticeEmptyBody: string;
-	teamHubNoticeSelectSender: string;
-	teamHubNoticePostedFmt: (seq: number, room: string, sender: string) => string;
-	teamHubNoticeSourceNoMembers: string;
-	teamHubMemberAddFmt: (room: string) => string;
-	teamHubMemberRemoveFmt: (room: string) => string;
-	teamHubNoticeMemberAdded: string;
-	teamHubNoticeMemberRemoved: string;
-	teamHubNoticeSourceNoTasks: string;
-	teamHubNoticeSelectTask: string;
-	teamHubNoticePmRoomNeedsOwner: string;
-	teamHubNoticeAgentHubStandalone: string;
-
 	teamModeEnterFailedFmt: (reason: string) => string;
 	teamModeExitFailedFmt: (reason: string) => string;
 	teamModeEnabled: string;
