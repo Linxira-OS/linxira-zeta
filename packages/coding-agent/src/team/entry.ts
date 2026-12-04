@@ -24,6 +24,7 @@ import {
 	canonicalPath,
 	parseTeamMemberMarker,
 	resolveTeamLocation,
+	resolveTeamLocationSync,
 	samePath,
 	TEAM_MEMBER_MARKER_FILE,
 	type TeamLocation,
@@ -254,4 +255,58 @@ export async function resolveTeamHubLaunch(
 	if (!policy.interactive || policy.explicitSession || policy.backend) return undefined;
 	const entry = await resolveTeamEntry(policy.cwd);
 	return isTeamHubEntry(entry) ? entry : undefined;
+}
+
+/** Whether a write-capable agent may launch in `cwd`. */
+export interface TeamWriteLaunchGuard {
+	allowed: boolean;
+	/** Why the launch is refused; present only when `allowed` is false. */
+	reason?: string;
+	kind?: TeamEntryKind;
+}
+
+/**
+ * Enforce the Team layout at launch: a canonical base repository
+ * (`<team>/repos/<repo>`, or a linked repository outside the team root) is
+ * never an agent workspace. Read-only work is still allowed by callers that
+ * only consult the guard for writers; this function answers only the
+ * write-launch question. Marker failures never block a launch — a broken
+ * marker is a doctor problem, not a reason to refuse work.
+ */
+export function teamWriteLaunchGuard(cwd: string): TeamWriteLaunchGuard {
+	let location: TeamLocation | null;
+	try {
+		location = resolveTeamLocationSync(cwd);
+	} catch {
+		return { allowed: true };
+	}
+	if (!location) return { allowed: true };
+	const canonicalCwd = canonicalPath(cwd);
+	const teamRoot = canonicalPath(location.teamRoot);
+	const relative = path.relative(teamRoot, canonicalCwd);
+	if (relative.startsWith("..") || path.isAbsolute(relative)) {
+		// A linked repository discovered through `.zeta/team-member.json`: its
+		// breadcrumb names the team, but the checkout is still the base repo.
+		return {
+			allowed: false,
+			kind: "base-repo",
+			reason:
+				`This is a linked Team base repository, not an agent workspace. ` +
+				`Open the engineer's home or task worktree under ${path.join(teamRoot, "worktrees")} instead.`,
+		};
+	}
+	const segments = relative.split(path.sep).filter(Boolean);
+	if (segments[0] === "repos" && segments.length >= 2) {
+		return {
+			allowed: false,
+			kind: "base-repo",
+			reason:
+				`Team base repository "${segments[1]}" is read-only for agents. ` +
+				"Open the engineer's home or task worktree instead.",
+		};
+	}
+	if (segments[0] === "worktrees" && segments.length >= 5) {
+		return { allowed: true, kind: "engineer-worktree" };
+	}
+	return { allowed: true };
 }
