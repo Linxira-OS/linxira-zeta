@@ -135,6 +135,6 @@ tracking rules in ADR-0038 remain in force.
 - [Room service](../../packages/coding-agent/src/rooms/service.ts)
 - [Mesh node](../../packages/coding-agent/src/mesh/mesh-node.ts)
 - [Vibe Team rooms](../../packages/coding-agent/src/vibe/team-rooms.ts)
-- [Legacy Team foundation](../../docs/team.md)
+- [Peer main group chat design](../peer-main-group-chat.md)
 - [ADR-0038](0038-two-lane-agent-hierarchy.md)
 - [ADR-0091](0091-team-agent-roles-and-coordinator.md)

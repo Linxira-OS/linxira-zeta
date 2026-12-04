@@ -7,7 +7,7 @@
  * same `projectActiveTeamHub` projection the local Team workspace uses and
  * posts only as the session's captured owner, never as a named worker.
  *
- * This is the active Team product. It never reads the legacy `TeamDb`.
+ * This is the active Team product; it has no legacy database fallback.
  */
 
 import * as path from "node:path";
