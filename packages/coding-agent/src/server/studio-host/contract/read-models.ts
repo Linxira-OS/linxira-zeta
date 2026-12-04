@@ -449,6 +449,10 @@ export interface TeamGraphGap {
  */
 export interface TeamGraphReadModel {
 	readonly generatedAt: string;
+	/** Change token over room sequences and registry facts; absent on legacy hosts. */
+	readonly version?: string;
+	/** True when the Host matched `sinceVersion` and the arrays are an empty stub. */
+	readonly unchanged?: boolean;
 	readonly nodes: ReadonlyArray<TeamGraphNode>;
 	readonly edges: ReadonlyArray<TeamGraphEdge>;
 	readonly clusters: ReadonlyArray<TeamGraphCluster>;
