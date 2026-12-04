@@ -114,6 +114,7 @@ type CopyKey =
   | "pms"
   | "engineers"
   | "repos"
+  | "bindingsCount"
   | "roomsCount"
   | "tasksCount"
   | "boardEmpty"
@@ -1291,7 +1292,8 @@ function OverviewTab({
           </button>
         </div>
         <p className="tw-hint">
-          {workspace.repos.map(row => row.name).join(", ") || "—"} · {workspace.bindings.length} bindings
+          {workspace.repos.map(row => row.name).join(", ") || "—"} ·{" "}
+          {copy.bindingsCount.replace("{count}", String(workspace.bindings.length))}
         </p>
       </section>
 
@@ -1348,7 +1350,9 @@ function OverviewTab({
           </button>
         </div>
         <p className="tw-hint">
-          {workspace.engineers.map(row => `${row.name} (${row.execution})`).join(", ") || "—"}
+          {workspace.engineers
+            .map(row => `${row.name} (${row.execution === "vibe" ? copy.modeVibe : copy.modeNormal})`)
+            .join(", ") || "—"}
         </p>
       </section>
 
