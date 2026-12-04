@@ -43,7 +43,7 @@ import { SessionManager } from "../session/session-manager";
 import { FileSessionStorage } from "../session/session-storage";
 import { isImSession, sameSessionOrigin, type SessionOrigin } from "../session/session-origin";
 import type { ImControlParams, ImControlResult } from "./im-control";
-import { type ImBinding, type ImTarget, targetKey, targetScopedBindingId } from "./im-config";
+import { type ImBinding, type ImRoomMode, type ImTarget, targetKey, targetScopedBindingId } from "./im-config";
 import {
 	buildImUserMessageMetadata,
 	normalizeImSwitchControlMetadata,
@@ -205,10 +205,10 @@ export async function postImMessageToTeamRoom(options: {
 	}
 }
 
-/** Stable chat-facing label for one mirrored room event. */
+/** Stable chat-facing label for one mirrored room event, sender and time included. */
 export function formatTeamRoomMirror(notice: TeamRoomEventNotice): string {
 	const room = notice.room === "mains" ? "Main peers" : "Team";
-	return `[${room} · ${notice.event.senderName} (${notice.senderRole})] ${notice.event.body}`;
+	return `[${room} · ${notice.event.sentAt} · ${notice.event.senderName} (${notice.senderRole})] ${notice.event.body}`;
 }
 
 /** The live main-session facts outbound mirroring checks per binding. */
@@ -788,12 +788,8 @@ export class SessionRouter {
 	// Agent targets (`@agent list`, `@agent use`, `@team`)
 	// ------------------------------------------------------------------
 
-	/**
-	 * Agents this router can address: this process's roster plus every live
-	 * mesh peer. Local entries keep their bare id; remote entries carry the
-	 * `<workspaceId>/<agentId>` address.
-	 */
-	async listAgentTargets(): Promise<AgentTargetInfo[]> {
+	/** Every addressable agent, including workers; callers must enforce the main-only boundary. */
+	async #agentCandidates(): Promise<AgentTargetInfo[]> {
 		if (this.#listAgentTargets) return await this.#listAgentTargets();
 		const mesh = getMeshNode();
 		if (mesh) {
@@ -819,6 +815,14 @@ export class SessionRouter {
 	}
 
 	/**
+	 * Agents external IM may address: this process's main agents plus every
+	 * live mesh main. A reusable worker/subagent id is never an IM identity.
+	 */
+	async listAgentTargets(): Promise<AgentTargetInfo[]> {
+		return (await this.#agentCandidates()).filter(candidate => candidate.role === "main");
+	}
+
+	/**
 	 * Set (or clear, with no selector) the runtime agent override for one chat.
 	 * An unknown selector reports the candidates; an ambiguous one (several
 	 * workspaces own the same bare id) is an explicit error, never a guess.
@@ -835,7 +839,21 @@ export class SessionRouter {
 			return { ok: true, target: "" };
 		}
 		const normalized = cleaned.startsWith("agent://") ? cleaned.slice("agent://".length) : cleaned;
-		const candidates = await this.listAgentTargets();
+		const all = await this.#agentCandidates();
+		const candidates = all.filter(candidate => candidate.role === "main");
+		const rejected = all.find(
+			candidate =>
+				candidate.role !== "main" &&
+				(candidate.address === normalized ||
+					candidate.id === normalized ||
+					candidate.address.endsWith(`/${normalized}`)),
+		);
+		if (rejected) {
+			return {
+				ok: false,
+				error: `External IM targets a main agent; "${cleaned}" is a ${rejected.role} and cannot be an IM identity.`,
+			};
+		}
 		// A full address is unambiguous by construction — and an unprefixed id
 		// matching exactly one candidate keeps today's in-process behavior.
 		const exact = candidates.find(candidate => candidate.address === normalized);
@@ -871,6 +889,18 @@ export class SessionRouter {
 	/** Runtime agent override for one chat, if any. */
 	agentTargetFor(channelId: ChannelInstanceId, peer: string): string | undefined {
 		return this.#agentBindings.get(`${channelId}:${peer}`);
+	}
+
+	/**
+	 * The room mode this chat's binding selected. Absent means Main only; the
+	 * room is a routing choice on the main conversation, never a worker id.
+	 */
+	imRoomModeFor(
+		channelId: ChannelInstanceId,
+		peer: string,
+		context: { threadId?: string; userId?: string } = {},
+	): ImRoomMode | undefined {
+		return this.#webConfig.findImBinding(channelId, peer, context)?.room;
 	}
 
 	/**
@@ -930,6 +960,15 @@ export class SessionRouter {
 	 */
 	async ensureImBindingSession(binding: ImBinding): Promise<{ ok: true; id: string } | { ok: false; error: string }> {
 		if (binding.sessionId === "relay") return { ok: true, id: "relay" };
+		// A reusable worker/subagent id is not a conversation: external IM binds
+		// the main session, whose room choice selects the group surface.
+		const registered = AgentRegistry.global().get(binding.sessionId);
+		if (registered && !isRootAgentRef(registered)) {
+			return {
+				ok: false,
+				error: `IM binds a main conversation; "${binding.sessionId}" is a ${registered.kind} agent, not a main.`,
+			};
+		}
 		const resolved = await this.resolveImTargetCwd(binding.target);
 		if (!resolved.ok) return resolved;
 		const shared = this.#sessionIsShared(binding.sessionId);
@@ -1462,6 +1501,23 @@ export class SessionRouter {
 		peer: string,
 		context: { threadId?: string; userId?: string } = {},
 	): Promise<ChatRouteTarget> {
+		// A room binding always owns its chat: `@agent use`, `@workspace use`
+		// and per-chat session switches must never route around the room. The
+		// binding's conversation is the room's main; materialize it before any
+		// runtime override is considered.
+		let imBinding = this.#webConfig.findImBinding(channelId, peer, context);
+		if (imBinding?.room) {
+			if (imBinding.sessionId === "relay") {
+				return {
+					kind: "unavailable",
+					alias: channelId,
+					error: "A room binding requires a registered main conversation, not the relay",
+				};
+			}
+			const ensured = await this.ensureImBindingSession(imBinding);
+			if (!ensured.ok) return { kind: "unavailable", alias: imBinding.agentProfileId, error: ensured.error };
+			return { kind: "bot", id: ensured.id };
+		}
 		const agent = this.agentTargetFor(channelId, peer);
 		if (agent) return { kind: "agent", target: agent, local: !agent.includes("/") };
 		// A manual `@workspace use` wins: the operator explicitly switched this
@@ -1471,7 +1527,6 @@ export class SessionRouter {
 		if (runtime) return this.#workspaceTarget(runtime);
 		// Every instance has a default profile; the first message creates the
 		// persistent binding, so a chat never borrows another chat's session.
-		let imBinding = this.#webConfig.findImBinding(channelId, peer, context);
 		let createdBinding = false;
 		if (!imBinding) {
 			// No configured instance means there is no per-chat profile to
