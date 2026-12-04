@@ -1,7 +1,7 @@
 /**
  * Short `!session` selectors for one IM entry.
  *
- * A selector is `NN-00001`: a stable workspace base plus a stable per-workspace
+ * A selector is `1-1`: a stable workspace base plus a stable per-workspace
  * session number. Numbers are assigned in creation order and never reused or
  * renumbered when the 3-day display window changes. The Team IM page and
  * `!session list` consume this same candidate read model; neither duplicates
@@ -14,7 +14,7 @@ import type { BotSessionEntry, WebConfig } from "../config/web-config";
 import type { SessionRouter } from "./session-router";
 
 export interface ImSessionCandidate {
-	/** `NN-00001`: stable workspace base + stable per-workspace sequence. */
+	/** `1-1`: stable workspace base + stable per-workspace sequence. */
 	selector: string;
 	/** Canonical registry/session id; never a selector. */
 	canonicalSessionId: string;
@@ -184,6 +184,15 @@ export async function buildImSessionList(
 	return {
 		generatedAt: now,
 		candidates,
-		bySelector: new Map(candidates.map(candidate => [candidate.selector, candidate])),
+		bySelector: new Map(
+			candidates.flatMap(candidate => {
+				const [base, sequence] = candidate.selector.split("-");
+				const padded = `${base!.padStart(2, "0")}-${sequence!.padStart(5, "0")}`;
+				return [
+					[candidate.selector, candidate],
+					[padded, candidate],
+				];
+			}),
+		),
 	};
 }
