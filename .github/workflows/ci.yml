@@ -417,12 +417,14 @@ jobs:
            run: bun scripts/check-i18n-consistency.ts
          - name: i18n command-description guard
            run: bun scripts/check-i18n-commands.ts
+         - name: i18n contribution-guide guard
+           run: bun scripts/check-i18n-guide.ts
          # Same reason as the package.json merge guard below: a guard whose
          # fixtures are never executed is a comment. These pin the failure modes
          # (dropped key, blank zh value, static description, broken scan scope)
          # against synthetic catalogue files.
          - name: Unit-test the i18n guards
-           run: bun test scripts/check-i18n-consistency.test.ts scripts/check-i18n-commands.test.ts
+           run: bun test scripts/check-i18n-consistency.test.ts scripts/check-i18n-commands.test.ts scripts/check-i18n-guide.test.ts
          # The desktop shell mirrors the CLI's serve-discovery decision module
          # (it has no workspace dependency), so the two decision matrices must
          # stay equal.
