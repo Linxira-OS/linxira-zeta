@@ -53,13 +53,19 @@ import {
 import { isImUserMessageMetadata, normalizeImMessageMetadata } from "../session/session-im";
 import { isRootAgentRef } from "../registry/agent-registry";
 import {
+	DEFAULT_TEAM_ROOM_TAIL_LIMIT,
 	isActiveTeamScope,
 	postForwardedIm,
 	postImIngress,
 	subscribeTeamRoomEvents,
+	tailTeamRoomEvents,
+	teamKeyForScope,
+	teamRoomLastSeq,
 	type TeamRoomEventNotice,
 	type TeamRoomName,
+	type TeamRoomOwner,
 	type TeamRoomPostResult,
+	type TeamRoomTail,
 } from "../vibe/team-rooms";
 import { buildImSessionList, createImSessionSelectorState, type ImSessionListSnapshot } from "./im-session-selector";
 import { type AgentProfileOptions, loadImAgentProfilePersona, resolveImAgentProfileRuntime } from "../agent-profile";
@@ -209,12 +215,25 @@ export function formatTeamRoomMirror(notice: TeamRoomEventNotice): string {
 export interface TeamRoomMirrorSession {
 	getAgentId(): string | undefined;
 	getTeamModeState(): { enabled: boolean } | undefined;
-	readonly sessionManager?: { getSessionId(): string } | undefined;
+	readonly sessionManager?: { getSessionId(): string; getSessionFile?(): string | null | undefined } | undefined;
 }
 
 export interface TeamRoomMirrorTarget {
 	readonly binding: ImBinding;
 	readonly text: string;
+}
+
+/** Cross-process room appends are noticed at this cadence; no second scheduler. */
+export const TEAM_ROOM_MIRROR_POLL_MS = 1_000;
+
+/** Per-bound-room durable cursor plus the local events the tail must skip. */
+interface TeamRoomTailState {
+	cursor: number;
+	readonly seen: Set<number>;
+}
+
+function teamRoomMirrorKey(owner: TeamRoomOwner, room: TeamRoomName): string {
+	return `${teamKeyForScope(owner)}:${room}`;
 }
 
 /**
@@ -478,6 +497,9 @@ export class SessionRouter {
 	/** Cross-process agent roster; defaults to the mesh node plus this process's registry. */
 	readonly #listAgentTargets?: () => Promise<AgentTargetInfo[]> | AgentTargetInfo[];
 	readonly #teamRoomSubscription: () => void;
+	/** Durable tail cursors for rooms with a live IM binding, keyed by teamKey:room. */
+	readonly #teamRoomTails = new Map<string, TeamRoomTailState>();
+	#teamRoomTailTimer: Timer | undefined;
 	#stopping = false;
 
 	constructor(options: {
@@ -527,6 +549,18 @@ export class SessionRouter {
 			this.#aliases.set(entry.alias, entry.path);
 		}
 		this.#teamRoomSubscription = subscribeTeamRoomEvents(notice => this.#onTeamRoomEvent(notice));
+		const pollTeamRooms = () => {
+			void this.pollTeamRoomMirrors().catch(error => {
+				logger.warn("IM Team room tail failed", {
+					error: error instanceof Error ? error.message : String(error),
+				});
+			});
+		};
+		// Discover already-live bindings now, so an event appended immediately
+		// after startup is not mistaken for replayable history on the first tick.
+		pollTeamRooms();
+		this.#teamRoomTailTimer = setInterval(pollTeamRooms, TEAM_ROOM_MIRROR_POLL_MS);
+		this.#teamRoomTailTimer.unref();
 	}
 
 	/** Registered workspace entries (alias + path), excluding the coordinator. */
@@ -2844,19 +2878,48 @@ export class SessionRouter {
 	}
 
 	/**
-	 * Mirror one visible top-level room event to every IM chat whose binding
-	 * selected that room. Only the room main, its direct workers, and peer
-	 * mains reach this hook; host IM ingress and nested agents never do. A
-	 * worker's room reply therefore takes this one path and is never also sent
-	 * as a session assistant turn on the bound chat.
+	 * Resolve the live owning main scope for a room binding. Observe-only,
+	 * main-only, Team-mode-off, missing, and inactive scopes never tail.
 	 */
-	#onTeamRoomEvent(notice: TeamRoomEventNotice): void {
-		const targets = teamRoomMirrorTargets(this.#webConfig.getImBindings(), notice, binding =>
+	#teamRoomMirrorOwner(binding: ImBinding): { owner: TeamRoomOwner; room: TeamRoomName } | undefined {
+		if (!binding.room || binding.role === "observe") return undefined;
+		const session =
+			binding.sessionId === "relay" ? this.#coordinator : this.#botSessions.get(binding.sessionId)?.session;
+		const agentId = session?.getAgentId();
+		if (!session || !agentId || !session.getTeamModeState()?.enabled) return undefined;
+		const manager = session.sessionManager;
+		if (!manager) return undefined;
+		const owner: TeamRoomOwner = {
+			ownerId: agentId,
+			parentSessionId: manager.getSessionId(),
+			parentSessionFile: manager.getSessionFile?.() ?? null,
+		};
+		return isActiveTeamScope(owner) ? { owner, room: binding.room } : undefined;
+	}
+
+	/**
+	 * Remember one notice before delivery. A room with no tail has only the
+	 * local immediate path; a tailed room skips seqs it already saw locally.
+	 */
+	#markTeamRoomEventHandled(notice: TeamRoomEventNotice): boolean {
+		const state = this.#teamRoomTails.get(teamRoomMirrorKey(notice.owner, notice.room));
+		if (!state) return true;
+		if (notice.event.seq <= state.cursor || state.seen.has(notice.event.seq)) return false;
+		state.seen.add(notice.event.seq);
+		return true;
+	}
+
+	#mirrorTeamRoomNotice(
+		notice: TeamRoomEventNotice,
+		bindings: readonly ImBinding[] = this.#webConfig.getImBindings(),
+	): Promise<void> {
+		const sends: Promise<void>[] = [];
+		const targets = teamRoomMirrorTargets(bindings, notice, binding =>
 			binding.sessionId === "relay" ? this.#coordinator : this.#botSessions.get(binding.sessionId)?.session,
 		);
 		for (const { binding, text } of targets) {
 			const options: ChannelSendOptions | undefined = binding.threadId ? { threadId: binding.threadId } : undefined;
-			void this.#sendText(binding.instanceId, binding.chatId, text, options).catch(error => {
+			const fail = (error: unknown) => {
 				logger.warn("IM Team room mirror failed", {
 					instance: binding.instanceId,
 					chatId: binding.chatId,
@@ -2864,8 +2927,76 @@ export class SessionRouter {
 					seq: notice.event.seq,
 					error: error instanceof Error ? error.message : String(error),
 				});
-			});
+			};
+			try {
+				sends.push(this.#sendText(binding.instanceId, binding.chatId, text, options).catch(fail));
+			} catch (error) {
+				// A synchronous channel sink must not stop the remaining chats.
+				fail(error);
+			}
 		}
+		return Promise.all(sends).then(() => {});
+	}
+
+	/**
+	 * Tail durable room logs for appends made by another process (a separate
+	 * Vibe worker/subprocess). The first discovery of a bound room starts at
+	 * its current lastSeq, so history is never replayed. Only rooms with a
+	 * live, answer-bearing IM binding are read; one bounded page per room per
+	 * call. `stopAll` clears the timer and this method becomes a no-op.
+	 */
+	async pollTeamRoomMirrors(): Promise<void> {
+		if (this.#stopping) return;
+		const bindings = this.#webConfig.getImBindings();
+		const boundRooms = new Map<string, { owner: TeamRoomOwner; room: TeamRoomName }>();
+		for (const binding of bindings) {
+			const resolved = this.#teamRoomMirrorOwner(binding);
+			if (resolved) boundRooms.set(teamRoomMirrorKey(resolved.owner, resolved.room), resolved);
+		}
+		for (const key of this.#teamRoomTails.keys()) {
+			if (!boundRooms.has(key)) this.#teamRoomTails.delete(key);
+		}
+		const sends: Promise<void>[] = [];
+		for (const [key, { owner, room }] of boundRooms) {
+			const state = this.#teamRoomTails.get(key);
+			if (!state) {
+				this.#teamRoomTails.set(key, { cursor: teamRoomLastSeq(owner, room), seen: new Set() });
+				continue;
+			}
+			let tail: TeamRoomTail;
+			try {
+				tail = tailTeamRoomEvents(owner, room, {
+					afterSeq: state.cursor,
+					limit: DEFAULT_TEAM_ROOM_TAIL_LIMIT,
+				});
+			} catch (error) {
+				logger.warn("IM Team room tail read failed", {
+					room,
+					seq: state.cursor,
+					error: error instanceof Error ? error.message : String(error),
+				});
+				continue;
+			}
+			for (const notice of tail.notices) {
+				if (!this.#markTeamRoomEventHandled(notice)) continue;
+				sends.push(this.#mirrorTeamRoomNotice(notice, bindings));
+			}
+			state.cursor = Math.max(state.cursor, tail.scannedThroughSeq);
+			for (const seq of state.seen) if (seq <= state.cursor) state.seen.delete(seq);
+		}
+		if (sends.length > 0) await Promise.all(sends);
+	}
+
+	/**
+	 * Mirror one visible top-level room event to every IM chat whose binding
+	 * selected that room. Only the room main, its direct workers, and peer
+	 * mains reach this hook; host IM ingress and nested agents never do. A
+	 * worker's room reply therefore takes this one path and is never also sent
+	 * as a session assistant turn on the bound chat.
+	 */
+	#onTeamRoomEvent(notice: TeamRoomEventNotice): void {
+		if (!this.#markTeamRoomEventHandled(notice)) return;
+		void this.#mirrorTeamRoomNotice(notice);
 	}
 
 	/** Dispose every target session and drop listeners. */
@@ -2873,6 +3004,11 @@ export class SessionRouter {
 		if (this.#stopping) return;
 		this.#stopping = true;
 		this.#teamRoomSubscription();
+		if (this.#teamRoomTailTimer !== undefined) {
+			clearInterval(this.#teamRoomTailTimer);
+			this.#teamRoomTailTimer = undefined;
+		}
+		this.#teamRoomTails.clear();
 		if (this.#activeRun) {
 			clearTimeout(this.#activeRun.timer);
 			this.#activeRun = null;
