@@ -22,6 +22,7 @@ import {
 	tuiTextFmt,
 } from "@linxiraos/pi-tui";
 import { formatBytes } from "@linxiraos/pi-utils";
+import { currentLanguage, M } from "../../../i18n";
 import type { TspPickerAction, TspPickerGroup, TspPickerItem, TspSpan, TspTone } from "@linxiraos/pi-wire";
 import { RECENT_CONVERSATION_LIMIT } from "../../../modes/view-model/overlays/resume-tree";
 import {
@@ -105,6 +106,11 @@ type SessionRow =
 	| { id: string; session: SessionSelectorEntry; group?: { group: string; label: string; count: number } }
 	| { id: string; projectKey: string; label: string };
 
+interface DeleteRequest {
+	readonly sessions: readonly SessionSelectorEntry[];
+	readonly label: string;
+}
+
 function statusTone(status: SessionSelectorStatus | undefined): TspTone | undefined {
 	switch (status) {
 		case "complete":
@@ -124,23 +130,28 @@ function statusTone(status: SessionSelectorStatus | undefined): TspTone | undefi
 function statusSpan(status: SessionSelectorStatus | undefined): TspSpan | undefined {
 	switch (status) {
 		case "complete":
-			return { t: "done", s: "success" };
+			return { t: M.ssStatusDone, s: "success" };
 		case "interrupted":
-			return { t: "interrupted", s: "warning" };
+			return { t: M.ssStatusInterrupted, s: "warning" };
 		case "aborted":
-			return { t: "aborted", s: "muted" };
+			return { t: M.ssStatusAborted, s: "muted" };
 		case "error":
-			return { t: "error", s: "error" };
+			return { t: M.ssStatusError, s: "error" };
 		case "pending":
-			return { t: "pending", s: "accent" };
+			return { t: M.ssStatusPending, s: "accent" };
 		default:
 			return undefined;
 	}
 }
 
-/** The name a session goes by: its title, else its first message on one line, else its id. */
+const HAS_HAN = /[\u3400-\u9fff]/;
+
+/** The title shown in Chinese UI: a Chinese first request beats an English generated title. */
 export function sessionLabel(session: SessionSelectorEntry): string {
-	return session.title?.trim() || session.firstMessage.replace(/\s+/g, " ").trim() || session.id;
+	const title = session.title?.trim();
+	const first = session.firstMessage.replace(/\s+/g, " ").trim();
+	if (currentLanguage() === "zh" && title && first && !HAS_HAN.test(title) && HAS_HAN.test(first)) return first;
+	return title || first || session.id;
 }
 
 /** Query edits that delete backward: a session-delete key that is one of these edits a typed query. */
@@ -162,10 +173,10 @@ function cwdSpans(cwd: string): TspSpan[] {
 }
 
 function dayGroup(modified: number, startOfToday: number): { id: string; label: string } {
-	if (modified >= startOfToday) return { id: "today", label: "Today" };
-	if (modified >= startOfToday - DAY_MS) return { id: "yesterday", label: "Yesterday" };
-	if (modified >= startOfToday - 6 * DAY_MS) return { id: "week", label: "This week" };
-	return { id: "earlier", label: "Earlier" };
+	if (modified >= startOfToday) return { id: "today", label: M.ssToday };
+	if (modified >= startOfToday - DAY_MS) return { id: "yesterday", label: M.ssYesterday };
+	if (modified >= startOfToday - 6 * DAY_MS) return { id: "week", label: M.ssThisWeek };
+	return { id: "earlier", label: M.ssEarlier };
 }
 
 /** BCP 47 tag from the POSIX locale variables (`LC_ALL`, then `LC_TIME`, then `LANG`), or undefined for the runtime default. */
@@ -188,11 +199,11 @@ function sessionAge(modified: Date, now: number): string {
 	const minutes = Math.floor(diff / 60_000);
 	const hours = Math.floor(diff / 3_600_000);
 	const days = Math.floor(diff / DAY_MS);
-	if (minutes < 1) return "just now";
-	if (minutes < 60) return `${minutes} minute${minutes !== 1 ? "s" : ""} ago`;
-	if (hours < 24) return `${hours} hour${hours !== 1 ? "s" : ""} ago`;
-	if (days === 1) return "1 day ago";
-	if (days < 7) return `${days} days ago`;
+	if (minutes < 1) return M.ssJustNow;
+	if (minutes < 60) return M.ssMinuteAgoFmt.replace("%s", String(minutes)).replace("%s", minutes === 1 ? "" : "s");
+	if (hours < 24) return M.ssHourAgoFmt.replace("%s", String(hours)).replace("%s", hours === 1 ? "" : "s");
+	if (days === 1) return M.ssDayAgo;
+	if (days < 7) return M.ssDaysAgoFmt.replace("%s", String(days));
 	return modified.toLocaleDateString(dateLocale);
 }
 
@@ -207,7 +218,7 @@ export function SessionSelector(props: SessionSelectorProps): JSXNode {
 	const global = signal<readonly SessionSelectorEntry[] | undefined>(undefined);
 	const message = signal<{ kind: "loading" | "error"; text: string } | undefined>(undefined);
 	const errorOpen = signal(false);
-	const confirmDelete = signal<SessionSelectorEntry | undefined>(undefined);
+	const confirmDelete = signal<DeleteRequest | undefined>(undefined);
 	/** The delete question's highlighted answer in the terminal (`Yes` first). */
 	const deleteAnswer = signal<"yes" | "no">("yes");
 	const rename = signal<{ session: SessionSelectorEntry; line: LineState } | undefined>(undefined);
@@ -397,25 +408,40 @@ export function SessionSelector(props: SessionSelectorProps): JSXNode {
 		if (!session || !props.onDelete) return;
 		batch(() => {
 			deleteAnswer.set("yes");
-			confirmDelete.set(session);
+			confirmDelete.set({ sessions: [session], label: sessionLabel(session) });
+		});
+	};
+	const requestProjectDelete = (): void => {
+		const session = selected();
+		if (!session || !props.onDelete) return;
+		const project = session.cwd || dirname(session.path);
+		const sessions = all().filter(entry => (entry.cwd || dirname(entry.path)) === project);
+		if (sessions.length === 0) return;
+		batch(() => {
+			deleteAnswer.set("no");
+			confirmDelete.set({ sessions, label: shortenPath(project) });
 		});
 	};
 	const doDelete = async (): Promise<void> => {
-		const session = confirmDelete();
-		if (!session || !props.onDelete) return;
+		const request = confirmDelete();
+		if (!request || !props.onDelete) return;
 		confirmDelete.set(undefined);
 		message.set(undefined);
+		const index = selectedIndex();
+		const removed = new Set<string>();
 		try {
-			if (await props.onDelete(session)) {
-				const index = selectedIndex();
-				batch(() => {
-					deleted.set(new Set([...deleted(), session.path]));
-					const list = visible();
-					selectedPath.set(list[Math.min(index, list.length - 1)]?.id ?? null);
-				});
+			for (const session of request.sessions) {
+				if (await props.onDelete(session)) removed.add(session.path);
 			}
 		} catch (err) {
 			showError(err);
+		}
+		if (removed.size > 0) {
+			batch(() => {
+				deleted.set(new Set([...deleted(), ...removed]));
+				const list = visible();
+				selectedPath.set(list[Math.min(index, list.length - 1)]?.id ?? null);
+			});
 		}
 	};
 	const showError = (err: unknown): void =>
@@ -472,7 +498,7 @@ export function SessionSelector(props: SessionSelectorProps): JSXNode {
 		if (!global()) {
 			if (!props.loadAllSessions) return;
 			toggling = true;
-			message.set({ kind: "loading", text: "Loading all projects…" });
+			message.set({ kind: "loading", text: M.resumeLoading });
 			try {
 				const listing = await props.loadAllSessions();
 				if (listing.complete && listing.sessions.some(session => !session.cwd)) {
@@ -534,6 +560,10 @@ export function SessionSelector(props: SessionSelectorProps): JSXNode {
 			requestDelete();
 			return true;
 		}
+		if (key.text === "D" && search().text.length === 0 && props.onDelete) {
+			requestProjectDelete();
+			return true;
+		}
 		if (keybindings.matches(key, "app.session.pin")) {
 			void setPinned(true);
 			return true;
@@ -587,17 +617,20 @@ export function SessionSelector(props: SessionSelectorProps): JSXNode {
 		const cwd = showCwd() && !grouped;
 		const sessionItem = (session: SessionSelectorEntry): TspPickerItem => {
 			const first = session.firstMessage.replace(/\s+/g, " ").trim();
-			const title = session.title?.trim() ?? "";
+			const label = sessionLabel(session);
 			const badges: NonNullable<TspPickerItem["badges"]>[number][] = [];
 			if (session.parentSessionPath)
-				badges.push({ text: "fork", title: `Forked from “${parentLabel(session.parentSessionPath)}”` });
-			if (session.path === props.currentSessionPath) badges.push({ text: "current", tone: "accent" });
+				badges.push({
+					text: M.ssForkLabel,
+					title: M.ssForkedFromFmt.replace("%s", parentLabel(session.parentSessionPath)),
+				});
+			if (session.path === props.currentSessionPath) badges.push({ text: M.resumeCurrentLabel, tone: "accent" });
 			const when = pickerDate(session.modified.getTime());
-			const detail = cwd && session.cwd ? cwdSpans(session.cwd) : !grouped && title ? first : undefined;
+			const detail = cwd && session.cwd ? cwdSpans(session.cwd) : !grouped && label ? first : undefined;
 			const dot = statusTone(session.status);
 			return {
 				id: session.path,
-				label: title || first || session.id,
+				label,
 				...(detail ? { detail } : {}),
 				facts: { when: pickerAge(session.modified.getTime(), at), size: formatBytes(session.size) },
 				...(dot ? { dot } : {}),
@@ -659,11 +692,14 @@ export function SessionSelector(props: SessionSelectorProps): JSXNode {
 	const actions = (): TspPickerAction[] => {
 		const row = selectedRow();
 		const more = row && "projectKey" in row;
-		const out = [pickerAction("resume", more ? row.label : "Resume", confirmKbd(), { primary: true })];
+		const out = [pickerAction("resume", more ? row.label : M.ssResumeAction, confirmKbd(), { primary: true })];
 		const session = selected();
 		const [deleteKey] = getKeybindings().keysFor("app.session.delete");
-		if (!more && props.onDelete && deleteKey) out.push(pickerAction("delete", "Delete", kbdOf(deleteKey)));
-		if (!more && props.onRename) out.push(pickerAction("rename", "Rename", "f2"));
+		if (!more && props.onDelete && deleteKey) {
+			out.push(pickerAction("delete", M.resumeDeletePermanent, kbdOf(deleteKey)));
+			out.push(pickerAction("delete-project", M.ssDeleteProject, "D"));
+		}
+		if (!more && props.onRename) out.push(pickerAction("rename", M.ssRename, "f2"));
 		if (props.onSetPinned && session) {
 			const pinned = pins().has(session.id);
 			out.push(
@@ -682,10 +718,10 @@ export function SessionSelector(props: SessionSelectorProps): JSXNode {
 	const folder = props.scopeLabel ?? props.projectName;
 	const placeholder = (): string =>
 		message()?.kind === "loading" || scope() === "all"
-			? "Search all sessions…"
+			? M.resumeSearchAll
 			: folder && !props.title
-				? `Search sessions in ${folder}…`
-				: "Search sessions…";
+				? M.resumeSearchInProject.replace("%s", folder)
+				: M.resumeSearchAll;
 	const state = (): "ready" | "loading" | "error" =>
 		message()?.kind === "loading" ? "loading" : errorOpen() && message()?.kind === "error" ? "error" : "ready";
 	const preview = (): JSXNode => {
@@ -696,14 +732,17 @@ export function SessionSelector(props: SessionSelectorProps): JSXNode {
 		const shown = titles().has(session.path) ? { ...session, title: titles().get(session.path) } : session;
 		const status = statusSpan(shown.status);
 		const facts: { k: TspSpan[]; v: string | TspSpan[] }[] = [];
-		if (shown.cwd) facts.push({ k: [{ t: "Folder", s: "muted" }], v: cwdSpans(shown.cwd) });
+		if (shown.cwd) facts.push({ k: [{ t: M.ssFolder, s: "muted" }], v: cwdSpans(shown.cwd) });
 		if (shown.created && !Number.isNaN(shown.created.getTime()))
-			facts.push({ k: [{ t: "Created", s: "muted" }], v: pickerDate(shown.created.getTime()) });
-		facts.push({ k: [{ t: "Modified", s: "muted" }], v: pickerDate(shown.modified.getTime()) });
-		facts.push({ k: [{ t: "Size", s: "muted" }], v: formatBytes(shown.size) });
-		if (status) facts.push({ k: [{ t: "Status", s: "muted" }], v: [status] });
+			facts.push({ k: [{ t: M.ssCreated, s: "muted" }], v: pickerDate(shown.created.getTime()) });
+		facts.push({ k: [{ t: M.ssModified, s: "muted" }], v: pickerDate(shown.modified.getTime()) });
+		facts.push({ k: [{ t: M.ssJsonSize, s: "muted" }], v: formatBytes(shown.size) });
+		if (status) facts.push({ k: [{ t: M.ssStatus, s: "muted" }], v: [status] });
+		const shownTitle = sessionLabel(shown);
+		if (shown.title?.trim() && shownTitle !== shown.title.trim())
+			facts.push({ k: [{ t: M.ssOriginalTitle, s: "muted" }], v: shown.title });
 		if (shown.parentSessionPath)
-			facts.push({ k: [{ t: "Forked from", s: "muted" }], v: parentLabel(shown.parentSessionPath) });
+			facts.push({ k: [{ t: M.ssForkedFrom, s: "muted" }], v: parentLabel(shown.parentSessionPath) });
 		const first = shown.firstMessage.trim();
 		const rest = shown.allMessagesText.startsWith(shown.firstMessage)
 			? shown.allMessagesText.slice(shown.firstMessage.length).trim()
@@ -723,7 +762,7 @@ export function SessionSelector(props: SessionSelectorProps): JSXNode {
 		return [
 			<text text={sessionLabel(shown)} role="zeta.picker.title" />,
 			<kv items={facts} />,
-			conversation.length > 0 ? <section head="Conversation">{conversation}</section> : null,
+			conversation.length > 0 ? <section head={M.ssConversation}>{conversation}</section> : null,
 		];
 	};
 	/** The key hints under the list, naming only what this picker can do. */
@@ -731,17 +770,18 @@ export function SessionSelector(props: SessionSelectorProps): JSXNode {
 		const keybindings = getKeybindings();
 		const parts: string[] = [];
 		const deleteKeys = props.onDelete ? keybindings.keysFor("app.session.delete") : [];
-		if (deleteKeys.length > 0) parts.push(`${formatKeyHints(deleteKeys)} delete`);
-		if (props.onRename) parts.push(`${formatKeyHint("f2")} rename`);
+		if (deleteKeys.length > 0) parts.push(`${formatKeyHints(deleteKeys)} ${M.ssDeleteAction}`);
+		if (props.onDelete) parts.push(`${formatKeyHint("D")} ${M.ssDeleteProject}`);
+		if (props.onRename) parts.push(`${formatKeyHint("f2")} ${M.ssRename}`);
 		if (props.onSetPinned) {
 			const session = selected();
 			const pinned = session !== undefined && pins().has(session.id);
 			const [pinKey] = keybindings.keysFor(pinned ? "app.session.unpin" : "app.session.pin");
-			if (pinKey) parts.push(`${formatKeyHint(pinKey)} ${pinned ? "unpin" : "pin"}`);
+			if (pinKey) parts.push(`${formatKeyHint(pinKey)} ${pinned ? M.resumeUnpinAction : M.resumePinAction}`);
 		}
-		parts.push(`${formatKeyHint("enter")} select`);
-		parts.push(`${formatKeyHint("tab")} ${scope() === "all" ? "current folder" : "all projects"}`);
-		parts.push(`${formatKeyHint(appInterruptKeys(keybindings)[0] ?? "escape")} cancel`);
+		parts.push(`${formatKeyHint("enter")} ${M.ssSelectAction}`);
+		parts.push(`${formatKeyHint("tab")} ${scope() === "all" ? M.ssCurrentFolder : M.ssAllProjects}`);
+		parts.push(`${formatKeyHint(appInterruptKeys(keybindings)[0] ?? "escape")} ${M.ssCancelAction}`);
 		return `[${parts.join(" · ")}]`;
 	};
 	const term = (): SessionsLookTerm => {
@@ -750,11 +790,10 @@ export function SessionSelector(props: SessionSelectorProps): JSXNode {
 		const grouped = browseProjects();
 		const choice = confirmDelete();
 		const dialog = rename();
+		const scopeLabel = props.scopeLabel ?? (scope() === "all" ? M.ssAllProjects : M.ssCurrentFolder);
 		return {
 			look: "zeta.sessions",
-			title:
-				props.title ??
-				`Resume Session (${props.scopeLabel ?? (scope() === "all" ? "all projects" : "current folder")})`,
+			title: props.title ?? `${M.ssTitleResume} (${scopeLabel})`,
 			field: search(),
 			grouped,
 			sessions: visible().map(row => {
@@ -762,7 +801,7 @@ export function SessionSelector(props: SessionSelectorProps): JSXNode {
 				const { session, group } = row;
 				return {
 					id: session.path,
-					title: session.title ?? "",
+					title: sessionLabel(session),
 					first: replaceTabs(session.firstMessage.replace(/\n/g, " ").trim()),
 					age: sessionAge(session.modified, at),
 					size: formatBytes(session.size),
@@ -775,9 +814,22 @@ export function SessionSelector(props: SessionSelectorProps): JSXNode {
 				};
 			}),
 			message: message(),
-			...(choice ? { confirm: { name: sessionLabel(choice), answer: deleteAnswer() } } : {}),
+			...(choice
+				? {
+						confirm: {
+							name:
+								choice.sessions.length === 1
+									? choice.label
+									: M.ssDeleteProjectFmt
+											.replace("%d", String(choice.sessions.length))
+											.replace("%s", choice.label),
+							answer: deleteAnswer(),
+							title: choice.sessions.length === 1 ? M.ssDeleteSessionTitle : M.ssDeleteProjectTitle,
+						},
+					}
+				: {}),
 			...(dialog ? { rename: dialog.line } : {}),
-			empty: cwd ? "No sessions found" : `No sessions in current folder. Press ${formatKeyHint("tab")} to view all.`,
+			empty: cwd ? M.ssNoSessionsFound : M.ssEmptyNoFolderSessions,
 			hints: hints(),
 			budget: lineBudget(),
 			...(props.fillHeight ? { fill: terminalRows() } : {}),
@@ -799,6 +851,7 @@ export function SessionSelector(props: SessionSelectorProps): JSXNode {
 		} else if (choice || rename()) return;
 		else if (act === "resume") resume();
 		else if (act === "delete") requestDelete();
+		else if (act === "delete-project") requestProjectDelete();
 		else if (act === "rename") requestRename();
 		else if (act === "pin") void setPinned();
 		else if (act === "scope") {
@@ -822,7 +875,7 @@ export function SessionSelector(props: SessionSelectorProps): JSXNode {
 		);
 		return (
 			<card
-				head={props.title ?? (props.scopeLabel ? `Resume Session (${props.scopeLabel})` : "Resume Session")}
+				head={props.title ?? (props.scopeLabel ? `${M.ssTitleResume} (${props.scopeLabel})` : M.ssTitleResume)}
 				role="zeta.overlay.sessions"
 				closeAction="close"
 				onAction={handleAction}
@@ -833,15 +886,15 @@ export function SessionSelector(props: SessionSelectorProps): JSXNode {
 					<tabs
 						key="scope"
 						items={[
-							{ id: "folder", label: "Current folder" },
-							{ id: "all", label: "All projects" },
+							{ id: "folder", label: M.ssCurrentFolder },
+							{ id: "all", label: M.ssAllProjects },
 						]}
 						active={scope}
 					/>
 				)}
-				<card head="Rename Session" role="zeta.overlay">
+				<card head={M.ssRename} role="zeta.overlay">
 					<col gap="sm" role="zeta.form.field">
-						<text spans={[{ t: "Rename session", s: "strong" }]} />
+						<text spans={[{ t: M.ssRename, s: "strong" }]} />
 						<input
 							text={() => rename()?.line.text ?? ""}
 							cursor={() => rename()?.line.cursor ?? 0}
@@ -858,12 +911,13 @@ export function SessionSelector(props: SessionSelectorProps): JSXNode {
 					</col>
 				</card>
 				<row key="hints" gap="md" role="zeta.overlay.hints" wrap={true}>
-					{hint(getKeybindings().keysFor("app.session.delete").map(kbdOf), "delete")}
-					{hint([["f2"]], "rename")}
-					{hint([actionKbd("app.session.pin", "alt+k")], "pin")}
-					{hint([confirmKbd()], "select")}
-					{hint([["tab"]], "all projects")}
-					{hint([interruptKbd()], "cancel")}
+					{hint(getKeybindings().keysFor("app.session.delete").map(kbdOf), M.ssDeleteAction)}
+					{hint([["D"]], M.ssDeleteProject)}
+					{hint([["f2"]], M.ssRename)}
+					{hint([actionKbd("app.session.pin", "alt+k")], M.resumePinAction)}
+					{hint([confirmKbd()], M.ssSelectAction)}
+					{hint([["tab"]], M.ssAllProjects)}
+					{hint([interruptKbd()], M.ssCancelAction)}
 				</row>
 			</card>
 		);
@@ -899,16 +953,19 @@ export function SessionSelector(props: SessionSelectorProps): JSXNode {
 				actions={actions}
 				state={state}
 				message={() => (state() !== "ready" ? message()?.text : undefined)}
-				empty={() =>
-					scope() === "all" || !props.loadAllSessions ? "No sessions yet" : "No sessions in this folder yet"
-				}
+				empty={() => (scope() === "all" || !props.loadAllSessions ? M.resumeEmptyAll : M.resumeEmptyProject)}
 				confirm={() => {
 					const choice = confirmDelete();
 					return choice
 						? {
-								text: `Delete “${sessionLabel(choice)}”? This removes the session file.`,
+								text:
+									choice.sessions.length === 1
+										? M.ssDeleteSessionFmt.replace("%s", choice.label)
+										: M.ssDeleteProjectFmt
+												.replace("%d", String(choice.sessions.length))
+												.replace("%s", choice.label),
 								act: "delete-confirm",
-								label: "Delete",
+								label: M.resumeDeletePermanent,
 							}
 						: null;
 				}}

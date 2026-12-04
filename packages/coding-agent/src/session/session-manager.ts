@@ -1050,9 +1050,10 @@ export interface SessionPersistenceNotice {
 	 * them into that file. `"replaced"`: `from` changed on disk and no longer
 	 * reads as this session's journal, so it is left untouched. `"contested"`:
 	 * a writer without the ownership lease kept changing `from` through every
-	 * read-back-and-retry pass, so this session stops racing it.
+	 * read-back-and-retry pass, so this session stops racing it. `"compaction"`:
+	 * a committed compaction starts the next transcript segment in a sibling file.
 	 */
-	reason: "open-elsewhere" | "replaced" | "contested";
+	reason: "open-elsewhere" | "replaced" | "contested" | "compaction";
 	/** The session file this session was saving to. */
 	from: string;
 	/** The fresh sibling it saves to from now on: same directory, a new session id whose `parentSession` is the old one. */
@@ -3434,9 +3435,15 @@ export class SessionManager {
 		return this.#sessionId;
 	}
 
-	/** Card metadata attached to the current title, when present. */
-	/** Mark a compaction boundary for stats/debug segmentation. */
-	segmentAfterCompaction(): void {}
+	/**
+	 * Split the transcript after a committed compaction. The old file stays as
+	 * the previous segment; the new sibling points back through `continuationOf`
+	 * so resume follows the conversation. Callers invoke this at a turn boundary.
+	 */
+	segmentAfterCompaction(): string | undefined {
+		if (!this.#persist || !this.#sessionFile || this.#released) return undefined;
+		return this.#moveOffSessionFile("compaction");
+	}
 
 	getSessionTitleCard(): any {
 		return undefined;

@@ -81,6 +81,31 @@ describe("title generator", () => {
 		expect(messages?.map(message => message.role)).toEqual(["user"]);
 	});
 
+	it("uses Simplified Chinese title instructions when the request language is zh", async () => {
+		const model = getModelOrThrow("claude-sonnet-4-5");
+		const completeSimpleMock = vi.spyOn(ai, "completeSimple").mockResolvedValue({
+			stopReason: "stop",
+			content: [{ type: "text", text: "<title>修复解析器</title>" }],
+		} as never);
+
+		await generateSessionTitle(
+			"修复解析器",
+			createRegistry(model),
+			createSettings(model),
+			undefined,
+			undefined,
+			undefined,
+			undefined,
+			undefined,
+			undefined,
+			undefined,
+			"zh",
+		);
+
+		const request = completeSimpleMock.mock.calls[0]?.[1] as { systemPrompt?: unknown } | undefined;
+		expect(JSON.stringify(request?.systemPrompt)).toContain("简体中文");
+	});
+
 	it("selects an available local-inference model from the tiny role", async () => {
 		const localModel = getBundledModel("local", "lfm2.5-230m");
 		if (!localModel) throw new Error("Expected bundled local tiny model");

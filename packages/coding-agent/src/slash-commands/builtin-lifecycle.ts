@@ -320,7 +320,7 @@ export const BUILTIN_LIFECYCLE_SLASH_COMMANDS: ReadonlyArray<SlashCommandSpec> =
 				runtime.ctx.showError(`Usage: /delete yes — would delete “${title}”. Nothing was deleted.`);
 				return;
 			}
-			await runtime.ctx.handleDeleteCommand();
+			await runtime.ctx.handleDeleteCommand(true);
 		},
 	},
 	{

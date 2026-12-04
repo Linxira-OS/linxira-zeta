@@ -36,7 +36,13 @@ import { currentTheme } from "@linxiraos/pi-tui/theme/runtime";
 import { formatTitleUserMessage } from "../tiny/message-preproc";
 
 const TITLE_SYSTEM_PROMPT = prompt.render(titleSystemPrompt);
+const TITLE_SYSTEM_PROMPT_ZH = prompt.render(titleSystemPrompt, { zh: true });
 const TITLE_MARKER_INSTRUCTION = prompt.render(titleMarkerInstruction);
+
+/** The title instructions for the language of this request; Chinese is never inferred from message text alone. */
+function titleSystemPromptFor(language: string | undefined): string {
+	return language === "zh" ? TITLE_SYSTEM_PROMPT_ZH : TITLE_SYSTEM_PROMPT;
+}
 
 // Plain ζ, not the nerd-font `icon.zeta` glyph: window/tab titles render in the
 // OS UI font, which has no nerd-font PUA coverage.
@@ -268,7 +274,7 @@ export async function generateSessionTitle(
 	signal?: AbortSignal,
 	credentialSourceSessionId?: string,
 	onUsage?: TitleUsageReporter,
-	_language?: string,
+	language?: string,
 ): Promise<string | null> {
 	// Defer titling for greetings / acknowledgements / empty input. The default
 	// tiny title model can't reliably decline trivial input, so this happens
@@ -298,6 +304,7 @@ export async function generateSessionTitle(
 			titleSystemPrompt,
 			credentialSourceSessionId,
 			onUsage,
+			language,
 		);
 	}
 
@@ -307,15 +314,16 @@ export async function generateSessionTitle(
 	try {
 		const started = performance.now();
 		let localTitle: string | null;
+		const localPrompt = titleSystemPrompt ?? (language === "zh" ? TITLE_SYSTEM_PROMPT_ZH : undefined);
 		if (signal) {
 			localTitle = await tinyTitleClient.generate(
 				firstModel.id,
 				firstMessage,
-				titleSystemPrompt ? { signal, systemPrompt: titleSystemPrompt } : { signal },
+				localPrompt ? { signal, systemPrompt: localPrompt } : { signal },
 			);
-		} else if (titleSystemPrompt) {
+		} else if (localPrompt) {
 			localTitle = await tinyTitleClient.generate(firstModel.id, firstMessage, {
-				systemPrompt: titleSystemPrompt,
+				systemPrompt: localPrompt,
 			});
 		} else {
 			localTitle = await tinyTitleClient.generate(firstModel.id, firstMessage);
@@ -387,6 +395,7 @@ async function generateTitleOnlineWithModels(
 	customSystemPrompt?: string,
 	credentialSourceSessionId?: string,
 	onUsage?: TitleUsageReporter,
+	language?: string,
 ): Promise<string | null> {
 	const titleSystemPrompt = customSystemPrompt?.trim() || undefined;
 	// The model is always asked to wrap the title in `<title>...</title>` and
@@ -394,7 +403,9 @@ async function generateTitleOnlineWithModels(
 	// scheme, but hosts that ignore or reject forced `tool_choice` then echoed
 	// the prompt's `{"title": ...}` JSON example verbatim as the session title;
 	// markers work uniformly everywhere.
-	const systemPrompt = titleSystemPrompt ? [titleSystemPrompt, TITLE_MARKER_INSTRUCTION] : [TITLE_SYSTEM_PROMPT];
+	const systemPrompt = titleSystemPrompt
+		? [titleSystemPrompt, TITLE_MARKER_INSTRUCTION]
+		: [titleSystemPromptFor(language)];
 	const userMessage = formatTitleUserMessage(firstMessage);
 
 	for (const model of models) {

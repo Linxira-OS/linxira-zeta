@@ -1268,6 +1268,35 @@ describe("TspSurface dialogs, pickers and interaction props", () => {
 	});
 });
 
+describe("TspSurface team workspace", () => {
+	it("keeps the workspace tree, conversation and inspector as three ordered columns", () => {
+		const markup = render([
+			node("workspace", "col", { role: "zeta.team.workspace", gap: "sm" }, [
+				node("columns", "row", { gap: "md" }, [
+					node("nav", "col", { role: "zeta.team.workspace.sidebar", basis: 30 }, [
+						node("nav-text", "text", { text: "workspace tree" }),
+					]),
+					node("center", "col", { role: "zeta.team.workspace.main", grow: 1 }, [
+						node("message", "text", { text: "room conversation" }),
+					]),
+					node("inspector", "col", { role: "zeta.team.workspace.inspector", basis: 28 }, [
+						node("inspector-text", "text", { text: "agent detail" }),
+					]),
+				]),
+			]),
+		]);
+		expect(markup).toContain('data-role="zeta.team.workspace"');
+		expect(markup).toContain('data-role="zeta.team.workspace.sidebar"');
+		expect(markup).toContain('data-role="zeta.team.workspace.main"');
+		expect(markup).toContain('data-role="zeta.team.workspace.inspector"');
+		expect(markup).toContain("width:30ch");
+		expect(markup).toContain("width:28ch");
+		expect(markup).toContain("flex-grow:1");
+		expect(markup.indexOf("workspace tree")).toBeLessThan(markup.indexOf("room conversation"));
+		expect(markup.indexOf("room conversation")).toBeLessThan(markup.indexOf("agent detail"));
+	});
+});
+
 describe("TspSurface side rail", () => {
 	it("treats a side region's numeric basis as terminal cells", () => {
 		const markup = render([

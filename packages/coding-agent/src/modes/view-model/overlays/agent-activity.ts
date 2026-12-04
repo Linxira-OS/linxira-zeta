@@ -1,4 +1,5 @@
 import { isRecord } from "@linxiraos/pi-utils";
+import { M } from "../../../i18n";
 import type { AgentProgress } from "../../../task/task-details";
 import { shortenPath } from "../../../utils/render-utils";
 
@@ -60,20 +61,20 @@ function argumentsSummary(toolName: string, args: Record<string, unknown>): stri
 	if (intent) return intent;
 	switch (toolName) {
 		case "read":
-			return pathSummary(args) ?? "Read resource";
+			return pathSummary(args) ?? M.agentActivityRead;
 		case "grep": {
 			const pattern = firstString(args, "pattern");
-			return [pattern, pathSummary(args)].filter(Boolean).join(" · ") || "Search text";
+			return [pattern, pathSummary(args)].filter(Boolean).join(" · ") || M.agentActivitySearch;
 		}
 		case "glob":
-			return pathSummary(args) ?? "Map files";
+			return pathSummary(args) ?? M.agentActivityMapFiles;
 		case "bash":
-			return firstString(args, "command") ?? "Run command";
+			return firstString(args, "command") ?? M.agentActivityRunCommand;
 		case "write":
 		case "edit":
-			return pathSummary(args) ?? `${toolName === "write" ? "Write" : "Edit"} files`;
+			return pathSummary(args) ?? (toolName === "write" ? M.agentActivityWriteFiles : M.agentActivityEditFiles);
 		case "wait":
-			return "Waiting for background work or a peer";
+			return M.agentActivityWaiting;
 		default: {
 			const common = pathSummary(args) ?? firstString(args, "query", "name", "task", "title");
 			if (common) return common;
@@ -100,6 +101,21 @@ export function toolCallSummary(
 /** Stable timestamp ordering for merged activity rows. */
 export function compareActivityRows(a: AgentActivityRow, b: AgentActivityRow): number {
 	return a.timestamp - b.timestamp || a.id.localeCompare(b.id);
+}
+
+function lifecycleLabel(status: AgentProgress["status"]): string {
+	switch (status) {
+		case "running":
+			return M.agentActivityRunning;
+		case "completed":
+			return M.agentActivityCompleted;
+		case "failed":
+			return M.agentActivityFailed;
+		case "aborted":
+			return M.agentActivityAborted;
+		default:
+			return M.agentActivityPending;
+	}
 }
 
 export function activityRowsFromProgress(progress: AgentProgress, lastUpdate = Date.now()): AgentActivityRow[] {
@@ -138,8 +154,8 @@ export function activityRowsFromProgress(progress: AgentProgress, lastUpdate = D
 		agentId: progress.id,
 		timestamp: lastUpdate,
 		kind: "lifecycle",
-		title: progress.status ?? "running",
-		summary: progress.task ?? progress.description ?? "Agent activity",
+		title: lifecycleLabel(progress.status),
+		summary: progress.task ?? progress.description ?? M.agentActivityFallback,
 		status:
 			progress.status === "completed"
 				? "success"
@@ -157,7 +173,7 @@ export function activityRowsFromProgress(progress: AgentProgress, lastUpdate = D
 			agentId: progress.id,
 			timestamp: lastUpdate,
 			kind: "response",
-			title: "Response",
+			title: M.agentActivityResponse,
 			summary: response,
 			status: progress.status === "failed" ? "error" : progress.status === "aborted" ? "aborted" : "pending",
 			source: "live",

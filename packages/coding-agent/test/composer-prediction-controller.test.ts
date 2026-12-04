@@ -79,6 +79,7 @@ interface HarnessOptions {
 	capPreservesRequest?: boolean;
 	deadlineMs?: number;
 	meterProvider?: MeterProvider;
+	language?: "en" | "zh";
 }
 
 const MODEL = { id: "claude-sonnet-4-5", provider: "anthropic", api: "anthropic-messages" } as Model;
@@ -112,6 +113,7 @@ function harness(options: HarnessOptions = {}) {
 		settings: Settings.isolated({
 			"composer.predictions": options.enabled ?? true,
 			"composer.predictionAlternatives": options.alternatives ?? false,
+			...(options.language ? { language: options.language } : {}),
 		}),
 		viewSession: session,
 		focusedAgentId: options.focusedAgentId,
@@ -179,6 +181,12 @@ function harness(options: HarnessOptions = {}) {
 }
 
 describe("ComposerPredictionController", () => {
+	it("adds a Chinese instruction when the interface language is Chinese", () => {
+		const chinese = harness({ language: "zh" });
+		chinese.controller.request();
+		expect(chinese.turns[0]!.options.promptText).toContain("简体中文");
+	});
+
 	it("offers the reply for the conversation it was predicted from", async () => {
 		const { controller, reply, renders } = harness();
 		controller.request();

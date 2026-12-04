@@ -113,4 +113,21 @@ describe("session picker delete confirmation", () => {
 		expect(screen).toContain("alph");
 		expect(screen).not.toContain("alpha");
 	});
+
+	it("deletes every session in the selected project after a bulk confirmation", async () => {
+		const onDelete = vi.fn(async () => true);
+		const picker = mount(onDelete);
+
+		picker.press("D");
+		expect(picker.screen()).toContain("Delete project history?");
+		expect(picker.screen()).toContain("Delete 2 conversations in");
+
+		// Bulk deletion starts on No; Up selects Yes before Enter.
+		picker.press("up", "enter");
+		await deletes(onDelete);
+
+		expect(onDelete).toHaveBeenCalledTimes(2);
+		expect(picker.screen()).not.toContain("Alpha");
+		expect(picker.screen()).not.toContain("Beta");
+	});
 });

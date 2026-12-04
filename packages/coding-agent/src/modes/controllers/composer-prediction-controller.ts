@@ -8,6 +8,7 @@ import type { AgentViewSession } from "../../session/agent-session-handle";
 import { completionRecord } from "../../session/model-usage-journal";
 import { isAdvisorCard } from "../../session/queued-messages";
 import { cfgComposerPredictionAlternatives, cfgComposerPredictions } from "../settings";
+import { generatedNameLanguage } from "../../utils/title-generator";
 import type { InteractiveModeContext } from "../types";
 import {
 	type PredictionOutcome,
@@ -246,10 +247,12 @@ export class ComposerPredictionController {
 		let outcome: PredictionOutcome;
 		let offered: number | undefined;
 		try {
+			const language = generatedNameLanguage(this.#ctx.settings);
 			const { replyText } = await source.session.runEphemeralTurn({
 				promptText: prompt.render(composerPredictionPrompt, {
 					skip: SKIP_REPLY,
 					choices: alternatives ? MAX_PREDICTION_CHOICES : undefined,
+					zh: language === "zh",
 				}),
 				maxTokens: source.session.ephemeralMaxTokensPreservesRequest() ? PREDICTION_MAX_TOKENS : undefined,
 				minimizeEffort: true,

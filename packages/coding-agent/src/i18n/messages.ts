@@ -615,11 +615,35 @@ export interface Messages {
 	ssHourAgoFmt: string; // %s hour%s ago
 	ssDayAgo: string; // 1 day ago
 	ssDaysAgoFmt: string; // %s days ago
+	ssToday: string;
+	ssYesterday: string;
+	ssThisWeek: string;
+	ssEarlier: string;
 	ssForkLabel: string; // fork
 	ssErrorPrefixFmt: string; // Error: %s
 	ssDeleteSessionFmt: string; // Delete session?\n%s
+	ssDeleteSessionTitle: string; // Delete session?
+	ssDeleteProjectTitle: string; // Delete project history?
+	ssDeleteProjectFmt: string; // Delete %d conversations in “%s”? ...
 	ssConfirmYes: string; // Yes
 	ssConfirmNo: string; // No
+	ssFolder: string; // Folder
+	ssCreated: string; // Created
+	ssModified: string; // Last active
+	ssJsonSize: string; // JSON file size
+	ssStatus: string; // Status
+	ssConversation: string; // Conversation
+	ssForkedFrom: string; // Forked from
+	ssForkedFromFmt: string; // Forked from “%s”
+	ssOriginalTitle: string; // Original title
+	ssCurrentFolder: string; // Current folder
+	ssAllProjects: string; // All projects
+	ssRename: string; // rename
+	ssResumeAction: string; // Resume
+	ssDeleteProject: string; // Delete project history…
+	ssDeleteAction: string; // delete
+	ssSelectAction: string; // select
+	ssCancelAction: string; // cancel
 	ssFooterHintFmt: string; //   [Del/⌫ delete · Enter select · Tab %s · Esc cancel]
 	resumeScopeWorkspace: string; // this workspace
 	resumeScopeProject: string; // this repository
@@ -3097,6 +3121,18 @@ export interface Messages {
 	agentHubPaused: string; // follow state word
 	agentHubNoMatch: string; // activity empty (filtered)
 	agentHubNoActivity: string; // activity empty
+	agentActivityRead: string;
+	agentActivitySearch: string;
+	agentActivityMapFiles: string;
+	agentActivityRunCommand: string;
+	agentActivityWriteFiles: string;
+	agentActivityEditFiles: string;
+	agentActivityWaiting: string;
+	agentActivityRunning: string; // lifecycle running
+	agentActivityCompleted: string; // lifecycle completed
+	agentActivityFailed: string; // lifecycle failed
+	agentActivityAborted: string; // lifecycle aborted
+	agentActivityPending: string; // lifecycle pending
 	agentHubEarlierFmt: string; // "… %s earlier"
 	agentHubActivityFooter: string; // activity footer key strip
 	agentHubTitleAgentFmt: string; // "Agent Hub · %s" (narrow title)
@@ -3373,6 +3409,17 @@ export interface Messages {
 	teamWorkspaceRefresh: string;
 
 	teamHubTitle: string;
+	activeTeamHubAgentsLabel: string;
+	activeTeamHubRoomAnnotationFmt: (members: number, lastSeq: number) => string;
+	activeTeamHubQueuedFmt: (count: number) => string;
+	activeTeamHubLastActivityFmt: (time: string) => string;
+	activeTeamHubComposerTargetFmt: (room: string) => string;
+	activeTeamHubSelectRoom: string;
+	activeTeamHubKeyHint: string;
+	activeTeamHubInspectorLabel: string;
+	activeTeamHubObserveHint: string;
+	activeTeamHubNoAgent: string;
+	activeTeamHubMembersLabel: string;
 	teamHubLoading: string;
 	teamHubNoTeam: string;
 	teamHubNoRooms: string;
