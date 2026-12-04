@@ -5,6 +5,12 @@
 > Super Team data and CLI compatibility for migration. Active Team is a peer
 > graph of main sessions, rooms, workers, repositories, and worktrees; see
 > [Vibe and Team mode](./vibe-mode.md) and
+> **Retired collaboration model.** PM, Leader, and Secretary hierarchy is not
+> the active Team architecture. It is retained only as legacy Super Team data
+> and CLI compatibility for migration. Active Team is a peer graph of main
+> sessions, rooms, workers, repositories, and worktrees; a per-group functional
+> coordinator may dispatch a user-confirmed plan, but it owns no other main
+> session and has no rank. See [Vibe and Team mode](./vibe-mode.md) and
 > [ADR-0112](../document/adr/0112-peer-main-sessions-no-pm-leader.md).
 > Do not add new PM/Leader commands, prompts, UI copy, or database rows.
 

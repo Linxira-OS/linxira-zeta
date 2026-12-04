@@ -8,10 +8,16 @@
 ## Context
 
 The owner rejects human management hierarchy as an agent architecture. In
-particular, PM, Leader, coordinator, Secretary, and reporting-line roles cause
-role drift: an agent starts optimizing for its imagined rank, delegates work it
-should do itself, or treats another conversation as an authority instead of
-evidence. A four-person team does not need a simulated five-level bureaucracy.
+particular, PM, Leader, Secretary, and reporting-line roles cause role drift: an
+agent starts optimizing for its imagined rank, delegates work it should do
+itself, or treats another conversation as an authority instead of evidence. A
+four-person team does not need a simulated five-level bureaucracy.
+
+PiBot, the reference team product, does have a **group coordinator**: a
+user-chosen Bot that receives unmentioned group messages, writes a plan, and
+hands steps to members after the user confirms the plan. That is a functional
+dispatcher for one group/round, not a rank. The drift is Zeta's legacy PM/Leader
+ownership layer, not the existence of a coordinator.
 
 The current codebase still contains that hierarchy in two places:
 
@@ -19,8 +25,9 @@ The current codebase still contains that hierarchy in two places:
   rooms, PM engineer bindings, and the old Team Hub) predates active Team mode.
   ADR-0038 explicitly preserved it under the Super Team name.
 - ADR-0091 accepted a "confirming coordinator" and named group roles. That
-  decision is the source of the recent PM/Leader wording and must not guide
-  active Team mode.
+  decision is compatible with PiBot's functional coordinator; it is not itself
+  the PM/Leader hierarchy. The mistake was treating the legacy Team PM rows and
+  Lead mode as the implementation of that coordinator.
 
 The active Vibe-backed `/team` path is already a peer worker tree: a main
 session owns direct workers and a `team` room, and an optional `mains` room
@@ -47,9 +54,13 @@ across independent main sessions, not a management layer.
 
 ## Decision
 
-1. **No PM/Leader hierarchy.** Active Team mode has no PM, Leader, coordinator,
-   Secretary, or reporting-line role. It has no durable rank, no manager of
-   managers, and no simulated ministry. The user is the only authority.
+1. **No PM/Leader hierarchy.** Active Team mode has no PM, Leader, Secretary,
+   or reporting-line role. It has no durable rank, no manager of managers, and
+   no simulated ministry. The user is the only authority. A per-group
+   **functional coordinator** remains allowed: it receives unmentioned group
+   messages, produces a plan, and dispatches steps after the user confirms it;
+   it has no ownership of other main sessions and no authority outside that
+   group/round.
 2. **Main sessions are peers.** A main conversation is addressed as a session
    peer with a stable session/agent identity. It may explicitly join a `mains`
    or Super Room and exchange direct/mention messages with another main
@@ -76,13 +87,15 @@ across independent main sessions, not a management layer.
    prompts, room kinds, or new database rows. Existing Super Team rows remain
    readable for migration and recovery, but are read-only legacy data. The
    active product must not present them as the current Team model.
-8. **Coordination is ephemeral.** If several peers need a plan, the user or a
-   main may write a task/plan artifact and share it explicitly. There is no
-   durable coordinator agent whose role is to control other agents.
+8. **Coordination is ephemeral.** A group coordinator may plan and dispatch
+   only for its group and only after user confirmation. There is no durable
+   manager whose role is to control other main sessions; a plan is a shared
+   artifact, not a rank.
 
-This ADR supersedes ADR-0091 and supersedes the PM/Leader retention and
-visibility clauses of ADR-0038. The active Team worker model, direct rooms,
-worker identity, and tracking rules in ADR-0038 remain in force.
+This ADR clarifies ADR-0091 (the functional coordinator remains valid) and
+supersedes the PM/Leader/Secretary retention and visibility clauses of
+ADR-0038. The active Team worker model, direct rooms, worker identity, and
+tracking rules in ADR-0038 remain in force.
 
 ## Consequences
 
@@ -106,9 +119,9 @@ worker identity, and tracking rules in ADR-0038 remain in force.
 
 - **Keep PM/Leader as a compatibility layer.** Rejected: the model leaks into
   prompts and UI, recreates rank drift, and contradicts the owner's direction.
-- **Use a coordinator that only plans.** Rejected: even a "confirming"
-  coordinator becomes a durable authority layer; an explicit plan artifact is
-  enough.
+- **Reuse the legacy PM/Leader as the coordinator.** Rejected: that model
+  carries durable PM ownership, PM rooms, engineer bindings, and review
+  authority. Use a per-group functional coordinator instead.
 - **Build a new peer-message transport.** Rejected: rooms and mesh already
   provide durable order, offline mailboxes, wake, and reply; a second transport
   would duplicate failure modes.
