@@ -58,8 +58,41 @@ export interface ActiveTeamHubSnapshot {
 	readonly warning?: string;
 }
 
+/** Where a Team repository row comes from: a canonical base or a linked worktree. */
+export type ActiveTeamRepoKind = "base" | "worktree";
+
+/** One bounded Team checkout row, summarized for the workspace. */
+export interface ActiveTeamRepoRow {
+	readonly path: string;
+	readonly name: string;
+	readonly kind: ActiveTeamRepoKind;
+	/** Canonical base repositories stay review-only in `/git`. */
+	readonly readOnly: boolean;
+	readonly branch: string | null;
+	readonly staged: number;
+	readonly unstaged: number;
+	readonly untracked: number;
+	readonly headShortSha: string | null;
+	readonly headSubject: string | null;
+	readonly error: string | null;
+	/** Extra Team context (worktree task name); never required for selection. */
+	readonly detail?: string;
+}
+
+/** What a source's bounded Team repository read returned. */
+export interface ActiveTeamRepoSnapshot {
+	readonly repos: readonly ActiveTeamRepoRow[];
+	/** More Team targets exist than the returned cap. */
+	readonly truncated: boolean;
+}
+
+/** Rows one workspace pane shows before the section reports the remainder. */
+export const ACTIVE_TEAM_REPO_LIMIT = 40;
+
 export interface ActiveTeamHubSource {
 	load(): Promise<ActiveTeamHubSnapshot>;
+	/** Optional bounded Team base/worktree catalog; absent when the host has no Team layout. */
+	loadRepos?(): Promise<ActiveTeamRepoSnapshot>;
 	/** Posts only as the owner captured by this source; the UI cannot impersonate workers. */
 	post(body: string, room: "team" | "mains"): Promise<{ readonly seq: number }>;
 	subscribe?(listener: () => void): () => void;
@@ -75,10 +108,12 @@ export interface ActiveTeamHubDeps {
 	/** Resolves when the observer returns. Host keeps this same Hub mounted and hidden. */
 	readonly observeAgent?: (agent: ActiveTeamAgentRow) => Promise<void>;
 	readonly openAgentHub?: () => void;
+	/** Open the existing `/git` flow for a selected Team base or worktree. */
+	readonly openGit?: (repo: ActiveTeamRepoRow) => void | Promise<void>;
 	readonly refreshMs?: number;
 }
 
-export type ActiveTeamEntryKind = "label" | "room" | "main" | "worker";
+export type ActiveTeamEntryKind = "label" | "room" | "main" | "worker" | "repo";
 
 export interface ActiveTeamHubEntry {
 	readonly id: string;
@@ -87,10 +122,50 @@ export interface ActiveTeamHubEntry {
 	readonly annotation?: string;
 	readonly agentId?: string;
 	readonly room?: "team" | "mains";
+	readonly repoPath?: string;
 }
 
-/** The sidebar rows of `snapshot`: rooms first, then the agents matching `query`. */
-export function activeTeamEntries(snapshot: ActiveTeamHubSnapshot, query = ""): ActiveTeamHubEntry[] {
+/** The bounded repository section: one row per target plus a cap/truncation label. */
+export function activeTeamRepoEntries(
+	repos: readonly ActiveTeamRepoRow[],
+	limit = ACTIVE_TEAM_REPO_LIMIT,
+	truncated = false,
+): ActiveTeamHubEntry[] {
+	if (repos.length === 0) return [];
+	const cap = Math.max(1, Math.floor(limit));
+	const shown = repos.slice(0, cap);
+	const remaining = repos.length - cap;
+	const annotation =
+		remaining > 0 ? M.activeTeamHubReposMoreFmt(remaining) : truncated ? M.activeTeamHubReposTruncated : undefined;
+	const rows: ActiveTeamHubEntry[] = [
+		{
+			id: "repos",
+			kind: "label",
+			label: M.activeTeamHubReposLabel,
+			...(annotation === undefined ? {} : { annotation }),
+		},
+	];
+	for (const repo of shown) {
+		const marker = repo.readOnly ? M.activeTeamHubRepoReadOnly : M.activeTeamHubRepoActionable;
+		rows.push({
+			id: `repo:${repo.path}`,
+			kind: "repo",
+			label: sanitizeText(repo.name).replace(/\s+/g, " "),
+			annotation: sanitizeText(`${repo.kind} · ${repo.branch ?? "detached"} · ${marker}`).replace(/\s+/g, " "),
+			repoPath: repo.path,
+		});
+	}
+	return rows;
+}
+
+/** The sidebar rows of `snapshot`: rooms first, then agents matching `query`, then Team repos. */
+export function activeTeamEntries(
+	snapshot: ActiveTeamHubSnapshot,
+	query = "",
+	repos: readonly ActiveTeamRepoRow[] = [],
+	repoLimit = ACTIVE_TEAM_REPO_LIMIT,
+	reposTruncated = false,
+): ActiveTeamHubEntry[] {
 	const filter = query.trim().toLowerCase();
 	const matches = (text: string) => !filter || text.toLowerCase().includes(filter);
 	const rows: ActiveTeamHubEntry[] = [];
@@ -122,6 +197,8 @@ export function activeTeamEntries(snapshot: ActiveTeamHubSnapshot, query = ""): 
 			).replace(/\s+/g, " "),
 		});
 	}
+	// Repos stay listed while filtering agents, like rooms; the query is a roster filter.
+	rows.push(...activeTeamRepoEntries(repos, repoLimit, reposTruncated));
 	return rows;
 }
 
@@ -142,7 +219,8 @@ export type ActiveTeamActivation =
 	| { readonly kind: "none" }
 	| { readonly kind: "room"; readonly room: "team" | "mains" }
 	| { readonly kind: "observe"; readonly agent: ActiveTeamAgentRow }
-	| { readonly kind: "unobservable"; readonly agent: ActiveTeamAgentRow };
+	| { readonly kind: "unobservable"; readonly agent: ActiveTeamAgentRow }
+	| { readonly kind: "repo"; readonly repo: ActiveTeamRepoRow };
 
 /** Selection, filtering, room timeline, composer and refresh state of the Active Team hub. */
 export class ActiveTeamHubModel {
@@ -161,6 +239,12 @@ export class ActiveTeamHubModel {
 	#error: string | undefined;
 	#loading = false;
 	#reloadAgain = false;
+	#repos: ActiveTeamRepoRow[] = [];
+	#reposError: string | undefined;
+	#reposTruncated = false;
+	#reposLoaded = false;
+	#reposLoading = false;
+	#reposReady: Promise<void> = Promise.resolve();
 	#disposed = false;
 	#observing = false;
 	#posting = false;
@@ -178,6 +262,7 @@ export class ActiveTeamHubModel {
 		}, deps.refreshMs ?? 1000);
 		this.#timer.unref?.();
 		void this.refresh();
+		if (deps.source.loadRepos) void this.loadRepos();
 	}
 
 	/** Resolves after the latest database read settles. */
@@ -231,6 +316,17 @@ export class ActiveTeamHubModel {
 		const entry = this.#entries.find(row => row.id === this.#selected);
 		return entry?.agentId ? this.#snapshot?.agents.find(row => row.id === entry.agentId) : undefined;
 	}
+	/** The Team base/worktree row the selection names. */
+	get selectedRepo(): ActiveTeamRepoRow | undefined {
+		const entry = this.#entries.find(row => row.id === this.#selected);
+		return entry?.repoPath ? this.#repos.find(row => row.path === entry.repoPath) : undefined;
+	}
+	get repos(): readonly ActiveTeamRepoRow[] {
+		return this.#repos;
+	}
+	get reposError(): string | undefined {
+		return this.#reposError;
+	}
 	/** The draft of the open composer for `room`. */
 	draft(room: "team" | "mains" = this.#room): string {
 		return this.#drafts.get(room) ?? "";
@@ -280,6 +376,45 @@ export class ActiveTeamHubModel {
 		this.#query = query;
 		this.#rebuild();
 		this.#requestRender();
+	}
+
+	/**
+	 * Load the bounded Team repository catalog once. `force` re-reads after an
+	 * explicit user refresh; the source's Git summary cache still absorbs it
+	 * inside its TTL, and the room timer never calls this.
+	 */
+	loadRepos(force = false): Promise<void> {
+		if (this.#disposed) return Promise.resolve();
+		const load = this.#deps.source.loadRepos;
+		if (!load) {
+			this.#reposLoaded = true;
+			return Promise.resolve();
+		}
+		if (this.#reposLoading) return this.#reposReady;
+		if (this.#reposLoaded && !force) return this.#reposReady;
+		this.#reposLoading = true;
+		this.#reposReady = (async () => {
+			try {
+				const snapshot = await load.call(this.#deps.source);
+				if (this.#disposed) return;
+				this.#repos = snapshot.repos.slice(0, ACTIVE_TEAM_REPO_LIMIT);
+				this.#reposTruncated = snapshot.truncated || snapshot.repos.length > this.#repos.length;
+				this.#reposError = undefined;
+				this.#reposLoaded = true;
+			} catch (error) {
+				this.#reposError = error instanceof Error ? error.message : String(error);
+			} finally {
+				this.#reposLoading = false;
+				this.#rebuild();
+				this.#requestRender();
+			}
+		})();
+		return this.#reposReady;
+	}
+
+	/** Explicit refresh (r): rooms plus the repo catalog. */
+	async reload(): Promise<void> {
+		await Promise.all([this.refresh(), this.loadRepos(true)]);
 	}
 
 	/** Move the selection, or scroll the timeline while the body pane is focused. */
@@ -333,6 +468,10 @@ export class ActiveTeamHubModel {
 	 */
 	activation(): ActiveTeamActivation {
 		const entry = this.#entries.find(row => row.id === this.#selected);
+		if (entry?.repoPath) {
+			const repo = this.#repos.find(row => row.path === entry.repoPath);
+			return repo ? { kind: "repo", repo } : { kind: "none" };
+		}
 		if (entry?.agentId) {
 			const agent = this.#snapshot?.agents.find(row => row.id === entry.agentId);
 			if (!agent) return { kind: "none" };
@@ -344,7 +483,7 @@ export class ActiveTeamHubModel {
 		return { kind: "none" };
 	}
 
-	/** Act on the selection: observe an agent, or focus a room's timeline. */
+	/** Act on the selection: observe an agent, focus a room, or open `/git` on a repo. */
 	async activate(): Promise<void> {
 		const activation = this.activation();
 		switch (activation.kind) {
@@ -361,8 +500,43 @@ export class ActiveTeamHubModel {
 				this.#bodyFocused = true;
 				this.#requestRender();
 				return;
+			case "repo":
+				await this.openSelectedRepo(activation.repo);
+				return;
 			default:
 				return;
+		}
+	}
+
+	/** Why the Open `/git` action cannot run; undefined exactly when a repo row is selected. */
+	openRepoBlockedReason(): string | undefined {
+		return this.selectedRepo ? undefined : M.activeTeamHubRepoSelect;
+	}
+
+	/**
+	 * Open the selected base/worktree through the host's existing `/git` flow.
+	 * Without that host hook the path stays visible and the error names it, so
+	 * an embedded TSP surface can still read the target without a fake action.
+	 */
+	async openSelectedRepo(repo: ActiveTeamRepoRow | undefined = this.selectedRepo): Promise<boolean> {
+		if (!repo) {
+			this.#error = M.activeTeamHubRepoSelect;
+			this.#requestRender();
+			return false;
+		}
+		const open = this.#deps.openGit;
+		if (!open) {
+			this.#error = M.activeTeamHubRepoNoGitFmt(repo.path);
+			this.#requestRender();
+			return false;
+		}
+		try {
+			await open(repo);
+			return true;
+		} catch (error) {
+			this.#error = error instanceof Error ? error.message : String(error);
+			this.#requestRender();
+			return false;
 		}
 	}
 
@@ -468,7 +642,9 @@ export class ActiveTeamHubModel {
 	}
 
 	#rebuild(): void {
-		this.#entries = this.#snapshot ? activeTeamEntries(this.#snapshot, this.#query) : [];
+		this.#entries = this.#snapshot
+			? activeTeamEntries(this.#snapshot, this.#query, this.#repos, ACTIVE_TEAM_REPO_LIMIT, this.#reposTruncated)
+			: [];
 		if (!this.#entries.some(row => row.id === this.#selected)) {
 			this.#selected =
 				this.#entries.find(row => row.kind === "room")?.id ??

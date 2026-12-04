@@ -16,7 +16,11 @@ import {
 	type ActiveTeamWorkspacePanelProps,
 } from "../../ui/overlays/panels/active-team-workspace-panel";
 import type { InteractiveModeContext } from "../types";
-import { ActiveTeamHubModel, type ActiveTeamHubSource } from "../view-model/overlays/active-team-hub";
+import {
+	ActiveTeamHubModel,
+	type ActiveTeamHubSource,
+	type ActiveTeamRepoRow,
+} from "../view-model/overlays/active-team-hub";
 import { fullscreenMenuView } from "./selector-views";
 
 /** The host members the active workspace needs (InteractiveMode passes itself). */
@@ -27,6 +31,8 @@ export interface PresentActiveTeamWorkspaceOptions {
 	readonly source?: ActiveTeamHubSource;
 	/** Open Agent Hub; the workspace closes first. Omitted in a standalone mount. */
 	readonly openAgentHub?: () => void;
+	/** Open `/git` on a selected Team base/worktree; defaults to the real Git TUI. */
+	readonly openGit?: (repo: ActiveTeamRepoRow) => void | Promise<void>;
 }
 
 export interface ActiveTeamWorkspacePresentation {
@@ -42,10 +48,17 @@ export interface ActiveTeamWorkspaceSession {
 	readonly sessionManager: {
 		getSessionId(): string;
 		getSessionFile(): string | null | undefined;
+		/** Current project directory; resolves the Team marker for the repo pane. */
+		getCwd?(): string;
 	};
 }
 
 const openByShell = new WeakMap<object, ActiveTeamWorkspacePresentation>();
+
+/** Real `/git` flow, loaded on demand so the workspace tree stays light. */
+function openGitInShell(shell: ActiveTeamWorkspaceHost["shell"], repo: ActiveTeamRepoRow): Promise<void> {
+	return import("../../cli/git-tui").then(module => module.showGitOverlay(shell, { cwd: repo.path }));
+}
 
 /**
  * The fullscreen view the workspace mounts: the page role stays on the overlay
@@ -86,6 +99,7 @@ export function presentActiveTeamWorkspace(
 			close();
 			options.openAgentHub?.();
 		},
+		openGit: options.openGit ?? (repo => openGitInShell(host.shell, repo)),
 	});
 	handle = host.shell.overlays.show(
 		() =>
@@ -116,10 +130,13 @@ export function presentActiveTeamWorkspaceFromSession(
 	session: ActiveTeamWorkspaceSession,
 	options: Omit<PresentActiveTeamWorkspaceOptions, "source"> = {},
 ): ActiveTeamWorkspacePresentation {
-	const source = createActiveTeamHubSource({
-		ownerId: session.getAgentId() ?? "Main",
-		parentSessionId: session.sessionManager.getSessionId(),
-		parentSessionFile: session.sessionManager.getSessionFile() ?? null,
-	});
+	const source = createActiveTeamHubSource(
+		{
+			ownerId: session.getAgentId() ?? "Main",
+			parentSessionId: session.sessionManager.getSessionId(),
+			parentSessionFile: session.sessionManager.getSessionFile() ?? null,
+		},
+		{ cwd: session.sessionManager.getCwd?.() },
+	);
 	return presentActiveTeamWorkspace(host, { ...options, source });
 }

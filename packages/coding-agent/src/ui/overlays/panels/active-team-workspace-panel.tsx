@@ -25,6 +25,7 @@ import type {
 	ActiveTeamAgentRow,
 	ActiveTeamHubEntry,
 	ActiveTeamHubModel,
+	ActiveTeamRepoRow,
 } from "../../../modes/view-model/overlays/active-team-hub";
 import type { TspSpan } from "@linxiraos/pi-wire";
 import { ActionButton, feedField } from "./common";
@@ -97,7 +98,10 @@ export function activeTeamWorkspaceKey(model: ActiveTeamHubModel, key: KeyEvent,
 			model.beginCompose();
 			return true;
 		case "r":
-			void model.refresh();
+			void model.reload();
+			return true;
+		case "o":
+			void model.openSelectedRepo();
 			return true;
 		case "a":
 			model.openAgentHub();
@@ -161,6 +165,36 @@ function agentView(agent: ActiveTeamAgentRow): JSXNode {
 			{agent.assignment ? <text spans={[{ s: "muted", t: agent.assignment }]} wrap="word" /> : null}
 			{agent.queued ? <text spans={[{ s: "warning", t: M.activeTeamHubQueuedFmt(agent.queued) }]} /> : null}
 			<text spans={[{ s: "dim", t: M.activeTeamHubObserveHint }]} wrap="word" />
+		</col>
+	);
+}
+
+function repoView(repo: ActiveTeamRepoRow): JSXNode {
+	const marker = repo.readOnly ? M.activeTeamHubRepoReadOnly : M.activeTeamHubRepoActionable;
+	const head =
+		repo.headShortSha === null
+			? M.activeTeamHubRepoNoCommits
+			: `${repo.headShortSha} ${repo.headSubject ?? ""}`.trim();
+	return (
+		<col key="repo" role="zeta.team.workspace.repo" gap="xs">
+			<row gap="sm" align="center">
+				<text spans={[{ s: "strong accent", t: repo.name }]} />
+				<badge text={repo.kind} tone="accent" />
+				<badge text={marker} tone={repo.readOnly ? "muted" : "success"} />
+			</row>
+			<text
+				spans={[
+					{
+						s: "muted",
+						t: `${repo.branch ?? "detached"} · ${M.activeTeamHubRepoStatusFmt(repo.staged, repo.unstaged, repo.untracked)}`,
+					},
+				]}
+			/>
+			<text spans={[{ s: "dim", t: head }]} wrap="word" />
+			<text spans={[{ s: "muted", t: repo.path }]} truncate="end" />
+			{repo.detail ? <text spans={[{ s: "dim", t: repo.detail }]} wrap="word" /> : null}
+			{repo.error ? <text spans={[{ s: "error", t: repo.error }]} wrap="word" /> : null}
+			<text spans={[{ s: "dim", t: M.activeTeamHubRepoOpenHint }]} wrap="word" />
 		</col>
 	);
 }
@@ -268,6 +302,24 @@ function inspector(model: ActiveTeamHubModel): JSXNode {
 			</col>
 		);
 	}
+	const repo = model.selectedRepo;
+	if (repo) {
+		const marker = repo.readOnly ? M.activeTeamHubRepoReadOnly : M.activeTeamHubRepoActionable;
+		const head =
+			repo.headShortSha === null
+				? M.activeTeamHubRepoNoCommits
+				: `${repo.headShortSha} ${repo.headSubject ?? ""}`.trim();
+		return (
+			<col key="inspector" role="zeta.team.workspace.inspector" gap="xs">
+				<text spans={[{ s: "dim", t: M.activeTeamHubInspectorLabel }]} />
+				<text spans={[{ s: "strong", t: repo.name }]} truncate="end" />
+				<text spans={[{ s: "muted", t: `${repo.kind} · ${marker}` }]} />
+				<text spans={[{ s: "dim", t: `${repo.branch ?? "detached"} · ${head}` }]} wrap="word" />
+				<text spans={[{ s: "muted", t: repo.path }]} wrap="word" />
+				{repo.detail ? <text spans={[{ s: "dim", t: repo.detail }]} wrap="word" /> : null}
+			</col>
+		);
+	}
 	const room = model.timeline;
 	return (
 		<col key="inspector" role="zeta.team.workspace.inspector" gap="xs">
@@ -291,6 +343,7 @@ function workspaceContent(props: ActiveTeamWorkspacePanelProps, slots: { compose
 	const rows = Math.max(4, size.rows - CHROME_ROWS);
 	const showInspector = size.columns >= INSPECTOR_MIN_COLUMNS;
 	const selected = model.selectedAgent;
+	const selectedRepo = model.selectedRepo;
 	return (
 		<>
 			<row key="head" gap="sm" align="center">
@@ -300,6 +353,9 @@ function workspaceContent(props: ActiveTeamWorkspacePanelProps, slots: { compose
 			</row>
 			{model.error ? (
 				<text role="zeta.team.workspace.error" spans={[{ s: "error", t: model.error }]} wrap="word" />
+			) : null}
+			{model.reposError ? (
+				<text role="zeta.team.workspace.repos-error" spans={[{ s: "error", t: model.reposError }]} wrap="word" />
 			) : null}
 			<row key="columns" grow={1} gap="md" min={{ h: 0 }}>
 				<col key="sidebar" basis={SIDEBAR_WIDTH} min={{ w: 22 }} role="zeta.team.workspace.sidebar">
@@ -325,11 +381,13 @@ function workspaceContent(props: ActiveTeamWorkspacePanelProps, slots: { compose
 					</list>
 				</col>
 				<col key="center" grow={1} min={{ w: 0 }} gap="xs" role="zeta.team.workspace.main">
-					{selected ? agentView(selected) : roomView(model, rows)}
-					{selected ? null : <spacer grow={1} />}
-					{composerView(model, props.rev, node => {
-						slots.composer = node;
-					})}
+					{selected ? agentView(selected) : selectedRepo ? repoView(selectedRepo) : roomView(model, rows)}
+					{selected || selectedRepo ? null : <spacer grow={1} />}
+					{selected || selectedRepo
+						? null
+						: composerView(model, props.rev, node => {
+								slots.composer = node;
+							})}
 				</col>
 				{showInspector ? (
 					<col key="inspector" basis={INSPECTOR_WIDTH} min={{ w: 18 }}>
@@ -347,6 +405,12 @@ function workspaceContent(props: ActiveTeamWorkspacePanelProps, slots: { compose
 				<spacer grow={1} />
 				<ActionButton id="close" label={M.teamHubClose} keys={["escape"]} />
 				<ActionButton id="post" label={M.teamHubPost} keys={["s"]} disabled={model.composeBlockedReason()} />
+				<ActionButton
+					id="open-repo"
+					label={M.activeTeamHubRepoOpenAction}
+					keys={["o"]}
+					disabled={model.openRepoBlockedReason()}
+				/>
 				<ActionButton id="refresh" label={M.teamHubRefresh} keys={["r"]} />
 			</row>
 		</>
@@ -372,7 +436,8 @@ export function ActiveTeamWorkspacePanel(props: ActiveTeamWorkspacePanelProps): 
 			}}
 			onAction={act => {
 				if (act === "close") props.onClose();
-				else if (act === "refresh") void model.refresh();
+				else if (act === "refresh") void model.reload();
+				else if (act === "open-repo") void model.openSelectedRepo();
 				else if (act === "post") {
 					if (model.composerOpen) void model.post(model.draft());
 					else model.beginCompose();

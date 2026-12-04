@@ -3,8 +3,11 @@ import type {
 	ActiveTeamAgentRow,
 	ActiveTeamHubSnapshot,
 	ActiveTeamHubSource,
+	ActiveTeamRepoRow,
+	ActiveTeamRepoSnapshot,
 } from "../modes/view-model/overlays/active-team-hub";
 import { AgentRegistry, type AgentRegistryApi } from "../registry/agent-registry";
+import { type GitCatalogCache, type GitTargetRow, loadTeamGitCatalog } from "../team/git-catalog";
 import { VibeSessionRegistry, type VibeOwnerScope, type VibeWorkerView } from "./runtime";
 import { post, snapshot, type TeamRoomSnapshot } from "./team-rooms";
 
@@ -107,9 +110,41 @@ export function projectActiveTeamHub(
 	};
 }
 
+/** Host facts the bounded Team repository pane needs; omitted cwd means no Team layout. */
+export interface ActiveTeamHubSourceOptions {
+	/** Resolves `.zeta/team.json` upward from here without any recursive scan. */
+	readonly cwd?: string;
+	readonly teamDbPath?: string;
+	/** Row cap; the catalog clamps it to its own maximum. */
+	readonly repoLimit?: number;
+	readonly repoCache?: GitCatalogCache;
+}
+
+function repoRow(row: GitTargetRow): ActiveTeamRepoRow | null {
+	if (row.kind === "checkout") return null;
+	return {
+		path: row.path,
+		name: row.name,
+		kind: row.kind,
+		readOnly: row.readOnly,
+		branch: row.branch,
+		staged: row.staged,
+		unstaged: row.unstaged,
+		untracked: row.untracked,
+		headShortSha: row.headShortSha,
+		headSubject: row.headSubject,
+		error: row.error,
+		...(row.detail ? { detail: row.detail } : {}),
+	};
+}
+
 /** Captures the source scope once: /resume never retargets this open Hub to another Team. */
-export function createActiveTeamHubSource(owner: VibeOwnerScope): ActiveTeamHubSource {
+export function createActiveTeamHubSource(
+	owner: VibeOwnerScope,
+	options: ActiveTeamHubSourceOptions = {},
+): ActiveTeamHubSource {
 	const source = { ...owner };
+	const cwd = options.cwd;
 	return {
 		load: async () =>
 			projectActiveTeamHub(
@@ -117,6 +152,24 @@ export function createActiveTeamHubSource(owner: VibeOwnerScope): ActiveTeamHubS
 				VibeSessionRegistry.global().view(source),
 				AgentRegistry.global(),
 			),
+		...(cwd
+			? {
+					loadRepos: async (): Promise<ActiveTeamRepoSnapshot> => {
+						const catalog = await loadTeamGitCatalog({
+							cwd,
+							teamDbPath: options.teamDbPath,
+							maxTargets: options.repoLimit,
+							cache: options.repoCache,
+						});
+						const repos: ActiveTeamRepoRow[] = [];
+						for (const row of catalog.rows) {
+							const repo = repoRow(row);
+							if (repo) repos.push(repo);
+						}
+						return { repos, truncated: catalog.truncated };
+					},
+				}
+			: {}),
 		post: (body, room) => post(source, source.ownerId, body, room).then(result => ({ seq: result.event.seq })),
 		subscribe: listener => AgentRegistry.global().onChange(listener),
 	};
