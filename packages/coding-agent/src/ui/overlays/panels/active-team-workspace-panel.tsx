@@ -229,8 +229,11 @@ function roomView(model: ActiveTeamHubModel, rows: number): JSXNode {
 			</col>
 		);
 	}
+	// Each bubble is a card (top border, body, bottom border); bound the
+	// timeline by what the centre pane can actually show.
+	const visibleCount = Math.max(1, Math.floor(rows / 3));
 	const visible = room.events.slice(
-		Math.max(0, room.events.length - Math.max(3, rows) - model.scroll),
+		Math.max(0, room.events.length - visibleCount - model.scroll),
 		Math.max(0, room.events.length - model.scroll),
 	);
 	return (
