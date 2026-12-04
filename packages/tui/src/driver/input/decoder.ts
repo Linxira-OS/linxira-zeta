@@ -37,6 +37,8 @@ export class InputDecoder {
 	/** A paste was decoded earlier in this read and no key followed it yet. */
 	#afterPaste = false;
 	#recordBytes = "";
+	/** A complete win32-input-mode record was seen in the stream (enabled or leaked). */
+	#win32Decoded = false;
 
 	constructor(sink: DecoderSink, options: InputDecoderOptions = {}) {
 		this.#sink = sink;
@@ -84,6 +86,15 @@ export class InputDecoder {
 		this.#main.win32 = active;
 	}
 
+	/**
+	 * A win32-input-mode record was decoded. Sticky for the session: once the
+	 * host has proved it encodes keys as records, a keyboard-protocol switch
+	 * must not forget that, and a focus re-assert can keep the mode aligned.
+	 */
+	get win32Decoded(): boolean {
+		return this.#win32Decoded;
+	}
+
 	set isStalled(probe: (() => boolean) | undefined) {
 		this.#main.isStalled = probe;
 		this.#relay.isStalled = probe;
@@ -124,6 +135,7 @@ export class InputDecoder {
 		this.#main.clear();
 		this.#relay.clear();
 		this.#recordBytes = "";
+		this.#win32Decoded = false;
 	}
 
 	#flushRecords(): void {
@@ -139,7 +151,11 @@ export class InputDecoder {
 		if (direct && isWin32Record(seq)) {
 			// A leaked mode keeps sending records, so let the tokenizer expect them too: a
 			// later record split after ESC/[ then waits for the rest instead of flushing keys.
-			if (!this.#kitty) this.win32 = true;
+			// This also holds with kitty active: the terminal answered a late keyboard-protocol
+			// probe but still encodes keys as win32 records (ConPTY keeps the leaked mode), and
+			// forgetting record encoding there corrupts split records and IME text.
+			this.#win32Decoded = true;
+			this.win32 = true;
 			this.#recordBytes += this.#records.decode(seq);
 			if (!this.#processing) this.#flushRecords();
 			return;

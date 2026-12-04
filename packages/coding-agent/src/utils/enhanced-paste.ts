@@ -11,6 +11,15 @@ const HTML_MIME_TYPE = "text/html";
 /** Kitty's "give me the list of available MIME types" sentinel — see `TARGETS_MIME` in `kitty/clipboard.py`. */
 const MIME_LISTING_TARGET = ".";
 
+/**
+ * How long a listing/read may go without a packet before its state is
+ * abandoned. A terminal that never sends `DONE` (a crashed clipboard helper, a
+ * lost ConPTY reply) would otherwise leave the controller stuck: every later
+ * paste's `OK` is ignored while a read is pending, and its data is appended to
+ * the old request.
+ */
+export const OSC5522_STATE_TIMEOUT_MS = 10_000;
+
 type PasteReadKind = "image" | "text" | "html";
 
 export interface Osc5522Packet {
@@ -99,9 +108,13 @@ function choosePasteMime(
 export class EnhancedPasteController {
 	#state: PasteState | undefined;
 	#handlers: EnhancedPasteHandlers;
+	readonly #timeoutMs: number;
+	#timer: Timer | undefined;
+	#deadline = 0;
 
-	constructor(handlers: EnhancedPasteHandlers) {
+	constructor(handlers: EnhancedPasteHandlers, options: { readonly stateTimeoutMs?: number } = {}) {
 		this.#handlers = handlers;
+		this.#timeoutMs = options.stateTimeoutMs ?? OSC5522_STATE_TIMEOUT_MS;
 	}
 
 	enable(): void {
@@ -110,14 +123,50 @@ export class EnhancedPasteController {
 
 	disable(): void {
 		this.#handlers.write("\x1b[?5522l");
-		this.#state = undefined;
+		this.#resetState();
 	}
 
 	handleInput(data: string): boolean {
 		const packet = parseOsc5522Packet(data);
 		if (!packet) return false;
+		// A timer can be late (a stalled event loop); a packet arriving after the
+		// deadline still starts from a clean state.
+		this.#expireIfStale();
 		void this.#handlePacket(packet);
 		return true;
+	}
+
+	#resetState(report = false): void {
+		if (this.#timer !== undefined) {
+			clearTimeout(this.#timer);
+			this.#timer = undefined;
+		}
+		this.#deadline = 0;
+		const had = this.#state;
+		this.#state = undefined;
+		if (report && had?.phase === "reading") this.#handlers.showStatus("Clipboard paste timed out");
+	}
+
+	#expireIfStale(): void {
+		if (this.#state && Date.now() >= this.#deadline) this.#resetState(true);
+	}
+
+	/** Arm the state timeout; every packet proves the transfer is alive. */
+	#armTimeout(): void {
+		if (this.#timer !== undefined) clearTimeout(this.#timer);
+		if (!this.#state || this.#timeoutMs <= 0) {
+			this.#timer = undefined;
+			this.#deadline = 0;
+			return;
+		}
+		this.#deadline = Date.now() + this.#timeoutMs;
+		const timer = setTimeout(() => {
+			this.#timer = undefined;
+			if (this.#state) this.#resetState(true);
+		}, this.#timeoutMs);
+		// A pending paste must not keep a test/headless process alive.
+		timer.unref();
+		this.#timer = timer;
 	}
 
 	async #handlePacket(packet: Osc5522Packet): Promise<void> {
@@ -138,12 +187,14 @@ export class EnhancedPasteController {
 			return;
 		}
 		if (status) {
-			this.#state = undefined;
+			this.#resetState();
 			this.#handlers.showStatus(`Enhanced paste failed: ${status}`);
 		}
 	}
 
 	#handleOk(packet: Osc5522Packet): void {
+		// A read request's own OK is an acknowledgement, not a new listing; keep
+		// the chunks already collected. A stuck read is cleared by its timeout.
 		if (this.#state?.phase === "reading") return;
 		const loc = packet.metadata.get("loc");
 		this.#state = {
@@ -152,6 +203,7 @@ export class EnhancedPasteController {
 			pw: packet.metadata.get("pw"),
 			loc: loc === "primary" ? loc : undefined,
 		};
+		this.#armTimeout();
 	}
 
 	#handleData(packet: Osc5522Packet): void {
@@ -161,6 +213,8 @@ export class EnhancedPasteController {
 		if (!encodedMime) return;
 		const mimeType = decodeBase64Utf8(encodedMime);
 		if (!mimeType) return;
+		// Any data packet proves the transfer is alive, whatever it carries.
+		this.#armTimeout();
 
 		if (state.phase === "listing") {
 			// Kitty (as of writing) implements the "list available MIME types"
@@ -198,7 +252,7 @@ export class EnhancedPasteController {
 			this.#finishListing(state);
 			return;
 		}
-		this.#state = undefined;
+		this.#resetState();
 		const bytes = Buffer.concat(state.chunks.map(chunk => Buffer.from(chunk, "base64")));
 		if (bytes.byteLength === 0) {
 			this.#handlers.showStatus("Clipboard paste was empty");
@@ -222,7 +276,7 @@ export class EnhancedPasteController {
 	#finishListing(state: PasteListingState): void {
 		const selected = choosePasteMime(state.mimes, this.#handlers.acceptsHtml());
 		if (!selected) {
-			this.#state = undefined;
+			this.#resetState();
 			// Native readers use the regular clipboard, not the terminal's primary selection.
 			if (state.loc === "primary" || !this.#handlers.pasteNative()) {
 				this.#handlers.showStatus("Clipboard paste has no supported text or image data");
@@ -236,6 +290,7 @@ export class EnhancedPasteController {
 			mimeType: selected.mimeType,
 			chunks: [],
 		};
+		this.#armTimeout();
 
 		const encodedMime = Buffer.from(selected.mimeType, "utf8").toString("base64");
 		const metadata = ["type=read"];

@@ -15,7 +15,7 @@ import {
 	type UiNode,
 } from "@linxiraos/pi-tui";
 import { parseTspApc } from "@linxiraos/pi-tui/native/apc";
-import { NativeBackend } from "@linxiraos/pi-tui/native/backend";
+import { NativeBackend, type NativeBackendOptions } from "@linxiraos/pi-tui/native/backend";
 import { registerBlob } from "@linxiraos/pi-tui/native/blobs";
 import { BLOB_REPLY_MS, TspConnection } from "@linxiraos/pi-tui/native/connection";
 import type { TspDocComment, TspOp } from "@linxiraos/pi-wire";
@@ -42,7 +42,11 @@ afterEach(() => {
 	}
 });
 
-async function mount(template: () => SurfaceTemplate, options: FakeTernOptions = {}): Promise<Harness> {
+async function mount(
+	template: () => SurfaceTemplate,
+	options: FakeTernOptions = {},
+	backendOptions: Partial<NativeBackendOptions> = {},
+): Promise<Harness> {
 	const tern = new FakeTern(options);
 	const clock = new ManualClock();
 	const pending = TspConnection.connect(tern, { clock });
@@ -50,7 +54,7 @@ async function mount(template: () => SurfaceTemplate, options: FakeTernOptions =
 	const connection = (await pending)!;
 	expect(connection).not.toBeNull();
 	const surface = createSurface(template);
-	const backend = new NativeBackend({ surface, id: "s:t" });
+	const backend = new NativeBackend({ surface, id: "s:t", ...backendOptions });
 	let seen = 0;
 	const harness: Harness = {
 		tern,
@@ -1735,6 +1739,46 @@ describe("native events", () => {
 		h.settle();
 		expect(text()).toBe("hi there");
 		expect(h.tern.doc("s:t").shape("dock")).toEqual([{ k: "editor", p: { text: "hi there" } }]);
+	});
+
+	it("falls back to home when the focused node was disposed", async () => {
+		const shown = signal(true);
+		const text = signal("");
+		let stale: UiNode | undefined;
+		let home: UiNode | undefined;
+		const h = await mount(
+			() => ({
+				dock: (
+					<col>
+						{() =>
+							shown() ? (
+								<editor key="stale" ref={node => (stale = node)} text="old" cursor={3} />
+							) : null
+						}
+						<editor
+							key="home"
+							ref={node => (home = node)}
+							text={text}
+							onEdit={event => {
+								if (event.type === "edit")
+									text.set(text().slice(0, event.from) + event.text + text().slice(event.to));
+							}}
+						/>
+					</col>
+				),
+			}),
+			{},
+			{ home: () => home ?? null },
+		);
+		h.surface.focus(stale!);
+		h.settle();
+		shown.set(false);
+		h.settle();
+		expect(stale!.disposed).toBe(true);
+		h.tern.input({ type: "key", key: { id: "a", text: "a", kind: "press", raw: "a" } });
+		h.tern.input({ type: "paste", paste: { text: "!" } });
+		h.settle();
+		expect(text()).toBe("a!");
 	});
 
 	it("replaces the selected text in the addressed field and leaves the other surface untouched", async () => {
