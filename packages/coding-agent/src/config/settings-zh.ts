@@ -1971,10 +1971,6 @@ export const ZH_SETTING_TEXTS: Partial<Record<SettingPath, { label: string; desc
 		label: "技能",
 		description: "启用技能发现与加载（SKILL.md 工作流）",
 	},
-	"team.skillAllowlist": {
-		label: "团队技能白名单",
-		description: "允许 PM 分配给自属工程师的高风险插件/注册表技能（名称、provider:name、provider 或 glob）",
-	},
 	shellPath: {
 		label: "Shell 路径",
 		description: "bash 工具使用的 Shell 可执行文件（例如 bash、zsh、pwsh 或绝对路径）",

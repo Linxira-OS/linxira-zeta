@@ -38,12 +38,7 @@ import { STATS_DASHBOARD_HEADER, STATS_DASHBOARD_SECURITY_VERSION } from "@linxi
 import { studioHostFacts } from "../bootstrap.js";
 import type { StudioFamily, StudioHostContext } from "../registry.js";
 import { gatewayJson, invalid, requiredString, unavailable } from "../gateway.js";
-import {
-	isImSession,
-	isTeamSession,
-	normalizeSessionOrigin,
-	type SessionOrigin,
-} from "../../../session/session-origin.js";
+import { isImSession, normalizeSessionOrigin, type SessionOrigin } from "../../../session/session-origin.js";
 import { normalizeSessionClient, type SessionClient } from "../../../session/session-client.js";
 import { normalizeSessionTaskSummary, type SessionTaskSummary } from "../../../session/session-task-summary.js";
 import type {
@@ -262,7 +257,6 @@ async function listHistory(input: {
 	readonly status?: SessionHistoryStatus;
 	readonly workspaceId?: WorkspaceId;
 	readonly includeIm?: boolean;
-	readonly includeTeam?: boolean;
 	/** Include conversations/folders hidden by shared visibility metadata. */
 	readonly includeHidden?: boolean;
 }): Promise<SessionHistoryReadModel> {
@@ -273,15 +267,12 @@ async function listHistory(input: {
 	if (workspaceId !== undefined && typeof workspaceId !== "string") throw invalid("workspaceId must be a string");
 	if (input.includeIm !== undefined && typeof input.includeIm !== "boolean")
 		throw invalid("includeIm must be a boolean");
-	if (input.includeTeam !== undefined && typeof input.includeTeam !== "boolean")
-		throw invalid("includeTeam must be a boolean");
 	if (input.includeHidden !== undefined && typeof input.includeHidden !== "boolean")
 		throw invalid("includeHidden must be a boolean");
-	// IM/bot/relay and Team conversations are personal-agent surfaces too, but
-	// they are not personal coding sessions: a history/home list leaves them out
-	// unless asked.
+	// IM/bot/relay conversations are personal-agent surfaces too, but they are
+	// not personal coding sessions: a history/home list leaves them out unless
+	// asked.
 	const includeIm = input.includeIm === true;
-	const includeTeam = input.includeTeam === true;
 	const includeHidden = input.includeHidden === true;
 
 	const [activeBody, archivedBody, identity, hiddenSessions, preferences] = await Promise.all([
@@ -319,7 +310,6 @@ async function listHistory(input: {
 		for (const row of rows) {
 			if (seen.has(row.id)) continue;
 			if (!includeIm && isImSession(row.origin)) continue;
-			if (!includeTeam && isTeamSession(row.origin)) continue;
 			if (!includeHidden && hiddenSessions?.has(row.id)) continue;
 			if (!includeHidden && hiddenPaths.length > 0 && pathHidden(row.cwd)) continue;
 			const workspace = workspaceIdentities.get(resumePathKey(row.cwd));

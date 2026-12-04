@@ -9,7 +9,7 @@
  * - config root `~/.zeta-dev` (`ZETA_CONFIG_DIR`; a *relative* dirname under
  *   home — it cannot point at the checkout, see `getConfigDirName()`)
  * - named profile `dev` (`ZETA_PROFILE`), agent dir `<root>/profiles/dev/agent`
- * - Team DB (`ZETA_TEAM_DB`), serve registry (`ZETA_SERVE_REGISTRY`), session
+ * - Serve registry (`ZETA_SERVE_REGISTRY`), session
  *   trash (`ZETA_TRASH_DIR`), default workspace (`ZETA_DEFAULT_WORKSPACE`) all
  *   inside the dev root
  * - own web/gateway/stats ports so browser origins and local services do not
@@ -165,8 +165,6 @@ export interface DevIsolation {
 	profileRoot: string;
 	/** `~/.zeta-dev/profiles/dev/agent` */
 	agentDir: string;
-	/** Explicit `ZETA_TEAM_DB`. */
-	teamDb: string;
 	/** Explicit `ZETA_SERVE_REGISTRY`. */
 	serveRegistry: string;
 	/** Derived `getStatsDbPath()` target (no env override). */
@@ -202,7 +200,6 @@ export function resolveDevIsolation(input: DevIsolationInput = {}): DevIsolation
 	const agentDir = path.join(profileRoot, "agent");
 	const ports = { ...DEV_PORTS };
 
-	const teamDb = path.join(configRoot, "data", "zeta.db");
 	const serveRegistry = path.join(configRoot, "serve.json");
 	const statsDb = path.join(profileRoot, "stats.db");
 	const trashDir = path.join(configRoot, "trash", "sessions");
@@ -221,7 +218,6 @@ export function resolveDevIsolation(input: DevIsolationInput = {}): DevIsolation
 		ZETA_PROFILE: DEV_PROFILE,
 		ZETA_CODING_AGENT_DIR: agentDir,
 		ZETA_DEFAULT_WORKSPACE: workspaceDir,
-		ZETA_TEAM_DB: teamDb,
 		ZETA_SERVE_REGISTRY: serveRegistry,
 		ZETA_TRASH_DIR: trashDir,
 		ZETA_WEB_GATEWAY_PORT: String(ports.gateway),
@@ -235,7 +231,6 @@ export function resolveDevIsolation(input: DevIsolationInput = {}): DevIsolation
 		configRoot,
 		profileRoot,
 		agentDir,
-		teamDb,
 		serveRegistry,
 		statsDb,
 		trashDir,
@@ -285,7 +280,6 @@ export function verifyDevIsolation(isolation: DevIsolation): string[] {
 	}
 
 	const statePaths: Array<[string, string]> = [
-		["team db", isolation.teamDb],
 		["serve registry", isolation.serveRegistry],
 		["stats db", isolation.statsDb],
 		["trash dir", isolation.trashDir],
@@ -323,7 +317,6 @@ export function verifyDevIsolation(isolation: DevIsolation): string[] {
 		ZETA_PROFILE: DEV_PROFILE,
 		ZETA_CODING_AGENT_DIR: isolation.agentDir,
 		ZETA_DEFAULT_WORKSPACE: isolation.workspaceDir,
-		ZETA_TEAM_DB: isolation.teamDb,
 		ZETA_SERVE_REGISTRY: isolation.serveRegistry,
 		ZETA_TRASH_DIR: isolation.trashDir,
 		ZETA_WEB_GATEWAY_PORT: String(isolation.ports.gateway),

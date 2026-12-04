@@ -17,7 +17,6 @@ const PAGE_FILES = [
 	"ModelsPage.tsx",
 	"RoomsPage.tsx",
 	"TeamPage.tsx",
-	"TeamWorkspacePage.tsx",
 	"TeamImChatPane.tsx",
 	"modelsControl.ts",
 	"modelsBlueprint.ts",
@@ -51,7 +50,7 @@ describe("page RPC contract", () => {
 		]);
 		const used = new Set(PAGE_FILES.flatMap(file => rpcNames(source(file))));
 		expect([...used].filter(name => !declared.has(name))).toEqual([]);
-		expect(used.size).toBeGreaterThan(20);
+		expect(used.size).toBeGreaterThan(8);
 	});
 });
 
@@ -66,9 +65,6 @@ describe("page copy contract", () => {
 		for (const file of PAGE_FILES) {
 			for (const match of source(file).matchAll(/\bt\(\s*"([^"]+)"/gu)) keys.add(match[1]!);
 		}
-		const copyBlock = source("TeamWorkspacePage.tsx");
-		const copyKeys = copyBlock.slice(copyBlock.indexOf("type CopyKey ="), copyBlock.indexOf("type Copy ="));
-		for (const match of copyKeys.matchAll(/\|\s*"([^"]+)"/gu)) keys.add(`teamWorkspace.${match[1]!}`);
 		expect(keys.size).toBeGreaterThan(100);
 		expect([...keys].filter(key => !en.includes(`"${key}":`))).toEqual([]);
 		expect([...keys].filter(key => !zh.includes(`"${key}":`))).toEqual([]);
@@ -84,8 +80,7 @@ describe("external page boundary", () => {
 		}
 	});
 
-	test("the Team workspace does not pass its Team DB id as a graph cluster", () => {
-		expect(source("TeamWorkspacePage.tsx")).not.toMatch(/<TeamPage\b[^>]*\bteamId=/u);
+	test("the active Team page takes no cluster id from a Team row", () => {
 		expect(source("TeamPage.tsx")).not.toMatch(/\bclusterId:\s*`team:\$\{/u);
 	});
 });

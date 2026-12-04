@@ -106,15 +106,13 @@ export function sessionModeLabel(mode: SessionMode | undefined): string {
 	}
 }
 
-/** The secondary Plan/Goal/Lead annotation, when the journal snapshot recorded one. */
+/** The secondary Plan/Goal annotation, when the journal snapshot recorded one. */
 export function sessionModeDetailLabel(detail: SessionModeDetail | undefined): string | undefined {
 	switch (detail) {
 		case "plan":
 			return M.ssModePlan;
 		case "goal":
 			return M.ssModeGoal;
-		case "lead":
-			return M.ssModeLead;
 		default:
 			return undefined;
 	}

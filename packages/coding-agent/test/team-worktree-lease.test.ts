@@ -1,9 +1,9 @@
 /**
  * Team launch ownership: a canonical (or linked) base repository never becomes
- * an agent cwd, and one live session owns each engineer/task worktree until it
- * exits. Read-only browsing (the Team Hub, doctor) opens no session and takes
- * no lease. Fixtures are real temporary directory trees; the lease uses the
- * same OS-file lock directory as the writer lease, isolated here by env.
+ * an agent cwd, and one live session owns each worker/task worktree until it
+ * exits. Read-only browsing opens no session and takes no lease. Fixtures are
+ * real temporary directory trees; the lease uses the same OS-file lock
+ * directory as the writer lease, isolated here by env.
  */
 import { afterAll, beforeAll, beforeEach, describe, expect, test } from "bun:test";
 import * as fs from "node:fs/promises";
@@ -23,7 +23,6 @@ const TEAM_ID = "acme";
 const previousLockDir = process.env.PI_REPO_LOCK_DIR;
 let scratch: string;
 let teamRoot: string;
-let pmRoot: string;
 let repoRoot: string;
 let homeRoot: string;
 let taskRoot: string;
@@ -41,14 +40,13 @@ beforeAll(async () => {
 	lockDir = path.join(scratch, "locks");
 	process.env.PI_REPO_LOCK_DIR = lockDir;
 	teamRoot = path.join(scratch, "acme-team");
-	pmRoot = path.join(teamRoot, "pms", "core");
 	repoRoot = path.join(teamRoot, "repos", "api");
-	homeRoot = path.join(teamRoot, "worktrees", "api", "core", "alice", "home");
-	taskRoot = path.join(teamRoot, "worktrees", "api", "core", "alice", "T-101");
+	homeRoot = path.join(teamRoot, "worktrees", "api", "alice", "home");
+	taskRoot = path.join(teamRoot, "worktrees", "api", "alice", "T-101");
 	externalRepo = path.join(scratch, "external-api");
 	deadPid = 2_147_483_647;
 
-	for (const dir of [pmRoot, repoRoot, homeRoot, taskRoot, externalRepo]) {
+	for (const dir of [repoRoot, homeRoot, taskRoot, externalRepo]) {
 		await fs.mkdir(dir, { recursive: true });
 	}
 	await writeJson(path.join(teamRoot, ".zeta", "team.json"), {
@@ -56,13 +54,6 @@ beforeAll(async () => {
 		kind: "team",
 		teamId: TEAM_ID,
 		name: "Acme",
-	});
-	await writeJson(path.join(pmRoot, ".zeta", "pm.json"), {
-		schemaVersion: 1,
-		kind: "pm",
-		teamId: TEAM_ID,
-		pmId: "core",
-		name: "Core",
 	});
 	await writeJson(path.join(externalRepo, ".zeta", "team-member.json"), {
 		schemaVersion: 1,
@@ -94,15 +85,14 @@ describe("Team base-repo launch", () => {
 		expect(() => assertTeamLaunchAllowed(externalRepo)).toThrow(/linked Team base repository/i);
 	});
 
-	test("allows the Team root, PM workspace, and engineer/task worktrees", async () => {
-		for (const dir of [teamRoot, pmRoot, homeRoot, taskRoot]) {
+	test("allows the Team root and worker/task worktrees", async () => {
+		for (const dir of [teamRoot, homeRoot, taskRoot]) {
 			expect(() => assertTeamLaunchAllowed(dir)).not.toThrow();
 		}
 	});
 
-	test("does not lease read-only Hub/PM browsing directories", async () => {
+	test("does not lease read-only browsing directories", async () => {
 		expect(await acquireTeamWorktreeLaunchLease(teamRoot)).toBeUndefined();
-		expect(await acquireTeamWorktreeLaunchLease(pmRoot)).toBeUndefined();
 		expect(await acquireTeamWorktreeLaunchLease(scratch)).toBeUndefined();
 		expect(await readTeamWorktreeLease(teamRoot)).toBeUndefined();
 	});

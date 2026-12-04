@@ -33,7 +33,7 @@
 ## Side Effects
 
 - Appends one durable event to the room log under the current agent's member
-  identity. It does not write a session transcript, a Team database row, or
+  identity. It does not write a session transcript or
   another repository's tracking.
 - A user-triggered round opened by the post may schedule delivery to its
   targets; the posting agent itself is not broadcast to.

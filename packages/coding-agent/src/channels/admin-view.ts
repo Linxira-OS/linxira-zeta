@@ -117,15 +117,7 @@ function targetLabel(target: Record<string, unknown> | undefined): string | unde
 	if (display !== undefined) return display;
 	const kind = text(target.kind);
 	const workspace = text(target.workspace);
-	const team = text(target.team);
-	const pm = text(target.pm);
-	const engineer = text(target.engineer);
 	if (kind === "workspace" && workspace !== undefined) return `workspace:${workspace}`;
-	if (kind === "team-pm" && team !== undefined && pm !== undefined) return `team-pm:${team}/${pm}`;
-	if (kind === "engineer" && team !== undefined && pm !== undefined && engineer !== undefined) {
-		const repo = text(target.repo);
-		return `engineer:${team}/${pm}/${engineer}${repo !== undefined ? `/${repo}` : ""}`;
-	}
 	return undefined;
 }
 

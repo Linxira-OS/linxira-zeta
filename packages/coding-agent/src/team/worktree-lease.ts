@@ -1,11 +1,11 @@
 /**
- * One live agent session per Team engineer/task worktree.
+ * One live agent session per Team worker/task worktree.
  *
- * A Team worktree is an agent's private checkout: two sessions writing there
+ * A Team worktree is a worker's private checkout: two sessions writing there
  * would race branches, the writer lease and the task claim. Startup therefore
  * takes a machine-local owner lease keyed by the worktree root and refuses a
  * second live session before any session is created. Read-only browsing (the
- * Team Hub, `doctor`, `git status`) opens no session and takes no lease.
+ * `git status`, `git log`, and the Team Hub browsing) opens no session and takes no lease.
  *
  * The lease follows the same OS-file rules as `utils/repo-lock.ts`: `wx`
  * creation is atomic across threads and processes, a dead same-host holder is
@@ -48,7 +48,7 @@ export interface TeamWorktreeLeaseOwner {
 
 /** A held worktree session lease. `release` and `releaseSync` are idempotent. */
 export interface TeamWorktreeLease {
-	/** Canonical engineer/task worktree root this lease owns. */
+	/** Canonical worker/task worktree root this lease owns. */
 	readonly worktreeRoot: string;
 	readonly token: string;
 	readonly owner: TeamWorktreeLeaseOwner;
@@ -155,7 +155,7 @@ export async function readTeamWorktreeLease(cwd: string): Promise<TeamWorktreeLe
 
 /**
  * Take the exclusive session lease for `worktreeRoot` (a canonical Team
- * engineer/task worktree). A live holder is refused with
+ * worker/task worktree). A live holder is refused with
  * {@link TeamWorktreeSessionConflictError}; stale owners are stolen.
  */
 export async function acquireTeamWorktreeLease(
@@ -245,8 +245,8 @@ export async function acquireTeamWorktreeLease(
 
 /**
  * The launch entry point: refuse a base repository, then lease the containing
- * engineer/task worktree. Returns `undefined` outside the Team worktree layout
- * (an ordinary directory, the Team root, or a PM workspace).
+ * worker/task worktree. Returns `undefined` outside the Team worktree layout
+ * (an ordinary directory or the Team root).
  */
 export async function acquireTeamWorktreeLaunchLease(
 	cwd: string,

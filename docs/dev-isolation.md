@@ -1,7 +1,7 @@
 # Development Isolation
 
 A source checkout of Zeta must never read or write the state of an installed
-Zeta: sessions, credentials, the Team database, the serve registry, stats, the
+Zeta: sessions, credentials, the serve registry, stats, the
 default workspace, Electron `userData`, or the loopback service ports. This page
 defines the dev profile that makes that separation explicit, reproducible, and
 verifiable.
@@ -61,7 +61,6 @@ bun scripts/dev-isolated.ts --check --json
 | `ZETA_PROFILE`           | `dev`                                      | Named profile under `~/.zeta-dev/profiles/dev`, so two dev profiles can coexist and the default profile is never entered.    |
 | `ZETA_CODING_AGENT_DIR`  | `~/.zeta-dev/profiles/dev/agent`           | Also read directly by the web gateway; the named profile itself ignores the override.                                        |
 | `ZETA_DEFAULT_WORKSPACE` | `~/.zeta-dev/workspace`                    | The coordinator workspace is otherwise hard-coded to `~/.zeta/workspace`.                                                    |
-| `ZETA_TEAM_DB`           | `~/.zeta-dev/data/zeta.db`                 | Keeps the global Team DB out of the installed one.                                                                           |
 | `ZETA_SERVE_REGISTRY`    | `~/.zeta-dev/serve.json`                   | Discovery (and the desktop shell) never adopts an installed serve instance.                                                  |
 | `ZETA_TRASH_DIR`         | `~/.zeta-dev/trash/sessions`               | Deleted-session trash stays inside the dev root.                                                                             |
 | `ZETA_WEB_GATEWAY_PORT`  | `44143`                                    | Gateway clients (`attach`, backend discovery) target the dev gateway.                                                        |
@@ -92,7 +91,6 @@ state under `~/.zeta`); its snapshot cache still lands in the dev root.
 | Profile root       | `~/.zeta-dev/profiles/dev`                    |
 | Agent dir          | `~/.zeta-dev/profiles/dev/agent`              |
 | Stats DB           | `~/.zeta-dev/profiles/dev/stats.db` (derived) |
-| Team DB            | `~/.zeta-dev/data/zeta.db`                    |
 | Serve registry     | `~/.zeta-dev/serve.json`                      |
 | Session trash      | `~/.zeta-dev/trash/sessions`                  |
 | Default workspace  | `~/.zeta-dev/workspace`                       |
@@ -151,7 +149,7 @@ rm -rf ~/.zeta-dev
 Remove-Item -Recurse -Force "$HOME\.zeta-dev"
 ```
 
-Deleting `~/.zeta-dev` removes dev sessions, dev credentials, dev Team DB,
+Deleting `~/.zeta-dev` removes dev sessions, dev credentials,
 stats, the dev workspace, and dev desktop settings. It never touches `~/.zeta`.
 To reset only one store, delete that path from the table above (for example
 `~/.zeta-dev/serve.json` after a stale registration).
@@ -202,7 +200,7 @@ bun test scripts/dev-isolation.test.ts
 
 `scripts/check-dev-isolation.ts` resolves the profile again through the real
 `packages/utils/src/dirs.ts` resolver in a child process and fails when any
-resolved path (config root, agent dir, stats DB, Team DB, daemon runtime,
+resolved path (config root, agent dir, stats DB, daemon runtime,
 session owners, plugins) leaves `~/.zeta-dev` or enters `~/.zeta`. CI runs the
 guard and the unit test on every PR.
 

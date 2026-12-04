@@ -110,7 +110,7 @@ Advisor transcript files (`__advisor*.jsonl`) appear as `advisor`-kind rows unde
 
 Agent Hub is the human-facing live session view. Adjacent commands and internal URLs serve narrower purposes:
 
-- [Team Hub](./team.md#tui-entry-and-team-hub) (`/team hub`) shows Team rooms and the PM/engineer roster from the Team database. It has no subagent control: pressing `a` closes it and opens Agent Hub.
+- [Team Hub](./team-studio.md) (`/team hub`) shows the active Team rooms and the main/worker roster. It has no subagent control: pressing `a` closes it and opens Agent Hub.
 
 `/agents` is a separate agent-definition/settings hub, not the live roster. It manages discovered agents, enable/disable state, model overrides, prewalk, and advisor selection.
 

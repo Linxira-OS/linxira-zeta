@@ -42,7 +42,6 @@ export interface ImChatCandidate {
 	/** Additive: present only when the IM selector includes the platform. */
 	readonly channel?: string;
 	readonly tag?: string;
-	readonly isPm: boolean;
 	readonly lastActiveAt?: string;
 }
 
@@ -129,7 +128,6 @@ export async function loadImChatCandidates(
 			...(channel === undefined ? {} : { channel }),
 			...(tag === undefined ? {} : { tag }),
 			...(lastActiveAt === undefined ? {} : { lastActiveAt }),
-			isPm: entry.isPm === true,
 		});
 	}
 	return rows;

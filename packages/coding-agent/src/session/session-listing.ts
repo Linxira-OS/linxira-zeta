@@ -244,7 +244,7 @@ function scanJournalMode(text: string): JournalModeState {
 				} else {
 					state.team = false;
 					state.vibe = false;
-					if (entry.mode === "plan" || entry.mode === "goal" || entry.mode === "lead") {
+					if (entry.mode === "plan" || entry.mode === "goal") {
 						state.detail = entry.mode;
 					}
 				}

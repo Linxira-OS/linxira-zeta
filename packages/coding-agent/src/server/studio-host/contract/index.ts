@@ -200,7 +200,6 @@ export type {
 } from "../protocol/index.js";
 export * from "./model-adaptation.js";
 
-export * from "./team.js";
 export * from "./files.js";
 export * from "./time-travel.js";
 export type { ComputerQueryInputMap, ComputerQueryResultMap } from "./computer.js";
