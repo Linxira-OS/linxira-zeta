@@ -365,7 +365,7 @@ import {
 } from "./tools/tool-commands";
 import { ToolConversationState } from "./tools/tool-state";
 import { WriteTool } from "./tools/write";
-import { createVibeTools } from "./tools/vibe";
+import { createTeamTools, createVibeTools } from "./tools/vibe";
 import {
 	createModelJobCaptionWriter,
 	createModelJobWidgetAuthor,
@@ -5888,6 +5888,12 @@ async function createAgentSessionScoped(options: CreateAgentSessionOptions): Pro
 			createVibeTools:
 				(options.taskDepth ?? 0) === 0 && !options.parentTaskPrefix
 					? () => createVibeTools(toolSession)
+					: undefined,
+			// Team mode reuses the Vibe worker runtime, so it ships only where Vibe
+			// does: the top-level main session, never a task subagent.
+			createTeamTools:
+				(options.taskDepth ?? 0) === 0 && !options.parentTaskPrefix
+					? () => createTeamTools(toolSession)
 					: undefined,
 			builtInToolNames: builtInRegistryToolNames,
 			hasNativeTool: name => extensionRunner.hasNativeTool(name),

@@ -86,6 +86,7 @@ import { extractImagePastePathsFromText, extractImagePathFromText } from "../vie
 import { formatQueueShorthand, parseQueueShorthand, splitQueuedMessages } from "../view-model/prompt/queue-input";
 import {
 	backendAttachRefusalHint,
+	backendAttachTeamMode,
 	isBackendAttachLocalCommand,
 	isBackendAttachRefusedCommand,
 	isBackendAttachTuiOnlyBuiltin,
@@ -1340,6 +1341,23 @@ export class InputController {
 				const verb = text.startsWith("/") ? text.slice(1).split(/\s+/, 1)[0] : undefined;
 				const localCommand = isBackendAttachLocalCommand(verb);
 				if (backendAttach) {
+					// `/team on|off` must change the backend session's mode, not the replica's:
+					// the replica owns no workers and its mode banner would lie about the run.
+					if (verb === "team") {
+						const teamMode = backendAttachTeamMode(text);
+						if (teamMode) {
+							this.ctx.composer.clearDraft();
+							void (teamMode === "enter"
+								? backendAttach.enterMode("team")
+								: backendAttach.exitMode("team")
+							).catch(error => {
+								this.ctx.showError(
+									`Could not change Team mode: ${error instanceof Error ? error.message : String(error)}`,
+								);
+							});
+							return;
+						}
+					}
 					// Mode commands with a prompt: a local handler would enter the mode on
 					// the replica and then prompt the *local* agent. Enter the mode on the
 					// backend instead; its mode_changed event updates the client banner.

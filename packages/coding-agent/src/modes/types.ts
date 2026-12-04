@@ -643,6 +643,8 @@ export interface InteractiveModeContext {
 	planModeEnabled: boolean;
 	leadModeEnabled: boolean;
 	vibeModeEnabled: boolean;
+	/** Mirrors the live session's Team mode for status, and the backend's mode while attached. */
+	teamModeEnabled: boolean;
 	goalModeEnabled: boolean;
 	goalModePaused: boolean;
 	loopModeEnabled: boolean;

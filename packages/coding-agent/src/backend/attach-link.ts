@@ -138,7 +138,12 @@ export class BackendAttachLink {
 	/** Mirrors the replica's own model/thinking switches to the backend. */
 	#unsubscribeLocal: (() => void) | undefined;
 	/** Last mode enablement mirrored from the replica (null before the first read). */
-	#lastModes: Record<"plan" | "goal" | "vibe", boolean | null> = { plan: null, goal: null, vibe: null };
+	#lastModes: Record<"plan" | "goal" | "vibe" | "team", boolean | null> = {
+		plan: null,
+		goal: null,
+		vibe: null,
+		team: null,
+	};
 	/** Replica goal id last seen paused; a re-enable of that id is a resume. */
 	#pausedGoalId: string | undefined;
 	/** Backend-owned loop snapshot (`null` when off). */
@@ -273,6 +278,7 @@ export class BackendAttachLink {
 		this.#lastModes.plan = Boolean(session.getPlanModeState()?.enabled);
 		this.#lastModes.goal = Boolean(session.getGoalModeState()?.enabled);
 		this.#lastModes.vibe = Boolean(session.getVibeModeState()?.enabled);
+		this.#lastModes.team = Boolean(session.getTeamModeState()?.enabled);
 		this.#pausedGoalId =
 			session.getGoalModeState()?.goal?.status === "paused" ? session.getGoalModeState()?.goal?.id : undefined;
 		this.#unsubscribeLocal = session.subscribe(event => {
@@ -330,6 +336,12 @@ export class BackendAttachLink {
 				if (this.#lastModes.vibe !== vibeOn) {
 					this.#lastModes.vibe = vibeOn;
 					void (vibeOn ? this.enterMode("vibe") : this.exitMode("vibe")).catch(warn("vibe"));
+				}
+
+				const teamOn = Boolean(session.getTeamModeState()?.enabled);
+				if (this.#lastModes.team !== teamOn) {
+					this.#lastModes.team = teamOn;
+					void (teamOn ? this.enterMode("team") : this.exitMode("team")).catch(warn("team"));
 				}
 			}
 			if (event.type === "model_changed") {
@@ -622,7 +634,7 @@ export class BackendAttachLink {
 		this.#lastSeq = 0;
 		this.#streaming = false;
 		this.#assistantStreamSynced = false;
-		this.#lastModes = { plan: null, goal: null, vibe: null };
+		this.#lastModes = { plan: null, goal: null, vibe: null, team: null };
 		this.#pausedGoalId = undefined;
 		this.#loopState = null;
 		this.#loopStateSeq += 1;
@@ -1060,7 +1072,7 @@ export class BackendAttachLink {
 
 	#applyModeEvent(event: BackendEvent): void {
 		const mode = event.mode;
-		if (mode !== "plan" && mode !== "goal" && mode !== "vibe") return;
+		if (mode !== "plan" && mode !== "goal" && mode !== "vibe" && mode !== "team") return;
 		const state = event.state;
 		const enabled = isRecord(state) && state.enabled === true;
 		if (mode === "plan") {
@@ -1272,7 +1284,7 @@ export class BackendAttachLink {
 				this.#applyQueue(state.queuedMessages);
 				this.#ctx.setGuidedGoalInterviewActive?.(state.guidedGoalInterview === true);
 				if (isRecord(state.modes)) {
-					for (const mode of ["plan", "goal", "vibe"] as const) {
+					for (const mode of ["plan", "goal", "vibe", "team"] as const) {
 						const modeState = state.modes[mode];
 						if (isRecord(modeState)) this.#applyModeEvent({ type: "mode_changed", mode, state: modeState });
 					}
@@ -1290,7 +1302,7 @@ export class BackendAttachLink {
 	}
 
 	/** Enter a mode on the backend (the same switch the replica mirrors). */
-	async enterMode(mode: "plan" | "goal" | "vibe", options?: unknown): Promise<void> {
+	async enterMode(mode: "plan" | "goal" | "vibe" | "team", options?: unknown): Promise<void> {
 		await this.client.send(this.#sessionId, {
 			type: "mode_enter",
 			mode,
@@ -1299,7 +1311,7 @@ export class BackendAttachLink {
 	}
 
 	/** Exit a mode on the backend. */
-	async exitMode(mode: "plan" | "goal" | "vibe"): Promise<void> {
+	async exitMode(mode: "plan" | "goal" | "vibe" | "team"): Promise<void> {
 		await this.client.send(this.#sessionId, { type: "mode_exit", mode });
 	}
 
