@@ -140,6 +140,7 @@ import {
 	resolvePromptInput,
 } from "./system-prompt";
 import type { RestoreOutcome } from "./task/restore";
+import { resolveTeamHubLaunch } from "./team/entry";
 import { createTelemetryExportConfig, initTelemetryExport, isTelemetryExportEnabled } from "./telemetry-export";
 import { registerLocalInferenceApi } from "./tiny/local-inference-api";
 import { automaticThinkingLevel, concreteThinkingLevel, parseConfiguredThinkingLevel } from "./thinking/levels";
@@ -862,7 +863,24 @@ async function runInteractiveMode(
 			await setupWizard.markSetupWizardComplete(settings);
 		}
 		playStartupSplash = showStartupSplash && setupScenes.length === 0;
-		const offersStartupWorktree = !resuming && joinLink === undefined;
+		// A bare launch exactly at a Team root or PM workspace opens the Team Hub
+		// (docs/team.md). Explicit session choices — resume/continue/fork/restore,
+		// a goal, a join link, a prompt, or a backend-owned session — keep their
+		// normal coding meaning. The resolver only classifies markers; no session,
+		// model request, or database read happens here.
+		const teamHubLaunch = await resolveTeamHubLaunch({
+			interactive: true,
+			explicitSession:
+				resuming ||
+				joinLink !== undefined ||
+				startupGoal !== undefined ||
+				startupRestore !== undefined ||
+				initialMessage !== undefined ||
+				initialMessages.length > 0,
+			backend: backendTarget !== undefined,
+			cwd: session.sessionManager.getCwd(),
+		});
+		const offersStartupWorktree = !resuming && joinLink === undefined && teamHubLaunch === undefined;
 
 		await logger.time("InteractiveMode.init", () =>
 			mode.init({
@@ -958,7 +976,9 @@ async function runInteractiveMode(
 			}
 		}
 
-		if (offersStartupWorktree) {
+		if (teamHubLaunch) {
+			mode.showTeamHub();
+		} else if (offersStartupWorktree) {
 			await mode.maybeAutoCreateWorktree();
 		}
 

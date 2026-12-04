@@ -321,6 +321,17 @@ function modeSeg(input: SegInput): SegView | null {
 			toneOf(goalLook.color),
 		);
 	}
+	if (facts.team) {
+		return view(
+			input,
+			[span("Team", nativeAccent(input, "accent"))],
+			[
+				{ icon: "agents", s: accent },
+				{ t: "Team", s: accent },
+			],
+			"agents",
+		);
+	}
 	if (facts.vibe) {
 		return view(
 			input,

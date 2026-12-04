@@ -20,6 +20,7 @@ import { BackendClient, discoverBackends, sortSessionsNewestFirst } from "../bac
 import { workspaceBranch } from "../session/workspace-branch";
 import {
 	backendAttachRefusalHint,
+	backendAttachTeamMode,
 	isBackendAttachLocalCommand,
 	isBackendAttachRefusedCommand,
 	isBackendAttachTuiOnlyBuiltin,
@@ -326,6 +327,20 @@ export default class Attach extends Command {
 					case "/exit-vibe":
 						await postCommand(baseUrl, sessionId, { type: "mode_exit", mode: "vibe" });
 						break;
+					case "/team": {
+						const teamMode = backendAttachTeamMode(line);
+						if (teamMode) {
+							await postCommand(baseUrl, sessionId, {
+								type: teamMode === "enter" ? "mode_enter" : "mode_exit",
+								mode: "team",
+							});
+							break;
+						}
+						// `/team hub` and the Team DB subcommands have headless handlers on
+						// the backend, so execute them against the backend session.
+						await postCommand(baseUrl, sessionId, { type: "prompt", message: line });
+						break;
+					}
 					case "/set-role":
 						if (!argText) {
 							process.stdout.write("Usage: /set-role <role>\n");

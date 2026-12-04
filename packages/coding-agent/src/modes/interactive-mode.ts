@@ -773,6 +773,8 @@ export class InteractiveMode implements InteractiveModeContext {
 	goalModeEnabled = false;
 	goalModePaused = false;
 	vibeModeEnabled = false;
+	/** `/team on|off`: mirrors the session's Team mode for status and attached hosts. */
+	teamModeEnabled = false;
 	/** `/lead` (alias `/pm`): PM workspace coordination mode. */
 	leadModeEnabled = false;
 	#leadModeEntry: Promise<void> | undefined;
@@ -1233,6 +1235,8 @@ export class InteractiveMode implements InteractiveModeContext {
 	#planReview: PlanReviewModel | undefined;
 	#planReviewOverlayHandle: OverlayHandle | undefined;
 	#sessionInfoOverlayHandle: OverlayHandle | undefined;
+	/** The active Team workspace opened by `/team` or `/team hub` while Team mode is on. */
+	#activeTeamWorkspaceHandle: OverlayHandle | undefined;
 	#spotlightSheetHandle: OverlayHandle | undefined;
 	#jobsSheetHandle: OverlayHandle | undefined;
 	/** Re-renders the open jobs sheet so output tails and pids stay live. */
@@ -4409,6 +4413,10 @@ export class InteractiveMode implements InteractiveModeContext {
 		this.#notifyModeChanged();
 	}
 
+	#updateTeamModeStatus(): void {
+		this.statusLine.setModes({ team: this.teamModeEnabled });
+	}
+
 	/**
 	 * Anchored HUD of in-flight subagents, mirroring the Todos block above the
 	 * editor. Driven entirely by observer-registry change events, so rows appear
@@ -4728,6 +4736,33 @@ export class InteractiveMode implements InteractiveModeContext {
 			restorePlanModel: Object.keys(sessionContext.models).length === 0,
 		});
 		await VibeSessionRegistry.global().rehydrate(vibeSession);
+		// Team mode lives on the session rather than a TUI flag: the agent-session
+		// teardown for a session switch preserves its workers but clears the mode,
+		// so a journaled `team` must be re-entered here. The interactive reconciler
+		// replaces the agent-session fallback branch, so this is the only restore
+		// point for the TUI (cold resume, `/resume`, branch and fork boundaries).
+		this.teamModeEnabled = this.session.getTeamModeState()?.enabled === true;
+		if (sessionContext.mode === "team") {
+			if (!this.teamModeEnabled) {
+				try {
+					// A cold resume or a switch away from another Team source has no
+					// live pre-Team snapshot (the teardown cleared it); the entry's
+					// persisted `previousTools` is the toolset to restore on exit.
+					await this.session.enterTeamMode({
+						persistModeChange: false,
+						previousTools: readPersistedToolNames(sessionContext.modeData?.previousTools),
+					});
+					this.teamModeEnabled = true;
+				} catch (error) {
+					this.showWarning(
+						`Could not restore Team mode: ${error instanceof Error ? error.message : String(error)}`,
+					);
+				}
+			}
+			this.#updateTeamModeStatus();
+			return;
+		}
+		this.#updateTeamModeStatus();
 		const goalEnabled = cfgGoalEnabled.get(this.session.settings);
 		if (!goalEnabled && (sessionContext.mode === "goal" || sessionContext.mode === "goal_paused")) {
 			this.session.goalRuntime.clearAccounting();
@@ -4856,6 +4891,10 @@ export class InteractiveMode implements InteractiveModeContext {
 		}
 		if (this.goalModeEnabled || this.goalModePaused) {
 			this.showWarning("Exit goal mode first.");
+			return;
+		}
+		if (this.teamModeEnabled) {
+			this.showWarning("Exit Team mode first.");
 			return;
 		}
 		if (this.vibeModeEnabled) {
@@ -5144,6 +5183,10 @@ export class InteractiveMode implements InteractiveModeContext {
 		}
 		if (this.vibeModeEnabled) {
 			this.showWarning("Exit vibe mode first.");
+			return;
+		}
+		if (this.teamModeEnabled) {
+			this.showWarning("Exit Team mode first.");
 			return;
 		}
 		// Goal mode runs through the `goal` tool, which a --no-tools session does not register.
@@ -5997,6 +6040,10 @@ export class InteractiveMode implements InteractiveModeContext {
 			this.showWarning("Exit goal mode first.");
 			return false;
 		}
+		if (this.teamModeEnabled) {
+			this.showWarning("Exit Team mode first.");
+			return false;
+		}
 		if (this.vibeModeEnabled) {
 			this.showWarning("Exit vibe mode first.");
 			return false;
@@ -6011,6 +6058,10 @@ export class InteractiveMode implements InteractiveModeContext {
 
 	async #enterLeadMode(options?: { persistModeChange?: boolean; previousTools?: string[] }): Promise<void> {
 		if (this.leadModeEnabled) return;
+		if (this.teamModeEnabled) {
+			this.showWarning("Exit Team mode first.");
+			return;
+		}
 		const inFlight = this.#leadModeEntry;
 		if (inFlight) {
 			await inFlight;
@@ -6052,6 +6103,26 @@ export class InteractiveMode implements InteractiveModeContext {
 	async handleTeamModeCommand(enabled?: boolean): Promise<boolean> {
 		const active = this.session.getTeamModeState()?.enabled === true;
 		const next = enabled ?? !active;
+		if (next) {
+			// The session entry guards these too; checking here keeps the warning in
+			// the mode the operator is actually in instead of a wrapped entry error.
+			if (this.planModeEnabled || this.planModePaused) {
+				this.#warnPlanModeBlocks();
+				return false;
+			}
+			if (this.goalModeEnabled || this.goalModePaused) {
+				this.showWarning("Exit goal mode first.");
+				return false;
+			}
+			if (this.leadModeEnabled) {
+				this.showWarning("Exit Lead mode first.");
+				return false;
+			}
+			if (this.vibeModeEnabled) {
+				this.showWarning("Exit vibe mode first.");
+				return false;
+			}
+		}
 		try {
 			if (next) await this.session.enterTeamMode();
 			else await this.session.exitTeamMode();
@@ -6060,6 +6131,9 @@ export class InteractiveMode implements InteractiveModeContext {
 			this.showError(next ? M.teamModeEnterFailedFmt(reason) : M.teamModeExitFailedFmt(reason));
 			return false;
 		}
+		this.teamModeEnabled = next;
+		if (!next) this.#closeActiveTeamWorkspace();
+		this.#updateTeamModeStatus();
 		this.lastAssistantUsage = undefined;
 		this.showStatus(next ? M.teamModeEnabled : M.teamModeDisabled);
 		return true;
@@ -6293,6 +6367,10 @@ export class InteractiveMode implements InteractiveModeContext {
 			this.showWarning("Exit goal mode first.");
 			return;
 		}
+		if (this.teamModeEnabled) {
+			this.showWarning("Exit Team mode first.");
+			return;
+		}
 
 		const vibeRegistry = VibeSessionRegistry.global();
 		const ownerScope = vibeRegistry.ownerScope(this.#vibeParentSession());
@@ -6401,6 +6479,10 @@ export class InteractiveMode implements InteractiveModeContext {
 			this.showWarning("Exit vibe mode first.");
 			return false;
 		}
+		if (this.teamModeEnabled) {
+			this.showWarning("Exit Team mode first.");
+			return false;
+		}
 		if (!cfgGoalEnabled.get(this.session.settings)) {
 			this.showWarning("Goal mode is disabled. Enable it in settings (goal.enabled).");
 			return false;
@@ -6444,6 +6526,10 @@ export class InteractiveMode implements InteractiveModeContext {
 			}
 			if (this.vibeModeEnabled) {
 				this.showWarning("Exit vibe mode first.");
+				return false;
+			}
+			if (this.teamModeEnabled) {
+				this.showWarning("Exit Team mode first.");
 				return false;
 			}
 			if (!cfgGoalEnabled.get(this.session.settings)) {
@@ -8310,8 +8396,15 @@ export class InteractiveMode implements InteractiveModeContext {
 		await this.#selectorController.showDirectoryPicker();
 	}
 
-	/** Open the multi-Team workspace: every Team, its contacts, rooms and plans. */
+	/** Open the Team workspace: the active Team's live view while Team mode is on, else the multi-Team browser. */
 	showTeamWorkspace(): void {
+		// While Team mode is active the live workspace (Team rooms + this source's
+		// workers) is the meaningful surface. Opening the global legacy Team DB
+		// workspace here would show a different graph than the running mode.
+		if (this.session.getTeamModeState()?.enabled) {
+			void this.#openTeamHub();
+			return;
+		}
 		presentTeamWorkspace(this);
 	}
 
@@ -8323,9 +8416,10 @@ export class InteractiveMode implements InteractiveModeContext {
 	async #openTeamHub(): Promise<void> {
 		try {
 			if (this.session.getTeamModeState()?.enabled) {
-				presentActiveTeamWorkspaceFromSession(this, this.session, {
+				const presentation = presentActiveTeamWorkspaceFromSession(this, this.session, {
 					openAgentHub: () => this.showAgentHub(),
 				});
+				this.#activeTeamWorkspaceHandle = presentation.handle;
 				return;
 			}
 			const presentation = await presentTeamHubFromCwd(this, this.sessionManager.getCwd(), {
@@ -8335,6 +8429,13 @@ export class InteractiveMode implements InteractiveModeContext {
 		} catch (error) {
 			this.showError(error instanceof Error ? error.message : String(error));
 		}
+	}
+
+	/** `/team off`: an already-open active workspace describes a mode that just ended. */
+	#closeActiveTeamWorkspace(): void {
+		const handle = this.#activeTeamWorkspaceHandle;
+		this.#activeTeamWorkspaceHandle = undefined;
+		if (handle && !handle.closed) handle.close();
 	}
 
 	async handleWorktreeCommand(branch?: string, options?: { keepChanges?: boolean }): Promise<void> {

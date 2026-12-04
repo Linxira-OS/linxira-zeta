@@ -228,3 +228,30 @@ async function readPmDisplayName(location: TeamLocation): Promise<string | undef
 export function isTeamHubEntry(entry: TeamEntry): boolean {
 	return entry.kind === "team-root" || entry.kind === "pm-root";
 }
+
+/** Launch intent inputs that decide whether a bare interactive launch may auto-open the Team Hub. */
+export interface TeamHubLaunchPolicy {
+	/** An interactive TUI launch; headless/print modes never open the Hub. */
+	readonly interactive: boolean;
+	/**
+	 * The launch already chose a session: `--resume`, `--continue`, `--fork`,
+	 * `--restore`, an imported session, a goal, a join link, or a prompt.
+	 */
+	readonly explicitSession: boolean;
+	/** `--backend`/`--attach` (or a resolved backend transport) owns the session elsewhere. */
+	readonly backend: boolean;
+}
+
+/**
+ * Resolve whether a bare interactive launch should auto-open the Team Hub.
+ * Returns the Team entry only for an exact Team root or PM workspace with no
+ * explicit session choice; every other launch keeps its normal coding meaning.
+ * Never opens a database, creates a session, or asks the model.
+ */
+export async function resolveTeamHubLaunch(
+	policy: TeamHubLaunchPolicy & { readonly cwd?: string },
+): Promise<TeamEntry | undefined> {
+	if (!policy.interactive || policy.explicitSession || policy.backend) return undefined;
+	const entry = await resolveTeamEntry(policy.cwd);
+	return isTeamHubEntry(entry) ? entry : undefined;
+}
