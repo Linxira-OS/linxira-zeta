@@ -9,8 +9,7 @@
  *   the active Team workspace once the mode is on;
  * - `/team off` closes that workspace;
  * - Plan/Goal/Vibe cannot be entered while Team mode is on;
- * - Team entry classifies the PM-free base/worker worktree layout and ignores
- *   the retired `pms/<pm>` directory.
+ * - Team entry classifies the PM-free base/worker worktree layout.
  */
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "bun:test";
 import { Database } from "bun:sqlite";
