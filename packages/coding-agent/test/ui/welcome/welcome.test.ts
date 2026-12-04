@@ -2,11 +2,15 @@
  * `composer/welcome` corpus: the welcome card across tip rolls, version
  * changes, self-update activity and the intro animation (terminal clock).
  */
+import { afterEach, describe, expect, test } from "bun:test";
 import { jsx } from "@linxiraos/pi-tui";
 import { CORPUS_NOW } from "@linxiraos/pi-tui/testing/corpus";
+import { Settings } from "../../../src/config/settings";
 import "../../../src/ui/styles/welcome";
+import { initTheme } from "../../../src/ui/theme/service";
 import { welcomeTip } from "../../../src/ui/welcome/tips";
 import { type VersionUpdate, Welcome, WelcomeModel } from "../../../src/ui/welcome/welcome";
+import { createModeTerminal, type ModeTerminal } from "../../helpers/mode-terminal";
 import { stagedSuite } from "../status/corpus-suite";
 
 interface WelcomeInputs {
@@ -44,4 +48,34 @@ stagedSuite("composer/welcome", (corpusCase, env) => {
 			step();
 		},
 	};
+});
+
+describe("startup welcome card", () => {
+	let term: ModeTerminal | undefined;
+
+	afterEach(() => {
+		term?.dispose();
+		term = undefined;
+	});
+
+	test("the TUI frame mounts the welcome card and draws its version", async () => {
+		initTheme();
+		term = createModeTerminal({
+			columns: 100,
+			rows: 30,
+			version: "9.9.9",
+			settings: Settings.isolated({ "startup.quiet": false }),
+		});
+
+		expect(term.frame.welcomeBlock).toBeDefined();
+		await term.start();
+		await term.waitFor(screen => screen.some(row => row.includes("v9.9.9")), 5000);
+		expect(term.text()).toContain("v9.9.9");
+	});
+
+	test("startup.quiet leaves the welcome block out", () => {
+		initTheme();
+		term = createModeTerminal({ settings: Settings.isolated({ "startup.quiet": true }) });
+		expect(term.frame.welcomeBlock).toBeUndefined();
+	});
 });
