@@ -11,7 +11,7 @@ import { type GitCatalogCache, type GitTargetRow, loadTeamGitCatalog } from "../
 import { VibeSessionRegistry, type VibeOwnerScope, type VibeWorkerView } from "./runtime";
 import { post, snapshot, type TeamRoomSnapshot } from "./team-rooms";
 
-/** Join durable room membership with actual runtime/registry observations. No TeamDb reads. */
+/** Join durable room membership with actual runtime/registry observations. */
 export function projectActiveTeamHub(
 	rooms: TeamRoomSnapshot,
 	workers: readonly VibeWorkerView[],

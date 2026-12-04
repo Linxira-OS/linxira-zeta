@@ -161,7 +161,7 @@ export async function presentAttachedTeamWorkspace(
 	} catch (error) {
 		return {
 			kind: "unavailable",
-			message: `Could not read the attached backend Team Hub: ${error instanceof Error ? error.message : String(error)}. The local Super Team database is not this backend's active Team.`,
+			message: `Could not read the attached backend Team Hub: ${error instanceof Error ? error.message : String(error)}.`,
 		};
 	}
 	if (!hub.active) return { kind: "unavailable", message: attachedTeamHubInactiveMessage(hub.reason) };

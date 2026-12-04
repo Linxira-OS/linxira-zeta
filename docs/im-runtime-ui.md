@@ -52,7 +52,7 @@
 
 一条绑定把一个聊天的流量交给一个 Agent Profile 和一个目标：
 
-- 目标可以是工作区别名、Team PM 或 Engineer（由后端解析，目标不可用时不能保存）；
+- 目标目前是工作区别名；后续可把同一条绑定指向该主会话的 active Team 群聊（main + 一级子代理）或仅主会话本身；
 - 会话通过下拉框按**名称**选择，不要求输入内部 ID。可选范围来自后端
   `GET /api/im/conversations`：已有 Bot 会话和现有 Studio/TUI/main 转录（名称、
   工作区、入口数量、可用原因）。选中现有 Studio/TUI 转录时，后端
@@ -86,7 +86,7 @@ thread 和消息引用的实际支持由适配器决定。
 Profile 决定机器人如何回复：
 
 - persona（inline 文本 / 文件 / 工作区）与模型；
-- 位置：工作区、Team PM 或 Engineer；
+- 位置：工作区别名；群聊绑定由 binding 的 room 选择决定，不放进 Profile；
 - 工具白名单（每行一个）：builtin、extensions、MCP servers、custom tools、
   skills、commands，另有工具预设与审批模式。**空列表表示没有**，不会继承环境
   里的工具；custom tools 默认空。`capabilities` 已从 schema 删除，本页不提供

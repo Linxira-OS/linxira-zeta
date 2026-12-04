@@ -1,6 +1,6 @@
 /**
  * ADR0038 Team membership over the existing durable RoomLog and IRC/mesh delivery.
- * No TeamDb, executor, or transcript store is introduced here. Wire notifications
+ * No executor or transcript store is introduced here. Wire notifications
  * contain room references only: message bodies remain exclusively in rooms.db.
  */
 import { createHash } from "node:crypto";
