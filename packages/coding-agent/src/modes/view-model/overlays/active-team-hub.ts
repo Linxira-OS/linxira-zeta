@@ -5,6 +5,7 @@
  * Host projections only. This module knows neither sessions nor coding-agent
  * services; rendering and key decoding live in the host UI.
  */
+import type { TextEdit } from "@linxiraos/pi-tui";
 import { sanitizeText } from "@linxiraos/pi-utils";
 import { M } from "../../../i18n";
 
@@ -154,6 +155,8 @@ export class ActiveTeamHubModel {
 	#bodyFocused = false;
 	#scroll = 0;
 	#drafts = new Map<string, string>();
+	/** Caret of each room's draft, a UTF-16 offset into the draft text. */
+	#draftCursors = new Map<string, number>();
 	#composerOpen = false;
 	#error: string | undefined;
 	#loading = false;
@@ -231,6 +234,11 @@ export class ActiveTeamHubModel {
 	/** The draft of the open composer for `room`. */
 	draft(room: "team" | "mains" = this.#room): string {
 		return this.#drafts.get(room) ?? "";
+	}
+	/** The caret of `room`'s draft, clamped into the text. */
+	draftCursor(room: "team" | "mains" = this.#room): number {
+		const text = this.draft(room);
+		return Math.max(0, Math.min(this.#draftCursors.get(room) ?? text.length, text.length));
 	}
 
 	dispose(): void {
@@ -358,19 +366,49 @@ export class ActiveTeamHubModel {
 		}
 	}
 
+	/** The live room row the selection offers for composing, if any. */
+	#composeRoom(): "team" | "mains" | undefined {
+		const entry = this.#entries.find(row => row.id === this.#selected);
+		if (!entry?.room) return undefined;
+		return this.#snapshot?.rooms.some(row => row.room === entry.room) ? entry.room : undefined;
+	}
+
+	/** Why Post cannot start composing now; undefined exactly when a room row is selected and no composer is open. */
+	composeBlockedReason(): string | undefined {
+		if (this.#composerOpen) return M.activeTeamHubComposing;
+		return this.#composeRoom() === undefined ? M.activeTeamHubSelectRoom : undefined;
+	}
+
 	/** Open the composer with the draft remembered for the current room. */
 	beginCompose(): boolean {
-		const entry = this.#entries.find(row => row.id === this.#selected);
-		if (!entry?.room || !this.#snapshot?.rooms.some(row => row.room === entry.room)) return false;
-		this.#room = entry.room;
+		const room = this.#composeRoom();
+		if (this.#composerOpen || room === undefined) {
+			this.#error = this.composeBlockedReason();
+			this.#requestRender();
+			return false;
+		}
+		this.#room = room;
 		this.#composerOpen = true;
+		this.#error = undefined;
+		this.#draftCursors.set(room, this.draftCursor(room));
 		this.#requestRender();
 		return true;
 	}
 
-	/** Remember `value` as the current room's draft. */
-	setDraft(value: string): void {
+	/** Remember `value` as the current room's draft, with the caret at `cursor`. */
+	setDraft(value: string, cursor = value.length): void {
 		this.#drafts.set(this.#room, value);
+		this.#draftCursors.set(this.#room, Math.max(0, Math.min(cursor, value.length)));
+		this.#requestRender();
+	}
+
+	/** Apply a terminal field edit over `[from, to)` to the current room's draft. */
+	editDraft(edit: TextEdit): void {
+		const text = this.draft();
+		if (edit.len !== text.length) return;
+		const next = `${text.slice(0, edit.from)}${edit.text}${text.slice(edit.to)}`;
+		this.#drafts.set(this.#room, next);
+		this.#draftCursors.set(this.#room, Math.max(0, Math.min(edit.cursor, next.length)));
 		this.#requestRender();
 	}
 
@@ -388,6 +426,7 @@ export class ActiveTeamHubModel {
 		try {
 			await this.#deps.source.post(body, this.#room);
 			this.#drafts.delete(this.#room);
+			this.#draftCursors.delete(this.#room);
 			this.#composerOpen = false;
 			this.#selected = `room:${this.#room}`;
 			this.#scroll = 0;
