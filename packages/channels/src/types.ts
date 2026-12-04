@@ -50,6 +50,10 @@ export interface ChannelInstanceConfig {
 	credentials: Record<string, unknown>;
 	options?: {
 		peerTokens?: Record<string, string>;
+		/** Feishu group receive policy; `all` needs `im:message.group_msg`. */
+		groupMode?: "mention" | "all";
+		/** Feishu: answer messages authored by other bots. Default false. */
+		respondToBots?: boolean;
 	};
 }
 
