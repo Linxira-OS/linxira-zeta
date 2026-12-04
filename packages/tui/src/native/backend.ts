@@ -91,6 +91,12 @@ export interface NativeBackendOptions {
 	 * handlers see the keys and events of everything under it, as if it were described.
 	 */
 	readonly parentOf?: (top: UiNode | undefined) => UiNode | undefined;
+	/**
+	 * Where focus falls when the surface's focused node is disposed or outside
+	 * this surface's regions (the shell's home node, normally the composer).
+	 * Without it such keys and pastes would be dropped silently.
+	 */
+	readonly home?: () => UiNode | null;
 }
 
 let nextSurface = 1;
@@ -184,6 +190,8 @@ export class NativeBackend {
 	#echoing = false;
 	#unsubscribe: (() => void)[] = [];
 	#palette: string | undefined;
+	/** One warning per loss of the focus path, not one per keystroke. */
+	#focusLossReported = false;
 
 	constructor(options: NativeBackendOptions) {
 		this.#options = options;
@@ -660,18 +668,49 @@ export class NativeBackend {
 		return parent && path[0] !== parent ? [parent, ...path] : path;
 	}
 
-	#focusPath(): readonly UiNode[] {
-		const focused = this.#surface.focused();
-		if (!focused) return this.#rooted([]);
-		const id = this.#reconciler?.idOf(focused);
+	/** The described path of `node`, or empty when it is disposed or in none of this surface's regions. */
+	#nodePath(node: UiNode): readonly UiNode[] {
+		if (node.disposed) return [];
+		const id = this.#reconciler?.idOf(node);
 		const described = id === undefined ? null : this.#reconciler!.resolve({ id });
 		if (described) return this.#rooted(described);
 		const surface = this.#surface;
 		for (const roots of [surface.layer(), surface.dock(), surface.side(), surface.main()]) {
-			const path = pathTo(roots, focused);
+			const path = pathTo(roots, node);
 			if (path.length > 0) return this.#rooted(path);
 		}
-		return this.#rooted([focused]);
+		return [];
+	}
+
+	/**
+	 * The path keys and pastes travel. The surface's focus may name a node its
+	 * scope already disposed (or one another surface's region holds): routing
+	 * to it would drop the input, so fall back to the configured home node
+	 * (the shell's composer) and, with neither, say so once instead of
+	 * swallowing every key.
+	 */
+	#focusPath(): readonly UiNode[] {
+		const focused = this.#surface.focused();
+		const focusedPath = focused ? this.#nodePath(focused) : [];
+		if (focusedPath.length > 0) {
+			this.#focusLossReported = false;
+			return focusedPath;
+		}
+		const home = this.#options.home?.();
+		const homePath = home ? this.#nodePath(home) : [];
+		if (homePath.length > 0) {
+			this.#focusLossReported = false;
+			return homePath;
+		}
+		if ((focused || home) && !this.#focusLossReported) {
+			this.#focusLossReported = true;
+			logger.warn("TSP: input has no focus path", {
+				surface: this.id,
+				focused: focused ? `${focused.kind}${focused.disposed ? " (disposed)" : ""}` : null,
+				home: home ? `${home.kind}${home.disposed ? " (disposed)" : ""}` : null,
+			});
+		}
+		return this.#rooted([]);
 	}
 
 	/** Route `event` as if the terminal sent it (no interception). */

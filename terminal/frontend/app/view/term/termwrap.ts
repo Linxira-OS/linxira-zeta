@@ -57,9 +57,10 @@ import {
 	trimTerminalSelection,
 	terminalClipboardItems,
 } from "./termutil";
+import { chooseFocusTarget } from "./tsp/focus-target";
 import { SURFACE_INPUT_FEATURE, TspHost, type TspHostSnapshot } from "./tsp/host";
 import { registerTspHost, unregisterTspHost } from "./tsp/host-registry";
-import { surfacePasteSelection } from "./tsp/surface-input";
+import { pasteClipboard, surfacePasteSelection } from "./tsp/surface-input";
 
 const dlog = debug("wave:termwrap");
 
@@ -663,24 +664,15 @@ export class TermWrap {
 			this.terminal.focus();
 			return;
 		}
-		if (!restoreField && host.contains(document.activeElement)) return;
-		const field = snapshot.surfaces.find(surface => surface.id === snapshot.activeSurfaceId)?.focusedId;
-		const wire = field ? host.querySelector<HTMLElement>(
-			`[data-tsp-id="${CSS.escape(field)}"] :is(textarea, input):not([readonly], [disabled]), [data-tsp-id="${CSS.escape(field)}"] [tabindex="0"]`,
-		) : null;
-		// No wire `focusedId`: a real editable field in the visible pane is a better
-		// focus target than the surface div (a div focus blurs the composer's field
-		// and hides its caret).
-		const editable = wire ?? host.querySelector<HTMLElement>(
-			'.tsp-pane-surface:not([hidden]) .tsp-field :is(textarea, input):not([readonly], [disabled]), ' +
-			'.tsp-pane-surface:not([hidden]) .tsp-field [contenteditable="true"]',
-		);
-		const focus = editable?.getClientRects().length
-			? editable
-			: host.querySelector<HTMLElement>(".tsp-surface") ?? host;
-		// Focusing the element that already owns the caret would blur/refocus it and
-		// flicker the caret (and can drop an IME composition); it is a no-op.
-		if (document.activeElement === focus) return;
+		const focus = chooseFocusTarget({
+			host,
+			snapshot,
+			activeElement: document.activeElement,
+			restoreField,
+		});
+		// Null means a visible control already owns the caret (or none can take
+		// it): a refocus would only flicker it and can drop an IME composition.
+		if (!focus || document.activeElement === focus) return;
 		focus.focus({ preventScroll: true });
 	}
 
@@ -1073,17 +1065,22 @@ export class TermWrap {
 			? target.closest('[data-tsp-region="dock"] [data-role^="zeta.editor"]') && target.closest<HTMLElement>(".tsp-field[data-tsp-id]")
 			: null;
 		if (surfaceId && !field) return; // The other DOM fields take their own text paste.
+		// A synthetic/scripted paste (an automation driver, an extension, a test)
+		// carries the same clipboard data. Only swallow the event once there is
+		// data to route; never preventDefault and then drop it.
+		const dataTransfer = pasteClipboard(e);
+		if (!dataTransfer) return;
+		// Clipboard data expires with the event. Start extraction before waiting for earlier writes.
+		const items = terminalClipboardItems(dataTransfer);
+		// Nothing this terminal can route: leave the event alone rather than
+		// swallowing the user's paste with no result.
+		if (items.length === 0) return;
 		e.preventDefault();
 		e.stopPropagation();
-		const dataTransfer = e.clipboardData;
-		if (!e.isTrusted || !dataTransfer) return;
 		const fieldId = field?.dataset.tspId;
 		const selection = target instanceof HTMLTextAreaElement ? surfacePasteSelection(target) : {};
 		const tracePaste = isPasteTraceEnabled();
 		if (tracePaste) pasteTrace(`terminal-paste pane=${this.blockId} event=${e.timeStamp}`);
-		// Clipboard data expires with the event. Start extraction before waiting for earlier writes.
-		const items = terminalClipboardItems(dataTransfer);
-		if (items.length === 0) return;
 		const previous = this.pendingPaste;
 		const write = (async () => {
 			if (previous) await previous;
