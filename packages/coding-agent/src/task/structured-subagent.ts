@@ -7,7 +7,7 @@
 import * as fs from "node:fs/promises";
 import * as os from "node:os";
 import path from "node:path";
-import { prompt, Snowflake } from "@linxiraos/pi-utils";
+import { logger, prompt, Snowflake } from "@linxiraos/pi-utils";
 import { shortenPath } from "../utils/render-utils";
 import { modelKind } from "@linxiraos/pi-catalog/types";
 import {
@@ -43,7 +43,11 @@ import { owningSessionId } from "../tools/session-id";
 import { isIrcEnabled } from "../irc/messaging";
 import { buildOutputValidator } from "../tools/output-schema-validator";
 import { trackLateCleanup } from "../utils/late-cleanup";
+import { acquireWriterLease, type WriterLease, WriterLeaseConflictError } from "../utils/repo-lock";
+import * as vcs from "@linxiraos/pi-natives/vcs";
+import { teamWriteLaunchGuard } from "../team/entry";
 import { type DiscoveryResult, discoverAgents, getAgent } from "./discovery";
+import { isReadOnlyAgent } from "./read-only-policy";
 import { renderStepPrompts } from "./steps";
 import { type ExecutorOptions, runSubprocess, type SubagentToolResult, usesYield } from "./executor";
 import {
@@ -61,7 +65,14 @@ import {
 import { generateTaskName, sanitizeAgentId } from "./name-generator";
 import { AgentOutputManager } from "./output-manager";
 import { ovnfsWorkspace } from "./ovnfs";
-import { resolveSpawnPolicy, spawnDenial } from "./spawn-policy";
+import {
+	agentAncestorIds,
+	type RootSpawnLease,
+	resolveRootAgentId,
+	resolveSpawnPolicy,
+	rootSpawnBudgetFor,
+	spawnDenial,
+} from "./spawn-policy";
 import type { AgentDefinition } from "./types";
 import type {
 	AgentProgress,
@@ -238,6 +249,12 @@ export interface StructuredSubagentResult {
 	policy: EffectiveSubagentPolicy;
 	mergeSummary: string;
 	changesApplied: boolean | null;
+	/**
+	 * The child finished cleanly but its captured work could not be integrated
+	 * (root patch not applied, branch merge lost, or a nested patch failed).
+	 * Callers must report the task as failed while keeping its artifacts.
+	 */
+	mergeFailed: boolean;
 	artifactsDir: string;
 	temporaryArtifacts: boolean;
 }
@@ -982,6 +999,62 @@ function describeSalvagedWork(result: SingleResult): string {
 }
 
 /**
+ * Reserve this spawn's place in the root-wide descendant budget. Distinct
+ * from the session semaphore: one tree cannot multiply `task.maxConcurrency`
+ * by its depth, and a parent blocked on a child transfers its own slot instead
+ * of deadlocking the child out.
+ */
+async function acquireRootSpawnSlot(request: StructuredSubagentRequest, agentId: string): Promise<RootSpawnLease> {
+	const budget = rootSpawnBudgetFor(resolveRootAgentId(request.session));
+	try {
+		return await budget.acquire({
+			agentId,
+			parentAgentId: request.session.getAgentId?.() ?? undefined,
+			signal: request.signal,
+		});
+	} catch (error) {
+		if (request.signal?.aborted) throw error;
+		throw new StructuredSubagentError("preflight", error instanceof Error ? error.message : String(error), {
+			cause: error,
+		});
+	}
+}
+
+/**
+ * A non-isolated writer gets an exclusive lease on its checkout for the run.
+ * Read-only agents never take one, so scouts stay parallel; a descendant of
+ * the current holder (a writer spawning its own writer) joins it.
+ */
+async function acquireNonIsolatedWriterLease(
+	request: StructuredSubagentRequest,
+	policy: EffectiveSubagentPolicy,
+	agentId: string,
+): Promise<WriterLease | undefined> {
+	if (policy.isIsolated || policy.planMode || isReadOnlyAgent(policy.effectiveAgent)) return undefined;
+	// Only a real checkout needs cross-spawn write serialization; a plain
+	// directory has no shared git metadata to corrupt.
+	if (!vcs.repo(request.session.cwd)) return undefined;
+	const guard = teamWriteLaunchGuard(request.session.cwd);
+	if (!guard.allowed) {
+		throw new StructuredSubagentError("preflight", guard.reason ?? "This checkout is not an agent workspace.");
+	}
+	try {
+		const parentAgentId = request.session.getAgentId?.() ?? undefined;
+		return await acquireWriterLease(request.session.cwd, {
+			agentId,
+			parentAgentId,
+			ancestorIds: agentAncestorIds(parentAgentId),
+			signal: request.signal,
+		});
+	} catch (error) {
+		if (error instanceof WriterLeaseConflictError) {
+			throw new StructuredSubagentError("preflight", error.message, { cause: error });
+		}
+		throw error;
+	}
+}
+
+/**
  * Execute a validated subagent. Preflight errors occur before any artifact
  * lease or child dispatch; callers keep responsibility for their result text.
  */
@@ -999,6 +1072,9 @@ export async function runStructuredSubagent(request: StructuredSubagentRequest):
 	// failure must carry the exit status and artifact the child produced.
 	let settled: SingleResult | undefined;
 	let retainSalvagedArtifact = false;
+	let rootLease: RootSpawnLease | undefined;
+	let writerLease: WriterLease | undefined;
+	let mergeFailed = false;
 	const onSubprocessResult =
 		request.invocationKind === "eval"
 			? (result: SingleResult) => request.session.recordEvalSubagentUsage?.(result.usage?.output ?? 0)
@@ -1027,6 +1103,11 @@ export async function runStructuredSubagent(request: StructuredSubagentRequest):
 				);
 			}
 		}
+		// Admission is root-wide and checkout-wide; both are held only for the
+		// run and released in the finalizer. A read-only scout takes no writer
+		// lease, so parallel research is unaffected.
+		rootLease = await acquireRootSpawnSlot(request, id);
+		writerLease = await acquireNonIsolatedWriterLease(request, policy, id);
 		// An inline (`detached: false`) spawn keeps its parent's tool call open
 		// until the child finishes: no message to the parent lands before then.
 		const releaseHold =
@@ -1084,7 +1165,13 @@ export async function runStructuredSubagent(request: StructuredSubagentRequest):
 			});
 			mergeSummary = outcome.summary;
 			changesApplied = outcome.changesApplied;
-			if (outcome.changesApplied !== false) {
+			if (outcome.changesApplied === false) {
+				// The child exited 0, so nothing else marks this run failed. Its
+				// captured work was not integrated; report it as a failed merge and
+				// keep every artifact (the finalizer already retains them).
+				mergeFailed = true;
+				result.error ??= `Isolated changes were captured but could not be applied to ${isolationContext.repoRoot}.`;
+			} else {
 				const nestedPatchSummary = await applyEligibleNestedPatches({
 					result,
 					repoRoot: isolationContext.repoRoot,
@@ -1094,6 +1181,11 @@ export async function runStructuredSubagent(request: StructuredSubagentRequest):
 					commitMessage: makeIsolationCommitMessage(request.session)(),
 				});
 				mergeSummary += nestedPatchSummary;
+				if (nestedPatchSummary.includes("<system-notification>")) {
+					mergeFailed = true;
+					result.error ??=
+						"Nested repository changes could not be applied; their preserved patches are named in the result.";
+				}
 				requiresRecoveryArtifacts ||=
 					nestedPatchSummary.includes("<system-notification>") && (result.nestedPatches?.length ?? 0) > 0;
 			}
@@ -1118,6 +1210,7 @@ export async function runStructuredSubagent(request: StructuredSubagentRequest):
 			policy,
 			mergeSummary,
 			changesApplied,
+			mergeFailed,
 			artifactsDir: lease.artifactsDir,
 			temporaryArtifacts: lease.temporary,
 		};
@@ -1132,6 +1225,16 @@ export async function runStructuredSubagent(request: StructuredSubagentRequest):
 			{ cause: error, result: settled },
 		);
 	} finally {
+		// Free the checkout before artifact cleanup: another queued writer may
+		// start immediately, and cleanup is only local file I/O.
+		try {
+			await writerLease?.release();
+		} catch (error) {
+			logger.warn("writer lease release failed", {
+				error: error instanceof Error ? error.message : String(error),
+			});
+		}
+		rootLease?.release();
 		const shouldRetainArtifacts =
 			request.detached === true ||
 			retainSalvagedArtifact ||

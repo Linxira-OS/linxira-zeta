@@ -38,9 +38,10 @@ import { truncateForPrompt } from "../tools/approval";
 import { hasWaitTool } from "../tools/wait";
 import { IrcBus } from "../irc/bus";
 import { isIrcEnabled } from "../irc/messaging";
+import { resolveFanOutCap } from "./fanout-pressure";
 import { isReadOnlyAgent } from "./read-only-policy";
 import { formatTaskResultSummary } from "./result-summary";
-import { isScoutSpawnable, resolveSpawnPolicy } from "./spawn-policy";
+import { isScoutSpawnable, resolveBatchWriteBarrier, resolveSpawnPolicy, taskBatchLimitError } from "./spawn-policy";
 import { type AgentDefinition, canSpawnAtDepth, getTaskSchema, type TaskToolSchemaInstance } from "./types";
 import type { AgentProgress, SingleResult, TaskItem, TaskParams, TaskToolDetails } from "./task-details";
 import { AsyncJobError, type AsyncJobManagerApi } from "../async";
@@ -396,6 +397,7 @@ function spawnParamsFor(params: TaskParams, item: TaskItem, defaultAgent: string
 	} else if ("isolated" in params) {
 		spawn.isolated = params.isolated;
 	}
+	if (item.isolationApply !== undefined) spawn.isolationApply = item.isolationApply;
 	return spawn;
 }
 
@@ -983,7 +985,10 @@ export class TaskTool implements AgentTool<TaskToolSchemaInstance, TaskToolDetai
 	}
 
 	#getSpawnSemaphore(): Semaphore {
-		const max = cfgTaskMaxConcurrency.get(this.session.settings);
+		// Sample memory on every admission decision: `task.maxConcurrency` is a
+		// work limit, so the permit ceiling is lowered while the machine is short
+		// and returns to the configured value as soon as the sample is healthy.
+		const max = resolveFanOutCap(cfgTaskMaxConcurrency.get(this.session.settings));
 		if (this.#spawnSemaphore) {
 			this.#spawnSemaphore.resize(max);
 		} else {
@@ -1086,6 +1091,10 @@ export class TaskTool implements AgentTool<TaskToolSchemaInstance, TaskToolDetai
 		}
 		const { params } = plan;
 		const spawnItems = plan.items;
+		// A root-wide fan-out cap, separate from `task.maxConcurrency`: one call
+		// cannot open an unbounded batch before any permit is even taken.
+		const batchLimit = taskBatchLimitError(spawnItems.length);
+		if (batchLimit) return createTaskModeError(batchLimit);
 		const normalizedSpawnParams = spawnItems.map(item => spawnParamsFor(params, item, defaultAgent));
 		const evalToolNames = spawnItems.flatMap(item => item.tools ?? []);
 		if (evalToolNames.length > 0) {
@@ -1130,6 +1139,20 @@ export class TaskTool implements AgentTool<TaskToolSchemaInstance, TaskToolDetai
 		}
 		const policies = preflights.map(preflight => preflight.policy!);
 		const itemBlocking = policies.map(policy => policy.effectiveAgent.blocking === true);
+		// Batch integration barrier: a batch with several write-capable children
+		// must not auto-apply one isolated child's checkout while a sibling is
+		// still working in the parent. Defer every isolated writer's apply; the
+		// result names its patch/branch so the parent integrates deliberately.
+		const itemIsolated = spawnItems.map(item => (item.isolated ?? params.isolated) === true);
+		const writeBarrier = resolveBatchWriteBarrier(
+			policies.map(policy => policy.effectiveAgent),
+			itemIsolated,
+		);
+		if (writeBarrier.deferIsolatedApply) {
+			for (const [index, item] of spawnItems.entries()) {
+				if (itemIsolated[index]) item.isolationApply = false;
+			}
+		}
 
 		// Execution mode is per item: an item whose agent type declares
 		// `blocking: true` runs inline on this turn (the parent waits on its
@@ -1146,6 +1169,16 @@ export class TaskTool implements AgentTool<TaskToolSchemaInstance, TaskToolDetai
 			if (run.identity.detached === (manager !== undefined && !itemBlocking[index])) continue;
 			run.discard("task execution mode changed after speculative launch");
 			adopted.delete(index);
+		}
+		if (writeBarrier.deferIsolatedApply) {
+			// A run launched while the batch streamed used the configured apply
+			// behavior; it cannot be retargeted mid-flight, so start it over under
+			// the barrier instead of letting it merge into the live checkout.
+			for (const [index, run] of adopted) {
+				if (spawnItems[index]?.isolated !== true) continue;
+				run.discard("batch integration barrier deferred isolated apply");
+				adopted.delete(index);
+			}
 		}
 		const depthCapacity = canSpawnAtDepth(
 			cfgTaskMaxRecursionDepth.get(this.session.settings),
@@ -1929,7 +1962,14 @@ export class TaskTool implements AgentTool<TaskToolSchemaInstance, TaskToolDetai
 				...(onArtifactsRetained ? { onArtifactsRetained } : {}),
 				invokedAt: launchTiming?.invokedAt,
 				acquiredAt: launchTiming?.acquiredAt,
-				...("isolated" in params ? { isolation: { requested: params.isolated } } : {}),
+				...("isolated" in params
+					? {
+							isolation:
+								params.isolationApply === false
+									? { requested: params.isolated, apply: false }
+									: { requested: params.isolated },
+						}
+					: {}),
 				blockedAgent: this.#blockedAgent,
 				enableLsp: this.session.enableLsp ?? true,
 				enableIrc: isIrcEnabled(this.session.settings, this.session.taskDepth ?? 0),
@@ -1954,6 +1994,7 @@ export class TaskTool implements AgentTool<TaskToolSchemaInstance, TaskToolDetai
 				execution.policy.discovery.projectAgentsDir,
 				Date.now() - startTime,
 				execution.mergeSummary,
+				execution.mergeFailed,
 			);
 		} catch (error) {
 			const message = error instanceof StructuredSubagentError ? error.message : String(error);
@@ -1989,10 +2030,21 @@ export class TaskTool implements AgentTool<TaskToolSchemaInstance, TaskToolDetai
 		projectAgentsDir: string | null,
 		totalDurationMs: number,
 		mergeSummary: string,
+		mergeFailed = false,
 	): AgentToolResult<TaskToolDetails> {
-		const summary = formatTaskResultSummary(result, { totalDurationMs, mergeSummary });
+		// The status line is derived from `error`; an unapplied merge must never
+		// read as "completed", even for a caller that supplied a bare result.
+		const reported =
+			mergeFailed && result.error === undefined
+				? { ...result, error: "Isolated changes were not applied." }
+				: result;
+		const summary = formatTaskResultSummary(reported, { totalDurationMs, mergeSummary });
 		return {
 			content: [{ type: "text", text: summary }],
+			// A child can exit 0 and still have its captured work unapplied. The
+			// task is not complete then; the summary/mergeSummary named the patch
+			// or branch and the artifact stays on `results[0]`.
+			...(mergeFailed ? { isError: true } : {}),
 			details: {
 				projectAgentsDir,
 				results: [result],

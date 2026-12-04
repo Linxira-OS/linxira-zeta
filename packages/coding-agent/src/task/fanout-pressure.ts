@@ -80,6 +80,16 @@ export function effectiveFanOutCap(configured: number, level: MemoryPressureLeve
 	return cap > 0 ? Math.max(1, Math.min(cap, ceiling)) : ceiling;
 }
 
+/**
+ * One fan-out decision from a fresh memory sample: the configured cap adjusted
+ * by the level that sample classifies as. Both the task spawn permit and the
+ * workpool call this at each admission/limit check, so an injected sample (a
+ * test, a profile replay) exercises the same arithmetic production uses.
+ */
+export function resolveFanOutCap(configured: number, sample: MemorySample = readMemorySample()): number {
+	return effectiveFanOutCap(configured, memoryPressureLevel(sample));
+}
+
 /** One-line explanation for the log, or `undefined` while pressure is `ok`. */
 export function describePressure(level: MemoryPressureLevel, sample: MemorySample): string | undefined {
 	if (level === "ok") return undefined;

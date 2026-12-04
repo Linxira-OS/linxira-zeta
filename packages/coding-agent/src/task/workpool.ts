@@ -19,6 +19,7 @@ import { type AgentProgress, oneLineLabel, type SingleResult, type TaskToolDetai
 import { buildWorkPoolOutputSchema, type WorkPoolYieldItem } from "./workpool-yield";
 
 import { cfgEvalWorkpoolFreshAgents } from "../eval/settings";
+import { resolveFanOutCap } from "./fanout-pressure";
 import { cfgTaskMaxConcurrency, cfgTaskMaxRuntimeMs } from "./settings";
 
 /** One user-supplied unit tracked through a workpool batch. */
@@ -148,9 +149,13 @@ export class WorkPool {
 		}
 	}
 
-	/** Current worker ceiling from the live `task.maxConcurrency` setting. */
+	/**
+	 * Current worker ceiling: the live `task.maxConcurrency` setting lowered by
+	 * the memory-pressure sample, exactly like the task spawn permit. A
+	 * configured `0` stays unbounded only while memory is healthy.
+	 */
 	limit(): number {
-		const configured = cfgTaskMaxConcurrency.get(this.session.settings);
+		const configured = resolveFanOutCap(cfgTaskMaxConcurrency.get(this.session.settings));
 		return configured > 0 ? configured : Infinity;
 	}
 

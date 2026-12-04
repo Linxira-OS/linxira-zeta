@@ -94,6 +94,11 @@ export interface TaskItem {
 	tools?: string[];
 	/** Run this spawn in an isolated worktree (batch form; flat form carries it top-level). */
 	isolated?: boolean;
+	/**
+	 * Internal batch-integration barrier: force `task.isolation.apply=false` for
+	 * this item. Never part of the wire schema or model-facing docs.
+	 */
+	isolationApply?: boolean;
 }
 
 /**
@@ -129,6 +134,8 @@ export interface TaskParams {
 	context?: string;
 	/** Run in an isolated worktree (flat form; per-item in batch form). */
 	isolated?: boolean;
+	/** Internal per-spawn override from the batch integration barrier; never a wire field. */
+	isolationApply?: boolean;
 }
 
 /**
