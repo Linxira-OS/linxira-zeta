@@ -14,6 +14,7 @@
  */
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "bun:test";
 import { Database } from "bun:sqlite";
+import * as fs from "node:fs";
 import * as path from "node:path";
 import { Agent } from "@linxiraos/pi-agent-core";
 import { getBundledModel } from "@linxiraos/pi-catalog/models";
@@ -26,6 +27,7 @@ import { AgentSession } from "../src/session/agent-session";
 import { AuthStorage, SqliteAuthCredentialStore } from "../src/session/auth-storage";
 import { SessionManager } from "../src/session/session-manager";
 import { resolveTeamHubLaunch } from "../src/team/entry";
+import { TeamDb } from "../src/team/db";
 import { createTools, type ToolSession } from "../src/tools";
 import { createTeamTools, createVibeTools } from "../src/tools/vibe";
 import { initTheme } from "../src/ui/theme/service";
@@ -260,6 +262,110 @@ describe("Team mode lifecycle", () => {
 		expect(harness.mode.leadModeEnabled).toBe(false);
 		expect(harness.session.getTeamModeState()).toEqual({ enabled: true });
 		expect(warning).toHaveBeenCalledWith("Exit Team mode first.");
+	});
+
+	function attachBackend(mode: InteractiveMode, backend: unknown): void {
+		Object.assign(mode, { backendAttach: backend });
+	}
+
+	function attachedBackend(result: unknown, failure?: Error) {
+		return {
+			readTeamHub: vi.fn(async () => {
+				if (failure) throw failure;
+				return result;
+			}),
+			postTeamRoom: vi.fn(async () => ({ seq: 1 })),
+		};
+	}
+
+	async function settleHub(): Promise<void> {
+		for (let index = 0; index < 100; index += 1) await Promise.resolve();
+	}
+
+	/** Put a real legacy Team row behind a marker so a silent local fallback would find it. */
+	function writeLocalTeam(cwd: string): { dbPath: string; restore(): void } {
+		const markerDir = path.join(cwd, ".zeta");
+		fs.mkdirSync(markerDir, { recursive: true });
+		fs.writeFileSync(
+			path.join(markerDir, "team.json"),
+			JSON.stringify({ schemaVersion: 1, kind: "team", teamId: "local-team", name: "Local Team" }),
+		);
+		const dbPath = path.join(cwd, `legacy-team-${Date.now()}-${Math.random().toString(36).slice(2)}.db`);
+		const db = new TeamDb(dbPath);
+		try {
+			db.insertTeam({ id: "local-team", name: "Local Team", rootPath: cwd, createdAt: Date.now() });
+		} finally {
+			db.close();
+		}
+		const previous = process.env.ZETA_TEAM_DB;
+		process.env.ZETA_TEAM_DB = dbPath;
+		return {
+			dbPath,
+			restore() {
+				if (previous === undefined) delete process.env.ZETA_TEAM_DB;
+				else process.env.ZETA_TEAM_DB = previous;
+				fs.rmSync(markerDir, { recursive: true, force: true });
+				fs.rmSync(dbPath, { force: true });
+			},
+		};
+	}
+
+	it("renders the attached backend's live Team instead of a local Team database", async () => {
+		harness = await startHarness(await makeManager());
+		const local = writeLocalTeam(harness.session.sessionManager.getCwd());
+		const snapshot = { teamKey: "backend-team", label: "Backend Team", ownerId: "Main", agents: [], rooms: [] };
+		const backend = attachedBackend({ active: true, snapshot });
+		try {
+			attachBackend(harness.mode, backend);
+			harness.mode.teamModeEnabled = true;
+			harness.mode.showTeamHub();
+			await settleHub();
+
+			expect(backend.readTeamHub).toHaveBeenCalledTimes(1);
+			expect(teamOverlayRole(harness.mode)).toBe("zeta.team.workspace");
+			expect(harness.mode.shell.overlays.open()).toBe(true);
+		} finally {
+			local.restore();
+		}
+	});
+
+	it("refuses the local Team database when the attached backend has no Team", async () => {
+		harness = await startHarness(await makeManager());
+		const local = writeLocalTeam(harness.session.sessionManager.getCwd());
+		const backend = attachedBackend({ active: false, reason: "not-in-team-mode" });
+		const warning = vi.spyOn(harness.mode, "showWarning");
+		try {
+			attachBackend(harness.mode, backend);
+			harness.mode.showTeamHub();
+			await settleHub();
+
+			expect(backend.readTeamHub).toHaveBeenCalledTimes(1);
+			expect(warning).toHaveBeenCalledWith(
+				expect.stringContaining("local Super Team database is not this backend's active Team"),
+			);
+			expect(harness.mode.shell.overlays.open()).toBe(false);
+			expect(teamOverlayRole(harness.mode)).toBeUndefined();
+		} finally {
+			local.restore();
+		}
+	});
+
+	it("reports an unavailable backend hub instead of showing local Team data", async () => {
+		harness = await startHarness(await makeManager());
+		const local = writeLocalTeam(harness.session.sessionManager.getCwd());
+		const backend = attachedBackend(undefined, new Error("Unknown command type: get_team_hub"));
+		const warning = vi.spyOn(harness.mode, "showWarning");
+		try {
+			attachBackend(harness.mode, backend);
+			harness.mode.showTeamHub();
+			await settleHub();
+
+			expect(warning).toHaveBeenCalledWith(expect.stringContaining("Could not read the attached backend Team Hub"));
+			expect(harness.mode.shell.overlays.open()).toBe(false);
+			expect(teamOverlayRole(harness.mode)).toBeUndefined();
+		} finally {
+			local.restore();
+		}
 	});
 });
 

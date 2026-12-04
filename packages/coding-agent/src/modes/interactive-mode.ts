@@ -10,6 +10,7 @@ import type { AssistantMessage, ImageContent, Model, Usage, UsageReport } from "
 import { routedModelsAreEqual } from "@linxiraos/pi-catalog/models";
 import { execReplace } from "@linxiraos/pi-natives";
 import type { AutocompleteProvider, SlashCommand } from "../autocomplete/autocomplete";
+import type { BackendAttachLink } from "../backend/attach-link";
 import type { KeyId } from "../config/keybindings/key-id";
 
 import type { AsyncJobManagerApi } from "../async/job-manager";
@@ -234,7 +235,10 @@ import { SelectorController } from "./controllers/selector-controller";
 import { SessionFocusController } from "./controllers/session-focus-controller";
 import { SSHCommandController } from "./controllers/ssh-command-controller";
 import { TanCommandController } from "./controllers/tan-command-controller";
-import { presentActiveTeamWorkspaceFromSession } from "./controllers/active-team-workspace";
+import {
+	presentActiveTeamWorkspaceFromSession,
+	presentAttachedTeamWorkspace,
+} from "./controllers/active-team-workspace";
 import { presentTeamHubFromCwd } from "./controllers/team-hub";
 import { presentTeamWorkspace } from "./controllers/team-workspace";
 import { TodoCommandController } from "./controllers/todo-command-controller";
@@ -775,6 +779,8 @@ export class InteractiveMode implements InteractiveModeContext {
 	vibeModeEnabled = false;
 	/** `/team on|off`: mirrors the session's Team mode for status and attached hosts. */
 	teamModeEnabled = false;
+	/** The backend link while this TUI is attached; assigned by `BackendAttachLink.join`. */
+	backendAttach?: BackendAttachLink;
 	/** `/lead` (alias `/pm`): PM workspace coordination mode. */
 	leadModeEnabled = false;
 	#leadModeEntry: Promise<void> | undefined;
@@ -8401,7 +8407,7 @@ export class InteractiveMode implements InteractiveModeContext {
 		// While Team mode is active the live workspace (Team rooms + this source's
 		// workers) is the meaningful surface. Opening the global legacy Team DB
 		// workspace here would show a different graph than the running mode.
-		if (this.session.getTeamModeState()?.enabled) {
+		if (this.teamModeEnabled || this.session.getTeamModeState()?.enabled) {
 			void this.#openTeamHub();
 			return;
 		}
@@ -8415,6 +8421,21 @@ export class InteractiveMode implements InteractiveModeContext {
 
 	async #openTeamHub(): Promise<void> {
 		try {
+			const attached = this.backendAttach;
+			if (attached) {
+				// The backend owns the Team (rooms, workers, mode). A local Team DB
+				// here describes a different, legacy product; never present it as
+				// this session's active Team, even when one is present on disk.
+				const result = await presentAttachedTeamWorkspace(this, attached, {
+					openAgentHub: () => this.showAgentHub(),
+				});
+				if (result.kind === "unavailable") {
+					this.showWarning(result.message);
+					return;
+				}
+				this.#activeTeamWorkspaceHandle = result.presentation.handle;
+				return;
+			}
 			if (this.session.getTeamModeState()?.enabled) {
 				const presentation = presentActiveTeamWorkspaceFromSession(this, this.session, {
 					openAgentHub: () => this.showAgentHub(),
