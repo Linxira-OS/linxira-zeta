@@ -45,7 +45,7 @@ export type SessionsLookRow =
 			readonly status?: string;
 			/** Primary Normal/Vibe/Team label; every resumable session carries one. */
 			readonly mode: SessionMode;
-			/** Secondary Plan/Goal/Lead annotation, never a substitute for the primary mode. */
+			/** Secondary Plan/Goal annotation, never a substitute for the primary mode. */
 			readonly modeDetail?: SessionModeDetail;
 			readonly fork: boolean;
 			/** The session's folder; empty when the picker does not show folders. */

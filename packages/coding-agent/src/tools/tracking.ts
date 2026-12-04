@@ -483,13 +483,13 @@ export class TrackingTool implements AgentTool<typeof trackingSchema, TrackingTo
 		const sessionId = this.session.getSessionId?.() ?? null;
 
 		try {
-			// The Team lead (the main agent) owns the canonical documents. A worker
-			// may append activity through log_action, but must never overwrite the
-			// lead's status/index/plan state; the mode prompt says so, this enforces it.
+			// The main session owns the canonical documents. A worker may append
+			// activity through log_action, but must never overwrite the main
+			// session's status/index/plan state; the mode prompt says so, this enforces it.
 			const writerId = this.session.getAgentId?.() ?? null;
 			if (params.op !== "log_action" && writerId !== null && writerId !== MAIN_AGENT_ID) {
 				throw new ToolError(
-					`Only the main session (Team lead) may write canonical tracking documents; ` +
+					`Only the main session may write canonical tracking documents; ` +
 						`use \`log_action\` to append activity from ${writerId}.`,
 				);
 			}

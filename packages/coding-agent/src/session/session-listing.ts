@@ -72,7 +72,7 @@ export interface SessionInfo {
 	 * renders as normal.
 	 */
 	mode?: SessionMode;
-	/** Plan/Goal/Lead annotation from the same journal snapshot; absent when none is active. */
+	/** Plan/Goal annotation from the same journal snapshot; absent when none is active. */
 	modeDetail?: SessionModeDetail;
 	/** Client that created the session. */
 	client?: SessionClient;
@@ -316,7 +316,7 @@ async function findJournalMode(
 }
 
 /**
- * The primary mode and Plan/Goal/Lead annotation from the newest transition
+ * The primary mode and Plan/Goal annotation from the newest transition
  * in the journal. `mode` is always Normal/Vibe/Team; a journal that records no
  * transition reads Normal. The 4 KB prefix and 32 KB tail already read for the
  * listing cover the common case; a transition buried deeper is found by the

@@ -239,6 +239,8 @@ import {
 	presentActiveTeamWorkspaceFromSession,
 	presentAttachedTeamWorkspace,
 } from "./controllers/active-team-workspace";
+import { presentTeamHubFromCwd } from "./controllers/team-hub";
+import { presentTeamWorkspace } from "./controllers/team-workspace";
 import { TodoCommandController } from "./controllers/todo-command-controller";
 import { describeLoopCondition, evaluateLoopCondition, type LoopConditionVerdict } from "./loop-condition";
 import {
@@ -779,7 +781,6 @@ export class InteractiveMode implements InteractiveModeContext {
 	teamModeEnabled = false;
 	/** The backend link while this TUI is attached; assigned by `BackendAttachLink.join`. */
 	backendAttach?: BackendAttachLink;
-	/** `/lead` (alias `/pm`): PM workspace coordination mode. */
 	planModePlanFilePath: string | undefined = undefined;
 	loopModeEnabled = false;
 	loopModePaused = false;
@@ -8297,9 +8298,16 @@ export class InteractiveMode implements InteractiveModeContext {
 		await this.#selectorController.showDirectoryPicker();
 	}
 
-	/** Open the active Team's live view: this source's rooms and Vibe workers. */
+	/** Open the Team workspace: the active Team's live view while Team mode is on, else the multi-Team browser. */
 	showTeamWorkspace(): void {
-		void this.#openTeamHub();
+		// While Team mode is active the live workspace (Team rooms + this source's
+		// workers) is the meaningful surface. Opening the global legacy Team DB
+		// workspace here would show a different graph than the running mode.
+		if (this.teamModeEnabled || this.session.getTeamModeState()?.enabled) {
+			void this.#openTeamHub();
+			return;
+		}
+		presentTeamWorkspace(this);
 	}
 
 	/** `/team hub`: the Hub for the Team this session runs inside. */
@@ -8311,7 +8319,9 @@ export class InteractiveMode implements InteractiveModeContext {
 		try {
 			const attached = this.backendAttach;
 			if (attached) {
-				// The backend owns the Team (rooms, workers, mode).
+				// The backend owns the Team (rooms, workers, mode). A local Team DB
+				// here describes a different, legacy product; never present it as
+				// this session's active Team, even when one is present on disk.
 				const result = await presentAttachedTeamWorkspace(this, attached, {
 					openAgentHub: () => this.showAgentHub(),
 				});
@@ -8329,7 +8339,10 @@ export class InteractiveMode implements InteractiveModeContext {
 				this.#activeTeamWorkspaceHandle = presentation.handle;
 				return;
 			}
-			this.showWarning("Enter /team before opening /team hub.");
+			const presentation = await presentTeamHubFromCwd(this, this.sessionManager.getCwd(), {
+				openAgentHub: () => this.showAgentHub(),
+			});
+			if (!presentation) this.showError(M.teamHubNoTeam);
 		} catch (error) {
 			this.showError(error instanceof Error ? error.message : String(error));
 		}
