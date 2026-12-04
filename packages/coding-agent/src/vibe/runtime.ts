@@ -24,6 +24,7 @@ import {
 import * as fs from "node:fs/promises";
 import * as os from "node:os";
 import * as path from "node:path";
+import * as vcs from "@linxiraos/pi-natives/vcs";
 import { isRecord, logger, prompt, Snowflake } from "@linxiraos/pi-utils";
 import type { AsyncJob, AsyncJobManagerApi, AsyncJobOrigin, AsyncJobRunResult } from "../async/job-manager";
 import { validateAgentAccountPools } from "../config/account-pools";
@@ -51,9 +52,12 @@ import {
 import { type ExecutorOptions, runSubagentFollowUpTurn, runSubprocess } from "../task/executor";
 import { generateTaskName, sanitizeAgentId } from "../task/name-generator";
 import { AgentOutputManager } from "../task/output-manager";
+import { agentAncestorIds } from "../task/spawn-policy";
 import { type AgentDefinition, TASK_SUBAGENT_LIFECYCLE_CHANNEL } from "../task/types";
 import { type AgentProgress, oneLineLabel, type SingleResult } from "../task/task-details";
+import { teamWriteLaunchGuard } from "../team/entry";
 import type { ToolSession } from "../tools";
+import { acquireWriterLease, type WriterLease } from "../utils/repo-lock";
 import { formatDuration } from "@linxiraos/pi-tui/term/painters/elapsed";
 import { ToolError } from "../tools/tool-errors";
 import type { EventBus } from "../utils/event-bus";
@@ -2000,22 +2004,34 @@ export class VibeSessionRegistry {
 						throw new ToolError(`Vibe session "${record.id}" changed parent scope before its turn started.`);
 					}
 					const followUpParent = this.#parentForRecord(record, session);
-					const result = options.first
-						? await runSubprocess(await this.#buildSpawnOptions(session, record, message, signal, onProgress))
-						: await runSubagentFollowUpTurn({
-								id: record.id,
-								agent: record.agent,
-								message,
-								description: `vibe ${record.cli} session`,
-								signal,
-								onProgress,
-								eventBus: session.eventBus,
-								subagentEventBus: session.subagentEventBus,
-								// Queued follow-up artifacts stay with the transcript that
-								// owns the worker, not with whichever session is active now.
-								artifactsDir: followUpParent.getSessionFile()?.slice(0, -6),
-							});
-					return await this.#settleTurn(session, manager, record, turn, ownJobId, turnIndex, result);
+					// The worker writes in the director's checkout; serialize that
+					// checkout for the turn (idle workers hold nothing).
+					const writerLease = await acquireVibeWorkerWriterLease(
+						session.cwd,
+						record.id,
+						followUpParent.getAgentId?.() ?? undefined,
+						signal,
+					);
+					try {
+						const result = options.first
+							? await runSubprocess(await this.#buildSpawnOptions(session, record, message, signal, onProgress))
+							: await runSubagentFollowUpTurn({
+									id: record.id,
+									agent: record.agent,
+									message,
+									description: `vibe ${record.cli} session`,
+									signal,
+									onProgress,
+									eventBus: session.eventBus,
+									subagentEventBus: session.subagentEventBus,
+									// Queued follow-up artifacts stay with the transcript that
+									// owns the worker, not with whichever session is active now.
+									artifactsDir: followUpParent.getSessionFile()?.slice(0, -6),
+								});
+						return await this.#settleTurn(session, manager, record, turn, ownJobId, turnIndex, result);
+					} finally {
+						await writerLease?.release();
+					}
 				} catch (error) {
 					if (error instanceof VibeTurnError) throw error;
 					if (record.turn?.jobId === ownJobId) await this.#finishTurn(session, manager, record, ownJobId);
@@ -2201,4 +2217,30 @@ export function aggregateVibeWorkerTokensPerSecond(ownerId: string): number | nu
 		}
 	}
 	return any ? total : null;
+}
+
+/**
+ * A Vibe worker turn writes in the director's checkout, so it takes the
+ * checkout writer lease for the turn (per cwd, not for the worker's lifetime:
+ * an idle worker holds nothing). Two workers in one checkout therefore
+ * serialize their write turns instead of interleaving edits; a Team base
+ * repository is refused outright. A plain non-repository directory has no
+ * shared git metadata and skips the lease.
+ */
+export async function acquireVibeWorkerWriterLease(
+	cwd: string,
+	workerAgentId: string,
+	parentAgentId: string | undefined,
+	signal?: AbortSignal,
+): Promise<WriterLease | undefined> {
+	if (!vcs.repo(cwd)) return undefined;
+	const guard = teamWriteLaunchGuard(cwd);
+	if (!guard.allowed) throw new ToolError(guard.reason ?? "This Team checkout is not an agent workspace.");
+	return await acquireWriterLease(cwd, {
+		agentId: workerAgentId,
+		parentAgentId,
+		ancestorIds: agentAncestorIds(parentAgentId),
+		signal,
+		label: "vibe worker",
+	});
 }
