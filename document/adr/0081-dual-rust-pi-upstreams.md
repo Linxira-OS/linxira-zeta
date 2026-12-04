@@ -1,6 +1,6 @@
 # 0081. Aggregate two Rust Pi reference upstreams; do not fork either one
 
-- **Status:** Proposed (deferred 2026-11-21; no code import)
+- **Status:** Proposed (deferred 2026-11-21; investigated 2026-12-04; no code import)
 - **Date:** 2026-11-21
 - **Deciders:** Zeta owner
 - **Links:** [bigfish1913/pi-rust](https://github.com/bigfish1913/pi-rust), [yannelli/pi-rust](https://github.com/yannelli/pi-rust), [ADR-0080](0080-repository-path-governance.md), [Requirements ledger](../requirements-ledger.md)
@@ -113,3 +113,4 @@ before choosing a component.
 - [yannelli/pi-rust](https://github.com/yannelli/pi-rust)
 - [ADR-0080 repository layout](0080-repository-path-governance.md)
 - [Rust Pi reference copy](../../temp/pi-rust-main) (ignored; not tracked)
+- [2026-12-04 investigation](../rust-kernel-investigation.md) — current GitHub API snapshot, no base selected, no import
