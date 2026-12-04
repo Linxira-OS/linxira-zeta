@@ -3427,6 +3427,17 @@ export interface Messages {
 	activeTeamHubNoAgent: string;
 	activeTeamHubMembersLabel: string;
 	activeTeamHubComposing: string;
+	activeTeamHubReposLabel: string;
+	activeTeamHubReposMoreFmt: (count: number) => string;
+	activeTeamHubReposTruncated: string;
+	activeTeamHubRepoReadOnly: string;
+	activeTeamHubRepoActionable: string;
+	activeTeamHubRepoSelect: string;
+	activeTeamHubRepoNoGitFmt: (path: string) => string;
+	activeTeamHubRepoOpenAction: string;
+	activeTeamHubRepoOpenHint: string;
+	activeTeamHubRepoStatusFmt: (staged: number, unstaged: number, untracked: number) => string;
+	activeTeamHubRepoNoCommits: string;
 	teamHubLoading: string;
 	teamHubNoTeam: string;
 	teamHubNoRooms: string;

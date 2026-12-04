@@ -9,9 +9,12 @@ import { mountOverlay } from "./helpers/overlay-terminal";
 import { createInteractiveModeContext } from "./helpers/interactive-mode-context";
 import {
 	ActiveTeamHubModel,
+	ACTIVE_TEAM_REPO_LIMIT,
+	activeTeamRepoEntries,
 	activeTeamEntries,
 	type ActiveTeamHubSnapshot,
 	type ActiveTeamHubSource,
+	type ActiveTeamRepoRow,
 } from "../src/modes/view-model/overlays/active-team-hub";
 
 const now = new Date("2026-12-04T09:30:00Z").toISOString();
@@ -68,6 +71,37 @@ function source(): ActiveTeamHubSource & { posted: Array<{ body: string; room: "
 			return { seq: 2 };
 		},
 	};
+}
+
+function repo(patch: Partial<ActiveTeamRepoRow> & Pick<ActiveTeamRepoRow, "path" | "name">): ActiveTeamRepoRow {
+	return {
+		kind: "worktree",
+		readOnly: false,
+		branch: "feature",
+		staged: 0,
+		unstaged: 0,
+		untracked: 0,
+		headShortSha: "abc1234",
+		headSubject: "initial",
+		error: null,
+		...patch,
+	};
+}
+
+function repoSource(
+	repos: readonly ActiveTeamRepoRow[],
+	truncated = false,
+): ActiveTeamHubSource & { repoLoads: number } {
+	const base = source();
+	const result = {
+		...base,
+		repoLoads: 0,
+		loadRepos: async () => {
+			result.repoLoads++;
+			return { repos, truncated };
+		},
+	};
+	return result;
 }
 
 function findNode(root: UiNode, match: (node: UiNode) => boolean): UiNode | undefined {
@@ -285,6 +319,139 @@ describe("active Team hub", () => {
 			expect(model.draft()).toBe("");
 			term.press("escape");
 			expect(closed).toBe(1);
+		} finally {
+			term.dispose();
+			model.dispose();
+		}
+	});
+
+	test("bounds Team repo rows and opens the selected base through /git", async () => {
+		const base = repo({
+			path: "/team/repos/api",
+			name: "api",
+			kind: "base",
+			readOnly: true,
+			branch: "main",
+			staged: 1,
+			unstaged: 2,
+			untracked: 3,
+		});
+		const worktree = repo({ path: "/team/worktrees/api/pm/eng/home", name: "api/pm/eng/home" });
+		const many = Array.from({ length: 200 }, (_, index) => repo({ path: `/repos/r${index}`, name: `r${index}` }));
+
+		const bounded = activeTeamRepoEntries(many);
+		expect(bounded.filter(row => row.kind === "repo")).toHaveLength(ACTIVE_TEAM_REPO_LIMIT);
+		expect(bounded[0]?.annotation).toBe(M.activeTeamHubReposMoreFmt(many.length - ACTIVE_TEAM_REPO_LIMIT));
+		const sourceCapped = activeTeamRepoEntries(many.slice(0, ACTIVE_TEAM_REPO_LIMIT), ACTIVE_TEAM_REPO_LIMIT, true);
+		expect(sourceCapped[0]?.annotation).toBe(M.activeTeamHubReposTruncated);
+
+		const overfull = new ActiveTeamHubModel({ source: repoSource(many), refreshMs: 1_000_000 });
+		await overfull.ready;
+		await overfull.loadRepos();
+		expect(overfull.repos).toHaveLength(ACTIVE_TEAM_REPO_LIMIT);
+		overfull.dispose();
+		expect(
+			activeTeamEntries(snapshot(), "", [base, worktree])
+				.filter(row => row.kind === "repo")
+				.map(row => row.label),
+		).toEqual(["api", "api/pm/eng/home"]);
+
+		const opened: ActiveTeamRepoRow[] = [];
+		const team = repoSource([base, worktree]);
+		const model = new ActiveTeamHubModel({
+			source: team,
+			refreshMs: 1_000_000,
+			openGit: async target => {
+				opened.push(target);
+			},
+		});
+		await model.ready;
+		await model.loadRepos();
+
+		expect(model.repos).toEqual([base, worktree]);
+		expect(team.repoLoads).toBe(1);
+		await model.refresh();
+		expect(team.repoLoads).toBe(1);
+
+		model.select(`repo:${base.path}`);
+		expect(model.activation()).toMatchObject({ kind: "repo", repo: { path: base.path, readOnly: true } });
+		expect(model.openRepoBlockedReason()).toBeUndefined();
+		await model.activate();
+		expect(opened).toEqual([base]);
+
+		model.dispose();
+	});
+
+	test("exposes the repo path when the host has no /git action", async () => {
+		const base = repo({ path: "/team/repos/api", name: "api", kind: "base", readOnly: true, branch: "main" });
+		const model = new ActiveTeamHubModel({ source: repoSource([base]), refreshMs: 1_000_000 });
+		await model.ready;
+		await model.loadRepos();
+
+		model.select(`repo:${base.path}`);
+		await model.activate();
+
+		expect(model.error).toBe(M.activeTeamHubRepoNoGitFmt(base.path));
+		model.dispose();
+	});
+
+	test("renders the Repos section, read-only base facts, and the Open /git action", async () => {
+		const base = repo({
+			path: "/team/repos/api",
+			name: "api",
+			kind: "base",
+			readOnly: true,
+			branch: "main",
+			staged: 1,
+			unstaged: 2,
+			untracked: 3,
+		});
+		const worktree = repo({ path: "/team/worktrees/api/pm/eng/home", name: "api/pm/eng/home" });
+		const opened: string[] = [];
+		const rev = signal(0);
+		const model = new ActiveTeamHubModel({
+			source: repoSource([base, worktree]),
+			refreshMs: 1_000_000,
+			requestRender: () => rev.set(rev() + 1),
+			openGit: async target => {
+				opened.push(target.path);
+			},
+		});
+		await model.ready;
+		await model.loadRepos();
+		const term = mountOverlay(
+			() =>
+				activeTeamWorkspaceView({
+					model,
+					rev,
+					size: () => ({ columns: 120, rows: 40 }),
+					onClose: () => {},
+				}),
+			{ columns: 120, rows: 40, focusKind: "col" },
+		);
+		try {
+			term.render();
+			const sidebar = term.screen().join("\n");
+			expect(sidebar).toContain(M.activeTeamHubReposLabel);
+			expect(sidebar).toContain("api");
+			expect(sidebar).toContain("base · main");
+			expect(sidebar).toContain("api/pm/eng/home");
+
+			model.select(`repo:${base.path}`);
+			term.render();
+			const detail = term.screen().join("\n");
+			expect(detail).toContain(M.activeTeamHubRepoReadOnly);
+			expect(detail).toContain(M.activeTeamHubRepoStatusFmt(1, 2, 3));
+			expect(detail).toContain(base.path);
+			expect(detail).toContain("abc1234 initial");
+			expect(findNode(layerRoot(term), node => propsOf(node).role === "zeta.team.workspace.repo")).toBeDefined();
+
+			const openButton = findNode(layerRoot(term), node => node.key() === "open-repo");
+			expect(propsOf(openButton).disabled).toBeUndefined();
+			const panel = findNode(layerRoot(term), node => propsOf(node).role === "zeta.team.workspace.active");
+			panel?.handlers.onAction?.("open-repo", { type: "action", key: "open-repo", act: "open-repo", mods: [] });
+			await settle();
+			expect(opened).toEqual([base.path]);
 		} finally {
 			term.dispose();
 			model.dispose();
