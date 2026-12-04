@@ -32,11 +32,14 @@ import * as path from "node:path";
 import type { ChannelSendOptions } from "@linxiraos/pi-channels";
 import { isEnoent, logger } from "@linxiraos/pi-utils";
 import type { PlanWorkflow } from "../plan-mode/state";
+import { imRoomModeLabel, type ImRoomMode } from "./im-config";
 import { COORDINATOR_ALIAS, type SessionRouter } from "./session-router";
 
 export interface WorkspaceRouterDeps {
 	/** The router that owns workspace sessions + bindings (null in CLI mode). */
 	router: SessionRouter | null;
+	/** Pre-resolved room mode; the router's binding is read when omitted. */
+	room?: ImRoomMode;
 	/** Channel id of the current inbound (wechat | feishu | telegram). */
 	channelId: string;
 	/** Instance id owning the inbound when several accounts share a platform. */
@@ -98,6 +101,15 @@ const PLATFORM_LABEL: Record<string, string> = {
 	telegram: "Telegram",
 };
 
+/** Why a routing/session command is refused in a room-bound chat. */
+function roomBypassMessage(room: ImRoomMode, command: string): string {
+	return (
+		`This chat is bound to ${imRoomModeLabel(room)} and always targets its bound main conversation. ` +
+		`${command} would bypass the room and is disabled. Set the binding to Main only in IM settings to change it. ` +
+		"!model, !status, !lang and !help remain available."
+	);
+}
+
 function resolvePath(p: string): string | null {
 	if (path.isAbsolute(p)) return p;
 	// In practice only absolute paths are expected for workspace dirs, but a
@@ -117,6 +129,10 @@ export async function routeWorkspaceCommand(body: string, _peer: string, deps: W
 	const trimmed = normalizeFullWidth(body).trim();
 	const lower = trimmed.toLowerCase();
 	const router = deps.router;
+	// A room binding owns the chat's route. Resolve its mode once so every
+	// command that could leave the main conversation is refused before it
+	// touches bindings or sessions; read-only/status commands stay available.
+	const room = deps.room ?? deps.router?.imRoomModeFor(deps.channelId as never, deps.peer, commandScope(deps));
 
 	// `!help` — full command reference (zero AI).
 	if (HELP_PREFIXES.some(prefix => lower === prefix || lower.startsWith(`${prefix} `))) {
@@ -143,13 +159,23 @@ export async function routeWorkspaceCommand(body: string, _peer: string, deps: W
 		}
 	}
 
+	// `!workspace ...` would move a room-bound chat off its main conversation.
+	if (room && PREFIXES.some(prefix => lower === prefix || lower.startsWith(`${prefix} `))) {
+		await deps.sendText(roomBypassMessage(room, "!workspace"));
+		return true;
+	}
+
 	// `@agent ...` — cross-process agent targeting (`@agent list` / `@agent use`).
 	if (AGENT_PREFIXES.some(prefix => lower === prefix || lower.startsWith(`${prefix} `))) {
-		await runAgentCommand(trimmed, deps);
+		await runAgentCommand(trimmed, deps, room);
 		return true;
 	}
 
 	// `!session ...` — default-space bot session management (zero AI).
+	if (room && SESSION_PREFIXES.some(prefix => lower === prefix || lower.startsWith(`${prefix} `))) {
+		await deps.sendText(roomBypassMessage(room, "!session"));
+		return true;
+	}
 	if (SESSION_PREFIXES.some(prefix => lower.startsWith(`${prefix} `))) {
 		await runSessionCommand(trimmed, deps);
 		return true;
@@ -166,17 +192,21 @@ export async function routeWorkspaceCommand(body: string, _peer: string, deps: W
 		MODEL_PREFIXES.some(prefix => lower.startsWith(`${prefix} `)) ||
 		MODEL_PREFIXES.some(prefix => lower === prefix)
 	) {
-		await runModelCommand(trimmed, deps);
+		await runModelCommand(trimmed, deps, room);
 		return true;
 	}
 
 	// `!work [workspace:<alias>] <task>` — explicit AI task dispatch.
 	if (WORK_PREFIXES.some(prefix => lower.startsWith(`${prefix} `)) || WORK_PREFIXES.some(prefix => lower === prefix)) {
-		return runWorkCommand(trimmed, deps);
+		return runWorkCommand(trimmed, deps, room);
 	}
 
 	// `!draft <task>` — temporary default-space task (fresh draft session).
 	if (DRAFT_PREFIXES.some(prefix => lower.startsWith(`${prefix} `))) {
+		if (room) {
+			await deps.sendText(roomBypassMessage(room, "!draft"));
+			return true;
+		}
 		await runDraftCommand(trimmed, deps);
 		return true;
 	}
@@ -195,6 +225,10 @@ export async function routeWorkspaceCommand(body: string, _peer: string, deps: W
 
 	// `*<alias>` shortcuts: `*web` → use workspace "web"; `*relay`/`*back`/`*main` → relay.
 	if (trimmed.startsWith("*")) {
+		if (room) {
+			await deps.sendText(roomBypassMessage(room, "*<alias>"));
+			return true;
+		}
 		if (!router) return false;
 		const target = trimmed.slice(1).trim().toLowerCase();
 		if (!target) return false;
@@ -499,14 +533,18 @@ export async function routeWorkspaceCommand(body: string, _peer: string, deps: W
  * `use` writes the highest-precedence runtime override for this chat; no id
  * clears it and falls back to the workspace binding.
  */
-async function runAgentCommand(body: string, deps: WorkspaceRouterDeps): Promise<void> {
+async function runAgentCommand(body: string, deps: WorkspaceRouterDeps, room?: ImRoomMode): Promise<void> {
+	const rest = body.replace(/^[@!]agent\s*/i, "").trim();
+	const [command, ...args] = rest.split(/\s+/).filter(Boolean);
+	if (room && (command ?? "").toLowerCase() === "use") {
+		await deps.sendText(roomBypassMessage(room, "!agent use"));
+		return;
+	}
 	const router = deps.router;
 	if (!router) {
 		await deps.sendText("No workspace router in this mode.");
 		return;
 	}
-	const rest = body.replace(/^[@!]agent\s*/i, "").trim();
-	const [command, ...args] = rest.split(/\s+/).filter(Boolean);
 	switch ((command ?? "").toLowerCase()) {
 		case "":
 		case "help":
@@ -661,9 +699,12 @@ async function sendStatus(deps: WorkspaceRouterDeps): Promise<void> {
 	);
 
 	const router = deps.router;
+	const room = deps.room ?? router?.imRoomModeFor(deps.channelId as never, deps.peer, commandScope(deps));
 	if (router) {
 		const binding = await router.bindingFor(deps.channelId as never, deps.peer);
-		if (binding && binding !== COORDINATOR_ALIAS) {
+		if (room) {
+			lines.push(`当前路由: 主会话 · ${imRoomModeLabel(room)}`);
+		} else if (binding && binding !== COORDINATOR_ALIAS) {
 			lines.push(`当前路由: 工作区 [${binding}] (直达)`);
 		} else {
 			const activeId = await router.activeBotSessionIdFor(deps.channelId as never, deps.peer, commandScope(deps));
@@ -694,6 +735,8 @@ async function sendStatus(deps: WorkspaceRouterDeps): Promise<void> {
 		);
 		const lang = await router.languageFor(deps.channelId as never, deps.peer, commandScope(deps));
 		lines.push(`语言: ${lang === "zh" ? "中文 (zh)" : lang === "en" ? "English (en)" : "未设置"}`);
+	} else if (room) {
+		lines.push(`当前路由: 主会话 · ${imRoomModeLabel(room)}`);
 	}
 
 	const model = deps.getChatModel ? await deps.getChatModel() : null;
@@ -904,7 +947,7 @@ async function runLangCommand(body: string, deps: WorkspaceRouterDeps): Promise<
 }
 
 /** `!model [<provider>-<model>]` — list / switch models by stable numbering (zero AI). */
-async function runModelCommand(body: string, deps: WorkspaceRouterDeps): Promise<void> {
+async function runModelCommand(body: string, deps: WorkspaceRouterDeps, room?: ImRoomMode): Promise<void> {
 	const parts = body.split(/\s+/);
 	const selector = parts[1];
 	if (!deps.listModels) {
@@ -925,6 +968,7 @@ async function runModelCommand(body: string, deps: WorkspaceRouterDeps): Promise
 			});
 		});
 		lines.push("回复 !model {p}-{m} 切换（编号以最新列表为准）");
+		if (room) lines.push("模型只作用于绑定的主会话；worker 保留各自模型。");
 		await deps.sendText(lines.join("\n"));
 		return;
 	}
@@ -945,7 +989,10 @@ async function runModelCommand(body: string, deps: WorkspaceRouterDeps): Promise
 	}
 	const result = await deps.setChatModel(group.provider, model);
 	if (result.ok) {
-		await deps.sendText(`模型已切换: [${result.provider}] [${result.modelId}]`);
+		await deps.sendText(
+			`模型已切换: [${result.provider}] [${result.modelId}]` +
+				(room ? "（仅主会话；workers keep their own models）" : ""),
+		);
 	} else {
 		await deps.sendText(result.error);
 	}
@@ -956,7 +1003,11 @@ async function runModelCommand(body: string, deps: WorkspaceRouterDeps): Promise
  * `!work workspace:<alias> <task>` routes directly to that workspace; `!work
  * <task>` falls through to normal routing (current binding, else relay).
  */
-async function runWorkCommand(body: string, deps: WorkspaceRouterDeps): Promise<boolean> {
+async function runWorkCommand(body: string, deps: WorkspaceRouterDeps, room?: ImRoomMode): Promise<boolean> {
+	if (room) {
+		await deps.sendText(roomBypassMessage(room, "!work"));
+		return true;
+	}
 	const router = deps.router;
 	const rest = body.replace(/^!work\s+/i, "").replace(/^@work\s+/i, "");
 	if (!rest || rest === "!work" || rest === "@work") {

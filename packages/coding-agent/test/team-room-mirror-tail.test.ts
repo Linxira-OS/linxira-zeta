@@ -232,9 +232,10 @@ describe("SessionRouter room tail", () => {
 		await router.pollTeamRoomMirrors();
 
 		appendSeparately("team", "agent", agentActor(workerA), "from another process");
+		const sentAt = history(owner).events.at(-1)!.sentAt;
 		await router.pollTeamRoomMirrors();
 		expect(sent).toEqual([
-			{ channelId: "tg", to: "chat1", text: `[Team · ${workerA} (worker)] from another process` },
+			{ channelId: "tg", to: "chat1", text: `[Team · ${sentAt} · ${workerA} (worker)] from another process` },
 		]);
 
 		await router.pollTeamRoomMirrors();
@@ -247,11 +248,12 @@ describe("SessionRouter room tail", () => {
 		await router.pollTeamRoomMirrors();
 
 		await post(owner, workerA, "local reply");
-		expect(sent.map(item => item.text)).toEqual([`[Team · ${workerA} (worker)] local reply`]);
+		const sentAt = history(owner).events.at(-1)!.sentAt;
+		expect(sent.map(item => item.text)).toEqual([`[Team · ${sentAt} · ${workerA} (worker)] local reply`]);
 
 		await router.pollTeamRoomMirrors();
 		expect(sent).toHaveLength(1);
-		expect(sent[0]?.text).toBe(`[Team · ${workerA} (worker)] local reply`);
+		expect(sent[0]?.text).toBe(`[Team · ${sentAt} · ${workerA} (worker)] local reply`);
 	});
 
 	test("filters host ingress, system events, nested agents, and observe-only chats", async () => {
@@ -268,11 +270,14 @@ describe("SessionRouter room tail", () => {
 		appendSeparately("team", "user", { kind: "user", id: "user", name: "Alice" }, "host ingress");
 		appendSeparately("team", "agent", agentActor(otherMain), "other main");
 		appendSeparately("team", "agent", agentActor(mainId), "main event");
+		const events = history(owner).events;
+		const workerEvent = events.find(event => event.body === "worker event")!;
+		const mainEvent = events.find(event => event.body === "main event")!;
 		await router.pollTeamRoomMirrors();
 
 		expect(sent.map(item => [item.to, item.text])).toEqual([
-			["chat1", `[Team · ${workerA} (worker)] worker event`],
-			["chat1", `[Team · ${mainId} (main)] main event`],
+			["chat1", `[Team · ${workerEvent.sentAt} · ${workerA} (worker)] worker event`],
+			["chat1", `[Team · ${mainEvent.sentAt} · ${mainId} (main)] main event`],
 		]);
 	});
 
@@ -283,8 +288,9 @@ describe("SessionRouter room tail", () => {
 			const router = createRouter([binding()], sent);
 
 			appendSeparately("team", "agent", agentActor(workerA), "timer picked this up");
+			const sentAt = history(owner).events.at(-1)!.sentAt;
 			vi.advanceTimersByTime(TEAM_ROOM_MIRROR_POLL_MS);
-			expect(sent.map(item => item.text)).toEqual([`[Team · ${workerA} (worker)] timer picked this up`]);
+			expect(sent.map(item => item.text)).toEqual([`[Team · ${sentAt} · ${workerA} (worker)] timer picked this up`]);
 
 			await router.stopAll();
 			appendSeparately("team", "agent", agentActor(workerA), "after stop");

@@ -163,7 +163,7 @@ describe("Team room membership boundaries", () => {
 });
 
 describe("inbound IM room binding", () => {
-	test("appends one IM-user event and delivers to the main and direct workers", async () => {
+	test("appends one IM-user event and delivers it to the main only by default", async () => {
 		syncMembers(owner, [
 			{ id: workerA, parentId: mainId },
 			{ id: workerB, parentId: mainId },
@@ -181,7 +181,7 @@ describe("inbound IM room binding", () => {
 		expect(result.ok).toBe(true);
 		if (!result.ok) throw new Error(result.error);
 		expect(result.room).toBe("team");
-		expect(result.deliveries.map(item => item.agentId).sort()).toEqual([mainId, workerA, workerB].sort());
+		expect(result.deliveries.map(item => item.agentId)).toEqual([mainId]);
 		expect(result.deliveries.map(item => item.agentId)).not.toContain(nested);
 		expect(normalTurns()).toBe(0);
 
@@ -201,6 +201,79 @@ describe("inbound IM room binding", () => {
 			messageId: "m1",
 			route: { sessionId: "conversation-1", bindingId: `b_${"c".repeat(16)}` },
 		});
+	});
+
+	test("an @AI mention still targets the main, never a worker", async () => {
+		syncMembers(owner, [
+			{ id: workerA, parentId: mainId },
+			{ id: workerB, parentId: mainId },
+		]);
+		const result = await postImMessageToTeamRoom({
+			binding: binding(),
+			session: mainSession().session,
+			platform: "telegram",
+			channelId: "tg",
+			peer: "chat1",
+			body: "@AI summarize the room",
+			context: { messageId: "m-ai" },
+		});
+		if (!result.ok) throw new Error(result.error);
+		expect(result.deliveries.map(item => item.agentId)).toEqual([mainId]);
+		expect(history(owner).events.at(-1)?.mentions).toEqual(["AI"]);
+	});
+
+	test("an explicit direct-worker mention routes only that worker", async () => {
+		syncMembers(owner, [
+			{ id: workerA, parentId: mainId },
+			{ id: workerB, parentId: mainId },
+		]);
+		const result = await postImMessageToTeamRoom({
+			binding: binding(),
+			session: mainSession().session,
+			platform: "telegram",
+			channelId: "tg",
+			peer: "chat1",
+			body: `@${workerA} take this`,
+			context: { messageId: "m-worker" },
+		});
+		if (!result.ok) throw new Error(result.error);
+		expect(result.deliveries.map(item => item.agentId)).toEqual([workerA]);
+		expect(result.deliveries.map(item => item.agentId)).not.toContain(mainId);
+		expect(result.deliveries.map(item => item.agentId)).not.toContain(workerB);
+	});
+
+	test("@all notifies every eligible member but never a nested agent", async () => {
+		syncMembers(owner, [
+			{ id: workerA, parentId: mainId },
+			{ id: workerB, parentId: mainId },
+		]);
+		const result = await postImMessageToTeamRoom({
+			binding: binding(),
+			session: mainSession().session,
+			platform: "telegram",
+			channelId: "tg",
+			peer: "chat1",
+			body: `@all ${nested} is not a member`,
+			context: { messageId: "m-all" },
+		});
+		if (!result.ok) throw new Error(result.error);
+		expect(result.deliveries.map(item => item.agentId).sort()).toEqual([mainId, workerA, workerB].sort());
+		expect(result.deliveries.map(item => item.agentId)).not.toContain(nested);
+	});
+
+	test("a nested mention stays on the main and never reaches the nested agent", async () => {
+		syncMembers(owner, [{ id: workerA, parentId: mainId }]);
+		const result = await postImMessageToTeamRoom({
+			binding: binding(),
+			session: mainSession().session,
+			platform: "telegram",
+			channelId: "tg",
+			peer: "chat1",
+			body: `@${nested} answer`,
+			context: { messageId: "m-nested" },
+		});
+		if (!result.ok) throw new Error(result.error);
+		expect(result.deliveries.map(item => item.agentId)).toEqual([mainId]);
 	});
 
 	test("Team mode off is an explicit error and writes nothing", async () => {
@@ -264,8 +337,9 @@ describe("inbound IM room binding", () => {
 		});
 		expect(result.ok).toBe(true);
 		if (!result.ok) throw new Error(result.error);
-		expect(result.deliveries.map(item => item.agentId).sort()).toEqual([mainId, peerMain].sort());
+		expect(result.deliveries.map(item => item.agentId)).toEqual([mainId]);
 		expect(result.deliveries.map(item => item.agentId)).not.toContain(workerA);
+		expect(result.deliveries.map(item => item.agentId)).not.toContain(peerMain);
 	});
 });
 
@@ -281,8 +355,12 @@ describe("outbound room event publication", () => {
 				["team", "main", "main update"],
 				["team", "worker", "worker update"],
 			]);
-			expect(formatTeamRoomMirror(notices[0]!)).toBe(`[Team · ${mainId} (main)] main update`);
-			expect(formatTeamRoomMirror(notices[1]!)).toBe(`[Team · ${workerA} (worker)] worker update`);
+			expect(formatTeamRoomMirror(notices[0]!)).toBe(
+				`[Team · ${notices[0]!.event.sentAt} · ${mainId} (main)] main update`,
+			);
+			expect(formatTeamRoomMirror(notices[1]!)).toBe(
+				`[Team · ${notices[1]!.event.sentAt} · ${workerA} (worker)] worker update`,
+			);
 
 			await postImMessageToTeamRoom({
 				binding: binding(),
@@ -306,7 +384,9 @@ describe("outbound room event publication", () => {
 		try {
 			await post(owner, peerMain, "peer here", "mains");
 			expect(notices.at(-1)).toMatchObject({ room: "mains", senderRole: "peer" });
-			expect(formatTeamRoomMirror(notices.at(-1)!)).toBe(`[Main peers · ${peerMain} (peer)] peer here`);
+			expect(formatTeamRoomMirror(notices.at(-1)!)).toBe(
+				`[Main peers · ${notices.at(-1)!.event.sentAt} · ${peerMain} (peer)] peer here`,
+			);
 		} finally {
 			unsubscribe();
 		}
@@ -341,7 +421,7 @@ describe("outbound room event publication", () => {
 					: undefined,
 		);
 		expect(targets.map(target => target.binding.chatId)).toEqual(["chat1"]);
-		expect(targets[0]?.text).toBe(`[Team · ${workerA} (worker)] worker reply`);
+		expect(targets[0]?.text).toBe(`[Team · ${notice.event.sentAt} · ${workerA} (worker)] worker reply`);
 		expect(targets[0]?.binding.threadId).toBe("th1");
 	});
 });
