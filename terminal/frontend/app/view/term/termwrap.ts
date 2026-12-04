@@ -665,10 +665,22 @@ export class TermWrap {
 		}
 		if (!restoreField && host.contains(document.activeElement)) return;
 		const field = snapshot.surfaces.find(surface => surface.id === snapshot.activeSurfaceId)?.focusedId;
-		const input = field ? host.querySelector<HTMLElement>(
+		const wire = field ? host.querySelector<HTMLElement>(
 			`[data-tsp-id="${CSS.escape(field)}"] :is(textarea, input):not([readonly], [disabled]), [data-tsp-id="${CSS.escape(field)}"] [tabindex="0"]`,
 		) : null;
-		const focus = input?.getClientRects().length ? input : host.querySelector<HTMLElement>(".tsp-surface") ?? host;
+		// No wire `focusedId`: a real editable field in the visible pane is a better
+		// focus target than the surface div (a div focus blurs the composer's field
+		// and hides its caret).
+		const editable = wire ?? host.querySelector<HTMLElement>(
+			'.tsp-pane-surface:not([hidden]) .tsp-field :is(textarea, input):not([readonly], [disabled]), ' +
+			'.tsp-pane-surface:not([hidden]) .tsp-field [contenteditable="true"]',
+		);
+		const focus = editable?.getClientRects().length
+			? editable
+			: host.querySelector<HTMLElement>(".tsp-surface") ?? host;
+		// Focusing the element that already owns the caret would blur/refocus it and
+		// flicker the caret (and can drop an IME composition); it is a no-op.
+		if (document.activeElement === focus) return;
 		focus.focus({ preventScroll: true });
 	}
 

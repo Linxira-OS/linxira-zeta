@@ -449,7 +449,7 @@ export async function startHost(options: HostOptions): Promise<Host> {
 			dispatch: event => backend.dispatch(event),
 			feature: name => connection.hasFeature(name),
 			checkoutShown: () => connection.checkout(),
-			setMouse: tracking => driver.setMouse(tracking),
+			setMouse: tracking => driver.setMouse(tracking, true),
 			scroll: () => false,
 			openSearch: () => false,
 			copySelection: () => false,
@@ -525,7 +525,9 @@ export async function startHost(options: HostOptions): Promise<Host> {
 			requestFrame: () => backend.requestRender(),
 			setMouse(tracking) {
 				mouse = tracking;
-				driver.setMouse(tracking, options.screen?.() === "fullscreen");
+				// Focus reports drive input-mode recovery in every screen: a host may have reset
+				// raw/VT/paste/keyboard modes while the window was in the background.
+				driver.setMouse(tracking, true);
 				if (tracking === "off") backend.clearHover();
 			},
 			scroll: by => backend.scroll(by),
@@ -543,7 +545,7 @@ export async function startHost(options: HostOptions): Promise<Host> {
 					// A fullscreen session that never wrote history has nothing to redraw on the normal
 					// screen (a reset would clear it at exit): its next frame paints the alternate screen whole.
 					const fullscreen = options.screen?.() === "fullscreen";
-					if (fullscreen) driver.setMouse(mouse, true);
+					driver.setMouse(mouse, true);
 					if (!fullscreen || backend.wroteHistory) driver.resetDisplay();
 					backend.start();
 				}

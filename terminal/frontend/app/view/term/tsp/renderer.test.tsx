@@ -148,6 +148,75 @@ describe("TspSurface layout", () => {
 	});
 });
 
+describe("TspSurface docked and modal layers", () => {
+	const prefs = (id: string) => node(id, "prefs", { title: "Settings", pages: [], sections: [] });
+	const docWith = (main: TspNode[], dock: TspNode[], layer: TspNode[]) => [
+		node("root", "col", {}, [
+			node("main", "col", {}, main),
+			node("dock", "col", {}, dock),
+			node("layer", "col", {}, layer),
+		]),
+	];
+	const tag = (markup: string, id: string) => markup.match(new RegExp(`<[^>]*data-tsp-id="${id}"[^>]*>`))?.[0] ?? "";
+
+	it("lets a docked settings sheet keep the dock composer focusable", () => {
+		const markup = renderToStaticMarkup(
+			<TspSurface
+				doc={makeDoc(
+					docWith(
+						[node("transcript", "text", { text: "old messages" }), prefs("settings")],
+						[node("composer", "col", { role: "zeta.editor" }, [node("composer-input", "editor", { text: "draft" })])],
+						[],
+					),
+				)}
+				focusedId="settings"
+			/>,
+		);
+		// The transcript under the sheet is inert; the dock (and its composer) is not.
+		expect(tag(markup, "transcript")).toContain("inert");
+		expect(tag(markup, "settings")).not.toContain("inert");
+		expect(tag(markup, "composer")).not.toContain("inert");
+		expect(tag(markup, "composer-input")).not.toContain("inert");
+	});
+
+	it("does not inert the dock when the sheet is docked beside the composer", () => {
+		const markup = renderToStaticMarkup(
+			<TspSurface
+				doc={makeDoc(
+					docWith(
+						[node("transcript", "text", { text: "old messages" })],
+						[prefs("settings"), node("composer", "col", { role: "zeta.editor" }, [node("composer-input", "editor", { text: "draft" })])],
+						[],
+					),
+				)}
+				focusedId="settings"
+			/>,
+		);
+		expect(tag(markup, "settings")).not.toContain("inert");
+		expect(tag(markup, "composer")).not.toContain("inert");
+		expect(tag(markup, "transcript")).not.toContain("inert");
+	});
+
+	it("keeps a true modal layer inerting the composer", () => {
+		const markup = renderToStaticMarkup(
+			<TspSurface
+				doc={makeDoc(
+					docWith(
+						[node("transcript", "text", { text: "old messages" })],
+						[node("composer", "col", { role: "zeta.editor" }, [node("composer-input", "editor", { text: "draft" })])],
+						[prefs("settings")],
+					),
+				)}
+				focusedId="settings"
+			/>,
+		);
+		expect(tag(markup, "settings")).not.toContain("inert");
+		// Inert lands on the region root; descendants (the composer) inherit it.
+		expect(tag(markup, "dock")).toContain("inert");
+		expect(tag(markup, "composer")).not.toContain("inert");
+	});
+});
+
 describe("TspSurface markdown", () => {
 	it("renders headings, code, tables, lists and safe links", () => {
 		const md = [

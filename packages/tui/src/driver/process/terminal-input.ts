@@ -382,7 +382,10 @@ export class ProcessTerminalInput implements TerminalInput {
 			this.#unicodeVersionPushed = true;
 		}
 
-		this.#port.write(`\x1b[?2004h${NORMAL_KEYS}${unicode}${PROBE_GUARD_BEGIN}`);
+		// A previous program may have left win32-input-mode on: reset it before the probes so
+		// input in flight is not encoded as records we do not recognize (the decoder handles
+		// leaked records anyway).
+		this.#port.write(`\x1b[?9001l\x1b[?2004h${NORMAL_KEYS}${unicode}${PROBE_GUARD_BEGIN}`);
 		// Unicode 14 widths advance U+FE0F two cells.
 		if (unicode) this.#setVs16Wide(true);
 		const keyboard = this.#probe("\x1b[?u", () => {
@@ -553,6 +556,41 @@ export class ProcessTerminalInput implements TerminalInput {
 		this.#port.write(out);
 	}
 
+	/**
+	 * Re-assert every input mode a host may have dropped while the terminal was not focused:
+	 * raw mode, native-console VT input, bracketed paste, focus reporting, mouse tracking and
+	 * the keyboard protocol in force. Idempotent: the caller (a focus report) may run it often,
+	 * and each mode sequence sets an absolute state. The focus event itself is still delivered
+	 * to the renderers, which request the repaint (and caret update) this makes safe.
+	 */
+	reassertInputModes(): void {
+		if (!this.#started) return;
+		const stdin = this.#stdin;
+		if (stdin.isTTY && stdin.setRawMode && stdin.isRaw !== true) {
+			try {
+				stdin.setRawMode(true);
+			} catch (error) {
+				logger.warn("failed to re-enable raw mode", { error: String(error) });
+			}
+		}
+		// Keep the original saved mode: a re-enable returns the (possibly reset) interim mode,
+		// and stop() must restore what the process had before we started.
+		if (this.#savedConsoleMode !== null) {
+			try {
+				this.#consoleMode.enable();
+			} catch (error) {
+				logger.warn("failed to re-enable console VT input", { error: String(error) });
+			}
+		}
+		let out = "\x1b[?2004h";
+		if (this.#reportFocus) out += "\x1b[?1004h";
+		if (this.#win32Input) out += "\x1b[?9001h";
+		if (this.#kittyFlags !== null) out += `\x1b[>${this.#kittyFlags}u`;
+		if (this.#modifyOtherKeys) out += "\x1b[>4;2m";
+		if (this.#mouse !== "off") out += `\x1b[?${MOUSE_MODES[this.#mouse]}h\x1b[?1006h`;
+		this.#port.write(out);
+	}
+
 	refreshAppearance(): void {
 		if (!this.#started) return;
 		if (this.#multiplexer === "tmux" && this.#backgroundTrusted) {
@@ -655,7 +693,9 @@ export class ProcessTerminalInput implements TerminalInput {
 		if (this.#mouse !== "off") out += `\x1b[?${MOUSE_MODES[this.#mouse]}l\x1b[?1006l`;
 		if (this.#kittyFlags !== null) out += "\x1b[<u";
 		if (this.#modifyOtherKeys) out += "\x1b[>4;0m";
-		if (this.#win32Input) out += "\x1b[?9001l";
+		// Cleared unconditionally: a previous program may have leaked `?9001h` (the attach reset
+		// may have raced input already in flight), and the handoff must not leave it set.
+		out += "\x1b[?9001l";
 		if (this.#inBandResize) out += "\x1b[?2048l";
 		if (this.#colorSchemeReports) out += "\x1b[?2031l";
 		for (const mode of this.#restoreModes) out += `\x1b[?${mode}h`;
@@ -765,6 +805,10 @@ export class ProcessTerminalInput implements TerminalInput {
 
 	#onInput(event: InputEvent): void {
 		if (!this.#started) return;
+		// Focus-in is the earliest point at which a host that reset modes while the
+		// terminal was in the background has handed input back to us. Re-assert before
+		// the renderers see the event; they request the repaint/caret update after.
+		if (event.type === "focus" && event.focused) this.reassertInputModes();
 		if (event.type === "paste" && event.paste.text === "" && isZetaTerminalPane(this.#env)) return;
 		if (event.type === "tsp" && event.verb === "r" && !this.#capabilities.tsp) {
 			try {

@@ -263,6 +263,24 @@ describe("editor state machine", () => {
 		expect(committed.hostText).toBe("hello日本");
 	});
 
+	it("ignores a parked host echo of the preedit when the IME commits", () => {
+		let state = editorState();
+		state = reduceEditorState(state, { type: "compositionStart", cursor: 5, anchor: null });
+		state = reduceEditorState(state, { type: "compositionUpdate", text: "helloに", cursor: 7, anchor: null });
+		// A frame that shows the in-progress preedit arrives before the commit.
+		state = reduceEditorState(state, { type: "host", host: { text: "helloに", cursor: 7, anchor: null } });
+		expect(state.pendingHost?.text).toBe("helloに");
+		const committed = reduceEditorState(state, {
+			type: "compositionEnd",
+			text: "hello日本",
+			cursor: 7,
+			anchor: null,
+		});
+		expect(committed.text).toBe("hello日本");
+		expect(committed.dirty).toBe(true);
+		expect(committed.hostText).toBe("hello");
+	});
+
 	it("moves a caret or selection without adding an undo step", () => {
 		let state = editorState();
 		state = reduceEditorState(state, { type: "select", cursor: 1, anchor: 4 });
