@@ -35,8 +35,12 @@ import {
 } from "../../../modes/view-model/overlays/session-selector";
 import { resumePathKey } from "../../../resume/paths";
 import { tokenHits } from "../../styles/pickers/common";
-import "../../styles/pickers/sessions";
-import type { SessionsLookTerm } from "../../styles/pickers/sessions";
+import {
+	sessionModeDetailLabel,
+	sessionModeLabel,
+	sessionModeTone,
+	type SessionsLookTerm,
+} from "../../styles/pickers/sessions";
 import { findNode } from "../../styles/panels/common";
 import { applyEdit } from "../panels/common";
 import { editLine, type LineState } from "../settings/line-edit";
@@ -618,7 +622,11 @@ export function SessionSelector(props: SessionSelectorProps): JSXNode {
 		const sessionItem = (session: SessionSelectorEntry): TspPickerItem => {
 			const first = session.firstMessage.replace(/\s+/g, " ").trim();
 			const label = sessionLabel(session);
-			const badges: NonNullable<TspPickerItem["badges"]>[number][] = [];
+			const badges: NonNullable<TspPickerItem["badges"]>[number][] = [
+				{ text: sessionModeLabel(session.mode), tone: sessionModeTone(session.mode), title: M.ssMode },
+			];
+			const modeDetail = sessionModeDetailLabel(session.modeDetail);
+			if (modeDetail) badges.push({ text: modeDetail, tone: "muted", title: M.ssMode });
 			if (session.parentSessionPath)
 				badges.push({
 					text: M.ssForkLabel,
@@ -732,6 +740,10 @@ export function SessionSelector(props: SessionSelectorProps): JSXNode {
 		const shown = titles().has(session.path) ? { ...session, title: titles().get(session.path) } : session;
 		const status = statusSpan(shown.status);
 		const facts: { k: TspSpan[]; v: string | TspSpan[] }[] = [];
+		const previewMode: TspSpan[] = [{ t: sessionModeLabel(shown.mode), s: sessionModeTone(shown.mode) }];
+		const previewModeDetail = sessionModeDetailLabel(shown.modeDetail);
+		if (previewModeDetail) previewMode.push({ t: ` · ${previewModeDetail}`, s: "muted" });
+		facts.push({ k: [{ t: M.ssMode, s: "muted" }], v: previewMode });
 		if (shown.cwd) facts.push({ k: [{ t: M.ssFolder, s: "muted" }], v: cwdSpans(shown.cwd) });
 		if (shown.created && !Number.isNaN(shown.created.getTime()))
 			facts.push({ k: [{ t: M.ssCreated, s: "muted" }], v: pickerDate(shown.created.getTime()) });
@@ -808,6 +820,8 @@ export function SessionSelector(props: SessionSelectorProps): JSXNode {
 					current: session.path === props.currentSessionPath,
 					pinned: pins().has(session.id),
 					status: session.status,
+					mode: session.mode ?? "normal",
+					...(session.modeDetail ? { modeDetail: session.modeDetail } : {}),
 					fork: session.parentSessionPath !== undefined,
 					cwd: cwd && session.cwd && !grouped ? shortenPath(session.cwd) : "",
 					group,

@@ -669,6 +669,13 @@ export interface Messages {
 	resumeWorkspaceCountOne: string; // 1 workspace
 	resumeWorkspaceCountFmt: string; // %d workspaces
 	resumeFullPathsWorkspaceHint: string; // Full paths matter outside this workspace
+	ssMode: string; // Mode
+	ssModeNormal: string; // Normal
+	ssModeVibe: string; // Vibe
+	ssModeTeam: string; // Team
+	ssModePlan: string; // Plan
+	ssModeGoal: string; // Goal
+	ssModeLead: string; // Lead
 
 	// compaction summary / handoff / branch dividers
 	csLabelCompacted: string; // compacted
