@@ -75,6 +75,9 @@ Rules enforced by the commands:
   were registered in place with `repo link`. A PM joins a repo through a
   database row, never a second path.
 - A base repository is never an agent cwd. Engineer and task worktrees are.
+- One live session owns each engineer/task worktree. A second launch there is
+  refused until the owning session exits; Team Hub, `doctor` and other
+  read-only browsing open no session and take no worktree lease.
 - Only the Team CLI (or an engineer main agent) creates worktrees. Every
   worktree is a real `git worktree add` of a base repository; nothing is cloned.
 - `repo link` writes `<repo>/.zeta/team-member.json` so an external checkout can
@@ -362,7 +365,7 @@ work is available without the full CLI grammar:
 | ---------------------------------------------------- | -------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
 | exactly the Team root (`.zeta/team.json`)            | **Team Hub**                     | A UI surface, never an Agent. No team-root session, no `AGENTS.md`, no model request.                                                                                                |
 | exactly a PM workspace (`.zeta/pm.json`)             | **Team Hub**, focused on that PM | A bare launch opens the Hub (no fake PM agent). An explicit session launch stays in coding; `/lead` (alias `/pm`) then runs the PM main agent — see [Lead (PM) mode](#lead-pm-mode). |
-| `repos/<repo>` (including nested dirs)               | normal coding TUI + warning      | The base repository is not an agent cwd and keeps its default branch.                                                                                                                |
+| `repos/<repo>` (including nested dirs)               | refused at launch                | The base repository is not an agent cwd and keeps its default branch; open an engineer worktree. Team Hub/`doctor` still browse it read-only.                                        |
 | `worktrees/<repo>/<pm>/<engineer>/home` or `/<task>` | normal coding TUI + breadcrumb   | Breadcrumb reads `Team / PM / repo / engineer / worktree`; Vibe stays off unless `/vibe`.                                                                                            |
 | any other directory below the Team root              | normal coding TUI + warning      | No sibling guessing; `/team hub` is available.                                                                                                                                       |
 | outside every Team                                   | normal coding TUI                | No Team UI or warning.                                                                                                                                                               |
