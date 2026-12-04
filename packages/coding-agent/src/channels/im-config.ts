@@ -62,6 +62,27 @@ export interface ChannelInstanceConfig {
 
 export type ImTarget = { kind: "workspace"; workspace: "main" | string };
 
+/**
+ * Which room a binding routes into. Absent means the bound main session only:
+ * a normal user turn in, a normal assistant turn out. `team` is the main's
+ * first-level Team room (main + direct workers), `mains` is its peer mains
+ * room. Nested subagents are never room members.
+ */
+export type ImRoomMode = "team" | "mains";
+export const IM_ROOM_MODES: readonly ImRoomMode[] = ["team", "mains"];
+
+/** User-facing label for one binding room mode. */
+export function imRoomModeLabel(mode: ImRoomMode | undefined): string {
+	switch (mode) {
+		case "team":
+			return "Team group";
+		case "mains":
+			return "Main peers";
+		default:
+			return "Main only";
+	}
+}
+
 export type ImAgentPreset = "companion" | "read-only-chat" | "roleplay";
 
 export interface ImAgentTools {
@@ -107,6 +128,8 @@ export interface ImBinding {
 	 */
 	sessionId: string;
 	target: ImTarget;
+	/** Absent = main-only. A room binding requires a registered main conversation. */
+	room?: ImRoomMode;
 	role: ImBindingRole;
 	lang?: "zh" | "en";
 	model?: { provider: string; model: string };
@@ -435,6 +458,19 @@ export function validateImBindings(
 			}
 		}
 		const target = validateTarget(rec.target, `${p}.target`, issues);
+		const room =
+			rec.room === undefined
+				? undefined
+				: rec.room === "team" || rec.room === "mains"
+					? (rec.room as ImRoomMode)
+					: null;
+		if (room === null) issues.push({ path: `${p}.room`, message: 'expected "team", "mains" or absent (main only)' });
+		if (room && sessionId === "relay") {
+			issues.push({
+				path: `${p}.room`,
+				message: "a room binding requires a registered main conversation, not the relay",
+			});
+		}
 		const modelRec = record(rec.model);
 		const modelProvider = modelRec ? text(modelRec.provider) : null;
 		const modelId = modelRec ? text(modelRec.model) : null;
@@ -505,7 +541,7 @@ export function validateImBindings(
 		if (createdAt === null || (createdAt !== null && Number.isNaN(Date.parse(createdAt)))) {
 			issues.push({ path: `${p}.createdAt`, message: "expected an ISO timestamp" });
 		}
-		if (id && instance && chatId && profileId && sessionId && target && role !== null && createdAt) {
+		if (id && instance && chatId && profileId && sessionId && target && role !== null && room !== null && createdAt) {
 			bindings.push({
 				id,
 				instanceId: instance.id,
@@ -516,6 +552,7 @@ export function validateImBindings(
 				agentProfileId: profileId,
 				sessionId,
 				target,
+				...(room ? { room } : {}),
 				role,
 				...(rec.lang === "zh" || rec.lang === "en" ? { lang: rec.lang } : {}),
 				...(modelProvider && modelId ? { model: { provider: modelProvider, model: modelId } } : {}),
