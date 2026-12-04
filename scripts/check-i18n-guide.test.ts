@@ -14,7 +14,11 @@ describe("localization guide guard", () => {
 				"packages/coding-agent/src/i18n/index.ts",
 				"terminal/frontend/i18n/index.ts Locale dictionaries detectLocale",
 				"term-model.ts SetConfigOption",
-				"check-i18n-consistency.ts terminal/frontend/i18n/index.test.ts",
+				"languageLabel LANGUAGE_LABEL_KEYS",
+				"agentLanguageToLocale localeToAgentLanguage syncLocaleFromAgentLanguage LOCALE_AGENT_TAGS",
+				"modes/acp/acp-agent.ts notifyConfigChanged",
+				"terminal/frontend/app/aipanel/",
+				"check-i18n-consistency.ts check-i18n-guide.ts terminal/frontend/i18n/index.test.ts",
 			].join("\n"),
 		);
 		expect(outcome).toEqual({ missing: [], exitCode: 0 });
