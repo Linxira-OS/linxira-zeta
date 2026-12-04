@@ -37,6 +37,8 @@ import { resolveTeamLocationSync, samePath, type TeamLocation } from "./paths";
 
 /** Hard cap on candidates one `/git` open may carry into the picker. */
 export const GIT_CATALOG_MAX_TARGETS = 200;
+/** Default row cap for the active Team workspace's repository pane. */
+export const TEAM_GIT_CATALOG_MAX_ROWS = 40;
 /** Direct child folders inspected per level by the bounded nested-workspace fallback. */
 export const GIT_CATALOG_MAX_NESTED_SCAN = 32;
 /** Default lifetime of a row summary, so stale counts refresh on a reopen. */
@@ -120,6 +122,29 @@ export interface GitTargetDiscoveryOptions {
 export interface GitCatalogCacheOptions {
 	readonly ttlMs?: number;
 	readonly now?: () => number;
+}
+
+/** Team-only discovery: no child/nested filesystem fallback, only Team DB rows. */
+export interface TeamGitTargetDiscoveryOptions {
+	readonly cwd?: string;
+	readonly teamDbPath?: string;
+	readonly maxTargets?: number;
+}
+
+/** A bounded Team repository read for workspace panes; rows carry their summaries. */
+export interface TeamGitCatalogOptions {
+	readonly cwd?: string;
+	readonly teamDbPath?: string;
+	/** Row cap; clamped to {@link GIT_CATALOG_MAX_TARGETS}. */
+	readonly maxTargets?: number;
+	readonly cache?: GitCatalogCache;
+	readonly signal?: AbortSignal;
+}
+
+export interface TeamGitCatalog {
+	readonly team: TeamLocation | null;
+	readonly rows: readonly GitTargetRow[];
+	readonly truncated: boolean;
 }
 
 interface CachedSummary {
@@ -476,6 +501,40 @@ export async function resolveGitTargets(options: GitTargetDiscoveryOptions = {})
 	if (children.length > 0) return finishDiscovery(cwd, "child-repos", null, children, maxTargets);
 	const nested = await nestedTargets(cwd);
 	return finishDiscovery(cwd, nested.length > 0 ? "child-repos" : "none", null, nested, maxTargets);
+}
+
+/**
+ * Team-only discovery for a workspace pane: resolve the Team marker from
+ * `cwd` and read its base repositories and linked worktrees from the Team
+ * database. It deliberately skips the child/nested filesystem fallback, and
+ * it still lists the whole Team when `cwd` itself is a base or worktree.
+ */
+export async function resolveTeamGitTargets(options: TeamGitTargetDiscoveryOptions = {}): Promise<GitTargetDiscovery> {
+	const cwd = path.resolve(options.cwd ?? process.cwd());
+	const maxTargets = options.maxTargets ?? GIT_CATALOG_MAX_TARGETS;
+	const location = safeTeamLocation(cwd);
+	if (!location) return finishDiscovery(cwd, "none", null, [], maxTargets);
+	const index = await readTeamCheckoutIndex(location, options.teamDbPath);
+	return finishDiscovery(cwd, "team", location, index ? teamTargets(index) : [], maxTargets);
+}
+
+/**
+ * Bounded repository rows for the active Team workspace: discovery is DB and
+ * filesystem-marker only, and Git summaries run once per row through the
+ * shared cache. A caller opening the pane repeatedly pays only the cache TTL.
+ */
+export async function loadTeamGitCatalog(options: TeamGitCatalogOptions = {}): Promise<TeamGitCatalog> {
+	const maxTargets = Math.max(1, Math.min(options.maxTargets ?? TEAM_GIT_CATALOG_MAX_ROWS, GIT_CATALOG_MAX_TARGETS));
+	const discovery = await resolveTeamGitTargets({
+		cwd: options.cwd,
+		teamDbPath: options.teamDbPath,
+		maxTargets,
+	});
+	const rows =
+		discovery.targets.length === 0
+			? []
+			: await loadGitTargetRows(discovery.targets, { cache: options.cache, signal: options.signal });
+	return { team: discovery.team, rows, truncated: discovery.truncated };
 }
 
 /** Parse `git status --porcelain` counts without materializing file lists. */

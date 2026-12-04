@@ -14,7 +14,9 @@ import {
 	loadGitCommitPage,
 	loadGitTargetRows,
 	loadGitTargetSummary,
+	loadTeamGitCatalog,
 	resolveGitTargets,
+	resolveTeamGitTargets,
 } from "../src/team/git-catalog";
 import { engineerRowId, pmRowId, TeamDb, worktreeRowId } from "../src/team/db";
 import { writeTeamMarker } from "../src/team/paths";
@@ -247,6 +249,50 @@ describe("Team workspace catalog", () => {
 		await expect(model.unstage()).rejects.toThrow(/read-only/i);
 		await expect(model.commit("message")).rejects.toThrow(/read-only/i);
 		await expect(model.applyPatch("")).rejects.toThrow(/read-only/i);
+	});
+
+	it("lists every Team checkout even when cwd is inside a base repository", async () => {
+		const fixture = await teamFixture();
+
+		const discovery = await resolveTeamGitTargets({ cwd: fixture.base, teamDbPath: fixture.dbPath });
+
+		expect(discovery.source).toBe("team");
+		expect(discovery.team?.teamId).toBe("team-1");
+		expect(discovery.targets.map(target => target.kind)).toEqual(["base", "worktree"]);
+		expect(discovery.targets.map(target => target.path)).toEqual([fixture.base, fixture.worktree]);
+	});
+
+	it("caps the workspace catalog and summarizes the returned rows", async () => {
+		const fixture = await teamFixture();
+
+		const capped = await loadTeamGitCatalog({
+			cwd: fixture.teamRoot,
+			teamDbPath: fixture.dbPath,
+			maxTargets: 1,
+			cache: new GitCatalogCache(),
+		});
+		expect(capped.rows).toHaveLength(1);
+		expect(capped.rows[0]).toMatchObject({ kind: "base", readOnly: true });
+		expect(capped.truncated).toBe(true);
+
+		const full = await loadTeamGitCatalog({
+			cwd: fixture.teamRoot,
+			teamDbPath: fixture.dbPath,
+			cache: new GitCatalogCache(),
+		});
+		expect(full.rows.map(row => row.kind)).toEqual(["base", "worktree"]);
+		expect(full.rows.every(row => row.headSubject === "initial")).toBe(true);
+	});
+
+	it("does not fall back to arbitrary child folders outside a Team", async () => {
+		const root = workspace("no-team-catalog");
+		makeRepo(path.join(root, "child"));
+
+		const discovery = await resolveTeamGitTargets({ cwd: root });
+
+		expect(discovery.source).toBe("none");
+		expect(discovery.team).toBeNull();
+		expect(discovery.targets).toEqual([]);
 	});
 });
 
