@@ -47,6 +47,9 @@ const intentionallyIdentical: Partial<Record<keyof typeof en, true>> = {
 	// catalogues.
 	ctxTokensOfFmt: true,
 	teamHubRoomKindPm: true,
+	// Working-mode names stay untranslated like other branded modes.
+	ssModeVibe: true,
+	ssModeTeam: true,
 	oauthOriginEnv: true,
 	grErrHttpStatusFmt: true,
 };
