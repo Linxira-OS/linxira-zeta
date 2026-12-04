@@ -33,7 +33,7 @@ import type {
 	TeamWorkspaceTask,
 } from "../contract/index.js";
 import { invalid } from "../gateway.js";
-import { diagnoseTeam } from "../../../team/doctor.js";
+import { diagnoseTeamCached } from "../../../team/doctor.js";
 import { listTeamPersonas } from "../../../team/personas.js";
 import {
 	advanceTeamPlan,
@@ -245,10 +245,13 @@ function mapMember(member: RoomMemberRecord, label: (id: string) => string): Tea
 }
 
 /** One consistent Team snapshot for the workspace pane. */
-async function readTeam(teamId: string): Promise<TeamWorkspaceReadModel> {
+async function readTeam(
+	teamId: string,
+	page: { readonly taskLimit?: number; readonly taskCursor?: string } = {},
+): Promise<TeamWorkspaceReadModel> {
 	const team = teamRow(teamId);
 	const [model, personaList, planList] = await Promise.all([
-		readTeamReadModel({ teamRoot: team.rootPath }),
+		readTeamReadModel({ teamRoot: team.rootPath, ...page }),
 		listTeamPersonas(team.rootPath),
 		listTeamPlans(team.rootPath),
 	]);
@@ -305,6 +308,8 @@ async function readTeam(teamId: string): Promise<TeamWorkspaceReadModel> {
 			rooms: model.rooms.map(mapRoom),
 			roomMembers,
 			tasks: model.tasks.map(task => taskView(task, model.taskEvents[task.id] ?? [])),
+			taskPage: model.taskPage,
+			version: model.version,
 			bootstrapRuns: model.bootstrapRuns.map(run => mapRun(run, db.listBootstrapSteps(run.runId))),
 			warnings: [
 				...model.warnings,
@@ -403,9 +408,9 @@ async function plan(input: TeamBootstrapInput): Promise<TeamBootstrapPlanResult>
 	};
 }
 
-async function doctor(teamId: string): Promise<TeamDoctorSummary> {
+async function doctor(teamId: string, refresh = false): Promise<TeamDoctorSummary> {
 	const root = teamRoot(teamId);
-	const report = await diagnoseTeam({ teamRoot: root });
+	const report = await diagnoseTeamCached({ teamRoot: root, ...(refresh ? { refresh: true } : {}) });
 	return {
 		teamId,
 		ok: report.ok,
@@ -415,6 +420,8 @@ async function doctor(teamId: string): Promise<TeamDoctorSummary> {
 			ok: check.ok,
 			detail: check.detail,
 		})),
+		...(report.checkedAt === undefined ? {} : { checkedAt: report.checkedAt }),
+		...(report.cached === undefined ? {} : { cached: report.cached }),
 	};
 }
 
@@ -529,12 +536,21 @@ async function teamFilesData(input: unknown) {
 
 async function teamRead(input: unknown): Promise<TeamWorkspaceReadModel> {
 	const record = object(input);
-	return readTeam(text(record.teamId, "teamId"));
+	const taskLimit = optionalInteger(record.taskLimit, "taskLimit");
+	if (taskLimit === 0) throw invalid("taskLimit must be greater than zero");
+	const taskCursor = optionalText(record.taskCursor, "taskCursor");
+	return readTeam(text(record.teamId, "teamId"), {
+		...(taskLimit === undefined ? {} : { taskLimit }),
+		...(taskCursor === undefined ? {} : { taskCursor }),
+	});
 }
 
 async function teamDoctor(input: unknown): Promise<TeamDoctorSummary> {
 	const record = object(input);
-	return doctor(text(record.teamId, "teamId"));
+	if (record.refresh !== undefined && typeof record.refresh !== "boolean") {
+		throw invalid("refresh must be a boolean");
+	}
+	return doctor(text(record.teamId, "teamId"), record.refresh === true);
 }
 
 async function roomEvents(input: unknown): Promise<TeamRoomView> {
@@ -918,7 +934,7 @@ async function bootstrapApply(input: unknown): Promise<{
 	});
 	const doctorSummary: TeamDoctorSummary =
 		result.run.status === "done" && result.run.teamId
-			? await doctor(result.run.teamId)
+			? await doctor(result.run.teamId, true)
 			: { teamId: planResult.teamId, ok: false, checks: [] };
 	const db = new TeamDb();
 	let steps: BootstrapStepRecord[];
@@ -941,7 +957,7 @@ async function bootstrapResume(input: unknown): Promise<{
 	if (!result.run.teamId) throw invalid(`Bootstrap run "${result.run.runId}" has no Team id`);
 	const doctorSummary: TeamDoctorSummary =
 		result.run.status === "done"
-			? await doctor(result.run.teamId)
+			? await doctor(result.run.teamId, true)
 			: { teamId: result.run.teamId, ok: false, checks: [] };
 	const db = new TeamDb();
 	let steps: BootstrapStepRecord[];

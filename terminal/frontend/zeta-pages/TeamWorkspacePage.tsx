@@ -33,6 +33,8 @@ import { loadImChatCandidates, type ImChatCandidate } from "./teamImChatGateway"
 import { hostErrorMessage, waitReceipt } from "./hostError";
 import { useI18n, type Translate } from "./i18n";
 import {
+  applyTaskView,
+  applyWorkspaceReadModel,
   bootstrapProgress,
   lastRoomSeq,
   memberOptions,
@@ -369,6 +371,22 @@ function Select({
   );
 }
 
+/** A command completed with a full workspace snapshot instead of a deferred receipt. */
+function isWorkspaceReadModel(value: unknown): value is TeamWorkspaceReadModel {
+  return typeof value === "object" && value !== null && "team" in value && "tasks" in value && "taskPage" in value;
+}
+
+/** A task command's compact result. */
+function isTaskView(value: unknown): value is TeamTaskView {
+  return typeof value === "object" && value !== null && "task" in value && "events" in value;
+}
+
+function isBootstrapResult(
+  value: unknown,
+): value is { readonly run: TeamBootstrapRunSummary; readonly doctor?: TeamDoctorSummary } {
+  return typeof value === "object" && value !== null && "run" in value && "doctor" in value;
+}
+
 export function TeamWorkspacePage({
   client,
   initialTeamId,
@@ -397,7 +415,10 @@ export function TeamWorkspacePage({
   const [teams, setTeams] = useState<TeamSummary[]>([]);
   const [teamId, setTeamId] = useState(initialTeamId ?? "");
   const [workspace, setWorkspace] = useState<TeamWorkspaceReadModel | undefined>();
+  const workspaceRef = useRef<TeamWorkspaceReadModel | undefined>(undefined);
+  workspaceRef.current = workspace;
   const [doctor, setDoctor] = useState<TeamDoctorSummary | undefined>();
+  const [doctorBusy, setDoctorBusy] = useState(false);
   const [tab, setTab] = useState<Tab>(initialTab ?? "overview");
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState(false);
@@ -436,20 +457,15 @@ export function TeamWorkspacePage({
   useEffect(() => {
     if (!teamId) {
       setWorkspace(undefined);
-      setDoctor(undefined);
       return;
     }
     let active = true;
     void (async () => {
       setLoading(true);
       try {
-        const [read, report] = await Promise.all([
-          client.query("team.read", { teamId }),
-          client.query("team.doctor", { teamId }),
-        ]);
+        const read = await client.query("team.read", { teamId });
         if (!active) return;
         setWorkspace(read);
-        setDoctor(report);
         setError("");
       } catch (cause) {
         if (active) setError(hostErrorMessage(cause, copy.error));
@@ -461,6 +477,50 @@ export function TeamWorkspacePage({
       active = false;
     };
   }, [client, teamId, nonce, copy.error]);
+
+  // Doctor is heavy by design (filesystem + Git validation): it is loaded only
+  // when the Overview panel is actually open and served from a row cache. The
+  // panel's refresh button is the explicit full re-run.
+  useEffect(() => {
+    if (tab !== "overview" || !teamId) return;
+    let active = true;
+    void client
+      .query("team.doctor", { teamId })
+      .then(report => {
+        if (active) setDoctor(report);
+      })
+      .catch(() => undefined);
+    return () => {
+      active = false;
+    };
+  }, [client, teamId, tab, nonce]);
+
+  const refreshDoctor = useCallback(
+    async (force: boolean) => {
+      if (!teamId) return;
+      setDoctorBusy(true);
+      try {
+        const report = await client.query("team.doctor", {
+          teamId,
+          ...(force ? { refresh: true } : {}),
+        });
+        setDoctor(report);
+      } catch (cause) {
+        setError(hostErrorMessage(cause, copy.error));
+      } finally {
+        setDoctorBusy(false);
+      }
+    },
+    [client, teamId, copy.error],
+  );
+
+  const loadMoreTasks = useCallback(async () => {
+    const current = workspaceRef.current;
+    const cursor = current?.taskPage.nextCursor;
+    if (!teamId || !cursor) return;
+    const next = await client.query("team.read", { teamId, taskCursor: cursor });
+    setWorkspace(previous => (previous ? applyWorkspaceReadModel(previous, next) : next));
+  }, [client, teamId]);
 
   // The IM tab reads the IM backend selector only while it is open. An
   // injected list (tests/integration) wins; an absent route is reported, not
@@ -496,8 +556,22 @@ export function TeamWorkspacePage({
       setBusy(true);
       setError("");
       try {
-        await action();
+        const result = await action();
         setNotice(ok);
+        // Mutations already read the rows they changed. Apply that result
+        // instead of issuing a second full read (and never touch doctor here).
+        if (isWorkspaceReadModel(result)) {
+          setWorkspace(current => applyWorkspaceReadModel(current, result));
+          return;
+        }
+        if (isTaskView(result)) {
+          const applied = applyTaskView(workspaceRef.current, result);
+          if (applied) {
+            setWorkspace(applied);
+            return;
+          }
+        }
+        if (isBootstrapResult(result) && result.doctor) setDoctor(result.doctor);
         reload();
       } catch (cause) {
         setError(hostErrorMessage(cause, copy.error));
@@ -597,7 +671,15 @@ export function TeamWorkspacePage({
           <p className="tw-subtitle">{copy.subtitle}</p>
         </div>
         <div className="tw-head-actions">
-          <button type="button" className="tw-button" onClick={reload} disabled={busy}>
+          <button
+            type="button"
+            className="tw-button"
+            onClick={() => {
+              reload();
+              if (tab === "overview") void refreshDoctor(true);
+            }}
+            disabled={busy}
+          >
             {copy.refresh}
           </button>
         </div>
@@ -671,6 +753,8 @@ export function TeamWorkspacePage({
               copy={copy}
               workspace={workspace}
               {...(doctor === undefined ? {} : { doctor })}
+              doctorBusy={doctorBusy}
+              onRefreshDoctor={() => void refreshDoctor(true)}
               busy={busy}
               perform={perform}
             />
@@ -698,6 +782,7 @@ export function TeamWorkspacePage({
               perform={perform}
               labelFor={labelFor}
               locale={resolvedLanguage}
+              onLoadMore={loadMoreTasks}
             />
           ) : null}
           {tab === "rooms" ? (
@@ -1123,7 +1208,7 @@ function TeamPlanPanel({
         actor: "user",
         ...(next === "reject" ? { reason: reason.trim() || "Rejected by user" } : {}),
       });
-      await waitReceipt(client, handle.requestId);
+      return await waitReceipt<TeamWorkspaceReadModel>(client, handle.requestId);
     }, `TeamPlan ${next}`);
   };
   return (
@@ -1193,6 +1278,8 @@ function OverviewTab({
   copy,
   workspace,
   doctor,
+  doctorBusy = false,
+  onRefreshDoctor,
   busy,
   perform,
 }: {
@@ -1200,6 +1287,8 @@ function OverviewTab({
   copy: Copy;
   workspace: TeamWorkspaceReadModel;
   doctor?: TeamDoctorSummary;
+  doctorBusy?: boolean;
+  onRefreshDoctor?: () => void;
   busy: boolean;
   perform: (action: () => Promise<unknown>, ok: string) => Promise<void>;
 }) {
@@ -1248,7 +1337,7 @@ function OverviewTab({
                   pm: pm.trim(),
                   ...(pmName.trim() ? { displayName: pmName.trim() } : {}),
                 });
-                await waitReceipt(client, handle.requestId);
+                return await waitReceipt<TeamWorkspaceReadModel>(client, handle.requestId);
               }, `PM ${pm.trim()} added`)
             }
           >
@@ -1284,7 +1373,7 @@ function OverviewTab({
                   repo: repo.trim(),
                   pm: bindPm,
                 });
-                await waitReceipt(client, handle.requestId);
+                return await waitReceipt<TeamWorkspaceReadModel>(client, handle.requestId);
               }, `Repo ${repo.trim()} bound`)
             }
           >
@@ -1342,7 +1431,7 @@ function OverviewTab({
                   repo: engineerRepo,
                   execution,
                 });
-                await waitReceipt(client, handle.requestId);
+                return await waitReceipt<TeamWorkspaceReadModel>(client, handle.requestId);
               }, `Engineer ${engineer.trim()} added`)
             }
           >
@@ -1357,7 +1446,14 @@ function OverviewTab({
       </section>
 
       <section className="tw-panel">
-        <h3>{copy.doctor}</h3>
+        <div className="tw-toolbar">
+          <h3>{copy.doctor}</h3>
+          {onRefreshDoctor ? (
+            <button type="button" className="tw-button" disabled={doctorBusy} onClick={onRefreshDoctor}>
+              {copy.refresh}
+            </button>
+          ) : null}
+        </div>
         <ul className="tw-checks">
           {(doctor?.checks ?? []).map(check => (
             <li key={check.id} className={check.ok ? "ok" : check.level === "error" ? "fail" : "warn"}>
@@ -1647,6 +1743,8 @@ function TasksTab({
   busy,
   perform,
   labelFor,
+  locale,
+  onLoadMore,
 }: {
   client: StudioClient;
   copy: Copy;
@@ -1655,9 +1753,12 @@ function TasksTab({
   perform: (action: () => Promise<unknown>, ok: string) => Promise<void>;
   labelFor: (id: string | null) => string;
   locale: string;
+  onLoadMore: () => Promise<void>;
 }) {
   const [filter, setFilter] = useState<"all" | TeamTaskStatus>("all");
   const [selected, setSelected] = useState<string>("");
+  const [pageBusy, setPageBusy] = useState(false);
+  const [detailView, setDetailView] = useState<TeamTaskView | undefined>();
   const [taskKey, setTaskKey] = useState("");
   const [title, setTitle] = useState("");
   const [body, setBody] = useState("");
@@ -1669,11 +1770,48 @@ function TasksTab({
   const [comment, setComment] = useState("");
 
   const tasks = workspace.tasks.filter(view => filter === "all" || view.task.status === filter);
-  const selectedView = workspace.tasks.find(view => view.task.taskKey === selected) ?? tasks[0];
+  const baseView = workspace.tasks.find(view => view.task.taskKey === selected) ?? tasks[0];
+  // The workspace page carries only a short event tail; the selected task's
+  // full history is fetched by id (the same query the CLI uses).
+  const selectedView =
+    detailView !== undefined &&
+    baseView !== undefined &&
+    detailView.task.id === baseView.task.id &&
+    detailView.task.revision === baseView.task.revision
+      ? detailView
+      : baseView;
   const actions = selectedView ? teamTaskActions(selectedView.task) : [];
 	const engineerChoices = memberOptions(workspace.pms, workspace.engineers).filter(
 		option => option.role === "engineer",
 	);
+
+  useEffect(() => {
+    const key = baseView?.task.taskKey;
+    if (key === undefined) {
+      setDetailView(undefined);
+      return;
+    }
+    let active = true;
+    void client
+      .query("team.task.show", { teamId: workspace.team.id, task: key })
+      .then(view => {
+        if (active) setDetailView(view);
+      })
+      .catch(() => undefined);
+    return () => {
+      active = false;
+    };
+  }, [client, workspace.team.id, baseView?.task.taskKey, baseView?.task.revision]);
+
+  const loadMore = async () => {
+    if (pageBusy) return;
+    setPageBusy(true);
+    try {
+      await onLoadMore();
+    } finally {
+      setPageBusy(false);
+    }
+  };
 
   const create = () =>
     perform(async () => {
@@ -1690,12 +1828,15 @@ function TasksTab({
       setTaskKey("");
       setTitle("");
       setBody("");
+      return view;
     }, "Task created");
 
   const act = (action: TeamTaskAction) =>
     perform(async () => {
       if (!selectedView) return;
       const task = selectedView.task;
+      const receipt = (handle: { readonly requestId: string }) =>
+        waitReceipt<TeamTaskView>(client, handle.requestId);
       if (action === "assign") {
         if (!assignee) throw new Error("assignee is required");
         const handle = await client.command("team.task.assign", {
@@ -1704,8 +1845,7 @@ function TasksTab({
           pm,
           assignee,
         });
-        await waitReceipt(client, handle.requestId);
-        return;
+        return await receipt(handle);
       }
       if (action === "claim") {
         if (!engineer) throw new Error("engineer is required");
@@ -1715,8 +1855,7 @@ function TasksTab({
           agent: engineer,
           leaseSeconds: Number(leaseSeconds) || 900,
         });
-        await waitReceipt(client, handle.requestId);
-        return;
+        return await receipt(handle);
       }
       if (action === "renew") {
         if (!engineer) throw new Error("engineer is required");
@@ -1726,8 +1865,7 @@ function TasksTab({
           agent: engineer,
           leaseSeconds: Number(leaseSeconds) || 900,
         });
-        await waitReceipt(client, handle.requestId);
-        return;
+        return await receipt(handle);
       }
       if (action === "release") {
         if (!engineer) throw new Error("engineer is required");
@@ -1736,8 +1874,7 @@ function TasksTab({
           task: task.taskKey,
           agent: engineer,
         });
-        await waitReceipt(client, handle.requestId);
-        return;
+        return await receipt(handle);
       }
       if (action === "submit") {
         if (!engineer) throw new Error("engineer is required");
@@ -1747,8 +1884,7 @@ function TasksTab({
           agent: engineer,
           ...(body.trim() ? { body: body.trim() } : {}),
         });
-        await waitReceipt(client, handle.requestId);
-        return;
+        return await receipt(handle);
       }
       if (action === "complete") {
         const handle = await client.command("team.task.complete", {
@@ -1756,8 +1892,7 @@ function TasksTab({
           task: task.taskKey,
           pm,
         });
-        await waitReceipt(client, handle.requestId);
-        return;
+        return await receipt(handle);
       }
       if (action === "reject") {
         const handle = await client.command("team.task.reject", {
@@ -1766,16 +1901,16 @@ function TasksTab({
           pm,
           body: reason || "rejected",
         });
-        await waitReceipt(client, handle.requestId);
+        const view = await receipt(handle);
         setReason("");
-        return;
+        return view;
       }
       const handle = await client.command("team.task.cancel", {
         teamId: workspace.team.id,
         task: task.taskKey,
         pm,
       });
-      await waitReceipt(client, handle.requestId);
+      return await receipt(handle);
     }, `Task ${action}`);
 
   return (
@@ -1860,6 +1995,13 @@ function TasksTab({
               })}
             </ul>
           )}
+          {workspace.taskPage.hasMore ? (
+            <div className="tw-action-row">
+              <button type="button" className="tw-button" disabled={busy || pageBusy} onClick={() => void loadMore()}>
+                {copy.tasks} {workspace.tasks.length}/{workspace.taskPage.total}
+              </button>
+            </div>
+          ) : null}
         </section>
 
         <section className="tw-panel tw-task-detail">
@@ -1950,8 +2092,9 @@ function TasksTab({
                         agent: engineer,
                         body: comment.trim(),
                       });
-                      await waitReceipt(client, handle.requestId);
+                      const view = await waitReceipt<TeamTaskView>(client, handle.requestId);
                       setComment("");
+                      return view;
                     }, "Comment added")
                   }
                 >
@@ -2046,9 +2189,10 @@ function RoomsTab({
         kind: "room",
         members: [dmTarget],
       });
-      await waitReceipt(client, handle.requestId);
+      const created = await waitReceipt<TeamWorkspaceReadModel>(client, handle.requestId);
       pendingRoomRef.current = roomName;
       setRoomName(roomName);
+      return created;
     }, "Direct message opened");
   };
 
@@ -2082,14 +2226,28 @@ function RoomsTab({
     // way a first post becomes visible; later ticks continue from the tail.
     reloadRef.current = () => void load().catch(() => undefined);
     void load().catch(() => undefined);
-    const timer = setInterval(() => {
+    let inFlight = false;
+    const tick = () => {
+      if (inFlight || document.visibilityState === "hidden") return;
+      inFlight = true;
       const seq = lastRoomSeq(viewRef.current?.events ?? []);
-      void load(seq > 0 ? seq : undefined).catch(() => undefined);
-    }, 2500);
+      void load(seq > 0 ? seq : undefined)
+        .catch(() => undefined)
+        .finally(() => {
+          inFlight = false;
+        });
+    };
+    const timer = setInterval(tick, 2500);
+    // A background tab stops polling; returning to it catches up immediately.
+    const onVisibility = () => {
+      if (document.visibilityState === "visible") tick();
+    };
+    document.addEventListener("visibilitychange", onVisibility);
     return () => {
       active = false;
       reloadRef.current = () => {};
       clearInterval(timer);
+      document.removeEventListener("visibilitychange", onVisibility);
     };
   }, [client, roomName, viewer, workspace.team.id, refreshKey]);
 
@@ -2159,10 +2317,11 @@ function RoomsTab({
                 ...(newKind === "pm" ? { pm: newPm } : {}),
                 ...(newMembers.length > 0 ? { members: newMembers } : {}),
               });
-              await waitReceipt(client, handle.requestId);
+              const created = await waitReceipt<TeamWorkspaceReadModel>(client, handle.requestId);
               pendingRoomRef.current = newRoom.trim();
               setRoomName(newRoom.trim());
               setNewRoom("");
+              return created;
             }, "Room created")
           }
         >
@@ -2260,7 +2419,7 @@ function RoomsTab({
                         kind: kindDraft,
                         ...(kindDraft === "pm" ? { pm: kindPm } : {}),
                       });
-                      await waitReceipt(client, handle.requestId);
+                      return await waitReceipt<TeamWorkspaceReadModel>(client, handle.requestId);
                     }, "Room kind updated")
                   }
                 >
@@ -2285,7 +2444,7 @@ function RoomsTab({
                             room: selectedRoom.name,
                             member: member.agentId,
                           });
-                          await waitReceipt(client, handle.requestId);
+                          return await waitReceipt<TeamWorkspaceReadModel>(client, handle.requestId);
                         }, "Member removed")
                       }
                     >
@@ -2316,7 +2475,7 @@ function RoomsTab({
                         room: selectedRoom.name,
                         member: memberToAdd,
                       });
-                      await waitReceipt(client, handle.requestId);
+                      return await waitReceipt<TeamWorkspaceReadModel>(client, handle.requestId);
                     }, "Member added")
                   }
                 >

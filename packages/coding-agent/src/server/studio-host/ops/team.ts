@@ -1,16 +1,24 @@
 /** Active Team graph reads mesh room membership, Vibe worker views and registry mains.
  * Legacy Super Team operations remain callable but never supply graph facts. */
-import { logger } from "@linxiraos/pi-utils";
+import { createHash } from "node:crypto";
+import * as fs from "node:fs";
 import type { TeamGraphReadModel, TeamNodeLifetime, WorkspaceId } from "../contract/index.js";
-import { AgentRegistry } from "../../../registry/agent-registry.js";
+import { AgentRegistry, isRootAgentRef, type AgentRef } from "../../../registry/agent-registry.js";
 import { VibeSessionRegistry } from "../../../vibe/runtime.js";
-import { listTeamSnapshots } from "../../../vibe/team-rooms.js";
+import { listTeamSnapshots, type TeamRoomSnapshot } from "../../../vibe/team-rooms.js";
 import { projectActiveTeamHub } from "../../../vibe/team-hub-data.js";
 import { readSessionInfo } from "../../../session/session-listing.js";
 import { gatewayJson, invalid } from "../gateway.js";
 import type { StudioFamily } from "../registry.js";
-import { LIFETIMES, TEAM_STATUS, projectTeamGraph, type TeamGraphQuery, type TeamMainFact } from "./team-projection.js";
-import { readWorkspaceNames } from "./workspace.js";
+import { TeamGraphVersionCache } from "./team-graph-cache.js";
+import {
+	LIFETIMES,
+	TEAM_STATUS,
+	projectTeamGraph,
+	workspaceNamesForCwds,
+	type TeamGraphQuery,
+	type TeamMainFact,
+} from "./team-projection.js";
 import { teamWorkspaceCommands, teamWorkspaceQueries } from "./team-workspace.js";
 
 const AGENTS_ROUTE = "/api/agents";
@@ -69,6 +77,125 @@ async function readMains(): Promise<TeamMainFact[]> {
 	return mains;
 }
 
+/** Live session fields the registry handle interface does not expose. */
+interface GraphSessionExtras {
+	readonly sessionName?: string | undefined;
+	getVibeModeState?: () => { enabled?: boolean } | undefined;
+	getTeamModeState?: () => { enabled?: boolean } | undefined;
+}
+
+/**
+ * Cheap registry signature for graph polling. It covers every fact the
+ * projection reads without scanning transcripts or the workspace inventory.
+ */
+function mainGraphSignature(): string {
+	const refs: AgentRef[] = AgentRegistry.global()
+		.list()
+		.filter(isRootAgentRef)
+		.sort((left, right) => left.id.localeCompare(right.id) || left.generation - right.generation);
+	return refs
+		.map(ref => {
+			const session = ref.session;
+			const extras = session === null ? undefined : (session as unknown as GraphSessionExtras);
+			return [
+				ref.id,
+				ref.generation,
+				ref.status,
+				ref.createdAt,
+				ref.lastActivity,
+				ref.sessionFile ?? "",
+				ref.activity ?? "",
+				session?.sessionManager.getSessionId() ?? "",
+				session?.sessionManager.getCwd() ?? "",
+				extras?.sessionName?.trim() ?? "",
+				extras?.getVibeModeState?.()?.enabled === true ? "1" : "0",
+				extras?.getTeamModeState?.()?.enabled === true ? "1" : "0",
+			].join("\u0000");
+		})
+		.join("\u001e");
+}
+
+/** Room/owner state without reading event bodies; the graph only needs lastSeq. */
+function teamGraphVersion(mainSignature: string, teams: readonly TeamRoomSnapshot[]): string {
+	const rooms = teams
+		.map(team =>
+			[
+				team.teamKey,
+				team.team.roomId,
+				team.team.lastSeq,
+				team.team.updatedAt,
+				team.mains.roomId,
+				team.mains.lastSeq,
+				team.mains.updatedAt,
+				team.ownerScope.ownerId,
+				team.ownerScope.parentSessionId,
+				team.ownerScope.parentSessionFile ?? "",
+			].join("\u0000"),
+		)
+		.sort();
+	return createHash("sha256").update(mainSignature).update("\u001f").update(rooms.join("\u001e")).digest("hex");
+}
+
+interface SessionCwdEntry {
+	readonly mtimeMs: number;
+	readonly size: number;
+	readonly cwd?: string;
+}
+
+const SESSION_CWD_CACHE_MAX = 256;
+const sessionCwdCache = new Map<string, SessionCwdEntry>();
+
+/** Session-header cwd memoized by (path, mtime, size); same rule as session scanning. */
+async function sessionCwd(file: string): Promise<string | undefined> {
+	const stat = await fs.promises.stat(file).catch(() => undefined);
+	if (stat === undefined) return undefined;
+	const cached = sessionCwdCache.get(file);
+	if (cached !== undefined && cached.mtimeMs === stat.mtimeMs && cached.size === stat.size) return cached.cwd;
+	const info = await readSessionInfo(file);
+	const entry: SessionCwdEntry = {
+		mtimeMs: stat.mtimeMs,
+		size: stat.size,
+		...(info?.cwd ? { cwd: info.cwd } : {}),
+	};
+	if (sessionCwdCache.size >= SESSION_CWD_CACHE_MAX) sessionCwdCache.clear();
+	sessionCwdCache.set(file, entry);
+	return entry.cwd;
+}
+
+const graphCache = new TeamGraphVersionCache<TeamGraphReadModel>();
+
+async function buildTeamGraph(record: Readonly<Record<string, unknown>>, version: string): Promise<TeamGraphReadModel> {
+	const [mains, snapshots] = await Promise.all([readMains(), Promise.resolve(listTeamSnapshots({ limit: 100 }))]);
+	const registry = AgentRegistry.global();
+	const vibe = VibeSessionRegistry.global();
+	const teams = await Promise.all(
+		snapshots.map(async rooms => {
+			const source = rooms.ownerScope;
+			const root = registry.get(source.ownerId);
+			const cwd =
+				root?.session?.sessionManager.getSessionId() === source.parentSessionId
+					? root.session.sessionManager.getCwd()
+					: source.parentSessionFile
+						? await sessionCwd(source.parentSessionFile)
+						: undefined;
+			return {
+				snapshot: projectActiveTeamHub(rooms, vibe.view(source), registry),
+				sourceSessionId: source.parentSessionId,
+				...(cwd ? { cwd } : {}),
+			};
+		}),
+	);
+	// Names come from the cwds actually present; a 2s poll must not scan the
+	// whole resume directory just to label the project filter.
+	const workspaceNames = workspaceNamesForCwds([...mains.map(main => main.cwd), ...teams.map(team => team.cwd)]);
+	const query: TeamGraphQuery = {
+		...(record.workspaceId !== undefined ? { workspaceId: record.workspaceId as WorkspaceId } : {}),
+		...(record.lifetime !== undefined ? { lifetime: record.lifetime as TeamNodeLifetime } : {}),
+		...(record.clusterId !== undefined ? { clusterId: record.clusterId as string } : {}),
+	};
+	return projectTeamGraph({ mains, teams, workspaceNames, version, generatedAt: new Date() }, query);
+}
+
 async function readTeamGraph(input: unknown): Promise<TeamGraphReadModel> {
 	if (typeof input !== "object" || input === null || Array.isArray(input)) throw invalid("input must be an object");
 	const record = input as Readonly<Record<string, unknown>>;
@@ -78,44 +205,29 @@ async function readTeamGraph(input: unknown): Promise<TeamGraphReadModel> {
 	if (record.clusterId !== undefined && (typeof record.clusterId !== "string" || record.clusterId === "")) {
 		throw invalid("clusterId must be a non-empty string");
 	}
+	if (record.sinceVersion !== undefined && typeof record.sinceVersion !== "string") {
+		throw invalid("sinceVersion must be a string");
+	}
 	const lifetime = record.lifetime;
 	if (lifetime !== undefined && !(LIFETIMES as readonly unknown[]).includes(lifetime)) {
 		throw invalid(`lifetime must be one of: ${LIFETIMES.join(", ")}`);
 	}
 
-	const [mains, workspaceNames] = await Promise.all([
-		readMains(),
-		readWorkspaceNames().catch(error => {
-			logger.debug("studio-host: team graph workspace names unavailable", { error: String(error) });
-			return new Map<WorkspaceId, string>();
-		}),
-	]);
-	const registry = AgentRegistry.global();
-	const vibe = VibeSessionRegistry.global();
-	const teams = await Promise.all(
-		listTeamSnapshots({ limit: 100 }).map(async rooms => {
-			const source = rooms.ownerScope;
-			const root = registry.get(source.ownerId);
-			const cwd =
-				root?.session?.sessionManager.getSessionId() === source.parentSessionId
-					? root.session.sessionManager.getCwd()
-					: source.parentSessionFile
-						? (await readSessionInfo(source.parentSessionFile))?.cwd
-						: undefined;
-			return {
-				snapshot: projectActiveTeamHub(rooms, vibe.view(source), registry),
-				sourceSessionId: source.parentSessionId,
-				...(cwd ? { cwd } : {}),
-			};
-		}),
-	);
+	// Version facts are far cheaper than the projection: room lastSeq/owners
+	// and registry generations, with no event bodies and no transcript scan.
+	const version = teamGraphVersion(mainGraphSignature(), listTeamSnapshots({ limit: 1 }));
+	const queryKey = [record.workspaceId ?? "", lifetime ?? "", record.clusterId ?? ""].join("\u0000");
+	const sinceVersion = record.sinceVersion as string | undefined;
+	const cached = graphCache.lookup(queryKey, version, sinceVersion);
+	const generatedAt = new Date().toISOString();
+	if (cached === "unchanged") {
+		return { generatedAt, version, unchanged: true, nodes: [], edges: [], clusters: [], gaps: [] };
+	}
+	if (cached !== undefined) return { ...cached, generatedAt, version };
 
-	const query: TeamGraphQuery = {
-		...(record.workspaceId !== undefined ? { workspaceId: record.workspaceId as WorkspaceId } : {}),
-		...(lifetime !== undefined ? { lifetime: lifetime as TeamNodeLifetime } : {}),
-		...(record.clusterId !== undefined ? { clusterId: record.clusterId as string } : {}),
-	};
-	return projectTeamGraph({ mains, teams, workspaceNames, generatedAt: new Date() }, query);
+	const graph = await buildTeamGraph(record, version);
+	graphCache.store(queryKey, version, graph);
+	return graph;
 }
 
 /** Team family: graph plus the workspace operations used by the Studio pane. */

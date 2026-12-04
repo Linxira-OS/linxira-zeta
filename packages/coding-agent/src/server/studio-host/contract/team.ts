@@ -254,6 +254,19 @@ export interface TeamDoctorSummary {
 	readonly teamId: string;
 	readonly ok: boolean;
 	readonly checks: ReadonlyArray<TeamDoctorCheck>;
+	/** Epoch ms the report was produced; absent on legacy hosts. */
+	readonly checkedAt?: number;
+	/** True when the Host served a cached report. */
+	readonly cached?: boolean;
+}
+
+/** One page of the durable task queue. */
+export interface TeamTaskPage {
+	/** Cursor for the next page; null at the end. */
+	readonly nextCursor: string | null;
+	readonly hasMore: boolean;
+	/** Total task rows for the Team. */
+	readonly total: number;
 }
 
 /** Complete Team workspace snapshot; real rows only, no fabricated agents. */
@@ -324,9 +337,21 @@ export interface TeamWorkspaceReadModel {
 	readonly worktrees: ReadonlyArray<TeamWorkspaceWorktree>;
 	readonly rooms: ReadonlyArray<TeamRoomSummary>;
 	readonly roomMembers: Readonly<Record<string, ReadonlyArray<TeamRoomMember>>>;
+	/** One bounded page; `taskPage` carries the cursor for the next one. */
 	readonly tasks: ReadonlyArray<TeamTaskView>;
+	readonly taskPage: TeamTaskPage;
+	/** DB row token for this page; changes when the queue or rooms change. */
+	readonly version: string;
 	readonly bootstrapRuns: ReadonlyArray<TeamBootstrapRunSummary>;
 	readonly warnings: ReadonlyArray<string>;
+}
+
+export interface TeamReadQuery {
+	readonly teamId: string;
+	/** Task rows per page (Host default 100, max 200). */
+	readonly taskLimit?: number;
+	/** Exclusive cursor from the previous page's `taskPage.nextCursor`. */
+	readonly taskCursor?: string;
 }
 
 export interface TeamListResult {
@@ -572,8 +597,8 @@ export interface TeamQueryInputMap {
 	"team.files.list": TeamFilesQuery;
 	"team.files.read": TeamFileReadQuery;
 	"team.files.data": TeamFileDataQuery;
-	"team.read": { readonly teamId: string };
-	"team.doctor": { readonly teamId: string };
+	"team.read": TeamReadQuery;
+	"team.doctor": { readonly teamId: string; readonly refresh?: boolean };
 	"team.room.events": TeamRoomEventsQuery;
 	"team.task.show": TeamTaskShowQuery;
 	"team.bootstrap.plan": TeamBootstrapInput;

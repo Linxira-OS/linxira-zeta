@@ -22,6 +22,49 @@ export const TEAM_STATUS: Readonly<Partial<Record<string, TeamNodeStatus>>> = {
 export const LIFETIMES: readonly TeamNodeLifetime[] = ["persistent", "ephemeral"];
 export const UNASSIGNED_CLUSTER_ID = "unassigned";
 
+/** Display label for a cwd; the workspace id is the only identity that crosses the wire. */
+export interface WorkspaceLabel {
+	readonly workspaceId: WorkspaceId;
+	readonly workspaceName: string;
+}
+
+const WORKSPACE_LABEL_CACHE_MAX = 4096;
+const workspaceLabels = new Map<WorkspaceId, WorkspaceLabel>();
+
+/**
+ * Path-free workspace label for one cwd, cached per stable workspace id. Graph
+ * polling reads the same handful of cwds every two seconds; deriving the
+ * basename here avoids a full resume-directory scan just to name a node.
+ */
+export function workspaceLabelForCwd(cwd: string): WorkspaceLabel {
+	const workspaceId = workspaceIdFor(cwd);
+	const cached = workspaceLabels.get(workspaceId);
+	if (cached !== undefined) return cached;
+	const trimmed = cwd.replace(/[\\/]+$/u, "");
+	const separator = Math.max(trimmed.lastIndexOf("/"), trimmed.lastIndexOf("\\"));
+	const name = trimmed.slice(separator + 1) || trimmed;
+	const label = Object.freeze({ workspaceId, workspaceName: name });
+	if (workspaceLabels.size >= WORKSPACE_LABEL_CACHE_MAX) workspaceLabels.clear();
+	workspaceLabels.set(workspaceId, label);
+	return label;
+}
+
+/** Test-only: drop the cwd label cache. */
+export function clearWorkspaceLabelCache(): void {
+	workspaceLabels.clear();
+}
+
+/** Names for only the cwds a graph actually contains; never scans the inventory. */
+export function workspaceNamesForCwds(cwds: Iterable<string | undefined>): ReadonlyMap<WorkspaceId, string> {
+	const names = new Map<WorkspaceId, string>();
+	for (const cwd of cwds) {
+		if (cwd === undefined || cwd === "") continue;
+		const label = workspaceLabelForCwd(cwd);
+		if (!names.has(label.workspaceId)) names.set(label.workspaceId, label.workspaceName);
+	}
+	return names;
+}
+
 export interface TeamMainFact {
 	readonly id: string;
 	readonly sessionId?: string;
@@ -46,6 +89,8 @@ export interface TeamGraphFacts {
 	}[];
 	readonly workspaceNames: ReadonlyMap<WorkspaceId, string>;
 	readonly generatedAt: Date;
+	/** Change token over room sequences and registry facts, when known. */
+	readonly version?: string;
 }
 export interface TeamGraphQuery {
 	readonly workspaceId?: WorkspaceId;
@@ -203,6 +248,7 @@ export function projectTeamGraph(facts: TeamGraphFacts, query: TeamGraphQuery): 
 	for (const node of kept) counts.set(node.clusterId, (counts.get(node.clusterId) ?? 0) + 1);
 	return {
 		generatedAt: facts.generatedAt.toISOString(),
+		...(facts.version === undefined ? {} : { version: facts.version }),
 		nodes: kept,
 		edges: edges.filter(edge => ids.has(edge.from) && ids.has(edge.to)),
 		clusters: clusters.map(cluster => ({ ...cluster, memberCount: counts.get(cluster.clusterId) ?? 0 })),

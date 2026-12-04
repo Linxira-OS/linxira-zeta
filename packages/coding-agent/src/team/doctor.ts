@@ -10,9 +10,10 @@
 import { getProjectDir } from "@linxiraos/pi-utils/dirs";
 import type { VcsGitRepo } from "@linxiraos/pi-natives";
 import * as vcs from "@linxiraos/pi-natives/vcs";
+import { createHash } from "node:crypto";
 import * as fs from "node:fs";
 import * as path from "node:path";
-import { resolveTeamDbPath, ROOM_KINDS, TeamDb, type RepoRecord } from "./db";
+import { resolveTeamDbPath, ROOM_KINDS, TeamDb, type RepoRecord, type WorktreeRecord } from "./db";
 import { TeamError } from "./errors";
 import {
 	baseRepoPath,
@@ -49,12 +50,41 @@ export interface DoctorReport {
 	teamId?: string;
 	ok: boolean;
 	checks: DoctorCheck[];
+	/** True when this report was served from the process cache. */
+	cached?: boolean;
+	/** Epoch milliseconds when the underlying full report was produced. */
+	checkedAt?: number;
+	/** Database row fingerprint the cached report was computed against. */
+	fingerprint?: string;
 }
 
 export interface DoctorOptions {
 	teamRoot?: string;
 	cwd?: string;
 	dbPath?: string;
+}
+
+export interface CachedDoctorOptions extends DoctorOptions {
+	/** Skip the cache and run the full filesystem/Git validation again. */
+	refresh?: boolean;
+	/** Cache age bound for filesystem-only drift; defaults to five minutes. */
+	maxAgeMs?: number;
+}
+
+const DOCTOR_CACHE_MAX = 32;
+const DOCTOR_CACHE_TTL_MS = 5 * 60_000;
+
+interface DoctorCacheEntry {
+	fingerprint: string;
+	checkedAt: number;
+	report: DoctorReport;
+}
+
+const doctorCache = new Map<string, DoctorCacheEntry>();
+
+/** Test-only: drop every cached report. */
+export function clearDoctorCache(): void {
+	doctorCache.clear();
 }
 
 class Doctor {
@@ -162,8 +192,11 @@ async function checkBaseRepo(
 	teamId: string,
 	repo: RepoRecord,
 	pmsDir: string,
+	canonicalRepos: string,
+	canonicalPmsDir: string,
 ): Promise<VcsGitRepo | null> {
 	const expected = baseRepoPath(teamRoot, repo.name);
+	const canonicalBase = canonicalPath(repo.basePath);
 	if (!fs.existsSync(repo.basePath)) {
 		doctor.fail(`repo.path:${repo.name}`, `Missing base repository path: ${repo.basePath}`);
 		return null;
@@ -180,26 +213,28 @@ async function checkBaseRepo(
 		linked === null ? "primary checkout" : "Base repository is a linked worktree, not a primary checkout",
 	);
 	const info = handle.info();
+	const rootMatches = samePath(info.repoRoot, repo.basePath);
 	doctor.add(
 		`repo.root:${repo.name}`,
-		samePath(info.repoRoot, repo.basePath),
-		samePath(info.repoRoot, repo.basePath)
+		rootMatches,
+		rootMatches
 			? `repository root ${info.repoRoot}`
 			: `${repo.basePath} resolves to repository root ${info.repoRoot}`,
 	);
-	const insideTeamRepos = repo.basePath.startsWith(`${canonicalPath(reposRoot(teamRoot))}${path.sep}`);
+	const insideTeamRepos = canonicalBase.startsWith(`${canonicalRepos}${path.sep}`);
 	if (insideTeamRepos) {
+		const conventionMatches = samePath(repo.basePath, expected);
 		doctor.add(
 			`repo.convention:${repo.name}`,
-			samePath(repo.basePath, expected),
-			samePath(repo.basePath, expected)
+			conventionMatches,
+			conventionMatches
 				? `canonical path ${expected}`
 				: `Base repos under repos/ must live at ${expected}, found ${repo.basePath}`,
 		);
 	} else {
 		doctor.add(`repo.convention:${repo.name}`, true, `linked external repository ${repo.basePath}`, "warning");
 	}
-	if (repo.basePath.startsWith(`${canonicalPath(pmsDir)}${path.sep}`)) {
+	if (canonicalBase.startsWith(`${canonicalPmsDir}${path.sep}`)) {
 		doctor.fail(`repo.pm-isolation:${repo.name}`, `Base repository is inside pms/: ${repo.basePath}`);
 	}
 	const current = await handle.currentBranch();
@@ -215,12 +250,14 @@ async function checkBaseRepo(
 	if (fs.existsSync(breadcrumbPath)) {
 		try {
 			const breadcrumb = parseTeamMemberMarker(await Bun.file(breadcrumbPath).json(), breadcrumbPath);
+			const breadcrumbOk =
+				breadcrumb.teamId === teamId &&
+				breadcrumb.repoName === repo.name &&
+				samePath(breadcrumb.teamRoot, teamRoot);
 			doctor.add(
 				`repo.breadcrumb:${repo.name}`,
-				breadcrumb.teamId === teamId &&
-					breadcrumb.repoName === repo.name &&
-					samePath(breadcrumb.teamRoot, teamRoot),
-				breadcrumb.teamId === teamId && breadcrumb.repoName === repo.name && samePath(breadcrumb.teamRoot, teamRoot)
+				breadcrumbOk,
+				breadcrumbOk
 					? "team-member breadcrumb matches this team"
 					: `breadcrumb names team "${breadcrumb.teamId}", repo "${breadcrumb.repoName}", root ${breadcrumb.teamRoot}`,
 			);
@@ -278,11 +315,12 @@ export async function diagnoseTeam(options: DoctorOptions = {}): Promise<DoctorR
 		}
 		teamId = markerTeamId;
 		const team = teamId ? db.getTeam(teamId) : null;
+		const teamRootMatches = team !== null && samePath(team.rootPath, teamRoot);
 		doctor.add(
 			"db.team",
-			team !== null && samePath(team.rootPath, teamRoot),
+			teamRootMatches,
 			team
-				? samePath(team.rootPath, teamRoot)
+				? teamRootMatches
 					? `registered at ${team.rootPath}`
 					: `Database registers team "${team.id}" at ${team.rootPath}, marker resolves to ${teamRoot}`
 				: `No database row for team "${teamId ?? "(unreadable marker)"}" in ${resolveTeamDbPath()}`,
@@ -292,16 +330,21 @@ export async function diagnoseTeam(options: DoctorOptions = {}): Promise<DoctorR
 		}
 
 		const pmsDir = pmsRoot(teamRoot);
+		const canonicalRepos = canonicalPath(reposRoot(teamRoot));
+		const canonicalPmsDir = canonicalPath(pmsDir);
 		const pms = db.listPms(team.id);
-		const pmIds = new Set(pms.map(pm => pm.name));
+		const pmByName = new Map(pms.map(pm => [pm.name, pm]));
+		const pmById = new Map(pms.map(pm => [pm.id, pm]));
+		const pmIds = new Set(pmByName.keys());
 		for (const pm of pms) {
 			const expected = pmWorkspacePath(teamRoot, pm.name);
 			const exists = fs.existsSync(expected);
 			doctor.add(`pm.dir:${pm.name}`, exists, exists ? expected : `Missing PM workspace: ${expected}`);
+			const pathMatches = samePath(pm.workspacePath, expected);
 			doctor.add(
 				`pm.path:${pm.name}`,
-				samePath(pm.workspacePath, expected),
-				samePath(pm.workspacePath, expected)
+				pathMatches,
+				pathMatches
 					? "workspace path matches pms/<pm>"
 					: `Database path ${pm.workspacePath} does not match ${expected}`,
 			);
@@ -312,10 +355,11 @@ export async function diagnoseTeam(options: DoctorOptions = {}): Promise<DoctorR
 			} else {
 				try {
 					const marker = parsePmMarker(await Bun.file(markerFile).json(), markerFile);
+					const markerMatches = marker.teamId === team.id && marker.pmId === pm.name;
 					doctor.add(
 						`pm.marker:${pm.name}`,
-						marker.teamId === team.id && marker.pmId === pm.name,
-						marker.teamId === team.id && marker.pmId === pm.name
+						markerMatches,
+						markerMatches
 							? `pmId "${marker.pmId}"`
 							: `PM marker names team "${marker.teamId}", pm "${marker.pmId}"`,
 					);
@@ -323,15 +367,18 @@ export async function diagnoseTeam(options: DoctorOptions = {}): Promise<DoctorR
 					doctor.fail(`pm.marker:${pm.name}`, error instanceof Error ? error.message : String(error));
 				}
 			}
+			const pmGit = vcs.git(expected);
 			doctor.add(
 				`pm.ownerless.not-git:${pm.name}`,
-				vcs.git(expected) === null && !fs.existsSync(path.join(expected, ".git")),
-				vcs.git(expected) ? "PM workspace is inside a Git repository; it must be a plain folder" : "plain folder",
+				pmGit === null && !fs.existsSync(path.join(expected, ".git")),
+				pmGit ? "PM workspace is inside a Git repository; it must be a plain folder" : "plain folder",
 			);
+			const pmRepos = path.join(expected, "repos");
+			const hasRepos = fs.existsSync(pmRepos);
 			doctor.add(
 				`pm.no-repos:${pm.name}`,
-				!fs.existsSync(path.join(expected, "repos")),
-				fs.existsSync(path.join(expected, "repos"))
+				!hasRepos,
+				hasRepos
 					? `PM workspace contains a repos/ directory; canonical repos live at ${reposRoot(teamRoot)}`
 					: "no repos/ inside the PM workspace",
 			);
@@ -349,9 +396,16 @@ export async function diagnoseTeam(options: DoctorOptions = {}): Promise<DoctorR
 		}
 
 		const repos = db.listRepos(team.id);
-		const repoNames = new Set(repos.map(repo => repo.name));
+		const repoByName = new Map(repos.map(repo => [repo.name, repo]));
+		const repoById = new Map(repos.map(repo => [repo.id, repo]));
+		const repoNames = new Set(repoByName.keys());
+		/** One base-repo handle per row; reused for every worktree below. */
+		const baseHandles = new Map<string, VcsGitRepo | null>();
 		for (const repo of repos) {
-			await checkBaseRepo(doctor, teamRoot, team.id, repo, pmsDir);
+			baseHandles.set(
+				repo.id,
+				await checkBaseRepo(doctor, teamRoot, team.id, repo, pmsDir, canonicalRepos, canonicalPmsDir),
+			);
 		}
 		for (const dir of await listDirectories(reposRoot(teamRoot))) {
 			if (!repoNames.has(dir)) {
@@ -360,8 +414,8 @@ export async function diagnoseTeam(options: DoctorOptions = {}): Promise<DoctorR
 		}
 
 		for (const binding of db.listBindings(team.id)) {
-			const repo = db.getRepoById(binding.repoId);
-			const pm = db.getPmById(binding.pmId);
+			const repo = repoById.get(binding.repoId) ?? null;
+			const pm = pmById.get(binding.pmId) ?? null;
 			const ok = repo !== null && pm !== null && repo.teamId === team.id && pm.teamId === team.id;
 			doctor.add(
 				`binding:${repo?.name ?? binding.repoId}:${pm?.name ?? binding.pmId}`,
@@ -371,9 +425,17 @@ export async function diagnoseTeam(options: DoctorOptions = {}): Promise<DoctorR
 		}
 
 		const engineers = db.listEngineers(team.id);
+		const engineerById = new Map(engineers.map(engineer => [engineer.id, engineer]));
+		const worktrees = db.listWorktrees(team.id);
+		const homeByEngineer = new Map<string, WorktreeRecord>();
+		for (const worktree of worktrees) {
+			if (worktree.kind === "home" && !homeByEngineer.has(worktree.engineerId)) {
+				homeByEngineer.set(worktree.engineerId, worktree);
+			}
+		}
 		for (const engineer of engineers) {
-			const pm = db.getPmById(engineer.pmId);
-			const home = db.listWorktrees(team.id).find(row => row.engineerId === engineer.id && row.kind === "home");
+			const pm = pmById.get(engineer.pmId);
+			const home = homeByEngineer.get(engineer.id);
 			const homeBranch = pm ? integrationBranch(team.id, pm.name, engineer.name) : "";
 			doctor.add(
 				`engineer.home:${pm?.name ?? engineer.pmId}/${engineer.name}`,
@@ -387,10 +449,16 @@ export async function diagnoseTeam(options: DoctorOptions = {}): Promise<DoctorR
 			);
 		}
 
-		for (const worktree of db.listWorktrees(team.id)) {
-			const repo = db.getRepoById(worktree.repoId);
-			const pm = db.getPmById(worktree.pmId);
-			const engineer = db.getEngineerById(worktree.engineerId);
+		const canonicalKey = (target: string): string => {
+			const canonical = canonicalPath(target);
+			return process.platform === "win32" ? canonical.toLowerCase() : canonical;
+		};
+		/** Canonical worktree paths listed by each base repo, fetched once per repo. */
+		const listedWorktrees = new Map<string, Set<string>>();
+		for (const worktree of worktrees) {
+			const repo = repoById.get(worktree.repoId);
+			const pm = pmById.get(worktree.pmId);
+			const engineer = engineerById.get(worktree.engineerId);
 			const label = `${repo?.name ?? worktree.repoId}/${pm?.name ?? worktree.pmId}/${
 				engineer?.name ?? worktree.engineerId
 			}/${worktree.name}`;
@@ -406,12 +474,11 @@ export async function diagnoseTeam(options: DoctorOptions = {}): Promise<DoctorR
 				worktree.kind === "home"
 					? integrationBranch(team.id, pm.name, engineer.name)
 					: taskBranch(team.id, pm.name, engineer.name, worktree.name);
+			const pathMatches = samePath(worktree.path, expectedPath);
 			doctor.add(
 				`worktree.path:${label}`,
-				samePath(worktree.path, expectedPath),
-				samePath(worktree.path, expectedPath)
-					? expectedPath
-					: `Recorded ${worktree.path}, expected ${expectedPath}`,
+				pathMatches,
+				pathMatches ? expectedPath : `Recorded ${worktree.path}, expected ${expectedPath}`,
 			);
 			doctor.add(
 				`worktree.branch:${label}`,
@@ -429,10 +496,12 @@ export async function diagnoseTeam(options: DoctorOptions = {}): Promise<DoctorR
 				doctor.fail(`worktree.git:${label}`, `Not a Git worktree: ${worktree.path}`);
 				continue;
 			}
+			const info = handle.info();
+			const rootMatches = samePath(info.repoRoot, worktree.path);
 			doctor.add(
 				`worktree.root:${label}`,
-				samePath(handle.info().repoRoot, worktree.path),
-				`Git root ${handle.info().repoRoot}`,
+				rootMatches,
+				rootMatches ? `Git root ${info.repoRoot}` : `Git root ${info.repoRoot} does not match ${worktree.path}`,
 			);
 			const current = await handle.currentBranch();
 			doctor.add(
@@ -440,10 +509,14 @@ export async function diagnoseTeam(options: DoctorOptions = {}): Promise<DoctorR
 				current === worktree.branch,
 				current === worktree.branch ? `on ${current}` : `On "${current ?? "(detached)"}"`,
 			);
-			const baseHandle = vcs.git(repo.basePath);
-			const listed = baseHandle
-				? (await baseHandle.worktrees()).some(entry => samePath(entry.path, worktree.path))
-				: false;
+			let listedPaths = listedWorktrees.get(repo.id);
+			if (!listedPaths) {
+				const baseHandle = baseHandles.get(repo.id) ?? null;
+				const entries = baseHandle ? await baseHandle.worktrees() : [];
+				listedPaths = new Set(entries.map(entry => canonicalKey(entry.path)));
+				listedWorktrees.set(repo.id, listedPaths);
+			}
+			const listed = listedPaths.has(canonicalKey(worktree.path));
 			doctor.add(
 				`worktree.registered:${label}`,
 				listed,
@@ -451,7 +524,7 @@ export async function diagnoseTeam(options: DoctorOptions = {}): Promise<DoctorR
 			);
 		}
 
-		const registeredWorktrees = new Set(db.listWorktrees(team.id).map(row => canonicalPath(row.path)));
+		const registeredWorktrees = new Set(worktrees.map(row => canonicalPath(row.path)));
 		for (const worktree of await findLinkedWorktrees(path.join(teamRoot, "worktrees"))) {
 			if (!registeredWorktrees.has(canonicalPath(worktree))) {
 				doctor.fail(
@@ -462,11 +535,12 @@ export async function diagnoseTeam(options: DoctorOptions = {}): Promise<DoctorR
 		}
 
 		const rooms = db.listRooms(team.id);
+		const agentById = new Map(db.listAgents(team.id).map(agent => [agent.id, agent]));
 		const roomNameCounts = new Map<string, number>();
 		for (const room of rooms) {
 			roomNameCounts.set(room.name, (roomNameCounts.get(room.name) ?? 0) + 1);
 			doctor.add(`room.kind:${room.name}`, ROOM_KINDS.includes(room.kind), `kind "${room.kind}"`);
-			const owner = room.pmId ? db.getPmById(room.pmId) : null;
+			const owner = room.pmId ? (pmById.get(room.pmId) ?? null) : null;
 			const ownerOk = room.kind === "pm" ? owner !== null && owner.teamId === team.id : room.pmId === null;
 			doctor.add(
 				`room.pm:${room.name}`,
@@ -482,9 +556,9 @@ export async function diagnoseTeam(options: DoctorOptions = {}): Promise<DoctorR
 
 			const members = db.listRoomMembers(room.id);
 			for (const member of members) {
-				const pm = db.getPmById(member.agentId);
-				const engineer = pm ? null : db.getEngineerById(member.agentId);
-				const agent = pm || engineer ? null : db.getAgentById(member.agentId);
+				const pm = pmById.get(member.agentId);
+				const engineer = pm ? undefined : engineerById.get(member.agentId);
+				const agent = pm || engineer ? undefined : agentById.get(member.agentId);
 				const resolved = pm?.teamId === team.id || engineer?.teamId === team.id || agent?.teamId === team.id;
 				doctor.add(
 					`room.member:${room.name}/${member.agentId}`,
@@ -501,15 +575,18 @@ export async function diagnoseTeam(options: DoctorOptions = {}): Promise<DoctorR
 				doctor.fail(`room.empty:${room.name}`, "Room has no members", "warning");
 			}
 
-			for (const event of db.listRoomEvents(room.id)) {
-				const senderIsMember = members.some(member => member.agentId === event.senderAgentId);
+			const events = db.listRoomEvents(room.id);
+			const memberIds = new Set(members.map(member => member.agentId));
+			const eventBySeq = new Map(events.map(event => [event.seq, event]));
+			for (const event of events) {
+				const senderIsMember = memberIds.has(event.senderAgentId);
 				doctor.add(
 					`room.event.sender:${room.name}#${event.seq}`,
 					senderIsMember,
 					senderIsMember ? `sender ${event.senderAgentId}` : "Event sender is not a member of this room",
 				);
 				if (event.replyTo !== null) {
-					const target = db.getRoomEvent(event.replyTo);
+					const target = eventBySeq.get(event.replyTo) ?? null;
 					const replyOk = target !== null && target.roomId === room.id && target.seq < event.seq;
 					doctor.add(
 						`room.event.reply:${room.name}#${event.seq}`,
@@ -527,14 +604,14 @@ export async function diagnoseTeam(options: DoctorOptions = {}): Promise<DoctorR
 
 		for (const task of db.listTasks(team.id)) {
 			const label = task.taskKey;
-			const pm = db.getPmById(task.assignedPmId);
+			const pm = pmById.get(task.assignedPmId) ?? null;
 			doctor.add(
 				`task.pm:${label}`,
 				pm !== null && pm.teamId === team.id,
 				pm ? `assigned to PM ${pm.name}` : "Task references a missing or foreign PM",
 			);
 			if (task.assigneeAgentId) {
-				const assignee = db.getEngineerById(task.assigneeAgentId);
+				const assignee = engineerById.get(task.assigneeAgentId) ?? null;
 				const assigneeOk = assignee !== null && assignee.teamId === team.id && assignee.pmId === task.assignedPmId;
 				doctor.add(
 					`task.assignee:${label}`,
@@ -545,9 +622,9 @@ export async function diagnoseTeam(options: DoctorOptions = {}): Promise<DoctorR
 				);
 			}
 			if (task.ownerAgentId) {
-				const ownerPm = db.getPmById(task.ownerAgentId);
-				const ownerEngineer = ownerPm ? null : db.getEngineerById(task.ownerAgentId);
-				const ownerAgent = ownerPm || ownerEngineer ? null : db.getAgentById(task.ownerAgentId);
+				const ownerPm = pmById.get(task.ownerAgentId);
+				const ownerEngineer = ownerPm ? undefined : engineerById.get(task.ownerAgentId);
+				const ownerAgent = ownerPm || ownerEngineer ? undefined : agentById.get(task.ownerAgentId);
 				const ownerOk =
 					ownerPm?.teamId === team.id || ownerEngineer?.teamId === team.id || ownerAgent?.teamId === team.id;
 				doctor.add(
@@ -577,9 +654,9 @@ export async function diagnoseTeam(options: DoctorOptions = {}): Promise<DoctorR
 				doctor.add(`task.lease-expired:${label}`, false, "Lease expired; the task is reclaimable", "warning");
 			}
 			for (const event of db.listTaskEvents(task.id)) {
-				const actor = db.getPmById(event.actorAgentId);
-				const actorEngineer = actor ? null : db.getEngineerById(event.actorAgentId);
-				const actorAgent = actor || actorEngineer ? null : db.getAgentById(event.actorAgentId);
+				const actor = pmById.get(event.actorAgentId);
+				const actorEngineer = actor ? undefined : engineerById.get(event.actorAgentId);
+				const actorAgent = actor || actorEngineer ? undefined : agentById.get(event.actorAgentId);
 				const actorOk =
 					actor?.teamId === team.id || actorEngineer?.teamId === team.id || actorAgent?.teamId === team.id;
 				doctor.add(
@@ -600,4 +677,70 @@ export async function diagnoseTeam(options: DoctorOptions = {}): Promise<DoctorR
 	} finally {
 		db.close();
 	}
+}
+
+/**
+ * Database-row fingerprint for a Team. The doctor's expensive work is
+ * filesystem/Git traversal; structural rows change rarely, so a stable
+ * fingerprint plus a short TTL keeps routine workspace reads off that path.
+ * `refresh` bypasses the cache for on-disk drift the rows cannot see.
+ */
+function doctorFingerprint(teamRoot: string, dbPath: string): string {
+	const canonicalRoot = canonicalPath(teamRoot);
+	const parts: (string | number)[] = [canonicalRoot, path.resolve(dbPath)];
+	try {
+		const stat = fs.statSync(dbPath);
+		parts.push(stat.mtimeMs, stat.size);
+	} catch {
+		// A missing database is diagnosed by the full run; the cache simply misses.
+	}
+	const db = new TeamDb(dbPath);
+	try {
+		const team = db.getTeamByRoot(canonicalRoot);
+		parts.push(team?.id ?? "-", team?.name ?? "");
+		if (!team) return createHash("sha256").update(parts.join("\u0000")).digest("hex");
+		for (const pm of db.listPms(team.id)) parts.push("pm", pm.id, pm.name, pm.workspacePath);
+		for (const repo of db.listRepos(team.id)) {
+			parts.push("repo", repo.id, repo.name, repo.basePath, repo.defaultBranch, repo.remoteUrl ?? "");
+		}
+		for (const worktree of db.listWorktrees(team.id)) {
+			parts.push("worktree", worktree.id, worktree.path, worktree.branch, worktree.kind);
+		}
+		for (const engineer of db.listEngineers(team.id)) {
+			parts.push("engineer", engineer.id, engineer.name, engineer.execution);
+		}
+	} finally {
+		db.close();
+	}
+	return createHash("sha256").update(parts.join("\u0000")).digest("hex");
+}
+
+/**
+ * Cached {@link diagnoseTeam}. A hit returns the last report for the same Team
+ * rows; `refresh: true` forces a full filesystem/Git run. Callers that need a
+ * guaranteed-current report (CLI compatibility checks) call `diagnoseTeam`
+ * directly.
+ */
+export async function diagnoseTeamCached(options: CachedDoctorOptions = {}): Promise<DoctorReport> {
+	let teamRoot = options.teamRoot ? canonicalPath(options.teamRoot) : null;
+	if (!teamRoot) teamRoot = (await resolveTeamLocation(options.cwd ?? getProjectDir()))?.teamRoot ?? null;
+	if (!teamRoot) return diagnoseTeam(options);
+
+	const dbPath = options.dbPath ?? resolveTeamDbPath();
+	const key = `${path.resolve(dbPath)}\u0000${teamRoot}`;
+	const fingerprint = doctorFingerprint(teamRoot, dbPath);
+	const cached = doctorCache.get(key);
+	const maxAgeMs = options.maxAgeMs ?? DOCTOR_CACHE_TTL_MS;
+	if (!options.refresh && cached && cached.fingerprint === fingerprint && Date.now() - cached.checkedAt <= maxAgeMs) {
+		return { ...cached.report, cached: true, checkedAt: cached.checkedAt, fingerprint };
+	}
+
+	const report = await diagnoseTeam({ ...options, teamRoot });
+	const checkedAt = Date.now();
+	if (doctorCache.size >= DOCTOR_CACHE_MAX && !doctorCache.has(key)) {
+		const oldest = doctorCache.keys().next().value;
+		if (oldest !== undefined) doctorCache.delete(oldest);
+	}
+	doctorCache.set(key, { fingerprint, checkedAt, report });
+	return { ...report, cached: false, checkedAt, fingerprint };
 }
