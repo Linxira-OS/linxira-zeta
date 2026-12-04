@@ -20,6 +20,7 @@
 import { getProjectDir } from "@linxiraos/pi-utils/dirs";
 import * as fs from "node:fs";
 import * as path from "node:path";
+import { TeamLaunchRefusalError } from "./errors";
 import {
 	canonicalPath,
 	parseTeamMemberMarker,
@@ -56,6 +57,8 @@ export interface TeamEntry {
 	worktreeKind?: TeamEntryWorktreeKind;
 	/** `home` or the task directory name. */
 	worktreeName?: string;
+	/** Absolute root of the engineer/task worktree (the cwd may be a folder inside it). */
+	worktreeRoot?: string;
 	/**
 	 * Display-only crumb parts, in the order `Team / PM / repo / engineer /
 	 * worktree`. Never contains an absolute path.
@@ -190,6 +193,7 @@ export async function resolveTeamEntry(cwd: string = getProjectDir()): Promise<T
 			engineerName,
 			worktreeKind,
 			worktreeName,
+			worktreeRoot: path.join(location.teamRoot, "worktrees", repoName!, pmDir!, engineerName!, worktreeName!),
 			breadcrumb: [teamName, pmName ?? pmDir!, repoName!, engineerName!, worktreeName!],
 		};
 	}
@@ -263,6 +267,8 @@ export interface TeamWriteLaunchGuard {
 	/** Why the launch is refused; present only when `allowed` is false. */
 	reason?: string;
 	kind?: TeamEntryKind;
+	/** Engineer/task worktree root the guard resolves; absent elsewhere. */
+	worktreeRoot?: string;
 }
 
 /**
@@ -292,7 +298,8 @@ export function teamWriteLaunchGuard(cwd: string): TeamWriteLaunchGuard {
 			kind: "base-repo",
 			reason:
 				`This is a linked Team base repository, not an agent workspace. ` +
-				`Open the engineer's home or task worktree under ${path.join(teamRoot, "worktrees")} instead.`,
+				`Open the engineer's home or task worktree under ${path.join(teamRoot, "worktrees")} instead; ` +
+				"a base repository stays on its default branch.",
 		};
 	}
 	const segments = relative.split(path.sep).filter(Boolean);
@@ -301,12 +308,41 @@ export function teamWriteLaunchGuard(cwd: string): TeamWriteLaunchGuard {
 			allowed: false,
 			kind: "base-repo",
 			reason:
-				`Team base repository "${segments[1]}" is read-only for agents. ` +
-				"Open the engineer's home or task worktree instead.",
+				`Team base repository "${segments[1]}" is not an agent workspace; it stays on its default branch. ` +
+				`Open the engineer's home or task worktree under ${path.join(teamRoot, "worktrees")} instead.`,
 		};
 	}
 	if (segments[0] === "worktrees" && segments.length >= 5) {
-		return { allowed: true, kind: "engineer-worktree" };
+		const [, repoName, pmDir, engineerName, worktreeName] = segments;
+		return {
+			allowed: true,
+			kind: "engineer-worktree",
+			worktreeRoot: canonicalPath(path.join(teamRoot, "worktrees", repoName!, pmDir!, engineerName!, worktreeName!)),
+		};
 	}
 	return { allowed: true };
+}
+
+/**
+ * Refuse a write-capable Team session launch at a canonical or linked base
+ * repository. Startup calls this before creating a session so a base repo never
+ * becomes an agent cwd; marker failures stay non-fatal (a doctor problem, not a
+ * launch blocker), and non-Team directories pass through.
+ */
+export function assertTeamLaunchAllowed(cwd: string): TeamWriteLaunchGuard {
+	const guard = teamWriteLaunchGuard(cwd);
+	if (!guard.allowed) {
+		throw new TeamLaunchRefusalError(guard.reason ?? "This Team checkout is not an agent workspace.", guard.kind);
+	}
+	return guard;
+}
+
+/**
+ * The engineer/task worktree root that contains `cwd`, when `cwd` sits in the
+ * locked `<team>/worktrees/<repo>/<pm>/<engineer>/<home|task>` layout.
+ * Synchronous (session creation cannot await) and tolerant of broken markers:
+ * a non-Team or malformed location has no worktree root.
+ */
+export function teamWorktreeRoot(cwd: string): string | undefined {
+	return teamWriteLaunchGuard(cwd).worktreeRoot;
 }

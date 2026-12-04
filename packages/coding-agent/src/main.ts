@@ -39,7 +39,7 @@ import {
 } from "./cli/args";
 import { applyExtensionFlags, type ExtensionFlagSink } from "./cli/extension-flags";
 import type * as FileProcessor from "./cli/file-processor";
-import { resolveStartupTransport, type ResolvedBackendTarget } from "./backend/attach-intent";
+import { backendAttachIntent, resolveStartupTransport, type ResolvedBackendTarget } from "./backend/attach-intent";
 import { cfgBackendEnabled } from "./backend/settings";
 import { buildInitialMessage } from "./cli/initial-message";
 import { KeybindingsManager } from "./config/keybindings/keybindings";
@@ -139,7 +139,13 @@ import {
 	resolvePromptInput,
 } from "./system-prompt";
 import type { RestoreOutcome } from "./task/restore";
-import { resolveTeamHubLaunch } from "./team/entry";
+import { assertTeamLaunchAllowed, resolveTeamHubLaunch } from "./team/entry";
+import { TeamLaunchError } from "./team/errors";
+import {
+	acquireTeamWorktreeLaunchLease,
+	acquireTeamWorktreeLease,
+	type TeamWorktreeLease,
+} from "./team/worktree-lease";
 import { createTelemetryExportConfig, initTelemetryExport, isTelemetryExportEnabled } from "./telemetry-export";
 import { registerLocalInferenceApi } from "./tiny/local-inference-api";
 import { automaticThinkingLevel, concreteThinkingLevel, parseConfiguredThinkingLevel } from "./thinking/levels";
@@ -662,110 +668,130 @@ export function createAcpSessionFactory(args: AcpSessionFactoryOptions): AcpSess
 		apiKeyProvider = provider;
 	};
 	return async (cwd, factoryOptions) => {
-		const nextSettings = await args.settings.cloneForCwd(cwd);
-		const hydrateStartupModelCaches = args.modelRegistry.createStartupModelCacheHydrator();
-		const nextOptions = { ...args.baseOptions, hydrateStartupModelCaches };
-		if (args.parsedArgs.models === undefined) {
-			const scope = await resolveScopedModels(
-				args.parsedArgs,
-				args.modelRegistry,
-				nextSettings,
-				hydrateStartupModelCaches,
-			);
-			applyStartupScopedModels(nextOptions, args.parsedArgs, scope, nextSettings, false);
-		}
-		if (apiKey) {
-			if (!apiKeyProvider && !nextOptions.modelPattern) throw new CliUsageError(API_KEY_REQUIRES_MODEL);
-			if (nextOptions.model) bindApiKey(nextOptions.model.provider, apiKey);
-		}
+		// ACP workspaces are real agent cwds: lease the Team worktree for the
+		// session's lifetime and refuse a base repository before any header is
+		// written. `session.new` for an already-owned worktree fails here.
+		const teamLease = await acquireTeamWorktreeLaunchLease(cwd, {
+			label: `acp session/new (pid ${process.pid})`,
+		});
+		try {
+			const nextSettings = await args.settings.cloneForCwd(cwd);
+			const hydrateStartupModelCaches = args.modelRegistry.createStartupModelCacheHydrator();
+			const nextOptions = { ...args.baseOptions, hydrateStartupModelCaches };
+			if (args.parsedArgs.models === undefined) {
+				const scope = await resolveScopedModels(
+					args.parsedArgs,
+					args.modelRegistry,
+					nextSettings,
+					hydrateStartupModelCaches,
+				);
+				applyStartupScopedModels(nextOptions, args.parsedArgs, scope, nextSettings, false);
+			}
+			if (apiKey) {
+				if (!apiKeyProvider && !nextOptions.modelPattern) throw new CliUsageError(API_KEY_REQUIRES_MODEL);
+				if (nextOptions.model) bindApiKey(nextOptions.model.provider, apiKey);
+			}
 
-		const nextSessionManager = SessionManager.create(cwd, args.sessionDir, undefined, CLI_SESSION);
-		const agentId = `acp:${nextSessionManager.getSessionId()}`;
-		// `baseOptions.titleSystemPrompt` is resolved from the launch cwd; an ACP
-		// host can open `session/new` for any client-supplied workspace, so
-		// re-discover `TITLE_SYSTEM.md` against THIS session's `cwd` to keep the
-		// replan-driven title refresh consistent with the target project's
-		// policy (PR #3736 follow-up).
-		const titleSystemPromptSource = discoverTitleSystemPromptFile(cwd);
-		const titleSystemPrompt = await resolvePromptInput(titleSystemPromptSource, "title system prompt");
-		const eventBus = new EventBus();
-		const trustedExtensions =
-			args.parsedArgs.trustedExtensions && args.parsedArgs.trustedExtensions.length > 0
-				? await loadTrustedSessionExtensions(args.baseOptions, cwd, eventBus)
-				: undefined;
-		if (trustedExtensions && trustedExtensions.errors.length > 0) {
-			throw new Error(
-				`Trusted extension failed to load: ${trustedExtensions.errors.map(item => item.error).join("; ")}`,
-			);
-		}
-		// Like every top-level session, it holds process-wide effects (`worktree.base`, request
-		// limits, …) on its own project's settings until disposed; its requests redact credentials
-		// per that project's `secrets.enabled` regardless of which session holds the effects.
-		const { session: nextSession, setToolUIContext } = await args.createSession({
-			...nextOptions,
-			cwd,
-			sessionManager: nextSessionManager,
-			settings: nextSettings,
-			authStorage: args.authStorage,
-			modelRegistry: args.modelRegistry,
-			agentId,
-			hydrateStartupModelCaches,
-			// ACP defers the `ask` capability and reserve-policy confirmation until
-			// client capabilities are known, without enabling other UI-only behavior.
-			interactivePrompts: factoryOptions?.interactivePrompts,
-			deferUsageReserveConfirmation: true,
-			enableMCP: false,
-			titleSystemPrompt,
-			eventBus,
-			preloadedExtensions: trustedExtensions,
-		});
-		const runner = nextSession.extensionRunner;
-		const reparsedArgs = applyExtensionFlags(
-			runner
-				? {
-						getFlags: () => runner.getFlags(),
-						setFlagValue: (name, value) => {
-							runner.setFlagValue(name, value);
-						},
-					}
-				: undefined,
-			args.rawArgs,
-		);
-		const effectiveArgs = reparsedArgs ?? args.parsedArgs;
-		if (effectiveArgs.invalidFlagValues.length > 0) {
-			await nextSession.dispose();
-			throw new CliUsageError(effectiveArgs.invalidFlagValues.join("\n"));
-		}
-		const requestedTools = reparsedArgs?.tools ?? args.parsedArgs.tools;
-		if (requestedTools) {
-			try {
-				validateToolNames(requestedTools, nextSession.getAllToolNames());
-			} catch (error) {
-				await nextSession.dispose();
-				throw error;
+			const nextSessionManager = SessionManager.create(cwd, args.sessionDir, undefined, CLI_SESSION);
+			const agentId = `acp:${nextSessionManager.getSessionId()}`;
+			// `baseOptions.titleSystemPrompt` is resolved from the launch cwd; an ACP
+			// host can open `session/new` for any client-supplied workspace, so
+			// re-discover `TITLE_SYSTEM.md` against THIS session's `cwd` to keep the
+			// replan-driven title refresh consistent with the target project's
+			// policy (PR #3736 follow-up).
+			const titleSystemPromptSource = discoverTitleSystemPromptFile(cwd);
+			const titleSystemPrompt = await resolvePromptInput(titleSystemPromptSource, "title system prompt");
+			const eventBus = new EventBus();
+			const trustedExtensions =
+				args.parsedArgs.trustedExtensions && args.parsedArgs.trustedExtensions.length > 0
+					? await loadTrustedSessionExtensions(args.baseOptions, cwd, eventBus)
+					: undefined;
+			if (trustedExtensions && trustedExtensions.errors.length > 0) {
+				throw new Error(
+					`Trusted extension failed to load: ${trustedExtensions.errors.map(item => item.error).join("; ")}`,
+				);
 			}
-		}
-		if (apiKey && !nextOptions.model) {
-			try {
-				bindApiKey(nextSession.model?.provider, apiKey);
-			} catch (error) {
-				await nextSession.dispose();
-				throw error;
-			}
-		}
-		nextSession.setScopedModelsRefresher(async () => {
-			await rebuildScopedModels(nextSession, args.parsedArgs, args.modelRegistry, nextSettings);
-		});
-		watchScopedModelSettings(nextSession, args.parsedArgs, args.modelRegistry, nextSettings);
-		const configuredScope = args.parsedArgs.models ?? cfgEnabledModels.get(nextSettings);
-		if (configuredScope.length > 0) {
-			await rebuildScopedModels(nextSession, args.parsedArgs, args.modelRegistry, nextSettings);
-			// Fire-and-forget is safe: rebuildScopedModels returns without writing once the session is disposed.
-			void rebuildScopedModelsAfterDiscovery(nextSession, args.parsedArgs, args.modelRegistry, nextSettings).catch(
-				error => logger.warn("Scoped model rebuild after discovery failed", { error: String(error) }),
+			// Like every top-level session, it holds process-wide effects (`worktree.base`, request
+			// limits, …) on its own project's settings until disposed; its requests redact credentials
+			// per that project's `secrets.enabled` regardless of which session holds the effects.
+			const { session: nextSession, setToolUIContext } = await args.createSession({
+				...nextOptions,
+				cwd,
+				sessionManager: nextSessionManager,
+				settings: nextSettings,
+				authStorage: args.authStorage,
+				modelRegistry: args.modelRegistry,
+				agentId,
+				hydrateStartupModelCaches,
+				// ACP defers the `ask` capability and reserve-policy confirmation until
+				// client capabilities are known, without enabling other UI-only behavior.
+				interactivePrompts: factoryOptions?.interactivePrompts,
+				deferUsageReserveConfirmation: true,
+				enableMCP: false,
+				titleSystemPrompt,
+				eventBus,
+				preloadedExtensions: trustedExtensions,
+			});
+			// Test fakes may omit addDisposer; a real AgentSession always has it.
+			nextSession.addDisposer?.(() => {
+				void teamLease?.release();
+			});
+			const runner = nextSession.extensionRunner;
+			const reparsedArgs = applyExtensionFlags(
+				runner
+					? {
+							getFlags: () => runner.getFlags(),
+							setFlagValue: (name, value) => {
+								runner.setFlagValue(name, value);
+							},
+						}
+					: undefined,
+				args.rawArgs,
 			);
+			const effectiveArgs = reparsedArgs ?? args.parsedArgs;
+			if (effectiveArgs.invalidFlagValues.length > 0) {
+				await nextSession.dispose();
+				throw new CliUsageError(effectiveArgs.invalidFlagValues.join("\n"));
+			}
+			const requestedTools = reparsedArgs?.tools ?? args.parsedArgs.tools;
+			if (requestedTools) {
+				try {
+					validateToolNames(requestedTools, nextSession.getAllToolNames());
+				} catch (error) {
+					await nextSession.dispose();
+					throw error;
+				}
+			}
+			if (apiKey && !nextOptions.model) {
+				try {
+					bindApiKey(nextSession.model?.provider, apiKey);
+				} catch (error) {
+					await nextSession.dispose();
+					throw error;
+				}
+			}
+			nextSession.setScopedModelsRefresher(async () => {
+				await rebuildScopedModels(nextSession, args.parsedArgs, args.modelRegistry, nextSettings);
+			});
+			watchScopedModelSettings(nextSession, args.parsedArgs, args.modelRegistry, nextSettings);
+			const configuredScope = args.parsedArgs.models ?? cfgEnabledModels.get(nextSettings);
+			if (configuredScope.length > 0) {
+				await rebuildScopedModels(nextSession, args.parsedArgs, args.modelRegistry, nextSettings);
+				// Fire-and-forget is safe: rebuildScopedModels returns without writing once the session is disposed.
+				void rebuildScopedModelsAfterDiscovery(
+					nextSession,
+					args.parsedArgs,
+					args.modelRegistry,
+					nextSettings,
+				).catch(error => logger.warn("Scoped model rebuild after discovery failed", { error: String(error) }));
+			}
+			return { session: nextSession, setToolUIContext };
+		} catch (error) {
+			// Failed session/new (validation, model, extension, or createSession)
+			// must not leave the worktree owned by a session that never existed.
+			await teamLease?.release();
+			throw error;
 		}
-		return { session: nextSession, setToolUIContext };
 	};
 }
 
@@ -2084,6 +2110,16 @@ export async function runRootCommand(
 ): Promise<void> {
 	logger.startTiming();
 	startStartupWatchdog();
+	// The launch's Team session owns at most one engineer/task worktree for the
+	// process lifetime; a second live launch there is refused before any session
+	// starts. Team Hub/doctor browsing opens no session and takes no lease.
+	let teamWorktreeLease: TeamWorktreeLease | undefined;
+	let unregisterTeamWorktreeLease: (() => void) | undefined;
+	const releaseTeamWorktreeLease = async (): Promise<void> => {
+		const lease = teamWorktreeLease;
+		teamWorktreeLease = undefined;
+		await lease?.release();
+	};
 	try {
 		// Non-prepaint commands still need a default theme; an existing Composer
 		// already initialized its cached theme synchronously for the first frame.
@@ -2382,6 +2418,45 @@ export async function runRootCommand(
 			parsedArgs.restore ||
 			isForeignSessionImport(parsedArgs),
 		);
+		// An explicit backend attach is a view of the session the backend process
+		// already owns; this process only keeps a local fallback replica and must
+		// not take the worktree away from the backend (multiple attach clients are
+		// valid). `--standalone` is the explicit opposite: a local agent session.
+		// `backendEnabled: false` admits explicit attach flags only; an implicit
+		// backend-mode launch may fall back to a local agent and still needs the
+		// worktree lease.
+		const attachesToBackend =
+			backendAttachIntent(parsedArgs, rawArgs, { interactive: isInteractive, backendEnabled: false }) !== undefined;
+		/**
+		 * Move the launch's worktree ownership to `targetCwd`: release the
+		 * previous lease, refuse a base repository, then take the owner lease of
+		 * the engineer/task worktree there (none outside the Team layout).
+		 * ACP leases per `session/new` workspace instead — its launch cwd is only
+		 * a fallback, not an agent cwd.
+		 */
+		const bindTeamWorktreeSession = async (targetCwd: string, ownWorktree: boolean): Promise<void> => {
+			const { worktreeRoot: nextRoot } = assertTeamLaunchAllowed(targetCwd);
+			if (!ownWorktree || teamWorktreeLease?.worktreeRoot === nextRoot) return;
+			await releaseTeamWorktreeLease();
+			if (!nextRoot) return;
+			teamWorktreeLease = await acquireTeamWorktreeLease(nextRoot, {
+				label: `zetacode launch (pid ${process.pid})`,
+			});
+			if (teamWorktreeLease && !unregisterTeamWorktreeLease) {
+				unregisterTeamWorktreeLease = postmortem.register(
+					"team-worktree-session",
+					() => teamWorktreeLease?.release(),
+					{ exitOnly: true },
+				);
+			}
+		};
+		// A launch without a session selection keeps its startup cwd, so lease
+		// before SessionManager writes a header or creates a transcript. Resumed
+		// sessions may move later; the post-switch bind below re-checks the final
+		// cwd. ACP creates per-workspace sessions after startup.
+		if (!explicitSessionSelection && mode !== "acp") {
+			await bindTeamWorktreeSession(cwd, !attachesToBackend);
+		}
 		let sessionManager: SessionManager | undefined;
 		let foreignSource: ForeignSessionSource | undefined;
 		// A resumed session whose conversation went on in another file resumes that file; say so.
@@ -2654,6 +2729,13 @@ export async function runRootCommand(
 			return options;
 		};
 		let sessionOptions = await buildStartupSessionOptions(sessionManager);
+		// The final cwd is authoritative: a resumed session may have moved into a
+		// Team worktree (acquire its lease) or a base repository (refuse before
+		// createSession). ACP enforces and leases each `session/new` workspace in
+		// its factory instead.
+		if (mode !== "acp") {
+			await bindTeamWorktreeSession(sessionOptions.cwd ?? cwd, !attachesToBackend);
+		}
 		const marketplaceAutoUpdateOptions: MarketplaceAutoUpdateOptions = {
 			autoUpdate: cfgMarketplaceAutoUpdate.get(settingsInstance),
 			resolveActiveProjectRegistryPath,
@@ -3246,7 +3328,14 @@ export async function runRootCommand(
 	} catch (error) {
 		stopPendingStartupComposer();
 		stopStartupWatchdog();
+		if (error instanceof TeamLaunchError) {
+			process.stderr.write(`${chalk.red(`Error: ${error.message}`)}\n`);
+			process.exit(1);
+		}
 		throw error;
+	} finally {
+		unregisterTeamWorktreeLease?.();
+		await releaseTeamWorktreeLease();
 	}
 }
 

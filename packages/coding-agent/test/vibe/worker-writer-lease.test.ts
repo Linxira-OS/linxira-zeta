@@ -2,13 +2,16 @@ import { afterAll, beforeAll, describe, expect, it } from "bun:test";
 import * as fs from "node:fs/promises";
 import * as os from "node:os";
 import * as path from "node:path";
+import { WriterLeaseConflictError } from "../../src/utils/repo-lock";
 import { acquireVibeWorkerWriterLease } from "../../src/vibe/runtime";
 
 const previousLockDir = process.env.PI_REPO_LOCK_DIR;
+const previousWriterTimeout = process.env.PI_WRITER_LEASE_TIMEOUT_MS;
 let root: string;
 let repo: string;
 let plain: string;
 let baseRepo: string;
+let engineerWorktree: string;
 
 async function gitInit(dir: string): Promise<void> {
 	await fs.mkdir(dir, { recursive: true });
@@ -20,9 +23,13 @@ async function gitInit(dir: string): Promise<void> {
 beforeAll(async () => {
 	root = await fs.mkdtemp(path.join(os.tmpdir(), "omp-vibe-writer-"));
 	process.env.PI_REPO_LOCK_DIR = path.join(root, "locks");
+	// A simultaneous second worker must surface its conflict in this test, not
+	// wait out the 30-minute production lease timeout.
+	process.env.PI_WRITER_LEASE_TIMEOUT_MS = "150";
 	repo = path.join(root, "repo");
 	plain = path.join(root, "plain");
 	baseRepo = path.join(root, "team", "repos", "r");
+	engineerWorktree = path.join(root, "team", "worktrees", "r", "pm", "alice", "home");
 	await gitInit(repo);
 	await fs.mkdir(plain, { recursive: true });
 	await fs.mkdir(path.join(root, "team", ".zeta"), { recursive: true });
@@ -31,11 +38,14 @@ beforeAll(async () => {
 		JSON.stringify({ schemaVersion: 1, kind: "team", teamId: "team-1", name: "Team" }),
 	);
 	await gitInit(baseRepo);
+	await gitInit(engineerWorktree);
 });
 
 afterAll(async () => {
 	if (previousLockDir === undefined) delete process.env.PI_REPO_LOCK_DIR;
 	else process.env.PI_REPO_LOCK_DIR = previousLockDir;
+	if (previousWriterTimeout === undefined) delete process.env.PI_WRITER_LEASE_TIMEOUT_MS;
+	else process.env.PI_WRITER_LEASE_TIMEOUT_MS = previousWriterTimeout;
 	await fs.rm(root, { recursive: true, force: true });
 });
 
@@ -54,7 +64,21 @@ describe("vibe worker checkout isolation", () => {
 		expect(await acquireVibeWorkerWriterLease(plain, "Worker", "Main")).toBeUndefined();
 	});
 
-	it("refuses a Team canonical base repository", async () => {
-		await expect(acquireVibeWorkerWriterLease(baseRepo, "Worker", "Main")).rejects.toThrow(/base repository/i);
+	it("refuses a Team canonical base repository before writing", async () => {
+		await expect(acquireVibeWorkerWriterLease(baseRepo, "Worker", "Main")).rejects.toThrow(/not an agent workspace/i);
+	});
+
+	it("serializes two Vibe workers sharing one Team engineer worktree", async () => {
+		const first = await acquireVibeWorkerWriterLease(engineerWorktree, "WorkerOne", "Main");
+		expect(first?.checkoutRoot).toBe(engineerWorktree);
+		// The second worker never writes: it cannot take the checkout while the
+		// first holds it, and the refusal names the live holder.
+		await expect(acquireVibeWorkerWriterLease(engineerWorktree, "WorkerTwo", "Main")).rejects.toBeInstanceOf(
+			WriterLeaseConflictError,
+		);
+		await first?.release();
+		const retry = await acquireVibeWorkerWriterLease(engineerWorktree, "WorkerTwo", "Main");
+		expect(retry?.agentId).toBe("WorkerTwo");
+		await retry?.release();
 	});
 });
