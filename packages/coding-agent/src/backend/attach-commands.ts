@@ -52,9 +52,11 @@ export const BACKEND_ATTACH_LOCAL_COMMANDS: Record<string, true> = {
 	// Display-only overlays and client-side capture. `pause` freezes the local
 	// renderer, `hub` reads the mirrored agent tree, `record` writes the TUI
 	// transcript on this machine, and `open`/`debug` never touch the backend.
-	// `/team hub` reads the local Team database, so the verb stays local; the
-	// input controller special-cases `/team on|off` onto the backend's
-	// `mode_enter`/`mode_exit` so Team mode never lives only on the replica.
+	// `/team hub` stays local so the attached TUI can mount the active Team
+	// workspace, but that workspace reads the backend's live Team projection
+	// (it never falls back to the local Team database). The input controller
+	// special-cases `/team on|off` onto the backend's `mode_enter`/`mode_exit`
+	// so Team mode never lives only on the replica.
 	hub: true,
 	team: true,
 	pause: true,
