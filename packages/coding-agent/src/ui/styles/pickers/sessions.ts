@@ -23,6 +23,7 @@ import {
 } from "@linxiraos/pi-tui/term/painters/picker";
 import { padTo, truncate, visibleWidth } from "@linxiraos/pi-tui/text/width";
 import { M } from "../../../i18n";
+import type { SessionMode, SessionModeDetail } from "../../../session/session-listing";
 import { truncateResumePath } from "../../../modes/view-model/overlays/resume-tree";
 import { replaceTabs } from "../../../utils/text-width";
 import { paintHookPanel } from "./hook";
@@ -42,6 +43,10 @@ export type SessionsLookRow =
 			readonly current: boolean;
 			readonly pinned: boolean;
 			readonly status?: string;
+			/** Primary Normal/Vibe/Team label; every resumable session carries one. */
+			readonly mode: SessionMode;
+			/** Secondary Plan/Goal/Lead annotation, never a substitute for the primary mode. */
+			readonly modeDetail?: SessionModeDetail;
 			readonly fork: boolean;
 			/** The session's folder; empty when the picker does not show folders. */
 			readonly cwd: string;
@@ -86,6 +91,44 @@ function statusLook(status: string | undefined): SessionStatusLook | undefined {
 			return ["accent", "status.pending", M.ssStatusPending];
 		default:
 			return undefined;
+	}
+}
+
+/** The primary mode badge's localized text; rows not yet scanned read as normal, never blank. */
+export function sessionModeLabel(mode: SessionMode | undefined): string {
+	switch (mode) {
+		case "vibe":
+			return M.ssModeVibe;
+		case "team":
+			return M.ssModeTeam;
+		default:
+			return M.ssModeNormal;
+	}
+}
+
+/** The secondary Plan/Goal/Lead annotation, when the journal snapshot recorded one. */
+export function sessionModeDetailLabel(detail: SessionModeDetail | undefined): string | undefined {
+	switch (detail) {
+		case "plan":
+			return M.ssModePlan;
+		case "goal":
+			return M.ssModeGoal;
+		case "lead":
+			return M.ssModeLead;
+		default:
+			return undefined;
+	}
+}
+
+/** Tone of {@link sessionModeLabel}: Normal stays quiet, Vibe accents, Team reads as an active roster. */
+export function sessionModeTone(mode: SessionMode | undefined): "muted" | "accent" | "success" {
+	switch (mode) {
+		case "vibe":
+			return "accent";
+		case "team":
+			return "success";
+		default:
+			return "muted";
 	}
 }
 
@@ -186,8 +229,12 @@ function listRows(
 		const room = Math.max(0, rowWidth - 2 - visibleWidth(pin));
 		const from = rows.length;
 		if (grouped) {
-			let facts = rowWidth >= 40 ? dim(row.age) : "";
-			if (row.current && rowWidth >= 52) facts += ` ${dot} ${theme.style("accent", "current")}`;
+			let facts = theme.style(sessionModeTone(row.mode), sessionModeLabel(row.mode));
+			const detail = row.modeDetail ? sessionModeDetailLabel(row.modeDetail) : undefined;
+			if (detail) facts += ` ${dot} ${dim(detail)}`;
+			if (rowWidth >= 40) facts += ` ${dot} ${dim(row.age)}`;
+			if (row.current && rowWidth >= 52) facts += ` ${dot} ${theme.style("accent", M.resumeCurrentLabel)}`;
+			facts = truncate(facts, rowWidth);
 			const label = truncate(row.title || row.first, Math.max(0, room - visibleWidth(facts) - 2));
 			const left = `${lead}${pin}${selected ? theme.style("strong", label) : label}`;
 			targets[from] = { item: row.id };
@@ -197,7 +244,10 @@ function listRows(
 		const heading = truncate(row.title || row.first, room);
 		rows.push(`${lead}${pin}${selected ? theme.style("strong", heading) : heading}`);
 		if (row.title) rows.push(`  ${dim(truncate(row.first, Math.max(0, rowWidth - 2)))}`);
-		let facts = `  ${dim(row.age)} ${dot} ${dim(row.size)}`;
+		let facts = `  ${theme.style(sessionModeTone(row.mode), sessionModeLabel(row.mode))}`;
+		const modeDetail = row.modeDetail ? sessionModeDetailLabel(row.modeDetail) : undefined;
+		if (modeDetail) facts += ` ${dot} ${dim(modeDetail)}`;
+		facts += ` ${dot} ${dim(row.age)} ${dot} ${dim(row.size)}`;
 		if (row.current) facts += ` ${dot} ${theme.style("accent", M.resumeCurrentLabel)}`;
 		const status = row.status ? statusLook(row.status) : undefined;
 		if (status) {

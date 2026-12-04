@@ -3,6 +3,16 @@ import { FuzzyText } from "../../../utils/fuzzy";
 /** Session lifecycle status presented by the picker. */
 export type SessionSelectorStatus = "complete" | "interrupted" | "aborted" | "error" | "pending" | "unknown";
 
+/**
+ * Primary working mode of a resumable session, always shown as one picker
+ * badge: Normal, Vibe, or Team. Derived from the persisted `mode_change`
+ * journal, never from the live process's current mode.
+ */
+export type SessionMode = "normal" | "vibe" | "team";
+
+/** Plan/Goal/Lead annotation shown beside the primary mode when the journal records one. */
+export type SessionModeDetail = "plan" | "goal" | "lead";
+
 /** Session listing fields consumed by the picker. */
 export interface SessionSelectorEntry {
 	path: string;
@@ -15,6 +25,10 @@ export interface SessionSelectorEntry {
 	firstMessage: string;
 	allMessagesText: string;
 	status?: SessionSelectorStatus;
+	/** Primary mode read from the session journal; absent only on rows not yet content-scanned (read as normal). */
+	mode?: SessionMode;
+	/** Secondary Plan/Goal/Lead annotation from the same journal snapshot; absent otherwise. */
+	modeDetail?: SessionModeDetail;
 	/** Path to the parent session when this one was forked. */
 	parentSessionPath?: string;
 	/** Git branch recorded when the session started; absent for legacy sessions and non-repos. */
