@@ -5,6 +5,7 @@
  */
 import { type MermaidRenderOptions, renderMermaidAscii } from "@linxiraos/pi-natives";
 import { LRUCache } from "@linxiraos/pi-utils/lru";
+import { registerMemoryCache } from "../../memory-caches";
 import type { Theme } from "../../theme/contract";
 import { visibleWidth } from "../width";
 
@@ -12,6 +13,16 @@ const renders = new LRUCache<string, string | null>({
 	max: 256,
 	maxSize: 4 * 1024 * 1024,
 	sizeCalculation: (art, key) => key.length + (art?.length ?? 0),
+});
+
+registerMemoryCache({
+	name: "markdown.mermaid",
+	stats: () => ({ name: "markdown.mermaid", entries: renders.size, bytes: renders.calculatedSize }),
+	reset: () => {
+		const released = { name: "markdown.mermaid", entries: renders.size, bytes: renders.calculatedSize };
+		renders.clear();
+		return released;
+	},
 });
 
 function render(source: string, options: MermaidRenderOptions): string | null {

@@ -15,6 +15,7 @@ import {
 } from "@linxiraos/pi-utils/marked";
 import { LRUCache } from "@linxiraos/pi-utils/lru";
 import { mathBlockInContext, mathSpanInContext, mathStartIndex } from "@linxiraos/pi-utils/math-delimiters";
+import { registerMemoryCache } from "../../memory-caches";
 
 /** A math span or block. */
 export interface MathToken {
@@ -259,6 +260,16 @@ export function lexWithPriorDefinitions(blocks: readonly Token[], from = 0): { t
 
 /** Blocks lexed against the definitions before them, by those definitions and the block's source. */
 const priorLexed = new LRUCache<string, { tokens: Token[]; links: TokensList["links"]; key: string }>({ max: 1024 });
+
+registerMemoryCache({
+	name: "markdown.lexer",
+	stats: () => ({ name: "markdown.lexer", entries: priorLexed.size, bytes: 0 }),
+	reset: () => {
+		const released = { name: "markdown.lexer", entries: priorLexed.size, bytes: 0 };
+		priorLexed.clear();
+		return released;
+	},
+});
 
 /** Lex inline Markdown (an HTML block's content, a cell's text). */
 export function lexInline(source: string): Token[] {

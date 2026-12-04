@@ -967,6 +967,8 @@ interface SessionManagerStateSnapshot {
 	taskSiblingCandidate: string | undefined;
 	header: SessionHeader;
 	entries: SessionEntry[];
+	/** First persisted entry of the current segment; restored with the entries. */
+	segmentStartIndex: number;
 }
 
 interface DiskQueueOptions {
@@ -993,6 +995,8 @@ interface AtomicEntryBatch {
 interface SessionBodyStamp {
 	entries: readonly SessionEntry[];
 	entryCount: number;
+	/** First entry the body persisted; a later segment skips the discarded prefix. */
+	startIndex: number;
 	lastEntry: SessionEntry | undefined;
 	revision: number;
 	/** Serialized title slot and header lines. */
@@ -1126,6 +1130,15 @@ export class SessionManager {
 	#hasTitleSlot = true;
 	#entries: SessionEntry[] = [];
 	#index = new SessionEntryIndex();
+	/**
+	 * Index of the first `#entries` element this segment's file persists.
+	 * Zero for a session's first segment. A committed compaction makes the
+	 * next sibling start at the compaction's retained boundary: the discarded
+	 * prefix stays in the previous segment's file and is never rewritten into
+	 * its successor. `#entries` keeps the whole journal because the live
+	 * context, stats, and branch navigation still read it.
+	 */
+	#segmentStartIndex = 0;
 
 	/** File reflects all current entries; appends can go incrementally. */
 	#fileIsCurrent = false;
@@ -1477,7 +1490,8 @@ export class SessionManager {
 	 * files for one id. Unlike a fork it also records `continuationOf`, so a
 	 * later resume of the old file follows the conversation here (see
 	 * `findSessionContinuation`). Nothing durable exists there yet: the caller
-	 * publishes the whole transcript once and appends incrementally after that.
+	 * publishes the current segment once (the whole transcript, or only the
+	 * post-compaction tail) and appends incrementally after that.
 	 *
 	 * The artifact copy runs in the background so a move never blocks the turn
 	 * loop on a large artifacts directory; the sibling's artifact manager waits
@@ -1802,18 +1816,21 @@ export class SessionManager {
 	}
 
 	/**
-	 * Serialize the whole file — title slot, header, entries — as lines, stamped with the state they came from.
-	 * Runs as the `session.rewrite` loop phase: a long transcript takes hundreds of milliseconds to stringify.
+	 * Serialize the current segment — title slot, header, entries from
+	 * {@link #segmentStartIndex} — as lines, stamped with the state they came
+	 * from. Runs as the `session.rewrite` loop phase: a long transcript takes
+	 * hundreds of milliseconds to stringify.
 	 */
 	#serializeBody(): SessionFileBody {
 		const titleLine = this.#titleSlotLine();
 		const headerLine = this.#lineFor(this.#header);
 		const entries = this.#entries;
+		const startIndex = Math.min(this.#segmentStartIndex, entries.length);
 		const lines = [titleLine, headerLine];
 		let bytes = Buffer.byteLength(titleLine, "utf8") + Buffer.byteLength(headerLine, "utf8");
 		withLoopPhase("session.rewrite", () => {
-			for (const entry of entries) {
-				const line = this.#lineFor(entry);
+			for (let i = startIndex; i < entries.length; i++) {
+				const line = this.#lineFor(entries[i]!);
 				bytes += Buffer.byteLength(line, "utf8");
 				lines.push(line);
 			}
@@ -1821,6 +1838,7 @@ export class SessionManager {
 		const stamp: SessionBodyStamp = {
 			entries,
 			entryCount: entries.length,
+			startIndex,
 			lastEntry: entries.at(-1),
 			revision: this.#bodyRevision,
 			prefix: titleLine + headerLine,
@@ -1910,6 +1928,7 @@ export class SessionManager {
 					const bodyIsCurrent =
 						stamp.entries === entries &&
 						stamp.entryCount === entries.length &&
+						stamp.startIndex === this.#segmentStartIndex &&
 						stamp.lastEntry === entries.at(-1) &&
 						stamp.revision === this.#bodyRevision &&
 						stamp.prefix === this.#titleSlotLine() + this.#lineFor(this.#header);
@@ -2275,6 +2294,7 @@ export class SessionManager {
 
 		this.#entries = [];
 		this.#index.clear();
+		this.#segmentStartIndex = 0;
 		this.#fileIsCurrent = false;
 		this.#rewriteRequired = false;
 		this.#loadedMalformedRecords = 0;
@@ -2303,6 +2323,7 @@ export class SessionManager {
 	#applyEntries(header: SessionHeader, entries: SessionEntry[]): void {
 		this.#header = header;
 		this.#entries = entries;
+		this.#segmentStartIndex = 0;
 		this.#sessionId = header.id;
 		this.#sessionName = header.title;
 		this.#titleSource = header.titleSource;
@@ -2366,6 +2387,7 @@ export class SessionManager {
 			}
 			return id;
 		};
+		const boundaryId = this.#entries[this.#segmentStartIndex]?.id;
 		const retained = this.#entries.filter(entry => !batch.entryIds.has(entry.id));
 		for (const entry of retained) {
 			entry.parentId = retainedAncestor(entry.parentId);
@@ -2375,6 +2397,11 @@ export class SessionManager {
 			}
 		}
 		const restoredLeaf = retainedAncestor(batch.externalLeafChanged ? batch.externalLeafId : batch.preBatchLeafId);
+		// The staged entries might include the segment's first entry. Rebase the
+		// boundary (or fall back to the whole remaining journal, which is safe:
+		// it only duplicates history, never loses it).
+		this.#segmentStartIndex = boundaryId ? retained.findIndex(entry => entry.id === boundaryId) : 0;
+		if (this.#segmentStartIndex < 0) this.#segmentStartIndex = 0;
 		this.#entries = retained;
 		this.#index.rebuild(retained);
 		this.#index.setLeaf(restoredLeaf && this.#index.has(restoredLeaf) ? restoredLeaf : null);
@@ -2483,6 +2510,7 @@ export class SessionManager {
 			// a rollback observe the move it is undoing.
 			header: structuredClone(this.#header),
 			entries: [...this.#entries],
+			segmentStartIndex: this.#segmentStartIndex,
 		};
 	}
 
@@ -2524,6 +2552,7 @@ export class SessionManager {
 		// A completed moveTo drops the stash, so a rollback restores it here.
 		this.#taskSiblingCandidate = snapshot.taskSiblingCandidate;
 		this.#applyEntries(snapshot.header, [...snapshot.entries]);
+		this.#segmentStartIndex = snapshot.segmentStartIndex;
 		this.#additionalDirectories = snapshot.header.additionalDirectories ?? [];
 		this.#sessionName = snapshot.sessionName;
 
@@ -3268,6 +3297,15 @@ export class SessionManager {
 		this.seal();
 		this.#entries = [];
 		this.#index.clear();
+		this.#segmentStartIndex = 0;
+		// Notifications withheld for durability and the message-identity map both
+		// hold entry/message objects (tool results, images) by reference. A
+		// disposed session stays reachable through the lifecycle adoption record's
+		// reviver closure, so leaving either populated pins those payloads for the
+		// process lifetime. Nothing reads them after the seal: a revival opens a
+		// new manager from disk.
+		this.#pendingDurabilityNotifications = [];
+		this.#messageEntryIds.clear();
 		this.#closeWriterEventually();
 		this.#entriesReleased = true;
 	}
@@ -3438,11 +3476,36 @@ export class SessionManager {
 	/**
 	 * Split the transcript after a committed compaction. The old file stays as
 	 * the previous segment; the new sibling points back through `continuationOf`
-	 * so resume follows the conversation. Callers invoke this at a turn boundary.
+	 * so resume follows the conversation. Only the post-compaction tail is
+	 * written to the sibling: the compaction entry, the entries it retained
+	 * verbatim (`firstKeptEntryId`, which the context rebuild still emits), and
+	 * everything after it. The discarded prefix is not copied. Callers invoke
+	 * this at a turn boundary.
 	 */
 	segmentAfterCompaction(): string | undefined {
 		if (!this.#persist || !this.#sessionFile || this.#released) return undefined;
+		this.#segmentStartIndex = this.#compactionRetainedStartIndex();
 		return this.#moveOffSessionFile("compaction");
+	}
+
+	/**
+	 * The first entry a resumed context needs from the latest committed
+	 * compaction: its retained tail starts there; without one, the compaction
+	 * entry itself carries the summary. Entries are located by id because
+	 * `#entries` is the physical journal (branches included), not the branch.
+	 */
+	#compactionRetainedStartIndex(): number {
+		let compaction: CompactionEntry | undefined;
+		for (const entry of this.#index.branchView()) {
+			if (entry.type === "compaction") compaction = entry;
+		}
+		if (!compaction) return 0;
+		const compactionIndex = this.#entries.findIndex(entry => entry.id === compaction.id);
+		if (compactionIndex < 0) return 0;
+		const keptId = compaction.firstKeptEntryId;
+		if (!keptId) return compactionIndex;
+		const keptIndex = this.#entries.findIndex((entry, index) => index < compactionIndex && entry.id === keptId);
+		return keptIndex >= 0 ? keptIndex : compactionIndex;
 	}
 
 	getSessionTitleCard(): any {
@@ -4404,7 +4467,11 @@ export class SessionManager {
 				child.parentId = leafId;
 				leafId = child.id;
 			}
+			const removedIndex = this.#entries.findIndex(candidate => candidate.id === entryId);
 			this.#entries = this.#entries.filter(candidate => candidate.id !== entryId);
+			// Dropping an entry before the segment boundary shifts it down; dropping
+			// the boundary entry leaves the index on its successor.
+			if (removedIndex >= 0 && removedIndex < this.#segmentStartIndex) this.#segmentStartIndex--;
 			this.#index.rebuild(this.#entries);
 			if (entry.type === "message" && entry.message.role === "assistant") {
 				const { api, provider, model, usage, stopReason, errorMessage } = entry.message;
@@ -4519,6 +4586,9 @@ export class SessionManager {
 
 		this.#header = header;
 		this.#entries = [...entriesToKeep, ...labels];
+		// A fork is a new session file and must be self-contained: it carries the
+		// whole branch, not just the source's current segment tail.
+		this.#segmentStartIndex = 0;
 		this.#sessionId = newSessionId;
 		this.#taskSiblingCandidate = undefined;
 		this.#sessionName = header.title;

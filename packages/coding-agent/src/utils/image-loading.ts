@@ -13,6 +13,7 @@ import type { Context, ImageContent, Message, Model, ProviderPayload, TextConten
 import { rasterizeSvg } from "@linxiraos/pi-natives";
 import { currentTheme } from "@linxiraos/pi-tui/theme/runtime";
 import type { Theme } from "@linxiraos/pi-tui/theme/contract";
+import { registerMemoryCache } from "@linxiraos/pi-tui/memory-caches";
 import { prepareSvg } from "../ui/transcript/figures/svg";
 import { $which, isRecord, logger, readImageMetadata } from "@linxiraos/pi-utils";
 import { LRUCache } from "@linxiraos/pi-utils/lru";
@@ -32,6 +33,39 @@ const modelBoundaryImageCache = new LRUCache<string, NormalizedImagePayload | nu
 	sizeCalculation: payload => Math.max(1, payload?.data.length ?? 1),
 });
 const modelBoundaryImageNormalizations = new Map<string, Promise<NormalizedImagePayload | null>>();
+/**
+ * Bumped by {@link resetImageNormalizationCaches}. A normalization that was
+ * in flight across a reset still resolves for its caller but must not put the
+ * payload back into the cache the reset just emptied.
+ */
+let normalizationGeneration = 0;
+
+function imageNormalizationCacheStats(): { name: string; entries: number; bytes: number } {
+	return {
+		name: "image-normalization",
+		entries: modelBoundaryImageCache.size + modelBoundaryImageNormalizations.size,
+		bytes: modelBoundaryImageCache.calculatedSize,
+	};
+}
+
+/**
+ * Drop normalized model-boundary image payloads (base64 copies of resized
+ * images) and the in-flight normalization map. The payloads are derived;
+ * normalizing the same image again is correct, just slower.
+ */
+export function resetImageNormalizationCaches(): { name: string; entries: number; bytes: number } {
+	const released = imageNormalizationCacheStats();
+	normalizationGeneration++;
+	modelBoundaryImageCache.clear();
+	modelBoundaryImageNormalizations.clear();
+	return released;
+}
+
+registerMemoryCache({
+	name: "image-normalization",
+	stats: imageNormalizationCacheStats,
+	reset: resetImageNormalizationCaches,
+});
 const UNDECODABLE_STB_IMAGE_OMISSION_TEXT = "[image omitted: WebP could not be decoded for this model]";
 
 function createUndecodableStbImageOmission(): TextContent {
@@ -86,7 +120,8 @@ async function memoizedStbImageNormalization(
 
 	let pending = modelBoundaryImageNormalizations.get(key);
 	if (!pending) {
-		pending = resizeImage(image, { ...resize, excludeWebP: true })
+		const generation = normalizationGeneration;
+		const created: Promise<NormalizedImagePayload | null> = resizeImage(image, { ...resize, excludeWebP: true })
 			.then(resized => {
 				if (resized.mimeType === "image/webp" || hasWebPMagic(resized.data)) {
 					throw new Error("Image normalization retained WebP for an STB-backed model");
@@ -98,11 +133,18 @@ async function memoizedStbImageNormalization(
 				return null;
 			})
 			.then(payload => {
-				modelBoundaryImageCache.set(key, payload);
+				// A shed may have emptied the cache while this image was decoding;
+				// returning the payload to the caller is safe, re-pinning it is not.
+				if (generation === normalizationGeneration) modelBoundaryImageCache.set(key, payload);
 				return payload;
 			})
-			.finally(() => modelBoundaryImageNormalizations.delete(key));
-		modelBoundaryImageNormalizations.set(key, pending);
+			.finally(() => {
+				// A reset may have dropped this promise and a later call may have
+				// installed its own; only remove the entry this promise created.
+				if (modelBoundaryImageNormalizations.get(key) === created) modelBoundaryImageNormalizations.delete(key);
+			});
+		pending = created;
+		modelBoundaryImageNormalizations.set(key, created);
 	}
 	const normalized = await pending;
 	return normalized ? { ...image, ...normalized } : null;
