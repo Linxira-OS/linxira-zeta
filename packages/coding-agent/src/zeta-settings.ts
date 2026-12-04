@@ -6,9 +6,10 @@
  * metadata.
  */
 import { effect, register } from "./config/registry";
-import { type ZetaLanguage, setLanguage } from "./i18n";
+import { LANGUAGE_TAGS, setLanguage } from "./i18n";
 
-const LANGUAGE_VALUES = ["en", "zh"] as const satisfies readonly ZetaLanguage[];
+/** The registry enum follows the catalogue tags so they cannot drift apart. */
+const LANGUAGE_VALUES = LANGUAGE_TAGS;
 
 /** UI and automatic-name language; system prompts remain English. */
 export const cfgLanguage = register({

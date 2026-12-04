@@ -5,6 +5,7 @@ import { AgentService } from "@/app/store/services";
 import { waveEventSubscribeSingle } from "@/app/store/wps";
 import type { ChatStatus } from "ai";
 import { useEffect, useSyncExternalStore } from "react";
+import { syncLocaleFromAgentLanguage } from "../../i18n";
 import {
     type UseChatSendMessageType,
     type UseChatSetMessagesType,
@@ -312,6 +313,7 @@ export class AcpPanelChat {
                 sessionid: typeof result?.sessionid === "string" ? result.sessionid : target,
                 configoptions: result?.configoptions,
             });
+            this.applyAgentLanguage(this.config);
             this.configReady = true;
             this.setStatus("ready");
             this.emit();
@@ -669,8 +671,20 @@ export class AcpPanelChat {
             return;
         }
         this.config = next;
+        this.applyAgentLanguage(next);
         this.configReady = true;
         this.emit();
+    }
+
+    /**
+     * Follow the agent's language so a `/language` switch or an ACP
+     * `config_option_update` re-renders TSP chrome without a terminal restart.
+     * Unsupported values are ignored; the agent rejects them before they reach
+     * this snapshot.
+     */
+    private applyAgentLanguage(config: AcpPanelConfig): void {
+        const language = config.language?.currentValue;
+        if (language) syncLocaleFromAgentLanguage(language);
     }
 
     private buildPrompt(parts: WaveUIMessagePart[]): string {

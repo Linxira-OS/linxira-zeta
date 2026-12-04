@@ -725,6 +725,8 @@ describe("ACP agent", () => {
 			const created = await harness.agent.newSession({ cwd: harness.cwdA, mcpServers: [] });
 			const language = created.configOptions?.find(option => option.id === "language");
 			expect(language).toMatchObject({ type: "select", currentValue: "en" });
+			if (language?.type !== "select") throw new Error("expected a language select option");
+			expect(language.options.map(option => option.value)).toEqual(["en", "zh"]);
 
 			await harness.agent.setSessionConfigOption({
 				sessionId: created.sessionId,
@@ -742,6 +744,33 @@ describe("ACP agent", () => {
 					? update.update.configOptions.find(option => option.id === "language")
 					: undefined;
 			expect(updatedLanguage).toMatchObject({ type: "select", currentValue: "zh" });
+
+			// The terminal sends BCP-47; accept it and normalize the advertised value.
+			await harness.agent.setSessionConfigOption({
+				sessionId: created.sessionId,
+				configId: "language",
+				value: "zh-CN",
+			});
+			expect(currentLanguage()).toBe("zh");
+		} finally {
+			setLanguage("en");
+			await harness.agent.dispose();
+		}
+	});
+
+	it("rejects an unsupported ACP language value without changing the catalogue", async () => {
+		setLanguage("en");
+		const harness = await createHarness();
+		try {
+			const created = await harness.agent.newSession({ cwd: harness.cwdA, mcpServers: [] });
+			await expect(
+				harness.agent.setSessionConfigOption({
+					sessionId: created.sessionId,
+					configId: "language",
+					value: "fr",
+				}),
+			).rejects.toThrow("Unsupported language: fr (supported: en, zh)");
+			expect(currentLanguage()).toBe("en");
 		} finally {
 			setLanguage("en");
 			await harness.agent.dispose();
@@ -3710,6 +3739,34 @@ describe("ACP agent", () => {
 
 		harness.abortController.abort();
 		await Bun.sleep(0);
+	});
+
+	it("pushes the language config update when /language changes the catalogue", async () => {
+		setLanguage("en");
+		const harness = await createHarness();
+		try {
+			const created = await harness.agent.newSession({ cwd: harness.cwdA, mcpServers: [] });
+			await harness.agent.prompt({
+				sessionId: created.sessionId,
+				prompt: [{ type: "text", text: "/language zh" }],
+			});
+			expect(currentLanguage()).toBe("zh");
+			const update = harness.updates.findLast(
+				notification =>
+					notification.sessionId === created.sessionId &&
+					notification.update.sessionUpdate === "config_option_update",
+			);
+			const language =
+				update?.update.sessionUpdate === "config_option_update"
+					? update.update.configOptions.find(option => option.id === "language")
+					: undefined;
+			expect(language).toMatchObject({ type: "select", currentValue: "zh" });
+		} finally {
+			setLanguage("en");
+			harness.abortController.abort();
+			await Bun.sleep(0);
+			await harness.agent.dispose();
+		}
 	});
 
 	it("executes force builtins and forwards remaining prompt text", async () => {

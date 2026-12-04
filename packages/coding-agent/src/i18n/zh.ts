@@ -122,7 +122,6 @@ export const zh = {
 	setupThemeSwatchError: "错误",
 	setupThemeSwatchAccent: "强调",
 	setupProviderUnavailable: "服务商设置不可用。",
-	cmdEnglish: "英语",
 	cmdSetTheCLIDisplayLanguage: "设置 CLI 界面语言",
 	cmdOpenSessionLocalFileInEditor:
 		"\u5728 $EDITOR \u4e2d\u6253\u5f00\u4f1a\u8bdd local:// \u6587\u4ef6\uff08\u672a\u7ed9\u51fa\u540d\u79f0\u65f6\u5f39\u51fa\u9009\u62e9\u5668\uff09",

@@ -9,7 +9,7 @@ import { runTeamSessionCommand } from "../team/session-commands";
 import { createActiveTeamHubSource } from "../vibe/team-hub-data";
 import { cfgLanguage } from "../zeta-settings";
 import { cfgSessionTimeInjectEvery, cfgTrackingEnabled } from "../tools/settings";
-import { currentLanguage, LANGUAGE_TAGS, M, setLanguage, type ZetaLanguage } from "../i18n";
+import { currentLanguage, LANGUAGE_TAGS, languageLabel, M, setLanguage, type ZetaLanguage } from "../i18n";
 import indexTemplate from "../prompts/tracking/index-template.md" with { type: "text" };
 import { TRACKING_TOGGLE_NOTICE_TYPE } from "../session/todo-tracker";
 import { readTrackingActionRows } from "../tools/tracking-actions-log";
@@ -284,22 +284,15 @@ export const BUILTIN_ZETA_SLASH_COMMANDS: ReadonlyArray<SlashCommandSpec> = [
 		description: () => M.cmdLanguage,
 		icon: "globe",
 		acpDescription: () => M.cmdSetTheCLIDisplayLanguage,
-		acpInputHint: "[en|zh]",
-		subcommands: [
-			{ name: "en", description: () => M.cmdEnglish },
-			{ name: "zh", description: () => M.languageZhLabel },
-		],
+		acpInputHint: `[${LANGUAGE_TAGS.join("|")}]`,
+		subcommands: LANGUAGE_TAGS.map(tag => ({ name: tag, description: () => languageLabel(tag) })),
 		allowArgs: true,
 		handle: async (command, runtime) => {
 			const arg = command.args.trim().toLowerCase();
 			if (!arg) {
 				const rows = [
 					M.languageCurrentFmt.replace("%s", currentLanguage()),
-					...LANGUAGE_TAGS.map(tag =>
-						M.languageListRowFmt
-							.replace("%s", tag)
-							.replace("%s", tag === "en" ? M.languageEnLabel : M.languageZhLabel),
-					),
+					...LANGUAGE_TAGS.map(tag => M.languageListRowFmt.replace("%s", tag).replace("%s", languageLabel(tag))),
 				].join("\n");
 				await runtime.output(rows);
 				return commandConsumed();
@@ -314,6 +307,9 @@ export const BUILTIN_ZETA_SLASH_COMMANDS: ReadonlyArray<SlashCommandSpec> = [
 			// (ACP's available_commands_update, RPC) pick up the new locale —
 			// the same contract /mcp reload and /reload-plugins honour.
 			await runtime.refreshCommands?.();
+			// The `language` config option changed outside `session/set_config_option`;
+			// push it so ACP clients (and the TSP chrome) follow without a restart.
+			await runtime.notifyConfigChanged?.();
 			await runtime.output(M.languageChangedFmt.replace("%s", tag));
 			return commandConsumed();
 		},
@@ -322,11 +318,7 @@ export const BUILTIN_ZETA_SLASH_COMMANDS: ReadonlyArray<SlashCommandSpec> = [
 			if (!arg) {
 				const rows = [
 					M.languageCurrentFmt.replace("%s", currentLanguage()),
-					...LANGUAGE_TAGS.map(tag =>
-						M.languageListRowFmt
-							.replace("%s", tag)
-							.replace("%s", tag === "en" ? M.languageEnLabel : M.languageZhLabel),
-					),
+					...LANGUAGE_TAGS.map(tag => M.languageListRowFmt.replace("%s", tag).replace("%s", languageLabel(tag))),
 				].join("\n");
 				runtime.ctx.showStatus(rows);
 				runtime.ctx.composer.setText("");

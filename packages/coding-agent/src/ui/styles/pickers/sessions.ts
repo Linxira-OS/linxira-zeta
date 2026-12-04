@@ -187,7 +187,7 @@ function listRows(
 		const from = rows.length;
 		if (grouped) {
 			let facts = rowWidth >= 40 ? dim(row.age) : "";
-			if (row.current && rowWidth >= 52) facts += ` ${dot} ${theme.style("accent", "current")}`;
+			if (row.current && rowWidth >= 52) facts += ` ${dot} ${theme.style("accent", M.resumeCurrentLabel)}`;
 			const label = truncate(row.title || row.first, Math.max(0, room - visibleWidth(facts) - 2));
 			const left = `${lead}${pin}${selected ? theme.style("strong", label) : label}`;
 			targets[from] = { item: row.id };

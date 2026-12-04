@@ -1,6 +1,7 @@
 // Copyright 2026, Command Line Inc.
 // SPDX-License-Identifier: Apache-2.0
 
+import { acpConfigLanguage } from "@/app/aipanel/acp-panel-config";
 import { WaveAIModel } from "@/app/aipanel/waveai-model";
 import { BlockNodeModel } from "@/app/block/blocktypes";
 import { appHandleKeyDown } from "@/app/store/keymodel";
@@ -14,7 +15,16 @@ import { TerminalView } from "@/app/view/term/term";
 import { TermWshClient } from "@/app/view/term/term-wsh";
 import { VDomModel } from "@/app/view/vdom/vdom-model";
 import { WorkspaceLayoutModel } from "@/app/workspace/workspace-layout-model";
-import { getLocale, setLocale, t } from "../../../i18n";
+import {
+    getLocale,
+    LOCALES,
+    localeLabel,
+    setLocale,
+    syncLocaleFromAgentLanguage,
+    t,
+    type Locale,
+} from "../../../i18n";
+import { agentLanguageSyncError, applyAgentLanguage } from "./agent-language-sync";
 import {
     atoms,
     createBlock,
@@ -76,6 +86,7 @@ export class TermViewModel implements ViewModel {
     blockJobStatusAtom: jotai.PrimitiveAtom<BlockJobStatusData>;
     blockJobStatusVersionTs: number;
     blockJobStatusUnsubFn: () => void;
+    agentConfigUnsubFn: () => void;
     termBPMUnsubFn: () => void;
     termCursorUnsubFn: () => void;
     termCursorBlinkUnsubFn: () => void;
@@ -389,6 +400,18 @@ export class TermViewModel implements ViewModel {
                 this.termRef.current.setCursorBlink(globalStore.get(termCursorBlinkAtom) ?? false);
             }
         });
+        // Agent-rendered blocks publish their config here. Follow their language
+        // change so the TSP chrome/menu switches with `/language` or an ACP
+        // config update instead of waiting for a terminal restart.
+        this.agentConfigUnsubFn = waveEventSubscribeSingle({
+            eventType: "agent:config",
+            scope: WOS.makeORef("block", blockId),
+            handler: (event) => {
+                const data = event.data as { configoptions?: unknown } | undefined;
+                const language = acpConfigLanguage(data?.configoptions);
+                if (language) syncLocaleFromAgentLanguage(language);
+            },
+        });
     }
 
     getWebGlIconButton(get: jotai.Getter): IconButtonDecl | null {
@@ -535,6 +558,7 @@ export class TermViewModel implements ViewModel {
         DefaultRouter.unregisterRoute(makeFeBlockRouteId(this.blockId));
         this.shellProcStatusUnsubFn?.();
         this.blockJobStatusUnsubFn?.();
+        this.agentConfigUnsubFn?.();
         this.termBPMUnsubFn?.();
         this.termCursorUnsubFn?.();
         this.termCursorBlinkUnsubFn?.();
@@ -856,6 +880,32 @@ export class TermViewModel implements ViewModel {
         return menu;
     }
 
+    /** Switch the TSP locale and push it to the live agent session. */
+    selectLocale(locale: Locale): void {
+        if (locale === getLocale()) {
+            return;
+        }
+        setLocale(locale);
+        fireAndForget(() => this.syncAgentLocale(locale));
+    }
+
+    async syncAgentLocale(locale: Locale): Promise<void> {
+        const blockData = globalStore.get(this.blockAtom);
+        const result = await applyAgentLanguage(services.AgentService, {
+            blockId: this.blockId,
+            isAgentBlock: blockData?.meta?.controller === "agent",
+            locale,
+        });
+        const error = agentLanguageSyncError(result);
+        if (error) {
+            // Do not claim the agent followed: without a live session the next
+            // one would start in the old language.
+            modalsModel.pushModal("MessageModal", {
+                children: t("terminal.languageAgentNotApplied", { error }),
+            });
+        }
+    }
+
     getSettingsMenuItems(): ContextMenuItem[] {
         const fullConfig = globalStore.get(atoms.fullConfigAtom);
         const termThemes = fullConfig?.termthemes ?? {};
@@ -889,18 +939,14 @@ export class TermViewModel implements ViewModel {
         });
         const locale = getLocale();
         fullMenu.push({
-            label: `${t("terminal.language")}: ${locale === "zh-CN" ? t("terminal.languageZh") : t("terminal.languageEn")}`,
-            click: () => {
-                const next = getLocale() === "zh-CN" ? "en" : "zh-CN";
-                setLocale(next);
-                // Terminal and the agent are separate processes; keep the live ACP
-                // session in sync and persist the choice globally for new panes.
-                fireAndForget(() =>
-                    services.AgentService.SetConfigOption(this.blockId, "language", next === "zh-CN" ? "zh" : "en").catch(
-                        () => undefined
-                    )
-                );
-            },
+            label: `${t("terminal.language")}: ${localeLabel(locale)}`,
+            type: "submenu",
+            submenu: LOCALES.map((candidate) => ({
+                label: localeLabel(candidate),
+                type: "radio",
+                checked: candidate === locale,
+                click: () => this.selectLocale(candidate),
+            })),
         });
         fullMenu.push({ type: "separator" });
         fullMenu.push({

@@ -32,6 +32,17 @@ export const LANGUAGE_TAGS: readonly ZetaLanguage[] = ["en", "zh"];
 
 const CATALOGUES: Record<ZetaLanguage, Messages> = { en, zh };
 
+/**
+ * Catalogue key holding each language's display name. Adding a locale means
+ * adding its label key here (and the corresponding field in `messages.ts`,
+ * `en.ts`, and `zh.ts`), so `/language`, the settings menu, and the ACP config
+ * option cannot silently fall back to an English-only branch.
+ */
+const LANGUAGE_LABEL_KEYS: Record<ZetaLanguage, keyof Messages> = {
+	en: "languageEnLabel",
+	zh: "languageZhLabel",
+};
+
 const current = signal<ZetaLanguage>("en");
 let detected = false;
 
@@ -52,6 +63,26 @@ export const M: Messages = new Proxy(en, {
 export function currentLanguage(): ZetaLanguage {
 	ensureDetected();
 	return current();
+}
+
+/**
+ * Localized display name for a supported tag, in the active catalogue
+ * (`English` / `中文`, or `英语` / `中文` under zh). Use this instead of a
+ * two-branch `tag === "en" ? … : …` expression so a new locale is a data
+ * change, not a missed code path.
+ */
+export function languageLabel(tag: ZetaLanguage): string {
+	return M[LANGUAGE_LABEL_KEYS[tag]] as string;
+}
+
+/**
+ * Resolve an ACP/config value to a supported tag. Accepts the short tag
+ * (`zh`) and BCP-47/POSIX variants (`zh-CN`, `zh_CN.UTF-8`), so a terminal
+ * locale tag can drive the agent. Returns null for an unsupported language;
+ * callers must reject it visibly rather than fall back to English.
+ */
+export function resolveLanguageTag(value: string | null | undefined): ZetaLanguage | null {
+	return normalize(value ?? undefined) || null;
 }
 
 const languageListeners = new Set<() => void>();
