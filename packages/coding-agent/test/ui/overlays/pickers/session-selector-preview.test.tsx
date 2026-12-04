@@ -73,12 +73,12 @@ describe("session picker for Tern", () => {
 				((picker().c?.find(child => child.k === "kv")?.p?.items ?? []) as { k: { t: string }[] }[]).map(
 					item => item.k[0]!.t,
 				);
-			expect(facts()).toEqual(["Modified", "Size"]);
+			expect(facts()).toEqual(["Mode", "Last active", "JSON file size"]);
 			expect(picker().c?.some(child => child.k === "section")).toBe(false);
 			listing.resolve([complete]);
 			await listing.promise;
 			await Promise.resolve();
-			expect(facts()).toEqual(["Folder", "Modified", "Size"]);
+			expect(facts()).toEqual(["Mode", "Folder", "Last active", "JSON file size"]);
 			const conversation = picker().c?.find(child => child.k === "section");
 			expect(conversation?.p?.head).toBe("Conversation");
 			expect(conversation?.c?.map(child => child.p?.text)).toEqual(["first prompt", "last answer"]);
@@ -92,9 +92,9 @@ describe("session picker for Tern", () => {
 		const titled = mount({ projectName: "work", title: "Import Codex Session" });
 		const bare = mount({});
 		try {
-			expect(named.picker().p?.placeholder).toBe("Search sessions in work…");
-			expect(titled.picker().p?.placeholder).toBe("Search sessions…");
-			expect(bare.picker().p?.placeholder).toBe("Search sessions…");
+			expect(named.picker().p?.placeholder).toBe("Search conversations in work…");
+			expect(titled.picker().p?.placeholder).toBe("Search all conversations…");
+			expect(bare.picker().p?.placeholder).toBe("Search all conversations…");
 		} finally {
 			named.dispose();
 			titled.dispose();
