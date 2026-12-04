@@ -496,9 +496,11 @@ jobs:
            run: bun scripts/check-i18n-consistency.ts
          - name: i18n command-description guard
            run: bun scripts/check-i18n-commands.ts
+         - name: i18n contribution-guide guard
+           run: bun scripts/check-i18n-guide.ts
          # 同 GitHub：守卫自己的用例不跑，守卫就是注释。
          - name: Unit-test the i18n guards
-           run: bun test scripts/check-i18n-consistency.test.ts scripts/check-i18n-commands.test.ts
+           run: bun test scripts/check-i18n-consistency.test.ts scripts/check-i18n-commands.test.ts scripts/check-i18n-guide.test.ts
          # The desktop shell mirrors the CLI's serve-discovery decision module
          # (it has no workspace dependency), so the two decision matrices must
          # stay equal.
