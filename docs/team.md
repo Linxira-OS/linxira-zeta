@@ -1,10 +1,5 @@
 # Super Team foundation (legacy paths, database, rooms, work queue, and Hub)
 
-> **Retired collaboration model.** PM, Leader, coordinator, and Secretary
-> hierarchy is not the active Team architecture. It is retained only as legacy
-> Super Team data and CLI compatibility for migration. Active Team is a peer
-> graph of main sessions, rooms, workers, repositories, and worktrees; see
-> [Vibe and Team mode](./vibe-mode.md) and
 > **Retired collaboration model.** PM, Leader, and Secretary hierarchy is not
 > the active Team architecture. It is retained only as legacy Super Team data
 > and CLI compatibility for migration. Active Team is a peer graph of main
