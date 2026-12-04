@@ -8,7 +8,7 @@
  * comes back on submit. In the terminal each chip takes its own color from a
  * fixed palette.
  */
-import { registerBlob } from "@linxiraos/pi-tui/native/blobs";
+import { getBlob, registerBlob } from "@linxiraos/pi-tui/native/blobs";
 
 export type ChipKind = "paste" | "image" | "video";
 
@@ -51,7 +51,11 @@ interface DraftImageWithBlob extends DraftImage {
  */
 export function draftImageBlob(image: DraftImage): string {
 	const tagged = image as DraftImageWithBlob;
-	tagged[kBlob] ??= registerBlob(Buffer.from(image.data, "base64"), image.mimeType);
+	const cached = tagged[kBlob];
+	// The registry is byte-budgeted: a chip can outlive its bytes. Registering
+	// the same payload again restores the content address.
+	if (cached !== undefined && getBlob(cached) !== undefined) return cached;
+	tagged[kBlob] = registerBlob(Buffer.from(image.data, "base64"), image.mimeType);
 	return tagged[kBlob];
 }
 

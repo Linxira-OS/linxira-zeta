@@ -8,7 +8,7 @@
  */
 import type { JSXNode } from "@linxiraos/pi-tui";
 import { computed, createRoot, effect, type Reactive, read, signal } from "@linxiraos/pi-tui/reactive";
-import { registerBlob } from "@linxiraos/pi-tui/native/blobs";
+import { getBlob, registerBlob } from "@linxiraos/pi-tui/native/blobs";
 import type { TspImageProps } from "@linxiraos/pi-wire";
 import { readImageHeaderDimensions } from "../../../utils/image-resize";
 
@@ -19,15 +19,25 @@ export interface ImagePart {
 	readonly mimeType: string;
 }
 
+/** Image ids by content key; bounded like the registry, since old rows are never drawn again. */
 const blobIds = new Map<string, string>();
+const BLOB_ID_CACHE_MAX = 512;
 
-/** The blob id of a base64 payload (registered once). */
+/** The blob id of a base64 payload (registered once per live registry entry). */
 export function imageBlob(image: ImagePart): string {
 	const cacheKey = `${image.mimeType}:${image.data.length}:${Bun.hash(image.data)}`;
 	let id = blobIds.get(cacheKey);
-	if (id === undefined) {
+	// The registry evicts least-recently-used bytes; a message scrolled back
+	// into view names its id from this map, so re-register when the bytes are
+	// gone instead of painting a fallback forever.
+	if (id === undefined || getBlob(id) === undefined) {
 		id = registerBlob(Buffer.from(image.data, "base64"), image.mimeType);
+		blobIds.delete(cacheKey);
 		blobIds.set(cacheKey, id);
+		if (blobIds.size > BLOB_ID_CACHE_MAX) {
+			const oldest = blobIds.keys().next();
+			if (!oldest.done) blobIds.delete(oldest.value);
+		}
 	}
 	return id;
 }

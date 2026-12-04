@@ -1,11 +1,19 @@
 /**
- * Bounded TUI memory soak.
+ * Bounded TUI memory soak against the current render stack.
  *
- * Scripted long session: large Markdown documents plus a transcript that keeps
- * adding and committing append-only blocks while the width cycles through a
- * resize sequence. Samples process RSS/heap and — on Windows only — the system
- * commit charge, because the v18 crashes died at the commit limit
+ * Scripted long session: large Markdown documents (with code fences and
+ * mermaid diagrams) render through `renderMarkdownFrame` at a cycling width
+ * while every block's bytes also enter the bounded native blob registry.
+ * Samples process RSS/heap and — on Windows only — the system commit charge,
+ * because the v18 crashes died at the commit limit
  * (`ERROR_COMMITMENT_LIMIT`, os error 1455), not at an RSS ceiling.
+ *
+ * The render path fills the same bounded caches a live TUI fills (Markdown
+ * blocks/lexer/mermaid, highlighted rows). Every `--shed-ms` the harness runs
+ * the real memory-shed cache reset (`resetMemoryCaches`) and records what it
+ * released; `--blob-budget-mib` pins the blob registry budget so its eviction
+ * is exercised too. The result reports retained cache/blob bytes after the
+ * final GC, which is the number that must stay bounded.
  *
  * The harness has no built-in threshold. Run it once on the runner class you
  * intend to gate, record the measured peak, then pass
@@ -31,12 +39,16 @@
  * `scripts/memory-soak-core.ts`.
  */
 
-import { Markdown } from "../packages/tui/src/components/markdown";
-import { TranscriptContainer } from "../packages/tui/src/chrome/transcript-container";
-import { loadTheme } from "../packages/tui/src/theme/loader";
-import { setThemeInstance } from "../packages/tui/src/theme/theme";
-import { getMarkdownTheme } from "../packages/tui/src/theme/tui-adapters";
-import type { Component } from "../packages/tui/src/tui";
+import {
+	blobRegistryStats,
+	clearBlobRegistry,
+	configureBlobRegistry,
+	DEFAULT_BLOB_REGISTRY_MAX_BYTES,
+	registerBlob,
+} from "@linxiraos/pi-tui/native/blobs";
+import { type MemoryCacheRelease, memoryCacheStats, resetMemoryCaches } from "@linxiraos/pi-tui/memory-caches";
+import { renderMarkdownFrame } from "@linxiraos/pi-tui/text/markdown/render";
+import { loadThemeSync } from "@linxiraos/pi-tui/theme/loader";
 import {
 	CommitChargeSampler,
 	type MemorySampleSnapshot,
@@ -50,49 +62,27 @@ export interface SoakOptions {
 	durationMs: number;
 	sampleIntervalMs: number;
 	commitIntervalMs: number;
+	/** How often to run the real memory-shed cache reset; 0 disables shedding. */
+	shedIntervalMs: number;
 	widths: readonly number[];
 	maxBlocks: number;
 	maxRssGrowthMiB?: number;
 	forceGc: boolean;
+	/** Native blob registry budget in bytes (default {@link DEFAULT_BLOB_REGISTRY_MAX_BYTES}). */
+	blobBudgetBytes: number;
 	platform?: NodeJS.Platform;
 }
 
 export interface SoakResult {
 	samples: MemorySampleSnapshot[];
 	summary: SoakSummary;
-	workload: { blocks: number; renders: number };
-}
-
-interface StableRow {
-	key: string;
-}
-
-/** One append-only block with several large rows, finalized on creation. */
-class SoakBlock implements Component {
-	readonly transcriptBlockMode = "appendOnly" as const;
-	readonly #lines: readonly string[];
-
-	constructor(index: number, rows: number) {
-		this.#lines = Array.from(
-			{ length: rows },
-			(_, row) => `${index}:${row} ${"soak tool output payload ".repeat(8)}`,
-		);
-	}
-
-	isTranscriptBlockFinalized(): boolean {
-		return true;
-	}
-
-	getTranscriptStableRows(): readonly StableRow[] {
-		return this.#lines.map((_, row) => ({ key: `${row}` }));
-	}
-
-	renderTranscriptStableRows(count: number): readonly string[] {
-		return this.#lines.slice(0, count);
-	}
-	render(): readonly string[] {
-		return this.#lines;
-	}
+	workload: { blocks: number; renders: number; sheds: number };
+	/** Aggregate of every real cache reset performed during the run. */
+	shed: { entries: number; bytes: number };
+	/** Caches retained after the final GC (their bounded steady state). */
+	caches: MemoryCacheRelease[];
+	/** Blob registry retained after the final GC. */
+	blobs: { entries: number; bytes: number; maxBytes: number };
 }
 
 function parseNumberFlag(argv: readonly string[], name: string, fallback: number): number {
@@ -111,22 +101,50 @@ function parseStringFlag(argv: readonly string[], name: string): string | undefi
 	return undefined;
 }
 
-/**
- * Run for `durationMs`, admitting at most `maxBlocks` semantic blocks while
- * continuing resize/render passes after that cap. Returns samples and counters.
- */
+/** A Markdown document with a code fence and, every so often, a mermaid diagram. */
+function soakDocument(index: number, width: number): string {
+	const language = index % 2 === 0 ? "ts" : "json";
+	const code =
+		language === "ts"
+			? Array.from({ length: 24 }, (_, line) => `const value${line} = "soak ${index}:${line}";`).join("\n")
+			: JSON.stringify(
+					Array.from({ length: 24 }, (_, line) => ({ index, line, text: "soak tool output payload ".repeat(8) })),
+					null,
+					2,
+				);
+	const paragraphs = Array.from(
+		{ length: 40 },
+		(_, paragraph) =>
+			`## Block ${index} paragraph ${paragraph}\n\n${"soak markdown payload ".repeat(60)}` +
+			(paragraph === 3 ? `\n\n\`\`\`${language}\n${code}\n\`\`\`` : ""),
+	).join("\n\n");
+	// Rendering a mermaid diagram is expensive; exercise that cache, not the CPU
+	// limit, on a sparse cadence.
+	const mermaid =
+		index % 32 === 0
+			? `\n\n\`\`\`mermaid\ngraph TD\n  A[block ${index}] --> B[width ${width}]\n  B --> C[done]\n\`\`\``
+			: "";
+	return `${paragraphs}${mermaid}`;
+}
+
+/** Run for `durationMs`, rendering and shedding until the deadline. Returns samples and counters. */
 export async function runSoak(options: SoakOptions): Promise<SoakResult> {
-	setThemeInstance(await loadTheme("dark"));
-	const theme = getMarkdownTheme();
-	const container = new TranscriptContainer();
+	const theme = loadThemeSync("dark");
 	const platform = options.platform ?? process.platform;
 	const samples: MemorySampleSnapshot[] = [];
 	const startedAt = Bun.nanoseconds();
+	configureBlobRegistry({ maxBytes: options.blobBudgetBytes });
+	clearBlobRegistry();
+	resetMemoryCaches();
 
 	let blocks = 0;
 	let renders = 0;
+	let sheds = 0;
+	let shedEntries = 0;
+	let shedBytes = 0;
 	let nextSampleAt = 0;
 	let nextCommitAt = 0;
+	let nextShedAt = options.shedIntervalMs;
 	let nextYieldAt = 0;
 	const commitSampler =
 		platform === "win32" ? new CommitChargeSampler(() => readWindowsCommitBytes(platform)) : undefined;
@@ -142,36 +160,38 @@ export async function runSoak(options: SoakOptions): Promise<SoakResult> {
 		samples.push(sampleProcessMemory((Bun.nanoseconds() - startedAt) / 1_000_000, commitSampler?.bytes));
 	};
 
+	const shed = (): void => {
+		for (const released of resetMemoryCaches()) {
+			shedEntries += released.entries;
+			shedBytes += released.bytes;
+		}
+		sheds++;
+	};
+
 	maybeSample(true);
 	for (;;) {
 		const elapsed = (Bun.nanoseconds() - startedAt) / 1_000_000;
 		if (elapsed >= options.durationMs) break;
-		const width = options.widths[(renders / 2) % options.widths.length]!;
-		const document = Array.from(
-			{ length: 40 },
-			(_, paragraph) => `## Block ${blocks} paragraph ${paragraph}\n\n${"soak markdown payload ".repeat(60)}`,
-		).join("\n\n");
-		// The module-level L2 cache retains this render; the local reference is dropped.
-		void new Markdown(document, 0, 0, theme).render(width);
+		const width = options.widths[renders % options.widths.length]!;
+		const source = soakDocument(blocks, width);
+		// Alternate streaming and settled renders: streaming populates the
+		// settled-head cache, a full render populates per-block rows.
+		const stream = renders % 2 === 1;
+		renderMarkdownFrame(source, width, { theme, stream });
 		renders++;
 
-		if (blocks < options.maxBlocks) {
-			container.addChild(new SoakBlock(blocks, 8));
-			blocks++;
-		}
-		container.render(width);
-		renders++;
+		registerBlob(new TextEncoder().encode(`${blocks}:${renders}:${"soak blob payload ".repeat(512)}`), "text/plain");
+		if (blocks < options.maxBlocks) blocks++;
 
-		if (blocks > 0 && blocks % 32 === 0) {
-			container.liveRowCount(width);
-			const batch = container.peekFlushBatch(width);
-			if (batch) container.acknowledgeFinalizedBatch(batch.id);
+		if (options.shedIntervalMs > 0 && elapsed >= nextShedAt) {
+			nextShedAt = elapsed + options.shedIntervalMs;
+			shed();
 		}
 		if (options.forceGc) Bun.gc(true);
 		maybeSample();
 
 		// Yield only while a commit probe is pending so its IO can finish without
-		// stalling the render loop; text rendering and samples keep running.
+		// stalling the render loop; rendering and samples keep running.
 		const afterRender = (Bun.nanoseconds() - startedAt) / 1_000_000;
 		if (commitSampler?.pending && afterRender >= nextYieldAt) {
 			nextYieldAt = afterRender + 100;
@@ -185,29 +205,40 @@ export async function runSoak(options: SoakOptions): Promise<SoakResult> {
 	return {
 		samples,
 		summary: summarizeSamples(samples, { maxRssGrowthMiB: options.maxRssGrowthMiB }),
-		workload: { blocks, renders },
+		workload: { blocks, renders, sheds },
+		shed: { entries: shedEntries, bytes: shedBytes },
+		caches: memoryCacheStats(),
+		blobs: blobRegistryStats(),
 	};
 }
 
 if (import.meta.main) {
 	const argv = Bun.argv.slice(2);
 	const requestedGrowth = parseNumberFlag(argv, "max-rss-growth-mib", Number.NaN);
+	const requestedBlobBudget = parseNumberFlag(argv, "blob-budget-mib", Number.NaN);
 	const options: SoakOptions = {
 		durationMs: Math.min(Math.max(parseNumberFlag(argv, "seconds", 180), 5), 600) * 1000,
 		sampleIntervalMs: Math.max(parseNumberFlag(argv, "sample-ms", 500), 50),
 		commitIntervalMs: Math.max(parseNumberFlag(argv, "commit-ms", 5000), 500),
+		shedIntervalMs: Math.max(parseNumberFlag(argv, "shed-ms", 15_000), 0),
 		widths: [80, 120, 60, 160, 100],
 		maxBlocks: Math.max(parseNumberFlag(argv, "blocks", 5000), 1),
 		maxRssGrowthMiB: Number.isFinite(requestedGrowth) ? requestedGrowth : undefined,
 		forceGc: argv.includes("--gc"),
+		blobBudgetBytes: Number.isFinite(requestedBlobBudget)
+			? Math.max(1, Math.floor(requestedBlobBudget * 1024 * 1024))
+			: DEFAULT_BLOB_REGISTRY_MAX_BYTES,
 	};
-	const { samples, summary, workload } = await runSoak(options);
+	const { samples, summary, workload, shed, caches, blobs } = await runSoak(options);
 	const peakSample = samples.reduce((peak, sample) => (sample.rssBytes > peak.rssBytes ? sample : peak), samples[0]!);
 	const output = {
 		enforced: summary.exceeded !== null,
 		options,
 		workload,
 		summary,
+		shed,
+		caches,
+		blobs,
 		peakSample,
 		samples,
 	};
