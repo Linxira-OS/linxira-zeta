@@ -1,12 +1,12 @@
 # Vibe mode
 
-Vibe mode turns the top-level interactive session into a **director** for persistent background worker sessions instead of letting it edit or execute commands itself. The director's active tools are reduced to `read`, optional parent-owned `todo`, and five worker-control tools. Workers do the searching, editing, running, and building; the director verifies their claims by reading touched files. The parent owns the main todo list; workers normally omit `todo`, except when their own prewalk handoff requires it.
+Vibe mode turns the top-level interactive session into a **director** for persistent background worker sessions instead of letting it edit or execute commands itself. The director's active tools are reduced to `read`, optional parent-owned `todo`, and six worker-control tools. Workers do the searching, editing, running, and building; the director verifies their claims by reading touched files. The parent owns the main todo list; workers normally omit `todo`, except when their own prewalk handoff requires it.
 
 ## Status
 
 | Mode | Status | Behavior |
 | ---- | ------ | -------- |
-| Coding `/vibe` | **IMPLEMENTED** | Hard Director. The active toolset is reduced to `read`, optional parent-owned `todo`, and `vibe_spawn/send/wait/kill/list`; `task`, `edit`, `write`, `bash`, `grep`, and `glob` are removed while the mode is on. |
+| Coding `/vibe` | **IMPLEMENTED** | Hard Director. The active toolset is reduced to `read`, optional parent-owned `todo`, and `vibe_spawn/send/goal/wait/kill/list`; `task`, `edit`, `write`, `bash`, `grep`, and `glob` are removed while the mode is on. |
 | Team mode | **PARTIAL** (ADR 0038) | `/team [on|off]` reuses Vibe worker tools, stable module roles and session-scoped tracking, with durable Team/mains rooms and TUI Hub/Studio projections. Entry-time tracking skeleton and canonical architecture summary/revision/hash enforcement remain incomplete. |
 
 Vibe is an execution/orchestration feature, not a Team role or an organization
@@ -103,6 +103,7 @@ The tier always selects the bundled `sonic` or `task` definition, not a same-nam
 | ------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `vibe_spawn` | `{ cli: "fast" | "good", role, prompt, lifecycle?, name? }`. `role` is a stable lowercase module slug (1-32 characters); `prompt` is this turn's assignment. Omitted names become `<role>-<generation>`; explicit names are sanitized and collision-suffixed. |
 | `vibe_send`  | `{ session, message }`. Steers a streaming turn at its next step; if a turn exists but cannot be steered, queues an automatic next turn; if idle/parked, starts the next turn immediately.           |
+| `vibe_goal`  | `{ session, op: "set" \| "get" \| "clear", objective?, token_budget? }`. Assigns, inspects, or clears a persistent goal on one direct worker. The worker enters goal mode in its own session; the goal is journaled in its child transcript and restored on idle park/revive. Nested and foreign workers reject. |
 | `vibe_wait`  | `{ sessions?, timeout? }`. Waits for the first watched turn to settle (all in-flight workers when omitted), default 30 seconds. It acknowledges settled jobs so their result is not delivered twice. |
 | `vibe_kill`  | `{ session }`. Cancels an in-flight turn, clears queued messages, releases the worker, and retains any initialized transcript at `history://<id>`.                                                   |
 | `vibe_list`  | `{}`. Lists sessions in spawn order with tier, state, turn/queue counts, resolved model, and recent activity.                                                                                        |
@@ -113,7 +114,7 @@ Several messages queued while one worker turn cannot be steered are joined into 
 
 ## Scope and failure behavior
 
-Worker ids are scoped to the owning agent and parent session; a worker from another scope is reported as unknown and cannot be controlled. Spawning requires the session async job manager. Spawn failures terminate the partial worker; failed lifecycle persistence can retain a dead record for mode-exit recovery. Turn failures self-deliver as failed job results, while a recoverable keep-alive worker returns to `idle` for another `vibe_send`. At turn settlement, a worker whose child session is no longer idle/parked in the same owner scope becomes `dead`. Sends reject stale or mismatched child-session identities rather than controlling another session.
+Worker ids are scoped to the owning agent and parent session; a worker from another scope is reported as unknown and cannot be controlled. A goal can only be assigned to a direct worker of the calling parent; nested and foreign workers reject. Spawning requires the session async job manager. Spawn failures terminate the partial worker; failed lifecycle persistence can retain a dead record for mode-exit recovery. Turn failures self-deliver as failed job results, while a recoverable keep-alive worker returns to `idle` for another `vibe_send`. At turn settlement, a worker whose child session is no longer idle/parked in the same owner scope becomes `dead`. Sends reject stale or mismatched child-session identities rather than controlling another session.
 
 ## Workflow
 
