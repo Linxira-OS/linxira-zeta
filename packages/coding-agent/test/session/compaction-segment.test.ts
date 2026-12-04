@@ -3,11 +3,21 @@ import * as fs from "node:fs/promises";
 import * as os from "node:os";
 import * as path from "node:path";
 import { SessionManager } from "../../src/session/session-manager";
+import { findSessionContinuation } from "../../src/session/session-listing";
 
 const dirs: string[] = [];
 afterEach(async () => {
 	for (const dir of dirs.splice(0)) await fs.rm(dir, { recursive: true, force: true });
 });
+
+function assistant(text: string, timestamp: number): never {
+	return {
+		role: "assistant",
+		content: [{ type: "text", text }],
+		stopReason: "stop",
+		timestamp,
+	} as never;
+}
 
 describe("compaction transcript segments", () => {
 	it("moves the next segment to a sibling and records continuationOf", async () => {
@@ -24,12 +34,7 @@ describe("compaction transcript segments", () => {
 		expect(nextFile).not.toBe(oldFile);
 		expect(manager.getSessionFile()).not.toBe(oldFile);
 		manager.appendMessage({ role: "user", content: "after compaction", timestamp: Date.now() });
-		manager.appendMessage({
-			role: "assistant",
-			content: [{ type: "text", text: "continued" }],
-			stopReason: "stop",
-			timestamp: Date.now(),
-		} as never);
+		manager.appendMessage(assistant("continued", Date.now()));
 		manager.flushSync();
 		const lines = (await fs.readFile(nextFile!, "utf8"))
 			.split("\n")
@@ -38,5 +43,95 @@ describe("compaction transcript segments", () => {
 		const header = lines.find(line => line.type === "session");
 		expect(header?.continuationOf).toBe(oldId);
 		await manager.close?.();
+	});
+
+	it("writes only the post-compaction tail and leaves the old segment intact", async () => {
+		const dir = await fs.mkdtemp(path.join(os.tmpdir(), "zeta-segment-tail-"));
+		dirs.push(dir);
+		const manager = SessionManager.create(dir, dir);
+		const oldId = manager.getSessionId();
+		const oldFile = manager.getSessionFile();
+		if (!oldFile) throw new Error("Expected a session file");
+		let clock = Date.now();
+
+		for (let index = 0; index < 24; index++) {
+			manager.appendMessage({
+				role: "user",
+				content: `discarded-prefix-${index} ${"D".repeat(2048)}`,
+				timestamp: ++clock,
+			});
+		}
+		const retainedId = manager.appendMessage({
+			role: "user",
+			content: `retained-tail marker ${"R".repeat(256)}`,
+			timestamp: ++clock,
+		});
+		manager.appendMessage(assistant("pre-compaction answer", ++clock));
+		await manager.flush();
+
+		const compactionId = manager.appendCompaction("compaction summary marker", undefined, retainedId, 50_000);
+		await manager.flush();
+		const oldBytes = await fs.readFile(oldFile, "utf8");
+		const oldSize = Buffer.byteLength(oldBytes, "utf8");
+
+		const nextFile = manager.segmentAfterCompaction();
+		if (!nextFile) throw new Error("Expected a sibling segment");
+		manager.appendMessage({ role: "user", content: "post-compaction marker", timestamp: ++clock });
+		manager.appendMessage(assistant("continued after the segment", ++clock));
+		manager.flushSync();
+
+		const lines = (await fs.readFile(nextFile, "utf8"))
+			.split("\n")
+			.filter(Boolean)
+			.map(line => JSON.parse(line));
+		const headerIndex = lines.findIndex(line => line.type === "session");
+		expect(headerIndex).toBeGreaterThanOrEqual(0);
+		const header = lines[headerIndex]!;
+		expect(header.id).not.toBe(oldId);
+		expect(header.parentSession).toBe(oldId);
+		expect(header.continuationOf).toBe(oldId);
+
+		// The new file starts at the compaction's retained boundary: the whole
+		// discarded prefix exists only in the previous segment.
+		const entries = lines.slice(headerIndex + 1);
+		const serialized = JSON.stringify(entries);
+		expect(serialized).not.toContain("discarded-prefix-");
+		expect(serialized).toContain("retained-tail marker");
+		expect(serialized).toContain("compaction summary marker");
+		expect(serialized).toContain("post-compaction marker");
+		expect(serialized).toContain("continued after the segment");
+		expect(entries[0]?.id).toBe(retainedId);
+		expect(entries.some(entry => entry.id === compactionId)).toBe(true);
+
+		// The live journal keeps the prefix for context/stats; only persistence is
+		// segmented.
+		const live = JSON.stringify(manager.getEntries());
+		expect(live).toContain("discarded-prefix-0");
+		expect(live).toContain("discarded-prefix-23");
+
+		// The old file remains the previous segment, untouched by later writes.
+		expect(await fs.readFile(oldFile, "utf8")).toBe(oldBytes);
+		const newSize = (await fs.stat(nextFile)).size;
+		expect(newSize).toBeLessThan(oldSize / 4);
+
+		// Resume-by-old-file follows the continuation to the new segment.
+		const continuation = await findSessionContinuation(oldFile);
+		expect(continuation?.session.path).toBe(nextFile);
+
+		// The segment is self-contained enough to open: it keeps the compaction
+		// summary and its retained tail, and never resurrects the discarded
+		// prefix from the live journal.
+		const resumed = await SessionManager.open(nextFile, dir);
+		try {
+			const reopened = JSON.stringify(resumed.getEntries());
+			expect(reopened).not.toContain("discarded-prefix-");
+			expect(reopened).toContain("retained-tail marker");
+			expect(reopened).toContain("compaction summary marker");
+			expect(resumed.getBranch().some(entry => entry.type === "compaction")).toBe(true);
+		} finally {
+			await resumed.close();
+		}
+
+		await manager.close();
 	});
 });
