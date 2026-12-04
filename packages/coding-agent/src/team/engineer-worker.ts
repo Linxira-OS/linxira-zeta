@@ -65,9 +65,6 @@ async function engineerContext(
 			"Task worker is available only in an engineer worktree (worktrees/<repo>/<pm>/<engineer>/home).",
 		);
 	}
-	if (session.getLeadModeState()?.enabled) {
-		throw new TeamError("Exit Lead mode before starting an engineer task worker.");
-	}
 	const db = new TeamDb(dbPath);
 	try {
 		const team = db.getTeamByRoot(entry.teamRoot);

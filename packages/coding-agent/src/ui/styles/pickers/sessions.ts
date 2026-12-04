@@ -45,7 +45,7 @@ export type SessionsLookRow =
 			readonly status?: string;
 			/** Primary Normal/Vibe/Team label; every resumable session carries one. */
 			readonly mode: SessionMode;
-			/** Secondary Plan/Goal/Lead annotation, never a substitute for the primary mode. */
+			/** Secondary Plan/Goal annotation, never a substitute for the primary mode. */
 			readonly modeDetail?: SessionModeDetail;
 			readonly fork: boolean;
 			/** The session's folder; empty when the picker does not show folders. */
@@ -106,15 +106,13 @@ export function sessionModeLabel(mode: SessionMode | undefined): string {
 	}
 }
 
-/** The secondary Plan/Goal/Lead annotation, when the journal snapshot recorded one. */
+/** The secondary Plan/Goal annotation, when the journal snapshot recorded one. */
 export function sessionModeDetailLabel(detail: SessionModeDetail | undefined): string | undefined {
 	switch (detail) {
 		case "plan":
 			return M.ssModePlan;
 		case "goal":
 			return M.ssModeGoal;
-		case "lead":
-			return M.ssModeLead;
 		default:
 			return undefined;
 	}

@@ -173,14 +173,12 @@ export function serviceTierForModel(
 /**
  * Vibe/Team role targets share the model-control surface with named agents.
  * The role is the zero-migration default when no `modelAgents` entry exists:
- * `worker` runs the generic `task` selector, `reviewer` the `slow` role, and
- * the PM the `default` role, matching the bundled agent frontmatter.
+ * `worker` runs the generic `task` selector and `reviewer` the `slow` role,
+ * matching the bundled agent frontmatter.
  */
 export const TEAM_MODEL_TARGETS = {
 	worker: "task",
 	reviewer: "slow",
-	secretary: "task",
-	pm: "default",
 } as const;
 export type TeamModelTarget = keyof typeof TEAM_MODEL_TARGETS;
 export const TEAM_MODEL_TARGET_IDS: readonly TeamModelTarget[] = Object.keys(TEAM_MODEL_TARGETS) as TeamModelTarget[];
@@ -361,7 +359,7 @@ export function resolveModelTargetIdentity(
 	};
 }
 
-/** Resolve a Vibe/Team target (`worker`, `reviewer`, `secretary`, `pm`). */
+/** Resolve a Vibe/Team target (`worker`, `reviewer`). */
 export function resolveTeamModelTarget(
 	settings: Settings,
 	target: TeamModelTarget,

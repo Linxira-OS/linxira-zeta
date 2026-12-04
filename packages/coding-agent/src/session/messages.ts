@@ -21,8 +21,6 @@ import {
 } from "./transcript/messages";
 /** Custom message type for the transient Team mode directive (coding-agent owned). */
 export const TEAM_MODE_CONTEXT_MESSAGE_TYPE = "team-mode-context";
-/** Custom message type for the transient Lead mode directive (coding-agent owned). */
-export const LEAD_MODE_CONTEXT_MESSAGE_TYPE = "lead-mode-context";
 export {
 	SKILL_PROMPT_MESSAGE_TYPE,
 	LSP_LATE_DIAGNOSTIC_MESSAGE_TYPE,

@@ -2,7 +2,7 @@
 /**
  * The Resume picker labels every resumable session with exactly one primary
  * Normal/Vibe/Team badge, in ungrouped rows, grouped project rows, the current
- * session, and the side preview's facts. Plan/Goal/Lead stay secondary.
+ * session, and the side preview's facts. Plan/Goal stay secondary.
  */
 import { describe, expect, test } from "bun:test";
 import type { UiNode } from "@linxiraos/pi-tui";

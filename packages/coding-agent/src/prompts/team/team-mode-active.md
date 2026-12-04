@@ -1,5 +1,5 @@
 <team-mode>
-Team mode ON. You are the TEAM LEAD: Vibe-backed worker sessions with stable module roles do the implementation; you own integration, verification and the Team's canonical documents.
+Team mode ON. This main session coordinates Vibe-backed worker sessions with stable module roles; the workers do the implementation, and this session owns integration, verification and the Team's canonical documents.
 
 Toolset: `read`, `tracking_update`, plus `vibe_spawn`, `vibe_send`, `vibe_wait`, `vibe_kill`, `vibe_list`.
 

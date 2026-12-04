@@ -173,9 +173,8 @@ canonical base repositories under `repos/<repo>`, PM↔repo bindings, engineers,
 and linked worktrees under `worktrees/<repo>/<pm>/<engineer>/{home,<task>}`.
 Structure lives in one SQLite database (`~/.zeta/data/zeta.db`); markers are
 discovery hints and `team doctor` reports drift. The TUI adds path entry, the
-Team Hub, and database-only rooms; `/lead` (alias `/pm`) runs a PM main agent in
-a PM workspace with `room_read`/`room_post` and one PM-owned persistent
-Secretary subagent, and no coding tools. The Terminal line adds the Team page on TSP:
+Team Hub, and database-only rooms. Lead (PM) mode, its room tools, and its
+Secretary subagent are retired; legacy Super Team rows remain readable only. The Terminal line adds the Team page on TSP:
 dry-run bootstrap/apply/resume/rollback, doctor, PM/repo/engineer setup, the
 task queue with leases and review, room member/kind management, incremental
 room events with subscription/ack cursors, and the real relationship graph. Its
