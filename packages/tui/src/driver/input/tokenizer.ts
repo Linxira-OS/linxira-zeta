@@ -187,7 +187,7 @@ interface PasteState {
 export class InputTokenizer {
 	/** The kitty keyboard protocol is active: a bare ESC is always the head of a sequence. */
 	kitty = false;
-	/** The raw stream can carry win32-input-mode CSI key records; those in a paste body are decoded here. */
+	/** The raw stream carries win32-input-mode CSI key records (enabled, or leaked by a host); paste bodies decode them. */
 	win32 = false;
 	/** Whether the event loop was stalled (a multi-line burst is then batched typing, not a paste). */
 	isStalled: (() => boolean) | undefined;
@@ -802,6 +802,9 @@ export class InputTokenizer {
 				i = end;
 				continue;
 			}
+			// Only the raw stream decodes records here. The relay tokenizer gets bytes already
+			// decoded from records; re-decoding record-shaped text inside its paste would turn a
+			// literal record the user pasted into the key it spells.
 			const record = this.win32 ? readWin32PasteRecord(text, k) : null;
 			if (record) {
 				if (record.text) {

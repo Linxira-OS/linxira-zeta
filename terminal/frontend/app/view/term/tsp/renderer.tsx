@@ -83,6 +83,8 @@ interface RenderContext {
 	/** Ranges a `search: "bar"` picker draws in its own query bar instead of the editor. */
 	readonly queryRanges: ReadonlyMap<string, readonly [number, number]>;
 	readonly foreground?: TspNode;
+	/** The foreground is the true modal layer (or a modal overlay): it gates other regions' events. */
+	readonly modal: boolean;
 	readonly covered: ReadonlySet<string>;
 	readonly viewport?: number;
 	readonly conversation: boolean;
@@ -2299,8 +2301,15 @@ function reduceCompositionEnd(
 		return result;
 	}
 	// A frame that predates or points at the composition text is the guest
-	// catching up; it must not clobber what the IME just committed.
-	if (pending.text === base.text || pending.text === state.hostText || state.sent.includes(pending.text)) return result;
+	// catching up; it must not clobber what the IME just committed. `state.text`
+	// is the last preedit shown, which a stale host echo can also match.
+	if (
+		pending.text === base.text ||
+		pending.text === state.text ||
+		pending.text === state.hostText ||
+		state.sent.includes(pending.text)
+	)
+		return result;
 	return adoptHost(result, pending);
 }
 
@@ -4099,7 +4108,7 @@ function PickerView({ node, ctx, depth }: NodeProps) {
 			data-dragging={drag.dragging || undefined}
 			style={drag.style ? { ...dom.style, ...drag.style } : dom.style}
 			role="dialog"
-			aria-modal={ctx.foreground?.id === node.id || undefined}
+			aria-modal={ctx.modal && ctx.foreground?.id === node.id ? true : undefined}
 			aria-label={asString(props.title) || ctx.tt("tsp.role.picker")}
 			tabIndex={-1}
 			onKeyDown={event => {
@@ -6891,7 +6900,7 @@ export function TspSurface({
 	const pageDrag = usePanelDrag(closable === true && !conversation);
 	const viewport = asNumber(state?.viewport);
 	const groupTools = conversation && state?.toolCards !== "full";
-	const { laidOut, foreground, foregroundNodes, covered } = useMemo(() => {
+	const { laidOut, foreground, foregroundNodes, covered, modal } = useMemo(() => {
 		const roots = doc.rootIds.map(id => doc.nodes.get(id)).filter((node): node is TspNode => node !== undefined);
 		const laidOut = surfaceRoots(roots);
 		const layer = laidOut.find(node => node.id === "layer");
@@ -6905,10 +6914,51 @@ export function TspSurface({
 			: tail && dialogPath([tail], focusedId, false).length ? [main!, tail]
 			: dialogPath(laidOut.filter(node => !SURFACE_REGIONS[node.id] || node.id === "main" && !conversation), focusedId, false);
 		const foreground = path.at(-1);
+		// A dialog in `layer` is the surface's true modal layer; a modal overlay is
+		// one wherever it is described. Any other dialog (a docked settings sheet or
+		// picker) floats over live UI: it covers only its own region, never the dock
+		// and the composer. `covered` drives `inert`, so this distinction is what
+		// keeps a docked composer focusable.
+		const modal =
+			path[0]?.id === "layer" ||
+			path.some(node => node.kind === "overlay" && node.props.modal === true);
+		const region = path[0] && SURFACE_REGIONS[path[0].id] ? path[0] : undefined;
 		const covered = new Set<string>();
-		let siblings = laidOut;
-		for (const child of path) {
-			for (const sibling of siblings) if (sibling !== child) covered.add(sibling.id);
+		// Subtrees holding the composer (and the ancestors leading to it) are never
+		// inerted by a non-modal sheet: the user must be able to click and type in it.
+		const composerSubtrees = new Set<string>();
+		if (!modal) {
+			const pending = laidOut.map(node => ({ node, done: false }));
+			while (pending.length > 0) {
+				const { node, done } = pending.pop()!;
+				if (!done) {
+					pending.push({ node, done: true });
+					for (const child of node.children) pending.push({ node: child, done: false });
+				} else if (
+					isComposerRole(node.props.role) ||
+					node.children.some(child => composerSubtrees.has(child.id))
+				) {
+					composerSubtrees.add(node.id);
+				}
+			}
+		}
+		let siblings: readonly TspNode[] = laidOut;
+		let start = 0;
+		if (!modal) {
+			if (region?.id === "dock") {
+				// A sheet docked beside the composer shares its region; inerting the
+				// siblings would take the composer away. A docked sheet is non-modal.
+				start = path.length;
+			} else if (region) {
+				siblings = region.children;
+				start = 1;
+			}
+		}
+		for (let index = start; index < path.length; index++) {
+			const child = path[index]!;
+			for (const sibling of siblings) {
+				if (sibling !== child && !composerSubtrees.has(sibling.id)) covered.add(sibling.id);
+			}
 			siblings = child.children;
 		}
 		const foregroundNodes = new Set<string>();
@@ -6917,7 +6967,7 @@ export function TspSurface({
 			foregroundNodes.add(node.id);
 			for (const child of node.children) pending.push(child);
 		}
-		return { laidOut, foreground, foregroundNodes, covered };
+		return { laidOut, foreground, foregroundNodes, covered, modal };
 	}, [doc, focusedId, conversation]);
 	const canFocus = interactive && visible && focusEnabled;
 	const queryRanges = useMemo(() => collectPickerQueryRanges(doc), [doc]);
@@ -6928,7 +6978,10 @@ export function TspSurface({
 		() => ({
 			doc,
 			emit: interactive && visible && onEvent ? event => {
-				if (!foreground || foregroundNodes.has(event.id)) onEvent(event);
+				// A docked (non-modal) sheet leaves the rest of the surface live: inert
+				// already guards what it visually covers, while the composer's focus and
+				// edit events must still reach the guest.
+				if (!foreground || !modal || foregroundNodes.has(event.id)) onEvent(event);
 			} : NOOP_EMIT,
 			tt,
 			blobs: blobs ?? EMPTY_BLOBS,
@@ -6937,6 +6990,7 @@ export function TspSurface({
 			focusEnabled: canFocus,
 			onKeySequence: interactive && visible ? onKeySequence : undefined,
 			foreground,
+			modal,
 			covered,
 			conversation,
 			viewport,
@@ -6944,7 +6998,7 @@ export function TspSurface({
 			openAnnotator,
 			queryRanges,
 		}),
-		[doc, onEvent, tt, blobs, surfaceFeatures, focusedId, canFocus, interactive, visible, onKeySequence, foreground, foregroundNodes, covered, conversation, viewport, groupTools, openAnnotator, queryRanges],
+		[doc, onEvent, tt, blobs, surfaceFeatures, focusedId, canFocus, interactive, visible, onKeySequence, foreground, foregroundNodes, modal, covered, conversation, viewport, groupTools, openAnnotator, queryRanges],
 	);
 	const rootRef = useRef<HTMLDivElement | null>(null);
 	const directivesRef = useRef<Map<string, string>>(new Map());
@@ -6979,16 +7033,23 @@ export function TspSurface({
 	}, [hover]);
 
 	const foregroundId = foreground?.id;
+	// Only a true modal owns focus and pointer handling; a docked sheet leaves the
+	// composer live even while it is the foreground dialog.
+	const modalForeground = modal ? foreground : undefined;
+	const modalForegroundId = modalForeground?.id;
 	useLayoutEffect(() => {
 		const root = rootRef.current;
 		if (!canFocus || !root || !root.hasAttribute("tabindex")) return;
 		const active = document.activeElement;
-		const panel = foregroundId ? nodeElement(root, foregroundId) : null;
+		const panel = modalForegroundId ? nodeElement(root, modalForegroundId) : null;
 		if (panel ? panel.contains(active) : root.contains(active)) return;
+		// A non-modal sheet must not pull focus out of a live field (the composer):
+		// blurring and refocusing it hides the caret and can drop an IME composition.
+		if (!modal && active instanceof HTMLElement && active.closest(".tsp-field")) return;
 		const focused = focusedId ? nodeElement(root, focusedId) : null;
 		const target = focused && !focused.closest("[inert]") && focused.hasAttribute("tabindex") ? focused : root;
 		target.focus({ preventScroll: true });
-	}, [canFocus, foregroundId, focusedId]);
+	}, [canFocus, modal, modalForegroundId, focusedId]);
 
 	// A wire reveal/scroll op is a one-shot directive stored on its node. Act on
 	// each directive value once, so a re-render or unrelated host revision does
@@ -7250,7 +7311,7 @@ export function TspSurface({
 	}, [menu]);
 
 	const handlePointerOver = (event: ReactPointerEvent<HTMLDivElement>): void => {
-		if (foreground) return;
+		if (modalForeground) return;
 		const target = event.target instanceof Element ? event.target : null;
 		if (!target) return;
 		if (target.closest(".tsp-hovercard")) {
@@ -7304,8 +7365,8 @@ export function TspSurface({
 	const handlePointerDown = (event: ReactPointerEvent<HTMLDivElement>): void => {
 		const target = event.target instanceof Element ? event.target : null;
 		if (!target) return;
-		if (foreground) {
-			const panel = nodeElement(event.currentTarget, foreground.id);
+		if (modalForeground) {
+			const panel = nodeElement(event.currentTarget, modalForeground.id);
 			if (!panel?.contains(target)) event.preventDefault();
 			return;
 		}
@@ -7352,7 +7413,7 @@ export function TspSurface({
 	};
 
 	const handleContextMenu = (event: MouseEvent<HTMLDivElement>): void => {
-		if (foreground) return;
+		if (modalForeground) return;
 		const target = event.target instanceof Element ? event.target : null;
 		const host = target?.closest<HTMLElement>("[data-tsp-id]");
 		const nodeId = host?.getAttribute("data-tsp-id");
@@ -7385,13 +7446,13 @@ export function TspSurface({
 		if (!interactive || !visible || !onKeySequence || event.defaultPrevented || event.nativeEvent.isComposing) return;
 		const target = event.target;
 		if (!(target instanceof Element) || target.closest(".tsp-annotator-overlay, .tsp-context-menu")) return;
-		if (foreground) event.stopPropagation();
+		if (modalForeground) event.stopPropagation();
 		const { key, ctrlKey, altKey, shiftKey, metaKey, repeat } = event;
 		const lower = key.toLowerCase();
 		const plain = !ctrlKey && !altKey && !metaKey;
-		if (foreground && key === "Tab") {
+		if (modalForeground && key === "Tab") {
 			const root = event.currentTarget;
-			const panel = nodeElement(root, foreground.id);
+			const panel = nodeElement(root, modalForeground.id);
 			const controls = [...(panel?.querySelectorAll<HTMLElement>(CONTROL_SELECTOR) ?? [])].filter(control =>
 				control.tabIndex >= 0 && !control.matches(":disabled") && control.getClientRects().length > 0,
 			);
@@ -7440,7 +7501,7 @@ export function TspSurface({
 			return;
 		}
 		if (!editable && (key === "Tab" || (target.closest(CONTROL_SELECTOR) && plain && (key === "Enter" || key === " ")))) return;
-		if (!foreground && (ctrlKey || altKey || metaKey) && appHandleKeyDown(adaptFromReactOrNativeKeyEvent(event.nativeEvent))) {
+		if (!modalForeground && (ctrlKey || altKey || metaKey) && appHandleKeyDown(adaptFromReactOrNativeKeyEvent(event.nativeEvent))) {
 			event.preventDefault();
 			event.stopPropagation();
 			return;
