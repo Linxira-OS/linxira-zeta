@@ -221,6 +221,9 @@ export class Shell {
 			...(options.version ? { version: options.version } : {}),
 			onKey: key => (options.onKey?.(key) ?? false) || this.#globalKeys.toReversed().some(handler => handler(key)),
 			intercept: event => this.#intercept(event, this.#interceptors.length - 1),
+			// Keys and pastes land on the home control when the focused node was disposed
+			// or another renderer owns it, instead of falling off the focus path.
+			home: () => this.#home,
 			...(options.native === undefined ? {} : { native: options.native }),
 			...(options.driver ? { driver: options.driver } : {}),
 			...(options.frameInterval !== undefined ? { frameInterval: options.frameInterval } : {}),

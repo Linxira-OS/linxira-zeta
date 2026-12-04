@@ -1662,15 +1662,44 @@ export class Composer {
 
 	// ─── Input ──────────────────────────────────────────────────────────────
 
+	/**
+	 * A stale TSP edit (made against text the terminal had not yet caught up
+	 * with) has offsets this draft cannot use. Typing and IME commits are
+	 * caret-relative, so they still mean "insert at the caret": replaying them
+	 * there keeps the user's text instead of dropping the keystroke. A stale
+	 * deletion or replacement cannot be placed safely, so it is ignored (with
+	 * a debug line) and the next described frame resyncs the field.
+	 */
+	#rebaseStaleEdit(event: TextEdit, text: string): TextEdit | undefined {
+		if (event.from !== event.to) {
+			logger.debug("composer: dropped a stale edit", {
+				len: event.len,
+				textLength: text.length,
+				from: event.from,
+				to: event.to,
+			});
+			return undefined;
+		}
+		const cursor = Math.max(0, Math.min(text.length, this.#cursor()));
+		return {
+			...event,
+			from: cursor,
+			to: cursor,
+			cursor: cursor + event.text.length,
+			len: text.length,
+		};
+	}
+
 	#onEdit(event: TextEdit): void {
 		this.#jump = undefined;
 		const text = this.#text();
-		if (event.len !== text.length) return;
-		if (event.from === event.to && event.text === "") {
+		const edit = event.len === text.length ? event : this.#rebaseStaleEdit(event, text);
+		if (!edit) return;
+		if (edit.from === edit.to && edit.text === "") {
 			const before = { text, cursor: this.#cursor() };
-			if (event.cursor !== before.cursor) this.#closeCompletion();
+			if (edit.cursor !== before.cursor) this.#closeCompletion();
 			this.#typingAt = -1;
-			this.#cursor.set(Math.max(0, Math.min(text.length, event.cursor)));
+			this.#cursor.set(Math.max(0, Math.min(text.length, edit.cursor)));
 			// A caret move inside a Vim Insert session splits it, as an arrow key does in Vim.
 			this.#vim?.edited(before);
 			return;
@@ -1680,26 +1709,26 @@ export class Composer {
 		if (
 			open?.mention?.scope !== undefined &&
 			isScopeEntry(open.mention) &&
-			event.text === "" &&
-			event.to === this.#cursor() &&
-			event.from === previousBoundary(text, event.to) &&
+			edit.text === "" &&
+			edit.to === this.#cursor() &&
+			edit.from === previousBoundary(text, edit.to) &&
 			this.#setMentionScope(open, undefined)
 		)
 			return;
 		const typed =
-			!event.paste &&
-			event.from === event.to &&
-			event.cursor === event.from + event.text.length &&
-			isSingleGrapheme(event.text);
+			!edit.paste &&
+			edit.from === edit.to &&
+			edit.cursor === edit.from + edit.text.length &&
+			isSingleGrapheme(edit.text);
 		const force = this.#forceFiles;
-		const previous = event.from === this.#cursor() ? this.#completion.peek() : null;
-		this.#change(event.from, event.to, event.text, event.cursor, typed ? "type" : "edit");
+		const previous = edit.from === this.#cursor() ? this.#completion.peek() : null;
+		this.#change(edit.from, edit.to, edit.text, edit.cursor, typed ? "type" : "edit");
 		this.#atomizeTyped();
 		// Pasted text is content, not a request to complete: a trailing `@name` must not turn the
 		// next Enter into a file pick (#20681). Tab still completes it explicitly.
-		if (event.paste) this.#closeCompletion();
-		else this.#afterEdit(event.text, event.from < event.to, force, previous);
-		this.#notifyEdit({ from: event.from, to: event.to, insert: event.text, typed });
+		if (edit.paste) this.#closeCompletion();
+		else this.#afterEdit(edit.text, edit.from < edit.to, force, previous);
+		this.#notifyEdit({ from: edit.from, to: edit.to, insert: edit.text, typed });
 	}
 
 	#notifyEdit(edit: ComposerEdit): void {

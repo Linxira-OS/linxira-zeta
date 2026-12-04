@@ -46,7 +46,7 @@ import {
 	type TspAnnotatorTarget,
 } from "./annotator";
 import { useImageSource } from "./image-source";
-import { encodeSurfaceKey, surfacePasteSelection } from "./surface-input";
+import { clipboardHasFiles, encodeSurfaceKey, pasteClipboard, surfacePasteSelection } from "./surface-input";
 import type {
 	TspBlobData,
 	TspDocument,
@@ -7519,10 +7519,16 @@ export function TspSurface({
 		if (!(target instanceof HTMLTextAreaElement || target instanceof HTMLInputElement) || target.readOnly) return;
 		const id = target.closest<HTMLElement>(".tsp-field[data-tsp-id]")?.dataset.tspId;
 		if (!id) return;
+		// A synthetic paste carries clipboard data too; there is no reason to
+		// prevent its default and then drop it. Only swallow a paste we can route.
+		const clipboard = pasteClipboard(event.nativeEvent);
+		if (!clipboard) return;
+		const text = clipboard.getData("text/plain") ?? "";
+		const files = clipboardHasFiles(clipboard);
+		if (text === "" && !files) return;
 		event.preventDefault();
-		if (!event.nativeEvent.isTrusted) return;
-		const text = event.clipboardData.getData("text/plain");
-		if (text) ctx.emit({ ev: "paste", id, text, ...surfacePasteSelection(target) });
+		// Empty text with files is the clipboard-image cue the guest handles.
+		ctx.emit({ ev: "paste", id, text, ...(text ? surfacePasteSelection(target) : {}) });
 	};
 
 	const outsideNodes = useMemo(

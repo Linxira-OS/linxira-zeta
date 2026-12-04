@@ -286,6 +286,38 @@ describe("ProcessTerminalInput keyboard negotiation", () => {
 		expect(h.received.map(event => (event.type === "key" ? event.key.text : event.type))).toEqual(["中", "文"]);
 	});
 
+	it("keeps a proven win32 record stream when a late kitty reply arrives, and re-asserts it on focus-in", () => {
+		const h = setup({ conpty: true, platform: "win32", nativeWindowsConsole: false });
+		void h.input.start();
+		h.settle();
+		// The leaked mode proves itself before the keyboard probe's late reply.
+		h.feed("\x1b[231;0;20013;1;0;1_");
+		h.writes.length = 0;
+		h.feed("\x1b[?0u");
+		expect(h.out()).not.toContain("\x1b[>1u");
+		// A split record still decodes: the tokenizer kept expecting record heads.
+		h.feed("\x1b[23");
+		h.feed("1;0;25991;1;0;1_");
+		expect(h.received.map(event => (event.type === "key" ? event.key.text : event.type))).toEqual(["中", "文"]);
+		h.writes.length = 0;
+		h.feed("\x1b[I");
+		expect(h.out()).toContain("\x1b[?9001h");
+	});
+
+	it("recovers split record decoding when a leaked record arrives after kitty", () => {
+		const h = setup({ conpty: true, platform: "win32", nativeWindowsConsole: false });
+		void h.input.start();
+		h.settle();
+		h.feed("\x1b[?0u");
+		expect(h.out()).toContain("\x1b[>1u");
+		// ConPTY ignored `?9001l`: the next record proves records still arrive and
+		// re-arms record decoding despite the kitty flag.
+		h.feed("\x1b[231;0;20013;1;0;1_");
+		h.feed("\x1b[231;0;25991");
+		h.feed(";1;0;1_");
+		expect(h.received.map(event => (event.type === "key" ? event.key.text : event.type))).toEqual(["中", "文"]);
+	});
+
 	it("re-asserts raw, console, paste, mouse and keyboard modes on focus-in", async () => {
 		let enabled = 0;
 		const restored: number[] = [];

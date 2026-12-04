@@ -52,6 +52,44 @@ export function encodeSurfaceKey(event: Pick<KeyboardEvent, "key" | "shiftKey" |
     return `\x1b[${lower.codePointAt(0)};${mods}u`;
 }
 
+/** The custom clipboard a paste event carries with its data. */
+export interface PasteClipboardData {
+	getData(type: string): string;
+	readonly types?: ArrayLike<string> | readonly string[];
+	readonly files?: ArrayLike<unknown> | null;
+	readonly items?: ArrayLike<{ readonly kind?: string }> | null;
+}
+
+/**
+ * The clipboard of a paste event. `isTrusted` is deliberately ignored: a
+ * synthetic/scripted paste (`new ClipboardEvent`, an automation driver, an
+ * extension) carries the same data, and swallowing it after `preventDefault`
+ * would drop the user's text with no fallback.
+ */
+export function pasteClipboard(event: {
+	readonly isTrusted?: boolean;
+	readonly clipboardData?: DataTransfer | null;
+}): DataTransfer | null;
+export function pasteClipboard(event: {
+	readonly isTrusted?: boolean;
+	readonly clipboardData?: PasteClipboardData | null;
+}): PasteClipboardData | null;
+export function pasteClipboard(event: {
+	readonly isTrusted?: boolean;
+	readonly clipboardData?: PasteClipboardData | null;
+}): PasteClipboardData | null {
+	return event.clipboardData ?? null;
+}
+
+/** Whether the clipboard holds files (an image paste is a legitimate empty-text paste). */
+export function clipboardHasFiles(clipboard: PasteClipboardData): boolean {
+	if ((clipboard.files?.length ?? 0) > 0) return true;
+	const items = clipboard.items;
+	if (!items) return false;
+	for (let index = 0; index < items.length; index++) if (items[index]?.kind === "file") return true;
+	return false;
+}
+
 /** The native field's UTF-16 caret and selection anchor at the time of paste. */
 export function surfacePasteSelection(field: HTMLTextAreaElement | HTMLInputElement): { cursor?: number; anchor?: number } {
     const { selectionStart: start, selectionEnd: end, selectionDirection } = field;

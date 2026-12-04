@@ -1,6 +1,6 @@
 /** @jsxImportSource @linxiraos/pi-tui */
 import { describe, expect, it, vi } from "bun:test";
-import { signal } from "@linxiraos/pi-tui";
+import { signal, type UiNode } from "@linxiraos/pi-tui";
 import type {
 	FramePlan,
 	InputEvent,
@@ -91,6 +91,57 @@ function setup(main: () => unknown) {
 }
 
 const lines = (prefix: string, count: number): string[] => Array.from({ length: count }, (_, i) => `${prefix}${i}`);
+
+describe("TermBackend focus fallback", () => {
+	it("routes keys and pastes to home when the focused node was disposed", () => {
+		const staleShown = signal(true);
+		let stale: UiNode | undefined;
+		let home: UiNode | undefined;
+		const edits: string[] = [];
+		const pastes: string[] = [];
+		const driver = new FakeDriver();
+		const surface = createSurface(() => ({
+			dock: (
+				<col>
+					{() =>
+						staleShown() ? (
+							<editor key="stale" ref={node => (stale = node)} text="stale" cursor={5} />
+						) : null
+					}
+					<editor
+						key="home"
+						ref={node => (home = node)}
+						text=""
+						cursor={0}
+						onEdit={event => edits.push(event.text)}
+						onPaste={paste => {
+							pastes.push(paste.text);
+							return true;
+						}}
+					/>
+				</col>
+			),
+		}));
+		const backend = new TermBackend({
+			surface,
+			driver,
+			theme: () => PLAIN_THEME,
+			separator: () => 0,
+			home: () => home ?? null,
+		});
+		backend.start();
+		surface.focus(stale!);
+		staleShown.set(false);
+		backend.renderNow();
+		expect(stale!.disposed).toBe(true);
+		backend.dispatch({ type: "key", key: { id: "a", text: "a", kind: "press", raw: "a" } });
+		backend.dispatch({ type: "paste", paste: { text: "p" } });
+		expect(edits).toEqual(["a"]);
+		expect(pastes).toEqual(["p"]);
+		backend.stop();
+		surface.dispose();
+	});
+});
 
 describe("TermBackend animation", () => {
 	it("keeps ticking past identical output and presents cursor-only changes", () => {

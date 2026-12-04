@@ -1,4 +1,4 @@
-import { describe, expect, it } from "bun:test";
+import { describe, expect, it, vi } from "bun:test";
 import { EnhancedPasteController } from "@linxiraos/zeta/utils/enhanced-paste";
 
 const ST = "\x1b\\";
@@ -274,6 +274,94 @@ describe("EnhancedPasteController", () => {
 			);
 			controller.handleInput(packet("type=read:status=DONE"));
 			expect(pasted).toEqual([composer ? "html:<b>hi</b>" : "text:hi"]);
+		}
+	});
+
+	it("times out a listing the terminal never finishes, so the next paste still lands", () => {
+		vi.useFakeTimers();
+		try {
+			const pastedText: string[] = [];
+			const statuses: string[] = [];
+			const controller = new EnhancedPasteController(
+				{
+					write: () => {},
+					pasteText: text => pastedText.push(text),
+					pasteImage: () => {
+						throw new Error("unexpected image paste");
+					},
+					acceptsHtml: () => false,
+					pasteHtml: unexpectedHtmlPaste,
+					showStatus: message => statuses.push(message),
+					pasteNative: unexpectedNativePaste,
+				},
+				{ stateTimeoutMs: 5 },
+			);
+			const textMime = Buffer.from("text/plain", "utf8").toString("base64");
+
+			// A listing whose DONE never arrives must not leave the controller stuck.
+			controller.handleInput(packet("type=read:status=OK"));
+			controller.handleInput(packet(`type=read:status=DATA:mime=${textMime}`));
+			vi.advanceTimersByTime(20);
+
+			// The next paste is listed and reads normally.
+			controller.handleInput(packet("type=read:status=OK"));
+			controller.handleInput(packet(`type=read:status=DATA:mime=${textMime}`));
+			controller.handleInput(packet("type=read:status=DONE"));
+			controller.handleInput(packet("type=read:status=OK"));
+			controller.handleInput(
+				packet(`type=read:status=DATA:mime=${textMime}`, Buffer.from("fresh", "utf8").toString("base64")),
+			);
+			controller.handleInput(packet("type=read:status=DONE"));
+			expect(pastedText).toEqual(["fresh"]);
+			expect(statuses).toEqual([]);
+		} finally {
+			vi.useRealTimers();
+		}
+	});
+
+	it("times out a stuck read without pasting its partial chunks into a later paste", () => {
+		vi.useFakeTimers();
+		try {
+			const pastedText: string[] = [];
+			const statuses: string[] = [];
+			const controller = new EnhancedPasteController(
+				{
+					write: () => {},
+					pasteText: text => pastedText.push(text),
+					pasteImage: () => {
+						throw new Error("unexpected image paste");
+					},
+					acceptsHtml: () => false,
+					pasteHtml: unexpectedHtmlPaste,
+					showStatus: message => statuses.push(message),
+					pasteNative: unexpectedNativePaste,
+				},
+				{ stateTimeoutMs: 5 },
+			);
+			const textMime = Buffer.from("text/plain", "utf8").toString("base64");
+
+			controller.handleInput(packet("type=read:status=OK"));
+			controller.handleInput(packet(`type=read:status=DATA:mime=${textMime}`));
+			controller.handleInput(packet("type=read:status=DONE"));
+			// A read receives one chunk but never its DONE: the next paste must not
+			// append to (or be ended by) that abandoned transfer.
+			controller.handleInput(
+				packet(`type=read:status=DATA:mime=${textMime}`, Buffer.from("old", "utf8").toString("base64")),
+			);
+			vi.advanceTimersByTime(20);
+
+			controller.handleInput(packet("type=read:status=OK"));
+			controller.handleInput(packet(`type=read:status=DATA:mime=${textMime}`));
+			controller.handleInput(packet("type=read:status=DONE"));
+			controller.handleInput(packet("type=read:status=OK"));
+			controller.handleInput(
+				packet(`type=read:status=DATA:mime=${textMime}`, Buffer.from("fresh", "utf8").toString("base64")),
+			);
+			controller.handleInput(packet("type=read:status=DONE"));
+			expect(pastedText).toEqual(["fresh"]);
+			expect(statuses).toEqual(["Clipboard paste timed out"]);
+		} finally {
+			vi.useRealTimers();
 		}
 	});
 });

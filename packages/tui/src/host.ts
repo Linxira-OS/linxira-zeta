@@ -68,6 +68,12 @@ export interface HostOptions extends Pick<
 	readonly onKey?: (key: KeyEvent) => boolean;
 	/** Sees every decoded input event (keys, pastes, mouse, OSC replies) before routing; true consumes it. */
 	readonly intercept?: (event: InputEvent) => boolean;
+	/**
+	 * Where focus falls when the surface's focused node is disposed or outside
+	 * the backend's regions (the shell's home node, normally the composer).
+	 * Without it such keys and pastes would be dropped silently.
+	 */
+	readonly home?: () => UiNode | null;
 	/** Render natively when the terminal speaks TSP. Default true. */
 	readonly native?: boolean;
 	/** TSP output framing. Default: OSC 877 on ConPTY/Windows, APC elsewhere and in real Tern (it bundles its own ConPTY; see {@link defaultTspFraming}). */
@@ -413,6 +419,7 @@ export async function startHost(options: HostOptions): Promise<Host> {
 			...(options.role ? { role: options.role } : {}),
 			...(options.onKey ? { onKey: options.onKey } : {}),
 			...(options.intercept ? { intercept: options.intercept } : {}),
+			...(options.home ? { home: options.home } : {}),
 			...(debug ? { onFrame: frame => debug.sent(frame) } : {}),
 		});
 		debug?.start({ surface: options.surface, driver, native: true, theme: options.theme, stop: host.stop });
@@ -498,6 +505,7 @@ export async function startHost(options: HostOptions): Promise<Host> {
 			...(options.exitTranscript ? { exitTranscript: options.exitTranscript } : {}),
 			...(options.onKey ? { onKey: options.onKey } : {}),
 			...(options.intercept ? { intercept: options.intercept } : {}),
+			...(options.home ? { home: options.home } : {}),
 		});
 		debug?.start({
 			surface: options.surface,

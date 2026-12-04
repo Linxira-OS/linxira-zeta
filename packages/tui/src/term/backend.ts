@@ -23,6 +23,7 @@
  * focused kind's widget (an editor turns them into `edit` events); clicks
  * resolve through the last frame's hit regions.
  */
+import { logger } from "@linxiraos/pi-utils";
 import { segmentGraphemes } from "@linxiraos/pi-utils/graphemes";
 import type {
 	FramePlan,
@@ -169,6 +170,12 @@ export interface TermBackendOptions {
 	readonly exitTranscript?: Accessor<boolean>;
 	/** Whether a transcript node starts a semantic prompt. */
 	readonly isPrompt?: (node: UiNode) => boolean;
+	/**
+	 * Where focus falls when the surface's focused node is disposed or outside
+	 * every region this backend draws (the shell's home node, normally the
+	 * composer). Without it such keys and pastes would be dropped silently.
+	 */
+	readonly home?: () => UiNode | null;
 }
 
 /** A history batch offered to the driver until it acknowledges the id. */
@@ -461,6 +468,8 @@ export class TermBackend {
 	/** Disposes the watcher of the last frame's reactive reads. */
 	#disposeWatch: (() => void) | undefined;
 	#running = false;
+	/** One warning per loss of the focus path, not one per keystroke. */
+	#focusLossReported = false;
 
 	constructor(options: TermBackendOptions) {
 		this.#surface = options.surface;
@@ -1567,6 +1576,40 @@ export class TermBackend {
 		return [...this.#surface.layer(), ...this.#surface.dock(), ...this.#surface.main()];
 	}
 
+	/**
+	 * The path keys and pastes travel. The surface's focus may name a node its
+	 * scope already disposed (or one another backend's region holds): routing
+	 * to it would drop the input, so fall back to the configured home node
+	 * (the shell's composer) and, with neither, say so once instead of
+	 * swallowing every key.
+	 */
+	#focusPath(): readonly UiNode[] {
+		const focused = this.#surface.focused();
+		if (focused && !focused.disposed) {
+			const path = pathTo(this.#regions(), focused);
+			if (path.length > 0) {
+				this.#focusLossReported = false;
+				return path;
+			}
+		}
+		const home = this.#options.home?.();
+		if (home && !home.disposed) {
+			const path = pathTo(this.#regions(), home);
+			if (path.length > 0) {
+				this.#focusLossReported = false;
+				return path;
+			}
+		}
+		if ((focused || home) && !this.#focusLossReported) {
+			this.#focusLossReported = true;
+			logger.warn("TUI: input has no focus path", {
+				focused: focused ? `${focused.kind}${focused.disposed ? " (disposed)" : ""}` : null,
+				home: home ? `${home.kind}${home.disposed ? " (disposed)" : ""}` : null,
+			});
+		}
+		return [];
+	}
+
 	#widgetContext(path: readonly UiNode[]): WidgetContext {
 		return widgetContext(path, {
 			focus: next => this.#surface.focus(next),
@@ -1601,9 +1644,9 @@ export class TermBackend {
 					this.#onKey(event.key);
 					break;
 				case "paste": {
-					const focused = this.#surface.focused();
-					const path = focused ? pathTo(this.#regions(), focused) : [];
+					const path = this.#focusPath();
 					if (bubblePaste(path, event.paste)) break;
+					const focused = path.at(-1);
 					if (focused) widgetFor(focused)?.paste?.(focused, event.paste, this.#widgetContext(path));
 					break;
 				}
@@ -1618,10 +1661,10 @@ export class TermBackend {
 	}
 
 	#onKey(key: KeyEvent): void {
-		const focused = this.#surface.focused();
-		const path = focused ? pathTo(this.#regions(), focused) : [];
+		const path = this.#focusPath();
 		if (bubbleKey(path, key)) return;
-		if (focused && path.length > 0) {
+		const focused = path.at(-1);
+		if (focused) {
 			const widget = widgetFor(focused);
 			if (widget?.key?.(focused, key, this.#widgetContext(path))) return;
 		}
