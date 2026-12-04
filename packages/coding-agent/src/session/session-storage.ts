@@ -208,6 +208,13 @@ export interface SessionStorage {
 	/** Read the requested UTF-8 byte windows from the head and tail of the file. */
 	readTextSlices(path: string, prefixBytes: number, suffixBytes: number): Promise<[string, string]>;
 	/**
+	 * Read at most `maxBytes` starting at byte `offset` (0-based). Optional:
+	 * backends that can address content cheaply provide it so a journal record
+	 * older than the head/tail windows is found without a whole-file read;
+	 * callers otherwise grow their tail window instead.
+	 */
+	readTextRange?(path: string, offset: number, maxBytes: number): Promise<string>;
+	/**
 	 * Feed each line of the file to `visit`, in order, until it returns true or
 	 * the file ends. Lets callers find records that fall between the bounded
 	 * {@link readTextSlices} windows. Optional: backends without cheap full scans
@@ -1130,6 +1137,20 @@ export class FileSessionStorage implements SessionStorage {
 		]);
 	}
 
+	async readTextRange(path: string, offset: number, maxBytes: number): Promise<string> {
+		const length = Math.max(0, Math.trunc(maxBytes));
+		const start = Math.max(0, Math.trunc(offset));
+		if (length === 0) return "";
+		const fileHandle = await fsp.open(path, "r");
+		try {
+			const window = Buffer.allocUnsafe(length);
+			const { bytesRead } = await fileHandle.read(window, 0, length, start);
+			return utf8Decoder.decode(window.subarray(0, bytesRead));
+		} finally {
+			await fileHandle.close();
+		}
+	}
+
 	async scanLines(path: string, visit: (line: string) => boolean): Promise<void> {
 		const fileHandle = await fsp.open(path, "r");
 		try {
@@ -1781,6 +1802,16 @@ export class MemorySessionStorage implements SessionStorage {
 		const entry = this.#files.get(path);
 		if (!entry) return Promise.reject(memoryFileNotFound(path));
 		return Promise.resolve([sliceChunksHead(entry, prefixBytes), sliceChunksTail(entry, suffixBytes)]);
+	}
+
+	readTextRange(path: string, offset: number, maxBytes: number): Promise<string> {
+		const entry = this.#files.get(path);
+		if (!entry) return Promise.reject(memoryFileNotFound(path));
+		const content = materializeMemoryEntry(entry);
+		const start = Math.max(0, Math.trunc(offset));
+		const length = Math.max(0, Math.trunc(maxBytes));
+		if (length === 0 || start >= entry.size) return Promise.resolve("");
+		return Promise.resolve(utf8Decoder.decode(Buffer.from(content, "utf-8").subarray(start, start + length)));
 	}
 
 	async scanLines(path: string, visit: (line: string) => boolean): Promise<void> {

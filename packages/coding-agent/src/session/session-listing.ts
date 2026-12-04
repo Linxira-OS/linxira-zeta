@@ -257,21 +257,84 @@ function scanJournalMode(text: string): JournalModeState {
 	return state;
 }
 
+/** Bytes read per backward journal chunk when the head/tail windows miss the record. */
+const JOURNAL_SCAN_CHUNK_BYTES = 262_144;
+/** Re-read overlap that completes a record straddling a chunk boundary. */
+const JOURNAL_SCAN_OVERLAP_BYTES = 32_768;
+
+function modeFromJournal(journal: JournalModeState | undefined): { mode: SessionMode; detail?: SessionModeDetail } {
+	return {
+		mode: resolveSessionMode(journal ?? {}),
+		...(journal?.detail ? { detail: journal.detail } : {}),
+	};
+}
+
+/**
+ * Newest mode transition older than the windows already read, found by a
+ * chunked backward scan from the tail window's start to BOF. Only a stat-cache
+ * miss for a status scan pays this; unchanged sessions reuse the cached
+ * {@link SessionInfo}, so the scan never runs per frame.
+ */
+async function findJournalMode(
+	file: string,
+	storage: SessionStorage,
+	size: number,
+): Promise<JournalModeState | undefined> {
+	const suffixStart = size - SESSION_LIST_SUFFIX_BYTES;
+	if (suffixStart <= 0) return undefined;
+	const readRange = storage.readTextRange?.bind(storage);
+	if (readRange) {
+		try {
+			let end = suffixStart;
+			while (end > 0) {
+				const start = Math.max(0, end - JOURNAL_SCAN_CHUNK_BYTES);
+				// Include the newer boundary line's completion: the newer chunk
+				// starts mid-record and could not parse it on its own.
+				const readEnd = Math.min(size, end + JOURNAL_SCAN_OVERLAP_BYTES);
+				const chunk = await readRange(file, start, readEnd - start);
+				const state = scanJournalMode(chunk);
+				if (state.seen) return state;
+				end = start;
+			}
+			return undefined;
+		} catch {
+			// The backend could not address the range; grow tail windows below.
+		}
+	}
+	let window = SESSION_LIST_SUFFIX_BYTES;
+	try {
+		while (window < size) {
+			window = Math.min(size, Math.max(window + 1, window * 4));
+			const [, tail] = await storage.readTextSlices(file, 0, window);
+			const state = scanJournalMode(tail);
+			if (state.seen) return state;
+		}
+	} catch {
+		// Unreadable: keep the windows' evidence (Normal).
+	}
+	return undefined;
+}
+
 /**
  * The primary mode and Plan/Goal/Lead annotation from the newest transition
- * in the listing's journal windows. `mode` is always Normal/Vibe/Team; a
- * journal that records no transition reads Normal. The 32 KB tail already
- * read for {@link SessionStatus} covers the common case; a transition buried
- * deeper in a long transcript is not parsed for every row.
+ * in the journal. `mode` is always Normal/Vibe/Team; a journal that records no
+ * transition reads Normal. The 4 KB prefix and 32 KB tail already read for the
+ * listing cover the common case; a transition buried deeper is found by the
+ * cached backward scan in {@link findJournalMode}.
  */
-function deriveSessionMode(prefix: string, suffix: string): { mode: SessionMode; detail?: SessionModeDetail } {
+async function deriveSessionMode(
+	file: string,
+	storage: SessionStorage,
+	prefix: string,
+	suffix: string,
+	size: number,
+): Promise<{ mode: SessionMode; detail?: SessionModeDetail }> {
 	if (!suffix) return { mode: "normal" };
 	const tail = scanJournalMode(suffix);
-	const journal = tail.seen ? tail : scanJournalMode(prefix);
-	return {
-		mode: resolveSessionMode(journal),
-		...(journal.detail ? { detail: journal.detail } : {}),
-	};
+	if (tail.seen) return modeFromJournal(tail);
+	const head = scanJournalMode(prefix);
+	if (head.seen) return modeFromJournal(head);
+	return modeFromJournal(await findJournalMode(file, storage, size));
 }
 
 /**
@@ -643,7 +706,7 @@ async function scanSessionFile(
 		}
 		firstMessage ||= extractFirstDisplayMessageFromPrefix(content) ?? "";
 		const messageCount = Math.max(parsedMessageCount, countMessageMarkers(content));
-		const mode = withStatus ? deriveSessionMode(content, suffix) : undefined;
+		const mode = withStatus ? await deriveSessionMode(file, storage, content, suffix, size) : undefined;
 		const info: SessionInfo = {
 			path: file,
 			id: header.id,
