@@ -3,7 +3,7 @@
  *
  * The full TUI attached to a backend renders the same active Team workspace a
  * local session does, but every read and post must travel to the backend that
- * owns the Team. This source never falls back to the local Super Team database.
+ * owns the Team. There is no local legacy Team fallback.
  */
 
 import type { ActiveTeamHubSnapshot, ActiveTeamHubSource } from "../modes/view-model/overlays/active-team-hub";
@@ -20,12 +20,12 @@ export interface BackendTeamHubLink {
 /** The user-facing reason an attached session has no active Team Hub. */
 export function attachedTeamHubInactiveMessage(reason: string): string {
 	if (reason === "not-in-team-mode") {
-		return "The attached backend session is not in Team mode. Enter /team on to enable it there; the local Super Team database is not this backend's active Team.";
+		return "The attached backend session is not in Team mode. Enter /team on to enable it there.";
 	}
 	if (reason === "no-active-team") {
-		return "The attached backend session has no active Team. Enter /team on there first; the local Super Team database is not this backend's active Team.";
+		return "The attached backend session has no active Team. Enter /team on there first.";
 	}
-	return "The attached backend session reported no active Team. The local Super Team database is not this backend's active Team.";
+	return "The attached backend session reported no active Team.";
 }
 
 /**

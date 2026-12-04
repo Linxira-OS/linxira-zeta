@@ -207,8 +207,8 @@ mobile client scoped to one binding, which filters on the origin's `agentId` /
 ## 4. Board and calendar
 
 Both are built-in tools, not plugins, and both are project-scoped. Neither one
-turns a session into a PM; they are project state any top-level session in the
-project may use.
+turns a session into a manager; they are project state any top-level session in
+the project may use.
 
 | Tool | Store | Scope | Subagents |
 | --- | --- | --- | --- |

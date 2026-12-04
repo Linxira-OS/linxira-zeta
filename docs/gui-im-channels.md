@@ -137,8 +137,8 @@ expansion: every entrance to a shared conversation can read the others' history.
 - workspace alias (only aliases registered under `remote.workspaces`) or a bot
   session (a read-only list from `remote.botSessions`, created by `!session …`
   in chat);
-- `agentId` / PM is **PLANNED**: the column says 未实现 and the pane never
-  writes that key.
+- individual main-agent binding (`agentId`) is **PLANNED**: the column says
+  未实现 and the pane never writes that key.
 
 A save rewrites the whole array — the `PUT /api/web-config` contract — with the
 row object copied and only the edited fields patched. `userId`, `chatType`,
