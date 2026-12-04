@@ -14,8 +14,42 @@
  */
 
 import { logger } from "@linxiraos/pi-utils";
+import * as fs from "node:fs";
 import { AgentRegistry, isRootAgentRef, type AgentRef } from "../../registry/agent-registry";
 import { readSessionHeaderId } from "../../session/session-loader";
+
+interface SessionHeaderEntry {
+	readonly mtimeMs: number;
+	readonly size: number;
+	readonly id: string | undefined;
+}
+
+const SESSION_HEADER_CACHE_MAX = 1024;
+const sessionHeaderCache = new Map<string, SessionHeaderEntry>();
+
+/** Test-only: drop the header-id cache. */
+export function clearTeamSessionHeaderCache(): void {
+	sessionHeaderCache.clear();
+}
+
+/**
+ * Session-header id memoized by `(path, mtime, size)`. The graph reads every
+ * root's header on each poll; an unchanged transcript must not be reopened.
+ */
+export async function readTeamSessionHeaderId(file: string): Promise<string | undefined> {
+	const stat = await fs.promises.stat(file).catch(() => undefined);
+	if (stat === undefined) {
+		sessionHeaderCache.delete(file);
+		return undefined;
+	}
+	const cached = sessionHeaderCache.get(file);
+	if (cached !== undefined && cached.mtimeMs === stat.mtimeMs && cached.size === stat.size) return cached.id;
+	const id = await readSessionHeaderId(file);
+	const entry: SessionHeaderEntry = { mtimeMs: stat.mtimeMs, size: stat.size, id };
+	if (sessionHeaderCache.size >= SESSION_HEADER_CACHE_MAX) sessionHeaderCache.clear();
+	sessionHeaderCache.set(file, entry);
+	return id;
+}
 
 /** Concrete-session fields the handle interface does not expose. */
 interface RootSessionExtras {
@@ -47,7 +81,7 @@ async function rootFact(ref: AgentRef): Promise<TeamRootAgentFact> {
 	const extras = session === null ? undefined : (session as unknown as RootSessionExtras);
 	let sessionId = session?.sessionManager.getSessionId();
 	if (!sessionId && ref.sessionFile) {
-		sessionId = await readSessionHeaderId(ref.sessionFile).catch(error => {
+		sessionId = await readTeamSessionHeaderId(ref.sessionFile).catch(error => {
 			logger.debug("web-gateway: team graph session header read failed", { error: String(error) });
 			return undefined;
 		});

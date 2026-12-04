@@ -13,6 +13,8 @@ import type {
   TeamBootstrapRoomInput,
   TeamBootstrapRunSummary,
   TeamRoomEvent,
+  TeamTaskView,
+  TeamWorkspaceReadModel,
   TeamWorkspaceTask,
 } from "@linxiraos/studio-contract";
 
@@ -153,6 +155,43 @@ export function parseRoomInput(value: string): TeamBootstrapRoomInput[] {
     if (spec.startsWith("pm:") && spec.length > "pm:".length) return { name, kind: "pm", pm: spec.slice(3) };
     throw new Error(`Invalid room line: ${line}`);
   });
+}
+
+/** Merge the rows a command returned into the loaded task pages, newest row wins. */
+export function mergeWorkspaceTasks(
+  existing: readonly TeamTaskView[],
+  incoming: readonly TeamTaskView[],
+): TeamTaskView[] {
+  const byId = new Map(existing.map(view => [view.task.id, view]));
+  for (const view of incoming) byId.set(view.task.id, view);
+  return [...byId.values()].sort(
+    (left, right) => left.task.taskKey.localeCompare(right.task.taskKey) || left.task.id.localeCompare(right.task.id),
+  );
+}
+
+/**
+ * Consume a command's full workspace result without dropping task pages the
+ * pane already loaded. The returned model is always the first page; existing
+ * extra rows stay ahead of the cursor until the next explicit read.
+ */
+export function applyWorkspaceReadModel(
+  current: TeamWorkspaceReadModel | undefined,
+  next: TeamWorkspaceReadModel,
+): TeamWorkspaceReadModel {
+  if (current === undefined || current.team.id !== next.team.id) return next;
+  return { ...next, tasks: mergeWorkspaceTasks(current.tasks, next.tasks) };
+}
+
+/** Apply one task command receipt; undefined means the row is not on this page. */
+export function applyTaskView(
+  current: TeamWorkspaceReadModel | undefined,
+  view: TeamTaskView,
+): TeamWorkspaceReadModel | undefined {
+  if (current === undefined) return undefined;
+  const index = current.tasks.findIndex(candidate => candidate.task.id === view.task.id);
+  if (index === -1) return undefined;
+  const tasks = current.tasks.map(candidate => (candidate.task.id === view.task.id ? view : candidate));
+  return { ...current, tasks };
 }
 
 export interface OnboardingDraft {

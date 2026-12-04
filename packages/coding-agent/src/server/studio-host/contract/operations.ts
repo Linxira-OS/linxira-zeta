@@ -192,6 +192,8 @@ export interface QueryInputMap
 		readonly lifetime?: TeamNodeLifetime;
 		/** One main's team; omit for every cluster. */
 		readonly clusterId?: string;
+		/** Previous graph `version`; an unchanged poll returns a stub. */
+		readonly sinceVersion?: string;
 	};
 	/** Local Super/Repo/Main rooms (contacts layer), independent of Team DB rooms. */
 	"rooms.list": { readonly viewerId?: string };
