@@ -22,6 +22,12 @@ export const TASK_TOOL_UPDATE_COALESCE_MS = 100;
 export interface CoalescedToolUpdates<T> {
 	/** Record the latest update; emits now or at the end of the current window. */
 	update(value: T): void;
+	/**
+	 * Record a producer for the latest update. The snapshot is built only when
+	 * a frame is actually emitted, so a burst of N reports across a batch does
+	 * not rebuild the batch-wide view N times when the coalescer drops it.
+	 */
+	updateLazy(build: () => T): void;
 	/** Emit the latest pending update immediately (no-op when none is pending). */
 	flush(): void;
 }
@@ -57,23 +63,22 @@ export function createCoalescedToolUpdates<T>(
 		});
 	const cancel = options.cancel ?? clearTimeout;
 
-	let pending: T | undefined;
-	let hasPending = false;
+	type Pending = { readonly value: T } | { readonly build: () => T };
+	let pending: Pending | undefined;
 	let timer: NodeJS.Timeout | undefined;
 	let lastEmitAt = Number.NEGATIVE_INFINITY;
 
 	const publish = (fromTimer: boolean): void => {
-		if (!hasPending) return;
-		const value = pending as T;
+		if (pending === undefined) return;
+		const queued = pending;
 		pending = undefined;
-		hasPending = false;
 		lastEmitAt = now();
 		if (!fromTimer) {
-			emit(value);
+			emit("build" in queued ? queued.build() : queued.value);
 			return;
 		}
 		try {
-			emit(value);
+			emit("build" in queued ? queued.build() : queued.value);
 		} catch (error) {
 			logger.warn("Task tool update listener failed", {
 				error: error instanceof Error ? error.message : String(error),
@@ -81,20 +86,26 @@ export function createCoalescedToolUpdates<T>(
 		}
 	};
 
+	const queue = (next: Pending): void => {
+		pending = next;
+		if (timer !== undefined) return;
+		const elapsed = now() - lastEmitAt;
+		if (elapsed >= windowMs) {
+			publish(false);
+			return;
+		}
+		timer = schedule(() => {
+			timer = undefined;
+			publish(true);
+		}, windowMs - elapsed);
+	};
+
 	return {
 		update(value: T): void {
-			pending = value;
-			hasPending = true;
-			if (timer !== undefined) return;
-			const elapsed = now() - lastEmitAt;
-			if (elapsed >= windowMs) {
-				publish(false);
-				return;
-			}
-			timer = schedule(() => {
-				timer = undefined;
-				publish(true);
-			}, windowMs - elapsed);
+			queue({ value });
+		},
+		updateLazy(build: () => T): void {
+			queue({ build });
 		},
 		flush(): void {
 			if (timer !== undefined) {
@@ -120,9 +131,12 @@ export async function runWithCoalescedToolUpdates<TUpdate, TResult>(
 	if (emit === undefined) return run(undefined);
 	const coalesced = createCoalescedToolUpdates(emit, options);
 	// The callback exposes `flush` to producers that know a snapshot is terminal
-	// (a spawn settling), so the final row state is not held for the window.
+	// (a spawn settling), so the final row state is not held for the window, and
+	// `updateLazy` so a per-spawn report builds the batch-wide snapshot only if
+	// the coalescer keeps it.
 	const wrapped = Object.assign((update: TUpdate) => coalesced.update(update), {
 		flush: () => coalesced.flush(),
+		updateLazy: (build: () => TUpdate) => coalesced.updateLazy(build),
 	});
 	try {
 		return await run(wrapped);
@@ -140,4 +154,19 @@ export function flushToolUpdates<TUpdate>(update: ((update: TUpdate) => void) | 
 	if (!update || !("flush" in update)) return;
 	const flush = update.flush;
 	if (typeof flush === "function") flush.call(update);
+}
+
+/**
+ * Queue an update whose value is built only when the coalescer emits it. A
+ * plain callback (no coalescer around the call) receives the built value at
+ * once, preserving its synchronous contract.
+ */
+export function enqueueToolUpdate<TUpdate>(
+	update: ((update: TUpdate) => void) | undefined,
+	build: () => TUpdate,
+): void {
+	if (!update) return;
+	const deferred = update as { updateLazy?: (build: () => TUpdate) => void };
+	if (typeof deferred.updateLazy === "function") deferred.updateLazy(build);
+	else update(build());
 }

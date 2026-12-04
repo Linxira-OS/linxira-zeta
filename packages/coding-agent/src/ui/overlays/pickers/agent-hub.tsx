@@ -30,6 +30,7 @@ import {
 } from "@linxiraos/pi-tui";
 import { currentTheme } from "@linxiraos/pi-tui/theme/runtime";
 import { formatAge, formatNumber } from "@linxiraos/pi-utils";
+import { AgentTranscriptSyncScheduler, type AgentTranscriptSyncTarget } from "../../../activity";
 import type {
 	TspKvProps,
 	TspPickerColumn,
@@ -221,8 +222,30 @@ const ACTIVITY_LIMIT = 2_000;
 const DATA_CHANGE_DELAY_MS = 100;
 /** Ages and fallback usage refresh on this cadence. */
 const AGE_TICK_MS = 5_000;
+/**
+ * Selected agent's transcript refresh window. The roster itself never reads a
+ * transcript; only the inspector's recent-activity list does, so a streaming
+ * fan-out costs one re-read per window instead of one per registry heartbeat.
+ */
+const SELECTED_TRANSCRIPT_SYNC_MS = 1_500;
+/** Activity tab refresh window: every agent's transcript is probed, once per window each. */
+const ACTIVITY_TRANSCRIPT_SYNC_MS = 4_000;
 /** Two `←` within this window close the hub. */
 const LEFT_TAP_WINDOW_MS = 500;
+
+/**
+ * Transcripts one hub refresh reads: the selected roster row (its preview
+ * lists recent activity) or every scoped agent on the activity tab, whose
+ * table merges them. Unselected roster rows never need a transcript read.
+ */
+export function hubTranscriptSyncTargets<T>(
+	section: AgentHubSection,
+	scopedRefs: readonly T[],
+	selected: T | undefined,
+): readonly T[] {
+	if (section === "activity") return scopedRefs;
+	return selected ? [selected] : [];
+}
 
 /** A one-line text field (the roster filter, the activity search). */
 interface LineInput {
@@ -337,7 +360,20 @@ export function AgentHub<T extends AgentRecordLike>(
 	let activityRows: AgentActivityRow[] = [];
 	let selectedActivity = 0;
 	let syncGeneration = 0;
-	const syncStamps = new Map<string, string>();
+	/** Every scoped agent of the last roster refresh; the activity tab syncs all of them. */
+	let scopedRefs: T[] = [];
+	/** Last progress snapshot folded into live activity rows, per observed agent. */
+	const liveRowStamps = new Map<string, { lastUpdate: number; hasProgress: boolean }>();
+	/** Selected-row transcript budget: only the preview's recent activity needs it. */
+	const selectedTranscriptSync = new AgentTranscriptSyncScheduler(
+		(id, sessionFile) => props.activity.sync(id, sessionFile),
+		{ minIntervalMs: SELECTED_TRANSCRIPT_SYNC_MS, now },
+	);
+	/** Activity-tab budget: the table merges every scoped agent's persisted rows. */
+	const activityTranscriptSync = new AgentTranscriptSyncScheduler(
+		(id, sessionFile) => props.activity.sync(id, sessionFile),
+		{ minIntervalMs: ACTIVITY_TRANSCRIPT_SYNC_MS, now },
+	);
 
 	const observed = (id: string): ObservableSession | undefined =>
 		observedById.get(id) ?? props.observers.getSession(id);
@@ -401,39 +437,56 @@ export function AgentHub<T extends AgentRecordLike>(
 		else selectedActivity = Math.min(selectedActivity, found.length - 1);
 	};
 
-	const syncActivity = (refs: readonly T[]): void => {
+	const syncActivity = (): void => {
 		if (props.manageActivityLive ?? true) {
 			for (const session of observedById.values()) {
 				if (session.kind !== "subagent") continue;
+				// A refresh runs on every registry/observer change, but a session's
+				// progress only moves on its own updates. Rebuilding its rows from
+				// the same snapshot would only burn allocations; `setLive` would
+				// compare them away anyway.
+				const hasProgress = session.progress !== undefined;
+				const stamp = liveRowStamps.get(session.id);
+				if (stamp?.lastUpdate === session.lastUpdate && stamp.hasProgress === hasProgress) continue;
+				liveRowStamps.set(session.id, { lastUpdate: session.lastUpdate, hasProgress });
 				props.activity.setLive(
 					session.id,
 					session.progress ? activityRowsFromProgress(session.progress, session.lastUpdate) : [],
 				);
 			}
 		}
-		const generation = ++syncGeneration;
-		const pending: Promise<void>[] = [];
+		// The index keys each read on the transcript's size/mtime; the scheduler
+		// only decides how often a visible ref may ask. A registry heartbeat is
+		// not evidence that the transcript grew, so `lastActivity` never gates a
+		// read — the roster repaints from live progress without touching disk.
+		const refs = hubTranscriptSyncTargets(section, scopedRefs, rows[selectedRow]);
+		const targets: AgentTranscriptSyncTarget[] = [];
 		for (const ref of refs) {
 			if (!props.remote && !ref.sessionFile) continue;
-			const stamp = `${ref.sessionFile ?? ""}:${ref.lastActivity}`;
-			if (syncStamps.get(ref.id) === stamp) continue;
-			syncStamps.set(ref.id, stamp);
-			pending.push(props.activity.sync(ref.id, ref.sessionFile));
+			targets.push({ id: ref.id, sessionFile: ref.sessionFile });
 		}
+		const scheduler = section === "activity" ? activityTranscriptSync : selectedTranscriptSync;
+		const pending = scheduler.request(targets);
 		if (pending.length === 0) return;
-		void Promise.all(pending)
-			.then(() => {
-				if (disposed || generation !== syncGeneration) return;
-				if (section === "activity") refreshActivityRows();
+		const generation = ++syncGeneration;
+		void Promise.all(pending).then(() => {
+			if (disposed || generation !== syncGeneration) return;
+			if (section === "activity") {
+				refreshActivityRows();
 				touch();
-			})
-			.catch(() => {});
+			} else {
+				// Only the inspector's activity list can have changed: the roster
+				// items do not read transcripts, so keep their cache.
+				touchSelection();
+			}
+		});
 	};
 
 	/** Re-read the registry: rank new generations, filter, scope and project the roster, keep the selection. */
 	const refreshRows = (): void => {
 		const selectedId = rows[selectedRow]?.id;
 		const refs = sessionRefs();
+		scopedRefs = refs;
 		sessionCount = refs.length;
 		observedById = new Map(props.observers.getSessions().map(session => [session.id, session]));
 		const live = new Set(refs);
@@ -478,7 +531,7 @@ export function AgentHub<T extends AgentRecordLike>(
 		statusCounts = { running: 0, idle: 0, parked: 0, aborted: 0 };
 		for (const ref of matched) statusCounts[ref.status]++;
 		refreshAggregate(false);
-		syncActivity(matched);
+		syncActivity();
 		if (section === "activity") refreshActivityRows();
 	};
 
@@ -529,6 +582,9 @@ export function AgentHub<T extends AgentRecordLike>(
 		section = next;
 		narrowDetails = false;
 		unhover();
+		// The activity tab needs every scoped transcript; the roster only the
+		// selected one. Ask now so the first paint is not waiting for a heartbeat.
+		syncActivity();
 		if (next === "activity") refreshActivityRows();
 		touch();
 	};
@@ -648,6 +704,7 @@ export function AgentHub<T extends AgentRecordLike>(
 	const moveRow = (delta: number): void => {
 		if (rows.length > 0) selectedRow = Math.max(0, Math.min(selectedRow + delta, rows.length - 1));
 		touchSelection();
+		syncActivity();
 	};
 
 	// ─── Keys ───────────────────────────────────────────────────────────────
@@ -841,6 +898,7 @@ export function AgentHub<T extends AgentRecordLike>(
 		if (!activateIt) unhover();
 		selectedRow = index;
 		touchSelection();
+		syncActivity();
 		if (activateIt) activate(ref);
 	};
 
@@ -911,6 +969,7 @@ export function AgentHub<T extends AgentRecordLike>(
 			search.cursor = 0;
 			follow = true;
 			section = "activity";
+			syncActivity();
 			refreshActivityRows();
 			touch();
 		},
