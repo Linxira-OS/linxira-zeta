@@ -189,8 +189,6 @@ export interface InitialRetryFallbackState {
 /** Dependencies and initial state used to construct an AgentSession. */
 export interface AgentSessionConfig {
 	agent: Agent;
-	/** Zeta lead-mode tool factory. */
-	createLeadTools?: () => AgentTool[];
 	/** Zeta approval-cache location for remembered grants. */
 	approvalCacheDir?: string;
 	/** Zeta MCP tool admission filter. */

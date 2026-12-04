@@ -239,8 +239,6 @@ import {
 	presentActiveTeamWorkspaceFromSession,
 	presentAttachedTeamWorkspace,
 } from "./controllers/active-team-workspace";
-import { presentTeamHubFromCwd } from "./controllers/team-hub";
-import { presentTeamWorkspace } from "./controllers/team-workspace";
 import { TodoCommandController } from "./controllers/todo-command-controller";
 import { describeLoopCondition, evaluateLoopCondition, type LoopConditionVerdict } from "./loop-condition";
 import {
@@ -782,8 +780,6 @@ export class InteractiveMode implements InteractiveModeContext {
 	/** The backend link while this TUI is attached; assigned by `BackendAttachLink.join`. */
 	backendAttach?: BackendAttachLink;
 	/** `/lead` (alias `/pm`): PM workspace coordination mode. */
-	leadModeEnabled = false;
-	#leadModeEntry: Promise<void> | undefined;
 	planModePlanFilePath: string | undefined = undefined;
 	loopModeEnabled = false;
 	loopModePaused = false;
@@ -4679,14 +4675,6 @@ export class InteractiveMode implements InteractiveModeContext {
 			this.#updateGoalModeStatus();
 		}
 
-		if (this.leadModeEnabled) {
-			// The target session's active set is already loaded; strip only Lead's
-			// transient tools instead of restoring the source session's snapshot.
-			await this.session.removeLeadToolsPreservingActive();
-			this.session.setLeadModeState(undefined);
-			this.leadModeEnabled = false;
-		}
-
 		if (this.vibeModeEnabled && !options?.preserveVibe) {
 			const ownerScope = this.#vibeModeOwnerScope;
 			// This runs only from #reconcileModeFromSession, i.e. after switchSession
@@ -4730,9 +4718,6 @@ export class InteractiveMode implements InteractiveModeContext {
 		// flags and settings, and that set — not a historical one — is what exiting
 		// vibe must restore.
 		const vibeToolsetLostToTeardown = this.vibeModeEnabled && !preserveVibe;
-		// Same for Lead: only a lead -> lead switch needs the persisted pre-lead
-		// snapshot, because the live set is then Lead's reduced toolset.
-		const leadToolsetLostToTeardown = this.leadModeEnabled;
 		// A session that records no model (a `/new` boundary) keeps the live model,
 		// which during plan mode is the transient plan-role model; hand it the
 		// pre-plan model instead. A recorded model was already restored by switchSession.
@@ -4815,19 +4800,6 @@ export class InteractiveMode implements InteractiveModeContext {
 						? readPersistedToolNames(sessionContext.modeData?.previousTools)
 						: undefined,
 				});
-			}
-			return;
-		}
-		if (sessionContext.mode === "lead") {
-			try {
-				await this.#enterLeadMode({
-					persistModeChange: false,
-					previousTools: leadToolsetLostToTeardown
-						? readPersistedToolNames(sessionContext.modeData?.previousTools)
-						: undefined,
-				});
-			} catch {
-				this.sessionManager.appendModeChange("none");
 			}
 			return;
 		}
@@ -6029,79 +6001,6 @@ export class InteractiveMode implements InteractiveModeContext {
 	}
 
 	/**
-	 * `/lead` (alias `/pm`) toggle. Entering requires the session cwd to resolve
-	 * to a registered PM workspace, installs the room tools, and narrows the
-	 * active set to coordination tools only. Exiting restores the prior set.
-	 */
-	async handleLeadModeCommand(): Promise<boolean> {
-		if (this.leadModeEnabled) {
-			await this.#exitLeadMode();
-			return false;
-		}
-		if (this.planModeEnabled || this.planModePaused) {
-			this.#warnPlanModeBlocks();
-			return false;
-		}
-		if (this.goalModeEnabled || this.goalModePaused) {
-			this.showWarning("Exit goal mode first.");
-			return false;
-		}
-		if (this.teamModeEnabled) {
-			this.showWarning("Exit Team mode first.");
-			return false;
-		}
-		if (this.vibeModeEnabled) {
-			this.showWarning("Exit vibe mode first.");
-			return false;
-		}
-		try {
-			await this.#enterLeadMode();
-		} catch (error) {
-			this.showError(`Could not enter lead mode: ${error instanceof Error ? error.message : String(error)}`);
-		}
-		return false;
-	}
-
-	async #enterLeadMode(options?: { persistModeChange?: boolean; previousTools?: string[] }): Promise<void> {
-		if (this.leadModeEnabled) return;
-		if (this.teamModeEnabled) {
-			this.showWarning("Exit Team mode first.");
-			return;
-		}
-		const inFlight = this.#leadModeEntry;
-		if (inFlight) {
-			await inFlight;
-			return;
-		}
-		const previousTools = options?.previousTools ?? this.session.getEnabledToolNames();
-		const entry = (async () => {
-			await this.session.enterLeadMode({
-				previousTools,
-				persistModeChange: options?.persistModeChange,
-			});
-			this.leadModeEnabled = true;
-			this.lastAssistantUsage = undefined;
-			this.showStatus(
-				"Lead mode enabled. Coordinate engineer agents through rooms; toolset is read + optional Todo + rooms.",
-			);
-		})();
-		this.#leadModeEntry = entry;
-		try {
-			await entry;
-		} finally {
-			if (this.#leadModeEntry === entry) this.#leadModeEntry = undefined;
-		}
-	}
-
-	async #exitLeadMode(): Promise<void> {
-		if (!this.leadModeEnabled) return;
-		await this.session.exitLeadMode();
-		this.leadModeEnabled = false;
-		this.lastAssistantUsage = undefined;
-		this.showStatus("Lead mode disabled.");
-	}
-
-	/**
 	 * `/team on|off` (no argument toggles). Team mode reuses the Vibe worker
 	 * runtime with a module-role hierarchy and restores the prior toolset and
 	 * tracking state on exit. Errors stay visible in the conversation.
@@ -6118,10 +6017,6 @@ export class InteractiveMode implements InteractiveModeContext {
 			}
 			if (this.goalModeEnabled || this.goalModePaused) {
 				this.showWarning("Exit goal mode first.");
-				return false;
-			}
-			if (this.leadModeEnabled) {
-				this.showWarning("Exit Lead mode first.");
 				return false;
 			}
 			if (this.vibeModeEnabled) {
@@ -8402,16 +8297,9 @@ export class InteractiveMode implements InteractiveModeContext {
 		await this.#selectorController.showDirectoryPicker();
 	}
 
-	/** Open the Team workspace: the active Team's live view while Team mode is on, else the multi-Team browser. */
+	/** Open the active Team's live view: this source's rooms and Vibe workers. */
 	showTeamWorkspace(): void {
-		// While Team mode is active the live workspace (Team rooms + this source's
-		// workers) is the meaningful surface. Opening the global legacy Team DB
-		// workspace here would show a different graph than the running mode.
-		if (this.teamModeEnabled || this.session.getTeamModeState()?.enabled) {
-			void this.#openTeamHub();
-			return;
-		}
-		presentTeamWorkspace(this);
+		void this.#openTeamHub();
 	}
 
 	/** `/team hub`: the Hub for the Team this session runs inside. */
@@ -8423,9 +8311,7 @@ export class InteractiveMode implements InteractiveModeContext {
 		try {
 			const attached = this.backendAttach;
 			if (attached) {
-				// The backend owns the Team (rooms, workers, mode). A local Team DB
-				// here describes a different, legacy product; never present it as
-				// this session's active Team, even when one is present on disk.
+				// The backend owns the Team (rooms, workers, mode).
 				const result = await presentAttachedTeamWorkspace(this, attached, {
 					openAgentHub: () => this.showAgentHub(),
 				});
@@ -8443,10 +8329,7 @@ export class InteractiveMode implements InteractiveModeContext {
 				this.#activeTeamWorkspaceHandle = presentation.handle;
 				return;
 			}
-			const presentation = await presentTeamHubFromCwd(this, this.sessionManager.getCwd(), {
-				openAgentHub: () => this.showAgentHub(),
-			});
-			if (!presentation) this.showError(M.teamHubNoTeam);
+			this.showWarning("Enter /team before opening /team hub.");
 		} catch (error) {
 			this.showError(error instanceof Error ? error.message : String(error));
 		}

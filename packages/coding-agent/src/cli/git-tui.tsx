@@ -34,7 +34,6 @@ export interface GitTuiOptions {
 	/** Session the overlay opened on; generated commit messages are journaled there. */
 	usageLedger?: Partial<ModelUsageLedger>;
 	/** Team database used by the multi-repository resolver (tests and embedded hosts). */
-	teamDbPath?: string;
 }
 
 async function createHost(options: GitTuiOptions, target: Pick<GitTarget, "path" | "readOnly">): Promise<GitTuiHost> {
@@ -104,7 +103,7 @@ async function resolveGitTarget(
 	options: GitTuiOptions,
 	pick: (rows: readonly GitTargetRow[]) => Promise<GitTargetRow | null>,
 ): Promise<GitTarget | null> {
-	const discovery = await resolveGitTargets({ cwd: options.cwd, teamDbPath: options.teamDbPath });
+	const discovery = await resolveGitTargets({ cwd: options.cwd });
 	if (discovery.targets.length === 0) {
 		const where = discovery.team ? `Team "${discovery.team.teamName}" at ${discovery.team.teamRoot}` : discovery.cwd;
 		throw new Error(`No git repository found in ${where}`);

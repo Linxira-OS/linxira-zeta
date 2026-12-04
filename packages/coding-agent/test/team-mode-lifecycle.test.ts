@@ -8,13 +8,12 @@
  * - `/team on` does not open any overlay, while `/team` and `/team hub` open
  *   the active Team workspace once the mode is on;
  * - `/team off` closes that workspace;
- * - Plan/Goal/Lead/Vibe cannot be entered while Team mode is on;
- * - a bare launch resolver only auto-opens the Hub at a Team root/PM workspace
- *   and only without an explicit session choice.
+ * - Plan/Goal/Vibe cannot be entered while Team mode is on;
+ * - Team entry classifies the PM-free base/worker worktree layout and ignores
+ *   the retired `pms/<pm>` directory.
  */
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "bun:test";
 import { Database } from "bun:sqlite";
-import * as fs from "node:fs";
 import * as path from "node:path";
 import { Agent } from "@linxiraos/pi-agent-core";
 import { getBundledModel } from "@linxiraos/pi-catalog/models";
@@ -26,8 +25,7 @@ import { AgentRegistry, type AgentRef } from "../src/registry/agent-registry";
 import { AgentSession } from "../src/session/agent-session";
 import { AuthStorage, SqliteAuthCredentialStore } from "../src/session/auth-storage";
 import { SessionManager } from "../src/session/session-manager";
-import { resolveTeamHubLaunch } from "../src/team/entry";
-import { TeamDb } from "../src/team/db";
+import { resolveTeamEntry } from "../src/team/entry";
 import { createTools, type ToolSession } from "../src/tools";
 import { createTeamTools, createVibeTools } from "../src/tools/vibe";
 import { initTheme } from "../src/ui/theme/service";
@@ -242,7 +240,7 @@ describe("Team mode lifecycle", () => {
 		expect(teamOverlayRole(harness.mode)).toBeUndefined();
 	});
 
-	it("refuses Plan, Vibe, Goal and Lead entry while Team mode is on", async () => {
+	it("refuses Plan, Vibe and Goal entry while Team mode is on", async () => {
 		harness = await startHarness(await makeManager());
 		expect(await harness.mode.handleTeamModeCommand(true)).toBe(true);
 		const warning = vi.spyOn(harness.mode, "showWarning");
@@ -257,9 +255,6 @@ describe("Team mode lifecycle", () => {
 
 		expect(await harness.mode.handleGoalModeCommand("ship it")).toBe(false);
 		expect(harness.mode.goalModeEnabled).toBe(false);
-
-		expect(await harness.mode.handleLeadModeCommand()).toBe(false);
-		expect(harness.mode.leadModeEnabled).toBe(false);
 		expect(harness.session.getTeamModeState()).toEqual({ enabled: true });
 		expect(warning).toHaveBeenCalledWith("Exit Team mode first.");
 	});
@@ -282,94 +277,49 @@ describe("Team mode lifecycle", () => {
 		for (let index = 0; index < 100; index += 1) await Promise.resolve();
 	}
 
-	/** Put a real legacy Team row behind a marker so a silent local fallback would find it. */
-	function writeLocalTeam(cwd: string): { dbPath: string; restore(): void } {
-		const markerDir = path.join(cwd, ".zeta");
-		fs.mkdirSync(markerDir, { recursive: true });
-		fs.writeFileSync(
-			path.join(markerDir, "team.json"),
-			JSON.stringify({ schemaVersion: 1, kind: "team", teamId: "local-team", name: "Local Team" }),
-		);
-		const dbPath = path.join(cwd, `legacy-team-${Date.now()}-${Math.random().toString(36).slice(2)}.db`);
-		const db = new TeamDb(dbPath);
-		try {
-			db.insertTeam({ id: "local-team", name: "Local Team", rootPath: cwd, createdAt: Date.now() });
-		} finally {
-			db.close();
-		}
-		const previous = process.env.ZETA_TEAM_DB;
-		process.env.ZETA_TEAM_DB = dbPath;
-		return {
-			dbPath,
-			restore() {
-				if (previous === undefined) delete process.env.ZETA_TEAM_DB;
-				else process.env.ZETA_TEAM_DB = previous;
-				fs.rmSync(markerDir, { recursive: true, force: true });
-				fs.rmSync(dbPath, { force: true });
-			},
-		};
-	}
-
-	it("renders the attached backend's live Team instead of a local Team database", async () => {
+	it("renders the attached backend's live Team", async () => {
 		harness = await startHarness(await makeManager());
-		const local = writeLocalTeam(harness.session.sessionManager.getCwd());
 		const snapshot = { teamKey: "backend-team", label: "Backend Team", ownerId: "Main", agents: [], rooms: [] };
 		const backend = attachedBackend({ active: true, snapshot });
-		try {
-			attachBackend(harness.mode, backend);
-			harness.mode.teamModeEnabled = true;
-			harness.mode.showTeamHub();
-			await settleHub();
+		attachBackend(harness.mode, backend);
+		harness.mode.teamModeEnabled = true;
+		harness.mode.showTeamHub();
+		await settleHub();
 
-			expect(backend.readTeamHub).toHaveBeenCalledTimes(1);
-			expect(teamOverlayRole(harness.mode)).toBe("zeta.team.workspace");
-			expect(harness.mode.shell.overlays.open()).toBe(true);
-		} finally {
-			local.restore();
-		}
+		expect(backend.readTeamHub).toHaveBeenCalledTimes(1);
+		expect(teamOverlayRole(harness.mode)).toBe("zeta.team.workspace");
+		expect(harness.mode.shell.overlays.open()).toBe(true);
 	});
 
-	it("refuses the local Team database when the attached backend has no Team", async () => {
+	it("reports an inactive attached backend instead of opening a local Team", async () => {
 		harness = await startHarness(await makeManager());
-		const local = writeLocalTeam(harness.session.sessionManager.getCwd());
 		const backend = attachedBackend({ active: false, reason: "not-in-team-mode" });
 		const warning = vi.spyOn(harness.mode, "showWarning");
-		try {
-			attachBackend(harness.mode, backend);
-			harness.mode.showTeamHub();
-			await settleHub();
+		attachBackend(harness.mode, backend);
+		harness.mode.showTeamHub();
+		await settleHub();
 
-			expect(backend.readTeamHub).toHaveBeenCalledTimes(1);
-			expect(warning).toHaveBeenCalledWith(
-				expect.stringContaining("local Super Team database is not this backend's active Team"),
-			);
-			expect(harness.mode.shell.overlays.open()).toBe(false);
-			expect(teamOverlayRole(harness.mode)).toBeUndefined();
-		} finally {
-			local.restore();
-		}
+		expect(backend.readTeamHub).toHaveBeenCalledTimes(1);
+		expect(warning).toHaveBeenCalledWith(expect.stringContaining("attached backend session is not in Team mode"));
+		expect(harness.mode.shell.overlays.open()).toBe(false);
+		expect(teamOverlayRole(harness.mode)).toBeUndefined();
 	});
 
-	it("reports an unavailable backend hub instead of showing local Team data", async () => {
+	it("reports an unavailable backend hub", async () => {
 		harness = await startHarness(await makeManager());
-		const local = writeLocalTeam(harness.session.sessionManager.getCwd());
 		const backend = attachedBackend(undefined, new Error("Unknown command type: get_team_hub"));
 		const warning = vi.spyOn(harness.mode, "showWarning");
-		try {
-			attachBackend(harness.mode, backend);
-			harness.mode.showTeamHub();
-			await settleHub();
+		attachBackend(harness.mode, backend);
+		harness.mode.showTeamHub();
+		await settleHub();
 
-			expect(warning).toHaveBeenCalledWith(expect.stringContaining("Could not read the attached backend Team Hub"));
-			expect(harness.mode.shell.overlays.open()).toBe(false);
-			expect(teamOverlayRole(harness.mode)).toBeUndefined();
-		} finally {
-			local.restore();
-		}
+		expect(warning).toHaveBeenCalledWith(expect.stringContaining("Could not read the attached backend Team Hub"));
+		expect(harness.mode.shell.overlays.open()).toBe(false);
+		expect(teamOverlayRole(harness.mode)).toBeUndefined();
 	});
 });
 
-describe("bare Team Hub launch policy", () => {
+describe("PM-free Team entry policy", () => {
 	let dir: TempDir;
 
 	beforeAll(() => {
@@ -389,38 +339,27 @@ describe("bare Team Hub launch policy", () => {
 		return root;
 	}
 
-	it("opens the Hub only for a bare interactive launch at a Team root", async () => {
+	it("classifies the PM-free worktree layout without a PM level", async () => {
 		const root = await writeTeamRoot();
-		expect(
-			await resolveTeamHubLaunch({ interactive: true, explicitSession: false, backend: false, cwd: root }),
-		).toMatchObject({ kind: "team-root", teamId: "linxira" });
-		expect(
-			await resolveTeamHubLaunch({ interactive: true, explicitSession: true, backend: false, cwd: root }),
-		).toBeUndefined();
-		expect(
-			await resolveTeamHubLaunch({ interactive: true, explicitSession: false, backend: true, cwd: root }),
-		).toBeUndefined();
-		expect(
-			await resolveTeamHubLaunch({ interactive: false, explicitSession: false, backend: false, cwd: root }),
-		).toBeUndefined();
-	});
+		expect(await resolveTeamEntry(root)).toMatchObject({ kind: "team-root", teamId: "linxira" });
 
-	it("opens the Hub at a PM workspace, but not in an ordinary child directory", async () => {
-		const root = await writeTeamRoot();
-		const pmRoot = path.join(root, "pms", "ada");
-		await Bun.write(
-			path.join(pmRoot, ".zeta", "pm.json"),
-			JSON.stringify({ schemaVersion: 1, kind: "pm", teamId: "linxira", pmId: "ada", name: "Ada" }),
-		);
-		expect(
-			await resolveTeamHubLaunch({ interactive: true, explicitSession: false, backend: false, cwd: pmRoot }),
-		).toMatchObject({ kind: "pm-root", pmId: "ada" });
+		const base = path.join(root, "repos", "api");
+		await Bun.write(path.join(base, "tracked.txt"), "base");
+		expect(await resolveTeamEntry(base)).toMatchObject({ kind: "base-repo", repoName: "api" });
 
-		const ordinary = path.join(root, "notes");
-		await Bun.write(path.join(ordinary, "todo.md"), "notes");
-		expect(
-			await resolveTeamHubLaunch({ interactive: true, explicitSession: false, backend: false, cwd: ordinary }),
-		).toBeUndefined();
+		const worktree = path.join(root, "worktrees", "api", "eng", "home");
+		await Bun.write(path.join(worktree, "tracked.txt"), "home");
+		expect(await resolveTeamEntry(worktree)).toMatchObject({
+			kind: "worker-worktree",
+			repoName: "api",
+			workerName: "eng",
+			worktreeKind: "home",
+			worktreeRoot: worktree,
+		});
+
+		const legacyPm = path.join(root, "pms", "ada");
+		await Bun.write(path.join(legacyPm, "todo.md"), "legacy");
+		expect(await resolveTeamEntry(legacyPm)).toMatchObject({ kind: "unmarked-team-subdir", teamId: "linxira" });
 	});
 });
 

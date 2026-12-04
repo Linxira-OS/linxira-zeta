@@ -37,7 +37,6 @@ export interface ImSessionCandidate {
 	taskSummary?: SessionTaskSummary;
 	/** ISO timestamp of the last activity used for display sorting. */
 	lastActiveAt: string;
-	isPm: boolean;
 	tag: BotSessionEntry["tag"];
 }
 
@@ -66,17 +65,8 @@ export function createImSessionSelectorState(): ImSessionSelectorState {
 
 export interface BuildSessionListOptions {
 	now?: number;
-	/** PM candidates are hidden from ordinary chat lists unless explicitly asked. */
-	includePm?: boolean;
 	/** Default 3 days; older conversations stay in Studio/history. */
 	maxAgeMs?: number;
-}
-
-function isPmEntry(entry: BotSessionEntry, webConfig: WebConfig): boolean {
-	if (entry.target?.kind === "team-pm") return true;
-	if (!entry.agentProfileId) return false;
-	const profile = webConfig.getImAgent(entry.agentProfileId);
-	return profile?.location.kind === "team-pm" || profile?.tools.preset === "team-pm";
 }
 
 function entryTime(entry: BotSessionEntry, info: SessionInfo | undefined): number {
@@ -115,23 +105,19 @@ export async function buildImSessionList(
 ): Promise<ImSessionListSnapshot> {
 	const now = options.now ?? Date.now();
 	const maxAge = options.maxAgeMs ?? 3 * 24 * 60 * 60_000;
-	const includePm = options.includePm === true;
 	const rows: Array<{
 		entry: BotSessionEntry;
 		info?: SessionInfo;
 		workspaceAlias: string;
 		modifiedAt: number;
-		isPm: boolean;
 	}> = [];
 	for (const entry of router.listBotSessions()) {
-		const isPm = isPmEntry(entry, webConfig);
 		const info = await readSessionInfo(entry.sessionFile).catch(() => undefined);
 		rows.push({
 			entry,
 			...(info === undefined ? {} : { info }),
 			workspaceAlias: entry.workspaceAlias ?? "main",
 			modifiedAt: entryTime(entry, info),
-			isPm,
 		});
 	}
 	// Workspace bases follow the canonical registry order (main first), never
@@ -158,7 +144,7 @@ export async function buildImSessionList(
 	}
 
 	const candidates: ImSessionCandidate[] = rows
-		.filter(row => (!row.isPm || includePm) && row.modifiedAt > 0 && now - row.modifiedAt <= maxAge)
+		.filter(row => row.modifiedAt > 0 && now - row.modifiedAt <= maxAge)
 		.sort((a, b) => b.modifiedAt - a.modifiedAt || a.entry.id.localeCompare(b.entry.id))
 		.map(row => {
 			const taskSummary = row.info?.taskSummary;
@@ -182,7 +168,6 @@ export async function buildImSessionList(
 				status: taskSummary?.status ?? "unknown",
 				...(taskSummary ? { taskSummary } : {}),
 				lastActiveAt: new Date(row.modifiedAt).toISOString(),
-				isPm: row.isPm,
 				tag: row.entry.tag,
 			};
 		});

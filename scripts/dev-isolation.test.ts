@@ -30,7 +30,6 @@ describe("resolveDevIsolation", () => {
 	test("keeps every state path out of the production root", () => {
 		const productionRoot = path.join(homeDir, ".zeta");
 		for (const value of [
-			isolation.teamDb,
 			isolation.serveRegistry,
 			isolation.statsDb,
 			isolation.trashDir,
@@ -63,7 +62,6 @@ describe("applyDevIsolationEnv", () => {
 	test("overrides production pointers and removes sharing-prone keys", () => {
 		const env = applyDevIsolationEnv(isolation, {
 			PATH: "/usr/bin",
-			ZETA_TEAM_DB: path.join(homeDir, ".zeta", "data", "zeta.db"),
 			PI_NATIVES_DIR: path.join(homeDir, ".zeta", "agent", "natives"),
 			PI_PROFILE: "work",
 			ZETA_WORKTREE_DIR: path.join(homeDir, ".zeta", "wt"),
@@ -72,7 +70,6 @@ describe("applyDevIsolationEnv", () => {
 		});
 
 		expect(env.PATH).toBe("/usr/bin");
-		expect(env.ZETA_TEAM_DB).toBe(isolation.teamDb);
 		for (const key of isolation.clearedEnv) expect(env[key]).toBeUndefined();
 		// Credentials are intentionally inherited: the broker is not dev state.
 		expect(env.ZETA_AUTH_BROKER_URL).toBe("http://broker.example:8765");

@@ -60,12 +60,9 @@ export interface ChannelInstanceConfig {
 	options?: { peerTokens?: Record<string, string> };
 }
 
-export type ImTarget =
-	| { kind: "workspace"; workspace: "main" | string }
-	| { kind: "team-pm"; team: string; pm: string }
-	| { kind: "engineer"; team: string; pm: string; engineer: string; repo?: string };
+export type ImTarget = { kind: "workspace"; workspace: "main" | string };
 
-export type ImAgentPreset = "companion" | "read-only-chat" | "roleplay" | "team-pm" | "engineer";
+export type ImAgentPreset = "companion" | "read-only-chat" | "roleplay";
 
 export interface ImAgentTools {
 	preset?: ImAgentPreset;
@@ -137,13 +134,7 @@ export function imModelKey(model: { provider: string; model: string } | undefine
 }
 
 export const CHANNEL_PLATFORMS: readonly ChannelPlatform[] = ["wechat", "feishu", "telegram", "discord", "qq"];
-export const IM_AGENT_PRESETS: readonly ImAgentPreset[] = [
-	"companion",
-	"read-only-chat",
-	"roleplay",
-	"team-pm",
-	"engineer",
-];
+export const IM_AGENT_PRESETS: readonly ImAgentPreset[] = ["companion", "read-only-chat", "roleplay"];
 export const INSTANCE_ID_RE = /^[a-z0-9][a-z0-9_-]{1,31}$/;
 export const BINDING_ID_RE = /^b_[0-9a-f]{16}$/;
 const CONTROL_RE = /[\u0000-\u001f\u007f]/;
@@ -233,20 +224,9 @@ function validateTarget(value: unknown, pathName: string, issues: ConfigIssue[])
 	let kind = text(rec.kind);
 	const key = text(rec.targetKey) ?? text(rec.key);
 	if (key && kind === null) kind = key.split(":", 1)[0] ?? null;
-	if (key && !rec.workspace && !rec.team) {
+	if (key && !rec.workspace) {
 		const [prefix, rest] = [key.slice(0, key.indexOf(":")), key.slice(key.indexOf(":") + 1)];
-		const parts = rest.split("/");
-		if (prefix === "workspace" && parts[0]) return { kind: "workspace", workspace: parts[0] };
-		if (prefix === "team-pm" && parts[0] && parts[1]) return { kind: "team-pm", team: parts[0], pm: parts[1] };
-		if (prefix === "engineer" && parts[0] && parts[1] && parts[2]) {
-			return {
-				kind: "engineer",
-				team: parts[0],
-				pm: parts[1],
-				engineer: parts[2],
-				...(parts[3] ? { repo: parts.slice(3).join("/") } : {}),
-			};
-		}
+		if (prefix === "workspace" && rest) return { kind: "workspace", workspace: rest };
 		issues.push({ path: pathName, message: "unrecognized targetKey" });
 		return undefined;
 	}
@@ -255,24 +235,7 @@ function validateTarget(value: unknown, pathName: string, issues: ConfigIssue[])
 		if (!workspace) issues.push({ path: `${pathName}.workspace`, message: "workspace is required" });
 		return workspace ? { kind, workspace } : undefined;
 	}
-	if (kind === "team-pm") {
-		const team = text(rec.team);
-		const pm = text(rec.pm);
-		if (!team) issues.push({ path: `${pathName}.team`, message: "team is required" });
-		if (!pm) issues.push({ path: `${pathName}.pm`, message: "pm is required" });
-		return team && pm ? { kind, team, pm } : undefined;
-	}
-	if (kind === "engineer") {
-		const team = text(rec.team);
-		const pm = text(rec.pm);
-		const engineer = text(rec.engineer);
-		const repo = text(rec.repo) ?? undefined;
-		if (!team) issues.push({ path: `${pathName}.team`, message: "team is required" });
-		if (!pm) issues.push({ path: `${pathName}.pm`, message: "pm is required" });
-		if (!engineer) issues.push({ path: `${pathName}.engineer`, message: "engineer is required" });
-		return team && pm && engineer ? { kind, team, pm, engineer, ...(repo ? { repo } : {}) } : undefined;
-	}
-	issues.push({ path: `${pathName}.kind`, message: 'expected "workspace", "team-pm" or "engineer"' });
+	issues.push({ path: `${pathName}.kind`, message: 'expected "workspace"' });
 	return undefined;
 }
 
@@ -582,12 +545,5 @@ export function targetScopedBindingId(binding: Pick<ImBinding, "id" | "target">)
 
 /** A target that cannot be resolved must fail, never fall back to relay. */
 export function targetKey(target: ImTarget): string {
-	switch (target.kind) {
-		case "workspace":
-			return `workspace:${target.workspace}`;
-		case "team-pm":
-			return `team-pm:${target.team}/${target.pm}`;
-		case "engineer":
-			return `engineer:${target.team}/${target.pm}/${target.engineer}${target.repo ? `/${target.repo}` : ""}`;
-	}
+	return `workspace:${target.workspace}`;
 }

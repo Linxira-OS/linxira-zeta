@@ -71,13 +71,8 @@ const STATUS_KEY: Record<"running" | "idle" | "parked" | "aborted" | "offline", 
 
 const GAP_KEY: Record<TeamGraphGap["id"], string> = {
   "team-root": "teamRoot",
-  "pm-workspaces": "pmWorkspaces",
-  "git-repos": "gitRepos",
   "db-rooms": "dbRooms",
-  worktrees: "worktrees",
   roles: "roles",
-  assignments: "assignments",
-  secretary: "secretary",
 };
 
 function formatTime(value: string, locale: string): string {
@@ -123,9 +118,6 @@ function NodeCard({
         <span className="team-node-chips">
           <span className={`team-chip kind-${node.kind}`}>{nodeKindLabel(t, node.kind)}</span>
           {role ? <span className={`team-chip role-${role}`}>{t(`team.agentRole.${role}`)}</span> : null}
-          {!agent && node.kind === "linked-worktree" && node.worktreeKind ? (
-            <span className={`team-chip worktree-${node.worktreeKind}`}>{t(`team.worktreeKind.${node.worktreeKind}`)}</span>
-          ) : null}
           {lifecycle ? (
             <>
               <span className={`team-chip mode-${lifecycle.executionMode}`}>{t(MODE_KEY[lifecycle.executionMode])}</span>
@@ -213,15 +205,13 @@ export function TeamPage({ client }: { client: StudioClient }) {
   }, [client, project, lifetime, nonce, t]);
 
   const filterOptions = useMemo(
-    () => (graph ? teamFilterOptions(graph) : { pms: [], rooms: [], repos: [] }),
+    () => (graph ? teamFilterOptions(graph) : { rooms: [] }),
     [graph],
   );
   const viewGraph = useMemo(
     () =>
       graph
-        ? filterTeamGraph(graph, {
-            ...(room === "all" ? {} : { roomId: room }),
-          })
+        ? filterTeamGraph(graph, room === "all" ? {} : { roomId: room })
         : undefined,
     [graph, room],
   );
@@ -501,14 +491,8 @@ export function TeamPage({ client }: { client: StudioClient }) {
             ) : null}
             {selectedNode.parentNodeId ? (<><dt>{t("team.detail.parent")}</dt><dd>{selectedParentLabel ?? selectedNode.parentNodeId}</dd></>) : null}
             {isAgentNode(selectedNode) && selectedNode.assignment ? (<><dt>{t("team.detail.assignment")}</dt><dd>{selectedNode.assignment}</dd></>) : null}
-            {selectedNode.sessionId ? (<><dt>{t("team.detail.session")}</dt><dd>{selectedNode.sessionId}</dd></>) : null}
+            {"sessionId" in selectedNode && selectedNode.sessionId ? (<><dt>{t("team.detail.session")}</dt><dd>{selectedNode.sessionId}</dd></>) : null}
             {"objectId" in selectedNode && selectedNode.objectId ? (<><dt>{t("team.detail.object")}</dt><dd>{selectedNode.objectId}</dd></>) : null}
-            {selectedNode.kind === "linked-worktree" && selectedNode.worktreeKind ? (
-              <><dt>{t("team.detail.worktreeKind")}</dt><dd>{t(`team.worktreeKind.${selectedNode.worktreeKind}`)}</dd></>
-            ) : null}
-            {selectedNode.kind === "linked-worktree" && selectedNode.branch ? (
-              <><dt>{t("team.detail.branch")}</dt><dd>{selectedNode.branch}</dd></>
-            ) : null}
             <dt>{t("team.detail.workspace")}</dt>
             <dd>{selectedNode.workspaceName ?? selectedNode.workspaceId ?? t("team.node.noWorkspace")}</dd>
             <dt>{t("team.detail.created")}</dt><dd>{formatTime(selectedNode.createdAt, resolvedLanguage)}</dd>

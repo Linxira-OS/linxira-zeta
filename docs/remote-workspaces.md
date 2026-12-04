@@ -20,7 +20,7 @@ agent, external binding, session origin, relay — is defined in
 | `channel_send` allowlist | **IMPLEMENTED** | Outbound targets are checked against `channels.allowedPeers`; an agent cannot message a peer the operator never authorized. |
 | Channel+chat → one agent | **IMPLEMENTED** (runtime) | `!agent use` binds a chat to one agent target for the life of the process; the override is in-memory and clears on restart. |
 | Confirm-gated workspace switch | **IMPLEMENTED** | `!workspace use/bind/relay/unbind` previews and writes nothing; `confirm` applies the target and resuming session in one atomic binding update. Pending state is scoped by instance+chat+thread+sender, replaces on a newer request, expires after 10 minutes, and survives a restart through the persisted `im_control` handshake. |
-| Stable session selectors | **IMPLEMENTED** | `!session list` and the Studio IM page share one typed candidate snapshot (`01-00001`). Workspace bases and per-workspace numbers never renumber or get reused when the 3-day window changes; PM sessions stay hidden by default but keep their number. |
+| Stable session selectors | **IMPLEMENTED** | `!session list` and the Studio IM page share one typed candidate snapshot (`01-00001`). Workspace bases and per-workspace numbers never renumber or get reused when the 3-day window changes; a session that leaves the window keeps its number. |
 | Persisted channel+chat → `agentId` | **PLANNED** | Persisting the agent binding and hosting several main agents in the default workspace is design-only; today bindings persist as workspace/bot-session rows. |
 | Local IM session hiding | **IMPLEMENTED** | IM/bot/relay transcripts carry `SessionHeader.origin` (`kind: "im"` with channel/chat/bot/workspace fields). Studio, the resume picker, and `history.list` hide them by default; Work Studio History has an explicit **IM / Bot** (`includeIm`) view, and IM rows show an alias or `IM · <channel>` instead of an absolute cwd. The old `relay`/`bot`/`draft` tags remain the fallback for pre-origin transcripts. See [session origin](./session.md#header-sessionheader). |
 
@@ -41,8 +41,8 @@ Channel hosting and credentials: [IM channels](./channels.md).
   `!session new`. Each has its own transcript and context. A session created
   with `project:<alias>` is **bound to that repository**: it runs with that
   repo's cwd, its transcript lives under that repo's session directory, and the
-  chat pointed at it (`!session use`) routes by that project — a PM/secretary
-  for one repo, not the global default workspace. The relay session is shared
+  chat pointed at it (`!session use`) routes by that project — a workspace-bound
+  main for one repo, not the global default workspace. The relay session is shared
   by every unbound chat; a bot session is what one chat uses while it is
   pointed at it.
 - **Workspaces** — other repositories registered with an alias. Each runs its
@@ -53,7 +53,7 @@ Channel hosting and credentials: [IM channels](./channels.md).
 
 Every inbound message resolves to a target:
 
-1. `!agent use` / `!team` (a runtime agent override for this chat),
+1. `!agent use` (a runtime agent override for this chat),
 2. a confirmed workspace target for this chat (`!workspace use/bind` →
    `!workspace confirm`) or its active bot session (`!session use`),
 3. a persisted per-chat binding from an earlier confirmed switch,
@@ -169,7 +169,7 @@ refreshes — always check the latest `!model` output.
 `!session` manages conversations beyond the shared relay. Each session has
 its own `.jsonl` transcript under
 `~/.zeta/agent/sessions/<cwd>/<name>-<id>.jsonl`; `cwd` is the session's
-project. `!session new PM project:web` binds the new session to the `web`
+project. `!session new work project:web` binds the new session to the `web`
 repository (the alias must already be registered with `!workspace open`);
 `!session project web` rebinds an existing session. `!session use 01-00001`
 points this chat at it — and clears any stale direct workspace binding, so the
@@ -187,9 +187,6 @@ of the form `NN-00001`:
   before the display window is applied, so a session that slides out of the 3
   days keeps its number; a new session takes the next number and numbers are
   never reused. Older conversations stay visible in Studio/History.
-- PM/secretary sessions are **hidden by default** but still consume their
-  number, so enabling the explicit PM view (`includePm`, used by the Team IM
-  page) shows the same selector the ordinary list would have used.
 - `!session list`, the Studio IM page and the gateway consume **one typed
   candidate snapshot** (`selector`, `canonicalSessionId`, `label`, `status`,
   `taskSummary`); there is no second numbering algorithm.

@@ -9,7 +9,6 @@
 import type {
   TeamAgentNode,
   TeamEdgeKind,
-  TeamEngineerNode,
   TeamExecutionMode,
   TeamGraphEdge,
   TeamGraphNode,
@@ -29,38 +28,27 @@ export interface TeamNodeLifecycle {
   readonly lifetime: TeamNodeLifetime;
 }
 
-/**
- * Lifecycle facts are required on agent/subagent/engineer nodes and optional on
- * a PM workspace, which carries its PM main agent when that session is attached.
- */
+/** Lifecycle facts are required on live agent and subagent nodes. */
 export function nodeLifecycle(node: TeamGraphNode): TeamNodeLifecycle | undefined {
-  if (node.kind === "agent" || node.kind === "subagent" || node.kind === "engineer") {
-    const agent: TeamAgentNode | TeamEngineerNode = node;
+  if (node.kind === "agent" || node.kind === "subagent") {
     return {
-      status: agent.status,
-      executionMode: agent.executionMode,
-      lifetime: agent.lifetime,
+      status: node.status,
+      executionMode: node.executionMode,
+      lifetime: node.lifetime,
     };
-  }
-  if (node.kind === "pm-workspace" && node.status !== undefined && node.executionMode !== undefined && node.lifetime !== undefined) {
-    return { status: node.status, executionMode: node.executionMode, lifetime: node.lifetime };
   }
   return undefined;
 }
 
-/** Role badge: a PM workspace is its PM, an engineer record is an engineer. */
+/** Role badge for a live agent or subagent. */
 export function nodeRole(node: TeamGraphNode): TeamAgentNode["role"] {
-  if (node.kind === "pm-workspace") return "pm";
-  if (node.kind === "engineer") return "engineer";
-  if (node.kind === "agent") return node.role ?? "unknown";
-  if (node.kind === "subagent") return node.role;
-  return undefined;
+  return node.kind === "agent" || node.kind === "subagent" ? (node.role ?? "unknown") : undefined;
 }
 
 export interface TeamLane {
   readonly clusterId: string;
   readonly kind: "team" | "unassigned";
-  /** Team name from the Team DB; absent for the unassigned boundary. */
+  /** Team label; absent for the unassigned boundary. */
   readonly label?: string;
   /** Agent nodes first, then subagents by creation time. */
   readonly nodes: readonly TeamGraphNode[];
@@ -76,7 +64,7 @@ export interface TeamProjectOption {
   readonly nodes: number;
 }
 
-/** One selectable PM/room/repo object; `id` is the node id, never a path. */
+/** One selectable room object; `id` is the node id, never a path. */
 export interface TeamObjectOption {
   readonly id: string;
   readonly label: string;
@@ -84,15 +72,11 @@ export interface TeamObjectOption {
 }
 
 export interface TeamFilterOptions {
-  readonly pms: readonly TeamObjectOption[];
   readonly rooms: readonly TeamObjectOption[];
-  readonly repos: readonly TeamObjectOption[];
 }
 
 export interface TeamFocusFilter {
-  readonly pmId?: string;
   readonly roomId?: string;
-  readonly repoId?: string;
 }
 
 /** Group nodes and edges under their container, preserving the Host's order. */
@@ -114,12 +98,14 @@ export function buildTeamLanes(graph: TeamGraphReadModel): TeamLane[] {
   }
 
   return graph.clusters.map(cluster => {
+    const nodeRank = (node: TeamGraphNode): number =>
+      node.kind === "agent" ? 0 : node.kind === "subagent" ? 1 : 2;
     const nodes = [...(byCluster.get(cluster.clusterId) ?? [])].sort((a, b) => {
-      const aAgent = isAgentNode(a) && a.kind === "agent";
-      const bAgent = isAgentNode(b) && b.kind === "agent";
+      const aOwner = isAgentNode(a) && a.role === "owner";
+      const bOwner = isAgentNode(b) && b.role === "owner";
       return (
-        Number(bAgent) - Number(aAgent) ||
-        Number(isAgentNode(b) && b.role === "owner") - Number(isAgentNode(a) && a.role === "owner") ||
+        nodeRank(a) - nodeRank(b) ||
+        Number(bOwner) - Number(aOwner) ||
         a.createdAt.localeCompare(b.createdAt) ||
         a.displayName.localeCompare(b.displayName) ||
         a.nodeId.localeCompare(b.nodeId)
@@ -169,20 +155,15 @@ function objectOptions(graph: TeamGraphReadModel, kind: TeamGraphNode["kind"]): 
   return options.sort((a, b) => a.label.localeCompare(b.label) || a.id.localeCompare(b.id));
 }
 
-/** PM workspace, DB room and base repo options for the focus filters. */
+/** Room options for the focus filter. */
 export function teamFilterOptions(graph: TeamGraphReadModel): TeamFilterOptions {
-  return {
-    pms: objectOptions(graph, "pm-workspace"),
-    rooms: objectOptions(graph, "db-room"),
-    repos: objectOptions(graph, "git-repo"),
-  };
+  return { rooms: objectOptions(graph, "db-room") };
 }
 
 /**
- * Focus the graph on one PM, room or repo. Selected nodes are the object plus
- * the rows reachable through real edges: PM → bindings/engineers/secretary/
- * rooms; repo → bindings/worktrees/engineers; room → members. Edges survive
- * only when both endpoints survive, and containers keep their real labels.
+ * Focus the graph on one room. Selected nodes are the room plus the peers
+ * reachable through real membership edges. Edges survive only when both
+ * endpoints survive, and containers keep their real labels.
  */
 export function filterTeamGraph(graph: TeamGraphReadModel, filter: TeamFocusFilter): TeamGraphReadModel {
   const nodeById = new Map(graph.nodes.map(node => [node.nodeId, node]));
@@ -203,37 +184,9 @@ export function filterTeamGraph(graph: TeamGraphReadModel, filter: TeamFocusFilt
     }
   };
 
-  if (filter.pmId !== undefined && nodeById.has(filter.pmId)) {
-    keep.add(filter.pmId);
-    addEdges("binding", "outgoing");
-    addEdges("assignment", "outgoing");
-    addEdges("spawn", "outgoing");
-    // A PM's rooms include the PM and their Secretary (membership edges point
-    // at the room), so add the room itself without pulling in peer members.
-    for (const edge of graph.edges) {
-      if (edge.kind === "room" && keep.has(edge.from) && nodeById.has(edge.to)) keep.add(edge.to);
-    }
-    // Engineer home/task worktrees point at their engineer; the worktree then
-    // points at its base repo.
-    for (const edge of graph.edges) {
-      if (edge.kind === "contains" && keep.has(edge.to)) keep.add(edge.from);
-    }
-    addEdges("worktree-of", "incoming");
-    addEdges("spawn", "outgoing");
-  }
-
   if (filter.roomId !== undefined && nodeById.has(filter.roomId)) {
     keep.add(filter.roomId);
     addEdges("room", "incoming");
-  }
-
-  if (filter.repoId !== undefined && nodeById.has(filter.repoId)) {
-    keep.add(filter.repoId);
-    addEdges("binding", "incoming");
-    addEdges("worktree-of", "outgoing");
-    for (const edge of graph.edges) {
-      if (edge.kind === "contains" && keep.has(edge.from) && nodeById.has(edge.to)) keep.add(edge.to);
-    }
   }
 
   if (keep.size === 0) return graph;
@@ -257,14 +210,7 @@ export function filterTeamGraph(graph: TeamGraphReadModel, filter: TeamFocusFilt
 
 /** Edge totals per kind; a zero count means no producer emitted that relation. */
 export function teamEdgeCounts(edges: readonly TeamGraphEdge[]): Record<TeamEdgeKind, number> {
-  const counts: Record<TeamEdgeKind, number> = {
-    spawn: 0,
-    assignment: 0,
-    room: 0,
-    contains: 0,
-    binding: 0,
-    "worktree-of": 0,
-  };
+  const counts: Record<TeamEdgeKind, number> = { spawn: 0, room: 0 };
   for (const edge of edges) counts[edge.kind] += 1;
   return counts;
 }
@@ -284,11 +230,7 @@ export function teamKindCounts(nodes: readonly TeamGraphNode[]): Record<TeamGrap
   const counts: Record<TeamGraphNode["kind"], number> = {
     agent: 0,
     subagent: 0,
-    engineer: 0,
-    "pm-workspace": 0,
-    "git-repo": 0,
     "db-room": 0,
-    "linked-worktree": 0,
   };
   for (const node of nodes) counts[node.kind] += 1;
   return counts;

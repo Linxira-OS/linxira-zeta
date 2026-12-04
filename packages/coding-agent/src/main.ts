@@ -139,7 +139,7 @@ import {
 	resolvePromptInput,
 } from "./system-prompt";
 import type { RestoreOutcome } from "./task/restore";
-import { assertTeamLaunchAllowed, resolveTeamHubLaunch } from "./team/entry";
+import { assertTeamLaunchAllowed } from "./team/entry";
 import { TeamLaunchError } from "./team/errors";
 import {
 	acquireTeamWorktreeLaunchLease,
@@ -888,24 +888,7 @@ async function runInteractiveMode(
 			await setupWizard.markSetupWizardComplete(settings);
 		}
 		playStartupSplash = showStartupSplash && setupScenes.length === 0;
-		// A bare launch exactly at a Team root or PM workspace opens the Team Hub
-		// (docs/team.md). Explicit session choices — resume/continue/fork/restore,
-		// a goal, a join link, a prompt, or a backend-owned session — keep their
-		// normal coding meaning. The resolver only classifies markers; no session,
-		// model request, or database read happens here.
-		const teamHubLaunch = await resolveTeamHubLaunch({
-			interactive: true,
-			explicitSession:
-				resuming ||
-				joinLink !== undefined ||
-				startupGoal !== undefined ||
-				startupRestore !== undefined ||
-				initialMessage !== undefined ||
-				initialMessages.length > 0,
-			backend: backendTarget !== undefined,
-			cwd: session.sessionManager.getCwd(),
-		});
-		const offersStartupWorktree = !resuming && joinLink === undefined && teamHubLaunch === undefined;
+		const offersStartupWorktree = !resuming && joinLink === undefined;
 
 		await logger.time("InteractiveMode.init", () =>
 			mode.init({
@@ -1001,9 +984,7 @@ async function runInteractiveMode(
 			}
 		}
 
-		if (teamHubLaunch) {
-			mode.showTeamHub();
-		} else if (offersStartupWorktree) {
+		if (offersStartupWorktree) {
 			await mode.maybeAutoCreateWorktree();
 		}
 
@@ -2110,9 +2091,9 @@ export async function runRootCommand(
 ): Promise<void> {
 	logger.startTiming();
 	startStartupWatchdog();
-	// The launch's Team session owns at most one engineer/task worktree for the
+	// The launch's Team session owns at most one worker/task worktree for the
 	// process lifetime; a second live launch there is refused before any session
-	// starts. Team Hub/doctor browsing opens no session and takes no lease.
+	// starts. Git/log browsing opens no session and takes no lease.
 	let teamWorktreeLease: TeamWorktreeLease | undefined;
 	let unregisterTeamWorktreeLease: (() => void) | undefined;
 	const releaseTeamWorktreeLease = async (): Promise<void> => {
@@ -2430,7 +2411,7 @@ export async function runRootCommand(
 		/**
 		 * Move the launch's worktree ownership to `targetCwd`: release the
 		 * previous lease, refuse a base repository, then take the owner lease of
-		 * the engineer/task worktree there (none outside the Team layout).
+		 * the worker/task worktree there (none outside the Team layout).
 		 * ACP leases per `session/new` workspace instead — its launch cwd is only
 		 * a fallback, not an agent cwd.
 		 */
