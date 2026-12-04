@@ -2,7 +2,7 @@ import { type VibeToolDetails } from "./details/vibe";
 /**
  * Vibe mode tools — the director's entire non-read surface.
  *
- * Five thin tools over {@link VibeSessionRegistry}: spawn/send/wait/kill/list
+ * Six thin tools over {@link VibeSessionRegistry}: spawn/send/goal/wait/kill/list
  * persistent worker sessions ("fast"/"good" CLIs). Spawns and sends return
  * immediately; turn results self-deliver through the async job manager.
  *
@@ -17,17 +17,18 @@ import type { AgentTool, AgentToolResult, AgentToolUpdateCallback } from "@linxi
 
 import { prompt } from "@linxiraos/pi-utils";
 
+import vibeGoalDescription from "../prompts/tools/vibe-goal.md" with { type: "text" };
 import vibeKillDescription from "../prompts/tools/vibe-kill.md" with { type: "text" };
 import vibeListDescription from "../prompts/tools/vibe-list.md" with { type: "text" };
 import vibeSendDescription from "../prompts/tools/vibe-send.md" with { type: "text" };
 import vibeSpawnDescription from "../prompts/tools/vibe-spawn.md" with { type: "text" };
 import vibeWaitDescription from "../prompts/tools/vibe-wait.md" with { type: "text" };
 
-import { type VibeScreenSnapshot, type VibeWaitOutcome } from "./details/vibe";
+import { type VibeGoalOp, type VibeGoalOutcome, type VibeScreenSnapshot, type VibeWaitOutcome } from "./details/vibe";
 import { VibeSessionRegistry } from "../vibe/runtime";
 import type { Tool, ToolSession } from "./index";
 
-export const VIBE_TOOL_NAMES = ["vibe_spawn", "vibe_send", "vibe_wait", "vibe_kill", "vibe_list"] as const;
+export const VIBE_TOOL_NAMES = ["vibe_spawn", "vibe_send", "vibe_goal", "vibe_wait", "vibe_kill", "vibe_list"] as const;
 
 const vibeSpawnSchema = type({
 	cli: type("'fast' | 'good'").describe(
@@ -42,6 +43,13 @@ const vibeSpawnSchema = type({
 const vibeSendSchema = type({
 	session: type("string > 0").describe("session id from vibe_spawn / vibe_list"),
 	message: type("string > 0").describe("message for the session; steers mid-turn, else runs as its next turn"),
+});
+
+const vibeGoalSchema = type({
+	session: type("string > 0").describe("direct first-level worker session id from vibe_spawn / vibe_list"),
+	op: type("'set' | 'get' | 'clear'").describe("set or replace a goal, inspect it, or clear it"),
+	"objective?": type("string > 0").describe("persistent goal objective; required for op=set"),
+	"token_budget?": type("number.integer > 0").describe("optional token budget for the goal"),
 });
 
 const vibeWaitSchema = type({
@@ -130,6 +138,51 @@ export class VibeSendTool implements AgentTool<typeof vibeSendSchema, VibeToolDe
 					? `Steered \`${outcome.id}\` mid-turn — the running turn sees your message at its next step.`
 					: `\`${outcome.id}\` is mid-turn; your message is queued and runs automatically as the next turn.`;
 		return textResult(ack, { op: "send", ...wallOf(this.session), send: outcome });
+	}
+}
+
+/** One-line/short status text for a goal control outcome. */
+function goalResultText(outcome: VibeGoalOutcome): string {
+	const goal = outcome.goal;
+	if (!goal) {
+		return outcome.op === "clear" ? `No goal to clear on \`${outcome.id}\`.` : `No goal on \`${outcome.id}\`.`;
+	}
+	const lines: string[] = [];
+	if (outcome.op === "clear") {
+		lines.push(`Cleared goal on \`${outcome.id}\` (was ${goal.status}).`);
+	} else {
+		lines.push(`\`${outcome.id}\` goal: ${goal.status}${outcome.enabled ? " · mode active" : ""}.`);
+	}
+	lines.push(`Objective: ${goal.objective}`);
+	if (goal.tokenBudget !== undefined) lines.push(`Tokens: ${goal.tokensUsed} / ${goal.tokenBudget} used`);
+	if (outcome.remainingTokens !== null) lines.push(`Remaining tokens: ${outcome.remainingTokens}`);
+	if (outcome.turnInFlight) lines.push("The worker is mid-turn; the goal applies to this turn and every later turn.");
+	return lines.join("\n");
+}
+
+export class VibeGoalTool implements AgentTool<typeof vibeGoalSchema, VibeToolDetails> {
+	readonly name = "vibe_goal";
+	/** Reading the goal is a read; setting or clearing it mutates worker mode state. */
+	readonly approval = (args: unknown): "read" | "write" =>
+		args !== null && typeof args === "object" && "op" in args && args.op === "get" ? "read" : "write";
+	readonly label = "Vibe Goal";
+	readonly summary = "Set, inspect, or clear a direct worker's persistent goal";
+	readonly description: string;
+	readonly parameters = vibeGoalSchema;
+	readonly strict = true;
+	constructor(private readonly session: ToolSession) {
+		this.description = prompt.render(vibeGoalDescription);
+	}
+
+	async execute(_toolCallId: string, params: typeof vibeGoalSchema.infer): Promise<AgentToolResult<VibeToolDetails>> {
+		const op = params.op as VibeGoalOp;
+		const outcome = await VibeSessionRegistry.global().goal(this.session, {
+			session: params.session,
+			op,
+			objective: params.objective,
+			tokenBudget: params.token_budget,
+		});
+		return textResult(goalResultText(outcome), { op: "goal", ...wallOf(this.session), goal: outcome });
 	}
 }
 
@@ -260,6 +313,7 @@ export class VibeListTool implements AgentTool<typeof vibeListSchema, VibeToolDe
 			];
 			if (screen.queued > 0) parts.push(`${screen.queued} queued`);
 			if (screen.model) parts.push(screen.model);
+			if (screen.goal) parts.push(`goal:${screen.goal.status}`);
 			if (screen.lastActivity) parts.push(`last: ${screen.lastActivity}`);
 			return parts.join(" · ");
 		});
@@ -280,6 +334,7 @@ export class VibeListTool implements AgentTool<typeof vibeListSchema, VibeToolDe
 const createWorkerControlTools = (session: ToolSession): Tool[] => [
 	new VibeSpawnTool(session),
 	new VibeSendTool(session),
+	new VibeGoalTool(session),
 	new VibeWaitTool(session),
 	new VibeKillTool(session),
 	new VibeListTool(session),

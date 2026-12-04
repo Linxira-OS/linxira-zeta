@@ -1,5 +1,7 @@
+import type { Goal } from "./goal";
+
 /** Operation represented by a worker-session tool result. */
-export type VibeOp = "spawn" | "send" | "wait" | "kill" | "list";
+export type VibeOp = "spawn" | "send" | "wait" | "kill" | "list" | "goal";
 
 /** Details payload shared by every vibe tool for TUI rendering. */
 export interface VibeToolDetails {
@@ -18,6 +20,7 @@ export interface VibeToolDetails {
 		waiting?: boolean;
 	};
 	killed?: VibeKillOutcome;
+	goal?: VibeGoalOutcome;
 }
 
 /** Worker session lifecycle as shown to the director. */
@@ -50,6 +53,8 @@ export interface VibeScreenSnapshot {
 	outputTail: string[];
 	lastActivity?: string;
 	lastActivityAt: number;
+	/** Worker goal mode, when a goal record exists; lets the director observe active/complete from the roster. */
+	goal?: { status: Goal["status"]; enabled: boolean };
 }
 
 /** Worker identity and job handle returned by a spawn. */
@@ -68,6 +73,25 @@ export interface VibeSendOutcome {
 	 */
 	mode: "turn" | "steered" | "queued";
 	jobId?: string;
+}
+
+/** Explicit goal control on a direct first-level worker. */
+export type VibeGoalOp = "set" | "get" | "clear";
+
+/** Worker goal state after a set/get/clear, detached from the child session. */
+export interface VibeGoalOutcome {
+	id: string;
+	op: VibeGoalOp;
+	goal: Goal | null;
+	/** Goal mode is armed on the worker session. */
+	enabled: boolean;
+	/** The goal is `active` and being pursued across turns. */
+	active: boolean;
+	complete: boolean;
+	mode?: "active" | "exiting";
+	remainingTokens: number | null;
+	/** True when the goal operation was applied while a worker turn was in flight. */
+	turnInFlight: boolean;
 }
 
 /** Worker shutdown outcome including any cancelled turn. */
