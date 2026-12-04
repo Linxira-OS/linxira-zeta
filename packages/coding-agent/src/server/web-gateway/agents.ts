@@ -69,6 +69,7 @@ import {
 } from "./running-sessions";
 import { cacheSessionPath, invalidateSessionListCache, resolveSessionPath } from "./sessions";
 import { SubagentSink } from "./subagents";
+import { postBackendTeamRoom, readBackendTeamHub } from "./team-hub";
 
 // ---------------------------------------------------------------------------
 // DTO types (web-ui contract; see web-ui/lib/types.ts + useAgentSession.ts)
@@ -116,6 +117,8 @@ export type AgentCommand =
 	| { type: "abort" }
 	| { type: "continue" }
 	| { type: "get_state" }
+	| { type: "get_team_hub" }
+	| { type: "post_team_room"; body: string; room: "team" | "mains" }
 	| { type: "set_model"; provider: string; modelId: string }
 	| { type: "fork"; entryId: string }
 	| { type: "navigate_tree"; entryId: string }
@@ -862,6 +865,14 @@ export class AgentSessionWrapper {
 			}
 			case "get_state":
 				return this.#getState();
+			case "get_team_hub":
+				return readBackendTeamHub(this.#inner);
+			case "post_team_room":
+				if (command.room !== "team" && command.room !== "mains") {
+					throw new Error('room must be "team" or "mains"');
+				}
+				if (typeof command.body !== "string") throw new Error("body must be a string");
+				return await postBackendTeamRoom(this.#inner, command.body, command.room);
 			case "set_model": {
 				const models = this.#inner.getAvailableModels();
 				const model = models.find(m => m.provider === command.provider && m.id === command.modelId);

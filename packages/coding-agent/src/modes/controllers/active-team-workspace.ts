@@ -9,6 +9,12 @@
  * tree as a fullscreen overlay.
  */
 import { signal, type JSXNode } from "@linxiraos/pi-tui";
+import {
+	attachedTeamHubInactiveMessage,
+	createAttachedTeamHubSource,
+	type BackendTeamHubLink,
+	type BackendTeamHubRead,
+} from "../../backend/attach-team-hub";
 import { createActiveTeamHubSource } from "../../vibe/team-hub-data";
 import type { OverlayHandle } from "../../ui/shell";
 import {
@@ -16,7 +22,11 @@ import {
 	type ActiveTeamWorkspacePanelProps,
 } from "../../ui/overlays/panels/active-team-workspace-panel";
 import type { InteractiveModeContext } from "../types";
-import { ActiveTeamHubModel, type ActiveTeamHubSource } from "../view-model/overlays/active-team-hub";
+import {
+	ActiveTeamHubModel,
+	type ActiveTeamAgentRow,
+	type ActiveTeamHubSource,
+} from "../view-model/overlays/active-team-hub";
 import { fullscreenMenuView } from "./selector-views";
 
 /** The host members the active workspace needs (InteractiveMode passes itself). */
@@ -27,6 +37,11 @@ export interface PresentActiveTeamWorkspaceOptions {
 	readonly source?: ActiveTeamHubSource;
 	/** Open Agent Hub; the workspace closes first. Omitted in a standalone mount. */
 	readonly openAgentHub?: () => void;
+	/**
+	 * Whether Enter may attach to the selected agent. An attached replica does
+	 * not own the backend's worker sessions, so its workspace disables it.
+	 */
+	readonly canObserveAgents?: boolean;
 }
 
 export interface ActiveTeamWorkspacePresentation {
@@ -35,6 +50,11 @@ export interface ActiveTeamWorkspacePresentation {
 	/** Resolves after the first snapshot settles. */
 	readonly ready: Promise<void>;
 }
+
+/** An attached workspace either opens on the backend projection or explains why it cannot. */
+export type AttachedTeamWorkspaceResult =
+	| { readonly kind: "opened"; readonly presentation: ActiveTeamWorkspacePresentation }
+	| { readonly kind: "unavailable"; readonly message: string };
 
 /** The session fields the source captures: owner, parent session and its file. */
 export interface ActiveTeamWorkspaceSession {
@@ -78,10 +98,14 @@ export function presentActiveTeamWorkspace(
 		source: options.source,
 		requestRender: () => rev.set(rev() + 1),
 		onDone: close,
-		observeAgent: async agent => {
-			await host.focusAgentSession(agent.id);
-			close();
-		},
+		...(options.canObserveAgents === false
+			? {}
+			: {
+					observeAgent: async (agent: ActiveTeamAgentRow) => {
+						await host.focusAgentSession(agent.id);
+						close();
+					},
+				}),
 		openAgentHub: () => {
 			close();
 			options.openAgentHub?.();
@@ -108,6 +132,34 @@ export function presentActiveTeamWorkspace(
 	const presentation = { handle, model, ready: model.ready };
 	openByShell.set(host.shell, presentation);
 	return presentation;
+}
+
+/**
+ * Open the live Team workspace for an attached backend session. The backend
+ * owns the Team; this client only renders its projection. An inactive backend
+ * is reported instead of opening the local legacy Team database.
+ */
+export async function presentAttachedTeamWorkspace(
+	host: ActiveTeamWorkspaceHost,
+	link: BackendTeamHubLink,
+	options: Omit<PresentActiveTeamWorkspaceOptions, "source" | "canObserveAgents"> = {},
+): Promise<AttachedTeamWorkspaceResult> {
+	let hub: BackendTeamHubRead;
+	try {
+		hub = await link.readTeamHub();
+	} catch (error) {
+		return {
+			kind: "unavailable",
+			message: `Could not read the attached backend Team Hub: ${error instanceof Error ? error.message : String(error)}. The local Super Team database is not this backend's active Team.`,
+		};
+	}
+	if (!hub.active) return { kind: "unavailable", message: attachedTeamHubInactiveMessage(hub.reason) };
+	const presentation = presentActiveTeamWorkspace(host, {
+		source: createAttachedTeamHubSource(link, hub.snapshot),
+		canObserveAgents: false,
+		...(options.openAgentHub ? { openAgentHub: options.openAgentHub } : {}),
+	});
+	return { kind: "opened", presentation };
 }
 
 /** Open the active Team workspace for `session`; only valid while Team mode is on. */

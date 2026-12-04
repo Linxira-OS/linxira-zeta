@@ -38,6 +38,8 @@ import { mirrorSubagents } from "./subagent-mirror";
 import { workspaceBranch } from "../session/workspace-branch";
 import { BackendClient, type BackendEvent, type BackendSessionDetail, type BackendSessionInfo } from "./client";
 import type { ResolvedBackendTarget } from "./attach-intent";
+import type { ActiveTeamHubSnapshot } from "../modes/view-model/overlays/active-team-hub";
+import type { BackendTeamHubRead } from "../server/web-gateway/team-hub";
 
 /** Gateway plan approval modes (`plan_approve` command). */
 type PlanApproveMode = "preserve" | "compact" | "fresh" | "cancel";
@@ -568,6 +570,43 @@ export class BackendAttachLink {
 			cancelled: boolean;
 			truncated: boolean;
 		};
+	}
+
+	/**
+	 * The active Team Hub projection owned by this backend session. An inactive
+	 * session returns `active: false`; the caller must say so explicitly and
+	 * never substitute the local Super Team database.
+	 */
+	async readTeamHub(): Promise<BackendTeamHubRead> {
+		const result = await this.client.send(this.#sessionId, { type: "get_team_hub" }, this.#abort.signal);
+		if (!isRecord(result)) throw new Error("Backend returned no Team Hub state");
+		if (result.active === false) {
+			if (result.reason === "not-in-team-mode" || result.reason === "no-active-team") {
+				return { active: false, reason: result.reason };
+			}
+			throw new Error("Backend returned an invalid Team Hub response");
+		}
+		if (result.active !== true || !isRecord(result.snapshot)) {
+			throw new Error("Backend returned an invalid Team Hub response");
+		}
+		const snapshot = result.snapshot as unknown as ActiveTeamHubSnapshot;
+		if (!Array.isArray(snapshot.agents) || !Array.isArray(snapshot.rooms)) {
+			throw new Error("Backend returned an invalid Team Hub snapshot");
+		}
+		return { active: true, snapshot };
+	}
+
+	/** Post into the backend session's active Team room as its captured owner. */
+	async postTeamRoom(body: string, room: "team" | "mains"): Promise<{ readonly seq: number }> {
+		const result = await this.client.send(
+			this.#sessionId,
+			{ type: "post_team_room", body, room },
+			this.#abort.signal,
+		);
+		if (!isRecord(result) || typeof result.seq !== "number" || !Number.isSafeInteger(result.seq)) {
+			throw new Error("Backend returned an invalid Team room post response");
+		}
+		return { seq: result.seq };
 	}
 
 	/** Move the backend session and reattach the local replica to its new cwd. */
