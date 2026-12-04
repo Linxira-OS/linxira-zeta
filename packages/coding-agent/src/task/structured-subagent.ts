@@ -1170,7 +1170,7 @@ export async function runStructuredSubagent(request: StructuredSubagentRequest):
 				// captured work was not integrated; report it as a failed merge and
 				// keep every artifact (the finalizer already retains them).
 				mergeFailed = true;
-				result.error ??= `Isolated changes were captured but could not be applied to ${isolationContext.repoRoot}.`;
+				result.error ??= `isolated apply failed: ${mergeSummary}`;
 			} else {
 				const nestedPatchSummary = await applyEligibleNestedPatches({
 					result,
@@ -1183,8 +1183,7 @@ export async function runStructuredSubagent(request: StructuredSubagentRequest):
 				mergeSummary += nestedPatchSummary;
 				if (nestedPatchSummary.includes("<system-notification>")) {
 					mergeFailed = true;
-					result.error ??=
-						"Nested repository changes could not be applied; their preserved patches are named in the result.";
+					result.error ??= `nested patch apply failed: ${nestedPatchSummary}`;
 				}
 				requiresRecoveryArtifacts ||=
 					nestedPatchSummary.includes("<system-notification>") && (result.nestedPatches?.length ?? 0) > 0;

@@ -191,11 +191,13 @@ describe("team graph poll cache", () => {
 
 describe("workspace name cache", () => {
 	it("derives names from cwds without rescanning the inventory", () => {
-		const label = workspaceLabelForCwd("C:\\work\\zeta\\");
+		const base = path.join("work", "zeta");
+		const label = workspaceLabelForCwd(`${base}${path.sep}`);
 		expect(label.workspaceName).toBe("zeta");
 		// Same path (including trailing separators) reuses the cached object.
-		expect(workspaceLabelForCwd("C:/work/zeta")).toBe(label);
-		const names = workspaceNamesForCwds(["C:\\work\\zeta", "C:\\work\\other\\", undefined]);
+		expect(workspaceLabelForCwd(base)).toBe(label);
+		const other = path.join("work", "other");
+		const names = workspaceNamesForCwds([base, `${other}${path.sep}`, undefined]);
 		expect([...names.values()].sort()).toEqual(["other", "zeta"]);
 	});
 });
