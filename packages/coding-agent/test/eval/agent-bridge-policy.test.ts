@@ -22,6 +22,7 @@ import * as taskExecutor from "../../src/task/executor";
 import * as isolationRunner from "../../src/task/isolation-runner";
 import { AgentOutputManager } from "../../src/task/output-manager";
 import type { AgentDefinition } from "../../src/task/types";
+import { resetRootSpawnBudgetsForTests } from "../../src/task/spawn-policy";
 import type { AgentProgress, SingleResult, StructuredSubagentOutput } from "@linxiraos/zeta/task/task-details";
 import type { ToolSession } from "../../src/tools";
 
@@ -183,6 +184,7 @@ function makeEvalSession(
 
 describe("runEvalAgent", () => {
 	afterEach(async () => {
+		resetRootSpawnBudgetsForTests();
 		vi.restoreAllMocks();
 		AgentRegistry.resetGlobalForTests();
 		resetRegisteredArtifactDirsForTests();
@@ -605,6 +607,7 @@ describe("agent() through eval runtimes", () => {
 	const sharedJsSessionId = "agent-bridge-shared-js";
 
 	afterEach(() => {
+		resetRootSpawnBudgetsForTests();
 		vi.restoreAllMocks();
 		vi.useRealTimers();
 	});
