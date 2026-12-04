@@ -1,9 +1,9 @@
 /**
  * Standalone Team/Rooms/IM entry.
  *
- * Routes: `/` and `/team` open the Team workspace; `/rooms` opens local rooms;
- * `/im` opens the Team workspace's IM chat tab; `/models` opens the read-only
- * model-control page. The same route is recognized under the `/zeta-pages`
+ * Routes: `/` and `/team` open the active Team graph; `/rooms` opens local rooms;
+ * `/im` opens the IM chat page; `/models` opens the read-only model-control
+ * page. The same route is recognized under the `/zeta-pages`
  * mount and the ADR-0101 `/pages` alias.
  * A `#zeta-pair=` fragment is consumed by `main.tsx` before this mounts.
  */
@@ -14,7 +14,8 @@ import { pickLocale, useI18n } from "./i18n";
 import { ModelsPage } from "./ModelsPage";
 import { pagePathFor, pageRouteFromPath, type PageRoute } from "./pageRoutes";
 import { RoomsPage } from "./RoomsPage";
-import { TeamWorkspacePage } from "./TeamWorkspacePage";
+import { ImPage } from "./ImPage";
+import { TeamPage } from "./TeamPage";
 import { installStepUpPrompt, StudioHttpError, type StudioWebClient } from "./client";
 import "./styles/tokens.css";
 import "./styles/base.css";
@@ -184,8 +185,8 @@ export function App({ client, pairCode }: { client: StudioWebClient; pairCode: s
 		}
 		if (route === "models") return <ModelsPage />;
 		if (route === "rooms") return <RoomsPage client={client} />;
-		if (route === "im") return <TeamWorkspacePage key="im" client={client} initialTab="im" />;
-		return <TeamWorkspacePage key="team" client={client} />;
+		if (route === "im") return <ImPage key="im" />;
+		return <TeamPage key="team" client={client} />;
 	}, [client, error, pairBusy, pairDraft, phase, route, t]);
 
 	return (

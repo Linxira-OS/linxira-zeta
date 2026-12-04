@@ -1,10 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import { signal, type UiNode } from "@linxiraos/pi-tui";
-import { rolePainterRegistrations } from "@linxiraos/pi-tui/term/paint";
 import { activeTeamWorkspaceView, presentActiveTeamWorkspace } from "../src/modes/controllers/active-team-workspace";
 import { M } from "../src/i18n";
-// Register the legacy `col|zeta.team.workspace` painter: the active panel must not blank under it.
-import "../src/ui/styles/panels/team-workspace";
 import { mountOverlay } from "./helpers/overlay-terminal";
 import { createInteractiveModeContext } from "./helpers/interactive-mode-context";
 import {
@@ -220,7 +217,7 @@ describe("active Team hub", () => {
 		presentation.handle.close();
 	});
 
-	test("renders through the real TSP wrapper with the legacy painter, edits, and submits", async () => {
+	test("renders through the real TSP wrapper, edits, and submits", async () => {
 		const rev = signal(0);
 		const team = source();
 		let closed = 0;
@@ -246,10 +243,8 @@ describe("active Team hub", () => {
 			{ columns: 120, rows: 40, focusKind: "col" },
 		);
 		try {
-			expect(rolePainterRegistrations().get("col|zeta.team.workspace")).toBeGreaterThan(0);
 			term.render();
 			const screen = term.screen().join("\n");
-			// The legacy `col|zeta.team.workspace` painter is registered; rows must not blank.
 			expect(screen).toContain("Linxira");
 			expect(screen).toContain("#team");
 			expect(screen).toContain("Worker");

@@ -1,5 +1,4 @@
-/** Active Team graph reads mesh room membership, Vibe worker views and registry mains.
- * Legacy Super Team operations remain callable but never supply graph facts. */
+/** Active Team graph reads mesh room membership, Vibe worker views and registry mains. */
 import { createHash } from "node:crypto";
 import * as fs from "node:fs";
 import type { TeamGraphReadModel, TeamNodeLifetime, WorkspaceId } from "../contract/index.js";
@@ -19,7 +18,6 @@ import {
 	type TeamGraphQuery,
 	type TeamMainFact,
 } from "./team-projection.js";
-import { teamWorkspaceCommands, teamWorkspaceQueries } from "./team-workspace.js";
 
 const AGENTS_ROUTE = "/api/agents";
 
@@ -230,14 +228,11 @@ async function readTeamGraph(input: unknown): Promise<TeamGraphReadModel> {
 	return graph;
 }
 
-/** Team family: graph plus the workspace operations used by the Studio pane. */
+/** Team family: the active Team graph read. */
 export const teamOps: StudioFamily = {
 	id: "team",
 	queries: {
 		"team.graph.get": readTeamGraph,
-		...teamWorkspaceQueries,
 	},
-	commands: {
-		...teamWorkspaceCommands,
-	},
+	commands: {},
 };

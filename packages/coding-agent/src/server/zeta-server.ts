@@ -40,7 +40,6 @@ import {
 } from "../channels";
 import { acquireChannelLock, channelLockPath, type ChannelLockHandle } from "../channels/instance-lock";
 import { type ImControlParams, type ImControlResult, runImControl } from "../channels/im-control";
-import { resolveTeamDbPath, TeamDb } from "../team/db";
 import { registerImSessionCandidateReader, registerImSwitchGateway } from "../channels/session-router";
 import { approveRemotePlan, type PlanApproveMode } from "../channels/plan-approval";
 import { renderPlanToPng } from "../channels/plan-image";
@@ -776,34 +775,6 @@ export class ZetaServer {
 			channelSend: (opts, caller) => this.#channelSendHook(opts, caller),
 			workspaceRun: (opts, caller) => this.#workspaceRunHook(opts, caller),
 			imControl: (sessionKey, params) => this.#imControlHook(sessionKey, params),
-			// `@team` uses the same Team core DB as Studio: list registered teams
-			// and resolve a team's single PM as its host agent; ambiguous/missing
-			// PMs are explicit unknowns, never a guessed agent.
-			listTeams: () => {
-				let db: TeamDb | null = null;
-				try {
-					db = new TeamDb(resolveTeamDbPath());
-					return db.listTeams().map(team => team.name);
-				} catch {
-					return [];
-				} finally {
-					db?.close();
-				}
-			},
-			resolveTeamHost: name => {
-				let db: TeamDb | null = null;
-				try {
-					db = new TeamDb(resolveTeamDbPath());
-					const team = db.listTeams().find(candidate => candidate.name === name || candidate.id === name);
-					if (!team) return undefined;
-					const pms = db.listPms(team.id);
-					return pms.length === 1 ? pms[0]!.id : undefined;
-				} catch {
-					return undefined;
-				} finally {
-					db?.close();
-				}
-			},
 			// Bot sessions route through startRpcSession so they register in the
 			// web gateway (web-UI plan approval opens them by id) and never spawn
 			// a duplicate live session on the same transcript.

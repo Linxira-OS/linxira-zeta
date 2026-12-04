@@ -24,11 +24,6 @@ import vibeSpawnDescription from "../prompts/tools/vibe-spawn.md" with { type: "
 import vibeWaitDescription from "../prompts/tools/vibe-wait.md" with { type: "text" };
 
 import { type VibeScreenSnapshot, type VibeWaitOutcome } from "./details/vibe";
-import { readTeamPersona } from "../team/personas";
-import { renderTeamPersonaIdentity } from "../team/persona-prompt";
-import { readTeamIdentityLayers, renderTeamIdentityContext, resolveTeamWorkerIdentity } from "../team/identity-store";
-import { resolveTeamLocation } from "../team/paths";
-import { readTeamMemory } from "../team/memory";
 import { VibeSessionRegistry } from "../vibe/runtime";
 import type { Tool, ToolSession } from "./index";
 
@@ -41,9 +36,6 @@ const vibeSpawnSchema = type({
 	role: type("string <= 32").describe("stable lowercase module slug, separate from each assignment"),
 	"lifecycle?": type("'resident' | 'ephemeral'").describe("retention policy; defaults to resident"),
 	"name?": type("string <= 48").describe("optional display-id prefix; defaults to role-generation"),
-	"persona?": type("string > 0").describe(
-		"Team persona id from <team>/.zeta/personas; its identity precedes the assignment",
-	),
 	prompt: type("string > 0").describe("assignment brief; the worker starts with no other context"),
 });
 
@@ -106,35 +98,9 @@ export class VibeSpawnTool implements AgentTool<typeof vibeSpawnSchema, VibeTool
 	}
 
 	async execute(_toolCallId: string, params: typeof vibeSpawnSchema.infer): Promise<AgentToolResult<VibeToolDetails>> {
-		const { persona, ...spawnParams } = params;
-		let promptText = params.prompt;
-		let model: string | undefined;
-		const location = await resolveTeamLocation(this.session.cwd);
-		if (persona && !location) throw new Error(`Team persona "${persona}" requires a Team root`);
-		if (location) {
-			let personaContent: string | undefined;
-			if (persona) {
-				const pack = await readTeamPersona(location.teamRoot, persona);
-				if (!pack) throw new Error(`Unknown Team persona "${persona}" in ${location.teamRoot}`);
-				const memory = pack.memoryScope === "team" ? await readTeamMemory(location.teamRoot, pack.id) : undefined;
-				personaContent = renderTeamPersonaIdentity(pack, memory);
-				model = pack.model;
-			}
-			const options = {
-				cwd: this.session.cwd,
-				teamRoot: location.teamRoot,
-				agentId: persona ?? params.role,
-				...(persona ? { personaId: persona } : {}),
-				assignment: params.prompt,
-				...(personaContent ? { personaContent } : {}),
-			};
-			const layers = await readTeamIdentityLayers(options);
-			promptText = renderTeamIdentityContext(resolveTeamWorkerIdentity(options, layers));
-		}
 		const { id, jobId } = await VibeSessionRegistry.global().spawn(this.session, {
-			...spawnParams,
-			...(model ? { model } : {}),
-			prompt: promptText,
+			...params,
+			prompt: params.prompt,
 		});
 		return textResult(
 			`Spawned ${params.cli} session \`${id}\` (turn job \`${jobId}\`). The turn result will be delivered when it finishes — keep directing other sessions meanwhile. Continue this one with vibe_send \`${id}\`.`,

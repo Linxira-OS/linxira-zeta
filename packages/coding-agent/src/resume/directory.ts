@@ -10,7 +10,7 @@
 
 import * as path from "node:path";
 
-import { isImSession, isTeamSession } from "../session/session-origin";
+import { isImSession } from "../session/session-origin";
 import type { SessionInfo } from "../session/session-listing";
 import { sessionDisplayName } from "../session/session-listing";
 import { loadPinnedSessionIds } from "../session/session-pins";
@@ -64,9 +64,8 @@ export interface BuildResumeDirectoryOptions {
 	/**
 	 * Keep Team conversations in the directory. Defaults to false: a Team
 	 * checkout's sessions belong to the Team → PM → engineer → repo grouping
-	 * (`groupTeamSessions`), not to the personal project registry.
+	 * not to the personal project registry.
 	 */
-	includeTeam?: boolean;
 }
 
 function missingProjectInfo(cwd: string): ProjectInfo {
@@ -251,7 +250,6 @@ export async function buildResumeDirectory(options: BuildResumeDirectoryOptions)
 		: options.sessions;
 	const sessions = nonSubagent.filter(session => {
 		if (options.includeIm !== true && isImSession(session.origin)) return false;
-		if (options.includeTeam !== true && isTeamSession(session.origin)) return false;
 		return true;
 	});
 

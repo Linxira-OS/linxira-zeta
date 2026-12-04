@@ -114,7 +114,6 @@ export function projectActiveTeamHub(
 export interface ActiveTeamHubSourceOptions {
 	/** Resolves `.zeta/team.json` upward from here without any recursive scan. */
 	readonly cwd?: string;
-	readonly teamDbPath?: string;
 	/** Row cap; the catalog clamps it to its own maximum. */
 	readonly repoLimit?: number;
 	readonly repoCache?: GitCatalogCache;
@@ -157,7 +156,6 @@ export function createActiveTeamHubSource(
 					loadRepos: async (): Promise<ActiveTeamRepoSnapshot> => {
 						const catalog = await loadTeamGitCatalog({
 							cwd,
-							teamDbPath: options.teamDbPath,
 							maxTargets: options.repoLimit,
 							cache: options.repoCache,
 						});

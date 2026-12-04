@@ -17,7 +17,7 @@ Internals: `plugins/official/pi-messenger/index.ts` registers everything; the cr
 
 `/teamagent` is not Zeta Team. It reads the plugin's crew store under
 `.zeta/messenger/team/` and writes agent files, and it never reads the Zeta Team
-database. Zeta Team commands (`/team`, `/team hub`, `/lead`, `/pm`) are core;
+database. Zeta Team commands (`/team`, `/team hub`) are core;
 this plugin owns the mesh and crew surfaces.
 
 ## Activating it

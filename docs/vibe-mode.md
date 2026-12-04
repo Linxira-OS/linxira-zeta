@@ -7,7 +7,7 @@ Vibe mode turns the top-level interactive session into a **director** for persis
 | Mode | Status | Behavior |
 | ---- | ------ | -------- |
 | Coding `/vibe` | **IMPLEMENTED** | Hard Director. The active toolset is reduced to `read`, optional parent-owned `todo`, and `vibe_spawn/send/wait/kill/list`; `task`, `edit`, `write`, `bash`, `grep`, and `glob` are removed while the mode is on. |
-| Team mode | **PARTIAL** (ADR 0038) | `/team [on|off]` reuses Vibe worker tools, stable module roles and session-scoped tracking, with durable Team/mains rooms and TUI Hub/Studio projections. Entry-time tracking skeleton and canonical architecture summary/revision/hash enforcement remain incomplete. Legacy Super Team is hidden by default. |
+| Team mode | **PARTIAL** (ADR 0038) | `/team [on|off]` reuses Vibe worker tools, stable module roles and session-scoped tracking, with durable Team/mains rooms and TUI Hub/Studio projections. Entry-time tracking skeleton and canonical architecture summary/revision/hash enforcement remain incomplete. |
 
 Vibe is an execution/orchestration feature, not a Team role or an organization
 layer. Model routing for the bundled `sonic`/`task` workers follows
@@ -36,9 +36,8 @@ Vibe worker runtime with a hierarchy rather than a flat director:
   `local/agents/<worker-id>/`, but there is no canonical-summary entry kind, revision, or hash
   enforcement yet. The **PARTIAL** status above covers those missing pieces.
 
-Legacy Lead/PM mode (`/lead`, `/pm`) remains the pre-Team system; it is being renamed
-**Super Team** and hidden from default surfaces. Its Team DB, room service and Work Studio
-page are not the source of truth for Team mode.
+The source main and its Vibe workers are peers in durable rooms; no reporting
+line or rank exists.
 
 ### Team Hub and Studio
 
@@ -50,7 +49,7 @@ available worker and returning restores the same Hub selection and filter;
 ordinary `/resume` running-agent picker state remains independent.
 
 Work Studio's Team route (`#!team`) reads that same active room/runtime model.
-Legacy PM/engineer/Secretary rows never supply the graph. See
+See
 [Team surfaces](./team-studio.md) for the concrete invocation/smoke steps and
 the per-message IM source labels in ordinary conversations.
 
@@ -62,8 +61,8 @@ does not initialize Team rooms.
 Autonomous worker wake results retain the spawner transcript captured at startup
 or cold revival, even after the main agent resumes a different conversation. A
 declared source that cannot be resolved fails rather than delivering into the
-currently viewed conversation. Plan, Goal, Vibe and Lead entry reject an active
-Team session before changing mode.
+currently viewed conversation. Plan, Goal and Vibe entry reject an active Team
+session before changing mode.
 
 
 ## Enabling and disabling
@@ -79,7 +78,7 @@ Toggle it with the `/vibe` slash command:
 - Entering activates a parent-session worker scope, installs the vibe tools, reduces the active toolset to `read`, optional parent-owned `todo`, and the vibe tools, and injects the director instructions.
 - An inline prompt (`/vibe <prompt>`) enters the mode and submits that prompt as the first directive.
 - Exiting records terminal intent for the scope and its recursive task descendants before cancelling turns and releasing sessions, then restores the prior toolset. Intent-write failures retain sessions for retry and report an error instead of claiming successful termination.
-- Vibe mode is mutually exclusive with both active **and paused** plan/goal modes, and with Lead (PM) mode; exit those modes first. Lead mode uses rooms, not Vibe workers.
+- Vibe mode is mutually exclusive with both active **and paused** plan/goal modes, and with Team mode; exit those modes first.
 - Starting, deleting, forking, moving (including `/wt`), or handing off the session is rejected while vibe mode is active. Reset-style `/loop` actions are also blocked.
 - The status line shows a `Vibe` indicator while the mode is on; its token-rate display aggregates generating workers even while the director is idle.
 

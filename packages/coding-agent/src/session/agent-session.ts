@@ -19,7 +19,7 @@
 export type { AgentSessionEvent, AgentSessionEventListener } from "./agent-session-events";
 // Zeta: session-layer mode API. Kept as part of this module because the mode
 // controllers, interactive mode and the web gateway all import it from here.
-export type ModeId = "plan" | "goal" | "lead" | "vibe" | "team";
+export type ModeId = "plan" | "goal" | "vibe" | "team";
 
 export interface PlanModeEntryOptions {
 	initialPrompt?: string;
@@ -67,10 +67,6 @@ export interface VibeModeEntryOptions {
 }
 
 export interface TeamModeEntryOptions {
-	persistModeChange?: boolean;
-	previousTools?: string[];
-}
-export interface LeadModeEntryOptions {
 	persistModeChange?: boolean;
 	previousTools?: string[];
 }
@@ -303,7 +299,6 @@ import autoContinuePrompt from "../prompts/system/auto-continue.md" with { type:
 import checkpointActiveNoticeTemplate from "../prompts/system/checkpoint-active-notice.md" with { type: "text" };
 import interruptedThinkingTemplate from "../prompts/system/interrupted-thinking.md" with { type: "text" };
 import manualContinuePrompt from "../prompts/system/manual-continue.md" with { type: "text" };
-import leadModeActivePrompt from "../prompts/system/lead-mode-active.md" with { type: "text" };
 import planModeActivePrompt from "../prompts/system/plan-mode-active.md" with { type: "text" };
 import planModeReferencePrompt from "../prompts/system/plan-mode-reference.md" with { type: "text" };
 import planModeToolDecisionReminderPrompt from "../prompts/system/plan-mode-tool-decision-reminder.md" with { type: "text" };
@@ -405,8 +400,6 @@ import { generateSessionTitle, generatedNameLanguage, nerdGlyphsActive } from ".
 import type { ZetaLanguage } from "../i18n";
 import { buildNamedToolChoice, isToolChoiceActive } from "../utils/tool-choice";
 import { ensureTeam, isActiveTeamScope, leaveTeam } from "../vibe/team-rooms";
-import { type LeadModeState, resolveLeadWorkspace } from "../team/lead";
-import { applyEngineerSkillAssignments, type EngineerSkillInjectionResult } from "./engineer-skills";
 import {
 	type VibeOwnerScope,
 	type VibeParentSession,
@@ -596,7 +589,6 @@ import {
 	SKILL_PROMPT_MESSAGE_TYPE,
 	sanitizeAssistantForReparentedHistory,
 	USER_INTERRUPT_LABEL,
-	LEAD_MODE_CONTEXT_MESSAGE_TYPE,
 	TEAM_MODE_CONTEXT_MESSAGE_TYPE,
 	STRATEGY_MODE_CONTEXT_MESSAGE_TYPE,
 	VIBE_MODE_CONTEXT_MESSAGE_TYPE,
@@ -1625,14 +1617,12 @@ export class AgentSession implements SettingsScope, AgentViewSession {
 	#planModeState: PlanModeState | undefined;
 	#vibeModeState: VibeModeState | undefined;
 	readonly #strategyMode = new StrategyMode();
-	#leadModeState: LeadModeState | undefined;
 	#teamModeEnabled = false;
 	#teamModePreviousTools: string[] | undefined;
 	#teamModeOwnerScope: VibeOwnerScope | undefined;
 	#teamTrackingPreviousOverride: boolean | undefined;
 	/** Official ADR skill body injected once per Team owner scope (absent when no `adr` skill is loaded). */
 	#teamAdrSkillBody: string | undefined;
-	#leadModePreviousTools: string[] | undefined;
 	#goalModeState: GoalModeState | undefined;
 	#goalRuntime: GoalRuntime;
 	readonly #advisors: SessionAdvisors;
@@ -2757,14 +2747,12 @@ export class AgentSession implements SettingsScope, AgentViewSession {
 	/** Current state snapshot for a mode, if active (external-state contract). */
 	getModeState(
 		mode: ModeId,
-	): PlanModeState | GoalModeState | LeadModeState | VibeModeState | { enabled: boolean } | undefined {
+	): PlanModeState | GoalModeState | VibeModeState | { enabled: boolean } | undefined {
 		switch (mode) {
 			case "plan":
 				return this.getPlanModeState();
 			case "goal":
 				return this.getGoalModeState();
-			case "lead":
-				return this.getLeadModeState();
 			case "vibe":
 				return this.getVibeModeState();
 			case "team":
@@ -2785,9 +2773,6 @@ export class AgentSession implements SettingsScope, AgentViewSession {
 			case "goal":
 				await this.enterGoalMode((options ?? {}) as GoalModeEntryOptions);
 				return;
-			case "lead":
-				await this.enterLeadMode((options ?? {}) as LeadModeEntryOptions);
-				return;
 			case "vibe":
 				await this.enterVibeMode((options ?? {}) as VibeModeEntryOptions);
 				return;
@@ -2805,9 +2790,6 @@ export class AgentSession implements SettingsScope, AgentViewSession {
 				return;
 			case "goal":
 				await this.exitGoalMode((options ?? {}) as GoalModeExitOptions);
-				return;
-			case "lead":
-				await this.exitLeadMode();
 				return;
 			case "vibe":
 				await this.exitVibeMode();
@@ -2839,7 +2821,6 @@ export class AgentSession implements SettingsScope, AgentViewSession {
 			return;
 		}
 		if (this.#goalModeState?.enabled) throw new Error("Exit goal mode first.");
-		if (this.#leadModeState?.enabled) throw new Error("Exit lead mode first.");
 		if (this.#vibeModeState?.enabled) throw new Error("Exit vibe mode first.");
 
 		const planFilePath = options.planFilePath ?? (this.getPlanReferencePath() || "local://PLAN.md");
@@ -3101,7 +3082,6 @@ export class AgentSession implements SettingsScope, AgentViewSession {
 		if (this.#teamModeEnabled) throw new Error("Exit Team mode first.");
 		if (this.#goalModeState?.enabled) return;
 		if (this.#planModeState?.enabled) throw new Error("Exit plan mode first.");
-		if (this.#leadModeState?.enabled) throw new Error("Exit lead mode first.");
 		if (this.#vibeModeState?.enabled) throw new Error("Exit vibe mode first.");
 
 		const previousTools = this.getEnabledToolNames().filter(name => name !== "goal");
@@ -3126,7 +3106,6 @@ export class AgentSession implements SettingsScope, AgentViewSession {
 	 */
 	async startGuidedGoal(options: GuidedGoalStartOptions = {}): Promise<void> {
 		if (this.#planModeState?.enabled) throw new Error("Exit plan mode first.");
-		if (this.#leadModeState?.enabled) throw new Error("Exit lead mode first.");
 		if (this.#vibeModeState?.enabled) throw new Error("Exit vibe mode first.");
 		if (!cfgGoalEnabled.get(this.settings)) {
 			throw new Error("Goal mode is disabled. Enable it in settings (goal.enabled).");
@@ -3253,7 +3232,6 @@ export class AgentSession implements SettingsScope, AgentViewSession {
 		if (this.#vibeModeState?.enabled) return this.#vibeModeOwnerScope!;
 		if (this.#planModeState?.enabled) throw new Error("Exit plan mode first.");
 		if (this.#goalModeState?.enabled) throw new Error("Exit goal mode first.");
-		if (this.#leadModeState?.enabled) throw new Error("Exit lead mode first.");
 
 		const vibeRegistry = VibeSessionRegistry.global();
 		const ownerScope = vibeRegistry.ownerScope(this.#vibeParentSession());
@@ -3292,67 +3270,11 @@ export class AgentSession implements SettingsScope, AgentViewSession {
 		return killed;
 	}
 
-	/**
-	 * Enter Lead (PM) mode — reduced coordination toolset plus room tools.
-	 * Requires the session cwd to resolve to a registered PM workspace; that
-	 * check throws with the reason, leaving the session untouched.
-	 */
-	async enterLeadMode(options: LeadModeEntryOptions = {}): Promise<LeadModeState> {
-		if (this.#teamModeEnabled) throw new Error("Exit Team mode first.");
-		if (this.#leadModeState?.enabled) return this.#leadModeState;
-		if (this.#planModeState?.enabled) throw new Error("Exit plan mode first.");
-		if (this.#goalModeState?.enabled) throw new Error("Exit goal mode first.");
-		if (this.#vibeModeState?.enabled) throw new Error("Exit vibe mode first.");
-
-		const workspace = await resolveLeadWorkspace(this.sessionManager.getCwd());
-		const previousTools = options.previousTools ?? this.getEnabledToolNames();
-		const leadBaseTools = ["read"];
-		if (this.hasBuiltInTool("todo")) leadBaseTools.push("todo");
-		for (const name of ["channel_send", "board", "calendar"]) {
-			if (this.hasBuiltInTool(name)) leadBaseTools.push(name);
-		}
-		await this.activateLeadTools(leadBaseTools);
-		this.#leadModePreviousTools = previousTools;
-		const state: LeadModeState = {
-			enabled: true,
-			teamId: workspace.teamId,
-			teamName: workspace.teamName,
-			pmId: workspace.pmId,
-			pmName: workspace.pmName,
-		};
-		this.setLeadModeState(state);
-		if (this.isStreaming) {
-			await this.sendLeadModeContext({ deliverAs: "steer" });
-		}
-		if (options.persistModeChange !== false) {
-			this.sessionManager.appendModeChange("lead", {
-				previousTools,
-				teamId: workspace.teamId,
-				pmId: workspace.pmId,
-			});
-		}
-		return state;
-	}
-
-	/** Exit Lead mode, restoring the pre-mode toolset. */
-	async exitLeadMode(): Promise<void> {
-		if (!this.#leadModeState?.enabled) return;
-		await this.withQueueDrainPaused(async () => {
-			if (this.isStreaming) {
-				await this.abort();
-			}
-			await this.deactivateLeadTools(this.#leadModePreviousTools ?? []);
-			this.setLeadModeState(undefined);
-		});
-		this.#leadModePreviousTools = undefined;
-		this.sessionManager.appendModeChange("none");
-	}
-	/** Enter Team mode using Vibe-backed workers without using legacy Lead storage. */
+	/** Enter Team mode using Vibe-backed workers and durable Team rooms. */
 	async enterTeamMode(options: TeamModeEntryOptions = {}): Promise<void> {
 		if (this.#teamModeEnabled) return;
 		if (this.#planModeState?.enabled) throw new Error("Exit plan mode first.");
 		if (this.#goalModeState?.enabled) throw new Error("Exit goal mode first.");
-		if (this.#leadModeState?.enabled) throw new Error("Exit Super Team mode first.");
 		if (this.#vibeModeState?.enabled) throw new Error("Exit Vibe mode first.");
 		const previousTools = options.previousTools ?? this.getEnabledToolNames();
 		const previousOverride =
@@ -4123,7 +4045,6 @@ export class AgentSession implements SettingsScope, AgentViewSession {
 			toolRegistry: config.toolRegistry,
 			createVibeTools: config.createVibeTools,
 			createTeamTools: config.createTeamTools,
-			createLeadTools: config.createLeadTools,
 			createThinkTool: config.createThinkTool,
 			builtInToolNames: config.builtInToolNames,
 			hasNativeTool: config.hasNativeTool,
@@ -10009,18 +9930,6 @@ export class AgentSession implements SettingsScope, AgentViewSession {
 	activateTeamTools(baseToolNames: string[]): Promise<void> {
 		return this.#tools.activateTeamTools(baseToolNames);
 	}
-	activateLeadTools(baseToolNames: string[]): Promise<void> {
-		return this.#tools.activateLeadTools(baseToolNames);
-	}
-
-	deactivateLeadTools(nextToolNames: string[]): Promise<void> {
-		return this.#tools.deactivateLeadTools(nextToolNames);
-	}
-
-	removeLeadToolsPreservingActive(): Promise<void> {
-		return this.#tools.removeLeadToolsPreservingActive();
-	}
-
 	/** Uninstalls vibe tools and activates the replacement set. */
 	deactivateVibeTools(nextToolNames: string[]): Promise<void> {
 		return this.#tools.deactivateVibeTools(nextToolNames);
@@ -10057,21 +9966,6 @@ export class AgentSession implements SettingsScope, AgentViewSession {
 	/** Rediscovers skills without rebuilding the system prompt's skill list. */
 	reloadSkills(): Promise<void> {
 		return this.#tools.reloadSkills();
-	}
-
-	/**
-	 * Rediscover skills and apply the PM's engineer-skill assignments to this
-	 * session (`/reload-skills`). Only skills not already in the transcript are
-	 * injected; there is no hot reload of a running assignment otherwise.
-	 */
-	async reloadEngineerSkills(): Promise<EngineerSkillInjectionResult> {
-		await this.refreshSkills();
-		return applyEngineerSkillAssignments(this);
-	}
-
-	/** Apply PM engineer-skill assignments to the already discovered skill set. */
-	applyEngineerSkills(): Promise<EngineerSkillInjectionResult> {
-		return applyEngineerSkillAssignments(this);
 	}
 
 	/**
@@ -10789,37 +10683,6 @@ export class AgentSession implements SettingsScope, AgentViewSession {
 		this.#dropModeContext(STRATEGY_MODE_CONTEXT_MESSAGE_TYPE, "strategy-prompt-off");
 	}
 
-	getLeadModeState(): LeadModeState | undefined {
-		return this.#leadModeState;
-	}
-
-	setLeadModeState(state: LeadModeState | undefined): void {
-		this.#leadModeState = state;
-		this.bumpStateVersion();
-		if (state?.enabled) return;
-
-		const isLeadContext = (message: AgentMessage): boolean =>
-			message.role === "custom" && message.customType === LEAD_MODE_CONTEXT_MESSAGE_TYPE;
-		const messages = this.agent.state.messages;
-		const filtered = messages.filter(message => !isLeadContext(message));
-		const historyChanged = filtered.length !== messages.length;
-		if (historyChanged) this.agent.replaceMessages(filtered);
-
-		const steering = this.agent.peekSteeringQueue();
-		const followUp = this.agent.peekFollowUpQueue();
-		const filteredSteering = steering.filter(message => !isLeadContext(message));
-		const filteredFollowUp = followUp.filter(message => !isLeadContext(message));
-		if (filteredSteering.length !== steering.length || filteredFollowUp.length !== followUp.length) {
-			this.agent.replaceQueues(filteredSteering, filteredFollowUp);
-			this.#reconcileQueuedMessageDrain();
-		}
-		this.#pendingNextTurnMessages = this.#pendingNextTurnMessages.filter(message => !isLeadContext(message));
-
-		if (!historyChanged) return;
-		this.#advisors.resetAllRuntimes("lead-mode-exit");
-		this.#closeCodexProviderSessionsForHistoryRewrite();
-	}
-
 	setVibeModeState(state: VibeModeState | undefined): void {
 		this.#vibeModeState = state;
 		this.bumpStateVersion();
@@ -10858,9 +10721,6 @@ export class AgentSession implements SettingsScope, AgentViewSession {
 	#assertModeSessionTransitionAllowed(action: string): void {
 		if (this.#vibeModeState?.enabled) {
 			throw new Error(`Cannot ${action} while vibe mode is active. Exit vibe mode first.`);
-		}
-		if (this.#leadModeState?.enabled) {
-			throw new Error(`Cannot ${action} while lead mode is active. Exit lead mode first.`);
 		}
 	}
 
@@ -11096,21 +10956,6 @@ export class AgentSession implements SettingsScope, AgentViewSession {
 		);
 	}
 
-	async sendLeadModeContext(options?: { deliverAs?: "steer" | "followUp" | "nextTurn" | "aside" }): Promise<void> {
-		const message = this.#buildLeadModeMessage();
-		if (!message) return;
-		await this.sendCustomMessage(
-			{
-				customType: message.customType,
-				content: message.content,
-				display: message.display,
-				details: message.details,
-				attribution: message.attribution,
-			},
-			options ? { deliverAs: options.deliverAs } : undefined,
-		);
-	}
-
 	resolveRoleModel(role: string): Model | undefined {
 		return this.#models.resolveRoleModel(role);
 	}
@@ -11298,25 +11143,6 @@ export class AgentSession implements SettingsScope, AgentViewSession {
 			content: prompt.render(teamModeActivePrompt, {
 				trackingDir,
 				adrSkill: this.#teamAdrSkillBody ?? "",
-			}),
-			display: false,
-			attribution: "agent",
-			timestamp: Date.now(),
-		};
-	}
-
-	#buildLeadModeMessage(): CustomMessage | null {
-		const state = this.#leadModeState;
-		if (!state?.enabled) return null;
-		return {
-			role: "custom",
-			customType: LEAD_MODE_CONTEXT_MESSAGE_TYPE,
-			content: prompt.render(leadModeActivePrompt, {
-				teamId: state.teamId,
-				teamName: state.teamName,
-				pmId: state.pmId,
-				pmName: state.pmName,
-				todoAvailable: this.getActiveToolNames().includes("todo"),
 			}),
 			display: false,
 			attribution: "agent",
@@ -11642,11 +11468,10 @@ export class AgentSession implements SettingsScope, AgentViewSession {
 			this.isStreaming ||
 			this.getPlanModeState()?.enabled ||
 			this.getGoalModeState()?.enabled ||
-			this.getVibeModeState()?.enabled ||
-			this.getLeadModeState()?.enabled
+			this.getVibeModeState()?.enabled
 		) {
 			throw new Error(
-				"Command agent/model overrides require an idle session outside plan, goal, vibe and lead modes",
+				"Command agent/model overrides require an idle session outside plan, goal, and vibe modes",
 			);
 		}
 		const previousModel = this.model;
@@ -12548,10 +12373,6 @@ export class AgentSession implements SettingsScope, AgentViewSession {
 			const teamModeMessage = this.#buildTeamModeMessage();
 			if (teamModeMessage) {
 				messages.push(teamModeMessage);
-			}
-			const leadModeMessage = this.#buildLeadModeMessage();
-			if (leadModeMessage) {
-				messages.push(leadModeMessage);
 			}
 			const strategyModeMessage = this.#buildStrategyModeMessage();
 			if (strategyModeMessage) {

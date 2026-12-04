@@ -211,8 +211,6 @@ export type SystemPromptRebuilder = (
 ) => Promise<BuildSystemPromptResult>;
 
 interface SessionToolsOptions {
-	/** Zeta lead-mode tool factory. */
-	createLeadTools?: () => AgentTool[];
 	autoApprove?: boolean;
 	toolRegistry?: Map<string, AgentTool>;
 	createVibeTools?: () => AgentTool[];
@@ -489,8 +487,6 @@ export class SessionTools {
 	readonly #host: SessionToolsHost;
 	#autoApprove: boolean;
 	#toolRegistry: Map<string, AgentTool>;
-	#createLeadTools: (() => AgentTool[]) | undefined;
-	#installedLeadToolNames = new Set<string>();
 	#createVibeTools: (() => AgentTool[]) | undefined;
 	#createTeamTools: (() => AgentTool[]) | undefined;
 	#installedTeamToolNames = new Set<string>();
@@ -666,7 +662,6 @@ export class SessionTools {
 		this.#host = host;
 		this.#autoApprove = options.autoApprove === true;
 		this.#toolRegistry = options.toolRegistry ?? new Map();
-		this.#createLeadTools = options.createLeadTools;
 		this.#createVibeTools = options.createVibeTools;
 		this.#createTeamTools = options.createTeamTools;
 		this.#createThinkTool = options.createThinkTool;
@@ -3224,54 +3219,6 @@ export class SessionTools {
 	 * so an older asynchronous prompt rebuild cannot commit after a newer catalog
 	 * snapshot. During vibe mode, new tools wait for vibe exit.
 	 */
-	/** Install the Lead/PM tool set (Zeta lead mode). */
-	async activateLeadTools(baseToolNames: string[]): Promise<void> {
-		return this.runToolRegistryMutation(async () => {
-			const createLeadTools = this.#createLeadTools;
-			if (!createLeadTools) throw new Error("Lead tools are unavailable in this session.");
-
-			const tools = createLeadTools();
-			const leadToolNames = tools.map(tool => tool.name);
-			if (new Set(leadToolNames).size !== leadToolNames.length) {
-				throw new Error("Lead tool names must be unique.");
-			}
-
-			for (const tool of tools) {
-				if (this.#toolRegistry.has(tool.name)) continue;
-				this.#toolRegistry.set(tool.name, this.#wrapRuntimeTool(tool));
-				this.#builtInToolNames.add(tool.name);
-				this.#installedLeadToolNames.add(tool.name);
-			}
-
-			await this.#applyActiveToolsByName([...new Set([...baseToolNames, ...leadToolNames])]);
-		});
-	}
-
-	/** Remove the Lead/PM tool set and restore the replacement set. */
-	async deactivateLeadTools(nextToolNames: string[]): Promise<void> {
-		await this.runToolRegistryMutation(async () => {
-			this.#uninstallLeadTools();
-			await this.#applyActiveToolsByName([...nextToolNames]);
-		});
-	}
-
-	/** Remove Lead tools but keep the active tool slate (Zeta lead mode). */
-	async removeLeadToolsPreservingActive(): Promise<void> {
-		await this.runToolRegistryMutation(async () => {
-			const removed = new Set(this.#installedLeadToolNames);
-			this.#uninstallLeadTools();
-			await this.#applyActiveToolsByName(this.getEnabledToolNames().filter(name => !removed.has(name)));
-		});
-	}
-
-	#uninstallLeadTools(): void {
-		for (const name of this.#installedLeadToolNames) {
-			this.#toolRegistry.delete(name);
-			this.#builtInToolNames.delete(name);
-		}
-		this.#installedLeadToolNames.clear();
-	}
-
 	/** Toggle the private think tool (Zeta). */
 	async setThinkToolEnabled(enabled: boolean): Promise<boolean> {
 		if (!enabled) return false;

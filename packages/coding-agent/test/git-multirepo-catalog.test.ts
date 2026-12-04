@@ -18,7 +18,6 @@ import {
 	resolveGitTargets,
 	resolveTeamGitTargets,
 } from "../src/team/git-catalog";
-import { engineerRowId, pmRowId, TeamDb, worktreeRowId } from "../src/team/db";
 import { writeTeamMarker } from "../src/team/paths";
 
 let tempRoot = "";
@@ -123,65 +122,21 @@ describe("resolveGitTargets", () => {
 });
 
 describe("Team workspace catalog", () => {
-	async function teamFixture(): Promise<{ teamRoot: string; base: string; worktree: string; dbPath: string }> {
+	async function teamFixture(): Promise<{ teamRoot: string; base: string; worktree: string }> {
 		const teamRoot = workspace("team");
 		fs.mkdirSync(path.join(teamRoot, ".zeta"), { recursive: true });
 		await writeTeamMarker(teamRoot, { schemaVersion: 1, kind: "team", teamId: "team-1", name: "Acme" });
 		const base = makeRepo(path.join(teamRoot, "repos", "api"));
-		const worktree = path.join(teamRoot, "worktrees", "api", "pm", "eng", "home");
+		const worktree = path.join(teamRoot, "worktrees", "api", "eng", "home");
 		fs.mkdirSync(path.dirname(worktree), { recursive: true });
 		execFileSync("git", ["-C", base, "worktree", "add", "-b", "feature", worktree, "HEAD"], { stdio: "ignore" });
-		const dbPath = path.join(tempRoot!, "team.db");
-		const db = new TeamDb(dbPath);
-		try {
-			db.insertTeam({ id: "team-1", name: "Acme", rootPath: teamRoot, createdAt: 1 });
-			db.insertRepo({
-				id: "team-1:api",
-				teamId: "team-1",
-				name: "api",
-				basePath: base,
-				remoteUrl: null,
-				defaultBranch: "main",
-				createdAt: 1,
-			});
-			db.insertPm({
-				id: pmRowId("team-1", "pm"),
-				teamId: "team-1",
-				name: "pm",
-				workspacePath: path.join(teamRoot, "pms", "pm"),
-				createdAt: 1,
-			});
-			db.insertEngineer({
-				id: engineerRowId("team-1", "pm", "eng"),
-				teamId: "team-1",
-				pmId: pmRowId("team-1", "pm"),
-				name: "eng",
-				execution: "normal",
-				createdAt: 1,
-			});
-			db.insertWorktree({
-				id: worktreeRowId("team-1", "api", "pm", "eng", "home", "home"),
-				teamId: "team-1",
-				repoId: "team-1:api",
-				pmId: pmRowId("team-1", "pm"),
-				engineerId: engineerRowId("team-1", "pm", "eng"),
-				kind: "home",
-				name: "home",
-				path: worktree,
-				branch: "feature",
-				baseBranch: "main",
-				createdAt: 1,
-			});
-		} finally {
-			db.close();
-		}
-		return { teamRoot, base, worktree, dbPath };
+		return { teamRoot, base, worktree };
 	}
 
 	it("enumerates Team base repositories and worktrees", async () => {
 		const fixture = await teamFixture();
 
-		const discovery = await resolveGitTargets({ cwd: fixture.teamRoot, teamDbPath: fixture.dbPath });
+		const discovery = await resolveGitTargets({ cwd: fixture.teamRoot });
 
 		expect(discovery.source).toBe("team");
 		expect(discovery.team?.teamId).toBe("team-1");
@@ -190,28 +145,27 @@ describe("Team workspace catalog", () => {
 		const worktree = discovery.targets[1]!;
 		expect(base).toMatchObject({ name: "api", path: fixture.base, readOnly: true });
 		expect(worktree).toMatchObject({
-			name: "api/pm/eng/home",
+			name: "api/eng/home",
 			path: fixture.worktree,
 			readOnly: false,
-			branchHint: "feature",
 		});
 	});
 
 	it("classifies a checkout opened inside the Team as its base or worktree", async () => {
 		const fixture = await teamFixture();
 
-		const base = await resolveGitTargets({ cwd: fixture.base, teamDbPath: fixture.dbPath });
-		const worktree = await resolveGitTargets({ cwd: fixture.worktree, teamDbPath: fixture.dbPath });
+		const base = await resolveGitTargets({ cwd: fixture.base });
+		const worktree = await resolveGitTargets({ cwd: fixture.worktree });
 
 		expect(base.source).toBe("repository");
 		expect(base.targets[0]).toMatchObject({ kind: "base", readOnly: true });
 		expect(worktree.source).toBe("repository");
-		expect(worktree.targets[0]).toMatchObject({ kind: "worktree", readOnly: false, branchHint: "feature" });
+		expect(worktree.targets[0]).toMatchObject({ kind: "worktree", readOnly: false });
 	});
 
 	it("summarizes worktree rows and formats every picker fact", async () => {
 		const fixture = await teamFixture();
-		const discovery = await resolveGitTargets({ cwd: fixture.teamRoot, teamDbPath: fixture.dbPath });
+		const discovery = await resolveGitTargets({ cwd: fixture.teamRoot });
 		const rows = await loadGitTargetRows(discovery.targets, { cache: new GitCatalogCache() });
 		const base = rows.find(row => row.kind === "base")!;
 		const worktree = rows.find(row => row.kind === "worktree")!;
@@ -254,7 +208,7 @@ describe("Team workspace catalog", () => {
 	it("lists every Team checkout even when cwd is inside a base repository", async () => {
 		const fixture = await teamFixture();
 
-		const discovery = await resolveTeamGitTargets({ cwd: fixture.base, teamDbPath: fixture.dbPath });
+		const discovery = await resolveTeamGitTargets({ cwd: fixture.base });
 
 		expect(discovery.source).toBe("team");
 		expect(discovery.team?.teamId).toBe("team-1");
@@ -267,7 +221,6 @@ describe("Team workspace catalog", () => {
 
 		const capped = await loadTeamGitCatalog({
 			cwd: fixture.teamRoot,
-			teamDbPath: fixture.dbPath,
 			maxTargets: 1,
 			cache: new GitCatalogCache(),
 		});
@@ -277,7 +230,6 @@ describe("Team workspace catalog", () => {
 
 		const full = await loadTeamGitCatalog({
 			cwd: fixture.teamRoot,
-			teamDbPath: fixture.dbPath,
 			cache: new GitCatalogCache(),
 		});
 		expect(full.rows.map(row => row.kind)).toEqual(["base", "worktree"]);

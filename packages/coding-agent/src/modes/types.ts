@@ -643,7 +643,6 @@ export interface InteractiveModeContext {
 	toolActivity: ToolActivityMode;
 	todoExpanded: boolean;
 	planModeEnabled: boolean;
-	leadModeEnabled: boolean;
 	vibeModeEnabled: boolean;
 	/** Mirrors the live session's Team mode for status, and the backend's mode while attached. */
 	teamModeEnabled: boolean;
@@ -1174,7 +1173,6 @@ export interface InteractiveModeContext {
 		initialPrompt?: string,
 		input?: Pick<SubmittedUserInput, "images" | "imageLinks">,
 	): Promise<boolean>;
-	handleLeadModeCommand(): Promise<boolean>;
 	handlePlanUltraCommand(
 		initialPrompt?: string,
 		input?: Pick<SubmittedUserInput, "images" | "imageLinks">,

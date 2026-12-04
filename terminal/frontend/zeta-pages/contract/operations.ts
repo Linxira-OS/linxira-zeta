@@ -15,54 +15,6 @@ import type {
 import type { LocalRoomContactsReadModel, LocalRoomSnapshotReadModel } from "./read-models";
 import type { TeamGraphReadModel, TeamNodeLifetime } from "./read-models";
 import type { AgentId, CommandRequestId, IdempotencyKey, SessionId, WorkspaceId } from "./ids";
-import type {
-	TeamBootstrapInput,
-	TeamBootstrapPlanResult,
-	TeamBootstrapResultView,
-	TeamBootstrapRollbackView,
-	TeamBootstrapRunSummary,
-	TeamDoctorSummary,
-	TeamFileDataQuery,
-	TeamFileDataResult,
-	TeamFileReadQuery,
-	TeamFileReadResult,
-	TeamFilesQuery,
-	TeamFilesResult,
-	TeamListResult,
-	TeamReadQuery,
-	TeamRoomCreateCommand,
-	TeamRoomEventsQuery,
-	TeamRoomKindSetCommand,
-	TeamRoomMemberAddCommand,
-	TeamRoomMemberRemoveCommand,
-	TeamRoomPostCommand,
-	TeamRoomSubscribeCommand,
-	TeamRoomAckCommand,
-	TeamRoomSubscription,
-	TeamRoomView,
-	TeamTaskAssignCommand,
-	TeamTaskCancelCommand,
-	TeamTaskClaimCommand,
-	TeamTaskCommentCommand,
-	TeamTaskCompleteCommand,
-	TeamTaskCreateCommand,
-	TeamTaskRejectCommand,
-	TeamTaskReleaseCommand,
-	TeamTaskRenewCommand,
-	TeamTaskShowQuery,
-	TeamTaskSubmitCommand,
-	TeamTaskView,
-	TeamPmAddCommand,
-	TeamRepoBindCommand,
-	TeamEngineerAddCommand,
-	TeamPlanActionCommand,
-	TeamPlanCreateCommand,
-	TeamBootstrapApplyCommand,
-	TeamBootstrapResumeCommand,
-	TeamBootstrapRollbackCommand,
-	TeamWorkspaceReadModel,
-	TeamRoomEvent,
-} from "./team";
 
 export type EmptyInput = Readonly<Record<string, never>>;
 
@@ -79,15 +31,6 @@ export interface QueryInputMap {
 	"room.get": { readonly roomId: string };
 	"room.log.read": { readonly roomId: string; readonly afterSeq?: number; readonly limit?: number };
 	"room.contacts.list": { readonly roomId: string };
-	"team.list": EmptyInput;
-	"team.files.list": TeamFilesQuery;
-	"team.files.read": TeamFileReadQuery;
-	"team.files.data": TeamFileDataQuery;
-	"team.read": TeamReadQuery;
-	"team.doctor": { readonly teamId: string; readonly refresh?: boolean };
-	"team.room.events": TeamRoomEventsQuery;
-	"team.task.show": TeamTaskShowQuery;
-	"team.bootstrap.plan": TeamBootstrapInput;
 }
 
 export interface QueryResultMap {
@@ -100,15 +43,6 @@ export interface QueryResultMap {
 		readonly lastSeq: number;
 	};
 	"room.contacts.list": LocalRoomContactsReadModel;
-	"team.list": TeamListResult;
-	"team.files.list": TeamFilesResult;
-	"team.files.read": TeamFileReadResult;
-	"team.files.data": TeamFileDataResult;
-	"team.read": TeamWorkspaceReadModel;
-	"team.doctor": TeamDoctorSummary;
-	"team.room.events": TeamRoomView;
-	"team.task.show": TeamTaskView;
-	"team.bootstrap.plan": TeamBootstrapPlanResult;
 }
 
 export type QueryName = keyof QueryInputMap & keyof QueryResultMap;
@@ -141,31 +75,6 @@ export interface CommandInputMap {
 	"room.round.stop": { readonly roomId: string; readonly roundId: string };
 	"room.resident.park": { readonly roomId: string; readonly agentId: string };
 	"room.resident.revive": { readonly roomId: string; readonly agentId: string };
-	"team.pm.add": TeamPmAddCommand;
-	"team.repo.bind": TeamRepoBindCommand;
-	"team.engineer.add": TeamEngineerAddCommand;
-	"team.room.create": TeamRoomCreateCommand;
-	"team.room.post": TeamRoomPostCommand;
-	"team.room.subscribe": TeamRoomSubscribeCommand;
-	"team.room.ack": TeamRoomAckCommand;
-	"team.room.member.add": TeamRoomMemberAddCommand;
-	"team.room.member.remove": TeamRoomMemberRemoveCommand;
-	"team.room.kind.set": TeamRoomKindSetCommand;
-	"team.task.create": TeamTaskCreateCommand;
-	"team.task.assign": TeamTaskAssignCommand;
-	"team.task.claim": TeamTaskClaimCommand;
-	"team.task.renew": TeamTaskRenewCommand;
-	"team.task.release": TeamTaskReleaseCommand;
-	"team.task.submit": TeamTaskSubmitCommand;
-	"team.task.complete": TeamTaskCompleteCommand;
-	"team.task.reject": TeamTaskRejectCommand;
-	"team.task.cancel": TeamTaskCancelCommand;
-	"team.task.comment": TeamTaskCommentCommand;
-	"team.plan.create": TeamPlanCreateCommand;
-	"team.plan.action": TeamPlanActionCommand;
-	"team.bootstrap.apply": TeamBootstrapApplyCommand;
-	"team.bootstrap.resume": TeamBootstrapResumeCommand;
-	"team.bootstrap.rollback": TeamBootstrapRollbackCommand;
 }
 
 export interface CommandResultMap {
@@ -177,31 +86,6 @@ export interface CommandResultMap {
 	"room.round.stop": LocalRoomEventReadModel;
 	"room.resident.park": LocalRoomResidentReadModel;
 	"room.resident.revive": LocalRoomResidentReadModel;
-	"team.pm.add": TeamWorkspaceReadModel;
-	"team.repo.bind": TeamWorkspaceReadModel;
-	"team.engineer.add": TeamWorkspaceReadModel;
-	"team.room.create": TeamWorkspaceReadModel;
-	"team.room.post": TeamRoomEvent;
-	"team.room.subscribe": TeamRoomSubscription;
-	"team.room.ack": TeamRoomSubscription;
-	"team.room.member.add": TeamWorkspaceReadModel;
-	"team.room.member.remove": TeamWorkspaceReadModel;
-	"team.room.kind.set": TeamWorkspaceReadModel;
-	"team.task.create": TeamTaskView;
-	"team.task.assign": TeamTaskView;
-	"team.task.claim": TeamTaskView;
-	"team.task.renew": TeamTaskView;
-	"team.task.release": TeamTaskView;
-	"team.task.submit": TeamTaskView;
-	"team.task.complete": TeamTaskView;
-	"team.task.reject": TeamTaskView;
-	"team.task.cancel": TeamTaskView;
-	"team.task.comment": TeamTaskView;
-	"team.plan.create": TeamWorkspaceReadModel;
-	"team.plan.action": TeamWorkspaceReadModel;
-	"team.bootstrap.apply": TeamBootstrapResultView;
-	"team.bootstrap.resume": TeamBootstrapResultView;
-	"team.bootstrap.rollback": TeamBootstrapRollbackView;
 }
 
 export type CommandName = keyof CommandInputMap & keyof CommandResultMap;

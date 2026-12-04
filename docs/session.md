@@ -93,9 +93,6 @@ Session files are JSONL: one JSON object per line. Current files physically begi
 		"agentId": "optional main-agent id",
 		"bindingId": "optional channel/chat binding id"
 	},
-	// or { "kind": "team", "teamId": "acme", "pmId": "acme:core",
-	//      "engineerId": "acme:core:alice", "repoId": "acme:api",
-	//      "workspaceAlias": "core / alice / api" }
 	"parentSession": "optional lineage marker"
 }
 ```
@@ -117,7 +114,7 @@ Notes:
 - `client` is the closed client kind that **created** the session: `cli`, `web`, `desktop`, or `automation`. It is metadata, never an authorization signal. An absent field is a legacy transcript and reads as **unknown**; readers must not infer it from `cwd`, a URL, or the process shape, and must not default it to `cli`.
 - A later **run** of the same session never rewrites this creator stamp. It appends a `run_init` entry (below) whose `client` is the client that actually initiated that run, so a session created in the CLI and resumed in Studio keeps `client: "cli"` on the header while its latest `run_init.client` is `"web"`. A fork writes the fork initiator's `client` on the new header and keeps the source in `parentSession`.
 - Transports may declare the client they actually are with the `x-zeta-client` header (`cli`/`web`/`desktop`/`automation`). Unknown or missing values stay unknown for run metadata; the web gateway's own default is `web`, and a serve process uses `desktop` (`ZETA_DESKTOP=1`) or `automation`. The SDK leaves `client` absent unless its caller passes one explicitly; that is an explicit unknown, not a guessed CLI.
-- `origin` marks a conversation that belongs to an IM/bot/relay channel or to a Team checkout rather than a personal coding session. It is optional and additive: an absent or malformed field reads as personal, and an IM transcript written before the field existed is still recognized through its `relay`/`bot`/`draft` web.yml registry tag. `agentId` and `bindingId` are reserved for a default workspace that hosts several main agents (personal, WeChat, Feishu, …), each with its own channel/chat binding; a mobile client scoped to one binding filters by them. Studio, the resume picker and `history.list` hide IM conversations by default and expose them only through an explicit "IM / Bot" filter; the transcript itself stays fully usable as a personal agent. A `kind: "team"` stamp carries `teamId` and the optional deterministic row ids `pmId` / `engineerId` / `repoId` / `roomId` plus a name-only `workspaceAlias`; created inside a resolved Team location, it is hidden from the default current-folder/all-projects scopes and from `history.list` unless `includeTeam` is set, and grouped as Team → PM → engineer → repo → conversation. `--resume <id>` bypasses that filter. Team transcripts stay in the same per-cwd JSONL buckets; nothing is moved.
+- `origin` marks a conversation that belongs to an IM/bot/relay channel rather than a personal coding session. It is optional and additive: an absent or malformed field reads as personal, and an IM transcript written before the field existed is still recognized through its `relay`/`bot`/`draft` web.yml registry tag. `agentId` and `bindingId` are reserved for a default workspace that hosts several main agents (personal, WeChat, Feishu, …), each with its own channel/chat binding; a mobile client scoped to one binding filters by them. Studio, the resume picker and `history.list` hide IM conversations by default and expose them only through an explicit "IM / Bot" filter; the transcript itself stays fully usable as a personal agent.
 
 ### Visibility and deletion
 
@@ -475,7 +472,7 @@ An IM inbound message is persisted as the real `role: "user"` entry (never re-wr
 - `route` is a snapshot of the workspace/agent/session that actually received the message. It is immutable: a later `!workspace` switch must not rewrite an earlier row. The assistant entry that answers it carries `replyToMessageId` plus the same sender/chat/instance identity.
 - Metadata lives on the entry, not inside the provider payload, so it never changes the LLM prompt and needs no second transcript store. The Team IM chat page reads these entries through the normal session/context routes.
 - `!workspace` handshakes are `type: "im_control"` entries with `metadata.action` = `switch_request` | `switch_confirm` | `switch_cancel`, `requestId`, and `from`/`to` route snapshots. They are not user prompts and must be skipped by LLM context builders; a transcript viewer may render them. Pending request state and its per-chat key isolation belong to the IM channel layer, not the transcript.
-- Visibility: an IM-bound session (origin `kind: "im"`) is hidden from ordinary home/recent/history lists by default and exposed through the explicit IM/Bot filter. Ordinary Agent sessions, including a Team-origin session, are unaffected. Looking at the transcript never rewrites it.
+- Visibility: an IM-bound session (origin `kind: "im"`) is hidden from ordinary home/recent/history lists by default and exposed through the explicit IM/Bot filter. Ordinary Agent sessions are unaffected. Looking at the transcript never rewrites it.
 
 ### Task summary projection
 

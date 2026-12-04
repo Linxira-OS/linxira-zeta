@@ -211,22 +211,7 @@ export interface ImSessionOriginSummary {
 	readonly bindingId?: string;
 }
 
-/**
- * Team provenance of a session created inside a Team checkout. The ids are the
- * Team database's deterministic row ids; `workspaceAlias` is a name-only
- * display label, never a path.
- */
-export interface TeamSessionOriginSummary {
-	readonly kind: "team";
-	readonly teamId: string;
-	readonly pmId?: string;
-	readonly engineerId?: string;
-	readonly repoId?: string;
-	readonly roomId?: string;
-	readonly workspaceAlias?: string;
-}
-
-export type SessionOriginSummary = ImSessionOriginSummary | TeamSessionOriginSummary;
+export type SessionOriginSummary = ImSessionOriginSummary;
 
 /** One session-history row: opaque ids plus a safe, path-free summary. */
 export interface SessionHistoryEntry {
@@ -286,20 +271,11 @@ export interface ResidentsReadModel {
 	readonly generatedAt: string;
 }
 
-/** Active graph emits registry mains, actual Vibe workers and mesh room rows.
- * Structural legacy kinds remain available to preserved Super Team consumers,
- * but team.graph.get never reads TeamDb or infers agents from workspaces. */
-export type TeamNodeKind =
-	| "pm-workspace"
-	| "git-repo"
-	| "db-room"
-	| "linked-worktree"
-	| "engineer"
-	| "agent"
-	| "subagent";
+/** Active graph emits registry mains, actual Vibe workers and room rows. */
+export type TeamNodeKind = "db-room" | "agent" | "subagent";
 
-/** Owner/worker are active Team roles. The other role names belong to legacy Super Team. */
-export type TeamAgentRole = "owner" | "worker" | "pm" | "engineer" | "secretary" | "unknown";
+/** Active Team roles are the source owner and its Vibe workers. */
+export type TeamAgentRole = "owner" | "worker" | "unknown";
 
 /** Live mode only. Detached source owners have unknown mode. */
 export type TeamExecutionMode = "team" | "vibe" | "normal" | "unknown";
@@ -310,9 +286,8 @@ export type TeamNodeLifetime = "persistent" | "ephemeral";
 /** Offline means there is no registry session matching this source conversation. */
 export type TeamNodeStatus = "running" | "idle" | "parked" | "aborted" | "offline";
 
-/** Active graph emits source-scoped spawn and mesh membership edges.
- * Other kinds remain for preserved legacy Super Team readers. */
-export type TeamEdgeKind = "spawn" | "assignment" | "room" | "contains" | "binding" | "worktree-of";
+/** Active graph emits source-scoped spawn and room-membership edges. */
+export type TeamEdgeKind = "spawn" | "room";
 
 interface TeamGraphNodeBase {
 	/** Stable id unique across the graph. Never a filesystem path. */
@@ -331,13 +306,12 @@ interface TeamGraphNodeBase {
 	readonly lastActivityAt: string;
 }
 
-/** Live agent or subagent. Subagents own no folder, branch or worktree. */
+/** Live agent or subagent. */
 export interface TeamAgentNode extends TeamGraphNodeBase {
 	readonly kind: "agent" | "subagent";
 	readonly agentId: AgentId;
 	/** Root session id for an agent; child transcript scope for a subagent. */
 	readonly sessionId?: SessionId;
-	/** Present on `agent`; also names a PM-owned Secretary subagent. */
 	readonly role?: TeamAgentRole;
 	readonly status: TeamNodeStatus;
 	readonly executionMode: TeamExecutionMode;
@@ -356,26 +330,11 @@ export interface TeamAgentNode extends TeamGraphNodeBase {
 	};
 }
 
-/**
- * A Team DB ownership object (PM workspace, repo, room, worktree). A PM
- * workspace may also carry the live PM main agent facts; a linked worktree
- * names its branch. Paths are never serialized.
- */
-export interface TeamPathNode extends TeamGraphNodeBase {
-	readonly kind: "pm-workspace" | "git-repo" | "db-room" | "linked-worktree";
-	/** Opaque producer id (team/pm/repo/room/worktree id), never a path. */
+/** A durable Team room row: the peers and ordered events of one live source. */
+export interface TeamRoomNode extends TeamGraphNodeBase {
+	readonly kind: "db-room";
+	/** Opaque room id, never a path. */
 	readonly objectId?: string;
-	/** For `linked-worktree`: the engineer's `home` or a task worktree. */
-	readonly worktreeKind?: "home" | "task";
-	/** Worktree branch as recorded by the Team DB, never a path. */
-	readonly branch?: string;
-	/** Live PM main agent attached to a `pm-workspace`, when one exists. */
-	readonly agentId?: AgentId;
-	readonly sessionId?: SessionId;
-	readonly status?: TeamNodeStatus;
-	readonly executionMode?: TeamExecutionMode;
-	readonly lifetime?: TeamNodeLifetime;
-	/** Active Team mesh room; legacy TeamDb rooms never enter team.graph.get. */
 	readonly roomKind?: "team" | "mains";
 	readonly memberCount?: number;
 	readonly lastSeq?: number;
@@ -388,21 +347,7 @@ export interface TeamPathNode extends TeamGraphNodeBase {
 	}>;
 }
 
-/**
- * A Team DB engineer record. `executionMode` is the recorded Team Vibe/normal
- * mode, and `offline` means no live main session is attached in this process.
- */
-export interface TeamEngineerNode extends TeamGraphNodeBase {
-	readonly kind: "engineer";
-	readonly objectId?: string;
-	readonly agentId?: AgentId;
-	readonly sessionId?: SessionId;
-	readonly status: TeamNodeStatus;
-	readonly executionMode: TeamExecutionMode;
-	readonly lifetime: TeamNodeLifetime;
-}
-
-export type TeamGraphNode = TeamAgentNode | TeamPathNode | TeamEngineerNode;
+export type TeamGraphNode = TeamAgentNode | TeamRoomNode;
 
 /** One relationship between two Team graph nodes. */
 export interface TeamGraphEdge {
@@ -431,15 +376,7 @@ export interface TeamGraphCluster {
 
 /** A producer the graph needs but this host does not have yet. */
 export interface TeamGraphGap {
-	readonly id:
-		| "team-root"
-		| "pm-workspaces"
-		| "git-repos"
-		| "db-rooms"
-		| "worktrees"
-		| "roles"
-		| "assignments"
-		| "secretary";
+	readonly id: "team-root" | "db-rooms" | "roles";
 	readonly detail: string;
 }
 
