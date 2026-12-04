@@ -8,6 +8,7 @@
  */
 import type { TspPrefsControl } from "@linxiraos/pi-wire";
 import {
+	imRoomModeLabel,
 	targetKey,
 	type ChannelInstanceConfig,
 	type ImAgentProfile,
@@ -131,7 +132,7 @@ function bindingRow(binding: ImBinding, conversations: readonly RuntimeConversat
 	return {
 		id: `binding:${binding.id}`,
 		label: `${binding.instanceId} · ${binding.chatId}`,
-		hint: `${binding.role} · ${conversation?.name ?? binding.sessionId} · ${targetKey(binding.target)}${binding.needsReview ? ` · needs review: ${binding.needsReviewReason ?? "unresolved"}` : ""}`,
+		hint: `${binding.role} · ${imRoomModeLabel(binding.room)} · ${conversation?.name ?? binding.sessionId} · ${targetKey(binding.target)}${binding.needsReview ? ` · needs review: ${binding.needsReviewReason ?? "unresolved"}` : ""}`,
 		control: { k: "action", label: M.settingsRuntimeOpen, act: "open" },
 	};
 }
@@ -206,6 +207,7 @@ export function bindingDraftFrom(binding: ImBinding): BindingDraft {
 		agentProfileId: binding.agentProfileId,
 		conversationId: binding.sessionId,
 		role: binding.role,
+		...(binding.room ? { room: binding.room } : {}),
 		...(binding.lang ? { lang: binding.lang } : {}),
 	};
 }

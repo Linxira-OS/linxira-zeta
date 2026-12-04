@@ -18,7 +18,7 @@ import {
 	triggerWechatUnbind,
 } from "../../channels";
 import type { ChannelInstanceConfig, ImAgentProfile, ImBinding, ImTarget } from "../../channels/im-config";
-import { credentialFields, targetKey, targetScopedBindingId } from "../../channels/im-config";
+import { credentialFields, imRoomModeLabel, targetKey, targetScopedBindingId } from "../../channels/im-config";
 import { runCredentialLogin } from "../../channels/credential-login";
 import { WebConfig } from "../../config/web-config";
 import { defaultCoordinatorWorkspace } from "../../default-workspace";
@@ -106,6 +106,7 @@ function bindingView(webConfig: WebConfig, binding: ImBinding): Record<string, u
 	return {
 		...binding,
 		agentProfileLabel: profile?.label ?? binding.agentProfileId,
+		roomDisplay: imRoomModeLabel(binding.room),
 		// A shared conversation has one runtime identity: the entry's owner
 		// metadata. Computing it from this binding would pretend each entrance
 		// owns a different runtime/memory home for the same transcript.

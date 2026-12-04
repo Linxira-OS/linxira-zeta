@@ -1124,6 +1124,22 @@ class ImRuntimePage extends RuntimePage {
 							"How the bot responds in this chat",
 						),
 						this.choice(
+							"room",
+							"Group room",
+							draft.room ?? "",
+							[
+								{ value: "", label: "Main only" },
+								{ value: "team", label: "Team group" },
+								{ value: "mains", label: "Main peers" },
+							],
+							value => {
+								if (value === "team" || value === "mains") draft.room = value;
+								else delete draft.room;
+								update();
+							},
+							"Main only keeps a normal user turn; Team group routes into the main's active Team room; Main peers uses its mains room",
+						),
+						this.choice(
 							"lang",
 							"Language",
 							draft.lang ?? "",
