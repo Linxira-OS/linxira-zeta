@@ -23,6 +23,7 @@ import { listKeyId } from "../../../config/keybindings/matchers";
 import { M } from "../../../i18n";
 import type {
 	ActiveTeamAgentRow,
+	ActiveTeamEventRow,
 	ActiveTeamHubEntry,
 	ActiveTeamHubModel,
 	ActiveTeamRepoRow,
@@ -137,6 +138,26 @@ function timeOf(sentAt: string): string {
 		: date.toLocaleTimeString(undefined, { hour: "2-digit", minute: "2-digit" });
 }
 
+/**
+ * One room message as a chat bubble: sender and time in the rounded head, the
+ * message body inside. Host/IM-authored events read as the user; agent events
+ * keep the accent tone. The same node tree is painted by the TUI and sent to
+ * Tern as the `zeta.team.workspace.message` TSP card.
+ */
+function messageBubble(event: ActiveTeamEventRow): JSXNode {
+	const fromUser = event.senderId === "user";
+	return (
+		<card
+			key={`event:${event.seq}`}
+			role="zeta.team.workspace.message"
+			tone={fromUser ? "user" : "accent"}
+			head={`${event.senderName} · ${timeOf(event.sentAt)}`}
+		>
+			<text key="body" spans={[{ t: event.body || "—" }]} wrap="word" />
+		</card>
+	);
+}
+
 function agentView(agent: ActiveTeamAgentRow): JSXNode {
 	return (
 		<col key="agent" role="zeta.team.workspace.center" gap="xs">
@@ -208,8 +229,11 @@ function roomView(model: ActiveTeamHubModel, rows: number): JSXNode {
 			</col>
 		);
 	}
+	// Each bubble is a card (top border, body, bottom border); bound the
+	// timeline by what the centre pane can actually show.
+	const visibleCount = Math.max(1, Math.floor(rows / 3));
 	const visible = room.events.slice(
-		Math.max(0, room.events.length - Math.max(3, rows) - model.scroll),
+		Math.max(0, room.events.length - visibleCount - model.scroll),
 		Math.max(0, room.events.length - model.scroll),
 	);
 	return (
@@ -235,17 +259,7 @@ function roomView(model: ActiveTeamHubModel, rows: number): JSXNode {
 				<text spans={[{ s: "muted", t: M.teamHubNoEvents }]} />
 			) : (
 				<col key="events" gap="xs">
-					{visible.map(event => (
-						<text
-							key={`event:${event.seq}`}
-							spans={[
-								{ s: "dim", t: `${timeOf(event.sentAt)}  ` },
-								{ s: "accent strong", t: event.senderName },
-								{ t: `  ${event.body || "—"}` },
-							]}
-							wrap="word"
-						/>
-					))}
+					{visible.map(event => messageBubble(event))}
 				</col>
 			)}
 		</col>
@@ -380,7 +394,7 @@ function workspaceContent(props: ActiveTeamWorkspacePanelProps, slots: { compose
 						))}
 					</list>
 				</col>
-				<col key="center" grow={1} min={{ w: 0 }} gap="xs" role="zeta.team.workspace.main">
+				<col key="center" basis={40} grow={1} min={{ w: 0 }} gap="xs" role="zeta.team.workspace.main">
 					{selected ? agentView(selected) : selectedRepo ? repoView(selectedRepo) : roomView(model, rows)}
 					{selected || selectedRepo ? null : <spacer grow={1} />}
 					{selected || selectedRepo

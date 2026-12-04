@@ -110,6 +110,12 @@ function findNode(root: UiNode, match: (node: UiNode) => boolean): UiNode | unde
 	return undefined;
 }
 
+function findAll(root: UiNode, match: (node: UiNode) => boolean): UiNode[] {
+	const found = match(root) ? [root] : [];
+	for (const child of root.children()) found.push(...findAll(child, match));
+	return found;
+}
+
 function layerRoot(term: { surface: { layer(): readonly UiNode[] } }): UiNode {
 	const root = term.surface.layer()[0];
 	if (!root) throw new Error("empty layer");
@@ -314,6 +320,61 @@ describe("active Team hub", () => {
 			expect(model.draft()).toBe("");
 			term.press("escape");
 			expect(closed).toBe(1);
+		} finally {
+			term.dispose();
+			model.dispose();
+		}
+	});
+
+	test("renders each room message as a sender/time/text chat bubble", async () => {
+		const base = snapshot();
+		const data: ActiveTeamHubSnapshot = {
+			...base,
+			rooms: base.rooms.map((room, index) =>
+				index === 0
+					? {
+							...room,
+							events: [
+								{ seq: 1, sentAt: now, senderId: "user", senderName: "Alice", body: "message from IM" },
+								{ seq: 2, sentAt: now, senderId: "Main", senderName: "Main", body: "reply in room" },
+							],
+							lastSeq: 2,
+						}
+					: room,
+			),
+		};
+		const rev = signal(0);
+		const model = new ActiveTeamHubModel({
+			source: { ...source(), load: async () => data },
+			refreshMs: 1_000_000,
+			requestRender: () => rev.set(rev() + 1),
+		});
+		await model.ready;
+		const term = mountOverlay(
+			() =>
+				activeTeamWorkspaceView({
+					model,
+					rev,
+					size: () => ({ columns: 120, rows: 40 }),
+					onClose: () => {},
+				}),
+			{ columns: 120, rows: 40, focusKind: "col" },
+		);
+		try {
+			term.render();
+			const screen = term.screen().join("\n");
+			const time = new Date(now).toLocaleTimeString(undefined, { hour: "2-digit", minute: "2-digit" });
+			expect(screen).toContain("Alice");
+			expect(screen).toContain("message from IM");
+			expect(screen).toContain("reply in room");
+			expect(screen).toContain(time);
+			const bubbles = findAll(
+				layerRoot(term),
+				node => node.kind === "card" && propsOf(node).role === "zeta.team.workspace.message",
+			);
+			expect(bubbles).toHaveLength(2);
+			expect(propsOf(bubbles[0]).head).toContain("Alice");
+			expect(propsOf(bubbles[1]).head).toContain("Main");
 		} finally {
 			term.dispose();
 			model.dispose();
