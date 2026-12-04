@@ -754,9 +754,7 @@ async function runSessionCommand(body: string, deps: WorkspaceRouterDeps): Promi
 			});
 			await sendSessionReply(
 				deps,
-				["Bot 会话（近 3 天）:", ...lines, "回复 !session use 01-00001 切换；更早会话请在电脑 Studio 查看"].join(
-					"\n",
-				),
+				["Bot 会话（近 3 天）:", ...lines, "回复 !session use 1-1 切换；更早会话请在电脑 Studio 查看"].join("\n"),
 			);
 			return;
 		}
