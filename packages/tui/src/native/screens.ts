@@ -46,6 +46,8 @@ export interface NativeSurfacesOptions {
 	readonly intercept?: (event: InputEvent) => boolean;
 	/** Sees every frame after it is sent. */
 	readonly onFrame?: (frame: TspFrame) => void;
+	/** Where focus falls when the surface's focused node is gone or outside its regions. */
+	readonly home?: () => UiNode | null;
 }
 
 interface Page {
@@ -161,14 +163,15 @@ export class NativeSurfaces {
 		};
 	}
 
-	#shared(): Pick<NativeSurfacesOptions, "title" | "onKey" | "intercept" | "onFrame" | "theme"> {
-		const { title, onKey, intercept, onFrame, theme } = this.#options;
+	#shared(): Pick<NativeSurfacesOptions, "title" | "onKey" | "intercept" | "onFrame" | "theme" | "home"> {
+		const { title, onKey, intercept, onFrame, theme, home } = this.#options;
 		return {
 			...(title === undefined ? {} : { title }),
 			...(onKey ? { onKey } : {}),
 			...(intercept ? { intercept } : {}),
 			...(onFrame ? { onFrame } : {}),
 			...(theme ? { theme } : {}),
+			...(home ? { home } : {}),
 		};
 	}
 

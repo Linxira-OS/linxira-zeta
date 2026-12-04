@@ -62,6 +62,37 @@ describe("submission", () => {
 	});
 });
 
+describe("stale TSP edits", () => {
+	test("replays a caret-relative insertion at the composer's caret instead of dropping it", () => {
+		const { composer } = make({ text: "draft" });
+		composer.field.handlers.onEdit?.({
+			type: "edit",
+			key: "input",
+			from: 4,
+			to: 4,
+			text: "!",
+			cursor: 5,
+			len: 4,
+		});
+		expect(composer.text()).toBe("draft!");
+		expect(composer.cursor()).toBe(6);
+	});
+
+	test("keeps a stale deletion out of a draft it cannot address", () => {
+		const { composer } = make({ text: "draft" });
+		composer.field.handlers.onEdit?.({
+			type: "edit",
+			key: "input",
+			from: 2,
+			to: 3,
+			text: "",
+			cursor: 2,
+			len: 3,
+		});
+		expect(composer.text()).toBe("draft");
+	});
+});
+
 describe("editing chords", () => {
 	test("character jumps skip the current character, cross lines, and consume the target rather than typing it", () => {
 		const { composer, type } = make({ text: "a b\nab" });

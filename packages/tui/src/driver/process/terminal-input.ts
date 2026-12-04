@@ -584,8 +584,11 @@ export class ProcessTerminalInput implements TerminalInput {
 		}
 		let out = "\x1b[?2004h";
 		if (this.#reportFocus) out += "\x1b[?1004h";
-		if (this.#win32Input) out += "\x1b[?9001h";
 		if (this.#kittyFlags !== null) out += `\x1b[>${this.#kittyFlags}u`;
+		// A leaked win32 mode may have survived the keyboard-protocol switch: the
+		// stream proved it with a record, so re-assert it even when this process
+		// never enabled the mode (a focus loss may have cleared the host's copy).
+		if (this.#win32Input || this.#decoder.win32Decoded) out += "\x1b[?9001h";
 		if (this.#modifyOtherKeys) out += "\x1b[>4;2m";
 		if (this.#mouse !== "off") out += `\x1b[?${MOUSE_MODES[this.#mouse]}h\x1b[?1006h`;
 		this.#port.write(out);
@@ -1005,6 +1008,15 @@ export class ProcessTerminalInput implements TerminalInput {
 
 	#enableKitty(reported: number): void {
 		if (this.#kittyFlags !== null) return;
+		// The host already proved it encodes keys (IME text included) as win32
+		// records. A late keyboard-protocol reply must not switch that stream:
+		// `?9001l` is frequently ignored on ConPTY, and the records that keep
+		// arriving would be split by the kitty tokenizer. Keep decoding records;
+		// focus-in re-asserts `?9001h` (see reassertInputModes).
+		if (this.#decoder.win32Decoded) {
+			logger.debug("ignoring a late kitty keyboard reply: the host sends win32 records");
+			return;
+		}
 		let out = "";
 		if (this.#modifyOtherKeys) {
 			out += "\x1b[>4;0m";
