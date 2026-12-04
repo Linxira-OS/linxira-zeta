@@ -63,7 +63,7 @@ others' history. Use different conversations when isolation is required. See
 | Area                                 | Status                        | Where it stands                                                                                                                                                                                                                                                                                                                                                          |
 | ------------------------------------ | ----------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
 | WeChat / Feishu / Telegram adapters  | **IMPLEMENTED**               | Real server adapters in `packages/channels/src/{wechat,feishu,telegram}.ts`, hosted by the CLI/TUI session and `zetacode serve` from one runtime. The desktop shell and GUI settings page read/write the same `web.yml`.                                                                                                                                                 |
-| Discord adapter                      | **IMPLEMENTED**               | Official Bot API (Gateway v10 + REST) in `packages/channels/src/discord.ts`: guild channels and DMs, @mention/reply trigger, slash `/help` + `/status`, attachments, split at 2 000 chars, 429 handling, resume/reconnect.                                                                                                                                               |
+| Discord adapter                      | **IMPLEMENTED**               | Official Bot API (Gateway v10 + REST) in `packages/channels/src/discord.ts`: guild channels, threads and DMs, @mention/reply or plain `!` command trigger, bounded one-time history backfill, channel/thread labels, slash `/help` + `/status`, attachments, split at 2 000 chars, 429 handling, resume/reconnect.                                                                                                                                               |
 | QQ adapter (OneBot v11)              | **IMPLEMENTED CODE / OWNER-PAUSED (2026-11-12)** | Generic OneBot v11 client in `packages/channels/src/onebot.ts` is retained unchanged: forward or reverse WebSocket, Bearer token, group/private, images, `echo` correlation, reconnect and `get_status` health. **No bridge is bundled or auto-installed; there is no official QQ Bot API adapter and no live validation.** Not recommended or supported, and not a release asset; see [ADR-0035](../document/adr/0035-pause-qq-wecom-channels.md). |
 | WeCom / 企业微信 adapter             | **NOT IMPLEMENTED / OWNER-PAUSED (2026-11-12)** | No WeCom adapter, callback, long connection, or webhook/group-robot support exists in the tree. Both WeCom interface families require IP/enterprise/developer/user-admission allowlists; Feishu is the existing enterprise channel. See [ADR-0035](../document/adr/0035-pause-qq-wecom-channels.md). |
 | TIM adapter                          | **PLANNED** — not implemented | No TIM/Tencent-IM adapter exists in the tree; the WeChat/Feishu/Telegram/Discord/QQ adapters are compiled in, but TIM has no code. |
@@ -239,12 +239,23 @@ is non-empty, and `/api/channels/status` reports the reason.
 
 ### Discord
 
-1. Create an application in the Discord Developer Portal, add a bot, and copy
-   its token.
-2. Enable the **Message Content** privileged intent (Bot → Privileged Gateway
-   Intents). Without it `MESSAGE_CREATE` carries no text and the adapter
-   reports `auth-failed` on close 4013/4014.
-3. Invite the bot with `bot` + `applications.commands` scopes.
+#### Developer Portal setup
+
+1. In the [Discord Developer Portal](https://discord.com/developers/applications),
+   create an application, open **Bot**, and reset/copy the bot token. The token
+   is stored plaintext in `web.yml`; protect that file and rotate the token if
+   it leaks.
+2. Open **Bot → Privileged Gateway Intents** and enable **Message Content**.
+   Without it Discord sends `MESSAGE_CREATE` frames without text and closes the
+   gateway with 4013/4014 during IDENTIFY; the adapter reports `auth-failed`
+   with a `MESSAGE_CONTENT intent is not enabled` detail and stops reconnecting
+   instead of hammering the gateway.
+3. Invite the bot with the `bot` and `applications.commands` scopes
+   (**OAuth2 → URL Generator**). Grant at least **View Channels**, **Send
+   Messages**, **Read Message History**, **Attach Files**, and **Send Messages
+   in Threads** in the channels it should serve. `Read Message History` is what
+   lets the first-turn context backfill work; without it the fetch is skipped
+   and the message still reaches the agent.
 4. Validate and save the token:
 
    ```sh
@@ -258,15 +269,47 @@ is non-empty, and `/api/channels/status` reports the reason.
       discord:
          enabled: true
          botToken: "…"
-         allowedChannels: ["123456789012345678", "guild:987654321098765432"]
+         allowedChannels: ["123456789012345678", "987654321098765432", "guild:555555555555555555"]
          allowedUsers: [] # optional sender restriction
    ```
 
-`allowedChannels` holds channel ids; `guild:<id>` allows every channel in one
-guild. DMs are accepted from users who share a guild with the bot. Messages in
-guild channels must @mention the bot or reply to one of its messages; DMs do
-not. Slash commands `/help` and `/status` answer ephemerally and never start a
-turn.
+`allowedChannels` holds guild channel ids, thread channel ids, and
+`guild:<id>` entries that allow every channel in one guild. A thread message is
+also checked against its parent channel id, so allowlisting a parent channel
+covers its threads. `allowedUsers` optionally restricts senders to those user
+ids. Discord is deny-by-default: an enabled instance with no entries does not
+start. DMs are just another channel id for allowlisting; add the DM channel id
+to accept one.
+
+#### Inbound behavior
+
+- **Threads.** Discord reports a thread as its own `channel_id`. The adapter
+  resolves the channel/thread type from `GUILD_CREATE`/`THREAD_CREATE` (and one
+  best-effort `GET /channels/:id` for a channel it has not seen), classifies
+  the message as `chatType: "thread"`, sets `threadId`, and keeps `peer` equal
+  to `channel_id` (the thread channel id) so bindings and sends target the
+  exact conversation. Parent ids are used for allowlist matching and context
+  labels.
+- **History backfill.** On the first delivered message of each channel/thread in
+  an adapter start, the adapter fetches at most 50 recent messages
+  (`GET /channels/:id/messages?limit=50`), excludes the triggering message, and
+  injects one bounded context block (4 000 characters by default) into that
+  message. Later messages are not backfilled again, so the session transcript
+  is not replayed on every turn. The fetch is best-effort: a missing permission,
+  a deleted channel, or a rate limit leaves the body unchanged. DMs are skipped
+  by default (no DM history in context).
+- **Labels.** Channel and thread names learned from the gateway are shown in
+  the history block with their ids (for example `#general (channel 123)`);
+  when a name is unavailable the id is shown directly.
+- **Triggers.** In guild channels, normal prose requires an @mention or a reply
+  to one of the bot's messages. Plain control commands — `!workspace`,
+  `!session`, `!model`, `!status`, plus `!help`/`!hello` and the other router
+  commands — are served without a mention; command matching is whole-token, so
+  prose such as `!planning` still needs a mention. DMs skip the mention gate
+  (the instance allowlist still applies). The command router, not the AI,
+  answers control commands.
+- **Slash commands.** `/help` and `/status` answer ephemerally and never start a
+  turn.
 
 ### QQ over OneBot v11 (bring your own bridge; owner-paused)
 
