@@ -1,14 +1,13 @@
 # Agent modes, workspaces, and IM routing
 
-Zeta's project and personal roles share one runtime. Active Team coordination
-and the preserved Super Team PM role differ in ownership and tool policy:
+Project and personal roles share one runtime. Their ownership and tool policy
+differ:
 
 | Mode | Starting point | Owns |
 | --- | --- | --- |
 | **Coding Agent** | A project directory (the session cwd) | That project's code, tools, and project state |
 | **Personal Harness** | The kept default workspace | The person's conversations; a project only when explicitly bound |
 | **Team mode** (partial) | A project main-agent session (`/team`) | Vibe-backed workers with stable module roles and session-scoped tracking |
-| **Super Team Lead mode** (legacy PM) | A manually bound Team PM workspace | That project's task/board/calendar and the legacy PM/engineer Team |
 
 A mode is a product role, not a separate engine. A session, a workspace, a
 chat binding, and a relay are distinct concepts within these roles; this page
@@ -22,9 +21,7 @@ defines them so they are not used interchangeably.
 ## Naming glossary
 
 - **Team mode** — Vibe-backed main/worker coordination entered with `/team`; currently partial. See [Vibe and Team mode](./vibe-mode.md).
-- **Super Team** — the preserved PM/engineer system with its Team database, rooms and legacy Hub; independent of active Team mode.
-- **Team Hub** — `/team hub` reads the active source-bound main, Vibe workers and durable mesh rooms. The legacy database-backed Hub remains part of hidden Super Team.
-- **Lead mode** — the legacy PM main agent's mode in a Super Team PM workspace (`/lead`, alias `/pm`); hidden from default command listings.
+- **Team Hub** — `/team hub` reads the active source-bound main, Vibe workers and durable mesh rooms.
 - **Vibe mode** — director mode over persistent worker sessions (`/vibe`).
 - **Super Agent** — Vibe mode's director metaphor; not a legacy PM role.
 - **TIM** — also names the planned Tencent IM adapter. In spoken Team requirements, “TIM” means Team; no `/tim` command is registered.
@@ -36,7 +33,6 @@ defines them so they are not used interchangeably.
 | Coding Agent | **IMPLEMENTED** | Project cwd, normal coding prompt, existing tools and session behavior |
 | Personal Harness | **PARTIAL** | Kept default workspace, `PERSONA.md`, project-scoped memory, relay + bot sessions, IM hosting; first-class multiple personal main agents and persisted chat → agent bindings are incomplete |
 | Team mode | **PARTIAL** | `/team [on|off]`, module workers, private scratch, session tracking, Team/mains rooms, explicit IM forwarding, persistent TUI Hub and Studio graph exist; entry-time tracking skeleton and canonical summary/revision/hash remain incomplete |
-| Lead mode (PM) | **PARTIAL** | `/lead` (alias `/pm`) runs the PM main agent in a registered Team PM workspace with rooms, board, calendar, the Team Hub, and one PM-owned persistent Secretary; channel bindings and the full Team graph do not ship |
 | Workspace, main agent, relay | **IMPLEMENTED** | Workspace container, top-level sessions, `agent://` messaging, relay fallback |
 | External binding | **PARTIAL** | Runtime chat → agent (`!agent use`) and persisted chat → workspace/bot-session bindings ship; persisted chat → `agentId` is planned |
 | Session origin | **IMPLEMENTED** | Optional `origin` header (`im` + channel/chat/bot session/agent/binding/workspace alias); absent means `local`; legacy `relay` / `bot` / `draft` tags remain the fallback |
@@ -86,39 +82,6 @@ The Personal Harness is for a person rather than a repository.
 and one uniform personal-surface presentation for several personal agents.
 Those are the remaining PARTIAL pieces; do not describe a Personal Harness as
 owning a repository unless it was explicitly bound.
-
-### Super Team Lead (PM) mode — legacy / PARTIAL
-
-Lead mode runs the PM main agent for a legacy Super Team PM workspace. It ships the PM's
-coordination surface and its PM-owned persistent Secretary; the Team Hub is a
-separate shipped UI over the Team database.
-
-What exists now:
-
-- Open a session in `pms/<pm>/` (with `.zeta/pm.json` and a database row) and
-  run `/lead` (alias `/pm`). The mode requires that PM workspace and refuses a
-  worktree, base repository, or unrelated cwd.
-- The Lead toolset is `read`, optional `todo`, `room_read`, `room_post`, and
-  `channel_send` / `board` / `calendar` when configured. `edit`, `write`,
-  `bash`, `grep`, `glob`, `task`, and `vibe_*` are removed, so the PM cannot
-  code.
-- The PM dispatches to engineer main agents through database-only Team rooms.
-  `room_post` posts as the resolved PM id and validates membership; it never
-  writes session JSONL. `room_read` lists rooms and reads members/events.
-- The `secretary` tool spawns, messages, or lists one PM-owned persistent
-  subagent. It is a real keep-alive task-executor child with `read`, `todo`,
-  `calendar`, `board`, and `room_read`; it has no folder, repository, branch, or
-  channel, and duplicated spawns return the existing Secretary. The durable
-  reference lives in the Team database `agents` table with the child transcript
-  as its session file.
-- The operator binds the project manually; the prompt forbids hidden project
-  selection and invented agents.
-- A bot session bound to a project at creation is still a project-bound
-  conversation, not Team mode.
-
-Missing: persisted chat → `agentId` bindings, a board/task row model, and the
-full Team graph. Cross-process Secretary revival relies on the normal CLI's
-persisted-subagent reviver; same-process park/revive and durable lookup ship.
 
 ## 2. Concepts
 
@@ -229,24 +192,17 @@ The rule:
   the TUI resume picker — show personal (`local`) conversations by default.
   IM/relay/bot conversations appear only through an explicit **IM / Bot**
   group or filter.
-- Team-origin conversations (`kind: "team"`) follow the same rule: a session
-  created inside a resolved Team location (PM workspace, engineer home/task
-  worktree, team base repository) is hidden from the current-folder and
-  all-projects scopes unless the reader passes `includeTeam`. A Team scope
-  groups the rows Team → PM → engineer → repo → conversation; an explicit
-  `--resume <id>` bypasses the filter.
 - A mobile/external client scoped to one binding shows only that binding's
   chat; it does not browse the machine's other conversations.
-- An IM row is labelled by workspace alias or `IM · <channel>`; a Team row by
-  its name-built alias or `Team · <teamId>`. Neither shows an absolute
-  filesystem path.
+- An IM row is labelled by workspace alias or `IM · <channel>`, never an
+  absolute filesystem path.
 
 Status: **IMPLEMENTED** for the local surfaces. The origin stamp drives the
 default filter, with the `relay` / `bot` / `draft` tag as the fallback for
 IM transcripts written before it existed; `history.list`, the resume listing
-and `buildResumeDirectory` take the same `includeIm` opt-in and add
-`includeTeam`, with the Team grouping in `groupTeamSessions`. **PLANNED:** a mobile client scoped to one
-binding, which filters on the origin's `agentId` / `bindingId`.
+and `buildResumeDirectory` take the same `includeIm` opt-in. **PLANNED:** a
+mobile client scoped to one binding, which filters on the origin's `agentId` /
+`bindingId`.
 
 ## 4. Board and calendar
 
@@ -336,9 +292,8 @@ These execution policies and helpers have separate responsibilities:
   `delete-half`, `gremlin`). It does not add tools or replace `/review`/`/green`.
   See [strategy-mode.md](./strategy-mode.md).
 
-A Coding Agent and a Personal Harness may run Vibe or an Advisor without
-changing their mode. A PM runs Lead (PM) mode instead of Vibe: the two are
-mutually exclusive, and Lead dispatches through rooms to engineer main agents.
+A Coding Agent and a Personal Harness may run Vibe, Team, or an Advisor without
+changing their base role. Team mode and Vibe mode remain mutually exclusive.
 
 ## Related
 

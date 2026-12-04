@@ -362,7 +362,6 @@ export function TeamImChatPane({
                     <span className={`tic-summary ${row.summaryState}`}>{summaryText(row)}</span>
                   </span>
                   <span className="tic-channel">
-                    {row.isPm ? "PM · " : ""}
                     {row.channel ?? row.tag ?? "IM"}
                   </span>
                 </button>

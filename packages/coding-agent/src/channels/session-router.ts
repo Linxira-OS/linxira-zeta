@@ -27,7 +27,6 @@ import { type ChannelInstanceId, type ChannelSendOptions, ReplyCorrelator } from
 import { isEnoent, logger, Snowflake } from "@linxiraos/pi-utils";
 import { getAgentDir } from "@linxiraos/pi-utils/dirs";
 import type { BotSessionEntry, WebConfig } from "../config/web-config";
-import { resolveTeamDbPath, TeamDb } from "../team/db";
 import { Settings, type SettingProvenance } from "../config/settings";
 import { hasWorkspacePersona } from "../default-workspace";
 import { cfgChannelsReportPolicy } from "../tools/settings";
@@ -58,7 +57,6 @@ import { buildImSessionList, createImSessionSelectorState, type ImSessionListSna
 import { type AgentProfileOptions, loadImAgentProfilePersona, resolveImAgentProfileRuntime } from "../agent-profile";
 
 export interface ImSessionCandidateOptions {
-	includePm?: boolean;
 	now?: number;
 	maxAgeMs?: number;
 }
@@ -87,7 +85,7 @@ const WORKSPACE_SWITCH_TTL_MS = 10 * 60_000;
 /** Reserved alias of the relay coordinator (default workspace). */
 export const COORDINATOR_ALIAS = "main";
 
-/** Project a bot session (PM/secretary) is bound to. */
+/** Project a bot session is bound to. */
 export interface BotSessionProject {
 	/** Registered workspace alias; `main` is the default workspace. */
 	alias?: string;
@@ -347,10 +345,6 @@ export class SessionRouter {
 	>();
 	/** Cross-process agent roster; defaults to the mesh node plus this process's registry. */
 	readonly #listAgentTargets?: () => Promise<AgentTargetInfo[]> | AgentTargetInfo[];
-	/** Team plugin seam: team name → the address of its host agent. */
-	readonly #resolveTeamHost?: (name: string) => string | undefined;
-	/** Team plugin seam: names usable with `@team`. */
-	readonly #teamNames?: () => string[];
 	#stopping = false;
 
 	constructor(options: {
@@ -378,10 +372,6 @@ export class SessionRouter {
 		imControl?: (sessionKey: string, params: ImControlParams) => Promise<ImControlResult>;
 		/** Cross-process agent roster for `@agent list` / `@agent use`. */
 		listAgentTargets?: () => Promise<AgentTargetInfo[]> | AgentTargetInfo[];
-		/** Team plugin seam: team name → host agent address (see `@team`). */
-		resolveTeamHost?: (name: string) => string | undefined;
-		/** Team plugin seam: available team names. */
-		listTeams?: () => string[];
 	}) {
 		this.#coordinator = options.coordinator;
 		this.#webConfig = options.webConfig;
@@ -399,8 +389,6 @@ export class SessionRouter {
 		this.#createBotSessionRuntime = options.createBotSessionRuntime;
 		this.#imControl = options.imControl;
 		this.#listAgentTargets = options.listAgentTargets;
-		this.#resolveTeamHost = options.resolveTeamHost;
-		this.#teamNames = options.listTeams;
 		// Load persisted aliases into the in-memory index.
 		for (const entry of this.#webConfig.getWorkspaces()) {
 			this.#aliases.set(entry.alias, entry.path);
@@ -717,78 +705,22 @@ export class SessionRouter {
 		return this.#agentBindings.get(`${channelId}:${peer}`);
 	}
 
-	/** Team names the plugin exposed (empty until the team plugin lands). */
-	listTeams(): string[] {
-		return this.#teamNames?.() ?? [];
-	}
-
-	/** Address of a team's host agent, or undefined when the team is unknown. */
-	resolveTeamHost(name: string): string | undefined {
-		return this.#resolveTeamHost?.(name);
-	}
-
 	/**
 	 * One resolution for the inbound bridge: the `@agent use` override wins,
 	 * then {@link resolveRoute} — the documented decision point, which also
 	 * materializes a direct workspace session — then the relay coordinator.
 	 */
-	/**
-	 * Resolve an agent profile target to a real working directory. Team targets
-	 * come from TeamDb: a PM runs in `team_pms.workspace_path`, an engineer in
-	 * its home worktree (an explicit repo disambiguates several). Missing rows
-	 * are errors, never a fallback to the default workspace.
-	 */
+	/** Resolve an agent profile target to a real workspace directory. */
 	async resolveImTargetCwd(
 		target: ImTarget,
 	): Promise<{ ok: true; cwd: string; alias?: string } | { ok: false; error: string }> {
-		if (target.kind === "workspace") {
-			if (target.workspace === COORDINATOR_ALIAS)
-				return { ok: true, cwd: this.#defaultCwd, alias: COORDINATOR_ALIAS };
-			const dir = this.resolveDir(target.workspace);
-			if (!dir) return { ok: false, error: `Unknown workspace "${target.workspace}"` };
-			const stat = await fs.stat(dir).catch(() => null);
-			if (!stat?.isDirectory()) return { ok: false, error: `Workspace directory does not exist: ${dir}` };
-			return { ok: true, cwd: dir, alias: target.workspace };
-		}
-		let db: TeamDb | null = null;
-		try {
-			db = new TeamDb(resolveTeamDbPath());
-			const team = db.listTeams().find(candidate => candidate.name === target.team || candidate.id === target.team);
-			if (!team) return { ok: false, error: `Unknown Team "${target.team}"` };
-			const pm = db.listPms(team.id).find(candidate => candidate.name === target.pm || candidate.id === target.pm);
-			if (!pm) return { ok: false, error: `Unknown PM "${target.pm}" in Team "${team.name}"` };
-			if (target.kind === "team-pm") return { ok: true, cwd: pm.workspacePath };
-			const engineer = db
-				.listEngineers(team.id)
-				.find(
-					candidate =>
-						candidate.pmId === pm.id && (candidate.name === target.engineer || candidate.id === target.engineer),
-				);
-			if (!engineer) return { ok: false, error: `Unknown engineer "${target.engineer}" under PM "${pm.name}"` };
-			let worktrees = db
-				.listWorktrees(team.id)
-				.filter(candidate => candidate.engineerId === engineer.id && candidate.kind === "home");
-			if (target.repo !== undefined) {
-				const repo = db.getRepo(team.id, target.repo) ?? db.getRepoById(target.repo);
-				if (!repo) return { ok: false, error: `Unknown repo "${target.repo}" in Team "${team.name}"` };
-				worktrees = worktrees.filter(candidate => candidate.repoId === repo.id);
-			}
-			if (worktrees.length === 0) return { ok: false, error: `Engineer "${engineer.name}" has no home worktree` };
-			if (worktrees.length > 1) {
-				return {
-					ok: false,
-					error: `Engineer "${engineer.name}" has several home worktrees; set target.repo explicitly`,
-				};
-			}
-			return { ok: true, cwd: worktrees[0]!.path };
-		} catch (error) {
-			return {
-				ok: false,
-				error: `Team target lookup failed: ${error instanceof Error ? error.message : String(error)}`,
-			};
-		} finally {
-			db?.close();
-		}
+		if (target.workspace === COORDINATOR_ALIAS)
+			return { ok: true, cwd: this.#defaultCwd, alias: COORDINATOR_ALIAS };
+		const dir = this.resolveDir(target.workspace);
+		if (!dir) return { ok: false, error: `Unknown workspace "${target.workspace}"` };
+		const stat = await fs.stat(dir).catch(() => null);
+		if (!stat?.isDirectory()) return { ok: false, error: `Workspace directory does not exist: ${dir}` };
+		return { ok: true, cwd: dir, alias: target.workspace };
 	}
 
 	#sessionIsShared(sessionId: string): boolean {
@@ -822,8 +754,8 @@ export class SessionRouter {
 	/**
 	 * Materialize the BotSessionEntry that owns one binding. The binding id is
 	 * the stable identity; the entry records the profile/target snapshot and
-	 * lives under the target cwd so a Team PM/engineer never shares a
-	 * transcript or memory home with another binding.
+	 * lives under the target cwd so two workspaces never share a transcript or
+	 * memory home.
 	 *
 	 * A binding that explicitly names an existing `sessionId` reuses that
 	 * conversation (same transcript, target, profile and runtime). It never
@@ -921,7 +853,7 @@ export class SessionRouter {
 
 	/** Refresh and pin the short-selector snapshot for this entry. */
 	async listSessionCandidates(
-		options: { includePm?: boolean; now?: number; maxAgeMs?: number } = {},
+		options: { now?: number; maxAgeMs?: number } = {},
 	): Promise<ImSessionListSnapshot> {
 		this.#sessionListSnapshot = await buildImSessionList(this, this.#webConfig, this.#sessionSelectorState, options);
 		return this.#sessionListSnapshot;

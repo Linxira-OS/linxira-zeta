@@ -5,13 +5,13 @@
  * a checkout opens that checkout. Outside a checkout the catalog discovers
  * the candidates the Git TUI can review:
  *
- * - a Team workspace's database rows: base repositories and their linked
- *   worktrees, plus direct child checkouts that were not registered as bases;
+ * - a Team workspace's `<team>/repos/<repo>` bases and
+ *   `<team>/worktrees/<repo>/<worker>/<home|task>` checkouts;
  * - direct child repositories of an ordinary workspace (`listDirectChildRepos`);
  * - one bounded level below those when a workspace groups checkouts in folders
  *   (`projects/api`), never an arbitrary recursive walk.
  *
- * Discovery is cheap: it reads the Team database and filesystem markers only,
+ * Discovery is cheap: it reads filesystem markers and directory names only,
  * never Git history. Row summaries (status counts, HEAD, latest subject) load
  * on demand through {@link GitCatalogCache}; the recent-commit list is paged
  * by {@link loadGitCommitPage}.
@@ -25,15 +25,7 @@ import type { VcsGitRepo } from "@linxiraos/pi-natives";
 import * as vcs from "@linxiraos/pi-natives/vcs";
 
 import { listDirectChildRepos } from "../utils/active-repo-context";
-import {
-	type EngineerRecord,
-	type PmRecord,
-	type RepoRecord,
-	resolveTeamDbPath,
-	TeamDb,
-	type WorktreeRecord,
-} from "./db";
-import { resolveTeamLocationSync, samePath, type TeamLocation } from "./paths";
+import { canonicalPath, resolveTeamLocationSync, samePath, type TeamLocation } from "./paths";
 
 /** Hard cap on candidates one `/git` open may carry into the picker. */
 export const GIT_CATALOG_MAX_TARGETS = 200;
@@ -53,7 +45,7 @@ export type GitTargetKind = "base" | "worktree" | "checkout";
 export interface GitTarget {
 	/** Absolute checkout root. */
 	readonly path: string;
-	/** Stable display name: the repository name, or `repo/pm/engineer/home` for a worktree. */
+	/** Stable display name: the repository name, or `repo/worker/home` for a worktree. */
 	readonly name: string;
 	readonly kind: GitTargetKind;
 	/** Base repositories are review-only; worktrees and ordinary checkouts are actionable. */
@@ -62,10 +54,9 @@ export interface GitTarget {
 	readonly submodule?: boolean;
 	readonly teamId?: string;
 	readonly repoName?: string;
-	readonly pmId?: string;
-	readonly engineerId?: string;
+	readonly workerName?: string;
 	readonly worktreeKind?: "home" | "task";
-	/** Database branch, before the live checkout is read. */
+	/** Live branch read during discovery, when the checkout is already open. */
 	readonly branchHint?: string | null;
 	/** Extra picker context (remote URL, task name); never required for selection. */
 	readonly detail?: string;
@@ -92,7 +83,7 @@ export interface GitTargetRow extends GitTarget, GitTargetSummary {}
 /** What the resolver found and why. */
 export interface GitTargetDiscovery {
 	readonly cwd: string;
-	/** `repository`: cwd is inside a checkout; `team`: Team database/layout; `child-repos`: filesystem discovery; `none`. */
+	/** `repository`: cwd is inside a checkout; `team`: Team layout; `child-repos`: filesystem discovery; `none`. */
 	readonly source: "repository" | "team" | "child-repos" | "none";
 	readonly team: TeamLocation | null;
 	readonly targets: readonly GitTarget[];
@@ -114,8 +105,6 @@ export interface GitCommitPage {
 
 export interface GitTargetDiscoveryOptions {
 	readonly cwd?: string;
-	/** Team database override for tests and embedded hosts; defaults to `resolveTeamDbPath()`. */
-	readonly teamDbPath?: string;
 	readonly maxTargets?: number;
 }
 
@@ -124,17 +113,15 @@ export interface GitCatalogCacheOptions {
 	readonly now?: () => number;
 }
 
-/** Team-only discovery: no child/nested filesystem fallback, only Team DB rows. */
+/** Team-only discovery: no child/nested filesystem fallback, only the Team layout. */
 export interface TeamGitTargetDiscoveryOptions {
 	readonly cwd?: string;
-	readonly teamDbPath?: string;
 	readonly maxTargets?: number;
 }
 
 /** A bounded Team repository read for workspace panes; rows carry their summaries. */
 export interface TeamGitCatalogOptions {
 	readonly cwd?: string;
-	readonly teamDbPath?: string;
 	/** Row cap; clamped to {@link GIT_CATALOG_MAX_TARGETS}. */
 	readonly maxTargets?: number;
 	readonly cache?: GitCatalogCache;
@@ -218,7 +205,7 @@ function safeTeamLocation(startDir: string): TeamLocation | null {
 	try {
 		return resolveTeamLocationSync(startDir);
 	} catch {
-		// A malformed marker is a `team doctor` problem; /git still resolves what it can.
+		// A malformed marker means `/git` resolves what it can from the filesystem.
 		return null;
 	}
 }
@@ -268,110 +255,107 @@ function checkoutTarget(checkoutPath: string, name = path.basename(checkoutPath)
 	};
 }
 
-function baseTarget(repo: RepoRecord, team: TeamLocation): GitTarget {
+function baseTarget(
+	repoPath: string,
+	repoName: string,
+	team: TeamLocation,
+	branchHint?: string | null,
+): GitTarget {
 	return {
-		path: path.resolve(repo.basePath),
-		name: repo.name,
+		path: path.resolve(repoPath),
+		name: repoName,
 		kind: "base",
 		readOnly: true,
 		teamId: team.teamId,
-		repoName: repo.name,
-		branchHint: repo.defaultBranch || null,
-		...(repo.remoteUrl ? { detail: repo.remoteUrl } : {}),
+		repoName,
+		...(branchHint === undefined ? {} : { branchHint }),
 	};
 }
 
-function worktreeTarget(worktree: WorktreeRecord, index: TeamCheckoutIndex, team: TeamLocation): GitTarget {
-	const repoName = index.bases.find(repo => repo.id === worktree.repoId)?.name ?? worktree.repoId.split(":").pop()!;
-	const pmName = index.pms.find(pm => pm.id === worktree.pmId)?.name ?? worktree.pmId.split(":").pop()!;
-	const engineerName =
-		index.engineers.find(engineer => engineer.id === worktree.engineerId)?.name ??
-		worktree.engineerId.split(":").pop()!;
-	const leaf = worktree.kind === "home" ? "home" : worktree.name;
+function worktreeTarget(
+	worktreePath: string,
+	repoName: string,
+	workerName: string,
+	leaf: string,
+	team: TeamLocation,
+	branchHint?: string | null,
+): GitTarget {
 	return {
-		path: path.resolve(worktree.path),
-		name: `${repoName}/${pmName}/${engineerName}/${leaf}`,
+		path: path.resolve(worktreePath),
+		name: `${repoName}/${workerName}/${leaf}`,
 		kind: "worktree",
 		readOnly: false,
 		teamId: team.teamId,
 		repoName,
-		pmId: worktree.pmId,
-		engineerId: worktree.engineerId,
-		worktreeKind: worktree.kind,
-		branchHint: worktree.branch || null,
-		detail: worktree.kind === "task" ? worktree.name : undefined,
+		workerName,
+		worktreeKind: leaf === "home" ? "home" : "task",
+		...(branchHint === undefined ? {} : { branchHint }),
+		...(leaf === "home" ? {} : { detail: leaf }),
 	};
 }
 
-interface TeamCheckoutIndex {
-	readonly team: TeamLocation;
-	readonly bases: readonly RepoRecord[];
-	readonly worktrees: readonly WorktreeRecord[];
-	readonly pms: readonly PmRecord[];
-	readonly engineers: readonly EngineerRecord[];
-}
-
-async function readTeamCheckoutIndex(
-	location: TeamLocation,
-	dbPath: string | undefined,
-): Promise<TeamCheckoutIndex | null> {
-	const file = dbPath ? path.resolve(dbPath) : resolveTeamDbPath();
-	// Never create a database as a side effect of opening /git.
-	if (!fs.existsSync(file)) return null;
-	let db: TeamDb;
-	try {
-		db = new TeamDb(file);
-	} catch {
-		return null;
-	}
-	try {
-		const team =
-			db.getTeam(location.teamId) ??
-			db.getTeamByRoot(location.teamRoot) ??
-			db.listTeams().find(candidate => samePath(candidate.rootPath, location.teamRoot));
-		if (!team) return null;
-		return {
-			team: location,
-			bases: db.listRepos(team.id),
-			worktrees: db.listWorktrees(team.id),
-			pms: db.listPms(team.id),
-			engineers: db.listEngineers(team.id),
-		};
-	} catch {
-		return null;
-	} finally {
-		db.close();
-	}
-}
-
-function teamTargets(index: TeamCheckoutIndex): GitTarget[] {
-	const targets: GitTarget[] = [];
-	for (const repo of index.bases) {
-		if (isGitCheckoutRoot(repo.basePath)) targets.push(baseTarget(repo, index.team));
-	}
-	for (const worktree of index.worktrees) {
-		if (!isGitCheckoutRoot(worktree.path)) continue;
-		targets.push(worktreeTarget(worktree, index, index.team));
-	}
-	return targets;
+/** Segment list of `target` below `root`, or null when it is outside. */
+function segmentsWithin(root: string, target: string): string[] | null {
+	const relative = path.relative(canonicalPath(root), canonicalPath(target));
+	if (relative === "" || relative.startsWith("..") || path.isAbsolute(relative)) return null;
+	return relative.split(path.sep).filter(Boolean);
 }
 
 /** Classify a checkout selected from inside a Team root as its base/worktree row. */
-async function classifyCheckout(
-	root: string,
-	location: TeamLocation | null,
-	options: GitTargetDiscoveryOptions,
-): Promise<GitTarget> {
+function classifyCheckout(root: string, location: TeamLocation | null): GitTarget {
 	if (location) {
-		const index = await readTeamCheckoutIndex(location, options.teamDbPath);
-		if (index) {
-			const base = index.bases.find(repo => samePath(repo.basePath, root));
-			if (base) return baseTarget(base, location);
-			const worktree = index.worktrees.find(candidate => samePath(candidate.path, root));
-			if (worktree) return worktreeTarget(worktree, index, location);
+		const segments = segmentsWithin(location.teamRoot, root);
+		if (segments === null) {
+			return baseTarget(root, path.basename(root), location);
+		}
+		if (segments[0] === "repos" && segments.length >= 2) {
+			return baseTarget(root, segments[1]!, location);
+		}
+		if (segments[0] === "worktrees" && segments.length >= 4) {
+			const [, repoName, workerName, leaf] = segments;
+			return worktreeTarget(root, repoName!, workerName!, leaf!, location);
 		}
 	}
 	return checkoutTarget(root);
+}
+
+async function readDirectories(dir: string): Promise<fs.Dirent[]> {
+	try {
+		const entries = await fsPromises.readdir(dir, { withFileTypes: true });
+		entries.sort((left, right) => (left.name < right.name ? -1 : left.name > right.name ? 1 : 0));
+		return entries;
+	} catch {
+		return [];
+	}
+}
+
+/**
+ * Read the Team layout without a database: direct children of `repos/` are
+ * base repositories; `worktrees/<repo>/<worker>/<home|task>` are worktrees.
+ * Only directory names and Git root markers are read.
+ */
+async function teamTargets(location: TeamLocation): Promise<GitTarget[]> {
+	const targets: GitTarget[] = [];
+	for (const repo of await readDirectories(path.join(location.teamRoot, "repos"))) {
+		if (!repo.isDirectory()) continue;
+		const repoPath = path.join(location.teamRoot, "repos", repo.name);
+		if (isGitCheckoutRoot(repoPath)) targets.push(baseTarget(repoPath, repo.name, location));
+	}
+	for (const repo of await readDirectories(path.join(location.teamRoot, "worktrees"))) {
+		if (!repo.isDirectory()) continue;
+		const repoRoot = path.join(location.teamRoot, "worktrees", repo.name);
+		for (const worker of await readDirectories(repoRoot)) {
+			if (!worker.isDirectory()) continue;
+			const workerRoot = path.join(repoRoot, worker.name);
+			for (const worktree of await readDirectories(workerRoot)) {
+				if (!worktree.isDirectory()) continue;
+				const worktreePath = path.join(workerRoot, worktree.name);
+				if (!isGitCheckoutRoot(worktreePath)) continue;
+				targets.push(worktreeTarget(worktreePath, repo.name, worker.name, worktree.name, location));
+			}
+		}
+	}
+	return targets;
 }
 
 async function childTargets(cwd: string): Promise<GitTarget[]> {
@@ -400,16 +384,6 @@ const NEVER_RECURSE: Record<string, true> = {
 	".git": true,
 	".cache": true,
 };
-
-async function readDirectories(dir: string): Promise<fs.Dirent[]> {
-	try {
-		const entries = await fsPromises.readdir(dir, { withFileTypes: true });
-		entries.sort((left, right) => (left.name < right.name ? -1 : left.name > right.name ? 1 : 0));
-		return entries;
-	} catch {
-		return [];
-	}
-}
 
 /**
  * One bounded look below the workspace: grouped checkouts (`projects/api`,
@@ -477,7 +451,7 @@ function finishDiscovery(
 /**
  * Find the Git checkouts available from `cwd`, without reading Git status or
  * history. A cwd inside a checkout is always that checkout (classified from
- * the Team database when it is a Team base or worktree).
+ * the Team layout when it is a Team base or worktree).
  */
 export async function resolveGitTargets(options: GitTargetDiscoveryOptions = {}): Promise<GitTargetDiscovery> {
 	const cwd = path.resolve(options.cwd ?? process.cwd());
@@ -485,13 +459,11 @@ export async function resolveGitTargets(options: GitTargetDiscoveryOptions = {})
 	const location = safeTeamLocation(cwd);
 	const repo = findGitRepo(cwd);
 	if (repo) {
-		const target = await classifyCheckout(repo.root, location, options);
-		return finishDiscovery(cwd, "repository", location, [target], maxTargets);
+		return finishDiscovery(cwd, "repository", location, [classifyCheckout(repo.root, location)], maxTargets);
 	}
 
 	if (location) {
-		const index = await readTeamCheckoutIndex(location, options.teamDbPath);
-		const targets: GitTarget[] = index ? teamTargets(index) : [];
+		const targets = await teamTargets(location);
 		targets.push(...(await childTargets(cwd)));
 		if (targets.length === 0) targets.push(...(await nestedTargets(cwd)));
 		return finishDiscovery(cwd, "team", location, targets, maxTargets);
@@ -505,31 +477,26 @@ export async function resolveGitTargets(options: GitTargetDiscoveryOptions = {})
 
 /**
  * Team-only discovery for a workspace pane: resolve the Team marker from
- * `cwd` and read its base repositories and linked worktrees from the Team
- * database. It deliberately skips the child/nested filesystem fallback, and
- * it still lists the whole Team when `cwd` itself is a base or worktree.
+ * `cwd` and read its base repositories and worktrees from the layout. It
+ * deliberately skips the child/nested filesystem fallback, and it still lists
+ * the whole Team when `cwd` itself is a base or worktree.
  */
 export async function resolveTeamGitTargets(options: TeamGitTargetDiscoveryOptions = {}): Promise<GitTargetDiscovery> {
 	const cwd = path.resolve(options.cwd ?? process.cwd());
 	const maxTargets = options.maxTargets ?? GIT_CATALOG_MAX_TARGETS;
 	const location = safeTeamLocation(cwd);
 	if (!location) return finishDiscovery(cwd, "none", null, [], maxTargets);
-	const index = await readTeamCheckoutIndex(location, options.teamDbPath);
-	return finishDiscovery(cwd, "team", location, index ? teamTargets(index) : [], maxTargets);
+	return finishDiscovery(cwd, "team", location, await teamTargets(location), maxTargets);
 }
 
 /**
- * Bounded repository rows for the active Team workspace: discovery is DB and
+ * Bounded repository rows for the active Team workspace: discovery is
  * filesystem-marker only, and Git summaries run once per row through the
  * shared cache. A caller opening the pane repeatedly pays only the cache TTL.
  */
 export async function loadTeamGitCatalog(options: TeamGitCatalogOptions = {}): Promise<TeamGitCatalog> {
 	const maxTargets = Math.max(1, Math.min(options.maxTargets ?? TEAM_GIT_CATALOG_MAX_ROWS, GIT_CATALOG_MAX_TARGETS));
-	const discovery = await resolveTeamGitTargets({
-		cwd: options.cwd,
-		teamDbPath: options.teamDbPath,
-		maxTargets,
-	});
+	const discovery = await resolveTeamGitTargets({ cwd: options.cwd, maxTargets });
 	const rows =
 		discovery.targets.length === 0
 			? []

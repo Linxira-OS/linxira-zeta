@@ -3,14 +3,13 @@
  *
  * The resolver answers one question: what should `zetacode` open here?
  *
- * | cwd                                      | kind                    | open                                  |
- * | ---------------------------------------- | ----------------------- | ------------------------------------- |
- * | exactly `<team>` (`.zeta/team.json`)     | `team-root`             | Team Hub (a UI, never an Agent)       |
- * | exactly `<team>/pms/<pm>` (`.zeta/pm.json`) | `pm-root`            | Team Hub focused on that PM           |
- * | `<team>/repos/<repo>[/…]`                | `base-repo`             | coding TUI + warning, no engineer crumb |
- * | `<team>/worktrees/<repo>/<pm>/<eng>/<wt>[/…]` | `engineer-worktree` | coding TUI + breadcrumb               |
- * | any other directory below `<team>`       | `unmarked-team-subdir`  | coding TUI + warning, no guessing     |
- * | outside every Team                       | `outside`               | ordinary coding TUI                   |
+ * | cwd                                          | kind                   | open                            |
+ * | -------------------------------------------- | ---------------------- | ------------------------------- |
+ * | exactly `<team>` (`.zeta/team.json`)         | `team-root`            | coding TUI                      |
+ * | `<team>/repos/<repo>[/…]`                    | `base-repo`            | coding TUI + warning            |
+ * | `<team>/worktrees/<repo>/<worker>/<wt>[/…]`  | `worker-worktree`      | coding TUI + breadcrumb         |
+ * | any other directory below `<team>`           | `unmarked-team-subdir` | coding TUI + warning, no guess  |
+ * | outside every Team                           | `outside`              | ordinary coding TUI             |
  *
  * A malformed or unsupported marker never throws out of the TUI entry path: it
  * is reported as a warning so the ordinary coding session still opens. Vibe is
@@ -18,7 +17,6 @@
  */
 
 import { getProjectDir } from "@linxiraos/pi-utils/dirs";
-import * as fs from "node:fs";
 import * as path from "node:path";
 import { TeamLaunchRefusalError } from "./errors";
 import {
@@ -26,20 +24,13 @@ import {
 	parseTeamMemberMarker,
 	resolveTeamLocation,
 	resolveTeamLocationSync,
-	samePath,
 	TEAM_MEMBER_MARKER_FILE,
 	type TeamLocation,
 } from "./paths";
 
-export type TeamEntryKind =
-	| "outside"
-	| "team-root"
-	| "pm-root"
-	| "base-repo"
-	| "engineer-worktree"
-	| "unmarked-team-subdir";
+export type TeamEntryKind = "outside" | "team-root" | "base-repo" | "worker-worktree" | "unmarked-team-subdir";
 
-/** A worktree is either an engineer's persistent home or one task checkout. */
+/** A worktree is either a worker's persistent home or one task checkout. */
 export type TeamEntryWorktreeKind = "home" | "task";
 
 export interface TeamEntry {
@@ -49,19 +40,17 @@ export interface TeamEntry {
 	teamRoot?: string;
 	teamId?: string;
 	teamName?: string;
-	pmId?: string;
-	pmName?: string;
 	/** Base repository name when the cwd is inside `<team>/repos/<repo>`. */
 	repoName?: string;
-	engineerName?: string;
+	workerName?: string;
 	worktreeKind?: TeamEntryWorktreeKind;
 	/** `home` or the task directory name. */
 	worktreeName?: string;
-	/** Absolute root of the engineer/task worktree (the cwd may be a folder inside it). */
+	/** Absolute root of the worker/task worktree (the cwd may be a folder inside it). */
 	worktreeRoot?: string;
 	/**
-	 * Display-only crumb parts, in the order `Team / PM / repo / engineer /
-	 * worktree`. Never contains an absolute path.
+	 * Display-only crumb parts, in the order `Team / repo / worker / worktree`.
+	 * Never contains an absolute path.
 	 */
 	breadcrumb?: string[];
 	/** Non-fatal explanation shown as a TUI warning; the coding session still opens. */
@@ -111,7 +100,6 @@ function baseFields(location: TeamLocation, cwd: string): TeamEntry {
 		teamRoot: location.teamRoot,
 		teamId: location.teamId,
 		teamName: location.teamName,
-		pmId: location.pmId,
 	};
 }
 
@@ -153,7 +141,7 @@ export async function resolveTeamEntry(cwd: string = getProjectDir()): Promise<T
 			repoName,
 			externalRepo: true,
 			breadcrumb: [teamName, "repos", repoName],
-			warning: `This is the linked base repository "${repoName}" for team "${teamName}". A base repository is not an agent workspace; open an engineer home or task worktree instead.`,
+			warning: `This is the linked base repository "${repoName}" for team "${teamName}". A base repository is not an agent workspace; open a worker home or task worktree instead.`,
 		};
 	}
 
@@ -163,12 +151,6 @@ export async function resolveTeamEntry(cwd: string = getProjectDir()): Promise<T
 		return { ...entry, kind: "team-root" };
 	}
 
-	// Exact PM workspace: the marker walk found `.zeta/pm.json` at this very dir.
-	if (location.pmRoot && samePath(location.pmRoot, canonicalCwd)) {
-		const name = await readPmDisplayName(location);
-		return { ...entry, kind: "pm-root", pmName: name };
-	}
-
 	if (segments[0] === "repos" && segments.length >= 2) {
 		const repoName = segments[1]!;
 		return {
@@ -176,89 +158,35 @@ export async function resolveTeamEntry(cwd: string = getProjectDir()): Promise<T
 			kind: "base-repo",
 			repoName,
 			breadcrumb: [teamName, "repos", repoName],
-			warning: `This is the canonical base repository "${repoName}" for team "${teamName}". A base repository stays on its default branch and is never an agent workspace; open an engineer home or task worktree instead.`,
+			warning: `This is the canonical base repository "${repoName}" for team "${teamName}". A base repository stays on its default branch and is never an agent workspace; open a worker home or task worktree instead.`,
 		};
 	}
 
-	if (segments[0] === "worktrees" && segments.length >= 5) {
-		const [, repoName, pmDir, engineerName, worktreeName] = segments;
-		const pmName = (await readPmDisplayName(location)) ?? pmDir;
+	if (segments[0] === "worktrees" && segments.length >= 4) {
+		const [, repoName, workerName, worktreeName] = segments;
 		const worktreeKind: TeamEntryWorktreeKind = worktreeName === "home" ? "home" : "task";
 		return {
 			...entry,
-			kind: "engineer-worktree",
+			kind: "worker-worktree",
 			repoName,
-			pmId: location.pmId ?? pmDir,
-			pmName,
-			engineerName,
+			workerName,
 			worktreeKind,
 			worktreeName,
-			worktreeRoot: path.join(location.teamRoot, "worktrees", repoName!, pmDir!, engineerName!, worktreeName!),
-			breadcrumb: [teamName, pmName ?? pmDir!, repoName!, engineerName!, worktreeName!],
+			worktreeRoot: path.join(location.teamRoot, "worktrees", repoName!, workerName!, worktreeName!),
+			breadcrumb: [teamName, repoName!, workerName!, worktreeName!],
 		};
 	}
 
 	const detail =
-		segments[0] === "pms" && segments.length >= 2
-			? `PM workspace area "${segments.slice(0, 2).join("/")}"`
-			: segments[0] === "worktrees"
-				? "the team worktree area"
-				: `a subdirectory of team "${teamName}"`;
-	const pmName = await readPmDisplayName(location);
-	if (pmName) entry.pmName = pmName;
+		segments[0] === "worktrees"
+			? "the team worktree area"
+			: `a subdirectory of team "${teamName}"`;
 	return {
 		...entry,
 		kind: "unmarked-team-subdir",
-		breadcrumb: pmName ? [teamName, pmName] : [teamName],
-		warning: `${detail} has no PM, repository, or engineer worktree marker; opening a normal coding session. Team Hub is available with /team hub.`,
+		breadcrumb: [teamName],
+		warning: `${detail} has no repository or worker worktree marker; opening a normal coding session.`,
 	};
-}
-
-/** Read the PM marker's display name, tolerating a missing/malformed marker. */
-async function readPmDisplayName(location: TeamLocation): Promise<string | undefined> {
-	if (!location.pmRoot) return location.pmId;
-	try {
-		const file = path.join(location.pmRoot, ".zeta", "pm.json");
-		const value: unknown = await Bun.file(file).json();
-		const record = value as { name?: unknown };
-		if (typeof record.name === "string" && record.name.length > 0) return record.name;
-	} catch {
-		// Fall through to the directory/id label.
-	}
-	if (location.pmId) return location.pmId;
-	return fs.existsSync(location.pmRoot) ? path.basename(location.pmRoot) : undefined;
-}
-
-/** Whether this entry launches the Team Hub instead of a coding session. */
-export function isTeamHubEntry(entry: TeamEntry): boolean {
-	return entry.kind === "team-root" || entry.kind === "pm-root";
-}
-
-/** Launch intent inputs that decide whether a bare interactive launch may auto-open the Team Hub. */
-export interface TeamHubLaunchPolicy {
-	/** An interactive TUI launch; headless/print modes never open the Hub. */
-	readonly interactive: boolean;
-	/**
-	 * The launch already chose a session: `--resume`, `--continue`, `--fork`,
-	 * `--restore`, an imported session, a goal, a join link, or a prompt.
-	 */
-	readonly explicitSession: boolean;
-	/** `--backend`/`--attach` (or a resolved backend transport) owns the session elsewhere. */
-	readonly backend: boolean;
-}
-
-/**
- * Resolve whether a bare interactive launch should auto-open the Team Hub.
- * Returns the Team entry only for an exact Team root or PM workspace with no
- * explicit session choice; every other launch keeps its normal coding meaning.
- * Never opens a database, creates a session, or asks the model.
- */
-export async function resolveTeamHubLaunch(
-	policy: TeamHubLaunchPolicy & { readonly cwd?: string },
-): Promise<TeamEntry | undefined> {
-	if (!policy.interactive || policy.explicitSession || policy.backend) return undefined;
-	const entry = await resolveTeamEntry(policy.cwd);
-	return isTeamHubEntry(entry) ? entry : undefined;
 }
 
 /** Whether a write-capable agent may launch in `cwd`. */
@@ -267,7 +195,7 @@ export interface TeamWriteLaunchGuard {
 	/** Why the launch is refused; present only when `allowed` is false. */
 	reason?: string;
 	kind?: TeamEntryKind;
-	/** Engineer/task worktree root the guard resolves; absent elsewhere. */
+	/** Worker/task worktree root the guard resolves; absent elsewhere. */
 	worktreeRoot?: string;
 }
 
@@ -277,7 +205,7 @@ export interface TeamWriteLaunchGuard {
  * never an agent workspace. Read-only work is still allowed by callers that
  * only consult the guard for writers; this function answers only the
  * write-launch question. Marker failures never block a launch — a broken
- * marker is a doctor problem, not a reason to refuse work.
+ * marker is a layout problem, not a reason to refuse work.
  */
 export function teamWriteLaunchGuard(cwd: string): TeamWriteLaunchGuard {
 	let location: TeamLocation | null;
@@ -298,7 +226,7 @@ export function teamWriteLaunchGuard(cwd: string): TeamWriteLaunchGuard {
 			kind: "base-repo",
 			reason:
 				`This is a linked Team base repository, not an agent workspace. ` +
-				`Open the engineer's home or task worktree under ${path.join(teamRoot, "worktrees")} instead; ` +
+				`Open the worker's home or task worktree under ${path.join(teamRoot, "worktrees")} instead; ` +
 				"a base repository stays on its default branch.",
 		};
 	}
@@ -309,15 +237,15 @@ export function teamWriteLaunchGuard(cwd: string): TeamWriteLaunchGuard {
 			kind: "base-repo",
 			reason:
 				`Team base repository "${segments[1]}" is not an agent workspace; it stays on its default branch. ` +
-				`Open the engineer's home or task worktree under ${path.join(teamRoot, "worktrees")} instead.`,
+				`Open the worker's home or task worktree under ${path.join(teamRoot, "worktrees")} instead.`,
 		};
 	}
-	if (segments[0] === "worktrees" && segments.length >= 5) {
-		const [, repoName, pmDir, engineerName, worktreeName] = segments;
+	if (segments[0] === "worktrees" && segments.length >= 4) {
+		const [, repoName, workerName, worktreeName] = segments;
 		return {
 			allowed: true,
-			kind: "engineer-worktree",
-			worktreeRoot: canonicalPath(path.join(teamRoot, "worktrees", repoName!, pmDir!, engineerName!, worktreeName!)),
+			kind: "worker-worktree",
+			worktreeRoot: canonicalPath(path.join(teamRoot, "worktrees", repoName!, workerName!, worktreeName!)),
 		};
 	}
 	return { allowed: true };
@@ -326,8 +254,8 @@ export function teamWriteLaunchGuard(cwd: string): TeamWriteLaunchGuard {
 /**
  * Refuse a write-capable Team session launch at a canonical or linked base
  * repository. Startup calls this before creating a session so a base repo never
- * becomes an agent cwd; marker failures stay non-fatal (a doctor problem, not a
- * launch blocker), and non-Team directories pass through.
+ * becomes an agent cwd; marker failures stay non-fatal and non-Team directories
+ * pass through.
  */
 export function assertTeamLaunchAllowed(cwd: string): TeamWriteLaunchGuard {
 	const guard = teamWriteLaunchGuard(cwd);
@@ -338,10 +266,10 @@ export function assertTeamLaunchAllowed(cwd: string): TeamWriteLaunchGuard {
 }
 
 /**
- * The engineer/task worktree root that contains `cwd`, when `cwd` sits in the
- * locked `<team>/worktrees/<repo>/<pm>/<engineer>/<home|task>` layout.
- * Synchronous (session creation cannot await) and tolerant of broken markers:
- * a non-Team or malformed location has no worktree root.
+ * The worker/task worktree root that contains `cwd`, when `cwd` sits in the
+ * `<team>/worktrees/<repo>/<worker>/<home|task>` layout. Synchronous (session
+ * creation cannot await) and tolerant of broken markers: a non-Team or
+ * malformed location has no worktree root.
  */
 export function teamWorktreeRoot(cwd: string): string | undefined {
 	return teamWriteLaunchGuard(cwd).worktreeRoot;

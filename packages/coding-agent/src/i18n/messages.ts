@@ -674,7 +674,6 @@ export interface Messages {
 	ssModeTeam: string; // Team
 	ssModePlan: string; // Plan
 	ssModeGoal: string; // Goal
-	ssModeLead: string; // Lead
 
 	// compaction summary / handoff / branch dividers
 	csLabelCompacted: string; // compacted
@@ -2130,17 +2129,9 @@ export interface Messages {
 	cmdAgents: string;
 	cmdTeam: string;
 	cmdTeamHome: string;
-	cmdTeamStatus: string;
-	cmdTeamPersona: string;
-	cmdTeamPlan: string;
-	cmdTeamProfile: string;
-	cmdTeamMemory: string;
-	cmdTeamIdentity: string;
 	cmdTeamOn: string;
 	cmdTeamOff: string;
 	cmdTeamHub: string;
-	cmdInitZetaTeam: string;
-	cmdTeamWorker: string;
 	teamHubUsage: string;
 	cmdFork: string;
 	cmdForkPane: string;

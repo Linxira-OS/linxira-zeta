@@ -5,7 +5,7 @@
  * with an optional effort and fallback chain. Absent entries keep the legacy
  * source order (`task.agentModelOverrides`, the agent definition, the parent)
  * so existing role/`@task` configuration keeps working. Vibe/Team target names
- * (`worker`, `reviewer`, `secretary`, `pm`) use the same surface.
+ * (`worker`, `reviewer`) use the same surface.
  */
 
 import { formatModelRoleAlias } from "../config/model-roles";
@@ -53,8 +53,8 @@ export function resolveTaskAgentIdentity(
 ): TaskAgentIdentity {
 	const target = resolveModelTargetIdentity(settings, agentName, mode === undefined ? {} : { mode });
 	// Only a virtual Vibe/Team target borrows its mapped role. A real agent
-	// definition (reviewer/secretary/worker) keeps its own model source, so
-	// adding these targets never reinterprets an existing agent.
+	// definition (reviewer/worker) keeps its own model source, so adding these
+	// targets never reinterprets an existing agent.
 	const model = target.source === "agent" ? target.selector : undefined;
 	// Resolve through the alias so the child's fallback chain is keyed off the
 	// role, even when `modelRoles` assigned that role a concrete selector.
@@ -75,8 +75,6 @@ export function resolveTaskAgentIdentity(
 export const TEAM_TARGET_BASE_AGENTS = {
 	worker: "task",
 	reviewer: "reviewer",
-	secretary: "secretary",
-	pm: "task",
 } as const;
 
 export type TaskTeamTarget = keyof typeof TEAM_TARGET_BASE_AGENTS;

@@ -104,7 +104,6 @@ import type {
 	WorkspaceFileTreeReadModel,
 	WorkspaceFileMutationResult,
 } from "./read-models.js";
-import type { TeamCommandInputMap, TeamCommandResultMap, TeamQueryInputMap, TeamQueryResultMap } from "./team.js";
 import type {
 	EvaluationWorkspaceQueryInputMap,
 	EvaluationWorkspaceQueryResultMap,
@@ -132,7 +131,6 @@ type ContextViewQueryMap = {
 export interface QueryInputMap
 	extends
 		ContextViewQueryMap,
-		TeamQueryInputMap,
 		EvaluationWorkspaceQueryInputMap,
 		ComputerQueryInputMap,
 		RuntimeViewQueryMap {
@@ -169,8 +167,6 @@ export interface QueryInputMap
 		readonly workspaceId?: WorkspaceId;
 		/** Include IM/bot/relay conversations (default false). */
 		readonly includeIm?: boolean;
-		/** Include Team-origin conversations (default false). */
-		readonly includeTeam?: boolean;
 		/** Include conversations/folders hidden by shared metadata (default false). */
 		readonly includeHidden?: boolean;
 	};
@@ -248,7 +244,6 @@ export interface QueryInputMap
 export interface QueryResultMap
 	extends
 		ContextViewResultMap,
-		TeamQueryResultMap,
 		EvaluationWorkspaceQueryResultMap,
 		ComputerQueryResultMap,
 		RuntimeViewResultMap {
@@ -911,7 +906,7 @@ interface CoreCommandInputMap extends EvaluationWorkspaceCommandInputMap {
 	// public Runtime snapshot.
 }
 
-export type CommandInputMap = CoreCommandInputMap & RuntimeCommandInputMap & TeamCommandInputMap;
+export type CommandInputMap = CoreCommandInputMap & RuntimeCommandInputMap;
 
 interface CoreCommandResultMap extends EvaluationWorkspaceCommandResultMap {
 	"timeTravel.settings.set": TimeTravelSettings;
@@ -1098,7 +1093,7 @@ export type CommandResultMap = CoreCommandResultMap & {
 	"runtime.settings.set": StudioRuntimeSettingsSetResult;
 	"mode.plan.review.saveAndQuit": StudioPlanSaveAndQuitResult;
 	"core.continue": ContinueTurnOutcome;
-} & TeamCommandResultMap;
+}
 
 export type EvaluationCommandOutcome = { readonly snapshot: OperatorStateSnapshot; readonly result: unknown };
 

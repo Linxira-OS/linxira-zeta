@@ -14,19 +14,12 @@
  * identify that pair; a relay conversation is simply the agent with no binding.
  * A mobile client scoped to one binding filters by these fields.
  *
- * A Team conversation (`kind: "team"`) is stamped when a session is created
- * inside a resolved Team location (a PM workspace, an engineer home worktree,
- * a task worktree, or a team base repository). Team sessions are ordinary
- * transcripts stored in the same per-cwd buckets; the stamp only lets the
- * resume picker keep them out of the personal scopes and group them as
- * Team → PM → engineer → repo → conversation.
- *
  * The stamp is optional and additive: sessions written before it existed (or
  * by an older build) carry no origin, and their `relay`/`bot`/`draft` web.yml
  * tag remains the fallback signal. A malformed stamp always reads as absent,
  * so a corrupt field can never hide a personal session.
  */
-export type SessionOriginKind = "im" | "team";
+export type SessionOriginKind = "im";
 
 export interface ImSessionOrigin {
 	readonly kind: "im";
@@ -55,27 +48,7 @@ export interface ImSessionOrigin {
 	readonly workspaceAlias?: string;
 }
 
-/**
- * Team provenance of a session created inside a Team checkout.
- *
- * The ids are the Team database's deterministic row ids (`<team>:<name>`,
- * `<team>:<pm>:<engineer>`), so a stamp keeps matching the DB after a rename
- * of a display label. Every field except `teamId` is optional: a session
- * created at the Team root, or one whose location the DB could not enrich,
- * still carries its Team id. {@link workspaceAlias} is a display label built
- * from names only — a Team row never shows an absolute path.
- */
-export interface TeamSessionOrigin {
-	readonly kind: "team";
-	readonly teamId: string;
-	readonly pmId?: string;
-	readonly engineerId?: string;
-	readonly repoId?: string;
-	readonly roomId?: string;
-	readonly workspaceAlias?: string;
-}
-
-export type SessionOrigin = ImSessionOrigin | TeamSessionOrigin;
+export type SessionOrigin = ImSessionOrigin;
 
 export interface SessionLocationLabelOptions {
 	/** Label for an IM session with no workspace alias (defaults to `IM`). */
@@ -84,9 +57,9 @@ export interface SessionLocationLabelOptions {
 
 /**
  * Validate an origin read off a header (or a client DTO). Anything that is not
- * a well-formed `im` or `team` origin — including malformed pre-release shapes,
- * an unknown kind, or a team stamp without a `teamId` — reads as absent, so a
- * corrupt field can never hide a personal session.
+ * a well-formed `im` origin — including malformed pre-release shapes or an
+ * unknown kind — reads as absent, so a corrupt field can never hide a personal
+ * session.
  */
 export function normalizeSessionOrigin(value: unknown): SessionOrigin | undefined {
 	if (typeof value !== "object" || value === null) return undefined;
@@ -112,26 +85,6 @@ export function normalizeSessionOrigin(value: unknown): SessionOrigin | undefine
 			...(bindingId === undefined ? {} : { bindingId }),
 		};
 	}
-	if (record.kind === "team") {
-		const teamId = field("teamId");
-		// A Team stamp without its identity cannot be grouped or filtered; reading
-		// it as absent keeps the session in the personal lists instead of hiding it.
-		if (teamId === undefined) return undefined;
-		const pmId = field("pmId");
-		const engineerId = field("engineerId");
-		const repoId = field("repoId");
-		const roomId = field("roomId");
-		const workspaceAlias = field("workspaceAlias");
-		return {
-			kind: "team",
-			teamId,
-			...(pmId === undefined ? {} : { pmId }),
-			...(engineerId === undefined ? {} : { engineerId }),
-			...(repoId === undefined ? {} : { repoId }),
-			...(roomId === undefined ? {} : { roomId }),
-			...(workspaceAlias === undefined ? {} : { workspaceAlias }),
-		};
-	}
 	return undefined;
 }
 
@@ -149,27 +102,12 @@ export function sameSessionOrigin(a: SessionOrigin | undefined, b: SessionOrigin
 			a.bindingId === b.bindingId
 		);
 	}
-	if (a.kind === "team" && b.kind === "team") {
-		return (
-			a.teamId === b.teamId &&
-			a.pmId === b.pmId &&
-			a.engineerId === b.engineerId &&
-			a.repoId === b.repoId &&
-			a.roomId === b.roomId &&
-			a.workspaceAlias === b.workspaceAlias
-		);
-	}
 	return false;
 }
 
 /** True when the origin marks an IM/bot/relay conversation. */
 export function isImSession(origin: SessionOrigin | undefined | null): origin is ImSessionOrigin {
 	return origin?.kind === "im";
-}
-
-/** True when the origin marks a conversation created inside a Team checkout. */
-export function isTeamSession(origin: SessionOrigin | undefined | null): origin is TeamSessionOrigin {
-	return origin?.kind === "team";
 }
 
 /**
@@ -188,25 +126,4 @@ export function sessionLocationLabel(
 	const channel = origin.channel?.trim();
 	if (channel) return `IM · ${channel}`;
 	return options.defaultWorkspaceLabel ?? "IM";
-}
-
-export interface TeamLocationLabelOptions {
-	/** Label for a Team session with no workspace alias (defaults to `Team · <teamId>`). */
-	readonly defaultTeamLabel?: string;
-}
-
-/**
- * Where a Team session lives, for a list row, subtitle or tooltip: its
- * name-based workspace alias, else `Team · <teamId>`, else the caller's
- * default label. `undefined` for a personal or IM session. The result is built
- * from names only, so a Team row never leaks an absolute host path.
- */
-export function teamLocationLabel(
-	origin: SessionOrigin | undefined | null,
-	options: TeamLocationLabelOptions = {},
-): string | undefined {
-	if (!isTeamSession(origin)) return undefined;
-	const alias = origin.workspaceAlias?.trim();
-	if (alias) return alias;
-	return options.defaultTeamLabel ?? `Team · ${origin.teamId}`;
 }

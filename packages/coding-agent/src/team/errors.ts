@@ -30,7 +30,7 @@ export class TeamLaunchRefusalError extends TeamLaunchError {
 	}
 }
 
-/** Another live session already owns this Team engineer/task worktree. */
+/** Another live session already owns this Team worker/task worktree. */
 export class TeamWorktreeSessionConflictError extends TeamLaunchError {
 	override name = "TeamWorktreeSessionConflictError";
 	readonly worktreeRoot: string;
@@ -47,7 +47,7 @@ export class TeamWorktreeSessionConflictError extends TeamLaunchError {
 			: "another live session";
 		super(
 			`Team worktree ${worktreeRoot} is already owned by ${named}. ` +
-				`One worktree admits one session; exit that session or open a different engineer/task worktree.` +
+				`One worktree admits one session; exit that session or open a different worker/task worktree.` +
 				(detail ? ` ${detail}` : ""),
 		);
 		this.worktreeRoot = worktreeRoot;

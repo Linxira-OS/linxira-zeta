@@ -226,11 +226,6 @@ export const serveHelp = {
 	description: "Start the Stats Dashboard and Zeta pages (no browser)",
 } satisfies CommandMetadata;
 
-export const teamHelp = {
-	hidden: true,
-	description: "Super Team (legacy): manage PM workspaces, repositories, engineers and database rooms",
-} satisfies CommandMetadata;
-
 export const worktreeHelp = {
 	description: "List or clear managed Git and ovnfs worktrees, or add a linked Git worktree at a path",
 } satisfies CommandMetadata;

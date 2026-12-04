@@ -11,4 +11,3 @@ export const CLIENT_CONTRACT_VERSION = 2 as const;
 export * from "./ids";
 export * from "./read-models";
 export * from "./operations";
-export * from "./team";

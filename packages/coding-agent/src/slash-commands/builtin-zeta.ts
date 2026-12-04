@@ -3,9 +3,6 @@ import * as path from "node:path";
 import { getProjectTrackingDir } from "@linxiraos/pi-utils";
 import type { Settings } from "../config/settings";
 import { handleDesignCommand } from "../design/command";
-import { parseInitTeamArgs, runInitTeamCommand } from "../team/bootstrap-command";
-import { runTeamWorkerCommand } from "../team/engineer-worker";
-import { runTeamSessionCommand } from "../team/session-commands";
 import { createActiveTeamHubSource } from "../vibe/team-hub-data";
 import { cfgLanguage } from "../zeta-settings";
 import { cfgSessionTimeInjectEvery, cfgTrackingEnabled } from "../tools/settings";
@@ -51,77 +48,12 @@ export const BUILTIN_ZETA_SLASH_COMMANDS: ReadonlyArray<SlashCommandSpec> = [
 		handle: handleDesignCommand,
 	},
 	{
-		name: "initzetateam",
-		hidden: true,
-		description: () => M.cmdInitZetaTeam,
-		icon: "agents",
-		allowArgs: true,
-		handle: async (command, runtime) => {
-			try {
-				const result = await runInitTeamCommand(parseInitTeamArgs(command.args));
-				await runtime.output(result.text);
-			} catch (error) {
-				await runtime.output(error instanceof Error ? error.message : String(error));
-				return { consumed: true, failed: true };
-			}
-			return commandConsumed();
-		},
-		handleTui: async (command, runtime) => {
-			try {
-				const result = await runInitTeamCommand(parseInitTeamArgs(command.args));
-				runtime.ctx.showStatus(result.text);
-			} catch (error) {
-				runtime.ctx.showWarning(error instanceof Error ? error.message : String(error));
-			}
-			runtime.ctx.composer.setText("");
-		},
-	},
-	{
-		name: "teamworker",
-		hidden: true,
-		description: () => M.cmdTeamWorker,
-		icon: "agents",
-		allowArgs: true,
-		inlineHint: "[on|off|status] [normal|vibe]",
-		handle: async (command, runtime) => {
-			try {
-				await runtime.output(await runTeamWorkerCommand(runtime.session, runtime.cwd, command.args));
-			} catch (error) {
-				await runtime.output(error instanceof Error ? error.message : String(error));
-				return { consumed: true, failed: true };
-			}
-			return commandConsumed();
-		},
-		handleTui: async (command, runtime) => {
-			try {
-				runtime.ctx.showStatus(
-					await runTeamWorkerCommand(
-						runtime.ctx.session,
-						runtime.ctx.session.sessionManager.getCwd(),
-						command.args,
-					),
-				);
-			} catch (error) {
-				runtime.ctx.showWarning(error instanceof Error ? error.message : String(error));
-			}
-			runtime.ctx.composer.setText("");
-		},
-	},
-	{
 		name: "team",
 		description: () => M.cmdTeam,
 		icon: "agents",
-		inlineHint: "[status|on|off|hub|worker|init|persona|plan|profile|memory|identity]",
+		inlineHint: "[on|off|hub]",
 		subcommands: [
 			{ name: "home", description: () => M.cmdTeamHome },
-			{ name: "status", description: () => M.cmdTeamStatus },
-			{ name: "worker", description: () => M.cmdTeamWorker },
-			{ name: "init", description: () => M.cmdInitZetaTeam },
-			{ name: "persona", description: () => M.cmdTeamPersona },
-			{ name: "plan", description: () => M.cmdTeamPlan },
-			{ name: "profile", description: () => M.cmdTeamProfile },
-			{ name: "memory", description: () => M.cmdTeamMemory },
-			{ name: "identity", description: () => M.cmdTeamIdentity },
 			{ name: "hub", description: () => M.cmdTeamHub },
 			{ name: "on", description: () => M.cmdTeamOn },
 			{ name: "off", description: () => M.cmdTeamOff },
@@ -131,31 +63,6 @@ export const BUILTIN_ZETA_SLASH_COMMANDS: ReadonlyArray<SlashCommandSpec> = [
 		handle: async (command, runtime) => {
 			const [sub = ""] = command.args.trim().split(/\s+/).filter(Boolean);
 			const subName = sub.toLowerCase();
-			if (subName === "help") {
-				await runtime.output(M.teamHubUsage);
-				return commandConsumed();
-			}
-			if (subName === "worker") {
-				const rest = command.args.trim().replace(/^worker\b\s*/i, "");
-				try {
-					await runtime.output(await runTeamWorkerCommand(runtime.session, runtime.cwd, rest));
-				} catch (error) {
-					await runtime.output(error instanceof Error ? error.message : String(error));
-					return { consumed: true, failed: true };
-				}
-				return commandConsumed();
-			}
-			if (subName === "init") {
-				const rest = command.args.trim().replace(/^init\b\s*/i, "");
-				try {
-					const result = await runInitTeamCommand(parseInitTeamArgs(rest));
-					await runtime.output(result.text);
-				} catch (error) {
-					await runtime.output(error instanceof Error ? error.message : String(error));
-					return { consumed: true, failed: true };
-				}
-				return commandConsumed();
-			}
 			if (subName === "on" || subName === "off") {
 				try {
 					if (subName === "on") {
@@ -178,14 +85,13 @@ export const BUILTIN_ZETA_SLASH_COMMANDS: ReadonlyArray<SlashCommandSpec> = [
 				}
 				return commandConsumed();
 			}
-			if (subName !== "hub") {
-				if (subName === "home") {
-					await runtime.output(M.teamHubUsage);
-					return commandConsumed();
-				}
-				const result = await runTeamSessionCommand(runtime.cwd, command.args || "status");
-				await runtime.output(result.text);
-				return result.ok ? commandConsumed() : { consumed: true, failed: true };
+			if (subName !== "" && subName !== "home" && subName !== "hub" && subName !== "help") {
+				await runtime.output(M.teamHubUsage);
+				return { consumed: true, failed: true };
+			}
+			if (subName === "help") {
+				await runtime.output(M.teamHubUsage);
+				return commandConsumed();
 			}
 			try {
 				if (!runtime.session.getTeamModeState()?.enabled) {
@@ -211,59 +117,13 @@ export const BUILTIN_ZETA_SLASH_COMMANDS: ReadonlyArray<SlashCommandSpec> = [
 					].join("\n"),
 				);
 			} catch (error) {
-				await runtime.output(`Team Hub unavailable: ${error instanceof Error ? error.message : String(error)}`);
+				await runtime.output(`Team hub unavailable: ${error instanceof Error ? error.message : String(error)}`);
 				return { consumed: true, failed: true };
 			}
 			return commandConsumed();
 		},
 		handleTui: async (command, runtime) => {
-			const sub = command.args.trim().split(/\s+/)[0]?.toLowerCase();
-			if (sub === "help") {
-				runtime.ctx.presentCommandOutput(() => M.teamHubUsage);
-				runtime.ctx.composer.setText("");
-				return;
-			}
-			if (sub === "worker") {
-				const rest = command.args.trim().replace(/^worker\b\s*/i, "");
-				try {
-					runtime.ctx.showStatus(
-						await runTeamWorkerCommand(runtime.ctx.session, runtime.ctx.session.sessionManager.getCwd(), rest),
-					);
-				} catch (error) {
-					runtime.ctx.showWarning(error instanceof Error ? error.message : String(error));
-				}
-				runtime.ctx.composer.setText("");
-				return;
-			}
-			if (sub === "init") {
-				const rest = command.args.trim().replace(/^init\b\s*/i, "");
-				try {
-					const result = await runInitTeamCommand(parseInitTeamArgs(rest));
-					runtime.ctx.showStatus(result.text);
-				} catch (error) {
-					runtime.ctx.showWarning(error instanceof Error ? error.message : String(error));
-				}
-				runtime.ctx.composer.setText("");
-				return;
-			}
-			if (sub === "hub") {
-				if (!runtime.ctx.showTeamHub) {
-					runtime.ctx.showError("Team Hub is unavailable in this host build.");
-					return;
-				}
-				runtime.ctx.showTeamHub();
-				runtime.ctx.composer.setText("");
-				return;
-			}
-			if (sub === "" || sub === "home") {
-				if (!runtime.ctx.showTeamWorkspace) {
-					runtime.ctx.showError("Team workspace is unavailable in this host build.");
-					return;
-				}
-				runtime.ctx.showTeamWorkspace();
-				runtime.ctx.composer.setText("");
-				return;
-			}
+			const sub = command.args.trim().split(/\s+/)[0]?.toLowerCase() ?? "";
 			if (sub === "on" || sub === "off") {
 				if (!runtime.ctx.handleTeamModeCommand) {
 					runtime.ctx.showError("Team mode is unavailable in this host build.");
@@ -273,9 +133,21 @@ export const BUILTIN_ZETA_SLASH_COMMANDS: ReadonlyArray<SlashCommandSpec> = [
 				runtime.ctx.composer.setText("");
 				return;
 			}
-			const result = await runTeamSessionCommand(runtime.ctx.sessionManager.getCwd(), command.args);
-			if (result.ok) runtime.ctx.presentCommandOutput(() => result.text);
-			else runtime.ctx.showWarning(result.text);
+			if (sub === "help") {
+				runtime.ctx.presentCommandOutput(() => M.teamHubUsage);
+				runtime.ctx.composer.setText("");
+				return;
+			}
+			if (sub !== "" && sub !== "home" && sub !== "hub") {
+				runtime.ctx.showWarning(M.teamHubUsage);
+				runtime.ctx.composer.setText("");
+				return;
+			}
+			if (!runtime.ctx.showTeamHub) {
+				runtime.ctx.showError("Team hub is unavailable in this host build.");
+				return;
+			}
+			runtime.ctx.showTeamHub();
 			runtime.ctx.composer.setText("");
 		},
 	},

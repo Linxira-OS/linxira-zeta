@@ -10,8 +10,8 @@ export type SessionSelectorStatus = "complete" | "interrupted" | "aborted" | "er
  */
 export type SessionMode = "normal" | "vibe" | "team";
 
-/** Plan/Goal/Lead annotation shown beside the primary mode when the journal records one. */
-export type SessionModeDetail = "plan" | "goal" | "lead";
+/** Plan/Goal annotation shown beside the primary mode when the journal records one. */
+export type SessionModeDetail = "plan" | "goal";
 
 /** Session listing fields consumed by the picker. */
 export interface SessionSelectorEntry {
@@ -27,7 +27,7 @@ export interface SessionSelectorEntry {
 	status?: SessionSelectorStatus;
 	/** Primary mode read from the session journal; absent only on rows not yet content-scanned (read as normal). */
 	mode?: SessionMode;
-	/** Secondary Plan/Goal/Lead annotation from the same journal snapshot; absent otherwise. */
+	/** Secondary Plan/Goal annotation from the same journal snapshot; absent otherwise. */
 	modeDetail?: SessionModeDetail;
 	/** Path to the parent session when this one was forked. */
 	parentSessionPath?: string;

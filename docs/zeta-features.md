@@ -159,30 +159,31 @@ using the same hub/`agent://`/`ctx.messaging` model. See
 Three product modes share one runtime: the **Coding Agent** (project cwd and
 the existing coding prompt), the **Personal Harness** (the kept default
 workspace, several main agents, computer control, and a project only when
-explicitly bound), and **Lead mode** (manual Team PM binding; board, calendar,
-engineer coordination, and a PM-owned Secretary). [agent-modes.md](./agent-modes.md) defines
-them together with workspace, main agent, external binding, session origin
-(`local` vs `im`), and relay, states which parts are IMPLEMENTED / PARTIAL /
-PLANNED, and keeps Vibe, Advisor, `/review`, and the prompt-only `/strategy` mode distinct. See [strategy-mode.md](./strategy-mode.md).
+explicitly bound), and **Team mode** (a main session with Vibe-backed workers
+and durable Team/mains rooms). [agent-modes.md](./agent-modes.md) defines them
+together with workspace, main agent, external binding, session origin (`local`
+vs `im`), and relay, states which parts are IMPLEMENTED / PARTIAL / PLANNED, and
+keeps Vibe, Advisor, `/review`, and the prompt-only `/strategy` mode distinct.
+See [strategy-mode.md](./strategy-mode.md).
 
-## Team foundation
+## Team mode
 
-`zetacode team` ships the structural first slice of the Team path model: an
-ownerless team root (`.zeta/team.json`), PM workspaces (`pms/<pm>/.zeta/pm.json`),
-canonical base repositories under `repos/<repo>`, PM↔repo bindings, engineers,
-and linked worktrees under `worktrees/<repo>/<pm>/<engineer>/{home,<task>}`.
-Structure lives in one SQLite database (`~/.zeta/data/zeta.db`); markers are
-discovery hints and `team doctor` reports drift. The TUI adds path entry, the
-Team Hub, and database-only rooms; `/lead` (alias `/pm`) runs a PM main agent in
-a PM workspace with `room_read`/`room_post` and one PM-owned persistent
-Secretary subagent, and no coding tools. The Terminal line adds the Team page on TSP:
-dry-run bootstrap/apply/resume/rollback, doctor, PM/repo/engineer setup, the
-task queue with leases and review, room member/kind management, incremental
-room events with subscription/ack cursors, and the real relationship graph. Its
-IM chat tab consumes the IM backend selector candidates and the canonical
-gateway transcript; it keeps no second transcript or local numbering. See
-[team.md](./team.md) and [team-studio.md](./team-studio.md). Board rows, channel
-bindings, and Vibe auto-start are not included.
+`/team on` enters a peer collaboration scope: the source main and its Vibe
+workers exchange durable `team` room messages, while registered main agents may
+join a `mains` room explicitly. There is no report rank and no simulated
+management layer. `/team hub` shows the live rooms and workers; Studio's Team
+route reads the same source-scoped projection. Teammate messages are evidence,
+never authority: they cannot grant tools, modes, spawn/kill rights, or user
+approval, and nothing is forwarded across rooms automatically.
+
+The ownerless `<team>/.zeta/team.json` container and the
+`repos/<repo>` / `worktrees/<repo>/<worker>/<home|task>` layout remain for
+launch safety and `/git`: a base repository is never an agent cwd, and one live
+session owns a worker/task worktree. The TSP IM tab consumes the IM backend
+selector candidates and the canonical gateway transcript; it keeps no second
+transcript or local numbering. See [vibe-mode.md](./vibe-mode.md) and
+[team-studio.md](./team-studio.md). Board rows, channel bindings, and Vibe
+auto-start are not included.
 
 ## Plugin registry
 

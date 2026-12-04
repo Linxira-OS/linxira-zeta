@@ -23,7 +23,6 @@ import { runCredentialLogin } from "../../channels/credential-login";
 import { WebConfig } from "../../config/web-config";
 import { defaultCoordinatorWorkspace } from "../../default-workspace";
 import { FileSessionStorage } from "../../session/session-storage";
-import { resolveTeamDbPath, TeamDb } from "../../team/db";
 import { imAgentRuntimeId } from "../../agent-profile";
 import { readImSessionCandidates, readImSwitchGateway } from "../../channels/session-router";
 import { getRpcSession } from "./agents";
@@ -72,67 +71,11 @@ function targetAvailability(
 	webConfig: WebConfig,
 	target: ImTarget,
 ): { display: string; available: boolean; reason?: string } {
-	if (target.kind === "workspace") {
-		if (target.workspace === "main") return { display: "默认工作区", available: true };
-		const workspace = webConfig.findWorkspace(target.workspace);
-		return workspace
-			? { display: `workspace:${target.workspace}`, available: true }
-			: { display: `workspace:${target.workspace}`, available: false, reason: "unknown-workspace" };
-	}
-	let db: TeamDb | null = null;
-	try {
-		db = new TeamDb(resolveTeamDbPath());
-		const team = db.listTeams().find(candidate => candidate.name === target.team || candidate.id === target.team);
-		if (!team) return { display: `Team ${target.team}`, available: false, reason: "unknown-team" };
-		const pm = db.listPms(team.id).find(candidate => candidate.name === target.pm || candidate.id === target.pm);
-		if (!pm) return { display: `Team ${team.name} · PM ${target.pm}`, available: false, reason: "unknown-pm" };
-		if (target.kind === "team-pm") return { display: `Team ${team.name} · PM ${pm.name}`, available: true };
-		const engineer = db
-			.listEngineers(team.id)
-			.find(
-				candidate =>
-					candidate.pmId === pm.id && (candidate.name === target.engineer || candidate.id === target.engineer),
-			);
-		if (!engineer)
-			return {
-				display: `Team ${team.name} · PM ${pm.name} · engineer ${target.engineer}`,
-				available: false,
-				reason: "unknown-engineer",
-			};
-		const worktrees = db
-			.listWorktrees(team.id)
-			.filter(
-				candidate =>
-					candidate.engineerId === engineer.id &&
-					candidate.kind === "home" &&
-					(target.repo === undefined || candidate.repoId === target.repo),
-			);
-		if (worktrees.length === 0) {
-			return {
-				display: `Team ${team.name} · PM ${pm.name} · engineer ${engineer.name}`,
-				available: false,
-				reason: "no-home-worktree",
-			};
-		}
-		if (worktrees.length > 1 && target.repo === undefined) {
-			return {
-				display: `Team ${team.name} · PM ${pm.name} · engineer ${engineer.name}`,
-				available: false,
-				reason: "ambiguous-repo",
-			};
-		}
-		return {
-			display: `Team ${team.name} · PM ${pm.name} · engineer ${engineer.name} · ${worktrees[0]!.name}`,
-			available: true,
-		};
-	} catch (error) {
-		logger.warn("IM target availability check failed", {
-			error: error instanceof Error ? error.message : String(error),
-		});
-		return { display: targetKey(target), available: false, reason: "team-db-unavailable" };
-	} finally {
-		db?.close();
-	}
+	if (target.workspace === "main") return { display: "默认工作区", available: true };
+	const workspace = webConfig.findWorkspace(target.workspace);
+	return workspace
+		? { display: `workspace:${target.workspace}`, available: true }
+		: { display: `workspace:${target.workspace}`, available: false, reason: "unknown-workspace" };
 }
 
 function hasCredentials(instance: ChannelInstanceConfig): boolean {
@@ -629,9 +572,8 @@ export async function handleImConversationsAttach(req: Request): Promise<Respons
 }
 
 /** The same typed candidates `!session list` uses (selector/canonicalSessionId/label/taskSummary). */
-export async function handleImSessions(req?: Request): Promise<Response> {
-	const includePm = req ? new URL(req.url).searchParams.get("includePm") === "true" : false;
-	const snapshot = await readImSessionCandidates({ includePm });
+export async function handleImSessions(): Promise<Response> {
+	const snapshot = await readImSessionCandidates();
 	if (!snapshot) return json({ sessions: [], generatedAt: null });
 	return json({ sessions: snapshot.candidates, generatedAt: new Date(snapshot.generatedAt).toISOString() });
 }

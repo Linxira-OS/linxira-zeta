@@ -2,8 +2,7 @@
 
 Local rooms are the contacts-style collaboration layer from
 `../document/super-agent-rooms.md`: a durable, ordered chat shared by the operator,
-repository main agents, and explicitly promoted resident agents. They are
-separate from the Team database rooms in `docs/team.md` and do not replace them.
+repository main agents, and explicitly promoted resident agents.
 
 ## Scope and non-goals
 
@@ -96,8 +95,8 @@ the real reply hook; no exported callback is left unconnected.
 
 `vibe/team-rooms.ts` reuses this RoomLog/RoomService SQLite store, durable delivery
 rounds, and the existing IrcBus/mesh transport. Reserved `team_<key>` and
-`mains_<key>` ids derive from the Vibe owner and its source session/transcript;
-they do not use legacy TeamDb rows. Existing log audiences represent the Team
+`mains_<key>` ids derive from the Vibe owner and its source session/transcript.
+Existing log audiences represent the Team
 room as `main` plus residents, and mains as `super` contacts. The public Team
 projection exposes their actual names as `team` and `mains`.
 

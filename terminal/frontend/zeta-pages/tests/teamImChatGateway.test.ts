@@ -52,7 +52,6 @@ describe("IM candidate selector", () => {
 						latestTaskSummary: "Released 1.5 build",
 						status: "completed",
 						lastActiveAt: "2026-11-12T03:00:00.000Z",
-						isPm: false,
 						tag: "bot",
 					},
 					{
@@ -61,7 +60,6 @@ describe("IM candidate selector", () => {
 						workspaceAlias: "core",
 						label: "Core prompt",
 						status: "incomplete",
-						isPm: true,
 						tag: "relay",
 					},
 				],
@@ -80,13 +78,11 @@ describe("IM candidate selector", () => {
 		expect(rows[0]?.summaryState).toBe("completed");
 		expect(rows[0]?.bindingId).toBe("bind-2");
 		expect(rows[0]?.workspaceAlias).toBe("ops");
-		expect(rows[0]?.isPm).toBe(false);
 		expect(rows[1]?.selector).toBe("01-00003");
 		expect(rows[1]?.canonicalSessionId).toBe("sess-b");
 		expect(rows[1]?.label).toBe("Core prompt");
 		expect(rows[1]?.summaryState).toBe("incomplete");
 		expect(rows[1]?.workspaceAlias).toBe("core");
-		expect(rows[1]?.isPm).toBe(true);
 		expect(rows[1]?.latestTaskSummary).toBeUndefined();
 	});
 
