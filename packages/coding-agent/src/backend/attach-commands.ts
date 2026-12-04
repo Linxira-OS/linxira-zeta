@@ -52,7 +52,9 @@ export const BACKEND_ATTACH_LOCAL_COMMANDS: Record<string, true> = {
 	// Display-only overlays and client-side capture. `pause` freezes the local
 	// renderer, `hub` reads the mirrored agent tree, `record` writes the TUI
 	// transcript on this machine, and `open`/`debug` never touch the backend.
-	// `/team hub` reads the local Team database, so it stays local too.
+	// `/team hub` reads the local Team database, so the verb stays local; the
+	// input controller special-cases `/team on|off` onto the backend's
+	// `mode_enter`/`mode_exit` so Team mode never lives only on the replica.
 	hub: true,
 	team: true,
 	pause: true,
@@ -144,6 +146,19 @@ export function isBackendAttachLocalCommand(verb: string | undefined): boolean {
 export function isBackendAttachRefusedCommand(verb: string | undefined): boolean {
 	if (verb === undefined) return false;
 	return BACKEND_ATTACH_REFUSED_COMMANDS[verb] === true;
+}
+
+/**
+ * The backend mode transition a `/team` line means while attached:
+ * `/team` and `/team on` enter Team mode, `/team off` exits it. `undefined`
+ * keeps the verb local (the `/team` workspace and `/team hub` overlays).
+ */
+export function backendAttachTeamMode(text: string): "enter" | "exit" | undefined {
+	const [verb = "", sub = ""] = text.trim().replace(/^\//, "").split(/\s+/, 2);
+	if (verb !== "team") return undefined;
+	if (sub === "" || sub.toLowerCase() === "on") return "enter";
+	if (sub.toLowerCase() === "off") return "exit";
+	return undefined;
 }
 
 /** The actionable half of a refusal: which local command does the same thing. */
