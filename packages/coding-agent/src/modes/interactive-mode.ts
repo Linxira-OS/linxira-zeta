@@ -234,6 +234,7 @@ import { SelectorController } from "./controllers/selector-controller";
 import { SessionFocusController } from "./controllers/session-focus-controller";
 import { SSHCommandController } from "./controllers/ssh-command-controller";
 import { TanCommandController } from "./controllers/tan-command-controller";
+import { presentActiveTeamWorkspaceFromSession } from "./controllers/active-team-workspace";
 import { presentTeamHubFromCwd } from "./controllers/team-hub";
 import { presentTeamWorkspace } from "./controllers/team-workspace";
 import { TodoCommandController } from "./controllers/todo-command-controller";
@@ -8279,10 +8280,14 @@ export class InteractiveMode implements InteractiveModeContext {
 		return this.#commandController.handleResetContextCommand();
 	}
 
-	async handleDeleteCommand(): Promise<void> {
+	async handleDeleteCommand(confirmed = false): Promise<void> {
 		if (this.#vibeSessionTransitionBlocked()) return;
+		if (!confirmed) {
+			this.showError("Usage: /delete yes — nothing was deleted.");
+			return;
+		}
 		await this.prepareSessionSwitch();
-		await this.#commandController.handleDeleteCommand();
+		await this.#commandController.handleDeleteCommand(true);
 	}
 
 	async handleForkCommand(placement?: "pane" | "window"): Promise<void> {
@@ -8317,6 +8322,12 @@ export class InteractiveMode implements InteractiveModeContext {
 
 	async #openTeamHub(): Promise<void> {
 		try {
+			if (this.session.getTeamModeState()?.enabled) {
+				presentActiveTeamWorkspaceFromSession(this, this.session, {
+					openAgentHub: () => this.showAgentHub(),
+				});
+				return;
+			}
 			const presentation = await presentTeamHubFromCwd(this, this.sessionManager.getCwd(), {
 				openAgentHub: () => this.showAgentHub(),
 			});

@@ -45,6 +45,7 @@
 | `workflow/robomp.md` | 想复刻上游 issue→修复 PR→发布哨兵自动化 | robomp 的 webhook/队列/worktree/host tools、PR 前门禁、release sentinel 的真实职责与 Zeta 采纳边界 |
 | `workflow/github.md` | 要发评论 / 改 PR 描述 | PR 模板、贡献者原话要求、changelog 归属 |
 | `workflow/execution-contract.md` | 接新需求 / 派 worker / 验证 / 准备发布 | intake 与 WIP、worker brief 与回报、独立验证、scope creep、ADR 边界、发布门；需求正本在 `document/requirements-ledger.md` |
+| `i18n.md` | 新增用户可见文案 / 补翻译 / 改生成式标题与摘要 | 静态 catalogue、settings、TSP、Tiny 标题/任务标签/composer 预测的落点与门禁；新增文件如何贡献 |
 
 ## 与其它文档的边界
 

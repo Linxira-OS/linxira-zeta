@@ -1,0 +1,116 @@
+/**
+ * The active Team workspace overlay: one fullscreen surface per shell backed
+ * by the live Vibe Team projection (`createActiveTeamHubSource`), not the
+ * legacy Team database. `/team hub` uses this whenever Team mode is enabled;
+ * the legacy DB Hub remains the Super Team surface.
+ *
+ * The page carries the `zeta.team.workspace` role so a native TSP terminal
+ * opens it as its own screen, while a plain TUI draws the same three-column
+ * tree as a fullscreen overlay.
+ */
+import { signal } from "@linxiraos/pi-tui";
+import { createActiveTeamHubSource } from "../../vibe/team-hub-data";
+import type { OverlayHandle } from "../../ui/shell";
+import { ActiveTeamWorkspacePanel } from "../../ui/overlays/panels/active-team-workspace-panel";
+import type { InteractiveModeContext } from "../types";
+import { ActiveTeamHubModel, type ActiveTeamHubSource } from "../view-model/overlays/active-team-hub";
+import { fullscreenMenuView } from "./selector-views";
+
+/** The host members the active workspace needs (InteractiveMode passes itself). */
+export type ActiveTeamWorkspaceHost = Pick<InteractiveModeContext, "shell" | "focusAgentSession">;
+
+export interface PresentActiveTeamWorkspaceOptions {
+	/** Test seam; production reads the live Vibe Team projection. */
+	readonly source?: ActiveTeamHubSource;
+	/** Open Agent Hub; the workspace closes first. Omitted in a standalone mount. */
+	readonly openAgentHub?: () => void;
+}
+
+export interface ActiveTeamWorkspacePresentation {
+	readonly handle: OverlayHandle;
+	readonly model: ActiveTeamHubModel;
+	/** Resolves after the first snapshot settles. */
+	readonly ready: Promise<void>;
+}
+
+/** The session fields the source captures: owner, parent session and its file. */
+export interface ActiveTeamWorkspaceSession {
+	getAgentId(): string | undefined;
+	readonly sessionManager: {
+		getSessionId(): string;
+		getSessionFile(): string | null | undefined;
+	};
+}
+
+const openByShell = new WeakMap<object, ActiveTeamWorkspacePresentation>();
+
+/** Mount the workspace, or raise the one already open on this shell. */
+export function presentActiveTeamWorkspace(
+	host: ActiveTeamWorkspaceHost,
+	options: PresentActiveTeamWorkspaceOptions & { readonly source: ActiveTeamHubSource },
+): ActiveTeamWorkspacePresentation {
+	const previous = openByShell.get(host.shell);
+	if (previous && !previous.handle.closed) {
+		host.shell.overlays.raise(previous.handle);
+		host.shell.focus(previous.handle.node.children()[0] ?? previous.handle.node);
+		return previous;
+	}
+	const rev = signal(0);
+	// Assigned once the overlay exists; model callbacks close it later.
+	// oxlint-disable-next-line prefer-const
+	let handle: OverlayHandle | undefined;
+	const close = (): void => handle?.close();
+	const model = new ActiveTeamHubModel({
+		source: options.source,
+		requestRender: () => rev.set(rev() + 1),
+		onDone: close,
+		observeAgent: async agent => {
+			await host.focusAgentSession(agent.id);
+			close();
+		},
+		openAgentHub: () => {
+			close();
+			options.openAgentHub?.();
+		},
+	});
+	handle = host.shell.overlays.show(
+		() =>
+			fullscreenMenuView(
+				"active-team-workspace",
+				ActiveTeamWorkspacePanel({
+					model,
+					rev,
+					size: host.shell.size,
+					onClose: close,
+				}),
+				undefined,
+				{ role: "zeta.team.workspace", onClose: close },
+			),
+		{
+			mouse: "any",
+			focus: root => root.children()[0] ?? root,
+			onClose: () => {
+				model.dispose();
+				openByShell.delete(host.shell);
+				host.shell.focus(null);
+			},
+		},
+	);
+	const presentation = { handle, model, ready: model.ready };
+	openByShell.set(host.shell, presentation);
+	return presentation;
+}
+
+/** Open the active Team workspace for `session`; only valid while Team mode is on. */
+export function presentActiveTeamWorkspaceFromSession(
+	host: ActiveTeamWorkspaceHost,
+	session: ActiveTeamWorkspaceSession,
+	options: Omit<PresentActiveTeamWorkspaceOptions, "source"> = {},
+): ActiveTeamWorkspacePresentation {
+	const source = createActiveTeamHubSource({
+		ownerId: session.getAgentId() ?? "Main",
+		parentSessionId: session.sessionManager.getSessionId(),
+		parentSessionFile: session.sessionManager.getSessionFile() ?? null,
+	});
+	return presentActiveTeamWorkspace(host, { ...options, source });
+}

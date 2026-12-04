@@ -7,10 +7,8 @@ import type { ModelRegistry } from "../config/model-registry";
 import { resolveModelOverride } from "../config/model-resolver";
 import type { Settings } from "../config/settings";
 import taskLabelSystemPrompt from "../prompts/system/task-label.md" with { type: "text" };
-import { generateSessionTitle, type TitleUsageReporter } from "../utils/title-generator";
+import { generateSessionTitle, generatedNameLanguage, type TitleUsageReporter } from "../utils/title-generator";
 import { labelEchoesHandle } from "./task-details";
-
-const TASK_LABEL_SYSTEM_PROMPT = prompt.render(taskLabelSystemPrompt);
 
 /** Compresses a delegated assignment into a one-sentence UI label via the tiny title model — fired by the executor spawn path because the task wire schema no longer carries a `description`; null on empty input or failure. `onUsage` receives every request that ran, for the spawning session's usage journal. */
 export async function generateTaskLabel(
@@ -34,6 +32,7 @@ export async function generateTaskLabel(
 			resolvedModel && (!parentActiveProvider || resolvedModel.provider === parentActiveProvider)
 				? resolvedModel
 				: undefined;
+		const language = generatedNameLanguage(settings);
 		const label = await generateSessionTitle(
 			text,
 			registry,
@@ -41,10 +40,11 @@ export async function generateTaskLabel(
 			sessionId,
 			currentModel,
 			undefined,
-			TASK_LABEL_SYSTEM_PROMPT,
+			prompt.render(taskLabelSystemPrompt, { zh: language === "zh" }),
 			signal,
 			undefined,
 			onUsage,
+			language,
 		);
 		if (!label || labelEchoesHandle(sessionId, label)) return null;
 		return label;

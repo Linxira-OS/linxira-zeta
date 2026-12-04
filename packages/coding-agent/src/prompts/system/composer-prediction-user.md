@@ -1,6 +1,9 @@
 <composer-prediction>
 Predict the user's next message in this conversation. {{#if choices}}Reply with up to {{choices}} different messages they might send next, one per line, most likely first, each exactly as the user would type it.{{else}}Reply with that message only, exactly as the user would type it.{{/if}}
 - Write as the user: their voice, language, tone, and typical length, judged only from messages they typed themselves. Mirror how they phrase requests.
+{{#if zh}}
+- Write the predicted message in Simplified Chinese (简体中文), even when earlier visible messages are English. Keep code identifiers, paths, commands and product names exactly as written; do not translate them.
+{{/if}}
 - Follow up on the latest assistant reply: approve, redirect, ask for the next step, or report a result.
 {{#if choices}}
 - Make each line a different next step or intent, never a rewording of another line. Include only plausible ones; fewer lines is fine.

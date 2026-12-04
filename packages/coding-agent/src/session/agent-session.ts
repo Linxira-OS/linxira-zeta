@@ -74,7 +74,6 @@ export interface LeadModeEntryOptions {
 	persistModeChange?: boolean;
 	previousTools?: string[];
 }
-import { resolveTeamLocation } from "../team/paths";
 import { resolvePlanModelTransition } from "../plan-mode/model-transition";
 import { type ApprovalGrantStore, getApprovalGrants } from "../tools/approval-cache";
 import type { MCPEvalNamespaceCatalog } from "../mcp/eval-namespaces";
@@ -4551,13 +4550,11 @@ export class AgentSession implements SettingsScope, AgentViewSession {
 		};
 		this.#maintenance = new SessionMaintenance(maintenanceHost);
 		this.addDisposer(
-			this.#maintenance.onCommit(async commit => {
-				// Handoff is a deliberate in-place replacement; only Team context
-				// compactions start a new transcript segment.
+			this.#maintenance.onCommit(commit => {
+				// Handoff is a deliberate in-place replacement; every other committed
+				// compaction starts a new transcript segment at this turn boundary.
 				if (commit.method === "handoff") return;
-				if (await resolveTeamLocation(this.sessionManager.getCwd())) {
-					this.sessionManager.segmentAfterCompaction();
-				}
+				this.sessionManager.segmentAfterCompaction();
 			}),
 		);
 		this.addDisposer(

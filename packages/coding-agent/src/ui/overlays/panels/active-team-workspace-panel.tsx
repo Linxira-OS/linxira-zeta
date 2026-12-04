@@ -1,0 +1,388 @@
+/** @jsxImportSource @linxiraos/pi-tui */
+/**
+ * The live Team workspace: rooms and the main/worker roster on the left, the
+ * selected room timeline or agent detail in the centre, and a compact
+ * inspector on the right. It is the TUI face of `ActiveTeamHubModel`; the same
+ * tree is a native TSP page (`zeta.team.workspace`) in Tern, where the three
+ * columns are laid out by the terminal.
+ *
+ * No agent is invented: every row, status and event comes from the active
+ * Team projection. Selecting an agent observes the real session through the
+ * host; the transcript itself stays the main conversation, not a copy.
+ */
+import {
+	type Accessor,
+	type JSXNode,
+	type KeyEvent,
+	type PasteEvent,
+	type TextEdit,
+	type UiNode,
+	untrack,
+} from "@linxiraos/pi-tui";
+import { listKeyId } from "../../../config/keybindings/matchers";
+import { M } from "../../../i18n";
+import type {
+	ActiveTeamAgentRow,
+	ActiveTeamHubEntry,
+	ActiveTeamHubModel,
+	ActiveTeamRoomRow,
+} from "../../../modes/view-model/overlays/active-team-hub";
+import type { TspSpan } from "@linxiraos/pi-wire";
+import { ActionButton, feedField } from "./common";
+
+export interface ActiveTeamWorkspacePanelProps {
+	readonly model: ActiveTeamHubModel;
+	/** Bumped by the host after every model change; reading it rebuilds the view. */
+	readonly rev: Accessor<unknown>;
+	/** The terminal's size in cells; omitted in a bare mount. */
+	readonly size?: Accessor<{ readonly columns: number; readonly rows: number }>;
+	/** Close the workspace outright. */
+	onClose(): void;
+}
+
+const DEFAULT_SIZE = { columns: 120, rows: 32 } as const;
+const SIDEBAR_WIDTH = 30;
+const INSPECTOR_WIDTH = 28;
+const INSPECTOR_MIN_COLUMNS = 96;
+const CHROME_ROWS = 12;
+
+/** Keys the workspace handles; true when consumed. `field` is the composer it draws itself, when open. */
+export function activeTeamWorkspaceKey(model: ActiveTeamHubModel, key: KeyEvent, field?: UiNode): boolean {
+	if (key.kind === "release") return true;
+	const id = listKeyId(key);
+	if (model.composerOpen) {
+		if (id === "escape") {
+			model.cancelCompose();
+			return true;
+		}
+		if (id === "enter") {
+			void model.post(model.draft());
+			return true;
+		}
+		if (field) feedField(field, { key }, edit => model.setDraft(edit.text));
+		return true;
+	}
+
+	switch (id) {
+		case "escape":
+			model.cancel();
+			return true;
+		case "tab":
+		case "shift+tab":
+			model.togglePane();
+			return true;
+		case "j":
+		case "down":
+			model.moveSelection(1);
+			return true;
+		case "k":
+		case "up":
+			model.moveSelection(-1);
+			return true;
+		case "pageUp":
+			model.scrollBy(-5);
+			return true;
+		case "pageDown":
+			model.scrollBy(5);
+			return true;
+		case "enter":
+			void model.activate();
+			return true;
+		case "g":
+			model.showRoom("team");
+			return true;
+		case "m":
+			model.showRoom("mains");
+			return true;
+		case "s":
+			model.beginCompose();
+			return true;
+		case "r":
+			void model.refresh();
+			return true;
+		case "a":
+			model.openAgentHub();
+			return true;
+		default:
+			return false;
+	}
+}
+
+function entryLabel(entry: ActiveTeamHubEntry): TspSpan[] {
+	if (entry.kind === "label") return [{ s: "dim", t: entry.label }];
+	if (entry.kind === "main") return [{ s: "accent strong", t: `◆ ${entry.label}` }];
+	return [{ s: "muted", t: `· ${entry.label}` }];
+}
+
+function statusTone(status: ActiveTeamAgentRow["status"]): "success" | "accent" | "muted" | "error" {
+	switch (status) {
+		case "running":
+			return "success";
+		case "idle":
+			return "accent";
+		case "aborted":
+			return "error";
+		default:
+			return "muted";
+	}
+}
+
+function timeOf(sentAt: string): string {
+	const date = new Date(sentAt);
+	return Number.isNaN(date.getTime())
+		? sentAt
+		: date.toLocaleTimeString(undefined, { hour: "2-digit", minute: "2-digit" });
+}
+
+function agentView(agent: ActiveTeamAgentRow): JSXNode {
+	return (
+		<col key="agent" role="zeta.team.workspace.center" gap="xs">
+			<row gap="sm" align="center">
+				<text spans={[{ s: "strong accent", t: agent.label }]} />
+				<badge text={agent.status} tone={statusTone(agent.status)} />
+			</row>
+			<text
+				spans={[
+					{
+						s: "muted",
+						t: [
+							agent.kind,
+							agent.role,
+							agent.generation === undefined ? undefined : `g${agent.generation}`,
+							agent.lifecycle,
+						]
+							.filter(Boolean)
+							.join(" · "),
+					},
+				]}
+			/>
+			{agent.cli || agent.model ? (
+				<text spans={[{ s: "dim", t: [agent.cli, agent.model].filter(Boolean).join(" · ") }]} truncate="end" />
+			) : null}
+			{agent.assignment ? <text spans={[{ s: "muted", t: agent.assignment }]} wrap="word" /> : null}
+			{agent.queued ? <text spans={[{ s: "warning", t: M.activeTeamHubQueuedFmt(agent.queued) }]} /> : null}
+			<text spans={[{ s: "dim", t: M.activeTeamHubObserveHint }]} wrap="word" />
+		</col>
+	);
+}
+
+function roomView(model: ActiveTeamHubModel, rows: number): JSXNode {
+	const room = model.timeline;
+	if (!room) {
+		return (
+			<col key="room" role="zeta.team.workspace.center" gap="xs">
+				<text spans={[{ s: "muted", t: model.loading ? M.teamHubLoading : M.teamHubNoRooms }]} />
+			</col>
+		);
+	}
+	const visible = room.events.slice(
+		Math.max(0, room.events.length - Math.max(3, rows) - model.scroll),
+		Math.max(0, room.events.length - model.scroll),
+	);
+	return (
+		<col key="room" role="zeta.team.workspace.center" gap="xs">
+			<row gap="sm" align="center">
+				<text spans={[{ s: "strong accent", t: `#${room.name}` }]} />
+				<text spans={[{ s: "dim", t: `${room.members.length} · #${room.lastSeq}` }]} />
+			</row>
+			<text
+				key="members"
+				spans={[
+					{
+						s: "muted",
+						t:
+							room.members.length === 0
+								? M.teamHubNoMembers
+								: room.members.map(member => member.label).join(", "),
+					},
+				]}
+				truncate="end"
+			/>
+			{visible.length === 0 ? (
+				<text spans={[{ s: "muted", t: M.teamHubNoEvents }]} />
+			) : (
+				<col key="events" gap="xs">
+					{visible.map(event => (
+						<text
+							key={`event:${event.seq}`}
+							spans={[
+								{ s: "dim", t: `${timeOf(event.sentAt)}  ` },
+								{ s: "accent strong", t: event.senderName },
+								{ t: `  ${event.body || "—"}` },
+							]}
+							wrap="word"
+						/>
+					))}
+				</col>
+			)}
+		</col>
+	);
+}
+
+function composerView(
+	model: ActiveTeamHubModel,
+	rev: Accessor<unknown>,
+	onField: (node: UiNode) => void,
+): JSXNode | null {
+	if (!model.composerOpen) return null;
+	return (
+		<col key="composer" role="zeta.team.workspace.composer" gap="xs">
+			<text key="target" spans={[{ s: "dim", t: M.activeTeamHubComposerTargetFmt(model.room) }]} truncate="end" />
+			<col role="zeta.field">
+				<editor
+					key="input"
+					role="zeta.team.workspace.composer.input"
+					ref={node => onField(node)}
+					text={() => (rev(), model.draft())}
+					placeholder={M.teamHubComposerPlaceholder}
+					maxLines={4}
+					sendable={false}
+					onEdit={(edit: TextEdit) => model.setDraft(edit.text)}
+				/>
+			</col>
+		</col>
+	);
+}
+
+function inspector(model: ActiveTeamHubModel): JSXNode {
+	const agent = model.selectedAgent;
+	if (agent) {
+		return (
+			<col key="inspector" role="zeta.team.workspace.inspector" gap="xs">
+				<text spans={[{ s: "dim", t: M.activeTeamHubInspectorLabel }]} />
+				<text spans={[{ s: "strong", t: agent.label }]} truncate="end" />
+				<text spans={[{ s: "muted", t: `${agent.kind} · ${agent.status}` }]} />
+				{agent.activity ? <text spans={[{ s: "dim", t: agent.activity }]} wrap="word" /> : null}
+				{agent.lastActivityAt ? (
+					<text
+						spans={[
+							{
+								s: "dim",
+								t: M.activeTeamHubLastActivityFmt(new Date(agent.lastActivityAt).toLocaleTimeString()),
+							},
+						]}
+					/>
+				) : null}
+			</col>
+		);
+	}
+	const room = model.timeline;
+	return (
+		<col key="inspector" role="zeta.team.workspace.inspector" gap="xs">
+			<text spans={[{ s: "dim", t: M.activeTeamHubInspectorLabel }]} />
+			<text spans={[{ s: "muted", t: M.activeTeamHubMembersLabel }]} />
+			{room && room.members.length > 0 ? (
+				room.members.map(member => (
+					<text key={`member:${member.agentId}`} spans={[{ t: member.label }]} truncate="end" />
+				))
+			) : (
+				<text spans={[{ s: "dim", t: M.teamHubNoMembers }]} />
+			)}
+			{!room ? <text spans={[{ s: "dim", t: M.activeTeamHubNoAgent }]} /> : null}
+		</col>
+	);
+}
+
+function workspaceContent(props: ActiveTeamWorkspacePanelProps, slots: { composer?: UiNode }): JSXNode {
+	const { model } = props;
+	const size = props.size?.() ?? DEFAULT_SIZE;
+	const rows = Math.max(4, size.rows - CHROME_ROWS);
+	const showInspector = size.columns >= INSPECTOR_MIN_COLUMNS;
+	const selected = model.selectedAgent;
+	return (
+		<>
+			<row key="head" gap="sm" align="center">
+				<text spans={[{ s: "strong accent", t: M.teamHubTitle }]} />
+				{model.snapshot ? <text spans={[{ s: "dim", t: `· ${model.snapshot.label}` }]} /> : null}
+				{model.loading ? <text spans={[{ s: "dim", t: M.teamHubLoading }]} /> : null}
+			</row>
+			{model.error ? (
+				<text role="zeta.team.workspace.error" spans={[{ s: "error", t: model.error }]} wrap="word" />
+			) : null}
+			<row key="columns" grow={1} gap="md" min={{ h: 0 }}>
+				<col key="sidebar" basis={SIDEBAR_WIDTH} min={{ w: 22 }} role="zeta.team.workspace.sidebar">
+					<list
+						key="entries"
+						role="zeta.team.workspace.list"
+						selected={model.selectedId}
+						empty={model.loading ? M.teamHubLoading : M.teamHubNoRooms}
+						onSelect={id => model.select(id)}
+						onActivate={id => {
+							model.select(id);
+							void model.activate();
+						}}
+					>
+						{model.entries.map(entry => (
+							<item
+								key={entry.id}
+								label={entryLabel(entry)}
+								detail={entry.annotation}
+								disabled={entry.kind === "label"}
+							/>
+						))}
+					</list>
+				</col>
+				<col key="center" grow={1} min={{ w: 0 }} gap="xs" role="zeta.team.workspace.main">
+					{selected ? agentView(selected) : roomView(model, rows)}
+					{selected ? null : <spacer grow={1} />}
+					{composerView(model, props.rev, node => {
+						slots.composer = node;
+					})}
+				</col>
+				{showInspector ? (
+					<col key="inspector" basis={INSPECTOR_WIDTH} min={{ w: 18 }}>
+						{inspector(model)}
+					</col>
+				) : null}
+			</row>
+			<text
+				key="hint"
+				role="zeta.team.workspace.hint"
+				spans={[{ s: "dim", t: M.activeTeamHubKeyHint }]}
+				wrap="word"
+			/>
+			<row key="actions" role="zeta.actions" align="center" gap="sm">
+				<spacer grow={1} />
+				<ActionButton id="close" label={M.teamHubClose} keys={["escape"]} />
+				<ActionButton
+					id="post"
+					label={M.teamHubPost}
+					keys={["s"]}
+					disabled={!selected && !model.composerOpen ? M.activeTeamHubSelectRoom : undefined}
+				/>
+				<ActionButton id="refresh" label={M.teamHubRefresh} keys={["r"]} />
+			</row>
+		</>
+	);
+}
+
+export function ActiveTeamWorkspacePanel(props: ActiveTeamWorkspacePanelProps): JSXNode {
+	const { model } = props;
+	const slots: { composer?: UiNode } = {};
+	return (
+		<col
+			key="workspace"
+			gap="sm"
+			grow={1}
+			role="zeta.team.workspace"
+			onKey={key => activeTeamWorkspaceKey(model, key, model.composerOpen ? slots.composer : undefined)}
+			onPaste={(paste: PasteEvent) => {
+				const target = model.composerOpen ? slots.composer : undefined;
+				if (!target) return false;
+				feedField(target, { paste }, edit => model.setDraft(edit.text));
+				return true;
+			}}
+			onAction={act => {
+				if (act === "close") props.onClose();
+				else if (act === "refresh") void model.refresh();
+				else if (act === "post") model.beginCompose();
+			}}
+		>
+			{() => {
+				props.rev();
+				props.size?.();
+				return untrack(() => workspaceContent(props, slots));
+			}}
+		</col>
+	);
+}

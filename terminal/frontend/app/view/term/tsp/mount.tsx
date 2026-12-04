@@ -63,6 +63,7 @@ export function TspSurfaceMount({ termWrap, focused, transparency }: { termWrap:
 	const title = (surface: TspSurfaceSnapshot): string => {
 		if (surface.role === "zeta.git") return t("tsp.gitPage");
 		if (surface.role === "zeta.resume") return t("tsp.resumePage");
+		if (surface.role === "zeta.team.workspace") return t("tsp.teamWorkspace");
 		return surface.title || t("tsp.page");
 	};
 

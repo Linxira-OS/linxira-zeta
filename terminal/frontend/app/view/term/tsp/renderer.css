@@ -2069,6 +2069,12 @@ input.tsp-input {
     letter-spacing: normal;
 }
 
+.tsp-picker[data-role="zeta.resume.projects"] .tsp-picker-group:not(:first-child) {
+    margin-top: 14px;
+    padding-top: 8px;
+    border-top: 1px solid var(--border-color);
+}
+
 .tsp-picker[data-role="zeta.resume.projects"] .tsp-picker-group > :first-child {
     min-width: 0;
     overflow: hidden;

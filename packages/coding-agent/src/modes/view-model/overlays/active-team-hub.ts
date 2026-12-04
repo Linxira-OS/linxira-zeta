@@ -6,6 +6,7 @@
  * services; rendering and key decoding live in the host UI.
  */
 import { sanitizeText } from "@linxiraos/pi-utils";
+import { M } from "../../../i18n";
 
 /** Host projections only. This module knows neither sessions nor coding-agent services. */
 export interface ActiveTeamAgentRow {
@@ -72,6 +73,7 @@ export interface ActiveTeamHubDeps {
 	readonly requestRender?: () => void;
 	/** Resolves when the observer returns. Host keeps this same Hub mounted and hidden. */
 	readonly observeAgent?: (agent: ActiveTeamAgentRow) => Promise<void>;
+	readonly openAgentHub?: () => void;
 	readonly refreshMs?: number;
 }
 
@@ -92,20 +94,20 @@ export function activeTeamEntries(snapshot: ActiveTeamHubSnapshot, query = ""): 
 	const matches = (text: string) => !filter || text.toLowerCase().includes(filter);
 	const rows: ActiveTeamHubEntry[] = [];
 	// Rooms remain reachable while filtering workers: the conversation is a persistent pane.
-	rows.push({ id: "rooms", kind: "label", label: "ROOMS" });
+	rows.push({ id: "rooms", kind: "label", label: M.teamHubRoomsLabel });
 	for (const room of snapshot.rooms) {
 		rows.push({
 			id: `room:${room.room}`,
 			kind: "room",
 			label: `#${sanitizeText(room.name).replace(/\s+/g, " ")}`,
 			room: room.room,
-			annotation: `${room.members.length} members · #${room.lastSeq}`,
+			annotation: M.activeTeamHubRoomAnnotationFmt(room.members.length, room.lastSeq),
 		});
 	}
 	const agents = snapshot.agents.filter(agent =>
 		matches(`${agent.id} ${agent.label} ${agent.role ?? ""} ${agent.activity ?? ""} ${agent.status}`),
 	);
-	if (agents.length) rows.push({ id: "agents", kind: "label", label: "MAIN & WORKERS" });
+	if (agents.length) rows.push({ id: "agents", kind: "label", label: M.activeTeamHubAgentsLabel });
 	for (const agent of agents) {
 		rows.push({
 			id: `agent:${agent.id}`,
@@ -276,10 +278,27 @@ export class ActiveTeamHubModel {
 	moveSelection(delta: number): void {
 		if (this.#bodyFocused) {
 			this.#scroll = Math.max(0, this.#scroll - delta);
+			this.#requestRender();
 		} else {
-			this.#selected = moveActiveTeamSelection(this.#entries, this.#selected, delta) ?? "";
+			const next = moveActiveTeamSelection(this.#entries, this.#selected, delta);
+			if (next) this.select(next);
 		}
+	}
+
+	/** Select a room or agent row; section labels are not selectable. */
+	select(id: string): void {
+		const entry = this.#entries.find(row => row.id === id);
+		if (!entry || entry.kind === "label") return;
+		this.#selected = entry.id;
+		if (entry.room) this.#room = entry.room;
+		this.#bodyFocused = false;
+		this.#scroll = 0;
 		this.#requestRender();
+	}
+
+	/** Open Agent Hub from the Hub; the host closes this surface first. */
+	openAgentHub(): void {
+		this.#deps.openAgentHub?.();
 	}
 
 	scrollBy(delta: number): void {
@@ -341,7 +360,9 @@ export class ActiveTeamHubModel {
 
 	/** Open the composer with the draft remembered for the current room. */
 	beginCompose(): boolean {
-		if (!this.#snapshot?.rooms.some(row => row.room === this.#room)) return false;
+		const entry = this.#entries.find(row => row.id === this.#selected);
+		if (!entry?.room || !this.#snapshot?.rooms.some(row => row.room === entry.room)) return false;
+		this.#room = entry.room;
 		this.#composerOpen = true;
 		this.#requestRender();
 		return true;
@@ -350,6 +371,7 @@ export class ActiveTeamHubModel {
 	/** Remember `value` as the current room's draft. */
 	setDraft(value: string): void {
 		this.#drafts.set(this.#room, value);
+		this.#requestRender();
 	}
 
 	/** Close the composer, keeping its draft. */

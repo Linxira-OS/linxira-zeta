@@ -22,6 +22,7 @@ import {
 	sheetHit,
 } from "@linxiraos/pi-tui/term/painters/picker";
 import { padTo, truncate, visibleWidth } from "@linxiraos/pi-tui/text/width";
+import { M } from "../../../i18n";
 import { truncateResumePath } from "../../../modes/view-model/overlays/resume-tree";
 import { replaceTabs } from "../../../utils/text-width";
 import { paintHookPanel } from "./hook";
@@ -57,7 +58,7 @@ export type SessionsLookTerm = PickerTerm & {
 	readonly grouped?: boolean;
 	readonly message?: { readonly kind: "loading" | "error"; readonly text: string };
 	/** The session a delete waits on, and the highlighted answer. */
-	readonly confirm?: { readonly name: string; readonly answer: "yes" | "no" };
+	readonly confirm?: { readonly name: string; readonly answer: "yes" | "no"; readonly title?: string };
 	/** The rename field while a session is renamed. */
 	readonly rename?: { readonly text: string; readonly cursor: number };
 	/** What an empty list says. */
@@ -71,13 +72,22 @@ export type SessionsLookTerm = PickerTerm & {
 };
 
 type SessionStatusLook = readonly [tone: string, symbol: string, label: string];
-const STATUS: Readonly<Record<string, SessionStatusLook>> = {
-	complete: ["success", "status.success", "done"],
-	interrupted: ["warning", "status.warning", "interrupted"],
-	aborted: ["muted", "status.aborted", "aborted"],
-	error: ["error", "status.error", "error"],
-	pending: ["accent", "status.pending", "pending"],
-};
+function statusLook(status: string | undefined): SessionStatusLook | undefined {
+	switch (status) {
+		case "complete":
+			return ["success", "status.success", M.ssStatusDone];
+		case "interrupted":
+			return ["warning", "status.warning", M.ssStatusInterrupted];
+		case "aborted":
+			return ["muted", "status.aborted", M.ssStatusAborted];
+		case "error":
+			return ["error", "status.error", M.ssStatusError];
+		case "pending":
+			return ["accent", "status.pending", M.ssStatusPending];
+		default:
+			return undefined;
+	}
+}
 
 /**
  * The sessions shown: as many whole ones around `selected` as fit `budget` rows. A list that just
@@ -145,7 +155,7 @@ function listRows(
 	const state = pickerState<{ start: number; key: string } | null>(node, PICKER_WINDOW, () => null);
 	const last = state.peek();
 	const grouped = term.grouped === true;
-	const heights = sessions.map(row => ("more" in row ? 1 : grouped ? (row.group ? 2 : 1) : row.title ? 4 : 3));
+	const heights = sessions.map(row => ("more" in row ? 1 : grouped ? (row.group ? 3 : 1) : row.title ? 4 : 3));
 	const window = sessionWindow(
 		heights,
 		selectedIndex,
@@ -169,6 +179,7 @@ function listRows(
 		if (grouped && row.group) {
 			const count = `[${row.group.count}]`;
 			const label = truncateResumePath(replaceTabs(row.group.label), Math.max(0, rowWidth - count.length - 1));
+			rows.push(theme.style("dim", "─".repeat(rowWidth)));
 			rows.push(truncate(`${theme.style("strong", label)} ${dim(count)}`, rowWidth));
 		}
 		const pin = row.pinned ? `${theme.style("accent", theme.symbols.symbol("icon.pin"))} ` : "";
@@ -187,13 +198,13 @@ function listRows(
 		rows.push(`${lead}${pin}${selected ? theme.style("strong", heading) : heading}`);
 		if (row.title) rows.push(`  ${dim(truncate(row.first, Math.max(0, rowWidth - 2)))}`);
 		let facts = `  ${dim(row.age)} ${dot} ${dim(row.size)}`;
-		if (row.current) facts += ` ${dot} ${theme.style("accent", "current")}`;
-		const status = row.status ? STATUS[row.status] : undefined;
+		if (row.current) facts += ` ${dot} ${theme.style("accent", M.resumeCurrentLabel)}`;
+		const status = row.status ? statusLook(row.status) : undefined;
 		if (status) {
 			const [tone, symbol, label] = status;
 			facts += ` ${dot} ${theme.style(tone, `${theme.symbols.symbol(symbol)} ${label}`)}`;
 		}
-		if (row.fork) facts += ` ${dot} ${dim(`${theme.symbols.icon("branch")} fork`)}`;
+		if (row.fork) facts += ` ${dot} ${dim(`${theme.symbols.icon("branch")} ${M.ssForkLabel}`)}`;
 		if (row.cwd) facts += ` ${dot} ${dim(row.cwd)}`;
 		rows.push(truncate(facts, rowWidth));
 		// The last session ends flush against the hints, whose blank row stands in for its own.
@@ -211,12 +222,12 @@ function listRows(
 function confirmRows(cx: PaintContext, width: number, confirm: NonNullable<SessionsLookTerm["confirm"]>): string[] {
 	return paintHookPanel(cx.theme, width, {
 		look: "zeta.hook",
-		title: "Delete session?",
+		title: confirm.title ?? M.ssDeleteSessionTitle,
 		details: [confirm.name],
 		outline: false,
 		options: [
-			{ label: "Yes", disabled: false },
-			{ label: "No", disabled: false },
+			{ label: M.ssConfirmYes, disabled: false },
+			{ label: M.ssConfirmNo, disabled: false },
 		],
 		cursor: confirm.answer === "yes" ? 0 : 1,
 		total: 2,
@@ -230,16 +241,12 @@ function confirmRows(cx: PaintContext, width: number, confirm: NonNullable<Sessi
 function renameRows(cx: PaintContext, width: number, line: NonNullable<SessionsLookTerm["rename"]>): string[] {
 	const theme = cx.theme;
 	const body = [
-		theme.style("strong accent", "Rename session"),
+		theme.style("strong accent", M.ssRename),
 		"",
 		caretField(theme, "> ", line.text, line.cursor, width - 4),
 		"",
 	];
-	return [
-		boxTop(theme, width, "Rename Session"),
-		...body.map(row => boxRow(theme, width, row)),
-		boxBottom(theme, width),
-	];
+	return [boxTop(theme, width, M.ssRename), ...body.map(row => boxRow(theme, width, row)), boxBottom(theme, width)];
 }
 
 /** The framed sheet: load status or error, then the search field and the list (or the open question), then the key hints. */

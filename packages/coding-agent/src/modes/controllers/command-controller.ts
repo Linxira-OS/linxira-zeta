@@ -1494,7 +1494,11 @@ export class CommandController {
 		this.ctx.shell.host?.replayHistory();
 	}
 
-	async handleDeleteCommand(): Promise<void> {
+	async handleDeleteCommand(confirmed = false): Promise<void> {
+		if (!confirmed) {
+			this.ctx.showError("Usage: /delete yes — nothing was deleted.");
+			return;
+		}
 		if (!this.ctx.sessionManager.getSessionFile()) {
 			this.ctx.showError("Nothing to delete (in-memory session)");
 			return;
