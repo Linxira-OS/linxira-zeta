@@ -57,13 +57,16 @@ does not silently fall back to a PM/legacy Team database.
 ### Inbound
 
 - `team`/`mains`: append one host-authored room event with IM provenance
-  (platform, instance, chat, message, sender), then deliver it to room members.
+  (platform, instance, chat, message, sender), then deliver it to the main by
+  default. An explicit `@worker`/peer mention routes only to that direct member;
+  `@all` (or the room's own name) notifies every eligible member.
 - The event is authored by the host/operator, not impersonated as the main
   agent. Existing `postForwardedIm` may carry provenance, but the actor must be
   rendered as the IM user.
-- A direct @mention routes only to the mentioned member; otherwise the room's
-  normal ambient/direct routing applies.
-- Nested agents are not recipients of the parent's group event.
+- Nested agents are never recipients of the parent's group event, and a mention
+  that names one falls back to the main rather than fanning out.
+- A room-bound chat refuses routing/session bypass commands; only status,
+  language, model (main-scoped) and help stay available.
 
 ### Outbound
 
