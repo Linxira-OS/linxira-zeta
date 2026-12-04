@@ -12,8 +12,12 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { ReactNode } from "react";
 import type {
   StudioClient,
+  TeamBootstrapMode,
   TeamBootstrapPlanResult,
+  TeamBootstrapRunStatus,
   TeamBootstrapRunSummary,
+  TeamBootstrapStepStatus,
+  TeamPlanView,
   TeamDoctorSummary,
   TeamRoomKind,
   TeamRoomView,
@@ -123,6 +127,39 @@ type CopyKey =
   | "repo"
   | "engineer"
   | "execution"
+  | "modeNormal"
+  | "modeVibe"
+  | "roomKindCoordination"
+  | "roomKindPm"
+  | "roomKindRoom"
+  | "leaseLive"
+  | "leaseExpired"
+  | "taskStatusPending"
+  | "taskStatusClaimed"
+  | "taskStatusReview"
+  | "taskStatusDone"
+  | "taskStatusCancelled"
+  | "planStatusDraft"
+  | "planStatusAwaitingApproval"
+  | "planStatusApproved"
+  | "planStatusRejected"
+  | "planStatusInProgress"
+  | "planStatusDone"
+  | "planStatusCancelled"
+  | "runStatusPlanned"
+  | "runStatusRunning"
+  | "runStatusDone"
+  | "runStatusFailed"
+  | "runStatusCompensated"
+  | "runStatusRolledBack"
+  | "stepStatusPlanned"
+  | "stepStatusRunning"
+  | "stepStatusDone"
+  | "stepStatusFailed"
+  | "stepStatusCompensated"
+  | "bootstrapModeTeam"
+  | "bootstrapModeEngineer"
+  | "planMeta"
   | "taskKey"
   | "taskTitle"
   | "body"
@@ -182,10 +219,85 @@ function formatTime(seconds: number, locale: string): string {
   return new Date(seconds * 1000).toLocaleString(locale);
 }
 
-function formatLease(task: TeamWorkspaceTask, locale: string): string {
+function roomKindKey(kind: TeamRoomKind): CopyKey {
+  return kind === "coordination" ? "roomKindCoordination" : kind === "pm" ? "roomKindPm" : "roomKindRoom";
+}
+
+function taskStatusKey(status: TeamTaskStatus): CopyKey {
+  switch (status) {
+    case "pending":
+      return "taskStatusPending";
+    case "claimed":
+      return "taskStatusClaimed";
+    case "review":
+      return "taskStatusReview";
+    case "done":
+      return "taskStatusDone";
+    case "cancelled":
+      return "taskStatusCancelled";
+  }
+}
+
+function planStatusKey(status: TeamPlanView["status"]): CopyKey {
+  switch (status) {
+    case "draft":
+      return "planStatusDraft";
+    case "awaiting_approval":
+      return "planStatusAwaitingApproval";
+    case "approved":
+      return "planStatusApproved";
+    case "rejected":
+      return "planStatusRejected";
+    case "in_progress":
+      return "planStatusInProgress";
+    case "done":
+      return "planStatusDone";
+    case "cancelled":
+      return "planStatusCancelled";
+  }
+}
+
+function bootstrapRunStatusKey(status: TeamBootstrapRunStatus): CopyKey {
+  switch (status) {
+    case "planned":
+      return "runStatusPlanned";
+    case "running":
+      return "runStatusRunning";
+    case "done":
+      return "runStatusDone";
+    case "failed":
+      return "runStatusFailed";
+    case "compensated":
+      return "runStatusCompensated";
+    case "rolled_back":
+      return "runStatusRolledBack";
+  }
+}
+
+function bootstrapStepStatusKey(status: TeamBootstrapStepStatus): CopyKey {
+  switch (status) {
+    case "planned":
+      return "stepStatusPlanned";
+    case "running":
+      return "stepStatusRunning";
+    case "done":
+      return "stepStatusDone";
+    case "failed":
+      return "stepStatusFailed";
+    case "compensated":
+      return "stepStatusCompensated";
+  }
+}
+
+function bootstrapModeKey(mode: TeamBootstrapMode): CopyKey {
+  return mode === "team" ? "bootstrapModeTeam" : "bootstrapModeEngineer";
+}
+
+function formatLease(task: TeamWorkspaceTask, locale: string, copy: Copy): string {
   const info = teamLeaseInfo(task, Math.floor(Date.now() / 1000));
   if (info.state === "none") return "—";
-  return `${info.state} · ${formatTime(task.leaseExpiresAt ?? 0, locale)}${
+  const state = info.state === "live" ? copy.leaseLive : copy.leaseExpired;
+  return `${state} · ${formatTime(task.leaseExpiresAt ?? 0, locale)}${
     info.state === "live" ? ` (${info.remainingSeconds}s)` : ""
   }`;
 }
@@ -456,7 +568,7 @@ export function TeamWorkspacePage({
       {error ? <div className="tw-banner error">{error}</div> : null}
       {notice ? <div className="tw-banner ok">{notice}</div> : null}
 
-      <nav className="tw-tabs" aria-label="Team">
+      <nav className="tw-tabs" aria-label={copy.team}>
 				{(["overview", "onboarding", "tasks", "rooms", "board", "calendar", "mail", "graph"] as const).map(id => (
           <button
             key={id}
@@ -546,6 +658,7 @@ export function TeamWorkspacePage({
               busy={busy}
               perform={perform}
               labelFor={labelFor}
+              locale={resolvedLanguage}
             />
           ) : null}
           {tab === "rooms" ? (
@@ -983,9 +1096,12 @@ function TeamPlanPanel({
           <article className="tw-plan" key={plan.id}>
             <div className="tw-plan-head">
               <strong>{plan.title}</strong>
-              <span className="tw-plan-status">{plan.status}</span>
+              <span className="tw-plan-status">{copy[planStatusKey(plan.status)]}</span>
             </div>
-            <p className="tw-hint">{plan.summary ?? plan.id} · {plan.items.length} items · rev {plan.revision}</p>
+            <p className="tw-hint">
+              {plan.summary ?? plan.id} ·{" "}
+              {copy.planMeta.replace("{count}", String(plan.items.length)).replace("{revision}", String(plan.revision))}
+            </p>
             <ul className="tw-rail-plain">
               {plan.items.map(item => <li key={item.id}>{item.id} · {item.title}</li>)}
             </ul>
@@ -1169,8 +1285,8 @@ function OverviewTab({
           </Field>
           <Field label={copy.execution}>
             <Select value={execution} onChange={value => setExecution(value as "normal" | "vibe")}>
-              <option value="normal">normal</option>
-              <option value="vibe">vibe</option>
+              <option value="normal">{copy.modeNormal}</option>
+              <option value="vibe">{copy.modeVibe}</option>
             </Select>
           </Field>
           <button
@@ -1220,10 +1336,10 @@ function OverviewTab({
               const progress = bootstrapProgress(run);
               return (
                 <li key={run.runId}>
-                  <span className={statusClass(run.status)}>{run.status}</span>
+                  <span className={statusClass(run.status)}>{copy[bootstrapRunStatusKey(run.status)]}</span>
                   <code>{run.runId}</code>
                   <span className="tw-hint">
-                    {run.mode} · {progress.done}/{progress.total}
+                    {copy[bootstrapModeKey(run.mode)]} · {progress.done}/{progress.total}
                   </span>
                   {run.error ? <span className="tw-error-text">{run.error}</span> : null}
                   <button
@@ -1402,7 +1518,7 @@ function OnboardingPanel({
           <ol className="tw-steps">
             {plan.plan.steps.map(step => (
               <li key={step.stepId}>
-                <span className={statusClass(step.status)}>{step.status}</span>
+                <span className={statusClass(step.status)}>{copy[bootstrapStepStatusKey(step.status)]}</span>
                 <code>{step.kind}</code> {step.description}
               </li>
             ))}
@@ -1418,7 +1534,7 @@ function OnboardingPanel({
               const progress = bootstrapProgress(run);
               return (
                 <li key={run.runId}>
-                  <span className={statusClass(run.status)}>{run.status}</span>
+                  <span className={statusClass(run.status)}>{copy[bootstrapRunStatusKey(run.status)]}</span>
                   <code>{run.runId}</code>
                   <span className="tw-hint">
                     {progress.done}/{progress.total}
@@ -1447,6 +1563,7 @@ function TasksTab({
   busy: boolean;
   perform: (action: () => Promise<unknown>, ok: string) => Promise<void>;
   labelFor: (id: string | null) => string;
+  locale: string;
 }) {
   const [filter, setFilter] = useState<"all" | TeamTaskStatus>("all");
   const [selected, setSelected] = useState<string>("");
@@ -1622,7 +1739,7 @@ function TasksTab({
               <option value="all">{copy.all}</option>
               {TASK_STATUSES.map(status => (
                 <option key={status} value={status}>
-                  {status}
+                  {copy[taskStatusKey(status)]}
                 </option>
               ))}
             </Select>
@@ -1640,10 +1757,12 @@ function TasksTab({
                       className={`tw-task-row${selectedView?.task.id === view.task.id ? " active" : ""}`}
                       onClick={() => setSelected(view.task.taskKey)}
                     >
-                      <span className={statusClass(view.task.status)}>{view.task.status}</span>
+                      <span className={statusClass(view.task.status)}>{copy[taskStatusKey(view.task.status)]}</span>
                       <span className="tw-task-key">{view.task.taskKey}</span>
                       <span className="tw-task-title">{view.task.title}</span>
-                      <span className={`tw-lease ${lease.state}`}>{lease.state}</span>
+                      <span className={`tw-lease ${lease.state}`}>
+                        {lease.state === "live" ? copy.leaseLive : lease.state === "expired" ? copy.leaseExpired : "—"}
+                      </span>
                     </button>
                   </li>
                 );
@@ -1659,7 +1778,7 @@ function TasksTab({
               <dl className="tw-detail">
                 <dt>{copy.status}</dt>
                 <dd>
-                  <span className={statusClass(selectedView.task.status)}>{selectedView.task.status}</span>
+                  <span className={statusClass(selectedView.task.status)}>{copy[taskStatusKey(selectedView.task.status)]}</span>
                 </dd>
                 <dt>{copy.pm}</dt>
                 <dd>{labelFor(selectedView.task.assignedPmId)}</dd>
@@ -1672,7 +1791,7 @@ function TasksTab({
 									<span
 										className={`tw-lease ${teamLeaseInfo(selectedView.task, Math.floor(Date.now() / 1000)).state}`}
 									>
-                    {formatLease(selectedView.task, "en")}
+                    {formatLease(selectedView.task, locale, copy)}
                   </span>
                 </dd>
               </dl>
@@ -2000,7 +2119,7 @@ function RoomsTab({
                     onClick={() => setRoomName(room.name)}
                   >
                     <span className="tw-room-name">#{room.name}</span>
-                    <span className={`tw-kind kind-${room.kind}`}>{room.kind}</span>
+                    <span className={`tw-kind kind-${room.kind}`}>{copy[roomKindKey(room.kind)]}</span>
                     <span className="tw-hint">
                       {room.memberCount} · {room.lastSeq === null ? "—" : `#${room.lastSeq}`}
                     </span>
@@ -2016,15 +2135,15 @@ function RoomsTab({
             <>
               <div className="tw-toolbar">
                 <h3>#{selectedRoom.name}</h3>
-                <span className={`tw-kind kind-${selectedRoom.kind}`}>{selectedRoom.kind}</span>
+                <span className={`tw-kind kind-${selectedRoom.kind}`}>{copy[roomKindKey(selectedRoom.kind)]}</span>
                 {selectedRoom.pmId ? <span className="tw-hint">PM {labelFor(selectedRoom.pmId)}</span> : null}
               </div>
               <div className="tw-action-row">
                 <Field label={copy.kind}>
                   <Select value={kindDraft} onChange={value => setKindDraft(value as TeamRoomKind)}>
-                    <option value="coordination">coordination</option>
-                    <option value="pm">pm</option>
-                    <option value="room">room</option>
+                    <option value="coordination">{copy.roomKindCoordination}</option>
+                    <option value="pm">{copy.roomKindPm}</option>
+                    <option value="room">{copy.roomKindRoom}</option>
                   </Select>
                 </Field>
                 {kindDraft === "pm" ? (

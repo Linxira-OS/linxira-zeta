@@ -8,6 +8,7 @@ import { AuthStorage, SqliteAuthCredentialStore } from "@linxiraos/pi-ai";
 import type { Model } from "@linxiraos/pi-ai";
 import { buildModel } from "@linxiraos/pi-catalog/build";
 import { resetSettingsForTest, Settings } from "@linxiraos/zeta/config/settings";
+import { currentLanguage, setLanguage } from "../src/i18n";
 import type { ModelRegistry } from "@linxiraos/zeta/config/model-registry";
 import type { ExtensionUIContext } from "@linxiraos/zeta/extensibility/extensions";
 import { cfgExtensions } from "@linxiraos/zeta/extensibility/settings";
@@ -715,6 +716,36 @@ describe("ACP agent", () => {
 		await harness.agent.loadSession({ sessionId: created.sessionId, cwd: harness.cwdA, mcpServers: [] });
 		expect(harness.sessions.at(-1)?.sessionId).toBe(continued);
 		await harness.agent.dispose();
+	});
+
+	it("advertises the UI language and applies it to the live session", async () => {
+		setLanguage("en");
+		const harness = await createHarness();
+		try {
+			const created = await harness.agent.newSession({ cwd: harness.cwdA, mcpServers: [] });
+			const language = created.configOptions?.find(option => option.id === "language");
+			expect(language).toMatchObject({ type: "select", currentValue: "en" });
+
+			await harness.agent.setSessionConfigOption({
+				sessionId: created.sessionId,
+				configId: "language",
+				value: "zh",
+			});
+			expect(currentLanguage()).toBe("zh");
+			const update = harness.updates.findLast(
+				notification =>
+					notification.sessionId === created.sessionId &&
+					notification.update.sessionUpdate === "config_option_update",
+			);
+			const updatedLanguage =
+				update?.update.sessionUpdate === "config_option_update"
+					? update.update.configOptions.find(option => option.id === "language")
+					: undefined;
+			expect(updatedLanguage).toMatchObject({ type: "select", currentValue: "zh" });
+		} finally {
+			setLanguage("en");
+			await harness.agent.dispose();
+		}
 	});
 
 	it("supports multiple live ACP sessions with model and lifecycle handlers", async () => {

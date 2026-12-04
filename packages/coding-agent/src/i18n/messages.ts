@@ -1334,6 +1334,9 @@ export interface Messages {
 	adshPreviewEffective: string;
 	adshSuggestions: string;
 	adshSaveHint: string;
+	slashSourceBundled: string;
+	slashSourceUser: string;
+	slashSourceProject: string;
 	adshSourceProject: string;
 	adshSourceUser: string;
 	adshSourceBundled: string;

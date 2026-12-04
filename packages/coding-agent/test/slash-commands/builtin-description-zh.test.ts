@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it } from "bun:test";
 import { setLanguage } from "../../src/i18n";
-import { BUILTIN_SLASH_COMMANDS_INTERNAL } from "../../src/slash-commands/builtin-registry";
+import { BUILTIN_SLASH_COMMAND_DEFS, BUILTIN_SLASH_COMMANDS_INTERNAL } from "../../src/slash-commands/builtin-registry";
 import { resolveCommandDescription } from "../../src/slash-commands/helpers/description";
 import { BUILTIN_DESCRIPTION_ZH } from "../../src/slash-commands/helpers/description-zh";
 
@@ -34,5 +34,12 @@ describe("builtin slash descriptions", () => {
 		expect(resolveCommandDescription(description, `${parent.name} ${subcommand.name}`)).toBe("");
 		setLanguage("en");
 		expect(resolveCommandDescription(description, `${parent.name} ${subcommand.name}`)).toBe(description);
+	});
+
+	it("does not list hidden builtins in the TUI picker", () => {
+		const listed = new Set(BUILTIN_SLASH_COMMAND_DEFS.map(command => command.name));
+		expect(listed.has("initzetateam")).toBe(false);
+		expect(listed.has("teamworker")).toBe(false);
+		expect(listed.has("team")).toBe(true);
 	});
 });

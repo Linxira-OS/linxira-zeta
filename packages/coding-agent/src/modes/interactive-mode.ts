@@ -547,6 +547,11 @@ const SUBAGENT_ACTIVITY_ACT = "subagents.activity=";
 const ASK_COMPOSER_HINT = "↑ answer the questions above, or type here to skip them";
 /** Tern's placeholder while an ask waits above the composer. */
 const NATIVE_ASK_PLACEHOLDER = "Answer above, or type here to skip the questions";
+/** Localized source suffix for a custom slash command in the picker. */
+function slashCommandSource(source: "bundled" | "user" | "project"): string {
+	return source === "bundled" ? M.slashSourceBundled : source === "user" ? M.slashSourceUser : M.slashSourceProject;
+}
+
 /** Slash-command type glyph for the autocomplete icon column; none under ASCII symbols. */
 function slashCommandIcon(name: string): string | undefined {
 	const symbols = currentTheme().symbols;
@@ -2603,7 +2608,7 @@ export class InteractiveMode implements InteractiveModeContext {
 			const complete = loaded.command.getArgumentCompletions?.bind(loaded.command);
 			return {
 				name: loaded.command.name,
-				description: `${resolveCommandDescription(loaded.command.description)} (${loaded.source})`,
+				description: `${resolveCommandDescription(loaded.command.description)} (${slashCommandSource(loaded.source)})`,
 				icon: slashCommandIcon(loaded.path.startsWith("mcp:") ? "mcp" : "prompt"),
 				iconName: loaded.path.startsWith("mcp:") ? "mcp" : "prompt",
 				getArgumentCompletions: complete && (prefix => complete(prefix, this.sessionManager.getCwd())),

@@ -58,6 +58,8 @@ import { getSessionSlashCommands } from "../../extensibility/extensions/get-comm
 import { parseSkillInvocation } from "../../extensibility/skills";
 import { PYTHON_KERNEL_CANCEL_BUDGET_MS } from "../../eval/py/kernel";
 import { MCPManager } from "../../mcp/manager";
+import { currentLanguage, setLanguage } from "../../i18n";
+import { cfgLanguage } from "../../zeta-settings";
 import { reconnectMcpManagerServer } from "../../mcp/oauth-reauth";
 import type { MCPServerConfig } from "../../mcp/types";
 import { loadAllExtensions } from "../../modes/components/extensions/state-manager";
@@ -127,6 +129,7 @@ const OTHER_SUFFIX = "__other";
 const MODE_CONFIG_ID = "mode";
 const MODEL_CONFIG_ID = "model";
 const THINKING_CONFIG_ID = "thinking";
+const LANGUAGE_CONFIG_ID = "language";
 const THINKING_OFF = "off";
 const SESSION_PAGE_SIZE = 50;
 const SPEECH_MODELS_LIST_METHOD = "speech.models.list";
@@ -1192,6 +1195,14 @@ export class AcpAgent implements Agent {
 			case THINKING_CONFIG_ID:
 				this.#setThinkingLevelById(record.session, params.value);
 				break;
+			case LANGUAGE_CONFIG_ID: {
+				if (params.value !== "en" && params.value !== "zh") {
+					throw new Error(`Unsupported language: ${params.value}`);
+				}
+				record.session.settings.writeValue(cfgLanguage, params.value, "global");
+				setLanguage(params.value);
+				break;
+			}
 			default:
 				throw new Error(`Unknown ACP config option: ${params.configId}`);
 		}
@@ -2482,6 +2493,17 @@ export class AcpAgent implements Agent {
 				session.model?.reasoning ? this.#getConfiguredThinkingLevel(session) : undefined,
 			),
 			options: this.#buildThinkingOptions(session),
+		});
+		configOptions.push({
+			id: LANGUAGE_CONFIG_ID,
+			name: "Language",
+			category: "language",
+			type: "select",
+			currentValue: currentLanguage(),
+			options: [
+				{ value: "en", name: "English" },
+				{ value: "zh", name: "中文" },
+			],
 		});
 		return configOptions;
 	}

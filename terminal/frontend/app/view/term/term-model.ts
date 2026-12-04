@@ -891,7 +891,15 @@ export class TermViewModel implements ViewModel {
         fullMenu.push({
             label: `${t("terminal.language")}: ${locale === "zh-CN" ? t("terminal.languageZh") : t("terminal.languageEn")}`,
             click: () => {
-                setLocale(getLocale() === "zh-CN" ? "en" : "zh-CN");
+                const next = getLocale() === "zh-CN" ? "en" : "zh-CN";
+                setLocale(next);
+                // Terminal and the agent are separate processes; keep the live ACP
+                // session in sync and persist the choice globally for new panes.
+                fireAndForget(() =>
+                    services.AgentService.SetConfigOption(this.blockId, "language", next === "zh-CN" ? "zh" : "en").catch(
+                        () => undefined
+                    )
+                );
             },
         });
         fullMenu.push({ type: "separator" });

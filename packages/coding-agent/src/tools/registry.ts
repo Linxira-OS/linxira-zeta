@@ -71,6 +71,8 @@ import { isIrcEnabled } from "../irc/messaging";
 import { FindTool, isFindEnabled } from "./jfind";
 import { LearnTool } from "./learn";
 import { ManageSkillTool } from "./manage-skill";
+import { LocalRoomPostTool, LocalRoomReadTool, LocalRoomReplyTool } from "./local-rooms";
+import { ImControlTool } from "./im-control";
 import { MemoryEditTool } from "./memory-edit";
 import { MemoryRecallTool } from "./memory-recall";
 import { MemoryReflectTool } from "./memory-reflect";
@@ -659,6 +661,10 @@ export const BUILTIN_TOOLS: Record<BuiltinToolName, ToolFactory> = {
 	reflect: MemoryReflectTool.createIf,
 	learn: LearnTool.createIf,
 	manage_skill: ManageSkillTool.createIf,
+	local_room_read: s => new LocalRoomReadTool(s),
+	local_room_post: s => new LocalRoomPostTool(s),
+	local_room_reply: s => new LocalRoomReplyTool(s),
+	im_control: s => new ImControlTool(s),
 };
 
 export const HIDDEN_TOOLS: Record<HiddenToolName, ToolFactory> = {
@@ -893,6 +899,8 @@ async function buildBuiltinToolPlan(
 			);
 		}
 		if (name === "tracking_update") return cfgTrackingEnabled.get(session.settings);
+		if (name.startsWith("local_room_")) return true;
+		if (name === "im_control") return session.imControl !== undefined;
 		if (name === "task") return canUseTaskTool(session);
 		return true;
 	};
