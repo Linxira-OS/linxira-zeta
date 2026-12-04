@@ -26,6 +26,7 @@ export type AcpPanelConfig = {
     model: AcpConfigOption | null;
     thinking: AcpConfigOption | null;
     mode: AcpConfigOption | null;
+    language: AcpConfigOption | null;
 };
 
 export const EMPTY_ACP_PANEL_CONFIG: AcpPanelConfig = {
@@ -33,11 +34,13 @@ export const EMPTY_ACP_PANEL_CONFIG: AcpPanelConfig = {
     model: null,
     thinking: null,
     mode: null,
+    language: null,
 };
 
 // Config ids advertised by zetacode's ACP server (pkg/acp/types.go).
 export const ACP_CONFIG_MODEL = "model";
 export const ACP_CONFIG_THINKING = "thinking";
+export const ACP_CONFIG_LANGUAGE = "language";
 
 type ConfigDataLike = {
     sessionid?: unknown;
@@ -101,7 +104,16 @@ export function acpPanelConfigFrom(options: AcpConfigOption[], sessionId: string
         model: findAcpConfigOption(options, ACP_CONFIG_MODEL),
         thinking: findAcpConfigOption(options, ACP_CONFIG_THINKING),
         mode: findAcpConfigOption(options, "mode"),
+        language: findAcpConfigOption(options, ACP_CONFIG_LANGUAGE),
     };
+}
+
+/**
+ * The agent's current language wire value (`en` / `zh`) from a raw
+ * `configoptions` payload, or null when the payload carries no language option.
+ */
+export function acpConfigLanguage(raw: unknown): string | null {
+    return findAcpConfigOption(parseAcpConfigOptions(raw), ACP_CONFIG_LANGUAGE)?.currentValue ?? null;
 }
 
 /**

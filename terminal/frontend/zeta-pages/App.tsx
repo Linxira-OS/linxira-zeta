@@ -8,6 +8,7 @@
  * A `#zeta-pair=` fragment is consumed by `main.tsx` before this mounts.
  */
 import { useCallback, useEffect, useMemo, useState } from "react";
+import { isLocale } from "../i18n";
 import { hostErrorMessage } from "./hostError";
 import { pickLocale, useI18n } from "./i18n";
 import { ModelsPage } from "./ModelsPage";
@@ -230,7 +231,10 @@ export function App({ client, pairCode }: { client: StudioWebClient; pairCode: s
 					className="zp-locale"
 					aria-label={t("teamPages.nav.language")}
 					value={locale}
-					onChange={event => setLocale(event.target.value === "zh-CN" ? "zh-CN" : "en")}
+					onChange={event => {
+						const next = event.target.value;
+						if (isLocale(next)) setLocale(next);
+					}}
 				>
 					<option value="en">English</option>
 					<option value="zh-CN">中文</option>

@@ -2113,9 +2113,9 @@ function RoomsTab({
           </Field>
           <Field label={copy.kind}>
             <Select value={newKind} onChange={value => setNewKind(value as TeamRoomKind)}>
-              <option value="coordination">coordination</option>
-              <option value="pm">pm</option>
-              <option value="room">room</option>
+              <option value="coordination">{copy.roomKindCoordination}</option>
+              <option value="pm">{copy.roomKindPm}</option>
+              <option value="room">{copy.roomKindRoom}</option>
             </Select>
           </Field>
           {newKind === "pm" ? (

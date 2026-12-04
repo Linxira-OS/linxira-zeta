@@ -167,7 +167,6 @@ export interface Messages {
 	// provider setup (standalone command entry)
 	setupProviderUnavailable: string; // "Provider setup is unavailable."
 	// slash command descriptions
-	cmdEnglish: string; // English
 	cmdSetTheCLIDisplayLanguage: string; // Set the CLI display language
 	cmdSkills: string; // Search, install, and update skills from the skills registry
 	cmdReloadSkills: string; // Rediscover skills and inject newly assigned engineer skills

@@ -58,7 +58,7 @@ import { getSessionSlashCommands } from "../../extensibility/extensions/get-comm
 import { parseSkillInvocation } from "../../extensibility/skills";
 import { PYTHON_KERNEL_CANCEL_BUDGET_MS } from "../../eval/py/kernel";
 import { MCPManager } from "../../mcp/manager";
-import { currentLanguage, setLanguage } from "../../i18n";
+import { currentLanguage, LANGUAGE_TAGS, languageLabel, resolveLanguageTag, setLanguage } from "../../i18n";
 import { cfgLanguage } from "../../zeta-settings";
 import { reconnectMcpManagerServer } from "../../mcp/oauth-reauth";
 import type { MCPServerConfig } from "../../mcp/types";
@@ -1196,11 +1196,12 @@ export class AcpAgent implements Agent {
 				this.#setThinkingLevelById(record.session, params.value);
 				break;
 			case LANGUAGE_CONFIG_ID: {
-				if (params.value !== "en" && params.value !== "zh") {
-					throw new Error(`Unsupported language: ${params.value}`);
+				const tag = resolveLanguageTag(params.value);
+				if (!tag) {
+					throw new Error(`Unsupported language: ${params.value} (supported: ${LANGUAGE_TAGS.join(", ")})`);
 				}
-				record.session.settings.writeValue(cfgLanguage, params.value, "global");
-				setLanguage(params.value);
+				record.session.settings.writeValue(cfgLanguage, tag, "global");
+				setLanguage(tag);
 				break;
 			}
 			default:
@@ -2500,10 +2501,7 @@ export class AcpAgent implements Agent {
 			category: "language",
 			type: "select",
 			currentValue: currentLanguage(),
-			options: [
-				{ value: "en", name: "English" },
-				{ value: "zh", name: "中文" },
-			],
+			options: LANGUAGE_TAGS.map(tag => ({ value: tag, name: languageLabel(tag) })),
 		});
 		return configOptions;
 	}

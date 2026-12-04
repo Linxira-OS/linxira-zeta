@@ -123,7 +123,6 @@ export const en = {
 	setupThemeSwatchError: "error",
 	setupThemeSwatchAccent: "accent",
 	setupProviderUnavailable: "Provider setup is unavailable.",
-	cmdEnglish: "English",
 	cmdSetTheCLIDisplayLanguage: "Set the CLI display language",
 	statusImagePasteIsNotSupportedInThisPrompt: "Image paste is not supported in this prompt",
 	statusLocalExecutionIsHostOnlyDuringACollabSession: "Local execution is host-only during a collab session",
