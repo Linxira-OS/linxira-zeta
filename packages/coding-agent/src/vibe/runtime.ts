@@ -29,6 +29,12 @@ import { isRecord, logger, prompt, Snowflake } from "@linxiraos/pi-utils";
 import type { AsyncJob, AsyncJobManagerApi, AsyncJobOrigin, AsyncJobRunResult } from "../async/job-manager";
 import { validateAgentAccountPools } from "../config/account-pools";
 import { resolveAgentModelSelection } from "../config/model-resolver";
+import {
+	assignWorkerGoal,
+	clearWorkerGoal,
+	restoreWorkerGoalFromJournal,
+	workerGoalSnapshot,
+} from "../goals/worker-goal";
 import { removeLocalAgentScratch, sessionLocalProtocolOptions } from "../internal-urls";
 import { registerArtifactsDir } from "../internal-urls/registry-helpers";
 import { MCPManager } from "../mcp/manager";
@@ -36,6 +42,7 @@ import vibeTurnResultTemplate from "../prompts/tools/vibe-turn-result.md" with {
 import { AgentLifecycleManager, persistAgentTombstone } from "../registry/agent-lifecycle";
 import { type AgentRef, AgentRegistry, MAIN_AGENT_ID } from "../registry/agent-registry";
 import { registerPersistedSubagents, sessionFileBelongsToRoot } from "../registry/persisted-agents";
+import { isLocalAgentSession } from "../session/agent-session-handle";
 import { SessionManager, SessionPersistenceIndeterminateError } from "../session/session-manager";
 import { getBundledAgent } from "../task/agents";
 import {
@@ -63,7 +70,7 @@ import { ToolError } from "../tools/tool-errors";
 import type { EventBus } from "../utils/event-bus";
 import { calculateTokensPerSecond } from "../utils/token-rate";
 
-import { type VibeCli } from "../tools/details/vibe";
+import { type VibeCli, type VibeGoalOp, type VibeGoalOutcome } from "../tools/details/vibe";
 
 import { cfgTaskAgentAccountPools, cfgTaskAgentModelOverrides, cfgTaskEnableLsp } from "../task/settings";
 import { deliverPendingTeamRoomEvents, isActiveTeamScope, syncMembers } from "./team-rooms";
@@ -936,29 +943,37 @@ export class VibeSessionRegistry {
 		}
 		// Stable TV-wall ordering: spawn order, not activity order.
 		records.sort((a, b) => a.createdAt - b.createdAt);
-		return records.map(record => ({
-			id: record.id,
-			identity: record.identity,
-			cli: record.cli,
-			state: record.state,
-			killed: record.killed,
-			model: record.resolvedModel,
-			turns: record.turnCount,
-			queued: record.queue.length,
-			turnStartedAt: record.turn?.startedAt,
-			turnMessage: record.turn ? firstLine(record.turn.message, 80) : undefined,
-			currentTool: record.live?.currentTool,
-			currentToolArgs: record.live?.currentToolArgs ? firstLine(record.live.currentToolArgs, 60) : undefined,
-			lastIntent: record.live?.lastIntent ? firstLine(record.live.lastIntent, 80) : undefined,
-			trace: record.turn
-				? record.turn.trace
-						.slice(-6)
-						.map(entry => firstLine(`${entry.tool}${entry.args ? `(${entry.args})` : ""}`, TRACE_LINE_MAX))
-				: [],
-			outputTail: (record.live?.outputTail ?? []).map(line => firstLine(line, 100)),
-			lastActivity: record.lastActivity,
-			lastActivityAt: record.lastActivityAt,
-		}));
+		return records.map(record => {
+			// Read-only goal projection: the roster shows whether an assigned goal
+			// is active or complete without another control call. Parked workers
+			// have no live session here; `vibe_goal get` revives and reports them.
+			const liveSession = AgentRegistry.global().get(record.id)?.session;
+			const goalState = liveSession && isLocalAgentSession(liveSession) ? liveSession.getGoalModeState() : undefined;
+			return {
+				id: record.id,
+				identity: record.identity,
+				cli: record.cli,
+				state: record.state,
+				killed: record.killed,
+				model: record.resolvedModel,
+				turns: record.turnCount,
+				queued: record.queue.length,
+				turnStartedAt: record.turn?.startedAt,
+				turnMessage: record.turn ? firstLine(record.turn.message, 80) : undefined,
+				currentTool: record.live?.currentTool,
+				currentToolArgs: record.live?.currentToolArgs ? firstLine(record.live.currentToolArgs, 60) : undefined,
+				lastIntent: record.live?.lastIntent ? firstLine(record.live.lastIntent, 80) : undefined,
+				trace: record.turn
+					? record.turn.trace
+							.slice(-6)
+							.map(entry => firstLine(`${entry.tool}${entry.args ? `(${entry.args})` : ""}`, TRACE_LINE_MAX))
+					: [],
+				outputTail: (record.live?.outputTail ?? []).map(line => firstLine(line, 100)),
+				lastActivity: record.lastActivity,
+				lastActivityAt: record.lastActivityAt,
+				...(goalState?.goal ? { goal: { status: goalState.goal.status, enabled: goalState.enabled } } : {}),
+			};
+		});
 	}
 
 	#persistedIds(session: VibeParentSession, scope: VibeOwnerScope): Set<string> {
@@ -1412,6 +1427,71 @@ export class VibeSessionRegistry {
 		const manager = this.#manager(session);
 		const jobId = this.#registerTurnJob(session, manager, record, message, { first: false });
 		return { id: record.id, mode: "turn", jobId };
+	}
+
+	/**
+	 * Set, inspect, or clear the goal of a direct first-level worker by stable
+	 * worker id. Goal mode is entered on the worker's own session, journaled in
+	 * its child transcript, and restored when the worker is revived, so the
+	 * goal survives idle turns and park/revive. Only the owning parent session
+	 * can address its own direct workers; nested and foreign workers reject.
+	 */
+	async goal(
+		session: ToolSession,
+		args: { session: string; op: VibeGoalOp; objective?: string; tokenBudget?: number },
+	): Promise<VibeGoalOutcome> {
+		const scope = this.ownerScope(session);
+		const record = this.#record(scope, args.session);
+		if (record.killed || record.terminating || record.state === "dead") {
+			throw new ToolError(`Vibe session "${record.id}" is dead. Spawn a new one with vibe_spawn.`);
+		}
+		const ref = AgentRegistry.global().get(record.id);
+		if (ref && (ref.kind !== "sub" || ref.parentId !== record.ownerId)) {
+			throw new ToolError(
+				`Vibe session "${record.id}" is not a direct first-level worker of this session. A goal can only be assigned to a direct worker.`,
+			);
+		}
+		const registered = this.#registeredAgent(record);
+		if (!registered || registered.status === "aborted") {
+			throw new ToolError(`Vibe session "${record.id}" no longer resolves to this parent session.`);
+		}
+		const live = await AgentLifecycleManager.global().ensureLive(record.id);
+		if (
+			!isLocalAgentSession(live) ||
+			typeof live.sessionManager?.buildSessionContext !== "function" ||
+			typeof live.getGoalModeState !== "function" ||
+			typeof live.enterGoalMode !== "function" ||
+			typeof live.exitGoalMode !== "function"
+		) {
+			throw new ToolError(
+				`Vibe session "${record.id}" does not expose goal control on this thread; only locally homed worker sessions can carry a goal.`,
+			);
+		}
+		await restoreWorkerGoalFromJournal(live);
+		let goalState = live.getGoalModeState();
+		let goal = goalState?.goal ?? null;
+		if (args.op === "set") {
+			const objective = args.objective?.trim();
+			if (!objective) throw new ToolError("objective is required when op=set");
+			goalState = await assignWorkerGoal(live, { objective, tokenBudget: args.tokenBudget });
+			goal = goalState.goal;
+		} else if (args.op === "clear") {
+			goal = await clearWorkerGoal(live);
+			goalState = live.getGoalModeState();
+		}
+		const snapshot = workerGoalSnapshot(goalState);
+		return {
+			id: record.id,
+			op: args.op,
+			// `clear` reports the dropped record so the director can name what it removed.
+			goal: args.op === "clear" ? goal : snapshot.goal,
+			enabled: snapshot.enabled,
+			active: snapshot.active,
+			complete: snapshot.complete,
+			...(snapshot.mode ? { mode: snapshot.mode } : {}),
+			remainingTokens: snapshot.remainingTokens,
+			turnInFlight: record.turn !== undefined,
+		};
 	}
 
 	/**
@@ -1943,6 +2023,20 @@ export class VibeSessionRegistry {
 		};
 	}
 
+	/**
+	 * Reconcile a revived worker's journaled goal onto its live session. A
+	 * local worker session is restored before its next turn so goal context and
+	 * continuation state do not silently vanish when an idle worker parks.
+	 */
+	async #restoreGoalForWorkerTurn(record: VibeRecord): Promise<void> {
+		if (record.killed || record.terminating || record.state === "dead") return;
+		const ref = this.#registeredAgent(record);
+		if (!ref) return;
+		const live = ref.session ?? (await AgentLifecycleManager.global().ensureLive(record.id));
+		if (!isLocalAgentSession(live) || typeof live.sessionManager?.buildSessionContext !== "function") return;
+		await restoreWorkerGoalFromJournal(live);
+	}
+
 	/** Register one background job that runs a single worker turn and self-delivers its result. */
 	#registerTurnJob(
 		session: ToolSession,
@@ -2013,6 +2107,10 @@ export class VibeSessionRegistry {
 						signal,
 					);
 					try {
+						// A revived worker starts a fresh AgentSession; reconcile its
+						// journaled goal before the executor builds the turn request so
+						// the active goal prompt lands in this turn.
+						if (!options.first) await this.#restoreGoalForWorkerTurn(record);
 						const result = options.first
 							? await runSubprocess(await this.#buildSpawnOptions(session, record, message, signal, onProgress))
 							: await runSubagentFollowUpTurn({
