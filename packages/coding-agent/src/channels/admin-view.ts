@@ -13,6 +13,7 @@
  */
 
 import { isRecord } from "@linxiraos/pi-utils";
+import { imRoomModeLabel, type ImRoomMode } from "./im-config";
 
 export interface AdminInstance {
 	id: string;
@@ -40,6 +41,8 @@ export interface AdminBinding {
 	agentProfileId?: string;
 	sessionId: string;
 	role: "answer" | "mention" | "observe";
+	room?: ImRoomMode;
+	roomDisplay?: string;
 	targetDisplay?: string;
 	needsReview?: boolean;
 	targetAvailable?: boolean;
@@ -136,6 +139,7 @@ export function parseAdminBindings(config: unknown): AdminBinding[] | null {
 		const userId = text(entry.userId);
 		const agentProfileId = text(entry.agentProfileId);
 		const display = targetLabel(target);
+		const room = entry.room === "team" || entry.room === "mains" ? (entry.room as ImRoomMode) : undefined;
 		const reason = text(target?.reason);
 		rows.push({
 			instanceId,
@@ -145,6 +149,9 @@ export function parseAdminBindings(config: unknown): AdminBinding[] | null {
 			...(agentProfileId !== undefined ? { agentProfileId } : {}),
 			sessionId,
 			role: entry.role === "observe" ? "observe" : entry.role === "mention" ? "mention" : "answer",
+			...(room !== undefined
+				? { room, roomDisplay: imRoomModeLabel(room) }
+				: { roomDisplay: imRoomModeLabel(undefined) }),
 			...(display !== undefined ? { targetDisplay: display } : {}),
 			...(entry.needsReview === true ? { needsReview: true } : {}),
 			...(typeof target?.available === "boolean" ? { targetAvailable: target.available } : {}),
@@ -232,7 +239,7 @@ export function formatChannelsAdmin(snapshot: ChannelsAdminSnapshot, zh = false)
 					? ` !${binding.targetReason ?? "target-unavailable"}`
 					: "";
 		lines.push(
-			`  ${pad(binding.instanceId, 14)}${pad(binding.chatId, 18)}${pad(binding.role, 8)}${pad(binding.agentProfileId ?? "—", 16)}${pad(binding.sessionId, 16)}${binding.targetDisplay ?? "—"}${review}`,
+			`  ${pad(binding.instanceId, 14)}${pad(binding.chatId, 18)}${pad(binding.role, 8)}${pad(binding.roomDisplay ?? "Main only", 13)}${pad(binding.agentProfileId ?? "—", 16)}${pad(binding.sessionId, 16)}${binding.targetDisplay ?? "—"}${review}`,
 		);
 	}
 	if (snapshot.targets.length > 0) {

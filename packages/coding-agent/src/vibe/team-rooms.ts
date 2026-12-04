@@ -11,7 +11,7 @@ import { RoomDeliveryCoordinator } from "../rooms/delivery";
 import { RoomError } from "../rooms/errors";
 import { RoomService, extractRoomMentions } from "../rooms/service";
 import { createAgentRoomDeliveryPort, resetRoomRuntimeForTests, roomRuntime } from "../rooms/transport";
-import type { Room, RoomEvent, RoomEventKind, RoomMember } from "../rooms/types";
+import type { Room, RoomActor, RoomEvent, RoomEventKind, RoomMember } from "../rooms/types";
 export { isTeamRoomId } from "../rooms/types";
 import type { VibeOwnerScope } from "./runtime";
 
@@ -96,6 +96,68 @@ export interface TeamRoomPostResult {
 	readonly room: TeamRoomName;
 	readonly event: TeamRoomEventView;
 	readonly deliveries: readonly TeamRoomDeliveryView[];
+}
+
+/**
+ * One visible room event authored by a room member. Host-authored inbound IM
+ * events are not published: they already came from the bound chat, so echoing
+ * them back would duplicate the user's own message.
+ */
+export interface TeamRoomEventNotice {
+	readonly owner: TeamRoomOwner;
+	readonly room: TeamRoomName;
+	/** Who authored the event: the room main, a direct worker, or a peer main. */
+	readonly senderRole: "main" | "worker" | "peer";
+	readonly event: TeamRoomEventView;
+}
+
+export type TeamRoomEventListener = (notice: TeamRoomEventNotice) => void;
+
+const teamRoomEventListeners = new Set<TeamRoomEventListener>();
+
+/**
+ * Observe visible room events for outbound IM mirroring. The listener is
+ * synchronous and must not throw; delivery is the caller's async concern.
+ * Returns an unsubscribe function owned by the subscriber.
+ */
+export function subscribeTeamRoomEvents(listener: TeamRoomEventListener): () => void {
+	teamRoomEventListeners.add(listener);
+	return () => {
+		teamRoomEventListeners.delete(listener);
+	};
+}
+
+function publishTeamRoomEvent(
+	owner: TeamRoomOwner,
+	room: TeamRoomName,
+	senderRole: TeamRoomEventNotice["senderRole"],
+	event: RoomEvent,
+): void {
+	const notice: TeamRoomEventNotice = { owner: normalizeOwner(owner), room, senderRole, event: eventView(event) };
+	teamRoomEventListeners.forEach(listener => {
+		try {
+			listener(notice);
+		} catch {
+			// A mirror must never fail the durable room append.
+		}
+	});
+}
+
+/**
+ * The sender roles a top-level IM mirror may see. A nested agent can never be
+ * a member, but membership can go stale between reconciliations; requiring the
+ * live direct-child relation keeps descendants out of the mirror.
+ */
+function mirrorSenderRole(
+	owner: TeamRoomOwner,
+	room: TeamRoomName,
+	senderId: string,
+): TeamRoomEventNotice["senderRole"] | undefined {
+	if (senderId === owner.ownerId) return "main";
+	if (room === "mains") return "peer";
+	const ref = AgentRegistry.global().get(senderId);
+	if (ref && (ref.kind !== "sub" || ref.parentId !== owner.ownerId)) return undefined;
+	return "worker";
 }
 
 export interface TeamRoomReadOptions {
@@ -459,6 +521,8 @@ async function appendAndDeliver(
 		return { event: { ...event, roundId: round.roundId }, round };
 	});
 	const deliveries = appended.round ? await deliverPendingTeamRoomEvents(owner, room) : [];
+	const senderRole = mirrorSenderRole(owner, room, senderId);
+	if (senderRole !== undefined) publishTeamRoomEvent(owner, room, senderRole, appended.event);
 	return { teamKey: teamKeyForScope(owner), room, event: eventView(appended.event), deliveries };
 }
 
@@ -547,7 +611,60 @@ async function drainTeamRoom(owner: TeamRoomOwner, room: TeamRoomName): Promise<
 	return deliveries;
 }
 
-/** Host-only provenance path; callers supply identity from the bound IM ingress, never tool params. */
+/** Host-authored provenance is rendered as the IM user, never as the main agent. */
+function hostActor(provenance: Readonly<Record<string, unknown>>): RoomActor {
+	const senderName = typeof provenance.senderName === "string" ? provenance.senderName.trim() : "";
+	const senderId = typeof provenance.senderId === "string" ? provenance.senderId.trim() : "";
+	return { kind: "user", id: "user", name: senderName || senderId || "IM user" };
+}
+
+/**
+ * Append one host-authored IM event with immutable provenance. `excludeOwner`
+ * keeps an explicit one-shot forward from re-notifying the main that already
+ * saw the message; an inbound room binding delivers to every member.
+ */
+async function appendHostEvent(
+	owner: TeamRoomOwner,
+	body: string,
+	provenance: Readonly<Record<string, unknown>>,
+	room: TeamRoomName,
+	options: { excludeOwner?: boolean } = {},
+): Promise<TeamRoomPostResult> {
+	const rooms = store();
+	const text = body.trim();
+	if (!text) throw new RoomError("A Team room message must not be empty");
+	const metadata = { ...provenance, source: "im" };
+	const appended = rooms.log.transaction(() => {
+		const target = requireActive(owner, room);
+		const event = rooms.log.appendEvent({
+			roomId: target.id,
+			kind: "user",
+			actor: hostActor(provenance),
+			body: text,
+			mentions: extractRoomMentions(text),
+			metadata,
+		});
+		const targets = rooms
+			.listMembers(target.id)
+			.filter(member => !(options.excludeOwner === true && member.memberId === owner.ownerId));
+		if (targets.length === 0) return { event };
+		const round = rooms.log.createRound(
+			target.id,
+			event.seq,
+			"parallel",
+			targets.map(member => member.memberId),
+		);
+		rooms.log.attachEventRound(target.id, event.seq, round.roundId);
+		return { event: { ...event, roundId: round.roundId }, round };
+	});
+	const deliveries = appended.round ? await deliverPendingTeamRoomEvents(owner, room) : [];
+	return { teamKey: teamKeyForScope(owner), room, event: eventView(appended.event), deliveries };
+}
+
+/**
+ * One-shot forwarding by an authenticated main. The caller already saw the IM
+ * message in its own turn, so the event is not delivered back to that main.
+ */
 export function postForwardedIm(
 	owner: TeamRoomOwner,
 	body: string,
@@ -555,8 +672,22 @@ export function postForwardedIm(
 	room: TeamRoomName = "team",
 ): Promise<TeamRoomPostResult> {
 	requireMain(owner.ownerId);
-	const text = `[IM ${String(provenance.platform)} instance=${String(provenance.instance)} chat=${String(provenance.chatId)} message=${String(provenance.messageId)}]\n${body}`;
-	return appendAndDeliver(owner, owner.ownerId, text, room, provenance);
+	return appendHostEvent(owner, body, provenance, room, { excludeOwner: true });
+}
+
+/**
+ * Inbound IM ingress for a room-bound chat: append the user's message with
+ * immutable provenance and deliver it to the room's main and direct workers.
+ * The IM user is the actor; the main is a recipient, not the author.
+ */
+export function postImIngress(
+	owner: TeamRoomOwner,
+	body: string,
+	provenance: Readonly<Record<string, unknown>>,
+	room: TeamRoomName = "team",
+): Promise<TeamRoomPostResult> {
+	requireMain(owner.ownerId);
+	return appendHostEvent(owner, body, provenance, room);
 }
 
 /** Resolve a reserved room for an authenticated tool caller; caller identity is host supplied. */

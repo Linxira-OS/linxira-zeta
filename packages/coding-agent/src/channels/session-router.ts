@@ -52,7 +52,15 @@ import {
 } from "../session/session-im";
 import { isImUserMessageMetadata, normalizeImMessageMetadata } from "../session/session-im";
 import { isRootAgentRef } from "../registry/agent-registry";
-import { postForwardedIm, type TeamRoomName, type TeamRoomPostResult } from "../vibe/team-rooms";
+import {
+	isActiveTeamScope,
+	postForwardedIm,
+	postImIngress,
+	subscribeTeamRoomEvents,
+	type TeamRoomEventNotice,
+	type TeamRoomName,
+	type TeamRoomPostResult,
+} from "../vibe/team-rooms";
 import { buildImSessionList, createImSessionSelectorState, type ImSessionListSnapshot } from "./im-session-selector";
 import { type AgentProfileOptions, loadImAgentProfilePersona, resolveImAgentProfileRuntime } from "../agent-profile";
 
@@ -108,6 +116,130 @@ export interface ImDeliveryContext {
 export interface ImSwitchControlRecord {
 	id: string;
 	metadata: ImSwitchControlMetadata;
+}
+
+/**
+ * The main-session facts an IM room binding needs. Structural so tests can
+ * exercise the routing decision without materializing an AgentSession.
+ */
+export interface ImRoomMainSession {
+	getAgentId(): string | undefined;
+	getTeamModeState(): { enabled: boolean } | undefined;
+	readonly sessionManager: {
+		getSessionId(): string;
+		getSessionFile(): string | null | undefined;
+	};
+}
+
+/** What one inbound room-binding delivery achieved. */
+export type ImRoomDeliveryResult =
+	| { ok: true; room: TeamRoomName; seq: number; deliveries: TeamRoomPostResult["deliveries"] }
+	| { ok: false; error: string };
+
+/**
+ * Route one inbound IM message into a room-bound main's active Team room.
+ * Team mode off, an inactive room scope, or a non-main target is an explicit
+ * error: there is no legacy relay/PM fallback. The IM user is the room actor;
+ * the main and its direct workers are recipients. Nested subagents are never
+ * members of the top-level room.
+ */
+export async function postImMessageToTeamRoom(options: {
+	binding: ImBinding;
+	session: ImRoomMainSession;
+	platform: string;
+	channelId: string;
+	peer: string;
+	body: string;
+	context?: ImDeliveryContext;
+}): Promise<ImRoomDeliveryResult> {
+	const room = options.binding.room;
+	if (!room) return { ok: false, error: "This binding is not bound to a Team room" };
+	const agentId = options.session.getAgentId();
+	const ref = agentId ? AgentRegistry.global().get(agentId) : undefined;
+	if (!agentId || !ref || !isRootAgentRef(ref)) {
+		return { ok: false, error: "A Team room binding requires a registered main session" };
+	}
+	if (!options.session.getTeamModeState()?.enabled) {
+		return {
+			ok: false,
+			error: "Team mode is off in the bound main session. Enable Team mode or set this chat to Main only.",
+		};
+	}
+	const owner = {
+		ownerId: agentId,
+		parentSessionId: options.session.sessionManager.getSessionId(),
+		parentSessionFile: options.session.sessionManager.getSessionFile() ?? null,
+	};
+	if (!isActiveTeamScope(owner)) {
+		return { ok: false, error: "The bound main session has no active Team room. Enter Team mode and retry." };
+	}
+	const messageId = options.context?.messageId ?? `${options.channelId}:${options.peer}:${Date.now().toString(36)}`;
+	const provenance = buildImUserMessageMetadata({
+		platform: options.platform,
+		instance: options.channelId,
+		chatId: options.peer,
+		...(options.context?.threadId ? { threadId: options.context.threadId } : {}),
+		...(options.context?.userId ? { senderId: options.context.userId } : {}),
+		...(options.context?.senderName ? { senderName: options.context.senderName } : {}),
+		messageId,
+		sentAt: options.context?.sentAt ?? Date.now(),
+		...(options.context?.attachments ? { attachments: options.context.attachments } : {}),
+		route: {
+			sessionId: options.binding.sessionId,
+			botSessionId: options.binding.sessionId,
+			bindingId: options.binding.id,
+			agentId: options.binding.agentProfileId,
+		},
+	});
+	try {
+		const result = await postImIngress(owner, options.body, { ...provenance }, room);
+		return { ok: true, room: result.room, seq: result.event.seq, deliveries: result.deliveries };
+	} catch (error) {
+		return { ok: false, error: error instanceof Error ? error.message : String(error) };
+	}
+}
+
+/** Stable chat-facing label for one mirrored room event. */
+export function formatTeamRoomMirror(notice: TeamRoomEventNotice): string {
+	const room = notice.room === "mains" ? "Main peers" : "Team";
+	return `[${room} · ${notice.event.senderName} (${notice.senderRole})] ${notice.event.body}`;
+}
+
+/** The live main-session facts outbound mirroring checks per binding. */
+export interface TeamRoomMirrorSession {
+	getAgentId(): string | undefined;
+	getTeamModeState(): { enabled: boolean } | undefined;
+	readonly sessionManager?: { getSessionId(): string } | undefined;
+}
+
+export interface TeamRoomMirrorTarget {
+	readonly binding: ImBinding;
+	readonly text: string;
+}
+
+/**
+ * Which IM chats mirror one room event. A binding matches only when it chose
+ * that room, is not observe-only, and its conversation is the live main
+ * session that owns the room. A worker's room reply appears once per matching
+ * chat and never as that worker's own assistant output.
+ */
+export function teamRoomMirrorTargets(
+	bindings: readonly ImBinding[],
+	notice: TeamRoomEventNotice,
+	sessionFor: (binding: ImBinding) => TeamRoomMirrorSession | undefined,
+): TeamRoomMirrorTarget[] {
+	if (notice.event.kind !== "agent") return [];
+	const targets: TeamRoomMirrorTarget[] = [];
+	for (const binding of bindings) {
+		if (binding.room !== notice.room || binding.role === "observe") continue;
+		const session = sessionFor(binding);
+		if (!session) continue;
+		if ((session.getAgentId() ?? "") !== notice.owner.ownerId) continue;
+		if (session.sessionManager?.getSessionId() !== notice.owner.parentSessionId) continue;
+		if (!session.getTeamModeState()?.enabled) continue;
+		targets.push({ binding, text: formatTeamRoomMirror(notice) });
+	}
+	return targets;
 }
 
 /** Read-only current target for a chat/thread/sender. */
@@ -345,6 +477,7 @@ export class SessionRouter {
 	>();
 	/** Cross-process agent roster; defaults to the mesh node plus this process's registry. */
 	readonly #listAgentTargets?: () => Promise<AgentTargetInfo[]> | AgentTargetInfo[];
+	readonly #teamRoomSubscription: () => void;
 	#stopping = false;
 
 	constructor(options: {
@@ -393,6 +526,7 @@ export class SessionRouter {
 		for (const entry of this.#webConfig.getWorkspaces()) {
 			this.#aliases.set(entry.alias, entry.path);
 		}
+		this.#teamRoomSubscription = subscribeTeamRoomEvents(notice => this.#onTeamRoomEvent(notice));
 	}
 
 	/** Registered workspace entries (alias + path), excluding the coordinator. */
@@ -1338,8 +1472,11 @@ export class SessionRouter {
 		// sessionId left by an older bot selection must not override it unless
 		// that session exists. A binding created just now from the instance
 		// profile is different: its default location (the main workspace) is a
-		// bot target and materializes below, never a silent relay.
+		// bot target and materializes below, never a silent relay. A room
+		// binding always materializes its main conversation: routing it to a
+		// workspace would silently bypass the room.
 		if (
+			!imBinding.room &&
 			!createdBinding &&
 			imBinding.target?.kind === "workspace" &&
 			imBinding.target.workspace !== COORDINATOR_ALIAS &&
@@ -2381,6 +2518,24 @@ export class SessionRouter {
 			if (!handle) return { ok: false, error: `Bot session "${id}" did not start` };
 		}
 		const binding = this.#webConfig.findImBinding(channelId, peer, context);
+		if (binding?.room && binding.sessionId === id) {
+			// A room-bound chat never becomes a normal user turn in the main.
+			// The room log is the durable destination; delivery to the main and
+			// its direct workers is the room's job.
+			const result = await postImMessageToTeamRoom({
+				binding,
+				session: handle.session,
+				platform: binding.platform,
+				channelId,
+				peer,
+				body,
+				context,
+			});
+			if (!result.ok) return result;
+			this.#botLastChat.set(id, { channelId, peer });
+			await this.#rememberBotChat(id, channelId, peer);
+			return { ok: true };
+		}
 		const lang = (await this.languageFor(channelId, peer, context)) ?? handle.entry.lang;
 		if (lang) this.#applyLanguageToSession(handle.session, lang);
 		this.#botLastChat.set(id, { channelId, peer });
@@ -2688,10 +2843,36 @@ export class SessionRouter {
 		return null;
 	}
 
+	/**
+	 * Mirror one visible top-level room event to every IM chat whose binding
+	 * selected that room. Only the room main, its direct workers, and peer
+	 * mains reach this hook; host IM ingress and nested agents never do. A
+	 * worker's room reply therefore takes this one path and is never also sent
+	 * as a session assistant turn on the bound chat.
+	 */
+	#onTeamRoomEvent(notice: TeamRoomEventNotice): void {
+		const targets = teamRoomMirrorTargets(this.#webConfig.getImBindings(), notice, binding =>
+			binding.sessionId === "relay" ? this.#coordinator : this.#botSessions.get(binding.sessionId)?.session,
+		);
+		for (const { binding, text } of targets) {
+			const options: ChannelSendOptions | undefined = binding.threadId ? { threadId: binding.threadId } : undefined;
+			void this.#sendText(binding.instanceId, binding.chatId, text, options).catch(error => {
+				logger.warn("IM Team room mirror failed", {
+					instance: binding.instanceId,
+					chatId: binding.chatId,
+					room: notice.room,
+					seq: notice.event.seq,
+					error: error instanceof Error ? error.message : String(error),
+				});
+			});
+		}
+	}
+
 	/** Dispose every target session and drop listeners. */
 	async stopAll(): Promise<void> {
 		if (this.#stopping) return;
 		this.#stopping = true;
+		this.#teamRoomSubscription();
 		if (this.#activeRun) {
 			clearTimeout(this.#activeRun.timer);
 			this.#activeRun = null;
