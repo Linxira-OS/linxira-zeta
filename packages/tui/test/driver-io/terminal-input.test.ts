@@ -90,7 +90,7 @@ describe("ProcessTerminalInput lifecycle", () => {
 		expect(h.stdin.isRaw).toBe(true);
 		expect(h.stdin.paused).toBe(false);
 		const out = h.out();
-		expect(out.startsWith("\x1b[?2004h\x1b[?1l\x1b>")).toBe(true);
+		expect(out.startsWith("\x1b[?9001l\x1b[?2004h\x1b[?1l\x1b>")).toBe(true);
 		expect(out).not.toContain("\x1b[?1004h");
 		expect(out).toContain("\x1b[?u\x1b[c");
 		expect(out).toContain("\x1b]11;?\x07\x1b[c");
@@ -127,6 +127,8 @@ describe("ProcessTerminalInput lifecycle", () => {
 		await started;
 		h.writes.length = 0;
 		await h.input.stop();
+		// `?9001l` is cleared even though this process never enabled win32-input-mode.
+		expect(h.out()).toContain("\x1b[?9001l");
 		expect(h.out()).toContain("\x1b[?2004l\x1b[?5522l\x1b[?1006l\x1b[?1003l\x1b[?1000l\x1b[?1l\x1b>");
 		expect(h.stdin.isRaw).toBe(false);
 		expect(h.stdin.paused).toBe(true);
@@ -275,6 +277,61 @@ describe("ProcessTerminalInput keyboard negotiation", () => {
 		expect(h.out()).toContain("\x1b[?9001l\x1b[>1u");
 		h.feed("\x1b[13;2u");
 		expect(h.received.at(-1)).toMatchObject({ type: "key", key: { id: "shift+enter" } });
+	});
+
+	it("decodes a leaked win32 record (CJK IME text) without enabling the mode", () => {
+		const h = setup({ conpty: true, platform: "win32", nativeWindowsConsole: false });
+		void h.input.start();
+		h.feed("\x1b[231;0;20013;1;0;1_", "\x1b[231;0;25991;1;0;1_");
+		expect(h.received.map(event => (event.type === "key" ? event.key.text : event.type))).toEqual(["中", "文"]);
+	});
+
+	it("re-asserts raw, console, paste, mouse and keyboard modes on focus-in", async () => {
+		let enabled = 0;
+		const restored: number[] = [];
+		const h = setup({
+			conpty: true,
+			nativeWindowsConsole: true,
+			platform: "win32",
+			consoleMode: {
+				enable: () => {
+					enabled++;
+					return 0x1234;
+				},
+				restore: mode => restored.push(mode),
+			},
+		});
+		void h.input.start();
+		h.feed(DA1);
+		h.input.setMouse("click", true);
+		h.writes.length = 0;
+		h.stdin.isRaw = false;
+		h.feed("\x1b[I");
+		expect(h.stdin.isRaw).toBe(true);
+		expect(enabled).toBe(2);
+		const out = h.out();
+		expect(out).toContain("\x1b[?2004h");
+		expect(out).toContain("\x1b[?9001h");
+		expect(out).toContain("\x1b[?1004h");
+		expect(out).toContain("\x1b[?1000h\x1b[?1006h");
+		expect(h.received.at(-1)).toEqual({ type: "focus", focused: true });
+
+		// Idempotent: another focus-in asserts the same state and keeps the saved mode.
+		h.writes.length = 0;
+		h.feed("\x1b[I");
+		expect(h.stdin.isRaw).toBe(true);
+		expect(h.out()).toContain("\x1b[?9001h");
+		await h.input.stop();
+		expect(restored).toEqual([0x1234]);
+	});
+
+	it("re-asserts the kitty keyboard flags on focus-in", () => {
+		const h = setup();
+		void h.input.start();
+		h.feed(DA1, "\x1b[?1u");
+		h.writes.length = 0;
+		h.feed("\x1b[I");
+		expect(h.out()).toContain("\x1b[>5u");
 	});
 
 	it("requests win32-input-mode alongside modifyOtherKeys under WSL", () => {
@@ -584,7 +641,7 @@ describe("ProcessTerminalInput terminal quirks", () => {
 		const h = setup();
 		const done = h.input.start();
 		const out = h.out();
-		expect(out.startsWith("\x1b[?2004h\x1b[?1l\x1b>\x1b7\x1b[?7l\x1b[8m")).toBe(true);
+		expect(out.startsWith("\x1b[?9001l\x1b[?2004h\x1b[?1l\x1b>\x1b7\x1b[?7l\x1b[8m")).toBe(true);
 		// Every query of the batch sits between the guard's begin and end.
 		const end = out.indexOf("\x1b[28m\x1b[?7h\x1b8");
 		expect(end).toBeGreaterThan(out.lastIndexOf("\x1b[c"));

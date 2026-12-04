@@ -519,6 +519,21 @@ describe("InputDecoder: win32-input-mode records", () => {
 		expect(events.map(event => event.type)).toEqual(["key", "paste"]);
 	});
 
+	it("decodes a record from a host that leaked win32-input-mode", () => {
+		const { decoder, keys } = setup();
+		// No `decoder.win32 = true`: the host kept `?9001h` from a previous program and
+		// re-encodes CJK IME text as records; the record itself identifies the encoding.
+		decoder.process(record(231, 0, 0x4e2d, 1, 0));
+		decoder.process(record(231, 0, 0x6587, 1, 0));
+		expect(keys()).toEqual(["中", "文"]);
+		expect(decoder.win32).toBe(true);
+		// A later record split right after its ESC still waits for the rest (the tokenizer
+		// now expects records), instead of flushing ESC as a key.
+		decoder.process("\x1b");
+		decoder.process("[231;0;26085;1;0;1_");
+		expect(keys()).toEqual(["中", "文", "日"]);
+	});
+
 	it("still decodes direct terminal replies and keys while records are on", () => {
 		const { decoder, replies, keys } = win32();
 		decoder.process("\x1b[?1;2c\x1b[A");

@@ -70,7 +70,12 @@ export class InputDecoder {
 		this.#relay.kitty = active;
 	}
 
-	/** win32-input-mode is on: key records are decoded and their bytes re-tokenized. */
+	/**
+	 * win32-input-mode is on (paste bodies and split-record heads are decoded as records).
+	 * Complete key records are decoded even while this is off: a host that leaked
+	 * `CSI ? 9001 h` from a previous program keeps sending them, and dropping them
+	 * loses IME text.
+	 */
 	get win32(): boolean {
 		return this.#main.win32;
 	}
@@ -129,7 +134,12 @@ export class InputDecoder {
 	}
 
 	#classify(seq: string, direct: boolean): void {
-		if (direct && this.win32 && isWin32Record(seq)) {
+		// A leaked `?9001h` keeps the host encoding keys (CJK IME text included) as win32
+		// records even though we never enabled the mode: the record itself proves the encoding.
+		if (direct && isWin32Record(seq)) {
+			// A leaked mode keeps sending records, so let the tokenizer expect them too: a
+			// later record split after ESC/[ then waits for the rest instead of flushing keys.
+			if (!this.#kitty) this.win32 = true;
 			this.#recordBytes += this.#records.decode(seq);
 			if (!this.#processing) this.#flushRecords();
 			return;
