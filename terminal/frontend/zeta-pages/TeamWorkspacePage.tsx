@@ -75,6 +75,22 @@ type CopyKey =
   | "warnings"
   | "overview"
   | "onboarding"
+  | "existingTeamHint"
+  | "stepKindInitTeam"
+  | "stepKindAddPm"
+  | "stepKindAddRepoClone"
+  | "stepKindAddRepoLink"
+  | "stepKindBindRepo"
+  | "stepKindAddEngineer"
+  | "stepKindCreateRoom"
+  | "adoptExisting"
+  | "adoptExistingHint"
+  | "rollbackOnFailure"
+  | "pmListHint"
+  | "repoListHint"
+  | "engineerListHint"
+  | "roomListHint"
+  | "rootHint"
   | "tasks"
   | "rooms"
   | "board"
@@ -300,6 +316,27 @@ function formatLease(task: TeamWorkspaceTask, locale: string, copy: Copy): strin
   return `${state} · ${formatTime(task.leaseExpiresAt ?? 0, locale)}${
     info.state === "live" ? ` (${info.remainingSeconds}s)` : ""
   }`;
+}
+
+function stepKindKey(kind: string): CopyKey | undefined {
+  switch (kind) {
+    case "init-team":
+      return "stepKindInitTeam";
+    case "add-pm":
+      return "stepKindAddPm";
+    case "add-repo-clone":
+      return "stepKindAddRepoClone";
+    case "add-repo-link":
+      return "stepKindAddRepoLink";
+    case "bind-repo":
+      return "stepKindBindRepo";
+    case "add-engineer":
+      return "stepKindAddEngineer";
+    case "create-room":
+      return "stepKindCreateRoom";
+    default:
+      return undefined;
+  }
 }
 
 function statusClass(status: string): string {
@@ -648,6 +685,7 @@ export function TeamWorkspacePage({
                 reload();
               }}
               runs={workspace.bootstrapRuns}
+              existingTeam
             />
           ) : null}
           {tab === "tasks" ? (
@@ -1391,6 +1429,7 @@ function OnboardingPanel({
   perform,
   onDone,
   runs,
+  existingTeam = false,
 }: {
   client: StudioClient;
   copy: Copy;
@@ -1398,6 +1437,7 @@ function OnboardingPanel({
   perform: (action: () => Promise<unknown>, ok: string) => Promise<void>;
   onDone: (result?: { run: TeamBootstrapRunSummary }) => void;
   runs: ReadonlyArray<TeamBootstrapRunSummary>;
+  existingTeam?: boolean;
 }) {
   const [draft, setDraft] = useState<OnboardingDraft>({
     name: "",
@@ -1407,6 +1447,7 @@ function OnboardingPanel({
     repos: "",
     engineers: "",
     rooms: "",
+    adoptExisting: false,
   });
   const [plan, setPlan] = useState<TeamBootstrapPlanResult | undefined>();
   const [rollbackOnFailure, setRollbackOnFailure] = useState(true);
@@ -1435,6 +1476,27 @@ function OnboardingPanel({
     }, "Bootstrap applied");
   };
 
+  if (existingTeam) {
+    return (
+      <div className="tw-onboarding">
+        <section className="tw-panel">
+          <h3>{copy.onboarding}</h3>
+          <p className="tw-hint">{copy.existingTeamHint}</p>
+          {runs.length > 0 ? (
+            <ul className="tw-runs">
+              {runs.map(run => (
+                <li key={run.runId}>
+                  <span className={statusClass(run.status)}>{copy[bootstrapRunStatusKey(run.status)]}</span>
+                  <code>{run.runId}</code>
+                </li>
+              ))}
+            </ul>
+          ) : null}
+        </section>
+      </div>
+    );
+  }
+
   return (
     <div className="tw-onboarding">
       <section className="tw-panel">
@@ -1458,20 +1520,36 @@ function OnboardingPanel({
 						/>
           </Field>
           <Field label={copy.pmList}>
-            <textarea value={draft.pms} onChange={event => update("pms", event.target.value)} rows={2} />
+            <textarea
+              value={draft.pms}
+              onChange={event => update("pms", event.target.value)}
+              rows={2}
+              placeholder={copy.pmListHint}
+            />
           </Field>
           <Field label={copy.repoList}>
-            <textarea value={draft.repos} onChange={event => update("repos", event.target.value)} rows={3} />
+            <textarea
+              value={draft.repos}
+              onChange={event => update("repos", event.target.value)}
+              rows={3}
+              placeholder={copy.repoListHint}
+            />
           </Field>
           <Field label={copy.engineerList}>
-						<textarea
-							value={draft.engineers}
-							onChange={event => update("engineers", event.target.value)}
-							rows={3}
-						/>
+            <textarea
+              value={draft.engineers}
+              onChange={event => update("engineers", event.target.value)}
+              rows={3}
+              placeholder={copy.engineerListHint}
+            />
           </Field>
           <Field label={copy.roomList}>
-            <textarea value={draft.rooms} onChange={event => update("rooms", event.target.value)} rows={2} />
+            <textarea
+              value={draft.rooms}
+              onChange={event => update("rooms", event.target.value)}
+              rows={2}
+              placeholder={copy.roomListHint}
+            />
           </Field>
         </div>
         <label className="tw-check">
@@ -1480,8 +1558,17 @@ function OnboardingPanel({
             checked={rollbackOnFailure}
             onChange={event => setRollbackOnFailure(event.target.checked)}
           />
-          rollbackOnFailure
+          {copy.rollbackOnFailure}
         </label>
+        <label className="tw-check">
+          <input
+            type="checkbox"
+            checked={draft.adoptExisting === true}
+            onChange={event => setDraft(current => ({ ...current, adoptExisting: event.target.checked }))}
+          />
+          {copy.adoptExisting}
+        </label>
+        <p className="tw-hint">{copy.adoptExistingHint}</p>
         <div className="tw-form-row">
           <button type="button" className="tw-button" disabled={busy} onClick={() => void makePlan()}>
             {copy.plan}
@@ -1495,10 +1582,7 @@ function OnboardingPanel({
             {copy.apply}
           </button>
         </div>
-        <p className="tw-hint">
-					Root is the only path this surface accepts. Existing Team actions use `teamId`; the Host resolves the
-					root.
-        </p>
+        <p className="tw-hint">{copy.rootHint}</p>
       </section>
 
       {plan ? (
@@ -1519,7 +1603,10 @@ function OnboardingPanel({
             {plan.plan.steps.map(step => (
               <li key={step.stepId}>
                 <span className={statusClass(step.status)}>{copy[bootstrapStepStatusKey(step.status)]}</span>
-                <code>{step.kind}</code> {step.description}
+                <span className="tw-step-kind">
+                  {stepKindKey(step.kind) ? copy[stepKindKey(step.kind)!] : step.kind}
+                </span>{" "}
+                {step.target ?? step.description}
               </li>
             ))}
           </ol>

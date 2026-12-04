@@ -126,6 +126,10 @@ export default class Team extends Command {
 			description: "Add one/more engineers to an existing Team (bootstrap)",
 			default: false,
 		}),
+		"adopt-existing": Flags.boolean({
+			description: "Link existing child Git checkouts in place instead of requiring an empty root (bootstrap)",
+			default: false,
+		}),
 		"no-rollback": Flags.boolean({
 			description: "Leave a failed bootstrap run resumable instead of compensating it",
 			default: false,
@@ -204,6 +208,7 @@ export default class Team extends Command {
 			seq: flags.seq,
 			displayName: flags["display-name"],
 			engineerOnly: flags["engineer-only"] ?? false,
+			adoptExisting: flags["adopt-existing"] ?? false,
 			noRollback: flags["no-rollback"] ?? false,
 			resume: flags.resume,
 			rollback: flags.rollback,

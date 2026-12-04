@@ -75,6 +75,8 @@ export interface BootstrapRepoInput {
 	link?: string;
 	/** PMs to bind; defaults to every PM in the plan. */
 	bindPms?: string[];
+	/** Set for repositories discovered by `adoptExisting`. */
+	adopted?: boolean;
 }
 
 export interface BootstrapEngineerInput {
@@ -102,6 +104,11 @@ export interface BootstrapInput {
 	rooms?: BootstrapRoomInput[];
 	/** Existing team: only add the listed resources. */
 	engineerOnly?: boolean;
+	/**
+	 * Adopt an existing directory: direct child checkouts and checkouts under
+	 * `repos/` are linked in place. The root must still be ownerless.
+	 */
+	adoptExisting?: boolean;
 }
 
 type NormalizedBootstrapInput = Omit<BootstrapInput, "repos" | "engineers" | "rooms"> & {
@@ -426,6 +433,75 @@ function normalizeInput(input: BootstrapInput): NormalizedBootstrapInput {
 	return { ...input, pms, repos, engineers, rooms };
 }
 
+interface AdoptDiscovery {
+	repos: BootstrapRepoInput[];
+	skipped: string[];
+}
+
+/**
+ * Find existing Git checkouts directly under an adopted root (or under its
+ * `repos/` directory). Discovery never moves, clones, or touches a checkout;
+ * the plan later validates its branch and links it in place.
+ */
+async function discoverAdoptableRepos(root: string, existing: readonly BootstrapRepoInput[]): Promise<AdoptDiscovery> {
+	const repos: BootstrapRepoInput[] = [];
+	const skipped: string[] = [];
+	const explicit = new Set(existing.filter(repo => repo.link).map(repo => canonicalPath(path.resolve(repo.link!))));
+	const names = new Set(existing.map(repo => repo.name));
+	const seenPaths = new Set<string>();
+	const candidates: string[] = [];
+	const reserved = new Set([".git", ".zeta", "pms", "repos", "worktrees", "node_modules"]);
+
+	let rootEntries: fs.Dirent[];
+	try {
+		rootEntries = fs.readdirSync(root, { withFileTypes: true });
+	} catch {
+		return { repos, skipped };
+	}
+	for (const entry of rootEntries) {
+		if (entry.isSymbolicLink() || !entry.isDirectory()) continue;
+		if (reserved.has(entry.name)) continue;
+		candidates.push(path.join(root, entry.name));
+	}
+	const canonicalRepos = path.join(root, "repos");
+	try {
+		for (const entry of fs.readdirSync(canonicalRepos, { withFileTypes: true })) {
+			if (entry.isSymbolicLink() || !entry.isDirectory() || entry.name === ".git") continue;
+			candidates.push(path.join(canonicalRepos, entry.name));
+		}
+	} catch {
+		// No repos/ directory: direct children cover a normal existing workspace.
+	}
+
+	for (const candidate of candidates) {
+		const basePath = canonicalPath(candidate);
+		if (explicit.has(basePath) || seenPaths.has(basePath)) continue;
+		const handle = vcs.git(basePath);
+		if (!handle) continue;
+		const info = handle.info();
+		if (!info.repoRoot || canonicalPath(info.repoRoot) !== basePath) continue;
+		if (handle.linkedWorktree()) {
+			skipped.push(`${basePath}: linked worktree`);
+			continue;
+		}
+		const name = path.basename(basePath);
+		try {
+			validateSegment("repository name", name);
+		} catch {
+			skipped.push(`${basePath}: folder name is not a valid repository name`);
+			continue;
+		}
+		if (names.has(name)) {
+			skipped.push(`${basePath}: repository name "${name}" is already used`);
+			continue;
+		}
+		seenPaths.add(basePath);
+		names.add(name);
+		repos.push({ name, link: basePath, adopted: true });
+	}
+	return { repos, skipped };
+}
+
 /**
  * Build a validated, serializable plan. Reads markers/files/DB but performs no
  * writes; apply is the only step that creates anything.
@@ -434,13 +510,17 @@ export async function planTeamBootstrap(
 	input: BootstrapInput,
 	options: TeamContextOptions = {},
 ): Promise<BootstrapPlan> {
-	const normalized = normalizeInput(input);
+	const root = canonicalPath(path.resolve(input.root));
+	const adoptRequested = input.adoptExisting === true && input.engineerOnly !== true;
+	const discovery = adoptRequested
+		? await discoverAdoptableRepos(root, input.repos ?? [])
+		: { repos: [], skipped: [] };
+	const normalized = normalizeInput({ ...input, repos: [...(input.repos ?? []), ...discovery.repos] });
 	const dbPath = options.dbPath ?? resolveTeamDbPath();
 	const checks: BootstrapCheck[] = [];
 	const errors: string[] = [];
 	const warnings: string[] = [];
 	const mode: BootstrapMode = normalized.engineerOnly ? "engineer" : "team";
-	const root = canonicalPath(path.resolve(normalized.root));
 
 	let teamId: string;
 	let displayName: string;
@@ -465,6 +545,23 @@ export async function planTeamBootstrap(
 	const existingBindings = new Set(rows.bindings.map(binding => `${binding.repoId}:${binding.pmId}`));
 	const existingWorktrees = new Map(rows.worktrees.map(worktree => [worktree.id, worktree]));
 	const existingRooms = new Set(rows.rooms.map(room => room.name));
+
+	if (adoptRequested) {
+		addCheck(
+			checks,
+			errors,
+			warnings,
+			"adopt.repos",
+			discovery.repos.length > 0,
+			discovery.repos.length > 0
+				? `${discovery.repos.length} existing checkout(s) will be linked: ${discovery.repos.map(repo => repo.name).join(", ")}`
+				: "no direct child Git checkouts found; add --repo links explicitly",
+			"warning",
+		);
+		for (const skipped of discovery.skipped) {
+			addCheck(checks, errors, warnings, "adopt.skip", false, skipped, "warning");
+		}
+	}
 
 	// Names and local duplicates.
 	addCheck(checks, errors, warnings, "name.team", /^[a-z0-9][a-z0-9-]*$/.test(teamId), `team id "${teamId}"`);
@@ -545,8 +642,14 @@ export async function planTeamBootstrap(
 			errors,
 			warnings,
 			"root.nested-git",
-			nested.length === 0,
-			nested.length ? `nested Git entries: ${nested.join(", ")}` : "none",
+			adoptRequested || nested.length === 0,
+			adoptRequested
+				? nested.length
+					? `${nested.length} nested Git entr${nested.length === 1 ? "y" : "ies"}; discovered checkouts will be linked`
+					: "no nested Git entries"
+				: nested.length
+					? `nested Git entries: ${nested.join(", ")}`
+					: "none",
 		);
 		addCheck(
 			checks,
@@ -554,9 +657,11 @@ export async function planTeamBootstrap(
 			warnings,
 			"root.layout-empty",
 			!directoryNonEmpty(pmsRoot(root)) &&
-				!directoryNonEmpty(reposRoot(root)) &&
-				!directoryNonEmpty(worktreesRoot(root)),
-			"pms/, repos/, worktrees/ absent or empty",
+				!directoryNonEmpty(worktreesRoot(root)) &&
+				(adoptRequested || !directoryNonEmpty(reposRoot(root))),
+			adoptRequested
+				? "pms/ and worktrees/ absent or empty; existing repos/ are adopted"
+				: "pms/, repos/, worktrees/ absent or empty",
 		);
 	} else {
 		const marker = await readTeamMarker(root);
@@ -746,13 +851,23 @@ export async function planTeamBootstrap(
 		steps.push({ stepId, seq: steps.length, kind, description, payload, createdByRun: true });
 	};
 	if (mode === "team") {
-		addStep("init-team", `create team root ${root}`, { name: normalized.name, root, displayName });
+		addStep("init-team", `create team root ${root}`, {
+			name: normalized.name,
+			root,
+			displayName,
+			...(adoptRequested ? { adoptExisting: true } : {}),
+		});
 	}
 	for (const pm of normalized.pms)
 		addStep("add-pm", `add PM ${pm.name}`, { pm: pm.name, displayName: pm.displayName });
 	for (const repo of normalized.repos) {
 		if (repo.clone) addStep("add-repo-clone", `clone ${repo.name}`, { repo: repo.name, clone: repo.clone });
-		else if (repo.link) addStep("add-repo-link", `link ${repo.name}`, { repo: repo.name, path: repo.link });
+		else if (repo.link)
+			addStep("add-repo-link", `${repo.adopted ? "adopt" : "link"} ${repo.name}`, {
+				repo: repo.name,
+				path: repo.link,
+				...(repo.adopted ? { adopted: true } : {}),
+			});
 		for (const pm of repo.bindPms ?? normalized.pms.map(entry => entry.name)) {
 			addStep("bind-repo", `bind ${repo.name} to ${pm}`, { repo: repo.name, pm });
 		}
@@ -1098,20 +1213,24 @@ async function compensateStep(step: BootstrapStepRecord, plan: BootstrapPlan, db
 					db.deleteTeam(plan.teamId);
 					break;
 				}
+				const adoptedRoot = payload.adoptExisting === true;
 				const allowed = new Set([".zeta", "pms", "repos", "worktrees"]);
 				const unexpected = listEntries(plan.teamRoot).filter(entry => !allowed.has(entry));
-				if (unexpected.length > 0) {
+				if (!adoptedRoot && unexpected.length > 0) {
 					preserve(`team root ${plan.teamRoot} contains files created after bootstrap: ${unexpected.join(", ")}`);
 				}
-				for (const dir of [pmsRoot(plan.teamRoot), reposRoot(plan.teamRoot), worktreesRoot(plan.teamRoot)]) {
+				for (const dir of [pmsRoot(plan.teamRoot), worktreesRoot(plan.teamRoot)]) {
 					if (!removeEmptyTreeDirs(dir)) preserve(`${dir} is not empty; child steps did not roll back cleanly`);
 				}
+				// An adopted root may already contain linked checkouts under repos/;
+				// remove only empty scaffolding, never a user checkout.
+				removeEmptyTreeDirs(reposRoot(plan.teamRoot));
 				fs.rmSync(teamMarkerPath(plan.teamRoot), { force: true });
 				// Audit rows describe the team being rolled back; they are not a
 				// reason to preserve it.
 				fs.rmSync(path.join(plan.teamRoot, ".zeta", "audit"), { recursive: true, force: true });
 				removeEmptyDir(path.dirname(teamMarkerPath(plan.teamRoot)));
-				if (!removeEmptyDir(plan.teamRoot)) {
+				if (!adoptedRoot && !removeEmptyDir(plan.teamRoot)) {
 					preserve(`team root ${plan.teamRoot} contains files created after bootstrap`);
 				}
 				db.deleteTeam(plan.teamId);

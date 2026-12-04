@@ -80,6 +80,7 @@ export interface TeamCliOptions {
 	binds?: string[];
 	displayName?: string;
 	engineerOnly?: boolean;
+	adoptExisting?: boolean;
 	noRollback?: boolean;
 	resume?: string;
 	rollback?: string;
@@ -683,6 +684,7 @@ async function runBootstrap(options: TeamCliOptions): Promise<void> {
 		rooms: options.rooms,
 		binds: options.binds,
 		engineerOnly: options.engineerOnly,
+		adoptExisting: options.adoptExisting,
 		noRollback: options.noRollback,
 		resume: options.resume,
 		rollback: options.rollback,

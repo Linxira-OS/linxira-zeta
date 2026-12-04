@@ -140,6 +140,20 @@ describe("onboarding input", () => {
     });
   });
 
+  test("carries the adopt-existing choice into the bootstrap input", () => {
+    const input = onboardingInput({
+      name: "acme",
+      root: "/work/acme",
+      displayName: "",
+      pms: "core",
+      repos: "",
+      engineers: "",
+      rooms: "",
+      adoptExisting: true,
+    });
+    expect(input.adoptExisting).toBe(true);
+  });
+
   test("a missing name or root is rejected before any plan call", () => {
     expect(() =>
       onboardingInput({

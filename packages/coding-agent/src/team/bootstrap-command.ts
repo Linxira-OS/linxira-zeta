@@ -27,6 +27,8 @@ export interface BootstrapCommandOptions {
 	rooms?: string[];
 	binds?: string[];
 	engineerOnly?: boolean;
+	/** Adopt existing child checkouts in place instead of requiring an empty root. */
+	adoptExisting?: boolean;
 	/** Leave a failed run resumable instead of compensating it immediately. */
 	noRollback?: boolean;
 	resume?: string;
@@ -98,6 +100,7 @@ function buildInput(options: BootstrapCommandOptions): BootstrapInput {
 		engineers: (options.engineers ?? []).map(parseEngineer),
 		rooms: (options.rooms ?? []).map(parseRoom),
 		...(options.engineerOnly ? { engineerOnly: true } : {}),
+		...(options.adoptExisting ? { adoptExisting: true } : {}),
 	};
 }
 
@@ -199,6 +202,9 @@ export function parseInitTeamArgs(args: string): BootstrapCommandOptions {
 				break;
 			case "engineer-only":
 				options.engineerOnly = true;
+				break;
+			case "adopt-existing":
+				options.adoptExisting = true;
 				break;
 			case "no-rollback":
 				options.noRollback = true;
