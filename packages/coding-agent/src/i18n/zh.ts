@@ -1291,6 +1291,9 @@ export const zh = {
 	adshSaveHint: " 回车：保存  Esc：取消",
 	adshSourceProject: "项目",
 	adshSourceUser: "用户",
+	slashSourceBundled: "内置",
+	slashSourceUser: "用户",
+	slashSourceProject: "项目",
 	adshSourceBundled: "内置",
 
 	ecEscToCancel: "（按 Esc 取消）",

@@ -34,6 +34,10 @@ export const BUILTIN_TOOL_NAMES = [
 	"reflect",
 	"learn",
 	"manage_skill",
+	"local_room_read",
+	"local_room_post",
+	"local_room_reply",
+	"im_control",
 ] as const;
 
 export type BuiltinToolName = (typeof BUILTIN_TOOL_NAMES)[number];
@@ -87,6 +91,14 @@ export const BUILTIN_TOOL_HELP: Record<BuiltinToolName, BuiltinToolHelp> = {
 	memory_edit: { summary: "Edit or forget long-term memories", defaultState: "off" },
 	learn: { summary: "Capture reusable lessons in long-term memory", defaultState: "off" },
 	manage_skill: { summary: "Create, update, or delete managed skills", defaultState: "off" },
+	local_room_read: { summary: "Read the durable local Super/Repo/Main room log", defaultState: "on" },
+	local_room_post: { summary: "Post a message to a local room", defaultState: "on" },
+	local_room_reply: { summary: "Reply to a local room event", defaultState: "on" },
+	im_control: {
+		summary: "Control IM workspaces, sessions, language and model",
+		defaultState: "detected",
+		detectedWhen: "the session has an IM relay",
+	},
 	security_scan: { summary: "Run security scans", defaultState: "off" },
 };
 

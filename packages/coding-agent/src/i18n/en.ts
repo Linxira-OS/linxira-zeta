@@ -1294,6 +1294,9 @@ export const en = {
 	adshSaveHint: " Enter: save  Esc: cancel",
 	adshSourceProject: "Project",
 	adshSourceUser: "User",
+	slashSourceBundled: "bundled",
+	slashSourceUser: "user",
+	slashSourceProject: "project",
 	adshSourceBundled: "Bundled",
 
 	ecEscToCancel: " (esc to cancel)",

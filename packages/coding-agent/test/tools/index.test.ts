@@ -70,6 +70,19 @@ describe("createTools", () => {
 		expect(names).not.toContain("vim");
 	});
 
+	it("registers the local room tools and only exposes im_control with an IM relay", async () => {
+		const settings = createSettingsWithOverrides({ "tools.commands": false });
+		const plain = await createTools(createTestSession({ settings }));
+		const plainNames = plain.map(tool => tool.name);
+		expect(plainNames).toContain("local_room_read");
+		expect(plainNames).toContain("local_room_post");
+		expect(plainNames).toContain("local_room_reply");
+		expect(plainNames).not.toContain("im_control");
+
+		const relayed = await createTools(createTestSession({ settings, imControl: async () => ({ text: "ok" }) }));
+		expect(relayed.map(tool => tool.name)).toContain("im_control");
+	});
+
 	it("normalizes legacy explicit tool names", async () => {
 		const session = createTestSession({
 			settings: createSettingsWithOverrides({ "astGrep.enabled": false }),
