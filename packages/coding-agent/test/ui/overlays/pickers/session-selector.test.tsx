@@ -96,7 +96,8 @@ test("native session selection, rename/edit, and Resume address the same session
 	const shown = (): TspPickerProps => ui.node("picker").p;
 	const target = shown().items!.find(item => item.label === "Beta")!;
 	const action = (label: string): void => {
-		const button = shown().actions!.find(action => action.label === label)!;
+		const wanted = label.toLowerCase();
+		const button = shown().actions!.find(action => action.label.toLowerCase() === wanted)!;
 		ui.send({ ev: "action", sf: ui.sf, id: ui.node("picker").id, act: button.id });
 	};
 	ui.send({ ev: "select", sf: ui.sf, id: ui.node("picker").id, item: target.id });
