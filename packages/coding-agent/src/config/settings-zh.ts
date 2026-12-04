@@ -383,6 +383,19 @@ export const ZH_SETTING_TEXTS: Partial<Record<SettingPath, { label: string; desc
 		label: "模型角色存储",
 		description: "模型选择器角色分配保存的位置",
 	},
+	"models.catalog.mode": {
+		label: "模型目录",
+		description: "auto 会从兼容 models.dev 的目录刷新服务商元数据；bundled 只使用随包目录，保证离线与版本稳定。",
+	},
+	"models.catalog.url": {
+		label: "目录镜像地址",
+		description: "可选的 models.dev 兼容目录或镜像地址（zstd 或 JSON）。留空使用内置源；默认源慢或被阻断时可改这里。",
+	},
+	"models.catalog.timeoutMs": {
+		label: "目录拉取超时",
+		description: "拉取远端目录元数据的最长等待时间；超时后回退到缓存或随包目录。",
+	},
+
 	"providers.openaiLiveSteering": {
 		label: "OpenAI 实时引导",
 		description: "允许在 OpenAI 实时会话进行中注入引导指令",
@@ -3059,6 +3072,19 @@ export const ZH_OPTION_TEXTS: Partial<Record<string, { label: string; descriptio
 		label: "按项目",
 		description: "将项目角色模型保存到 .zeta/config.yml；缺失的项目角色使用全局默认值",
 	},
+	"models.catalog.mode::auto": {
+		label: "自动",
+		description: "网络允许时从配置的目录源刷新。",
+	},
+	"models.catalog.mode::bundled": {
+		label: "仅随包",
+		description: "永不应用远端目录数据，只使用随包模型数据库。",
+	},
+	"models.catalog.timeoutMs::3000": { label: "3 秒" },
+	"models.catalog.timeoutMs::5000": { label: "5 秒" },
+	"models.catalog.timeoutMs::10000": { label: "10 秒" },
+	"models.catalog.timeoutMs::20000": { label: "20 秒" },
+
 	"language::en": {
 		label: "English",
 		description: "英文界面文本（默认）",
