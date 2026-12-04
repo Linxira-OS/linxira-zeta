@@ -8,10 +8,13 @@
  * opens it as its own screen, while a plain TUI draws the same three-column
  * tree as a fullscreen overlay.
  */
-import { signal } from "@linxiraos/pi-tui";
+import { signal, type JSXNode } from "@linxiraos/pi-tui";
 import { createActiveTeamHubSource } from "../../vibe/team-hub-data";
 import type { OverlayHandle } from "../../ui/shell";
-import { ActiveTeamWorkspacePanel } from "../../ui/overlays/panels/active-team-workspace-panel";
+import {
+	ActiveTeamWorkspacePanel,
+	type ActiveTeamWorkspacePanelProps,
+} from "../../ui/overlays/panels/active-team-workspace-panel";
 import type { InteractiveModeContext } from "../types";
 import { ActiveTeamHubModel, type ActiveTeamHubSource } from "../view-model/overlays/active-team-hub";
 import { fullscreenMenuView } from "./selector-views";
@@ -44,6 +47,17 @@ export interface ActiveTeamWorkspaceSession {
 
 const openByShell = new WeakMap<object, ActiveTeamWorkspacePresentation>();
 
+/**
+ * The fullscreen view the workspace mounts: the page role stays on the overlay
+ * (TSP title mapping), never on the panel node with the legacy painter.
+ */
+export function activeTeamWorkspaceView(props: ActiveTeamWorkspacePanelProps): JSXNode {
+	return fullscreenMenuView("active-team-workspace", ActiveTeamWorkspacePanel(props), undefined, {
+		role: "zeta.team.workspace",
+		onClose: props.onClose,
+	});
+}
+
 /** Mount the workspace, or raise the one already open on this shell. */
 export function presentActiveTeamWorkspace(
 	host: ActiveTeamWorkspaceHost,
@@ -75,17 +89,12 @@ export function presentActiveTeamWorkspace(
 	});
 	handle = host.shell.overlays.show(
 		() =>
-			fullscreenMenuView(
-				"active-team-workspace",
-				ActiveTeamWorkspacePanel({
-					model,
-					rev,
-					size: host.shell.size,
-					onClose: close,
-				}),
-				undefined,
-				{ role: "zeta.team.workspace", onClose: close },
-			),
+			activeTeamWorkspaceView({
+				model,
+				rev,
+				size: host.shell.size,
+				onClose: close,
+			}),
 		{
 			mouse: "any",
 			focus: root => root.children()[0] ?? root,

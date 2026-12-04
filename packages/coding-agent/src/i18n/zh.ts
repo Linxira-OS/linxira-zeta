@@ -3366,6 +3366,7 @@ export const zh = {
 	activeTeamHubObserveHint: "按 Enter 在主对话中查看此代理。",
 	activeTeamHubNoAgent: "未选择代理。",
 	activeTeamHubMembersLabel: "成员",
+	activeTeamHubComposing: "消息正在编辑，按 Enter 发送。",
 	teamHubLoading: "正在加载团队中心…",
 	teamHubNoTeam: "团队中心需要团队目录；使用 /team 浏览团队。",
 	teamHubNoRooms: "此团队还没有房间。",

@@ -25,7 +25,6 @@ import type {
 	ActiveTeamAgentRow,
 	ActiveTeamHubEntry,
 	ActiveTeamHubModel,
-	ActiveTeamRoomRow,
 } from "../../../modes/view-model/overlays/active-team-hub";
 import type { TspSpan } from "@linxiraos/pi-wire";
 import { ActionButton, feedField } from "./common";
@@ -59,7 +58,7 @@ export function activeTeamWorkspaceKey(model: ActiveTeamHubModel, key: KeyEvent,
 			void model.post(model.draft());
 			return true;
 		}
-		if (field) feedField(field, { key }, edit => model.setDraft(edit.text));
+		if (field) feedField(field, { key }, edit => model.editDraft(edit));
 		return true;
 	}
 
@@ -231,13 +230,16 @@ function composerView(
 			<col role="zeta.field">
 				<editor
 					key="input"
-					role="zeta.team.workspace.composer.input"
+					// `zeta.editor…` is the TSP composer marker: Enter submits instead of typing a newline.
+					role="zeta.editor.team-workspace.composer"
 					ref={node => onField(node)}
 					text={() => (rev(), model.draft())}
+					cursor={() => (rev(), model.draftCursor())}
 					placeholder={M.teamHubComposerPlaceholder}
 					maxLines={4}
-					sendable={false}
-					onEdit={(edit: TextEdit) => model.setDraft(edit.text)}
+					sendable={true}
+					onEdit={(edit: TextEdit) => model.editDraft(edit)}
+					onSend={(text: string) => void model.post(text)}
 				/>
 			</col>
 		</col>
@@ -344,12 +346,7 @@ function workspaceContent(props: ActiveTeamWorkspacePanelProps, slots: { compose
 			<row key="actions" role="zeta.actions" align="center" gap="sm">
 				<spacer grow={1} />
 				<ActionButton id="close" label={M.teamHubClose} keys={["escape"]} />
-				<ActionButton
-					id="post"
-					label={M.teamHubPost}
-					keys={["s"]}
-					disabled={!selected && !model.composerOpen ? M.activeTeamHubSelectRoom : undefined}
-				/>
+				<ActionButton id="post" label={M.teamHubPost} keys={["s"]} disabled={model.composeBlockedReason()} />
 				<ActionButton id="refresh" label={M.teamHubRefresh} keys={["r"]} />
 			</row>
 		</>
@@ -364,18 +361,22 @@ export function ActiveTeamWorkspacePanel(props: ActiveTeamWorkspacePanelProps): 
 			key="workspace"
 			gap="sm"
 			grow={1}
-			role="zeta.team.workspace"
+			// Unique to this panel: `col|zeta.team.workspace` belongs to the legacy Team workspace painter.
+			role="zeta.team.workspace.active"
 			onKey={key => activeTeamWorkspaceKey(model, key, model.composerOpen ? slots.composer : undefined)}
 			onPaste={(paste: PasteEvent) => {
 				const target = model.composerOpen ? slots.composer : undefined;
 				if (!target) return false;
-				feedField(target, { paste }, edit => model.setDraft(edit.text));
+				feedField(target, { paste }, edit => model.editDraft(edit));
 				return true;
 			}}
 			onAction={act => {
 				if (act === "close") props.onClose();
 				else if (act === "refresh") void model.refresh();
-				else if (act === "post") model.beginCompose();
+				else if (act === "post") {
+					if (model.composerOpen) void model.post(model.draft());
+					else model.beginCompose();
+				}
 			}}
 		>
 			{() => {
