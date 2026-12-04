@@ -61,6 +61,8 @@ describe("team bootstrap adoption", () => {
 		const root = path.join(tempRoot, "workspace");
 		const api = path.join(root, "api");
 		gitCheckout(api);
+		const worker = path.join(root, "repos", "worker");
+		gitCheckout(worker);
 		const dbPath = path.join(tempRoot, "team.db");
 		const plan = await planTeamBootstrap(
 			{ name: "acme", root, pms: [{ name: "core" }], adoptExisting: true },
@@ -70,10 +72,12 @@ describe("team bootstrap adoption", () => {
 		expect(result.run.status).toBe("done");
 		expect(fs.existsSync(path.join(api, ".git"))).toBe(true);
 		expect(fs.existsSync(path.join(api, ".zeta", "team-member.json"))).toBe(true);
+		expect(fs.existsSync(path.join(worker, ".zeta", "team-member.json"))).toBe(true);
 
 		const rollback = await rollbackBootstrapRun(result.run.runId, { dbPath });
 		expect(rollback.errors).toEqual([]);
 		expect(fs.existsSync(path.join(api, ".git"))).toBe(true);
 		expect(fs.existsSync(path.join(api, ".zeta", "team-member.json"))).toBe(false);
+		expect(fs.existsSync(path.join(worker, ".git"))).toBe(true);
 	});
 });
