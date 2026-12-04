@@ -51,6 +51,7 @@ export {
 	type ChatChannel,
 	type ChatImage,
 	type InboundAttachment,
+	type InboundMention,
 	type InboundMessage,
 } from "./channel";
 export { DiscordChannel, type DiscordChannelOptions, type DiscordInboundHandler } from "./discord";
@@ -78,7 +79,20 @@ export {
 	type SocketLike,
 } from "./socket";
 export { splitText } from "./text";
-export { FeishuChannel, type FeishuChannelOptions, type FeishuInboundHandler } from "./feishu";
+export {
+	FeishuChannel,
+	fetchFeishuThreadContext,
+	sendFeishuText,
+	type FeishuChannelOptions,
+	type FeishuContextMessage,
+	type FeishuContextRef,
+	type FeishuContextResult,
+	type FeishuGroupMode,
+	type FeishuInboundHandler,
+	type FeishuInboundOptions,
+	type FeishuMessageEvent,
+	type FeishuSdkClient,
+} from "./feishu";
 export { ChannelHost, type ChannelDeliveryResult, type ChannelSendFn } from "./host";
 export {
 	ReplyCorrelator,
@@ -237,6 +251,7 @@ export interface StartChannelsOptions {
 /** Flatten an inbound platform message into the text the agent sees. */
 export function inboundBody(message: InboundMessage): string {
 	const lines: string[] = [];
+	if (message.replyContext?.trim()) lines.push(message.replyContext.trim(), "");
 	if (message.body.trim() !== "") lines.push(message.body.trim());
 	const attachments = message.attachments ?? [];
 	if (attachments.length > 0) {
@@ -332,7 +347,16 @@ function buildAdapter(
 			const appSecret = instanceCredentialString(instance, "appSecret");
 			if (!appId || !appSecret) return undefined;
 			const domain = instance.credentials.domain === "lark" ? "lark" : "feishu";
-			return new FeishuChannel({ instanceId: instance.id, appId, appSecret, domain, onMessage, attachmentDir });
+			return new FeishuChannel({
+				instanceId: instance.id,
+				appId,
+				appSecret,
+				domain,
+				onMessage,
+				attachmentDir,
+				...(instance.options?.groupMode ? { groupMode: instance.options.groupMode } : {}),
+				...(instance.options?.respondToBots ? { respondToBots: true } : {}),
+			});
 		}
 		case "discord": {
 			const botToken = instanceCredentialString(instance, "botToken");
