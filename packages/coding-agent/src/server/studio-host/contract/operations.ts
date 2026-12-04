@@ -129,11 +129,7 @@ type ContextViewQueryMap = {
 	[K in ContextViewOperation["kind"]]: Omit<Extract<ContextViewOperation, { kind: K }>, "kind">;
 };
 export interface QueryInputMap
-	extends
-		ContextViewQueryMap,
-		EvaluationWorkspaceQueryInputMap,
-		ComputerQueryInputMap,
-		RuntimeViewQueryMap {
+	extends ContextViewQueryMap, EvaluationWorkspaceQueryInputMap, ComputerQueryInputMap, RuntimeViewQueryMap {
 	"extensions.links.list": ExtensionLinkListInput;
 	"session.compaction.read": { readonly sessionId: SessionId };
 	"artifacts.context": EmptyInput;
@@ -242,11 +238,7 @@ export interface QueryInputMap
 }
 
 export interface QueryResultMap
-	extends
-		ContextViewResultMap,
-		EvaluationWorkspaceQueryResultMap,
-		ComputerQueryResultMap,
-		RuntimeViewResultMap {
+	extends ContextViewResultMap, EvaluationWorkspaceQueryResultMap, ComputerQueryResultMap, RuntimeViewResultMap {
 	"extensions.links.list": ExtensionLinkQueryResultMap["extensions.links.list"];
 	"session.compaction.read": SessionCompactionRead;
 	"artifacts.context": { readonly sessionId: string; readonly workspaceId: string; readonly contextId: string };
@@ -1093,7 +1085,7 @@ export type CommandResultMap = CoreCommandResultMap & {
 	"runtime.settings.set": StudioRuntimeSettingsSetResult;
 	"mode.plan.review.saveAndQuit": StudioPlanSaveAndQuitResult;
 	"core.continue": ContinueTurnOutcome;
-}
+};
 
 export type EvaluationCommandOutcome = { readonly snapshot: OperatorStateSnapshot; readonly result: unknown };
 

@@ -177,10 +177,7 @@ export async function resolveTeamEntry(cwd: string = getProjectDir()): Promise<T
 		};
 	}
 
-	const detail =
-		segments[0] === "worktrees"
-			? "the team worktree area"
-			: `a subdirectory of team "${teamName}"`;
+	const detail = segments[0] === "worktrees" ? "the team worktree area" : `a subdirectory of team "${teamName}"`;
 	return {
 		...entry,
 		kind: "unmarked-team-subdir",

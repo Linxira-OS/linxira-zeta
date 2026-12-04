@@ -239,8 +239,6 @@ import {
 	presentActiveTeamWorkspaceFromSession,
 	presentAttachedTeamWorkspace,
 } from "./controllers/active-team-workspace";
-import { presentTeamHubFromCwd } from "./controllers/team-hub";
-import { presentTeamWorkspace } from "./controllers/team-workspace";
 import { TodoCommandController } from "./controllers/todo-command-controller";
 import { describeLoopCondition, evaluateLoopCondition, type LoopConditionVerdict } from "./loop-condition";
 import {
@@ -8298,16 +8296,13 @@ export class InteractiveMode implements InteractiveModeContext {
 		await this.#selectorController.showDirectoryPicker();
 	}
 
-	/** Open the Team workspace: the active Team's live view while Team mode is on, else the multi-Team browser. */
+	/** Open the active Team workspace. There is no legacy multi-Team browser. */
 	showTeamWorkspace(): void {
-		// While Team mode is active the live workspace (Team rooms + this source's
-		// workers) is the meaningful surface. Opening the global legacy Team DB
-		// workspace here would show a different graph than the running mode.
-		if (this.teamModeEnabled || this.session.getTeamModeState()?.enabled) {
-			void this.#openTeamHub();
+		if (!this.teamModeEnabled && !this.session.getTeamModeState()?.enabled) {
+			this.showWarning("Team mode is off. Use /team on, then /team or /team hub.");
 			return;
 		}
-		presentTeamWorkspace(this);
+		void this.#openTeamHub();
 	}
 
 	/** `/team hub`: the Hub for the Team this session runs inside. */
@@ -8339,10 +8334,7 @@ export class InteractiveMode implements InteractiveModeContext {
 				this.#activeTeamWorkspaceHandle = presentation.handle;
 				return;
 			}
-			const presentation = await presentTeamHubFromCwd(this, this.sessionManager.getCwd(), {
-				openAgentHub: () => this.showAgentHub(),
-			});
-			if (!presentation) this.showError(M.teamHubNoTeam);
+			this.showWarning("Team mode is off. Use /team on, then /team hub.");
 		} catch (error) {
 			this.showError(error instanceof Error ? error.message : String(error));
 		}

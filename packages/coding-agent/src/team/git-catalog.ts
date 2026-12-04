@@ -255,12 +255,7 @@ function checkoutTarget(checkoutPath: string, name = path.basename(checkoutPath)
 	};
 }
 
-function baseTarget(
-	repoPath: string,
-	repoName: string,
-	team: TeamLocation,
-	branchHint?: string | null,
-): GitTarget {
+function baseTarget(repoPath: string, repoName: string, team: TeamLocation, branchHint?: string | null): GitTarget {
 	return {
 		path: path.resolve(repoPath),
 		name: repoName,
