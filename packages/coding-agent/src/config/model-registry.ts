@@ -181,7 +181,12 @@ import { loadModelsLayers, mergeModelsConfigs, modelsWebConfigPath } from "./mod
 import type { ModelOverride, ModelsConfig, ProviderAuthMode } from "./models-config-schema";
 import { type Settings, settings } from "./settings";
 
-import { cfgDisabledProviders } from "./model-settings";
+import {
+	cfgDisabledProviders,
+	cfgModelCatalogMode,
+	cfgModelCatalogTimeoutMs,
+	cfgModelCatalogUrl,
+} from "./model-settings";
 import {
 	cfgCompactionModelThresholds,
 	cfgCompactionModelThresholdsEnabled,
@@ -1827,7 +1832,9 @@ export class ModelRegistry {
 		this.#pendingStandardCacheProviders = new Set(
 			STARTUP_MODEL_CACHE_PROVIDER_IDS.filter(
 				providerId =>
-					!configuredDiscoveryProviders.has(providerId) && !isCredentialScopedModelCacheProvider(providerId),
+					!configuredDiscoveryProviders.has(providerId) &&
+					!isCredentialScopedModelCacheProvider(providerId) &&
+					this.#cacheProviderAllowed(providerId),
 			),
 		);
 		this.#cachedDiscoverableModels = logger.time("modelRegistry:loadDiscoverableModels", () =>
@@ -2420,6 +2427,7 @@ export class ModelRegistry {
 		modelsByProvider: Map<string, Model<Api>[]>;
 		authoritativeFreshProviders: Set<string>;
 	} {
+		providerIds = providerIds.filter(providerId => this.#cacheProviderAllowed(providerId));
 		const modelsByProvider = new Map<string, Model<Api>[]>();
 		const authoritativeFreshProviders = new Set<string>();
 		const disabledProviders = getDisabledProviderIdsFromSettings(this.#settings);
@@ -2604,6 +2612,7 @@ export class ModelRegistry {
 		const providerIds = STARTUP_MODEL_CACHE_PROVIDER_IDS.filter(
 			providerId =>
 				this.#pendingStandardCacheProviders.has(providerId) &&
+				this.#cacheProviderAllowed(providerId) &&
 				(providerFilter === undefined || providerFilter.has(providerId)),
 		);
 		if (providerIds.length > 0) {
@@ -2643,9 +2652,12 @@ export class ModelRegistry {
 	#loadCachedDiscoverableModels(): Model<Api>[] {
 		const cachedModels: Model<Api>[] = [];
 		using _cacheConnection = retainModelCacheConnection(this.#cacheDbPath);
-		const namespaces = this.#discoverableProviders.map(config => this.#configuredDiscoveryCacheProviderId(config));
+		const discoverableProviders = this.#discoverableProviders.filter(config =>
+			this.#cacheProviderAllowed(config.provider),
+		);
+		const namespaces = discoverableProviders.map(config => this.#configuredDiscoveryCacheProviderId(config));
 		const caches = readModelCaches<Api>(namespaces, STANDARD_MODEL_CACHE_TTL_MS, Date.now, this.#cacheDbPath);
-		for (const [index, providerConfig] of this.#discoverableProviders.entries()) {
+		for (const [index, providerConfig] of discoverableProviders.entries()) {
 			const cache = caches.get(namespaces[index]);
 			if (!cache) {
 				this.#providerDiscoveryStates.set(providerConfig.provider, {
@@ -3770,6 +3782,51 @@ export class ModelRegistry {
 		);
 	}
 
+	/** The user-selected catalog mode: auto applies remote models.dev metadata; bundled never does. */
+	#modelCatalogMode(): "auto" | "bundled" {
+		try {
+			return this.#settings ? cfgModelCatalogMode.get(this.#settings) : "auto";
+		} catch {
+			return "auto";
+		}
+	}
+
+	/** Optional mirror for the models.dev-compatible catalog. */
+	#modelCatalogUrl(): string | undefined {
+		try {
+			const value = this.#settings ? cfgModelCatalogUrl.get(this.#settings) : undefined;
+			return typeof value === "string" && value.trim() ? value.trim() : undefined;
+		} catch {
+			return undefined;
+		}
+	}
+
+	#modelCatalogTimeoutMs(): number {
+		try {
+			const value = this.#settings ? cfgModelCatalogTimeoutMs.get(this.#settings) : undefined;
+			return typeof value === "number" && Number.isFinite(value) && value >= 500 ? value : 10_000;
+		} catch {
+			return 10_000;
+		}
+	}
+
+	#modelsDevFallback(providerId: string): ReturnType<typeof modelsDevCatalogFallback> {
+		if (this.#modelCatalogMode() === "bundled") return undefined;
+		return modelsDevCatalogFallback(providerId, this.#fetch, this.#modelCatalogTimeoutMs(), this.#modelCatalogUrl());
+	}
+	/** Catalog-only providers receive no runtime endpoint manager; their cache is remote catalog data. */
+	#isCatalogOnlyProvider(providerId: string): boolean {
+		return (
+			MODELS_DEV_CATALOG_PROVIDER_ID_LOOKUP[providerId] === true &&
+			BUILT_IN_MODEL_MANAGER_PROVIDER_IDS[providerId] !== true
+		);
+	}
+
+	/** In bundled mode, skip cached remote catalog rows for catalog-only providers. */
+	#cacheProviderAllowed(providerId: string): boolean {
+		return this.#modelCatalogMode() !== "bundled" || !this.#isCatalogOnlyProvider(providerId);
+	}
+
 	#createDescriptorModelManagerOptions(
 		descriptor: ProviderDescriptor,
 		apiKey: string | undefined,
@@ -3790,9 +3847,12 @@ export class ModelRegistry {
 		const preparedConfig =
 			getProviderDefinition(descriptor.providerId)?.prepareModelDiscovery?.(discoveryConfig) ?? discoveryConfig;
 		const managerOptions = this.#withRuntimeDiscovery(descriptor.createModelManagerOptions(preparedConfig), apiKey);
-		const modelsDev = managerOptions.modelsDev
-			? { ...managerOptions.modelsDev, additiveOnly: true }
-			: modelsDevCatalogFallback(descriptor.providerId, this.#fetch);
+		const modelsDev =
+			this.#modelCatalogMode() === "bundled"
+				? undefined
+				: managerOptions.modelsDev
+					? { ...managerOptions.modelsDev, additiveOnly: true }
+					: this.#modelsDevFallback(descriptor.providerId);
 		return modelsDev ? { ...managerOptions, modelsDev } : managerOptions;
 	}
 
@@ -3943,7 +4003,7 @@ export class ModelRegistry {
 			if (BUILT_IN_MODEL_MANAGER_PROVIDER_IDS[providerId] === true) continue;
 			if (bundledProviderIds[providerId] !== true) continue;
 			if (!discoverable(providerId) || this.#runtimeModelManagers.has(providerId)) continue;
-			const modelsDev = modelsDevCatalogFallback(providerId, this.#fetch);
+			const modelsDev = this.#modelsDevFallback(providerId);
 			if (!modelsDev) continue;
 			options.push({
 				providerId,

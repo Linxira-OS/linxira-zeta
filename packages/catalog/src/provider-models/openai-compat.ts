@@ -82,7 +82,7 @@ function isGlmReasoningIdentity(provider: string, modelId: string, floor: string
 	return identity.family === undefined || identity.family === "air" || identity.family === "turbo";
 }
 
-const MODELS_DEV_URL = "https://catalog.stencil.so/models.json.zstd";
+export const DEFAULT_MODELS_DEV_CATALOG_URL = "https://catalog.stencil.so/models.json.zstd";
 
 /** Little-endian magic number opening every zstd frame (RFC 8878). */
 const ZSTD_MAGIC = 0xfd2fb528;
@@ -148,14 +148,22 @@ interface CatalogSession {
 }
 
 const defaultCatalogSession: CatalogSession = { inflight: null, payload: undefined, etag: null, hasPayload: false };
-const catalogSessionsByFetch = new WeakMap<FetchImpl, CatalogSession>();
+const catalogSessionsByFetch = new WeakMap<FetchImpl, Map<string, CatalogSession>>();
 
-function getCatalogSession(fetchImpl: FetchImpl | undefined): CatalogSession {
+function getCatalogSession(
+	fetchImpl: FetchImpl | undefined,
+	catalogUrl = DEFAULT_MODELS_DEV_CATALOG_URL,
+): CatalogSession {
 	if (!fetchImpl) return defaultCatalogSession;
-	const existing = catalogSessionsByFetch.get(fetchImpl);
+	let byUrl = catalogSessionsByFetch.get(fetchImpl);
+	if (!byUrl) {
+		byUrl = new Map();
+		catalogSessionsByFetch.set(fetchImpl, byUrl);
+	}
+	const existing = byUrl.get(catalogUrl);
 	if (existing) return existing;
 	const created: CatalogSession = { inflight: null, payload: undefined, etag: null, hasPayload: false };
-	catalogSessionsByFetch.set(fetchImpl, created);
+	byUrl.set(catalogUrl, created);
 	return created;
 }
 
@@ -214,21 +222,29 @@ function readCatalogSnapshot(): Promise<unknown> {
 	return catalogSnapshotInflight;
 }
 
-export function fetchWellKnownModels(fetchImpl?: FetchImpl, signal?: AbortSignal): Promise<unknown> {
+export function fetchWellKnownModels(
+	fetchImpl?: FetchImpl,
+	signal?: AbortSignal,
+	catalogUrl = DEFAULT_MODELS_DEV_CATALOG_URL,
+): Promise<unknown> {
 	if (!fetchImpl) return waitForCatalogRequest(readCatalogSnapshot(), signal);
-	const session = getCatalogSession(fetchImpl);
-	return fetchRevalidatedWellKnownModels(fetchImpl, signal).catch(error => {
+	const session = getCatalogSession(fetchImpl, catalogUrl);
+	return fetchRevalidatedWellKnownModels(fetchImpl, signal, catalogUrl).catch(error => {
 		if (session.hasPayload) return session.payload;
 		throw error;
 	});
 }
 
-function fetchRevalidatedWellKnownModels(fetchImpl?: FetchImpl, signal?: AbortSignal): Promise<unknown> {
-	const session = getCatalogSession(fetchImpl);
+function fetchRevalidatedWellKnownModels(
+	fetchImpl?: FetchImpl,
+	signal?: AbortSignal,
+	catalogUrl = DEFAULT_MODELS_DEV_CATALOG_URL,
+): Promise<unknown> {
+	const session = getCatalogSession(fetchImpl, catalogUrl);
 	if (!session.inflight) {
 		session.inflight = withOpenAICompatibleDiscoveryTimeout(
 			DEFAULT_OPENAI_COMPATIBLE_DISCOVERY_TIMEOUT_MS,
-			transportSignal => fetchCatalogPayload(fetchImpl ?? discoveryFetch(), session, transportSignal),
+			transportSignal => fetchCatalogPayload(fetchImpl ?? discoveryFetch(), session, transportSignal, catalogUrl),
 		).finally(() => {
 			session.inflight = null;
 		});
@@ -239,16 +255,20 @@ function fetchRevalidatedWellKnownModels(fetchImpl?: FetchImpl, signal?: AbortSi
 function fetchRevalidatedWellKnownModelsWithTimeout(
 	fetchImpl?: FetchImpl,
 	timeoutMs = DEFAULT_OPENAI_COMPATIBLE_DISCOVERY_TIMEOUT_MS,
+	catalogUrl = DEFAULT_MODELS_DEV_CATALOG_URL,
 ): Promise<unknown> {
 	// Same source rule as {@link fetchWellKnownModels}: no transport, no network.
 	if (!fetchImpl) return readCatalogSnapshot();
-	return withOpenAICompatibleDiscoveryTimeout(timeoutMs, signal => fetchRevalidatedWellKnownModels(fetchImpl, signal));
+	return withOpenAICompatibleDiscoveryTimeout(timeoutMs, signal =>
+		fetchRevalidatedWellKnownModels(fetchImpl, signal, catalogUrl),
+	);
 }
 
 async function fetchCatalogPayload(
 	fetchImpl: FetchImpl,
 	session: CatalogSession,
-	signal?: AbortSignal,
+	signal: AbortSignal | undefined,
+	catalogUrl: string,
 ): Promise<unknown> {
 	const headers: Record<string, string> = {
 		Accept: "application/zstd, application/json",
@@ -257,7 +277,7 @@ async function fetchCatalogPayload(
 	if (session.hasPayload && session.etag) {
 		headers["If-None-Match"] = session.etag;
 	}
-	const response = await fetchImpl(MODELS_DEV_URL, { method: "GET", headers, signal });
+	const response = await fetchImpl(catalogUrl, { method: "GET", headers, signal });
 	if (response.status === 304 && session.hasPayload) {
 		return session.payload;
 	}
@@ -8222,12 +8242,13 @@ export function modelsDevCatalogFallback(
 	providerId: string,
 	fetchImpl?: FetchImpl,
 	timeoutMs = DEFAULT_OPENAI_COMPATIBLE_DISCOVERY_TIMEOUT_MS,
+	catalogUrl = DEFAULT_MODELS_DEV_CATALOG_URL,
 ): ModelsDevFallback<Api> | undefined {
 	const descriptors = MODELS_DEV_DESCRIPTORS_BY_PROVIDER[providerId];
 	if (!descriptors) return undefined;
 	return {
 		additiveOnly: true,
-		fetch: () => fetchRevalidatedWellKnownModelsWithTimeout(fetchImpl, timeoutMs),
+		fetch: () => fetchRevalidatedWellKnownModelsWithTimeout(fetchImpl, timeoutMs, catalogUrl),
 		map: payload => (isRecord(payload) ? filterModelsDevCatalogRows(mapModelsDevToModels(payload, descriptors)) : []),
 	};
 }

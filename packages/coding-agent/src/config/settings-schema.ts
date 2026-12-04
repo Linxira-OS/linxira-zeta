@@ -522,6 +522,61 @@ export const SETTINGS_SCHEMA = {
 
 	disabledExtensions: { type: "array", default: EMPTY_STRING_ARRAY },
 
+	"models.catalog.mode": {
+		type: "enum",
+		values: ["auto", "bundled"] as const,
+		default: "auto",
+		ui: {
+			tab: "model",
+			group: "Catalog",
+			label: "Model Catalog",
+			description:
+				"auto refreshes provider metadata from the models.dev-compatible catalog; bundled uses only the catalog shipped with this build for a stable, offline-safe model set.",
+			options: [
+				{
+					value: "auto",
+					label: "Auto",
+					description: "Refresh from the configured catalog source when the network allows.",
+				},
+				{
+					value: "bundled",
+					label: "Bundled only",
+					description: "Never apply remote catalog data; use the bundled model database only.",
+				},
+			],
+		},
+	},
+
+	"models.catalog.url": {
+		type: "string",
+		default: undefined,
+		ui: {
+			tab: "model",
+			group: "Catalog",
+			label: "Catalog Mirror URL",
+			description:
+				"Optional models.dev-compatible catalog URL or mirror (zstd or JSON). Leave empty for the built-in source. Useful when the default source is slow or blocked.",
+		},
+	},
+
+	"models.catalog.timeoutMs": {
+		type: "number",
+		default: 10_000,
+		ui: {
+			tab: "model",
+			group: "Catalog",
+			label: "Catalog Fetch Timeout",
+			description:
+				"Maximum time spent fetching remote catalog metadata before falling back to cache or the bundled catalog.",
+			options: [
+				{ value: "3000", label: "3 seconds" },
+				{ value: "5000", label: "5 seconds" },
+				{ value: "10000", label: "10 seconds" },
+				{ value: "20000", label: "20 seconds" },
+			],
+		},
+	},
+
 	modelRoleStorage: {
 		type: "enum",
 		values: ["global", "project"] as const,
