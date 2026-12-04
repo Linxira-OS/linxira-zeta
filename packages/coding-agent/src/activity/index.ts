@@ -20,6 +20,81 @@ export interface AgentActivityRemote {
 	readTranscript(agentId: string, fromByte: number): Promise<AgentActivityTranscript | null>;
 }
 
+/** Per-agent transcript sync cadence the hub uses by default; see {@link AgentTranscriptSyncScheduler}. */
+export const AGENT_TRANSCRIPT_SYNC_INTERVAL_MS = 2_000;
+
+/** One agent whose transcript feeds the activity index. */
+export interface AgentTranscriptSyncTarget {
+	readonly id: string;
+	readonly sessionFile?: string | null;
+}
+
+export interface AgentTranscriptSyncSchedulerOptions {
+	/** Minimum spacing between two attempts for the same agent; default {@link AGENT_TRANSCRIPT_SYNC_INTERVAL_MS}. */
+	readonly minIntervalMs?: number;
+	/** Clock used for the budget; injectable for tests. */
+	readonly now?: () => number;
+}
+
+/**
+ * Budgets transcript syncs for views that follow many live agents.
+ *
+ * A hub refresh can fire several times per second while every agent streams,
+ * but an agent's transcript only gains rows when it writes, and a second read
+ * while the first is still parsing can interleave with its incremental offset.
+ * This starts at most one sync per agent per interval, and never a second one
+ * while the previous promise is still pending. The index itself keys the actual
+ * read on the transcript's size/mtime, so an unchanged file costs one stat.
+ */
+export class AgentTranscriptSyncScheduler {
+	readonly #sync: (agentId: string, sessionFile: string | null | undefined) => Promise<void>;
+	readonly #minIntervalMs: number;
+	readonly #now: () => number;
+	readonly #lastAttemptAt = new Map<string, number>();
+	readonly #inFlight = new Map<string, Promise<void>>();
+
+	constructor(
+		sync: (agentId: string, sessionFile: string | null | undefined) => Promise<void>,
+		options: AgentTranscriptSyncSchedulerOptions = {},
+	) {
+		this.#sync = sync;
+		this.#minIntervalMs = Math.max(0, options.minIntervalMs ?? AGENT_TRANSCRIPT_SYNC_INTERVAL_MS);
+		this.#now = options.now ?? Date.now;
+	}
+
+	/**
+	 * Start every target whose interval elapsed and that has no sync in flight.
+	 * Returns only the started promises; callers wait on those to refresh their
+	 * views, and skipped targets will be picked up by a later window.
+	 * Sync failures are swallowed: a transient transcript read must not break
+	 * the caller's refresh loop.
+	 */
+	request(targets: readonly AgentTranscriptSyncTarget[]): Promise<void>[] {
+		const now = this.#now();
+		const started: Promise<void>[] = [];
+		for (const target of targets) {
+			if (this.#inFlight.has(target.id)) continue;
+			const last = this.#lastAttemptAt.get(target.id);
+			if (last !== undefined && now - last < this.#minIntervalMs) continue;
+			this.#lastAttemptAt.set(target.id, now);
+			const run = Promise.resolve()
+				.then(() => this.#sync(target.id, target.sessionFile))
+				.catch(() => {});
+			const tracked = run.finally(() => {
+				if (this.#inFlight.get(target.id) === tracked) this.#inFlight.delete(target.id);
+			});
+			this.#inFlight.set(target.id, tracked);
+			started.push(tracked);
+		}
+		return started;
+	}
+
+	/** Agents with a sync in flight; diagnostics and tests. */
+	get inFlight(): number {
+		return this.#inFlight.size;
+	}
+}
+
 interface TranscriptState {
 	path?: string;
 	offset: number;
@@ -168,6 +243,8 @@ export class AgentActivityIndex {
 	#states = new Map<string, TranscriptState>();
 	#liveRows = new Map<string, AgentActivityRow[]>();
 	#listeners = new Set<() => void>();
+	/** One in-flight sync per agent; a concurrent request joins it instead of interleaving its offset. */
+	#pendingSyncs = new Map<string, Promise<void>>();
 	#remote: AgentActivityRemote | undefined;
 	/** Bumped on every change; keys the merged-row and query caches. */
 	#revision = 0;
@@ -192,7 +269,17 @@ export class AgentActivityIndex {
 		this.#notify();
 	}
 
-	async sync(agentId: string, sessionFile?: string | null): Promise<void> {
+	sync(agentId: string, sessionFile?: string | null): Promise<void> {
+		const running = this.#pendingSyncs.get(agentId);
+		if (running) return running;
+		const pending = this.#syncOnce(agentId, sessionFile).finally(() => {
+			if (this.#pendingSyncs.get(agentId) === pending) this.#pendingSyncs.delete(agentId);
+		});
+		this.#pendingSyncs.set(agentId, pending);
+		return pending;
+	}
+
+	async #syncOnce(agentId: string, sessionFile: string | null | undefined): Promise<void> {
 		if (this.#remote) {
 			await this.#syncRemote(agentId);
 			return;

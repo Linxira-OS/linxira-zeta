@@ -117,10 +117,10 @@ export interface AsyncJobDetails extends Record<string, unknown> {
 }
 
 /**
- * Progress record of one task job's agent. A batch `task` call shares one
- * `progress` array across its jobs, so the entry whose `id` is `agentId` wins;
- * a job reporting only its own spawn falls back to the first entry. Used by job
- * snapshots and eval `wait()` progress rows.
+ * Progress record of one task job's agent. A task job reports only its own
+ * spawn, so the entry whose `id` is `agentId` wins; a legacy or batch-wide
+ * snapshot that carries several entries, or a collided job id, falls back to
+ * the first. Used by job snapshots and eval `wait()` progress rows.
  */
 export function agentProgress(
 	details: AsyncJobDetails | undefined,
