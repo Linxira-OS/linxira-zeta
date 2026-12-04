@@ -714,8 +714,7 @@ export class SessionRouter {
 	async resolveImTargetCwd(
 		target: ImTarget,
 	): Promise<{ ok: true; cwd: string; alias?: string } | { ok: false; error: string }> {
-		if (target.workspace === COORDINATOR_ALIAS)
-			return { ok: true, cwd: this.#defaultCwd, alias: COORDINATOR_ALIAS };
+		if (target.workspace === COORDINATOR_ALIAS) return { ok: true, cwd: this.#defaultCwd, alias: COORDINATOR_ALIAS };
 		const dir = this.resolveDir(target.workspace);
 		if (!dir) return { ok: false, error: `Unknown workspace "${target.workspace}"` };
 		const stat = await fs.stat(dir).catch(() => null);
@@ -852,9 +851,7 @@ export class SessionRouter {
 	}
 
 	/** Refresh and pin the short-selector snapshot for this entry. */
-	async listSessionCandidates(
-		options: { now?: number; maxAgeMs?: number } = {},
-	): Promise<ImSessionListSnapshot> {
+	async listSessionCandidates(options: { now?: number; maxAgeMs?: number } = {}): Promise<ImSessionListSnapshot> {
 		this.#sessionListSnapshot = await buildImSessionList(this, this.#webConfig, this.#sessionSelectorState, options);
 		return this.#sessionListSnapshot;
 	}

@@ -2745,9 +2745,7 @@ export class AgentSession implements SettingsScope, AgentViewSession {
 	}
 
 	/** Current state snapshot for a mode, if active (external-state contract). */
-	getModeState(
-		mode: ModeId,
-	): PlanModeState | GoalModeState | VibeModeState | { enabled: boolean } | undefined {
+	getModeState(mode: ModeId): PlanModeState | GoalModeState | VibeModeState | { enabled: boolean } | undefined {
 		switch (mode) {
 			case "plan":
 				return this.getPlanModeState();
@@ -11470,9 +11468,7 @@ export class AgentSession implements SettingsScope, AgentViewSession {
 			this.getGoalModeState()?.enabled ||
 			this.getVibeModeState()?.enabled
 		) {
-			throw new Error(
-				"Command agent/model overrides require an idle session outside plan, goal, and vibe modes",
-			);
+			throw new Error("Command agent/model overrides require an idle session outside plan, goal, and vibe modes");
 		}
 		const previousModel = this.model;
 		const previousThinking = this.configuredThinkingLevel();
