@@ -113,6 +113,25 @@ export interface TeamRoomEventNotice {
 
 export type TeamRoomEventListener = (notice: TeamRoomEventNotice) => void;
 
+/** One bounded, read-only read of a Team room's durable log for mirroring. */
+export interface TeamRoomTail {
+	/** Visible agent events in ascending seq order. */
+	readonly notices: readonly TeamRoomEventNotice[];
+	/** Highest seq examined; pass back as `afterSeq` on the next read. */
+	readonly scannedThroughSeq: number;
+	/** Current durable room tail at read time, whether or not it was reached. */
+	readonly lastSeq: number;
+}
+
+export interface TeamRoomTailOptions {
+	readonly afterSeq: number;
+	/** Small bound so one poll never materializes an unbounded backlog. */
+	readonly limit?: number;
+}
+
+/** A timer-friendly bound; a backlog is drained across successive reads. */
+export const DEFAULT_TEAM_ROOM_TAIL_LIMIT = 50;
+
 const teamRoomEventListeners = new Set<TeamRoomEventListener>();
 
 /**
@@ -415,6 +434,49 @@ export function history(
 		roomId: target.id,
 		events: rooms.log.listEvents(target.id, options).map(eventView),
 		lastSeq: rooms.log.lastEvent(target.id)?.seq ?? 0,
+	};
+}
+
+/** Current durable seq without creating a room or touching membership. */
+export function teamRoomLastSeq(owner: TeamRoomOwner, room: TeamRoomName = "team"): number {
+	return store().log.lastEvent(roomId(owner, room))?.seq ?? 0;
+}
+
+/**
+ * Read the next visible agent events after `afterSeq` without creating a room
+ * or touching membership. Host IM ingress (kind `user`), system/tool events,
+ * and non-direct senders are still scanned so the cursor advances past them,
+ * but only main/worker/peer notices are returned. An unknown room reads empty.
+ */
+export function tailTeamRoomEvents(
+	owner: TeamRoomOwner,
+	room: TeamRoomName = "team",
+	options: TeamRoomTailOptions,
+): TeamRoomTail {
+	if (!Number.isSafeInteger(options.afterSeq) || options.afterSeq < 0)
+		throw new RoomError("afterSeq must be a non-negative integer");
+	const limit = options.limit ?? DEFAULT_TEAM_ROOM_TAIL_LIMIT;
+	if (!Number.isSafeInteger(limit) || limit <= 0) throw new RoomError("limit must be a positive integer");
+	const rooms = store();
+	const id = roomId(owner, room);
+	const lastSeq = rooms.log.lastEvent(id)?.seq ?? 0;
+	if (lastSeq <= options.afterSeq) return { notices: [], scannedThroughSeq: options.afterSeq, lastSeq };
+	// `listEvents(..., { limit })` returns the newest rows after the cursor; a
+	// tail needs the oldest. Bound the range with beforeSeq instead.
+	const beforeSeq = Math.min(lastSeq + 1, options.afterSeq + limit + 1);
+	const events = rooms.log.listEvents(id, { afterSeq: options.afterSeq, beforeSeq });
+	const scope = normalizeOwner(owner);
+	const notices: TeamRoomEventNotice[] = [];
+	for (const event of events) {
+		if (event.kind !== "agent") continue;
+		const senderRole = mirrorSenderRole(scope, room, event.actor.id);
+		if (senderRole === undefined) continue;
+		notices.push({ owner: scope, room, senderRole, event: eventView(event) });
+	}
+	return {
+		notices,
+		scannedThroughSeq: events.at(-1)?.seq ?? options.afterSeq,
+		lastSeq,
 	};
 }
 
