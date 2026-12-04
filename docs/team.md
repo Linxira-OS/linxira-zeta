@@ -1,5 +1,13 @@
 # Super Team foundation (legacy paths, database, rooms, work queue, and Hub)
 
+> **Retired collaboration model.** PM, Leader, coordinator, and Secretary
+> hierarchy is not the active Team architecture. It is retained only as legacy
+> Super Team data and CLI compatibility for migration. Active Team is a peer
+> graph of main sessions, rooms, workers, repositories, and worktrees; see
+> [Vibe and Team mode](./vibe-mode.md) and
+> [ADR-0112](../document/adr/0112-peer-main-sessions-no-pm-leader.md).
+> Do not add new PM/Leader commands, prompts, UI copy, or database rows.
+
 This page documents the preserved **Super Team** PM/engineer system exposed by
 `zetacode team`. Active Vibe-backed `/team` mode is documented in
 [Vibe and Team mode](./vibe-mode.md); its workers do not use this database.
@@ -8,10 +16,10 @@ canonical base repositories, PM bindings, engineers, linked worktrees,
 database-only rooms, and a durable work queue. Its old path-entry Hub and browser
 workspace page remain in source as legacy Super Team surfaces, hidden by default.
 The active `/team hub` reads the current main's Vibe worker/mesh room projection;
-see [Team surfaces](./team-studio.md). Explicit `/lead` (alias `/pm`) still runs
-the legacy PM main agent with a coordination-only toolset and one Secretary.
-There is still **no team-wide agent, no automatic dispatch, and no channel
-binding**. `--execution vibe` records the engineer's
+see [Team surfaces](./team-studio.md). `/lead` and `/pm` are not registered commands and must not be reintroduced;
+their legacy mode code is retained only for old-session compatibility and is
+being retired. There is still **no team-wide agent, no automatic dispatch, and
+no channel binding**. `--execution vibe` records the engineer's
 execution choice; it does not start Vibe, and no Team entry ever enables Vibe
 automatically. The work queue is pull-based: a PM assigns, a worker claims with
 a lease, and the PM reviews.
