@@ -39,6 +39,15 @@ const BLOCKING_AGENT: AgentDefinition = {
 	blocking: true,
 };
 
+/** A sibling that cannot write: keeps the multi-writer integration barrier out of these merge-failure tests. */
+const READER_AGENT: AgentDefinition = {
+	name: "reader",
+	description: "Test read-only sibling",
+	systemPrompt: "Read the work.",
+	tools: ["read", "grep"],
+	source: "bundled",
+};
+
 async function initRepo(dir: string): Promise<void> {
 	const git = (...args: string[]) => Bun.spawnSync(["git", ...args], { cwd: dir, stdout: "ignore" });
 	git("init", "-q");
@@ -171,7 +180,10 @@ describe("failed child evidence", () => {
 		{ lane: "both children finish", isolated: false },
 	])("marks a two-child call an error only when a child failed: $lane", async ({ isolated }) => {
 		using tempDir = TempDir.createSync("@omp-failed-child-");
-		vi.spyOn(discoveryModule, "discoverAgents").mockResolvedValue({ agents: [AGENT], projectAgentsDir: null });
+		vi.spyOn(discoveryModule, "discoverAgents").mockResolvedValue({
+			agents: [AGENT, READER_AGENT],
+			projectAgentsDir: null,
+		});
 		await finishChildrenThenBreakMerge(tempDir.path());
 
 		const tool = await TaskTool.create(createSession(tempDir.path(), { "async.enabled": false }));
@@ -179,7 +191,7 @@ describe("failed child evidence", () => {
 			context: "Shared context.",
 			tasks: [
 				{ name: "Changer", agent: "worker", task: "Change the file.", isolated },
-				{ name: "Reader", agent: "worker", task: "Read the file." },
+				{ name: "Reader", agent: "reader", task: "Read the file." },
 			],
 		});
 
@@ -191,7 +203,7 @@ describe("failed child evidence", () => {
 	it("marks a mixed call an error when its blocking child's merge throws", async () => {
 		using tempDir = TempDir.createSync("@omp-failed-child-");
 		vi.spyOn(discoveryModule, "discoverAgents").mockResolvedValue({
-			agents: [AGENT, BLOCKING_AGENT],
+			agents: [AGENT, BLOCKING_AGENT, READER_AGENT],
 			projectAgentsDir: null,
 		});
 		await finishChildrenThenBreakMerge(tempDir.path());
@@ -203,7 +215,7 @@ describe("failed child evidence", () => {
 				context: "Shared context.",
 				tasks: [
 					{ name: "Reviewer", agent: "reviewer", task: "Review the change.", isolated: true },
-					{ name: "Builder", agent: "worker", task: "Build the change." },
+					{ name: "Builder", agent: "reader", task: "Build the change." },
 				],
 			});
 			await manager.getJob("Builder")?.promise;

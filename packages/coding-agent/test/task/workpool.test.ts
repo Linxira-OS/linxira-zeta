@@ -99,6 +99,7 @@ function execution(id: string, output?: string): StructuredSubagentResult {
 		policy: POLICY,
 		mergeSummary: "",
 		changesApplied: null,
+		mergeFailed: false,
 		artifactsDir: "/tmp",
 		temporaryArtifacts: true,
 	};
