@@ -2,9 +2,23 @@
  * Discord channel — official Bot API over the Gateway v10 WebSocket.
  *
  * Inbound: `MESSAGE_CREATE` from `MESSAGE_CONTENT` (privileged intent) in
- * guild channels and DMs. A guild message only reaches the agent when the bot
- * is @mentioned or the user replies to one of its messages; DMs always do.
- * Mentions are stripped before the text is delivered.
+ * guild channels, threads, and DMs. A guild message only reaches the agent
+ * when the bot is @mentioned, the user replies to one of its messages, or the
+ * text is an explicit control command (`!workspace`, `!session`, `!model`,
+ * `!status`, …); DMs always do. Prose is never treated as a command, and guild
+ * prose still requires a mention/reply. Mentions are stripped before delivery.
+ *
+ * Threads: Discord reports a thread as its own `channel_id`. Thread channel
+ * types are resolved from `GUILD_CREATE` / `THREAD_CREATE` events and, for an
+ * unseen channel, one best-effort `GET /channels/:id`; the parent id is kept
+ * for allowlist matching and context labels. `peer` remains `channel_id` (the
+ * thread channel id), so bindings and sends target the exact conversation.
+ *
+ * History: the first delivered message of a channel/thread fetches bounded
+ * recent messages (`GET /channels/:id/messages?limit<=50`) and injects them
+ * once as a context block in that message. DMs are skipped by default. The
+ * fetch is best-effort: a missing Read Message History permission or a 404
+ * simply leaves the message body unchanged.
  *
  * Attachments: Discord hands out signed CDN URLs that expire, so they are
  * downloaded immediately (bounded size/count) and reported as local paths.
@@ -53,6 +67,12 @@ export interface DiscordChannelOptions {
 	attachmentDir?: string;
 	maxAttachmentBytes?: number;
 	maxAttachments?: number;
+	/** Recent messages injected once per channel/thread on the first turn; 0 disables. */
+	historyLimit?: number;
+	/** Character budget for the injected history block (default 4 000). */
+	historyMaxChars?: number;
+	/** Backfill DM history too (default false: DM history stays out of context). */
+	historyInDms?: boolean;
 	customFetch?: typeof globalThis.fetch;
 	createSocket?: SocketFactory;
 	/** Test seams for backoff and scheduling. */
@@ -66,14 +86,60 @@ export interface DiscordChannelOptions {
 const DEFAULT_GATEWAY = "wss://gateway.discord.gg/?v=10&encoding=json";
 const DEFAULT_API_BASE = "https://discord.com/api/v10";
 const MAX_TEXT = 2_000;
+const DEFAULT_HISTORY_LIMIT = 50;
+const MAX_HISTORY_LIMIT = 50;
+const DEFAULT_HISTORY_MAX_CHARS = 4_000;
+const HISTORY_LINE_MAX_CHARS = 300;
 const INTENTS =
 	(1 << 0) | // GUILDS
 	(1 << 9) | // GUILD_MESSAGES
 	(1 << 12) | // DIRECT_MESSAGES
 	(1 << 15); // MESSAGE_CONTENT (privileged)
 
+/** Channel types Discord assigns to a thread (public/private/announcement). */
+const THREAD_CHANNEL_TYPES = new Set([10, 11, 12]);
+
+/**
+ * Control commands recognized by the channel runtime. A guild message with
+ * one of these prefixes needs no mention, because the router answers it
+ * locally (or explicitly dispatches a task); every other guild message still
+ * needs a mention or reply. `bare`/`args` mirror the router exactly: a form
+ * the router would not consume must never leak into an AI turn.
+ */
+const CONTROL_COMMANDS: readonly { prefix: string; bare: boolean; args: boolean }[] = [
+	{ prefix: "!workspace", bare: true, args: true },
+	{ prefix: "!session", bare: false, args: true },
+	{ prefix: "!model", bare: true, args: true },
+	{ prefix: "!status", bare: true, args: false },
+	{ prefix: "!help", bare: true, args: true },
+	{ prefix: "!hello", bare: true, args: true },
+	{ prefix: "!helo", bare: true, args: true },
+	{ prefix: "!agent", bare: true, args: true },
+	{ prefix: "!lang", bare: false, args: true },
+	{ prefix: "!plan", bare: true, args: true },
+	{ prefix: "!work", bare: true, args: true },
+	{ prefix: "!draft", bare: false, args: true },
+];
+
+/** Full-width punctuation typed by Chinese IMEs maps to its ASCII control form. */
+const FULL_WIDTH_COMMAND_MAP: Record<string, string> = {
+	"！": "!",
+	"＠": "@",
+	"＊": "*",
+	"：": ":",
+	"　": " ",
+};
+
 /** Close codes that mean "do not reconnect": bad auth, intents, or shard config. */
 const FATAL_CLOSE_CODES = new Set([4004, 4010, 4011, 4012, 4013, 4014]);
+
+interface DiscordChannelInfo {
+	id: string;
+	/** Discord channel type; 10/11/12 are threads. */
+	type?: number;
+	parentId?: string;
+	name?: string;
+}
 
 interface DiscordUser {
 	id?: string;
@@ -133,6 +199,68 @@ function number(value: unknown): number | undefined {
 	return typeof value === "number" && Number.isFinite(value) ? value : undefined;
 }
 
+function isThreadChannelType(type: number | undefined): boolean {
+	return type !== undefined && THREAD_CHANNEL_TYPES.has(type);
+}
+
+/** A channel object from `GUILD_CREATE`, `THREAD_CREATE`, or `GET /channels/:id`. */
+function parseChannelInfo(value: unknown): DiscordChannelInfo | undefined {
+	const channel = record(value);
+	const id = text(channel?.id);
+	if (id === "") return undefined;
+	const type = number(channel?.type);
+	const parentId = text(channel?.parent_id);
+	const name = text(channel?.name);
+	return {
+		id,
+		...(type === undefined ? {} : { type }),
+		...(parentId === "" ? {} : { parentId }),
+		...(name === "" ? {} : { name }),
+	};
+}
+
+/**
+ * True only for a command-shaped message. The boundary is strict: `!planning`
+ * is prose, while `!plan` / `!plan <task>` are commands. This is the gate that
+ * keeps non-mentioned guild prose out of the runtime.
+ */
+function isControlCommandText(value: string): boolean {
+	// Normalize full-width IME punctuation (`!`/`@`/`*`/`:`) first so the
+	// grammar does not depend on the input method.
+	const lower = value
+		.replace(/[！＠＊：　]/g, ch => FULL_WIDTH_COMMAND_MAP[ch] ?? ch)
+		.trim()
+		.toLowerCase();
+	if (!lower.startsWith("!")) return false;
+	for (const command of CONTROL_COMMANDS) {
+		if (!lower.startsWith(command.prefix)) continue;
+		const rest = lower.slice(command.prefix.length);
+		if (rest === "") return command.bare;
+		if (rest.startsWith(" ")) return command.args;
+	}
+	return false;
+}
+
+/** Compact one REST message into a single readable context line. */
+function historyLine(message: unknown): string | undefined {
+	const item = record(message);
+	const author = record(item?.author);
+	const name = text(author?.global_name) || text(author?.username) || text(author?.id);
+	if (name === "") return undefined;
+	const body = text(item?.content)
+		.replace(/<@!?(\d+)>/g, "@$1")
+		.replace(/<@&(\d+)>/g, "@role")
+		.replace(/<#(\d+)>/g, "#channel")
+		.replace(/\s+/g, " ")
+		.trim();
+	const attachments = Array.isArray(item?.attachments) ? item.attachments.length : 0;
+	if (body === "" && attachments === 0) return undefined;
+	const suffix =
+		attachments > 0 ? `${body === "" ? "" : " "}[${attachments} attachment${attachments === 1 ? "" : "s"}]` : "";
+	const bot = author?.bot === true ? " [bot]" : "";
+	return `- ${name}${bot}: ${body.slice(0, HISTORY_LINE_MAX_CHARS - 1)}${body.length > HISTORY_LINE_MAX_CHARS ? "…" : ""}${suffix}`;
+}
+
 /** The bot user id from a `READY` payload. */
 function readyUserId(d: unknown): string {
 	const ready = record(d);
@@ -163,6 +291,9 @@ export class DiscordChannel implements ChatChannel {
 	readonly #attachmentDir: string | undefined;
 	readonly #maxAttachmentBytes: number;
 	readonly #maxAttachments: number;
+	readonly #historyLimit: number;
+	readonly #historyMaxChars: number;
+	readonly #historyInDms: boolean;
 	readonly #fetch: typeof globalThis.fetch;
 	readonly #createSocket: SocketFactory;
 	readonly #sleep: (ms: number) => Promise<void>;
@@ -182,6 +313,12 @@ export class DiscordChannel implements ChatChannel {
 	#reconnectTask: Promise<void> | null = null;
 	#reconnectAttempts = 0;
 	#lastMessageId = "";
+	/** Channel/thread metadata learned from gateway events or one REST lookup. */
+	readonly #channelInfo = new Map<string, DiscordChannelInfo>();
+	readonly #channelLookups = new Map<string, Promise<DiscordChannelInfo | undefined>>();
+	readonly #channelLookupFailed = new Set<string>();
+	/** Peers whose one-time history block was already attempted. */
+	readonly #historyDone = new Set<string>();
 	#health: ChannelHealth = { state: "stopped", since: Date.now() };
 
 	constructor(options: DiscordChannelOptions) {
@@ -193,6 +330,15 @@ export class DiscordChannel implements ChatChannel {
 		this.#attachmentDir = options.attachmentDir;
 		this.#maxAttachmentBytes = options.maxAttachmentBytes ?? DEFAULT_MAX_ATTACHMENT_BYTES;
 		this.#maxAttachments = options.maxAttachments ?? DEFAULT_MAX_ATTACHMENTS_PER_MESSAGE;
+		const historyLimit = Math.floor(options.historyLimit ?? DEFAULT_HISTORY_LIMIT);
+		this.#historyLimit = Number.isFinite(historyLimit)
+			? Math.min(MAX_HISTORY_LIMIT, Math.max(0, historyLimit))
+			: DEFAULT_HISTORY_LIMIT;
+		const historyMaxChars = options.historyMaxChars ?? DEFAULT_HISTORY_MAX_CHARS;
+		this.#historyMaxChars = Number.isFinite(historyMaxChars)
+			? Math.max(0, historyMaxChars)
+			: DEFAULT_HISTORY_MAX_CHARS;
+		this.#historyInDms = options.historyInDms === true;
 		this.#fetch = options.customFetch ?? globalThis.fetch;
 		this.#createSocket = options.createSocket ?? bunSocketFactory;
 		this.#sleep = options.sleep ?? (ms => Bun.sleep(ms));
@@ -485,6 +631,38 @@ export class DiscordChannel implements ChatChannel {
 			case "RESUMED":
 				this.#setHealth("ready", "gateway resumed");
 				return;
+			case "GUILD_CREATE": {
+				const guild = record(payload.d);
+				for (const channel of [
+					...(Array.isArray(guild?.channels) ? guild.channels : []),
+					...(Array.isArray(guild?.threads) ? guild.threads : []),
+				]) {
+					this.#rememberChannel(channel);
+				}
+				return;
+			}
+			case "THREAD_LIST_SYNC": {
+				const data = record(payload.d);
+				const threads = Array.isArray(data?.threads) ? data.threads : [];
+				for (const thread of threads) this.#rememberChannel(thread);
+				return;
+			}
+			case "CHANNEL_CREATE":
+			case "CHANNEL_UPDATE":
+			case "THREAD_CREATE":
+			case "THREAD_UPDATE": {
+				this.#rememberChannel(payload.d);
+				return;
+			}
+			case "CHANNEL_DELETE":
+			case "THREAD_DELETE": {
+				const id = text(record(payload.d)?.id);
+				if (id !== "") {
+					this.#channelInfo.delete(id);
+					this.#channelLookupFailed.delete(id);
+				}
+				return;
+			}
 			case "MESSAGE_CREATE": {
 				const message = payload.d as DiscordMessagePayload;
 				void this.#handleMessage(message).catch(error => {
@@ -517,42 +695,159 @@ export class DiscordChannel implements ChatChannel {
 		const senderId = text(author.id);
 		if (senderId === "" || senderId === this.#botUserId) return;
 
-		const isDirect = !message.guild_id;
-		const mentioned =
-			this.#botUserId !== "" &&
-			(text(message.content).includes(`<@${this.#botUserId}>`) ||
-				text(message.content).includes(`<@!${this.#botUserId}>`) ||
-				(message.mentions ?? []).some(user => user.id === this.#botUserId));
-		const repliedToBot = message.referenced_message?.author?.id === this.#botUserId;
-		if (!isDirect && !mentioned && !repliedToBot) return;
-
-		let body = text(message.content);
+		const peer = text(message.channel_id);
+		if (peer === "") return;
+		const guildId = text(message.guild_id);
+		const isDirect = guildId === "";
+		const rawBody = text(message.content);
+		let body = rawBody;
 		if (this.#botUserId !== "") {
 			body = body.replaceAll(`<@${this.#botUserId}>`, " ").replaceAll(`<@!${this.#botUserId}>`, " ");
 		}
 		body = body.trim();
 
-		const attachments = await this.#downloadAttachments(message);
-		if (body === "" && attachments.length === 0) return;
+		const mentioned =
+			this.#botUserId !== "" &&
+			(rawBody.includes(`<@${this.#botUserId}>`) ||
+				rawBody.includes(`<@!${this.#botUserId}>`) ||
+				(message.mentions ?? []).some(user => user.id === this.#botUserId));
+		const repliedToBot = message.referenced_message?.author?.id === this.#botUserId;
+		// A plain control command is served by the router without a mention;
+		// every other guild message still needs a mention or a reply.
+		const command = isControlCommandText(rawBody) || isControlCommandText(body);
+		if (!isDirect && !mentioned && !repliedToBot && !command) return;
 
-		const peer = text(message.channel_id);
-		if (peer === "") return;
+		const hasListedAttachments = (message.attachments ?? []).some(item => text(item.url) !== "");
+		if (body === "" && !hasListedAttachments) return;
+
+		// Resolve threads (and names) only after the message passed the mention
+		// gate, so ignored guild prose never costs a REST call.
+		const info = isDirect ? undefined : await this.#resolveChannelInfo(peer);
+		const isThread = !isDirect && isThreadChannelType(info?.type);
+		const attachments = command ? [] : await this.#downloadAttachments(message);
+
+		if (!command && this.#shouldBackfill(isDirect) && !this.#historyDone.has(peer)) {
+			this.#historyDone.add(peer);
+			const history = await this.#recentHistory(peer, messageId, info, isDirect);
+			if (history) body = body === "" ? history : `${history}\n\n${body}`;
+		}
+
 		const timestamp = Date.parse(text(message.timestamp));
 		const replyTo = text(message.message_reference?.message_id);
+		const allowKeys = isDirect
+			? [peer]
+			: [
+					peer,
+					guildId === "" ? "" : `guild:${guildId}`,
+					...(isThread && info?.parentId ? [info.parentId] : []),
+				].filter(key => key !== "");
 
 		this.#health = { ...this.#health, lastInboundAt: Date.now() };
 		this.#onMessage({
 			peer,
-			chatType: isDirect ? "dm" : "channel",
+			chatType: isDirect ? "dm" : isThread ? "thread" : "channel",
 			senderId,
 			senderName: text(author.global_name) || text(author.username) || senderId,
 			body,
 			messageId,
+			...(isThread ? { threadId: peer } : {}),
 			...(replyTo === "" ? {} : { replyToMessageId: replyTo }),
 			...(attachments.length > 0 ? { attachments } : {}),
-			allowKeys: isDirect ? [peer] : [peer, `guild:${text(message.guild_id)}`].filter(key => key !== "guild:"),
+			allowKeys,
 			ts: Number.isFinite(timestamp) ? timestamp : Date.now(),
 		});
+	}
+
+	/** Cache a channel object from a gateway dispatch (guild channels + threads). */
+	#rememberChannel(value: unknown): void {
+		const info = parseChannelInfo(value);
+		if (!info) return;
+		const previous = this.#channelInfo.get(info.id);
+		this.#channelInfo.set(info.id, { ...previous, ...info });
+		this.#channelLookupFailed.delete(info.id);
+	}
+
+	/**
+	 * One REST lookup per unseen channel; a missing channel or missing
+	 * permission is remembered so every later message does not retry it.
+	 */
+	async #resolveChannelInfo(channelId: string): Promise<DiscordChannelInfo | undefined> {
+		const cached = this.#channelInfo.get(channelId);
+		if (cached) return cached;
+		if (this.#channelLookupFailed.has(channelId)) return undefined;
+		const pending = this.#channelLookups.get(channelId);
+		if (pending) return await pending;
+		const lookup = (async (): Promise<DiscordChannelInfo | undefined> => {
+			try {
+				const payload = await this.#api(`/channels/${encodeURIComponent(channelId)}`, { method: "GET" });
+				const info = parseChannelInfo(payload);
+				if (!info) {
+					this.#channelLookupFailed.add(channelId);
+					return undefined;
+				}
+				this.#rememberChannel(payload);
+				return this.#channelInfo.get(channelId) ?? info;
+			} catch {
+				this.#channelLookupFailed.add(channelId);
+				return undefined;
+			} finally {
+				this.#channelLookups.delete(channelId);
+			}
+		})();
+		this.#channelLookups.set(channelId, lookup);
+		return await lookup;
+	}
+
+	#shouldBackfill(isDirect: boolean): boolean {
+		return this.#historyLimit > 0 && this.#historyMaxChars > 0 && (!isDirect || this.#historyInDms);
+	}
+
+	/**
+	 * Bounded recent history for the first delivered message of a peer. It is
+	 * one context block inside that message, not separate inbound turns, so the
+	 * session transcript is not replayed on every message.
+	 */
+	async #recentHistory(
+		peer: string,
+		messageId: string,
+		info: DiscordChannelInfo | undefined,
+		isDirect: boolean,
+	): Promise<string | undefined> {
+		const payload = await this.#api(`/channels/${encodeURIComponent(peer)}/messages?limit=${this.#historyLimit}`, {
+			method: "GET",
+		}).catch(() => undefined);
+		if (!Array.isArray(payload)) return undefined;
+		const lines: string[] = [];
+		let used = 0;
+		for (const item of payload) {
+			if (lines.length >= this.#historyLimit) break;
+			if (text(record(item)?.id) === messageId) continue;
+			const line = historyLine(item);
+			if (!line) continue;
+			const room = this.#historyMaxChars - used - (lines.length > 0 ? 1 : 0);
+			if (room <= 0) break;
+			const clipped = line.length <= room ? line : `${line.slice(0, Math.max(0, room - 1))}…`;
+			lines.push(clipped);
+			used += clipped.length + 1;
+		}
+		if (lines.length === 0) return undefined;
+		lines.reverse();
+		const label = this.#channelLabel(peer, info, isDirect);
+		const noun = lines.length === 1 ? "message" : "messages";
+		return `[Discord context — ${label}; ${lines.length} recent ${noun} before this message]\n${lines.join("\n")}\n[End of Discord context]`;
+	}
+
+	/** Human label from the cache, always backed by the ids Discord gave us. */
+	#channelLabel(peer: string, info: DiscordChannelInfo | undefined, isDirect: boolean): string {
+		if (isDirect) return `DM ${peer}`;
+		if (isThreadChannelType(info?.type)) {
+			const parent = info?.parentId ? this.#channelInfo.get(info.parentId) : undefined;
+			const parentLabel = info?.parentId ? (parent?.name ? `#${parent.name}` : `channel ${info.parentId}`) : "";
+			const threadLabel = info?.name ? `#${info.name}` : `thread ${peer}`;
+			const ids = info?.parentId ? `thread ${peer}, parent ${info.parentId}` : `thread ${peer}`;
+			return parentLabel === "" ? `${threadLabel} (${ids})` : `${parentLabel} / ${threadLabel} (${ids})`;
+		}
+		return info?.name ? `#${info.name} (channel ${peer})` : `channel ${peer}`;
 	}
 
 	async #downloadAttachments(message: DiscordMessagePayload): Promise<InboundAttachment[]> {

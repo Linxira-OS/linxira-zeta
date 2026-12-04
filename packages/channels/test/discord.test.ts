@@ -27,6 +27,31 @@ function ready(socket: FakeSocket, botId = "bot-1"): void {
 	});
 }
 
+/** Seed the channel cache the way Discord does after IDENTIFY. */
+function guildCreate(
+	socket: FakeSocket,
+	channels: unknown[] = [{ id: "c1", type: 0, name: "general", guild_id: "g1" }],
+	threads: unknown[] = [],
+	guildId = "g1",
+): void {
+	socket.receive({ op: 0, t: "GUILD_CREATE", s: 2, d: { id: guildId, channels, threads } });
+}
+
+/** Route REST requests by URL; unmatched URLs return a 404 response. */
+function restFetch(
+	calls: string[],
+	routes: Record<string, () => Response | Promise<Response>>,
+): typeof globalThis.fetch {
+	return (async (input: unknown) => {
+		const url = String(input);
+		calls.push(url);
+		for (const [suffix, respond] of Object.entries(routes)) {
+			if (url.endsWith(suffix)) return await respond();
+		}
+		return jsonResponse({ message: "not found" }, 404);
+	}) as unknown as typeof globalThis.fetch;
+}
+
 describe("DiscordChannel", () => {
 	afterEach(() => vi.restoreAllMocks());
 
@@ -39,10 +64,12 @@ describe("DiscordChannel", () => {
 			onMessage: message => seen.push(message),
 			createSocket: socketFactory(sockets),
 			heartbeat: false,
+			historyLimit: 0,
 		});
 		await channel.start();
 		const socket = sockets[0]!;
 		ready(socket);
+		guildCreate(socket);
 
 		const identify = socket.jsonSent().find(frame => frame.op === 2);
 		expect(identify?.d).toMatchObject({ token: "token", intents });
@@ -84,9 +111,11 @@ describe("DiscordChannel", () => {
 			onMessage: message => seen.push(message),
 			createSocket: socketFactory(sockets),
 			heartbeat: false,
+			historyLimit: 0,
 		});
 		await channel.start();
 		ready(sockets[0]!);
+		guildCreate(sockets[0]!);
 
 		const base = { channel_id: "c1", guild_id: "g1", content: "nothing to see" };
 		sockets[0]!.receive({
@@ -161,6 +190,327 @@ describe("DiscordChannel", () => {
 		expect(await readFile(attachment!.path!)).toEqual(Buffer.from([1, 2, 3]));
 		await channel.stop();
 		await rm(dir, { recursive: true, force: true });
+	});
+
+	test("resolves threads from GUILD_CREATE and keeps the thread channel id as peer", async () => {
+		const sockets: FakeSocket[] = [];
+		const seen: InboundMessage[] = [];
+		const channel = new DiscordChannel({
+			botToken: "token",
+			onMessage: message => seen.push(message),
+			createSocket: socketFactory(sockets),
+			heartbeat: false,
+			historyLimit: 0,
+		});
+		await channel.start();
+		ready(sockets[0]!);
+		guildCreate(
+			sockets[0]!,
+			[{ id: "c1", type: 0, name: "general", guild_id: "g1" }],
+			[{ id: "t1", type: 11, parent_id: "c1", name: "support", guild_id: "g1" }],
+		);
+
+		sockets[0]!.receive({
+			op: 0,
+			t: "MESSAGE_CREATE",
+			s: 3,
+			d: {
+				id: "m1",
+				channel_id: "t1",
+				guild_id: "g1",
+				content: "<@bot-1> in the thread",
+				author: { id: "u1", username: "alice" },
+				mentions: [{ id: "bot-1" }],
+			},
+		});
+		await tick();
+
+		expect(seen).toHaveLength(1);
+		expect(seen[0]).toMatchObject({
+			peer: "t1",
+			chatType: "thread",
+			threadId: "t1",
+			body: "in the thread",
+		});
+		expect(seen[0]!.allowKeys).toEqual(["t1", "guild:g1", "c1"]);
+		await channel.stop();
+	});
+
+	test("labels thread history with the thread and parent names plus ids", async () => {
+		const sockets: FakeSocket[] = [];
+		const seen: InboundMessage[] = [];
+		const calls: string[] = [];
+		const channel = new DiscordChannel({
+			botToken: "token",
+			onMessage: message => seen.push(message),
+			createSocket: socketFactory(sockets),
+			heartbeat: false,
+			customFetch: restFetch(calls, {
+				"/channels/t1/messages?limit=50": () =>
+					jsonResponse([{ id: "m0", content: "thread context", author: { id: "u2", username: "bob" } }]),
+			}),
+		});
+		await channel.start();
+		ready(sockets[0]!);
+		guildCreate(
+			sockets[0]!,
+			[{ id: "c1", type: 0, name: "general", guild_id: "g1" }],
+			[{ id: "t1", type: 11, parent_id: "c1", name: "support", guild_id: "g1" }],
+		);
+
+		sockets[0]!.receive({
+			op: 0,
+			t: "MESSAGE_CREATE",
+			d: {
+				id: "m1",
+				channel_id: "t1",
+				guild_id: "g1",
+				content: "<@bot-1> thread question",
+				author: { id: "u1" },
+				mentions: [{ id: "bot-1" }],
+			},
+		});
+		await tick(10);
+
+		expect(seen[0]!.body).toContain("#general / #support (thread t1, parent c1)");
+		expect(seen[0]!.body).toContain("- bob: thread context");
+		expect(seen[0]!.body.endsWith("thread question")).toBe(true);
+		expect(calls).toHaveLength(1);
+		await channel.stop();
+	});
+
+	test("resolves an uncached thread with one channel lookup", async () => {
+		const sockets: FakeSocket[] = [];
+		const seen: InboundMessage[] = [];
+		const calls: string[] = [];
+		const channel = new DiscordChannel({
+			botToken: "token",
+			onMessage: message => seen.push(message),
+			createSocket: socketFactory(sockets),
+			heartbeat: false,
+			historyLimit: 0,
+			customFetch: restFetch(calls, {
+				"/channels/t9": () => jsonResponse({ id: "t9", type: 11, parent_id: "c9", name: "lazy", guild_id: "g1" }),
+			}),
+		});
+		await channel.start();
+		ready(sockets[0]!);
+
+		sockets[0]!.receive({
+			op: 0,
+			t: "MESSAGE_CREATE",
+			d: {
+				id: "m1",
+				channel_id: "t9",
+				guild_id: "g1",
+				content: "<@bot-1> found a thread",
+				author: { id: "u1" },
+				mentions: [{ id: "bot-1" }],
+			},
+		});
+		await tick(10);
+
+		expect(seen[0]).toMatchObject({ peer: "t9", chatType: "thread", threadId: "t9" });
+		expect(seen[0]!.allowKeys).toEqual(["t9", "guild:g1", "c9"]);
+		expect(calls).toHaveLength(1);
+		expect(calls[0]!.endsWith("/channels/t9")).toBe(true);
+		await channel.stop();
+	});
+
+	test("injects one bounded history block on the first delivered message", async () => {
+		const sockets: FakeSocket[] = [];
+		const seen: InboundMessage[] = [];
+		const calls: string[] = [];
+		const channel = new DiscordChannel({
+			botToken: "token",
+			onMessage: message => seen.push(message),
+			createSocket: socketFactory(sockets),
+			heartbeat: false,
+			customFetch: restFetch(calls, {
+				"/channels/c1/messages?limit=50": () =>
+					jsonResponse([
+						{ id: "m3", content: "<@bot-1> latest question", author: { id: "u1", username: "alice" } },
+						{ id: "m2", content: "earlier two", author: { id: "u2", username: "bob" } },
+						{ id: "m1", content: "earlier one", author: { id: "u1", username: "alice" } },
+					]),
+			}),
+		});
+		await channel.start();
+		ready(sockets[0]!);
+		guildCreate(sockets[0]!);
+
+		sockets[0]!.receive({
+			op: 0,
+			t: "MESSAGE_CREATE",
+			d: {
+				id: "m3",
+				channel_id: "c1",
+				guild_id: "g1",
+				content: "<@bot-1> latest question",
+				author: { id: "u1", username: "alice" },
+				mentions: [{ id: "bot-1" }],
+			},
+		});
+		await tick(10);
+
+		const body = seen[0]!.body;
+		expect(calls).toHaveLength(1);
+		expect(calls[0]!.endsWith("/channels/c1/messages?limit=50")).toBe(true);
+		expect(body).toContain("#general (channel c1)");
+		expect(body).toContain("- alice: earlier one");
+		expect(body).toContain("- bob: earlier two");
+		expect(body.indexOf("- alice: earlier one")).toBeLessThan(body.indexOf("- bob: earlier two"));
+		expect(body.split("latest question")).toHaveLength(2);
+		expect(body.endsWith("latest question")).toBe(true);
+
+		sockets[0]!.receive({
+			op: 0,
+			t: "MESSAGE_CREATE",
+			d: {
+				id: "m4",
+				channel_id: "c1",
+				guild_id: "g1",
+				content: "<@bot-1> follow up",
+				author: { id: "u1", username: "alice" },
+				mentions: [{ id: "bot-1" }],
+			},
+		});
+		await tick(10);
+
+		expect(seen[1]!.body).toBe("follow up");
+		expect(calls).toHaveLength(1);
+		await channel.stop();
+	});
+
+	test("leaves the body unchanged when history is forbidden or unavailable", async () => {
+		const sockets: FakeSocket[] = [];
+		const seen: InboundMessage[] = [];
+		const calls: string[] = [];
+		const channel = new DiscordChannel({
+			botToken: "token",
+			onMessage: message => seen.push(message),
+			createSocket: socketFactory(sockets),
+			heartbeat: false,
+			customFetch: restFetch(calls, {
+				"/channels/c1/messages?limit=50": () => new Response("missing access", { status: 403 }),
+			}),
+		});
+		await channel.start();
+		ready(sockets[0]!);
+		guildCreate(sockets[0]!);
+
+		for (const id of ["m1", "m2"]) {
+			sockets[0]!.receive({
+				op: 0,
+				t: "MESSAGE_CREATE",
+				d: {
+					id,
+					channel_id: "c1",
+					guild_id: "g1",
+					content: `<@bot-1> message ${id}`,
+					author: { id: "u1" },
+					mentions: [{ id: "bot-1" }],
+				},
+			});
+			await tick(10);
+		}
+
+		expect(seen.map(message => message.body)).toEqual(["message m1", "message m2"]);
+		expect(calls).toHaveLength(1);
+		await channel.stop();
+	});
+
+	test("does not backfill DMs by default", async () => {
+		const sockets: FakeSocket[] = [];
+		const seen: InboundMessage[] = [];
+		const calls: string[] = [];
+		const channel = new DiscordChannel({
+			botToken: "token",
+			onMessage: message => seen.push(message),
+			createSocket: socketFactory(sockets),
+			heartbeat: false,
+			customFetch: restFetch(calls, {}),
+		});
+		await channel.start();
+		ready(sockets[0]!);
+
+		sockets[0]!.receive({
+			op: 0,
+			t: "MESSAGE_CREATE",
+			d: { id: "dm1", channel_id: "dm-channel", content: "dm hi", author: { id: "u2" } },
+		});
+		await tick(10);
+
+		expect(seen[0]!.body).toBe("dm hi");
+		expect(calls).toHaveLength(0);
+		await channel.stop();
+	});
+
+	test("accepts plain control commands without a mention but not command-like prose", async () => {
+		const sockets: FakeSocket[] = [];
+		const seen: InboundMessage[] = [];
+		const calls: string[] = [];
+		const channel = new DiscordChannel({
+			botToken: "token",
+			onMessage: message => seen.push(message),
+			createSocket: socketFactory(sockets),
+			heartbeat: false,
+			customFetch: restFetch(calls, {}),
+		});
+		await channel.start();
+		ready(sockets[0]!);
+		guildCreate(sockets[0]!);
+
+		const contents = [
+			"!workspace list",
+			"!status",
+			"!session use 01-00002",
+			"!model",
+			"！status",
+			"!status please explain",
+			"!planning a trip",
+			"plain prose",
+		];
+		for (const [index, content] of contents.entries()) {
+			sockets[0]!.receive({
+				op: 0,
+				t: "MESSAGE_CREATE",
+				d: { id: `m${index}`, channel_id: "c1", guild_id: "g1", content, author: { id: "u1" } },
+			});
+		}
+		await tick(10);
+
+		expect(seen.map(message => message.body)).toEqual([
+			"!workspace list",
+			"!status",
+			"!session use 01-00002",
+			"!model",
+			"！status",
+		]);
+		expect(calls).toHaveLength(0);
+		await channel.stop();
+	});
+
+	test("stops reconnecting and reports the missing MESSAGE_CONTENT intent", async () => {
+		const sockets: FakeSocket[] = [];
+		const channel = new DiscordChannel({
+			botToken: "token",
+			onMessage: () => {},
+			createSocket: socketFactory(sockets),
+			heartbeat: false,
+			sleep: async () => {},
+			maxReconnectAttempts: 2,
+		});
+		await channel.start();
+		sockets[0]!.close(4014, "disallowed intent");
+		await tick(5);
+
+		expect(sockets).toHaveLength(1);
+		expect(channel.getHealth()).toMatchObject({
+			state: "auth-failed",
+			detail: "MESSAGE_CONTENT intent is not enabled for this bot",
+		});
+		await channel.stop();
 	});
 
 	test("sendText splits at 2000 chars and references the replied-to message", async () => {
