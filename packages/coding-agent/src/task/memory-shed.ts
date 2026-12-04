@@ -24,6 +24,7 @@
  */
 
 import { logger } from "@linxiraos/pi-utils";
+import { type MemoryCacheRelease, resetMemoryCaches } from "@linxiraos/pi-tui/memory-caches";
 import { TERMINAL_STATES } from "../cli/ps-data";
 import type { ToolSession } from "../tools";
 import { listServices, stopService } from "../launch/services";
@@ -66,7 +67,8 @@ export interface MemoryShedResult {
 
 /** The side effects a shed performs — injectable so the level mapping is testable. */
 export interface MemoryShedEffects {
-	clearRenderCaches(): void;
+	/** Reset loaded derived caches; returns what each retained before clearing. */
+	clearRenderCaches(): MemoryCacheRelease[];
 	releaseIdleTabs(ownerId: string): Promise<number>;
 	terminateMnemopiWorker(): Promise<void>;
 	/** Stop this session's idle one-shot daemons; returns the names stopped. */
@@ -97,10 +99,11 @@ function describeReason(level: MemoryShedLevel, sample: MemorySample): string {
  * another session's services would be the wrong shed.
  */
 export const DEFAULT_MEMORY_SHED_EFFECTS: MemoryShedEffects = {
-	clearRenderCaches: () => {
-		// The reactive pi-tui owns its markdown/mermaid LRUs internally and exposes
-		// no reset; shedding targets the coding-agent caches below.
-	},
+	// Markdown blocks/lexer/mermaid, highlighted rows, and normalized image
+	// payloads register bounded reset hooks when their modules load. A process
+	// that never loaded a renderer reports no caches, so the shed log below
+	// never claims bytes it did not actually clear.
+	clearRenderCaches: () => resetMemoryCaches(),
 	releaseIdleTabs: ownerId => releaseIdleTabsForOwner(ownerId, { idleMs: 0 }),
 	terminateMnemopiWorker: () => mnemopiEmbedClient.terminate(),
 	stopIdleBrokerDaemons: async (session, ownerId) => {
@@ -133,6 +136,25 @@ export const DEFAULT_MEMORY_SHED_EFFECTS: MemoryShedEffects = {
 };
 
 /**
+ * What a cache reset actually freed, or undefined when every loaded cache was
+ * already empty. The shed log must never claim a cache it did not clear.
+ */
+function describeReleasedCaches(released: readonly MemoryCacheRelease[]): string | undefined {
+	const names: string[] = [];
+	let entries = 0;
+	let bytes = 0;
+	for (const cache of released) {
+		if (cache.entries <= 0 && cache.bytes <= 0) continue;
+		names.push(cache.name);
+		entries += cache.entries;
+		bytes += cache.bytes;
+	}
+	if (names.length === 0) return undefined;
+	const size = bytes > 0 ? `, ${(bytes / 1024).toFixed(0)} KiB` : "";
+	return `render caches (${names.join(", ")}; ${entries} entries${size})`;
+}
+
+/**
  * Shed at `level`. Callers may invoke this unconditionally: an `ok` level only
  * resets the episode state, and a level already shed for this owner is a no-op
  * unless {@link MemoryShedContext.force} is set. Returns `undefined` when no
@@ -157,9 +179,16 @@ export async function shedUnderMemoryPressure(
 	lastShedLevel.set(key, level);
 	const released: string[] = [];
 
-	// (1) TUI render caches: cheap, always safe to drop (Markdown L2 + mermaid L1).
-	effects.clearRenderCaches();
-	if (enteringEpisode) released.push("TUI render caches (markdown, mermaid)");
+	// (1) Derived render caches: cheap, always safe to drop. Report only the
+	// bounded caches that actually held bytes; an unloaded renderer is silent.
+	try {
+		const cacheSummary = describeReleasedCaches(effects.clearRenderCaches());
+		if (cacheSummary) released.push(cacheSummary);
+	} catch (error) {
+		logger.warn("memory-shed: render-cache reset failed", {
+			error: error instanceof Error ? error.message : String(error),
+		});
+	}
 
 	// (2) Browser tabs of this session that are idle (no in-flight run).
 	if (ownerId) {
@@ -237,19 +266,28 @@ export type MemoryPressureEventEffects = Pick<MemoryShedEffects, "clearRenderCac
 /**
  * Shed render caches for one memory-pressure event.
  *
- * Only derived memoization is dropped (Markdown L2 and mermaid L1). Every block
- * renders its rows again on the next frame; no transcript or session content is
- * removed. The append-only emission ledger is deliberately untouched: published
- * rows in native scrollback cannot be retracted.
+ * Only derived memoization is dropped (bounded Markdown, mermaid, highlight
+ * and image-normalization caches). Every block renders its rows again on the
+ * next frame; no transcript or session content is removed. The append-only
+ * emission ledger is deliberately untouched: published rows in native
+ * scrollback cannot be retracted.
  */
 export function handleMemoryPressureEvent(
 	level: MemoryPressureEventLevel,
 	effects: MemoryPressureEventEffects = DEFAULT_MEMORY_SHED_EFFECTS,
 ): void {
-	effects.clearRenderCaches();
+	let summary: string | undefined;
+	try {
+		summary = describeReleasedCaches(effects.clearRenderCaches());
+	} catch (error) {
+		logger.warn("memory-shed: memoryPressure render-cache reset failed", {
+			error: error instanceof Error ? error.message : String(error),
+		});
+		return;
+	}
 	logger.warn(
 		`memory-shed: ${level} memoryPressure event (${memoryPressureEventShedLevel(level)} shed) — ` +
-			"released TUI render caches (markdown, mermaid)",
+			(summary ? `released ${summary}` : "no loaded render caches to release"),
 	);
 }
 

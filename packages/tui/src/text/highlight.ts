@@ -12,6 +12,7 @@ import {
 } from "@linxiraos/pi-natives";
 import { LRUCache } from "@linxiraos/pi-utils/lru";
 import type { TspSpan } from "@linxiraos/pi-wire";
+import { registerMemoryCache } from "../memory-caches";
 import type { Theme } from "../theme/contract";
 import { sgrParams, tokens } from "./ansi";
 
@@ -120,29 +121,76 @@ export function renderSpans(spans: readonly TspSpan[], theme: Theme): string {
  * by entry count and by total size (UTF-16 units of key and rows).
  */
 const kHighlighted = Symbol("pi-tui.text.highlighted");
+const kHighlightedGeneration = Symbol("pi-tui.text.highlighted-generation");
 const HIGHLIGHT_CACHE_ENTRIES = 256;
 const HIGHLIGHT_CACHE_SIZE = 8 * 1024 * 1024;
 
 interface HighlightingTheme extends Theme {
 	[kHighlighted]?: LRUCache<string, readonly string[]>;
+	[kHighlightedGeneration]?: number;
 }
 
+/**
+ * Bumped by {@link resetHighlightCaches}. A cache attached before the bump is
+ * replaced on its next use, so a reset never has to enumerate themes (which
+ * would pin them) to drop its rows.
+ */
+let cacheGeneration = 0;
+/** Caches created since module load, weakly so a discarded theme can be collected. */
+const liveCaches = new Set<WeakRef<LRUCache<string, readonly string[]>>>();
+
 function highlightCache(theme: HighlightingTheme): LRUCache<string, readonly string[]> {
-	let cache = theme[kHighlighted];
-	if (!cache) {
-		cache = new LRUCache({
-			max: HIGHLIGHT_CACHE_ENTRIES,
-			maxSize: HIGHLIGHT_CACHE_SIZE,
-			sizeCalculation: (rows, key) => {
-				let size = key.length + 1;
-				for (const row of rows) size += row.length;
-				return size;
-			},
-		});
-		theme[kHighlighted] = cache;
+	if (theme[kHighlightedGeneration] === cacheGeneration) {
+		const existing = theme[kHighlighted];
+		if (existing) return existing;
 	}
+	const cache = new LRUCache<string, readonly string[]>({
+		max: HIGHLIGHT_CACHE_ENTRIES,
+		maxSize: HIGHLIGHT_CACHE_SIZE,
+		sizeCalculation: (rows, key) => {
+			let size = key.length + 1;
+			for (const row of rows) size += row.length;
+			return size;
+		},
+	});
+	theme[kHighlighted] = cache;
+	theme[kHighlightedGeneration] = cacheGeneration;
+	liveCaches.add(new WeakRef(cache));
 	return cache;
 }
+
+function highlightCacheStats(): { name: string; entries: number; bytes: number } {
+	let entries = 0;
+	let bytes = 0;
+	for (const ref of liveCaches) {
+		const cache = ref.deref();
+		if (!cache) {
+			liveCaches.delete(ref);
+			continue;
+		}
+		entries += cache.size;
+		bytes += cache.calculatedSize;
+	}
+	return { name: "highlight", entries, bytes };
+}
+
+/**
+ * Drop highlighted rows retained for every theme. Cached rows are derived
+ * from code and theme; a later paint highlights again.
+ */
+export function resetHighlightCaches(): { name: string; entries: number; bytes: number } {
+	const released = highlightCacheStats();
+	cacheGeneration++;
+	for (const ref of liveCaches) ref.deref()?.clear();
+	liveCaches.clear();
+	return released;
+}
+
+registerMemoryCache({
+	name: "highlight",
+	stats: highlightCacheStats,
+	reset: resetHighlightCaches,
+});
 
 /** `code` highlighted for a terminal: one styled string per line (plain lines for unknown languages). */
 export function highlightCode(code: string, lang: string | undefined, theme: Theme): string[] {

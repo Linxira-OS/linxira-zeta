@@ -11,6 +11,7 @@
 import { LRUCache } from "@linxiraos/pi-utils/lru";
 import { listMayContinueAt } from "@linxiraos/pi-utils/marked-list";
 import type { TspSpan } from "@linxiraos/pi-wire";
+import { registerMemoryCache } from "../../memory-caches";
 import type { Theme } from "../../theme/contract";
 import { highlightCode, supportsLanguage } from "../highlight";
 import { latexToUnicode } from "../latex";
@@ -735,6 +736,23 @@ function isClosedFence(token: Token): boolean {
 
 /** Rows of the settled heads of streaming documents, by prefix (see `renderMarkdownFrame`). */
 const settledHeads = new LRUCache<string, readonly string[]>({ max: 64 });
+
+const releaseRenderCaches = (): { name: string; entries: number; bytes: number } => ({
+	name: "markdown.render",
+	entries: blockRows.size + settledHeads.size,
+	bytes: blockRows.calculatedSize,
+});
+
+registerMemoryCache({
+	name: "markdown.render",
+	stats: releaseRenderCaches,
+	reset: () => {
+		const released = releaseRenderCaches();
+		blockRows.clear();
+		settledHeads.clear();
+		return released;
+	},
+});
 
 const kThemeId = Symbol("pi-tui.markdown.theme-id");
 let nextThemeId = 0;
