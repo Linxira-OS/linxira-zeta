@@ -43,10 +43,8 @@ const intentionallyIdentical: Partial<Record<keyof typeof en, true>> = {
 	// Language-neutral technical tokens: a token count reads the same in zh
 	// (`ctxTokensPctFmt` likewise keeps "tokens"), "env" is a credential
 	// origin tag next to `psBadgeNpm`'s "[npm]", and an HTTP status line is
-	// just the protocol token plus a code. "PM" is the Team role name in both
-	// catalogues.
+	// just the protocol token plus a code.
 	ctxTokensOfFmt: true,
-	teamHubRoomKindPm: true,
 	// Working-mode names stay untranslated like other branded modes.
 	ssModeVibe: true,
 	ssModeTeam: true,
