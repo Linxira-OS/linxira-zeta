@@ -121,7 +121,15 @@ describe("Team mode lifecycle", () => {
 		// AgentSession persists through its subscription.
 		session.subscribe(() => {});
 		const terminal = createModeTerminal({ columns: 120, rows: 40 });
-		const mode = new InteractiveMode(session, "test", undefined, undefined, undefined, new EventBus(), terminal.frame);
+		const mode = new InteractiveMode(
+			session,
+			"test",
+			undefined,
+			undefined,
+			undefined,
+			new EventBus(),
+			terminal.frame,
+		);
 		if (init) await mode.init({ suppressWelcomeIntro: true });
 		return {
 			session,
@@ -149,7 +157,11 @@ describe("Team mode lifecycle", () => {
 
 	function journalTeam(manager: SessionManager): void {
 		manager.appendModeChange("team", { previousTools: PREVIOUS_TOOLS });
-		manager.appendMessage({ role: "user", content: [{ type: "text", text: "continue the team" }], timestamp: Date.now() });
+		manager.appendMessage({
+			role: "user",
+			content: [{ type: "text", text: "continue the team" }],
+			timestamp: Date.now(),
+		});
 		// A brand-new SessionManager writes nothing until an assistant turn exists.
 		manager.appendMessage({
 			role: "assistant",
