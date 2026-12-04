@@ -259,15 +259,6 @@ async function listProjects(): Promise<WorkspaceListReadModel> {
 			};
 }
 
-/**
- * Path-free display name per Studio `WorkspaceId`, for read models that group
- * by workspace without exposing the inventory itself.
- */
-export async function readWorkspaceNames(): Promise<ReadonlyMap<WorkspaceId, string>> {
-	const directory = await loadProjectDirectory(true);
-	return new Map(directory.entries.map(entry => [workspaceIdFor(entry.key), entry.name]));
-}
-
 /** Resolve a canonical session cwd to its real gateway workspace row. */
 export async function readWorkspaceIdentities(
 	cwds: readonly string[] = [],

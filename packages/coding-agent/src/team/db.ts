@@ -1478,6 +1478,69 @@ export class TeamDb {
 			.map(toTask);
 	}
 
+	/** One keyset page of tasks, `task_key` ascending; pass the last key as `afterKey`. */
+	listTasksPage(teamId: string, limit: number, afterKey?: string): TaskRecord[] {
+		if (afterKey !== undefined) {
+			return this.#db
+				.query<DbTaskRow, [string, string, number]>(
+					"SELECT * FROM tasks WHERE team_id = ? AND task_key > ? ORDER BY task_key LIMIT ?",
+				)
+				.all(teamId, afterKey, limit)
+				.map(toTask);
+		}
+		return this.#db
+			.query<DbTaskRow, [string, number]>("SELECT * FROM tasks WHERE team_id = ? ORDER BY task_key LIMIT ?")
+			.all(teamId, limit)
+			.map(toTask);
+	}
+
+	countTasks(teamId: string): number {
+		const row = this.#db
+			.query<{ count: number }, [string]>("SELECT COUNT(*) AS count FROM tasks WHERE team_id = ?")
+			.get(teamId);
+		return row?.count ?? 0;
+	}
+
+	/**
+	 * Cheap change token for a Team read model: counts and recovery points from
+	 * the rows the workspace projection exposes. Writers bump `updated_at` or
+	 * append events, so an unchanged token means an unchanged page.
+	 */
+	readModelVersion(teamId: string): string {
+		const row = this.#db
+			.query<
+				{
+					task_count: number;
+					task_updated: number;
+					event_seq: number;
+					member_count: number;
+					worktree_count: number;
+					worktree_created: number;
+				},
+				[string, string, string, string, string, string]
+			>(
+				`SELECT
+				   (SELECT COUNT(*) FROM tasks WHERE team_id = ?) AS task_count,
+				   (SELECT COALESCE(MAX(updated_at), 0) FROM tasks WHERE team_id = ?) AS task_updated,
+				   (SELECT COALESCE(MAX(e.seq), 0) FROM room_events e
+				      JOIN rooms r ON r.room_id = e.room_id WHERE r.team_id = ?) AS event_seq,
+				   (SELECT COUNT(*) FROM room_members m
+				      JOIN rooms r ON r.room_id = m.room_id WHERE r.team_id = ?) AS member_count,
+				   (SELECT COUNT(*) FROM worktrees WHERE team_id = ?) AS worktree_count,
+				   (SELECT COALESCE(MAX(created_at), 0) FROM worktrees WHERE team_id = ?) AS worktree_created`,
+			)
+			.get(teamId, teamId, teamId, teamId, teamId, teamId);
+		if (!row) return "0";
+		return [
+			row.task_count,
+			row.task_updated,
+			row.event_seq,
+			row.member_count,
+			row.worktree_count,
+			row.worktree_created,
+		].join(":");
+	}
+
 	getTask(teamId: string, taskKey: string): TaskRecord | null {
 		const row = this.#db
 			.query<DbTaskRow, [string, string]>("SELECT * FROM tasks WHERE team_id = ? AND task_key = ?")
@@ -1576,6 +1639,18 @@ export class TeamDb {
 		return this.#db
 			.query<DbTaskEventRow, [string]>("SELECT * FROM task_events WHERE task_id = ? ORDER BY seq")
 			.all(taskId)
+			.map(toTaskEvent);
+	}
+
+	/** Newest `limit` events for one task, returned in ascending sequence order. */
+	listTaskEventsTail(taskId: string, limit: number): TaskEventRecord[] {
+		return this.#db
+			.query<DbTaskEventRow, [string, number]>(
+				`SELECT * FROM (
+				   SELECT * FROM task_events WHERE task_id = ? ORDER BY seq DESC LIMIT ?
+				 ) ORDER BY seq`,
+			)
+			.all(taskId, limit)
 			.map(toTaskEvent);
 	}
 

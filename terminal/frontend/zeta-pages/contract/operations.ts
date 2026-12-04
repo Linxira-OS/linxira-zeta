@@ -29,6 +29,7 @@ import type {
 	TeamFilesQuery,
 	TeamFilesResult,
 	TeamListResult,
+	TeamReadQuery,
 	TeamRoomCreateCommand,
 	TeamRoomEventsQuery,
 	TeamRoomKindSetCommand,
@@ -71,6 +72,8 @@ export interface QueryInputMap {
 		readonly lifetime?: TeamNodeLifetime;
 		/** One main's team; omit for every cluster. */
 		readonly clusterId?: string;
+		/** Previous graph `version`; an unchanged poll returns a stub. */
+		readonly sinceVersion?: string;
 	};
 	"rooms.list": { readonly viewerId?: string };
 	"room.get": { readonly roomId: string };
@@ -80,8 +83,8 @@ export interface QueryInputMap {
 	"team.files.list": TeamFilesQuery;
 	"team.files.read": TeamFileReadQuery;
 	"team.files.data": TeamFileDataQuery;
-	"team.read": { readonly teamId: string };
-	"team.doctor": { readonly teamId: string };
+	"team.read": TeamReadQuery;
+	"team.doctor": { readonly teamId: string; readonly refresh?: boolean };
 	"team.room.events": TeamRoomEventsQuery;
 	"team.task.show": TeamTaskShowQuery;
 	"team.bootstrap.plan": TeamBootstrapInput;

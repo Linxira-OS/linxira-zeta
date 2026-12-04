@@ -4,8 +4,10 @@
  * becomes the service input. No transport or fixture server.
  */
 import { describe, expect, test } from "vitest";
-import type { TeamRoomEvent, TeamWorkspaceTask } from "@linxiraos/studio-contract";
+import type { TeamRoomEvent, TeamTaskView, TeamWorkspaceReadModel, TeamWorkspaceTask } from "@linxiraos/studio-contract";
 import {
+  applyTaskView,
+  applyWorkspaceReadModel,
   bootstrapProgress,
   lastRoomSeq,
   memberOptions,
@@ -166,6 +168,48 @@ describe("onboarding input", () => {
         rooms: "",
       }),
     ).toThrow();
+  });
+});
+
+function view(overrides: Partial<TeamWorkspaceTask> = {}): TeamTaskView {
+  return { task: task(overrides), events: [] };
+}
+
+function workspace(tasks: TeamTaskView[], version = "v1"): TeamWorkspaceReadModel {
+  return {
+    team: { id: "acme", name: "Acme", createdAt: 1 },
+    personas: [],
+    plans: [],
+    pms: [],
+    engineers: [],
+    repos: [],
+    bindings: [],
+    worktrees: [],
+    rooms: [],
+    roomMembers: {},
+    tasks,
+    taskPage: { nextCursor: null, hasMore: false, total: tasks.length },
+    version,
+    bootstrapRuns: [],
+    warnings: [],
+  };
+}
+
+describe("command delta application", () => {
+  test("a full workspace receipt keeps task pages already loaded", () => {
+    const oldPage = [view({ id: "acme:T-1", taskKey: "T-1" }), view({ id: "acme:T-101", taskKey: "T-101" })];
+    const freshFirstPage = [view({ id: "acme:T-1", taskKey: "T-1", title: "renamed" })];
+    const merged = applyWorkspaceReadModel(workspace(oldPage), workspace(freshFirstPage, "v2"));
+    expect(merged.version).toBe("v2");
+    expect(merged.tasks.map(row => row.task.taskKey)).toEqual(["T-1", "T-101"]);
+    expect(merged.tasks[0]?.task.title).toBe("renamed");
+  });
+
+  test("a task receipt patches only a row already on this page", () => {
+    const current = workspace([view({ id: "acme:T-1", taskKey: "T-1", title: "old" })]);
+    const patched = applyTaskView(current, view({ id: "acme:T-1", taskKey: "T-1", title: "new", revision: 2 }));
+    expect(patched?.tasks[0]?.task.title).toBe("new");
+    expect(applyTaskView(current, view({ id: "acme:T-2", taskKey: "T-2" }))).toBeUndefined();
   });
 });
 

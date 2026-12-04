@@ -4,7 +4,7 @@
  * The graph cluster id is derived from the live source scope, not from the
  * Team DB slug, so the page deliberately takes no Team id filter.
  */
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type {
   StudioClient,
   TeamEdgeKind,
@@ -158,27 +158,57 @@ export function TeamPage({ client }: { client: StudioClient }) {
   const [selected, setSelected] = useState<string | undefined>(undefined);
   const [nonce, setNonce] = useState(0);
 
+  const graphVersionRef = useRef<string | undefined>(undefined);
+
+  const refresh = useCallback(() => {
+    // An explicit refresh must rebuild, not match the previous poll token.
+    graphVersionRef.current = undefined;
+    setNonce(value => value + 1);
+  }, []);
+
   useEffect(() => {
     let active = true;
-    setPhase("loading");
-    setError("");
-    void (async () => {
+    let inFlight = false;
+    const load = async (showLoading: boolean) => {
+      if (inFlight || document.visibilityState === "hidden") return;
+      inFlight = true;
+      if (showLoading) setPhase("loading");
       try {
+        const sinceVersion = graphVersionRef.current;
         const result = await client.query("team.graph.get", {
           ...(project === "all" ? {} : { workspaceId: project as WorkspaceId }),
           ...(lifetime === "all" ? {} : { lifetime }),
+          ...(sinceVersion === undefined ? {} : { sinceVersion }),
         });
         if (!active) return;
+        graphVersionRef.current = result.version;
+        // A matching version means the Host skipped projection and sent a
+        // stub; keep the rendered graph instead of replacing it with empties.
+        if (result.unchanged === true) {
+          setPhase("ready");
+          return;
+        }
         setGraph(result);
+        setError("");
         setPhase("ready");
       } catch (cause) {
         if (!active) return;
         setError(hostErrorMessage(cause, t("team.error")));
         setPhase("error");
+      } finally {
+        inFlight = false;
       }
-    })();
+    };
+    void load(true);
+    const timer = setInterval(() => void load(false), 2000);
+    const onVisibility = () => {
+      if (document.visibilityState === "visible") void load(false);
+    };
+    document.addEventListener("visibilitychange", onVisibility);
     return () => {
       active = false;
+      clearInterval(timer);
+      document.removeEventListener("visibilitychange", onVisibility);
     };
   }, [client, project, lifetime, nonce, t]);
 
@@ -209,13 +239,6 @@ export function TeamPage({ client }: { client: StudioClient }) {
   const selectedLifecycle = selectedNode === undefined ? undefined : nodeLifecycle(selectedNode);
   const selectedAgentId =
     selectedNode !== undefined && "agentId" in selectedNode ? selectedNode.agentId : undefined;
-
-  const refresh = useCallback(() => setNonce(value => value + 1), []);
-
-  useEffect(() => {
-    const timer = setInterval(refresh, 2000);
-    return () => clearInterval(timer);
-  }, [refresh]);
 
   return (
     <div className="team-page page-wide">

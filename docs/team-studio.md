@@ -29,8 +29,13 @@ tools, open `/team hub`, filter/select that worker and observe it; return and
 confirm search/selection persist. Post a Team message, refresh, and confirm its
 host sequence/history survive closing/reopening the Hub. In Studio, open
 `#!team`, select that worker and room, then navigate the main session elsewhere:
-the source Team must remain separate and must not borrow the new main's mode or
+The source Team must remain separate and must not borrow the new main's mode or
 activity. These are invocation instructions, not executed verification.
+
+`team.graph.get` returns a `version` token over room sequences and registry
+facts. A poll may echo it as `sinceVersion`; the Host then answers with an
+`unchanged` stub instead of rebuilding or resending the graph. The page pauses
+polling while the tab is hidden.
 
 ## Message sources in ordinary conversations
 
@@ -50,8 +55,10 @@ sections describe that legacy page, not the active Team graph.
 
 ### Legacy entry
 
-- The pane lists every registered Team by id/name. Selecting one loads
-  `team.read` and `team.doctor`; no Team root is guessed from the browser's cwd.
+- The pane lists every registered Team by id/name. Selecting one loads a
+  bounded `team.read` page; no Team root is guessed from the browser's cwd.
+  Doctor is loaded only while the Overview is open, served from a row cache,
+  and re-run explicitly with `team.doctor { refresh: true }`.
 - With no registered Team, the pane opens the onboarding form.
 - Routine reads and mutations name a `teamId`. The Host resolves the registered
   root from that row, so the renderer cannot pass an arbitrary path. The one
@@ -86,6 +93,9 @@ The form accepts:
 
 The queue is the durable Team work queue, not a per-session todo.
 
+- `team.read` returns at most 100 task rows (Host max 200) plus a short event
+  tail per row; `taskPage.nextCursor` pages by `task_key`, and the selected
+  task's full history comes from `team.task.show`.
 - Create a task with a key, title, PM, optional assignee, and `REQ-*` ids.
 - The queue status decides the offered actions: `pending` → assign/claim/cancel;
   `claimed` → renew/release/submit/cancel; `review` → approve/reject/cancel.
