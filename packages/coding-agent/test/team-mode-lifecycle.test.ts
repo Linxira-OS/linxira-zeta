@@ -8,7 +8,7 @@
  * - `/team on` does not open any overlay, while `/team` and `/team hub` open
  *   the active Team workspace once the mode is on;
  * - `/team off` closes that workspace;
- * - Plan/Goal/Lead/Vibe cannot be entered while Team mode is on;
+ * - Plan/Goal/Vibe cannot be entered while Team mode is on;
  * - a bare launch resolver only auto-opens the Hub at a Team root/PM workspace
  *   and only without an explicit session choice.
  */
@@ -157,8 +157,8 @@ describe("Team mode lifecycle", () => {
 		return undefined;
 	}
 
-	function journalTeam(manager: SessionManager): void {
-		manager.appendModeChange("team", { previousTools: PREVIOUS_TOOLS });
+	function journalMode(manager: SessionManager, mode: string): void {
+		manager.appendModeChange(mode, { previousTools: PREVIOUS_TOOLS });
 		manager.appendMessage({
 			role: "user",
 			content: [{ type: "text", text: "continue the team" }],
@@ -184,6 +184,10 @@ describe("Team mode lifecycle", () => {
 		});
 	}
 
+	function journalTeam(manager: SessionManager): void {
+		journalMode(manager, "team");
+	}
+
 	it("restores Team mode on cold resume from the persisted journal entry", async () => {
 		const manager = await makeManager();
 		journalTeam(manager);
@@ -196,6 +200,25 @@ describe("Team mode lifecycle", () => {
 		// Cold resume keeps the coding transcript; it must not open the Hub.
 		expect(teamOverlayRole(harness.mode)).toBeUndefined();
 		expect(harness.session.sessionManager.buildSessionContext().mode).toBe("team");
+	});
+
+	it("does not restore the retired Lead mode from a legacy lead journal entry", async () => {
+		const manager = await makeManager();
+		journalMode(manager, "lead");
+		await manager.flush();
+		harness = await startHarness(manager);
+
+		expect(harness.session.getPlanModeState()).toBeUndefined();
+		expect(harness.session.getVibeModeState()).toBeUndefined();
+		expect(harness.session.getGoalModeState()).toBeUndefined();
+		expect(harness.session.getTeamModeState()).toBeUndefined();
+		expect(harness.mode.planModeEnabled).toBe(false);
+		expect(harness.mode.vibeModeEnabled).toBe(false);
+		expect(harness.mode.teamModeEnabled).toBe(false);
+		const tools = new Set(harness.session.getEnabledToolNames());
+		for (const name of ["room_read", "room_post", "secretary", "engineer_skills"]) {
+			expect(tools.has(name)).toBe(false);
+		}
 	});
 
 	it("restores Team mode, tools and journal when switching into a Team session", async () => {
@@ -242,7 +265,7 @@ describe("Team mode lifecycle", () => {
 		expect(teamOverlayRole(harness.mode)).toBeUndefined();
 	});
 
-	it("refuses Plan, Vibe, Goal and Lead entry while Team mode is on", async () => {
+	it("refuses Plan, Vibe and Goal entry while Team mode is on", async () => {
 		harness = await startHarness(await makeManager());
 		expect(await harness.mode.handleTeamModeCommand(true)).toBe(true);
 		const warning = vi.spyOn(harness.mode, "showWarning");
@@ -258,8 +281,6 @@ describe("Team mode lifecycle", () => {
 		expect(await harness.mode.handleGoalModeCommand("ship it")).toBe(false);
 		expect(harness.mode.goalModeEnabled).toBe(false);
 
-		expect(await harness.mode.handleLeadModeCommand()).toBe(false);
-		expect(harness.mode.leadModeEnabled).toBe(false);
 		expect(harness.session.getTeamModeState()).toEqual({ enabled: true });
 		expect(warning).toHaveBeenCalledWith("Exit Team mode first.");
 	});

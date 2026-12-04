@@ -79,7 +79,7 @@ Toggle it with the `/vibe` slash command:
 - Entering activates a parent-session worker scope, installs the vibe tools, reduces the active toolset to `read`, optional parent-owned `todo`, and the vibe tools, and injects the director instructions.
 - An inline prompt (`/vibe <prompt>`) enters the mode and submits that prompt as the first directive.
 - Exiting records terminal intent for the scope and its recursive task descendants before cancelling turns and releasing sessions, then restores the prior toolset. Intent-write failures retain sessions for retry and report an error instead of claiming successful termination.
-- Vibe mode is mutually exclusive with both active **and paused** plan/goal modes, and with Lead (PM) mode; exit those modes first. Lead mode uses rooms, not Vibe workers.
+- Vibe mode is mutually exclusive with both active **and paused** plan/goal modes; exit those modes first.
 - Starting, deleting, forking, moving (including `/wt`), or handing off the session is rejected while vibe mode is active. Reset-style `/loop` actions are also blocked.
 - The status line shows a `Vibe` indicator while the mode is on; its token-rate display aggregates generating workers even while the director is idle.
 

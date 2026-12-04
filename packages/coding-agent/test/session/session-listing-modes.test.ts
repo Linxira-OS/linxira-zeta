@@ -58,6 +58,18 @@ describe("session listing modes", () => {
 		]);
 	});
 
+	it("treats a retired lead journal entry as Normal so it cannot restore Lead mode", async () => {
+		const storage = new MemorySessionStorage();
+		writeSession(storage, "lead", [{ mode: "vibe" }, { mode: "lead" }]);
+		writeSession(storage, "lead-only", [{ mode: "lead" }]);
+
+		const sessions = (await listSessions(SESSION_DIR, storage)).toSorted((a, b) => a.id.localeCompare(b.id));
+		expect(sessions.map(session => [session.id, session.mode, session.modeDetail])).toEqual([
+			["lead", "normal", undefined],
+			["lead-only", "normal", undefined],
+		]);
+	});
+
 	it("follows the newest transition: exiting Team reads Normal, and Team supersedes Vibe", async () => {
 		const storage = new MemorySessionStorage();
 		writeSession(storage, "released", [{ mode: "team" }, { mode: "none" }]);
