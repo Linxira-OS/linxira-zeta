@@ -331,7 +331,7 @@ describe("active Team hub", () => {
 			unstaged: 2,
 			untracked: 3,
 		});
-		const worktree = repo({ path: "/team/worktrees/api/pm/eng/home", name: "api/pm/eng/home" });
+		const worktree = repo({ path: "/team/worktrees/api/eng/home", name: "api/eng/home" });
 		const many = Array.from({ length: 200 }, (_, index) => repo({ path: `/repos/r${index}`, name: `r${index}` }));
 
 		const bounded = activeTeamRepoEntries(many);
@@ -349,7 +349,7 @@ describe("active Team hub", () => {
 			activeTeamEntries(snapshot(), "", [base, worktree])
 				.filter(row => row.kind === "repo")
 				.map(row => row.label),
-		).toEqual(["api", "api/pm/eng/home"]);
+		).toEqual(["api", "api/eng/home"]);
 
 		const opened: ActiveTeamRepoRow[] = [];
 		const team = repoSource([base, worktree]);
@@ -401,7 +401,7 @@ describe("active Team hub", () => {
 			unstaged: 2,
 			untracked: 3,
 		});
-		const worktree = repo({ path: "/team/worktrees/api/pm/eng/home", name: "api/pm/eng/home" });
+		const worktree = repo({ path: "/team/worktrees/api/eng/home", name: "api/eng/home" });
 		const opened: string[] = [];
 		const rev = signal(0);
 		const model = new ActiveTeamHubModel({
@@ -430,7 +430,7 @@ describe("active Team hub", () => {
 			expect(sidebar).toContain(M.activeTeamHubReposLabel);
 			expect(sidebar).toContain("api");
 			expect(sidebar).toContain("base · main");
-			expect(sidebar).toContain("api/pm/eng/home");
+			expect(sidebar).toContain("api/eng/home");
 
 			model.select(`repo:${base.path}`);
 			term.render();
