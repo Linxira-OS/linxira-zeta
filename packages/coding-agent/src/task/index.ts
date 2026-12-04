@@ -53,6 +53,7 @@ import { AgentOutputManager } from "./output-manager";
 import { mapWithConcurrencyLimitAllSettled, Semaphore } from "./parallel";
 import { renderStepsBrief } from "./steps";
 import { repairTaskParams } from "./repair-args";
+import { enqueueToolUpdate, flushToolUpdates, runWithCoalescedToolUpdates } from "./tool-update";
 import {
 	invalidModelSelectorReason,
 	normalizeModelSelector,
@@ -1047,7 +1048,14 @@ export class TaskTool implements AgentTool<TaskToolSchemaInstance, TaskToolDetai
 		const launchSession = this.#launchSessions.get(toolCallId);
 		this.#launchSessions.delete(toolCallId);
 		try {
-			return await this.#dispatch(toolCallId, rawParams, launchSession, signal, onUpdate);
+			// A batch reports progress per spawn on its own cadence; hand the UI
+			// at most one cumulative snapshot per window instead of one per spawn
+			// tick. The first snapshot still paints immediately and the call's
+			// settle flushes the last pending one.
+			return await runWithCoalescedToolUpdates<AgentToolResult<TaskToolDetails>, AgentToolResult<TaskToolDetails>>(
+				onUpdate,
+				wrapped => this.#dispatch(toolCallId, rawParams, launchSession, signal, wrapped),
+			);
 		} finally {
 			// No-op once dispatch adopted; otherwise nothing launched early may outlive the call.
 			launchSession?.discard("task call settled without adopting speculative launches");
@@ -1424,10 +1432,10 @@ export class TaskTool implements AgentTool<TaskToolSchemaInstance, TaskToolDetai
 				? (index, progress) => {
 						const spawn = spawns.find(candidate => candidate.index === index);
 						if (spawn) spawn.progress = { ...progress, index };
-						onUpdate({
+						enqueueToolUpdate<AgentToolResult<TaskToolDetails>>(onUpdate, () => ({
 							content: [{ type: "text", text: `Running ${syncLabel} inline...` }],
 							details: buildAsyncDetails(),
-						});
+						}));
 					}
 				: undefined,
 		});
@@ -1482,6 +1490,7 @@ export class TaskTool implements AgentTool<TaskToolSchemaInstance, TaskToolDetai
 		run?: SpawnRun;
 		progress: AgentProgress;
 		ircEnabled: boolean;
+		/** Batch-wide snapshot for the tool call's own card; never stored on the job row. */
 		buildDetails: () => TaskToolDetails;
 		onUpdate?: AgentToolUpdateCallback<TaskToolDetails>;
 		onSettled?: (failed: boolean) => void;
@@ -1501,6 +1510,18 @@ export class TaskTool implements AgentTool<TaskToolSchemaInstance, TaskToolDetai
 		// A queued job launches (or adopts) its run when it starts; until then
 		// its widget has no tool tap to read.
 		let spawnRun: SpawnRun | undefined = run;
+		/**
+		 * Details for this job's own row. Reusing the batch-wide snapshot here
+		 * made every job retain every spawn's progress — N arrays of N entries —
+		 * while `snapshotJobs` only reads the record whose id matches its row.
+		 * One entry per report keeps retention linear and the merge unchanged.
+		 */
+		const buildSpawnDetails = (): TaskToolDetails => ({
+			projectAgentsDir: null,
+			results: [],
+			totalDurationMs: 0,
+			progress: [{ ...progress }],
+		});
 		const buildFollowUpHint = async (aborted: boolean): Promise<string> => {
 			// Isolated runs are parked without a reviver once the run ends
 			// (`finalizeSubagentLifecycle`), so "message it" would point the
@@ -1565,7 +1586,7 @@ export class TaskTool implements AgentTool<TaskToolSchemaInstance, TaskToolDetai
 					}
 					const updateText =
 						update.content.find(part => part.type === "text")?.text ?? `Running background task ${agentId}...`;
-					await reportProgress(updateText, buildDetails() as unknown as Record<string, unknown>);
+					await reportProgress(updateText, buildSpawnDetails() as unknown as Record<string, unknown>);
 				};
 				const activeRun = (spawnRun ??= this.#launch({
 					toolCallId,
@@ -1608,7 +1629,7 @@ export class TaskTool implements AgentTool<TaskToolSchemaInstance, TaskToolDetai
 					progress.status = "running";
 					await reportProgress(
 						`Running background task ${agentId}...`,
-						buildDetails() as unknown as Record<string, unknown>,
+						buildSpawnDetails() as unknown as Record<string, unknown>,
 					);
 					const result = await activeRun.result;
 					const finalText = result.content.find(part => part.type === "text")?.text ?? "(no output)";
@@ -1654,7 +1675,9 @@ export class TaskTool implements AgentTool<TaskToolSchemaInstance, TaskToolDetai
 					const statusText = resultFailed
 						? `Background task ${agentId} failed.`
 						: `Background task ${agentId} complete.`;
-					await reportProgress(statusText, buildDetails() as unknown as Record<string, unknown>);
+					await reportProgress(statusText, buildSpawnDetails() as unknown as Record<string, unknown>);
+					// The row's last state should not wait out the coalescing window.
+					flushToolUpdates(onUpdate);
 					const deliveryText = `${finalText}${await buildFollowUpHint(singleResult?.aborted === true)}`;
 					const structured = singleResult?.structuredOutput;
 					if (resultFailed) {
@@ -1670,7 +1693,8 @@ export class TaskTool implements AgentTool<TaskToolSchemaInstance, TaskToolDetai
 					progress.durationMs = Math.max(0, Date.now() - startedAt);
 					onSettled?.(true);
 					const statusText = `Background task ${agentId} failed.`;
-					await reportProgress(statusText, buildDetails() as unknown as Record<string, unknown>);
+					await reportProgress(statusText, buildSpawnDetails() as unknown as Record<string, unknown>);
+					flushToolUpdates(onUpdate);
 					const message = error instanceof Error ? error.message : String(error);
 					const hint = AgentRegistry.global().get(agentId) ? await buildFollowUpHint(false) : "";
 					throw new TaskJobError(`${message}${hint}`);
@@ -1689,7 +1713,10 @@ export class TaskTool implements AgentTool<TaskToolSchemaInstance, TaskToolDetai
 					intent: this.session.getToolCallIntent?.(toolCallId),
 				}),
 				onProgress: text => {
-					onUpdate?.({ content: [{ type: "text", text }], details: buildDetails() });
+					enqueueToolUpdate<AgentToolResult<TaskToolDetails>>(onUpdate, () => ({
+						content: [{ type: "text", text }],
+						details: buildDetails(),
+					}));
 				},
 			},
 		);
@@ -1739,7 +1766,7 @@ export class TaskTool implements AgentTool<TaskToolSchemaInstance, TaskToolDetai
 		const startTime = Date.now();
 		const latestProgress = new Map<number, AgentProgress>();
 		const emitCombined = () => {
-			onUpdate?.({
+			enqueueToolUpdate<AgentToolResult<TaskToolDetails>>(onUpdate, () => ({
 				content: [{ type: "text", text: `Running ${spawns.length} agents...` }],
 				details: {
 					projectAgentsDir: null,
@@ -1749,7 +1776,7 @@ export class TaskTool implements AgentTool<TaskToolSchemaInstance, TaskToolDetai
 						.sort((a, b) => a[0] - b[0])
 						.map(([, progress]) => progress),
 				},
-			});
+			}));
 		};
 
 		const payloads = await this.#runSyncSpawns({

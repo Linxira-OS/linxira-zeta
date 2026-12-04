@@ -213,4 +213,44 @@ describe("AgentActivityIndex", () => {
 		expect(rows[0]?.summary).toBe("answer 744");
 		expect(rows.at(-1)?.summary).toBe("answer 999");
 	});
+
+	it("keys a repeated sync on the transcript's size/mtime instead of notifying", async () => {
+		using tempDir = TempDir.createSync("@activity-index-unchanged-");
+		const sessionFile = path.join(tempDir.path(), "worker.jsonl");
+		await Bun.write(sessionFile, `${messageEntry("r1", 1_000, { role: "assistant", content: "one answer" })}\n`);
+		const activity = new AgentActivityIndex();
+		let changes = 0;
+		activity.onChange(() => {
+			changes += 1;
+		});
+
+		await activity.sync("Worker", sessionFile);
+		expect(changes).toBe(1);
+		await activity.sync("Worker", sessionFile);
+		expect(changes).toBe(1);
+		expect(activity.query().map(row => row.summary)).toEqual(["one answer"]);
+	});
+
+	it("joins an in-flight transcript read instead of starting a second one", async () => {
+		const gate = Promise.withResolvers<void>();
+		let reads = 0;
+		const activity = new AgentActivityIndex({
+			remote: {
+				readTranscript: async (_agentId, fromByte) => {
+					reads += 1;
+					await gate.promise;
+					return { text: "", newSize: fromByte === Number.MAX_SAFE_INTEGER ? 10 : 10 };
+				},
+			},
+		});
+
+		const first = activity.sync("Guest");
+		const second = activity.sync("Guest");
+		expect(second).toBe(first);
+		expect(reads).toBe(1);
+
+		gate.resolve();
+		await Promise.all([first, second]);
+		expect(reads).toBe(2);
+	});
 });
