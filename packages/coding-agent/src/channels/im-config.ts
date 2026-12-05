@@ -526,6 +526,16 @@ export function validateImBindings(
 		const profileId = text(rec.agentProfileId);
 		if (!profileId || !profileIds.has(profileId))
 			issues.push({ path: `${p}.agentProfileId`, message: "unknown profile" });
+		// One instance is one bot credential owned by one agent profile: every
+		// binding that enters through it must agree. A chat cannot select a
+		// different agent on the same instance (multiple instances may still
+		// belong to one agent, the opposite direction).
+		if (instance && profileId && profileId !== instance.agentProfile) {
+			issues.push({
+				path: `${p}.agentProfileId`,
+				message: `instance ${instance.id} routes only to agent profile ${instance.agentProfile}`,
+			});
+		}
 		const sessionId = text(rec.sessionId);
 		if (!sessionId) issues.push({ path: `${p}.sessionId`, message: "sessionId is required" });
 		const role =

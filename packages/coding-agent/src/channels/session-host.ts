@@ -11,6 +11,7 @@ import type { ChannelRuntime, ChannelSession, ChannelsWebConfig, WeChatQrStatus 
 import { startChannels } from "@linxiraos/pi-channels";
 import { CLI_BIN_NAME, logger } from "@linxiraos/pi-utils";
 import type { WebConfig } from "../config/web-config";
+import type { ChannelSendRequest } from "./channel-send-target";
 import { resolveChannelHosting } from "./channel-status";
 import { acquireChannelLock, channelLockPath, type ChannelLockHandle } from "./instance-lock";
 import type { SessionRouter } from "./session-router";
@@ -273,12 +274,7 @@ export async function startSessionChannels(options: StartSessionChannelsOptions)
 	}
 }
 
-export async function sendFromSessionChannel(opts: {
-	text: string;
-	to?: string;
-	instance?: string;
-	channel?: string;
-}): Promise<void> {
+export async function sendFromSessionChannel(opts: ChannelSendRequest): Promise<void> {
 	const host = activeHost;
 	if (!host) throw new Error("IM channels are not started in this session");
 	const last = host.lastInbound;
