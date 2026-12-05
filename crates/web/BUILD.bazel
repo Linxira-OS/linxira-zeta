@@ -14,7 +14,7 @@ rust_library(
     crate_name = "omp_web",
     edition = "2024",
     proc_macro_deps = all_crate_deps(proc_macro = True),
-    version = "1.5.21",
+    version = "1.5.22",
     deps = all_crate_deps(normal = True),
 )
 

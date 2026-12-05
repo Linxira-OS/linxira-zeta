@@ -1,13 +1,10 @@
 ## [Unreleased]
 
+## [1.5.22] - 2026-12-05
+
 ### Changed
 
 - Kept package metadata and runtime contracts aligned with the Zetacode 1.5.22 release.
-## [1.5.21] - 2026-12-03
-
-### Changed
-
-- Maintained native addon resolution and TSP surface compatibility for 1.5.21.
 
 ## [19.3.0] - 2026-11-28
 
@@ -660,6 +657,12 @@
 ### Fixed
 
 - Fixed potential crashes when updating native binaries by using safe copy strategy that avoids overwriting in-memory binaries
+
+## [1.5.21] - 2026-12-03
+
+### Changed
+
+- Maintained native addon resolution and TSP surface compatibility for 1.5.21.
 
 ## [1.5.20] - 2026-12-01
 

@@ -1,13 +1,10 @@
 ## [Unreleased]
 
+## [1.5.22] - 2026-12-05
+
 ### Changed
 
 - Kept package metadata and runtime contracts aligned with the Zetacode 1.5.22 release.
-## [1.5.21] - 2026-12-03
-
-### Changed
-
-- Kept release tooling and runtime utilities aligned with the 1.5.21 TSP release line.
 
 ## [19.3.0] - 2026-11-28
 
@@ -62,6 +59,12 @@
 ### Changed
 
 - Version 1.5.18 lockstep release; no package-specific source change.
+
+## [1.5.21] - 2026-12-03
+
+### Changed
+
+- Kept release tooling and runtime utilities aligned with the 1.5.21 TSP release line.
 
 ## [1.5.20] - 2026-12-01
 

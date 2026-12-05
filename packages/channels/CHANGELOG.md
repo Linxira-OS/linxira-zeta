@@ -1,5 +1,7 @@
 ## [Unreleased]
 
+## [1.5.22] - 2026-12-05
+
 ### Changed
 
 - Discord: thread-aware inbound context (thread id, parent channel, labels), one-time bounded channel/thread history backfill, and plain `!workspace`/`!session`/`!model`/`!status` control commands without a mention. Normal guild prose still requires an @mention or reply, and DMs skip history by default.
