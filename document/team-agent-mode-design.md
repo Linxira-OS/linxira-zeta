@@ -135,7 +135,11 @@ tree or another Team's runtime.
 - Plugin permissions are additive to the Host policy, never a bypass.
 
 
-## 5. Group chat routing
+## 5. Group chat routing (internal TSP/Web room only)
+
+External Feishu/Discord cannot address a specific member: they only reach the
+bound endpoint/main. The table below applies to the product-owned TSP/Web room
+surface, which has the member list and mention completion.
 
 The routing rules are program rules, not a model decision. The pure contract is
 `packages/coding-agent/src/team/chat-routing.ts`:

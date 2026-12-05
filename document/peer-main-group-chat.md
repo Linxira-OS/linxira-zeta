@@ -60,6 +60,10 @@ does not silently fall back to a PM/legacy Team database.
   (platform, instance, chat, message, sender), then deliver it to the main by
   default. An explicit `@worker`/peer mention routes only to that direct member;
   `@all` (or the room's own name) notifies every eligible member.
+  default. External platforms cannot address a specific worker or peer; their
+  `@` text is body content and only the bound main receives the event. Specific
+  member selection belongs to the TSP/Web room UI, which owns the member list;
+  external platforms never see or address that list.
 - The event is authored by the host/operator, not impersonated as the main
   agent. Existing `postForwardedIm` may carry provenance, but the actor must be
   rendered as the IM user.
