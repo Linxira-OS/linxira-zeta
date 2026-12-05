@@ -1360,6 +1360,21 @@ fn preview_for(
 }
 
 #[test]
+fn streaming_preview_does_not_extend_a_hunk_across_a_repeated_section() {
+	let workspace = Workspace::new(EditMode::Hashline);
+	let text = "const a = 1;\nconst b = 2;\n";
+	workspace.write("a.ts", text);
+	let tag = workspace.snapshot("a.ts", text, None);
+	let batch =
+		preview_for(&workspace, format!("[a.ts#{tag}]\nPUT 1.=1:\n+ONE\n[a.ts#{tag}]\n+TWO"), false);
+	assert_eq!(batch.files.len(), 1);
+	assert!(batch.files[0].error.is_none(), "{:?}", batch.files[0].error);
+	let diff = batch.files[0].diff.as_deref().unwrap_or_default();
+	assert!(diff.contains("+1|ONE"), "{diff}");
+	assert!(!diff.contains("TWO"), "{diff}");
+}
+
+#[test]
 fn hashline_streaming_preview_cases_preserve_partial_and_final_contracts() {
 	let root = fixture("parity_edit_streaming_preview.json");
 	let scenarios = root["cases"]
