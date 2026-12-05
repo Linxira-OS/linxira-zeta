@@ -1087,6 +1087,11 @@ export interface TrayHost {
 	/** Run failed job `id`'s command again. */
 	retryJob(id: string): void;
 	cancelJob(id: string): void;
+	/**
+	 * Unfold item `ref` (an agent id or a job id) inline in the conversation as its thread; false when
+	 * this transcript holds nothing to unfold it at.
+	 */
+	openThread(ref: string): boolean;
 }
 
 /**
@@ -1185,7 +1190,8 @@ export class TrayFeed {
 			case "tray.thread": {
 				if (!ref || ref === "done") return;
 				this.#model.peek.set(undefined);
-				// Nothing unfolds it inline yet here: its closer look, else its transcript or the jobs sheet.
+				if (this.#host.openThread(ref)) return;
+				// Nothing to unfold it at here: its closer look, else its transcript or the jobs sheet.
 				if (item?.look) {
 					this.#model.peek.set(item.ref);
 					this.refresh();

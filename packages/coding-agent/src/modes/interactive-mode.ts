@@ -20,7 +20,8 @@ import { M, onLanguageChange } from "../i18n";
 import { wireTuiTexts } from "../i18n/wire-tui";
 import { AgentLifecycleManager } from "../registry/agent-lifecycle";
 import { collectTrayInput, runsInlineAgent, TrayFeed, TrayMainActivity } from "./tray";
-import { FleetThreads } from "./fleet-threads";
+import { type FleetRow, FleetThreads } from "./fleet-threads";
+import { FLEET_SENT_MESSAGE_TYPE, type FleetSentDetails } from "../ui/fleet/types";
 import type { JobWidgetRegistry } from "../job-widgets/types";
 import { type TrackSegment } from "./view-model/chrome/segment-track";
 import { actionKey } from "../ui/keys/hints";
@@ -116,14 +117,16 @@ import {
 	type ResolvedRoleModel,
 	SHUTDOWN_CONSOLIDATE_BUDGET_MS,
 } from "../session/agent-session";
-import type { AgentSessionHandle, AgentViewSession } from "../session/agent-session-handle";
+import { type AgentSessionHandle, type AgentViewSession, isAgentViewSession } from "../session/agent-session-handle";
 import type { TranscriptEntryLike } from "../session/transcript/transcript-entry";
 import type { BashExecutionMessage, PythonExecutionMessage } from "../session/transcript/messages";
+import type { ToolCall } from "../ui/transcript/tool-block";
 import type { CompactMode } from "../session/compact-modes";
 import type { ForeignSessionSource } from "../session/foreign-session-store";
 import { HistoryStorage } from "../session/history-storage";
 import { syncTextPrediction, textPredictionBackend } from "../predict/client";
 import { USER_INTERRUPT_LABEL } from "../session/messages";
+import type { CustomMessage } from "../session/transcript/messages";
 import { markdownFenceFor } from "../utils/markdown-fence";
 import { resolveMarkdownLinkHrefs } from "../internal-urls/hyperlink-targets";
 import type { ResolveContext } from "../internal-urls/index";
@@ -986,6 +989,31 @@ export class InteractiveMode implements InteractiveModeContext {
 			if (this.#trayShown()) this.#scheduleTraySync();
 		});
 	}
+	/** The tool calls of the shown transcript, in order. */
+	*#shownToolCalls(): Iterable<ToolCall> {
+		for (const block of untrack(this.shell.transcript.blocks)) {
+			const entry = this.#presenter.transcriptEntry(block);
+			if (entry?.kind === "tool" && entry.tool.call) yield entry.tool.call;
+		}
+	}
+
+	/**
+	 * Draw a fleet row at the end of the main transcript now (when it is shown) and record it in the
+	 * session as a display-only message: mid-run the session saves it at the turn's end, where the
+	 * live row stands in for it until a rebuild draws the record.
+	 */
+	#recordFleetRow(row: FleetRow): void {
+		const payload = { customType: row.customType, content: row.content, display: true, details: row.details };
+		if (this.focusedAgentId === undefined) {
+			const message: CustomMessage = { role: "custom", ...payload, excludeFromContext: true, timestamp: Date.now() };
+			const block = this.#presenter.presentMessage(message);
+			if (block) this.#fleetRows.set(row.details.fleetId, block);
+		}
+		this.session
+			.sendCustomMessage({ ...payload, excludeFromContext: true })
+			.catch((error: unknown) => logger.warn("Fleet row not recorded", { error: String(error) }));
+	}
+
 	/** Whether a native host advertising `tray` draws this session. */
 	#trayShown(): boolean {
 		return this.shell.native() && this.shell.host?.feature("tray") === true;
@@ -1148,15 +1176,28 @@ export class InteractiveMode implements InteractiveModeContext {
 		this.#selectorController.focusActiveEditorArea();
 	}
 	/**
-	 * A fleet button's act on its item: tray acts (a wait card's `fleet.open`, …) go to the tray
-	 * feed. A terminal sends `act=value` in one string.
+	 * A fleet button's act on its item: tray acts (`tray.thread`, `tray.stop`, `tray.retry`, …) and
+	 * a wait card's `fleet.open` go to the tray feed; `agent.steer` addresses the draft to the
+	 * agent; `agent.fold` folds its thread. A terminal sends `act=value` in one string.
 	 */
 	#onFleetAction(act: string, value: string | undefined): void {
 		const split = value === undefined ? act.indexOf("=") : -1;
 		const name = split < 0 ? act : act.slice(0, split);
 		const ref = split < 0 ? (value ?? "") : act.slice(split + 1);
 		if (!ref) return;
-		if (name === "fleet.open" || name.startsWith("tray.")) this.#tray.act(name, ref);
+		switch (name) {
+			case "fleet.open":
+				this.#tray.act("fleet.open", ref);
+				return;
+			case "agent.steer":
+				this.#steerAgent(ref);
+				return;
+			case "agent.fold":
+				this.#fleet.fold(ref);
+				return;
+			default:
+				if (name.startsWith("tray.")) this.#tray.act(name, ref);
+		}
 	}
 	unsubscribe?: () => void;
 	onInputCallback?: (input: SubmittedUserInput) => void;
@@ -1457,6 +1498,33 @@ export class InteractiveMode implements InteractiveModeContext {
 		const ref = AgentRegistry.global().get(id);
 		return ref !== undefined && ref.kind === "sub";
 	}
+	/**
+	 * Send `text` to agent `id` as the user's message without moving the view (a parked agent
+	 * revives; a busy one is steered), and record it as a `zeta.fleet.sent` row. Throws a
+	 * user-displayable Error when the agent cannot take it.
+	 */
+	async sendToAgent(id: string, text: string, images?: readonly ImageContent[]): Promise<void> {
+		// A parked agent revives, as a message sent to it does; the view stays where it is.
+		const live = await AgentLifecycleManager.global().ensureLive(id);
+		if (!isAgentViewSession(live)) throw new Error(`Agent ${id} is homed on another thread: open it to message it.`);
+		const sent: FleetSentDetails = { fleetId: `sent:${id}:${Date.now().toString(36)}`, ref: id, text };
+		this.#recordFleetRow({ customType: FLEET_SENT_MESSAGE_TYPE, content: `You → ${id}: ${text}`, details: sent });
+		// Its turn runs on its own: the composer is free at once, as for any send to a peer.
+		live
+			.prompt(text, { streamingBehavior: "steer", ...(images && images.length > 0 ? { images: [...images] } : {}) })
+			.catch((error: unknown) => this.showError(error instanceof Error ? error.message : String(error)));
+	}
+	/** Whether fleet row `fleetId` (a receipt, a sent row) was drawn live and still shows. */
+	fleetRowShown(fleetId: string): boolean {
+		const block = this.#fleetRows.get(fleetId);
+		if (!block) return false;
+		this.#fleetRows.delete(fleetId);
+		return this.shell.transcript.blocks().includes(block);
+	}
+	/** A finished background agent or job leaves a receipt in the transcript (a native host draws the tray). */
+	drawsFleetReceipts(): boolean {
+		return this.#trayShown() && this.collabGuest === undefined;
+	}
 	focusParentSession(): Promise<void> {
 		return this.#focusController.focusParent();
 	}
@@ -1539,6 +1607,8 @@ export class InteractiveMode implements InteractiveModeContext {
 	readonly #tray: TrayFeed;
 	/** The fleet's live view for transcript surfaces (a wait card's job console). */
 	readonly #fleet: FleetThreads;
+	/** Fleet rows (receipts, sent rows) drawn the moment they happened, by id, until the session records them. */
+	readonly #fleetRows = new Map<string, TranscriptBlock>();
 	/** Agents being opened for viewing; see `TrayInput.reviving`. */
 	readonly #trayReviving = new Set<string>();
 	/** What the main agent is doing, as the tray's `main` prop says; follows the main session's events. */
@@ -1687,6 +1757,7 @@ export class InteractiveMode implements InteractiveModeContext {
 			retryKey: () => this.keybindings.keysFor("app.retry")[0] ?? "f5",
 		});
 		this.hud.status.onInterrupt = () => this.interruptFromPointer();
+		const host = this;
 		this.#messageEnv = {
 			expanded: () => this.#display.toolOutputExpanded(),
 			activityVisible: () => this.#display.toolActivity() !== "hidden",
@@ -1701,8 +1772,10 @@ export class InteractiveMode implements InteractiveModeContext {
 			promptZones: promptZonesEnabled,
 			magicKeywords: () => enabledMagicKeywords(this.settings),
 			onUserAction: (act, text, timestamp) => this.#onPromptAction(act, text, timestamp),
+			get fleet() {
+				return host.#fleet;
+			},
 		};
-		const host = this;
 		this.#presenter = new TranscriptPresenter({
 			shell: this.shell,
 			get viewSession() {
@@ -1746,6 +1819,7 @@ export class InteractiveMode implements InteractiveModeContext {
 					);
 				},
 				showJobsSheet: selected => this.showJobsSheet(selected),
+				openThread: ref => this.#fleet.open(ref),
 				steer: id => this.#steerAgent(id),
 				stopTurn: id => this.#stopTrayTurn(id),
 				killAgent: id => this.#stopTrayAgent(id),
@@ -1835,8 +1909,18 @@ export class InteractiveMode implements InteractiveModeContext {
 		this.collabController = new CollabController(this as unknown as InteractiveModeContext);
 		this.session.setPromptDropped?.(prompt => this.restoreDroppedPrompt(prompt));
 		this.#observerRegistry = new SessionObserverRegistry();
+		const observers = this.#observerRegistry;
 		this.#fleet = new FleetThreads({
+			items: this.hud.tray.items,
+			observers: {
+				getSession: id => observers.getSession(id),
+				onChange: listener => observers.onChange(() => listener()),
+			},
 			jobs: () => this.session.asyncJobManager,
+			toolCalls: () => this.#shownToolCalls(),
+			receipts: () => this.drawsFleetReceipts(),
+			record: row => this.#recordFleetRow(row),
+			act: (act, ref) => this.#tray.act(act, ref),
 			now: () => Date.now(),
 		});
 		this.#eventBusUnsubscribers.push(() => this.#fleet.dispose());

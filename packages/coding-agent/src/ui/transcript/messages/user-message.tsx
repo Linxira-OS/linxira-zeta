@@ -19,6 +19,7 @@ import { For, type JSXNode, type Reactive, read, Show } from "@linxiraos/pi-tui"
 import { formatBytes } from "@linxiraos/pi-utils";
 import type { TspSpan } from "@linxiraos/pi-wire";
 import { type GlowingKeyword, magicKeywordLetters } from "../../composer/magic-keywords";
+import type { FleetView } from "../../fleet/types";
 import { cardExpansion } from "../expansion";
 import { chipMarks, chipText, termChips } from "./chips";
 import { ImageNode, type ImagePart } from "./image";
@@ -55,6 +56,8 @@ export interface UserMessageModel {
 	readonly promptZoneKey?: object;
 	/** Copy (`copy-message`), Edit & resend (`edit-turn`) and turn hold-menu actions. */
 	readonly onAction?: (act: string) => void;
+	/** The session's fleet: agent chips show their state and open their thread. */
+	readonly fleet?: FleetView;
 }
 
 function timeOf(at: number, hour12: boolean | undefined): { short: string; full: string } {
@@ -165,14 +168,15 @@ export function UserMessage(props: { model: UserMessageModel }): JSXNode {
 		imageLinks: model.imageLinks,
 		skillPath: model.skillPath,
 	});
-	const chipSpans = synthetic ? [] : chipMarks(display.chips);
+	const fleet = model.fleet;
+	const chipSpans = (): TspSpan[] => (synthetic ? [] : chipMarks(display.chips, fleet && (id => fleet.status(id))));
 	const chips = termChips(display.chips);
 	const keywords = (): readonly GlowingKeyword[] => (synthetic ? [] : (read(model.magicKeywords) ?? []));
 	// Natively a glowing keyword is the accent with the shimmer effect; the terminal sweeps its gradient.
 	const marks = (): TspSpan[] | undefined => {
 		const words = keywords().filter(keyword => magicKeywordLetters(display.text, [keyword]).length > 0);
 		const spans = [
-			...chipSpans,
+			...chipSpans(),
 			...words.map((keyword): TspSpan => ({ t: keyword.word, s: "accent", fx: "shimmer" })),
 		];
 		return spans.length > 0 ? spans : undefined;
@@ -209,7 +213,12 @@ export function UserMessage(props: { model: UserMessageModel }): JSXNode {
 				steered: model.liveSteered === true,
 				reaction: read(model.reaction),
 			})}
-			onAction={act => model.onAction?.(act)}
+			onAction={(act, event) => {
+				// An agent chip in the prompt: open its thread.
+				if (act === "fleet.thread") {
+					if (event.value) fleet?.openMention(event.value);
+				} else model.onAction?.(act);
+			}}
 		>
 			<Show when={actions}>
 				<UserTools model={model} />

@@ -549,6 +549,16 @@ export interface InteractiveModeContext {
 	focusAgentSession(id: string): Promise<void>;
 	/** Whether a draft may be addressed to agent `id` (a local subagent other than the viewed one). */
 	isAddressable(id: string): boolean;
+	/**
+	 * Send `text` to agent `id` as the user's message without moving the view (a parked agent
+	 * revives; a busy one is steered), and record it as a `zeta.fleet.sent` row. Throws a
+	 * user-displayable Error when the agent cannot take it.
+	 */
+	sendToAgent(id: string, text: string, images?: readonly ImageContent[]): Promise<void>;
+	/** Whether fleet row `fleetId` (a receipt, a sent row) was drawn live and still shows. */
+	fleetRowShown(fleetId: string): boolean;
+	/** A finished background agent or job leaves a receipt in the transcript (a native host draws the tray). */
+	drawsFleetReceipts(): boolean;
 	/** Focus the focused agent's parent session, falling back to main (delegates to focusParent). */
 	focusParentSession(): Promise<void>;
 	/** Return the view to the main session (delegates to SessionFocusController.unfocus). */
