@@ -236,6 +236,9 @@
 
 | 分支 | SHA | 退役日期 | 原因 |
 |---|---|---|---|
+| `feat/im-registry-wire-20261205` | `72b254684f` | 2026-12-05 | 并入 `main`（merge/`8446de3cbe`），worktree `temp/im-registry` 已删；内置 adapter registry |
+| `feat/im-discovery-surface-20261205` | `68f42c794f` | 2026-12-05 | 并入 `main`（merge/`0954406dc9`），worktree `temp/im-discovery` 已删；chatName/自动 entrance |
+| `feat/im-persona-memory-20261205` | `c184a78556` | 2026-12-05 | 并入 `main`（merge/`3332087e64`），worktree `temp/im-memory-persona` 已删；ADR-0114 scope resolver |
 | `feat/im-channel-contract-20261205` | `6b9d884781` | 2026-12-05 | 并入 `main`（contract/cfb16e1c94），worktree `temp/im-contract` 已删；ADR-0113 |
 | `feat/im-feishu-complete-20261205` | `90186fd380` | 2026-12-05 | 并入 `main`（merge/5ea0db09d5），worktree `temp/im-feishu` 已删；飞书身份/群目录/进群事件 |
 | `feat/im-discord-complete-20261205` | `3bd72c07ee` | 2026-12-05 | 并入 `main`（merge/430f27571a），worktree `temp/im-discord` 已删；Discord 身份/频道/DM 边界 |
