@@ -5,11 +5,15 @@ import {
 	AsyncDrain,
 	checkpointWal,
 	getHistoryDbPath,
+	isSqliteCorruptionError,
 	logger,
+	openQuarantinedStoreForSalvage,
 	openSqliteDatabaseSync,
 	postmortem,
 	readSalvageableRows,
+	sqliteFileIdentity,
 } from "@linxiraos/pi-utils";
+import { getDbBusyTimeoutMs } from "@linxiraos/pi-utils/env";
 import { type WordQuery, wordQuery } from "./search-query";
 import { closeSessionIndex, salvageSessionIndex } from "./session-index";
 import { inWindow, type TimeWindow } from "./time-window";
@@ -153,11 +157,28 @@ CREATE INDEX IF NOT EXISTS idx_history_created_at ON history(created_at DESC);
 /** Rows {@link HistoryStorage.getRecent} reads first; checked on open for decoded foreign rows. */
 const RECENT_WINDOW = 100;
 
+/**
+ * The SQLITE_CORRUPT error that hands the file a write just failed on to the
+ * sqlite opener's quarantine path, carrying the original write failure as cause.
+ */
+function storedCorruptionError(cause: unknown): Error {
+	const detail = cause instanceof Error ? cause.message : String(cause);
+	return Object.assign(new Error(detail, { cause }), { code: "SQLITE_CORRUPT" });
+}
+
 let cancelExitCleanup: (() => void) | undefined;
+
+/** Prepared statements bound to one open connection; absent while that connection is being replaced. */
+interface HistoryStatements {
+	upsertRow: Statement;
+	recent: Statement;
+	search: Statement;
+}
 
 /** Stores searchable prompts with only their latest project and session metadata. */
 export class HistoryStorage {
-	#db: Database;
+	#db!: Database;
+	#dbPath: string;
 	static #instance?: HistoryStorage;
 	#sessionResolver?: () => string | undefined;
 	#addListener?: () => void;
@@ -170,14 +191,23 @@ export class HistoryStorage {
 	/** Negative stand-in ids handed out for queued prompts without a stored row, keyed by prompt. */
 	#provisionalIds = new Map<string, number>();
 
-	// Prepared statements
-	#upsertRowStmt: Statement;
-	#recentStmt: Statement;
-	#searchStmt: Statement;
+	// Prepared statements for the current connection.
+	#statements?: HistoryStatements;
 	// Cache substring-fallback prepared statements keyed by token count.
 	#substringStmts = new Map<number, Statement>();
 
-	private constructor(db: Database) {
+	private constructor(db: Database, dbPath: string) {
+		this.#dbPath = dbPath;
+		this.#initializeConnection(db);
+	}
+
+	/**
+	 * Applies the schema to `db` and prepares every cached statement for it.
+	 * Runs on the initial open and again when a write-time repair replaces the
+	 * connection; {@link #statements} is assigned last so a half-initialized
+	 * connection is never used.
+	 */
+	#initializeConnection(db: Database): void {
 		this.#db = db;
 
 		// One-shot statements go through the query cache, which close() finalizes; a
@@ -213,13 +243,13 @@ END;
 			}
 		}
 		this.#assertRecentWindowReadable();
-		this.#recentStmt = this.#db.prepare(
+		const recent = this.#db.prepare(
 			`SELECT id, prompt, created_at, cwd, session_id, use_count FROM history WHERE ${readableRowClause("")} AND ${historyFilterClause("", 1)} ORDER BY created_at DESC, id DESC LIMIT ?${HISTORY_FILTER_PARAMS + 1}`,
 		);
-		this.#searchStmt = this.#db.prepare(
+		const search = this.#db.prepare(
 			`SELECT h.id, h.prompt, h.created_at, h.cwd, h.session_id, h.use_count FROM history_fts f JOIN history h ON h.id = f.rowid WHERE history_fts MATCH ?1 AND ${readableRowClause("h.")} AND ${historyFilterClause("h.", 2)} ORDER BY h.created_at DESC, h.id DESC LIMIT ?${HISTORY_FILTER_PARAMS + 2}`,
 		);
-		this.#upsertRowStmt = this.#db.prepare(`
+		const upsertRow = this.#db.prepare(`
 INSERT INTO history (prompt, created_at, cwd, session_id)
 VALUES (?, ?, ?, ?)
 ON CONFLICT(prompt) DO UPDATE SET
@@ -228,6 +258,7 @@ ON CONFLICT(prompt) DO UPDATE SET
 	session_id = excluded.session_id,
 	use_count = history.use_count + 1
 		`);
+		this.#statements = { upsertRow, recent, search };
 	}
 
 	/**
@@ -246,7 +277,7 @@ ON CONFLICT(prompt) DO UPDATE SET
 		const instance = openSqliteDatabaseSync(
 			dbPath,
 			db => {
-				const instance = new HistoryStorage(db);
+				const instance = new HistoryStorage(db, dbPath);
 				// Exit-only: a keep-alive cleanup leaves the handle valid so the editor can
 				// keep submitting prompts; the real exit closes. Register before publishing
 				// so a real-exit-in-progress late registration cannot close this instance.
@@ -282,37 +313,141 @@ ON CONFLICT(prompt) DO UPDATE SET
 		// in process.on("exit").
 		void this.#drain.flush();
 		checkpointWal(this.#db);
-		for (const stmt of this.#substringStmts.values()) stmt.finalize();
-		this.#substringStmts.clear();
-		this.#upsertRowStmt.finalize();
-		this.#recentStmt.finalize();
-		this.#searchStmt.finalize();
+		this.#finalizeStatements();
 		this.#db.close();
 	}
 
+	/** Finalizes every statement bound to the current connection and forgets it. */
+	#finalizeStatements(): void {
+		for (const stmt of this.#substringStmts.values()) stmt.finalize();
+		this.#substringStmts.clear();
+		const statements = this.#statements;
+		this.#statements = undefined;
+		statements?.upsertRow.finalize();
+		statements?.recent.finalize();
+		statements?.search.finalize();
+	}
+
+	#finalizeStatementsSafely(): void {
+		try {
+			this.#finalizeStatements();
+		} catch (error) {
+			logger.warn("HistoryStorage could not finalize statements on a corrupt connection", {
+				error: String(error),
+			});
+		}
+	}
+
 	#insertBatch(rows: QueuedPrompt[]): void {
+		const statements = this.#statements;
+		if (!statements) throw new Error("HistoryStorage connection is not initialized");
 		this.#db.transaction((rows: QueuedPrompt[]) => {
 			for (const row of rows) {
-				this.#upsertRowStmt.run(row.prompt, row.createdAt, row.cwd ?? null, row.sessionId ?? null);
+				statements.upsertRow.run(row.prompt, row.createdAt, row.cwd ?? null, row.sessionId ?? null);
 			}
 		})(rows);
 	}
 
-	/** Writes one drained batch in a single transaction; failures are logged and reported once per outage. */
+	/** Writes one drained batch in a single transaction; a corrupt store is repaired and the batch retried once. */
 	#write(rows: QueuedPrompt[]): void {
 		this.#queued = [];
 		try {
 			this.#insertBatch(rows);
 		} catch (error) {
-			logger.error("HistoryStorage add failed", { error: String(error) });
-			if (!this.#writeFailureReported) {
-				this.#writeFailureReported = true;
-				this.#errorListener?.(error);
+			if (isSqliteCorruptionError(error)) {
+				this.#repairAfterWriteCorruption(rows, error);
+				return;
 			}
+			this.#reportWriteFailure(error);
 			return;
 		}
+		this.#writeCompleted();
+	}
+
+	/** Logs a failed write and reports the first failure of an outage to the error listener. */
+	#reportWriteFailure(error: unknown): void {
+		logger.error("HistoryStorage add failed", { error: String(error) });
+		if (!this.#writeFailureReported) {
+			this.#writeFailureReported = true;
+			this.#errorListener?.(error);
+		}
+	}
+
+	#writeCompleted(): void {
 		this.#writeFailureReported = false;
 		this.#addListener?.();
+	}
+
+	/**
+	 * Repairs a store whose write failed with SQLITE_CORRUPT: closes the damaged
+	 * connection, quarantines the file through the sqlite opener, reopens a
+	 * replacement, salvages every readable prompt, title and recap, rebuilds the
+	 * FTS index, and retries `rows` once. A repair that cannot complete leaves
+	 * this instance on a reopened connection so later reads and queued writes
+	 * still run instead of dying with the old handle.
+	 */
+	#repairAfterWriteCorruption(rows: QueuedPrompt[], cause: unknown): void {
+		const dbPath = this.#dbPath;
+		const failedIdentity = sqliteFileIdentity(dbPath);
+		logger.error("HistoryStorage write hit a corrupt store; repairing it", { error: String(cause) });
+
+		this.#finalizeStatementsSafely();
+		try {
+			this.#db.close();
+		} catch (error) {
+			logger.warn("HistoryStorage could not close a corrupt connection", { error: String(error) });
+		}
+		// Windows cannot move history.db aside while the session index holds it open.
+		closeSessionIndex();
+
+		let backupPath: string | undefined;
+		let reopened = false;
+		try {
+			openSqliteDatabaseSync(
+				dbPath,
+				db => {
+					// The store this instance was writing to just failed with SQLITE_CORRUPT.
+					// Refuse to initialize it so the opener quarantines it and creates a
+					// replacement. A different file at the path means a peer already
+					// repaired the store: adopt that replacement instead of rotating it.
+					if (failedIdentity === undefined || sqliteFileIdentity(dbPath) === failedIdentity) {
+						throw storedCorruptionError(cause);
+					}
+					this.#initializeConnection(db);
+					reopened = true;
+					return db;
+				},
+				{
+					recoverCorruption: true,
+					onCorruptionPreserved: preserved => {
+						backupPath = preserved;
+					},
+				},
+			);
+		} catch (error) {
+			logger.error("HistoryStorage repair failed; reopening the existing store", { error: String(error) });
+		}
+		if (!reopened) this.#reopenAfterFailedRepair();
+		if (backupPath) this.#salvage(backupPath);
+
+		try {
+			this.#insertBatch(rows);
+		} catch (error) {
+			this.#reportWriteFailure(error);
+			return;
+		}
+		this.#writeCompleted();
+	}
+
+	/** Best-effort reopen after a repair failed, keeping reads and queued writes on the old file working. */
+	#reopenAfterFailedRepair(): void {
+		try {
+			const db = new Database(this.#dbPath);
+			db.run(`PRAGMA busy_timeout = ${getDbBusyTimeoutMs()}`);
+			this.#initializeConnection(db);
+		} catch (error) {
+			logger.error("HistoryStorage could not reopen after a failed repair", { error: String(error) });
+		}
 	}
 
 	/**
@@ -391,7 +526,10 @@ ON CONFLICT(prompt) DO UPDATE SET
 		try {
 			const queued = this.#queuedEntries();
 			// Each queued prompt can displace its own stored row, so read that many more.
-			const rows = this.#recentStmt.all(...historyFilterParams(filter), safeLimit + queued.length) as HistoryRow[];
+			const rows = this.#statements!.recent.all(
+				...historyFilterParams(filter),
+				safeLimit + queued.length,
+			) as HistoryRow[];
 			return this.#withQueued(queued, rows, filter, safeLimit);
 		} catch (error) {
 			logger.error("HistoryStorage getRecent failed", { error: String(error) });
@@ -460,7 +598,7 @@ ON CONFLICT(prompt) DO UPDATE SET
 	/** Stored rows matching `words` in the full-text index, newest first; a failed query yields none. */
 	#ftsRows(words: WordQuery, limit: number, filter: HistoryFilter): HistoryRow[] {
 		try {
-			return this.#searchStmt.all(words.match, ...historyFilterParams(filter), limit) as HistoryRow[];
+			return this.#statements!.search.all(words.match, ...historyFilterParams(filter), limit) as HistoryRow[];
 		} catch (error) {
 			logger.debug("HistoryStorage FTS query failed", { error: String(error) });
 			return [];
@@ -663,9 +801,11 @@ ON CONFLICT(prompt) DO UPDATE SET
 	 * stays on disk whatever happens here.
 	 */
 	#salvage(backupPath: string): void {
-		let source: Database | undefined;
 		try {
-			source = new Database(backupPath, { readonly: true });
+			// A private copy also repairs a torn header page, so a store whose
+			// page count was truncated still yields its readable rows.
+			using salvaged = openQuarantinedStoreForSalvage(backupPath);
+			const source = salvaged.db;
 			const prompts = readSalvageableRows<Record<keyof HistoryRow, unknown>>(
 				source,
 				"history",
@@ -710,7 +850,7 @@ ON CONFLICT(prompt) DO UPDATE SET
 				if (Number.isSafeInteger(sequence)) {
 					target.run("UPDATE sqlite_sequence SET seq = max(seq, ?) WHERE name = 'history'", [sequence as number]);
 				}
-				return { prompts: prompts.length, ...salvageSessionIndex(source as Database, target) };
+				return { prompts: prompts.length, ...salvageSessionIndex(source, target) };
 			})();
 			logger.warn("Salvaged readable rows from a damaged history database", { backupPath, ...counts });
 		} catch (error) {
@@ -718,8 +858,6 @@ ON CONFLICT(prompt) DO UPDATE SET
 				backupPath,
 				error: String(error),
 			});
-		} finally {
-			source?.close();
 		}
 	}
 
@@ -748,6 +886,7 @@ ON CONFLICT(prompt) DO UPDATE SET
 	}
 
 	#getSubstringStmt(tokenCount: number): Statement {
+		if (!this.#statements) throw new Error("HistoryStorage connection is not initialized");
 		let stmt = this.#substringStmts.get(tokenCount);
 		if (stmt) return stmt;
 		const tokenClauses = Array.from(
