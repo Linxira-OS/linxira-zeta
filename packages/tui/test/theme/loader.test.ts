@@ -6,8 +6,11 @@ import { __resetDirsFromEnvForTests, getCustomThemesDir, removeWithRetries, setA
 import {
 	builtinThemes,
 	createTheme,
+	customThemePath,
 	listThemes,
 	loadTheme,
+	loadThemeJson,
+	loadThemeJsonSync,
 	loadThemeSync,
 	presetSymbols,
 	type ThemeJson,
@@ -97,6 +100,40 @@ describe("custom themes", () => {
 
 	it("reports unknown themes", async () => {
 		await expect(loadTheme("__nope__")).rejects.toThrow("Theme not found: __nope__");
+	});
+
+	it("does not read a theme file outside the custom themes directory", async () => {
+		const outside = path.join(path.dirname(getCustomThemesDir()), "outside.json");
+		const json = darkJson();
+		json.name = "outside";
+		await Bun.write(outside, JSON.stringify(json));
+
+		await expect(loadThemeJson("../outside")).rejects.toThrow("Theme not found: ../outside");
+		expect(() => loadThemeJsonSync("../outside")).toThrow("Theme not found: ../outside");
+	});
+
+	it("rejects names that could leave the custom themes directory", async () => {
+		const names = [
+			"",
+			".",
+			"..",
+			"nested/theme",
+			"nested\\theme",
+			"../theme",
+			"..\\theme",
+			"/absolute",
+			"\\absolute",
+			"C:theme",
+			"C:/theme",
+			"C:\\theme",
+			"\\\\server\\share\\theme",
+			"nul\0theme",
+		];
+		for (const name of names) {
+			await expect(loadTheme(name)).rejects.toThrow("Theme not found");
+			expect(() => loadThemeSync(name)).toThrow("Theme not found");
+			expect(() => customThemePath(name)).toThrow("Theme not found");
+		}
 	});
 
 	it("names every missing required color", async () => {

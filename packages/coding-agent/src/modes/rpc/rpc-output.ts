@@ -5,6 +5,11 @@ import type { BunFile } from "bun";
 
 const READ_BYTES = 64 * 1024;
 
+/** Maximum undelivered bytes kept in the spool while the sink applies backpressure. */
+export const MAX_RPC_OUTPUT_SPOOL_BYTES = 128 * 1024 * 1024;
+/** How long {@link RpcOutputWriter.close} waits without write progress before failing. */
+export const RPC_OUTPUT_CLOSE_STALL_MS = 30_000;
+
 interface Spool {
 	dir: TempDir;
 	file: BunFile;
@@ -21,6 +26,7 @@ export class RpcOutputWriter {
 	#pendingWrites = 0;
 	#failure: Error | undefined;
 	#closing = false;
+	#stallTimer: NodeJS.Timeout | undefined;
 	#completion: { promise: Promise<void>; resolve: () => void; reject: (error: Error) => void } | undefined;
 
 	constructor(
@@ -47,27 +53,41 @@ export class RpcOutputWriter {
 
 	async close(): Promise<void> {
 		this.#closing = true;
-		if (this.#failure) throw this.#failure;
-		if (this.#pendingWrites || this.#spool || this.#pumping) {
-			this.#completion ??= Promise.withResolvers<void>();
-			await this.#completion.promise;
+		try {
+			if (this.#failure) throw this.#failure;
+			if (this.#pendingWrites || this.#spool || this.#pumping) {
+				this.#completion ??= Promise.withResolvers<void>();
+				this.#armStallTimer();
+				await this.#completion.promise;
+			}
+		} finally {
+			this.#clearStallTimer();
+			this.sink.off("drain", this.#onDrain);
+			this.sink.off("error", this.#onError);
+			this.sink.off("close", this.#onClose);
+			process.off("exit", this.#onExit);
 		}
-		this.sink.off("drain", this.#onDrain);
-		this.sink.off("error", this.#onError);
-		this.sink.off("close", this.#onClose);
-		process.off("exit", this.#onExit);
 	}
 
 	#write(bytes: string | Uint8Array): void {
 		this.#pendingWrites++;
 		this.#blocked = !this.sink.write(bytes, error => {
 			this.#pendingWrites--;
-			if (error) this.#fail(error);
-			else this.#settle();
+			if (error) {
+				this.#fail(error);
+			} else {
+				this.#settle();
+				this.#noteProgress();
+			}
 		});
 	}
 
 	#append(line: string): void {
+		const undelivered = this.#spool ? this.#spool.written - this.#spool.read : 0;
+		if (undelivered + Buffer.byteLength(line) > MAX_RPC_OUTPUT_SPOOL_BYTES) {
+			throw new Error(`RPC output spool exceeded ${MAX_RPC_OUTPUT_SPOOL_BYTES} bytes`);
+		}
+		const bytes = Buffer.from(line);
 		if (!this.#spool) {
 			const dir = TempDir.createSync("@zeta-rpc-output-");
 			try {
@@ -81,7 +101,6 @@ export class RpcOutputWriter {
 			}
 		}
 		const spool = this.#spool;
-		const bytes = Buffer.from(line);
 		let offset = 0;
 		// Event callbacks cannot await a disk write without retaining an unbounded queue.
 		while (offset < bytes.length) {
@@ -96,6 +115,26 @@ export class RpcOutputWriter {
 		this.#blocked = false;
 		void this.#pump();
 	};
+
+	#armStallTimer(): void {
+		this.#clearStallTimer();
+		this.#stallTimer = setTimeout(() => {
+			this.#stallTimer = undefined;
+			this.#fail(new Error(`RPC output delivery made no write progress for ${RPC_OUTPUT_CLOSE_STALL_MS}ms`));
+		}, RPC_OUTPUT_CLOSE_STALL_MS);
+	}
+
+	#clearStallTimer(): void {
+		if (this.#stallTimer === undefined) return;
+		clearTimeout(this.#stallTimer);
+		this.#stallTimer = undefined;
+	}
+
+	#noteProgress(): void {
+		if (!this.#closing || this.#failure) return;
+		if (!this.#pendingWrites && !this.#spool && !this.#pumping) return;
+		this.#armStallTimer();
+	}
 
 	#onError = (error: Error): void => this.#fail(error);
 	#onClose = (): void => this.#fail(new Error("RPC output closed before delivery completed"));
@@ -141,12 +180,16 @@ export class RpcOutputWriter {
 	}
 
 	#settle(): void {
-		if (!this.#pendingWrites && !this.#spool && !this.#pumping && !this.#failure) this.#completion?.resolve();
+		if (!this.#pendingWrites && !this.#spool && !this.#pumping && !this.#failure) {
+			this.#clearStallTimer();
+			this.#completion?.resolve();
+		}
 	}
 
 	#fail(error: unknown): void {
 		if (this.#failure) return;
 		this.#failure = toError(error);
+		this.#clearStallTimer();
 		try {
 			this.#removeSpool();
 		} catch (cleanupError) {
