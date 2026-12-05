@@ -58,7 +58,7 @@ import toolRosterNoticePrompt from "../prompts/system/tool-roster-notice.md" wit
 import evalPreludeGuidePrompt from "../prompts/tools/eval-prelude-first-call.md" with { type: "text" };
 import { type BuildSystemPromptResult, discoverSystemPromptOverride, toolReadsSkillUris } from "../system-prompt";
 import { createContextReloadService, type ContextReloadService } from "./context-reload";
-import { isMCPToolName, normalizeToolNames, presentationOrder } from "../tools/builtin-names";
+import { isMCPToolName, normalizeToolName, normalizeToolNames, presentationOrder } from "../tools/builtin-names";
 import {
 	approvalRestrictions,
 	denyError,
@@ -80,6 +80,7 @@ import {
 	toolCommandEntries,
 	toolCommandHostAvailable,
 } from "../tools/tool-commands";
+import { cfgBoardEnabled } from "../tools/settings";
 import { isToolDisabledBySettings } from "../tools/tool-policy";
 import { isMountableUnderXdev, listXdevTools, type XdevState } from "../tools/xdev";
 import type { EditModeSetting } from "../edit/settings";
@@ -233,6 +234,8 @@ interface SessionToolsOptions {
 	setPendingFullWriteDescription?: (enabled: boolean) => void;
 	/** Registers the hidden `goal` tool when goal mode is enabled at runtime. */
 	ensureGoalRegistered?: () => Promise<boolean>;
+	/** Registers the project `board` tool when Team mode or xd://enable asks for it. */
+	ensureBoardRegistered?: () => Promise<boolean>;
 	/**
 	 * Re-resolves settings-gated tools against live settings, mutating the shared
 	 * registry; `isBuiltIn` reports this session's built-in provenance.
@@ -630,6 +633,7 @@ export class SessionTools {
 	 */
 	readonly #deviceOnlyWriteTransportAvailable: boolean;
 	#ensureGoalRegistered: SessionToolsOptions["ensureGoalRegistered"];
+	#ensureBoardRegistered: SessionToolsOptions["ensureBoardRegistered"];
 	#reconcileSettingsGatedTools: SessionToolsOptions["reconcileSettingsGatedTools"];
 	#skills: Skill[];
 	#promptSkills: Skill[];
@@ -685,6 +689,7 @@ export class SessionTools {
 		this.#setDeviceOnlyWrite = options.setDeviceOnlyWrite;
 		this.#setPendingFullWriteDescription = options.setPendingFullWriteDescription;
 		this.#ensureGoalRegistered = options.ensureGoalRegistered;
+		this.#ensureBoardRegistered = options.ensureBoardRegistered;
 		this.#reconcileSettingsGatedTools = options.reconcileSettingsGatedTools;
 		this.#rebuildSystemPrompt = options.rebuildSystemPrompt;
 		// Seed the config-file candidates synchronously: the async custom-prompt discovery below
@@ -1231,6 +1236,32 @@ export class SessionTools {
 		return tool !== undefined && this.#builtInToolNames.has(tool.name);
 	}
 
+	/**
+	 * Activates one already registered tool, registering the project `board`
+	 * on demand. Shared by `xd://enable` and explicit runtime requests; a
+	 * `tools.disabled` name stays refused.
+	 */
+	enableToolByName(rawName: string): Promise<{ enabled: boolean; reason?: string }> {
+		return this.runToolRegistryMutation(async () => {
+			const name = normalizeToolName(rawName);
+			if (isToolDisabledBySettings(name, this.#host.settings)) {
+				return { enabled: false, reason: `${name} is disabled by tools.disabled` };
+			}
+			if (!this.#toolRegistry.has(name)) {
+				if (name !== "board" || !this.#ensureBoardRegistered) {
+					return { enabled: false, reason: `${name} is not registered` };
+				}
+				if (!(await this.#ensureBoardRegistered())) {
+					return { enabled: false, reason: `${name} is not available` };
+				}
+				if (!cfgBoardEnabled.get(this.#host.settings)) cfgBoardEnabled.override(this.#host.settings, true);
+			}
+			const enabled = this.getEnabledToolNames();
+			if (!enabled.includes(name)) await this.#applyActiveToolsByName([...enabled, name]);
+			return { enabled: true };
+		});
+	}
+
 	/** Updates source provenance when a live registry entry is replaced or restored. */
 	setToolBuiltIn(name: string, builtIn: boolean): void {
 		if (builtIn) {
@@ -1364,6 +1395,9 @@ export class SessionTools {
 	/** Installs and activates the ephemeral Team tool set. */
 	activateTeamTools(baseToolNames: string[]): Promise<void> {
 		return this.runToolRegistryMutation(async () => {
+			if (baseToolNames.includes("board") && !this.#toolRegistry.has("board")) {
+				await this.#ensureBoardRegistered?.();
+			}
 			const createTeamTools = this.#createTeamTools;
 			if (!createTeamTools) throw new Error("Team tools are unavailable in this session.");
 			const tools = createTeamTools();

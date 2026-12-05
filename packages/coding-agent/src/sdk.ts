@@ -377,6 +377,7 @@ import {
 } from "./job-widgets";
 import { createBrowserPrelude } from "./tools/browser/host-prelude";
 import { isMCPToolName, normalizeToolNames, presentationOrder } from "./tools/builtin-names";
+import { isToolDisabledBySettings } from "./tools/tool-policy";
 import type * as ComputerPreludeModule from "./tools/computer";
 import { createRatchetPrelude } from "./ratchet/prelude-definition";
 import { createArchivePrelude } from "./archive/prelude-definition";
@@ -2910,6 +2911,8 @@ async function createAgentSessionScoped(options: CreateAgentSessionOptions): Pro
 			},
 			enableLsp,
 			lspReadOnly,
+			enableToolByName: name =>
+				session?.enableToolByName(name) ?? Promise.resolve({ enabled: false, reason: "session is not ready" }),
 			enableIrc: restrictToolNames ? false : options.enableIrc,
 			channelSend: options.channelSend,
 			workspaceRun: options.workspaceRun,
@@ -4487,6 +4490,27 @@ async function createAgentSessionScoped(options: CreateAgentSessionOptions): Pro
 			return goalRegistration;
 		};
 
+		// The project board is off by default and has no eager plan entry. Team
+		// mode and `write xd://enable board` register it on demand; an explicit
+		// `--tools board` has already registered it through the normal plan.
+		let boardRegistration: Promise<boolean> | undefined;
+		const ensureBoardRegistered = (): Promise<boolean> => {
+			if (toolRegistry.has("board")) return Promise.resolve(true);
+			if (restrictToolNames || isToolDisabledBySettings("board", settings)) return Promise.resolve(false);
+			boardRegistration ??= (async () => {
+				const boardTool = await logger.time("createTools:board:session", BUILTIN_TOOLS.board, toolSession);
+				if (!boardTool || toolRegistry.has("board")) return toolRegistry.has("board");
+				const nativeBoard = wrapToolWithMetaNotice(boardTool);
+				toolRegistry.set(boardTool.name, new ExtensionToolWrapper(nativeBoard, extensionRunner) as Tool);
+				builtInRegistryToolNames.add(boardTool.name);
+				nativeToolsByName.set(boardTool.name, nativeBoard);
+				return true;
+			})().finally(() => {
+				boardRegistration = undefined;
+			});
+			return boardRegistration;
+		};
+
 		// `tools.commands` flips allocate or release the tool command state createTools
 		// builds over the canonical map; the session re-partitions on its next apply. Mounting
 		// needs a native `bash` to run the commands, in the registry slot or behind a same-name
@@ -5917,6 +5941,7 @@ async function createAgentSessionScoped(options: CreateAgentSessionOptions): Pro
 			evalBoundToolNames: initialEvalBoundToolNames,
 			setActiveToolNames: setSessionActiveToolNames,
 			ensureGoalRegistered,
+			ensureBoardRegistered,
 			reconcileSettingsGatedTools,
 			getMcpServerInstructions: () => {
 				const raw = readMcpServerInstructions();

@@ -769,6 +769,7 @@ import {
 } from "../utils/title-settings";
 import {
 	cfgArchiveEnabled,
+	cfgBoardEnabled,
 	cfgTrackingEnabled,
 	cfgCommitEnabled,
 	cfgComputerEnabled,
@@ -1621,6 +1622,7 @@ export class AgentSession implements SettingsScope, AgentViewSession {
 	#teamModePreviousTools: string[] | undefined;
 	#teamModeOwnerScope: VibeOwnerScope | undefined;
 	#teamTrackingPreviousOverride: boolean | undefined;
+	#teamBoardPreviousOverride: boolean | undefined;
 	/** Official ADR skill body injected once per Team owner scope (absent when no `adr` skill is loaded). */
 	#teamAdrSkillBody: string | undefined;
 	#goalModeState: GoalModeState | undefined;
@@ -3277,8 +3279,14 @@ export class AgentSession implements SettingsScope, AgentViewSession {
 		const previousTools = options.previousTools ?? this.getEnabledToolNames();
 		const previousOverride =
 			cfgTrackingEnabled.provenance(this.settings) === "runtime" ? cfgTrackingEnabled.get(this.settings) : undefined;
+		const previousBoardOverride =
+			cfgBoardEnabled.provenance(this.settings) === "runtime" ? cfgBoardEnabled.get(this.settings) : undefined;
 		this.#teamTrackingPreviousOverride = previousOverride;
+		this.#teamBoardPreviousOverride = previousBoardOverride;
 		cfgTrackingEnabled.override(this.settings, true);
+		// The board belongs to Team mode: the setting is off for an ordinary
+		// session, and the tool is registered/activated for the Team set below.
+		cfgBoardEnabled.override(this.settings, true);
 		// Open the worker scope exactly like Vibe does: spawn admission is closed
 		// after a previous Vibe exit until a new scope is activated.
 		const vibeRegistry = VibeSessionRegistry.global();
@@ -3294,6 +3302,9 @@ export class AgentSession implements SettingsScope, AgentViewSession {
 			if (this.hasBuiltInTool(name)) baseTools.push(name);
 		}
 		if (this.hasBuiltInTool("im_control")) baseTools.push("im_control");
+		// Team mode owns the project board. An unrestricted session registers it
+		// on activation; an explicitly enabled/requested session already has it.
+		if (this.hasBuiltInTool("board") || !this.restrictToolNames) baseTools.push("board");
 		let createdTeamScope = false;
 		try {
 			createdTeamScope = !isActiveTeamScope(ownerScope);
@@ -3304,7 +3315,10 @@ export class AgentSession implements SettingsScope, AgentViewSession {
 			vibeRegistry.deactivateTeamScope(ownerScope);
 			if (previousOverride === undefined) cfgTrackingEnabled.clearOverride(this.settings);
 			else cfgTrackingEnabled.override(this.settings, previousOverride);
+			if (previousBoardOverride === undefined) cfgBoardEnabled.clearOverride(this.settings);
+			else cfgBoardEnabled.override(this.settings, previousBoardOverride);
 			this.#teamTrackingPreviousOverride = undefined;
+			this.#teamBoardPreviousOverride = undefined;
 			this.#teamModeOwnerScope = undefined;
 			throw error;
 		}
@@ -3361,9 +3375,13 @@ export class AgentSession implements SettingsScope, AgentViewSession {
 		});
 		this.#stripTeamContextMessages();
 		const previousOverride = this.#teamTrackingPreviousOverride;
+		const previousBoardOverride = this.#teamBoardPreviousOverride;
 		this.#teamTrackingPreviousOverride = undefined;
+		this.#teamBoardPreviousOverride = undefined;
 		if (previousOverride === undefined) cfgTrackingEnabled.clearOverride(this.settings);
 		else cfgTrackingEnabled.override(this.settings, previousOverride);
+		if (previousBoardOverride === undefined) cfgBoardEnabled.clearOverride(this.settings);
+		else cfgBoardEnabled.override(this.settings, previousBoardOverride);
 		this.sessionManager.appendModeChange("none");
 		this.#teamModeOwnerScope = undefined;
 	}
@@ -3414,9 +3432,13 @@ export class AgentSession implements SettingsScope, AgentViewSession {
 		});
 		this.#stripTeamContextMessages();
 		const previousOverride = this.#teamTrackingPreviousOverride;
+		const previousBoardOverride = this.#teamBoardPreviousOverride;
 		this.#teamTrackingPreviousOverride = undefined;
+		this.#teamBoardPreviousOverride = undefined;
 		if (previousOverride === undefined) cfgTrackingEnabled.clearOverride(this.settings);
 		else cfgTrackingEnabled.override(this.settings, previousOverride);
+		if (previousBoardOverride === undefined) cfgBoardEnabled.clearOverride(this.settings);
+		else cfgBoardEnabled.override(this.settings, previousBoardOverride);
 		this.#teamModeOwnerScope = undefined;
 		this.#teamModePreviousTools = undefined;
 	}
@@ -4053,6 +4075,7 @@ export class AgentSession implements SettingsScope, AgentViewSession {
 			setDeviceOnlyWrite: config.setDeviceOnlyWrite,
 			setPendingFullWriteDescription: config.setPendingFullWriteDescription,
 			ensureGoalRegistered: config.ensureGoalRegistered,
+			ensureBoardRegistered: config.ensureBoardRegistered,
 			reconcileSettingsGatedTools: config.reconcileSettingsGatedTools,
 			rebuildSystemPrompt: config.rebuildSystemPrompt,
 			contextWatchPaths: config.contextWatchPaths,
@@ -9861,6 +9884,11 @@ export class AgentSession implements SettingsScope, AgentViewSession {
 	/** Whether a registry entry came from a built-in factory. */
 	hasBuiltInTool(name: string): boolean {
 		return this.#tools.hasBuiltInTool(name);
+	}
+
+	/** Activate one registered tool at runtime (xd://enable); registers `board` on demand. */
+	enableToolByName(name: string): Promise<{ enabled: boolean; reason?: string }> {
+		return this.#tools.enableToolByName(name);
 	}
 
 	/**
