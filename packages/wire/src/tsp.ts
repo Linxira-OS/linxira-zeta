@@ -149,6 +149,11 @@ export interface TspSpan {
 	s?: string;
 	fx?: TspEffect;
 	href?: string;
+	/**
+	 * On a fleet mark (an `md` mark whose `href` is `agent://<id>` or `job://<id>`): the item's state, drawn as
+	 * its glyph and word color. A click on the chip sends `fleet.thread=<id>` on the `md` node.
+	 */
+	status?: TspTrayStatus;
 }
 
 /** Text given either as one plain string or as styled spans. */
@@ -286,9 +291,13 @@ export interface TspColProps {
 	acted?: number;
 	/** On `zeta.tray.card`: `false` when its closer look would add nothing to its face (`tray.peek` on it is ignored). */
 	look?: boolean;
+	/** On `zeta.fleet.receipt`: what the finished item was. */
+	kind?: TspFleetKind;
 }
 /** What an `zeta.tray.card` stands for. */
 export type TspTrayItem = "agent" | "job" | "done";
+/** What a fleet item is: a subagent or a background job. */
+export type TspFleetKind = "agent" | "job";
 /** The state of an `zeta.tray.card`. */
 export type TspTrayStatus = "queued" | "running" | "done" | "failed" | "stopped";
 /**
@@ -1220,6 +1229,13 @@ export interface TspAgentProps {
 	depth?: number;
 	collapsible?: boolean;
 	collapsed?: boolean;
+	/**
+	 * Unfolded inline as a thread (`tray.thread`, a mention click): its children are `zeta.agent.tail`,
+	 * `zeta.agent.out` and `zeta.agent.acts`.
+	 */
+	open?: boolean;
+	/** A counter bumped to ask the host to scroll the row into view and focus it (acted on a change, never on first sight). */
+	reveal?: number;
 }
 
 /**

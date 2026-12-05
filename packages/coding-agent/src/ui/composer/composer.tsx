@@ -98,6 +98,7 @@ import {
 	inSubmittedSlashContext,
 } from "./autocomplete";
 import type { VimMode } from "./vim";
+import { addressTo } from "./address";
 import { UndoHistory, type UndoStacks, VimEditor } from "./vim-editor";
 import { holdText, SpaceHoldGesture, type SpaceHoldHandler } from "../../config/keybindings/space-hold";
 import { MAIN_AGENT_ID } from "../../registry/agent-hub-types";
@@ -928,6 +929,15 @@ export class Composer {
 			const at = this.#actionHandlers.indexOf(handler);
 			if (at !== -1) this.#actionHandlers.splice(at, 1);
 		};
+	}
+
+	/**
+	 * Address the draft to agent `id` (a tray card's Steer): keep its message, lead it with the
+	 * agent's mention. The mention becomes a chip in the field.
+	 */
+	addressTo(id: string): void {
+		const draft = untrack(() => this.expandedText());
+		this.setCollapsedText(addressTo(draft, id));
 	}
 
 	readonly #passthrough = signal(false);

@@ -53,6 +53,7 @@ import { cfgSpeechEnabled, cfgSpeechMode } from "../../tts/settings";
 import { SpeechEnhancer } from "../../tts/speech-enhancer";
 import { vocalizer } from "../../tts/vocalizer";
 import type { TranscriptBlock } from "../../ui/shell";
+import { fleetRowId } from "../../ui/fleet/types";
 import { toolEditMode } from "../../ui/tools/edit";
 import { PREVIEW_LIMITS, previewLine, TRUNCATE_LENGTHS } from "../../utils/render-utils";
 import { type RunFlowStatus, setRunStatus } from "../../utils/run-status";
@@ -122,7 +123,9 @@ interface AsyncResultJob {
  * Toast text for an `async-result` delivery whose jobs are all background
  * task spawns, or undefined when it is anything else (bash jobs keep their
  * transcript rows). Native rendering only: the task call's agent nodes carry
- * the outcome, so the delivery needs no transcript block of its own.
+ * the outcome, so the delivery needs no transcript block of its own; where
+ * the tray draws, each agent left a receipt when it settled
+ * (`zeta.fleet.receipt`) and the delivery draws nothing at all.
  */
 function nativeTaskJobToast(message: { role: string; customType?: string; details?: unknown }): string | undefined {
 	if (message.role !== "custom" || message.customType !== "async-result" || !isRecord(message.details)) return;
@@ -1543,6 +1546,8 @@ export class EventController {
 				this.#turnUsage.reset();
 			}
 			const taskJobToast = this.ctx.shell.native() ? nativeTaskJobToast(event.message) : undefined;
+			// A receipt or sent row drawn the moment it happened: the session's record of it draws nothing more.
+			const fleetRow = event.message.role === "custom" ? fleetRowId(event.message.details) : undefined;
 			if (
 				event.message.role === "custom" &&
 				this.ctx.optimisticSkillMessagePending &&
@@ -1551,11 +1556,13 @@ export class EventController {
 				// The optimistic `/skill:` row painted at submit time (issue #8895):
 				// swap it for the canonical message instead of appending a duplicate.
 				this.ctx.reconcileOptimisticSkillMessage(event.message);
+			} else if (fleetRow !== undefined && this.ctx.fleetRowShown(fleetRow)) {
+				// Drawn already.
 			} else if (taskJobToast) {
 				// Native: the task call's `agent` nodes already settled in place
-				// (its terminal async update); a toast replaces the appended
-				// "Background job completed" rows.
-				this.ctx.showStatus(taskJobToast);
+				// (its terminal async update); the agent's receipt (with the tray), else
+				// a toast, replaces the appended "Background job completed" rows.
+				if (!this.ctx.drawsFleetReceipts()) this.ctx.showStatus(taskJobToast);
 			} else {
 				this.ctx.addMessageToChat(event.message);
 			}

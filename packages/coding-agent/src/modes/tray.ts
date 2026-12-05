@@ -334,13 +334,17 @@ function agentDoing(
 			return runningDoing(session?.status === "active" ? progress : undefined, ref?.activity);
 		case "done":
 			return plainDoing(outcomeLine(session, ref) || "Done");
-		case "failed": {
-			const error = job?.errorText ?? progress?.retryFailure?.errorMessage ?? "Failed";
-			return plainDoing(line(firstLine(error)));
-		}
+		case "failed":
+			return plainDoing(agentFailure(session, job) || "Failed");
 		default:
 			return plainDoing("Stopped");
 	}
+}
+
+/** Why an agent's run failed, as one line (`error[E0425] cpu.rs:652`); empty when nothing says. */
+function agentFailure(session: ObservableSession | undefined, job: AsyncJob | undefined): string {
+	const error = job?.errorText ?? session?.progress?.retryFailure?.errorMessage;
+	return error ? line(firstLine(error)) : "";
 }
 
 /**
@@ -488,6 +492,7 @@ function agentItem(
 	const name = agentTitle(id);
 	const type = agentType(id, session, ref, name);
 	const doing = agentDoing(status, session, ref, job);
+	const why = status === "failed" ? agentFailure(session, job) : "";
 	const tools = session?.progress?.toolCount;
 	// A revived agent's observer snapshot is its previous run's: only a live session says what it is in now.
 	const waiting = status === "running" && session?.status === "active" && isWaitingOnOwnWork(session.progress);
@@ -504,13 +509,14 @@ function agentItem(
 		ref: id,
 		name,
 		status,
+		why,
 		aria: aria.filter(Boolean).join(", "),
 		acted: remembered.acted,
 		waiting,
 		unread: input.unread(id),
 		...doing,
 		type,
-		model: isLive(status) ? agentModel(session, ref) : servedModel(session, ref),
+		model: isActive(status) ? agentModel(session, ref) : servedModel(session, ref),
 		tools,
 		stats: agentStats(session?.progress),
 		start: remembered.start,
@@ -566,7 +572,8 @@ function finishedAgentItem(
 	const status = finishedStatus(memory, id, session, ref, job);
 	const name = agentTitle(id);
 	const type = agentType(id, session, ref, name);
-	const text = status === "failed" ? agentDoing(status, session, ref, job).text : outcomeLine(session, ref);
+	const why = status === "failed" ? agentFailure(session, job) : "";
+	const text = status === "failed" ? why || "Failed" : outcomeLine(session, ref);
 	const progress = session?.progress;
 	const metrics = ref?.history?.metrics;
 	const duration = progress?.durationMs || metrics?.durationMs || undefined;
@@ -593,6 +600,7 @@ function finishedAgentItem(
 		ref: id,
 		name,
 		status,
+		why,
 		aria: aria.filter(Boolean).join(", "),
 		acted,
 		waiting: false,
@@ -645,12 +653,14 @@ function jobItem(input: TrayInput, memory: TrayMemory, job: AsyncJob): TrayJobIt
 	const glance = view && jobWidgetGlance(view);
 	const lastLine = output.slice(output.lastIndexOf("\n") + 1);
 	const summary = glance?.text ?? (view?.stage ? line(view.stage) : lastLine);
+	const why = status === "failed" ? line(firstLine(job.errorText ?? "")) || lastLine : "";
 	return {
 		item: "job",
 		key,
 		ref: job.id,
 		name,
 		status,
+		why,
 		aria: summary ? `${name}, ${status}, ${summary}` : `${name}, ${status}`,
 		start: job.startTime,
 		duration: job.endTime !== undefined ? Math.max(0, job.endTime - job.startTime) : undefined,
@@ -759,13 +769,14 @@ export interface TrayBuild {
 }
 
 /**
- * The tray's cards in wire order: live cards (queued, running), then settled
- * ones (done, failed, stopped) still waiting to be delivered or dismissed,
- * then the done card. Within each group agents come first, in their pinned
- * places (see {@link TrayMemory.places}), never by activity, then the
- * session's background jobs by start time; so a new card only appends after
- * the last of its kind, and settling moves a card once, into its place among
- * the settled. While anything is live the done card stands for every finished
+ * The tray's cards in wire order, most urgent first: what failed, what is
+ * under way (queued, running), what is done, what was stopped — settled cards
+ * only while still waiting to be delivered or dismissed — then the done card.
+ * Within each state agents come first, in their pinned places (see
+ * {@link TrayMemory.places}), never by activity, then the session's background
+ * jobs by start time; so a new card only appends after the last of its kind,
+ * and a change of state moves a card once, into its place in its new group.
+ * While anything is live the done card stands for every finished
  * agent without a card. While nothing is (quiet) finished agents are not grouped: the newest
  * {@link TRAY_QUIET_CARD_LIMIT} each get a settled card, and the done card
  * stands only for the earlier ones and dismissed ones. A card keeps its key
@@ -807,8 +818,8 @@ export function buildTrayItems(input: TrayInput, memory: TrayMemory): TrayBuild 
 		if (item) jobs.push(item);
 	}
 	const cards: TrayItem[] = [...agents, ...jobs];
-	const quiet = !cards.some(item => isLive(item.status) || item.status === "failed");
-	const grouped = [...cards.filter(item => isLive(item.status)), ...cards.filter(item => !isLive(item.status))];
+	const quiet = !cards.some(item => isActive(item.status) || item.status === "failed");
+	const grouped = byUrgency(cards);
 	if (!input.showAgents) return { items: grouped, quiet };
 	if (!quiet) {
 		const done = doneItem(input, memory, finishedRefs(input, memory, carded), sessions, false);
@@ -830,7 +841,21 @@ export function buildTrayItems(input: TrayInput, memory: TrayMemory): TrayBuild 
 		else if (agent.ref) rest.push(agent.ref);
 	}
 	const done = doneItem(input, memory, rest, sessions, true);
-	return { items: [...settled, ...jobs, ...(done ? [done] : [])], quiet };
+	return { items: [...byUrgency([...settled, ...jobs]), ...(done ? [done] : [])], quiet };
+}
+
+/** Each state's place in the urgency order: what failed, what is under way, what ended. */
+const URGENCY: Readonly<Record<TspTrayStatus, number>> = {
+	failed: 0,
+	running: 1,
+	queued: 1,
+	done: 2,
+	stopped: 3,
+};
+
+/** `cards` in urgency order; within a state they keep their order (agents in their places, then jobs by start). */
+function byUrgency(cards: readonly TrayItem[]): TrayItem[] {
+	return [...cards].sort((a, b) => URGENCY[a.status] - URGENCY[b.status]);
 }
 
 /** Whether two builds show the same cards, in the same order, with the same faces (flat, compared field by field). */
@@ -845,7 +870,7 @@ function sameFaces(a: readonly TrayItem[], b: readonly TrayItem[]): boolean {
 	return true;
 }
 
-function isLive(status: TspTrayStatus): boolean {
+export function isActive(status: TspTrayStatus): boolean {
 	return status === "queued" || status === "running";
 }
 
@@ -912,8 +937,8 @@ export function trayCaption(items: readonly TrayItem[]): string {
 	let settledAgents = 0;
 	let settledJobs = 0;
 	for (const item of items) {
-		if (item.item === "agent") isLive(item.status) ? liveAgents++ : settledAgents++;
-		else if (item.item === "job") isLive(item.status) ? liveJobs++ : settledJobs++;
+		if (item.item === "agent") isActive(item.status) ? liveAgents++ : settledAgents++;
+		else if (item.item === "job") isActive(item.status) ? liveJobs++ : settledJobs++;
 	}
 	const parts = (agents: number, jobs: number): string =>
 		[agents > 0 && formatCount("agent", agents), jobs > 0 && formatCount("job", jobs)].filter(Boolean).join(", ");
@@ -1051,9 +1076,22 @@ export interface TrayHost {
 	focusAgent(id: string): void;
 	/** The jobs sheet, on job `selected` when it lists it. */
 	showJobsSheet(selected?: string): void;
-	/** Stop agent `id` for good, as cancelling its task job does. */
-	stopAgent(id: string): void;
+	/** Address the composer's draft to agent `id` and focus it (Steer). */
+	steer(id: string): void;
+	/** Stop agent `id`'s current turn; it stays, to be messaged or retried. */
+	stopTurn(id: string): void;
+	/** Kill agent `id`: end its turn and its session, as cancelling its task job does. */
+	killAgent(id: string): void;
+	/** Run failed agent `id` again: a new run of its assignment, told why the last one failed. */
+	retryAgent(id: string, why: string): void;
+	/** Run failed job `id`'s command again. */
+	retryJob(id: string): void;
 	cancelJob(id: string): void;
+	/**
+	 * Unfold item `ref` (an agent id or a job id) inline in the conversation as its thread; false when
+	 * this transcript holds nothing to unfold it at.
+	 */
+	openThread(ref: string): boolean;
 }
 
 /**
@@ -1071,7 +1109,7 @@ export class TrayFeed {
 	constructor(host: TrayHost, model: TrayModel) {
 		this.#host = host;
 		this.#model = model;
-		model.onAction = (act, ref) => this.#onAction(act, ref);
+		model.onAction = (act, ref) => this.act(act, ref);
 	}
 
 	get items(): readonly TrayItem[] {
@@ -1131,9 +1169,42 @@ export class TrayFeed {
 		this.#model.onAction = undefined;
 	}
 
-	#onAction(act: string, ref: string): void {
+	/** Handle one act from the tray, a thread or a wait card: `act` with its value (a card's ref). */
+	act(act: string, ref: string): void {
 		const item = ref ? this.items.find(candidate => candidate.ref === ref) : undefined;
 		switch (act) {
+			case "tray.retry": {
+				const status = item ? item.status : this.#doneEntry(ref)?.status;
+				if (status !== "failed") return;
+				if (item?.item === "job") this.#host.retryJob(ref);
+				else this.#host.retryAgent(ref, item?.item === "agent" ? item.why : "");
+				return;
+			}
+			case "tray.kill":
+				if (item?.item === "job") {
+					if (isActive(item.status)) this.#host.cancelJob(ref);
+				} else if (ref && ref !== "done" && (item || this.#doneEntry(ref))) {
+					this.#host.killAgent(ref);
+				}
+				return;
+			case "tray.thread": {
+				if (!ref || ref === "done") return;
+				this.#model.peek.set(undefined);
+				if (this.#host.openThread(ref)) return;
+				// Nothing to unfold it at here: its closer look, else its transcript or the jobs sheet.
+				if (item?.look) {
+					this.#model.peek.set(item.ref);
+					this.refresh();
+				} else if (item?.item === "agent" ? item.openable : this.#doneEntry(ref)?.openable) {
+					this.#host.focusAgent(ref);
+				} else if (item?.item !== "agent") {
+					this.#host.showJobsSheet(ref);
+				}
+				return;
+			}
+			case "agent.steer":
+				if (item?.item === "agent" && isActive(item.status)) this.#host.steer(ref);
+				return;
 			case "tray.peek":
 				if (item && !item.look) return;
 				this.#model.peek.set(item?.ref);
@@ -1155,13 +1226,20 @@ export class TrayFeed {
 				}
 				return;
 			}
+			case "fleet.open": {
+				// A wait card's agent tile or row: open that agent's chat, leaving the viewed session.
+				if (!ref || ref === "done") return;
+				this.#model.peek.set(undefined);
+				this.#host.focusAgent(ref);
+				return;
+			}
 			case "tray.stop":
-				if (!item || !isLive(item.status)) return;
-				if (item.item === "agent") this.#host.stopAgent(item.ref);
+				if (!item || !isActive(item.status)) return;
+				if (item.item === "agent") this.#host.stopTurn(item.ref);
 				else if (item.item === "job") this.#host.cancelJob(item.ref);
 				return;
 			case "tray.dismiss":
-				if (!item || item.item === "done" || isLive(item.status)) return;
+				if (!item || item.item === "done" || isActive(item.status)) return;
 				this.#memory.dismissed.add(item.key);
 				this.refresh();
 				return;
