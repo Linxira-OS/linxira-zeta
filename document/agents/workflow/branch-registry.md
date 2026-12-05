@@ -33,6 +33,10 @@
 
 | 分支 | 类别 | 内容 | 负责人 | 建立 | 何时删 |
 |---|---|---|---|---|---|
+| `feat/im-channel-contract-20261205` | feat | 标准 ChannelAdapter 能力矩阵 + 注册表 + 插件描述符；worktree `temp/im-contract` | agent | 2026-12-05 | 并入 `main` 后删（删前记 SHA） |
+| `feat/im-feishu-complete-20261205` | feat | 飞书 Bot 身份、群列表/群信息、进群/移群事件；worktree `temp/im-feishu` | agent | 2026-12-05 | 并入 `main` 后删（删前记 SHA） |
+| `feat/im-discord-complete-20261205` | feat | Discord Bot 身份、Guild/频道发现、DM/群 DM 边界；worktree `temp/im-discord` | agent | 2026-12-05 | 并入 `main` 后删（删前记 SHA） |
+| `feat/im-routing-turn-20261205` | feat | turn 级 outbound origin、最终回复过滤、单实例单 Agent 校验、channel_send instance 目标；worktree `temp/im-routing` | agent | 2026-12-05 | 并入 `main` 后删（删前记 SHA） |
 | `sync/omp-release/v19.1.0` | sync | OMP `v19.1.0` 真 merge；tip `8a92b497ceaa`；已合入 `main` | main | 2026-11-23 | 已并入 `main`；保留作恢复引用，删除前记 SHA |
 | `sync/omp-release/v19.2.0` | merge | OMP `v19.2.0` 真 merge（`cc12f580c58`，父 `c1deb382dcd` + `5c5ecb16fa4`）；本地已合入 `main`（`8c6a566ad1`）；worktree `temp/sync-19.2` | main | 2026-11-25 | 远端推送待补对象；删除前记 SHA |
 | `sync/omp-release/v19.0.0` | sync | OMP v19.0.0 真 merge；worktree `temp/omp-v19.0.0`，tip `579992ddd2e`；PR #325 | main | 2026-11-19 | 用户合并/关闭后删，删前记 SHA |
