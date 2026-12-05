@@ -20,6 +20,7 @@ import { M, onLanguageChange } from "../i18n";
 import { wireTuiTexts } from "../i18n/wire-tui";
 import { AgentLifecycleManager } from "../registry/agent-lifecycle";
 import { collectTrayInput, runsInlineAgent, TrayFeed, TrayMainActivity } from "./tray";
+import { FleetThreads } from "./fleet-threads";
 import type { JobWidgetRegistry } from "../job-widgets/types";
 import { type TrackSegment } from "./view-model/chrome/segment-track";
 import { actionKey } from "../ui/keys/hints";
@@ -1093,6 +1094,17 @@ export class InteractiveMode implements InteractiveModeContext {
 			(error: unknown) => this.showError(error instanceof Error ? error.message : String(error)),
 		);
 	}
+	/**
+	 * A fleet button's act on its item: tray acts (a wait card's `fleet.open`, …) go to the tray
+	 * feed. A terminal sends `act=value` in one string.
+	 */
+	#onFleetAction(act: string, value: string | undefined): void {
+		const split = value === undefined ? act.indexOf("=") : -1;
+		const name = split < 0 ? act : act.slice(0, split);
+		const ref = split < 0 ? (value ?? "") : act.slice(split + 1);
+		if (!ref) return;
+		if (name === "fleet.open" || name.startsWith("tray.")) this.#tray.act(name, ref);
+	}
 	unsubscribe?: () => void;
 	onInputCallback?: (input: SubmittedUserInput) => void;
 	optimisticUserMessageSignature: string | undefined = undefined;
@@ -1466,6 +1478,8 @@ export class InteractiveMode implements InteractiveModeContext {
 	#observerUiSyncTimer?: NodeJS.Timeout;
 	/** Feeds the dock tray; idle unless a native host advertises `tray`. */
 	readonly #tray: TrayFeed;
+	/** The fleet's live view for transcript surfaces (a wait card's job console). */
+	readonly #fleet: FleetThreads;
 	/** Agents being opened for viewing; see `TrayInput.reviving`. */
 	readonly #trayReviving = new Set<string>();
 	/** What the main agent is doing, as the tray's `main` prop says; follows the main session's events. */
@@ -1635,6 +1649,9 @@ export class InteractiveMode implements InteractiveModeContext {
 			get viewSession() {
 				return host.viewSession;
 			},
+			get fleet() {
+				return host.#fleet;
+			},
 			display: this.#display,
 			pendingShellRuns: this.#frame.pendingShellRuns,
 			linkTargets: () => getAssistantMessageLinkTargets(this),
@@ -1755,6 +1772,11 @@ export class InteractiveMode implements InteractiveModeContext {
 		this.collabController = new CollabController(this as unknown as InteractiveModeContext);
 		this.session.setPromptDropped?.(prompt => this.restoreDroppedPrompt(prompt));
 		this.#observerRegistry = new SessionObserverRegistry();
+		this.#fleet = new FleetThreads({
+			jobs: () => this.session.asyncJobManager,
+			now: () => Date.now(),
+		});
+		this.#eventBusUnsubscribers.push(() => this.#fleet.dispose());
 		// The right rail: session todos, detached subagents, the live MCP health
 		// sets this mode already owns, and a cached Git snapshot. Git reads run
 		// only when the status line reports new HEAD/branch/status facts: there
@@ -1922,11 +1944,12 @@ export class InteractiveMode implements InteractiveModeContext {
 			cfgGitChildRepoDiscovery.listen(this.settings, () => this.statusLine.invalidateVcs()),
 		);
 		this.shell.transcript.onSelect = href => this.#onTranscriptSelect(href);
-		// Running task cards link to the agent's activity; plain-terminal rows can focus its session.
-		this.shell.transcript.onAction = act => {
+		// Running task cards link to the agent's activity; fleet buttons act on their item.
+		this.shell.transcript.onAction = (act, value) => {
 			if (act.startsWith(SUBAGENT_FOCUS_ACT)) this.#focusSubagentFromHud(act.slice(SUBAGENT_FOCUS_ACT.length));
 			else if (act.startsWith(SUBAGENT_ACTIVITY_ACT))
 				this.showAgentHub({ activityAgentId: act.slice(SUBAGENT_ACTIVITY_ACT.length) });
+			else this.#onFleetAction(act, value);
 		};
 		const host = this.shell.host;
 		if (!host) return;
