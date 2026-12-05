@@ -139,7 +139,11 @@ describe("DiscordChannel", () => {
 				id: "m3",
 				content: "a reply",
 				author: { id: "u1" },
-				referenced_message: { author: { id: "bot-1", username: "zeta" }, content: "the quoted line", timestamp: "2026-01-02T03:04:05.000Z" },
+				referenced_message: {
+					author: { id: "bot-1", username: "zeta" },
+					content: "the quoted line",
+					timestamp: "2026-01-02T03:04:05.000Z",
+				},
 			},
 		});
 		await tick();
