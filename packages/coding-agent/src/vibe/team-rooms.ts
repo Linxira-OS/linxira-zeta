@@ -96,7 +96,23 @@ export interface TeamRoomPostResult {
 	readonly room: TeamRoomName;
 	readonly event: TeamRoomEventView;
 	readonly deliveries: readonly TeamRoomDeliveryView[];
+	/**
+	 * Coordination notice appended when an inbound event is routed to a
+	 * first-level worker: the main is not given a turn, but the assignment is
+	 * visible in the room log.
+	 */
+	readonly notice?: TeamRoomEventView;
 }
+
+/**
+ * Who receives one inbound IM event inside a Team room. External platforms
+ * never choose these: the binding does. `main` and `room` leave coordination
+ * to the main; `agent` names a direct first-level child of the room owner.
+ */
+export type TeamImIngressDelivery =
+	| { readonly kind: "main" }
+	| { readonly kind: "room" }
+	| { readonly kind: "agent"; readonly agentId: string };
 
 /**
  * One visible room event authored by a room member. Host-authored inbound IM
@@ -694,7 +710,9 @@ function hostActor(provenance: Readonly<Record<string, unknown>>): RoomActor {
  * Append one host-authored IM event with immutable provenance. `excludeOwner`
  * keeps an explicit one-shot forward from re-notifying the main that already
  * saw the message; `targets` selects the exact recipients of an inbound room
- * binding (main only by default) instead of every member.
+ * binding (main only by default) instead of every member. `coordination`
+ * appends one system notice for a first-level assignment without giving the
+ * main a turn.
  */
 async function appendHostEvent(
 	owner: TeamRoomOwner,
@@ -704,6 +722,7 @@ async function appendHostEvent(
 	options: {
 		excludeOwner?: boolean;
 		targets?: (members: readonly RoomMember[]) => readonly string[];
+		coordination?: { readonly agentId: string; readonly agentName: string };
 	} = {},
 ): Promise<TeamRoomPostResult> {
 	const rooms = store();
@@ -727,7 +746,28 @@ async function appendHostEvent(
 				(options.excludeOwner !== true || member.memberId !== owner.ownerId) &&
 				(selected === undefined || selected.has(member.memberId)),
 		);
-		if (targets.length === 0) return { event };
+		let notice: RoomEvent | undefined;
+		if (options.coordination) {
+			const sender = hostActor(provenance);
+			notice = rooms.log.appendEvent({
+				roomId: target.id,
+				kind: "system",
+				actor: { kind: "system", id: "host", name: "IM relay" },
+				body: `IM message from ${sender.name} was assigned to ${options.coordination.agentName} (${options.coordination.agentId}); the main coordinates this Team room.`,
+				replyTo: event.seq,
+				mentions: [],
+				metadata: {
+					source: "im",
+					coordination: {
+						...provenance,
+						triggerSeq: event.seq,
+						agentId: options.coordination.agentId,
+						agentName: options.coordination.agentName,
+					},
+				},
+			});
+		}
+		if (targets.length === 0) return { event, notice };
 		const round = rooms.log.createRound(
 			target.id,
 			event.seq,
@@ -735,10 +775,16 @@ async function appendHostEvent(
 			targets.map(member => member.memberId),
 		);
 		rooms.log.attachEventRound(target.id, event.seq, round.roundId);
-		return { event: { ...event, roundId: round.roundId }, round };
+		return { event: { ...event, roundId: round.roundId }, round, notice };
 	});
 	const deliveries = appended.round ? await deliverPendingTeamRoomEvents(owner, room) : [];
-	return { teamKey: teamKeyForScope(owner), room, event: eventView(appended.event), deliveries };
+	return {
+		teamKey: teamKeyForScope(owner),
+		room,
+		event: eventView(appended.event),
+		deliveries,
+		...(appended.notice ? { notice: eventView(appended.notice) } : {}),
+	};
 }
 
 /**
@@ -756,19 +802,55 @@ export function postForwardedIm(
 }
 
 /**
- * Inbound IM ingress for a room-bound chat: append the user's message with
- * immutable provenance and deliver it only to the bound main. External
- * platforms cannot address a specific worker or peer; their @ text is body
- * content. The TSP/Web room UI owns the member list; external platforms never
- * see or address it.
+ * Resolve a binding-selected first-level target through its owning main. The
+ * live registry must still say the agent is a direct child of the room owner,
+ * and the room must still admit it. Nested and foreign workers are explicit
+ * errors; external @ text is never consulted.
+ */
+function requireIngressAgent(
+	owner: TeamRoomOwner,
+	room: TeamRoomName,
+	agentId: string,
+): { readonly member: RoomMember } {
+	if (room !== "team") throw new RoomError("A first-level IM target requires the Team room");
+	const ref = AgentRegistry.global().get(agentId);
+	if (!ref) throw new RoomError(`"${agentId}" is not a registered agent`);
+	if (ref.kind !== "sub" || ref.parentId !== owner.ownerId) {
+		throw new RoomError(`"${agentId}" is not a direct first-level worker of "${owner.ownerId}"`);
+	}
+	const target = requireActive(owner, room);
+	const member = store().log.getMember(target.id, agentId);
+	if (!member || member.metadata?.teamRole !== "worker") {
+		throw new RoomError(`"${agentId}" is not an active member of this Team room`);
+	}
+	return { member };
+}
+
+/**
+ * Inbound IM ingress for a room-bound chat: append one IM-user event with
+ * immutable provenance, then deliver it to the binding-selected recipient.
+ * External platforms never address a specific member; their @ text is body
+ * content only. With no delivery option, the bound main receives the event
+ * (Main-only/Team/Main-peers compatibility). A first-level target gives that
+ * direct child the turn and leaves the main a coordination notice event. A
+ * room target leaves coordination to the main without fanning out to workers.
  */
 export function postImIngress(
 	owner: TeamRoomOwner,
 	body: string,
 	provenance: Readonly<Record<string, unknown>>,
 	room: TeamRoomName = "team",
+	options: { readonly delivery?: TeamImIngressDelivery } = {},
 ): Promise<TeamRoomPostResult> {
 	requireMain(owner.ownerId);
+	const delivery = options.delivery ?? { kind: "main" };
+	if (delivery.kind === "agent") {
+		const { member } = requireIngressAgent(owner, room, delivery.agentId);
+		return appendHostEvent(owner, body, provenance, room, {
+			targets: () => [delivery.agentId],
+			coordination: { agentId: member.memberId, agentName: member.displayName },
+		});
+	}
 	// Feishu/Discord can only @ the bound endpoint. They do not know our
 	// worker ids, and a platform mention must never become member routing.
 	return appendHostEvent(owner, body, provenance, room, {
