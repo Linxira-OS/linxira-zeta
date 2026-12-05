@@ -1,4 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "bun:test";
+import * as fs from "node:fs/promises";
 import * as path from "node:path";
 import { type } from "@linxiraos/zeta-schema";
 import { Agent, type AgentMessage, type AgentTool } from "@linxiraos/pi-agent-core";
@@ -329,6 +330,53 @@ describe("TanCommandController", () => {
 			}),
 		);
 		expect(harness.ctx.showStatus).toHaveBeenCalledWith("Dispatched background tan job-123");
+	});
+
+	it("keeps the session local:// root when a /tan named local fails to fork", async () => {
+		for (const cloneId of ["local", "Local"]) {
+			const harness = createContext();
+			// Force the clone id the allocator would have reserved, as an older
+			// manager or a stub could still hand out: cleanup must stand alone.
+			Object.assign(harness.ctx.session, {
+				agentOutputManager: { reserve: async () => {}, allocate: async () => cloneId },
+			});
+			const localRoot = resolveLocalRoot({
+				getArtifactsDir: () => harness.parentArtifactsDir,
+				getSessionId: () => "parent-local-session",
+			});
+			const plan = path.join(localRoot, "PLAN.md");
+			await fs.mkdir(localRoot, { recursive: true });
+			await Bun.write(plan, "keep the plan");
+			vi.spyOn(SessionManager, "forkFrom").mockRejectedValueOnce(new Error("fork failed"));
+
+			expect(await new TanCommandController(harness.ctx).start(`name the tan ${cloneId}`)).toBe(false);
+
+			expect(await Bun.file(plan).text()).toBe("keep the plan");
+			expect(harness.ctx.showError).toHaveBeenCalledWith("fork failed");
+		}
+	});
+
+	it("removes only the exact clone transcript when dispatch registration fails", async () => {
+		const harness = createContext();
+		Object.assign(harness.ctx.session, {
+			agentOutputManager: { reserve: async () => {}, allocate: async () => "clone" },
+		});
+		// The failed operation created the transcript; the sibling artifact
+		// directory already held data and is not the operation's to remove.
+		const cloneArtifacts = harness.cloneFile.slice(0, -6);
+		await fs.mkdir(cloneArtifacts, { recursive: true });
+		await Bun.write(path.join(cloneArtifacts, "PLAN.md"), "sidecar data");
+		await Bun.write(harness.cloneFile, "clone transcript");
+		vi.spyOn(SessionManager, "forkFrom").mockResolvedValue(harness.cloneManager);
+		harness.register.mockImplementationOnce(() => {
+			throw new Error("register failed");
+		});
+
+		expect(await new TanCommandController(harness.ctx).start("clone the work")).toBe(false);
+
+		expect(await Bun.file(harness.cloneFile).exists()).toBe(false);
+		expect(await Bun.file(path.join(cloneArtifacts, "PLAN.md")).text()).toBe("sidecar data");
+		expect(harness.ctx.showError).toHaveBeenCalledWith("register failed");
 	});
 
 	it("names the clone from the small model's title of its request and the parent's latest turns", async () => {

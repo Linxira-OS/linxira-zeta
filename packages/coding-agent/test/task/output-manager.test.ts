@@ -1,4 +1,5 @@
 import { describe, expect, it } from "bun:test";
+import * as fs from "node:fs/promises";
 import * as path from "node:path";
 import { Settings } from "@linxiraos/zeta/config/settings";
 import { AgentOutputManager, PINNED_HUD_TOGGLE_ID } from "@linxiraos/zeta/task/output-manager";
@@ -56,6 +57,48 @@ describe("AgentOutputManager", () => {
 		expect(await mgr.allocate("Anna")).toBe("Anna-3");
 		// A child JSONL without a result markdown still reserves its worker id.
 		expect(await mgr.allocate("Bob")).toBe("Bob-2");
+	});
+
+	it("reserves existing directories and case-fold collisions on disk", async () => {
+		using tmp = TempDir.createSync("@omp-output-manager-");
+		const dir = tmp.path();
+		await fs.mkdir(path.join(dir, "local"));
+		await fs.mkdir(path.join(dir, "Planning"));
+		await Bun.write(path.join(dir, "Report.md"), "prior");
+		await Bun.write(path.join(dir, "Iris.JSONL"), "prior child transcript");
+
+		const mgr = new AgentOutputManager(() => dir);
+
+		// `local/` is the session's local:// root, never an output id to reuse.
+		expect(await mgr.allocate("local")).toBe("local-2");
+		// Directory stems are reserved case-insensitively, like file stems.
+		expect(await mgr.allocate("PLANNING")).toBe("PLANNING-2");
+		expect(await mgr.allocate("report")).toBe("report-2");
+		expect(await mgr.allocate("iris")).toBe("iris-2");
+	});
+
+	it("numbers reserved folders and Windows device names", async () => {
+		const allocateFresh = (id: string) => new AgentOutputManager(() => null).allocate(id);
+
+		expect(await allocateFresh("local")).toBe("local-2");
+		expect(await allocateFresh("mcp")).toBe("mcp-2");
+		expect(await allocateFresh("CON")).toBe("CON-2");
+		expect(await allocateFresh("nul")).toBe("nul-2");
+		expect(await allocateFresh("COM1")).toBe("COM1-2");
+		expect(await allocateFresh("LPT9")).toBe("LPT9-2");
+		// Windows resolves `NUL.txt` to the NUL device, so the suffix goes before
+		// the extension; `NUL.txt-2` would still be the device.
+		expect(await allocateFresh("Nul.txt")).toBe("Nul-2.txt");
+		// Names that merely contain a reserved stem are untouched.
+		expect(await allocateFresh("console")).toBe("console");
+		expect(await allocateFresh("local-notes")).toBe("local-notes");
+	});
+
+	it("suffixes case variants of the same id", async () => {
+		const mgr = new AgentOutputManager(() => null);
+
+		expect(await mgr.allocate("Anna")).toBe("Anna");
+		expect(await mgr.allocate("anna")).toBe("anna-2");
 	});
 
 	it("awaits one disk scan before concurrent allocations", async () => {
