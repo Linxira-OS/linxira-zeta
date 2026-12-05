@@ -360,8 +360,7 @@ const CHANNELS_INSTANCE_ACTION_RE =
 	/^\/api\/channels\/instances\/([a-z0-9][a-z0-9_-]{1,31})\/(validate|enable|disable)$/;
 const CHANNELS_INSTANCE_WECHAT_RE =
 	/^\/api\/channels\/instances\/([a-z0-9][a-z0-9_-]{1,31})\/wechat\/(qrcode|reconnect|unbind)$/;
-const CHANNELS_INSTANCE_CONVERSATIONS_RE =
-	/^\/api\/channels\/instances\/([a-z0-9][a-z0-9_-]{1,31})\/conversations$/;
+const CHANNELS_INSTANCE_CONVERSATIONS_RE = /^\/api\/channels\/instances\/([a-z0-9][a-z0-9_-]{1,31})\/conversations$/;
 const IM_AGENTS_RE = /^\/api\/im\/agents$/;
 const IM_BINDINGS_RE = /^\/api\/im\/bindings$/;
 const IM_COMMANDS_RE = /^\/api\/im\/commands$/;
