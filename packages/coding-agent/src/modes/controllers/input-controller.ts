@@ -32,6 +32,7 @@ import { tinyTitleClient } from "../../tiny/title-client";
 import { resolveReadPath } from "../../tools/path-utils";
 import { vocalizer } from "../../tts/vocalizer";
 import { type AttachmentLoad, collapsesPaste } from "../../ui/composer/attachments";
+import { type AddresseeResolution, draftAddress } from "../../ui/composer/address";
 import { enabledMagicKeywords, magicKeywordDecorator } from "../../ui/composer/magic-keywords";
 import { attachQueueShorthand } from "../../ui/composer/queue-shorthand";
 import { combineAtomizers, FOCUS_ACTION } from "../../ui/composer/composer";
@@ -134,6 +135,18 @@ export function shouldSkipHistory(slashText: string): boolean {
 
 /** An image-accepting prompt in the composer's place (see `InteractiveModeContext.promptPasteTarget`). */
 type PromptPasteTarget = NonNullable<InteractiveModeContext["promptPasteTarget"]>;
+
+/** Why a draft addressed to `name` was not sent; a duplicate name lists the ids it matched. */
+function addresseeRefusal(name: string, resolution: Extract<AddresseeResolution, { ok: false }>): string {
+	switch (resolution.reason) {
+		case "unknown":
+			return `No agent named "${name}". The draft was not sent; remove the address or pick an agent with @.`;
+		case "duplicate":
+			return `"${name}" names ${resolution.ids.length} agents (${resolution.ids.join(", ")}). Address one by its exact id; the draft was not sent.`;
+		case "unavailable":
+			return `Agent "${resolution.ids[0] ?? name}" cannot take a message from here. The draft was not sent.`;
+	}
+}
 
 /** Where a pasted image lands: the main editor's attachments, or a prompt that opted into images. */
 interface ImagePasteSink {
@@ -560,7 +573,8 @@ export class InputController {
 		// An open completion popup takes Esc first (#1655), and Vim takes it to leave Insert or
 		// Visual mode; only then is Esc the interrupt.
 		if (km.matches(key, "app.interrupt") && !this.ctx.composer.completing() && !this.#vimHoldsEscape()) {
-			this.handleInterrupt();
+			// A draft addressed to an agent drops its address first; the next Esc interrupts.
+			if (!this.ctx.composer.clearAddress()) this.handleInterrupt();
 			return true;
 		}
 		if (km.matches(key, "app.clear")) {
@@ -1232,6 +1246,44 @@ export class InputController {
 				parsePythonCommandInput(text) === undefined
 			) {
 				if (text) await this.#submitBtwFollowUp(text);
+				return;
+			}
+
+			// A draft that starts with an agent's mention goes to that agent as the user's message,
+			// without moving the view (a parked agent revives). Unknown or duplicate names are
+			// reported and the draft is kept; it never falls back to the viewed session.
+			const address = draftAddress(text);
+			if (address && !this.ctx.approvalOwnsComposer) {
+				const second = draftAddress(text.slice(address.bodyFrom));
+				if (second) {
+					this.ctx.composer.setCollapsedText(text);
+					this.ctx.showWarning(
+						`Address one agent at a time: "${address.id}" and "${second.id}". The draft was not sent.`,
+					);
+					return;
+				}
+				const resolved = this.ctx.resolveAddressee(address.id);
+				if (!resolved.ok) {
+					this.ctx.composer.setCollapsedText(text);
+					this.ctx.showWarning(addresseeRefusal(address.id, resolved));
+					return;
+				}
+				const body = text.slice(address.bodyFrom).trim();
+				const images =
+					this.ctx.composer.pendingImages.length > 0 ? [...this.ctx.composer.pendingImages] : undefined;
+				// A bare address sends nothing: keep it for the message to come.
+				if (body === "" && !images?.length) {
+					this.ctx.composer.addressTo(resolved.id);
+					return;
+				}
+				this.#clearDraft(text);
+				try {
+					await this.ctx.sendToAgent(resolved.id, body, images);
+				} catch (error) {
+					if (images) this.#setPendingImages(images);
+					this.ctx.composer.setCollapsedText(text);
+					this.ctx.showError(error instanceof Error ? error.message : String(error));
+				}
 				return;
 			}
 
