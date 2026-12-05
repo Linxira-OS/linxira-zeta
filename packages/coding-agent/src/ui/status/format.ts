@@ -9,6 +9,7 @@ import { formatNumber, normalizePremiumRequests } from "@linxiraos/pi-utils";
 import type { TspTone } from "@linxiraos/pi-wire";
 import { shortenPath } from "../../utils/render-utils";
 import { type AiuTotals, formatAiuCredits } from "../../session/aiu-billing";
+import type { StatusContext } from "./facts";
 
 /** How full the context window reads. */
 export type ContextLevel = "normal" | "warning" | "purple" | "error";
@@ -53,6 +54,11 @@ export function contextTone(level: ContextLevel): TspTone | undefined {
 export function formatContextUsage(percent: number | null, window: number, tokens: number): string {
 	if (!Number.isFinite(window) || window <= 0) return `${formatNumber(tokens)}/?`;
 	return `${percent === null ? "?" : `${percent.toFixed(1)}%`}/${formatNumber(window)}`;
+}
+
+/** ` ×2` after the context window (`1M ×2`): the active branch was compacted twice; empty before the first. */
+export function compactionMark(context: StatusContext): string {
+	return context.compactions ? ` ×${context.compactions}` : "";
 }
 
 /** What a billing summary covers. */
