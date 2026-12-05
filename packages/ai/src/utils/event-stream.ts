@@ -268,8 +268,12 @@ export class AssistantMessageEventStream extends EventStream<AssistantMessageEve
 				if (since === undefined) return;
 				this.#thinkingSince.delete(event.contentIndex);
 				const took = Math.round(performance.now() - since);
-				this.#thinkingTook.set(event.contentIndex, took);
-				stampThinking(event.partial, event.contentIndex, took);
+				// A block that ended within the clock's resolution has no useful duration:
+				// leave the optional field unset so resumed and live labels fall back alike.
+				if (took > 0) {
+					this.#thinkingTook.set(event.contentIndex, took);
+					stampThinking(event.partial, event.contentIndex, took);
+				}
 				return;
 			}
 			case "done":
