@@ -3,10 +3,11 @@
  * Background activity the session reports into the transcript, each a status
  * block hidden with tool activity, plus the IRC coordination cards:
  *
- * - `AsyncResult` (`async-result`): one `✔ Background job completed [type] id
- *   (duration)` row per finished job, its artifact-error and minimizer rows
- *   beneath. A registered extension renderer owns the card (#14131); the
- *   built-in rows stand in while it declines or when it throws.
+ * - `AsyncResult` (`async-result`): one `✔ Background job completed|failed|cancelled
+ *   [type] id` row per finished job, with its intent and non-zero exit code,
+ *   its artifact-error and minimizer rows beneath. A registered extension
+ *   renderer owns the card (#14131); the built-in rows stand in while it
+ *   declines or when it throws.
  * - `LaunchCompletion` (`launch-completion`): one `Supervised process
  *   completed|failed name (exit N) (duration)` row per exited service.
  * - `AsyncNotify` (`async-notify`): one `Background job output` /
@@ -20,9 +21,10 @@
  * `zeta.irc.*` cards (`src/ui/styles/tools/irc.ts`).
  */
 import { type JSXNode, type Reactive, read } from "@linxiraos/pi-tui";
+import { flattenLine } from "@linxiraos/pi-tui/text/sanitize";
 import { replaceTabs, truncate } from "@linxiraos/pi-tui/text/width";
 import { currentTheme } from "@linxiraos/pi-tui/theme/runtime";
-import { formatCount, formatDuration } from "@linxiraos/pi-utils";
+import { formatCount, formatDuration, sanitizeText } from "@linxiraos/pi-utils";
 import type { TspSpan } from "@linxiraos/pi-wire";
 import type { PersistedSnapshot } from "../../../daemon/daemon-types";
 import type { AsyncNotifyDetails } from "../../../session/transcript/messages";
@@ -61,7 +63,15 @@ function ActivityRows(props: { rows: readonly StatusRow[]; visible: Reactive<boo
 export interface AsyncResultJob {
 	readonly jobId?: string;
 	readonly type?: string;
+	/** How it ended (`completed`, `failed`, `cancelled`); older sessions did not record it. */
+	readonly status?: string;
+	/** The subagent a task job ran. */
+	readonly agentId?: string;
 	readonly label?: string;
+	/** What it was for, in the model's words (the `i` of the call that started it). */
+	readonly intent?: string;
+	/** A command's exit code. */
+	readonly exitCode?: number;
 	readonly durationMs?: number;
 	readonly meta?: Pick<OutputMeta, "artifactError" | "minimized">;
 }
@@ -73,19 +83,44 @@ export interface AsyncResultDetails extends Omit<AsyncResultJob, "meta"> {
 	readonly meta?: Pick<OutputMeta, "artifactError">;
 }
 
+/** The jobs of an `async-result` message: its batch, or the one job older sessions wrote inline. */
+function asyncResultJobs(details: AsyncResultDetails | undefined): readonly AsyncResultJob[] {
+	if (details?.jobs?.length) return details.jobs;
+	return [
+		{
+			jobId: details?.jobId,
+			type: details?.type,
+			status: details?.status,
+			agentId: details?.agentId,
+			label: details?.label,
+			intent: details?.intent,
+			exitCode: details?.exitCode,
+			durationMs: details?.durationMs,
+		},
+	];
+}
+
+/** How a finished job's row reads: its tone, glyph and verb. Jobs older sessions wrote without a status read as completed. */
+function jobOutcome(status: string | undefined): {
+	tone: "success" | "warning" | "error";
+	symbol: string;
+	label: string;
+} {
+	if (status === "failed") return { tone: "error", symbol: "status.error", label: "Background job failed" };
+	if (status === "cancelled") return { tone: "warning", symbol: "status.warning", label: "Background job cancelled" };
+	return { tone: "success", symbol: "status.success", label: "Background job completed" };
+}
+
+/** A model-authored intent as one display line: controls stripped, whitespace runs collapsed. */
+function intentLine(intent: string | undefined): string | undefined {
+	if (!intent) return undefined;
+	const line = flattenLine(sanitizeText(intent));
+	return line || undefined;
+}
+
 /** Rows of an `async-result` message; `indent` pads them (default 1). */
 export function asyncResultRows(details: AsyncResultDetails | undefined, indent?: number): StatusRow[] {
-	const jobs: readonly AsyncResultJob[] = details?.jobs?.length
-		? details.jobs
-		: [
-				{
-					jobId: details?.jobId,
-					type: details?.type,
-					label: details?.label,
-					durationMs: details?.durationMs,
-				},
-			];
-	const success = currentTheme().symbols.symbol("status.success");
+	const symbols = currentTheme().symbols;
 	const rows: StatusRow[] = [];
 	const note = (text: string, tone: "warning" | "info"): StatusRow => ({
 		parts: [{ text, color: tone === "warning" ? "warning" : "dim" }],
@@ -95,21 +130,26 @@ export function asyncResultRows(details: AsyncResultDetails | undefined, indent?
 			message: [tone === "warning" ? { t: text } : { t: text, s: "dim" }],
 		},
 	});
-	for (const job of jobs) {
+	for (const job of asyncResultJobs(details)) {
 		const jobId = job.jobId ?? "unknown";
 		const type = job.type ?? "job";
 		const duration = typeof job.durationMs === "number" ? formatDuration(job.durationMs) : undefined;
+		const outcome = jobOutcome(job.status);
+		const intent = intentLine(job.intent);
+		const exit = typeof job.exitCode === "number" && job.exitCode !== 0 ? `exit ${job.exitCode}` : undefined;
 		rows.push({
 			parts: [
-				{ text: `${success} Background job completed`, color: "success" },
+				{ text: `${symbols.symbol(outcome.symbol)} ${outcome.label}`, color: outcome.tone },
 				{ text: `[${type}]`, color: "dim" },
 				{ text: jobId, color: "accent" },
+				intent ? { text: intent, color: "dim" } : undefined,
+				exit ? { text: `(${exit})`, color: "dim" } : undefined,
 				duration ? { text: `(${duration})`, color: "dim" } : undefined,
 			],
 			indent,
 			native: {
-				tone: "success",
-				message: [{ t: "Background job completed" }, ...statusFacts([type, jobId, duration])],
+				tone: outcome.tone,
+				message: [{ t: outcome.label }, ...statusFacts([type, jobId, intent, exit, duration])],
 			},
 		});
 		if (job.meta?.artifactError) rows.push(note(formatArtifactErrorNotice(job.meta.artifactError), "warning"));
