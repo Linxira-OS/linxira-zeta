@@ -703,6 +703,87 @@ fn input_merges_same_path_sections_and_conflicting_tags_fail() {
 }
 
 #[test]
+fn repeated_same_path_section_rows_do_not_continue_the_previous_hunk() {
+	let patch = Patch::parse("[a.ts]\nPUT 1.=1:\n+ONE\n[a.ts]\n+TWO", &options()).unwrap();
+	assert_eq!(patch.sections.len(), 1);
+	let error = patch.sections[0].parse().unwrap_err().to_string();
+	assert!(error.contains("line 3: payload line has no preceding hunk header"), "{error}");
+}
+
+#[test]
+fn same_path_sections_keep_their_own_bare_range_and_payload_rows() {
+	let patch = Patch::parse("[a.ts]\nPUT 1.=1:\n+x\n[a.ts]\n2.=2:\n+y", &options()).unwrap();
+	let parsed = patch.sections[0].parse().unwrap();
+	let inserts: Vec<_> = parsed
+		.edits
+		.iter()
+		.filter_map(|edit| match edit {
+			Edit::Insert { cursor: Cursor::BeforeAnchor(anchor), text, .. } => {
+				Some((anchor.line, text.as_str()))
+			},
+			_ => None,
+		})
+		.collect();
+	assert_eq!(inserts, [(1, "x"), (2, "y")]);
+	let deletes: Vec<_> = parsed
+		.edits
+		.iter()
+		.filter_map(|edit| match edit {
+			Edit::Delete { anchor, .. } => Some(anchor.line),
+			_ => None,
+		})
+		.collect();
+	assert_eq!(deletes, [1, 2]);
+}
+
+#[test]
+fn section_top_comment_and_snapshot_rows_are_not_absorbed() {
+	let patch =
+		Patch::parse("[a.ts]\nPUT 1.=1:\n+x\n[a.ts]\n# note\nPUT 2.=2:\n+y\n[a.ts]\n3:z", &options())
+			.unwrap();
+	let parsed = patch.sections[0].parse().unwrap();
+	let inserted: Vec<_> = parsed
+		.edits
+		.iter()
+		.filter_map(|edit| match edit {
+			Edit::Insert { text, .. } => Some(text.as_str()),
+			_ => None,
+		})
+		.collect();
+	assert_eq!(inserted, ["x", "y", "z"]);
+}
+
+#[test]
+fn malformed_header_at_a_repeated_section_top_is_reported_as_a_header() {
+	let patch = Patch::parse("[a.ts]\nPUT 1.=1:\n+x\n[a.ts]\nPUT 184*=192:", &options()).unwrap();
+	let error = patch.sections[0].parse().unwrap_err().to_string();
+	assert!(error.contains("line 3: "), "{error}");
+	assert!(error.contains("looks like a hunk or file header"), "{error}");
+}
+
+#[test]
+fn malformed_header_at_a_section_top_is_not_a_payload_row() {
+	let error = parse_patch("PUT 184*=192:\n+x").unwrap_err().to_string();
+	assert!(error.contains("looks like a hunk or file header"), "{error}");
+	assert!(!error.contains("payload line has no preceding hunk header"), "{error}");
+}
+
+#[test]
+fn streaming_parse_drops_a_trailing_repeated_section_without_an_op() {
+	let patch = Patch::parse("[a.ts]\nPUT 1.=1:\n+ONE\n[a.ts]\n+TWO", &options()).unwrap();
+	let parsed = patch.sections[0].parse_body(true).unwrap();
+	let inserted: Vec<_> = parsed
+		.edits
+		.iter()
+		.filter_map(|edit| match edit {
+			Edit::Insert { text, .. } => Some(text.as_str()),
+			_ => None,
+		})
+		.collect();
+	assert_eq!(inserted, ["ONE"]);
+}
+
+#[test]
 fn section_reports_anchor_scope_and_sorted_lines() {
 	let patch = Patch::parse("[a.ts]\nCUT 5.=6\nPUT >2:\n+x", &options()).unwrap();
 	let section = &patch.sections[0];

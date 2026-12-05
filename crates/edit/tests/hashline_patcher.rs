@@ -503,6 +503,40 @@ async fn placeholder_section_does_not_borrow_a_same_path_tag() {
 }
 
 #[tokio::test]
+async fn repeated_same_path_section_cannot_extend_the_previous_hunk() {
+	let text = "alpha\nbeta\n";
+	let workspace = common::Workspace::new(EditMode::Hashline);
+	workspace.write("a.txt", text);
+	let tag = workspace.snapshot("a.txt", text, None);
+	let writer = common::DiskWriter::default();
+	let input = format!("[a.txt#{tag}]\nPUT 1.=1:\n+ONE\n[a.txt#{tag}]\n+TWO");
+	let error = workspace
+		.apply_json(&json!({ "input": input }), &writer)
+		.await
+		.expect_err("a repeated section body row has no hunk header")
+		.to_string();
+	assert!(error.contains("line 3: payload line has no preceding hunk header"), "{error}");
+	assert!(writer.requests.lock().is_empty());
+	assert_eq!(workspace.read("a.txt").as_deref(), Some(text));
+}
+
+#[tokio::test]
+async fn same_path_sections_apply_their_own_hunks_in_order() {
+	let text = "one\ntwo\n";
+	let workspace = common::Workspace::new(EditMode::Hashline);
+	workspace.write("a.txt", text);
+	let tag = workspace.snapshot("a.txt", text, None);
+	let writer = common::DiskWriter::default();
+	let input = format!("[a.txt#{tag}]\nPUT 1.=1:\n+ONE\n[a.txt#{tag}]\n2.=2:\n+TWO");
+	workspace
+		.apply_json(&json!({ "input": input }), &writer)
+		.await
+		.expect("each repeated section keeps its own hunk");
+	assert_eq!(workspace.read("a.txt").as_deref(), Some("ONE\nTWO\n"));
+	assert_eq!(writer.requests.lock().len(), 1, "one merged clipboard transaction per path");
+}
+
+#[tokio::test]
 async fn untagged_section_for_a_missing_file_points_at_write() {
 	let workspace = common::Workspace::new(EditMode::Hashline);
 	for input in
