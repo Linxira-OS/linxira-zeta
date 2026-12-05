@@ -520,6 +520,33 @@ export interface SessionCompactingResult {
 	preserveData?: Record<string, unknown>;
 }
 
+/**
+ * Folds one `session.compacting` handler's result into the accumulated result.
+ * Every handler contributes its `context` in delivery order; `prompt` follows
+ * the last handler that explicitly set one, and `preserveData` is shallow-merged
+ * with later keys winning. A later handler that leaves a field unset never
+ * erases an earlier handler's value.
+ */
+export function mergeSessionCompactingResult(
+	accumulated: SessionCompactingResult | undefined,
+	next: SessionCompactingResult,
+): SessionCompactingResult {
+	const context =
+		accumulated?.context === undefined && next.context === undefined
+			? undefined
+			: [...(accumulated?.context ?? []), ...(next.context ?? [])];
+	const preserveData =
+		accumulated?.preserveData === undefined && next.preserveData === undefined
+			? undefined
+			: { ...accumulated?.preserveData, ...next.preserveData };
+	const prompt = next.prompt ?? accumulated?.prompt;
+	return {
+		...(context !== undefined ? { context } : {}),
+		...(prompt !== undefined ? { prompt } : {}),
+		...(preserveData !== undefined ? { preserveData } : {}),
+	};
+}
+
 /** Return type for `session_before_shutdown` handlers */
 export interface SessionBeforeShutdownResult {
 	/** If true, cancel this shutdown attempt. */
