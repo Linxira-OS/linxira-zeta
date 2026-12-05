@@ -1,13 +1,10 @@
 ## [Unreleased]
 
+## [1.5.22] - 2026-12-05
+
 ### Changed
 
 - Kept package metadata and runtime contracts aligned with the Zetacode 1.5.22 release.
-## [1.5.21] - 2026-12-03
-
-### Changed
-
-- Maintained memory lifecycle compatibility for the 1.5.21 runtime.
 
 ## [19.3.0] - 2026-11-28
 
@@ -25,6 +22,12 @@
 ### Fixed
 
 - Improved diagnostics when a configured embedding provider fails, making provider errors visible in logs while preserving the existing fallback behavior.
+
+## [1.5.21] - 2026-12-03
+
+### Changed
+
+- Maintained memory lifecycle compatibility for the 1.5.21 runtime.
 
 ## [1.5.20] - 2026-12-01
 

@@ -1,13 +1,10 @@
 ## [Unreleased]
 
+## [1.5.22] - 2026-12-05
+
 ### Changed
 
 - Kept package metadata and runtime contracts aligned with the Zetacode 1.5.22 release.
-## [1.5.21] - 2026-12-03
-
-### Added
-
-- Added the TSP ambient conversation signal and preserved full job reports, modal focus, and shortcut routing.
 
 ## [19.3.0] - 2026-11-28
 
@@ -197,6 +194,12 @@
 ## [1.337.0] - 2026-01-02
 
 Initial release under @linxiraos scope. See previous releases at [badlogic/pi-mono](https://github.com/badlogic/pi-mono).
+
+## [1.5.21] - 2026-12-03
+
+### Added
+
+- Added the TSP ambient conversation signal and preserved full job reports, modal focus, and shortcut routing.
 
 ## [1.5.20] - 2026-12-01
 

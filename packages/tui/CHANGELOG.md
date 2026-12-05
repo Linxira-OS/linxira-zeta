@@ -1,13 +1,10 @@
 ## [Unreleased]
 
+## [1.5.22] - 2026-12-05
+
 ### Fixed
 
 - Empty pickers no longer consume navigation keys, and a focused page wrapper stays on its key path.
-## [1.5.21] - 2026-12-03
-
-### Fixed
-
-- TSP guest output stays APC in real Tern on Windows. Tern bundles its own ConPTY (`conpty.dll`, `OpenConsole.exe`) and its spec defines OSC 877 only terminal to program; other ConPTY hosts and Zeta Terminal builds keep OSC 877. See `defaultTspFraming`.
 
 ## [19.3.0] - 2026-11-28
 
@@ -158,6 +155,12 @@
 ## [1.337.0] - 2026-01-02
 
 Initial release under @linxiraos scope. See previous releases at [badlogic/pi-mono](https://github.com/badlogic/pi-mono).
+
+## [1.5.21] - 2026-12-03
+
+### Fixed
+
+- TSP guest output stays APC in real Tern on Windows. Tern bundles its own ConPTY (`conpty.dll`, `OpenConsole.exe`) and its spec defines OSC 877 only terminal to program; other ConPTY hosts and Zeta Terminal builds keep OSC 877. See `defaultTspFraming`.
 
 ## [1.5.20] - 2026-12-01
 
