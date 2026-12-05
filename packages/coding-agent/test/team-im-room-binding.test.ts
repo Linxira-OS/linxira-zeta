@@ -341,6 +341,195 @@ describe("inbound IM room binding", () => {
 		expect(result.deliveries.map(item => item.agentId)).not.toContain(workerA);
 		expect(result.deliveries.map(item => item.agentId)).not.toContain(peerMain);
 	});
+
+	test("an explicit main target gives the main one coordination turn and no worker turn", async () => {
+		syncMembers(owner, [
+			{ id: workerA, parentId: mainId },
+			{ id: workerB, parentId: mainId },
+		]);
+		const { session, normalTurns } = mainSession();
+		const result = await postImMessageToTeamRoom({
+			binding: binding({ delivery: { kind: "main" } }),
+			session,
+			platform: "telegram",
+			channelId: "tg",
+			peer: "chat1",
+			body: "@all coordinate this",
+			context: {
+				messageId: "m-main",
+				userId: "u-main",
+				senderName: "Alice",
+				threadId: "th-main",
+				sentAt: 1_800_000_001_000,
+			},
+		});
+		expect(result.ok).toBe(true);
+		if (!result.ok) throw new Error(result.error);
+		expect(result.deliveries.map(item => item.agentId)).toEqual([mainId]);
+		expect(result.deliveries.map(item => item.agentId)).not.toContain(workerA);
+		expect(result.deliveries.map(item => item.agentId)).not.toContain(workerB);
+		expect(normalTurns()).toBe(0);
+		const events = history(owner).events;
+		expect(events.filter(event => event.kind === "user")).toHaveLength(1);
+		expect(events.filter(event => event.kind === "system")).toHaveLength(0);
+		expect(events.at(-1)?.metadata).toMatchObject({
+			source: "im",
+			platform: "telegram",
+			instance: "tg",
+			chatId: "chat1",
+			threadId: "th-main",
+			senderId: "u-main",
+			senderName: "Alice",
+			messageId: "m-main",
+			sentAt: "2027-01-15T08:00:01.000Z",
+		});
+	});
+
+	test("a first-level target gives that direct worker the turn and leaves the main a coordination notice", async () => {
+		syncMembers(owner, [
+			{ id: workerA, parentId: mainId },
+			{ id: workerB, parentId: mainId },
+		]);
+		const { session, normalTurns } = mainSession();
+		const result = await postImMessageToTeamRoom({
+			binding: binding({ delivery: { kind: "agent", agentId: workerA } }),
+			session,
+			platform: "telegram",
+			channelId: "tg",
+			peer: "chat1",
+			body: "@all @WorkerB take this",
+			context: {
+				messageId: "m-worker-target",
+				userId: "u-worker",
+				senderName: "Bob",
+				sentAt: 1_800_000_002_000,
+			},
+		});
+		expect(result.ok).toBe(true);
+		if (!result.ok) throw new Error(result.error);
+		expect(result.deliveries.map(item => item.agentId)).toEqual([workerA]);
+		expect(result.deliveries.map(item => item.agentId)).not.toContain(mainId);
+		expect(result.deliveries.map(item => item.agentId)).not.toContain(workerB);
+		expect(normalTurns()).toBe(0);
+		expect(result.noticeSeq).toBe(result.seq + 1);
+
+		const events = history(owner).events;
+		const userEvents = events.filter(event => event.kind === "user");
+		expect(userEvents).toHaveLength(1);
+		expect(userEvents[0]?.body).toBe("@all @WorkerB take this");
+		expect(userEvents[0]?.metadata).toMatchObject({
+			messageId: "m-worker-target",
+			sentAt: "2027-01-15T08:00:02.000Z",
+		});
+		const notice = events.at(-1)!;
+		expect(notice.kind).toBe("system");
+		expect(notice.body).toContain("Bob");
+		expect(notice.body).toContain(workerA);
+		expect(notice.metadata).toMatchObject({
+			source: "im",
+			coordination: {
+				platform: "telegram",
+				instance: "tg",
+				chatId: "chat1",
+				messageId: "m-worker-target",
+				sentAt: "2027-01-15T08:00:02.000Z",
+				triggerSeq: userEvents[0]?.seq,
+				agentId: workerA,
+			},
+		});
+	});
+
+	test("a delivery target without a room uses the owner's Team room", async () => {
+		syncMembers(owner, [{ id: workerA, parentId: mainId }]);
+		const result = await postImMessageToTeamRoom({
+			binding: binding({ room: undefined, delivery: { kind: "agent", agentId: workerA } }),
+			session: mainSession().session,
+			platform: "telegram",
+			channelId: "tg",
+			peer: "chat1",
+			body: "implied team room",
+			context: { messageId: "m-implied-room" },
+		});
+		expect(result.ok).toBe(true);
+		if (!result.ok) throw new Error(result.error);
+		expect(result.room).toBe("team");
+		expect(result.deliveries.map(item => item.agentId)).toEqual([workerA]);
+	});
+
+	test("a nested worker target is rejected without appending an event", async () => {
+		syncMembers(owner, [{ id: workerA, parentId: mainId }]);
+		const before = history(owner).lastSeq;
+		const result = await postImMessageToTeamRoom({
+			binding: binding({ delivery: { kind: "agent", agentId: nested } }),
+			session: mainSession().session,
+			platform: "telegram",
+			channelId: "tg",
+			peer: "chat1",
+			body: "nested target",
+			context: { messageId: "m-nested-target" },
+		});
+		expect(result.ok).toBe(false);
+		if (result.ok) throw new Error("expected a nested target to fail");
+		expect(result.error).toMatch(/not a direct first-level worker/);
+		expect(history(owner).lastSeq).toBe(before);
+	});
+
+	test("a foreign main's worker is rejected through the owning main", async () => {
+		const foreign = `Foreign-${sequence}`;
+		register(foreign, "sub", otherMain);
+		syncMembers(owner, [{ id: workerA, parentId: mainId }]);
+		const result = await postImMessageToTeamRoom({
+			binding: binding({ delivery: { kind: "agent", agentId: foreign } }),
+			session: mainSession().session,
+			platform: "telegram",
+			channelId: "tg",
+			peer: "chat1",
+			body: "foreign target",
+			context: { messageId: "m-foreign-target" },
+		});
+		expect(result.ok).toBe(false);
+		if (result.ok) throw new Error("expected a foreign target to fail");
+		expect(result.error).toMatch(/not a direct first-level worker/);
+		expect(history(owner).events).toHaveLength(0);
+	});
+
+	test("a room target leaves coordination to the main and never fans out to workers", async () => {
+		syncMembers(owner, [
+			{ id: workerA, parentId: mainId },
+			{ id: workerB, parentId: mainId },
+		]);
+		const result = await postImMessageToTeamRoom({
+			binding: binding({ delivery: { kind: "room" } }),
+			session: mainSession().session,
+			platform: "telegram",
+			channelId: "tg",
+			peer: "chat1",
+			body: "@WorkerA @WorkerB do it",
+			context: { messageId: "m-room-target" },
+		});
+		expect(result.ok).toBe(true);
+		if (!result.ok) throw new Error(result.error);
+		expect(result.deliveries.map(item => item.agentId)).toEqual([mainId]);
+		expect(result.deliveries.map(item => item.agentId)).not.toContain(workerA);
+		expect(result.deliveries.map(item => item.agentId)).not.toContain(workerB);
+		expect(history(owner).events.filter(event => event.kind === "system")).toHaveLength(0);
+	});
+
+	test("an unregistered first-level target is rejected", async () => {
+		const result = await postImMessageToTeamRoom({
+			binding: binding({ delivery: { kind: "agent", agentId: `Missing-${sequence}` } }),
+			session: mainSession().session,
+			platform: "telegram",
+			channelId: "tg",
+			peer: "chat1",
+			body: "missing target",
+			context: { messageId: "m-missing-target" },
+		});
+		expect(result.ok).toBe(false);
+		if (result.ok) throw new Error("expected an unregistered target to fail");
+		expect(result.error).toMatch(/not a registered agent/);
+		expect(history(owner).events).toHaveLength(0);
+	});
 });
 
 describe("outbound room event publication", () => {
