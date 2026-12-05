@@ -89,6 +89,58 @@ describe("paste then Enter in one read", () => {
 	});
 });
 
+describe("an image the terminal pastes (OSC 5522)", () => {
+	/** One kitty OSC 5522 packet through the shell, as the terminal driver delivers it. */
+	function osc(ctx: InteractiveModeContext, metadata: string, payload?: string): void {
+		ctx.shell.input({
+			type: "osc",
+			raw: `\x1b]5522;type=read:${metadata}${payload === undefined ? "" : `;${payload}`}\x1b\\`,
+		});
+	}
+
+	const imageMime = Buffer.from("image/png", "utf8").toString("base64");
+
+	it("shows its chip while the bytes arrive, keeps typing, and holds Enter and what follows until it lands", async () => {
+		const { ctx, term, submitted } = setup();
+		osc(ctx, "status=OK");
+		osc(ctx, `status=DATA:mime=${imageMime}`);
+		osc(ctx, "status=DONE");
+		const [chip] = ctx.composer.chips();
+		expect(chip).toBeDefined();
+		expect(ctx.composer.attachmentProgress(chip!)).toBeNull();
+
+		term.type("hi");
+		expect(ctx.composer.text()).toBe(`${chip!.label} hi`);
+		enter(ctx, false);
+		term.type("x");
+		expect(submitted).toEqual([]);
+		const attached = ctx.composer.whenAttached();
+
+		osc(ctx, `status=DATA:mime=${imageMime}`, PNG_1X1.toString("base64"));
+		osc(ctx, "status=DONE");
+		await attached;
+		expect(submitted).toHaveLength(1);
+		expect(submitted[0]).toMatch(/^\[Image #1, \d+x\d+\] hi$/);
+		// The key typed after Enter starts the next draft.
+		expect(ctx.composer.text()).toBe("x");
+	});
+
+	it("removes the chip and marker when the read fails, submitting only the typing", async () => {
+		const { ctx, term, submitted } = setup();
+		osc(ctx, "status=OK");
+		osc(ctx, `status=DATA:mime=${imageMime}`);
+		osc(ctx, "status=DONE");
+		expect(ctx.composer.chips()).toHaveLength(1);
+		term.type("hi");
+		enter(ctx, false);
+		osc(ctx, "status=EIO");
+		await ctx.composer.whenAttached();
+		expect(ctx.composer.chips()).toEqual([]);
+		expect(ctx.composer.pendingImages).toEqual([]);
+		expect(submitted).toEqual(["hi"]);
+	});
+});
+
 describe("keys typed during an image paste", () => {
 	it.each(["Enter", "the send button"])("waits for the image before submitting with %s", async action => {
 		const { promise: gate, resolve: release } = Promise.withResolvers<void>();
