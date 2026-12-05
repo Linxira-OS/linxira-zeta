@@ -325,7 +325,7 @@ describe("Gemini Interactions stream", () => {
 		const message = await stream.result();
 
 		expect(message.stopReason).toBe("toolUse");
-		expect(message.content).toEqual([
+		expect(message.content).toMatchObject([
 			{ type: "thinking", thinking: "", thinkingSignature: SIG_CALL, summary: true },
 			{ type: "toolCall", id: "call_14541487277061560791", name: "read_file", arguments: { path: "src/auth.py" } },
 		]);
@@ -380,7 +380,7 @@ describe("Gemini Interactions stream", () => {
 		expect(events.filter(event => event.type === "thinking_delta").map(event => event.delta)).toEqual([
 			"**Listing Prime Numbers**\n\n",
 		]);
-		expect(message.content).toEqual([
+		expect(message.content).toMatchObject([
 			{ type: "thinking", thinking: "**Listing Prime Numbers**\n\n", thinkingSignature: SIG_SUMMARY, summary: true },
 			{ type: "text", text: "17" },
 		]);

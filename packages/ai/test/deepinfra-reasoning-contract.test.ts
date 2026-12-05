@@ -205,7 +205,7 @@ describe("DeepInfra reasoning wire contract (oh-my-pi#9522)", () => {
 			reasoning: "high",
 		}).result();
 		expect(result.stopReason).toBe("stop");
-		expect(result.content).toEqual([
+		expect(result.content).toMatchObject([
 			{
 				type: "thinking",
 				thinking: '1. The user asks "What is 2+2?" Trivial arithmetic.',

@@ -8,6 +8,7 @@ import { batch, jsx } from "@linxiraos/pi-tui";
 import { logger } from "@linxiraos/pi-utils";
 import { settings } from "../../config/settings";
 import { InternalUrlRouter } from "../../internal-urls";
+import { toolExecutionStartTimes } from "../../session/exit-diagnostics";
 import type { CustomMessage } from "../../session/messages";
 import { isUserTurnInitiator } from "../../session/messages";
 import type { SessionContext, StrippedToolCallsMarker } from "../../session/session-context";
@@ -452,6 +453,8 @@ export class UiHelpers {
 		}
 
 		const linkTargets = getAssistantMessageLinkTargets(ctx);
+		// When each replayed call began running: with its result's time it dates the card's run, as live.
+		const toolStarts = toolExecutionStartTimes(ctx.viewSession.sessionManager.getEntries());
 		let readGroup: PendingTool | null = null;
 		const sealReadGroup = (): void => {
 			readGroup?.seal();
@@ -758,7 +761,10 @@ export class UiHelpers {
 					} else if (frame && isBackground) {
 						pending.updateResult(frame, partial, message.toolCallId);
 					} else {
-						pending.updateResult(message, partial, message.toolCallId);
+						// History dates the run, from its persisted start to its result.
+						const startedAt = toolStarts.get(message.toolCallId);
+						if (startedAt !== undefined) pending.setExecutionStarted(message.toolCallId, startedAt);
+						pending.updateResult(message, partial, message.toolCallId, message.timestamp);
 					}
 					if (isBackground && !settled) {
 						pending.parkAsBackground();
@@ -864,7 +870,8 @@ export class UiHelpers {
 		if (ctx.viewSession.isStreaming) {
 			for (const [toolCallId, pending] of ctx.pendingTools) {
 				pending.setArgsComplete(toolCallId);
-				if (ctx.eventController?.hasToolExecutionStarted(toolCallId)) pending.setExecutionStarted(toolCallId);
+				if (ctx.eventController?.hasToolExecutionStarted(toolCallId))
+					pending.setExecutionStarted(toolCallId, toolStarts.get(toolCallId));
 			}
 		} else {
 			for (const [toolCallId, pending] of ctx.pendingTools) {
