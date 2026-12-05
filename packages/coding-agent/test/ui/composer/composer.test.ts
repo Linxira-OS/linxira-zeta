@@ -424,6 +424,75 @@ describe("history recall with attachments", () => {
 	});
 });
 
+describe("attachment placeholders", () => {
+	const IMAGE = { type: "image", data: "aGk=", mimeType: "image/png" } as const;
+
+	test("a chip shows at once, reports progress, and holds submit until it lands", () => {
+		const sent: string[] = [];
+		const { composer, type } = make({ onSubmit: text => sent.push(text) });
+		const load = composer.beginAttachment(composer.chipLabel("image", 1), "[Image #1]", "image");
+		expect(composer.text()).toBe(`${chipLabel("image", 1)} `);
+		expect(composer.pendingImages).toHaveLength(1);
+		const [chip] = composer.chips();
+		expect(composer.attachmentProgress(chip!)).toBeNull();
+		load.progress(0.5);
+		expect(composer.attachmentProgress(chip!)).toBe(0.5);
+		type("hi");
+		expect(composer.expandedText()).toBe("[Image #1] hi");
+		type("\r");
+		// No marker may leave without its image.
+		expect(sent).toEqual([]);
+		load.land(IMAGE, { w: 2, h: 2 }, "/tmp/pasted.png");
+		expect(sent).toEqual(["[Image #1, 2x2] hi"]);
+	});
+
+	test("a failed load leaves no chip or marker behind", () => {
+		const sent: string[] = [];
+		const { composer, type } = make({ onSubmit: text => sent.push(text) });
+		const load = composer.beginAttachment(composer.chipLabel("image", 1), "[Image #1]", "image");
+		type("hi");
+		load.fail();
+		expect(composer.text()).toBe("hi");
+		expect(composer.expandedText()).toBe("hi");
+		expect(composer.chips()).toEqual([]);
+		expect(composer.pendingImages).toEqual([]);
+		type("\r");
+		expect(sent).toEqual(["hi"]);
+	});
+
+	test("a stashed draft recalls its loading chip and fills the same atom in place", () => {
+		const { composer, type } = make();
+		const load = composer.beginAttachment(composer.chipLabel("image", 1), "[Image #1]", "image");
+		type("look");
+		composer.clearDraft();
+		expect(composer.chips()).toEqual([]);
+		type("\x1b[A");
+		expect(composer.text()).toBe(`${chipLabel("image", 1)} look`);
+		const [chip] = composer.chips();
+		expect(composer.attachmentProgress(chip!)).toBeNull();
+		load.progress(0.4);
+		expect(composer.attachmentProgress(chip!)).toBe(0.4);
+		load.land(IMAGE, { w: 1, h: 1 }, "/tmp/pasted.png");
+		expect(composer.text()).toBe(`${chipLabel("image", 1)} look`);
+		expect(composer.expandedText()).toBe("[Image #1, 1x1] look");
+		expect(composer.pendingImages).toEqual([IMAGE]);
+		expect(composer.attachmentProgress(composer.chips()[0]!)).toBeUndefined();
+	});
+
+	test("multi-image placeholders keep their order and numbering when they land out of order", () => {
+		const secondImage = { type: "image", data: "aGk=", mimeType: "image/webp" } as const;
+		const { composer } = make();
+		const first = composer.beginAttachment(composer.chipLabel("image", 1), "[Image #1]", "image");
+		const second = composer.beginAttachment(composer.chipLabel("image", 2), "[Image #2]", "image");
+		expect(composer.expandedText()).toBe("[Image #1] [Image #2] ");
+		second.land(secondImage, { w: 2, h: 2 }, undefined);
+		expect(composer.expandedText()).toBe("[Image #1] [Image #2, 2x2] ");
+		first.land(IMAGE, { w: 1, h: 1 }, undefined);
+		expect(composer.expandedText()).toBe("[Image #1, 1x1] [Image #2, 2x2] ");
+		expect(composer.pendingImages).toEqual([IMAGE, secondImage]);
+	});
+});
+
 describe("Enter on a command completion", () => {
 	const provider = (items: { value: string; descriptionMatch?: boolean }[]) => ({
 		getSuggestions: (lines: string[], _line: number, col: number) => {

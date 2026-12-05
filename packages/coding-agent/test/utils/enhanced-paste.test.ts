@@ -1,4 +1,5 @@
 import { describe, expect, it, vi } from "bun:test";
+import type { ImageContent } from "@linxiraos/pi-ai";
 import { EnhancedPasteController } from "@linxiraos/zeta/utils/enhanced-paste";
 
 const ST = "\x1b\\";
@@ -18,15 +19,15 @@ function unexpectedHtmlPaste(): never {
 }
 
 describe("EnhancedPasteController", () => {
-	it("requests image data from an OSC 5522 paste event and preserves chunk boundaries", () => {
+	it("hands an image paste over as soon as it is chosen, its bytes once they are in", async () => {
 		const writes: string[] = [];
-		const pastedImages: Array<{ data: string; mimeType: string }> = [];
+		const images: Promise<ImageContent | null>[] = [];
 		const statuses: string[] = [];
 		const controller = new EnhancedPasteController({
 			write: data => writes.push(data),
 			pasteText: () => statuses.push("unexpected text paste"),
 			pasteImage: image => {
-				pastedImages.push({ data: image.data, mimeType: image.mimeType });
+				images.push(image);
 			},
 			acceptsHtml: () => false,
 			pasteHtml: unexpectedHtmlPaste,
@@ -47,6 +48,8 @@ describe("EnhancedPasteController", () => {
 
 		const pasteEventName = Buffer.from("Paste event", "utf8").toString("base64");
 		expect(writes.at(-1)).toBe(`${OSC}type=read:pw=${password}:name=${pasteEventName}:mime=${imageMime}${BEL}`);
+		// Its chip can show while the data arrives.
+		expect(images).toHaveLength(1);
 
 		controller.handleInput(packet("type=read:status=OK"));
 		controller.handleInput(
@@ -57,13 +60,66 @@ describe("EnhancedPasteController", () => {
 		);
 		controller.handleInput(packet("type=read:status=DONE"));
 
-		expect(pastedImages).toEqual([
-			{
-				data: Buffer.from("image-bytes", "utf8").toString("base64"),
-				mimeType: "image/png",
-			},
-		]);
+		expect(await images[0]).toEqual({
+			type: "image",
+			data: Buffer.from("image-bytes", "utf8").toString("base64"),
+			mimeType: "image/png",
+		});
 		expect(statuses).toEqual([]);
+	});
+
+	it("settles a handed-over image with none when its read fails", async () => {
+		const statuses: string[] = [];
+		const images: Promise<ImageContent | null>[] = [];
+		const controller = new EnhancedPasteController({
+			write: () => {},
+			pasteText: () => {},
+			pasteImage: image => {
+				images.push(image);
+			},
+			acceptsHtml: () => false,
+			pasteHtml: unexpectedHtmlPaste,
+			showStatus: message => statuses.push(message),
+			pasteNative: unexpectedNativePaste,
+		});
+		const imageMime = Buffer.from("image/png", "utf8").toString("base64");
+		controller.handleInput(packet("type=read:status=OK"));
+		controller.handleInput(packet(`type=read:status=DATA:mime=${imageMime}`));
+		controller.handleInput(packet("type=read:status=DONE"));
+		expect(images).toHaveLength(1);
+		controller.handleInput(packet("type=read:status=EIO"));
+		expect(await images[0]).toBeNull();
+		expect(statuses).toEqual(["Enhanced paste failed: EIO"]);
+	});
+
+	it("settles a handed-over image with none when its read times out", async () => {
+		vi.useFakeTimers();
+		try {
+			const images: Promise<ImageContent | null>[] = [];
+			const controller = new EnhancedPasteController(
+				{
+					write: () => {},
+					pasteText: () => {},
+					pasteImage: image => {
+						images.push(image);
+					},
+					acceptsHtml: () => false,
+					pasteHtml: unexpectedHtmlPaste,
+					showStatus: () => {},
+					pasteNative: unexpectedNativePaste,
+				},
+				{ stateTimeoutMs: 5 },
+			);
+			const imageMime = Buffer.from("image/png", "utf8").toString("base64");
+			controller.handleInput(packet("type=read:status=OK"));
+			controller.handleInput(packet(`type=read:status=DATA:mime=${imageMime}`));
+			controller.handleInput(packet("type=read:status=DONE"));
+			expect(images).toHaveLength(1);
+			vi.advanceTimersByTime(20);
+			expect(await images[0]).toBeNull();
+		} finally {
+			vi.useRealTimers();
+		}
 	});
 
 	it("falls back to text/plain and carries primary-selection location into the read request", () => {

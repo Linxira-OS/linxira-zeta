@@ -107,6 +107,26 @@ describe("attachment band pictures", () => {
 	});
 });
 
+describe("attachment band loading cards", () => {
+	test("a loading image card shows a spinner, Loading… and its progress, painted as a bar in the terminal", () => {
+		createRoot(dispose => {
+			const composer = new Composer();
+			const load = composer.beginAttachment(composer.chipLabel("image", 1), "[Image #1]", "image");
+			load.progress(0.5);
+			const band: JSXNode = ComposerChips({ composer });
+			if (!isUiNode(band)) throw new Error("the band is one node");
+			const [card] = (describeTree(band, staticEnvironment(currentTheme())) as NativeNode).c ?? [];
+			expect(card?.c?.map(child => child.k)).toEqual(["spinner", "text", "progress"]);
+			expect(card?.c?.[1]?.p).toMatchObject({ spans: [{ t: "Loading…" }] });
+			expect(card?.c?.[2]?.p).toMatchObject({ value: 0.5 });
+			const rows = paintNode(staticEnvironment(currentTheme()), band, 40).rows.join("\n");
+			expect(rows).toContain("Loading…");
+			expect(rows).toContain("━".repeat(5));
+			dispose();
+		});
+	});
+});
+
 describe("attachment band paste cards", () => {
 	test("a paste card names its kind and carries the full pasted text", () => {
 		createRoot(dispose => {
