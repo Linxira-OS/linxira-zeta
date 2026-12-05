@@ -47,6 +47,10 @@ export interface ImMessageIdentity {
 	readonly platform: string;
 	readonly instance?: string;
 	readonly chatId: string;
+	/** Cached conversation name (group title, channel/thread name), when known. */
+	readonly chatName?: string;
+	/** True when the platform reports the conversation as external/guest-owned. */
+	readonly chatExternal?: boolean;
 	readonly threadId?: string;
 	readonly senderId?: string;
 	readonly senderName?: string;
@@ -68,7 +72,10 @@ export function formatImUserInput(body: string, source: ImUserMessageMetadata): 
 	const platform = escapeHarnessTags(JSON.stringify(source.platform));
 	const instance = source.instance ? ` (${escapeHarnessTags(source.instance)})` : "";
 	const sentAt = escapeHarnessTags(source.sentAt);
-	const chat = source.chatId ? ` · chat ${escapeHarnessTags(source.chatId)}` : "";
+	const chatLabel = source.chatName
+		? `${escapeHarnessTags(JSON.stringify(source.chatName))} (${escapeHarnessTags(source.chatId)})`
+		: escapeHarnessTags(source.chatId);
+	const chat = source.chatId ? ` · chat ${chatLabel}` : "";
 	const thread = source.threadId ? ` · thread ${escapeHarnessTags(source.threadId)}` : "";
 	return prompt.render(imIncoming, {
 		sender,
@@ -125,6 +132,8 @@ function identityFromRecord(record: Record<string, unknown>): ImMessageIdentity 
 	const sentAt = optionalString(record, "sentAt");
 	if (!platform || !chatId || !messageId || !sentAt) return undefined;
 	const instance = optionalString(record, "instance");
+	const chatName = optionalString(record, "chatName");
+	const chatExternal = typeof record.chatExternal === "boolean" ? record.chatExternal : undefined;
 	const threadId = optionalString(record, "threadId");
 	const senderId = optionalString(record, "senderId");
 	const senderName = optionalString(record, "senderName");
@@ -134,6 +143,8 @@ function identityFromRecord(record: Record<string, unknown>): ImMessageIdentity 
 		messageId,
 		sentAt,
 		...(instance === undefined ? {} : { instance }),
+		...(chatName === undefined ? {} : { chatName }),
+		...(chatExternal === undefined ? {} : { chatExternal }),
 		...(threadId === undefined ? {} : { threadId }),
 		...(senderId === undefined ? {} : { senderId }),
 		...(senderName === undefined ? {} : { senderName }),
@@ -193,6 +204,8 @@ export interface BuildImUserMessageMetadataInput {
 	platform: string;
 	instance?: string;
 	chatId: string;
+	chatName?: string;
+	chatExternal?: boolean;
 	threadId?: string;
 	senderId?: string;
 	senderName?: string;
@@ -225,6 +238,8 @@ export function buildImUserMessageMetadata(input: BuildImUserMessageMetadataInpu
 		platform: input.platform,
 		...(input.instance === undefined ? {} : { instance: input.instance }),
 		chatId: input.chatId,
+		...(input.chatName ? { chatName: input.chatName } : {}),
+		...(input.chatExternal === undefined ? {} : { chatExternal: input.chatExternal }),
 		...(input.threadId === undefined ? {} : { threadId: input.threadId }),
 		...(input.senderId === undefined ? {} : { senderId: input.senderId }),
 		...(input.senderName === undefined ? {} : { senderName: input.senderName }),

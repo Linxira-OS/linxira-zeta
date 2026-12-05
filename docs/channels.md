@@ -38,7 +38,33 @@ own `allow.mode` (`allowlist`, the default, or `all`).
 `GET /api/channels/instances/<id>/conversations` reads the live adapter's
 identity and discovered entrances when the instance is running. A stopped
 instance returns `409`; an adapter without discovery returns an empty list with
-`supported: false`.
+`supported: false`. Discovery reads the adapter that the hosting process
+already runs:
+
+```json
+{
+	"instanceId": "fs-main",
+	"supported": true,
+	"identity": { "id": "ou-bot", "idType": "open_id", "isBot": true, "name": "Zeta" },
+	"conversations": [
+		{ "id": "oc-group-1", "kind": "group", "title": "Engineering", "external": false }
+	]
+}
+```
+
+There is intentionally no `zetacode channels discover` CLI action: a separate
+CLI process has no live adapter, and starting one there would open a second
+platform connection. Use the HTTP route against the running `serve`/desktop
+host, or the settings UI that already displays discovered entrances.
+
+Inbound messages carry the cached conversation name as `chatName` (and
+`chatExternal` when the platform reports an external/guest chat). Feishu fills
+these from `listConversations()` and bot-added events; Discord reuses the
+channel or thread name it already cached. An absent name only means the raw
+chat id stays the display label: adapters never add a per-message network call
+just to name a chat. The model sees `chat "Engineering" (oc-group-1)` in its IM
+envelope, and the same `chatName`/`chatExternal` fields are stored on the
+durable transcript entry.
 
 ## Local configuration and credentials
 
@@ -63,6 +89,14 @@ There is no automatic migration into the provider credential vault.
 `remote.imBindings` is the chat → conversation registry. One channel instance
 is one bot credential and must use that instance's `agentProfile`; several chat
 bindings of one bot are entrances of the same agent, never different agents.
+The first inbound message on an unbound chat is an auto-entrance: it creates
+that chat's binding from the instance's `agentProfile` and target, then
+materializes one conversation for the entrance. Repeating from the same
+chat/thread/sender reuses the same binding and conversation. A different group,
+channel, or thread is a new entrance of the same profile with its own
+conversation; it never becomes a second agent identity or inherits another
+entrance's transcript. The instance profile is the only agent identity in that
+path.
 Several instances of one platform may belong to one agent. Several bindings may
 name the same `sessionId` only when they also name the same typed target,
 `agentProfileId` and explicit model override; that is an explicit shared Agent
