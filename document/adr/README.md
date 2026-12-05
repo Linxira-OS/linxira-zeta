@@ -138,6 +138,7 @@ refactors. A refactor needs an ADR only when it changes one of the contracts abo
 | [0110](0110-tsp-surface-input.md) | Address Zeta Terminal input to the TSP surface | Accepted | 2026-12-02 | Extends [0109](0109-tsp-editor-sdk-boundary.md) | [Terminal UI](../../docs/tui.md), [TSP wire](../../packages/wire/src/tsp.ts) |
 | [0111](0111-tsp-surface-presentation.md) | Keep TSP page, transcript and theme ownership explicit | Accepted | 2026-12-03 | Extends [0109](0109-tsp-editor-sdk-boundary.md) and [0110](0110-tsp-surface-input.md) |
 | [0112](0112-peer-main-sessions-no-pm-leader.md) | Team collaboration is peer main-session messaging, not PM/Leader hierarchy | Accepted | 2026-12-04 | Clarifies [0091](0091-team-agent-roles-and-coordinator.md); supersedes PM/Leader/Secretary retention clauses of [0038](0038-two-lane-agent-hierarchy.md) | [Rooms](../super-agent-rooms.md), [Mesh](../../packages/coding-agent/src/mesh/), [Peer group chat](../peer-main-group-chat.md) |
+| [0113](0113-im-instance-agent-entrance.md) | One channel instance belongs to one agent; chats are discovered entrances | Accepted | 2026-12-05 | Extends [0061](0061-explicit-shared-im-conversation.md); establishes the Feishu/Discord reference adapter contract | [Channels](../../docs/channels.md), [IM config](../../packages/coding-agent/src/channels/im-config.ts), [Feishu adapter](../../packages/channels/src/feishu.ts), [Discord adapter](../../packages/channels/src/discord.ts) |
 
 ## File and numbering rules
 
