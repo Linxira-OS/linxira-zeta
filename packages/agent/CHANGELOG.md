@@ -1,5 +1,8 @@
 ## [Unreleased]
 
+### Changed
+
+- Kept package metadata and runtime contracts aligned with the Zetacode 1.5.22 release.
 ## [1.5.21] - 2026-12-03
 
 ### Added

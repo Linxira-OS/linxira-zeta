@@ -1,5 +1,13 @@
 ## [Unreleased]
 
+### Added
+
+- Slash commands accept a leading `、` or `／` from Chinese IMEs when it names a registered command; unknown aliases stay ordinary text.
+
+### Fixed
+
+- The board tool stays Team-only by default; `--tools board` or `xd://enable board` opts in.
+- MCP tool calls restart a session after a redeployed HTTP server answers 502/503.
 ## [1.5.21] - 2026-12-03
 
 - Zeta Terminal's terminal cog menu defaults **Agent rendering** to TUI and can opt into TSP from the same menu (new panes; the default path sets `PI_TUI_NATIVE=0`) and switches the interface language between English and 中文. A first run follows the system language. The packaged Terminal carries a matching `zetacode` and prefers it over PATH, so no npm uninstall is required.
