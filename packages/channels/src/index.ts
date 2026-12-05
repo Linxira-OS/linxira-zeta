@@ -297,6 +297,10 @@ export interface ChannelInboundContext {
 	userId?: string;
 	/** Display name the platform attached to the sender, when known. */
 	senderName?: string;
+	/** Cached human-readable conversation name, when the adapter knows one. */
+	chatName?: string;
+	/** True when the platform reports the conversation as external/guest-owned. */
+	chatExternal?: boolean;
 	/** Platform event time in epoch ms (falls back to receive time). */
 	sentAt?: number;
 	attachments?: readonly InboundAttachment[];
@@ -544,6 +548,8 @@ export async function startChannels(
 				...(message.threadId ? { threadId: message.threadId } : {}),
 				...(message.senderId ? { userId: message.senderId } : {}),
 				...(message.senderName ? { senderName: message.senderName } : {}),
+				...(message.chatName ? { chatName: message.chatName } : {}),
+				...(message.chatExternal === undefined ? {} : { chatExternal: message.chatExternal }),
 				...(message.ts !== undefined ? { sentAt: message.ts } : {}),
 				...(message.attachments && message.attachments.length > 0 ? { attachments: message.attachments } : {}),
 				...(message.replyToMessageId ? { replyToMessageId: message.replyToMessageId } : {}),
@@ -559,6 +565,8 @@ export async function startChannels(
 			...(message.threadId ? { threadId: message.threadId } : {}),
 			...(message.senderId ? { senderId: message.senderId } : {}),
 			...(message.senderName ? { senderName: message.senderName } : {}),
+			...(message.chatName ? { chatName: message.chatName } : {}),
+			...(message.chatExternal === undefined ? {} : { chatExternal: message.chatExternal }),
 			messageId: message.messageId ?? Snowflake.next(),
 			sentAt: new Date(message.ts ?? Date.now()).toISOString(),
 			...(message.attachments && message.attachments.length > 0

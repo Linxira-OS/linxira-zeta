@@ -182,6 +182,41 @@ describe("Feishu inbound events", () => {
 		expect(received[0]!.senderType).toBe("bot");
 	});
 
+	test("labels an inbound group from the cached chat directory", async () => {
+		const received: InboundMessage[] = [];
+		const chatMeta = new Map([["oc-chat-1", { name: "Engineering", external: true }]]);
+		await receiveFeishuMessage(
+			groupEvent("text", { text: "hello group" }),
+			inboundOptions(received, { groupMode: "all", chatMeta }),
+		);
+		expect(received).toHaveLength(1);
+		expect(received[0]).toMatchObject({
+			peer: "oc-chat-1",
+			chatName: "Engineering",
+			chatExternal: true,
+		});
+	});
+
+	test("does not label a p2p chat from cached group metadata", async () => {
+		const received: InboundMessage[] = [];
+		const chatMeta = new Map([["oc-chat-1", { name: "Engineering", external: true }]]);
+		await receiveFeishuMessage(event("text", { text: "hello dm" }), inboundOptions(received, { chatMeta }));
+		expect(received).toHaveLength(1);
+		expect(received[0]!.chatName).toBeUndefined();
+		expect(received[0]!.chatExternal).toBeUndefined();
+	});
+
+	test("omits chat labels when the group is not cached", async () => {
+		const received: InboundMessage[] = [];
+		await receiveFeishuMessage(
+			groupEvent("text", { text: "hello group" }),
+			inboundOptions(received, { groupMode: "all" }),
+		);
+		expect(received).toHaveLength(1);
+		expect(received[0]!.chatName).toBeUndefined();
+		expect(received[0]!.chatExternal).toBeUndefined();
+	});
+
 	test("preserves multiline text and sender attribution while removing bot mention gaps", async () => {
 		const received: InboundMessage[] = [];
 		await receiveFeishuMessage(

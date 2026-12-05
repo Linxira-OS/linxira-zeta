@@ -123,6 +123,10 @@ export interface ImDeliveryContext {
 	/** Platform message id used for provenance and dedupe. */
 	messageId?: string;
 	senderName?: string;
+	/** Cached conversation name from the adapter, when it knows one. */
+	chatName?: string;
+	/** True when the platform reports the conversation as external/guest-owned. */
+	chatExternal?: boolean;
 	sentAt?: number | string;
 	attachments?: readonly { name?: string; mimeType?: string; mime?: string; size?: number }[];
 }
@@ -204,6 +208,8 @@ export async function postImMessageToTeamRoom(options: {
 		...(options.context?.threadId ? { threadId: options.context.threadId } : {}),
 		...(options.context?.userId ? { senderId: options.context.userId } : {}),
 		...(options.context?.senderName ? { senderName: options.context.senderName } : {}),
+		...(options.context?.chatName ? { chatName: options.context.chatName } : {}),
+		...(options.context?.chatExternal === undefined ? {} : { chatExternal: options.context.chatExternal }),
 		messageId,
 		sentAt: options.context?.sentAt ?? Date.now(),
 		...(options.context?.attachments ? { attachments: options.context.attachments } : {}),
@@ -2616,6 +2622,8 @@ export class SessionRouter {
 			...(context.threadId ? { threadId: context.threadId } : {}),
 			...(context.userId ? { senderId: context.userId } : {}),
 			...(context.senderName ? { senderName: context.senderName } : {}),
+			...(context.chatName ? { chatName: context.chatName } : {}),
+			...(context.chatExternal === undefined ? {} : { chatExternal: context.chatExternal }),
 			messageId: context.messageId ?? fallbackMessageId,
 			sentAt: context.sentAt ?? fallbackTs,
 			...(context.attachments ? { attachments: context.attachments } : {}),

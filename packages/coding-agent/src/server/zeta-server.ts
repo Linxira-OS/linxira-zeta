@@ -1347,6 +1347,8 @@ export class ZetaServer {
 			...(context.threadId ? { threadId: context.threadId } : {}),
 			...(context.userId ? { senderId: context.userId } : {}),
 			...(context.senderName ? { senderName: context.senderName } : {}),
+			...(context.chatName ? { chatName: context.chatName } : {}),
+			...(context.chatExternal === undefined ? {} : { chatExternal: context.chatExternal }),
 			messageId: messageId ?? `${instanceId}:${peer}:${Date.now()}`,
 			sentAt: context.sentAt ?? Date.now(),
 			...(context.attachments ? { attachments: context.attachments } : {}),
