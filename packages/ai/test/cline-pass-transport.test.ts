@@ -359,12 +359,14 @@ describe("ClinePass OpenAI transport", () => {
 		const messages = payload.messages as Array<Record<string, unknown>>;
 		const wireAssistant = messages.find(message => message.role === "assistant");
 
-		expect(assistant.content).toContainEqual({
-			type: "thinking",
-			thinking: "Inspect the marker.",
-			thinkingSignature: "reasoning",
-			summary: false,
-		});
+		expect(assistant.content).toContainEqual(
+			expect.objectContaining({
+				type: "thinking",
+				thinking: "Inspect the marker.",
+				thinkingSignature: "reasoning",
+				summary: false,
+			}),
+		);
 		expect(wireAssistant?.tool_calls).toBeArray();
 		expect(wireAssistant?.reasoning).toBeUndefined();
 	});

@@ -63,6 +63,15 @@ function thinks(message: AssistantMessage): ThinkingContent[] {
 	return message.content.filter((b): b is ThinkingContent => b.type === "thinking");
 }
 
+/** Content compared by what the wire carried: a thinking block's measured `duration` is not wire content. */
+function withoutThinkingDuration(content: AssistantMessage["content"]): AssistantMessage["content"] {
+	return content.map(block => {
+		if (block.type !== "thinking") return block;
+		const { duration: _duration, ...rest } = block;
+		return rest;
+	});
+}
+
 type ToolSnapshot = {
 	type: "toolcall_start" | "toolcall_delta" | "toolcall_end";
 	id: string;
@@ -398,7 +407,7 @@ describe("wrapLeakedThinkingStream", () => {
 
 		const firstEnd = events.find(event => event.type === "thinking_end" && event.contentIndex === 0);
 		if (firstEnd?.type !== "thinking_end") throw new Error("Missing first projected thinking_end");
-		expect(firstEnd.partial.content[firstEnd.contentIndex]).toEqual({
+		expect(firstEnd.partial.content[firstEnd.contentIndex]).toMatchObject({
 			type: "thinking",
 			thinking: first.thinking,
 			thinkingSignature: firstSignature,
@@ -519,10 +528,9 @@ describe("wrapLeakedThinkingStream", () => {
 			inner.push({ type: "done", reason: "toolUse", message: terminal });
 		});
 
-		expect(result.content).toEqual(content);
+		expect(withoutThinkingDuration(result.content)).toEqual(content);
 		expect(result.content.slice(1, 3)).toEqual(serverBlocks);
 	});
-
 	it("preserves complete Anthropic tool-search history through the custom-endpoint projector", async () => {
 		const firstThinking: ThinkingContent = {
 			type: "thinking",
@@ -572,7 +580,7 @@ describe("wrapLeakedThinkingStream", () => {
 			inner.push({ type: "done", reason: "toolUse", message: terminal });
 		});
 
-		expect(result.content).toEqual(content);
+		expect(withoutThinkingDuration(result.content)).toEqual(content);
 	});
 
 	it("drops incomplete Anthropic web-search history instead of replaying orphan blocks", async () => {
@@ -767,7 +775,7 @@ describe("wrapLeakedThinkingStream", () => {
 			inner.push({ type: "done", reason: "stop", message: msg({ content }) });
 		});
 
-		expect(result.content).toEqual(content);
+		expect(withoutThinkingDuration(result.content)).toEqual(content);
 	});
 
 	it("keeps a text signature that arrives after the block's last delta", async () => {
@@ -1095,7 +1103,7 @@ describe("leaked thinking healing through stream()", () => {
 			},
 		).result();
 
-		expect(thinks(result)).toEqual([
+		expect(withoutThinkingDuration(thinks(result))).toEqual([
 			{
 				type: "thinking",
 				thinking: "Summary prefix summary tail",
