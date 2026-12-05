@@ -33,6 +33,18 @@
 
 | 分支 | 类别 | 内容 | 负责人 | 建立 | 何时删 |
 |---|---|---|---|---|---|
+| `research/upstream-tui-20261205` | research | OMP v19.3.0→v19.4.1/v19.4.4 TUI 变更调查与回迁候选；worktree `temp/upstream-tui-research` | agent | 2026-12-05 | 调查归档后删（删前记 SHA） |
+| `feat/tui-compaction-20261205` | feat | #338 活动分支压缩次数状态栏；worktree `temp/tui-compaction` | agent | 2026-12-05 | 并入 `main` 后删（删前记 SHA） |
+| `fix/tui-async-outcome-20261205` | fix | #339 后台任务真实状态/intent/exit code；worktree `temp/tui-async-outcome` | agent | 2026-12-05 | 并入 `main` 后删（删前记 SHA） |
+| `feat/tui-attachment-chips-20261205` | feat | #340 图片加载期间即时附件 chip；worktree `temp/tui-attachment-chips` | agent | 2026-12-05 | 并入 `main` 后删（删前记 SHA） |
+| `feat/mcp-elicitation-20261205` | feat | #341 MCP form elicitation 与 Decline/Cancel；worktree `temp/mcp-elicitation` | agent | 2026-12-05 | 并入 `main` 后删（删前记 SHA） |
+| `feat/fleet-surface-20261205` | feat | #342 fleet tray/thread/tape/wait console；worktree `temp/fleet-surface` | agent | 2026-12-05 | 并入 `main` 后删（删前记 SHA） |
+| `feat/tui-read-gallery-20261205` | feat | #343 read 图片 gallery 与文件回退；worktree `temp/tui-read-gallery` | agent | 2026-12-05 | 并入 `main` 后删（删前记 SHA） |
+| `fix/tui-resume-timings-20261205` | fix | #344 resume 后工具/思考耗时；worktree `temp/tui-resume-timings` | agent | 2026-12-05 | 并入 `main` 后删（删前记 SHA） |
+| `fix/tui-working-intent-20261205` | fix | #345 working row 保留最后工具 intent；worktree `temp/tui-working-intent` | agent | 2026-12-05 | 并入 `main` 后删（删前记 SHA） |
+| `feat/dreaming-core-20261205` | feat | Dreaming 设置门禁、journal、宿主侧无会话 runner；worktree `temp/dreaming-core` | agent | 2026-12-05 | 并入 `main` 后删（删前记 SHA） |
+| `feat/dreaming-naming-20261205` | feat | 伴生模式中文命名、Dreaming/凝练/演化边界与 i18n/docs；worktree `temp/dreaming-naming` | agent | 2026-12-05 | 并入 `main` 后删（删前记 SHA） |
+| `feat/dreaming-mnemopi-20261205` | feat | Mnemopi DreamStore 适配与 dream 操作执行；worktree `temp/dreaming-mnemopi` | agent | 2026-12-05 | 并入 `main` 后删（删前记 SHA） |
 | `sync/omp-release/v19.1.0` | sync | OMP `v19.1.0` 真 merge；tip `8a92b497ceaa`；已合入 `main` | main | 2026-11-23 | 已并入 `main`；保留作恢复引用，删除前记 SHA |
 | `sync/omp-release/v19.2.0` | merge | OMP `v19.2.0` 真 merge（`cc12f580c58`，父 `c1deb382dcd` + `5c5ecb16fa4`）；本地已合入 `main`（`8c6a566ad1`）；worktree `temp/sync-19.2` | main | 2026-11-25 | 远端推送待补对象；删除前记 SHA |
 | `sync/omp-release/v19.0.0` | sync | OMP v19.0.0 真 merge；worktree `temp/omp-v19.0.0`，tip `579992ddd2e`；PR #325 | main | 2026-11-19 | 用户合并/关闭后删，删前记 SHA |
