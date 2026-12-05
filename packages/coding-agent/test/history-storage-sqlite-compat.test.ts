@@ -1,8 +1,9 @@
 import { Database } from "bun:sqlite";
 import { afterEach, beforeEach, expect, it, vi } from "bun:test";
 import * as fs from "node:fs";
+import * as path from "node:path";
 import { HistoryStorage } from "@linxiraos/zeta/session/history-storage";
-import { TempDir } from "@linxiraos/pi-utils";
+import { logger, TempDir } from "@linxiraos/pi-utils";
 import { readTableSql } from "./helpers/sqlite-inspect";
 
 const LEGACY_TIMESTAMP = 1_700_000_000;
@@ -15,6 +16,7 @@ beforeEach(() => {
 
 afterEach(async () => {
 	HistoryStorage.close();
+	vi.restoreAllMocks();
 	if (tempDir) {
 		await Bun.sleep(0);
 		await tempDir.remove().catch(() => {});
@@ -318,4 +320,113 @@ INSERT INTO session_recaps (session_id, cwd, recap, created_at) VALUES ('session
 	} finally {
 		db.close();
 	}
+});
+
+/** Main-file quarantine copies made for `history.db`; sidecar copies share the prefix. */
+function quarantineMainFiles(dir: string): string[] {
+	return fs
+		.readdirSync(dir)
+		.filter(name => /^history\.db\.corrupt-[^/]+$/.test(name) && !/-(?:wal|shm|journal)$/.test(name));
+}
+
+/**
+ * Corrupts the FTS5 data root page of the live store at `dbPath`. The extra
+ * connection folds the WAL into the main file first, which also drops the live
+ * connection's cached pages, so its next transaction reads the damaged page
+ * and fails with SQLITE_CORRUPT.
+ */
+function corruptFtsRootPage(dbPath: string): void {
+	const reader = new Database(dbPath);
+	try {
+		reader.run("PRAGMA busy_timeout = 5000");
+		reader.run("PRAGMA wal_checkpoint(TRUNCATE)");
+		const pageSize = reader.query<{ page_size: number }, []>("PRAGMA page_size").get()!.page_size;
+		const root = reader
+			.query<{ rootpage: number }, []>("SELECT rootpage FROM sqlite_schema WHERE name = 'history_fts_data'")
+			.get();
+		if (!root) throw new Error("history_fts_data is missing");
+		const file = fs.openSync(dbPath, "r+");
+		try {
+			// Invalid b-tree page type; the history table's own pages stay readable.
+			fs.writeSync(file, Buffer.from([0xff]), 0, 1, (root.rootpage - 1) * pageSize);
+		} finally {
+			fs.closeSync(file);
+		}
+	} finally {
+		reader.close();
+	}
+}
+
+it("repairs a store corrupted after open, salvaging prompts and rebuilding search", async () => {
+	tempDir = TempDir.createSync("@omp-history-storage-write-repair-");
+	const dbPath = tempDir.join("history.db");
+	vi.spyOn(logger, "error").mockImplementation(() => {});
+	const storage = HistoryStorage.open(dbPath);
+
+	await storage.add("first prompt", "/projects/one", "session-one");
+	const seed = new Database(dbPath);
+	try {
+		seed.run(`
+CREATE TABLE session_titles (session_id TEXT PRIMARY KEY, title TEXT NOT NULL, updated_at INTEGER NOT NULL);
+CREATE TABLE session_recaps (id INTEGER PRIMARY KEY AUTOINCREMENT, session_id TEXT NOT NULL, cwd TEXT NOT NULL, recap TEXT NOT NULL, created_at INTEGER NOT NULL);
+INSERT INTO session_titles VALUES ('session-one', 'First title', 1700000000);
+INSERT INTO session_recaps (session_id, cwd, recap, created_at) VALUES ('session-one', '/projects/one', 'First recap', 1700000000);
+		`);
+	} finally {
+		seed.close();
+	}
+	corruptFtsRootPage(dbPath);
+	await storage.add("second prompt", "/projects/two", "session-two");
+
+	expect(storage.getRecent(10).map(entry => entry.prompt)).toEqual(["second prompt", "first prompt"]);
+	expect(storage.search("first", 10).map(entry => entry.prompt)).toEqual(["first prompt"]);
+	expect(storage.search("second", 10).map(entry => entry.prompt)).toEqual(["second prompt"]);
+	expect(quarantineMainFiles(tempDir.path())).toHaveLength(1);
+
+	// The repaired store is durable, not just usable through the reopened handle.
+	HistoryStorage.close();
+	const reopened = HistoryStorage.open(dbPath);
+	expect(reopened.getRecent(10).map(entry => entry.prompt)).toEqual(["second prompt", "first prompt"]);
+	expect(reopened.search("first", 10).map(entry => entry.prompt)).toEqual(["first prompt"]);
+	const db = new Database(dbPath, { readonly: true });
+	try {
+		expect(db.query<{ quick_check: string }, []>("PRAGMA quick_check").get()?.quick_check).toBe("ok");
+		expect(db.query("SELECT session_id, title FROM session_titles").all()).toEqual([
+			{ session_id: "session-one", title: "First title" },
+		]);
+		expect(db.query("SELECT session_id, cwd, recap FROM session_recaps").all()).toEqual([
+			{ session_id: "session-one", cwd: "/projects/one", recap: "First recap" },
+		]);
+	} finally {
+		db.close();
+	}
+});
+
+it("does not accumulate quarantine copies when the damaged file cannot be unlinked", async () => {
+	tempDir = TempDir.createSync("@omp-history-storage-unlink-failure-");
+	const dbPath = tempDir.join("history.db");
+	vi.spyOn(logger, "error").mockImplementation(() => {});
+	const storage = HistoryStorage.open(dbPath);
+
+	await storage.add("first prompt", "/projects/one", "session-one");
+	corruptFtsRootPage(dbPath);
+
+	const unlink = fs.unlinkSync.bind(fs);
+	const unlinkSpy = vi.spyOn(fs, "unlinkSync").mockImplementation(file => {
+		if (path.resolve(String(file)) === path.resolve(dbPath)) {
+			throw Object.assign(new Error("file is locked"), { code: "EBUSY" });
+		}
+		return unlink(file);
+	});
+	try {
+		// Both writes fail to quarantine; each must clean up its own full copy.
+		await storage.add("second prompt", "/projects/two", "session-two");
+		await storage.add("third prompt", "/projects/three", "session-three");
+	} finally {
+		unlinkSpy.mockRestore();
+	}
+
+	expect(quarantineMainFiles(tempDir.path())).toEqual([]);
+	// The instance stayed usable on the existing file instead of dying with the closed handle.
+	expect(storage.getRecent(10).map(entry => entry.prompt)).toEqual(["first prompt"]);
 });

@@ -236,24 +236,54 @@ function openOnce<T>(dbPath: string, initialize: (db: Database) => T, options: S
 	}
 }
 
+/**
+ * Removes the backup files of a quarantine attempt that could not complete.
+ * The original store is still at its own path, so the copies are redundant;
+ * leaving them would accumulate one full duplicate per failed repair.
+ */
+function discardQuarantineCopies(backupPath: string, suffixes: readonly string[]): void {
+	for (const suffix of suffixes) {
+		try {
+			fs.unlinkSync(`${backupPath}${suffix}`);
+		} catch (error) {
+			if (!isEnoent(error)) {
+				logger.warn("Failed to remove an abandoned SQLite quarantine copy", {
+					path: `${backupPath}${suffix}`,
+					error: String(error),
+				});
+			}
+		}
+	}
+}
+
 function quarantineCorruptSqliteStore(dbPath: string, db: Database | undefined): string {
 	const backupPath = `${dbPath}.corrupt-${Date.now()}-${crypto.randomUUID()}`;
 	const preserved: string[] = [];
 	// Closing a failed WAL connection can truncate its WAL. Copy evidence
 	// before closing, and remove originals only after every copy succeeds.
-	for (const suffix of SQLITE_STORE_SUFFIXES) {
-		try {
-			fs.chmodSync(`${dbPath}${suffix}`, 0o600);
-			fs.copyFileSync(`${dbPath}${suffix}`, `${backupPath}${suffix}`, fs.constants.COPYFILE_EXCL);
-			preserved.push(suffix);
-		} catch (error) {
-			if (isEnoent(error) && suffix !== "") continue;
-			throw error;
+	try {
+		for (const suffix of SQLITE_STORE_SUFFIXES) {
+			try {
+				fs.chmodSync(`${dbPath}${suffix}`, 0o600);
+				fs.copyFileSync(`${dbPath}${suffix}`, `${backupPath}${suffix}`, fs.constants.COPYFILE_EXCL);
+				preserved.push(suffix);
+			} catch (error) {
+				if (isEnoent(error) && suffix !== "") continue;
+				throw error;
+			}
 		}
+	} catch (error) {
+		discardQuarantineCopies(backupPath, preserved);
+		throw error;
 	}
 	const releases = quarantineReleases.get(corruptHandleKey(dbPath));
 	if (releases) for (const release of releases) release();
-	db?.close();
+	try {
+		db?.close();
+	} catch (error) {
+		discardQuarantineCopies(backupPath, preserved);
+		throw error;
+	}
 	// Only Windows refuses to unlink a file another handle still holds. Elsewhere
 	// each peer must keep its own handle until it closes it after adopting the
 	// replacement; closing it here races the peer's recovery on POSIX.
@@ -272,10 +302,14 @@ function quarantineCorruptSqliteStore(dbPath: string, db: Database | undefined):
 			}
 		}
 	} catch (error) {
+		// Keep a copy only where the original could not be put back; every
+		// other backup is redundant and would accumulate across failed repairs.
+		const unrecovered = new Set<string>();
 		for (const suffix of removed) {
 			try {
 				fs.copyFileSync(`${backupPath}${suffix}`, `${dbPath}${suffix}`, fs.constants.COPYFILE_EXCL);
 			} catch (rollbackError) {
+				unrecovered.add(suffix);
 				logger.error("SQLite quarantine rollback failed; original preserved at backup path", {
 					path: `${dbPath}${suffix}`,
 					backupPath: `${backupPath}${suffix}`,
@@ -283,6 +317,10 @@ function quarantineCorruptSqliteStore(dbPath: string, db: Database | undefined):
 				});
 			}
 		}
+		discardQuarantineCopies(
+			backupPath,
+			preserved.filter(suffix => !unrecovered.has(suffix)),
+		);
 		throw error;
 	}
 	return backupPath;
