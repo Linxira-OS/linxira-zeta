@@ -39,6 +39,55 @@ export type FeishuInboundHandler = (message: InboundMessage) => void;
 /** Default group behaviour: answer only when the bot is mentioned/replied to. */
 export type FeishuGroupMode = "mention" | "all";
 
+/** Bot identity returned by `/open-apis/bot/v3/info`. */
+export interface FeishuBotIdentity {
+	/** Bot `open_id`; the id used for @mention checks. */
+	openId: string;
+	/** Application display name (`app_name`). */
+	name?: string;
+	/** Application avatar URL. */
+	avatarUrl?: string;
+	/** Raw `activate_status` (0–6, `2` = enabled). */
+	activateStatus?: number;
+	/** True when `activate_status` is `2` (enabled). */
+	activated: boolean;
+}
+
+/** One group conversation from the Feishu chat directory. */
+export interface FeishuConversation {
+	chatId: string;
+	name?: string;
+	description?: string;
+	external?: boolean;
+	/** `normal`, `dissolved` or `dissolved_save`. */
+	chatStatus?: string;
+	ownerId?: string;
+	ownerIdType?: string;
+}
+
+/** Bot lifecycle direction reported by `im.chat.member.bot.*`. */
+export type FeishuBotMembershipAction = "joined" | "left";
+
+/** Event payload shared by `im.chat.member.bot.added_v1` / `deleted_v1`. */
+export interface FeishuBotMembershipEvent {
+	chat_id?: string;
+	operator_id?: { union_id?: string; user_id?: string; open_id?: string };
+	external?: boolean;
+	name?: string;
+}
+
+/** Normalized bot join/leave notification. */
+export interface FeishuBotMembership {
+	action: FeishuBotMembershipAction;
+	chatId: string;
+	name?: string;
+	external?: boolean;
+	/** Operator `open_id`, falling back to `user_id` / `union_id`. */
+	operatorId?: string;
+}
+
+export type FeishuBotMembershipHandler = (membership: FeishuBotMembership) => void;
+
 export interface FeishuChannelOptions {
 	instanceId?: string;
 	appId: string;
@@ -56,6 +105,11 @@ export interface FeishuChannelOptions {
 	groupMode?: FeishuGroupMode;
 	/** Deliver messages authored by other bots. Default false. */
 	respondToBots?: boolean;
+	/**
+	 * Bot join/leave notifications (`im.chat.member.bot.*`). Absent means the
+	 * events are not registered, so existing callers keep their behaviour.
+	 */
+	onBotMembership?: FeishuBotMembershipHandler;
 	/** Bot `open_id`; normally resolved from `/open-apis/bot/v3/info` on first use. */
 	botOpenId?: string;
 	/** Test seam: use an already-built SDK client for send/receive paths. */
@@ -736,6 +790,27 @@ function repliedToBot(
 	return isOwnSender(target, botOpenId, botAppId);
 }
 
+/**
+ * Normalize one `im.chat.member.bot.*` event. The event includes the group
+ * name, external flag and the operator, so no extra chat fetch is needed.
+ */
+export function receiveFeishuBotMembership(
+	action: FeishuBotMembershipAction,
+	data: FeishuBotMembershipEvent,
+	onMembership: FeishuBotMembershipHandler,
+): void {
+	const chatId = data.chat_id;
+	if (typeof chatId !== "string" || chatId === "") return;
+	const operatorId = data.operator_id?.open_id ?? data.operator_id?.user_id ?? data.operator_id?.union_id;
+	onMembership({
+		action,
+		chatId,
+		...(typeof data.name === "string" && data.name !== "" ? { name: data.name } : {}),
+		...(typeof data.external === "boolean" ? { external: data.external } : {}),
+		...(typeof operatorId === "string" && operatorId !== "" ? { operatorId } : {}),
+	});
+}
+
 /** Decode the event and persist authenticated media before publishing the inbound message. */
 export async function receiveFeishuMessage(data: FeishuMessageEvent, options: FeishuInboundOptions): Promise<void> {
 	const message = data.message;
@@ -1020,6 +1095,43 @@ export async function sendFeishuText(
 	}
 }
 
+interface FeishuBotInfoResponse {
+	code?: number;
+	msg?: string;
+	bot?: {
+		open_id?: string;
+		app_name?: string;
+		avatar_url?: string;
+		activate_status?: number;
+	};
+}
+
+interface FeishuChatItem {
+	chat_id?: string;
+	name?: string;
+	description?: string;
+	external?: boolean;
+	chat_status?: string;
+	owner_id?: string;
+	owner_id_type?: string;
+}
+
+function feishuConversation(item: FeishuChatItem, fallbackChatId?: string): FeishuConversation | undefined {
+	const chatId = typeof item.chat_id === "string" && item.chat_id !== "" ? item.chat_id : fallbackChatId;
+	if (!chatId) return undefined;
+	return {
+		chatId,
+		...(typeof item.name === "string" && item.name !== "" ? { name: item.name } : {}),
+		...(typeof item.description === "string" && item.description !== "" ? { description: item.description } : {}),
+		...(typeof item.external === "boolean" ? { external: item.external } : {}),
+		...(typeof item.chat_status === "string" && item.chat_status !== "" ? { chatStatus: item.chat_status } : {}),
+		...(typeof item.owner_id === "string" && item.owner_id !== "" ? { ownerId: item.owner_id } : {}),
+		...(typeof item.owner_id_type === "string" && item.owner_id_type !== ""
+			? { ownerIdType: item.owner_id_type }
+			: {}),
+	};
+}
+
 export class FeishuChannel implements ChatChannel {
 	readonly id: string;
 	readonly platform = "feishu" as const;
@@ -1037,12 +1149,95 @@ export class FeishuChannel implements ChatChannel {
 	#startPromise: Promise<void> | null = null;
 	#botOpenId: string | undefined;
 	#botOpenIdPromise: Promise<string | undefined> | null = null;
+	#identity: FeishuBotIdentity | null = null;
+	#identityPromise: Promise<FeishuBotIdentity> | null = null;
 
 	constructor(options: FeishuChannelOptions) {
 		this.id = options.instanceId ?? "feishu";
 		this.#options = options;
 		this.#onMessage = options.onMessage;
 		this.#client = options.client ?? null;
+	}
+
+	/**
+	 * Resolve the bot identity from `/open-apis/bot/v3/info`. Cached until the
+	 * connection stops, so @mention checks and directory lookups share one call.
+	 */
+	async getIdentity(): Promise<FeishuBotIdentity> {
+		if (this.#identity) return this.#identity;
+		if (!this.#identityPromise) {
+			const client = this.#requireClient();
+			this.#identityPromise = client
+				.request<FeishuBotInfoResponse>({ url: "/open-apis/bot/v3/info", method: "GET" })
+				.then(result => {
+					if (typeof result?.code === "number" && result.code !== 0) {
+						throw new Error(`Feishu bot info failed: code=${String(result.code)} msg=${result.msg ?? ""}`);
+					}
+					const bot = result?.bot;
+					const openId = typeof bot?.open_id === "string" ? bot.open_id : "";
+					if (openId === "") throw new Error("Feishu bot info returned no open_id");
+					const activateStatus = typeof bot?.activate_status === "number" ? bot.activate_status : undefined;
+					const identity: FeishuBotIdentity = {
+						openId,
+						...(typeof bot?.app_name === "string" && bot.app_name !== "" ? { name: bot.app_name } : {}),
+						...(typeof bot?.avatar_url === "string" && bot.avatar_url !== ""
+							? { avatarUrl: bot.avatar_url }
+							: {}),
+						...(activateStatus === undefined ? {} : { activateStatus }),
+						activated: activateStatus === 2,
+					};
+					this.#identity = identity;
+					if (this.#botOpenId === undefined) this.#botOpenId = openId;
+					return identity;
+				})
+				.catch(error => {
+					this.#identityPromise = null;
+					throw error;
+				});
+		}
+		return this.#identityPromise;
+	}
+
+	/** List every group the bot belongs to; Feishu's endpoint excludes p2p chats. */
+	async listConversations(): Promise<FeishuConversation[]> {
+		const client = this.#requireClient();
+		const conversations: FeishuConversation[] = [];
+		let pageToken: string | undefined;
+		for (;;) {
+			const result = await client.im.chat.list({
+				params: {
+					user_id_type: "open_id",
+					page_size: 100,
+					...(pageToken === undefined ? {} : { page_token: pageToken }),
+				},
+			});
+			if (result.code !== 0) {
+				throw new Error(`Feishu chat list failed: code=${String(result.code)} msg=${result.msg ?? ""}`);
+			}
+			for (const item of result.data?.items ?? []) {
+				const conversation = feishuConversation(item);
+				if (conversation) conversations.push(conversation);
+			}
+			const next = result.data?.page_token;
+			if (result.data?.has_more !== true || typeof next !== "string" || next === "" || next === pageToken) break;
+			pageToken = next;
+		}
+		return conversations;
+	}
+
+	/** Fetch one group chat's current metadata through `im.chat.get`. */
+	async getConversation(chatId: string): Promise<FeishuConversation> {
+		const client = this.#requireClient();
+		const result = await client.im.chat.get({
+			path: { chat_id: chatId },
+			params: { user_id_type: "open_id" },
+		});
+		if (result.code !== 0) {
+			throw new Error(`Feishu chat get failed: code=${String(result.code)} msg=${result.msg ?? ""}`);
+		}
+		const conversation = feishuConversation({ ...result.data, chat_id: chatId });
+		if (!conversation) throw new Error(`Feishu chat get returned no data for ${chatId}`);
+		return conversation;
 	}
 
 	#sdkDomain(): Lark.Domain {
@@ -1058,6 +1253,8 @@ export class FeishuChannel implements ChatChannel {
 
 	async #connect(): Promise<void> {
 		const { appId, appSecret } = this.#options;
+		this.#identity = null;
+		this.#identityPromise = null;
 		this.#client = new Lark.Client({
 			appId,
 			appSecret,
@@ -1089,6 +1286,15 @@ export class FeishuChannel implements ChatChannel {
 			},
 			bot_p2p_chat_entered: (data: FeishuP2pEnteredData) => this.#onP2pEntered(data),
 		});
+		const onBotMembership = this.#options.onBotMembership;
+		if (onBotMembership) {
+			dispatcher.register({
+				"im.chat.member.bot.added_v1": (data: FeishuBotMembershipEvent) =>
+					this.#notifyBotMembership("joined", data, onBotMembership),
+				"im.chat.member.bot.deleted_v1": (data: FeishuBotMembershipEvent) =>
+					this.#notifyBotMembership("left", data, onBotMembership),
+			});
+		}
 
 		const ws = new Lark.WSClient({
 			appId,
@@ -1121,25 +1327,19 @@ export class FeishuChannel implements ChatChannel {
 		this.#client = this.#options.client ?? null;
 		this.#startPromise = null;
 		this.#botOpenIdPromise = null;
+		this.#identity = null;
+		this.#identityPromise = null;
 	}
 
 	/** Resolve the bot's own open_id for @mention checks; cached per session. */
-	async #resolveBotOpenId(client: Lark.Client): Promise<string | undefined> {
+	async #resolveBotOpenId(): Promise<string | undefined> {
 		if (this.#options.botOpenId) return this.#options.botOpenId;
 		if (this.#botOpenId !== undefined) return this.#botOpenId || undefined;
 		if (!this.#botOpenIdPromise) {
-			this.#botOpenIdPromise = client
-				.request<{ bot?: { open_id?: string } }>({
-					url: "/open-apis/bot/v3/info",
-					method: "GET",
-				})
-				.then(result => {
-					const id = result?.bot?.open_id;
-					this.#botOpenId = typeof id === "string" && id !== "" ? id : "";
-					if (this.#botOpenId === "") {
-						logger.warn("Feishu bot identity lookup returned no open_id");
-					}
-					return this.#botOpenId || undefined;
+			this.#botOpenIdPromise = this.getIdentity()
+				.then(identity => {
+					this.#botOpenId = identity.openId;
+					return identity.openId;
 				})
 				.catch(error => {
 					// Policy still works when the app only receives @mentions, but an
@@ -1154,9 +1354,24 @@ export class FeishuChannel implements ChatChannel {
 		return this.#botOpenIdPromise;
 	}
 
+	#notifyBotMembership(
+		action: FeishuBotMembershipAction,
+		data: FeishuBotMembershipEvent,
+		handler: FeishuBotMembershipHandler,
+	): void {
+		try {
+			receiveFeishuBotMembership(action, data, handler);
+		} catch (error) {
+			logger.warn("Feishu bot membership callback failed", {
+				action,
+				error: error instanceof Error ? error.message : String(error),
+			});
+		}
+	}
+
 	async #onEvent(data: FeishuMessageEvent): Promise<void> {
 		const client = this.#requireClient();
-		const botOpenId = await this.#resolveBotOpenId(client);
+		const botOpenId = await this.#resolveBotOpenId();
 		await receiveFeishuMessage(data, {
 			onMessage: message => {
 				if (this.#client === client) this.#onMessage(message);
