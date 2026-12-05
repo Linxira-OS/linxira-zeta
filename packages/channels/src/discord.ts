@@ -46,6 +46,7 @@
  */
 
 import { logger } from "@linxiraos/pi-utils";
+import type { ChannelConversation, ChannelIdentity } from "./adapter";
 import {
 	DEFAULT_MAX_ATTACHMENT_BYTES,
 	DEFAULT_MAX_ATTACHMENTS_PER_MESSAGE,
@@ -72,7 +73,11 @@ export type DiscordInboundHandler = (message: InboundMessage) => void;
  * The bot account behind one Discord instance. Shaped so a future channel-wide
  * identity contract can adopt it without changing the adapter.
  */
-export interface DiscordIdentity {
+export interface DiscordIdentity extends ChannelIdentity {
+	/** Contract id: the bot user id. */
+	id: string;
+	idType: "user_id";
+	isBot: true;
 	platform: "discord";
 	/** Channel instance id, not the bot user id. */
 	instanceId: string;
@@ -86,11 +91,16 @@ export interface DiscordIdentity {
 }
 
 /** One guild channel or thread the adapter has seen. */
-export interface DiscordConversation {
+export interface DiscordConversation extends ChannelConversation {
+	/** Contract id: the Discord channel id. */
+	id: string;
+	/** Contract surface kind: guild channel or thread. */
+	kind: "channel" | "thread";
 	guildId: string;
 	/** Discord channel id; a thread reports its own id here. */
 	channelId: string;
-	kind: DiscordConversationKind;
+	/** Discord-specific channel surface (text, voice, forum, …). */
+	surface: DiscordConversationKind;
 	name?: string;
 	/** Parent channel for a thread, or a channel's category when Discord reported one. */
 	parentId?: string;
@@ -285,8 +295,8 @@ function compareConversations(left: DiscordConversation, right: DiscordConversat
 	return left.channelId < right.channelId ? -1 : left.channelId > right.channelId ? 1 : 0;
 }
 
-/** Map a Discord channel type to the semantic kind reported by the adapter. */
-function conversationKind(type: number | undefined): DiscordConversationKind {
+/** Map a Discord channel type to the platform surface reported by the adapter. */
+function conversationSurface(type: number | undefined): DiscordConversationKind {
 	switch (type) {
 		case 0:
 			return "text";
@@ -472,6 +482,9 @@ export class DiscordChannel implements ChatChannel {
 		const applicationId = this.#applicationId || text(payload?.application_id);
 		if (applicationId !== "") this.#applicationId = applicationId;
 		return {
+			id: userId,
+			idType: "user_id",
+			isBot: true,
 			platform: "discord",
 			instanceId: this.id,
 			userId,
@@ -516,13 +529,17 @@ export class DiscordChannel implements ChatChannel {
 			if (info.guildId === undefined || info.guildId === "") continue;
 			if (info.type === 4 || info.type === 14) continue;
 			if (options.guildId !== undefined && info.guildId !== options.guildId) continue;
+			const isThread = isThreadChannelType(info.type);
 			conversations.push({
+				id: info.id,
+				kind: isThread ? "thread" : "channel",
 				guildId: info.guildId,
 				channelId: info.id,
-				kind: conversationKind(info.type),
-				...(info.name === undefined ? {} : { name: info.name }),
+				surface: conversationSurface(info.type),
+				external: false,
+				...(info.name === undefined ? {} : { name: info.name, title: info.name }),
 				...(info.parentId === undefined ? {} : { parentId: info.parentId }),
-				isThread: isThreadChannelType(info.type),
+				isThread,
 			});
 		}
 		conversations.sort(compareConversations);

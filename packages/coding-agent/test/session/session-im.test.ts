@@ -21,6 +21,8 @@ describe("formatImUserInput", () => {
 		const text = formatImUserInput("hello", metadata());
 		expect(text).toContain("at 2026-12-04T14:03:22.000Z");
 		expect(text).toContain('"Alice"');
+		expect(text).toContain("via \"feishu\" (fs)");
+		expect(text).toContain("chat oc-chat");
 		expect(text).toContain("hello");
 	});
 

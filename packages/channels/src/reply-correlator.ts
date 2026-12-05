@@ -179,6 +179,11 @@ export class ReplyCorrelator {
 		return true;
 	}
 
+	/** Chat targets claimed by the currently open wake turn, in delivery order. */
+	activeChatTargets(): readonly ChatReplyTarget[] {
+		return (this.#active ?? []).flatMap(entry => (entry.target.kind === "chat" ? [entry.target] : []));
+	}
+
 	/** Pending replies still waiting for a turn. */
 	get pendingCount(): number {
 		return this.#pending.size;

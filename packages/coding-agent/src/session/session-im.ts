@@ -66,9 +66,11 @@ export interface ImUserMessageMetadata extends ImMessageIdentity {
 export function formatImUserInput(body: string, source: ImUserMessageMetadata): string {
 	const sender = escapeHarnessTags(JSON.stringify(source.senderName ?? source.senderId ?? "Unknown sender"));
 	const platform = escapeHarnessTags(JSON.stringify(source.platform));
+	const instance = source.instance ? ` (${escapeHarnessTags(source.instance)})` : "";
 	const sentAt = escapeHarnessTags(source.sentAt);
+	const chat = source.chatId ? ` · chat ${escapeHarnessTags(source.chatId)}` : "";
 	const thread = source.threadId ? ` · thread ${escapeHarnessTags(source.threadId)}` : "";
-	return prompt.render(imIncoming, { sender, platform, sentAt, thread, body: escapeHarnessTags(body) });
+	return prompt.render(imIncoming, { sender, platform, instance, sentAt, chat, thread, body: escapeHarnessTags(body) });
 }
 
 /** Metadata on an assistant entry that answers an IM message. */

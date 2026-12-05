@@ -18,9 +18,13 @@ export interface PeerIdentity {
 	allowKeys?: readonly string[];
 }
 
+export type ChannelAdmissionMode = "allowlist" | "all";
+
 export interface ChannelAllowRule {
 	peers: readonly string[];
 	users?: readonly string[];
+	/** `all` admits every chat the platform delivers; platform membership is the gate. */
+	mode?: ChannelAdmissionMode;
 }
 
 export interface ChannelAllowlists {
@@ -35,6 +39,7 @@ export function isAllowlistEmpty(
 ): boolean {
 	const rule = allow.perInstance[instanceId];
 	if (!rule) return true;
+	if (rule.mode === "all") return false;
 	if (rule.peers.length > 0) return false;
 	// QQ direct messages are authorized by allowedUsers, so a users-only rule is
 	// a real allowlist even when no group/channel peer is listed.
@@ -50,6 +55,7 @@ export function isPeerAllowedFor(
 ): boolean {
 	const rule = allow?.perInstance?.[instanceId];
 	if (!rule) return false;
+	if (rule.mode === "all") return true;
 	const keys = new Set<string>([identity.peer, ...(identity.allowKeys ?? [])]);
 	const users = rule.users ?? [];
 	// QQ's user list scopes direct messages; group conversations are governed by

@@ -21,6 +21,13 @@ describe("instance allowlist", () => {
 		expect(isPeerAllowedFor("discord-home", { peer: "c2" }, allow)).toBe(true);
 	});
 
+	test("all mode admits platform-delivered chats without a peer list", () => {
+		const allow = { perInstance: { "feishu-main": { peers: [], mode: "all" as const } } };
+		expect(isAllowlistEmpty("feishu-main", allow)).toBe(false);
+		expect(isPeerAllowedFor("feishu-main", { peer: "oc-new-group" }, allow)).toBe(true);
+		expect(isPeerAllowedFor("feishu-other", { peer: "oc-new-group" }, allow)).toBe(false);
+	});
+
 	test("matches the peer and extra allow keys", () => {
 		const allow = { perInstance: { "discord-work": { peers: ["guild:g1"] } } };
 		expect(isPeerAllowedFor("discord-work", { peer: "c9", allowKeys: ["c9", "guild:g1"] }, allow)).toBe(true);

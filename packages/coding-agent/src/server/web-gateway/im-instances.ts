@@ -12,7 +12,9 @@ import { logger } from "@linxiraos/pi-utils";
 import {
 	CHANNEL_PLATFORM_CAPABILITIES,
 	getChannelStatus,
+	getChannelIdentity,
 	getPendingWechatQr,
+	listChannelConversations,
 	triggerRestartChannels,
 	triggerWechatReconnect,
 	triggerWechatUnbind,
@@ -378,6 +380,29 @@ export async function handleChannelsStatus(): Promise<Response> {
 			instances: getChannelStatus().map(status => status.id),
 		},
 	});
+}
+
+export async function handleChannelInstanceConversations(instanceId: string): Promise<Response> {
+	const webConfig = await WebConfig.shared();
+	if (!webConfig.getChannelInstance(instanceId)) return json({ error: "Unknown channel instance" }, 404);
+	try {
+		const [identity, conversations] = await Promise.all([
+			getChannelIdentity(instanceId),
+			listChannelConversations(instanceId),
+		]);
+		return json({
+			instanceId,
+			supported: identity !== undefined || conversations.length > 0,
+			identity: identity ?? null,
+			conversations,
+		});
+	} catch (error) {
+		const message = error instanceof Error ? error.message : String(error);
+		// A configured but stopped instance has no live adapter to query.
+		if (message.startsWith("Channel instance not enabled:")) return json({ error: message }, 409);
+		logger.warn("Channel conversation discovery failed", { instanceId, error: message });
+		return json({ error: "Could not discover conversations" }, 502);
+	}
 }
 
 export async function handleChannelInstancesGet(): Promise<Response> {

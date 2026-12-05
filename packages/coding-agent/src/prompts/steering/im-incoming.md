@@ -1,3 +1,3 @@
-IM sender {{sender}} via {{platform}} at {{sentAt}}{{thread}}:
+IM sender {{sender}} via {{platform}}{{instance}} at {{sentAt}}{{chat}}{{thread}}:
 
 {{body}}

@@ -80,6 +80,7 @@ interface Harness {
 function createHarness(options: {
 	instances: ChannelInstanceConfig[];
 	lastInbound?: { channelId: string; peer: string } | null;
+	activeInbound?: readonly { instanceId: string; peer: string }[];
 	dir: string;
 }): Harness {
 	const bot = fakeBotSession();
@@ -114,6 +115,7 @@ function createHarness(options: {
 		coordinator,
 		webConfig,
 		getLastInbound: () => options.lastInbound ?? null,
+		getActiveInbound: () => options.activeInbound ?? [],
 		sendText: async (instanceId, to, text) => {
 			sent.push({ instanceId, to, text });
 		},
@@ -209,6 +211,21 @@ describe("turn-scoped channel_send", () => {
 
 			// A platform unique to one origin is an explicit enough selector.
 			await harness.router.push({ text: "hello", channel: "feishu" }, harness.caller);
+			expect(harness.sent).toEqual([{ instanceId: "feishu-main", to: "chat-active", text: "hello" }]);
+		} finally {
+			await harness.router.stopAll();
+		}
+	});
+
+	test("the relay coordinator uses the host's active turn origin", async () => {
+		const harness = createHarness({
+			instances: [feishu, telegram],
+			lastInbound: { channelId: "telegram", peer: "chat-stale" },
+			activeInbound: [{ instanceId: "feishu-main", peer: "chat-active" }],
+			dir: dir(),
+		});
+		try {
+			await harness.router.push({ text: "hello" }, { sessionKey: "coordinator" });
 			expect(harness.sent).toEqual([{ instanceId: "feishu-main", to: "chat-active", text: "hello" }]);
 		} finally {
 			await harness.router.stopAll();

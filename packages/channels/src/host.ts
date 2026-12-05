@@ -27,7 +27,7 @@ import type { AssistantMessage, TextContent } from "@linxiraos/pi-ai";
 import { logger, Snowflake } from "@linxiraos/pi-utils";
 import { CHANNEL_PEER_REFUSED_TEXT, isPeerAllowedFor, type ChannelAllowlists, type PeerIdentity } from "./auth";
 import type { ChannelInstanceId, ChannelSendOptions } from "./channel";
-import { ReplyCorrelator } from "./reply-correlator";
+import { ReplyCorrelator, type ChatReplyTarget } from "./reply-correlator";
 import type { ChannelSession, ChannelSessionEvent, IrcMessage } from "./types";
 
 /** Outbound sink: resolves a channel + peer to a `sendText` call. */
@@ -100,6 +100,20 @@ export class ChannelHost {
 	 *  target for `channel_send` calls that omit `to`/`channel`. */
 	get lastInbound(): { instanceId: ChannelInstanceId; peer: string } | null {
 		return this.#lastInbound;
+	}
+
+	/** Chats claimed by the currently open wake turn. The coordinator host owns
+	 *  this observer, so the router can scope a `channel_send` to the same turn. */
+	get activeInbound(): readonly {
+		instanceId: ChannelInstanceId;
+		peer: string;
+		threadId?: string;
+	}[] {
+		return this.#replies.activeChatTargets().map((target: ChatReplyTarget) => ({
+			instanceId: target.instanceId,
+			peer: target.peer,
+			...(target.context?.threadId ? { threadId: target.context.threadId } : {}),
+		}));
 	}
 
 	/** Attach the session event listener + IRC auto-reply hook, and correlate

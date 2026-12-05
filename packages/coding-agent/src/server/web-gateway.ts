@@ -78,6 +78,7 @@ import {
 } from "./auth/two-factor-auth";
 import { handleChannelCredentials, handleChannelSend, renderWechatLoginQrSvg } from "./web-gateway/channels";
 import {
+	handleChannelInstanceConversations,
 	handleChannelInstanceToggle,
 	handleChannelInstancesGet,
 	handleChannelInstancesPut,
@@ -359,6 +360,8 @@ const CHANNELS_INSTANCE_ACTION_RE =
 	/^\/api\/channels\/instances\/([a-z0-9][a-z0-9_-]{1,31})\/(validate|enable|disable)$/;
 const CHANNELS_INSTANCE_WECHAT_RE =
 	/^\/api\/channels\/instances\/([a-z0-9][a-z0-9_-]{1,31})\/wechat\/(qrcode|reconnect|unbind)$/;
+const CHANNELS_INSTANCE_CONVERSATIONS_RE =
+	/^\/api\/channels\/instances\/([a-z0-9][a-z0-9_-]{1,31})\/conversations$/;
 const IM_AGENTS_RE = /^\/api\/im\/agents$/;
 const IM_BINDINGS_RE = /^\/api\/im\/bindings$/;
 const IM_COMMANDS_RE = /^\/api\/im\/commands$/;
@@ -1246,6 +1249,12 @@ export async function webGatewayFetch(req: Request, remoteAddr?: string): Promis
 		}
 		if (req.method !== "POST") return json({ error: "Method not allowed" }, 405);
 		return handleChannelInstanceToggle(instanceId!, action === "enable");
+	}
+
+	const instanceConversations = capture(pathname, CHANNELS_INSTANCE_CONVERSATIONS_RE);
+	if (instanceConversations) {
+		if (req.method !== "GET") return json({ error: "Method not allowed" }, 405);
+		return handleChannelInstanceConversations(instanceConversations[0]!);
 	}
 
 	const instanceWechat = capture(pathname, CHANNELS_INSTANCE_WECHAT_RE);
