@@ -58,8 +58,6 @@ does not silently fall back to a PM/legacy Team database.
 
 - `team`/`mains`: append one host-authored room event with IM provenance
   (platform, instance, chat, message, sender), then deliver it to the main by
-  default. An explicit `@worker`/peer mention routes only to that direct member;
-  `@all` (or the room's own name) notifies every eligible member.
   default. External platforms cannot address a specific worker or peer; their
   `@` text is body content and only the bound main receives the event. Specific
   member selection belongs to the TSP/Web room UI, which owns the member list;
