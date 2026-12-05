@@ -21,6 +21,12 @@ import {
 import { composerShapePreviewRows } from "../../../src/ui/styles/overlays/composer-shape-preview";
 import { fixtureProvider, key, sendKey, sendPaste, settle } from "./harness";
 
+/** The field's `resync` revision (a composer-only editor prop, absent from the base props type). */
+function resyncRevision(composer: Composer): number {
+	const props = composer.field.props() as { resync?: number };
+	return typeof props.resync === "number" ? props.resync : 0;
+}
+
 function make(options: ComposerOptions = {}): { composer: Composer; type(...keys: string[]): void } {
 	return createRoot(() => {
 		const composer = new Composer(options);
@@ -78,8 +84,9 @@ describe("stale TSP edits", () => {
 		expect(composer.cursor()).toBe(6);
 	});
 
-	test("keeps a stale deletion out of a draft it cannot address", () => {
+	test("keeps a stale deletion out of a draft it cannot address and asks for a resync", () => {
 		const { composer } = make({ text: "draft" });
+		const before = resyncRevision(composer);
 		composer.field.handlers.onEdit?.({
 			type: "edit",
 			key: "input",
@@ -90,6 +97,39 @@ describe("stale TSP edits", () => {
 			len: 3,
 		});
 		expect(composer.text()).toBe("draft");
+		expect(resyncRevision(composer)).toBeGreaterThan(before);
+	});
+
+	test("keeps a stale replacement out and asks for a resync", () => {
+		const { composer } = make({ text: "draft" });
+		const before = resyncRevision(composer);
+		composer.field.handlers.onEdit?.({
+			type: "edit",
+			key: "input",
+			from: 1,
+			to: 4,
+			text: "X",
+			cursor: 2,
+			len: 3,
+		});
+		expect(composer.text()).toBe("draft");
+		expect(resyncRevision(composer)).toBeGreaterThan(before);
+	});
+
+	test("a replayed stale insertion does not ask the terminal to resync", () => {
+		const { composer } = make({ text: "draft" });
+		const before = resyncRevision(composer);
+		composer.field.handlers.onEdit?.({
+			type: "edit",
+			key: "input",
+			from: 0,
+			to: 0,
+			text: "!",
+			cursor: 1,
+			len: 3,
+		});
+		expect(composer.text()).toBe("draft!");
+		expect(resyncRevision(composer)).toBe(before);
 	});
 });
 

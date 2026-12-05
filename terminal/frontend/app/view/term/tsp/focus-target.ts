@@ -7,15 +7,35 @@ import type { TspHostSnapshot } from "./host";
 const HIDDEN_ANCESTOR = "[hidden], [inert], [aria-hidden='true']";
 
 /** A real editable control inside a TSP field. */
-const FIELD_CONTROL =
-	':is(textarea, input):not([readonly], [disabled]), [contenteditable="true"], [tabindex="0"]';
+const FIELD_CONTROL = ':is(textarea, input):not([readonly], [disabled]), [contenteditable="true"], [tabindex="0"]';
 
-/** Whether `element` is painted and not inside a hidden/non-interactive surface. */
+/** A control that cannot take typed text even though it can hold focus. */
+const READONLY_CONTROL = "input[readonly], textarea[readonly], input:disabled, textarea:disabled";
+
+/** Whether `element` is painted, editable and not inside a hidden/non-interactive surface. */
 export function isFocusTarget(element: Element | null | undefined): element is HTMLElement {
 	if (!element) return false;
 	const candidate = element as HTMLElement;
 	if (typeof candidate.getClientRects !== "function" || candidate.getClientRects().length === 0) return false;
+	// A readonly input keeps its box and can still be `document.activeElement`
+	// (a field the wire disabled after it had focus). It cannot take text, so it
+	// must not count as "the user is typing here" over a live editable field.
+	if (typeof candidate.matches === "function" && candidate.matches(READONLY_CONTROL)) return false;
 	return typeof candidate.closest !== "function" || candidate.closest(HIDDEN_ANCESTOR) === null;
+}
+
+/**
+ * The panes a user can see. A pane that is `display:none` still matches
+ * `:not([hidden])` but has no client rects; the first such pane must not win
+ * over the visible pane that follows it.
+ */
+function visiblePanes(host: HTMLElement): HTMLElement[] {
+	if (typeof host.querySelectorAll !== "function") return [];
+	return Array.from(host.querySelectorAll<HTMLElement>(".tsp-pane-surface:not([hidden])")).filter(pane => {
+		if (isFocusTarget(pane)) return true;
+		const editable = pane.querySelector<HTMLElement>(FIELD_CONTROL);
+		return editable !== null && isFocusTarget(editable);
+	});
 }
 
 /** The visible TSP field with `id` in `scope`, preferring its editable control. */
@@ -42,6 +62,12 @@ export interface FocusTargetChoice {
 	 * the terminal took focus back asks the field to reclaim the caret.
 	 */
 	readonly restoreField?: boolean;
+	/**
+	 * Nothing in the page can take focus (a disposed/stale host or a pane
+	 * without a described control). Called once per check so the caller can
+	 * warn without logging on every keystroke.
+	 */
+	readonly onNoFocusTarget?: () => void;
 }
 
 /**
@@ -57,7 +83,7 @@ export interface FocusTargetChoice {
  * editable field (the page's own composer or input) takes it.
  */
 export function chooseFocusTarget(choice: FocusTargetChoice): HTMLElement | null {
-	const { host, snapshot, activeElement, restoreField = false } = choice;
+	const { host, snapshot, activeElement, restoreField = false, onNoFocusTarget } = choice;
 	if (
 		!restoreField &&
 		activeElement &&
@@ -66,8 +92,19 @@ export function chooseFocusTarget(choice: FocusTargetChoice): HTMLElement | null
 		isFocusTarget(activeElement)
 	)
 		return null;
-	const pane = host.querySelector<HTMLElement>(".tsp-pane-surface:not([hidden])");
-	if (!pane) return isFocusTarget(host) ? host : null;
+	const panes = visiblePanes(host);
+	// A painted pane without a described control (a stale page that kept its
+	// box) must not win over the visible pane that has the editable field.
+	const pane =
+		panes.find(candidate => {
+			const editable = candidate.querySelector<HTMLElement>(FIELD_CONTROL);
+			return editable !== null && isFocusTarget(editable);
+		}) ?? panes[0];
+	if (!pane) {
+		if (isFocusTarget(host)) return host;
+		onNoFocusTarget?.();
+		return null;
+	}
 	const surface =
 		snapshot.surfaces.find(item => item.id === snapshot.activeSurfaceId) ??
 		snapshot.surfaces.find(item => !item.kept);
@@ -76,5 +113,8 @@ export function chooseFocusTarget(choice: FocusTargetChoice): HTMLElement | null
 	if (editable && isFocusTarget(editable)) return editable;
 	const root = pane.querySelector<HTMLElement>(".tsp-surface");
 	if (root && isFocusTarget(root)) return root;
-	return isFocusTarget(pane) ? pane : isFocusTarget(host) ? host : null;
+	if (isFocusTarget(pane)) return pane;
+	if (isFocusTarget(host)) return host;
+	onNoFocusTarget?.();
+	return null;
 }

@@ -90,6 +90,20 @@ export function clipboardHasFiles(clipboard: PasteClipboardData): boolean {
 	return false;
 }
 
+/**
+ * The text and file cue a paste handler can route, or null when the event has
+ * nothing to route. A handler must call `preventDefault` only on a non-null
+ * result: swallowing an event it then cannot deliver loses the user's paste.
+ */
+export function routablePaste(
+	clipboard: PasteClipboardData | null | undefined,
+): { readonly text: string; readonly files: boolean } | null {
+	if (!clipboard) return null;
+	const text = clipboard.getData("text/plain") ?? "";
+	const files = clipboardHasFiles(clipboard);
+	return text === "" && !files ? null : { text, files };
+}
+
 /** The native field's UTF-16 caret and selection anchor at the time of paste. */
 export function surfacePasteSelection(field: HTMLTextAreaElement | HTMLInputElement): { cursor?: number; anchor?: number } {
     const { selectionStart: start, selectionEnd: end, selectionDirection } = field;

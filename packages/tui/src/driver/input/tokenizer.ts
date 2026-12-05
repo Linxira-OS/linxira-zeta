@@ -189,6 +189,13 @@ export class InputTokenizer {
 	kitty = false;
 	/** The raw stream carries win32-input-mode CSI key records (enabled, or leaked by a host); paste bodies decode them. */
 	win32 = false;
+	/**
+	 * The host may encode keys as win32 records even though none was seen in
+	 * this session yet (ConPTY frequently ignores `?9001l`). Only the partial
+	 * timeout reads it: a record split before the first complete one must not
+	 * be flushed as keys.
+	 */
+	win32Possible = false;
 	/** Whether the event loop was stalled (a multi-line burst is then batched typing, not a paste). */
 	isStalled: (() => boolean) | undefined;
 
@@ -585,7 +592,11 @@ export class InputTokenizer {
 			}
 			timeout = kind === "maybe" ? this.#sequenceTimeout : this.#keyTimeout;
 		} else if (head[1] === "[") {
-			if (head.length === 2) timeout = this.#keyTimeout;
+			// A leaked win32-input-mode record can span ConPTY reads by more than
+			// the key timeout. Its head is bounded (`isWin32RecordHead`), so hold
+			// it as long as a terminal report instead of typing half a record.
+			if ((this.win32 || this.win32Possible) && isWin32RecordHead(head)) timeout = this.#reportTimeout;
+			else if (head.length === 2) timeout = this.#keyTimeout;
 			else
 				timeout =
 					"<?>=".includes(head[2]!) || IN_BAND_HEAD.test(head) ? this.#reportTimeout : this.#sequenceTimeout;

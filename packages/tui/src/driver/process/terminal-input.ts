@@ -307,6 +307,10 @@ export class ProcessTerminalInput implements TerminalInput {
 			{ ...options.decoder, clock: this.#clock, backspaceIsCtrl: rawBackspaceIsCtrl(env) },
 		);
 		this.#decoder.isStalled = options.isLoopStalled;
+		// ConPTY often ignores the attach-time `?9001l`, so a record head may
+		// arrive before the first complete record proves the encoding. Hold
+		// such a split head instead of typing half of an IME character.
+		this.#decoder.win32Possible = this.#conpty;
 	}
 
 	get columns(): number {
