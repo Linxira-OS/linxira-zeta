@@ -40,6 +40,11 @@ import { type MCPFetchInit, mcpFetch, withoutHeader } from "../host/header-polic
 
 const HTTP_SSE_CONNECT_TIMEOUT_MS = 1_000;
 const DEFAULT_SSE_RETRY_MS = 3_000;
+/** Consecutive idle GET reopens an id-less listener attempts before it reports the stream gone. */
+const SSE_IDLE_RECONNECT_LIMIT = 3;
+/** Bounds on the delay between id-less GET reopens, whatever retry interval the server asks for. */
+const SSE_IDLE_BACKOFF_MIN_MS = 25;
+const SSE_IDLE_BACKOFF_MAX_MS = 30_000;
 
 interface SSEResumeState {
 	lastEventId: string | null;
@@ -66,6 +71,11 @@ async function waitForSSERetry(ms: number, signal: AbortSignal): Promise<void> {
 		clearTimeout(timer);
 		signal.removeEventListener("abort", onAbort);
 	}
+}
+/** Delay before an idle GET reopen: the server's retry interval doubled per idle attempt, clamped to 25 ms–30 s. */
+function sseIdleBackoffMs(retryMs: number, idleAttempt: number): number {
+	const base = Math.min(Math.max(retryMs, SSE_IDLE_BACKOFF_MIN_MS), SSE_IDLE_BACKOFF_MAX_MS);
+	return Math.min(base * 2 ** Math.max(0, idleAttempt - 1), SSE_IDLE_BACKOFF_MAX_MS);
 }
 /**
  * Best-effort startup deadline for the optional Streamable HTTP GET SSE listener.
@@ -295,19 +305,27 @@ export class HttpTransport implements MCPTransport {
 	/**
 	 * Read the long-lived GET SSE stream, resuming with `Last-Event-ID` when
 	 * the server closes the physical connection mid-stream (2025-11-25 permits
-	 * polling-style servers). Returns only when the logical stream ends — the
-	 * caller fires `onClose` and the manager's reconnect path takes over. A
-	 * resume cycle that delivers no events before dropping again ends the
-	 * stream rather than retrying forever against a broken server.
+	 * polling-style servers). An id-less legacy server closes the GET after each
+	 * notification without offering a cursor, so those streams are reopened
+	 * fresh, bounded by an idle budget that every delivered event resets. Returns
+	 * only when the logical stream ends — the caller fires `onClose` and the
+	 * manager's reconnect path takes over. An id-bearing resume cycle that
+	 * delivers no events before dropping again ends the stream rather than
+	 * retrying forever against a broken server.
 	 */
 	async #runSSEListener(initialBody: ReadableStream<Uint8Array>, signal: AbortSignal): Promise<void> {
 		const resume: SSEResumeState = { lastEventId: null, retryMs: DEFAULT_SSE_RETRY_MS };
 		let body = initialBody;
 		let progressed = true;
+		let idleReconnects = 0;
 		for (;;) {
+			let streamError: Error | undefined;
 			try {
 				for await (const event of readSseEvents(body, signal)) {
 					progressed = true;
+					// Any event, id-bearing or not, proves the server still uses this
+					// listener: the idle budget covers only silent reopens.
+					idleReconnects = 0;
 					if (event.id !== undefined) resume.lastEventId = event.id || null;
 					if (event.retry !== undefined) resume.retryMs = event.retry;
 					if (event.data === "") continue;
@@ -316,30 +334,94 @@ export class HttpTransport implements MCPTransport {
 				}
 			} catch (error) {
 				if (error instanceof Error && error.name === "AbortError") return;
-				logger.debug("HTTP SSE stream error", {
+				streamError = error instanceof Error ? error : new Error(String(error));
+				logger.debug("HTTP SSE stream error", { url: this.config.url, error: streamError.message });
+			}
+			if (!this.#connected || signal.aborted) return;
+
+			if (resume.lastEventId !== null) {
+				if (!progressed) {
+					if (streamError) this.onError?.(streamError);
+					return;
+				}
+				progressed = false;
+				try {
+					const response = await this.#fetchSSEResume(resume, signal);
+					body = response.body as ReadableStream<Uint8Array>;
+				} catch (error) {
+					if (!(error instanceof Error && error.name === "AbortError")) {
+						logger.debug("HTTP SSE listener resume failed", {
+							url: this.config.url,
+							error: error instanceof Error ? error.message : String(error),
+						});
+					}
+					return;
+				}
+				continue;
+			}
+
+			if (idleReconnects >= SSE_IDLE_RECONNECT_LIMIT) {
+				if (streamError) this.onError?.(streamError);
+				return;
+			}
+			idleReconnects++;
+			try {
+				const response = await this.#fetchSSEReopen(resume, idleReconnects, signal);
+				if (response === null) {
+					if (streamError) this.onError?.(streamError);
+					return;
+				}
+				body = response.body as ReadableStream<Uint8Array>;
+			} catch (error) {
+				if (error instanceof Error && error.name === "AbortError") return;
+				logger.debug("HTTP SSE listener reopen failed", {
 					url: this.config.url,
 					error: error instanceof Error ? error.message : String(error),
 				});
-				if (resume.lastEventId === null) {
-					if (error instanceof Error) this.onError?.(error);
-					return;
-				}
-			}
-			if (!this.#connected || signal.aborted || resume.lastEventId === null || !progressed) return;
-			progressed = false;
-			try {
-				const response = await this.#fetchSSEResume(resume, signal);
-				body = response.body as ReadableStream<Uint8Array>;
-			} catch (error) {
-				if (!(error instanceof Error && error.name === "AbortError")) {
-					logger.debug("HTTP SSE listener resume failed", {
-						url: this.config.url,
-						error: error instanceof Error ? error.message : String(error),
-					});
-				}
-				return;
 			}
 		}
+	}
+
+	/**
+	 * Reopen the logical GET stream without a cursor after an established
+	 * id-less stream ended, refreshing auth once if the server demands it.
+	 * Returns `null` when the server refuses GET (405) or answers with something
+	 * other than an event stream: it no longer offers a listener, so it must not
+	 * be polled.
+	 */
+	async #fetchSSEReopen(resume: SSEResumeState, idleAttempt: number, signal: AbortSignal): Promise<Response | null> {
+		await waitForSSERetry(sseIdleBackoffMs(resume.retryMs, idleAttempt), signal);
+		const generated: Record<string, string> = { Accept: "text/event-stream" };
+		if (this.#sessionId) generated["Mcp-Session-Id"] = this.#sessionId;
+		let response = await this.#fetch({ method: "GET", signal }, generated);
+		const refreshAuth = this.onAuthError;
+		if (refreshAuth && (response.status === 401 || response.status === 403)) {
+			await response.body?.cancel();
+			const newHeaders = await untilAborted(signal, () => refreshAuth.call(this));
+			if (!newHeaders) {
+				throw new SSEResumeError(`HTTP ${response.status} reopening MCP SSE stream: auth refresh failed`);
+			}
+			// Persist refreshed headers so subsequent requests use them directly
+			this.config = { ...this.config, headers: newHeaders };
+			response = await this.#fetch({ method: "GET", signal }, generated);
+		}
+		if (response.status === 405) {
+			await response.body?.cancel();
+			return null;
+		}
+		if (!response.ok) {
+			const text = await response.text().catch(() => {
+				signal.throwIfAborted();
+				return "";
+			});
+			throw new SSEResumeError(`HTTP ${response.status} reopening MCP SSE stream: ${text}`);
+		}
+		const contentType = response.headers.get("Content-Type") ?? "";
+		if (!contentType.includes("text/event-stream") || !response.body) {
+			await response.body?.cancel();
+			return null;
+		}
+		return response;
 	}
 
 	/**

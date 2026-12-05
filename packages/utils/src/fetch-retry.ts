@@ -533,6 +533,62 @@ export function isUnexpectedSocketCloseMessage(message: string): boolean {
 	);
 }
 
+/**
+ * Certificate-verification failures are configuration problems: the peer is
+ * authentic but not trusted, so replaying the request cannot repair them.
+ */
+const TLS_CERTIFICATE_CODE_PATTERN =
+	/^(?:CERT_|SELF_SIGNED|UNABLE_TO_GET_ISSUER_CERT|UNABLE_TO_VERIFY|DEPTH_ZERO_SELF_SIGNED_CERT|ERR_TLS_CERT)/i;
+const TLS_CERTIFICATE_MESSAGE_PATTERN =
+	/unable to verify|verify.{0,20}certificate|certificate verif(?:y|ication)|self[- ]signed|altnames?|unable to get (?:local )?issuer certificate|certificate (?:is not trusted|has expired|signed by unknown authority|verify failed)|unknown authority|bad certificate|\b(?:CERT|SELF_SIGNED|UNABLE_TO_(?:GET_ISSUER_CERT|VERIFY))[A-Z_]*\b|ERR_TLS_CERT/i;
+
+/**
+ * TLS handshake and record-layer failures are transient: a fresh connection can
+ * negotiate successfully even when this one was reset, corrupted, or refused by
+ * an intermediary.
+ */
+const TLS_TRANSIENT_CODE_PATTERN = /^(?:EPROTO|ERR_(?:SSL|TLS)_)/i;
+const TLS_TRANSIENT_MESSAGE_PATTERN =
+	/\bEPROTO\b|SSL routines?:|ssl3_(?:get|read|write)_|sslv3[ _]alert|tlsv1[ _]alert|ssl alert|wrong version number|(?:tls|ssl) handshake|handshake (?:failure|failed|timeout|timed out)|unexpected eof|bad record mac|decryption failed|record layer failure/i;
+
+/** Bound on the cause/aggregate links inspected, matching the network-cause walk. */
+const MAX_ERROR_LINKS = 8;
+
+/** Walk `error`'s cause and aggregate-branch graph, stopping at the first match. */
+function someErrorLink(error: unknown, match: (link: object) => boolean): boolean {
+	if (typeof error === "string") return match({ message: error });
+	const queue: unknown[] = [error];
+	for (let links = 0; links < MAX_ERROR_LINKS && queue.length > 0; links++) {
+		const link = queue.shift();
+		if (link === null || typeof link !== "object") continue;
+		if (match(link)) return true;
+		if ("cause" in link) queue.push(link.cause);
+		if ("errors" in link && Array.isArray(link.errors)) queue.push(...link.errors.slice(0, 4));
+	}
+	return false;
+}
+
+/** Whether `error` names a TLS certificate-verification failure that no retry can repair. */
+export function isCertificateVerificationError(error: unknown): boolean {
+	return someErrorLink(error, link => {
+		if ("code" in link && typeof link.code === "string" && TLS_CERTIFICATE_CODE_PATTERN.test(link.code)) {
+			return true;
+		}
+		return (
+			"message" in link && typeof link.message === "string" && TLS_CERTIFICATE_MESSAGE_PATTERN.test(link.message)
+		);
+	});
+}
+
+/** Whether `error` names a transient TLS handshake or SSL alert failure. Certificate failures never match. */
+export function isTransientTlsError(error: unknown): boolean {
+	if (isCertificateVerificationError(error)) return false;
+	return someErrorLink(error, link => {
+		if ("code" in link && typeof link.code === "string" && TLS_TRANSIENT_CODE_PATTERN.test(link.code)) return true;
+		return "message" in link && typeof link.message === "string" && TLS_TRANSIENT_MESSAGE_PATTERN.test(link.message);
+	});
+}
+
 const TRANSIENT_MESSAGE_PATTERN =
 	/overloaded|rate.?limit|too many requests|service.?unavailable|server error|internal error|connection.?error|unable to connect|fetch failed|network error|stream stall|other side closed|HTTP2(?:StreamReset|RefusedStream|EnhanceYourCalm)/i;
 
@@ -550,6 +606,7 @@ export function isRetryableError(error: unknown): boolean {
 	const message = info?.message ?? "";
 	const name = info?.name ?? "";
 	if (name === "AbortError" || /timeout|timed out|aborted/i.test(message)) return true;
+	if (isCertificateVerificationError(error)) return false;
 
 	const status = extractHttpStatusFromError(error);
 	if (status !== undefined) {
@@ -558,5 +615,7 @@ export function isRetryableError(error: unknown): boolean {
 	}
 
 	if (VALIDATION_MESSAGE_PATTERN.test(message)) return false;
-	return isUnexpectedSocketCloseMessage(message) || TRANSIENT_MESSAGE_PATTERN.test(message);
+	return (
+		isUnexpectedSocketCloseMessage(message) || isTransientTlsError(error) || TRANSIENT_MESSAGE_PATTERN.test(message)
+	);
 }
