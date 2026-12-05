@@ -39,17 +39,15 @@ const isolation = resolveDevIsolation({ repoRoot: REPO_ROOT });
 
 function resolveWithRealResolver(): ResolvedPaths {
 	const dirsUrl = pathToFileURL(path.join(REPO_ROOT, "packages", "utils", "src", "dirs.ts")).href;
-	const teamDbUrl = pathToFileURL(path.join(REPO_ROOT, "packages", "coding-agent", "src", "team", "db.ts")).href;
 	const probe = [
-		`import { getAgentDir, getBaseConfigRoot, getConfigRootDir, getGlobalDaemonRuntimeRoot, getPluginsDir, getProfileRootDir, getSessionOwnersDir, getStatsDbPath } from ${JSON.stringify(dirsUrl)};`,
-		`import { resolveTeamDbPath } from ${JSON.stringify(teamDbUrl)};`,
+		`import { getAgentDir, getBaseConfigRoot, getConfigRootDir, getGlobalDaemonRuntimeRoot, getPluginsDir, getProfileRootDir, getSessionOwnersDir, getStatsDbPath, getZetaDbPath } from ${JSON.stringify(dirsUrl)};`,
 		"console.log(JSON.stringify({",
 		"  baseRoot: getBaseConfigRoot(),",
 		"  configRoot: getConfigRootDir(),",
 		"  profileRoot: getProfileRootDir('dev'),",
 		"  agentDir: getAgentDir(),",
 		"  statsDb: getStatsDbPath(),",
-		"  teamDb: resolveTeamDbPath(),",
+		"  teamDb: getZetaDbPath(),",
 		"  daemonRuntimeRoot: getGlobalDaemonRuntimeRoot(),",
 		"  sessionOwnersDir: getSessionOwnersDir(),",
 		"  pluginsDir: getPluginsDir(),",

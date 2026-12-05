@@ -684,6 +684,14 @@ export class NativeBackend {
 			const rooted = this.#rooted(path);
 			return rooted.every(item => item.props().hidden !== true) ? rooted : [];
 		}
+		// A page overlay whose lone picker/prefs child becomes a bare layer sheet
+		// leaves the overlay out of `layer`; a program that keeps focus on the
+		// wrapper still needs the wrapper on its key path.
+		const sheet = surface.layer().find(candidate => node.children().includes(candidate));
+		if (sheet) {
+			const rooted = this.#rooted([node, sheet]);
+			return rooted.every(item => item.props().hidden !== true) ? rooted : [];
+		}
 		return [];
 	}
 

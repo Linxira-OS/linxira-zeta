@@ -1365,6 +1365,10 @@ export const ZH_SETTING_TEXTS: Partial<Record<SettingPath, { label: string; desc
 		description:
 			"删除的会话在回收站（~/.zeta/trash/sessions）保留的天数，超过后自动清理。0 表示永久保留。可用 /trash 查看、/restore <序号> 找回。",
 	},
+	"board.enabled": {
+		label: "项目看板",
+		description: "在 Team 模式之外启用 board 工具（Team 模式会自动启用）",
+	},
 	"session.timeInjectEvery": {
 		label: "时间注入间隔（工具调用次数）",
 		description: "启用动态 time 工具后，每 N 次工具调用注入一次当前时间；用户自身的时间要求优先",

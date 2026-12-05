@@ -169,6 +169,8 @@ export interface DevIsolation {
 	serveRegistry: string;
 	/** Derived `getStatsDbPath()` target (no env override). */
 	statsDb: string;
+	/** Derived `getZetaDbPath()` target (no env override). */
+	teamDb: string;
 	/** Explicit `ZETA_TRASH_DIR`. */
 	trashDir: string;
 	/** Explicit `ZETA_DEFAULT_WORKSPACE`. */
@@ -202,6 +204,7 @@ export function resolveDevIsolation(input: DevIsolationInput = {}): DevIsolation
 
 	const serveRegistry = path.join(configRoot, "serve.json");
 	const statsDb = path.join(profileRoot, "stats.db");
+	const teamDb = path.join(profileRoot, "data", "zeta.db");
 	const trashDir = path.join(configRoot, "trash", "sessions");
 	const workspaceDir = path.join(configRoot, "workspace");
 	const desktopUserData = path.join(configRoot, "desktop-user-data");
@@ -233,6 +236,7 @@ export function resolveDevIsolation(input: DevIsolationInput = {}): DevIsolation
 		agentDir,
 		serveRegistry,
 		statsDb,
+		teamDb,
 		trashDir,
 		workspaceDir,
 		desktopUserData,
@@ -282,6 +286,7 @@ export function verifyDevIsolation(isolation: DevIsolation): string[] {
 	const statePaths: Array<[string, string]> = [
 		["serve registry", isolation.serveRegistry],
 		["stats db", isolation.statsDb],
+		["team db", isolation.teamDb],
 		["trash dir", isolation.trashDir],
 		["default workspace", isolation.workspaceDir],
 		["desktop user data", isolation.desktopUserData],
