@@ -1000,6 +1000,33 @@ describe("AgentSession owner-routed async delivery", () => {
 		expect(oldConsumerDetails.jobs.map(job => `${job.jobId}:${job.label ?? ""}`)).toEqual(["render-job:render task"]);
 	});
 
+	it("persists a job's intent and exit code in the delivery details without changing its text", () => {
+		const job: AsyncJob = {
+			id: "bg_failed",
+			type: "bash",
+			status: "failed",
+			startTime: Date.now(),
+			endTime: Date.now(),
+			label: "npm test",
+			intent: "Checking retry flags",
+			latestDetails: { exitCode: 2 },
+			abortController: new AbortController(),
+			promise: Promise.resolve(),
+		};
+		const message = buildAsyncResultBatchMessage([
+			{ jobId: "bg_failed", result: "failed", job, durationMs: 1_200, epoch: 0 },
+		]);
+
+		expect(message?.details?.jobs[0]).toMatchObject({
+			jobId: "bg_failed",
+			status: "failed",
+			intent: "Checking retry flags",
+			exitCode: 2,
+		});
+		expect(message?.content).not.toContain("Checking retry flags");
+		expect(message?.content).not.toContain("exit 2");
+	});
+
 	it("carries a schema-invalid background task's parsed payload as both a pointer and an inline preview", () => {
 		// Regression: an invalid result's data is now also persisted to the
 		// `<id>.json` sidecar (PR #10625 review), so the delivery must
