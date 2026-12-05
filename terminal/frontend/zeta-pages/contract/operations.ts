@@ -64,6 +64,12 @@ export interface CommandInputMap {
 		readonly homeSessionId?: string;
 	};
 	"room.member.remove": { readonly roomId: string; readonly memberId: string };
+	"team.room.post": {
+		readonly roomId: string;
+		readonly body: string;
+		/** First-level member ids; absent keeps the room default (main). */
+		readonly targets?: ReadonlyArray<string>;
+	};
 	"room.post": {
 		readonly roomId: string;
 		readonly body: string;
@@ -81,6 +87,7 @@ export interface CommandResultMap {
 	"room.create": LocalRoomSummaryReadModel;
 	"room.member.add": LocalRoomMemberReadModel;
 	"room.member.remove": { readonly removed: true };
+	"team.room.post": { readonly seq: number };
 	"room.post": LocalRoomPostReadModel;
 	"room.markRead": { readonly roomId: string; readonly seq: number };
 	"room.round.stop": LocalRoomEventReadModel;

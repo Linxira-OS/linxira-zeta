@@ -68,6 +68,7 @@ export async function postBackendTeamRoom(
 	session: TeamHubSession,
 	body: string,
 	room: "team" | "mains",
+	targets?: readonly string[],
 ): Promise<{ readonly seq: number }> {
 	if (session.getTeamModeState()?.enabled !== true) {
 		throw new Error("Team mode is not active on this backend session.");
@@ -76,6 +77,6 @@ export async function postBackendTeamRoom(
 	if (scope === undefined || !isActiveTeamScope(scope)) {
 		throw new Error("This backend session has no active Team.");
 	}
-	const result = await post(scope, scope.ownerId, body, room);
+	const result = await post(scope, scope.ownerId, body, room, targets);
 	return { seq: result.event.seq };
 }

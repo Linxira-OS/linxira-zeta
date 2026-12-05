@@ -560,13 +560,33 @@ export function listTeamSnapshots(options: { limit?: number } = {}): readonly Te
 	return result;
 }
 
+interface AppendTeamRoomOptions {
+	readonly metadata?: Readonly<Record<string, unknown>>;
+	readonly replyTo?: number;
+	/** Exact first-level recipients; undefined keeps the room default (main for a team room). */
+	readonly targets?: readonly string[];
+}
+
+/**
+ * The default recipient set when the caller does not select members: a Team
+ * message goes to its owning main, a peers-room message follows the room
+ * policy (every other admitted main).
+ */
+function defaultRoomTargets(
+	owner: TeamRoomOwner,
+	room: TeamRoomName,
+	members: readonly RoomMember[],
+): ReadonlySet<string> {
+	if (room === "mains") return new Set(members.map(member => member.memberId));
+	return new Set([owner.ownerId]);
+}
+
 async function appendAndDeliver(
 	owner: TeamRoomOwner,
 	senderId: string,
 	body: string,
 	room: TeamRoomName,
-	metadata?: Readonly<Record<string, unknown>>,
-	replyTo?: number,
+	options: AppendTeamRoomOptions = {},
 ): Promise<TeamRoomPostResult> {
 	const rooms = store();
 	const text = body.trim();
@@ -576,8 +596,24 @@ async function appendAndDeliver(
 		const sender = rooms.log.getMember(target.id, senderId);
 		if (!sender) throw new RoomError(`"${senderId}" is not a member of this Team room`);
 		if (room === "mains") requireMain(senderId);
-		if (replyTo !== undefined && !rooms.log.getEvent(target.id, replyTo))
+		if (options.replyTo !== undefined && !rooms.log.getEvent(target.id, options.replyTo))
 			throw new RoomError("Reply target is not in this Team room");
+		const members = rooms.listMembers(target.id);
+		let recipients: RoomMember[];
+		if (options.targets !== undefined) {
+			const selected = new Set(options.targets);
+			for (const id of selected) {
+				if (!members.some(member => member.memberId === id))
+					throw new RoomError(`"${id}" is not a member of this Team room`);
+			}
+			recipients = members.filter(member => member.memberId !== senderId && selected.has(member.memberId));
+		} else {
+			const defaults = defaultRoomTargets(owner, room, members);
+			recipients = members.filter(member => member.memberId !== senderId && defaults.has(member.memberId));
+		}
+		const metadata =
+			options.metadata ??
+			(options.targets === undefined ? undefined : { targets: recipients.map(member => member.memberId) });
 		const event = rooms.log.appendEvent({
 			roomId: target.id,
 			kind: "agent",
@@ -585,15 +621,14 @@ async function appendAndDeliver(
 			body: text,
 			mentions: extractRoomMentions(text),
 			...(metadata ? { metadata } : {}),
-			...(replyTo === undefined ? {} : { replyTo }),
+			...(options.replyTo === undefined ? {} : { replyTo: options.replyTo }),
 		});
-		const targets = rooms.listMembers(target.id).filter(member => member.memberId !== senderId);
-		if (targets.length === 0) return { event };
+		if (recipients.length === 0) return { event };
 		const round = rooms.log.createRound(
 			target.id,
 			event.seq,
 			"parallel",
-			targets.map(member => member.memberId),
+			recipients.map(member => member.memberId),
 		);
 		rooms.log.attachEventRound(target.id, event.seq, round.roundId);
 		return { event: { ...event, roundId: round.roundId }, round };
@@ -609,8 +644,9 @@ export function post(
 	senderId: string,
 	body: string,
 	room: TeamRoomName = "team",
+	targets?: readonly string[],
 ): Promise<TeamRoomPostResult> {
-	return appendAndDeliver(owner, senderId, body, room);
+	return appendAndDeliver(owner, senderId, body, room, targets === undefined ? {} : { targets });
 }
 
 /** A reply is another governed room event, never an execution directive. */
@@ -621,7 +657,7 @@ export function reply(
 	replyTo?: number,
 	room: TeamRoomName = "team",
 ): Promise<TeamRoomPostResult> {
-	return appendAndDeliver(owner, senderId, body, room, undefined, replyTo);
+	return appendAndDeliver(owner, senderId, body, room, replyTo === undefined ? {} : { replyTo });
 }
 
 const deliveryTails = new Map<string, Promise<unknown>>();
