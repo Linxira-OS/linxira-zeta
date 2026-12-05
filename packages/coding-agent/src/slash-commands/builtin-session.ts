@@ -631,7 +631,8 @@ export const BUILTIN_SESSION_SLASH_COMMANDS: ReadonlyArray<SlashCommandSpec> = [
 		icon: "agents",
 		description: "Open the live Agent Hub (subagents, including finished ones)",
 		handleTui: (_command, runtime) => {
-			runtime.ctx.showAgentHub({ initialSection: "activity" });
+			// A tray host shows the fleet over time on its tape in place of the hub; the view stays put.
+			if (!runtime.ctx.openFleetTape()) runtime.ctx.showAgentHub({ initialSection: "activity" });
 			clearSubmittedText(runtime);
 		},
 	},

@@ -1107,6 +1107,8 @@ export interface InteractiveModeContext {
 	showHookConfirm(title: string, message: string, dialogOptions?: InteractiveSelectorDialogOptions): Promise<boolean>;
 	showDebugSelector(): Promise<void>;
 	showAgentHub(options?: AgentHubOpenOptions): void;
+	/** On a native host with the tray: open the work tape (the fleet over time); false elsewhere. */
+	openFleetTape(): boolean;
 	resetObserverRegistry(): void;
 
 	// Input handling
