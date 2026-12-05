@@ -20,6 +20,11 @@ const MIME_LISTING_TARGET = ".";
  */
 export const OSC5522_STATE_TIMEOUT_MS = 10_000;
 
+/** A clipboard read's decoded byte budget (a hostile/buggy terminal must not grow it without end). */
+export const OSC5522_MAX_BYTES = 64 * 1024 * 1024;
+/** MIME types remembered from one listing; a real clipboard has a handful. */
+export const OSC5522_MAX_MIME_TYPES = 1024;
+
 type PasteReadKind = "image" | "text" | "html";
 
 export interface Osc5522Packet {
@@ -40,6 +45,8 @@ interface PasteReadState {
 	kind: PasteReadKind;
 	mimeType: string;
 	chunks: string[];
+	/** Decoded bytes collected so far, so the cap holds without joining chunks. */
+	bytes: number;
 }
 
 type PasteState = PasteListingState | PasteReadState;
@@ -109,15 +116,25 @@ export class EnhancedPasteController {
 	#state: PasteState | undefined;
 	#handlers: EnhancedPasteHandlers;
 	readonly #timeoutMs: number;
+	readonly #maxBytes: number;
+	readonly #maxMimeTypes: number;
 	#timer: Timer | undefined;
 	#deadline = 0;
 
-	constructor(handlers: EnhancedPasteHandlers, options: { readonly stateTimeoutMs?: number } = {}) {
+	constructor(
+		handlers: EnhancedPasteHandlers,
+		options: { readonly stateTimeoutMs?: number; readonly maxBytes?: number; readonly maxMimeTypes?: number } = {},
+	) {
 		this.#handlers = handlers;
 		this.#timeoutMs = options.stateTimeoutMs ?? OSC5522_STATE_TIMEOUT_MS;
+		this.#maxBytes = options.maxBytes ?? OSC5522_MAX_BYTES;
+		this.#maxMimeTypes = options.maxMimeTypes ?? OSC5522_MAX_MIME_TYPES;
 	}
 
 	enable(): void {
+		// A transfer from before a suspend/handoff is dead: a stale listing or
+		// read left waiting would swallow the first paste after re-enabling.
+		this.#resetState();
 		this.#handlers.write("\x1b[?5522h");
 	}
 
@@ -193,9 +210,18 @@ export class EnhancedPasteController {
 	}
 
 	#handleOk(packet: Osc5522Packet): void {
-		// A read request's own OK is an acknowledgement, not a new listing; keep
-		// the chunks already collected. A stuck read is cleared by its timeout.
-		if (this.#state?.phase === "reading") return;
+		const state = this.#state;
+		if (state?.phase === "reading") {
+			const pw = packet.metadata.get("pw");
+			// A read request's own OK is an acknowledgement, not a new listing:
+			// it carries no password, and before any data arrived it cannot be
+			// told apart from the paste event that supersedes the transfer. Keep
+			// the chunks already collected (a superseding paste is only provable
+			// by a new token, or by an OK after data started), and do not refresh
+			// the timeout: an acknowledgement is not progress, so a read that
+			// only gets these still dies and frees the next paste.
+			if (state.bytes === 0 && (pw === undefined || pw === state.pw)) return;
+		}
 		const loc = packet.metadata.get("loc");
 		this.#state = {
 			phase: "listing",
@@ -232,16 +258,28 @@ export class EnhancedPasteController {
 				if (!listing) return;
 				state.kittyDotPayload = true;
 				for (const candidate of listing.split(/\s+/)) {
-					if (candidate && candidate !== MIME_LISTING_TARGET) state.mimes.push(candidate);
+					if (!candidate || candidate === MIME_LISTING_TARGET) continue;
+					if (state.mimes.length >= this.#maxMimeTypes) break;
+					state.mimes.push(candidate);
 				}
 				return;
 			}
-			state.mimes.push(mimeType);
+			if (state.mimes.length < this.#maxMimeTypes) state.mimes.push(mimeType);
 			return;
 		}
 
 		if (state.mimeType === mimeType && packet.payload) {
+			// Base64 is 4 chars → 3 bytes; padding trims one or two. Checking the
+			// estimate avoids decoding a payload that the cap would throw away.
+			const padding = packet.payload.endsWith("==") ? 2 : packet.payload.endsWith("=") ? 1 : 0;
+			const bytes = Math.max(0, Math.floor((packet.payload.length * 3) / 4) - padding);
+			if (state.bytes + bytes > this.#maxBytes) {
+				this.#resetState();
+				this.#handlers.showStatus("Clipboard paste was too large");
+				return;
+			}
 			state.chunks.push(packet.payload);
+			state.bytes += bytes;
 		}
 	}
 
@@ -289,6 +327,7 @@ export class EnhancedPasteController {
 			kind: selected.kind,
 			mimeType: selected.mimeType,
 			chunks: [],
+			bytes: 0,
 		};
 		this.#armTimeout();
 

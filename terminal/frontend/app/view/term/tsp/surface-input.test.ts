@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 import { describe, expect, it } from "vitest";
-import { clipboardHasFiles, pasteClipboard, type PasteClipboardData } from "./surface-input";
+import { clipboardHasFiles, pasteClipboard, routablePaste, type PasteClipboardData } from "./surface-input";
 
 function clipboard(text: string, files: number): PasteClipboardData {
 	return {
@@ -25,5 +25,20 @@ describe("pasteClipboard", () => {
 
 	it("counts an image-only paste (empty text) as routable", () => {
 		expect(clipboardHasFiles(clipboard("", 1))).toBe(true);
+	});
+});
+
+describe("routablePaste", () => {
+	it("returns the text a synthetic paste carries", () => {
+		expect(routablePaste(clipboard("synthetic", 0))).toEqual({ text: "synthetic", files: false });
+	});
+
+	it("keeps an image-only paste routable with empty text", () => {
+		expect(routablePaste(clipboard("", 1))).toEqual({ text: "", files: true });
+	});
+
+	it("returns null when the event has nothing to deliver, so no handler swallows it", () => {
+		expect(routablePaste(null)).toBeNull();
+		expect(routablePaste(clipboard("", 0))).toBeNull();
 	});
 });

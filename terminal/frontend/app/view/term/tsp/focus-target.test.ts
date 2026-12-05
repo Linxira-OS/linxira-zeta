@@ -10,9 +10,13 @@ class FakeElement {
 	readonly attrs = new Map<string, string>();
 	readonly queries = new Map<string, FakeElement | null>();
 	readonly children: FakeElement[] = [];
+	/** Panes under a host, in DOM order. */
+	readonly panes: FakeElement[] = [];
 	hidden = false;
 	inert = false;
 	ariaHidden = false;
+	readOnly = false;
+	disabled = false;
 	rects = 1;
 	focused = false;
 
@@ -45,8 +49,19 @@ class FakeElement {
 	}
 
 	querySelectorAll(selector: string): FakeElement[] {
+		if (selector === ".tsp-pane-surface:not([hidden])") {
+			const listed = this.panes.length > 0 ? this.panes : [this.queries.get(selector)].filter(item => item);
+			return listed.filter(item => item !== null && !item.hidden);
+		}
 		if (selector !== "[data-tsp-id]") return [];
 		return this.children.filter(element => element.attrs.has("data-tsp-id"));
+	}
+
+	matches(selector: string): boolean {
+		if (selector.includes("[readonly]")) return this.readOnly;
+		if (selector.includes("[disabled]")) return this.disabled;
+		if (selector.includes("textarea") || selector.includes("input")) return true;
+		return false;
 	}
 
 	get dataset(): { tspId: string | undefined } {
@@ -154,5 +169,61 @@ describe("chooseFocusTarget", () => {
 			restoreField: true,
 		});
 		expect(target).toBe(element(field.editable));
+	});
+
+	it("skips a pane hidden by style, not just by the hidden attribute", () => {
+		const host = new FakeElement();
+		// The stale pane still matches `:not([hidden])`; it just paints nothing.
+		const stale = new FakePane(host);
+		stale.rects = 0;
+		const staleField = new FakeField(stale, "old-page");
+		staleField.editable.rects = 0;
+		const visible = new FakePane(host);
+		const composer = new FakeField(visible, "composer");
+		host.panes.push(stale, visible);
+		const target = chooseFocusTarget({
+			host: element(host),
+			snapshot: snapshot("old-page"),
+			activeElement: element(staleField.editable),
+		});
+		expect(target).toBe(element(composer.editable));
+	});
+
+	it("prefers a visible pane with an editable field over a painted stale pane", () => {
+		const host = new FakeElement();
+		const stale = new FakePane(host);
+		const visible = new FakePane(host);
+		const composer = new FakeField(visible, "composer");
+		host.panes.push(stale, visible);
+		const target = chooseFocusTarget({ host: element(host), snapshot: snapshot("composer") });
+		expect(target).toBe(element(composer.editable));
+	});
+
+	it("does not treat a readonly field holding the caret as the user's live field", () => {
+		const host = new FakeElement();
+		const pane = new FakePane(host);
+		host.panes.push(pane);
+		const composer = new FakeField(pane, "composer");
+		const readonly = new FakeElement(pane);
+		readonly.readOnly = true;
+		const target = chooseFocusTarget({
+			host: element(host),
+			snapshot: snapshot("composer"),
+			activeElement: element(readonly),
+		});
+		expect(target).toBe(element(composer.editable));
+	});
+
+	it("reports a page with no focusable target once so the host can say why input vanished", () => {
+		const host = new FakeElement();
+		host.rects = 0;
+		let reports = 0;
+		const target = chooseFocusTarget({
+			host: element(host),
+			snapshot: snapshot("gone"),
+			onNoFocusTarget: () => reports++,
+		});
+		expect(target).toBeNull();
+		expect(reports).toBe(1);
 	});
 });

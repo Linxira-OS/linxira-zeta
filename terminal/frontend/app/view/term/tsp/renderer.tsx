@@ -46,7 +46,7 @@ import {
 	type TspAnnotatorTarget,
 } from "./annotator";
 import { useImageSource } from "./image-source";
-import { clipboardHasFiles, encodeSurfaceKey, pasteClipboard, surfacePasteSelection } from "./surface-input";
+import { encodeSurfaceKey, pasteClipboard, routablePaste, surfacePasteSelection } from "./surface-input";
 import type {
 	TspBlobData,
 	TspDocument,
@@ -2168,6 +2168,8 @@ export interface EditorReducerState extends EditorTextState {
 
 export type EditorAction =
 	| { type: "host"; host: EditorHostValues }
+	/** The host reasserted this text after dropping an optimistic edit: take it back. */
+	| { type: "resync"; host: EditorHostValues }
 	| { type: "input"; text: string; cursor: number; anchor: number | null }
 	| { type: "select"; cursor: number; anchor: number | null }
 	| { type: "compositionStart"; cursor: number; anchor: number | null }
@@ -2235,7 +2237,7 @@ function adoptHost(state: EditorReducerState, host: EditorHostValues): EditorRed
 	};
 }
 
-function reduceEditorHost(state: EditorReducerState, host: EditorHostValues): EditorReducerState {
+function reduceEditorHost(state: EditorReducerState, host: EditorHostValues, force = false): EditorReducerState {
 	if (state.composing) return { ...state, pendingHost: host };
 	if (host.text === state.text) {
 		const cursor = host.cursor === null ? state.cursor : clampEditorOffset(host.text, host.cursor);
@@ -2244,8 +2246,10 @@ function reduceEditorHost(state: EditorReducerState, host: EditorHostValues): Ed
 		return { ...state, hostText: host.text, cursor, anchor, dirty: false, pendingHost: null, sent: [] };
 	}
 	// A guest echo of an older edit, or of the text this one was based on, is
-	// behind the optimistic buffer already drawn; keep the user's text.
-	if (state.dirty && (state.sent.includes(host.text) || host.text === state.hostText)) return state;
+	// behind the optimistic buffer already drawn; keep the user's text. A
+	// `resync` revision is the guest saying it rejected that edit, so the echo
+	// is authoritative and the optimistic buffer must give way.
+	if (!force && state.dirty && (state.sent.includes(host.text) || host.text === state.hostText)) return state;
 	return adoptHost(state, host);
 }
 
@@ -2318,6 +2322,8 @@ export function reduceEditorState(state: EditorReducerState, action: EditorActio
 	switch (action.type) {
 		case "host":
 			return reduceEditorHost(state, action.host);
+		case "resync":
+			return reduceEditorHost(state, action.host, true);
 		case "input":
 			return reduceEditorInput(state, action.text, action.cursor, action.anchor);
 		case "select": {
@@ -2496,6 +2502,8 @@ interface EditorLikeProps {
 	start?: unknown;
 	sendable?: unknown;
 	typeahead?: unknown;
+	/** Monotonic repaint revision: a change forces the terminal to take the host's text back. */
+	resync?: unknown;
 	aria?: unknown;
 	title?: unknown;
 }
@@ -2617,6 +2625,7 @@ function FieldView({ node, ctx, multiline }: NodeProps & { multiline: boolean })
 	const highlight = props.highlight !== false;
 	const language = useMemo(() => editorLanguage(lang, path), [lang, path]);
 	const maxLines = asNumber(props.maxLines);
+	const resync = asNumber(props.resync);
 	const nowrap = !multiline || props.nowrap === true;
 	const topLine = asNumber(props.topline);
 	const followCursor = props.followCursor !== false;
@@ -2634,6 +2643,7 @@ function FieldView({ node, ctx, multiline }: NodeProps & { multiline: boolean })
 	const typedRef = useRef<TypedBuffer | null>(null);
 	const typeaheadRef = useRef(typeahead);
 	const wasTypeahead = useRef(typeahead);
+	const resyncSeen = useRef(resync);
 	const typedDirtyRef = useRef(false);
 	const composingRef = useRef(false);
 	const programmaticFocusRef = useRef(false);
@@ -2672,16 +2682,20 @@ function FieldView({ node, ctx, multiline }: NodeProps & { multiline: boolean })
 	// The guest's props are authoritative once they change; the optimistic
 	// buffer keeps what the user typed while an older frame is in flight. A
 	// host frame that arrives mid-composition is parked until the IME commits.
+	// A new `resync` revision is the guest rejecting that optimistic edit: the
+	// same text is then authoritative and the local copy must give way.
 	useLayoutEffect(() => {
+		const forced = resync !== undefined && resyncSeen.current !== resync;
+		resyncSeen.current = resync;
 		const before = modelRef.current;
 		const after = reduceEditorState(before, {
-			type: "host",
+			type: forced ? "resync" : "host",
 			host: { text: value, cursor: cursorProp ?? null, anchor: anchorValue },
 		});
 		if (after === before) return;
 		modelRef.current = after;
 		setModel(after);
-	}, [value, cursorProp, anchorValue]);
+	}, [value, cursorProp, anchorValue, resync]);
 
 	// A field the guest cannot read yet keeps the user's keystrokes locally and
 	// draws them at the caret. The whole buffered run is sent once the guest
@@ -7521,14 +7535,11 @@ export function TspSurface({
 		if (!id) return;
 		// A synthetic paste carries clipboard data too; there is no reason to
 		// prevent its default and then drop it. Only swallow a paste we can route.
-		const clipboard = pasteClipboard(event.nativeEvent);
-		if (!clipboard) return;
-		const text = clipboard.getData("text/plain") ?? "";
-		const files = clipboardHasFiles(clipboard);
-		if (text === "" && !files) return;
+		const paste = routablePaste(pasteClipboard(event.nativeEvent));
+		if (!paste) return;
 		event.preventDefault();
 		// Empty text with files is the clipboard-image cue the guest handles.
-		ctx.emit({ ev: "paste", id, text, ...(text ? surfacePasteSelection(target) : {}) });
+		ctx.emit({ ev: "paste", id, text: paste.text, ...(paste.text ? surfacePasteSelection(target) : {}) });
 	};
 
 	const outsideNodes = useMemo(
