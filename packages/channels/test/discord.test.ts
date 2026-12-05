@@ -448,7 +448,201 @@ describe("DiscordChannel", () => {
 		await tick(10);
 
 		expect(seen[0]!.body).toBe("dm hi");
+		expect(calls).toHaveLength(1);
+		expect(calls[0]!.endsWith("/channels/dm-channel")).toBe(true);
+		await channel.stop();
+	});
+
+	test("getIdentity reads the bot user and includes the READY application id", async () => {
+		const sockets: FakeSocket[] = [];
+		const calls: string[] = [];
+		const channel = new DiscordChannel({
+			botToken: "token",
+			onMessage: () => {},
+			createSocket: socketFactory(sockets),
+			heartbeat: false,
+			customFetch: restFetch(calls, {
+				"/users/@me": () => jsonResponse({ id: "bot-9", username: "zeta", global_name: "Zeta" }),
+			}),
+		});
+		await channel.start();
+		sockets[0]!.receive({ op: 10, d: { heartbeat_interval: 45_000 } });
+		sockets[0]!.receive({
+			op: 0,
+			t: "READY",
+			s: 1,
+			d: { session_id: "session-1", user: { id: "bot-9" }, application: { id: "app-9" } },
+		});
+
+		await expect(channel.getIdentity()).resolves.toEqual({
+			platform: "discord",
+			instanceId: "discord",
+			userId: "bot-9",
+			username: "zeta",
+			globalName: "Zeta",
+			applicationId: "app-9",
+		});
+		expect(calls.filter(url => url.endsWith("/users/@me"))).toHaveLength(1);
+		await channel.stop();
+	});
+
+	test("listConversations reports cached guild channels and threads with a bounded limit", async () => {
+		const sockets: FakeSocket[] = [];
+		const calls: string[] = [];
+		const channel = new DiscordChannel({
+			botToken: "token",
+			onMessage: () => {},
+			createSocket: socketFactory(sockets),
+			heartbeat: false,
+			customFetch: restFetch(calls, {}),
+		});
+		await channel.start();
+		ready(sockets[0]!);
+		guildCreate(
+			sockets[0]!,
+			[
+				{ id: "cat", type: 4, name: "category", guild_id: "g1" },
+				{ id: "c1", type: 0, name: "general", guild_id: "g1", parent_id: "cat" },
+				{ id: "c2", type: 5, name: "announcements", guild_id: "g1" },
+				{ id: "v1", type: 2, name: "voice", guild_id: "g1" },
+			],
+			[{ id: "t1", type: 11, parent_id: "c1", name: "support", guild_id: "g1" }],
+		);
+
+		await expect(channel.listConversations()).resolves.toEqual([
+			{ guildId: "g1", channelId: "c1", kind: "text", name: "general", parentId: "cat", isThread: false },
+			{ guildId: "g1", channelId: "c2", kind: "announcement", name: "announcements", isThread: false },
+			{ guildId: "g1", channelId: "v1", kind: "voice", name: "voice", isThread: false },
+			{ guildId: "g1", channelId: "t1", kind: "thread", name: "support", parentId: "c1", isThread: true },
+		]);
+		await expect(channel.listConversations({ limit: 2 })).resolves.toHaveLength(2);
+		await expect(channel.listConversations({ guildId: "other" })).resolves.toEqual([]);
 		expect(calls).toHaveLength(0);
+		await channel.stop();
+	});
+
+	test("listConversations bounds metadata refreshes for partial channel events", async () => {
+		const sockets: FakeSocket[] = [];
+		const calls: string[] = [];
+		const channel = new DiscordChannel({
+			botToken: "token",
+			onMessage: () => {},
+			createSocket: socketFactory(sockets),
+			heartbeat: false,
+			customFetch: restFetch(calls, {
+				"/channels/u1": () => jsonResponse({ id: "u1", type: 0, name: "one", guild_id: "g1" }),
+				"/channels/u2": () => jsonResponse({ id: "u2", type: 0, name: "two", guild_id: "g1" }),
+				"/channels/u3": () => jsonResponse({ id: "u3", type: 0, name: "three", guild_id: "g1" }),
+			}),
+		});
+		await channel.start();
+		ready(sockets[0]!);
+		for (const id of ["u1", "u2", "u3"]) {
+			sockets[0]!.receive({ op: 0, t: "CHANNEL_CREATE", s: 2, d: { id, guild_id: "g1" } });
+		}
+
+		const limited = await channel.listConversations({ limit: 1 });
+		expect(limited.map(item => item.channelId)).toEqual(["u1"]);
+		expect(calls.length).toBeLessThanOrEqual(1);
+
+		const complete = await channel.listConversations();
+		expect(complete.map(item => [item.channelId, item.kind, item.name])).toEqual([
+			["u1", "text", "one"],
+			["u2", "text", "two"],
+			["u3", "text", "three"],
+		]);
+		expect(calls.length).toBeLessThanOrEqual(3);
+		await channel.stop();
+	});
+
+	test("classifies a type-1 direct channel as a dm and resolves it once", async () => {
+		const sockets: FakeSocket[] = [];
+		const seen: InboundMessage[] = [];
+		const calls: string[] = [];
+		const channel = new DiscordChannel({
+			botToken: "token",
+			onMessage: message => seen.push(message),
+			createSocket: socketFactory(sockets),
+			heartbeat: false,
+			historyLimit: 0,
+			customFetch: restFetch(calls, {
+				"/channels/dm-1": () => jsonResponse({ id: "dm-1", type: 1 }),
+			}),
+		});
+		await channel.start();
+		ready(sockets[0]!);
+
+		for (const id of ["dm-m1", "dm-m2"]) {
+			sockets[0]!.receive({
+				op: 0,
+				t: "MESSAGE_CREATE",
+				d: { id, channel_id: "dm-1", content: `hello ${id}`, author: { id: "u2", username: "bob" } },
+			});
+		}
+		await tick(10);
+
+		expect(seen).toHaveLength(2);
+		expect(seen[0]).toMatchObject({
+			peer: "dm-1",
+			chatType: "dm",
+			senderId: "u2",
+			senderName: "bob",
+			body: "hello dm-m1",
+		});
+		expect(seen[0]!.allowKeys).toEqual(["dm-1"]);
+		expect(seen[1]!.chatType).toBe("dm");
+		expect(calls.filter(url => url.endsWith("/channels/dm-1"))).toHaveLength(1);
+		await channel.stop();
+	});
+
+	test("keeps a type-3 group DM explicit with sender identity and a group allow key", async () => {
+		const sockets: FakeSocket[] = [];
+		const seen: InboundMessage[] = [];
+		const calls: string[] = [];
+		const channel = new DiscordChannel({
+			botToken: "token",
+			onMessage: message => seen.push(message),
+			createSocket: socketFactory(sockets),
+			heartbeat: false,
+			historyLimit: 0,
+			customFetch: restFetch(calls, {
+				"/channels/gdm-1": () => jsonResponse({ id: "gdm-1", type: 3, recipients: [{ id: "u2" }, { id: "u3" }] }),
+			}),
+		});
+		await channel.start();
+		ready(sockets[0]!);
+
+		sockets[0]!.receive({
+			op: 0,
+			t: "MESSAGE_CREATE",
+			d: { id: "g1", channel_id: "gdm-1", content: "group hello", author: { id: "u2", username: "bob" } },
+		});
+		sockets[0]!.receive({
+			op: 0,
+			t: "MESSAGE_CREATE",
+			d: {
+				id: "g2",
+				channel_id: "gdm-1",
+				content: "group hi",
+				author: { id: "u3", username: "carol", global_name: "Carol G" },
+				mentions: [{ id: "u4", username: "dave" }],
+			},
+		});
+		await tick(10);
+
+		expect(seen).toHaveLength(2);
+		expect(seen[0]).toMatchObject({
+			peer: "gdm-1",
+			chatType: "group",
+			senderId: "u2",
+			senderName: "bob",
+			body: "group hello",
+		});
+		expect(seen[1]).toMatchObject({ chatType: "group", senderId: "u3", senderName: "Carol G" });
+		expect(seen[0]!.allowKeys).toEqual(["group:gdm-1"]);
+		expect(seen[1]!.allowKeys).toEqual(["group:gdm-1"]);
+		expect(seen[1]!.mentions).toEqual([{ id: "u4", name: "dave", type: "user" }]);
+		expect(calls.filter(url => url.endsWith("/channels/gdm-1"))).toHaveLength(1);
 		await channel.stop();
 	});
 
