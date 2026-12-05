@@ -124,6 +124,7 @@ import type { ForeignSessionSource } from "../session/foreign-session-store";
 import { HistoryStorage } from "../session/history-storage";
 import { syncTextPrediction, textPredictionBackend } from "../predict/client";
 import { USER_INTERRUPT_LABEL } from "../session/messages";
+import { markdownFenceFor } from "../utils/markdown-fence";
 import { resolveMarkdownLinkHrefs } from "../internal-urls/hyperlink-targets";
 import type { ResolveContext } from "../internal-urls/index";
 import { shiftImageMarkers } from "./view-model/prompt/composer-attachments";
@@ -1094,6 +1095,58 @@ export class InteractiveMode implements InteractiveModeContext {
 			(error: unknown) => this.showError(error instanceof Error ? error.message : String(error)),
 		);
 	}
+
+	/** Stop agent `id`'s current turn from the tray (`tray.stop`); the agent stays. */
+	#stopTrayTurn(id: string): void {
+		if (this.collabGuest) {
+			this.showWarning("Stopping a turn runs on the host's own session.");
+			return;
+		}
+		const handle = AgentRegistry.global().get(id)?.session;
+		if (!handle) return;
+		handle
+			.abort({ reason: USER_INTERRUPT_LABEL })
+			.catch((error: unknown) => this.showError(error instanceof Error ? error.message : String(error)));
+	}
+
+	/** Run failed agent `id` again from the tray (`tray.retry`): revive it and ask for a new run of its assignment. */
+	#retryTrayAgent(id: string, why: string): void {
+		if (this.collabGuest) {
+			this.showWarning("Retrying an agent runs on the host's own session.");
+			return;
+		}
+		const text = `Your last run failed${why ? `: ${why}` : ""}. Run your assignment again from the start.`;
+		AgentLifecycleManager.global()
+			.ensureLive(id)
+			.then(handle => handle.prompt(text))
+			.catch((error: unknown) => this.showError(error instanceof Error ? error.message : String(error)));
+	}
+
+	/**
+	 * Run failed job `id`'s command again from the tray (`tray.retry`): the main agent re-runs it in the
+	 * background, so the new job is its own, approved and watched as any of its calls.
+	 */
+	#retryTrayJob(id: string): void {
+		const job = this.session.asyncJobManager?.getJob(id);
+		const command = job?.process?.command;
+		if (!job || !command) {
+			this.showWarning(`Job ${id} has no command to run again.`);
+			return;
+		}
+		const fence = markdownFenceFor(command);
+		const text = `Re-run background job ${id} in the background, unchanged (it failed):\n${fence}sh\n${command}\n${fence}`;
+		const send = this.session.isStreaming ? this.session.followUp(text) : this.session.prompt(text);
+		Promise.resolve(send).catch((error: unknown) =>
+			this.showError(error instanceof Error ? error.message : String(error)),
+		);
+	}
+
+	/** Steer agent `id` (a card's Steer): address the draft to it and put the keys there. */
+	#steerAgent(id: string): void {
+		if (!this.isAddressable(id)) return;
+		this.composer.addressTo(id);
+		this.#selectorController.focusActiveEditorArea();
+	}
 	/**
 	 * A fleet button's act on its item: tray acts (a wait card's `fleet.open`, …) go to the tray
 	 * feed. A terminal sends `act=value` in one string.
@@ -1398,6 +1451,12 @@ export class InteractiveMode implements InteractiveModeContext {
 			if (this.#trayShown()) this.#scheduleTraySync();
 		});
 	}
+	/** Whether a draft may be addressed to agent `id` (a local subagent other than the viewed one). */
+	isAddressable(id: string): boolean {
+		if (this.collabGuest || id === MAIN_AGENT_ID || id === this.focusedAgentId) return false;
+		const ref = AgentRegistry.global().get(id);
+		return ref !== undefined && ref.kind === "sub";
+	}
 	focusParentSession(): Promise<void> {
 		return this.#focusController.focusParent();
 	}
@@ -1687,7 +1746,11 @@ export class InteractiveMode implements InteractiveModeContext {
 					);
 				},
 				showJobsSheet: selected => this.showJobsSheet(selected),
-				stopAgent: id => this.#stopTrayAgent(id),
+				steer: id => this.#steerAgent(id),
+				stopTurn: id => this.#stopTrayTurn(id),
+				killAgent: id => this.#stopTrayAgent(id),
+				retryAgent: (id, why) => this.#retryTrayAgent(id, why),
+				retryJob: id => this.#retryTrayJob(id),
 				cancelJob: id => {
 					this.session.cancelAsyncJob(id);
 				},

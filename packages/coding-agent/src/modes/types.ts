@@ -547,6 +547,8 @@ export interface InteractiveModeContext {
 	};
 	/** Focus the main view on an agent's live session (delegates to SessionFocusController.focusAgent). */
 	focusAgentSession(id: string): Promise<void>;
+	/** Whether a draft may be addressed to agent `id` (a local subagent other than the viewed one). */
+	isAddressable(id: string): boolean;
 	/** Focus the focused agent's parent session, falling back to main (delegates to focusParent). */
 	focusParentSession(): Promise<void>;
 	/** Return the view to the main session (delegates to SessionFocusController.unfocus). */
