@@ -9,6 +9,7 @@
  * JSON-RPC requests.
  */
 import { isRecord } from "@linxiraos/pi-utils";
+import { type } from "@linxiraos/zeta-schema";
 import type { MCPClientCapabilities, MCPImplementation, MCPServerCapabilities } from "./types";
 
 /** Protocol revision sent on every request. */
@@ -55,10 +56,19 @@ export function isModernErrorCode(code: unknown): boolean {
 export const MCP_CLIENT_INFO: MCPImplementation = { name: "zeta", version: "1.0.0" };
 
 /**
- * Capabilities zeta declares on every request. Roots are the only server ask it
- * answers, so `roots/list` is the only input request a server may return.
+ * The client capability that allows each `input_required` ask. A request
+ * declares exactly the capabilities of the asks its caller can answer.
  */
-export const MCP_CLIENT_CAPABILITIES: MCPClientCapabilities = { roots: {} };
+export const MCP_ASK_CAPABILITIES = {
+	"roots/list": { roots: {} },
+	"elicitation/create": { elicitation: { form: {} } },
+} as const satisfies Record<string, MCPClientCapabilities>;
+
+/** An ask method an MCP client can answer. */
+export type MCPAskMethod = keyof typeof MCP_ASK_CAPABILITIES;
+
+/** Capabilities of a request that answers only roots, which every caller can. */
+export const MCP_CLIENT_CAPABILITIES: MCPClientCapabilities = MCP_ASK_CAPABILITIES["roots/list"];
 
 const CACHEABLE_METHODS: Record<string, true> = {
 	"server/discover": true,
@@ -117,6 +127,128 @@ export interface MCPInputRequiredResult extends MCPResult {
 	requestState?: string;
 }
 
+/** A titled choice: an entry of a field's `oneOf` or `items.anyOf`. */
+const ElicitChoice = type({ "+": "delete", const: "string", "title?": "string" });
+const ELICIT_FIELD_COMMON = { "+": "delete", "title?": "string", "description?": "string" } as const;
+const ELICIT_NUMBER_FIELD = {
+	...ELICIT_FIELD_COMMON,
+	"minimum?": "number",
+	"maximum?": "number",
+	"default?": "number",
+} as const;
+
+/**
+ * Params of a form-mode `elicitation/create` ask: the flat primitive fields
+ * form mode allows. Decoding drops every key form mode does not define and
+ * rejects a value of the wrong type, so nothing else a server sends reaches the form.
+ */
+export const MCPElicitRequest = type({
+	"+": "delete",
+	"mode?": "'form'",
+	/** What the server asks and why, shown to the user. */
+	message: "string",
+	requestedSchema: {
+		"+": "delete",
+		type: "'object'",
+		properties: {
+			"[string]": type({
+				...ELICIT_FIELD_COMMON,
+				type: "'string'",
+				"minLength?": "number",
+				"maxLength?": "number",
+				"format?": "'email' | 'uri' | 'date' | 'date-time'",
+				"default?": "string",
+				"enum?": "string[]",
+				"oneOf?": ElicitChoice.array(),
+			})
+				// One literal `type` per branch, so a bad key reports that branch's problem alone.
+				.or({ ...ELICIT_NUMBER_FIELD, type: "'number'" })
+				.or({ ...ELICIT_NUMBER_FIELD, type: "'integer'" })
+				.or({ ...ELICIT_FIELD_COMMON, type: "'boolean'", "default?": "boolean" })
+				.or({
+					...ELICIT_FIELD_COMMON,
+					type: "'array'",
+					"minItems?": "number",
+					"maxItems?": "number",
+					items: type({
+						"+": "delete",
+						"type?": "'string'",
+						"enum?": "string[]",
+						"anyOf?": ElicitChoice.array(),
+					}).narrow(
+						(items, ctx) =>
+							items.enum !== undefined || items.anyOf !== undefined || ctx.mustBe("a list of choices"),
+					),
+					"default?": "string[]",
+				}),
+		},
+		"required?": "string[]",
+	},
+});
+export type MCPElicitRequest = typeof MCPElicitRequest.infer;
+
+/** One field of an elicitation form. */
+export type MCPElicitFieldSchema = MCPElicitRequest["requestedSchema"]["properties"][string];
+
+/** A value of an accepted elicitation's `content`. */
+export type MCPElicitValue = string | number | boolean | string[];
+
+/**
+ * The user's answer to an elicitation: `accept` with the form's content,
+ * `decline` when they refused, `cancel` when they dismissed it without choosing.
+ */
+export type MCPElicitResult =
+	| { action: "accept"; content: Record<string, MCPElicitValue> }
+	| { action: "decline" | "cancel" };
+
+/** The first choice value `values` repeats, if any. */
+function repeatedChoice(values: readonly string[]): string | undefined {
+	const seen = new Set<string>();
+	for (const value of values) {
+		if (seen.has(value)) return value;
+		seen.add(value);
+	}
+	return undefined;
+}
+
+/** The choices a field offers, from its `oneOf`/`anyOf` titles or its `enum`; undefined for a free field. */
+function fieldChoices(field: MCPElicitFieldSchema): readonly string[] | undefined {
+	if (field.type === "string") {
+		if (field.oneOf === undefined && field.enum === undefined) return undefined;
+		return [...(field.oneOf?.map(choice => choice.const) ?? []), ...(field.enum ?? [])];
+	}
+	if (field.type === "array") {
+		if (field.items.anyOf === undefined && field.items.enum === undefined) return undefined;
+		return [...(field.items.anyOf?.map(choice => choice.const) ?? []), ...(field.items.enum ?? [])];
+	}
+	return undefined;
+}
+
+/**
+ * Decode a form-mode `elicitation/create` ask's params.
+ *
+ * @returns the request, or `problem`: the reason it cannot be shown. URL mode
+ * is never supported, a choice that repeats could never be picked, and a
+ * required field the server does not define could never be answered.
+ */
+export function decodeMCPElicitRequest(params: unknown): { request: MCPElicitRequest } | { problem: string } {
+	if (isRecord(params) && params.mode !== undefined && params.mode !== "form") {
+		return { problem: `it asks in ${JSON.stringify(String(params.mode))} mode, but only form mode is supported` };
+	}
+	const request = MCPElicitRequest(params);
+	if (request instanceof type.errors) return { problem: request.summary };
+	const { properties, required } = request.requestedSchema;
+	// A required field the form never shows could never be answered.
+	const missing = required?.find(name => !Object.hasOwn(properties, name));
+	if (missing !== undefined) return { problem: `it requires ${JSON.stringify(missing)}, a field it does not define` };
+	for (const name of Object.keys(properties)) {
+		const repeated = repeatedChoice(fieldChoices(properties[name]) ?? []);
+		if (repeated !== undefined)
+			return { problem: `its field ${JSON.stringify(name)} repeats the choice ${JSON.stringify(repeated)}` };
+	}
+	return { request };
+}
+
 /** Opt-in notification filter of `subscriptions/listen`. */
 export interface MCPSubscriptionFilter {
 	toolsListChanged?: boolean;
@@ -129,21 +261,24 @@ export interface MCPSubscriptionFilter {
 export const MCP_SUBSCRIPTION_ACKNOWLEDGED = "notifications/subscriptions/acknowledged";
 
 /** `_meta` every request must carry: revision, capabilities, identity. */
-export function requestMeta(): Record<string, unknown> {
+export function requestMeta(capabilities: MCPClientCapabilities = MCP_CLIENT_CAPABILITIES): Record<string, unknown> {
 	return {
 		[MCPMeta.protocolVersion]: MCP_PROTOCOL_VERSION,
-		[MCPMeta.clientCapabilities]: MCP_CLIENT_CAPABILITIES,
+		[MCPMeta.clientCapabilities]: capabilities,
 		[MCPMeta.clientInfo]: MCP_CLIENT_INFO,
 	};
 }
 
 /**
  * `params` with the required request metadata merged over any caller `_meta`
- * (a progress token, private host hints). Never mutates `params`.
+ * (a progress token, private host hints), declaring `capabilities`. Never mutates `params`.
  */
-export function withRequestMeta(params: Record<string, unknown> | undefined): Record<string, unknown> {
+export function withRequestMeta(
+	params: Record<string, unknown> | undefined,
+	capabilities?: MCPClientCapabilities,
+): Record<string, unknown> {
 	const callerMeta = isRecord(params?._meta) ? params._meta : undefined;
-	return { ...params, _meta: { ...callerMeta, ...requestMeta() } };
+	return { ...params, _meta: { ...callerMeta, ...requestMeta(capabilities) } };
 }
 
 /**

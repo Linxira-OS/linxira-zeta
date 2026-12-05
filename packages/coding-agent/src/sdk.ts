@@ -1573,6 +1573,10 @@ function createCustomToolContext(ctx: ExtensionContext): CustomToolContext {
 		hasQueuedMessages: ctx.hasPendingMessages,
 		abort: ctx.abort,
 		localProtocolOptions: ctx.localProtocolOptions,
+		// The call's own UI, not the extension's: plain RPC mode gives tools none.
+		ui: ctx.toolContext?.ui,
+		hasUI: ctx.toolContext?.hasUI,
+		toolCall: ctx.toolContext?.toolCall,
 	};
 }
 

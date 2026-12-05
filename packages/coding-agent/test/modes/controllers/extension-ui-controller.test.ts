@@ -121,6 +121,35 @@ describe("ExtensionUiController form dialog", () => {
 		expect(harness.composerFocused()).toBe(true);
 	});
 
+	it("shows Decline and Cancel beside Submit on a declinable form and resolves which was pressed", async () => {
+		const declined = makeHarness();
+		const declining = declined.controller.showDeclinableFormDialog(html);
+		expect(declined.screen()).toContain("Decline");
+		expect(declined.screen()).toContain("Cancel");
+		// The Submit row: right picks Decline, then Enter presses it.
+		declined.term.press("tab");
+		declined.term.press("right");
+		expect(declined.screen()).toContain("❯ Decline");
+		declined.term.press("enter");
+		expect(await declining).toBe("decline");
+		expect(declined.askSlot()).toBe(false);
+
+		const cancelled = makeHarness();
+		const cancelling = cancelled.controller.showDeclinableFormDialog(html);
+		cancelled.term.press("tab");
+		cancelled.term.press("right");
+		cancelled.term.press("right");
+		cancelled.term.press("enter");
+		expect(await cancelling).toBe("cancel");
+		expect(cancelled.askSlot()).toBe(false);
+
+		const submitted = makeHarness();
+		const submitting = submitted.controller.showDeclinableFormDialog(html);
+		submitted.term.press("tab");
+		submitted.term.press("enter");
+		expect(await submitting).toEqual({ data: { db: "sqlite" } });
+	});
+
 	it("gives the form's text boxes the app's Vim mode: Esc leaves Insert before handing the keys back", async () => {
 		const harness = makeHarness();
 		Object.assign(harness.ctx, { dialogVim: () => ({}) });
