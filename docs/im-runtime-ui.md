@@ -117,7 +117,7 @@ thread 和消息引用的实际支持由适配器决定。
 
 Profile 决定机器人如何回复：
 
-- persona（inline 文本 / 文件 / 工作区）与模型；
+- 人设（persona；inline 文本 / 文件 / 工作区）与模型；
 - 位置：工作区（`main` 或已注册别名）；群聊绑定由 binding 的 `room` 选择决定，不放进 Profile；
 - 工具白名单（每行一个）：builtin、extensions、MCP servers、custom tools、
   skills、commands，另有工具预设与审批模式。**空列表表示没有**，不会继承环境
@@ -125,6 +125,15 @@ Profile 决定机器人如何回复：
   权限开关，也不会标示未建模的权限；
 - 记忆后端、命名空间与是否携带工作区上下文；
 - 运行时身份（含 bindingId）由后端计算，页面只展示、不自拼。
+
+Profile 上的人设就是 **伴生模式（Companion）** 的运行时形态（口语别名
+**人设模式**）。伴生 Agent 始终有人设；当前尚未强制校验空人设。
+`companion` 目前只是 `ImAgentPreset` 工具预设 id（`companion` / `read-only-chat` / `roleplay`），
+**不是 `SessionMode`，也不是第四种引擎**；`SessionMode` 仍是 `normal` /
+`vibe` / `team`。Dreaming（梦境）是可选、默认关闭的人设记忆维护，尚未实现：
+它不新增可见会话或 `AgentSession`/转录，不建 compaction 摘要库，也不产生
+IM 输出；记忆后端可以在没有 Dreaming 的情况下自动整理。Taste 只是编码偏好
+层，不属于人设记忆。
 
 ## Bot 状态
 

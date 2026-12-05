@@ -117,10 +117,11 @@ files and `rooms.db` are operational project/Team state, not persona memory.
 An IM turn would read the shared persona scope plus the current conversation
 scope only, and write the current conversation unless an explicitly promoted
 fact targets persona. A direct message would use its private-DM scope and never
-be read from a group. Dreaming would run only in persona mode, propose
-persona candidates for review, emit no channel output, and default off; no
-dreaming module exists today. The backend gate stays closed until a backend can
-consume two read scopes and a distinct write target.
+be read from a group. Dreaming would run only for the persona profile (the 伴生
+Agent / `companion` preset), propose persona candidates for review, emit no
+channel output, and default off; no dreaming module exists today. The backend
+gate stays closed until a backend can consume two read scopes and a distinct
+write target.
 
 ## How it works
 

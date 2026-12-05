@@ -3,15 +3,21 @@
 Project and personal roles share one runtime. Their ownership and tool policy
 differ:
 
-| Mode | Starting point | Owns |
+| Product surface | Starting point | Owns |
 | --- | --- | --- |
 | **Coding Agent** | A project directory (the session cwd) | That project's code, tools, and project state |
-| **Personal Harness** | The kept default workspace | The person's conversations; a project only when explicitly bound |
+| **Personal Harness** | The kept default workspace | The person's conversations; its 伴生 Agent / `companion` preset carries the persona; a project only when explicitly bound |
 | **Team mode** (partial) | A project main-agent session (`/team`) | Vibe-backed workers with stable module roles and session-scoped tracking |
 
-A mode is a product role, not a separate engine. A session, a workspace, a
-chat binding, and a relay are distinct concepts within these roles; this page
-defines them so they are not used interchangeably.
+`SessionMode` is exactly `normal`, `vibe`, or `team`. **伴生模式（Companion）**
+is the human-facing label for the persona profile/preset carried by the Personal
+Harness; **人设模式** is its plain-language alias. It is not a `SessionMode`, not
+a fourth engine, and not a peer mode next to Coding, Vibe, or Team. In technical
+tables the thing itself is a **伴生 Agent / `companion` preset** under the
+Personal Harness. The Personal Harness is the personal workspace/surface that
+hosts these conversations; it is not another name for the persona label. A
+session, a workspace, a chat binding, and a relay are distinct concepts within
+these surfaces; this page defines them so they are not used interchangeably.
 
 > Status labels on this page: **IMPLEMENTED** means the behavior ships in
 > `zetacode` / Work Studio today. **PARTIAL** means some pieces ship and the
@@ -20,6 +26,12 @@ defines them so they are not used interchangeably.
 
 ## Naming glossary
 
+- **伴生模式（Companion）** — the human-facing label for the persona profile/preset under the Personal Harness; **人设模式** is its plain-language alias. Every 伴生 Agent has a persona. It is not a `SessionMode` and not a fourth engine. In technical tables it is a **伴生 Agent / `companion` preset**. See [ADR-0115](../document/adr/0115-companion-persona-dreaming-vocabulary.md).
+- **Personal Harness** — the personal workspace/surface concept: the kept default workspace, personal main agents, relay and bot sessions, and IM hosting. It hosts the 伴生 Agent / `companion` preset; it is not a `SessionMode` and not another name for the persona label.
+- **Dreaming / 梦境** — optional memory maintenance for a persona profile, default off. It is not a visible chat, not an `AgentSession` or transcript, not a compaction-summary database, and emits no channel output. **PLANNED**; there is no dreaming module today.
+- **凝练 (distillation)** — turning repeated procedures into skills, subagents, or commands. **PARTIAL**: the local memory backend can generate skill playbooks during consolidation, but there is no dedicated repeated-procedure detector, review surface, or packaging pass. It is separate from dreaming.
+- **演化 (evolution)** — the umbrella term for memory maintenance and procedural learning. It is not a runtime mode, not an automatic capability mutation, and grants no tools by itself. **PLANNED** as vocabulary.
+- **Taste** — a coding-preference layer learned from prompts; it is not persona memory and is outside dreaming.
 - **Team mode** — Vibe-backed main/worker coordination entered with `/team`; currently partial. See [Vibe and Team mode](./vibe-mode.md).
 - **Team Hub** — `/team hub` reads the active source-bound main, Vibe workers and durable mesh rooms.
 - **Vibe mode** — director mode over persistent worker sessions (`/vibe`).
@@ -32,7 +44,11 @@ defines them so they are not used interchangeably.
 | --- | --- | --- |
 | Coding Agent | **IMPLEMENTED** | Project cwd, normal coding prompt, existing tools and session behavior |
 | Personal Harness | **PARTIAL** | Kept default workspace, `PERSONA.md`, project-scoped memory, relay + bot sessions, IM hosting; first-class multiple personal main agents and persisted chat → agent bindings are incomplete |
+| — 伴生 Agent / `companion` preset | **PARTIAL** | Persona sources ship (`PERSONA.md`, IM Agent Profile persona inline/file/workspace) and IM profiles accept `preset: companion`; there is no `SessionMode` value or selector for it, no enforced non-empty persona at session start, no dreaming, and no dedicated distillation pass |
 | Team mode | **PARTIAL** | `/team [on|off]`, module workers, private scratch, session tracking, Team/mains rooms, explicit IM forwarding, persistent TUI Hub and Studio graph exist; entry-time tracking skeleton and canonical summary/revision/hash remain incomplete |
+| Dreaming (梦境) | **PLANNED** | No dreaming module, setting, scheduler, or prompt exists; memory consolidation may run through a memory backend without it |
+| 凝练 (distillation) | **PARTIAL** | The local memory backend's consolidation can write generated skill playbooks; there is no dedicated repeated-procedure detector, review surface, or packaging pass, and it is not dreaming |
+| 演化 (evolution) | **PLANNED** | Umbrella vocabulary for memory maintenance and procedural learning; no runtime mode, automatic capability mutation, or tool grant exists |
 | Workspace, main agent, relay | **IMPLEMENTED** | Workspace container, top-level sessions, `agent://` messaging, relay fallback |
 | External binding | **PARTIAL** | Runtime chat → agent (`!agent use`) and persisted chat → workspace/bot-session bindings ship; persisted chat → `agentId` is planned |
 | Session origin | **IMPLEMENTED** | Optional `origin` header (`im` + channel/chat/bot session/agent/binding/workspace alias); absent means `local`; legacy `relay` / `bot` / `draft` tags remain the fallback |
@@ -58,7 +74,8 @@ The Coding Agent is the existing repository-bound behavior.
 
 ### Personal Harness — PARTIAL
 
-The Personal Harness is for a person rather than a repository.
+The Personal Harness is the personal workspace/surface for a person rather than
+a repository. It is not a `SessionMode` and not a separate engine.
 
 - The default workspace is kept. `~/.zeta/workspace` (or
   `ZETA_DEFAULT_WORKSPACE`) is the landing point for conversations with no
@@ -78,10 +95,37 @@ The Personal Harness is for a person rather than a repository.
 - Remote IM channels bind to an agent (through its workspace or bot session);
   channels are not a property of the default workspace.
 
-**Missing today:** a persisted channel+chat → individual main-agent binding,
-and one uniform personal-surface presentation for several personal agents.
-Those are the remaining PARTIAL pieces; do not describe a Personal Harness as
-owning a repository unless it was explicitly bound.
+#### 伴生 Agent / `companion` preset — PARTIAL
+
+**伴生模式（Companion）** is the human-facing label for the persona profile/preset
+on this surface; **人设模式** is its plain-language alias. It is not a
+`SessionMode` value and it does not add a fourth engine. `SessionMode` remains
+`normal`, `vibe`, or `team`.
+
+- Every 伴生 Agent has a persona (the product contract). The sources that ship
+  today are `PERSONA.md` for sessions whose cwd is the default workspace, and an
+  IM Agent Profile `persona` (`inline` text, `file`, or `workspace`). Persona text is
+  prompt context: it grants no permissions, changes no routing, and is not
+  transcript history.
+- `companion` is currently the name of an IM tool preset
+  (`ImAgentPreset = "companion" | "read-only-chat" | "roleplay"`). It is not a
+  mode id. Keep the `companion` id and the existing config keys unchanged.
+- Memory may consolidate automatically through the selected memory backend
+  without any dreaming step. **Dreaming (梦境)** is optional, default off, and
+  is not implemented: it adds no visible conversation, no new `AgentSession` or
+  transcript, no compaction-summary database, and no channel output.
+
+**Missing today:** a user-facing selector for the persona profile/preset (not a
+new `SessionMode`), enforced non-empty persona validation at session start, the
+persona-memory scope from
+[ADR-0114](../document/adr/0114-persona-memory-scopes.md), and every
+dreaming/distillation runtime. Do not describe the `companion` preset as a
+session mode or as a fourth engine.
+
+**Personal Harness missing pieces:** a persisted channel+chat → individual
+main-agent binding, and one uniform personal-surface presentation for several
+personal agents. Do not describe a Personal Harness as owning a repository
+unless it was explicitly bound.
 
 ## 2. Concepts
 
@@ -293,8 +337,10 @@ These execution policies and helpers have separate responsibilities:
   `delete-half`, `gremlin`). It does not add tools or replace `/review`/`/green`.
   See [strategy-mode.md](./strategy-mode.md).
 
-A Coding Agent and a Personal Harness may run Vibe, Team, or an Advisor without
-changing their base role. Team mode and Vibe mode remain mutually exclusive.
+Vibe, Team, and an Advisor run inside a base session; they do not change whether
+that session is a Coding Agent or a Personal Harness conversation, and they do
+not turn the `companion` preset or a 伴生 Agent into a mode. Team mode and Vibe
+mode remain mutually exclusive.
 
 ## Related
 
@@ -307,4 +353,7 @@ changing their base role. Team mode and Vibe mode remain mutually exclusive.
   grammar, relay delegation, and remote access.
 - [default-workspace.md](./default-workspace.md) — default workspace
   initialization, persona, and memory.
+- [ADR-0115](../document/adr/0115-companion-persona-dreaming-vocabulary.md) — the
+  Companion / 伴生模式 label, Personal Harness surface, and the dreaming,
+  凝练, and 演化 boundaries.
 - [session.md](./session.md) — transcript storage and persistence guarantees.

@@ -5,7 +5,7 @@ When IM channels are enabled (`zetacode serve`, desktop app, or `--channels`), t
 message. From an ordinary IM chat (WeChat / Feishu / Telegram — plain text
 only) you drive Zeta with the `!` command grammar below.
 
-The mode and routing vocabulary used here — Personal Harness, workspace, main
+The surface and routing vocabulary used here — Personal Harness, workspace, main
 agent, external binding, session origin, relay — is defined in
 [agent-modes.md](./agent-modes.md).
 

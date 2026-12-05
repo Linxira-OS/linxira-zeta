@@ -146,6 +146,17 @@ Compaction and window summaries feed them; none of the layers require a
 background model (the `memory`/`taste`/`judge` model roles are optional). See
 [memory.md](./memory.md#taste-layer) and [zeta-tracking.md](./zeta-tracking.md).
 
+**Dreaming (梦境)** is not one of these layers and is not implemented. It is a
+planned, optional, default-off memory maintenance pass for the persona profile:
+it would add no visible conversation, no new `AgentSession` or transcript, no
+compaction-summary database, and no channel output. Memory consolidation may
+run automatically without it. **凝练** (repeated procedures → skills) is only
+partially present as the local memory backend's generated skill playbooks; a
+dedicated 凝练 pass is not implemented and is separate from Dreaming. **演化**
+(the umbrella term) is planned vocabulary, not a runtime mode; taste remains a
+coding-preference layer only. See
+[ADR-0115](../document/adr/0115-companion-persona-dreaming-vocabulary.md).
+
 ## Agent hub and mesh
 
 Subagents are first-class: **Agent Hub** is the TUI roster with live activity,
@@ -156,15 +167,19 @@ using the same hub/`agent://`/`ctx.messaging` model. See
 
 ## Agent modes, workspaces, and IM routing
 
-Three product modes share one runtime: the **Coding Agent** (project cwd and
+Three product surfaces share one runtime: the **Coding Agent** (project cwd and
 the existing coding prompt), the **Personal Harness** (the kept default
-workspace, several main agents, computer control, and a project only when
-explicitly bound), and **Team mode** (a main session with Vibe-backed workers
-and durable Team/mains rooms). [agent-modes.md](./agent-modes.md) defines them
-together with workspace, main agent, external binding, session origin (`local`
-vs `im`), and relay, states which parts are IMPLEMENTED / PARTIAL / PLANNED, and
-keeps Vibe, Advisor, `/review`, and the prompt-only `/strategy` mode distinct.
-See [strategy-mode.md](./strategy-mode.md).
+workspace, several main agents, computer control, IM hosting, and its 伴生
+Agent / `companion` persona preset; a project only when explicitly bound), and
+**Team mode** (a main session with Vibe-backed workers and durable Team/mains
+rooms). `SessionMode` is exactly `normal`, `vibe`, or `team`; **伴生模式（Companion）**
+is the human-facing label for the persona profile/preset, not a `SessionMode`, a
+fourth engine, or a peer mode. [agent-modes.md](./agent-modes.md)
+defines these surfaces together with workspace, main agent, external binding,
+session origin (`local` vs `im`), and relay, states which parts are
+IMPLEMENTED / PARTIAL / PLANNED, and keeps Vibe, Advisor, `/review`, and the
+prompt-only `/strategy` mode distinct. See [strategy-mode.md](./strategy-mode.md)
+and [ADR-0115](../document/adr/0115-companion-persona-dreaming-vocabulary.md).
 
 ## Team mode
 
@@ -225,7 +240,10 @@ read-only preview instead of the file.
 - `Ctrl+O` ports, `Ctrl+T` board, `Ctrl+M` format the active file, `Ctrl+B`
   spell-check it.
 
-## Companions and config
+## Companion components and config
+
+The “companions” in this section are separate executables/packages shipped with
+the product, not 伴生模式（Companion） or the `companion` IM preset.
 
 - Commands are `zetacode` (agent), `zetawork` (workbench) and `zetaide`
   (TermIDE); bare `zeta` prints the workbench help.

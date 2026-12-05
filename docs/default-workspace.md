@@ -6,8 +6,11 @@ conversation that has no repository selected and for IM bot conversations
 `zeta serve`, a real Git repository. `ZETA_DEFAULT_WORKSPACE` overrides the
 location for non-standard installs and smoke runs against a temp config root.
 
-This workspace is the landing surface of the **Personal Harness**; the modes
-and their status are defined in [agent-modes.md](./agent-modes.md).
+This workspace is the landing surface of the **Personal Harness** — the personal
+workspace/surface concept, not a `SessionMode`. A persona-bearing conversation
+here uses **伴生模式（Companion）** (plain-language alias **人设模式**), sourced
+from `PERSONA.md` or an IM Agent Profile, not from a session-mode switch. The
+surfaces and their status are defined in [agent-modes.md](./agent-modes.md).
 
 ## Landing rules
 
@@ -65,12 +68,21 @@ untouched (its edit simply stays uncommitted until the user commits it).
 
 ## Persona
 
+`PERSONA.md` is the default workspace's persona source for the 伴生 Agent /
+`companion` preset. The product contract is that every 伴生 Agent has a persona;
+today a missing or empty file leaves the prompt unchanged, so the requirement is
+not enforced for every session yet.
+
 `PERSONA.md` is read only for sessions whose cwd is the default workspace.
 It is appended as its own system-prompt block **after** the rendered prompt,
 which contains the global `personality` block — so the persona may override
-the global communication style. A missing or empty file leaves the prompt
-unchanged, and no other repository ever receives the block (even if that
-repository has its own `PERSONA.md`).
+the global communication style. No other repository ever receives the block
+(even if that repository has its own `PERSONA.md`).
+
+The persona is prompt context. It grants no tools or permissions and does not
+change routing. It is not `SessionMode`: the top-level session modes remain
+`normal`, `vibe`, and `team`, and 伴生模式（Companion） is the human-facing
+label for the persona profile/preset, not a fourth engine.
 
 ## Memory
 
@@ -90,3 +102,10 @@ directly — the settings panel still writes only the user layer:
 
 `!status` shows `记忆: off` until that file exists. See
 [Memory](./memory.md#project-scoped-memory) for the layered lookup order.
+
+Memory consolidation may run automatically for the selected backend; it does not
+require Dreaming. **Dreaming (梦境)** is optional, default off, and not
+implemented: it is memory maintenance for the persona profile, not a visible
+chat, not a new `AgentSession` or transcript, and not a compaction-summary
+database. It emits no channel output. Taste remains a coding-preference layer
+and is not persona memory.
