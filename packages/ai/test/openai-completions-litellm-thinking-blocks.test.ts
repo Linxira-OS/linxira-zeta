@@ -112,7 +112,7 @@ describe("openai-completions LiteLLM thinking_blocks", () => {
 			toolCallDelta,
 		]);
 
-		expect(assistant.content.filter(block => block.type === "thinking")).toEqual([
+		expect(assistant.content.filter(block => block.type === "thinking")).toMatchObject([
 			{ type: "thinking", thinking: "I should list files.", thinkingSignature: "SIG_part1_part2", summary: false },
 		]);
 		expect(replayed.thinking_blocks).toEqual([

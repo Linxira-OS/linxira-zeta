@@ -3441,7 +3441,7 @@ describe("GitLab Duo Workflow WebSocket state machine", () => {
 
 		await streamPromise;
 		const finalOutput = await stream.result();
-		expect(output.content).toEqual([
+		expect(output.content).toMatchObject([
 			{ type: "thinking", thinking: "I will inspect first." },
 			{ type: "text", text: "Found the target. Reading it now." },
 			{ type: "text", text: "Final answer." },

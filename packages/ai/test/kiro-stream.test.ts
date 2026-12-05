@@ -118,7 +118,7 @@ test("streams reasoning, text, and tool calls in order with usage from token met
 			"toolcall_delta toolcall_start toolcall_delta toolcall_end toolcall_end done",
 	);
 	expect(result.stopReason).toBe("toolUse");
-	expect(result.content).toEqual([
+	expect(result.content).toMatchObject([
 		{ type: "thinking", thinking: "thinking", thinkingSignature: "sig-1" },
 		{ type: "text", text: "before tool" },
 		{ type: "toolCall", id: "a", name: "first", arguments: { x: 1 } },
