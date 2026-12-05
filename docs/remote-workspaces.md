@@ -225,11 +225,11 @@ is injected as a `[Language: zh-CN]` / `[Language: en]` prefix on the message.
   workspaces (an arbitrary absolute path is rejected); a project-bound bot
   session may only delegate within its own project — cross-project access is
   refused, while the relay coordinator keeps its documented cross-repo role.
-- `channel_send { text, to?, channel? }` — the coordinator pushes a message
-  to you; `channel`/`to` default to the chat the current turn came from, and
-  can target another platform explicitly. Outbound targets are checked against
-  `channels.allowedPeers`: an agent cannot message a peer the operator never
-  authorized.
+- `channel_send { text, to?, instance?, channel? }` — the coordinator pushes a
+  message to you; `instance`/`to`/`channel` default to the current turn's
+  origin and can target another bot/platform explicitly. Outbound targets are
+  checked against `channels.instances[].allow.peers`: an agent cannot message a
+  peer the operator never authorized.
 
 ## Plan approval (`!plan`)
 
