@@ -54,6 +54,28 @@ export {
 	type InboundMention,
 	type InboundMessage,
 } from "./channel";
+export {
+	DEFAULT_CHANNEL_ADAPTER_CAPABILITIES,
+	resolveChannelAdapterCapabilities,
+	type ChannelAdapter,
+	type ChannelAdapterCapabilities,
+	type ChannelAdapterCreateOptions,
+	type ChannelAdapterFactory,
+	type ChannelConversation,
+	type ChannelConversationKind,
+	type ChannelIdentity,
+	type ChannelMembershipChange,
+	type ChannelMembershipEvent,
+	type ChannelMembershipListener,
+} from "./adapter";
+export {
+	getChannelAdapter,
+	listChannelAdapters,
+	registerBuiltinChannelAdapter,
+	registerChannelAdapter,
+	type ChannelAdapterDescriptor,
+	type RegisteredChannelAdapterDescriptor,
+} from "./registry";
 export { DiscordChannel, type DiscordChannelOptions, type DiscordInboundHandler } from "./discord";
 export {
 	OneBotChannel,

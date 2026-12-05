@@ -10,6 +10,22 @@ This page is the CLI/hosting surface. Binding and routing vocabulary is
 defined in [agent-modes.md](./agent-modes.md); the chat command grammar is in
 [remote-workspaces.md](./remote-workspaces.md).
 
+## Adapter contract
+
+Every platform implementation is a `ChannelAdapter` registered under one
+`ChannelPlatform` in `@linxiraos/pi-channels`. One adapter instance maps to
+exactly one bot credential, one `channels.instances[]` entry, and one
+`agentProfile`. An instance never routes to a second agent: groups, DMs,
+channels, and threads are entrances of that one instance, and a conversation id
+is an outbound target rather than an agent selector.
+
+Adapters declare a capability matrix (`dm`, `group`, `thread`, `mentions`,
+`replyTo`, `history`, `discovery`, `membershipEvents`). Omitted capabilities
+default to `false`, so plugin adapters must opt in explicitly; the runtime and
+settings surfaces must not assume a platform feature the adapter did not
+declare. Built-in descriptors register through the same registry as plugin
+descriptors, and a second registration for one platform is rejected.
+
 ## Local configuration and credentials
 
 Each account is a separate `channels.instances` entry with its own note,
