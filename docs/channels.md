@@ -232,23 +232,54 @@ the stored one.
 
 ## Feishu / Lark context and group policy
 
-Feishu events carry `thread_id`, `root_id`, `parent_id`, `create_time`,
-`sender.sender_type`, and `mentions[]`. The adapter preserves them on the
+The adapter consumes the v2 `im.message.receive_v1` event over the WebSocket
+long connection. It preserves `thread_id`, `root_id`, `parent_id`,
+`create_time`, `chat_type`, `sender.sender_type`, and `mentions[]` on the
 inbound message (`threadId`, `rootMessageId`, `replyToMessageId`, `senderType`,
-`mentions`) and, for a reply or thread message, fills `replyContext` with the
-quoted message (`im.message.get`) or up to 20 thread messages
-(`im.message.list`) before the agent sees the prompt. A failed lookup is kept
-as `[quoted message unavailable: …]` or `[thread context unavailable: …]`, so
-the agent knows context was lost instead of silently answering the wrong
-message.
+`chatType`, `mentions`) and, for a reply or thread message, fills
+`replyContext` with the quoted message (`im.message.get`) or up to 20 thread
+messages (`im.message.list`, hard-capped at 50) before the agent sees the
+prompt. A failed lookup is kept as `[quoted message unavailable: …]` or
+`[thread context unavailable: …]`, so the agent knows context was lost instead
+of silently answering the wrong message. A thread reply also counts as
+bot-directed when the fetched thread history contains the bot, even if the
+event itself carries only `thread_id`.
 
 Outbound answers reply to the originating message with `im.message.reply`
-(and `reply_in_thread` when the inbound message belongs to a thread); ordinary
-sends still use `im.message.create`.
+(`reply_in_thread: true` when the inbound belongs to a thread) and a `uuid`
+that is reused across retries; ordinary sends use `im.message.create` with its
+own dedupe `uuid`. All text/image message sends share a 5 QPS token bucket and
+retry rate-limit responses (`230020`, `99991400`, `99991401`, `11232`, HTTP
+429) with exponential backoff or the platform's `x-ogw-ratelimit-reset` value.
 
-Group messages are **@bot-only by default**. The adapter answers a group
-message only when it mentions the bot or replies to a bot message. An explicit
-`all` policy is available in `web.yml`:
+### Application scopes
+
+Configure only the receive scopes needed by the deployment:
+
+| Event | Required scope |
+| --- | --- |
+| Private messages to the bot | `im:message.p2p_msg:readonly` (legacy `im:message.p2p_msg`) |
+| Group messages that @ the bot (users only) | `im:message.group_at_msg:readonly` (legacy `im:message.group_at_msg`) |
+| Group @ mentions from users and other bots | `im:message.group_at_msg.include_bot:readonly` |
+| All group messages (users only; `groupMode: all`) | `im:message.group_msg` (sensitive) |
+| All group messages including other bots (`groupMode: all` + `respondToBots: true`) | `im:message.group_msg.include_bot:read` |
+| Quoted/thread context | `im:message:readonly` or `im:message.history:readonly`; group history also needs `im:message.group_msg` |
+
+`im.message.create`/`im.message.reply` need one of `im:message`,
+`im:message:send_as_bot`, or `im:message:send`; image upload needs
+`im:resource` or `im:resource:upload`. Subscribe the **Receive messages**
+event under **Messenger**; without the matching subscription Feishu never
+pushes those messages. The bot's own `open_id` is resolved via
+`/open-apis/bot/v3/info`; `FeishuChannelOptions.botOpenId` can pin it and the
+configured app id (`cli_…`) is used to recognize the bot's `app_id`-keyed
+messages in fetched history.
+
+### Group policy and mention semantics
+
+Group messages are **@bot-only by default**. A group message is delivered only
+when its `mentions[]` contains the bound bot's `open_id`, or when it replies to
+a message authored by the bound bot. An explicit `all` policy is available in
+`web.yml`:
 
 ```yaml
 channels:
@@ -261,20 +292,24 @@ channels:
         respondToBots: false
 ```
 
-`groupMode: all` requires the app permission `im:message.group_msg` (or
-`im:message.group_msg.include_bot:read` when other bots must be received) and
-the corresponding **Receive messages** event subscription; without it Feishu
-never pushes unmentioned group messages. The default mention policy needs
-`im:message.group_at_msg`/`im:message.group_at_msg:readonly`. Messages authored
-by other bots are ignored unless `respondToBots: true`, which also requires an
-`include_bot` permission. The bot's own `open_id` is resolved via
-`/open-apis/bot/v3/info`; `FeishuChannelOptions.botOpenId` can pin it for
-deployments where that lookup is unavailable.
+Messages authored by other bots are ignored unless `respondToBots: true`
+(which needs an `include_bot` receive scope). `groupMode: all` without
+`im:message.group_msg` simply never receives unmentioned group messages.
 
-Rich `post` content (including `content_v2`) is flattened to readable text;
-images/files/audio/video are stored in the instance inbox, and unsupported
-message types keep a readable `[Feishu <type> message …]` marker rather than
-being dropped.
+Platform mentions never select an internal agent or worker. `mentions[]` is
+preserved as display metadata and only the bound bot's own mention affects the
+group receive gate. A message that @s another bot, another user, or a name
+that looks like an internal worker still routes to the session bound to that
+chat endpoint — the mention can only reach the endpoint it was sent to. Only
+the Team / TSP room UI can select a specific member; the Feishu adapter has no
+mention-to-agent routing path.
+
+Rich `post` content (including `content_v2` markdown, `at`, `img`, and `media`
+tags) is flattened to readable text. Images/files/audio/video are stored in the
+instance inbox; a rich-post video also stores its cover image. Unsupported
+message types keep a readable `[Feishu <type> message …]` marker with their
+useful fields (name, summary, topic, template, options, …) rather than being
+dropped.
 
 ## Discord and QQ
 

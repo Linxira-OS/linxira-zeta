@@ -45,13 +45,27 @@ Thread and reply ids (`thread_id`, `root_id`, `parent_id`), `create_time`,
 (`threadId`, `rootMessageId`, `replyToMessageId`, `senderType`, `mentions`,
 `replyContext`). On a reply or thread message the adapter fetches the quoted
 message (`im.message.get`) or bounded thread history (`im.message.list`, up to
-20 messages) and prepends it to the prompt; a failed fetch becomes an explicit
-`[quoted message unavailable: …]` / `[thread context unavailable: …]` marker.
+20 messages, hard-capped at 50) and prepends it to the prompt; a failed fetch
+becomes an explicit `[quoted message unavailable: …]` / `[thread context
+unavailable: …]` marker. A thread reply is also bot-directed when the fetched
+thread history contains the bot, even if the event only carries `thread_id`.
 Outbound replies use `im.message.reply` with `reply_in_thread` for thread
-replies and a fresh `uuid`; non-replies still use `im.message.create`.
+replies and a `uuid` reused across retries; non-replies still use
+`im.message.create`. Both share a 5 QPS token bucket and retry rate-limit
+responses (`230020`, `99991400`, `99991401`, `11232`, HTTP 429) with
+exponential backoff or the platform's `x-ogw-ratelimit-reset` value.
 
 Group messages default to @bot-only (`options.groupMode: "mention"`). An
 explicit `options.groupMode: "all"` answers every group message and requires
-the app permission `im:message.group_msg` (and the matching event-subscription
-scope). Messages authored by other bots are ignored unless
-`options.respondToBots: true`.
+the app permission `im:message.group_msg` (or
+`im:message.group_msg.include_bot:read` for messages from other bots); without
+the matching receive scope Feishu never pushes unmentioned group messages.
+Mention-only deployments need `im:message.group_at_msg:readonly`
+(`im:message.group_at_msg.include_bot:readonly` for mentions from bots), and
+private chats need `im:message.p2p_msg:readonly`. Messages authored by other
+bots are ignored unless `options.respondToBots: true`.
+
+Platform mentions are display metadata and a group receive gate only: they
+never select an internal agent or worker. A message that @s another bot or
+user still reaches only the session bound to that chat endpoint; only the
+Team/TSP room UI can select a specific member.

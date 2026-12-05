@@ -110,6 +110,8 @@ export interface FeishuContextRef {
 export interface FeishuContextMessage {
 	messageId?: string;
 	senderId?: string;
+	/** ID namespace of {@link senderId}; app-bot messages use `app_id`. */
+	senderIdType?: "open_id" | "app_id";
 	senderName?: string;
 	senderType?: "user" | "bot";
 	createdAt?: number;
@@ -127,6 +129,8 @@ export interface FeishuInboundOptions {
 	openResource: (messageId: string, fileKey: string, type: "image" | "file", signal: AbortSignal) => Promise<Response>;
 	/** Bot `open_id`; when absent, any bot-type mention is treated as @bot. */
 	botOpenId?: string;
+	/** App id (`cli_…`) used to recognize the bot's own messages in fetched history. */
+	botAppId?: string;
 	/** See {@link FeishuChannelOptions.groupMode}. */
 	groupMode?: FeishuGroupMode;
 	/** See {@link FeishuChannelOptions.respondToBots}. */
@@ -244,10 +248,32 @@ function truncateContextText(text: string): string {
 
 function unsupportedMarker(type: string, content: Record<string, unknown>): string {
 	const details: string[] = [];
-	for (const key of ["title", "text", "file_name", "file_key", "image_key", "chat_id", "user_id"]) {
+	// Keep enough of the original payload for the agent to understand what the
+	// user shared, without echoing an entire card or forwarded bundle.
+	for (const key of [
+		"title",
+		"text",
+		"file_name",
+		"file_key",
+		"image_key",
+		"chat_id",
+		"user_id",
+		"summary",
+		"topic",
+		"name",
+		"template",
+		"content",
+		"duration",
+	]) {
 		const value = content[key];
 		if (typeof value === "string" && value !== "") details.push(`${key}=${value.slice(0, 120)}`);
 	}
+	if (Array.isArray(content.options)) {
+		const options = content.options.filter((option): option is string => typeof option === "string" && option !== "");
+		if (options.length > 0) details.push(`options=${options.slice(0, 6).join(" | ").slice(0, 160)}`);
+	}
+	const divider = record(content.divider_text);
+	if (typeof divider?.text === "string" && divider.text !== "") details.push(`divider=${divider.text.slice(0, 80)}`);
 	return `[Feishu ${type} message${details.length > 0 ? ` (${details.join(", ")})` : ""} — content not rendered]`;
 }
 
@@ -268,7 +294,16 @@ function postElementText(
 			return text === "" ? href : `${text} (${href})`;
 		}
 		case "at": {
-			const userId = typeof element.user_id === "string" ? element.user_id : undefined;
+			const userId =
+				typeof element.user_id === "string" && element.user_id !== ""
+					? element.user_id
+					: typeof element.open_id === "string" && element.open_id !== ""
+						? element.open_id
+						: typeof element.union_id === "string" && element.union_id !== ""
+							? element.union_id
+							: typeof element.id === "string" && element.id !== ""
+								? element.id
+								: undefined;
 			const userName = typeof element.user_name === "string" ? element.user_name : undefined;
 			if (userId === "all" || userId === "all_members" || userId === "@_all") return "@all";
 			const mention =
@@ -281,7 +316,7 @@ function postElementText(
 					: mentions.find(mention => mention.name !== undefined && mention.name === userName));
 			if (mention && isBotMention(mention, botOpenId)) return "";
 			if (userId !== undefined && botOpenId !== undefined && userId === botOpenId) return "";
-			const label = userName ?? mention?.name;
+			const label = userName || mention?.name;
 			if (label) return `@${label}`;
 			// Legacy posts carry a placeholder (`@_user_1`); the final cleanText
 			// pass resolves it to a name or drops it with the other placeholders.
@@ -296,6 +331,7 @@ function postElementText(
 		}
 		case "media": {
 			const fileKey = typeof element.file_key === "string" ? element.file_key : undefined;
+			const imageKey = typeof element.image_key === "string" ? element.image_key : undefined;
 			const name = typeof element.file_name === "string" ? element.file_name : undefined;
 			resources.push({
 				kind: "video",
@@ -303,7 +339,9 @@ function postElementText(
 				...(name ? { name } : {}),
 				openAs: "file",
 			});
-			return `[media${fileKey ? `: ${fileKey}` : ""}]`;
+			// The cover frame is useful when the video itself cannot be shown.
+			if (imageKey) resources.push({ kind: "image", key: imageKey, openAs: "image" });
+			return `[media${fileKey ? `: ${fileKey}` : imageKey ? `: ${imageKey}` : ""}]`;
 		}
 		case "emotion": {
 			const emoji = typeof element.emoji_type === "string" ? element.emoji_type : "emoji";
@@ -329,8 +367,17 @@ function markdownText(
 		if (key.startsWith("img_")) resources.push({ kind: "image", key, openAs: "image" });
 		return `[image: ${key}]`;
 	});
-	rendered = rendered.replace(/<at\s+user_id="([^"]*)"[^>]*>.*?<\/at>/g, (_match, userId: string) => {
+	rendered = rendered.replace(/<at\s+([^>]*)>.*?<\/at>/g, (_match, attributes: string) => {
+		const attribute = (name: string): string | undefined => {
+			const match = new RegExp(`\\b${name}="([^"]*)"`).exec(attributes);
+			return match?.[1];
+		};
+		const userId = ["user_id", "open_id", "union_id", "id"]
+			.map(attribute)
+			.find(value => value !== undefined && value !== "");
+		const email = attribute("email");
 		if (userId === "all" || userId === "all_members") return "@all";
+		if (userId === undefined) return email ? `@${email}` : "";
 		const mention = mentions.find(mention => mention.id === userId || mention.key === userId);
 		if (mention && isBotMention(mention, botOpenId)) return "";
 		if (mention?.name) return `@${mention.name}`;
@@ -339,6 +386,23 @@ function markdownText(
 		return userId.startsWith("@_") ? userId : `@${userId}`;
 	});
 	return rendered;
+}
+
+function renderPost(
+	post: Record<string, unknown>,
+	mentions: readonly InboundMention[],
+	botOpenId: string | undefined,
+	resources: FeishuResource[],
+): string {
+	const body = Array.isArray(post.content_v2) ? post.content_v2 : post.content;
+	const paragraphs = (Array.isArray(body) ? body : [])
+		.map(paragraph => (Array.isArray(paragraph) ? paragraph : []))
+		.map(paragraph =>
+			paragraph.map(element => postElementText(record(element) ?? {}, mentions, botOpenId, resources)).join(""),
+		)
+		.filter(paragraph => paragraph.trim() !== "");
+	const title = typeof post.title === "string" ? post.title.trim() : "";
+	return [title, ...paragraphs].filter(part => part !== "").join("\n");
 }
 
 function postToText(
@@ -350,36 +414,25 @@ function postToText(
 	// Localized posts wrap the body in `zh_cn` / `en_us` / `ja_jp`; flat posts
 	// carry `title` + `content` directly. `content_v2` is the preferred markdown
 	// representation on a post body and is preferred over the legacy `content`.
-	let post: Record<string, unknown> | undefined =
-		Array.isArray(content.content) || Array.isArray(content.content_v2) ? content : undefined;
-	if (!post) {
-		for (const key of ["zh_cn", "en_us", "ja_jp"]) {
-			const localized = record(content[key]);
-			if (localized && (Array.isArray(localized.content) || Array.isArray(localized.content_v2))) {
-				post = localized;
-				break;
-			}
+	// Several locales may be present; render the first one with readable text
+	// instead of assuming `zh_cn` is populated.
+	const candidates: Record<string, unknown>[] = [];
+	const addCandidate = (candidate: Record<string, unknown> | undefined): void => {
+		if (!candidate || candidates.includes(candidate)) return;
+		if (Array.isArray(candidate.content) || Array.isArray(candidate.content_v2)) candidates.push(candidate);
+	};
+	addCandidate(content);
+	for (const key of ["zh_cn", "en_us", "ja_jp"]) addCandidate(record(content[key]));
+	for (const value of Object.values(content)) addCandidate(record(value));
+	for (const post of candidates) {
+		const postResources: FeishuResource[] = [];
+		const rendered = renderPost(post, mentions, botOpenId, postResources);
+		if (rendered.trim() !== "") {
+			resources.push(...postResources);
+			return rendered;
 		}
 	}
-	if (!post) {
-		for (const value of Object.values(content)) {
-			const localized = record(value);
-			if (localized && (Array.isArray(localized.content) || Array.isArray(localized.content_v2))) {
-				post = localized;
-				break;
-			}
-		}
-	}
-	if (!post) return "";
-	const body = Array.isArray(post.content_v2) ? post.content_v2 : post.content;
-	const paragraphs = (Array.isArray(body) ? body : [])
-		.map(paragraph => (Array.isArray(paragraph) ? paragraph : []))
-		.map(paragraph =>
-			paragraph.map(element => postElementText(record(element) ?? {}, mentions, botOpenId, resources)).join(""),
-		)
-		.filter(paragraph => paragraph.trim() !== "");
-	const title = typeof post.title === "string" ? post.title.trim() : "";
-	return [title, ...paragraphs].filter(part => part !== "").join("\n");
+	return "";
 }
 
 function extractContent(
@@ -491,7 +544,7 @@ function contextMessage(item: {
 	message_id?: string;
 	msg_type?: string;
 	body?: { content?: string };
-	sender?: { id?: string; sender_type?: string; sender_name?: string };
+	sender?: { id?: string; id_type?: string; sender_type?: string; sender_name?: string };
 	mentions?: Array<{ key?: string; id?: string; id_type?: string; name?: string }>;
 	create_time?: string | number;
 }): FeishuContextMessage {
@@ -509,9 +562,12 @@ function contextMessage(item: {
 	const extracted = extractContent(type, content, raw, mentions, undefined);
 	const text = extracted.body.trim();
 	const createdAt = Number.parseInt(String(item.create_time ?? ""), 10);
+	const senderIdType =
+		item.sender?.id_type === "open_id" || item.sender?.id_type === "app_id" ? item.sender.id_type : undefined;
 	return {
 		...(item.message_id ? { messageId: item.message_id } : {}),
 		...(item.sender?.id ? { senderId: item.sender.id } : {}),
+		...(senderIdType ? { senderIdType } : {}),
 		...(item.sender?.sender_name ? { senderName: item.sender.sender_name } : {}),
 		...(normalizeSenderType(item.sender?.sender_type)
 			? { senderType: normalizeSenderType(item.sender?.sender_type)! }
@@ -636,21 +692,48 @@ function formatContext(context: FeishuContextResult, ref: FeishuContextRef): str
 	return `[thread context: ${messages.length} earlier message(s)]\n${messages.map(formatContextMessage).join("\n")}`;
 }
 
+/** True when a fetched message was authored by the bound bot itself. */
+function isOwnSender(
+	message: FeishuContextMessage,
+	botOpenId: string | undefined,
+	botAppId: string | undefined,
+): boolean {
+	const senderId = message.senderId;
+	if (senderId !== undefined) {
+		if (botOpenId !== undefined && senderId === botOpenId) return true;
+		if (botAppId !== undefined && senderId === botAppId) return true;
+	}
+	if (message.senderType === "bot") {
+		if (senderId === undefined) return true;
+		if (botOpenId === undefined && botAppId === undefined) return true;
+		// Fetched app messages report the app id (`cli_…`) while bot info uses
+		// an open_id. Without the configured app id the two cannot be compared,
+		// so keep the platform's bot flag as the fallback rather than dropping
+		// every reply to the bot.
+		if (message.senderIdType === "app_id" && botAppId === undefined) return true;
+	}
+	return false;
+}
+
 function repliedToBot(
 	context: FeishuContextResult | undefined,
 	ref: FeishuContextRef,
 	botOpenId: string | undefined,
+	botAppId: string | undefined,
 ): boolean {
 	if (!context || context.kind === "unavailable") return false;
+	// A thread containing a bot message stays bot-directed even when the latest
+	// reply only carries `thread_id` (no `parent_id`/`root_id`).
+	if (context.kind === "thread" && context.messages.some(message => isOwnSender(message, botOpenId, botAppId))) {
+		return true;
+	}
 	const targetId = ref.parentId ?? ref.rootId;
 	if (!targetId) return false;
 	const target =
-		context.kind === "quote" ? context.messages[0] : context.messages.find(message => message.messageId === targetId);
+		context.messages.find(message => message.messageId === targetId) ??
+		(context.kind === "quote" ? context.messages[0] : undefined);
 	if (!target) return false;
-	if (target.senderType === "bot") {
-		return botOpenId === undefined || target.senderId === undefined || target.senderId === botOpenId;
-	}
-	return botOpenId !== undefined && target.senderId === botOpenId;
+	return isOwnSender(target, botOpenId, botAppId);
 }
 
 /** Decode the event and persist authenticated media before publishing the inbound message. */
@@ -697,8 +780,10 @@ export async function receiveFeishuMessage(data: FeishuMessageEvent, options: Fe
 		}
 	}
 	const mentionBot = mentions.some(mention => isBotMention(mention, options.botOpenId));
-	const replyToBot = repliedToBot(context, ref, options.botOpenId);
+	const replyToBot = repliedToBot(context, ref, options.botOpenId, options.botAppId);
 	const groupMode = options.groupMode === "all" ? "all" : "mention";
+	// Mentions are a receive gate only. They never select an internal agent or
+	// worker: the chat's bound endpoint remains the sole routing destination.
 	if (isGroup && groupMode === "mention" && !mentionBot && !replyToBot) {
 		logger.debug("Feishu group message ignored: bot was not mentioned", {
 			chatId,
@@ -742,40 +827,194 @@ interface FeishuP2pEnteredData {
 const P2P_ONBOARDING_TEXT =
 	"你好！我是 Zeta 助手。发送消息即可开始对话。\n\nHello! I'm the Zeta assistant. Send a message to start chatting.";
 
+/** Wait/backoff seam for Feishu's 5 QPS message-send limit. */
+export interface FeishuOutboundLimiter {
+	/** Wait for one outbound request slot. */
+	acquire(): Promise<void>;
+	/** Wait before retrying after a rate-limit response. */
+	backoff(attempt: number, retryAfterSeconds?: number): Promise<void>;
+}
+
+export interface FeishuRateLimitOptions {
+	/** Requests per second; Feishu documents 5 QPS per chat/app. Default 5. */
+	qps?: number;
+	/** Initial burst; default equals `qps` so a short reply does not pause. */
+	burst?: number;
+	/** Test seams. */
+	now?: () => number;
+	sleep?: (ms: number) => Promise<void>;
+}
+
+/**
+ * Token bucket shared by the outbound calls for one SDK client. It keeps the
+ * app inside Feishu's 5 QPS message limit and backs off exponentially (or by
+ * the platform's `x-ogw-ratelimit-reset`) when a request is still rejected.
+ */
+export class FeishuOutboundGate implements FeishuOutboundLimiter {
+	readonly #intervalMs: number;
+	readonly #burst: number;
+	readonly #now: () => number;
+	readonly #sleep: (ms: number) => Promise<void>;
+	#tokens: number;
+	#updatedAt: number;
+	#chain: Promise<void> = Promise.resolve();
+
+	constructor(options: FeishuRateLimitOptions = {}) {
+		const qps = options.qps !== undefined && Number.isFinite(options.qps) && options.qps > 0 ? options.qps : 5;
+		this.#intervalMs = 1_000 / qps;
+		this.#burst = Math.max(1, Math.floor(options.burst ?? qps));
+		this.#now = options.now ?? Date.now;
+		this.#sleep =
+			options.sleep ??
+			(ms => {
+				const { promise, resolve } = Promise.withResolvers<void>();
+				setTimeout(resolve, ms);
+				return promise;
+			});
+		this.#tokens = this.#burst;
+		this.#updatedAt = this.#now();
+	}
+
+	acquire(): Promise<void> {
+		const next = this.#chain.then(() => this.#take());
+		this.#chain = next.catch(() => {});
+		return next;
+	}
+
+	async #take(): Promise<void> {
+		const now = this.#now();
+		const elapsed = Math.max(0, now - this.#updatedAt);
+		this.#tokens = Math.min(this.#burst, this.#tokens + elapsed / this.#intervalMs);
+		this.#updatedAt = now;
+		if (this.#tokens >= 1) {
+			this.#tokens -= 1;
+			return;
+		}
+		await this.#sleep(Math.ceil((1 - this.#tokens) * this.#intervalMs));
+		this.#tokens = 0;
+		this.#updatedAt = this.#now();
+	}
+
+	backoff(attempt: number, retryAfterSeconds?: number): Promise<void> {
+		const resetMs =
+			retryAfterSeconds !== undefined && Number.isFinite(retryAfterSeconds) ? retryAfterSeconds * 1_000 : undefined;
+		const exponential = 500 * 2 ** Math.max(0, attempt - 1);
+		return this.#sleep(Math.min(30_000, Math.max(100, resetMs ?? exponential)));
+	}
+}
+
+/** Sentinel for an SDK request that already carries the parsed rate-limit code. */
+const FEISHU_RATE_LIMIT_CODES = new Set([230020, 99991400, 99991401, 11232]);
+const MAX_SEND_ATTEMPTS = 3;
+const defaultOutboundGates = new WeakMap<FeishuSdkClient, FeishuOutboundLimiter>();
+
+function rateLimitCode(value: unknown): number | undefined {
+	const numeric =
+		typeof value === "number" ? value : typeof value === "string" && value.trim() !== "" ? Number(value) : Number.NaN;
+	return Number.isFinite(numeric) && FEISHU_RATE_LIMIT_CODES.has(numeric) ? numeric : undefined;
+}
+
+function rateLimitFailure(error: unknown): { retryAfterSeconds?: number } | undefined {
+	const candidate = record(error);
+	const response = record(candidate?.response);
+	const data = record(response?.data) ?? record(candidate?.data);
+	const code = rateLimitCode(data?.code) ?? rateLimitCode(candidate?.code);
+	if (code === undefined && response?.status !== 429) return undefined;
+	const headers = record(response?.headers);
+	const reset = headers?.["x-ogw-ratelimit-reset"] ?? headers?.["retry-after"];
+	const seconds =
+		typeof reset === "number" ? reset : typeof reset === "string" && reset !== "" ? Number(reset) : undefined;
+	return Number.isFinite(seconds) ? { retryAfterSeconds: seconds } : {};
+}
+
+function outboundLimiterFor(client: FeishuSdkClient, limiter?: FeishuOutboundLimiter): FeishuOutboundLimiter {
+	if (limiter) return limiter;
+	const existing = defaultOutboundGates.get(client);
+	if (existing) return existing;
+	const created = new FeishuOutboundGate();
+	defaultOutboundGates.set(client, created);
+	return created;
+}
+
+/** One outbound call with 5 QPS pacing and bounded rate-limit retries. */
+async function sendFeishuRequest<T extends { code?: number; msg?: string }>(
+	limiter: FeishuOutboundLimiter,
+	label: string,
+	operation: () => Promise<T>,
+): Promise<T> {
+	for (let attempt = 1; ; attempt += 1) {
+		await limiter.acquire();
+		try {
+			const result = await operation();
+			if (rateLimitCode(result?.code) === undefined || attempt >= MAX_SEND_ATTEMPTS) return result;
+			logger.warn("Feishu outbound rate limited; retrying", {
+				label,
+				code: result.code,
+				attempt,
+			});
+			await limiter.backoff(attempt);
+		} catch (error) {
+			const failure = rateLimitFailure(error);
+			if (!failure || attempt >= MAX_SEND_ATTEMPTS) throw error;
+			logger.warn("Feishu outbound rate limited; retrying", {
+				label,
+				attempt,
+				error: error instanceof Error ? error.message : String(error),
+			});
+			await limiter.backoff(attempt, failure.retryAfterSeconds);
+		}
+	}
+}
+
+export interface FeishuSendOptions extends ChannelSendOptions {
+	/** Shared outbound gate; defaults to one per SDK client (5 QPS). */
+	limiter?: FeishuOutboundLimiter;
+}
+
 /**
  * Send a text message. A known reply target uses `im.message.reply` so the
  * answer stays attached to the quote/thread; otherwise a normal create is used.
+ * Both reuse one `uuid` across retries so a rate-limited retry cannot duplicate.
  */
 export async function sendFeishuText(
 	client: FeishuSdkClient,
 	to: string,
 	text: string,
-	options?: ChannelSendOptions,
+	options?: FeishuSendOptions,
 ): Promise<void> {
+	const limiter = outboundLimiterFor(client, options?.limiter);
 	const content = JSON.stringify({ text });
-	if (options?.replyToMessageId) {
-		const res = await client.im.message.reply({
-			path: { message_id: options.replyToMessageId },
-			data: {
-				content,
-				msg_type: "text",
-				reply_in_thread: options.threadId !== undefined,
-				uuid: randomUUID(),
-			},
-		});
+	const uuid = randomUUID();
+	const replyTo = options?.replyToMessageId;
+	const replyInThread = options?.threadId !== undefined && options.threadId !== "";
+	if (replyTo) {
+		const res = await sendFeishuRequest(limiter, "reply", () =>
+			client.im.message.reply({
+				path: { message_id: replyTo },
+				data: {
+					content,
+					msg_type: "text",
+					reply_in_thread: replyInThread,
+					uuid,
+				},
+			}),
+		);
 		if (res.code !== 0) {
 			throw new Error(`Feishu replyMessage failed: code=${String(res.code)} msg=${res.msg ?? ""}`);
 		}
 		return;
 	}
-	const res = await client.im.message.create({
-		params: { receive_id_type: "chat_id" },
-		data: {
-			receive_id: to,
-			msg_type: "text",
-			content,
-		},
-	});
+	const res = await sendFeishuRequest(limiter, "create", () =>
+		client.im.message.create({
+			params: { receive_id_type: "chat_id" },
+			data: {
+				receive_id: to,
+				msg_type: "text",
+				content,
+				uuid,
+			},
+		}),
+	);
 	if (res.code !== 0) {
 		throw new Error(`Feishu sendMessage failed: code=${String(res.code)} msg=${res.msg ?? ""}`);
 	}
@@ -925,6 +1164,7 @@ export class FeishuChannel implements ChatChannel {
 			attachmentDir: this.#options.attachmentDir,
 			maxAttachmentBytes: this.#options.maxAttachmentBytes,
 			...(botOpenId ? { botOpenId } : {}),
+			botAppId: this.#options.appId,
 			...(this.#options.groupMode ? { groupMode: this.#options.groupMode } : {}),
 			...(this.#options.respondToBots ? { respondToBots: true } : {}),
 			fetchContext: ref => fetchFeishuThreadContext(client, ref, { limit: DEFAULT_CONTEXT_LIMIT }),
@@ -976,14 +1216,18 @@ export class FeishuChannel implements ChatChannel {
 		if (!imageKey) {
 			throw new Error("Feishu image upload failed: no image_key returned");
 		}
-		const res = await client.im.message.create({
-			params: { receive_id_type: "chat_id" },
-			data: {
-				receive_id: to,
-				msg_type: "image",
-				content: JSON.stringify({ image_key: imageKey }),
-			},
-		});
+		const uuid = randomUUID();
+		const res = await sendFeishuRequest(outboundLimiterFor(client), "image", () =>
+			client.im.message.create({
+				params: { receive_id_type: "chat_id" },
+				data: {
+					receive_id: to,
+					msg_type: "image",
+					content: JSON.stringify({ image_key: imageKey }),
+					uuid,
+				},
+			}),
+		);
 		if (res.code !== 0) {
 			throw new Error(`Feishu image message failed: code=${String(res.code)} msg=${res.msg ?? ""}`);
 		}
