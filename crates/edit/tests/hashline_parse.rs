@@ -754,18 +754,18 @@ fn section_top_comment_and_snapshot_rows_are_not_absorbed() {
 }
 
 #[test]
-fn malformed_header_at_a_repeated_section_top_is_reported_as_a_header() {
+fn malformed_header_at_a_repeated_section_top_is_not_a_payload_row() {
 	let patch = Patch::parse("[a.ts]\nPUT 1.=1:\n+x\n[a.ts]\nPUT 184*=192:", &options()).unwrap();
 	let error = patch.sections[0].parse().unwrap_err().to_string();
 	assert!(error.contains("line 3: "), "{error}");
-	assert!(error.contains("looks like a hunk or file header"), "{error}");
+	assert!(!error.contains("+PUT 184*=192:"), "{error}");
 }
 
 #[test]
-fn malformed_header_at_a_section_top_is_not_a_payload_row() {
+fn malformed_header_at_a_section_top_is_rejected_without_prefixing() {
 	let error = parse_patch("PUT 184*=192:\n+x").unwrap_err().to_string();
-	assert!(error.contains("looks like a hunk or file header"), "{error}");
-	assert!(!error.contains("payload line has no preceding hunk header"), "{error}");
+	assert!(error.contains("line 1: "), "{error}");
+	assert!(!error.contains("+PUT 184*=192:"), "{error}");
 }
 
 #[test]

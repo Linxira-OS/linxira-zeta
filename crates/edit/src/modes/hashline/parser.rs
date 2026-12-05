@@ -398,9 +398,6 @@ impl Executor {
 		if text.trim().is_empty() {
 			return Ok(());
 		}
-		if is_header_shaped(text) {
-			return fail_at(line_num, &messages::malformed_header_row_message(text));
-		}
 		if let Some(range) = parse_bare_range(text) {
 			validate_range(range, line_num, AbsoluteRangeOp::Replace, None)?;
 			self.pending = Some(Pending {
