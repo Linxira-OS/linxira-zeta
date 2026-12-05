@@ -281,6 +281,22 @@ describe("editor state machine", () => {
 		expect(committed.hostText).toBe("hello");
 	});
 
+	it("takes the host's text back after a resync revision even though the echo looks stale", () => {
+		let state = editorState();
+		state = reduceEditorState(state, { type: "input", text: "hello!", cursor: 6, anchor: null });
+		expect(state.dirty).toBe(true);
+		// A plain echo of the base text is the frame the edit was made against.
+		expect(reduceEditorState(state, { type: "host", host: { text: "hello", cursor: 5, anchor: null } })).toBe(state);
+		// The resync says the guest rejected the optimistic edit: take its text.
+		const resynced = reduceEditorState(state, {
+			type: "resync",
+			host: { text: "hello", cursor: 5, anchor: null },
+		});
+		expect(resynced.text).toBe("hello");
+		expect(resynced.cursor).toBe(5);
+		expect(resynced.dirty).toBe(false);
+	});
+
 	it("moves a caret or selection without adding an undo step", () => {
 		let state = editorState();
 		state = reduceEditorState(state, { type: "select", cursor: 1, anchor: 4 });

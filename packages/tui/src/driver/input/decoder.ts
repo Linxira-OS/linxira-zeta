@@ -86,6 +86,11 @@ export class InputDecoder {
 		this.#main.win32 = active;
 	}
 
+	/** The host may send win32 records before one proved it (ConPTY's leaked mode). */
+	set win32Possible(possible: boolean) {
+		this.#main.win32Possible = possible;
+	}
+
 	/**
 	 * A win32-input-mode record was decoded. Sticky for the session: once the
 	 * host has proved it encodes keys as records, a keyboard-protocol switch

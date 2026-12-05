@@ -458,6 +458,13 @@ export class Composer {
 	readonly #caret: Signal<"drawn" | "terminal">;
 	readonly #slots = signal<ComposerSlots>({});
 	readonly #imeSafeCursor: Signal<boolean>;
+	/**
+	 * Bumped when a stale deletion/replacement had to be dropped: the terminal
+	 * applied it optimistically, so the field must be re-described even though
+	 * its text did not change (a frame with the unchanged values would look
+	 * like scenery and never reach the terminal's copy).
+	 */
+	readonly #resync = signal(0);
 
 	readonly #keyHandlers: ComposerKeyHandler[] = [];
 	readonly #pasteHandlers: ComposerPasteHandler[] = [];
@@ -1668,7 +1675,8 @@ export class Composer {
 	 * caret-relative, so they still mean "insert at the caret": replaying them
 	 * there keeps the user's text instead of dropping the keystroke. A stale
 	 * deletion or replacement cannot be placed safely, so it is ignored (with
-	 * a debug line) and the next described frame resyncs the field.
+	 * a debug line) and the field's `resync` revision asks the terminal to
+	 * abandon its optimistic copy and take the author's text back.
 	 */
 	#rebaseStaleEdit(event: TextEdit, text: string): TextEdit | undefined {
 		if (event.from !== event.to) {
@@ -1678,6 +1686,7 @@ export class Composer {
 				from: event.from,
 				to: event.to,
 			});
+			this.#resync.set(this.#resync.peek() + 1);
 			return undefined;
 		}
 		const cursor = Math.max(0, Math.min(text.length, this.#cursor()));
@@ -2492,6 +2501,7 @@ export class Composer {
 					return kind === "btw" ? undefined : kind;
 				}}
 				sendable={() => this.#nativeSendable()}
+				resync={() => this.#resync()}
 				term={fieldTerm}
 				onEdit={event => this.#onEdit(event)}
 				onUndo={() => this.undo()}

@@ -668,16 +668,21 @@ export class NativeBackend {
 		return parent && path[0] !== parent ? [parent, ...path] : path;
 	}
 
-	/** The described path of `node`, or empty when it is disposed or in none of this surface's regions. */
+	/** The described path of `node`, or empty when it is disposed, hidden, or in none of this surface's regions. */
 	#nodePath(node: UiNode): readonly UiNode[] {
 		if (node.disposed) return [];
 		const id = this.#reconciler?.idOf(node);
 		const described = id === undefined ? null : this.#reconciler!.resolve({ id });
-		if (described) return this.#rooted(described);
+		if (described) {
+			const path = this.#rooted(described);
+			return path.every(item => item.props().hidden !== true) ? path : [];
+		}
 		const surface = this.#surface;
 		for (const roots of [surface.layer(), surface.dock(), surface.side(), surface.main()]) {
 			const path = pathTo(roots, node);
-			if (path.length > 0) return this.#rooted(path);
+			if (path.length === 0) continue;
+			const rooted = this.#rooted(path);
+			return rooted.every(item => item.props().hidden !== true) ? rooted : [];
 		}
 		return [];
 	}

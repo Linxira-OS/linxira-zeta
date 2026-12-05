@@ -1578,16 +1578,18 @@ export class TermBackend {
 
 	/**
 	 * The path keys and pastes travel. The surface's focus may name a node its
-	 * scope already disposed (or one another backend's region holds): routing
-	 * to it would drop the input, so fall back to the configured home node
-	 * (the shell's composer) and, with neither, say so once instead of
-	 * swallowing every key.
+	 * scope already disposed, hidden, or outside every region this backend
+	 * draws: routing to it would drop the input, so fall back to the configured
+	 * home node (the shell's composer) and, with neither, say so once instead
+	 * of swallowing every key.
 	 */
 	#focusPath(): readonly UiNode[] {
 		const focused = this.#surface.focused();
 		if (focused && !focused.disposed) {
+			// A hidden field keeps its handle but must not own the keys: the user
+			// sees the composer, so that is where they type.
 			const path = pathTo(this.#regions(), focused);
-			if (path.length > 0) {
+			if (path.length > 0 && path.every(node => node.props().hidden !== true)) {
 				this.#focusLossReported = false;
 				return path;
 			}
@@ -1595,7 +1597,7 @@ export class TermBackend {
 		const home = this.#options.home?.();
 		if (home && !home.disposed) {
 			const path = pathTo(this.#regions(), home);
-			if (path.length > 0) {
+			if (path.length > 0 && path.every(node => node.props().hidden !== true)) {
 				this.#focusLossReported = false;
 				return path;
 			}

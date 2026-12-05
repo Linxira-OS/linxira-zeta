@@ -736,6 +736,12 @@ export interface TspEditorProps {
 	/** The program cannot read input yet: while the field has the focus, the terminal keeps
 	 *  what is typed into it, draws it at the caret, and sends it once this clears. */
 	typeahead?: boolean;
+	/**
+	 * A repaint revision: when it changes, the program reasserts `text` even if it
+	 * describes the same still-visible value (it rejected the terminal's optimistic
+	 * edit). The terminal must drop that optimistic copy and take `text` back.
+	 */
+	resync?: number;
 }
 export type TspInputProps = Omit<TspEditorProps, "maxLines">;
 export interface TspStatusProps {
