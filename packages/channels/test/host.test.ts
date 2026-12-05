@@ -11,12 +11,18 @@ import type { ChannelSession, ChannelSessionEvent, IrcMessage } from "../src/typ
 
 class FakeSession implements ChannelSession {
 	readonly handlers = new Set<(event: ChannelSessionEvent) => void>();
+	readonly delivered: IrcMessage[] = [];
 	autoReply: ((msg: IrcMessage, replyText: string) => void) | null = null;
+	wakeObserver: ((records: readonly unknown[]) => ((error?: unknown) => void | Promise<void>) | undefined) | undefined;
 	getAgentId(): string | undefined {
 		return "agent-1";
 	}
-	async deliverIrcMessage(_msg: IrcMessage): Promise<unknown> {
+	async deliverIrcMessage(msg: IrcMessage): Promise<unknown> {
+		this.delivered.push(msg);
 		return undefined;
+	}
+	setIrcWakeTurnObserver(observer: typeof this.wakeObserver): void {
+		this.wakeObserver = observer;
 	}
 	subscribe(handler: (event: ChannelSessionEvent) => void): () => void {
 		this.handlers.add(handler);
@@ -27,6 +33,9 @@ class FakeSession implements ChannelSession {
 	}
 	emit(event: ChannelSessionEvent): void {
 		for (const handler of this.handlers) handler(event);
+	}
+	observe(records: readonly unknown[]): void {
+		this.wakeObserver?.(records);
 	}
 }
 
@@ -67,8 +76,22 @@ describe("channel final-reply extraction", () => {
 		const { session, host, sent } = setup();
 		try {
 			await host.deliver("feishu-main", "chat-1", "hello", "om_1");
+			session.observe([{ details: { id: session.delivered[0]!.id } }]);
 			session.emit({ type: "turn_end", message: toolCallMessage("Let me check the workspace first.") });
 			expect(sent).toEqual([]);
+		} finally {
+			host.stop();
+		}
+	});
+
+	test("exposes the active turn's chat before the final reply", async () => {
+		const { session, host } = setup();
+		try {
+			await host.deliver("feishu-main", "chat-1", "hello", "om_1");
+			session.observe([{ details: { id: session.delivered[0]!.id } }]);
+			expect(host.activeInbound).toEqual([{ instanceId: "feishu-main", peer: "chat-1" }]);
+			session.emit({ type: "turn_end", message: textMessage("done") });
+			expect(host.activeInbound).toEqual([]);
 		} finally {
 			host.stop();
 		}
@@ -78,6 +101,7 @@ describe("channel final-reply extraction", () => {
 		const { session, host, sent } = setup();
 		try {
 			await host.deliver("feishu-main", "chat-1", "hello", "om_1");
+			session.observe([{ details: { id: session.delivered[0]!.id } }]);
 			session.emit({ type: "turn_end", message: textMessage("The workspace is clean.") });
 			expect(sent).toEqual([{ instanceId: "feishu-main", to: "chat-1", text: "The workspace is clean." }]);
 		} finally {
