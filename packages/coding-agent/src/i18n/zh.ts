@@ -3329,6 +3329,10 @@ export const zh = {
 	activeTeamHubQueuedFmt: count => `${count} 条排队`,
 	activeTeamHubLastActivityFmt: time => `最近活动 ${time}`,
 	activeTeamHubComposerTargetFmt: room => `发送到 #${room}`,
+	activeTeamHubComposerDefaultTargetFmt: label => `${label}（房间默认）`,
+	activeTeamHubComposerDefaultRoom: "房间默认",
+	activeTeamHubMentionHint:
+		"输入 @ 选择一级成员 · ↑/↓ 移动 · Tab/Enter 选择 · Esc 关闭 · 空消息按退格移除上一个收件人",
 	activeTeamHubSelectRoom: "请先选择一个房间再发言。",
 	activeTeamHubKeyHint:
 		"j/k 选择 · Tab 切换窗格 · Enter 查看代理 · s 发言 · o git · g 共享 · m 主代理 · a 代理中心 · r 刷新 · Esc 返回/关闭",

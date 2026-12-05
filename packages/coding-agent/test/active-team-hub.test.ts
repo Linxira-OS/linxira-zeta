@@ -7,8 +7,12 @@ import { createInteractiveModeContext } from "./helpers/interactive-mode-context
 import {
 	ActiveTeamHubModel,
 	ACTIVE_TEAM_REPO_LIMIT,
-	activeTeamRepoEntries,
 	activeTeamEntries,
+	activeTeamMentionMembers,
+	activeTeamMentionTrigger,
+	activeTeamRepoEntries,
+	applyActiveTeamMention,
+	filterActiveTeamMentionMembers,
 	type ActiveTeamHubSnapshot,
 	type ActiveTeamHubSource,
 	type ActiveTeamRepoRow,
@@ -508,6 +512,166 @@ describe("active Team hub", () => {
 			panel?.handlers.onAction?.("open-repo", { type: "action", key: "open-repo", act: "open-repo", mods: [] });
 			await settle();
 			expect(opened).toEqual([base.path]);
+		} finally {
+			term.dispose();
+			model.dispose();
+		}
+	});
+});
+
+describe("active Team composer mentions", () => {
+	function mentionSnapshot(): ActiveTeamHubSnapshot {
+		return {
+			teamKey: "team",
+			label: "Linxira",
+			ownerId: "Main",
+			agents: [
+				{ id: "Main", label: "Main", kind: "main", status: "running", canObserve: true },
+				{ id: "WorkerA", label: "Worker A", kind: "worker", parentId: "Main", status: "idle", canObserve: true },
+				{ id: "WorkerB", label: "Worker B", kind: "worker", parentId: "Main", status: "idle", canObserve: true },
+				{ id: "Nested", label: "Nested", kind: "worker", parentId: "WorkerA", status: "idle", canObserve: false },
+			],
+			rooms: [
+				{
+					id: "team",
+					room: "team",
+					name: "team",
+					members: [
+						{ agentId: "Main", label: "Main" },
+						{ agentId: "WorkerA", label: "Worker A" },
+						{ agentId: "WorkerB", label: "Worker B" },
+						{ agentId: "Nested", label: "Nested" },
+						{ agentId: "Ghost", label: "Ghost" },
+					],
+					events: [],
+					lastSeq: 0,
+				},
+				{
+					id: "mains",
+					room: "mains",
+					name: "mains",
+					members: [
+						{ agentId: "Main", label: "Main" },
+						{ agentId: "Peer", label: "Peer" },
+					],
+					events: [],
+					lastSeq: 0,
+				},
+			],
+		};
+	}
+
+	function mentionSource(): ActiveTeamHubSource & {
+		posted: Array<{ body: string; room: "team" | "mains"; targets?: readonly string[] }>;
+	} {
+		const posted: Array<{ body: string; room: "team" | "mains"; targets?: readonly string[] }> = [];
+		return {
+			posted,
+			load: async () => mentionSnapshot(),
+			post: async (body, room, targets) => {
+				posted.push({ body, room, ...(targets === undefined ? {} : { targets: [...targets] }) });
+				return { seq: 1 };
+			},
+		};
+	}
+
+	test("lists only first-level room members and filters by label or id", () => {
+		const snap = mentionSnapshot();
+		const members = activeTeamMentionMembers(snap, "team");
+		expect(members.map(member => [member.agentId, member.kind])).toEqual([
+			["Main", "main"],
+			["WorkerA", "worker"],
+			["WorkerB", "worker"],
+		]);
+		expect(filterActiveTeamMentionMembers(members, "worker").map(member => member.agentId)).toEqual([
+			"WorkerA",
+			"WorkerB",
+		]);
+		expect(filterActiveTeamMentionMembers(members, "MAIN").map(member => member.agentId)).toEqual(["Main"]);
+		expect(activeTeamMentionMembers(snap, "mains").map(member => member.agentId)).toEqual(["Main", "Peer"]);
+		expect(activeTeamMentionTrigger("hello @Wor", 10)).toEqual({ start: 6, query: "Wor" });
+		expect(activeTeamMentionTrigger("mail me@host", 12)).toBeUndefined();
+		expect(applyActiveTeamMention("hello @Wor", 10, members[1]!).value).toBe("hello @Worker A ");
+	});
+
+	test("selects multiple exact recipients and routes them on post", async () => {
+		const team = mentionSource();
+		const model = new ActiveTeamHubModel({ source: team, refreshMs: 1_000_000 });
+		await model.ready;
+		model.select("room:team");
+		expect(model.beginCompose()).toBe(true);
+		model.setDraft("@");
+		expect(model.mentionOpen).toBe(true);
+		expect(model.mentionCandidates.map(member => member.agentId)).toEqual(["Main", "WorkerA", "WorkerB"]);
+		model.setDraft("@Work");
+		expect(model.mentionCandidates.map(member => member.agentId)).toEqual(["WorkerA", "WorkerB"]);
+		expect(model.acceptMention()).toBe(true);
+		expect(model.draft()).toBe("@Worker A ");
+		expect(model.mentionTargets.map(member => member.agentId)).toEqual(["WorkerA"]);
+		model.setDraft(`${model.draft()}@`);
+		expect(model.acceptMention(0)).toBe(true);
+		expect(model.mentionTargets.map(member => member.agentId)).toEqual(["WorkerA", "Main"]);
+		model.setDraft(`${model.draft()}hello`);
+		await model.post(model.draft());
+		expect(team.posted).toEqual([{ body: "@Worker A @Main hello", room: "team", targets: ["WorkerA", "Main"] }]);
+		model.dispose();
+	});
+
+	test("posts without explicit targets when no member was selected", async () => {
+		const team = mentionSource();
+		const model = new ActiveTeamHubModel({ source: team, refreshMs: 1_000_000 });
+		await model.ready;
+		model.select("room:team");
+		model.beginCompose();
+		model.setDraft("room default");
+		await model.post(model.draft());
+		expect(team.posted).toEqual([{ body: "room default", room: "team" }]);
+		model.dispose();
+	});
+
+	test("keeps @ completion keyboard-accessible in the real overlay", async () => {
+		const rev = signal(0);
+		const team = mentionSource();
+		const model = new ActiveTeamHubModel({
+			source: team,
+			refreshMs: 1_000_000,
+			requestRender: () => rev.set(rev() + 1),
+		});
+		await model.ready;
+		const term = mountOverlay(
+			() =>
+				activeTeamWorkspaceView({
+					model,
+					rev,
+					size: () => ({ columns: 120, rows: 40 }),
+					onClose: () => {},
+				}),
+			{ columns: 120, rows: 40, focusKind: "col" },
+		);
+		try {
+			model.select("room:team");
+			model.beginCompose();
+			term.render();
+			term.type("@WorkerA");
+			term.render();
+			expect(model.mentionOpen).toBe(true);
+			expect(model.mentionCandidates.map(member => member.agentId)).toEqual(["WorkerA"]);
+			expect(term.screen().join("\n")).toContain("Worker A");
+			term.press("enter");
+			expect(model.draft()).toBe("@Worker A ");
+			expect(model.mentionOpen).toBe(false);
+			expect(model.composerOpen).toBe(true);
+			term.type("hi");
+			term.press("enter");
+			await settle();
+			expect(team.posted.at(-1)).toEqual({ body: "@Worker A hi", room: "team", targets: ["WorkerA"] });
+			term.press("s");
+			term.render();
+			expect(model.composerOpen).toBe(true);
+			term.type("@");
+			term.press("escape");
+			expect(model.mentionOpen).toBe(false);
+			expect(model.composerOpen).toBe(true);
 		} finally {
 			term.dispose();
 			model.dispose();

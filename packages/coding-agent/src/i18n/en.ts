@@ -3387,6 +3387,10 @@ export const en = {
 	activeTeamHubQueuedFmt: count => `${count} queued`,
 	activeTeamHubLastActivityFmt: time => `last activity ${time}`,
 	activeTeamHubComposerTargetFmt: room => `to #${room}`,
+	activeTeamHubComposerDefaultTargetFmt: label => `${label} (room default)`,
+	activeTeamHubComposerDefaultRoom: "room default",
+	activeTeamHubMentionHint:
+		"Type @ to mention first-level members · ↑/↓ move · Tab/Enter select · Esc close · Backspace on an empty message removes the last recipient",
 	activeTeamHubSelectRoom: "Select a room to post.",
 	activeTeamHubKeyHint:
 		"j/k select · Tab pane · Enter observe · s post · o git · g shared · m mains · a agents · r refresh · Esc back/close",

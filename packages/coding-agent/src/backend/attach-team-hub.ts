@@ -14,7 +14,7 @@ export type { BackendTeamHubRead } from "../server/web-gateway/team-hub";
 /** The backend calls an attached Team Hub needs; `BackendAttachLink` implements them. */
 export interface BackendTeamHubLink {
 	readTeamHub(): Promise<BackendTeamHubRead>;
-	postTeamRoom(body: string, room: "team" | "mains"): Promise<{ readonly seq: number }>;
+	postTeamRoom(body: string, room: "team" | "mains", targets?: readonly string[]): Promise<{ readonly seq: number }>;
 }
 
 /** The user-facing reason an attached session has no active Team Hub. */
@@ -49,6 +49,6 @@ export function createAttachedTeamHubSource(
 			if (!result.active) throw new Error(attachedTeamHubInactiveMessage(result.reason));
 			return result.snapshot;
 		},
-		post: (body, room) => link.postTeamRoom(body, room),
+		post: (body, room, targets) => link.postTeamRoom(body, room, targets),
 	};
 }

@@ -841,6 +841,12 @@ interface CoreCommandInputMap extends EvaluationWorkspaceCommandInputMap {
 	"git.execute": GitExecuteInput;
 	/** Execute one strictly typed GitHub CLI operation. */
 	"github.execute": GitHubExecuteInput;
+	/** Post into one active Team room as its captured owner; targets are first-level member ids. */
+	"team.room.post": {
+		readonly roomId: string;
+		readonly body: string;
+		readonly targets?: ReadonlyArray<string>;
+	};
 	/** Local room commands. Delivery uses the existing session queue, never a new scheduler. */
 	"room.create": {
 		readonly roomKind: "super" | "repo" | "main";
@@ -968,6 +974,7 @@ interface CoreCommandResultMap extends EvaluationWorkspaceCommandResultMap {
 	"usage.openDashboard": ConfigWriteResult;
 	"git.execute": GitOperationResult;
 	"github.execute": GitHubOperationResult;
+	"team.room.post": { readonly seq: number };
 	"room.create": LocalRoomSummaryReadModel;
 	"room.member.add": LocalRoomMemberReadModel;
 	"room.member.remove": { readonly removed: true };

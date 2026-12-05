@@ -118,7 +118,7 @@ export type AgentCommand =
 	| { type: "continue" }
 	| { type: "get_state" }
 	| { type: "get_team_hub" }
-	| { type: "post_team_room"; body: string; room: "team" | "mains" }
+	| { type: "post_team_room"; body: string; room: "team" | "mains"; targets?: string[] }
 	| { type: "set_model"; provider: string; modelId: string }
 	| { type: "fork"; entryId: string }
 	| { type: "navigate_tree"; entryId: string }
@@ -872,7 +872,14 @@ export class AgentSessionWrapper {
 					throw new Error('room must be "team" or "mains"');
 				}
 				if (typeof command.body !== "string") throw new Error("body must be a string");
-				return await postBackendTeamRoom(this.#inner, command.body, command.room);
+				if (
+					command.targets !== undefined &&
+					(!Array.isArray(command.targets) ||
+						command.targets.some(target => typeof target !== "string" || target === ""))
+				) {
+					throw new Error("targets must be an array of non-empty strings");
+				}
+				return await postBackendTeamRoom(this.#inner, command.body, command.room, command.targets);
 			case "set_model": {
 				const models = this.#inner.getAvailableModels();
 				const model = models.find(m => m.provider === command.provider && m.id === command.modelId);
