@@ -1,5 +1,8 @@
 ## [Unreleased]
 
+### Fixed
+
+- Empty pickers no longer consume navigation keys, and a focused page wrapper stays on its key path.
 ## [1.5.21] - 2026-12-03
 
 ### Fixed
