@@ -8,7 +8,16 @@ import type { Dirent } from "node:fs";
 import * as fs from "node:fs/promises";
 import * as path from "node:path";
 import type { WorkProfile } from "@linxiraos/pi-natives";
-import { APP_NAME, getLogPath, getLogsDir, getReportsDir, isEnoent, localDay, logger } from "@linxiraos/pi-utils";
+import {
+	APP_NAME,
+	getLogPath,
+	getLogsDir,
+	getReportsDir,
+	isEnoent,
+	localDay,
+	logger,
+	spillIdOfFileName,
+} from "@linxiraos/pi-utils";
 import { writeArchive } from "@linxiraos/pi-utils/ar";
 import { readSessionHeaderId } from "../session/session-loader";
 import { collectSubSessions } from "../session/sub-sessions";
@@ -373,72 +382,141 @@ export async function createDebugLogSource(): Promise<DebugLogSource> {
 	};
 }
 
-/** Calculate total size of artifact cache */
+async function isRealDirectory(target: string): Promise<boolean> {
+	try {
+		return (await fs.lstat(target)).isDirectory();
+	} catch {
+		return false;
+	}
+}
+
+async function isRealFile(target: string): Promise<boolean> {
+	try {
+		return (await fs.lstat(target)).isFile();
+	} catch {
+		return false;
+	}
+}
+
+/** A session's artifact directory: a `local://` root or a sibling `<dir>.jsonl` journal marks it. */
+async function isSessionArtifactDir(dirPath: string): Promise<boolean> {
+	return (await isRealDirectory(path.join(dirPath, "local"))) || (await isRealFile(`${dirPath}.jsonl`));
+}
+
+/**
+ * Directories holding a session's artifacts. Current storage nests each one
+ * inside a per-cwd project directory; older layouts put them directly under
+ * the sessions root. Never descends past one container level, so sidecar
+ * subtrees (`btw-history/`, `local/`, subagent dirs) are never scanned as
+ * sessions.
+ */
+async function sessionArtifactDirs(sessionsDir: string): Promise<string[]> {
+	let entries: Dirent[];
+	try {
+		entries = await fs.readdir(sessionsDir, { withFileTypes: true });
+	} catch {
+		return [];
+	}
+
+	const dirs: string[] = [];
+	for (const entry of entries) {
+		if (!entry.isDirectory()) continue;
+		const dirPath = path.join(sessionsDir, entry.name);
+		if (await isSessionArtifactDir(dirPath)) {
+			dirs.push(dirPath);
+			continue;
+		}
+		let children: Dirent[];
+		try {
+			children = await fs.readdir(dirPath, { withFileTypes: true });
+		} catch {
+			continue;
+		}
+		for (const child of children) {
+			if (!child.isDirectory()) continue;
+			const childPath = path.join(dirPath, child.name);
+			if (await isSessionArtifactDir(childPath)) dirs.push(childPath);
+		}
+	}
+	return dirs;
+}
+
+/**
+ * A session's saved tool-output artifacts: spill files named `<N>.log` directly
+ * under its `local://` root. Drafts, draft markers, BTW history, plans,
+ * subagent transcripts and unknown sidecars are user data, never cache, so
+ * they are never returned here.
+ */
+async function savedArtifactFiles(sessionDir: string): Promise<{ path: string; size: number; mtime: Date }[]> {
+	const localDir = path.join(sessionDir, "local");
+	if (!(await isRealDirectory(localDir))) return [];
+	let entries: Dirent[];
+	try {
+		entries = await fs.readdir(localDir, { withFileTypes: true });
+	} catch {
+		return [];
+	}
+
+	const files: { path: string; size: number; mtime: Date }[] = [];
+	for (const entry of entries) {
+		if (!entry.isFile() || spillIdOfFileName(entry.name) === undefined) continue;
+		const filePath = path.join(localDir, entry.name);
+		try {
+			const stat = await fs.stat(filePath);
+			if (stat.isFile()) files.push({ path: filePath, size: stat.size, mtime: stat.mtime });
+		} catch {
+			// Skip files that vanished or became inaccessible.
+		}
+	}
+	return files;
+}
+
+function artifactCacheCutoff(daysOld: number): Date {
+	const cutoff = new Date();
+	cutoff.setDate(cutoff.getDate() - daysOld);
+	return cutoff;
+}
+
+/** Calculate the artifact cache a clear would remove: saved spills older than N days. */
 export async function getArtifactCacheStats(
 	sessionsDir: string,
+	daysOld: number = 30,
 ): Promise<{ count: number; totalSize: number; oldestDate: Date | null }> {
+	const cutoff = artifactCacheCutoff(daysOld);
 	let count = 0;
 	let totalSize = 0;
 	let oldestDate: Date | null = null;
 
-	try {
-		const sessions = await fs.readdir(sessionsDir, { withFileTypes: true });
-
-		for (const session of sessions) {
-			// Artifact directories don't have .jsonl extension
-			if (session.isDirectory()) {
-				const dirPath = path.join(sessionsDir, session.name);
-				try {
-					const stat = await fs.stat(dirPath);
-					const files = await fs.readdir(dirPath);
-					for (const file of files) {
-						const filePath = path.join(dirPath, file);
-						const fileStat = await fs.stat(filePath);
-						if (fileStat.isFile()) {
-							count++;
-							totalSize += fileStat.size;
-						}
-					}
-					if (!oldestDate || stat.mtime < oldestDate) {
-						oldestDate = stat.mtime;
-					}
-				} catch {
-					// Skip inaccessible directories
-				}
-			}
+	for (const sessionDir of await sessionArtifactDirs(sessionsDir)) {
+		for (const file of await savedArtifactFiles(sessionDir)) {
+			if (file.mtime >= cutoff) continue;
+			count++;
+			totalSize += file.size;
+			if (!oldestDate || file.mtime < oldestDate) oldestDate = file.mtime;
 		}
-	} catch {
-		// Directory doesn't exist
 	}
 
 	return { count, totalSize, oldestDate };
 }
 
-/** Clear artifact cache older than N days */
+/**
+ * Clear saved spill artifacts older than N days. Only `<N>.log` files at each
+ * session's `local://` root are removed; session directories and sidecars stay.
+ */
 export async function clearArtifactCache(sessionsDir: string, daysOld: number = 30): Promise<{ removed: number }> {
-	const cutoff = new Date();
-	cutoff.setDate(cutoff.getDate() - daysOld);
+	const cutoff = artifactCacheCutoff(daysOld);
 	let removed = 0;
 
-	try {
-		const sessions = await fs.readdir(sessionsDir, { withFileTypes: true });
-
-		for (const session of sessions) {
-			if (session.isDirectory()) {
-				const dirPath = path.join(sessionsDir, session.name);
-				try {
-					const stat = await fs.stat(dirPath);
-					if (stat.mtime < cutoff) {
-						await fs.rm(dirPath, { recursive: true, force: true });
-						removed++;
-					}
-				} catch {
-					// Skip inaccessible directories
-				}
+	for (const sessionDir of await sessionArtifactDirs(sessionsDir)) {
+		for (const file of await savedArtifactFiles(sessionDir)) {
+			if (file.mtime >= cutoff) continue;
+			try {
+				await fs.rm(file.path, { force: true });
+				removed++;
+			} catch {
+				// Skip files we cannot remove (permissions, race).
 			}
 		}
-	} catch {
-		// Directory doesn't exist
 	}
 
 	return { removed };
