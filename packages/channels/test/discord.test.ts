@@ -475,6 +475,9 @@ describe("DiscordChannel", () => {
 		});
 
 		await expect(channel.getIdentity()).resolves.toEqual({
+			id: "bot-9",
+			idType: "user_id",
+			isBot: true,
 			platform: "discord",
 			instanceId: "discord",
 			userId: "bot-9",
@@ -510,10 +513,52 @@ describe("DiscordChannel", () => {
 		);
 
 		await expect(channel.listConversations()).resolves.toEqual([
-			{ guildId: "g1", channelId: "c1", kind: "text", name: "general", parentId: "cat", isThread: false },
-			{ guildId: "g1", channelId: "c2", kind: "announcement", name: "announcements", isThread: false },
-			{ guildId: "g1", channelId: "v1", kind: "voice", name: "voice", isThread: false },
-			{ guildId: "g1", channelId: "t1", kind: "thread", name: "support", parentId: "c1", isThread: true },
+			{
+				id: "c1",
+				kind: "channel",
+				external: false,
+				guildId: "g1",
+				channelId: "c1",
+				surface: "text",
+				name: "general",
+				title: "general",
+				parentId: "cat",
+				isThread: false,
+			},
+			{
+				id: "c2",
+				kind: "channel",
+				external: false,
+				guildId: "g1",
+				channelId: "c2",
+				surface: "announcement",
+				name: "announcements",
+				title: "announcements",
+				isThread: false,
+			},
+			{
+				id: "v1",
+				kind: "channel",
+				external: false,
+				guildId: "g1",
+				channelId: "v1",
+				surface: "voice",
+				name: "voice",
+				title: "voice",
+				isThread: false,
+			},
+			{
+				id: "t1",
+				kind: "thread",
+				external: false,
+				guildId: "g1",
+				channelId: "t1",
+				surface: "thread",
+				name: "support",
+				title: "support",
+				parentId: "c1",
+				isThread: true,
+			},
 		]);
 		await expect(channel.listConversations({ limit: 2 })).resolves.toHaveLength(2);
 		await expect(channel.listConversations({ guildId: "other" })).resolves.toEqual([]);
@@ -546,7 +591,7 @@ describe("DiscordChannel", () => {
 		expect(calls.length).toBeLessThanOrEqual(1);
 
 		const complete = await channel.listConversations();
-		expect(complete.map(item => [item.channelId, item.kind, item.name])).toEqual([
+		expect(complete.map(item => [item.channelId, item.surface, item.name])).toEqual([
 			["u1", "text", "one"],
 			["u2", "text", "two"],
 			["u3", "text", "three"],

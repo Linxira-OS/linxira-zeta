@@ -562,6 +562,9 @@ describe("Feishu bot identity and directory", () => {
 		const channel = new FeishuChannel({ appId: "cli_a", appSecret: "secret", onMessage: () => {}, client });
 
 		await expect(channel.getIdentity()).resolves.toEqual({
+			id: "ou-bot",
+			idType: "open_id",
+			isBot: true,
 			openId: "ou-bot",
 			name: "Zeta",
 			avatarUrl: "https://cdn.example/bot.png",
@@ -632,6 +635,9 @@ describe("Feishu bot identity and directory", () => {
 
 		await expect(channel.listConversations()).resolves.toEqual([
 			{
+				id: "oc-group-1",
+				kind: "group",
+				title: "Engineering",
 				chatId: "oc-group-1",
 				name: "Engineering",
 				description: "Build group",
@@ -641,6 +647,8 @@ describe("Feishu bot identity and directory", () => {
 				ownerIdType: "open_id",
 			},
 			{
+				id: "oc-group-2",
+				kind: "group",
 				chatId: "oc-group-2",
 				external: true,
 				chatStatus: "dissolved",
@@ -675,6 +683,9 @@ describe("Feishu bot identity and directory", () => {
 		const channel = new FeishuChannel({ appId: "cli_a", appSecret: "secret", onMessage: () => {}, client });
 
 		await expect(channel.getConversation("oc-ops")).resolves.toEqual({
+			id: "oc-ops",
+			kind: "group",
+			title: "Operations",
 			chatId: "oc-ops",
 			name: "Operations",
 			description: "Ops group",
