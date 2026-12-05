@@ -28,7 +28,7 @@ export const ZETA_SENTINELS: Sentinel[] = [
 	// -- Session layer: mode API (web-gateway/ACP external clients) ------------
 	{
 		file: "packages/coding-agent/src/session/agent-session.ts",
-		symbol: 'export type ModeId = "plan" | "goal" | "lead" | "vibe" | "team";',
+		symbol: 'export type ModeId = "plan" | "goal" | "vibe" | "team";',
 		why: "shared ModeController API for external clients (CLI mode + gateway)",
 	},
 	{
