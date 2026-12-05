@@ -26,6 +26,32 @@ settings surfaces must not assume a platform feature the adapter did not
 declare. Built-in descriptors register through the same registry as plugin
 descriptors, and a second registration for one platform is rejected.
 
+The package entry point registers one built-in descriptor for each shipped
+platform before any adapter is constructed:
+
+| Platform | Implementation | dm | group | thread | mentions | replyTo | history | discovery | membershipEvents |
+| --- | --- | :-: | :-: | :-: | :-: | :-: | :-: | :-: | :-: |
+| `feishu` | Feishu / Lark | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
+| `discord` | Discord Bot API | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | |
+| `telegram` | Telegram Bot API | ✓ | ✓ | | | ✓ | | | |
+| `qq` | OneBot v11 | ✓ | ✓ | | | ✓ | | | |
+| `wechat` | WeChat iLink | ✓ | | | | | | | |
+
+`startChannels` no longer owns a per-platform construction switch: it resolves
+`getChannelAdapter(instance.platform)` and calls the descriptor's `create` with
+the instance, inbound handler, attachment inbox, and optional QR/membership
+callbacks. Credential validation, Feishu domain/group policy, and OneBot
+forward/reverse requirements live in those built-in factories. The
+`createAdapter` option on `startChannels` remains a host/test seam and wins over
+the registry.
+
+A platform has exactly one registered implementation. Registering a second
+descriptor for the same platform, including a plugin that targets a built-in
+platform, throws and names the existing descriptor; plugins cannot replace a
+built-in silently. `listChannelAdapters()` returns the registered descriptors
+in registration order for status and settings surfaces that already need the
+list; ordinary runtime construction pays only for one registry lookup.
+
 Feishu and Discord are the reference adapters. Feishu exposes bot identity
 (`/bot/v3/info`), groups from `GET /im/v1/chats`, group metadata, and bot
 join/leave events. Discord exposes bot identity (`/users/@me`), cached guild

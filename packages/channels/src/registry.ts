@@ -60,10 +60,10 @@ export function registerChannelAdapter(descriptor: ChannelAdapterDescriptor): Re
 /**
  * Built-in descriptor registration seam.
  *
- * `index.ts` owns `buildAdapter` today; a later integration registers the
- * shipped descriptors through this function at module init. Built-ins and
- * plugins then share one lookup path and duplicate policy, and the registry
- * never imports `index.ts` (which would cycle).
+ * `builtins.ts` registers the shipped adapters through this function when the
+ * package entry point loads, before `startChannels` can construct one.
+ * Built-ins and plugins share one lookup path and duplicate policy; the
+ * registry never imports `index.ts` (which would cycle).
  */
 export function registerBuiltinChannelAdapter(
 	descriptor: ChannelAdapterDescriptor,
