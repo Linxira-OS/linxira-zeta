@@ -10,7 +10,8 @@
 import * as path from "node:path";
 import { getAgentDir, logger, Snowflake } from "@linxiraos/pi-utils";
 import { CHANNEL_PEER_REFUSED_TEXT, isAllowlistEmpty, isPeerAllowedFor, type ChannelAllowlists } from "./auth";
-import type { ChannelAdapter, ChannelConversation, ChannelIdentity } from "./adapter";
+import type { ChannelAdapter, ChannelConversation, ChannelIdentity, ChannelMembershipEvent } from "./adapter";
+import "./builtins";
 import type {
 	ChannelHealthState,
 	ChannelInstanceId,
@@ -21,14 +22,11 @@ import type {
 	InboundAttachment,
 	InboundMessage,
 } from "./channel";
-import { DiscordChannel } from "./discord";
-import { FeishuChannel } from "./feishu";
 import { ChannelHost } from "./host";
-import { OneBotChannel } from "./onebot";
+import { getChannelAdapter } from "./registry";
 import { ChannelSeenStore, channelSeenStatePath } from "./seen-store";
-import { TelegramChannel } from "./telegram";
 import type { ChannelInstanceConfig, ChannelSession, ChannelsWebConfig } from "./types";
-import { WeChatChannel, type WeChatQrStatus } from "./wechat";
+import type { WeChatQrStatus } from "./wechat";
 
 export {
 	CHANNEL_PEER_REFUSED_TEXT,
@@ -62,6 +60,7 @@ export {
 	type ChannelAdapterCapabilities,
 	type ChannelAdapterCreateOptions,
 	type ChannelAdapterFactory,
+	type ChannelAdapterQrCode,
 	type ChannelConversation,
 	type ChannelConversationKind,
 	type ChannelIdentity,
@@ -315,11 +314,13 @@ export type ChannelInboundHandler = (
 export interface StartChannelsOptions {
 	stateDir?: string;
 	seenStore?: ChannelSeenStore;
-	/** Test seam: build an adapter around the runtime's inbound handler. */
+	/** Test/host seam: build an adapter around the runtime's inbound handler. */
 	createAdapter?: (
 		instance: ChannelInstanceConfig,
 		onMessage: (message: InboundMessage) => void,
 	) => ChatChannel | undefined;
+	/** Adapter membership notifications (Feishu bot added/removed). */
+	onMembershipChange?: (instanceId: ChannelInstanceId, event: ChannelMembershipEvent) => void;
 }
 
 /** Flatten an inbound platform message into the text the agent sees. */
@@ -356,18 +357,15 @@ function channelAllowlists(instances: readonly ChannelInstanceConfig[]): Channel
 	return { perInstance };
 }
 
-function instanceCredentialString(instance: ChannelInstanceConfig, key: string): string | undefined {
-	const value = instance.credentials[key];
-	return typeof value === "string" && value !== "" ? value : undefined;
-}
-
-function instanceCredentialStrings(instance: ChannelInstanceConfig, key: string): string[] {
-	const value = instance.credentials[key];
-	return Array.isArray(value) ? value.filter((item): item is string => typeof item === "string") : [];
-}
-
-/** Build the adapter for one instance; `undefined` means "not startable". */
-function buildAdapter(
+/**
+ * Build the adapter for one instance from the registry.
+ *
+ * The host's `createAdapter` seam wins; otherwise the descriptor registered for
+ * `instance.platform` constructs the adapter with its credentials, attachment
+ * inbox, and optional QR/membership callbacks. `undefined` means "not
+ * startable": unregistered platform, or required credentials missing.
+ */
+export function buildAdapter(
 	instance: ChannelInstanceConfig,
 	onMessage: (message: InboundMessage) => void,
 	options: StartChannelsOptions | undefined,
@@ -377,88 +375,22 @@ function buildAdapter(
 ): ChatChannel | undefined {
 	const custom = options?.createAdapter?.(instance, onMessage);
 	if (custom) return custom;
-	const attachmentDir = path.join(inboxRoot, instance.id);
-	switch (instance.platform) {
-		case "telegram": {
-			const botToken = instanceCredentialString(instance, "botToken");
-			if (!botToken) return undefined;
-			return new TelegramChannel({ instanceId: instance.id, botToken, onMessage });
-		}
-		case "wechat": {
-			const credentialSink = webConfig.setInstance
-				? {
-						setField: (field: string, value: string) =>
-							webConfig.setInstance?.(instance.id, {
-								credentials: { ...instance.credentials, [field]: value },
-							}) ?? Promise.resolve(),
-						setPeerTokens: (peerTokens: Record<string, string>) =>
-							webConfig.setInstance?.(instance.id, {
-								options: { ...instance.options, peerTokens },
-							}) ?? Promise.resolve(),
-						clear: () =>
-							webConfig.setInstance?.(instance.id, {
-								credentials: {},
-								options: { ...instance.options, peerTokens: {} },
-							}) ?? Promise.resolve(),
-					}
-				: undefined;
-			return new WeChatChannel({
-				instanceId: instance.id,
-				config: {
-					botToken: instanceCredentialString(instance, "botToken"),
-					ilinkBotId: instanceCredentialString(instance, "ilinkBotId"),
-					ilinkUserId: instanceCredentialString(instance, "ilinkUserId"),
-					baseUrl: instanceCredentialString(instance, "baseUrl"),
-					endpoint: instanceCredentialString(instance, "endpoint"),
-					peerTokens: instance.options?.peerTokens,
-				},
-				...(credentialSink ? { credentialSink } : {}),
-				onMessage,
-				onQrCode: payload => qrHandler?.(instance.id, payload),
-			});
-		}
-		case "feishu": {
-			const appId = instanceCredentialString(instance, "appId");
-			const appSecret = instanceCredentialString(instance, "appSecret");
-			if (!appId || !appSecret) return undefined;
-			const domain = instance.credentials.domain === "lark" ? "lark" : "feishu";
-			return new FeishuChannel({
-				instanceId: instance.id,
-				appId,
-				appSecret,
-				domain,
-				onMessage,
-				attachmentDir,
-				...(instance.options?.groupMode ? { groupMode: instance.options.groupMode } : {}),
-				...(instance.options?.respondToBots ? { respondToBots: true } : {}),
-			});
-		}
-		case "discord": {
-			const botToken = instanceCredentialString(instance, "botToken");
-			if (!botToken) return undefined;
-			return new DiscordChannel({ instanceId: instance.id, botToken, onMessage, attachmentDir });
-		}
-		case "qq": {
-			const mode = instance.credentials.mode === "reverse" ? "reverse" : "forward";
-			const endpoint = instanceCredentialString(instance, "endpoint");
-			const token = instanceCredentialString(instance, "token");
-			if (mode === "forward" && !endpoint) return undefined;
-			if (mode === "reverse" && !token) return undefined;
-			const port = typeof instance.credentials.port === "number" ? instance.credentials.port : undefined;
-			return new OneBotChannel({
-				instanceId: instance.id,
-				mode,
-				...(endpoint ? { endpoint } : {}),
-				...(token ? { token } : {}),
-				...(port === undefined ? {} : { reversePort: port }),
-				...(instanceCredentialString(instance, "selfId")
-					? { selfId: instanceCredentialString(instance, "selfId") }
-					: {}),
-				onMessage,
-				attachmentDir,
-			});
-		}
-	}
+	const descriptor = getChannelAdapter(instance.platform);
+	if (!descriptor) return undefined;
+	const onMembershipChange = options?.onMembershipChange;
+	return descriptor.create({
+		instance,
+		onInbound: onMessage,
+		attachmentDir: path.join(inboxRoot, instance.id),
+		...(onMembershipChange ? { onMembershipChange: event => onMembershipChange(instance.id, event) } : {}),
+		...(qrHandler ? { onQrCode: payload => qrHandler(instance.id, payload) } : {}),
+		...(webConfig.setInstance
+			? {
+					persistInstance: (patch: Partial<Pick<ChannelInstanceConfig, "credentials" | "options">>) =>
+						webConfig.setInstance!(instance.id, patch),
+				}
+			: {}),
+	});
 }
 
 /**
