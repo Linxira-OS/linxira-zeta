@@ -98,6 +98,7 @@ import {
 	cfgAstEditEnabled,
 	cfgAstGrepEnabled,
 	cfgAsyncEnabled,
+	cfgBoardEnabled,
 	cfgCheckpointEnabled,
 	cfgDebugEnabled,
 	cfgFindEnabled,
@@ -114,6 +115,7 @@ import {
 	cfgWebSearchEnabled,
 } from "./settings";
 import { cfgAutolearnEnabled } from "../autolearn/settings";
+import { isToolDisabledBySettings } from "./tool-policy";
 import { cfgBashEnabled } from "../exec/settings";
 import { cfgEditMode } from "../edit/settings";
 import { cfgCompactionExperimentalContextManagement } from "../session/context-settings";
@@ -903,6 +905,13 @@ async function buildBuiltinToolPlan(
 				((session.taskDepth ?? 0) === 0 || requestedTools !== undefined) &&
 				["hindsight", "mnemopi", "local"].includes(cfgMemoryBackend.get(session.settings))
 			);
+		}
+		if (name === "board") {
+			// Off by default. An explicit request (`--tools board`, an agent
+			// profile, or Team mode's activation) keeps the tool available, but
+			// `tools.disabled` stays absolute.
+			if (isToolDisabledBySettings("board", session.settings)) return false;
+			return cfgBoardEnabled.get(session.settings) || requestedTools?.includes("board") === true;
 		}
 		if (name === "tracking_update") return cfgTrackingEnabled.get(session.settings);
 		if (name.startsWith("local_room_")) return true;

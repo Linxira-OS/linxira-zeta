@@ -39,7 +39,7 @@ export interface ServeIdentity {
 	statsUrl?: string;
 	gatewayUrl?: string | null;
 	/** ADR-0101 external page entries on this server. */
-	pages?: { team: string; rooms: string; im: string };
+	pages?: { team: string; rooms: string; im: string; board: string };
 }
 
 let instanceUrls: ServeInstanceUrls | null = null;
@@ -74,6 +74,7 @@ export function serveIdentity(): ServeIdentity {
 						team: `${pageBase}/pages/team/`,
 						rooms: `${pageBase}/pages/rooms/`,
 						im: `${pageBase}/pages/im/`,
+						board: `${pageBase}/pages/board/`,
 					},
 				}
 			: {}),

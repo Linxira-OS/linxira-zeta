@@ -76,7 +76,7 @@ export const BUILTIN_TOOL_HELP: Record<BuiltinToolName, BuiltinToolHelp> = {
 	mode: { summary: "Enter or leave a session mode", defaultState: "on" },
 	time: { summary: "Report the current time and control time injection", defaultState: "on" },
 	calendar: { summary: "Read and edit project calendar events", defaultState: "on" },
-	board: { summary: "Read and edit project board cards", defaultState: "on" },
+	board: { summary: "Read and edit project board cards", defaultState: "off" },
 	tracking_update: { summary: "Update project tracking documents", defaultState: "off" },
 	ask: { summary: "Ask the user questions (interactive mode only)", defaultState: "on" },
 	web_search: { summary: "Search the web", defaultState: "on" },

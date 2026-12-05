@@ -52,7 +52,10 @@ describe("built-in construction", () => {
 
 		const plan = await resolveBuiltinToolPlan(session);
 		expect(plan.names).toContain("calendar");
-		expect(plan.names).toContain("board");
+		// The board is Team-mode/opt-in only; an explicit request still builds it.
+		expect(plan.names).not.toContain("board");
+		const requested = await resolveBuiltinToolPlan(session, ["board"]);
+		expect(requested.names).toContain("board");
 	});
 });
 
