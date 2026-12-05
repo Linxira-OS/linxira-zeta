@@ -426,7 +426,7 @@ import { followsViewportOnly } from "../session/transcript/tool-execution";
 import type { Composer } from "../ui/composer";
 import type { DialogVim } from "../ui/composer/vim-editor";
 import { enabledMagicKeywords } from "../ui/composer/magic-keywords";
-import { deferredMaxRows, subagentEntries, TODO_COMPACT_ROWS, type WorkingSpec } from "../ui/dock";
+import { deferredMaxRows, Tape, subagentEntries, TODO_COMPACT_ROWS, type WorkingSpec } from "../ui/dock";
 import { CodexResetFireworks, FIREWORKS_SHEET } from "../ui/overlays/panels/codex-reset-fireworks";
 import { ErrorBanner } from "../ui/overlays/panels/error-banner";
 import { PlanReview, planReviewSheet } from "../ui/overlays/panels/plan-review";
@@ -1060,6 +1060,7 @@ export class InteractiveMode implements InteractiveModeContext {
 	#releaseTray(): void {
 		this.#trayJobsListener?.unsubscribe();
 		this.#trayJobsListener = undefined;
+		this.#showTapeSheet(false);
 		for (const unsubscribe of this.#traySessionWatches.values()) unsubscribe();
 		this.#traySessionWatches.clear();
 		if (this.#traySyncTimer) {
@@ -1198,6 +1199,40 @@ export class InteractiveMode implements InteractiveModeContext {
 			default:
 				if (name.startsWith("tray.")) this.#tray.act(name, ref);
 		}
+	}
+
+	/** Mount or take down the work tape's full sheet; it draws the tray model's tape and sends its acts to the feed. */
+	#showTapeSheet(open: boolean): void {
+		if (!open) {
+			const handle = this.#tapeSheetHandle;
+			this.#tapeSheetHandle = undefined;
+			handle?.close();
+			return;
+		}
+		if (this.#tapeSheetHandle) return;
+		this.#tapeSheetHandle = showSheet(
+			this.shell,
+			{ role: "zeta.overlay.tape", size: "full", modal: true },
+			() => jsx(Tape, { view: this.hud.tray.tape, onAction: (act: string, value: string) => this.#tray.act(act, value) }),
+			{
+				mouse: "off",
+				onClose: () => {
+					// Closed from outside the feed (Esc on the sheet, a replacement): the feed closes the tape.
+					if (!this.#tapeSheetHandle) return;
+					this.#tapeSheetHandle = undefined;
+					if (this.#tray.tapeOpen) this.#tray.act("fleet.tape", "off");
+					this.#selectorController.focusActiveEditorArea();
+				},
+			},
+		);
+	}
+
+	/** `/hub` on a tray host: open the work tape; false elsewhere (the TUI keeps the Agent Hub). */
+	openFleetTape(): boolean {
+		if (!this.#trayShown()) return false;
+		this.#syncTray();
+		this.#tray.act("fleet.tape", "on");
+		return this.#tray.tapeOpen;
 	}
 	unsubscribe?: () => void;
 	onInputCallback?: (input: SubmittedUserInput) => void;
@@ -1618,6 +1653,8 @@ export class InteractiveMode implements InteractiveModeContext {
 	/** Live agents' sessions the tray follows for model and thinking switches, by session. */
 	readonly #traySessionWatches = new Map<AgentSessionHandle, () => void>();
 	#traySyncTimer?: NodeJS.Timeout;
+	/** The work tape's sheet while it is open. */
+	#tapeSheetHandle: OverlayHandle | undefined;
 	/** Active subagent descriptions the todo HUD last rendered with (joined); see #flushObserverUiSync. */
 	#todoHudSubagentKey: string | undefined;
 	#runningSubagentCount = 0;
@@ -1820,6 +1857,7 @@ export class InteractiveMode implements InteractiveModeContext {
 				},
 				showJobsSheet: selected => this.showJobsSheet(selected),
 				openThread: ref => this.#fleet.open(ref),
+				showTape: open => this.#showTapeSheet(open),
 				steer: id => this.#steerAgent(id),
 				stopTurn: id => this.#stopTrayTurn(id),
 				killAgent: id => this.#stopTrayAgent(id),

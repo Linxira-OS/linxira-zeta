@@ -13,9 +13,12 @@
  * the same node reference and the reconciler skips it.
  */
 import * as path from "node:path";
-import { type TspTrayMain, type TspTrayStatus, toolIntentLabel } from "@linxiraos/pi-wire";
+import { type TspFleetTarget, type TspTapeState, type TspTrayMain, type TspTrayStatus, toolIntentLabel } from "@linxiraos/pi-wire";
 import { hubModel } from "../ui/overlays/pickers/agent-hub-model";
 import {
+	type TapeLane,
+	type TapeSpan,
+	type TapeView,
 	type TrayAgentDetail,
 	type TrayAgentItem,
 	type TrayDoing,
@@ -61,6 +64,12 @@ const TRAY_QUIET_CARD_LIMIT = 48;
 /** Output lines a job card shows, and its closer look with and without a widget. */
 const TRAY_OUT_LINES = 2;
 const TRAY_PEEK_OUT_LINES_BARE = 4;
+
+/** Spans the tape keeps per item; the oldest go first. */
+const TAPE_SPAN_LIMIT = 400;
+
+/** How often the open tape's live edge moves. */
+const TAPE_TICK_MS = 1000;
 
 /** What the tray is built from; plain data and lookups, so it builds without a live session. */
 export interface TrayInput {
@@ -147,6 +156,22 @@ interface AgentMemory {
 	duration: number | undefined;
 }
 
+/** What an agent did over time, as the tape shows it; see {@link recordAgent}. */
+interface TapeLog {
+	/** Closed spans, in the order they closed. */
+	readonly spans: TapeSpan[];
+	/** The call it runs now, open. */
+	call:
+		| { readonly tool: string; readonly t0: number; readonly label: string; readonly target?: TspFleetTarget }
+		| undefined;
+	/** When the newest recorded call ended (a call seen only once it ended began no earlier). */
+	lastEnd: number;
+	/** The progress frame last read, so an unchanged one is not read again. */
+	progress: AgentProgress | undefined;
+	/** How it ended, once recorded; cleared when it runs again. */
+	settled: TspTrayStatus | undefined;
+}
+
 /** State {@link buildTrayItems} carries between builds. */
 export class TrayMemory {
 	/** Card keys the user dismissed. */
@@ -168,6 +193,8 @@ export class TrayMemory {
 	 * dot into a done one. Forgotten when it runs again.
 	 */
 	readonly settled = new Map<string, "done" | "failed" | "stopped">();
+	/** What each item did over time, by card key, for the tape. */
+	readonly tape = new Map<string, TapeLog>();
 
 	/** Agent `id`'s pinned place (see {@link places}), pinning it at `at` on first sight. */
 	place(id: string, at: number): { at: number; seq: number } {
@@ -463,6 +490,118 @@ function rememberAgent(
 	return entry;
 }
 
+/** A call as a tape span's label: `Edit dialog.css`. */
+function callLabel(tool: string, args: string | undefined, argsKey: string | undefined): string {
+	const subject = callSubject(args, argsKey);
+	const verb = callVerb(tool);
+	return subject ? `${verb} ${subject}` : verb;
+}
+
+/** What a call acts on, as the tape's door: the first file a path argument names, or a URL. */
+function callTarget(args: string | undefined, argsKey: string | undefined): TspFleetTarget | undefined {
+	if (!args) return undefined;
+	if (argsKey === "path" || argsKey === "file_path" || argsKey === "paths") {
+		const file = args.split(", ")[0]?.trim();
+		return file ? { kind: "file", value: file } : undefined;
+	}
+	if (argsKey === "url" && /^https?:\/\//.test(args)) return { kind: "url", value: args };
+	return undefined;
+}
+
+/** An open call closed at `t1`. */
+function callSpan(call: NonNullable<TapeLog["call"]>, t1: number, state: TspTapeState): TapeSpan {
+	return { t0: call.t0, t1, state, label: call.label, target: call.target };
+}
+
+/** Close a span into `log`, keeping the newest {@link TAPE_SPAN_LIMIT}. */
+function closeSpan(log: TapeLog, span: TapeSpan): void {
+	log.spans.push(span);
+	if (log.spans.length > TAPE_SPAN_LIMIT) log.spans.splice(0, log.spans.length - TAPE_SPAN_LIMIT);
+}
+
+/**
+ * Record what agent card `key` did since the last build, for the tape: each call from when it
+ * started (or, seen only once it ended, from when the one before it ended) to when it ended, and
+ * its result once it settles. Reads a progress frame once.
+ */
+function recordAgent(
+	memory: TrayMemory,
+	key: string,
+	status: TspTrayStatus,
+	session: ObservableSession | undefined,
+	run: { readonly start: number; readonly duration: number | undefined },
+	now: number,
+	why: string,
+): void {
+	let log = memory.tape.get(key);
+	if (!log) {
+		// Calls it made before the tray first saw it are recorded too.
+		log = { spans: [], call: undefined, lastEnd: 0, progress: undefined, settled: undefined };
+		memory.tape.set(key, log);
+	}
+	const progress = session?.progress;
+	if (progress && progress !== log.progress) {
+		log.progress = progress;
+		// The observer keeps finished calls newest first.
+		for (let i = progress.recentTools.length - 1; i >= 0; i--) {
+			const call = progress.recentTools[i]!;
+			if (call.endMs <= log.lastEnd) continue;
+			const open = log.call?.tool === call.tool && log.call.t0 <= call.endMs ? log.call : undefined;
+			if (open) log.call = undefined;
+			closeSpan(log, {
+				t0: open?.t0 ?? Math.min(call.endMs, Math.max(log.lastEnd, run.start)),
+				t1: call.endMs,
+				state: call.isError ? "err" : "ok",
+				label: open?.label ?? callLabel(call.tool, call.args, call.argsKey),
+				target: open?.target ?? callTarget(call.args, call.argsKey),
+			});
+			log.lastEnd = call.endMs;
+		}
+		const current = session?.status === "active" ? progress.currentTool : undefined;
+		const startMs = progress.currentToolStartMs;
+		if (current && startMs !== undefined && (log.call?.t0 !== startMs || log.call.tool !== current)) {
+			// A call it left without the observer seeing it end ended when the next began.
+			if (log.call) {
+				closeSpan(log, callSpan(log.call, startMs, "ok"));
+				log.lastEnd = Math.max(log.lastEnd, startMs);
+			}
+			const target = callTarget(progress.currentToolArgs, progress.currentToolArgsKey);
+			log.call = {
+				tool: current,
+				t0: startMs,
+				label: callLabel(current, progress.currentToolArgs, progress.currentToolArgsKey),
+				...(target ? { target } : {}),
+			};
+		}
+	}
+	if (isActive(status)) {
+		log.settled = undefined;
+		return;
+	}
+	if (log.settled !== undefined) return;
+	log.settled = status;
+	const end = run.duration !== undefined ? run.start + run.duration : now;
+	if (log.call) {
+		closeSpan(log, callSpan(log.call, end, status === "failed" ? "err" : "ok"));
+		log.call = undefined;
+		log.lastEnd = Math.max(log.lastEnd, end);
+	}
+	let label = "Stopped";
+	if (status === "failed") label = why ? `Failed: ${why}` : "Failed";
+	else if (status === "done") {
+		const said = outcomeLine(session, undefined);
+		label = said ? `Done: ${said}` : "Done";
+	}
+	closeSpan(log, {
+		t0: Math.min(end, Math.max(log.lastEnd, run.start)),
+		t1: end,
+		state: status === "failed" ? "err" : "ok",
+		label,
+		target: undefined,
+	});
+	log.lastEnd = end;
+}
+
 /** Whether a settled agent's outcome reached its parent: its job's result was consumed, or no background job ran it. */
 function agentResultReached(job: AsyncJob | undefined, consumed: (jobId: string) => boolean): boolean {
 	if (!job) return true;
@@ -493,6 +632,7 @@ function agentItem(
 	const type = agentType(id, session, ref, name);
 	const doing = agentDoing(status, session, ref, job);
 	const why = status === "failed" ? agentFailure(session, job) : "";
+	recordAgent(memory, key, status, session, remembered, input.now, why);
 	const tools = session?.progress?.toolCount;
 	// A revived agent's observer snapshot is its previous run's: only a live session says what it is in now.
 	const waiting = status === "running" && session?.status === "active" && isWaitingOnOwnWork(session.progress);
@@ -594,6 +734,8 @@ function finishedAgentItem(
 		.join(" · ");
 	const aria = [name, type, status, text, tools !== undefined ? formatCount("tool", tools) : ""];
 	const acted = ref?.lastActivity ?? session?.lastUpdate ?? 0;
+	const start = acted - (duration ?? 0);
+	recordAgent(memory, `agent:${id}`, status, session, { start, duration: duration ?? 0 }, input.now, why);
 	return {
 		item: "agent",
 		key: `agent:${id}`,
@@ -610,7 +752,7 @@ function finishedAgentItem(
 		model: servedModel(session, ref),
 		tools,
 		stats,
-		start: acted - (duration ?? 0),
+		start,
 		duration,
 		openable: ref !== undefined && input.canOpen(ref),
 		look: agentHasLook(session, text),
@@ -930,6 +1072,63 @@ function sameDetail(a: TrayAgentDetail | undefined, b: TrayAgentDetail | undefin
 	return true;
 }
 
+/**
+ * The tape for `items` (glance order; the done card's agents in its place): each agent's recorded
+ * spans with its open call closed at the live edge, each job's lifetime. Empty when the tray has
+ * nothing; the axis starts at the first known start.
+ */
+export function buildTape(input: TrayInput, memory: TrayMemory, items: readonly TrayItem[]): TapeView {
+	const now = input.now;
+	let start = now;
+	const lanes: TapeLane[] = [];
+	const agentLane = (ref: string, name: string, status: TspTrayStatus, meta: string): void => {
+		const log = memory.tape.get(`agent:${ref}`);
+		const spans: TapeSpan[] = log ? [...log.spans] : [];
+		if (log?.call) {
+			spans.push({ t0: log.call.t0, t1: undefined, state: "run", label: log.call.label, target: log.call.target });
+		}
+		spans.sort((a, b) => a.t0 - b.t0);
+		if (spans[0]) start = Math.min(start, spans[0].t0);
+		lanes.push({ ref, name, kind: "agent", status, meta, spans });
+	};
+	for (const item of items) {
+		if (item.item === "agent") {
+			start = Math.min(start, item.start);
+			const progress = input.sessions.find(session => session.id === item.ref)?.progress;
+			const took = item.duration ?? now - item.start;
+			const meta = [took > 0 ? formatDuration(took) : "", progress?.cost ? formatCost(progress.cost) : ""];
+			agentLane(item.ref, item.name, item.status, meta.filter(Boolean).join(" · "));
+		} else if (item.item === "job") {
+			start = Math.min(start, item.start);
+			const job = input.jobs.find(candidate => candidate.id === item.ref);
+			const state: TspTapeState = item.status === "failed" ? "err" : isActive(item.status) ? "run" : "ok";
+			const end = item.duration !== undefined ? item.start + item.duration : undefined;
+			lanes.push({
+				ref: item.ref,
+				name: item.name,
+				kind: "job",
+				status: item.status,
+				meta: `${item.ref} · ${job?.type ?? "job"}`,
+				spans: [
+					{
+						t0: item.start,
+						t1: state === "run" ? undefined : (end ?? now),
+						state,
+						label:
+							item.status === "failed" && item.why
+								? `${item.command || item.name}: ${item.why}`
+								: item.command || item.name,
+						target: undefined,
+					},
+				],
+			});
+		} else {
+			for (const entry of item.entries) agentLane(entry.id, entry.name, entry.status, entry.meta);
+		}
+	}
+	return { start, now, lanes };
+}
+
 /** `3 agents, 1 job in the background`: what the idle status row says while the tray has cards. */
 export function trayCaption(items: readonly TrayItem[]): string {
 	let liveAgents = 0;
@@ -1092,6 +1291,8 @@ export interface TrayHost {
 	 * this transcript holds nothing to unfold it at.
 	 */
 	openThread(ref: string): boolean;
+	/** Mount (or take down) the tape's sheet, which draws {@link TrayModel.tape}. */
+	showTape(open: boolean): void;
 }
 
 /**
@@ -1105,6 +1306,9 @@ export class TrayFeed {
 	readonly #model: TrayModel;
 	readonly #memory = new TrayMemory();
 	#peekTimer: NodeJS.Timeout | undefined;
+	#tapeTimer: NodeJS.Timeout | undefined;
+	/** The last build's input, for a tape opened between builds. */
+	#input: TrayInput | undefined;
 
 	constructor(host: TrayHost, model: TrayModel) {
 		this.#host = host;
@@ -1119,6 +1323,7 @@ export class TrayFeed {
 	/** Rebuild the cards and the closer look's detail; true when anything shown changed. */
 	refresh(): boolean {
 		const input = this.#host.input();
+		this.#input = input;
 		const { items, quiet } = buildTrayItems(input, this.#memory);
 		const model = this.#model;
 		let changed = false;
@@ -1146,6 +1351,7 @@ export class TrayFeed {
 			changed = true;
 		}
 		this.#armPeekTick(detail, input);
+		if (model.tape.peek()) model.tape.set(buildTape(input, this.#memory, items));
 		return this.syncMain() || changed;
 	}
 
@@ -1166,10 +1372,17 @@ export class TrayFeed {
 
 	dispose(): void {
 		this.#clearPeekTimer();
+		clearInterval(this.#tapeTimer);
+		this.#tapeTimer = undefined;
 		this.#model.onAction = undefined;
 	}
 
-	/** Handle one act from the tray, a thread or a wait card: `act` with its value (a card's ref). */
+	/** Whether the tape is open. */
+	get tapeOpen(): boolean {
+		return this.#model.tape.peek() !== undefined;
+	}
+
+	/** Handle one act from the tray, a thread, a wait card or the tape: `act` with its value. */
 	act(act: string, ref: string): void {
 		const item = ref ? this.items.find(candidate => candidate.ref === ref) : undefined;
 		switch (act) {
@@ -1204,6 +1417,9 @@ export class TrayFeed {
 			}
 			case "agent.steer":
 				if (item?.item === "agent" && isActive(item.status)) this.#host.steer(ref);
+				return;
+			case "fleet.tape":
+				this.#setTape(ref !== "off");
 				return;
 			case "tray.peek":
 				if (item && !item.look) return;
@@ -1247,6 +1463,25 @@ export class TrayFeed {
 				this.#host.showJobsSheet();
 				return;
 		}
+	}
+
+	/** Open or close the tape; while open its live edge moves every {@link TAPE_TICK_MS}. */
+	#setTape(open: boolean): void {
+		if (open === this.tapeOpen) return;
+		clearInterval(this.#tapeTimer);
+		this.#tapeTimer = undefined;
+		if (!open) {
+			this.#model.tape.set(undefined);
+			this.#host.showTape(false);
+			return;
+		}
+		// A tape opened between builds reads the current cards; opening records what it has not seen.
+		this.refresh();
+		const input = this.#input ?? this.#host.input();
+		this.#model.tape.set(buildTape(input, this.#memory, this.items));
+		this.#host.showTape(true);
+		this.#tapeTimer = setInterval(() => this.refresh(), TAPE_TICK_MS);
+		this.#tapeTimer.unref?.();
 	}
 
 	#doneEntry(id: string): TrayDoneEntry | undefined {
