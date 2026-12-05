@@ -268,7 +268,7 @@ describe("tray items", () => {
 		]);
 	});
 
-	it("puts settled cards after the live ones, each group in spawn order, so settling moves a card once", () => {
+	it("orders cards by urgency (failed, live, done), each group in spawn order, so a change of state moves a card once", () => {
 		const f = fixture();
 		const memory = new TrayMemory();
 		f.sessions.push(observed("A", "active"), observed("B", "failed"), observed("C", "active"));
@@ -279,23 +279,23 @@ describe("tray items", () => {
 			job("bg_2", { startTime: 30 }),
 		);
 		expect(cards(f, memory)).toEqual([
+			"agent:B:failed",
+			"job:bg_1:failed",
 			"agent:A:running",
 			"agent:C:running",
 			"job:bg_2:running",
-			"agent:B:failed",
-			"job:bg_1:failed",
 		]);
 
-		// A finishes, its result not yet delivered: it joins the settled ones in its spawn place, before B.
+		// A finishes, its result not yet delivered: it joins the done ones, after what is under way.
 		f.sessions[0] = observed("A", "completed");
 		f.refs[0] = ref("A", "idle", 1);
 		f.agentJobs.set("A", job("A", { type: "task", agentId: "A", status: "completed" }));
 		expect(cards(f, memory)).toEqual([
+			"agent:B:failed",
+			"job:bg_1:failed",
 			"agent:C:running",
 			"job:bg_2:running",
 			"agent:A:done",
-			"agent:B:failed",
-			"job:bg_1:failed",
 		]);
 	});
 
@@ -306,8 +306,8 @@ describe("tray items", () => {
 		expect(buildTrayItems(input(f), memory)).toMatchObject({
 			quiet: true,
 			items: [
-				{ ref: "Seen", status: "stopped" },
 				{ ref: "Kept", status: "done" },
+				{ ref: "Seen", status: "stopped" },
 			],
 		});
 		// Opened to view: reopened `parked`, then `running` while it revives, its last activity bumped.
@@ -316,16 +316,16 @@ describe("tray items", () => {
 		expect(buildTrayItems(input(f), memory)).toMatchObject({
 			quiet: true,
 			items: [
-				{ ref: "Seen", status: "stopped" },
 				{ ref: "Kept", status: "done" },
+				{ ref: "Seen", status: "stopped" },
 			],
 		});
 		// Revived and idle: unchanged still.
 		f.reviving.delete("Seen");
 		f.refs[0] = { ...ref("Seen", "idle", 1), lastActivity: 99_000 };
 		expect(buildTrayItems(input(f), memory).items.map(item => `${item.ref}:${item.status}`)).toEqual([
-			"Seen:stopped",
 			"Kept:done",
+			"Seen:stopped",
 		]);
 	});
 
@@ -348,7 +348,7 @@ describe("tray items", () => {
 			job("bg_2", { status: "failed", endTime: 2_000, errorText: "boom" }),
 			job("bg_3", { status: "cancelled", endTime: 2_000 }),
 		);
-		expect(cards(f)).toEqual(["job:bg_1:done", "job:bg_2:failed"]);
+		expect(cards(f)).toEqual(["job:bg_2:failed", "job:bg_1:done"]);
 		f.consumed.add("bg_1");
 		expect(cards(f)).toEqual(["job:bg_2:failed"]);
 	});
@@ -382,7 +382,7 @@ describe("tray items", () => {
 		// A failure alone is worth the room.
 		f.jobs.push(job("bg_2", { status: "failed", endTime: 96_000, errorText: "boom" }));
 		expect(quiet()).toBe(false);
-		expect(cards(f, memory)).toEqual(["agent:Scout:done", "job:bg_2:failed", "done:done:done"]);
+		expect(cards(f, memory)).toEqual(["job:bg_2:failed", "agent:Scout:done", "done:done:done"]);
 		memory.dismissed.add("job:bg_2");
 		expect(quiet()).toBe(true);
 	});
@@ -442,11 +442,11 @@ describe("tray items", () => {
 		const build = buildTrayItems(input(f), new TrayMemory());
 		expect(build.quiet).toBe(true);
 		expect(build.items.map(item => `${item.item}:${item.ref}:${item.status}`)).toEqual([
-			"agent:Restored:done",
 			"agent:Broke:failed",
+			"agent:Restored:done",
 			"agent:Fresh:done",
 		]);
-		const [restored, broke, fresh] = build.items;
+		const [broke, restored, fresh] = build.items;
 		expect(fresh).toMatchObject({
 			acted: 30,
 			text: "Checker: ✓ wrapper passes (exit 0)",
@@ -750,7 +750,12 @@ describe("TrayFeed", () => {
 			main: () => f.main,
 			focusAgent: vi.fn(),
 			showJobsSheet: vi.fn(),
-			stopAgent: vi.fn(),
+			openThread: vi.fn((_ref: string) => false),
+			steer: vi.fn(),
+			stopTurn: vi.fn(),
+			killAgent: vi.fn(),
+			retryAgent: vi.fn(),
+			retryJob: vi.fn(),
 			cancelJob: vi.fn(),
 		} satisfies TrayHost;
 		return { host, tray: feedTray(host) };
@@ -796,6 +801,9 @@ describe("TrayFeed", () => {
 		tray.act("tray.open", "bg_1");
 		// The sheet opens on that job.
 		expect(host.showJobsSheet).toHaveBeenCalledWith("bg_1");
+		// A wait card's agent tile or row opens that agent's chat without a card of its own.
+		tray.act("fleet.open", "Charts");
+		expect(host.focusAgent).toHaveBeenCalledWith("Charts");
 		tray.act("tray.peek", "done");
 		tray.act("tray.open", "done");
 		// The closer look stays: the done card is opened row by row.
@@ -803,7 +811,7 @@ describe("TrayFeed", () => {
 		tray.act("tray.peek", "");
 
 		tray.act("tray.stop", "Scout");
-		expect(host.stopAgent).toHaveBeenCalledWith("Scout");
+		expect(host.stopTurn).toHaveBeenCalledWith("Scout");
 		tray.act("tray.stop", "bg_1");
 		expect(host.cancelJob).toHaveBeenCalledWith("bg_1");
 		// A settled item has nothing to stop.
@@ -823,7 +831,7 @@ describe("TrayFeed", () => {
 		);
 
 		const calls = (): number[] =>
-			[host.focusAgent, host.showJobsSheet, host.stopAgent, host.cancelJob].map(fn => fn.mock.calls.length);
+			[host.focusAgent, host.showJobsSheet, host.stopTurn, host.cancelJob].map(fn => fn.mock.calls.length);
 		const before = calls();
 		tray.act("agents.open", "");
 		expect(calls()).toEqual(before);
@@ -976,7 +984,7 @@ describe("TrayFeed", () => {
 		tray.act("tray.stop", "bg_2");
 		expect(host.cancelJob).toHaveBeenCalledWith("bg_2");
 		tray.act("tray.stop", "Woken");
-		expect(host.stopAgent).toHaveBeenCalledWith("Woken");
+		expect(host.stopTurn).toHaveBeenCalledWith("Woken");
 		tray.act("tray.peek", "Scout");
 		expect(tray.describe().p).toMatchObject({ peek: "Scout" });
 	});
@@ -1053,7 +1061,7 @@ describe("TrayFeed", () => {
 				node.p && (Reflect.get(node.p, "text") ?? Reflect.get(node.p, "spans")),
 			]),
 		).toEqual([
-			["zeta.tray.dot", [{ t: "●", s: "error" }]],
+			["zeta.tray.dot", [{ t: "▲", s: "error" }]],
 			["zeta.tray.name", "Fresh"],
 			["zeta.tray.meta", [{ t: "claude-opus-4-5 · high · 4m12s · 38 tools · $0.120", s: "dim" }]],
 			["zeta.tray.line", "Tests fail in auth"],
@@ -1067,7 +1075,7 @@ describe("TrayFeed", () => {
 		]);
 		expect(JSON.stringify(children(restored)[2]!.p)).toContain('"4 tools"');
 		expect(children(restored)[0]!.p).toMatchObject({
-			spans: [{ t: "●", s: "muted" }],
+			spans: [{ t: "■", s: "muted" }],
 		});
 		// A row nothing can open sends no click.
 		expect(old!.p && Reflect.get(old!.p, "actions")).toBeUndefined();
@@ -1095,6 +1103,131 @@ describe("TrayFeed", () => {
 		expect(tray.feed.syncMain()).toBe(true);
 		expect(tray.describe().p).toMatchObject({ main: "idle" });
 		expect(tray.feed.syncMain()).toBe(false);
+	});
+});
+
+describe("fleet", () => {
+	function setup(f: Fixture) {
+		const host = {
+			input: () => input(f),
+			main: () => f.main,
+			focusAgent: vi.fn(),
+			showJobsSheet: vi.fn(),
+			openThread: vi.fn((_ref: string) => false),
+			steer: vi.fn(),
+			stopTurn: vi.fn(),
+			killAgent: vi.fn(),
+			retryAgent: vi.fn(),
+			retryJob: vi.fn(),
+			cancelJob: vi.fn(),
+		} satisfies TrayHost;
+		return { host, tray: feedTray(host) };
+	}
+
+	function card(root: NativeNode, ref: string): NativeNode {
+		return children(root).find(node => role(node) === "zeta.tray.card" && node.p?.ref === ref)!;
+	}
+
+	function clicks(node: NativeNode): unknown[] {
+		const acts = children(node).find(child => role(child) === "zeta.tray.acts");
+		return children(acts).map(button => [
+			button.p?.text,
+			(button.p?.actions as { click?: string } | undefined)?.click,
+		]);
+	}
+
+	function text(node: NativeNode | undefined): unknown {
+		return node?.p?.text ?? node?.p?.spans;
+	}
+
+	it("puts a failure first, saying why, with Retry and Log; a running agent's acts stay in its menu", () => {
+		const f = fixture();
+		f.sessions.push(observed("Dialogs", "active"), observed("Charts", "failed"));
+		f.refs.push(ref("Dialogs", "running", 1), ref("Charts", "idle", 2));
+		f.agentJobs.set(
+			"Charts",
+			job("Charts", {
+				type: "task",
+				agentId: "Charts",
+				status: "failed",
+				errorText: "error[E0425] cpu.rs:652\n-->",
+			}),
+		);
+		expect(cards(f)).toEqual(["agent:Charts:failed", "agent:Dialogs:running"]);
+
+		const { tray } = setup(f);
+		const root = tray.describe();
+		const charts = card(root, "Charts");
+		expect(text(children(charts).find(node => role(node) === "zeta.tray.why"))).toBe(
+			"error[E0425] cpu.rs:652",
+		);
+		expect(clicks(charts)).toEqual([
+			["Retry", "tray.retry=Charts"],
+			["Log", "tray.thread=Charts"],
+		]);
+		const dialogs = card(root, "Dialogs");
+		expect(clicks(dialogs)).toEqual([]);
+		expect(dialogs.p?.actions).toEqual({
+			menu: [
+				{ id: "agent.steer=Dialogs", label: "Steer…", danger: false },
+				{ id: "tray.stop=Dialogs", label: "Stop turn", danger: false },
+				{ id: "tray.kill=Dialogs", label: "Kill…", danger: true },
+			],
+		});
+	});
+
+	it("routes retry, stop, kill, steer and thread by item and state", () => {
+		const f = fixture();
+		f.sessions.push(observed("Live", "active"), observed("Broke", "failed"), observed("Fine", "completed"));
+		f.refs.push(ref("Live", "running", 1), ref("Broke", "idle", 2), ref("Fine", "idle", 3));
+		f.agentJobs.set(
+			"Broke",
+			job("Broke", { type: "task", agentId: "Broke", status: "failed", errorText: "boom" }),
+		);
+		f.agentJobs.set("Fine", job("Fine", { type: "task", agentId: "Fine", status: "completed" }));
+		f.jobs.push(
+			job("bg_1", { status: "failed", endTime: 2_000, errorText: "exit 1" }),
+			job("bg_2", { progressText: "one\ntwo\nthree" }),
+		);
+		const { host, tray } = setup(f);
+		const root = tray.describe();
+		expect(clicks(card(root, "Fine"))).toEqual([["Result", "tray.thread=Fine"]]);
+		expect(clicks(card(root, "bg_1"))).toEqual([
+			["Re-run", "tray.retry=bg_1"],
+			["Output", "tray.thread=bg_1"],
+		]);
+		expect(clicks(card(root, "bg_2"))).toEqual([["Output", "tray.thread=bg_2"]]);
+
+		tray.act("tray.retry", "Broke");
+		tray.act("tray.retry", "bg_1");
+		// Only a failure is retried.
+		tray.act("tray.retry", "Live");
+		tray.act("tray.retry", "bg_2");
+		expect(host.retryAgent.mock.calls).toEqual([["Broke", "boom"]]);
+		expect(host.retryJob.mock.calls).toEqual([["bg_1"]]);
+
+		// Stop ends the turn; Kill destroys the agent; a job's Kill cancels it while it runs.
+		tray.act("tray.stop", "Live");
+		tray.act("tray.kill", "Live");
+		tray.act("tray.kill", "bg_2");
+		tray.act("tray.kill", "bg_1");
+		expect(host.stopTurn.mock.calls).toEqual([["Live"]]);
+		expect(host.killAgent.mock.calls).toEqual([["Live"]]);
+		expect(host.cancelJob.mock.calls).toEqual([["bg_2"]]);
+		// Steer addresses an agent under way.
+		tray.act("agent.steer", "Live");
+		tray.act("agent.steer", "Broke");
+		expect(host.steer.mock.calls).toEqual([["Live"]]);
+
+		// The thread unfolds where the host can; else the closer look, else the jobs sheet.
+		host.openThread.mockImplementation(ref => ref === "Live");
+		tray.act("tray.thread", "Live");
+		expect(tray.describe().p?.peek).toBeUndefined();
+		tray.act("tray.thread", "bg_2");
+		expect(tray.describe().p?.peek).toBe("bg_2");
+		tray.act("tray.thread", "bg_9");
+		expect(host.showJobsSheet).toHaveBeenCalledWith("bg_9");
+		expect(host.openThread.mock.calls.map(call => call[0])).toEqual(["Live", "bg_2", "bg_9"]);
 	});
 });
 
@@ -1146,7 +1279,12 @@ describe("TrayMainActivity", () => {
 			main: () => main.state(none),
 			focusAgent: vi.fn(),
 			showJobsSheet: vi.fn(),
-			stopAgent: vi.fn(),
+			openThread: vi.fn((_ref: string) => false),
+			steer: vi.fn(),
+			stopTurn: vi.fn(),
+			killAgent: vi.fn(),
+			retryAgent: vi.fn(),
+			retryJob: vi.fn(),
 			cancelJob: vi.fn(),
 		} satisfies TrayHost;
 		const tray = feedTray(host);

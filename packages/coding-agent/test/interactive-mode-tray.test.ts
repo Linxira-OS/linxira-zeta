@@ -383,7 +383,7 @@ describe("InteractiveMode tray", () => {
 		expect(done!.p).toMatchObject({ status: "done" });
 		expect(JSON.stringify(children(done)[1]!.p)).toContain("TrayOld");
 
-		expect(children(widgetJob).map(role)).toEqual(["zeta.tray.head", "zeta.tray.glance"]);
+		expect(children(widgetJob).map(role)).toEqual(["zeta.tray.head", "zeta.tray.glance", "zeta.tray.acts"]);
 		expect(children(children(widgetJob)[0]).map(role)).toEqual([
 			"zeta.tray.dot",
 			"zeta.tray.name",
@@ -396,7 +396,7 @@ describe("InteractiveMode tray", () => {
 			"zeta.tray.stage",
 		]);
 
-		expect(children(bareJob).map(role)).toEqual(["zeta.tray.head", "zeta.tray.out"]);
+		expect(children(bareJob).map(role)).toEqual(["zeta.tray.head", "zeta.tray.out", "zeta.tray.acts"]);
 		expect(children(bareJob)[1]!.p).toMatchObject({ text: "two\nthree", wrap: "none" });
 	});
 
