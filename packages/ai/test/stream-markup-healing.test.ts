@@ -1223,7 +1223,7 @@ describe("OpenAI completions MiniMax thinking healing", () => {
 			fetch: fetchMock,
 		}).result();
 
-		expect(result.content).toEqual([
+		expect(result.content).toMatchObject([
 			{ type: "text", text: "visible " },
 			{ type: "thinking", thinking: "hidden reasoning", thinkingSignature: undefined, summary: false },
 			{ type: "text", text: " answer" },
@@ -1246,7 +1246,7 @@ describe("OpenAI completions MiniMax thinking healing", () => {
 			fetch: fetchMock,
 		}).result();
 
-		expect(result.content).toEqual([
+		expect(result.content).toMatchObject([
 			{ type: "thinking", thinking: "hidden reasoning", thinkingSignature: undefined, summary: false },
 			{ type: "text", text: "visible answer" },
 		]);
@@ -1270,7 +1270,7 @@ describe("OpenAI completions MiniMax thinking healing", () => {
 			fetch: fetchMock,
 		}).result();
 
-		expect(result.content).toEqual([
+		expect(result.content).toMatchObject([
 			{
 				type: "thinking",
 				thinking: "The user just said hi.",

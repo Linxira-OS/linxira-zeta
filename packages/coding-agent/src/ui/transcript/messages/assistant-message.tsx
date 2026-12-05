@@ -188,9 +188,13 @@ type Part =
 			stream: boolean;
 			collapsed: boolean;
 			tokens: number;
-			/** When the thought was first seen streaming and when it stopped (clock ms). */
+			/** When the thought was first seen streaming (clock ms): its live timer's origin. */
 			start?: number;
-			end?: number;
+			/**
+			 * How long the thought ran (ms): the stream's stamp on the block, which a replay keeps,
+			 * else the span it was seen streaming here; unset when neither knows.
+			 */
+			took?: number;
 			hidden: boolean;
 			spaceAfter: boolean;
 	  }
@@ -276,10 +280,10 @@ export function formatTurnUsage(summary: TurnUsageSummary): {
 	return { text: `${text} this turn`, title: `This turn: ${title}` };
 }
 
-/** "Thought for 12s" once a thought was seen streaming, else "Thought". */
+/** "Thought for 12s" once the thought's time is known, else "Thought". */
 function thoughtLabel(part: ThinkingPart | undefined): string {
-	if (part?.end === undefined || part.start === undefined) return "Thought";
-	const ms = part.end - part.start;
+	const ms = part?.took;
+	if (ms === undefined) return "Thought";
 	return `Thought for ${ms < 60_000 ? `${Math.max(1, Math.round(ms / 1000))}s` : formatDuration(ms)}`;
 }
 
@@ -482,7 +486,7 @@ export function AssistantMessageBlock(props: { model: AssistantMessageModel }): 
 					collapsed: toggles.get(i) ?? (hide || (!thinkingLive && !expand)),
 					tokens: thinkingLive ? tokens : (clock?.tokens ?? 0),
 					start: clock?.start,
-					end: clock?.end,
+					took: content.duration ?? (clock?.end === undefined ? undefined : clock.end - clock.start),
 					hidden: hide,
 					spaceAfter: visibleAfter(i),
 				});
@@ -546,6 +550,7 @@ export function AssistantMessageBlock(props: { model: AssistantMessageModel }): 
 	return (
 		<col
 			role={() => (rewound() ? "zeta.assistant.rewound" : "zeta.assistant")}
+			at={() => reply()?.answer.timestamp}
 			actions={() => {
 				const at = reply()?.answer.timestamp;
 				return usage() && answered() && at !== undefined && !rewound() && actions()
@@ -760,10 +765,8 @@ function ReplyPart(props: {
 				collapsible
 				collapsed={() => thinking()?.collapsed ?? true}
 				took={() => {
-					const part = thinking();
-					return part?.end === undefined || part.start === undefined
-						? undefined
-						: Math.max(0, Math.round(part.end - part.start));
+					const took = thinking()?.took;
+					return took === undefined ? undefined : Math.max(0, Math.round(took));
 				}}
 				term={() => ({
 					hidden: thinking()?.hidden,

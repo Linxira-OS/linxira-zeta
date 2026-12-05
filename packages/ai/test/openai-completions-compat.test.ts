@@ -1227,12 +1227,14 @@ describe("openai-completions compatibility", () => {
 			apiKey: "test-key",
 			fetch: fetchMock,
 		}).result();
-		expect(result.content).toContainEqual({
-			type: "thinking",
-			thinking: "inspect tool output",
-			thinkingSignature: "reasoning_text",
-			summary: false,
-		});
+		expect(result.content).toContainEqual(
+			expect.objectContaining({
+				type: "thinking",
+				thinking: "inspect tool output",
+				thinkingSignature: "reasoning_text",
+				summary: false,
+			}),
+		);
 
 		const compat = { ...model.compat, requiresReasoningContentForToolCalls: true };
 		const messages = convertMessages(model, { messages: [result] }, compat);
@@ -1410,7 +1412,7 @@ describe("streamed reasoning_content beside null content", () => {
 			reasoning: "high",
 		}).result();
 
-		expect(result.content).toEqual([
+		expect(result.content).toMatchObject([
 			{ type: "thinking", thinking: "分析步骤", thinkingSignature: "reasoning_content", summary: false },
 			{ type: "text", text: "2" },
 		]);
