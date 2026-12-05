@@ -59,6 +59,8 @@ export interface TrayDoing {
 /** A subagent's card. */
 export interface TrayAgentItem extends TrayFace, TrayDoing {
 	readonly item: "agent";
+	/** Why it failed, one line, while `failed`; empty otherwise. */
+	readonly why: string;
 	/** Epoch ms of its latest tool call start, or of the moment it settled. */
 	readonly acted: number;
 	/** Running, but only waiting on its own agents or jobs (`isWaitingOnOwnWork` of its progress). */
@@ -88,6 +90,8 @@ export interface TrayJobItem extends TrayFace {
 	readonly output: string;
 	/** Its command, when it says more than the name. */
 	readonly command: string;
+	/** Why it failed, one line, while `failed`; empty otherwise. */
+	readonly why: string;
 }
 
 /** One finished agent in the done card's closer look. */
@@ -165,12 +169,112 @@ const OUT_LINES = 2;
 const PEEK_OUT_LINES = 3;
 const PEEK_OUT_LINES_BARE = 4;
 
-function isLive(status: TspTrayStatus): boolean {
+/** Whether the item is still under way: queued or running. */
+export function isActive(status: TspTrayStatus): boolean {
 	return status === "queued" || status === "running";
 }
 
-function toneOf(status: TspTrayStatus): "accent" | "success" | "error" | "muted" {
-	return status === "running" ? "accent" : status === "done" ? "success" : status === "failed" ? "error" : "muted";
+/** A state's word color; the glyph ({@link TRAY_GLYPHS}) carries the state without it. */
+export function trayTone(status: TspTrayStatus): "accent" | "success" | "error" | "muted" {
+	switch (status) {
+		case "failed":
+			return "error";
+		case "running":
+			return "accent";
+		case "done":
+			return "success";
+		default:
+			return "muted";
+	}
+}
+
+/** Each state's shape, the same on cards and receipts. */
+export const TRAY_GLYPHS: Readonly<Record<TspTrayStatus, string>> = {
+	failed: "▲",
+	queued: "○",
+	running: "●",
+	done: "✓",
+	stopped: "■",
+};
+
+/** One action a card offers: a button on its face, or (`menu`) an entry only its menu lists. */
+export interface TrayAct {
+	readonly key: string;
+	readonly text: string;
+	/** `<act>=<ref>`. */
+	readonly act: string;
+	readonly tone?: "primary" | "error";
+	/** Only the card's menu offers it. */
+	readonly menu?: boolean;
+}
+
+/**
+ * The actions a card offers in its state: a failure's Retry and Log, a finished agent's Result, a
+ * job's Output and Re-run; the menu adds Steer…, Stop turn and Kill… while an agent is under way,
+ * Cancel for a live job.
+ */
+export function cardActs(item: TrayItem): readonly TrayAct[] {
+	const ref = item.ref;
+	const thread = (text: string): TrayAct => ({ key: "thread", text, act: `tray.thread=${ref}` });
+	if (item.item === "done") return [];
+	if (item.item === "job") {
+		switch (item.status) {
+			case "failed":
+				return [
+					{ key: "retry", text: "Re-run", act: `tray.retry=${ref}`, tone: "primary" },
+					thread("Output"),
+				];
+			case "queued":
+			case "running":
+				return [
+					thread("Output"),
+					{ key: "stop", text: "Cancel", act: `tray.stop=${ref}`, tone: "error", menu: true },
+				];
+			case "done":
+				return [thread("Output")];
+			default:
+				return [];
+		}
+	}
+	const under: TrayAct[] = [
+		{ key: "steer", text: "Steer…", act: `agent.steer=${ref}`, menu: true },
+		{ key: "stop", text: "Stop turn", act: `tray.stop=${ref}`, menu: true },
+		{ key: "kill", text: "Kill…", act: `tray.kill=${ref}`, tone: "error", menu: true },
+	];
+	switch (item.status) {
+		case "failed":
+			return [
+				{ key: "retry", text: "Retry", act: `tray.retry=${ref}`, tone: "primary" },
+				thread("Log"),
+			];
+		case "done":
+			return [thread("Result")];
+		case "queued":
+		case "running":
+			return under;
+		default:
+			return [];
+	}
+}
+
+/** Acts as `button`s (the face's, not the menu's). */
+export function ActButtons(props: { readonly acts: readonly TrayAct[]; readonly role?: string }): JSXNode {
+	const shown = props.acts.filter(act => !act.menu);
+	return (
+		shown.length > 0 && (
+			<row key="acts" role={props.role ?? "zeta.tray.acts"} gap="xs" align="center">
+				{shown.map(act => (
+					<button
+						key={act.key}
+						text={act.text}
+						size="sm"
+						variant={act.tone === "primary" ? "primary" : act.tone === "error" ? "danger" : "default"}
+						actions={{ click: act.act }}
+					/>
+				))}
+			</row>
+		)
+	);
 }
 
 /** The card's node key: a stable hash of its identity. */
@@ -178,7 +282,7 @@ export function trayKey(identity: string): string {
 	return Bun.hash(identity).toString(36);
 }
 
-/** A card's status dot: it pulses while the item works, and holds still while an agent only waits. */
+/** A card's state glyph: it pulses while the item works, and holds still while an agent only waits. */
 function Dot(props: { readonly status: TspTrayStatus; readonly waiting?: boolean }): JSXNode {
 	const status = props.status;
 	return (
@@ -187,8 +291,8 @@ function Dot(props: { readonly status: TspTrayStatus; readonly waiting?: boolean
 			role="zeta.tray.dot"
 			spans={[
 				{
-					t: "●",
-					s: toneOf(status),
+					t: TRAY_GLYPHS[status],
+					s: trayTone(status),
 					...(status === "running" && !props.waiting ? { fx: "pulse" as const } : {}),
 				},
 			]}
@@ -210,18 +314,33 @@ function Clock(props: {
 	);
 }
 
-function cardProps(item: TrayItem) {
+function cardProps(item: TrayItem, acts: readonly TrayAct[]) {
+	const menu = acts
+		.filter(act => act.menu)
+		.map(act => ({ id: act.act, label: act.text, danger: act.tone === "error" }));
 	return {
 		role: "zeta.tray.card",
 		item: item.item,
 		propRef: item.ref,
 		status: item.status,
-		tone: toneOf(item.status),
+		tone: trayTone(item.status),
 		...(item.item === "agent" ? { acted: item.acted } : {}),
 		...(item.item === "agent" && item.waiting ? { waiting: true } : {}),
 		...(item.look ? {} : { look: false }),
+		...(menu.length > 0 ? { actions: { menu } } : {}),
 		aria: item.aria,
 	} as const;
+}
+
+/** A card's fleet lines after its face: why it failed, then its buttons. */
+function FleetLines(props: { readonly item: TrayAgentItem | TrayJobItem; readonly acts: readonly TrayAct[] }): JSXNode {
+	const item = props.item;
+	return [
+		item.status === "failed" && item.why !== "" && (
+			<text key="why" role="zeta.tray.why" text={item.why} wrap="none" truncate="end" tone="error" />
+		),
+		<ActButtons acts={props.acts} />,
+	];
 }
 
 /** The call's verb and subject, else the plain text. */
@@ -279,8 +398,9 @@ function DoingRow(props: { readonly item: TrayAgentItem }): JSXNode {
 
 function AgentCard(props: { readonly item: TrayAgentItem; readonly now: number }): JSXNode {
 	const item = props.item;
+	const acts = cardActs(item);
 	return (
-		<col key={trayKey(item.key)} {...cardProps(item)}>
+		<col key={trayKey(item.key)} {...cardProps(item, acts)}>
 			<row key="head" role="zeta.tray.head" gap="xs" align="center">
 				<Dot status={item.status} waiting={item.waiting} />
 				<text key="name" role="zeta.tray.name" text={item.name} wrap="none" truncate="end" grow={1} />
@@ -310,6 +430,7 @@ function AgentCard(props: { readonly item: TrayAgentItem; readonly now: number }
 				)}
 				{item.stats !== "" && <text key="stats" role="zeta.tray.stats" text={item.stats} wrap="none" />}
 			</row>
+			<FleetLines item={item} acts={acts} />
 		</col>
 	);
 }
@@ -356,8 +477,9 @@ function JobOut(props: { readonly item: TrayJobItem; readonly lines: number }): 
 
 function JobCard(props: { readonly item: TrayJobItem; readonly now: number }): JSXNode {
 	const item = props.item;
+	const acts = cardActs(item);
 	return (
-		<col key={trayKey(item.key)} {...cardProps(item)}>
+		<col key={trayKey(item.key)} {...cardProps(item, acts)}>
 			<row key="head" role="zeta.tray.head" gap="xs" align="center">
 				<Dot status={item.status} />
 				<text key="name" role="zeta.tray.name" text={item.name} wrap="none" truncate="end" grow={1} />
@@ -365,6 +487,7 @@ function JobCard(props: { readonly item: TrayJobItem; readonly now: number }): J
 				<Clock start={item.start} duration={item.duration} now={props.now} />
 			</row>
 			{item.view && hasGlance(item.view) ? <JobGlance view={item.view} /> : <JobOut item={item} lines={OUT_LINES} />}
+			<FleetLines item={item} acts={acts} />
 		</col>
 	);
 }
@@ -372,7 +495,7 @@ function JobCard(props: { readonly item: TrayJobItem; readonly now: number }): J
 function DoneCard(props: { readonly item: TrayDoneItem }): JSXNode {
 	const item = props.item;
 	return (
-		<col key={trayKey(item.key)} {...cardProps(item)}>
+		<col key={trayKey(item.key)} {...cardProps(item, [])}>
 			<row key="head" role="zeta.tray.head" gap="xs" align="center">
 				<Dot status="done" />
 				<text key="name" role="zeta.tray.name" text={item.name} wrap="none" truncate="end" grow={1} />
@@ -413,11 +536,11 @@ function peekButtons(item: TrayItem): JSXNode[] {
 	const buttons: JSXNode[] = [];
 	if (item.item === "job" || item.openable)
 		buttons.push(<Button nodeKey="open" text="Open" act={`tray.open=${item.ref}`} keys={kbdKeys("enter")} />);
-	if (isLive(item.status)) {
+	if (isActive(item.status)) {
 		buttons.push(
 			<Button
 				nodeKey="stop"
-				text={item.item === "agent" ? "Stop" : "Cancel"}
+				text={item.item === "agent" ? "Stop turn" : "Cancel"}
 				act={`tray.stop=${item.ref}`}
 				tone="error"
 			/>,

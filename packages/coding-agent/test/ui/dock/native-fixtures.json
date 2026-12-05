@@ -73,7 +73,9 @@
 					{
 						"k": "kbd",
 						"p": {
-							"keys": ["escape"]
+							"keys": [
+								"escape"
+							]
 						}
 					},
 					{
@@ -160,7 +162,9 @@
 					{
 						"k": "kbd",
 						"p": {
-							"keys": ["escape"]
+							"keys": [
+								"escape"
+							]
 						}
 					},
 					{
@@ -254,7 +258,9 @@
 					{
 						"k": "kbd",
 						"p": {
-							"keys": ["escape"]
+							"keys": [
+								"escape"
+							]
 						}
 					},
 					{
@@ -342,7 +348,9 @@
 					{
 						"k": "kbd",
 						"p": {
-							"keys": ["escape"]
+							"keys": [
+								"escape"
+							]
 						}
 					},
 					{
@@ -441,7 +449,9 @@
 				"k": "kbd",
 				"key": "key",
 				"p": {
-					"keys": ["f5"]
+					"keys": [
+						"f5"
+					]
 				}
 			},
 			{
@@ -516,7 +526,10 @@
 							{
 								"k": "kbd",
 								"p": {
-									"keys": ["alt", "up"]
+									"keys": [
+										"alt",
+										"up"
+									]
 								}
 							},
 							{
@@ -572,7 +585,10 @@
 							{
 								"k": "kbd",
 								"p": {
-									"keys": ["alt", "up"]
+									"keys": [
+										"alt",
+										"up"
+									]
 								}
 							},
 							{
@@ -637,7 +653,10 @@
 							{
 								"k": "kbd",
 								"p": {
-									"keys": ["alt", "up"]
+									"keys": [
+										"alt",
+										"up"
+									]
 								}
 							},
 							{
@@ -999,6 +1018,25 @@
 		"key": "239i0r0ug8gzs",
 		"p": {
 			"acted": 1699999999900,
+			"actions": {
+				"menu": [
+					{
+						"danger": false,
+						"id": "agent.steer=Anna",
+						"label": "Steer…"
+					},
+					{
+						"danger": false,
+						"id": "tray.stop=Anna",
+						"label": "Stop turn"
+					},
+					{
+						"danger": true,
+						"id": "tray.kill=Anna",
+						"label": "Kill…"
+					}
+				]
+			},
 			"aria": "Anna, running",
 			"item": "agent",
 			"ref": "Anna",
@@ -1213,7 +1251,7 @@
 							"spans": [
 								{
 									"s": "error",
-									"t": "●"
+									"t": "▲"
 								}
 							],
 							"wrap": "none"
@@ -1260,6 +1298,52 @@
 					"tone": "error",
 					"wrap": "none"
 				}
+			},
+			{
+				"k": "text",
+				"key": "why",
+				"p": {
+					"role": "zeta.tray.why",
+					"text": "exit 1",
+					"tone": "error",
+					"truncate": "end",
+					"wrap": "none"
+				}
+			},
+			{
+				"k": "row",
+				"key": "acts",
+				"p": {
+					"align": "center",
+					"gap": "xs",
+					"role": "zeta.tray.acts"
+				},
+				"c": [
+					{
+						"k": "button",
+						"key": "retry",
+						"p": {
+							"actions": {
+								"click": "tray.retry=j1"
+							},
+							"size": "sm",
+							"text": "Re-run",
+							"variant": "primary"
+						}
+					},
+					{
+						"k": "button",
+						"key": "thread",
+						"p": {
+							"actions": {
+								"click": "tray.thread=j1"
+							},
+							"size": "sm",
+							"text": "Output",
+							"variant": "default"
+						}
+					}
+				]
 			}
 		]
 	},
@@ -1292,7 +1376,7 @@
 							"spans": [
 								{
 									"s": "success",
-									"t": "●"
+									"t": "✓"
 								}
 							],
 							"wrap": "none"
@@ -1398,7 +1482,9 @@
 							"actions": {
 								"click": "tray.open=Anna"
 							},
-							"keys": ["enter"],
+							"keys": [
+								"enter"
+							],
 							"size": "sm",
 							"text": "Open"
 						}
@@ -1411,7 +1497,7 @@
 								"click": "tray.stop=Anna"
 							},
 							"size": "sm",
-							"text": "Stop",
+							"text": "Stop turn",
 							"tone": "error"
 						}
 					},
@@ -1550,7 +1636,7 @@
 							"spans": [
 								{
 									"s": "error",
-									"t": "●"
+									"t": "▲"
 								}
 							],
 							"wrap": "none"
@@ -1596,7 +1682,9 @@
 							"actions": {
 								"click": "tray.open=j1"
 							},
-							"keys": ["enter"],
+							"keys": [
+								"enter"
+							],
 							"size": "sm",
 							"text": "Open"
 						}
@@ -1665,7 +1753,7 @@
 							"spans": [
 								{
 									"s": "success",
-									"t": "●"
+									"t": "✓"
 								}
 							],
 							"wrap": "none"
@@ -1728,7 +1816,7 @@
 									"spans": [
 										{
 											"s": "success",
-											"t": "●"
+											"t": "✓"
 										}
 									],
 									"wrap": "none"
@@ -1793,7 +1881,7 @@
 									"spans": [
 										{
 											"s": "error",
-											"t": "●"
+											"t": "▲"
 										}
 									],
 									"wrap": "none"
