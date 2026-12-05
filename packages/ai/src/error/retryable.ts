@@ -1,4 +1,4 @@
-import { isRetryableError, isUnexpectedSocketCloseMessage } from "@linxiraos/pi-utils";
+import { isCertificateVerificationError, isRetryableError, isUnexpectedSocketCloseMessage } from "@linxiraos/pi-utils";
 import { getHeadersFromError, getShouldRetryFromHeaders } from "../utils/retry-after";
 import {
 	ALIYUN_MM_GATEWAY_PATTERN,
@@ -49,6 +49,9 @@ function isTransientTransportMessage(message: string): boolean {
  */
 export function isProviderRetryableError(error: unknown): boolean {
 	if (!(error instanceof Error)) return false;
+	// A certificate the local trust store rejects fails identically on replay,
+	// even when wrapped in "fetch failed"/"Network error" wording.
+	if (isCertificateVerificationError(error)) return false;
 	if (isUsageLimit(error)) return false;
 	const verdict = getShouldRetryFromHeaders(getHeadersFromError(error));
 	if (verdict !== undefined) return verdict;

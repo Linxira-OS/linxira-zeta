@@ -1,5 +1,10 @@
 import { describe, expect, it } from "bun:test";
-import { extractRetryHint, fetchWithRetry, isUnexpectedSocketCloseMessage } from "@linxiraos/pi-utils/fetch-retry";
+import {
+	extractRetryHint,
+	fetchWithRetry,
+	isRetryableError,
+	isUnexpectedSocketCloseMessage,
+} from "@linxiraos/pi-utils/fetch-retry";
 
 /** Await a rejection and narrow it to `Error` without asserting a shape. */
 async function rejectionOf(promise: Promise<unknown>): Promise<Error> {
@@ -21,6 +26,52 @@ describe("isUnexpectedSocketCloseMessage", () => {
 		expect(isUnexpectedSocketCloseMessage("validation failed because socket is closed to remote control")).toBe(
 			false,
 		);
+	});
+});
+
+describe("isRetryableError TLS failures", () => {
+	it.each([
+		["EPROTO code", Object.assign(new Error("write EPROTO 7F0000"), { code: "EPROTO" })],
+		["EPROTO message", new Error("write EPROTO: SSL routines:ssl3_get_record:wrong version number")],
+		["SSL alert code", Object.assign(new Error("connect failed"), { code: "ERR_SSL_SSLV3_ALERT_HANDSHAKE_FAILURE" })],
+		["handshake alert message", new Error("TLS handshake failure: ssl3_read_bytes:tlsv1 alert protocol version")],
+		["unexpected EOF", new Error("unexpected EOF while reading")],
+	])("retries a transient TLS failure: %s", (_label, error) => {
+		expect(isRetryableError(error)).toBe(true);
+	});
+
+	it("finds a transient TLS code on a wrapped cause", () => {
+		const epProto = Object.assign(new Error("write EPROTO"), { code: "EPROTO" });
+		expect(isRetryableError(new TypeError("fetch failed", { cause: epProto }))).toBe(true);
+	});
+
+	it.each([
+		[
+			"self-signed code",
+			Object.assign(new Error("self-signed certificate"), { code: "DEPTH_ZERO_SELF_SIGNED_CERT" }),
+		],
+		["verification message", new Error("unable to verify the first certificate")],
+		["flattened network wrap", new Error("Network error: unable to verify the first certificate")],
+		[
+			"wrapped cause",
+			new TypeError("fetch failed", {
+				cause: Object.assign(new Error("self-signed certificate in certificate chain"), {
+					code: "SELF_SIGNED_CERT_IN_CHAIN",
+				}),
+			}),
+		],
+		[
+			"aggregate cause",
+			new TypeError("fetch failed", {
+				cause: new AggregateError([
+					Object.assign(new Error("unable to verify the first certificate"), {
+						code: "UNABLE_TO_VERIFY_LEAF_SIGNATURE",
+					}),
+				]),
+			}),
+		],
+	])("keeps certificate verification terminal: %s", (_label, error) => {
+		expect(isRetryableError(error)).toBe(false);
 	});
 });
 
