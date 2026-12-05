@@ -3,8 +3,8 @@
  *
  * - only the main and its direct workers join the top-level team room;
  * - a nested child cannot join, and a second Team source cannot claim a worker;
- * - an inbound room binding appends one IM-user event and delivers it to room
- *   members without sending a normal user turn to the main;
+ * - an inbound room binding appends one IM-user event and delivers it to the
+ *   bound main only, without sending a normal user turn to the main;
  * - Team mode off / an inactive room is an explicit error, never a fallback;
  * - visible main/worker/peer events are published for outbound mirroring while
  *   host IM ingress is not echoed back.
@@ -222,7 +222,7 @@ describe("inbound IM room binding", () => {
 		expect(history(owner).events.at(-1)?.mentions).toEqual(["AI"]);
 	});
 
-	test("an explicit direct-worker mention routes only that worker", async () => {
+	test("an external @worker stays body text and only the main receives it", async () => {
 		syncMembers(owner, [
 			{ id: workerA, parentId: mainId },
 			{ id: workerB, parentId: mainId },
@@ -237,12 +237,12 @@ describe("inbound IM room binding", () => {
 			context: { messageId: "m-worker" },
 		});
 		if (!result.ok) throw new Error(result.error);
-		expect(result.deliveries.map(item => item.agentId)).toEqual([workerA]);
-		expect(result.deliveries.map(item => item.agentId)).not.toContain(mainId);
+		expect(result.deliveries.map(item => item.agentId)).toEqual([mainId]);
+		expect(result.deliveries.map(item => item.agentId)).not.toContain(workerA);
 		expect(result.deliveries.map(item => item.agentId)).not.toContain(workerB);
 	});
 
-	test("@all notifies every eligible member but never a nested agent", async () => {
+	test("an external @all never fans out to workers or nested agents", async () => {
 		syncMembers(owner, [
 			{ id: workerA, parentId: mainId },
 			{ id: workerB, parentId: mainId },
@@ -257,7 +257,7 @@ describe("inbound IM room binding", () => {
 			context: { messageId: "m-all" },
 		});
 		if (!result.ok) throw new Error(result.error);
-		expect(result.deliveries.map(item => item.agentId).sort()).toEqual([mainId, workerA, workerB].sort());
+		expect(result.deliveries.map(item => item.agentId)).toEqual([mainId]);
 		expect(result.deliveries.map(item => item.agentId)).not.toContain(nested);
 	});
 
