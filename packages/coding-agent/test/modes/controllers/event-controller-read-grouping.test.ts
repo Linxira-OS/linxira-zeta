@@ -52,6 +52,13 @@ afterEach(() => {
 
 type Block = AssistantMessage["content"][number];
 
+/** A node as the native tree describes it. */
+interface Tree {
+	readonly k: string;
+	readonly p?: Record<string, unknown>;
+	readonly c?: readonly Tree[];
+}
+
 function read(path: string): Block {
 	return { type: "toolCall", id: `read-${path}`, name: "read", arguments: { path } } as Block;
 }
@@ -262,7 +269,7 @@ describe("EventController read-group accretion", () => {
 		expect(isSettled(group!.block.node)).toBe(true);
 	});
 
-	it("sends the same deduplicated grouped media live and on replay, with blobs for hosts without media", async () => {
+	it("sends the same deduplicated read gallery live and on replay, chipping files it cannot draw", async () => {
 		const image: ImageContent = {
 			type: "image",
 			data: "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAADElEQVR4nGP4z8AAAAMBAQDJ/pLvAAAAAElFTkSuQmCC",
@@ -285,26 +292,30 @@ describe("EventController read-group accretion", () => {
 		}));
 		const content = results.map(result => toolCall("read", result.toolCallId, { path: `${result.toolCallId}.bin` }));
 		const env = staticEnvironment(currentTheme());
-		const previews = (ctx: InteractiveModeContext) => {
+		const gallery = (ctx: InteractiveModeContext): Tree => {
 			const [view] = assistants(ctx);
 			if (!view) throw new Error("missing assistant reply");
-			return view.block.native().flatMap(node =>
-				node
-					.children()
-					.filter(child => child.kind === "media" || child.kind === "image")
-					.map(child => describeTree(child, env)),
-			);
+			const nodes = view.block
+				.native()
+				.flatMap(node =>
+					node.children().filter(child => child.kind === "col" && child.props().role === "omp.reads"),
+				);
+			expect(nodes).toHaveLength(1);
+			return describeTree(nodes[0]!, env) as Tree;
 		};
 
 		cfgTuiMaxInlineImageRows.override(settings, 10);
 		const stopSizing = followInlineImageLimits(() => 50);
+		const hosts = [
+			{ capability: "attachment", kinds: TSP_KINDS },
+			{ capability: "media", kinds: TSP_KINDS.filter(kind => kind !== "attachment") },
+			{ capability: "path", kinds: TSP_KINDS.filter(kind => kind !== "attachment" && kind !== "media") },
+		] as const;
 		try {
-			for (const drawsMedia of [true, false]) {
+			for (const host of hosts) {
 				const live = createFixture();
-				await using _host = await nativeShell(live.ctx.shell, {
-					kinds: drawsMedia ? TSP_KINDS : TSP_KINDS.filter(kind => kind !== "media"),
-				});
-				expect(nativeSupports("media")).toBe(drawsMedia);
+				await using _host = await nativeShell(live.ctx.shell, { kinds: host.kinds });
+				expect(nativeSupports("attachment")).toBe(host.capability === "attachment");
 				await streamCompletion(live.controller, content);
 				for (const result of results) {
 					await live.controller.handleEvent({
@@ -326,22 +337,29 @@ describe("EventController read-group accretion", () => {
 						injectedTtsrRules: [],
 						mode: "none",
 					});
-					const liveTree = previews(live.ctx);
-					expect(previews(rebuilt.ctx)).toEqual(liveTree);
-					const blob = { alt: "image/png", blob: expect.any(String), w: 1, h: 1 };
-					if (drawsMedia) {
-						expect(liveTree).toEqual([
-							{ k: "media", key: "rfirst", p: { path: picture, max: { h: "10lines" } } },
-							{ k: "media", key: "rpdf", p: { path: pdf, max: { h: "10lines" } } },
-							{ k: "image", key: "rblob:0", p: blob },
-						]);
+					const liveTree = gallery(live.ctx);
+					expect(gallery(rebuilt.ctx)).toEqual(liveTree);
+					const [images, files] = liveTree.c ?? [];
+					expect(images?.p?.role).toBe("omp.reads.images");
+					const cards = images?.c ?? [];
+					// The same path read twice shows once; the pathless image stands on its own.
+					expect(cards.map(card => card.c?.[1]?.p?.text)).toEqual(["grouped picture.png", "Image"]);
+					const thumb = cards[0]?.c?.[0];
+					expect(thumb?.p?.blob).toEqual(expect.any(String));
+					expect(thumb?.p?.href).toBe(Bun.pathToFileURL(picture).href);
+					expect(thumb?.p?.hovercard).toMatchObject({ p: { role: "omp.reads.peek" } });
+					const file = files?.c?.[0];
+					if (host.capability === "attachment") {
+						expect(file?.k).toBe("attachment");
+						expect(file?.p?.name).toBe("grouped document.pdf");
+						expect(file?.p?.path).toBe(pdf);
+					} else if (host.capability === "media") {
+						expect(file?.k).toBe("media");
+						expect(file?.p?.path).toBe(pdf);
 					} else {
-						const linked = { ...blob, href: Bun.pathToFileURL(picture).href, actions: { menu: ["open"] } };
-						expect(liveTree).toEqual([
-							{ k: "image", key: "rfirst:0", p: linked },
-							{ k: "image", key: "rsecond:0", p: linked },
-							{ k: "image", key: "rblob:0", p: blob },
-						]);
+						expect(file?.k).toBe("text");
+						expect(file?.p?.role).toBe("omp.reads.file");
+						expect(file?.p?.text).toBe(pdf);
 					}
 				} finally {
 					rebuilt.ctx.shell.transcript.clear();
