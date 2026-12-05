@@ -1,4 +1,4 @@
-import { afterAll, beforeAll, describe, expect, it } from "bun:test";
+import { afterAll, beforeAll, describe, expect, it, vi } from "bun:test";
 import type { AgentTool, AgentToolContext } from "@linxiraos/pi-agent-core";
 import { TempDir } from "@linxiraos/pi-utils";
 import { type MCPToolDetails } from "@linxiraos/zeta/tools/details/mcp";
@@ -42,6 +42,46 @@ async function modelText(result: MCPToolCallResult): Promise<string> {
 }
 
 describe("MCP bridge structuredContent", () => {
+	it("asks the calling tool's UI when the server requests an elicitation", async () => {
+		const calls: Record<string, unknown>[] = [];
+		const connection = {
+			name: "rhizome-mcp",
+			transport: {
+				request: async (method: string, params: MCPToolCallParams) => {
+					if (method !== "tools/call") throw new Error(`unexpected method ${method}`);
+					calls.push(params as unknown as Record<string, unknown>);
+					return calls.length === 1
+						? {
+								resultType: "input_required",
+								inputRequests: {
+									q: {
+										method: "elicitation/create",
+										params: {
+											message: "Deploy?",
+											requestedSchema: { type: "object", properties: { approve: { type: "boolean" } } },
+										},
+									},
+								},
+							}
+						: { content: [{ type: "text", text: "deployed" }] };
+				},
+				close: async () => {},
+			},
+		} as unknown as MCPServerConnection;
+		const tool = new MCPTool(connection, { name: "deploy", inputSchema: { type: "object" } });
+		const declinableFormDialog = vi.fn(async () => ({ data: { approve: "true" } }));
+
+		const result = await tool.execute("call-1", {}, undefined, {
+			ui: { declinableFormDialog },
+			hasUI: true,
+			toolCall: {},
+		} as unknown as CustomToolContext);
+
+		expect(result.isError).toBeFalsy();
+		expect(declinableFormDialog).toHaveBeenCalledTimes(1);
+		expect(calls[1]?.inputResponses).toEqual({ q: { action: "accept", content: { approve: true } } });
+	});
+
 	it("accepts structured content that is not an object", async () => {
 		// The modern revision allows any JSON value here, `null` included.
 		const empty = await build({ content: [{ type: "text", text: "done" }], structuredContent: null });

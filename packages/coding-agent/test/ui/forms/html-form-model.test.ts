@@ -19,10 +19,19 @@ const DB_FORM = `<form>
 
 const ONE_FIELD = `<form><label>Answer <input name="answer"></label></form>`;
 
-function dialog(html: string, callbacks: Partial<HtmlFormCallbacks> = {}, vim?: DialogVim) {
+function dialog(
+	html: string,
+	callbacks: Partial<HtmlFormCallbacks> = {},
+	vim?: DialogVim,
+	options: { actions?: { id: string; label: string }[] } = {},
+) {
 	const onSubmit = vi.fn<(data: HtmlFormData, notes: OptionNote[]) => void>();
 	const onCancel = vi.fn();
-	const model = new HtmlFormModel(parseHtmlForm(html), { onSubmit, onCancel, ...callbacks }, vim ? { vim } : {});
+	const model = new HtmlFormModel(
+		parseHtmlForm(html),
+		{ onSubmit, onCancel, ...callbacks },
+		{ ...(vim ? { vim } : {}), ...options },
+	);
 	/** Press keys by id (`enter`, `ctrl+v`), or type each character of a `"text"`. */
 	const press = (...keys: string[]): void => {
 		for (const key of keys) {
@@ -296,5 +305,66 @@ describe("html form model", () => {
 			press('"?"', "escape", "u");
 			expect(model.data()).toEqual({ answer: "a" });
 		});
+	});
+});
+
+describe("html form model actions", () => {
+	const DISMISS = [
+		{ id: "decline", label: "Decline" },
+		{ id: "cancel", label: "Cancel" },
+	];
+
+	it("picks a Submit-row button with Left/Right and presses it with Enter", () => {
+		const onAction = vi.fn();
+		const { model, press, onSubmit } = dialog(ONE_FIELD, { onAction }, undefined, { actions: DISMISS });
+		press("tab");
+		expect(model.active()).toBe("submit");
+		expect(model.pressed()).toBeUndefined();
+
+		press("right");
+		expect(model.button()).toBe(1);
+		expect(model.pressed()).toEqual(DISMISS[0]);
+		press("enter");
+		expect(onAction).toHaveBeenCalledWith("decline");
+		expect(onSubmit).not.toHaveBeenCalled();
+	});
+
+	it("cycles through Submit and its actions and wraps both ways", () => {
+		const { model, press } = dialog(ONE_FIELD, {}, undefined, { actions: DISMISS });
+		press("tab");
+		press("left");
+		expect(model.pressed()).toEqual(DISMISS[1]);
+		press("right");
+		expect(model.button()).toBe(0);
+		press("right");
+		expect(model.pressed()).toEqual(DISMISS[0]);
+	});
+
+	it("keeps Submit as button 0 and ends on a pointer action without submitting", () => {
+		const onSubmit = vi.fn();
+		const onAction = vi.fn();
+		const { press } = dialog(ONE_FIELD, { onSubmit, onAction }, undefined, { actions: DISMISS });
+		press("tab", "enter");
+		expect(onSubmit).toHaveBeenCalledWith({ answer: "" }, []);
+		expect(onAction).not.toHaveBeenCalled();
+
+		const pointerOnAction = vi.fn();
+		const pointer = dialog(ONE_FIELD, { onAction: pointerOnAction }, undefined, { actions: DISMISS });
+		pointer.model.action("action:cancel", "actions/action:cancel");
+		expect(pointerOnAction).toHaveBeenCalledWith("cancel");
+	});
+
+	it("declines an invalid, untouched form without validating or waiting for a paste", () => {
+		const onSubmit = vi.fn();
+		const onAction = vi.fn();
+		const { press } = dialog(
+			`<form><label>Name <input name="name" required></label></form>`,
+			{ onSubmit, onAction, onPasteClipboard: () => Promise.withResolvers<boolean>().promise },
+			undefined,
+			{ actions: DISMISS },
+		);
+		press("ctrl+v", "tab", "right", "enter");
+		expect(onAction).toHaveBeenCalledWith("decline");
+		expect(onSubmit).not.toHaveBeenCalled();
 	});
 });

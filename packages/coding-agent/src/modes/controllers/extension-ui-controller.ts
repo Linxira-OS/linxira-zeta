@@ -20,6 +20,7 @@ import type {
 	ExtensionCustomOptions,
 	ExtensionError,
 	ExtensionFormDialogResult,
+	ExtensionFormDismissal,
 	ExtensionUIContext,
 	ExtensionUIDialogOptions,
 	ExtensionUISelectItem,
@@ -50,7 +51,7 @@ import {
 } from "../../tools/html-form/data";
 import { type ChoiceField, type HtmlForm, parseHtmlForm, spansText, type TextField } from "../../tools/html-form/parse";
 import { extensionOutput, extensionTheme, singleNode } from "../../ui/extensions/render-output";
-import { formMedia, HtmlFormDialog, HtmlFormModel } from "../../ui/forms/html-form";
+import { formMedia, type HtmlFormAction, HtmlFormDialog, HtmlFormModel } from "../../ui/forms/html-form";
 import { htmlFormKeyHints } from "../../ui/styles/forms/html-form";
 import { formatKeyHint, formatKeyHints } from "../../ui/keys/hints";
 import { type ApprovalChoice, ApprovalDialog } from "../../ui/overlays/panels/approval-dialog";
@@ -89,6 +90,11 @@ const ASK_CHAT_OPTION = "Chat about this";
 const ASK_NEXT_OPTION = "Next →";
 /** What an inline ask warns while sending the composer's draft would skip it. */
 const ASK_SKIP_NOTICE = "Sending your message skips these questions";
+/** The buttons beside Submit on a declinable form; see `ExtensionUIContext.declinableFormDialog`. */
+const DISMISS_ACTIONS: readonly HtmlFormAction[] = [
+	{ id: "decline", label: "Decline" },
+	{ id: "cancel", label: "Cancel" },
+];
 
 /** The local ask shown above the composer (`#mountAsk`). */
 interface MountedAsk {
@@ -256,6 +262,7 @@ export class ExtensionUiController {
 			input: (title, placeholder, dialogOptions) => this.showHookInput(title, placeholder, dialogOptions),
 			askDialog: (questions, dialogOptions) => this.showAskDialog(questions, dialogOptions),
 			formDialog: (html, dialogOptions) => this.showFormDialog(html, dialogOptions),
+			declinableFormDialog: (html, dialogOptions) => this.showDeclinableFormDialog(html, dialogOptions),
 			approve: (prompt, dialogOptions) => this.showCollabAwareApproval(prompt, dialogOptions),
 			notify: (message, type) => this.showHookNotify(message, type),
 			onTerminalInput: handler => this.addExtensionTerminalInputListener(handler),
@@ -760,10 +767,27 @@ export class ExtensionUiController {
 		html: string,
 		dialogOptions?: ExtensionUIDialogOptions,
 	): Promise<ExtensionFormDialogResult | undefined> {
+		const answer = await this.#formDialog(html, dialogOptions, false);
+		return typeof answer === "string" ? undefined : answer;
+	}
+
+	/** {@link showFormDialog} with Decline beside Submit: see `ExtensionUIContext.declinableFormDialog`. */
+	async showDeclinableFormDialog(
+		html: string,
+		dialogOptions?: ExtensionUIDialogOptions,
+	): Promise<ExtensionFormDialogResult | ExtensionFormDismissal> {
+		return (await this.#formDialog(html, dialogOptions, true)) ?? "cancel";
+	}
+
+	#formDialog(
+		html: string,
+		dialogOptions: ExtensionUIDialogOptions | undefined,
+		declinable: boolean,
+	): Promise<ExtensionFormDialogResult | ExtensionFormDismissal | undefined> {
 		const form = parseHtmlForm(html);
 		return this.#raceGuestDialog(
 			dialogOptions,
-			options => this.#showLocalFormDialog(form, options),
+			options => this.#showLocalFormDialog(form, options, declinable),
 			(host, signal) => this.#runGuestForm(host, form, signal),
 		);
 	}
@@ -901,85 +925,100 @@ export class ExtensionUiController {
 	#showLocalFormDialog(
 		form: HtmlForm,
 		dialogOptions: ExtensionUIDialogOptions | undefined,
-	): Promise<ExtensionFormDialogResult | undefined> {
+		declinable: boolean,
+	): Promise<ExtensionFormDialogResult | ExtensionFormDismissal | undefined> {
 		const first = form.fields.find(field => field.name);
 		const prompt = { kind: "question", msg: first && fieldQuestions(form).get(first) } as const;
-		return this.#presentDialog<ExtensionFormDialogResult>(prompt, dialogOptions?.signal, settle => {
-			const withNotes = (data: HtmlFormData, notes: OptionNote[]) => ({ data, ...(notes.length ? { notes } : {}) });
-			const model = new HtmlFormModel(
-				form,
-				{
-					onSubmit: (data, notes) => settle(withNotes(data, notes)),
-					onCancel: () => settle(undefined),
-					onTimeout: (data, notes) => {
-						dialogOptions?.onTimeout?.();
-						settle({ ...withNotes(data, notes), timedOut: true });
+		return this.#presentDialog<ExtensionFormDialogResult | ExtensionFormDismissal>(
+			prompt,
+			dialogOptions?.signal,
+			settle => {
+				const withNotes = (data: HtmlFormData, notes: OptionNote[]) => ({
+					data,
+					...(notes.length ? { notes } : {}),
+				});
+				const model = new HtmlFormModel(
+					form,
+					{
+						onSubmit: (data, notes) => settle(withNotes(data, notes)),
+						onCancel: () => settle(undefined),
+						onAction: id => settle(id === "decline" ? "decline" : undefined),
+						onTimeout: (data, notes) => {
+							dialogOptions?.onTimeout?.();
+							settle({ ...withNotes(data, notes), timedOut: true });
+						},
+						claimKeys: () => this.focusAsk(),
+						releaseKeys: () => this.#focusComposer(),
+						// Clipboard text lands in the focused box through the dialog's paste; images are refused there.
+						onPasteClipboard: () => this.ctx.handleImagePaste(),
+						...(dialogOptions?.acceptImages
+							? {
+									onPasteImage: () => void this.ctx.handleImagePaste(),
+									onPasteImagePath: (path: string) => void this.ctx.handleImagePathPaste(path),
+								}
+							: {}),
 					},
-					claimKeys: () => this.focusAsk(),
-					releaseKeys: () => this.#focusComposer(),
-					// Clipboard text lands in the focused box through the dialog's paste; images are refused there.
-					onPasteClipboard: () => this.ctx.handleImagePaste(),
-					...(dialogOptions?.acceptImages
-						? {
-								onPasteImage: () => void this.ctx.handleImagePaste(),
-								onPasteImagePath: (path: string) => void this.ctx.handleImagePathPaste(path),
-							}
-						: {}),
-				},
-				{ focused: false, vim: this.ctx.dialogVim(), native: () => this.ctx.shell.native() },
-			);
-			const media = formMedia(form, this.ctx.sessionManager.getCwd());
-			const timeout = dialogOptions?.timeout;
-			const slot = this.#mountAsk(
-				() => {
-					// The form's countdown reads the clock reactively: tick it while one runs.
-					const now = signal(Date.now());
-					if (timeout !== undefined) {
-						const ticker = setInterval(() => now.set(Date.now()), Math.min(250, Math.max(1, timeout)));
-						onCleanup(() => clearInterval(ticker));
+					{
+						focused: false,
+						vim: this.ctx.dialogVim(),
+						native: () => this.ctx.shell.native(),
+						// A caller that tells declining from cancelling (an MCP elicitation) gets both as buttons beside Submit.
+						actions: declinable ? DISMISS_ACTIONS : undefined,
+					},
+				);
+				const media = formMedia(form, this.ctx.sessionManager.getCwd());
+				const timeout = dialogOptions?.timeout;
+				const slot = this.#mountAsk(
+					() => {
+						// The form's countdown reads the clock reactively: tick it while one runs.
+						const now = signal(Date.now());
+						if (timeout !== undefined) {
+							const ticker = setInterval(() => now.set(Date.now()), Math.min(250, Math.max(1, timeout)));
+							onCleanup(() => clearInterval(ticker));
+						}
+						return HtmlFormDialog({
+							model,
+							media,
+							now,
+							timeout,
+							terminalRows: () => this.ctx.shell.size().rows,
+							skipNotice: () => this.#skipNotice(),
+						});
+					},
+					focused => model.focused.set(focused),
+					() => htmlFormKeyHints(model),
+				);
+				// Option notes take pasted images while one is being written.
+				const askNode = this.#ask.peek()?.node;
+				const stopNotePaste =
+					dialogOptions?.acceptImages && askNode
+						? createRoot(dispose => {
+								effect(() => {
+									if (model.note())
+										this.ctx.promptPasteTarget = {
+											node: askNode,
+											attachImage: (image, dims) => void model.attachNoteImage(image, dims),
+											setText: text => void model.setNoteText(text),
+										};
+									else this.#releasePromptPasteTarget(askNode);
+								});
+								return () => {
+									dispose();
+									this.#releasePromptPasteTarget(askNode);
+								};
+							})
+						: undefined;
+				return () => {
+					stopNotePaste?.();
+					// Closed by its signal (a message sent instead, the turn aborted): what was answered goes along.
+					if (dialogOptions?.signal?.aborted) {
+						const given = givenFormAnswers(form, model.data(), model.notes());
+						if (given) dialogOptions.onAbandon?.(given);
 					}
-					return HtmlFormDialog({
-						model,
-						media,
-						now,
-						timeout,
-						terminalRows: () => this.ctx.shell.size().rows,
-						skipNotice: () => this.#skipNotice(),
-					});
-				},
-				focused => model.focused.set(focused),
-				() => htmlFormKeyHints(model),
-			);
-			// Option notes take pasted images while one is being written.
-			const askNode = this.#ask.peek()?.node;
-			const stopNotePaste =
-				dialogOptions?.acceptImages && askNode
-					? createRoot(dispose => {
-							effect(() => {
-								if (model.note())
-									this.ctx.promptPasteTarget = {
-										node: askNode,
-										attachImage: (image, dims) => void model.attachNoteImage(image, dims),
-										setText: text => void model.setNoteText(text),
-									};
-								else this.#releasePromptPasteTarget(askNode);
-							});
-							return () => {
-								dispose();
-								this.#releasePromptPasteTarget(askNode);
-							};
-						})
-					: undefined;
-			return () => {
-				stopNotePaste?.();
-				// Closed by its signal (a message sent instead, the turn aborted): what was answered goes along.
-				if (dialogOptions?.signal?.aborted) {
-					const given = givenFormAnswers(form, model.data(), model.notes());
-					if (given) dialogOptions.onAbandon?.(given);
-				}
-				slot.unmount();
-			};
-		});
+					slot.unmount();
+				};
+			},
+		);
 	}
 
 	/**
