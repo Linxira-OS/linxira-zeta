@@ -4580,6 +4580,129 @@ input.tsp-input {
     pointer-events: none;
 }
 
+/* Read-gallery thumbnails: a wrapping row of captioned pictures. The caption
+   is the wire's sibling text; the figure itself stays at thumbnail size. */
+.tsp-image-thumb {
+    align-items: center;
+    cursor: zoom-in;
+}
+
+.tsp-image-thumb .tsp-media-image {
+    width: auto;
+    max-width: 18ch;
+    max-height: calc(12 * var(--tsp-line-height));
+    object-fit: contain;
+}
+
+.tsp-image-thumb:focus-visible {
+    outline: 2px solid var(--accent-color);
+    outline-offset: 2px;
+}
+
+[data-role="omp.reads.item"] > .tsp-text {
+    max-width: 18ch;
+    text-align: center;
+}
+
+/* The image viewer: one picture large, gallery arrows, Escape/backdrop close. */
+.tsp-lightbox {
+    position: absolute;
+    inset: 0;
+    z-index: 60;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    padding: 16px;
+    background: color-mix(in srgb, #000 66%, transparent);
+}
+
+.tsp-lightbox-panel {
+    display: flex;
+    flex-direction: column;
+    min-width: 0;
+    max-width: 100%;
+    max-height: 100%;
+    border: 1px solid var(--modal-border-color, var(--border-color));
+    border-radius: var(--tsp-radius);
+    background: var(--modal-bg-color, var(--main-bg-color));
+    box-shadow: 0 16px 48px rgba(0, 0, 0, 0.5);
+    outline: none;
+}
+
+.tsp-lightbox-head,
+.tsp-lightbox-foot {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: var(--tsp-gap-sm);
+    padding: 6px 10px;
+}
+
+.tsp-lightbox-title,
+.tsp-lightbox-name {
+    overflow-wrap: anywhere;
+    font-weight: 600;
+}
+
+.tsp-lightbox-count {
+    flex: 0 0 auto;
+    color: var(--secondary-text-color, var(--main-text-color));
+    font-family: var(--fixed-font);
+}
+
+.tsp-lightbox-close,
+.tsp-lightbox-nav {
+    border: 1px solid var(--border-color);
+    border-radius: var(--tsp-radius);
+    background: transparent;
+    color: var(--main-text-color);
+    font: inherit;
+    cursor: pointer;
+}
+
+.tsp-lightbox-close {
+    padding: 0 8px;
+    line-height: 1.4;
+}
+
+.tsp-lightbox-nav {
+    flex: 0 0 auto;
+    padding: 6px 10px;
+    font-size: 1.4em;
+}
+
+.tsp-lightbox-close:hover,
+.tsp-lightbox-nav:hover {
+    background: var(--hover-bg-color);
+}
+
+.tsp-lightbox-body {
+    display: flex;
+    align-items: center;
+    gap: var(--tsp-gap-sm);
+    min-height: 0;
+    padding: 0 8px;
+    overflow: auto;
+}
+
+.tsp-lightbox-image {
+    display: block;
+    width: auto;
+    height: auto;
+    max-width: 100%;
+    max-height: 72vh;
+    object-fit: contain;
+    border-radius: var(--tsp-radius);
+}
+
+.tsp-lightbox-unavailable {
+    display: flex;
+    align-items: center;
+    gap: var(--tsp-gap-md);
+    padding: 24px;
+    color: var(--secondary-text-color, var(--main-text-color));
+}
+
 .tsp-hovercard .tsp-md-host {
     max-width: 64ch;
 }

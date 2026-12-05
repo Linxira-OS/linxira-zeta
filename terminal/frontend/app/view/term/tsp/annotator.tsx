@@ -124,6 +124,9 @@ export function canAnnotateNode(node: Pick<TspNode, "kind" | "props">, features:
 	const role = typeof node.props.role === "string" ? node.props.role : "";
 	const alt = typeof node.props.alt === "string" ? node.props.alt : "";
 	if (/logo/i.test(role) || /logo/i.test(alt)) return false;
+	// A read-gallery thumbnail's click opens the image viewer and steps through
+	// the gallery; annotation would take that gesture away.
+	if (role === "omp.reads.image") return false;
 	if (typeof node.props.blob !== "string" || node.props.blob.length === 0) return false;
 	// An explicit click action other than `annotate` keeps its own meaning; a
 	// plain blob image (no action) opens the annotator as well.
