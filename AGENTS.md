@@ -19,15 +19,11 @@ Zeta Terminal 作为 TSP 的开源实现。运行时树、包布局、Bun 工作
 | Pi（`pi-upstream`） | 语义移植来源；永不直接 merge（`port/pi/<scope>` 分支） |
 | Pi Web（`pi-web-upstream`） | Web 特性的语义移植来源（`port/pi-web/<scope>` 分支） |
 | OMP Web（`omp-web-upstream`） | **冻结**：`retired/web-ui/` 只作快照（2026-11-05 起非产品面），不再同步 |
-| OMP Studio（`the-snowpear/omp-studio`） | **已退出产品面**：只作为 `retired/web-app/` 归档渲染器的来源与 MIT 归属保留（`v0.2.4`）；不再同步，不再作为上游输入 |
+| OMP Studio（`the-snowpear/omp-studio`） | 已退出产品面；归档，不再同步或作为上游输入 |
 
 分支：`main` = 产品分支；`sync/omp` = 上游未改镜像（只快进，永不并入 `main`）；
-`retired/web-ui/` 是独立快照（自己的包管理器与 `AGENTS.md`，不是根 workspace 包，
-不得有自己的 GitHub workflow——根 `.github/workflows/ci.yml` 覆盖它）；**2026-11-05
-起冻结**（构建门禁 `web_ui_build` 同日退役），不再作为产品 UI。`retired/web-app/` 与
-`desktop/` 也于 2026-11-26 退出发布面（ADR-0100），只作归档参考；`zetacode serve`
-保留为 headless backend，不再服务 `retired/web-app/dist`。呈现层的新实现是
-`terminal/frontend/app/view/term/tsp/`（开源 TSP host），不是 Studio fork。
+旧 GUI/桌面外壳只作归档，不构建、不发布。`zetacode serve` 是 headless backend；
+呈现层是 `terminal/frontend/app/view/term/tsp/`（开源 TSP host）。
 
 `temp/` = 仓库内 scratch（gitignore，永不提交）：外部参考克隆 + 自己的 worktree
 （`temp/<topic>`）。**必须在仓库路径内**，绝不用系统临时目录（重启即清空）。
@@ -43,13 +39,12 @@ Zeta Terminal 作为 TSP 的开源实现。运行时树、包布局、Bun 工作
   （Node/Bun）或 `CREATE_NO_WINDOW`（`std::process::Command`）。产品自启的 helper
   （serve、daemon、git 探测、LSP/MCP、eval、更新器）全静默，日志进
   `~/.zeta/run/daemon.log`。只有测试可以开可见终端。
-- **产品面（2026-11-26 裁决，ADR-0100）。** `zetacode` = CLI/TUI agent；
-  `zetaide` = **终端 IDE**（Rust termide / ratatui）；**Zeta Terminal** = `terminal/`
-  Wave fork 的终端产品线，以 TSP 为呈现协议。**Work Studio / `retired/web-app/` / Electron
-  `desktop/` 已退出发布面**，源码归档，不再构建或发布。`zetacode serve` 是
-  headless backend/API，并托管 Team/Rooms/IM 的**范围受控外部 HTML 保底页面**
-  （ADR-0101；不是第四个完整产品面）。**不存在 Rust UI**：`zetawork-gui` 不是产品面。
-  详细边界见 `document/agents/surface/surfaces.md`。
+- **产品面。** `zetacode` = CLI/TUI agent（含 Team/IM）；`zetaide` = Rust 终端 IDE
+  （当前 TUI，未来 GUI 需独立 renderer/ADR）；**Zeta Terminal** = `terminal/` 的 TSP
+  终端产品线。`zetacode serve` 是 headless backend/API，并托管范围受控的
+  Team/Rooms/IM/Models/Board 页面；这些页面是保底，不是第四个产品面。
+  旧 GUI/外壳仅归档，不构建、不发布。详细边界见
+  `document/agents/surface/surfaces.md`。
 - **品牌面不许被上游改回。** `.zeta` / `~/.zeta`；**已发布 bin 名**保留
   `zetawork` / `zetacode` / `zetaide`（`zetawork` 是 `@linxiraos/main` 的暂停面，
   不代表产品形态）；内部文档协议 `zeta://`；npm scope `@linxiraos/*`；release 资产名
@@ -98,21 +93,17 @@ Zeta Terminal 作为 TSP 的开源实现。运行时树、包布局、Bun 工作
 
 | 写什么 | 放哪里 |
 |---|---|
-| React 组件 / pages / hooks（归档） | `retired/web-app/src/studio/`（2026-11-26 起非产品面；不再构建/发布，只作 Team/TSP 迁移参考） |
-| Studio 宿主 `/api/v1/*`（pair / CSRF / query / command / events） | `packages/coding-agent/src/server/studio-host/`（`ops/` 一家族一文件；`zeta-server.ts` 只做路由分派） |
-| 旧渲染器静态服务（归档） | `packages/coding-agent/src/server/studio-web-app.ts`（不再随 release 构建；仅保留 API host 时不得启用） |
+| 外部页面（Team/Rooms/IM/Models/Board） | `terminal/frontend/zeta-pages/`；React/Vite；构建到 `dist/zeta-pages`，由 `zetacode serve` 的 `/pages/*` 托管 |
+| 后端操作 / Studio host 契约 | `packages/coding-agent/src/server/studio-host/`（`ops/` 一家族一文件；`zeta-server.ts` 只做路由分派） |
+| 页面静态服务 | `packages/coding-agent/src/server/studio-web-app.ts`（只服务构建产物；不是产品渲染壳） |
 | Gateway REST handler | `packages/coding-agent/src/server/web-gateway/`（路由在 `web-gateway.ts`） |
-| 高交互保底页面（Team/Rooms/IM） | `pages/`（精简 HTML/ESM；由 `zetacode serve` 托管；ADR-0101，不是 Work Studio） |
 | 频道 / 机器人运行时 | `packages/coding-agent/src/channels/` |
 | 配置层（web.yml） | `packages/coding-agent/src/config/web-config.ts` |
-| zetawork（TUI / GUI，**已退役**） | `retired/zetawork/crates/zeta-main/`、`retired/zetawork/crates/zetawork-gui/`（不构建、不发布、不被产品 import） |
-| zetaide / vendored TermIDE | `termide/`（**不要**在 retired/zetawork 里重写 vendored 面板库） |
+| zetaide / vendored TermIDE | `termide/`；面板库只在这里维护 |
 | **Zeta Terminal**（Wave Apache-2.0 fork，产品线） | `terminal/`；独立工具链，不入根 workspace；走自己的 CI/发布线（ADR-0098/0100）；先读 `terminal/AGENTS.md` |
 | `@linxiraos/editor` npm 面 | `editor/` |
-| Work Studio 桌面壳（Electron，归档） | `desktop/`；2026-11-26 起不构建、不发布 |
 
-依赖方向不可倒：`retired/web-app/`/`desktop/` 已归档，只作参考；`retired/web-ui/` 是冻结快照；
-它们都不得成为产品构建入口或 import `packages/*` 源码。
+归档 GUI/桌面目录只作参考，不得成为产品构建入口或 import `packages/*` 源码。
 
 Catalog 值（models、identity、descriptors、cache）从 `@linxiraos/pi-catalog/<module>` 引；
 `@linxiraos/pi-ai` 只导出它自己签名用到的类型，别经它拿 catalog 值。
@@ -120,8 +111,7 @@ Catalog 值（models、identity、descriptors、cache）从 `@linxiraos/pi-catal
 插件代码与登记一律放 `plugins/`（`official/` 放源码，`community/` 只放指针），
 不放 `packages/`。体系见 `document/plugin-system.md`。
 
-展开版（含 `retired/web-app/` 与 `studio-host/` 归属、退役前的 desktop/web-ui 内嵌架构）：
-`document/agents/surface/code-locations.md`。
+展开版：`document/agents/surface/code-locations.md`、`document/agents/surface/surfaces.md`。
 
 ## 5. 文档边界
 
@@ -241,7 +231,7 @@ PR 只承担评审与 CI，**合并由用户点**——agent 不自行 merge 自
 
 - `document/agents/` — 从本文件移出的操作知识，**按问题分目录**：`merge/`（同步细节、
   损伤类别、文件所有权）、`brand/`（品牌注册表）、`surface/`（代码落点、包清单、
-  Studio 设计与渲染性能）、`workflow/`（分支、发布、GitHub）。索引见
+  终端/页面性能）、`workflow/`（分支、发布、GitHub）。索引见
   `document/agents/README.md`。
 - 其余 `document/*.md` — 架构与流程正本（`architecture-layers.md`、
   `merge-playbook.md`、`release.md`、`dev-conventions.md`、`local-ci.md`、
@@ -256,7 +246,7 @@ PR 只承担评审与 CI，**合并由用户点**——agent 不自行 merge 自
 | 同步流程、六阶段、合并前核对 | `document/agents/merge/sync-procedure.md`、`document/merge-review.md` |
 | 品牌残留、包名 / bin / 资产名 | `document/agents/brand/registry.md`、`document/brand-surface-rules.md` |
 | 代码该放哪个目录、包与插件布局 | `document/agents/surface/code-locations.md`、`document/agents/surface/packages.md` |
-| Studio 渲染器 / 宿主 `/api/v1/*` / 渲染性能 | `document/agents/surface/code-locations.md`、`packages/coding-agent/src/server/studio-host/index.ts`、`document/agents/surface/web-app-performance.md` |
+| 外部页面 / 宿主 `/api/v1/*` / 渲染性能 | `document/agents/surface/code-locations.md`、`packages/coding-agent/src/server/studio-host/index.ts`、`document/agents/surface/web-app-performance.md` |
 | 分支 / 推送 / 整合批次 / worktree | `document/agents/workflow/branches.md` |
 | 发布链、tag、更新日志、版本线 | `document/release.md`、`document/agents/workflow/release-publish.md` |
 | 上游 issue→PR→发布哨兵自动化 | `document/agents/workflow/robomp.md` |
