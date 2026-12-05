@@ -42,6 +42,8 @@
 | `feat/tui-read-gallery-20261205` | feat | #343 read 图片 gallery 与文件回退；worktree `temp/tui-read-gallery` | agent | 2026-12-05 | 并入 `main` 后删（删前记 SHA） |
 | `fix/tui-resume-timings-20261205` | fix | #344 resume 后工具/思考耗时；worktree `temp/tui-resume-timings` | agent | 2026-12-05 | 并入 `main` 后删（删前记 SHA） |
 | `fix/tui-working-intent-20261205` | fix | #345 working row 保留最后工具 intent；worktree `temp/tui-working-intent` | agent | 2026-12-05 | 并入 `main` 后删（删前记 SHA） |
+| `feat/tsp-read-gallery-host-20261205` | feat | #343 TSP host `omp.reads` gallery/peek/lightbox/attachment；worktree `temp/tsp-read-gallery-host` | agent | 2026-12-05 | 并入 `main` 后删（删前记 SHA） |
+| `feat/fleet-tape-address-20261205` | feat | #342 phase 4-5 work tape + `@agent` addressing；worktree `temp/fleet-tape-address` | agent | 2026-12-05 | 并入 `main` 后删（删前记 SHA） |
 | `feat/dreaming-core-20261205` | feat | Dreaming 设置门禁、journal、宿主侧无会话 runner；worktree `temp/dreaming-core` | agent | 2026-12-05 | 并入 `main` 后删（删前记 SHA） |
 | `feat/dreaming-naming-20261205` | feat | 伴生模式中文命名、Dreaming/凝练/演化边界与 i18n/docs；worktree `temp/dreaming-naming` | agent | 2026-12-05 | 并入 `main` 后删（删前记 SHA） |
 | `feat/dreaming-mnemopi-20261205` | feat | Mnemopi DreamStore 适配与 dream 操作执行；worktree `temp/dreaming-mnemopi` | agent | 2026-12-05 | 并入 `main` 后删（删前记 SHA） |
