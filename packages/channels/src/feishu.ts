@@ -22,6 +22,7 @@ import { randomUUID } from "node:crypto";
 import { addAbortSignal, Readable } from "node:stream";
 import * as Lark from "@larksuiteoapi/node-sdk";
 import { logger } from "@linxiraos/pi-utils";
+import type { ChannelConversation, ChannelIdentity } from "./adapter";
 import { DEFAULT_ATTACHMENT_TIMEOUT_MS, storeAttachments, type AttachmentSource } from "./attachments";
 import type {
 	AttachmentKind,
@@ -40,7 +41,11 @@ export type FeishuInboundHandler = (message: InboundMessage) => void;
 export type FeishuGroupMode = "mention" | "all";
 
 /** Bot identity returned by `/open-apis/bot/v3/info`. */
-export interface FeishuBotIdentity {
+export interface FeishuBotIdentity extends ChannelIdentity {
+	/** Contract id: the bot `open_id`. */
+	id: string;
+	idType: "open_id";
+	isBot: true;
 	/** Bot `open_id`; the id used for @mention checks. */
 	openId: string;
 	/** Application display name (`app_name`). */
@@ -54,11 +59,16 @@ export interface FeishuBotIdentity {
 }
 
 /** One group conversation from the Feishu chat directory. */
-export interface FeishuConversation {
+export interface FeishuConversation extends ChannelConversation {
+	/** Contract id: the Feishu chat id. */
+	id: string;
+	kind: "group";
+	/** Human title; mirrors `name` for contract consumers. */
+	title?: string;
 	chatId: string;
 	name?: string;
 	description?: string;
-	external?: boolean;
+	external: boolean;
 	/** `normal`, `dissolved` or `dissolved_save`. */
 	chatStatus?: string;
 	ownerId?: string;
@@ -1120,10 +1130,12 @@ function feishuConversation(item: FeishuChatItem, fallbackChatId?: string): Feis
 	const chatId = typeof item.chat_id === "string" && item.chat_id !== "" ? item.chat_id : fallbackChatId;
 	if (!chatId) return undefined;
 	return {
+		id: chatId,
+		kind: "group",
 		chatId,
-		...(typeof item.name === "string" && item.name !== "" ? { name: item.name } : {}),
+		...(typeof item.name === "string" && item.name !== "" ? { name: item.name, title: item.name } : {}),
 		...(typeof item.description === "string" && item.description !== "" ? { description: item.description } : {}),
-		...(typeof item.external === "boolean" ? { external: item.external } : {}),
+		external: item.external === true,
 		...(typeof item.chat_status === "string" && item.chat_status !== "" ? { chatStatus: item.chat_status } : {}),
 		...(typeof item.owner_id === "string" && item.owner_id !== "" ? { ownerId: item.owner_id } : {}),
 		...(typeof item.owner_id_type === "string" && item.owner_id_type !== ""
@@ -1178,6 +1190,9 @@ export class FeishuChannel implements ChatChannel {
 					if (openId === "") throw new Error("Feishu bot info returned no open_id");
 					const activateStatus = typeof bot?.activate_status === "number" ? bot.activate_status : undefined;
 					const identity: FeishuBotIdentity = {
+						id: openId,
+						idType: "open_id",
+						isBot: true,
 						openId,
 						...(typeof bot?.app_name === "string" && bot.app_name !== "" ? { name: bot.app_name } : {}),
 						...(typeof bot?.avatar_url === "string" && bot.avatar_url !== ""
