@@ -22,6 +22,7 @@ import { AgentLifecycleManager } from "../registry/agent-lifecycle";
 import { collectTrayInput, runsInlineAgent, TrayFeed, TrayMainActivity } from "./tray";
 import { type FleetRow, FleetThreads } from "./fleet-threads";
 import { FLEET_SENT_MESSAGE_TYPE, type FleetSentDetails } from "../ui/fleet/types";
+import type { AddresseeResolution } from "../ui/composer/address";
 import type { JobWidgetRegistry } from "../job-widgets/types";
 import { type TrackSegment } from "./view-model/chrome/segment-track";
 import { actionKey } from "../ui/keys/hints";
@@ -426,7 +427,7 @@ import { followsViewportOnly } from "../session/transcript/tool-execution";
 import type { Composer } from "../ui/composer";
 import type { DialogVim } from "../ui/composer/vim-editor";
 import { enabledMagicKeywords } from "../ui/composer/magic-keywords";
-import { deferredMaxRows, subagentEntries, TODO_COMPACT_ROWS, type WorkingSpec } from "../ui/dock";
+import { deferredMaxRows, Tape, subagentEntries, TODO_COMPACT_ROWS, type WorkingSpec } from "../ui/dock";
 import { CodexResetFireworks, FIREWORKS_SHEET } from "../ui/overlays/panels/codex-reset-fireworks";
 import { ErrorBanner } from "../ui/overlays/panels/error-banner";
 import { PlanReview, planReviewSheet } from "../ui/overlays/panels/plan-review";
@@ -1060,6 +1061,7 @@ export class InteractiveMode implements InteractiveModeContext {
 	#releaseTray(): void {
 		this.#trayJobsListener?.unsubscribe();
 		this.#trayJobsListener = undefined;
+		this.#showTapeSheet(false);
 		for (const unsubscribe of this.#traySessionWatches.values()) unsubscribe();
 		this.#traySessionWatches.clear();
 		if (this.#traySyncTimer) {
@@ -1198,6 +1200,44 @@ export class InteractiveMode implements InteractiveModeContext {
 			default:
 				if (name.startsWith("tray.")) this.#tray.act(name, ref);
 		}
+	}
+
+	/** Mount or take down the work tape's full sheet; it draws the tray model's tape and sends its acts to the feed. */
+	#showTapeSheet(open: boolean): void {
+		if (!open) {
+			const handle = this.#tapeSheetHandle;
+			this.#tapeSheetHandle = undefined;
+			handle?.close();
+			return;
+		}
+		if (this.#tapeSheetHandle) return;
+		this.#tapeSheetHandle = showSheet(
+			this.shell,
+			{ role: "zeta.overlay.tape", size: "full", modal: true },
+			() =>
+				jsx(Tape, {
+					view: this.hud.tray.tape,
+					onAction: (act: string, value: string) => this.#tray.act(act, value),
+				}),
+			{
+				mouse: "off",
+				onClose: () => {
+					// Closed from outside the feed (Esc on the sheet, a replacement): the feed closes the tape.
+					if (!this.#tapeSheetHandle) return;
+					this.#tapeSheetHandle = undefined;
+					if (this.#tray.tapeOpen) this.#tray.act("fleet.tape", "off");
+					this.#selectorController.focusActiveEditorArea();
+				},
+			},
+		);
+	}
+
+	/** `/hub` on a tray host: open the work tape; false elsewhere (the TUI keeps the Agent Hub). */
+	openFleetTape(): boolean {
+		if (!this.#trayShown()) return false;
+		this.#syncTray();
+		this.#tray.act("fleet.tape", "on");
+		return this.#tray.tapeOpen;
 	}
 	unsubscribe?: () => void;
 	onInputCallback?: (input: SubmittedUserInput) => void;
@@ -1499,6 +1539,25 @@ export class InteractiveMode implements InteractiveModeContext {
 		return ref !== undefined && ref.kind === "sub";
 	}
 	/**
+	 * Resolve a draft's addressee: an exact local id, else the one agent whose display name it
+	 * names. Unknown and duplicate names are reported, never silently sent to the viewed session.
+	 */
+	resolveAddressee(name: string): AddresseeResolution {
+		if (this.collabGuest) return { ok: false, reason: "unavailable", ids: [] };
+		if (AgentRegistry.global().get(name)) {
+			return this.isAddressable(name) ? { ok: true, id: name } : { ok: false, reason: "unavailable", ids: [name] };
+		}
+		const folded = name.toLocaleLowerCase();
+		const matches = AgentRegistry.global()
+			.list()
+			.filter(ref => ref.kind !== "advisor" && ref.displayName.toLocaleLowerCase() === folded);
+		const ids = [...new Set(matches.map(ref => ref.id))];
+		if (ids.length === 0) return { ok: false, reason: "unknown", ids };
+		if (ids.length > 1) return { ok: false, reason: "duplicate", ids };
+		const id = ids[0]!;
+		return this.isAddressable(id) ? { ok: true, id } : { ok: false, reason: "unavailable", ids };
+	}
+	/**
 	 * Send `text` to agent `id` as the user's message without moving the view (a parked agent
 	 * revives; a busy one is steered), and record it as a `zeta.fleet.sent` row. Throws a
 	 * user-displayable Error when the agent cannot take it.
@@ -1618,6 +1677,8 @@ export class InteractiveMode implements InteractiveModeContext {
 	/** Live agents' sessions the tray follows for model and thinking switches, by session. */
 	readonly #traySessionWatches = new Map<AgentSessionHandle, () => void>();
 	#traySyncTimer?: NodeJS.Timeout;
+	/** The work tape's sheet while it is open. */
+	#tapeSheetHandle: OverlayHandle | undefined;
 	/** Active subagent descriptions the todo HUD last rendered with (joined); see #flushObserverUiSync. */
 	#todoHudSubagentKey: string | undefined;
 	#runningSubagentCount = 0;
@@ -1820,6 +1881,7 @@ export class InteractiveMode implements InteractiveModeContext {
 				},
 				showJobsSheet: selected => this.showJobsSheet(selected),
 				openThread: ref => this.#fleet.open(ref),
+				showTape: open => this.#showTapeSheet(open),
 				steer: id => this.#steerAgent(id),
 				stopTurn: id => this.#stopTrayTurn(id),
 				killAgent: id => this.#stopTrayAgent(id),
@@ -1924,6 +1986,11 @@ export class InteractiveMode implements InteractiveModeContext {
 			now: () => Date.now(),
 		});
 		this.#eventBusUnsubscribers.push(() => this.#fleet.dispose());
+		// A draft that starts with an agent's mention shows (and goes to) that agent.
+		this.composer.setAddressee(id => {
+			const resolved = this.resolveAddressee(id);
+			return resolved.ok ? { ...this.#fleet.addressee(resolved.id), id: resolved.id } : undefined;
+		});
 		// The right rail: session todos, detached subagents, the live MCP health
 		// sets this mode already owns, and a cached Git snapshot. Git reads run
 		// only when the status line reports new HEAD/branch/status facts: there

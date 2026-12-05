@@ -293,6 +293,16 @@ export interface TspColProps {
 	look?: boolean;
 	/** On `zeta.fleet.receipt`: what the finished item was. */
 	kind?: TspFleetKind;
+	/** On `zeta.tape`: epoch ms the time axis starts at (the first item's start). */
+	start?: number;
+	/** On `zeta.tape`: epoch ms of the live edge, when the node was built. */
+	now?: number;
+	/** On `zeta.tape`: the cursor follows the live edge. */
+	follow?: boolean;
+	/** On `zeta.tape.lane`: the item's name. */
+	name?: string;
+	/** On `zeta.tape.lane`: a dim line after its name (`6m 08s · $0.34`, `bg_4 · bash`). */
+	meta?: string;
 }
 /** What an `zeta.tray.card` stands for. */
 export type TspTrayItem = "agent" | "job" | "done";
@@ -300,6 +310,15 @@ export type TspTrayItem = "agent" | "job" | "done";
 export type TspFleetKind = "agent" | "job";
 /** The state of an `zeta.tray.card`. */
 export type TspTrayStatus = "queued" | "running" | "done" | "failed" | "stopped";
+/** How a `zeta.tape.span` went, or `run` while it is in flight (open, no `t1`). */
+export type TspTapeState = "run" | "ok" | "err";
+/** What a `zeta.tape.span` acted on: a door the Tape's inspector opens (a file at the pane's cwd, a thread, a URL). */
+export interface TspFleetTarget {
+	kind: "file" | "agent" | "job" | "url";
+	value: string;
+	/** A file's line, 1-based. */
+	line?: number;
+}
 /**
  * The main agent on `omp.tray`: `idle` once it has yielded (no turn runs, or the run waits only on
  * outside work); `waiting` while every call it executes only blocks on its agents or jobs (a `wait`,
@@ -312,12 +331,26 @@ export interface TspRowProps {
 	align?: "start" | "center" | "baseline" | "end" | "stretch";
 	justify?: "start" | "center" | "between" | "end";
 	wrap?: boolean;
-	/** On `zeta.tray.ev`: how the operation went, or `run` while it is in flight. */
-	state?: "ok" | "err" | "run";
-	/** On `zeta.tray.done.item`: the finished agent's id. */
+	/** On `zeta.tray.ev`, `zeta.agent.tail` rows and `zeta.tape.span`: how the operation went, or `run` while it is in flight. */
+	state?: TspTapeState;
+	/**
+	 * On `zeta.tray.done.item`: the finished agent's id. On `zeta.composer.to` and `zeta.fleet.sent`: the
+	 * addressed agent's id.
+	 */
 	ref?: string;
-	/** On `zeta.tray.done.item`: how the agent ended, which colors its dot. */
-	status?: "done" | "failed" | "stopped";
+	/**
+	 * On `zeta.tray.done.item`: how the agent ended (`done`, `failed`, `stopped`), which colors its dot. On
+	 * `zeta.composer.to`: the addressed agent's state.
+	 */
+	status?: TspTrayStatus;
+	/** On `zeta.tape.span`: epoch ms it began. */
+	t0?: number;
+	/** On `zeta.tape.span`: epoch ms it ended; absent while it is open. */
+	t1?: number;
+	/** On `zeta.tape.span`: what happened, as a short sentence ("Edit dialog.css"). */
+	label?: string;
+	/** On `zeta.tape.span`: what it acted on. */
+	target?: TspFleetTarget;
 }
 export interface TspCardProps {
 	/** Header content, inline. */

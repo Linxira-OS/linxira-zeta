@@ -27,6 +27,7 @@ import "../styles/dock";
 import { JobWidget } from "../tools/jobs/widget";
 import { kbdKeys } from "@linxiraos/pi-tui/theme/keys";
 import { glanceSpans, MiniSpark, primarySpark } from "./pills";
+import type { TapeView } from "./tape";
 
 /** Fields every card face has. */
 interface TrayFace {
@@ -146,6 +147,8 @@ export class TrayModel {
 	/** The card looked at closer, and (an agent's) detail. */
 	readonly peek = signal<string | undefined>(undefined);
 	readonly peekDetail = signal<TrayAgentDetail | undefined>(undefined);
+	/** The work tape while it is open; undefined when it is closed. */
+	readonly tape = signal<TapeView | undefined>(undefined);
 	/** `tray.open`, `tray.stop`, `tray.dismiss` (with the card's ref) and `jobs.open`. */
 	onAction: ((act: string, ref: string) => void) | undefined;
 
