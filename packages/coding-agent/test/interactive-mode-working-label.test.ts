@@ -18,12 +18,13 @@ import { ModelRegistry } from "@linxiraos/zeta/config/model-registry";
 import { resetSettingsForTest, Settings } from "@linxiraos/zeta/config/settings";
 import { InteractiveMode } from "@linxiraos/zeta/modes/interactive-mode";
 import type { SubmittedUserInput } from "@linxiraos/zeta/modes/types";
-import { AgentSession } from "@linxiraos/zeta/session/agent-session";
+import { AgentSession, type AgentSessionEvent } from "@linxiraos/zeta/session/agent-session";
 import { AuthStorage } from "@linxiraos/zeta/session/auth-storage";
 import { SessionManager } from "@linxiraos/zeta/session/session-manager";
 import { TempDir } from "@linxiraos/pi-utils";
 import { initTheme } from "../src/ui/theme/service";
 import { StatusHud } from "../src/ui/dock";
+import { createAssistantMessage } from "./helpers/agent-session-setup";
 import { createModeTerminal, renderRows } from "./helpers/mode-terminal";
 
 describe("InteractiveMode live working label", () => {
@@ -150,5 +151,77 @@ describe("InteractiveMode live working label", () => {
 
 		mode.clearWorking("compaction");
 		expect(statusRows(120)).toEqual([]);
+	});
+
+	/** Drive the live controller past the mode's own init; the row reads the real working state. */
+	function controllerHarness() {
+		mode.isInitialized = true;
+		mode.ensureWorkingRow();
+		const ec = mode.eventController;
+		const row = () => statusRows(120).join("\n");
+		const start = (toolCallId: string, intent: string) =>
+			ec.handleEvent({
+				type: "tool_execution_start",
+				toolCallId,
+				toolName: "bash",
+				args: { command: "date -u" },
+				intent,
+			} as AgentSessionEvent);
+		const finish = (toolCallId: string) =>
+			ec.handleEvent({
+				type: "tool_execution_end",
+				toolCallId,
+				toolName: "bash",
+				result: { content: [{ type: "text", text: "done" }], details: undefined },
+				isError: false,
+			} as AgentSessionEvent);
+		return { ec, row, start, finish };
+	}
+
+	it("keeps a finished tool's intent on the row through turn_start", async () => {
+		const { ec, row, start, finish } = controllerHarness();
+
+		await start("tc-first", "Timing first command");
+		expect(row()).toContain("Timing first command");
+
+		await finish("tc-first");
+		expect(row()).toContain("Timing first command");
+
+		await ec.handleEvent({ type: "turn_start" } as AgentSessionEvent);
+		expect(row()).toContain("Timing first command");
+	});
+
+	it("hands the row to the newest still-running call after an id change", async () => {
+		const { ec, row, start, finish } = controllerHarness();
+		const call = (id: string) => ({
+			type: "toolCall" as const,
+			id,
+			name: "bash",
+			arguments: { command: "date -u" },
+		});
+		const streamed = createAssistantMessage("");
+		streamed.content = [call("provisional"), call("second")];
+		await ec.handleEvent({ type: "message_start", message: streamed } as AgentSessionEvent);
+		await ec.syncAssistantMessage(streamed);
+
+		// The older call starts first; the provisional-id call starts last and owns the row.
+		await start("second", "Timing second command");
+		await start("provisional", "Timing first command");
+		expect(row()).toContain("Timing first command");
+
+		// The provider rewrites the first call's id after it started.
+		await ec.handleEvent({
+			type: "message_end",
+			message: { ...streamed, content: [call("final"), call("second")] },
+		} as AgentSessionEvent);
+		expect(row()).toContain("Timing first command");
+
+		// Finishing the row's call hands off to the only call still running.
+		await finish("final");
+		expect(row()).toContain("Timing second command");
+
+		// Finishing the last call keeps its label instead of falling back to Working….
+		await finish("second");
+		expect(row()).toContain("Timing second command");
 	});
 });
