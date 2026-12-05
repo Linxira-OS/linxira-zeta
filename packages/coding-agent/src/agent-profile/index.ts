@@ -1,10 +1,13 @@
 export { createAgentToolAdmission, type AgentToolAdmission } from "./admission";
+export { agentProfileSegment } from "./segment";
 export {
-	agentProfileSegment,
-	imAgentRuntimeId,
-	loadImAgentProfilePersona,
-	resolveImAgentProfileRuntime,
-} from "./resolve";
+	resolveImMemoryScopes,
+	type ImMemoryScope,
+	type ImMemoryScopeKind,
+	type ImMemoryScopes,
+	type ResolveImMemoryScopesInput,
+} from "./scopes";
+export { imAgentRuntimeId, loadImAgentProfilePersona, resolveImAgentProfileRuntime } from "./resolve";
 export { discoverAgentProfiles, loadMainAgentProfile } from "./load";
 export type {
 	AgentProfileApprovalMode,
