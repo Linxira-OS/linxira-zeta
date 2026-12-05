@@ -12,18 +12,22 @@ import type { TspBlobData, TspDocument, TspNode, TspSurfaceEvent } from "./rende
 import {
 	TSP_RENDERED_KINDS,
 	TspSurface,
+	absoluteFileUrl,
 	ansiSegments,
 	applyScroll,
 	buildAnnotatorChangeEvent,
 	buildButtonActionEvent,
 	buildEditorEvents,
+	collectImageGalleries,
 	contextMenuEntries,
 	diffText,
 	emitButtonAction,
 	emitEditorChange,
+	formatFileSize,
 	propNodeToTspNode,
 	revealElement,
 	scrollNodeIntoDirection,
+	stepGalleryIndex,
 	typeaheadHandoff,
 } from "./renderer";
 
@@ -442,6 +446,8 @@ describe("TspSurface media bytes", () => {
 		expect(canAnnotateNode(zoomImage, [ANNOTATOR_FEATURE])).toBe(false);
 		const annotateImage = node("annotate", "image", { blob: "img-1", actions: { click: "annotate" } });
 		expect(canAnnotateNode(annotateImage, [ANNOTATOR_FEATURE])).toBe(true);
+		const readThumb = node("thumb", "image", { blob: "img-1", role: "omp.reads.image" });
+		expect(canAnnotateNode(readThumb, [ANNOTATOR_FEATURE])).toBe(false);
 	});
 
 	it("builds a change event carrying only the flattened picture", () => {
@@ -515,6 +521,137 @@ describe("TspSurface media bytes", () => {
 		expect(markup).toContain('title="Docs"');
 		expect(markup).toContain("height:320px");
 		expect(markup).not.toContain("tsp-web-fallback");
+	});
+});
+
+describe("TspSurface read gallery", () => {
+	const pngBytes = new Uint8Array([137, 80, 78, 71, 13, 10, 26, 10, 1, 2, 3]);
+	const blobs = blobMap({
+		"read-1": { mime: "image/png", bytes: pngBytes },
+		"read-2": { mime: "image/png", bytes: new Uint8Array([137, 80, 78, 71, 13, 10, 26, 10, 4, 5, 6]) },
+	});
+
+	const peek = (name: string, blob: string) => ({
+		k: "col",
+		p: { role: "omp.reads.peek" },
+		c: [
+			{ k: "image", p: { blob, alt: name } },
+			{ k: "text", p: { text: `~/shots/${name}`, truncate: "middle" } },
+		],
+	});
+
+	const thumb = (id: string, name: string, blob: string) =>
+		node(id, "col", { role: "omp.reads.item", gap: "xs", align: "center" }, [
+			node(`${id}-img`, "image", {
+				role: "omp.reads.image",
+				blob,
+				alt: name,
+				w: 320,
+				h: 200,
+				href: `file:///home/u/shots/${name}`,
+				hovercard: peek(name, blob),
+				max: { w: "18ch", h: "12lines" },
+			}),
+			node(`${id}-name`, "text", { text: name, truncate: "middle" }),
+		]);
+
+	const gallery = (images = [thumb("read-a", "a.png", "read-1"), thumb("read-b", "b.png", "read-2")]) =>
+		node("reads", "col", { role: "omp.reads", gap: "sm" }, [
+			node("reads-images", "row", { role: "omp.reads.images", wrap: true }, images),
+			node("reads-files", "row", { role: "omp.reads.files", gap: "sm", wrap: true }, [
+				node("reads-pdf", "attachment", { name: "report.pdf", path: "C:\\docs\\report.pdf", size: 2048 }),
+			]),
+		]);
+
+	it("renders captioned thumbnails in a wrapping row with peek props and file chips", () => {
+		const markup = render([gallery()], blobs, [ANNOTATOR_FEATURE]);
+		for (const marker of [
+			'data-role="omp.reads"',
+			'data-role="omp.reads.images"',
+			'data-role="omp.reads.files"',
+			"tsp-wrap",
+			'data-read-thumb="true"',
+			"tsp-image-thumb",
+			'data-hovercard="true"',
+		]) {
+			expect(markup).toContain(marker);
+		}
+		expect(markup.match(/<img/g)).toHaveLength(2);
+		expect(markup).toContain('aria-label="a.png"');
+		expect(markup).toContain("a.png");
+		expect(markup).toContain("b.png");
+		expect(markup).toContain("max-width:18ch");
+		expect(markup).toContain('href="file:///C:/docs/report.pdf"');
+		expect(markup).toContain("2 KB");
+		// The gallery click belongs to the viewer, not the annotator.
+		expect(markup).not.toContain("tsp-image-annotate-button");
+		expect(markup).not.toContain("tsp-media-fallback");
+
+		const card = propNodeToTspNode(peek("a.png", "read-1"));
+		expect(card?.children.map(child => child.kind)).toEqual(["image", "text"]);
+		expect(card?.children[1].props).toMatchObject({ text: "~/shots/a.png", truncate: "middle" });
+	});
+
+	it("groups a row's images in order and steps with wraparound", () => {
+		const index = collectImageGalleries([gallery()]);
+		expect(index.galleries.get("reads-images")?.map(image => image.id)).toEqual(["read-a-img", "read-b-img"]);
+		expect(index.galleryOf.get("read-b-img")).toBe("reads-images");
+		expect(stepGalleryIndex(0, 1, 2)).toBe(1);
+		expect(stepGalleryIndex(1, 1, 2)).toBe(0);
+		expect(stepGalleryIndex(0, -1, 2)).toBe(1);
+		expect(stepGalleryIndex(0, 1, 1)).toBe(0);
+		expect(stepGalleryIndex(0, 1, 0)).toBe(0);
+
+		const stray = node("stray", "image", { role: "omp.reads.image", blob: "read-1", alt: "stray.png" });
+		expect(collectImageGalleries([stray]).galleries.get("stray")?.map(image => image.id)).toEqual(["stray"]);
+		const plain = node("plain", "image", { blob: "read-1" });
+		expect(collectImageGalleries([plain]).galleryOf.has("plain")).toBe(false);
+	});
+
+	it("keeps missing thumbnails and single-image galleries from crashing", () => {
+		const missing = node("missing", "col", { role: "omp.reads.item" }, [
+			node("missing-img", "image", { role: "omp.reads.image", blob: "absent", alt: "gone.png" }),
+			node("missing-name", "text", { text: "gone.png" }),
+		]);
+		const roots = [
+			node("reads-one", "col", { role: "omp.reads" }, [
+				node("reads-one-images", "row", { role: "omp.reads.images", wrap: true }, [missing]),
+			]),
+		];
+		const markup = render(roots, blobs);
+		expect(markup).toContain("tsp-media-fallback");
+		expect(markup).toContain("gone.png");
+		expect(markup).not.toContain("tsp-lightbox");
+		expect(collectImageGalleries(roots).galleries.get("reads-one-images")).toHaveLength(1);
+	});
+});
+
+describe("TspSurface attachment targets", () => {
+	it("opens absolute paths, hrefs and HTTP URLs; a relative path stays a chip", () => {
+		const markup = render([
+			node("att-path", "attachment", { name: "report.pdf", path: "C:\\docs\\report.pdf", size: 1536 }),
+			node("att-href", "attachment", { name: "notes.txt", href: "https://example.com/notes.txt", size: 12 }),
+			node("att-local", "attachment", { name: "local.txt", path: "local.txt", size: 12 }),
+		]);
+		const tag = (id: string) => markup.match(new RegExp(`<[^>]*data-tsp-id="${id}"[^>]*>`))?.[0] ?? "";
+		expect(markup).toContain('href="file:///C:/docs/report.pdf"');
+		expect(markup).toContain("1.5 KB");
+		expect(markup).toContain('href="https://example.com/notes.txt"');
+		expect(markup).toContain('target="_blank"');
+		expect(tag("att-local")).toContain('data-unavailable="true"');
+		expect(markup.match(/<a[^>]*class="tsp-attachment-name"/g) ?? []).toHaveLength(2);
+	});
+
+	it("formats local file URLs and attachment sizes", () => {
+		expect(absoluteFileUrl("C:\\shots\\a b.png")).toBe("file:///C:/shots/a%20b.png");
+		expect(absoluteFileUrl("\\\\server\\share\\a.png")).toBe("file://server/share/a.png");
+		expect(absoluteFileUrl("/tmp/a.png")).toBe("file:///tmp/a.png");
+		expect(absoluteFileUrl("shots/a.png")).toBeUndefined();
+		expect(absoluteFileUrl("file:///C:/x.png")).toBe("file:///C:/x.png");
+		expect(formatFileSize(512)).toBe("512 B");
+		expect(formatFileSize(1536)).toBe("1.5 KB");
+		expect(formatFileSize(2 * 1024 * 1024)).toBe("2 MB");
+		expect(formatFileSize(Number.NaN)).toBe("");
 	});
 });
 

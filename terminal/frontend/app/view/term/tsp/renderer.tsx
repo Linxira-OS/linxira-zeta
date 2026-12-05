@@ -41,6 +41,7 @@ import zetaLogoUrl from "@/app/asset/logo.svg?url";
 import { useI18n, type MessageKey } from "../../../../i18n";
 import { MarkdownView, linkAttrs, safeHref, spanClasses } from "./markdown";
 import {
+	ANNOTATOR_FEATURE,
 	TspAnnotatorOverlay,
 	imageAnnotatorTarget,
 	type TspAnnotatorTarget,
@@ -80,6 +81,8 @@ interface RenderContext {
 	readonly onKeySequence?: (sequence: string) => void;
 	/** Open the annotator for one blob image. */
 	readonly openAnnotator: (target: TspAnnotatorTarget) => void;
+	/** Open the image viewer at one image's place in its gallery. */
+	readonly openLightbox: (nodeId: string) => void;
 	/** Ranges a `search: "bar"` picker draws in its own query bar instead of the editor. */
 	readonly queryRanges: ReadonlyMap<string, readonly [number, number]>;
 	readonly foreground?: TspNode;
@@ -5571,9 +5574,13 @@ function mediaNote(props: Props): string {
 
 const IMAGE_PATH = /\.(?:png|jpe?g|gif|webp|avif|bmp|ico|svg)$/i;
 
-/** A file URL for an absolute image path the renderer may load directly; undefined for relative paths. */
-function imageFileUrl(path: string): string | undefined {
-	if (!IMAGE_PATH.test(path)) return undefined;
+/**
+ * A `file:` URL for an absolute local path (POSIX, drive or UNC), else
+ * undefined. Relative paths stay unresolved: the renderer has no pane cwd.
+ */
+export function absoluteFileUrl(path: string): string | undefined {
+	if (!path) return undefined;
+	if (/^file:/i.test(path)) return safeHref(path);
 	const normalized = path.replace(/\\/g, "/");
 	if (!/^(?:[A-Za-z]:\/|\/\/|\/)/.test(normalized)) return undefined;
 	const url = normalized.startsWith("//")
@@ -5581,7 +5588,45 @@ function imageFileUrl(path: string): string | undefined {
 		: normalized.startsWith("/")
 			? `file://${normalized}`
 			: `file:///${normalized}`;
-	return encodeURI(url).replace(/[?#]/g, char => (char === "?" ? "%3F" : "%23"));
+	try {
+		return encodeURI(url).replace(/[?#]/g, char => (char === "?" ? "%3F" : "%23"));
+	} catch {
+		return undefined;
+	}
+}
+
+/** A human file size for an attachment's meta line (bytes, binary units). */
+export function formatFileSize(bytes: number): string {
+	if (!Number.isFinite(bytes) || bytes < 0) return "";
+	if (bytes < 1024) return `${Math.round(bytes)} B`;
+	const units = ["KB", "MB", "GB", "TB"] as const;
+	let value = bytes / 1024;
+	let unit = 0;
+	while (value >= 1024 && unit < units.length - 1) {
+		value /= 1024;
+		unit++;
+	}
+	return `${value < 10 ? value.toFixed(1).replace(/\.0$/, "") : Math.round(value)} ${units[unit]}`;
+}
+
+/** The name a lightbox shows for an image: its alt, else the basename of its `href`. */
+function imageDisplayName(props: Props, fallback: string): string {
+	const alt = asString(props.alt);
+	if (alt) return alt;
+	const href = asString(props.href);
+	if (href) {
+		let path = href;
+		if (href.startsWith("file:")) {
+			try {
+				path = decodeURIComponent(new URL(href).pathname);
+			} catch {
+				path = href;
+			}
+		}
+		const name = path.split(/[\\/]/).filter(Boolean).at(-1);
+		if (name) return name;
+	}
+	return asString(props.title) || fallback;
 }
 
 function ImageFallbackView({ node, ctx }: NodeProps) {
@@ -5603,7 +5648,8 @@ function ImageFallbackView({ node, ctx }: NodeProps) {
 /**
  * `image`: a builtin zeta mark or an uploaded blob drawn as a real picture.
  * The fallback card appears only when no bytes are available (or the browser
- * refuses to decode them).
+ * refuses to decode them). A read-gallery thumbnail (and an explicit `zoom`
+ * click) opens the surface's image viewer instead of annotating.
  */
 function ImageView({ node, ctx }: NodeProps) {
 	const props = node.props;
@@ -5614,29 +5660,54 @@ function ImageView({ node, ctx }: NodeProps) {
 	const [failed, setFailed] = useState(false);
 	useEffect(() => setFailed(false), [blobSrc, builtin]);
 	const src = builtin ? zetaLogoUrl : blobSrc;
+	const thumbnail = asString(props.role) === "omp.reads.image";
+	const zoom = thumbnail || clickAction(props) === "zoom";
 	const annotator = useMemo(() => imageAnnotatorTarget(node, ctx.blobs, ctx.features), [node, ctx.blobs, ctx.features]);
-	if ((!builtin && !blob) || failed) return <ImageFallbackView node={node} ctx={ctx} depth={0} />;
-	const dom = domAttrs(node, ctx, { label: mediaCaption(props), noClick: Boolean(annotator) });
-	if (annotator) {
-		dom.role = dom.role || "button";
-		dom.tabIndex = 0;
-		dom.title = dom.title || ctx.tt("tsp.annotate.open");
-	}
+	const openViewer = (event: MouseEvent<HTMLElement>): void => {
+		event.preventDefault();
+		event.stopPropagation();
+		ctx.openLightbox(node.id);
+	};
 	const openAnnotator = (event: MouseEvent<HTMLElement>): void => {
 		if (!annotator) return;
 		event.preventDefault();
 		event.stopPropagation();
 		ctx.openAnnotator(annotator);
 	};
+	if ((!builtin && !blob) || failed) return <ImageFallbackView node={node} ctx={ctx} depth={0} />;
+	const zoomable = zoom && Boolean(builtin || blob);
+	const dom = domAttrs(node, ctx, { label: mediaCaption(props), noClick: Boolean(annotator) || zoomable });
+	if (annotator) {
+		dom.role = "button";
+		dom.tabIndex = 0;
+		dom.title = dom.title || ctx.tt("tsp.annotate.open");
+	} else if (zoomable) {
+		dom.role = "button";
+		dom.tabIndex = 0;
+		dom.title = dom.title || ctx.tt("tsp.image.open");
+	}
+	const style: CSSProperties = { ...dom.style };
+	if (thumbnail) {
+		if (style.maxWidth === undefined) style.maxWidth = "18ch";
+		if (style.maxHeight === undefined) style.maxHeight = "calc(12 * var(--tsp-line-height, 1.5em))";
+	}
 	return (
 		<figure
 			{...dom}
-			className={clsx(dom.className, "tsp-media-real", "tsp-image", annotator && "tsp-image-annotatable")}
+			style={style}
+			className={clsx(
+				dom.className,
+				"tsp-media-real",
+				"tsp-image",
+				annotator && "tsp-image-annotatable",
+				thumbnail && "tsp-image-thumb",
+			)}
 			data-kind="image"
 			data-builtin={builtin ? "zeta" : undefined}
 			data-annotatable={annotator ? "true" : undefined}
-			onClick={annotator ? openAnnotator : dom.onClick}
-			onDoubleClick={annotator ? undefined : dom.onDoubleClick}
+			data-read-thumb={thumbnail ? "true" : undefined}
+			onClick={annotator ? openAnnotator : zoomable ? openViewer : dom.onClick}
+			onDoubleClick={annotator || zoomable ? undefined : dom.onDoubleClick}
 			onKeyDown={
 				annotator
 					? (event: KeyboardEvent<HTMLElement>) => {
@@ -5644,18 +5715,24 @@ function ImageView({ node, ctx }: NodeProps) {
 							event.preventDefault();
 							ctx.openAnnotator(annotator);
 						}
-					: undefined
+					: zoomable
+						? (event: KeyboardEvent<HTMLElement>) => {
+								if (event.key !== "Enter" && event.key !== " ") return;
+								event.preventDefault();
+								ctx.openLightbox(node.id);
+							}
+						: undefined
 			}
 		>
 			<img
 				className="tsp-media-image"
 				src={src}
 				decoding={builtin ? undefined : "async"}
-				alt={asString(props.alt) || (builtin ? "Zeta" : "image")}
+				alt={asString(props.alt) || (builtin ? "Zeta" : ctx.tt("tsp.image.label"))}
 				width={asNumber(props.w)}
 				height={asNumber(props.h)}
 				data-builtin={builtin ? "zeta" : undefined}
-				style={dom.style.maxHeight === undefined ? undefined : { maxHeight: dom.style.maxHeight }}
+				style={style.maxHeight === undefined ? undefined : { maxHeight: style.maxHeight }}
 				onError={() => setFailed(true)}
 			/>
 			{annotator ? (
@@ -5706,7 +5783,7 @@ function MediaView({ node, ctx }: NodeProps) {
 	const blobId = asString(props.blob);
 	const blob = blobId ? ctx.blobs.get(blobId) : undefined;
 	const blobSrc = useImageSource(blob);
-	const fileSrc = !blob && path && !rev ? imageFileUrl(path) : undefined;
+	const fileSrc = !blob && path && !rev && IMAGE_PATH.test(path) ? absoluteFileUrl(path) : undefined;
 	const [failed, setFailed] = useState(false);
 	useEffect(() => setFailed(false), [blob, fileSrc]);
 	const src = blobSrc ?? fileSrc;
@@ -6033,25 +6110,48 @@ function MessageView({ node, ctx, depth }: NodeProps) {
 function AttachmentView({ node, ctx }: NodeProps) {
 	const props = node.props;
 	const dom = domAttrs(node, ctx, { titleAsLabel: true });
-	const name = asString(props.name) || asString(props.title) || "attachment";
+	const path = asString(props.path);
+	const base = path.split(/[\\/]/).filter(Boolean).at(-1);
+	const name = asString(props.name) || asString(props.title) || base || ctx.tt("tsp.attachment.label");
 	const mime = asString(props.mime) || asString(props.type);
-	const size = asString(props.size);
-	const rawUrl = asString(props.url);
-	const url = /^(https?:|\/)/u.test(rawUrl) ? rawUrl : undefined;
-	const detail = [mime, size].filter(Boolean).join(" · ");
+	const ext = asString(props.ext) || /\.([\w]+)$/.exec(name)?.[1]?.toUpperCase();
+	const rawSize = props.size;
+	const size = typeof rawSize === "number" ? formatFileSize(rawSize) : asString(rawSize);
+	const meta = asString(props.meta) || [ext || mime, size].filter(Boolean).join(" · ");
+	const href = asString(props.href);
+	const url = asString(props.url);
+	const target =
+		(/^(?:https?:|file:|\/)/i.test(href) ? safeHref(href) : undefined) ??
+		absoluteFileUrl(path) ??
+		(/^(?:https?:|file:|\/)/i.test(url) ? safeHref(url) : undefined);
+	const external = target !== undefined && /^https?:/i.test(target);
+	const unavailable = target === undefined ? ctx.tt("tsp.attachment.unavailable") : undefined;
+	const label = dom["aria-label"] ?? name;
 	return (
-		<div {...dom} className={clsx(dom.className, "tsp-attachment")} data-kind="attachment">
+		<div
+			{...dom}
+			className={clsx(dom.className, "tsp-attachment")}
+			data-kind="attachment"
+			data-unavailable={unavailable ? "true" : undefined}
+			title={dom.title ?? unavailable}
+			aria-label={label}
+		>
 			<span className="tsp-attachment-icon" aria-hidden="true">
 				<IconGlyph name="file" />
 			</span>
-			{url ? (
-				<a className="tsp-attachment-name" href={url} target="_blank" rel="noreferrer">
+			{target ? (
+				<a
+					className="tsp-attachment-name"
+					href={target}
+					target={external ? "_blank" : undefined}
+					rel={external ? "noopener noreferrer" : undefined}
+				>
 					{name}
 				</a>
 			) : (
 				<span className="tsp-attachment-name">{name}</span>
 			)}
-			{detail ? <span className="tsp-attachment-detail">{detail}</span> : null}
+			{meta ? <span className="tsp-attachment-detail">{meta}</span> : null}
 		</div>
 	);
 }
@@ -6765,6 +6865,49 @@ export function propNodeToTspNode(value: unknown, id = "prop"): TspNode | undefi
 	return { id, kind, props: asRecord(record.p), children };
 }
 
+/** Images the viewer steps through, grouped by their `omp.reads.images` row. */
+export interface TspImageGalleryIndex {
+	readonly galleries: ReadonlyMap<string, readonly TspNode[]>;
+	readonly galleryOf: ReadonlyMap<string, string>;
+}
+
+/**
+ * Group the image nodes a click may zoom. An `omp.reads.images` row owns the
+ * images below it; a stray `omp.reads.image` still gets a one-image gallery so
+ * a malformed document opens the viewer instead of doing nothing.
+ */
+export function collectImageGalleries(roots: readonly TspNode[]): TspImageGalleryIndex {
+	const galleries = new Map<string, TspNode[]>();
+	const galleryOf = new Map<string, string>();
+	const add = (galleryId: string, node: TspNode): void => {
+		let images = galleries.get(galleryId);
+		if (!images) {
+			images = [];
+			galleries.set(galleryId, images);
+		}
+		images.push(node);
+		galleryOf.set(node.id, galleryId);
+	};
+	const visit = (node: TspNode, owner: string | undefined, depth: number): void => {
+		if (node.props.hidden === true || depth > MAX_DEPTH) return;
+		const role = asString(node.props.role);
+		const gallery = role === "omp.reads.images" ? node.id : owner;
+		if (node.kind === "image" && (gallery || role === "omp.reads.image")) {
+			add(gallery ?? node.id, node);
+		}
+		for (const child of node.children) visit(child, gallery, depth + 1);
+	};
+	for (const root of roots) visit(root, undefined, 0);
+	return { galleries, galleryOf };
+}
+
+/** Move one step through a finite gallery, wrapping at either end. */
+export function stepGalleryIndex(index: number, delta: number, length: number): number {
+	if (length <= 0) return 0;
+	const current = Number.isFinite(index) ? Math.trunc(index) : 0;
+	return (((current + Math.trunc(delta)) % length) + length) % length;
+}
+
 /**
  * A `search: "bar"` picker takes over drawing its query range and caret from
  * the anchored editor. Collect those ranges once per document so the field
@@ -6832,6 +6975,142 @@ export function contextMenuEntries(value: unknown): ContextEntry[] {
 }
 
 /**
+ * One picture in the image viewer. It shares the surface's blob decoder with
+ * thumbnails, and falls back to the image's file URL when the blob is gone.
+ */
+function LightboxPicture({ node, ctx }: { node: TspNode; ctx: RenderContext }) {
+	const props = node.props;
+	const builtin = props.builtin === "zeta";
+	const blobId = asString(props.blob);
+	const blob = blobId ? ctx.blobs.get(blobId) : undefined;
+	const blobSrc = useImageSource(builtin ? undefined : blob);
+	const href = safeHref(props.href);
+	const fileHref = href && /^(?:file|https?):/i.test(href) ? href : undefined;
+	const [failed, setFailed] = useState(false);
+	useEffect(() => setFailed(false), [blobSrc, builtin, fileHref]);
+	const src = builtin ? zetaLogoUrl : blobSrc ?? fileHref;
+	if ((!builtin && !blob && !fileHref) || failed) {
+		return (
+			<div className="tsp-lightbox-unavailable" role="img" aria-label={ctx.tt("tsp.image.unavailable")}>
+				<span className="tsp-media-glyph" aria-hidden="true">
+					▧
+				</span>
+				<span>{ctx.tt("tsp.image.unavailable")}</span>
+			</div>
+		);
+	}
+	return (
+		<img
+			className="tsp-lightbox-image"
+			src={src}
+			decoding="async"
+			alt={imageDisplayName(props, ctx.tt("tsp.image.label"))}
+			width={asNumber(props.w)}
+			height={asNumber(props.h)}
+			onError={() => setFailed(true)}
+		/>
+	);
+}
+
+/**
+ * The surface's image viewer: one picture large, stepped through a gallery
+ * with its arrows (or Left/Right), closed with Escape, the close button or a
+ * backdrop click. A single-image gallery draws no arrows.
+ */
+function ImageLightbox({
+	images,
+	index,
+	onStep,
+	onClose,
+	ctx,
+}: {
+	images: readonly TspNode[];
+	index: number;
+	onStep: (delta: number) => void;
+	onClose: () => void;
+	ctx: RenderContext;
+}) {
+	const ref = useRef<HTMLDivElement | null>(null);
+	useEffect(() => {
+		const previous = document.activeElement;
+		ref.current?.focus();
+		return () => {
+			if (previous instanceof HTMLElement && previous.isConnected) previous.focus({ preventScroll: true });
+		};
+	}, []);
+	const image = images[Math.max(0, Math.min(index, images.length - 1))];
+	if (!image) return null;
+	const many = images.length > 1;
+	return (
+		<div
+			className="tsp-lightbox"
+			data-tsp-lightbox=""
+			onPointerDown={event => event.stopPropagation()}
+			onClick={event => {
+				if (event.target === event.currentTarget) onClose();
+			}}
+		>
+			<div
+				ref={ref}
+				className="tsp-lightbox-panel"
+				role="dialog"
+				aria-modal="true"
+				aria-label={ctx.tt("tsp.image.viewer")}
+				tabIndex={-1}
+			>
+				<header className="tsp-lightbox-head">
+					<span className="tsp-lightbox-title">{ctx.tt("tsp.image.viewer")}</span>
+					<button
+						type="button"
+						className="tsp-lightbox-close"
+						aria-label={ctx.tt("common.close")}
+						title={ctx.tt("common.close")}
+						onClick={onClose}
+					>
+						×
+					</button>
+				</header>
+				<div className="tsp-lightbox-body">
+					{many ? (
+						<button
+							type="button"
+							className="tsp-lightbox-nav"
+							data-dir="previous"
+							aria-label={ctx.tt("tsp.image.previous")}
+							title={ctx.tt("tsp.image.previous")}
+							onClick={() => onStep(-1)}
+						>
+							‹
+						</button>
+					) : null}
+					<LightboxPicture key={image.id} node={image} ctx={ctx} />
+					{many ? (
+						<button
+							type="button"
+							className="tsp-lightbox-nav"
+							data-dir="next"
+							aria-label={ctx.tt("tsp.image.next")}
+							title={ctx.tt("tsp.image.next")}
+							onClick={() => onStep(1)}
+						>
+							›
+						</button>
+					) : null}
+				</div>
+				<footer className="tsp-lightbox-foot">
+					<span className="tsp-lightbox-name">{imageDisplayName(image.props, ctx.tt("tsp.image.label"))}</span>
+					{many ? (
+						<span className="tsp-lightbox-count">
+							{index + 1} / {images.length}
+						</span>
+					) : null}
+				</footer>
+			</div>
+		</div>
+	);
+}
+
+/**
  * A floating card for a node's common `hovercard` prop. It is placed under the
  * node, flips above when the viewport bottom is close, and is clamped on both
  * axes. A lone `md` card is a read-only wide preview the pointer passes
@@ -6847,6 +7126,12 @@ function HovercardLayer({
 	ctx: RenderContext;
 }) {
 	const ref = useRef<HTMLDivElement | null>(null);
+	// A hovercard is a preview, not an editing surface: keep the annotate
+	// affordance out of a gallery's peek card.
+	const cardCtx = useMemo<RenderContext>(
+		() => ({ ...ctx, features: ctx.features.filter(feature => feature !== ANNOTATOR_FEATURE) }),
+		[ctx],
+	);
 	useLayoutEffect(() => {
 		const element = ref.current;
 		const surface = element?.closest<HTMLElement>(".tsp-surface");
@@ -6880,7 +7165,7 @@ function HovercardLayer({
 			data-hovercard-for={hostId}
 			data-passthrough={card.kind === "md" ? "true" : undefined}
 		>
-			<NodeView node={card} ctx={ctx} depth={0} />
+			<NodeView node={card} ctx={cardCtx} depth={0} />
 		</div>
 	);
 }
@@ -6985,8 +7270,31 @@ export function TspSurface({
 	}, [doc, focusedId, conversation]);
 	const canFocus = interactive && visible && focusEnabled;
 	const queryRanges = useMemo(() => collectPickerQueryRanges(doc), [doc]);
+	const galleries = useMemo(() => collectImageGalleries(laidOut), [laidOut]);
 	const [annotator, setAnnotator] = useState<TspAnnotatorTarget | null>(null);
 	const openAnnotator = useCallback((target: TspAnnotatorTarget) => setAnnotator(target), []);
+	const [lightbox, setLightbox] = useState<{
+		readonly images: readonly TspNode[];
+		index: number;
+	} | null>(null);
+	const openLightbox = useCallback(
+		(nodeId: string) => {
+			const galleryId = galleries.galleryOf.get(nodeId);
+			const node = doc.nodes.get(nodeId);
+			const images =
+				(galleryId ? galleries.galleries.get(galleryId) : undefined) ??
+				(node?.kind === "image" ? [node] : undefined);
+			if (!images || images.length === 0) return;
+			const index = images.findIndex(image => image.id === nodeId);
+			setLightbox({ images, index: Math.max(0, index) });
+		},
+		[doc, galleries],
+	);
+	const stepLightbox = useCallback((delta: number) => {
+		setLightbox(current =>
+			current ? { ...current, index: stepGalleryIndex(current.index, delta, current.images.length) } : current,
+		);
+	}, []);
 	const surfaceFeatures = features ?? EMPTY_FEATURES;
 	const ctx = useMemo<RenderContext>(
 		() => ({
@@ -7010,9 +7318,10 @@ export function TspSurface({
 			viewport,
 			groupTools,
 			openAnnotator,
+			openLightbox,
 			queryRanges,
 		}),
-		[doc, onEvent, tt, blobs, surfaceFeatures, focusedId, canFocus, interactive, visible, onKeySequence, foreground, foregroundNodes, modal, covered, conversation, viewport, groupTools, openAnnotator, queryRanges],
+		[doc, onEvent, tt, blobs, surfaceFeatures, focusedId, canFocus, interactive, visible, onKeySequence, foreground, foregroundNodes, modal, covered, conversation, viewport, groupTools, openAnnotator, openLightbox, queryRanges],
 	);
 	const rootRef = useRef<HTMLDivElement | null>(null);
 	const directivesRef = useRef<Map<string, string>>(new Map());
@@ -7219,6 +7528,7 @@ export function TspSurface({
 		setHover(null);
 		setMenu(null);
 		setAnnotator(null);
+		setLightbox(null);
 	}, [interactive, visible, foregroundId]);
 
 	function openContextMenu(nodeId: string, entries: ContextEntry[], clientX: number, clientY: number): void {
@@ -7457,6 +7767,25 @@ export function TspSurface({
 		"--tsp-session-accent": /^#[0-9a-f]{6}$/i.test(asString(state?.accent)) ? state?.accent : undefined,
 	} as CSSProperties;
 	const handleKeyDown = (event: KeyboardEvent<HTMLDivElement>): void => {
+		if (interactive && visible && lightbox && !event.defaultPrevented && !event.nativeEvent.isComposing) {
+			if (event.key === "Escape") {
+				event.preventDefault();
+				event.stopPropagation();
+				setLightbox(null);
+				return;
+			}
+			if (event.key === "ArrowLeft" || event.key === "ArrowRight") {
+				event.preventDefault();
+				event.stopPropagation();
+				const delta = event.key === "ArrowLeft" ? -1 : 1;
+				stepLightbox(delta);
+				return;
+			}
+			if (event.key !== "Tab") {
+				event.stopPropagation();
+				return;
+			}
+		}
 		if (!interactive || !visible || !onKeySequence || event.defaultPrevented || event.nativeEvent.isComposing) return;
 		const target = event.target;
 		if (!(target instanceof Element) || target.closest(".tsp-annotator-overlay, .tsp-context-menu")) return;
@@ -7594,6 +7923,15 @@ export function TspSurface({
 				),
 			)}
 			{interactive && !foreground && hover ? <HovercardLayer hostId={hover.hostId} card={hover.card} ctx={ctx} /> : null}
+			{interactive && lightbox ? (
+				<ImageLightbox
+					images={lightbox.images}
+					index={lightbox.index}
+					ctx={ctx}
+					onClose={() => setLightbox(null)}
+					onStep={stepLightbox}
+				/>
+			) : null}
 			{interactive && !foreground && menu ? (
 				<div
 					ref={menuRef}
