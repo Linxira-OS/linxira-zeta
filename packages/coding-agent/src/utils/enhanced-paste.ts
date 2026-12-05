@@ -47,6 +47,8 @@ interface PasteReadState {
 	chunks: string[];
 	/** Decoded bytes collected so far, so the cap holds without joining chunks. */
 	bytes: number;
+	/** Listing password this read belongs to; a superseding OK carries a new one. */
+	pw?: string;
 }
 
 type PasteState = PasteListingState | PasteReadState;
@@ -328,6 +330,7 @@ export class EnhancedPasteController {
 			mimeType: selected.mimeType,
 			chunks: [],
 			bytes: 0,
+			pw: state.pw,
 		};
 		this.#armTimeout();
 
