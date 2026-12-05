@@ -34,6 +34,7 @@ import type {
 	PlanReviewRequestedEvent,
 } from "../extensibility/extensions/types";
 import type { Skill } from "../extensibility/skills";
+import type { AddresseeResolution } from "../ui/composer/address";
 import type { DialogVim } from "../ui/composer/vim-editor";
 import type { MCPManager } from "../mcp";
 import type { PlanApprovalDetails } from "../plan-mode/approved-plan";
@@ -552,6 +553,8 @@ export interface InteractiveModeContext {
 	focusAgentSession(id: string): Promise<void>;
 	/** Whether a draft may be addressed to agent `id` (a local subagent other than the viewed one). */
 	isAddressable(id: string): boolean;
+	/** Resolve a draft's addressee by exact id or display name; unknown and duplicate names are reported. */
+	resolveAddressee(name: string): AddresseeResolution;
 	/**
 	 * Send `text` to agent `id` as the user's message without moving the view (a parked agent
 	 * revives; a busy one is steered), and record it as a `zeta.fleet.sent` row. Throws a
@@ -1107,6 +1110,8 @@ export interface InteractiveModeContext {
 	showHookConfirm(title: string, message: string, dialogOptions?: InteractiveSelectorDialogOptions): Promise<boolean>;
 	showDebugSelector(): Promise<void>;
 	showAgentHub(options?: AgentHubOpenOptions): void;
+	/** On a native host with the tray: open the work tape (the fleet over time); false elsewhere. */
+	openFleetTape(): boolean;
 	resetObserverRegistry(): void;
 
 	// Input handling
