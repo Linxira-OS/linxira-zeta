@@ -4,7 +4,7 @@
  * The graph cluster id is derived from the live source scope, not from the
  * Team DB slug, so the page deliberately takes no Team id filter.
  */
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent as ReactKeyboardEvent } from "react";
 import type {
   StudioClient,
   TeamEdgeKind,
@@ -14,12 +14,22 @@ import type {
   TeamGraphReadModel,
   TeamNodeKind,
   TeamNodeLifetime,
+  TeamRoomNode,
   WorkspaceId,
 } from "@linxiraos/studio-contract";
-import { hostErrorMessage } from "./hostError";
+import { hostErrorMessage, waitReceipt } from "./hostError";
 import { Icon } from "./icons";
 import { useI18n } from "./i18n";
 import "./styles/team.css";
+import {
+  applyTeamMention,
+  filterTeamMentionMembers,
+  teamMentionTrigger,
+  teamRoomMentionMembers,
+  teamRoomPostInput,
+  type TeamMentionMember,
+  type TeamMentionTrigger,
+} from "./teamMentions";
 import {
   buildTeamLanes,
   filterTeamGraph,
@@ -139,6 +149,199 @@ function NodeCard({
   );
 }
 
+function TeamRoomComposer({
+  client,
+  room,
+  members,
+  onPosted,
+}: {
+  client: StudioClient;
+  room: TeamRoomNode;
+  members: readonly TeamMentionMember[];
+  onPosted: () => void;
+}) {
+  const { t } = useI18n();
+  const [draft, setDraft] = useState("");
+  const [caret, setCaret] = useState(0);
+  const [targetIds, setTargetIds] = useState<readonly string[]>([]);
+  const [trigger, setTrigger] = useState<TeamMentionTrigger | undefined>();
+  const [highlight, setHighlight] = useState(0);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  const input = useRef<HTMLTextAreaElement | null>(null);
+  const selected = members.filter(member => targetIds.includes(member.agentId));
+  const filtered = trigger ? filterTeamMentionMembers(members, trigger.query) : [];
+  const main = members.find(member => member.role === "main");
+
+  useEffect(() => {
+    setTargetIds(current => current.filter(id => members.some(member => member.agentId === id)));
+  }, [members]);
+
+  const syncMention = (value: string, nextCaret: number) => {
+    const next = teamMentionTrigger(value, nextCaret);
+    setTrigger(next && filterTeamMentionMembers(members, next.query).length > 0 ? next : undefined);
+    setHighlight(0);
+  };
+
+  const accept = (member: TeamMentionMember) => {
+    const next = applyTeamMention(draft, caret, member);
+    setDraft(next.value);
+    setCaret(next.caret);
+    setTargetIds(current => (current.includes(member.agentId) ? current : [...current, member.agentId]));
+    setTrigger(undefined);
+    requestAnimationFrame(() => {
+      input.current?.focus();
+      input.current?.setSelectionRange(next.caret, next.caret);
+    });
+  };
+
+  const send = async () => {
+    const body = draft.trim();
+    if (!body || busy) return;
+    setBusy(true);
+    setError("");
+    try {
+      const handle = await client.command(
+        "team.room.post",
+        teamRoomPostInput(room, body, selected.map(member => member.agentId)),
+      );
+      await waitReceipt(client, handle.requestId);
+      setDraft("");
+      setCaret(0);
+      setTargetIds([]);
+      setTrigger(undefined);
+      onPosted();
+    } catch (cause) {
+      setError(hostErrorMessage(cause, t("team.room.postError")));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const onKeyDown = (event: ReactKeyboardEvent<HTMLTextAreaElement>) => {
+    if (trigger && filtered.length > 0) {
+      if (event.key === "ArrowDown" || event.key === "ArrowUp") {
+        event.preventDefault();
+        const delta = event.key === "ArrowDown" ? 1 : -1;
+        setHighlight(current => (((current + delta) % filtered.length) + filtered.length) % filtered.length);
+        return;
+      }
+      if (event.key === "Tab" || (event.key === "Enter" && !event.shiftKey)) {
+        event.preventDefault();
+        const member = filtered[Math.min(highlight, filtered.length - 1)];
+        if (member) accept(member);
+        return;
+      }
+      if (event.key === "Escape") {
+        event.preventDefault();
+        setTrigger(undefined);
+        return;
+      }
+    }
+    if (event.key === "Enter" && !event.shiftKey) {
+      event.preventDefault();
+      void send();
+    }
+  };
+
+  return (
+    <section className="team-room-composer" aria-label={t("team.room.composer")}>
+      <div className="team-room-targets">
+        <span>{t("team.room.targets")}</span>
+        {selected.length > 0 ? (
+          selected.map(member => (
+            <button
+              key={member.agentId}
+              type="button"
+              className="team-room-chip"
+              aria-label={t("team.room.removeTarget", { name: member.label })}
+              onClick={() => setTargetIds(current => current.filter(id => id !== member.agentId))}
+            >
+              @{member.label} ×
+            </button>
+          ))
+        ) : (
+          <span className="muted small">
+            {main ? t("team.room.defaultTarget", { name: main.label }) : t("team.room.defaultRoom")}
+          </span>
+        )}
+      </div>
+      {selected.length > 0 ? (
+        <div className="team-room-target-hint muted small">
+          {t("team.room.selectedTargets", { count: selected.length })}
+        </div>
+      ) : null}
+      <textarea
+        ref={input}
+        className="zp-input team-room-input"
+        value={draft}
+        placeholder={t("team.room.placeholder")}
+        rows={2}
+        role="combobox"
+        aria-expanded={trigger !== undefined}
+        aria-controls="team-room-mentions"
+        aria-autocomplete="list"
+        aria-activedescendant={trigger && filtered[highlight] ? `team-room-mention-${filtered[highlight]!.agentId}` : undefined}
+        disabled={busy}
+        onChange={event => {
+          const value = event.target.value;
+          const nextCaret = event.target.selectionStart ?? value.length;
+          setDraft(value);
+          setCaret(nextCaret);
+          syncMention(value, nextCaret);
+        }}
+        onKeyDown={onKeyDown}
+        onKeyUp={event => {
+          if (event.key !== "ArrowLeft" && event.key !== "ArrowRight" && event.key !== "Home" && event.key !== "End") {
+            return;
+          }
+          const nextCaret = event.currentTarget.selectionStart ?? draft.length;
+          setCaret(nextCaret);
+          if (trigger) syncMention(draft, nextCaret);
+        }}
+        onClick={event => setCaret(event.currentTarget.selectionStart ?? draft.length)}
+      />
+      {trigger && filtered.length > 0 ? (
+        <div className="team-room-mentions" id="team-room-mentions" role="listbox" aria-label={t("team.room.members")}>
+          <span className="muted small">{t("team.room.mentionHint")}</span>
+          {filtered.map((member, index) => (
+            <button
+              key={member.agentId}
+              id={`team-room-mention-${member.agentId}`}
+              type="button"
+              role="option"
+              aria-selected={index === highlight}
+              className={`team-room-mention${index === highlight ? " active" : ""}`}
+              onMouseDown={event => event.preventDefault()}
+              onClick={() => accept(member)}
+            >
+              <strong>@{member.label}</strong>
+              <span className="muted small">
+                {member.role === "main" ? t("team.agentRole.owner") : t("team.agentRole.worker")}
+              </span>
+            </button>
+          ))}
+        </div>
+      ) : null}
+      {error ? (
+        <div className="team-room-error" role="alert">
+          {error}
+        </div>
+      ) : null}
+      <div className="team-room-actions">
+        <button
+          type="button"
+          className="btn small primary"
+          disabled={busy || draft.trim() === ""}
+          onClick={() => void send()}
+        >
+          {busy ? t("team.room.posting") : t("team.room.post")}
+        </button>
+      </div>
+    </section>
+  );
+}
+
 export function TeamPage({ client }: { client: StudioClient }) {
   const { t, resolvedLanguage } = useI18n();
   const [phase, setPhase] = useState<Phase>("loading");
@@ -229,6 +432,11 @@ export function TeamPage({ client }: { client: StudioClient }) {
   const selectedLifecycle = selectedNode === undefined ? undefined : nodeLifecycle(selectedNode);
   const selectedAgentId =
     selectedNode !== undefined && "agentId" in selectedNode ? selectedNode.agentId : undefined;
+  const selectedRoomMembers = useMemo(
+    () =>
+      graph && selectedNode?.kind === "db-room" ? teamRoomMentionMembers(graph, selectedNode) : [],
+    [graph, selectedNode],
+  );
 
   return (
     <div className="team-page page-wide">
@@ -503,6 +711,13 @@ export function TeamPage({ client }: { client: StudioClient }) {
             <ol className="team-room-history">
               {(selectedNode.events ?? []).map(event => <li key={event.seq}><b>{event.senderName}</b> <time dateTime={event.sentAt}>{formatTime(event.sentAt, resolvedLanguage)}</time><p>{event.body}</p></li>)}
             </ol>
+            <TeamRoomComposer
+              key={selectedNode.nodeId}
+              client={client}
+              room={selectedNode}
+              members={selectedRoomMembers}
+              onPosted={refresh}
+            />
           </section> : null}
         </aside>
       ) : null}

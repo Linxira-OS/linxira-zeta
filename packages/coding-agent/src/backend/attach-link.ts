@@ -597,10 +597,14 @@ export class BackendAttachLink {
 	}
 
 	/** Post into the backend session's active Team room as its captured owner. */
-	async postTeamRoom(body: string, room: "team" | "mains"): Promise<{ readonly seq: number }> {
+	async postTeamRoom(
+		body: string,
+		room: "team" | "mains",
+		targets?: readonly string[],
+	): Promise<{ readonly seq: number }> {
 		const result = await this.client.send(
 			this.#sessionId,
-			{ type: "post_team_room", body, room },
+			{ type: "post_team_room", body, room, ...(targets === undefined ? {} : { targets: [...targets] }) },
 			this.#abort.signal,
 		);
 		if (!isRecord(result) || typeof result.seq !== "number" || !Number.isSafeInteger(result.seq)) {

@@ -14,6 +14,8 @@ export interface ActiveTeamAgentRow {
 	readonly id: string;
 	readonly label: string;
 	readonly kind: "main" | "worker";
+	/** Owning direct parent; absent on the main. Nested descendants never qualify for room mentions. */
+	readonly parentId?: string;
 	readonly status: "running" | "idle" | "parked" | "aborted" | "offline";
 	readonly createdAt?: number;
 	readonly lastActivityAt?: number;
@@ -36,6 +38,8 @@ export interface ActiveTeamEventRow {
 	readonly senderId: string;
 	readonly senderName: string;
 	readonly body: string;
+	/** Explicit recipients of an internal UI post; absent means the room default. */
+	readonly targets?: readonly string[];
 }
 
 export interface ActiveTeamRoomRow {
@@ -47,6 +51,103 @@ export interface ActiveTeamRoomRow {
 	readonly lastSeq: number;
 	readonly createdAt?: string;
 	readonly updatedAt?: string;
+}
+
+/** One first-level member the Team composer may address with `@`. */
+export interface ActiveTeamMentionMember {
+	readonly agentId: string;
+	readonly label: string;
+	readonly kind: "main" | "worker";
+}
+
+/**
+ * First-level room members: the owning main plus its direct workers. A member
+ * is only eligible when the room lists it and the projection still describes
+ * it as that main or a direct worker of that main; nested descendants and
+ * stale rows never enter the list. The peers room admits registered mains
+ * only, so every listed member there is a main.
+ */
+export function activeTeamMentionMembers(
+	snapshot: ActiveTeamHubSnapshot | undefined,
+	room: "team" | "mains",
+): readonly ActiveTeamMentionMember[] {
+	if (!snapshot) return [];
+	const row = snapshot.rooms.find(candidate => candidate.room === room);
+	if (!row) return [];
+	const agents = new Map(snapshot.agents.map(agent => [agent.id, agent]));
+	const seen = new Set<string>();
+	const mains: ActiveTeamMentionMember[] = [];
+	const workers: ActiveTeamMentionMember[] = [];
+	for (const member of row.members) {
+		if (seen.has(member.agentId)) continue;
+		const agent = agents.get(member.agentId);
+		if (room === "mains") {
+			if (agent && agent.kind !== "main") continue;
+			mains.push({ agentId: member.agentId, label: member.label, kind: "main" });
+			seen.add(member.agentId);
+			continue;
+		}
+		if (!agent) continue;
+		if (agent.kind === "main") {
+			mains.push({ agentId: agent.id, label: member.label || agent.label, kind: "main" });
+			seen.add(agent.id);
+			continue;
+		}
+		if (agent.kind !== "worker") continue;
+		if (agent.parentId !== undefined && agent.parentId !== snapshot.ownerId) continue;
+		workers.push({ agentId: agent.id, label: member.label || agent.label, kind: "worker" });
+		seen.add(agent.id);
+	}
+	return [...mains, ...workers];
+}
+
+/** Case-insensitive member filter over display name and durable agent id. */
+export function filterActiveTeamMentionMembers(
+	members: readonly ActiveTeamMentionMember[],
+	query: string,
+): readonly ActiveTeamMentionMember[] {
+	const needle = query.trim().toLowerCase();
+	if (!needle) return members;
+	return members.filter(
+		member => member.label.toLowerCase().includes(needle) || member.agentId.toLowerCase().includes(needle),
+	);
+}
+
+/** The live `@query` token ending at `caret`, when the draft has one. */
+export interface ActiveTeamMentionTrigger {
+	/** Offset of the `@` in the draft. */
+	readonly start: number;
+	/** Text typed after `@` up to the caret; empty right after the trigger. */
+	readonly query: string;
+}
+
+const MENTION_BOUNDARY = /[\s([{（【「『，,。.;；:：!?！？、]/u;
+
+export function activeTeamMentionTrigger(value: string, caret: number): ActiveTeamMentionTrigger | undefined {
+	const end = Math.max(0, Math.min(caret, value.length));
+	const before = value.slice(0, end);
+	const start = before.lastIndexOf("@");
+	if (start < 0) return undefined;
+	if (start > 0 && !MENTION_BOUNDARY.test(before[start - 1]!)) return undefined;
+	const query = before.slice(start + 1);
+	if (/[\s@]/u.test(query)) return undefined;
+	return { start, query };
+}
+
+/** Replace the live `@query` token with `@label ` and put the caret after it. */
+export function applyActiveTeamMention(
+	value: string,
+	caret: number,
+	member: ActiveTeamMentionMember,
+): { readonly value: string; readonly caret: number } {
+	const trigger = activeTeamMentionTrigger(value, caret);
+	if (!trigger) return { value, caret };
+	const label = member.label.replace(/\s+/gu, " ").trim() || member.agentId;
+	const token = `@${label} `;
+	return {
+		value: `${value.slice(0, trigger.start)}${token}${value.slice(caret)}`,
+		caret: trigger.start + token.length,
+	};
 }
 
 export interface ActiveTeamHubSnapshot {
@@ -93,8 +194,11 @@ export interface ActiveTeamHubSource {
 	load(): Promise<ActiveTeamHubSnapshot>;
 	/** Optional bounded Team base/worktree catalog; absent when the host has no Team layout. */
 	loadRepos?(): Promise<ActiveTeamRepoSnapshot>;
-	/** Posts only as the owner captured by this source; the UI cannot impersonate workers. */
-	post(body: string, room: "team" | "mains"): Promise<{ readonly seq: number }>;
+	/**
+	 * Posts only as the owner captured by this source; the UI cannot impersonate workers.
+	 * `targets` is an optional list of first-level member ids; undefined keeps the room default.
+	 */
+	post(body: string, room: "team" | "mains", targets?: readonly string[]): Promise<{ readonly seq: number }>;
 	subscribe?(listener: () => void): () => void;
 }
 
@@ -235,6 +339,10 @@ export class ActiveTeamHubModel {
 	#drafts = new Map<string, string>();
 	/** Caret of each room's draft, a UTF-16 offset into the draft text. */
 	#draftCursors = new Map<string, number>();
+	/** Explicit first-level recipients selected per room; absent means the room default (main). */
+	#mentionTargets = new Map<"team" | "mains", string[]>();
+	/** The live `@query` completion popup, when open. */
+	#mention: { start: number; query: string; selected: number } | undefined;
 	#composerOpen = false;
 	#error: string | undefined;
 	#loading = false;
@@ -336,6 +444,37 @@ export class ActiveTeamHubModel {
 		const text = this.draft(room);
 		return Math.max(0, Math.min(this.#draftCursors.get(room) ?? text.length, text.length));
 	}
+	/** First-level members of the composer's room, main first. */
+	get mentionMembers(): readonly ActiveTeamMentionMember[] {
+		return activeTeamMentionMembers(this.#snapshot, this.#room);
+	}
+	/** Whether the `@` completion popup is open. */
+	get mentionOpen(): boolean {
+		return this.#mention !== undefined;
+	}
+	get mentionQuery(): string {
+		return this.#mention?.query ?? "";
+	}
+	/** Candidates matching the live query; empty exactly when the popup is closed. */
+	get mentionCandidates(): readonly ActiveTeamMentionMember[] {
+		if (!this.#mention) return [];
+		return filterActiveTeamMentionMembers(this.mentionMembers, this.#mention.query);
+	}
+	get mentionSelectedIndex(): number {
+		return this.#mention?.selected ?? 0;
+	}
+	/** Explicit recipients of the current room's draft, in selection order. */
+	get mentionTargets(): readonly ActiveTeamMentionMember[] {
+		const selected = this.#mentionTargets.get(this.#room) ?? [];
+		const byId = new Map(this.mentionMembers.map(member => [member.agentId, member]));
+		return selected
+			.map(agentId => byId.get(agentId))
+			.filter((member): member is ActiveTeamMentionMember => member !== undefined);
+	}
+	/** The room default recipient (the owning main), used when no member is selected. */
+	get mentionDefaultTarget(): ActiveTeamMentionMember | undefined {
+		return this.mentionMembers.find(member => member.kind === "main");
+	}
 
 	dispose(): void {
 		this.#disposed = true;
@@ -433,7 +572,10 @@ export class ActiveTeamHubModel {
 		const entry = this.#entries.find(row => row.id === id);
 		if (!entry || entry.kind === "label") return;
 		this.#selected = entry.id;
-		if (entry.room) this.#room = entry.room;
+		if (entry.room && entry.room !== this.#room) {
+			this.#room = entry.room;
+			this.#mention = undefined;
+		}
 		this.#bodyFocused = false;
 		this.#scroll = 0;
 		this.#requestRender();
@@ -458,6 +600,7 @@ export class ActiveTeamHubModel {
 	showRoom(room: "team" | "mains"): void {
 		this.#room = room;
 		this.#selected = `room:${room}`;
+		this.#mention = undefined;
 		this.#scroll = 0;
 		this.#requestRender();
 	}
@@ -496,6 +639,7 @@ export class ActiveTeamHubModel {
 				return;
 			case "room":
 				this.#room = activation.room;
+				this.#mention = undefined;
 				this.#scroll = 0;
 				this.#bodyFocused = true;
 				this.#requestRender();
@@ -564,6 +708,7 @@ export class ActiveTeamHubModel {
 		this.#room = room;
 		this.#composerOpen = true;
 		this.#error = undefined;
+		this.#mention = undefined;
 		this.#draftCursors.set(room, this.draftCursor(room));
 		this.#requestRender();
 		return true;
@@ -573,6 +718,7 @@ export class ActiveTeamHubModel {
 	setDraft(value: string, cursor = value.length): void {
 		this.#drafts.set(this.#room, value);
 		this.#draftCursors.set(this.#room, Math.max(0, Math.min(cursor, value.length)));
+		this.#updateMention();
 		this.#requestRender();
 	}
 
@@ -583,12 +729,58 @@ export class ActiveTeamHubModel {
 		const next = `${text.slice(0, edit.from)}${edit.text}${text.slice(edit.to)}`;
 		this.#drafts.set(this.#room, next);
 		this.#draftCursors.set(this.#room, Math.max(0, Math.min(edit.cursor, next.length)));
+		this.#updateMention();
 		this.#requestRender();
 	}
 
-	/** Close the composer, keeping its draft. */
+	/** Move the `@` completion highlight; wraps over the filtered list. */
+	moveMention(delta: number): boolean {
+		if (!this.#mention) return false;
+		const candidates = this.mentionCandidates;
+		if (candidates.length === 0) return false;
+		this.#mention.selected =
+			(((this.#mention.selected + delta) % candidates.length) + candidates.length) % candidates.length;
+		this.#requestRender();
+		return true;
+	}
+
+	/** Pick one candidate: insert `@label ` and remember the exact recipient. */
+	acceptMention(index = this.mentionSelectedIndex): boolean {
+		const trigger = this.#mention;
+		const member = this.mentionCandidates[index];
+		if (!trigger || !member) return false;
+		const next = applyActiveTeamMention(this.draft(), this.draftCursor(), member);
+		this.#drafts.set(this.#room, next.value);
+		this.#draftCursors.set(this.#room, next.caret);
+		const selected = this.#mentionTargets.get(this.#room) ?? [];
+		if (!selected.includes(member.agentId)) this.#mentionTargets.set(this.#room, [...selected, member.agentId]);
+		this.#mention = undefined;
+		this.#requestRender();
+		return true;
+	}
+
+	/** Close the popup without touching the draft or selected recipients. */
+	dismissMention(): boolean {
+		if (!this.#mention) return false;
+		this.#mention = undefined;
+		this.#requestRender();
+		return true;
+	}
+
+	/** Backspace on an empty draft removes the most recently selected recipient. */
+	removeLastMentionTarget(): boolean {
+		const selected = this.#mentionTargets.get(this.#room);
+		if (!selected?.length) return false;
+		if (selected.length === 1) this.#mentionTargets.delete(this.#room);
+		else this.#mentionTargets.set(this.#room, selected.slice(0, -1));
+		this.#requestRender();
+		return true;
+	}
+
+	/** Close the composer, keeping its draft and recipients. */
 	cancelCompose(): void {
 		this.#composerOpen = false;
+		this.#mention = undefined;
 		this.#requestRender();
 	}
 
@@ -596,13 +788,17 @@ export class ActiveTeamHubModel {
 	async post(value: string): Promise<boolean> {
 		const body = value.trim();
 		if (!body || this.#posting) return false;
+		const targets = this.mentionTargets.map(member => member.agentId);
+		const room = this.#room;
 		this.#posting = true;
 		try {
-			await this.#deps.source.post(body, this.#room);
-			this.#drafts.delete(this.#room);
-			this.#draftCursors.delete(this.#room);
+			await this.#deps.source.post(body, room, targets.length > 0 ? targets : undefined);
+			this.#drafts.delete(room);
+			this.#draftCursors.delete(room);
+			this.#mentionTargets.delete(room);
+			this.#mention = undefined;
 			this.#composerOpen = false;
-			this.#selected = `room:${this.#room}`;
+			this.#selected = `room:${room}`;
 			this.#scroll = 0;
 			await this.refresh();
 			return true;
@@ -641,10 +837,47 @@ export class ActiveTeamHubModel {
 		}
 	}
 
+	/** Re-evaluate the `@` token at the caret and open/close the completion popup. */
+	#updateMention(): void {
+		if (!this.#composerOpen) {
+			this.#mention = undefined;
+			return;
+		}
+		const trigger = activeTeamMentionTrigger(this.draft(), this.draftCursor());
+		if (!trigger) {
+			this.#mention = undefined;
+			return;
+		}
+		const candidates = filterActiveTeamMentionMembers(this.mentionMembers, trigger.query);
+		if (candidates.length === 0) {
+			this.#mention = undefined;
+			return;
+		}
+		const selected =
+			this.#mention && this.#mention.start === trigger.start && this.#mention.query === trigger.query
+				? Math.min(this.#mention.selected, candidates.length - 1)
+				: 0;
+		this.#mention = { start: trigger.start, query: trigger.query, selected };
+	}
+
+	/** Drop selected recipients that left the room or stopped being first-level. */
+	#pruneMentionTargets(): void {
+		for (const room of ["team", "mains"] as const) {
+			const selected = this.#mentionTargets.get(room);
+			if (!selected?.length) continue;
+			const valid = new Set(activeTeamMentionMembers(this.#snapshot, room).map(member => member.agentId));
+			const next = selected.filter(id => valid.has(id));
+			if (next.length > 0) this.#mentionTargets.set(room, next);
+			else this.#mentionTargets.delete(room);
+		}
+		if (this.#mention) this.#updateMention();
+	}
+
 	#rebuild(): void {
 		this.#entries = this.#snapshot
 			? activeTeamEntries(this.#snapshot, this.#query, this.#repos, ACTIVE_TEAM_REPO_LIMIT, this.#reposTruncated)
 			: [];
+		this.#pruneMentionTargets();
 		if (!this.#entries.some(row => row.id === this.#selected)) {
 			this.#selected =
 				this.#entries.find(row => row.kind === "room")?.id ??

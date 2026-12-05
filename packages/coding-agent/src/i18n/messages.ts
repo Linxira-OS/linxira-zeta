@@ -3378,6 +3378,9 @@ export interface Messages {
 	activeTeamHubQueuedFmt: (count: number) => string;
 	activeTeamHubLastActivityFmt: (time: string) => string;
 	activeTeamHubComposerTargetFmt: (room: string) => string;
+	activeTeamHubComposerDefaultTargetFmt: (label: string) => string;
+	activeTeamHubComposerDefaultRoom: string;
+	activeTeamHubMentionHint: string;
 	activeTeamHubSelectRoom: string;
 	activeTeamHubKeyHint: string;
 	activeTeamHubInspectorLabel: string;

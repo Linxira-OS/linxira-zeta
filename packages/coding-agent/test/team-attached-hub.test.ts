@@ -115,8 +115,8 @@ describe("attached Team Hub source", () => {
 					calls.push("read");
 					return { active: true, snapshot };
 				},
-				postTeamRoom: async (body, room) => {
-					calls.push(`${room}:${body}`);
+				postTeamRoom: async (body, room, targets) => {
+					calls.push(`${room}:${body}:${targets?.join(",") ?? ""}`);
 					return { seq: 7 };
 				},
 			},
@@ -128,7 +128,8 @@ describe("attached Team Hub source", () => {
 		expect(await source.load()).toBe(snapshot);
 		expect(calls).toEqual(["read"]);
 		expect(await source.post("hello", "mains")).toEqual({ seq: 7 });
-		expect(calls).toEqual(["read", "mains:hello"]);
+		expect(await source.post("targeted", "team", ["WorkerA"])).toEqual({ seq: 7 });
+		expect(calls).toEqual(["read", "mains:hello:", "team:targeted:WorkerA"]);
 	});
 
 	test("throws the explicit backend reason instead of a local fallback", async () => {

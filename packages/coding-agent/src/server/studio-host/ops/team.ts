@@ -4,10 +4,11 @@ import * as fs from "node:fs";
 import type { TeamGraphReadModel, TeamNodeLifetime, WorkspaceId } from "../contract/index.js";
 import { AgentRegistry, isRootAgentRef, type AgentRef } from "../../../registry/agent-registry.js";
 import { VibeSessionRegistry } from "../../../vibe/runtime.js";
-import { listTeamSnapshots, type TeamRoomSnapshot } from "../../../vibe/team-rooms.js";
+import { listTeamSnapshots, post, type TeamRoomSnapshot } from "../../../vibe/team-rooms.js";
+import { RoomError } from "../../../rooms/errors.js";
 import { projectActiveTeamHub } from "../../../vibe/team-hub-data.js";
 import { readSessionInfo } from "../../../session/session-listing.js";
-import { gatewayJson, invalid } from "../gateway.js";
+import { gatewayJson, invalid, requiredString } from "../gateway.js";
 import type { StudioFamily } from "../registry.js";
 import { TeamGraphVersionCache } from "./team-graph-cache.js";
 import {
@@ -228,11 +229,50 @@ async function readTeamGraph(input: unknown): Promise<TeamGraphReadModel> {
 	return graph;
 }
 
-/** Team family: the active Team graph read. */
+/** Team family: the active Team graph read and internal room post. */
 export const teamOps: StudioFamily = {
 	id: "team",
 	queries: {
 		"team.graph.get": readTeamGraph,
 	},
-	commands: {},
+	commands: {
+		"team.room.post": postTeamRoom,
+	},
 };
+
+function optionalStringArray(input: Readonly<Record<string, unknown>>, field: string): string[] | undefined {
+	const value = input[field];
+	if (value === undefined) return undefined;
+	if (!Array.isArray(value) || value.some(item => typeof item !== "string" || item === "")) {
+		throw invalid(`${field} must be an array of non-empty strings`);
+	}
+	return value;
+}
+
+/**
+ * Post into one live Team room as its captured owner. `targets` is an exact
+ * first-level recipient list; omitting it keeps the room default (the main).
+ */
+async function postTeamRoom(input: unknown): Promise<{ readonly seq: number }> {
+	if (typeof input !== "object" || input === null || Array.isArray(input)) {
+		throw invalid("team.room.post input must be an object");
+	}
+	const record = input as Readonly<Record<string, unknown>>;
+	const roomId = requiredString(record, "roomId");
+	const body = requiredString(record, "body");
+	if (!body.trim()) throw invalid("body must not be empty");
+	const targets = optionalStringArray(record, "targets");
+	const found = listTeamSnapshots({ limit: 100 }).find(team => {
+		const room = team.team.roomId === roomId ? "team" : team.mains.roomId === roomId ? "mains" : undefined;
+		return room !== undefined;
+	});
+	if (!found) throw invalid("team.room.post: active Team room not found");
+	const room = found.team.roomId === roomId ? "team" : "mains";
+	try {
+		const result = await post(found.ownerScope, found.ownerScope.ownerId, body, room, targets);
+		return { seq: result.event.seq };
+	} catch (error) {
+		if (error instanceof RoomError) throw invalid(`team.room.post: ${error.message}`);
+		throw error;
+	}
+}
