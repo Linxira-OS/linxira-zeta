@@ -13,7 +13,13 @@
  * the same node reference and the reconciler skips it.
  */
 import * as path from "node:path";
-import { type TspFleetTarget, type TspTapeState, type TspTrayMain, type TspTrayStatus, toolIntentLabel } from "@linxiraos/pi-wire";
+import {
+	type TspFleetTarget,
+	type TspTapeState,
+	type TspTrayMain,
+	type TspTrayStatus,
+	toolIntentLabel,
+} from "@linxiraos/pi-wire";
 import { hubModel } from "../ui/overlays/pickers/agent-hub-model";
 import {
 	type TapeLane,

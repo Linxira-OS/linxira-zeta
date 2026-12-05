@@ -1213,7 +1213,11 @@ export class InteractiveMode implements InteractiveModeContext {
 		this.#tapeSheetHandle = showSheet(
 			this.shell,
 			{ role: "zeta.overlay.tape", size: "full", modal: true },
-			() => jsx(Tape, { view: this.hud.tray.tape, onAction: (act: string, value: string) => this.#tray.act(act, value) }),
+			() =>
+				jsx(Tape, {
+					view: this.hud.tray.tape,
+					onAction: (act: string, value: string) => this.#tray.act(act, value),
+				}),
 			{
 				mouse: "off",
 				onClose: () => {
