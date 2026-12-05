@@ -59,6 +59,7 @@ export function projectActiveTeamHub(
 			id: member.agentId,
 			label: ref?.displayName ?? member.label,
 			kind: "worker",
+			parentId: rooms.ownerScope.ownerId,
 			status:
 				worker?.state === "dead"
 					? "aborted"
@@ -98,13 +99,19 @@ export function projectActiveTeamHub(
 			members: room.members,
 			createdAt: room.createdAt,
 			updatedAt: room.updatedAt,
-			events: room.events.map(event => ({
-				seq: event.seq,
-				sentAt: event.sentAt,
-				senderId: event.senderId,
-				senderName: event.senderName,
-				body: event.body,
-			})),
+			events: room.events.map(event => {
+				const targets = Array.isArray(event.metadata?.targets)
+					? event.metadata.targets.filter((id): id is string => typeof id === "string" && id !== "")
+					: undefined;
+				return {
+					seq: event.seq,
+					sentAt: event.sentAt,
+					senderId: event.senderId,
+					senderName: event.senderName,
+					body: event.body,
+					...(targets && targets.length > 0 ? { targets } : {}),
+				};
+			}),
 			lastSeq: room.lastSeq,
 		})),
 	};
@@ -168,7 +175,8 @@ export function createActiveTeamHubSource(
 					},
 				}
 			: {}),
-		post: (body, room) => post(source, source.ownerId, body, room).then(result => ({ seq: result.event.seq })),
+		post: (body, room, targets) =>
+			post(source, source.ownerId, body, room, targets).then(result => ({ seq: result.event.seq })),
 		subscribe: listener => AgentRegistry.global().onChange(listener),
 	};
 }

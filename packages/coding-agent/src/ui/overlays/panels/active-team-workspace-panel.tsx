@@ -52,13 +52,32 @@ export function activeTeamWorkspaceKey(model: ActiveTeamHubModel, key: KeyEvent,
 	if (key.kind === "release") return true;
 	const id = listKeyId(key);
 	if (model.composerOpen) {
-		if (id === "escape") {
-			model.cancelCompose();
-			return true;
-		}
-		if (id === "enter") {
-			void model.post(model.draft());
-			return true;
+		if (model.mentionOpen) {
+			if (id === "escape") {
+				model.dismissMention();
+				return true;
+			}
+			if (id === "up" || id === "down") {
+				model.moveMention(id === "up" ? -1 : 1);
+				return true;
+			}
+			if (id === "tab" || id === "enter") {
+				model.acceptMention();
+				return true;
+			}
+		} else {
+			if (id === "escape") {
+				model.cancelCompose();
+				return true;
+			}
+			if (id === "backspace" && model.draft() === "" && model.mentionTargets.length > 0) {
+				model.removeLastMentionTarget();
+				return true;
+			}
+			if (id === "enter") {
+				void model.post(model.draft());
+				return true;
+			}
 		}
 		if (field) feedField(field, { key }, edit => model.editDraft(edit));
 		return true;
@@ -272,9 +291,40 @@ function composerView(
 	onField: (node: UiNode) => void,
 ): JSXNode | null {
 	if (!model.composerOpen) return null;
+	const targets = model.mentionTargets;
+	const defaultTarget = model.mentionDefaultTarget;
+	const recipients =
+		targets.length > 0
+			? targets.map(member => `@${member.label}`).join(" ")
+			: defaultTarget
+				? M.activeTeamHubComposerDefaultTargetFmt(defaultTarget.label)
+				: M.activeTeamHubComposerDefaultRoom;
+	const candidates = model.mentionCandidates;
 	return (
 		<col key="composer" role="zeta.team.workspace.composer" gap="xs">
-			<text key="target" spans={[{ s: "dim", t: M.activeTeamHubComposerTargetFmt(model.room) }]} truncate="end" />
+			<text
+				key="target"
+				role="zeta.team.workspace.mention-targets"
+				spans={[{ s: "dim", t: `${M.activeTeamHubComposerTargetFmt(model.room)} · ${recipients}` }]}
+				truncate="end"
+			/>
+			{model.mentionOpen ? (
+				<col key="mentions" role="zeta.team.workspace.mentions" gap="xs">
+					{candidates.map((member, index) => (
+						<text
+							key={`mention:${member.agentId}`}
+							role="zeta.team.workspace.mention"
+							spans={[
+								{
+									s: index === model.mentionSelectedIndex ? "accent strong" : "muted",
+									t: `${index === model.mentionSelectedIndex ? "▸" : " "} @${member.label} · ${member.kind}`,
+								},
+							]}
+							truncate="end"
+						/>
+					))}
+				</col>
+			) : null}
 			<col role="zeta.field">
 				<editor
 					key="input"
@@ -290,6 +340,12 @@ function composerView(
 					onSend={(text: string) => void model.post(text)}
 				/>
 			</col>
+			<text
+				key="mention-hint"
+				role="zeta.team.workspace.mention-hint"
+				spans={[{ s: "dim", t: M.activeTeamHubMentionHint }]}
+				wrap="word"
+			/>
 		</col>
 	);
 }
