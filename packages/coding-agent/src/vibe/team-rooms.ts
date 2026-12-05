@@ -681,61 +681,15 @@ function hostActor(provenance: Readonly<Record<string, unknown>>): RoomActor {
 }
 
 /**
- * Mentions that address the whole room rather than one member. `@AI` is not
- * here: an assistant mention still belongs to the main, which is the default.
+ * Append one host-authored IM event with immutable provenance. External IM
+ * platforms only address the bound endpoint/agent: mention text in the body is
+ * content, not a directive to route to a specific Team member. Member
+ * targeting belongs to the TSP/Web room UI, which owns the member list;
+ * mention completion is a UI concern, not an external protocol. `excludeOwner` keeps an explicit one-shot forward
+ * from re-notifying the main that already saw the message; `targets` selects
+ * the exact recipients of an inbound room binding (main only by default)
+ * instead of every member.
  */
-const ROOM_WIDE_MENTIONS: Readonly<Record<string, true>> = {
-	all: true,
-	everyone: true,
-	room: true,
-	team: true,
-	mains: true,
-};
-
-/**
- * A member an external IM event may notify. The main is always eligible; a
- * direct worker must still be a direct child in the live registry (membership
- * can go stale), and a mains peer must still be a registered main. Nested
- * agents are never eligible even if an old membership row survived.
- */
-function roomIngressRecipient(owner: TeamRoomOwner, room: TeamRoomName, member: RoomMember): boolean {
-	if (member.memberId === owner.ownerId) return true;
-	if (room === "mains") {
-		const ref = AgentRegistry.global().get(member.memberId);
-		return ref !== undefined && isRootAgentRef(ref);
-	}
-	if (member.metadata?.teamRole !== "worker") return false;
-	const ref = AgentRegistry.global().get(member.memberId);
-	return ref === undefined || (ref.kind === "sub" && ref.parentId === owner.ownerId);
-}
-
-/**
- * Recipients of one inbound IM event. A normal message (including an `@AI`
- * mention) goes to the main only; an explicit direct-worker/peer mention goes
- * to those members only; `@all` (or the room's own name) notifies every
- * eligible member. Unknown or nested mentions fall back to the main rather
- * than fanning out.
- */
-function ingressTargets(
-	owner: TeamRoomOwner,
-	room: TeamRoomName,
-	members: readonly RoomMember[],
-	body: string,
-): string[] {
-	const eligible = members.filter(member => roomIngressRecipient(owner, room, member));
-	const main = eligible.filter(member => member.memberId === owner.ownerId).map(member => member.memberId);
-	const mentions = new Set(extractRoomMentions(body).map(token => token.toLowerCase()));
-	if (mentions.size > 0) {
-		if ([...mentions].some(token => ROOM_WIDE_MENTIONS[token] === true))
-			return eligible.map(member => member.memberId);
-		const matched = eligible.filter(
-			member => mentions.has(member.memberId.toLowerCase()) || mentions.has(member.displayName.trim().toLowerCase()),
-		);
-		if (matched.length > 0) return matched.map(member => member.memberId);
-	}
-	return main.length > 0 ? main : eligible.slice(0, 1).map(member => member.memberId);
-}
-
 /**
  * Append one host-authored IM event with immutable provenance. `excludeOwner`
  * keeps an explicit one-shot forward from re-notifying the main that already
@@ -803,9 +757,10 @@ export function postForwardedIm(
 
 /**
  * Inbound IM ingress for a room-bound chat: append the user's message with
- * immutable provenance and deliver it to the main by default, to an explicit
- * direct worker/peer mention only, or to everyone for `@all`. The IM user is
- * the actor; members are recipients, never authors.
+ * immutable provenance and deliver it only to the bound main. External
+ * platforms cannot address a specific worker or peer; their @ text is body
+ * content. The TSP/Web room UI owns the member list; external platforms never
+ * see or address it.
  */
 export function postImIngress(
 	owner: TeamRoomOwner,
@@ -814,8 +769,10 @@ export function postImIngress(
 	room: TeamRoomName = "team",
 ): Promise<TeamRoomPostResult> {
 	requireMain(owner.ownerId);
+	// Feishu/Discord can only @ the bound endpoint. They do not know our
+	// worker ids, and a platform mention must never become member routing.
 	return appendHostEvent(owner, body, provenance, room, {
-		targets: members => ingressTargets(owner, room, members, body),
+		targets: () => [owner.ownerId],
 	});
 }
 
