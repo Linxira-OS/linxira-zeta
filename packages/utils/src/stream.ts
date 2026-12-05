@@ -11,22 +11,59 @@ const CR = 0x0d;
 // so one oversized frame does not pin its peak buffer for the stream's life.
 const CONCAT_SINK_RETAIN_BYTES = 1024 * 1024;
 
+/** Options for {@link readLines}. */
+export interface ReadLinesOptions {
+	/** Maximum bytes one reassembled line may hold. Longer lines are dropped, not yielded. */
+	maxLineBytes?: number;
+	/** Called once for each line dropped because it exceeded {@link maxLineBytes}. */
+	onLineTooLong?: (maxLineBytes: number) => void;
+}
+
 /**
  * Split a byte stream on LF boundaries.
  *
  * Every yielded line owns its bytes and remains unchanged after the generator
- * advances or drains. Line terminators are excluded.
+ * advances or drains. Line terminators are excluded. With
+ * {@link ReadLinesOptions.maxLineBytes}, an over-long line is discarded as it
+ * arrives (never fully retained) and reported once, after which reading
+ * continues with the next line.
  */
-export async function* readLines(stream: ReadableStream<Uint8Array>, signal?: AbortSignal): AsyncGenerator<Uint8Array> {
+export async function* readLines(
+	stream: ReadableStream<Uint8Array>,
+	signal?: AbortSignal,
+	options?: ReadLinesOptions,
+): AsyncGenerator<Uint8Array> {
 	const buffer = new ConcatSink();
 	const source = abortableSource(stream, signal);
+	const maxLineBytes = options?.maxLineBytes;
+	let lineBytes = 0;
+	let discarding = false;
 	try {
 		for await (const chunk of source) {
-			for (const line of buffer.appendAndFlushLines(chunk)) {
-				yield line;
+			let pos = 0;
+			while (pos < chunk.length) {
+				const nl = chunk.indexOf(LF, pos);
+				const end = nl === -1 ? chunk.length : nl;
+				const segment = chunk.subarray(pos, end);
+				if (!discarding && maxLineBytes !== undefined && lineBytes + segment.length > maxLineBytes) {
+					buffer.clear();
+					discarding = true;
+					options?.onLineTooLong?.(maxLineBytes);
+				}
+				if (!discarding) buffer.append(segment);
+				lineBytes += segment.length;
+				if (nl === -1) break;
+				if (!discarding) {
+					const line = buffer.flush();
+					buffer.clear();
+					yield line ? new Uint8Array(line) : new Uint8Array(0);
+				}
+				discarding = false;
+				lineBytes = 0;
+				pos = nl + 1;
 			}
 		}
-		if (!buffer.isEmpty) {
+		if (!discarding && !buffer.isEmpty) {
 			const tail = buffer.flush();
 			if (tail) {
 				buffer.clear();

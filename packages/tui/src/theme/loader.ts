@@ -23,8 +23,27 @@ export function builtinThemes(): Readonly<Record<string, ThemeJson>> {
 	return BUILTIN_THEMES;
 }
 
-/** Path a custom theme named `name` is read from. */
+/**
+ * Whether `name` may address a file directly under the custom themes
+ * directory. Names are joined into that directory, so anything that could
+ * change the resolved path (separators, `.`/`..`, a drive or UNC prefix, NUL)
+ * is rejected before the join.
+ */
+function isValidCustomThemeName(name: string): boolean {
+	return (
+		name.length > 0 &&
+		name !== "." &&
+		name !== ".." &&
+		!name.includes("/") &&
+		!name.includes("\\") &&
+		!name.includes("\0") &&
+		!/^[A-Za-z]:/.test(name)
+	);
+}
+
+/** Path a custom theme named `name` is read from. Throws for an unsafe name. */
 export function customThemePath(name: string): string {
+	if (!isValidCustomThemeName(name)) throw new Error(`Theme not found: ${name}`);
 	return path.join(getCustomThemesDir(), `${name}.json`);
 }
 
