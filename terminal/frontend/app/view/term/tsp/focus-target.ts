@@ -32,8 +32,9 @@ export function isFocusTarget(element: Element | null | undefined): element is H
 function visiblePanes(host: HTMLElement): HTMLElement[] {
 	if (typeof host.querySelectorAll !== "function") return [];
 	return Array.from(host.querySelectorAll<HTMLElement>(".tsp-pane-surface:not([hidden])")).filter(pane => {
-		if (isFocusTarget(pane)) return true;
-		const editable = pane.querySelector<HTMLElement>(FIELD_CONTROL);
+		const candidate: Element = pane;
+		if (isFocusTarget(candidate)) return true;
+		const editable = candidate.querySelector<HTMLElement>(FIELD_CONTROL);
 		return editable !== null && isFocusTarget(editable);
 	});
 }
