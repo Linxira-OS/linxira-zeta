@@ -1158,9 +1158,7 @@ describe("fleet", () => {
 		const { tray } = setup(f);
 		const root = tray.describe();
 		const charts = card(root, "Charts");
-		expect(text(children(charts).find(node => role(node) === "zeta.tray.why"))).toBe(
-			"error[E0425] cpu.rs:652",
-		);
+		expect(text(children(charts).find(node => role(node) === "zeta.tray.why"))).toBe("error[E0425] cpu.rs:652");
 		expect(clicks(charts)).toEqual([
 			["Retry", "tray.retry=Charts"],
 			["Log", "tray.thread=Charts"],
@@ -1180,10 +1178,7 @@ describe("fleet", () => {
 		const f = fixture();
 		f.sessions.push(observed("Live", "active"), observed("Broke", "failed"), observed("Fine", "completed"));
 		f.refs.push(ref("Live", "running", 1), ref("Broke", "idle", 2), ref("Fine", "idle", 3));
-		f.agentJobs.set(
-			"Broke",
-			job("Broke", { type: "task", agentId: "Broke", status: "failed", errorText: "boom" }),
-		);
+		f.agentJobs.set("Broke", job("Broke", { type: "task", agentId: "Broke", status: "failed", errorText: "boom" }));
 		f.agentJobs.set("Fine", job("Fine", { type: "task", agentId: "Fine", status: "completed" }));
 		f.jobs.push(
 			job("bg_1", { status: "failed", endTime: 2_000, errorText: "exit 1" }),

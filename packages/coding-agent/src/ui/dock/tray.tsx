@@ -220,10 +220,7 @@ export function cardActs(item: TrayItem): readonly TrayAct[] {
 	if (item.item === "job") {
 		switch (item.status) {
 			case "failed":
-				return [
-					{ key: "retry", text: "Re-run", act: `tray.retry=${ref}`, tone: "primary" },
-					thread("Output"),
-				];
+				return [{ key: "retry", text: "Re-run", act: `tray.retry=${ref}`, tone: "primary" }, thread("Output")];
 			case "queued":
 			case "running":
 				return [
@@ -243,10 +240,7 @@ export function cardActs(item: TrayItem): readonly TrayAct[] {
 	];
 	switch (item.status) {
 		case "failed":
-			return [
-				{ key: "retry", text: "Retry", act: `tray.retry=${ref}`, tone: "primary" },
-				thread("Log"),
-			];
+			return [{ key: "retry", text: "Retry", act: `tray.retry=${ref}`, tone: "primary" }, thread("Log")];
 		case "done":
 			return [thread("Result")];
 		case "queued":

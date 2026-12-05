@@ -420,8 +420,7 @@ export class FleetThreads implements FleetView {
 
 /** A job's run as the console reads it: output so far while it runs, then its result (a failure's error). */
 export function jobRun(job: AsyncJob, now: number): JobRun {
-	const output =
-		job.status === "running" ? job.progressText : (job.resultText ?? job.errorText ?? job.progressText);
+	const output = job.status === "running" ? job.progressText : (job.resultText ?? job.errorText ?? job.progressText);
 	const exitCode = job.latestDetails?.exitCode;
 	return {
 		status: job.status,
