@@ -76,7 +76,15 @@ export {
 	type ChannelAdapterDescriptor,
 	type RegisteredChannelAdapterDescriptor,
 } from "./registry";
-export { DiscordChannel, type DiscordChannelOptions, type DiscordInboundHandler } from "./discord";
+export {
+	DiscordChannel,
+	type DiscordChannelOptions,
+	type DiscordConversation,
+	type DiscordConversationKind,
+	type DiscordIdentity,
+	type DiscordInboundHandler,
+	type DiscordListConversationsOptions,
+} from "./discord";
 export {
 	OneBotChannel,
 	parseOneBotMessage,
@@ -105,7 +113,13 @@ export {
 	FeishuChannel,
 	fetchFeishuThreadContext,
 	sendFeishuText,
+	type FeishuBotIdentity,
+	type FeishuBotMembership,
+	type FeishuBotMembershipAction,
+	type FeishuBotMembershipEvent,
+	type FeishuBotMembershipHandler,
 	type FeishuChannelOptions,
+	type FeishuConversation,
 	type FeishuContextMessage,
 	type FeishuContextRef,
 	type FeishuContextResult,
