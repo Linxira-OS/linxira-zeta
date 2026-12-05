@@ -67,6 +67,28 @@ describe("readLines", () => {
 		const dec = new TextDecoder();
 		expect(lines.map(line => dec.decode(line))).toEqual(["hello", "world"]);
 	});
+
+	it("drops an over-long reassembled line and resumes at the next newline", async () => {
+		const readable = new ReadableStream<Uint8Array>({
+			start(controller) {
+				for (const chunk of ["abc", "def\nnext\n"]) {
+					controller.enqueue(encoder.encode(chunk));
+				}
+				controller.close();
+			},
+		});
+		const reported: number[] = [];
+
+		const lines = await collectAsync(
+			readLines(readable, undefined, {
+				maxLineBytes: 5,
+				onLineTooLong: maxLineBytes => reported.push(maxLineBytes),
+			}),
+		);
+		const dec = new TextDecoder();
+		expect(lines.map(line => dec.decode(line))).toEqual(["next"]);
+		expect(reported).toEqual([5]);
+	});
 });
 
 describe("abortableSource (via readLines)", () => {

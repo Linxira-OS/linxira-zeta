@@ -1,10 +1,10 @@
-import { afterEach, expect, it, mock, spyOn } from "bun:test";
+import { afterEach, expect, it, mock, spyOn, vi } from "bun:test";
 import * as fs from "node:fs";
 import * as path from "node:path";
 import { Writable } from "node:stream";
 import { TempDir } from "@linxiraos/pi-utils";
 import { RpcFrameDecoder, RpcFrameEncoder } from "../src/modes/rpc/rpc-frame";
-import { RpcOutputWriter } from "../src/modes/rpc/rpc-output";
+import { MAX_RPC_OUTPUT_SPOOL_BYTES, RPC_OUTPUT_CLOSE_STALL_MS, RpcOutputWriter } from "../src/modes/rpc/rpc-output";
 
 afterEach(() => {
 	mock.restore();
@@ -155,3 +155,78 @@ it("reports a truncated spool during delivery instead of completing a partial pr
 	expect(await Bun.file(dir.join("output")).exists()).toBe(false);
 	sink.destroy();
 });
+
+it("fails and removes the spool when backpressured output exceeds the spool cap", async () => {
+	await using dir = await TempDir.create("@rpc-output-cap-");
+	spyOn(TempDir, "createSync").mockReturnValue(dir);
+	const sink = new Writable({ highWaterMark: 1, write() {} });
+	const failures: Error[] = [];
+	const writer = new RpcOutputWriter(sink, error => failures.push(error));
+	writer.write(["first\n", "pending\n"]);
+	const chunk = "x".repeat(1024 * 1024);
+	const chunks = Math.ceil(MAX_RPC_OUTPUT_SPOOL_BYTES / chunk.length);
+	for (let written = 0; written < chunks; written++) writer.write([chunk]);
+	expect(failures).toHaveLength(1);
+	expect(failures[0]!.message).toContain("spool exceeded");
+	await expect(writer.close()).rejects.toThrow("spool exceeded");
+	expect(await Bun.file(dir.join("output")).exists()).toBe(false);
+	sink.destroy();
+}, 30_000);
+
+it("fails close after the stall timeout without write progress", async () => {
+	await using dir = await TempDir.create("@rpc-output-stall-");
+	spyOn(TempDir, "createSync").mockReturnValue(dir);
+	const sink = new Writable({ highWaterMark: 1, write() {} });
+	const failures: Error[] = [];
+	const writer = new RpcOutputWriter(sink, error => failures.push(error));
+	writer.write(["first\n", "pending\n"]);
+	vi.useFakeTimers();
+	try {
+		const closed = writer.close().then(
+			() => undefined,
+			(error: unknown) => error as Error,
+		);
+		vi.advanceTimersByTime(RPC_OUTPUT_CLOSE_STALL_MS - 1);
+		await Promise.resolve();
+		expect(failures).toHaveLength(0);
+		vi.advanceTimersByTime(1);
+		const error = await closed;
+		if (!(error instanceof Error)) throw new Error("expected close to reject");
+		expect(error.message).toContain("no write progress");
+		expect(failures.map(failure => failure.message)).toEqual([error.message]);
+		expect(await Bun.file(dir.join("output")).exists()).toBe(false);
+	} finally {
+		vi.useRealTimers();
+		sink.destroy();
+	}
+}, 30_000);
+
+it("restarts the close stall timeout whenever a pending write completes", async () => {
+	const callbacks: Array<(error?: Error | null) => void> = [];
+	const sink = new Writable({ highWaterMark: 1024, write() {} });
+	// Take over write() so both chunks stay pending without a real stream queue.
+	sink.write = ((_chunk: unknown, encodingOrCallback: unknown, callback?: (error?: Error | null) => void) => {
+		const done =
+			typeof encodingOrCallback === "function" ? (encodingOrCallback as (error?: Error | null) => void) : callback;
+		if (done) callbacks.push(done);
+		return true;
+	}) as typeof sink.write;
+	const failures: Error[] = [];
+	const writer = new RpcOutputWriter(sink, error => failures.push(error));
+	writer.write(["first\n", "second\n"]);
+	vi.useFakeTimers();
+	try {
+		const closed = writer.close();
+		vi.advanceTimersByTime(RPC_OUTPUT_CLOSE_STALL_MS - 1_000);
+		callbacks[0]!();
+		expect(failures).toHaveLength(0);
+		vi.advanceTimersByTime(RPC_OUTPUT_CLOSE_STALL_MS - 1_000);
+		expect(failures).toHaveLength(0);
+		callbacks[1]!();
+		await closed;
+		expect(failures).toHaveLength(0);
+	} finally {
+		vi.useRealTimers();
+		sink.destroy();
+	}
+}, 30_000);
