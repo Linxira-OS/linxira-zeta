@@ -1867,7 +1867,9 @@ export class BashTool implements AgentTool<BashToolSchema, BashToolDetails> {
 		// transcript draws the new ones. A backgrounded job's frames carry none: the call's result already did.
 		// Every frame of a live run carries its latest trace and its tool command dispatches so far.
 		const withReplies = (details: BashProgressDetails): BashProgressDetails => {
-			const withTrace = liveTrace && details.trace === undefined ? { ...details, trace: liveTrace } : details;
+			// Progress frames show the live trace with expanded values; only the final
+			// result (built separately) carries the redacted persisted copy.
+			const withTrace = liveTrace ? { ...details, trace: liveTrace } : details;
 			const withCommands = { ...withTrace, ...toolCommandRecorder.details() };
 			return !backgrounded && replies.length > 0 ? { ...withCommands, replies: [...replies] } : withCommands;
 		};
@@ -1994,7 +1996,6 @@ export class BashTool implements AgentTool<BashToolSchema, BashToolDetails> {
 						},
 					}).finally(() => {
 						pids = NO_PIDS;
-						liveTrace = undefined;
 						outputTap.close();
 						// The result that follows carries the job's last output, matches included.
 						notifier?.stop();

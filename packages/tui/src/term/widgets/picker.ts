@@ -63,8 +63,10 @@ export function pickerStep(node: UiNode, delta: number, options?: { wrap?: boole
 }
 
 function select(node: UiNode, id: string | undefined, cx: WidgetContext): boolean {
+	// An empty picker has nothing to select; let the wrapper/page handle the key.
+	if (id === undefined) return false;
 	const props = node.props() as TspPickerProps;
-	if (id !== undefined && id !== props.selected) cx.emit({ type: "select", key: cx.keypath, item: id });
+	if (id !== props.selected) cx.emit({ type: "select", key: cx.keypath, item: id });
 	return true;
 }
 

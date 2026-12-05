@@ -309,14 +309,15 @@ describe("vibe worker goal", () => {
 		const active = tools.map(tool => tool.name);
 		expect(BUILTIN_TOOL_NAMES).toEqual(expect.arrayContaining(["time", "calendar", "board"]));
 		expect(active).toContain("time");
-		// Calendar and board are registered discoverable tools: a worker can reach
-		// them through the tool-command surface whenever bash is active.
+		// Calendar is a registered discoverable tool; board stays off outside
+		// Team mode, so a vibe worker must not inherit it.
 		const registered = new Set([
 			...active,
 			...(toolSession.toolRegistry?.keys() ?? []),
 			...(toolSession.toolCommands?.mountedNames ?? []),
 		]);
-		expect([...registered]).toEqual(expect.arrayContaining(["calendar", "board"]));
+		expect([...registered]).toEqual(expect.arrayContaining(["calendar", "time"]));
+		expect([...registered]).not.toContain("board");
 		// Worker sessions must not inherit main-only control tools.
 		expect(active).not.toContain("goal");
 		expect(active.some(name => name.startsWith("vibe_"))).toBe(false);

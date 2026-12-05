@@ -104,6 +104,15 @@ function isStaleSessionError(error: unknown): error is MCPTransportError {
 	);
 }
 
+/** A redeployed HTTP server can answer a held session with 404/502/503; the next attempt must start a new session. */
+function isRestartedServerError(error: unknown): error is MCPTransportError {
+	return (
+		error instanceof MCPTransportError &&
+		error.failure === "http_status" &&
+		(error.code === 404 || error.code === 502 || error.code === 503)
+	);
+}
+
 type MCPToolArgs = NonNullable<MCPToolCallParams["arguments"]>;
 
 function normalizeToolArgs(value: unknown): MCPToolArgs {
@@ -923,7 +932,7 @@ export class MCPTool implements CustomTool<TSchema, MCPToolDetails> {
 		} catch (error) {
 			rethrowIfAborted(error, signal);
 			if (this.reconnect && isRetriableConnectionError(error)) {
-				const staleSession = isStaleSessionError(error) && !error.retryable;
+				const staleSession = isRestartedServerError(error) || (isStaleSessionError(error) && !error.retryable);
 				const outcome = await reconnectWithAbort(this.reconnect, signal, { staleSession });
 				// A reconnect that reached the server and failed knows why (e.g. an
 				// HTTP 503 while it redeploys); that diagnostic is more useful than
