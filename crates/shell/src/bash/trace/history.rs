@@ -4,10 +4,10 @@
 use std::collections::{HashMap, VecDeque};
 
 use bstr::BString;
-use serde::{Deserialize, Serialize};
+use serde::{Deserialize, Serialize, Serializer};
 use xutf::{DecodeError, Incomplete, REPLACEMENT_CHARACTER};
 
-use super::{ARG_ITEMS, cut};
+use super::{ARG_ITEMS, cut, redact};
 use crate::bash::{
 	event::{AssignScope, Construct, Event, EventData, RedirInfo, ResolvedKind},
 	ids::{CmdTag, Vpid},
@@ -120,7 +120,7 @@ pub struct OutputContributor {
 }
 
 /// Owned, bounded copies of semantic event payloads.
-#[derive(Clone, Debug, Serialize, Deserialize)]
+#[derive(Clone, Debug, Deserialize)]
 #[serde(tag = "kind")]
 pub enum HistoryData {
 	/// Run entered.
@@ -131,9 +131,7 @@ pub enum HistoryData {
 	CmdStart,
 	/// Expanded simple command.
 	CmdExpanded {
-		#[serde(serialize_with = "text::list")]
 		argv:     Vec<BString>,
-		#[serde(serialize_with = "text::pairs")]
 		assigns:  Vec<(BString, BString)>,
 		resolved: ResolvedKind,
 		redirs:   Vec<RedirInfo>,
@@ -145,62 +143,156 @@ pub enum HistoryData {
 	/// Branch decision.
 	Branch { construct: Construct, taken: bool, status: i32 },
 	/// Loop iteration and loop variable.
-	IterStart {
-		iteration: u32,
-		#[serde(serialize_with = "text::bytes")]
-		name:      BString,
-		#[serde(serialize_with = "text::bytes")]
-		value:     BString,
-	},
+	IterStart { iteration: u32, name: BString, value: BString },
 	/// Loop completed.
 	LoopEnd { iterations: u32 },
 	/// Background job entered.
 	Background { pid: u32 },
 	/// Function entered.
-	FuncEnter {
-		#[serde(serialize_with = "text::bytes")]
-		name: BString,
-		#[serde(serialize_with = "text::list")]
-		argv: Vec<BString>,
-	},
+	FuncEnter { name: BString, argv: Vec<BString> },
 	/// Function returned.
-	FuncExit {
-		#[serde(serialize_with = "text::bytes")]
-		name:   BString,
-		status: i32,
-	},
+	FuncExit { name: BString, status: i32 },
 	/// Variable assignment, with the engine's truncation metadata and scope.
-	Assign {
-		#[serde(serialize_with = "text::bytes")]
-		name:     BString,
-		#[serde(serialize_with = "text::bytes")]
-		value:    BString,
-		full_len: usize,
-		scope:    AssignScope,
-	},
+	Assign { name: BString, value: BString, full_len: usize, scope: AssignScope },
 	/// Successfully forwarded visible output.
 	Output {
-		#[serde(serialize_with = "text::bytes")]
 		text:         BString,
 		fd:           i32,
 		#[serde(default, skip_serializing_if = "Vec::is_empty")]
 		contributors: Vec<OutputContributor>,
 	},
 	/// Engine diagnostic.
-	Diag {
-		#[serde(serialize_with = "text::bytes")]
-		text: BString,
-	},
+	Diag { text: BString },
 	/// Explicit shell exit.
 	Exit { status: i32 },
 	/// Errexit termination.
 	ErrExit { status: i32 },
 	/// External process started.
+	Spawn { pid: u32, argv: Vec<BString> },
+}
+
+/// Serialization form of [`HistoryData`]: identical fields and `kind` tag,
+/// with expanded secret-shaped values redacted.
+#[derive(Serialize)]
+#[serde(tag = "kind")]
+enum HistoryDataView<'a> {
+	RunStart,
+	RunEnd {
+		status: i32,
+	},
+	CmdStart,
+	CmdExpanded {
+		argv:     redact::Argv<'a>,
+		assigns:  redact::Assigns<'a>,
+		resolved: &'a ResolvedKind,
+		redirs:   &'a Vec<RedirInfo>,
+	},
+	CmdEnd {
+		status:     i32,
+		dur_ns:     u64,
+		pipestatus: &'a Vec<i32>,
+	},
+	Pipeline,
+	Branch {
+		construct: &'a Construct,
+		taken:     bool,
+		status:    i32,
+	},
+	IterStart {
+		iteration: u32,
+		name:      text::Text<'a>,
+		value:     redact::NamedValue<'a>,
+	},
+	LoopEnd {
+		iterations: u32,
+	},
+	Background {
+		pid: u32,
+	},
+	FuncEnter {
+		name: text::Text<'a>,
+		argv: redact::Argv<'a>,
+	},
+	FuncExit {
+		name:   text::Text<'a>,
+		status: i32,
+	},
+	Assign {
+		name:     text::Text<'a>,
+		value:    redact::NamedValue<'a>,
+		full_len: usize,
+		scope:    &'a AssignScope,
+	},
+	Output {
+		text:         text::Text<'a>,
+		fd:           i32,
+		#[serde(skip_serializing_if = "Vec::is_empty")]
+		contributors: &'a Vec<OutputContributor>,
+	},
+	Diag {
+		text: text::Text<'a>,
+	},
+	Exit {
+		status: i32,
+	},
+	ErrExit {
+		status: i32,
+	},
 	Spawn {
 		pid:  u32,
-		#[serde(serialize_with = "text::list")]
-		argv: Vec<BString>,
+		argv: redact::Argv<'a>,
 	},
+}
+
+impl Serialize for HistoryData {
+	fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+		use HistoryData::*;
+		let view = match self {
+			RunStart => HistoryDataView::RunStart,
+			RunEnd { status } => HistoryDataView::RunEnd { status: *status },
+			CmdStart => HistoryDataView::CmdStart,
+			CmdExpanded { argv, assigns, resolved, redirs } => HistoryDataView::CmdExpanded {
+				argv: redact::Argv(argv),
+				assigns: redact::Assigns(assigns),
+				resolved,
+				redirs,
+			},
+			CmdEnd { status, dur_ns, pipestatus } => {
+				HistoryDataView::CmdEnd { status: *status, dur_ns: *dur_ns, pipestatus }
+			},
+			Pipeline => HistoryDataView::Pipeline,
+			Branch { construct, taken, status } => {
+				HistoryDataView::Branch { construct, taken: *taken, status: *status }
+			},
+			IterStart { iteration, name, value } => HistoryDataView::IterStart {
+				iteration: *iteration,
+				name:      text::Text(name),
+				value:     redact::NamedValue { name, value },
+			},
+			LoopEnd { iterations } => HistoryDataView::LoopEnd { iterations: *iterations },
+			Background { pid } => HistoryDataView::Background { pid: *pid },
+			FuncEnter { name, argv } => {
+				HistoryDataView::FuncEnter { name: text::Text(name), argv: redact::Argv(argv) }
+			},
+			FuncExit { name, status } => {
+				HistoryDataView::FuncExit { name: text::Text(name), status: *status }
+			},
+			Assign { name, value, full_len, scope } => HistoryDataView::Assign {
+				name: text::Text(name),
+				value: redact::NamedValue { name, value },
+				full_len: *full_len,
+				scope,
+			},
+			Output { text, fd, contributors } => {
+				HistoryDataView::Output { text: text::Text(text), fd: *fd, contributors }
+			},
+			Diag { text } => HistoryDataView::Diag { text: text::Text(text) },
+			Exit { status } => HistoryDataView::Exit { status: *status },
+			ErrExit { status } => HistoryDataView::ErrExit { status: *status },
+			Spawn { pid, argv } => HistoryDataView::Spawn { pid: *pid, argv: redact::Argv(argv) },
+		};
+		view.serialize(serializer)
+	}
 }
 
 impl HistoryData {

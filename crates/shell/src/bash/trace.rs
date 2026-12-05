@@ -14,6 +14,7 @@
 
 pub mod history;
 mod nodes;
+mod redact;
 pub mod syntax;
 pub mod viz;
 
@@ -97,14 +98,16 @@ pub struct Node {
 	/// Run clock at the last `CmdStart`.
 	#[serde(skip_serializing_if = "Option::is_none")]
 	pub at:      Option<u64>,
-	/// Last `CmdExpanded` argv (truncated).
-	#[serde(skip_serializing_if = "Vec::is_empty", serialize_with = "text::list")]
+	/// Last `CmdExpanded` argv (truncated; secret-shaped values redacted on
+	/// serialization).
+	#[serde(skip_serializing_if = "Vec::is_empty", serialize_with = "redact::argv")]
 	pub argv:    Vec<BString>,
 	/// Full argument count when `argv` was cut.
 	#[serde(skip_serializing_if = "Option::is_none")]
 	pub argc:    Option<u32>,
-	/// Last `CmdExpanded` assignments (truncated).
-	#[serde(skip_serializing_if = "Vec::is_empty", serialize_with = "text::pairs")]
+	/// Last `CmdExpanded` assignments (truncated; secret-named values
+	/// redacted on serialization).
+	#[serde(skip_serializing_if = "Vec::is_empty", serialize_with = "redact::env")]
 	pub env:     Vec<(BString, BString)>,
 	/// Last `CmdExpanded` resolution.
 	#[serde(skip_serializing_if = "Option::is_none")]
