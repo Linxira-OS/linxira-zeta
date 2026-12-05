@@ -1,4 +1,5 @@
 import { readLines } from "@linxiraos/pi-utils";
+import { MAX_RPC_REASSEMBLED_BYTES } from "./rpc-frame";
 
 /**
  * Claims Bun's singleton stdin reader immediately and exposes a separately readable stream.
@@ -48,16 +49,29 @@ export function claimRpcInput(): ReadableStream<Uint8Array> {
 
 /**
  * Parses newline-delimited RPC input without letting one malformed line stop
- * subsequent protocol frames.
+ * subsequent protocol frames. A line may hold at most
+ * {@link MAX_RPC_REASSEMBLED_BYTES} bytes; longer lines are reported and
+ * discarded without being retained. Bytes must be valid UTF-8.
  */
 export async function readRpcInputFrames(
 	input: ReadableStream<Uint8Array>,
 	onFrame: (frame: unknown) => void,
 	onParseError: (message: string) => void,
 ): Promise<void> {
-	const decoder = new TextDecoder();
-	for await (const line of readLines(input)) {
-		const text = decoder.decode(line).trim();
+	const decoder = new TextDecoder("utf-8", { fatal: true });
+	const lines = readLines(input, undefined, {
+		maxLineBytes: MAX_RPC_REASSEMBLED_BYTES,
+		onLineTooLong: () =>
+			onParseError(`Failed to parse command: line too long (exceeds ${MAX_RPC_REASSEMBLED_BYTES} bytes)`),
+	});
+	for await (const line of lines) {
+		let text: string;
+		try {
+			text = decoder.decode(line).trim();
+		} catch {
+			onParseError("Failed to parse command: input is not valid UTF-8");
+			continue;
+		}
 		if (!text) continue;
 		let parsed: unknown;
 		try {
