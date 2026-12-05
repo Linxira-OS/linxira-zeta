@@ -1256,3 +1256,49 @@ async fn a_script_its_command_ran_is_one_frame_under_that_command() {
 		assert_eq!(live, restored, "{script}");
 	}
 }
+
+/// Persisted snapshots keep the command shape and ordinary arguments but no
+/// expanded secret-shaped argv/env values; presentation still has them.
+#[test]
+fn persisted_snapshot_redacts_expanded_secret_values_but_keeps_command_shape() {
+	let (trace, _) = run_native_shell(
+		"API_TOKEN=topsecret123 : -H 'Authorization: Bearer topsecret123' --password=hunter2 https://example.test\nDB_PASSWORD=hunter3",
+	);
+	let saved = trace.snapshot_json();
+	let snapshot: Value = serde_json::from_str(&saved).unwrap();
+	let mut observed = Vec::new();
+	for unit in snapshot["units"].as_array().unwrap() {
+		for node in unit["nodes"].as_array().unwrap() {
+			for key in ["argv", "env"] {
+				if let Some(items) = node[key].as_array() {
+					observed.extend(items.iter().map(Value::to_string));
+				}
+			}
+		}
+	}
+	for event in snapshot["history"].as_array().unwrap() {
+		for key in ["argv", "assigns"] {
+			if let Some(items) = event[key].as_array() {
+				observed.extend(items.iter().map(Value::to_string));
+			}
+		}
+		for key in ["name", "value"] {
+			if let Some(item) = event.get(key) {
+				observed.push(item.to_string());
+			}
+		}
+	}
+	let observed = observed.join("\n");
+	for secret in ["topsecret123", "hunter2", "hunter3"] {
+		assert!(!observed.contains(secret), "persisted secret {secret}: {observed}");
+	}
+	for kept in
+		["Authorization", "--password=***", "API_TOKEN", "DB_PASSWORD", "https://example.test"]
+	{
+		assert!(observed.contains(kept), "missing command shape {kept}: {observed}");
+	}
+	// The live presentation keeps the expanded values.
+	let presented = present(&trace, &Options::default()).to_string();
+	assert!(presented.contains("topsecret123"), "live presentation lost the value");
+	assert!(presented.contains("hunter2"), "live presentation lost the value");
+}

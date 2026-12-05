@@ -8,6 +8,8 @@ use std::{
 	collections::HashSet,
 	fmt::{NumBuffer, Write as _},
 	path::Path,
+	sync::atomic::{AtomicU64, Ordering},
+	time::{SystemTime, UNIX_EPOCH},
 };
 
 use serde_json::{Map, Value};
@@ -29,6 +31,336 @@ pub enum NotebookError {
 		 [code] cell:0\", \"# %% [markdown] cell:0\", or \"# %% [raw] cell:0\"."
 	)]
 	InvalidEditableText { display: String },
+}
+
+/// A JSON value that keeps each number's exact source lexeme. Notebook
+/// serialization must not round untouched metadata through `f64`.
+#[derive(Clone, Debug, PartialEq)]
+enum RawJson {
+	Null,
+	Bool(bool),
+	Number(String),
+	String(String),
+	Array(Vec<RawJson>),
+	Object(Vec<(String, RawJson)>),
+}
+
+impl RawJson {
+	fn as_object(&self) -> Option<&[(String, RawJson)]> {
+		match self {
+			Self::Object(entries) => Some(entries),
+			_ => None,
+		}
+	}
+
+	fn as_array(&self) -> Option<&[RawJson]> {
+		match self {
+			Self::Array(values) => Some(values),
+			_ => None,
+		}
+	}
+
+	fn as_str(&self) -> Option<&str> {
+		match self {
+			Self::String(value) => Some(value),
+			_ => None,
+		}
+	}
+
+	fn as_u64(&self) -> Option<u64> {
+		match self {
+			Self::Number(lexeme) => lexeme.parse().ok(),
+			_ => None,
+		}
+	}
+}
+
+fn object_get<'a>(entries: &'a [(String, RawJson)], key: &str) -> Option<&'a RawJson> {
+	entries
+		.iter()
+		.find(|(name, _)| name == key)
+		.map(|(_, value)| value)
+}
+
+fn object_insert(entries: &mut Vec<(String, RawJson)>, key: &str, value: RawJson) {
+	if let Some((_, slot)) = entries.iter_mut().find(|(name, _)| name == key) {
+		*slot = value;
+	} else {
+		entries.push((key.to_owned(), value));
+	}
+}
+
+fn object_remove(entries: &mut Vec<(String, RawJson)>, key: &str) {
+	entries.retain(|(name, _)| name != key);
+}
+
+/// Maximum JSON nesting accepted while parsing, guarding against stack
+/// exhaustion on hostile input.
+const MAX_JSON_DEPTH: usize = 128;
+
+/// Minimal JSON parser that records number lexemes instead of converting
+/// them to `f64`.
+struct JsonParser<'a> {
+	input: &'a str,
+	bytes: &'a [u8],
+	pos:   usize,
+	depth: usize,
+}
+
+impl<'a> JsonParser<'a> {
+	fn parse(input: &'a str) -> Result<RawJson, ()> {
+		let mut parser = Self { input, bytes: input.as_bytes(), pos: 0, depth: 0 };
+		let value = parser.value()?;
+		parser.skip_whitespace();
+		if parser.pos != parser.bytes.len() {
+			return Err(());
+		}
+		Ok(value)
+	}
+
+	fn peek(&self) -> Option<u8> {
+		self.bytes.get(self.pos).copied()
+	}
+
+	fn skip_whitespace(&mut self) {
+		while matches!(self.peek(), Some(b' ' | b'\t' | b'\n' | b'\r')) {
+			self.pos += 1;
+		}
+	}
+
+	fn value(&mut self) -> Result<RawJson, ()> {
+		self.skip_whitespace();
+		match self.peek().ok_or(())? {
+			b'n' => self.literal(b"null", RawJson::Null),
+			b't' => self.literal(b"true", RawJson::Bool(true)),
+			b'f' => self.literal(b"false", RawJson::Bool(false)),
+			b'"' => self.string().map(RawJson::String),
+			b'[' => self.array(),
+			b'{' => self.object(),
+			b'-' | b'0'..=b'9' => self.number(),
+			_ => Err(()),
+		}
+	}
+
+	fn literal(&mut self, literal: &[u8], value: RawJson) -> Result<RawJson, ()> {
+		if self.bytes[self.pos..].starts_with(literal) {
+			self.pos += literal.len();
+			Ok(value)
+		} else {
+			Err(())
+		}
+	}
+
+	fn array(&mut self) -> Result<RawJson, ()> {
+		self.pos += 1;
+		self.depth += 1;
+		if self.depth > MAX_JSON_DEPTH {
+			return Err(());
+		}
+		let mut values = Vec::new();
+		self.skip_whitespace();
+		if self.peek() == Some(b']') {
+			self.pos += 1;
+			self.depth -= 1;
+			return Ok(RawJson::Array(values));
+		}
+		loop {
+			values.push(self.value()?);
+			self.skip_whitespace();
+			match self.peek() {
+				Some(b',') => self.pos += 1,
+				Some(b']') => {
+					self.pos += 1;
+					break;
+				},
+				_ => return Err(()),
+			}
+		}
+		self.depth -= 1;
+		Ok(RawJson::Array(values))
+	}
+
+	fn object(&mut self) -> Result<RawJson, ()> {
+		self.pos += 1;
+		self.depth += 1;
+		if self.depth > MAX_JSON_DEPTH {
+			return Err(());
+		}
+		let mut entries: Vec<(String, RawJson)> = Vec::new();
+		self.skip_whitespace();
+		if self.peek() == Some(b'}') {
+			self.pos += 1;
+			self.depth -= 1;
+			return Ok(RawJson::Object(entries));
+		}
+		loop {
+			self.skip_whitespace();
+			if self.peek() != Some(b'"') {
+				return Err(());
+			}
+			let key = self.string()?;
+			self.skip_whitespace();
+			if self.peek() != Some(b':') {
+				return Err(());
+			}
+			self.pos += 1;
+			let value = self.value()?;
+			object_insert(&mut entries, &key, value);
+			self.skip_whitespace();
+			match self.peek() {
+				Some(b',') => self.pos += 1,
+				Some(b'}') => {
+					self.pos += 1;
+					break;
+				},
+				_ => return Err(()),
+			}
+		}
+		self.depth -= 1;
+		Ok(RawJson::Object(entries))
+	}
+
+	fn string(&mut self) -> Result<String, ()> {
+		self.pos += 1;
+		let mut output = String::new();
+		loop {
+			let byte = self.peek().ok_or(())?;
+			match byte {
+				b'"' => {
+					self.pos += 1;
+					return Ok(output);
+				},
+				b'\\' => {
+					self.pos += 1;
+					let escape = self.peek().ok_or(())?;
+					self.pos += 1;
+					match escape {
+						b'"' => output.push('"'),
+						b'\\' => output.push('\\'),
+						b'/' => output.push('/'),
+						b'b' => output.push('\u{0008}'),
+						b'f' => output.push('\u{000c}'),
+						b'n' => output.push('\n'),
+						b'r' => output.push('\r'),
+						b't' => output.push('\t'),
+						b'u' => {
+							let code = self.hex4()?;
+							let scalar = if (0xd800..=0xdbff).contains(&code) {
+								if self.bytes.get(self.pos) != Some(&b'\\')
+									|| self.bytes.get(self.pos + 1) != Some(&b'u')
+								{
+									return Err(());
+								}
+								self.pos += 2;
+								let low = self.hex4()?;
+								if !(0xdc00..=0xdfff).contains(&low) {
+									return Err(());
+								}
+								0x1_0000 + ((u32::from(code) - 0xd800) << 10) + (u32::from(low) - 0xdc00)
+							} else if (0xdc00..=0xdfff).contains(&code) {
+								return Err(());
+							} else {
+								u32::from(code)
+							};
+							output.push(char::from_u32(scalar).ok_or(())?);
+						},
+						_ => return Err(()),
+					}
+				},
+				0x00..=0x1f => return Err(()),
+				0x20..=0x7f => {
+					output.push(char::from(byte));
+					self.pos += 1;
+				},
+				_ => {
+					let character = self.input[self.pos..].chars().next().ok_or(())?;
+					output.push(character);
+					self.pos += character.len_utf8();
+				},
+			}
+		}
+	}
+
+	fn hex4(&mut self) -> Result<u16, ()> {
+		let mut value = 0u16;
+		for _ in 0..4 {
+			let digit = char::from(self.peek().ok_or(())?).to_digit(16).ok_or(())?;
+			value = value * 16 + u16::try_from(digit).expect("hex digit");
+			self.pos += 1;
+		}
+		Ok(value)
+	}
+
+	fn number(&mut self) -> Result<RawJson, ()> {
+		let start = self.pos;
+		if self.peek() == Some(b'-') {
+			self.pos += 1;
+		}
+		match self.peek() {
+			Some(b'0') => self.pos += 1,
+			Some(b'1'..=b'9') => {
+				self.pos += 1;
+				while matches!(self.peek(), Some(b'0'..=b'9')) {
+					self.pos += 1;
+				}
+			},
+			_ => return Err(()),
+		}
+		if self.peek() == Some(b'.') {
+			self.pos += 1;
+			if !matches!(self.peek(), Some(b'0'..=b'9')) {
+				return Err(());
+			}
+			while matches!(self.peek(), Some(b'0'..=b'9')) {
+				self.pos += 1;
+			}
+		}
+		if matches!(self.peek(), Some(b'e' | b'E')) {
+			self.pos += 1;
+			if matches!(self.peek(), Some(b'+' | b'-')) {
+				self.pos += 1;
+			}
+			if !matches!(self.peek(), Some(b'0'..=b'9')) {
+				return Err(());
+			}
+			while matches!(self.peek(), Some(b'0'..=b'9')) {
+				self.pos += 1;
+			}
+		}
+		Ok(RawJson::Number(self.input[start..self.pos].to_owned()))
+	}
+}
+
+fn raw_json_from_value(value: &Value) -> RawJson {
+	match value {
+		Value::Null => RawJson::Null,
+		Value::Bool(value) => RawJson::Bool(*value),
+		Value::Number(number) => RawJson::Number(js_number_to_string(number)),
+		Value::String(value) => RawJson::String(value.clone()),
+		Value::Array(values) => RawJson::Array(values.iter().map(raw_json_from_value).collect()),
+		Value::Object(entries) => RawJson::Object(
+			entries
+				.iter()
+				.map(|(key, value)| (key.clone(), raw_json_from_value(value)))
+				.collect(),
+		),
+	}
+}
+
+fn raw_json_to_value(value: &RawJson) -> Value {
+	match value {
+		RawJson::Null => Value::Null,
+		RawJson::Bool(value) => Value::Bool(*value),
+		RawJson::Number(lexeme) => serde_json::from_str(lexeme).expect("JSON number lexeme"),
+		RawJson::String(value) => Value::String(value.clone()),
+		RawJson::Array(values) => Value::Array(values.iter().map(raw_json_to_value).collect()),
+		RawJson::Object(entries) => Value::Object(
+			entries
+				.iter()
+				.map(|(key, value)| (key.clone(), raw_json_to_value(value)))
+				.collect(),
+		),
+	}
 }
 
 /// A cell type supported by the editable notebook projection.
@@ -242,50 +574,118 @@ pub fn parse_notebook_editable_text(
 	Ok(cells)
 }
 
-/// Create a new nbformat cell with default metadata and code-cell state.
-pub fn create_notebook_cell(cell_type: NotebookCellType, source: &str) -> Value {
-	let mut cell = Map::new();
-	cell.insert("cell_type".into(), Value::String(cell_type.as_str().into()));
-	cell.insert("metadata".into(), Value::Object(Map::new()));
-	cell.insert(
-		"source".into(),
-		Value::Array(
-			split_notebook_source(source)
-				.into_iter()
-				.map(Value::String)
-				.collect(),
-		),
-	);
-	if cell_type == NotebookCellType::Code {
-		cell.insert("execution_count".into(), Value::Null);
-		cell.insert("outputs".into(), Value::Array(Vec::new()));
+/// Create a new raw nbformat cell with default metadata and code-cell state.
+/// `id` is present only when the notebook's format requires cell ids.
+fn create_raw_cell(cell_type: NotebookCellType, source: &str, id: Option<&str>) -> RawJson {
+	let mut cell = Vec::new();
+	object_insert(&mut cell, "cell_type", RawJson::String(cell_type.as_str().into()));
+	if let Some(id) = id {
+		object_insert(&mut cell, "id", RawJson::String(id.into()));
 	}
-	Value::Object(cell)
+	object_insert(&mut cell, "metadata", RawJson::Object(Vec::new()));
+	object_insert(&mut cell, "source", source_to_raw(source));
+	if cell_type == NotebookCellType::Code {
+		object_insert(&mut cell, "execution_count", RawJson::Null);
+		object_insert(&mut cell, "outputs", RawJson::Array(Vec::new()));
+	}
+	RawJson::Object(cell)
 }
 
-/// Create an empty nbformat 4.5 notebook document.
-pub fn create_empty_notebook() -> Value {
-	let mut notebook = Map::new();
-	notebook.insert("cells".into(), Value::Array(Vec::new()));
-	notebook.insert("metadata".into(), Value::Object(Map::new()));
-	notebook.insert("nbformat".into(), Value::from(4));
-	notebook.insert("nbformat_minor".into(), Value::from(5));
-	Value::Object(notebook)
+fn source_to_raw(source: &str) -> RawJson {
+	RawJson::Array(
+		split_notebook_source(source)
+			.into_iter()
+			.map(RawJson::String)
+			.collect(),
+	)
 }
 
-/// Apply editable text to a validated notebook while preserving document and
-/// reused-cell fields and their insertion order.
-pub fn apply_notebook_editable_text(
-	notebook: &Value,
+fn create_empty_raw_notebook() -> RawJson {
+	RawJson::Object(vec![
+		("cells".into(), RawJson::Array(Vec::new())),
+		("metadata".into(), RawJson::Object(Vec::new())),
+		("nbformat".into(), RawJson::Number("4".into())),
+		("nbformat_minor".into(), RawJson::Number("5".into())),
+	])
+}
+
+/// nbformat 4.5 and later require every cell to carry an `id`.
+fn notebook_requires_cell_ids(entries: &[(String, RawJson)]) -> bool {
+	match (
+		object_get(entries, "nbformat").and_then(RawJson::as_u64),
+		object_get(entries, "nbformat_minor").and_then(RawJson::as_u64),
+	) {
+		(Some(major), Some(minor)) => major > 4 || (major == 4 && minor >= 5),
+		_ => false,
+	}
+}
+
+/// Jupyter cell ids are 1-64 characters of `[A-Za-z0-9_-]`; eight lowercase
+/// hex digits match the shape the reference implementation generates.
+fn generate_cell_id(used: &mut HashSet<String>) -> String {
+	loop {
+		let counter = NEXT_CELL_ID.fetch_add(1, Ordering::Relaxed);
+		let seed = SystemTime::now()
+			.duration_since(UNIX_EPOCH)
+			.map_or(0, |elapsed| elapsed.as_nanos() as u64);
+		let mut value = seed ^ counter.wrapping_mul(0x9e37_79b9_7f4a_7c15);
+		value = (value ^ (value >> 30)).wrapping_mul(0xbf58_476d_1ce4_e5b9);
+		value = (value ^ (value >> 27)).wrapping_mul(0x94d0_49bb_1331_11eb);
+		value ^= value >> 31;
+		let id = format!("{:08x}", value as u32);
+		if used.insert(id.clone()) {
+			return id;
+		}
+	}
+}
+
+static NEXT_CELL_ID: AtomicU64 = AtomicU64::new(0);
+
+fn validate_raw_notebook<'a>(
+	value: &'a RawJson,
+	display: &str,
+) -> Result<&'a [(String, RawJson)], NotebookError> {
+	let entries = value
+		.as_object()
+		.ok_or_else(|| NotebookError::NotObject { display: display.to_owned() })?;
+	let cells = object_get(entries, "cells")
+		.and_then(RawJson::as_array)
+		.ok_or_else(|| NotebookError::MissingCells { display: display.to_owned() })?;
+	for (index, cell) in cells.iter().enumerate() {
+		let valid = cell
+			.as_object()
+			.and_then(|cell| object_get(cell, "cell_type"))
+			.and_then(RawJson::as_str)
+			.and_then(NotebookCellType::parse)
+			.is_some();
+		if !valid {
+			return Err(NotebookError::InvalidCell { index, display: display.to_owned() });
+		}
+	}
+	Ok(entries)
+}
+
+fn apply_notebook_editable_text_raw(
+	notebook: &RawJson,
 	text: &str,
 	display: &str,
-) -> Result<Value, NotebookError> {
-	let object = validate_notebook(notebook, display)?;
-	let original_cells = object
-		.get("cells")
-		.and_then(Value::as_array)
+) -> Result<RawJson, NotebookError> {
+	let entries = validate_raw_notebook(notebook, display)?;
+	let original_cells = object_get(entries, "cells")
+		.and_then(RawJson::as_array)
 		.expect("validated cells");
 	let parsed_cells = parse_notebook_editable_text(text, display)?;
+	let requires_ids = notebook_requires_cell_ids(entries);
+	let mut used_ids: HashSet<String> = original_cells
+		.iter()
+		.filter_map(|cell| {
+			cell
+				.as_object()
+				.and_then(|cell| object_get(cell, "id"))
+				.and_then(RawJson::as_str)
+				.map(str::to_owned)
+		})
+		.collect();
 	let mut used_original_cells = HashSet::new();
 	let mut next_cells = Vec::with_capacity(parsed_cells.len());
 
@@ -295,37 +695,44 @@ pub fn apply_notebook_editable_text(
 			.filter(|index| *index < original_cells.len() && used_original_cells.insert(*index))
 			.map(|index| &original_cells[index]);
 		if let Some(original) = original {
-			let mut cell = original.as_object().expect("validated cell").clone();
-			cell.insert("cell_type".into(), Value::String(parsed.cell_type.as_str().into()));
-			cell.insert(
-				"source".into(),
-				Value::Array(
-					split_notebook_source(&parsed.source)
-						.into_iter()
-						.map(Value::String)
-						.collect(),
-				),
-			);
+			let mut cell = original.as_object().expect("validated cell").to_vec();
+			object_insert(&mut cell, "cell_type", RawJson::String(parsed.cell_type.as_str().into()));
+			object_insert(&mut cell, "source", source_to_raw(&parsed.source));
 			if parsed.cell_type == NotebookCellType::Code {
-				if cell.get("execution_count").is_none_or(Value::is_null) {
-					cell.insert("execution_count".into(), Value::Null);
+				if object_get(&cell, "execution_count")
+					.is_none_or(|value| matches!(value, RawJson::Null))
+				{
+					object_insert(&mut cell, "execution_count", RawJson::Null);
 				}
-				if cell.get("outputs").is_none_or(Value::is_null) {
-					cell.insert("outputs".into(), Value::Array(Vec::new()));
+				if object_get(&cell, "outputs").is_none_or(|value| matches!(value, RawJson::Null)) {
+					object_insert(&mut cell, "outputs", RawJson::Array(Vec::new()));
 				}
 			} else {
-				cell.remove("execution_count");
-				cell.remove("outputs");
+				object_remove(&mut cell, "execution_count");
+				object_remove(&mut cell, "outputs");
 			}
-			next_cells.push(Value::Object(cell));
+			next_cells.push(RawJson::Object(cell));
 		} else {
-			next_cells.push(create_notebook_cell(parsed.cell_type, &parsed.source));
+			let id = requires_ids.then(|| generate_cell_id(&mut used_ids));
+			next_cells.push(create_raw_cell(parsed.cell_type, &parsed.source, id.as_deref()));
 		}
 	}
 
-	let mut next_notebook = object.clone();
-	next_notebook.insert("cells".into(), Value::Array(next_cells));
-	Ok(Value::Object(next_notebook))
+	let mut next_notebook = entries.to_vec();
+	object_insert(&mut next_notebook, "cells", RawJson::Array(next_cells));
+	Ok(RawJson::Object(next_notebook))
+}
+
+/// Apply editable text to a validated notebook while preserving document and
+/// reused-cell fields and their insertion order.
+pub fn apply_notebook_editable_text(
+	notebook: &Value,
+	text: &str,
+	display: &str,
+) -> Result<Value, NotebookError> {
+	let notebook = raw_json_from_value(notebook);
+	let next = apply_notebook_editable_text_raw(&notebook, text, display)?;
+	Ok(raw_json_to_value(&next))
 }
 
 /// Apply edited text back onto the original notebook JSON (`None` = the
@@ -339,13 +746,13 @@ pub fn serialize_edited_notebook_text(
 	let notebook = match original_json {
 		Some(json) => {
 			let json = json.strip_prefix('\u{feff}').unwrap_or(json);
-			serde_json::from_str(json)
-				.map_err(|_| NotebookError::InvalidJson { display: display.to_owned() })?
+			JsonParser::parse(json)
+				.map_err(|()| NotebookError::InvalidJson { display: display.to_owned() })?
 		},
-		None => create_empty_notebook(),
+		None => create_empty_raw_notebook(),
 	};
-	let next_notebook = apply_notebook_editable_text(&notebook, text, display)?;
-	Ok(stringify_indent1(&next_notebook))
+	let next_notebook = apply_notebook_editable_text_raw(&notebook, text, display)?;
+	Ok(stringify_indent1_raw(&next_notebook))
 }
 
 fn js_number_to_string(number: &serde_json::Number) -> String {
@@ -442,13 +849,13 @@ fn write_indent(output: &mut String, depth: usize) {
 	output.extend(std::iter::repeat_n(' ', depth));
 }
 
-fn write_json_value(output: &mut String, value: &Value, depth: usize) {
+fn write_raw_json_value(output: &mut String, value: &RawJson, depth: usize) {
 	match value {
-		Value::Null => output.push_str("null"),
-		Value::Bool(value) => output.push_str(if *value { "true" } else { "false" }),
-		Value::Number(value) => output.push_str(&js_number_to_string(value)),
-		Value::String(value) => write_json_string(output, value),
-		Value::Array(values) => {
+		RawJson::Null => output.push_str("null"),
+		RawJson::Bool(value) => output.push_str(if *value { "true" } else { "false" }),
+		RawJson::Number(lexeme) => output.push_str(lexeme),
+		RawJson::String(value) => write_json_string(output, value),
+		RawJson::Array(values) => {
 			if values.is_empty() {
 				output.push_str("[]");
 				return;
@@ -456,7 +863,7 @@ fn write_json_value(output: &mut String, value: &Value, depth: usize) {
 			output.push_str("[\n");
 			for (index, value) in values.iter().enumerate() {
 				write_indent(output, depth + 1);
-				write_json_value(output, value, depth + 1);
+				write_raw_json_value(output, value, depth + 1);
 				if index + 1 != values.len() {
 					output.push(',');
 				}
@@ -465,18 +872,18 @@ fn write_json_value(output: &mut String, value: &Value, depth: usize) {
 			write_indent(output, depth);
 			output.push(']');
 		},
-		Value::Object(values) => {
-			if values.is_empty() {
+		RawJson::Object(entries) => {
+			if entries.is_empty() {
 				output.push_str("{}");
 				return;
 			}
 			output.push_str("{\n");
-			for (index, (key, value)) in values.iter().enumerate() {
+			for (index, (key, value)) in entries.iter().enumerate() {
 				write_indent(output, depth + 1);
 				write_json_string(output, key);
 				output.push_str(": ");
-				write_json_value(output, value, depth + 1);
-				if index + 1 != values.len() {
+				write_raw_json_value(output, value, depth + 1);
+				if index + 1 != entries.len() {
 					output.push(',');
 				}
 				output.push('\n');
@@ -487,11 +894,15 @@ fn write_json_value(output: &mut String, value: &Value, depth: usize) {
 	}
 }
 
+fn stringify_indent1_raw(value: &RawJson) -> String {
+	let mut output = String::new();
+	write_raw_json_value(&mut output, value, 0);
+	output
+}
+
 /// `JSON.stringify(value, null, 1)`-identical serialization.
 pub fn stringify_indent1(value: &Value) -> String {
-	let mut output = String::new();
-	write_json_value(&mut output, value, 0);
-	output
+	stringify_indent1_raw(&raw_json_from_value(value))
 }
 
 #[cfg(test)]
@@ -565,6 +976,72 @@ mod tests {
 		assert_eq!(notebook["cells"][1]["execution_count"], Value::Null);
 		assert_eq!(notebook["cells"][1]["outputs"], serde_json::json!([]));
 		assert_eq!(notebook["cells"][1]["source"], serde_json::json!(["print('new')\n"]));
+		// Reused cells keep exactly the id state the original notebook had.
+		assert!(notebook["cells"][0].get("id").is_none());
+		assert!(notebook["cells"][1].get("id").is_none());
+	}
+
+	fn assert_cell_id(cell: &Value) -> String {
+		let id = cell["id"].as_str().expect("new cell has an id");
+		assert!((1..=64).contains(&id.len()), "id length: {id}");
+		assert!(
+			id.bytes()
+				.all(|byte| byte.is_ascii_alphanumeric() || byte == b'-' || byte == b'_'),
+			"id shape: {id}"
+		);
+		id.to_owned()
+	}
+
+	#[test]
+	fn new_cells_in_nbformat_45_get_unique_ids() {
+		let text = "# %% [markdown]\nFirst\n# %% [code]\nprint('x')\n# %% [raw] cell:99\nThird";
+		let serialized =
+			serialize_edited_notebook_text(Some(MIXED_FIXTURE), text, "mixed.ipynb").unwrap();
+		let notebook: Value = serde_json::from_str(&serialized).unwrap();
+		let cells = notebook["cells"].as_array().unwrap();
+		assert_eq!(cells.len(), 3);
+		let ids = cells.iter().map(assert_cell_id).collect::<Vec<_>>();
+		let unique = ids.iter().collect::<HashSet<_>>();
+		assert_eq!(unique.len(), ids.len(), "cell ids must be unique: {ids:?}");
+	}
+
+	#[test]
+	fn existing_cell_ids_and_older_formats_are_preserved() {
+		let original = r#"{"cells":[{"cell_type":"code","execution_count":3,"id":"keep-me-1234","metadata":{},"outputs":[],"source":["a\n"]}],"metadata":{},"nbformat":4,"nbformat_minor":4}"#;
+		let text = "# %% [code] cell:0\na\n# %% [markdown]\nb";
+		let serialized = serialize_edited_notebook_text(Some(original), text, "old.ipynb").unwrap();
+		let notebook: Value = serde_json::from_str(&serialized).unwrap();
+		assert_eq!(notebook["nbformat_minor"], 4);
+		assert_eq!(notebook["cells"][0]["id"], "keep-me-1234");
+		assert_eq!(notebook["cells"][0]["execution_count"], 3);
+		assert!(notebook["cells"][1].get("id").is_none(), "nbformat 4.4 cells must not gain ids");
+
+		let original_45 = r#"{"cells":[{"cell_type":"markdown","id":"existing-45","metadata":{},"source":["kept\n"]}],"metadata":{},"nbformat":4,"nbformat_minor":5}"#;
+		let text = "# %% [markdown] cell:0\nkept\n# %% [code]\nnew";
+		let serialized =
+			serialize_edited_notebook_text(Some(original_45), text, "new.ipynb").unwrap();
+		let notebook: Value = serde_json::from_str(&serialized).unwrap();
+		assert_eq!(notebook["cells"][0]["id"], "existing-45");
+		let new_id = assert_cell_id(&notebook["cells"][1]);
+		assert_ne!(new_id, "existing-45");
+	}
+
+	#[test]
+	fn high_precision_numeric_metadata_round_trips_lexemes() {
+		let original = r#"{"cells":[{"cell_type":"markdown","id":"precise-1","metadata":{"big":12345678901234567890123456789012345678901234567890,"exp":1.2345678901234567890123456789e+300,"precise":0.123456789012345678901234567890123456789},"source":["keep\n"]}],"metadata":{"ratio":9.87654321098765432109876543210987654321},"nbformat":4,"nbformat_minor":5}"#;
+		let editable = notebook_to_editable_text(original, "precise.ipynb").unwrap();
+		let text = editable.replace("keep", "kept");
+		let serialized =
+			serialize_edited_notebook_text(Some(original), &text, "precise.ipynb").unwrap();
+		for lexeme in [
+			"12345678901234567890123456789012345678901234567890",
+			"1.2345678901234567890123456789e+300",
+			"0.123456789012345678901234567890123456789",
+			"9.87654321098765432109876543210987654321",
+		] {
+			assert!(serialized.contains(lexeme), "lost numeric lexeme {lexeme}: {serialized}");
+		}
+		assert!(serialized.contains("\"kept\\n\""));
 	}
 
 	#[test]
@@ -573,14 +1050,15 @@ mod tests {
 		let text = "# %% [code] cell:0\na\n# %% [raw] cell:0\nb\n# %% [markdown]\nc";
 		let next = apply_notebook_editable_text(&original, text, "mixed.ipynb").unwrap();
 		assert_eq!(next["cells"][0]["execution_count"], 7);
-		assert_eq!(
-			next["cells"][1],
-			serde_json::json!({"cell_type":"raw","metadata":{},"source":["b"]})
-		);
-		assert_eq!(
-			next["cells"][2],
-			serde_json::json!({"cell_type":"markdown","metadata":{},"source":["c"]})
-		);
+		assert_eq!(next["cells"][1]["cell_type"], "raw");
+		assert_eq!(next["cells"][1]["metadata"], serde_json::json!({}));
+		assert_eq!(next["cells"][1]["source"], serde_json::json!(["b"]));
+		assert_eq!(next["cells"][2]["cell_type"], "markdown");
+		assert_eq!(next["cells"][2]["metadata"], serde_json::json!({}));
+		assert_eq!(next["cells"][2]["source"], serde_json::json!(["c"]));
+		let first = assert_cell_id(&next["cells"][1]);
+		let second = assert_cell_id(&next["cells"][2]);
+		assert_ne!(first, second);
 	}
 
 	#[test]
@@ -593,6 +1071,7 @@ mod tests {
 		assert_eq!(notebook["nbformat_minor"], 5);
 		assert_eq!(notebook["cells"][0]["execution_count"], Value::Null);
 		assert_eq!(notebook["cells"][0]["outputs"], serde_json::json!([]));
+		assert_cell_id(&notebook["cells"][0]);
 	}
 
 	#[test]

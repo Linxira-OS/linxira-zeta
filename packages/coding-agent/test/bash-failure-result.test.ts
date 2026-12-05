@@ -5,8 +5,9 @@ import * as path from "node:path";
 import { Settings } from "@linxiraos/zeta/config/settings";
 import type { Skill } from "@linxiraos/zeta/extensibility/skills";
 import type { ToolSession } from "@linxiraos/zeta/tools";
-import { BashTool } from "@linxiraos/zeta/tools/bash";
+import { BashTool, redactPersistedShellTrace } from "@linxiraos/zeta/tools/bash";
 import { formatRawOutputNotice } from "@linxiraos/zeta/tools/output-meta-format";
+import type { ShellTrace } from "@linxiraos/pi-wire";
 import { Shell } from "@linxiraos/pi-natives";
 import { currentTheme } from "@linxiraos/pi-tui/theme/runtime";
 import { toolText } from "./helpers/tool-text";
@@ -43,6 +44,98 @@ describe("BashTool execution results", () => {
 		expect(trace).toBeDefined();
 		expect(JSON.stringify(trace).length).toBeGreaterThan(200_000);
 		expect(trace?.history?.some(event => event.kind === "Output")).toBe(true);
+	});
+
+	it("persists no expanded secret-shaped values in a trace's argv or env", async () => {
+		const trace: ShellTrace = {
+			v: 1,
+			seq: 1,
+			t_ns: 0,
+			script: ': -H "Authorization: Bearer $API_TOKEN" --password="$DB_PASSWORD" https://example.test',
+			units: [
+				{
+					line: 1,
+					nodes: [
+						{
+							k: "simple",
+							lo: 0,
+							hi: 80,
+							state: "ok",
+							argv: [
+								":",
+								"-H",
+								"Authorization: Bearer sk-live-9f8e7d6c",
+								"--password=hunter2",
+								"API_TOKEN=sk-live-9f8e7d6c",
+								"https://example.test",
+							],
+							env: [
+								["API_TOKEN", "sk-live-9f8e7d6c"],
+								["PATH", "/usr/bin"],
+							],
+						},
+					],
+				},
+			],
+			history: [
+				{
+					seq: 1,
+					t_ns: 0,
+					kind: "CmdExpanded",
+					argv: [":", "-H", "Authorization: Bearer sk-live-9f8e7d6c", "https://example.test"],
+					assigns: [
+						["API_TOKEN", "sk-live-9f8e7d6c"],
+						["PATH", "/usr/bin"],
+					],
+				},
+				{ seq: 2, t_ns: 0, kind: "Assign", name: "DB_PASSWORD", value: "hunter2", full_len: 7, scope: "global" },
+			],
+		};
+		const persisted = JSON.stringify({
+			type: "message",
+			message: { role: "toolResult", toolName: "bash", details: { trace: redactPersistedShellTrace(trace) } },
+		});
+		expect(persisted).not.toContain("sk-live-9f8e7d6c");
+		expect(persisted).not.toContain("hunter2");
+		for (const kept of ["Authorization", "--password=***", "API_TOKEN", "https://example.test", "/usr/bin"]) {
+			expect(persisted).toContain(kept);
+		}
+		// The live trace still presents the expanded values.
+		expect(trace.units[0]?.nodes[0]?.argv?.[2]).toBe("Authorization: Bearer sk-live-9f8e7d6c");
+		expect(trace.units[0]?.nodes[0]?.env?.[0]?.[1]).toBe("sk-live-9f8e7d6c");
+	});
+
+	it("keeps expanded secrets out of the persisted trace details of a native run", async () => {
+		const session = {
+			...makeSession(),
+			cwd: os.tmpdir(),
+			getSessionId: () => "secret-trace-session",
+			sessionManager: { getSessionId: () => "secret-trace-session" },
+		} as unknown as ToolSession;
+		const tool = new BashTool(session);
+		await tool.execute("call-secret-export", {
+			command: "export API_TOKEN=sk-live-9f8e7d6c DB_PASSWORD=hunter2",
+		});
+		let liveTrace: ShellTrace | undefined;
+		const result = await tool.execute(
+			"call-secret-run",
+			{ command: ': -H "Authorization: Bearer $API_TOKEN" --password="$DB_PASSWORD" https://example.test' },
+			undefined,
+			update => {
+				const next = update.details?.trace;
+				if (next) liveTrace = next;
+			},
+		);
+		const persisted = JSON.stringify({ details: result.details });
+		expect(result.details?.trace).toBeDefined();
+		// Expansion reached the live trace; only the persisted copy is redacted.
+		expect(JSON.stringify(liveTrace)).toContain("sk-live-9f8e7d6c");
+		expect(JSON.stringify(liveTrace)).toContain("hunter2");
+		expect(persisted).not.toContain("sk-live-9f8e7d6c");
+		expect(persisted).not.toContain("hunter2");
+		for (const kept of ["Authorization", "--password=***", "API_TOKEN", "https://example.test"]) {
+			expect(persisted).toContain(kept);
+		}
 	});
 
 	it.each([
