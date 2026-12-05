@@ -109,14 +109,34 @@ export interface ChannelMembershipEvent {
 /** Callback an adapter invokes for `membershipEvents` platforms. */
 export type ChannelMembershipListener = (event: ChannelMembershipEvent) => void;
 
+/**
+ * Login QR progress a platform reports while a bot credential is established.
+ *
+ * Structurally matches the WeChat iLink adapter's status payload; kept here so
+ * the factory contract does not import one platform implementation.
+ */
+export interface ChannelAdapterQrCode {
+	qrcode: string;
+	/** Image data URL when the platform provides one, else the raw qrcode. */
+	qrcodeUrl: string;
+	/** Latest poll status, e.g. `wait`, `scaned`, `confirmed`, `expired`. */
+	status: string;
+}
+
 /** What an adapter factory receives for exactly one instance. */
 export interface ChannelAdapterCreateOptions {
 	/** The single instance (one bot credential) the adapter serves. */
 	instance: Readonly<ChannelInstanceConfig>;
 	/** Delivers one normalized inbound message. */
 	onInbound(message: InboundMessage): void;
+	/** Inbound attachment inbox owned by this instance. */
+	attachmentDir?: string;
 	/** Membership notifications; called only when the capability is declared. */
 	onMembershipChange?: ChannelMembershipListener;
+	/** Login QR progress; only platforms with an interactive login call it. */
+	onQrCode?: (payload: ChannelAdapterQrCode) => void;
+	/** Persist one instance patch (credentials or options) without a global write. */
+	persistInstance?: (patch: Partial<Pick<ChannelInstanceConfig, "credentials" | "options">>) => Promise<unknown>;
 }
 
 /** Builds the adapter for one instance; `undefined` means "not startable". */
