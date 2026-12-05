@@ -318,6 +318,56 @@ describe("ProcessTerminalInput keyboard negotiation", () => {
 		expect(h.received.map(event => (event.type === "key" ? event.key.text : event.type))).toEqual(["中", "文"]);
 	});
 
+	it("holds a split record past the key timeout when the stream is proven win32", () => {
+		const h = setup({ conpty: true, platform: "win32", nativeWindowsConsole: false });
+		void h.input.start();
+		h.settle();
+		h.feed("\x1b[?0u");
+		h.feed("\x1b[231;0;20013;1;0;1_");
+		// ConPTY can deliver the rest of a record much later than the generic
+		// CSI timeout; the head is bounded, so wait for it as a terminal report.
+		h.feed("\x1b[231;0;25991");
+		h.clock.advance(500);
+		h.feed(";1;0;1_");
+		expect(h.received.map(event => (event.type === "key" ? event.key.text : event.type))).toEqual(["中", "文"]);
+	});
+
+	it("holds a record head that arrives after a late kitty reply but before the first proof", () => {
+		const h = setup({ conpty: true, platform: "win32", nativeWindowsConsole: false });
+		void h.input.start();
+		h.settle();
+		// The terminal answered the keyboard probe, but ConPTY ignored `?9001l`
+		// and keeps encoding IME text as records. No complete record proved it yet.
+		h.feed("\x1b[?0u");
+		h.feed("\x1b[231;0;20013");
+		h.clock.advance(500);
+		h.feed(";1;0;1_");
+		expect(h.received.map(event => (event.type === "key" ? event.key.text : event.type))).toEqual(["中"]);
+	});
+
+	it("forgets a leaked record proof at stop, so a restarted session takes a late kitty reply", async () => {
+		const h = setup({ conpty: true, platform: "win32", nativeWindowsConsole: false });
+		void h.input.start();
+		h.settle();
+		h.feed("\x1b[231;0;20013;1;0;1_");
+		expect(h.received.at(-1)).toMatchObject({ type: "key", key: { text: "中" } });
+		await h.input.stop();
+		expect(h.out()).toContain("\x1b[?9001l");
+
+		h.writes.length = 0;
+		const restarted = h.input.start();
+		h.settle();
+		// The previous session's proof of leaked records does not outlive it: the
+		// keyboard protocol reply now enables kitty instead of staying ignored.
+		h.feed("\x1b[?0u");
+		expect(h.out()).toContain("\x1b[>1u");
+		h.writes.length = 0;
+		h.feed("\x1b[I");
+		expect(h.out()).not.toContain("\x1b[?9001h");
+		await restarted;
+		await h.input.stop();
+	});
+
 	it("re-asserts raw, console, paste, mouse and keyboard modes on focus-in", async () => {
 		let enabled = 0;
 		const restored: number[] = [];

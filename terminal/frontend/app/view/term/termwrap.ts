@@ -211,6 +211,8 @@ export class TermWrap {
 	tspSurfaceHost: HTMLDivElement | null = null;
 	tspMotionSettingUnsub: (() => void) | null = null;
 	tspVisibilityListener: (() => void) | null = null;
+	/** One warning per loss of the TSP focus target, not one per keystroke. */
+	private tspFocusLossReported = false;
 	private pendingPaste: Promise<void> | undefined;
 
 	// dev only (for debugging)
@@ -661,18 +663,36 @@ export class TermWrap {
 		const host = this.tspSurfaceHost;
 		const snapshot = this.tspHost?.getSnapshot();
 		if (!host || !snapshot?.active) {
+			this.tspFocusLossReported = false;
 			this.terminal.focus();
 			return;
 		}
+		let lost = false;
 		const focus = chooseFocusTarget({
 			host,
 			snapshot,
 			activeElement: document.activeElement,
 			restoreField,
+			onNoFocusTarget: () => {
+				lost = true;
+				// A disposed/stale page can leave the host without any editable
+				// control. Say so once instead of silently keeping every keystroke.
+				if (this.tspFocusLossReported) return;
+				this.tspFocusLossReported = true;
+				console.warn("[termwrap] TSP page has no focusable field", this.blockId, {
+					connected: host.isConnected,
+					activeSurface: snapshot.activeSurfaceId,
+				});
+			},
 		});
 		// Null means a visible control already owns the caret (or none can take
 		// it): a refocus would only flicker it and can drop an IME composition.
-		if (!focus || document.activeElement === focus) return;
+		if (!focus) {
+			if (!lost) this.tspFocusLossReported = false;
+			return;
+		}
+		this.tspFocusLossReported = false;
+		if (document.activeElement === focus) return;
 		focus.focus({ preventScroll: true });
 	}
 
@@ -1086,15 +1106,27 @@ export class TermWrap {
 			if (previous) await previous;
 			for (const data of items) {
 				const text = data.image ? (await createTempFileFromBlob(data.image)) + " " : data.text;
-				const host = this.tspHost;
-				if (host?.getSnapshot().activeSurfaceId !== surfaceId) return;
 				if (!text) continue;
 				if (tracePaste) {
 					const kind = data.image ? "image" : "text";
 					pasteTrace(`terminal-paste-send pane=${this.blockId} event=${e.timeStamp} kind=${kind}`);
 				}
-				if (fieldId && host?.supportsSurfaceInput()) {
-					if (!host.getSnapshot().surfaces.find(surface => surface.id === surfaceId)?.nodes.has(fieldId)) return;
+				const host = this.tspHost;
+				const current = host?.getSnapshot().activeSurfaceId;
+				// The event was already swallowed. If the page switched (or went
+				// away) while earlier writes were pending, hand the text to the
+				// guest's pty rather than dropping a paste the user cannot retry.
+				if (!host || current !== surfaceId) {
+					this.terminal.paste(text);
+					continue;
+				}
+				if (fieldId && host.supportsSurfaceInput()) {
+					if (!host.getSnapshot().surfaces.find(surface => surface.id === surfaceId)?.nodes.has(fieldId)) {
+						// The field was disposed between the paste and its write: the
+						// guest's prompt is the only live destination left.
+						this.terminal.paste(text);
+						continue;
+					}
 					host.sendEvent({ ev: "paste", sf: surfaceId, id: fieldId, text, ...(data.image ? {} : selection) });
 				} else {
 					this.terminal.paste(text);

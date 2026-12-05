@@ -1,5 +1,6 @@
 /** @jsxImportSource @linxiraos/pi-tui */
 import { describe, expect, it, vi } from "bun:test";
+import { logger } from "@linxiraos/pi-utils";
 import { signal, type UiNode } from "@linxiraos/pi-tui";
 import type {
 	FramePlan,
@@ -140,6 +141,77 @@ describe("TermBackend focus fallback", () => {
 		expect(pastes).toEqual(["p"]);
 		backend.stop();
 		surface.dispose();
+	});
+
+	it("routes keys away from a hidden focused field even though it still has a handle", () => {
+		const staleHidden = signal(false);
+		let stale: UiNode | undefined;
+		let home: UiNode | undefined;
+		const staleEdits: string[] = [];
+		const homeEdits: string[] = [];
+		const driver = new FakeDriver();
+		const surface = createSurface(() => ({
+			dock: (
+				<col>
+					<editor
+						key="stale"
+						ref={node => (stale = node)}
+						hidden={() => staleHidden()}
+						text="stale"
+						cursor={5}
+						onEdit={event => staleEdits.push(event.text)}
+					/>
+					<editor
+						key="home"
+						ref={node => (home = node)}
+						text=""
+						cursor={0}
+						onEdit={event => homeEdits.push(event.text)}
+					/>
+				</col>
+			),
+		}));
+		const backend = new TermBackend({
+			surface,
+			driver,
+			theme: () => PLAIN_THEME,
+			separator: () => 0,
+			home: () => home ?? null,
+		});
+		backend.start();
+		surface.focus(stale!);
+		staleHidden.set(true);
+		backend.renderNow();
+		expect(stale!.disposed).toBe(false);
+		backend.dispatch({ type: "key", key: { id: "a", text: "a", kind: "press", raw: "a" } });
+		expect(homeEdits).toEqual(["a"]);
+		expect(staleEdits).toEqual([]);
+		backend.stop();
+		surface.dispose();
+	});
+
+	it("warns once, not per key, when neither focus nor home has a path", () => {
+		const hidden = signal(false);
+		let field: UiNode | undefined;
+		const driver = new FakeDriver();
+		const surface = createSurface(() => ({
+			main: <editor ref={node => (field = node)} hidden={() => hidden()} text="" cursor={0} />,
+		}));
+		const warn = vi.spyOn(logger, "warn").mockImplementation(() => {});
+		try {
+			const backend = new TermBackend({ surface, driver, theme: () => PLAIN_THEME, separator: () => 0 });
+			backend.start();
+			surface.focus(field!);
+			hidden.set(true);
+			backend.renderNow();
+			backend.dispatch({ type: "key", key: { id: "a", text: "a", kind: "press", raw: "a" } });
+			backend.dispatch({ type: "key", key: { id: "b", text: "b", kind: "press", raw: "b" } });
+			expect(warn.mock.calls.filter(([message]) => String(message).includes("no focus path"))).toHaveLength(1);
+			backend.stop();
+		} finally {
+			warn.mockRestore();
+			surface.dispose();
+		}
 	});
 });
 

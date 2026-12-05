@@ -1781,6 +1781,63 @@ describe("native events", () => {
 		expect(text()).toBe("a!");
 	});
 
+	it("falls back to home when the focused field is hidden", async () => {
+		const staleHidden = signal(false);
+		const text = signal("");
+		const staleText = signal("old");
+		let stale: UiNode | undefined;
+		let home: UiNode | undefined;
+		const h = await mount(
+			() => ({
+				dock: (
+					<col>
+						<editor
+							key="stale"
+							ref={node => (stale = node)}
+							hidden={() => staleHidden()}
+							text={staleText}
+							onEdit={event => {
+								if (event.type === "edit")
+									staleText.set(staleText().slice(0, event.from) + event.text + staleText().slice(event.to));
+							}}
+						/>
+						<editor
+							key="home"
+							ref={node => (home = node)}
+							text={text}
+							onEdit={event => {
+								if (event.type === "edit")
+									text.set(text().slice(0, event.from) + event.text + text().slice(event.to));
+							}}
+						/>
+					</col>
+				),
+			}),
+			{},
+			{ home: () => home ?? null },
+		);
+		h.surface.focus(stale!);
+		staleHidden.set(true);
+		h.settle();
+		expect(stale!.disposed).toBe(false);
+		h.tern.input({ type: "key", key: { id: "a", text: "a", kind: "press", raw: "a" } });
+		h.settle();
+		expect(text()).toBe("a");
+		expect(staleText()).toBe("old");
+	});
+
+	it("re-sends an editor's unchanged text when only its resync revision moves", async () => {
+		const revision = signal(0);
+		const h = await mount(() => ({
+			dock: <editor text="draft" cursor={5} resync={() => revision()} />,
+		}));
+		h.settle();
+		h.ops();
+		revision.set(1);
+		h.settle();
+		expect(h.ops()).toEqual([["set", "dock/0", { resync: 1 }]]);
+	});
+
 	it("replaces the selected text in the addressed field and leaves the other surface untouched", async () => {
 		const text = signal("one two three");
 		const cursor = signal(13);

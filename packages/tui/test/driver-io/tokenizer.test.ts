@@ -556,6 +556,15 @@ describe("InputTokenizer stalled reply strings", () => {
 		expect(seqs).toEqual(["h", "e", "l", "l", "o"]);
 	});
 
+	it("does not let a stalled OSC swallow a later bracketed paste", () => {
+		const { seqs, pastes, feed, clock } = setup();
+		feed(head);
+		clock.advance(200);
+		feed("\x1b[200~hello\x1b[201~");
+		expect(pastes).toEqual(["hello"]);
+		expect(seqs).toEqual([]);
+	});
+
 	it("discards an oversized unterminated string up to its own terminator", () => {
 		const { seqs, feed } = setup({ maxStringBytes: 64 });
 		feed(`\x1b]5522;${"a".repeat(100)}`, "zzzz", "tail\x1b\\\x1b]z\x07abc");

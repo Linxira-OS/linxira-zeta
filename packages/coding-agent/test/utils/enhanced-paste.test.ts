@@ -364,4 +364,136 @@ describe("EnhancedPasteController", () => {
 			vi.useRealTimers();
 		}
 	});
+
+	it("keeps a read's own OK as an acknowledgement instead of restarting the listing", () => {
+		const writes: string[] = [];
+		const pastedText: string[] = [];
+		const controller = new EnhancedPasteController({
+			write: data => writes.push(data),
+			pasteText: text => pastedText.push(text),
+			pasteImage: () => {
+				throw new Error("unexpected image paste");
+			},
+			acceptsHtml: () => false,
+			pasteHtml: unexpectedHtmlPaste,
+			showStatus: () => {},
+			pasteNative: unexpectedNativePaste,
+		});
+		const textMime = Buffer.from("text/plain", "utf8").toString("base64");
+		controller.handleInput(packet("type=read:status=OK"));
+		controller.handleInput(packet(`type=read:status=DATA:mime=${textMime}`));
+		controller.handleInput(packet("type=read:status=DONE"));
+		const requests = writes.length;
+		// The response to our read request starts with an OK and no password.
+		controller.handleInput(packet("type=read:status=OK"));
+		expect(writes).toHaveLength(requests);
+		controller.handleInput(
+			packet(`type=read:status=DATA:mime=${textMime}`, Buffer.from("kept", "utf8").toString("base64")),
+		);
+		controller.handleInput(packet("type=read:status=DONE"));
+		expect(pastedText).toEqual(["kept"]);
+	});
+
+	it("lets a new paste event supersede a stuck read instead of waiting for its timeout", () => {
+		const pastedText: string[] = [];
+		const controller = new EnhancedPasteController({
+			write: () => {},
+			pasteText: text => pastedText.push(text),
+			pasteImage: () => {
+				throw new Error("unexpected image paste");
+			},
+			acceptsHtml: () => false,
+			pasteHtml: unexpectedHtmlPaste,
+			showStatus: () => {},
+			pasteNative: unexpectedNativePaste,
+		});
+		const textMime = Buffer.from("text/plain", "utf8").toString("base64");
+		controller.handleInput(packet("type=read:status=OK:pw=b2xk"));
+		controller.handleInput(packet(`type=read:status=DATA:mime=${textMime}`));
+		controller.handleInput(packet("type=read:status=DONE"));
+		// The read starts but never finishes; its partial bytes must not leak.
+		controller.handleInput(
+			packet(`type=read:status=DATA:mime=${textMime}`, Buffer.from("old", "utf8").toString("base64")),
+		);
+		// A fresh paste event (a different single-use token) arrives mid-read.
+		controller.handleInput(packet("type=read:status=OK:pw=bmV3"));
+		controller.handleInput(packet(`type=read:status=DATA:mime=${textMime}`));
+		controller.handleInput(packet("type=read:status=DONE"));
+		controller.handleInput(packet("type=read:status=OK"));
+		controller.handleInput(
+			packet(`type=read:status=DATA:mime=${textMime}`, Buffer.from("fresh", "utf8").toString("base64")),
+		);
+		controller.handleInput(packet("type=read:status=DONE"));
+		expect(pastedText).toEqual(["fresh"]);
+	});
+
+	it("clears a transfer left pending across a re-enable, so the first paste after it lands", () => {
+		const pastedText: string[] = [];
+		const controller = new EnhancedPasteController({
+			write: () => {},
+			pasteText: text => pastedText.push(text),
+			pasteImage: () => {
+				throw new Error("unexpected image paste");
+			},
+			acceptsHtml: () => false,
+			pasteHtml: unexpectedHtmlPaste,
+			showStatus: () => {},
+			pasteNative: unexpectedNativePaste,
+		});
+		const textMime = Buffer.from("text/plain", "utf8").toString("base64");
+		controller.handleInput(packet("type=read:status=OK"));
+		controller.handleInput(packet(`type=read:status=DATA:mime=${textMime}`));
+		controller.handleInput(packet("type=read:status=DONE"));
+		controller.handleInput(
+			packet(`type=read:status=DATA:mime=${textMime}`, Buffer.from("old", "utf8").toString("base64")),
+		);
+		// Back from a suspend: the terminal was taken again, so the old read is gone.
+		controller.enable();
+		controller.handleInput(packet("type=read:status=OK"));
+		controller.handleInput(packet(`type=read:status=DATA:mime=${textMime}`));
+		controller.handleInput(packet("type=read:status=DONE"));
+		controller.handleInput(packet("type=read:status=OK"));
+		controller.handleInput(
+			packet(`type=read:status=DATA:mime=${textMime}`, Buffer.from("fresh", "utf8").toString("base64")),
+		);
+		controller.handleInput(packet("type=read:status=DONE"));
+		expect(pastedText).toEqual(["fresh"]);
+	});
+
+	it("caps a read's bytes, reports it and accepts the next paste", () => {
+		const pastedText: string[] = [];
+		const statuses: string[] = [];
+		const controller = new EnhancedPasteController(
+			{
+				write: () => {},
+				pasteText: text => pastedText.push(text),
+				pasteImage: () => {
+					throw new Error("unexpected image paste");
+				},
+				acceptsHtml: () => false,
+				pasteHtml: unexpectedHtmlPaste,
+				showStatus: message => statuses.push(message),
+				pasteNative: unexpectedNativePaste,
+			},
+			{ maxBytes: 8 },
+		);
+		const textMime = Buffer.from("text/plain", "utf8").toString("base64");
+		controller.handleInput(packet("type=read:status=OK"));
+		controller.handleInput(packet(`type=read:status=DATA:mime=${textMime}`));
+		controller.handleInput(packet("type=read:status=DONE"));
+		controller.handleInput(
+			packet(`type=read:status=DATA:mime=${textMime}`, Buffer.from("123456789", "utf8").toString("base64")),
+		);
+		expect(statuses).toEqual(["Clipboard paste was too large"]);
+
+		controller.handleInput(packet("type=read:status=OK"));
+		controller.handleInput(packet(`type=read:status=DATA:mime=${textMime}`));
+		controller.handleInput(packet("type=read:status=DONE"));
+		controller.handleInput(packet("type=read:status=OK"));
+		controller.handleInput(
+			packet(`type=read:status=DATA:mime=${textMime}`, Buffer.from("hi", "utf8").toString("base64")),
+		);
+		controller.handleInput(packet("type=read:status=DONE"));
+		expect(pastedText).toEqual(["hi"]);
+	});
 });
