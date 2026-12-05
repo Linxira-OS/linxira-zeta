@@ -20,6 +20,18 @@
  * fetch is best-effort: a missing Read Message History permission or a 404
  * simply leaves the message body unchanged.
  *
+ * DMs and group DMs: `MESSAGE_CREATE` does not carry the channel type, so a
+ * direct conversation is classified once from `READY.private_channels` or one
+ * bounded `GET /channels/:id`. Type 1 is a 1:1 `dm`; type 3 is a `group`
+ * surface with the `group:<channel id>` allow key, so a multi-user chat is
+ * never silently presented as a 1:1 DM. Discord's group-DM bot surface is
+ * best-effort (no thread/history guarantees), not a stable contract.
+ *
+ * Identity and listing: `getIdentity()` reads `GET /users/@me` and adds the
+ * bot application id when READY supplied one. `listConversations()` reports
+ * only cached guild channels/threads from gateway dispatches, with a small
+ * bounded metadata-refresh budget — it never crawls guilds.
+ *
  * Attachments: Discord hands out signed CDN URLs that expire, so they are
  * downloaded immediately (bounded size/count) and reported as local paths.
  *
@@ -48,12 +60,59 @@ import type {
 	ChatChannel,
 	ChatImage,
 	InboundAttachment,
+	InboundMention,
 	InboundMessage,
 } from "./channel";
 import { bunSocketFactory, socketOpen, type SocketFactory, type SocketLike } from "./socket";
 import { splitText } from "./text";
 
 export type DiscordInboundHandler = (message: InboundMessage) => void;
+
+/**
+ * The bot account behind one Discord instance. Shaped so a future channel-wide
+ * identity contract can adopt it without changing the adapter.
+ */
+export interface DiscordIdentity {
+	platform: "discord";
+	/** Channel instance id, not the bot user id. */
+	instanceId: string;
+	/** Bot user id from `GET /users/@me` (`id` on the wire). */
+	userId: string;
+	username: string;
+	/** Discord's account-level display name, when set. */
+	globalName?: string;
+	/** Bot application id, when the gateway READY or user payload supplied it. */
+	applicationId?: string;
+}
+
+/** One guild channel or thread the adapter has seen. */
+export interface DiscordConversation {
+	guildId: string;
+	/** Discord channel id; a thread reports its own id here. */
+	channelId: string;
+	kind: DiscordConversationKind;
+	name?: string;
+	/** Parent channel for a thread, or a channel's category when Discord reported one. */
+	parentId?: string;
+	isThread: boolean;
+}
+
+export type DiscordConversationKind =
+	| "text"
+	| "voice"
+	| "stage"
+	| "announcement"
+	| "forum"
+	| "media"
+	| "thread"
+	| "unknown";
+
+export interface DiscordListConversationsOptions {
+	/** Restrict the result to one guild. */
+	guildId?: string;
+	/** Maximum entries returned (default 100, hard cap 200). */
+	limit?: number;
+}
 
 export interface DiscordChannelOptions {
 	instanceId?: string;
@@ -90,6 +149,10 @@ const DEFAULT_HISTORY_LIMIT = 50;
 const MAX_HISTORY_LIMIT = 50;
 const DEFAULT_HISTORY_MAX_CHARS = 4_000;
 const HISTORY_LINE_MAX_CHARS = 300;
+const DEFAULT_CONVERSATIONS_LIMIT = 100;
+const MAX_CONVERSATIONS_LIMIT = 200;
+/** Metadata refreshes one `listConversations()` call may spend. */
+const MAX_CONVERSATION_LOOKUPS = 8;
 const INTENTS =
 	(1 << 0) | // GUILDS
 	(1 << 9) | // GUILD_MESSAGES
@@ -135,10 +198,11 @@ const FATAL_CLOSE_CODES = new Set([4004, 4010, 4011, 4012, 4013, 4014]);
 
 interface DiscordChannelInfo {
 	id: string;
-	/** Discord channel type; 10/11/12 are threads. */
+	/** Discord channel type; 1 is a DM, 3 a group DM, 10/11/12 are threads. */
 	type?: number;
 	parentId?: string;
 	name?: string;
+	guildId?: string;
 }
 
 interface DiscordUser {
@@ -214,6 +278,37 @@ function isThreadChannelType(type: number | undefined): boolean {
 	return type !== undefined && THREAD_CHANNEL_TYPES.has(type);
 }
 
+/** Deterministic guild-first, parents-before-threads, id-ordered listing. */
+function compareConversations(left: DiscordConversation, right: DiscordConversation): number {
+	if (left.guildId !== right.guildId) return left.guildId < right.guildId ? -1 : 1;
+	if (left.isThread !== right.isThread) return left.isThread ? 1 : -1;
+	return left.channelId < right.channelId ? -1 : left.channelId > right.channelId ? 1 : 0;
+}
+
+/** Map a Discord channel type to the semantic kind reported by the adapter. */
+function conversationKind(type: number | undefined): DiscordConversationKind {
+	switch (type) {
+		case 0:
+			return "text";
+		case 2:
+			return "voice";
+		case 5:
+			return "announcement";
+		case 10:
+		case 11:
+		case 12:
+			return "thread";
+		case 13:
+			return "stage";
+		case 15:
+			return "forum";
+		case 16:
+			return "media";
+		default:
+			return "unknown";
+	}
+}
+
 /** A channel object from `GUILD_CREATE`, `THREAD_CREATE`, or `GET /channels/:id`. */
 function parseChannelInfo(value: unknown): DiscordChannelInfo | undefined {
 	const channel = record(value);
@@ -222,11 +317,13 @@ function parseChannelInfo(value: unknown): DiscordChannelInfo | undefined {
 	const type = number(channel?.type);
 	const parentId = text(channel?.parent_id);
 	const name = text(channel?.name);
+	const guildId = text(channel?.guild_id);
 	return {
 		id,
 		...(type === undefined ? {} : { type }),
 		...(parentId === "" ? {} : { parentId }),
 		...(name === "" ? {} : { name }),
+		...(guildId === "" ? {} : { guildId }),
 	};
 }
 
@@ -316,6 +413,7 @@ export class DiscordChannel implements ChatChannel {
 	#started = false;
 	#closed = false;
 	#botUserId = "";
+	#applicationId = "";
 	#sessionId: string | null = null;
 	#resumeUrl: string | undefined;
 	#seq: number | null = null;
@@ -360,6 +458,75 @@ export class DiscordChannel implements ChatChannel {
 
 	getHealth(): ChannelHealth {
 		return { ...this.#health };
+	}
+
+	/** The bot account behind this instance (`GET /users/@me`). */
+	async getIdentity(): Promise<DiscordIdentity> {
+		const payload = record(await this.#api("/users/@me", { method: "GET" }));
+		const userId = text(payload?.id);
+		if (userId === "") throw new Error("Discord identity lookup returned no user id");
+		// Keep mention matching correct even if READY raced with this call.
+		this.#botUserId = userId;
+		const username = text(payload?.username);
+		const globalName = text(payload?.global_name);
+		const applicationId = this.#applicationId || text(payload?.application_id);
+		if (applicationId !== "") this.#applicationId = applicationId;
+		return {
+			platform: "discord",
+			instanceId: this.id,
+			userId,
+			username,
+			...(globalName === "" ? {} : { globalName }),
+			...(applicationId === "" ? {} : { applicationId }),
+		};
+	}
+
+	/**
+	 * Guild channels and threads learned from `GUILD_CREATE`,
+	 * `THREAD_CREATE`/`THREAD_LIST_SYNC`, and bounded single-channel lookups.
+	 * Discord gives a bot no bounded "all guilds" listing, so this never
+	 * crawls guilds and is capped by `limit` plus a small refresh budget.
+	 */
+	async listConversations(options: DiscordListConversationsOptions = {}): Promise<DiscordConversation[]> {
+		const requested = options.limit ?? DEFAULT_CONVERSATIONS_LIMIT;
+		const limit = Number.isFinite(requested)
+			? Math.min(MAX_CONVERSATIONS_LIMIT, Math.max(0, Math.floor(requested)))
+			: DEFAULT_CONVERSATIONS_LIMIT;
+		if (limit === 0) return [];
+
+		const candidates = [...this.#channelInfo.values()].filter(info => {
+			if (info.guildId === undefined || info.guildId === "") return false;
+			if (info.type === 4 || info.type === 14) return false;
+			return options.guildId === undefined || info.guildId === options.guildId;
+		});
+
+		// Partial CHANNEL_CREATE events can omit the type. Refresh at most
+		// `limit` such entries (and never more than the hard cap) so one
+		// listing call cannot become a guild crawl.
+		let lookups = Math.min(MAX_CONVERSATION_LOOKUPS, limit);
+		for (const info of candidates) {
+			if (lookups === 0) break;
+			if (info.type !== undefined) continue;
+			lookups--;
+			await this.#resolveChannelInfo(info.id, true);
+		}
+
+		const conversations: DiscordConversation[] = [];
+		for (const info of this.#channelInfo.values()) {
+			if (info.guildId === undefined || info.guildId === "") continue;
+			if (info.type === 4 || info.type === 14) continue;
+			if (options.guildId !== undefined && info.guildId !== options.guildId) continue;
+			conversations.push({
+				guildId: info.guildId,
+				channelId: info.id,
+				kind: conversationKind(info.type),
+				...(info.name === undefined ? {} : { name: info.name }),
+				...(info.parentId === undefined ? {} : { parentId: info.parentId }),
+				isThread: isThreadChannelType(info.type),
+			});
+		}
+		conversations.sort(compareConversations);
+		return conversations.slice(0, limit);
 	}
 
 	async start(): Promise<void> {
@@ -633,9 +800,17 @@ export class DiscordChannel implements ChatChannel {
 	#handleDispatch(payload: GatewayPayload): void {
 		switch (payload.t) {
 			case "READY": {
+				const ready = record(payload.d);
 				this.#botUserId = readyUserId(payload.d);
-				this.#sessionId = text(record(payload.d)?.session_id);
+				this.#applicationId = text(record(ready?.application)?.id);
+				this.#sessionId = text(ready?.session_id);
 				this.#resumeUrl = readyResumeUrl(payload.d);
+				// READY carries the bot's DM and group-DM channels. Caching them
+				// here classifies direct conversations without an extra REST call.
+				const privateChannels = ready?.private_channels;
+				if (Array.isArray(privateChannels)) {
+					for (const privateChannel of privateChannels) this.#rememberChannel(privateChannel);
+				}
 				this.#setHealth("ready", "gateway ready");
 				return;
 			}
@@ -746,11 +921,20 @@ export class DiscordChannel implements ChatChannel {
 		const hasListedAttachments = (message.attachments ?? []).some(item => text(item.url) !== "");
 		if (body === "" && !hasListedAttachments) return;
 
-		// Resolve threads (and names) only after the message passed the mention
-		// gate, so ignored guild prose never costs a REST call.
-		const info = isDirect ? undefined : await this.#resolveChannelInfo(peer);
+		// Resolve channel metadata after the mention gate, so ignored guild
+		// prose never costs a REST call; attachments download in parallel.
+		// Discord's MESSAGE_CREATE omits the channel type for DMs, so a direct
+		// conversation is classified once from READY.private_channels or one
+		// bounded GET /channels/:id. Type 3 is a group DM and must not be
+		// presented as a 1:1 DM; an unavailable lookup keeps the old 1:1
+		// behavior so real DMs still work without Read Messages permission.
+		const attachmentsTask = command ? Promise.resolve<InboundAttachment[]>([]) : this.#downloadAttachments(message);
+		const [info, attachments] = await Promise.all([this.#resolveChannelInfo(peer), attachmentsTask]);
+		// Keep guild provenance for listConversations() without overwriting the
+		// type/parent/name the lookup just found.
+		if (!isDirect) this.#rememberChannel({ id: peer, guild_id: guildId });
 		const isThread = !isDirect && isThreadChannelType(info?.type);
-		const attachments = command ? [] : await this.#downloadAttachments(message);
+		const isGroupDm = isDirect && info?.type === 3;
 
 		if (!command && this.#shouldBackfill(isDirect) && !this.#historyDone.has(peer)) {
 			this.#historyDone.add(peer);
@@ -760,18 +944,36 @@ export class DiscordChannel implements ChatChannel {
 
 		const timestamp = Date.parse(text(message.timestamp));
 		const replyTo = text(message.message_reference?.message_id);
-		const allowKeys = isDirect
-			? [peer]
-			: [
-					peer,
-					guildId === "" ? "" : `guild:${guildId}`,
-					...(isThread && info?.parentId ? [info.parentId] : []),
-				].filter(key => key !== "");
+		let allowKeys: string[];
+		if (isDirect) {
+			// A group DM is multi-user: expose its own key instead of letting a
+			// 1:1 DM allow entry look like a match. `peer` still routes replies.
+			allowKeys = isGroupDm ? [`group:${peer}`] : [peer];
+		} else {
+			allowKeys = [
+				peer,
+				guildId === "" ? "" : `guild:${guildId}`,
+				...(isThread && info?.parentId ? [info.parentId] : []),
+			].filter(key => key !== "");
+		}
+		const mentions = (message.mentions ?? []).flatMap((user): InboundMention[] => {
+			const id = text(user.id);
+			if (id === "") return [];
+			const name = text(user.global_name) || text(user.username);
+			return [{ id, ...(name === "" ? {} : { name }), type: user.bot === true ? "bot" : "user" }];
+		});
+		const chatType: InboundMessage["chatType"] = isGroupDm
+			? "group"
+			: isDirect
+				? "dm"
+				: isThread
+					? "thread"
+					: "channel";
 
 		this.#health = { ...this.#health, lastInboundAt: Date.now() };
 		this.#onMessage({
 			peer,
-			chatType: isDirect ? "dm" : isThread ? "thread" : "channel",
+			chatType,
 			senderId,
 			senderName: text(author.global_name) || text(author.username) || senderId,
 			body,
@@ -779,6 +981,7 @@ export class DiscordChannel implements ChatChannel {
 			...(isThread ? { threadId: peer } : {}),
 			...(replyTo === "" ? {} : { replyToMessageId: replyTo }),
 			...(replyContext === undefined ? {} : { replyContext }),
+			...(mentions.length > 0 ? { mentions } : {}),
 			...(attachments.length > 0 ? { attachments } : {}),
 			allowKeys,
 			ts: Number.isFinite(timestamp) ? timestamp : Date.now(),
@@ -797,11 +1000,13 @@ export class DiscordChannel implements ChatChannel {
 	/**
 	 * One REST lookup per unseen channel; a missing channel or missing
 	 * permission is remembered so every later message does not retry it.
+	 * `refresh` retries a cached entry whose type is still unknown; the caller
+	 * bounds how often that can happen.
 	 */
-	async #resolveChannelInfo(channelId: string): Promise<DiscordChannelInfo | undefined> {
+	async #resolveChannelInfo(channelId: string, refresh = false): Promise<DiscordChannelInfo | undefined> {
 		const cached = this.#channelInfo.get(channelId);
-		if (cached) return cached;
-		if (this.#channelLookupFailed.has(channelId)) return undefined;
+		if (cached && !(refresh && cached.type === undefined)) return cached;
+		if (this.#channelLookupFailed.has(channelId)) return cached;
 		const pending = this.#channelLookups.get(channelId);
 		if (pending) return await pending;
 		const lookup = (async (): Promise<DiscordChannelInfo | undefined> => {
@@ -810,13 +1015,13 @@ export class DiscordChannel implements ChatChannel {
 				const info = parseChannelInfo(payload);
 				if (!info) {
 					this.#channelLookupFailed.add(channelId);
-					return undefined;
+					return cached;
 				}
 				this.#rememberChannel(payload);
 				return this.#channelInfo.get(channelId) ?? info;
 			} catch {
 				this.#channelLookupFailed.add(channelId);
-				return undefined;
+				return cached;
 			} finally {
 				this.#channelLookups.delete(channelId);
 			}
@@ -866,7 +1071,7 @@ export class DiscordChannel implements ChatChannel {
 
 	/** Human label from the cache, always backed by the ids Discord gave us. */
 	#channelLabel(peer: string, info: DiscordChannelInfo | undefined, isDirect: boolean): string {
-		if (isDirect) return `DM ${peer}`;
+		if (isDirect) return info?.type === 3 ? `group DM ${peer}` : `DM ${peer}`;
 		if (isThreadChannelType(info?.type)) {
 			const parent = info?.parentId ? this.#channelInfo.get(info.parentId) : undefined;
 			const parentLabel = info?.parentId ? (parent?.name ? `#${parent.name}` : `channel ${info.parentId}`) : "";
