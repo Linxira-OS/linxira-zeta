@@ -106,6 +106,23 @@ describe("error-id classification", () => {
 		expect(AIError.isProviderRetryableError(error)).toBe(false);
 	});
 
+	it("classifies transient TLS handshake failures as transient but certificate verification as terminal", () => {
+		for (const errorMessage of [
+			"write EPROTO: SSL routines:ssl3_get_record:wrong version number",
+			"TLS handshake failure: tlsv1 alert protocol version",
+		]) {
+			const id = AIError.classifyMessage(message({ errorMessage }));
+			expect(AIError.is(id, AIError.Flag.Transient)).toBe(true);
+			expect(AIError.retriable(id)).toBe(true);
+			expect(AIError.isProviderRetryableError(new Error(errorMessage))).toBe(true);
+		}
+		for (const errorMessage of ["self-signed certificate", "unable to verify the first certificate"]) {
+			const id = AIError.classifyMessage(message({ errorMessage }));
+			expect(AIError.is(id, AIError.Flag.Transient)).toBe(false);
+			expect(AIError.isProviderRetryableError(new Error(errorMessage))).toBe(false);
+		}
+	});
+
 	it("classifies bare stream-truncation diagnostics as transient + retryable", () => {
 		for (const errorMessage of ["unexpected EOF", "unexpected end of json input", "eof while parsing"]) {
 			const id = AIError.classifyMessage(message({ errorMessage }));

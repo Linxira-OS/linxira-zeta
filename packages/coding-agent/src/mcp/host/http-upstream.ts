@@ -36,6 +36,11 @@ export type HttpUpstreamMode = "modern" | "legacy";
 
 const SSE_CONNECT_TIMEOUT_MS = 1_000;
 const DEFAULT_SSE_RETRY_MS = 3_000;
+/** Consecutive idle GET reopens an id-less listener attempts before it reports the stream gone. */
+const SSE_IDLE_RECONNECT_LIMIT = 3;
+/** Bounds on the delay between id-less GET reopens, whatever retry interval the server asks for. */
+const SSE_IDLE_BACKOFF_MIN_MS = 25;
+const SSE_IDLE_BACKOFF_MAX_MS = 30_000;
 /** Bound on the best-effort session DELETE when the spec sets none, so `close()` cannot hang on a dead origin. */
 const SESSION_DELETE_TIMEOUT_MS = 5_000;
 
@@ -70,6 +75,12 @@ interface SSEResumeState {
 function sseConnectTimeoutMs(timeoutMs: number): number {
 	if (timeoutMs <= 0) return 0;
 	return Math.max(1, Math.min(SSE_CONNECT_TIMEOUT_MS, Math.floor(timeoutMs / 4)));
+}
+
+/** Delay before an idle GET reopen: the server's retry interval doubled per idle attempt, clamped to 25 ms–30 s. */
+function sseIdleBackoffMs(retryMs: number, idleAttempt: number): number {
+	const base = Math.min(Math.max(retryMs, SSE_IDLE_BACKOFF_MIN_MS), SSE_IDLE_BACKOFF_MAX_MS);
+	return Math.min(base * 2 ** Math.max(0, idleAttempt - 1), SSE_IDLE_BACKOFF_MAX_MS);
 }
 
 function abortError(signal: AbortSignal): Error {
@@ -333,18 +344,25 @@ export class HttpUpstream implements MCPTransport {
 	/**
 	 * Read the long-lived GET stream, resuming with `Last-Event-ID` when the
 	 * server closes the physical connection mid-stream (2025-11-25 permits
-	 * polling-style servers). Returns only when the logical stream ends. A
-	 * resume cycle that delivers no events before dropping again ends the
-	 * stream rather than retrying forever against a broken server.
+	 * polling-style servers). An id-less legacy server closes the GET after each
+	 * notification without offering a cursor, so those streams are reopened
+	 * fresh, bounded by an idle budget that every delivered event resets. An
+	 * id-bearing resume cycle that delivers no events before dropping again ends
+	 * the stream rather than retrying forever against a broken server.
 	 */
 	async #runSSEListener(initialBody: ReadableStream<Uint8Array>, signal: AbortSignal): Promise<void> {
 		const resume: SSEResumeState = { lastEventId: null, retryMs: DEFAULT_SSE_RETRY_MS };
 		let body = initialBody;
 		let progressed = true;
+		let idleReconnects = 0;
 		for (;;) {
+			let streamError: Error | undefined;
 			try {
 				for await (const event of readSseEvents(body, signal)) {
 					progressed = true;
+					// Any event, id-bearing or not, proves the server still uses this
+					// listener: the idle budget covers only silent reopens.
+					idleReconnects = 0;
 					if (event.id !== undefined) resume.lastEventId = event.id || null;
 					if (event.retry !== undefined) resume.retryMs = event.retry;
 					if (event.data === "") continue;
@@ -353,29 +371,85 @@ export class HttpUpstream implements MCPTransport {
 				}
 			} catch (error) {
 				if (signal.aborted) return;
-				logger.debug("HTTP SSE stream error", {
+				streamError = error instanceof Error ? error : new Error(String(error));
+				logger.debug("HTTP SSE stream error", { url: this.#spec.url, error: streamError.message });
+			}
+			if (!this.#connected || signal.aborted) return;
+
+			if (resume.lastEventId !== null) {
+				if (!progressed) {
+					if (streamError) this.onError?.(streamError);
+					return;
+				}
+				progressed = false;
+				try {
+					body = await this.#fetchSSEResume(resume, signal);
+				} catch (error) {
+					if (!signal.aborted) {
+						logger.debug("HTTP SSE listener resume failed", {
+							url: this.#spec.url,
+							error: error instanceof Error ? error.message : String(error),
+						});
+					}
+					return;
+				}
+				continue;
+			}
+
+			if (idleReconnects >= SSE_IDLE_RECONNECT_LIMIT) {
+				if (streamError) this.onError?.(streamError);
+				return;
+			}
+			idleReconnects++;
+			try {
+				const reopened = await this.#fetchSSEReopen(resume, idleReconnects, signal);
+				if (reopened === null) {
+					if (streamError) this.onError?.(streamError);
+					return;
+				}
+				body = reopened;
+			} catch (error) {
+				if (signal.aborted) return;
+				logger.debug("HTTP SSE listener reopen failed", {
 					url: this.#spec.url,
 					error: error instanceof Error ? error.message : String(error),
 				});
-				if (resume.lastEventId === null) {
-					if (error instanceof Error) this.onError?.(error);
-					return;
-				}
-			}
-			if (!this.#connected || signal.aborted || resume.lastEventId === null || !progressed) return;
-			progressed = false;
-			try {
-				body = await this.#fetchSSEResume(resume, signal);
-			} catch (error) {
-				if (!signal.aborted) {
-					logger.debug("HTTP SSE listener resume failed", {
-						url: this.#spec.url,
-						error: error instanceof Error ? error.message : String(error),
-					});
-				}
-				return;
 			}
 		}
+	}
+
+	/**
+	 * Reopen the logical GET stream without a cursor after an established
+	 * id-less stream ended. Returns `null` when the server refuses GET (405) or
+	 * answers with something other than an event stream: it no longer offers a
+	 * listener, so it must not be polled.
+	 */
+	async #fetchSSEReopen(
+		resume: SSEResumeState,
+		idleAttempt: number,
+		signal: AbortSignal,
+	): Promise<ReadableStream<Uint8Array> | null> {
+		await Promise.race([Bun.sleep(sseIdleBackoffMs(resume.retryMs, idleAttempt)), abortion(signal)]);
+		const generated: Record<string, string> = { Accept: "text/event-stream" };
+		if (this.#sessionId) generated["Mcp-Session-Id"] = this.#sessionId;
+		const response = await this.#fetch({ method: "GET", signal }, generated);
+		if (response.status === 405) {
+			await response.body?.cancel();
+			return null;
+		}
+		if (!response.ok) {
+			const text = await response.text().catch(() => {
+				signal.throwIfAborted();
+				return "";
+			});
+			throw resumeError(`HTTP ${response.status} reopening MCP SSE stream: ${text}`);
+		}
+		const contentType = response.headers.get("Content-Type") ?? "";
+		if (!contentType.includes("text/event-stream") || !response.body) {
+			await response.body?.cancel();
+			return null;
+		}
+		return response.body;
 	}
 
 	/**

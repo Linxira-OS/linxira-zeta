@@ -32,6 +32,22 @@ describe("isProviderRetryableError", () => {
 		).toBe(true);
 	});
 
+	it("retries EPROTO and TLS handshake failures, but not certificate verification", () => {
+		const epProto = Object.assign(new Error("write EPROTO: ssl3_get_record:wrong version number"), {
+			code: "EPROTO",
+		});
+		expect(isProviderRetryableError(epProto)).toBe(true);
+		expect(isProviderRetryableError(new Error("TLS handshake failure: sslv3 alert handshake failure"))).toBe(true);
+		expect(isProviderRetryableError(new Error("Network error: self-signed certificate"))).toBe(false);
+		expect(
+			isProviderRetryableError(
+				Object.assign(new Error("unable to verify the first certificate"), {
+					code: "UNABLE_TO_VERIFY_LEAF_SIGNATURE",
+				}),
+			),
+		).toBe(false);
+	});
+
 	it("does not classify post-content envelope failures as provider-retryable", () => {
 		expect(
 			isProviderRetryableError(

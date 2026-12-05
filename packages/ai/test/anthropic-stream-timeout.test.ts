@@ -703,17 +703,15 @@ describe("anthropic provider retry delays", () => {
 		expect(JSON.parse(JSON.stringify(result.content))).toEqual([{ type: "text", text: "recovered from 502" }]);
 	});
 
-	it("retries a local TLS certificate-verification rejection instead of failing the turn", async () => {
+	it("retries a local EPROTO handshake failure", async () => {
 		let attempt = 0;
-		// Bun/Node surface a proxy MITM / untrusted CA this way; the old wording
-		// was a bare `Connection error.`, which this loop retried.
-		const certError = Object.assign(new TypeError("unable to verify the first certificate"), {
-			code: "UNABLE_TO_VERIFY_LEAF_SIGNATURE",
+		const epProto = Object.assign(new TypeError("write EPROTO: SSL routines:ssl3_get_record:wrong version number"), {
+			code: "EPROTO",
 		});
 		const fetchImpl: FetchImpl = async () => {
 			attempt += 1;
-			if (attempt === 1) throw certError;
-			return createAnthropicSseResponse("recovered from tls certificate retry");
+			if (attempt === 1) throw epProto;
+			return createAnthropicSseResponse("recovered from EPROTO");
 		};
 		const client = new AnthropicMessagesClient({ apiKey: "sk-test", maxRetries: 0, fetch: fetchImpl });
 		const providerRetryWait = vi.fn(async (_delayMs: number, _signal: AbortSignal | undefined) => {});
@@ -723,9 +721,29 @@ describe("anthropic provider retry delays", () => {
 		expect(attempt).toBe(2);
 		expect(providerRetryWait).toHaveBeenCalledTimes(1);
 		expect(result.stopReason).toBe("stop");
-		expect(JSON.parse(JSON.stringify(result.content))).toEqual([
-			{ type: "text", text: "recovered from tls certificate retry" },
-		]);
+		expect(JSON.parse(JSON.stringify(result.content))).toEqual([{ type: "text", text: "recovered from EPROTO" }]);
+	});
+
+	it("does not retry certificate-verification failures", async () => {
+		let attempt = 0;
+		// A certificate the trust store rejects is a configuration failure: the
+		// same replay fails identically.
+		const certError = Object.assign(new TypeError("unable to verify the first certificate"), {
+			code: "UNABLE_TO_VERIFY_LEAF_SIGNATURE",
+		});
+		const fetchImpl: FetchImpl = async () => {
+			attempt += 1;
+			throw certError;
+		};
+		const client = new AnthropicMessagesClient({ apiKey: "sk-test", maxRetries: 0, fetch: fetchImpl });
+		const providerRetryWait = vi.fn(async (_delayMs: number, _signal: AbortSignal | undefined) => {});
+
+		const result = await streamAnthropic(model, context, { client, providerRetryWait }).result();
+
+		expect(attempt).toBe(1);
+		expect(providerRetryWait).not.toHaveBeenCalled();
+		expect(result.stopReason).toBe("error");
+		expect(result.errorMessage).toContain("TLS certificate verification failed");
 	});
 });
 

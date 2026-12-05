@@ -944,6 +944,69 @@ describe("handshake-era Streamable HTTP session", () => {
 	});
 });
 
+describe("handshake-era Streamable HTTP id-less GET listener", () => {
+	it("delivers id-less events across fresh GETs and stops after the idle budget", async () => {
+		const { url, seen } = serve(entry => {
+			if (entry.method !== "GET") return new Response(null, { status: 405 });
+			const getIndex = seen.filter(seenEntry => seenEntry.method === "GET").length;
+			if (getIndex === 1) {
+				return new Response('retry: 10\ndata: {"jsonrpc":"2.0","method":"notifications/first"}\n\n', SSE);
+			}
+			if (getIndex === 2) {
+				return new Response('retry: 10\ndata: {"jsonrpc":"2.0","method":"notifications/second"}\n\n', SSE);
+			}
+			return new Response("", SSE);
+		});
+		const upstream = await legacyUpstream(url, { timeoutMs: 0 });
+		const methods: string[] = [];
+		const closed = Promise.withResolvers<void>();
+		upstream.onNotification = method => methods.push(method);
+		upstream.onError = error => closed.reject(error);
+		upstream.onClose = () => closed.resolve();
+
+		await upstream.startSSEListener();
+		await withTimeout(closed.promise, SETTLE_MS, "the listener did not exhaust its idle budget");
+
+		const gets = seen.filter(entry => entry.method === "GET");
+		expect(methods).toEqual(["notifications/first", "notifications/second"]);
+		// Initial GET + one reopen per delivered event + the three silent reopens it then gives up on.
+		expect(gets).toHaveLength(5);
+		expect(gets.every(entry => entry.headers.get("Last-Event-ID") === null)).toBe(true);
+	});
+
+	it("stops at a reopen the server refuses, without polling it", async () => {
+		const { url, seen } = serve(entry => {
+			if (entry.method !== "GET") return new Response(null, { status: 405 });
+			const getIndex = seen.filter(seenEntry => seenEntry.method === "GET").length;
+			if (getIndex === 1) {
+				return new Response('retry: 10\ndata: {"jsonrpc":"2.0","method":"notifications/first"}\n\n', SSE);
+			}
+			return new Response(null, { status: 405 });
+		});
+		const upstream = await legacyUpstream(url, { timeoutMs: 0 });
+		const closed = Promise.withResolvers<void>();
+		upstream.onError = error => closed.reject(error);
+		upstream.onClose = () => closed.resolve();
+
+		await upstream.startSSEListener();
+		await withTimeout(closed.promise, SETTLE_MS, "the listener did not stop at the refused reopen");
+
+		expect(seen.filter(entry => entry.method === "GET")).toHaveLength(2);
+	});
+
+	it("does not poll a server whose initial GET was refused as unsupported", async () => {
+		const { url, seen } = serve(() => new Response(null, { status: 405 }));
+		const upstream = await legacyUpstream(url, { timeoutMs: 0 });
+
+		await upstream.startSSEListener();
+		// The refusal is the only observable event; real time is needed to prove no
+		// reconnect timer was armed behind it (there is no fake-timer seam in this HTTP harness).
+		await Bun.sleep(150);
+
+		expect(seen.filter(entry => entry.method === "GET")).toHaveLength(1);
+	});
+});
+
 describe("handshake-era Streamable HTTP failures", () => {
 	it("retires the peer when the server no longer knows its session and offers the refused request for retry", async () => {
 		const { url, seen } = serveLegacy(() => new Response("Session not found", { status: 404 }));
