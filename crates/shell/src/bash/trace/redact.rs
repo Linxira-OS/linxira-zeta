@@ -39,7 +39,7 @@ impl Serialize for Argv<'_> {
 }
 
 /// `serialize_with` for a `Vec<BString>` argv list.
-pub(super) fn argv<S: Serializer>(items: &Vec<BString>, serializer: S) -> Result<S::Ok, S::Error> {
+pub(super) fn argv<S: Serializer>(items: &[BString], serializer: S) -> Result<S::Ok, S::Error> {
 	Argv(items).serialize(serializer)
 }
 
@@ -57,7 +57,7 @@ impl Serialize for Assigns<'_> {
 
 /// `serialize_with` for a `Vec<(BString, BString)>` assignment list.
 pub(super) fn env<S: Serializer>(
-	items: &Vec<(BString, BString)>,
+	items: &[(BString, BString)],
 	serializer: S,
 ) -> Result<S::Ok, S::Error> {
 	Assigns(items).serialize(serializer)
