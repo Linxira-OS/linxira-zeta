@@ -80,6 +80,21 @@ describe("isDefinitiveOAuthFailure", () => {
 		}
 	});
 
+	it("retries an OAuth refresh blocked by a transient TLS handshake failure", () => {
+		for (const msg of [
+			"HTTP 401 Unauthorized: write EPROTO: SSL routines:ssl3_get_record:wrong version number",
+			"HTTP 401 Unauthorized: TLS handshake failure (tlsv1 alert protocol version)",
+			"400 Bad Request: tls: bad record MAC",
+			"unexpected EOF while reading",
+		]) {
+			expect(isDefinitiveOAuthFailure(msg)).toBe(false);
+		}
+	});
+
+	it("keeps certificate verification terminal when a 401 names it", () => {
+		expect(isDefinitiveOAuthFailure("HTTP 401 Unauthorized: self-signed certificate")).toBe(true);
+	});
+
 	it("lets a transient signal override a bare 401 (rate-limited auth endpoint)", () => {
 		// A 401 wrapped in a rate-limit / 5xx context is the provider throttling,
 		// not a dead grant — block-and-retry instead of nuking the row.

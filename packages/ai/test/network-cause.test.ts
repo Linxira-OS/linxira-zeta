@@ -124,12 +124,12 @@ describe("classifyNetworkCause", () => {
 });
 
 describe("network failure classification flags", () => {
-	it("keeps every network-failure sentence transient and retryable", () => {
+	it("keeps transport network-failure sentences transient and retryable", () => {
 		const id = AIError.classify(new AIError.AnthropicConnectionError(bunDnsFailure()));
 		expect(AIError.is(id, AIError.Flag.Transient)).toBe(true);
 		expect(AIError.retriable(id)).toBe(true);
 
-		const causes: Record<AIError.NetworkFailureKind, unknown> = {
+		const causes: Record<Exclude<AIError.NetworkFailureKind, "tls">, unknown> = {
 			offline: new TypeError("fetch failed", {
 				cause: Object.assign(new Error("connect ENETUNREACH 1.2.3.4:443"), { code: "ENETUNREACH" }),
 			}),
@@ -140,12 +140,9 @@ describe("network failure classification flags", () => {
 					Object.assign(new Error("connect ECONNREFUSED 127.0.0.1:8080"), { code: "ECONNREFUSED" }),
 				]),
 			}),
-			tls: Object.assign(new Error("unable to verify the first certificate"), {
-				code: "UNABLE_TO_VERIFY_LEAF_SIGNATURE",
-			}),
 		};
 
-		for (const [kind, cause] of Object.entries(causes) as [AIError.NetworkFailureKind, unknown][]) {
+		for (const [kind, cause] of Object.entries(causes) as [Exclude<AIError.NetworkFailureKind, "tls">, unknown][]) {
 			const message = AIError.networkFailureMessage(cause, "https://api.anthropic.com/v1/messages");
 			expect(AIError.classifyNetworkCause(cause)?.kind).toBe(kind);
 			if (message === undefined) throw new Error(`Expected a ${kind} network-failure sentence`);
@@ -157,6 +154,20 @@ describe("network failure classification flags", () => {
 		for (const message of [OFFLINE_ANTHROPIC, "getaddrinfo ENOTFOUND api.openai.com", "FailedToOpenSocket"]) {
 			expect(AIError.isProviderRetryableError(new Error(message))).toBe(true);
 			expect(AIError.is(AIError.classify(new Error(message)), AIError.Flag.Transient)).toBe(true);
+		}
+	});
+
+	it("keeps certificate-verification failures terminal", () => {
+		const cause = Object.assign(new Error("unable to verify the first certificate"), {
+			code: "UNABLE_TO_VERIFY_LEAF_SIGNATURE",
+		});
+		expect(AIError.classifyNetworkCause(cause)?.kind).toBe("tls");
+		const message = AIError.networkFailureMessage(cause, "https://api.anthropic.com/v1/messages");
+		if (message === undefined) throw new Error("Expected a tls network-failure sentence");
+
+		for (const error of [cause, new Error(message)]) {
+			expect(AIError.isProviderRetryableError(error)).toBe(false);
+			expect(AIError.is(AIError.classify(error), AIError.Flag.Transient)).toBe(false);
 		}
 	});
 });

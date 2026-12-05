@@ -1,5 +1,9 @@
 import { THINKING_EFFORTS } from "@linxiraos/pi-catalog/effort";
-import { isUnexpectedSocketCloseMessage } from "@linxiraos/pi-utils/fetch-retry";
+import {
+	isCertificateVerificationError,
+	isTransientTlsError,
+	isUnexpectedSocketCloseMessage,
+} from "@linxiraos/pi-utils/fetch-retry";
 import type { Api, AssistantMessage, Usage } from "../types";
 import { AwsCredentialsError } from "./aws";
 import {
@@ -237,7 +241,7 @@ export function isCodexSteerRejection(message: { api?: Api; errorMessage?: strin
  * text they replaced.
  */
 export const TRANSIENT_TRANSPORT_PATTERN =
-	/\b(?:no[_ -]?capacity|(?:high|peak)[ _-]?demand|(?:at|over|insufficient)[ _-]?capacity|capacity[ _-]?(?:exceeded|exhausted)|peak[ _-]?load)\b|overloaded|provider.?returned.?error|rate.?limit|too many requests|auth-gateway\s+5\d{2}(?=[:\s]|$)|\b(?:429|500|502|503|504)\b|service.?unavailable|temporar(?:y|ily)[ _-]?unavailable|server.?error|internal.?error|retry your request|network.?error|connection.?error|connection.?refused|unable.?to.?connect\.\s*is the computer able to access the url\?|other side closed|use of closed network connection|fetch failed|upstream.?connect|upstream.?request.?failed|reset before headers|socket hang up|timed? out|timeout|terminated|retry delay|stream stall|no error details in response|HTTP2(?:StreamReset|RefusedStream|EnhanceYourCalm)|nghttp2_(?:internal_error|refused_stream)|stream closed with error code nghttp2_(?:internal_error|refused_stream)|\bE(?:TIMEOUT|NOTFOUND|NETUNREACH|HOSTUNREACH)\b|\bFailedToOpenSocket\b|no internet connection|couldn.?t reach|couldn.?t connect to|tls certificate verification failed|malformed.?function.?call/i;
+	/\b(?:no[_ -]?capacity|(?:high|peak)[ _-]?demand|(?:at|over|insufficient)[ _-]?capacity|capacity[ _-]?(?:exceeded|exhausted)|peak[ _-]?load)\b|overloaded|provider.?returned.?error|rate.?limit|too many requests|auth-gateway\s+5\d{2}(?=[:\s]|$)|\b(?:429|500|502|503|504)\b|service.?unavailable|temporar(?:y|ily)[ _-]?unavailable|server.?error|internal.?error|retry your request|network.?error|connection.?error|connection.?refused|unable.?to.?connect\.\s*is the computer able to access the url\?|other side closed|use of closed network connection|fetch failed|upstream.?connect|upstream.?request.?failed|reset before headers|socket hang up|timed? out|timeout|terminated|retry delay|stream stall|no error details in response|HTTP2(?:StreamReset|RefusedStream|EnhanceYourCalm)|nghttp2_(?:internal_error|refused_stream)|stream closed with error code nghttp2_(?:internal_error|refused_stream)|\bE(?:TIMEOUT|NOTFOUND|NETUNREACH|HOSTUNREACH)\b|\bFailedToOpenSocket\b|no internet connection|couldn.?t reach|couldn.?t connect to|\bEPROTO\b|SSL routines?:|ssl3_(?:get|read|write)_|sslv3[ _]alert|tlsv1[ _]alert|ssl alert|wrong version number|(?:tls|ssl) handshake|handshake (?:failure|failed|timeout|timed out)|unexpected eof|bad record mac|decryption failed|record layer failure|malformed.?function.?call/i;
 const AUTH_FAILURE_PATTERN =
 	/\b(?:401|403|unauthorized|forbidden|authentication|auth[_ ]?unavailable|no auth available|(?:invalid|no)[_ ]?api[_ ]?key)\b/i;
 const MALFORMED_FUNCTION_CALL_PATTERN =
@@ -488,6 +492,10 @@ function matchesCacheControlRejection(message: string, errorStatus: number | und
 /** Whether an OAuth refresh error message means the grant is definitively dead. */
 export function isOAuthExpiry(errorMessage: string): boolean {
 	if (OAUTH_DEFINITIVE_FAILURE_PATTERN.test(errorMessage)) return true;
+	// A TLS handshake/alert failure is a transport blip, not a dead grant: keep
+	// the credential and let the refresh retry. Certificate verification stays
+	// out of this override (it is not a transient handshake error).
+	if (isTransientTlsError(errorMessage)) return false;
 	return OAUTH_HTTP_AUTH_PATTERN.test(errorMessage) && !OAUTH_TRANSIENT_FAILURE_PATTERN.test(errorMessage);
 }
 
@@ -620,6 +628,7 @@ export function isStreamEnvelopeTruncationText(text: string): boolean {
 }
 
 function isTransientErrorText(text: string): boolean {
+	if (isCertificateVerificationError(text)) return false;
 	return (
 		isUnexpectedSocketCloseMessage(text) ||
 		isStreamReadErrorText(text) ||
@@ -817,7 +826,9 @@ export function classify(error: unknown, api?: Api): number {
 				kinds |= (link as { errorId: number }).errorId & KIND_MASK;
 			}
 			if ("code" in link && typeof link.code === "string") {
-				if (ACCOUNT_POLICY_PATTERN.test(link.code)) {
+				if (isTransientTlsError(link.code)) {
+					kinds |= Flag.Transient;
+				} else if (ACCOUNT_POLICY_PATTERN.test(link.code)) {
 					kinds |= Flag.AccountPolicy | Flag.ContentBlocked;
 				} else if (ANTHROPIC_ACCOUNT_POLICY_PATTERN.test(link.code)) {
 					kinds |= Flag.AccountPolicy;
@@ -830,7 +841,7 @@ export function classify(error: unknown, api?: Api): number {
 		} else if (link instanceof AnthropicConnectionTimeoutError) {
 			kinds |= Flag.Timeout | Flag.Transient;
 		} else if (link instanceof AnthropicConnectionError) {
-			kinds |= Flag.Transient;
+			if (!isCertificateVerificationError(link)) kinds |= Flag.Transient;
 		} else if (
 			typeof link === "object" &&
 			"name" in link &&
