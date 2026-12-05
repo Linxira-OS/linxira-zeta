@@ -142,10 +142,7 @@ describe("wait card console", () => {
 
 	it("opens a task tile's chat and an agent row's chat, not a console", () => {
 		const call = waitCall(
-			[
-				snapshot("Charts-2", "task", "running", { agentUrlId: "Charts" }),
-				snapshot("bg_1", "bash", "completed"),
-			],
+			[snapshot("Charts-2", "task", "running", { agentUrlId: "Charts" }), snapshot("bg_1", "bash", "completed")],
 			[{ id: "Scout", ageMs: 1_000, live: true }],
 		);
 		createRoot(dispose => {
