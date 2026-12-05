@@ -81,6 +81,26 @@ describe("status line context usage", () => {
 		});
 	});
 
+	it("tracks the active branch's compaction count in the context facts", () => {
+		let compactions = 0;
+		const line = statusLine(
+			statusSession({
+				getContextUsage: () => ({ tokens: 100, contextWindow: 1_000, percent: 10 }),
+				sessionManager: { getCompactionCount: () => compactions },
+			}),
+		);
+		expect(line.facts().context.compactions).toBeUndefined();
+
+		compactions = 2;
+		line.refresh();
+		expect(line.facts().context.compactions).toBe(2);
+
+		// A leaf switch to a branch that never compacted drops the mark again.
+		compactions = 0;
+		line.refresh();
+		expect(line.facts().context.compactions).toBeUndefined();
+	});
+
 	it("re-reads usage when the session reports a change, not on every paint", () => {
 		const fake = makeSession({
 			usage: { tokens: 100, contextWindow: 200_000, percent: 0.05 },
