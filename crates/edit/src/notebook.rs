@@ -41,19 +41,19 @@ enum RawJson {
 	Bool(bool),
 	Number(String),
 	String(String),
-	Array(Vec<RawJson>),
-	Object(Vec<(String, RawJson)>),
+	Array(Vec<Self>),
+	Object(Vec<(String, Self)>),
 }
 
 impl RawJson {
-	fn as_object(&self) -> Option<&[(String, RawJson)]> {
+	fn as_object(&self) -> Option<&[(String, Self)]> {
 		match self {
 			Self::Object(entries) => Some(entries),
 			_ => None,
 		}
 	}
 
-	fn as_array(&self) -> Option<&[RawJson]> {
+	fn as_array(&self) -> Option<&[Self]> {
 		match self {
 			Self::Array(values) => Some(values),
 			_ => None,
