@@ -15,10 +15,23 @@ export interface DraftAddress {
 
 /** What the composer shows of an addressee (`zeta.composer.to`). */
 export interface Addressee {
+	/** The resolved agent id when a display-name address names one; the mention's own id otherwise. */
+	readonly id?: string;
 	readonly status?: TspTrayStatus;
 	/** `running · Edit dialog.css`; empty when nothing is known. */
 	readonly doing: string;
 }
+
+/** Why a draft's addressee cannot take its message. */
+export type AddresseeProblem = "unknown" | "duplicate" | "unavailable";
+
+/**
+ * How the app resolved a draft's addressee: an addressable agent's id, or why it cannot take
+ * the message (with the ids a duplicate name matches).
+ */
+export type AddresseeResolution =
+	| { readonly ok: true; readonly id: string }
+	| { readonly ok: false; readonly reason: AddresseeProblem; readonly ids: readonly string[] };
 
 /** A leading `agent://<id>` mention: a local id, not a mesh peer (`agent://<pid>[/<id>]`) or `all`. */
 const LEADING_AGENT = /^\s*agent:\/\/([^\s/"'`()<>]+)(?=\s|$)\s*/;

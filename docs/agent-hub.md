@@ -106,6 +106,12 @@ Advisor transcript files (`__advisor*.jsonl`) appear as `advisor`-kind rows unde
 - they cannot be revived;
 - they cannot be killed.
 
+## Work tape and `@agent` addressing
+
+On a terminal host that advertises the native tray, `/hub` opens the work tape instead of the roster: one lane per tray item in the tray's order, with recorded tool-call spans, the call a live agent is in, results, and background-job lifetimes. The tape follows the live edge; `Esc` (or the host's Back) closes it and returns the keys to the editor without changing the viewed session. On hosts without the tray, `/hub` keeps opening the Agent Hub.
+
+A draft that starts with a local agent mention (`agent://<id>`, inserted by `@` completion) is addressed to that agent. The composer shows the addressee above the field; Enter sends the message to that agent — reviving it if parked, steering it if running — and leaves the viewed session where it is. The transcript records a `You → <id>: …` sent row. `Esc` first clears the address (keeping the message); the next `Esc` is the ordinary interrupt. A bare address sends nothing. An unknown name, more than one matching display name, or two leading addresses is reported and the draft is kept; an addressed draft never falls back to the viewed session.
+
 ## Related surfaces
 
 Agent Hub is the human-facing live session view. Adjacent commands and internal URLs serve narrower purposes:

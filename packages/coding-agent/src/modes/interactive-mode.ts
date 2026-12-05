@@ -22,6 +22,7 @@ import { AgentLifecycleManager } from "../registry/agent-lifecycle";
 import { collectTrayInput, runsInlineAgent, TrayFeed, TrayMainActivity } from "./tray";
 import { type FleetRow, FleetThreads } from "./fleet-threads";
 import { FLEET_SENT_MESSAGE_TYPE, type FleetSentDetails } from "../ui/fleet/types";
+import type { AddresseeResolution } from "../ui/composer/address";
 import type { JobWidgetRegistry } from "../job-widgets/types";
 import { type TrackSegment } from "./view-model/chrome/segment-track";
 import { actionKey } from "../ui/keys/hints";
@@ -1538,6 +1539,25 @@ export class InteractiveMode implements InteractiveModeContext {
 		return ref !== undefined && ref.kind === "sub";
 	}
 	/**
+	 * Resolve a draft's addressee: an exact local id, else the one agent whose display name it
+	 * names. Unknown and duplicate names are reported, never silently sent to the viewed session.
+	 */
+	resolveAddressee(name: string): AddresseeResolution {
+		if (this.collabGuest) return { ok: false, reason: "unavailable", ids: [] };
+		if (AgentRegistry.global().get(name)) {
+			return this.isAddressable(name) ? { ok: true, id: name } : { ok: false, reason: "unavailable", ids: [name] };
+		}
+		const folded = name.toLocaleLowerCase();
+		const matches = AgentRegistry.global()
+			.list()
+			.filter(ref => ref.kind !== "advisor" && ref.displayName.toLocaleLowerCase() === folded);
+		const ids = [...new Set(matches.map(ref => ref.id))];
+		if (ids.length === 0) return { ok: false, reason: "unknown", ids };
+		if (ids.length > 1) return { ok: false, reason: "duplicate", ids };
+		const id = ids[0]!;
+		return this.isAddressable(id) ? { ok: true, id } : { ok: false, reason: "unavailable", ids };
+	}
+	/**
 	 * Send `text` to agent `id` as the user's message without moving the view (a parked agent
 	 * revives; a busy one is steered), and record it as a `zeta.fleet.sent` row. Throws a
 	 * user-displayable Error when the agent cannot take it.
@@ -1966,6 +1986,11 @@ export class InteractiveMode implements InteractiveModeContext {
 			now: () => Date.now(),
 		});
 		this.#eventBusUnsubscribers.push(() => this.#fleet.dispose());
+		// A draft that starts with an agent's mention shows (and goes to) that agent.
+		this.composer.setAddressee(id => {
+			const resolved = this.resolveAddressee(id);
+			return resolved.ok ? { ...this.#fleet.addressee(resolved.id), id: resolved.id } : undefined;
+		});
 		// The right rail: session todos, detached subagents, the live MCP health
 		// sets this mode already owns, and a cached Git snapshot. Git reads run
 		// only when the status line reports new HEAD/branch/status facts: there

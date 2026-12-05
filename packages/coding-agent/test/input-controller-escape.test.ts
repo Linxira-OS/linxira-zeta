@@ -1067,6 +1067,22 @@ describe("InputController escape behavior", () => {
 		controller.handleInterrupt();
 		expect(ctx.showTreeSelector).not.toHaveBeenCalled();
 	});
+
+	it("drops a drafted agent address on Esc before interrupting", () => {
+		const { ctx, editor, spies, input } = createContext();
+		Object.assign(ctx, { working: "turn" });
+		editor.setText("agent://Worker tighten the spacing");
+		const controller = new InputController(ctx);
+		controller.setupKeyHandlers();
+
+		input.press(ctx, "escape");
+		expect(editor.expandedText()).toBe("tighten the spacing");
+		expect(spies.abort).not.toHaveBeenCalled();
+
+		// The next Esc is the ordinary interrupt: nothing addressed is left.
+		input.press(ctx, "escape");
+		expect(spies.abort).toHaveBeenCalledTimes(1);
+	});
 });
 
 describe("InputController Ctrl+C behavior", () => {
