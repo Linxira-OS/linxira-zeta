@@ -37,7 +37,7 @@ import {
 	splitAssistantMessageToolTimeline,
 } from "../../session/transcript/transcript-render-helpers";
 import { executeBuiltinSlashCommand, lookupBuiltinSlashCommand } from "../../slash-commands/builtin-registry";
-import { parseSlashCommand } from "../../slash-commands/helpers/parse";
+import { normalizeCommandPrefix, parseSlashCommand } from "../../slash-commands/helpers/parse";
 import type { Shell, TranscriptBlock } from "../../ui/shell";
 import { NoticeLine, StatusBlock, StatusNotice, StrippedToolCalls } from "../../ui/transcript/messages/notices";
 import { ToolActivity } from "../../ui/transcript/messages/panel";
@@ -1216,12 +1216,13 @@ export class UiHelpers {
 	}
 
 	isKnownSlashCommand(text: string): boolean {
-		if (!text.startsWith("/")) return false;
-		const parsed = parseSlashCommand(text);
+		const candidate = normalizeCommandPrefix(text).trimStart();
+		if (!candidate.startsWith("/")) return false;
+		const parsed = parseSlashCommand(candidate);
 		const builtin = parsed && lookupBuiltinSlashCommand(parsed.name);
 		if (builtin && (builtin.allowArgs || !parsed.args)) return true;
-		const spaceIndex = text.indexOf(" ");
-		const commandName = spaceIndex === -1 ? text.slice(1) : text.slice(1, spaceIndex);
+		const spaceIndex = candidate.indexOf(" ");
+		const commandName = spaceIndex === -1 ? candidate.slice(1) : candidate.slice(1, spaceIndex);
 		if (!commandName) return false;
 
 		if (this.ctx.session.extensionRunner?.getCommand(commandName)) {

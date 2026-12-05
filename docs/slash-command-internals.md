@@ -2,6 +2,8 @@
 
 This document describes how slash commands are discovered, deduplicated, surfaced in interactive mode, and expanded at prompt time in `coding-agent`.
 
+In the interactive composer, a leading `、` or `／` (common Chinese IME output for the slash key) is accepted as `/` when the result names a registered command. The alias only applies at command position; unknown aliases remain ordinary text, and mid-prompt punctuation is never rewritten.
+
 ## Implementation files
 
 - [`src/extensibility/slash-commands.ts`](../packages/coding-agent/src/extensibility/slash-commands.ts)
