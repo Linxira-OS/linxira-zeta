@@ -5,9 +5,13 @@ import { join } from "node:path";
 import type { InboundMessage } from "../src/channel";
 import {
 	fetchFeishuThreadContext,
+	FeishuChannel,
 	FeishuOutboundGate,
+	receiveFeishuBotMembership,
 	receiveFeishuMessage,
 	sendFeishuText,
+	type FeishuBotMembership,
+	type FeishuBotMembershipEvent,
 	type FeishuContextRef,
 	type FeishuInboundOptions,
 	type FeishuMessageEvent,
@@ -93,6 +97,42 @@ function sdkClient(handlers: {
 			(await handlers.reply?.(payload)) ?? { code: 0, data: { message_id: "om-out" } },
 	};
 	return { im: { message } } as unknown as FeishuSdkClient;
+}
+
+type ChannelClient = NonNullable<ConstructorParameters<typeof FeishuChannel>[0]["client"]>;
+
+/** Mock client for the public channel methods (bot info + chat directory). */
+function channelClient(handlers: {
+	request?: (payload: unknown) => Promise<unknown> | unknown;
+	chatList?: (payload: unknown) => Promise<unknown> | unknown;
+	chatGet?: (payload: unknown) => Promise<unknown> | unknown;
+	message?: {
+		list?: (payload: unknown) => Promise<unknown> | unknown;
+		get?: (payload: unknown) => Promise<unknown> | unknown;
+		create?: (payload: unknown) => Promise<unknown> | unknown;
+		reply?: (payload: unknown) => Promise<unknown> | unknown;
+	};
+}): ChannelClient {
+	const message = {
+		list: async (payload: unknown) => (await handlers.message?.list?.(payload)) ?? { code: 0, data: { items: [] } },
+		get: async (payload: unknown) => (await handlers.message?.get?.(payload)) ?? { code: 0, data: { items: [] } },
+		create: async (payload: unknown) =>
+			(await handlers.message?.create?.(payload)) ?? { code: 0, data: { message_id: "om-out" } },
+		reply: async (payload: unknown) =>
+			(await handlers.message?.reply?.(payload)) ?? { code: 0, data: { message_id: "om-out" } },
+	};
+	return {
+		request: async (payload: unknown) =>
+			(await handlers.request?.(payload)) ?? { code: 0, msg: "ok", bot: { open_id: "ou-bot" } },
+		im: {
+			message,
+			chat: {
+				list: async (payload: unknown) =>
+					(await handlers.chatList?.(payload)) ?? { code: 0, data: { items: [], has_more: false } },
+				get: async (payload: unknown) => (await handlers.chatGet?.(payload)) ?? { code: 0, data: {} },
+			},
+		},
+	} as unknown as ChannelClient;
 }
 
 function sentUuid(payload: unknown): string | undefined {
@@ -440,6 +480,255 @@ describe("Feishu inbound events", () => {
 		expect(received).toHaveLength(1);
 		expect(received[0]!.body).toContain("Feishu interactive message");
 		expect(received[0]!.body).toContain("content not rendered");
+	});
+
+	test("keeps p2p and group envelope fields for the reference adapter", async () => {
+		const received: InboundMessage[] = [];
+		await receiveFeishuMessage(event("text", { text: "hello dm" }), inboundOptions(received));
+		await receiveFeishuMessage(
+			groupEvent(
+				"text",
+				{ text: "@_user_1 status @_user_2" },
+				{
+					message: {
+						message_id: "om-group-1",
+						thread_id: "omt-thread-1",
+						mentions: [
+							{ key: "@_user_1", id: { open_id: "ou-bot" }, name: "Zeta", mentioned_type: "bot" },
+							{ key: "@_user_2", id: { open_id: "ou-alice" }, name: "Alice", mentioned_type: "user" },
+						],
+					},
+				},
+			),
+			inboundOptions(received, { botOpenId: "ou-bot" }),
+		);
+
+		expect(received[0]).toMatchObject({
+			peer: "oc-chat-1",
+			chatType: "dm",
+			senderId: "ou-sender",
+			senderType: "user",
+			body: "hello dm",
+		});
+		expect(received[1]).toMatchObject({
+			peer: "oc-chat-1",
+			chatType: "group",
+			threadId: "omt-thread-1",
+			senderId: "ou-sender",
+			senderType: "user",
+			messageId: "om-group-1",
+			body: "status @Alice",
+		});
+		expect(received[1]!.mentions).toEqual([
+			{ key: "@_user_1", id: "ou-bot", idType: "open_id", name: "Zeta", type: "bot" },
+			{ key: "@_user_2", id: "ou-alice", idType: "open_id", name: "Alice", type: "user" },
+		]);
+	});
+});
+
+interface BotInfoRequest {
+	url?: string;
+	method?: string;
+}
+
+interface ChatListRequest {
+	params?: { user_id_type?: string; page_size?: number; page_token?: string };
+}
+
+interface ChatGetRequest {
+	path?: { chat_id?: string };
+	params?: { user_id_type?: string };
+}
+
+describe("Feishu bot identity and directory", () => {
+	test("getIdentity caches bot info per connection", async () => {
+		const requests: BotInfoRequest[] = [];
+		const client = channelClient({
+			request: raw => {
+				const payload = raw as BotInfoRequest;
+				requests.push(payload);
+				return {
+					code: 0,
+					msg: "ok",
+					bot: {
+						open_id: "ou-bot",
+						app_name: "Zeta",
+						avatar_url: "https://cdn.example/bot.png",
+						activate_status: 2,
+					},
+				};
+			},
+		});
+		const channel = new FeishuChannel({ appId: "cli_a", appSecret: "secret", onMessage: () => {}, client });
+
+		await expect(channel.getIdentity()).resolves.toEqual({
+			openId: "ou-bot",
+			name: "Zeta",
+			avatarUrl: "https://cdn.example/bot.png",
+			activateStatus: 2,
+			activated: true,
+		});
+		await channel.getIdentity();
+		expect(requests).toEqual([{ url: "/open-apis/bot/v3/info", method: "GET" }]);
+	});
+
+	test("getIdentity reports a disabled bot", async () => {
+		const client = channelClient({
+			request: () => ({ code: 0, bot: { open_id: "ou-bot", app_name: "Zeta", activate_status: 1 } }),
+		});
+		const channel = new FeishuChannel({ appId: "cli_a", appSecret: "secret", onMessage: () => {}, client });
+
+		await expect(channel.getIdentity()).resolves.toMatchObject({
+			openId: "ou-bot",
+			activateStatus: 1,
+			activated: false,
+		});
+	});
+
+	test("listConversations paginates and maps group metadata", async () => {
+		const requests: ChatListRequest[] = [];
+		const client = channelClient({
+			chatList: raw => {
+				const payload = raw as ChatListRequest;
+				requests.push(payload);
+				if (requests.length === 1) {
+					return {
+						code: 0,
+						data: {
+							items: [
+								{
+									chat_id: "oc-group-1",
+									name: "Engineering",
+									description: "Build group",
+									external: false,
+									chat_status: "normal",
+									owner_id: "ou-owner-1",
+									owner_id_type: "open_id",
+								},
+							],
+							page_token: "page-2",
+							has_more: true,
+						},
+					};
+				}
+				return {
+					code: 0,
+					data: {
+						items: [
+							{
+								chat_id: "oc-group-2",
+								external: true,
+								chat_status: "dissolved",
+								owner_id: "ou-owner-2",
+								owner_id_type: "open_id",
+							},
+						],
+						has_more: false,
+					},
+				};
+			},
+		});
+		const channel = new FeishuChannel({ appId: "cli_a", appSecret: "secret", onMessage: () => {}, client });
+
+		await expect(channel.listConversations()).resolves.toEqual([
+			{
+				chatId: "oc-group-1",
+				name: "Engineering",
+				description: "Build group",
+				external: false,
+				chatStatus: "normal",
+				ownerId: "ou-owner-1",
+				ownerIdType: "open_id",
+			},
+			{
+				chatId: "oc-group-2",
+				external: true,
+				chatStatus: "dissolved",
+				ownerId: "ou-owner-2",
+				ownerIdType: "open_id",
+			},
+		]);
+		expect(requests).toHaveLength(2);
+		expect(requests[0]!.params).toMatchObject({ user_id_type: "open_id", page_size: 100 });
+		expect(requests[0]!.params?.page_token).toBeUndefined();
+		expect(requests[1]!.params?.page_token).toBe("page-2");
+	});
+
+	test("getConversation fetches one chat by id", async () => {
+		let request: ChatGetRequest | undefined;
+		const client = channelClient({
+			chatGet: raw => {
+				request = raw as ChatGetRequest;
+				return {
+					code: 0,
+					data: {
+						name: "Operations",
+						description: "Ops group",
+						external: false,
+						chat_status: "normal",
+						owner_id: "ou-owner-9",
+						owner_id_type: "open_id",
+					},
+				};
+			},
+		});
+		const channel = new FeishuChannel({ appId: "cli_a", appSecret: "secret", onMessage: () => {}, client });
+
+		await expect(channel.getConversation("oc-ops")).resolves.toEqual({
+			chatId: "oc-ops",
+			name: "Operations",
+			description: "Ops group",
+			external: false,
+			chatStatus: "normal",
+			ownerId: "ou-owner-9",
+			ownerIdType: "open_id",
+		});
+		expect(request?.path).toEqual({ chat_id: "oc-ops" });
+		expect(request?.params).toEqual({ user_id_type: "open_id" });
+	});
+});
+
+describe("Feishu bot membership", () => {
+	test("reports bot added and left with the operator and group metadata", () => {
+		const memberships: FeishuBotMembership[] = [];
+		const added: FeishuBotMembershipEvent = {
+			chat_id: "oc-group-1",
+			name: "Engineering",
+			external: true,
+			operator_id: { open_id: "ou-admin" },
+		};
+		const removed: FeishuBotMembershipEvent = {
+			chat_id: "oc-group-1",
+			name: "Engineering",
+			external: false,
+			operator_id: { user_id: "user-admin" },
+		};
+
+		receiveFeishuBotMembership("joined", added, membership => memberships.push(membership));
+		receiveFeishuBotMembership("left", removed, membership => memberships.push(membership));
+
+		expect(memberships).toEqual([
+			{
+				action: "joined",
+				chatId: "oc-group-1",
+				name: "Engineering",
+				external: true,
+				operatorId: "ou-admin",
+			},
+			{
+				action: "left",
+				chatId: "oc-group-1",
+				name: "Engineering",
+				external: false,
+				operatorId: "user-admin",
+			},
+		]);
+	});
+
+	test("ignores a membership event without a chat id", () => {
+		const memberships: FeishuBotMembership[] = [];
+		receiveFeishuBotMembership("joined", {}, membership => memberships.push(membership));
+		expect(memberships).toEqual([]);
 	});
 });
 
