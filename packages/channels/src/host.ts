@@ -50,6 +50,10 @@ const MAX_DELIVERED_IDS = 512;
 
 function assistantText(message: AssistantMessage | undefined): string {
 	if (message?.role !== "assistant" || !Array.isArray(message.content)) return "";
+	// A message that calls a tool is an intermediate step, not the turn's answer:
+	// any prose it carries is a preamble the agent will act on. Auto-sending it
+	// would leak progress into the chat and duplicate the real final reply.
+	if (message.content.some(content => content.type === "toolCall")) return "";
 	return message.content
 		.filter((content): content is TextContent => content.type === "text")
 		.map(content => content.text)

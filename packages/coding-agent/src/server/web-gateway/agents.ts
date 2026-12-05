@@ -21,6 +21,7 @@ import { modelsAreEqual } from "@linxiraos/pi-catalog/models";
 import { logger, Snowflake } from "@linxiraos/pi-utils";
 import { getAgentDir } from "@linxiraos/pi-utils/dirs";
 import type { AgentProfileOptions } from "../../agent-profile";
+import type { ChannelSendRequest } from "../../channels/channel-send-target";
 import type { ImControlParams, ImControlResult } from "../../channels/im-control";
 import { approveRemotePlan } from "../../channels/plan-approval";
 import { Settings } from "../../config/settings";
@@ -1543,7 +1544,7 @@ async function openSessionManagerForAgent(
  * sessions omit it.
  */
 export interface SessionChannelHooks {
-	channelSend?: (opts: { text: string; to?: string; channel?: string }) => Promise<void>;
+	channelSend?: (opts: ChannelSendRequest) => Promise<void>;
 	workspaceRun?: (opts: { workspace: string; task: string }) => Promise<{ reply: string }>;
 	/** Natural-language IM control (`im_control` tool) bound to this session. */
 	imControl?: (params: ImControlParams) => Promise<ImControlResult>;

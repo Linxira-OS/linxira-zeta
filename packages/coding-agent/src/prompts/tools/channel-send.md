@@ -7,8 +7,12 @@ worth pushing — NOT every tool output is forwarded. Working-tool output
 with this tool reaches the user.
 
 - `text` is the message body. Keep it concise and self-contained.
-- `to` defaults to the session-bound peer (the user who sent the last message).
-- `channel` defaults to the session-bound channel. Only set it when you must
-  reach a user on a different channel than the one they messaged through.
+- `to` defaults to the current turn's origin chat (the user who sent the last message).
+- `instance` names one bot credential; use it when several bots run on the same
+  platform. Defaults to the current turn's origin instance.
+- `channel` selects a platform. Defaults to the current turn's origin platform;
+  only set it when you must reach a user on a platform other than the one they
+  messaged through. When a turn has several origins, name `instance`/`to`
+  explicitly instead of relying on a default.
 - Only available in web/desktop mode. In a plain CLI session this tool is
   rejected, so guard calls with the result's `isError` flag.

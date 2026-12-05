@@ -14,9 +14,14 @@ import type { ToolSession } from "./index";
 
 const channelSendSchema = type({
 	text: type("string > 0").describe("Text to send to the IM channel."),
-	"to?": type("string").describe("Target peer identifier (user/group id). Defaults to the session-bound peer."),
+	"to?": type("string").describe(
+		"Target peer identifier (user/group id). Defaults to the current turn's origin chat.",
+	),
+	"instance?": type("string").describe(
+		"Exact channel instance id. Use it to pick one of several bots on the same platform; defaults to the current turn's origin instance.",
+	),
 	"channel?": type("'wechat' | 'feishu' | 'telegram' | 'discord' | 'qq'").describe(
-		"Channel to use. Defaults to the session-bound channel.",
+		"Platform to use. Defaults to the current turn's origin platform.",
 	),
 });
 
@@ -48,7 +53,7 @@ export class ChannelSendTool implements AgentTool<typeof channelSendSchema> {
 			};
 		}
 		try {
-			await send({ text: params.text, to: params.to, channel: params.channel });
+			await send({ text: params.text, to: params.to, instance: params.instance, channel: params.channel });
 			return { content: [{ type: "text", text: "Sent." }] };
 		} catch (error: unknown) {
 			const msg = error instanceof Error ? error.message : String(error);

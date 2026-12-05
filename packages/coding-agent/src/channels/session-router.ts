@@ -42,6 +42,7 @@ import type { AgentSessionEvent } from "../session/agent-session-events";
 import { SessionManager } from "../session/session-manager";
 import { FileSessionStorage } from "../session/session-storage";
 import { isImSession, sameSessionOrigin, type SessionOrigin } from "../session/session-origin";
+import type { ChannelSendRequest, ChannelSendTarget } from "./channel-send-target";
 import type { ImControlParams, ImControlResult } from "./im-control";
 import {
 	type ImBinding,
@@ -371,6 +372,13 @@ interface BotChatTarget {
 	peer: string;
 }
 
+/** One distinct instance/chat origin of the calling session's active turn. */
+interface ActiveChatOrigin {
+	channelId: ChannelInstanceId;
+	peer: string;
+	platform?: string;
+}
+
 interface SessionHandle {
 	session: AgentSession;
 	unsubscribe: () => void;
@@ -426,13 +434,22 @@ export function languageDirectiveLine(lang: "zh" | "en"): string {
 }
 
 function assistantText(message: unknown): string {
-	if (!message || typeof message !== "object" || (message as { role?: string }).role !== "assistant") return "";
-	const content = (message as { content?: unknown }).content;
-	if (!Array.isArray(content)) return "";
+	if (!message || typeof message !== "object" || !("role" in message) || message.role !== "assistant") return "";
+	if (!("content" in message) || !Array.isArray(message.content)) return "";
+	const content: unknown[] = message.content;
+	// A message that calls a tool is an intermediate step, not the turn's answer:
+	// any prose it carries is a preamble the agent will act on. Auto-sending it
+	// would leak progress into the chat and duplicate the real final reply.
+	if (content.some(c => c !== null && typeof c === "object" && "type" in c && c.type === "toolCall")) return "";
 	return content
 		.filter(
 			(c): c is { type: "text"; text: string } =>
-				c !== null && typeof c === "object" && (c as { type?: string }).type === "text",
+				c !== null &&
+				typeof c === "object" &&
+				"type" in c &&
+				c.type === "text" &&
+				"text" in c &&
+				typeof c.text === "string",
 		)
 		.map(c => c.text)
 		.join("")
@@ -460,10 +477,7 @@ export class SessionRouter {
 		options?: ChannelSendOptions,
 	) => Promise<void>;
 	/** IM channel tool sinks forwarded to bot sessions (undefined in CLI mode). */
-	readonly #channelSend?: (
-		opts: { text: string; to?: string; channel?: string },
-		caller?: ChannelToolContext,
-	) => Promise<void>;
+	readonly #channelSend?: (opts: ChannelSendRequest, caller?: ChannelToolContext) => Promise<void>;
 	readonly #workspaceRun?: (
 		opts: { workspace: string; task: string },
 		caller?: ChannelToolContext,
@@ -540,10 +554,7 @@ export class SessionRouter {
 		/** Default cwd for newly created bot sessions (defaults to process.cwd()). */
 		defaultCwd?: string;
 		/** channel_send sink for bot sessions (defaults to the coordinator's pattern). */
-		channelSend?: (
-			opts: { text: string; to?: string; channel?: string },
-			caller?: ChannelToolContext,
-		) => Promise<void>;
+		channelSend?: (opts: ChannelSendRequest, caller?: ChannelToolContext) => Promise<void>;
 		/** workspace_run sink for bot sessions. */
 		workspaceRun?: (
 			opts: { workspace: string; task: string },
@@ -2912,25 +2923,62 @@ export class SessionRouter {
 	}
 
 	/**
-	 * Resolve `channel_send` opts to a concrete channel + peer. A bot session
-	 * defaults to the chat it is answering; the relay uses the most recent
-	 * inbound. Callers that name a target must stay inside the peer allowlist
-	 * (checked by {@link push}).
+	 * Resolve `channel_send` opts to a concrete instance + peer.
+	 *
+	 * The turn that invoked the tool owns the target: with exactly one distinct
+	 * origin the call returns to that instance/chat, never to the chat the
+	 * session answered last or the globally last inbound. A turn fed by several
+	 * origins must name the instance (or a peer unique to one origin); anything
+	 * else fails explicitly instead of guessing. Outside an observed turn a bot
+	 * session falls back to the chat it is answering and the relay to the latest
+	 * inbound, as before. Callers that name a target must stay inside the peer
+	 * allowlist (checked by {@link push}).
 	 */
 	resolvePush(
-		opts: { to?: string; channel?: string },
+		opts: ChannelSendTarget,
 		caller?: ChannelToolContext,
 	): { channelId: ChannelInstanceId; to: string } | null {
-		const inbound = this.#getLastInbound();
+		const origins = this.#activeChatOrigins(caller);
 		const scoped = this.#chatForContext(caller);
-		const channelId =
-			(opts.channel as ChannelInstanceId | undefined) ?? scoped?.channelId ?? inbound?.channelId ?? null;
+		const inbound = this.#getLastInbound();
+
+		let instanceId: ChannelInstanceId | null = opts.instance ?? null;
+		if (instanceId === null && opts.channel !== undefined) {
+			instanceId = this.#instanceForPlatform(opts.channel, origins);
+		}
+
+		if (instanceId !== null) {
+			const matching = origins.filter(origin => origin.channelId === instanceId);
+			const peers = [...new Set(matching.map(origin => origin.peer))];
+			// A named instance still needs a chat when this turn reached several.
+			if (opts.to === undefined && peers.length > 1) {
+				throw this.#ambiguousTarget(`this turn reached ${peers.length} chats on instance ${instanceId}`, matching);
+			}
+			const to =
+				opts.to ??
+				(peers.length === 1 ? peers[0] : undefined) ??
+				(scoped?.channelId === instanceId ? scoped.peer : undefined) ??
+				(inbound?.channelId === instanceId ? inbound.peer : undefined);
+			return to === undefined ? null : { channelId: instanceId, to };
+		}
+
+		if (origins.length > 1) {
+			// Several chats fed this turn: only an explicit selector may pick one.
+			if (opts.to !== undefined) {
+				const matched = origins.filter(origin => origin.peer === opts.to);
+				if (matched.length === 1) return { channelId: matched[0]!.channelId, to: opts.to };
+			}
+			throw this.#ambiguousTarget(`this turn has ${origins.length} IM origins`, origins);
+		}
+
+		const single = origins[0];
+		const channelId = single?.channelId ?? scoped?.channelId ?? inbound?.channelId ?? null;
 		const to =
 			opts.to ??
+			single?.peer ??
 			(channelId !== null && scoped?.channelId === channelId ? scoped.peer : undefined) ??
-			(channelId !== null && inbound?.channelId === channelId ? inbound.peer : undefined) ??
-			null;
-		if (!channelId || !to) return null;
+			(channelId !== null && inbound?.channelId === channelId ? inbound.peer : undefined);
+		if (!channelId || to === undefined) return null;
 		return { channelId, to };
 	}
 
@@ -2939,7 +2987,7 @@ export class SessionRouter {
 	 * targets are checked against the target instance's peer allowlist: an
 	 * agent cannot use the tool to message a peer the operator never authorized.
 	 */
-	async push(opts: { text: string; to?: string; channel?: string }, caller?: ChannelToolContext): Promise<void> {
+	async push(opts: ChannelSendRequest, caller?: ChannelToolContext): Promise<void> {
 		const target = this.resolvePush(opts, caller);
 		if (!target) throw new Error("No channel or peer bound to this session");
 		const instance = this.#webConfig.getChannelInstance(target.channelId);
@@ -2949,8 +2997,79 @@ export class SessionRouter {
 		await this.#sendText(target.channelId, target.to, opts.text);
 	}
 
+	/** Every distinct instance/chat that fed the calling session's active turn. */
+	#activeChatOrigins(caller?: ChannelToolContext): ActiveChatOrigin[] {
+		const session = this.#sessionForContext(caller);
+		if (!session) return [];
+		const sources = this.#activeImSources.get(session);
+		if (!sources?.length) return [];
+		const origins = new Map<string, ActiveChatOrigin>();
+		for (const source of sources) {
+			const channelId =
+				typeof source.instance === "string" && source.instance !== ""
+					? source.instance
+					: typeof source.platform === "string" && source.platform !== ""
+						? source.platform
+						: undefined;
+			const peer = typeof source.chatId === "string" && source.chatId !== "" ? source.chatId : undefined;
+			if (!channelId || !peer) continue;
+			const platform =
+				typeof source.platform === "string" && source.platform !== ""
+					? source.platform
+					: this.#webConfig.getChannelInstance(channelId)?.platform;
+			origins.set(`${channelId}\u0000${peer}`, { channelId, peer, ...(platform !== undefined ? { platform } : {}) });
+		}
+		return [...origins.values()];
+	}
+
+	/** The live session behind a channel-tool caller, when it exists. */
+	#sessionForContext(caller?: ChannelToolContext): AgentSession | undefined {
+		if (!caller) return undefined;
+		if (caller.sessionKey === "coordinator") return this.#coordinator;
+		return this.#botSessions.get(caller.sessionKey)?.session;
+	}
+
+	/**
+	 * Resolve a platform selector to one instance. The active turn's own
+	 * instances win over config, so `channel: feishu` inside a Feishu wake turn
+	 * answers that bot rather than any other Feishu bot the config knows.
+	 */
+	#instanceForPlatform(platform: string, origins: readonly ActiveChatOrigin[]): ChannelInstanceId {
+		const active = origins.filter(origin => origin.platform === platform);
+		if (active.length > 0) {
+			const ids = [...new Set(active.map(origin => origin.channelId))];
+			if (ids.length === 1) return ids[0]!;
+			throw this.#ambiguousTarget(`this turn has ${ids.length} ${platform} instances`, active);
+		}
+		const instances = this.#webConfig.getChannelInstances().filter(instance => instance.platform === platform);
+		if (instances.length === 0) return platform;
+		const enabled = instances.filter(instance => instance.enabled);
+		if (enabled.length === 1) return enabled[0]!.id;
+		const exact = instances.find(instance => instance.id === platform);
+		if (exact !== undefined) return exact.id;
+		if (enabled.length > 1) {
+			const ids = enabled.map(instance => instance.id).join(", ");
+			throw new Error(
+				`channel_send: channel "${platform}" matches ${enabled.length} instances (${ids}); pass instance=<id>`,
+			);
+		}
+		return instances[0]!.id;
+	}
+
+	#ambiguousTarget(reason: string, origins: readonly ActiveChatOrigin[]): Error {
+		const names = origins.map(origin => `${origin.channelId}/${origin.peer}`).join(", ");
+		return new Error(
+			`channel_send: ${reason}${names ? ` (${names})` : ""}; pass instance=<id> and to=<peer> to choose one`,
+		);
+	}
+
 	/** The chat that invoked a channel tool through `caller`'s session. */
-	#chatForContext(caller?: ChannelToolContext): { channelId: ChannelInstanceId; peer: string } | null {
+	#chatForContext(caller?: ChannelToolContext): ActiveChatOrigin | null {
+		const origins = this.#activeChatOrigins(caller);
+		if (origins.length === 1) return origins[0]!;
+		// Several origins: no single chat owns the tool call; callers that need
+		// one must resolve an explicit target (see {@link resolvePush}).
+		if (origins.length > 1) return null;
 		if (!caller) return null;
 		if (caller.sessionKey === "coordinator") return this.#getLastInbound();
 		const last = this.#botLastChat.get(caller.sessionKey);
