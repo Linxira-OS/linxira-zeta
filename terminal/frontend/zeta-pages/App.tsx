@@ -3,14 +3,15 @@
  *
  * Routes: `/` and `/team` open the active Team graph; `/rooms` opens local rooms;
  * `/im` opens the IM chat page; `/models` opens the read-only model-control
- * page. The same route is recognized under the `/zeta-pages`
- * mount and the ADR-0101 `/pages` alias.
+ * page; `/board` opens the user project board. The same route is recognized
+ * under the `/zeta-pages` mount and the ADR-0101 `/pages` alias.
  * A `#zeta-pair=` fragment is consumed by `main.tsx` before this mounts.
  */
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { isLocale } from "../i18n";
 import { hostErrorMessage } from "./hostError";
 import { pickLocale, useI18n } from "./i18n";
+import { BoardPage } from "./BoardPage";
 import { ModelsPage } from "./ModelsPage";
 import { pagePathFor, pageRouteFromPath, type PageRoute } from "./pageRoutes";
 import { RoomsPage } from "./RoomsPage";
@@ -184,6 +185,7 @@ export function App({ client, pairCode }: { client: StudioWebClient; pairCode: s
 			);
 		}
 		if (route === "models") return <ModelsPage />;
+		if (route === "board") return <BoardPage />;
 		if (route === "rooms") return <RoomsPage client={client} />;
 		if (route === "im") return <ImPage key="im" />;
 		return <TeamPage key="team" client={client} />;
@@ -217,6 +219,14 @@ export function App({ client, pairCode }: { client: StudioWebClient; pairCode: s
 						onClick={() => navigate("im")}
 					>
 						{t("teamWorkspace.im")}
+					</button>
+					<button
+						type="button"
+						className={route === "board" ? "active" : undefined}
+						aria-current={route === "board" ? "page" : undefined}
+						onClick={() => navigate("board")}
+					>
+						{t("board.nav")}
 					</button>
 					<button
 						type="button"

@@ -3,7 +3,7 @@
  * surface. `/zeta-pages/*` is the mounted rewrite; `/pages/*` is the ADR-0101
  * stable alias if a host mounts the same bundle there.
  */
-export type PageRoute = "team" | "rooms" | "im" | "models";
+export type PageRoute = "team" | "rooms" | "im" | "models" | "board";
 
 export function pageRouteFromPath(pathname: string): PageRoute {
 	const withoutMount =
@@ -16,6 +16,7 @@ export function pageRouteFromPath(pathname: string): PageRoute {
 	if (normalized === "/rooms") return "rooms";
 	if (normalized === "/im") return "im";
 	if (normalized === "/models") return "models";
+	if (normalized === "/board") return "board";
 	return "team";
 }
 
@@ -31,5 +32,6 @@ export function pagePathFor(route: PageRoute, pathname: string): string {
 	if (route === "rooms") return "/rooms";
 	if (route === "im") return "/zeta-pages/im";
 	if (route === "models") return "/models";
+	if (route === "board") return "/board";
 	return "/team";
 }

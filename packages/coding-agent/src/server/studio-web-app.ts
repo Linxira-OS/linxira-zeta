@@ -229,10 +229,12 @@ function fileResponse(req: Request, target: string, extension: string, immutable
 }
 
 /**
- * The Team/Rooms/IM/Models client route a request names, or `null` for another path.
+ * The Team/Rooms/IM/Models/Board client route a request names, or `null` for
+ * another path.
  *
- * `/zeta-pages/*` is the mounted bundle path; `/team`, `/rooms`, `/im` and
- * `/models` are the direct entries; `/pages/*` is the ADR-0101 stable alias.
+ * `/zeta-pages/*` is the mounted bundle path; `/team`, `/rooms`, `/im`,
+ * `/models` and `/board` are the direct entries; `/pages/*` is the ADR-0101
+ * stable alias.
  * Trailing slashes collapse to the same client route, and the bundle's
  * `/assets/*` files are returned with the mount stripped.
  */
@@ -244,13 +246,15 @@ export function resolvePagesSurfacePath(pathname: string): string | null {
 			normalized === "/team" ||
 			normalized === "/rooms" ||
 			normalized === "/im" ||
-			normalized === "/models"
+			normalized === "/models" ||
+			normalized === "/board"
 		)
 			return normalized === "/" ? "/team" : normalized;
 		return null;
 	};
 	const direct = pathname.replace(/\/+$/, "") || "/";
-	if (direct === "/team" || direct === "/rooms" || direct === "/im" || direct === "/models") return direct;
+	if (direct === "/team" || direct === "/rooms" || direct === "/im" || direct === "/models" || direct === "/board")
+		return direct;
 	// The bundle's Vite base is `/zeta-pages/`, so hashed assets arrive under
 	// that prefix. Strip the mount and serve them from the pages build; without
 	// this the HTML boots but every asset URL falls through to the Studio build.

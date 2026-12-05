@@ -15,7 +15,7 @@ ZetaServer's unified reverse proxy.
 > (`--stats-port`/`NEXT_PUBLIC_STATS_URL`). The old UI port `43141` is not a
 > product surface.
 
-## Scoped Team/Rooms/IM/Models pages (ADR-0101)
+## Scoped Team/Rooms/IM/Models/Board pages (ADR-0101)
 
 The scoped external page bundle is served from `ZETA_PAGES_DIR` (or the packaged
 `dist/zeta-pages` build) at both the stable ADR paths and the short entries:
@@ -26,11 +26,12 @@ The scoped external page bundle is served from `ZETA_PAGES_DIR` (or the packaged
 | `/pages/rooms/`, `/rooms` | Rooms |
 | `/pages/im/`, `/im` | IM runtime |
 | `/pages/models/`, `/models` | Read-only model control (providers, roles, fallbacks, typed models, Blueprint) |
+| `/pages/board/`, `/board` | User project board (`.zeta/board/`, drag/drop, keyboard moves, project root selector) |
 
 `/zeta-pages/*` remains the mounted alias the page bundle uses for in-app
-navigation. `GET /api/server/identity` advertises the three ADR-0101 URLs as
-`pages: {team, rooms, im}`; `/api/models/control` backs the model page and never
-returns credentials. The pages use the normal `/api/*` cookies, CSRF and event
+navigation. `GET /api/server/identity` advertises the ADR-0101 URLs as
+`pages: {team, rooms, im, board}`; `/api/board*` backs the board page, and
+`/api/models/control` backs the model page and never returns credentials. The pages use the normal `/api/*` cookies, CSRF and event
 socket; they are not the retired Studio renderer.
 
 ## Studio renderer and host (same origin)
