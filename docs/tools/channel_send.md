@@ -15,8 +15,9 @@
 | Field | Type | Required | Description |
 |---|---|---:|---|
 | `text` | `string` | Yes | Message body to send. |
-| `to` | `string` | No | Target peer identifier (WeChat user id / Feishu open_id / Telegram chat_id). Defaults to the session-bound peer (the user who sent the last inbound message). |
-| `channel` | `"wechat" \| "feishu" \| "telegram" \| "discord" \| "qq"` | No | Channel to use. Defaults to the session-bound channel. |
+| `to` | `string` | No | Target peer identifier (WeChat user id / Feishu open_id / Telegram chat_id). Defaults to the current turn's origin chat (the user who sent the message being answered). |
+| `instance` | `string` | No | Exact channel instance id. Use it to choose one bot when several run on the same platform. Defaults to the current turn's origin instance. |
+| `channel` | `"wechat" \| "feishu" \| "telegram" \| "discord" \| "qq"` | No | Platform selector. Defaults to the current turn's origin platform. |
 
 ## Outputs
 - `content[0].type = "text"` — `"Sent."` on success.
@@ -27,5 +28,6 @@
 
 ## Errors
 - `channel_send is not available in this session (CLI mode or no channel runtime).`
-- `No channel or peer bound to this session` — raised when `to`/`channel` are omitted and there is no inbound message yet.
+- `No channel or peer bound to this session` — raised when no target can be resolved (no active turn origin and no inbound message yet).
+- `channel_send: this turn has <n> IM origins …; pass instance=<id> …` — a turn fed by several instance/chat origins requires an explicit target instead of guessing.
 - `channel_send failed: <reason>` — the underlying channel delivery threw (e.g. WeChat missing `context_token` for the peer).

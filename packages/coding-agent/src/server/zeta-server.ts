@@ -39,6 +39,7 @@ import {
 	WeChatChannel,
 } from "../channels";
 import { acquireChannelLock, channelLockPath, type ChannelLockHandle } from "../channels/instance-lock";
+import type { ChannelSendRequest } from "../channels/channel-send-target";
 import { type ImControlParams, type ImControlResult, runImControl } from "../channels/im-control";
 import { registerImSessionCandidateReader, registerImSwitchGateway } from "../channels/session-router";
 import { approveRemotePlan, type PlanApproveMode } from "../channels/plan-approval";
@@ -902,7 +903,7 @@ export class ZetaServer {
 	}
 
 	/** channel_send tool sink shared by the coordinator and every bot session. */
-	#channelSendHook(opts: { text: string; to?: string; channel?: string }, caller?: ChannelToolContext): Promise<void> {
+	#channelSendHook(opts: ChannelSendRequest, caller?: ChannelToolContext): Promise<void> {
 		const router = this.#router;
 		if (!router) throw new Error("IM channels are not started");
 		// `push` defaults a bot session to its own chat and enforces allowedPeers.

@@ -4,6 +4,7 @@ import type { FetchImpl, ImageContent, Message, Model, ServiceTierByFamily, Tool
 import { logger } from "@linxiraos/pi-utils";
 import type { AsyncJobManagerApi } from "../async/job-manager";
 import type { NotifyBatch } from "../async/notify";
+import type { ChannelSendRequest } from "../channels/channel-send-target";
 import type { Rule } from "../capability/rule";
 import type { EffectiveExtensionRoots } from "../capability/types";
 import type { EvalPreludeDefinition } from "../eval/preludes";
@@ -191,7 +192,7 @@ export interface ToolSession {
 	/** Zeta xd:// dispatch state carried into tool calls. */
 	xdev?: XdevState;
 	/** Send a message to the channel that spawned this session. */
-	channelSend?: (opts: { text: string; to?: string; channel?: string }) => Promise<void>;
+	channelSend?: (opts: ChannelSendRequest) => Promise<void>;
 	/** Run a task in a Team workspace. */
 	workspaceRun?: (opts: { workspace: string; task: string }) => Promise<{ reply: string }>;
 	/** IM control handshake callback. */
