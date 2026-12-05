@@ -70,7 +70,13 @@ import type { ToolSession } from ".";
 import { owningSessionId } from "./session-id";
 import { canToolAllowAvoidPrompt, truncateForPrompt } from "./approval";
 import { type BashInteractiveResult, runInteractiveBashPty } from "./bash-interactive";
-import type { ShellTrace } from "@linxiraos/pi-wire";
+import type {
+	ShellTrace,
+	ShellTraceBytes,
+	ShellTraceHistoryEvent,
+	ShellTraceNode,
+	ShellTraceUnit,
+} from "@linxiraos/pi-wire";
 import { applyPatchShellInput } from "./bash-apply-patch";
 import { hostCommandUrls, urlBacking } from "./bash-host-urls";
 import { bashInterception } from "./bash-interceptor";
@@ -658,6 +664,203 @@ function normalizeReady(ready: ServiceReady | undefined): ServiceReady | undefin
 	const host = blankToUndefined(ready.host);
 	const timeout = Number.isFinite(ready.timeout) ? ready.timeout : undefined;
 	return { log, host, port, timeout };
+}
+
+const TRACE_SECRET_NAMES = new Set([
+	"token",
+	"tokens",
+	"secret",
+	"secrets",
+	"password",
+	"passwords",
+	"passwd",
+	"passphrase",
+	"credential",
+	"credentials",
+	"apikey",
+	"accesskey",
+	"privatekey",
+	"secretkey",
+	"signingkey",
+	"clientsecret",
+	"authorization",
+	"auth",
+	"jwt",
+	"cookie",
+	"bearer",
+	"key",
+	"pwd",
+]);
+
+function traceBytesText(value: ShellTraceBytes): string {
+	return typeof value === "string" ? value : new TextDecoder().decode(Uint8Array.from(value));
+}
+
+function traceSecretName(name: string): boolean {
+	return name
+		.toLowerCase()
+		.split(/[^a-z0-9]+/)
+		.some(
+			segment =>
+				TRACE_SECRET_NAMES.has(segment) ||
+				segment.endsWith("token") ||
+				segment.endsWith("secret") ||
+				segment.endsWith("password") ||
+				segment.endsWith("passwd") ||
+				segment.endsWith("apikey") ||
+				segment.endsWith("accesskey") ||
+				segment.endsWith("privatekey"),
+		);
+}
+
+function traceHeaderName(name: string): boolean {
+	const normalized = name.trim().toLowerCase();
+	return (
+		normalized === "authorization" ||
+		normalized === "proxy-authorization" ||
+		normalized === "cookie" ||
+		normalized === "set-cookie" ||
+		normalized === "www-authenticate" ||
+		normalized === "proxy-authenticate" ||
+		traceSecretName(normalized)
+	);
+}
+
+function redactTraceHeader(value: string): string | undefined {
+	let prefix = "";
+	let candidate = value;
+	if (candidate.startsWith("--header=")) {
+		prefix = "--header=";
+		candidate = candidate.slice(prefix.length);
+	}
+	if (candidate.startsWith("-H")) {
+		prefix += "-H";
+		candidate = candidate.slice(2);
+	}
+	const colon = candidate.indexOf(":");
+	if (colon < 0) return undefined;
+	const name = candidate.slice(0, colon);
+	if (!traceHeaderName(name)) return undefined;
+	return `${prefix}${name.trimEnd()}: ***`;
+}
+
+function redactTraceAssignment(value: string): string | undefined {
+	const equals = value.indexOf("=");
+	if (equals <= 0) return undefined;
+	const name = value.slice(0, equals);
+	if (!/^[A-Za-z0-9_.]+$/.test(name) || !traceSecretName(name)) return undefined;
+	return `${name}=***`;
+}
+
+/** A masked flag value, or `"next"` when the flag takes the following argv item. */
+function redactTraceFlag(value: string): string | "next" | undefined {
+	if (!value.startsWith("--")) return value === "-u" ? "next" : undefined;
+	const body = value.slice(2);
+	const equals = body.indexOf("=");
+	const name = equals < 0 ? body : body.slice(0, equals);
+	if (!traceSecretName(name)) return undefined;
+	return equals < 0 ? "next" : `${value.slice(0, 2 + equals + 1)}***`;
+}
+
+function redactTraceArgv(argv: ShellTraceBytes[]): ShellTraceBytes[] {
+	let changed = false;
+	let maskNext = false;
+	const redacted = argv.map(value => {
+		if (maskNext) {
+			maskNext = false;
+			if (!traceBytesText(value).startsWith("-")) {
+				changed = true;
+				return "***";
+			}
+		}
+		const text = traceBytesText(value);
+		const replacement = redactTraceHeader(text) ?? redactTraceAssignment(text) ?? redactTraceFlag(text);
+		if (replacement === undefined) return value;
+		if (replacement === "next") {
+			maskNext = true;
+			return value;
+		}
+		changed = true;
+		return replacement;
+	});
+	return changed ? redacted : argv;
+}
+
+function redactTraceAssigns(assigns: [ShellTraceBytes, ShellTraceBytes][]): [ShellTraceBytes, ShellTraceBytes][] {
+	let changed = false;
+	const redacted = assigns.map(([name, value]): [ShellTraceBytes, ShellTraceBytes] => {
+		if (!traceSecretName(traceBytesText(name))) return [name, value];
+		changed = true;
+		return [name, "***"];
+	});
+	return changed ? redacted : assigns;
+}
+
+function redactTraceNode(node: ShellTraceNode): ShellTraceNode {
+	const argv = node.argv ? redactTraceArgv(node.argv) : undefined;
+	const env = node.env ? redactTraceAssigns(node.env) : undefined;
+	if (argv === node.argv && env === node.env) return node;
+	return { ...node, argv, env };
+}
+
+function redactTraceHistory(event: ShellTraceHistoryEvent): ShellTraceHistoryEvent {
+	if (event.kind === "CmdExpanded") {
+		const argv = event.argv ? redactTraceArgv(event.argv) : undefined;
+		const assigns = event.assigns ? redactTraceAssigns(event.assigns) : undefined;
+		if (argv === event.argv && assigns === event.assigns) return event;
+		return { ...event, argv, assigns };
+	}
+	if (event.kind === "FuncEnter" || event.kind === "Spawn") {
+		if (!event.argv) return event;
+		const argv = redactTraceArgv(event.argv);
+		return argv === event.argv ? event : { ...event, argv };
+	}
+	if (event.kind === "Assign" || event.kind === "IterStart") {
+		if (event.name === undefined || event.value === undefined) return event;
+		return traceSecretName(traceBytesText(event.name)) ? { ...event, value: "***" } : event;
+	}
+	return event;
+}
+
+function redactTraceUnit(unit: ShellTraceUnit): ShellTraceUnit {
+	let changed = false;
+	const nodes = unit.nodes.map(node => {
+		const redacted = redactTraceNode(node);
+		if (redacted !== node) changed = true;
+		return redacted;
+	});
+	return changed ? { ...unit, nodes } : unit;
+}
+
+/**
+ * The persisted form of a shell trace: secret-shaped expanded values are
+ * masked while the command shape and ordinary arguments stay. The live native
+ * trace (and any presentation bound to it) keeps the expanded values; an
+ * unchanged trace is returned by identity.
+ */
+export function redactPersistedShellTrace(trace: ShellTrace): ShellTrace {
+	let unitsChanged = false;
+	const units = trace.units.map(unit => {
+		const redacted = redactTraceUnit(unit);
+		if (redacted !== unit) unitsChanged = true;
+		return redacted;
+	});
+	let history = trace.history;
+	if (history) {
+		let historyChanged = false;
+		const redacted = history.map(event => {
+			const next = redactTraceHistory(event);
+			if (next !== event) historyChanged = true;
+			return next;
+		});
+		if (historyChanged) history = redacted;
+	}
+	if (!unitsChanged && history === trace.history) return trace;
+	return {
+		...trace,
+		...(unitsChanged ? { units } : {}),
+		...(history !== trace.history ? { history } : {}),
+	};
 }
 
 export interface BashToolOptions {}
@@ -1459,7 +1662,7 @@ export class BashTool implements AgentTool<BashToolSchema, BashToolDetails> {
 		if (shaped?.spotlight) details.spotlight = shaped.spotlight;
 		// Native history is bounded; retain it whole so persisted calls remain replayable.
 		const trace = "trace" in result ? result.trace : undefined;
-		if (trace) details.trace = trace;
+		if (trace) details.trace = redactPersistedShellTrace(trace);
 
 		// Final-defense inline cap config, shared by the timeout and normal
 		// completion paths. The sink already bounds inline bodies to the spill
@@ -1575,7 +1778,7 @@ export class BashTool implements AgentTool<BashToolSchema, BashToolDetails> {
 		const details: BashToolDetails = {
 			async: { state: "running", jobId, type: "bash" },
 		};
-		if (options.trace) details.trace = options.trace;
+		if (options.trace) details.trace = redactPersistedShellTrace(options.trace);
 		if (options.replies?.length) details.replies = [...options.replies];
 		if (options.toolCommands?.length) details.toolCommands = [...options.toolCommands];
 		if (timeoutSec === undefined) {
