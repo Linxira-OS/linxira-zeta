@@ -98,6 +98,12 @@ export interface FeishuBotMembership {
 
 export type FeishuBotMembershipHandler = (membership: FeishuBotMembership) => void;
 
+/** Conversation identity learned from the chat directory or a bot-added event. */
+export interface FeishuChatMeta {
+	name?: string;
+	external?: boolean;
+}
+
 export interface FeishuChannelOptions {
 	instanceId?: string;
 	appId: string;
@@ -116,8 +122,9 @@ export interface FeishuChannelOptions {
 	/** Deliver messages authored by other bots. Default false. */
 	respondToBots?: boolean;
 	/**
-	 * Bot join/leave notifications (`im.chat.member.bot.*`). Absent means the
-	 * events are not registered, so existing callers keep their behaviour.
+	 * Bot join/leave notifications (`im.chat.member.bot.*`). The events are
+	 * registered even without this callback so their group name/external flag
+	 * can seed the inbound chat-name cache.
 	 */
 	onBotMembership?: FeishuBotMembershipHandler;
 	/** Bot `open_id`; normally resolved from `/open-apis/bot/v3/info` on first use. */
@@ -199,6 +206,11 @@ export interface FeishuInboundOptions {
 	groupMode?: FeishuGroupMode;
 	/** See {@link FeishuChannelOptions.respondToBots}. */
 	respondToBots?: boolean;
+	/**
+	 * Cached chat metadata, consulted for inbound group messages. Never fetched
+	 * here: an absent entry only means the message keeps the raw chat id.
+	 */
+	chatMeta?: ReadonlyMap<string, FeishuChatMeta>;
 	/**
 	 * Fetch the referenced message / thread history. Receives the event's
 	 * identifiers and returns context or an explicit failure marker.
@@ -886,9 +898,14 @@ export async function receiveFeishuMessage(data: FeishuMessageEvent, options: Fe
 	const senderId = sender?.open_id || sender?.user_id || sender?.union_id;
 	const created = Number.parseInt(message.create_time ?? "", 10);
 	const replyToMessageId = message.parent_id ?? message.root_id;
+	// Group titles come from the adapter's cache (chat list / bot-added event).
+	// P2P chats have no cheap name source and stay id-only.
+	const chatMeta = isGroup ? options.chatMeta?.get(chatId) : undefined;
 	options.onMessage({
 		peer: chatId,
 		chatType: isGroup ? "group" : "dm",
+		...(chatMeta?.name ? { chatName: chatMeta.name } : {}),
+		...(chatMeta?.external === undefined ? {} : { chatExternal: chatMeta.external }),
 		...(senderId ? { senderId } : {}),
 		...(senderType ? { senderType } : {}),
 		body: extracted.body,
@@ -1163,12 +1180,29 @@ export class FeishuChannel implements ChatChannel {
 	#botOpenIdPromise: Promise<string | undefined> | null = null;
 	#identity: FeishuBotIdentity | null = null;
 	#identityPromise: Promise<FeishuBotIdentity> | null = null;
+	/**
+	 * Group titles/external flags learned without an inbound-path request:
+	 * `listConversations()` results and `im.chat.member.bot.*` events. Absence
+	 * only means inbound messages keep the raw chat id.
+	 */
+	readonly #chatMeta = new Map<string, FeishuChatMeta>();
 
 	constructor(options: FeishuChannelOptions) {
 		this.id = options.instanceId ?? "feishu";
 		this.#options = options;
 		this.#onMessage = options.onMessage;
 		this.#client = options.client ?? null;
+	}
+
+	#rememberChatMeta(chatId: string, meta: FeishuChatMeta): void {
+		if (meta.name === undefined && meta.external === undefined) return;
+		const previous = this.#chatMeta.get(chatId);
+		this.#chatMeta.set(chatId, {
+			...(previous?.name === undefined ? {} : { name: previous.name }),
+			...(previous?.external === undefined ? {} : { external: previous.external }),
+			...(meta.name === undefined ? {} : { name: meta.name }),
+			...(meta.external === undefined ? {} : { external: meta.external }),
+		});
 	}
 
 	/**
@@ -1231,7 +1265,12 @@ export class FeishuChannel implements ChatChannel {
 			}
 			for (const item of result.data?.items ?? []) {
 				const conversation = feishuConversation(item);
-				if (conversation) conversations.push(conversation);
+				if (!conversation) continue;
+				conversations.push(conversation);
+				this.#rememberChatMeta(conversation.chatId, {
+					...(conversation.name ? { name: conversation.name } : {}),
+					external: conversation.external,
+				});
 			}
 			const next = result.data?.page_token;
 			if (result.data?.has_more !== true || typeof next !== "string" || next === "" || next === pageToken) break;
@@ -1252,6 +1291,10 @@ export class FeishuChannel implements ChatChannel {
 		}
 		const conversation = feishuConversation({ ...result.data, chat_id: chatId });
 		if (!conversation) throw new Error(`Feishu chat get returned no data for ${chatId}`);
+		this.#rememberChatMeta(conversation.chatId, {
+			...(conversation.name ? { name: conversation.name } : {}),
+			external: conversation.external,
+		});
 		return conversation;
 	}
 
@@ -1302,14 +1345,12 @@ export class FeishuChannel implements ChatChannel {
 			bot_p2p_chat_entered: (data: FeishuP2pEnteredData) => this.#onP2pEntered(data),
 		});
 		const onBotMembership = this.#options.onBotMembership;
-		if (onBotMembership) {
-			dispatcher.register({
-				"im.chat.member.bot.added_v1": (data: FeishuBotMembershipEvent) =>
-					this.#notifyBotMembership("joined", data, onBotMembership),
-				"im.chat.member.bot.deleted_v1": (data: FeishuBotMembershipEvent) =>
-					this.#notifyBotMembership("left", data, onBotMembership),
-			});
-		}
+		dispatcher.register({
+			"im.chat.member.bot.added_v1": (data: FeishuBotMembershipEvent) =>
+				this.#notifyBotMembership("joined", data, onBotMembership),
+			"im.chat.member.bot.deleted_v1": (data: FeishuBotMembershipEvent) =>
+				this.#notifyBotMembership("left", data, onBotMembership),
+		});
 
 		const ws = new Lark.WSClient({
 			appId,
@@ -1372,10 +1413,16 @@ export class FeishuChannel implements ChatChannel {
 	#notifyBotMembership(
 		action: FeishuBotMembershipAction,
 		data: FeishuBotMembershipEvent,
-		handler: FeishuBotMembershipHandler,
+		handler: FeishuBotMembershipHandler | undefined,
 	): void {
 		try {
-			receiveFeishuBotMembership(action, data, handler);
+			receiveFeishuBotMembership(action, data, membership => {
+				this.#rememberChatMeta(membership.chatId, {
+					...(membership.name ? { name: membership.name } : {}),
+					...(membership.external === undefined ? {} : { external: membership.external }),
+				});
+				handler?.(membership);
+			});
 		} catch (error) {
 			logger.warn("Feishu bot membership callback failed", {
 				action,
@@ -1397,6 +1444,7 @@ export class FeishuChannel implements ChatChannel {
 			botAppId: this.#options.appId,
 			...(this.#options.groupMode ? { groupMode: this.#options.groupMode } : {}),
 			...(this.#options.respondToBots ? { respondToBots: true } : {}),
+			chatMeta: this.#chatMeta,
 			fetchContext: ref => fetchFeishuThreadContext(client, ref, { limit: DEFAULT_CONTEXT_LIMIT }),
 			openResource: async (messageId, fileKey, type, signal) => {
 				const resource = await client.im.messageResource.get({

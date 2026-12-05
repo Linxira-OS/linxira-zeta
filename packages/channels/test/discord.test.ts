@@ -93,6 +93,7 @@ describe("DiscordChannel", () => {
 		expect(seen[0]).toMatchObject({
 			peer: "c1",
 			chatType: "channel",
+			chatName: "general",
 			senderId: "u1",
 			senderName: "alice",
 			body: "hello there",
@@ -235,6 +236,7 @@ describe("DiscordChannel", () => {
 		expect(seen[0]).toMatchObject({
 			peer: "t1",
 			chatType: "thread",
+			chatName: "support",
 			threadId: "t1",
 			body: "in the thread",
 		});
