@@ -13,6 +13,8 @@
  * There is no capability object: the allowlist is the only policy.
  */
 
+import type { ImMemoryScopes } from "./scopes";
+
 export type AgentProfileApprovalMode = "always-ask" | "write" | "yolo";
 
 export type AgentProfileMemoryBackend = "off" | "local" | "hindsight" | "mnemopi" | "sharpshooter";
@@ -52,6 +54,12 @@ export interface AgentProfileOptions {
 	persona?: AgentProfilePersona;
 	/** Keys local memory roots, Mnemopi/hindsight banks, and taste scopes. */
 	memoryNamespace?: string;
+	/**
+	 * Advisory persona/conversation scope labels for this runtime. No memory
+	 * backend consumes them today: each backend still resolves exactly one
+	 * `memoryNamespace` (ADR-0114).
+	 */
+	memoryScopes?: ImMemoryScopes;
 	/** Selects the memory backend for this session, overriding the settings layer. */
 	memoryBackend?: AgentProfileMemoryBackend;
 	/** Per-runtime plugins root for host-managed plugin storage. */
@@ -105,6 +113,7 @@ export interface ImAgentProfileRuntimeOptions extends AgentProfileOptions {
 	pluginHome: string;
 	approvalCacheDir: string;
 	memoryNamespace: string;
+	memoryScopes: ImMemoryScopes;
 	cwd: string;
 	model?: string;
 }

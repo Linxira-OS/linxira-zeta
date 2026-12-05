@@ -101,6 +101,27 @@ The default workspace (`~/.zeta/workspace`) is the only directory shipped with
 this project-layer opt-in; see
 [Default workspace](./default-workspace.md#memory).
 
+## Persona and conversation scopes (Proposed)
+
+**Current.** A session header carries at most one `memoryNamespace`, and every
+backend keys off that one value (or the project cwd when it is absent): the
+local memory root, the Mnemopi and Hindsight banks, taste stores, and the
+window-learning journal each have one scope per runtime. The conversation
+transcript is a separate JSONL record; memory is injected, derived context, not
+transcript history. `AgentProfileOptions.memoryScopes` carries advisory
+`im-persona:…`, `im-conversation:…`, and `im-dm:…` labels for an IM runtime, but
+**no backend reads them** and they do not change recall or writes. Team tracking
+files and `rooms.db` are operational project/Team state, not persona memory.
+
+**Proposed, not shipped** ([ADR-0114](../document/adr/0114-persona-memory-scopes.md)).
+An IM turn would read the shared persona scope plus the current conversation
+scope only, and write the current conversation unless an explicitly promoted
+fact targets persona. A direct message would use its private-DM scope and never
+be read from a group. Dreaming would run only in persona mode, propose
+persona candidates for review, emit no channel output, and default off; no
+dreaming module exists today. The backend gate stays closed until a backend can
+consume two read scopes and a distinct write target.
+
 ## How it works
 
 Local summary memories are built by a background pipeline that runs at startup; `/memory enqueue` marks consolidation work that the next startup picks up. The pipeline is skipped for subagents and for sessions that are not persisted to a session file.
