@@ -1,4 +1,6 @@
 /** Lexical checks shared by the composer and its completion sources. No provider or filesystem access. */
+import { isCommandPrefixChar } from "../slash-commands/helpers/parse";
+
 const PATH_DELIMITERS = new Set([" ", "\t", '"', "'", "="]);
 
 function findLastDelimiter(text: string): number {
@@ -31,14 +33,15 @@ function isTokenStart(text: string, index: number): boolean {
 }
 
 /**
- * Locate the slash that opens a slash command on the line, allowing leading
- * whitespace. Returns the index of the `/` or `null` when the line is not a
- * slash command. Aligns with `trimStart` semantics so the editor and provider
- * agree on which prefixes count.
+ * Locate the character that opens a slash command on the line, allowing leading
+ * whitespace. Accepts `/` and the two prefixes Chinese IMEs commonly produce
+ * for the slash key. Returns its index or `null` when the line is not a slash
+ * command. Aligns with `trimStart` semantics so the editor and provider agree
+ * on which prefixes count.
  */
 export function findLeadingSlashCommandStart(text: string): number | null {
 	const trimmed = text.trimStart();
-	if (!trimmed.startsWith("/")) return null;
+	if (!isCommandPrefixChar(trimmed[0])) return null;
 	return text.length - trimmed.length;
 }
 

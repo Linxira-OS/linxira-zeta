@@ -25,7 +25,7 @@ import { USER_INTERRUPT_LABEL } from "../../session/messages";
 import { cfgHideThinkingBlock } from "../../session/settings";
 import { executeBuiltinSlashCommand, lookupBuiltinSlashCommand } from "../../slash-commands/builtin-registry";
 import { restoreDetachedDraft } from "../../slash-commands/helpers/draft";
-import { parseSlashCommand, parseSubcommand } from "../../slash-commands/helpers/parse";
+import { normalizeKnownCommandInput, parseSlashCommand, parseSubcommand } from "../../slash-commands/helpers/parse";
 import { parseConfiguredThinkingLevel } from "../../thinking/levels";
 import { isTinyLocalModelKey } from "../../tiny/models";
 import { tinyTitleClient } from "../../tiny/title-client";
@@ -1173,6 +1173,7 @@ export class InputController {
 			text = this.#compactDraftImages(text.trim());
 			const hasPendingImages = this.ctx.composer.pendingImages.length > 0;
 			if ((!isSettingsInitialized() || cfgEmojiAutocomplete.get(settings)) && text) text = expandEmoticons(text);
+			text = this.#normalizeKnownCommand(text);
 			// `? <question>` is the `/btw` shortcut: it runs as the slash command it stands for.
 			const btwQuestion = parseBtwShortcutInput(text);
 			if (btwQuestion) text = `/btw ${btwQuestion}`;
@@ -1265,6 +1266,7 @@ export class InputController {
 					}
 					({ text, images: inputImages, imageLinks: inputImageLinks } = input);
 					hasInputImages = (inputImages?.length ?? 0) > 0;
+					text = this.#normalizeKnownCommand(text);
 				}
 			} finally {
 				hooksDone.resolve();
@@ -2236,6 +2238,23 @@ export class InputController {
 		else this.#dropSubmittedPending(images);
 	}
 
+	/**
+	 * Canonicalize a leading `、`/`／` to `/` only when the result names a known
+	 * command. A prose draft that happens to start with Chinese punctuation must
+	 * not be treated as a slash command.
+	 */
+	#normalizeKnownCommand(text: string): string {
+		return normalizeKnownCommandInput(text, (name, commandText) => {
+			if (lookupBuiltinSlashCommand(name) !== undefined || this.#isKnownNonBuiltinSlashCommandToken(name)) {
+				return true;
+			}
+			// `skill:<name>` is parsed as name `skill` plus args by parseSlashCommand;
+			// the registered command key is the full first token.
+			const token = commandText.slice(1).split(/\s/, 1)[0] ?? "";
+			return this.ctx.skillCommands.has(token);
+		});
+	}
+
 	/** Whether `text` dispatches to a builtin, matching executeBuiltinSlashCommand(). */
 	#matchesBuiltinSlashCommand(text: string): boolean {
 		const parsed = parseSlashCommand(text);
@@ -2741,6 +2760,7 @@ export class InputController {
 	/** Send editor text as a follow-up message (queued behind current stream). */
 	async handleFollowUp(): Promise<void> {
 		let text = this.#compactDraftImages(this.ctx.composer.expandedText().trim());
+		text = this.#normalizeKnownCommand(text);
 		let images = this.ctx.composer.pendingImages.length > 0 ? [...this.ctx.composer.pendingImages] : undefined;
 		let imageLinks =
 			images && this.ctx.composer.pendingImageLinks.length > 0
@@ -2781,6 +2801,7 @@ export class InputController {
 						const input = await this.#runInputHandlers(text, images, imageLinks);
 						if (!input) return;
 						({ text, images, imageLinks } = input);
+						text = this.#normalizeKnownCommand(text);
 					} catch (error) {
 						restoreDetachedDraft(this.ctx.composer, text, images, imageLinks);
 						this.ctx.showError(error instanceof Error ? error.message : String(error));

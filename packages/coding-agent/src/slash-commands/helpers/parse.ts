@@ -14,6 +14,42 @@ export interface NamedScopeArgs {
 	error?: string;
 }
 
+/** Slash-command prefixes accepted at the start of a submission. */
+const COMMAND_PREFIXES = new Set(["/", "／", "、"]);
+
+/** Whether `char` opens a slash command when it is the first non-whitespace character. */
+export function isCommandPrefixChar(char: string | undefined): boolean {
+	return char !== undefined && COMMAND_PREFIXES.has(char);
+}
+
+/**
+ * Normalize a leading full-width slash or ideographic comma to `/`.
+ *
+ * This is lexical only: callers must still check that the result names a
+ * registered command before treating it as a command instead of prose.
+ */
+export function normalizeCommandPrefix(text: string): string {
+	const trimmed = text.trimStart();
+	const offset = text.length - trimmed.length;
+	if (!isCommandPrefixChar(text[offset]) || text[offset] === "/") return text;
+	return `${text.slice(0, offset)}/${text.slice(offset + 1)}`;
+}
+
+/**
+ * Normalize a leading alias prefix only when the result names a command the
+ * caller recognizes. Unknown aliases remain ordinary prose.
+ */
+export function normalizeKnownCommandInput(
+	text: string,
+	isCommand: (name: string, commandText: string) => boolean,
+): string {
+	const candidate = normalizeCommandPrefix(text);
+	if (candidate === text) return text;
+	const commandText = candidate.trimStart();
+	const parsed = parseSlashCommand(commandText);
+	return parsed && isCommand(parsed.name, commandText) ? candidate : text;
+}
+
 /**
  * Parse a slash-invocation string into `name`/`args`.
  *

@@ -3,6 +3,7 @@ import * as os from "node:os";
 import * as path from "node:path";
 import { fuzzyFind } from "@linxiraos/pi-natives";
 import { getProjectDir } from "@linxiraos/pi-utils";
+import { isCommandPrefixChar, normalizeCommandPrefix } from "../slash-commands/helpers/parse";
 
 import {
 	extractAtFilePrefix,
@@ -570,6 +571,9 @@ export class CombinedAutocompleteProvider implements AutocompleteProvider {
 				: leadingSlashStart;
 		if (slashStart !== null) {
 			const commandText = textBeforeCursor.slice(slashStart);
+			// A lone alias character is ordinary punctuation until a command name
+			// follows; `/` alone keeps its existing "show everything" behavior.
+			if (commandText.length === 1 && commandText !== "/") return null;
 			const spaceIndex = commandText.indexOf(" ");
 			const isMidPromptSkillLookup = hasPromptTextBeforeTrailingSlash;
 
@@ -1134,7 +1138,8 @@ export class CombinedAutocompleteProvider implements AutocompleteProvider {
 		const textBeforeCursor = currentLine.slice(0, cursorCol);
 
 		// Don't trigger if we're typing a slash command at the start of the line
-		if (textBeforeCursor.trim().startsWith("/") && !textBeforeCursor.trim().includes(" ")) {
+		const trimmed = textBeforeCursor.trim();
+		if (isCommandPrefixChar(trimmed[0]) && !trimmed.includes(" ")) {
 			return null;
 		}
 		const directoryOnly = this.#argumentOnlyCommand(textBeforeCursor);
@@ -1166,7 +1171,8 @@ export class CombinedAutocompleteProvider implements AutocompleteProvider {
 		const textBeforeCursor = currentLine.slice(0, cursorCol);
 
 		// Don't trigger if we're typing a slash command at the start of the line
-		if (textBeforeCursor.trim().startsWith("/") && !textBeforeCursor.trim().includes(" ")) {
+		const trimmed = textBeforeCursor.trim();
+		if (isCommandPrefixChar(trimmed[0]) && !trimmed.includes(" ")) {
 			return false;
 		}
 		if (this.#argumentOnlyCommand(textBeforeCursor)) return false;
@@ -1176,7 +1182,7 @@ export class CombinedAutocompleteProvider implements AutocompleteProvider {
 
 	/** Directory-only command and its argument text when the caret is in one. */
 	#argumentOnlyCommand(textBeforeCursor: string): { command: SlashCommand; argumentText: string } | undefined {
-		const trimmed = textBeforeCursor.trimStart();
+		const trimmed = normalizeCommandPrefix(textBeforeCursor).trimStart();
 		if (!trimmed.startsWith("/")) return undefined;
 		const spaceIndex = trimmed.indexOf(" ");
 		if (spaceIndex === -1) return undefined;
@@ -1218,6 +1224,7 @@ export class CombinedAutocompleteProvider implements AutocompleteProvider {
 		const slashStart = findLeadingSlashCommandStart(textBeforeCursor);
 		if (slashStart === null) return null;
 		const commandText = textBeforeCursor.slice(slashStart);
+		if (commandText.length === 1 && commandText !== "/") return null;
 		if (commandText.includes(" ")) return null; // Only complete command name, not args
 
 		const lowerPrefix = commandText.slice(1).toLowerCase();
