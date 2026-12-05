@@ -21,7 +21,7 @@ use super::{
 		MismatchDetails, format_header_only_message, mismatch_error, tag_from_other_file_error,
 		tag_path_missing_error,
 	},
-	parser::{ParseFailure, parse_patch},
+	parser::ParseFailure,
 	recovery::{RecoveryArgs, current_line_map, try_recover},
 	types::{ApplyResult, BlockOpKind, BlockResolution, Edit, FileOp},
 };
@@ -44,7 +44,7 @@ fn parse_with_range_diagnostics(
 	section: &PatchSection,
 	files: &mut dyn FileSource,
 ) -> Result<Parsed, EditError> {
-	match parse_patch(&section.diff) {
+	match section.parse_body(false) {
 		Ok(parsed) => Ok(parsed),
 		Err(ParseFailure::InvalidAbsoluteRange(error)) => {
 			let enriched = files.read(&section.path).ok().and_then(|read| {
