@@ -5,11 +5,13 @@ import { join } from "node:path";
 import type { InboundMessage } from "../src/channel";
 import {
 	fetchFeishuThreadContext,
+	FeishuOutboundGate,
 	receiveFeishuMessage,
 	sendFeishuText,
 	type FeishuContextRef,
 	type FeishuInboundOptions,
 	type FeishuMessageEvent,
+	type FeishuOutboundLimiter,
 	type FeishuSdkClient,
 } from "../src/feishu";
 import { inboundBody } from "../src/index";
@@ -93,6 +95,34 @@ function sdkClient(handlers: {
 	return { im: { message } } as unknown as FeishuSdkClient;
 }
 
+function sentUuid(payload: unknown): string | undefined {
+	if (typeof payload !== "object" || payload === null || !("data" in payload)) return undefined;
+	const data = payload.data;
+	if (typeof data !== "object" || data === null || !("uuid" in data)) return undefined;
+	return typeof data.uuid === "string" ? data.uuid : undefined;
+}
+
+function recordingLimiter(): {
+	limiter: FeishuOutboundLimiter;
+	backoffs: Array<{ attempt: number; retryAfterSeconds?: number }>;
+	acquired: () => number;
+} {
+	const backoffs: Array<{ attempt: number; retryAfterSeconds?: number }> = [];
+	let acquired = 0;
+	return {
+		limiter: {
+			acquire: async () => {
+				acquired += 1;
+			},
+			backoff: async (attempt, retryAfterSeconds) => {
+				backoffs.push({ attempt, ...(retryAfterSeconds === undefined ? {} : { retryAfterSeconds }) });
+			},
+		},
+		backoffs,
+		acquired: () => acquired,
+	};
+}
+
 describe("Feishu inbound events", () => {
 	test("uses the platform message create_time as the inbound timestamp", async () => {
 		const received: InboundMessage[] = [];
@@ -100,6 +130,16 @@ describe("Feishu inbound events", () => {
 		data.message!.create_time = "1609073151345";
 		await receiveFeishuMessage(data, inboundOptions(received));
 		expect(received[0]!.ts).toBe(1_609_073_151_345);
+		expect(received[0]!.chatType).toBe("dm");
+	});
+
+	test("normalizes an app sender_type to bot", async () => {
+		const received: InboundMessage[] = [];
+		await receiveFeishuMessage(
+			event("text", { text: "from an app" }, { senderType: "app" }),
+			inboundOptions(received, { respondToBots: true }),
+		);
+		expect(received[0]!.senderType).toBe("bot");
 	});
 
 	test("preserves multiline text and sender attribution while removing bot mention gaps", async () => {
@@ -152,6 +192,7 @@ describe("Feishu inbound events", () => {
 		expect(message.threadId).toBe("omt-thread-1");
 		expect(message.rootMessageId).toBe("om-root-1");
 		expect(message.replyToMessageId).toBe("om-parent-1");
+		expect(message.chatType).toBe("group");
 		expect(message.senderType).toBe("user");
 		expect(message.body).toBe("hi @Alice");
 		expect(message.mentions).toEqual([
@@ -213,7 +254,7 @@ describe("Feishu inbound events", () => {
 				[
 					{
 						tag: "md",
-						text: '**hello** <at user_id="ou-alice"></at> ![img](img_v2_1)',
+						text: '**hello** <at open_id="ou-alice"></at> ![img](img_v2_1)',
 					},
 				],
 			],
@@ -267,10 +308,49 @@ describe("Feishu inbound events", () => {
 		expect(received[0]!.body).toBe("hello @Alice");
 	});
 
+	test("prefers the first readable localized post and stores media with its cover", async () => {
+		const dir = await inbox();
+		const received: InboundMessage[] = [];
+		const post = {
+			zh_cn: { title: "", content: [] },
+			en_us: {
+				title: "Clip",
+				content: [[{ tag: "media", file_key: "file-video-1", image_key: "img-cover-1" }]],
+			},
+		};
+		const requests: Array<{ fileKey: string; type: string }> = [];
+		await receiveFeishuMessage(
+			event("post", post),
+			inboundOptions(received, {
+				attachmentDir: dir,
+				openResource: async (messageId, fileKey, type) => {
+					requests.push({ fileKey, type });
+					return response([5]);
+				},
+			}),
+		);
+		const message = received[0]!;
+		expect(requests).toEqual([
+			{ fileKey: "file-video-1", type: "file" },
+			{ fileKey: "img-cover-1", type: "image" },
+		]);
+		expect(message.body).toBe("Clip\n[media: file-video-1]");
+		expect(message.attachments).toHaveLength(2);
+		expect(message.attachments!.map(attachment => attachment.kind)).toEqual(["video", "image"]);
+	});
+
+	test("keeps useful fields from unsupported message types", async () => {
+		const received: InboundMessage[] = [];
+		await receiveFeishuMessage(event("location", { name: "Shanghai office" }), inboundOptions(received));
+		expect(received[0]!.body).toContain("Feishu location message");
+		expect(received[0]!.body).toContain("name=Shanghai office");
+	});
+
 	test.each([
 		["image", { image_key: "img-resource" }, "img-resource", "image"],
 		["file", { file_key: "file-resource", file_name: "report.txt" }, "file-resource", "file"],
 		["audio", { file_key: "audio-resource", file_name: "voice.ogg" }, "audio-resource", "audio"],
+		["media", { file_key: "media-resource", file_name: "clip.mp4" }, "media-resource", "video"],
 	] as const)("stores a %s-only message and delivers its readable local path", async (type, content, key, kind) => {
 		const dir = await inbox();
 		const received: InboundMessage[] = [];
@@ -413,6 +493,46 @@ describe("Feishu group receive policy", () => {
 		expect(accepted[0]!.senderType).toBe("bot");
 	});
 
+	test("does not treat a mention of another bot or user as the bound endpoint", async () => {
+		const data = groupEvent(
+			"text",
+			{ text: "@_user_1 @_user_2 hello" },
+			{
+				message: {
+					mentions: [
+						{ key: "@_user_1", id: { open_id: "ou-other-bot" }, mentioned_type: "bot", name: "OtherBot" },
+						{ key: "@_user_2", id: { open_id: "ou-worker" }, mentioned_type: "user", name: "Worker" },
+					],
+				},
+			},
+		);
+		const received: InboundMessage[] = [];
+		await receiveFeishuMessage(data, inboundOptions(received, { botOpenId: "ou-bot" }));
+		expect(received).toEqual([]);
+	});
+
+	test("keeps the chat peer as the routing key when all mode delivers a mention of someone else", async () => {
+		const received: InboundMessage[] = [];
+		await receiveFeishuMessage(
+			groupEvent(
+				"text",
+				{ text: "@_user_1 hello worker" },
+				{
+					message: {
+						mentions: [{ key: "@_user_1", id: { open_id: "ou-worker" }, mentioned_type: "user", name: "Worker" }],
+					},
+				},
+			),
+			inboundOptions(received, { botOpenId: "ou-bot", groupMode: "all" }),
+		);
+		expect(received).toHaveLength(1);
+		expect(received[0]!.peer).toBe("oc-chat-1");
+		expect(received[0]!.body).toBe("@Worker hello worker");
+		expect(received[0]!.mentions).toEqual([
+			{ key: "@_user_1", id: "ou-worker", idType: "open_id", name: "Worker", type: "user" },
+		]);
+	});
+
 	test("treats a reply to the bot as bot-directed in mention mode", async () => {
 		const received: InboundMessage[] = [];
 		const data = groupEvent(
@@ -443,6 +563,67 @@ describe("Feishu group receive policy", () => {
 		expect(received).toHaveLength(1);
 		expect(received[0]!.replyToMessageId).toBe("om-parent-1");
 		expect(received[0]!.replyContext).toContain("the earlier answer");
+	});
+
+	test("recognizes the bot's app-id sender in fetched history", async () => {
+		const received: InboundMessage[] = [];
+		const client = sdkClient({
+			get: () => ({
+				code: 0,
+				data: {
+					items: [
+						{
+							message_id: "om-parent-1",
+							msg_type: "text",
+							body: { content: JSON.stringify({ text: "the earlier answer" }) },
+							sender: { id: "cli_app_1", id_type: "app_id", sender_type: "app", sender_name: "Zeta" },
+							create_time: "1000",
+						},
+					],
+				},
+			}),
+		});
+		await receiveFeishuMessage(
+			groupEvent("text", { text: "follow-up" }, { message: { parent_id: "om-parent-1", root_id: "om-parent-1" } }),
+			inboundOptions(received, {
+				botOpenId: "ou-bot",
+				botAppId: "cli_app_1",
+				fetchContext: (ref: FeishuContextRef) => fetchFeishuThreadContext(client, ref),
+			}),
+		);
+		expect(received).toHaveLength(1);
+		expect(received[0]!.replyContext).toContain("the earlier answer");
+	});
+
+	test("keeps a thread bot-directed when only earlier history identifies the bot", async () => {
+		const received: InboundMessage[] = [];
+		const client = sdkClient({
+			list: () => ({
+				code: 0,
+				data: {
+					items: [
+						{
+							message_id: "om-bot-1",
+							msg_type: "text",
+							body: { content: JSON.stringify({ text: "thread starter" }) },
+							sender: { id: "cli_app_1", id_type: "app_id", sender_type: "app", sender_name: "Zeta" },
+							create_time: "1000",
+						},
+					],
+				},
+			}),
+		});
+		await receiveFeishuMessage(
+			groupEvent("text", { text: "thread follow-up" }, { message: { thread_id: "omt-thread-1" } }),
+			inboundOptions(received, {
+				botOpenId: "ou-bot",
+				botAppId: "cli_app_1",
+				fetchContext: (ref: FeishuContextRef) => fetchFeishuThreadContext(client, ref),
+			}),
+		);
+		expect(received).toHaveLength(1);
+		expect(received[0]!.threadId).toBe("omt-thread-1");
+		expect(received[0]!.replyContext).toContain("thread starter");
 	});
 });
 
@@ -696,6 +877,77 @@ describe("Feishu outbound messages", () => {
 			params: { receive_id_type: "chat_id" },
 			data: { receive_id: "oc-chat-1", msg_type: "text" },
 		});
+		expect(typeof sentUuid(creates[0])).toBe("string");
+	});
+
+	test("retries a rate-limited reply with the same uuid", async () => {
+		const limiter = recordingLimiter();
+		const calls: unknown[] = [];
+		let attempt = 0;
+		const client = sdkClient({
+			reply: payload => {
+				calls.push(payload);
+				attempt += 1;
+				return attempt === 1
+					? { code: 230020, msg: "frequency limit" }
+					: { code: 0, data: { message_id: "om-out" } };
+			},
+		});
+		await sendFeishuText(client, "oc-chat-1", "retry me", {
+			replyToMessageId: "om-message-1",
+			limiter: limiter.limiter,
+		});
+		expect(calls).toHaveLength(2);
+		expect(limiter.acquired()).toBe(2);
+		expect(limiter.backoffs).toEqual([{ attempt: 1 }]);
+		const uuids = calls.map(sentUuid);
+		expect(uuids.every(uuid => typeof uuid === "string")).toBe(true);
+		expect(new Set(uuids).size).toBe(1);
+	});
+
+	test("honours the platform reset header when a reply is rate limited", async () => {
+		const limiter = recordingLimiter();
+		let attempt = 0;
+		const client = sdkClient({
+			reply: () => {
+				attempt += 1;
+				if (attempt === 1) {
+					throw Object.assign(new Error("Too Many Requests"), {
+						response: { status: 429, headers: { "x-ogw-ratelimit-reset": "2" } },
+					});
+				}
+				return { code: 0, data: { message_id: "om-out" } };
+			},
+		});
+		await sendFeishuText(client, "oc-chat-1", "retry me", {
+			replyToMessageId: "om-message-1",
+			limiter: limiter.limiter,
+		});
+		expect(attempt).toBe(2);
+		expect(limiter.backoffs).toEqual([{ attempt: 1, retryAfterSeconds: 2 }]);
+	});
+
+	test("keeps outbound calls inside the 5 QPS budget", async () => {
+		let now = 0;
+		const sleeps: number[] = [];
+		const gate = new FeishuOutboundGate({
+			qps: 5,
+			burst: 2,
+			now: () => now,
+			sleep: async ms => {
+				sleeps.push(ms);
+				now += ms;
+			},
+		});
+		await gate.acquire();
+		await gate.acquire();
+		expect(sleeps).toEqual([]);
+		await gate.acquire();
+		expect(sleeps).toEqual([200]);
+		await gate.backoff(2);
+		expect(sleeps.at(-1)).toBe(1_000);
+		await gate.backoff(1, 2);
+		expect(sleeps.at(-1)).toBe(2_000);
 	});
 
 	test("surfaces SDK error codes", async () => {
