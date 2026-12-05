@@ -26,6 +26,20 @@ settings surfaces must not assume a platform feature the adapter did not
 declare. Built-in descriptors register through the same registry as plugin
 descriptors, and a second registration for one platform is rejected.
 
+Feishu and Discord are the reference adapters. Feishu exposes bot identity
+(`/bot/v3/info`), groups from `GET /im/v1/chats`, group metadata, and bot
+join/leave events. Discord exposes bot identity (`/users/@me`), cached guild
+channels and threads, and distinguishes a 1:1 DM from a group DM. Feishu p2p
+chats are not in its group-list endpoint; they are discovered from the first
+inbound event. The platform controls whether a bot may be added to a group or
+contacted by an external user; Zeta only records what arrived and applies its
+own `allow.mode` (`allowlist`, the default, or `all`).
+
+`GET /api/channels/instances/<id>/conversations` reads the live adapter's
+identity and discovered entrances when the instance is running. A stopped
+instance returns `409`; an adapter without discovery returns an empty list with
+`supported: false`.
+
 ## Local configuration and credentials
 
 Each account is a separate `channels.instances` entry with its own note,
@@ -46,7 +60,10 @@ There is no automatic migration into the provider credential vault.
 
 ## Explicit shared conversations
 
-`remote.imBindings` is the chat → conversation registry. Several bindings may
+`remote.imBindings` is the chat → conversation registry. One channel instance
+is one bot credential and must use that instance's `agentProfile`; several chat
+bindings of one bot are entrances of the same agent, never different agents.
+Several instances of one platform may belong to one agent. Several bindings may
 name the same `sessionId` only when they also name the same typed target,
 `agentProfileId` and explicit model override; that is an explicit shared Agent
 conversation with one transcript. The validator rejects a conflicting

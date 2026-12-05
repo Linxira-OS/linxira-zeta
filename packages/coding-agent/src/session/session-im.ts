@@ -70,7 +70,15 @@ export function formatImUserInput(body: string, source: ImUserMessageMetadata): 
 	const sentAt = escapeHarnessTags(source.sentAt);
 	const chat = source.chatId ? ` · chat ${escapeHarnessTags(source.chatId)}` : "";
 	const thread = source.threadId ? ` · thread ${escapeHarnessTags(source.threadId)}` : "";
-	return prompt.render(imIncoming, { sender, platform, instance, sentAt, chat, thread, body: escapeHarnessTags(body) });
+	return prompt.render(imIncoming, {
+		sender,
+		platform,
+		instance,
+		sentAt,
+		chat,
+		thread,
+		body: escapeHarnessTags(body),
+	});
 }
 
 /** Metadata on an assistant entry that answers an IM message. */
