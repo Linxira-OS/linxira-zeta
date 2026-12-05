@@ -139,11 +139,13 @@ describe("DiscordChannel", () => {
 				id: "m3",
 				content: "a reply",
 				author: { id: "u1" },
-				referenced_message: { author: { id: "bot-1" } },
+				referenced_message: { author: { id: "bot-1", username: "zeta" }, content: "the quoted line", timestamp: "2026-01-02T03:04:05.000Z" },
 			},
 		});
 		await tick();
 		expect(seen.map(message => message.messageId)).toEqual(["m3"]);
+		expect(seen[0]!.replyContext).toContain("@zeta");
+		expect(seen[0]!.replyContext).toContain("the quoted line");
 		await channel.stop();
 	});
 

@@ -165,7 +165,18 @@ interface DiscordMessagePayload {
 	mentions?: DiscordUser[];
 	attachments?: DiscordAttachmentPayload[];
 	message_reference?: { message_id?: string };
-	referenced_message?: { author?: DiscordUser } | null;
+	referenced_message?: {
+		author?: DiscordUser;
+		content?: string;
+		timestamp?: string;
+		attachments?: DiscordAttachmentPayload[];
+	} | null;
+	message_snapshots?: Array<{
+		author?: DiscordUser;
+		content?: string;
+		timestamp?: string;
+		attachments?: DiscordAttachmentPayload[];
+	}>;
 	timestamp?: string;
 }
 
@@ -685,6 +696,20 @@ export class DiscordChannel implements ChatChannel {
 		}
 	}
 
+	/** Render the quoted message (or its snapshot) as prompt context. */
+	#replyContext(message: DiscordMessagePayload): string | undefined {
+		const quoted = message.referenced_message;
+		const snapshot = message.message_snapshots?.[0];
+		const source = quoted ?? snapshot;
+		if (!source) return undefined;
+		const author = source.author?.global_name || source.author?.username || source.author?.id;
+		const content = text(source.content).trim();
+		const attachments = (source.attachments ?? []).map(item => text(item.filename) || text(item.url)).filter(Boolean);
+		const body = [content, ...attachments.map(name => `[attachment: ${name}]`)].filter(Boolean).join("\n");
+		if (author === undefined && body === "") return undefined;
+		return `[Discord reply${author ? ` to @${author}` : ""}${source.timestamp ? ` at ${source.timestamp}` : ""}:\n${body || "[no text]"}]`;
+	}
+
 	async #handleMessage(message: DiscordMessagePayload): Promise<void> {
 		const messageId = text(message.id);
 		if (messageId === "" || messageId === this.#lastMessageId) return;
@@ -712,6 +737,7 @@ export class DiscordChannel implements ChatChannel {
 				rawBody.includes(`<@!${this.#botUserId}>`) ||
 				(message.mentions ?? []).some(user => user.id === this.#botUserId));
 		const repliedToBot = message.referenced_message?.author?.id === this.#botUserId;
+		const replyContext = this.#replyContext(message);
 		// A plain control command is served by the router without a mention;
 		// every other guild message still needs a mention or a reply.
 		const command = isControlCommandText(rawBody) || isControlCommandText(body);
@@ -752,6 +778,7 @@ export class DiscordChannel implements ChatChannel {
 			messageId,
 			...(isThread ? { threadId: peer } : {}),
 			...(replyTo === "" ? {} : { replyToMessageId: replyTo }),
+			...(replyContext === undefined ? {} : { replyContext }),
 			...(attachments.length > 0 ? { attachments } : {}),
 			allowKeys,
 			ts: Number.isFinite(timestamp) ? timestamp : Date.now(),
