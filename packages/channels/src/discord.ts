@@ -952,6 +952,9 @@ export class DiscordChannel implements ChatChannel {
 		if (!isDirect) this.#rememberChannel({ id: peer, guild_id: guildId });
 		const isThread = !isDirect && isThreadChannelType(info?.type);
 		const isGroupDm = isDirect && info?.type === 3;
+		// The cached guild channel/thread already carries its name; no extra REST
+		// call is made just to label the inbound message.
+		const chatName = text(info?.name);
 
 		if (!command && this.#shouldBackfill(isDirect) && !this.#historyDone.has(peer)) {
 			this.#historyDone.add(peer);
@@ -991,6 +994,7 @@ export class DiscordChannel implements ChatChannel {
 		this.#onMessage({
 			peer,
 			chatType,
+			...(chatName === "" ? {} : { chatName }),
 			senderId,
 			senderName: text(author.global_name) || text(author.username) || senderId,
 			body,

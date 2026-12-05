@@ -63,6 +63,14 @@ export interface InboundMessage {
 	/** Conversation id: platform chat id; QQ uses `group:<id>` / `user:<id>`. */
 	peer: string;
 	chatType: "dm" | "group" | "channel" | "thread";
+	/**
+	 * Human-readable conversation name from the adapter's cache (group title,
+	 * guild channel name, thread name). Best effort: absent when the platform
+	 * did not report one; never triggers a network call on the message path.
+	 */
+	chatName?: string;
+	/** True when the platform reports the conversation as external/guest-owned. */
+	chatExternal?: boolean;
 	/** Platform user id of the sender, when known. */
 	senderId?: string;
 	/** Thread/topic id when the platform separates one chat into threads. */
