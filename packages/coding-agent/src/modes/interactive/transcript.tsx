@@ -331,6 +331,7 @@ export class TranscriptPresenter {
 				this.#rendererRevision();
 				return this.#host.viewSession.extensionRunner?.getAssistantThinkingRenderers() ?? [];
 			},
+			...(this.#host.fleet ? { fleet: this.#host.fleet } : {}),
 			...(options?.contentOffset !== undefined ? { contentOffset: options.contentOffset } : {}),
 			// A reply reacts only on the prompt right above it; a later one keeps its opening emoji.
 			...(reactionTarget
@@ -467,7 +468,7 @@ export class TranscriptPresenter {
 			...(spec.timestamp !== undefined ? { timestamp: spec.timestamp } : {}),
 		});
 		const editMode = toolEditMode(spec.name, spec.tool);
-		const fleet = spec.name === "wait" && builtIn ? this.#host.fleet : undefined;
+		const fleet = (spec.name === "task" || spec.name === "wait") && builtIn ? this.#host.fleet : undefined;
 		if (editMode || fleet)
 			call.setRenderContext({ ...(editMode ? { editMode } : {}), ...(fleet ? { fleet } : {}) });
 		const presentedId = signal(spec.id);

@@ -750,6 +750,7 @@ describe("TrayFeed", () => {
 			main: () => f.main,
 			focusAgent: vi.fn(),
 			showJobsSheet: vi.fn(),
+			openThread: vi.fn((_ref: string) => false),
 			steer: vi.fn(),
 			stopTurn: vi.fn(),
 			killAgent: vi.fn(),
@@ -1112,6 +1113,7 @@ describe("fleet", () => {
 			main: () => f.main,
 			focusAgent: vi.fn(),
 			showJobsSheet: vi.fn(),
+			openThread: vi.fn((_ref: string) => false),
 			steer: vi.fn(),
 			stopTurn: vi.fn(),
 			killAgent: vi.fn(),
@@ -1217,13 +1219,15 @@ describe("fleet", () => {
 		tray.act("agent.steer", "Broke");
 		expect(host.steer.mock.calls).toEqual([["Live"]]);
 
-		// Without inline threads, a card's thread opens its closer look; else its transcript or the jobs sheet.
+		// The thread unfolds where the host can; else the closer look, else the jobs sheet.
+		host.openThread.mockImplementation(ref => ref === "Live");
 		tray.act("tray.thread", "Live");
-		expect(tray.describe().p?.peek).toBe("Live");
+		expect(tray.describe().p?.peek).toBeUndefined();
 		tray.act("tray.thread", "bg_2");
 		expect(tray.describe().p?.peek).toBe("bg_2");
 		tray.act("tray.thread", "bg_9");
 		expect(host.showJobsSheet).toHaveBeenCalledWith("bg_9");
+		expect(host.openThread.mock.calls.map(call => call[0])).toEqual(["Live", "bg_2", "bg_9"]);
 	});
 });
 
@@ -1275,6 +1279,7 @@ describe("TrayMainActivity", () => {
 			main: () => main.state(none),
 			focusAgent: vi.fn(),
 			showJobsSheet: vi.fn(),
+			openThread: vi.fn((_ref: string) => false),
 			steer: vi.fn(),
 			stopTurn: vi.fn(),
 			killAgent: vi.fn(),

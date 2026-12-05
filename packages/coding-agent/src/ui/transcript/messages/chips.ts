@@ -15,11 +15,13 @@
  * the terminal colors attachment chips with their composer identity color.
  */
 import { currentTheme } from "@linxiraos/pi-tui/theme/runtime";
-import type { TspSpan } from "@linxiraos/pi-wire";
+import type { TspSpan, TspTrayStatus } from "@linxiraos/pi-wire";
 import { type ChipKind, chipColor, chipLabel } from "../../composer/attachments";
 
 const VISION_MARKER = /\[(Image|Video) #([1-9]\d*)(?:,[^\]\n]*)?\](?: attachment:\/\/\2)?/g;
 const MODEL_MENTION = /<model agent="m\d+" name="([^"]*)"\/>/g;
+/** A local agent's mention URL (`agent://<id>`, never a mesh peer's numeric `agent://<pid>`). */
+const AGENT_MENTION = /(^|[\s"'`(<=])(agent:\/\/([^\s/"'`()<>]+))/g;
 /** A skill name after its chip glyph (`ns/name`, dotted segments). */
 const SKILL_NAME = String.raw` ((?:[\w-]+\/)?[\w-]+(?:\.[\w-]+)*)(?![\w-])`;
 
@@ -42,6 +44,8 @@ export interface Chip {
 	readonly n?: number;
 	/** File the chip opens (an attachment's materialized file, a skill's SKILL.md). */
 	readonly path?: string;
+	/** A local agent's id (an `agent://<id>` mention): the chip is a fleet mark. */
+	readonly agent?: string;
 }
 
 /** A prompt as the transcript shows it. */
@@ -78,6 +82,12 @@ export function chipText(
 		if (!chips.has(label)) chips.set(label, { label, kind: "mention" });
 		return label;
 	});
+	out = out.replace(AGENT_MENTION, (_match, lead: string, _url: string, id: string) => {
+		if (id === "all" || /^\d+$/.test(id)) return _match;
+		const label = `${symbols.symbol("mention.agent")} ${id}`;
+		if (!chips.has(label)) chips.set(label, { label, kind: "mention", agent: id });
+		return `${lead}${label}`;
+	});
 	const skillGlyph = symbols.symbol("icon.extensionSkill");
 	// A theme without a skill glyph marks no chip apart from prose.
 	for (const match of skillGlyph ? out.matchAll(skillChips(skillGlyph)) : []) {
@@ -107,9 +117,17 @@ function chipStyle(chip: Chip): string {
 	return "accent strong";
 }
 
-/** The `md` marks of `chips` (attachment chips link to their file). */
-export function chipMarks(chips: readonly Chip[]): TspSpan[] {
+/**
+ * The `md` marks of `chips` (attachment chips link to their file). An agent chip is a fleet mark:
+ * `agent://<id>` with the state `status` knows (Tern draws its glyph; a click opens its thread).
+ */
+export function chipMarks(chips: readonly Chip[], status?: (id: string) => TspTrayStatus | undefined): TspSpan[] {
 	return chips.map(chip => {
+		if (chip.agent) {
+			const state = status?.(chip.agent);
+			const mark: TspSpan = { t: chip.label, s: chipStyle(chip), href: `agent://${chip.agent}` };
+			return state ? { ...mark, status: state } : mark;
+		}
 		const href = chip.kind !== "skill" && chip.kind !== "mention" && chip.path ? fileHref(chip.path) : undefined;
 		return href ? { t: chip.label, s: chipStyle(chip), href } : { t: chip.label, s: chipStyle(chip) };
 	});

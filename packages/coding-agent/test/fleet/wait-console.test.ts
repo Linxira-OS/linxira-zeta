@@ -105,7 +105,13 @@ describe("wait card console", () => {
 
 	it("follows a running job's tail and shows a failure's error with its exit code", () => {
 		const run = signal<JobRun>({ status: "running", output: "compiling 3/9", durationMs: 5_000 });
-		const fleet: FleetView = { job: id => (id === "bg_2" ? run() : undefined) };
+		const fleet: FleetView = {
+			job: id => (id === "bg_2" ? run() : undefined),
+			status: () => undefined,
+			thread: () => undefined,
+			marks: () => undefined,
+			openMention: () => {},
+		};
 		const call = waitCall([
 			snapshot("bg_2", "bash", "running", { label: "cargo build" }),
 			snapshot("bg_3", "bash", "failed", {
