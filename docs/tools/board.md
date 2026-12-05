@@ -6,10 +6,10 @@
 
 **Implemented and shipped** (first tagged release: v1.4.0). The built-in tool
 shares `board-store.ts` with the Web Gateway routes. It is project-scoped (no
-`cwd`/path input), top-level sessions receive it by default, and a subagent
-receives it only when its profile or spawn request names `board`. Storage
-format and the current TermIDE panel are documented in
-[the user board](../board.md).
+`cwd`/path input). Team mode registers and activates it by default; an ordinary
+session gets it only from `--tools board` / a profile's `tools: [board]`, from
+`write xd://enable board`, or from `board.enabled = true`. Storage format and
+the `/pages/board/` page are documented in [the user board](../board.md).
 
 ## Source
 - Entry: `packages/coding-agent/src/tools/board.ts`
@@ -19,9 +19,12 @@ format and the current TermIDE panel are documented in
 
 ## Registration / Visibility
 - Built-in tool (`BUILTIN_TOOLS.board`), not a plugin.
-- Top-level sessions receive it by default. A subagent receives it only when
-  its `tools:` frontmatter (or an explicit spawn `tools` request) names `board`;
-  it is never inherited implicitly.
+- Off by default (`BUILTIN_TOOL_HELP.board.defaultState = "off"`). Team mode
+  registers and activates it, and restores the prior tool set on exit.
+- Other sessions opt in with `--tools board`, `write xd://enable board`, or
+  `board.enabled = true`. A subagent receives it only when its `tools:`
+  frontmatter (or an explicit spawn `tools` request) names `board`; it is never
+  inherited implicitly.
 - `loadMode = "discoverable"`, so with `tools.xdev` on (the default) it is
   presented as an `xd://board` device instead of a top-level schema.
 - Reads (`list`, `get`) are read-tier; every mutation (`create`, `update`,

@@ -185,7 +185,7 @@ color:color-mix(in srgb,CanvasText 65%,Canvas);margin-bottom:.6rem}
 <h1>Web UI 构建未找到 · Web UI build not found</h1>
 <p class="sub">Work Studio 已退出产品面（ADR-0100），源码归档在 <code>retired/web-app/</code>，
      不再构建、随包发布或由此服务提供。请使用终端、Gateway、Stats 或范围受控的
-     Team/Rooms/IM 页面。</p>
+     Team/Rooms/IM/Board 页面。</p>
 <div class="card">
 <p>现在可以继续使用：</p>
 <ul>
@@ -195,6 +195,9 @@ color:color-mix(in srgb,CanvasText 65%,Canvas);margin-bottom:.6rem}
 </ul>
 </div>
 </main></html>`;
+
+/** Short page entries the scoped bundle also serves directly. */
+const PAGES_DIRECT_ENTRY_PATHS: ReadonlySet<string> = new Set(["/team", "/rooms", "/im", "/models", "/board"]);
 
 const NEXT_OWNED_API_PREFIXES = [
 	// The workspace/file family moved in-process (web-gateway/files.ts,
@@ -241,9 +244,15 @@ export function classifyRequest(
 		return gatewayRunning ? { type: "gateway" } : { type: "unavailable" };
 	}
 
-	// Only scoped Team/Rooms/IM pages are served from disk. The Work Studio
-	// renderer is retired (ADR-0100); the legacy Next child is never started.
-	if (webAppAvailable && path.startsWith("/pages/")) {
+	// Only scoped page entries are served from disk. The Work Studio renderer
+	// is retired (ADR-0100); the legacy Next child is never started.
+	if (
+		webAppAvailable &&
+		(path.startsWith("/pages/") ||
+			path === "/zeta-pages" ||
+			path.startsWith("/zeta-pages/") ||
+			PAGES_DIRECT_ENTRY_PATHS.has(path))
+	) {
 		return { type: "webapp" };
 	}
 

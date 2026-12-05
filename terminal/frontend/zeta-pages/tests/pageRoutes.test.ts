@@ -12,6 +12,11 @@ describe("external page routes", () => {
 		expect(pageRouteFromPath("/team/")).toBe("team");
 	});
 
+	test("board keeps its own path", () => {
+		expect(pageRouteFromPath("/board")).toBe("board");
+		expect(pageRouteFromPath("/board/")).toBe("board");
+	});
+
 	test("rooms, IM and models keep their own paths", () => {
 		expect(pageRouteFromPath("/rooms")).toBe("rooms");
 		expect(pageRouteFromPath("/rooms/")).toBe("rooms");
@@ -31,6 +36,8 @@ describe("external page routes", () => {
 		expect(pageRouteFromPath("/pages/im")).toBe("im");
 		expect(pageRouteFromPath("/pages/models")).toBe("models");
 		expect(pageRouteFromPath("/zeta-pages/models/")).toBe("models");
+		expect(pageRouteFromPath("/zeta-pages/board")).toBe("board");
+		expect(pageRouteFromPath("/pages/board/")).toBe("board");
 	});
 
 	test("an unknown deep link falls back to Team, not a blank route", () => {
@@ -53,5 +60,8 @@ describe("page navigation paths", () => {
 		expect(pagePathFor("rooms", "/zeta-pages/im")).toBe("/zeta-pages/rooms");
 		expect(pagePathFor("models", "/pages/rooms")).toBe("/pages/models");
 		expect(pagePathFor("models", "/zeta-pages/team")).toBe("/zeta-pages/models");
+		expect(pagePathFor("board", "/pages/team")).toBe("/pages/board");
+		expect(pagePathFor("board", "/zeta-pages/team")).toBe("/zeta-pages/board");
+		expect(pagePathFor("board", "/team")).toBe("/board");
 	});
 });

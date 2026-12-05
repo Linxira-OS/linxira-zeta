@@ -1,5 +1,5 @@
 /**
- * Browser bootstrap for the standalone Team/Rooms surface.
+ * Browser bootstrap for the standalone Team/Rooms/Board surface.
  *
  * Pairing follows the Host contract: a `#zeta-pair=<code>` fragment is read,
  * removed from the URL, and exchanged for the device-bound cookie via

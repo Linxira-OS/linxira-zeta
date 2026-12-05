@@ -11,7 +11,7 @@ import { discoverServeInstance } from "../server/serve-registry";
 import type { ServeIdentity } from "../server/web-gateway/identity";
 import { openPath } from "../utils/open";
 
-export const PAGE_NAMES = ["team", "rooms", "im", "models"] as const;
+export const PAGE_NAMES = ["team", "rooms", "im", "models", "board"] as const;
 export type PageName = (typeof PAGE_NAMES)[number];
 
 export function isPageName(value: string): value is PageName {
@@ -20,7 +20,7 @@ export function isPageName(value: string): value is PageName {
 
 /** Resolve one page URL from a serve identity, or undefined when it has none. */
 export function pageUrlFromIdentity(identity: ServeIdentity, name: PageName): string | undefined {
-	const advertised = identity.pages?.[name as "team" | "rooms" | "im"];
+	const advertised = identity.pages?.[name as "team" | "rooms" | "im" | "board"];
 	if (advertised) return advertised;
 	if (!identity.webUrl) return undefined;
 	return `${identity.webUrl.replace(/\/+$/, "")}/pages/${name}/`;

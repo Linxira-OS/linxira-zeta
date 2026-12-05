@@ -1406,6 +1406,20 @@ export const cfgSessionTimeInjectEvery = register({
 	},
 });
 
+/** The user board is off by default; Team mode registers it, and an explicit
+ * `--tools board` / `xd://enable board` can activate it without the setting. */
+export const cfgBoardEnabled = register({
+	id: "board.enabled",
+	type: "boolean",
+	default: false,
+	ui: {
+		tab: "tools",
+		group: "Available Tools",
+		label: "Project Board",
+		description: "Enable the board tool outside Team mode (Team mode enables it automatically)",
+	},
+});
+
 /**
  * Project tracking. Gates the `tracking_update` tool; the tracking layer
  * mirrors session plan state into `<project>/.zeta/tracking/`.
@@ -1452,6 +1466,7 @@ export const cfgBuiltinToolGates = combine({
 	security: cfgSecurityEnabled,
 	taskMaxRecursionDepth: cfgTaskMaxRecursionDepth,
 	todo: cfgTodoEnabled,
+	board: cfgBoardEnabled,
 	tracking: cfgTrackingEnabled,
 	webSearch: cfgWebSearchEnabled,
 });
