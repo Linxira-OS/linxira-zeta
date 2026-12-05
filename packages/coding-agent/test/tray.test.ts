@@ -796,6 +796,9 @@ describe("TrayFeed", () => {
 		tray.act("tray.open", "bg_1");
 		// The sheet opens on that job.
 		expect(host.showJobsSheet).toHaveBeenCalledWith("bg_1");
+		// A wait card's agent tile or row opens that agent's chat without a card of its own.
+		tray.act("fleet.open", "Charts");
+		expect(host.focusAgent).toHaveBeenCalledWith("Charts");
 		tray.act("tray.peek", "done");
 		tray.act("tray.open", "done");
 		// The closer look stays: the done card is opened row by row.

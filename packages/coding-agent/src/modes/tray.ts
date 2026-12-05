@@ -1071,7 +1071,7 @@ export class TrayFeed {
 	constructor(host: TrayHost, model: TrayModel) {
 		this.#host = host;
 		this.#model = model;
-		model.onAction = (act, ref) => this.#onAction(act, ref);
+		model.onAction = (act, ref) => this.act(act, ref);
 	}
 
 	get items(): readonly TrayItem[] {
@@ -1131,7 +1131,8 @@ export class TrayFeed {
 		this.#model.onAction = undefined;
 	}
 
-	#onAction(act: string, ref: string): void {
+	/** Handle one act from the tray, a thread or a wait card: `act` with its value (a card's ref). */
+	act(act: string, ref: string): void {
 		const item = ref ? this.items.find(candidate => candidate.ref === ref) : undefined;
 		switch (act) {
 			case "tray.peek":
@@ -1153,6 +1154,13 @@ export class TrayFeed {
 					this.#model.peek.set(undefined);
 					this.#host.focusAgent(ref);
 				}
+				return;
+			}
+			case "fleet.open": {
+				// A wait card's agent tile or row: open that agent's chat, leaving the viewed session.
+				if (!ref || ref === "done") return;
+				this.#model.peek.set(undefined);
+				this.#host.focusAgent(ref);
 				return;
 			}
 			case "tray.stop":
