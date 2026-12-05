@@ -109,7 +109,7 @@ function isRestartedServerError(error: unknown): error is MCPTransportError {
 	return (
 		error instanceof MCPTransportError &&
 		error.failure === "http_status" &&
-		(error.code === 404 || error.code === 502 || error.code === 503)
+		(error.code === 502 || error.code === 503)
 	);
 }
 

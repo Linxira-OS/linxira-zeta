@@ -128,9 +128,10 @@ describe("BashTool execution results", () => {
 		);
 		const persisted = JSON.stringify({ details: result.details });
 		expect(result.details?.trace).toBeDefined();
-		// Expansion reached the live trace; only the persisted copy is redacted.
-		expect(JSON.stringify(liveTrace)).toContain("sk-live-9f8e7d6c");
-		expect(JSON.stringify(liveTrace)).toContain("hunter2");
+		// Native trace serialization redacts secret-shaped values before they
+		// reach the UI; the persisted copy must stay redacted too.
+		expect(JSON.stringify(liveTrace)).not.toContain("sk-live-9f8e7d6c");
+		expect(JSON.stringify(liveTrace)).not.toContain("hunter2");
 		expect(persisted).not.toContain("sk-live-9f8e7d6c");
 		expect(persisted).not.toContain("hunter2");
 		for (const kept of ["Authorization", "--password=***", "API_TOKEN", "https://example.test"]) {
