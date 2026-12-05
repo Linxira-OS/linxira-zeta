@@ -89,6 +89,19 @@ export function imRoomModeLabel(mode: ImRoomMode | undefined): string {
 	}
 }
 
+/**
+ * Who receives one inbound message after a room binding appends its IM-user
+ * event. Absent means the bound main, which keeps old room bindings unchanged.
+ * `agent` names a direct first-level child of the main that owns the room;
+ * nested and foreign workers are rejected at delivery time. `room` is an
+ * explicit room-wide target: the main coordinates, and the external platform
+ * never selects a member.
+ */
+export type ImBindingDelivery =
+	| { readonly kind: "main" }
+	| { readonly kind: "room" }
+	| { readonly kind: "agent"; readonly agentId: string };
+
 export type ImAgentPreset = "companion" | "read-only-chat" | "roleplay";
 
 export interface ImAgentTools {
@@ -136,12 +149,28 @@ export interface ImBinding {
 	target: ImTarget;
 	/** Absent = main-only. A room binding requires a registered main conversation. */
 	room?: ImRoomMode;
+	/**
+	 * Inbound recipient inside a room binding. Absent = the bound main; old
+	 * Main-only/Team/Main-peers rows keep their existing behavior. When
+	 * `delivery` is present without `room`, the owner's Team room is implied;
+	 * a first-level target is resolved against that live owner.
+	 */
+	delivery?: ImBindingDelivery;
 	role: ImBindingRole;
 	lang?: "zh" | "en";
 	model?: { provider: string; model: string };
 	createdAt: string;
 	needsReview?: boolean;
 	needsReviewReason?: string;
+}
+
+/**
+ * The room a binding actually routes into. An explicit `room` wins; a
+ * `delivery` target without one implies the owner's Team room, matching the
+ * validator. Rows without either are Main only.
+ */
+export function imBindingRoom(binding: Pick<ImBinding, "room" | "delivery">): ImRoomMode | undefined {
+	return binding.room ?? (binding.delivery ? "team" : undefined);
 }
 
 /**
@@ -266,6 +295,48 @@ function validateTarget(value: unknown, pathName: string, issues: ConfigIssue[])
 	}
 	issues.push({ path: `${pathName}.kind`, message: 'expected "workspace"' });
 	return undefined;
+}
+
+/**
+ * Parse the optional inbound recipient. A string shorthand keeps the common
+ * `main`/`room` choices readable in YAML; the persisted object form is
+ * canonical. Invalid combinations are issues rather than silent main-only
+ * fallbacks.
+ */
+function validateDelivery(
+	value: unknown,
+	pathName: string,
+	issues: ConfigIssue[],
+	room: ImRoomMode | undefined,
+	roomValid: boolean,
+): ImBindingDelivery | undefined | null {
+	if (value === undefined) return undefined;
+	const rec = record(value);
+	const kind = typeof value === "string" ? text(value) : rec ? text(rec.kind) : null;
+	if (kind !== "main" && kind !== "room" && kind !== "agent") {
+		issues.push({
+			path: pathName,
+			message: 'expected "main", "room" or { kind: "agent", agentId }',
+		});
+		return null;
+	}
+	let delivery: ImBindingDelivery;
+	if (kind === "agent") {
+		if (!rec || !text(rec.agentId)) {
+			issues.push({ path: `${pathName}.agentId`, message: "agentId is required" });
+			return null;
+		}
+		const agentId = keyText(rec.agentId, `${pathName}.agentId`, issues);
+		if (!agentId) return null;
+		delivery = { kind: "agent", agentId };
+	} else {
+		delivery = { kind };
+	}
+	if (roomValid && delivery.kind === "agent" && room !== undefined && room !== "team") {
+		issues.push({ path: pathName, message: 'a first-level target requires room: "team"' });
+		return null;
+	}
+	return delivery;
 }
 
 export function validateImAgentProfiles(value: unknown): ImAgentProfile[] {
@@ -487,7 +558,12 @@ export function validateImBindings(
 					? (rec.room as ImRoomMode)
 					: null;
 		if (room === null) issues.push({ path: `${p}.room`, message: 'expected "team", "mains" or absent (main only)' });
-		if (room && sessionId === "relay") {
+		const delivery = validateDelivery(rec.delivery, `${p}.delivery`, issues, room ?? undefined, room !== null);
+		// A delivery target is a room target by definition. Without an explicit
+		// `room`, it belongs to the owner's Team room; old rows without
+		// `delivery` keep the Main-only/room shape they were saved with.
+		const effectiveRoom: ImRoomMode | undefined | null = delivery && room === undefined ? "team" : room;
+		if (effectiveRoom && sessionId === "relay") {
 			issues.push({
 				path: `${p}.room`,
 				message: "a room binding requires a registered main conversation, not the relay",
@@ -563,7 +639,18 @@ export function validateImBindings(
 		if (createdAt === null || (createdAt !== null && Number.isNaN(Date.parse(createdAt)))) {
 			issues.push({ path: `${p}.createdAt`, message: "expected an ISO timestamp" });
 		}
-		if (id && instance && chatId && profileId && sessionId && target && role !== null && room !== null && createdAt) {
+		if (
+			id &&
+			instance &&
+			chatId &&
+			profileId &&
+			sessionId &&
+			target &&
+			role !== null &&
+			effectiveRoom !== null &&
+			delivery !== null &&
+			createdAt
+		) {
 			bindings.push({
 				id,
 				instanceId: instance.id,
@@ -574,7 +661,8 @@ export function validateImBindings(
 				agentProfileId: profileId,
 				sessionId,
 				target,
-				...(room ? { room } : {}),
+				...(effectiveRoom ? { room: effectiveRoom } : {}),
+				...(delivery ? { delivery } : {}),
 				role,
 				...(rec.lang === "zh" || rec.lang === "en" ? { lang: rec.lang } : {}),
 				...(modelProvider && modelId ? { model: { provider: modelProvider, model: modelId } } : {}),

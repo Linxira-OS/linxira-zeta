@@ -43,7 +43,14 @@ import { SessionManager } from "../session/session-manager";
 import { FileSessionStorage } from "../session/session-storage";
 import { isImSession, sameSessionOrigin, type SessionOrigin } from "../session/session-origin";
 import type { ImControlParams, ImControlResult } from "./im-control";
-import { type ImBinding, type ImRoomMode, type ImTarget, targetKey, targetScopedBindingId } from "./im-config";
+import {
+	type ImBinding,
+	type ImRoomMode,
+	type ImTarget,
+	imBindingRoom,
+	targetKey,
+	targetScopedBindingId,
+} from "./im-config";
 import {
 	buildImUserMessageMetadata,
 	normalizeImSwitchControlMetadata,
@@ -61,6 +68,7 @@ import {
 	tailTeamRoomEvents,
 	teamKeyForScope,
 	teamRoomLastSeq,
+	type TeamImIngressDelivery,
 	type TeamRoomEventNotice,
 	type TeamRoomName,
 	type TeamRoomOwner,
@@ -139,15 +147,23 @@ export interface ImRoomMainSession {
 
 /** What one inbound room-binding delivery achieved. */
 export type ImRoomDeliveryResult =
-	| { ok: true; room: TeamRoomName; seq: number; deliveries: TeamRoomPostResult["deliveries"] }
+	| {
+			ok: true;
+			room: TeamRoomName;
+			seq: number;
+			deliveries: TeamRoomPostResult["deliveries"];
+			/** Coordination notice seq when a first-level target was selected. */
+			noticeSeq?: number;
+	  }
 	| { ok: false; error: string };
 
 /**
  * Route one inbound IM message into a room-bound main's active Team room.
  * Team mode off, an inactive room scope, or a non-main target is an explicit
- * error: there is no legacy relay/PM fallback. The IM user is the room actor;
- * the main and its direct workers are recipients. Nested subagents are never
- * members of the top-level room.
+ * error: there is no legacy relay/PM fallback. The IM user is the room actor.
+ * The binding's delivery selects the recipient: the main by default, a direct
+ * first-level child (resolved through this owning main), or the room itself.
+ * External @ text is content only, and nested/foreign workers are rejected.
  */
 export async function postImMessageToTeamRoom(options: {
 	binding: ImBinding;
@@ -158,7 +174,7 @@ export async function postImMessageToTeamRoom(options: {
 	body: string;
 	context?: ImDeliveryContext;
 }): Promise<ImRoomDeliveryResult> {
-	const room = options.binding.room;
+	const room = imBindingRoom(options.binding);
 	if (!room) return { ok: false, error: "This binding is not bound to a Team room" };
 	const agentId = options.session.getAgentId();
 	const ref = agentId ? AgentRegistry.global().get(agentId) : undefined;
@@ -197,9 +213,21 @@ export async function postImMessageToTeamRoom(options: {
 			agentId: options.binding.agentProfileId,
 		},
 	});
+	const delivery: TeamImIngressDelivery =
+		options.binding.delivery?.kind === "agent"
+			? { kind: "agent", agentId: options.binding.delivery.agentId }
+			: options.binding.delivery?.kind === "room"
+				? { kind: "room" }
+				: { kind: "main" };
 	try {
-		const result = await postImIngress(owner, options.body, { ...provenance }, room);
-		return { ok: true, room: result.room, seq: result.event.seq, deliveries: result.deliveries };
+		const result = await postImIngress(owner, options.body, { ...provenance }, room, { delivery });
+		return {
+			ok: true,
+			room: result.room,
+			seq: result.event.seq,
+			deliveries: result.deliveries,
+			...(result.notice ? { noticeSeq: result.notice.seq } : {}),
+		};
 	} catch (error) {
 		return { ok: false, error: error instanceof Error ? error.message : String(error) };
 	}
@@ -250,7 +278,7 @@ export function teamRoomMirrorTargets(
 	if (notice.event.kind !== "agent") return [];
 	const targets: TeamRoomMirrorTarget[] = [];
 	for (const binding of bindings) {
-		if (binding.room !== notice.room || binding.role === "observe") continue;
+		if (imBindingRoom(binding) !== notice.room || binding.role === "observe") continue;
 		const session = sessionFor(binding);
 		if (!session) continue;
 		if ((session.getAgentId() ?? "") !== notice.owner.ownerId) continue;
@@ -900,7 +928,8 @@ export class SessionRouter {
 		peer: string,
 		context: { threadId?: string; userId?: string } = {},
 	): ImRoomMode | undefined {
-		return this.#webConfig.findImBinding(channelId, peer, context)?.room;
+		const binding = this.#webConfig.findImBinding(channelId, peer, context);
+		return binding ? imBindingRoom(binding) : undefined;
 	}
 
 	/**
@@ -1506,7 +1535,7 @@ export class SessionRouter {
 		// binding's conversation is the room's main; materialize it before any
 		// runtime override is considered.
 		let imBinding = this.#webConfig.findImBinding(channelId, peer, context);
-		if (imBinding?.room) {
+		if (imBinding && imBindingRoom(imBinding)) {
 			if (imBinding.sessionId === "relay") {
 				return {
 					kind: "unavailable",
@@ -1565,7 +1594,7 @@ export class SessionRouter {
 		// binding always materializes its main conversation: routing it to a
 		// workspace would silently bypass the room.
 		if (
-			!imBinding.room &&
+			!imBindingRoom(imBinding) &&
 			!createdBinding &&
 			imBinding.target?.kind === "workspace" &&
 			imBinding.target.workspace !== COORDINATOR_ALIAS &&
@@ -2607,7 +2636,7 @@ export class SessionRouter {
 			if (!handle) return { ok: false, error: `Bot session "${id}" did not start` };
 		}
 		const binding = this.#webConfig.findImBinding(channelId, peer, context);
-		if (binding?.room && binding.sessionId === id) {
+		if (binding && imBindingRoom(binding) && binding.sessionId === id) {
 			// A room-bound chat never becomes a normal user turn in the main.
 			// The room log is the durable destination; delivery to the main and
 			// its direct workers is the room's job.
@@ -2937,7 +2966,8 @@ export class SessionRouter {
 	 * main-only, Team-mode-off, missing, and inactive scopes never tail.
 	 */
 	#teamRoomMirrorOwner(binding: ImBinding): { owner: TeamRoomOwner; room: TeamRoomName } | undefined {
-		if (!binding.room || binding.role === "observe") return undefined;
+		const room = imBindingRoom(binding);
+		if (!room || binding.role === "observe") return undefined;
 		const session =
 			binding.sessionId === "relay" ? this.#coordinator : this.#botSessions.get(binding.sessionId)?.session;
 		const agentId = session?.getAgentId();
@@ -2949,7 +2979,7 @@ export class SessionRouter {
 			parentSessionId: manager.getSessionId(),
 			parentSessionFile: manager.getSessionFile?.() ?? null,
 		};
-		return isActiveTeamScope(owner) ? { owner, room: binding.room } : undefined;
+		return isActiveTeamScope(owner) ? { owner, room } : undefined;
 	}
 
 	/**

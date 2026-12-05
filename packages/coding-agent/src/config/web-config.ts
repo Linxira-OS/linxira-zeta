@@ -1037,7 +1037,9 @@ export class WebConfig {
 	async patchImBinding(
 		instanceId: string,
 		chatId: string,
-		patch: Partial<Pick<ImBinding, "target" | "agentProfileId" | "sessionId" | "lang" | "model" | "role" | "room">>,
+		patch: Partial<
+			Pick<ImBinding, "target" | "agentProfileId" | "sessionId" | "lang" | "model" | "role" | "room" | "delivery">
+		>,
 		opts: { threadId?: string; userId?: string } = {},
 	): Promise<ImBinding> {
 		return this.#mutate(data => {
