@@ -196,9 +196,7 @@ describe("work tape", () => {
 		);
 		// The job's lifetime is its own span, still open while it runs.
 		const bg = view.lanes.find(lane => lane.ref === "bg_1")!;
-		expect(bg.spans).toEqual([
-			{ t0: 2_000, t1: undefined, state: "run", label: "bg_1", target: undefined },
-		]);
+		expect(bg.spans).toEqual([{ t0: 2_000, t1: undefined, state: "run", label: "bg_1", target: undefined }]);
 	});
 
 	it("is empty, with the axis at now, when the tray has nothing", () => {
