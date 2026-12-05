@@ -45,6 +45,8 @@ interface PasteReadState {
 	kind: PasteReadKind;
 	mimeType: string;
 	chunks: string[];
+	/** An image read's bytes, handed over (`pasteImage`) before they arrive: settled at DONE. */
+	image?: PromiseWithResolvers<ImageContent | null>;
 	/** Decoded bytes collected so far, so the cap holds without joining chunks. */
 	bytes: number;
 	/** Listing password this read belongs to; a superseding OK carries a new one. */
@@ -56,7 +58,11 @@ type PasteState = PasteListingState | PasteReadState;
 export interface EnhancedPasteHandlers {
 	write(data: string): void;
 	pasteText(text: string): void;
-	pasteImage(image: ImageContent): void | Promise<void>;
+	/**
+	 * An image paste of `mimeType`, as soon as it is chosen: `image` settles once its bytes are in
+	 * (`null` when none came), so its chip can show while they arrive.
+	 */
+	pasteImage(image: Promise<ImageContent | null>, mimeType: string): void | Promise<void>;
 	/** Whether the paste lands where styled text goes (the composer): HTML on the clipboard is then read. */
 	acceptsHtml(): boolean;
 	/** A rich paste: the clipboard's HTML, styled text with its images (see `html-paste.ts`). */
@@ -142,6 +148,7 @@ export class EnhancedPasteController {
 
 	disable(): void {
 		this.#handlers.write("\x1b[?5522l");
+		// An image already handed over fails with the dropped read.
 		this.#resetState();
 	}
 
@@ -155,7 +162,7 @@ export class EnhancedPasteController {
 		return true;
 	}
 
-	#resetState(report = false): void {
+	#resetState(report = false, settleImage = true): void {
 		if (this.#timer !== undefined) {
 			clearTimeout(this.#timer);
 			this.#timer = undefined;
@@ -163,6 +170,8 @@ export class EnhancedPasteController {
 		this.#deadline = 0;
 		const had = this.#state;
 		this.#state = undefined;
+		// An image already handed over fails with the read, so its chip leaves the draft.
+		if (settleImage && had?.phase === "reading") had.image?.resolve(null);
 		if (report && had?.phase === "reading") this.#handlers.showStatus("Clipboard paste timed out");
 	}
 
@@ -206,6 +215,7 @@ export class EnhancedPasteController {
 			return;
 		}
 		if (status) {
+			// An image already handed over fails with the rejected read.
 			this.#resetState();
 			this.#handlers.showStatus(`Enhanced paste failed: ${status}`);
 		}
@@ -223,6 +233,7 @@ export class EnhancedPasteController {
 			// the timeout: an acknowledgement is not progress, so a read that
 			// only gets these still dies and frees the next paste.
 			if (state.bytes === 0 && (pw === undefined || pw === state.pw)) return;
+			state.image?.resolve(null);
 		}
 		const loc = packet.metadata.get("loc");
 		this.#state = {
@@ -292,9 +303,11 @@ export class EnhancedPasteController {
 			this.#finishListing(state);
 			return;
 		}
-		this.#resetState();
+		// The state leaves the way of the next paste before its image settles.
+		this.#resetState(false, false);
 		const bytes = Buffer.concat(state.chunks.map(chunk => Buffer.from(chunk, "base64")));
 		if (bytes.byteLength === 0) {
+			state.image?.resolve(null);
 			this.#handlers.showStatus("Clipboard paste was empty");
 			return;
 		}
@@ -306,11 +319,7 @@ export class EnhancedPasteController {
 			await this.#handlers.pasteHtml(bytes.toString("utf8"));
 			return;
 		}
-		await this.#handlers.pasteImage({
-			type: "image",
-			data: bytes.toString("base64"),
-			mimeType: state.mimeType,
-		});
+		state.image?.resolve({ type: "image", data: bytes.toString("base64"), mimeType: state.mimeType });
 	}
 
 	#finishListing(state: PasteListingState): void {
@@ -324,7 +333,7 @@ export class EnhancedPasteController {
 			return;
 		}
 
-		this.#state = {
+		const reading: PasteReadState = {
 			phase: "reading",
 			kind: selected.kind,
 			mimeType: selected.mimeType,
@@ -332,6 +341,11 @@ export class EnhancedPasteController {
 			bytes: 0,
 			pw: state.pw,
 		};
+		this.#state = reading;
+		if (selected.kind === "image") {
+			reading.image = Promise.withResolvers<ImageContent | null>();
+			void this.#handlers.pasteImage(reading.image.promise, selected.mimeType);
+		}
 		this.#armTimeout();
 
 		const encodedMime = Buffer.from(selected.mimeType, "utf8").toString("base64");

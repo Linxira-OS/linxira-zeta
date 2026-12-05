@@ -1,5 +1,9 @@
 ## [Unreleased]
 
+### Added
+
+- Composer attachment chips appear as soon as an image paste starts, show loading progress, and keep input responsive while large images or OSC 5522 transfers finish; submitting waits for the image.
+
 ## [1.5.22] - 2026-12-05
 
 ### Added

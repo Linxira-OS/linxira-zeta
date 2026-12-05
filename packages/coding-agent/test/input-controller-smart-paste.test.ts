@@ -619,7 +619,8 @@ describe("InputController.handleImagePathPaste unreachable and non-image paths",
 		expect(spies.showStatus).not.toHaveBeenCalled();
 		expect(composer.pendingImages).toHaveLength(1);
 		expect(composer.pendingImages[0]?.mimeType).toBe("image/png");
-		expect(spies.insertAtom).toHaveBeenCalledWith(chipLabel("video", 1), "[Video #1, 960x480]", expect.anything());
+		expect(composer.text()).toBe(`${chipLabel("video", 1)} `);
+		expect(composer.expandedText()).toBe("[Video #1, 960x480] ");
 	});
 });
 
