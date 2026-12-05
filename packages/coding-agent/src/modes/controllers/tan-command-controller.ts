@@ -105,11 +105,20 @@ function extractAssistantText(message: AssistantMessage | undefined): string {
 		.trim();
 }
 
+/**
+ * Remove the transcript a failed `/tan` fork created.
+ *
+ * Only the exact `.jsonl` file is removed: the path without its suffix is the
+ * clone's artifact directory, which can be a directory this operation did not
+ * create — notably the session `local://` root `<sessionDir>/local`.
+ */
 async function removeCloneSession(cloneFile: string): Promise<void> {
-	await Promise.allSettled([
-		fs.rm(cloneFile, { force: true }),
-		fs.rm(cloneFile.slice(0, -6), { recursive: true, force: true }),
-	]);
+	await fs.rm(cloneFile, { force: true }).catch(error => {
+		logger.warn("Failed to remove abandoned tan transcript", {
+			cloneFile,
+			error: error instanceof Error ? error.message : String(error),
+		});
+	});
 }
 
 export class TanCommandController {
@@ -210,6 +219,7 @@ export class TanCommandController {
 		const cloneFile = path.join(sessionDir, `${cloneId}.jsonl`);
 
 		let jobId = "";
+		let forkCompleted = false;
 		try {
 			const cloneManager = await SessionManager.forkFrom(parentFile, cwd, sessionDir, undefined, {
 				copyArtifacts: false,
@@ -225,6 +235,7 @@ export class TanCommandController {
 				// parent's in-flight call as its own pending work (issue #11118).
 				repairInterruptedTail: true,
 			});
+			forkCompleted = true;
 			cloneManager.appendCustomEntry(TAN_FORK_BOUNDARY_CUSTOM_TYPE, cloneManager.getSessionId());
 
 			jobId = manager.register(
@@ -431,7 +442,9 @@ export class TanCommandController {
 				{ ownerId, agentId: cloneId, request: trimmedWork },
 			);
 		} catch (error) {
-			if (cloneFile) await removeCloneSession(cloneFile);
+			// Only a fork that completed wrote the transcript; a rejected fork
+			// must not delete a pre-existing file at the same path.
+			if (forkCompleted) await removeCloneSession(cloneFile);
 			this.ctx.showError(error instanceof Error ? error.message : String(error));
 			return false;
 		}
