@@ -470,6 +470,8 @@ export class SessionRouter {
 	readonly #coordinator: AgentSession;
 	readonly #webConfig: WebConfig;
 	readonly #getLastInbound: () => { channelId: ChannelInstanceId; peer: string } | null;
+	/** Coordinator turn origins owned by ChannelHost's reply correlator. */
+	readonly #getActiveInbound: () => readonly { instanceId: ChannelInstanceId; peer: string; threadId?: string }[];
 	readonly #sendText: (
 		channelId: ChannelInstanceId,
 		to: string,
@@ -550,6 +552,8 @@ export class SessionRouter {
 		getLastInbound: () =>
 			| ({ channelId: ChannelInstanceId; peer: string } | { instanceId: string; peer: string })
 			| null;
+		/** Chats claimed by the host's currently open coordinator turn. */
+		getActiveInbound?: () => readonly { instanceId: ChannelInstanceId; peer: string; threadId?: string }[];
 		sendText: (channelId: ChannelInstanceId, to: string, text: string, options?: ChannelSendOptions) => Promise<void>;
 		/** Default cwd for newly created bot sessions (defaults to process.cwd()). */
 		defaultCwd?: string;
@@ -576,6 +580,7 @@ export class SessionRouter {
 				? { channelId: last.channelId, peer: last.peer }
 				: { channelId: last.instanceId as ChannelInstanceId, peer: last.peer };
 		};
+		this.#getActiveInbound = options.getActiveInbound ?? (() => []);
 		this.#sendText = options.sendText;
 		this.#defaultCwd = options.defaultCwd ?? process.cwd();
 		this.#channelSend = options.channelSend;
@@ -2991,7 +2996,7 @@ export class SessionRouter {
 		const target = this.resolvePush(opts, caller);
 		if (!target) throw new Error("No channel or peer bound to this session");
 		const instance = this.#webConfig.getChannelInstance(target.channelId);
-		if (!instance || !instance.allow.peers.includes(target.to)) {
+		if (!instance || (instance.allow.mode !== "all" && !instance.allow.peers.includes(target.to))) {
 			throw new Error(`channel_send: peer "${target.to}" is not in the ${target.channelId} instance allowlist`);
 		}
 		await this.#sendText(target.channelId, target.to, opts.text);
@@ -3002,7 +3007,19 @@ export class SessionRouter {
 		const session = this.#sessionForContext(caller);
 		if (!session) return [];
 		const sources = this.#activeImSources.get(session);
-		if (!sources?.length) return [];
+		if (!sources?.length) {
+			if (session !== this.#coordinator) return [];
+			const origins = new Map<string, ActiveChatOrigin>();
+			for (const source of this.#getActiveInbound()) {
+				const platform = this.#webConfig.getChannelInstance(source.instanceId)?.platform;
+				origins.set(`${source.instanceId}\u0000${source.peer}`, {
+					channelId: source.instanceId,
+					peer: source.peer,
+					...(platform === undefined ? {} : { platform }),
+				});
+			}
+			return [...origins.values()];
+		}
 		const origins = new Map<string, ActiveChatOrigin>();
 		for (const source of sources) {
 			const channelId =

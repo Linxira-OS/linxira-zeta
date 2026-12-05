@@ -776,6 +776,7 @@ export class ZetaServer {
 			coordinator: this.#channelCoordinator,
 			webConfig: config,
 			getLastInbound: () => this.#channelRuntimeRef?.host.lastInbound ?? null,
+			getActiveInbound: () => this.#channelRuntimeRef?.host.activeInbound ?? [],
 			sendText: (channelId, to, text, options) => {
 				const runtime = this.#channelRuntimeRef;
 				if (!runtime) throw new Error("IM channels are not started");

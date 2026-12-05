@@ -55,7 +55,7 @@ export interface ChannelInstanceConfig {
 	note?: string;
 	enabled: boolean;
 	agentProfile: string;
-	allow: { peers: string[]; users?: string[] };
+	allow: { peers: string[]; users?: string[]; mode?: "allowlist" | "all" };
 	credentials: Record<string, unknown>;
 	options?: {
 		peerTokens?: Record<string, string>;
@@ -447,6 +447,10 @@ export function validateChannelInstances(value: unknown, profiles: readonly ImAg
 		const allowRec = record(rec.allow) ?? {};
 		const peers = strings(allowRec.peers, `${p}.allow.peers`, issues);
 		const users = strings(allowRec.users, `${p}.allow.users`, issues, { optional: true });
+		const allowMode =
+			allowRec.mode === undefined || allowRec.mode === "allowlist" || allowRec.mode === "all"
+				? allowRec.mode
+				: (issues.push({ path: `${p}.allow.mode`, message: 'expected "allowlist" or "all"' }), undefined);
 		const credentials = record(rec.credentials) ?? {};
 		const optionsRec = record(rec.options);
 		const options: NonNullable<ChannelInstanceConfig["options"]> = {};
@@ -475,7 +479,11 @@ export function validateChannelInstances(value: unknown, profiles: readonly ImAg
 				...(text(rec.note) ? { note: text(rec.note)! } : {}),
 				enabled: rec.enabled === true,
 				agentProfile,
-				allow: { peers, ...(users.length > 0 ? { users } : {}) },
+				allow: {
+					peers,
+					...(users.length > 0 ? { users } : {}),
+					...(allowMode === undefined ? {} : { mode: allowMode }),
+				},
 				credentials,
 				...(Object.keys(options).length > 0 ? { options } : {}),
 			});

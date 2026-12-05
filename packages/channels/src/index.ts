@@ -10,6 +10,7 @@
 import * as path from "node:path";
 import { getAgentDir, logger, Snowflake } from "@linxiraos/pi-utils";
 import { CHANNEL_PEER_REFUSED_TEXT, isAllowlistEmpty, isPeerAllowedFor, type ChannelAllowlists } from "./auth";
+import type { ChannelAdapter, ChannelConversation, ChannelIdentity } from "./adapter";
 import type {
 	ChannelHealthState,
 	ChannelInstanceId,
@@ -236,6 +237,43 @@ export function triggerRestartChannels(): Promise<void> | null {
 	return restartChannels?.() ?? null;
 }
 
+/** Live adapters available to read-only discovery surfaces. */
+let discoveryRuntime: { readonly channels: ReadonlyMap<ChannelInstanceId, ChatChannel> } | null = null;
+
+/** The host that currently owns live channel adapters (serve or CLI session). */
+export function registerChannelDiscoveryRuntime(
+	runtime: { readonly channels: ReadonlyMap<ChannelInstanceId, ChatChannel> } | null,
+): void {
+	discoveryRuntime = runtime;
+}
+
+function liveAdapter(instanceId: ChannelInstanceId): ChannelAdapter {
+	const channel = discoveryRuntime?.channels.get(instanceId);
+	if (!channel) throw new Error(`Channel instance not enabled: ${instanceId}`);
+	return channel as ChannelAdapter;
+}
+
+/** Bot identity for one live instance; undefined when the adapter cannot discover it. */
+export async function getChannelIdentity(instanceId: ChannelInstanceId): Promise<ChannelIdentity | undefined> {
+	const adapter = liveAdapter(instanceId);
+	return typeof adapter.getIdentity === "function" ? adapter.getIdentity() : undefined;
+}
+
+/** Entrances visible to one live adapter; an unsupported adapter returns none. */
+export async function listChannelConversations(instanceId: ChannelInstanceId): Promise<readonly ChannelConversation[]> {
+	const adapter = liveAdapter(instanceId);
+	return typeof adapter.listConversations === "function" ? adapter.listConversations() : [];
+}
+
+/** One entrance by id; undefined when unsupported or absent. */
+export async function getChannelConversation(
+	instanceId: ChannelInstanceId,
+	conversationId: string,
+): Promise<ChannelConversation | undefined> {
+	const adapter = liveAdapter(instanceId);
+	return typeof adapter.getConversation === "function" ? adapter.getConversation(conversationId) : undefined;
+}
+
 export interface ChannelRuntime {
 	/** Started instances keyed by instance id. */
 	readonly channels: ReadonlyMap<ChannelInstanceId, ChatChannel>;
@@ -312,6 +350,7 @@ function channelAllowlists(instances: readonly ChannelInstanceConfig[]): Channel
 		perInstance[instance.id] = {
 			peers: instance.allow.peers ?? [],
 			users: instance.allow.users ?? [],
+			...(instance.allow.mode === "all" ? { mode: "all" as const } : {}),
 		};
 	}
 	return { perInstance };
@@ -620,7 +659,7 @@ export async function startChannels(
 		return [...live, ...refused].sort((a, b) => a.id.localeCompare(b.id));
 	};
 
-	return {
+	const runtime: ChannelRuntime = {
 		channels,
 		host,
 		seen,
@@ -641,6 +680,7 @@ export async function startChannels(
 			host.stop();
 			await Promise.allSettled([...channels.values()].map(channel => channel.stop()));
 			channels.clear();
+			if (discoveryRuntime === runtime) discoveryRuntime = null;
 			await seen.close().catch(error => {
 				logger.warn("Channel seen-state flush failed", {
 					error: error instanceof Error ? error.message : String(error),
@@ -648,4 +688,6 @@ export async function startChannels(
 			});
 		},
 	};
+	registerChannelDiscoveryRuntime(runtime);
+	return runtime;
 }

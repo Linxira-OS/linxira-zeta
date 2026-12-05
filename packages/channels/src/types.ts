@@ -46,6 +46,8 @@ export interface ChannelInstanceConfig {
 	allow: {
 		peers: string[];
 		users?: string[];
+		/** `all` admits every delivered chat; default is the explicit allowlist. */
+		mode?: "allowlist" | "all";
 	};
 	credentials: Record<string, unknown>;
 	options?: {
