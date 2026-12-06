@@ -1,5 +1,9 @@
 ## [Unreleased]
 
+### Changed
+
+- Codex OAuth login retries the registered fallback callback port, and rotated credentials are disabled only when the stored snapshot still matches.
+
 ## [1.5.22] - 2026-12-05
 
 ### Changed

@@ -4,6 +4,14 @@
 
 - Composer attachment chips appear as soon as an image paste starts, show loading progress, and keep input responsive while large images or OSC 5522 transfers finish; submitting waits for the image.
 
+### Fixed
+
+- `/cd` switches workspace/session without moving the current transcript; `/move` remains the explicit relocation command.
+- Fleet wait-card tiles open live job output, agent rows open their chat, and finished items leave a receipt.
+- The working row keeps the last tool intent after `turn_start` and hands off to the newest still-running tool.
+- Eval model results include the cell’s `log()` lines within the inline budget.
+- A failed memory reset no longer stops a new session from answering; rotated provider credentials use compare-and-set disable.
+
 ## [1.5.22] - 2026-12-05
 
 ### Added

@@ -1,5 +1,9 @@
 ## [Unreleased]
 
+### Changed
+
+- Archives are re-rendered in the current reader’s frame shape; readers that take text receive the kept archive text instead of frames.
+
 ## [1.5.22] - 2026-12-05
 
 ### Changed

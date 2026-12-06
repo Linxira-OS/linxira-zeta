@@ -2,6 +2,13 @@
 
 ## 下一版本（Unreleased）
 
+### Zeta 1.5.23 发布候选
+
+- `/cd` 只切换工作区/会话，TUI 与 headless/ACP 都不再迁移当前 transcript；`/move` 才是显式迁移命令。
+- TSP host 的 `el` 节点按白名单渲染，guest stylesheet 按 surface 隔离并执行 256 KiB 总量限制。
+- 补入 OMP 19.4 的 session、provider/auth/native 手动实时修正及回归测试。
+- 空状态下的 composer、fleet 与 working row 改进随 1.5.23 稳定补丁发布。
+
 ### Zeta 1.5.22 发布候选
 
 - 中文输入法把斜杠输入成 `、` 或 `／` 时，命令位上的已知斜杠指令仍可执行；未知文本保持原样。

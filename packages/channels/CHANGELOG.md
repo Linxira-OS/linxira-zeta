@@ -1,5 +1,9 @@
 ## [Unreleased]
 
+### Changed
+
+- Kept channel runtime contracts aligned with the Zetacode 1.5.23 release.
+
 ## [1.5.22] - 2026-12-05
 
 ### Changed
