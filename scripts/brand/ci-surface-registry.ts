@@ -266,18 +266,27 @@ export const CI_SURFACE: WorkflowSurface[] = [
 		requiresAll: [
 			{
 				job: "package",
-				why: "Terminal builds its Linux/Windows zips on the component tag",
+				why: "Terminal builds its Linux archives and Windows zip/installer on the component tag",
 			},
 			{
 				job: "create_release",
-				why: "creates zeta-terminal-vX.Y.Z instead of attaching Terminal zips to the Zetacode release (supersedes ADR-0107 decision 3)",
+				why: "creates zeta-terminal-vX.Y.Z instead of attaching Terminal assets to the Zetacode release (supersedes ADR-0107 decision 3)",
+			},
+			{
+				job: "notify-packages",
+				why: "dispatches the packages auto-bump after the Terminal release so the suite meta package is refreshed",
 			},
 		],
 		needsEdges: [
 			{
 				job: "create_release",
 				needs: ["package"],
-				why: "both platform zips must exist before the Terminal release is created",
+				why: "both platform archives and the Windows installer must exist before the Terminal release is created",
+			},
+			{
+				job: "notify-packages",
+				needs: ["create_release"],
+				why: "the packages dispatch must happen only after the release assets exist",
 			},
 		],
 		artifactRules: [

@@ -13,6 +13,7 @@ const STAGED_DIR = "packages/coding-agent/binaries";
 interface WorkflowJob {
 	steps?: Array<{ name?: string; run?: string; with?: { files?: unknown } }>;
 	strategy?: { matrix?: { include?: Array<{ target_id?: string; binary_path?: string }> } };
+	uses?: string;
 }
 interface Workflow {
 	jobs?: Record<string, WorkflowJob>;
@@ -232,14 +233,25 @@ describe("release asset surfaces", () => {
 		expect(publish).toContain('--ref "$TAG"');
 	});
 
-	it("creates the Terminal release on zeta-terminal-v* with only Terminal zips", () => {
+	it("creates the Terminal release on zeta-terminal-v* with archives and desktop metadata", () => {
 		const terminal = workflowAt(".github/workflows/terminal-release.yml");
 		const releaseFiles = fileList(terminal, "create_release", "Create Terminal GitHub Release");
 		expect(releaseFiles).toContain("terminal/make/*.zip");
+		expect(releaseFiles).toContain("terminal/make/*.AppImage");
+		expect(releaseFiles).toContain("terminal/make/*.exe");
+		expect(releaseFiles).toContain("terminal/make/linxira-zeta-terminal.desktop");
+		expect(releaseFiles).toContain("terminal/make/linxira-zeta-terminal.png");
 		expect(releaseFiles).not.toContain("zeta-cli-");
 		expect(releaseFiles).not.toContain("zeta-ide-");
 		const trigger = fs.readFileSync(path.join(ROOT, ".github/workflows/terminal-release.yml"), "utf8");
 		expect(trigger).toMatch(/tags:\s*\["zeta-terminal-v\*"\]/u);
 		expect(trigger).toMatch(/tag_name:\s*\$\{\{\s*inputs\.tag \|\| github\.ref_name\s*\}\}/u);
+		expect(trigger).toContain("--win nsis zip");
+		expect(terminal.jobs?.["notify-packages"]?.uses).toContain(
+			"Linxira-OS/packages/.github/workflows/notify-sync.yml@main",
+		);
+		const builder = fs.readFileSync(path.join(ROOT, "terminal/electron-builder.config.cjs"), "utf8");
+		expect(builder).toContain("createDesktopShortcut: true");
+		expect(builder).toContain("createStartMenuShortcut: true");
 	});
 });

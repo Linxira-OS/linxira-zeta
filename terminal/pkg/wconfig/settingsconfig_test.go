@@ -16,6 +16,20 @@ import (
 // therefore be a pointer: a plain bool with omitempty is dropped from the
 // GetFullConfig JSON payload, making the frontend unable to distinguish
 // "user chose false" from "setting absent".
+func TestDefaultAgentRendererIsTui(t *testing.T) {
+	configDir := t.TempDir()
+	oldConfigHome := wavebase.ConfigHome_VarCache
+	wavebase.ConfigHome_VarCache = configDir
+	t.Cleanup(func() {
+		wavebase.ConfigHome_VarCache = oldConfigHome
+	})
+
+	fullConfig := ReadFullConfig()
+	if fullConfig.Settings.AgentRenderer != "tui" {
+		t.Fatalf("default agent:renderer = %q, want tui", fullConfig.Settings.AgentRenderer)
+	}
+}
+
 func TestTermDisableWebGlFalseSurvivesFullConfig(t *testing.T) {
 	configDir := t.TempDir()
 	oldConfigHome := wavebase.ConfigHome_VarCache

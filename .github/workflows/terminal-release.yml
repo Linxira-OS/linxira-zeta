@@ -33,10 +33,10 @@ jobs:
             include:
                - platform: linux-x64
                  runner: ubuntu-22.04
-                 build_args: "--linux zip"
+                 build_args: "--linux zip AppImage"
                - platform: win-x64
                  runner: windows-latest
-                 build_args: "--win zip"
+                 build_args: "--win nsis zip"
       env:
          WAVETERM_SKIP_APP_DEPS: "1"
          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
@@ -98,7 +98,10 @@ jobs:
            uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
            with:
               name: terminal-${{ matrix.platform }}
-              path: terminal/make/*.zip
+              path: |
+                 terminal/make/*.zip
+                 terminal/make/*.AppImage
+                 terminal/make/*.exe
               if-no-files-found: error
 
    create_release:
@@ -125,20 +128,33 @@ jobs:
               version="${version#zeta-terminal-v}"
               linux_count=$(ls terminal/make/linxira-zeta-terminal-linux-x64-*.zip 2>/dev/null | wc -l)
               win_count=$(ls terminal/make/linxira-zeta-terminal-win-x64-*.zip 2>/dev/null | wc -l)
-              if [ "$linux_count" -lt 1 ] || [ "$win_count" -lt 1 ]; then
-                 echo "::error::Expected Linux and Windows Terminal zips for ${version} (linux=${linux_count} win=${win_count})"
+              win_installer_count=$(ls terminal/make/linxira-zeta-terminal-win-x64-*.exe 2>/dev/null | wc -l)
+              appimage_count=$(ls terminal/make/linxira-zeta-terminal-linux-x64-*.AppImage 2>/dev/null | wc -l)
+              if [ "$linux_count" -lt 1 ] || [ "$win_count" -lt 1 ] || [ "$win_installer_count" -lt 1 ] || [ "$appimage_count" -lt 1 ]; then
+                 echo "::error::Expected Linux zip/AppImage and Windows zip/installer for ${version} (linux=${linux_count} win=${win_count} win-installer=${win_installer_count} appimage=${appimage_count})"
                  exit 1
               fi
-              for asset in terminal/make/*.zip; do
-                 if ! echo "$asset" | grep -q -- "-${version}.zip$"; then
+              for asset in terminal/make/*.zip terminal/make/*.AppImage terminal/make/*.exe; do
+                 if ! echo "$asset" | grep -q -- "-${version}\.\(zip\|AppImage\|exe\)$"; then
                     echo "::error::Terminal asset $asset does not carry the tag version ${version}"
                     exit 1
                  fi
               done
+              # Stable desktop metadata ships beside the archives so the Arch
+              # package can install the menu entry and icon without unpacking
+              # an AppImage.
+              cp terminal/build/linxira-zeta-terminal.desktop terminal/make/
+              cp terminal/assets/zeta/zeta-terminal-256.png terminal/make/linxira-zeta-terminal.png
+              test -s terminal/make/linxira-zeta-terminal.desktop
+              test -s terminal/make/linxira-zeta-terminal.png
          - name: Generate checksums
            run: |
               bun run ci:release:checksums SHA256SUMS.txt \
                 terminal/make/*.zip \
+                terminal/make/*.AppImage \
+                terminal/make/*.exe \
+                terminal/make/linxira-zeta-terminal.desktop \
+                terminal/make/linxira-zeta-terminal.png \
                 LICENSE \
                 THIRD-PARTY-NOTICES.txt
          - name: Create Terminal GitHub Release
@@ -148,8 +164,21 @@ jobs:
               name: Zeta Terminal ${{ inputs.tag || github.ref_name }}
               files: |
                  terminal/make/*.zip
+                 terminal/make/*.AppImage
+                 terminal/make/*.exe
+                 terminal/make/linxira-zeta-terminal.desktop
+                 terminal/make/linxira-zeta-terminal.png
                  LICENSE
                  THIRD-PARTY-NOTICES.txt
                  SHA256SUMS.txt
               generate_release_notes: true
               make_latest: false
+
+   notify-packages:
+      name: Notify packages
+      # The Terminal release is a component release; packages owns the
+      # linxira-zeta meta update and the signed [linxira-zeta] repository.
+      needs: [create_release]
+      if: ${{ needs.create_release.result == 'success' }}
+      uses: Linxira-OS/packages/.github/workflows/notify-sync.yml@main
+      secrets: inherit

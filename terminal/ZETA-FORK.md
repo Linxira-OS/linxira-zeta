@@ -96,6 +96,7 @@ and REQ-149.
 | 2026-12-03 | `frontend/app/view/term/tsp/renderer.css`, `frontend/i18n/index.test.ts` | Picker/Git list rows and expanded tool groups get table separators, and pickers/prefs get a header rule. Added a locale-switch/subscriber test so an upstream merge cannot silently freeze Terminal copy. |
 
 | 2026-12-03 | `frontend/app/view/term/term-model.ts`, `frontend/i18n/index.ts`, `pkg/acp/bundled.go`, `pkg/util/shellutil/shellutil.go`, `pkg/blockcontroller/blockcontroller.go`, `pkg/service/agentservice/panel.go`, `pkg/wconfig/`, `electron-builder.config.cjs` | Terminal settings now switch agent rendering (TSP/TUI via `PI_TUI_NATIVE`) and language (English/中文, system-detected on first run). The app prefers a bundled `zetacode` in `resources/` or beside the executable before PATH, and the packager ships it. |
+| 2026-12-06 | `electron-builder.config.cjs`, `build/linxira-zeta-terminal.desktop`, `.github/workflows/terminal-release.yml`, `pkg/wconfig/settingsconfig_test.go` | Linux packaging pins the Zeta icon set, ships a stable `.desktop` entry and PNG icon beside the archives, and adds Linux AppImage and Windows NSIS assets; NSIS creates the desktop shortcut. The default `agent:renderer: "tui"` is now guarded by a config test. |
 
 When further JavaScript, Go, build, or asset files are modified, add one row per
 material change and keep the upstream `LICENSE`/`NOTICE` intact.
