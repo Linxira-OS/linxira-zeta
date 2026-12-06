@@ -3797,14 +3797,9 @@ mod tests {
 			assert!(changed.partial);
 			assert!(changed.label_complete);
 			let mut registry = AxRegistry::default();
-			let reference = registry.register(
-				&mut MacAx,
-				"fixture",
-				1,
-				AxHandle::Test(1),
-				&registered,
-				Uniqueness::Unknown,
-			);
+			let reference = registry
+				.register(&mut MacAx, "fixture", 1, AxHandle::Test(1), &registered, Uniqueness::Unknown)
+				.unwrap();
 			let scope = registry.expect_read_as(&reference).unwrap();
 			let error = require_read_as(|| read_as_values(&changed_values)).unwrap_err();
 			assert_eq!(error.code, crate::desktop::error::ErrorCode::StaleRef);
@@ -3976,14 +3971,9 @@ mod tests {
 	) -> crate::desktop::error::CoreResult<()> {
 		use crate::desktop::ax::{AxHandle, AxRegistry, Uniqueness};
 		let mut registry = AxRegistry::default();
-		let reference = registry.register(
-			&mut super::MacAx,
-			"fixture",
-			1,
-			AxHandle::Test(1),
-			before,
-			Uniqueness::Unknown,
-		);
+		let reference = registry
+			.register(&mut super::MacAx, "fixture", 1, AxHandle::Test(1), before, Uniqueness::Unknown)
+			.unwrap();
 		let _scope = registry.expect_read_as(&reference).unwrap();
 		super::require_read_as(|| Ok(Some(after)))
 	}

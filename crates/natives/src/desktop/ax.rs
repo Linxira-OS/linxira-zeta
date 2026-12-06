@@ -5,6 +5,7 @@ use std::{
 	fmt::Write as _,
 	hash::{DefaultHasher, Hash, Hasher},
 	sync::Arc,
+	time::{Duration, Instant},
 };
 
 use super::{
@@ -308,7 +309,7 @@ impl AxRegistry {
 		handle: AxHandle,
 		props: &AxProps,
 		uniqueness: Uniqueness,
-	) -> String {
+	) -> CoreResult<String> {
 		let fingerprint = fingerprint(props);
 		let identified = handle.identified();
 		let known = if identified {
@@ -320,12 +321,15 @@ impl AxRegistry {
 		} else {
 			None
 		};
-		let renewed = known.filter(|id| {
-			self
-				.entries
-				.get(id)
-				.is_some_and(|entry| entry.fingerprint == fingerprint && backend.alive(&entry.handle))
-		});
+		let renewed = match known {
+			Some(id) => match self.entries.get(&id) {
+				Some(entry) if entry.fingerprint == fingerprint => {
+					backend.alive(&entry.handle)?.then_some(id)
+				},
+				_ => None,
+			},
+			None => None,
+		};
 		let id = renewed.unwrap_or_else(|| {
 			let id = self.next_ref;
 			self.next_ref = self.next_ref.saturating_add(1);
@@ -369,7 +373,7 @@ impl AxRegistry {
 				.then(|| props.read_as_fingerprint.unwrap_or(fingerprint)),
 		});
 		self.enforce_cap();
-		format!("e{id}")
+		Ok(format!("e{id}"))
 	}
 
 	fn entry(&self, reference: &str) -> CoreResult<&Registered> {
@@ -718,7 +722,17 @@ struct WalkNode {
 	children: Vec<Self>,
 }
 
+/// Longest one accessibility tree read may take across its nodes before it
+/// reports `Timeout`. Bounds a walk whose provider answers every call just
+/// under its own per-call timeout. The general desktop operation timeout is
+/// unchanged.
+pub(crate) const AX_WALK_BUDGET: Duration = Duration::from_secs(25);
+
 struct WalkState {
+	/// Between-node deadline for a Windows walk; [`AX_WALK_BUDGET`] unless a
+	/// test shortens it. Other backends already bound their own provider
+	/// calls, so their behavior is unchanged.
+	deadline:    Option<Instant>,
 	visited:     u32,
 	skipped:     u32,
 	/// The skipped nodes the app destroyed before the walk read them, as
@@ -739,8 +753,13 @@ struct WalkState {
 }
 
 impl WalkState {
-	const fn new(max_nodes: u32, max_depth: u32, bounds: WalkBounds) -> Self {
+	fn new(max_nodes: u32, max_depth: u32, bounds: WalkBounds) -> Self {
 		Self {
+			deadline: if cfg!(target_os = "windows") {
+				Some(Instant::now() + AX_WALK_BUDGET)
+			} else {
+				None
+			},
 			visited: 0,
 			skipped: 0,
 			vanished: 0,
@@ -765,6 +784,29 @@ impl WalkState {
 	const fn line_states(mut self) -> Self {
 		self.line_states = true;
 		self
+	}
+
+	/// Shortens this walk's node budget; a test hook for the propagation path.
+	#[cfg(test)]
+	fn budget(mut self, budget: Duration) -> Self {
+		self.deadline = Some(Instant::now() + budget);
+		self
+	}
+
+	/// Refuses the next node read or registration once this walk's budget is
+	/// spent. Called between nodes, never in the middle of one.
+	fn check_budget(&self) -> CoreResult<()> {
+		let Some(deadline) = self.deadline else {
+			return Ok(());
+		};
+		if Instant::now() < deadline {
+			return Ok(());
+		}
+		Err(DesktopError::timeout(format!(
+			"the accessibility tree read exceeded its {} s node budget; the app may have stopped \
+			 answering",
+			AX_WALK_BUDGET.as_secs()
+		)))
 	}
 
 	/// The walk of the window element `root`, when it read every element of
@@ -797,6 +839,10 @@ fn walk_raw(
 	if state.cancellable {
 		control::check()?;
 	}
+	// Checked for every node, including non-root ones: a provider that
+	// answers each call just under its per-call timeout must not keep a walk
+	// alive for the whole operation timeout.
+	state.check_budget()?;
 	state.visited += 1;
 	// Children past the depth limit are never visited, so none is read.
 	let max_children = if depth < state.max_depth {
@@ -1201,9 +1247,13 @@ fn format_tree(
 	target: &str,
 	generation: u64,
 	identities: &ReadIdentities,
+	state: &WalkState,
 	text: &mut String,
 	nodes: &mut u32,
-) {
+) -> CoreResult<()> {
+	// Registration reads liveness and can reach the provider; keep the same
+	// node budget as the walk that built this tree.
+	state.check_budget()?;
 	// The root's own AXFocused only reflects app-local focus; report the global
 	// roster flag instead.
 	let (app, focused) = if depth == 0 {
@@ -1216,7 +1266,7 @@ fn format_tree(
 		)
 	};
 	let reference =
-		identities.register(backend, registry, target, generation, node.handle, &node.props);
+		identities.register(backend, registry, target, generation, node.handle, &node.props)?;
 	if !text.is_empty() {
 		text.push('\n');
 	}
@@ -1237,10 +1287,12 @@ fn format_tree(
 			target,
 			generation,
 			identities,
+			state,
 			text,
 			nodes,
-		);
+		)?;
 	}
+	Ok(())
 }
 
 /// One element's line as `ax()` prints it, without its indent.
@@ -1296,7 +1348,7 @@ pub fn element_line(
 	let props = backend.props(&handle)?;
 	let generation = registry.current_generation(target);
 	let reference =
-		registry.register(backend, target, generation, handle, &props, Uniqueness::Unknown);
+		registry.register(backend, target, generation, handle, &props, Uniqueness::Unknown)?;
 	let mut line = String::new();
 	// The element is its application's focused one, so its own flag holds;
 	// the walk-only `(settable)` and `(readonly)` states are not read.
@@ -1338,9 +1390,10 @@ pub(super) fn snapshot(
 			target,
 			generation,
 			&identities,
+			&state,
 			&mut text,
 			&mut node_count,
-		);
+		)?;
 	}
 	registry.end_snapshot(target, generation);
 	registry.remember_root(window);
@@ -1415,6 +1468,9 @@ pub(super) fn query(
 	let mut focus = AppFocus::default();
 	let mut stack = vec![tree];
 	while let Some(node) = stack.pop() {
+		// Registration reads liveness and can reach the provider; keep the
+		// same budget as the walk that built this tree.
+		state.check_budget()?;
 		stack.extend(node.children.iter().rev().cloned());
 		let contains = |actual: Option<&str>, expected: Option<&String>| {
 			expected
@@ -1429,7 +1485,7 @@ pub(super) fn query(
 			props.focused = !matches!(window.state, RootState::Minimized)
 				&& focus.holds(backend, &node.handle, &props);
 			let reference =
-				identities.register(backend, registry, target, generation, node.handle, &props);
+				identities.register(backend, registry, target, generation, node.handle, &props)?;
 			result.push(node_to_napi(reference, props));
 			if result.len() >= limit {
 				break;
@@ -1450,7 +1506,7 @@ pub fn register_node(
 	let props = node_props(backend, &handle, focus)?;
 	let generation = registry.current_generation(target);
 	let reference =
-		registry.register(backend, target, generation, handle, &props, Uniqueness::Unknown);
+		registry.register(backend, target, generation, handle, &props, Uniqueness::Unknown)?;
 	Ok(node_to_napi(reference, props))
 }
 
@@ -1558,13 +1614,14 @@ impl ReadIdentities {
 		generation: u64,
 		handle: AxHandle,
 		props: &AxProps,
-	) -> String {
+	) -> CoreResult<String> {
 		let row = self.rows.get(&handle).cloned();
-		let reference = registry.register(backend, target, generation, handle, props, self.of(props));
+		let reference =
+			registry.register(backend, target, generation, handle, props, self.of(props))?;
 		if self.whole.is_some() {
 			registry.set_row(&reference, row);
 		}
-		reference
+		Ok(reference)
 	}
 }
 
@@ -1817,7 +1874,7 @@ pub fn refind_in(
 	let row = rows.remove(&handle);
 	let generation = registry.current_generation(&target);
 	let found =
-		registry.register(backend, &target, generation, handle, &props, Uniqueness::Proven(&walk));
+		registry.register(backend, &target, generation, handle, &props, Uniqueness::Proven(&walk))?;
 	registry.set_row(&found, row);
 	// At the registry cap, registering it can evict its own generation: name
 	// no ref that already expired.
@@ -1859,7 +1916,8 @@ pub fn find_read_as(
 		return Ok(None);
 	};
 	let generation = registry.current_generation(&target);
-	let found = registry.register(backend, &target, generation, found, &props, Uniqueness::Unknown);
+	let found =
+		registry.register(backend, &target, generation, found, &props, Uniqueness::Unknown)?;
 	Ok(registry.resolve(&found).is_ok().then_some(found))
 }
 
@@ -2203,6 +2261,8 @@ mod tests {
 		/// Nodes with more children than a walk reads whole: their child
 		/// count, of which a walk gets only the first `max_children` listed.
 		long:           HashMap<u64, u32>,
+		/// Artificial provider delay per node read, for the walk budget test.
+		walk_delay:     Duration,
 	}
 	impl Mock {
 		fn handle(&self, id: u64) -> AxHandle {
@@ -2263,6 +2323,9 @@ mod tests {
 			bounds: WalkBounds,
 			max_children: u32,
 		) -> CoreResult<(AxProps, Vec<AxHandle>)> {
+			if !self.walk_delay.is_zero() {
+				std::thread::sleep(self.walk_delay);
+			}
 			let mut props = self.props(h)?;
 			match bounds {
 				WalkBounds::Read => self.bounds_reads += u32::from(props.bounds.is_some()),
@@ -2314,8 +2377,8 @@ mod tests {
 			Ok(Vec::new())
 		}
 
-		fn alive(&mut self, h: &AxHandle) -> bool {
-			!self.gone.contains(&node(h))
+		fn alive(&mut self, h: &AxHandle) -> CoreResult<bool> {
+			Ok(!self.gone.contains(&node(h)))
 		}
 
 		fn focused_within(&mut self, _: &AxHandle) -> Option<AxHandle> {
@@ -2496,7 +2559,8 @@ mod tests {
 		for g in 1..=3 {
 			let generation = r.begin_snapshot("x");
 			let button = p("button", None);
-			r.register(&mut m, "x", generation, AxHandle::Test(g), &button, Uniqueness::Unknown);
+			r.register(&mut m, "x", generation, AxHandle::Test(g), &button, Uniqueness::Unknown)
+				.unwrap();
 			r.end_snapshot("x", generation);
 		}
 		assert!(r.resolve("e1").is_err());
@@ -2929,6 +2993,7 @@ mod tests {
 		let desktop = r.current_generation("desktop");
 		let mut register = |r: &mut AxRegistry, target: &str, generation: u64| {
 			r.register(&mut m, target, generation, AxHandle::Test(5), &go, Uniqueness::Unknown)
+				.unwrap()
 		};
 		assert_eq!(register(&mut r, "desktop", desktop), "e1");
 		for _ in 0..2 {
@@ -2950,7 +3015,8 @@ mod tests {
 		let g = r.current_generation("x");
 		for n in 0..5_001 {
 			let button = p("button", None);
-			r.register(&mut m, "x", g, AxHandle::Test(n), &button, Uniqueness::Unknown);
+			r.register(&mut m, "x", g, AxHandle::Test(n), &button, Uniqueness::Unknown)
+				.unwrap();
 		}
 		assert!(r.entries.len() <= 5_000);
 		assert!(r.resolve("e1").is_err());
@@ -3516,6 +3582,36 @@ mod tests {
 		assert_eq!(nodes.len(), 1);
 		assert_eq!(nodes[0].title.as_deref(), Some("Ready"));
 	}
+	#[test]
+	fn a_walk_exceeding_its_node_budget_times_out_at_a_non_root_node() {
+		let mut m = Mock {
+			props: [
+				(1, p("window", Some("Title"))),
+				(2, p("button", Some("First"))),
+				(3, p("button", Some("Second"))),
+			]
+			.into(),
+			children: [(1, vec![2, 3])].into(),
+			walk_delay: Duration::from_millis(500),
+			..Default::default()
+		};
+		let mut state = WalkState::new(800, 24, WalkBounds::Skip).budget(Duration::from_millis(250));
+		let error = match walk_raw(&mut m, AxHandle::Test(1), 0, false, &mut state) {
+			Ok(_) => panic!("the walk must time out"),
+			Err(error) => error,
+		};
+		assert_eq!(error.code, ErrorCode::Timeout, "{error:?}");
+		assert!(
+			error.message.contains("node budget"),
+			"the error must name the AX budget, not a provider timeout: {}",
+			error.message
+		);
+		// The root was read; the child was refused between nodes, before a
+		// provider call could turn it into a skipped subtree.
+		assert_eq!(state.visited, 1);
+		assert_eq!(state.skipped, 0);
+	}
+
 	#[test]
 	fn an_app_that_stops_answering_fails_the_read_instead_of_skipping_each_node() {
 		let mut m = Mock {
