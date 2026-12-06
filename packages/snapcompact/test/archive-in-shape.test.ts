@@ -44,13 +44,9 @@ describe("archiveInShape", () => {
 		expect(archiveInShape(archive([frame(shape.frameSize - 1)]), shape, gpt)).toBe(false);
 		expect(archiveInShape(archive([frame(shape.frameSize, cols + 1)]), shape, gpt)).toBe(false);
 		expect(archiveInShape(archive([frame(shape.frameSize, cols, rows + 1)]), shape, gpt)).toBe(false);
-		expect(
-			archiveInShape(
-				archive([{ ...frame(), lineRepeat: (shape.lineRepeat ?? 1) + 1 }]),
-				shape,
-				gpt,
-			),
-		).toBe(false);
+		expect(archiveInShape(archive([{ ...frame(), lineRepeat: (shape.lineRepeat ?? 1) + 1 }]), shape, gpt)).toBe(
+			false,
+		);
 	});
 
 	test("treats legacy frames without shape metadata as sentence ink", () => {
