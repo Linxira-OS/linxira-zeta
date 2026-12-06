@@ -51,6 +51,10 @@ export const TSP_MAX_SURFACES = 8;
 export const TSP_MAX_NODE_DEPTH = 64;
 /** Primary text an op may grow a node to. */
 export const TSP_MAX_TEXT_LENGTH = 4 * 1024 * 1024;
+/** Largest CSS one program stylesheet (`s`) may carry, in UTF-8 bytes. */
+export const TSP_MAX_STYLESHEET_BYTES = 64 * 1024;
+/** All program stylesheets of one surface together, in UTF-8 bytes. */
+export const TSP_MAX_STYLESHEET_TOTAL_BYTES = 256 * 1024;
 
 /** Blobs one connection may keep at once; the oldest is evicted past this. */
 export const TSP_MAX_BLOBS = 32;

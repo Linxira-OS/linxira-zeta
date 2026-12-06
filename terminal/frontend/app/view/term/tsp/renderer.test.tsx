@@ -57,6 +57,19 @@ function blobMap(entries: Readonly<Record<string, TspBlobData>>): ReadonlyMap<st
 	return new Map(Object.entries(entries));
 }
 
+function surfacedStyles(styles: ReadonlyMap<string, string>, roots?: TspNode[]): string {
+	return renderToStaticMarkup(
+		<TspSurface
+			doc={makeDoc(roots ?? [node("main", "col", {}, [node("card", "el", { tag: "div", class: "card" })])])}
+			styles={styles}
+		/>,
+	);
+}
+
+function surfaceScope(markup: string, index = 0): string {
+	return [...markup.matchAll(/data-tsp-surface="" data-tsp-scope="([^"]+)"/g)][index]?.[1] ?? "";
+}
+
 describe("TspSurface text and spans", () => {
 	it("renders semantic span tokens and escapes untrusted text", () => {
 		const markup = render([
@@ -84,6 +97,204 @@ describe("TspSurface text and spans", () => {
 		expect(markup).toContain("tsp-truncate-end");
 		expect(markup).toContain("-webkit-line-clamp:2");
 		expect(markup).toContain("hello");
+	});
+});
+
+describe("TspSurface el", () => {
+	it("renders an allowed tag with guest classes, text, children and inert attrs", () => {
+		const markup = render([
+			node(
+				"el-1",
+				"el",
+				{
+					tag: "section",
+					class: "panel ok tsp-button sf-x bad/class",
+					text: "Hello <script>alert(1)</script>",
+					attrs: {
+						"data-testid": "panel",
+						"aria-label": "Panel",
+						role: "group",
+						colspan: 2,
+						onclick: "alert(1)",
+						href: "javascript:alert(1)",
+						style: "color:red",
+						"data-actions-click": "evil",
+						"data-tsp-id": "spoof",
+					},
+					actions: { click: "run" },
+				},
+				[node("el-child", "text", { text: " child" })],
+			),
+		]);
+		expect(markup).toContain("<section");
+		expect(markup).toContain('class="tsp-el panel ok"');
+		expect(markup).toContain("Hello &lt;script&gt;alert(1)&lt;/script&gt;");
+		expect(markup).not.toContain("<script");
+		expect(markup).toContain(" child");
+		expect(markup.indexOf("Hello")).toBeLessThan(markup.indexOf(" child"));
+		expect(markup).toContain('data-testid="panel"');
+		expect(markup).toContain('aria-label="Panel"');
+		expect(markup).toContain('role="group"');
+		expect(markup).toContain('data-actions-click="run"');
+		expect(markup).toContain('tabindex="0"');
+		expect(markup).not.toContain("onclick=");
+		expect(markup).not.toContain("javascript:");
+		expect(markup).not.toContain('style="color:red"');
+		expect(markup).not.toContain("tsp-button");
+		expect(markup).not.toContain("sf-x");
+		expect(markup).not.toContain("data-tsp-id=\"spoof\"");
+		expect(markup).not.toContain("colspan");
+	});
+
+	it("falls back to a div for tags outside the vocabulary", () => {
+		const blocked = ["script", "style", "iframe", "object", "embed", "svg", "a", "img", "template"];
+		const markup = render(
+			blocked.map((tag, index) => node(`blocked-${index}`, "el", { tag, text: `<${tag}>` })),
+		);
+		for (const tag of blocked) {
+			expect(markup).not.toContain(`<${tag}`);
+		}
+		expect(markup.match(/class="tsp-el"/g)).toHaveLength(blocked.length);
+		expect(markup).toContain("&lt;script&gt;");
+	});
+
+	it("keeps only data, aria, role and table-span attributes", () => {
+		const markup = render([
+			node("cell", "el", {
+				tag: "td",
+				attrs: {
+					colspan: 2,
+					rowspan: "3",
+					href: "javascript:alert(1)",
+					src: "https://example.com/x",
+					onclick: "alert(1)",
+					formaction: "https://example.com",
+					style: "background:url(https://example.com/x)",
+					"data-role": "zeta.editor",
+					"data-tsp-region": "dock",
+					"data-actions-click": "evil",
+					"data-ok": "yes",
+					"aria-live": "polite",
+					role: "cell",
+					"data-big": "x".repeat(2048),
+					"data-clean": "a\u0000b",
+				},
+			}),
+		]);
+		// React serializes `colSpan` as `colSpan`; an HTML parser lowercases it.
+		expect(markup).toMatch(/colspan="2"/i);
+		expect(markup).toMatch(/rowspan="3"/i);
+		expect(markup).toContain('data-ok="yes"');
+		expect(markup).toContain('aria-live="polite"');
+		expect(markup).toContain('role="cell"');
+		expect(markup).toContain('data-clean="ab"');
+		expect(markup).not.toContain("href=");
+		expect(markup).not.toContain("src=");
+		expect(markup).not.toContain("onclick=");
+		expect(markup).not.toContain("formaction=");
+		expect(markup).not.toContain("background:");
+		expect(markup).not.toContain("data-role=");
+		expect(markup).not.toContain("data-tsp-region=");
+		expect(markup).not.toContain("data-actions-click");
+		expect(markup).not.toContain("data-big=");
+	});
+
+	it("routes action markers and renders native controls", () => {
+		const markup = render([
+			node("go", "el", {
+				tag: "div",
+				text: "Run",
+				actions: {
+					click: "run",
+					dblclick: "twice",
+					menu: ["copy", "-", { id: "delete", label: "Delete" }],
+					hold: [{ id: "copy", label: "Copy" }],
+					outside: "dismiss",
+				},
+			}),
+			node("native", "el", { tag: "button", text: "Go", actions: { click: "native" } }),
+			node("check", "el", {
+				tag: "input",
+				type: "checkbox",
+				name: "pick",
+				value: "a",
+				checked: true,
+				text: "Pick",
+				actions: { click: "toggle" },
+			}),
+			node("fallback-type", "el", { tag: "input", type: "text", text: "Search" }),
+		]);
+		expect(markup).toContain('data-actions-click="run"');
+		expect(markup).toContain('data-actions-menu="true"');
+		expect(markup).toContain('data-actions-hold="true"');
+		expect(markup).toContain('data-actions-outside="dismiss"');
+		expect(markup.match(/data-actions-click=/g)).toHaveLength(1);
+		expect(markup).toContain('type="button"');
+		expect(markup).toContain('type="checkbox"');
+		expect(markup).toContain('name="pick"');
+		expect(markup).toContain('value="a"');
+		expect(markup).toContain("checked");
+		expect(markup).toContain('aria-label="Pick"');
+		expect(markup).toContain('aria-label="Search"');
+		expect(markup).not.toContain('type="text"');
+		expect(markup).not.toContain(">Pick<");
+	});
+});
+
+describe("TspSurface guest styling", () => {
+	it("scopes selectors to the surface and preserves media, scope and data URLs", () => {
+		const markup = surfacedStyles(
+			new Map([
+				[
+					"theme",
+					[
+						".card{color:red}",
+						":root{--tone:red}",
+						"@media (min-width: 1px){.card{padding:2px}}",
+						"@scope{:scope{--scoped:1}}",
+						".icon{background:url(data:image/png;base64,AA)}",
+						"@import url(https://evil.example/x.css);",
+						"@font-face{font-family:x;src:url(https://evil.example/x.woff2)}",
+						"@keyframes spin{from{opacity:0}to{opacity:1}}",
+						".remote{background:url(https://evil.example/x.png)}",
+						".escape{content:\\75 72l(https://evil.example/x)}",
+					].join(""),
+				],
+			]),
+		);
+		const scope = surfaceScope(markup);
+		expect(scope).not.toBe("");
+		expect(markup).toContain(`[data-tsp-scope="${scope}"] .card{color:red}`);
+		expect(markup).toContain(`[data-tsp-scope="${scope}"]{--tone:red}`);
+		expect(markup).toContain(`@media (min-width: 1px){[data-tsp-scope="${scope}"] .card{padding:2px}}`);
+		expect(markup).toContain(`[data-tsp-scope="${scope}"]{--scoped:1}`);
+		expect(markup).toContain("url(data:image/png;base64,AA)");
+		expect(markup).not.toContain("@import");
+		expect(markup).not.toContain("@font-face");
+		expect(markup).not.toContain("@keyframes");
+		expect(markup).not.toContain("https://evil.example");
+	});
+
+	it("gives two surfaces different scopes so equal class names cannot leak", () => {
+		const doc = makeDoc([node("main", "col", {}, [node("card", "el", { tag: "div", class: "card" })])]);
+		const markup = renderToStaticMarkup(
+			<>
+				<TspSurface doc={doc} styles={new Map([["theme", ".card{color:red}"]])} />
+				<TspSurface doc={doc} styles={new Map([["theme", ".card{color:blue}"]])} />
+			</>,
+		);
+		const first = surfaceScope(markup, 0);
+		const second = surfaceScope(markup, 1);
+		expect(first).not.toBe("");
+		expect(second).not.toBe("");
+		expect(first).not.toBe(second);
+		const split = markup.indexOf(`data-tsp-surface="" data-tsp-scope="${second}"`);
+		const before = markup.slice(0, split);
+		const after = markup.slice(split);
+		expect(before).toContain(`[data-tsp-scope="${first}"] .card{color:red}`);
+		expect(before).not.toContain(second);
+		expect(after).toContain(`[data-tsp-scope="${second}"] .card{color:blue}`);
+		expect(after).not.toContain(first);
 	});
 });
 
