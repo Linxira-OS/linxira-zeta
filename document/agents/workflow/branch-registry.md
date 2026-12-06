@@ -33,6 +33,7 @@
 
 | 分支 | 类别 | 内容 | 负责人 | 建立 | 何时删 |
 |---|---|---|---|---|---|
+| `fix/zeta-theme-preview` | fix | Zeta Code 主题设置/选择器取消逐项实时预览，只在确认时应用；worktree `temp/zeta-theme-preview` | agent | 2026-12-07 | 并入 `main` 后删（删前记 SHA） |
 | `research/upstream-tui-20261205` | research | OMP v19.3.0→v19.4.1/v19.4.4 TUI 变更调查与回迁候选；worktree `temp/upstream-tui-research` | agent | 2026-12-05 | 调查归档后删（删前记 SHA） |
 | `feat/tui-compaction-20261205` | feat | #338 活动分支压缩次数状态栏；worktree `temp/tui-compaction` | agent | 2026-12-05 | 并入 `main` 后删（删前记 SHA） |
 | `fix/tui-async-outcome-20261205` | fix | #339 后台任务真实状态/intent/exit code；worktree `temp/tui-async-outcome` | agent | 2026-12-05 | 并入 `main` 后删（删前记 SHA） |

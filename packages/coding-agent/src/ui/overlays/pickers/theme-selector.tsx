@@ -1,7 +1,8 @@
 /** @jsxImportSource @linxiraos/pi-tui */
 /**
  * The theme selector: every installed theme with a swatch mark seeded by its
- * name; moving the selection previews the theme.
+ * name. Moving the selection never changes the active theme; confirming it
+ * does.
  */
 import type { JSXNode } from "@linxiraos/pi-tui";
 import type { TspPickerItem } from "@linxiraos/pi-wire";
@@ -12,8 +13,6 @@ export interface ThemeSelectorProps {
 	readonly themes: readonly string[];
 	onSelect(theme: string): void;
 	onCancel(): void;
-	/** The selection moved: preview `theme`. */
-	onPreview(theme: string): void;
 }
 
 /** A theme as a picker row: its name and a swatch mark (the native sheet checks the current theme). */
@@ -41,7 +40,6 @@ export function ThemeSelector(props: ThemeSelectorProps): JSXNode {
 			}}
 			onPick={props.onSelect}
 			onCancel={props.onCancel}
-			onHighlight={props.onPreview}
 		/>
 	);
 }
