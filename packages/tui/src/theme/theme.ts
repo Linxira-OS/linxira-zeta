@@ -244,7 +244,9 @@ export class ResolvedTheme implements Theme {
 	hex(color: string): string {
 		const value = this.#colors[color];
 		if (value === undefined) throw new Error(`Unknown theme color: ${color}`);
-		if (value === "" && BACKGROUND_KEY_SET[color]) return this.dark ? "#000000" : "#ffffff";
+		if (value === "" && BACKGROUND_KEY_SET[color]) {
+			return this.terminalColor("background") ?? (this.dark ? "#000000" : "#ffffff");
+		}
 		return colorHex(value, !this.dark);
 	}
 
@@ -271,14 +273,23 @@ export class ResolvedTheme implements Theme {
 		return wrapForeground(sgr, text);
 	}
 
+	/** Contrasting foreground SGR for a background key's actual color. */
+	#backgroundInk(color: string): string {
+		const ink = colorHex("", isLightColor(this.hex(color)));
+		return fgSgr(ink, this.depth);
+	}
+
 	bg(color: string, text: string): string {
-		return `${this.bgSgr(color)}${text}${BG_DEFAULT}`;
+		const sgr = this.bgSgr(color);
+		return `${sgr}${wrapForeground(this.#backgroundInk(color), text)}${BG_DEFAULT}`;
 	}
 
 	/** Background that resumes after nested full or background resets (rows holding styled text). */
 	bgFill(color: string, text: string): string {
 		const sgr = this.bgSgr(color);
-		return `${sgr}${text.replace(BACKGROUND_RESET, `$&${sgr}`)}${BG_DEFAULT}`;
+		const ink = this.#backgroundInk(color);
+		const body = text.replace(BACKGROUND_RESET, `$&${sgr}${ink}`);
+		return `${sgr}${wrapForeground(ink, body)}${BG_DEFAULT}`;
 	}
 
 	palette(slot: number, text: string): string {

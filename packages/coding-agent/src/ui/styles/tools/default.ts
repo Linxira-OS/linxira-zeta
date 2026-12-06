@@ -40,8 +40,7 @@ export function tint(props: ToolProps): string | undefined {
 export function tintRow(theme: Theme, key: string | undefined, row: string, width: number): string {
 	const padded = padTo(row, width);
 	if (!key) return padded;
-	const fill = (theme as { bgFill?: (color: string, text: string) => string }).bgFill;
-	return fill ? fill.call(theme, key, padded) : theme.bg(key, padded);
+	return theme.bgFill(key, padded);
 }
 
 function argsRecord(args: unknown): Record<string, unknown> | undefined {
