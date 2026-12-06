@@ -468,14 +468,53 @@ describe("LiteLLM provider discovery", () => {
 		// Provider-specific transport must NOT cross the boundary.
 		expect(spec.compat).not.toHaveProperty("wireModelIdMode");
 		expect(spec.compat).not.toHaveProperty("toolSchemaFlavor");
-		// Provider-independent reasoning hints still enrich the discovered model.
+		// The effort map still crosses the boundary, but whether `reasoning_effort`
+		// is sent at all is the discovering host's contract, not Fireworks'.
+		expect(spec.compat).not.toHaveProperty("supportsReasoningEffort");
 		expect(spec.compat).toMatchObject({
-			supportsReasoningEffort: true,
 			reasoningEffortMap: { max: "max" },
 		});
 		// buildModel re-derives the wire-id transform from the discovered
 		// provider (`e-infra`, not Fireworks), so the alias serializes verbatim.
 		expect(buildModel(spec as ModelSpec<"openai-completions">).compat.wireModelIdMode).toBe("raw");
+	});
+
+	test("still borrows its own provider's reasoning-effort pin", async () => {
+		const fetchMock = vi.fn(async (input: string | URL | Request) => {
+			const url = inputUrl(input);
+			if (url === "http://primary:4000/v1/models") return Response.json({ data: [{ id: "kimi-k3" }] });
+			if (url === "http://primary:4000/model_group/info") {
+				return Response.json({
+					data: [{ model_group: "kimi-k3", model_info: { max_input_tokens: 200_000, max_output_tokens: 32_000 } }],
+				});
+			}
+			return new Response("{}", { status: 404 });
+		}) as FetchImpl;
+		const referenceResolver = (id: string): ModelSpec<Api> | undefined =>
+			id === "kimi-k3"
+				? ({
+						id: "kimi-k3",
+						name: "Kimi K3",
+						api: "openai-completions",
+						provider: "e-infra",
+						baseUrl: "http://primary:4000/v1",
+						reasoning: true,
+						input: ["text"],
+						cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
+						contextWindow: 200_000,
+						maxTokens: 32_000,
+						compat: { supportsReasoningEffort: false, omitReasoningEffort: true },
+					} as unknown as ModelSpec<Api>)
+				: undefined;
+		const specs = await fetchLiteLLMRichModels<Api>({
+			api: "openai-completions",
+			provider: "e-infra",
+			baseUrl: "http://primary:4000/v1",
+			fetch: fetchMock,
+			referenceResolver,
+			resolveApi: (entry, id) => resolveLiteLLMApi(entry, id, "openai-completions"),
+		});
+		expect(specs?.[0]?.compat).toMatchObject({ supportsReasoningEffort: false, omitReasoningEffort: true });
 	});
 
 	test("preserves generic effort support when rich metadata and references omit it", async () => {

@@ -3411,23 +3411,24 @@
 					{ "op": "<", "revision": "4.2.0" }
 				],
 				"priority": 10,
-				"wire": { "stripImageInput": false }
+				"wire": { "stripImageInput": false },
+				"catalog": { "snapcompactTextArchive": true }
 			},
 			{
-				"source": "classes/deepseek.kdl:106",
+				"source": "classes/deepseek.kdl:110",
 				"class": "deepseek",
 				"models": [{ "kind": "glob", "value": "*deepseek-flash" }],
 				"priority": 10,
 				"wire": { "stripImageInput": false }
 			},
 			{
-				"source": "classes/deepseek.kdl:118",
+				"source": "classes/deepseek.kdl:122",
 				"class": "deepseek",
 				"revision": [{ "op": ">=", "revision": "4.0.0" }],
 				"catalog": { "portableReasoning": true }
 			},
 			{
-				"source": "classes/deepseek.kdl:126",
+				"source": "classes/deepseek.kdl:130",
 				"class": "deepseek",
 				"family": "flash",
 				"revision": [
@@ -3446,7 +3447,7 @@
 				}
 			},
 			{
-				"source": "classes/deepseek.kdl:143",
+				"source": "classes/deepseek.kdl:147",
 				"class": "deepseek",
 				"providers": ["deepseek"],
 				"models": [
@@ -14954,6 +14955,7 @@
 						"portFallback": false,
 						"manualOnly": false,
 						"nativeScheme": false,
+						"fallbackPort": 1457,
 						"redirectUri": { "value": "http://localhost:1455/auth/callback" }
 					},
 					"token": {
@@ -22101,7 +22103,7 @@
 			}
 		}
 	},
-	"hash": "1zn8zqqrup34p",
+	"hash": "3jectpt3fe5ra",
 	"priceChanges": [
 		1787001019000, 1787356800000, 1791907200000, 1794326400000, 1795024800000, 1795305600000, 1795536000000,
 		1796112000000, 1798790400000

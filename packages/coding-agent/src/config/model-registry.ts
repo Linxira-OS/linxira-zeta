@@ -3405,11 +3405,13 @@ export class ModelRegistry {
 			// context-v9 invalidates rows cached before the OpenRouter-style
 			// `reasoning: { supported_efforts, default_effort, mandatory }` object
 			// was read; warm v8 rows kept the guessed ladder and no `none` off-switch.
+			// context-v10 invalidates rows that borrowed another provider's
+			// `supportsReasoningEffort` pin or effort map.
 			// `injectV1: false` additionally splits off its own namespace: rows
 			// cached from the `/v1`-injected URL can hold a different (smaller)
 			// model set and must never satisfy a bare provider's cache read.
 			const bare = providerConfig.discovery.injectV1 === false ? "bare-" : "";
-			return `${providerConfig.provider}:openai-models-list-${bare}${reasoning}context-v9`;
+			return `${providerConfig.provider}:openai-models-list-${bare}${reasoning}context-v10`;
 		}
 		if (providerConfig.discovery.type === "proxy") {
 			// proxy-v2 invalidates rows cached before a proxy row's advertised
@@ -3419,15 +3421,19 @@ export class ModelRegistry {
 			// `offline` strategy nothing else would refetch the other mode's rows.
 			// context-v7 invalidates rows cached before the `reasoning` object
 			// ladder was read, as context-v9 does for openai-models-list above.
-			return `${providerConfig.provider}:proxy-v2-${reasoning}context-v7`;
+			// context-v8 invalidates rows that borrowed another provider's effort pin.
+			return `${providerConfig.provider}:proxy-v2-${reasoning}context-v8`;
 		}
 		if (providerConfig.discovery.type === "lm-studio") {
-			// LM Studio rows go through the openai-models-list parser. context-v1
-			// leaves the bare provider id, where pre-fix builds cached rows without
-			// the `reasoning` object ladder; the opt-out splits off as above.
-			return `${providerConfig.provider}:lm-studio-${reasoning}context-v1`;
+			// LM Studio rows go through the openai-models-list parser. context-v2
+			// invalidates rows that borrowed another provider's effort pin; the
+			// opt-out splits off as above.
+			return `${providerConfig.provider}:lm-studio-${reasoning}context-v2`;
 		}
 		if (providerConfig.discovery.type === "litellm") {
+			// rich-v9 invalidates rows that borrowed another provider's
+			// reasoning-effort pin, and `/v1/models` fallback rows cached before its
+			// effort map was gated the same way.
 			// rich-v8 invalidates rosters the `/v1/models` fallback cached before the
 			// `reasoning` object ladder was read. The namespace follows the config,
 			// not the path that answered, so rich rosters refetch once as well.
@@ -3436,7 +3442,7 @@ export class ModelRegistry {
 			// runner; rich-v5 filtered known non-conversational modes. Bump this
 			// namespace alongside the catalog package's `litellm:rich-vN` when
 			// discovery behavior changes.
-			return `${providerConfig.provider}:litellm-rich-v8`;
+			return `${providerConfig.provider}:litellm-rich-v9`;
 		}
 		return providerConfig.provider;
 	}
