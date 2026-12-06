@@ -61,6 +61,29 @@ reddens the GitHub run too.
 Local-only jobs: `preflight` (tag guard) and `toolchains` (persistent toolchain
 store + `bun install`).
 
+### GitHub-only macOS lane (not mirrored)
+
+`.github/workflows/macos-ci.yml` (job `darwin_arm64`) is a GitHub-hosted,
+non-publishing lane and is deliberately outside the parity guard's two
+workflows: it cannot be mirrored on the Linux Gitea runner, and it has no
+release path to verify.
+
+- **Runner/scope:** `macos-15` (stock GitHub-hosted Apple silicon) →
+  `bun-install` → `bazel-cache` → `//:natives-darwin-arm64` (host Xcode
+  toolchain) → Bun addon runtime smoke → narrow native/desktop tests that need
+  no TCC/AX → artifact-only `zetacode` CLI. x64 is deferred to a second
+  `macos-15-intel` leg; Apple Foundation Models bridge verification is deferred
+  to the upstream self-hosted Xcode 27 runner (the stock image lacks Swift 6.4
+  + the macOS 27 SDK), so neither is a red condition in this lane.
+- **Trigger:** `main` push paths that touch native/Bazel/Rust/desktop inputs,
+  plus `workflow_dispatch`. Docs-only pushes never run it.
+- **Non-publishing rule:** `contents: read` only; no repository secrets, no
+  tag/release trigger, no Developer ID signing, no notarization, no brew, no
+  npm publish, no GitHub Release. Its `macos-ci-*` artifacts are CI diagnostics
+  and are never consumed by `release_github` or `release_native_leaves`.
+  `packages/natives/test/macos-ci-workflow.test.ts` fails if a future edit adds
+  any of those back.
+
 ## Suites (per-run skipping)
 
 `workflow_dispatch` takes a `suite` input; `push` to `main` always runs
