@@ -1020,6 +1020,8 @@ export interface InteractiveModeContext {
 	): Promise<CompactionOutcome>;
 	handleShakeCommand(mode: ShakeMode): Promise<void>;
 	handleMoveCommand(targetPath?: string, options?: { allowCreate?: boolean }): Promise<void>;
+	/** `/cd`: switch to a workspace/session rather than moving the current session. */
+	handleCdCommand(targetPath: string): Promise<void>;
 	/** Live link to an attached backend while this client is attached (`/restart backend`). */
 	backendAttach?: import("../backend/attach-link").BackendAttachLink;
 	/** Loop snapshot mirrored from the attached backend onto the status line. */
@@ -1098,7 +1100,7 @@ export interface InteractiveModeContext {
 	showTreeSelector(): Promise<void>;
 	/** Open the `/effort` picker over the levels the current model accepts. */
 	showThinkingSelector(): void;
-	showSessionSelector(source?: ForeignSessionSource): void;
+	showSessionSelector(source?: ForeignSessionSource, workspacePath?: string): void;
 	/** Settle side requests before replacing the session or deleting its artifacts. */
 	prepareSessionSwitch(): Promise<void>;
 	handleResumeSession(sessionPath: string, options?: ResumeSessionOptions): Promise<void>;

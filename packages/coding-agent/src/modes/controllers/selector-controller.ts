@@ -2048,7 +2048,7 @@ export class SelectorController {
 					home: os.homedir(),
 					onSelect: directory => {
 						handle.close();
-						void this.ctx.handleMoveCommand(directory, { allowCreate: false });
+						void this.ctx.handleCdCommand(directory);
 					},
 					onResume: directory => {
 						handle.close();

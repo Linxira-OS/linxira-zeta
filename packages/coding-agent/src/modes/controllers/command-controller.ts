@@ -23,6 +23,7 @@ import { getActiveProfile, getConfigDirName } from "@linxiraos/pi-utils/dirs";
 import { shouldEnableAppendOnlyContext } from "../../config/append-only-context-mode";
 import { type BashResult, isPersistentShellCdCommand } from "../../exec/bash-executor";
 import { type LoadedCustomShare, loadCustomShare } from "../../export/custom-share";
+import { SessionManager } from "../../session/session-manager";
 import { parseExportArgs } from "../../export/html/args";
 import { shareSession } from "../../export/share";
 import { M } from "../../i18n";
@@ -1422,7 +1423,7 @@ export class CommandController {
 		}
 	}
 
-	async #runNewSessionFlow(options?: NewSessionOptions, label: string = "New session started"): Promise<void> {
+	async #runNewSessionFlow(options?: NewSessionOptions, label: string = "New session started"): Promise<boolean> {
 		this.ctx.clearTransientSessionUi();
 
 		if (this.ctx.session.isCompacting) {
@@ -1431,7 +1432,7 @@ export class CommandController {
 				await Bun.sleep(10);
 			}
 		}
-		if (!(await this.ctx.session.newSession(options))) return;
+		if (!(await this.ctx.session.newSession(options))) return false;
 		// A focused subagent view keeps its own history: return to the main session
 		// first so the transcript below cannot rebuild from the subagent's surviving
 		// conversation, then drop any turn-scoped anchors (coalescing timers,
@@ -1451,6 +1452,7 @@ export class CommandController {
 		await this.ctx.reloadTodos();
 		// The old session's rows leave terminal scrollback too.
 		this.ctx.shell.host?.replayHistory();
+		return true;
 	}
 
 	async handleClearCommand(): Promise<void> {
@@ -1728,6 +1730,68 @@ export class CommandController {
 		const where = forked.tab === undefined ? "pane" : "tab";
 		this.ctx.present(() => successLineView([`Session forked into a new ${where}`, ...notes].join(" · ")));
 		return undefined;
+	}
+
+	/**
+	 * `/cd` — switch to another workspace/session instead of moving the current
+	 * session. Existing sessions in the target open the scoped session picker;
+	 * an empty target starts a fresh session there.
+	 */
+	async handleCdCommand(targetPath: string): Promise<void> {
+		if (this.ctx.session.isStreaming) {
+			this.ctx.showWarning("Wait for the current response to finish or abort it before changing workspace.");
+			return;
+		}
+		const current = this.ctx.sessionManager.getCwd();
+		const target = resolveShellDirectory(stripOuterDoubleQuotes(targetPath.trim()), current);
+		try {
+			if (!(await fs.stat(target)).isDirectory()) {
+				this.ctx.showError(`Not a directory: ${target}`);
+				return;
+			}
+		} catch {
+			this.ctx.showError(`Directory does not exist: ${target}`);
+			return;
+		}
+		if (path.resolve(target) === path.resolve(current)) {
+			this.ctx.showStatus(`Already in ${target}`);
+			return;
+		}
+
+		let existing: Awaited<ReturnType<typeof SessionManager.listForPicker>>;
+		try {
+			existing = await SessionManager.listForPicker(target, undefined, undefined, "repo", this.ctx.settings);
+		} catch (error) {
+			this.ctx.showError(
+				`Failed to list sessions in ${target}: ${error instanceof Error ? error.message : String(error)}`,
+			);
+			return;
+		}
+		if (existing.sessions.length > 0) {
+			this.ctx.showSessionSelector(undefined, target);
+			return;
+		}
+
+		// No conversations there: create a fresh session without moving the
+		// current transcript. The old session is flushed by newSession().
+		this.ctx.sessionManager.setCwdWithoutRelocation(target);
+		let applied = false;
+		try {
+			applied = await this.ctx.applyCwdChange(target, { restore: false, onWarning: () => {} });
+		} catch (error) {
+			this.ctx.showError(`Failed to switch workspace: ${error instanceof Error ? error.message : String(error)}`);
+		}
+		if (!applied) {
+			this.ctx.sessionManager.setCwdWithoutRelocation(current);
+			return;
+		}
+		const created = await this.#runNewSessionFlow(undefined, `Started new session in ${target}`);
+		if (!created) {
+			this.ctx.sessionManager.setCwdWithoutRelocation(current);
+			try {
+				await this.ctx.applyCwdChange(current, { restore: true, onWarning: () => {} });
+			} catch {}
+		}
 	}
 
 	/**
