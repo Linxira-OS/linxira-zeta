@@ -4,14 +4,19 @@ Policy: [ADR-0108](adr/0108-omp-19-3-product-fork.md), which supersedes the 19.2
 freeze in [ADR-0103](adr/0103-freeze-19-2-and-fork-presentation.md), and
 [ADR-0105](adr/0105-tsp-open-implementation.md). The runtime tree is fixed at OMP
 **v19.3.0**. It is the last full upstream tree and it will not move again.
-`omp-upstream/main` and v19.4+ tags are not merge sources. The only intake is a
-reviewed **PR**, one lane per row below.
+`omp-upstream/main` and v19.4+ tags are not merge sources.
+
+**Owner ruling 2026-12-06:** upstream PRs are **references only**. Never fetch
+`refs/pull/*`, never cherry-pick, rebase, `git am`, or merge an upstream commit.
+Read the upstream tag/code/release note, then implement the behavior manually in
+Zeta with our own tests. Upstream PR numbers in this file are locators, not
+instructions to apply a patch.
 
 ## Upstream matrix
 
 | Upstream | Intake | Notes |
 |---|---|---|
-| OMP | PR-only backport (this ledger) | runtime fixed at 19.3.0; no tree merge, no tag merge |
+| OMP | read-only reference; manual implementation | runtime fixed at 19.3.0; no tree/tag merge; no PR fetch/apply |
 | Wave Terminal | named snapshot via `terminal/ZETA-FORK.md` | Zeta Terminal; never upstream Git history |
 | TermIDE | its own release tag, separate vendor sync | `zetaide`; not tied to an OMP tag |
 | Pi / Pi Web | semantic port (`port/pi*`) | never a merge source |
@@ -29,8 +34,9 @@ the protocol (ADR-0105).
   comments and examples from the SDK.
 - If the SDK lacks something Zeta needs, fix our own SDK fork first, then implement
   it in `packages/wire/src/tsp.ts` and the Terminal host/renderer.
-- The SDK fork is published to GitHub with our changes. Wire-level identity
-  (handshake, field names) stays compatible with the SDK.
+- The SDK fork is consumed from the Linxira-OS repository, not published as a
+  package. Wire-level identity (handshake, field names) stays compatible with
+  the SDK.
 - OMP 19.4+ TSP changes (`attachment` props, `actions.swipe`, picker `blob`/`flow`/
   `completion`, `interrupted`, `tool`, `at`/`access`, `scatter`, `TspSpan.status`)
   are **never applied as patches**. Each is implemented from the SDK contract and
@@ -69,25 +75,24 @@ Terminal + Linux suite, not the protocol alone.
 
 ## Intake rules
 
-1. Name the upstream PR (not a bare SHA) and its base tag. The base tag is `v19.3.0`
-   or earlier; a PR whose base is newer must be re-based and re-tested first.
-2. List every prerequisite PR; a PR that only compiles with an unlisted
-   prerequisite is rejected.
-3. Apply on a short-lived `backport/<topic>` branch from `main` with
-   `git fetch omp-upstream refs/pull/<n>/head` and `git cherry-pick -x` / `git am -3`.
-   No `-X theirs`, no squash, no file-level checkout.
-4. Resolve conflicts semantically; record the decision here.
-5. Run the targeted tests plus `bun check`; a missing or skipped test is red.
-6. Never read, copy, rewrite or delete the user profile (`C:\Users\...`,
-   `~/.zeta`, credentials, sessions, local settings). Backports touch repository
+1. Read the upstream tag/code/release note and identify the behavior in prose.
+   Cite the upstream tag plus PR/issue number only as a locator; never fetch the
+   PR ref or apply its patch.
+2. Implement manually on a short-lived Zeta-owned branch named `fix/omp-<topic>`
+   or `feat/omp-<topic>` from `main`. Do not use `backport/*` branches.
+3. Write or adapt Zeta tests for the behavior. A missing or skipped test is red.
+4. Run the targeted tests plus `bun check`; record the exact commands/results here.
+5. Never read, copy, rewrite or delete the user profile (`C:\Users\...`,
+   `~/.zeta`, credentials, sessions, local settings). Intake touches repository
    source only.
-7. Update this table in the same change. An unrecorded backport does not land.
+6. Update this table in the same change. An unrecorded manual implementation does
+   not land.
 
 ## Ledger
 
-| Date | Upstream PR | Base tag | Lane | Prerequisites | Files | Tests | Conflict decisions | Status |
-|---|---|---|---|---|---|---|---|---|
-| — | — | — | — | — | — | — | — | — |
+| Date | Upstream reference (tag + PR/issue) | Behavior implemented manually | Lane | Files | Tests | Decisions / differences | Status |
+|---|---|---|---|---|---|---|---|
+| — | — | — | — | — | — | — | — |
 
 ## TSP gap table (implemented from the SDK contract, not merged)
 
@@ -99,6 +104,19 @@ Terminal + Linux suite, not the protocol alone.
 | `interrupted`, `tool`, `TspToolProps.at`/`access`, `TspAgentProps.open`/`reveal` | SDK | planned |
 | `scatter` chart, `TspSpan.status` | SDK | product decision pending |
 
+## Intake issues (created 2026-12-06)
+
+- [#346](https://github.com/Linxira-OS/linxira-zeta/issues/346) SDK input transport hardening
+- [#347](https://github.com/Linxira-OS/linxira-zeta/issues/347) four-language `window`/`range`
+- [#348](https://github.com/Linxira-OS/linxira-zeta/issues/348) Go SDK ConPTY/chunk/blob
+- [#349](https://github.com/Linxira-OS/linxira-zeta/issues/349) repository-only SDK consumption
+- [#350](https://github.com/Linxira-OS/linxira-zeta/issues/350) Go backend renderer env
+- [#351](https://github.com/Linxira-OS/linxira-zeta/issues/351) host-SDK contract in CI
+- [#352](https://github.com/Linxira-OS/linxira-zeta/issues/352) scoped stylesheets / `el` host semantics (frozen frontend)
+- [#353](https://github.com/Linxira-OS/linxira-zeta/issues/353) manual 19.4 data-loss/session intake
+- [#354](https://github.com/Linxira-OS/linxira-zeta/issues/354) manual 19.4 provider/auth/native intake
+- [#355](https://github.com/Linxira-OS/linxira-zeta/issues/355) `/cd` must switch workspace/session, not move the transcript
+
 ## Freeze record
 
 - Baseline line: upstream **19.3.0** (`828ffec8b1250c7da95df78d6ce27857ae9a8df7`), merged into
@@ -106,6 +124,6 @@ Terminal + Linux suite, not the protocol alone.
 - Final merge tag: **v19.3.0**, decided by the owner on 2026-12-02. No later tag is merged.
 - `v19.4.0` (`b28a3d938d`) and `v19.4.1` (`4d358eb90b`) were fetched for inspection
   only. Their TSP changes touch only forbidden lanes; their non-TSP fixes (per-model
-  rate limiting, retry-after parsing, shell/builtins) are evaluated as individual
-  PR backports, never as a tag merge.
+  rate limiting, retry-after parsing, shell/builtins) are reference material for
+  manual Zeta implementations, never tag or PR applications.
 - The earlier 19.2.x freeze (`v19.2.1` available, `v19.2.2` pending) is superseded.
