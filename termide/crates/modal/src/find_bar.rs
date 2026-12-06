@@ -47,10 +47,11 @@ pub enum FindField {
 
 impl FindField {
     fn label(self) -> &'static str {
+        let t = termide_i18n::t();
         match self {
-            FindField::Mask => "Mask: ",
-            FindField::Find => "Find: ",
-            FindField::Replace => "Repl: ",
+            FindField::Mask => t.find_bar_label_mask(),
+            FindField::Find => t.find_bar_label_find(),
+            FindField::Replace => t.find_bar_label_replace(),
         }
     }
 }
@@ -72,24 +73,31 @@ pub enum Btn {
     Case,
     /// Interpret the query as a hex byte sequence (binary viewer search).
     Hex,
+    /// Search the paths of changed files too (git log search).
+    Files,
 }
 
 impl Btn {
     fn is_toggle(self) -> bool {
-        matches!(self, Btn::Regex | Btn::Case | Btn::Hex | Btn::SelectAll)
+        matches!(
+            self,
+            Btn::Regex | Btn::Case | Btn::Hex | Btn::Files | Btn::SelectAll
+        )
     }
 
     /// The generic control this button maps to in the [`InputBar`].
     fn control(self) -> Control {
+        let t = termide_i18n::t();
         let label = match self {
-            Btn::Replace => "Replace",
-            Btn::ReplaceAll => "Replace all",
-            Btn::Prev => "◄ Prev",
-            Btn::Next => "Next ►",
-            Btn::SelectAll => "Select all",
+            Btn::Replace => t.find_bar_replace(),
+            Btn::ReplaceAll => t.find_bar_replace_all(),
+            Btn::Prev => t.find_bar_prev(),
+            Btn::Next => t.find_bar_next(),
+            Btn::SelectAll => t.find_bar_select_all(),
             Btn::Regex => ".*",
             Btn::Case => "Aa",
             Btn::Hex => "hex",
+            Btn::Files => t.find_bar_files(),
         };
         if self.is_toggle() {
             Control::Toggle {
@@ -160,12 +168,13 @@ impl FindBar {
         // The bar's name goes in the top border. A single-field bar drops its
         // inline label for a "› " prompt, since the border already names it;
         // a multi-field bar keeps per-field labels to tell them apart.
+        let t = termide_i18n::t();
         let title = if fields.contains(&FindField::Replace) {
-            "Replace"
+            t.find_bar_title_replace()
         } else if fields.contains(&FindField::Mask) {
-            "Search"
+            t.find_bar_title_search()
         } else {
-            "Find"
+            t.find_bar_title_find()
         };
         let labels: Vec<String> = if fields.len() == 1 {
             vec![String::new()]
@@ -291,6 +300,11 @@ impl FindBar {
         self.toggle_on(Btn::Hex)
     }
 
+    /// Whether the files toggle is on (changed paths are searched too).
+    pub fn files_mode(&self) -> bool {
+        self.toggle_on(Btn::Files)
+    }
+
     /// Seed a field's text (e.g. restoring the previous query).
     pub fn set_text(&mut self, field: FindField, text: String) {
         if let Some(i) = self.field_index(field) {
@@ -316,6 +330,11 @@ impl FindBar {
         self.sync_status();
     }
 
+    /// The free-form status text set with [`FindBar::set_info_text`].
+    pub fn info_text(&self) -> Option<&str> {
+        self.info_text.as_deref()
+    }
+
     /// Set the state of the "select all" checkbox button.
     pub fn set_select_all(&mut self, on: bool) {
         if let Some(i) = self.btn_index(Btn::SelectAll) {
@@ -328,7 +347,7 @@ impl FindBar {
     fn sync_status(&mut self) {
         let status = self.info_text.clone().or_else(|| {
             self.match_info
-                .map(|(cur, total)| format!("{cur} of {total}"))
+                .map(|(cur, total)| termide_i18n::t().editor_search_match_info(cur, total))
         });
         self.inner.set_status(status);
     }
@@ -416,7 +435,9 @@ impl FindBar {
                 Some(Btn::Next) => FindBarAction::Next,
                 Some(Btn::SelectAll) => FindBarAction::SelectAll,
                 // A toggle already flipped its own state; the host re-runs.
-                Some(Btn::Regex | Btn::Case | Btn::Hex) | None => FindBarAction::QueryChanged,
+                Some(Btn::Regex | Btn::Case | Btn::Hex | Btn::Files) | None => {
+                    FindBarAction::QueryChanged
+                }
             },
         }
     }

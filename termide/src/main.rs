@@ -11,7 +11,7 @@ use std::io;
 
 use termide_app::App;
 use termide_config::Config;
-use termide_core::{init_icon_mode, init_terminal_caps};
+use termide_core::{init_terminal_caps, set_icon_mode};
 use termide_git::is_available as check_git_available;
 use termide_i18n::init_with_language;
 use termide_theme::{set_ansi16_mode, set_themes_dir};
@@ -106,7 +106,7 @@ struct Cli {
     /// The agent runs under the configured permission rules and mode with
     /// anything else refused, since nothing can prompt; set `mode = "auto"`
     /// or add allow rules for unattended use.
-    #[arg(long, value_name = "PROMPT")]
+    #[arg(long, value_name = "PROMPT", allow_hyphen_values = true)]
     prompt: Option<String>,
 
     /// Search the project's earlier agent sessions, git history and code the
@@ -349,6 +349,12 @@ fn install_panic_hook() {
             default_hook(info);
             return;
         }
+        // A tool's panic is caught and fails only its call; the screen stays
+        // as it is and the panic goes to the journal, not to stderr.
+        if termide_agent_core::panic_is_contained() {
+            log::error!("contained panic: {info}");
+            return;
+        }
         let report = format_panic_report(panic_message(info.payload()), info.location());
         let written = write_panic_report(&report);
         // Restore first: leaving the alternate screen clears the UI, and the
@@ -506,7 +512,7 @@ fn handle_detached_instance_cli(
         let project_root = std::env::current_dir()?;
         // A project is open in one instance at a time: a new one for a project
         // a detached instance has is that instance.
-        if cli.files.is_empty() {
+        if file_targets.is_empty() {
             if let Some(owner) = termide_project::project_owner(&project_root) {
                 return Ok(Some(project_taken(&project_root, &owner, !cli.no_attach)));
             }
@@ -756,13 +762,33 @@ fn main() -> Result<()> {
 
     #[cfg(unix)]
     if spawns_host && file_targets.is_empty() {
-        let id = termide_detach::spawn_detached(&project_root, &hosted_args(&cli, &file_targets))?;
-        let code = termide_detach::client::attach(Some(id), false)?;
-        std::process::exit(code);
+        match termide_detach::spawn_detached(&project_root, &hosted_args(&cli, &file_targets)) {
+            Ok(id) => {
+                let code = termide_detach::client::attach(Some(id), false)?;
+                std::process::exit(code);
+            }
+            // No host (a socket path too long, a runtime directory not
+            // writable): run in this terminal rather than not at all.
+            Err(e) => {
+                config_load_warnings.push(format!(
+                    "Could not start a detached host, running in this terminal: {e:#}"
+                ));
+                // The host would have claimed the project; only a look was
+                // taken above, so claim it here.
+                if cli.prompt.is_none() && cli.recall.is_none() {
+                    match termide_project::claim_project(&project_root, None) {
+                        Ok(claim) => start_claim = claim,
+                        Err(owner) => {
+                            std::process::exit(project_taken(&project_root, &owner, !hosted))
+                        }
+                    }
+                }
+            }
+        }
     }
 
     // Initialize icon mode based on config + terminal capabilities
-    init_icon_mode(config.general.icon_mode);
+    set_icon_mode(config.general.icon_mode);
 
     // Initialize theme system with themes directory from config
     if let Ok(themes_dir) = Config::get_themes_dir() {
@@ -817,10 +843,7 @@ fn main() -> Result<()> {
     // Saved layouts of a termide older than the projects rename. Only the
     // process that goes on to run the UI does this, so its report reaches
     // the journal with the config warnings below.
-    let mut migration_notes = termide_project::migrate_legacy_layouts();
-    // Layouts saved before the project key kept its volume: file the ones
-    // this drive can prove it owns, warn about the rest.
-    migration_notes.extend(termide_project::migrate_rootless_layouts(&project_root));
+    let migration_notes = termide_project::migrate_legacy_layouts();
 
     // Check for git on the system
     let git_available = check_git_available();
@@ -829,11 +852,26 @@ fn main() -> Result<()> {
     enable_raw_mode()?;
     let stdout = io::stdout();
 
-    // Check if terminal supports enhanced keyboard protocol (kitty protocol).
-    // This enables proper Alt+Cyrillic handling in modern terminals like Ghostty, Kitty, WezTerm.
-    // Skip on SSH: the detection sends escape sequences and waits for a response,
-    // which can hang indefinitely if the SSH terminal doesn't reply.
-    let keyboard_caps = termide_keyboard::KeyboardCaps::detect(config.general.report_all_keys);
+    // Two questions for the host terminal, asked in one round trip: whether
+    // it speaks the Kitty keyboard protocol (proper Alt+Cyrillic in Ghostty,
+    // Kitty, WezTerm; not asked over SSH, where some bridges swallow the
+    // query), and whether `⏱️`-style emoji take one column or two, which the
+    // frame diff must agree with. The width glyph is drawn on the alternate
+    // screen and cleared. A hosted instance has the daemon at the other end of
+    // its PTY, which answers no query: there the attach client probes its own
+    // terminal and hands the answers over.
+    let via_ssh = termide_keyboard::running_over_ssh();
+    let probe = if hosted {
+        termide_core::TerminalProbe::default()
+    } else {
+        crossterm::execute!(io::stdout(), crossterm::terminal::EnterAlternateScreen)?;
+        termide_core::probe_terminal(!via_ssh)
+    };
+    let keyboard_caps = termide_keyboard::KeyboardCaps::from_probe(
+        probe.keyboard_enhancement,
+        config.general.report_all_keys,
+        via_ssh,
+    );
     let keyboard_enhanced = keyboard_caps.kitty_full;
 
     let title = format!(
@@ -850,16 +888,7 @@ fn main() -> Result<()> {
     // connects to a detached instance gets exactly these modes and no other.
     termide_core::enter_terminal_modes(&keyboard_caps, Some(&title))?;
 
-    // Whether `⏱️`-style emoji take one column or two is the host terminal's
-    // call, and the frame diff must agree with it. A hosted instance has the
-    // daemon at the other end of its PTY, which answers no query: there the
-    // attach client probes its own terminal and hands the answer over.
-    let vs16_probe = if hosted {
-        None
-    } else {
-        Some(termide_core::probe_variation_selector_width())
-    };
-    let vs16_wide = termide_core::adopt_variation_selector_width(vs16_probe.flatten());
+    let vs16_wide = termide_core::adopt_variation_selector_width(probe.vs16_wide);
 
     // In a detached instance, the daemon signals us when a client attaches.
     // A no-op otherwise.
@@ -884,6 +913,13 @@ fn main() -> Result<()> {
     let width = size.width.max(20);
     let height = size.height.max(5);
 
+    // Compiling the highlight queries of every language takes a few hundred
+    // milliseconds; done lazily, it fell on the frame that first drew a code
+    // block in an editor or an agent's transcript.
+    std::thread::spawn(|| {
+        termide_highlight::global_highlighter();
+    });
+
     let config_restores_projects = config.general.restore_projects;
     // Create application with pre-loaded config (avoids double config loading)
     let mut app = App::new_with_config(
@@ -901,17 +937,17 @@ fn main() -> Result<()> {
     stderr_guard::divert();
 
     // Re-emit any deferred startup warnings now that the logger is up
-    match vs16_probe {
-        Some(Some(answer)) => log::info!(
+    match (hosted, probe.vs16_wide) {
+        (false, Some(answer)) => log::info!(
             "Host terminal makes emoji + VS16 (⏱️) {} wide; frame diff follows it",
             if answer { "two columns" } else { "one column" }
         ),
-        Some(None) => log::warn!(
+        (false, None) => log::warn!(
             "Host terminal did not answer the VS16 width probe; assuming {} (set {}=0|1 to override)",
             if vs16_wide { "two columns" } else { "one column" },
             termide_core::VS16_WIDTH_ENV
         ),
-        None => log::info!("Hosted instance: VS16 width comes from the attach client"),
+        (true, _) => log::info!("Hosted instance: VS16 width comes from the attach client"),
     }
     // — these end up in the Journal panel where users actually look.
     for msg in config_load_warnings {
@@ -978,10 +1014,12 @@ fn main() -> Result<()> {
         }
         (None, Ok(())) => None,
     };
+    // Stop the shells and language servers the panels own (`exit` runs no
+    // destructors), and give the closed terminals' programs their last
+    // signals, which wait on threads of their own.
+    drop(app);
+    termide_app::wait_for_closing_terminals(std::time::Duration::from_secs(1));
     if let Some(status) = status {
-        // `exit` runs no destructors: stop the shells and language servers
-        // the panels own first.
-        drop(app);
         std::process::exit(status);
     }
 
@@ -1121,6 +1159,9 @@ mod cli_tests {
         let named =
             Cli::try_parse_from(["termide", "--prompt", "review", "--agent", "reviewer"]).unwrap();
         assert_eq!(named.agent.as_deref(), Some("reviewer"));
+        // A prompt may open with a hyphen, as a list item does.
+        let listed = Cli::try_parse_from(["termide", "--prompt", "- keep the weights"]).unwrap();
+        assert_eq!(listed.prompt.as_deref(), Some("- keep the weights"));
         // --agent without --prompt is rejected.
         assert!(Cli::try_parse_from(["termide", "--agent", "reviewer"]).is_err());
         // --output defaults to text, accepts json, rejects other values and

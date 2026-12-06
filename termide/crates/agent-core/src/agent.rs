@@ -8,7 +8,8 @@ use serde_json::Value;
 
 use crate::ask::UserAsker;
 use crate::cancel::{CancelToken, PauseGate};
-use crate::classifier::{IntentEntry, IntentLog, SessionView};
+use crate::checklist::ChecklistItem;
+use crate::classifier::{IntentEntry, IntentLog, SessionView, SideModels};
 use crate::compaction::{
     context_tokens, is_context_overflow_error, should_compact, split_point, CompactionCall,
     CompactionPolicy, CompactionPrompts, CompactionReason, MIN_SUMMARY_CHARS, REJECTED_REPLY_CHARS,
@@ -26,7 +27,7 @@ use crate::provider::{ModelSpec, Provider, Request, StreamEvent, ThinkingLevel};
 use crate::shell::ShellRunner;
 use crate::spend::Spender;
 use crate::suggest::CommandSuggester;
-use crate::tool::{ToolContext, ToolRegistry, ToolUpdate};
+use crate::tool::{InheritedHooks, ToolContext, ToolRegistry, ToolUpdate};
 
 /// How many queued messages one drain point delivers.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
@@ -196,12 +197,15 @@ pub fn execute_tool(
     }
 }
 
-/// A call the hooks let run: with the arguments they settled on, and who
-/// decided.
+/// A call the hooks let run: with the arguments they settled on, who
+/// decided, and the traits it was judged with — the tool sees them as it
+/// runs, to refuse a call whose world changed since (a terminal no longer
+/// at its prompt).
 #[derive(Debug)]
 pub struct JudgedCall {
     pub call: ToolCall,
     pub permission: Option<Box<PermissionNote>>,
+    pub traits: crate::tool::ToolTraits,
 }
 
 /// What the hooks made of a call: run it, or its result is already known.
@@ -239,8 +243,21 @@ pub fn judge_tool_call(
             ),
         ));
     };
+    // A provider keeps arguments that are no JSON object as their raw text:
+    // the model is told so, rather than that some argument is missing.
+    if let Value::String(raw) = &call.arguments {
+        let shown: String = raw.chars().take(200).collect();
+        return Judgment::Done(ToolResultMessage::error(
+            call,
+            format!(
+                "The arguments of this call are not a valid JSON object: {shown}. \
+                 Call the tool again with its arguments as one JSON object."
+            ),
+        ));
+    }
     let ctx = &ToolContext {
-        tool: tool.traits(),
+        tool: tool.call_traits(call, ctx),
+        runs_in: tool.call_dir(call, ctx),
         ..ctx.clone()
     };
     // A call bound to fail is not worth a prompt or a reviewer's verdict.
@@ -267,6 +284,7 @@ pub fn judge_tool_call(
     Judgment::Run(JudgedCall {
         call: effective,
         permission,
+        traits: ctx.tool,
     })
 }
 
@@ -281,9 +299,64 @@ pub fn run_judged_call(
     let Some(tool) = tools.get(&judged.call.name) else {
         return ToolResultMessage::error(&judged.call, "The tool is gone.");
     };
-    let mut result = tool.execute(&judged.call, ctx, on_update, cancel);
+    let ctx = &ToolContext {
+        tool: judged.traits,
+        ..ctx.clone()
+    };
+    // A tool that panics fails its own call, not the run or the host: the
+    // model hears of it as of any failed call.
+    let run = std::panic::AssertUnwindSafe(|| tool.execute(&judged.call, ctx, on_update, cancel));
+    let caught = {
+        let _contained = ContainedPanics::enter();
+        std::panic::catch_unwind(run)
+    };
+    let mut result = caught.unwrap_or_else(|panic| {
+        let reason = panic_text(panic.as_ref());
+        log::error!("tool `{}` panicked: {reason}", judged.call.name);
+        ToolResultMessage::error(
+            &judged.call,
+            format!("The tool failed with an internal error: {reason}"),
+        )
+    });
     result.permission = judged.permission;
     result
+}
+
+thread_local! {
+    static CONTAINED_DEPTH: std::cell::Cell<u32> = const { std::cell::Cell::new(0) };
+}
+
+/// Marks this thread as running code whose panics [`run_judged_call`]
+/// catches, for as long as the guard lives.
+struct ContainedPanics;
+
+impl ContainedPanics {
+    fn enter() -> Self {
+        CONTAINED_DEPTH.with(|depth| depth.set(depth.get() + 1));
+        ContainedPanics
+    }
+}
+
+impl Drop for ContainedPanics {
+    fn drop(&mut self) {
+        CONTAINED_DEPTH.with(|depth| depth.set(depth.get().saturating_sub(1)));
+    }
+}
+
+/// Whether a panic raised on this thread now will be caught and turned
+/// into a failed tool call. A process-wide panic hook asks this to leave
+/// the terminal alone for such a panic: the host carries on.
+pub fn panic_is_contained() -> bool {
+    CONTAINED_DEPTH.with(|depth| depth.get() > 0)
+}
+
+/// The message a panic carried, as far as it is text.
+fn panic_text(payload: &(dyn std::any::Any + Send)) -> String {
+    payload
+        .downcast_ref::<&str>()
+        .map(|text| (*text).to_string())
+        .or_else(|| payload.downcast_ref::<String>().cloned())
+        .unwrap_or_else(|| "unknown panic".to_string())
 }
 
 /// Whether a call may run side by side with its neighbours of the same
@@ -295,8 +368,11 @@ pub fn run_judged_call(
 #[must_use]
 pub fn runs_alongside(call: &ToolCall, tools: &ToolRegistry) -> bool {
     match call.name.as_str() {
-        "task" => true,
-        "question" | "suggest_command" => false,
+        // A delegate runs on a thread of its own; a fork opened in a panel
+        // copies the log the calls beside it are still to be answered in.
+        "start_session" => crate::permissions::starts_delegate(call),
+        // A checklist written twice in one reply keeps the later list.
+        "question" | "suggest_command" | "suggest_goal" | "suggest_loop" | "checklist" => false,
         _ => {
             let shell = tools
                 .get(&call.name)
@@ -313,6 +389,15 @@ pub fn runs_alongside(call: &ToolCall, tools: &ToolRegistry) -> bool {
 /// while it waits for the user's answer.
 pub trait Hooks: Send {
     fn before_tool_call(&mut self, _call: &ToolCall, _ctx: &ToolContext) -> ToolDecision {
+        ToolDecision::Allow
+    }
+
+    /// A call a hook earlier in the chain approved, put to this one after
+    /// it: what the user stated must still hold — a `deny` rule refuses it,
+    /// an `ask` rule or a guarded file asks — though nothing else is asked.
+    /// Who decided goes to [`Hooks::take_permission`] as for
+    /// `before_tool_call`. The default lets the approval stand.
+    fn vet_approved(&mut self, _call: &ToolCall, _ctx: &ToolContext) -> ToolDecision {
         ToolDecision::Allow
     }
 
@@ -340,6 +425,26 @@ pub trait Hooks: Send {
     }
 }
 
+/// `call`, approved by a hook, put to `hooks` in turn: the first to block
+/// it, or else `Allow`, with who decided when one of them did (the user,
+/// asked by an `ask` rule).
+fn vet(
+    hooks: &mut [Box<dyn Hooks>],
+    call: &ToolCall,
+    ctx: &ToolContext,
+) -> (ToolDecision, Option<PermissionNote>) {
+    let mut decided = None;
+    for hook in hooks {
+        let decision = hook.vet_approved(call, ctx);
+        let note = hook.take_permission();
+        if matches!(decision, ToolDecision::Block { .. }) {
+            return (decision, note);
+        }
+        decided = note.or(decided);
+    }
+    (ToolDecision::Allow, decided)
+}
+
 /// The default hooks: allow everything, never stop early.
 #[derive(Debug, Default, Clone, Copy)]
 pub struct NoHooks;
@@ -347,7 +452,8 @@ pub struct NoHooks;
 impl Hooks for NoHooks {}
 
 /// Hooks run one after another: `before_tool_call` stops at the first
-/// `Block` or `Approve`, threading a `Replace` into the calls the rest see;
+/// `Block`, or at an `Approve` the hooks after it vet, threading a `Replace`
+/// into the calls the rest see;
 /// `after_tool_call` passes the result through each; the turn stops when
 /// any says so.
 pub struct ChainedHooks {
@@ -367,8 +473,36 @@ impl Hooks for ChainedHooks {
         let mut current = call.clone();
         let mut replaced = false;
         self.note = None;
-        for hook in &mut self.hooks {
+        for index in 0..self.hooks.len() {
+            let (before, rest) = self.hooks.split_at_mut(index);
+            let hook = &mut rest[0];
             let decision = hook.before_tool_call(&current, ctx);
+            // Arguments a hook rewrites are a call the hooks before it never
+            // saw: they judge it again, so a rewrite gets past no guard
+            // (plan mode, a switched-off tool) and the checkpoint covers the
+            // file the call now changes.
+            let rewritten = match &decision {
+                ToolDecision::Replace { arguments } => Some(arguments),
+                ToolDecision::Approve {
+                    arguments: Some(arguments),
+                } => Some(arguments),
+                _ => None,
+            };
+            if let Some(arguments) = rewritten {
+                let mut again = current.clone();
+                again.arguments = arguments.clone();
+                for earlier in before.iter_mut() {
+                    if let block @ ToolDecision::Block { .. } =
+                        earlier.before_tool_call(&again, ctx)
+                    {
+                        self.note = earlier
+                            .take_permission()
+                            .or_else(|| Some(PermissionNote::new(DecidedBy::Hook, false)));
+                        return block;
+                    }
+                    earlier.take_permission();
+                }
+            }
             // The hook that settles the call says who decided; one that does
             // not judge permissions (a command hook) is recorded as a hook.
             let settled = |hook: &mut Box<dyn Hooks>, allowed: bool| {
@@ -386,10 +520,21 @@ impl Hooks for ChainedHooks {
                     replaced = true;
                 }
                 ToolDecision::Approve { arguments } => {
-                    self.note = settled(hook, true);
-                    return ToolDecision::Approve {
-                        arguments: arguments.or_else(|| replaced.then_some(current.arguments)),
-                    };
+                    let arguments = arguments.or_else(|| replaced.then_some(current.arguments));
+                    let note = settled(hook, true);
+                    let mut approved = call.clone();
+                    if let Some(arguments) = &arguments {
+                        approved.arguments = arguments.clone();
+                    }
+                    match vet(&mut rest[1..], &approved, ctx) {
+                        (block @ ToolDecision::Block { .. }, vetted) => {
+                            self.note = vetted
+                                .or_else(|| Some(PermissionNote::new(DecidedBy::Hook, false)));
+                            return block;
+                        }
+                        (_, vetted) => self.note = vetted.or(note),
+                    }
+                    return ToolDecision::Approve { arguments };
                 }
                 block @ ToolDecision::Block { .. } => {
                     self.note = settled(hook, false);
@@ -404,6 +549,12 @@ impl Hooks for ChainedHooks {
         } else {
             ToolDecision::Allow
         }
+    }
+
+    fn vet_approved(&mut self, call: &ToolCall, ctx: &ToolContext) -> ToolDecision {
+        let (decision, note) = vet(&mut self.hooks, call, ctx);
+        self.note = note;
+        decision
     }
 
     fn take_permission(&mut self) -> Option<PermissionNote> {
@@ -457,6 +608,10 @@ pub enum AgentEvent {
         result: ToolResultMessage,
     },
     TurnEnd,
+    /// The failed reply that ended the transcript, with no calls, was taken
+    /// out of it to try its request again (see [`Agent::retry`]); consumers
+    /// mirroring the transcript drop it too.
+    ReplyDropped,
     /// Queue lengths after the loop drained messages: `(steering, follow_up)`.
     QueueUpdate {
         steering: usize,
@@ -540,6 +695,27 @@ pub enum AgentEvent {
         report: LoopReport,
         retrying: bool,
     },
+    /// A model call ran to the output limit with nothing to show — no
+    /// answer, no tool call: a loop the stream did not reveal (a server may
+    /// hold a tool call back until it closes). With `retrying` the loop tells
+    /// the model and calls it once more; without, a second call failed so
+    /// too (or looped) and the run stops for the user to decide.
+    EmptyCutOff {
+        retrying: bool,
+    },
+    /// A model call reasoned past the model's reasoning budget
+    /// ([`ModelSpec::reasoning_budget`]) and was cut. With `retrying` the
+    /// loop calls it once more without reasoning; without, an earlier call of
+    /// the turn already failed so and the run stops for the user to decide.
+    ReasoningBudget {
+        budget: u64,
+        retrying: bool,
+    },
+    /// The server could not parse a tool call the model wrote and ended the
+    /// call with an error, as oMLX does. The loop runs none of
+    /// the reply's calls, tells the model and calls it once more. Emitted
+    /// only then: a second failure of the turn ends the run with the error.
+    MalformedToolCall,
     /// The loop stopped early on a pause request with work still pending, so
     /// the run can be resumed. Not emitted on a natural finish.
     Paused,
@@ -550,6 +726,11 @@ pub enum AgentEvent {
     ExternalSession {
         agent: String,
         session_id: String,
+    },
+    /// The agent's checklist as it now stands, the whole of it; empty when
+    /// it was cleared. See [`crate::checklist`].
+    Checklist {
+        items: Vec<ChecklistItem>,
     },
 }
 
@@ -569,6 +750,8 @@ pub struct Agent {
     compaction_prompts: CompactionPrompts,
     goal_prompt: GoalPrompt,
     handoff_prompt: HandoffPrompt,
+    /// The models the `/goal` judge and the `/handoff` brief run on.
+    side_models: SideModels,
     /// The nudge sent after a call that went round in circles.
     loop_prompt: LoopPrompt,
     /// Whom the `question` tool asks; `None` when no one is watching.
@@ -576,6 +759,8 @@ pub struct Agent {
     /// Whom a delegate's permission requests go to; `None` when no one is
     /// watching.
     prompter: Option<ChannelPrompter>,
+    /// The guards a delegate of this loop's `start_session` calls takes over.
+    inherited: Option<InheritedHooks>,
     /// Whom the `suggest_command` tool offers commands to; `None` when no one
     /// is watching to confirm one.
     suggester: Option<CommandSuggester>,
@@ -598,9 +783,9 @@ pub struct Agent {
     /// or none when nothing else holds it. The loop waits at its step
     /// boundaries while it is set, and goes on where it stood once lifted.
     pause_gate: Option<PauseGate>,
-    /// A note for the model at each call, about the session's state; see
+    /// Notes for the model at each call, about the session's state; see
     /// [`ContextNote`].
-    context_note: Option<ContextNote>,
+    context_notes: Vec<ContextNote>,
 }
 
 /// What the model is told at each of its calls about the state of the
@@ -646,9 +831,11 @@ impl Agent {
             compaction_prompts: CompactionPrompts::default(),
             goal_prompt: GoalPrompt::default(),
             handoff_prompt: HandoffPrompt::default(),
+            side_models: SideModels::default(),
             loop_prompt: LoopPrompt::default(),
             asker: None,
             prompter: None,
+            inherited: None,
             suggester: None,
             shell_run: None,
             intent: IntentLog::new(),
@@ -657,14 +844,14 @@ impl Agent {
             session_id: None,
             panel: None,
             pause_gate: None,
-            context_note: None,
+            context_notes: Vec::new(),
         }
     }
 
     /// Tell the model what `note` says at each of its calls.
     #[must_use]
     pub fn with_context_note(mut self, note: ContextNote) -> Self {
-        self.context_note = Some(note);
+        self.context_notes.push(note);
         self
     }
 
@@ -701,11 +888,19 @@ impl Agent {
         self
     }
 
-    /// Let the delegates of this loop's `task` calls ask the user through
+    /// Let the delegates of this loop's `start_session` calls ask the user through
     /// `prompter` what the rules do not settle.
     #[must_use]
     pub fn with_prompter(mut self, prompter: ChannelPrompter) -> Self {
         self.prompter = Some(prompter);
+        self
+    }
+
+    /// Hold the delegates of this loop's `start_session` calls to `hooks` too: the
+    /// guards of the panel that delegates.
+    #[must_use]
+    pub fn with_inherited_hooks(mut self, hooks: InheritedHooks) -> Self {
+        self.inherited = Some(hooks);
         self
     }
 
@@ -798,6 +993,13 @@ impl Agent {
     #[must_use]
     pub fn with_handoff_prompt(mut self, prompt: HandoffPrompt) -> Self {
         self.handoff_prompt = prompt;
+        self
+    }
+
+    /// Judge goals and write handoff briefs on `models`.
+    #[must_use]
+    pub fn with_side_models(mut self, models: SideModels) -> Self {
+        self.side_models = models;
         self
     }
 
@@ -954,6 +1156,7 @@ impl Agent {
         };
         if failed == Some(false) {
             self.messages.pop();
+            emit(AgentEvent::ReplyDropped);
         } else if failed == Some(true) {
             for call in self.unanswered_calls() {
                 let result = ToolResultMessage::error(
@@ -999,15 +1202,17 @@ impl Agent {
                 match outcome {
                     TurnOutcome::Halt => break 'outer,
                     TurnOutcome::Continue { had_tool_calls } => {
-                        pending.extend(self.drain_steering(emit));
-                        let more = had_tool_calls || !pending.is_empty();
+                        let more = had_tool_calls || self.queues.lens().0 > 0;
                         // A graceful pause stops between steps, but only when
                         // there is still work to do — a finished turn ends on
-                        // its own and needs no pause.
+                        // its own and needs no pause. It is taken before the
+                        // steering is: what was typed stays queued for the
+                        // resumed run rather than being dropped with the loop.
                         if more && self.queues.take_pause() {
                             emit(AgentEvent::Paused);
                             break 'outer;
                         }
+                        pending.extend(self.drain_steering(emit));
                         if !had_tool_calls && pending.is_empty() {
                             break;
                         }
@@ -1063,26 +1268,85 @@ impl Agent {
             prompt_tokens: Some(context_tokens(&self.messages)),
         });
         let mut retried_after_overflow = false;
-        // After a call that went round in circles, the next one is made
-        // without reasoning; a second loop stops the run.
+        // After a call that went round in circles or reasoned past its
+        // budget, the next one is made without reasoning; after one that ran
+        // to the output limit with nothing to show, the model is told so, and
+        // when its reasoning is what used the limit up, the next call is made
+        // without it too. A second such call, of any kind, stops the run.
         let mut thinking = self.model.thinking;
-        let mut looped_once = false;
+        let mut retried = false;
         let assistant = loop {
-            let (reply, looped) = self.call_model(thinking, cancel, emit);
-            if let Some(report) = looped {
-                self.push(Message::Assistant(cut_loop(reply, &report)), emit);
-                emit(AgentEvent::ThinkingLoop {
-                    report: report.clone(),
-                    retrying: !looped_once,
+            let (reply, cut) = self.call_model(thinking, cancel, emit);
+            if let Some(CallCut::Budget(budget)) = cut {
+                self.push(Message::Assistant(cut_reasoning(reply, usize::MAX)), emit);
+                emit(AgentEvent::ReasoningBudget {
+                    budget,
+                    retrying: !retried,
                 });
-                if looped_once {
+                if retried {
                     emit(AgentEvent::TurnEnd);
                     return TurnOutcome::Halt;
                 }
-                looped_once = true;
+                retried = true;
+                thinking = ThinkingLevel::Off;
+                self.push(Message::User(UserMessage::text(BUDGET_NUDGE)), emit);
+                emit(AgentEvent::MessageStart {
+                    prompt_tokens: Some(context_tokens(&self.messages)),
+                });
+                continue;
+            }
+            let looped = match cut {
+                Some(CallCut::Loop(report)) => Some(report),
+                _ => None,
+            };
+            if let Some(report) = looped {
+                self.push(
+                    Message::Assistant(cut_reasoning(reply, report.loop_start)),
+                    emit,
+                );
+                emit(AgentEvent::ThinkingLoop {
+                    report: report.clone(),
+                    retrying: !retried,
+                });
+                if retried {
+                    emit(AgentEvent::TurnEnd);
+                    return TurnOutcome::Halt;
+                }
+                retried = true;
                 thinking = ThinkingLevel::Off;
                 let nudge = self.loop_prompt.render(&report);
                 self.push(Message::User(UserMessage::text(nudge)), emit);
+                emit(AgentEvent::MessageStart {
+                    prompt_tokens: Some(context_tokens(&self.messages)),
+                });
+                continue;
+            }
+            if is_empty_cut_off(&reply) && !cancel.is_cancelled() {
+                let reasoned_away = reasoning_used_the_limit(&reply);
+                self.push(Message::Assistant(cut_reasoning(reply, usize::MAX)), emit);
+                emit(AgentEvent::EmptyCutOff { retrying: !retried });
+                if retried {
+                    emit(AgentEvent::TurnEnd);
+                    return TurnOutcome::Halt;
+                }
+                retried = true;
+                let nudge = if reasoned_away {
+                    thinking = ThinkingLevel::Off;
+                    REASONED_CUT_OFF_NUDGE
+                } else {
+                    EMPTY_CUT_OFF_NUDGE
+                };
+                self.push(Message::User(UserMessage::text(nudge)), emit);
+                emit(AgentEvent::MessageStart {
+                    prompt_tokens: Some(context_tokens(&self.messages)),
+                });
+                continue;
+            }
+            if !retried && !cancel.is_cancelled() && is_malformed_tool_call(&reply) {
+                self.push(Message::Assistant(cut_reasoning(reply, usize::MAX)), emit);
+                emit(AgentEvent::MalformedToolCall);
+                retried = true;
+                self.push(Message::User(UserMessage::text(MALFORMED_CALL_NUDGE)), emit);
                 emit(AgentEvent::MessageStart {
                     prompt_tokens: Some(context_tokens(&self.messages)),
                 });
@@ -1302,9 +1566,11 @@ impl Agent {
     /// What the loop's tools run in.
     fn tool_context(&self) -> ToolContext {
         ToolContext {
+            runs_in: Default::default(),
             cwd: self.cwd.clone(),
             asker: self.asker.clone(),
             prompter: self.prompter.clone(),
+            inherited: self.inherited.clone(),
             suggester: self.suggester.clone(),
             shell_run: self.shell_run.clone(),
             session: Some(SessionView {
@@ -1330,12 +1596,13 @@ impl Agent {
         thinking: ThinkingLevel,
         cancel: &CancelToken,
         emit: &mut dyn FnMut(AgentEvent),
-    ) -> (AssistantMessage, Option<LoopReport>) {
-        let noted = self
-            .context_note
-            .as_ref()
-            .and_then(|note| note(self.session_id.as_deref()))
-            .map(|note| with_note(&self.messages, &note));
+    ) -> (AssistantMessage, Option<CallCut>) {
+        let notes: Vec<String> = self
+            .context_notes
+            .iter()
+            .filter_map(|note| note(self.session_id.as_deref()))
+            .collect();
+        let noted = (!notes.is_empty()).then(|| with_note(&self.messages, &notes.join("\n\n")));
         let request = Request {
             model: &self.model,
             system_prompt: &self.system_prompt,
@@ -1346,24 +1613,39 @@ impl Agent {
         let call_cancel = cancel.child();
         let mut reasoning = LoopGuard::new();
         let mut answer = LoopGuard::new();
+        // Without reasoning asked for, whatever a server streams as such is
+        // not the model running on — unless the model cannot stop
+        // reasoning, which the provider then asks for at its least: the
+        // budget still holds it, so a retry made "without reasoning" after
+        // a cut is cut again rather than running unbounded.
+        let reasons = thinking != ThinkingLevel::Off
+            || ThinkingLevel::Off.nearest(&self.provider.thinking_levels(&self.model.id))
+                != ThinkingLevel::Off;
+        let budget = self.model.reasoning_budget.filter(|_| reasons);
+        let mut reasoned_chars = 0u64;
         let mut cut = false;
+        let mut over_budget = false;
         let reply = self.provider.stream(
             &request,
             &mut |event| {
                 let looped = match &event {
-                    StreamEvent::ThinkingDelta(delta) => reasoning.feed(delta),
+                    StreamEvent::ThinkingDelta(delta) => {
+                        reasoned_chars += delta.chars().count() as u64;
+                        over_budget |= budget.is_some_and(|budget| reasoned_chars / 4 >= budget);
+                        reasoning.feed(delta)
+                    }
                     StreamEvent::TextDelta(delta) => answer.feed(delta),
                     _ => false,
                 };
                 emit(AgentEvent::MessageUpdate(event));
-                if looped && !call_cancel.is_cancelled() {
+                if (looped || over_budget) && !call_cancel.is_cancelled() {
                     cut = true;
                     call_cancel.cancel();
                 }
             },
             &call_cancel,
         );
-        // Only the guard stops the call alone: any other stop of it is a
+        // Only the guards stop the call alone: any other stop of it is a
         // stop of the run.
         if call_cancel.is_cancelled() && !cut {
             cancel.cancel();
@@ -1378,7 +1660,13 @@ impl Agent {
                 ..report
             })
         });
-        (reply, report)
+        // A loop is the more telling verdict: it names what the model kept
+        // going back to.
+        match (report, budget) {
+            (Some(report), _) => (reply, Some(CallCut::Loop(report))),
+            (None, Some(budget)) => (reply, Some(CallCut::Budget(budget))),
+            (None, None) => (reply, None),
+        }
     }
 
     /// Replace the older part of the transcript with a model-written summary,
@@ -1554,19 +1842,20 @@ impl Agent {
         cancel: &CancelToken,
         emit: &mut dyn FnMut(AgentEvent),
     ) -> Result<GoalVerdict, String> {
-        let mut messages = self.messages.clone();
-        messages.push(Message::User(UserMessage::text(
-            self.goal_prompt.request.clone(),
-        )));
+        let messages = self.side_request(&self.goal_prompt.request);
         let system_prompt = self.goal_prompt.system_prompt(goal);
+        let (provider, model) = self
+            .side_models
+            .goal_judge
+            .resolve_on(&self.provider, &self.model);
         let request = Request {
-            model: &self.model,
+            model: &model,
             system_prompt: &system_prompt,
             messages: &messages,
             tools: &[],
             thinking: ThinkingLevel::Off,
         };
-        let reply = self.provider.stream(
+        let reply = provider.stream(
             &request,
             &mut |event| emit(AgentEvent::GoalJudgeUpdate(event)),
             cancel,
@@ -1574,7 +1863,7 @@ impl Agent {
         if reply.usage.total() > 0 {
             emit(AgentEvent::Spent {
                 by: Spender::GoalJudge,
-                model: self.model.id.clone(),
+                model: model.id.clone(),
                 usage: reply.usage,
             });
         }
@@ -1608,27 +1897,43 @@ impl Agent {
         }
     }
 
+    /// A copy of the transcript ending in `request`, for a read-only side
+    /// call. Calls a pause or a stop left unanswered get a result saying so,
+    /// as in [`Agent::run`]: the provider rejects a call without one.
+    fn side_request(&self, request: &str) -> Vec<Message> {
+        let mut messages = self.messages.clone();
+        for call in unanswered_calls(&messages) {
+            messages.push(Message::ToolResult(ToolResultMessage::error(
+                &call,
+                "Not run: the run stopped before this call.",
+            )));
+        }
+        messages.push(Message::User(UserMessage::text(request.to_string())));
+        messages
+    }
+
     /// Write a handoff brief: a forward-looking summary of the unfinished work
     /// for a fresh session or another agent. A read-only call on a copy of the
     /// transcript with the handoff prompts and no tools; the transcript is
     /// untouched. Emits [`AgentEvent::Handoff`] with the brief, or an error.
     pub fn handoff(&self, cancel: &CancelToken, emit: &mut dyn FnMut(AgentEvent)) {
-        let mut messages = self.messages.clone();
-        messages.push(Message::User(UserMessage::text(
-            self.handoff_prompt.request.clone(),
-        )));
+        let messages = self.side_request(&self.handoff_prompt.request);
+        let (provider, model) = self
+            .side_models
+            .handoff
+            .resolve_on(&self.provider, &self.model);
         let request = Request {
-            model: &self.model,
+            model: &model,
             system_prompt: &self.handoff_prompt.instructions,
             messages: &messages,
             tools: &[],
             thinking: ThinkingLevel::Off,
         };
-        let reply = self.provider.stream(&request, &mut |_| {}, cancel);
+        let reply = provider.stream(&request, &mut |_| {}, cancel);
         if reply.usage.total() > 0 {
             emit(AgentEvent::Spent {
                 by: Spender::Handoff,
-                model: self.model.id.clone(),
+                model: model.id.clone(),
                 usage: reply.usage,
             });
         }
@@ -1717,13 +2022,84 @@ enum TurnOutcome {
     Halt,
 }
 
-/// What of a reply cut for looping enters the transcript: its reasoning up
-/// to where the circling began, unsealed (a cut reasoning is no provider's to
-/// read back), and nothing else — a half-written answer or call is not one.
-/// It ends as cut short by length, not as a failure: nothing went wrong with
-/// the request.
-fn cut_loop(mut reply: AssistantMessage, report: &LoopReport) -> AssistantMessage {
-    let mut left = report.loop_start;
+/// Why the loop cut a model call short.
+enum CallCut {
+    /// The reasoning or the answer went round in circles.
+    Loop(LoopReport),
+    /// The reasoning ran past this many tokens, the model's budget.
+    Budget(u64),
+}
+
+/// What the model is told after a call cut for reasoning past its budget;
+/// the next call is made without reasoning.
+const BUDGET_NUDGE: &str = "Your reasoning ran past its budget for one reply and was cut off before any answer or tool call. Reasoning is off for this reply: act on what you know now — one tool call with short arguments, or your answer.";
+
+/// What the model is told after a call that ran to the output limit with
+/// nothing to show.
+const EMPTY_CUT_OFF_NUDGE: &str = "Your last reply ran to the output limit and nothing usable came of it: no answer and no complete tool call. Do not write it again. Take a smaller step now: one tool call with short arguments (a long file goes in parts), or give your answer.";
+
+/// What the model is told after a call whose reasoning ran to the output
+/// limit; the next call is made without reasoning.
+const REASONED_CUT_OFF_NUDGE: &str = "Your last reply spent the whole output limit reasoning and came to no answer and no tool call. Reasoning is off for this reply: act on what you know now — one tool call with short arguments, or your answer.";
+
+/// Whether the reasoning of a reply cut off empty is what used the output
+/// limit up, rather than a tool call the server held back. Reasoning runs
+/// to three or four bytes a token, so one byte of it for each token the
+/// reply spent means most of them went into it; without a count of the
+/// tokens, a long reasoning stands in for one.
+fn reasoning_used_the_limit(reply: &AssistantMessage) -> bool {
+    let reasoned: usize = reply
+        .content
+        .iter()
+        .map(|block| match block {
+            AssistantContent::Thinking { text, .. } => text.len(),
+            _ => 0,
+        })
+        .sum();
+    match reply.usage.output {
+        0 => reasoned >= 8 * 1024,
+        output => reasoned as u64 >= output,
+    }
+}
+
+/// What the model is told after a reply whose tool call the server could not
+/// parse; none of the reply's calls were run.
+const MALFORMED_CALL_NUDGE: &str = "Your last reply had a tool call the server could not parse (broken JSON or arguments cut off), so none of its tool calls were run. Make the call again with valid arguments, one call with short arguments if you can (a long file goes in parts).";
+
+/// A reply the server ended with an error because it could not parse a tool
+/// call the model wrote. oMLX reports it in the stream with the code
+/// `invalid_tool_call` or `incomplete_tool_call` and a message that says the
+/// output "contains an unrecoverable tool call"; only the message reaches
+/// the reply. Asking again is not repeating the request: the model is told,
+/// and writes the call anew.
+fn is_malformed_tool_call(reply: &AssistantMessage) -> bool {
+    reply.stop_reason == StopReason::Error
+        && reply.error_message.as_deref().is_some_and(|message| {
+            [
+                "unrecoverable tool call",
+                "invalid_tool_call",
+                "incomplete_tool_call",
+            ]
+            .iter()
+            .any(|marker| message.contains(marker))
+        })
+}
+
+/// A reply cut off by the output limit with no answer and no tool call:
+/// whatever the model wrote went nowhere.
+fn is_empty_cut_off(reply: &AssistantMessage) -> bool {
+    reply.stop_reason == StopReason::Length
+        && reply.plain_text().trim().is_empty()
+        && reply.tool_calls().next().is_none()
+}
+
+/// What of a reply cut short enters the transcript: its reasoning, up to
+/// `keep` bytes (where a loop began), unsealed (a cut reasoning is no
+/// provider's to read back), and nothing else — a half-written answer or
+/// call is not one. It ends as cut short by length, not as a failure:
+/// nothing went wrong with the request.
+fn cut_reasoning(mut reply: AssistantMessage, keep: usize) -> AssistantMessage {
+    let mut left = keep;
     reply.content = reply
         .content
         .into_iter()
@@ -1788,6 +2164,8 @@ pub(crate) mod test_support {
         pub cancel_on_call: Option<usize>,
         /// The reasoning level each call asked for.
         pub thinking_seen: Mutex<Vec<ThinkingLevel>>,
+        /// The reasoning levels it says the model accepts.
+        pub levels: Vec<ThinkingLevel>,
     }
 
     impl ScriptedProvider {
@@ -1806,6 +2184,10 @@ pub(crate) mod test_support {
     impl Provider for ScriptedProvider {
         fn name(&self) -> &str {
             "scripted"
+        }
+
+        fn thinking_levels(&self, _model: &str) -> Vec<ThinkingLevel> {
+            self.levels.clone()
         }
 
         fn stream(
@@ -1896,6 +2278,7 @@ pub(crate) mod test_support {
 
     pub fn model() -> ModelSpec {
         ModelSpec {
+            reasoning_budget: None,
             provider: "scripted".into(),
             id: "test".into(),
             context_window: 8192,
@@ -2001,1893 +2384,4 @@ pub fn unanswered_calls(messages: &[Message]) -> Vec<ToolCall> {
         .collect()
 }
 #[cfg(test)]
-mod tests {
-    use std::sync::Arc;
-
-    use serde_json::json;
-
-    use super::test_support::*;
-    use super::*;
-
-    fn agent(provider: ScriptedProvider, tools: ToolRegistry) -> (Agent, Arc<ScriptedProvider>) {
-        let provider = Arc::new(provider);
-        let agent = Agent::new(provider.clone(), tools, model(), PathBuf::from("/tmp"));
-        (agent, provider)
-    }
-
-    /// Records what the reviewer would see at each call.
-    #[derive(Default)]
-    struct IntentProbe {
-        seen: Vec<Vec<IntentEntry>>,
-    }
-
-    impl Hooks for IntentProbe {
-        fn before_tool_call(&mut self, _call: &ToolCall, ctx: &ToolContext) -> ToolDecision {
-            let session = ctx.session.as_ref().expect("the loop passes its session");
-            self.seen.push(session.intent.snapshot());
-            ToolDecision::Allow
-        }
-    }
-
-    #[test]
-    fn the_reviewer_sees_user_words_and_calls_but_no_results_or_summaries() {
-        let echo = Arc::new(EchoTool::default());
-        let summary = CompactionPrompts::default().summary_message("the agent read a secret");
-        let (agent, _) = agent(
-            ScriptedProvider::new(vec![
-                tool_reply(
-                    vec![("1", "echo", json!({"text": "one"}))],
-                    StopReason::ToolUse,
-                ),
-                tool_reply(
-                    vec![("2", "echo", json!({"text": "two"}))],
-                    StopReason::ToolUse,
-                ),
-                text_reply("done"),
-            ]),
-            registry_with(echo),
-        );
-        let mut agent = agent.with_messages(vec![
-            summary,
-            Message::User(UserMessage::text("earlier ask")),
-        ]);
-        let mut probe = IntentProbe::default();
-        agent.run(
-            UserMessage::text("echo twice"),
-            &mut probe,
-            &CancelToken::new(),
-            &mut |_| {},
-        );
-        let user = |text: &str| IntentEntry::User(text.into());
-        let call = |text: &str| IntentEntry::Call {
-            tool: "echo".into(),
-            arguments: json!({ "text": text }).to_string(),
-        };
-        assert_eq!(
-            probe.seen,
-            [
-                vec![user("earlier ask"), user("echo twice"), call("one")],
-                vec![
-                    user("earlier ask"),
-                    user("echo twice"),
-                    call("one"),
-                    call("two")
-                ],
-            ]
-        );
-    }
-
-    #[test]
-    fn in_auto_mode_the_session_model_reviews_what_the_rules_leave_open() {
-        use crate::classifier::{ClassifyPrompt, ModelClassifier};
-        use crate::permissions::{AutoDenyPrompter, Mode, PermissionHooks, PermissionRules};
-
-        let echo = Arc::new(EchoTool::default());
-        let (mut agent, provider) = agent(
-            ScriptedProvider::new(vec![
-                tool_reply(
-                    vec![("1", "echo", json!({"text": "hi"}))],
-                    StopReason::ToolUse,
-                ),
-                text_reply("ALLOW\nechoing is what the user asked"),
-                tool_reply(
-                    vec![("2", "echo", json!({"text": "leak"}))],
-                    StopReason::ToolUse,
-                ),
-                text_reply("BLOCK\nnot part of the request"),
-                text_reply("done"),
-            ]),
-            registry_with(echo.clone()),
-        );
-        let rules = PermissionRules {
-            mode: Mode::Auto,
-            ..PermissionRules::default()
-        };
-        let mut hooks = PermissionHooks::new(rules, Box::new(AutoDenyPrompter::new("no one")))
-            .with_classifier(Box::new(ModelClassifier::new(
-                ClassifyPrompt::default(),
-                CancelToken::new(),
-            )));
-        collect(&mut agent, "echo hi", &mut hooks);
-
-        assert_eq!(*echo.executed.lock().unwrap(), ["1"]);
-        let seen = provider.seen_requests();
-        // The review is a one-message call carrying the user's words and the
-        // pending call, not the transcript.
-        let Message::User(review) = &seen[1][0] else {
-            panic!("the review is a user turn");
-        };
-        assert_eq!(seen[1].len(), 1);
-        assert!(review.plain_text().contains("[user]\necho hi"));
-        assert!(review
-            .plain_text()
-            .contains("[pending call] echo {\"text\":\"hi\"}"));
-        // The second review sees the first call but not its result.
-        let Message::User(second) = &seen[3][0] else {
-            panic!("the review is a user turn");
-        };
-        assert!(second
-            .plain_text()
-            .contains("[agent call] echo {\"text\":\"hi\"}"));
-        assert!(!second.plain_text().contains("echo: hi"));
-        // The block reached the model as the call's result.
-        let blocked = agent
-            .messages()
-            .iter()
-            .find_map(|m| match m {
-                Message::ToolResult(r) if r.tool_call_id == "2" => Some(r.plain_text()),
-                _ => None,
-            })
-            .unwrap();
-        assert!(blocked.contains("not part of the request"), "{blocked}");
-    }
-
-    /// Approves `echo` with the text "approved" and has no say otherwise.
-    struct Approver;
-
-    impl Hooks for Approver {
-        fn before_tool_call(&mut self, call: &ToolCall, _ctx: &ToolContext) -> ToolDecision {
-            if call.arguments["text"] == "approved" {
-                ToolDecision::Approve { arguments: None }
-            } else {
-                ToolDecision::Allow
-            }
-        }
-    }
-
-    #[test]
-    fn a_result_records_who_let_the_call_run() {
-        use crate::permissions::{
-            AutoDenyPrompter, DecidedBy, Mode, PermissionHooks, PermissionNote, PermissionRules,
-        };
-
-        let echo = Arc::new(EchoTool::default());
-        let (mut agent, _) = agent(
-            ScriptedProvider::new(vec![
-                tool_reply(
-                    vec![
-                        ("1", "echo", json!({"text": "approved"})),
-                        ("2", "echo", json!({"text": "other"})),
-                    ],
-                    StopReason::ToolUse,
-                ),
-                text_reply("done"),
-            ]),
-            registry_with(echo),
-        );
-        let rules = PermissionRules {
-            mode: Mode::Configured,
-            ..PermissionRules::default()
-        };
-        let permissions = PermissionHooks::new(rules, Box::new(AutoDenyPrompter::new("no one")));
-        let mut hooks = ChainedHooks::new(vec![Box::new(Approver), Box::new(permissions)]);
-        collect(&mut agent, "go", &mut hooks);
-        let notes: Vec<_> = agent
-            .messages()
-            .iter()
-            .filter_map(|m| match m {
-                Message::ToolResult(r) => {
-                    Some((r.tool_call_id.as_str(), r.permission.as_deref().cloned()))
-                }
-                _ => None,
-            })
-            .collect();
-        assert_eq!(
-            notes[0],
-            ("1", Some(PermissionNote::new(DecidedBy::Hook, true)))
-        );
-        // No one was there to ask: recorded as such, not as the user.
-        assert_eq!(
-            notes[1],
-            ("2", Some(PermissionNote::new(DecidedBy::Unattended, false)))
-        );
-    }
-
-    #[test]
-    fn a_delegated_loop_marks_its_prompts_as_the_other_agents() {
-        let echo = Arc::new(EchoTool::default());
-        let parent = IntentLog::new();
-        parent.push(IntentEntry::User("fix the build".into()));
-        let (agent, _) = agent(
-            ScriptedProvider::new(vec![
-                tool_reply(
-                    vec![("1", "echo", json!({"text": "x"}))],
-                    StopReason::ToolUse,
-                ),
-                text_reply("done"),
-            ]),
-            registry_with(echo),
-        );
-        let mut agent = agent.with_delegated_intent(IntentLog::delegated(&parent));
-        let mut probe = IntentProbe::default();
-        agent.run(
-            UserMessage::text("run tests"),
-            &mut probe,
-            &CancelToken::new(),
-            &mut |_| {},
-        );
-        assert_eq!(
-            probe.seen[0][..2],
-            [
-                IntentEntry::User("fix the build".into()),
-                IntentEntry::Delegated("run tests".into()),
-            ]
-        );
-    }
-
-    /// A command the user ran by hand joins the context without starting a
-    /// run, and the reviewer's log keeps the command alone — what it printed
-    /// came from outside and must not read as the user's intent.
-    #[test]
-    fn a_hand_run_command_enters_the_context_and_the_intent_as_the_command() {
-        let echo = Arc::new(EchoTool::default());
-        let (mut agent, provider) = agent(
-            ScriptedProvider::new(vec![
-                tool_reply(
-                    vec![("1", "echo", json!({"text": "x"}))],
-                    StopReason::ToolUse,
-                ),
-                text_reply("ok"),
-            ]),
-            registry_with(echo),
-        );
-        // One run first, so the reviewer's log is live and a later hand-run
-        // command is recorded as it happens.
-        let mut probe = IntentProbe::default();
-        agent.run(
-            UserMessage::text("publish it"),
-            &mut probe,
-            &CancelToken::new(),
-            &mut |_| {},
-        );
-
-        let output = "posted\nhttps://github.com/x/issues/1".to_string();
-        agent.append_context(Message::User(
-            UserMessage::text(output.clone()).with_ran("gh issue comment 59"),
-        ));
-
-        let intent = agent.intent().snapshot();
-        assert!(
-            intent.contains(&IntentEntry::Ran("gh issue comment 59".into())),
-            "{intent:?}"
-        );
-        assert!(
-            !intent
-                .iter()
-                .any(|e| matches!(e, IntentEntry::User(t) if t.contains("posted"))),
-            "the command's output must not enter the reviewer's log"
-        );
-
-        // The next request reads with the command and its output in view.
-        agent.run(
-            UserMessage::text("now close it"),
-            &mut NoHooks,
-            &CancelToken::new(),
-            &mut |_| {},
-        );
-        let requests = provider.seen_requests();
-        let last = requests.last().unwrap();
-        assert!(
-            last.iter().any(|m| matches!(
-                m,
-                Message::User(u) if u.plain_text() == output
-                    && u.ran.as_deref() == Some("gh issue comment 59")
-            )),
-            "the hand-run command and its output are not in the next request: {:?}",
-            roles(last)
-        );
-    }
-
-    /// A hand-run command added before any run reaches the reviewer's log
-    /// when the first run seeds it from the transcript.
-    #[test]
-    fn a_hand_run_command_before_the_first_run_is_seeded_into_the_intent() {
-        let (mut agent, _) = agent(
-            ScriptedProvider::new(vec![text_reply("ok")]),
-            registry_with(Arc::new(EchoTool::default())),
-        );
-        agent.append_context(Message::User(
-            UserMessage::text("nothing to see").with_ran("git status"),
-        ));
-        assert!(agent.intent().snapshot().is_empty(), "not seeded yet");
-        agent.run(
-            UserMessage::text("what changed?"),
-            &mut NoHooks,
-            &CancelToken::new(),
-            &mut |_| {},
-        );
-        assert_eq!(
-            agent.intent().snapshot()[0],
-            IntentEntry::Ran("git status".into())
-        );
-    }
-
-    /// `ran` is the user's own word, so it survives into a delegated loop's
-    /// log too — a subagent should see what the user ran.
-    #[test]
-    fn a_hand_run_command_carries_into_a_delegated_intent() {
-        let parent = IntentLog::new();
-        parent.push(IntentEntry::User("publish it".into()));
-        parent.push(IntentEntry::Ran("git push".into()));
-        parent.push(IntentEntry::Call {
-            tool: "shell".into(),
-            arguments: "{\"command\":\"ls\"}".into(),
-        });
-        let log = IntentLog::delegated(&parent);
-        assert_eq!(
-            log.snapshot(),
-            vec![
-                IntentEntry::User("publish it".into()),
-                IntentEntry::Ran("git push".into()),
-            ]
-        );
-    }
-
-    #[test]
-    fn text_only_prompt_is_one_turn() {
-        let (mut agent, provider) = agent(
-            ScriptedProvider::new(vec![text_reply("hello")]),
-            ToolRegistry::new(),
-        );
-        let events = collect(&mut agent, "hi", &mut NoHooks);
-
-        assert_eq!(roles(agent.messages()), vec!["user", "assistant"]);
-        assert_eq!(provider.seen_requests().len(), 1);
-        assert!(matches!(events.first(), Some(AgentEvent::AgentStart)));
-        assert!(matches!(events.last(), Some(AgentEvent::AgentEnd)));
-        assert_eq!(
-            events
-                .iter()
-                .filter(|e| matches!(e, AgentEvent::TurnStart))
-                .count(),
-            1
-        );
-        assert!(
-            events.contains(&AgentEvent::MessageUpdate(StreamEvent::TextDelta(
-                "hello".into()
-            )))
-        );
-    }
-
-    #[test]
-    fn the_model_call_announces_the_prompt_size() {
-        let (mut agent, _) = agent(
-            ScriptedProvider::new(vec![text_reply("hello")]),
-            ToolRegistry::new(),
-        );
-        // No usage reported yet: the estimate is the prompt's characters
-        // over four.
-        let events = collect(&mut agent, &"x".repeat(400), &mut NoHooks);
-        let starts: Vec<_> = events
-            .iter()
-            .filter_map(|e| match e {
-                AgentEvent::MessageStart { prompt_tokens } => Some(*prompt_tokens),
-                _ => None,
-            })
-            .collect();
-        assert_eq!(starts, vec![Some(100)]);
-    }
-
-    #[test]
-    fn the_judge_reports_a_verdict_and_leaves_the_transcript_alone() {
-        // A "not done" verdict, with the reason on the second line.
-        let (agent, provider) = agent(
-            ScriptedProvider::new(vec![text_reply("CONTINUE\nthe build still fails")]),
-            ToolRegistry::new(),
-        );
-        let mut events = Vec::new();
-        let verdict = agent
-            .judge("get the build green", &CancelToken::new(), &mut |e| {
-                events.push(e)
-            })
-            .expect("judge succeeds");
-        assert_eq!(
-            verdict,
-            GoalVerdict {
-                outcome: GoalOutcome::Continue,
-                reason: "the build still fails".into(),
-            }
-        );
-        // The call's stream comes first, for its live progress; the verdict
-        // closes it.
-        let (verdict_event, stream) = events.split_last().expect("events");
-        assert_eq!(
-            verdict_event,
-            &AgentEvent::GoalJudged {
-                outcome: GoalOutcome::Continue,
-                reason: "the build still fails".into(),
-                reply: "CONTINUE\nthe build still fails".into(),
-            }
-        );
-        assert!(stream
-            .iter()
-            .all(|e| matches!(e, AgentEvent::GoalJudgeUpdate(_))));
-        // The judge is a read-only call: the transcript is untouched, and the
-        // request carried only the appended verdict question.
-        assert!(agent.messages().is_empty());
-        let seen = provider.seen_requests();
-        assert_eq!(seen.len(), 1);
-        assert_eq!(roles(&seen[0]), vec!["user"]);
-    }
-
-    #[test]
-    fn a_done_verdict_ends_the_goal() {
-        let (agent, _provider) = agent(
-            ScriptedProvider::new(vec![text_reply("DONE: everything compiles and tests pass")]),
-            ToolRegistry::new(),
-        );
-        let verdict = agent
-            .judge("ship it", &CancelToken::new(), &mut |_| {})
-            .expect("judge succeeds");
-        assert_eq!(verdict.outcome, GoalOutcome::Done);
-        assert_eq!(verdict.reason, "everything compiles and tests pass");
-    }
-
-    #[test]
-    fn an_echoed_instruction_fails_the_check() {
-        let echo = "`DONE` if the goal is fully achieved";
-        let (agent, _provider) = agent(
-            ScriptedProvider::new(vec![text_reply(echo)]),
-            ToolRegistry::new(),
-        );
-        let mut events = Vec::new();
-        let error = agent
-            .judge("ship it", &CancelToken::new(), &mut |e| events.push(e))
-            .expect_err("no verdict");
-        assert!(error.contains("no verdict"), "{error}");
-        assert_eq!(
-            events.last(),
-            Some(&AgentEvent::GoalJudgeFailed {
-                error,
-                reply: echo.into(),
-            })
-        );
-    }
-
-    #[test]
-    fn tool_call_result_feeds_the_next_turn() {
-        let echo = Arc::new(EchoTool::default());
-        let (mut agent, provider) = agent(
-            ScriptedProvider::new(vec![
-                tool_reply(
-                    vec![("c1", "echo", json!({ "text": "ping" }))],
-                    StopReason::ToolUse,
-                ),
-                text_reply("done"),
-            ]),
-            registry_with(echo.clone()),
-        );
-        let events = collect(&mut agent, "go", &mut NoHooks);
-
-        assert_eq!(
-            roles(agent.messages()),
-            vec!["user", "assistant", "tool_result", "assistant"]
-        );
-        assert_eq!(*echo.executed.lock().unwrap(), vec!["c1"]);
-        let second_request = &provider.seen_requests()[1];
-        assert!(matches!(
-            &second_request[2],
-            Message::ToolResult(r) if r.plain_text() == "echo: ping" && !r.is_error
-        ));
-        assert!(events.iter().any(|e| matches!(
-            e,
-            AgentEvent::ToolExecutionUpdate { tool_call_id, update: ToolUpdate::Output(o) }
-                if tool_call_id == "c1" && o == "ping"
-        )));
-        assert_eq!(
-            events
-                .iter()
-                .filter(|e| matches!(e, AgentEvent::TurnEnd))
-                .count(),
-            2
-        );
-    }
-
-    #[test]
-    fn unknown_tool_returns_error_result_and_continues() {
-        let (mut agent, _) = agent(
-            ScriptedProvider::new(vec![
-                tool_reply(vec![("c1", "nope", json!({}))], StopReason::ToolUse),
-                text_reply("recovered"),
-            ]),
-            registry_with(Arc::new(EchoTool::default())),
-        );
-        collect(&mut agent, "go", &mut NoHooks);
-
-        let Message::ToolResult(result) = &agent.messages()[2] else {
-            panic!("expected tool result");
-        };
-        assert!(result.is_error);
-        assert!(result.plain_text().contains("Unknown tool `nope`"));
-        assert!(result.plain_text().contains("echo"));
-        assert_eq!(agent.messages().len(), 4);
-    }
-
-    /// The hooks judge a call knowing what its tool says of itself.
-    #[test]
-    fn hooks_see_the_traits_of_the_called_tool() {
-        struct Marked;
-        impl crate::Tool for Marked {
-            fn name(&self) -> &str {
-                "srv__look"
-            }
-            fn description(&self) -> &str {
-                "Look"
-            }
-            fn parameters(&self) -> Value {
-                json!({ "type": "object" })
-            }
-            fn traits(&self) -> crate::ToolTraits {
-                crate::ToolTraits {
-                    mcp: true,
-                    read_only: true,
-                    ..Default::default()
-                }
-            }
-            fn execute(
-                &self,
-                call: &ToolCall,
-                _ctx: &ToolContext,
-                _on_update: &mut dyn FnMut(ToolUpdate),
-                _cancel: &CancelToken,
-            ) -> ToolResultMessage {
-                ToolResultMessage::text(call, "seen")
-            }
-        }
-        struct Seen(Vec<crate::ToolTraits>);
-        impl Hooks for Seen {
-            fn before_tool_call(&mut self, _call: &ToolCall, ctx: &ToolContext) -> ToolDecision {
-                self.0.push(ctx.tool);
-                ToolDecision::Allow
-            }
-        }
-
-        let mut tools = registry_with(Arc::new(EchoTool::default()));
-        tools.insert(Arc::new(Marked));
-        let mut seen = Seen(Vec::new());
-        let ctx = ToolContext::new("/");
-        let cancel = CancelToken::new();
-        for name in ["srv__look", "echo"] {
-            let call = ToolCall {
-                id: "c".into(),
-                name: name.into(),
-                arguments: json!({}),
-                extra_content: None,
-            };
-            judge_tool_call(&tools, &call, &mut seen, &ctx, &cancel);
-        }
-        let marked = crate::ToolTraits {
-            mcp: true,
-            read_only: true,
-            ..Default::default()
-        };
-        assert_eq!(seen.0, [marked, crate::ToolTraits::default()]);
-    }
-
-    /// A call its tool's check refuses fails at once: no hook is asked, so
-    /// no prompt or reviewer waits on a call bound to fail.
-    #[test]
-    fn a_call_its_tool_refuses_skips_the_hooks() {
-        struct Picky;
-        impl crate::Tool for Picky {
-            fn name(&self) -> &str {
-                "picky"
-            }
-            fn description(&self) -> &str {
-                "Picky"
-            }
-            fn parameters(&self) -> Value {
-                json!({ "type": "object" })
-            }
-            fn check(&self, call: &ToolCall, _ctx: &ToolContext) -> Result<(), String> {
-                match call.arguments["what"].as_str() {
-                    Some("known") => Ok(()),
-                    other => Err(format!("no such thing: {other:?}")),
-                }
-            }
-            fn execute(
-                &self,
-                call: &ToolCall,
-                _ctx: &ToolContext,
-                _on_update: &mut dyn FnMut(ToolUpdate),
-                _cancel: &CancelToken,
-            ) -> ToolResultMessage {
-                ToolResultMessage::text(call, "done")
-            }
-        }
-        struct Asked(usize);
-        impl Hooks for Asked {
-            fn before_tool_call(&mut self, _call: &ToolCall, _ctx: &ToolContext) -> ToolDecision {
-                self.0 += 1;
-                ToolDecision::Allow
-            }
-        }
-
-        let mut tools = ToolRegistry::new();
-        tools.insert(Arc::new(Picky));
-        let call = |what: &str| ToolCall {
-            id: "c".into(),
-            name: "picky".into(),
-            arguments: json!({ "what": what }),
-            extra_content: None,
-        };
-        let mut asked = Asked(0);
-        let (ctx, cancel) = (ToolContext::new("/"), CancelToken::new());
-        let run = |what: &str, asked: &mut Asked| {
-            execute_tool(&tools, &call(what), asked, &ctx, &cancel, &mut |_| {})
-        };
-        let refused = run("unknown", &mut asked);
-        assert!(refused.is_error);
-        assert!(refused.plain_text().contains("no such thing"));
-        assert_eq!(asked.0, 0);
-        let done = run("known", &mut asked);
-        assert_eq!(done.plain_text(), "done");
-        assert_eq!(asked.0, 1);
-    }
-
-    #[test]
-    fn hook_can_block_a_tool_call() {
-        struct DenyEcho;
-        impl Hooks for DenyEcho {
-            fn before_tool_call(&mut self, call: &ToolCall, _ctx: &ToolContext) -> ToolDecision {
-                if call.name == "echo" {
-                    ToolDecision::Block {
-                        reason: "user denied".into(),
-                    }
-                } else {
-                    ToolDecision::Allow
-                }
-            }
-        }
-
-        let echo = Arc::new(EchoTool::default());
-        let (mut agent, _) = agent(
-            ScriptedProvider::new(vec![
-                tool_reply(
-                    vec![("c1", "echo", json!({ "text": "x" }))],
-                    StopReason::ToolUse,
-                ),
-                text_reply("ok"),
-            ]),
-            registry_with(echo.clone()),
-        );
-        collect(&mut agent, "go", &mut DenyEcho);
-
-        assert!(echo.executed.lock().unwrap().is_empty());
-        let Message::ToolResult(result) = &agent.messages()[2] else {
-            panic!("expected tool result");
-        };
-        assert!(result.is_error);
-        assert!(result.plain_text().contains("user denied"));
-    }
-
-    #[test]
-    fn length_stop_fails_tool_calls_without_running_them() {
-        let echo = Arc::new(EchoTool::default());
-        let (mut agent, _) = agent(
-            ScriptedProvider::new(vec![
-                tool_reply(
-                    vec![("c1", "echo", json!({ "text": "x" }))],
-                    StopReason::Length,
-                ),
-                text_reply("retry"),
-            ]),
-            registry_with(echo.clone()),
-        );
-        collect(&mut agent, "go", &mut NoHooks);
-
-        assert!(echo.executed.lock().unwrap().is_empty());
-        let Message::ToolResult(result) = &agent.messages()[2] else {
-            panic!("expected tool result");
-        };
-        assert!(result.is_error);
-        assert!(result.plain_text().contains("cut off"));
-    }
-
-    /// A reply whose reasoning goes round the same two thoughts.
-    fn looping_reply() -> AssistantMessage {
-        let head = "The table is only filled under the x86-ir verb, which matters here.\n";
-        let circle = "Actually, I should present the scope question to the owner first.\n\
-OK let me just start implementing and see what happens.\n";
-        AssistantMessage {
-            content: vec![
-                AssistantContent::Thinking {
-                    text: format!("{head}{}", circle.repeat(60)),
-                    signature: Some("sealed".into()),
-                    redacted: false,
-                },
-                AssistantContent::Text {
-                    text: "half an answer".into(),
-                },
-            ],
-            stop_reason: StopReason::Stop,
-            ..text_reply("")
-        }
-    }
-
-    #[test]
-    fn a_looping_reply_is_cut_and_tried_again_without_reasoning() {
-        let provider = Arc::new(ScriptedProvider::new(vec![
-            looping_reply(),
-            text_reply("I will ask the owner."),
-        ]));
-        let mut agent = Agent::new(
-            provider.clone(),
-            ToolRegistry::new(),
-            ModelSpec {
-                thinking: ThinkingLevel::High,
-                ..model()
-            },
-            PathBuf::from("."),
-        );
-        let events = collect(&mut agent, "go", &mut NoHooks);
-
-        assert_eq!(
-            roles(agent.messages()),
-            vec!["user", "assistant", "user", "assistant"]
-        );
-        // The cut reply keeps the reasoning before the circling, unsealed,
-        // and none of the answer; it is no failure.
-        let Message::Assistant(cut) = &agent.messages()[1] else {
-            panic!("expected the cut reply");
-        };
-        assert_eq!(cut.stop_reason, StopReason::Length);
-        assert_eq!(cut.plain_text(), "");
-        let [AssistantContent::Thinking {
-            text, signature, ..
-        }] = cut.content.as_slice()
-        else {
-            panic!("expected the kept reasoning alone: {:?}", cut.content);
-        };
-        assert!(text.starts_with("The table is only filled"));
-        assert!(text.matches("scope question").count() <= 2, "{text}");
-        assert!(signature.is_none());
-        // The nudge names what the model went round, and the next call is
-        // made without reasoning.
-        let Message::User(nudge) = &agent.messages()[2] else {
-            panic!("expected the nudge");
-        };
-        assert!(nudge.plain_text().contains("- Actually, I should present"));
-        assert_eq!(
-            *provider.thinking_seen.lock().unwrap(),
-            vec![ThinkingLevel::High, ThinkingLevel::Off]
-        );
-        assert!(events.iter().any(|e| matches!(
-            e,
-            AgentEvent::ThinkingLoop { retrying: true, report } if report.thoughts.len() == 2
-        )));
-        assert!(!events.iter().any(|e| matches!(
-            e,
-            AgentEvent::ThinkingLoop {
-                retrying: false,
-                ..
-            }
-        )));
-    }
-
-    #[test]
-    fn a_second_loop_stops_the_run() {
-        let (mut agent, _) = agent(
-            ScriptedProvider::new(vec![looping_reply(), looping_reply(), text_reply("never")]),
-            ToolRegistry::new(),
-        );
-        let events = collect(&mut agent, "go", &mut NoHooks);
-
-        assert_eq!(
-            roles(agent.messages()),
-            vec!["user", "assistant", "user", "assistant"]
-        );
-        assert!(events.iter().any(|e| matches!(
-            e,
-            AgentEvent::ThinkingLoop {
-                retrying: false,
-                ..
-            }
-        )));
-        assert!(matches!(events.last(), Some(AgentEvent::AgentEnd)));
-    }
-
-    #[test]
-    fn a_stop_by_the_user_is_no_loop() {
-        let mut provider = ScriptedProvider::new(vec![looping_reply()]);
-        provider.cancel_on_call = Some(0);
-        let (mut agent, _) = agent(provider, ToolRegistry::new());
-        let events = collect(&mut agent, "go", &mut NoHooks);
-        assert!(!events
-            .iter()
-            .any(|e| matches!(e, AgentEvent::ThinkingLoop { .. })));
-        assert_eq!(roles(agent.messages()), vec!["user", "assistant"]);
-    }
-
-    #[test]
-    fn provider_error_halts_the_run() {
-        let (mut agent, _) = agent(
-            ScriptedProvider::new(vec![AssistantMessage::failed(
-                "scripted",
-                "test",
-                StopReason::Error,
-                "boom",
-            )]),
-            ToolRegistry::new(),
-        );
-        let events = collect(&mut agent, "go", &mut NoHooks);
-
-        assert_eq!(roles(agent.messages()), vec!["user", "assistant"]);
-        assert!(matches!(events.last(), Some(AgentEvent::AgentEnd)));
-        let Message::Assistant(reply) = &agent.messages()[1] else {
-            panic!("expected assistant");
-        };
-        assert_eq!(reply.error_message.as_deref(), Some("boom"));
-    }
-
-    #[test]
-    fn retry_asks_again_without_the_failed_reply() {
-        let (mut agent, provider) = agent(
-            ScriptedProvider::new(vec![
-                AssistantMessage::failed("scripted", "test", StopReason::Error, "limit"),
-                text_reply("done"),
-            ]),
-            ToolRegistry::new(),
-        );
-        collect(&mut agent, "go", &mut NoHooks);
-        agent.retry(&mut NoHooks, &CancelToken::new(), &mut |_| {});
-
-        // The second call saw the request alone, not the failure after it.
-        assert_eq!(roles(&provider.seen_requests()[1]), vec!["user"]);
-        assert_eq!(roles(agent.messages()), vec!["user", "assistant"]);
-        let Message::Assistant(reply) = &agent.messages()[1] else {
-            panic!("expected assistant");
-        };
-        assert_eq!(reply.plain_text(), "done");
-    }
-
-    #[test]
-    fn retry_closes_the_calls_of_a_failed_reply_unrun() {
-        let echo = Arc::new(EchoTool::default());
-        let mut failed = tool_reply(
-            vec![("c1", "echo", json!({ "text": "x" }))],
-            StopReason::Error,
-        );
-        failed.error_message = Some("stream interrupted".into());
-        let (mut agent, _) = agent(
-            ScriptedProvider::new(vec![failed, text_reply("done")]),
-            registry_with(echo.clone()),
-        );
-        collect(&mut agent, "go", &mut NoHooks);
-        agent.retry(&mut NoHooks, &CancelToken::new(), &mut |_| {});
-
-        assert!(echo.executed.lock().unwrap().is_empty());
-        assert_eq!(
-            roles(agent.messages()),
-            vec!["user", "assistant", "tool_result", "assistant"]
-        );
-        let Message::ToolResult(result) = &agent.messages()[2] else {
-            panic!("expected tool result");
-        };
-        assert!(result.is_error);
-        assert!(result.plain_text().contains("Not run"));
-    }
-
-    #[test]
-    fn cancellation_during_stream_skips_tool_execution() {
-        let echo = Arc::new(EchoTool::default());
-        let mut provider = ScriptedProvider::new(vec![
-            tool_reply(
-                vec![("c1", "echo", json!({ "text": "x" }))],
-                StopReason::ToolUse,
-            ),
-            text_reply("never"),
-        ]);
-        provider.cancel_on_call = Some(0);
-        let (mut agent, provider) = agent(provider, registry_with(echo.clone()));
-        collect(&mut agent, "go", &mut NoHooks);
-
-        assert!(echo.executed.lock().unwrap().is_empty());
-        assert_eq!(provider.seen_requests().len(), 1);
-        let Message::ToolResult(result) = &agent.messages()[2] else {
-            panic!("expected tool result");
-        };
-        assert!(result.is_error);
-        assert!(result.plain_text().contains("cancelled"));
-    }
-
-    #[test]
-    fn steering_queued_mid_run_is_delivered_before_the_next_model_call() {
-        let echo = Arc::new(EchoTool::default());
-        let mut registry = ToolRegistry::new();
-        let provider = Arc::new(ScriptedProvider::new(vec![
-            tool_reply(
-                vec![("c1", "echo", json!({ "text": "x" }))],
-                StopReason::ToolUse,
-            ),
-            text_reply("adjusted"),
-        ]));
-        let mut agent = Agent::new(provider.clone(), registry.clone(), model(), "/tmp".into());
-        let steering_echo = Arc::new(EchoTool {
-            executed: Default::default(),
-            steer_on_execute: Some((agent.queues(), "actually, stop after this".into())),
-            pause_on_execute: None,
-        });
-        registry.insert(steering_echo);
-        *agent.tools_mut() = registry;
-        drop(echo);
-
-        let events = collect(&mut agent, "go", &mut NoHooks);
-
-        assert_eq!(
-            roles(agent.messages()),
-            vec!["user", "assistant", "tool_result", "user", "assistant"]
-        );
-        let second_request = &provider.seen_requests()[1];
-        assert!(matches!(
-            &second_request[3],
-            Message::User(u) if u.plain_text() == "actually, stop after this"
-        ));
-        assert!(events.contains(&AgentEvent::QueueUpdate {
-            steering: 0,
-            follow_up: 0
-        }));
-    }
-
-    #[test]
-    fn the_context_note_rides_on_each_request_but_stays_out_of_the_transcript() {
-        let mut registry = ToolRegistry::new();
-        registry.insert(Arc::new(EchoTool::default()));
-        let provider = Arc::new(ScriptedProvider::new(vec![
-            tool_reply(
-                vec![("c1", "echo", json!({ "text": "x" }))],
-                StopReason::ToolUse,
-            ),
-            text_reply("done"),
-        ]));
-        let calls = Arc::new(std::sync::atomic::AtomicUsize::new(0));
-        let counted = Arc::clone(&calls);
-        let mut agent = Agent::new(provider.clone(), registry, model(), "/tmp".into())
-            .with_session_id(Some("s1".into()))
-            .with_context_note(Arc::new(move |session| {
-                assert_eq!(session, Some("s1"));
-                let n = counted.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
-                Some(format!("note {n}"))
-            }));
-
-        collect(&mut agent, "go", &mut NoHooks);
-
-        let requests = provider.seen_requests();
-        let last_text = |messages: &[Message]| match messages.last() {
-            Some(Message::User(user)) => match user.content.last() {
-                Some(UserContent::Text { text }) => text.clone(),
-                _ => String::new(),
-            },
-            Some(Message::ToolResult(result)) => match result.content.last() {
-                Some(ToolResultContent::Text { text }) => text.clone(),
-                _ => String::new(),
-            },
-            _ => String::new(),
-        };
-        assert_eq!(
-            last_text(&requests[0]),
-            "<system-reminder>\nnote 0\n</system-reminder>"
-        );
-        assert_eq!(
-            last_text(&requests[1]),
-            "<system-reminder>\nnote 1\n</system-reminder>"
-        );
-        assert!(!format!("{:?}", agent.messages()).contains("system-reminder"));
-    }
-
-    #[test]
-    fn pause_stops_after_the_current_step_and_resume_continues() {
-        let mut registry = ToolRegistry::new();
-        let provider = Arc::new(ScriptedProvider::new(vec![
-            tool_reply(
-                vec![("c1", "echo", json!({ "text": "x" }))],
-                StopReason::ToolUse,
-            ),
-            text_reply("done after resume"),
-        ]));
-        let mut agent = Agent::new(provider.clone(), registry.clone(), model(), "/tmp".into());
-        let echo = Arc::new(EchoTool {
-            executed: Default::default(),
-            steer_on_execute: None,
-            pause_on_execute: Some(agent.queues()),
-        });
-        registry.insert(echo);
-        *agent.tools_mut() = registry;
-
-        // The tool asks to pause: the loop runs that step, then stops before the
-        // next model call, emitting Paused.
-        let events = collect(&mut agent, "go", &mut NoHooks);
-        assert!(events.contains(&AgentEvent::Paused));
-        assert_eq!(
-            roles(agent.messages()),
-            vec!["user", "assistant", "tool_result"]
-        );
-        assert_eq!(provider.seen_requests().len(), 1);
-
-        // Resuming continues on the existing transcript — the model is called
-        // again with no new user message — and finishes.
-        let mut resumed = Vec::new();
-        agent.resume(&mut NoHooks, &CancelToken::new(), &mut |e| resumed.push(e));
-        assert!(!resumed.contains(&AgentEvent::Paused));
-        assert_eq!(provider.seen_requests().len(), 2);
-        assert_eq!(
-            roles(agent.messages()),
-            vec!["user", "assistant", "tool_result", "assistant"]
-        );
-    }
-
-    /// A tool under a given name that logs its start and end; with a
-    /// meeting, it waits until that many calls have started, so calls run one
-    /// after another would never all meet.
-    struct ProbeTool {
-        name: &'static str,
-        log: Arc<std::sync::Mutex<Vec<String>>>,
-        /// The calls started so far, and how many must start to meet.
-        meeting: Option<(Arc<Meeting>, usize)>,
-    }
-
-    type Meeting = (std::sync::Mutex<usize>, std::sync::Condvar);
-
-    impl crate::Tool for ProbeTool {
-        fn name(&self) -> &str {
-            self.name
-        }
-        fn description(&self) -> &str {
-            "probe"
-        }
-        fn parameters(&self) -> serde_json::Value {
-            json!({ "type": "object" })
-        }
-        fn execute(
-            &self,
-            call: &ToolCall,
-            _ctx: &ToolContext,
-            on_update: &mut dyn FnMut(ToolUpdate),
-            _cancel: &CancelToken,
-        ) -> ToolResultMessage {
-            self.log.lock().unwrap().push(format!("start {}", call.id));
-            let mut met = true;
-            if let Some((meeting, expected)) = &self.meeting {
-                let (started, changed) = &**meeting;
-                let mut count = started.lock().unwrap();
-                *count += 1;
-                changed.notify_all();
-                let (count, timeout) = changed
-                    .wait_timeout_while(count, std::time::Duration::from_secs(5), |n| {
-                        *n < *expected
-                    })
-                    .unwrap();
-                met = !timeout.timed_out();
-                drop(count);
-            }
-            // The first call finishes last, so ends come out of order.
-            if call.id == "r1" {
-                std::thread::sleep(std::time::Duration::from_millis(50));
-            }
-            on_update(ToolUpdate::Output(format!("{} working", call.id)));
-            self.log.lock().unwrap().push(format!("end {}", call.id));
-            ToolResultMessage::text(call, if met { "met" } else { "alone" })
-        }
-    }
-
-    fn probes(meeting: usize) -> (ToolRegistry, Arc<std::sync::Mutex<Vec<String>>>) {
-        let log = Arc::new(std::sync::Mutex::new(Vec::new()));
-        let meet = Arc::new((std::sync::Mutex::new(0), std::sync::Condvar::new()));
-        let mut registry = ToolRegistry::new();
-        registry.insert(Arc::new(ProbeTool {
-            name: "read",
-            log: Arc::clone(&log),
-            meeting: Some((meet, meeting)),
-        }));
-        registry.insert(Arc::new(ProbeTool {
-            name: "edit",
-            log: Arc::clone(&log),
-            meeting: None,
-        }));
-        (registry, log)
-    }
-
-    fn results(agent: &Agent) -> Vec<(String, String)> {
-        agent
-            .messages()
-            .iter()
-            .filter_map(|m| match m {
-                Message::ToolResult(r) => Some((r.tool_call_id.clone(), r.plain_text())),
-                _ => None,
-            })
-            .collect()
-    }
-
-    /// Reads of one step run side by side: they all start before any
-    /// ends, each ends as it finishes, and their results keep the model's
-    /// order. A blocked one among them is answered in its place.
-    #[test]
-    fn calls_that_change_nothing_run_side_by_side() {
-        struct DenyR3;
-        impl Hooks for DenyR3 {
-            fn before_tool_call(&mut self, call: &ToolCall, _ctx: &ToolContext) -> ToolDecision {
-                if call.id == "r3" {
-                    ToolDecision::Block {
-                        reason: "denied".into(),
-                    }
-                } else {
-                    ToolDecision::Allow
-                }
-            }
-        }
-        let (registry, _) = probes(2);
-        let (mut agent, _) = agent(
-            ScriptedProvider::new(vec![
-                tool_reply(
-                    vec![
-                        ("r1", "read", json!({ "path": "a" })),
-                        ("r2", "read", json!({ "path": "b" })),
-                        ("r3", "read", json!({ "path": "c" })),
-                    ],
-                    StopReason::ToolUse,
-                ),
-                text_reply("done"),
-            ]),
-            registry,
-        );
-        let events = collect(&mut agent, "go", &mut DenyR3);
-        let results = results(&agent);
-        let ids: Vec<&str> = results.iter().map(|(id, _)| id.as_str()).collect();
-        assert_eq!(ids, ["r1", "r2", "r3"]);
-        assert_eq!(results[0].1, "met");
-        assert_eq!(results[1].1, "met");
-        assert!(results[2].1.contains("denied"));
-        // Ends come as calls finish: the slow first one last; its progress
-        // still reaches the panel.
-        let ends: Vec<&str> = events
-            .iter()
-            .filter_map(|e| match e {
-                AgentEvent::ToolExecutionEnd { result } => Some(result.tool_call_id.as_str()),
-                _ => None,
-            })
-            .collect();
-        assert_eq!(ends.last(), Some(&"r1"), "{ends:?}");
-        assert!(events.iter().any(|e| matches!(
-            e,
-            AgentEvent::ToolExecutionUpdate { tool_call_id, .. } if tool_call_id == "r1"
-        )));
-    }
-
-    /// A call that may change something runs alone: what comes before it
-    /// has ended when it starts, and what comes after starts once it ended.
-    #[test]
-    fn a_change_runs_alone_between_the_reads_around_it() {
-        let (registry, log) = probes(1);
-        let (mut agent, _) = agent(
-            ScriptedProvider::new(vec![
-                tool_reply(
-                    vec![
-                        ("r1", "read", json!({ "path": "a" })),
-                        ("e1", "edit", json!({ "path": "a" })),
-                        ("r2", "read", json!({ "path": "a" })),
-                    ],
-                    StopReason::ToolUse,
-                ),
-                text_reply("done"),
-            ]),
-            registry,
-        );
-        collect(&mut agent, "go", &mut NoHooks);
-        assert_eq!(
-            *log.lock().unwrap(),
-            ["start r1", "end r1", "start e1", "end e1", "start r2", "end r2"]
-        );
-    }
-
-    #[test]
-    fn what_runs_alongside_is_what_changes_nothing_and_asks_nothing() {
-        let tools = ToolRegistry::new();
-        let call = |name: &str, arguments| ToolCall {
-            id: "c".into(),
-            name: name.into(),
-            arguments,
-            extra_content: None,
-        };
-        for together in [
-            call("read", json!({ "path": "a" })),
-            call("fetch", json!({ "url": "https://x" })),
-            call("task", json!({ "agent": "a", "prompt": "p" })),
-            call("shell", json!({ "command": "rg foo src" })),
-        ] {
-            assert!(runs_alongside(&together, &tools), "{}", together.name);
-        }
-        for alone in [
-            call("edit", json!({})),
-            call("write", json!({})),
-            call("question", json!({})),
-            call("shell", json!({ "command": "cargo build" })),
-            call("mcp_tool", json!({})),
-        ] {
-            assert!(!runs_alongside(&alone, &tools), "{}", alone.name);
-        }
-    }
-
-    /// Two calls in one step, the first asking to pause: the pause stops
-    /// before the second instead of waiting out the whole step.
-    fn pausing_agent(
-        replies: Vec<AssistantMessage>,
-    ) -> (Agent, Arc<EchoTool>, Arc<ScriptedProvider>) {
-        let mut registry = ToolRegistry::new();
-        let provider = Arc::new(ScriptedProvider::new(replies));
-        let mut agent = Agent::new(provider.clone(), registry.clone(), model(), "/tmp".into());
-        let echo = Arc::new(EchoTool {
-            executed: Default::default(),
-            steer_on_execute: None,
-            pause_on_execute: Some(agent.queues()),
-        });
-        registry.insert(echo.clone());
-        *agent.tools_mut() = registry;
-        (agent, echo, provider)
-    }
-
-    fn two_calls() -> AssistantMessage {
-        tool_reply(
-            vec![
-                ("c1", "echo", json!({ "text": "a" })),
-                ("c2", "echo", json!({ "text": "b" })),
-            ],
-            StopReason::ToolUse,
-        )
-    }
-
-    #[test]
-    fn a_pause_stops_between_the_calls_of_a_step_and_resume_runs_the_rest() {
-        let (mut agent, echo, provider) =
-            pausing_agent(vec![two_calls(), text_reply("done after resume")]);
-        let events = collect(&mut agent, "go", &mut NoHooks);
-        assert!(events.contains(&AgentEvent::Paused));
-        // Only the first call ran; the second waits, unanswered.
-        assert_eq!(*echo.executed.lock().unwrap(), vec!["c1"]);
-        assert_eq!(
-            roles(agent.messages()),
-            vec!["user", "assistant", "tool_result"]
-        );
-
-        // Resuming runs the waiting call first, then asks the model.
-        let mut resumed = Vec::new();
-        agent.resume(&mut NoHooks, &CancelToken::new(), &mut |e| resumed.push(e));
-        assert_eq!(*echo.executed.lock().unwrap(), vec!["c1", "c2"]);
-        assert_eq!(provider.seen_requests().len(), 2);
-        assert_eq!(
-            roles(agent.messages()),
-            vec![
-                "user",
-                "assistant",
-                "tool_result",
-                "tool_result",
-                "assistant"
-            ]
-        );
-    }
-
-    #[test]
-    fn a_new_request_over_a_pause_answers_the_calls_it_left() {
-        let (mut agent, echo, provider) = pausing_agent(vec![two_calls(), text_reply("fresh")]);
-        collect(&mut agent, "go", &mut NoHooks);
-        // A new request instead of a resume: the waiting call is not run, but
-        // still gets a result, so the transcript stays valid.
-        collect(&mut agent, "something else", &mut NoHooks);
-        assert_eq!(*echo.executed.lock().unwrap(), vec!["c1"]);
-        let seen = provider.seen_requests();
-        assert_eq!(
-            roles(&seen[1]),
-            vec!["user", "assistant", "tool_result", "tool_result", "user"]
-        );
-        assert!(agent.messages().iter().any(|m| matches!(
-            m,
-            Message::ToolResult(r) if r.tool_call_id == "c2" && r.is_error
-        )));
-    }
-
-    #[test]
-    fn one_at_a_time_delivers_a_single_steering_message_per_turn() {
-        let (mut agent, provider) = agent(
-            ScriptedProvider::new(vec![
-                text_reply("first"),
-                text_reply("second"),
-                text_reply("third"),
-            ]),
-            ToolRegistry::new(),
-        );
-        agent.set_config(AgentConfig {
-            steering_mode: QueueMode::OneAtATime,
-            follow_up_mode: QueueMode::OneAtATime,
-        });
-        agent.queues().steer(UserMessage::text("s1"));
-        agent.queues().steer(UserMessage::text("s2"));
-
-        collect(&mut agent, "go", &mut NoHooks);
-
-        // Prompt + s1 share the first turn (steering is polled before the
-        // first call), s2 gets its own turn, then nothing is left.
-        let seen = provider.seen_requests();
-        assert_eq!(seen.len(), 2);
-        assert_eq!(roles(&seen[0]), vec!["user", "user"]);
-        assert_eq!(roles(&seen[1]), vec!["user", "user", "assistant", "user"]);
-        assert_eq!(agent.queues().lens(), (0, 0));
-    }
-
-    #[test]
-    fn queued_messages_arrive_merged_by_default() {
-        let (mut agent, provider) = agent(
-            ScriptedProvider::new(vec![text_reply("first")]),
-            ToolRegistry::new(),
-        );
-        agent.queues().steer(UserMessage::text("fix the test"));
-        agent.queues().steer(UserMessage::text("and the docs"));
-
-        collect(&mut agent, "go", &mut NoHooks);
-
-        // The prompt, then both queued messages as one.
-        let seen = provider.seen_requests();
-        assert_eq!(roles(&seen[0]), vec!["user", "user"]);
-        let Message::User(merged) = &seen[0][1] else {
-            panic!("a user message");
-        };
-        assert_eq!(merged.plain_text(), "fix the test\n\nand the docs");
-    }
-
-    #[test]
-    fn all_mode_drains_every_steering_message_at_once() {
-        let (mut agent, provider) = agent(
-            ScriptedProvider::new(vec![text_reply("first")]),
-            ToolRegistry::new(),
-        );
-        agent.set_config(AgentConfig {
-            steering_mode: QueueMode::All,
-            follow_up_mode: QueueMode::All,
-        });
-        agent.queues().steer(UserMessage::text("s1"));
-        agent.queues().steer(UserMessage::text("s2"));
-
-        collect(&mut agent, "go", &mut NoHooks);
-
-        let seen = provider.seen_requests();
-        assert_eq!(seen.len(), 1);
-        assert_eq!(roles(&seen[0]), vec!["user", "user", "user"]);
-    }
-
-    #[test]
-    fn follow_up_runs_only_after_the_agent_would_stop() {
-        let echo = Arc::new(EchoTool::default());
-        let (mut agent, provider) = agent(
-            ScriptedProvider::new(vec![
-                tool_reply(
-                    vec![("c1", "echo", json!({ "text": "x" }))],
-                    StopReason::ToolUse,
-                ),
-                text_reply("finished task one"),
-                text_reply("finished task two"),
-            ]),
-            registry_with(echo),
-        );
-        agent.queues().follow_up(UserMessage::text("now task two"));
-
-        let events = collect(&mut agent, "task one", &mut NoHooks);
-
-        let seen = provider.seen_requests();
-        assert_eq!(seen.len(), 3);
-        // The follow-up is absent while tool calls are still being served.
-        assert_eq!(roles(&seen[1]), vec!["user", "assistant", "tool_result"]);
-        assert!(matches!(
-            seen[2].last(),
-            Some(Message::User(u)) if u.plain_text() == "now task two"
-        ));
-        assert_eq!(
-            events
-                .iter()
-                .filter(|e| matches!(e, AgentEvent::AgentEnd))
-                .count(),
-            1
-        );
-    }
-
-    #[test]
-    fn should_stop_after_turn_ends_the_run_early() {
-        struct StopAfterFirst;
-        impl Hooks for StopAfterFirst {
-            fn should_stop_after_turn(&mut self, _message: &AssistantMessage) -> bool {
-                true
-            }
-        }
-
-        let (mut agent, provider) = agent(
-            ScriptedProvider::new(vec![
-                tool_reply(
-                    vec![("c1", "echo", json!({ "text": "x" }))],
-                    StopReason::ToolUse,
-                ),
-                text_reply("unreachable"),
-            ]),
-            registry_with(Arc::new(EchoTool::default())),
-        );
-        collect(&mut agent, "go", &mut StopAfterFirst);
-
-        assert_eq!(provider.seen_requests().len(), 1);
-        assert_eq!(
-            roles(agent.messages()),
-            vec!["user", "assistant", "tool_result"]
-        );
-    }
-
-    #[test]
-    fn a_refused_summary_falls_back_to_cutting_the_context_down() {
-        let (mut agent, provider) = agent(
-            ScriptedProvider::new(vec![
-                text_reply("first answer"),
-                // The summary call goes on with the work instead.
-                tool_reply(
-                    vec![("c1", "shell", json!({ "command": "ls" }))],
-                    StopReason::ToolUse,
-                ),
-                text_reply("second answer"),
-            ]),
-            ToolRegistry::new(),
-        );
-        agent.set_model(ModelSpec {
-            context_window: 200,
-            ..model()
-        });
-        agent.set_compaction(CompactionPolicy {
-            reserve_tokens: 8092,
-            keep_recent_tokens: 1,
-            ..Default::default()
-        });
-        collect(&mut agent, &"x".repeat(1000), &mut NoHooks);
-        let events = collect(&mut agent, "next", &mut NoHooks);
-
-        assert!(events.iter().any(|e| matches!(
-            e,
-            AgentEvent::CompactionFailed { error, .. } if error.contains("called a tool")
-        )));
-        let Some(AgentEvent::Fitted {
-            reason,
-            budget,
-            steps,
-            ..
-        }) = events
-            .iter()
-            .find(|e| matches!(e, AgentEvent::Fitted { .. }))
-        else {
-            panic!("no fitting")
-        };
-        assert_eq!(*reason, CompactionReason::Threshold);
-        assert_eq!(*budget, chars_for_tokens(100));
-        assert_eq!(steps.last().map(|(step, _)| *step), Some(FitStep::Oldest));
-        // The turn went on with the context cut down: the long prompt gave
-        // way to a note, the answer and the new request stayed.
-        let seen = provider.seen_requests();
-        assert_eq!(seen.len(), 3);
-        assert!(matches!(
-            &seen[2][0],
-            Message::User(u) if u.plain_text().contains("earlier messages were left out")
-        ));
-        assert!(matches!(
-            seen[2].last(),
-            Some(Message::User(u)) if u.plain_text() == "next"
-        ));
-    }
-
-    #[test]
-    fn what_is_summarised_is_cut_down_to_fit_the_window() {
-        let (mut agent, provider) = agent(
-            ScriptedProvider::new(vec![text_reply(
-                "SUMMARY OF EARLIER WORK: the files were read and the plan made.",
-            )]),
-            ToolRegistry::new(),
-        );
-        // 8 192 tokens, a 2 048 reserve: 15 360 characters of room.
-        let read = ToolCall {
-            id: "r1".into(),
-            name: "read".into(),
-            arguments: json!({ "path": "big.rs" }),
-            extra_content: None,
-        };
-        let mut agent = {
-            agent.set_compaction(CompactionPolicy {
-                reserve_tokens: 2048,
-                keep_recent_tokens: 10,
-                ..Default::default()
-            });
-            agent.with_messages(vec![
-                Message::User(UserMessage::text("read big.rs")),
-                Message::Assistant(tool_reply(
-                    vec![("r1", "read", read.arguments.clone())],
-                    StopReason::ToolUse,
-                )),
-                Message::ToolResult(ToolResultMessage::text(&read, "b".repeat(40_000))),
-                Message::Assistant(text_reply("Read it.")),
-                Message::User(UserMessage::text("go on")),
-            ])
-        };
-        let mut events = Vec::new();
-        agent
-            .compact(
-                CompactionReason::Threshold,
-                None,
-                &CancelToken::new(),
-                &mut |e| events.push(e),
-            )
-            .unwrap();
-        let sent = &provider.seen_requests()[0];
-        let Message::ToolResult(output) = &sent[2] else {
-            panic!("{sent:?}")
-        };
-        assert!(output
-            .plain_text()
-            .contains("40000 characters of output left out"));
-        let Some(AgentEvent::Compacted { call, .. }) = events
-            .iter()
-            .find(|e| matches!(e, AgentEvent::Compacted { .. }))
-        else {
-            panic!("no compaction")
-        };
-        assert_eq!(
-            call.input_cut.first().map(|(s, _)| *s),
-            Some(FitStep::ReadOutputs)
-        );
-    }
-
-    #[test]
-    fn threshold_compaction_runs_before_the_model_call() {
-        let (mut agent, provider) = agent(
-            ScriptedProvider::new(vec![
-                text_reply("first answer"),
-                text_reply(
-                    "SUMMARY OF EARLIER WORK: the user sent a long prompt and got an answer.",
-                ),
-                text_reply("second answer"),
-            ]),
-            ToolRegistry::new(),
-        );
-        // A 200-token window with the reserve capped at a quarter leaves a
-        // 150-token threshold; the 1 000-char prompt (~250 tokens) crosses it
-        // on the second run.
-        agent.set_model(ModelSpec {
-            context_window: 200,
-            ..model()
-        });
-        agent.set_compaction(CompactionPolicy {
-            reserve_tokens: 8092,
-            keep_recent_tokens: 1,
-            ..Default::default()
-        });
-        let long_prompt = "x".repeat(1000);
-        collect(&mut agent, &long_prompt, &mut NoHooks);
-        let events = collect(&mut agent, "next", &mut NoHooks);
-
-        assert!(events.iter().any(|e| matches!(
-            e,
-            AgentEvent::CompactionStart {
-                reason: CompactionReason::Threshold,
-                ..
-            }
-        )));
-        assert!(events.iter().any(|e| matches!(
-            e,
-            AgentEvent::Compacted { summary, kept: 1, .. } if summary.starts_with("SUMMARY OF EARLIER WORK")
-        )));
-        let seen = provider.seen_requests();
-        assert_eq!(seen.len(), 3);
-        // The summary call ends with the summary request and carries no tail.
-        assert!(matches!(
-            seen[1].last(),
-            Some(Message::User(u)) if u.plain_text() == CompactionPrompts::default().request
-        ));
-        // The new prompt is already in the transcript and is the kept tail,
-        // so the summarised part is the first exchange.
-        assert_eq!(roles(&seen[1]), vec!["user", "assistant", "user"]);
-        // The real call starts from the summary and keeps the new prompt.
-        assert!(matches!(
-            &seen[2][0],
-            Message::User(u) if u.plain_text().starts_with("Summary of the earlier conversation")
-        ));
-        assert_eq!(roles(&seen[2]), vec!["user", "user"]);
-        assert_eq!(roles(agent.messages()), vec!["user", "user", "assistant"]);
-    }
-
-    #[test]
-    fn overflow_error_compacts_and_retries_once() {
-        let (agent, provider) = agent(
-            ScriptedProvider::new(vec![
-                AssistantMessage::failed(
-                    "scripted",
-                    "test",
-                    StopReason::Error,
-                    "HTTP 400: maximum context length exceeded",
-                ),
-                text_reply("SUMMARY: the old question was answered; the new question is pending."),
-                text_reply("recovered"),
-            ]),
-            ToolRegistry::new(),
-        );
-        let mut agent = agent.with_messages(vec![
-            Message::User(UserMessage::text("old question")),
-            Message::Assistant(text_reply("old answer")),
-        ]);
-        let events = collect(&mut agent, "new question", &mut NoHooks);
-
-        assert!(events.iter().any(|e| matches!(
-            e,
-            AgentEvent::CompactionStart {
-                reason: CompactionReason::Overflow,
-                ..
-            }
-        )));
-        assert_eq!(provider.seen_requests().len(), 3);
-        let Message::Assistant(last) = agent.messages().last().unwrap() else {
-            panic!("expected assistant");
-        };
-        assert_eq!(last.plain_text(), "recovered");
-        assert!(
-            agent.messages().iter().all(|m| !matches!(
-                m,
-                Message::Assistant(a) if a.stop_reason == StopReason::Error
-            )),
-            "the failed reply never entered the transcript"
-        );
-    }
-
-    #[test]
-    fn a_refused_summary_call_reports_how_it_went_and_what_it_said() {
-        // The model goes on with the work instead of summarising: a line of
-        // narration and a call, as in a session where this slipped through.
-        let mut went_on = tool_reply(
-            vec![("c1", "shell", json!({ "command": "rg emit_fn" }))],
-            StopReason::ToolUse,
-        );
-        went_on.content.insert(
-            0,
-            AssistantContent::Text {
-                text: "Found it:".into(),
-            },
-        );
-        went_on
-            .content
-            .insert(0, AssistantContent::thinking("where is the loop"));
-        let (agent, _) = agent(ScriptedProvider::new(vec![went_on]), ToolRegistry::new());
-        let mut agent = agent.with_messages(vec![
-            Message::User(UserMessage::text("a")),
-            Message::Assistant(text_reply("b")),
-        ]);
-        let mut events = Vec::new();
-        let result = agent.compact(
-            CompactionReason::Threshold,
-            None,
-            &CancelToken::new(),
-            &mut |e| events.push(e),
-        );
-        assert!(result.is_err());
-        let Some(AgentEvent::CompactionFailed { call, reply, .. }) = events
-            .into_iter()
-            .find(|e| matches!(e, AgentEvent::CompactionFailed { .. }))
-        else {
-            panic!("no failure reported");
-        };
-        let call = call.expect("a call was made");
-        assert_eq!(call.reason, CompactionReason::Threshold);
-        assert_eq!(call.stop_reason, StopReason::ToolUse);
-        assert_eq!(call.tool_calls, vec!["shell".to_string()]);
-        assert_eq!(call.thinking_chars, "where is the loop".len());
-        assert_eq!(reply, "Found it:");
-        assert_eq!(roles(agent.messages()), vec!["user", "assistant"]);
-    }
-
-    #[test]
-    fn failed_compaction_leaves_the_transcript_alone() {
-        let (agent, _) = agent(
-            ScriptedProvider::new(vec![AssistantMessage::failed(
-                "scripted",
-                "test",
-                StopReason::Error,
-                "boom",
-            )]),
-            ToolRegistry::new(),
-        );
-        let mut agent = agent.with_messages(vec![
-            Message::User(UserMessage::text("a")),
-            Message::Assistant(text_reply("b")),
-        ]);
-        let mut events = Vec::new();
-        let result = agent.compact(
-            CompactionReason::Manual,
-            None,
-            &CancelToken::new(),
-            &mut |e| events.push(e),
-        );
-        assert!(result.is_err());
-        assert!(events
-            .iter()
-            .any(|e| matches!(e, AgentEvent::CompactionFailed { .. })));
-        assert_eq!(roles(agent.messages()), vec!["user", "assistant"]);
-
-        let mut empty = Agent::new(
-            Arc::new(ScriptedProvider::default()),
-            ToolRegistry::new(),
-            model(),
-            PathBuf::from("/tmp"),
-        );
-        assert!(empty
-            .compact(
-                CompactionReason::Manual,
-                None,
-                &CancelToken::new(),
-                &mut |_| {}
-            )
-            .is_err());
-    }
-
-    #[test]
-    fn compaction_streams_its_progress_and_reports_the_new_size() {
-        let (agent, _) = agent(
-            ScriptedProvider::new(vec![text_reply(
-                "SUMMARY: the first question was asked and answered in full.",
-            )]),
-            ToolRegistry::new(),
-        );
-        let mut answered = text_reply("second answer");
-        answered.usage = Usage {
-            input: 50_000,
-            ..Usage::default()
-        };
-        let mut agent = agent.with_messages(vec![
-            Message::User(UserMessage::text("first question")),
-            Message::Assistant(text_reply("first answer")),
-            Message::User(UserMessage::text("second question")),
-            Message::Assistant(answered),
-        ]);
-        let mut events = Vec::new();
-        agent
-            .compact(
-                CompactionReason::Manual,
-                None,
-                &CancelToken::new(),
-                &mut |e| events.push(e),
-            )
-            .unwrap();
-
-        assert!(events.iter().any(|e| matches!(
-            e,
-            AgentEvent::CompactionStart { prompt_tokens, .. } if *prompt_tokens > 0
-        )));
-        assert!(events.iter().any(|e| matches!(
-            e,
-            AgentEvent::CompactionUpdate(StreamEvent::TextDelta(text)) if text.starts_with("SUMMARY")
-        )));
-        // The kept reply's usage measured the old context: the new size is
-        // the estimate of the summary and the tail, not that figure.
-        let after = events.iter().find_map(|e| match e {
-            AgentEvent::Compacted { tokens_after, .. } => Some(*tokens_after),
-            _ => None,
-        });
-        assert!(after.is_some_and(|tokens| tokens > 0 && tokens < 1_000));
-        assert_eq!(context_tokens(agent.messages()), after.unwrap());
-    }
-
-    #[test]
-    fn clear_queue_returns_pending_messages() {
-        let queues = QueueHandle::default();
-        queues.steer(UserMessage::text("a"));
-        queues.follow_up(UserMessage::text("b"));
-        queues.follow_up(UserMessage::text("c"));
-        assert!(queues.has_pending());
-
-        let (steering, follow_up) = queues.clear();
-        assert_eq!(steering.len(), 1);
-        assert_eq!(follow_up.len(), 2);
-        assert!(!queues.has_pending());
-    }
-    #[test]
-    fn chained_hooks_thread_replacements_and_stop_at_a_verdict() {
-        struct Rewriter;
-        impl Hooks for Rewriter {
-            fn before_tool_call(&mut self, call: &ToolCall, _ctx: &ToolContext) -> ToolDecision {
-                ToolDecision::Replace {
-                    arguments: serde_json::json!({ "command": format!("{} --dry-run", call.arguments["command"].as_str().unwrap()) }),
-                }
-            }
-            fn after_tool_call(
-                &mut self,
-                _call: &ToolCall,
-                mut result: ToolResultMessage,
-            ) -> ToolResultMessage {
-                result.content.push(crate::ToolResultContent::Text {
-                    text: " +rewriter".into(),
-                });
-                result
-            }
-        }
-        struct Judge(Vec<String>);
-        impl Hooks for Judge {
-            fn before_tool_call(&mut self, call: &ToolCall, _ctx: &ToolContext) -> ToolDecision {
-                let command = call.arguments["command"].as_str().unwrap().to_string();
-                self.0.push(command.clone());
-                if command.contains("rm") {
-                    ToolDecision::Block {
-                        reason: "no rm".into(),
-                    }
-                } else if command.contains("ls") {
-                    ToolDecision::Approve { arguments: None }
-                } else {
-                    ToolDecision::Allow
-                }
-            }
-            fn should_stop_after_turn(&mut self, _message: &AssistantMessage) -> bool {
-                true
-            }
-        }
-        struct Never;
-        impl Hooks for Never {
-            fn before_tool_call(&mut self, _call: &ToolCall, _ctx: &ToolContext) -> ToolDecision {
-                panic!("a verdict must stop the chain");
-            }
-        }
-        let call = |command: &str| ToolCall {
-            id: "c".into(),
-            name: "shell".into(),
-            arguments: serde_json::json!({ "command": command }),
-            extra_content: None,
-        };
-        let ctx = ToolContext::new(PathBuf::from("/p"));
-
-        // Replace flows into the next hook and out of the chain.
-        let mut chain = ChainedHooks::new(vec![Box::new(Rewriter), Box::new(Judge(vec![]))]);
-        assert_eq!(
-            chain.before_tool_call(&call("cargo build"), &ctx),
-            ToolDecision::Replace {
-                arguments: serde_json::json!({ "command": "cargo build --dry-run" })
-            }
-        );
-        // Approve keeps the rewritten arguments and skips the rest.
-        let mut chain = ChainedHooks::new(vec![
-            Box::new(Rewriter),
-            Box::new(Judge(vec![])),
-            Box::new(Never),
-        ]);
-        assert_eq!(
-            chain.before_tool_call(&call("ls"), &ctx),
-            ToolDecision::Approve {
-                arguments: Some(serde_json::json!({ "command": "ls --dry-run" }))
-            }
-        );
-        assert!(matches!(
-            chain.before_tool_call(&call("rm x"), &ctx),
-            ToolDecision::Block { .. }
-        ));
-        let result =
-            chain.after_tool_call(&call("ls"), ToolResultMessage::text(&call("ls"), "out"));
-        assert_eq!(result.plain_text(), "out +rewriter");
-        assert!(chain.should_stop_after_turn(&text_reply("x")));
-        let mut plain = ChainedHooks::new(vec![Box::new(NoHooks)]);
-        assert_eq!(
-            plain.before_tool_call(&call("x"), &ctx),
-            ToolDecision::Allow
-        );
-        assert!(!plain.should_stop_after_turn(&text_reply("x")));
-    }
-}
+mod tests;

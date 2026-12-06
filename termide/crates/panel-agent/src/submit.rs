@@ -8,7 +8,7 @@ use std::time::{Duration, Instant};
 
 use termide_agent_core::{
     AgentCommand, CancelToken, CommandScript, Decision, DefinitionProblem, GoalOutcome, Message,
-    PromptError, Session, SkillInfo, Timing, UserMessage,
+    Mode, PromptError, Session, SkillInfo, Timing, UserMessage,
 };
 use termide_core::{Panel, PanelEvent};
 use termide_ui::ChoiceForm;
@@ -16,12 +16,12 @@ use termide_ui::ChoiceForm;
 use crate::pending::Pending;
 use crate::session_ops::discard;
 use crate::{
-    millis, now_hms, slash, transcript, unfinished, Activity, AgentPanel, GoalTask, Item, LoopTask,
-    NoticeKind, Phase, BUILTIN_COMMANDS, CLEAR_COMMAND, COMPACT_COMMAND, CONTINUE_COMMAND,
-    FORK_COMMAND, GOAL_COMMAND, GOAL_IDLE_TURNS, GOAL_JUDGE_BUSY_DELAY, GOAL_JUDGE_RETRIES,
-    GOAL_JUDGE_RETRY_DELAY, HANDOFF_COMMAND, LOOP_COMMAND, LOOP_MAX_ITERATIONS, MCP_COMMAND,
-    NAME_COMMAND, NEW_COMMAND, PAUSE_COMMAND, PROMPT_COMMAND, RENAME_ACTION, RENAME_COMMAND,
-    SHOW_PROMPT_ACTION, TRUST_COMMAND, UNDO_COMMAND, USAGE_COMMAND,
+    builtin_names, millis, now_hms, slash, transcript, unfinished, Activity, AgentPanel, GoalTask,
+    Item, LoopTask, NoticeKind, Phase, BUILTINS, CHANGES_COMMAND, CLEAR_COMMAND, COMPACT_COMMAND,
+    CONTINUE_COMMAND, FORK_COMMAND, GOAL_COMMAND, GOAL_IDLE_TURNS, GOAL_JUDGE_BUSY_DELAY,
+    GOAL_JUDGE_RETRIES, GOAL_JUDGE_RETRY_DELAY, HANDOFF_COMMAND, LOOP_COMMAND, LOOP_MAX_ITERATIONS,
+    MCP_COMMAND, NAME_COMMAND, NEW_COMMAND, PAUSE_COMMAND, PROMPT_COMMAND, RENAME_ACTION,
+    RENAME_COMMAND, SHOW_PROMPT_ACTION, TRUST_COMMAND, UNDO_COMMAND, USAGE_COMMAND,
 };
 
 /// The opening of [`goal_continuation`], to tell its turns in the transcript.
@@ -57,14 +57,7 @@ pub(crate) fn parse_loop_args(args: &str) -> (Option<Duration>, &str) {
 
 /// Parse a duration like `30s`, `5m`, `2h`, or a bare count of seconds.
 pub(crate) fn parse_duration(token: &str) -> Option<Duration> {
-    let (digits, unit) = match token.chars().last() {
-        Some('s') => (&token[..token.len() - 1], 1),
-        Some('m') => (&token[..token.len() - 1], 60),
-        Some('h') => (&token[..token.len() - 1], 3600),
-        _ => (token, 1),
-    };
-    let n: u64 = digits.parse().ok()?;
-    (n > 0).then(|| Duration::from_secs(n * unit))
+    termide_agent_core::parse_interval(token)
 }
 
 /// `/<name> args` at the start of a message: the command name and the
@@ -128,16 +121,16 @@ impl AgentPanel {
                 self.clear_input();
                 return self.ask_undo();
             }
+            Some((CHANGES_COMMAND, _)) => {
+                self.clear_input();
+                return self.open_review();
+            }
             Some((COMPACT_COMMAND, _)) if agent_compacts => text.clone(),
             Some((COMPACT_COMMAND, focus)) => {
                 // Built in: summarise the older part of the session now.
                 let focus = (!focus.is_empty()).then(|| focus.to_string());
-                match self.runtime.compact(focus) {
-                    Ok(()) => self.clear_input(),
-                    Err(PromptError::Busy) => {
-                        self.notice(termide_i18n::t().agent_notice_busy(), NoticeKind::Warn)
-                    }
-                    Err(error) => self.notice(error.to_string(), NoticeKind::Warn),
+                if self.compact_now(focus) {
+                    self.clear_input();
                 }
                 return vec![PanelEvent::NeedsRedraw];
             }
@@ -148,9 +141,10 @@ impl AgentPanel {
                 self.switch_session(None);
                 return vec![PanelEvent::NeedsRedraw];
             }
-            Some((FORK_COMMAND, _)) => {
+            Some((FORK_COMMAND, focus)) => {
+                // With a focus, the copy is compacted on it once it opens.
                 self.clear_input();
-                return self.ask_fork_session();
+                return self.ask_fork_session((!focus.is_empty()).then(|| focus.to_string()));
             }
             Some((CLEAR_COMMAND, _)) => {
                 // Like `/new`, but the current session is deleted rather than
@@ -232,6 +226,7 @@ impl AgentPanel {
                     return vec![PanelEvent::NeedsRedraw];
                 }
                 let (interval, prompt) = parse_loop_args(args);
+                let (prompt, until) = termide_agent_core::split_until(prompt);
                 if prompt.is_empty() {
                     self.notice(
                         termide_i18n::t().agent_notice_loop_usage(),
@@ -239,23 +234,7 @@ impl AgentPanel {
                     );
                     return vec![PanelEvent::NeedsRedraw];
                 }
-                let t = termide_i18n::t();
-                self.notice(
-                    match interval {
-                        Some(d) => t.agent_notice_looping_every_fmt(&termide_i18n::duration(d)),
-                        None => t.agent_notice_looping().to_string(),
-                    },
-                    NoticeKind::Info,
-                );
-                self.loop_task = Some(LoopTask {
-                    prompt: prompt.to_string(),
-                    interval,
-                    next_at: None,
-                    due_ms: None,
-                    iterations: 0,
-                    started: Instant::now(),
-                });
-                return self.loop_step();
+                return self.start_loop(prompt.to_string(), interval, until.map(str::to_string));
             }
             Some((GOAL_COMMAND, args)) => {
                 self.clear_input();
@@ -330,27 +309,12 @@ impl AgentPanel {
                     names.extend(self.agent_commands().into_iter().map(|c| c.name));
                     names.extend(self.catalog.commands().into_iter().map(|c| c.name));
                     names.extend(self.slash_skills().into_iter().map(|(name, _)| name));
-                    names.push(COMPACT_COMMAND.to_string());
-                    if self.session_dir.is_some() {
-                        names.push(NEW_COMMAND.to_string());
-                        names.push(FORK_COMMAND.to_string());
-                        names.push(CLEAR_COMMAND.to_string());
-                        names.push(RENAME_COMMAND.to_string());
-                        names.push(NAME_COMMAND.to_string());
-                    }
-                    if self.is_busy() {
-                        names.push(PAUSE_COMMAND.to_string());
-                    }
-                    if self.paused || self.pause_requested {
-                        names.push(CONTINUE_COMMAND.to_string());
-                    }
-                    names.push(LOOP_COMMAND.to_string());
-                    names.push(GOAL_COMMAND.to_string());
-                    names.push(HANDOFF_COMMAND.to_string());
-                    names.push(USAGE_COMMAND.to_string());
-                    names.push(PROMPT_COMMAND.to_string());
-                    names.push(MCP_COMMAND.to_string());
-                    names.push(TRUST_COMMAND.to_string());
+                    names.extend(
+                        BUILTINS
+                            .iter()
+                            .filter(|b| self.offers(b.offer))
+                            .map(|b| b.name.to_string()),
+                    );
                     self.notice(
                         termide_i18n::t().agent_notice_no_command_fmt(name, &names.join(", ")),
                         NoticeKind::Warn,
@@ -418,6 +382,15 @@ impl AgentPanel {
     /// Send `message`: as the next request, or queued for the running one.
     pub(crate) fn send_message(&mut self, message: UserMessage) -> Vec<PanelEvent> {
         self.follow = true;
+        // Work goes on in this mode: a plan made later returns to it.
+        let mode = self.mode.get();
+        if mode != Mode::Plan {
+            self.working_mode = mode;
+        }
+        // Recorded even when never switched to, so a reopened session goes
+        // on in it rather than in whatever the configuration says by then,
+        // and an agent session resumed in plan mode is told it is off later.
+        self.log_mode(mode);
         self.count_hops(&message);
         if self.is_busy() {
             let from_user = message.origin.is_none();
@@ -471,9 +444,15 @@ impl AgentPanel {
                     .unwrap_or_else(PoisonError::into_inner)
                     .begin_run(leaf);
             }
+            let message = self.begin_review(message);
             match self.runtime.prompt(message) {
                 Ok(()) => {
                     self.busy = true;
+                    // A list carried through to its end stayed in sight
+                    // until the next request: this one.
+                    if termide_agent_core::checklist::all_done(&self.checklist) {
+                        self.set_checklist(Vec::new());
+                    }
                     // The answers of the delegates stopped with the last run
                     // go with this one, as messages queued to it.
                     let held = std::mem::take(&mut self.held_reports);
@@ -651,6 +630,178 @@ impl AgentPanel {
         self.send(prompt)
     }
 
+    /// Start a `/loop`: send `prompt` now, then again every `interval`, or
+    /// back to back without one; with `until`, a judge checks that condition
+    /// after each run and the loop ends once it is met. While the agent
+    /// works, the first run joins it as a steering message.
+    pub(crate) fn start_loop(
+        &mut self,
+        prompt: String,
+        interval: Option<Duration>,
+        until: Option<String>,
+    ) -> Vec<PanelEvent> {
+        let t = termide_i18n::t();
+        self.notice(
+            match interval {
+                Some(d) => t.agent_notice_looping_every_fmt(&termide_i18n::duration(d)),
+                None => t.agent_notice_looping().to_string(),
+            },
+            NoticeKind::Info,
+        );
+        self.loop_task = Some(LoopTask {
+            prompt,
+            interval,
+            next_at: None,
+            due_ms: None,
+            iterations: 0,
+            started: Instant::now(),
+            until,
+            judge_at: None,
+            judging: false,
+        });
+        self.loop_step()
+    }
+
+    /// Ask the judge whether the loop's stop condition is met; the verdict
+    /// arrives as a `GoalJudged` event, applied in [`Self::on_loop_verdict`].
+    pub(crate) fn run_loop_judge(&mut self) -> Vec<PanelEvent> {
+        let Some(condition) = self.loop_task.as_mut().and_then(|task| {
+            task.judge_at = None;
+            task.until.clone()
+        }) else {
+            return vec![PanelEvent::NeedsRedraw];
+        };
+        match self.runtime.judge(condition) {
+            Ok(()) => {
+                self.loop_judging = true;
+                if let Some(task) = self.loop_task.as_mut() {
+                    task.judging = true;
+                }
+                self.activity = Some(Activity {
+                    prompt_tokens: (self.context_tokens > 0).then_some(self.context_tokens),
+                    ..Activity::new(Phase::Judge)
+                });
+                self.notice(
+                    termide_i18n::t().agent_notice_loop_checking(),
+                    NoticeKind::Info,
+                );
+            }
+            Err(PromptError::Busy) => {
+                if let Some(task) = self.loop_task.as_mut() {
+                    task.judge_at = Some(Instant::now() + GOAL_JUDGE_BUSY_DELAY);
+                }
+            }
+            Err(error) => self.on_loop_judge_failed(&error.to_string()),
+        }
+        vec![PanelEvent::NeedsRedraw]
+    }
+
+    /// Apply the judge's verdict on the loop's stop condition: met, or out
+    /// of reach, ends the loop; otherwise — not yet, or waiting on something
+    /// outside, which is what a loop waits for anyway — its next run is
+    /// scheduled as usual.
+    pub(crate) fn on_loop_verdict(&mut self, outcome: GoalOutcome, reason: &str) {
+        if !self.take_loop_verdict() {
+            return;
+        }
+        let t = termide_i18n::t();
+        let reason = reason.trim();
+        let ending = match (outcome, reason.is_empty()) {
+            (GoalOutcome::Done, true) => {
+                Some((t.agent_notice_loop_met().to_string(), NoticeKind::Info))
+            }
+            (GoalOutcome::Done, false) => {
+                Some((t.agent_notice_loop_met_reason_fmt(reason), NoticeKind::Info))
+            }
+            (GoalOutcome::Impossible, true) => Some((
+                t.agent_notice_loop_unreachable().to_string(),
+                NoticeKind::Warn,
+            )),
+            (GoalOutcome::Impossible, false) => Some((
+                t.agent_notice_loop_unreachable_reason_fmt(reason),
+                NoticeKind::Warn,
+            )),
+            (GoalOutcome::Continue | GoalOutcome::Waiting, _) => None,
+        };
+        if let Some((msg, kind)) = ending {
+            self.end_loop();
+            self.notice(msg, kind);
+            self.raise_attention(true);
+            return;
+        }
+        self.schedule_loop_run();
+    }
+
+    /// A check of the loop's stop condition failed: the loop is not given up
+    /// over it — the next run goes as scheduled, and is checked again.
+    pub(crate) fn on_loop_judge_failed(&mut self, error: &str) {
+        if !self.take_loop_verdict() {
+            return;
+        }
+        self.notice(
+            termide_i18n::t().agent_notice_loop_check_failed_fmt(error),
+            NoticeKind::Warn,
+        );
+        self.schedule_loop_run();
+    }
+
+    /// Whether the verdict that just came in is the current loop's: false
+    /// when the loop ended, or was replaced, while its check was in flight.
+    fn take_loop_verdict(&mut self) -> bool {
+        self.loop_task
+            .as_mut()
+            .is_some_and(|task| std::mem::take(&mut task.judging))
+    }
+
+    /// Schedule the loop's next run: after its interval, or at once.
+    pub(crate) fn schedule_loop_run(&mut self) {
+        if let Some(task) = self.loop_task.as_mut() {
+            task.judge_at = None;
+            task.next_at = Some(Instant::now() + task.interval.unwrap_or(Duration::ZERO));
+            task.due_ms = task.interval.map(|wait| {
+                termide_agent_core::now_millis()
+                    .saturating_add(u64::try_from(wait.as_millis()).unwrap_or(u64::MAX))
+            });
+        }
+    }
+
+    /// End the loop and withdraw what it still has waiting in the queue, so
+    /// it does not reach the model later as a plain message.
+    fn end_loop(&mut self) {
+        if let Some(task) = self.loop_task.take() {
+            self.withdraw_queued(|message| message.typed() == task.prompt);
+        }
+    }
+
+    /// Tell [`crate::live`] of the loop when it changed, for the `jobs` tool
+    /// to list it to the panel's agent.
+    pub(crate) fn publish_loop(&mut self) {
+        let info = self.loop_task.as_ref().map(|task| crate::live::LoopInfo {
+            prompt: task.prompt.clone(),
+            interval: task.interval,
+            until: task.until.clone(),
+            iterations: task.iterations,
+            max: LOOP_MAX_ITERATIONS,
+        });
+        if info != self.published_loop {
+            crate::live::publish_loop(self.panel_id, info.clone());
+            self.published_loop = info;
+        }
+    }
+
+    /// The panel's agent stopped the loop through `jobs`: it ends as if
+    /// the user had stopped it, and the user is told who did.
+    pub(crate) fn stop_loop_by_agent(&mut self) {
+        if self.loop_task.is_none() {
+            return;
+        }
+        self.end_loop();
+        self.notice(
+            termide_i18n::t().agent_notice_loop_stopped_by_agent(),
+            NoticeKind::Info,
+        );
+    }
+
     /// Start a `/goal`: work autonomously toward `goal`, a judge deciding after
     /// each turn whether it is reached. The first work turn is the goal itself,
     /// shown as `command` (the `/goal …` typed) so the text is not repeated.
@@ -706,8 +857,8 @@ impl AgentPanel {
     /// still has waiting in the queue; without one, show the usage.
     pub(crate) fn stop_loop(&mut self) {
         let t = termide_i18n::t();
-        if let Some(task) = self.loop_task.take() {
-            self.withdraw_queued(|message| message.typed() == task.prompt);
+        if self.loop_task.is_some() {
+            self.end_loop();
             self.notice(t.agent_notice_loop_stopped(), NoticeKind::Info);
         } else {
             self.notice(t.agent_notice_loop_usage(), NoticeKind::Info);
@@ -1072,7 +1223,7 @@ impl AgentPanel {
             .into_iter()
             .map(|skill| {
                 let name = skill.name.as_str();
-                let taken = BUILTIN_COMMANDS.contains(&name)
+                let taken = BUILTINS.iter().any(|b| b.name == name)
                     || prompts.iter().any(|p| p.name == name)
                     || commands.iter().any(|c| c.name == name);
                 let reach = if taken {
@@ -1088,7 +1239,7 @@ impl AgentPanel {
     /// The `/name`s more than one kind defines, see [`slash::conflicts`].
     pub(crate) fn slash_conflicts(&self) -> Vec<slash::Conflict> {
         slash::conflicts(
-            &BUILTIN_COMMANDS,
+            &builtin_names(),
             &self.catalog.prompts(),
             &self.catalog.commands(),
             &self.catalog.skills(),

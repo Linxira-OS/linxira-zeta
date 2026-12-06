@@ -17,37 +17,6 @@ use crate::suggest::CommandSuggester;
 /// The name of the built-in tool that runs shell commands.
 pub const SHELL_TOOL: &str = "shell";
 
-/// What the shell tool was called before it was renamed, as the user's rules,
-/// hooks, agent profiles and old session logs may still name it.
-pub const LEGACY_SHELL_TOOL: &str = "bash";
-
-/// The name a tool goes by now: a name from before a rename maps to the
-/// current one, any other passes through.
-#[must_use]
-pub fn canonical_tool_name(name: &str) -> &str {
-    if name == LEGACY_SHELL_TOOL {
-        SHELL_TOOL
-    } else {
-        name
-    }
-}
-
-/// Deserialize a tool name, mapped through [`canonical_tool_name`].
-pub fn de_tool_name<'de, D: serde::Deserializer<'de>>(de: D) -> Result<String, D::Error> {
-    let name = <String as serde::Deserialize>::deserialize(de)?;
-    Ok(canonical_tool_name(&name).to_string())
-}
-
-/// Deserialize a list of tool names, each mapped through
-/// [`canonical_tool_name`].
-pub fn de_tool_names<'de, D: serde::Deserializer<'de>>(de: D) -> Result<Vec<String>, D::Error> {
-    let names = <Vec<String> as serde::Deserialize>::deserialize(de)?;
-    Ok(names
-        .iter()
-        .map(|name| canonical_tool_name(name).to_string())
-        .collect())
-}
-
 /// Environment a tool runs in.
 #[derive(Debug, Clone)]
 pub struct ToolContext {
@@ -88,6 +57,46 @@ pub struct ToolContext {
     /// agent moved to the background to go on meanwhile — to list and stop.
     /// `None` where no call outlives its step: termide's own loop.
     pub running: Option<RunningCalls>,
+    /// The guards of the run the call comes from that a delegate's calls
+    /// pass as well: the tools its session switched off, the checkpoints
+    /// its `/undo` restores. `None` outside a panel's run.
+    pub inherited: Option<InheritedHooks>,
+    /// Where a command line of this call starts, for the permission checks:
+    /// a terminal session's shell keeps the directory its earlier commands
+    /// left. Set per call by [`Tool::call_dir`].
+    pub runs_in: CommandDir,
+}
+
+/// Where a command line a call runs starts.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub enum CommandDir {
+    /// In the context's `cwd`: a fresh shell.
+    #[default]
+    Cwd,
+    /// In this directory: a shell that has moved there.
+    At(PathBuf),
+    /// Somewhere that cannot be told, so no relative path is known to stay
+    /// inside the project.
+    Unknown,
+}
+
+/// Builds, for each delegated run, the hooks it takes over from the run
+/// that delegates it.
+#[derive(Clone)]
+pub struct InheritedHooks(pub Arc<dyn Fn() -> Vec<Box<dyn crate::Hooks>> + Send + Sync>);
+
+impl InheritedHooks {
+    /// A fresh set of the hooks, for one run.
+    #[must_use]
+    pub fn build(&self) -> Vec<Box<dyn crate::Hooks>> {
+        (self.0)()
+    }
+}
+
+impl std::fmt::Debug for InheritedHooks {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("InheritedHooks")
+    }
 }
 
 /// A call of the agent's that runs beside the one asking: its id as the
@@ -130,6 +139,11 @@ pub struct ToolTraits {
     /// The language of the commands the tool runs, for a tool that runs
     /// them: what the permission checks read a command as.
     pub shell: ShellSyntax,
+    /// The call types a command line into a shell waiting at its prompt,
+    /// and at most presses Enter after it: the permission checks judge the
+    /// typed text as the `shell` command it runs, under the `shell` rules.
+    /// Set per call by [`Tool::call_traits`].
+    pub typed_at_prompt: bool,
 }
 
 /// The command language of a shell, as the permission checks read it.
@@ -177,6 +191,8 @@ impl ToolContext {
             tool: ToolTraits::default(),
             resume: None,
             running: None,
+            inherited: None,
+            runs_in: CommandDir::Cwd,
         }
     }
 }
@@ -215,7 +231,7 @@ pub trait Tool: Send + Sync {
 
     /// The description from `template` (a tool's text, see
     /// [`crate::tool_text`]) with the tool's own placeholders filled, such as
-    /// the agents `task` can delegate to. Nothing to fill by default.
+    /// the agents `start_session` can run. Nothing to fill by default.
     fn render_description(&self, template: &str) -> String {
         template.to_string()
     }
@@ -244,6 +260,20 @@ pub trait Tool: Send + Sync {
     /// default.
     fn traits(&self) -> ToolTraits {
         ToolTraits::default()
+    }
+
+    /// What the tool says of `call` to the permission hooks: its
+    /// [`traits`](Tool::traits), unless what the call amounts to depends on
+    /// the state it finds — keys typed into a shell at its prompt run a
+    /// command, the same keys typed into a running program do not.
+    fn call_traits(&self, _call: &ToolCall, _ctx: &ToolContext) -> ToolTraits {
+        self.traits()
+    }
+
+    /// Where the command line the call runs starts: the context's `cwd`
+    /// unless the call types into a shell that may have moved since.
+    fn call_dir(&self, _call: &ToolCall, _ctx: &ToolContext) -> CommandDir {
+        CommandDir::Cwd
     }
 
     /// The schema entry handed to the provider.

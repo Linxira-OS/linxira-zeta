@@ -2,7 +2,11 @@
 name = "termide-panel-diagnostics"
 version.workspace = true
 edition.workspace = true
+rust-version.workspace = true
+authors.workspace = true
 license.workspace = true
+repository.workspace = true
+publish = false
 
 [dependencies]
 crossterm.workspace = true
@@ -10,7 +14,7 @@ ratatui.workspace = true
 unicode-width.workspace = true
 
 # Workspace crates
-lsp-types = "0.97"
+lsp-types.workspace = true
 termide-clipboard = { path = "../clipboard" }
 termide-config = { path = "../config" }
 termide-core = { path = "../core" }

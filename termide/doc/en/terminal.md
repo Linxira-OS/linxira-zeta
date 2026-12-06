@@ -10,7 +10,8 @@ The terminal panel provides a full-featured terminal emulator with pseudotermina
 - **Modern TUI Compatibility**: Responds to common terminal capability queries and supports negotiated keyboard/focus reporting used by applications such as `vim`, `neovim`, `yazi`, `htop`, and `lazygit`
 - **Synchronized output**: A program that brackets a redraw in synchronized-output marks (`CSI ? 2026 h` … `l`) is shown only once the frame is complete, without flicker. An update that is never closed — the program died mid-frame, or a file containing the mark was printed with `cat` — stops holding the panel back after one second
 - **Resizing**: Making the panel shorter moves its top lines into the scrollback once the blank lines below the cursor are used up, so the prompt you are typing at stays in view. Making it taller brings those lines back from the scrollback, keeping the content at the bottom; blank lines are added below only once the scrollback is used up. While a full-screen program uses the alternate screen, the scrollback is left alone
-- **Process Management**: When closing a terminal panel with running processes, the application will request confirmation before terminating them
+- **Scrollback**: A terminal keeps the last 10,000 lines that left the top of its screen, each up to its last visible character. Set `scrollback_lines` under `[terminal]` (`Alt+P` → Terminal) for more or fewer, `0` for none; terminals opened after the change take it
+- **Process Management**: When closing a terminal panel with running processes, the application will request confirmation before terminating them. Closing hangs up the shell as closing a terminal window does, so the jobs it started in the background (`sleep 999 &`) end with it
 - **Bell**: A bell rung by the program reaches your terminal (bells less than 0.1 s apart ring once), and the header of a terminal panel that is not focused shows 🔔 in place of its icon until you focus it. In a project open in the background it marks the project with 🔔 on its menu bar button and in the `Projects` menu
 - **Panel Title**: Shows `user@host/<directory> (<foreground command>)`. The directory is read from the running shell, so it follows a `cd` inside the panel; a panel started with a fixed command (for example an SSH session) is titled with that command instead
 - **Live Working Directory**: The directory the panel reports to the rest of the application also follows a `cd` inside the shell — the directory switcher, opening a new panel "here", and the repository list of the git panels all use the directory you are actually working in. On Windows, see [Working directory on Windows](#working-directory-on-windows)
@@ -21,7 +22,8 @@ The terminal panel provides a full-featured terminal emulator with pseudotermina
 | Shortcut               | Action                                     |
 |------------------------|--------------------------------------------|
 | `Ctrl+\`               | Open directory switcher                    |
-| `Ctrl+F`               | Open text search in scrollback             |
+| `Ctrl+F`               | Open text search in scrollback (a full-screen program such as `less` or `vim` gets the key instead) |
+| `Esc`                  | Sent to the program, the shell at its prompt too (vi mode needs it); close the panel with `Alt+W`. Once the program has ended, `Esc` closes the panel |
 | `Ctrl+C`               | Copy selection to clipboard **if text is selected**, otherwise sent to the shell as `SIGINT` |
 | `Ctrl+V`               | Paste text from clipboard                  |
 | `Shift+Enter`          | Insert newline (multi-line input)          |
@@ -29,6 +31,8 @@ The terminal panel provides a full-featured terminal emulator with pseudotermina
 | `Shift+PageDown`       | Scroll output history down                 |
 | `Shift+Home`           | Go to beginning of output history          |
 | `Shift+End`            | Go to current line (end of history)        |
+| `Ctrl+Shift+Up`        | Previous command's prompt (see [Shell Integration](#shell-integration)) |
+| `Ctrl+Shift+Down`      | Next command's prompt                      |
 
 **Keyboard Layout Support:**
 
@@ -47,6 +51,21 @@ trigger `backward-word` / `forward-word` in bash/zsh readline, `Shift+Home` /
 Plain arrows keep their existing path, including application-cursor-mode
 substitution (`\x1bOA` vs `\x1b[A`). `Alt+Left` / `Alt+Right` remain bound
 globally to previous/next panel group and therefore aren't forwarded.
+
+The global `Alt+F` (new file manager) and `Alt+B` (add bookmark) are taken
+before the terminal too, so readline's `forward-word` and `backward-word`
+are reached with `Ctrl+Right` / `Ctrl+Left` instead, or rebind those keys
+under `[general.keybindings]`. `Alt+D` detaches a
+[detached instance](detached-instances.md); outside one it has nothing to do and goes
+to the shell, as readline's `kill-word`.
+
+The other global `Alt+<letter>` keys are taken first as well, among them
+readline's `Alt+T` (transpose words), `Alt+C` (capitalize), `Alt+L`
+(downcase) and `Alt+N` / `Alt+P` (history search); rebind them under
+`[general.keybindings]` to give them to the shell. `Ctrl+P` opens the
+command palette at a shell prompt, where `Up` recalls the previous command;
+while a full-screen program — vim, less, fzf — has the screen, it goes to
+that program.
 
 A shell with no binding for such a sequence echoes its last letter: bash 5
 and zsh print `A` for `Shift+Up`, `D` for `Shift+Left`, and so on. Any
@@ -78,7 +97,49 @@ works across the entire scrollback buffer and the visible screen:
 - **Refresh**: `Ctrl+R` re-runs the query against the current scrollback
 - **Close**: `Escape`
 
-The search keybinding defaults to `Ctrl+F` (instead of `Ctrl+Shift+F`) because most host terminals intercept `Ctrl+Shift+F` for their own search.
+The search keybinding defaults to `Ctrl+F` (instead of `Ctrl+Shift+F`) because most host terminals intercept `Ctrl+Shift+F` for their own search. While a full-screen program has the alternate screen up, the key goes to it — page-down in `less` and `vim` — since the scrollback the bar searches is not what the program shows; at the shell's screen readline's `forward-char` is on `Right`.
+
+## Shell Integration
+
+A terminal starts bash, zsh and fish so that they mark each prompt and each
+command they run (the `OSC 133` escape sequences other terminals use too).
+They still read your own startup files as they would anyway — `~/.bashrc`;
+zsh's `.zshenv`, `.zprofile`, `.zshrc` and `.zlogin` from your `ZDOTDIR`;
+fish's configuration — and nothing else of yours changes: only the marks are
+added (fish 4 marks its commands itself). Other shells start as they are, and
+any shell that prints these marks itself gets the same features. With the
+marks:
+
+- **`Ctrl+Shift+Up` / `Ctrl+Shift+Down`** scroll the prompt of the command
+  above or below the top of the view to the top; past the last prompt, the
+  view goes back to the live screen. While a full-screen program has the
+  alternate screen up, the keys go to it. They are `prev_prompt` and
+  `next_prompt` under `[terminal.keybindings]`
+- **A failed command** — one that ended with a non-zero exit code — is
+  marked on the panel's left border, in the theme's error colour, along the
+  rows of its prompt and output
+- **Copy command output** in the panel's `[≡]` menu copies the output of the
+  last command, without its prompt; `copy_command_output` under
+  `[terminal.keybindings]` has no key by default
+- **Send to agent** and `@term` take the last command — see below
+
+A command at a prompt in a shell without the marks (one started inside the
+terminal, a remote one over SSH) is not marked, and the commands of a
+cleared screen are forgotten with it. Turn it off with
+`shell_integration = false` under `[terminal]` (`Alt+P` → Terminal); the
+terminals opened after the change start their shells as they are.
+
+## Sending to the Agent
+
+The panel's `[≡]` menu (`Alt+K`) offers **Send to agent**: the terminal's
+selection; without one, the last command the shell marked — its prompt line
+and its output, at most the last 1,000 lines of it — with its exit code, or
+that it still runs; without marks, its last 200 lines (screen and scrollback,
+the blank lines below the prompt left out). The text goes into the prompt of
+the agent panel you last used, or of a new one, under a
+`[#1 terminal …, 80 lines]` placeholder, and that panel takes focus.
+`send_to_agent` under `[terminal.keybindings]` has no key by default. From the
+agent's side, `@term` takes the same text; see the [agent](agent.md) page.
 
 ## Shell Selection
 

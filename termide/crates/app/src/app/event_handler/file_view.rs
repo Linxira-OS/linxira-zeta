@@ -12,8 +12,6 @@ use termide_panel_editor::Editor;
 impl App {
     /// Handle OpenFile event - open file in editor (reuse existing tab if already open)
     pub(super) fn event_open_file(&mut self, file_path: PathBuf) -> Result<()> {
-        self.close_help_panels();
-
         // Check if the file is already open — focus it instead of creating a duplicate
         if self.focus_editor_by_path(&file_path) {
             return Ok(());
@@ -25,19 +23,26 @@ impl App {
 
     /// Handle ViewFile event - open file in read-only editor mode
     pub(in crate::app) fn event_view_file(&mut self, file_path: PathBuf) -> Result<()> {
-        self.close_help_panels();
         let _ = self.open_editor_for_file_readonly(file_path);
         Ok(())
     }
 
-    /// Handle OpenFileAt event - open file in editor at specific location (for go-to-definition)
+    /// Handle OpenFileAt event - open file in editor at specific location (for go-to-definition).
+    /// `utf16` marks `column` as an LSP `character`, in UTF-16 code units.
     pub(super) fn event_open_file_at(
         &mut self,
         file_path: PathBuf,
         line: usize,
         column: usize,
+        utf16: bool,
     ) -> Result<()> {
-        self.close_help_panels();
+        let goto = |editor: &mut Editor| {
+            if utf16 {
+                editor.goto_lsp_position(line, column);
+            } else {
+                editor.goto_position(line, column);
+            }
+        };
         let filename = file_path
             .file_name()
             .and_then(|n| n.to_str())
@@ -50,7 +55,7 @@ impl App {
             if let Some(editor) = panel.as_editor_mut() {
                 if editor.file_path() == Some(&file_path) {
                     // File is already open - just move cursor to position
-                    editor.goto_position(line, column);
+                    goto(editor);
                     found_existing = true;
                     break;
                 }
@@ -67,7 +72,7 @@ impl App {
         match Editor::open_file_with_config(file_path.clone(), self.state.editor_config()) {
             Ok(mut editor_panel) => {
                 // Move cursor to the requested position
-                editor_panel.goto_position(line, column);
+                goto(&mut editor_panel);
 
                 // Initialize LSP for the editor
                 if let Some(ref mut lsp_manager) = self.state.lsp_manager {
@@ -90,8 +95,6 @@ impl App {
 
     /// Handle ExecuteFile event - run executable in a new terminal
     pub(super) fn event_execute_file(&mut self, file_path: PathBuf) -> Result<()> {
-        self.close_help_panels();
-
         let filename = file_path
             .file_name()
             .and_then(|n| n.to_str())
@@ -118,18 +121,6 @@ impl App {
         Ok(())
     }
 
-    /// Handle RunCommand event - run command in a new terminal
-    pub(in crate::app) fn event_run_command(
-        &mut self,
-        command: String,
-        cwd: Option<PathBuf>,
-    ) -> Result<()> {
-        if let Err(e) = self.run_in_new_terminal(&command, cwd) {
-            log::error!("Failed to run command '{}' in a terminal: {}", command, e);
-        }
-        Ok(())
-    }
-
     /// Open a terminal panel in `cwd` and type `command` in it; the error
     /// when no terminal opened or the command could not be typed.
     pub(in crate::app) fn run_in_new_terminal(
@@ -137,7 +128,6 @@ impl App {
         command: &str,
         cwd: Option<PathBuf>,
     ) -> Result<()> {
-        self.close_help_panels();
         let mut terminal = self.create_terminal_panel(cwd)?;
         let typed = terminal.send_command(command);
         self.add_panel(Box::new(terminal));
@@ -169,7 +159,9 @@ impl App {
                 self.state.needs_redraw = true;
                 self.auto_save_layout();
             }
-            Err(e) => self.show_error_modal(format!("Failed to open binary file: {e}")),
+            Err(e) => {
+                self.show_error_modal(termide_i18n::t().binary_open_failed_fmt(&e.to_string()))
+            }
         }
         Ok(())
     }
@@ -189,7 +181,7 @@ impl App {
             || self
                 .layout_manager
                 .active_panel()
-                .and_then(|p| p.as_any().downcast_ref::<BinaryPanel>())
+                .and_then(|p| p.downcast_ref::<BinaryPanel>())
                 .map(|b| b.is_editable())
                 .unwrap_or(false);
         let config = if editable {
@@ -207,7 +199,9 @@ impl App {
                 self.state.needs_redraw = true;
                 self.auto_save_layout();
             }
-            Err(e) => self.show_error_modal(format!("Failed to open file: {e}")),
+            Err(e) => {
+                self.show_error_modal(termide_i18n::t().binary_open_failed_fmt(&e.to_string()))
+            }
         }
         Ok(())
     }
@@ -219,13 +213,14 @@ impl App {
         // Each open creates its own focused viewer. Reusing a viewer in place
         // (replacing the open file) is intentionally image-only — that exists
         // so an album can be flipped through from the file manager.
-        self.close_help_panels();
         match MarkdownPanel::new(file_path) {
             Ok(panel) => {
                 self.add_panel(Box::new(panel));
                 self.auto_save_layout();
             }
-            Err(e) => self.show_error_modal(format!("Failed to open markdown file: {e}")),
+            Err(e) => {
+                self.show_error_modal(termide_i18n::t().binary_open_failed_fmt(&e.to_string()))
+            }
         }
         Ok(())
     }
@@ -239,7 +234,9 @@ impl App {
                 self.state.needs_redraw = true;
                 self.auto_save_layout();
             }
-            Err(e) => self.show_error_modal(format!("Failed to open markdown file: {e}")),
+            Err(e) => {
+                self.show_error_modal(termide_i18n::t().binary_open_failed_fmt(&e.to_string()))
+            }
         }
         Ok(())
     }
@@ -250,13 +247,14 @@ impl App {
 
         // Each open creates its own focused viewer; reuse-in-place is
         // image-only (see event_view_markdown).
-        self.close_help_panels();
         match MermaidPanel::new(file_path) {
             Ok(panel) => {
                 self.add_panel(Box::new(panel));
                 self.auto_save_layout();
             }
-            Err(e) => self.show_error_modal(format!("Failed to open diagram file: {e}")),
+            Err(e) => {
+                self.show_error_modal(termide_i18n::t().binary_open_failed_fmt(&e.to_string()))
+            }
         }
         Ok(())
     }
@@ -270,7 +268,9 @@ impl App {
                 self.state.needs_redraw = true;
                 self.auto_save_layout();
             }
-            Err(e) => self.show_error_modal(format!("Failed to open diagram file: {e}")),
+            Err(e) => {
+                self.show_error_modal(termide_i18n::t().binary_open_failed_fmt(&e.to_string()))
+            }
         }
         Ok(())
     }
@@ -280,7 +280,6 @@ impl App {
         // Each open creates its own focused viewer; reuse-in-place is
         // image-only (see event_view_markdown). Reading errors show in the
         // panel itself, so opening cannot fail here.
-        self.close_help_panels();
         let panel = termide_panel_csv::CsvPanel::new(file_path);
         self.add_panel(Box::new(panel));
         self.auto_save_layout();
@@ -318,13 +317,14 @@ impl App {
 
         // Each open creates its own focused viewer; reuse-in-place is
         // image-only (see event_view_markdown).
-        self.close_help_panels();
         match HtmlPanel::new(file_path) {
             Ok(panel) => {
                 self.add_panel(Box::new(panel));
                 self.auto_save_layout();
             }
-            Err(e) => self.show_error_modal(format!("Failed to open HTML file: {e}")),
+            Err(e) => {
+                self.show_error_modal(termide_i18n::t().binary_open_failed_fmt(&e.to_string()))
+            }
         }
         Ok(())
     }
@@ -338,7 +338,9 @@ impl App {
                 self.state.needs_redraw = true;
                 self.auto_save_layout();
             }
-            Err(e) => self.show_error_modal(format!("Failed to open HTML file: {e}")),
+            Err(e) => {
+                self.show_error_modal(termide_i18n::t().binary_open_failed_fmt(&e.to_string()))
+            }
         }
         Ok(())
     }
@@ -349,21 +351,20 @@ impl App {
         // Reuse an existing binary viewer if one is open, focusing it like
         // opening a text viewer focuses its panel.
         if let Some(panel) = self.layout_manager.focus_and_expand_panel_by_name("binary") {
-            if let Some(bin) = panel.as_any_mut().downcast_mut::<BinaryPanel>() {
+            if let Some(bin) = panel.downcast_mut::<BinaryPanel>() {
                 bin.set_file(file_path);
                 self.state.needs_redraw = true;
                 return Ok(());
             }
         }
 
-        self.close_help_panels();
         match BinaryPanel::new(file_path) {
             Ok(panel) => {
                 self.add_panel(Box::new(panel));
                 self.auto_save_layout();
             }
             Err(e) => {
-                self.show_error_modal(format!("Failed to open binary file: {e}"));
+                self.show_error_modal(termide_i18n::t().binary_open_failed_fmt(&e.to_string()));
             }
         }
         Ok(())
@@ -373,13 +374,14 @@ impl App {
     /// the editable state is unambiguous.
     pub(super) fn event_edit_binary(&mut self, file_path: PathBuf) -> Result<()> {
         use termide_panel_binary::BinaryPanel;
-        self.close_help_panels();
         match BinaryPanel::new_editable(file_path) {
             Ok(panel) => {
                 self.add_panel(Box::new(panel));
                 self.auto_save_layout();
             }
-            Err(e) => self.show_error_modal(format!("Failed to open binary file: {e}")),
+            Err(e) => {
+                self.show_error_modal(termide_i18n::t().binary_open_failed_fmt(&e.to_string()))
+            }
         }
         Ok(())
     }
@@ -409,7 +411,7 @@ impl App {
         if is_image && ImagePanel::graphics_available() {
             // Try to reuse existing ImagePanel
             if let Some(panel) = self.layout_manager.find_and_expand_panel_by_name("image") {
-                if let Some(image_panel) = panel.as_any_mut().downcast_mut::<ImagePanel>() {
+                if let Some(image_panel) = panel.downcast_mut::<ImagePanel>() {
                     image_panel.set_image(file_path);
                     self.state.needs_redraw = true;
                     return Ok(());
@@ -417,7 +419,6 @@ impl App {
             }
 
             // No existing panel - create new one without changing focus
-            self.close_help_panels();
             match ImagePanel::new(file_path.clone()) {
                 Ok(panel) => {
                     self.add_panel_without_focus(Box::new(panel));
@@ -433,7 +434,9 @@ impl App {
         // Fallback to system default viewer (xdg-open)
         if let Err(e) = open::that(&file_path) {
             log::error!("Failed to open '{}': {}", filename, e);
-            self.show_error_modal(format!("Failed to open {}: {}", filename, e));
+            self.show_error_modal(
+                termide_i18n::t().status_error_open_file(&filename, &e.to_string()),
+            );
         }
         Ok(())
     }
@@ -452,20 +455,20 @@ impl App {
 
         if let Err(e) = open::that(&file_path) {
             log::error!("Failed to open '{}': {}", filename, e);
-            self.show_error_modal(format!("Failed to open {}: {}", filename, e));
+            self.show_error_modal(
+                termide_i18n::t().status_error_open_file(&filename, &e.to_string()),
+            );
         }
         Ok(())
     }
 
     /// Handle OpenRemoteFile event - open remote file via VFS
     pub(super) fn event_open_remote_file(&mut self, url: String) -> Result<()> {
-        self.close_help_panels();
-
         // Parse URL to VfsPath
         let vfs_path = match termide_vfs::parse_vfs_url(&url) {
             Ok(path) => path,
             Err(e) => {
-                let error_msg = format!("Invalid remote URL: {}", e);
+                let error_msg = termide_i18n::t().fv_invalid_remote_url_fmt(&e.to_string());
                 log::error!("{}", error_msg);
                 self.show_error_modal(error_msg);
                 return Ok(());
@@ -480,39 +483,40 @@ impl App {
 
         // Get VfsManager from active FileManager panel
         let vfs_manager = if let Some(panel) = self.layout_manager.active_panel() {
-            if let Some(fm) = panel
-                .as_any()
-                .downcast_ref::<termide_panel_file_manager::FileManager>()
-            {
+            if let Some(fm) = panel.downcast_ref::<termide_panel_file_manager::FileManager>() {
                 fm.vfs_state().manager_arc()
             } else {
-                let error_msg = "No file manager panel available for remote file access";
+                let error_msg = termide_i18n::t().fv_no_fm_for_remote();
                 log::error!("{}", error_msg);
                 self.show_error_modal(error_msg.to_string());
                 return Ok(());
             }
         } else {
-            let error_msg = "No active panel";
+            let error_msg = termide_i18n::t().fv_no_active_panel();
             log::error!("{}", error_msg);
             self.show_error_modal(error_msg.to_string());
             return Ok(());
         };
 
-        // Create temp directory for remote files
-        let temp_dir = std::env::temp_dir().join("termide-remote-edit");
-        if let Err(e) = std::fs::create_dir_all(&temp_dir) {
-            let error_msg = format!("Failed to create temp directory: {}", e);
-            log::error!("{}", error_msg);
-            self.show_error_modal(error_msg);
-            return Ok(());
-        }
+        // The local copy lives where only this user can reach it.
+        let temp_path = match remote_edit_copy(&filename) {
+            Ok(path) => path,
+            Err(e) => {
+                let error_msg = termide_i18n::t().fv_temp_dir_failed_fmt(&e.to_string());
+                log::error!("{}", error_msg);
+                self.show_error_modal(error_msg);
+                return Ok(());
+            }
+        };
 
-        // Generate unique temp file name
-        let timestamp = std::time::SystemTime::now()
-            .duration_since(std::time::UNIX_EPOCH)
-            .map(|d| d.as_millis())
-            .unwrap_or(0);
-        let temp_path = temp_dir.join(format!("{}_{}", timestamp, filename));
+        // The server's time before the download, so a change made there
+        // while the file is open — or while it downloads — is asked about
+        // before a save overwrites it.
+        let remote_mtime = vfs_manager
+            .metadata(&vfs_path)
+            .recv()
+            .ok()
+            .and_then(|metadata| metadata.modified);
 
         // Create download request via OperationManager
         let request =
@@ -538,13 +542,15 @@ impl App {
                     temp_path,
                     config: self.state.editor_config(),
                     vfs_manager,
+                    remote_mtime,
                 });
 
                 // Open operations panel to show progress
                 self.open_operations_panel()?;
             }
             Err(e) => {
-                let error_msg = format!("Failed to start download: {}", e);
+                let _ = std::fs::remove_file(&temp_path);
+                let error_msg = termide_i18n::t().fv_download_failed_fmt(&e.to_string());
                 log::error!("{}", error_msg);
                 self.show_error_modal(error_msg);
             }
@@ -552,39 +558,56 @@ impl App {
 
         Ok(())
     }
+}
 
-    /// Handle SaveFile event - save file at given path
-    pub(super) fn event_save_file(&mut self, path: PathBuf) -> Result<()> {
-        // Store info needed for LSP notification (before mutable borrow)
-        let mut lsp_info: Option<(String, std::path::PathBuf)> = None;
-
-        if let Some(panel) = self.layout_manager.active_panel_mut() {
-            if let Some(editor) = panel.as_editor_mut() {
-                match editor.save_file_as(path.clone()) {
-                    Ok(()) => {
-                        let filename = path.file_name().and_then(|n| n.to_str()).unwrap_or("?");
-                        self.state.set_info(format!("Saved: {}", filename));
-
-                        // Collect LSP info for didSave notification
-                        if let Some(lang) = editor.lsp_language() {
-                            lsp_info = Some((lang.to_string(), path.clone()));
-                        }
-                    }
-                    Err(e) => {
-                        log::error!("Save failed: {}", e);
-                        self.show_error_modal(format!("Save failed: {}", e));
-                    }
-                }
-            }
+/// A fresh, empty file for the local copy of the remote file `filename`,
+/// in a directory only this user can reach and readable by this user
+/// alone (`0600`). A download keeps the mode of the file it replaces, so
+/// the copy stays private once it holds the content.
+fn remote_edit_copy(filename: &str) -> std::io::Result<std::path::PathBuf> {
+    let dir = termide_fsutil::private_temp_dir("remote-edit")?;
+    let timestamp = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_millis())
+        .unwrap_or(0);
+    let mut options = std::fs::File::options();
+    options.write(true).create_new(true);
+    #[cfg(unix)]
+    std::os::unix::fs::OpenOptionsExt::mode(&mut options, 0o600);
+    let mut n = 0u32;
+    loop {
+        let path = dir.join(match n {
+            0 => format!("{timestamp}_{filename}"),
+            n => format!("{timestamp}-{n}_{filename}"),
+        });
+        match options.open(&path) {
+            Ok(_) => return Ok(path),
+            Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists && n < 100 => n += 1,
+            Err(e) => return Err(e),
         }
+    }
+}
 
-        // Send LSP didSave notification (triggers full analysis for semantic errors)
-        if let Some((lang, file_path)) = lsp_info {
-            if let Some(ref lsp_manager) = self.state.lsp_manager {
-                lsp_manager.did_save(&lang, &file_path, None);
-            }
+#[cfg(all(test, unix))]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_remote_edit_copy_is_private_and_fresh() {
+        use std::os::unix::fs::PermissionsExt as _;
+        let a = remote_edit_copy("notes.txt").unwrap();
+        let b = remote_edit_copy("notes.txt").unwrap();
+        assert_ne!(a, b);
+        for path in [&a, &b] {
+            let meta = std::fs::symlink_metadata(path).unwrap();
+            assert!(meta.is_file());
+            assert_eq!(meta.len(), 0);
+            assert_eq!(meta.permissions().mode() & 0o777, 0o600);
         }
-
-        Ok(())
+        let dir = a.parent().unwrap();
+        let mode = std::fs::metadata(dir).unwrap().permissions().mode();
+        assert_eq!(mode & 0o777, 0o700);
+        let _ = std::fs::remove_file(&a);
+        let _ = std::fs::remove_file(&b);
     }
 }

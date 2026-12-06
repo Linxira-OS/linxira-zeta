@@ -52,10 +52,12 @@ fn compute_menu_items() -> Vec<String> {
     vec![
         t.menu_bookmarks().to_string(),
         t.menu_commands().to_string(),
-        t.menu_projects().to_string(),
-        t.menu_ai().to_string(),
         t.menu_windows().to_string(),
+        t.menu_ai().to_string(),
+        // Next to Projects, on the right where the eye looks for it.
         t.menu_options().to_string(),
+        // Last, so that the open projects' buttons follow it.
+        t.menu_projects().to_string(),
     ]
 }
 
@@ -122,17 +124,18 @@ pub const BOOKMARKS_MENU_INDEX: usize = 0;
 /// Index of Commands menu item
 pub const COMMANDS_MENU_INDEX: usize = 1;
 
-/// Index of Projects menu item
-pub const PROJECTS_MENU_INDEX: usize = 2;
+/// Index of Windows menu item
+pub const WINDOWS_MENU_INDEX: usize = 2;
 
 /// Index of the AI menu item
 pub const AI_MENU_INDEX: usize = 3;
 
-/// Index of Windows menu item
-pub const WINDOWS_MENU_INDEX: usize = 4;
+/// Index of Options menu item: just before Projects.
+pub const OPTIONS_MENU_INDEX: usize = 4;
 
-/// Index of Options menu item
-pub const OPTIONS_MENU_INDEX: usize = 5;
+/// Index of Projects menu item: the last title, just before the open
+/// projects' buttons.
+pub const PROJECTS_MENU_INDEX: usize = 5;
 
 /// Pre-computed x positions and widths for all menu items.
 /// Avoids repeated `get_menu_items()` allocations in hot paths.
@@ -248,6 +251,11 @@ pub fn resource_color(usage: u8, theme: &Theme) -> Color {
     }
 }
 
+/// The time the menu bar's clock shows now.
+pub fn clock_text() -> String {
+    Local::now().format("%H:%M").to_string()
+}
+
 /// The texts of the indicators on the right of the menu bar.
 struct IndicatorTexts {
     net_down: String,
@@ -273,7 +281,7 @@ impl IndicatorTexts {
             battery: params
                 .battery
                 .map(|b| format!("{}{}% ", battery_icon(b), b.percent)),
-            clock: format!(" {} ", Local::now().format("%H:%M")),
+            clock: format!(" {} ", clock_text()),
         }
     }
 
@@ -324,6 +332,15 @@ impl MenuBarLayout {
             .iter()
             .find(|button| button.range().contains(&x))
             .map(|button| button.index)
+    }
+
+    /// The first column of project button `index`, when it is shown.
+    pub fn project_x(&self, index: usize) -> Option<u16> {
+        self.projects
+            .buttons
+            .iter()
+            .find(|button| button.index == index)
+            .map(|button| button.x)
     }
 }
 
@@ -604,7 +621,7 @@ mod tests {
 
         let order = bar.nav_order();
         let projects_at = MENU_ITEM_COUNT;
-        assert_eq!(order[projects_at - 1], OPTIONS_MENU_INDEX);
+        assert_eq!(order[projects_at - 1], PROJECTS_MENU_INDEX);
         assert_eq!(
             order[projects_at..projects_at + 2],
             [PROJECT_BUTTON_BASE, PROJECT_BUTTON_BASE + 1]
@@ -650,6 +667,7 @@ mod tests {
             assert_eq!(at, button.label);
         }
         assert!(row.contains("nvn | zarab"), "{row}");
+        assert_eq!(bar.project_x(1), Some(bar.projects.buttons[1].x));
         let strip_start = row.find("nvn").unwrap();
         assert_eq!(
             &row[strip_start - 2..strip_start],
@@ -672,10 +690,11 @@ mod tests {
         let bar = menu_bar_layout(160, &params);
         let (first, second) = (&bar.projects.buttons[0], &bar.projects.buttons[1]);
         // The columns between two buttons are the separator, not a button.
-        assert_eq!(buffer[(first.range().end, 0)].symbol(), " ");
-        assert_eq!(buffer[(first.range().end + 1, 0)].symbol(), "|");
+        let end = first.range().end;
+        assert_eq!(buffer[(end, 0)].symbol(), " ");
+        assert_eq!(buffer[(end + 1, 0)].symbol(), "|");
         assert_eq!(buffer[(second.x - 1, 0)].symbol(), " ");
-        for x in first.range().end..second.x {
+        for x in end..second.x {
             assert_eq!(buffer[(x, 0)].style().fg, Some(theme.disabled));
         }
         assert_ne!(buffer[(first.x, 0)].style().fg, Some(theme.disabled));

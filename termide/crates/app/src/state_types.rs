@@ -100,8 +100,14 @@ pub fn kill_process_tree(pid: u32) {
     {
         // Kill the entire session (negative PID) with SIGKILL.
         // Works because build_command_command() calls setsid() in pre_exec.
+        // A pid of 0 would make it `kill(0)`, our own process group, and one
+        // past i32::MAX would wrap: neither names a child, so neither is sent.
+        let Some(pid) = i32::try_from(pid).ok().filter(|pid| *pid > 0) else {
+            return;
+        };
+        // SAFETY: kill(2) takes plain integers and touches no memory of ours.
         unsafe {
-            libc::kill(-(pid as i32), libc::SIGKILL);
+            libc::kill(-pid, libc::SIGKILL);
         }
     }
     #[cfg(not(unix))]
@@ -121,6 +127,17 @@ impl std::fmt::Debug for CommandOperationHandle {
     }
 }
 
+/// The upload of a remote editor's save, in flight.
+#[derive(Debug, Clone)]
+pub struct EditorUpload {
+    /// The operation that uploads it
+    pub operation_id: termide_file_ops::OperationId,
+    /// The editor's file path (its local copy), to find its panel
+    pub editor_path: PathBuf,
+    /// Close the editor once the upload succeeds ("save and close")
+    pub close_after: bool,
+}
+
 /// Pending editor download — tracks a download operation that should open an editor on completion.
 /// Used when opening remote files: the download runs via OperationManager, and on completion
 /// the editor is opened with the downloaded temp file.
@@ -135,6 +152,9 @@ pub struct PendingEditorDownload {
     pub config: termide_panel_editor::EditorConfig,
     /// VFS manager reference for opening the editor
     pub vfs_manager: Arc<VfsManager>,
+    /// The server's modification time of the file before the download,
+    /// checked before the editor uploads a save over it
+    pub remote_mtime: Option<std::time::SystemTime>,
 }
 
 impl std::fmt::Debug for PendingEditorDownload {
@@ -171,6 +191,94 @@ pub struct BatchOperationState {
     pub sub_operation_id: Option<termide_file_ops::OperationId>,
     /// Counter for generating synthetic batch `OperationId`s.
     pub id_counter: u64,
+    /// The size of the batch's local sources, being added up off the UI
+    /// thread for the batch's progress bar.
+    pub size_scan: Option<SizeScan>,
+}
+
+/// The total size of local files and folders, added up on a thread of its
+/// own; dropping it stops the walk.
+#[derive(Debug)]
+pub struct SizeScan {
+    /// The batch whose progress takes the total.
+    pub batch_id: termide_file_ops::OperationId,
+    total: std::sync::mpsc::Receiver<u64>,
+    stop: std::sync::Arc<std::sync::atomic::AtomicBool>,
+}
+
+impl SizeScan {
+    pub fn spawn(
+        batch_id: termide_file_ops::OperationId,
+        sources: Vec<std::path::PathBuf>,
+    ) -> Self {
+        use std::sync::atomic::{AtomicBool, Ordering};
+        use std::sync::Arc;
+        let (tx, total) = std::sync::mpsc::channel();
+        let stop = Arc::new(AtomicBool::new(false));
+        let stopped = Arc::clone(&stop);
+        let spawned = std::thread::Builder::new()
+            .name("batch-size-scan".into())
+            .spawn(move || {
+                let total = total_size(&sources, &|| stopped.load(Ordering::Relaxed));
+                let _ = tx.send(total);
+            });
+        if let Err(e) = spawned {
+            log::warn!("Failed to start the size scan of a batch: {e}");
+        }
+        Self {
+            batch_id,
+            total,
+            stop,
+        }
+    }
+
+    /// The total, once the walk has finished; 0 when it never will.
+    pub fn poll(&self) -> Option<u64> {
+        match self.total.try_recv() {
+            Ok(total) => Some(total),
+            Err(std::sync::mpsc::TryRecvError::Empty) => None,
+            Err(std::sync::mpsc::TryRecvError::Disconnected) => Some(0),
+        }
+    }
+}
+
+impl Drop for SizeScan {
+    fn drop(&mut self) {
+        self.stop.store(true, std::sync::atomic::Ordering::Relaxed);
+    }
+}
+
+/// The size of the files under `sources`, folders walked down, until
+/// `stopped` says so.
+pub fn total_size(sources: &[std::path::PathBuf], stopped: &dyn Fn() -> bool) -> u64 {
+    fn dir_size(path: &std::path::Path, stopped: &dyn Fn() -> bool) -> u64 {
+        let mut total = 0u64;
+        let Ok(entries) = std::fs::read_dir(path) else {
+            return 0;
+        };
+        for entry in entries.flatten() {
+            if stopped() {
+                break;
+            }
+            // Not followed: a link to a folder is copied as a link.
+            let Ok(meta) = entry.metadata() else { continue };
+            if meta.is_dir() {
+                total += dir_size(&entry.path(), stopped);
+            } else {
+                total += meta.len();
+            }
+        }
+        total
+    }
+    let mut total = 0u64;
+    for source in sources {
+        match std::fs::metadata(source) {
+            Ok(meta) if meta.is_dir() => total += dir_size(source, stopped),
+            Ok(meta) => total += meta.len(),
+            Err(_) => {}
+        }
+    }
+    total
 }
 
 pub struct PendingRemoteDelete {
@@ -211,6 +319,9 @@ pub struct PendingBatchUpload {
     /// is incomplete; previously-completed files in the batch are
     /// already on the server and must not be touched).
     pub current_remote_target: Option<termide_vfs::VfsPath>,
+    /// The operation uploading the current file, once started: only its
+    /// end moves the batch on
+    pub operation_id: Option<termide_file_ops::OperationId>,
 }
 
 impl std::fmt::Debug for PendingBatchUpload {
@@ -250,7 +361,10 @@ pub struct CacheState {
     pub hotkey_table: Option<termide_core::HotkeyTable>,
     /// Projects worked on and when, for the Projects menu (loaded on open,
     /// cleared on close).
-    pub projects: Vec<(std::path::PathBuf, std::time::SystemTime)>,
+    pub projects: Vec<crate::projects_menu::KnownProject>,
+    /// The directories agent sessions are filed for, for the AI menu's
+    /// Sessions section (loaded when it opens).
+    pub session_locations: Vec<termide_agent_core::relocate::SessionLocation>,
 }
 
 /// Active scrollbar thumb drag.
@@ -273,4 +387,29 @@ pub struct ScrollBarDrag {
     /// Where inside the thumb the grab happened, so the thumb does not jump
     /// under the cursor on the first drag event.
     pub grab_offset: u16,
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_size_scan_adds_up_files_and_folders_off_the_ui_thread() {
+        let dir = tempfile::tempdir().unwrap();
+        std::fs::write(dir.path().join("a"), [0u8; 3]).unwrap();
+        std::fs::create_dir(dir.path().join("d")).unwrap();
+        std::fs::write(dir.path().join("d/b"), [0u8; 4]).unwrap();
+        let sources = vec![dir.path().join("a"), dir.path().join("d")];
+        let scan = SizeScan::spawn(termide_file_ops::OperationId::new(1), sources.clone());
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
+        let total = loop {
+            if let Some(total) = scan.poll() {
+                break total;
+            }
+            assert!(std::time::Instant::now() < deadline, "the scan never ended");
+            std::thread::sleep(std::time::Duration::from_millis(5));
+        };
+        assert_eq!(total, 7);
+        assert_eq!(total_size(&sources[1..], &|| true), 0, "a stopped walk");
+    }
 }

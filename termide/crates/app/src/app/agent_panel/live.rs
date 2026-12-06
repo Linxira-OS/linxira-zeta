@@ -91,7 +91,7 @@ use super::{agent_setup, DEFAULT_AGENT};
 use crate::app::App;
 
 impl App {
-    /// Show a view of the task the `task` call `call` of panel `panel`
+    /// Show a view of the task the `start_session` call `call` of panel `panel`
     /// handed over, while it runs out of sight, over the layout. `false`
     /// when no such task runs.
     pub(in crate::app) fn watch_delegate(&mut self, panel: u64, call: &str) -> bool {
@@ -106,9 +106,19 @@ impl App {
         };
         // One view at a time: another one gives its cards back first.
         self.close_overlay();
-        // On the default agent until the task is over: the view only reads
-        // the log, and the delegate's own agent — an external one would
-        // start a process of its own — comes with its session once it opens.
+        let mut view = self.delegate_view();
+        view.set_in_overlay(true);
+        view.start_watch(watch);
+        self.layout_manager.overlay = Some(Box::new(view));
+        self.state.needs_redraw = true;
+        true
+    }
+
+    /// An agent panel to follow a delegated task in. On the default agent
+    /// until the task is over: it only reads the log, and the delegate's own
+    /// agent — an external one would start a process of its own — comes with
+    /// its session once it opens.
+    fn delegate_view(&self) -> AgentPanel {
         let settings = self.project_ai_settings();
         let setup = agent_setup(
             &settings,
@@ -117,12 +127,52 @@ impl App {
             DEFAULT_AGENT,
             None,
         );
-        let mut view = AgentPanel::new(setup);
-        view.set_in_overlay(true);
-        view.start_watch(watch);
-        self.layout_manager.overlay = Some(Box::new(view));
+        AgentPanel::new(setup)
+    }
+
+    /// Open a panel beside the others, leaving the focus where it is, on
+    /// the task the `start_session` call `call` of panel `panel` asked to show in one:
+    /// following it while it runs, as a view moved into a panel does, else
+    /// on its `session` log, which holds it as it ended. A panel already on
+    /// the task, or on its log, is left as it is.
+    pub(in crate::app) fn show_delegate(
+        &mut self,
+        panel: u64,
+        call: &str,
+        session: Option<PathBuf>,
+    ) -> Result<()> {
+        let shown = self.layout_manager.iter_all_panels_mut().any(|candidate| {
+            candidate.downcast_ref::<AgentPanel>().is_some_and(|agent| {
+                agent.runs_task(panel, call)
+                    || (session.is_some() && agent.session_path() == session.as_deref())
+            })
+        });
+        if shown {
+            return Ok(());
+        }
+        if let Some(watch) = termide_panel_agent::live::watch(panel, call) {
+            let mut view = self.delegate_view();
+            view.start_watch(watch);
+            self.add_panel_without_focus(Box::new(view));
+        } else if let Some(path) = session.filter(|path| path.exists()) {
+            let settings = self.state.config.ai.clone();
+            let Some(view) = super::restore_agent_panel(
+                &settings,
+                &self.project_root,
+                self.project_root.clone(),
+                Some(path),
+                None,
+                termide_core::AgentSetupState::default(),
+            ) else {
+                return Ok(());
+            };
+            self.add_panel_without_focus(Box::new(view));
+        } else {
+            return Ok(());
+        }
+        self.auto_save_layout();
         self.state.needs_redraw = true;
-        true
+        Ok(())
     }
 
     /// The agent panel shown over the layout, if one is.
@@ -130,7 +180,7 @@ impl App {
         self.layout_manager
             .overlay
             .as_mut()
-            .and_then(|panel| panel.as_any_mut().downcast_mut::<AgentPanel>())
+            .and_then(|panel| panel.downcast_mut::<AgentPanel>())
     }
 
     /// Close the view shown over the layout: the delegate's cards it holds go
@@ -139,7 +189,7 @@ impl App {
         let Some(mut panel) = self.layout_manager.overlay.take() else {
             return;
         };
-        if let Some(view) = panel.as_any_mut().downcast_mut::<AgentPanel>() {
+        if let Some(view) = panel.downcast_mut::<AgentPanel>() {
             let parent = view.delegated_by();
             let cards = view.release_cards();
             // The view goes first, so the task's cards are no longer set
@@ -158,7 +208,7 @@ impl App {
         let Some(mut panel) = self.layout_manager.overlay.take() else {
             return;
         };
-        if let Some(view) = panel.as_any_mut().downcast_mut::<AgentPanel>() {
+        if let Some(view) = panel.downcast_mut::<AgentPanel>() {
             view.set_in_overlay(false);
         }
         self.add_panel(panel);
@@ -170,7 +220,6 @@ impl App {
     pub(in crate::app) fn give_cards(&mut self, parent: u64, cards: Vec<Card>) {
         let Some(target) = self.layout_manager.iter_all_panels_mut().find_map(|panel| {
             panel
-                .as_any_mut()
                 .downcast_mut::<AgentPanel>()
                 .filter(|agent| agent.panel_id() == parent)
         }) else {
@@ -187,7 +236,7 @@ impl App {
     pub(in crate::app) fn route_delegate_cards(&mut self) {
         let mut moving = Vec::new();
         for panel in self.layout_manager.iter_all_panels_mut() {
-            if let Some(agent) = panel.as_any_mut().downcast_mut::<AgentPanel>() {
+            if let Some(agent) = panel.downcast_mut::<AgentPanel>() {
                 let parent = agent.panel_id();
                 moving.extend(
                     agent
@@ -202,7 +251,6 @@ impl App {
                 Some(view) if view.runs_task(parent, &call) => Some(view),
                 _ => self.layout_manager.iter_all_panels_mut().find_map(|panel| {
                     panel
-                        .as_any_mut()
                         .downcast_mut::<AgentPanel>()
                         .filter(|agent| agent.runs_task(parent, &call))
                 }),

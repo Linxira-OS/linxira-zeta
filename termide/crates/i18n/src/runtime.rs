@@ -148,7 +148,7 @@ impl Translation for RuntimeTranslation {
         }
     }
 
-    // Generate 417 trivial `fn name(&self) -> &str` wrappers over get_string("name").
+    // Generate the trivial `fn name(&self) -> &str` wrappers over get_string("name").
     i18n_get_string_methods! {
         agent_input_placeholder,
         agent_input_placeholder_shell,
@@ -182,6 +182,26 @@ impl Translation for RuntimeTranslation {
         agent_model_unknown,
         agent_info_context_parts,
         agent_info_by_tool,
+        menu_ai_usage,
+        usage_title,
+        usage_scope_session,
+        usage_scope_project,
+        usage_scope_all,
+        usage_period_today,
+        usage_period_week,
+        usage_period_month,
+        usage_period_all,
+        usage_hint,
+        help_filter_placeholder,
+        help_hint,
+        usage_sessions,
+        usage_by_day,
+        usage_by_month,
+        usage_by_agent,
+        usage_by_project,
+        usage_top_sessions,
+        usage_nothing,
+        usage_agent_unnamed,
         agent_context_system,
         agent_context_tools,
         agent_context_skills,
@@ -251,9 +271,38 @@ impl Translation for RuntimeTranslation {
         plugins_state_gave_up,
         plugins_state_off,
         plugins_none,
+        p4_cmd_edit,
+        p4_cmd_revert,
+        p4_cmd_diff,
+        p4_opened_files,
+        p4_sync_workspace,
+        p4_login_title,
+        p4_open_file_first,
+        p4_project_not_in_workspace,
+        p4_revert_add_modified,
+        p4_revert_add,
+        p4_revert_modified,
+        p4_revert_edit,
+        p4_open_for_add_title,
+        p4_open_for_edit_title,
+        p4_revert_title,
+        p4_default_changelist,
+        p4_action_open,
+        p4_action_diff,
+        p4_submit,
+        p4_no_opened_files,
+        p4_refresh,
+        p4_submitted,
+        p4_done,
+        p4_submit_default_title,
+        p4_change_description,
+        p4_not_submitted,
+        p4_needs_description,
+        p4_no_files_picked,
+        p4_status_not_in_depot,
+        p4_status_locked,
         command_report_no_output,
         git_operation_cancelled,
-        modal_yes,
         modal_ok,
         panel_help,
         panel_journal,
@@ -269,6 +318,8 @@ impl Translation for RuntimeTranslation {
         editor_cancel,
         editor_close_external,
         editor_close_external_question,
+        editor_title_changed_on_disk,
+        editor_remote_changed_question,
         editor_overwrite_disk,
         editor_keep_disk_close,
         editor_reload_into_editor,
@@ -375,6 +426,38 @@ impl Translation for RuntimeTranslation {
         help_desc_start_debug,
         help_desc_clear_breakpoints,
         help_desc_configure_debug,
+        help_desc_next_change,
+        help_desc_prev_change,
+        help_desc_stage_change,
+        help_desc_unstage_change,
+        help_desc_revert_change,
+        help_desc_send_to_agent,
+        help_desc_prev_prompt,
+        help_desc_next_prompt,
+        help_desc_copy_command_output,
+        help_desc_fold,
+        help_desc_unfold,
+        help_desc_fold_all,
+        help_desc_unfold_all,
+        vim_hint_first_line,
+        vim_hint_screen_lines,
+        vim_hint_toggle_fold,
+        vim_hint_panels,
+        vim_hint_whole_line,
+        vim_hint_words,
+        vim_hint_line_ends,
+        vim_hint_chars,
+        vim_hint_lines,
+        vim_hint_file_lines,
+        terminal_no_command_output,
+        agent_mention_selection,
+        agent_mention_term,
+        agent_snippet_no_selection,
+        agent_snippet_no_editor,
+        agent_snippet_no_terminal,
+        agent_snippet_empty_terminal,
+        editor_no_change_here,
+        editor_no_changes,
         debug_select_title,
         debug_no_native_debugger,
         debug_no_delve,
@@ -386,6 +469,7 @@ impl Translation for RuntimeTranslation {
         debug_setup_debugger_args,
         debug_setup_no_program,
         debug_breakpoints_cleared,
+        debug_session_running,
         debug_panel_title,
         debug_section_stack,
         debug_section_variables,
@@ -404,6 +488,8 @@ impl Translation for RuntimeTranslation {
         lsp_restart_server,
         lsp_restart_no_server,
         help_desc_delete_generic,
+        help_desc_trash,
+        help_desc_delete_permanently,
         help_desc_open_bookmark_add,
         help_desc_command_palette,
         help_desc_open_path,
@@ -415,8 +501,6 @@ impl Translation for RuntimeTranslation {
         help_desc_open_external,
         help_desc_stage_file,
         help_desc_unstage_file,
-        help_desc_terminal_copy,
-        help_desc_terminal_paste,
         help_desc_scroll_up,
         help_desc_scroll_down,
         help_desc_scroll_top,
@@ -425,6 +509,7 @@ impl Translation for RuntimeTranslation {
         help_desc_move_down,
         help_desc_scroll_half_up,
         help_desc_toggle_collapse,
+        help_desc_toggle_all_folds,
         help_desc_open_file_editor,
         help_desc_view_commit_diff,
         help_desc_tree_search,
@@ -444,7 +529,6 @@ impl Translation for RuntimeTranslation {
         help_desc_db_filter,
         help_desc_db_clear_filter,
         help_desc_db_detail,
-        help_desc_db_copy_cell,
         help_desc_db_copy_row,
         help_desc_toggle_filter,
         help_desc_pause_resume,
@@ -471,6 +555,7 @@ impl Translation for RuntimeTranslation {
         help_desc_agent_save,
         help_desc_agent_chat_fold,
         help_desc_agent_chat_open,
+        help_desc_agent_chat_open_external,
         help_desc_agent_rename,
         help_desc_agent_info,
         help_desc_agent_rewind,
@@ -488,6 +573,15 @@ impl Translation for RuntimeTranslation {
         help_desc_viewer_external,
         help_desc_viewer_history,
         status_file_reloaded,
+        binary_save_before_text_view,
+        panel_close_unsaved_question,
+        editor_force_saved,
+        editor_nothing_to_copy,
+        mermaid_flowchart_not_laid_out,
+        mermaid_kind_not_rendered,
+        mermaid_not_recognized,
+        references_none,
+        fm_search_no_matches,
         modal_create_file_title,
         modal_create_dir_title,
         modal_save_as_title,
@@ -510,28 +604,23 @@ impl Translation for RuntimeTranslation {
         command_params_title,
         command_params_run,
         command_params_cancel,
-        command_run_label,
         command_confirm_project_title,
-        command_config_label_name,
+        lsp_trust_title,
         command_config_label_command,
         command_config_label_group,
         command_config_label_display_name,
         command_config_label_mode,
         command_config_label_hotkey,
-        command_config_label_project,
         command_config_project_checkbox,
         command_config_cwd_checkbox,
-        command_config_hotkey_hint,
         command_config_hotkey_invalid,
         command_config_hotkey_conflict,
         command_config_button_create,
         command_config_button_save,
-        command_config_button_edit_file,
         command_config_button_cancel,
         command_config_mode_terminal,
         command_config_mode_background,
         command_config_mode_report,
-        command_config_group_root,
         menu_options,
         menu_quit,
         menu_bookmarks,
@@ -551,7 +640,8 @@ impl Translation for RuntimeTranslation {
         ai_name_invalid,
         ai_name_exists,
         ai_empty,
-        ai_delete_session_title,
+        ai_delete_location_title,
+        ai_sessions_open,
         ai_session_untitled,
         bookmarks_add_bookmark,
         bookmarks_no_bookmarks,
@@ -586,7 +676,6 @@ impl Translation for RuntimeTranslation {
         agent_delete_session,
         agent_fork_session,
         agent_rename_prompt,
-        agent_new_session,
         agent_resume,
         agent_no_sessions,
         agent_not_configured,
@@ -615,7 +704,6 @@ impl Translation for RuntimeTranslation {
         agent_perm_note_user_global,
         agent_perm_note_user_denied,
         agent_perm_note_user_denied_session,
-        agent_show_prompt,
         agent_session_info,
         agent_view_dock,
         agent_view_take_over,
@@ -626,6 +714,8 @@ impl Translation for RuntimeTranslation {
         agent_perm_allow_always_global,
         agent_perm_deny,
         agent_perm_deny_session,
+        agent_perm_scope_title,
+        agent_perm_scope_project,
         agent_perm_part_once,
         agent_perm_deny_reason,
         agent_perm_stop,
@@ -638,9 +728,7 @@ impl Translation for RuntimeTranslation {
         agent_rewind_conversation_only,
         agent_rewind_files_only,
         agent_plan_carry_title,
-        agent_plan_clean_edits,
         agent_plan_accept_edits,
-        agent_plan_configured,
         agent_plan_keep,
         agent_handoff_ready_title,
         agent_handoff_save,
@@ -652,6 +740,8 @@ impl Translation for RuntimeTranslation {
         agent_cmd_dont_run,
         agent_cmd_desc_compact,
         agent_cmd_desc_undo,
+        agent_cmd_desc_changes,
+        agent_review_changes,
         agent_cmd_desc_new,
         agent_cmd_desc_fork,
         agent_cmd_desc_clear,
@@ -681,14 +771,18 @@ impl Translation for RuntimeTranslation {
         agent_cmd_desc_prompt,
         agent_notice_busy,
         agent_notice_no_log_to_name,
-        agent_notice_will_pause,
         agent_strip_pause,
         agent_strip_after_step,
         agent_strip_paused,
         agent_strip_terminal,
         agent_strip_idle,
+        agent_strip_checklist,
         agent_strip_ended,
         agent_notice_no_parent_panel,
+        agent_hop_limit_header,
+        agent_hop_limit_allow_description,
+        agent_hop_limit_stop,
+        agent_hop_limit_stop_description,
         agent_unfinished_delegates_title,
         agent_strip_left_unfinished,
         agent_strip_checking,
@@ -704,11 +798,21 @@ impl Translation for RuntimeTranslation {
         agent_run_cancelled,
         agent_close_confirm_working,
         agent_notice_loop_stopped,
+        agent_notice_loop_stopped_by_agent,
+        agent_notice_loop_checking,
+        agent_notice_loop_met,
+        agent_notice_loop_unreachable,
         agent_notice_loop_usage,
         agent_notice_goal_stopped,
+        agent_notice_empty_cut_off_retry,
+        agent_notice_empty_cut_off_stopped,
+        agent_notice_malformed_call_retry,
+        agent_notice_reasoning_budget_retry,
+        agent_notice_reasoning_budget_stopped,
         agent_notice_goal_usage,
         agent_notice_goal_working,
         agent_state_queued,
+        agent_state_sent,
         agent_notice_goal_checking,
         agent_notice_handoff_preparing,
         agent_notice_stopping,
@@ -758,6 +862,12 @@ impl Translation for RuntimeTranslation {
         agent_suggest_edit,
         agent_suggest_copy,
         agent_suggest_dismiss,
+        agent_suggest_goal_title,
+        agent_suggest_loop_title,
+        agent_suggest_start_by_agent,
+        agent_suggest_start,
+        agent_suggest_dont_start,
+        agent_suggest_loop_back_to_back,
         agent_suggest_denied_plan,
         agent_suggest_denied_rule,
         agent_notice_clipboard_failed,
@@ -769,14 +879,13 @@ impl Translation for RuntimeTranslation {
         agent_change_agent,
         agent_prompts,
         agent_no_prompts,
-        agent_undo,
         agent_thinking,
         time_unit_secs,
         time_unit_mins,
         time_unit_hours,
         time_unit_days,
         agent_unit_tok_per_sec,
-        agent_tool_bash,
+        agent_tool_shell,
         agent_pick_connection,
         agent_delete_this_session,
         agent_fork_this_session,
@@ -796,9 +905,11 @@ impl Translation for RuntimeTranslation {
         agent_tool_web_search,
         agent_tool_recall,
         agent_tool_skill,
-        agent_tool_task,
+        agent_tool_start_session,
+        agent_tool_checklist,
         agent_tool_jobs,
         agent_tool_jobs_stop,
+        agent_tool_start_session_fork,
         agent_tool_terminals,
         agent_tool_terminals_read,
         agent_tool_terminals_send,
@@ -808,8 +919,10 @@ impl Translation for RuntimeTranslation {
         agent_tool_mcp,
         agent_tool_question,
         agent_tool_suggest,
+        agent_tool_suggest_goal,
+        agent_tool_suggest_loop,
         agent_tool_send_message,
-        agent_tool_agents,
+        agent_tool_sessions,
         agent_tool_send_question,
         agent_tool_send_reply,
         agent_tool_send_info,
@@ -829,6 +942,7 @@ impl Translation for RuntimeTranslation {
         agent_peer_question,
         agent_peer_info,
         agent_peer_task,
+        agent_peer_fork,
         agent_slash_kind_builtin,
         agent_slash_kind_template,
         agent_slash_kind_script,
@@ -858,11 +972,20 @@ impl Translation for RuntimeTranslation {
         settings_agent_auto_reviewer_session,
         settings_agent_auto_reviewer_model,
         settings_agent_auto_reviewer_model_default,
+        settings_agent_subagents,
+        settings_agent_subagents_model,
+        settings_agent_goal_judge,
+        settings_agent_goal_judge_model,
+        settings_agent_handoff,
+        settings_agent_handoff_model,
         settings_agent_on_limit,
         settings_agent_on_limit_ask,
         settings_agent_on_limit_ask_else_wait,
         settings_agent_on_limit_wait,
         settings_agent_on_limit_stop,
+        settings_agent_max_agent_messages,
+        settings_agent_bell_on_attention,
+        settings_agent_max_terminal_sessions,
         settings_ai_add_connection,
         settings_ai_delete_connection,
         settings_ai_connection_back,
@@ -876,6 +999,7 @@ impl Translation for RuntimeTranslation {
         settings_ai_connection_subagents_own,
         settings_ai_connection_context_limit,
         settings_ai_connection_max_requests,
+        settings_ai_connection_reasoning_budget,
         settings_ai_connection_attribution,
         settings_ai_connection_name_taken,
         settings_web_backend,
@@ -924,6 +1048,8 @@ impl Translation for RuntimeTranslation {
         settings_fm_dir_size_in_wide_view,
         settings_fm_dir_size_budget_ms,
         settings_terminal_default_shell,
+        settings_terminal_scrollback_lines,
+        settings_terminal_shell_integration,
         settings_lsp_add_server,
         settings_lsp_delete_server,
         settings_lsp_server_language,
@@ -934,19 +1060,26 @@ impl Translation for RuntimeTranslation {
         settings_logging_min_level,
         settings_vfs_connection_timeout,
         projects_new,
-        projects_change_root,
         projects_delete_title,
+        projects_delete_sessions_question,
+        projects_delete_with_sessions,
+        projects_delete_keep_sessions,
         project_created,
-        project_moved,
         projects_close_title,
         projects_close_warning,
-        projects_already_open,
         projects_already_current,
+        projects_move,
+        projects_copy,
+        projects_switch,
+        projects_move_title,
+        projects_transfer_busy,
         detach_instance,
         detach_not_detached_instance,
         detach_failed,
         settings_general_always_detachable,
         settings_general_restore_projects,
+        settings_general_report_all_keys,
+        settings_general_unicode_git_graph,
         help_desc_detach_instance,
         directory_picker_create,
         directory_picker_move,
@@ -971,13 +1104,8 @@ impl Translation for RuntimeTranslation {
         status_owner,
         status_size,
         status_selected,
-        status_pos,
-        status_tab,
         status_tab_modal_title,
         status_plain_text,
-        status_readonly,
-        status_terminal,
-        status_layout,
         ui_yes,
         ui_no,
         ui_ok,
@@ -1009,15 +1137,9 @@ impl Translation for RuntimeTranslation {
         perm_others,
         file_type_directory,
         file_type_file,
-        progress_scanning,
         progress_delete_title,
         progress_copy_title,
         progress_move_title,
-        progress_resume,
-        progress_suspend,
-        progress_pause,
-        progress_abort,
-        progress_counting_files,
         conflict_directory_title,
         conflict_file_title,
         conflict_overwrite,
@@ -1035,6 +1157,11 @@ impl Translation for RuntimeTranslation {
         op_type_command,
         op_type_scanning,
         modal_confirm_title,
+        modal_input_title,
+        ui_filter_label,
+        command_palette_no_commands,
+        fm_searching,
+        editor_untitled,
         modal_error_title,
         fm_archive_read_only,
         fm_cut_local_only,
@@ -1044,8 +1171,10 @@ impl Translation for RuntimeTranslation {
         fm_pack_local_only,
         help_desc_unpack,
         op_type_unpack,
+        op_type_trash,
         modal_unpack_title,
         fm_unpack_local_only,
+        fm_search_local_only,
         fm_unpack_no_archive,
         help_desc_select_group,
         help_desc_unselect_group,
@@ -1103,9 +1232,13 @@ impl Translation for RuntimeTranslation {
         git_log_loading,
         git_checkout_btn,
         git_revert_all_confirm,
-        git_checkout_not_impl,
         git_no_remote_url,
         git_diff_staged_marker,
+        git_diff_stale,
+        git_diff_nothing_chosen,
+        git_diff_nothing_to_undo,
+        git_diff_edited_by_both,
+        git_diff_reject_all_confirm,
         git_pushing,
         git_pulling,
         git_commit_author,
@@ -1142,6 +1275,8 @@ impl Translation for RuntimeTranslation {
         help_desc_redo,
         help_desc_search,
         help_desc_search_content,
+        help_desc_search_replace,
+        help_desc_toggle_hex,
         help_desc_select_all,
         help_desc_refresh,
         help_desc_go_parent,
@@ -1153,9 +1288,15 @@ impl Translation for RuntimeTranslation {
         help_desc_edit_paste,
         help_desc_view_diff,
         help_desc_revert,
-        help_desc_checkout,
-        help_desc_copy_hash,
         help_desc_scroll_half_down,
+        help_desc_toggle_stage,
+        help_desc_discard_hunk,
+        help_desc_undo_discard,
+        help_desc_select_lines,
+        help_desc_prev_hunk,
+        help_desc_next_hunk,
+        help_desc_keep_all,
+        help_desc_reject_all,
         settings_tab_general,
         settings_tab_editor,
         settings_tab_file_manager,
@@ -1201,7 +1342,6 @@ impl Translation for RuntimeTranslation {
         settings_general_icon_mode,
         settings_general_auto_stack_threshold,
         settings_general_min_panel_width,
-        settings_general_project_retention,
         settings_general_bell,
         settings_editor_tab_size,
         settings_editor_word_wrap,
@@ -1246,7 +1386,6 @@ impl Translation for RuntimeTranslation {
         db_copied,
         db_copied_cell,
         db_edit_needs_primary_key,
-        db_edit_title,
         db_edit_save,
         db_edit_null_checkbox,
         db_edit_null_value,
@@ -1263,17 +1402,92 @@ impl Translation for RuntimeTranslation {
         csv_menu_copy_row,
         csv_menu_change_delimiter,
         csv_menu_toggle_header,
-        db_filter_operator,
-        db_filter_value,
-        db_filter_hint,
         db_filter_title,
         db_filter_apply,
         db_filter_clear,
         db_filter_cancel,
+        status_view,
+        status_view_text,
+        status_view_rendered,
+        status_view_table,
+        status_edit,
+        status_highlight,
+        status_tab,
+        status_eol,
+        status_encoding,
+        status_pos,
+        status_offset,
+        status_sel,
+        status_line,
+        status_type,
+        status_delimiter,
+        status_header,
+        status_row,
+        status_zoom,
+        status_zoom_fit,
+        find_bar_title_find,
+        find_bar_title_search,
+        find_bar_title_replace,
+        find_bar_label_mask,
+        find_bar_label_find,
+        find_bar_label_replace,
+        find_bar_label_text,
+        find_bar_replace,
+        find_bar_replace_all,
+        find_bar_prev,
+        find_bar_next,
+        find_bar_select_all,
+        find_bar_files,
+        rename_pattern_new_name,
+        rename_pattern_title,
+        editor_goto_line_title,
+        op_cancelled_title,
+        op_delete_copied,
+        op_keep_copied,
+        op_upload_cancelled_title,
+        bookmarks_delete_group_confirm,
+        bookmarks_delete_confirm,
+        bookmarks_error_title,
+        bookmarks_path_empty,
+        editor_save_before_preview,
+        editor_save_before_hex,
+        editor_nothing_to_cut,
+        binary_search_too_large,
+        image_no_graphics_reply,
+        op_cancelled,
+        op_file_uploaded,
+        op_partial_deleted,
+        op_directory_deleted,
+        lsp_code_action_no_changes,
+        git_file_staged,
+        git_file_unstaged,
+        git_file_reverted,
+        git_stash_created_msg,
+        git_stash_renamed,
+        layout_cannot_toggle_stacking,
+        layout_cannot_move_panel,
+        fv_no_active_panel,
+        fv_no_fm_for_remote,
+        op_activity_copying,
+        op_activity_moving,
+        op_activity_deleting,
+        op_activity_trashing,
+        op_activity_downloading,
+        op_activity_uploading,
+        op_activity_packing,
+        op_activity_unpacking,
+        op_activity_renaming,
+        op_worker_panicked,
+        fm_trash_local_only,
+        remote_no_connection,
     }
 
     fn agent_permission_run_fmt(&self, tool: &str) -> String {
         self.format("agent_permission_run_fmt", &[("tool", tool)])
+    }
+
+    fn agent_open_artifact_fmt(&self, kind: &str) -> String {
+        self.format("agent_open_artifact_fmt", &[("kind", kind)])
     }
 
     fn agent_delete_confirm_fmt(&self, label: &str) -> String {
@@ -1290,6 +1504,20 @@ impl Translation for RuntimeTranslation {
 
     fn agent_undo_confirm_fmt(&self, changed: &str) -> String {
         self.format("agent_undo_confirm_fmt", &[("changed", changed)])
+    }
+
+    fn agent_hop_limit_question_fmt(&self, count: usize) -> String {
+        self.format(
+            "agent_hop_limit_question_fmt",
+            &[("count", &count.to_string())],
+        )
+    }
+
+    fn agent_hop_limit_allow_fmt(&self, count: usize) -> String {
+        self.format(
+            "agent_hop_limit_allow_fmt",
+            &[("count", &count.to_string())],
+        )
     }
 
     fn agent_undo_changed_files_fmt(&self, count: usize, files: &str) -> String {
@@ -1561,6 +1789,10 @@ impl Translation for RuntimeTranslation {
         )
     }
 
+    fn lsp_trust_fmt(&self, server: &str, root: &str) -> String {
+        self.format("lsp_trust_fmt", &[("server", server), ("root", root)])
+    }
+
     fn agent_notice_trusted_fmt(&self, name: &str) -> String {
         self.format("agent_notice_trusted_fmt", &[("name", name)])
     }
@@ -1608,6 +1840,14 @@ impl Translation for RuntimeTranslation {
 
     fn agent_notice_agent_fmt(&self, name: &str) -> String {
         self.format("agent_notice_agent_fmt", &[("name", name)])
+    }
+
+    fn agent_plan_clean_mode_fmt(&self, mode: &str) -> String {
+        self.format("agent_plan_clean_mode_fmt", &[("mode", mode)])
+    }
+
+    fn agent_plan_mode_fmt(&self, mode: &str) -> String {
+        self.format("agent_plan_mode_fmt", &[("mode", mode)])
     }
 
     fn agent_notice_cannot_switch_agent_fmt(&self, error: &str) -> String {
@@ -1858,6 +2098,28 @@ impl Translation for RuntimeTranslation {
         self.format("agent_unfinished_loop_due_fmt", &[("wait", wait)])
     }
 
+    fn agent_unfinished_loop_until_fmt(&self, condition: &str) -> String {
+        self.format(
+            "agent_unfinished_loop_until_fmt",
+            &[("condition", condition)],
+        )
+    }
+
+    fn agent_notice_loop_met_reason_fmt(&self, reason: &str) -> String {
+        self.format("agent_notice_loop_met_reason_fmt", &[("reason", reason)])
+    }
+
+    fn agent_notice_loop_unreachable_reason_fmt(&self, reason: &str) -> String {
+        self.format(
+            "agent_notice_loop_unreachable_reason_fmt",
+            &[("reason", reason)],
+        )
+    }
+
+    fn agent_notice_loop_check_failed_fmt(&self, error: &str) -> String {
+        self.format("agent_notice_loop_check_failed_fmt", &[("error", error)])
+    }
+
     fn agent_notice_goal_reached_reason_fmt(&self, reason: &str) -> String {
         self.format(
             "agent_notice_goal_reached_reason_fmt",
@@ -1950,8 +2212,8 @@ impl Translation for RuntimeTranslation {
         self.format("db_auth_failed_fmt", &[("error", error)])
     }
 
-    fn db_filter_title_fmt(&self, column: &str) -> String {
-        self.format("db_filter_title_fmt", &[("column", column)])
+    fn command_run_label_fmt(&self, name: &str) -> String {
+        self.format("command_run_label_fmt", &[("name", name)])
     }
 
     fn db_row_title_fmt(&self, table: &str) -> String {
@@ -1972,6 +2234,13 @@ impl Translation for RuntimeTranslation {
 
     fn editor_file_opened(&self, filename: &str) -> String {
         self.format("editor_file_opened", &[("filename", filename)])
+    }
+
+    fn editor_modified_on_disk_fmt(&self, reload: &str, save_as: &str) -> String {
+        self.format(
+            "editor_modified_on_disk_fmt",
+            &[("reload", reload), ("save_as", save_as)],
+        )
     }
 
     fn editor_search_match_info(&self, current: usize, total: usize) -> String {
@@ -2141,8 +2410,59 @@ impl Translation for RuntimeTranslation {
         self.format("status_diagram_copied", &[("lines", &lines.to_string())])
     }
 
+    fn terminal_command_output_copied(&self, lines: usize) -> String {
+        self.format(
+            "terminal_command_output_copied",
+            &[("lines", &lines.to_string())],
+        )
+    }
+
+    fn editor_folded_lines(&self, lines: usize) -> String {
+        let plural = self.pluralize(lines, "line");
+        self.format(
+            "editor_folded_lines",
+            &[("lines", &lines.to_string()), ("plural", plural)],
+        )
+    }
+
     fn status_error_save(&self, error: &str) -> String {
         self.format("status_error_save", &[("error", error)])
+    }
+
+    fn binary_open_failed_fmt(&self, error: &str) -> String {
+        self.format("binary_open_failed_fmt", &[("error", error)])
+    }
+
+    fn open_failed_fmt(&self, error: &str) -> String {
+        self.format("open_failed_fmt", &[("error", error)])
+    }
+
+    fn editor_force_save_failed_fmt(&self, error: &str) -> String {
+        self.format("editor_force_save_failed_fmt", &[("error", error)])
+    }
+
+    fn editor_clipboard_error_fmt(&self, error: &str) -> String {
+        self.format("editor_clipboard_error_fmt", &[("error", error)])
+    }
+
+    fn editor_replace_failed_fmt(&self, error: &str) -> String {
+        self.format("editor_replace_failed_fmt", &[("error", error)])
+    }
+
+    fn status_copied_fmt(&self, text: &str) -> String {
+        self.format("status_copied_fmt", &[("text", text)])
+    }
+
+    fn editor_copied_fmt(&self, preview: &str, count: usize) -> String {
+        let plural = self.pluralize(count, "char");
+        self.format(
+            "editor_copied_fmt",
+            &[
+                ("preview", preview),
+                ("count", &count.to_string()),
+                ("plural", plural),
+            ],
+        )
     }
 
     fn status_error_reload(&self, error: &str) -> String {
@@ -2196,26 +2516,14 @@ impl Translation for RuntimeTranslation {
         )
     }
 
-    fn modal_copy_single_prompt(&self, name: &str) -> String {
-        self.format("modal_copy_single_prompt", &[("name", name)])
+    fn modal_trash_single_title(&self, name: &str) -> String {
+        self.format("modal_trash_single_title", &[("name", name)])
     }
 
-    fn modal_copy_multiple_prompt(&self, count: usize) -> String {
+    fn modal_trash_multiple_title(&self, count: usize) -> String {
         let element = self.pluralize(count, "element");
         self.format(
-            "modal_copy_multiple_prompt",
-            &[("count", &count.to_string()), ("element", element)],
-        )
-    }
-
-    fn modal_move_single_prompt(&self, name: &str) -> String {
-        self.format("modal_move_single_prompt", &[("name", name)])
-    }
-
-    fn modal_move_multiple_prompt(&self, count: usize) -> String {
-        let element = self.pluralize(count, "element");
-        self.format(
-            "modal_move_multiple_prompt",
+            "modal_trash_multiple_title",
             &[("count", &count.to_string()), ("element", element)],
         )
     }
@@ -2230,9 +2538,6 @@ impl Translation for RuntimeTranslation {
 
     fn git_init_success(&self, path: &str) -> String {
         self.format("git_init_success", &[("path", path)])
-    }
-    fn agent_thought_chars(&self, count: usize) -> String {
-        self.format("agent_thought_chars", &[("count", &count.to_string())])
     }
 
     fn agent_more_lines_above(&self, count: usize) -> String {
@@ -2270,6 +2575,17 @@ impl Translation for RuntimeTranslation {
         )
     }
 
+    fn agent_snippet_selection_fmt(&self, place: &str) -> String {
+        self.format("agent_snippet_selection_fmt", &[("where", place)])
+    }
+
+    fn agent_snippet_terminal_fmt(&self, title: &str, lines: &str) -> String {
+        self.format(
+            "agent_snippet_terminal_fmt",
+            &[("title", title), ("lines", lines)],
+        )
+    }
+
     fn agent_paste_image_fmt(&self, width: u32, height: u32) -> String {
         self.format(
             "agent_paste_image_fmt",
@@ -2302,6 +2618,18 @@ impl Translation for RuntimeTranslation {
 
     fn agent_suggest_cwd_fmt(&self, cwd: &str) -> String {
         self.format("agent_suggest_cwd_fmt", &[("cwd", cwd)])
+    }
+
+    fn agent_suggest_loop_every_fmt(&self, interval: &str) -> String {
+        self.format("agent_suggest_loop_every_fmt", &[("interval", interval)])
+    }
+
+    fn agent_suggest_replaces_goal_fmt(&self, goal: &str) -> String {
+        self.format("agent_suggest_replaces_goal_fmt", &[("goal", goal)])
+    }
+
+    fn agent_suggest_replaces_loop_fmt(&self, prompt: &str) -> String {
+        self.format("agent_suggest_replaces_loop_fmt", &[("prompt", prompt)])
     }
 
     fn agent_notice_external_failed_fmt(&self, error: &str) -> String {
@@ -2450,6 +2778,10 @@ impl Translation for RuntimeTranslation {
         self.get_string("git_push_in_progress").to_string()
     }
 
+    fn git_commit_in_progress(&self) -> String {
+        self.get_string("git_commit_in_progress").to_string()
+    }
+
     fn git_pull_in_progress(&self) -> String {
         self.get_string("git_pull_in_progress").to_string()
     }
@@ -2502,6 +2834,13 @@ impl Translation for RuntimeTranslation {
 
     fn settings_kb_conflict_fmt(&self, key: &str, held: &str) -> String {
         self.format("settings_kb_conflict_fmt", &[("key", key), ("held", held)])
+    }
+
+    fn usage_counting_fmt(&self, done: usize, total: usize) -> String {
+        self.format(
+            "usage_counting_fmt",
+            &[("done", &done.to_string()), ("total", &total.to_string())],
+        )
     }
 
     fn time_minutes_ago(&self, count: usize) -> String {
@@ -2581,35 +2920,6 @@ impl Translation for RuntimeTranslation {
 
     fn file_info_git_behind(&self, count: usize) -> String {
         self.format("file_info_git_behind", &[("count", &count.to_string())])
-    }
-
-    fn progress_files_count(&self, current: usize, total: usize) -> String {
-        self.format(
-            "progress_files_count",
-            &[
-                ("current", &current.to_string()),
-                ("total", &total.to_string()),
-            ],
-        )
-    }
-
-    fn progress_files_size(&self, count: &str, size: &str) -> String {
-        self.format("progress_files_size", &[("count", count), ("size", size)])
-    }
-
-    fn progress_data_count(&self, current: &str, total: &str) -> String {
-        self.format(
-            "progress_data_count",
-            &[("current", current), ("total", total)],
-        )
-    }
-
-    fn progress_speed_eta(&self, speed: &str, eta: &str) -> String {
-        self.format("progress_speed_eta", &[("speed", speed), ("eta", eta)])
-    }
-
-    fn progress_speed(&self, speed: &str) -> String {
-        self.format("progress_speed", &[("speed", speed)])
     }
 
     fn conflict_already_exists(&self, item_type: &str, name: &str) -> String {
@@ -2694,6 +3004,21 @@ impl Translation for RuntimeTranslation {
         self.format("git_log_title_fmt", &[("repo", repo), ("branch", branch)])
     }
 
+    fn git_log_search_found_fmt(&self, found: usize) -> String {
+        self.format("git_log_search_found_fmt", &[("found", &found.to_string())])
+    }
+
+    fn git_log_search_progress_fmt(&self, found: usize, scanned: usize, total: usize) -> String {
+        self.format(
+            "git_log_search_progress_fmt",
+            &[
+                ("found", &found.to_string()),
+                ("scanned", &scanned.to_string()),
+                ("total", &total.to_string()),
+            ],
+        )
+    }
+
     fn git_diff_title_commit_fmt(
         &self,
         repo: &str,
@@ -2716,6 +3041,74 @@ impl Translation for RuntimeTranslation {
         self.format(
             "git_diff_title_fmt",
             &[("repo", repo), ("branch", branch), ("files", files)],
+        )
+    }
+
+    fn git_diff_files_count_fmt(&self, count: usize) -> String {
+        let plural = self.pluralize(count, "file");
+        self.format(
+            "git_diff_files_count_fmt",
+            &[("count", &count.to_string()), ("plural", plural)],
+        )
+    }
+
+    fn git_diff_stash_title_fmt(&self, message: &str, files: &str) -> String {
+        self.format(
+            "git_diff_stash_title_fmt",
+            &[("message", message), ("files", files)],
+        )
+    }
+
+    fn references_title_fmt(&self, count: usize) -> String {
+        self.format("references_title_fmt", &[("count", &count.to_string())])
+    }
+
+    fn references_symbol_title_fmt(&self, symbol: &str, count: usize) -> String {
+        self.format(
+            "references_symbol_title_fmt",
+            &[("symbol", symbol), ("count", &count.to_string())],
+        )
+    }
+
+    fn git_diff_discard_confirm_fmt(&self, path: &str) -> String {
+        self.format("git_diff_discard_confirm_fmt", &[("path", path)])
+    }
+
+    fn git_diff_delete_untracked_fmt(&self, path: &str) -> String {
+        self.format("git_diff_delete_untracked_fmt", &[("path", path)])
+    }
+
+    fn git_diff_restored_fmt(&self, path: &str) -> String {
+        self.format("git_diff_restored_fmt", &[("path", path)])
+    }
+
+    fn git_diff_review_title_fmt(&self, repo: &str, files: &str) -> String {
+        self.format(
+            "git_diff_review_title_fmt",
+            &[("repo", repo), ("files", files)],
+        )
+    }
+
+    fn git_diff_reject_both_confirm_fmt(&self, path: &str) -> String {
+        self.format("git_diff_reject_both_confirm_fmt", &[("path", path)])
+    }
+
+    fn editor_stage_failed_fmt(&self, error: &str) -> String {
+        self.format("editor_stage_failed_fmt", &[("error", error)])
+    }
+
+    fn editor_unstage_failed_fmt(&self, error: &str) -> String {
+        self.format("editor_unstage_failed_fmt", &[("error", error)])
+    }
+
+    fn editor_revert_failed_fmt(&self, error: &str) -> String {
+        self.format("editor_revert_failed_fmt", &[("error", error)])
+    }
+
+    fn git_diff_reject_all_skipped_fmt(&self, count: usize) -> String {
+        self.format(
+            "git_diff_reject_all_skipped_fmt",
+            &[("count", &count.to_string())],
         )
     }
 
@@ -2746,6 +3139,74 @@ impl Translation for RuntimeTranslation {
 
     fn projects_delete_fmt(&self, path: &str) -> String {
         self.format("projects_delete_fmt", &[("path", path)])
+    }
+
+    fn projects_transfer_exists_fmt(&self, path: &str) -> String {
+        self.format("projects_transfer_exists_fmt", &[("path", path)])
+    }
+
+    fn save_as_replace_fmt(&self, path: &str) -> String {
+        self.format("save_as_replace_fmt", &[("path", path)])
+    }
+
+    fn op_name_not_utf8_fmt(&self, path: &str) -> String {
+        self.format("op_name_not_utf8_fmt", &[("path", path)])
+    }
+
+    fn projects_move_nested_open_fmt(&self, path: &str) -> String {
+        self.format("projects_move_nested_open_fmt", &[("path", path)])
+    }
+
+    fn project_moved_to_fmt(&self, path: &str) -> String {
+        self.format("project_moved_to_fmt", &[("path", path)])
+    }
+
+    fn projects_relink_title_fmt(&self, name: &str) -> String {
+        self.format("projects_relink_title_fmt", &[("name", name)])
+    }
+
+    fn projects_relink_has_state_fmt(&self, path: &str) -> String {
+        self.format("projects_relink_has_state_fmt", &[("path", path)])
+    }
+
+    fn project_relinked_fmt(&self, path: &str) -> String {
+        self.format("project_relinked_fmt", &[("path", path)])
+    }
+
+    fn ai_delete_location_fmt(&self, count: usize, path: &str) -> String {
+        self.format(
+            "ai_delete_location_fmt",
+            &[("count", &count.to_string()), ("path", path)],
+        )
+    }
+
+    fn ai_sessions_kept_open_fmt(&self, count: usize) -> String {
+        self.format(
+            "ai_sessions_kept_open_fmt",
+            &[("count", &count.to_string())],
+        )
+    }
+
+    fn ai_sessions_relinked_fmt(&self, path: &str) -> String {
+        self.format("ai_sessions_relinked_fmt", &[("path", path)])
+    }
+
+    fn project_copied_to_fmt(&self, path: &str) -> String {
+        self.format("project_copied_to_fmt", &[("path", path)])
+    }
+
+    fn projects_move_failed_fmt(&self, path: &str, error: &str) -> String {
+        self.format(
+            "projects_move_failed_fmt",
+            &[("path", path), ("error", error)],
+        )
+    }
+
+    fn projects_copy_failed_fmt(&self, path: &str, error: &str) -> String {
+        self.format(
+            "projects_copy_failed_fmt",
+            &[("path", path), ("error", error)],
+        )
     }
 
     fn projects_open_elsewhere_fmt(&self, path: &str, pid: &str) -> String {
@@ -2784,6 +3245,17 @@ impl Translation for RuntimeTranslation {
         )
     }
 
+    fn replace_failed_fmt(&self, failed: usize, path: &str, error: &str) -> String {
+        self.format(
+            "replace_failed_fmt",
+            &[
+                ("failed", &failed.to_string()),
+                ("path", path),
+                ("error", error),
+            ],
+        )
+    }
+
     fn replace_selection_fmt(&self, selected: usize, total: usize, matches: usize) -> String {
         self.format(
             "replace_selection_fmt",
@@ -2795,6 +3267,404 @@ impl Translation for RuntimeTranslation {
         )
     }
 
+    fn op_delete_partial_upload_fmt(&self, name: &str) -> String {
+        self.format("op_delete_partial_upload_fmt", &[("name", name)])
+    }
+
+    fn op_files_uploaded_fmt(&self, count: usize) -> String {
+        let plural = self.pluralize(count, "file");
+        self.format(
+            "op_files_uploaded_fmt",
+            &[("count", &count.to_string()), ("plural", plural)],
+        )
+    }
+
+    fn op_file_opened_fmt(&self, name: &str) -> String {
+        self.format("op_file_opened_fmt", &[("name", name)])
+    }
+
+    fn op_completed_fmt(&self, done: usize, skipped: usize, failed: usize) -> String {
+        self.format(
+            "op_completed_fmt",
+            &[
+                ("done", &done.to_string()),
+                ("skipped", &skipped.to_string()),
+                ("failed", &failed.to_string()),
+            ],
+        )
+    }
+
+    fn op_upload_failed_fmt(&self, error: &str) -> String {
+        self.format("op_upload_failed_fmt", &[("error", error)])
+    }
+
+    fn op_deleted_items_fmt(&self, count: usize) -> String {
+        let element = self.pluralize(count, "element");
+        self.format(
+            "op_deleted_items_fmt",
+            &[("count", &count.to_string()), ("element", element)],
+        )
+    }
+
+    fn op_deleted_items_errors_fmt(&self, count: usize, errors: usize) -> String {
+        let element = self.pluralize(count, "element");
+        self.format(
+            "op_deleted_items_errors_fmt",
+            &[
+                ("count", &count.to_string()),
+                ("errors", &errors.to_string()),
+                ("element", element),
+            ],
+        )
+    }
+
+    fn bookmarks_save_failed_fmt(&self, error: &str) -> String {
+        self.format("bookmarks_save_failed_fmt", &[("error", error)])
+    }
+
+    fn bookmarks_save_project_failed_fmt(&self, error: &str) -> String {
+        self.format("bookmarks_save_project_failed_fmt", &[("error", error)])
+    }
+
+    fn bookmarks_create_dir_failed_fmt(&self, error: &str) -> String {
+        self.format("bookmarks_create_dir_failed_fmt", &[("error", error)])
+    }
+
+    fn create_file_failed_fmt(&self, name: &str, error: &str) -> String {
+        self.format(
+            "create_file_failed_fmt",
+            &[("name", name), ("error", error)],
+        )
+    }
+
+    fn create_dir_failed_fmt(&self, name: &str, error: &str) -> String {
+        self.format("create_dir_failed_fmt", &[("name", name), ("error", error)])
+    }
+
+    fn symlinks_created_fmt(&self, count: usize) -> String {
+        self.format("symlinks_created_fmt", &[("count", &count.to_string())])
+    }
+
+    fn symlinks_failed_fmt(&self, created: usize, errors: usize) -> String {
+        self.format(
+            "symlinks_failed_fmt",
+            &[
+                ("created", &created.to_string()),
+                ("errors", &errors.to_string()),
+            ],
+        )
+    }
+
+    fn lsp_rename_prompt_fmt(&self, name: &str) -> String {
+        self.format("lsp_rename_prompt_fmt", &[("name", name)])
+    }
+
+    fn lsp_code_action_applied_fmt(&self, count: usize) -> String {
+        let plural = self.pluralize(count, "file");
+        self.format(
+            "lsp_code_action_applied_fmt",
+            &[("count", &count.to_string()), ("plural", plural)],
+        )
+    }
+
+    fn lsp_code_action_failed_fmt(&self, error: &str) -> String {
+        self.format("lsp_code_action_failed_fmt", &[("error", error)])
+    }
+
+    fn lsp_rename_failed_fmt(&self, error: &str) -> String {
+        self.format("lsp_rename_failed_fmt", &[("error", error)])
+    }
+
+    fn editor_replaced_fmt(&self, count: usize) -> String {
+        let plural = self.pluralize(count, "occurrence");
+        self.format(
+            "editor_replaced_fmt",
+            &[("count", &count.to_string()), ("plural", plural)],
+        )
+    }
+
+    fn editor_cut_fmt(&self, preview: &str, count: usize) -> String {
+        let plural = self.pluralize(count, "char");
+        self.format(
+            "editor_cut_fmt",
+            &[
+                ("preview", preview),
+                ("count", &count.to_string()),
+                ("plural", plural),
+            ],
+        )
+    }
+
+    fn editor_file_too_large_fmt(&self, size: &str, max: &str) -> String {
+        self.format("editor_file_too_large_fmt", &[("size", size), ("max", max)])
+    }
+
+    fn git_stash_dropped_fmt(&self, stash: &str) -> String {
+        self.format("git_stash_dropped_fmt", &[("stash", stash)])
+    }
+
+    fn git_stash_popped_fmt(&self, stash: &str) -> String {
+        self.format("git_stash_popped_fmt", &[("stash", stash)])
+    }
+
+    fn git_stash_applied_fmt(&self, stash: &str) -> String {
+        self.format("git_stash_applied_fmt", &[("stash", stash)])
+    }
+
+    fn git_stash_failed_fmt(&self, error: &str) -> String {
+        self.format("git_stash_failed_fmt", &[("error", error)])
+    }
+
+    fn git_revert_failed_fmt(&self, error: &str) -> String {
+        self.format("git_revert_failed_fmt", &[("error", error)])
+    }
+
+    fn git_committed_fmt(&self, hash: &str) -> String {
+        self.format("git_committed_fmt", &[("hash", hash)])
+    }
+
+    fn git_commit_failed_fmt(&self, error: &str) -> String {
+        self.format("git_commit_failed_fmt", &[("error", error)])
+    }
+
+    fn status_switched_to_fmt(&self, path: &str) -> String {
+        self.format("status_switched_to_fmt", &[("path", path)])
+    }
+
+    fn terminal_create_failed_fmt(&self, error: &str) -> String {
+        self.format("terminal_create_failed_fmt", &[("error", error)])
+    }
+
+    fn fv_invalid_remote_url_fmt(&self, error: &str) -> String {
+        self.format("fv_invalid_remote_url_fmt", &[("error", error)])
+    }
+
+    fn fv_temp_dir_failed_fmt(&self, error: &str) -> String {
+        self.format("fv_temp_dir_failed_fmt", &[("error", error)])
+    }
+
+    fn fv_download_failed_fmt(&self, error: &str) -> String {
+        self.format("fv_download_failed_fmt", &[("error", error)])
+    }
+
+    fn nav_no_such_path_fmt(&self, path: &str) -> String {
+        self.format("nav_no_such_path_fmt", &[("path", path)])
+    }
+
+    fn plugin_stopped_fmt(&self, name: &str) -> String {
+        self.format("plugin_stopped_fmt", &[("name", name)])
+    }
+
+    fn plugin_gave_up_fmt(&self, name: &str, reason: &str) -> String {
+        self.format("plugin_gave_up_fmt", &[("name", name), ("reason", reason)])
+    }
+
+    fn plugin_not_running_fmt(&self, name: &str) -> String {
+        self.format("plugin_not_running_fmt", &[("name", name)])
+    }
+
+    fn plugins_state_cannot_start_fmt(&self, reason: &str) -> String {
+        self.format("plugins_state_cannot_start_fmt", &[("reason", reason)])
+    }
+
+    fn plugin_command_failed_fmt(&self, name: &str, command: &str, error: &str) -> String {
+        self.format(
+            "plugin_command_failed_fmt",
+            &[("name", name), ("command", command), ("error", error)],
+        )
+    }
+
+    fn p4_login_question_fmt(&self, error: &str) -> String {
+        self.format("p4_login_question_fmt", &[("error", error)])
+    }
+
+    fn p4_not_in_workspace_fmt(&self, path: &str) -> String {
+        self.format("p4_not_in_workspace_fmt", &[("path", path)])
+    }
+
+    fn p4_stop_editing_unsaved_fmt(&self, name: &str) -> String {
+        self.format("p4_stop_editing_unsaved_fmt", &[("name", name)])
+    }
+
+    fn p4_stop_editing_fmt(&self, name: &str) -> String {
+        self.format("p4_stop_editing_fmt", &[("name", name)])
+    }
+
+    fn p4_save_then_stop_fmt(&self, action: &str) -> String {
+        self.format("p4_save_then_stop_fmt", &[("action", action)])
+    }
+
+    fn p4_discard_then_stop_fmt(&self, action: &str) -> String {
+        self.format("p4_discard_then_stop_fmt", &[("action", action)])
+    }
+
+    fn p4_only_stop_fmt(&self, action: &str) -> String {
+        self.format("p4_only_stop_fmt", &[("action", action)])
+    }
+
+    fn p4_add_question_fmt(&self, name: &str) -> String {
+        self.format("p4_add_question_fmt", &[("name", name)])
+    }
+
+    fn p4_already_opened_fmt(&self, name: &str, action: &str) -> String {
+        self.format(
+            "p4_already_opened_fmt",
+            &[("name", name), ("action", action)],
+        )
+    }
+
+    fn p4_locked_by_fmt(&self, name: &str, user: &str) -> String {
+        self.format("p4_locked_by_fmt", &[("name", name), ("user", user)])
+    }
+
+    fn p4_also_opened_question_fmt(&self, name: &str, user: &str) -> String {
+        self.format(
+            "p4_also_opened_question_fmt",
+            &[("name", name), ("user", user)],
+        )
+    }
+
+    fn p4_not_opened_fmt(&self, name: &str) -> String {
+        self.format("p4_not_opened_fmt", &[("name", name)])
+    }
+
+    fn p4_revert_question_fmt(&self, name: &str) -> String {
+        self.format("p4_revert_question_fmt", &[("name", name)])
+    }
+
+    fn p4_diff_title_fmt(&self, name: &str) -> String {
+        self.format("p4_diff_title_fmt", &[("name", name)])
+    }
+
+    fn p4_change_fmt(&self, change: &str) -> String {
+        self.format("p4_change_fmt", &[("change", change)])
+    }
+
+    fn p4_submit_change_question_fmt(&self, change: &str) -> String {
+        self.format("p4_submit_change_question_fmt", &[("change", change)])
+    }
+
+    fn p4_status_out_of_date_fmt(&self, rev: &str) -> String {
+        self.format("p4_status_out_of_date_fmt", &[("rev", rev)])
+    }
+
+    fn p4_status_change_fmt(&self, change: &str) -> String {
+        self.format("p4_status_change_fmt", &[("change", change)])
+    }
+
+    fn p4_status_locked_by_fmt(&self, user: &str) -> String {
+        self.format("p4_status_locked_by_fmt", &[("user", user)])
+    }
+
+    fn p4_status_also_opened_fmt(&self, user: &str, more: &str) -> String {
+        self.format(
+            "p4_status_also_opened_fmt",
+            &[("user", user), ("more", more)],
+        )
+    }
+
+    fn settings_save_failed_fmt(&self, error: &str) -> String {
+        self.format("settings_save_failed_fmt", &[("error", error)])
+    }
+
+    fn settings_language_failed_fmt(&self, error: &str) -> String {
+        self.format("settings_language_failed_fmt", &[("error", error)])
+    }
+
+    fn op_status_activity_fmt(&self, activity: &str, percent: usize) -> String {
+        self.format(
+            "op_status_activity_fmt",
+            &[("activity", activity), ("percent", &percent.to_string())],
+        )
+    }
+
+    fn op_status_generic_fmt(&self, percent: usize) -> String {
+        self.format(
+            "op_status_generic_fmt",
+            &[("percent", &percent.to_string())],
+        )
+    }
+
+    fn op_status_queued_fmt(&self, count: usize) -> String {
+        self.format("op_status_queued_fmt", &[("count", &count.to_string())])
+    }
+
+    fn op_status_activity_queued_fmt(
+        &self,
+        activity: &str,
+        percent: usize,
+        count: usize,
+    ) -> String {
+        self.format(
+            "op_status_activity_queued_fmt",
+            &[
+                ("activity", activity),
+                ("percent", &percent.to_string()),
+                ("count", &count.to_string()),
+            ],
+        )
+    }
+
+    fn op_status_active_queued_fmt(&self, active: usize, percent: usize, count: usize) -> String {
+        self.format(
+            "op_status_active_queued_fmt",
+            &[
+                ("active", &active.to_string()),
+                ("percent", &percent.to_string()),
+                ("count", &count.to_string()),
+            ],
+        )
+    }
+
+    fn op_status_ops_fmt(&self, count: usize, percent: usize) -> String {
+        self.format(
+            "op_status_ops_fmt",
+            &[
+                ("count", &count.to_string()),
+                ("percent", &percent.to_string()),
+            ],
+        )
+    }
+
+    fn op_move_source_not_deleted_fmt(&self, error: &str) -> String {
+        self.format("op_move_source_not_deleted_fmt", &[("error", error)])
+    }
+
+    fn op_temp_dir_failed_fmt(&self, error: &str) -> String {
+        self.format("op_temp_dir_failed_fmt", &[("error", error)])
+    }
+
+    fn op_failed_fmt(&self, error: &str) -> String {
+        self.format("op_failed_fmt", &[("error", error)])
+    }
+
+    fn remote_copy_failed_fmt(&self, error: &str) -> String {
+        self.format("remote_copy_failed_fmt", &[("error", error)])
+    }
+
+    fn status_saved_backup_fmt(&self, name: &str) -> String {
+        self.format("status_saved_backup_fmt", &[("name", name)])
+    }
+
+    fn ssh_open_failed_fmt(&self, error: &str) -> String {
+        self.format("ssh_open_failed_fmt", &[("error", error)])
+    }
+
+    fn git_askpass_failed_fmt(&self, error: &str) -> String {
+        self.format("git_askpass_failed_fmt", &[("error", error)])
+    }
+
+    fn git_spawn_failed_fmt(&self, error: &str) -> String {
+        self.format("git_spawn_failed_fmt", &[("error", error)])
+    }
+
+    fn image_cache_failed_fmt(&self, error: &str) -> String {
+        self.format("image_cache_failed_fmt", &[("error", error)])
+    }
+
+    fn fetch_unsupported_type_fmt(&self, content_type: &str) -> String {
+        self.format("fetch_unsupported_type_fmt", &[("type", content_type)])
+    }
     // Calendar
 }
 
@@ -2878,6 +3748,65 @@ mod tests {
         }
     }
 
+    /// A Latin letter inside a word of a non-Latin script is a slip — a
+    /// transliteration mark typed into Bengali (`অপেকṣা`), a key pressed
+    /// in the wrong layout — that shows as a broken word. Latin Extended
+    /// letters have no place in these languages at all; a run of plain
+    /// Latin letters with native letters on both sides is flagged unless it
+    /// is a word Japanese and Chinese write in Latin between their own.
+    /// Placeholders sit between braces, never inside a word.
+    #[test]
+    fn no_latin_letter_hides_inside_a_native_word() {
+        fn native(lang: &str, c: char) -> bool {
+            let ranges: &[(u32, u32)] = match lang {
+                "bn" => &[(0x0980, 0x09FF)],
+                "hi" => &[(0x0900, 0x097F)],
+                "th" => &[(0x0E00, 0x0E7F)],
+                "ja" => &[(0x3040, 0x30FF), (0x4E00, 0x9FFF)],
+                "ko" => &[(0x1100, 0x11FF), (0x3130, 0x318F), (0xAC00, 0xD7AF)],
+                "zh" => &[(0x4E00, 0x9FFF)],
+                _ => &[],
+            };
+            ranges
+                .iter()
+                .any(|&(from, to)| (from..=to).contains(&u32::from(c)))
+        }
+        fn latin_extended(c: char) -> bool {
+            c.is_alphabetic() && matches!(u32::from(c), 0x00C0..=0x024F | 0x1E00..=0x1EFF)
+        }
+        fn latin(c: char) -> bool {
+            c.is_ascii_alphabetic() || latin_extended(c)
+        }
+        const ALLOWED: &[&str] = &["N", "URL", "Git", "diff"];
+
+        let mut found = Vec::new();
+        for lang in ["bn", "hi", "th", "ja", "ko", "zh"] {
+            let data = loader::load_language(lang).unwrap();
+            for (key, text) in data.strings.iter().chain(&data.formats) {
+                let chars: Vec<char> = text.chars().collect();
+                let mut i = 0;
+                while i < chars.len() {
+                    if !latin(chars[i]) {
+                        i += 1;
+                        continue;
+                    }
+                    let start = i;
+                    while i < chars.len() && latin(chars[i]) {
+                        i += 1;
+                    }
+                    let run: String = chars[start..i].iter().collect();
+                    let inside = start > 0
+                        && native(lang, chars[start - 1])
+                        && chars.get(i).is_some_and(|&c| native(lang, c));
+                    if run.chars().any(latin_extended) || (inside && !ALLOWED.contains(&&*run)) {
+                        found.push(format!("{lang}: {key}: {run:?}"));
+                    }
+                }
+            }
+        }
+        assert!(found.is_empty(), "Latin inside native words: {found:#?}");
+    }
+
     /// A key missing from a language silently shows the English text, so
     /// nothing at runtime points at it: every dictionary has exactly en's keys.
     #[test]
@@ -2932,6 +3861,36 @@ mod tests {
         assert_eq!(lines(21), "[#1 вставлено 21 строка]");
         assert_eq!(t.agent_paste_chars_fmt(1500), "1500 символов");
         assert_eq!(t.agent_paste_chars_fmt(42), "42 символа");
+    }
+
+    /// One pasted line or one copied character reads as singular, not as
+    /// "1 Zeilen" or "(1 caracteres)".
+    #[test]
+    fn line_and_char_counts_agree_with_one() {
+        let cases = [
+            ("de", "1 Zeile", "2 Zeilen"),
+            ("es", "1 línea", "2 líneas"),
+            ("fr", "1 ligne", "2 lignes"),
+            ("pt", "1 linha", "2 linhas"),
+        ];
+        for (lang, one, two) in cases {
+            let t = RuntimeTranslation::new(lang).unwrap();
+            assert_eq!(t.agent_paste_lines_fmt(1), one, "{lang}");
+            assert_eq!(t.agent_paste_lines_fmt(2), two, "{lang}");
+        }
+        let es = RuntimeTranslation::new("es").unwrap();
+        assert_eq!(es.agent_paste_chars_fmt(1), "1 carácter");
+        assert_eq!(es.agent_paste_chars_fmt(5), "5 caracteres");
+        assert!(es.editor_copied_fmt("\"a\"", 1).ends_with("(1 carácter)"));
+        let pt = RuntimeTranslation::new("pt").unwrap();
+        assert_eq!(pt.agent_paste_chars_fmt(1), "1 caractere");
+        assert!(pt.editor_cut_fmt("\"ab\"", 2).ends_with("(2 caracteres)"));
+        let ru = RuntimeTranslation::new("ru").unwrap();
+        assert_eq!(ru.editor_replaced_fmt(1), "Заменено 1 вхождение");
+        assert_eq!(ru.editor_replaced_fmt(3), "Заменено 3 вхождения");
+        let en = RuntimeTranslation::new("en").unwrap();
+        assert_eq!(en.editor_replaced_fmt(1), "Replaced 1 occurrence");
+        assert_eq!(en.editor_replaced_fmt(4), "Replaced 4 occurrences");
     }
 
     #[test]
@@ -3052,6 +4011,36 @@ mod tests {
                 assert_ne!(t.agent_banner_model(), "model", "{code}");
                 assert_ne!(t.agent_banner_tools(), "tools", "{code}");
                 assert_ne!(t.agent_banner_sessions(), "sessions", "{code}");
+            }
+        }
+    }
+
+    /// The background-operations indicator and the git progress notices
+    /// were English in every language; none may fall back to it again.
+    #[test]
+    fn operation_and_git_progress_texts_are_translated_everywhere() {
+        let en = RuntimeTranslation::new("en").unwrap();
+        for (code, _) in crate::SUPPORTED_LANGUAGES {
+            if *code == "en" {
+                continue;
+            }
+            let t = RuntimeTranslation::new(code).unwrap();
+            let texts = |t: &RuntimeTranslation| {
+                [
+                    t.op_activity_copying().to_string(),
+                    t.op_activity_trashing().to_string(),
+                    t.git_push_in_progress(),
+                    t.git_commit_in_progress(),
+                    t.git_pull_in_progress(),
+                    t.git_fetch_in_progress(),
+                    t.op_status_queued_fmt(3),
+                    t.op_status_ops_fmt(2, 40),
+                ]
+            };
+            let pairs = texts(&t).into_iter().zip(texts(&en));
+            for (local, english) in pairs {
+                assert!(!local.is_empty(), "{code}: empty");
+                assert_ne!(local, english, "{code}: left in English");
             }
         }
     }

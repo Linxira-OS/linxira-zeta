@@ -9,15 +9,15 @@ use std::time::Duration;
 use serde_json::{json, Value};
 use termide_agent_core::terminals::duration;
 use termide_agent_core::{
-    CancelToken, TerminalOutput, TerminalScreenText, TerminalSend, TerminalSendEnd,
-    TerminalSessions, TerminalState, Tool, ToolCall, ToolContext, ToolResultMessage, ToolText,
-    ToolUpdate,
+    CancelToken, CommandDir, ShellSyntax, TerminalOutput, TerminalScreenText, TerminalSend,
+    TerminalSendEnd, TerminalSessions, TerminalState, Tool, ToolCall, ToolContext,
+    ToolResultMessage, ToolText, ToolTraits, ToolUpdate,
 };
 
 use crate::args::{optional_str, optional_u64};
 use crate::clean::{clean_output, resolve_screen};
-use crate::shell::check_session_name;
-use crate::truncate::{head_tail, SHELL_MAX_BYTES};
+use crate::shell::{check_session_name, session_dir};
+use crate::truncate::{head_tail, omitted_text, SHELL_MAX_BYTES};
 
 const NAME: &str = "terminals";
 /// How long `send` waits for the output to stop, when told nothing.
@@ -99,6 +99,24 @@ impl Tool for TerminalsTool {
         })
     }
 
+    fn call_traits(&self, call: &ToolCall, ctx: &ToolContext) -> ToolTraits {
+        let mut traits = self.traits();
+        if let Some(shell) = typed_command_line(call, ctx, self.terminals.as_ref()) {
+            traits.typed_at_prompt = true;
+            traits.shell = shell;
+        }
+        traits
+    }
+
+    fn call_dir(&self, call: &ToolCall, ctx: &ToolContext) -> CommandDir {
+        match call.arguments["session"].as_str() {
+            Some(name) if typed_command_line(call, ctx, self.terminals.as_ref()).is_some() => {
+                session_dir(self.terminals.as_ref(), ctx, name)
+            }
+            _ => CommandDir::Cwd,
+        }
+    }
+
     fn prompt_snippet(&self) -> Option<&str> {
         ToolText::seed(NAME).snippet.as_deref()
     }
@@ -151,7 +169,28 @@ impl Tool for TerminalsTool {
         }
         let done = match action {
             "read" => return self.read(call, owner, name),
-            "send" => return self.send(call, owner, name, cancel),
+            "send" => {
+                // The call was judged by where the shell stood then: a line
+                // typed at its prompt as a command, anything else as input
+                // to a program. Typed where the shell stands no longer, it
+                // would be something its check never saw.
+                let at_prompt = typed_command_line(call, ctx, self.terminals.as_ref()).is_some();
+                if at_prompt != ctx.tool.typed_at_prompt {
+                    let now = if at_prompt {
+                        "is back at its prompt"
+                    } else {
+                        "is no longer at its prompt"
+                    };
+                    return ToolResultMessage::error(
+                        call,
+                        format!(
+                            "nothing typed: the shell of terminal session `{name}` {now} since \
+                             this call was checked; look at it and send again"
+                        ),
+                    );
+                }
+                return self.send(call, owner, name, cancel);
+            }
             "screen" => {
                 return match self.terminals.screen(owner, name) {
                     Ok(screen) => ToolResultMessage::text(call, screen_body(name, &screen)),
@@ -175,6 +214,55 @@ impl Tool for TerminalsTool {
             Err(message) => ToolResultMessage::error(call, message),
         }
     }
+}
+
+/// The language of the shell `call` types a plain command line into, when
+/// it does: a `send` to a terminal whose shell waits at its prompt, of text
+/// with no control character but line breaks, submitted by a final line
+/// break or `Enter` and no other key. Such a call runs its text as a
+/// command, and is judged as one;
+/// any other `send` types into what the permission checks cannot read — a
+/// program the shell runs, or keys that edit the line unseen.
+fn typed_command_line(
+    call: &ToolCall,
+    ctx: &ToolContext,
+    terminals: &dyn TerminalSessions,
+) -> Option<ShellSyntax> {
+    let args = &call.arguments;
+    if args["action"].as_str() != Some("send") {
+        return None;
+    }
+    let input = match &args["input"] {
+        Value::Null => "",
+        Value::String(input) => input.as_str(),
+        _ => return None,
+    };
+    if input.chars().any(|c| c.is_control() && c != '\n') {
+        return None;
+    }
+    // Only a line sent whole is a command to judge: text left on the line
+    // for a later call would be judged in pieces, which together can make a
+    // command no piece reads as.
+    let submitted = match &args["keys"] {
+        Value::Null => input.ends_with('\n'),
+        Value::String(key) => key == "Enter",
+        Value::Array(keys) => match keys.as_slice() {
+            [] => input.ends_with('\n'),
+            [key] => key.as_str() == Some("Enter"),
+            _ => false,
+        },
+        _ => false,
+    };
+    if !submitted {
+        return None;
+    }
+    let owner = ctx.session.as_ref()?.id.as_deref()?;
+    let name = args["session"].as_str()?.trim();
+    terminals
+        .list(owner)
+        .into_iter()
+        .find(|entry| entry.name == name && entry.at_prompt)
+        .map(|entry| entry.shell)
 }
 
 /// A terminal's screen for the agent: its rows, then where the cursor is.
@@ -316,8 +404,10 @@ fn output_body(name: &str, output: &TerminalOutput, note: &str) -> String {
     let mut body = match head_tail(&cleaned.text, SHELL_MAX_BYTES) {
         None => cleaned.text.clone(),
         Some(cut) => format!(
-            "{}\n[... {} lines omitted ...]\n{}",
-            cut.head, cut.omitted_lines, cut.tail
+            "{}\n[... {} omitted ...]\n{}",
+            cut.head,
+            omitted_text(&cut, 0, 0),
+            cut.tail
         ),
     };
     if body.trim().is_empty() {
@@ -375,6 +465,10 @@ mod tests {
     #[derive(Default)]
     struct Fake {
         calls: Mutex<Vec<String>>,
+        /// Whether the shell of `dev` waits at its prompt.
+        at_prompt: bool,
+        /// Where the shell of `dev` stands, when known.
+        cwd: Option<std::path::PathBuf>,
     }
 
     impl TerminalSessions for Fake {
@@ -398,6 +492,9 @@ mod tests {
                 },
                 age: Duration::from_secs(80),
                 log: None,
+                shell: ShellSyntax::Zsh,
+                at_prompt: self.at_prompt,
+                cwd: self.cwd.clone(),
             }]
         }
         fn read(&self, _owner: &str, name: &str) -> Result<TerminalOutput, String> {
@@ -453,13 +550,14 @@ mod tests {
         fn release(&self, _owner: &str) {}
     }
 
-    fn call(tool: &TerminalsTool, args: Value, session: Option<&str>) -> ToolResultMessage {
+    fn ctx_of(session: Option<&str>) -> ToolContext {
         let mut ctx = ToolContext::new("/tmp");
         ctx.session = session.map(|id| SessionView {
             id: Some(id.into()),
             intent: IntentLog::new(),
             provider: Arc::new(NoProvider),
             model: ModelSpec {
+                reasoning_budget: None,
                 provider: "none".into(),
                 id: "m".into(),
                 context_window: 8192,
@@ -467,13 +565,121 @@ mod tests {
                 thinking: termide_agent_core::ThinkingLevel::Off,
             },
         });
-        let call = ToolCall {
+        ctx
+    }
+
+    fn tool_call(args: Value) -> ToolCall {
+        ToolCall {
             id: "t".into(),
             name: NAME.into(),
             arguments: args,
             extra_content: None,
+        }
+    }
+
+    fn call(tool: &TerminalsTool, args: Value, session: Option<&str>) -> ToolResultMessage {
+        tool.execute(
+            &tool_call(args),
+            &ctx_of(session),
+            &mut |_| {},
+            &CancelToken::new(),
+        )
+    }
+
+    /// Only a whole line of plain text, sent to a shell at its prompt, is
+    /// told to the permission checks as the command it runs.
+    #[test]
+    fn a_plain_line_sent_to_a_shell_at_its_prompt_is_a_command_line() {
+        let typed = |at_prompt: bool, args: Value| {
+            let tool = TerminalsTool::new(Arc::new(Fake {
+                at_prompt,
+                ..Fake::default()
+            }));
+            let traits = tool.call_traits(&tool_call(args), &ctx_of(Some("s1")));
+            traits.typed_at_prompt.then_some(traits.shell)
         };
-        tool.execute(&call, &ctx, &mut |_| {}, &CancelToken::new())
+        let send = |input: &str, keys: Value| json!({ "action": "send", "session": "dev", "input": input, "keys": keys });
+        assert_eq!(
+            typed(true, send("ls", json!(["Enter"]))),
+            Some(ShellSyntax::Zsh)
+        );
+        assert_eq!(
+            typed(true, send("ls\n", Value::Null)),
+            Some(ShellSyntax::Zsh)
+        );
+        assert_eq!(
+            typed(true, send("ls", json!("Enter"))),
+            Some(ShellSyntax::Zsh)
+        );
+        // A program runs in the shell: the line is its input.
+        assert_eq!(typed(false, send("ls", json!(["Enter"]))), None);
+        // Left on the line, sent with other keys, or with control bytes.
+        assert_eq!(typed(true, send("ls", json!([]))), None);
+        assert_eq!(typed(true, send("ls", json!(["Tab", "Enter"]))), None);
+        assert_eq!(typed(true, send("l\u{1b}[As", json!(["Enter"]))), None);
+        assert_eq!(
+            typed(true, json!({ "action": "read", "session": "dev" })),
+            None
+        );
+        let elsewhere =
+            json!({ "action": "send", "session": "nope", "input": "ls", "keys": ["Enter"] });
+        assert_eq!(typed(true, elsewhere), None);
+    }
+
+    /// A send runs only where it was judged: a line checked as a command at
+    /// the prompt is not typed into a program that has the terminal since,
+    /// nor input checked for a program into the shell once it ended.
+    #[test]
+    fn a_send_is_refused_when_the_shell_moved_since_its_check() {
+        let send = json!({ "action": "send", "session": "dev", "input": "ls", "keys": ["Enter"] });
+        for (judged, now) in [(true, false), (false, true)] {
+            let fake = Arc::new(Fake {
+                at_prompt: now,
+                ..Fake::default()
+            });
+            let tool = TerminalsTool::new(fake.clone());
+            let mut ctx = ctx_of(Some("s1"));
+            ctx.tool.typed_at_prompt = judged;
+            let sent = tool.execute(
+                &tool_call(send.clone()),
+                &ctx,
+                &mut |_| {},
+                &CancelToken::new(),
+            );
+            assert!(sent.is_error, "{}", sent.plain_text());
+            assert!(fake.calls.lock().unwrap().is_empty());
+        }
+        let fake = Arc::new(Fake {
+            at_prompt: true,
+            ..Fake::default()
+        });
+        let tool = TerminalsTool::new(fake.clone());
+        let mut ctx = ctx_of(Some("s1"));
+        ctx.tool = tool.call_traits(&tool_call(send.clone()), &ctx);
+        let sent = tool.execute(&tool_call(send), &ctx, &mut |_| {}, &CancelToken::new());
+        assert!(!sent.is_error, "{}", sent.plain_text());
+    }
+
+    /// A command line typed into a session is judged where its shell
+    /// stands, which an earlier `cd` may have moved.
+    #[test]
+    fn a_line_typed_at_a_prompt_runs_where_the_shell_stands() {
+        let dir = |cwd: Option<&str>, args: Value| {
+            let tool = TerminalsTool::new(Arc::new(Fake {
+                at_prompt: true,
+                cwd: cwd.map(Into::into),
+                ..Fake::default()
+            }));
+            tool.call_dir(&tool_call(args), &ctx_of(Some("s1")))
+        };
+        let send = json!({ "action": "send", "session": "dev", "input": "ls", "keys": ["Enter"] });
+        assert_eq!(
+            dir(Some("/etc"), send.clone()),
+            CommandDir::At("/etc".into())
+        );
+        assert_eq!(dir(None, send), CommandDir::Unknown);
+        let read = json!({ "action": "read", "session": "dev" });
+        assert_eq!(dir(Some("/etc"), read), CommandDir::Cwd);
     }
 
     #[test]

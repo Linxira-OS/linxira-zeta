@@ -2,10 +2,12 @@
 name = "termide-state"
 version.workspace = true
 edition.workspace = true
+rust-version.workspace = true
 authors.workspace = true
 license.workspace = true
 repository.workspace = true
 description = "State types and data structures for termide"
+publish = false
 
 [dependencies]
 chrono.workspace = true

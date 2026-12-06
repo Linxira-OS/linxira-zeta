@@ -4,18 +4,20 @@
 //! along with cursor management, history (undo/redo), viewport, and search.
 
 mod buffer;
+pub mod columns;
 mod cursor;
 mod edit_log;
+mod folds;
 mod history;
 mod line_marks;
 mod search;
 mod viewport;
 mod wrap;
-mod write;
 
 pub use buffer::{LspContentChange, TextBuffer};
 pub use cursor::{Cursor, Selection};
 pub use edit_log::{EditPoint, EditRevision, SyntaxEdit};
+pub use folds::Fold;
 pub use history::{Action, History};
 pub use search::SearchState;
 pub use viewport::Viewport;

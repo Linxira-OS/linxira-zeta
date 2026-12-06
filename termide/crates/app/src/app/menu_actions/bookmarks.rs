@@ -405,7 +405,10 @@ impl App {
                     is_project: item.is_project,
                     selected,
                 },
-                ConfirmModal::new("Delete bookmark group?", group_name.to_string()),
+                ConfirmModal::new(
+                    termide_i18n::t().bookmarks_delete_group_confirm(),
+                    group_name.to_string(),
+                ),
             )
         } else {
             (
@@ -415,7 +418,10 @@ impl App {
                     group,
                     selected,
                 },
-                ConfirmModal::new("Delete bookmark?", item.label.to_string()),
+                ConfirmModal::new(
+                    termide_i18n::t().bookmarks_delete_confirm(),
+                    item.label.to_string(),
+                ),
             )
         };
 
@@ -491,11 +497,11 @@ impl App {
                 .iter()
                 .position(|i| i.has_submenu && i.key == group_name && i.is_project == is_project)
                 .unwrap_or(fallback_selected);
-            self.state.ui.bookmarks_submenu.selected = group_idx;
+            self.state.ui.bookmarks_submenu.select(group_idx);
             self.state
                 .open_bookmarks_nested_submenu(group_name, is_project);
         } else {
-            self.state.ui.bookmarks_submenu.selected = fallback_selected;
+            self.state.ui.bookmarks_submenu.select(fallback_selected);
         }
     }
 
@@ -565,7 +571,6 @@ impl App {
     /// Open the read-only database viewer for a connection URL
     /// (`sqlite://`, `postgres://`, `mysql://`).
     pub(in crate::app) fn open_database(&mut self, url: String) {
-        self.close_help_panels();
         let panel = termide_panel_db::DbPanel::new(url, String::new());
         self.add_panel(Box::new(panel));
         self.auto_save_layout();
@@ -608,21 +613,18 @@ impl App {
                     }
                 }
                 // No active file manager - create new panel
-                self.close_help_panels();
                 let fm_panel = FileManager::new_with_path(PathBuf::from(path));
                 self.add_panel(Box::new(fm_panel));
                 self.auto_save_layout();
             }
             BookmarkType::TextFile => {
                 // Rendered types open in the viewer; everything else in the editor.
-                self.close_help_panels();
                 if !self.open_in_viewer_by_ext(path) {
                     let _ = self.open_editor_for_file(PathBuf::from(path));
                 }
             }
             BookmarkType::ViewerFile => {
                 // Images open in the image preview; other viewer files externally.
-                self.close_help_panels();
                 if !self.open_in_viewer_by_ext(path) {
                     self.open_external_detached(path);
                 }
@@ -630,7 +632,6 @@ impl App {
             BookmarkType::HttpLink => {
                 // Open in the built-in viewer (text-mode browse); `O` there
                 // hands the page on to the browser.
-                self.close_help_panels();
                 self.start_url_fetch(path.to_string());
             }
             BookmarkType::SftpPath
@@ -646,63 +647,35 @@ impl App {
                     }
                 }
                 // No active file manager - create new panel and navigate
-                self.close_help_panels();
                 let mut fm_panel = FileManager::new();
                 let _ = fm_panel.navigate_to_url(path);
                 self.add_panel(Box::new(fm_panel));
                 self.auto_save_layout();
             }
             BookmarkType::SshConnection => {
-                // Open SSH connection in terminal
-                // Parse ssh://[user@]host[:port] format into proper ssh command
-                let ssh_cmd = {
-                    let url_part = path.strip_prefix("ssh://").unwrap_or(path);
-                    let mut cmd_parts = vec!["ssh".to_string()];
-
-                    // Split off any path component (ignore it for SSH)
-                    let authority = url_part.split('/').next().unwrap_or(url_part);
-
-                    // Parse user@host:port format
-                    let (user_host, port) = if let Some(colon_pos) = authority.rfind(':') {
-                        // Check if what's after colon looks like a port number
-                        let after_colon = &authority[colon_pos + 1..];
-                        if after_colon.chars().all(|c| c.is_ascii_digit())
-                            && !after_colon.is_empty()
-                            && after_colon.parse::<u16>().is_ok_and(|p| p > 0)
-                        {
-                            (&authority[..colon_pos], Some(after_colon))
-                        } else {
-                            (authority, None)
-                        }
-                    } else {
-                        (authority, None)
-                    };
-
-                    // Add port if specified
-                    if let Some(port) = port {
-                        cmd_parts.push("-p".to_string());
-                        cmd_parts.push(port.to_string());
-                    }
-
-                    cmd_parts.push(user_host.to_string());
-                    cmd_parts.join(" ")
+                // ssh://[user@]host[:port]; a destination ssh would read as
+                // an option is refused, not passed on.
+                let Some(ssh_args) = termide_config::bookmarks::ssh_command_args(path) else {
+                    log::warn!("Refused SSH bookmark address: {path}");
+                    self.show_error_modal(termide_i18n::t().ssh_open_failed_fmt(path));
+                    return Ok(());
                 };
-
-                self.close_help_panels();
 
                 let width = self.state.terminal.width;
                 let height = self.state.terminal.height;
                 let term_height = height.saturating_sub(3);
                 let term_width = width.saturating_sub(2);
 
-                match Terminal::new_with_command(term_height, term_width, &ssh_cmd) {
+                match Terminal::new_with_command(term_height, term_width, &ssh_args) {
                     Ok(terminal) => {
                         self.add_panel(Box::new(terminal));
                         self.auto_save_layout();
                     }
                     Err(e) => {
                         log::error!("Failed to create SSH terminal: {}", e);
-                        self.show_error_modal(format!("Failed to open SSH connection: {}", e));
+                        self.show_error_modal(
+                            termide_i18n::t().ssh_open_failed_fmt(&e.to_string()),
+                        );
                     }
                 }
             }
@@ -714,7 +687,6 @@ impl App {
                 // Try to determine type and handle
                 let p = PathBuf::from(path);
                 if p.is_dir() {
-                    self.close_help_panels();
                     let fm_panel = FileManager::new_with_path(p);
                     self.add_panel(Box::new(fm_panel));
                     self.auto_save_layout();

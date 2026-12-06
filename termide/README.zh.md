@@ -1,14 +1,14 @@
 # Termide
 
 [![GitHub Release](https://img.shields.io/github/v/release/termide/termide)](https://github.com/termide/termide/releases)
-[![CI](https://github.com/termide/termide/actions/workflows/release.yml/badge.svg)](https://github.com/termide/termide/actions)
+[![CI](https://github.com/termide/termide/actions/workflows/ci.yml/badge.svg)](https://github.com/termide/termide/actions/workflows/ci.yml)
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](https://opensource.org/licenses/MIT)
 
 [English](README.md) | **中文** | [Русский](README.ru.md)
 
 一站式终端工作台，适用于你的工作站和服务器：带 LSP 的代码编辑器、支持 SFTP/FTP 的双栏文件管理器、终端、git、数据库查看器和编程智能体 —— 全部集成在一个零配置、使用 Rust 编写的静态二进制文件中。
 
-**[网站](https://termide.github.io)** | **[文档](doc/zh/README.md)** | **[版本发布](https://github.com/termide/termide/releases)** | **[截图](https://termide.github.io/zh/#screenshots)** | **[Telegram](https://t.me/termide_news)**
+**[网站](https://termide.github.io)** | **[文档](doc/zh/README.md)** | **[版本发布](https://github.com/termide/termide/releases)** | **[截图](https://termide.github.io/zh/#screenshots)** | **[Telegram](https://t.me/termide_news)** | **[代码签名政策 (Code signing policy)](doc/zh/code-signing.md)**
 
 <p align="center"><img src="https://termide.github.io/assets/screenshots/tour.gif" alt="Termide — 编辑器、文件管理器、终端和查看器合为一个 TUI" width="900"></p>
 
@@ -49,7 +49,7 @@
 - **自给自足** - 单个静态二进制文件，无任何运行时依赖：SSH、TLS 和加密均为纯 Rust 实现，因此同一个文件可在 Alpine、distroless 容器或 Termux 中运行。系统中已有的工具 —— git、语言服务器、供智能体网页搜索使用的浏览器 —— 存在时会自动使用。
 - **桌面与服务器皆宜** - 在工作站上支持原生图形和系统剪贴板；通过 SSH 使用时，`termide --detached` 让编辑器、shell 和任务在断线后继续运行（[可分离实例](doc/zh/detached-instances.md)），文件管理器可通过 SFTP / FTP 访问其他主机。
 - **你的数据归你所有** - 没有遥测，也不检查更新：termide 只连接你指定的服务器、数据库和模型端点。在你配置模型之前，智能体处于关闭状态；使用本地模型时，你的代码永远不会离开本机。
-- **机密受到保护** - 连接密码保存在由主密码保护的加密保险库中（Argon2 + ChaCha20-Poly1305），绝不会出现在书签、布局或日志中（[密码保险库](doc/zh/passwords.md)）；API 密钥从环境变量读取。
+- **机密受到保护** - 连接密码保存在由主密码保护的加密保险库中（Argon2、X25519 和 XChaCha20-Poly1305），绝不会出现在书签、布局或日志中（[密码保险库](doc/zh/passwords.md)）；智能体连接的 API 密钥取自环境变量或同一保险库。
 - **没有任何隐藏** - 智能体模型看到的每一段提示词 —— 系统提示词、服务提示词、工具描述 —— 都是可以阅读和覆盖的普通文件，`/prompt` 可显示组装后的完整结果（[系统提示词](doc/zh/agent.md#系统提示词)）。设置、快捷键、主题和命令均为 TOML 格式。
 
 ## 功能特性
@@ -84,11 +84,11 @@
 ### 文件与数据
 
 - **双栏文件管理器** - 带嵌套 Git 状态的树形视图、glob 和正则搜索、批量操作；zip、tar 和 ISO 压缩包可像文件夹一样打开，按 `P` 打包所选内容；文件可通过系统剪贴板与其他应用互相复制粘贴
-- **远程文件系统** - 纯 Rust 实现的 SFTP、FTP 和 FTPS，可在本地与远程面板之间复制；`smb://` 和 `nfs://` 通过系统挂载访问
+- **远程文件系统** - 纯 Rust 实现的 SFTP、FTP、FTPS、SMB 和 NFSv3，可在本地与远程面板之间复制
 - **后台操作** - 复制、移动、上传和下载，带进度显示，支持暂停、恢复和取消
 - **数据库查看器** - 通过书签 URL 打开 SQLite、PostgreSQL 和 MySQL：服务端排序、按列过滤、单元格编辑，整行导出为 TSV、JSON 或 INSERT
 - **CSV 与 TSV 表格** - 以可排序表格显示分隔符文件，自动猜测分隔符和标题行；按窗口从磁盘读取，任意大小的文件都能立即打开
-- **密码保险库** - 远程主机、数据库和 git 的密码保存在由主密码保护的加密保险库中
+- **密码保险库** - 远程主机、数据库和 git 的密码、SSH 密钥口令以及智能体 API 密钥保存在由主密码保护的加密保险库中
 - **书签与目录切换器** - 保存常用位置，使用 `Ctrl+\` 快速切换目录
 
 ### 服务器与运维
@@ -114,7 +114,7 @@
 
 - **44 款内置主题** - 暗色、亮色、复古和电影主题；可用 TOML 编写自己的主题
 - **15 种界面语言** - 孟加拉语、中文、英语、法语、德语、印地语、印尼语、日语、韩语、葡萄牙语、俄语、西班牙语、泰语、土耳其语、越南语
-- **键盘与鼠标** - 完整鼠标支持；快捷键在西里尔文键盘布局下同样有效；`Shift+Enter` 用系统应用打开文件
+- **键盘与鼠标** - 完整鼠标支持；快捷键在西里尔文键盘布局下同样有效；`O` 或 `Alt+Enter` 用系统应用打开文件
 
 ## 常见问题
 
@@ -157,55 +157,63 @@ nix run github:termide/termide                     # Nix，无需安装
 
 ```bash
 # Linux x86_64（也适用于 WSL）
-wget https://github.com/termide/termide/releases/latest/download/termide-0.49.0-x86_64-unknown-linux-gnu.tar.gz
-tar xzf termide-0.49.0-x86_64-unknown-linux-gnu.tar.gz
+wget https://github.com/termide/termide/releases/download/0.51.0/termide-0.51.0-x86_64-unknown-linux-gnu.tar.gz
+tar xzf termide-0.51.0-x86_64-unknown-linux-gnu.tar.gz
 ./termide
 
 # Linux x86_64（静态 musl — Alpine、distroless 容器、任何无 glibc 的系统）
-wget https://github.com/termide/termide/releases/latest/download/termide-0.49.0-x86_64-unknown-linux-musl.tar.gz
-tar xzf termide-0.49.0-x86_64-unknown-linux-musl.tar.gz
+wget https://github.com/termide/termide/releases/download/0.51.0/termide-0.51.0-x86_64-unknown-linux-musl.tar.gz
+tar xzf termide-0.51.0-x86_64-unknown-linux-musl.tar.gz
 ./termide
 
 # macOS Intel (x86_64)
-curl -LO https://github.com/termide/termide/releases/latest/download/termide-0.49.0-x86_64-apple-darwin.tar.gz
-tar xzf termide-0.49.0-x86_64-apple-darwin.tar.gz
+curl -LO https://github.com/termide/termide/releases/download/0.51.0/termide-0.51.0-x86_64-apple-darwin.tar.gz
+tar xzf termide-0.51.0-x86_64-apple-darwin.tar.gz
 ./termide
 
 # macOS Apple Silicon (ARM64)
-curl -LO https://github.com/termide/termide/releases/latest/download/termide-0.49.0-aarch64-apple-darwin.tar.gz
-tar xzf termide-0.49.0-aarch64-apple-darwin.tar.gz
+curl -LO https://github.com/termide/termide/releases/download/0.51.0/termide-0.51.0-aarch64-apple-darwin.tar.gz
+tar xzf termide-0.51.0-aarch64-apple-darwin.tar.gz
 ./termide
 
 # Linux ARM64（树莓派、ARM 服务器）
-wget https://github.com/termide/termide/releases/latest/download/termide-0.49.0-aarch64-unknown-linux-gnu.tar.gz
-tar xzf termide-0.49.0-aarch64-unknown-linux-gnu.tar.gz
+wget https://github.com/termide/termide/releases/download/0.51.0/termide-0.51.0-aarch64-unknown-linux-gnu.tar.gz
+tar xzf termide-0.51.0-aarch64-unknown-linux-gnu.tar.gz
 ./termide
 
 # Linux ARM64（静态 musl —— Android/Termux、Alpine ARM、任何无 glibc 的 ARM64）
-wget https://github.com/termide/termide/releases/latest/download/termide-0.49.0-aarch64-unknown-linux-musl.tar.gz
-tar xzf termide-0.49.0-aarch64-unknown-linux-musl.tar.gz
+wget https://github.com/termide/termide/releases/download/0.51.0/termide-0.51.0-aarch64-unknown-linux-musl.tar.gz
+tar xzf termide-0.51.0-aarch64-unknown-linux-musl.tar.gz
 ./termide
 
-# Windows x86_64（从 Releases 下载 .zip，解压后在 Windows Terminal 中运行）
-# https://github.com/termide/termide/releases/latest/download/termide-0.49.0-x86_64-pc-windows-msvc.zip
+# Windows x86_64（一行安装，或从 Releases 下载 .zip）
+irm https://raw.githubusercontent.com/termide/termide/main/install.ps1 | iex
 ```
 
 </details>
 
 <details>
-<summary><b>🪟 Windows (.zip)</b></summary>
+<summary><b>🪟 Windows</b></summary>
 
 Termide 通过 ConPTY 在 Windows 10+ 上原生运行。建议使用 **Windows Terminal**
 以获得最佳体验。
 
-1. 从 [GitHub Releases](https://github.com/termide/termide/releases) 下载 `termide-0.49.0-x86_64-pc-windows-msvc.zip`。
-2. 解压压缩包。
-3. 在 Windows Terminal 中运行 `termide.exe`。
+**一行安装**（PowerShell 5.1+，无需管理员权限）：
+
+```powershell
+irm https://raw.githubusercontent.com/termide/termide/main/install.ps1 | iex
+```
+
+安装到 `%LOCALAPPDATA%\Programs\termide` 并添加到 PATH。
+在 ARM64 Windows 11 上，x64 版本通过模拟运行。
+
+**手动安装：** 从 [GitHub Releases](https://github.com/termide/termide/releases) 下载 `termide-0.51.0-x86_64-pc-windows-msvc.zip`，解压后运行 `termide.exe`。
+
+Windows 二进制文件通过 SignPath Foundation 签名：参见 [Code signing policy](doc/zh/code-signing.md)。
 
 配置、项目布局和日志均位于 `%APPDATA%\termide\`。
 
-或者在 **WSL/WSL2** 中，像在任意 Linux 上一样使用 Linux x86_64 构建
-（`termide-0.49.0-x86_64-unknown-linux-gnu.tar.gz`）。
+或者在 **WSL/WSL2** 中，像在任意 Linux 上一样使用 Linux x86_64 构建。
 
 </details>
 
@@ -216,8 +224,8 @@ Termide 通过 ConPTY 在 Windows 10+ 上原生运行。建议使用 **Windows T
 
 ```bash
 # 仅限 x86_64（ARM64 请使用上面的 tar.gz）
-wget https://github.com/termide/termide/releases/latest/download/termide_0.49.0-1_amd64.deb
-sudo dpkg -i termide_0.49.0-1_amd64.deb
+wget https://github.com/termide/termide/releases/download/0.51.0/termide_0.51.0-1_amd64.deb
+sudo apt install ./termide_0.51.0-1_amd64.deb
 ```
 
 </details>
@@ -229,8 +237,8 @@ sudo dpkg -i termide_0.49.0-1_amd64.deb
 
 ```bash
 # 仅限 x86_64（ARM64 请使用上面的 tar.gz）
-wget https://github.com/termide/termide/releases/latest/download/termide-0.49.0-1.x86_64.rpm
-sudo rpm -i termide-0.49.0-1.x86_64.rpm
+wget https://github.com/termide/termide/releases/download/0.51.0/termide-0.51.0-1.x86_64.rpm
+sudo rpm -i termide-0.51.0-1.x86_64.rpm
 ```
 
 </details>
@@ -301,8 +309,8 @@ nix profile install github:termide/termide
 
 ```bash
 pkg install git openssh   # termide 会调用的工具（以及所需的 LSP 服务器）
-wget https://github.com/termide/termide/releases/latest/download/termide-0.49.0-aarch64-unknown-linux-musl.tar.gz
-tar xzf termide-0.49.0-aarch64-unknown-linux-musl.tar.gz
+wget https://github.com/termide/termide/releases/download/0.51.0/termide-0.51.0-aarch64-unknown-linux-musl.tar.gz
+tar xzf termide-0.51.0-aarch64-unknown-linux-musl.tar.gz
 ./termide
 ```
 
@@ -361,8 +369,8 @@ russh-sftp —— 无 OpenSSL、无 libssh2），因此这与普通构建是相�
 最简单的方式是从发行版下载预编译的 tarball：
 
 ```bash
-wget https://github.com/termide/termide/releases/latest/download/termide-0.49.0-x86_64-unknown-linux-musl.tar.gz
-tar xzf termide-0.49.0-x86_64-unknown-linux-musl.tar.gz
+wget https://github.com/termide/termide/releases/download/0.51.0/termide-0.51.0-x86_64-unknown-linux-musl.tar.gz
+tar xzf termide-0.51.0-x86_64-unknown-linux-musl.tar.gz
 ./termide
 
 # 验证完全静态 —— 无共享库
@@ -398,7 +406,7 @@ termide [OPTIONS] [FILE]...
   --no-lsp             禁用 LSP 语言服务器
   -r, --restore        从上次运行所在的项目开始，而不是当前目录
   --no-restore         本次只打开当前目录的项目
-  --config <PATH>      使用自定义配置文件路径
+  --config <PATH>      用此文件代替全局 config.toml
   --diagnostics        运行启动前诊断并退出（无 UI）
   -d, --detached       启动一个在终端关闭后仍继续运行的可分离实例，并接入它
                        （仅限 Unix）
@@ -415,11 +423,16 @@ termide [OPTIONS] [FILE]...
                        为 $SHELL 或指定的 shell 安装补全脚本
   --prompt <PROMPT>    不启动 UI 运行一次智能体任务，将回答打印到 stdout 后退出；
                        `-` 表示从 stdin 读取提示
+  --recall <QUERY>     像智能体的 recall 工具那样搜索项目以往的智能体会话、
+                       git 历史和代码，打印结果后退出；无结果时退出码为 1
   --agent <NAME>       与 --prompt 连用：使用的智能体定义
-  --output <FORMAT>    与 --prompt 连用：text（默认）、json 或 stream-json
+  --output <FORMAT>    与 --prompt 连用：text（默认）、json 或 stream-json；
+                       与 --recall 连用：text 或 json
   -h, --help           打印帮助
   -V, --version        打印版本
 ```
+
+从 `--detached` 到 `--install-completions` 的选项仅在 Unix 上可用。
 
 用作您的编辑器：
 
@@ -432,11 +445,14 @@ export EDITOR=termide   # git commit, crontab -e, visudo, ...
 ### 快速开始
 
 启动 Termide 后，您将看到自适应宽度的布局：
-- **宽终端（>= 160 列）：** 侧边栏（Git 状态与 Operations 同列堆叠）+ 两个文件管理器面板
-- **普通终端（< 160 列）：** 侧边栏（Git 状态、文件管理器与 Operations 同列堆叠）+ 文件管理器面板
+- **少于 100 列：** 一个文件管理器面板
+- **100–139 列：** 文件管理器 + 40 列宽的堆叠列（第二个文件管理器与 Git 状态）
+- **140–199 列：** 文件管理器 + 40 列宽的文件管理器 + 40 列宽的堆叠列（Git 状态与 Outline）
+- **200 列及以上：** 两个平分宽度的文件管理器 + 40 列宽的堆叠列（Git 状态与 Outline）
+- Git 状态仅在 git 仓库中出现
 - 顶部为菜单栏，底部为状态栏
 
-同列堆叠的面板高度可独立调整。`Alt+F11` 切换"全屏当前面板"预设（聚焦面板占满整列，其余仅显示标题行）；`Ctrl+Alt+=` / `Ctrl+Alt+-` 让聚焦面板增高/减小 3 行。
+同列堆叠的面板高度可独立调整。`Alt+F11` 切换"全屏当前面板"预设（聚焦面板占满整列，其余仅显示标题行）；`Alt+Shift+=` / `Alt+Shift+-` 让聚焦面板增高/减小 1 行。
 
 使用 `Alt+←/→` 在面板组之间切换，`Alt+↑/↓` 在组内导航，`Alt+M` 打开菜单。
 
@@ -457,7 +473,7 @@ export EDITOR=termide   # git commit, crontab -e, visudo, ...
 - **打开：** `Alt+F` 文件 · `Alt+T` 终端 · `Alt+E` 编辑器 · `Alt+G` Git · `Alt+P` 设置
 - **文件与查看器：** `F3` 预览（Markdown / 图表 / 十六进制 / 图片）· `Ctrl+E` 预览↔源码切换 · `Ctrl+F` 查找 · `Ctrl+R` 从磁盘重载 · `Ctrl+S` 保存
 
-📖 完整的分面板参考（文件管理器、编辑器、git、查看器）：**[doc/zh/keybindings.md](doc/zh/keybindings.md)**。
+📖 各面板的按键见其页面：[文件管理器](doc/zh/file-manager.md)、[编辑器](doc/zh/editor.md)、[终端](doc/zh/terminal.md)、[git 面板与窗口通用按键](doc/zh/ui.md)、[markdown](doc/zh/markdown.md) 与 [HTML](doc/zh/html.md) 查看器、[代理](doc/zh/agent.md)；重新绑定与终端兼容性：[doc/zh/keybindings.md](doc/zh/keybindings.md)。
 
 ## 配置
 
@@ -468,13 +484,15 @@ Termide 遵循 [XDG Base Directory 规范](https://specifications.freedesktop.or
 - macOS: `~/Library/Application Support/termide/config.toml`
 - Windows: `%APPDATA%\termide\config.toml`
 
+项目可以在 `<project>/.termide/config.toml` 中覆盖其中大部分设置；termide 启动的程序、写入文件和发送密钥的位置以及代理的权限只能全局设置（[设置窗口](doc/zh/ui.md#设置模态框settings)）。类型或取值错误的设置会被单独忽略，并在日志（Journal）中报告；文件的其余部分照常生效。由于下一次从设置中保存会重写该文件、去掉被忽略的设置，原样的文件会先复制到同目录下的 `config.toml.bak`。`termide --diagnostics` 会列出同样的问题。
+
 **项目数据位置：**
 - Linux/BSD: `~/.local/share/termide/projects/`（或 `$XDG_DATA_HOME/termide/projects/`）
 - macOS: `~/Library/Application Support/termide/projects/`
 - Windows: `%APPDATA%\termide\projects\`
 
 **日志文件位置：** 每次运行都会在上述项目数据位置下对应项目的目录中写入各自的
-`session-<date>-<time>.log`；超过 24 小时的日志会被删除。设置 `logging.file_path`
+`logs/<date>-<time>.log`；超过 24 小时的日志会被删除。设置 `logging.file_path`
 可改为使用单个固定文件。
 
 **书签位置：**
@@ -489,17 +507,18 @@ Termide 遵循 [XDG Base Directory 规范](https://specifications.freedesktop.or
 theme = "windows-xp"
 language = "auto"  # auto, bn, de, en, es, fr, hi, id, ja, ko, pt, ru, th, tr, vi, zh
 vim_mode = false
-project_retention_days = 30
 bell_on_operation_complete = true
 icon_mode = "auto"  # auto, emoji, unicode
 always_detachable = false  # 实例在终端关闭后继续运行（仅限 Unix）
 restore_projects = true  # 启动时重新打开上次运行的项目
-resource_monitor_interval = 1000
+resource_monitor_interval = 2000
 
 [editor]
 tab_size = 4
 show_git_diff = true
 word_wrap = true
+auto_indent = true
+auto_close_brackets = true
 
 [file_manager]
 extended_view_width = 50
@@ -530,7 +549,7 @@ min_level = "info"
 - macOS: `~/Library/Application Support/termide/themes/`
 - Windows: `%APPDATA%\termide\themes\`
 
-用户主题优先于同名的内置主题。请参阅仓库中的 `themes/` 目录了解主题文件格式示例。
+用户主题优先于同名的内置主题。请参阅仓库中的 `crates/theme/themes/` 目录了解主题文件格式示例。
 
 ### 自定义命令
 
@@ -588,7 +607,7 @@ command = "./run.py"
 ## 致谢
 
 使用以下技术构建：
-- [ratatui](https://github.com/ratatui-org/ratatui) - 终端 UI 框架
+- [ratatui](https://github.com/ratatui/ratatui) - 终端 UI 框架
 - [crossterm](https://github.com/crossterm-rs/crossterm) - 跨平台终端控制
 - [portable-pty](https://github.com/wez/wezterm/tree/main/pty) - PTY 实现
 - [tree-sitter](https://github.com/tree-sitter/tree-sitter) - 语法高亮
@@ -598,6 +617,7 @@ command = "./run.py"
 - [suppaftp](https://github.com/veeso/suppaftp) - FTP / FTPS
 - [rustls](https://github.com/rustls/rustls) - 无需 OpenSSL 的 TLS
 - [SQLx](https://github.com/launchbadge/sqlx) - SQLite、PostgreSQL 和 MySQL 访问
-- [RustCrypto](https://github.com/RustCrypto) - 密码保险库使用的 Argon2 和 ChaCha20-Poly1305
+- [RustCrypto](https://github.com/RustCrypto) - 密码保险库使用的 Argon2 和 XChaCha20-Poly1305
+- [x25519-dalek](https://github.com/dalek-cryptography/curve25519-dalek) - 密码保险库使用的 X25519 密钥交换
 - [nucleo](https://github.com/helix-editor/nucleo) - 模糊匹配
 - [pulldown-cmark](https://github.com/pulldown-cmark/pulldown-cmark) 和 [html5ever](https://github.com/servo/html5ever) - Markdown 和 HTML 解析

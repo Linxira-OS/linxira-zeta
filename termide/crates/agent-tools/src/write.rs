@@ -41,10 +41,15 @@ impl Tool for WriteTool {
         call: &ToolCall,
         ctx: &ToolContext,
         _on_update: &mut dyn FnMut(ToolUpdate),
-        _cancel: &CancelToken,
+        cancel: &CancelToken,
     ) -> ToolResultMessage {
         match write(call, ctx) {
-            Ok((text, details)) => ToolResultMessage::text(call, text).with_details(details),
+            Ok((mut text, details)) => {
+                if let Some(path) = details["path"].as_str() {
+                    text.extend(crate::lsp::errors_after_change(path.as_ref(), cancel));
+                }
+                ToolResultMessage::text(call, text).with_details(details)
+            }
             Err(message) => ToolResultMessage::error(call, message),
         }
     }
@@ -62,7 +67,7 @@ fn write(call: &ToolCall, ctx: &ToolContext) -> Result<(String, Value), String> 
         std::fs::create_dir_all(parent)
             .map_err(|error| format!("cannot create {}: {error}", parent.display()))?;
     }
-    termide_agent_core::write_atomic(&path, content.as_bytes())
+    termide_fsutil::write_atomic(&path, content.as_bytes())
         .map_err(|error| format!("cannot write {}: {error}", path.display()))?;
     let verb = if existed { "Overwrote" } else { "Created" };
     Ok((

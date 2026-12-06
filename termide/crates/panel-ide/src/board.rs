@@ -25,7 +25,6 @@
 //! is that the board is that panel's upgrade, not a second parser. Marker
 //! scanning is gone, the directory walk and the panel shape remain.
 
-use std::any::Any;
 use std::fmt;
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -883,14 +882,6 @@ impl Panel for BoardPanel {
             }
         }
         Vec::new()
-    }
-
-    fn as_any(&self) -> &dyn Any {
-        self
-    }
-
-    fn as_any_mut(&mut self) -> &mut dyn Any {
-        self
     }
 }
 

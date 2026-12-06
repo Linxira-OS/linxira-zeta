@@ -4,7 +4,6 @@
 //! it can be opened in any editor, and it is not a hidden buffer that only this
 //! process can read. The panel is the termide editor pointed at that file.
 
-use std::any::Any;
 use std::path::{Path, PathBuf};
 
 use crossterm::event::MouseEvent;
@@ -90,14 +89,6 @@ impl Panel for NotepadPanel {
 
     fn reload(&mut self) -> anyhow::Result<()> {
         self.editor.reload_from_disk()
-    }
-
-    fn as_any(&self) -> &dyn Any {
-        self
-    }
-
-    fn as_any_mut(&mut self) -> &mut dyn Any {
-        self
     }
 }
 

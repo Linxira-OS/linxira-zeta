@@ -18,7 +18,6 @@ use refresh::GitStatusRefreshResult;
 use types::FileTree;
 pub use types::{Button, Section, Selection};
 
-use std::any::Any;
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 
@@ -134,7 +133,8 @@ pub struct GitStatusPanel {
     initial_paths: Vec<PathBuf>,
     /// Cached vim_mode setting for keyboard handling
     vim_mode: bool,
-    /// Whether panel missed updates while collapsed (stale-on-collapse)
+    /// Whether the panel missed updates while collapsed or parked with its
+    /// project, until a refresh started after the last of them lands.
     is_stale: bool,
     /// Watched root registered with the watcher (None = not yet registered)
     watched_root: Option<PathBuf>,
@@ -148,8 +148,8 @@ pub struct GitStatusPanel {
     stash_count: usize,
     /// Hotkey table for configurable keyboard shortcuts
     hotkeys: HotkeyTable,
-    /// Pointer of the last Arc<Config> used to build hotkeys (skip rebuild when unchanged)
-    last_config_ptr: usize,
+    /// The config the hotkeys were last built from.
+    last_config: termide_core::SeenArc<Config>,
     /// In-flight async refresh — when set, the panel is rendering its
     /// `is_loading` placeholder while a background thread runs the
     /// `git status` / `git branch` / `git rev-list` commands. `tick()`
@@ -159,6 +159,9 @@ pub struct GitStatusPanel {
     /// single follow-up pass runs once it lands instead of stacking threads
     /// (and git subprocesses) per watcher event during a `.git` storm.
     refresh_pending: bool,
+    /// Whether that follow-up pass shows the loading spinner: only when a
+    /// visible refresh asked for it, not when only `MarkStale` did.
+    refresh_pending_loud: bool,
 }
 
 /// Build HotkeyTable for the git status panel.
@@ -173,6 +176,7 @@ fn build_git_status_hotkey_table(config: &Config) -> HotkeyTable {
     t.insert("info", &kb.info);
     t.insert("revert", &kb.revert);
     t.insert("refresh", &kb.refresh);
+    t.insert("toggle_folds", &kb.toggle_folds);
     t
 }
 
@@ -252,9 +256,10 @@ impl GitStatusPanel {
             pending_init_fetch: true,
             stash_count: 0,
             hotkeys: HotkeyTable::default(),
-            last_config_ptr: 0,
+            last_config: termide_core::SeenArc::default(),
             refresh_rx: None,
             refresh_pending: false,
+            refresh_pending_loud: false,
         };
 
         panel.refresh();
@@ -407,9 +412,7 @@ impl Panel for GitStatusPanel {
     fn prepare_render(&mut self, theme: &Theme, config: &std::sync::Arc<Config>) {
         self.cached_theme = ThemeColors::from(theme);
         self.vim_mode = config.general.vim_mode;
-        let config_ptr = std::sync::Arc::as_ptr(config) as usize;
-        if self.last_config_ptr != config_ptr {
-            self.last_config_ptr = config_ptr;
+        if self.last_config.changed(config) {
             self.hotkeys = build_git_status_hotkey_table(config);
         }
     }
@@ -490,8 +493,12 @@ impl Panel for GitStatusPanel {
             }
             PanelCommand::MarkStale => {
                 self.is_stale = true;
-                self.refresh_title_data();
-                CommandResult::NeedsRedraw(true)
+                // The title's counts, from a worker: this comes to every
+                // panel of a project being left and to a collapsed panel on
+                // each watcher batch. `tick` asks to redraw once they land,
+                // and their landing clears `is_stale`.
+                self.refresh_quietly();
+                CommandResult::None
             }
             PanelCommand::Reload => {
                 self.refresh();
@@ -500,7 +507,15 @@ impl Panel for GitStatusPanel {
             PanelCommand::RefreshIfStale => {
                 if self.is_stale {
                     self.is_stale = false;
-                    self.refresh();
+                    if self.refresh_rx.is_some() {
+                        // `MarkStale`'s background pass, or the one queued
+                        // after it, is still running: it brings the changes,
+                        // shown loading now that the panel is.
+                        self.is_loading = true;
+                        self.refresh_pending_loud |= self.refresh_pending;
+                    } else {
+                        self.refresh();
+                    }
                     CommandResult::NeedsRedraw(true)
                 } else {
                     CommandResult::None
@@ -533,6 +548,14 @@ impl Panel for GitStatusPanel {
             PanelCommand::SetFsWatchRoot { root, .. } => {
                 self.watched_root = root;
                 CommandResult::None
+            }
+            PanelCommand::Copy => {
+                if let Some(path) = self.selected_path() {
+                    let text = path.to_string_lossy().into_owned();
+                    let _ = termide_ui::clipboard::copy(&text);
+                    self.status_message = Some((termide_i18n::t().status_copied_fmt(&text), false));
+                }
+                CommandResult::Handled(true)
             }
             // A paste while a selector dropdown is open goes to its filter.
             PanelCommand::PasteText { text } if self.open_filter().is_some() => {
@@ -582,14 +605,6 @@ impl Panel for GitStatusPanel {
             .map(|repo| PanelState::GitStatus {
                 repo_path: repo.to_path_buf(),
             })
-    }
-
-    fn as_any(&self) -> &dyn Any {
-        self
-    }
-
-    fn as_any_mut(&mut self) -> &mut dyn Any {
-        self
     }
 
     fn get_working_directory(&self) -> Option<PathBuf> {

@@ -27,6 +27,7 @@ impl App {
             || ui.bookmarks_submenu.open
             || ui.panel_action_menu.open
             || ui.operation_action_menu.open
+            || ui.project_action_menu.open
             || ui.options_submenu.open
     }
 
@@ -64,6 +65,19 @@ impl App {
             return self.handle_modal_key(key);
         }
 
+        // A menu bar dropdown opened with no item chosen: Left/Right walk
+        // the bar on, Up/Down choose an item, and the keys that act on one
+        // wait for it.
+        if self.state.is_menu_open() && self.state.ui.bar_dropdown_unchosen() {
+            use crossterm::event::KeyCode;
+            match key.code {
+                KeyCode::Left => return self.switch_to_prev_menu(),
+                KeyCode::Right => return self.switch_to_next_menu(),
+                KeyCode::Up | KeyCode::Down | KeyCode::Esc => {}
+                _ => return Ok(()),
+            }
+        }
+
         // If Projects submenu is open, handle its navigation
         if self.state.ui.projects_submenu.open {
             return self.handle_projects_submenu_key(key);
@@ -92,6 +106,11 @@ impl App {
         // If Bookmarks submenu is open, handle its navigation
         if self.state.ui.bookmarks_submenu.open {
             return self.handle_bookmarks_submenu_key(key);
+        }
+
+        // An open project's menu, under its button in the menu bar
+        if self.state.ui.project_action_menu.open {
+            return self.handle_project_action_menu_key(key);
         }
 
         // If Panel action context menu is open, handle its navigation
@@ -218,7 +237,7 @@ impl App {
                         pending_status = Some((t.lsp_rename_unsaved_file().to_string(), true));
                     } else if let Some(path) = path_opt {
                         events.push(termide_core::PanelEvent::ShowInput {
-                            prompt: format!("Rename '{}':", word),
+                            prompt: termide_i18n::t().lsp_rename_prompt_fmt(&word),
                             initial_value: word,
                             on_submit: termide_core::InputAction::RenameSymbol {
                                 file_path: path,
@@ -228,6 +247,12 @@ impl App {
                         });
                     }
                 }
+
+                // A fold waits on the server's folding ranges.
+                if editor.take_folding_request() {
+                    editor.request_folding_ranges(self.state.lsp_manager.as_ref());
+                }
+                editor.poll_folding_ranges();
 
                 // Handle code-action request (Alt+Enter)
                 if editor.take_code_action_request() {
@@ -263,15 +288,7 @@ impl App {
                     let ref_locations: Vec<termide_core::ReferenceLocation> = locations
                         .into_iter()
                         .filter_map(|loc| {
-                            let uri_str = loc.uri.as_str();
-                            if !uri_str.starts_with("file://") {
-                                return None;
-                            }
-                            let path_str = &uri_str[7..];
-                            #[cfg(unix)]
-                            let path = std::path::PathBuf::from(path_str);
-                            #[cfg(windows)]
-                            let path = std::path::PathBuf::from(path_str.trim_start_matches('/'));
+                            let path = termide_lsp::uri_to_path(&loc.uri)?;
                             Some(termide_core::ReferenceLocation {
                                 path,
                                 line: loc.range.start.line as usize,
@@ -281,7 +298,7 @@ impl App {
                         .collect();
                     if ref_locations.is_empty() {
                         events.push(termide_core::PanelEvent::SetStatusMessage {
-                            message: "No references found".to_string(),
+                            message: i18n::t().references_none().to_string(),
                             is_error: false,
                         });
                     } else {
@@ -323,11 +340,13 @@ impl App {
             match self.apply_workspace_edit(edit) {
                 Ok(0) => self
                     .state
-                    .set_info("Code action made no changes".to_string()),
+                    .set_info(termide_i18n::t().lsp_code_action_no_changes().to_string()),
                 Ok(count) => self
                     .state
-                    .set_info(format!("Code action applied to {count} file(s)")),
-                Err(e) => self.state.set_error(format!("Code action failed: {e}")),
+                    .set_info(termide_i18n::t().lsp_code_action_applied_fmt(count)),
+                Err(e) => self
+                    .state
+                    .set_error(termide_i18n::t().lsp_code_action_failed_fmt(&e.to_string())),
             }
         }
 
@@ -358,8 +377,28 @@ impl App {
     /// Handle modal request from panel
     pub(super) fn handle_modal_request(
         &mut self,
+        action: PendingAction,
+        modal: ActiveModal,
+    ) -> Result<()> {
+        self.open_modal_request(action, modal, false)
+    }
+
+    /// Handle a modal request a panel raised in its tick — a host key, an
+    /// archive password, a connection error: it waits while another
+    /// question is open (see [`crate::state::AppState::ask_when_free`]).
+    pub(super) fn handle_background_modal_request(
+        &mut self,
+        action: PendingAction,
+        modal: ActiveModal,
+    ) -> Result<()> {
+        self.open_modal_request(action, modal, true)
+    }
+
+    fn open_modal_request(
+        &mut self,
         mut action: PendingAction,
         mut modal: ActiveModal,
+        background: bool,
     ) -> Result<()> {
         // For Copy/Move - find all other FM panels and create suggestions
         let is_copy = matches!(action, PendingAction::CopyPath { .. });
@@ -427,7 +466,15 @@ impl App {
             _ => {}
         }
 
-        self.state.set_pending_action(action, modal);
+        if background {
+            // Raised by a panel's tick, not by the user: it waits behind an
+            // open question rather than replacing it.
+            if !self.state.ask_when_free(action, modal) {
+                return Ok(());
+            }
+        } else {
+            self.state.set_pending_action(action, modal);
+        }
 
         // Check if there's a channel receiver for directory size in panel
         if let Some(panel) = self.layout_manager.active_panel_mut() {
@@ -467,18 +514,26 @@ impl App {
         .or(source_dir.clone())
         .unwrap_or_else(|| "/".to_string());
 
+        // A path typed relative is taken from this directory: the one the
+        // default names, not the copy of a single file it names in it.
+        *target_directory = Some(destination_base(&dest_dir));
+
         // A single file keeps its name: the path names the copy.
         let file_name = match sources {
             [source] => source.file_name().and_then(|n| n.to_str()),
             _ => None,
         };
         let default_dest = match file_name {
+            // A remote destination is a percent-encoded URL.
+            Some(name) if termide_vfs::is_vfs_url(&dest_dir) => format!(
+                "{}/{}",
+                dest_dir.trim_end_matches('/'),
+                termide_vfs::encode_url_path(name)
+            ),
             Some(name) => format!("{}/{}", dest_dir.trim_end_matches('/'), name),
             None if dest_dir.ends_with('/') => dest_dir,
             None => format!("{}/", dest_dir),
         };
-
-        *target_directory = Some(std::path::PathBuf::from(default_dest.trim_end_matches('/')));
 
         // Prepare title and prompt
         let t = i18n::t();
@@ -489,26 +544,14 @@ impl App {
                 .unwrap_or("?");
 
             if is_copy {
-                (
-                    t.modal_copy_single_title(source_name),
-                    t.modal_copy_single_prompt(source_name),
-                )
+                (t.modal_copy_single_title(source_name), String::new())
             } else {
-                (
-                    t.modal_move_single_title(source_name),
-                    t.modal_move_single_prompt(source_name),
-                )
+                (t.modal_move_single_title(source_name), String::new())
             }
         } else if is_copy {
-            (
-                t.modal_copy_multiple_title(sources.len()),
-                t.modal_copy_multiple_prompt(sources.len()),
-            )
+            (t.modal_copy_multiple_title(sources.len()), String::new())
         } else {
-            (
-                t.modal_move_multiple_title(sources.len()),
-                t.modal_move_multiple_prompt(sources.len()),
-            )
+            (t.modal_move_multiple_title(sources.len()), String::new())
         };
 
         let mut modal =
@@ -548,9 +591,29 @@ fn default_destination_dir<'a>(
         .find(|dir| !is_source(dir))
 }
 
+/// The directory a destination typed relative is taken from, as the copy
+/// or move prompt gives it: the root stays the root.
+fn destination_base(dest_dir: &str) -> std::path::PathBuf {
+    match dest_dir.trim_end_matches('/') {
+        "" => std::path::PathBuf::from("/"),
+        dir => std::path::PathBuf::from(dir),
+    }
+}
+
 #[cfg(test)]
 mod tests {
-    use super::default_destination_dir;
+    use super::{default_destination_dir, destination_base};
+
+    /// A relative destination is taken from the default's directory, never
+    /// from the path of a single file's copy in it.
+    #[test]
+    fn a_relative_destination_is_taken_from_a_directory() {
+        assert_eq!(
+            destination_base("/proj/dst/"),
+            std::path::PathBuf::from("/proj/dst")
+        );
+        assert_eq!(destination_base("/"), std::path::PathBuf::from("/"));
+    }
 
     fn dirs(list: &[&str]) -> Vec<String> {
         list.iter().map(|s| s.to_string()).collect()

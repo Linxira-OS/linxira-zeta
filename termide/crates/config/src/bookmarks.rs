@@ -239,10 +239,19 @@ impl BookmarksConfig {
     pub fn load_from_dir(config_dir: &Path) -> Self {
         let path = config_dir.join("bookmarks.toml");
         if path.exists() {
-            std::fs::read_to_string(&path)
-                .ok()
-                .and_then(|s| toml::from_str(&s).ok())
-                .unwrap_or_default()
+            // A file that does not load starts an empty list; the next save
+            // keeps a copy of it first (see `save_to_dir`).
+            match std::fs::read_to_string(&path).map(|s| toml::from_str(&s)) {
+                Ok(Ok(config)) => config,
+                Ok(Err(e)) => {
+                    log::warn!("Failed to parse {}: {}", path.display(), e);
+                    Self::default()
+                }
+                Err(e) => {
+                    log::warn!("Failed to read {}: {}", path.display(), e);
+                    Self::default()
+                }
+            }
         } else {
             Self::default()
         }
@@ -271,12 +280,15 @@ impl BookmarksConfig {
         }
     }
 
-    /// Save bookmarks to a config directory.
+    /// Save bookmarks to a config directory, atomically. A file there that
+    /// did not load is copied aside first, since these bookmarks hold none
+    /// of its entries.
     pub fn save_to_dir(&self, config_dir: &Path) -> std::io::Result<()> {
         std::fs::create_dir_all(config_dir)?;
         let path = config_dir.join("bookmarks.toml");
         let content = toml::to_string_pretty(self).map_err(std::io::Error::other)?;
-        std::fs::write(path, content)
+        crate::backup::back_up_unloadable(&path, |text| toml::from_str::<Self>(text).is_ok())?;
+        termide_fsutil::write_atomic(&path, content.as_bytes())
     }
 
     /// Save bookmarks to the default config directory.
@@ -421,9 +433,88 @@ impl BookmarksConfig {
     }
 }
 
+/// The `ssh` command line for an `ssh://[user@]host[:port][/path]` bookmark,
+/// `ssh` itself first, or `None` when the address is not one.
+///
+/// The destination goes after `--` and must not start with `-` or hold
+/// whitespace or control characters: a bookmark can come from a cloned
+/// repository, and a host such as `-oProxyCommand=…` would otherwise reach
+/// ssh as an option, which runs a command.
+#[must_use]
+pub fn ssh_command_args(url: &str) -> Option<Vec<String>> {
+    let rest = url.strip_prefix("ssh://")?;
+    let authority = rest.split('/').next().unwrap_or(rest);
+    let (user, host_port) = match authority.rsplit_once('@') {
+        Some((user, host_port)) => (Some(user), host_port),
+        None => (None, authority),
+    };
+    let (host, port) = if let Some(bracketed) = host_port.strip_prefix('[') {
+        // IPv6 literal: [::1] or [::1]:2222
+        let (host, after) = bracketed.split_once(']')?;
+        let port = match after.strip_prefix(':') {
+            Some(p) => Some(p),
+            None if after.is_empty() => None,
+            None => return None,
+        };
+        (host, port)
+    } else {
+        match host_port.rsplit_once(':') {
+            Some((host, port)) => (host, Some(port)),
+            None => (host_port, None),
+        }
+    };
+    let safe = |s: &str| {
+        !s.is_empty()
+            && !s.starts_with('-')
+            && !s.chars().any(|c| c.is_whitespace() || c.is_control())
+    };
+    if !safe(host) || user.is_some_and(|u| !safe(u)) {
+        return None;
+    }
+    let mut args = vec!["ssh".to_string()];
+    if let Some(port) = port {
+        port.parse::<u16>().ok().filter(|p| *p > 0)?;
+        args.push("-p".to_string());
+        args.push(port.to_string());
+    }
+    args.push("--".to_string());
+    args.push(match user {
+        Some(user) => format!("{user}@{host}"),
+        None => host.to_string(),
+    });
+    Some(args)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn ssh(url: &str) -> Option<Vec<String>> {
+        ssh_command_args(url)
+    }
+
+    #[test]
+    fn ssh_args_put_the_destination_after_the_options() {
+        assert_eq!(
+            ssh("ssh://alice@example.com:2222/srv").unwrap(),
+            ["ssh", "-p", "2222", "--", "alice@example.com"]
+        );
+        assert_eq!(ssh("ssh://host").unwrap(), ["ssh", "--", "host"]);
+        assert_eq!(
+            ssh("ssh://bob@[::1]:22").unwrap(),
+            ["ssh", "-p", "22", "--", "bob@::1"]
+        );
+    }
+
+    #[test]
+    fn ssh_args_refuse_a_destination_read_as_an_option() {
+        assert!(ssh("ssh://-oProxyCommand=sh${IFS}-c${IFS}id x").is_none());
+        assert!(ssh("ssh://-oProxyCommand=id@host").is_none());
+        assert!(ssh("ssh://a b@host").is_none());
+        assert!(ssh("ssh://host:notaport").is_none());
+        assert!(ssh("ssh://").is_none());
+        assert!(ssh("sftp://host").is_none());
+    }
 
     #[test]
     fn test_bookmark_new() {
@@ -533,5 +624,29 @@ mod tests {
 
         let names = config.group_names();
         assert_eq!(names, vec!["Config", "Projects"]);
+    }
+
+    /// A bookmarks file that does not parse loads as an empty list; adding
+    /// a bookmark then must not lose the user's entries for good.
+    #[test]
+    fn saving_over_a_file_that_did_not_load_keeps_a_copy() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("bookmarks.toml");
+        let broken = "[[bookmarks]]\npath = \"/srv/a\"\noops =\n";
+        std::fs::write(&path, broken).unwrap();
+
+        let mut config = BookmarksConfig::load_from_dir(dir.path());
+        assert!(config.bookmarks.is_empty());
+        config.add(Bookmark::new("/srv/b".to_string()));
+        config.save_to_dir(dir.path()).unwrap();
+
+        let backup = dir.path().join("bookmarks.toml.bak");
+        assert_eq!(std::fs::read_to_string(backup).unwrap(), broken);
+        let saved = BookmarksConfig::load_from_dir(dir.path());
+        assert_eq!(saved.bookmarks.len(), 1);
+
+        // A file that loads is simply replaced, with no further copies.
+        config.save_to_dir(dir.path()).unwrap();
+        assert!(!dir.path().join("bookmarks.toml.bak.1").exists());
     }
 }

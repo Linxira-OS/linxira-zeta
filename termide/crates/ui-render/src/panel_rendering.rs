@@ -286,12 +286,6 @@ mod tests {
         fn handle_key(&mut self, _: termide_core::KeyChord) -> Vec<termide_core::PanelEvent> {
             vec![]
         }
-        fn as_any(&self) -> &dyn std::any::Any {
-            self
-        }
-        fn as_any_mut(&mut self) -> &mut dyn std::any::Any {
-            self
-        }
         fn needs_attention(&self) -> bool {
             self.0
         }
@@ -660,6 +654,7 @@ pub fn render_expanded_panel(
         panel_index,
         terminal_width: params.terminal_width,
         terminal_height: params.terminal_height,
+        border_left_x: Some(area.x),
         border_right_x: Some(area.x + area.width - 1),
         border_bottom_y: if params.omit_bottom_border {
             None

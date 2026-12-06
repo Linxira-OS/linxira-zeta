@@ -2,21 +2,23 @@
 name = "termide-agent-core"
 version.workspace = true
 edition.workspace = true
+rust-version.workspace = true
 authors.workspace = true
 license.workspace = true
 repository.workspace = true
 description = "Provider-agnostic coding agent core: messages, tools, agent loop and steering queues"
+publish = false
 
 [dependencies]
+termide-fsutil = { path = "../fsutil" }
 chrono.workspace = true
 dunce.workspace = true
 glob.workspace = true
 log.workspace = true
 serde.workspace = true
 serde_json.workspace = true
-sha2 = "0.10"
+sha2.workspace = true
 toml.workspace = true
-toml_edit.workspace = true
 unicode-segmentation.workspace = true
 
 [dev-dependencies]

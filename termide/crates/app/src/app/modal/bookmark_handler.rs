@@ -10,18 +10,18 @@ impl App {
     /// Returns an error message if the bookmark could not be saved.
     pub(in crate::app) fn handle_add_bookmark_result(
         &mut self,
-        value: Box<dyn std::any::Any>,
+        value: termide_modal::ModalOutput,
     ) -> Result<Option<String>> {
         use std::path::Path;
         use termide_config::Bookmark;
         use termide_modal::BookmarkAddResult;
 
-        let Some(result) = value.downcast_ref::<BookmarkAddResult>() else {
+        let Some(result) = value.get::<BookmarkAddResult>() else {
             return Ok(None);
         };
 
         if result.path.is_empty() {
-            return Ok(Some("Bookmark path cannot be empty".to_string()));
+            return Ok(Some(termide_i18n::t().bookmarks_path_empty().to_string()));
         }
 
         let mut bookmark = Bookmark::new(result.path.clone());
@@ -48,15 +48,21 @@ impl App {
             proj.bookmarks.push(bookmark);
             let proj_dir = self.state.project_root.join(".termide");
             if let Err(e) = std::fs::create_dir_all(&proj_dir) {
-                return Ok(Some(format!("Failed to create .termide/: {e}")));
+                return Ok(Some(
+                    termide_i18n::t().bookmarks_create_dir_failed_fmt(&e.to_string()),
+                ));
             }
             if let Err(e) = proj.save_to_dir(&proj_dir) {
-                return Ok(Some(format!("Failed to save project bookmarks: {e}")));
+                return Ok(Some(
+                    termide_i18n::t().bookmarks_save_project_failed_fmt(&e.to_string()),
+                ));
             }
         } else {
             self.state.bookmarks.bookmarks.push(bookmark);
             if let Err(e) = self.state.bookmarks.save() {
-                return Ok(Some(format!("Failed to save bookmarks: {e}")));
+                return Ok(Some(
+                    termide_i18n::t().bookmarks_save_failed_fmt(&e.to_string()),
+                ));
             }
         }
         Ok(None)
@@ -66,7 +72,7 @@ impl App {
     /// Returns an error message if saving failed.
     pub(in crate::app) fn handle_edit_bookmark_result(
         &mut self,
-        value: Box<dyn std::any::Any>,
+        value: termide_modal::ModalOutput,
         original_path: &str,
         original_group: Option<&str>,
         was_project: bool,
@@ -75,12 +81,12 @@ impl App {
         use termide_config::Bookmark;
         use termide_modal::BookmarkAddResult;
 
-        let Some(result) = value.downcast_ref::<BookmarkAddResult>() else {
+        let Some(result) = value.get::<BookmarkAddResult>() else {
             return Ok(None);
         };
 
         if result.path.is_empty() {
-            return Ok(Some("Bookmark path cannot be empty".to_string()));
+            return Ok(Some(termide_i18n::t().bookmarks_path_empty().to_string()));
         }
 
         // Remove old bookmark from its original location (by path + group)
@@ -118,15 +124,21 @@ impl App {
             proj.bookmarks.push(bookmark);
             let proj_dir = self.state.project_root.join(".termide");
             if let Err(e) = std::fs::create_dir_all(&proj_dir) {
-                return Ok(Some(format!("Failed to create .termide/: {e}")));
+                return Ok(Some(
+                    termide_i18n::t().bookmarks_create_dir_failed_fmt(&e.to_string()),
+                ));
             }
             if let Err(e) = proj.save_to_dir(&proj_dir) {
-                return Ok(Some(format!("Failed to save project bookmarks: {e}")));
+                return Ok(Some(
+                    termide_i18n::t().bookmarks_save_project_failed_fmt(&e.to_string()),
+                ));
             }
         } else {
             self.state.bookmarks.bookmarks.push(bookmark);
             if let Err(e) = self.state.bookmarks.save() {
-                return Ok(Some(format!("Failed to save bookmarks: {e}")));
+                return Ok(Some(
+                    termide_i18n::t().bookmarks_save_failed_fmt(&e.to_string()),
+                ));
             }
         }
 
@@ -135,10 +147,8 @@ impl App {
             if let Some(ref proj) = self.state.project_bookmarks {
                 let proj_dir = self.state.project_root.join(".termide");
                 if let Err(e) = proj.save_to_dir(&proj_dir) {
-                    log::error!(
-                        "Failed to save project bookmarks to {}: {}",
-                        proj_dir.display(),
-                        e
+                    self.state.set_error(
+                        termide_i18n::t().bookmarks_save_project_failed_fmt(&e.to_string()),
                     );
                 }
             }
@@ -153,7 +163,7 @@ impl App {
     pub(in crate::app) fn show_bookmark_error(&mut self, message: &str) {
         use termide_modal::InfoModal;
         let modal = InfoModal::new(
-            "Bookmark error",
+            termide_i18n::t().bookmarks_error_title(),
             vec![("".to_string(), message.to_string())],
         );
         self.state.active_modal = Some(ActiveModal::Info(Box::new(modal)));

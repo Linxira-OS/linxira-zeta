@@ -8,27 +8,10 @@ use ratatui::{
     widgets::{Block, Borders, Widget},
 };
 
+use termide_system_monitor::format_bytes;
 use termide_ui::path_utils::truncate_left;
 
 use crate::OperationSnapshot;
-
-/// Format bytes to human-readable string
-pub fn format_bytes(bytes: u64) -> String {
-    let t = termide_i18n::t();
-    if bytes >= 1_073_741_824 {
-        format!(
-            "{:.1}{}",
-            bytes as f64 / 1_073_741_824.0,
-            t.size_gigabytes()
-        )
-    } else if bytes >= 1_048_576 {
-        format!("{:.1}{}", bytes as f64 / 1_048_576.0, t.size_megabytes())
-    } else if bytes >= 1024 {
-        format!("{:.1}{}", bytes as f64 / 1024.0, t.size_kilobytes())
-    } else {
-        format!("{}{}", bytes, t.size_bytes())
-    }
-}
 
 /// Get icon for operation type
 fn op_type_icon(op_type: &termide_state::OperationType) -> &'static str {
@@ -41,6 +24,7 @@ fn op_type_icon(op_type: &termide_state::OperationType) -> &'static str {
         termide_state::OperationType::MoveUpload => "\u{2191}", // ↑
         termide_state::OperationType::MoveDownload => "\u{2193}", // ↓
         termide_state::OperationType::Delete => "\u{2715}", // ✕
+        termide_state::OperationType::Trash => "\u{2672}", // ♲
         termide_state::OperationType::Pack => "\u{25A3}", // ▣
         termide_state::OperationType::Unpack => "\u{25A2}", // ▢
         termide_state::OperationType::CommandBackground => "\u{2699}", // ⚙
@@ -60,6 +44,7 @@ fn op_type_label(op_type: &termide_state::OperationType) -> &str {
         termide_state::OperationType::MoveUpload => t.op_type_move_upload(),
         termide_state::OperationType::MoveDownload => t.op_type_move_download(),
         termide_state::OperationType::Delete => t.progress_delete_title(),
+        termide_state::OperationType::Trash => t.op_type_trash(),
         termide_state::OperationType::Pack => t.op_type_pack(),
         termide_state::OperationType::Unpack => t.op_type_unpack(),
         termide_state::OperationType::CommandBackground => t.op_type_command(),
@@ -333,6 +318,12 @@ pub fn render_operations_panel_snapshots(
     }
 
     let visible_cards = card_areas.len();
+
+    // The indicators sit three columns in from the right edge: a panel
+    // narrower than that, or with no rows, has no room for them.
+    if area.width < 3 || area.height == 0 {
+        return card_areas;
+    }
 
     // Render scroll indicators if needed
     if scroll_offset > 0 {

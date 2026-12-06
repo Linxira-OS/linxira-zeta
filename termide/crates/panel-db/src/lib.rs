@@ -16,7 +16,6 @@ mod filter;
 mod format;
 mod render;
 
-use std::any::Any;
 use std::sync::mpsc::Receiver;
 use std::sync::Arc;
 
@@ -133,7 +132,8 @@ pub struct DbPanel {
 
     // --- input ---
     hotkeys: HotkeyTable,
-    last_config_ptr: usize,
+    /// The config the hotkeys were last built from.
+    last_config: termide_core::SeenArc<Config>,
 
     // --- render cache ---
     cached_theme: ThemeColors,
@@ -242,7 +242,7 @@ impl DbPanel {
             loading: true,
             query_error: None,
             hotkeys: HotkeyTable::default(),
-            last_config_ptr: 0,
+            last_config: termide_core::SeenArc::default(),
             cached_theme: ThemeColors::default(),
             last_area: Rect::default(),
             selector_y: 0,
@@ -724,6 +724,7 @@ impl DbPanel {
                         self.login.events.push(PanelEvent::CredentialsRequired {
                             url: self.login_url(),
                             attempt,
+                            key: None,
                         });
                         self.loading = false;
                     }
@@ -989,9 +990,7 @@ impl Panel for DbPanel {
 
     fn prepare_render(&mut self, theme: &termide_theme::Theme, config: &Arc<Config>) {
         self.cached_theme = ThemeColors::from(theme);
-        let config_ptr = Arc::as_ptr(config) as usize;
-        if self.last_config_ptr != config_ptr {
-            self.last_config_ptr = config_ptr;
+        if self.last_config.changed(config) {
             self.hotkeys = build_db_hotkey_table(config);
         }
     }
@@ -1017,6 +1016,15 @@ impl Panel for DbPanel {
         _panel_area: Rect,
     ) -> Vec<PanelEvent> {
         self.handle_mouse_impl(event)
+    }
+
+    fn handle_wheel(
+        &mut self,
+        event: crossterm::event::MouseEvent,
+        delta: i32,
+        _panel_area: Rect,
+    ) -> Vec<PanelEvent> {
+        self.handle_wheel_impl(event, delta)
     }
 
     fn tick(&mut self) -> Vec<PanelEvent> {
@@ -1097,14 +1105,6 @@ impl Panel for DbPanel {
             url: self.login_url(),
             label: self.label.clone(),
         })
-    }
-
-    fn as_any(&self) -> &dyn Any {
-        self
-    }
-
-    fn as_any_mut(&mut self) -> &mut dyn Any {
-        self
     }
 }
 
@@ -1247,6 +1247,34 @@ mod tests {
         assert_eq!(edit.input.text(), "alpha");
         assert_eq!(edit.input.cursor_pos(), "alpha".chars().count());
         assert!(!edit.is_dirty());
+    }
+
+    /// The wheel moves the grid's cursor (columns with Shift), stopping at
+    /// the last row, and an open table list's cursor instead.
+    #[test]
+    fn the_wheel_moves_the_grid_cursor_and_an_open_list() {
+        use crossterm::event::{MouseEvent, MouseEventKind};
+        let (_dir, url) = fixture();
+        let mut panel = open_table(&url, "keyed");
+        let wheel = |modifiers| MouseEvent {
+            kind: MouseEventKind::ScrollDown,
+            column: 0,
+            row: 0,
+            modifiers,
+        };
+        panel.grid.cursor_row = 0;
+        panel.grid.cursor_col = 0;
+        panel.handle_wheel(wheel(KeyModifiers::NONE), 1, Rect::default());
+        assert_eq!(panel.grid.cursor_row, 1, "two rows: stops at the last");
+        panel.handle_wheel(wheel(KeyModifiers::SHIFT), 1, Rect::default());
+        assert_eq!(panel.grid.cursor_col, 2, "three columns: stops at the last");
+        panel.handle_wheel(wheel(KeyModifiers::NONE), -1, Rect::default());
+        assert_eq!(panel.grid.cursor_row, 0);
+
+        panel.table_dd.open_at(0);
+        panel.handle_wheel(wheel(KeyModifiers::NONE), 1, Rect::default());
+        assert_eq!(panel.table_dd.cursor, 1, "two tables");
+        assert_eq!(panel.grid.cursor_row, 0);
     }
 
     fn press_with(panel: &mut DbPanel, code: KeyCode, modifiers: KeyModifiers) {

@@ -258,12 +258,15 @@ impl Shared {
             None
         };
         if flavor == AcpFlavor::Codex {
-            // It asks before anything but reading, and is refused.
-            let _ = self.request(
+            // It asks before anything but reading, and is refused. A side
+            // session left in another mode would ask, or act, unseen.
+            if let Err(error) = self.request(
                 "session/set_config_option",
                 json!({ "sessionId": session_id, "configId": "mode", "value": "read-only" }),
                 Duration::from_secs(30),
-            );
+            ) {
+                log::warn!("cannot make Codex side session {session_id} read-only: {error}");
+            }
         }
         let (answer, usage) = self.side_prompt(&session_id, &text, ANSWER_TIMEOUT);
         if self.can_close.load(Ordering::Acquire) {
@@ -456,11 +459,13 @@ fn service_setup(cwd: PathBuf) -> BackendSetup {
         mode: ModeHandle::new(Mode::Ask),
         system_prompt: String::new(),
         plan: PlanPrompt::default(),
+        plan_seen: false,
         goal: GoalPrompt::default(),
         handoff: HandoffPrompt::default(),
         reviewer: ReviewerSetup::default(),
         host_tools: None,
         resume: None,
+        fork: None,
         history: Vec::new(),
     }
 }
@@ -732,6 +737,7 @@ mod tests {
 
     fn ask_text(provider: &AcpProvider, model: &str, text: &str) -> AssistantMessage {
         let spec = ModelSpec {
+            reasoning_budget: None,
             provider: "agent".into(),
             id: model.into(),
             context_window: 0,

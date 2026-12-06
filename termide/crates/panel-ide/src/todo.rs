@@ -7,7 +7,6 @@
 //! honours a cancel flag file by file. Selecting a hit opens the real file in
 //! the editor at the exact line and column.
 
-use std::any::Any;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{self, Receiver};
@@ -377,14 +376,6 @@ impl Panel for TodoPanel {
             kind: SegmentKind::Label,
             action: None,
         }]
-    }
-
-    fn as_any(&self) -> &dyn Any {
-        self
-    }
-
-    fn as_any_mut(&mut self) -> &mut dyn Any {
-        self
     }
 }
 

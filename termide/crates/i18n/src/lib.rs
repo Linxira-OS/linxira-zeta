@@ -2,9 +2,6 @@
 //!
 //! Provides translation loading and language detection.
 
-// I18n trait methods are prepared for future use
-#![allow(dead_code)]
-
 use std::sync::RwLock;
 
 mod detect;
@@ -77,7 +74,6 @@ pub trait Translation: Send + Sync {
     fn git_operation_cancelled(&self) -> &str;
 
     // Modal buttons
-    fn modal_yes(&self) -> &str;
     fn modal_ok(&self) -> &str;
     // Panel titles
     fn panel_help(&self) -> &str;
@@ -98,6 +94,9 @@ pub trait Translation: Send + Sync {
     fn editor_cancel(&self) -> &str;
     fn editor_close_external(&self) -> &str;
     fn editor_close_external_question(&self) -> &str;
+    /// Suffix of an editor tab's title while its file changed on disk.
+    fn editor_title_changed_on_disk(&self) -> &str;
+    fn editor_remote_changed_question(&self) -> &str;
     fn editor_overwrite_disk(&self) -> &str;
     fn editor_keep_disk_close(&self) -> &str;
     fn editor_reload_into_editor(&self) -> &str;
@@ -231,6 +230,46 @@ pub trait Translation: Send + Sync {
     fn help_desc_start_debug(&self) -> &str;
     fn help_desc_clear_breakpoints(&self) -> &str;
     fn help_desc_configure_debug(&self) -> &str;
+    // Git changes in the editor's gutter
+    fn help_desc_next_change(&self) -> &str;
+    fn help_desc_prev_change(&self) -> &str;
+    fn help_desc_stage_change(&self) -> &str;
+    fn help_desc_unstage_change(&self) -> &str;
+    fn help_desc_revert_change(&self) -> &str;
+    // Editor and terminal text handed to the agent
+    fn help_desc_send_to_agent(&self) -> &str;
+    // Terminal shell integration: commands the shell marks
+    fn help_desc_prev_prompt(&self) -> &str;
+    fn help_desc_next_prompt(&self) -> &str;
+    fn help_desc_copy_command_output(&self) -> &str;
+    fn help_desc_fold(&self) -> &str;
+    fn help_desc_unfold(&self) -> &str;
+    fn help_desc_fold_all(&self) -> &str;
+    fn help_desc_unfold_all(&self) -> &str;
+    fn vim_hint_first_line(&self) -> &str;
+    fn vim_hint_screen_lines(&self) -> &str;
+    fn vim_hint_toggle_fold(&self) -> &str;
+    fn vim_hint_panels(&self) -> &str;
+    fn vim_hint_whole_line(&self) -> &str;
+    fn vim_hint_words(&self) -> &str;
+    fn vim_hint_line_ends(&self) -> &str;
+    fn vim_hint_chars(&self) -> &str;
+    fn vim_hint_lines(&self) -> &str;
+    fn vim_hint_file_lines(&self) -> &str;
+    fn terminal_no_command_output(&self) -> &str;
+    fn terminal_command_output_copied(&self, lines: usize) -> String;
+    fn editor_folded_lines(&self, lines: usize) -> String;
+    fn agent_mention_selection(&self) -> &str;
+    fn agent_mention_term(&self) -> &str;
+    fn agent_snippet_no_selection(&self) -> &str;
+    fn agent_snippet_no_editor(&self) -> &str;
+    fn agent_snippet_no_terminal(&self) -> &str;
+    fn agent_snippet_empty_terminal(&self) -> &str;
+    fn editor_no_change_here(&self) -> &str;
+    fn editor_no_changes(&self) -> &str;
+    fn editor_stage_failed_fmt(&self, error: &str) -> String;
+    fn editor_unstage_failed_fmt(&self, error: &str) -> String;
+    fn editor_revert_failed_fmt(&self, error: &str) -> String;
     fn debug_select_title(&self) -> &str;
     fn debug_no_native_debugger(&self) -> &str;
     fn debug_no_delve(&self) -> &str;
@@ -242,6 +281,7 @@ pub trait Translation: Send + Sync {
     fn debug_setup_debugger_args(&self) -> &str;
     fn debug_setup_no_program(&self) -> &str;
     fn debug_breakpoints_cleared(&self) -> &str;
+    fn debug_session_running(&self) -> &str;
     fn debug_panel_title(&self) -> &str;
     fn debug_section_stack(&self) -> &str;
     fn debug_section_variables(&self) -> &str;
@@ -270,13 +310,13 @@ pub trait Translation: Send + Sync {
     fn help_desc_toggle_hidden(&self) -> &str;
     fn help_desc_open_external(&self) -> &str;
     fn help_desc_delete_generic(&self) -> &str;
+    fn help_desc_trash(&self) -> &str;
+    fn help_desc_delete_permanently(&self) -> &str;
     fn help_desc_open_bookmark_add(&self) -> &str;
     fn help_desc_command_palette(&self) -> &str;
     fn help_desc_open_path(&self) -> &str;
     fn help_desc_stage_file(&self) -> &str;
     fn help_desc_unstage_file(&self) -> &str;
-    fn help_desc_terminal_copy(&self) -> &str;
-    fn help_desc_terminal_paste(&self) -> &str;
     fn help_desc_scroll_up(&self) -> &str;
     fn help_desc_scroll_down(&self) -> &str;
     fn help_desc_scroll_top(&self) -> &str;
@@ -289,6 +329,7 @@ pub trait Translation: Send + Sync {
 
     // Git Diff help descriptions (static keys)
     fn help_desc_toggle_collapse(&self) -> &str;
+    fn help_desc_toggle_all_folds(&self) -> &str;
     fn help_desc_open_file_editor(&self) -> &str;
 
     // Git Log help descriptions (static keys)
@@ -301,6 +342,8 @@ pub trait Translation: Send + Sync {
     fn help_desc_redo(&self) -> &str;
     fn help_desc_search(&self) -> &str;
     fn help_desc_search_content(&self) -> &str;
+    fn help_desc_search_replace(&self) -> &str;
+    fn help_desc_toggle_hex(&self) -> &str;
     fn help_desc_select_all(&self) -> &str;
     fn help_desc_refresh(&self) -> &str;
     fn help_desc_go_parent(&self) -> &str;
@@ -312,9 +355,15 @@ pub trait Translation: Send + Sync {
     fn help_desc_edit_paste(&self) -> &str;
     fn help_desc_view_diff(&self) -> &str;
     fn help_desc_revert(&self) -> &str;
-    fn help_desc_checkout(&self) -> &str;
-    fn help_desc_copy_hash(&self) -> &str;
     fn help_desc_scroll_half_down(&self) -> &str;
+    fn help_desc_toggle_stage(&self) -> &str;
+    fn help_desc_discard_hunk(&self) -> &str;
+    fn help_desc_undo_discard(&self) -> &str;
+    fn help_desc_select_lines(&self) -> &str;
+    fn help_desc_prev_hunk(&self) -> &str;
+    fn help_desc_next_hunk(&self) -> &str;
+    fn help_desc_keep_all(&self) -> &str;
+    fn help_desc_reject_all(&self) -> &str;
     fn help_desc_tree_search(&self) -> &str;
     fn help_desc_expand_dir(&self) -> &str;
     fn help_desc_collapse_dir(&self) -> &str;
@@ -334,7 +383,6 @@ pub trait Translation: Send + Sync {
     fn help_desc_db_filter(&self) -> &str;
     fn help_desc_db_clear_filter(&self) -> &str;
     fn help_desc_db_detail(&self) -> &str;
-    fn help_desc_db_copy_cell(&self) -> &str;
     fn help_desc_db_copy_row(&self) -> &str;
     fn help_desc_toggle_filter(&self) -> &str;
     fn help_desc_pause_resume(&self) -> &str;
@@ -361,6 +409,7 @@ pub trait Translation: Send + Sync {
     fn help_desc_agent_save(&self) -> &str;
     fn help_desc_agent_chat_fold(&self) -> &str;
     fn help_desc_agent_chat_open(&self) -> &str;
+    fn help_desc_agent_chat_open_external(&self) -> &str;
     fn help_desc_agent_rename(&self) -> &str;
     fn help_desc_agent_info(&self) -> &str;
     fn help_desc_agent_rewind(&self) -> &str;
@@ -413,6 +462,24 @@ pub trait Translation: Send + Sync {
     fn status_error_save(&self, error: &str) -> String;
     fn status_file_reloaded(&self) -> &str;
     fn status_error_reload(&self, error: &str) -> String;
+    fn binary_save_before_text_view(&self) -> &str;
+    fn panel_close_unsaved_question(&self) -> &str;
+    fn editor_force_saved(&self) -> &str;
+    fn editor_nothing_to_copy(&self) -> &str;
+    fn mermaid_flowchart_not_laid_out(&self) -> &str;
+    fn mermaid_kind_not_rendered(&self) -> &str;
+    fn mermaid_not_recognized(&self) -> &str;
+    fn references_none(&self) -> &str;
+    fn fm_search_no_matches(&self) -> &str;
+    fn binary_open_failed_fmt(&self, error: &str) -> String;
+    /// A viewer that could not open its file or page.
+    fn open_failed_fmt(&self, error: &str) -> String;
+    fn editor_force_save_failed_fmt(&self, error: &str) -> String;
+    fn editor_clipboard_error_fmt(&self, error: &str) -> String;
+    fn editor_replace_failed_fmt(&self, error: &str) -> String;
+    fn status_copied_fmt(&self, text: &str) -> String;
+    /// The editor's note after a copy: the text's start and its length.
+    fn editor_copied_fmt(&self, preview: &str, count: usize) -> String;
     fn status_error_open_file(&self, name: &str, error: &str) -> String;
     fn status_opening_external(&self, name: &str) -> String;
 
@@ -426,11 +493,9 @@ pub trait Translation: Send + Sync {
     fn modal_create_dir_title(&self) -> &str;
     fn modal_delete_single_title(&self, name: &str) -> String;
     fn modal_delete_multiple_title(&self, count: usize) -> String;
+    fn modal_trash_single_title(&self, name: &str) -> String;
+    fn modal_trash_multiple_title(&self, count: usize) -> String;
     fn modal_save_as_title(&self) -> &str;
-    fn modal_copy_single_prompt(&self, name: &str) -> String;
-    fn modal_copy_multiple_prompt(&self, count: usize) -> String;
-    fn modal_move_single_prompt(&self, name: &str) -> String;
-    fn modal_move_multiple_prompt(&self, count: usize) -> String;
 
     // Batch results
     fn batch_result_file_copied(&self) -> &str;
@@ -452,33 +517,30 @@ pub trait Translation: Send + Sync {
     fn command_params_title(&self) -> &str;
     fn command_params_run(&self) -> &str;
     fn command_params_cancel(&self) -> &str;
-    fn command_run_label(&self) -> &str;
+    fn command_run_label_fmt(&self, name: &str) -> String;
     fn command_confirm_project_title(&self) -> &str;
     fn command_confirm_project_fmt(&self, name: &str, command: &str) -> String;
+    fn lsp_trust_title(&self) -> &str;
+    fn lsp_trust_fmt(&self, server: &str, root: &str) -> String;
 
     // Command config modal (create/edit)
-    fn command_config_label_name(&self) -> &str;
     fn command_config_label_command(&self) -> &str;
     fn command_config_label_group(&self) -> &str;
     fn command_config_label_display_name(&self) -> &str;
     fn command_config_label_mode(&self) -> &str;
     fn command_config_label_hotkey(&self) -> &str;
-    fn command_config_label_project(&self) -> &str;
     fn command_config_project_checkbox(&self) -> &str;
     /// Where the command runs: checked is the project root, unchecked the
     /// focused panel's folder.
     fn command_config_cwd_checkbox(&self) -> &str;
-    fn command_config_hotkey_hint(&self) -> &str;
     fn command_config_hotkey_invalid(&self) -> &str;
     fn command_config_hotkey_conflict(&self) -> &str;
     fn command_config_button_create(&self) -> &str;
     fn command_config_button_save(&self) -> &str;
-    fn command_config_button_edit_file(&self) -> &str;
     fn command_config_button_cancel(&self) -> &str;
     fn command_config_mode_terminal(&self) -> &str;
     fn command_config_mode_background(&self) -> &str;
     fn command_config_mode_report(&self) -> &str;
-    fn command_config_group_root(&self) -> &str;
 
     fn menu_options(&self) -> &str;
     fn menu_quit(&self) -> &str;
@@ -501,7 +563,8 @@ pub trait Translation: Send + Sync {
     fn ai_name_invalid(&self) -> &str;
     fn ai_name_exists(&self) -> &str;
     fn ai_empty(&self) -> &str;
-    fn ai_delete_session_title(&self) -> &str;
+    fn ai_delete_location_title(&self) -> &str;
+    fn ai_sessions_open(&self) -> &str;
     fn ai_session_untitled(&self) -> &str;
 
     // Diagram (Mermaid / editor "view as diagram") menu + status
@@ -553,8 +616,6 @@ pub trait Translation: Send + Sync {
     fn agent_delete_session(&self) -> &str;
     /// Prompt shown when renaming an agent conversation
     fn agent_rename_prompt(&self) -> &str;
-    /// Agent panel context menu: start a new session
-    fn agent_new_session(&self) -> &str;
     /// Agent panel context menu: open an earlier session
     fn agent_resume(&self) -> &str;
     /// Status message when the project has no saved agent sessions
@@ -614,8 +675,6 @@ pub trait Translation: Send + Sync {
     fn agent_perm_note_user_denied_session(&self) -> &str;
     /// Transcript: who decided a tool call (user denied reason)
     fn agent_perm_note_user_denied_reason_fmt(&self, reason: &str) -> String;
-    /// Agent panel context menu: open the assembled system prompt
-    fn agent_show_prompt(&self) -> &str;
     /// Agent panel context menu and `/usage`: the session-info modal title
     fn agent_session_info(&self) -> &str;
     /// Buttons under the view of a delegate shown over the layout.
@@ -638,6 +697,11 @@ pub trait Translation: Send + Sync {
     fn agent_perm_deny(&self) -> &str;
     /// Permission card: deny for the rest of this session.
     fn agent_perm_deny_session(&self) -> &str;
+    /// Permission card, second step: title of the list of how far a
+    /// lasting rule reaches.
+    fn agent_perm_scope_title(&self) -> &str;
+    /// Permission card, second step: what `./**` stands for.
+    fn agent_perm_scope_project(&self) -> &str;
     /// Permission card: a part of a command answered for this call only,
     /// since no rule can stand for it.
     fn agent_perm_part_once(&self) -> &str;
@@ -659,6 +723,9 @@ pub trait Translation: Send + Sync {
     // Agent panel — delete-session confirmation
     /// The delete-session card's question (`{label}` is the session)
     fn agent_delete_confirm_fmt(&self, label: &str) -> String;
+    /// The card under a write of an HTML, Markdown or Mermaid file
+    /// (`{kind}` is the viewer: `HTML`, `Markdown`, `Mermaid`)
+    fn agent_open_artifact_fmt(&self, kind: &str) -> String;
     /// Agent delete confirmation: how an unnamed session is named in it.
     fn agent_delete_this_session(&self) -> &str;
 
@@ -689,13 +756,13 @@ pub trait Translation: Send + Sync {
     // Agent panel — plan-mode carry-out card
     /// The plan card's question when the plan is ready
     fn agent_plan_carry_title(&self) -> &str;
-    /// Plan card: carry it out, accepting edits, with the exploration
-    /// cleared from the context
-    fn agent_plan_clean_edits(&self) -> &str;
+    /// Plan card: carry it out in the mode it was planned from, with the
+    /// exploration cleared from the context
+    fn agent_plan_clean_mode_fmt(&self, mode: &str) -> String;
+    /// Plan card: carry it out in the mode it was planned from
+    fn agent_plan_mode_fmt(&self, mode: &str) -> String;
     /// Plan card: carry it out, accepting edits
     fn agent_plan_accept_edits(&self) -> &str;
-    /// Plan card: carry it out under the configured rules
-    fn agent_plan_configured(&self) -> &str;
     /// Plan card: cancel and keep planning
     fn agent_plan_keep(&self) -> &str;
 
@@ -724,6 +791,9 @@ pub trait Translation: Send + Sync {
     // Agent panel — `/`-command completion descriptions
     fn agent_cmd_desc_compact(&self) -> &str;
     fn agent_cmd_desc_undo(&self) -> &str;
+    fn agent_cmd_desc_changes(&self) -> &str;
+    /// Agent panel menu: open the review of the agent's changes
+    fn agent_review_changes(&self) -> &str;
     fn agent_cmd_desc_new(&self) -> &str;
     fn agent_cmd_desc_fork(&self) -> &str;
     fn agent_cmd_desc_clear(&self) -> &str;
@@ -756,7 +826,6 @@ pub trait Translation: Send + Sync {
     fn agent_notice_busy(&self) -> &str;
     fn agent_notice_delegates_running_fmt(&self, count: usize) -> String;
     fn agent_notice_no_log_to_name(&self) -> &str;
-    fn agent_notice_will_pause(&self) -> &str;
     fn agent_notice_nothing_to_pause(&self) -> &str;
     fn agent_notice_already_running(&self) -> &str;
     fn agent_notice_nothing_to_continue(&self) -> &str;
@@ -777,6 +846,17 @@ pub trait Translation: Send + Sync {
     /// Nowhere to return a carried-on delegate's answer: no panel holds the
     /// session that delegated it.
     fn agent_notice_no_parent_panel(&self) -> &str;
+    /// The question put to the user once the agents have passed
+    /// `ai.max_agent_messages` messages to one another without them: its
+    /// header, its choices and what they mean.
+    fn agent_hop_limit_header(&self) -> &str;
+    fn agent_hop_limit_allow_description(&self) -> &str;
+    fn agent_hop_limit_stop(&self) -> &str;
+    fn agent_hop_limit_stop_description(&self) -> &str;
+    /// The question itself (`{count}`: the messages passed)
+    fn agent_hop_limit_question_fmt(&self, count: usize) -> String;
+    /// The choice that allows `{count}` more
+    fn agent_hop_limit_allow_fmt(&self, count: usize) -> String;
     /// Agent panel notice: a session opened with messages from other agents
     /// waiting in its log for the next request.
     fn agent_notice_held_messages_fmt(&self, count: usize) -> String;
@@ -790,12 +870,23 @@ pub trait Translation: Send + Sync {
     fn agent_run_cancelled(&self) -> &str;
     fn agent_close_confirm_working(&self) -> &str;
     fn agent_notice_loop_stopped(&self) -> &str;
+    /// The panel's agent stopped the loop through its `jobs` tool.
+    fn agent_notice_loop_stopped_by_agent(&self) -> &str;
+    /// A judge checks whether the loop's stop condition (`until:`) is met.
+    fn agent_notice_loop_checking(&self) -> &str;
+    /// The judge found the loop's stop condition met: the loop ends.
+    fn agent_notice_loop_met(&self) -> &str;
+    /// The judge found the loop's stop condition out of reach: the loop ends.
+    fn agent_notice_loop_unreachable(&self) -> &str;
     fn agent_notice_loop_usage(&self) -> &str;
     fn agent_notice_goal_stopped(&self) -> &str;
     fn agent_notice_goal_usage(&self) -> &str;
     fn agent_notice_goal_working(&self) -> &str;
     /// Agent panel state strip: the label of a message queued for the next turn.
     fn agent_state_queued(&self) -> &str;
+    /// Agent panel state strip: the label of a message the running turn of
+    /// an external agent already holds, logged once the turn takes it in.
+    fn agent_state_sent(&self) -> &str;
     /// Agent panel state strip: the label of a pause asked for, not reached yet.
     fn agent_strip_pause(&self) -> &str;
     /// Agent panel state strip: when a pause asked for takes effect.
@@ -806,6 +897,9 @@ pub trait Translation: Send + Sync {
     fn agent_strip_terminal(&self) -> &str;
     /// Agent panel state strip: a terminal running nothing.
     fn agent_strip_idle(&self) -> &str;
+    /// Agent panel state strip: the title of the agent's checklist, on the
+    /// strip's top rule.
+    fn agent_strip_checklist(&self) -> &str;
     /// Agent panel state strip: a terminal whose shell has exited.
     fn agent_strip_ended(&self) -> &str;
     /// Agent panel state strip: the delegates held at the panel's pause.
@@ -851,6 +945,26 @@ pub trait Translation: Send + Sync {
     fn agent_model_unknown(&self) -> &str;
     fn agent_info_context_parts(&self) -> &str;
     fn agent_info_by_tool(&self) -> &str;
+    fn menu_ai_usage(&self) -> &str;
+    fn usage_title(&self) -> &str;
+    fn usage_scope_session(&self) -> &str;
+    fn usage_scope_project(&self) -> &str;
+    fn usage_scope_all(&self) -> &str;
+    fn usage_period_today(&self) -> &str;
+    fn usage_period_week(&self) -> &str;
+    fn usage_period_month(&self) -> &str;
+    fn usage_period_all(&self) -> &str;
+    fn usage_hint(&self) -> &str;
+    fn help_filter_placeholder(&self) -> &str;
+    fn help_hint(&self) -> &str;
+    fn usage_sessions(&self) -> &str;
+    fn usage_by_day(&self) -> &str;
+    fn usage_by_month(&self) -> &str;
+    fn usage_by_agent(&self) -> &str;
+    fn usage_by_project(&self) -> &str;
+    fn usage_top_sessions(&self) -> &str;
+    fn usage_nothing(&self) -> &str;
+    fn usage_agent_unnamed(&self) -> &str;
     fn agent_context_system(&self) -> &str;
     fn agent_context_tools(&self) -> &str;
     fn agent_context_skills(&self) -> &str;
@@ -924,13 +1038,67 @@ pub trait Translation: Send + Sync {
     fn plugins_state_gave_up(&self) -> &str;
     fn plugins_state_off(&self) -> &str;
     fn plugins_none(&self) -> &str;
+    fn p4_cmd_edit(&self) -> &str;
+    fn p4_cmd_revert(&self) -> &str;
+    fn p4_cmd_diff(&self) -> &str;
+    fn p4_opened_files(&self) -> &str;
+    fn p4_sync_workspace(&self) -> &str;
+    fn p4_login_title(&self) -> &str;
+    fn p4_open_file_first(&self) -> &str;
+    fn p4_project_not_in_workspace(&self) -> &str;
+    fn p4_revert_add_modified(&self) -> &str;
+    fn p4_revert_add(&self) -> &str;
+    fn p4_revert_modified(&self) -> &str;
+    fn p4_revert_edit(&self) -> &str;
+    fn p4_open_for_add_title(&self) -> &str;
+    fn p4_open_for_edit_title(&self) -> &str;
+    fn p4_revert_title(&self) -> &str;
+    fn p4_default_changelist(&self) -> &str;
+    fn p4_action_open(&self) -> &str;
+    fn p4_action_diff(&self) -> &str;
+    fn p4_submit(&self) -> &str;
+    fn p4_no_opened_files(&self) -> &str;
+    fn p4_refresh(&self) -> &str;
+    fn p4_submitted(&self) -> &str;
+    fn p4_done(&self) -> &str;
+    fn p4_submit_default_title(&self) -> &str;
+    fn p4_change_description(&self) -> &str;
+    fn p4_not_submitted(&self) -> &str;
+    fn p4_needs_description(&self) -> &str;
+    fn p4_no_files_picked(&self) -> &str;
+    fn p4_status_not_in_depot(&self) -> &str;
+    fn p4_status_locked(&self) -> &str;
     fn palette_plugins_restart_fmt(&self, name: &str) -> String;
     fn plugins_reloaded_fmt(&self, count: usize) -> String;
+    fn plugins_state_cannot_start_fmt(&self, reason: &str) -> String;
+    fn plugin_command_failed_fmt(&self, name: &str, command: &str, error: &str) -> String;
+    fn p4_login_question_fmt(&self, error: &str) -> String;
+    fn p4_not_in_workspace_fmt(&self, path: &str) -> String;
+    fn p4_stop_editing_unsaved_fmt(&self, name: &str) -> String;
+    fn p4_stop_editing_fmt(&self, name: &str) -> String;
+    fn p4_save_then_stop_fmt(&self, action: &str) -> String;
+    fn p4_discard_then_stop_fmt(&self, action: &str) -> String;
+    fn p4_only_stop_fmt(&self, action: &str) -> String;
+    fn p4_add_question_fmt(&self, name: &str) -> String;
+    fn p4_already_opened_fmt(&self, name: &str, action: &str) -> String;
+    fn p4_locked_by_fmt(&self, name: &str, user: &str) -> String;
+    fn p4_also_opened_question_fmt(&self, name: &str, user: &str) -> String;
+    fn p4_not_opened_fmt(&self, name: &str) -> String;
+    fn p4_revert_question_fmt(&self, name: &str) -> String;
+    fn p4_diff_title_fmt(&self, name: &str) -> String;
+    fn p4_change_fmt(&self, change: &str) -> String;
+    fn p4_submit_change_question_fmt(&self, change: &str) -> String;
+    fn p4_status_out_of_date_fmt(&self, rev: &str) -> String;
+    fn p4_status_change_fmt(&self, change: &str) -> String;
+    fn p4_status_locked_by_fmt(&self, user: &str) -> String;
+    fn p4_status_also_opened_fmt(&self, user: &str, more: &str) -> String;
     fn command_report_no_output(&self) -> &str;
     fn agent_paste_placeholder_fmt(&self, n: usize, what: &str) -> String;
     fn agent_paste_lines_fmt(&self, count: usize) -> String;
     fn agent_paste_chars_fmt(&self, count: usize) -> String;
     fn agent_paste_image_fmt(&self, width: u32, height: u32) -> String;
+    fn agent_snippet_selection_fmt(&self, place: &str) -> String;
+    fn agent_snippet_terminal_fmt(&self, title: &str, lines: &str) -> String;
     fn agent_project_command_fmt(&self, description: &str) -> String;
     /// The description of a skill kept to the user, marked as such.
     fn agent_user_skill_fmt(&self, description: &str) -> String;
@@ -1020,6 +1188,13 @@ pub trait Translation: Send + Sync {
     fn agent_suggest_edit(&self) -> &str;
     fn agent_suggest_copy(&self) -> &str;
     fn agent_suggest_dismiss(&self) -> &str;
+    /// The card a `suggest_goal` or `suggest_loop` offer shows, and its rows.
+    fn agent_suggest_goal_title(&self) -> &str;
+    fn agent_suggest_loop_title(&self) -> &str;
+    fn agent_suggest_start_by_agent(&self) -> &str;
+    fn agent_suggest_start(&self) -> &str;
+    fn agent_suggest_dont_start(&self) -> &str;
+    fn agent_suggest_loop_back_to_back(&self) -> &str;
     fn agent_notice_clipboard_failed(&self) -> &str;
     fn agent_notice_goal_reached(&self) -> &str;
     fn agent_notice_goal_impossible(&self) -> &str;
@@ -1030,6 +1205,9 @@ pub trait Translation: Send + Sync {
     fn agent_notice_bang_running_cmd_fmt(&self, command: &str) -> String;
     fn agent_suggest_why_fmt(&self, why: &str) -> String;
     fn agent_suggest_cwd_fmt(&self, cwd: &str) -> String;
+    fn agent_suggest_loop_every_fmt(&self, interval: &str) -> String;
+    fn agent_suggest_replaces_goal_fmt(&self, goal: &str) -> String;
+    fn agent_suggest_replaces_loop_fmt(&self, prompt: &str) -> String;
     /// Why the card withholds `[Run]`: plan mode, or one of the user's rules.
     fn agent_suggest_denied_plan(&self) -> &str;
     fn agent_suggest_denied_rule(&self) -> &str;
@@ -1064,6 +1242,13 @@ pub trait Translation: Send + Sync {
     fn agent_notice_handoff_failed_fmt(&self, error: &str) -> String;
     fn agent_notice_thinking_loop_retry_fmt(&self, count: usize) -> String;
     fn agent_notice_thinking_loop_stopped_fmt(&self, thoughts: &str) -> String;
+    /// Agent panel: a reply ran to the output limit with nothing usable,
+    /// the model asked again / the run stopped after a second one.
+    fn agent_notice_empty_cut_off_retry(&self) -> &str;
+    fn agent_notice_empty_cut_off_stopped(&self) -> &str;
+    fn agent_notice_malformed_call_retry(&self) -> &str;
+    fn agent_notice_reasoning_budget_retry(&self) -> &str;
+    fn agent_notice_reasoning_budget_stopped(&self) -> &str;
     fn agent_notice_model_list_unavailable_fmt(&self, error: &str) -> String;
     fn agent_notice_mcp_error_fmt(&self, source: &str, error: &str) -> String;
     fn agent_notice_mcp_connected_fmt(&self, source: &str, count: usize) -> String;
@@ -1172,6 +1357,12 @@ pub trait Translation: Send + Sync {
         max: usize,
     ) -> String;
     fn agent_unfinished_loop_due_fmt(&self, wait: &str) -> String;
+    /// A loop's stop condition, after its status (`stops when: …`).
+    fn agent_unfinished_loop_until_fmt(&self, condition: &str) -> String;
+    fn agent_notice_loop_met_reason_fmt(&self, reason: &str) -> String;
+    fn agent_notice_loop_unreachable_reason_fmt(&self, reason: &str) -> String;
+    /// The check of a loop's stop condition failed; the next run goes on.
+    fn agent_notice_loop_check_failed_fmt(&self, error: &str) -> String;
     fn agent_notice_goal_reached_reason_fmt(&self, reason: &str) -> String;
     fn agent_notice_goal_impossible_reason_fmt(&self, reason: &str) -> String;
     fn agent_autorun_loop_every_fmt(&self, interval: &str) -> String;
@@ -1187,12 +1378,8 @@ pub trait Translation: Send + Sync {
     fn agent_prompts(&self) -> &str;
     /// Status message when no prompt templates exist
     fn agent_no_prompts(&self) -> &str;
-    /// Agent panel: undo the last request (its files and messages).
-    fn agent_undo(&self) -> &str;
     /// Agent transcript: the action word after a reasoning block's `@`.
     fn agent_thinking(&self) -> &str;
-    /// Agent transcript: one-line summary of a folded thinking block.
-    fn agent_thought_chars(&self, count: usize) -> String;
     /// Agent transcript: hidden lines above a folded tool's tail preview.
     fn agent_more_lines_above(&self, count: usize) -> String;
     /// Agent transcript: hidden lines below a folded message/output preview.
@@ -1208,7 +1395,7 @@ pub trait Translation: Send + Sync {
     /// Agent transcript: tokens-per-second unit in a block's meta line.
     fn agent_unit_tok_per_sec(&self) -> &str;
     /// Agent transcript: the action verb after a shell call's `$`.
-    fn agent_tool_bash(&self) -> &str;
+    fn agent_tool_shell(&self) -> &str;
     /// Agent transcript: the action verb for a `read` tool call.
     fn agent_tool_read(&self) -> &str;
     /// Agent transcript: the action verb for a `write` tool call.
@@ -1225,14 +1412,22 @@ pub trait Translation: Send + Sync {
     fn agent_tool_recall(&self) -> &str;
     /// Agent transcript: the action words for a `skill` tool call.
     fn agent_tool_skill(&self) -> &str;
-    /// Agent transcript: the action words for a `task` call (a subagent).
-    fn agent_tool_task(&self) -> &str;
+    /// Agent transcript: the action words for a `start_session` call that
+    /// starts a fresh agent (a subagent), or for a legacy `task` call.
+    fn agent_tool_start_session(&self) -> &str;
+    /// Agent transcript: the action words for a `checklist` call, before how
+    /// far the list stands and its step at hand.
+    fn agent_tool_checklist(&self) -> &str;
     /// Agent transcript: the action words for a `jobs` call listing what the
     /// agent set going.
     fn agent_tool_jobs(&self) -> &str;
     /// Agent transcript: the action words for a `jobs` call stopping one of
     /// them, before its id.
     fn agent_tool_jobs_stop(&self) -> &str;
+    /// Agent transcript: the action words for a `start_session` call with
+    /// `context` `fork` (or a legacy `fork` call), before the first line of
+    /// the part of the work it hands over.
+    fn agent_tool_start_session_fork(&self) -> &str;
     /// Agent transcript: the action words for a `terminals` call listing the
     /// session's terminals.
     fn agent_tool_terminals(&self) -> &str;
@@ -1257,11 +1452,13 @@ pub trait Translation: Send + Sync {
     fn agent_tool_question(&self) -> &str;
     /// Agent transcript: the action words for a `suggest_command` call.
     fn agent_tool_suggest(&self) -> &str;
+    fn agent_tool_suggest_goal(&self) -> &str;
+    fn agent_tool_suggest_loop(&self) -> &str;
     /// Agent transcript: the action words for a `send_message` call, before
     /// the panel number.
     fn agent_tool_send_message(&self) -> &str;
-    /// Agent transcript: the action words for an `agents` call.
-    fn agent_tool_agents(&self) -> &str;
+    /// Agent transcript: the action words for a `sessions` call.
+    fn agent_tool_sessions(&self) -> &str;
     /// Agent transcript: the action words for a `send_message` question,
     /// before the panel number.
     fn agent_tool_send_question(&self) -> &str;
@@ -1308,6 +1505,9 @@ pub trait Translation: Send + Sync {
     /// Agent transcript: the action words for a task another agent gives,
     /// before its name.
     fn agent_peer_task(&self) -> &str;
+    /// Agent transcript: the action words for the part of the work a fork
+    /// takes over from the session it was copied from, before its name.
+    fn agent_peer_fork(&self) -> &str;
     /// Agent notices: what defines a `/name` — a built-in command, a prompt
     /// template, a command script, a skill — as the object of "runs" and
     /// "hides".
@@ -1365,7 +1565,7 @@ pub trait Translation: Send + Sync {
     /// one new sessions start on.
     fn settings_ai_connection_default(&self) -> &str;
     /// Settings modal: the connection the agents a connection's sessions
-    /// delegate to with `task` run on.
+    /// delegate to with `start_session` run on.
     fn settings_ai_connection_subagents(&self) -> &str;
     /// Settings modal: subagents left on the connection itself.
     fn settings_ai_connection_subagents_own(&self) -> &str;
@@ -1373,6 +1573,7 @@ pub trait Translation: Send + Sync {
     fn settings_ai_connection_context_limit(&self) -> &str;
     /// Settings modal: how many requests a connection serves at once.
     fn settings_ai_connection_max_requests(&self) -> &str;
+    fn settings_ai_connection_reasoning_budget(&self) -> &str;
     /// Settings modal: the switch that identifies termide to an endpoint that
     /// files usage by the app that sent it.
     fn settings_ai_connection_attribution(&self) -> &str;
@@ -1386,12 +1587,26 @@ pub trait Translation: Send + Sync {
     fn settings_agent_auto_reviewer_session(&self) -> &str;
     fn settings_agent_auto_reviewer_model(&self) -> &str;
     fn settings_agent_auto_reviewer_model_default(&self) -> &str;
+    /// AI settings: where subagents run, `[ai.subagents]`, and the model of it
+    fn settings_agent_subagents(&self) -> &str;
+    fn settings_agent_subagents_model(&self) -> &str;
+    /// AI settings: the `/goal` judge's model, `[ai.goal_judge]`
+    fn settings_agent_goal_judge(&self) -> &str;
+    fn settings_agent_goal_judge_model(&self) -> &str;
+    /// AI settings: the `/handoff` brief's model, `[ai.handoff]`
+    fn settings_agent_handoff(&self) -> &str;
+    fn settings_agent_handoff_model(&self) -> &str;
     /// AI settings: what a run stopped by a limit or an outage does.
     fn settings_agent_on_limit(&self) -> &str;
     fn settings_agent_on_limit_ask(&self) -> &str;
     fn settings_agent_on_limit_ask_else_wait(&self) -> &str;
     fn settings_agent_on_limit_wait(&self) -> &str;
     fn settings_agent_on_limit_stop(&self) -> &str;
+    /// AI settings: how many messages agents pass one another without the
+    /// user, `ai.max_agent_messages`.
+    fn settings_agent_max_agent_messages(&self) -> &str;
+    fn settings_agent_bell_on_attention(&self) -> &str;
+    fn settings_agent_max_terminal_sessions(&self) -> &str;
     /// Settings modal: AI tab, web tools field labels.
     fn settings_web_backend(&self) -> &str;
     /// AI menu: the row that shows or hides the agents' web browser window.
@@ -1436,6 +1651,7 @@ pub trait Translation: Send + Sync {
 
     // Git operation progress messages
     fn git_push_in_progress(&self) -> String;
+    fn git_commit_in_progress(&self) -> String;
     fn git_pull_in_progress(&self) -> String;
     fn git_fetch_in_progress(&self) -> String;
 
@@ -1520,7 +1736,6 @@ pub trait Translation: Send + Sync {
     fn settings_general_icon_mode(&self) -> &str;
     fn settings_general_auto_stack_threshold(&self) -> &str;
     fn settings_general_min_panel_width(&self) -> &str;
-    fn settings_general_project_retention(&self) -> &str;
     fn settings_general_bell(&self) -> &str;
     fn settings_general_resource_interval(&self) -> &str;
 
@@ -1541,6 +1756,8 @@ pub trait Translation: Send + Sync {
 
     // Settings modal — Terminal fields
     fn settings_terminal_default_shell(&self) -> &str;
+    fn settings_terminal_scrollback_lines(&self) -> &str;
+    fn settings_terminal_shell_integration(&self) -> &str;
 
     // Settings modal — LSP fields
     fn settings_lsp_enabled(&self) -> &str;
@@ -1574,22 +1791,44 @@ pub trait Translation: Send + Sync {
     fn settings_kb_hint_capturing_replace(&self) -> &str;
     fn settings_kb_key_taken_fmt(&self, key: &str) -> String;
     fn settings_kb_conflict_fmt(&self, key: &str, held: &str) -> String;
+    fn usage_counting_fmt(&self, done: usize, total: usize) -> String;
 
     // Sessions
     fn projects_title(&self) -> &str;
     fn projects_new(&self) -> &str;
-    fn projects_change_root(&self) -> &str;
     fn projects_delete_title(&self) -> &str;
+    fn projects_delete_sessions_question(&self) -> &str;
+    fn projects_delete_with_sessions(&self) -> &str;
+    fn projects_delete_keep_sessions(&self) -> &str;
     fn projects_delete_fmt(&self, path: &str) -> String;
     fn projects_open_elsewhere_fmt(&self, path: &str, pid: &str) -> String;
     fn projects_open_in_instance_fmt(&self, path: &str, id: &str) -> String;
     fn app_quit_background_fmt(&self, projects: &str) -> String;
     fn project_created(&self) -> &str;
-    fn project_moved(&self) -> &str;
     fn projects_close_title(&self) -> &str;
     fn projects_close_warning(&self) -> &str;
-    fn projects_already_open(&self) -> &str;
     fn projects_already_current(&self) -> &str;
+    fn projects_move(&self) -> &str;
+    fn projects_copy(&self) -> &str;
+    fn projects_switch(&self) -> &str;
+    fn projects_move_title(&self) -> &str;
+    fn projects_transfer_busy(&self) -> &str;
+    fn projects_transfer_exists_fmt(&self, path: &str) -> String;
+    /// Save As onto an existing file: asks whether to replace it.
+    fn save_as_replace_fmt(&self, path: &str) -> String;
+    /// A batch item bound for a server whose local name is not UTF-8.
+    fn op_name_not_utf8_fmt(&self, path: &str) -> String;
+    fn projects_move_nested_open_fmt(&self, path: &str) -> String;
+    fn project_moved_to_fmt(&self, path: &str) -> String;
+    fn projects_relink_title_fmt(&self, name: &str) -> String;
+    fn projects_relink_has_state_fmt(&self, path: &str) -> String;
+    fn project_relinked_fmt(&self, path: &str) -> String;
+    fn ai_delete_location_fmt(&self, count: usize, path: &str) -> String;
+    fn ai_sessions_kept_open_fmt(&self, count: usize) -> String;
+    fn ai_sessions_relinked_fmt(&self, path: &str) -> String;
+    fn project_copied_to_fmt(&self, path: &str) -> String;
+    fn projects_move_failed_fmt(&self, path: &str, error: &str) -> String;
+    fn projects_copy_failed_fmt(&self, path: &str, error: &str) -> String;
     fn projects_reopen_fmt(&self, count: usize) -> String;
 
     // Detached sessions
@@ -1598,6 +1837,8 @@ pub trait Translation: Send + Sync {
     fn detach_failed(&self) -> &str;
     fn settings_general_always_detachable(&self) -> &str;
     fn settings_general_restore_projects(&self) -> &str;
+    fn settings_general_report_all_keys(&self) -> &str;
+    fn settings_general_unicode_git_graph(&self) -> &str;
     fn help_desc_detach_instance(&self) -> &str;
 
     // Directory picker
@@ -1634,13 +1875,8 @@ pub trait Translation: Send + Sync {
     /// Status-bar label for the entry's size, e.g. "Size:".
     fn status_size(&self) -> &str;
     fn status_selected(&self) -> &str;
-    fn status_pos(&self) -> &str;
-    fn status_tab(&self) -> &str;
     fn status_tab_modal_title(&self) -> &str;
     fn status_plain_text(&self) -> &str;
-    fn status_readonly(&self) -> &str;
-    fn status_terminal(&self) -> &str;
-    fn status_layout(&self) -> &str;
     // UI elements
     fn ui_yes(&self) -> &str;
     fn ui_no(&self) -> &str;
@@ -1689,20 +1925,9 @@ pub trait Translation: Send + Sync {
     fn file_type_directory(&self) -> &str;
     fn file_type_file(&self) -> &str;
     // Progress modal
-    fn progress_scanning(&self) -> &str;
     fn progress_delete_title(&self) -> &str;
     fn progress_copy_title(&self) -> &str;
     fn progress_move_title(&self) -> &str;
-    fn progress_resume(&self) -> &str;
-    fn progress_suspend(&self) -> &str;
-    fn progress_pause(&self) -> &str;
-    fn progress_abort(&self) -> &str;
-    fn progress_counting_files(&self) -> &str;
-    fn progress_files_count(&self, current: usize, total: usize) -> String;
-    fn progress_files_size(&self, count: &str, size: &str) -> String;
-    fn progress_data_count(&self, current: &str, total: &str) -> String;
-    fn progress_speed_eta(&self, speed: &str, eta: &str) -> String;
-    fn progress_speed(&self, speed: &str) -> String;
 
     // Conflict modal
     fn conflict_directory_title(&self) -> &str;
@@ -1735,6 +1960,11 @@ pub trait Translation: Send + Sync {
 
     // Modal titles
     fn modal_confirm_title(&self) -> &str;
+    fn modal_input_title(&self) -> &str;
+    fn ui_filter_label(&self) -> &str;
+    fn command_palette_no_commands(&self) -> &str;
+    fn fm_searching(&self) -> &str;
+    fn editor_untitled(&self) -> &str;
     fn modal_error_title(&self) -> &str;
     /// Status shown when a command would change a browsed archive.
     fn fm_archive_read_only(&self) -> &str;
@@ -1745,9 +1975,12 @@ pub trait Translation: Send + Sync {
     fn fm_pack_local_only(&self) -> &str;
     fn help_desc_unpack(&self) -> &str;
     fn op_type_unpack(&self) -> &str;
+    fn op_type_trash(&self) -> &str;
     fn modal_unpack_title(&self) -> &str;
     /// Shown when unpacking is asked for in a remote or archive panel.
     fn fm_unpack_local_only(&self) -> &str;
+    /// Shown when a file search is asked for in a remote or archive panel.
+    fn fm_search_local_only(&self) -> &str;
     /// Shown when unpacking finds no archive to work on.
     fn fm_unpack_no_archive(&self) -> &str;
     fn help_desc_select_group(&self) -> &str;
@@ -1814,9 +2047,14 @@ pub trait Translation: Send + Sync {
     fn git_log_loading(&self) -> &str;
     fn git_checkout_btn(&self) -> &str;
     fn git_revert_all_confirm(&self) -> &str;
-    fn git_checkout_not_impl(&self) -> &str;
     fn git_no_remote_url(&self) -> &str;
     fn git_diff_staged_marker(&self) -> &str;
+    fn git_diff_stale(&self) -> &str;
+    fn git_diff_nothing_chosen(&self) -> &str;
+    fn git_diff_nothing_to_undo(&self) -> &str;
+    /// Agent review: the mark of a file both the user and the agent edited
+    fn git_diff_edited_by_both(&self) -> &str;
+    fn git_diff_reject_all_confirm(&self) -> &str;
     fn git_pushing(&self) -> &str;
     fn git_pulling(&self) -> &str;
     fn git_action_files_fmt(&self, action: &str, count: usize) -> String;
@@ -1828,6 +2066,10 @@ pub trait Translation: Send + Sync {
     fn git_branch_not_checked_out_fmt(&self, ahead: usize, behind: usize, base: &str) -> String;
     fn git_init_failed_fmt(&self, error: &str) -> String;
     fn git_log_title_fmt(&self, repo: &str, branch: &str) -> String;
+    /// Git log find bar: the commits a finished search found
+    fn git_log_search_found_fmt(&self, found: usize) -> String;
+    /// Git log find bar: a search under way, how far it got in the history
+    fn git_log_search_progress_fmt(&self, found: usize, scanned: usize, total: usize) -> String;
     fn git_diff_title_commit_fmt(
         &self,
         repo: &str,
@@ -1836,6 +2078,16 @@ pub trait Translation: Send + Sync {
         files: &str,
     ) -> String;
     fn git_diff_title_fmt(&self, repo: &str, branch: &str, files: &str) -> String;
+    fn git_diff_files_count_fmt(&self, count: usize) -> String;
+    fn git_diff_stash_title_fmt(&self, message: &str, files: &str) -> String;
+    fn references_title_fmt(&self, count: usize) -> String;
+    fn references_symbol_title_fmt(&self, symbol: &str, count: usize) -> String;
+    fn git_diff_discard_confirm_fmt(&self, path: &str) -> String;
+    fn git_diff_delete_untracked_fmt(&self, path: &str) -> String;
+    fn git_diff_restored_fmt(&self, path: &str) -> String;
+    fn git_diff_review_title_fmt(&self, repo: &str, files: &str) -> String;
+    fn git_diff_reject_both_confirm_fmt(&self, path: &str) -> String;
+    fn git_diff_reject_all_skipped_fmt(&self, count: usize) -> String;
 
     // Git commit info modal
     fn git_commit_info_title(&self, hash: &str) -> String;
@@ -1871,6 +2123,7 @@ pub trait Translation: Send + Sync {
     fn replace_done_title(&self) -> &str;
     fn replace_done_fmt(&self, count: usize, files: usize) -> String;
     fn replace_confirm_fmt(&self, count: usize, files: usize) -> String;
+    fn replace_failed_fmt(&self, failed: usize, path: &str, error: &str) -> String;
     fn replace_no_files_selected(&self) -> &str;
     fn replace_selection_fmt(&self, selected: usize, total: usize, matches: usize) -> String;
 
@@ -1935,15 +2188,11 @@ pub trait Translation: Send + Sync {
     fn csv_menu_copy_row(&self) -> &str;
     fn csv_menu_change_delimiter(&self) -> &str;
     fn csv_menu_toggle_header(&self) -> &str;
-    fn db_filter_operator(&self) -> &str;
-    fn db_filter_value(&self) -> &str;
-    fn db_filter_hint(&self) -> &str;
     fn db_filter_title(&self) -> &str;
     fn db_filter_apply(&self) -> &str;
     fn db_filter_clear(&self) -> &str;
     fn db_filter_cancel(&self) -> &str;
     fn db_edit_needs_primary_key(&self) -> &str;
-    fn db_edit_title(&self) -> &str;
     fn db_edit_save(&self) -> &str;
     fn db_edit_null_checkbox(&self) -> &str;
     fn db_edit_null_value(&self) -> &str;
@@ -1958,10 +2207,148 @@ pub trait Translation: Send + Sync {
     fn db_filter_count_fmt(&self, count: usize) -> String;
     fn db_connection_failed_fmt(&self, error: &str) -> String;
     fn db_auth_failed_fmt(&self, error: &str) -> String;
-    fn db_filter_title_fmt(&self, column: &str) -> String;
     fn db_row_title_fmt(&self, table: &str) -> String;
 
     // VFS remote connections
+
+    // Status bars, the find bar, modals and messages once hard-coded in English
+    fn status_view(&self) -> &str;
+    fn status_view_text(&self) -> &str;
+    fn status_view_rendered(&self) -> &str;
+    fn status_view_table(&self) -> &str;
+    fn status_edit(&self) -> &str;
+    fn status_highlight(&self) -> &str;
+    fn status_tab(&self) -> &str;
+    fn status_eol(&self) -> &str;
+    fn status_encoding(&self) -> &str;
+    fn status_pos(&self) -> &str;
+    fn status_offset(&self) -> &str;
+    fn status_sel(&self) -> &str;
+    fn status_line(&self) -> &str;
+    fn status_type(&self) -> &str;
+    fn status_delimiter(&self) -> &str;
+    fn status_header(&self) -> &str;
+    fn status_row(&self) -> &str;
+    fn status_zoom(&self) -> &str;
+    fn status_zoom_fit(&self) -> &str;
+    fn find_bar_title_find(&self) -> &str;
+    fn find_bar_title_search(&self) -> &str;
+    fn find_bar_title_replace(&self) -> &str;
+    fn find_bar_label_mask(&self) -> &str;
+    fn find_bar_label_find(&self) -> &str;
+    fn find_bar_label_replace(&self) -> &str;
+    fn find_bar_label_text(&self) -> &str;
+    fn find_bar_replace(&self) -> &str;
+    fn find_bar_replace_all(&self) -> &str;
+    fn find_bar_prev(&self) -> &str;
+    fn find_bar_next(&self) -> &str;
+    fn find_bar_select_all(&self) -> &str;
+    /// Find bar: the toggle that searches changed files' paths too (git log)
+    fn find_bar_files(&self) -> &str;
+    fn rename_pattern_new_name(&self) -> &str;
+    fn rename_pattern_title(&self) -> &str;
+    fn editor_goto_line_title(&self) -> &str;
+    fn op_cancelled_title(&self) -> &str;
+    fn op_delete_copied(&self) -> &str;
+    fn op_keep_copied(&self) -> &str;
+    fn op_upload_cancelled_title(&self) -> &str;
+    fn bookmarks_delete_group_confirm(&self) -> &str;
+    fn bookmarks_delete_confirm(&self) -> &str;
+    fn bookmarks_error_title(&self) -> &str;
+    fn bookmarks_path_empty(&self) -> &str;
+    fn editor_save_before_preview(&self) -> &str;
+    fn editor_save_before_hex(&self) -> &str;
+    fn editor_nothing_to_cut(&self) -> &str;
+    /// `reload` and `save_as` are the keys bound to those editor actions.
+    fn editor_modified_on_disk_fmt(&self, reload: &str, save_as: &str) -> String;
+    fn binary_search_too_large(&self) -> &str;
+    fn image_no_graphics_reply(&self) -> &str;
+    fn op_cancelled(&self) -> &str;
+    fn op_file_uploaded(&self) -> &str;
+    fn op_partial_deleted(&self) -> &str;
+    fn op_directory_deleted(&self) -> &str;
+    fn lsp_code_action_no_changes(&self) -> &str;
+    fn git_file_staged(&self) -> &str;
+    fn git_file_unstaged(&self) -> &str;
+    fn git_file_reverted(&self) -> &str;
+    fn git_stash_created_msg(&self) -> &str;
+    fn git_stash_renamed(&self) -> &str;
+    fn layout_cannot_toggle_stacking(&self) -> &str;
+    fn layout_cannot_move_panel(&self) -> &str;
+    fn fv_no_active_panel(&self) -> &str;
+    fn fv_no_fm_for_remote(&self) -> &str;
+    fn op_delete_partial_upload_fmt(&self, name: &str) -> String;
+    fn op_files_uploaded_fmt(&self, count: usize) -> String;
+    fn op_file_opened_fmt(&self, name: &str) -> String;
+    fn op_completed_fmt(&self, done: usize, skipped: usize, failed: usize) -> String;
+    fn op_upload_failed_fmt(&self, error: &str) -> String;
+    fn op_deleted_items_fmt(&self, count: usize) -> String;
+    fn op_deleted_items_errors_fmt(&self, count: usize, errors: usize) -> String;
+    fn bookmarks_save_failed_fmt(&self, error: &str) -> String;
+    fn bookmarks_save_project_failed_fmt(&self, error: &str) -> String;
+    fn bookmarks_create_dir_failed_fmt(&self, error: &str) -> String;
+    fn create_file_failed_fmt(&self, name: &str, error: &str) -> String;
+    fn create_dir_failed_fmt(&self, name: &str, error: &str) -> String;
+    fn symlinks_created_fmt(&self, count: usize) -> String;
+    fn symlinks_failed_fmt(&self, created: usize, errors: usize) -> String;
+    fn lsp_rename_prompt_fmt(&self, name: &str) -> String;
+    fn lsp_code_action_applied_fmt(&self, count: usize) -> String;
+    fn lsp_code_action_failed_fmt(&self, error: &str) -> String;
+    fn lsp_rename_failed_fmt(&self, error: &str) -> String;
+    fn editor_replaced_fmt(&self, count: usize) -> String;
+    fn editor_cut_fmt(&self, preview: &str, count: usize) -> String;
+    fn editor_file_too_large_fmt(&self, size: &str, max: &str) -> String;
+    fn git_stash_dropped_fmt(&self, stash: &str) -> String;
+    fn git_stash_popped_fmt(&self, stash: &str) -> String;
+    fn git_stash_applied_fmt(&self, stash: &str) -> String;
+    fn git_stash_failed_fmt(&self, error: &str) -> String;
+    fn git_revert_failed_fmt(&self, error: &str) -> String;
+    fn git_committed_fmt(&self, hash: &str) -> String;
+    fn git_commit_failed_fmt(&self, error: &str) -> String;
+    fn status_switched_to_fmt(&self, path: &str) -> String;
+    fn terminal_create_failed_fmt(&self, error: &str) -> String;
+    fn fv_invalid_remote_url_fmt(&self, error: &str) -> String;
+    fn fv_temp_dir_failed_fmt(&self, error: &str) -> String;
+    fn fv_download_failed_fmt(&self, error: &str) -> String;
+    fn nav_no_such_path_fmt(&self, path: &str) -> String;
+    fn plugin_stopped_fmt(&self, name: &str) -> String;
+    fn plugin_gave_up_fmt(&self, name: &str, reason: &str) -> String;
+    fn plugin_not_running_fmt(&self, name: &str) -> String;
+    fn settings_save_failed_fmt(&self, error: &str) -> String;
+    fn settings_language_failed_fmt(&self, error: &str) -> String;
+
+    // Background operations in the status bar and the operations panel
+    fn op_activity_copying(&self) -> &str;
+    fn op_activity_moving(&self) -> &str;
+    fn op_activity_deleting(&self) -> &str;
+    fn op_activity_trashing(&self) -> &str;
+    fn op_activity_downloading(&self) -> &str;
+    fn op_activity_uploading(&self) -> &str;
+    fn op_activity_packing(&self) -> &str;
+    fn op_activity_unpacking(&self) -> &str;
+    fn op_activity_renaming(&self) -> &str;
+    fn op_worker_panicked(&self) -> &str;
+    fn fm_trash_local_only(&self) -> &str;
+    fn op_status_activity_fmt(&self, activity: &str, percent: usize) -> String;
+    fn op_status_generic_fmt(&self, percent: usize) -> String;
+    fn op_status_queued_fmt(&self, count: usize) -> String;
+    fn op_status_activity_queued_fmt(&self, activity: &str, percent: usize, count: usize)
+        -> String;
+    fn op_status_active_queued_fmt(&self, active: usize, percent: usize, count: usize) -> String;
+    fn op_status_ops_fmt(&self, count: usize, percent: usize) -> String;
+    fn op_move_source_not_deleted_fmt(&self, error: &str) -> String;
+    fn op_temp_dir_failed_fmt(&self, error: &str) -> String;
+    fn op_failed_fmt(&self, error: &str) -> String;
+    fn remote_no_connection(&self) -> &str;
+    fn remote_copy_failed_fmt(&self, error: &str) -> String;
+
+    // Error and status messages
+    fn status_saved_backup_fmt(&self, name: &str) -> String;
+    fn ssh_open_failed_fmt(&self, error: &str) -> String;
+    fn git_askpass_failed_fmt(&self, error: &str) -> String;
+    fn git_spawn_failed_fmt(&self, error: &str) -> String;
+    fn image_cache_failed_fmt(&self, error: &str) -> String;
+    fn fetch_unsupported_type_fmt(&self, content_type: &str) -> String;
 }
 
 /// Initialize translation system.

@@ -42,7 +42,8 @@ cannot deliver any of the configured Enhanced-tier chords.
 - `Alt+letter`, `Ctrl+letter` (letters → ASCII control 0x01–0x1A).
 - `F1`–`F12` and `F1`–`F12` with **a single** modifier (`Shift+F*`,
   `Alt+F*`, `Ctrl+F*`).
-- Arrows with **a single** modifier (`Shift+Up`, `Ctrl+Up`, `Alt+Up`).
+- Arrows with **a single** modifier (`Shift+Up`, `Ctrl+Up`, `Alt+Up`),
+  and with `Ctrl+Shift` (`Ctrl+Shift+Up`, sent as `\e[1;6A`).
 - `Home`, `End`, `PgUp`, `PgDn` + a single modifier.
 - `Enter`, `Tab`, `Esc`, `Backspace`, `Delete`, `Insert` + a single
   modifier.
@@ -51,7 +52,10 @@ cannot deliver any of the configured Enhanced-tier chords.
 
 ### Enhanced tier (requires Kitty keyboard protocol)
 
-- `Ctrl+punctuation` (`Ctrl+/`, `Ctrl+-`, `Ctrl+=`, `Ctrl+,`, `Ctrl+.`).
+- `Ctrl+punctuation`, with or without `Shift` (`Ctrl+-`, `Ctrl+=`,
+  `Ctrl+,`, `Ctrl+.`, `Ctrl+Shift+-`) —
+  except `Ctrl+/` and `Ctrl+\`, which reach termide on legacy terminals
+  too (see the note under the defaults below).
 - `Ctrl+Shift+letter`.
 - `Ctrl+Alt+anything`.
 - `Alt+Shift+letter` and `Alt+Shift+arrow` — VTE in legacy mode emits
@@ -59,11 +63,26 @@ cannot deliver any of the configured Enhanced-tier chords.
   `Alt+Shift+...` binding cannot match.
 - `Super` / `Meta` / `Hyper` modifiers.
 
-Enhanced-tier defaults that termide ships (`Ctrl+/` for `toggle_comment`,
-`Ctrl+\` for `switch_directory`, `Ctrl+Alt+R` for `replace_all`) are kept because
-they are de-facto standards across editors. On a terminal without
-Kitty proto, termide logs a startup warning listing the affected
-bindings; the user can rebind them through Settings → Keybindings.
+Enhanced-tier defaults that termide ships are kept because they are
+de-facto standards across editors:
+
+| Binding | Action | Section | Universal alternative |
+|---|---|---|---|
+| `Ctrl+Alt+R` | `replace_all` | `editor` | `Alt+R` |
+| `Ctrl+.` | `toggle_comment` | `editor` | `Ctrl+/` |
+| `Ctrl+Shift+Z` | `redo` | `editor` | `Ctrl+Y` |
+| `Ctrl+Shift+S` | `save_as` | `editor` | — |
+| `Ctrl+Shift+R` | `reload` | `editor` | — |
+| `Ctrl+Shift+F` | `search_content` | `file_manager` | — |
+| `Ctrl+Shift+H` | `search_replace` | `file_manager` | — |
+
+A terminal without Kitty proto sends `Ctrl+Shift+<letter>` as plain
+`Ctrl+<letter>`, so such a key reaches the action bound to that one
+instead: `Ctrl+Shift+S` saves in place, `Ctrl+Shift+Z` undoes,
+`Ctrl+Shift+R` replaces the current match while a replace is active, and
+`Ctrl+Shift+F` opens the file manager's name search. On such a terminal,
+termide logs a startup warning listing the affected bindings; rebind them
+through Settings → Keybindings.
 
 ## macOS: Option is not Alt
 
@@ -71,8 +90,9 @@ On macOS every terminal treats `Option` as a **text-composition**
 modifier by default — Ghostty `macos-option-as-alt=false`, kitty
 `macos_option_as_alt no`, iTerm2 Option=Normal, Terminal.app "Use Option
 as Meta key" off. `Option+F` therefore arrives as the composed glyph `ƒ`
-with no ALT bit, and every `Alt+<letter>` default (about 25 global
-actions) is unreachable. How far that reaches depends on the terminal: on
+with no ALT bit, and every `Alt+<character>` default is unreachable: the
+`Alt+<letter>` global actions, `Alt+1`…`Alt+9` (go to project), `Alt+\`,
+`Alt+-` and `Alt+=`, and the editor's `Alt+,`, `Alt+.` and `Alt+R`. How far that reaches depends on the terminal: on
 Ghostty the keys that produce no text keep their ALT bit, so `Option+F9`,
 `Option+Up/Down` and `Option+Backspace` still work, while Terminal.app
 strips the modifier from those too and delivers a bare `Up`.
@@ -87,6 +107,9 @@ by:
 [general]
 report_all_keys = true  # default
 ```
+
+It is also *Option as Alt* in the Input group of the settings window's
+General page; a change takes effect when termide starts again.
 
 The flag has one cost: dead-key and IME composition no longer reaches
 termide, so `Option+E` `E` → `é` stops working inside the application.
@@ -235,8 +258,18 @@ turned on:
 | Rename symbol | `F4` | `editor` |
 | Toggle breakpoint | `Ctrl+F8` | `editor` |
 | Start debugging | `F5` | `editor` |
+| Next change | `F7` | `editor` |
+| Previous change | `Shift+F7` | `editor` |
+| Unpack archives | `Alt+F9` | `file_manager` |
 | View file | `F3` | `git_status` |
 | Edit file | `F4` | `git_status` |
+| Clear the filter | `Shift+F3` | `database` |
+
+The agent panel's own `F2`–`F8` are fixed keys and go the same way; other
+ways in stand for them: `/rename` for `F2`, `/usage` for `F3`, `Esc` in the
+empty prompt for `F4`, `/fork` for `F5`, the list of sessions on a fresh
+session's banner for `F6`, `/new` for `F7` and `/clear` for `F8` (see
+[Agent](agent.md)).
 
 Termide logs a startup warning listing them when it starts on macOS.
 Either enable the setting, or rebind these actions through
@@ -280,7 +313,14 @@ in its place. Three classes of conflict are detected:
   the focused panel handles the event, so usually fine but worth
   noting.
 
-Same-section conflicts are also logged at startup.
+When a chord has several holders, the warning names the one that matters
+most: an action in the same section first, then a global action, which
+takes the chord before any panel sees it. A command's hotkey counts as
+much as a global action and is named as `commands.<name>`.
+
+Same-section conflicts and cross-section shadows are also logged at
+startup, a same-section clash even when the chord is bound in other
+sections as well.
 
 ## Customising defaults
 
@@ -311,8 +351,15 @@ control bytes, which crossterm parses as `Ctrl+7` / `Ctrl+4` and the
 normalizer rewrites back to the slash / backslash chord.
 
 Multiple alternatives are supported for any action: list them in an
-array. The first form is the canonical display string shown in help
-panels.
+array. The help window shows them all; a menu shows the first.
+
+Three actions are configured in one section and used in another. The git
+log opens a file outside termide with `open_external` from
+`[file_manager.keybindings]` (`O` and `Alt+Enter` by default), so a key
+rebound or cleared there changes both panels. The editor swaps itself for
+the hex view of its file with `toggle_hex` from `[viewer.keybindings]`
+(`Ctrl+L`), and switches between viewing and editing with `toggle_view`
+from the same section (`Ctrl+E`).
 
 The same shape is editable without touching the file: in Settings →
 Keybindings each row lists every key its action accepts, `Left`/`Right`
@@ -328,12 +375,17 @@ every chord still free collides with a desktop or shell shortcut somewhere:
 desktops, and `Alt+.` inserts the last argument in bash. `goto_panel_1` …
 `goto_panel_9` gave `Alt+1` … `Alt+9` to `goto_project_1` …
 `goto_project_9`, which switch to the open project with that number. Bind them
-to what is free on your system:
+to what is free on your system. The editor and terminal actions in the
+table have no key either; the panel menu (`Alt+K`) offers them where they apply:
 
 | Action | Does |
 |--------|------|
 | `prev_project` / `next_project` | Switch to the previous / next open project, in the order the `Projects` menu lists them |
 | `goto_panel_1` … `goto_panel_9` | Move the focus to the panel group (column) with that number |
+| `fold_all` / `unfold_all` (`[editor.keybindings]`) | Fold / unfold every block of the file |
+| `stage_change` / `unstage_change` / `revert_change` (`[editor.keybindings]`) | Stage, unstage or revert the change at the cursor or on the selected lines |
+| `send_to_agent` (`[editor.keybindings]`, `[terminal.keybindings]`) | Put the selection (in a terminal also the last command or the last lines) into the agent's prompt |
+| `copy_command_output` (`[terminal.keybindings]`) | Copy the last command's output |
 
 ```toml
 [general.keybindings]
@@ -353,3 +405,215 @@ goto_project_1 = "Shift+F1"
 ```
 
 The `goto_project_N` key is shown beside the project in the `Projects` menu.
+
+### All actions
+
+Every action each section accepts, with its keys out of the box. Settings → Keybindings lists the same names. A key in `config.toml` replaces the whole list of its action; `[]` leaves the action without a key.
+
+#### `[general.keybindings]`
+
+| Action | Default keys |
+|---|---|
+| `toggle_menu` | `Alt+M`, `F9` |
+| `new_file_manager` | `Alt+F` |
+| `new_terminal` | `Alt+T` |
+| `new_editor` | `Alt+E` |
+| `new_journal` | `Alt+L` |
+| `open_help` | `Alt+H`, `F1` |
+| `open_preferences` | `Alt+P` |
+| `open_projects` | `Alt+\` |
+| `new_project` | `Alt+N` |
+| `open_git_status` | `Alt+G` |
+| `open_bookmark_add` | `Alt+B` |
+| `open_outline` | `Alt+O` |
+| `open_agent` | `Alt+A` |
+| `open_diagnostics` | `Alt+I` |
+| `open_git_log` | `Alt+C` |
+| `close_panel` | `Alt+W`, `Alt+X`, `F10` |
+| `toggle_stack` | `Alt+Backspace`, `F11` |
+| `swap_left` | `Alt+PageUp` |
+| `swap_right` | `Alt+PageDown` |
+| `move_first` | `Alt+Home` |
+| `move_last` | `Alt+End` |
+| `resize_smaller` | `Alt+-` |
+| `resize_larger` | `Alt+=` |
+| `toggle_fullscreen_panel` | `Alt+F11` |
+| `panel_grow_vertical` | `Alt+Shift+=` |
+| `panel_shrink_vertical` | `Alt+Shift+-` |
+| `panel_action_menu` | `Alt+K`, `Shift+F10` |
+| `prev_group` | `Alt+Left` |
+| `next_group` | `Alt+Right` |
+| `prev_panel` | `Alt+Up` |
+| `next_panel` | `Alt+Down` |
+| `goto_panel_1` | — (no key) |
+| `goto_panel_2` | — (no key) |
+| `goto_panel_3` | — (no key) |
+| `goto_panel_4` | — (no key) |
+| `goto_panel_5` | — (no key) |
+| `goto_panel_6` | — (no key) |
+| `goto_panel_7` | — (no key) |
+| `goto_panel_8` | — (no key) |
+| `goto_panel_9` | — (no key) |
+| `prev_project` | — (no key) |
+| `next_project` | — (no key) |
+| `goto_project_1` | `Alt+1` |
+| `goto_project_2` | `Alt+2` |
+| `goto_project_3` | `Alt+3` |
+| `goto_project_4` | `Alt+4` |
+| `goto_project_5` | `Alt+5` |
+| `goto_project_6` | `Alt+6` |
+| `goto_project_7` | `Alt+7` |
+| `goto_project_8` | `Alt+8` |
+| `goto_project_9` | `Alt+9` |
+| `quit` | `Alt+Q` |
+| `detach_instance` | `Alt+D` |
+| `open_command_palette` | `Ctrl+P` |
+| `open_path` | `Ctrl+G` |
+| `copy` | `Ctrl+C` |
+| `cut` | `Ctrl+X` |
+| `paste` | `Ctrl+V` |
+
+#### `[editor.keybindings]`
+
+| Action | Default keys |
+|---|---|
+| `save` | `F2`, `Ctrl+S` |
+| `save_as` | `Ctrl+Shift+S` |
+| `reload` | `Ctrl+Shift+R` |
+| `undo` | `Ctrl+Z` |
+| `redo` | `Ctrl+Y`, `Ctrl+Shift+Z` |
+| `duplicate_line` | `Ctrl+D` |
+| `delete_line` | `F8` |
+| `toggle_comment` | `Ctrl+/`, `Ctrl+.` |
+| `search` | `Ctrl+F` |
+| `search_next` | `F3` |
+| `search_prev` | `Shift+F3` |
+| `replace` | `Ctrl+H` |
+| `replace_current` | `Ctrl+R` |
+| `replace_all` | `Ctrl+Alt+R`, `Alt+R` |
+| `select_all` | `Ctrl+A` |
+| `trigger_completion` | `Ctrl+J`, `Ctrl+Space` |
+| `show_hover` | `Ctrl+K` |
+| `goto_definition` | `F12` |
+| `find_references` | `Shift+F12`, `F24` |
+| `rename_symbol` | `F4` |
+| `code_action` | `Alt+Enter` |
+| `toggle_breakpoint` | `Ctrl+F8` |
+| `start_debug` | `F5` |
+| `next_change` | `F7` |
+| `prev_change` | `Shift+F7` |
+| `stage_change` | — (no key) |
+| `unstage_change` | — (no key) |
+| `revert_change` | — (no key) |
+| `send_to_agent` | — (no key) |
+| `fold` | `Alt+,` |
+| `unfold` | `Alt+.` |
+| `fold_all` | — (no key) |
+| `unfold_all` | — (no key) |
+
+#### `[file_manager.keybindings]`
+
+| Action | Default keys |
+|---|---|
+| `rename` | `F2`, `R` |
+| `view` | `F3`, `V` |
+| `edit` | `F4`, `E` |
+| `copy` | `F5`, `C` |
+| `move_item` | `F6`, `M` |
+| `create_dir` | `F7`, `D` |
+| `create_file` | `F`, `Ctrl+N`, `Shift+F4` |
+| `delete` | `Delete`, `F8` |
+| `delete_permanently` | `Shift+Delete`, `Shift+F8` |
+| `info` | `F12`, `Space` |
+| `pack` | `P`, `Alt+F5` |
+| `unpack` | `Alt+F9` |
+| `search` | `Ctrl+F`, `Alt+F7` |
+| `search_content` | `Ctrl+Shift+F` |
+| `search_replace` | `Ctrl+Shift+H` |
+| `refresh` | `Ctrl+R` |
+| `go_parent` | `Backspace` |
+| `go_home` | `~` |
+| `switch_directory` | `Ctrl+\`, `Alt+F1` |
+| `go_to_path` | `Ctrl+G` |
+| `toggle_selection` | `Insert` |
+| `select_all` | `Ctrl+A` |
+| `select_group` | `+` |
+| `unselect_group` | `-` |
+| `invert_selection` | `*` |
+| `open_external` | `O`, `Alt+Enter` |
+| `toggle_hidden` | `.` |
+
+#### `[git_status.keybindings]`
+
+| Action | Default keys |
+|---|---|
+| `stage` | `S` |
+| `unstage` | `U` |
+| `view` | `F3` |
+| `edit` | `F4` |
+| `info` | `Space`, `F12` |
+| `revert` | `Backspace`, `Delete` |
+| `refresh` | `Ctrl+R` |
+| `toggle_folds` | `Ctrl+O` |
+
+#### `[git_diff.keybindings]`
+
+| Action | Default keys |
+|---|---|
+| `toggle_collapse` | `Enter` |
+| `toggle_folds` | `Ctrl+O` |
+| `edit` | `F4`, `E` |
+| `refresh` | `F5`, `Ctrl+R` |
+| `scroll_half_up` | `Ctrl+U` |
+| `scroll_half_down` | `Ctrl+D` |
+| `toggle_stage` | `Space` |
+| `discard` | `D` |
+| `undo_discard` | `U` |
+| `select_lines` | `V` |
+| `prev_hunk` | `[` |
+| `next_hunk` | `]` |
+| `keep_all` | `A` |
+| `reject_all` | `X` |
+
+#### `[git_log.keybindings]`
+
+| Action | Default keys |
+|---|---|
+| `info` | `Space` |
+| `view_diff` | `D` |
+| `refresh` | `Ctrl+R` |
+| `search` | `Ctrl+F` |
+
+#### `[terminal.keybindings]`
+
+| Action | Default keys |
+|---|---|
+| `scroll_up` | `Shift+PageUp` |
+| `scroll_down` | `Shift+PageDown` |
+| `scroll_top` | `Shift+Home` |
+| `scroll_bottom` | `Shift+End` |
+| `search` | `Ctrl+F` |
+| `switch_directory` | `Ctrl+\` |
+| `send_to_agent` | — (no key) |
+| `prev_prompt` | `Ctrl+Shift+Up` |
+| `next_prompt` | `Ctrl+Shift+Down` |
+| `copy_command_output` | — (no key) |
+
+#### `[database.keybindings]`
+
+| Action | Default keys |
+|---|---|
+| `sort` | `S` |
+| `filter` | `Ctrl+F`, `F3` |
+| `clear_filter` | `Shift+F3` |
+| `detail` | `Space`, `F12` |
+| `copy_row` | `Ctrl+Y` |
+| `refresh` | `Ctrl+R` |
+
+#### `[viewer.keybindings]`
+
+| Action | Default keys |
+|---|---|
+| `toggle_hex` | `Ctrl+L` |
+| `toggle_view` | `Ctrl+E` |
+| `open_external` | `O`, `Alt+Enter` |

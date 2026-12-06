@@ -9,7 +9,7 @@ use crate::PanelExt;
 use termide_core::ReferenceLocation;
 use termide_panel_editor::Editor;
 use termide_panel_file_manager::FileManager;
-use termide_panel_misc::{HelpPanel as Help, JournalPanel as Journal, ReferencesPanel};
+use termide_panel_misc::{JournalPanel as Journal, ReferencesPanel};
 use termide_panel_terminal::Terminal;
 
 impl App {
@@ -24,7 +24,6 @@ impl App {
         &mut self,
         shell_path: Option<&str>,
     ) -> Result<()> {
-        self.close_help_panels();
         // Get working directory from current active panel
         let working_dir = self
             .layout_manager
@@ -66,8 +65,6 @@ impl App {
 
     /// Create new file manager
     pub(super) fn handle_new_file_manager(&mut self) -> Result<()> {
-        self.close_help_panels();
-
         // Check if active panel is a remote FileManager and clone it
         let remote_info = self
             .layout_manager
@@ -96,8 +93,6 @@ impl App {
 
     /// Create new editor
     pub(super) fn handle_new_editor(&mut self) -> Result<()> {
-        self.close_help_panels();
-
         // Get working directory from current active panel (e.g., FileManager)
         let initial_directory = self
             .layout_manager
@@ -121,7 +116,6 @@ impl App {
         }
 
         // No existing Journal panel found, create new one
-        self.close_help_panels();
         let journal_panel = Journal::new(self.state.theme);
         self.add_panel(Box::new(journal_panel));
         self.auto_save_layout();
@@ -147,31 +141,21 @@ impl App {
         false
     }
 
-    /// Open or switch to help panel
+    /// Open the help window on the keys of the panel in focus.
     pub(super) fn handle_new_help(&mut self) -> Result<()> {
-        let help = Help::new(&self.state.config);
-        self.add_panel(Box::new(help));
-        self.auto_save_layout();
+        use termide_modal::{ActiveModal, HelpModal};
+        let panel = self.layout_manager.active_panel().map(|p| p.name());
+        let modal = HelpModal::new(&self.state.config, panel);
+        self.state
+            .show_message_modal(ActiveModal::Help(Box::new(modal)));
+        self.state.needs_redraw = true;
         Ok(())
     }
 
-    /// Open config file in editor
-    pub(super) fn open_config_in_editor(&mut self) -> Result<()> {
-        use termide_config::Config;
-
-        let config_path = match Config::config_file_path() {
-            Ok(path) => path,
-            Err(e) => {
-                log::warn!("Failed to get config path: {}", e);
-                self.show_error_modal(format!("Failed to get config path: {}", e));
-                return Ok(());
-            }
-        };
-
-        self.close_help_panels();
-
-        let _ = self.open_editor_for_file(config_path);
-        Ok(())
+    /// Close the help window.
+    pub(super) fn finish_help(&mut self) {
+        self.state.close_modal();
+        self.state.needs_redraw = true;
     }
 
     /// Open Settings modal with tabbed interface.
@@ -199,7 +183,18 @@ impl App {
             .filter(|(_, args)| !args.is_empty())
             .collect();
         let plugin_names = self.plugin_names();
+        let command_hotkeys = self
+            .commands_registry()
+            .map(|registry| {
+                registry
+                    .commands_with_hotkeys()
+                    .into_iter()
+                    .map(|(command, key)| (key.to_string(), command.name.clone()))
+                    .collect()
+            })
+            .unwrap_or_default();
         let modal = SettingsModal::new(config, global_layer, in_project)
+            .with_command_hotkeys(command_hotkeys)
             .with_plugins(plugin_names)
             .with_debugger_defaults(debugger_defaults)
             .with_stored_api_keys(self.vault.stored_api_keys());
@@ -290,7 +285,7 @@ impl App {
             // Update existing panel with new results, then focus it
             let mut update_data = Some((locations, symbol_name));
             for panel in self.layout_manager.iter_all_panels_mut() {
-                if let Some(refs_panel) = panel.as_any_mut().downcast_mut::<ReferencesPanel>() {
+                if let Some(refs_panel) = panel.downcast_mut::<ReferencesPanel>() {
                     if let Some((locs, sym)) = update_data.take() {
                         refs_panel.update(locs, sym);
                     }
@@ -307,8 +302,6 @@ impl App {
 
     /// Open or focus the Outline panel (singleton).
     pub(super) fn handle_open_outline(&mut self) -> Result<()> {
-        self.close_help_panels();
-
         if !self.find_and_focus_panel_by_name("outline") {
             let outline = termide_panel_outline::OutlinePanel::new(*self.state.theme);
             self.add_panel(Box::new(outline));
@@ -321,8 +314,6 @@ impl App {
 
     /// Open Diagnostics panel
     pub(super) fn handle_open_diagnostics(&mut self) -> Result<()> {
-        self.close_help_panels();
-
         if !self.find_and_focus_panel_by_name("diagnostics") {
             let mut diagnostics_panel =
                 termide_panel_diagnostics::DiagnosticsPanel::new(self.state.theme);
@@ -353,7 +344,6 @@ impl App {
                 return Ok(());
             }
         }
-        self.close_help_panels();
 
         let paths = self.collect_repo_search_paths();
         let git_status_panel =
@@ -366,8 +356,6 @@ impl App {
     /// Open the standard IDE page (singleton): tabs, the file tree over git,
     /// and the editor in one fixed layout.
     pub(super) fn handle_open_ide(&mut self) -> Result<()> {
-        self.close_help_panels();
-
         if !self.find_and_focus_panel_by_name("ide") {
             self.add_panel(Box::new(termide_panel_ide::IdePage::new()));
         }
@@ -377,8 +365,6 @@ impl App {
 
     /// Open the workspace note (`<workspace>/.zeta/notepad.md`, singleton).
     pub(super) fn handle_open_notepad(&mut self) -> Result<()> {
-        self.close_help_panels();
-
         if !self.find_and_focus_panel_by_name("notepad") {
             let root = std::env::current_dir().unwrap_or_else(|_| std::path::PathBuf::from("."));
             self.add_panel(Box::new(termide_panel_ide::NotepadPanel::new(&root)));
@@ -389,8 +375,6 @@ impl App {
 
     /// Open the theme palette (singleton): pick a colour, Enter copies it.
     pub(super) fn handle_open_colors(&mut self) -> Result<()> {
-        self.close_help_panels();
-
         if !self.find_and_focus_panel_by_name("colors") {
             let colors = termide_core::panel::ThemeColors::from(self.state.theme);
             self.add_panel(Box::new(termide_panel_ide::ColorPickerPanel::new(&colors)));
@@ -402,7 +386,6 @@ impl App {
     /// Spell-check `path` in a panel. One at a time: a second file replaces the
     /// first, because two stale word lists side by side answer nothing.
     pub(super) fn handle_open_spell(&mut self, path: std::path::PathBuf) -> Result<()> {
-        self.close_help_panels();
         if self.find_and_focus_panel_by_name("spell") {
             self.close_panel_at_index();
         }
@@ -413,8 +396,6 @@ impl App {
 
     /// Open Git Log panel (singleton)
     pub(super) fn handle_open_git_log(&mut self) -> Result<()> {
-        self.close_help_panels();
-
         if !self.find_and_focus_panel_by_name("git_log") {
             let paths = self.collect_repo_search_paths();
             let git_log_panel =

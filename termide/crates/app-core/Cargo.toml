@@ -2,10 +2,12 @@
 name = "termide-app-core"
 version.workspace = true
 edition.workspace = true
+rust-version.workspace = true
 authors.workspace = true
 license.workspace = true
 repository.workspace = true
 description = "Core traits and types for termide app modules"
+publish = false
 
 [dependencies]
 anyhow.workspace = true

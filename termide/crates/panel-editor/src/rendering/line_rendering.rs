@@ -7,9 +7,10 @@ use ratatui::{buffer::Buffer, layout::Rect, style::Style};
 use unicode_segmentation::UnicodeSegmentation;
 
 use termide_buffer::{Cursor, TextBuffer, Viewport};
-use termide_git::{truncate_right, GitDiffCache, InlineChangeType};
+use termide_git::{GitDiffCache, InlineChangeType};
 use termide_highlight::LineHighlighter;
 use termide_theme::Theme;
+use termide_ui::path_utils::truncate_right;
 
 use super::{context::RenderContext, highlight_renderer, inline_diff};
 use crate::git;
@@ -60,7 +61,7 @@ pub fn render_line_no_wrap<H: LineHighlighter>(
         git_diff_cache,
         show_git_diff,
         diagnostic_severity,
-        render_context.has_breakpoint(line_idx),
+        render_context.breakpoint_at(line_idx),
         render_context.is_execution_line(line_idx),
         theme,
         line_number_width,
@@ -139,7 +140,7 @@ fn render_line_gutter(
     git_diff_cache: &Option<GitDiffCache>,
     show_git_diff: bool,
     diagnostic_severity: Option<lsp_types::DiagnosticSeverity>,
-    breakpoint: bool,
+    breakpoint: git::BreakpointMark,
     execution: bool,
     theme: &Theme,
     line_number_width: u16,
@@ -802,6 +803,20 @@ pub fn render_content_no_wrap<H: LineHighlighter>(
                         current_match_style,
                         selection_style,
                     );
+                    if let Some(fold) = buffer.fold_at(*line_idx) {
+                        let width =
+                            termide_buffer::display_width(line_text, render_context.tab_size);
+                        super::fold_marks::render_fold_marks(
+                            buf,
+                            area,
+                            row,
+                            line_number_width,
+                            content_width,
+                            width.saturating_sub(viewport.left_column),
+                            fold.hidden_lines(),
+                            theme,
+                        );
+                    }
                 }
             }
             git::VirtualLine::DeletionMarker(_after_line_idx, deletion_count) => {
@@ -882,6 +897,7 @@ pub fn render_content_no_wrap<H: LineHighlighter>(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::git::BreakpointMark;
     use ratatui::style::Color;
 
     fn test_theme() -> Theme {
@@ -902,14 +918,14 @@ mod tests {
     }
 
     fn gutter_text(line_idx: usize, line_number_width: u16) -> String {
-        gutter_with(line_idx, line_number_width, None, false)
+        gutter_with(line_idx, line_number_width, None, BreakpointMark::None)
     }
 
     fn gutter_with(
         line_idx: usize,
         line_number_width: u16,
         severity: Option<lsp_types::DiagnosticSeverity>,
-        breakpoint: bool,
+        breakpoint: crate::git::BreakpointMark,
     ) -> String {
         let area = Rect::new(0, 0, 20, 3);
         let mut buf = Buffer::empty(area);
@@ -946,16 +962,38 @@ mod tests {
 
     #[test]
     fn a_breakpoint_takes_the_marker_cell_over_a_diagnostic() {
-        assert_eq!(gutter_with(41, 6, None, true), "  42● ");
+        assert_eq!(gutter_with(41, 6, None, BreakpointMark::Set), "  42● ");
         let error = Some(lsp_types::DiagnosticSeverity::ERROR);
-        assert_eq!(gutter_with(41, 6, error, true), "  42● ");
-        assert_ne!(gutter_with(41, 6, error, false), "  42● ");
+        assert_eq!(gutter_with(41, 6, error, BreakpointMark::Set), "  42● ");
+        assert_ne!(gutter_with(41, 6, error, BreakpointMark::None), "  42● ");
+    }
+
+    #[test]
+    fn a_breakpoint_the_debugger_could_not_set_is_hollow_and_dimmed() {
+        assert_eq!(
+            gutter_with(41, 6, None, BreakpointMark::Unverified),
+            "  42○ "
+        );
+        let theme = test_theme();
+        let mark = crate::git::get_lsp_marker(None, BreakpointMark::Unverified, false, &theme);
+        assert_eq!(mark.color, theme.disabled);
+    }
+
+    #[test]
+    fn the_render_context_tells_an_unverified_breakpoint_apart() {
+        let mut ctx = super::super::context::RenderContext::prepare(&None, &None, &[], 0..10, 4);
+        ctx.breakpoint_lines = [2, 5].into_iter().collect();
+        ctx.unverified_breakpoint_lines = [5, 7].into_iter().collect();
+        assert_eq!(ctx.breakpoint_at(2), BreakpointMark::Set);
+        assert_eq!(ctx.breakpoint_at(5), BreakpointMark::Unverified);
+        // No breakpoint in the editor: whatever the debugger said is moot.
+        assert_eq!(ctx.breakpoint_at(7), BreakpointMark::None);
     }
 
     #[test]
     fn the_line_a_debugger_stopped_at_is_marked_over_a_breakpoint() {
         let theme = test_theme();
-        let mark = crate::git::get_lsp_marker(None, true, true, &theme);
+        let mark = crate::git::get_lsp_marker(None, BreakpointMark::Set, true, &theme);
         assert_eq!(mark.marker, '→');
         assert_eq!(mark.bg, Some(theme.warning));
         assert_eq!(

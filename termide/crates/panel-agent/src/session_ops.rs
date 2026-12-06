@@ -1,11 +1,14 @@
 //! Session operations: switching, renaming and resuming sessions, deleting
 //! one, its summary, undo, and the `/handoff` brief.
 
+use std::collections::BTreeSet;
 use std::path::Path;
 use std::sync::{Arc, PoisonError};
 
 use crate::runtime::local_minute;
-use termide_agent_core::{ContextLoad, EntryKind, PromptError, Session, SessionSummary};
+use termide_agent_core::{
+    ContextLoad, EntryKind, PromptError, Session, SessionSummary, UserMessage,
+};
 use termide_core::{ConfirmAction, InputAction, PanelEvent};
 use termide_ui::ChoiceForm;
 
@@ -16,8 +19,9 @@ use crate::runtime::{
 };
 use crate::toolset::served_skills;
 use crate::{
-    format_tokens, shorten_path, truncate_title, AgentPanel, Item, NoticeKind,
-    DELETE_RECENT_ACTION, DELETE_SESSION_ACTION, FORK_SESSION_ACTION, RENAME_RECENT_ACTION,
+    format_tokens, shorten_path, truncate_title, AgentPanel, Item, NoticeKind, COMPACT_COMMAND,
+    DELETE_RECENT_ACTION, DELETE_SESSION_ACTION, FORK_COMMANDS_GRACE, FORK_SESSION_ACTION,
+    RENAME_RECENT_ACTION,
 };
 
 /// Delete a session the panel is leaving when it holds no conversation, so
@@ -49,18 +53,7 @@ impl AgentPanel {
     /// where the conversation itself may change, they are given up: the
     /// request stays with the log it failed on.
     pub fn switch_session(&mut self, session: Option<Session>) -> bool {
-        if self.is_busy() {
-            self.notice(termide_i18n::t().agent_notice_busy(), NoticeKind::Warn);
-            return false;
-        }
-        // Tasks handed over in the background ask through this session's
-        // channels and answer into it: they finish first, as a run does.
-        let delegates = crate::live::background_of(self.panel_id).len();
-        if delegates > 0 {
-            self.notice(
-                termide_i18n::t().agent_notice_delegates_running_fmt(delegates),
-                NoticeKind::Warn,
-            );
+        if self.rebuild_refused() {
             return false;
         }
         // A search in the banner's list ends with the banner it searched,
@@ -70,15 +63,30 @@ impl AgentPanel {
         // what its reviewer spent last included.
         self.sync_autorun();
         self.take_reviewer_spent();
+        // A new session starts with the tools the one left had switched off,
+        // as it keeps the permissions; a resumed one has its own set.
+        let inherited = if session.is_none() {
+            self.toolset_off.clone()
+        } else {
+            BTreeSet::new()
+        };
         let session = session.or_else(|| {
-            start_session(
+            let mut session = start_session(
                 self.session_dir.as_deref(),
                 &self.cwd,
                 &self.connection,
                 &self.provider_kind,
                 &self.model,
                 &self.agent,
-            )
+            )?;
+            // Written to its log, so a reopen comes back with it.
+            if !inherited.is_empty() {
+                let disabled: Vec<String> = inherited.iter().cloned().collect();
+                if let Err(error) = session.append_toolset(&disabled) {
+                    log::warn!("agent session write failed: {error}");
+                }
+            }
+            Some(session)
         });
         let model = session_model(&self.configured_model, session.as_ref());
         self.checkpoints = checkpoint_store(self.session_dir.as_deref(), session.as_ref());
@@ -91,6 +99,7 @@ impl AgentPanel {
             self.catalog.as_ref(),
             &agent,
             &self.context_off,
+            &inherited,
             session.as_ref(),
         );
         // The model the agent's definition names, which an external agent is
@@ -118,6 +127,11 @@ impl AgentPanel {
         if let Some(mode) = session.as_ref().and_then(Session::current_mode) {
             self.rules.mode = mode;
         }
+        // The mode a plan returns to: the session's, else the one worked in
+        // so far.
+        if let Some(mode) = session.as_ref().and_then(Session::working_mode) {
+            self.working_mode = mode;
+        }
         self.toolset_off = toolset_off;
         self.sync_blocked();
         let blocked = Arc::clone(&self.blocked);
@@ -143,8 +157,9 @@ impl AgentPanel {
             &self.handoff_prompt,
             &self.loop_prompt,
             &self.reviewer,
+            &self.side_models,
             &self.refusals,
-            self.persist_rule,
+            self.persist_rule.clone(),
             self.hooks.as_ref(),
             self.backend.as_ref(),
             self.checkpoints.clone(),
@@ -159,6 +174,7 @@ impl AgentPanel {
                 &self.context_off,
             ),
             self.panel_id,
+            None,
         );
         // Dropping the old runtime cancels it and asks its worker to stop.
         self.runtime = runtime;
@@ -223,6 +239,9 @@ impl AgentPanel {
         // session's banner.
         self.activity = None;
         self.loop_task = None;
+        // A judge call in flight went with the old runtime: its verdict
+        // never comes, and the flag would hold back every later judge.
+        self.loop_judging = false;
         self.goal_task = None;
         self.restored = None;
         self.adopt_logged_autorun();
@@ -233,6 +252,7 @@ impl AgentPanel {
         // says it spent so far and how full it last stood.
         self.seed_spent();
         self.seed_context();
+        self.seed_checklist();
         // What the previous agent stated is not this one's.
         self.acp_has_models = false;
         self.acp_options.clear();
@@ -246,6 +266,27 @@ impl AgentPanel {
         );
         self.refresh_recent_sessions();
         true
+    }
+
+    /// Whether the runtime cannot be rebuilt now, told in a notice: a run is
+    /// in flight, or tasks handed over in the background still ask through
+    /// this session's channels and answer into it — they finish first, as a
+    /// run does. A switch asks before it changes anything, so a refusal
+    /// leaves the panel whole on what it had.
+    pub(crate) fn rebuild_refused(&mut self) -> bool {
+        if self.is_busy() {
+            self.notice(termide_i18n::t().agent_notice_busy(), NoticeKind::Warn);
+            return true;
+        }
+        let delegates = crate::live::background_of(self.panel_id).len();
+        if delegates > 0 {
+            self.notice(
+                termide_i18n::t().agent_notice_delegates_running_fmt(delegates),
+                NoticeKind::Warn,
+            );
+            return true;
+        }
+        false
     }
 
     /// Rebuild the agent on the session it runs — after a connection or
@@ -708,9 +749,11 @@ impl AgentPanel {
     /// back as `PanelCommand::Confirmed(FORK_SESSION_ACTION)`. Unlike a
     /// session switch this asks nothing of the run in flight: the copy is read
     /// off the flushed log, so a busy panel forks too and only its unfinished
-    /// answer is missing from the copy.
-    pub(crate) fn ask_fork_session(&mut self) -> Vec<PanelEvent> {
+    /// answer is missing from the copy. `focus` (`/fork <focus>`) has the
+    /// copy compacted on it once it opens.
+    pub(crate) fn ask_fork_session(&mut self, focus: Option<String>) -> Vec<PanelEvent> {
         let t = termide_i18n::t();
+        self.fork_focus = focus;
         let Some(path) = self.session_path() else {
             self.notice(t.agent_notice_fork_no_session(), NoticeKind::Info);
             return vec![PanelEvent::NeedsRedraw];
@@ -746,15 +789,121 @@ impl AgentPanel {
     /// one goes on writing its own log, so both keep working.
     pub(crate) fn perform_fork_session(&mut self) -> Vec<PanelEvent> {
         let t = termide_i18n::t();
+        let focus = self.fork_focus.take();
         match self.session_path() {
             Some(path) => vec![PanelEvent::ForkAgentSession {
                 session: path.to_path_buf(),
                 cwd: self.cwd.clone(),
+                focus,
             }],
             None => {
                 self.notice(t.agent_notice_fork_no_session(), NoticeKind::Info);
                 vec![]
             }
+        }
+    }
+
+    /// Summarise the older part of the session now, on `focus` when given:
+    /// whether the summary call went out. A refusal is a notice.
+    pub(crate) fn compact_now(&mut self, focus: Option<String>) -> bool {
+        match self.runtime.compact(focus) {
+            Ok(()) => true,
+            Err(PromptError::Busy) => {
+                self.notice(termide_i18n::t().agent_notice_busy(), NoticeKind::Warn);
+                false
+            }
+            Err(error) => {
+                self.notice(error.to_string(), NoticeKind::Warn);
+                false
+            }
+        }
+    }
+
+    /// Start a fork this panel has just opened on: with `focus`, the copy is
+    /// compacted on it first, so that only what bears on it stays in the
+    /// context; then `first` — the request the forking agent wrote, `None`
+    /// for one the user forks and goes on in by hand — goes as another
+    /// agent's message. An external agent is sent its own `/compact` once it
+    /// has started, as a request, and only when the copy branched off its
+    /// source's session (see [`Self::settle_fork_focus`]); a compaction that
+    /// does not go out leaves the copy whole, and `first` goes at once.
+    pub fn start_fork(&mut self, focus: Option<String>, first: Option<UserMessage>) {
+        let focus = focus.filter(|focus| !focus.trim().is_empty());
+        self.fork_first = first;
+        self.fork_compacting = match focus {
+            Some(focus) if self.external => {
+                self.fork_focus_waiting = Some((focus, None));
+                self.settle_fork_focus();
+                self.fork_compacting || self.fork_focus_waiting.is_some()
+            }
+            Some(focus) => self.compact_now(Some(focus)),
+            None => false,
+        };
+        self.release_fork_first();
+    }
+
+    /// An external fork's focus, once its agent has started: sent as the
+    /// agent's own `/compact <focus>` when the copy branched off its source's
+    /// session and the agent offers that command. A copy opened anew is to be
+    /// told the conversation before its first request, which would no longer
+    /// be a command then, so it stays whole; so does one whose agent offers
+    /// no `/compact` within [`FORK_COMMANDS_GRACE`] of starting — it lists
+    /// its commands a moment after the session opens. Whether anything is
+    /// still to be decided.
+    pub(crate) fn settle_fork_focus(&mut self) -> bool {
+        let Some((focus, ready)) = self.fork_focus_waiting.as_mut() else {
+            return false;
+        };
+        if self.runtime.is_starting() {
+            return true;
+        }
+        let ready = *ready.get_or_insert_with(std::time::Instant::now);
+        let focus = focus.clone();
+        if self.runtime.awaits_recap() {
+            log::info!("agent fork: a copy opened anew stays whole, not compacted on its focus");
+        } else if self.agent_command(COMPACT_COMMAND).is_some() {
+            let text = format!("/{COMPACT_COMMAND} {focus}");
+            let events = self.send_as(text.clone(), Some(text));
+            self.pending_events.extend(events);
+            self.fork_focus_waiting = None;
+            return false;
+        } else if ready.elapsed() < FORK_COMMANDS_GRACE {
+            return true;
+        } else {
+            log::info!("agent fork: the agent offers no /{COMPACT_COMMAND}; the copy stays whole");
+        }
+        self.fork_focus_waiting = None;
+        self.fork_compacted();
+        false
+    }
+
+    /// A compaction a fork's first request waited for is over, however it
+    /// ended.
+    pub(crate) fn fork_compacted(&mut self) {
+        self.fork_compacting = false;
+    }
+
+    /// Send a fork's first request once nothing it waits for is under way:
+    /// whether it went.
+    pub(crate) fn release_fork_first(&mut self) -> bool {
+        if self.fork_compacting || self.fork_focus_waiting.is_some() || self.is_busy() {
+            return false;
+        }
+        let Some(first) = self.fork_first.take() else {
+            return false;
+        };
+        if let Err(error) = self.deliver(first) {
+            self.notice(error, NoticeKind::Warn);
+        }
+        true
+    }
+
+    /// Apply what the runtime has sent so far, so the log holds every
+    /// message the run has finished: a fork of the session made now copies
+    /// the reply whose call asked for it.
+    pub fn flush_runtime(&mut self) {
+        for event in self.runtime.drain() {
+            self.apply(event);
         }
     }
 
@@ -874,10 +1023,7 @@ impl AgentPanel {
         rows.extend(take(t.agent_info_spent_by()));
         rows.extend(take(t.agent_info_by_model()));
         rows.extend(take(t.agent_info_by_tool()));
-        vec![PanelEvent::ShowInfo {
-            title: t.agent_session_info().to_string(),
-            rows,
-        }]
+        vec![PanelEvent::ShowSessionUsage { rows }]
     }
 
     /// What termide put at the head of the model's context, in estimated

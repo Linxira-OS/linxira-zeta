@@ -35,6 +35,9 @@ pub struct RenderContext {
     /// Lines with a breakpoint, for the gutter marker.
     pub breakpoint_lines: BTreeSet<usize>,
 
+    /// Lines whose breakpoint the running debugger could not set.
+    pub unverified_breakpoint_lines: BTreeSet<usize>,
+
     /// The line a debugger stopped at, in this file.
     pub execution_line: Option<usize>,
 }
@@ -60,7 +63,8 @@ impl RenderContext {
             search
                 .matches
                 .iter()
-                .map(|c| (c.line, c.column, search.query.chars().count()))
+                .enumerate()
+                .map(|(idx, c)| (c.line, c.column, search.match_len_at(idx)))
                 .collect()
         } else {
             Vec::new()
@@ -86,6 +90,7 @@ impl RenderContext {
             diagnostic_line_severity,
             tab_size,
             breakpoint_lines: BTreeSet::new(),
+            unverified_breakpoint_lines: BTreeSet::new(),
             execution_line: None,
         }
     }
@@ -95,9 +100,16 @@ impl RenderContext {
         self.diagnostic_line_severity.get(&line).copied()
     }
 
-    /// Whether `line` carries a breakpoint.
-    pub fn has_breakpoint(&self, line: usize) -> bool {
-        self.breakpoint_lines.contains(&line)
+    /// The breakpoint `line` carries, if any.
+    pub fn breakpoint_at(&self, line: usize) -> crate::git::BreakpointMark {
+        use crate::git::BreakpointMark;
+        if !self.breakpoint_lines.contains(&line) {
+            BreakpointMark::None
+        } else if self.unverified_breakpoint_lines.contains(&line) {
+            BreakpointMark::Unverified
+        } else {
+            BreakpointMark::Set
+        }
     }
 
     /// Whether the debugger stopped at `line`.
@@ -204,6 +216,17 @@ mod tests {
         assert_eq!(map.get(&(1, 12)), Some(&1));
         assert_eq!(map.get(&(1, 13)), Some(&1));
         assert_eq!(map.get(&(1, 14)), None);
+    }
+
+    /// A regex match is highlighted over its own length, not the pattern's.
+    #[test]
+    fn regex_matches_are_highlighted_over_their_own_length() {
+        let mut search = SearchState::new("a+".to_string(), true).with_regex(true);
+        search.matches = vec![termide_buffer::Cursor::at(0, 0)];
+        search.match_lengths = vec![5];
+        let ctx = RenderContext::prepare(&Some(search), &None, &[], 0..10, 4);
+        assert_eq!(ctx.search_match_map.get(&(0, 4)), Some(&0));
+        assert_eq!(ctx.search_match_map.get(&(0, 5)), None);
     }
 
     #[test]

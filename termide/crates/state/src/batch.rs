@@ -44,7 +44,13 @@ impl RenamePattern {
         Self { template }
     }
 
-    /// Apply pattern to filename
+    /// Apply pattern to filename.
+    ///
+    /// The template is read once, left to right, so text a placeholder puts
+    /// in — a name holding `$I` — is never expanded again. `$0` is the whole
+    /// name, `$1`..`$9` its dot-separated parts from the left, `$-1`..`$-9`
+    /// from the right (empty past the last part), `$I` the counter, `$C`
+    /// and `$M` the creation and modification times. Any other `$` is kept.
     pub fn apply(
         &self,
         original_name: &str,
@@ -52,45 +58,47 @@ impl RenamePattern {
         created: Option<SystemTime>,
         modified: Option<SystemTime>,
     ) -> String {
-        // Collect parts without allocating Strings - just &str slices
         let parts: Vec<&str> = original_name.split('.').collect();
-        let mut result = self.template.clone();
-
-        // Replace $0 (full name)
-        result = result.replace("$0", original_name);
-
-        // Replace $1-9 (parts from left)
-        for i in 1..=9 {
-            let placeholder = format!("${}", i);
-            let value = parts.get(i - 1).copied().unwrap_or("");
-            result = result.replace(&placeholder, value);
+        let digit = |c: Option<char>| c.and_then(|c| c.to_digit(10)).map(|d| d as usize);
+        let mut result = String::with_capacity(self.template.len() + original_name.len());
+        let mut rest = self.template.as_str();
+        while let Some(at) = rest.find('$') {
+            result.push_str(&rest[..at]);
+            let after = &rest[at + 1..];
+            let mut chars = after.chars();
+            let first = chars.next();
+            // (expansion, bytes of the template consumed after `$`)
+            let expanded: Option<(String, usize)> = match first {
+                Some('0') => Some((original_name.to_string(), 1)),
+                Some('I') => Some((counter.to_string(), 1)),
+                Some('C') => Some((created.map(Self::format_time).unwrap_or_default(), 1)),
+                Some('M') => Some((modified.map(Self::format_time).unwrap_or_default(), 1)),
+                Some('-') => match digit(chars.next()) {
+                    Some(n) if n > 0 => {
+                        let part = parts
+                            .len()
+                            .checked_sub(n)
+                            .and_then(|i| parts.get(i))
+                            .copied()
+                            .unwrap_or("");
+                        Some((part.to_string(), 2))
+                    }
+                    _ => None,
+                },
+                c => digit(c).map(|n| (parts.get(n - 1).copied().unwrap_or("").to_string(), 1)),
+            };
+            match expanded {
+                Some((text, used)) => {
+                    result.push_str(&text);
+                    rest = &after[used..];
+                }
+                None => {
+                    result.push('$');
+                    rest = after;
+                }
+            }
         }
-
-        // Replace $-1 to $-9 (parts from right)
-        for i in 1..=9 {
-            let placeholder = format!("$-{}", i);
-            let idx = parts.len().saturating_sub(i);
-            let value = parts.get(idx).copied().unwrap_or("");
-            result = result.replace(&placeholder, value);
-        }
-
-        // Replace $I (counter)
-        result = result.replace("$I", &counter.to_string());
-
-        // Replace $C (creation time)
-        if let Some(time) = created {
-            result = result.replace("$C", &Self::format_time(time));
-        } else {
-            result = result.replace("$C", "");
-        }
-
-        // Replace $M (modification time)
-        if let Some(time) = modified {
-            result = result.replace("$M", &Self::format_time(time));
-        } else {
-            result = result.replace("$M", "");
-        }
-
+        result.push_str(rest);
         result
     }
 
@@ -158,6 +166,10 @@ pub struct BatchOperation {
     pub rename_pattern: Option<RenamePattern>,
     /// Counter for $I variable in pattern
     pub rename_counter: usize,
+    /// The name picked with Rename for the current item when it is taken
+    /// too: the conflict dialog then asks about it, and Overwrite replaces
+    /// the file under it. Dropped when the batch moves on.
+    pub picked_name: Option<String>,
     /// Statistics: successfully processed
     pub success_count: usize,
     /// Statistics: errors
@@ -166,8 +178,13 @@ pub struct BatchOperation {
     pub skipped_count: usize,
     /// Pause state for batch operation
     pub pause_state: PauseState,
-    /// Paths of successfully copied/moved destinations (for cleanup on cancel)
+    /// What a copy batch created and finished — what "Delete copied" removes
+    /// after a cancel. Only entries the batch brought into being: nothing
+    /// that existed before, nothing a move left (its source is gone).
     pub completed_destinations: Vec<PathBuf>,
+    /// Where the item in flight lands, when the batch creates it there;
+    /// recorded into `completed_destinations` once it completes.
+    pub item_destination: Option<PathBuf>,
     /// Cumulative files completed from previous batch items (for multi-folder downloads)
     pub cumulative_files_completed: usize,
     /// Cumulative bytes completed from previous batch items
@@ -196,11 +213,13 @@ impl BatchOperation {
             conflict_mode: ConflictMode::Ask,
             rename_pattern: None,
             rename_counter: 1,
+            picked_name: None,
             success_count: 0,
             error_count: 0,
             skipped_count: 0,
             pause_state: PauseState::Running,
             completed_destinations: Vec::new(),
+            item_destination: None,
             cumulative_files_completed: 0,
             cumulative_bytes_completed: 0,
             cumulative_total_files: 0,
@@ -220,7 +239,8 @@ impl BatchOperation {
     /// a remote or archive path that also exists locally (`/etc`, `/usr`).
     pub fn source_is_remote(&self, source: &Path) -> bool {
         match self.source_location {
-            SourceLocation::Unknown => !source.exists(),
+            // Not `exists`: a dangling local symlink is still local.
+            SourceLocation::Unknown => std::fs::symlink_metadata(source).is_err(),
             SourceLocation::Local => false,
             SourceLocation::Vfs { .. } => true,
         }
@@ -235,6 +255,24 @@ impl BatchOperation {
     /// Add a successfully completed destination path
     pub fn add_completed_destination(&mut self, path: PathBuf) {
         self.completed_destinations.push(path);
+    }
+
+    /// Note the exact local path the current item is written to, as the
+    /// sub-operation is started. It is kept for cancel cleanup only when the
+    /// batch copies and nothing is there yet: an overwrite or a merge into
+    /// an existing directory would otherwise offer pre-existing data for
+    /// deletion, and a move has no copy to delete.
+    pub fn note_item_destination(&mut self, dest: &Path) {
+        let fresh = self.operation_type == BatchOperationType::Copy
+            && std::fs::symlink_metadata(dest).is_err();
+        self.item_destination = fresh.then(|| dest.to_path_buf());
+    }
+
+    /// The current item completed: keep what `note_item_destination` noted.
+    pub fn record_item_destination(&mut self) {
+        if let Some(dest) = self.item_destination.take() {
+            self.completed_destinations.push(dest);
+        }
     }
 
     /// Set rename pattern
@@ -261,6 +299,10 @@ impl BatchOperation {
 
     /// Advance to next file
     pub fn advance(&mut self) {
+        // A note left by an item that failed or was skipped must not be
+        // taken for the next item's destination.
+        self.item_destination = None;
+        self.picked_name = None;
         self.current_index += 1;
     }
 
@@ -450,6 +492,45 @@ mod tests {
         assert_eq!(op.completed_destinations.len(), 1);
     }
 
+    /// "Delete copied" after a cancel removes only what the batch created:
+    /// the path actually written (a rename included), never something that
+    /// was there before, and nothing for a move.
+    #[test]
+    fn cancel_cleanup_records_only_what_a_copy_created() {
+        let fresh = Path::new("/definitely/not/here/42/renamed (1).txt");
+        let existing = Path::new(env!("CARGO_MANIFEST_DIR"));
+        let batch = |kind| {
+            BatchOperation::new(
+                kind,
+                vec![
+                    PathBuf::from("/a"),
+                    PathBuf::from("/b"),
+                    PathBuf::from("/c"),
+                ],
+                PathBuf::from("/dest"),
+            )
+        };
+
+        let mut copy = batch(BatchOperationType::Copy);
+        copy.note_item_destination(fresh);
+        copy.record_item_destination();
+        copy.advance();
+        // An overwrite or a merge into an existing directory.
+        copy.note_item_destination(existing);
+        copy.record_item_destination();
+        copy.advance();
+        // A note from an item that failed does not carry over.
+        copy.note_item_destination(fresh);
+        copy.advance();
+        copy.record_item_destination();
+        assert_eq!(copy.completed_destinations, vec![fresh.to_path_buf()]);
+
+        let mut moved = batch(BatchOperationType::Move);
+        moved.note_item_destination(fresh);
+        moved.record_item_destination();
+        assert!(moved.completed_destinations.is_empty());
+    }
+
     #[test]
     fn test_batch_operation_rename_counter() {
         let mut op = BatchOperation::new(
@@ -505,6 +586,35 @@ mod tests {
     fn test_rename_pattern_no_extension() {
         let pattern = RenamePattern::new("$1_backup".to_string());
         assert_eq!(pattern.preview("README"), "README_backup");
+    }
+
+    #[test]
+    fn inserted_text_is_not_expanded_again() {
+        let pattern = RenamePattern::new("$0".to_string());
+        assert_eq!(pattern.preview("report$I.txt"), "report$I.txt");
+        assert_eq!(pattern.preview("a$1$-1$C$M$0.txt"), "a$1$-1$C$M$0.txt");
+        let pattern = RenamePattern::new("$1-$I.$-1".to_string());
+        assert_eq!(
+            pattern.apply("pay$Iroll.$0", 7, None, None),
+            "pay$Iroll-7.$0"
+        );
+    }
+
+    #[test]
+    fn parts_past_the_last_are_empty() {
+        let pattern = RenamePattern::new("[$-3][$-2][$-1]".to_string());
+        assert_eq!(pattern.preview("file.txt"), "[][file][txt]");
+        let pattern = RenamePattern::new("[$-9]".to_string());
+        assert_eq!(pattern.preview("a.b.c"), "[]");
+    }
+
+    #[test]
+    fn unknown_and_trailing_dollars_are_kept() {
+        let pattern = RenamePattern::new("$x_$-_$-0_$".to_string());
+        assert_eq!(pattern.preview("f.txt"), "$x_$-_$-0_$");
+        // `$12` is part 1 followed by "2", as before.
+        let pattern = RenamePattern::new("$12".to_string());
+        assert_eq!(pattern.preview("f.txt"), "f2");
     }
 
     #[test]

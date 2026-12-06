@@ -239,6 +239,18 @@ impl GitStatusPanel {
         }
     }
 
+    /// The repository-relative path of the selected file or directory row,
+    /// as the global copy key puts it on the clipboard.
+    pub(crate) fn selected_path(&self) -> Option<PathBuf> {
+        match self.get_selection()? {
+            Selection::UnstagedFile(idx) => self.unstaged_files.get(idx).map(|f| f.path.clone()),
+            Selection::StagedFile(idx) => self.staged_files.get(idx).map(|f| f.path.clone()),
+            Selection::UnstagedDir(idx) => self.unstaged.tree.get(idx).map(|n| n.full_path.clone()),
+            Selection::StagedDir(idx) => self.staged.tree.get(idx).map(|n| n.full_path.clone()),
+            Selection::UnstagedHeader | Selection::StagedHeader => None,
+        }
+    }
+
     // =========================================================================
     // Keyboard Navigation Helpers
     // =========================================================================
@@ -580,6 +592,124 @@ mod tests {
             ('M', false),
             "modified child colours the directory"
         );
+    }
+
+    /// The global copy key copies the selected row's path, as the git log
+    /// copies its commit hash.
+    #[test]
+    fn copy_takes_the_selected_rows_path() {
+        use termide_core::{CommandResult, Panel, PanelCommand};
+        termide_ui::clipboard::use_fake_clipboard("");
+        let (_dir, mut panel) = panel_with_files();
+        let file_row = (0..panel.total_virtual_lines())
+            .find(|&line| {
+                panel.cursor = line;
+                matches!(panel.get_selection(), Some(Selection::UnstagedFile(0)))
+            })
+            .expect("an unstaged file row");
+        panel.cursor = file_row;
+        assert!(matches!(
+            panel.handle_command(PanelCommand::Copy),
+            CommandResult::Handled(true)
+        ));
+        assert_eq!(
+            termide_ui::clipboard::paste().as_deref(),
+            Some("src/lib.rs")
+        );
+
+        panel.cursor = 0;
+        assert!(matches!(
+            panel.get_selection(),
+            Some(Selection::UnstagedHeader)
+        ));
+        assert_eq!(panel.selected_path(), None);
+    }
+
+    fn nested_panel() -> (tempfile::TempDir, GitStatusPanel) {
+        let (dir, mut panel) = panel_with_files();
+        panel.unstaged_files = ["src/foo/a.rs", "src/b.rs", "top.rs"]
+            .into_iter()
+            .map(|path| UnstagedFile {
+                path: PathBuf::from(path),
+                status: 'M',
+                untracked: false,
+            })
+            .collect();
+        panel.staged_files = vec![StagedFile {
+            path: PathBuf::from("doc/x.md"),
+            status: 'M',
+        }];
+        panel.rebuild_trees();
+        (dir, panel)
+    }
+
+    /// The labels of the rows shown, headers left out.
+    fn shown(panel: &GitStatusPanel) -> Vec<&str> {
+        [&panel.unstaged, &panel.staged]
+            .into_iter()
+            .flat_map(|ft| ft.visible.iter().map(|&i| ft.tree[i].label.as_str()))
+            .collect()
+    }
+
+    #[test]
+    fn fold_all_closes_every_folder_at_every_depth_then_opens_them() {
+        let (_dir, mut panel) = nested_panel();
+        assert_eq!(shown(&panel).len(), 7);
+
+        panel.toggle_all_folds();
+        assert_eq!(shown(&panel), ["src", "top.rs", "doc"]);
+
+        // A folder opened by hand shows its subfolders still folded.
+        panel.toggle_dir_expand(true, 0);
+        assert_eq!(shown(&panel), ["src", "foo", "b.rs", "top.rs", "doc"]);
+
+        // One folder is open, so the key folds again first.
+        panel.toggle_all_folds();
+        assert_eq!(shown(&panel), ["src", "top.rs", "doc"]);
+        panel.toggle_all_folds();
+        assert_eq!(shown(&panel).len(), 7);
+    }
+
+    #[test]
+    fn fold_all_moves_the_cursor_to_the_folder_that_hides_its_row() {
+        let (_dir, mut panel) = nested_panel();
+        // Rows: 0 header, 1 src, 2 foo, 3 a.rs, 4 b.rs, 5 top.rs,
+        // 6 staged header, 7 doc, 8 x.md.
+        panel.cursor = 3;
+        assert!(matches!(
+            panel.get_selection(),
+            Some(Selection::UnstagedFile(0))
+        ));
+        panel.toggle_all_folds();
+        assert_eq!(panel.cursor, 1);
+        assert!(matches!(
+            panel.get_selection(),
+            Some(Selection::UnstagedDir(0))
+        ));
+
+        panel.toggle_all_folds();
+        panel.cursor = 6;
+        panel.toggle_all_folds();
+        assert!(matches!(
+            panel.get_selection(),
+            Some(Selection::StagedHeader)
+        ));
+        panel.cursor = 2; // `top.rs` once folded
+        panel.toggle_all_folds();
+        assert_eq!(panel.cursor, 5, "top.rs keeps its row by path");
+    }
+
+    #[test]
+    fn folders_a_refresh_brings_follow_the_last_fold_all() {
+        let (_dir, mut panel) = nested_panel();
+        panel.toggle_all_folds();
+        panel.unstaged_files.push(UnstagedFile {
+            path: PathBuf::from("zzz/new.rs"),
+            status: 'M',
+            untracked: false,
+        });
+        panel.rebuild_trees();
+        assert_eq!(shown(&panel), ["src", "top.rs", "zzz", "doc"]);
     }
 
     /// Enter on a directory row still folds and unfolds it.

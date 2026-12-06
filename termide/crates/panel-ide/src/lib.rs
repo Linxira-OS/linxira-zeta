@@ -45,7 +45,6 @@ pub use ports::PortsPanel;
 pub use spell::SpellPanel;
 pub use todo::{TodoItem, TodoPanel};
 
-use std::any::Any;
 use std::path::PathBuf;
 use std::sync::Arc;
 
@@ -1132,14 +1131,6 @@ impl Panel for IdePage {
         };
         self.absorb(events)
     }
-
-    fn as_any(&self) -> &dyn Any {
-        self
-    }
-
-    fn as_any_mut(&mut self) -> &mut dyn Any {
-        self
-    }
 }
 
 #[cfg(test)]
@@ -1266,12 +1257,6 @@ mod tests {
         fn render(&mut self, _area: Rect, _buf: &mut Buffer, _ctx: &RenderContext) {}
         fn handle_key(&mut self, _chord: KeyChord) -> Vec<PanelEvent> {
             vec![PanelEvent::OpenFile(PathBuf::from("picked.rs"))]
-        }
-        fn as_any(&self) -> &dyn Any {
-            self
-        }
-        fn as_any_mut(&mut self) -> &mut dyn Any {
-            self
         }
     }
 

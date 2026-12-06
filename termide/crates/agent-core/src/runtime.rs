@@ -112,6 +112,38 @@ impl BackendOption {
     }
 }
 
+/// Whether a restored setting is to be asked for: `id` (the model under
+/// [`crate::MODEL_OPTION`]) is offered with `value` among its values, and
+/// `value` is not already in effect. A value the agent no longer offers is
+/// left as the agent has it.
+#[must_use]
+pub fn choice_wanted(
+    id: &str,
+    value: &str,
+    models: &[BackendModel],
+    current_model: Option<&str>,
+    options: &[BackendOption],
+) -> bool {
+    if id == crate::MODEL_OPTION {
+        models.iter().any(|m| m.id == value) && current_model != Some(value)
+    } else {
+        options
+            .iter()
+            .find(|o| o.id == id)
+            .is_some_and(|o| o.current != value && o.values.iter().any(|v| v.id == value))
+    }
+}
+
+/// How a pick [`Backend::choose`] asked for off the caller's thread went:
+/// setting `id` (the model under [`crate::MODEL_OPTION`]) to `value`, or the
+/// agent's error.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ChoiceOutcome {
+    pub id: String,
+    pub value: String,
+    pub result: Result<(), String>,
+}
+
 /// A command an external agent offers (ACP's `available_commands_update`),
 /// run by sending `/<name> <input>` as a request.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -139,12 +171,16 @@ pub struct BackendSetup {
     /// built-in agent; `None` when there is nowhere to write it.
     pub persist: Option<PersistRule>,
     /// termide's system prompt for the agent, for a backend that takes it in
-    /// place of its own.
+    /// place of its own. It never holds plan mode's instructions: a prompt
+    /// fixed for the session would keep them after the mode went off.
     pub system_prompt: String,
-    /// Plan mode's texts. `system_prompt` holds the instructions when the
-    /// session starts in plan mode; a backend whose prompt cannot change
-    /// later tells the agent of a switch with them.
+    /// Plan mode's texts, which a backend whose prompt cannot change tells
+    /// the agent as notes before its turns: the instructions while the mode
+    /// is on, `leave` once it went off.
     pub plan: PlanPrompt,
+    /// Whether the session log records plan mode, so an agent session
+    /// resumed from it may hold plan instructions it was not told are off.
+    pub plan_seen: bool,
     /// The `/goal` judge's and the `/handoff` brief's texts, which a backend
     /// without a call of its own for them sends the agent as a request.
     pub goal: GoalPrompt,
@@ -158,9 +194,24 @@ pub struct BackendSetup {
     /// The agent's own session of this conversation, when the log names
     /// one it can still resume.
     pub resume: Option<ExternalSessionRef>,
+    /// For a fork's copy, the agent's session of the source to branch off
+    /// when the agent forks sessions: the copy goes on in a session of its
+    /// own holding the same conversation, with no recap. Taken when there is
+    /// no session of the copy's own to resume.
+    pub fork: Option<ForkSource>,
     /// The conversation so far, as the log has it, for an agent that
     /// cannot resume a session of its own: it is told a recap instead.
     pub history: Vec<Message>,
+}
+
+/// The agent's session a fork's copy branches off, and who waits for it.
+pub struct ForkSource {
+    pub session: ExternalSessionRef,
+    /// Dropped once the copy has its session — branched off, or opened anew
+    /// when it could not branch — or never will: whoever holds the receiver
+    /// (the `start_session` call that forks, so that its source goes on only after the branch)
+    /// waits for that.
+    pub opened: Option<std::sync::mpsc::Sender<()>>,
 }
 
 /// termide's tools served to an external agent, and the hooks every call
@@ -208,6 +259,13 @@ pub trait Backend: Send {
     /// default has no queue to take from.
     fn take_queued(&self) -> Vec<UserMessage> {
         Vec::new()
+    }
+    /// How many of the messages [`Self::queue_lens`] counts the running
+    /// turn already holds: offered to it or taken by it, not yet logged.
+    /// They are the oldest of those counted, and [`Self::take_queued`]
+    /// cannot take them back. The default hands nothing over early.
+    fn handed_over(&self) -> usize {
+        0
     }
     /// Ask the active run to stop.
     fn abort(&self);
@@ -270,6 +328,12 @@ pub trait Backend: Send {
     /// finished, so its models and settings are not known yet. The built-in
     /// loop is ready at once.
     fn is_starting(&self) -> bool {
+        false
+    }
+    /// Whether the backend's session opened anew on a conversation it is to
+    /// be told before its next request (an external agent that could neither
+    /// resume nor branch a session). The built-in loop holds its history.
+    fn awaits_recap(&self) -> bool {
         false
     }
     /// How full the context is and how large it is, `(used, size)` in tokens,
@@ -341,6 +405,57 @@ pub trait Backend: Send {
     /// agent applies it as soon as it can; reports the agent's own error.
     fn set_option(&self, _id: String, _value: String) -> Result<(), String> {
         Err("options are not supported".to_string())
+    }
+    /// Ask for a session's saved settings when it is restored: `(id, value)`
+    /// pairs, the model under [`crate::MODEL_OPTION`]. The model goes first,
+    /// as the settings offered can change with it; each setting is then
+    /// asked for only when it is offered and not already in effect (see
+    /// [`choice_wanted`]). The agent's answers can take seconds and several
+    /// panels restore at once, so a backend that waits on its agent asks off
+    /// the caller's thread; its [`Self::current_model`] and
+    /// [`Self::config_options`] show the settings once they are taken. A
+    /// refusal is logged, as the user did not ask for it then. The default
+    /// asks here, one after another.
+    fn apply_choices(&self, mut choices: Vec<(String, String)>) {
+        choices.sort_by_key(|(id, _)| id != crate::MODEL_OPTION);
+        for (id, value) in choices {
+            let current_model = self.current_model();
+            if !choice_wanted(
+                &id,
+                &value,
+                &self.available_models(),
+                current_model.as_deref(),
+                &self.config_options(),
+            ) {
+                continue;
+            }
+            let outcome = if id == crate::MODEL_OPTION {
+                self.select_model(value.clone())
+            } else {
+                self.set_option(id.clone(), value.clone())
+            };
+            if let Err(error) = outcome {
+                log::warn!("cannot ask the agent for {id} = {value}: {error}");
+            }
+        }
+    }
+    /// Set `id` (the model under [`crate::MODEL_OPTION`]) to `value`, as the
+    /// user picked it. `Some` with the outcome when it was settled here;
+    /// `None` when the backend asks off the caller's thread and reports it
+    /// through [`Self::choice_outcomes`]. A pick goes to the agent after
+    /// whatever was asked before it, and a restored setting still waiting
+    /// (see [`Self::apply_choices`]) gives way to it. The default asks here.
+    fn choose(&self, id: String, value: String) -> Option<Result<(), String>> {
+        Some(if id == crate::MODEL_OPTION {
+            self.select_model(value)
+        } else {
+            self.set_option(id, value)
+        })
+    }
+    /// The picks of [`Self::choose`] settled off the caller's thread since
+    /// the last call, in the order they were made.
+    fn choice_outcomes(&self) -> Vec<ChoiceOutcome> {
+        Vec::new()
     }
     /// The calls the agent moved to the background that termide still runs
     /// for it, the longest-running first; none for the built-in loop, which

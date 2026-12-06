@@ -22,7 +22,7 @@ pub use lsp_types::CompletionTriggerKind;
 pub use protocol::{JsonRpcMessage, JsonRpcNotification, JsonRpcRequest, JsonRpcResponse};
 pub use server::{CrashNotice, LspServer, LspServerConfig, ServerStatus};
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::sync::{mpsc, Arc, Mutex, OnceLock};
 use std::time::{Duration, Instant};
@@ -41,8 +41,24 @@ pub fn path_to_uri(path: &Path) -> Option<Uri> {
     url.as_str().parse().ok()
 }
 
+/// The local path a `file://` URI names, percent-decoded (`%20` is a space,
+/// `%D1%84` a `ф`); `None` for any other scheme or a malformed URI. The
+/// inverse of [`path_to_uri`].
+pub fn uri_to_path(uri: &Uri) -> Option<PathBuf> {
+    uri_str_to_path(uri.as_str())
+}
+
+/// [`uri_to_path`] for a URI held as a string.
+pub fn uri_str_to_path(uri: &str) -> Option<PathBuf> {
+    let url = Url::parse(uri).ok()?;
+    if url.scheme() != "file" {
+        return None;
+    }
+    url.to_file_path().ok()
+}
+
 /// Configuration for LSP servers
-#[derive(Debug, Clone, Default)]
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct LspConfig {
     /// Per-language server configurations
     pub servers: HashMap<String, LspServerConfig>,
@@ -50,6 +66,35 @@ pub struct LspConfig {
 
 /// A server's identity: its language and the workspace it runs in.
 type ServerKey = (String, PathBuf);
+
+/// Whether the server `command` runs code the workspace it analyses brings:
+/// rust-analyzer builds the workspace, running its build scripts and
+/// procedural macros, and the cargo and rustup it calls follow the
+/// configuration found there (`.cargo/config.toml`, `rust-toolchain.toml`,
+/// `rust-analyzer.toml`, which can name commands of its own). No setting
+/// sent to it turns all of that off, so such a server starts only in a
+/// workspace the user trusts. Only the file name is compared.
+#[must_use]
+pub fn runs_workspace_code(command: &str) -> bool {
+    let name = Path::new(command)
+        .file_name()
+        .and_then(|name| name.to_str())
+        .unwrap_or_default();
+    name.strip_suffix(".exe").unwrap_or(name) == "rust-analyzer"
+}
+
+/// A server held back in a workspace not trusted ([`runs_workspace_code`]),
+/// for the user to be asked about.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct WithheldServer {
+    pub lang: String,
+    pub command: String,
+    pub root: PathBuf,
+}
+
+/// Whether the workspace rooted at a path is trusted with a server that
+/// runs its code.
+pub type WorkspaceTrust = Box<dyn Fn(&Path) -> bool + Send>;
 
 /// How often a crashed server is restarted on its own: at most
 /// `max_restarts` within `window`, the n-th after `base_backoff * 2^n`.
@@ -144,6 +189,13 @@ pub struct LspManager {
     closed: Arc<Mutex<bool>>,
     next_id: u64,
     restart_policy: RestartPolicy,
+    /// Which workspaces a server that runs their code may start in; without
+    /// it, none.
+    workspace_trust: Option<WorkspaceTrust>,
+    /// Servers held back in a workspace not trusted, until it is.
+    withheld: HashSet<ServerKey>,
+    /// The ones of them the user is still to be asked about.
+    to_ask: Vec<WithheldServer>,
 }
 
 impl std::fmt::Debug for LspManager {
@@ -179,7 +231,35 @@ impl LspManager {
             closed: Arc::new(Mutex::new(false)),
             next_id: 1,
             restart_policy: RestartPolicy::default(),
+            workspace_trust: None,
+            withheld: HashSet::new(),
+            to_ask: Vec::new(),
         }
+    }
+
+    /// Say which workspaces a server that runs their code
+    /// ([`runs_workspace_code`]) may start in. Asked at each start.
+    pub fn set_workspace_trust(&mut self, trust: WorkspaceTrust) {
+        self.workspace_trust = Some(trust);
+    }
+
+    /// The servers held back since the last call, each once, for the user
+    /// to be asked whether to trust their workspace.
+    pub fn take_withheld(&mut self) -> Vec<WithheldServer> {
+        std::mem::take(&mut self.to_ask)
+    }
+
+    /// Let the server of `lang` held back in `root` start: its workspace is
+    /// trusted now. Its editors start it with [`Self::ensure_server`].
+    pub fn release(&mut self, lang: &str, root: &Path) {
+        self.withheld
+            .remove(&(lang.to_string(), root.to_path_buf()));
+    }
+
+    fn workspace_trusted(&self, root: &Path) -> bool {
+        self.workspace_trust
+            .as_ref()
+            .is_some_and(|trust| trust(root))
     }
 
     /// Detect language from file name or extension
@@ -344,6 +424,21 @@ impl LspManager {
             return Ok(());
         }
 
+        if runs_workspace_code(&server_config.command) && !self.workspace_trusted(&workspace_root) {
+            if self.withheld.insert(key) {
+                self.to_ask.push(WithheldServer {
+                    lang: lang.to_string(),
+                    command: server_config.command.clone(),
+                    root: workspace_root.clone(),
+                });
+            }
+            anyhow::bail!(
+                "{} is not started in {}: the workspace is not trusted",
+                server_config.command,
+                workspace_root.display()
+            );
+        }
+
         log::info!("Starting LSP server for {} in {:?}", lang, workspace_root);
 
         let id = self.next_id();
@@ -426,12 +521,17 @@ impl LspManager {
     pub fn poll_restarts(&mut self) -> bool {
         let mut went_live = false;
         while let Ok(restarted) = self.restarted_rx.try_recv() {
-            let Some(slot) = self.servers.get_mut(&restarted.key) else {
+            let wanted = self.servers.get(&restarted.key).is_some_and(|slot| {
+                slot.id == restarted.id && matches!(slot.state, SlotState::Restarting)
+            });
+            // Its slot went away meanwhile (its language was reconfigured):
+            // the process must not outlive it.
+            let Some(slot) = self.servers.get_mut(&restarted.key).filter(|_| wanted) else {
+                if let Ok(server) = restarted.result {
+                    self.retire(server);
+                }
                 continue;
             };
-            if slot.id != restarted.id || !matches!(slot.state, SlotState::Restarting) {
-                continue;
-            }
             match restarted.result {
                 Ok(server) => {
                     log::info!("LSP server for {:?} restarted", restarted.key);
@@ -502,11 +602,23 @@ impl LspManager {
     /// Restart the server handling this file by hand, whatever its state,
     /// with a fresh budget of automatic restarts. A server whose start failed
     /// is started; once live, editors open their documents in it as after
-    /// any restart. `false` when no server was ever tried for the file.
+    /// any restart. One held back in a workspace not trusted is asked about
+    /// again ([`Self::take_withheld`]). `false` when no server was ever
+    /// tried for the file.
     pub fn restart_server(&mut self, lang: &str, file_path: &Path) -> bool {
         let Some(key) = self.server_key(lang, file_path) else {
             return false;
         };
+        if self.withheld.contains(&key) {
+            if let Some(config) = self.config.servers.get(lang) {
+                self.to_ask.push(WithheldServer {
+                    lang: key.0.clone(),
+                    command: config.command.clone(),
+                    root: key.1.clone(),
+                });
+            }
+            return true;
+        }
         let Some(slot) = self.servers.get_mut(&key) else {
             return false;
         };
@@ -516,6 +628,71 @@ impl LspManager {
             self.spawn_restart(key, Duration::ZERO);
         }
         true
+    }
+
+    /// Run the servers `config` describes from now on. The servers of every
+    /// language whose entry was added, edited or removed are shut down off
+    /// this thread and their diagnostics cleared; the others run on. Returns
+    /// those languages: their editors start over with [`Self::ensure_server`],
+    /// which starts the new server.
+    pub fn set_config(&mut self, config: LspConfig) -> HashSet<String> {
+        let changed: HashSet<String> = self
+            .config
+            .servers
+            .keys()
+            .chain(config.servers.keys())
+            .filter(|lang| self.config.servers.get(*lang) != config.servers.get(*lang))
+            .cloned()
+            .collect();
+        self.config = config;
+        if changed.is_empty() {
+            return changed;
+        }
+        // Roots were found with the old root markers.
+        self.workspace_roots
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+            .retain(|(lang, _), _| !changed.contains(lang));
+        self.last_roots
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+            .retain(|lang, _| !changed.contains(lang));
+        // Held back under the old command, which may not run code at all.
+        self.withheld.retain(|(lang, _)| !changed.contains(lang));
+        let keys: Vec<ServerKey> = self
+            .servers
+            .keys()
+            .filter(|(lang, _)| changed.contains(lang))
+            .cloned()
+            .collect();
+        for key in keys {
+            // A restart in flight hands its server over to `poll_restarts`,
+            // which finds no slot for it and retires it.
+            if let Some(ServerSlot {
+                state: SlotState::Live(server),
+                ..
+            }) = self.servers.remove(&key)
+            {
+                log::info!("Shutting down LSP server for {key:?}: its settings changed");
+                self.retire(server);
+            }
+        }
+        changed
+    }
+
+    /// Shut a server no slot holds down, off this thread, and clear the
+    /// diagnostics it published.
+    fn retire(&self, server: LspServer) {
+        let diagnostics_tx = self.diagnostics_tx.clone();
+        std::thread::spawn(move || {
+            for uri in server.shutdown() {
+                let _ = diagnostics_tx.send(PublishDiagnosticsParams {
+                    uri,
+                    diagnostics: Vec::new(),
+                    version: None,
+                });
+            }
+        });
     }
 
     /// Replace the slot's process off the UI thread: shut the old one down,
@@ -653,6 +830,21 @@ impl LspManager {
     /// Poll for a server-initiated `workspace/applyEdit` edit (non-blocking).
     pub fn poll_apply_edit(&self) -> Option<WorkspaceEdit> {
         self.apply_edit_rx.try_recv().ok()
+    }
+
+    /// Request the foldable ranges of a file; `None` when no server for it
+    /// answers `textDocument/foldingRange`.
+    pub fn folding_range(
+        &self,
+        lang: &str,
+        file_path: &Path,
+    ) -> Option<mpsc::Receiver<Option<Vec<lsp_types::FoldingRange>>>> {
+        let server = self.get_server(lang, file_path)?;
+        if !server.supports_folding_range() {
+            return None;
+        }
+        let uri = path_to_uri(file_path)?;
+        Some(server.folding_range(uri))
     }
 
     /// Request hover info at position
@@ -860,6 +1052,23 @@ impl Drop for LspManager {
 mod tests {
     use super::*;
 
+    /// A server percent-encodes spaces and non-ASCII names in its URIs; the
+    /// path they name is the decoded one, and back again.
+    #[cfg(unix)]
+    #[test]
+    fn a_file_uri_is_percent_decoded_into_its_path() {
+        let path = Path::new("/tmp/my project/файл.rs");
+        let uri = path_to_uri(path).unwrap();
+        assert!(uri.as_str().contains("my%20project"), "{}", uri.as_str());
+        assert_eq!(uri_to_path(&uri).as_deref(), Some(path));
+        assert_eq!(
+            uri_str_to_path("file:///tmp/a%23b.rs").as_deref(),
+            Some(Path::new("/tmp/a#b.rs"))
+        );
+        assert_eq!(uri_str_to_path("untitled:Untitled-1"), None);
+        assert_eq!(uri_str_to_path("https://example.com/a.rs"), None);
+    }
+
     #[test]
     fn test_detect_language() {
         assert_eq!(
@@ -913,10 +1122,100 @@ mod tests {
         }
     }
 
+    /// The nearest directory holding a marker is the root, from a file or
+    /// a directory; with no marker up to `/` there is none.
     #[test]
     fn test_find_workspace_root() {
-        // This test depends on the actual filesystem
-        // In a real test, we'd use tempfile to create a test directory structure
+        let tmp = tempfile::tempdir().unwrap();
+        let outer = tmp.path().join("outer");
+        let inner = outer.join("crates/inner");
+        std::fs::create_dir_all(inner.join("src")).unwrap();
+        std::fs::write(outer.join("Cargo.toml"), "").unwrap();
+        std::fs::write(inner.join("Cargo.toml"), "").unwrap();
+        let file = inner.join("src/lib.rs");
+        std::fs::write(&file, "").unwrap();
+        let markers = ["Cargo.toml".to_string()];
+
+        assert_eq!(
+            LspManager::find_workspace_root(&file, &markers),
+            Some(inner.clone())
+        );
+        assert_eq!(
+            LspManager::find_workspace_root(&outer.join("crates"), &markers),
+            Some(outer)
+        );
+        let unmarked = ["no-such-marker-anywhere.lock".to_string()];
+        assert_eq!(LspManager::find_workspace_root(&file, &unmarked), None);
+    }
+
+    #[test]
+    fn only_rust_analyzer_runs_the_workspace_code() {
+        assert!(runs_workspace_code("rust-analyzer"));
+        assert!(runs_workspace_code("/opt/bin/rust-analyzer"));
+        assert!(runs_workspace_code("C:/tools/rust-analyzer.exe"));
+        assert!(!runs_workspace_code("pylsp"));
+        assert!(!runs_workspace_code("rust-analyzer-wrapper"));
+        assert!(!runs_workspace_code(""));
+    }
+
+    /// A server that builds its workspace starts there only once the
+    /// workspace is trusted; until then the user is asked about it once,
+    /// and again on a restart by hand.
+    #[cfg(unix)]
+    #[test]
+    fn a_server_that_builds_the_workspace_waits_for_its_trust() {
+        use std::os::unix::fs::PermissionsExt as _;
+        let dir = tempfile::tempdir().unwrap();
+        let starts = dir.path().join("starts");
+        let server = dir.path().join("rust-analyzer");
+        std::fs::write(
+            &server,
+            format!(
+                "#!/bin/sh\necho x >> '{}'\nexec cat >/dev/null\n",
+                starts.display()
+            ),
+        )
+        .unwrap();
+        std::fs::set_permissions(&server, std::fs::Permissions::from_mode(0o755)).unwrap();
+        let mut config = LspConfig::default();
+        config.servers.insert(
+            "test".into(),
+            LspServerConfig {
+                command: server.to_string_lossy().into_owned(),
+                args: Vec::new(),
+                root_markers: Vec::new(),
+            },
+        );
+        let mut manager = LspManager::new(config);
+        let file = dir.path().join("a.rs");
+        std::fs::write(&file, "").unwrap();
+
+        assert!(manager.ensure_server("test", &file).is_err());
+        assert!(manager.ensure_server("test", &file).is_err());
+        let asked = manager.take_withheld();
+        assert_eq!(asked.len(), 1, "asked about once");
+        assert!(manager.take_withheld().is_empty());
+        assert!(!manager.server_start_failed("test", &file));
+        assert!(manager.restart_server("test", &file));
+        assert_eq!(manager.take_withheld(), asked, "asked again on a restart");
+
+        let trusted = Arc::new(Mutex::new(Vec::<PathBuf>::new()));
+        let shared = Arc::clone(&trusted);
+        manager.set_workspace_trust(Box::new(move |root| {
+            shared.lock().unwrap().iter().any(|r| r == root)
+        }));
+        assert!(manager.ensure_server("test", &file).is_err());
+        assert!(!starts.exists(), "nothing ran before the trust");
+
+        trusted.lock().unwrap().push(asked[0].root.clone());
+        manager.release("test", &asked[0].root);
+        manager.ensure_server("test", &file).unwrap();
+        let deadline = Instant::now() + Duration::from_secs(10);
+        while !starts.exists() {
+            assert!(Instant::now() < deadline, "the server did not start");
+            std::thread::sleep(Duration::from_millis(10));
+        }
+        assert!(manager.take_withheld().is_empty());
     }
 
     /// Restarts against stand-in servers written in `sh`.
@@ -1140,6 +1439,90 @@ mod tests {
             manager.ensure_server("test", &file).unwrap();
             assert!(manager.server_generation("test", &file).is_some());
             assert!(!manager.server_start_failed("test", &file));
+        }
+
+        /// A new config shuts down only the servers whose entry changed;
+        /// opening a file of that language again starts the new server.
+        #[test]
+        fn a_changed_server_entry_replaces_only_that_server() {
+            let dir = tempfile::tempdir().unwrap();
+            let entry = |script: &str| LspServerConfig {
+                command: "sh".into(),
+                args: vec!["-c".into(), script.into()],
+                root_markers: Vec::new(),
+            };
+            let mut config = LspConfig::default();
+            config
+                .servers
+                .insert("test".into(), entry("echo >> starts; exec sleep 60"));
+            config
+                .servers
+                .insert("other".into(), entry("exec sleep 60"));
+            let mut manager = LspManager::new(config.clone());
+            let file = dir.path().join("a.rs");
+            std::fs::write(&file, "").unwrap();
+            manager.ensure_server("test", &file).unwrap();
+            manager.ensure_server("other", &file).unwrap();
+            let test_before = manager.server_generation("test", &file).unwrap();
+            let other_before = manager.server_generation("other", &file).unwrap();
+
+            assert!(manager.set_config(config.clone()).is_empty(), "same config");
+            assert_eq!(manager.server_generation("test", &file), Some(test_before));
+
+            config.servers.insert(
+                "test".into(),
+                entry("echo >> starts; echo >> second; exec sleep 60"),
+            );
+            config
+                .servers
+                .insert("added".into(), entry("exec sleep 60"));
+            let changed = manager.set_config(config);
+            assert_eq!(
+                changed,
+                HashSet::from(["test".to_string(), "added".to_string()])
+            );
+            assert_eq!(manager.server_generation("test", &file), None);
+            assert_eq!(
+                manager.server_generation("other", &file),
+                Some(other_before)
+            );
+
+            manager.ensure_server("test", &file).unwrap();
+            let test_after = manager.server_generation("test", &file).unwrap();
+            assert_ne!(test_after, test_before);
+            poll_until(&mut manager, |_| dir.path().join("second").exists());
+        }
+
+        /// A restart still under way when its language is reconfigured does
+        /// not bring its server back into the manager, and that server is
+        /// shut down rather than left running.
+        #[test]
+        fn a_restart_in_flight_for_a_reconfigured_language_is_shut_down() {
+            let dir = tempfile::tempdir().unwrap();
+            let (mut manager, file) = manager(dir.path(), "echo $$ >> pids; exec sleep 60");
+            assert!(manager.restart_server("test", &file));
+            manager.set_config(LspConfig::default());
+            let pids = || {
+                std::fs::read_to_string(dir.path().join("pids"))
+                    .unwrap_or_default()
+                    .lines()
+                    .map(str::to_string)
+                    .collect::<Vec<_>>()
+            };
+            // The restart started its process and handed it over.
+            poll_until(&mut manager, |_| pids().len() == 2);
+            let alive = |pid: &str| {
+                std::process::Command::new("kill")
+                    .args(["-0", pid])
+                    .status()
+                    .is_ok_and(|s| s.success())
+            };
+            let second = pids()[1].clone();
+            poll_until(&mut manager, |m| {
+                assert!(!m.poll_restarts(), "no server went live");
+                !alive(&second)
+            });
+            assert!(manager.servers.is_empty());
         }
 
         /// Restarting a file no server was started for does nothing.

@@ -2,11 +2,13 @@
 name = "termide-logger"
 version.workspace = true
 edition.workspace = true
+rust-version.workspace = true
 authors.workspace = true
 license.workspace = true
 repository.workspace = true
 description = "Logging infrastructure for termide"
+publish = false
 
 [dependencies]
 chrono.workspace = true
-log = "0.4"
+log.workspace = true

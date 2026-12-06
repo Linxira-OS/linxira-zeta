@@ -2,8 +2,11 @@
 name = "termide-mermaid"
 version.workspace = true
 edition.workspace = true
+rust-version.workspace = true
 authors.workspace = true
 license.workspace = true
 repository.workspace = true
+publish = false
 
 [dependencies]
+unicode-width.workspace = true

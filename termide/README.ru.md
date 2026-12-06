@@ -1,14 +1,14 @@
 # Termide
 
 [![GitHub Release](https://img.shields.io/github/v/release/termide/termide)](https://github.com/termide/termide/releases)
-[![CI](https://github.com/termide/termide/actions/workflows/release.yml/badge.svg)](https://github.com/termide/termide/actions)
+[![CI](https://github.com/termide/termide/actions/workflows/ci.yml/badge.svg)](https://github.com/termide/termide/actions/workflows/ci.yml)
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](https://opensource.org/licenses/MIT)
 
 [English](README.md) | [中文](README.zh.md) | **Русский**
 
 Терминальное рабочее место «всё в одном» для рабочей машины и серверов: редактор кода с LSP, двухпанельный файловый менеджер с SFTP/FTP, терминал, git, просмотр баз данных и агент для кода — в одном статическом бинарнике на Rust без настройки.
 
-**[Сайт](https://termide.github.io)** | **[Документация](doc/ru/README.md)** | **[Релизы](https://github.com/termide/termide/releases)** | **[Скриншоты](https://termide.github.io/ru/#screenshots)** | **[Telegram](https://t.me/termide_news)**
+**[Сайт](https://termide.github.io)** | **[Документация](doc/ru/README.md)** | **[Релизы](https://github.com/termide/termide/releases)** | **[Скриншоты](https://termide.github.io/ru/#screenshots)** | **[Telegram](https://t.me/termide_news)** | **[Политика подписи кода (Code signing policy)](doc/ru/code-signing.md)**
 
 <p align="center"><img src="https://termide.github.io/assets/screenshots/tour.gif" alt="Termide — редактор, файловый менеджер, терминал и просмотрщики в одном TUI" width="900"></p>
 
@@ -49,7 +49,7 @@
 - **Самодостаточность** - Один статический бинарник без зависимостей времени выполнения: SSH, TLS и криптография на чистом Rust, поэтому один и тот же файл работает в Alpine, в distroless-контейнере и в Termux. Инструменты, которые у вас уже есть, — git, языковые серверы, браузер для веб-поиска агента — подхватываются, если установлены.
 - **Дома и на десктопе, и на сервере** - Нативная графика и системный буфер обмена на рабочей машине; по SSH `termide --detached` сохраняет редакторы, оболочки и задачи живыми после обрыва связи ([Отсоединяемые экземпляры](doc/ru/detached-instances.md)), а файловый менеджер достаёт до других хостов по SFTP / FTP.
 - **Ваши данные остаются вашими** - Никакой телеметрии и проверок обновлений: termide подключается только к тем серверам, базам данных и endpoint'ам моделей, которые вы указали. Агент выключен, пока вы не настроите модель, а с локальной моделью ваш код не покидает машину.
-- **Секреты под защитой** - Пароли подключений хранятся в зашифрованном хранилище под мастер-паролем (Argon2 + ChaCha20-Poly1305) и никогда не попадают в закладки, раскладки и логи ([Хранилище паролей](doc/ru/passwords.md)); ключи API читаются из переменных окружения.
+- **Секреты под защитой** - Пароли подключений хранятся в зашифрованном хранилище под мастер-паролем (Argon2, X25519 и XChaCha20-Poly1305) и никогда не попадают в закладки, раскладки и логи ([Хранилище паролей](doc/ru/passwords.md)); ключ API подключения агента берётся из переменной окружения или из того же хранилища.
 - **Ничего не скрыто** - Всё, что видит модель агента, — системный промпт, служебные промпты, описания инструментов — лежит обычными файлами, которые можно прочитать и переопределить, а `/prompt` показывает собранный результат ([Системный промпт](doc/ru/agent.md#системный-промпт)). Настройки, горячие клавиши, темы и команды — в TOML.
 
 ## Возможности
@@ -84,11 +84,11 @@
 ### Файлы и данные
 
 - **Двухпанельный файловый менеджер** - Дерево с вложенным git-статусом, поиск по glob и regex, пакетные операции; архивы zip, tar и ISO открываются как каталоги, а `P` упаковывает выделенное; файлы копируются и вставляются в другие приложения и из них через системный буфер обмена
-- **Удалённые файловые системы** - SFTP, FTP и FTPS на чистом Rust, с копированием между локальной и удалённой панелями; `smb://` и `nfs://` через системное монтирование
+- **Удалённые файловые системы** - SFTP, FTP, FTPS, SMB и NFSv3 на чистом Rust, с копированием между локальной и удалённой панелями
 - **Фоновые операции** - Копирование, перемещение, загрузка и скачивание с прогрессом, паузой, возобновлением и отменой
 - **Просмотр баз данных** - SQLite, PostgreSQL и MySQL по URL-закладке: серверная сортировка, фильтры по столбцам, редактирование ячеек, строки в TSV, JSON или INSERT
 - **Таблицы CSV и TSV** - Файлы с разделителями в виде сортируемой таблицы, разделитель и заголовок угадываются; файл читается с диска окнами, поэтому открывается сразу при любом размере
-- **Хранилище паролей** - Пароли удалённых хостов, баз данных и git в зашифрованном хранилище под мастер-паролем
+- **Хранилище паролей** - Пароли удалённых хостов, баз данных и git, парольные фразы SSH-ключей и ключи API агента в зашифрованном хранилище под мастер-паролем
 - **Закладки и переключатель каталогов** - Сохранённые места и быстрая смена каталога по `Ctrl+\`
 
 ### Серверы и эксплуатация
@@ -114,7 +114,7 @@
 
 - **44 встроенные темы** - Тёмные, светлые, ретро и кинематографичные; свои темы — в TOML
 - **15 языков интерфейса** - Бенгальский, китайский, английский, французский, немецкий, хинди, индонезийский, японский, корейский, португальский, русский, испанский, тайский, турецкий, вьетнамский
-- **Клавиатура и мышь** - Полная поддержка мыши; горячие клавиши работают в кириллической раскладке; `Shift+Enter` открывает файл в системном приложении
+- **Клавиатура и мышь** - Полная поддержка мыши; горячие клавиши работают в кириллической раскладке; `O` или `Alt+Enter` открывает файл в системном приложении
 
 ## Вопросы и ответы
 
@@ -157,53 +157,62 @@ nix run github:termide/termide                     # Nix, без установ�
 
 ```bash
 # Linux x86_64 (также работает в WSL)
-wget https://github.com/termide/termide/releases/latest/download/termide-0.49.0-x86_64-unknown-linux-gnu.tar.gz
-tar xzf termide-0.49.0-x86_64-unknown-linux-gnu.tar.gz
+wget https://github.com/termide/termide/releases/download/0.51.0/termide-0.51.0-x86_64-unknown-linux-gnu.tar.gz
+tar xzf termide-0.51.0-x86_64-unknown-linux-gnu.tar.gz
 ./termide
 
 # Linux x86_64 (статический musl — Alpine, distroless-контейнеры, любая система без glibc)
-wget https://github.com/termide/termide/releases/latest/download/termide-0.49.0-x86_64-unknown-linux-musl.tar.gz
-tar xzf termide-0.49.0-x86_64-unknown-linux-musl.tar.gz
+wget https://github.com/termide/termide/releases/download/0.51.0/termide-0.51.0-x86_64-unknown-linux-musl.tar.gz
+tar xzf termide-0.51.0-x86_64-unknown-linux-musl.tar.gz
 ./termide
 
 # macOS Intel (x86_64)
-curl -LO https://github.com/termide/termide/releases/latest/download/termide-0.49.0-x86_64-apple-darwin.tar.gz
-tar xzf termide-0.49.0-x86_64-apple-darwin.tar.gz
+curl -LO https://github.com/termide/termide/releases/download/0.51.0/termide-0.51.0-x86_64-apple-darwin.tar.gz
+tar xzf termide-0.51.0-x86_64-apple-darwin.tar.gz
 ./termide
 
 # macOS Apple Silicon (ARM64)
-curl -LO https://github.com/termide/termide/releases/latest/download/termide-0.49.0-aarch64-apple-darwin.tar.gz
-tar xzf termide-0.49.0-aarch64-apple-darwin.tar.gz
+curl -LO https://github.com/termide/termide/releases/download/0.51.0/termide-0.51.0-aarch64-apple-darwin.tar.gz
+tar xzf termide-0.51.0-aarch64-apple-darwin.tar.gz
 ./termide
 
 # Linux ARM64 (Raspberry Pi, ARM-серверы)
-wget https://github.com/termide/termide/releases/latest/download/termide-0.49.0-aarch64-unknown-linux-gnu.tar.gz
-tar xzf termide-0.49.0-aarch64-unknown-linux-gnu.tar.gz
+wget https://github.com/termide/termide/releases/download/0.51.0/termide-0.51.0-aarch64-unknown-linux-gnu.tar.gz
+tar xzf termide-0.51.0-aarch64-unknown-linux-gnu.tar.gz
 ./termide
 
 # Linux ARM64 (статический musl — Android/Termux, Alpine ARM, любой ARM64 без glibc)
-wget https://github.com/termide/termide/releases/latest/download/termide-0.49.0-aarch64-unknown-linux-musl.tar.gz
-tar xzf termide-0.49.0-aarch64-unknown-linux-musl.tar.gz
+wget https://github.com/termide/termide/releases/download/0.51.0/termide-0.51.0-aarch64-unknown-linux-musl.tar.gz
+tar xzf termide-0.51.0-aarch64-unknown-linux-musl.tar.gz
 ./termide
 
-# Windows x86_64 (скачайте .zip с Releases, распакуйте, запустите в Windows Terminal)
-# https://github.com/termide/termide/releases/latest/download/termide-0.49.0-x86_64-pc-windows-msvc.zip
+# Windows x86_64 (однострочник или скачайте .zip с Releases)
+irm https://raw.githubusercontent.com/termide/termide/main/install.ps1 | iex
 ```
 
 </details>
 
 <details>
-<summary><b>🪟 Windows (.zip)</b></summary>
+<summary><b>🪟 Windows</b></summary>
 
 Termide работает нативно на Windows 10+ через ConPTY. Для лучшего опыта используйте **Windows Terminal**.
 
-1. Скачайте `termide-0.49.0-x86_64-pc-windows-msvc.zip` с [GitHub Releases](https://github.com/termide/termide/releases).
-2. Распакуйте архив.
-3. Запустите `termide.exe` в Windows Terminal.
+**Однострочник** (PowerShell 5.1+, права администратора не нужны):
+
+```powershell
+irm https://raw.githubusercontent.com/termide/termide/main/install.ps1 | iex
+```
+
+Устанавливается в `%LOCALAPPDATA%\Programs\termide` и добавляется в PATH.
+На ARM64 Windows 11 сборка x64 работает через эмуляцию.
+
+**Вручную:** скачайте `termide-0.51.0-x86_64-pc-windows-msvc.zip` с [GitHub Releases](https://github.com/termide/termide/releases), распакуйте и запустите `termide.exe`.
+
+Сборки для Windows подписываются через SignPath Foundation: см. [Code signing policy](doc/ru/code-signing.md).
 
 Конфигурация, раскладки проектов и логи хранятся в `%APPDATA%\termide\`.
 
-Либо в **WSL/WSL2** используйте сборку Linux x86_64 (`termide-0.49.0-x86_64-unknown-linux-gnu.tar.gz`), как на любом Linux.
+Либо в **WSL/WSL2** используйте сборку Linux x86_64, как на любом Linux.
 
 </details>
 
@@ -214,8 +223,8 @@ Termide работает нативно на Windows 10+ через ConPTY. Дл
 
 ```bash
 # Только x86_64 (для ARM64 используйте tar.gz выше)
-wget https://github.com/termide/termide/releases/latest/download/termide_0.49.0-1_amd64.deb
-sudo dpkg -i termide_0.49.0-1_amd64.deb
+wget https://github.com/termide/termide/releases/download/0.51.0/termide_0.51.0-1_amd64.deb
+sudo apt install ./termide_0.51.0-1_amd64.deb
 ```
 
 </details>
@@ -227,8 +236,8 @@ sudo dpkg -i termide_0.49.0-1_amd64.deb
 
 ```bash
 # Только x86_64 (для ARM64 используйте tar.gz выше)
-wget https://github.com/termide/termide/releases/latest/download/termide-0.49.0-1.x86_64.rpm
-sudo rpm -i termide-0.49.0-1.x86_64.rpm
+wget https://github.com/termide/termide/releases/download/0.51.0/termide-0.51.0-1.x86_64.rpm
+sudo rpm -i termide-0.51.0-1.x86_64.rpm
 ```
 
 </details>
@@ -299,8 +308,8 @@ nix profile install github:termide/termide
 
 ```bash
 pkg install git openssh   # инструменты, которые вызывает termide (а также нужные LSP-серверы)
-wget https://github.com/termide/termide/releases/latest/download/termide-0.49.0-aarch64-unknown-linux-musl.tar.gz
-tar xzf termide-0.49.0-aarch64-unknown-linux-musl.tar.gz
+wget https://github.com/termide/termide/releases/download/0.51.0/termide-0.51.0-aarch64-unknown-linux-musl.tar.gz
+tar xzf termide-0.51.0-aarch64-unknown-linux-musl.tar.gz
 ./termide
 ```
 
@@ -360,8 +369,8 @@ cargo build --release
 Проще всего взять готовый tarball из релиза:
 
 ```bash
-wget https://github.com/termide/termide/releases/latest/download/termide-0.49.0-x86_64-unknown-linux-musl.tar.gz
-tar xzf termide-0.49.0-x86_64-unknown-linux-musl.tar.gz
+wget https://github.com/termide/termide/releases/download/0.51.0/termide-0.51.0-x86_64-unknown-linux-musl.tar.gz
+tar xzf termide-0.51.0-x86_64-unknown-linux-musl.tar.gz
 ./termide
 
 # Проверка полной статичности — нет разделяемых библиотек
@@ -400,7 +409,7 @@ termide [OPTIONS] [FILE]...
   --no-lsp             Отключить LSP-серверы
   -r, --restore        Начать в проекте прошлого запуска, а не в этом каталоге
   --no-restore         В этот раз начать только с проекта этого каталога
-  --config <PATH>      Использовать свой путь к файлу конфигурации
+  --config <PATH>      Использовать этот файл вместо глобального config.toml
   --diagnostics        Прогнать предполётную диагностику и выйти (без UI)
   -d, --detached       Запустить отсоединённый экземпляр, переживающий закрытие
                        терминала, и подключиться к нему (только Unix)
@@ -420,11 +429,17 @@ termide [OPTIONS] [FILE]...
                        Установить автодополнение для $SHELL или названной оболочки
   --prompt <PROMPT>    Выполнить одну задачу агента без UI, напечатать ответ
                        в stdout и выйти; `-` читает запрос из stdin
+  --recall <QUERY>     Искать в прежних сессиях агента, истории git и коде
+                       проекта, как инструмент агента recall, напечатать
+                       результаты и выйти; код выхода 1, если ничего не найдено
   --agent <NAME>       С --prompt: какое определение агента использовать
-  --output <FORMAT>    С --prompt: text (по умолчанию), json или stream-json
+  --output <FORMAT>    С --prompt: text (по умолчанию), json или stream-json;
+                       с --recall: text или json
   -h, --help           Показать справку
   -V, --version        Показать версию
 ```
+
+Опции от `--detached` до `--install-completions` есть только в Unix.
 
 Использование в качестве редактора:
 
@@ -437,11 +452,14 @@ export EDITOR=termide   # git commit, crontab -e, visudo, ...
 ### Быстрый старт
 
 После запуска Termide вы увидите раскладку, адаптивную по ширине:
-- **Широкие терминалы (>= 160 колонок):** Боковая панель (Git Status в стопке с Operations) + две панели файлового менеджера
-- **Обычные терминалы (< 160 колонок):** Боковая панель (Git Status, файловый менеджер и Operations в стопке) + панель файлового менеджера
+- **Меньше 100 колонок:** одна панель файлового менеджера
+- **100–139 колонок:** файловый менеджер + стопка шириной 40 колонок из второго файлового менеджера и Git Status
+- **140–199 колонок:** файловый менеджер + файловый менеджер шириной 40 колонок + стопка шириной 40 колонок из Git Status и Outline
+- **200 колонок и шире:** два файловых менеджера, делящих ширину, + стопка шириной 40 колонок из Git Status и Outline
+- Git Status появляется только внутри git-репозитория
 - Меню-бар сверху, статус-бар снизу
 
-Панели в стопке делят колонку с настраиваемой высотой каждой. `Alt+F11` переключает пресет «полноэкранная текущая панель» (одна панель занимает всю высоту колонки, остальные сворачиваются в строку заголовка); `Ctrl+Alt+=` / `Ctrl+Alt+-` увеличивают / уменьшают фокусную панель на 3 строки.
+Панели в стопке делят колонку с настраиваемой высотой каждой. `Alt+F11` переключает пресет «полноэкранная текущая панель» (одна панель занимает всю высоту колонки, остальные сворачиваются в строку заголовка); `Alt+Shift+=` / `Alt+Shift+-` увеличивают / уменьшают фокусную панель на 1 строку.
 
 Используйте `Alt+←/→` для переключения групп панелей, `Alt+↑/↓` для навигации внутри группы, `Alt+M` для открытия меню.
 
@@ -462,7 +480,7 @@ export EDITOR=termide   # git commit, crontab -e, visudo, ...
 - **Открыть:** `Alt+F` Файлы · `Alt+T` Терминал · `Alt+E` Редактор · `Alt+G` Git · `Alt+P` Настройки
 - **Файлы и просмотрщики:** `F3` предпросмотр (markdown / диаграмма / hex / изображение) · `Ctrl+E` переключение предпросмотр ↔ исходник · `Ctrl+F` поиск · `Ctrl+R` перечитать с диска · `Ctrl+S` сохранить
 
-📖 Полный справочник по панелям (файловый менеджер, редактор, git, просмотрщики): **[doc/ru/keybindings.md](doc/ru/keybindings.md)**.
+📖 Клавиши каждой панели описаны на её странице: [файловый менеджер](doc/ru/file-manager.md), [редактор](doc/ru/editor.md), [терминал](doc/ru/terminal.md), [git-панели и общие клавиши окна](doc/ru/ui.md), просмотрщики [markdown](doc/ru/markdown.md) и [HTML](doc/ru/html.md), [агент](doc/ru/agent.md); переназначение и совместимость с терминалами: [doc/ru/keybindings.md](doc/ru/keybindings.md).
 
 ## Конфигурация
 
@@ -473,7 +491,9 @@ Termide следует [спецификации XDG Base Directory](https://spe
 - macOS: `~/Library/Application Support/termide/config.toml`
 - Windows: `%APPDATA%\termide\config.toml`
 
-Проект может переопределить любую настройку в `<проект>/.termide/config.toml`.
+Проект может переопределить большинство настроек в `<проект>/.termide/config.toml`;
+запускаемые программы, куда пишутся файлы и отправляются ключи, и права агента
+задаются только глобально ([Окно настроек](doc/ru/ui.md#модал-настроек-settings)).
 Настройка с неверным типом или значением игнорируется по отдельности, и об этом
 пишется в Журнал; остальной файл продолжает действовать. Следующее сохранение из
 настроек перезапишет файл уже без проигнорированной настройки, поэтому перед этим
@@ -485,7 +505,7 @@ Termide следует [спецификации XDG Base Directory](https://spe
 - macOS: `~/Library/Application Support/termide/projects/`
 - Windows: `%APPDATA%\termide\projects\`
 
-**Расположение файла логов:** каждый запуск пишет свой `session-<date>-<time>.log`
+**Расположение файла логов:** каждый запуск пишет свой `logs/<date>-<time>.log`
 в каталог проекта внутри расположения данных проектов, указанного выше; логи
 старше 24 часов удаляются. `logging.file_path` заменяет это одним фиксированным
 файлом.
@@ -502,12 +522,11 @@ Termide следует [спецификации XDG Base Directory](https://spe
 theme = "windows-xp"
 language = "auto"  # auto, bn, de, en, es, fr, hi, id, ja, ko, pt, ru, th, tr, vi, zh
 vim_mode = false
-project_retention_days = 30
 bell_on_operation_complete = true
 icon_mode = "auto"  # auto, emoji, unicode
 always_detachable = false  # экземпляр переживает закрытие терминала (Unix)
 restore_projects = true  # открывать проекты прошлого запуска при старте
-resource_monitor_interval = 1000
+resource_monitor_interval = 2000
 
 [editor]
 tab_size = 4
@@ -608,7 +627,7 @@ Issues и pull requests приветствуются. Один раз на кл�
 ## Благодарности
 
 Построено на:
-- [ratatui](https://github.com/ratatui-org/ratatui) - Фреймворк терминального UI
+- [ratatui](https://github.com/ratatui/ratatui) - Фреймворк терминального UI
 - [crossterm](https://github.com/crossterm-rs/crossterm) - Кроссплатформенная работа с терминалом
 - [portable-pty](https://github.com/wez/wezterm/tree/main/pty) - Реализация PTY
 - [tree-sitter](https://github.com/tree-sitter/tree-sitter) - Подсветка синтаксиса
@@ -618,6 +637,7 @@ Issues и pull requests приветствуются. Один раз на кл�
 - [suppaftp](https://github.com/veeso/suppaftp) - FTP / FTPS
 - [rustls](https://github.com/rustls/rustls) - TLS без OpenSSL
 - [SQLx](https://github.com/launchbadge/sqlx) - Доступ к SQLite, PostgreSQL и MySQL
-- [RustCrypto](https://github.com/RustCrypto) - Argon2 и ChaCha20-Poly1305 для хранилища паролей
+- [RustCrypto](https://github.com/RustCrypto) - Argon2 и XChaCha20-Poly1305 для хранилища паролей
+- [x25519-dalek](https://github.com/dalek-cryptography/curve25519-dalek) - обмен ключами X25519 для хранилища паролей
 - [nucleo](https://github.com/helix-editor/nucleo) - Нечёткий поиск
 - [pulldown-cmark](https://github.com/pulldown-cmark/pulldown-cmark) и [html5ever](https://github.com/servo/html5ever) - Разбор Markdown и HTML

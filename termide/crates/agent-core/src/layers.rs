@@ -7,7 +7,7 @@
 //! entries (agents, skills, prompts) is the union of all roots, a name from a
 //! higher root hiding the same name below.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 
 use serde::Deserialize;
@@ -26,7 +26,6 @@ use crate::permissions::Mode;
 use crate::plan::{PlanPrompt, SEED_PLAN};
 use crate::recall::{RecallPrompt, SEED_RECALL};
 use crate::refusals::{Refusals, SEED_PERMISSIONS};
-use crate::tool::{canonical_tool_name, LEGACY_SHELL_TOOL, SHELL_TOOL};
 use crate::tool_text::{is_known_tool_name, ToolText, SEED_TOOLS, TOOLS_DIR};
 
 /// The `ai` directory inside the configuration directory.
@@ -388,6 +387,11 @@ fn dot_new(path: &Path) -> PathBuf {
 ///   default written beside it as `<file>.new` for the user to merge;
 /// - otherwise untouched.
 ///
+/// A file termide has retired ([`RETIRED_ASSETS`], such as the text of a
+/// removed tool) is deleted while it is as termide wrote it and left when
+/// edited; either way `.seeds.toml` forgets it. Any other entry there, such
+/// as one a newer termide sharing the configuration recorded, is kept.
+///
 /// Safe to call on every start.
 pub fn ensure_global_layout(global: &Path) -> std::io::Result<()> {
     for dir in [
@@ -417,9 +421,6 @@ pub fn ensure_global_layout(global: &Path) -> std::io::Result<()> {
         }),
     };
     let mut manifest_changed = move_legacy_default_template(global, &mut manifest)?;
-    manifest_changed |= move_legacy_tool_text(global, &mut manifest)?;
-    crate::retired_tools::rewrite_global(global);
-    rewrite_session_logs_once(global);
 
     for (relative, seed) in shipped_assets() {
         let path = global.join(&relative);
@@ -455,6 +456,7 @@ pub fn ensure_global_layout(global: &Path) -> std::io::Result<()> {
             manifest_changed = true;
         }
     }
+    manifest_changed |= retire_unshipped_assets(global, &mut manifest);
 
     if manifest_changed {
         let written = toml::to_string(&manifest)
@@ -468,6 +470,61 @@ pub fn ensure_global_layout(global: &Path) -> std::io::Result<()> {
         }
     }
     Ok(())
+}
+
+/// Shipped assets an earlier termide seeded and this one no longer ships, as
+/// paths relative to the `ai` directory. Only these are retired: a manifest
+/// entry this binary does not know may be a file a newer termide sharing the
+/// configuration ships, and deleting it would have the two undo each other on
+/// every start. Add a path here when an asset is removed; never one that is
+/// still shipped.
+const RETIRED_ASSETS: &[&str] = &[
+    // Renamed `shell` (0.49.0).
+    "tools/bash.md",
+    // Replaced by `start_session`.
+    "tools/task.md",
+    "tools/fork.md",
+    // Renamed `sessions`.
+    "tools/agents.md",
+];
+
+/// Forget the [`RETIRED_ASSETS`] `manifest` records. A file still as termide
+/// wrote it is deleted, with a `.new` sidecar still holding that version; one
+/// the user edited stays theirs. Entries not on that list are left alone.
+/// Returns whether `manifest` changed.
+fn retire_unshipped_assets(global: &Path, manifest: &mut BTreeMap<String, String>) -> bool {
+    let shipped: BTreeSet<String> = shipped_assets().into_iter().map(|(rel, _)| rel).collect();
+    let retired: Vec<(&str, String)> = RETIRED_ASSETS
+        .iter()
+        .filter(|relative| !shipped.contains(**relative))
+        .filter_map(|relative| Some((*relative, manifest.get(*relative)?.clone())))
+        .collect();
+    let mut changed = false;
+    for (relative, last) in retired {
+        // Joined from the list above, never from the manifest's own keys.
+        let path = global.join(relative);
+        let untouched = |path: &Path| match std::fs::read_to_string(path) {
+            Ok(current) => Some(seed_hash(&current) == last),
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => Some(false),
+            // Unreadable: decide on a later start.
+            Err(_) => None,
+        };
+        let Some(remove) = untouched(&path) else {
+            continue;
+        };
+        if remove {
+            if let Err(error) = std::fs::remove_file(&path) {
+                log::warn!("Could not remove {}: {error}", path.display());
+                continue;
+            }
+        }
+        if untouched(&dot_new(&path)) == Some(true) {
+            let _ = std::fs::remove_file(dot_new(&path));
+        }
+        manifest.remove(relative);
+        changed = true;
+    }
+    changed
 }
 
 /// Move a default agent template kept as `ai/AGENTS.md` into its `AGENT.md`,
@@ -492,59 +549,6 @@ fn move_legacy_default_template(
     }
     if let Some(hash) = manifest.remove(LEGACY_DEFAULT_TEMPLATE) {
         manifest.insert(DEFAULT_AGENT_FILE.to_string(), hash);
-    }
-    Ok(true)
-}
-
-/// Rewrite the shell tool's old name out of the session logs under `global`,
-/// on a thread of its own, once per process. Transitional, as
-/// [`move_legacy_tool_text`] is.
-fn rewrite_session_logs_once(global: &Path) {
-    static STARTED: std::sync::Once = std::sync::Once::new();
-    let sessions = global.join(SESSIONS_DIR);
-    STARTED.call_once(|| {
-        let spawned = std::thread::Builder::new()
-            .name("rename-shell-tool".into())
-            .spawn(move || crate::retired_tools::rewrite_session_logs(&sessions));
-        if let Err(error) = spawned {
-            log::warn!("cannot start the session log rewrite: {error}");
-        }
-    });
-}
-
-/// Carry the shell tool's texts over from `tools/bash.md`, its name before the
-/// rename, to `tools/shell.md`. An untouched copy is dropped, so the new seed
-/// is written in its place; an edited one is moved with its seed record, so it
-/// stays in effect and the new default lands beside it as `.new`. Whether
-/// anything changed. Transitional: it ships for one release after the rename.
-fn move_legacy_tool_text(
-    global: &Path,
-    manifest: &mut BTreeMap<String, String>,
-) -> std::io::Result<bool> {
-    let tools = global.join(TOOLS_DIR);
-    let legacy_key = format!("{TOOLS_DIR}/{LEGACY_SHELL_TOOL}.md");
-    let current_key = format!("{TOOLS_DIR}/{SHELL_TOOL}.md");
-    let legacy = tools.join(format!("{LEGACY_SHELL_TOOL}.md"));
-    let current = tools.join(format!("{SHELL_TOOL}.md"));
-    let stale_new = dot_new(&legacy);
-    if stale_new.is_file() {
-        std::fs::remove_file(&stale_new)?;
-    }
-    let recorded = manifest.remove(&legacy_key);
-    if !legacy.is_file() || current.exists() {
-        return Ok(recorded.is_some());
-    }
-    let text = std::fs::read_to_string(&legacy).ok();
-    let untouched = text
-        .as_deref()
-        .is_some_and(|text| recorded.as_deref() == Some(seed_hash(text).as_str()));
-    if untouched {
-        std::fs::remove_file(&legacy)?;
-    } else {
-        std::fs::rename(&legacy, &current)?;
-        if let Some(hash) = recorded {
-            manifest.insert(current_key, hash);
-        }
     }
     Ok(true)
 }
@@ -614,7 +618,7 @@ pub enum DefinitionProblem {
 /// the default.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct AgentSpec {
-    /// One line for the agent picker and the `task` tool: `description`.
+    /// One line for the agent picker and the `start_session` tool: `description`.
     pub description: String,
     /// What the panel's header shows in place of `🤖`: `icon`.
     pub icon: Option<String>,
@@ -656,12 +660,7 @@ impl AgentSpec {
             >::new(value));
             parsed.map_err(|error| warn("mode", &error)).ok()
         });
-        let tools = text("tools").map(|value| {
-            tool_list(value)
-                .iter()
-                .map(|tool| canonical_tool_name(tool).to_string())
-                .collect()
-        });
+        let tools = text("tools").map(tool_list);
         let max_turns = text("max_turns").and_then(|value| match value.parse::<usize>() {
             Ok(0) => {
                 warn("max_turns", &"it must be at least 1");
@@ -1668,7 +1667,7 @@ mod tests {
              mode: accept-edits\ntools: read, shell\nmax_turns: 120\n---\n\
              You review.\n\n{{tools}}\n",
         );
-        write("bracketed", "---\ntools: [\"read\", 'bash']\n---\n");
+        write("bracketed", "---\ntools: [\"read\", 'shell']\n---\n");
         write("toolless", "---\ntools: []\n---\n");
         // A field that does not parse is dropped; the others still count.
         write(
@@ -1710,7 +1709,6 @@ mod tests {
             dirs.soul("review").as_deref(),
             Some("You review.\n\n{{tools}}\n")
         );
-        // `bracketed` names the shell tool as it was called before the rename.
         assert_eq!(dirs.spec("bracketed").tools, read_shell);
         assert_eq!(dirs.spec("toolless").tools, Some(Vec::new()));
         let broken = dirs.spec("broken");
@@ -1957,41 +1955,90 @@ mod tests {
         assert_eq!(dirs.soul("other").as_deref(), Some(""));
     }
 
+    /// The text of a tool termide no longer ships goes when it is as termide
+    /// wrote it, and stays when the user edited it; either way it is no
+    /// longer recorded.
     #[test]
-    fn the_shell_tools_texts_move_over_from_its_old_name() {
-        let old_seed = "---\nsnippet: run\n---\nRun a bash command.\n";
-        let layout = |legacy: &str| {
-            let tmp = tempfile::tempdir().unwrap();
-            let global = tmp.path().join("ai");
-            let tools = global.join(TOOLS_DIR);
-            std::fs::create_dir_all(&tools).unwrap();
-            std::fs::write(tools.join("bash.md"), legacy).unwrap();
-            std::fs::write(tools.join("bash.md.new"), old_seed).unwrap();
-            std::fs::write(
-                global.join(SEEDS_MANIFEST),
-                format!("\"tools/bash.md\" = \"{}\"\n", seed_hash(old_seed)),
-            )
-            .unwrap();
-            ensure_global_layout(&global).unwrap();
-            let manifest = std::fs::read_to_string(global.join(SEEDS_MANIFEST)).unwrap();
-            assert!(!manifest.contains("tools/bash.md"), "{manifest}");
-            assert!(!tools.join("bash.md").exists());
-            assert!(!tools.join("bash.md.new").exists());
-            (tmp, tools)
-        };
+    fn assets_no_longer_shipped_go_unless_edited() {
+        let tmp = tempfile::tempdir().unwrap();
+        let global = tmp.path().join("ai");
+        ensure_global_layout(&global).unwrap();
+        let tools = global.join(TOOLS_DIR);
+        let old = "---\nsnippet: old\n---\nA tool since removed.\n";
+        std::fs::write(tools.join("task.md"), old).unwrap();
+        std::fs::write(dot_new(&tools.join("task.md")), old).unwrap();
+        std::fs::write(tools.join("fork.md"), "Mine.\n").unwrap();
+        std::fs::write(dot_new(&tools.join("fork.md")), old).unwrap();
+        let manifest = global.join(SEEDS_MANIFEST);
+        let mut text = std::fs::read_to_string(&manifest).unwrap();
+        for name in ["task", "fork", "agents"] {
+            text.push_str(&format!("\"tools/{name}.md\" = \"{}\"\n", seed_hash(old)));
+        }
+        std::fs::write(&manifest, text).unwrap();
 
-        // Untouched: the new seed takes its place.
-        let (_tmp, tools) = layout(old_seed);
-        let shipped = ToolText::seed(SHELL_TOOL);
-        let text = std::fs::read_to_string(tools.join("shell.md")).unwrap();
-        assert_eq!(&ToolText::from_file(&text), shipped);
-        assert!(!tools.join("shell.md.new").exists());
+        ensure_global_layout(&global).unwrap();
+        assert!(!tools.join("task.md").exists());
+        assert!(!dot_new(&tools.join("task.md")).exists());
+        assert_eq!(
+            std::fs::read_to_string(tools.join("fork.md")).unwrap(),
+            "Mine.\n"
+        );
+        assert!(!dot_new(&tools.join("fork.md")).exists());
+        let text = std::fs::read_to_string(&manifest).unwrap();
+        for name in ["task", "fork", "agents"] {
+            assert!(!text.contains(&format!("tools/{name}.md")), "{name}");
+        }
+        // What is still shipped stays.
+        assert!(tools.join("start_session.md").exists());
+        assert!(text.contains("tools/start_session.md"));
+    }
 
-        // Edited: the user's text moves and stays; the new seed lands beside it.
-        let (_tmp, tools) = layout("---\n---\nMine.\n");
-        let text = std::fs::read_to_string(tools.join("shell.md")).unwrap();
-        assert_eq!(text, "---\n---\nMine.\n");
-        assert!(tools.join("shell.md.new").exists());
+    /// A file a newer termide sharing the configuration recorded is not this
+    /// one's to retire, however untouched: removing it would have the two
+    /// delete and rewrite it on every start.
+    #[test]
+    fn an_unknown_recorded_asset_is_left_alone() {
+        let tmp = tempfile::tempdir().unwrap();
+        let global = tmp.path().join("ai");
+        ensure_global_layout(&global).unwrap();
+        let tools = global.join(TOOLS_DIR);
+        let newer = "A tool of a newer termide.\n";
+        std::fs::write(tools.join("future_tool.md"), newer).unwrap();
+        // Nor is a key reaching outside `ai` ever joined to it.
+        let outside = tmp.path().join("outside.md");
+        std::fs::write(&outside, newer).unwrap();
+        let manifest = global.join(SEEDS_MANIFEST);
+        let mut text = std::fs::read_to_string(&manifest).unwrap();
+        for name in ["tools/future_tool.md", "../outside.md"] {
+            text.push_str(&format!("\"{name}\" = \"{}\"\n", seed_hash(newer)));
+        }
+        std::fs::write(&manifest, text).unwrap();
+
+        ensure_global_layout(&global).unwrap();
+        assert_eq!(
+            std::fs::read_to_string(tools.join("future_tool.md")).unwrap(),
+            newer
+        );
+        assert!(outside.exists());
+        let text = std::fs::read_to_string(&manifest).unwrap();
+        assert!(text.contains("tools/future_tool.md"));
+        assert!(text.contains("../outside.md"));
+    }
+
+    /// The retired list names plain relative paths inside `ai`, none of them
+    /// still shipped, so retiring cannot reach outside it or fight a seed.
+    #[test]
+    fn retired_assets_are_relative_and_not_shipped() {
+        let shipped: BTreeSet<String> = shipped_assets().into_iter().map(|(rel, _)| rel).collect();
+        for relative in RETIRED_ASSETS {
+            assert!(!shipped.contains(*relative), "{relative} is still shipped");
+            assert!(
+                Path::new(relative)
+                    .components()
+                    .all(|c| matches!(c, std::path::Component::Normal(_))),
+                "{relative}"
+            );
+        }
     }
 
     /// A seed file that exists but cannot be read as text is the user's; it

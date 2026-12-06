@@ -22,10 +22,15 @@ never claims more than half of the column — beyond that the cards
 scroll. Resizing it by hand (`Alt+Shift+=` / `Alt+Shift+-`, or dragging
 its border) switches it to an ordinary fixed height until it is closed.
 
-Closing follows the standard panel rules (`Alt+X`, `F10`, or `Esc`
+Closing follows the standard panel rules (`Alt+W`, `Alt+X`, `F10`, or `Esc`
 when nothing is selected). With an operation highlighted, `Esc`
 cancels that operation instead of closing the panel — see the
 keybindings below.
+
+When a file operation, or a git push or pull, finishes, termide rings
+the terminal bell. `bell_on_operation_complete = false` under
+`[general]` (**General → Bell on operation complete** in the settings)
+silences it; it is on by default.
 
 ## Keybindings
 
@@ -35,6 +40,9 @@ keybindings below.
 | `Home` / `End` (or `g` / `G`)  | Jump to the first / last operation                |
 | `Space`                        | Pause or resume the selected operation            |
 | `Esc` / `Delete` / `Backspace` | Cancel the selected operation (asks to confirm)   |
+| Mouse wheel                    | Scroll the cards when they do not all fit         |
+
+`k` / `j` and `g` / `G` work with `vim_mode` on only.
 
 Cancelling an operation always asks for confirmation first,
 regardless of which key (or the popup menu) triggers it. `Esc` only
@@ -76,6 +84,10 @@ Choosing **Yes** (default) issues a remote delete of the in-flight
 file. **No** leaves it on the server, so you can pick up the transfer
 later — for example by re-running the same copy and letting your
 server-side resume mechanism handle the seek.
+
+An SFTP upload asks nothing: it writes a hidden file beside the target,
+removes it itself when cancelled, and leaves the file it would have
+replaced as it was.
 
 ### Local / remote batch
 

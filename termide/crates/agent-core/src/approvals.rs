@@ -11,8 +11,11 @@
 //! launch: the notice carries the one of the launch it describes, and an
 //! approval is kept only while the configuration read at that moment still
 //! has it, so a file changed between the two is not approved unseen.
+//!
+//! Beside them are the workspaces trusted with a language server that builds
+//! them and so runs their code (rust-analyzer): kept by their root.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 
 use serde::{Deserialize, Serialize};
@@ -28,7 +31,13 @@ struct Approved {
     hooks: BTreeMap<String, String>,
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     commands: BTreeMap<String, String>,
+    #[serde(default, skip_serializing_if = "BTreeSet::is_empty")]
+    workspaces: BTreeSet<String>,
 }
+
+/// The table of the project's grants file the approvals are kept under,
+/// beside its "allow always" rules (`[ai.permissions]`).
+const SECTION: &str = "approved";
 
 /// The approvals of one project, kept in `path`. Without a path nothing is
 /// approved and nothing can be.
@@ -47,13 +56,18 @@ impl Approvals {
         let Some(path) = &self.path else {
             return Approved::default();
         };
-        match std::fs::read_to_string(path) {
-            Ok(text) => toml::from_str(&text).unwrap_or_else(|e| {
+        let Ok(text) = std::fs::read_to_string(path) else {
+            return Approved::default();
+        };
+        toml::from_str::<toml::Table>(&text)
+            .and_then(|mut file| match file.remove(SECTION) {
+                Some(section) => section.try_into(),
+                None => Ok(Approved::default()),
+            })
+            .unwrap_or_else(|e| {
                 log::warn!("ignoring {}: {e}", path.display());
                 Approved::default()
-            }),
-            Err(_) => Approved::default(),
-        }
+            })
     }
 
     fn write(&self, approved: &Approved) -> Result<(), String> {
@@ -138,6 +152,29 @@ impl Approvals {
         self.write(&approved)
     }
 
+    /// Whether the workspace rooted at `root` is trusted with a language
+    /// server that builds it, running its code.
+    #[must_use]
+    pub fn workspace_trusted(&self, root: &Path) -> bool {
+        self.read()
+            .workspaces
+            .contains(root.to_string_lossy().as_ref())
+    }
+
+    /// Trust the workspace rooted at `root` with a language server that
+    /// builds it.
+    ///
+    /// # Errors
+    ///
+    /// When the approval cannot be kept.
+    pub fn trust_workspace(&self, root: &Path) -> Result<(), String> {
+        let mut approved = self.read();
+        approved
+            .workspaces
+            .insert(root.to_string_lossy().into_owned());
+        self.write(&approved)
+    }
+
     /// Hold back every server a project brings that is not approved as it
     /// is configured now.
     pub fn withhold_mcp(&self, servers: &mut BTreeMap<String, McpServerConfig>) {
@@ -180,7 +217,17 @@ fn write_file(path: &Path, approved: &Approved) -> Result<(), String> {
         std::fs::create_dir_all(dir)
             .map_err(|e| format!("cannot create {}: {e}", dir.display()))?;
     }
-    let text = toml::to_string(approved).map_err(|e| e.to_string())?;
+    // The file holds the project's other grants too: only the section is
+    // replaced. A file that does not parse is not written over.
+    let mut file = match std::fs::read_to_string(path) {
+        Ok(text) => toml::from_str::<toml::Table>(&text)
+            .map_err(|e| format!("cannot read {}: {e}", path.display()))?,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => toml::Table::new(),
+        Err(e) => return Err(format!("cannot read {}: {e}", path.display())),
+    };
+    let section = toml::Value::try_from(approved).map_err(|e| e.to_string())?;
+    file.insert(SECTION.to_string(), section);
+    let text = toml::to_string(&file).map_err(|e| e.to_string())?;
     std::fs::write(path, text).map_err(|e| format!("cannot write {}: {e}", path.display()))
 }
 
@@ -268,6 +315,19 @@ mod tests {
     }
 
     #[test]
+    fn a_workspace_is_trusted_by_its_root() {
+        let dir = tempfile::tempdir().unwrap();
+        let approvals = Approvals::new(Some(dir.path().join("trust.toml")));
+        let root = Path::new("/src/app");
+        assert!(!approvals.workspace_trusted(root));
+        approvals.trust_workspace(root).unwrap();
+        assert!(approvals.workspace_trusted(root));
+        assert!(!approvals.workspace_trusted(Path::new("/src/app/crates/inner")));
+        assert!(!approvals.workspace_trusted(Path::new("/src")));
+        assert!(!Approvals::default().workspace_trusted(root));
+    }
+
+    #[test]
     fn without_a_place_nothing_is_approved() {
         let approvals = Approvals::default();
         assert!(!approvals.mcp_approved("p", &server("x")));
@@ -314,5 +374,31 @@ mod tests {
             .approve_hook("check", &hook, &hook.fingerprint())
             .unwrap());
         assert!(approvals.hook_approved("check", &hook));
+    }
+
+    /// The approvals share the project's grants file with its "allow
+    /// always" rules: writing them keeps the rules, and the rules do not
+    /// read as approvals.
+    #[test]
+    fn approvals_keep_the_rules_beside_them() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("trust.toml");
+        let rules = "[ai.permissions.shell]\n\"ls *\" = \"allow\"\n";
+        std::fs::write(&path, rules).unwrap();
+        let approvals = Approvals::new(Some(path.clone()));
+        let mut servers = BTreeMap::from([("p".to_string(), server("npx"))]);
+        approvals.withhold_mcp(&mut servers);
+        assert!(servers["p"].withheld);
+
+        let shown = servers["p"].fingerprint();
+        assert!(approvals.approve_mcp("p", &servers["p"], &shown).unwrap());
+        let file: toml::Table = toml::from_str(&std::fs::read_to_string(&path).unwrap()).unwrap();
+        assert_eq!(
+            file["ai"]["permissions"]["shell"]["ls *"].as_str(),
+            Some("allow")
+        );
+        assert!(file["approved"]["mcp"].get("p").is_some());
+        approvals.withhold_mcp(&mut servers);
+        assert!(!servers["p"].withheld);
     }
 }

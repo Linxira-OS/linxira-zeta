@@ -2,6 +2,7 @@ use std::fs;
 use std::sync::mpsc;
 
 use super::{utils, FileManager};
+use termide_core::{SegmentKind, StatusSegment};
 use termide_modal::{ActionButton, ActiveModal};
 use termide_state::{DirSizeResult, PendingAction};
 use termide_ui::system_monitor::DiskSpaceInfo;
@@ -20,9 +21,103 @@ pub struct FileInfo {
     pub target_is_dir: bool,
 }
 
+/// What the status bar reads of a local file from the file system.
+#[derive(Clone, Debug)]
+pub(crate) struct LocalInfo {
+    file_type: &'static str,
+    symlink_target: Option<String>,
+    /// Whether the effective target is a directory (follows symlinks)
+    target_is_dir: bool,
+    /// A file's size in bytes; `None` for a directory.
+    file_size: Option<u64>,
+    owner: String,
+    group: String,
+    mode: String,
+}
+
+impl LocalInfo {
+    /// Read `path`'s entry, following a symlink for size, owner and mode;
+    /// `None` when it cannot be read.
+    fn read(path: &std::path::Path) -> Option<Self> {
+        let symlink_metadata = fs::symlink_metadata(path).ok()?;
+
+        let file_type = if symlink_metadata.is_dir() {
+            "Directory"
+        } else if symlink_metadata.is_symlink() {
+            "Symlink"
+        } else {
+            "File"
+        };
+
+        let symlink_target = if symlink_metadata.is_symlink() {
+            fs::read_link(path)
+                .ok()
+                .map(|p| termide_core::util::shorten_home_path(&p.display().to_string()))
+        } else {
+            None
+        };
+
+        // For size/owner/group/mode, follow the symlink
+        let metadata = fs::metadata(path).unwrap_or(symlink_metadata);
+        let target_is_dir = metadata.is_dir();
+        let file_size = (!target_is_dir).then_some(metadata.len());
+
+        #[cfg(unix)]
+        let (owner, group, mode) = {
+            use std::os::unix::fs::MetadataExt;
+            (
+                utils::get_user_name(metadata.uid()),
+                utils::get_group_name(metadata.gid()),
+                format!("{:04o}", metadata.mode() & 0o7777),
+            )
+        };
+
+        #[cfg(not(unix))]
+        let (owner, group, mode) = {
+            let owner = std::env::var("USERNAME").unwrap_or_else(|_| "owner".to_string());
+            let mode = if metadata.permissions().readonly() {
+                "0444".to_string()
+            } else {
+                "0644".to_string()
+            };
+            (owner, String::new(), mode)
+        };
+
+        Some(Self {
+            file_type,
+            symlink_target,
+            target_is_dir,
+            file_size,
+            owner,
+            group,
+            mode,
+        })
+    }
+}
+
 impl FileManager {
+    /// What the status bar shows of the local `path`, read once while the
+    /// cursor stays on it and the listing is not read again.
+    fn local_info(&self, path: &std::path::Path) -> Option<LocalInfo> {
+        let mut memo = self.local_info_memo.borrow_mut();
+        match &*memo {
+            Some((memo_path, info)) if memo_path == path => info.clone(),
+            _ => {
+                let info = LocalInfo::read(path);
+                *memo = Some((path.to_path_buf(), info.clone()));
+                info
+            }
+        }
+    }
+
+    /// Forget what the status bar read of files, for a listing read again.
+    pub(crate) fn forget_file_info_memo(&self) {
+        self.local_info_memo.borrow_mut().take();
+        self.dir_item_count_memo.borrow_mut().take();
+    }
+
     /// Get information about the currently selected file
-    pub fn get_current_file_info(&mut self) -> Option<FileInfo> {
+    pub fn get_current_file_info(&self) -> Option<FileInfo> {
         let te = self.entry_under_cursor()?;
         let entry = &te.file_entry;
 
@@ -89,60 +184,16 @@ impl FileManager {
             te.full_path.clone()
         };
 
-        let symlink_metadata = fs::symlink_metadata(&file_path).ok()?;
+        let LocalInfo {
+            file_type,
+            symlink_target,
+            target_is_dir,
+            file_size,
+            owner,
+            group,
+            mode,
+        } = self.local_info(&file_path)?;
 
-        let file_type = if symlink_metadata.is_dir() {
-            "Directory"
-        } else if symlink_metadata.is_symlink() {
-            "Symlink"
-        } else {
-            "File"
-        };
-
-        let symlink_target = if symlink_metadata.is_symlink() {
-            fs::read_link(&file_path)
-                .ok()
-                .map(|p| termide_core::util::shorten_home_path(&p.display().to_string()))
-        } else {
-            None
-        };
-
-        // For size/owner/group/mode, follow the symlink
-        let metadata = fs::metadata(&file_path).unwrap_or(symlink_metadata);
-
-        let target_is_dir = metadata.is_dir();
-
-        // Files: formatted byte size. Directories: computed further below
-        // (recursive size from the shared cache + immediate child count).
-        let file_size = if target_is_dir {
-            None
-        } else {
-            Some(utils::format_size(metadata.len()))
-        };
-
-        #[cfg(unix)]
-        let (owner, group, mode) = {
-            use std::os::unix::fs::MetadataExt;
-            (
-                utils::get_user_name(metadata.uid()),
-                utils::get_group_name(metadata.gid()),
-                format!("{:04o}", metadata.mode() & 0o7777),
-            )
-        };
-
-        #[cfg(not(unix))]
-        let (owner, group, mode) = {
-            let owner = std::env::var("USERNAME").unwrap_or_else(|_| "owner".to_string());
-            let mode = if metadata.permissions().readonly() {
-                "0444".to_string()
-            } else {
-                "0644".to_string()
-            };
-            (owner, String::new(), mode)
-        };
-
-        // Capture the name before touching `self` mutably below (this is the
-        // last read through the `te`/`entry` borrow).
         let name = entry.name.clone();
 
         // Size string. Files: the plain byte size. Directories: the recursive
@@ -150,13 +201,14 @@ impl FileManager {
         // populates; `…` until known) plus the immediate, non-recursive child
         // count in parentheses — matching the info modal, e.g. "3.0 KB (5 items)".
         let size = if target_is_dir {
-            let count = match &self.dir_item_count_memo {
-                // Memoized by path so repeated redraws on the same folder don't
-                // re-read the directory.
+            // Memoized by path so repeated redraws on the same folder don't
+            // re-read the directory.
+            let mut memo = self.dir_item_count_memo.borrow_mut();
+            let count = match &*memo {
                 Some((p, n)) if *p == file_path => *n,
                 _ => {
                     let n = fs::read_dir(&file_path).map(|rd| rd.count()).unwrap_or(0);
-                    self.dir_item_count_memo = Some((file_path.clone(), n));
+                    *memo = Some((file_path.clone(), n));
                     n
                 }
             };
@@ -168,7 +220,7 @@ impl FileManager {
             };
             format!("{} ({})", size_part, t.file_info_items(count))
         } else {
-            file_size.unwrap_or_default()
+            file_size.map(utils::format_size).unwrap_or_default()
         };
 
         Some(FileInfo {
@@ -181,6 +233,16 @@ impl FileManager {
             symlink_target,
             target_is_dir,
         })
+    }
+
+    /// The status bar for the file under the cursor:
+    /// ` Dir:/File: name [→ target] | Mod: 0755 | Owner: user:group | Size: … [| Selected: N]`.
+    /// Empty when there is no such file, leaving the bar to status messages.
+    pub(crate) fn status_bar_segments(&self) -> Vec<StatusSegment> {
+        let Some(info) = self.get_current_file_info() else {
+            return Vec::new();
+        };
+        file_info_segments(info, self.get_selected_count())
     }
 
     /// Show file/directory information (Space)
@@ -307,6 +369,7 @@ impl FileManager {
             let (owner, group, file_mode, perm_access) = {
                 use std::os::unix::fs::MetadataExt;
                 use termide_modal::PermAccess;
+                // SAFETY: geteuid(2) takes nothing and cannot fail.
                 let euid = unsafe { libc::geteuid() };
                 let file_uid = metadata.uid();
                 let access = if euid == 0 {
@@ -551,5 +614,92 @@ impl FileManager {
             return None;
         }
         termide_system_monitor::get_disk_space_info(&self.current_path)
+    }
+}
+
+/// [`FileManager::status_bar_segments`] for `info` and `selected` items.
+fn file_info_segments(info: FileInfo, selected: usize) -> Vec<StatusSegment> {
+    let t = termide_i18n::t();
+    let label = |text: String| StatusSegment::new(text, SegmentKind::Label);
+    let value = |text: String| StatusSegment::new(text, SegmentKind::Active);
+    let field = |name: &str| label(format!("{}{} ", t.ui_hint_separator(), name));
+
+    let is_dir =
+        info.file_type == "Directory" || (info.file_type == "Symlink" && info.target_is_dir);
+    let kind = if is_dir {
+        t.status_dir()
+    } else {
+        t.status_file()
+    };
+    let mut segments = vec![label(format!(" {kind} ")), value(info.name)];
+    if let Some(target) = info.symlink_target {
+        segments.extend([label(" → ".to_string()), value(target)]);
+    }
+    segments.extend([
+        field(t.status_mod()),
+        value(info.mode),
+        field(t.status_owner()),
+        value(format!("{}:{}", info.owner, info.group)),
+        // Files: byte size. Directories: "<recursive size> (N items)", as in
+        // the info modal.
+        field(t.status_size()),
+        value(info.size),
+    ]);
+    if selected > 0 {
+        segments.extend([
+            field(t.status_selected()),
+            StatusSegment::new(selected.to_string(), SegmentKind::Success),
+        ]);
+    }
+    segments
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn info(file_type: &str, symlink_target: Option<&str>) -> FileInfo {
+        FileInfo {
+            name: "src".into(),
+            file_type: file_type.into(),
+            size: "4 KB".into(),
+            owner: "me".into(),
+            group: "staff".into(),
+            mode: "0755".into(),
+            symlink_target: symlink_target.map(Into::into),
+            target_is_dir: true,
+        }
+    }
+
+    fn line(segments: &[StatusSegment]) -> String {
+        segments.iter().map(|s| s.text.as_str()).collect()
+    }
+
+    #[test]
+    fn the_status_bar_lays_out_the_file_fields() {
+        let t = termide_i18n::t();
+        let sep = t.ui_hint_separator();
+        let segments = file_info_segments(info("Directory", None), 0);
+        assert_eq!(
+            line(&segments),
+            format!(
+                " {} src{sep}{} 0755{sep}{} me:staff{sep}{} 4 KB",
+                t.status_dir(),
+                t.status_mod(),
+                t.status_owner(),
+                t.status_size()
+            )
+        );
+        assert!(segments
+            .iter()
+            .all(|s| matches!(s.kind, SegmentKind::Label | SegmentKind::Active)));
+    }
+
+    #[test]
+    fn a_symlink_shows_its_target_and_a_selection_its_count() {
+        let segments = file_info_segments(info("Symlink", Some("~/x")), 3);
+        assert!(line(&segments).contains("src → ~/x"));
+        let last = segments.last().unwrap();
+        assert_eq!((last.text.as_str(), last.kind), ("3", SegmentKind::Success));
     }
 }

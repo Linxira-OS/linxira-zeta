@@ -9,15 +9,15 @@ use std::time::{Duration, Instant};
 
 use serde_json::{json, Value};
 use termide_agent_core::{
-    CancelToken, ShellSyntax, Tool, ToolCall, ToolContext, ToolResultMessage, ToolTraits,
-    ToolUpdate,
+    CancelToken, CommandDir, ShellSyntax, Tool, ToolCall, ToolContext, ToolResultMessage,
+    ToolTraits, ToolUpdate,
 };
 use termide_agent_core::{TerminalRun, TerminalRunEnd, TerminalSessions, ToolText, SHELL_TOOL};
 
 use crate::args::{optional_bool, optional_str, optional_u64, required_str};
 use crate::capture::{Capture, Captured, LiveView};
 use crate::clean::{clean_output, Cleaned};
-use crate::truncate::{head_tail, head_tail_split, SHELL_MAX_BYTES};
+use crate::truncate::{head_tail, head_tail_split, omitted_text, SHELL_MAX_BYTES};
 
 /// How often the accumulated output is pushed to the UI while running.
 const UPDATE_INTERVAL: Duration = Duration::from_millis(200);
@@ -77,11 +77,27 @@ impl ShellProgram {
     pub fn bash() -> Self {
         Self::new("bash").expect("bash is a shell the agent runs in")
     }
+
+    /// The same shell, described for a tool with no terminal sessions.
+    #[must_use]
+    pub fn without_sessions(mut self) -> Self {
+        self.description = without_sessions(&self.description);
+        self
+    }
 }
 
 /// `{{shell}}` in `template` takes the shell's name.
 fn render_description(template: &str, shell: &str) -> String {
     template.replace("{{shell}}", shell)
+}
+
+/// `text` without its paragraphs about `session`, for a shell tool that
+/// has no terminal sessions to run commands in.
+fn without_sessions(text: &str) -> String {
+    text.split("\n\n")
+        .filter(|paragraph| !paragraph.contains("`session`"))
+        .collect::<Vec<_>>()
+        .join("\n\n")
 }
 
 pub struct ShellTool {
@@ -135,8 +151,13 @@ impl Tool for ShellTool {
     }
 
     /// `{{shell}}` takes the name of the shell commands run in.
+    /// Without terminal sessions, the paragraphs about `session` go too.
     fn render_description(&self, template: &str) -> String {
-        render_description(template, &self.shell.name)
+        let text = render_description(template, &self.shell.name);
+        if self.terminals.is_some() {
+            return text;
+        }
+        without_sessions(&text)
     }
 
     fn traits(&self) -> ToolTraits {
@@ -148,6 +169,16 @@ impl Tool for ShellTool {
 
     fn parameters(&self) -> Value {
         let command = format!("The command line to run with {} -c", self.shell.name);
+        if self.terminals.is_none() {
+            return json!({
+                "type": "object",
+                "properties": {
+                    "command": { "type": "string", "description": command },
+                    "timeout": { "type": "integer", "minimum": 1, "description": "Seconds before the command is killed (default 120, max 600)" }
+                },
+                "required": ["command"]
+            });
+        }
         json!({
             "type": "object",
             "properties": {
@@ -158,6 +189,13 @@ impl Tool for ShellTool {
             },
             "required": ["command"]
         })
+    }
+
+    fn call_dir(&self, call: &ToolCall, ctx: &ToolContext) -> CommandDir {
+        match (&self.terminals, call.arguments["session"].as_str()) {
+            (Some(terminals), Some(name)) => session_dir(terminals.as_ref(), ctx, name),
+            _ => CommandDir::Cwd,
+        }
     }
 
     fn prompt_snippet(&self) -> Option<&str> {
@@ -507,7 +545,7 @@ impl ShellTool {
                     // Save the raw output, not the cleaned text: the log is
                     // the full record for the user.
                     let path = self.save_log(call, &raw);
-                    let marker = omission_marker(cut.omitted_lines, path.as_deref(), 0);
+                    let marker = omission_marker(&omitted_text(&cut, 0, 0), path.as_deref(), 0);
                     full_output_path = path;
                     format!("{}{marker}{}", cut.head, cut.tail)
                 }
@@ -516,23 +554,27 @@ impl ShellTool {
         } else {
             // The middle was never kept: clean the two ends on their own
             // whole lines and count the dropped lines as omitted.
-            let head = &output.head[..output
-                .head
-                .iter()
-                .rposition(|&b| b == b'\n')
-                .map_or(output.head.len(), |i| i + 1)];
-            let tail = &output.tail[output
-                .tail
-                .iter()
-                .position(|&b| b == b'\n')
-                .map_or(0, |i| i + 1)..];
+            let head_break = output.head.iter().rposition(|&b| b == b'\n');
+            let tail_break = output.tail.iter().position(|&b| b == b'\n');
+            let head = &output.head[..head_break.map_or(output.head.len(), |i| i + 1)];
+            let tail = &output.tail[tail_break.map_or(0, |i| i + 1)..];
+            let trimmed = output.head.len() - head.len() + output.tail.len() - tail.len();
             let head = self.clean(&String::from_utf8_lossy(head), command);
             let tail = self.clean(&String::from_utf8_lossy(tail), command);
-            let cut = head_tail_split(&head.text, &tail.text, self.max_output_bytes);
-            let omitted = cut.omitted_lines + output.dropped_lines as usize;
+            let mut cut = head_tail_split(&head.text, &tail.text, self.max_output_bytes);
+            // An end with no line break is a piece of one long line: what
+            // is gone is then counted in bytes, not lines.
+            cut.whole_lines &= head_break.is_some() && tail_break.is_some();
+            let omitted = omitted_text(
+                &cut,
+                output.dropped_lines as usize,
+                usize::try_from(output.dropped)
+                    .unwrap_or(usize::MAX)
+                    .saturating_add(trimmed),
+            );
             let skipped = output.log.as_ref().map_or(0, |log| log.skipped);
             let path = output.log.as_ref().map(|log| log.path.clone());
-            let marker = omission_marker(omitted, path.as_deref(), skipped);
+            let marker = omission_marker(&omitted, path.as_deref(), skipped);
             let body = format!("{}{marker}{}", cut.head, cut.tail);
             full_output_path = path;
             // The cleaning stats cover what was cleaned, not what was cut.
@@ -622,17 +664,40 @@ pub(crate) fn check_session_name(name: &str) -> Result<(), String> {
 
 /// The line standing for the omitted middle of the output. `skipped` bytes
 /// at the end of the output did not fit the log.
-fn omission_marker(omitted_lines: usize, log: Option<&Path>, skipped: u64) -> String {
+/// Where a command typed into the caller's terminal session `name` runs:
+/// where its shell stands, which earlier commands may have moved, or
+/// [`CommandDir::Unknown`] when that cannot be told. A session not open yet,
+/// or whose shell exited, opens anew in the working directory.
+pub(crate) fn session_dir(
+    terminals: &dyn TerminalSessions,
+    ctx: &ToolContext,
+    name: &str,
+) -> CommandDir {
+    let Some(owner) = ctx.session.as_ref().and_then(|view| view.id.as_deref()) else {
+        return CommandDir::Cwd;
+    };
+    let name = name.trim();
+    let entry = terminals.list(owner).into_iter().find(|entry| {
+        entry.name == name && !matches!(entry.state, termide_agent_core::TerminalState::Exited)
+    });
+    match entry {
+        None => CommandDir::Cwd,
+        Some(entry) => entry.cwd.map_or(CommandDir::Unknown, CommandDir::At),
+    }
+}
+
+/// `omitted` says what was cut: "N lines" or "N bytes".
+fn omission_marker(omitted: &str, log: Option<&Path>, skipped: u64) -> String {
     match log {
         Some(path) if skipped > 0 => format!(
-            "\n[... {omitted_lines} lines omitted; output saved to {} except its last {skipped} bytes ...]\n",
+            "\n[... {omitted} omitted; output saved to {} except its last {skipped} bytes ...]\n",
             path.display()
         ),
         Some(path) => format!(
-            "\n[... {omitted_lines} lines omitted; full output saved to {} ...]\n",
+            "\n[... {omitted} omitted; full output saved to {} ...]\n",
             path.display()
         ),
-        None => format!("\n[... {omitted_lines} lines omitted ...]\n"),
+        None => format!("\n[... {omitted} omitted ...]\n"),
     }
 }
 
@@ -796,6 +861,15 @@ mod tests {
         let bash = ShellTool::default();
         assert!(bash.description().contains("Run a command with bash in"));
         assert_eq!(bash.traits().shell, ShellSyntax::Posix);
+        // A shell with no terminal sessions neither offers nor mentions them.
+        assert!(!bash.parameters().to_string().contains("\"session\""));
+        assert!(!bash.parameters().to_string().contains("\"background\""));
+        let alone = ShellProgram::bash().without_sessions();
+        assert!(alone.description.contains("Run a command with bash in"));
+        assert!(!alone.description.contains("`session`"));
+        assert!(!bash
+            .render_description(&ToolText::seed(SHELL_TOOL).description)
+            .contains("`session`"));
 
         if Command::new("zsh").arg("-c").arg("true").status().is_err() {
             return;
@@ -1035,6 +1109,32 @@ mod tests {
         assert_eq!(saved.lines().count(), 5000);
     }
 
+    /// Output that is one long line keeps both ends, cut inside the line,
+    /// and says how many bytes went.
+    #[test]
+    fn one_long_line_is_cut_inside_and_counted_in_bytes() {
+        let dir = tempfile::tempdir().unwrap();
+        let tool = ShellTool {
+            max_output_bytes: 2048,
+            ..tool(dir.path())
+        };
+        let (result, _) = run_with(
+            &tool,
+            dir.path(),
+            json!({ "command": "printf 'a%.0s' $(seq 1 10000); printf 'z'" }),
+            &CancelToken::new(),
+        );
+        assert!(!result.is_error, "{}", result.plain_text());
+        let text = result.plain_text();
+        assert!(text.starts_with("aaaa"), "{text}");
+        assert!(text.trim_end().ends_with("aaz"), "{text}");
+        assert!(
+            text.contains(" bytes omitted; full output saved to"),
+            "{text}"
+        );
+        assert!(!text.contains("0 lines omitted"), "{text}");
+    }
+
     /// A command printing far more than is kept inline holds only both ends
     /// in memory; the log on disk still has every byte, and the model sees
     /// the usual head, omission marker and tail.
@@ -1218,6 +1318,7 @@ mod session_tests {
                 intent: IntentLog::new(),
                 provider: Arc::new(NoProvider),
                 model: ModelSpec {
+                    reasoning_budget: None,
                     provider: "none".into(),
                     id: "m".into(),
                     context_window: 8192,

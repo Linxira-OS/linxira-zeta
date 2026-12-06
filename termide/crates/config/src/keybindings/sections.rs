@@ -72,8 +72,8 @@ pub struct GlobalKeybindings {
     /// shortcut or a shell binding somewhere.
     pub prev_project: Option<KeyBinding>,
     pub next_project: Option<KeyBinding>,
-    /// Switch to the open project with this number. Unbound by default, as
-    /// above.
+    /// Switch to the open project with this number: `Alt+1`…`Alt+9` by
+    /// default.
     pub goto_project_1: Option<KeyBinding>,
     pub goto_project_2: Option<KeyBinding>,
     pub goto_project_3: Option<KeyBinding>,
@@ -142,6 +142,25 @@ pub struct EditorKeybindings {
     // Debugging
     pub toggle_breakpoint: Option<KeyBinding>,
     pub start_debug: Option<KeyBinding>,
+
+    // Git changes in the gutter. Staging, unstaging and reverting have no
+    // default key: the panel menu offers them on a changed line.
+    pub next_change: Option<KeyBinding>,
+    pub prev_change: Option<KeyBinding>,
+    pub stage_change: Option<KeyBinding>,
+    pub unstage_change: Option<KeyBinding>,
+    pub revert_change: Option<KeyBinding>,
+
+    // The selection into the agent's prompt; no default key, the panel menu
+    // offers it while text is selected.
+    pub send_to_agent: Option<KeyBinding>,
+
+    // Folding. Folding and unfolding everything have no default key: the
+    // panel menu offers them.
+    pub fold: Option<KeyBinding>,
+    pub unfold: Option<KeyBinding>,
+    pub fold_all: Option<KeyBinding>,
+    pub unfold_all: Option<KeyBinding>,
 }
 
 /// File manager keybindings (file_manager.keybindings section).
@@ -156,6 +175,7 @@ pub struct FileManagerKeybindings {
     pub create_dir: Option<KeyBinding>,
     pub create_file: Option<KeyBinding>,
     pub delete: Option<KeyBinding>,
+    pub delete_permanently: Option<KeyBinding>,
     pub info: Option<KeyBinding>,
     pub pack: Option<KeyBinding>,
     pub unpack: Option<KeyBinding>,
@@ -201,6 +221,8 @@ pub struct GitStatusKeybindings {
     pub revert: Option<KeyBinding>,
     /// Refresh git status
     pub refresh: Option<KeyBinding>,
+    /// Fold every folder when any is open, otherwise unfold them all
+    pub toggle_folds: Option<KeyBinding>,
 }
 
 impl GitStatusKeybindings {
@@ -228,6 +250,7 @@ impl GitStatusKeybindings {
             ]));
         }
         set_default!(refresh, "Ctrl+R");
+        set_default!(toggle_folds, "Ctrl+O");
     }
 }
 
@@ -236,6 +259,8 @@ impl GitStatusKeybindings {
 pub struct GitDiffKeybindings {
     /// Toggle collapse of file diff section
     pub toggle_collapse: Option<KeyBinding>,
+    /// Fold every file when any is open, otherwise unfold them all
+    pub toggle_folds: Option<KeyBinding>,
     /// Edit file in editor
     pub edit: Option<KeyBinding>,
     /// Refresh diff
@@ -244,6 +269,23 @@ pub struct GitDiffKeybindings {
     pub scroll_half_up: Option<KeyBinding>,
     /// Scroll half page down
     pub scroll_half_down: Option<KeyBinding>,
+    /// Stage the hunk or lines under the cursor, or unstage them on the
+    /// staged side
+    pub toggle_stage: Option<KeyBinding>,
+    /// Discard the hunk or lines under the cursor from the working tree
+    pub discard: Option<KeyBinding>,
+    /// Bring back what the last discard took
+    pub undo_discard: Option<KeyBinding>,
+    /// Start or drop a selection of lines
+    pub select_lines: Option<KeyBinding>,
+    /// Jump to the previous hunk
+    pub prev_hunk: Option<KeyBinding>,
+    /// Jump to the next hunk
+    pub next_hunk: Option<KeyBinding>,
+    /// In an agent review: keep every change that waits
+    pub keep_all: Option<KeyBinding>,
+    /// In an agent review: reject every change that waits
+    pub reject_all: Option<KeyBinding>,
 }
 
 impl GitDiffKeybindings {
@@ -257,9 +299,8 @@ impl GitDiffKeybindings {
             };
         }
 
-        if self.toggle_collapse.is_none() {
-            self.toggle_collapse = Some(KeyBinding::Multiple(vec!["Enter".into(), "Space".into()]));
-        }
+        set_default!(toggle_collapse, "Enter");
+        set_default!(toggle_folds, "Ctrl+O");
         if self.edit.is_none() {
             self.edit = Some(KeyBinding::Multiple(vec!["F4".into(), "E".into()]));
         }
@@ -268,6 +309,14 @@ impl GitDiffKeybindings {
         }
         set_default!(scroll_half_up, "Ctrl+U");
         set_default!(scroll_half_down, "Ctrl+D");
+        set_default!(toggle_stage, "Space");
+        set_default!(discard, "D");
+        set_default!(undo_discard, "U");
+        set_default!(select_lines, "V");
+        set_default!(prev_hunk, "[");
+        set_default!(next_hunk, "]");
+        set_default!(keep_all, "A");
+        set_default!(reject_all, "X");
     }
 }
 
@@ -278,8 +327,10 @@ pub struct GitLogKeybindings {
     pub info: Option<KeyBinding>,
     /// View commit diff
     pub view_diff: Option<KeyBinding>,
-    /// Checkout commit/branch
-    pub checkout: Option<KeyBinding>,
+    /// Reload the log
+    pub refresh: Option<KeyBinding>,
+    /// Open the find bar that filters the commits
+    pub search: Option<KeyBinding>,
 }
 
 impl GitLogKeybindings {
@@ -295,7 +346,8 @@ impl GitLogKeybindings {
 
         set_default!(info, "Space");
         set_default!(view_diff, "D");
-        set_default!(checkout, "C");
+        set_default!(refresh, "Ctrl+R");
+        set_default!(search, "Ctrl+F");
     }
 }
 
@@ -332,7 +384,8 @@ impl DatabaseKeybindings {
         if self.filter.is_none() {
             self.filter = Some(KeyBinding::Multiple(vec!["Ctrl+F".into(), "F3".into()]));
         }
-        set_default!(clear_filter, "Alt+F");
+        // Beside the `F3` filter; `Alt+F` is the global new file manager.
+        set_default!(clear_filter, "Shift+F3");
         if self.detail.is_none() {
             self.detail = Some(KeyBinding::Multiple(vec!["Space".into(), "F12".into()]));
         }
@@ -382,6 +435,16 @@ pub struct TerminalKeybindings {
     pub scroll_bottom: Option<KeyBinding>,
     pub search: Option<KeyBinding>,
     pub switch_directory: Option<KeyBinding>,
+    /// The selection, the last command or the last lines into the agent's
+    /// prompt; no default key, the panel menu offers it.
+    pub send_to_agent: Option<KeyBinding>,
+    /// Scroll the prompt of the command before the view's top to the top.
+    pub prev_prompt: Option<KeyBinding>,
+    /// Scroll the prompt of the command after the view's top to the top.
+    pub next_prompt: Option<KeyBinding>,
+    /// Copy the last command's output; no default key, the panel menu
+    /// offers it.
+    pub copy_command_output: Option<KeyBinding>,
 }
 
 // =============================================================================
@@ -557,7 +620,7 @@ impl GlobalKeybindings {
         set_default!(panel_grow_vertical, "Alt+Shift+=");
         set_default!(panel_shrink_vertical, "Alt+Shift+-");
 
-        // Navigation (with WASD alternatives)
+        // Navigation
         set_default_multiple!(toggle_menu, "Alt+M", "F9");
         set_default_multiple!(open_help, "Alt+H", "F1");
         set_default_multiple!(close_panel, "Alt+W", "Alt+X", "F10");
@@ -678,6 +741,16 @@ impl EditorKeybindings {
         // take JetBrains' `Ctrl+F8`; `F5` starts debugging as in VS Code.
         set_default!(toggle_breakpoint, "Ctrl+F8");
         set_default!(start_debug, "F5");
+
+        // JetBrains' diff viewer steps through differences with F7.
+        set_default!(next_change, "F7");
+        set_default!(prev_change, "Shift+F7");
+
+        // VS Code's `Ctrl+Shift+[`/`]` reach an application only through
+        // the kitty keyboard protocol, and `Alt+[` arrives as `ESC [`, the
+        // start of an escape sequence: take the keys beside them.
+        set_default!(fold, "Alt+,");
+        set_default!(unfold, "Alt+.");
     }
 }
 
@@ -720,6 +793,14 @@ impl FileManagerKeybindings {
         }
         if self.delete.is_none() {
             self.delete = Some(KeyBinding::Multiple(vec!["Delete".into(), "F8".into()]));
+        }
+        // `delete` moves to the trash where there is one; this one deletes
+        // for good.
+        if self.delete_permanently.is_none() {
+            self.delete_permanently = Some(KeyBinding::Multiple(vec![
+                "Shift+Delete".into(),
+                "Shift+F8".into(),
+            ]));
         }
         if self.info.is_none() {
             self.info = Some(KeyBinding::Multiple(vec!["F12".into(), "Space".into()]));
@@ -789,5 +870,7 @@ impl TerminalKeybindings {
         set_default!(scroll_bottom, "Shift+End");
         set_default!(search, "Ctrl+F");
         set_default!(switch_directory, "Ctrl+\\");
+        set_default!(prev_prompt, "Ctrl+Shift+Up");
+        set_default!(next_prompt, "Ctrl+Shift+Down");
     }
 }

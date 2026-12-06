@@ -129,7 +129,8 @@ const MAX_PATH_WIDTH: usize = 96;
 /// Dropdown menu
 pub struct Dropdown<'a> {
     items: &'a [DropdownItem],
-    selected: usize,
+    /// The highlighted item; `None` while none is chosen.
+    selected: Option<usize>,
     x: u16,
     y: u16,
     theme: &'a Theme,
@@ -260,14 +261,14 @@ pub fn dropdown_geometry(
 impl<'a> Dropdown<'a> {
     pub fn new(
         items: &'a [DropdownItem],
-        selected: usize,
+        selected: impl Into<Option<usize>>,
         x: u16,
         y: u16,
         theme: &'a Theme,
     ) -> Self {
         Self {
             items,
-            selected,
+            selected: selected.into(),
             x,
             y,
             theme,
@@ -287,7 +288,13 @@ impl<'a> Dropdown<'a> {
 
     /// On-screen geometry of this dropdown once fitted to `screen`.
     pub fn geometry(&self, screen: Rect) -> ListGeometry {
-        dropdown_geometry(self.items, self.selected, self.x, self.y, screen)
+        dropdown_geometry(
+            self.items,
+            self.selected.unwrap_or(0),
+            self.x,
+            self.y,
+            screen,
+        )
     }
 
     pub fn render(&self, buf: &mut Buffer) {
@@ -338,7 +345,7 @@ impl<'a> Dropdown<'a> {
         // Render rows
         for (i, item) in visible_items.iter().enumerate() {
             let actual_index = scroll_offset + i;
-            let is_selected = actual_index == self.selected;
+            let is_selected = self.selected == Some(actual_index);
 
             let row_y = inner.y + i as u16;
             if row_y >= inner.y + inner.height {
@@ -492,26 +499,24 @@ impl<'a> Dropdown<'a> {
 pub fn get_projects_items(kb: Option<&termide_config::GlobalKeybindings>) -> Vec<DropdownItem> {
     let t = i18n::t();
     let shortcut = |key: &str| kb.and_then(|kb| menu_shortcut(kb, key));
-    vec![
-        DropdownItem::new(t.projects_new(), "new_project").with_shortcut(shortcut("new_project")),
-        DropdownItem::new(t.projects_change_root(), "change_root"),
-    ]
+    // The current project's root is changed from its own menu (its button).
+    vec![DropdownItem::new(t.projects_new(), "new_project").with_shortcut(shortcut("new_project"))]
 }
 
 /// Number of items in Projects submenu
-pub const PROJECTS_SUBMENU_ITEM_COUNT: usize = 2;
+pub const PROJECTS_SUBMENU_ITEM_COUNT: usize = 1;
 
 /// Index of Projects submenu items
 pub const PROJECTS_SUBMENU_NEW: usize = 0;
-pub const PROJECTS_SUBMENU_CHANGE_ROOT: usize = 1;
 
 /// The AI submenu: four fixed sections, each opening a nested list. The item
 /// keys (`agents`/`sessions`/`skills`/`prompts`) are the contract the app's AI
 /// menu handler decodes; the `AI_SUBMENU_*` indices below address the rows.
 ///
-/// `browser` is whether the agents' web browser is shown in a window, `None`
-/// when there is no browser to show; with a value, a separator and a row
-/// keyed `browser` that switches it follow the sections.
+/// A separator and the row keyed `usage`, which opens the agents' usage
+/// window, follow the sections. `browser` is whether the agents' web
+/// browser is shown in a window, `None` when there is no browser to show;
+/// with a value, a row keyed `browser` that switches it comes last.
 pub fn get_ai_items(browser: Option<bool>) -> Vec<DropdownItem> {
     let t = i18n::t();
     let mut items = vec![
@@ -519,6 +524,8 @@ pub fn get_ai_items(browser: Option<bool>) -> Vec<DropdownItem> {
         DropdownItem::new(t.menu_ai_sessions(), "sessions").with_submenu(),
         DropdownItem::new(t.menu_ai_skills(), "skills").with_submenu(),
         DropdownItem::new(t.menu_ai_prompts(), "prompts").with_submenu(),
+        DropdownItem::separator(),
+        DropdownItem::new(t.menu_ai_usage(), AI_USAGE_KEY),
     ];
     if let Some(shown) = browser {
         let label = if shown {
@@ -526,7 +533,6 @@ pub fn get_ai_items(browser: Option<bool>) -> Vec<DropdownItem> {
         } else {
             t.menu_ai_show_browser()
         };
-        items.push(DropdownItem::separator());
         items.push(DropdownItem::new(label, AI_BROWSER_KEY));
     }
     items
@@ -534,6 +540,9 @@ pub fn get_ai_items(browser: Option<bool>) -> Vec<DropdownItem> {
 
 /// Key of the AI submenu row that shows or hides the agents' browser.
 pub const AI_BROWSER_KEY: &str = "browser";
+
+/// Key of the AI submenu row that opens the agents' usage window.
+pub const AI_USAGE_KEY: &str = "usage";
 
 /// Number of items in the AI submenu.
 pub const AI_SUBMENU_ITEM_COUNT: usize = 4;
@@ -595,20 +604,20 @@ pub const TOOLS_SUBMENU_AGENT: usize = 11;
 /// Get shell picker submenu items from discovered shells.
 ///
 /// Marks the default shell with a `●` indicator.
-pub fn get_shell_items(
-    shells: &[termide_panel_terminal::shell_utils::ShellInfo],
+/// `shells` are `(name, path)` pairs.
+pub fn get_shell_items<'a>(
+    shells: impl IntoIterator<Item = (&'a str, &'a str)>,
     default_shell: Option<&str>,
 ) -> Vec<DropdownItem> {
     shells
-        .iter()
-        .map(|shell| {
-            let is_default = default_shell.map(|d| d == shell.path).unwrap_or(false);
-            let label = if is_default {
-                format!("{} ●", shell.name)
+        .into_iter()
+        .map(|(name, path)| {
+            let label = if default_shell == Some(path) {
+                format!("{name} ●")
             } else {
-                shell.name.clone()
+                name.to_string()
             };
-            DropdownItem::new(label, &shell.path)
+            DropdownItem::new(label, path)
         })
         .collect()
 }
@@ -649,7 +658,7 @@ pub fn menu_shortcut(kb: &termide_config::GlobalKeybindings, key: &str) -> Optio
     };
     // Only the primary key: a menu row is a reminder, and "Alt+H, F1" costs
     // width while saying no more than "Alt+H" does. The full list stays
-    // visible in Settings and in the Help panel.
+    // visible in Settings and in the help window.
     binding
         .as_ref()
         .map(|b| b.display().to_string())
@@ -720,11 +729,7 @@ fn command_shortcut(command: &termide_config::commands::CommandItem) -> Option<S
 fn command_label(command: &termide_config::commands::CommandItem) -> String {
     use termide_config::commands::CommandMode;
 
-    let display_name = command
-        .metadata
-        .as_ref()
-        .and_then(|m| m.display_name.as_deref())
-        .unwrap_or(&command.name);
+    let display_name = command.label();
 
     if termide_core::use_emoji_icons() {
         let icon = match command.mode {
@@ -751,12 +756,32 @@ pub fn get_commands_items(
         DropdownItem::separator(),
     ];
 
+    // A group shows a folder, as bookmark groups do, so its name lines up
+    // with the commands' names after their icons.
+    let group_label = |name: &str| {
+        if termide_core::use_emoji_icons() {
+            format!("📂 {name}")
+        } else {
+            name.to_string()
+        }
+    };
     let has_project = registry.root_items.iter().any(|s| s.is_project)
         || registry.groups.iter().any(|g| g.is_project);
     let has_global = registry.root_items.iter().any(|s| !s.is_project)
         || registry.groups.iter().any(|g| !g.is_project);
 
-    // Project commands first (bold)
+    // Project commands first (bold); groups before single commands, as
+    // folders before files.
+    for group in registry.groups.iter().filter(|g| g.is_project) {
+        items.push(
+            DropdownItem::new(
+                group_label(&group.name),
+                encode_command_menu_key(CommandMenuKeyKind::Group, &group.name, true),
+            )
+            .with_submenu()
+            .with_project(),
+        );
+    }
     for command in registry.root_items.iter().filter(|s| s.is_project) {
         items.push(
             DropdownItem::new(
@@ -767,16 +792,6 @@ pub fn get_commands_items(
             .with_project(),
         );
     }
-    for group in registry.groups.iter().filter(|g| g.is_project) {
-        items.push(
-            DropdownItem::new(
-                &group.name,
-                encode_command_menu_key(CommandMenuKeyKind::Group, &group.name, true),
-            )
-            .with_submenu()
-            .with_project(),
-        );
-    }
 
     // Separator between project and global
     if has_project && has_global {
@@ -784,6 +799,15 @@ pub fn get_commands_items(
     }
 
     // Global commands
+    for group in registry.groups.iter().filter(|g| !g.is_project) {
+        items.push(
+            DropdownItem::new(
+                group_label(&group.name),
+                encode_command_menu_key(CommandMenuKeyKind::Group, &group.name, false),
+            )
+            .with_submenu(),
+        );
+    }
     for command in registry.root_items.iter().filter(|s| !s.is_project) {
         items.push(
             DropdownItem::new(
@@ -791,15 +815,6 @@ pub fn get_commands_items(
                 encode_command_menu_key(CommandMenuKeyKind::Command, &command.name, false),
             )
             .with_shortcut(command_shortcut(command)),
-        );
-    }
-    for group in registry.groups.iter().filter(|g| !g.is_project) {
-        items.push(
-            DropdownItem::new(
-                &group.name,
-                encode_command_menu_key(CommandMenuKeyKind::Group, &group.name, false),
-            )
-            .with_submenu(),
         );
     }
 
@@ -1060,6 +1075,45 @@ pub fn panel_action_dropdown_position(
 }
 
 // ────────────────────────────────────────────────────────────────────
+// Project action menu (a project's button in the menu bar)
+// ────────────────────────────────────────────────────────────────────
+
+pub const PROJECT_ACTION_SWITCH: &str = "__project_action_switch__";
+pub const PROJECT_ACTION_MOVE: &str = "__project_action_move__";
+pub const PROJECT_ACTION_COPY: &str = "__project_action_copy__";
+pub const PROJECT_ACTION_CLOSE: &str = "__project_action_close__";
+
+/// The items of an open project's menu, with the keys that do the same on a
+/// project in the Projects menu. Another project is switched to; the
+/// current one closes only while another project is open: closing it
+/// switches to that one.
+pub fn get_project_action_menu_items(current: bool, can_close: bool) -> Vec<DropdownItem> {
+    let t = termide_i18n::t();
+    let mut items = Vec::with_capacity(4);
+    if !current {
+        items.push(DropdownItem::new(
+            t.projects_switch(),
+            PROJECT_ACTION_SWITCH,
+        ));
+    }
+    items.push(
+        DropdownItem::new(t.projects_move(), PROJECT_ACTION_MOVE)
+            .with_shortcut(Some("F6".to_string())),
+    );
+    items.push(
+        DropdownItem::new(t.projects_copy(), PROJECT_ACTION_COPY)
+            .with_shortcut(Some("F5".to_string())),
+    );
+    if can_close || !current {
+        items.push(
+            DropdownItem::new(t.panel_action_close(), PROJECT_ACTION_CLOSE)
+                .with_shortcut(Some("F8".to_string())),
+        );
+    }
+    items
+}
+
+// ────────────────────────────────────────────────────────────────────
 // Operation action menu (Pause/Resume/Cancel on an ops-panel card)
 // ────────────────────────────────────────────────────────────────────
 
@@ -1244,6 +1298,65 @@ mod operation_menu_tests {
 }
 
 #[cfg(test)]
+mod unchosen_tests {
+    use super::*;
+
+    /// With no item chosen no row is drawn selected.
+    #[test]
+    fn an_unchosen_dropdown_highlights_no_row() {
+        let theme = Theme::get_by_name("default");
+        let items = vec![DropdownItem::new("one", "1"), DropdownItem::new("two", "2")];
+        let selected_rows = |selected: Option<usize>| {
+            let mut buf = Buffer::empty(Rect::new(0, 0, 20, 4));
+            Dropdown::new(&items, selected, 0, 0, theme).render(&mut buf);
+            (1..3)
+                .filter(|&y| buf[(2, y)].bg == theme.selected_bg)
+                .collect::<Vec<u16>>()
+        };
+        assert_eq!(selected_rows(Some(1)), [2]);
+        assert_eq!(selected_rows(None), Vec::<u16>::new());
+    }
+}
+
+#[cfg(test)]
+mod project_menu_tests {
+    use super::*;
+
+    fn keys(current: bool, can_close: bool) -> Vec<String> {
+        get_project_action_menu_items(current, can_close)
+            .into_iter()
+            .map(|i| i.key)
+            .collect()
+    }
+
+    /// The current project closes only while another project is open, to
+    /// be switched to.
+    #[test]
+    fn the_current_project_closes_while_another_is_open() {
+        let base = [PROJECT_ACTION_MOVE, PROJECT_ACTION_COPY];
+        assert_eq!(keys(true, false), base);
+        assert_eq!(
+            keys(true, true),
+            [&base[..], &[PROJECT_ACTION_CLOSE]].concat()
+        );
+    }
+
+    /// Another project is switched to, and always closes.
+    #[test]
+    fn another_project_is_switched_to() {
+        assert_eq!(
+            keys(false, true),
+            [
+                PROJECT_ACTION_SWITCH,
+                PROJECT_ACTION_MOVE,
+                PROJECT_ACTION_COPY,
+                PROJECT_ACTION_CLOSE
+            ]
+        );
+    }
+}
+
+#[cfg(test)]
 mod options_menu_tests {
     use super::*;
 
@@ -1338,15 +1451,16 @@ mod menu_shortcut_tests {
     #[test]
     fn the_browser_row_follows_the_ai_sections_only_when_there_is_a_browser() {
         let plain = get_ai_items(None);
-        assert_eq!(plain.len(), AI_SUBMENU_ITEM_COUNT);
+        assert_eq!(plain.len(), AI_SUBMENU_ITEM_COUNT + 2);
+        assert!(plain[AI_SUBMENU_ITEM_COUNT].is_separator);
+        assert_eq!(plain[AI_SUBMENU_ITEM_COUNT + 1].key, AI_USAGE_KEY);
         let with_browser = get_ai_items(Some(false));
-        assert_eq!(with_browser.len(), AI_SUBMENU_ITEM_COUNT + 2);
-        assert!(with_browser[AI_SUBMENU_ITEM_COUNT].is_separator);
-        let row = &with_browser[AI_SUBMENU_ITEM_COUNT + 1];
+        assert_eq!(with_browser.len(), AI_SUBMENU_ITEM_COUNT + 3);
+        let row = &with_browser[AI_SUBMENU_ITEM_COUNT + 2];
         assert_eq!(row.key, AI_BROWSER_KEY);
         assert_ne!(
             row.label,
-            get_ai_items(Some(true))[AI_SUBMENU_ITEM_COUNT + 1].label
+            get_ai_items(Some(true))[AI_SUBMENU_ITEM_COUNT + 2].label
         );
         // The sections keep their indices.
         assert_eq!(with_browser[AI_SUBMENU_PROMPTS].key, "prompts");
@@ -1542,5 +1656,38 @@ mod plugin_command_tests {
         assert_eq!(items.len(), 3);
         assert_eq!(items[2].key, "plugin_command:p:a");
         assert_eq!(get_commands_items(&registry, &[]).len(), 2);
+    }
+
+    #[test]
+    fn groups_come_before_single_commands() {
+        use termide_config::commands::{
+            CommandCwd, CommandGroup, CommandItem, CommandMode, CommandsRegistry,
+        };
+        let item = |name: &str, is_project: bool| CommandItem {
+            name: name.into(),
+            command: Some("true".into()),
+            mode: CommandMode::Terminal,
+            cwd: CommandCwd::Panel,
+            is_project,
+            metadata: None,
+        };
+        let group = |name: &str, is_project: bool| CommandGroup {
+            name: name.into(),
+            items: vec![item("inner", is_project)],
+            is_project,
+        };
+        let registry = CommandsRegistry {
+            root_items: vec![item("build", true), item("mine", false)],
+            groups: vec![group("Benchmark", true), group("Tools", false)],
+        };
+        let keys: Vec<String> = get_commands_items(&registry, &[])
+            .into_iter()
+            .skip(2)
+            .map(|i| i.key)
+            .collect();
+        let pos = |needle: &str| keys.iter().position(|k| k.contains(needle)).unwrap();
+        assert!(pos("Benchmark") < pos("build"));
+        assert!(pos("build") < pos("Tools"));
+        assert!(pos("Tools") < pos("mine"));
     }
 }

@@ -26,13 +26,13 @@ Invoke this skill when you need to:
 
 ## Workflow Overview
 
-This skill follows a comprehensive 12-step workflow:
+This skill follows a comprehensive 13-step workflow:
 
 1. **Code Quality Checks** - Run formatters, linters, tests, and build
 2. **Change Analysis** - Analyze uncommitted changes, commits, and file states
 3. **Version Detection** - Detect current version from multiple sources
 4. **Version Selection** - Ask user for new version (patch/minor/major/custom/recreate)
-5. **File Updates** - Update version in 12+ files across the project
+5. **File Updates** - Update the version in the 10 files `tools/release/version.sh` lists
 6. **Documentation Review** - Prompt user to review and update docs if needed
 7. **Changelog Generation** - Auto-generate CHANGELOG.md section from changes
 8. **Re-check Quality** - Run quality checks again after file updates
@@ -40,12 +40,24 @@ This skill follows a comprehensive 12-step workflow:
 10. **Create Tag** - Create annotated git tag
 11. **Push** - Ask for confirmation before pushing to remote
 12. **Report** - Show release URL and CI/CD status link
+13. **Stack Follow-up** - Offer to move the Rust pin and the dependencies forward, after the release
 
 ## Step-by-Step Implementation
 
 ### Step 1: Pre-Release Code Quality Checks
 
 **CRITICAL: These checks must pass before proceeding with release**
+
+First note where the stack stands, for Step 13:
+
+```bash
+tools/release/rust-toolchain.sh   # exits 1 when a newer stable exists
+cargo update --dry-run            # the dependencies that would move
+```
+
+Do not bump either here: a release builds with what `main` has been tested
+on. A newer compiler, its clippy and newer crates go in after the release
+(Step 13), so they get a whole cycle on `main` before they build one.
 
 Run these commands in sequence. If ANY fail, stop immediately and report errors:
 
@@ -54,10 +66,11 @@ Run these commands in sequence. If ANY fail, stop immediately and report errors:
 cargo fmt --check
 
 # 2. Clippy strict mode
-cargo clippy -- -D warnings
+cargo clippy --workspace --all-targets -- -D warnings
 
-# 3. Run test suite
-cargo test
+# 3. Run test suite (as CI and the pre-commit hook do; `cargo test --workspace`
+#    when cargo-nextest is not installed)
+cargo nextest run --workspace
 
 # 4. Release build check
 cargo build --release
@@ -66,7 +79,7 @@ cargo build --release
 **Error Handling:**
 - If `cargo fmt --check` fails: Show diffs and suggest running `cargo fmt`
 - If `cargo clippy` fails: Show warnings/errors, suggest fixing before release
-- If `cargo test` fails: Show failed tests, abort release
+- If the tests fail: Show failed tests, abort release
 - If `cargo build --release` fails: Show build errors, abort release
 
 **Output to user:**
@@ -136,7 +149,7 @@ done
 ```
 
 This reveals:
-- Which features were actually added (new files in src/panels/, etc.)
+- Which features were actually added (new files in crates/panel-*/, etc.)
 - Configuration changes (config.rs, constants.rs)
 - Documentation updates (README.md, doc/*)
 
@@ -175,8 +188,9 @@ code stands at the tag. A key bound in one commit and rebound in the next
 appears once, as the final key; a design replaced inside the window (a
 panel that became a list, a command that became a dialog) appears only
 as what shipped; a fix to something this release introduced is no fix at
-all. This holds for an `[Unreleased]` section written commit by commit:
-re-read it against `git diff <last_tag>..HEAD` and the code, and rewrite
+all. This holds for the fragments in `changelog.d/`, written commit by
+commit (`tools/release/changelog-fragments.sh` prints them as sections):
+re-read them against `git diff <last_tag>..HEAD` and the code, and rewrite
 every entry that keeps an intermediate state, a superseded alternative or
 a sentence whose reference was lost to later insertions.
 
@@ -301,100 +315,24 @@ Proceed? [yes/no]
 
 ### Step 5: Update Version in All Files
 
-Update version `NEW_VERSION` in these 10 files (plus `Cargo.lock`). Build the
-authoritative list first, so a file added since this skill was written is not
-missed:
-
 ```bash
-git grep -c 'OLD_VERSION_ESCAPED' -- ':!CHANGELOG.md' ':!Cargo.lock'
+tools/release/version.sh NEW_VERSION
 ```
 
-(`OLD_VERSION_ESCAPED` is `OLD_VERSION` with the dots escaped, e.g. `0\.35\.0`.)
-Every hit below is the release version itself, so a literal replace of all
-occurrences is safe in each file; review the grep output once in case a new
-file shows up with an unrelated match.
-
-#### 1. Cargo.toml
-```toml
-[workspace.package]
-version = "NEW_VERSION"
-```
-Line 9 (under `[workspace.package]`, which every crate inherits), exact match:
-`version = "OLD_VERSION"`
-
-#### 2. flake.nix (2 occurrences)
-```nix
-version = "NEW_VERSION";
-```
-One in `packages.default` (around line 84) and one in `packages.termide-static`
-(around line 117). Both are the exact match `version = "OLD_VERSION";` — use
-replace_all=true.
-
-#### 3. README.md, README.ru.md, README.zh.md (23 occurrences each)
-All occurrences are release asset file names in download URLs and commands:
-```
-termide-OLD_VERSION-x86_64-unknown-linux-gnu.tar.gz   (also musl, aarch64, apple-darwin)
-termide-OLD_VERSION-x86_64-pc-windows-msvc.zip
-termide_OLD_VERSION-1_amd64.deb
-termide-OLD_VERSION-1.x86_64.rpm
-```
-Replace all occurrences of `OLD_VERSION` (note the `.deb` uses `termide_`, so a
-`termide-VERSION-` pattern alone would miss it). URLs go through
-`releases/latest/download/`, so there is no version in the URL path itself.
-
-#### 4. doc/en/installation.md, doc/ru/installation.md, doc/zh/installation.md (16 occurrences each)
-Same asset names as the READMEs; replace all occurrences.
-
-#### 5. packaging/aur/PKGBUILD
-```bash
-pkgver=NEW_VERSION
-```
-Line 4, simple replacement. Reset `pkgrel=1` if it was bumped.
-
-#### 6. packaging/aur/PKGBUILD-bin
-```bash
-pkgver=NEW_VERSION
-```
-Line 4, simple replacement. Reset `pkgrel=1` if it was bumped.
-
-#### 7. Cargo.lock
-The workspace crates' versions in `Cargo.lock` follow `Cargo.toml`, and the AUR
-build uses `cargo fetch --locked`, so the lock file must be committed with the
-new version. Refresh it after editing `Cargo.toml`:
-```bash
-cargo update --workspace
-```
-This touches only the workspace members' entries, not dependency versions.
+The script reads the current version from `[workspace.package]` in
+`Cargo.toml`, replaces it in every file that repeats it — `Cargo.toml`,
+`flake.nix` (1), the three READMEs (31 each: release asset names), the three
+`installation.md` (27 each), `packaging/aur/PKGBUILD` and `PKGBUILD-bin` —
+resets the AUR `pkgrel` to 1, refreshes the workspace's entries in
+`Cargo.lock` (`cargo update --workspace`; the AUR build fetches `--locked`),
+and checks the result. It fails when a file names the version a different
+number of times than expected, or when a file it does not know names it:
+add such a file to `EXPECTED` in the script rather than edit it by hand. CI
+runs `tools/release/version.sh --check` on every pull request.
 
 **Not bumped:** `packaging/crates-io-redirect/` is a standalone tombstone crate
-for the `termide` name on crates.io. Its `version` is unrelated to the release
-(it must exceed the crates.io maximum and is set only when that crate is
-republished by hand) — leave it alone. There is no Homebrew formula in the tree.
-
-**Batch Update Strategy:**
-All files above can be updated in one pass (the version is not a substring of
-anything else in them):
-```bash
-git grep -l 'OLD_VERSION_ESCAPED' -- ':!CHANGELOG.md' ':!Cargo.lock' \
-  | xargs sed -i '' 's/OLD_VERSION_ESCAPED/NEW_VERSION/g'   # GNU sed: -i without ''
-cargo update --workspace
-```
-Or use the Edit tool with replace_all=true per file.
-
-**Verification:**
-After updates, grep for the old version to ensure all replaced — this must
-print nothing:
-```bash
-git grep -n 'OLD_VERSION_ESCAPED' -- ':!CHANGELOG.md'
-```
-`Cargo.lock` is included on purpose: a leftover there means the workspace
-entries were not refreshed (unless a third-party dependency happens to share
-the old version number — check the `name` above any hit). Then confirm the new version landed everywhere
-with the expected counts (Cargo.toml 1, flake.nix 2, each README 23, each
-installation.md 16, each PKGBUILD 1):
-```bash
-git grep -c 'NEW_VERSION_ESCAPED' -- ':!CHANGELOG.md' ':!Cargo.lock'
-```
+for the `termide` name on crates.io; its `version` is unrelated to the release.
+CHANGELOG.md and `changelog.d/` are Step 7's.
 
 ### Step 6: Documentation Actuality Check
 
@@ -456,6 +394,14 @@ Then re-run this skill to continue.
 The CHANGELOG is **written for humans reading release notes**, not for
 agents reading git history. Work from the **themes** produced by Step 2
 synthesis, not from the raw commit log.
+
+**Start from the fragments.** Each user-visible change of the window left
+its entry in `changelog.d/<section>/` (see `changelog.d/README.md`);
+`tools/release/changelog-fragments.sh` prints them as the new version's
+sections. They are the draft, not the result: fold them into themes by the
+rules below, and add what the synthesis found that no fragment covers. Once
+the section is in `CHANGELOG.md`, run the script with `--remove` to `git rm`
+the fragments in the same release commit.
 
 **Read current CHANGELOG.md** to determine insert position (after header, before first ## version).
 
@@ -564,8 +510,8 @@ Add new link after existing ones:
 
 ```bash
 cargo fmt --check
-cargo clippy -- -D warnings
-cargo test
+cargo clippy --workspace --all-targets -- -D warnings
+cargo nextest run --workspace
 cargo build --release
 ```
 
@@ -801,6 +747,60 @@ termide.github.io and rebuilds its pages; it fails without the
 show has changed, re-record them with `tools/screenshots/run.sh` and copy
 `out/site/` into the website repository.
 
+### Step 13: Stack Follow-up
+
+After the release is pushed and its workflow has started, offer to move the
+stack forward, at the start of the next release window: the Rust pin, when
+Step 1 found it behind, and the dependencies, when `cargo update --dry-run`
+lists any. Skip the step when neither has anything to move.
+
+```
+🦀 Rust 1.91.1 is pinned; 1.100.0 is the latest stable.
+📦 cargo update would move 42 crates.
+Move them now, at the start of the next release window?
+1. Yes (recommended) - a branch with one commit for each
+2. Not now
+```
+
+If yes, work in a worktree from local `main` (see AGENTS.md), not in the
+release checkout. Rust first, as its own commit:
+
+```bash
+tools/release/rust-toolchain.sh bump      # every copy of the pin, then version.sh --check
+cargo clippy --workspace --all-targets --keep-going --fix --allow-dirty -- -D warnings
+cargo clippy --workspace --all-targets -- -D warnings   # fix what is left by hand
+```
+
+Keep the MSRV (`rust-version` in `Cargo.toml`): packagers build with their own
+rustc. Clippy's `--fix` may move to an API younger than it (it once rewrote
+`fetch_update` as `try_update`, stable since 1.95); `incompatible_msrv` then
+fails, and the old call stays with `#[allow(deprecated)]` and a comment saying
+why. Commit as `chore: bump Rust to NEW_RUST`.
+
+Then the dependencies, within the versions `Cargo.toml` allows — new major
+versions need code changes and are a task of their own:
+
+```bash
+cargo update
+cargo deny check     # advisories and licenses of what came in
+```
+
+Commit as `chore(deps): update dependencies`. Before each commit run the full
+checks:
+
+```bash
+cargo fmt --all
+cargo nextest run --workspace
+cargo test --workspace --doc
+cargo machete
+```
+
+Neither commit takes a changelog fragment: the user sees no change.
+Integrate the branch as any other (see the integrate-worktree skill). A bump
+that turns out large — many clippy findings, a crate update that breaks a
+build or a test — is the user's to schedule: report what was found, keep
+what passed, and leave the rest rather than forcing it through.
+
 ## Error Handling
 
 ### Uncommitted Changes at Start
@@ -922,4 +922,6 @@ When updating this skill:
 - If new files need version updates, add to Step 5
 - If new quality checks needed, add to Steps 1 and 8
 - If changelog format changes, update Step 7
+- If a new file pins the Rust version, teach `tools/release/rust-toolchain.sh`
+  to bump it and `tools/release/version.sh` to check it
 - Keep file paths and line numbers accurate with project structure

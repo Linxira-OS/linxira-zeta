@@ -6,15 +6,15 @@ mod load;
 mod model;
 mod navigation;
 mod render;
+mod review;
+mod stage;
 mod unified;
 
 pub use model::{DiffHunk, DiffLine, FileDiff, FileStatus, LineKind};
 
-use std::any::Any;
-use std::collections::HashSet;
 use std::path::{Path, PathBuf};
 
-use crossterm::event::{KeyCode, MouseButton, MouseEvent, MouseEventKind};
+use crossterm::event::{KeyCode, KeyModifiers, MouseButton, MouseEvent, MouseEventKind};
 use ratatui::{buffer::Buffer, layout::Rect};
 
 use termide_config::constants::spinner_frame;
@@ -45,10 +45,18 @@ pub struct GitDiffPanel {
     diffs: Vec<FileDiff>,
     /// Vertical scroll offset (in lines)
     scroll: usize,
-    /// Set of collapsed file indices
-    collapsed: HashSet<usize>,
-    /// Selected file index
+    /// Which files are folded to their header.
+    folds: navigation::Folds,
+    /// Selected file index: the file of the cursor's row.
     selected_file: usize,
+    /// The row the cursor is on, counting rows as they are drawn.
+    cursor: usize,
+    /// Where a selection of lines started; it ends at the cursor.
+    anchor: Option<usize>,
+    /// What a discard waiting for the user's confirmation takes.
+    pending_discard: Option<stage::Target>,
+    /// What the last discard took, for the undo key.
+    last_discard: Option<stage::Discarded>,
     /// Cached theme colors
     cached_theme: ThemeColors,
     /// Last render area
@@ -65,8 +73,8 @@ pub struct GitDiffPanel {
     tab_size: usize,
     /// Hotkey table for configurable keyboard shortcuts
     hotkeys: HotkeyTable,
-    /// Pointer of the last Arc<Config> used to build hotkeys (skip rebuild when unchanged)
-    last_config_ptr: usize,
+    /// The config the hotkeys were last built from.
+    last_config: termide_core::SeenArc<Config>,
     /// Whether this panel shows a stash diff (uses `git stash show -p`)
     is_stash: bool,
     /// Stash message (for title display instead of hash)
@@ -82,6 +90,9 @@ pub struct GitDiffPanel {
     /// The diff was handed over rather than loaded from git: it never
     /// refreshes, and the panel is not saved with the session.
     given: Option<Given>,
+    /// The review of an agent's changes the panel shows instead of the
+    /// working tree's diff.
+    review: Option<review::ReviewMode>,
 }
 
 /// What a panel showing a handed-over diff keeps of it.
@@ -102,10 +113,19 @@ fn build_git_diff_hotkey_table(config: &Config) -> HotkeyTable {
     let kb = &config.git_diff.keybindings;
 
     t.insert("toggle_collapse", &kb.toggle_collapse);
+    t.insert("toggle_folds", &kb.toggle_folds);
     t.insert("edit", &kb.edit);
     t.insert("refresh", &kb.refresh);
     t.insert("scroll_half_up", &kb.scroll_half_up);
     t.insert("scroll_half_down", &kb.scroll_half_down);
+    t.insert("toggle_stage", &kb.toggle_stage);
+    t.insert("discard", &kb.discard);
+    t.insert("undo_discard", &kb.undo_discard);
+    t.insert("select_lines", &kb.select_lines);
+    t.insert("prev_hunk", &kb.prev_hunk);
+    t.insert("next_hunk", &kb.next_hunk);
+    t.insert("keep_all", &kb.keep_all);
+    t.insert("reject_all", &kb.reject_all);
     t
 }
 
@@ -159,8 +179,12 @@ impl GitDiffPanel {
             scrollbars: termide_core::ScrollBars::default(),
             is_stale: false,
             scroll: 0,
-            collapsed: HashSet::new(),
+            folds: navigation::Folds::default(),
             selected_file: 0,
+            cursor: 0,
+            anchor: None,
+            pending_discard: None,
+            last_discard: None,
             cached_theme: ThemeColors::default(),
             last_area: Rect::default(),
             total_lines: 0,
@@ -169,13 +193,14 @@ impl GitDiffPanel {
             vim_mode: false,
             tab_size: termide_config::defaults::TAB_SIZE,
             hotkeys: HotkeyTable::default(),
-            last_config_ptr: 0,
+            last_config: termide_core::SeenArc::default(),
             is_stash,
             stash_message,
             refresh_rx: None,
             refresh_pending: false,
             is_loading: false,
             given: None,
+            review: None,
         }
     }
 
@@ -230,19 +255,14 @@ impl GitDiffPanel {
             given.title = title;
         }
         let selected = self.diffs.get(self.selected_file).map(|d| d.path.clone());
-        let collapsed: HashSet<String> = self
-            .collapsed
-            .iter()
-            .filter_map(|&i| self.diffs.get(i).map(|d| d.path.clone()))
-            .collect();
         self.diffs = unified::parse_unified(diff);
-        self.collapsed = (0..self.diffs.len())
-            .filter(|&i| collapsed.contains(&self.diffs[i].path))
-            .collect();
+        self.folds.retain(&self.diffs);
         self.selected_file = selected
             .and_then(|path| self.diffs.iter().position(|d| d.path == path))
             .unwrap_or_else(|| self.selected_file.min(self.diffs.len().saturating_sub(1)));
         self.calculate_total_lines();
+        self.anchor = None;
+        self.cursor = self.file_row(self.selected_file);
         self.scroll = self.scroll.min(self.total_lines.saturating_sub(1));
     }
 
@@ -358,9 +378,21 @@ impl Panel for GitDiffPanel {
                 if let Some(diff) = self.diffs.get(self.selected_file) {
                     let path = diff.path.clone();
                     let _ = termide_clipboard::copy(&path);
-                    self.status_message = Some(format!("Copied: {}", path));
+                    self.status_message = Some(termide_i18n::t().status_copied_fmt(&path));
                 }
                 CommandResult::Handled(true)
+            }
+            PanelCommand::Confirmed { action } if action == stage::DISCARD_ACTION => {
+                self.confirmed_discard();
+                CommandResult::NeedsRedraw(true)
+            }
+            PanelCommand::Confirmed { action } if action == review::REJECT_ACTION => {
+                self.confirmed_reject();
+                CommandResult::NeedsRedraw(true)
+            }
+            PanelCommand::Confirmed { action } if action == review::REJECT_ALL_ACTION => {
+                self.confirmed_reject_all();
+                CommandResult::NeedsRedraw(true)
             }
             PanelCommand::Cut => CommandResult::Handled(false),
             PanelCommand::Paste => CommandResult::Handled(false),
@@ -395,12 +427,14 @@ impl Panel for GitDiffPanel {
         let files = if self.diffs.len() == 1 {
             self.diffs[0].path.clone()
         } else {
-            format!("{} files", self.diffs.len())
+            t.git_diff_files_count_fmt(self.diffs.len())
         };
 
-        let title = if let Some(ref msg) = self.stash_message {
+        let title = if self.review.is_some() {
+            t.git_diff_review_title_fmt(&repo_name, &files)
+        } else if let Some(ref msg) = self.stash_message {
             // Stash diff: show message instead of hash
-            format!("Diff: {} — {}", msg, files)
+            t.git_diff_stash_title_fmt(msg, &files)
         } else if let Some(ref hash) = self.commit_hash {
             // Show short hash (first 7 characters)
             let short_hash = if hash.len() > 7 { &hash[..7] } else { hash };
@@ -433,9 +467,7 @@ impl Panel for GitDiffPanel {
         self.cached_theme = ThemeColors::from(theme);
         self.vim_mode = config.general.vim_mode;
         self.tab_size = config.editor.tab_size;
-        let config_ptr = std::sync::Arc::as_ptr(config) as usize;
-        if self.last_config_ptr != config_ptr {
-            self.last_config_ptr = config_ptr;
+        if self.last_config.changed(config) {
             self.hotkeys = build_git_diff_hotkey_table(config);
         }
     }
@@ -449,9 +481,66 @@ impl Panel for GitDiffPanel {
         let key = chord.raw;
         self.status_message = None;
 
+        if key.code == KeyCode::Esc && self.anchor.take().is_some() {
+            return vec![];
+        }
+
         // Configurable actions via HotkeyTable
+        if self.review.is_some() {
+            if self.hotkeys.matches("toggle_stage", &key) {
+                return self.keep();
+            }
+            if self.hotkeys.matches("discard", &key) {
+                return self.ask_reject();
+            }
+            if self.hotkeys.matches("undo_discard", &key) {
+                return self.undo_reject();
+            }
+            if self.hotkeys.matches("keep_all", &key) {
+                return self.keep_all();
+            }
+            if self.hotkeys.matches("reject_all", &key) {
+                return self.ask_reject_all();
+            }
+            if self.hotkeys.matches("select_lines", &key) {
+                self.toggle_selection();
+                return vec![];
+            }
+        }
+        if self.hotkeys.matches("toggle_stage", &key) {
+            if self.can_stage() {
+                return self.toggle_stage();
+            }
+            // A diff that cannot be staged keeps Space for folding.
+            self.toggle_collapse();
+            return vec![];
+        }
+        if self.can_stage() {
+            if self.hotkeys.matches("discard", &key) {
+                return self.ask_discard();
+            }
+            if self.hotkeys.matches("undo_discard", &key) {
+                return self.undo_discard();
+            }
+            if self.hotkeys.matches("select_lines", &key) {
+                self.toggle_selection();
+                return vec![];
+            }
+        }
+        if self.hotkeys.matches("prev_hunk", &key) {
+            self.jump_hunk(true);
+            return vec![];
+        }
+        if self.hotkeys.matches("next_hunk", &key) {
+            self.jump_hunk(false);
+            return vec![];
+        }
         if self.hotkeys.matches("toggle_collapse", &key) {
             self.toggle_collapse();
+            return vec![];
+        }
+        if self.hotkeys.matches("toggle_folds", &key) {
+            self.toggle_all_folds();
             return vec![];
         }
         if self.hotkeys.matches("edit", &key) {
@@ -461,22 +550,28 @@ impl Panel for GitDiffPanel {
             self.refresh();
             return vec![PanelEvent::NeedsRedraw];
         }
+        let half = (self.visible_height / 2).max(1) as isize;
         if self.hotkeys.matches("scroll_half_up", &key) {
-            self.scroll_up(self.visible_height / 2);
+            self.move_cursor(-half);
             return vec![];
         }
         if self.hotkeys.matches("scroll_half_down", &key) {
-            self.scroll_down(self.visible_height / 2);
+            self.move_cursor(half);
+            return vec![];
+        }
+
+        if key.modifiers == KeyModifiers::SHIFT && matches!(key.code, KeyCode::Up | KeyCode::Down) {
+            self.extend_selection(if key.code == KeyCode::Up { -1 } else { 1 });
             return vec![];
         }
 
         // Vim-aware navigation (j/k/g/G when vim_mode is enabled)
         if is_move_up(&key, self.vim_mode) {
-            self.move_up();
+            self.move_cursor(-1);
             return vec![];
         }
         if is_move_down(&key, self.vim_mode) {
-            self.move_down();
+            self.move_cursor(1);
             return vec![];
         }
         if is_go_home(&key, self.vim_mode) {
@@ -507,29 +602,12 @@ impl Panel for GitDiffPanel {
                 // Find which file was clicked
                 let content_y = self.last_area.y + 1;
                 if event.row >= content_y {
-                    let clicked_visual_line = (event.row - content_y) as usize + self.scroll;
-
-                    // Find which file this line belongs to
-                    let mut current_line = 0;
-                    for (file_idx, diff) in self.diffs.iter().enumerate() {
-                        let file_header_line = current_line;
-                        current_line += 1;
-
-                        if clicked_visual_line == file_header_line {
-                            self.selected_file = file_idx;
+                    let clicked = (event.row - content_y) as usize + self.scroll;
+                    if let Some(row) = self.row_at(clicked) {
+                        self.anchor = None;
+                        self.set_cursor(clicked);
+                        if matches!(row, stage::Row::File(_)) {
                             self.toggle_collapse();
-                            return vec![];
-                        }
-
-                        if !self.collapsed.contains(&file_idx) {
-                            for hunk in &diff.hunks {
-                                current_line += 1 + hunk.lines.len();
-                            }
-                        }
-
-                        if clicked_visual_line < current_line {
-                            self.selected_file = file_idx;
-                            return vec![];
                         }
                     }
                 }
@@ -556,7 +634,7 @@ impl Panel for GitDiffPanel {
     }
 
     fn to_state(&self, _project_dir: &Path) -> Option<PanelState> {
-        if self.given.is_some() {
+        if self.given.is_some() || self.review.is_some() {
             return None;
         }
         Some(PanelState::GitDiff {
@@ -586,14 +664,6 @@ impl Panel for GitDiffPanel {
             }],
             _ => vec![],
         }
-    }
-
-    fn as_any(&self) -> &dyn Any {
-        self
-    }
-
-    fn as_any_mut(&mut self) -> &mut dyn Any {
-        self
     }
 
     fn get_working_directory(&self) -> Option<PathBuf> {
@@ -646,6 +716,7 @@ mod tests {
                     hunks: Vec::new(),
                 })
                 .collect(),
+            both: Vec::new(),
         })
         .expect("send");
         panel.refresh_rx = Some(rx);
@@ -801,14 +872,67 @@ mod tests {
         let mut panel =
             GitDiffPanel::from_unified(dir.path().to_path_buf(), "diff".into(), TWO_FILES);
         panel.selected_file = 1;
-        panel.collapsed.insert(1);
+        panel.collapse_current();
 
         let reordered = format!("--- a/new.txt\n+++ b/new.txt\n{TWO_FILES}");
         panel.set_unified(Some("diff 3".into()), &reordered);
 
         assert_eq!(panel.diffs[panel.selected_file].path, "b.txt");
-        assert_eq!(panel.collapsed, HashSet::from([2]));
+        let folded: Vec<usize> = (0..3).filter(|&i| panel.is_collapsed(i)).collect();
+        assert_eq!(folded, [2]);
         assert_eq!(panel.title(), "diff 3");
+    }
+
+    fn folded(panel: &GitDiffPanel) -> Vec<usize> {
+        (0..panel.diffs.len())
+            .filter(|&i| panel.is_collapsed(i))
+            .collect()
+    }
+
+    #[test]
+    fn fold_all_folds_everything_while_any_file_is_open_then_unfolds() {
+        let dir = not_a_repo();
+        let mut panel = GitDiffPanel::new(dir.path().to_path_buf());
+        wait_for_result(&mut panel);
+        deliver(&mut panel, None, &["a", "b", "c"]);
+        panel.selected_file = 1;
+        panel.collapse_current();
+
+        panel.toggle_all_folds();
+        assert_eq!(folded(&panel), [0, 1, 2]);
+        assert_eq!(panel.cursor, 1, "the cursor stays on its file's header");
+
+        panel.toggle_all_folds();
+        assert!(folded(&panel).is_empty());
+    }
+
+    #[test]
+    fn files_a_refresh_brings_follow_the_last_fold_all() {
+        let dir = not_a_repo();
+        let mut panel = GitDiffPanel::new(dir.path().to_path_buf());
+        wait_for_result(&mut panel);
+        deliver(&mut panel, None, &["a", "b"]);
+        panel.toggle_all_folds();
+        panel.selected_file = 1;
+        panel.expand_current();
+
+        deliver(&mut panel, None, &["a", "new", "b"]);
+
+        // `new` comes folded; `b`, opened by hand, stays open where it moved.
+        assert_eq!(folded(&panel), [0, 1]);
+    }
+
+    #[test]
+    fn a_fold_stays_with_its_file_when_others_come_before_it() {
+        let dir = not_a_repo();
+        let mut panel = GitDiffPanel::new(dir.path().to_path_buf());
+        wait_for_result(&mut panel);
+        deliver(&mut panel, None, &["a", "b"]);
+        panel.collapse_current();
+
+        deliver(&mut panel, None, &["0", "a", "b"]);
+
+        assert_eq!(folded(&panel), [1]);
     }
 
     #[test]

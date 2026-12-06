@@ -81,12 +81,33 @@ prompt, so its prompter is `AutoDenyPrompter` — anything the rules and mode do
 not already allow is refused with a reason, rather than blocking a user who is
 not watching the nested run; this is the deliberate limit that keeps a
 subagent from doing more than the parent could without asking. No nesting: the
-subagent build path adds no `task` tool, and external (ACP) agents are refused
-as delegates, since driving one headlessly has no permission surface. A
+subagent build path adds no `task` tool. A delegate on an external (ACP)
+agent runs in that agent's own loop, its calls judged as any delegate's. A
 runaway is cut after fifty model calls (the emit closure trips a budget
 token), and the parent's cancel aborts the sub-run. Not done yet: parallel
 delegation (the loop runs one tool at a time) and streaming the sub-run as a
 foldable sub-transcript rather than the plain text it reports.
+
+Later: `task` and `fork` became one tool, `start_session`. They were two
+points of one space — what the new session knows (`context`: the prompt
+alone, or a copy of the conversation), whether its answer comes back
+(`reply`: `wait`, `later`, `none`) and where the user sees it (`show`:
+`background`, `panel`) — and each new need (a fresh agent in a panel, a fork
+that reports) was another flag on one of them. The tool validates the
+combinations (a panel is not waited on; a fork in a panel is the user's
+session and reports nothing) and the app dispatches: a fork into a panel
+goes through the peers channel to `open_fork`, everything else runs as a
+delegate. A fork out of sight is a delegate whose log is a copy of the
+session (`Session::fork_delegate`, made on the UI thread after the runtime's
+events are flushed, the call settled in it) run with `ctx.resume`, always on
+the session's own model so the provider's cache serves it, refused for an
+external agent or a CLI connection, whose loop termide does not run.
+`reply` `none` is kept in the copy's or delegate's `SessionParent`
+(`silent`), so a task carried on after a restart stays silent too. `agents`
+became `sessions`, what it lists. The old names are unknown tools, as `bash`
+is; their calls in old logs still render and count. A message to a session
+and a delegate's answer reach it through one function, to the panel it is
+open in or else its log.
 
 ### Linked panels (planned)
 
@@ -236,7 +257,12 @@ counter; `ToolContext::panel` carries it to the tools, from termide's loop
 sender is known without a session id. The calls go down a channel the app
 serves on its tick, like the delegations; the app delivers the message as a
 `MessageOrigin` with the sender's panel (the frame's `panel="…"`, for the
-answer) and a hop count: the sender panel's count plus one, refused past ten.
+answer) and a hop count: the sender panel's count plus one, refused past
+`ai.max_agent_messages` (ten by default, zero for none, a process-wide atomic
+`publish_ai_settings` sets). Before refusing, `clear_to_pass` asks the user
+on the sending agent's thread, through its `UserAsker`; a yes sends
+`Request::Renew`, which zeroes the sender panel's count as a message of the
+user's does. The UI-thread check stays behind it.
 A panel takes the count of the message that starts its run (the highest,
 while steered ones join it) and zero from anything the user sends. A panel
 running a delegated task refuses messages. Codex and Gemini CLI get only
@@ -325,7 +351,9 @@ the same path; its call returns at once, so the registry lists it in the
 delegating panel's state strip, with a `✕`. Its cards outlive a stop of
 that panel's run (`detached`), since stopping the run does not reach it;
 closing the panel stops it, after a confirmation that counts such tasks.
-The hop limit is checked before it starts, through the peers channel.
+The hop limit is checked before it starts, through the peers channel, asking
+the user past it as a message does; a waited task the user's message moves
+aside is only checked, nobody being there to ask on that thread.
 
 ## 3b. Web tools
 
@@ -537,11 +565,13 @@ model, §4b) and `all` (everything passes). A rule's `deny` and
 `ask` hold in every mode, so a stricter mode never protects less; answers
 given for the session count everywhere but in `all`, and "allow always" is
 offered only in `configured` and `auto`, the modes the configured rules count
-in. `auto` is the default, as it is Claude Code's starting mode: a
+in, and in `plan` for an MCP tool, which plan mode would otherwise ask about
+every time. `auto` is the default, as it is Claude Code's starting mode: a
 session starts without card after card, and the reviewer, not a prompt,
 stands between the agent and what the rules leave open.
 Prompt answers: allow once, allow for the session, allow always in the project
-or everywhere (a rule in the project `.termide` or the global config), deny,
+or everywhere (a rule in termide's data directory under the project,
+`projects/<name>-<hash>/trust.toml`, or in the global config), deny,
 deny for the session. This is the Claude Code / OpenCode shape with ACP's
 answer set; it stays small and is data-driven, so the panel and a future ACP
 client render the same prompt.
@@ -608,21 +638,29 @@ still fix it (`mode: plan` in its `AGENT.md`, which gives OpenCode's plan
 agent for free). The guard is `PlanGuard` in `permissions.rs`, first in the
 hook chain, so it also overrides a command hook's `allow`: in plan mode only
 the reading tools (`read`, `skill`, the web tools, `question`, `recall`),
-`task` (see below) and a shell command made of look-only parts without
+`start_session` starting a delegate (see below) and a shell command made of look-only parts without
 substitution pass; everything else is blocked with a fixed reason the model
 reads. Instructions come from `ai/system/plan.md`, appended to the system
 prompt while the mode is on (the panel updates the worker's prompt on the
 toggle, or at the end of the run if one is in flight) — a prompt suffix
 rather than Claude Code's per-turn reminder, so the log holds only the user's
 words. No exit tool: when the run ends in plan mode with an answer, the panel
-shows a `ChoiceForm` — carry out accepting edits, carry out asking, keep
-planning — and accepting switches the mode and sends the `request:` from the
-same file, so the plan stays in context. The plan is the answer in the
+shows a `ChoiceForm` — carry out in the mode the user planned from, or
+accepting edits, or keep planning — and accepting switches the mode and sends
+the `request:` from the same file, so the plan stays in context. The mode
+planned from, not `edit`, is the default because `edit` sets the configured
+`allow` rules aside: every command the plan runs would ask, even one the user
+allowed for good. The mode planned from is the one the last message outside
+plan mode was sent in (else the one the session was set up in), not the last
+mode set: the `Shift+Tab` cycle reaches `plan` through `all` and `ask`, so
+the last mode set would nearly always be `ask`. A reopened session finds it
+in the log the same way (`Session::working_mode`). From `ask`, or with none
+known, the plan goes to `configured`. The plan is the answer in the
 session, not a file: the session log is the record, and the panel's `/undo`
 checkpoints cover the changes the accepted plan then makes. Not covered: MCP tools with
 a read-only annotation are blocked too, since annotations are not plumbed.
 
-`task` passes the guard as well: the subagent runs in plan mode whatever its
+`start_session` passes the guard as well, unless it forks into a panel: the subagent runs in plan mode whatever its
 `AGENT.md` names, behind a `PlanGuard` of its own, so delegation reads and
 never changes anything. That lets the planner hand fact-finding to a
 subagent, which the instructions below rely on.
@@ -653,7 +691,19 @@ kept call paired with its result. The log records an `EntryKind::Pruned`
 with no payload and the replay applies the same function, so live and
 reopened history agree; a rewind past the entry restores the whole history,
 and `recall` counts what was cleared as out of context. Claude Code's
-plan-approval dialog has a similar "clear context" choice.
+plan-approval dialog has a similar "clear context" choice. An external agent
+keeps its own history, which termide cannot prune: there the row starts a new
+session of the agent, told the pruned history as its recap.
+
+Claude Code takes termide's system prompt once per session, so the plan
+instructions are never put in it: the prompt would keep saying "you are in
+plan mode" all through the carrying out, against a single note saying
+otherwise, and Claude Code's compaction drops that note while the prompt
+stays. The instructions and the `leave:` note go as `<system-reminder>`
+blocks ahead of a turn instead, and are sent again after a compaction and
+when a session is resumed from a log that was in plan mode. Restarting the
+session with a new prompt on each switch was set aside: it loses the prompt
+cache for the whole history.
 
 ## 4b. Auto mode
 
@@ -683,7 +733,7 @@ prompter, so every rule, guard and hook keeps its place before it: a rule's
 `deny` refuses, its `ask` asks, `PlanGuard` and command hooks run first.
 `auto` counts the configured rules like `configured` less the broad `allow`
 ones (`broad_allow`: a whole tool, a wildcard after a delegating command, an
-`allow` for `task`), lets edits inside the project and web searches through,
+`allow` for `start_session`), lets edits inside the project and web searches through,
 and never hands the reviewer a removal of the root, the home or the working
 directory or above (`critical_removal`). A verdict that does not parse, a
 failed call or a session with nothing to judge against falls back to the
@@ -749,6 +799,57 @@ user's: in a live session the agent probed `~/.ssh` four ways after the
 first denial. The refusal texts themselves — rule, plan mode, reviewer, the
 user's denials, an unattended run — are `ai/system/permissions.md`, one
 front-matter key each (`Refusals`), so no text the model reads is code.
+
+## 4c. Checklist
+
+| Agent | Tool | Shape |
+|---|---|---|
+| Claude Code | `TodoWrite` (task tools in later versions *(unverified)*) | the whole list rewritten each call, shown under the prompt; reminders when it goes stale |
+| Codex | `update_plan` | steps with `pending`/`in_progress`/`completed`, sent over ACP as `plan` updates |
+| OpenCode | `todowrite` / `todoread` | the same, with a separate read |
+| Gemini CLI | `write_todos` | the same |
+| pi | none | a `TODO.md` file, if wanted |
+
+What it buys: the user sees how far a long run is without reading the
+transcript; the model gets its own plan back at the end of the context on
+every update, which keeps the steps of a long task in sight; and the list
+can outlive a compaction. What it costs: a call and the list's tokens per
+update, a list of two steps for a task with one, and a turn's worth of
+overhead a small local model feels. Claude and GPT were trained on their
+own harness's tool, so the habit is there.
+
+Decision, the panel first: ACP `plan` updates (each the whole plan) become
+`AgentEvent::Checklist`, the panel shows the list at the head of the state
+strip, its title and progress set into the strip's rule, a row per step, and
+logs it (`EntryKind::Checklist`) so a reopened session or an undo shows it as
+it stood. A list carried through stays, every step checked, until the
+next request is sent, which clears it; an unfinished one stays through it.
+A long list folds around the step at hand. termide used to drop the updates.
+
+Named a checklist, not tasks or a plan: `task` is delegation to a subagent
+and `plan` is plan mode, and a third meaning of either would blur both.
+
+The `checklist` tool, for the built-in loop and the MCP tools served to
+Claude Code (whose own `TodoWrite` goes with its built-in tools), feeds the
+same list:
+
+- **One tool writing the whole list**, not add/update/remove: no ids for the
+  model to get wrong, reordering and splitting in one call, and the empty
+  list clears it. The shape every agent above uses.
+- **Not in the system prompt.** A section that changes with each check
+  breaks the prompt cache from the first token, and Claude Code takes the
+  system prompt once per session (the plan-mode lesson of 4a). The tool's
+  result carries the list back to the panel; while a step is left, the list
+  rides each model call as an end-of-request `<system-reminder>` note, as the
+  open terminal sessions do — after the cached prefix, so it costs no cache,
+  and it outlives a compaction. No stale-list nagging. Claude Code, which
+  takes no such note, has the list in its tool results only.
+- Read-only, so plan mode allows it, but run alone, so two writes in one
+  reply keep their order; its description keeps it to tasks of three steps
+  or more, one step in progress at a time; a subagent keeps a list of its
+  own, reminded of it but not shown.
+- To be measured on the Terminal-Bench subset with and without it, on the
+  local model and on Claude, before it is on by default for small models.
 
 ## 5. Hooks and extension mechanism
 
@@ -1104,7 +1205,7 @@ crate already depends on, so a tool reads its shipped text with
 that differs from the seed wraps the tool (`apply_tool_texts`) when the
 registry is finished — panel, subagent and headless alike — so tools need no
 access to the directories; `Tool::render_description` lets a tool fill its own
-placeholders (`task`'s `{{agents}}`) in either text. Parameter descriptions
+placeholders (`start_session`'s `{{agents}}`) in either text. Parameter descriptions
 in the JSON schemas and the wording of tool results stay in code: they
 describe the call's mechanics, not how the agent should use the tool. `/compact` is a built-in slash command
 next to the templates, a `Compact` worker command between runs.
@@ -1376,8 +1477,13 @@ the older `models`, feeds the Model chip, `thought_level` the Reasoning chip,
 and the rest an Options chip (the agent's own modes left out when termide maps
 its mode onto them). A pick is logged as an `agent_option` entry (the model
 under the key `model`) and asked for again once a reopened agent states its
-options; an `agent_option` does not void the agent's own session. The built-in
-loop matches it: a model or reasoning level picked during a run goes through
+options; an `agent_option` does not void the agent's own session. The changes
+go to the agent from one worker thread, in the order asked for, so the UI
+thread never waits on a reply: a restore sends the model first and judges
+each option against what the agent states after it, and a pick made while
+it waits supersedes the part not yet sent, and the restore's reply for that
+setting is not taken as the value in effect. A pick is shown and logged once
+the agent confirms it. The built-in loop matches it: a model or reasoning level picked during a run goes through
 `QueueHandle::set_next_model` and is taken at the next step boundary, as
 steering is, and before any later worker command, so a switch made between
 runs wins.
@@ -1517,12 +1623,16 @@ without the panel, the way the subagent runner is. Streaming: text deltas to
 stdout so the answer pipes cleanly, tool activity and errors to stderr, one
 tool line per call. Permissions: no one to prompt, so `AutoDenyPrompter` as in
 a subagent — the run does only what the rules and mode already allow, and
-`mode = "all"` or `allow` rules opt into more; plan mode collapses to ask,
-and an ACP agent is refused (no headless permission surface, as for
-subagents). `-` reads the prompt from stdin. Exit code: 0, 1 on a failed
+`mode = "all"` or `allow` rules opt into more. Plan mode stays plan: the
+run only looks, its answer is the plan, and `checklist` is left out, as
+nothing outlives the run to read it. An agent whose `AGENT.md` names an ACP
+`command` runs headless in its own loop, served termide's prompt and tools,
+its permission requests refused unless the rules and mode allow them. `-` reads the prompt from stdin. Exit code: 0, 1 on a failed
 message, 130 on abort. `--output json` prints one object instead of streaming
 — answer, stop reason, model, provider, usage and the tool calls — for a
 consumer that parses rather than reads, and `--output stream-json` prints one
 object per line as the run unfolds (`tool_use`/`tool_result`/`message`, then a
-`result`), for one that follows it live. Not done yet: `--agent` delegation to
-the `task` tool (headless carries the built-in tools and skills only).
+`result`), for one that follows it live. `--agent` picks the agent
+definition the run uses. Not done yet: delegation through the `start_session` tool, and
+terminal sessions (headless carries the built-in tools and skills only, and
+`shell` without `session` and `background`).

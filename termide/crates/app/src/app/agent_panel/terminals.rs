@@ -13,14 +13,15 @@ use std::time::Instant;
 
 use termide_agent_core::terminals::duration;
 use termide_agent_core::{
-    TerminalEntry, TerminalOutput, TerminalRun, TerminalRunEnd, TerminalRunOutcome,
+    ShellSyntax, TerminalEntry, TerminalOutput, TerminalRun, TerminalRunEnd, TerminalRunOutcome,
     TerminalScreenText, TerminalSend, TerminalSendEnd, TerminalSendOutcome, TerminalSessions,
     TerminalState,
 };
 
 use termide_agent_tools::ShellProgram;
 use termide_panel_terminal::agent_shell::{
-    AgentShell, RunEnd, RunError, ScreenText, SendEnd, SendWait, ShellStatus,
+    AgentShell, RunEnd, RunError, ScreenText, SendEnd, SendError, SendWait, SessionShell,
+    ShellStatus,
 };
 use termide_panel_terminal::Terminal;
 
@@ -66,6 +67,13 @@ impl Entry {
             state: self.state(),
             age: self.opened.elapsed(),
             log: self.shell.tap().log_path(),
+            shell: match self.shell.shell() {
+                SessionShell::Bash => ShellSyntax::Posix,
+                SessionShell::Zsh => ShellSyntax::Zsh,
+                SessionShell::Fish => ShellSyntax::Fish,
+            },
+            at_prompt: self.shell.at_prompt(),
+            cwd: self.shell.cwd(),
         }
     }
 }
@@ -392,14 +400,13 @@ impl TerminalSessions for AgentTerminals {
         let outcome = shell
             .send(send.input, send.keys, &wait, &|| send.cancel.is_cancelled())
             .map_err(|error| match error {
-                RunError::Exited => format!(
+                SendError::Exited => format!(
                     "the shell of terminal session `{}` has exited; close it",
                     send.name
                 ),
-                RunError::Input(error) => {
+                SendError::Input(error) => {
                     format!("cannot type into terminal session `{}`: {error}", send.name)
                 }
-                RunError::Busy { .. } => unreachable!("input is never refused as busy"),
             })?;
         let chunk = shell.tap().read_since(outcome.from);
         let dropped = chunk.from - outcome.from;
@@ -476,12 +483,9 @@ impl crate::app::App {
             }
             Expand::Shown(pid) => {
                 self.layout_manager.focus_panel_where(|panel| {
-                    panel
-                        .as_any()
-                        .downcast_ref::<Terminal>()
-                        .is_some_and(|terminal| {
-                            terminal.is_agent_shell() && terminal.child_pid() == pid
-                        })
+                    panel.downcast_ref::<Terminal>().is_some_and(|terminal| {
+                        terminal.is_agent_shell() && terminal.child_pid() == pid
+                    })
                 });
             }
             Expand::Missing => {}
@@ -494,7 +498,6 @@ impl crate::app::App {
     pub(in crate::app) fn collapse_agent_terminal(&mut self) -> bool {
         let shown = self.layout_manager.active_panel().is_some_and(|panel| {
             panel
-                .as_any()
                 .downcast_ref::<Terminal>()
                 .is_some_and(Terminal::is_agent_shell)
         });
@@ -524,7 +527,6 @@ impl crate::app::App {
 /// running — so a close that kills the panel's processes must skip it.
 pub(crate) fn ends_on_close(panel: &dyn termide_core::Panel) -> bool {
     !panel
-        .as_any()
         .downcast_ref::<Terminal>()
         .is_some_and(Terminal::is_agent_shell)
 }
@@ -540,7 +542,6 @@ impl crate::app::App {
         let ended = self.layout_manager.remove_panels_where(
             |panel| {
                 panel
-                    .as_any()
                     .downcast_ref::<Terminal>()
                     .is_some_and(|terminal| terminal.is_agent_shell() && !terminal.is_alive())
             },

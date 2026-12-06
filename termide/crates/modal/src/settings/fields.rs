@@ -4,7 +4,7 @@
 //! each tab, how to read/write them on a `Config`, and the type markers used
 //! by the renderer. It deliberately contains no UI state or rendering logic.
 
-use termide_config::{Config, LimitPolicy};
+use termide_config::{Config, LimitPolicy, SideModel};
 use termide_i18n as i18n;
 use termide_theme::Theme;
 
@@ -99,10 +99,6 @@ pub(super) fn fields_for_tab(tab: SettingsTab) -> Vec<FieldDescriptor> {
                 field_type: FieldType::Number,
             },
             FieldDescriptor {
-                label: t.settings_general_project_retention(),
-                field_type: FieldType::Number,
-            },
-            FieldDescriptor {
                 label: t.settings_general_bell(),
                 field_type: FieldType::Bool,
             },
@@ -116,6 +112,14 @@ pub(super) fn fields_for_tab(tab: SettingsTab) -> Vec<FieldDescriptor> {
             },
             FieldDescriptor {
                 label: t.settings_general_restore_projects(),
+                field_type: FieldType::Bool,
+            },
+            FieldDescriptor {
+                label: t.settings_general_report_all_keys(),
+                field_type: FieldType::Bool,
+            },
+            FieldDescriptor {
+                label: t.settings_general_unicode_git_graph(),
                 field_type: FieldType::Bool,
             },
         ],
@@ -167,10 +171,20 @@ pub(super) fn fields_for_tab(tab: SettingsTab) -> Vec<FieldDescriptor> {
                 field_type: FieldType::Number,
             },
         ],
-        SettingsTab::Terminal => vec![FieldDescriptor {
-            label: t.settings_terminal_default_shell(),
-            field_type: FieldType::OptionalText,
-        }],
+        SettingsTab::Terminal => vec![
+            FieldDescriptor {
+                label: t.settings_terminal_default_shell(),
+                field_type: FieldType::OptionalText,
+            },
+            FieldDescriptor {
+                label: t.settings_terminal_scrollback_lines(),
+                field_type: FieldType::Number,
+            },
+            FieldDescriptor {
+                label: t.settings_terminal_shell_integration(),
+                field_type: FieldType::Bool,
+            },
+        ],
         SettingsTab::Lsp => vec![
             FieldDescriptor {
                 label: t.settings_lsp_enabled(),
@@ -254,6 +268,42 @@ pub(super) fn fields_for_tab(tab: SettingsTab) -> Vec<FieldDescriptor> {
                 label: t.settings_agent_on_limit(),
                 field_type: FieldType::Enum,
             },
+            FieldDescriptor {
+                label: t.settings_agent_subagents(),
+                field_type: FieldType::Enum,
+            },
+            FieldDescriptor {
+                label: t.settings_agent_subagents_model(),
+                field_type: FieldType::OptionalText,
+            },
+            FieldDescriptor {
+                label: t.settings_agent_goal_judge(),
+                field_type: FieldType::Enum,
+            },
+            FieldDescriptor {
+                label: t.settings_agent_goal_judge_model(),
+                field_type: FieldType::OptionalText,
+            },
+            FieldDescriptor {
+                label: t.settings_agent_handoff(),
+                field_type: FieldType::Enum,
+            },
+            FieldDescriptor {
+                label: t.settings_agent_handoff_model(),
+                field_type: FieldType::OptionalText,
+            },
+            FieldDescriptor {
+                label: t.settings_agent_max_agent_messages(),
+                field_type: FieldType::Number,
+            },
+            FieldDescriptor {
+                label: t.settings_agent_bell_on_attention(),
+                field_type: FieldType::Bool,
+            },
+            FieldDescriptor {
+                label: t.settings_agent_max_terminal_sessions(),
+                field_type: FieldType::Number,
+            },
         ],
         SettingsTab::Connection => super::connection::connection_fields(),
         SettingsTab::LspServer => super::lsp_server::lsp_server_fields(),
@@ -275,11 +325,12 @@ pub(super) fn get_field_value(config: &Config, tab: SettingsTab, index: usize) -
             3 => format!("{:?}", config.general.icon_mode).to_lowercase(),
             4 => config.general.auto_stack_threshold.to_string(),
             5 => config.general.min_panel_width.to_string(),
-            6 => config.general.project_retention_days.to_string(),
-            7 => bool_str(config.general.bell_on_operation_complete),
-            8 => config.general.resource_monitor_interval.to_string(),
-            9 => bool_str(config.general.always_detachable),
-            10 => bool_str(config.general.restore_projects),
+            6 => bool_str(config.general.bell_on_operation_complete),
+            7 => config.general.resource_monitor_interval.to_string(),
+            8 => bool_str(config.general.always_detachable),
+            9 => bool_str(config.general.restore_projects),
+            10 => bool_str(config.general.report_all_keys),
+            11 => bool_str(config.git_log.unicode_graph),
             _ => String::new(),
         },
         SettingsTab::Editor => match index {
@@ -308,6 +359,8 @@ pub(super) fn get_field_value(config: &Config, tab: SettingsTab, index: usize) -
                 .default_shell
                 .clone()
                 .unwrap_or_else(|| i18n::t().settings_value_auto().to_string()),
+            1 => config.terminal.scrollback_lines.to_string(),
+            2 => bool_str(config.terminal.shell_integration),
             _ => String::new(),
         },
         SettingsTab::Lsp => match index {
@@ -349,18 +402,21 @@ pub(super) fn get_field_value(config: &Config, tab: SettingsTab, index: usize) -
                 }
             }
             AI_PERMISSION_MODE_FIELD => permission_mode_label(config.ai.permission_mode()),
-            AI_AUTO_REVIEWER_FIELD => auto_reviewer_label(&config.ai.auto_reviewer.connection),
             AI_ON_LIMIT_FIELD => on_limit_label(config.ai.on_limit),
-            AI_AUTO_REVIEWER_MODEL_FIELD => {
-                if config.ai.auto_reviewer.model.is_empty() {
-                    i18n::t()
-                        .settings_agent_auto_reviewer_model_default()
-                        .to_string()
-                } else {
-                    config.ai.auto_reviewer.model.clone()
-                }
-            }
-            _ => String::new(),
+            AI_MAX_AGENT_MESSAGES_FIELD => match config.ai.max_agent_messages {
+                0 => i18n::t().settings_value_no_limit().to_string(),
+                n => n.to_string(),
+            },
+            AI_BELL_ON_ATTENTION_FIELD => bool_str(config.ai.bell_on_attention),
+            AI_MAX_TERMINAL_SESSIONS_FIELD => config.ai.max_terminal_sessions.to_string(),
+            index => match side_field(config, index) {
+                Some((side, false)) => side_connection_label(&side.connection),
+                Some((side, true)) if side.model.is_empty() => i18n::t()
+                    .settings_agent_auto_reviewer_model_default()
+                    .to_string(),
+                Some((side, true)) => side.model.clone(),
+                None => String::new(),
+            },
         },
         SettingsTab::Debug => match index {
             super::debugger::NATIVE => config.debug.native.join(", "),
@@ -432,12 +488,14 @@ pub(super) fn toggle_field(config: &mut Config, tab: SettingsTab, index: usize) 
     match tab {
         SettingsTab::General => match index {
             0 => config.general.vim_mode = !config.general.vim_mode,
-            7 => {
+            6 => {
                 config.general.bell_on_operation_complete =
                     !config.general.bell_on_operation_complete
             }
-            9 => config.general.always_detachable = !config.general.always_detachable,
-            10 => config.general.restore_projects = !config.general.restore_projects,
+            8 => config.general.always_detachable = !config.general.always_detachable,
+            9 => config.general.restore_projects = !config.general.restore_projects,
+            10 => config.general.report_all_keys = !config.general.report_all_keys,
+            11 => config.git_log.unicode_graph = !config.git_log.unicode_graph,
             _ => {}
         },
         SettingsTab::Editor => match index {
@@ -456,6 +514,14 @@ pub(super) fn toggle_field(config: &mut Config, tab: SettingsTab, index: usize) 
         SettingsTab::FileManager if index == 2 => {
             config.file_manager.dir_size_in_wide_view = !config.file_manager.dir_size_in_wide_view;
         }
+        SettingsTab::Terminal => {
+            if index == 2 {
+                config.terminal.shell_integration = !config.terminal.shell_integration;
+            }
+        }
+        SettingsTab::Ai if index == AI_BELL_ON_ATTENTION_FIELD => {
+            config.ai.bell_on_attention = !config.ai.bell_on_attention;
+        }
         _ => {}
     }
 }
@@ -472,8 +538,8 @@ pub(super) struct EnumOptions {
     /// Index of the value currently held by the config, or `None` when the
     /// config holds something the list does not offer.
     ///
-    /// That is not hypothetical: the stock config ships `theme = "default"`,
-    /// which is a fallback name rather than a theme in `all_theme_names()`.
+    /// That is not hypothetical: a theme file the user removed leaves its
+    /// name in the config, which is not a theme in `all_theme_names()`.
     /// Cycling with Left/Right silently did nothing in that state, because it
     /// looked the current value up by position and found none.
     pub current: Option<usize>,
@@ -511,10 +577,7 @@ pub(super) fn enum_options(config: &Config, tab: SettingsTab, index: usize) -> O
             (values, labels, config.debug.console.clone())
         }
         (SettingsTab::Logging, 1) => {
-            let values: Vec<String> = ["trace", "debug", "info", "warn", "error"]
-                .iter()
-                .map(|s| s.to_string())
-                .collect();
+            let values: Vec<String> = LOG_LEVELS.iter().map(|s| s.to_string()).collect();
             (values.clone(), values, config.logging.min_level.clone())
         }
         (SettingsTab::Ai, 1) => {
@@ -571,10 +634,11 @@ pub(super) fn enum_options(config: &Config, tab: SettingsTab, index: usize) -> O
                 .collect();
             (values, labels, config.ai.on_limit.label().to_string())
         }
-        (SettingsTab::Ai, AI_AUTO_REVIEWER_FIELD) => {
-            let values = auto_reviewer_choices(config);
-            let labels = values.iter().map(|v| auto_reviewer_label(v)).collect();
-            (values, labels, config.ai.auto_reviewer.connection.clone())
+        (SettingsTab::Ai, index) if AI_SIDE_FIELDS.contains(&index) => {
+            let values = side_choices(config, index);
+            let labels = values.iter().map(|v| side_connection_label(v)).collect();
+            let (side, _) = side_field(config, index)?;
+            (values, labels, side.connection.clone())
         }
         _ => return None,
     };
@@ -623,8 +687,10 @@ pub(super) fn apply_enum_value(config: &mut Config, tab: SettingsTab, index: usi
                 config.ai.on_limit = policy;
             }
         }
-        (SettingsTab::Ai, AI_AUTO_REVIEWER_FIELD) => {
-            config.ai.auto_reviewer.connection = value.to_string();
+        (SettingsTab::Ai, index) if AI_SIDE_FIELDS.contains(&index) => {
+            if let Some(side) = side_field_mut(config, index) {
+                side.connection = value.to_string();
+            }
         }
         _ => {}
     }
@@ -658,6 +724,14 @@ fn cycle_fold_blocks(config: &mut Config, forward: bool) {
 
 /// The AI tab's field for what a run stopped by a limit or an outage does.
 pub(super) const AI_ON_LIMIT_FIELD: usize = 10;
+/// The AI tab's field for how many messages agents pass one another
+/// without the user.
+pub(super) const AI_MAX_AGENT_MESSAGES_FIELD: usize = 17;
+/// The AI tab's field for the bell when a panel waits for the user.
+pub(super) const AI_BELL_ON_ATTENTION_FIELD: usize = 18;
+/// The AI tab's field for how many terminal sessions an agent session may
+/// have open at once.
+pub(super) const AI_MAX_TERMINAL_SESSIONS_FIELD: usize = 19;
 
 /// A limit policy's localized name.
 fn on_limit_label(policy: LimitPolicy) -> String {
@@ -709,19 +783,74 @@ fn permission_mode_label(mode: &str) -> String {
 /// The AI tab's field for the connection whose model reviews in `auto` mode.
 pub(super) const AI_AUTO_REVIEWER_FIELD: usize = 8;
 
-/// The AI tab's field for the model of that connection (or of the
-/// session's) the reviewer runs on.
-pub(super) const AI_AUTO_REVIEWER_MODEL_FIELD: usize = 9;
+/// The AI tab's fields for where subagents run, `[ai.subagents]`.
+pub(super) const AI_SUBAGENTS_FIELD: usize = 11;
+/// The AI tab's fields for the `/goal` judge's model, `[ai.goal_judge]`.
+pub(super) const AI_GOAL_JUDGE_FIELD: usize = 13;
+/// The AI tab's fields for the `/handoff` brief's model, `[ai.handoff]`.
+pub(super) const AI_HANDOFF_FIELD: usize = 15;
 
-/// What the `auto` mode reviewer can be: the session's connection (empty),
-/// or any connection — a CLI agent reviews through its subscription.
-fn auto_reviewer_choices(config: &Config) -> Vec<String> {
-    std::iter::once(String::new())
-        .chain(config.ai.connections.keys().cloned())
-        .collect()
+/// The AI tab's side-model connection fields, each followed by the field of
+/// the model of that connection.
+const AI_SIDE_FIELDS: [usize; 4] = [
+    AI_AUTO_REVIEWER_FIELD,
+    AI_SUBAGENTS_FIELD,
+    AI_GOAL_JUDGE_FIELD,
+    AI_HANDOFF_FIELD,
+];
+
+/// The side model field `index` of the AI tab edits, and whether it is the
+/// model field rather than the connection one.
+pub(super) fn side_field(config: &Config, index: usize) -> Option<(&SideModel, bool)> {
+    let (connection_field, is_model) = side_field_index(index)?;
+    let ai = &config.ai;
+    let side = match connection_field {
+        AI_AUTO_REVIEWER_FIELD => &ai.auto_reviewer,
+        AI_SUBAGENTS_FIELD => &ai.subagents,
+        AI_GOAL_JUDGE_FIELD => &ai.goal_judge,
+        _ => &ai.handoff,
+    };
+    Some((side, is_model))
 }
 
-fn auto_reviewer_label(value: &str) -> String {
+/// [`side_field`], to change.
+pub(super) fn side_field_mut(config: &mut Config, index: usize) -> Option<&mut SideModel> {
+    let (connection_field, _) = side_field_index(index)?;
+    let ai = &mut config.ai;
+    Some(match connection_field {
+        AI_AUTO_REVIEWER_FIELD => &mut ai.auto_reviewer,
+        AI_SUBAGENTS_FIELD => &mut ai.subagents,
+        AI_GOAL_JUDGE_FIELD => &mut ai.goal_judge,
+        _ => &mut ai.handoff,
+    })
+}
+
+fn side_field_index(index: usize) -> Option<(usize, bool)> {
+    if AI_SIDE_FIELDS.contains(&index) {
+        Some((index, false))
+    } else {
+        index
+            .checked_sub(1)
+            .filter(|field| AI_SIDE_FIELDS.contains(field))
+            .map(|field| (field, true))
+    }
+}
+
+/// What a side model's connection can be: the session's (empty), or any
+/// connection — a CLI agent answers through its subscription — save that
+/// subagents run only where termide can run them, see
+/// [`Connection::runs_subagents`](termide_config::Connection::runs_subagents).
+fn side_choices(config: &Config, field: usize) -> Vec<String> {
+    let connections = config
+        .ai
+        .connections
+        .iter()
+        .filter(|(_, connection)| field != AI_SUBAGENTS_FIELD || connection.runs_subagents())
+        .map(|(name, _)| name.clone());
+    std::iter::once(String::new()).chain(connections).collect()
+}
+
+fn side_connection_label(value: &str) -> String {
     if value.is_empty() {
         i18n::t().settings_agent_auto_reviewer_session().to_string()
     } else {
@@ -729,9 +858,11 @@ fn auto_reviewer_label(value: &str) -> String {
     }
 }
 
-fn cycle_auto_reviewer(config: &mut Config, forward: bool) {
-    let choices = auto_reviewer_choices(config);
-    step_value(&mut config.ai.auto_reviewer.connection, &choices, forward);
+fn cycle_side(config: &mut Config, field: usize, forward: bool) {
+    let choices = side_choices(config, field);
+    if let Some(side) = side_field_mut(config, field) {
+        step_value(&mut side.connection, &choices, forward);
+    }
 }
 
 /// Step the permission mode to the next (or previous) one, wrapping.
@@ -833,12 +964,7 @@ pub(super) fn cycle_enum_forward(config: &mut Config, tab: SettingsTab, index: u
         },
         SettingsTab::Logging => {
             if index == 1 {
-                config.logging.min_level = match config.logging.min_level.as_str() {
-                    "debug" => "info".to_string(),
-                    "info" => "warn".to_string(),
-                    "warn" => "error".to_string(),
-                    _ => "debug".to_string(),
-                };
+                config.logging.min_level = step_log_level(&config.logging.min_level, true);
             }
         }
         SettingsTab::Ai => match index {
@@ -846,7 +972,7 @@ pub(super) fn cycle_enum_forward(config: &mut Config, tab: SettingsTab, index: u
             2 => cycle_fold_blocks(config, true),
             3..=5 => cycle_web_field(config, index, true),
             AI_PERMISSION_MODE_FIELD => cycle_permission_mode(config, true),
-            AI_AUTO_REVIEWER_FIELD => cycle_auto_reviewer(config, true),
+            index if AI_SIDE_FIELDS.contains(&index) => cycle_side(config, index, true),
             AI_ON_LIMIT_FIELD => cycle_on_limit(config, true),
             _ => {}
         },
@@ -894,12 +1020,7 @@ pub(super) fn cycle_enum_backward(config: &mut Config, tab: SettingsTab, index: 
         },
         SettingsTab::Logging => {
             if index == 1 {
-                config.logging.min_level = match config.logging.min_level.as_str() {
-                    "debug" => "error".to_string(),
-                    "info" => "debug".to_string(),
-                    "warn" => "info".to_string(),
-                    _ => "warn".to_string(),
-                };
+                config.logging.min_level = step_log_level(&config.logging.min_level, false);
             }
         }
         SettingsTab::Ai => match index {
@@ -907,12 +1028,30 @@ pub(super) fn cycle_enum_backward(config: &mut Config, tab: SettingsTab, index: 
             2 => cycle_fold_blocks(config, false),
             3..=5 => cycle_web_field(config, index, false),
             AI_PERMISSION_MODE_FIELD => cycle_permission_mode(config, false),
-            AI_AUTO_REVIEWER_FIELD => cycle_auto_reviewer(config, false),
+            index if AI_SIDE_FIELDS.contains(&index) => cycle_side(config, index, false),
             AI_ON_LIMIT_FIELD => cycle_on_limit(config, false),
             _ => {}
         },
         _ => {}
     }
+}
+
+/// The log levels in the order the field steps through them.
+const LOG_LEVELS: [&str; 5] = ["trace", "debug", "info", "warn", "error"];
+
+/// The level one step from `level`, wrapping at either end; an unknown
+/// level steps to `info`.
+fn step_log_level(level: &str, forward: bool) -> String {
+    let Some(at) = LOG_LEVELS.iter().position(|l| *l == level) else {
+        return "info".to_string();
+    };
+    let n = LOG_LEVELS.len();
+    let next = if forward {
+        (at + 1) % n
+    } else {
+        (at + n - 1) % n
+    };
+    LOG_LEVELS[next].to_string()
 }
 
 #[cfg(test)]
@@ -925,7 +1064,7 @@ mod field_index_tests {
     /// writes another. This pins the newest one down end to end.
     #[test]
     fn always_detachable_reads_and_writes_the_same_field() {
-        let index = 9;
+        let index = 8;
         let mut config = Config::default();
 
         let fields = fields_for_tab(SettingsTab::General);
@@ -962,11 +1101,15 @@ mod field_index_tests {
     /// The same end-to-end pin for the field after it.
     #[test]
     fn restore_projects_reads_and_writes_the_same_field() {
-        let index = 10;
+        let index = 9;
         let mut config = Config::default();
 
         let fields = fields_for_tab(SettingsTab::General);
-        assert_eq!(fields.len(), index + 1, "restore_projects must be last");
+        assert_eq!(
+            fields.len(),
+            index + 3,
+            "only report_all_keys and unicode_graph follow restore_projects"
+        );
         assert!(matches!(fields[index].field_type, FieldType::Bool));
 
         assert!(config.general.restore_projects, "on by default");
@@ -982,14 +1125,49 @@ mod field_index_tests {
         );
     }
 
+    /// The toggles for keys that had no field: each flips its own setting,
+    /// and only it.
+    #[test]
+    fn the_late_toggles_read_and_write_their_own_settings() {
+        type Read = fn(&Config) -> bool;
+        let cases: [(SettingsTab, usize, Read); 3] = [
+            (SettingsTab::General, 10, |c| c.general.report_all_keys),
+            (SettingsTab::General, 11, |c| c.git_log.unicode_graph),
+            (SettingsTab::Ai, AI_BELL_ON_ATTENTION_FIELD, |c| {
+                c.ai.bell_on_attention
+            }),
+        ];
+        for (tab, index, read) in cases {
+            let mut config = Config::default();
+            assert!(matches!(
+                fields_for_tab(tab)[index].field_type,
+                FieldType::Bool
+            ));
+            let before = read(&config);
+            assert_eq!(get_field_value(&config, tab, index), bool_str(before));
+            toggle_field(&mut config, tab, index);
+            assert_eq!(read(&config), !before, "{tab:?} field {index}");
+            assert_eq!(get_field_value(&config, tab, index), bool_str(!before));
+            for (_, _, other) in cases.iter().filter(|c| (c.0, c.1) != (tab, index)) {
+                assert_eq!(other(&config), other(&Config::default()));
+            }
+        }
+        assert!(matches!(
+            fields_for_tab(SettingsTab::Ai)[AI_MAX_TERMINAL_SESSIONS_FIELD].field_type,
+            FieldType::Number
+        ));
+    }
+
     #[test]
     fn web_fields_read_and_write_their_own_settings() {
         let mut config = Config::default();
         let fields = fields_for_tab(SettingsTab::Ai);
         assert_eq!(
             fields.len(),
-            11,
-            "the permission mode, its reviewer and model and the limit policy follow the web fields"
+            20,
+            "the permission mode, its reviewer and model, the limit policy, the side \
+             models, the agent message limit, the bell and the terminal session limit \
+             follow the web fields"
         );
         assert!(matches!(fields[6].field_type, FieldType::OptionalText));
         assert!(matches!(fields[7].field_type, FieldType::Enum));
@@ -1017,6 +1195,20 @@ mod field_index_tests {
 #[cfg(test)]
 mod enum_option_tests {
     use super::*;
+
+    /// Left and Right skipped `trace`, though the list offers it.
+    #[test]
+    fn the_log_level_steps_through_every_level() {
+        let mut level = "error".to_string();
+        let mut seen = Vec::new();
+        for _ in 0..LOG_LEVELS.len() {
+            level = step_log_level(&level, true);
+            seen.push(level.clone());
+        }
+        assert_eq!(seen, ["trace", "debug", "info", "warn", "error"]);
+        assert_eq!(step_log_level("trace", false), "error");
+        assert_eq!(step_log_level("debug", false), "trace");
+    }
 
     /// Every field declared as an enum must be able to list its choices —
     /// otherwise its dropdown opens empty and the value becomes uneditable
@@ -1111,7 +1303,10 @@ mod enum_option_tests {
     fn the_limit_policy_cycles_and_reads_back() {
         let mut config = Config::default();
         let field = AI_ON_LIMIT_FIELD;
-        assert_eq!(fields_for_tab(SettingsTab::Ai).len(), field + 1);
+        assert_eq!(
+            fields_for_tab(SettingsTab::Ai)[field].label,
+            i18n::t().settings_agent_on_limit()
+        );
         assert_eq!(config.ai.on_limit, LimitPolicy::Ask);
         cycle_enum_forward(&mut config, SettingsTab::Ai, field);
         assert_eq!(config.ai.on_limit, LimitPolicy::AskElseWait);
@@ -1143,7 +1338,6 @@ mod enum_option_tests {
             );
         }
         let field = AI_AUTO_REVIEWER_FIELD;
-        assert_eq!(AI_AUTO_REVIEWER_MODEL_FIELD, field + 1);
         let options = enum_options(&config, SettingsTab::Ai, field).unwrap();
         // A CLI agent reviews through its subscription.
         assert_eq!(options.values, ["", "cli", "cloud"]);
@@ -1160,13 +1354,56 @@ mod enum_option_tests {
         apply_enum_value(&mut config, SettingsTab::Ai, field, "cloud");
         assert_eq!(config.ai.auto_reviewer.connection, "cloud");
         // The model beside it: the connection's own until one is named.
-        let model = AI_AUTO_REVIEWER_MODEL_FIELD;
+        let model = AI_AUTO_REVIEWER_FIELD + 1;
         assert_eq!(
             get_field_value(&config, SettingsTab::Ai, model),
             i18n::t().settings_agent_auto_reviewer_model_default()
         );
         config.ai.auto_reviewer.model = "haiku".into();
         assert_eq!(get_field_value(&config, SettingsTab::Ai, model), "haiku");
+    }
+
+    /// Subagents, the goal judge and the handoff brief each take a connection
+    /// and a model of it, as the reviewer does; subagents only where termide
+    /// can run them.
+    #[test]
+    fn the_side_models_take_a_connection_and_a_model() {
+        let mut config = Config::default();
+        for (name, provider) in [
+            ("cloud", "anthropic_compatible"),
+            ("cli", "claude_code"),
+            ("codex", "codex"),
+        ] {
+            config.ai.connections.insert(
+                name.to_string(),
+                termide_config::Connection {
+                    provider: provider.to_string(),
+                    ..termide_config::Connection::default()
+                },
+            );
+        }
+        let options = enum_options(&config, SettingsTab::Ai, AI_SUBAGENTS_FIELD).unwrap();
+        assert_eq!(options.values, ["", "cli", "cloud"]);
+        let options = enum_options(&config, SettingsTab::Ai, AI_GOAL_JUDGE_FIELD).unwrap();
+        assert_eq!(options.values, ["", "cli", "cloud", "codex"]);
+
+        apply_enum_value(&mut config, SettingsTab::Ai, AI_GOAL_JUDGE_FIELD, "cloud");
+        assert_eq!(config.ai.goal_judge.connection, "cloud");
+        cycle_enum_forward(&mut config, SettingsTab::Ai, AI_HANDOFF_FIELD);
+        assert_eq!(config.ai.handoff.connection, "cli");
+        assert_eq!(
+            get_field_value(&config, SettingsTab::Ai, AI_SUBAGENTS_FIELD),
+            i18n::t().settings_agent_auto_reviewer_session()
+        );
+        let model = AI_HANDOFF_FIELD + 1;
+        assert_eq!(
+            get_field_value(&config, SettingsTab::Ai, model),
+            i18n::t().settings_agent_auto_reviewer_model_default()
+        );
+        side_field_mut(&mut config, model).unwrap().model = "haiku".into();
+        assert_eq!(config.ai.handoff.model, "haiku");
+        assert_eq!(get_field_value(&config, SettingsTab::Ai, model), "haiku");
+        assert!(config.ai.goal_judge.model.is_empty());
     }
 
     /// Choosing from the dropdown and cycling with Left/Right must write the
@@ -1189,7 +1426,7 @@ mod enum_option_tests {
 mod unlisted_value_tests {
     use super::*;
 
-    /// The stock config names a theme that is not in the theme list, and the
+    /// The config may name a theme that is not in the theme list, and the
     /// dropdown must still open on it — marking nothing as current rather than
     /// pointing at an unrelated entry.
     #[test]

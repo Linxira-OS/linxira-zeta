@@ -39,15 +39,19 @@ pub mod directory_picker;
 pub mod directory_switcher;
 pub mod editable_select;
 pub mod find_bar;
+pub mod help;
+pub mod help_content;
 pub mod info;
 pub mod info_action;
 pub mod input;
+pub mod output;
 mod path_field;
 pub mod projects;
 pub mod rename_pattern;
 pub mod save_as;
 pub mod select;
 pub mod settings;
+pub mod usage;
 
 pub use bookmark_add::{BookmarkAddModal, BookmarkAddResult};
 pub use calendar::CalendarModal;
@@ -69,17 +73,21 @@ pub use directory_picker::DirectoryPickerModal;
 pub use directory_switcher::{DirectoryItem, DirectorySwitcherModal};
 pub use editable_select::EditableSelectModal;
 pub use find_bar::{Btn as FindBarBtn, FindBar, FindBarAction, FindBarConfig, FindField};
+pub use help::HelpModal;
+pub use help_content::{HelpEntry, HelpGenerator, HelpLines, HelpSection};
 pub use info::{InfoModal, ModalValue, SegmentStyle, StyledSegment};
 pub use info_action::{
     ActionButton, InfoActionModal, InfoActionResult, PermAccess, PermissionsState,
 };
 pub use input::{InputModal, Suggest};
+pub use output::{ModalOutput, ModalPayload};
 pub use path_field::{DestinationKind, QuickDestination};
 pub use projects::{ProjectAction, ProjectItem, ProjectsModal};
 pub use rename_pattern::RenamePatternModal;
 pub use save_as::{SaveAsModal, SaveAsResult};
 pub use select::SelectModal;
 pub use settings::{ApiKeyChange, SettingsModal, SettingsResult, SettingsSave};
+pub use usage::{UsageLine, UsageModal, UsageScopeTab, UsageView};
 
 /// Active modal window enum.
 ///
@@ -132,14 +140,16 @@ pub enum ActiveModal {
     /// Database single-column filter modal
     DbFilter(Box<DbFilterModal>),
     DbRowEdit(Box<DbRowEditModal>),
+    /// The agents' usage window
+    Usage(Box<UsageModal>),
+    /// The help window
+    Help(Box<HelpModal>),
 }
 
-/// Helper to convert a typed ModalResult into a type-erased ModalResult<Box<dyn Any>>.
-fn erase_modal_result<T: 'static>(result: ModalResult<T>) -> ModalResult<Box<dyn std::any::Any>> {
+/// A modal's typed result as the [`ModalOutput`] every modal shares.
+fn erase_modal_result<T: ModalPayload>(result: ModalResult<T>) -> ModalResult<ModalOutput> {
     match result {
-        ModalResult::Confirmed(value) => {
-            ModalResult::Confirmed(Box::new(value) as Box<dyn std::any::Any>)
-        }
+        ModalResult::Confirmed(value) => ModalResult::Confirmed(value.wrap()),
         ModalResult::Cancelled => ModalResult::Cancelled,
     }
 }
@@ -172,6 +182,8 @@ macro_rules! dispatch_modal {
             ActiveModal::Settings(m) => m.$method($($arg),*),
             ActiveModal::DbFilter(m) => m.$method($($arg),*),
             ActiveModal::DbRowEdit(m) => m.$method($($arg),*),
+            ActiveModal::Usage(m) => m.$method($($arg),*),
+            ActiveModal::Help(m) => m.$method($($arg),*),
         }
     };
 }
@@ -204,25 +216,27 @@ macro_rules! dispatch_modal_erased {
             ActiveModal::Settings(m) => m.$method($($arg),*)?.map(erase_modal_result),
             ActiveModal::DbFilter(m) => m.$method($($arg),*)?.map(erase_modal_result),
             ActiveModal::DbRowEdit(m) => m.$method($($arg),*)?.map(erase_modal_result),
+            ActiveModal::Usage(m) => m.$method($($arg),*)?.map(erase_modal_result),
+            ActiveModal::Help(m) => m.$method($($arg),*)?.map(erase_modal_result),
         }
     };
 }
 
 impl ActiveModal {
-    /// Handle keyboard event, returning type-erased result.
+    /// Handle keyboard event, returning its [`ModalOutput`].
     pub fn handle_key_erased(
         &mut self,
         chord: termide_core::KeyChord,
-    ) -> Result<Option<ModalResult<Box<dyn std::any::Any>>>> {
+    ) -> Result<Option<ModalResult<ModalOutput>>> {
         Ok(dispatch_modal_erased!(self, handle_key, chord))
     }
 
-    /// Handle mouse event, returning type-erased result.
+    /// Handle mouse event, returning its [`ModalOutput`].
     pub fn handle_mouse_erased(
         &mut self,
         mouse: crossterm::event::MouseEvent,
         modal_area: Rect,
-    ) -> Result<Option<ModalResult<Box<dyn std::any::Any>>>> {
+    ) -> Result<Option<ModalResult<ModalOutput>>> {
         Ok(dispatch_modal_erased!(
             self,
             handle_mouse,

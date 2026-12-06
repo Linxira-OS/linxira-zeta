@@ -10,6 +10,17 @@ use termide_buffer::TextBuffer;
 use termide_git::{load_original_async, GitDiffAsyncResult, GitDiffCache, LineStatus};
 use termide_theme::Theme;
 
+/// The breakpoint of a line, as the gutter shows it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum BreakpointMark {
+    #[default]
+    None,
+    Set,
+    /// Set, but the running debugger could not place it (code not loaded,
+    /// or no code on the line).
+    Unverified,
+}
+
 /// LSP diagnostic marker information for gutter
 pub struct LspMarkerInfo {
     pub marker: char,
@@ -186,6 +197,7 @@ fn pick_contrasting_fg(bg: Color, a: Color, b: Color) -> Color {
 /// Returns (fg_color, bg_color) for the line number.
 /// - Green bg for added lines
 /// - Yellow bg for modified lines
+/// - Green or yellow digits with no bg for a staged change
 /// - No bg for unchanged lines
 ///
 /// fg is chosen from theme.fg / theme.bg for best contrast against git bg.
@@ -203,6 +215,15 @@ pub fn get_line_number_git_style(
         .as_ref()
         .map(|cache| {
             let status = cache.get_line_status(line_idx);
+            // A staged change is drawn hollow: its colour on the digits, no
+            // background, as Zed marks one.
+            if cache.is_staged(line_idx) {
+                let color = match status {
+                    LineStatus::Added => theme.success,
+                    _ => theme.warning,
+                };
+                return (color, None);
+            }
             match status {
                 LineStatus::Added => {
                     let fg = pick_contrasting_fg(theme.success, theme.fg, theme.bg);
@@ -227,12 +248,13 @@ pub fn get_line_number_git_style(
 /// - ' ' (space) for no diagnostic or INFO/HINT
 /// - ● (red) for a breakpoint, which takes the cell over a diagnostic: the
 ///   diagnostic still shows on its virtual line
+/// - ○ (dimmed) for a breakpoint the running debugger could not set
 /// - → on a highlighted cell for the line a debugger stopped at, over both
 ///
 /// On Windows U+25B6 ▶ is outside WGL4; U+25BA ► is used instead.
 pub fn get_lsp_marker(
     diagnostic_severity: Option<lsp_types::DiagnosticSeverity>,
-    breakpoint: bool,
+    breakpoint: BreakpointMark,
     execution: bool,
     theme: &Theme,
 ) -> LspMarkerInfo {
@@ -240,16 +262,30 @@ pub fn get_lsp_marker(
     if execution {
         return LspMarkerInfo {
             marker: '→',
-            color: if breakpoint { theme.error } else { theme.bg },
+            color: match breakpoint {
+                BreakpointMark::Set => theme.error,
+                BreakpointMark::Unverified => theme.disabled,
+                BreakpointMark::None => theme.bg,
+            },
             bg: Some(theme.warning),
         };
     }
-    if breakpoint {
-        return LspMarkerInfo {
-            marker: '●',
-            color: theme.error,
-            bg: None,
-        };
+    match breakpoint {
+        BreakpointMark::Set => {
+            return LspMarkerInfo {
+                marker: '●',
+                color: theme.error,
+                bg: None,
+            }
+        }
+        BreakpointMark::Unverified => {
+            return LspMarkerInfo {
+                marker: '○',
+                color: theme.disabled,
+                bg: None,
+            }
+        }
+        BreakpointMark::None => {}
     }
     if let Some(severity) = diagnostic_severity {
         use lsp_types::DiagnosticSeverity;
@@ -300,8 +336,10 @@ pub fn build_virtual_lines_for_viewport(
     let mut virtual_lines = Vec::with_capacity(max_lines);
     let buffer_line_count = buffer.line_count();
 
-    // Start from viewport_top_line instead of 0
-    for line_idx in viewport_top_line..buffer_line_count {
+    // Start from viewport_top_line instead of 0; folded lines are passed
+    // over with whatever follows them.
+    let mut line_idx = buffer.visible_at_or_after(viewport_top_line);
+    while line_idx < buffer_line_count {
         if virtual_lines.len() >= max_lines {
             break;
         }
@@ -346,6 +384,7 @@ pub fn build_virtual_lines_for_viewport(
                 }
             }
         }
+        line_idx = buffer.visible_at_or_after(line_idx + 1);
     }
 
     virtual_lines

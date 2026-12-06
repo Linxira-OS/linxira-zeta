@@ -54,14 +54,7 @@ fn test_handle_command_get_modification_status_after_edit() {
 fn test_handle_command_save_new_editor() {
     let mut editor = Editor::new();
     // New editor without file path should fail to save
-    let result = editor.handle_command(PanelCommand::Save);
-
-    if let CommandResult::SaveResult { success, error } = result {
-        assert!(!success);
-        assert!(error.is_some());
-    } else {
-        panic!("Expected SaveResult");
-    }
+    assert!(editor.save().is_err());
 }
 
 #[test]
@@ -70,14 +63,7 @@ fn test_handle_command_save_with_file() {
 
     // Modify and save
     let _ = editor.insert_char('!');
-    let result = editor.handle_command(PanelCommand::Save);
-
-    if let CommandResult::SaveResult { success, error } = result {
-        assert!(success);
-        assert!(error.is_none());
-    } else {
-        panic!("Expected SaveResult");
-    }
+    assert!(matches!(editor.save(), Ok(None)));
 
     // Check modification status after save
     let result = editor.handle_command(PanelCommand::GetModificationStatus);
@@ -98,28 +84,10 @@ fn test_handle_command_reload() {
 }
 
 #[test]
-fn test_handle_command_close_without_saving() {
-    let (mut editor, _file) = create_editor_with_content("hello");
-    editor.file_state.external_change_detected = true;
-
-    let result = editor.handle_command(PanelCommand::CloseWithoutSaving);
-    assert!(matches!(result, CommandResult::None));
-
-    // External change flag should be cleared
-    assert!(!editor.file_state.external_change_detected);
-}
-
-#[test]
 fn test_handle_command_not_applicable() {
     let mut editor = Editor::new();
 
     // Commands not applicable to Editor should return None
-    let result = editor.handle_command(PanelCommand::Resize { rows: 24, cols: 80 });
-    assert!(matches!(result, CommandResult::None));
-
-    let result = editor.handle_command(PanelCommand::RefreshDirectory);
-    assert!(matches!(result, CommandResult::None));
-
     let result = editor.handle_command(PanelCommand::SetFsWatchRoot {
         root: None,
         is_git_repo: false,
@@ -130,7 +98,7 @@ fn test_handle_command_not_applicable() {
 #[test]
 fn test_editor_panel_trait_title() {
     let editor = Editor::new();
-    assert_eq!(editor.title(), "Untitled");
+    assert_eq!(editor.title(), termide_i18n::t().editor_untitled());
 
     let (editor, _file) = create_editor_with_content("test");
     // Title should be the filename
@@ -187,7 +155,8 @@ fn test_large_file_viewport_navigation() {
     assert!(!editor.viewport().is_line_visible(30));
 
     // Navigate to middle of file
-    editor.set_cursor_line(4999);
+    editor.cursor.line = 4999;
+    editor.cursor.column = 0;
     editor
         .viewport
         .ensure_cursor_visible(&editor.cursor, editor.buffer.line_count());
@@ -195,7 +164,8 @@ fn test_large_file_viewport_navigation() {
     assert_eq!(editor.cursor.line, 4999);
 
     // Navigate to end
-    editor.set_cursor_line(9999);
+    editor.cursor.line = 9999;
+    editor.cursor.column = 0;
     editor
         .viewport
         .ensure_cursor_visible(&editor.cursor, editor.buffer.line_count());
@@ -235,12 +205,14 @@ fn test_large_file_edit_at_various_positions() {
     assert_eq!(editor.buffer.line(0).unwrap().chars().next().unwrap(), 'A');
 
     // Edit at middle
-    editor.set_cursor_line(499);
+    editor.cursor.line = 499;
+    editor.cursor.column = 0;
     let _ = editor.insert_char('M');
     assert!(editor.buffer.line(499).unwrap().starts_with('M'));
 
     // Edit at end
-    editor.set_cursor_line(999);
+    editor.cursor.line = 999;
+    editor.cursor.column = 0;
     let _ = editor.insert_char('Z');
     assert!(editor.buffer.line(999).unwrap().starts_with('Z'));
 
@@ -254,9 +226,11 @@ fn test_large_file_undo_redo() {
 
     // Make several edits
     let _ = editor.insert_char('X');
-    editor.set_cursor_line(499);
+    editor.cursor.line = 499;
+    editor.cursor.column = 0;
     let _ = editor.insert_char('Y');
-    editor.set_cursor_line(999);
+    editor.cursor.line = 999;
+    editor.cursor.column = 0;
     let _ = editor.insert_char('Z');
 
     // Undo all
@@ -477,6 +451,35 @@ fn rewrite_later(file: &NamedTempFile, content: &str) {
     std::fs::write(file.path(), content).unwrap();
     let later = std::time::SystemTime::now() + std::time::Duration::from_secs(5);
     file.as_file().set_modified(later).unwrap();
+}
+
+/// A git fetch, pull or push reloads every panel; unsaved work must survive it.
+#[test]
+fn reload_keeps_unsaved_work_and_flags_a_changed_file() {
+    let (mut editor, file) = create_editor_with_content("hello");
+    let _ = editor.insert_char('x');
+    let edited = editor.buffer().text();
+
+    let _ = editor.handle_command(PanelCommand::Reload);
+    assert_eq!(editor.buffer().text(), edited);
+    assert!(editor.buffer().is_modified());
+    assert!(!editor.has_external_change());
+
+    rewrite_later(&file, "pulled");
+    let _ = editor.handle_command(PanelCommand::Reload);
+    assert_eq!(editor.buffer().text(), edited);
+    assert!(editor.buffer().is_modified());
+    assert!(editor.has_external_change());
+}
+
+#[test]
+fn reload_brings_a_clean_buffer_up_to_the_file() {
+    let (mut editor, file) = create_editor_with_content("hello");
+    rewrite_later(&file, "pulled");
+    let result = editor.handle_command(PanelCommand::Reload);
+    assert!(result.needs_redraw());
+    assert_eq!(editor.buffer().text(), "pulled");
+    assert!(!editor.buffer().is_modified());
 }
 
 #[test]
@@ -735,6 +738,7 @@ fn a_click_in_the_find_bar_places_its_cursor_and_a_drag_selects() {
         terminal_width: 60,
         terminal_height: 12,
         border_right_x: Some(59),
+        border_left_x: None,
         border_bottom_y: Some(11),
     };
     let area = Rect::new(0, 0, 60, 12);
@@ -1099,6 +1103,50 @@ fn unsaved_changes_to_a_file_are_backed_up_with_its_path() {
     );
 }
 
+/// When a newer backup cannot be written, the layout keeps naming the
+/// older one, so the cleanup after it does not delete the changes it holds.
+#[cfg(unix)]
+#[test]
+fn a_backup_that_cannot_be_rewritten_keeps_the_older_one() {
+    use std::os::unix::fs::PermissionsExt as _;
+    use termide_project::PanelState;
+    let project_dir = tempfile::tempdir().unwrap();
+    let (mut editor, _file) = create_editor_with_content("on disk");
+    editor.restore_unsaved_changes("first").unwrap();
+    assert!(editor.ensure_unsaved_changes_backup());
+    let Some(PanelState::Editor {
+        unsaved_buffer_file: Some(backup),
+        ..
+    }) = editor.to_state(project_dir.path())
+    else {
+        panic!("the changes were not backed up");
+    };
+
+    // Neither a new file beside it nor the old one may be written.
+    let buffers = project_dir.path().join("buffers");
+    std::fs::set_permissions(
+        buffers.join(&backup),
+        std::fs::Permissions::from_mode(0o400),
+    )
+    .unwrap();
+    std::fs::set_permissions(&buffers, std::fs::Permissions::from_mode(0o500)).unwrap();
+    editor.restore_unsaved_changes("second").unwrap();
+    let state = editor.to_state(project_dir.path());
+    std::fs::set_permissions(&buffers, std::fs::Permissions::from_mode(0o700)).unwrap();
+    let Some(PanelState::Editor {
+        unsaved_buffer_file: Some(kept),
+        ..
+    }) = state
+    else {
+        panic!("the older backup was dropped from the layout");
+    };
+    assert_eq!(kept, backup);
+    assert_eq!(
+        termide_project::load_unsaved_buffer(project_dir.path(), &backup).unwrap(),
+        "first"
+    );
+}
+
 /// A backup put back over the file it was taken from makes the buffer
 /// modified, with the file on disk untouched.
 #[test]
@@ -1121,4 +1169,54 @@ fn a_saved_file_drops_its_backup_name() {
     editor.set_unsaved_buffer_file(Some("unsaved-1.txt".into()));
     editor.ensure_unsaved_buffer_file();
     assert_eq!(editor.unsaved_buffer_file(), None);
+}
+
+/// With the bar focused, its own `Ctrl+R` re-run took the key from the
+/// editor's `replace_current`, though the docs promise that key acts with or
+/// without the bar.
+#[test]
+fn the_replace_key_replaces_while_the_bar_has_focus() {
+    use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
+    let (mut editor, _file) = create_editor_with_content("hello\n");
+    let mut config = termide_config::Config::default();
+    config.normalize();
+    editor.hotkeys = build_editor_hotkey_table(&config);
+    let key = |code| KeyEvent::new(code, KeyModifiers::NONE);
+    editor.open_find_bar(false);
+    editor.handle_find_bar_key(key(KeyCode::Char('l')));
+    // The replace bar keeps the query and focuses its Replace field.
+    editor.open_find_bar(true);
+    editor.handle_find_bar_key(key(KeyCode::Char('x')));
+    assert_eq!(editor.find_bar.as_ref().unwrap().replace_text(), "x");
+    editor.handle_find_bar_key(KeyEvent::new(KeyCode::Char('r'), KeyModifiers::CONTROL));
+    // One `l` is replaced, the current match, the other kept.
+    assert_eq!(editor.buffer.text().matches('x').count(), 1);
+    assert_eq!(editor.buffer.text().matches('l').count(), 1);
+}
+
+/// A replacement that adds lines moves the matches below it; the next
+/// Replace must still hit a real match, not a stale position.
+#[test]
+fn replace_current_after_a_line_adding_replacement_targets_the_next_real_match() {
+    let mut editor = Editor::from_text("a,b\nx a,c\n", "t.txt".to_string());
+    editor.start_replace(",".to_string(), "\n".to_string(), true, false);
+    editor.replace_current().unwrap();
+    assert_eq!(editor.buffer.text(), "a\nb\nx a,c\n");
+    editor.replace_current().unwrap();
+    assert_eq!(editor.buffer.text(), "a\nb\nx a\nc\n");
+    assert!(editor.search.state.as_ref().unwrap().matches.is_empty());
+}
+
+/// Undo drops the selection: it named text that undo just moved.
+#[test]
+fn undo_clears_the_selection() {
+    let mut editor = Editor::from_text("hello world", "t.txt".to_string());
+    editor.goto_position(0, 11);
+    editor.insert_char('x').unwrap();
+    editor.select_all();
+    editor.handle_undo_redo(|b| b.undo()).unwrap();
+    assert_eq!(editor.buffer.text(), "hello world");
+    assert!(editor.selection.is_none());
+    editor.insert_char('!').unwrap();
+    assert_eq!(editor.buffer.text(), "hello world!");
 }

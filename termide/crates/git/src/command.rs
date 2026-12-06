@@ -13,6 +13,7 @@ pub(crate) fn hardened_git(dir: &Path, args: &[&str]) -> Command {
     let mut cmd = Command::new("git");
     cmd.args(args)
         .current_dir(dir)
+        .env("PATH", termide_fsutil::absolute_path_var())
         .env("GIT_TERMINAL_PROMPT", "0")
         .stdin(Stdio::null());
     cmd
@@ -45,11 +46,18 @@ pub enum SshAuth<'a> {
 /// non-interactive askpass helper that supplies a passphrase termide already
 /// holds. `stdout`/`stderr` are piped for the caller to capture; the command is
 /// returned ready to `.spawn()`.
+///
+/// The messages are kept in English (`LC_ALL=C`): the credential failures
+/// are recognised by their wording, which a translated git would change.
 pub fn network_command(repo: &Path, args: &[&str], auth: SshAuth) -> Command {
     let mut cmd = Command::new("git");
     cmd.args(args)
         .current_dir(repo)
+        // git and what it starts (ssh, the hooks' programs) are looked for
+        // outside the repository only.
+        .env("PATH", termide_fsutil::absolute_path_var())
         .env("GIT_TERMINAL_PROMPT", "0")
+        .env("LC_ALL", "C")
         .stdin(Stdio::null())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped());
@@ -181,6 +189,56 @@ pub(crate) fn run_git_with_stderr(repo: &Path, args: &[&str], op_name: &str) -> 
     }
 }
 
+/// Run a git command that reads `input` on stdin, returning its stdout, or
+/// git's own words on failure.
+pub(crate) fn run_git_with_input(
+    repo: &Path,
+    args: &[&str],
+    input: &[u8],
+) -> Result<Vec<u8>, String> {
+    run_with_input(hardened_git(repo, args), args, Some(input))
+}
+
+/// Run `cmd`, a git command for `args`, feeding it `input` when given;
+/// its stdout, or git's own words on failure.
+pub(crate) fn run_with_input(
+    mut cmd: Command,
+    args: &[&str],
+    input: Option<&[u8]>,
+) -> Result<Vec<u8>, String> {
+    use std::io::Write;
+    let Some(input) = input else {
+        let output = cmd
+            .output()
+            .map_err(|e| format!("git {}: {e}", args.first().unwrap_or(&"")))?;
+        return if output.status.success() {
+            Ok(output.stdout)
+        } else {
+            Err(String::from_utf8_lossy(&output.stderr).trim().to_string())
+        };
+    };
+    let mut child = cmd
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .map_err(|e| format!("git {}: {e}", args.first().unwrap_or(&"")))?;
+    // Written from a thread: a large input would otherwise fill the pipe
+    // while git, writing its own output, waits for us to read it.
+    let mut stdin = child.stdin.take().expect("stdin is piped");
+    let input = input.to_vec();
+    let writer = std::thread::spawn(move || stdin.write_all(&input));
+    let output = child
+        .wait_with_output()
+        .map_err(|e| format!("git {}: {e}", args.first().unwrap_or(&"")))?;
+    let _ = writer.join();
+    if output.status.success() {
+        Ok(output.stdout)
+    } else {
+        Err(String::from_utf8_lossy(&output.stderr).trim().to_string())
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::{network_command, SshAuth};
@@ -196,15 +254,20 @@ mod tests {
 
         let mut terminal_prompt = None;
         let mut ssh_command = None;
+        let mut locale = None;
         for (k, v) in cmd.get_envs() {
             if k == OsStr::new("GIT_TERMINAL_PROMPT") {
                 terminal_prompt = v.map(|s| s.to_string_lossy().into_owned());
             } else if k == OsStr::new("GIT_SSH_COMMAND") {
                 ssh_command = v.map(|s| s.to_string_lossy().into_owned());
+            } else if k == OsStr::new("LC_ALL") {
+                locale = v.map(|s| s.to_string_lossy().into_owned());
             }
         }
 
         assert_eq!(terminal_prompt.as_deref(), Some("0"));
+        // The vault recognises credential failures by git's English wording.
+        assert_eq!(locale.as_deref(), Some("C"));
         assert!(
             ssh_command
                 .as_deref()

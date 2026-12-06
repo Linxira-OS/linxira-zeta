@@ -6,7 +6,6 @@ use std::path::PathBuf;
 
 use super::App;
 use crate::PanelExt;
-use termide_panel_misc::HelpPanel as Help;
 
 impl App {
     /// Close active panel and switch focus to next visible panel
@@ -53,11 +52,11 @@ impl App {
         // One following another agent's task gives the cards it holds back
         // to the panel that delegated it.
         let mut cards = None;
-        if let Some(agent) = self.layout_manager.active_panel_mut().and_then(|panel| {
-            panel
-                .as_any_mut()
-                .downcast_mut::<termide_panel_agent::AgentPanel>()
-        }) {
+        if let Some(agent) = self
+            .layout_manager
+            .active_panel_mut()
+            .and_then(|panel| panel.downcast_mut::<termide_panel_agent::AgentPanel>())
+        {
             termide_panel_agent::live::stop_all(agent.panel_id());
             // Nothing parked at a limit waits for a panel that is gone; its
             // own log stays where it stopped, and a reopen offers it again.
@@ -88,10 +87,8 @@ impl App {
         // Note: FileManager reload removed - FS watcher handles git status updates
         // when files change. Cascade reload caused O(n*m) delays on panel close.
 
-        // Add Help panel if no panels remain
-        let should_add_help = self.layout_manager.panel_groups.is_empty();
-
-        if should_add_help {
+        // A file manager at the project root when no panels remain
+        if self.layout_manager.panel_groups.is_empty() {
             // In $EDITOR mode (launched with file arguments), closing the last
             // panel returns control to the launching tool (git, crontab, ...)
             // like nano/vim would, instead of leaving an empty shell behind.
@@ -103,8 +100,9 @@ impl App {
                 }
                 return;
             }
-            let help = Help::new(&self.state.config);
-            self.add_panel(Box::new(help));
+            let file_manager =
+                termide_panel_file_manager::FileManager::new_with_path(self.project_root.clone());
+            self.add_panel(Box::new(file_manager));
         }
 
         // Active panel tracking is handled by LayoutManager
@@ -169,11 +167,15 @@ impl App {
         }
     }
 
-    /// Clear uploading flag on any editor that currently has it set.
-    pub(super) fn clear_any_editor_uploading_flag(&mut self) {
+    /// The upload of the editor with this path failed or was cancelled:
+    /// its buffer is unsaved again.
+    pub(super) fn editor_upload_failed(&mut self, path: &std::path::Path) {
         for panel in self.layout_manager.iter_all_panels_mut() {
             if let Some(editor) = panel.as_editor_mut() {
-                editor.set_uploading(false);
+                if editor.file_path() == Some(path) {
+                    editor.upload_failed();
+                    return;
+                }
             }
         }
     }
@@ -258,10 +260,7 @@ impl App {
                 if gi == focus && pi == group.expanded_index() {
                     continue;
                 }
-                if !panel
-                    .as_any()
-                    .is::<termide_panel_file_manager::FileManager>()
-                {
+                if !panel.is::<termide_panel_file_manager::FileManager>() {
                     continue;
                 }
                 if let Some(path) = panel.get_working_directory_display() {

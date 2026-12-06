@@ -3,7 +3,8 @@
 //! Used by:
 //! - the Settings keybinding picker (inline warning when assigning a
 //!   binding already taken in the same section);
-//! - app startup (status-bar log of `SameSection` conflicts and
+//! - app startup (status-bar log of `SameSection` and
+//!   `CrossSectionShadowed` conflicts and
 //!   `binding_requires_kitty` warnings on terminals without Kitty
 //!   keyboard protocol).
 
@@ -203,6 +204,16 @@ pub fn enumerate_bindings(config: &Config) -> Vec<(BindingLocation, ParsedKeyBin
         &e.toggle_breakpoint,
     );
     push(&mut out, "editor", "start_debug", &e.start_debug);
+    push(&mut out, "editor", "next_change", &e.next_change);
+    push(&mut out, "editor", "prev_change", &e.prev_change);
+    push(&mut out, "editor", "stage_change", &e.stage_change);
+    push(&mut out, "editor", "unstage_change", &e.unstage_change);
+    push(&mut out, "editor", "revert_change", &e.revert_change);
+    push(&mut out, "editor", "send_to_agent", &e.send_to_agent);
+    push(&mut out, "editor", "fold", &e.fold);
+    push(&mut out, "editor", "unfold", &e.unfold);
+    push(&mut out, "editor", "fold_all", &e.fold_all);
+    push(&mut out, "editor", "unfold_all", &e.unfold_all);
 
     let f = &config.file_manager.keybindings;
     push(&mut out, "file_manager", "rename", &f.rename);
@@ -213,6 +224,12 @@ pub fn enumerate_bindings(config: &Config) -> Vec<(BindingLocation, ParsedKeyBin
     push(&mut out, "file_manager", "create_dir", &f.create_dir);
     push(&mut out, "file_manager", "create_file", &f.create_file);
     push(&mut out, "file_manager", "delete", &f.delete);
+    push(
+        &mut out,
+        "file_manager",
+        "delete_permanently",
+        &f.delete_permanently,
+    );
     push(&mut out, "file_manager", "info", &f.info);
     push(&mut out, "file_manager", "pack", &f.pack);
     push(&mut out, "file_manager", "unpack", &f.unpack);
@@ -270,9 +287,11 @@ pub fn enumerate_bindings(config: &Config) -> Vec<(BindingLocation, ParsedKeyBin
     push(&mut out, "git_status", "info", &gs.info);
     push(&mut out, "git_status", "revert", &gs.revert);
     push(&mut out, "git_status", "refresh", &gs.refresh);
+    push(&mut out, "git_status", "toggle_folds", &gs.toggle_folds);
 
     let gd = &config.git_diff.keybindings;
     push(&mut out, "git_diff", "toggle_collapse", &gd.toggle_collapse);
+    push(&mut out, "git_diff", "toggle_folds", &gd.toggle_folds);
     push(&mut out, "git_diff", "edit", &gd.edit);
     push(&mut out, "git_diff", "refresh", &gd.refresh);
     push(&mut out, "git_diff", "scroll_half_up", &gd.scroll_half_up);
@@ -282,11 +301,20 @@ pub fn enumerate_bindings(config: &Config) -> Vec<(BindingLocation, ParsedKeyBin
         "scroll_half_down",
         &gd.scroll_half_down,
     );
+    push(&mut out, "git_diff", "toggle_stage", &gd.toggle_stage);
+    push(&mut out, "git_diff", "discard", &gd.discard);
+    push(&mut out, "git_diff", "undo_discard", &gd.undo_discard);
+    push(&mut out, "git_diff", "select_lines", &gd.select_lines);
+    push(&mut out, "git_diff", "prev_hunk", &gd.prev_hunk);
+    push(&mut out, "git_diff", "next_hunk", &gd.next_hunk);
+    push(&mut out, "git_diff", "keep_all", &gd.keep_all);
+    push(&mut out, "git_diff", "reject_all", &gd.reject_all);
 
     let gl = &config.git_log.keybindings;
     push(&mut out, "git_log", "info", &gl.info);
     push(&mut out, "git_log", "view_diff", &gl.view_diff);
-    push(&mut out, "git_log", "checkout", &gl.checkout);
+    push(&mut out, "git_log", "refresh", &gl.refresh);
+    push(&mut out, "git_log", "search", &gl.search);
 
     let db = &config.database.keybindings;
     push(&mut out, "database", "sort", &db.sort);
@@ -308,8 +336,32 @@ pub fn enumerate_bindings(config: &Config) -> Vec<(BindingLocation, ParsedKeyBin
         "switch_directory",
         &t.switch_directory,
     );
+    push(&mut out, "terminal", "send_to_agent", &t.send_to_agent);
+    push(&mut out, "terminal", "prev_prompt", &t.prev_prompt);
+    push(&mut out, "terminal", "next_prompt", &t.next_prompt);
+    push(
+        &mut out,
+        "terminal",
+        "copy_command_output",
+        &t.copy_command_output,
+    );
+
+    let v = &config.viewer.keybindings;
+    push(&mut out, "viewer", "toggle_hex", &v.toggle_hex);
+    push(&mut out, "viewer", "toggle_view", &v.toggle_view);
+    push(&mut out, "viewer", "open_external", &v.open_external);
 
     out
+}
+
+/// The key table a binding is matched in. The viewer's hex and view toggles
+/// are matched in the editor's table too, ahead of the editor's own actions,
+/// so a clash with one of those is as much a same-section clash.
+pub fn dispatch_table(loc: &BindingLocation) -> &str {
+    match (loc.section.as_str(), loc.action.as_str()) {
+        ("viewer", "toggle_hex" | "toggle_view") => "editor",
+        (section, _) => section,
+    }
 }
 
 /// Detect every conflict (same-section, shadowed, ambient) in `config`.
@@ -320,27 +372,46 @@ pub fn find_conflicts(config: &Config) -> Vec<HotkeyConflict> {
         grouped.entry(parsed).or_default().push((loc, display));
     }
     let mut conflicts = Vec::new();
-    for (_, locs) in grouped {
+    for (_, mut locs) in grouped {
+        // One action listing the same chord twice clashes with nothing.
+        locs.sort_by(|a, b| (&a.0.section, &a.0.action).cmp(&(&b.0.section, &b.0.action)));
+        locs.dedup_by(|a, b| a.0 == b.0);
         if locs.len() < 2 {
             continue;
         }
         let display = locs[0].1.clone();
-        let sections: Vec<_> = locs.iter().map(|(l, _)| l.section.clone()).collect();
-        let kind = if sections.windows(2).all(|w| w[0] == w[1]) {
-            // All in the same section.
-            ConflictKind::SameSection
-        } else if sections.iter().any(|s| s == "general") {
-            ConflictKind::CrossSectionShadowed
-        } else {
-            ConflictKind::CrossSectionAmbient
-        };
-        let mut locations: Vec<_> = locs.into_iter().map(|(l, _)| l).collect();
-        locations.sort_by(|a, b| a.section.cmp(&b.section).then(a.action.cmp(&b.action)));
-        conflicts.push(HotkeyConflict {
-            binding: display,
-            kind,
-            locations,
-        });
+        let locations: Vec<_> = locs.into_iter().map(|(l, _)| l).collect();
+        // A clash inside one key table is reported on its own, even when the
+        // chord is bound in other tables as well.
+        let mut tables: Vec<&str> = locations.iter().map(dispatch_table).collect();
+        tables.sort_unstable();
+        tables.dedup();
+        for table in &tables {
+            let within: Vec<_> = locations
+                .iter()
+                .filter(|l| dispatch_table(l) == *table)
+                .cloned()
+                .collect();
+            if within.len() > 1 {
+                conflicts.push(HotkeyConflict {
+                    binding: display.clone(),
+                    kind: ConflictKind::SameSection,
+                    locations: within,
+                });
+            }
+        }
+        if tables.len() > 1 {
+            let kind = if tables.contains(&"general") {
+                ConflictKind::CrossSectionShadowed
+            } else {
+                ConflictKind::CrossSectionAmbient
+            };
+            conflicts.push(HotkeyConflict {
+                binding: display,
+                kind,
+                locations,
+            });
+        }
     }
     conflicts.sort_by(|a, b| a.binding.cmp(&b.binding));
     conflicts
@@ -425,8 +496,9 @@ pub fn actions_reachable_only_by_function_key(
 ///
 /// Rules (matching what crossterm 0.28 can decode in legacy mode on
 /// VTE / xterm):
-/// - `Ctrl + punctuation` (no Shift, no Alt): no ASCII control code,
-///   silently dropped to plain glyph or collapsed onto another chord.
+/// - `Ctrl + punctuation`, with or without Shift (no Alt): no ASCII
+///   control code, silently dropped to plain glyph or collapsed onto
+///   another chord.
 /// - `Ctrl + Shift + letter`: legacy encoding does not survive the
 ///   shift bit; only Kitty CSI-u carries it.
 /// - `Ctrl + Alt + anything`: `ESC + control-byte` is ambiguous and
@@ -468,7 +540,7 @@ pub fn binding_requires_kitty(parsed: &ParsedKeyBinding) -> bool {
         return true;
     }
 
-    if has_ctrl && !has_alt && !has_shift && is_punct {
+    if has_ctrl && !has_alt && is_punct {
         return true;
     }
 
@@ -504,6 +576,7 @@ mod tests {
         assert!(!binding_requires_kitty(&parse("Ctrl+\\")));
 
         // Enhanced — needs Kitty.
+        assert!(binding_requires_kitty(&parse("Ctrl+Shift+-")));
         assert!(binding_requires_kitty(&parse("Ctrl+,")));
         assert!(binding_requires_kitty(&parse("Ctrl+-"))); // -, parsed as Char('-')
         assert!(binding_requires_kitty(&parse("Ctrl+.")));
@@ -615,6 +688,29 @@ mod tests {
         assert!(clashes.is_empty(), "{clashes:?}");
     }
 
+    /// Global keys are matched before the focused panel sees a key, so a
+    /// panel default under a global one would never fire — unless the global
+    /// action hands the key on to that panel, as listed here.
+    #[test]
+    fn no_default_global_key_shadows_a_panel_default() {
+        // `open_path` lets the file manager keep `Ctrl+G` for its own
+        // "go to path".
+        const HANDED_ON: &[(&str, &str)] = &[("open_path", "go_to_path")];
+        let mut cfg = Config::default();
+        cfg.normalize();
+        let shadowed: Vec<_> = find_conflicts(&cfg)
+            .into_iter()
+            .filter(|c| c.kind == ConflictKind::CrossSectionShadowed)
+            .filter(|c| {
+                !HANDED_ON.iter().any(|(global, local)| {
+                    c.locations.iter().any(|l| l.action == *global)
+                        && c.locations.iter().any(|l| l.action == *local)
+                })
+            })
+            .collect();
+        assert!(shadowed.is_empty(), "{shadowed:#?}");
+    }
+
     #[test]
     fn enumerate_default_config() {
         let mut cfg = Config::default();
@@ -631,6 +727,24 @@ mod tests {
             // Smoke check parsed form is non-default.
             let _ = parsed.modifiers;
         }
+    }
+
+    /// The viewer's view toggle is matched in the editor's table ahead of the
+    /// editor's actions, so an editor action on its key never fired, unwarned.
+    #[test]
+    fn an_editor_action_on_the_view_toggle_s_key_is_a_clash() {
+        let mut cfg = Config::default();
+        cfg.normalize();
+        cfg.editor.keybindings.duplicate_line = Some(KeyBinding::Single("Ctrl+E".to_string()));
+        let clash = find_conflicts(&cfg)
+            .into_iter()
+            .find(|c| c.locations.iter().any(|l| l.action == "duplicate_line"))
+            .expect("Ctrl+E is reported");
+        assert_eq!(clash.kind, ConflictKind::SameSection);
+        assert!(clash
+            .locations
+            .iter()
+            .any(|l| l.section == "viewer" && l.action == "toggle_view"));
     }
 
     #[test]
@@ -654,6 +768,48 @@ mod tests {
                 .any(|l| l.section == "general" && l.action == "quit")),
             "expected same-section conflict on Alt+Q"
         );
+    }
+
+    /// Two editor actions on one chord were reported only as a shadow when a
+    /// global action had the chord too, so the startup warning missed them.
+    #[test]
+    fn a_clash_within_a_section_is_reported_beside_a_shadow() {
+        let mut cfg = Config::default();
+        cfg.normalize();
+        cfg.editor.keybindings.save = Some(KeyBinding::Single("Alt+F12".to_string()));
+        cfg.editor.keybindings.undo = Some(KeyBinding::Single("Alt+F12".to_string()));
+        cfg.general.keybindings.quit = Some(KeyBinding::Single("Alt+F12".to_string()));
+        let on_key: Vec<_> = find_conflicts(&cfg)
+            .into_iter()
+            .filter(|c| c.binding == "Alt+F12")
+            .collect();
+        let same = on_key
+            .iter()
+            .find(|c| c.kind == ConflictKind::SameSection)
+            .expect("the editor clash is reported");
+        assert_eq!(
+            same.locations,
+            vec![
+                BindingLocation::new("editor", "save"),
+                BindingLocation::new("editor", "undo"),
+            ]
+        );
+        assert!(on_key
+            .iter()
+            .any(|c| c.kind == ConflictKind::CrossSectionShadowed && c.locations.len() == 3));
+    }
+
+    #[test]
+    fn an_action_listing_a_chord_twice_clashes_with_nothing() {
+        let mut cfg = Config::default();
+        cfg.normalize();
+        cfg.editor.keybindings.save = Some(KeyBinding::Multiple(vec![
+            "Alt+F12".to_string(),
+            "alt+f12".to_string(),
+        ]));
+        assert!(find_conflicts(&cfg)
+            .iter()
+            .all(|c| !c.locations.iter().any(|l| l.action == "save")));
     }
 
     #[test]

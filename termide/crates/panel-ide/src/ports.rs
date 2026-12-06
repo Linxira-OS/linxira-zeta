@@ -4,8 +4,6 @@
 //! port. Parsing is split from running so both formats are testable without a
 //! network or a specific OS.
 
-use std::any::Any;
-
 use crossterm::event::{KeyCode, MouseEvent, MouseEventKind};
 use ratatui::buffer::Buffer;
 use ratatui::layout::Rect;
@@ -252,14 +250,6 @@ impl Panel for PortsPanel {
             }
         }
         Vec::new()
-    }
-
-    fn as_any(&self) -> &dyn Any {
-        self
-    }
-
-    fn as_any_mut(&mut self) -> &mut dyn Any {
-        self
     }
 }
 

@@ -33,6 +33,21 @@ pub struct UnpackPlan {
     pub confirmed: bool,
 }
 
+/// A conflict a running copy/move worker raised: the worker waits for its
+/// answer.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct WorkerConflict {
+    /// The operation whose worker waits.
+    pub operation_id: termide_file_ops::OperationId,
+    /// The item being copied or moved.
+    pub source: PathBuf,
+    /// The taken path the worker asked about; a name the user picks goes
+    /// in its directory.
+    pub destination: PathBuf,
+    /// Items left after this one, which decides whether "… All" is offered.
+    pub remaining_items: usize,
+}
+
 /// Action pending modal result
 #[derive(Debug, Clone)]
 pub enum PendingAction {
@@ -45,6 +60,8 @@ pub enum PendingAction {
     CreateDirectory { directory: PathBuf },
     /// Delete files/directories (one or multiple)
     DeletePath { paths: Vec<PathBuf> },
+    /// Move local files/directories to the system trash
+    TrashPath { paths: Vec<PathBuf> },
     /// Delete remote files/directories (one or multiple)
     DeleteRemotePath {
         paths: Vec<VfsPath>,
@@ -104,6 +121,12 @@ pub enum PendingAction {
     /// viewer such as the diagram panel). Relative names resolve against
     /// `directory`.
     SaveContentAs { directory: PathBuf, content: String },
+    /// Save the editor as `path`, which already exists, once replacing it
+    /// is confirmed.
+    ConfirmSaveFileAs { path: PathBuf, executable: bool },
+    /// Write `content` to `path`, which already exists, once replacing it
+    /// is confirmed.
+    ConfirmSaveContentAs { path: PathBuf, content: String },
     /// Close panel (with confirmation if there are unsaved changes)
     ClosePanel,
     /// Close editor with choice: save, don't save, cancel
@@ -129,6 +152,15 @@ pub enum PendingAction {
     CloseEditorExternal,
     /// Close editor with conflict (local changes + external changes)
     CloseEditorConflict,
+    /// The remote file of the editor whose local copy is `editor_path`
+    /// changed on the server, which now reports `server_mtime`: on accept
+    /// the save is uploaded over it, then the editor closes if
+    /// `close_after`.
+    OverwriteRemoteSave {
+        editor_path: PathBuf,
+        server_mtime: std::time::SystemTime,
+        close_after: bool,
+    },
     /// Batch file operation (copy/move)
     BatchFileOperation { operation: BatchOperation },
     /// Continue batch operation after conflict resolution
@@ -137,6 +169,8 @@ pub enum PendingAction {
     RenameWithPattern {
         operation: BatchOperation,
         original_name: String,
+        /// Rename All: the pattern names this item and every one after it.
+        all: bool,
     },
     /// Override tab_size for the active editor panel (runtime only, not persisted).
     ChangeEditorTabSize,
@@ -154,6 +188,22 @@ pub enum PendingAction {
     CloseProject {
         root: PathBuf,
         /// Where to return afterwards.
+        from: ProjectsOrigin,
+    },
+    /// Move the project at `root` (or with `copy`, copy it) to the path the
+    /// destination prompt is answered with
+    TransferProject {
+        root: PathBuf,
+        copy: bool,
+        /// Where to return when cancelled.
+        from: ProjectsOrigin,
+    },
+    /// Move the project at `root` to `target`, closing panels that run
+    /// processes or hold unsaved changes (with confirmation)
+    ConfirmProjectMove {
+        root: PathBuf,
+        target: PathBuf,
+        /// Where to return when refused.
         from: ProjectsOrigin,
     },
     /// Create a new project in specified directory
@@ -191,8 +241,14 @@ pub enum PendingAction {
         /// Selected index in parent bookmarks submenu to restore on return
         selected: usize,
     },
-    /// Change root path of the current project
-    ChangeRootPath,
+    /// Point the project at `root`, whose directory is gone, at the
+    /// directory the picker is answered with, its files moved there outside
+    /// termide
+    RelinkProject {
+        root: PathBuf,
+        /// Where to return afterwards.
+        from: ProjectsOrigin,
+    },
     /// Open Git Status panel
     OpenGitStatus,
     /// Open Git Log panel
@@ -244,6 +300,10 @@ pub enum PendingAction {
     GoToPath { current_directory: PathBuf },
     /// VFS information message (connection cancelled, error, etc.)
     VfsMessage,
+    /// A file manager's remote session died: reconnect, open local home or
+    /// close the panel. `ticket` names the panel that asked, which may no
+    /// longer have the focus when a queued dialog is answered.
+    ConnectionLost { ticket: u64 },
     /// Handle cancelled copy/move operation cleanup
     CancelCopyCleanup {
         /// Path to the partial file/directory being copied
@@ -261,9 +321,13 @@ pub enum PendingAction {
     FollowSymlink { target_path: PathBuf },
     /// Resolve a file conflict for an OperationManager operation
     ResolveOperationConflict {
-        /// The operation ID waiting for resolution
-        operation_id: termide_file_ops::OperationId,
+        conflict: WorkerConflict,
+        /// A name picked for the item that is taken as well: the dialog
+        /// asks about it, and Overwrite replaces that file.
+        renamed: Option<String>,
     },
+    /// The new name for the item of a worker conflict answered Rename
+    RenameOperationConflict { conflict: WorkerConflict },
     /// LSP rename symbol: applies WorkspaceEdit after user confirms new name
     LspRenameSymbol {
         file_path: PathBuf,
@@ -330,6 +394,19 @@ pub enum PendingAction {
     ConfirmProjectCommand {
         command: termide_config::commands::CommandItem,
     },
+    /// Trust the workspace at `root` with the language server of `lang`,
+    /// which builds it and so runs its code, once the user agrees; its
+    /// editors then start the server
+    TrustLanguageWorkspace {
+        lang: String,
+        root: std::path::PathBuf,
+    },
+    /// Approve a command of the project's `commands.toml` an agent asked to
+    /// launch, the user having been shown what it runs; the agent launches
+    /// it again itself
+    ApproveProjectCommand {
+        command: termide_config::commands::CommandItem,
+    },
     /// Delete a command (with confirmation)
     DeleteCommand {
         /// Command name / TOML key.
@@ -362,12 +439,15 @@ pub enum PendingAction {
         section: crate::AiSection,
         path: String,
     },
-    /// Rename an AI resource; new name comes from the input. For sessions this
-    /// sets the display name; for the rest it renames the file/directory.
+    /// Rename an AI resource's file or directory; the new name comes from the
+    /// input.
     AiRename {
         section: crate::AiSection,
         path: String,
     },
+    /// File the sessions in `dir`, which worked in `cwd`, now gone, under
+    /// the directory the picker is answered with.
+    RelinkSessions { dir: PathBuf, cwd: PathBuf },
     /// Rename a bookmark (change description)
     RenameBookmark {
         path: String,

@@ -2,18 +2,18 @@
 //! history, completion of slash commands and `@` mentions, and scrolling.
 
 use crossterm::event::{KeyCode, KeyEvent, KeyModifiers, MouseButton, MouseEvent, MouseEventKind};
-use termide_agent_core::{now_millis, CommandScript, ToolResultMessage, UserMessage};
-use termide_core::{KeyChord, LinkTarget, Panel, PanelEvent};
+use termide_agent_core::{CommandScript, ToolResultMessage, UserMessage};
+use termide_core::{
+    AgentSnippet, KeyChord, LinkTarget, Panel, PanelEvent, SnippetSource, SnippetWanted,
+    TerminalPart,
+};
 use termide_ui::textarea::TextArea;
 use termide_ui::{ChoiceAction, CompletionAction, CompletionItem, CompletionList, FieldEdit};
 
 use crate::slash::user_skill_description;
 use crate::{
-    pan, select, transcript, AgentPanel, BannerHit, FoldMode, Item, NoticeKind, Paste, RunButton,
-    ViewButton, CLEAR_COMMAND, COMPACT_COMMAND, CONTINUE_COMMAND, FORK_COMMAND, GOAL_COMMAND,
-    HANDOFF_COMMAND, LOOP_COMMAND, MCP_COMMAND, NAME_COMMAND, NEW_COMMAND, NEW_SESSION_ACTION,
-    PAUSE_COMMAND, PROMPT_COMMAND, RENAME_ACTION, RENAME_COMMAND, RESUME_ACTION, TRUST_COMMAND,
-    UNDO_COMMAND, USAGE_COMMAND,
+    pan, select, transcript, AgentPanel, BannerHit, FoldMode, Item, NoticeKind, Offer, Paste,
+    RunButton, ViewButton, BUILTINS, NEW_SESSION_ACTION, RENAME_ACTION, RESUME_ACTION,
 };
 
 /// A paste past either bound is held as a short placeholder rather than
@@ -31,7 +31,7 @@ pub(crate) fn full_log_path(result: &ToolResultMessage) -> Option<std::path::Pat
         .map(std::path::PathBuf::from)
 }
 
-/// The log of the delegate's session a `task` result names.
+/// The log of the delegate's session a `start_session` result names.
 pub(crate) fn delegate_session(result: &ToolResultMessage) -> Option<std::path::PathBuf> {
     result
         .details
@@ -48,6 +48,106 @@ pub(crate) struct MentionSpan {
     row: usize,
     start: usize,
     end: usize,
+}
+
+/// The `@` entries that stand for another panel's text rather than a file.
+const SNIPPET_MENTIONS: [(&str, SnippetWanted); 2] = [
+    ("@selection", SnippetWanted::Selection),
+    ("@term", SnippetWanted::Terminal),
+];
+
+/// What the `@` entry `value` stands for, when it is one of
+/// [`SNIPPET_MENTIONS`] rather than a path.
+fn snippet_wanted(value: &str) -> Option<SnippetWanted> {
+    SNIPPET_MENTIONS
+        .iter()
+        .find(|(mention, _)| *mention == value)
+        .map(|(_, wanted)| *wanted)
+}
+
+/// The [`SNIPPET_MENTIONS`] that `prefix`, the text after `@`, begins.
+pub(crate) fn snippet_completions(prefix: &str) -> Vec<CompletionItem> {
+    let t = termide_i18n::t();
+    SNIPPET_MENTIONS
+        .iter()
+        .filter(|(mention, _)| mention[1..].starts_with(prefix))
+        .map(|(mention, wanted)| {
+            let description = match wanted {
+                SnippetWanted::Selection => t.agent_mention_selection(),
+                SnippetWanted::Terminal => t.agent_mention_term(),
+            };
+            CompletionItem::new(mention.to_string()).with_description(description.to_string())
+        })
+        .collect()
+}
+
+/// A snippet as it stands in the prompt and as the model reads it: the
+/// placeholder's label, and the text with a header saying where it is
+/// from, fenced. A path under `cwd` is given from there.
+pub(crate) fn snippet_text(snippet: &AgentSnippet, cwd: &std::path::Path) -> (String, String) {
+    let t = termide_i18n::t();
+    let body = snippet.text.trim_end_matches('\n');
+    let (label, header) = match &snippet.source {
+        SnippetSource::Editor { path, first, last } => {
+            let span = if first == last {
+                first.to_string()
+            } else {
+                format!("{first}-{last}")
+            };
+            let lines = if first == last { "line" } else { "lines" };
+            match path {
+                Some(path) => {
+                    let shown = path.strip_prefix(cwd).unwrap_or(path).display().to_string();
+                    (
+                        t.agent_snippet_selection_fmt(&format!("{shown}:{span}")),
+                        format!("Selected in {shown}, {lines} {span}:"),
+                    )
+                }
+                None => (
+                    t.agent_snippet_selection_fmt(&span),
+                    format!("Selected in an unsaved editor buffer, {lines} {span}:"),
+                ),
+            }
+        }
+        SnippetSource::Terminal { title, name, part } => {
+            let count = body.lines().count();
+            let label = t.agent_snippet_terminal_fmt(name, &t.agent_paste_lines_fmt(count));
+            let header = match *part {
+                TerminalPart::Selection => format!("Selected in the terminal \"{title}\":"),
+                TerminalPart::Tail => {
+                    format!("The last {count} lines of the terminal \"{title}\":")
+                }
+                TerminalPart::Command {
+                    running,
+                    exit,
+                    omitted,
+                } => {
+                    let mut notes = Vec::new();
+                    if running {
+                        notes.push("still running".to_string());
+                    } else if let Some(code) = exit {
+                        notes.push(format!("exit code {code}"));
+                    }
+                    if omitted > 0 {
+                        notes.push(format!("the first {omitted} lines of its output left out"));
+                    }
+                    let notes = if notes.is_empty() {
+                        String::new()
+                    } else {
+                        format!(" ({})", notes.join("; "))
+                    };
+                    format!(
+                        "The last command in the terminal \"{title}\", at its prompt, and its output{notes}:"
+                    )
+                }
+            };
+            (label, header)
+        }
+    };
+    // A fence longer than any run of backticks inside cannot be closed by it.
+    let longest = body.split(|c| c != '`').map(str::len).max().unwrap_or(0);
+    let fence = "`".repeat(longest.max(2) + 1);
+    (label, format!("{header}\n{fence}\n{body}\n{fence}\n"))
 }
 
 /// Files and directories under `root` matching `prefix` (the text after `@`),
@@ -240,6 +340,36 @@ impl AgentPanel {
             text: String::new(),
             picture: Some(picture),
         });
+    }
+
+    /// Hold another panel's text for the next message under a
+    /// `[#n selection …]` or `[#n terminal …]` placeholder on a line of its
+    /// own at the cursor, spliced in with a header on send as a large paste
+    /// is; focus goes to the prompt.
+    pub fn attach_snippet(&mut self, snippet: AgentSnippet) {
+        self.chat_focus = false;
+        let (label, text) = snippet_text(&snippet, &self.cwd);
+        self.paste_seq += 1;
+        let placeholder = format!("[#{} {label}]", self.paste_seq);
+        let cursor = self.input_area().cursor();
+        let line = self
+            .input_area()
+            .lines()
+            .get(cursor.row)
+            .cloned()
+            .unwrap_or_default();
+        let before: String = line.chars().take(cursor.col).collect();
+        if !before.trim().is_empty() {
+            self.input_area_mut().insert('\n');
+        }
+        self.input_area_mut().insert_str(&placeholder);
+        self.input_area_mut().insert('\n');
+        self.pastes.push(Paste {
+            placeholder,
+            text,
+            picture: None,
+        });
+        self.after_edit();
     }
 
     /// The pictures whose placeholder is still in `text`, as `(media_type,
@@ -615,6 +745,10 @@ impl AgentPanel {
     /// that file; anything else is written to a temporary file first. Focus
     /// stays in the chat.
     pub(crate) fn open_selected_in_panel(&mut self) -> Vec<PanelEvent> {
+        // A block with pictures opens its first one.
+        if self.transcript.picture(self.selected, 0).is_some() {
+            return self.open_picture(self.selected, 0, false);
+        }
         let Some(item) = self.transcript.items().get(self.selected) else {
             return vec![];
         };
@@ -625,7 +759,7 @@ impl AgentPanel {
                 // A delegated task still running — the call waiting for it,
                 // or handed over in the background — is followed in a panel
                 // of its own, or the panel running it comes forward.
-                if call.name == "task"
+                if crate::transcript::is_delegation(call)
                     && (result.is_none() || crate::live::is_running(self.panel_id, &call.id))
                 {
                     return vec![PanelEvent::FocusDelegate {
@@ -680,9 +814,12 @@ impl AgentPanel {
                 }
             })
             .collect();
-        let path = std::env::temp_dir().join(format!("termide-agent-{}-{safe}", now_millis()));
-        match std::fs::write(&path, content) {
-            Ok(()) => vec![PanelEvent::ViewFile(path), PanelEvent::NeedsRedraw],
+        let written = termide_fsutil::private_temp_dir("blocks").and_then(|dir| {
+            let bytes = content.as_bytes();
+            write_content_file(&dir, &format!("{}-{safe}", content_digest(bytes)), bytes)
+        });
+        match written {
+            Ok(path) => vec![PanelEvent::ViewFile(path), PanelEvent::NeedsRedraw],
             Err(error) => {
                 self.notice(
                     termide_i18n::t().agent_notice_cannot_open_block_fmt(&error.to_string()),
@@ -691,6 +828,80 @@ impl AgentPanel {
                 vec![PanelEvent::NeedsRedraw]
             }
         }
+    }
+
+    /// Open the selected block's file outside termide, in the system's
+    /// default application: its first picture, or the page it wrote.
+    pub(crate) fn open_selected_outside(&mut self) -> Vec<PanelEvent> {
+        if self.transcript.picture(self.selected, 0).is_some() {
+            return self.open_picture(self.selected, 0, true);
+        }
+        if let Some(target) = self
+            .transcript
+            .items()
+            .get(self.selected)
+            .and_then(transcript::artifact_path)
+            .and_then(|href| LinkTarget::from_href(&href, &self.cwd))
+        {
+            return vec![PanelEvent::OpenLinkExternal(target)];
+        }
+        self.notice(
+            termide_i18n::t().agent_notice_nothing_to_open(),
+            NoticeKind::Info,
+        );
+        vec![PanelEvent::NeedsRedraw]
+    }
+
+    /// Open picture `ordinal` of item `item` in the image panel, or with
+    /// `outside` in the system's default application.
+    pub(crate) fn open_picture(
+        &mut self,
+        item: usize,
+        ordinal: usize,
+        outside: bool,
+    ) -> Vec<PanelEvent> {
+        match self.picture_file(item, ordinal) {
+            Ok(path) => {
+                let target = LinkTarget::Path(path);
+                vec![if outside {
+                    PanelEvent::OpenLinkExternal(target)
+                } else {
+                    PanelEvent::OpenLink(target)
+                }]
+            }
+            Err(error) => {
+                self.notice(
+                    termide_i18n::t().agent_notice_cannot_open_block_fmt(&error.to_string()),
+                    NoticeKind::Error,
+                );
+                vec![PanelEvent::NeedsRedraw]
+            }
+        }
+    }
+
+    /// A file holding picture `ordinal` of item `item`: the image `read`
+    /// returned it from while that is still there, or else its data written
+    /// to a temporary file ([`write_picture`]).
+    fn picture_file(&self, item: usize, ordinal: usize) -> std::io::Result<std::path::PathBuf> {
+        let (_, data) = self
+            .transcript
+            .picture(item, ordinal)
+            .ok_or(std::io::ErrorKind::NotFound)?;
+        if let Some(Item::Tool { call, .. }) = self.transcript.items().get(item) {
+            let source = (call.name == "read" && ordinal == 0)
+                .then(|| call.arguments.get("path")?.as_str())
+                .flatten()
+                .filter(|href| termide_ui::text_utils::is_image_path(href))
+                .and_then(|href| LinkTarget::from_href(href, &self.cwd));
+            if let Some(LinkTarget::Path(path)) = source {
+                if path.is_file() {
+                    return Ok(path);
+                }
+            }
+        }
+        let bytes = termide_panel_image::inline::picture_bytes(data)
+            .ok_or_else(|| std::io::Error::from(std::io::ErrorKind::InvalidData))?;
+        write_picture(&termide_fsutil::private_temp_dir("pictures")?, &bytes)
     }
 
     /// The `@`-file mention under the cursor: the span from the `@` to the
@@ -727,6 +938,21 @@ impl AgentPanel {
             i -= 1;
         }
         None
+    }
+
+    /// Whether a built-in command applies now, see [`Offer`].
+    pub(crate) fn offers(&self, offer: Offer) -> bool {
+        match offer {
+            Offer::Always => true,
+            Offer::Native => !self.external,
+            Offer::WithSessions => self.session_dir.is_some(),
+            Offer::Pausable => self.is_busy() && self.runtime.can_pause(),
+            Offer::Continuable => {
+                self.paused
+                    || self.pause_requested
+                    || (!self.is_busy() && (self.retry_wait.is_some() || self.retry_ready))
+            }
+        }
     }
 
     pub(crate) fn refresh_completion(&mut self) {
@@ -792,130 +1018,16 @@ impl AgentPanel {
                 );
             }
         }
-        if UNDO_COMMAND.starts_with(prefix) && !self.external {
-            items.push(
-                CompletionItem::new(UNDO_COMMAND)
-                    .with_label(format!("/{UNDO_COMMAND}"))
-                    .with_description(termide_i18n::t().agent_cmd_desc_undo()),
-            );
-        }
-        if COMPACT_COMMAND.starts_with(prefix) && !self.external {
-            items.push(
-                CompletionItem::new(COMPACT_COMMAND)
-                    .with_label(format!("/{COMPACT_COMMAND}"))
-                    .with_hint("[focus]")
-                    .with_description(termide_i18n::t().agent_cmd_desc_compact()),
-            );
-        }
-        if self.session_dir.is_some() {
-            if NEW_COMMAND.starts_with(prefix) {
+        let t = termide_i18n::t();
+        for builtin in BUILTINS.iter().filter(|b| self.offers(b.offer)) {
+            if builtin.name.starts_with(prefix) {
                 items.push(
-                    CompletionItem::new(NEW_COMMAND)
-                        .with_label(format!("/{NEW_COMMAND}"))
-                        .with_description(termide_i18n::t().agent_cmd_desc_new()),
+                    CompletionItem::new(builtin.name)
+                        .with_label(format!("/{}", builtin.name))
+                        .with_hint((builtin.hint)(t))
+                        .with_description((builtin.description)(t)),
                 );
             }
-            if FORK_COMMAND.starts_with(prefix) {
-                items.push(
-                    CompletionItem::new(FORK_COMMAND)
-                        .with_label(format!("/{FORK_COMMAND}"))
-                        .with_description(termide_i18n::t().agent_cmd_desc_fork()),
-                );
-            }
-            if CLEAR_COMMAND.starts_with(prefix) {
-                items.push(
-                    CompletionItem::new(CLEAR_COMMAND)
-                        .with_label(format!("/{CLEAR_COMMAND}"))
-                        .with_description(termide_i18n::t().agent_cmd_desc_clear()),
-                );
-            }
-            if RENAME_COMMAND.starts_with(prefix) {
-                items.push(
-                    CompletionItem::new(RENAME_COMMAND)
-                        .with_label(format!("/{RENAME_COMMAND}"))
-                        .with_hint("[name]")
-                        .with_description(termide_i18n::t().agent_cmd_desc_rename()),
-                );
-            }
-            if NAME_COMMAND.starts_with(prefix) {
-                items.push(
-                    CompletionItem::new(NAME_COMMAND)
-                        .with_label(format!("/{NAME_COMMAND}"))
-                        .with_hint("[name]")
-                        .with_description(termide_i18n::t().agent_cmd_desc_rename()),
-                );
-            }
-        }
-        // Run control is offered only when it applies.
-        if self.is_busy() && self.runtime.can_pause() && PAUSE_COMMAND.starts_with(prefix) {
-            items.push(
-                CompletionItem::new(PAUSE_COMMAND)
-                    .with_label(format!("/{PAUSE_COMMAND}"))
-                    .with_description(termide_i18n::t().agent_cmd_desc_pause()),
-            );
-        }
-        let can_continue = self.paused
-            || self.pause_requested
-            || (!self.is_busy() && (self.retry_wait.is_some() || self.retry_ready));
-        if can_continue && CONTINUE_COMMAND.starts_with(prefix) {
-            items.push(
-                CompletionItem::new(CONTINUE_COMMAND)
-                    .with_label(format!("/{CONTINUE_COMMAND}"))
-                    .with_description(termide_i18n::t().agent_cmd_desc_continue()),
-            );
-        }
-        if LOOP_COMMAND.starts_with(prefix) {
-            items.push(
-                CompletionItem::new(LOOP_COMMAND)
-                    .with_label(format!("/{LOOP_COMMAND}"))
-                    .with_hint(termide_i18n::t().agent_hint_loop())
-                    .with_description(termide_i18n::t().agent_cmd_desc_loop()),
-            );
-        }
-        if GOAL_COMMAND.starts_with(prefix) {
-            items.push(
-                CompletionItem::new(GOAL_COMMAND)
-                    .with_label(format!("/{GOAL_COMMAND}"))
-                    .with_hint(termide_i18n::t().agent_hint_goal())
-                    .with_description(termide_i18n::t().agent_cmd_desc_goal()),
-            );
-        }
-        if HANDOFF_COMMAND.starts_with(prefix) {
-            items.push(
-                CompletionItem::new(HANDOFF_COMMAND)
-                    .with_label(format!("/{HANDOFF_COMMAND}"))
-                    .with_description(termide_i18n::t().agent_cmd_desc_handoff()),
-            );
-        }
-        if USAGE_COMMAND.starts_with(prefix) {
-            items.push(
-                CompletionItem::new(USAGE_COMMAND)
-                    .with_label(format!("/{USAGE_COMMAND}"))
-                    .with_description(termide_i18n::t().agent_cmd_desc_usage()),
-            );
-        }
-        if PROMPT_COMMAND.starts_with(prefix) {
-            items.push(
-                CompletionItem::new(PROMPT_COMMAND)
-                    .with_label(format!("/{PROMPT_COMMAND}"))
-                    .with_description(termide_i18n::t().agent_cmd_desc_prompt()),
-            );
-        }
-        if MCP_COMMAND.starts_with(prefix) && !self.external {
-            items.push(
-                CompletionItem::new(MCP_COMMAND)
-                    .with_label(format!("/{MCP_COMMAND}"))
-                    .with_hint(termide_i18n::t().agent_hint_mcp())
-                    .with_description(termide_i18n::t().agent_cmd_desc_mcp()),
-            );
-        }
-        if TRUST_COMMAND.starts_with(prefix) && !self.external {
-            items.push(
-                CompletionItem::new(TRUST_COMMAND)
-                    .with_label(format!("/{TRUST_COMMAND}"))
-                    .with_hint(termide_i18n::t().agent_hint_trust())
-                    .with_description(termide_i18n::t().agent_cmd_desc_trust()),
-            );
         }
         // The external agent's own commands, but those termide's take.
         for command in self.agent_commands() {
@@ -951,7 +1063,8 @@ impl AgentPanel {
             self.completion = None;
             return;
         };
-        let items = file_completions(&self.cwd, &prefix);
+        let mut items = snippet_completions(&prefix);
+        items.extend(file_completions(&self.cwd, &prefix));
         if items.is_empty() {
             self.completion = None;
             return;
@@ -964,14 +1077,31 @@ impl AgentPanel {
     }
 
     /// Put the highlighted completion into the input. A `/`-command replaces
-    /// the whole input; an `@`-file mention replaces just its span.
-    pub(crate) fn accept_completion(&mut self) -> bool {
+    /// the whole input; an `@`-file mention replaces just its span, and
+    /// `@selection` or `@term` gives way to the text it names, which the app
+    /// fetches and hands back through [`AgentPanel::attach_snippet`].
+    pub(crate) fn accept_completion(&mut self) -> Vec<PanelEvent> {
+        let redraw = vec![PanelEvent::NeedsRedraw];
         let Some(list) = self.completion.take() else {
-            return false;
+            return redraw;
         };
         let Some(item) = list.selected_item().cloned() else {
-            return false;
+            return redraw;
         };
+        if let (Some(span), Some(wanted)) = (self.completion_span, snippet_wanted(&item.value)) {
+            self.completion_span = None;
+            self.input_area_mut().set_cursor(span.row, span.end);
+            for _ in span.start..span.end {
+                self.input_area_mut().backspace();
+            }
+            return vec![
+                PanelEvent::WantSnippet {
+                    panel: self.panel_id(),
+                    wanted,
+                },
+                PanelEvent::NeedsRedraw,
+            ];
+        }
         match self.completion_span.take() {
             None => {
                 let text = format!("/{} ", item.value);
@@ -997,7 +1127,7 @@ impl AgentPanel {
                 }
             }
         }
-        true
+        redraw
     }
 
     /// The input changed by typing: history browsing ends, the popup follows.
@@ -1189,7 +1319,7 @@ impl AgentPanel {
         // F5 forks the session: the log is copied and the copy opens in a new
         // panel, while this one goes on with its own.
         if key.code == KeyCode::F(5) && !ctrl && !alt && !shift {
-            return self.ask_fork_session();
+            return self.ask_fork_session(None);
         }
         // F6 switches session (the picker), F7 starts a new one, F8 deletes the
         // current one behind a confirmation card.
@@ -1255,8 +1385,7 @@ impl AgentPanel {
                 if exact {
                     return self.submit();
                 }
-                self.accept_completion();
-                return vec![PanelEvent::NeedsRedraw];
+                return self.accept_completion();
             }
             CompletionAction::NotHandled => {}
         }
@@ -1351,6 +1480,13 @@ impl AgentPanel {
                         return vec![];
                     }
                     return vec![PanelEvent::NeedsRedraw];
+                }
+                // `O` opens it outside; a terminal may report it as `Shift+o`.
+                KeyCode::Char('O') if !ctrl && !alt => {
+                    return self.open_selected_outside();
+                }
+                KeyCode::Char('o') if shift && !ctrl && !alt => {
+                    return self.open_selected_outside();
                 }
                 KeyCode::Char('o') if !ctrl => {
                     return self.open_selected_in_panel();
@@ -1701,6 +1837,15 @@ impl AgentPanel {
                             PanelEvent::OpenLink(target)
                         }];
                     }
+                    // A click on a picture of the block already picked opens
+                    // it in the image panel, as a first click picks the block
+                    // anywhere; Alt+click opens it outside at once.
+                    if let Some(spot) = self.transcript.picture_at(press.line, press.col) {
+                        let outside = event.modifiers.contains(KeyModifiers::ALT);
+                        if outside || (self.chat_focus && self.selected == spot.item) {
+                            return self.open_picture(spot.item, spot.ordinal, outside);
+                        }
+                    }
                 }
                 if event.modifiers.contains(KeyModifiers::CONTROL) {
                     if let Some((target, _)) = self.link_under(press) {
@@ -1752,8 +1897,7 @@ impl AgentPanel {
                 if let Some(list) = &mut self.completion {
                     if let Some(index) = list.hit(event.column, event.row) {
                         list.select(index);
-                        self.accept_completion();
-                        return vec![PanelEvent::NeedsRedraw];
+                        return self.accept_completion();
                     }
                 }
                 if let Some(picker) = &self.rewind_picker {
@@ -1831,6 +1975,136 @@ impl AgentPanel {
             _ => return vec![],
         }
         vec![PanelEvent::NeedsRedraw]
+    }
+}
+
+/// Write picture `bytes` into `dir` for opening, and return its path. The
+/// extension comes from the format the bytes are in, not from the media type
+/// the agent claimed, and only a raster format the image panel opens gets
+/// its own (anything else is a `.png`), so the system's default application
+/// for it is an image viewer. The name comes from the content, so opening the
+/// same picture again reuses its file instead of adding one per open. The
+/// file is created afresh, never written through a link left at its name.
+fn write_picture(dir: &std::path::Path, bytes: &[u8]) -> std::io::Result<std::path::PathBuf> {
+    let ext = termide_panel_image::inline::picture_extension(bytes).unwrap_or("png");
+    write_content_file(
+        dir,
+        &format!("picture-{}.{ext}", content_digest(bytes)),
+        bytes,
+    )
+}
+
+/// The first 128 bits of `bytes`' SHA-256, in hex: a file name that stays
+/// the same for the same content.
+fn content_digest(bytes: &[u8]) -> String {
+    use sha2::{Digest, Sha256};
+    Sha256::digest(bytes)
+        .iter()
+        .take(16)
+        .map(|byte| format!("{byte:02x}"))
+        .collect()
+}
+
+/// Write `bytes` to `dir/name`, a name derived from the content, without
+/// following a link at it: a plain file already holding them is reused, and
+/// anything else there is replaced.
+fn write_content_file(
+    dir: &std::path::Path,
+    name: &str,
+    bytes: &[u8],
+) -> std::io::Result<std::path::PathBuf> {
+    use std::io::Write;
+    let path = dir.join(name);
+    // Two rounds: the second follows removing a stale file at the name.
+    for _ in 0..2 {
+        match std::fs::OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .open(&path)
+        {
+            Ok(mut file) => {
+                if let Err(error) = file.write_all(bytes) {
+                    let _ = std::fs::remove_file(&path);
+                    return Err(error);
+                }
+                return Ok(path);
+            }
+            Err(error) if error.kind() == std::io::ErrorKind::AlreadyExists => {
+                // Written by an earlier open: reuse it when it is a plain
+                // file holding these bytes, replace it when it is not (cut
+                // short, say).
+                let meta = std::fs::symlink_metadata(&path)?;
+                if meta.is_file()
+                    && meta.len() == bytes.len() as u64
+                    && std::fs::read(&path)? == bytes
+                {
+                    return Ok(path);
+                }
+                std::fs::remove_file(&path)?;
+            }
+            Err(error) => return Err(error),
+        }
+    }
+    Err(std::io::ErrorKind::AlreadyExists.into())
+}
+
+#[cfg(test)]
+mod write_picture_tests {
+    use super::write_picture;
+
+    const GIF: &[u8] = b"GIF89a\x01\x00\x01\x00\x80\x00\x00\x00\x00\x00\xff\xff\xff!\xf9\x04\x01\x00\x00\x00\x00,\x00\x00\x00\x00\x01\x00\x01\x00\x00\x02\x02D\x01\x00;";
+
+    /// The extension is the format's, whatever type the agent named.
+    #[test]
+    fn the_extension_follows_the_bytes() {
+        let dir = tempfile::tempdir().unwrap();
+        let gif = write_picture(dir.path(), GIF).unwrap();
+        assert_eq!(gif.extension().and_then(|e| e.to_str()), Some("gif"));
+        assert_eq!(std::fs::read(&gif).unwrap(), GIF);
+        // Bytes that are no raster image — a page, a vector drawing — open
+        // as a `.png`, never as what they are.
+        for bytes in [&b"<html><script>x</script>"[..], b"<svg/>", b"#!/bin/sh\n"] {
+            let path = write_picture(dir.path(), bytes).unwrap();
+            assert_eq!(path.extension().and_then(|e| e.to_str()), Some("png"));
+        }
+    }
+
+    /// Opening the same picture again reuses its file; another picture gets
+    /// its own.
+    #[test]
+    fn the_same_picture_reuses_its_file() {
+        let dir = tempfile::tempdir().unwrap();
+        let first = write_picture(dir.path(), GIF).unwrap();
+        assert_eq!(write_picture(dir.path(), GIF).unwrap(), first);
+        let other = write_picture(dir.path(), b"other").unwrap();
+        assert_ne!(other, first);
+        assert_eq!(std::fs::read_dir(dir.path()).unwrap().count(), 2);
+    }
+
+    /// A file cut short at the name is written over; a link there is
+    /// replaced, not written through.
+    #[test]
+    fn a_stale_file_or_a_link_at_the_name_is_replaced() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = write_picture(dir.path(), GIF).unwrap();
+        std::fs::write(&path, &GIF[..6]).unwrap();
+        assert_eq!(write_picture(dir.path(), GIF).unwrap(), path);
+        assert_eq!(std::fs::read(&path).unwrap(), GIF);
+
+        #[cfg(unix)]
+        {
+            let target = dir.path().join("target");
+            std::fs::write(&target, "kept").unwrap();
+            std::fs::remove_file(&path).unwrap();
+            std::os::unix::fs::symlink(&target, &path).unwrap();
+            assert_eq!(write_picture(dir.path(), GIF).unwrap(), path);
+            assert_eq!(std::fs::read_to_string(&target).unwrap(), "kept");
+            assert!(!std::fs::symlink_metadata(&path)
+                .unwrap()
+                .file_type()
+                .is_symlink());
+            assert_eq!(std::fs::read(&path).unwrap(), GIF);
+        }
     }
 }
 

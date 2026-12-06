@@ -20,9 +20,9 @@
 //! call is then cancelled, taking down a question asked on its behalf.
 
 use std::collections::{HashMap, VecDeque};
-use std::io::{BufRead, BufReader, Write};
+use std::io::{BufRead, BufReader, Read, Write};
 use std::net::{SocketAddr, TcpListener, TcpStream};
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::mpsc::{self, RecvTimeoutError};
 use std::sync::{Arc, Condvar, Mutex, PoisonError, RwLock};
 use std::thread::JoinHandle;
@@ -34,7 +34,10 @@ use termide_agent_core::{
     ToolRegistry,
 };
 
-use crate::client::PROTOCOL_VERSION;
+/// The protocol revisions this server speaks, newest first. Its transport is
+/// Streamable HTTP, which 2025-03-26 introduced; 2024-11-05, whose messages
+/// are the same, is still answered for a client that asks for it.
+const SERVER_VERSIONS: &[&str] = &["2025-06-18", "2025-03-26", "2024-11-05"];
 
 /// The name the agent knows the server by; its tools reach the model as
 /// `mcp__termide__<tool>`.
@@ -42,6 +45,13 @@ pub const SERVER_NAME: &str = "termide";
 
 /// The largest request body read; a tool call's arguments are far smaller.
 const MAX_BODY: usize = 16 * 1024 * 1024;
+
+/// How long a connection has to deliver its whole request, body included.
+const REQUEST_TIMEOUT: Duration = Duration::from_secs(10);
+
+/// The most connections served at once: tool calls and server streams of a
+/// few agents fit many times over.
+const MAX_CONNECTIONS: usize = 64;
 
 /// How often a streamed tool call shows the client it is alive. Clients
 /// drop a request that has been silent for minutes (five in Bun's `fetch`).
@@ -110,6 +120,8 @@ pub struct Finished {
     pub details: Option<Value>,
     /// As `(media type, base64 data)`.
     pub images: Vec<(String, String)>,
+    /// How the call came to run or not, for the session log.
+    pub permission: Option<Box<termide_agent_core::PermissionNote>>,
 }
 
 /// A running server; dropping it stops it.
@@ -155,14 +167,22 @@ impl McpServer {
         let thread = std::thread::Builder::new()
             .name("termide-mcp-server".into())
             .spawn(move || {
+                let open = Arc::new(AtomicUsize::new(0));
                 for stream in listener.incoming() {
                     if serving.stop.load(Ordering::Acquire) {
                         break;
                     }
                     let Ok(stream) = stream else { continue };
+                    // Any local process can connect before the token is
+                    // checked: past the cap a connection is closed unread.
+                    let Some(slot) = ConnectionSlot::take(&open) else {
+                        log::debug!("mcp server: {MAX_CONNECTIONS} connections open, refusing one");
+                        continue;
+                    };
                     let shared = Arc::clone(&serving);
                     // A tool call can take minutes; others must not wait on it.
                     std::thread::spawn(move || {
+                        let _slot = slot;
                         if let Err(error) = serve(&shared, stream) {
                             log::debug!("mcp server: {error}");
                         }
@@ -253,7 +273,7 @@ impl McpServer {
                 elapsed: call.started.elapsed(),
             })
             .collect();
-        calls.sort_by_key(|a| std::cmp::Reverse(a.elapsed));
+        calls.sort_by_key(|call| std::cmp::Reverse(call.elapsed));
         calls
     }
 
@@ -409,15 +429,71 @@ fn respond(stream: &mut TcpStream, status: &str, body: &str) -> std::io::Result<
     stream.flush()
 }
 
+/// One of the [`MAX_CONNECTIONS`] connections served at once, given back
+/// when dropped.
+struct ConnectionSlot(Arc<AtomicUsize>);
+
+impl ConnectionSlot {
+    // `try_update`, its new name, is younger than the workspace's MSRV.
+    #[allow(deprecated)]
+    fn take(open: &Arc<AtomicUsize>) -> Option<Self> {
+        open.fetch_update(Ordering::AcqRel, Ordering::Acquire, |n| {
+            (n < MAX_CONNECTIONS).then_some(n + 1)
+        })
+        .ok()
+        .map(|_| Self(Arc::clone(open)))
+    }
+}
+
+impl Drop for ConnectionSlot {
+    fn drop(&mut self) {
+        self.0.fetch_sub(1, Ordering::AcqRel);
+    }
+}
+
+/// The connection read with every read held to one deadline, so a client
+/// that sends its request a byte at a time still runs out of time.
+struct DeadlineReader {
+    stream: TcpStream,
+    deadline: Instant,
+}
+
+impl Read for DeadlineReader {
+    fn read(&mut self, buf: &mut [u8]) -> std::io::Result<usize> {
+        let late = || {
+            std::io::Error::new(
+                std::io::ErrorKind::TimedOut,
+                "the request did not arrive in time",
+            )
+        };
+        let left = self.deadline.saturating_duration_since(Instant::now());
+        if left.is_zero() {
+            return Err(late());
+        }
+        self.stream.set_read_timeout(Some(left))?;
+        // A read that times out says `WouldBlock` on some systems.
+        self.stream.read(buf).map_err(|error| match error.kind() {
+            std::io::ErrorKind::WouldBlock | std::io::ErrorKind::TimedOut => late(),
+            _ => error,
+        })
+    }
+}
+
 /// Answer one connection: one request, then close.
 fn serve(shared: &Shared, mut stream: TcpStream) -> std::io::Result<()> {
     if shared.stop.load(Ordering::Acquire) {
         return Ok(());
     }
-    let mut reader = BufReader::new(stream.try_clone()?);
+    let mut reader = BufReader::new(DeadlineReader {
+        stream: stream.try_clone()?,
+        deadline: Instant::now() + REQUEST_TIMEOUT,
+    });
     let Some(request) = read_request(&mut reader)? else {
         return Ok(());
     };
+    // What follows — a tool call's stream, the server stream — reads only
+    // to see whether the client is gone.
+    stream.set_read_timeout(None)?;
     if request.path.split('?').next() != Some("/mcp") {
         return respond(&mut stream, "404 Not Found", "");
     }
@@ -455,6 +531,16 @@ fn rpc_error(id: Value, code: i64, message: &str) -> Value {
     json!({ "jsonrpc": "2.0", "id": id, "error": { "code": code, "message": message } })
 }
 
+/// The protocol revision to answer `initialize` with: the client's when this
+/// server speaks it, else the newest it does, which the client may then take
+/// or disconnect over, as the specification has it.
+fn agreed_version(requested: Option<&str>) -> &'static str {
+    requested
+        .and_then(|requested| SERVER_VERSIONS.iter().find(|&&known| known == requested))
+        .copied()
+        .unwrap_or(SERVER_VERSIONS[0])
+}
+
 /// The answer to one JSON-RPC message; `None` for a notification.
 fn handle(shared: &Shared, message: &Value) -> Option<Value> {
     let method = message["method"].as_str().unwrap_or("");
@@ -475,7 +561,7 @@ fn handle(shared: &Shared, message: &Value) -> Option<Value> {
     let params = &message["params"];
     let result = match method {
         "initialize" => json!({
-            "protocolVersion": params["protocolVersion"].as_str().unwrap_or(PROTOCOL_VERSION),
+            "protocolVersion": agreed_version(params["protocolVersion"].as_str()),
             "capabilities": { "tools": { "listChanged": true } },
             "serverInfo": { "name": SERVER_NAME, "version": env!("CARGO_PKG_VERSION") },
         }),
@@ -671,6 +757,21 @@ impl termide_agent_core::CallsBeside for CallsBeside {
     }
 }
 
+/// Takes the call under `key` out of `running` when dropped.
+struct Forget<'a> {
+    running: &'a Mutex<HashMap<String, Running>>,
+    key: &'a str,
+}
+
+impl Drop for Forget<'_> {
+    fn drop(&mut self) {
+        self.running
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .remove(self.key);
+    }
+}
+
 /// Run a `tools/call` the way the built-in loop runs a call; `cancel` stops
 /// it, and is cancelled too by a `notifications/cancelled` for its id.
 fn call_tool(shared: &Shared, id: &Value, params: &Value, cancel: CancelToken) -> Value {
@@ -715,6 +816,12 @@ fn call_tool(shared: &Shared, id: &Value, params: &Value, cancel: CancelToken) -
             },
         );
     }
+    // Leaves `running` however the call ends, a panic in a hook included:
+    // a call left in it would be listed, and stoppable, for ever.
+    let forget = Forget {
+        running: &shared.running,
+        key: &key,
+    };
     let ctx = ToolContext {
         withdrawn: Some(cancel.clone()),
         // The agent may have moved its other calls to the background and
@@ -738,17 +845,14 @@ fn call_tool(shared: &Shared, id: &Value, params: &Value, cancel: CancelToken) -
         Judgment::Done(result) => result,
     };
     let result = hooks().after_tool_call(&call, result);
-    shared
-        .running
-        .lock()
-        .unwrap_or_else(PoisonError::into_inner)
-        .remove(&key);
+    drop(forget);
     let finished = Finished {
         details: result.details.clone(),
         images: result
             .images()
             .map(|(media_type, data)| (media_type.to_string(), data.to_string()))
             .collect(),
+        permission: result.permission.clone(),
     };
     if finished != Finished::default() {
         let mut kept = shared
@@ -888,6 +992,66 @@ mod tests {
         McpServer::start(tools, Box::new(Guard), ToolContext::new("/tmp")).unwrap()
     }
 
+    /// A client that sends its request a byte at a time runs out of time
+    /// all the same.
+    #[test]
+    fn a_request_has_one_deadline_for_all_its_reads() {
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let mut client = TcpStream::connect(listener.local_addr().unwrap()).unwrap();
+        let (stream, _) = listener.accept().unwrap();
+        std::thread::spawn(move || {
+            for _ in 0..50 {
+                if client.write_all(b"G").is_err() {
+                    return;
+                }
+                std::thread::sleep(Duration::from_millis(50));
+            }
+        });
+        let started = Instant::now();
+        let mut reader = BufReader::new(DeadlineReader {
+            stream,
+            deadline: Instant::now() + Duration::from_millis(300),
+        });
+        let error = read_request(&mut reader).err().expect("a timeout");
+        assert_eq!(error.kind(), std::io::ErrorKind::TimedOut);
+        assert!(started.elapsed() < Duration::from_secs(1));
+    }
+
+    /// Past the cap a connection is closed unread, and a slot comes back
+    /// when its connection ends.
+    #[test]
+    fn connections_past_the_cap_are_refused() {
+        let server = server();
+        let addr = server
+            .url()
+            .trim_start_matches("http://")
+            .trim_end_matches("/mcp")
+            .to_string();
+        let idle: Vec<TcpStream> = (0..MAX_CONNECTIONS)
+            .map(|_| TcpStream::connect(&addr).unwrap())
+            .collect();
+        let mut refused = TcpStream::connect(&addr).unwrap();
+        refused
+            .set_read_timeout(Some(Duration::from_secs(5)))
+            .unwrap();
+        // Closed at once: an end of stream, or a reset, not a wait.
+        match refused.read(&mut [0u8; 16]) {
+            Ok(0) => {}
+            Err(e)
+                if !matches!(
+                    e.kind(),
+                    std::io::ErrorKind::WouldBlock | std::io::ErrorKind::TimedOut
+                ) => {}
+            other => panic!("the connection past the cap was served: {other:?}"),
+        }
+        // Their threads see the end of their requests and give the slots back.
+        drop(idle);
+        std::thread::sleep(Duration::from_millis(300));
+        let ping = json!({ "jsonrpc": "2.0", "id": 1, "method": "ping" });
+        let token = server.token().to_string();
+        assert_eq!(post(&server, &token, &ping).0, "HTTP/1.1 200 OK");
+    }
+
     #[test]
     fn a_call_keeps_its_details_out_of_the_reply_for_termide_to_take() {
         let server = server();
@@ -956,8 +1120,122 @@ mod tests {
             Some(Finished {
                 details: None,
                 images: vec![("image/png".into(), "AAAA".into())],
+                permission: None,
             })
         );
+    }
+
+    /// Lets every call through and says the rules did.
+    struct ByRules;
+
+    impl Hooks for ByRules {
+        fn take_permission(&mut self) -> Option<termide_agent_core::PermissionNote> {
+            Some(termide_agent_core::PermissionNote::new(
+                termide_agent_core::DecidedBy::Rules,
+                true,
+            ))
+        }
+    }
+
+    /// Who let a call run is kept with it for termide's log, as its
+    /// details are.
+    #[test]
+    fn a_call_keeps_who_decided_it_for_termide_to_take() {
+        let mut tools = ToolRegistry::new();
+        tools.insert(Arc::new(Picture));
+        let server = McpServer::start(tools, Box::new(ByRules), ToolContext::new("/tmp")).unwrap();
+        let token = server.token().to_string();
+        post(
+            &server,
+            &token,
+            &json!({ "jsonrpc": "2.0", "id": 1, "method": "tools/call",
+                     "params": { "name": "picture", "arguments": {} } }),
+        );
+        let finished = server.take_finished("picture", &json!({})).unwrap();
+        let note = finished.permission.expect("the decision is kept");
+        assert_eq!(
+            (note.by, note.allowed),
+            (termide_agent_core::DecidedBy::Rules, true)
+        );
+    }
+
+    /// Panics when run.
+    struct Panics;
+
+    impl Tool for Panics {
+        fn name(&self) -> &str {
+            "panics"
+        }
+        fn description(&self) -> &str {
+            "Panic"
+        }
+        fn parameters(&self) -> Value {
+            json!({ "type": "object" })
+        }
+        fn execute(
+            &self,
+            _call: &ToolCall,
+            _ctx: &ToolContext,
+            _on_update: &mut dyn FnMut(ToolUpdate),
+            _cancel: &CancelToken,
+        ) -> ToolResultMessage {
+            panic!("tool broke");
+        }
+    }
+
+    /// Panics after an `echo` call.
+    struct PanicsAfter;
+
+    impl Hooks for PanicsAfter {
+        fn after_tool_call(
+            &mut self,
+            call: &ToolCall,
+            result: ToolResultMessage,
+        ) -> ToolResultMessage {
+            assert_ne!(call.name, "echo", "hook broke");
+            result
+        }
+    }
+
+    /// A panicking tool fails its call with an error result; a panicking
+    /// hook leaves no call behind as running.
+    #[test]
+    fn a_panic_fails_its_call_and_leaves_nothing_running() {
+        let mut tools = ToolRegistry::new();
+        tools.insert(Arc::new(Panics));
+        tools.insert(Arc::new(Echo));
+        let server =
+            McpServer::start(tools, Box::new(PanicsAfter), ToolContext::new("/tmp")).unwrap();
+        let token = server.token().to_string();
+        let (_, body) = post(
+            &server,
+            &token,
+            &json!({ "jsonrpc": "2.0", "id": 1, "method": "tools/call",
+                     "params": { "name": "panics", "arguments": {} } }),
+        );
+        let reply: Value = serde_json::from_str(&body).unwrap();
+        assert_eq!(reply["result"]["isError"], true, "{body}");
+        assert!(body.contains("tool broke"), "{body}");
+        assert!(!server.is_running());
+
+        // The hook's panic takes the connection down with no reply.
+        let addr = server
+            .url()
+            .trim_start_matches("http://")
+            .trim_end_matches("/mcp")
+            .to_string();
+        let mut stream = TcpStream::connect(addr).unwrap();
+        let body = json!({ "jsonrpc": "2.0", "id": 2, "method": "tools/call",
+                           "params": { "name": "echo", "arguments": { "text": "hi" } } })
+        .to_string();
+        write!(
+            stream,
+            "POST /mcp HTTP/1.1\r\nHost: x\r\nAuthorization: Bearer {token}\r\nContent-Type: application/json\r\nContent-Length: {}\r\n\r\n{body}",
+            body.len()
+        )
+        .unwrap();
+        let _ = stream.read_to_string(&mut String::new());
+        assert!(!server.is_running(), "{:?}", server.running_calls());
     }
 
     /// A call the agent stopped waiting on still shows as running, and the
@@ -1213,6 +1491,15 @@ mod tests {
             result["content"][0]["text"],
             "/work asker=true suggester=true withdrawn=true"
         );
+    }
+
+    #[test]
+    fn initialize_agrees_only_to_a_version_the_server_speaks() {
+        assert_eq!(agreed_version(Some("2025-06-18")), "2025-06-18");
+        assert_eq!(agreed_version(Some("2024-11-05")), "2024-11-05");
+        assert_eq!(agreed_version(Some("1999-01-01")), SERVER_VERSIONS[0]);
+        assert_eq!(agreed_version(Some("anything")), SERVER_VERSIONS[0]);
+        assert_eq!(agreed_version(None), SERVER_VERSIONS[0]);
     }
 
     #[test]

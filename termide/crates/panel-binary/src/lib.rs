@@ -22,7 +22,6 @@
 //! without changing the file length. `Ctrl+S` saves after a confirmation,
 //! backing the original up to `<file>.bak` (or a free `<file>.bak.N`) first.
 
-use std::any::Any;
 use std::fs::File;
 use std::io::{Seek, SeekFrom};
 use std::path::{Path, PathBuf};
@@ -108,8 +107,8 @@ pub struct BinaryPanel {
     theme_full: Option<Theme>,
     /// Configurable hotkeys (toggle hex/text).
     hotkeys: HotkeyTable,
-    /// Pointer of the last `Arc<Config>` used to build hotkeys.
-    last_config_ptr: usize,
+    /// The config the hotkeys were last built from.
+    last_config: termide_core::SeenArc<Config>,
     /// Whether the panel is focused (set each render); the byte cursor is only
     /// drawn when focused, so an unfocused viewer shows no cursor.
     focused: bool,
@@ -142,7 +141,7 @@ impl BinaryPanel {
             theme: ThemeColors::default(),
             theme_full: None,
             hotkeys: HotkeyTable::default(),
-            last_config_ptr: 0,
+            last_config: termide_core::SeenArc::default(),
             focused: false,
         };
         panel.set_file(path);
@@ -183,7 +182,7 @@ impl BinaryPanel {
             Err(e) => {
                 self.file = None;
                 self.len = 0;
-                self.error = Some(format!("Cannot open file: {e}"));
+                self.error = Some(termide_i18n::t().binary_open_failed_fmt(&e.to_string()));
             }
         }
         self.file_path = path;
@@ -229,7 +228,7 @@ impl BinaryPanel {
             // there are unsaved hex edits (mirrors the editor's hex toggle).
             if self.editable && self.is_modified() {
                 return vec![PanelEvent::ShowMessage(
-                    "Save the file before switching to text view".to_string(),
+                    termide_i18n::t().binary_save_before_text_view().to_string(),
                 )];
             }
             return vec![PanelEvent::SwapActiveToText(self.file_path.clone())];
@@ -324,9 +323,7 @@ impl Panel for BinaryPanel {
     fn prepare_render(&mut self, theme: &Theme, config: &Arc<Config>) {
         self.theme = ThemeColors::from(theme);
         self.theme_full = Some(*theme);
-        let ptr = Arc::as_ptr(config) as usize;
-        if self.last_config_ptr != ptr {
-            self.last_config_ptr = ptr;
+        if self.last_config.changed(config) {
             let mut t = HotkeyTable::new();
             t.insert("toggle_hex", &config.viewer.keybindings.toggle_hex);
             t.insert("toggle_view", &config.viewer.keybindings.toggle_view);
@@ -432,45 +429,60 @@ impl Panel for BinaryPanel {
         let sep = || StatusSegment::new(" │ ", SegmentKind::Label);
         let clickable = |label: &str, value: String, action: &'static str| {
             [
-                StatusSegment::clickable(format!("{label}: "), SegmentKind::Label, action),
+                StatusSegment::clickable(format!("{label} "), SegmentKind::Label, action),
                 StatusSegment::clickable(value, SegmentKind::Active, action),
             ]
         };
         let info_field = |label: &str, value: String| {
             [
-                StatusSegment::new(format!("{label}: "), SegmentKind::Label),
+                StatusSegment::new(format!("{label} "), SegmentKind::Label),
                 StatusSegment::new(value, SegmentKind::Value),
             ]
         };
 
+        let t = termide_i18n::t();
+        let width = termide_ui::str_display_width;
+        // Pad `value` to the widest of `choices` so toggling never shifts the
+        // fields to its right.
+        let padded = |value: &str, choices: &[&str]| {
+            let widest = choices.iter().map(|c| width(c)).max().unwrap_or(0);
+            format!("{value}{}", " ".repeat(widest.saturating_sub(width(value))))
+        };
         let mut segs = vec![StatusSegment::new(" ", SegmentKind::Label)];
         // View: Hex/Text — clicking toggles the representation.
+        let text = t.status_view_text();
         let view = match self.mode {
-            ViewMode::Hex => "Hex ",
-            ViewMode::Text => "Text",
+            ViewMode::Hex => "Hex",
+            ViewMode::Text => text,
         };
-        segs.extend(clickable("View", view.to_string(), "toggle"));
+        segs.extend(clickable(
+            t.status_view(),
+            padded(view, &["Hex", text]),
+            "toggle",
+        ));
         segs.push(sep());
         // Edit: Yes/No — clicking flips editability; `*` marks unsaved edits.
-        let edit = if self.editable {
-            if self.is_modified() {
-                "Yes*"
-            } else {
-                "Yes "
-            }
-        } else {
-            "No  "
+        let (yes, no) = (t.ui_yes(), t.ui_no());
+        let yes_modified = format!("{yes}*");
+        let edit = match (self.editable, self.is_modified()) {
+            (true, true) => yes_modified.as_str(),
+            (true, false) => yes,
+            (false, _) => no,
         };
-        segs.extend(clickable("Edit", edit.to_string(), "toggle_edit"));
+        segs.extend(clickable(
+            t.status_edit(),
+            padded(edit, &[&yes_modified, no]),
+            "toggle_edit",
+        ));
         segs.push(sep());
         segs.extend(info_field(
-            "Off",
+            t.status_offset(),
             format!("{:#X} / {:#X}", self.cursor, self.len),
         ));
         if let Some(a) = self.anchor {
             let n = a.max(self.cursor) - a.min(self.cursor) + 1;
             segs.push(sep());
-            segs.extend(info_field("Sel", n.to_string()));
+            segs.extend(info_field(t.status_sel(), n.to_string()));
         }
         segs
     }
@@ -662,7 +674,7 @@ impl Panel for BinaryPanel {
 
     fn needs_close_confirmation(&self) -> Option<String> {
         if self.editable && self.is_modified() {
-            Some("File has unsaved changes. Close anyway?".to_string())
+            Some(termide_i18n::t().panel_close_unsaved_question().to_string())
         } else {
             None
         }
@@ -672,14 +684,6 @@ impl Panel for BinaryPanel {
         Some(PanelState::Binary {
             path: self.file_path.clone(),
         })
-    }
-
-    fn as_any(&self) -> &dyn Any {
-        self
-    }
-
-    fn as_any_mut(&mut self) -> &mut dyn Any {
-        self
     }
 
     fn get_working_directory(&self) -> Option<PathBuf> {

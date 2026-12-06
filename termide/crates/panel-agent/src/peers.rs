@@ -14,7 +14,7 @@ use termide_agent_core::{OriginKind, UserMessage};
 
 use crate::AgentPanel;
 
-/// What a panel is doing, as the `agents` tool lists it.
+/// What a panel is doing, as the `sessions` tool lists it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum PeerState {
     /// Nothing in its session yet.
@@ -67,6 +67,12 @@ impl AgentPanel {
     #[must_use]
     pub fn agent_hops(&self) -> u32 {
         self.agent_hops
+    }
+
+    /// Start the count of messages passed without the user again, as a
+    /// message of the user's does: the user allowed the agents more.
+    pub fn renew_agent_hops(&mut self) {
+        self.agent_hops = 0;
     }
 
     /// What the panel is doing.

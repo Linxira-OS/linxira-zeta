@@ -1,14 +1,14 @@
 # Termide
 
 [![GitHub Release](https://img.shields.io/github/v/release/termide/termide)](https://github.com/termide/termide/releases)
-[![CI](https://github.com/termide/termide/actions/workflows/release.yml/badge.svg)](https://github.com/termide/termide/actions)
+[![CI](https://github.com/termide/termide/actions/workflows/ci.yml/badge.svg)](https://github.com/termide/termide/actions/workflows/ci.yml)
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](https://opensource.org/licenses/MIT)
 
 **English** | [中文](README.zh.md) | [Русский](README.ru.md)
 
 An all-in-one terminal workspace for your workstation and your servers: code editor with LSP, dual-pane file manager with SFTP/FTP, terminal, git, database viewer and a coding agent — one zero-config static binary written in Rust.
 
-**[Website](https://termide.github.io)** | **[Documentation](doc/en/README.md)** | **[Releases](https://github.com/termide/termide/releases)** | **[Screenshots](https://termide.github.io/#screenshots)** | **[Telegram](https://t.me/termide_news)**
+**[Website](https://termide.github.io)** | **[Documentation](doc/en/README.md)** | **[Releases](https://github.com/termide/termide/releases)** | **[Screenshots](https://termide.github.io/#screenshots)** | **[Telegram](https://t.me/termide_news)** | **[Code signing policy](doc/en/code-signing.md)**
 
 <p align="center"><img src="https://termide.github.io/assets/screenshots/tour.gif" alt="Termide — editor, file manager, terminal and viewers in one TUI" width="900"></p>
 
@@ -22,7 +22,7 @@ Terminal editors cover the code; everything around it — files on remote hosts,
 | Move files between hosts | mc, ranger, scp | Dual-pane file manager with SFTP / FTP |
 | Edit code and configs | vim, nano | Editor with LSP |
 | Review and commit | lazygit, tig | Git status, log and diff panels |
-| Find what is eating the box | htop, ss | Resource monitor |
+| See what is hogging the machine | htop, ss | Resource monitor |
 | Look into a database | sqlite3, psql | Database viewer |
 | Ask a model to change code | aider, Claude Code | Agent panel, or those agents inside it |
 
@@ -49,7 +49,7 @@ Editor, LSP, terminal, git and project layouts are a given among terminal editor
 - **Self-contained** - One static binary with no runtime dependencies: SSH, TLS and crypto are pure Rust, so the same file runs on Alpine, in a distroless container or in Termux. Tools you already have — git, language servers, a browser for the agent's web search — are picked up when present.
 - **At home on a desktop and on a server** - Native graphics and the system clipboard on a workstation; over SSH, `termide --detached` keeps editors, shells and jobs alive across disconnects ([Detached Instances](doc/en/detached-instances.md)), and the file manager reaches other hosts over SFTP / FTP.
 - **Your data stays yours** - No telemetry, no update checks: termide connects only to the servers, databases and model endpoints you point it at. The agent stays off until you configure a model, and with a local one your code never leaves the machine.
-- **Secrets are guarded** - Connection passwords live in an encrypted vault under a master password (Argon2 + ChaCha20-Poly1305), never in bookmarks, layouts or logs ([Password Vault](doc/en/passwords.md)); API keys are read from environment variables.
+- **Secrets are guarded** - Connection passwords live in an encrypted vault under a master password (Argon2, X25519 and XChaCha20-Poly1305), never in bookmarks, layouts or logs ([Password Vault](doc/en/passwords.md)); an agent connection's API key comes from an environment variable or the same vault.
 - **Nothing hidden from you** - Every prompt the agent's model sees — the system prompt, service prompts, tool descriptions — is a plain file you can read and override, and `/prompt` shows the assembled result ([The system prompt](doc/en/agent.md#the-system-prompt)). Settings, keybindings, themes and commands are TOML.
 
 ## Features
@@ -84,11 +84,11 @@ Editor, LSP, terminal, git and project layouts are a given among terminal editor
 ### Files and data
 
 - **Dual-pane file manager** - Tree with nested git status, glob and regex search, batch operations; zip, tar and ISO archives open like folders and `P` packs the selection; files copy and paste to and from other apps through the system clipboard
-- **Remote filesystems** - SFTP, FTP and FTPS in pure Rust, with copying between local and remote panels; `smb://` and `nfs://` through the OS mount
+- **Remote filesystems** - SFTP, FTP, FTPS, SMB and NFSv3 in pure Rust, with copying between local and remote panels
 - **Background operations** - Copy, move, upload and download with progress, pause, resume and cancel
 - **Database viewer** - SQLite, PostgreSQL and MySQL from a bookmark URL: server-side sort, per-column filters, cell editing, rows as TSV, JSON or INSERT
 - **CSV and TSV tables** - Delimited files as a sortable table with the delimiter and header guessed; read from disk in windows, so a file of any size opens at once
-- **Password vault** - Passwords of remote hosts, databases and git in an encrypted vault under a master password
+- **Password vault** - Passwords of remote hosts, databases and git, SSH key passphrases and agent API keys in an encrypted vault under a master password
 - **Bookmarks and directory switcher** - Saved locations and quick switching with `Ctrl+\`
 
 ### Servers and ops
@@ -114,7 +114,7 @@ Editor, LSP, terminal, git and project layouts are a given among terminal editor
 
 - **44 built-in themes** - Dark, light, retro and cinematic; write your own in TOML
 - **15 UI languages** - Bengali, Chinese, English, French, German, Hindi, Indonesian, Japanese, Korean, Portuguese, Russian, Spanish, Thai, Turkish, Vietnamese
-- **Keyboard and mouse** - Full mouse support; hotkeys work on a Cyrillic layout; `Shift+Enter` opens a file in its system application
+- **Keyboard and mouse** - Full mouse support; hotkeys work on a Cyrillic layout; `O` or `Alt+Enter` opens a file in its system application
 
 ## FAQ
 
@@ -157,54 +157,63 @@ Download the latest release for your platform from [GitHub Releases](https://git
 
 ```bash
 # Linux x86_64 (also works in WSL)
-wget https://github.com/termide/termide/releases/latest/download/termide-0.49.0-x86_64-unknown-linux-gnu.tar.gz
-tar xzf termide-0.49.0-x86_64-unknown-linux-gnu.tar.gz
+wget https://github.com/termide/termide/releases/download/0.51.0/termide-0.51.0-x86_64-unknown-linux-gnu.tar.gz
+tar xzf termide-0.51.0-x86_64-unknown-linux-gnu.tar.gz
 ./termide
 
 # Linux x86_64 (static musl — Alpine, distroless containers, any glibc-free system)
-wget https://github.com/termide/termide/releases/latest/download/termide-0.49.0-x86_64-unknown-linux-musl.tar.gz
-tar xzf termide-0.49.0-x86_64-unknown-linux-musl.tar.gz
+wget https://github.com/termide/termide/releases/download/0.51.0/termide-0.51.0-x86_64-unknown-linux-musl.tar.gz
+tar xzf termide-0.51.0-x86_64-unknown-linux-musl.tar.gz
 ./termide
 
 # macOS Intel (x86_64)
-curl -LO https://github.com/termide/termide/releases/latest/download/termide-0.49.0-x86_64-apple-darwin.tar.gz
-tar xzf termide-0.49.0-x86_64-apple-darwin.tar.gz
+curl -LO https://github.com/termide/termide/releases/download/0.51.0/termide-0.51.0-x86_64-apple-darwin.tar.gz
+tar xzf termide-0.51.0-x86_64-apple-darwin.tar.gz
 ./termide
 
 # macOS Apple Silicon (ARM64)
-curl -LO https://github.com/termide/termide/releases/latest/download/termide-0.49.0-aarch64-apple-darwin.tar.gz
-tar xzf termide-0.49.0-aarch64-apple-darwin.tar.gz
+curl -LO https://github.com/termide/termide/releases/download/0.51.0/termide-0.51.0-aarch64-apple-darwin.tar.gz
+tar xzf termide-0.51.0-aarch64-apple-darwin.tar.gz
 ./termide
 
 # Linux ARM64 (Raspberry Pi, ARM servers)
-wget https://github.com/termide/termide/releases/latest/download/termide-0.49.0-aarch64-unknown-linux-gnu.tar.gz
-tar xzf termide-0.49.0-aarch64-unknown-linux-gnu.tar.gz
+wget https://github.com/termide/termide/releases/download/0.51.0/termide-0.51.0-aarch64-unknown-linux-gnu.tar.gz
+tar xzf termide-0.51.0-aarch64-unknown-linux-gnu.tar.gz
 ./termide
 
 # Linux ARM64 (static musl — Android/Termux, Alpine ARM, any glibc-free ARM64)
-wget https://github.com/termide/termide/releases/latest/download/termide-0.49.0-aarch64-unknown-linux-musl.tar.gz
-tar xzf termide-0.49.0-aarch64-unknown-linux-musl.tar.gz
+wget https://github.com/termide/termide/releases/download/0.51.0/termide-0.51.0-aarch64-unknown-linux-musl.tar.gz
+tar xzf termide-0.51.0-aarch64-unknown-linux-musl.tar.gz
 ./termide
 
-# Windows x86_64 (download .zip from Releases, extract, run in Windows Terminal)
-# https://github.com/termide/termide/releases/latest/download/termide-0.49.0-x86_64-pc-windows-msvc.zip
+# Windows x86_64 (one-line installer, or download .zip from Releases)
+irm https://raw.githubusercontent.com/termide/termide/main/install.ps1 | iex
 ```
 
 </details>
 
 <details>
-<summary><b>🪟 Windows (.zip)</b></summary>
+<summary><b>🪟 Windows</b></summary>
 
 Termide runs natively on Windows 10+ via ConPTY. Use **Windows Terminal** for
 the best experience.
 
-1. Download `termide-0.49.0-x86_64-pc-windows-msvc.zip` from [GitHub Releases](https://github.com/termide/termide/releases).
-2. Extract the archive.
-3. Run `termide.exe` in Windows Terminal.
+**One-line installer** (PowerShell 5.1+, no admin rights needed):
+
+```powershell
+irm https://raw.githubusercontent.com/termide/termide/main/install.ps1 | iex
+```
+
+Installs to `%LOCALAPPDATA%\Programs\termide` and adds it to PATH.
+On ARM64 Windows 11, the x64 build runs under emulation.
+
+**Manual:** download `termide-0.51.0-x86_64-pc-windows-msvc.zip` from [GitHub Releases](https://github.com/termide/termide/releases), extract and run `termide.exe`.
+
+Windows binaries are signed through SignPath Foundation: see the [Code signing policy](doc/en/code-signing.md).
 
 Configuration, project layouts and logs live under `%APPDATA%\termide\`.
 
-Alternatively, in **WSL/WSL2** use the Linux x86_64 build (`termide-0.49.0-x86_64-unknown-linux-gnu.tar.gz`) as on any Linux.
+Alternatively, in **WSL/WSL2** use the Linux x86_64 build as on any Linux.
 
 </details>
 
@@ -215,8 +224,8 @@ Download and install the `.deb` package from [GitHub Releases](https://github.co
 
 ```bash
 # x86_64 only (ARM64 use tar.gz above)
-wget https://github.com/termide/termide/releases/latest/download/termide_0.49.0-1_amd64.deb
-sudo dpkg -i termide_0.49.0-1_amd64.deb
+wget https://github.com/termide/termide/releases/download/0.51.0/termide_0.51.0-1_amd64.deb
+sudo apt install ./termide_0.51.0-1_amd64.deb
 ```
 
 </details>
@@ -228,8 +237,8 @@ Download and install the `.rpm` package from [GitHub Releases](https://github.co
 
 ```bash
 # x86_64 only (ARM64 use tar.gz above)
-wget https://github.com/termide/termide/releases/latest/download/termide-0.49.0-1.x86_64.rpm
-sudo rpm -i termide-0.49.0-1.x86_64.rpm
+wget https://github.com/termide/termide/releases/download/0.51.0/termide-0.51.0-1.x86_64.rpm
+sudo rpm -i termide-0.51.0-1.x86_64.rpm
 ```
 
 </details>
@@ -300,8 +309,8 @@ glibc `aarch64-unknown-linux-gnu` build won't run on Android's Bionic libc):
 
 ```bash
 pkg install git openssh   # tools termide shells out to (plus any LSP servers)
-wget https://github.com/termide/termide/releases/latest/download/termide-0.49.0-aarch64-unknown-linux-musl.tar.gz
-tar xzf termide-0.49.0-aarch64-unknown-linux-musl.tar.gz
+wget https://github.com/termide/termide/releases/download/0.51.0/termide-0.51.0-aarch64-unknown-linux-musl.tar.gz
+tar xzf termide-0.51.0-aarch64-unknown-linux-musl.tar.gz
 ./termide
 ```
 
@@ -362,8 +371,8 @@ the same code, just compiled against musl.
 The easiest way is to grab the pre-built tarball from the release:
 
 ```bash
-wget https://github.com/termide/termide/releases/latest/download/termide-0.49.0-x86_64-unknown-linux-musl.tar.gz
-tar xzf termide-0.49.0-x86_64-unknown-linux-musl.tar.gz
+wget https://github.com/termide/termide/releases/download/0.51.0/termide-0.51.0-x86_64-unknown-linux-musl.tar.gz
+tar xzf termide-0.51.0-x86_64-unknown-linux-musl.tar.gz
 ./termide
 
 # Verify it's fully static — no shared libraries
@@ -419,11 +428,17 @@ Options:
                        Install the completion script for $SHELL, or the named one
   --prompt <PROMPT>    Run one agent task without the UI, print the answer to
                        stdout and exit; `-` reads the prompt from stdin
+  --recall <QUERY>     Search the project's earlier agent sessions, git
+                       history and code as the agent's recall tool does,
+                       print the results and exit; exits 1 when nothing is found
   --agent <NAME>       With --prompt: the agent definition to use
-  --output <FORMAT>    With --prompt: text (default), json or stream-json
+  --output <FORMAT>    With --prompt: text (default), json or stream-json;
+                       with --recall: text or json
   -h, --help           Print help
   -V, --version        Print version
 ```
+
+The options from `--detached` to `--install-completions` exist on Unix only.
 
 Use as your editor:
 
@@ -436,11 +451,14 @@ export EDITOR=termide   # git commit, crontab -e, visudo, ...
 ### Quick Start
 
 After launching Termide, you'll see a width-adaptive layout:
-- **Wide terminals (>= 160 cols):** Sidebar (Git Status stacked with Operations) + two File Manager panels
-- **Normal terminals (< 160 cols):** Sidebar (Git Status, File Manager and Operations stacked) + File Manager panel
+- **Under 100 cols:** one File Manager panel
+- **100–139 cols:** File Manager + a 40-column stack of a second File Manager and Git Status
+- **140–199 cols:** File Manager + a 40-column File Manager + a 40-column stack of Git Status and Outline
+- **200 cols and wider:** two File Managers sharing the width + a 40-column stack of Git Status and Outline
+- Git Status appears only inside a git repository
 - Menu bar at the top, status bar at the bottom
 
-Stacked panels share a column with adjustable per-panel heights. `Alt+F11` toggles a "fullscreen current panel" preset (one panel takes the full column height, the rest collapse to their title row); `Ctrl+Alt+=` / `Ctrl+Alt+-` grow / shrink the focused panel by 3 lines.
+Stacked panels share a column with adjustable per-panel heights. `Alt+F11` toggles a "fullscreen current panel" preset (one panel takes the full column height, the rest collapse to their title row); `Alt+Shift+=` / `Alt+Shift+-` grow / shrink the focused panel by 1 line.
 
 Use `Alt+←/→` to switch between panel groups, `Alt+↑/↓` to navigate within a group, `Alt+M` to open the menu.
 
@@ -461,7 +479,7 @@ All shortcuts are customizable in `config.toml` (see [Configuration](#configurat
 - **Open:** `Alt+F` Files · `Alt+T` Terminal · `Alt+E` Editor · `Alt+G` Git · `Alt+P` Settings
 - **Files & viewers:** `F3` preview (markdown / diagram / hex / image) · `Ctrl+E` toggle preview ↔ source · `Ctrl+F` find · `Ctrl+R` reload from disk · `Ctrl+S` save
 
-📖 Full per-panel reference (file manager, editor, git, viewers): **[doc/en/keybindings.md](doc/en/keybindings.md)**.
+📖 Each panel's keys are on its page: [file manager](doc/en/file-manager.md), [editor](doc/en/editor.md), [terminal](doc/en/terminal.md), [git panels and window-wide keys](doc/en/ui.md), [markdown](doc/en/markdown.md) and [HTML](doc/en/html.md) viewers, [agent](doc/en/agent.md); remapping and terminal compatibility: [doc/en/keybindings.md](doc/en/keybindings.md).
 
 ## Configuration
 
@@ -472,7 +490,9 @@ Termide follows the [XDG Base Directory Specification](https://specifications.fr
 - macOS: `~/Library/Application Support/termide/config.toml`
 - Windows: `%APPDATA%\termide\config.toml`
 
-A project can override any of it in `<project>/.termide/config.toml`. A setting
+A project can override most of it in `<project>/.termide/config.toml`; what
+termide starts, where it writes or sends a key, and the agent's permissions
+stay global ([Settings Modal](doc/en/ui.md#settings-modal)). A setting
 with a wrong type or value is ignored on its own and reported in the Journal;
 the rest of the file still applies. Since the next save from Settings rewrites
 the file without the ignored setting, the file as it was is first copied to
@@ -483,7 +503,7 @@ the file without the ignored setting, the file as it was is first copied to
 - macOS: `~/Library/Application Support/termide/projects/`
 - Windows: `%APPDATA%\termide\projects\`
 
-**Log file location:** each run writes its own `session-<date>-<time>.log`
+**Log file location:** each run writes its own `logs/<date>-<time>.log`
 into the project's directory under the project data location above; logs older
 than 24 hours are removed. `logging.file_path` replaces this with one fixed file.
 
@@ -499,12 +519,11 @@ than 24 hours are removed. `logging.file_path` replaces this with one fixed file
 theme = "windows-xp"
 language = "auto"  # auto, bn, de, en, es, fr, hi, id, ja, ko, pt, ru, th, tr, vi, zh
 vim_mode = false
-project_retention_days = 30
 bell_on_operation_complete = true
 icon_mode = "auto"  # auto, emoji, unicode
 always_detachable = false  # keep the instance alive across terminal closes (Unix)
 restore_projects = true  # reopen the last run's projects at launch
-resource_monitor_interval = 1000
+resource_monitor_interval = 2000
 
 [editor]
 tab_size = 4
@@ -603,7 +622,7 @@ This project is licensed under the MIT License.
 ## Acknowledgments
 
 Built with:
-- [ratatui](https://github.com/ratatui-org/ratatui) - Terminal UI framework
+- [ratatui](https://github.com/ratatui/ratatui) - Terminal UI framework
 - [crossterm](https://github.com/crossterm-rs/crossterm) - Cross-platform terminal manipulation
 - [portable-pty](https://github.com/wez/wezterm/tree/main/pty) - PTY implementation
 - [tree-sitter](https://github.com/tree-sitter/tree-sitter) - Syntax highlighting
@@ -613,6 +632,7 @@ Built with:
 - [suppaftp](https://github.com/veeso/suppaftp) - FTP / FTPS
 - [rustls](https://github.com/rustls/rustls) - TLS without OpenSSL
 - [SQLx](https://github.com/launchbadge/sqlx) - SQLite, PostgreSQL and MySQL access
-- [RustCrypto](https://github.com/RustCrypto) - Argon2 and ChaCha20-Poly1305 for the password vault
+- [RustCrypto](https://github.com/RustCrypto) - Argon2 and XChaCha20-Poly1305 for the password vault
+- [x25519-dalek](https://github.com/dalek-cryptography/curve25519-dalek) - X25519 key exchange for the password vault
 - [nucleo](https://github.com/helix-editor/nucleo) - Fuzzy matching
 - [pulldown-cmark](https://github.com/pulldown-cmark/pulldown-cmark) and [html5ever](https://github.com/servo/html5ever) - Markdown and HTML parsing

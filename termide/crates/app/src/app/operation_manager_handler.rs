@@ -11,6 +11,49 @@ use crate::PanelExt;
 use super::App;
 
 impl App {
+    /// Report the sources of moves from a remote that could not be deleted
+    /// there: the move then only copied, and the user must know it.
+    pub(super) fn check_remote_move_deletes(&mut self) {
+        if self.state.remote_move_deletes.is_empty() {
+            return;
+        }
+        let mut failed = Vec::new();
+        self.state
+            .remote_move_deletes
+            .retain(|(source, delete)| match delete.poll() {
+                None => true,
+                Some(Ok(())) => false,
+                Some(Err(error)) => {
+                    log::error!("Failed to delete remote source {source} after move: {error}");
+                    failed.push(format!("{source}: {error}"));
+                    false
+                }
+            });
+        for error in failed {
+            self.state.needs_redraw = true;
+            self.show_error_modal(termide_i18n::t().op_move_source_not_deleted_fmt(&error));
+        }
+    }
+
+    /// Give a batch the size of its local sources once the walk adding it
+    /// up is done; its sub-operations' own totals only ever raise it.
+    pub(super) fn check_batch_size_scan(&mut self) {
+        let Some(scan) = &self.state.batch.size_scan else {
+            return;
+        };
+        let Some(total) = scan.poll() else {
+            return;
+        };
+        let batch_id = scan.batch_id;
+        self.state.batch.size_scan = None;
+        if let Some(op) = self.state.active_operations.get_mut(&batch_id) {
+            if total > op.progress.total_bytes {
+                op.progress.total_bytes = total;
+                self.state.needs_redraw = true;
+            }
+        }
+    }
+
     /// Poll the unified operation manager for events (new file-ops system).
     /// This handles events from the centralized operation manager which will
     /// eventually replace the individual operation handles.
@@ -96,30 +139,57 @@ impl App {
                     self.state.needs_redraw = true;
                 }
                 OperationEvent::Completed(id, result) => {
-                    // Check if this operation is part of a BatchOperation
-                    let has_batch = matches!(
-                        self.state.pending_action,
-                        Some(PendingAction::ContinueBatchOperation { .. })
-                    );
+                    // A project's own: handled whole, ahead of the batch
+                    // bookkeeping below, which would take it for one of its.
+                    if self.complete_project_transfer(id, &result) {
+                        should_refresh_file_managers = true;
+                        self.state.needs_redraw = true;
+                        continue;
+                    }
+                    // What waits on an operation is settled by that
+                    // operation alone, never by another one ending first:
+                    // a batch by its current step, a batch upload by its
+                    // current file, an editor's save by its upload.
+                    let is_batch_step = self.state.batch.sub_operation_id == Some(id);
+                    let has_batch = is_batch_step
+                        && matches!(
+                            self.state.pending_action,
+                            Some(PendingAction::ContinueBatchOperation { .. })
+                        );
+                    let is_upload_step = self
+                        .state
+                        .batch
+                        .pending_upload
+                        .as_ref()
+                        .is_some_and(|upload| upload.operation_id == Some(id));
+                    let editor_upload = self
+                        .state
+                        .editor_uploads
+                        .iter()
+                        .position(|upload| upload.operation_id == id)
+                        .map(|i| self.state.editor_uploads.remove(i));
 
                     match result {
                         OperationResult::Success | OperationResult::SuccessWithPath(_) => {
-                            should_refresh_file_managers = true;
+                            // An editor's save overwrote a file already listed.
+                            if editor_upload.is_none() {
+                                should_refresh_file_managers = true;
+                            }
 
                             // Handle remote delete for move operations (delete source after download)
-                            if let Some(pending_delete) = self.state.batch.pending_delete.take() {
-                                // Start async delete operation (fire and forget)
+                            if let Some(pending_delete) = is_batch_step
+                                .then(|| self.state.batch.pending_delete.take())
+                                .flatten()
+                            {
+                                // Delete the source in the background;
+                                // `check_remote_move_deletes` reports one
+                                // that stays.
                                 let delete_op = pending_delete
                                     .vfs_manager
                                     .delete(&pending_delete.vfs_source);
-                                std::thread::spawn(move || {
-                                    if let Err(e) = delete_op.recv() {
-                                        log::error!(
-                                            "Failed to delete remote source after move: {}",
-                                            e
-                                        );
-                                    }
-                                });
+                                self.state
+                                    .remote_move_deletes
+                                    .push((pending_delete.vfs_source, delete_op));
                             }
 
                             // Handle pending editor download (open editor after remote file download)
@@ -143,6 +213,7 @@ impl App {
                                                 pending_download.temp_path,
                                                 mtime,
                                                 size,
+                                                pending_download.remote_mtime,
                                             ));
                                             editor.set_vfs_manager(pending_download.vfs_manager);
 
@@ -156,17 +227,20 @@ impl App {
                                             let filename = pending_download
                                                 .remote_path
                                                 .file_name()
-                                                .and_then(|n| n.to_str())
-                                                .unwrap_or("remote file");
-                                            self.state
-                                                .set_info(format!("File {} opened", filename));
+                                                .map(|n| n.to_string_lossy().into_owned())
+                                                .unwrap_or_else(|| {
+                                                    pending_download.remote_path.to_string()
+                                                });
+                                            self.state.set_info(
+                                                termide_i18n::t().op_file_opened_fmt(&filename),
+                                            );
                                         }
                                         Err(e) => {
                                             log::error!("Failed to open downloaded file: {}", e);
-                                            self.show_error_modal(format!(
-                                                "Failed to open downloaded file: {}",
-                                                e
-                                            ));
+                                            self.show_error_modal(
+                                                termide_i18n::t()
+                                                    .binary_open_failed_fmt(&e.to_string()),
+                                            );
                                             if let Err(e) =
                                                 std::fs::remove_file(&pending_download.temp_path)
                                             {
@@ -184,7 +258,10 @@ impl App {
                             }
 
                             // Handle batch upload continuation
-                            if let Some(mut batch_upload) = self.state.batch.pending_upload.take() {
+                            if let Some(mut batch_upload) = is_upload_step
+                                .then(|| self.state.batch.pending_upload.take())
+                                .flatten()
+                            {
                                 // Delete local source if this was a move operation
                                 if batch_upload.is_move {
                                     if let Err(e) =
@@ -210,39 +287,69 @@ impl App {
                                     if let Ok(remote_base) =
                                         termide_vfs::parse_vfs_url(&batch_upload.dest_base_url)
                                     {
-                                        let final_remote = remote_base.join(&source_name);
-                                        // Keep an exact copy of the next-file destination so
-                                        // the cancel-cleanup modal targets the right partial.
-                                        let next_remote_target = final_remote.clone();
+                                        // On the connection the first file went
+                                        // through: the URL may leave out the user
+                                        // or port the panel resolved.
+                                        let final_remote = match &batch_upload.current_remote_target
+                                        {
+                                            Some(connection) => connection
+                                                .with_path(remote_base.path.join(&source_name)),
+                                            None => remote_base.join(&source_name),
+                                        };
 
-                                        // Create upload request for next file
-                                        let request = termide_file_ops::OperationRequest::upload(
-                                            next_source.clone(),
-                                            final_remote,
-                                        );
+                                        // Something already there is asked about,
+                                        // as for the first file: the rest of the
+                                        // batch goes on as a batch operation.
+                                        if batch_upload
+                                            .vfs_manager
+                                            .exists(&final_remote)
+                                            .recv()
+                                            .unwrap_or(false)
+                                        {
+                                            self.ask_about_upload_conflict(
+                                                batch_upload,
+                                                next_source,
+                                                &final_remote,
+                                            );
+                                        } else {
+                                            // Keep an exact copy of the next-file destination so
+                                            // the cancel-cleanup modal targets the right partial.
+                                            let next_remote_target = final_remote.clone();
 
-                                        // Update batch state
-                                        batch_upload.current_source = next_source;
-                                        batch_upload.current_remote_target =
-                                            Some(next_remote_target);
+                                            // Create upload request for next file
+                                            let request =
+                                                termide_file_ops::OperationRequest::upload(
+                                                    next_source.clone(),
+                                                    final_remote,
+                                                );
 
-                                        // Start upload for next file
-                                        match self.state.start_operation_now(
-                                            request,
-                                            batch_upload.vfs_manager.clone(),
-                                        ) {
-                                            Ok(_) => {
-                                                // Put back for next tick
-                                                self.state.batch.pending_upload =
-                                                    Some(batch_upload);
-                                            }
-                                            Err(e) => {
-                                                log::error!("Failed to start next upload: {}", e);
-                                                self.state.close_modal();
-                                                self.show_error_modal(format!(
-                                                    "Upload failed: {}",
-                                                    e
-                                                ));
+                                            // Update batch state
+                                            batch_upload.current_source = next_source;
+                                            batch_upload.current_remote_target =
+                                                Some(next_remote_target);
+
+                                            // Start upload for next file
+                                            match self.state.start_operation_now(
+                                                request,
+                                                batch_upload.vfs_manager.clone(),
+                                            ) {
+                                                Ok(next_id) => {
+                                                    // Put back for next tick
+                                                    batch_upload.operation_id = Some(next_id);
+                                                    self.state.batch.pending_upload =
+                                                        Some(batch_upload);
+                                                }
+                                                Err(e) => {
+                                                    log::error!(
+                                                        "Failed to start next upload: {}",
+                                                        e
+                                                    );
+                                                    self.state.close_modal();
+                                                    self.show_error_modal(
+                                                        termide_i18n::t()
+                                                            .op_upload_failed_fmt(&e.to_string()),
+                                                    );
+                                                }
                                             }
                                         }
                                     } else {
@@ -256,10 +363,11 @@ impl App {
                                     // All files uploaded!
                                     self.state.close_modal();
                                     let total = batch_upload.all_sources.len();
+                                    let t = termide_i18n::t();
                                     if total == 1 {
-                                        self.state.set_info("File uploaded".to_string());
+                                        self.state.set_info(t.op_file_uploaded().to_string());
                                     } else {
-                                        self.state.set_info(format!("{} files uploaded", total));
+                                        self.state.set_info(t.op_files_uploaded_fmt(total));
                                     }
                                 }
                             }
@@ -279,13 +387,8 @@ impl App {
                                     mut operation,
                                 }) = self.state.pending_action.take()
                                 {
-                                    // Track completed destination for cancel cleanup
-                                    if let Some(source) = operation.current_source() {
-                                        let filename =
-                                            source.file_name().unwrap_or_default().to_os_string();
-                                        let dest_path = operation.destination.join(filename);
-                                        operation.add_completed_destination(dest_path);
-                                    }
+                                    // Track what this copy created for cancel cleanup
+                                    operation.record_item_destination();
                                     operation.increment_success();
                                     operation.advance();
                                     // Update file count immediately so the card reflects completion
@@ -297,16 +400,14 @@ impl App {
                                 }
                             }
 
-                            // Skip file manager refresh for editor uploads (file already existed)
-                            if self.state.skip_refresh_after_upload {
-                                self.state.skip_refresh_after_upload = false;
-                                should_refresh_file_managers = false;
-                                self.clear_any_editor_uploading_flag();
-                            }
-
-                            // Handle close editor after upload (for "save and close" flow)
-                            if let Some(editor_path) = self.state.close_editor_after_upload.take() {
-                                self.close_editor_by_path(&editor_path);
+                            if let Some(upload) = editor_upload {
+                                self.clear_editor_uploading_flag(&upload.editor_path);
+                                // "Save and close"
+                                if upload.close_after {
+                                    self.close_editor_by_path(&upload.editor_path);
+                                } else {
+                                    self.refresh_editor_remote_mtime(&upload.editor_path);
+                                }
                             }
 
                             // Untrack completed operation from operations panel
@@ -335,16 +436,9 @@ impl App {
                                     mut operation,
                                 }) = self.state.pending_action.take()
                                 {
-                                    // Track completed destination for cancel cleanup
+                                    // Track what this copy created for cancel cleanup
                                     if completed > 0 {
-                                        if let Some(source) = operation.current_source() {
-                                            let filename = source
-                                                .file_name()
-                                                .unwrap_or_default()
-                                                .to_os_string();
-                                            let dest_path = operation.destination.join(filename);
-                                            operation.add_completed_destination(dest_path);
-                                        }
+                                        operation.record_item_destination();
                                     }
                                     // Add completed count to batch
                                     for _ in 0..completed {
@@ -364,10 +458,9 @@ impl App {
                                     self.process_batch_operation(operation);
                                 }
                             } else if skipped > 0 || failed > 0 {
-                                self.state.set_info(format!(
-                                    "Operation completed: {} done, {} skipped, {} failed",
-                                    completed, skipped, failed
-                                ));
+                                self.state.set_info(
+                                    termide_i18n::t().op_completed_fmt(completed, skipped, failed),
+                                );
                             }
 
                             // Untrack partially completed operation from operations panel
@@ -377,7 +470,9 @@ impl App {
                             log::error!("Operation {} failed: {}", id, err);
 
                             // Clear pending remote delete (don't delete source if download failed)
-                            self.state.batch.pending_delete = None;
+                            if is_batch_step {
+                                self.state.batch.pending_delete = None;
+                            }
 
                             // Clear pending editor download on failure
                             if let Some(pending) = self.state.pending_editor_download.take() {
@@ -394,17 +489,13 @@ impl App {
                                 }
                             }
 
-                            // Clear editor upload flags on failure
-                            if self.state.skip_refresh_after_upload {
-                                self.state.skip_refresh_after_upload = false;
-                                self.clear_any_editor_uploading_flag();
-                            }
-                            if let Some(editor_path) = self.state.close_editor_after_upload.take() {
-                                self.clear_editor_uploading_flag(&editor_path);
+                            // The edits reached only the local copy.
+                            if let Some(upload) = editor_upload {
+                                self.editor_upload_failed(&upload.editor_path);
                             }
 
                             // Clear pending batch upload (don't continue if upload failed)
-                            if self.state.batch.pending_upload.take().is_some() {
+                            if is_upload_step && self.state.batch.pending_upload.take().is_some() {
                                 self.state.close_modal();
                             }
 
@@ -432,7 +523,9 @@ impl App {
                                     self.process_batch_operation(operation);
                                 }
                             } else {
-                                self.show_error_modal(format!("Operation failed: {}", err));
+                                self.show_error_modal(
+                                    termide_i18n::t().op_failed_fmt(&err.to_string()),
+                                );
                             }
 
                             // Untrack failed operation from operations panel
@@ -445,7 +538,9 @@ impl App {
                             should_refresh_file_managers = true;
 
                             // Clear pending remote delete (don't delete source if download cancelled)
-                            self.state.batch.pending_delete = None;
+                            if is_batch_step {
+                                self.state.batch.pending_delete = None;
+                            }
 
                             // Clear pending editor download on cancel
                             if let Some(pending) = self.state.pending_editor_download.take() {
@@ -462,13 +557,9 @@ impl App {
                                 }
                             }
 
-                            // Clear editor upload flags on cancel
-                            if self.state.skip_refresh_after_upload {
-                                self.state.skip_refresh_after_upload = false;
-                                self.clear_any_editor_uploading_flag();
-                            }
-                            if let Some(editor_path) = self.state.close_editor_after_upload.take() {
-                                self.clear_editor_uploading_flag(&editor_path);
+                            // The edits reached only the local copy.
+                            if let Some(upload) = editor_upload {
+                                self.editor_upload_failed(&upload.editor_path);
                             }
 
                             // Clear pending batch upload (don't continue if upload cancelled).
@@ -478,8 +569,10 @@ impl App {
                             // *only* partial file; files already finished in
                             // the batch are intact on the server and stay
                             // untouched.
-                            let partial_remote =
-                                self.state.batch.pending_upload.take().and_then(|pending| {
+                            let partial_remote = is_upload_step
+                                .then(|| self.state.batch.pending_upload.take())
+                                .flatten()
+                                .and_then(|pending| {
                                     let path = pending.current_remote_target.clone()?;
                                     let filename = path
                                         .file_name()
@@ -491,6 +584,11 @@ impl App {
                                                 .map(|n| n.to_string_lossy().into_owned())
                                         })?;
                                     Some((path, pending.vfs_manager, filename))
+                                })
+                                // SFTP writes into a hidden sibling it removes
+                                // itself: the path holds the untouched original.
+                                .filter(|(path, ..)| {
+                                    path.protocol != termide_vfs::VfsProtocol::Sftp
                                 });
                             if partial_remote.is_some() {
                                 self.state.close_modal();
@@ -501,18 +599,20 @@ impl App {
                                 // Remove batch tracking card from operations panel
                                 self.state.finish_batch_tracking();
 
-                                if let Some(PendingAction::ContinueBatchOperation { operation }) =
-                                    self.state.pending_action.take()
+                                if let Some(PendingAction::ContinueBatchOperation {
+                                    mut operation,
+                                }) = self.state.pending_action.take()
                                 {
+                                    // The item cut short was new too: its
+                                    // remains are as much the batch's own.
+                                    operation.record_item_destination();
                                     // Show cleanup modal similar to check_local_copy_progress
                                     let all_dest_paths = operation.completed_destinations.clone();
-                                    let buttons = if all_dest_paths.is_empty() {
-                                        vec!["OK".to_string()]
-                                    } else {
-                                        vec!["Delete copied".to_string(), "Keep copied".to_string()]
-                                    };
+                                    let buttons = super::modal::cancel_copy_buttons(
+                                        !all_dest_paths.is_empty(),
+                                    );
                                     let modal = termide_modal::ChoiceModal::buttons_only(
-                                        "Operation Cancelled",
+                                        termide_i18n::t().op_cancelled_title(),
                                         buttons,
                                     );
                                     self.state.active_modal =
@@ -532,12 +632,13 @@ impl App {
                                 // currently-in-flight file is partial; the modal
                                 // names it explicitly so the user knows what they
                                 // are agreeing to delete.
+                                let t = termide_i18n::t();
                                 let modal = termide_modal::ConfirmModal::new(
-                                    "Upload was cancelled",
+                                    t.op_upload_cancelled_title(),
                                     // Leading blank line creates a one-row
                                     // gap between the title bar and the
                                     // question itself.
-                                    format!("\nDelete partial upload '{filename}'?"),
+                                    format!("\n{}", t.op_delete_partial_upload_fmt(&filename)),
                                 );
                                 self.state.set_pending_action(
                                     PendingAction::CleanupPartialRemote {
@@ -547,7 +648,8 @@ impl App {
                                     ActiveModal::Confirm(Box::new(modal)),
                                 );
                             } else {
-                                self.state.set_info("Operation cancelled".to_string());
+                                self.state
+                                    .set_info(termide_i18n::t().op_cancelled().to_string());
                             }
 
                             // Untrack cancelled operation from operations panel
@@ -574,17 +676,15 @@ impl App {
                         OperationPath::Remote(vfs_path) => vfs_path.path.clone(),
                     };
 
-                    // Show ConflictModal
-                    let modal = termide_modal::ConflictModal::new(
-                        &source_path,
-                        &dest_path,
-                        conflict_info.remaining_items,
+                    self.ask_worker_conflict(
+                        termide_state::WorkerConflict {
+                            operation_id: id,
+                            source: source_path,
+                            destination: dest_path,
+                            remaining_items: conflict_info.remaining_items,
+                        },
+                        None,
                     );
-                    self.state.set_pending_action(
-                        PendingAction::ResolveOperationConflict { operation_id: id },
-                        ActiveModal::Conflict(Box::new(modal)),
-                    );
-                    self.state.needs_redraw = true;
                 }
             }
         }

@@ -7,8 +7,8 @@ and remote panels, renamed, and so on — the same UI, with progress
 shown in the [Operations panel](operations.md).
 
 No native libraries are required: SFTP runs on `russh` + `russh-sftp`,
-FTPS on `rustls`. Builds work statically on Alpine / musl out of the
-box.
+FTPS on `rustls`, SMB on `smb2`, NFS on `nfs3_client`. Builds work
+statically on Alpine / musl out of the box.
 
 ## Supported protocols
 
@@ -17,10 +17,10 @@ box.
 | `sftp://` | SSH File Transfer Protocol over SSH             |
 | `ftp://`  | Plain FTP                                       |
 | `ftps://` | FTP over TLS (rustls)                           |
+| `smb://`  | SMB 2 and 3: Windows, Samba and NAS shares      |
+| `nfs://`  | NFS version 3                                   |
 
-`smb://` and `nfs://` are recognised by the URL parser but the
-providers behind them are not currently shipped — use them via the
-operating system's native mount instead.
+See [SMB and NFS](#smb-and-nfs) for what is particular to those two.
 
 ## URL syntax
 
@@ -37,14 +37,21 @@ sftp://nvn@example.com/home/nvn/projects
 sftp://example.com:2222/srv/builds
 ftp://files.example.com/pub
 ftps://secure.example.com/uploads
+smb://bob@nas.local/media/films
+nfs://nas.local/srv/backup
 ```
 
 Notes:
 - Non-ASCII characters in `path` are accepted; the parser
   percent-decodes them back to UTF-8 before talking to the server.
+- `%`, `#` and `?` in a path, and `@` or `:` in a user name, are
+  written percent-encoded: `%25`, `%23`, `%3F`, `%40`, `%3A` — e.g.
+  `sftp://me%40corp.example@host/srv/issue%231`. Termide writes server
+  URLs this way itself.
 - Omitting the user or port makes SFTP take them from your SSH
   configuration (see [SSH configuration](#ssh-configuration-sftp)).
-- Otherwise, omitting the port uses the protocol default (22 / 21 / 990).
+- Otherwise, omitting the port uses the protocol default (22 / 21 / 990
+  / 445); NFS asks the server's portmapper.
 - A password in the URL is not used. When a server asks for one, Termide
   prompts for it and can keep it in the
   [password vault](passwords.md); for SFTP, key-based authentication
@@ -59,7 +66,7 @@ Two ways to get a remote panel open:
 2. **Bookmarks** — store frequently-used remotes once and reach them
    through the `Bookmarks` menu. Bookmark entries accept the same URL
    syntax as above; they're stored in
-   `~/.config/termide/bookmarks.toml` (or the project-local
+   `~/.config/termide/bookmarks.toml` on Linux, `~/Library/Application Support/termide/bookmarks.toml` on macOS, `%APPDATA%\termide\bookmarks.toml` on Windows (or the project-local
    `.termide/bookmarks.toml` if you keep team-shared shortcuts in the
    repo).
 
@@ -69,17 +76,28 @@ properties on Space) is exactly the same as for local panels.
 
 ## Authentication (SFTP)
 
-SFTP supports four authentication modes:
+SFTP logs in the way `ssh` does, and the
+[SSH configuration](#ssh-configuration-sftp) of the host chooses how:
 
-- **`Auto`** *(default)* — tries SSH agent first, then the host's
-  `IdentityFile` keys from the SSH configuration, then default keys
-  (`id_ed25519`, `id_rsa`, `id_ecdsa`, `id_dsa`), then password.
-  `IdentitiesOnly yes` skips the agent and the default keys.
-- **SSH agent** — uses an SSH agent if `SSH_AUTH_SOCK` points at one.
-- **SSH key** — explicit private-key file, optionally with a
-  passphrase.
-- **Password** — when the methods above are refused, Termide takes the
-  password from the [password vault](passwords.md) or asks for it.
+1. **SSH agent** — the one `IdentityAgent` names (a socket path, or
+   `$VAR` for the socket in that variable), else the one
+   `SSH_AUTH_SOCK` points at. `IdentityAgent none` turns it off.
+2. **Keys** — the host's `IdentityFile` keys, then the default keys
+   (`id_ed25519`, `id_rsa`, `id_ecdsa`, `id_dsa`).
+   `IdentitiesOnly yes` skips the agent and the default keys.
+3. **Password** — when the methods above are refused, Termide takes the
+   password from the [password vault](passwords.md) or asks for it.
+
+`PreferredAuthentications` picks among them: without `publickey` the
+agent and keys are not tried; without `password` (or
+`keyboard-interactive`) no password is asked for, and a refused login
+is reported as an error.
+
+An encrypted key that the agent does not hold asks for its passphrase
+once nothing else got in, before the password unless
+`PreferredAuthentications` puts `password` first. The passphrase is
+taken from the vault or asked for, and kept in the vault under the key's
+path, so one entry serves every server that key opens.
 
 FTP and FTPS log in with the user from the URL; a refused login asks for
 the password the same way. Without a user in the URL the login is
@@ -102,7 +120,9 @@ options are used:
 | `HostName` | The server actually connected to; `%h` stands for the host in the URL. |
 | `Port` | Used when the URL has no port. |
 | `User` | Used when the URL has no user; without either, your local user name. |
-| `IdentityFile`, `IdentitiesOnly` | The keys `Auto` tries. |
+| `IdentityFile`, `IdentitiesOnly` | The keys tried, and whether the agent and default keys are. |
+| `IdentityAgent` | The SSH agent used; `none` for none. |
+| `PreferredAuthentications` | Which of keys (`publickey`) and the password are tried, and which first. |
 | `UserKnownHostsFile`, `GlobalKnownHostsFile` | Where server keys are looked up. |
 | `HostKeyAlias` | The name the server key is looked up and recorded under. |
 | `HashKnownHosts` | `yes` writes remembered keys with the host name hashed. |
@@ -150,10 +170,11 @@ and runs the next SSH session inside that connection, as `ssh -J` does.
 - Each jump host's key is checked like any server key (see below)
   before anything is sent to it. The question or refusal names the jump
   host, and the answer is recorded in that host's `known_hosts`.
-- Jump hosts log in with the SSH agent and keys only (`Auto` without the
-  password). A refused login to a jump host is reported as an error
+- Jump hosts log in with the SSH agent and keys only, without the
+  password. A refused login to a jump host is reported as an error
   naming it; the password Termide asks for, or takes from the vault, is
-  sent only to the server in the URL.
+  sent only to the server in the URL. An encrypted key is not asked
+  about for a jump host: load it into the SSH agent.
 
 ## Server keys (SFTP)
 
@@ -193,6 +214,40 @@ is looked up under its `HostKeyAlias` if set, else under its
   change is expected, remove the old key with the `ssh-keygen -R`
   command the dialog gives, and connect again.
 
+## SMB and NFS
+
+`smb://host/share/path` opens a share over SMB 2 or 3, and
+`smb://host/` lists the server's shares as directories (the hidden
+`$` shares and printers left out). Put the user in the address:
+`smb://bob@nas.local/media`, or with a domain
+`smb://CORP;bob@server/media`. When the server wants a password,
+Termide asks for it and can keep it in the
+[password vault](passwords.md). Without a user it signs in as a guest,
+which a server may refuse; then give a user.
+
+`nfs://host/export/path` opens an NFSv3 export, and `nfs://host/`
+shows the server's exports as directories: an export `/srv/media`
+appears as `srv`, with `media` in it. NFS has no password. The server
+trusts the user and group ids the client sends, so Termide sends
+yours, as the system's NFS client does, and the server maps them by
+its own rules (`root_squash`, `all_squash`). A port in the address
+(`nfs://nas:2049/srv`) is the NFS service's; when the server has no
+portmapper, its mount service is looked for on that port too, as
+servers in a container often answer both there.
+
+Two kinds of export cannot be opened, and the panel says which and why:
+
+- **An export that takes requests only from a privileged port**
+  (below 1024). That is the Linux default, `secure`, and Linux gives
+  those ports to root only; macOS gives them to anyone since 10.14.
+  Add `insecure` to the export's options on the server, or mount the
+  export with the system and open the mount point.
+- **An export that needs Kerberos** (`sec=krb5`, `krb5i` or `krb5p`).
+  Mount it with the system and open the mount point.
+
+A server that speaks only NFSv4 is not reached either; most servers
+serve version 3 alongside.
+
 ## How remote panels feel
 
 Remote operations are all asynchronous:
@@ -223,9 +278,27 @@ panel. The transfer registers as an operation in the
   operation left a partial file on the server, the panel asks
   whether to delete it — see the cancel-cleanup section in
   [Operations panel](operations.md).
+- A file that SFTP replaces, in either direction, is swapped for the
+  new one only once it has arrived whole, and keeps its permission
+  bits; a cancelled or broken transfer leaves it as it was. On a server
+  that offers `posix-rename@openssh.com` (OpenSSH does) an upload swaps
+  the files in one step, so the name always holds one of them; elsewhere
+  the old file steps aside for the moment of the swap. A symlink
+  on the server is written through rather than replaced. Downloads
+  from SMB, NFS and FTP replace a local file the same way; an FTP
+  upload writes the server's file in place, so a cancelled one leaves
+  what got there.
+- A directory download stops at an entry name the server lists with a
+  path in it (`../x`, `a/b`), rather than writing outside the folder.
+- A new file on SFTP, SMB or NFS is created by the server only while
+  the name is free, so a name another client takes at the same moment
+  is refused too. FTP cannot create that way: there the name is looked
+  up first.
 
-Same-host SFTP and FTP renames stay on the server: a move within one
-connection issues a remote-side rename, not download-then-upload.
+A move within one connection is renamed on the server, not downloaded
+and uploaded again; on SMB within one share and on NFS within one
+export, as the protocols allow. Anywhere else the move copies and
+then deletes.
 
 ## Projects
 
@@ -242,6 +315,13 @@ operation fails and the panel shows a recovery dialog with three choices:
 (local)** (drop the connection and switch the panel to your local home
 directory), or **Close panel**. Pressing `Esc` dismisses the dialog and
 leaves the panel on its last listing. The panel never loops on the error.
+A dialog that waited behind another one answers the panel that raised it,
+even when another panel has the focus by then.
+
+A connection that is still being opened after `connection_timeout_secs`
+seconds under `[vfs]` (default `60`; **VFS → Connection timeout (secs)**
+in the settings) is given up and the panel says so. Opening an archive is
+local work and is not timed out; `Esc` cancels it.
 
 ## Archives
 
@@ -350,7 +430,10 @@ the password before starting and asks again after a wrong one.
 
 ## Limitations / known gaps
 
-- No `smb://` / `nfs://` provider yet — only URL parsing.
+- File search and replace work only in local folders: in a remote panel
+  or inside an archive they are refused with a notice.
+- NFS version 4 and Kerberos are not spoken, and an export kept to
+  privileged ports needs root on Linux; see [SMB and NFS](#smb-and-nfs).
 - No resume-from-byte-offset for interrupted transfers: cancelled
   uploads start over from the beginning if re-issued.
 - The passphrase of an encrypted SSH key is not asked for in remote

@@ -2,6 +2,27 @@
 
 Это руководство описывает различные способы установки Termide на вашу систему.
 
+## Быстрая установка (Linux/macOS)
+
+Скрипт определяет систему и предлагает подходящие способы: бинарный файл,
+пакет `.deb` или `.rpm`, Homebrew, Nix или Cargo.
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/termide/termide/main/install.sh | sh
+```
+
+Где glibc системы старше 2.34, он берёт статическую сборку musl; каждую
+загрузку сверяет с файлом `.sha256`, опубликованным рядом с ней в релизе, и
+ничего не устанавливает, если файла нет или он не совпадает. `sudo` он
+вызывает, только когда этого требует каталог установки. Переменные
+окружения меняют его поведение:
+
+- `TERMIDE_VERSION` — установить указанную версию вместо последней. Её
+  учитывают бинарный файл, пакеты, Nix и Cargo; Homebrew ставит текущую версию
+  из tap, что бы в ней ни стояло.
+- `TERMIDE_INSTALL_DIR` — установить бинарный файл не в `/usr/local/bin`
+  (`$PREFIX/bin` в Termux), а в другое место.
+
 ## Скачать готовый бинарный файл (Рекомендуется)
 
 Самый простой способ начать работу — скачать готовый бинарный файл для вашей платформы.
@@ -10,35 +31,36 @@
 
 Посетите страницу [GitHub Releases](https://github.com/termide/termide/releases) и скачайте последнюю версию для вашей платформы:
 
-**Linux x86_64** (также работает в WSL/WSL2):
+**Linux x86_64** (также работает в WSL/WSL2; glibc 2.34 и новее — RHEL 9,
+Debian 12, Ubuntu 22.04 и позже; более старым системам — статическая сборка musl):
 ```bash
-wget https://github.com/termide/termide/releases/latest/download/termide-0.49.0-x86_64-unknown-linux-gnu.tar.gz
+wget https://github.com/termide/termide/releases/download/0.51.0/termide-0.51.0-x86_64-unknown-linux-gnu.tar.gz
 ```
 
 **Linux x86_64 — статический musl** (Alpine, distroless-контейнеры,
 любая система без glibc):
 ```bash
-wget https://github.com/termide/termide/releases/latest/download/termide-0.49.0-x86_64-unknown-linux-musl.tar.gz
+wget https://github.com/termide/termide/releases/download/0.51.0/termide-0.51.0-x86_64-unknown-linux-musl.tar.gz
 ```
 
 **Linux ARM64** (Raspberry Pi, ARM серверы):
 ```bash
-wget https://github.com/termide/termide/releases/latest/download/termide-0.49.0-aarch64-unknown-linux-gnu.tar.gz
+wget https://github.com/termide/termide/releases/download/0.51.0/termide-0.51.0-aarch64-unknown-linux-gnu.tar.gz
 ```
 
 **Linux ARM64 — статический musl** (Android/Termux, Alpine ARM, любая ARM64-система без glibc):
 ```bash
-wget https://github.com/termide/termide/releases/latest/download/termide-0.49.0-aarch64-unknown-linux-musl.tar.gz
+wget https://github.com/termide/termide/releases/download/0.51.0/termide-0.51.0-aarch64-unknown-linux-musl.tar.gz
 ```
 
 **macOS Intel (x86_64)**:
 ```bash
-curl -LO https://github.com/termide/termide/releases/latest/download/termide-0.49.0-x86_64-apple-darwin.tar.gz
+curl -LO https://github.com/termide/termide/releases/download/0.51.0/termide-0.51.0-x86_64-apple-darwin.tar.gz
 ```
 
 **macOS Apple Silicon (M1/M2/M3)**:
 ```bash
-curl -LO https://github.com/termide/termide/releases/latest/download/termide-0.49.0-aarch64-apple-darwin.tar.gz
+curl -LO https://github.com/termide/termide/releases/download/0.51.0/termide-0.51.0-aarch64-apple-darwin.tar.gz
 ```
 
 ### Шаг 2: Распаковка
@@ -76,16 +98,16 @@ russh-sftp — без OpenSSL и libssh2), поэтому это тот же к�
 под musl.
 
 ```bash
-wget https://github.com/termide/termide/releases/latest/download/termide-0.49.0-x86_64-unknown-linux-musl.tar.gz
-tar xzf termide-0.49.0-x86_64-unknown-linux-musl.tar.gz
+wget https://github.com/termide/termide/releases/download/0.51.0/termide-0.51.0-x86_64-unknown-linux-musl.tar.gz
+tar xzf termide-0.51.0-x86_64-unknown-linux-musl.tar.gz
 ./termide
 
 # Проверка полной статичности — нет разделяемых библиотек
 ldd ./termide   # → "not a dynamic executable"
 ```
 
-Чтобы собрать самостоятельно (например, под другой вариант musl), flake
-предоставляет рецепт как деривацию:
+Чтобы собрать самостоятельно, flake предоставляет рецепт как деривацию; она
+собирается под архитектуру машины, на которой запущена (x86_64 или ARM64):
 
 ```bash
 nix build github:termide/termide#termide-static
@@ -98,18 +120,20 @@ nix build github:termide/termide#termide-static
 
 ## Установка через пакетный менеджер
 
+Пакетам, как и gnu-сборке, нужна glibc 2.34 или новее; рядом с каждым в релизе лежит его файл `.sha256`.
+
 ### Debian/Ubuntu (.deb)
 
 ```bash
-wget https://github.com/termide/termide/releases/latest/download/termide_0.49.0-1_amd64.deb
-sudo dpkg -i termide_0.49.0-1_amd64.deb
+wget https://github.com/termide/termide/releases/download/0.51.0/termide_0.51.0-1_amd64.deb
+sudo apt install ./termide_0.51.0-1_amd64.deb
 ```
 
 ### Fedora/RHEL/CentOS (.rpm)
 
 ```bash
-wget https://github.com/termide/termide/releases/latest/download/termide-0.49.0-1.x86_64.rpm
-sudo rpm -i termide-0.49.0-1.x86_64.rpm
+wget https://github.com/termide/termide/releases/download/0.51.0/termide-0.51.0-1.x86_64.rpm
+sudo rpm -i termide-0.51.0-1.x86_64.rpm
 ```
 
 ### Arch Linux (AUR)
@@ -143,7 +167,7 @@ nix profile install github:termide/termide
 
 ### Требования
 
-- **Rust 1.70+** (stable)
+- **Rust**: версия, закреплённая в `rust-toolchain.toml`
 - **Git**
 
 ### Используя Cargo
@@ -163,8 +187,13 @@ cargo build --release
 cargo install --path .
 
 # Или установка напрямую из репозитория, без клонирования:
-cargo install --git https://github.com/termide/termide --locked
+CFLAGS=-fno-strict-aliasing cargo install --git https://github.com/termide/termide --locked
 ```
+
+`CFLAGS` передаёт флаг C, который `.cargo/config.toml` репозитория задаёт для
+грамматик подсветки, а cargo при установке из git этот файл не читает; без
+него GCC собирает сканеры некоторых грамматик в код, пишущий в освобождённую
+память.
 
 > **Примечание:** Termide **не** публикуется на crates.io. `cargo install termide`
 > скачает устаревший посторонний ранний релиз — всегда собирайте из исходников
@@ -231,7 +260,7 @@ termide --completions fish > ~/.config/fish/completions/termide.fish
 ```
 
 Те же три файла лежат в каталоге `completions/` репозитория и в архивах
-релизов. Пакеты `.deb`, `.rpm` и AUR устанавливают их в систему, так что при
+релизов. Пакеты `.deb`, `.rpm`, AUR и Nix устанавливают их в систему, так что при
 установке из пакета в rc-файл оболочки добавлять ничего не нужно.
 
 ## Особенности для различных платформ
@@ -264,6 +293,23 @@ xattr -d com.apple.quarantine termide
 
 Termide работает нативно на Windows 10+ через ConPTY. Для лучшего опыта рекомендуется Windows Terminal.
 
+**Однострочник** (PowerShell 5.1+, права администратора не нужны):
+
+```powershell
+irm https://raw.githubusercontent.com/termide/termide/main/install.ps1 | iex
+```
+
+Скрипт скачивает последний релиз, устанавливает в `%LOCALAPPDATA%\Programs\termide` и добавляет этот путь в пользовательский PATH. Переменные окружения для настройки:
+
+- `TERMIDE_VERSION` — установить конкретную версию вместо последней.
+- `TERMIDE_INSTALL_DIR` — установить в другое место.
+
+На ARM64 Windows 11 устанавливается сборка x64, которая работает через эмуляцию. ARM64 Windows 10 не поддерживается (нет эмуляции x64).
+
+Установщик проверяет скачанный архив по файлу `.sha256`, опубликованному рядом с ним в релизе, и ничего не устанавливает, если этого файла нет или сумма не совпадает.
+
+**Ручная установка:**
+
 1. Скачайте `.zip` архив со страницы [GitHub Releases](https://github.com/termide/termide/releases):
    - `termide-VERSION-x86_64-pc-windows-msvc.zip`
 2. Распакуйте архив
@@ -272,7 +318,33 @@ Termide работает нативно на Windows 10+ через ConPTY. Дл
 **Пути конфигурации:**
 - Конфиг: `%APPDATA%\termide\config.toml`
 - Проекты: `%APPDATA%\termide\projects\`
-- Логи: `%LOCALAPPDATA%\termide\cache\termide.log`
+- Логи: `%APPDATA%\termide\projects\<имя>-<хеш>\logs\*.log`
+
+**Удаление:**
+
+Чтобы удалить Termide и убрать его из PATH, выполните в PowerShell — с тем же
+`TERMIDE_INSTALL_DIR`, что и при установке, если вы его задавали:
+
+```powershell
+# Куда он установлен
+$dir = if ($env:TERMIDE_INSTALL_DIR) { $env:TERMIDE_INSTALL_DIR } else { "$env:LOCALAPPDATA\Programs\termide" }
+
+# Удалить бинарник, а каталог — если в нём больше ничего нет
+Remove-Item -Force "$dir\termide.exe"
+if (-not (Get-ChildItem $dir)) { Remove-Item $dir }
+
+# Убрать из пользовательского PATH
+$p = [Environment]::GetEnvironmentVariable('Path', 'User') -split ';' |
+     Where-Object { $_ -and $_.TrimEnd('\') -ne $dir.TrimEnd('\') }
+[Environment]::SetEnvironmentVariable('Path', ($p -join ';'), 'User')
+```
+
+Конфигурация и данные проектов хранятся в `%APPDATA%\termide\`. Удалите и
+этот каталог, если хотите полное удаление:
+
+```powershell
+Remove-Item -Recurse -Force "$env:APPDATA\termide"
+```
 
 ### Windows (WSL)
 
@@ -281,8 +353,8 @@ Termide также работает в Windows Subsystem for Linux (WSL и WSL2)
 1. Установите WSL2, если еще не установлен
 2. Скачайте Linux x86_64 бинарный файл внутри WSL:
    ```bash
-   wget https://github.com/termide/termide/releases/latest/download/termide-0.49.0-x86_64-unknown-linux-gnu.tar.gz
-   tar xzf termide-0.49.0-x86_64-unknown-linux-gnu.tar.gz
+   wget https://github.com/termide/termide/releases/download/0.51.0/termide-0.51.0-x86_64-unknown-linux-gnu.tar.gz
+   tar xzf termide-0.51.0-x86_64-unknown-linux-gnu.tar.gz
    ./termide
    ```
 
@@ -294,8 +366,8 @@ Android (libc Bionic):
 
 ```bash
 pkg install git openssh   # инструменты, к которым обращается termide (плюс нужные LSP)
-wget https://github.com/termide/termide/releases/latest/download/termide-0.49.0-aarch64-unknown-linux-musl.tar.gz
-tar xzf termide-0.49.0-aarch64-unknown-linux-musl.tar.gz
+wget https://github.com/termide/termide/releases/download/0.51.0/termide-0.51.0-aarch64-unknown-linux-musl.tar.gz
+tar xzf termide-0.51.0-aarch64-unknown-linux-musl.tar.gz
 ./termide
 ```
 

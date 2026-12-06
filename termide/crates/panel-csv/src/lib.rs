@@ -20,7 +20,6 @@
 mod index;
 mod table;
 
-use std::any::Any;
 use std::ops::Range;
 use std::path::{Path, PathBuf};
 use std::sync::mpsc::{Receiver, TryRecvError};
@@ -63,6 +62,9 @@ pub struct CsvPanel {
     sort: Option<(usize, ColumnSort)>,
     /// The sort being worked out, while it is.
     sorting: Option<SortJob>,
+    /// The sort asked for waits for the indexer to report the delimiter and
+    /// the first record, which its spec is made of.
+    sort_waits: bool,
     /// The sort on screen: the record offsets of the data rows in its order.
     sorted: Option<Sorted>,
 
@@ -75,7 +77,8 @@ pub struct CsvPanel {
 
     colors: ThemeColors,
     hotkeys: HotkeyTable,
-    last_config_ptr: usize,
+    /// The config the hotkeys were last built from.
+    last_config: termide_core::SeenArc<Config>,
 }
 
 struct Sorted {
@@ -123,6 +126,7 @@ impl CsvPanel {
             error: None,
             sort: None,
             sorting: None,
+            sort_waits: false,
             sorted: None,
             cursor: 0,
             top: 0,
@@ -130,7 +134,7 @@ impl CsvPanel {
             grid: GridState::default(),
             colors: ThemeColors::default(),
             hotkeys: HotkeyTable::default(),
-            last_config_ptr: 0,
+            last_config: termide_core::SeenArc::default(),
         };
         panel.start_indexing();
         panel
@@ -154,12 +158,20 @@ impl CsvPanel {
     /// screen when none is.
     fn start_sort(&mut self) {
         self.sorting = None;
+        self.sort_waits = false;
         let Some((column, dir)) = self.sort else {
             if self.sorted.take().is_some() {
                 self.window = Window::default();
             }
             return;
         };
+        // Right after (re)indexing starts, the index holds no delimiter and
+        // no first record yet: a sort now would split the lines by NUL and
+        // take the header for data. `poll` starts it once they are known.
+        if !self.index_ready() {
+            self.sort_waits = true;
+            return;
+        }
         let spec = SortSpec {
             delimiter: self.delimiter.unwrap_or(self.index.delimiter),
             skip_first: self.has_header(),
@@ -194,6 +206,10 @@ impl CsvPanel {
                 }
             }
         }
+        if self.sort_waits && self.index_ready() {
+            changed = true;
+            self.start_sort();
+        }
         if let Some(job) = &self.sorting {
             let result = match job.result.try_recv() {
                 Ok(result) => Some(result),
@@ -214,6 +230,12 @@ impl CsvPanel {
             }
         }
         changed
+    }
+
+    /// Whether the index knows what a sort is made of: the delimiter and the
+    /// first record, or that the file has none to give.
+    fn index_ready(&self) -> bool {
+        self.indexing.is_none() || self.index.first.is_some()
     }
 
     /// Whether the first record names the columns.
@@ -400,9 +422,7 @@ impl Panel for CsvPanel {
 
     fn prepare_render(&mut self, theme: &Theme, config: &Arc<Config>) {
         self.colors = ThemeColors::from(theme);
-        let ptr = Arc::as_ptr(config) as usize;
-        if self.last_config_ptr != ptr {
-            self.last_config_ptr = ptr;
+        if self.last_config.changed(config) {
             let mut t = HotkeyTable::new();
             t.insert("toggle_view", &config.viewer.keybindings.toggle_view);
             self.hotkeys = t;
@@ -433,7 +453,7 @@ impl Panel for CsvPanel {
         }
 
         if let Some(err) = &self.error {
-            let msg = format!(" Cannot open: {err}");
+            let msg = format!(" {}", termide_i18n::t().open_failed_fmt(err));
             buf.set_stringn(
                 area.x,
                 area.y,
@@ -621,6 +641,7 @@ impl Panel for CsvPanel {
     }
 
     fn status_segments(&self) -> Vec<StatusSegment> {
+        let t = termide_i18n::t();
         if self.error.is_some() {
             return vec![];
         }
@@ -633,27 +654,43 @@ impl Panel for CsvPanel {
         // Same field order as the editor and the other viewers: View, Edit.
         vec![
             StatusSegment::new(" ", SegmentKind::Label),
-            StatusSegment::new("View: ", SegmentKind::Label),
-            StatusSegment::new("Table", SegmentKind::Value),
+            StatusSegment::new(format!("{} ", t.status_view()), SegmentKind::Label),
+            StatusSegment::new(t.status_view_table(), SegmentKind::Value),
             sep(),
-            StatusSegment::clickable("Edit: ", SegmentKind::Label, "edit_source"),
-            StatusSegment::clickable("No", SegmentKind::Active, "edit_source"),
+            StatusSegment::clickable(
+                format!("{} ", t.status_edit()),
+                SegmentKind::Label,
+                "edit_source",
+            ),
+            StatusSegment::clickable(t.ui_no(), SegmentKind::Active, "edit_source"),
             sep(),
-            StatusSegment::clickable("Delimiter: ", SegmentKind::Label, "cycle_delimiter"),
+            StatusSegment::clickable(
+                format!("{} ", t.status_delimiter()),
+                SegmentKind::Label,
+                "cycle_delimiter",
+            ),
             StatusSegment::clickable(
                 table::delimiter_label(delimiter),
                 SegmentKind::Active,
                 "cycle_delimiter",
             ),
             sep(),
-            StatusSegment::clickable("Header: ", SegmentKind::Label, "toggle_header"),
             StatusSegment::clickable(
-                if self.has_header() { "Yes" } else { "No" },
+                format!("{} ", t.status_header()),
+                SegmentKind::Label,
+                "toggle_header",
+            ),
+            StatusSegment::clickable(
+                if self.has_header() {
+                    t.ui_yes()
+                } else {
+                    t.ui_no()
+                },
                 SegmentKind::Active,
                 "toggle_header",
             ),
             sep(),
-            StatusSegment::new("Row: ", SegmentKind::Label),
+            StatusSegment::new(format!("{} ", t.status_row()), SegmentKind::Label),
             StatusSegment::new(format!("{row}/{rows}{more}"), SegmentKind::Value),
         ]
     }
@@ -703,14 +740,6 @@ impl Panel for CsvPanel {
         })
     }
 
-    fn as_any(&self) -> &dyn Any {
-        self
-    }
-
-    fn as_any_mut(&mut self) -> &mut dyn Any {
-        self
-    }
-
     fn get_working_directory(&self) -> Option<PathBuf> {
         self.path.parent().map(|p| p.to_path_buf())
     }
@@ -756,6 +785,7 @@ mod tests {
             terminal_width: area.width,
             terminal_height: area.height,
             border_right_x: None,
+            border_left_x: None,
             border_bottom_y: None,
         };
         panel.render(area, buf, &ctx);
@@ -801,6 +831,26 @@ mod tests {
         settle(&mut panel);
         assert_eq!(column(&mut panel, 0), vec!["10", "9", "", "100"]);
         assert!(panel.sorted.is_none());
+    }
+
+    /// Re-reading the file redoes the sort with the delimiter and the header
+    /// the new pass finds, not with the empty index it starts from.
+    #[test]
+    fn a_refresh_keeps_the_sort_by_the_right_delimiter_and_header() {
+        let (_dir, mut panel) = open("id;name\n2;b\n1;a\n", "t.csv");
+        press(&mut panel, KeyCode::Char('s'));
+        settle(&mut panel);
+        assert_eq!(column(&mut panel, 0), vec!["1", "2"]);
+
+        panel.refresh();
+        settle(&mut panel);
+        assert_eq!(
+            panel.sorted.as_ref().unwrap().by,
+            (0, ColumnSort::Ascending)
+        );
+        assert_eq!(panel.row_count(), 2);
+        assert_eq!(column(&mut panel, 0), vec!["1", "2"]);
+        assert_eq!(column(&mut panel, 1), vec!["a", "b"]);
     }
 
     #[test]

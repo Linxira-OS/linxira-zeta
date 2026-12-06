@@ -16,6 +16,16 @@ use termide_debug::{breakpoints, execution, Breakpoint, Debugger, Launch};
 use super::App;
 use crate::PanelExt;
 
+/// How the shell a debugger's terminal panel runs reads a command line,
+/// so a launch line and the paths in it are written for that shell.
+pub(super) fn shell_quoting() -> termide_config::Quoting {
+    static QUOTING: std::sync::OnceLock<termide_config::Quoting> = std::sync::OnceLock::new();
+    *QUOTING.get_or_init(|| {
+        use termide_panel_terminal::shell_utils::{detect_shell, ShellKind};
+        ShellKind::from_shell_path(&detect_shell()).quoting()
+    })
+}
+
 /// One entry of the debug launch list.
 #[derive(Debug, Clone)]
 pub(super) enum DebugChoice {
@@ -36,13 +46,25 @@ impl App {
     /// Start debugging: the only launch there is, or a list to choose from.
     /// `file` is the file the request came from.
     pub(in crate::app) fn start_debug(&mut self, file: Option<PathBuf>) -> Result<()> {
-        // While a session runs, the key resumes it rather than starting another.
+        // While a session is active the key never starts another: it resumes
+        // a stopped program, and says why it does nothing otherwise.
         {
             let mut slot = self.debug_session.lock().unwrap_or_else(|e| e.into_inner());
-            if let Some(session) = slot.as_mut().filter(|s| s.is_active()) {
-                session.continue_();
-                self.state.needs_redraw = true;
-                return Ok(());
+            if let Some(session) = slot.as_mut() {
+                match key_in_session(session) {
+                    SessionKey::Start => {}
+                    SessionKey::Continue => {
+                        session.continue_();
+                        self.state.needs_redraw = true;
+                        return Ok(());
+                    }
+                    SessionKey::Busy => {
+                        self.state
+                            .set_info(termide_i18n::t().debug_session_running().to_string());
+                        self.state.needs_redraw = true;
+                        return Ok(());
+                    }
+                }
             }
         }
         // Read the files afresh, as the Commands menu does when it opens.
@@ -191,12 +213,12 @@ impl App {
     /// The launch picked from the list `start_debug` opened.
     pub(in crate::app) fn handle_debug_choice(
         &mut self,
-        value: Box<dyn std::any::Any>,
+        value: termide_modal::ModalOutput,
     ) -> Result<()> {
         let Some(choices) = self.debug_choices.take() else {
             return Ok(());
         };
-        match picked_choice(value.as_ref(), choices) {
+        match picked_choice(&value, choices) {
             Some(choice) => self.run_debug_choice(choice),
             None => Ok(()),
         }
@@ -240,8 +262,22 @@ impl App {
             command.metadata.as_ref().and_then(|m| m.build.clone()),
             command.debugger_args(),
         );
-        let cwd = self.project_root.clone();
+        let cwd = self.debug_command_cwd(command);
         self.launch_debugger(&launch, cwd, env)
+    }
+
+    /// Where a debug command runs: the project root unless its `cwd` says
+    /// `panel` — for a project command, where its linked `commands.toml`
+    /// really lives, as a shell command with `cwd = "project"` runs.
+    pub(in crate::app) fn debug_command_cwd(&self, command: &CommandItem) -> PathBuf {
+        use termide_config::commands::CommandCwd;
+        match command.metadata.as_ref().and_then(|m| m.cwd) {
+            Some(CommandCwd::Panel) => self.get_focused_panel_cwd(),
+            _ if command.is_project => {
+                termide_config::commands::project_commands_root(&self.project_root)
+            }
+            _ => self.project_root.clone(),
+        }
     }
 
     /// Open a terminal in `cwd` running `launch` with the project's
@@ -258,7 +294,7 @@ impl App {
         breakpoints::flush();
         let set = project_breakpoints(&breakpoints::store().all(), &self.project_root);
         let script_dir = std::env::temp_dir().join("termide-debug");
-        let line = match launch.command_line(&set, &script_dir) {
+        let line = match launch.command_line(&set, &script_dir, shell_quoting()) {
             Ok(line) => line,
             Err(e) => {
                 self.show_error_modal(termide_i18n::t().command_run_failed_fmt(&format!("{e:#}")));
@@ -273,12 +309,17 @@ impl App {
             line
         );
 
-        self.close_help_panels();
         let term_height = self.state.terminal.height.saturating_sub(3);
         let term_width = self.state.terminal.width.saturating_sub(2);
         match Terminal::new_with_cwd_env(term_height, term_width, Some(cwd), env) {
             Ok(mut terminal) => {
-                let _ = terminal.send_command(&line);
+                if let Err(e) = terminal.send_command(&line) {
+                    log::error!("Failed to start the debugger in its terminal: {e}");
+                    self.show_error_modal(
+                        termide_i18n::t().command_run_failed_fmt(&format!("{e:#}")),
+                    );
+                    return Ok(());
+                }
                 self.add_panel(Box::new(terminal));
                 self.auto_save_layout();
             }
@@ -310,7 +351,7 @@ impl App {
             .parent()
             .map(Path::to_path_buf)
             .unwrap_or_else(|| self.project_root.clone());
-        let Some(found) = Launch::for_file(file) else {
+        let Some(found) = Launch::for_file(file, shell_quoting()) else {
             return Ok(Vec::new());
         };
         let terminal = self.terminal_launch(found.debugger, found.target, found.build, &[]);
@@ -363,7 +404,7 @@ impl App {
             .into_iter()
             .map(|bin| {
                 let cwd = bin.workspace_root.clone();
-                let build = bin.build_command(&cwd);
+                let build = bin.build_command(&cwd, shell_quoting());
                 let program = bin.program.to_string_lossy().into_owned();
                 match debugger {
                     NativeDebugger::Adapter(adapter) => DebugChoice::Dap(LaunchSpec {
@@ -383,7 +424,7 @@ impl App {
                         label: t.debug_current_file_fmt(&bin.name, debugger.as_str()),
                         launch: self.terminal_launch(
                             debugger,
-                            termide_debug::shell_quote(&program),
+                            termide_debug::shell_quote(&program, shell_quoting()),
                             Some(build),
                             &[],
                         ),
@@ -417,7 +458,16 @@ impl App {
             .metadata
             .as_ref()
             .and_then(|m| m.console.as_deref())
-            .and_then(Console::parse)
+            .and_then(|name| {
+                Console::parse(name).or_else(|| {
+                    log::warn!(
+                        "commands.toml: `console` {name:?} of `{}` is neither terminal \
+                         nor panel; using [debug] console",
+                        command.name
+                    );
+                    None
+                })
+            })
             .unwrap_or_else(|| self.default_console());
         Ok(LaunchSpec {
             adapter,
@@ -425,7 +475,7 @@ impl App {
             adapter_args: command.debugger_args().to_vec(),
             program,
             args,
-            cwd: self.project_root.clone(),
+            cwd: self.debug_command_cwd(command),
             build: command.metadata.as_ref().and_then(|m| m.build.clone()),
             env: env.to_vec(),
             label,
@@ -467,8 +517,10 @@ impl App {
                 spec.console = Console::Panel;
             }
         }
-        *self.debug_session.lock().unwrap_or_else(|e| e.into_inner()) =
-            Some(Session::start(spec, set));
+        // It starts once direnv has given the environment of its directory.
+        let mut session = Session::waiting(spec, set);
+        begin_with_direnv(&mut session);
+        *self.debug_session.lock().unwrap_or_else(|e| e.into_inner()) = Some(session);
         self.debug_breakpoints_version = version;
         self.debug_revealed = None;
 
@@ -485,7 +537,6 @@ impl App {
                 self.debug_session.clone(),
             ));
             if focus {
-                self.close_help_panels();
                 self.add_panel(panel);
             } else {
                 self.add_panel_without_focus(panel);
@@ -527,12 +578,24 @@ impl App {
         use termide_panel_terminal::Terminal;
         let rows = self.state.terminal.height.saturating_sub(3);
         let cols = self.state.terminal.width.saturating_sub(2);
+        // The launch's environment, which an adapter need not hand on in its
+        // request, under what the request sets.
+        let env: Vec<(String, String)> = self
+            .debug_session
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .as_ref()
+            .map(|session| session.spec().env.clone())
+            .unwrap_or_default()
+            .into_iter()
+            .chain(request.env.iter().cloned())
+            .collect();
         let pid = match Terminal::new_with_program(
             rows,
             cols,
             &request.args,
             request.cwd.clone(),
-            &request.env,
+            &env,
         ) {
             Ok(terminal) => {
                 let pid = terminal.child_pid();
@@ -559,10 +622,7 @@ impl App {
             return;
         };
         for panel in self.all_editor_panels_mut() {
-            if let Some(terminal) = panel
-                .as_any_mut()
-                .downcast_mut::<termide_panel_terminal::Terminal>()
-            {
+            if let Some(terminal) = panel.downcast_mut::<termide_panel_terminal::Terminal>() {
                 if terminal.child_pid() == Some(pid) {
                     termide_core::Panel::kill_processes(terminal);
                 }
@@ -581,7 +641,8 @@ impl App {
         {
             old.stop();
         }
-        if execution::set(None) {
+        let unverified = execution::set_unverified(Vec::new());
+        if execution::set(None) || unverified {
             self.state.needs_redraw = true;
         }
     }
@@ -595,6 +656,9 @@ impl App {
                 return;
             };
             let mut changed = session.poll();
+            if session.is_waiting() {
+                changed |= begin_with_direnv(session);
+            }
             let terminal = session.take_terminal_request();
             if session.is_active() {
                 let store = breakpoints::store();
@@ -607,6 +671,7 @@ impl App {
                 }
             }
             let point = session.execution_point().filter(|(path, _)| path.is_file());
+            changed |= execution::set_unverified(session.unverified_breakpoints());
             (changed, point, session.is_active(), terminal)
         };
         if let Some(request) = terminal {
@@ -695,6 +760,26 @@ impl App {
     }
 }
 
+/// Begin `session` with the variables direnv sets for its directory, once
+/// direnv has answered; whether it began. Variables direnv would unset stay:
+/// the program and its adapter get termide's environment under them.
+fn begin_with_direnv(session: &mut Session) -> bool {
+    use super::menu_actions::direnv;
+    match direnv::lookup(&session.spec().cwd) {
+        direnv::Lookup::Ready(env) => {
+            let mut env: Vec<(String, String)> = env
+                .into_iter()
+                .flatten()
+                .filter_map(|(name, value)| value.map(|v| (name, v)))
+                .collect();
+            env.sort();
+            session.begin(env);
+            true
+        }
+        direnv::Lookup::Pending => false,
+    }
+}
+
 fn file_label(file: &Path) -> String {
     file.file_name()
         .map(|n| n.to_string_lossy().into_owned())
@@ -712,6 +797,28 @@ fn choice_label(choice: &DebugChoice) -> String {
             .and_then(|m| m.display_name.clone())
             .unwrap_or_else(|| command.name.clone()),
         DebugChoice::File { label, .. } => label.clone(),
+    }
+}
+
+/// What `start_debug` (F5) does with the session there is.
+#[derive(Debug, PartialEq, Eq)]
+enum SessionKey {
+    /// It is over: start another.
+    Start,
+    /// It is stopped: continue it.
+    Continue,
+    /// It builds, starts or runs: there is nothing to continue, and starting
+    /// another would end it unasked.
+    Busy,
+}
+
+fn key_in_session(session: &Session) -> SessionKey {
+    if !session.is_active() {
+        SessionKey::Start
+    } else if session.is_stopped() {
+        SessionKey::Continue
+    } else {
+        SessionKey::Busy
     }
 }
 
@@ -747,8 +854,8 @@ fn project_breakpoints(all: &[Breakpoint], root: &Path) -> Vec<Breakpoint> {
 
 /// The launch the list's answer names. A `SelectModal` answers with the
 /// picked indices (`Vec<usize>`), one here; anything else picks nothing.
-fn picked_choice<T>(value: &dyn std::any::Any, choices: Vec<T>) -> Option<T> {
-    let index = value.downcast_ref::<Vec<usize>>()?.first().copied()?;
+fn picked_choice<T>(value: &termide_modal::ModalOutput, choices: Vec<T>) -> Option<T> {
+    let index = value.get::<Vec<usize>>()?.first().copied()?;
     choices.into_iter().nth(index)
 }
 
@@ -762,7 +869,7 @@ mod tests {
         use termide_core::KeyChord;
         use termide_modal::{ActiveModal, ModalResult, SelectModal};
 
-        // The answer as the app gets it: through the type-erased modal.
+        // The answer as the app gets it: through the `ModalOutput` every modal shares.
         let mut modal = ActiveModal::Select(Box::new(SelectModal::single(
             "Debug",
             "",
@@ -778,10 +885,48 @@ mod tests {
             panic!("Enter should confirm the list");
         };
         assert_eq!(
-            picked_choice(value.as_ref(), vec!["app", "main.py"]),
+            picked_choice(&value, vec!["app", "main.py"]),
             Some("main.py")
         );
-        assert_eq!(picked_choice(&7usize, vec!["app"]), None);
+        assert_eq!(
+            picked_choice(&termide_modal::ModalPayload::wrap(7usize), vec!["app"]),
+            None
+        );
+    }
+
+    #[test]
+    fn f5_continues_only_a_stopped_session() {
+        let spec = LaunchSpec {
+            adapter: Adapter::LldbDap,
+            debugger_settings: Default::default(),
+            adapter_args: Vec::new(),
+            program: "app".into(),
+            args: Vec::new(),
+            cwd: "/p".into(),
+            build: None,
+            env: Vec::new(),
+            label: "app".into(),
+            console: Console::Panel,
+            tty: None,
+        };
+        let mut session = Session::detached(spec);
+        for (status, key) in [
+            (dap::Status::Building, SessionKey::Busy),
+            (dap::Status::Starting, SessionKey::Busy),
+            (dap::Status::Running, SessionKey::Busy),
+            (
+                dap::Status::Stopped {
+                    reason: "breakpoint".into(),
+                    description: None,
+                },
+                SessionKey::Continue,
+            ),
+            (dap::Status::Ended, SessionKey::Start),
+            (dap::Status::Exited { code: Some(0) }, SessionKey::Start),
+        ] {
+            session.status = status.clone();
+            assert_eq!(key_in_session(&session), key, "{status:?}");
+        }
     }
 
     #[test]

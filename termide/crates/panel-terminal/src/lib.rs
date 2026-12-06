@@ -3,6 +3,8 @@
 
 pub mod agent_shell;
 mod clipboard;
+mod closing;
+mod commands;
 mod input_encoding;
 pub mod kitty;
 mod link_detection;
@@ -14,6 +16,7 @@ mod render;
 pub mod reports;
 mod search;
 mod selection;
+mod shell_integration;
 pub mod shell_utils;
 mod tap;
 mod terminal;
@@ -22,7 +25,9 @@ mod terminal_info;
 mod windows_proc;
 
 mod hyperlink;
+pub use shell_integration::set_shell_integration;
 pub use tap::{OutputTap, TapChunk};
+pub use terminal::set_scrollback_lines;
 pub use terminal_info::TerminalInfo;
 // The emulator itself, for a host that feeds the byte stream (the GUI's
 // serve backend parses remote PTY bytes, and the image tests drive the same
@@ -33,9 +38,13 @@ pub use terminal::TerminalScreen;
 /// (after `ESC _`) carries the semantic sidebar column, not a graphics command.
 pub use terminal::SIDEBAR_APC_PREFIX;
 
+pub use closing::wait_for_closing_terminals;
+
 use anyhow::Result;
 use crossterm::event::{KeyCode, KeyModifiers};
-use input_encoding::{arrow_modifier_param, modern_key_bytes, pty_key};
+use input_encoding::{
+    arrow_modifier_param, function_key_bytes, legacy_key_bytes, modern_key_bytes, pty_key,
+};
 use link_detection::HighlightSegment;
 #[cfg(unix)]
 use nix::sys::signal::{self, Signal};
@@ -43,7 +52,6 @@ use nix::sys::signal::{self, Signal};
 use nix::unistd::Pid;
 use portable_pty::{native_pty_system, Child, CommandBuilder, MasterPty, PtySize};
 use ratatui::{buffer::Buffer, layout::Rect, prelude::Widget, style::Style, text::Line};
-use std::any::Any;
 use std::io::Read;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, RwLock};
@@ -53,7 +61,7 @@ use terminal::{KeyboardProtocolMode, MouseTrackingMode};
 use termide_config::{Config, TerminalKeybindings};
 use termide_core::{
     get_terminal_caps, CommandResult, HotkeyTable, Panel, PanelCommand, PanelEvent, PanelState,
-    RenderContext, WidthPreference,
+    RenderContext, SegmentKind, StatusSegment, WidthPreference,
 };
 use termide_modal::FindBar;
 use termide_theme::Theme;
@@ -132,14 +140,19 @@ pub struct Terminal {
     color_preview: Option<ColorPreview>,
     /// Hotkey table for configurable keyboard shortcuts
     hotkeys: HotkeyTable,
-    /// Pointer of the last Arc<Config> used to build hotkeys (skip rebuild when unchanged)
-    last_config_ptr: usize,
+    /// The config the hotkeys were last built from.
+    last_config: termide_core::SeenArc<Config>,
     /// Cached foreground command name (avoids /proc reads on every render frame).
     /// Mutex for interior mutability from `&self` in `title()`.
     cached_fg_command: std::sync::Mutex<(String, std::time::Instant)>,
     /// Cached shell working directory, for the same reason as
     /// `cached_fg_command`: `title()` runs per frame and takes `&self`.
     cached_cwd: std::sync::Mutex<Option<(std::path::PathBuf, std::time::Instant)>>,
+    /// The title as `has_pending_output` last saw it. The title follows the
+    /// foreground program and the shell's directory, which change with no
+    /// output of their own after the frame their output drew (`less` quits,
+    /// its last screen is drawn while the cached name still says `less`).
+    seen_title: std::sync::Mutex<String>,
     /// Last working directory reported to the app, so a `cd` inside the shell
     /// is announced once instead of on every tick.
     last_reported_cwd: Option<std::path::PathBuf>,
@@ -197,6 +210,47 @@ fn device_name(_master: &(dyn MasterPty + Send)) -> Option<std::path::PathBuf> {
     None
 }
 
+/// The working directory of the shell `pid`, as the system tells it (on
+/// Windows, the shell's own `reported` one first); `None` when it cannot be
+/// told.
+#[cfg_attr(
+    not(any(target_os = "linux", target_os = "macos", windows)),
+    allow(unused_variables)
+)]
+pub(crate) fn live_shell_cwd(
+    pid: Option<u32>,
+    reported: impl FnOnce() -> Option<std::path::PathBuf>,
+) -> Option<std::path::PathBuf> {
+    #[cfg(any(target_os = "linux", target_os = "macos"))]
+    {
+        // The shell's own cwd, not the foreground child's: that is what the
+        // shell prompt shows and what a `cd` changes. A report the shell
+        // prints is not asked for: the kernel's answer stays authoritative,
+        // and a remote shell behind ssh cannot override it.
+        let _ = reported;
+        let pid = pid?;
+        #[cfg(target_os = "linux")]
+        return std::fs::read_link(format!("/proc/{pid}/cwd")).ok();
+        // macOS has no /proc; the same vnode comes from libproc.
+        #[cfg(target_os = "macos")]
+        return macos_proc::shell_cwd(pid);
+    }
+
+    #[cfg(windows)]
+    {
+        // The shell's own report first: PowerShell's `Set-Location` leaves
+        // the process directory untouched, so only the report follows it.
+        if let Some(path) = reported().filter(|path| path.is_absolute()) {
+            return Some(path);
+        }
+        // cmd and Git Bash keep the process directory current.
+        return pid.and_then(windows_proc::shell_cwd);
+    }
+
+    #[allow(unreachable_code)]
+    None
+}
+
 /// Wait briefly for a child whose terminal just closed to exit, and collect
 /// its status. One that keeps running without its terminal is left to
 /// [`Terminal::kill_processes`].
@@ -209,12 +263,28 @@ fn reap_exited(child: &Mutex<Box<dyn Child + Send + Sync>>) {
     }
 }
 
+/// The `[≡]` menu action handing the terminal's text to an agent, named
+/// after the keybinding that does the same.
+pub const SEND_TO_AGENT_ACTION: &str = "send_to_agent";
+
+/// The `[≡]` menu action copying the last command's output, named after
+/// the keybinding that does the same.
+pub const COPY_COMMAND_OUTPUT_ACTION: &str = "copy_command_output";
+
+/// How many of its last lines a terminal without a selection, nor a
+/// command its shell marked, hands an agent.
+pub const AGENT_TAIL_LINES: usize = 200;
+
 fn build_terminal_hotkey_table(config: &Config) -> HotkeyTable {
     let mut t = HotkeyTable::new();
     let kb = &config.terminal.keybindings;
 
     t.insert("search", &kb.search);
     t.insert("switch_directory", &kb.switch_directory);
+    t.insert("send_to_agent", &kb.send_to_agent);
+    t.insert("prev_prompt", &kb.prev_prompt);
+    t.insert("next_prompt", &kb.next_prompt);
+    t.insert("copy_command_output", &kb.copy_command_output);
     t.insert("scroll_up", &kb.scroll_up);
     t.insert("scroll_down", &kb.scroll_down);
     t.insert("scroll_top", &kb.scroll_top);
@@ -377,12 +447,13 @@ impl Terminal {
             panel_bounds: None,
             color_preview: None,
             hotkeys: HotkeyTable::default(),
-            last_config_ptr: 0,
+            last_config: termide_core::SeenArc::default(),
             cached_fg_command: std::sync::Mutex::new((
                 "shell".to_string(),
                 std::time::Instant::now(),
             )),
             cached_cwd: std::sync::Mutex::new(None),
+            seen_title: std::sync::Mutex::new(String::new()),
             last_reported_cwd: None,
             sync_timeout_redrawn: None,
             shell_kind: shell_utils::ShellKind::default(),
@@ -477,6 +548,9 @@ impl Terminal {
         for (key, value) in env {
             cmd.env(key, value);
         }
+        if !shell_path.starts_with("wsl ") {
+            shell_integration::integrate(&mut cmd, shell_path, env);
+        }
 
         let child: SharedChild = Arc::new(Mutex::new(pair.slave.spawn_command(cmd)?));
         let shell_pid = child.lock().ok().and_then(|c| c.process_id());
@@ -525,8 +599,9 @@ impl Terminal {
         Ok(term)
     }
 
-    /// Create new terminal that runs a specific command (e.g., ssh user@host)
-    pub fn new_with_command(rows: u16, cols: u16, command: &str) -> Result<Self> {
+    /// Create new terminal that runs `argv` (e.g. `ssh -- user@host`), the
+    /// program first; no shell reads it.
+    pub fn new_with_command(rows: u16, cols: u16, argv: &[String]) -> Result<Self> {
         let pty_system = native_pty_system();
         let size = PtySize {
             rows,
@@ -536,15 +611,11 @@ impl Terminal {
         };
         let pair = pty_system.openpty(size)?;
 
-        let parts: Vec<&str> = command.split_whitespace().collect();
-        if parts.is_empty() {
-            anyhow::bail!("Empty command");
-        }
-
-        let mut cmd = CommandBuilder::new(parts[0]);
-        for arg in &parts[1..] {
-            cmd.arg(*arg);
-        }
+        let (program, args) = argv
+            .split_first()
+            .ok_or_else(|| anyhow::anyhow!("Empty command"))?;
+        let mut cmd = CommandBuilder::new(program);
+        cmd.args(args);
 
         let working_dir = std::env::current_dir().unwrap_or_else(|_| "/".into());
         cmd.cwd(&working_dir);
@@ -582,7 +653,13 @@ impl Terminal {
             is_alive,
             has_new_data,
         );
-        term.title = TitleSource::Command(command.to_string());
+        term.title = TitleSource::Command(
+            argv.iter()
+                .filter(|a| *a != "--")
+                .cloned()
+                .collect::<Vec<_>>()
+                .join(" "),
+        );
         term.initial_cwd = working_dir;
         Ok(term)
     }
@@ -854,6 +931,12 @@ impl Terminal {
         self.shell_pid
     }
 
+    /// Whether a full-screen program (vim, less, fzf…) has the alternate
+    /// screen up, and so its own use for keys the shell would leave alone.
+    pub fn runs_full_screen_program(&self) -> bool {
+        self.read_screen().use_alt_screen
+    }
+
     /// Acquire a read lock on the terminal screen, recovering from poisoning.
     fn read_screen(&self) -> std::sync::RwLockReadGuard<'_, TerminalScreen> {
         self.screen.read().unwrap_or_else(|e| {
@@ -874,18 +957,6 @@ impl Terminal {
     fn send_input(&mut self, data: &[u8]) -> Result<()> {
         self.input.send(data.to_vec())?;
         Ok(())
-    }
-
-    /// Send a control byte, prefixed with `ESC` when Alt is held — the xterm
-    /// encoding for Alt+Ctrl chords (`Alt+Ctrl+D` → `ESC` `\x04`). Folding the
-    /// modifier into the byte stream keeps the working key chord (not just
-    /// its Ctrl half) reaching the child.
-    fn send_ctrl_char(&mut self, byte: u8, alt: bool) {
-        let _ = if alt {
-            self.send_input(&[0x1b, byte])
-        } else {
-            self.send_input(&[byte])
-        };
     }
 
     /// The syntax family of the shell this terminal runs.
@@ -947,6 +1018,76 @@ impl Terminal {
         }
     }
 
+    /// What the terminal hands an agent: its selection, else the last
+    /// command its shell marked, else its last [`AGENT_TAIL_LINES`] lines;
+    /// `None` while it shows nothing.
+    pub fn agent_snippet(&self) -> Option<termide_core::AgentSnippet> {
+        use termide_core::TerminalPart;
+        let selected = clipboard::get_selected_text(&self.screen);
+        let command = || {
+            let screen = self.read_screen();
+            commands::last_command(&screen, commands::AGENT_COMMAND_LINES)
+        };
+        let (text, part) = if !selected.trim().is_empty() {
+            (selected, TerminalPart::Selection)
+        } else if let Some(command) = command() {
+            let part = TerminalPart::Command {
+                running: command.running,
+                exit: command.exit,
+                omitted: command.omitted,
+            };
+            (command.text, part)
+        } else {
+            (
+                clipboard::tail_text(&self.screen, AGENT_TAIL_LINES).0,
+                TerminalPart::Tail,
+            )
+        };
+        if text.trim().is_empty() {
+            return None;
+        }
+        Some(termide_core::AgentSnippet {
+            source: termide_core::SnippetSource::Terminal {
+                title: self.title(),
+                name: self.get_foreground_command(),
+                part,
+            },
+            text,
+        })
+    }
+
+    /// Copy the output of the last command the shell marked, or say there
+    /// is none.
+    fn copy_command_output(&self) -> Vec<PanelEvent> {
+        let t = termide_i18n::t();
+        let Some(lines) = commands::last_output(&self.read_screen()) else {
+            return vec![PanelEvent::ShowMessage(
+                t.terminal_no_command_output().to_string(),
+            )];
+        };
+        match termide_ui::clipboard::copy(&lines.join("\n")) {
+            Ok(()) => vec![PanelEvent::SetStatusMessage {
+                message: t.terminal_command_output_copied(lines.len()),
+                is_error: false,
+            }],
+            Err(e) => vec![PanelEvent::SetStatusMessage {
+                message: termide_i18n::t().editor_clipboard_error_fmt(&e.to_string()),
+                is_error: true,
+            }],
+        }
+    }
+
+    /// Hand [`Terminal::agent_snippet`] to the agent last used, or say the
+    /// terminal shows nothing.
+    fn send_to_agent(&self) -> Vec<PanelEvent> {
+        match self.agent_snippet() {
+            Some(snippet) => vec![PanelEvent::SendToAgent(snippet)],
+            None => vec![PanelEvent::ShowMessage(
+                termide_i18n::t().agent_snippet_empty_terminal().to_string(),
+            )],
+        }
+    }
+
     /// Copy selected text to clipboard
     fn copy_selection_to_clipboard(&self) -> Result<()> {
         clipboard::copy_selection_to_clipboard(&self.screen)
@@ -967,13 +1108,13 @@ impl Terminal {
 
     /// Paste text directly to PTY (from bracketed paste event or clipboard).
     ///
-    /// Uses bracketed paste mode to wrap the text, which tells the shell/application
-    /// that this is pasted content and newlines should not trigger command execution.
+    /// The outer terminal stripped its own bracketed-paste markers; they are
+    /// added back when the program in the PTY enabled the mode (`CSI ? 2004
+    /// h`), which tells it the newlines are pasted, not typed. See
+    /// [`clipboard::paste_bytes`] for what the text loses on the way.
     pub fn paste_text(&mut self, text: &str) -> Result<()> {
-        // Always use bracketed paste - the outer terminal (where termide runs)
-        // already stripped the brackets, so we need to re-add them for the
-        // inner shell/application running in our PTY
-        self.input.send(clipboard::paste_bytes(text, true))?;
+        let bracketed = self.read_screen().bracketed_paste_mode;
+        self.input.send(clipboard::paste_bytes(text, bracketed))?;
         Ok(())
     }
 
@@ -985,9 +1126,23 @@ impl Terminal {
         (screen.sync_output && !screen.sync_output_held()).then_some(since)
     }
 
-    /// Check if PTY has new data that needs rendering
+    /// Whether the panel needs drawing: the PTY wrote, or the title reads
+    /// differently than when last asked.
     pub fn has_pending_output(&self) -> bool {
-        self.has_new_data.swap(false, Ordering::AcqRel)
+        let output = self.has_new_data.swap(false, Ordering::AcqRel);
+        self.title_changed() || output
+    }
+
+    /// Whether the title changed since the last call. Cheap per tick: the
+    /// foreground name and the directory under it are cached.
+    fn title_changed(&self) -> bool {
+        let title = Panel::title(self);
+        let mut seen = self.seen_title.lock().unwrap_or_else(|e| e.into_inner());
+        if *seen == title {
+            return false;
+        }
+        *seen = title;
+        true
     }
 
     /// Get the name of the currently running foreground command (cached, 500ms TTL).
@@ -1048,39 +1203,8 @@ impl Terminal {
     /// the shell's own report first), falling back to the directory the panel
     /// was created in.
     fn read_shell_cwd_raw(&self) -> std::path::PathBuf {
-        #[cfg(any(target_os = "linux", target_os = "macos"))]
-        if let Some(pid) = self.shell_pid {
-            // The shell's own cwd, not the foreground child's: that is what the
-            // shell prompt shows and what a `cd` changes.
-            #[cfg(target_os = "linux")]
-            if let Ok(path) = std::fs::read_link(format!("/proc/{}/cwd", pid)) {
-                return path;
-            }
-
-            // macOS has no /proc; the same vnode comes from libproc.
-            #[cfg(target_os = "macos")]
-            if let Some(path) = macos_proc::shell_cwd(pid) {
-                return path;
-            }
-        }
-
-        #[cfg(windows)]
-        {
-            // The shell's own report first: PowerShell's `Set-Location` leaves
-            // the process directory untouched, so only the report follows it.
-            // On Unix the kernel's answer stays authoritative, and a report
-            // from a remote shell behind ssh cannot override it.
-            if let Some(path) = self.read_screen().reported_cwd.clone() {
-                if path.is_absolute() {
-                    return path;
-                }
-            }
-            // cmd and Git Bash keep the process directory current.
-            if let Some(path) = self.shell_pid.and_then(windows_proc::shell_cwd) {
-                return path;
-            }
-        }
-        self.initial_cwd.clone()
+        live_shell_cwd(self.shell_pid, || self.read_screen().reported_cwd.clone())
+            .unwrap_or_else(|| self.initial_cwd.clone())
     }
 
     /// Read foreground command from /proc (Linux), libproc (macOS) or a
@@ -1118,14 +1242,21 @@ impl Terminal {
 
                 // SAFETY: CreateToolhelp32Snapshot with TH32CS_SNAPPROCESS takes a
                 // snapshot of all processes. The returned handle must be closed.
+                // SAFETY: a plain call; the handle is checked below and closed.
                 let snapshot = unsafe { CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0) };
                 if !snapshot.is_null() && snapshot != -1isize as *mut _ {
+                    // SAFETY: PROCESSENTRY32W is plain integers and arrays, valid
+                    // when zeroed.
                     let mut entry: PROCESSENTRY32W = unsafe { std::mem::zeroed() };
                     entry.dwSize = std::mem::size_of::<PROCESSENTRY32W>() as u32;
 
                     // Find child process of our shell
                     let mut found_child = None;
                     let mut shell_name = None;
+
+                    // SAFETY: `snapshot` is a live handle and `entry` has its dwSize set,
+
+                    // as Process32FirstW/NextW require.
 
                     unsafe {
                         if Process32FirstW(snapshot, &mut entry) != 0 {
@@ -1198,8 +1329,42 @@ impl Panel for Terminal {
         "terminal"
     }
 
+    /// ` user@host | /cwd`.
+    fn status_segments(&self) -> Vec<StatusSegment> {
+        let info = self.get_terminal_info();
+        vec![
+            StatusSegment::new(" ", SegmentKind::Label),
+            StatusSegment::new(info.user_host, SegmentKind::Active),
+            StatusSegment::new(" | ", SegmentKind::Label),
+            StatusSegment::new(info.cwd, SegmentKind::Active),
+        ]
+    }
+
     fn width_preference(&self) -> WidthPreference {
         WidthPreference::PreferWide
+    }
+
+    fn context_menu_items(&self) -> Vec<(String, String)> {
+        let t = termide_i18n::t();
+        let mut items = vec![(
+            t.help_desc_send_to_agent().to_string(),
+            SEND_TO_AGENT_ACTION.into(),
+        )];
+        if commands::last_output(&self.read_screen()).is_some() {
+            items.push((
+                t.help_desc_copy_command_output().to_string(),
+                COPY_COMMAND_OUTPUT_ACTION.into(),
+            ));
+        }
+        items
+    }
+
+    fn handle_status_action(&mut self, action: &str) -> Vec<PanelEvent> {
+        match action {
+            SEND_TO_AGENT_ACTION => self.send_to_agent(),
+            COPY_COMMAND_OUTPUT_ACTION => self.copy_command_output(),
+            _ => vec![],
+        }
     }
 
     fn title(&self) -> String {
@@ -1221,9 +1386,7 @@ impl Panel for Terminal {
         if self.keybindings != config.terminal.keybindings {
             self.keybindings = config.terminal.keybindings.clone();
         }
-        let config_ptr = std::sync::Arc::as_ptr(config) as usize;
-        if self.last_config_ptr != config_ptr {
-            self.last_config_ptr = config_ptr;
+        if self.last_config.changed(config) {
             self.hotkeys = build_terminal_hotkey_table(config);
         }
     }
@@ -1298,6 +1461,17 @@ impl Panel for Terminal {
             line.render(row, buf);
         }
 
+        // A failed command is marked on the left border, along its rows.
+        if let Some(x) = ctx.border_left_x {
+            let failed = commands::failed_rows(&self.read_screen(), area.height as usize);
+            for row in failed {
+                if let Some(cell) = buf.cell_mut((x, area.y + row as u16)) {
+                    cell.set_fg(theme.error);
+                    cell.set_symbol("┃");
+                }
+            }
+        }
+
         // Render color preview popup if active
         if let Some(ref preview) = self.color_preview {
             preview.render(buf, area);
@@ -1344,8 +1518,13 @@ impl Panel for Terminal {
         }
 
         // Ctrl+F opens or refocuses the inline find bar (docked at the top,
-        // like the editor / file manager).
-        if self.hotkeys.matches("search", &key) {
+        // like the editor / file manager). A full-screen program owns the
+        // screen and its keys — page-down in less and vim, forward-char in
+        // emacs — and the scrollback the bar searches is not what it shows,
+        // so there the key goes to it; an open bar still takes it.
+        if self.hotkeys.matches("search", &key)
+            && (self.find_bar.is_some() || !self.read_screen().use_alt_screen)
+        {
             self.open_find_bar();
             return vec![PanelEvent::NeedsRedraw];
         }
@@ -1374,6 +1553,22 @@ impl Panel for Terminal {
         // `PanelCommand::Copy`/`Paste` (see handle_command), not matched here.
         if self.hotkeys.matches("switch_directory", &key) {
             return vec![PanelEvent::OpenDirectorySwitcher];
+        }
+        if self.hotkeys.matches("send_to_agent", &key) {
+            return self.send_to_agent();
+        }
+        if self.hotkeys.matches("copy_command_output", &key) {
+            return self.copy_command_output();
+        }
+        // A full-screen program has no prompts; the keys are its own there.
+        for (action, forward) in [("prev_prompt", false), ("next_prompt", true)] {
+            if self.hotkeys.matches(action, &key) && !self.read_screen().use_alt_screen {
+                let mut screen = self.write_screen();
+                if let Some(offset) = commands::prompt_offset(&screen, forward) {
+                    screen.set_scroll_offset(offset);
+                }
+                return vec![];
+            }
         }
         if self.hotkeys.matches("scroll_up", &key) {
             let mut screen = self.write_screen();
@@ -1416,49 +1611,25 @@ impl Panel for Terminal {
         // Handle special keys
         match key.code {
             KeyCode::Char(c) => {
-                if key.modifiers.contains(KeyModifiers::CONTROL) {
-                    // Ctrl+C, Ctrl+D, etc.
-                    if c.eq_ignore_ascii_case(&'c') {
-                        // Ctrl+C: copy if there's a selection, otherwise send SIGINT
-                        let has_selection = {
-                            let screen = self.read_screen();
-                            screen.selection_start.is_some() && screen.selection_end.is_some()
-                        };
-                        if has_selection {
-                            let copy_result = self.copy_selection_to_clipboard();
-                            // Clear selection after copying
-                            self.write_screen().clear_selection();
-                            if let Err(e) = copy_result {
-                                return vec![PanelEvent::SetStatusMessage {
-                                    message: format!("Clipboard error: {}", e),
-                                    is_error: true,
-                                }];
-                            }
-                        } else {
-                            self.send_ctrl_char(3, key.modifiers.contains(KeyModifiers::ALT));
-                            // Ctrl+C (SIGINT)
-                        }
-                    } else if c.eq_ignore_ascii_case(&'d') {
-                        self.send_ctrl_char(4, key.modifiers.contains(KeyModifiers::ALT));
-                    } else if c.eq_ignore_ascii_case(&'z') {
-                        self.send_ctrl_char(26, key.modifiers.contains(KeyModifiers::ALT));
-                    } else {
-                        // Other Ctrl combinations
-                        let ctrl_char = (c as u8) & 0x1f;
-                        self.send_ctrl_char(ctrl_char, key.modifiers.contains(KeyModifiers::ALT));
+                // Ctrl+C copies a selection; without one it is SIGINT.
+                let has_selection = || {
+                    let screen = self.read_screen();
+                    screen.selection_start.is_some() && screen.selection_end.is_some()
+                };
+                if key.modifiers.contains(KeyModifiers::CONTROL)
+                    && c.eq_ignore_ascii_case(&'c')
+                    && has_selection()
+                {
+                    let copy_result = self.copy_selection_to_clipboard();
+                    self.write_screen().clear_selection();
+                    if let Err(e) = copy_result {
+                        return vec![PanelEvent::SetStatusMessage {
+                            message: termide_i18n::t().editor_clipboard_error_fmt(&e.to_string()),
+                            is_error: true,
+                        }];
                     }
                 } else {
-                    // Regular character. Alt chords reach the PTY as `ESC` +
-                    // the key — the xterm convention (`\x1bv` = Alt+V) that
-                    // applications decode as Alt+<key>. The modifier used to
-                    // be dropped here, so an unbound Alt chord forwarded from
-                    // the host arrived as its bare character.
-                    if key.modifiers.contains(KeyModifiers::ALT) {
-                        let _ = self.send_input(b"\x1b");
-                    }
-                    let mut buf = [0u8; 4];
-                    let s = c.encode_utf8(&mut buf);
-                    let _ = self.send_input(s.as_bytes());
+                    let _ = self.send_input(&legacy_key_bytes(key.code, key.modifiers));
                 }
             }
             KeyCode::Enter => {
@@ -1475,10 +1646,7 @@ impl Panel for Terminal {
                 }
             }
             KeyCode::Backspace => {
-                let _ = self.send_input(&[127]); // DEL
-            }
-            KeyCode::Delete => {
-                let _ = self.send_input(b"\x1b[3~");
+                let _ = self.send_input(&legacy_key_bytes(key.code, key.modifiers));
             }
             KeyCode::Left => {
                 if let Some(m) = arrow_modifier_param(key.modifiers) {
@@ -1536,12 +1704,6 @@ impl Panel for Terminal {
                     let _ = self.send_input(b"\x1b[F");
                 }
             }
-            KeyCode::PageUp => {
-                let _ = self.send_input(b"\x1b[5~");
-            }
-            KeyCode::PageDown => {
-                let _ = self.send_input(b"\x1b[6~");
-            }
             KeyCode::Tab => {
                 let _ = self.send_input(b"\t");
             }
@@ -1552,24 +1714,13 @@ impl Panel for Terminal {
             KeyCode::Esc => {
                 let _ = self.send_input(b"\x1b");
             }
-            KeyCode::F(n) => {
-                // F-keys escape sequences for xterm-256color
-                const FKEY_SEQS: &[&[u8]] = &[
-                    b"\x1bOP",   // F1
-                    b"\x1bOQ",   // F2
-                    b"\x1bOR",   // F3
-                    b"\x1bOS",   // F4
-                    b"\x1b[15~", // F5
-                    b"\x1b[17~", // F6
-                    b"\x1b[18~", // F7
-                    b"\x1b[19~", // F8
-                    b"\x1b[20~", // F9
-                    b"\x1b[21~", // F10
-                    b"\x1b[23~", // F11
-                    b"\x1b[24~", // F12
-                ];
-                if let Some(seq) = FKEY_SEQS.get((n as usize).wrapping_sub(1)) {
-                    let _ = self.send_input(seq);
+            KeyCode::Insert
+            | KeyCode::Delete
+            | KeyCode::PageUp
+            | KeyCode::PageDown
+            | KeyCode::F(_) => {
+                if let Some(bytes) = function_key_bytes(key.code, key.modifiers) {
+                    let _ = self.send_input(&bytes);
                 }
             }
             _ => {}
@@ -1702,13 +1853,6 @@ impl Panel for Terminal {
             return result;
         }
         match cmd {
-            PanelCommand::Resize { rows, cols } => {
-                if self.resize(rows, cols).is_ok() {
-                    CommandResult::NeedsRedraw(true)
-                } else {
-                    CommandResult::NeedsRedraw(false)
-                }
-            }
             PanelCommand::SetHostFocus { focused } => {
                 if let Err(e) = self.send_focus_event(focused) {
                     log::debug!("Terminal focus event send failed: {}", e);
@@ -1749,19 +1893,14 @@ impl Panel for Terminal {
                 CommandResult::None
             }
             // Commands not applicable to Terminal
-            PanelCommand::GetRepoRoot
-            | PanelCommand::OnGitUpdate { .. }
+            PanelCommand::OnGitUpdate { .. }
             | PanelCommand::CheckPendingGitDiff
             | PanelCommand::CheckGitDiffReceiver
-            | PanelCommand::CheckExternalModification
             | PanelCommand::GetFsWatchInfo
             | PanelCommand::SetFsWatchRoot { .. }
             | PanelCommand::OnFsUpdate { .. }
             | PanelCommand::Reload
             | PanelCommand::GetModificationStatus
-            | PanelCommand::Save
-            | PanelCommand::CloseWithoutSaving
-            | PanelCommand::RefreshDirectory
             | PanelCommand::SetGitOperationInProgress { .. }
             | PanelCommand::SelectionMade { .. }
             | PanelCommand::ChecklistDone { .. }
@@ -1808,10 +1947,11 @@ impl Panel for Terminal {
     }
 
     fn captures_escape(&self) -> bool {
-        // The open find bar consumes Escape (closes the bar). Otherwise, if
-        // there are running processes, Escape is passed to them rather than
-        // closing the panel.
-        self.find_bar.is_some() || (self.is_alive() && self.has_running_processes())
+        // The open find bar consumes Escape (closes the bar). Otherwise a live
+        // terminal hands it to its program — the shell at its prompt too,
+        // where vi mode leaves insert mode with it — and is closed with the
+        // close-panel key; only one whose program has ended closes on it.
+        self.find_bar.is_some() || self.is_alive()
     }
 
     fn to_state(&self, _project_dir: &std::path::Path) -> Option<PanelState> {
@@ -1827,14 +1967,6 @@ impl Panel for Terminal {
         })
     }
 
-    fn as_any(&self) -> &dyn Any {
-        self
-    }
-
-    fn as_any_mut(&mut self) -> &mut dyn Any {
-        self
-    }
-
     fn get_working_directory(&self) -> Option<std::path::PathBuf> {
         // The shell's live directory, not the one the panel started in: opening
         // a panel "here", the directory switcher and the git panels' repository
@@ -1844,7 +1976,7 @@ impl Panel for Terminal {
 
     fn has_running_processes(&self) -> bool {
         if let Some(pid) = self.shell_pid {
-            // On the key-input path via `captures_escape`, so every branch
+            // Asked on close and quit for every terminal, so every branch
             // below stays at a single kernel query — no scan over all pids.
             // Falls through to `false` rather than returning outright, so the
             // trailing platform blocks stay reachable code.
@@ -1866,10 +1998,17 @@ impl Panel for Terminal {
                 use windows_sys::Win32::Foundation::CloseHandle;
                 use windows_sys::Win32::System::Diagnostics::ToolHelp::*;
 
+                // SAFETY: a plain call; the handle is checked below and closed.
                 let snapshot = unsafe { CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0) };
                 if !snapshot.is_null() && snapshot != -1isize as *mut _ {
+                    // SAFETY: PROCESSENTRY32W is plain integers and arrays, valid
+                    // when zeroed.
                     let mut entry: PROCESSENTRY32W = unsafe { std::mem::zeroed() };
                     entry.dwSize = std::mem::size_of::<PROCESSENTRY32W>() as u32;
+
+                    // SAFETY: `snapshot` is a live handle and `entry` has its dwSize set,
+
+                    // as Process32FirstW/NextW require.
 
                     unsafe {
                         if Process32FirstW(snapshot, &mut entry) != 0 {
@@ -1901,11 +2040,46 @@ impl Panel for Terminal {
             #[cfg(unix)]
             {
                 let pid = Pid::from_raw(pid as i32);
-                let _ = signal::killpg(pid, Signal::SIGTERM);
-                std::thread::sleep(std::time::Duration::from_millis(100));
-                if self.is_alive() || !self.has_exited() {
-                    let _ = signal::killpg(pid, Signal::SIGKILL);
+                // Hang up first, as closing a terminal window does: the
+                // shell passes SIGHUP on to its jobs, which sit in process
+                // groups of their own (`sleep 999 &`), and would otherwise
+                // keep the terminal and the panel's reader alive.
+                let foreground = self
+                    .pty
+                    .lock()
+                    .ok()
+                    .and_then(|pty| pty.process_group_leader())
+                    .filter(|&group| group > 0 && group != pid.as_raw());
+                let _ = signal::kill(pid, Signal::SIGHUP);
+                if let Some(group) = foreground {
+                    let _ = signal::killpg(Pid::from_raw(group), Signal::SIGHUP);
                 }
+                // The rest waits on the child: off the UI thread, which
+                // would otherwise stall for each terminal closed, and for
+                // good on a child stuck in the kernel.
+                let child = Arc::clone(&self.child);
+                let is_alive = Arc::clone(&self.is_alive);
+                closing::spawn(move || {
+                    let exited = || {
+                        child
+                            .lock()
+                            .map(|mut c| matches!(c.try_wait(), Ok(Some(_))))
+                            .unwrap_or(false)
+                    };
+                    for _ in 0..10 {
+                        if exited() {
+                            return;
+                        }
+                        std::thread::sleep(std::time::Duration::from_millis(10));
+                    }
+                    let _ = signal::killpg(pid, Signal::SIGTERM);
+                    std::thread::sleep(std::time::Duration::from_millis(100));
+                    let alive = is_alive.lock().map(|alive| *alive).unwrap_or(false);
+                    if alive || !exited() {
+                        let _ = signal::killpg(pid, Signal::SIGKILL);
+                    }
+                    let _ = child.lock().map(|mut c| c.wait());
+                });
             }
 
             #[cfg(windows)]
@@ -1914,9 +2088,8 @@ impl Panel for Terminal {
                 let _ = std::process::Command::new("taskkill")
                     .args(["/PID", &pid.to_string(), "/T", "/F"])
                     .output();
+                let _ = self.child.lock().map(|mut c| c.wait());
             }
-
-            let _ = self.child.lock().map(|mut c| c.wait());
         }
     }
 }
@@ -1970,6 +2143,91 @@ mod device_tests {
             "closing waited for the program: {:?}",
             start.elapsed()
         );
+    }
+
+    /// A background job (`sleep 999 &`) holds the terminal open after the
+    /// shell is gone; closing the panel hangs it up, as closing a terminal
+    /// window does, so neither the job nor the panel's reader lives on.
+    #[test]
+    fn closing_ends_a_background_job_of_the_shell() {
+        let dir = tempfile::tempdir().unwrap();
+        let pid_file = dir.path().join("job.pid");
+        let Ok(mut term) = Terminal::new_with_shell(10, 40, "/bin/bash", None) else {
+            return; // No PTY or no bash.
+        };
+        term.send_input(format!("sleep 999 & echo $! > '{}'\r", pid_file.display()).as_bytes())
+            .unwrap();
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(10);
+        let job = loop {
+            let pid = std::fs::read_to_string(&pid_file).ok();
+            if let Some(pid) = pid.and_then(|p| p.trim().parse::<i32>().ok()) {
+                break Pid::from_raw(pid);
+            }
+            assert!(
+                std::time::Instant::now() < deadline,
+                "the job never started"
+            );
+            std::thread::sleep(std::time::Duration::from_millis(20));
+        };
+        let reader_alive = Arc::clone(&term.is_alive);
+        drop(term);
+
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
+        while (signal::kill(job, None).is_ok() || *reader_alive.lock().unwrap())
+            && std::time::Instant::now() < deadline
+        {
+            std::thread::sleep(std::time::Duration::from_millis(20));
+        }
+        let job_left = signal::kill(job, None).is_ok();
+        if job_left {
+            let _ = signal::kill(job, Signal::SIGKILL);
+        }
+        assert!(!job_left, "the background job outlived the panel");
+        assert!(
+            !*reader_alive.lock().unwrap(),
+            "the reader outlived the panel"
+        );
+    }
+
+    /// A program that ignores the hang-up keeps the closing panel waiting
+    /// for none of it: the later signals and the wait run on their own
+    /// thread, and the program still ends and is reaped.
+    #[test]
+    fn closing_waits_on_its_own_thread_for_a_program_ignoring_the_hang_up() {
+        let argv = [
+            "/bin/sh".to_string(),
+            "-c".into(),
+            "trap '' HUP; echo ready; sleep 999".into(),
+        ];
+        let Ok(term) = Terminal::new_with_program(10, 40, &argv, None, &[]) else {
+            return; // No PTY available.
+        };
+        let pid = Pid::from_raw(term.child_pid().unwrap() as i32);
+        // The trap is set once the program says so.
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
+        let first_line = |term: &Terminal| -> String {
+            term.screen
+                .read()
+                .unwrap()
+                .get_line_by_absolute(0)
+                .map(|cells| cells.iter().map(|c| c.ch).collect())
+                .unwrap_or_default()
+        };
+        while !first_line(&term).contains("ready") {
+            assert!(std::time::Instant::now() < deadline, "never started");
+            std::thread::sleep(std::time::Duration::from_millis(10));
+        }
+
+        let start = std::time::Instant::now();
+        drop(term);
+        assert!(
+            start.elapsed() < std::time::Duration::from_millis(50),
+            "closing waited for the program: {:?}",
+            start.elapsed()
+        );
+
+        wait_for_closing_terminals(std::time::Duration::from_secs(5));
+        assert_eq!(signal::kill(pid, None), Err(nix::errno::Errno::ESRCH));
     }
 
     /// A command line holding a control character is never typed, so a
@@ -2260,7 +2518,8 @@ mod title_tests {
             use std::os::unix::fs::PermissionsExt;
             std::fs::set_permissions(&script, std::fs::Permissions::from_mode(0o755)).unwrap();
         }
-        let Ok(term) = Terminal::new_with_command(24, 80, script.to_str().unwrap()) else {
+        let Ok(term) = Terminal::new_with_command(24, 80, &[script.to_string_lossy().into_owned()])
+        else {
             let _ = std::fs::remove_file(&script);
             return; // No PTY available (sandboxed test runner).
         };
@@ -2282,75 +2541,66 @@ mod title_tests {
             "OSC 0 title never reached the screen"
         );
     }
-}
-
-#[cfg(test)]
-mod env_tests {
-    use super::*;
-    use std::ffi::OsStr;
-
-    /// Panes run inside the workbench, but `CommandBuilder::new` seeds the
-    /// child environment from the process that launched the IDE. A leaked
-    /// `TERM_PROGRAM` / `WT_SESSION` / `COLORTERM` makes hosted TUIs
-    /// (zetacode) detect the outer terminal and pick the wrong image
-    /// protocol. The workbench therefore states its **own** identity — it
-    /// renders Kitty graphics and answers the pixel-size queries — instead of
-    /// hiding behind the marker alone; only `WT_SESSION` is stripped, because
-    /// it names the Windows Terminal above us, not this pane.
+    /// Esc at an idle prompt goes to the shell — vi mode needs it — rather
+    /// than asking to close the panel.
     #[test]
-    fn pane_env_replaces_outer_terminal_identity_with_the_workbench() {
-        let outer = [
-            ("TERM_PROGRAM", "vscode"),
-            ("WT_SESSION", "some-guid"),
-            ("COLORTERM", "truecolor"),
-            ("KITTY_WINDOW_ID", "1"),
-            ("ITERM_SESSION_ID", "w0t0p0"),
-        ];
-        for (key, value) in outer {
-            std::env::set_var(key, value);
-        }
-        let result = std::panic::catch_unwind(|| {
-            let mut cmd = CommandBuilder::new("/bin/sh");
-            Terminal::set_env(&mut cmd, std::path::Path::new("/tmp"));
-            (
-                cmd.get_env("TERM_PROGRAM").map(OsStr::to_owned),
-                cmd.get_env("TERM_PROGRAM_VERSION").map(OsStr::to_owned),
-                cmd.get_env("WT_SESSION").map(OsStr::to_owned),
-                cmd.get_env("COLORTERM").map(OsStr::to_owned),
-                cmd.get_env("ZETA_WORKBENCH").map(OsStr::to_owned),
-                cmd.get_env("TERM").map(OsStr::to_owned),
-                cmd.get_env("KITTY_WINDOW_ID").map(OsStr::to_owned),
-                cmd.get_env("ITERM_SESSION_ID").map(OsStr::to_owned),
+    fn a_live_terminal_keeps_escape_even_at_an_idle_prompt() {
+        let Ok(term) = Terminal::new_with_cwd(24, 80, None) else {
+            return; // No PTY available.
+        };
+        assert!(term.is_alive());
+        assert!(term.captures_escape());
+    }
+
+    /// A program that quits writes nothing more once its last screen is
+    /// drawn, so the title naming it is only caught up with if a change of
+    /// title asks for a frame of its own.
+    #[test]
+    fn a_title_change_asks_for_a_frame() {
+        let Ok(term) = Terminal::new_with_cwd(24, 80, None) else {
+            return; // No PTY available.
+        };
+        let set_foreground = |name: &str, at: std::time::Instant| {
+            *term.cached_fg_command.lock().unwrap() = (name.to_string(), at);
+        };
+        set_foreground("less", std::time::Instant::now());
+        assert!(term.title_changed(), "the first look sees a new title");
+        assert!(term.title().contains("(less)"));
+        assert!(!term.title_changed(), "an unchanged title asks nothing");
+        // `less` has quit: the cached name runs out and the live one differs.
+        set_foreground(
+            "less",
+            std::time::Instant::now() - std::time::Duration::from_secs(1),
+        );
+        assert!(term.title_changed());
+        assert!(!term.title().contains("(less)"));
+    }
+
+    /// A full-screen program gets Ctrl+F (page-down in less and vim); the
+    /// shell's screen opens the find bar with it.
+    #[test]
+    fn ctrl_f_goes_to_a_full_screen_program() {
+        let Ok(mut term) = Terminal::new_with_cwd(24, 80, None) else {
+            return; // No PTY available.
+        };
+        let ctrl_f = || {
+            termide_core::KeyChord::new(
+                crossterm::event::KeyEvent::new(
+                    crossterm::event::KeyCode::Char('f'),
+                    crossterm::event::KeyModifiers::CONTROL,
+                ),
+                &termide_core::KeyNormalizer::default(),
             )
-        });
-        for (key, _) in outer {
-            std::env::remove_var(key);
-        }
-        let (term_program, version, wt_session, colorterm, workbench, term, kitty, iterm) =
-            result.unwrap();
-        assert_eq!(
-            term_program.as_deref(),
-            Some(OsStr::new("zetawork")),
-            "the pane says it is the workbench, not the launcher"
-        );
-        assert_eq!(
-            version.as_deref(),
-            Some(OsStr::new(env!("CARGO_PKG_VERSION"))),
-            "the version is this crate's"
-        );
-        assert_eq!(wt_session, None, "WT_SESSION names the outer terminal");
-        assert_eq!(
-            colorterm.as_deref(),
-            Some(OsStr::new("truecolor")),
-            "the pane renders 24-bit colour itself"
-        );
-        assert_eq!(workbench.as_deref(), Some(OsStr::new("1")));
-        assert!(term.is_some(), "TERM must stay set for the child shell");
-        assert_eq!(kitty, None, "a leaked kitty id outranks our own identity");
-        assert_eq!(
-            iterm, None,
-            "a leaked iTerm2 id would pick the wrong protocol"
-        );
+        };
+        let mut config = Config::default();
+        config.normalize();
+        term.hotkeys = build_terminal_hotkey_table(&config);
+        term.write_screen().use_alt_screen = true;
+        term.handle_key(ctrl_f());
+        assert!(term.find_bar.is_none());
+        term.write_screen().use_alt_screen = false;
+        term.handle_key(ctrl_f());
+        assert!(term.find_bar.is_some());
     }
 
     /// With the find bar focused, a terminal paste and Ctrl+V edit the query
@@ -2441,5 +2691,75 @@ mod env_tests {
             panel_area,
         );
         assert!(term.read_screen().selection_start.is_none());
+    }
+}
+
+#[cfg(test)]
+mod env_tests {
+    use super::*;
+    use std::ffi::OsStr;
+
+    /// Panes run inside the workbench, but `CommandBuilder::new` seeds the
+    /// child environment from the process that launched the IDE. A leaked
+    /// `TERM_PROGRAM` / `WT_SESSION` / `COLORTERM` makes hosted TUIs
+    /// (zetacode) detect the outer terminal and pick the wrong image
+    /// protocol. The workbench therefore states its **own** identity — it
+    /// renders Kitty graphics and answers the pixel-size queries — instead of
+    /// hiding behind the marker alone; only `WT_SESSION` is stripped, because
+    /// it names the Windows Terminal above us, not this pane.
+    #[test]
+    fn pane_env_replaces_outer_terminal_identity_with_the_workbench() {
+        let outer = [
+            ("TERM_PROGRAM", "vscode"),
+            ("WT_SESSION", "some-guid"),
+            ("COLORTERM", "truecolor"),
+            ("KITTY_WINDOW_ID", "1"),
+            ("ITERM_SESSION_ID", "w0t0p0"),
+        ];
+        for (key, value) in outer {
+            std::env::set_var(key, value);
+        }
+        let result = std::panic::catch_unwind(|| {
+            let mut cmd = CommandBuilder::new("/bin/sh");
+            Terminal::set_env(&mut cmd, std::path::Path::new("/tmp"));
+            (
+                cmd.get_env("TERM_PROGRAM").map(OsStr::to_owned),
+                cmd.get_env("TERM_PROGRAM_VERSION").map(OsStr::to_owned),
+                cmd.get_env("WT_SESSION").map(OsStr::to_owned),
+                cmd.get_env("COLORTERM").map(OsStr::to_owned),
+                cmd.get_env("ZETA_WORKBENCH").map(OsStr::to_owned),
+                cmd.get_env("TERM").map(OsStr::to_owned),
+                cmd.get_env("KITTY_WINDOW_ID").map(OsStr::to_owned),
+                cmd.get_env("ITERM_SESSION_ID").map(OsStr::to_owned),
+            )
+        });
+        for (key, _) in outer {
+            std::env::remove_var(key);
+        }
+        let (term_program, version, wt_session, colorterm, workbench, term, kitty, iterm) =
+            result.unwrap();
+        assert_eq!(
+            term_program.as_deref(),
+            Some(OsStr::new("zetawork")),
+            "the pane says it is the workbench, not the launcher"
+        );
+        assert_eq!(
+            version.as_deref(),
+            Some(OsStr::new(env!("CARGO_PKG_VERSION"))),
+            "the version is this crate's"
+        );
+        assert_eq!(wt_session, None, "WT_SESSION names the outer terminal");
+        assert_eq!(
+            colorterm.as_deref(),
+            Some(OsStr::new("truecolor")),
+            "the pane renders 24-bit colour itself"
+        );
+        assert_eq!(workbench.as_deref(), Some(OsStr::new("1")));
+        assert!(term.is_some(), "TERM must stay set for the child shell");
+        assert_eq!(kitty, None, "a leaked kitty id outranks our own identity");
+        assert_eq!(
+            iterm, None,
+            "a leaked iTerm2 id would pick the wrong protocol"
+        );
     }
 }

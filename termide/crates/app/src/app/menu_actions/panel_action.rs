@@ -64,7 +64,7 @@ impl App {
                 p.context_menu_items()
                     .into_iter()
                     .map(|(label, action)| {
-                        let shortcut = self.context_item_shortcut(&action);
+                        let shortcut = self.context_item_shortcut(p.name(), &action);
                         DropdownItem::new(&label, action).with_shortcut(shortcut)
                     })
                     .collect()
@@ -79,10 +79,33 @@ impl App {
     }
 
     /// The key of a panel's own menu entry, for those a keybinding also does.
-    fn context_item_shortcut(&self, action: &str) -> Option<String> {
-        let binding = match action {
-            termide_panel_editor::START_DEBUG_ACTION => {
-                &self.state.config.editor.keybindings.start_debug
+    fn context_item_shortcut(&self, panel: &str, action: &str) -> Option<String> {
+        let config = &self.state.config;
+        let binding = match (panel, action) {
+            (_, termide_panel_editor::START_DEBUG_ACTION) => &config.editor.keybindings.start_debug,
+            ("editor", termide_panel_editor::SEND_TO_AGENT_ACTION) => {
+                &config.editor.keybindings.send_to_agent
+            }
+            ("editor", termide_panel_editor::STAGE_CHANGE_ACTION) => {
+                &config.editor.keybindings.stage_change
+            }
+            ("editor", termide_panel_editor::UNSTAGE_CHANGE_ACTION) => {
+                &config.editor.keybindings.unstage_change
+            }
+            ("editor", termide_panel_editor::REVERT_CHANGE_ACTION) => {
+                &config.editor.keybindings.revert_change
+            }
+            ("editor", termide_panel_editor::FOLD_ALL_ACTION) => {
+                &config.editor.keybindings.fold_all
+            }
+            ("editor", termide_panel_editor::UNFOLD_ALL_ACTION) => {
+                &config.editor.keybindings.unfold_all
+            }
+            ("terminal", termide_panel_terminal::SEND_TO_AGENT_ACTION) => {
+                &config.terminal.keybindings.send_to_agent
+            }
+            ("terminal", termide_panel_terminal::COPY_COMMAND_OUTPUT_ACTION) => {
+                &config.terminal.keybindings.copy_command_output
             }
             _ => return None,
         };
@@ -154,16 +177,14 @@ impl App {
                 self.state.needs_redraw = true;
             }
             KeyCode::Up => {
-                let sel = &mut self.state.ui.panel_action_menu.selected;
-                *sel = if *sel == 0 { count - 1 } else { *sel - 1 };
+                self.state.ui.panel_action_menu.choose_prev(count);
                 self.state.needs_redraw = true;
             }
             KeyCode::Down => {
-                let sel = &mut self.state.ui.panel_action_menu.selected;
-                *sel = (*sel + 1) % count;
+                self.state.ui.panel_action_menu.choose_next(count);
                 self.state.needs_redraw = true;
             }
-            KeyCode::Enter => {
+            KeyCode::Enter if self.state.ui.panel_action_menu.chosen => {
                 self.execute_panel_action_menu_action()?;
             }
             _ => {}
@@ -195,23 +216,23 @@ impl App {
                 None
             }
             PANEL_ACTION_SPLIT => Some((
-                "Cannot toggle stacking",
+                termide_i18n::t().layout_cannot_toggle_stacking(),
                 self.layout_manager.toggle_panel_stacking(terminal_width),
             )),
             PANEL_ACTION_MOVE_LEFT => Some((
-                "Cannot move panel",
+                termide_i18n::t().layout_cannot_move_panel(),
                 self.layout_manager.move_panel_to_prev_group(terminal_width),
             )),
             PANEL_ACTION_MOVE_RIGHT => Some((
-                "Cannot move panel",
+                termide_i18n::t().layout_cannot_move_panel(),
                 self.layout_manager.move_panel_to_next_group(terminal_width),
             )),
             PANEL_ACTION_MOVE_UP => Some((
-                "Cannot move panel",
+                termide_i18n::t().layout_cannot_move_panel(),
                 self.layout_manager.move_panel_up_in_group(),
             )),
             PANEL_ACTION_MOVE_DOWN => Some((
-                "Cannot move panel",
+                termide_i18n::t().layout_cannot_move_panel(),
                 self.layout_manager.move_panel_down_in_group(),
             )),
             // Panel-specific entry (e.g. "Copy diagram"): route to the now-active

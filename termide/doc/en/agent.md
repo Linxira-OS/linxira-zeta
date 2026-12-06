@@ -25,6 +25,7 @@ fold_blocks = "immediately"        # immediately (default) | on-finish | never
 bell_on_attention = true           # default; ring the bell when a panel out of sight waits for you
 on_limit = "ask"                   # default; ask | ask_else_wait | wait | stop — see "When a run fails"
 max_terminal_sessions = 10         # default; terminals one agent session keeps open at most — see "Terminal sessions"
+max_agent_messages = 10            # default; messages agents pass one another without you, 0 for no limit — see "Talking to other panels"
 
 [ai.connections.local]
 provider = "openai_compatible"     # openai_compatible (default), anthropic_compatible, claude_code, codex, gemini_cli, zeta
@@ -33,7 +34,8 @@ model = "Qwen3.8-Flash-Next-oQ4e-mtp"  # left out: the provider's first model
 # api_key_env = "OPENAI_API_KEY"   # name of the variable, never the key itself
 # context_window_fallback = 32000  # used only when the server does not report a window
 # max_concurrent_requests = 1      # requests served at once across termide; default 0: no limit
-# reviewer = "small"               # the connection whose model reviews in `auto`; default: [ai.auto_reviewer]
+# reasoning_budget = 12000         # tokens one call may reason before it is cut; default 0: no limit
+# reviewer = "small"               # the connection whose model reviews in `auto`, or { connection, model }; default: [ai.auto_reviewer]
 # app_attribution = false          # not to identify termide to the endpoint; default on, and only where it is tracked
 
 [ai.connections.cloud]
@@ -43,13 +45,40 @@ api_key_env = "ANTHROPIC_API_KEY"
 
 [ai.connections.codex]
 provider = "codex"                 # a CLI agent needs nothing else
-# subagents = "local"              # the connection delegated tasks run on; default: this one
+# subagents = "local"              # the connection delegated tasks run on, or { connection, model }; default: [ai.subagents]
 ```
 
 A connection carries `provider`, `base_url`, `model`, `api_key_env`,
-`context_window_fallback`, `subagents` (see [Subagents](#subagents)),
-`reviewer` (see [Auto mode](#auto-mode)), `max_concurrent_requests` and
-`app_attribution`; what it leaves out takes that field's default.
+`context_window_fallback`, `context_window_limit`, `subagents` (see [Subagents](#subagents)),
+`reviewer` (see [Auto mode](#auto-mode)), `max_concurrent_requests`,
+`reasoning_budget` and `app_attribution`; what it leaves out takes that field's default.
+
+Side work runs on the session's model unless a key names another, each in
+the same shape — a connection and a model of it, either left empty for the
+session's connection or the connection's own model:
+
+| Key | What runs on it | Set per connection by |
+|---|---|---|
+| `[ai.auto_reviewer]` | the `auto` mode reviewer — see [Auto mode](#auto-mode) | `reviewer` |
+| `[ai.subagents]` | delegated tasks — see [Subagents](#subagents) | `subagents` |
+| `[ai.goal_judge]` | the `/goal` judge — see [Service prompts](#service-prompts) | — |
+| `[ai.handoff]` | the `/handoff` brief — see [Service prompts](#service-prompts) | — |
+| `[ai.recall]` `connection`, `model` | `recall`'s solver — see [Recall](#recall) | — |
+
+```toml
+[ai.goal_judge]
+connection = "cloud"   # a connection's name; empty: the session's own
+model = "claude-opus-5"  # a model of it; empty: the connection's model
+```
+
+A connection's `reviewer` and `subagents` take the same table
+(`subagents = { connection = "local", model = "qwen3-coder" }`) or just a
+connection's name, and come before the `[ai]` key of the same work. Compaction
+always runs on the session's model, whose window the summary has to fit. The
+goal judge and the handoff brief read the whole transcript, so the model chosen
+for them needs a window as large as the session's; and they apply to termide's
+own loop only — Claude Code, Codex and Gemini CLI hold their conversation
+themselves and answer both.
 `max_concurrent_requests` caps how many requests the connection serves at
 once across the whole termide process — the agents of every panel, their
 subagents, the `auto` reviewer and the other side calls on it; the rest wait
@@ -61,6 +90,18 @@ what the server runs. The default, 0, sets no limit. It counts per connection
 name, so two connections to one server keep separate counts, and two termide
 processes do not share it. A CLI agent sends its requests itself, so it has
 none.
+`reasoning_budget` bounds how many tokens one model call may spend reasoning,
+counted from the streamed reasoning at four characters a token. A Claude model
+that takes a thinking budget is also asked for no more. A model that
+reasons past it is cut there and asked again at once without reasoning, to act
+on what it knows, as after a [loop](#service-prompts); a model that cannot stop
+reasoning is asked at its least, still under the budget. A second cut in the
+same step stops the run. Some local models now and then reason until the output
+limit stops them, which at a local server's speed is minutes with nothing to
+show; a budget of about a third of the output limit caps that waste and leaves
+ordinary reasoning alone. The default, 0, sets no limit. It applies to
+termide's own loop only — a CLI agent reasons in its own — and an open
+session takes a change from its next call.
 Every server but the hosted APIs is asked for its prompt-processing progress
 (`return_progress`), which llama.cpp and omlx (0.7.1 and later) report and
 others ignore; one that
@@ -81,6 +122,13 @@ service is the one everyone sending that address shares and its usage shows in
 the open; turn the switch off to stay unattributed. The headers come from the
 endpoint's own entry, so an endpoint changed under a switch left on sends
 nothing — the switch alone never names termide anywhere.
+TLS is verified against both the certificates bundled with termide and the
+system's trust store, so an endpoint behind a corporate proxy or with its own
+certificate authority works once that authority is trusted on the machine.
+`SSL_CERT_FILE` (a PEM file) or `SSL_CERT_DIR` set in termide's environment
+replaces the system store with that file or directory; the bundled set still
+applies. Verification cannot be switched off. The same holds for MCP servers
+over HTTP and for `fetch`.
 Everything else in `[ai]` — the output limit, reasoning,
 permissions, compaction and the rest — applies whichever connection a session
 runs on.
@@ -124,7 +172,7 @@ provider and model, the one new sessions start on marked `●`. `Enter` or a
 click opens a connection on a page of its own — name, provider, base URL, API
 key, API key variable, **Identify as Termide** (only for an endpoint that keeps
 a breakdown of usage by app, see `app_attribution` above), model, context window (for a CLI agent, **Context window
-limit**, see below), **Requests at once** (not for a CLI agent), **Subagents**, **Auto mode reviewer** and **Use by default** (new sessions start
+limit**, see below), **Requests at once** and **Reasoning budget, tokens** (not for a CLI agent), **Subagents**, **Auto mode reviewer** and **Use by default** (new sessions start
 on it) — and **[ Back to list ]**, `Esc` or `Backspace` returns to the list;
 **+ Add connection** adds an OpenAI-compatible one, and
 **[ Delete connection ]** on the page, or `Del` on its row, removes one.
@@ -148,6 +196,11 @@ each keeps its conversation and goes on with the new endpoint, model and
 window from its next request. A run going on finishes on the endpoint it
 started on and moves when the turn ends; a panel whose connection was deleted
 stays where it is.
+
+How a panel folds its blocks (`fold_blocks`), its web tools (`[ai.web]`),
+compaction (`[ai.compaction]`) and `max_tokens_per_turn` are taken when the
+panel opens: a change to them reaches agent panels opened after it, while one
+already open keeps what it opened with.
 
 The configuration file never holds an API key. A connection finds its key in
 two places, in this order:
@@ -220,7 +273,9 @@ OpenRouter connection for Anthropic's models (`anthropic/…`): each step of a
 run reads the conversation before it from the cache, at a fraction of the input
 price, and the status bar counts those tokens under `↻`. The other hosted
 models cache by themselves. A gateway that refuses the field is asked again
-without it, and not again until termide restarts.
+without it, and not again until termide restarts; so is one that refuses the
+reasoning fields (`thinking`, `output_config`); without `thinking` its models
+answer without reasoning.
 
 `provider = "claude_code"`, `provider = "codex"`, `provider = "gemini_cli"` and
 `provider = "zeta"` are different in kind: instead of the built-in loop talking
@@ -275,12 +330,23 @@ whichever connection it is on:
   plan mode is off, `edit`: `autoEdit`, `all`: `yolo`) and decides what it
   asks.
 
+When Codex or Gemini CLI reads or writes a file through termide rather than
+on its own, the request passes the checks of termide's `read` and `write`:
+a `deny` rule or plan mode refuses it, and a read outside the project or a
+write the mode would ask about is asked about — unless you have just let the
+agent at that file on its own card.
+Of the steps they ask about, a search is judged as a `read` of the folder it
+searches, so plan mode lets it through; a deletion or a move is refused by a
+`deny` rule or a mode that would refuse editing one of the files it names,
+and is otherwise asked about as itself.
+
 Codex and Gemini CLI also get the tools of termide's MCP servers, served over
 the same local MCP server beside their own and checked as Claude Code's calls
 are; their own MCP configuration still applies. Of termide's own tools they get
 those they have no counterpart of: `recall`, `skill` (whose description lists
-the skills, since their own prompt does not), `question` and
-`suggest_command`, each present when the agent definition has it. They read the list of an MCP
+the skills, since their own prompt does not), `question`,
+`suggest_command`, `suggest_goal` and `suggest_loop`, each present when the
+agent definition has it. They read the list of an MCP
 server's tools only once, when their session starts, so the session waits up
 to ten seconds for termide's MCP servers to answer. A server that connects
 later, or is reloaded, reaches them in the next session.
@@ -360,7 +426,8 @@ connection, model and agent picked stay, while the project agents, skills,
 hooks and the list of sessions below are now that directory's. What the panel
 reports before your first message — an MCP server connected, a `/name`
 defined twice — follows the fields, past a dashed rule. Further down, under
-the sessions heading, the list of this directory's other sessions, newest
+the sessions heading with their count in brackets (during a `Ctrl+F` search,
+matched/all), the list of this directory's other sessions, newest
 first, each with the local date and time of its last change, starting from
 the logo's column so the titles get the panel's width. The banner scrolls as
 one page with the wheel or its scrollbar, so on a short panel the fields make
@@ -417,10 +484,11 @@ session an unchecked item stays in the context, so as not to throw away the
 provider's prompt cache, but every call to it is refused; it leaves the
 context at the next moment the cache is lost anyway — a compaction, an agent
 or model switch — and cannot be switched back on in that session. The set is
-kept in the session log, so a reopened session comes back with it. Claude Code
-has the checklist too: it is served termide's tools when its session starts,
-so an unchecked item is refused from the first request on rather than kept out
-of its context. Codex and Gemini CLI have it once an MCP server of termide's
+kept in the session log, so a reopened session comes back with it, and a new
+session started in the panel begins with it, out of the context. Claude Code
+has the checklist too, and it works the same: the agent takes termide's tools
+and prompt when its session opens, so a change before the first request starts
+it again on the new set, which takes a few seconds. Codex and Gemini CLI have it once an MCP server of termide's
 has connected, with those servers' tools alone. Other ACP agents bring their
 own tools, so they have no checklist.
 
@@ -449,12 +517,33 @@ part at that moment: each goes on writing its own file, so one conversation now
 runs in two places, and you can have the agent try two approaches side by side.
 The copy takes a name of its own — the source's with a counter on it,
 `Refactor` becoming `Refactor (2)`, then `Refactor (3)` — so the two are told
-apart in the picker and in the panel's title; rename either whenever you like.
+apart in the picker and in the panel's title, where the counter sits next to
+the label (`Agent (2): Refactor`) so a narrow panel keeps it; rename either
+whenever you like.
 The copy is a session like any other: it shows in the session picker and in a
 fresh panel's banner once its panel lets it go, and you can switch back to it.
 
+`/fork <focus>` forks with a focus: once the copy opens, it is compacted on
+that focus, as `/compact <focus>` would — the older part of the conversation
+summarised with the focus in mind, the latest kept as it is — so the copy
+starts with what bears on the work you split off rather than the whole
+history. The panel you forked from is not compacted. A copy too short to
+compact stays whole, with a notice saying so.
+
+A copy run by an [external agent](#external-agents) that can branch its
+sessions (ACP's `session/fork`; Claude Code can) branches off the agent's
+session of the source rather than opening a new one told the conversation:
+it holds the same conversation, tool calls included, and what the agent has
+cached of it serves the copy too. Its focus then goes to the agent's own
+`/compact <focus>`, once the agent has started. A copy that cannot branch —
+the agent cannot, has lost the session, or the copy works in another
+directory — opens a new session told the conversation, as a reopened one
+does, and keeps it whole whatever the focus. The agent can fork too, handing
+part of its work over to a copy (see
+[Forking part of the work](#forking-part-of-the-work)).
+
 From the input, `/new` starts a fresh session (keeping the current one),
-`/fork` copies this one into a new panel, and `/clear` starts one too but
+`/fork [focus]` copies this one into a new panel, and `/clear` starts one too but
 deletes the current one first; `/rename` (or `/name`) renames it. The model,
 agent and permission-mode pickers are the status-bar chips.
 
@@ -469,7 +558,7 @@ you have named or sent even one message to is always kept.
 | `Shift+Enter`, `Alt+Enter`, `Ctrl+J` | New line in the input |
 | `Esc` | Clear the input when something is typed (even while a task runs); with the input empty, stop the running task; with nothing running either, pick a message to rewind to (see [Rewinding to a message](#rewinding-to-a-message)). `Esc` never closes the agent panel |
 | `Ctrl+O` | Expand or collapse every block, and new blocks after them |
-| `Tab` | Move focus between the input and the chat; in the chat, `↑`/`↓` pick a block, `Space`/`Enter` fold or unfold it, `→`/`←` unfold or fold it as in the file manager's tree, `Shift+→`/`Shift+←` pan its diagram too wide for the panel, `o` opens it in its own panel, and any other character goes back to the input and is typed there; on a fresh session's banner, `↑`/`↓` pick a recent session and `Enter` opens it |
+| `Tab` | Move focus between the input and the chat; in the chat, `↑`/`↓` pick a block, `Space`/`Enter` fold or unfold it, `→`/`←` unfold or fold it as in the file manager's tree, `Shift+→`/`Shift+←` pan its diagram too wide for the panel, `o` opens it in its own panel (a picture in the image panel), `O` opens its picture or written page outside, and any other character goes back to the input and is typed there; on a fresh session's banner, `↑`/`↓` pick a recent session and `Enter` opens it |
 | Click an unfocused panel | Only focus the panel: the click selects no block, opens no session and places no cursor; click again where you meant to |
 | Click a block | Focus the chat and select that block (the selected block is shown inverted, success and error colours keeping their hue); click it again to fold or unfold it |
 | Ctrl+Click on a link | Follow it inside termide, as a link opens from the terminal (see [HTML preview](html.md)): a link in an answer, the file or page a tool call's headline names, or a web address or existing path written out in the text. Holding `Ctrl` over one lights it whole |
@@ -485,14 +574,14 @@ you have named or sent even one message to is always kept.
 | `Ctrl+S` | Save the chat as a Markdown file (your messages and the agent's answers under who and when, each day under its own heading); also the `[≡]` menu |
 | `Ctrl+T` | In a view of another agent's task, take the task over, after a confirmation (see [Subagents](#subagents)) |
 | `F9` | In a view of another agent's task shown over the layout, move it into a panel of its own (see [Subagents](#subagents)) |
-| `F3` | Open the session-info modal (model, agent, mode, directory, created/last-active times, messages, compactions, cache hits, how much `shell` output was cleaned, tokens, context and what fills it, who spent the tokens on which model); also `/usage` and the `[≡]` menu |
+| `F3` | Open the usage window on the session info (model, agent, mode, directory, created/last-active times, messages, compactions, cache hits, how much `shell` output was cleaned, tokens, context and what fills it, who spent the tokens on which model), with the project's and every project's spending a `Tab` away (see [Usage across sessions](#usage-across-sessions)); also `/usage` and the `[≡]` menu |
 | `F4` | Pick a message to rewind the session to, as `Esc` does in the idle empty prompt |
 | `F5` | Fork this session (after a confirmation): its log is copied and the copy opens in a new agent panel, while this one goes on working at its own |
 | `F6` | Switch session — open the picker of this directory's sessions |
 | `Ctrl+F` | On a fresh session's banner, search its list of sessions by title in the prompt box; `Esc` ends the search |
 | `F7` | Start a new session (the used one is kept in the list) |
 | `F8` | Delete this session (after a confirmation) and start a fresh one; in the banner's list of sessions, delete the one under the cursor |
-| `/name args` + `Enter` | Send the prompt template `name` with `args` filled in, run the command script `name` or send the skill `name` (`/skill:name` when the name is taken); `/compact [focus]` summarises the session, `/undo` takes the last request back, `/new` starts a fresh session, `/fork` copies this one into a new panel, `/clear` starts one after discarding the current session, and `/rename [name]` (or `/name`) renames it; `/pause` stops the run after the current step and `/continue` resumes it (or, before the step ends, cancels the pause, and after a failed run tries its request again); `/loop [interval] <prompt>` re-runs a prompt on an interval (or back-to-back), `/loop` alone shows the active loop, `/loop stop` (or `Esc`) ends it; `/goal <what to achieve>` works autonomously toward a goal until a judge says it is reached, `/goal` alone shows the active goal, `/goal stop` (or `Esc`) ends it; `/handoff` briefs the unfinished work, then offers to save it to `HANDOFF.md` or start a new session from it; `/usage` opens the session-info modal and `/prompt` opens the assembled system prompt; `/mcp` lists the MCP servers, `/mcp reload [server]` reads their configuration again (for one server, or all), and `/mcp login <server>` and `/mcp logout <server>` sign in to one and out of it (see [MCP servers](#mcp-servers)) |
+| `/name args` + `Enter` | Send the prompt template `name` with `args` filled in, run the command script `name` or send the skill `name` (`/skill:name` when the name is taken); `/compact [focus]` summarises the session, `/undo` takes the last request back, `/changes` reviews the agent's changes in the diff panel, `/new` starts a fresh session, `/fork [focus]` copies this one into a new panel (compacted on the focus when given), `/clear` starts one after discarding the current session, and `/rename [name]` (or `/name`) renames it; `/pause` stops the run after the current step and `/continue` resumes it (or, before the step ends, cancels the pause, and after a failed run tries its request again); `/loop [interval] <prompt> [until: <condition>]` re-runs a prompt on an interval (or back-to-back) — with `until:`, until a judge finds the condition met —, `/loop` alone shows the active loop, `/loop stop` (or `Esc`) ends it; `/goal <what to achieve>` works autonomously toward a goal until a judge says it is reached, `/goal` alone shows the active goal, `/goal stop` (or `Esc`) ends it; `/handoff` briefs the unfinished work, then offers to save it to `HANDOFF.md` or start a new session from it; `/usage` opens the usage window on the session info and `/prompt` opens the assembled system prompt; `/mcp` lists the MCP servers, `/mcp reload [server]` reads their configuration again (for one server, or all), and `/mcp login <server>` and `/mcp logout <server>` sign in to one and out of it, and `/trust` lists the servers a project brings that wait for your approval, `/trust <name>` approving one (see [MCP servers](#mcp-servers)) |
 | `↑` / `↓` | Move between the rows of the input as drawn, a wrapped line included; on the first or last row: take back the messages still queued (`↑`, while any wait), else recall an earlier request of this session, or come back to what you were typing. A recalled request opens with the cursor on the edge the arrow came in through, so repeated presses keep walking history |
 | `Tab` | Complete the highlighted `/command` or `@file` while the list is open |
 | `Ctrl+↑` / `Ctrl+↓`, `PageUp` / `PageDown` | Scroll the session |
@@ -533,7 +622,8 @@ streaming reasoning, a running tool call with its live output — is always show
 unfolded and folds only once it finishes. Your
 message reads as plain text on a faint background; the reasoning, the system
 prompt and a tool's output are dim text, except an edit's diff, which is
-coloured the way the Git diff panel colours one. Every step opens with its type
+coloured the way the Git diff panel colours one. A long line of output wraps
+to the panel width under its indent. Every step opens with its type
 glyph and a localized action in the same accent, then its subject: the
 reasoning as `@ Thinking` and its text, a shell call as `$ Running` and its
 command (dim, wrapped to the width), a file tool with its path
@@ -584,12 +674,21 @@ what the agent writes — is an empty frame of its size until it has stood
 still for 150 ms; with Kitty it moves as text does. Folding its block by hand
 folds it to `▸ PNG 1280×800`; unfold the block to see it again.
 
+A click on a picture picks its block, as a click anywhere on the block does;
+a second click on it opens the picture in the image panel, and `Alt`+click
+opens it at once outside, in the system's default image viewer. With the block
+picked in the chat, `o` opens its first picture in the image panel and `O`
+opens it outside. A picture `read` returned from a file that is still there
+opens as that file; any other — one you pasted, one an MCP tool or an external
+agent sent — is written to a temporary file first.
+
 A page or document the agent writes is not shown in the transcript: a `write`
 of an HTML, Markdown or Mermaid file (`.html`, `.htm`, `.md`, `.markdown`,
-`.mmd`) adds one row under its headline, `↗ HTML report.html`. A click on it,
+`.mmd`) adds one row under the path in its headline, `Open in HTML ↗` (at the
+block's body indent in a panel too narrow for it there). A click on it,
 or `o` on the block, opens the file in the viewer it opens in from Open… — the
-HTML, Markdown or Mermaid panel; `Alt`+click opens it outside, in the system's
-default application.
+HTML, Markdown or Mermaid panel; `Alt`+click, or `O` on the block, opens it
+outside, in the system's default application.
 
 While a run works, a run clock sits right-aligned under its last block: an
 animated `✽` and the time since the request was sent. It has its own glyph
@@ -683,7 +782,7 @@ of a delegate opens by itself.
 
 **Continue** on the carry-on card carries the panel's own work on and, with
 it, every delegate it left behind: each runs again out of sight under the
-`task` call that handed it over, taking its steps back from its own log —
+`start_session` call that handed it over, taking its steps back from its own log —
 what it did before stands there, so it goes on rather than starts over — and
 answering the panel that delegated it when it is over. A delegate run by an
 external agent goes on in the agent's own session, which its log names, or,
@@ -806,7 +905,15 @@ something to show. Every row reads the same way: its glyph and what it is in
 the accent, then, dim, short facts about its state and what it works on, and at
 the right edge how long it has gone on and, where it can be called off, `✕`;
 when a row is short, what it works on gives way first. No row spins: the
-transcript's live line shows that the agent works. In order: a retry waited
+transcript's live line shows that the agent works. In order: the agent's
+checklist, when it keeps one, under its title and progress on the strip's rule
+(`╌╌ Checklist 2/5 ╌╌╌`), a row per step (`✓` done, dim; `▸` in progress, in the
+accent; `○` still to do), a long one showing the last step done and what
+follows it, the rest folded into `✓ +N` and `○ +N` — Codex and other ACP
+agents report theirs as their plan, and a dashed rule sets it apart from the
+rows after it; a list carried through stays in sight,
+every step checked, until your next request, and a reopened session shows the
+list as it stood; then a retry waited
 for (`↻ Usage limit reached  trying again at 21:40 (in 3m12s)`) or a pause
 asked for (`‖ Pausing  after the current step`; once it takes effect the
 transcript's `‖` line takes over, and a click anywhere on the row withdraws
@@ -815,7 +922,8 @@ and how long it has waited, with a `✕`; after three, a count of the rest); an 
 (`◎ Heading for the goal · checking  …` while the judge decides) and loop
 (`↺ Repeating every 5m · 3/100 · next in 3m12s  …`), for as long as either
 goes on, with how long it has run — a click elsewhere on the row brings its
-latest run into view; and, closest to the input, each subagent still running
+latest run into view; and, closest to the input,
+each subagent still running
 (`& Delegating to · agent  task`, worded as its block, with what it did last
 or its wait for a slot before its time; after three, `& +N`, which a click
 unfolds into all of them, with a `& ▴` row after them that folds them back) and each command
@@ -834,7 +942,11 @@ added to — and leaves the strip then, showing up in the conversation as your
 message. Until the agent takes it, `↑` on the input's first line or the `✕`
 on a queued row takes the queue back into the input, ahead of anything typed,
 to edit before it goes; stopping the agent hands it back the same way, so
-nothing queued is sent or lost by a stop.
+nothing queued is sent or lost by a stop. An external agent that takes
+messages in the middle of its turn — Claude Code, Codex — is offered each one
+at once: its row then reads `› Sent  …`, without a `✕`, until the message
+shows in the conversation, and neither `↑` nor a stop takes it back, since the
+agent already has it.
 
 The system prompt in effect is shown as a folded `# ` block at the start of a
 session and again whenever it changes before your next message (switching agent
@@ -847,7 +959,7 @@ work figures, no wall-clock, and show them only unfolded. A tool call shows
 how long it took (`🕒 6s`) and its status. A call that waited on a permission question shows that
 wait apart, first, as the pause it was: `‖ 12s 🕒 2s`, the `‖` marked and
 ticking while the question is up; the `🕒` counts only the call's own run. A
-`task` call shows before it what the subagent's model calls spent, its
+`start_session` call shows before it what the subagent's model calls spent, its
 reviewer's included, in the form of the session's totals: `↑3k ↻40k ↓800 🕒 1m2s`. When a turn reasons, the reasoning block carries the turn's cost —
 the prefill phase (`⏫ 6s (↑42k, 7k tok/s)`) and the generation phase
 (`✍️ 12s (↓5k, 420 tok/s)`), each with its duration (whole seconds), token count
@@ -987,6 +1099,20 @@ in `/` and reopens the list for its contents, so you can drill in. The agent
 reads the file you name; `@` is only quick path entry, nothing is attached
 behind your back.
 
+Two entries lead that list and stand for text rather than a file:
+`@selection` for the text selected in the editor you last used, and `@term`
+for what the terminal you last used shows: its selection, or else the last
+command its shell marked with its output and exit code (see
+[Shell Integration](terminal.md#shell-integration)), or else its last 200
+lines with the blank ones below the prompt left out. Picking one puts a
+`[#2 selection src/main.rs:10-24]` or `[#3 terminal …, 80 lines]` placeholder
+on a line of its own, holding the text as it was then; on send it is spliced in
+with a line saying where it is from, fenced, as a large paste is. Deleting the
+placeholder drops it. The editor's `[≡]` menu (while text is selected) and the
+terminal's offer **Send to agent**, which does the same from their side: the
+text goes to the agent panel you last used, or to a new one, which takes focus.
+This works with external agents too, since the text goes in the message.
+
 A large paste (more than five lines or 2000 characters) is held out of the
 prompt box as a short `[#1 pasted 40 lines]` placeholder instead of flooding
 it; the full text is spliced back in place of the placeholder when you send,
@@ -1043,6 +1169,37 @@ through them without the picker. A change applies at the agent's next tool
 call, so you can loosen the mode while a long task is running instead of
 answering the same prompt again and again. Neither switch touches the
 configuration file; the panel starts from `[ai]` again the next time.
+
+### Usage across sessions
+
+The session info is one tab of the **usage window**. **This session** is the
+panel's session, as described above; **Project** adds up every session of the
+project and **All projects** every session termide has logged, each over
+**Today**, **7 days**, **30 days** or **All time**. Without an agent panel, the
+window opens on the project from **AI → Usage…**.
+
+A scope over a period shows the tokens and the number of sessions that spent
+any, **Cache hits** and **Reasoning** as above, the same **Spent by** and **By
+model** breakdowns, **By agent** and, for all projects, **By project**; then
+**Top sessions**, the ten that spent the most, and **By day** (**By month** for
+all time), every day of the period listed, those that spent nothing too, each
+bar against the busiest day's. A session of the project opens from the list:
+pick it with `↑`/`↓` and `Enter`, or click it; a session of another project is
+shown but opens in its own project.
+
+`Tab` and `Shift+Tab` change the scope, `←`/`→` the period, which the window
+keeps for the next time; a click on a tab chooses it, `Esc` closes. A
+subagent's session counts inside the session that delegated it, as in the
+session info, and on its own only when that session's log is gone; a fork
+counts what it spent itself.
+
+The figures come from termide's session logs. Reading all of them takes a
+moment the first time; what was read is kept in `usage-cache.json` in the
+agents' directory, beside the logs, so later only the logs that changed are
+read again, and the window shows what it had while they are. What an agent
+spent outside termide — Claude Code or Codex run in a terminal, another
+editor — is not in these logs and not counted, and neither are a
+subscription's limits: the counts are tokens, as everywhere in the panel.
 
 ### Running a command yourself
 
@@ -1102,18 +1259,39 @@ checkpoints `/undo` uses, and either way the checkpoints of the requests
 rewound past are used up. As with `/undo`, the rewound messages stay in the
 session log on a dead branch.
 
+### Reviewing the changes
+
+`/changes` (or **Review changes** in the panel's menu) opens the git diff
+panel on what the agent changed in the repository since you last accepted:
+`Space` keeps a hunk or lines, `D` rejects them, `A` and `X` do it to
+everything. Staging or committing a change keeps it too. A rejection is
+undone in the working tree, and your next request tells the agent which
+changes you rejected, so it does not make them again. Unlike `/undo`, the
+review takes back single hunks, covers shell commands and external agents,
+and leaves the conversation as it is. See the git diff panel in
+[the UI overview](ui.md) for the details.
+
 ## Tools
 
 The agent's built-in tools are listed below, plus those its MCP servers
 provide (see [MCP servers](#mcp-servers)). The panel's own agent, and Claude
-Code on termide's tools, also have **question** and **suggest_command**,
-described after the list, **agents** and **send_message** (see
-[Talking to other panels](#talking-to-other-panels)), and **debug** (see
-[Debugging](#debugging)).
+Code on termide's tools, also have **question**, **suggest_command**,
+**suggest_goal** and **suggest_loop**, described after the list,
+**sessions** and **send_message** (see
+[Talking to other panels](#talking-to-other-panels)), **start_session**,
+which hands work to a fresh agent or to a copy of the session (see
+[Starting sessions](#starting-sessions), [Subagents](#subagents) and
+[Forking part of the work](#forking-part-of-the-work)), **debug** (see
+[Debugging](#debugging)), and **jobs**, which lists and stops what the agent
+set going (see [What the agent set going](#what-the-agent-set-going)). Every agent but a
+`termide --prompt` run, a subagent included, also has **checklist**, described
+after the list.
 
 Calls the model asks for in one reply that change nothing — `read`, `recall`,
-`fetch`, `web_search`, `skill`, a look-only `shell` command such as `rg` or
-`git log` — and `task` delegations run side by side; each ends in the
+`fetch`, `web_search`, `skill`, `sessions`, `jobs` listing, `debug` reading the
+session's state, `terminals` looking at a session, a look-only `shell` command
+such as `rg` or `git log` — and `start_session` delegations (all but a fork
+into a panel) run side by side; each ends in the
 transcript as it finishes, and the model gets their results in the order it
 asked. Their permission decisions still take turns, before any of them runs.
 Any other call runs alone: those before it have ended when it starts, and
@@ -1123,10 +1301,25 @@ something. How many delegated tasks think at once is the
 `max_concurrent_requests` of the connection they run on.
 
 - **read** returns a file with line numbers, paged with an offset when a file
-  is long.
+  is long; a PNG, JPEG, GIF or WebP image comes back as the picture itself,
+  scaled down to at most 1568 pixels a side.
 - **edit** replaces a unique piece of text in a file and reports a diff of
   what changed.
 - **write** creates a file or replaces its whole content.
+
+  After an `edit` or a `write`, the language server of the file's language
+  is told of the change, and the errors it reports in the file are added to
+  the result, so the agent sees a mistake in the step that made it. When
+  the file's errors before the change are known (an editor has the file
+  open, or the agent changed it earlier), only the new ones are listed.
+  Errors only, 20 at most; warnings and hints are left out. A file no
+  editor has open is opened in its server for the check and closed again,
+  the server started first if it is not running yet, as opening the file
+  in an editor would. The result waits for the server at most 5 seconds,
+  and says nothing when the server has not answered by then, when there is
+  no server for the language, or when an editor holds unsaved changes to
+  the file. Claude Code on termide's tools gets the same; without language
+  servers (`--no-lsp`, `lsp.enabled = false`) the results carry no errors.
 - **shell** runs a shell command in the project directory, streaming its output.
   Long output keeps its beginning and end, and the complete log is written to
   a file the agent can read. Only the two ends stay in memory, so a command
@@ -1136,17 +1329,17 @@ something. How many delegated tasks think at once is the
   bash, zsh or fish, and with bash otherwise (sh, PowerShell, cmd and the
   like); the tool's description names the shell to the model, and the
   permission rules read the command in its syntax (see
-  [Permissions](#permissions)). The tool used to be called `bash`;
-  termide renames it once in what it keeps itself — the global config and
-  its `ai/` files, rules granted for projects, session logs. A project's own
-  files are not rewritten: a `bash` left in them is reported, as any name no
-  tool goes by is, and is for you to rename. With `session` or `background`
+  [Permissions](#permissions)). The tool used to be called `bash`; that
+  name is no longer read, and a `bash` left in a config, a rule or an
+  agent's `tools:` is reported as an unknown tool name, for you to rename
+  to `shell`. With `session` or `background`
   the command runs in a terminal that stays open; see
   [Terminal sessions](#terminal-sessions).
 - **terminals** lists the agent's terminal sessions, reads what one printed
   since the agent last looked, types into one and waits for its answer,
   shows its screen, interrupts its command or closes it.
-- **web_search** asks a search engine and returns titles, links and snippets.
+- **web_search** asks a search engine and returns titles, links and snippets,
+  ten unless the call asks for another number, up to thirty.
 - **fetch** loads a web page and returns its text as markdown, paged like
   `read` when it is long.
 - **recall** searches the project's earlier agent sessions, its git history
@@ -1177,8 +1370,10 @@ on past one already answered, as the arrows in the title show
 answering again moves on to the next. The answers go back once the last
 question is answered. Waiting for an answer counts as the call's pause
 (`‖`), as a permission question does. Asking never needs a permission, in plan mode too.
-Only the panel's agent has this tool, Claude Code on termide's tools included:
-a subagent and a `termide --prompt` run have no one to ask and decide on their own. An agent whose `tools` list leaves out
+The panel's agent has this tool, Claude Code on termide's tools included, and
+so does a subagent it delegates to: its questions come to you in the panel
+that delegated the task. A `termide --prompt` run has no one to ask and no
+`question` tool: it decides on its own. An agent whose `tools` list leaves out
 `question` does not ask either.
 
 **suggest_command** hands you a command instead of running it. The agent puts
@@ -1199,6 +1394,35 @@ rules: where plan mode is on or a `deny` rule covers the command, **Run** and
 no permission — it changes nothing by itself — so the agent can always reach you
 this way; only your confirmation reaches the shell. Like `question`, the tool
 belongs to the panel's agent alone, Claude Code included.
+
+**suggest_goal** and **suggest_loop** offer you unattended work instead of a
+`/goal` or `/loop` line to paste: the agent reaches for them when a task will
+take many turns and can be checked as done, or must be done again and again —
+polling a CI run, watching a deploy. The card shows the goal, or the loop's
+prompt and how often it runs — with `until:` and its stop condition when the
+agent can say what makes the loop no longer needed —, why it is offered and, when one is under way,
+the goal or loop it would replace. **Start** starts it exactly as the
+`/goal` or `/loop` line typed would (see [Service prompts](#service-prompts)) — a goal offered during a
+run takes its first turn once the run ends, a loop's prompt joins the run —
+and the one under way is stopped first; **Edit first** puts that line in the
+prompt for you to change and send; **Don't start**, or `Esc`, declines, and
+the agent is told not to offer it again. Nothing starts without the card, so
+the goal or loop is yours, stopped as any other. Offering costs no permission,
+in plan mode too, where the goal's turns run under plan mode like a request
+you type. Like `question`, these tools belong to the panel's agent alone,
+Claude Code included.
+
+**checklist** keeps the steps of the work at hand, which you see heading the state
+strip as they are ticked off. Each call writes the
+whole list — every step with `pending`, `in_progress` or `done` — and an
+empty list clears it; the call's headline counts it
+(`✓ Updating the checklist 2/3 · Run the tests`). The agent keeps one for work
+of three steps or more, with one step in progress at a time. The list is not
+in the system prompt: while a step is left, it rides at the end of each
+request to the model, as the open terminal sessions do, so it outlives a
+compaction. Writing it needs no permission, in plan mode too. Claude Code on
+termide's tools has it in place of its own `TodoWrite`; a subagent keeps a
+list of its own, which its panel's strip does not show.
 
 ### Terminal sessions
 
@@ -1241,6 +1465,18 @@ in a log, up to 256 MiB, which the agent can read. Before each request the
 agent is reminded which of its terminals are open, so it closes those it no
 longer needs.
 
+Listing, reading, `screen`, `interrupt` and `close` touch only the agent's
+own terminals, so they never ask, in plan mode too. A `send` is judged by
+what it types. A whole line of plain text sent to a shell waiting at its
+prompt — submitted with `Enter` or a final line break, with no other key —
+runs a command, and is judged as that command under the `shell` rules:
+`git status` runs, `make` asks as it would from `shell`, an answer for the
+session or "always" is kept as a `shell` rule, and plan mode refuses what is
+not look-only. Any other `send` — input to a program the shell runs (a REPL,
+an editor), keys that edit the line (`Tab`, `Up`), text left on the line —
+is read by no check, so it asks every time, shows all it types, keys
+included, and no answer outlasts it; plan mode refuses it.
+
 A terminal belongs to the agent session that opened it, and lives as long as
 that session is open in a panel. It ends — the shell and everything started
 in it — when the panel closes, when the panel switches to another session,
@@ -1248,7 +1484,8 @@ when termide quits, or, for a subagent, when its task is over. A project
 kept open in the background keeps its terminals too. A subagent's terminals
 are its own: the agent that handed the task over does not see them. One
 agent session keeps at most `max_terminal_sessions` terminals open (10 by
-default); past that the call fails with the list of open ones, and nothing
+default; also on the settings window's AI page, and open panels take a change
+at once); past that the call fails with the list of open ones, and nothing
 is closed for the agent.
 
 The terminals show in the strip above the panel's input and the status bar
@@ -1320,6 +1557,17 @@ rule, in `configured` they ask; in `auto` a search runs and a fetch, whose
 URL can carry data out, goes to the reviewer. "Allow" beyond once for `fetch` covers the
 whole site (`https://docs.rs/*`), for `web_search` every query.
 
+A fetch of this machine or a private network asks in `plan` and `edit` too:
+a loopback, private or link-local address in any spelling a browser reads
+(`127.1`, `[::1]`, `169.254.169.254`), `localhost`, a name under `.local`,
+`.internal`, `.lan`, `.home.arpa` or `.intranet`, or a name without a dot.
+A page the agent has read could otherwise have it reach a service there.
+Only the address as written is judged: a public name that resolves to a
+private address is not caught. A redirect is held to the same rule: a fetch
+that starts elsewhere does not follow one to this machine or a private
+network, and with Chrome a page that ends up there is not read; fetch that
+address directly to be asked.
+
 A file the agent edits while it is open in an editor is reloaded there at
 once, cursor and scroll position kept, unless that editor has unsaved changes;
 then the editor keeps them and marks the conflict, as with any change on disk
@@ -1349,8 +1597,9 @@ as well as one of code.
   linked to its commit.
 - **Git**: commits whose message holds a word of the query, and commits that
   added or removed an identifier it names (`git log -S`), in every repository
-  the project holds — the one it is in, its submodules, or the repositories of
-  a folder that only contains them, as the git panels find them. A project that
+  the project holds — the one it is in, its submodules and the clones inside it
+  that it ignores or does not track, or the repositories of a folder that only
+  contains them, as the git panels find them. A project that
   is one directory of a larger repository sees that directory's history.
 - **Files**: notes, documents and code under the project with a word of the
   query. Text files (Markdown, plain text, reStructuredText, Org, AsciiDoc) are
@@ -1447,14 +1696,19 @@ the rest what the form opens with. The session ends when the panel is closed,
 
 `start` and `evaluate`, which can call the program's own functions, are
 decided as any tool call is, by the rules and the mode; their subject for a
-rule names what runs (`start debug-server`, `start app/main.py`,
-`evaluate len(items)`), so "Allow always" trusts that command. Everything
+rule names what runs, a command's parameters included
+(`start debug-server port=9000`, `start app/main.py`, `evaluate len(items)`),
+so "Allow always" trusts that command with those values. Everything
 else — stepping, pausing, stopping, breakpoints, frames, `state` — only moves
 on or looks at a program whose launch was already decided, and asks no one,
 outside plan mode; a `deny` rule still refuses it. A `start` refused for a
 reason known beforehand — no such command, a command-line debugger, a value
 from the focused panel, a parameter the command does not declare or a value
 its field could not hold — fails at once, before any prompt or reviewer.
+A command the project's `commands.toml` brings is not launched until you have
+approved it, seeing what it runs, as your own launch of it asks: the agent's
+`start` of one not yet approved opens that question and tells the agent to
+start it again once you have answered.
 
 ## Permissions
 
@@ -1474,7 +1728,17 @@ for this session, in `configured` and `auto` also allow always in this project a
 allow always everywhere, then deny, deny for this session, **deny and tell the
 agent why** (a sentence you type, returned to the model as the reason, so it
 can take another way), and **stop the run**. The rows that outlast the call
-name the pattern they record (`cargo build *`, a site, a path). `↑`/`↓` and
+name the pattern they record (`cargo build *`, a site, a path). Where a rule
+could reach further than this one call — a file, or a single command — those
+rows end in `…` instead, and picking one turns the card to a second step that
+lists how far the rule reaches, narrow to broad: for a file the file itself,
+up to three of its folders (`src/app/**`) and, inside the project, the whole
+project (`./**`), the nearest folder selected; for a command the command as
+written and its subcommand (`cargo build *`) or its program (`ls *`), the
+broader one selected. A program that runs other programs (`env`, `sudo`,
+`./deploy.sh`) is offered as written only, and a folder outside the project
+stops short of your home directory. `Esc` or `←` there goes back to the
+first step. `↑`/`↓` and
 `Enter`, or the row's digit, answer it; a click picks a row and a second click
 (or `Enter`) confirms it, so a stray click cannot answer; `Esc` stops the run.
 The status line announces the question too, so a panel that is not in focus
@@ -1484,18 +1748,21 @@ in front of you in a focused terminal window, the question also rings the
 terminal bell, and so does the end of a run that took ten seconds or more (not
 one you stopped, nor one an active `/goal` or `/loop` carries on from: those
 ring when they end); it rings once until you look at the panel, and
-`bell_on_attention = false` under `[ai]` silences it. "In this project" keeps
+`bell_on_attention = false` under `[ai]`, or the bell's field on the settings
+window's AI page, silences it. "In this project" keeps
 the rule in termide's data directory, filed under the project
-(`trust/<project path>/permissions.toml`), "everywhere" appends it to the
+(`projects/<name>-<hash>/trust.toml`), "everywhere" appends it to the
 global configuration; answers for the session live until the panel closes.
 The rule is not written to the project's `.termide/config.toml`: a file that
 comes with the repository may make the agent ask or refuse, but its `mode`
 and its `allow` rules are ignored, so that no repository can let the agent
 through on its own.
 
-Every call keeps who decided it, in the session log and so across a resume:
+Every call keeps who decided it, in the session log and so across a resume —
+an external agent's too, for the calls termide judges (its requests to run
+its own tools, and Claude Code's calls of termide's tools):
 the rules, plan mode, a hook, the auto mode reviewer with its reason, no one
-(a headless run, or a subagent of one, with no one to ask), or you — with the
+(a headless run, or a subagent with no one to put a card to), or you — with the
 answer you gave and how long it holds. An unfolded call shows it on a line
 of its own (`✓ you allowed it for this session`, `✗ the auto mode reviewer
 blocked it: …`); a call the rules allowed without asking, the common case,
@@ -1527,7 +1794,12 @@ mode = "auto"       # ask | plan | edit | configured | auto (default) | all — 
 ```
 
 In a pattern, `*` stands for any text and a leading `**/` is optional, so
-`**/.env*` also matches `.env` in the project root. Shell commands are matched
+`**/.env*` also matches `.env` in the project root. For the file tools a
+pattern starting with `./` matches only inside the project, so `./**` is the
+whole project and nothing outside it, where `**` would match any path. The
+`edit` rules cover `write` too, the tool that writes a whole file: a rule
+recorded for either is kept under `edit`, and a `[ai.permissions.write]`
+table still counts for both. Shell commands are matched
 per part: `cargo build && rm -rf target` needs both halves allowed, and a deny
 on either half stops the whole command. A background `&` separates parts as
 `;` does, so `cargo test & rm -rf src` is two commands, while the `&` of a
@@ -1556,19 +1828,49 @@ matched as the resolved path — project-relative inside the project, absolute
 outside — as well as as written, so `cd /tmp && ./venv/bin/pip install x`
 matches `/tmp/venv/bin/pip *`. The card asks only about the parts no rule or
 look-only default settles, lists them under the command, and an answer for
-the session or for always records a rule for each. A part whose directory
-cannot be told (after `cd $DIR`, `cd -` or a subshell) or that runs a
-substitution is marked "this time only": no rule is recorded for it, and
-when no part can have one, the card offers only allow once and deny.
+the session or for always records a rule for each. A `cd` counts only where
+it surely ran: one that may not have — into a directory that does not exist,
+after `&&` or `||`, in a pipeline, in the background or inside an `if` or a
+loop — holds for the commands chained to it with `&&` and leaves the
+directory unknown after that; a subshell's `cd` ends with it
+(`(cd src && make); ls` lists the starting directory). A part whose directory
+cannot be told (after `cd -`, a `cd` that may not have run, or `cd $DIR`
+with a value the line does not show) or that runs a substitution is marked
+"this time only": no rule is recorded for it, and when no part can have one,
+the card offers only allow once and deny.
+
+A rule with a wildcard vouches for the program, not for every path handed
+to it. `cat *` lets `cat src/main.rs` and `cat > notes.md` through, but a
+look-only command reading outside the project (`cat ~/.ssh/id_rsa`) and a
+redirection writing a file there or to a path no one can see beforehand
+(`> ~/.zshrc`, `> $OUT`) still ask, as if no rule matched; an answer to such
+a card records that one command. So does any other command reaching out of
+the project with such a rule: `cp *` copies inside it, but
+`cp ~/.ssh/id_rsa .`, `rm -rf ../sibling`, `git -C ../other commit` and
+`cd /etc && make` ask, as do a variable whose value cannot be seen
+(`cp $SRC .`) and a directory that cannot be told. The system's scratch
+places — `/tmp`, `/var/tmp` and `$TMPDIR` — and `/dev/null` count as inside
+for them and for redirections, and the words a program takes as data rather than paths are not
+judged: `awk`'s and `sed`'s program, `jq`'s filter, a commit message, the
+host and remote command of `ssh`, the endpoint of `gh api`. A rule counts for
+them when it states the place itself: one without a wildcard, which names
+the whole command, or one naming a path outside (`head /var/log/*`).
 
 An answer that outlasts the call is a decision made without seeing the calls
 it will cover, so the card offers it only where the rule says enough to trust.
-**Allow always** appears for one command whose pattern states its scope: not
-for a command made of several parts, which you answered as a whole; not for
-one that destroys what it touches (`rm`, `git clean`, `git push`, `git stash
-drop`, installing or publishing a package); not for one that runs some *other*
+**Allow always** appears where each rule it records states its scope — for a
+command made of several parts, a rule per part, as for the session. It is
+withheld from the whole line when any part is one that destroys what it touches (`rm`, `git clean`, `git push`, `git stash
+drop`, installing or publishing a package — `cargo add` and `cargo remove`,
+which only edit the manifest, are not) or one that runs some *other*
 program, whose name the pattern would not show (`env rm`, `xargs rm`,
-`./deploy.sh`, `sh -c …`, `python3 -c …`, `make`, `nix run`). **Allow for
+`./deploy.sh`, `sh -c …`, `python3 -c …`, `make`, `nix run`). The command
+judged is the one that runs: a quoted or escaped name (`\rm`), a wrapper
+(`command`, `exec`, `env`, `xargs`, `timeout`, `nice`, `sudo`), git's own
+options (`git -C dir push`) and what `find -exec` runs or `find -delete`
+removes hide nothing. A rule for a git command with such options keeps them
+and the subcommand (`git -C dir status *`), and a rule for `find` names the
+command whole, since `find *` would cover `-delete` and `-exec`. **Allow for
 this session** is withheld only from a command that destroys: it is short
 enough to live with, and ends when the panel closes. So a destructive command
 is allowed once at a time — `all` is the mode that lets a run through without
@@ -1604,7 +1906,7 @@ for the current panel only.
 | read inside the project | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
 | read outside it | ? | ? | ? | rules / ? | rules / R | ✓ |
 | web search | ? | ✓ | ✓ | rules / ? | ✓ | ✓ |
-| fetch a page | ? | ✓ | ✓ | rules / ? | rules / R | ✓ |
+| fetch a page | ? | ✓ ³ | ✓ ³ | rules / ? | rules / R | ✓ |
 | edit inside the project | ? | ✗ | ✓ | rules / ? | ✓ | ✓ |
 | edit outside it | ? | ✗ | ? | rules / ? | rules / R | ✓ |
 | look-only command | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
@@ -1620,7 +1922,9 @@ answers for the session count in every mode but `all`.
 A file counts as inside or outside the project by where its symlinks lead,
 not by how its path is spelled: with a link `docs` pointing at your home
 directory, writing `docs/.zshrc` is an edit outside the project, and a rule
-for `.env` also covers a link to it.
+for `.env` also covers a link to it. The project takes in the other
+worktrees of its git repository: from one worktree, reading or changing a
+file in another or in the main checkout is no step outside.
 
 An edit or a write under a `.git` directory, or to a worktree's `.git` file,
 asks in every mode but `all`, whatever the `allow` rules say: git's config
@@ -1632,6 +1936,7 @@ shell command unasked, so a prompt there would guard nothing.
 ¹ In `plan` an MCP tool counts the configured `allow` rules too, and one its
 server marks read-only (`readOnlyHint`) runs without asking.
 ² In `edit` too an MCP tool its server marks read-only runs without asking.
+³ A page on this machine or a private network asks (see the web tools above).
 
 The look-only commands are a short list that only look at things (`ls`,
 `cat`, `rg`, `git status`, `git log`, `find`, `cd`, and similar); a
@@ -1650,6 +1955,13 @@ substitution asks), `find` only without `-delete`, `-exec`, `-ok`, `-fprint` or 
 `sort -o` and `sort --compress-program`, `uniq` with an output file,
 `tree -o`/`-R`, `rg --pre`, `--pre-glob` and `--hostname-bin`, and
 `git diff --output` ask, abbreviated long options (`--out=`) included.
+Asking what is installed is look-only too: `printf` without `-v`, which sets
+a variable, `command -v` and `-V`, `type`, `rustup show` and its `toolchain`,
+`target` and `component list`, `go version`, and a bare `--version` of
+common toolchains and tools (`node`, `python3`, `npm`, `uv`, `git`,
+`docker`, …). Not `cargo --version` or `rustc --version`: rustup runs the
+toolchain a project's `rust-toolchain.toml` names, which may be a path
+inside the project.
 A variable's value that bash takes as code asks too, since it runs the
 substitutions in it and a terminal session keeps what an earlier command
 set: an operand of a test's arithmetic comparison that is not a number
@@ -1662,7 +1974,11 @@ there does: a path argument or an input redirection (`< file`) that leads out
 — absolute, under `~`, through `..` or a symlink, or a glob such as `.*` that
 can match `..` —, a variable whose value the rules cannot see (`cat $f`), and
 `ls`, `find`, `du`, `tree`, `git` or a bare `rg` run in a directory outside
-the project (`cd /etc && cat passwd` included). A glob is judged by what it
+the project (`cd /etc && cat passwd` included). A command run in a terminal
+session (`shell` with `session`, or a line typed at its prompt with
+`terminals`) starts where that session's shell stands, which an earlier `cd`
+may have moved: after `cd /etc` there, `cat passwd` asks; where the shell's
+directory cannot be told, a relative path asks. A glob is judged by what it
 matches in the directory the command runs in, as the shell expands it (`*`,
 `?`, `[…]`; a dotfile only for a pattern that starts with `.`; a pattern that
 matches nothing stays the word as written): `cat *` or `head */config` with a
@@ -1681,13 +1997,21 @@ can lead it anywhere. So do `env` and `printenv`
 without arguments, which print every secret in the environment. A grep or
 `rg` pattern is not taken for a path (`rg /api/ src` does not ask), nor is a
 `$` that starts no expansion a variable (`rg "foo$" src` does not ask).
+`find` reads its starting points and the files `-newer`, `-anewer`,
+`-cnewer`, `-samefile` and `-files0-from` name; the rest of its expression is
+names and patterns, so `find . -not -path '*/.git*'` does not ask.
 The variable of a `for` loop over words that each name a path inside the
 project — literals or globs, as a path argument would — reads inside it:
 `for f in *.rs src/*.toml; do wc -l $f; done` does not ask. The loop's body
-must hold only look-only commands, without a `cd`, and nothing on the line
+must not change directory or read code into the shell (`cd`, `pushd`,
+`popd`, `source`, `.`, `eval`), and nothing on the line
 may set that variable some other way; a list that cannot be seen
 (`for f in $(ls ~)`, `while read f`), a word outside the project
-(`for f in ~/*`) or a word with an option or a space still asks. The rule
+(`for f in ~/*`) or a word with an option or a space still asks. A variable
+set earlier on the line is judged by its value the same way
+(`R=src; cat $R/main.rs`), when that value is one plain word, set once,
+outside any subshell, block or pipeline, by a command that surely ran before
+the use, and the line reads no code into the shell nor sets `IFS`. The rule
 "allow always" keeps for such a read names that one command, not `cat *`. Loading a skill never asks.
 
 ### Plan mode
@@ -1706,11 +2030,18 @@ server marks read-only (`readOnlyHint`) runs, one a configured rule or your
 answer for the session allows runs, and any other asks, with "Allow always"
 on offer. A tool switched off for the session in the tools menu stays off,
 and a `deny` rule refuses it even when its server calls it read-only.
-`task` runs too: the subagent is held to plan mode whatever its `AGENT.md`
-says, so it only reads. `suggest_command` puts its card up with only **Copy**
-and **Don't run**. `send_message` is refused: the panel it reaches is not in
-plan mode, and could make the change this one may not. `debug` only reads the
+`start_session` runs too: the subagent — a fork run out of sight among
+them — is held to plan mode whatever its `AGENT.md` says, so it only reads;
+plan mode switched on while a task runs holds it from its next call on. `suggest_command` puts its card up with only **Copy**
+and **Don't run**; `suggest_goal` and `suggest_loop` keep **Start**, since
+what they start runs in plan mode too. `send_message` is refused: the panel it reaches is not in
+plan mode, and could make the change this one may not; so is a fork into a
+panel (`start_session` with `context` `fork` and `show` `panel`), whose copy
+is not in plan mode either. `debug` only reads the
 session (`state`); starting, stepping or stopping the program is refused.
+`sessions`, `checklist`, `jobs` and `terminals` (but its `send`) run — what
+the agent set going it may still stop or close; a line `send` types at a
+shell prompt passes when it is look-only, and any other `send` is refused.
 
 The default instructions have the agent work the task through with you
 before it writes the plan. It explores first and finds out the facts itself,
@@ -1726,15 +2057,20 @@ risks and the checks.
 When the agent answers, a card asks what to do with the plan:
 
 ```
-┌ Plan mode: carry the plan out? ──────────────┐
-│ 1. Yes, accepting edits, from a clean context│
-│ 2. Yes, accepting edits                      │
-│ 3. Yes, under the configured rules           │
-│ 4. Keep planning                             │
-└──────────────────────────────────────────────┘
+┌ Plan mode: carry the plan out? ─────────────┐
+│ 1. Yes, in auto mode, from a clean context  │
+│ 2. Yes, in auto mode                        │
+│ 3. Yes, accepting edits                     │
+│ 4. Keep planning                            │
+└─────────────────────────────────────────────┘
 ```
 
-The first three leave plan mode for edit or configured and send the request
+The first two go back to the mode you worked in before planning, `auto`
+above: the one you last sent a message in, or the one the session started
+in; the modes `Shift+Tab` only passes through on the way to plan do not
+count. From `ask`, which would ask about every step, and in a session that
+started in plan mode, they go to `configured`. The third goes to `edit`, and is left
+out when you planned from `edit`. All three leave plan mode and send the request
 named in the front matter of `system/plan.md`, so the same session goes on to
 carry the plan out; the last (or `Esc`) keeps plan mode, and whatever you
 type next refines the plan. The plan is the agent's answer in the session,
@@ -1753,10 +2089,11 @@ The session log keeps all of it: reopening the session shows the cleared
 conversation, as after a compaction, `recall` still finds what was cleared,
 and undoing the carry-out request brings it back.
 
-On Claude Code, Codex and Gemini CLI the card comes up too, without the
-clean-context row: such an agent keeps its own history, so there is nothing
-of termide's to clear. An external agent that answers to its own
-configuration has no plan mode and no card.
+On Claude Code, Codex and Gemini CLI the card comes up too. Such an agent
+keeps its own history, so the clean-context row starts a new session of it
+instead: its first message is a recap of what the clearing kept, followed by
+`clean_request:`. The other rows go on in the same session. An external agent
+that answers to its own configuration has no plan mode and no card.
 
 ### Auto mode
 
@@ -1782,7 +2119,8 @@ Some things are never left to the reviewer, and ask as in `configured`:
 
 - a call an `ask` rule covers;
 - removing the filesystem root, the home directory, or the working directory
-  or one above it (`rm -rf ~`, `rm -rf .`, `rm -rf *`);
+  or one above it (`rm -rf ~`, `rm -rf .`, `rm -rf *`), however it is
+  wrapped (`sudo rm -rf /`, `env rm -rf ~`, `find ~ -delete`);
 - everything, once the reviewer has blocked three calls in a row or twenty in
   the session: the questions come back to you, and allowing one hands the
   decisions back to the reviewer;
@@ -1792,8 +2130,10 @@ Some things are never left to the reviewer, and ask as in `configured`:
 A rule's `deny` refuses as in every mode. The broad `allow` rules — a
 whole tool (`"*" = "allow"`), a wildcard after an interpreter, a script
 runner or a wrapper (`python3*`, `npm run *`, `make*`, `env *`), an `allow`
-for `task` — are set aside, since they would let any program run past the
-reviewer; narrow ones such as `"cargo test*"` still pass without it.
+for `start_session` — are set aside, since they would let any program run past the
+reviewer; narrow ones such as `"cargo test*"` still pass without it. So a
+card in `auto` does not offer "allow always" for what such a rule would
+say: allowing it there lasts for the session.
 
 What the reviewer is told is `system/classify.md` in the configuration's
 agent directory: what to allow, what to block, and the shape of the verdict.
@@ -1816,8 +2156,8 @@ model = "haiku"         # a model of it; empty: the connection's model
 
 A connection can name its own reviewer: `reviewer` in its table (**Auto mode
 reviewer** on its settings page) is a connection whose model reviews the calls
-of sessions on it, wherever its subagents run; left empty, `[ai.auto_reviewer]`
-does. So a local connection can be reviewed by a small local model and a
+of sessions on it, wherever its subagents run — or, in the file, a table with
+a model of it too; left empty, `[ai.auto_reviewer]` does. So a local connection can be reviewed by a small local model and a
 Claude Code one by Haiku through the subscription, and switching the session's
 connection switches its reviewer with it. The choice follows a renamed
 connection, and a deleted one hands the review back to the default.
@@ -1852,22 +2192,35 @@ Items merged from the project (bold) and the global configuration are shown
 together (see [The agent directory](#the-agent-directory)).
 
 - `Enter` (or `F4`) edits: it opens a skill's `SKILL.md` or a prompt's `.md`
-  in an editor, and an agent's `AGENT.md` the same way; a session resumes —
-  focusing the panel that already shows it, or opening a new agent panel when none does.
-- `Delete` removes the item (with a confirmation); `F2` renames it (for a
-  session this sets its display name). The session confirmation names the
-  session (its display name, first prompt, or "untitled") and its id.
+  in an editor, and an agent's `AGENT.md` the same way.
+- `Delete` removes the item (with a confirmation); `F2` renames it.
 - The first two rows of Agents, Skills and Prompts create a new item — **New
   (in project)** under `.termide/ai/`, or **New (global)** under the
   configuration directory — asking for a name and opening the new file.
-  Sessions are created by running an agent, so they have no create rows.
-- Each session row shows, dim before its title, the local date and time it
-  was last worked on (`2026-10-08 14:22`), as the panel's welcome banner
-  dates its sessions.
 - An agent, skill or prompt with a description is listed as `name ·
   description` (the `description` front matter of an `AGENT.md`, a
   `SKILL.md` or a prompt); a row too long for the menu ends
   in `…`.
+
+**Sessions** lists where sessions are, not the sessions themselves: one row
+for each directory agents worked in, whatever project it belongs to or none,
+newest first. A session belongs to the directory its panel worked in, so a
+directory inside a project has a row of its own. Before the path, dim like
+the dates of the Projects menu, a row shows when the directory's newest
+session was last worked on and how many sessions it has
+(`2026-11-16 14:22  519  ~/src/app`); `✗` marks a directory that is gone.
+
+- `Enter` opens a new agent panel working in that directory; its welcome
+  banner lists the directory's sessions to resume, rename (`F2`) or delete
+  (`F8`). On a directory that is gone it asks where the directory is now,
+  and files its sessions there, with those of its subdirectories, rewriting
+  the paths they name, as moving a project carries its sessions along: agent
+  panels in saved layouts follow their sessions, and so do Claude Code's own
+  sessions of the directory. Refused while one of them
+  is open.
+- `Delete` deletes all the directory's sessions after a confirmation giving
+  their number. Sessions open in a panel stay and are reported; the
+  sessions of directories inside it are not touched.
 
 Below the sections, once an agent panel has been opened, **Show browser
 window** puts the agents' web browser on screen to watch it work (see
@@ -1923,7 +2276,9 @@ records what it shipped (in `.seeds.toml`) and keeps these files current on
 later starts: one you never edited is refreshed when the shipped version
 changes, so upgrades reach you; one you edited is left untouched, with the new
 default written beside it as `<file>.new` to compare and merge at your leisure.
-Delete a file to get the shipped version back.
+A file termide no longer ships, such as the text of a tool since removed, is
+deleted when you never edited it and left to you when you did. Delete a file
+to get the shipped version back.
 
 ### Agents
 
@@ -1959,7 +2314,7 @@ endpoint; `mode` is the permission mode the agent starts in (`ask`, `plan`,
 `edit`, `configured`, `auto` or `all`); `tools` lists the built-in tools the
 agent keeps, separated by commas (brackets around the list are fine too, and so is a
 YAML list of `- name` lines under `tools:`),
-`task` included; without it the agent has them all, and `tools: []` leaves
+`start_session` included; without it the agent has them all, and `tools: []` leaves
 none. Skills and MCP servers' tools are not governed by
 it: they come with what you configured. `max_turns` is how many model calls
 a task delegated to the agent may take before it is cut off (fifty when
@@ -1987,9 +2342,42 @@ and the session log records the switch, as it does for the **Model** chip.
 A reopened session comes back as the agent it last ran as, and a saved layout
 remembers it too.
 
+### Starting sessions
+
+An agent hands work to another session with **start_session**. Three choices
+say what that session is:
+
+| Argument | Values | What it chooses |
+|---|---|---|
+| `context` | `none` (the default), `fork` | what the session knows: the prompt alone, run by the `agent` the call names, or a copy of this conversation, run by this session's own agent on its model |
+| `reply` | `wait` (the default out of sight), `later` (the default in a panel), `none` | whether its answer is the call's result, comes later as a message of its own, or does not come back |
+| `show` | `background` (the default), `panel` | whether it runs out of sight, followed from this panel, or in an agent panel of its own |
+
+`title` names the session, and `focus`, for a fork, is what its copy keeps in
+full when it is compacted first. What does not hold together is refused with
+what to change: a session in a panel is yours to follow, so no call waits on
+it; a fork in a panel is your session from its start and reports nothing, so
+it takes `reply` `none`; a fresh session needs an `agent`, and has no
+conversation for a `focus` to compact.
+
+| `context` | `show` | What runs |
+|---|---|---|
+| `none` | `background` | a [subagent](#subagents), waited for or [in the background](#in-the-background) |
+| `none` | `panel` | a subagent shown in a panel of its own |
+| `fork` | `background` | a copy of the session run out of sight as a subagent ([forking](#forking-part-of-the-work)) |
+| `fork` | `panel` | a copy of the session in a panel of its own, yours from its start |
+
+The step reads `& Delegating to reviewer · …` for a fresh session and
+`& Forking · …` for a fork. `start_session` acts outside the conversation, so
+it asks in `ask` mode, and an answer for the session trusts that agent's
+jobs, or the forks of this session. Earlier versions had `task` and `fork`
+in its place, and `agents` where `sessions` is now: those names are unknown
+tools now — rename them in an agent's `tools` list and in permission rules —
+while the session logs that used them still show and carry on.
+
 ### Subagents
 
-Each built-in-loop agent gets a `task` tool that hands a self-contained job
+`start_session` with `context` `none` hands a self-contained job
 to another agent — or to a fresh copy of itself, so a lone `default` agent
 delegates too. The delegate runs its
 own loop to the end — its own prompt, its own tools, its own model — and its
@@ -2007,12 +2395,10 @@ in the panel that delegated the task, on the usual permission card headed
 decides those calls first, as for the panel's own agent. Delegates working
 side by side ask in turn: one card at a time, the next once it is
 answered. What you grant a delegate for the session holds for its task
-alone, not for the panel's agent, and "always" is not offered it. With no
-one to ask — a `termide --prompt` run — anything that would ask is refused
-with a reason the delegate reads. External agents (those with a `command`)
+alone, not for the panel's agent, and "always" is not offered it. External agents (those with a `command`)
 are delegates too: one runs its own program for the task, with its own
 tools, as it does in a panel, and its permission requests reach you the same
-way. A subagent gets no `task` tool of its own, so delegation does not nest. An agent whose `tools` list leaves out `task`
+way. A subagent gets no `start_session` of its own, so delegation does not nest; nor does a `termide --prompt` run, which delegates nothing. An agent whose `tools` list leaves out `start_session`
 cannot delegate. Besides its own tools, a built-in-loop delegate gets those of the MCP
 servers connected when its task starts — like the panel's agent, whatever
 its `tools` list says; a server still connecting then is left out of that
@@ -2021,7 +2407,7 @@ model calls (the delegate's `max_turns` changes that), and one that fails report
 A limit is not among those failures: a delegate stopped by one that passes on
 its own — a usage limit, a rate limit, an outage — answers nothing and is
 **parked**. Its own session stays where it stopped, marked `⏸`, and the panel
-that delegated it holds a row for it (`⏸ Parked at a limit · methodical 21:50 …✕`),
+that delegated it holds a row for it (`↻ Parked at a limit · methodical 21:50 …✕`),
 naming when it goes again. It goes again by itself at the reset the limit
 named, or after a wait that doubles with each try when none was stated — and
 **at once when the panel moves to another connection**, which is how a spent
@@ -2075,12 +2461,14 @@ following the task goes back to the delegating panel: neither stops the task, an
 back to the delegating panel. Once the task is over, the view shows it as it
 ended, to read, with **In a panel** and **Close** alone; in a panel — or once moved into one — its
 session opens as any other, to go on talking to. A task taken over in the
-view moves into a panel at once. `o` on a finished `task` block opens its
+view moves into a panel at once. `o` on a finished `start_session` block opens its
 session in a panel.
 
 A delegate runs on the connection the session's connection names under
-**Subagents** on its settings page (`subagents` in the file), or on the
-session's own when it names none. On a connection termide talks to a model on,
+**Subagents** on its settings page (`subagents` in the file), else on the one
+`[ai.subagents]` names (**Subagents** on the AI tab), or on the session's own
+when neither names one; a model named with it runs in place of the
+connection's. On a connection termide talks to a model on,
 it runs termide's own loop, on that connection's model; the `model` its
 `AGENT.md` names applies on the session's connection, whose endpoint the id is
 for. On a Claude Code connection it is a copy of Claude Code: a session of its
@@ -2098,8 +2486,8 @@ to their own connection.
 
 #### In the background
 
-A `task` call with `background` does not wait: the task runs out of sight
-as a delegate the call waits for does, and the call returns at once. The delegating agent carries on, and when the task is
+A `start_session` call with `reply` `later` does not wait: the task runs out
+of sight as a delegate the call waits for does, and the call returns at once. The delegating agent carries on, and when the task is
 over its answer reaches the session that handed it over, wherever it is
 open by then, as a message of the delegate's, a step
 reading `& Receiving reply from <delegate> · …`, the way an answer to
@@ -2107,7 +2495,7 @@ reading `& Receiving reply from <delegate> · …`, the way an answer to
 at its next step. Several background tasks can run at once. With no block
 running for it, each has a row above the delegating panel's input
 (`& Delegating to · agent  task`, what it did last and its time) with a `✕`
-that stops it, after a confirmation, as a waited-for task's row has; a click elsewhere on the row, or `o` on the `task` block,
+that stops it, after a confirmation, as a waited-for task's row has; a click elsewhere on the row, or `o` on the `start_session` block,
 shows a view of it, as for any delegate (above). The delegating agent can
 stop the task itself, without asking you, once it no longer needs it — see
 [What the agent set going](#what-the-agent-set-going). Its permission
@@ -2121,14 +2509,28 @@ run: a new session, another one opened, a switch of model or agent wait for
 them, with a notice saying how many still run. Each answer counts among the messages agents pass one another
 without you, so a chain of background tasks is cut off as such messages
 are. Only an agent in a panel can hand a task over in the background: a
-headless run has nowhere to take the answer.
+headless run has nowhere to take the answer. With `reply` `none` the task
+runs the same way and nothing comes back: no turn is started, and its
+session keeps what it did, carried on as any delegate's if termide closes
+first.
+
+A `start_session` call with `show` `panel` hands the task over in the
+background and shows it in an agent panel of its own beside the others, as if you had moved its
+view into one (`F9`): the focus stays where it was, the panel follows the
+task while it runs, and once the task is over it holds the delegate's
+session, to go on talking to. Its answer still reaches the delegating agent,
+unless the call said `reply` `none`.
+It is how you start an agent with a clean context and a prompt of the
+agent's writing, then work with it yourself: ask the agent for a fresh
+agent in a panel. A fork does the same with the conversation so far; a
+fresh session in a panel starts from the prompt alone.
 
 #### What the agent set going
 
 An agent can set work going that runs on while it does something else: tasks
 it hands over in the background, those of them parked at a limit, and a
 delegate or a command it was waiting for when you wrote to it. A message you
-type while the panel's agent waits on a `task` call does not wait for the
+type while the panel's agent waits on a `start_session` call does not wait for the
 task to end: the task moves to the background — the call returns saying so,
 with the task's id, the task gets a row above the input as one handed over
 in the background has, and its answer comes later as a message — so the
@@ -2141,15 +2543,40 @@ the id too), what it is and how long it has run (`& Listing background
 work`), and with `stop` set to an id stops that one (`& Stopping <id>`): a
 task stops, a parked one is given up, a call is cancelled, and no answer
 comes from it afterwards. It asks you nothing in any mode, since it touches
-only the agent's own work; a `/goal` or `/loop` is yours and is not listed.
-The tool comes with `task`: an agent whose `tools` list leaves `task` out
+only the agent's own work. The panel's `/loop` is listed too, under the id
+`loop`, so the agent can end one whose purpose is served — the CI run went
+green — rather than leave it running to its cap; stopping it ends it as
+`/loop stop` would, and a notice says the agent stopped it. A `/goal` is
+yours and is not listed: its judge ends it. Terminal sessions — a
+`shell` call with `background` among them — are not jobs: `terminals` lists
+and closes them.
+The tool comes with `start_session`: an agent whose `tools` list leaves `start_session` out
 gets `jobs` only by naming it. Subagents have neither.
+
+#### What runs beside the conversation
+
+| Work | Set going by | Its row above the input | Stopped by | What comes back | Bounded by |
+|---|---|---|---|---|---|
+| A subagent waited for | the agent's `start_session`, a fork run out of sight among them | `& Delegating to · agent` | `✕`, `Esc` | its answer, as the call's result | 50 model calls (`max_turns`) |
+| A task in the background | `start_session` with `reply` `later` or `none`, or `show` `panel` (shown in a panel of its own), or a message typed while a task was waited for | the same; `· paused` while the panel pauses | `✕`, `jobs`, `Esc`, closing the panel | its answer, later, as a message; nothing with `reply` `none` | the messages agents pass without you (`max_agent_messages`) |
+| A parked task | a limit that passes on its own | `↻ Parked at a limit · agent 21:50` | `✕`, `jobs` (both give it up) | its answer once it goes again and ends | six tries |
+| A task left unfinished | termide closing while it ran | `& Delegating to · agent · left unfinished` | its session's carry-on card | its answer once carried on | — |
+| A call moved to the background | an external agent, to take a message typed while it ran | `$ Running  cargo test` | `✕`, `jobs`, `Esc` | its result, to the agent, which goes on by itself | — |
+| A terminal | `shell` with `session` or `background` | `$ Terminal · name` | `✕`, `terminals close` | what it printed, when the agent reads it | 2 MiB in memory, 256 MiB of log |
+| A `/goal` | you | `◎ Heading for the goal` | `✕`, `/goal stop`, `Esc` | the judge's verdict | the judge; it pauses when the agent only talks |
+| A `/loop` | you | `↺ Repeating every 5m · 3/100` | `✕`, `/loop stop`, `Esc`, `jobs` | each run, in the transcript | 100 runs; with `until:`, the judge |
+| A fork in a panel | `start_session` with `context` `fork` and `show` `panel` | none: a panel of its own | closing its panel | nothing | the messages agents pass without you (`max_agent_messages`) |
+| A message to another panel | the agent's `send_message` | none | — | an answer, as a message, when one is asked | the messages agents pass without you (`max_agent_messages`) |
+
+`⏸` in the session lists means only a session left with work to carry on —
+the parked task's own session among them; in the strip, `‖` is the panel's
+pause and `↻` a wait for a limit, the panel's own or a parked task's.
 
 ### Talking to other panels
 
 The panel's own agent, and Claude Code on termide's tools, can write to the
 agents of the other agent panels open in the project, on screen or in the
-background. **agents** lists the sessions open in them — each one's id, its
+background. **sessions** lists the sessions open in them — each one's id, its
 agent, what it is doing (free, idle, working, waiting for you, following
 another agent's task), where it works and the panel it is open in — and
 **send_message** sends one of them a message: `info` to tell it something,
@@ -2175,12 +2602,19 @@ work so far and has nothing to answer from. Every exchange with another
 agent opens with `&` in the transcript, the verb saying which way it goes:
 `& Delegating to …` for a task, `& Asking session 1a2b3c4d · …`,
 `& Replying to session 5e6f7a8b · …` and `& Telling session 1a2b3c4d · …`
-for a message sent, `& Listing agent panels` for `agents`. `send_message` acts outside the
+for a message sent, `& Listing agent sessions` for `sessions`. `send_message` acts outside the
 panel, so it asks as such tools do: in `ask` mode you confirm each message,
-in plan mode none goes; `agents` only reads. Agents may pass ten messages to
-one another without you; the next is refused and the agent told to finish
-and tell you where things stand, and anything you write starts the count
-again. Codex and Gemini CLI, on tools of their own, do not have these two.
+seeing whom it goes to and all it says, and no answer outlasts it — what it
+asks for is in its text, which no rule reads; in plan mode none goes; `sessions` only reads. Agents may pass ten messages to
+one another without you — `max_agent_messages` under `[ai]`, also on the
+settings window's AI page, sets how many, `0` for no limit, and open panels
+take a change at once. Before the next, the agent asks you on a card whether
+to allow as many more: allowing counts as a message of yours and starts the
+count again; stopping, dismissing the card or an answer of your own refuses
+the message, and the agent is told to finish and tell you where things
+stand. With no one to ask, the message is refused. Anything you write starts
+the count again too. Codex and Gemini CLI, on tools of their own, do not
+have these two.
 
 Agents in different panels may work on the same files. So that one does not
 undo another's change unseen, termide notes which panel read and changed
@@ -2189,6 +2623,56 @@ after this one last read it — or that this one never read — is refused, and
 the agent is told to read the file again first. A delegate's reads and
 changes count as its parent panel's. Changes made outside the agents' tools
 (a `shell` command, your editor) are not tracked.
+
+### Forking part of the work
+
+A long session sometimes reaches work that should go on apart from it — a
+side task to finish with you, a second line of work beside the first, a
+question best answered by something that knows the whole story.
+`start_session` with `context` `fork` hands it over to a copy of the agent's
+session, which takes the part of the work the agent wrote for it as its
+first request. With `show` `panel` the copy opens in a new agent panel, as
+`F5` would (`& Forking · …` in this panel, `& Taking over from …` in the new
+one); out of sight, it runs as a [subagent](#subagents) does. With a `focus`, the copy is compacted on it first, as
+`/fork <focus>` does, so that it starts with what bears on its part rather
+than the whole history; without one it keeps the whole conversation. The
+copy is a session of the same agent, on the same model. An external agent's
+copy branches off the agent's session when it can (see `/fork` in
+[Using the panel](#using-the-panel)); the call then returns once it
+has, so the
+copy holds the conversation up to that call. It is named after its
+own part of the work rather than after the session it came from: the `title`
+the agent gave it, or else the first line of that request, cut short — with a
+counter only when another session already has the name — and that name is
+its panel's title, so several forks of one session are told apart at a glance.
+
+Unlike a [subagent](#subagents), a fork in a panel is yours from the start: a session
+like any other, on the panel's usual rules, with its own `start_session`, and with no
+limit on its model calls. It reports nothing back — the agent that forked is
+told the new session's id and goes on with the rest — and its panel stays
+until you close it; closing the panel that forked does not touch it. The
+agents can still reach one another with `send_message`. The copy is made in
+the middle of the run that forked it: in it, the call is answered as
+the one that made the copy, and any other call of the same reply as not run
+there, so the copy opens at rest rather than as a run to carry on. The new
+panel takes its place in the layout as any new panel does.
+
+A fork into a panel changes the layout and starts work, so it asks in `ask`
+mode and is refused in plan mode. Its first request counts among the
+messages agents pass one another without you, so a chain of forks is cut off
+as a chain of messages is.
+
+A fork run out of sight is a subagent that starts from the conversation
+rather than a prompt alone: it runs termide's loop on the session's own
+model, whatever **Subagents** names for its connection, so what the provider
+cached of the conversation serves it too, and with a `focus` it is compacted
+on it before it starts. Its answer comes as `reply` says — the call's
+result, a message later, or nothing — and it is followed, paused, stopped,
+held to plan mode and carried on as any delegate is, from its row above the
+input and with `jobs`. Its session is the copy, listed with `&` among the
+delegates' sessions. A session on an external agent or a CLI connection
+runs on a program of its own that termide cannot run out of sight, so it
+forks into a panel only.
 
 ### External agents
 
@@ -2267,7 +2751,8 @@ switch back to the agent, continues that session through ACP's
 `session/resume` or `session/load` when the agent offers either (Claude Code
 does), and the agent knows the whole conversation, its tool calls included.
 When it cannot — the agent offers neither or has lost the session, the
-session was forked, moved to another directory, compacted or rewound since,
+session is a fork that could not branch off the agent's session, was moved
+to another directory, compacted or rewound since,
 or it began with another agent — the agent opens a new session and its first
 request is preceded by the conversation. When the agent's context window is
 known, it gets the whole conversation as a record — the requests, the
@@ -2393,10 +2878,13 @@ prompt while the mode is on, and `request:` in its front matter is the
 message sent when you accept the plan; `clean_request:`, the one sent when
 you accept it from a clean context (without it, `request:` serves). Reword the body to change what a plan
 must contain, or the request to change how the agent is told to go ahead.
-Claude Code takes its system prompt once, when its session starts, so a
-switch of plan mode after that reaches it as a note before your next
-message, which the session log leaves out: the body when the mode comes on,
-`leave:` when it goes off.
+Claude Code takes its system prompt once, when its session starts, so the
+body never goes into it, where it would outlast the mode. Instead it reaches
+Claude Code as a note before your next message, which the session log leaves
+out: the body on the first message in plan mode, `leave:` on the first after
+the mode goes off. Both are sent again after Claude Code compacts its
+context, and `leave:` when a session of its from a conversation that was in
+plan mode is resumed.
 
 `/goal <what to achieve>` uses `goal.md`: the agent works toward the goal, and
 after each turn a judge — a separate, read-only model call — decides whether it
@@ -2426,12 +2914,31 @@ while it goes on (`◎ Heading for the goal …` with how long it has run, and t
 check while it runs; a click on `✕` stops it, elsewhere on the row brings its
 latest run into view), and a bare `/goal` reports it and its turn count.
 `/goal stop`, `Esc`, or stopping the run ends it. Reword `goal.md` to change how
-strictly the goal is judged.
+strictly the goal is judged. The judge runs on the session's model unless
+`[ai.goal_judge]` (**Goal judge** on the AI tab) names another — a stronger one
+to judge strictly, say.
 
 ```
 /goal get the test suite green    work until the judge agrees it is done
 /goal                             show the active goal and its turn
 /goal stop                        end the active goal
+```
+
+`/loop` takes the same judge for its stop condition. `/loop [interval]
+<prompt> until: <condition>` — the last `until:` that opens a word, with
+something after it; a plain "until" stays in the prompt — has the judge check
+the condition after each run, against the session as it stands. `DONE` ends
+the loop with a "loop's condition met" notice and the reason; `IMPOSSIBLE`
+ends it with a warning; `CONTINUE` and `WAITING` — what a loop waits on anyway
+— let the next run go as scheduled, and so does a failed check, which is not
+tried again until the next run ends. The condition shows in a bare `/loop` and
+the state strip shows the check while it runs. The judge is `goal.md` with the
+condition as the goal, on the model `[ai.goal_judge]` names. The agent can
+also end the loop itself: **jobs** lists it under the id `loop`, and stopping
+it ends it as `/loop stop` would, with a notice that the agent stopped it.
+
+```
+/loop 5m check CI until: the run on main is green
 ```
 
 `/handoff` uses `handoff.md`: a read-only model call distils the transcript into
@@ -2443,15 +2950,33 @@ matter. When the brief is ready a card offers to **save it to `HANDOFF.md`** in
 the panel's directory (where another agent, even an external one that reads
 files, can pick it up — add it to `.gitignore`) or to **start a new session
 from it**, seeding the fresh session with the brief. Reword `handoff.md` to
-change what a brief contains.
+change what a brief contains. The brief is written by the session's model
+unless `[ai.handoff]` (**Handoff brief** on the AI tab) names another.
 
 `loop.md` is what the built-in agent tells a model that went round in
 circles. The agent watches the reasoning and the answer as they stream; once
-most recent sentences restate ones already said several times, it cuts the
+most recent sentences restate ones already said several times, or the last
+2000 bytes repeat one short piece over and over ("PR PR PR …"), it cuts the
 call, keeps the reasoning up to where the circling began, and sends `loop.md`
 with `{{thoughts}}` replaced by the points the model kept going back to; the
 next call is made without reasoning. A second loop stops the run, and an
 active `/goal` with it, and the panel lists those points for you to decide.
+
+Some servers hold a tool call back until it is complete, so a model stuck
+inside one shows nothing until the output limit ends the call. A reply that
+ends at the limit with no answer and no tool call is treated the same way:
+the panel warns, the model is told that nothing came of it and asked for a
+smaller step, and a second such reply (or a loop) stops the run. When the
+reasoning is what used the limit up (about as many bytes of it as the reply
+spent tokens), the model is told to act on what it knows and the next call is
+made without reasoning, as after a loop.
+
+A server may fail to parse a tool call the model wrote — broken JSON,
+arguments cut off — and end the reply with an error, as oMLX does
+(`unrecoverable tool call`). The agent then runs none of that reply's calls,
+the panel warns, the model is told its call could not be parsed and asked to
+write it again; a second such reply in the same step stops the run with the
+error.
 
 [Recall](#recall)'s solver uses `recall.md`: the system prompt of the call that
 answers from the search results, with the question line in its front matter
@@ -2462,14 +2987,15 @@ to change how the answer is drawn or cited.
 
 What the model is told about each built-in tool is a file too:
 `tools/<name>.md` for `read`, `edit`, `write`, `shell`, `question`,
-`suggest_command`, `task`, `skill`, `fetch`, `web_search`, `recall`, `agents`,
-`send_message`, `debug`, `jobs` and `terminals`, seeded
+`suggest_command`, `suggest_goal`, `suggest_loop`, `start_session`, `skill`,
+`fetch`, `web_search`, `recall`, `sessions`, `send_message`, `debug`, `jobs`,
+`checklist` and `terminals`, seeded
 and kept current like the `system/` files, and read from the configuration
 level only. The body is the description the model sees with the tool;
 `snippet:` in the front matter is its line in the system prompt's tool list
 (leave it out to keep the tool off the list, still callable), and
 `guideline.1:`, `guideline.2:`, … are rules added to the prompt's guidelines,
-in their order. In `task.md`, `{{agents}}` is where the agents it can delegate
+in their order. In `start_session.md`, `{{agents}}` is where the agents it can delegate
 to are listed. Reword a file to change how the agent uses that tool; the tool
 itself, its arguments and what it returns stay the same. An edit reaches a
 panel the next time it takes up its agent (a new panel, a switch of agent or of
@@ -2692,7 +3218,7 @@ project brings that waits so, `/trust <name>` (or a tick on its heading in
 the toolset list) approves it and connects it. The approval is for the launch as
 it is now — command, arguments, environment, working directory, or URL,
 headers and OAuth client — and is kept in termide's data directory under the
-project (`trust/<project path>/approved.toml`), never in the project. If the
+project (`projects/<name>-<hash>/trust.toml`), never in the project. If the
 repository changes any of it, it waits again. The approval is also bound to
 what you were shown: `/trust <name>` and the tick approve the launch of the
 last notice or of the heading beside the box, and if the file says something
@@ -2703,7 +3229,7 @@ An MCP tool asks for permission like a command: it runs in `all`, goes to
 the reviewer in `auto`, and asks elsewhere unless a rule covers it in
 `configured`. In `plan` the configured rules count in full for it, and a
 tool its server marks `readOnlyHint` runs without asking (see
-[Plan mode](#plan-mode)). "Allow
+[Plan mode](#plan-mode)). The card shows all the arguments of the call. "Allow
 always" writes a rule for the tool name:
 
 ```toml
@@ -2716,7 +3242,8 @@ always" writes a rule for the tool name:
 A hook is a program Termide runs around a tool call, declared in
 `hooks.toml` at any of the three levels (same merging as MCP servers). It
 gets the event as JSON on standard input and answers with JSON on standard
-output, the shape Claude Code, Gemini CLI and Cursor share:
+output, and understands the fields of Claude Code's `PreToolUse` and
+`PostToolUse` hooks too (see below):
 
 ```toml
 [no-force-push]
@@ -2728,15 +3255,33 @@ timeout_secs = 30
 
 Before a call the input is `{"event","hook","cwd","tool","arguments"}`. The
 program may print `{"decision": "block", "reason": "…"}` to skip the call
-(the reason goes to the model), `{"decision": "allow"}` to run it without a
-permission prompt, or `{"arguments": {…}}` to run it with other arguments;
+(the reason goes to the model), `{"decision": "allow"}` to run it without the
+mode's permission prompt (your `deny` rules still refuse it, and an `ask`
+rule or an edit under `.git` still asks, as in Claude Code), or `{"arguments": {…}}` to run it with other arguments;
 no decision, or `"ask"`, leaves the permission rules to decide. Exiting with
 code 2 blocks too, with standard error as the reason. After a call the input
 also carries `"result": {"text", "is_error"}`, and `{"text": "…"}` rewrites
 what the model sees; exit code 2 turns the result into an error with
 standard error as its text. Hooks run in name order before the permission
 rules; a hook that fails in any other way, or exceeds its timeout, is logged
-and ignored, so a broken hook never stops the agent.
+and ignored, so a broken hook never stops the agent. A hook runs in a process
+group of its own, killed at its timeout, or half a second after the hook exits
+if something it left running still holds its output. Arguments a hook
+rewrites go back through plan mode and the tools switched off in the
+session, so a rewrite gets no call past them. Hooks run around the calls of
+the panel's subagents and of `termide --prompt` too.
+
+Claude Code's names come alongside Termide's own. The input also carries
+`hook_event_name` (`PreToolUse` or `PostToolUse`), `tool_name`, `tool_input`,
+`tool_use_id` and, after a call, `tool_response` (`{"text", "is_error"}`).
+Before a call the answer may be
+`{"hookSpecificOutput": {"permissionDecision": "deny", "permissionDecisionReason": "…"}}`
+(likewise `"allow"`; `"ask"` and `"defer"` leave the rules to decide), with
+`"updatedInput": {…}` for other arguments; the older top-level `"approve"`
+means `"allow"`. After a call, `{"decision": "block", "reason": "…"}` turns the
+result into an error with the reason as its text, and
+`{"hookSpecificOutput": {"updatedToolOutput": "…"}}` rewrites it. The tool
+names are Termide's (`shell`, `edit`, …), not Claude Code's.
 
 A project's hook waits for approval as a project's MCP server does: the panel
 says so when it opens, it does not run until `/trust <name>`, and the approval
@@ -2781,7 +3326,10 @@ template, the default agent's `AGENT.md`, itself. Files over 32 KiB are skipped.
 
 Every session is written to a log in JSON Lines, one file per session, under
 `ai/sessions/<path of the panel's directory>/` in the Termide configuration
-directory, beside the agents. The log records the model and the agent the
+directory, beside the agents. Next to the logs, `summaries.json` keeps what
+the session lists show of each (title, date, the `⏸` mark), so listing
+reads only the logs changed since; it is a cache, safe to delete, and is
+written again. The log records the model and the agent the
 session started with and every switch, so a reopened session continues on
 the model and as the agent it last used. When a session approaches the
 model's context window, the agent replaces the older part with a summary it
@@ -2801,8 +3349,8 @@ the panel is left out of the layout.
 
 `termide --prompt "<prompt>"` runs one agent task without opening the UI and
 prints the answer to stdout, then exits. It is the panel's agent — the same
-`ai` directory, agents, tools and permission rules — driven headless, for
-scripts, pipelines and CI.
+`ai` directory, agents and permission rules, and the tools that need no panel
+— driven headless, for scripts, pipelines and CI.
 
 ```
 termide --prompt "summarise what changed in src/main.rs"
@@ -2820,12 +3368,23 @@ prints one JSON object at the end with the answer, the token usage, the tool
 calls the run made and its status. `--output stream-json` instead prints one
 JSON object per line as the run unfolds — a `tool_use` and `tool_result` for
 each tool, a `message` for each answer, and a final `result` line carrying the
-same fields as `json` — for a caller that follows a long run live.
+same fields as `json` — for a caller that follows a long run live. Each line
+has `elapsed_ms`, the time since the run began, and a `tool_result` has the
+tool's `output`, its first 2000 characters. The model's reasoning comes as
+`thinking` lines while it is written, in whole lines of about 4000
+characters, so a run killed mid-call still leaves it in the log, and a call's arguments past 4000 characters come
+the same way as `tool_input` lines; a call cut
+for going round in circles adds a `loop` line with the `thoughts` it kept
+returning to and whether it is `retrying`, and a reply that ends at the
+output limit with nothing in it adds a `cut_off` line, and one whose tool call the
+server could not parse a `malformed_call` line. `usage` counts the last answer's
+tokens, `usage_total` the whole run's.
 
 ```
 termide --prompt "count the TODOs in src" --output json
 # {"ok":true,"answer":"7","stop_reason":"stop","model":"…","provider":"…",
 #  "usage":{"input":…,"output":…,"cache_read":…,"cache_write":…},
+#  "usage_total":{…},"elapsed_ms":…,
 #  "tools":[{"name":"shell","subject":"rg -c TODO src","error":false}],"error":null}
 ```
 
@@ -2834,9 +3393,24 @@ what the rules and the mode already allow: anything that would ask is refused
 with a reason the model reads. In the default `auto` mode the reviewer decides
 what the rules leave open, and a call it cannot decide is refused; in
 `configured`, add `allow` rules for the exact commands and paths the task
-needs, or set `mode = "all"` for unattended work. Plan mode has no meaning
-without the panel and is treated as `auto`, and an external (`command`) agent cannot be run this
-way.
+needs, or set `mode = "all"` for unattended work. In plan mode the agent only
+looks and everything else is refused; its plan is the answer, with no one to
+accept it and have it carried out. There are no terminal sessions either:
+`shell` runs each command on its own, without `session` and `background`, and
+`terminals` is not offered; nor is `checklist`, which has no panel to show it.
+The tools that need a panel or someone to answer are left out too:
+`question`, the `suggest_*` tools, `start_session`, `sessions`,
+`send_message`, `jobs` and `debug`. A headless run hands no work to another
+session.
+
+On a CLI-agent connection (`claude_code`, `codex`, `gemini_cli`), or with an
+agent whose `AGENT.md` names a `command`, the task runs in that agent's own
+loop over ACP, as it would in a panel: Claude Code takes termide's prompt and
+tools in place of its own, signed in with its own login, and the connection's
+`model` (for a `command` agent, the `model` its `AGENT.md` names) is picked
+before the task goes out. The output is the same, with
+`provider` `acp` in the result. The agent's own permission requests that the
+rules leave open are refused like everything else.
 
 `termide --recall "<query>"` runs the [recall](#recall) search without the UI
 and prints the results — the text the agent would read — or, with

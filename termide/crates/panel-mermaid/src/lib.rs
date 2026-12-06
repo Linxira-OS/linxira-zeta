@@ -10,7 +10,6 @@
 //! the diagram source to a chosen `.mmd` file. The canvas scrolls in two
 //! dimensions.
 
-use std::any::Any;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
@@ -23,6 +22,7 @@ use termide_core::{
 };
 use termide_mermaid::parser::{self, DiagramKind};
 use termide_ui::ScrollBar;
+use unicode_width::{UnicodeWidthChar, UnicodeWidthStr};
 
 /// Mermaid diagram viewer.
 pub struct MermaidPanel {
@@ -50,7 +50,10 @@ pub struct MermaidPanel {
     colors: ThemeColors,
     is_light: bool,
     hotkeys: HotkeyTable,
-    last_config_ptr: usize,
+    /// The config the hotkeys were last built from.
+    last_config: termide_core::SeenArc<Config>,
+    /// Events of a command, which cannot return them: delivered on `tick`.
+    pending: Vec<PanelEvent>,
 }
 
 impl MermaidPanel {
@@ -72,7 +75,8 @@ impl MermaidPanel {
             colors: ThemeColors::default(),
             is_light: false,
             hotkeys: HotkeyTable::default(),
-            last_config_ptr: 0,
+            last_config: termide_core::SeenArc::default(),
+            pending: Vec::new(),
         };
         panel.set_file(path);
         Ok(panel)
@@ -118,17 +122,18 @@ impl MermaidPanel {
         self.canvas_width = self
             .canvas
             .iter()
-            .map(|l| l.chars().count())
+            .map(|l| UnicodeWidthStr::width(l.as_str()))
             .max()
             .unwrap_or(0);
     }
 
     /// Source view with a one-line note for kinds without a layout yet.
     fn placeholder(&self) -> Vec<String> {
+        let t = termide_i18n::t();
         let note = match self.kind {
-            DiagramKind::Flowchart => "Flowchart layout is not implemented yet — showing source:",
-            DiagramKind::Other => "This diagram kind is not rendered yet — showing source:",
-            _ => "Not a recognized Mermaid diagram — showing source:",
+            DiagramKind::Flowchart => t.mermaid_flowchart_not_laid_out(),
+            DiagramKind::Other => t.mermaid_kind_not_rendered(),
+            _ => t.mermaid_not_recognized(),
         };
         let mut out = vec![note.to_string(), String::new()];
         out.extend(self.source.lines().map(|l| l.to_string()));
@@ -235,8 +240,18 @@ impl Panel for MermaidPanel {
         "mermaid"
     }
 
+    fn tick(&mut self) -> Vec<PanelEvent> {
+        std::mem::take(&mut self.pending)
+    }
+
     fn handle_command(&mut self, cmd: PanelCommand<'_>) -> CommandResult {
         match cmd {
+            // The global copy key, whatever it is bound to: the diagram.
+            PanelCommand::Copy => {
+                let events = self.copy_to_clipboard();
+                self.pending.extend(events);
+                CommandResult::Handled(true)
+            }
             PanelCommand::GetScrollBars => CommandResult::ScrollBars(self.scrollbars),
             PanelCommand::SetScrollOffset { axis, offset } => {
                 match axis {
@@ -265,9 +280,7 @@ impl Panel for MermaidPanel {
         self.colors = ThemeColors::from(theme);
         self.is_light = theme.is_light_theme();
 
-        let ptr = Arc::as_ptr(config) as usize;
-        if self.last_config_ptr != ptr {
-            self.last_config_ptr = ptr;
+        if self.last_config.changed(config) {
             let mut t = HotkeyTable::new();
             t.insert("toggle_view", &config.viewer.keybindings.toggle_view);
             self.hotkeys = t;
@@ -283,7 +296,7 @@ impl Panel for MermaidPanel {
 
         if let Some(err) = &self.error {
             let msg = ratatui::text::Line::styled(
-                format!(" Cannot open: {err}"),
+                format!(" {}", termide_i18n::t().open_failed_fmt(err)),
                 Style::default().fg(self.colors.error),
             );
             buf.set_line(area.x, area.y, &msg, area.width);
@@ -309,7 +322,7 @@ impl Panel for MermaidPanel {
             } else {
                 note_style
             };
-            let visible: String = line.chars().skip(self.scroll_x).take(text_w).collect();
+            let visible = visible_columns(line, self.scroll_x, text_w);
             let l = ratatui::text::Line::styled(visible, style);
             buf.set_line(area.x, area.y + i as u16, &l, text_w as u16);
         }
@@ -351,10 +364,9 @@ impl Panel for MermaidPanel {
         if self.hotkeys.matches("toggle_view", &key) {
             return vec![PanelEvent::SwapActiveToText(self.file_path.clone())];
         }
-        // Copy the whole diagram: `y` (yank) or Ctrl+C.
-        if matches!(key.code, KeyCode::Char('y'))
-            || (key.code == KeyCode::Char('c') && key.modifiers.contains(KeyModifiers::CONTROL))
-        {
+        // Copy the whole diagram: `y` (yank) here, the global copy key as
+        // `PanelCommand::Copy`.
+        if matches!(key.code, KeyCode::Char('y')) {
             return self.copy_to_clipboard();
         }
         // Ctrl+S: export the diagram source to a chosen file (Save As).
@@ -407,19 +419,24 @@ impl Panel for MermaidPanel {
     }
 
     fn status_segments(&self) -> Vec<StatusSegment> {
+        let t = termide_i18n::t();
         if self.error.is_some() {
             return vec![];
         }
         let sep = || StatusSegment::new(" │ ", SegmentKind::Label);
         vec![
             StatusSegment::new(" ", SegmentKind::Label),
-            StatusSegment::new("View: ", SegmentKind::Label),
-            StatusSegment::new("Rendered", SegmentKind::Value),
+            StatusSegment::new(format!("{} ", t.status_view()), SegmentKind::Label),
+            StatusSegment::new(t.status_view_rendered(), SegmentKind::Value),
             sep(),
-            StatusSegment::clickable("Edit: ", SegmentKind::Label, "edit_source"),
-            StatusSegment::clickable("No", SegmentKind::Active, "edit_source"),
+            StatusSegment::clickable(
+                format!("{} ", t.status_edit()),
+                SegmentKind::Label,
+                "edit_source",
+            ),
+            StatusSegment::clickable(t.ui_no(), SegmentKind::Active, "edit_source"),
             sep(),
-            StatusSegment::new("Type: ", SegmentKind::Label),
+            StatusSegment::new(format!("{} ", t.status_type()), SegmentKind::Label),
             StatusSegment::new(self.type_label(), SegmentKind::Value),
         ]
     }
@@ -456,22 +473,50 @@ impl Panel for MermaidPanel {
         })
     }
 
-    fn as_any(&self) -> &dyn Any {
-        self
-    }
-
-    fn as_any_mut(&mut self) -> &mut dyn Any {
-        self
-    }
-
     fn get_working_directory(&self) -> Option<PathBuf> {
         self.file_path.parent().map(|p| p.to_path_buf())
     }
 }
 
+/// The part of `line` from display column `skip` that fits in `width`
+/// columns; a double-width character cut by either edge becomes a space.
+fn visible_columns(line: &str, skip: usize, width: usize) -> String {
+    let end = skip + width;
+    let mut out = String::new();
+    let mut col = 0;
+    for ch in line.chars() {
+        let w = ch.width().unwrap_or(0);
+        let next = col + w;
+        if next > end {
+            if col < end {
+                out.push(' ');
+            }
+            break;
+        }
+        if col >= skip {
+            out.push(ch);
+        } else if next > skip {
+            out.push(' ');
+        }
+        col = next;
+    }
+    out
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn horizontal_scroll_counts_display_columns() {
+        assert_eq!(visible_columns("日本語ab", 2, 4), "本語");
+        assert_eq!(visible_columns("日本語ab", 1, 4), " 本 ");
+        assert_eq!(visible_columns("日本語ab", 6, 4), "ab");
+        // An unrecognised source is shown as is: its widest line is 240
+        // columns of 120 characters.
+        let p = panel_from(&"日本語".repeat(40));
+        assert_eq!(p.canvas_width, 240);
+    }
 
     fn panel_from(src: &str) -> MermaidPanel {
         let mut p = MermaidPanel {
@@ -490,7 +535,8 @@ mod tests {
             colors: ThemeColors::default(),
             is_light: false,
             hotkeys: HotkeyTable::default(),
-            last_config_ptr: 0,
+            last_config: termide_core::SeenArc::default(),
+            pending: Vec::new(),
         };
         p.rebuild();
         p
