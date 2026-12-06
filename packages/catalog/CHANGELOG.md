@@ -1,14 +1,10 @@
 ## [Unreleased]
 
+## [1.5.23] - 2026-12-06
+
 ### Changed
 
 - Provider discovery now copies reasoning-effort support only from same-provider references and carries the Codex fallback-callback compatibility rule.
-
-## [1.5.22] - 2026-12-05
-
-### Changed
-
-- Kept package metadata and runtime contracts aligned with the Zetacode 1.5.22 release.
 
 ## [19.3.0] - 2026-11-28
 
@@ -72,6 +68,12 @@
 ### Changed
 
 - Version 1.5.18 lockstep release; no package-specific source change.
+
+## [1.5.22] - 2026-12-05
+
+### Changed
+
+- Kept package metadata and runtime contracts aligned with the Zetacode 1.5.22 release.
 
 ## [1.5.21] - 2026-12-03
 

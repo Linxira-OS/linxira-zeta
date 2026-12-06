@@ -1,5 +1,7 @@
 ## [Unreleased]
 
+## [1.5.23] - 2026-12-06
+
 ### Added
 
 - Composer attachment chips appear as soon as an image paste starts, show loading progress, and keep input responsive while large images or OSC 5522 transfers finish; submitting waits for the image.
@@ -11,17 +13,6 @@
 - The working row keeps the last tool intent after `turn_start` and hands off to the newest still-running tool.
 - Eval model results include the cell’s `log()` lines within the inline budget.
 - A failed memory reset no longer stops a new session from answering; rotated provider credentials use compare-and-set disable.
-
-## [1.5.22] - 2026-12-05
-
-### Added
-
-- Slash commands accept a leading `、` or `／` from Chinese IMEs when it names a registered command; unknown aliases stay ordinary text.
-
-### Fixed
-
-- The board tool stays Team-only by default; `--tools board` or `xd://enable board` opts in.
-- MCP tool calls restart a session after a redeployed HTTP server answers 502/503.
 
 ## [19.3.0] - 2026-11-28
 
@@ -181,6 +172,17 @@
 ## [19.2.0] - 2026-11-25
 
 - `zetacode update` backs up a retired workbench `zeta` launcher before npm takes the bin, so upgrading from 1.5.x no longer fails with `EEXIST`; foreign launchers still fail closed.
+
+## [1.5.22] - 2026-12-05
+
+### Added
+
+- Slash commands accept a leading `、` or `／` from Chinese IMEs when it names a registered command; unknown aliases stay ordinary text.
+
+### Fixed
+
+- The board tool stays Team-only by default; `--tools board` or `xd://enable board` opts in.
+- MCP tool calls restart a session after a redeployed HTTP server answers 502/503.
 
 ## [1.5.21] - 2026-12-03
 
