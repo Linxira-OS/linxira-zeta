@@ -1,0 +1,206 @@
+name: macOS native CI (non-publishing)
+
+# Non-publishing macOS validation lane, restored from the darwin half of the
+# former hosted release binary job and the bazel-cache darwin scope. The
+# release-only halves (tag gate, Developer ID signing, notarization, release
+# assets, npm, brew) are deliberately absent.
+#
+# What it proves on every native-touching main push and on demand:
+#   - //:natives-darwin-arm64 builds with Bazel on a real mac host (the host
+#     Xcode cc toolchain, not the Linux darwin cross toolchain);
+#   - the addon loads and performs real work under Bun (Bun is the product
+#     runtime, not just a dlopen);
+#   - the narrow native/desktop unit contracts still pass without TCC/AX;
+#   - the zetacode CLI cross-compiles for darwin-arm64 and its embedded commit
+#     smoke passes.
+#
+# Runner choice: `macos-15` is the stock GitHub-hosted arm64 image (Apple
+# silicon). It is listed in infra/docs/01-vmon-runners.md alongside the
+# release-smoke legs. The historical darwin-arm64 release leg used
+# `xcode-27`, but that is the upstream self-hosted ARM macOS runner, not a
+# GitHub-hosted label — using it here would queue forever. Apple Foundation
+# Models bridge verification needs that runner's Swift 6.4 + macOS 27 SDK and
+# is therefore deferred to a separate self-hosted check, not this lane.
+#
+# x64 is intentionally deferred: use `macos-15-intel` as a second native leg
+# when its ~40-50 min cold build is approved. Add that matrix entry only with
+# an explicit minutes decision; the rest of this design (cache scope, smoke,
+# tests, artifact-only CLI) carries over unchanged.
+#
+# Cache: the bazel-cache action restores an actions/cache-backed disk cache
+# keyed by runner OS/arch plus config/source hashes. Only a main push may save
+# (its save-needed output); an entry saved on a tag or branch is readable only
+# by that ref while still counting against the shared quota.
+
+on:
+   push:
+      branches: [main]
+      paths:
+         # Native/Rust inputs: the addon graph and every workspace crate it
+         # links. Keep in sync with the bazel-cache key inputs.
+         - "crates/**"
+         - "bazel/**"
+         - "BUILD.bazel"
+         - "MODULE.bazel"
+         - "MODULE.bazel.lock"
+         - ".bazelrc"
+         - ".bazelignore"
+         - ".bazelversion"
+         - "Cargo.toml"
+         - "Cargo.lock"
+         - "rust-toolchain.toml"
+         - "rustfmt.toml"
+         # Native/desktop TypeScript and its build glue.
+         - "packages/natives/**"
+         - "packages/coding-agent/src/tools/computer/**"
+         - "packages/coding-agent/src/cli.ts"
+         - "packages/coding-agent/scripts/**"
+         - "scripts/bazel-natives.ts"
+         - "scripts/host-detect.ts"
+         - "scripts/stamp-native-version.ts"
+         - "scripts/ci-release-build-binaries.ts"
+         - "scripts/check-release-artifact.ts"
+         # Root dependency state changes both the addon build and the CLI.
+         - "package.json"
+         - "bun.lock"
+         - "bunfig.toml"
+         # Editing this lane or its composite actions must exercise them.
+         - ".github/workflows/macos-ci.yml"
+         - ".github/actions/bazel-cache/**"
+         - ".github/actions/bazel-natives/**"
+         - ".github/actions/bun-install/**"
+   workflow_dispatch:
+
+# Dedicated group: this lane never shares ci.yml's branch/release group, so a
+# release run cannot cancel it and it cannot cancel a release run. It publishes
+# nothing, so a newer push may safely cancel an older validation run.
+concurrency:
+   group: macos-ci-${{ github.ref }}
+   cancel-in-progress: true
+
+permissions:
+   contents: read
+
+jobs:
+   darwin_arm64:
+      name: Darwin arm64 native + CLI (non-publishing)
+      runs-on: macos-15
+      # One darwin addon build is 11-16 min warm on Apple silicon plus the CLI
+      # bundle; a cold first build is longer, so keep a hard ceiling on a
+      # stuck runner without matching a release leg's budget.
+      timeout-minutes: 60
+      steps:
+         - uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10 # v6.0.3
+         - uses: ./.github/actions/bun-install
+         # scripts/bazel-natives.ts resolves bazelisk/bazel from PATH. The
+         # Linux CI image ships bazelisk, but GitHub's macOS images are not a
+         # guaranteed source; install a pinned, checksummed release here so the
+         # addon build never depends on the image's mutable tool set. The
+         # checksums are the release assets' published sha256 digests for
+         # v1.31.0 (arm64 and x86_64 are both carried for a future x64 leg).
+         - name: Setup pinned bazelisk
+           env:
+              BAZELISK_VERSION: v1.31.0
+           run: |
+              set -euo pipefail
+              case "$(uname -m)" in
+                arm64)
+                  asset=bazelisk-darwin-arm64
+                  sha=c3e737c6728970d967a9b0a06d1314fe1b829224f13ffc2360b9b97dae8db0d8
+                  ;;
+                x86_64)
+                  asset=bazelisk-darwin-amd64
+                  sha=27d346ae674aed387a9b6b8f3b6ebd2aca43af9cf0f751b9544def0c95aeda67
+                  ;;
+                *)
+                  echo "::error::unsupported macOS architecture: $(uname -m)"
+                  exit 1
+                  ;;
+              esac
+              dir="$RUNNER_TEMP/macos-ci-bazelisk"
+              mkdir -p "$dir"
+              dest="$dir/bazelisk"
+              if [ ! -x "$dest" ]; then
+                tmp="$dest.tmp.$$"
+                curl -fsSL --retry 3 --retry-delay 2 \
+                  -o "$tmp" \
+                  "https://github.com/bazelbuild/bazelisk/releases/download/${BAZELISK_VERSION}/${asset}"
+                printf '%s  %s\n' "$sha" "$tmp" | shasum -a 256 -c -
+                chmod +x "$tmp"
+                mv "$tmp" "$dest"
+              fi
+              echo "$dir" >> "$GITHUB_PATH"
+              # Fail here, not in the addon build, if the binary cannot run or
+              # the pinned Bazel release is unreachable.
+              "$dest" --version
+         - name: Build darwin-arm64 native addon (bazel)
+           uses: ./.github/actions/bazel-natives
+           with:
+              targets: darwin-arm64
+              cache-scope: macos-ci-darwin-arm64
+              save: "true"
+         # The Apple Foundation Models bridge is NOT asserted here: the stock
+         # macos-15 image's host Swift/SDK predates Swift 6.4 + the macOS 27 SDK,
+         # so the addon legitimately carries an empty bridge and reports
+         # "bridge not built". The historical bridge check belongs on the
+         # upstream self-hosted xcode-27 runner, as a separate lane; making it
+         # blocking here would red this lane on every image update.
+         # A real runtime smoke, not a dlopen probe: the addon's N-API exports
+         # are exercised under Bun (diff, PCRE2, hash, tokenizer, syntax table,
+         # async task). packages/natives/scripts/bun-runtime-smoke.ts is the
+         # same script the Linux native_addons job runs.
+         - name: Bun addon runtime smoke
+           run: |
+              bun packages/natives/scripts/bun-runtime-smoke.ts \
+                "$PWD/packages/natives/native/pi_natives.darwin-arm64.node"
+         # Narrow, permission-free contracts: loader/addon ABI and CPU
+         # variants plus the desktop adapter's missing/stale-ABI rejection.
+         # Real capture/input/AX tests stay out — GitHub macOS runners have no
+         # TCC grants, so they would test the permission prompt, not the code.
+         - name: Native/desktop unit checks (no TCC/AX)
+           run: |
+              bun test \
+                packages/natives/test/addon-load-verification.test.ts \
+                packages/natives/test/desktop-adapter.test.ts \
+                packages/natives/test/loader-candidates.test.ts \
+                packages/natives/test/cpu-variant.test.ts \
+                packages/natives/test/devicecheck.test.ts \
+                packages/natives/test/macos-ci-workflow.test.ts
+         # Artifact-only CLI: ci:release:build-binaries is the proven driver
+         # the release matrix uses, but only the darwin-arm64 target is built
+         # here and no release step consumes it. On macOS it ad-hoc signs the
+         # output (no identity, no notarization); that is required for an
+         # arm64 Mach-O to execute at all, not a release signature.
+         - name: Build zetacode CLI (darwin-arm64, artifact only)
+           env:
+              RELEASE_TARGETS: darwin-arm64
+              # compile-binary embeds the commit; the smoke reads it back from
+              # the artifact itself (REQ-036).
+              ZETA_EXPECTED_COMMIT: ${{ github.sha }}
+           run: |
+              set -euo pipefail
+              # RELEASE_TARGETS is read by scripts/ci-release-build-binaries.ts.
+              # Without it that script defaults to every target, so fail loudly
+              # instead of silently building Linux/Windows binaries in a
+              # macOS lane.
+              test "${RELEASE_TARGETS:-}" = "darwin-arm64" || {
+                echo "::error::RELEASE_TARGETS must be exactly darwin-arm64 for this lane"
+                exit 1
+              }
+              bun run ci:release:build-binaries
+         - name: Smoke zetacode CLI artifact
+           run: |
+              bun scripts/check-release-artifact.ts \
+                --path packages/coding-agent/binaries/zeta-cli-darwin-arm64 \
+                --expect-commit "$GITHUB_SHA"
+         # CI diagnostics only. The artifact name is lane-prefixed and is never
+         # consumed by release_github / release_native_leaves.
+         - name: Upload CI artifacts (non-release)
+           uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+           with:
+              name: macos-ci-darwin-arm64
+              path: |
+                 packages/natives/native/pi_natives.darwin-arm64.node
+                 packages/coding-agent/binaries/zeta-cli-darwin-arm64
+              if-no-files-found: error
+              retention-days: 7
