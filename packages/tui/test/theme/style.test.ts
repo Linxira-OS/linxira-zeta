@@ -39,13 +39,34 @@ describe("fg / bg", () => {
 
 	it("resets only the background after a background", () => {
 		const fill = dark.bgSgr("selectedBg");
-		expect(dark.bg("selectedBg", "x")).toBe(`${fill}x\x1b[49m`);
-		expect(dark.bgFill("selectedBg", "a\x1b[0mb")).toBe(`${fill}a\x1b[0m${fill}b\x1b[49m`);
+		const ink = dark.fgResolved("text", "").slice(0, -"\x1b[39m".length);
+		expect(dark.bg("selectedBg", "x")).toBe(`${fill}${ink}x\x1b[39m\x1b[49m`);
+		expect(dark.bgFill("selectedBg", "a\x1b[0mb")).toBe(
+			`${fill}${ink}a\x1b[0m${ink}${fill}${ink}b\x1b[39m\x1b[49m`,
+		);
 	});
 
 	it("throws for unknown keys", () => {
 		expect(() => dark.fg("nope", "x")).toThrow("Unknown theme color: nope");
 		expect(() => dark.bg("accent", "x")).toThrow("Unknown theme background color: accent");
+	});
+
+	it("gives filled backgrounds a contrasting foreground", () => {
+		const lightFill = light.bgSgr("selectedBg");
+		expect(light.bg("selectedBg", "x")).toBe(`${lightFill}\x1b[38;2;0;0;0mx\x1b[39m\x1b[49m`);
+		expect(light.bg("userMessageBg", "x")).toBe(
+			`${light.bgSgr("userMessageBg")}\x1b[38;2;0;0;0mx\x1b[39m\x1b[49m`,
+		);
+	});
+
+	it("derives the fill ink from the fill, not the status-line lightness", () => {
+		const json = structuredClone(builtinThemes().light!);
+		json.colors.userMessageBg = "#5070a0";
+		const custom = createTheme(json);
+		expect(custom.bg("userMessageBg", "x")).toContain("\x1b[38;2;229;229;231m");
+		expect(custom.bgFill("userMessageBg", "a\x1b[49mb")).toContain(
+			"\x1b[49m\x1b[48;2;80;112;160m\x1b[38;2;229;229;231m",
+		);
 	});
 
 	it("replaces terminal-default colors with the contrast fallback in fgResolved", () => {
@@ -106,8 +127,9 @@ describe("style tokens", () => {
 		expect(dark.style("strong accent em", "x")).toBe(
 			`${dark.fgSgr("accent")}\x1b[1m\x1b[3mx\x1b[23m\x1b[22m\x1b[39m`,
 		);
+		const ink = dark.fgResolved("text", "").slice(0, -"\x1b[39m".length);
 		expect(dark.style("selectedBg accent", "x")).toBe(
-			`${dark.bgSgr("selectedBg")}${dark.fgSgr("accent")}x\x1b[39m\x1b[49m`,
+			`${dark.bgSgr("selectedBg")}${ink}${dark.fgSgr("accent")}x\x1b[39m${ink}\x1b[39m\x1b[49m`,
 		);
 	});
 

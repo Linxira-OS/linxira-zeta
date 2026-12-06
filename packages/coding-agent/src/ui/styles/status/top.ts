@@ -60,12 +60,6 @@ function separatorOf(style: StatusLineSeparatorStyle, theme: Theme): Separator {
 	}
 }
 
-/** The SGR `styled` opens before its text. */
-function bgSgr(theme: Theme, key: string): string {
-	const styled = theme.bg(key, "\u0000");
-	return styled.slice(0, styled.indexOf("\u0000"));
-}
-
 /** Live-work badges the bar adds in front of the configured right segments. */
 const BADGES = new Set(["subagent-badge", "jobs"]);
 
@@ -195,7 +189,7 @@ function paintTop(node: UiNode, cx: PaintContext): Block {
 	const chip = look.attachment === "top-rule-chip";
 	const band = look.attachment === "top-band";
 	const sep: Separator = chip ? { left: "·", right: "·" } : separatorOf(look.separator, theme);
-	const bg = look.transparent ? BG_DEFAULT : bgSgr(theme, "statusLineBg");
+	const bg = look.transparent ? BG_DEFAULT : theme.bgSgr("statusLineBg");
 	const caps = sep.caps && !look.transparent ? sep.caps : undefined;
 	const bandCap = band && caps ? theme.symbols.symbol("sep.powerlineCapLeft") : "";
 
@@ -224,7 +218,9 @@ function paintTop(node: UiNode, cx: PaintContext): Block {
 	});
 	if (fit.left.length === 0 && fit.right.length === 0) return EMPTY_BLOCK;
 
-	const fg = theme.fgSgr("text");
+	const fg = look.transparent
+		? theme.fgSgr("text")
+		: theme.fgResolved("text", "").slice(0, -"\x1b[39m".length);
 	const sepSgr = theme.fgSgr("statusLineSep");
 	const capSgr = bg.replace("\x1b[48;", "\x1b[38;");
 	const unfaint = look.faint ? "\x1b[22m" : "";

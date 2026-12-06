@@ -73,8 +73,12 @@ export interface Theme {
 	fg(color: string, text: string): string;
 	/** Foreground by key, with terminal-default colors replaced by the theme's contrast fallback. */
 	fgResolved(color: string, text: string): string;
-	/** Background color by theme key. */
+	/** Background color by theme key, with contrasting default text. */
 	bg(color: string, text: string): string;
+	/** Background SGR only (for prefix consumers; no text or foreground reset). */
+	bgSgr(color: string): string;
+	/** Background fill that resumes after nested foreground/background/full resets. */
+	bgFill(color: string, text: string): string;
 	/** Color of `terminal.ansi` slot 0–15 (the terminal's own slot when the theme has none). */
 	palette(slot: number, text: string): string;
 	/** Whether the theme paints `color` with a real color (not the terminal default). */

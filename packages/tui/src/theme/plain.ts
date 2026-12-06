@@ -13,6 +13,8 @@ export const PLAIN_THEME: Theme = {
 	fg: (_color, text) => text,
 	fgResolved: (_color, text) => text,
 	bg: (_color, text) => text,
+	bgSgr: () => "",
+	bgFill: (_color, text) => text,
 	palette: (_slot, text) => text,
 	has: () => false,
 	depth: "16",

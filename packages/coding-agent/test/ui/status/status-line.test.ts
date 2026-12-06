@@ -100,6 +100,24 @@ test("compact automatic thinking distinguishes pending, low and high in the mode
 	});
 });
 
+test("light status bars resolve plain text against the fill", () => {
+	const env = staticEnvironment(loadThemeSync("light"));
+	const settings: StatusLineSettings = { preset: "custom", leftSegments: ["time"], rightSegments: [] };
+	createRoot(dispose => {
+		try {
+			const { preview } = createStatusLine({
+				settings: () => settings,
+				facts: signal<StatusFacts>(corpusStatusFacts()),
+				placement: () => ({ bar: "full", gap: false, autocomplete: false }),
+			});
+			const row = paintNode(env, preview("top-border"), 80).rows[0] ?? "";
+			expect(row).toContain("\x1b[38;2;0;0;0m");
+		} finally {
+			dispose();
+		}
+	});
+});
+
 test("the brand hides the profile when its segment opts out", () => {
 	const env = staticEnvironment(loadThemeSync("dark", { symbolPreset: "nerd" }));
 	const facts = { ...corpusStatusFacts(), profile: "work" };

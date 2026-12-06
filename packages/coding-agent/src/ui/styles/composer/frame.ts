@@ -34,22 +34,9 @@ export type ComposerTerm = {
 	readonly imeSafeCursor?: boolean;
 };
 
-const MARK = "\u0000";
-
-/** The escapes `styled` wraps around its text. */
-function sgrPair(styled: string): [string, string] {
-	const at = styled.indexOf(MARK);
-	return at === -1 ? ["", ""] : [styled.slice(0, at), styled.slice(at + 1)];
-}
-
 /** Background and text color over `text`, reopened after the resets inside it. */
 function surface(cx: PaintContext, text: string): string {
-	const [bg] = sgrPair(cx.theme.bg("userMessageBg", MARK));
-	const [fg] = sgrPair(cx.theme.fgResolved("text", MARK));
-	const body = text.replace(/\x1b\[(0|39|49)?m/g, reset =>
-		reset === "\x1b[39m" ? `${reset}${fg}` : reset === "\x1b[49m" ? `${reset}${bg}` : `${reset}${bg}${fg}`,
-	);
-	return `${bg}${fg}${body}\x1b[39m\x1b[49m`;
+	return cx.theme.bgFill("userMessageBg", text);
 }
 
 /** Dim a row, reopening faint after every reset that ends it. */

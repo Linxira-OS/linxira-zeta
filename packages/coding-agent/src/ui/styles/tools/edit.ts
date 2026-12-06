@@ -370,8 +370,7 @@ function partRows(state: PaintState, part: EditBodyPart, inner: number, width: n
 /** A row filled with a background that survives the row's own resets. */
 function fillRow(theme: Theme, key: string, row: string, width: number): string {
 	const padded = padTo(row, width);
-	const fill = (theme as { bgFill?: (color: string, text: string) => string }).bgFill;
-	return fill ? fill.call(theme, key, padded) : theme.bg(key, padded);
+	return theme.bgFill(key, padded);
 }
 
 const PHASE_BG: Record<EditCard["phase"], string> = {
