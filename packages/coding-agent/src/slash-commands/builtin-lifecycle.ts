@@ -225,6 +225,49 @@ async function relocateHeadlessSession(
 	return failure;
 }
 
+/**
+ * Switch a headless session to `resolvedPath` without relocating its transcript.
+ * The working directory and all cwd-derived state move; the session file stays in
+ * its original bucket. `/move` is the explicit relocation command.
+ */
+async function switchHeadlessSession(
+	runtime: SlashCommandRuntime,
+	resolvedPath: string,
+): Promise<SlashCommandResult | undefined> {
+	if (runtime.changeCwd) {
+		try {
+			await runtime.changeCwd(resolvedPath);
+		} catch (err) {
+			return usage(errorMessage(err), runtime);
+		}
+		await runtime.notifyConfigChanged?.();
+		return undefined;
+	}
+	const previous = runtime.sessionManager.getCwd();
+	if (path.resolve(previous) === path.resolve(resolvedPath)) return undefined;
+	try {
+		await runtime.settings.flush();
+	} catch (err) {
+		return usage(`Failed to save pending settings: ${errorMessage(err)}`, runtime);
+	}
+	runtime.sessionManager.setCwdWithoutRelocation(resolvedPath);
+	try {
+		const memoryWarning = await rescopeHeadlessToCwd(runtime, resolvedPath);
+		await runtime.notifyConfigChanged?.();
+		await runtime.notifyTitleChanged?.();
+		if (memoryWarning) await runtime.output(memoryWarning);
+		return undefined;
+	} catch (err) {
+		runtime.sessionManager.setCwdWithoutRelocation(previous);
+		try {
+			await rescopeHeadlessToCwd(runtime, previous, { restore: true });
+		} catch {
+			// The original scope remains the best available state; report the switch failure.
+		}
+		return usage(`Directory switch failed: ${errorMessage(err)}`, runtime);
+	}
+}
+
 /** Session id `/pin` and `/unpin` act on (the argument's match, else the active session), or the usage result. */
 async function resolvePinTarget(
 	command: ParsedSlashCommand,
@@ -733,7 +776,7 @@ export const BUILTIN_LIFECYCLE_SLASH_COMMANDS: ReadonlyArray<SlashCommandSpec> =
 			} catch {
 				return usage(`Directory does not exist: ${cwd}`, runtime);
 			}
-			const failure = await relocateHeadlessSession(runtime, cwd);
+			const failure = await switchHeadlessSession(runtime, cwd);
 			if (failure) return failure;
 			await runtime.output(`Changed directory to ${runtime.sessionManager.getCwd()}.`);
 			return commandConsumed();

@@ -1758,6 +1758,16 @@ export class CommandController {
 			return;
 		}
 
+		if (this.ctx.backendAttach) {
+			try {
+				await this.ctx.backendAttach.changeCwd(target);
+				this.ctx.showStatus(`Changed directory to ${this.ctx.sessionManager.getCwd()}.`);
+			} catch (error) {
+				this.ctx.showError(error instanceof Error ? error.message : String(error));
+			}
+			return;
+		}
+
 		let existing: Awaited<ReturnType<typeof SessionManager.listForPicker>>;
 		try {
 			existing = await SessionManager.listForPicker(target, undefined, undefined, "repo", this.ctx.settings);
