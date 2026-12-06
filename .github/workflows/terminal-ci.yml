@@ -40,11 +40,19 @@ jobs:
          - name: Install dependencies
            working-directory: terminal
            run: npm ci --no-audit --no-fund
+         - name: Check out SDK contract
+           uses: actions/checkout@v4
+           with:
+              repository: Linxira-OS/TSP-sdk
+              ref: main
+              path: tsp-sdk
          - name: Type check
            working-directory: terminal
            run: npx tsc --noEmit
          - name: Unit tests
            working-directory: terminal
+           env:
+              TSP_SDK_DIR: ${{ github.workspace }}/tsp-sdk/typescript
            run: npm test -- --run
 
    frontend-windows:

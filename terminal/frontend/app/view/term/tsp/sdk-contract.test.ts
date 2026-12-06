@@ -37,8 +37,10 @@ interface SdkBlob {
 
 interface SdkWire {
 	readonly KINDS: readonly string[];
+	readonly TERMINAL_FEATURES: readonly string[];
 	encodeJson(message: { verb: string; body: unknown }): Uint8Array;
 	encodeBlob(bytes: Uint8Array, mime?: string): SdkBlob;
+	decodeEvent(raw: Record<string, unknown>): { readonly ev: string };
 }
 
 interface SdkInput {
@@ -162,6 +164,22 @@ describe.skipIf(!available)("TSP SDK <-> TspHost contract", () => {
 		t.host.accept(blob.bytes);
 		t.say("q", { q: "blobs", ids: [blob.id] });
 		expect(replyOf(t.hear(), "blobs")?.have).toEqual([blob.id]);
+	});
+
+	it("carries window/range and parses a chunk-split host message", () => {
+		const t = link({ features: ["window"] });
+		expect(wire.TERMINAL_FEATURES).toContain("window");
+		expect(wire.decodeEvent({ ev: "range", sf: "s1", id: "p", from: 1, to: 3 }).ev).toBe("range");
+
+		const hello = wire.encodeJson({ verb: "q", body: { q: "hello", v: [1] } });
+		for (const byte of hello) t.host.accept(new Uint8Array([byte]));
+		expect(replyOf(t.hear(), "hello")).toBeDefined();
+
+		t.say("o", { id: "s1", mode: "screen" });
+		t.host.sendEvent({ ev: "range", sf: "s1", id: "p", from: 1, to: 3 });
+		expect(t.hear()).toMatchObject([
+			{ type: "event", event: { ev: "range", sf: "s1", id: "p", from: 1, to: 3 } },
+		]);
 	});
 
 	it("drops an SDK blob over the host limit instead of storing it", () => {
