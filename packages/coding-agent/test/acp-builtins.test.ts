@@ -259,6 +259,9 @@ function createRuntime() {
 		getCwd(): string {
 			return this._cwd;
 		},
+		setCwdWithoutRelocation(newCwd: string): void {
+			this._cwd = path.resolve(newCwd);
+		},
 		async setSessionName(name: string, _source: string): Promise<boolean> {
 			this._sessionName = name;
 			return true;
@@ -1863,6 +1866,24 @@ describe("/move preflight flush", () => {
 			expect(output[0]).toContain("disk full");
 			expect(fakeSessionManager!._movedTo).toBeUndefined();
 		} finally {
+			await fs.rm(targetDir, { recursive: true, force: true });
+		}
+	});
+
+	it("switches text-mode /cd without moving the session file", async () => {
+		const targetDir = await fs.mkdtemp(path.join(os.tmpdir(), "omp-acp-cd-"));
+		const originalProjectDir = process.cwd();
+		try {
+			const { output, fakeSessionManager, runtime } = createRuntime();
+			const result = await executeAcpBuiltinSlashCommand(`/cd ${targetDir}`, runtime);
+
+			expect(result).toEqual({ consumed: true });
+			expect(fakeSessionManager.getCwd()).toBe(path.resolve(targetDir));
+			expect(fakeSessionManager._movedTo).toBeUndefined();
+			expect(output[0]).toContain("Changed directory to");
+			expect(getProjectDir()).toBe(path.resolve(targetDir));
+		} finally {
+			setProjectDir(originalProjectDir);
 			await fs.rm(targetDir, { recursive: true, force: true });
 		}
 	});
