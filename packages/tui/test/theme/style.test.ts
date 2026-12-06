@@ -41,9 +41,7 @@ describe("fg / bg", () => {
 		const fill = dark.bgSgr("selectedBg");
 		const ink = dark.fgResolved("text", "").slice(0, -"\x1b[39m".length);
 		expect(dark.bg("selectedBg", "x")).toBe(`${fill}${ink}x\x1b[39m\x1b[49m`);
-		expect(dark.bgFill("selectedBg", "a\x1b[0mb")).toBe(
-			`${fill}${ink}a\x1b[0m${ink}${fill}${ink}b\x1b[39m\x1b[49m`,
-		);
+		expect(dark.bgFill("selectedBg", "a\x1b[0mb")).toBe(`${fill}${ink}a\x1b[0m${ink}${fill}${ink}b\x1b[39m\x1b[49m`);
 	});
 
 	it("throws for unknown keys", () => {
@@ -54,9 +52,7 @@ describe("fg / bg", () => {
 	it("gives filled backgrounds a contrasting foreground", () => {
 		const lightFill = light.bgSgr("selectedBg");
 		expect(light.bg("selectedBg", "x")).toBe(`${lightFill}\x1b[38;2;0;0;0mx\x1b[39m\x1b[49m`);
-		expect(light.bg("userMessageBg", "x")).toBe(
-			`${light.bgSgr("userMessageBg")}\x1b[38;2;0;0;0mx\x1b[39m\x1b[49m`,
-		);
+		expect(light.bg("userMessageBg", "x")).toBe(`${light.bgSgr("userMessageBg")}\x1b[38;2;0;0;0mx\x1b[39m\x1b[49m`);
 	});
 
 	it("derives the fill ink from the fill, not the status-line lightness", () => {
