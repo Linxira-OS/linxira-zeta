@@ -10,7 +10,7 @@ is the order and the failure fingerprints.
 | --- | --- | --- | --- |
 | `zetacode` | `vX.Y.Z` | `.github/workflows/ci.yml` | CLI/TUI runtime, runtime npm packages, native leaves, `pi-messenger` |
 | `zetaide` | `zetaide-vX.Y.Z` | `.github/workflows/zetaide-release.yml` | `@linxiraos/ide*`, `@linxiraos/editor*`, bare `zeta-ide-*` binaries |
-| `Zeta Terminal` | `zeta-terminal-vX.Y.Z` | `.github/workflows/terminal-release.yml` | Terminal Linux/Windows zips |
+| `Zeta Terminal` | `zeta-terminal-vX.Y.Z` | `.github/workflows/terminal-release.yml` | Terminal Linux zip + AppImage, Windows zip + NSIS installer, desktop metadata |
 | `suite` | `suite-vX.Y.Z` (deferred) | — | pins only, no build; no tag in the first cutover |
 
 `desktop/` is frozen and appears on none of these lines. A `v*` tag means only
@@ -55,11 +55,18 @@ Zetacode; component tags never feed `release_metadata` or `zetacode update`.
    `terminal/package*.json`, promotes `terminal/CHANGELOG.md` when present,
    commits `chore: bump terminal version to 1.5.21`, waits for source CI, and
    tags `zeta-terminal-v1.5.21`.
-2. `terminal-release.yml` packages Linux and Windows zips, verifies the tag
+2. `terminal-release.yml` packages Linux zip + AppImage, the Windows zip +
+   NSIS installer and the `.desktop`/PNG desktop metadata, verifies the tag
    version against the manifests, and creates the `zeta-terminal-v1.5.21`
-   GitHub Release with both zips, `LICENSE`, `THIRD-PARTY-NOTICES.txt` and
+   GitHub Release with those assets, `LICENSE`, `THIRD-PARTY-NOTICES.txt` and
    `SHA256SUMS.txt`.
-3. Manual recovery: `gh workflow run terminal-release.yml --ref zeta-terminal-v1.5.21`.
+3. `notify-packages` calls `Linxira-OS/packages/.github/workflows/notify-sync.yml`
+   after the release exists (requires the org `PACKAGES_SYNC_TOKEN`). The
+   packages `auto-bump` job runs
+   `sync-upstream.py` (terminal/assets) and then `sync-zeta-suite.py`, which
+   advances `linxira-zeta`'s version and dependency floors from the component
+   PKGBUILDs; `zeta-stack` builds and validates the resulting artifacts.
+4. Manual recovery: `gh workflow run terminal-release.yml --ref zeta-terminal-v1.5.21`.
 
 ## Why component releases do not use `ci.yml`
 

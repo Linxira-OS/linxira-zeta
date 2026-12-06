@@ -1,0 +1,11 @@
+[Desktop Entry]
+Name=Zeta Terminal
+Comment=Zeta Terminal — TSP presentation surface for zetacode
+TryExec=zeta-terminal
+Exec=zeta-terminal %U
+Terminal=false
+Type=Application
+Icon=linxira-zeta-terminal
+Categories=Development;Utility;TerminalEmulator;
+Keywords=developer;terminal;emulator;
+StartupWMClass=Zeta Terminal

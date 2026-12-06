@@ -90,6 +90,7 @@ const config = {
     linux: {
         artifactName: "${name}-${platform}-${arch}-${version}.${ext}",
         category: "TerminalEmulator",
+        icon: "build/icons",
         executableName: "zeta-terminal",
         target: ["zip", "deb", "rpm", "snap", "AppImage", "pacman"],
         synopsis: pkg.description,
@@ -108,6 +109,7 @@ const config = {
         afterInstall: "build/deb-postinstall.tpl",
     },
     win: {
+        icon: "build/icon.ico",
         target: ["nsis", "msi", "zip"],
         signtoolOptions: windowsShouldSign && {
             signingHashAlgorithms: ["sha256"],
@@ -115,6 +117,14 @@ const config = {
             certificateSubjectName: "Linxira OS",
             certificateSha1: process.env.SM_CODE_SIGNING_CERT_SHA1_HASH,
         },
+    },
+    nsis: {
+        oneClick: false,
+        perMachine: false,
+        allowToChangeInstallationDirectory: true,
+        createDesktopShortcut: true,
+        createStartMenuShortcut: true,
+        shortcutName: "Zeta Terminal",
     },
     appImage: {
         license: "LICENSE",

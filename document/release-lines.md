@@ -176,7 +176,10 @@ after the bump commit is already on `main`.
 - **GitHub Release:** `zeta-terminal-vX.Y.Z`, created by the rewritten
   `.github/workflows/terminal-release.yml`.
 - **Assets:** `linxira-zeta-terminal-linux-x64-X.Y.Z.zip`,
-  `linxira-zeta-terminal-win-x64-X.Y.Z.zip`, `LICENSE`,
+  `linxira-zeta-terminal-linux-x64-X.Y.Z.AppImage`,
+  `linxira-zeta-terminal-win-x64-X.Y.Z.zip`,
+  `linxira-zeta-terminal-win-x64-X.Y.Z.exe` (NSIS installer),
+  `linxira-zeta-terminal.desktop`, `linxira-zeta-terminal.png`, `LICENSE`,
   `THIRD-PARTY-NOTICES.txt`, `SHA256SUMS.txt`.
 - **npm group:** none; `linxira-zeta-terminal` is private and not a root
   workspace member.
@@ -278,7 +281,10 @@ return to lockstep.
 | `zetaide` | Bare binaries | `zeta-ide-linux-x64`, `zeta-ide-win-x64.exe` | `ci:release:build-binaries` |
 | `zetaide` | Common | `LICENSE`, `THIRD-PARTY-NOTICES.txt`, `SHA256SUMS.txt` | zetaide release job |
 | `Zeta Terminal` | Linux zip | `linxira-zeta-terminal-linux-x64-<version>.zip` | electron-builder `--linux zip` |
+| `Zeta Terminal` | Linux AppImage | `linxira-zeta-terminal-linux-x64-<version>.AppImage` | electron-builder `--linux AppImage` |
+| `Zeta Terminal` | Desktop metadata | `linxira-zeta-terminal.desktop`, `linxira-zeta-terminal.png` | Terminal release job |
 | `Zeta Terminal` | Windows zip | `linxira-zeta-terminal-win-x64-<version>.zip` | electron-builder `--win zip` |
+| `Zeta Terminal` | Windows installer | `linxira-zeta-terminal-win-x64-<version>.exe` | electron-builder `--win nsis` |
 | `Zeta Terminal` | Common | `LICENSE`, `THIRD-PARTY-NOTICES.txt`, `SHA256SUMS.txt` | Terminal release job |
 | `suite` | Pins | `zeta-suite-pins.json` | suite release script |
 

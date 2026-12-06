@@ -62,6 +62,19 @@ signed repository indexes and release assets, not from the package API.
 | npm | `@linxiraos/main-linux-x64` | 1.4.10 | paused platform leaf |
 | npm | `zeta-desktop` | private | desktop shell identity; **not published**, so no npm upgrade path |
 
+> **Next Linux batch (not yet published).** The downstream `linxira-zeta`
+> PKGBUILD moves `linxira-zeta-terminal` from `optdepends` to a mandatory
+> `depends`, and the Terminal package consumes the `zeta-terminal-v*` Linux
+> AppImage plus the stable `.desktop`/PNG assets. The `zeta-stack` job builds
+> Terminal as a required component; a missing asset fails the suite build
+> instead of silently installing a desktop without a terminal. The ISO desktop
+> manifest, offline fetch list, build validation and installed-system validator
+> also name Terminal; a new ISO still requires a manual
+> `fetch-linxira-packages.sh` + `build-direct-iso.sh` run. Do not mark this
+> verified in the published-package table until the signed `zeta-repo` index
+> contains the rebuilt suite and terminal packages and a rebuilt ISO passes the
+> installed-system checks.
+
 Product identity (`desktop/package.json` + `desktop/electron-builder.yml`):
 
 - npm name `zeta-desktop`, product `Zeta`, appId `com.zeta.desktop`,
@@ -79,15 +92,20 @@ The deb's control metadata (verified from the 1.5.0 asset) is
 
 ## 3. How version flow works
 
-1. `Linxira-OS/linxira-zeta` publishes `v<version>` with the upstream assets.
-2. `Linxira-OS/packages` `auto-bump.yml` scans its `upstream-sync.toml` entry
-   for `linxira-zeta` in `assets` mode, rewrites `pkgver`/sha256 from
-   `SHA256SUMS.txt`, and opens a `chore(bump)` PR. Squash-merging it triggers
-   `packages.yml`; the `chore(bump` commit message lets the publish job sign
-   and upload the rebuilt `linxira-zeta` suite meta package, its
-   `linxira-zeta-c-bin`/`linxira-zeta-ide` components and `linxira-zeta.db` to
-   the `zeta-repo` release, and mirror them under Pages.
-3. Installed systems see it only if the `[linxira-zeta]` section is configured
+1. Each component publishes its own release: Zetacode `v<version>`, zetaide
+   `zetaide-v<version>`, Terminal `zeta-terminal-v<version>`. A Terminal
+   release finishes by calling `Linxira-OS/packages/.github/workflows/notify-sync.yml`.
+2. `Linxira-OS/packages` `auto-bump.yml` runs `scripts/sync-upstream.py` to
+   refresh the tracked component PKGBUILDs, then `scripts/sync-zeta-suite.py`
+   to derive `linxira-zeta` from the newest component and rewrite its
+   exact `depends` pins for c-bin, IDE and Terminal. It opens one `chore(bump)` PR.
+   The suite script waits while Terminal is older than the suite floor, so a
+   stale Terminal PKGBUILD cannot advance the meta package.
+3. Squash-merging the PR triggers `packages.yml`. `zeta-stack` builds all three
+   components and the suite, then validates the built suite `.PKGINFO` and the
+   Terminal payload paths before signing and uploading the rebuilt packages and
+   `linxira-zeta.db` to the `zeta-repo` release.
+4. Installed systems see it only if the `[linxira-zeta]` section is configured
    (see §6). The desktop shell itself has no app updater: `desktop/src/update-check.ts`
    maps the gateway answer with `app.plan = "none"`; the runtime updates
    through the bundled service, the bundle through a replacement installer.
@@ -115,8 +133,8 @@ automatic in-place upgrade where the package name or installer identity differs.
 | npm | `@linxiraos/main` ≤ 1.4.10 | none | not renamed into `zeta-desktop`; the CLI stays `@linxiraos/zeta` (bin `zetacode`). Uninstall the old workbench launcher | — |
 
 `linxira-zeta` no longer `Provides zetawork`. The current suite package
-`Provides zeta-suite`, installs no files, and pins `linxira-zeta-c-bin` and
-`linxira-zeta-ide` as hard dependencies. The external repository also declares
+`Provides zeta-suite`, installs no files, and pins `linxira-zeta-c-bin`,
+`linxira-zeta-ide` and `linxira-zeta-terminal` as hard dependencies. The external repository also declares
 `Replaces`/`Conflicts` for `zetabin`, `linxira-zeta-desktop-bin` and
 `linxira-zeta-editor` to retire the other legacy surfaces. No repository
 package depends on the dropped `zetawork` virtual; a third-party package that
@@ -127,8 +145,8 @@ does must be updated.
 - pacman: same-name upgrade for `linxira-zeta`; `replaces`/`conflicts` include
   `linxira-zetawork`, `zetabin`, `linxira-zeta-desktop-bin` and
   `linxira-zeta-editor`; `Provides zeta-suite`; `depends` on
-  `linxira-zeta-c-bin>=1.5.15` and `linxira-zeta-ide>=1.5.15`; `provides
-  zetawork` dropped.
+  `linxira-zeta-c-bin>=1.5.15`, `linxira-zeta-ide>=1.5.15` and
+  `linxira-zeta-terminal>=next-terminal-version`; `provides zetawork` dropped.
 - deb: `Package: zeta-desktop`, no `replaces`/`conflicts` needed because the
   zwork era shipped no deb.
 - The external repository owns these names; the manifest mirrors them but does
