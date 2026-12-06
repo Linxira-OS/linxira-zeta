@@ -741,7 +741,7 @@ export const BUILTIN_LIFECYCLE_SLASH_COMMANDS: ReadonlyArray<SlashCommandSpec> =
 		handleTui: async (command, runtime) => {
 			runtime.ctx.composer.addToHistory(command.text);
 			clearSubmittedText(runtime);
-			if (command.args) await runtime.ctx.handleMoveCommand(command.args, { allowCreate: false });
+			if (command.args) await runtime.ctx.handleCdCommand(command.args);
 			else if (runtime.ctx.showDirectoryPicker) await runtime.ctx.showDirectoryPicker();
 			else runtime.ctx.showError(M.cdPickerUnavailable);
 		},

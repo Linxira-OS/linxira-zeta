@@ -8528,6 +8528,11 @@ export class InteractiveMode implements InteractiveModeContext {
 		await this.#commandController.handleMoveCommand(targetPath, options);
 	}
 
+	async handleCdCommand(targetPath: string): Promise<void> {
+		if (this.#vibeSessionTransitionBlocked()) return;
+		await this.#commandController.handleCdCommand(targetPath);
+	}
+
 	async showDirectoryPicker(): Promise<void> {
 		if (this.#vibeSessionTransitionBlocked()) return;
 		await this.#selectorController.showDirectoryPicker();
@@ -8899,8 +8904,8 @@ export class InteractiveMode implements InteractiveModeContext {
 		this.#selectorController.showThinkingSelector();
 	}
 
-	showSessionSelector(source?: ForeignSessionSource): void {
-		void this.#selectorController.showSessionSelector(source);
+	showSessionSelector(source?: ForeignSessionSource, workspacePath?: string): void {
+		void this.#selectorController.showSessionSelector(source, workspacePath);
 	}
 
 	async handleResumeSession(sessionPath: string, options?: ResumeSessionOptions): Promise<void> {
