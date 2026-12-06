@@ -45,6 +45,7 @@
 | `feat/tsp-read-gallery-host-20261205` | feat | #343 TSP host `omp.reads` gallery/peek/lightbox/attachment；worktree `temp/tsp-read-gallery-host` | agent | 2026-12-05 | 并入 `main` 后删（删前记 SHA） |
 | `feat/fleet-tape-address-20261205` | feat | #342 phase 4-5 work tape + `@agent` addressing；worktree `temp/fleet-tape-address` | agent | 2026-12-05 | 并入 `main` 后删（删前记 SHA） |
 | `ci/macos-nonpublish-20261206` | ci | 恢复 macOS 非发布 CI 构建/测试 lane；worktree `temp/macos-action` | agent | 2026-12-06 | 并入 `main` 后删（删前记 SHA） |
+| `fix/win-uia-bounds-20261206` | fix | Windows UIA 有界客户端/超时语义；worktree `temp/win-uia` | agent | 2026-12-06 | 并入 `main` 后删（删前记 SHA） |
 | `feat/dreaming-core-20261205` | feat | Dreaming 设置门禁、journal、宿主侧无会话 runner；worktree `temp/dreaming-core` | agent | 2026-12-05 | 并入 `main` 后删（删前记 SHA） |
 | `feat/dreaming-naming-20261205` | feat | 伴生模式中文命名、Dreaming/凝练/演化边界与 i18n/docs；worktree `temp/dreaming-naming` | agent | 2026-12-05 | 并入 `main` 后删（删前记 SHA） |
 | `feat/dreaming-mnemopi-20261205` | feat | Mnemopi DreamStore 适配与 dream 操作执行；worktree `temp/dreaming-mnemopi` | agent | 2026-12-05 | 并入 `main` 后删（删前记 SHA） |
