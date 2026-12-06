@@ -6,6 +6,11 @@ description: >
    actions/cache-backed disk cache on GitHub-hosted runners, remote cache on
    the optional self-hosted infra.
 
+   The caller must provide bazelisk or bazel on PATH. GitHub's macOS images
+   are not a guaranteed source, so the macOS lane downloads a pinned,
+   checksummed bazelisk into RUNNER_TEMP before invoking this action; Linux
+   images already ship it.
+
    Restored for the non-publishing macOS lane. The cache-save half is kept
    because a cold darwin addon build is ~11-16 min even on Apple silicon
    (the macOS runner minutes this lane exists to keep bounded).
