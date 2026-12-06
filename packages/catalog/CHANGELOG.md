@@ -1,5 +1,9 @@
 ## [Unreleased]
 
+### Changed
+
+- Provider discovery now copies reasoning-effort support only from same-provider references and carries the Codex fallback-callback compatibility rule.
+
 ## [1.5.22] - 2026-12-05
 
 ### Changed

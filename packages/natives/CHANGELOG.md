@@ -1,5 +1,9 @@
 ## [Unreleased]
 
+### Changed
+
+- A built-in shell read now caps a single input at 256 MiB and discards pending script commands after an over-limit line.
+
 ## [1.5.22] - 2026-12-05
 
 ### Changed

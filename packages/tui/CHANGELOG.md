@@ -1,5 +1,9 @@
 ## [Unreleased]
 
+### Changed
+
+- Filled rows retain contrasting foreground ink after nested SGR resets.
+
 ## [1.5.22] - 2026-12-05
 
 ### Fixed
