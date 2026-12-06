@@ -254,30 +254,71 @@ func DefaultTermSize() waveobj.TermSize {
 	return waveobj.TermSize{Rows: DefaultTermRows, Cols: DefaultTermCols}
 }
 
-// AgentRendererIsTui reports whether Terminal should force the plain TUI for
-// agent sessions (`agent:renderer: "tui"`), keeping TSP opt-in while it matures.
-func AgentRendererIsTui() bool {
-	return wconfig.GetWatcher().GetFullConfig().Settings.AgentRenderer != "tsp"
+const (
+	AgentRendererTui = "tui"
+	AgentRendererTsp = "tsp"
+)
+
+// NormalizeAgentRenderer maps a configured agent renderer onto the two
+// supported modes. TSP is the only opt-in value (`agent:renderer: "tsp"`);
+// an unset or unknown value selects the TUI.
+func NormalizeAgentRenderer(renderer string) string {
+	if renderer == AgentRendererTsp {
+		return AgentRendererTsp
+	}
+	return AgentRendererTui
 }
 
-func WaveshellLocalEnvVars(termType string) map[string]string {
-	rtn := make(map[string]string)
+// AgentRenderer returns the configured agent renderer, normalized.
+func AgentRenderer() string {
+	return NormalizeAgentRenderer(wconfig.GetWatcher().GetFullConfig().Settings.AgentRenderer)
+}
+
+// TerminalEnvVars returns the environment contract a Tern pane exports to its
+// guest. Both launch paths use it: WaveshellLocalEnvVars for the PTY, and the
+// blockcontroller swap token for login shells (including SSH/WSL/durable
+// guests).
+//
+// The renderer signals are derived together so they never contradict:
+//
+//   - TUI: PI_TUI_NATIVE=0 (pi-tui/zetacode), ZETA_AGENT_RENDERER=tui, and
+//     TERN_TSP=0. TERN_TSP is the opt-out the Tern SDKs honor, so a generic Go
+//     SDK guest never probes or opens a TSP surface either.
+//   - TSP: PI_TUI_NATIVE=1, ZETA_AGENT_RENDERER=tsp, and TERN_TSP=1. Every SDK
+//     treats TERN_TSP=1 like unset; setting it overrides a stale TERN_TSP=0
+//     inherited from an enclosing TUI pane.
+//
+// TERM_PROGRAM=tern identifies the pane but never enables TSP by itself.
+// termType, when non-empty, is exported as TERM; swap tokens pass "" so the
+// PTY keeps ownership of TERM.
+func TerminalEnvVars(termType string, renderer string) map[string]string {
+	rtn := map[string]string{
+		"TERM_PROGRAM":         "tern",
+		"TERM_PROGRAM_VERSION": wavebase.WaveVersion,
+		"ZETA_TERMINAL":        "1",
+		"ZETA_BROWSER_CDP_URL": "http://127.0.0.1:43155",
+	}
 	if termType != "" {
 		rtn["TERM"] = termType
 	}
-	// these are not necessary since they should be set with the swap token, but no harm in setting them here
-	rtn["TERM_PROGRAM"] = "tern"
-	rtn["TERM_PROGRAM_VERSION"] = wavebase.WaveVersion
-	rtn["ZETA_TERMINAL"] = "1"
-	rtn["PI_TUI_NATIVE"] = "1"
-	if AgentRendererIsTui() {
+	switch NormalizeAgentRenderer(renderer) {
+	case AgentRendererTsp:
+		rtn["PI_TUI_NATIVE"] = "1"
+		rtn["ZETA_AGENT_RENDERER"] = AgentRendererTsp
+		rtn["TERN_TSP"] = "1"
+	default:
 		rtn["PI_TUI_NATIVE"] = "0"
+		rtn["ZETA_AGENT_RENDERER"] = AgentRendererTui
+		rtn["TERN_TSP"] = "0"
 	}
-	rtn["ZETA_AGENT_RENDERER"] = "tsp"
-	if rtn["PI_TUI_NATIVE"] == "0" {
-		rtn["ZETA_AGENT_RENDERER"] = "tui"
-	}
-	rtn["ZETA_BROWSER_CDP_URL"] = "http://127.0.0.1:43155"
+	return rtn
+}
+
+// WaveshellLocalEnvVars returns the environment for a shell launched by
+// waveshell. The pane contract comes from TerminalEnvVars; the WAVETERM_*
+// values describe this waveshell install.
+func WaveshellLocalEnvVars(termType string) map[string]string {
+	rtn := TerminalEnvVars(termType, AgentRenderer())
 	if os.Getenv("COLORTERM") == "" {
 		rtn["COLORTERM"] = "truecolor"
 	}

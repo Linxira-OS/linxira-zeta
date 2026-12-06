@@ -465,23 +465,21 @@ func CheckConnStatus(blockId string) error {
 	return nil
 }
 
+// makeSwapTokenEnv is the environment contract a swap token exports before
+// per-block values are added. It shares shellutil.TerminalEnvVars with the
+// direct PTY path (shellutil.WaveshellLocalEnvVars), so local, SSH, WSL and
+// durable shells always see the same agent renderer signals. termType is empty
+// because the PTY owns TERM.
+func makeSwapTokenEnv(renderer string) map[string]string {
+	return shellutil.TerminalEnvVars("", renderer)
+}
+
 func makeSwapToken(ctx context.Context, logCtx context.Context, blockId string, blockMeta waveobj.MetaMapType, remoteName string, shellType string) *shellutil.TokenSwapEntry {
 	token := &shellutil.TokenSwapEntry{
 		Token: uuid.New().String(),
-		Env:   make(map[string]string),
+		Env:   makeSwapTokenEnv(shellutil.AgentRenderer()),
 		Exp:   time.Now().Add(5 * time.Minute),
 	}
-	token.Env["TERM_PROGRAM"] = "tern"
-	token.Env["TERM_PROGRAM_VERSION"] = wavebase.WaveVersion
-	token.Env["ZETA_TERMINAL"] = "1"
-	token.Env["PI_TUI_NATIVE"] = "1"
-	if shellutil.AgentRendererIsTui() {
-		token.Env["PI_TUI_NATIVE"] = "0"
-		token.Env["ZETA_AGENT_RENDERER"] = "tui"
-	} else {
-		token.Env["ZETA_AGENT_RENDERER"] = "tsp"
-	}
-	token.Env["ZETA_BROWSER_CDP_URL"] = "http://127.0.0.1:43155"
 	token.Env["WAVETERM_BLOCKID"] = blockId
 	token.Env["WAVETERM_VERSION"] = wavebase.WaveVersion
 	token.Env["WAVETERM"] = "1"
