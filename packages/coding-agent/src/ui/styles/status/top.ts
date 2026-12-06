@@ -218,9 +218,7 @@ function paintTop(node: UiNode, cx: PaintContext): Block {
 	});
 	if (fit.left.length === 0 && fit.right.length === 0) return EMPTY_BLOCK;
 
-	const fg = look.transparent
-		? theme.fgSgr("text")
-		: theme.fgResolved("text", "").slice(0, -"\x1b[39m".length);
+	const fg = look.transparent ? theme.fgSgr("text") : theme.fgResolved("text", "").slice(0, -"\x1b[39m".length);
 	const sepSgr = theme.fgSgr("statusLineSep");
 	const capSgr = bg.replace("\x1b[48;", "\x1b[38;");
 	const unfaint = look.faint ? "\x1b[22m" : "";
