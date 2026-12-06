@@ -120,6 +120,7 @@ describe("snapcompact archive read by another model", () => {
 		authStorage.keys.setRuntime("anthropic", "test-key");
 		authStorage.keys.setRuntime("openai", "test-key");
 		authStorage.keys.setRuntime("fireworks", "test-key");
+		authStorage.keys.setRuntime("google", "test-key");
 		modelRegistry = new ModelRegistry(authStorage);
 	});
 
