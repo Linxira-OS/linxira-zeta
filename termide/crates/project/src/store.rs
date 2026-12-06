@@ -278,6 +278,15 @@ pub(crate) fn sweep_in(projects_dir: &Path) {
         if !dir.is_dir() {
             continue;
         }
+        // A path-mirror tree from 0.49 has no project file and no grants; it
+        // is migrated by `migrate_legacy_layouts`, not swept as an unsaved
+        // project. The editor entry does not run that migration.
+        let Some(name) = dir.file_name().and_then(|name| name.to_str()) else {
+            continue;
+        };
+        if !crate::migrate::is_store_name(name) {
+            continue;
+        }
         crate::maintenance::cleanup_old_logs(&dir);
         if dir.join(PROJECT_FILE).exists() || dir.join(TRUST_FILE).exists() {
             continue;
@@ -379,6 +388,19 @@ mod tests {
             delete_dir(&dir).is_ok(),
             "deleting what is gone is no error"
         );
+    }
+
+    #[test]
+    fn the_sweep_keeps_the_legacy_layout_tree() {
+        let tmp = tempfile::tempdir().unwrap();
+        let projects = tmp.path().join(PROJECTS_DIR);
+        let legacy = projects.join("Users").join("me").join("project");
+        fs::create_dir_all(&legacy).unwrap();
+        fs::write(legacy.join("session.toml"), "").unwrap();
+
+        sweep_in(&projects);
+
+        assert!(legacy.join("session.toml").exists());
     }
 
     #[test]

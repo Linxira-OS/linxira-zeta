@@ -43,7 +43,7 @@ use std::path::{Path, PathBuf};
 
 use termide_app::{App, AppState, OpenedTarget};
 use termide_config::Config;
-use termide_core::{init_icon_mode, init_terminal_caps};
+use termide_core::{init_terminal_caps, set_icon_mode};
 use termide_i18n::init_with_language;
 use termide_layout::LayoutManager;
 use termide_theme::{set_ansi16_mode, set_themes_dir};
@@ -189,7 +189,7 @@ pub fn run(
     );
     runtime_overrides.apply(&mut config);
 
-    init_icon_mode(config.general.icon_mode);
+    set_icon_mode(config.general.icon_mode);
     if let Ok(themes_dir) = Config::get_themes_dir() {
         set_themes_dir(themes_dir);
     }
@@ -207,7 +207,17 @@ pub fn run(
     enable_raw_mode()?;
     let stdout = io::stdout();
 
-    let keyboard_caps = termide_keyboard::KeyboardCaps::detect(config.general.report_all_keys);
+    // Ask the host terminal once, as the workbench does: whether it speaks
+    // the Kitty keyboard protocol and how wide VS16 emoji are. Both queries
+    // share one round trip and one deadline.
+    let via_ssh = termide_keyboard::running_over_ssh();
+    execute!(io::stdout(), crossterm::terminal::EnterAlternateScreen)?;
+    let probe = termide_core::probe_terminal(!via_ssh);
+    let keyboard_caps = termide_keyboard::KeyboardCaps::from_probe(
+        probe.keyboard_enhancement,
+        config.general.report_all_keys,
+        via_ssh,
+    );
     let keyboard_enhanced = keyboard_caps.kitty_full;
 
     let title = format!(
@@ -226,8 +236,7 @@ pub fn run(
 
     // Whether `⏱️`-style emoji take one column or two is the host terminal's
     // call, and the frame diff must agree with it.
-    let vs16_probe = Some(termide_core::probe_variation_selector_width());
-    let vs16_wide = termide_core::adopt_variation_selector_width(vs16_probe.flatten());
+    let vs16_wide = termide_core::adopt_variation_selector_width(probe.vs16_wide);
 
     let backend = CrosstermBackend::new(stdout);
     let mut terminal = Terminal::new(backend)?;
@@ -248,17 +257,16 @@ pub fn run(
 
     // The logger is up now (App::new_with_config initializes it), so what was
     // collected during bring-up reaches the Journal instead of being dropped.
-    match vs16_probe {
-        Some(Some(answer)) => log::info!(
+    match probe.vs16_wide {
+        Some(answer) => log::info!(
             "Host terminal makes emoji + VS16 (⏱️) {} wide; frame diff follows it",
             if answer { "two columns" } else { "one column" }
         ),
-        Some(None) => log::warn!(
+        None => log::warn!(
             "Host terminal did not answer the VS16 width probe; assuming {} (set {}=0|1 to override)",
             if vs16_wide { "two columns" } else { "one column" },
             termide_core::VS16_WIDTH_ENV
         ),
-        None => {}
     }
     for msg in warnings {
         log::warn!("{}", msg);

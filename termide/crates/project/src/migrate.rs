@@ -113,16 +113,40 @@ fn modified(path: &Path) -> Option<std::time::SystemTime> {
 /// Whether `name` is that of a project directory of the store,
 /// `<name>-<12 hex digits>`, rather than the first component of a path in
 /// the old tree.
-fn is_store_name(name: &str) -> bool {
+pub(crate) fn is_store_name(name: &str) -> bool {
     name.rsplit_once('-')
         .is_some_and(|(_, hash)| hash.len() == 12 && hash.chars().all(|c| c.is_ascii_hexdigit()))
 }
 
 /// The root of the project a directory of an old tree was kept for: the
-/// path it mirrors. The tree kept no drive prefix on Windows, so the path
-/// is read on the current drive, as the old code read it.
+/// path it mirrors. Upstream stripped the drive prefix, so an unqualified
+/// first component is read on the current drive. Zeta 0.49 kept the volume
+/// (`C/Users/me/p`, `D`) and wrote UNC roots as `unc/server/share/p`; those
+/// must not be turned into a path on the current drive.
 fn root_of(tree: &Path, dir: &Path) -> Option<PathBuf> {
     let rel = dir.strip_prefix(tree).ok()?;
+    #[cfg(windows)]
+    {
+        use std::path::Component;
+        let mut components = rel.components();
+        if let Some(Component::Normal(first)) = components.next() {
+            let name = first.to_string_lossy();
+            if name.len() == 1 && name.chars().all(|c| c.is_ascii_alphabetic()) {
+                let mut root = PathBuf::from(format!("{}:\\", name.to_ascii_uppercase()));
+                for component in components {
+                    root.push(component.as_os_str());
+                }
+                return Some(dunce::canonicalize(&root).unwrap_or(root));
+            }
+            if name.eq_ignore_ascii_case("unc") {
+                let mut root = PathBuf::from(r"\\");
+                for component in components {
+                    root.push(component.as_os_str());
+                }
+                return Some(dunce::canonicalize(&root).unwrap_or(root));
+            }
+        }
+    }
     let root = PathBuf::from(std::path::MAIN_SEPARATOR_STR).join(rel);
     Some(dunce::canonicalize(&root).unwrap_or(root))
 }
@@ -404,6 +428,23 @@ fn release_old_locks(locks: &Path) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[cfg(windows)]
+    #[test]
+    fn zeta_volume_keys_rebuild_their_drive_and_unc_share() {
+        let tree = Path::new(r"C:\data\projects");
+        assert_eq!(
+            root_of(tree, &tree.join("D").join("CODE")),
+            Some(PathBuf::from(r"D:\CODE"))
+        );
+        assert_eq!(
+            root_of(
+                tree,
+                &tree.join("unc").join("server").join("share").join("p")
+            ),
+            Some(PathBuf::from(r"\\server\share\p"))
+        );
+    }
     use crate::store::{list_in, project_id};
 
     fn write(base: &Path, rel: &str, body: &str) {

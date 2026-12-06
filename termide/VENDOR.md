@@ -289,6 +289,13 @@ linux 叶子要在一个 **native checkout(clone)** 里构建(旧的 0.38.0 叶�
 - 0.50/0.51 上游主要变化：0.50 的单目录项目库、文件管理器回收站、`--output stream-json` 耗时/用量、滚动回看行数设置、`max_agent_messages`、reasoning budget、帮助窗口（F1）、菜单不再预选；0.51 的 checklist、`task`/`fork` → `start_session` 与 `agents` → `sessions`、外部 agent 的 `--prompt`、git log `Ctrl+F` 过滤、`Ctrl+O` 折叠、git log 分支名修复、进程组/终端关闭、编辑器字素/换行/保存检查、MCP 会话重建、ACP `session/fork`、Perforce 插件本地化、Windows 安装器等。Zeta ACP 面只做编译/行为兼容：**不**跟进 `start_session` 工具重命名（`zetacode acp` 的 ACP 协议不变），**不**扩展 ACP 功能，保留 `provider="zeta"` 与 `terminal/*`。
 - 偏离 22（`send_ctrl_char` 的 Alt+Ctrl 和弦）被 0.51 的 `legacy_key_bytes` 语义覆盖：Alt 先发 `ESC`、Ctrl 映射控制字节，Alt+Ctrl 仍得到 `ESC` + 控制字节；旧私有方法已删，避免 `dead_code`。偏离 24/25/29（`try_wait`/`send_bytes`/`new_with_shell_env`）与 31（kitty/APC/cell_px/sidebar）原样保留。偏离 27 的盘符页在 0.51 的 `dir_tree.rs` 上重放（`starting_at_drives`/`drives`/Backspace 回盘符页），偏离 33 的布局迁移由 0.51 的 `migrate.rs` 接管，仅 `project_key` 保留卷名供会话目录使用。偏离 28/29 的品牌面、30 的图标、32 的 panic 捕获、35 的 `--version` 全部保留。
 - 0.51 新代码的 1.97.1 clippy/Windows 门：合并后按 1.97.1 重新检查；0.51 新增的 `codex_config`/`start_session`/search 等代码如触发本机 lint，按既有最小 scoped 修处理（见验证）。
-- 验证（2026-12-07）：Windows `cargo 1.97.1` 的 `cargo fmt --all -- --check` **通过**；WSL nightly `1.102.0-nightly` 的 `cargo check -p termide-app -p termide-ui-render -p termide-state`（worktree `termide/target`）**通过**，无警告。为解析 0.50/0.51 新依赖（如 `trash 5.3`、`winresource 0.1`）先跑过一次联网 `cargo metadata` 更新 `Cargo.lock`。未跑全 workspace 测试/未跑 clippy；不声称全绿。
+- 验证（2026-12-07）：Windows `cargo 1.97.1` 的 `cargo fmt --all -- --check` **通过**；WSL nightly `1.102.0-nightly` 的 `cargo check --workspace --all-targets`（`CARGO_TARGET_DIR=F:`）**通过**，无警告。为解析 0.50/0.51 新依赖（如 `trash 5.3`、`winresource 0.1`）先跑过一次联网 `cargo metadata` 更新 `Cargo.lock`。
+- 冲突后修正（2026-12-07）：
+  - `crates/panel-ide/{board,lib}.rs` 测试的 `RenderContext` 补 0.51 新增 `border_left_x`，否则 `--all-targets` 编译失败。
+  - `src/editor_entry.rs` 改用 `KeyboardCaps::from_probe` + `probe_terminal`（0.51 删除 `KeyboardCaps::detect`），并复用 probe 的 VS16 宽度；`init_icon_mode` 改名 `set_icon_mode`。
+  - `crates/project/src/store.rs` 的 sweep 只处理 store 命名目录；旧路径镜像树留给 `migrate_legacy_layouts`，避免 `termide-editor` 启动时删除旧布局。补回归测试。
+  - `crates/project/src/migrate.rs::root_of` 在 Windows 上识别 Zeta 0.49 的卷名 key（`C/...`、`D`、`unc/...`），不再把 `D:`/UNC 项目折叠到当前盘；补 Windows-only 测试。
+  - `lsp/servers.json` 的 docker/terraform root markers 对齐 0.51 内置契约并重新生成两个 generated 文件。
+- 本地测试边界：`cargo test --workspace --lib` 在 WSL 多线程下出现 `termide-lsp::restart::a_crashed_server_is_restarted_and_its_diagnostics_cleared` 失败；同一测试在**纯 0.51.0 base 树**上也失败，记录为上游/环境问题，不冒充通过。`termide-clipboard` 的失败测试在单测隔离运行时通过（全局剪贴板并发）。CI 的 nextest 进程隔离结果为准。
 - 叶二进制：**pending（未拷贝/未提交）**，按「两个平台叶子二进制的重编配方」在发布前构建；stamp 要求 `0.51.0`，免执行核对
   `grep -a -o -E '0\.51\.0 \([0-9a-f]{8}(-dirty)?\)' <leaf binary>`。

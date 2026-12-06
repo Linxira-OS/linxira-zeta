@@ -1338,6 +1338,7 @@ mod tests {
             panel_index: 0,
             terminal_width: area.width,
             terminal_height: area.height,
+            border_left_x: None,
             border_right_x: None,
             border_bottom_y: None,
         };

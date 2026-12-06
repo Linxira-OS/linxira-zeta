@@ -169,12 +169,10 @@ export const LSP_SERVERS: Record<string, ServerConfig> = JSON.parse(
 			"Dockerfile"
 		],
 		"rootMarkers": [
-			"Dockerfile",
 			"compose.yaml",
 			"compose.yml",
-			"docker-compose.yml",
 			"docker-compose.yaml",
-			".dockerignore"
+			"docker-compose.yml"
 		],
 		"candidates": [
 			{
@@ -855,10 +853,8 @@ export const LSP_SERVERS: Record<string, ServerConfig> = JSON.parse(
 			".tfvars"
 		],
 		"rootMarkers": [
-			".terraform",
 			".terraform.lock.hcl",
-			"terraform.tfstate",
-			"*.tf"
+			".terraform"
 		]
 	},
 	"texlab": {

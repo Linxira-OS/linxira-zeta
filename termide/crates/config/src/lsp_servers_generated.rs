@@ -17,7 +17,7 @@ pub fn builtin_lsp_servers() -> HashMap<String, LspServerSettings> {
         LspServerSettings {
             command: "docker-language-server".to_string(),
             args: vec!["start".to_string(), "--stdio".to_string()],
-            root_markers: vec!["Dockerfile".to_string(), "compose.yaml".to_string(), "compose.yml".to_string(), "docker-compose.yml".to_string(), "docker-compose.yaml".to_string(), ".dockerignore".to_string()],
+            root_markers: vec!["compose.yaml".to_string(), "compose.yml".to_string(), "docker-compose.yaml".to_string(), "docker-compose.yml".to_string()],
             candidates: vec![
                 LspCandidate {
                     command: "docker-language-server".to_string(),
@@ -35,7 +35,7 @@ pub fn builtin_lsp_servers() -> HashMap<String, LspServerSettings> {
         LspServerSettings {
             command: "docker-language-server".to_string(),
             args: vec!["start".to_string(), "--stdio".to_string()],
-            root_markers: vec!["Dockerfile".to_string(), "compose.yaml".to_string(), "compose.yml".to_string(), "docker-compose.yml".to_string(), "docker-compose.yaml".to_string(), ".dockerignore".to_string()],
+            root_markers: vec!["compose.yaml".to_string(), "compose.yml".to_string(), "docker-compose.yaml".to_string(), "docker-compose.yml".to_string()],
             candidates: vec![
                 LspCandidate {
                     command: "docker-language-server".to_string(),
@@ -149,7 +149,7 @@ pub fn builtin_lsp_servers() -> HashMap<String, LspServerSettings> {
         LspServerSettings {
             command: "terraform-ls".to_string(),
             args: vec!["serve".to_string()],
-            root_markers: vec![".terraform".to_string(), ".terraform.lock.hcl".to_string(), "terraform.tfstate".to_string(), "*.tf".to_string()],
+            root_markers: vec![".terraform.lock.hcl".to_string(), ".terraform".to_string()],
             candidates: vec![
             ],
         },
@@ -159,7 +159,7 @@ pub fn builtin_lsp_servers() -> HashMap<String, LspServerSettings> {
         LspServerSettings {
             command: "terraform-ls".to_string(),
             args: vec!["serve".to_string()],
-            root_markers: vec![".terraform".to_string(), ".terraform.lock.hcl".to_string(), "terraform.tfstate".to_string(), "*.tf".to_string()],
+            root_markers: vec![".terraform.lock.hcl".to_string(), ".terraform".to_string()],
             candidates: vec![
             ],
         },
