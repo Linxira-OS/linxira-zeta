@@ -6344,17 +6344,18 @@ function mapLiteLLMRichEntry<TApi extends Api>(
 	// transport field from the discovered provider and model id, so only the
 	// effort vocabulary flows through here. Mirrors `discoverOpenAIModelsList`.
 	const referenceCompat = reference?.compat as OpenAICompat | undefined;
+	const sameProviderCompat = reference?.provider === options.provider ? referenceCompat : undefined;
 	const compat: OpenAICompat = {
 		supportsStore: false,
 		supportsDeveloperRole: false,
 		...(supportedOpenAIParams !== undefined
 			? { supportsReasoningEffort: supportedOpenAIParams.includes("reasoning_effort") }
-			: referenceCompat?.supportsReasoningEffort !== undefined
-				? { supportsReasoningEffort: referenceCompat.supportsReasoningEffort }
+			: sameProviderCompat?.supportsReasoningEffort !== undefined
+				? { supportsReasoningEffort: sameProviderCompat.supportsReasoningEffort }
 				: {}),
 		...(referenceCompat?.reasoningEffortMap ? { reasoningEffortMap: referenceCompat.reasoningEffortMap } : {}),
-		...(referenceCompat?.omitReasoningEffort !== undefined
-			? { omitReasoningEffort: referenceCompat.omitReasoningEffort }
+		...(sameProviderCompat?.omitReasoningEffort !== undefined
+			? { omitReasoningEffort: sameProviderCompat.omitReasoningEffort }
 			: {}),
 		// The deployment is authoritative about its own groups. When its
 		// `model_info.supports_vision` says the group reads images, the derived

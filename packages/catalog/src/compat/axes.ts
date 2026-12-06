@@ -540,6 +540,16 @@ export const AXES: Readonly<Record<string, AxisDef>> = {
 	"snapcompact-image-reads": { key: "snapcompactImageReads", set: "catalog", shape: "scalar", values: [true, false] },
 	/** Benchmarked Snapcompact grid override; frame size still follows the reader's resolution tier. */
 	"snapcompact-variant": { key: "snapcompactVariant", set: "catalog", shape: "scalar" },
+	/**
+	 * Opt-in: the reader takes the archive's kept text instead of frames, for
+	 * models whose image reading of the archive is markedly worse than text.
+	 */
+	"snapcompact-text-archive": {
+		key: "snapcompactTextArchive",
+		set: "catalog",
+		shape: "scalar",
+		values: [true, false],
+	},
 	"image-model": { key: "imageModel", set: "catalog", shape: "scalar" },
 	/** Longest image edge the host passes to the model: it downscales larger images to fit first. */
 	"image-max-edge": { key: "imageMaxEdge", set: "catalog", shape: "scalar" },

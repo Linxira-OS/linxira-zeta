@@ -280,6 +280,13 @@ class RemoteCredentials implements CredentialsApi {
 	disable(id: number, disabledCause: string): Promise<boolean> {
 		return this.#remote.call("credentials.disable", id, disabledCause);
 	}
+	disableIfWireMatches(
+		id: number,
+		expectedWireData: string,
+		disabledCause: string,
+	): "disabled" | "mismatch" | "missing" {
+		return this.#remote.callSync("credentials.disableIfWireMatches", id, expectedWireData, disabledCause);
+	}
 	listDisabled(provider?: string, signal?: AbortSignal): Promise<DisabledCredentialSummary[]> {
 		return this.#remote.call("credentials.listDisabled", provider, signal);
 	}
