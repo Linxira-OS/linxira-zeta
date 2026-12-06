@@ -382,7 +382,6 @@ impl App {
                     .iter()
                     .position(|n| n == self.state.theme.name)
                     .unwrap_or(0);
-                self.state.ui.theme_preview_original = Some(self.state.theme.name.to_string());
                 self.state.open_nested_submenu(current_idx);
             }
             "language" => {

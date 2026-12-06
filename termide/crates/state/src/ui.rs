@@ -304,8 +304,6 @@ pub struct UiState {
     pub options_submenu: SubmenuState,
     /// Nested submenu state (e.g., Themes list inside Options)
     pub nested_submenu: SubmenuState,
-    /// Original theme name before preview (for restoring on cancel)
-    pub theme_preview_original: Option<String>,
     /// Original language code before preview (for restoring on cancel)
     pub language_preview_original: Option<String>,
     /// Divider drag state for panel-group resize (horizontal).

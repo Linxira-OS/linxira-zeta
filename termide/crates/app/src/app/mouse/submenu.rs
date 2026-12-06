@@ -72,9 +72,7 @@ impl App {
             );
             if let Some(item_index) = geometry.item_at(x, y) {
                 if item_index < theme_names.len() {
-                    // Clear preview state - theme is confirmed
-                    self.state.ui.theme_preview_original = None;
-                    // Apply selected theme
+                    // Apply the clicked theme.
                     if let Some(name) = theme_names.get(item_index) {
                         self.apply_theme(name)?;
                     }
@@ -132,9 +130,6 @@ impl App {
                     if self.state.ui.nested_submenu.open
                         && self.state.ui.options_submenu.selected == 0
                     {
-                        if let Some(original_name) = self.state.ui.theme_preview_original.take() {
-                            self.state.theme = Theme::get_by_name(&original_name);
-                        }
                         self.state.close_nested_submenu();
                     } else {
                         let theme_names = Theme::all_theme_names();
@@ -142,8 +137,6 @@ impl App {
                             .iter()
                             .position(|n| n == self.state.theme.name)
                             .unwrap_or(0);
-                        self.state.ui.theme_preview_original =
-                            Some(self.state.theme.name.to_string());
                         self.state.open_nested_submenu(current_idx);
                     }
                 }
