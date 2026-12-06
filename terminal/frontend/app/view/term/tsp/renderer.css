@@ -42,6 +42,11 @@
     container: tsp-pane / inline-size;
     --tsp-canvas: var(--tsp-theme-background, var(--main-bg-color));
     position: relative;
+    /* Guest CSS is scoped by selector, but a fixed-position descendant could
+       still escape to the viewport. Paint containment makes this element the
+       containing block for its fixed descendants and clips them. */
+    contain: paint;
+    isolation: isolate;
     display: flex;
     flex-direction: column;
     gap: var(--tsp-gap-sm);

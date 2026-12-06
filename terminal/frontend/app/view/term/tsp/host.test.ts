@@ -3,6 +3,7 @@
 
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { SURFACE_INPUT_FEATURE, TspHost, type TspHostOptions } from "./host";
+import { TSP_MAX_STYLESHEET_BYTES, TSP_MAX_STYLESHEET_TOTAL_BYTES } from "./style-scope";
 import {
 	TSP_KINDS,
 	TSP_MAX_BLOBS,
@@ -386,6 +387,64 @@ describe("TspHost frames", () => {
 		expect(host.getSnapshot().surfaces[0]?.styles?.get("theme")).toBe(".x{color:red}");
 		host.accept(guest("s", { sf: "styled", name: "theme" }));
 		expect(host.getSnapshot().surfaces[0]?.styles?.has("theme")).toBe(false);
+		host.dispose();
+	});
+
+	it("caps one surface's stylesheets at 256 KiB and drops an oversized update whole", () => {
+		const { host } = createHost();
+		hello(host);
+		host.accept(guest("o", { id: "styled", mode: "inline" }));
+		const chunk = "a".repeat(60 * 1024);
+		expect(chunk.length * 4).toBeLessThan(TSP_MAX_STYLESHEET_TOTAL_BYTES);
+		for (let index = 0; index < 4; index++) {
+			host.accept(guest("s", { sf: "styled", name: `sheet-${index}`, css: chunk }));
+		}
+		expect(host.getSnapshot().surfaces[0]?.styles?.size).toBe(4);
+
+		// Four 60 KiB sheets fit; a fifth would exceed the per-surface total.
+		host.accept(guest("s", { sf: "styled", name: "sheet-4", css: chunk }));
+		let styles = host.getSnapshot().surfaces[0]?.styles;
+		expect(styles?.size).toBe(4);
+		expect(styles?.has("sheet-4")).toBe(false);
+
+		// Removing a sheet frees the budget for the next one.
+		host.accept(guest("s", { sf: "styled", name: "sheet-0" }));
+		host.accept(guest("s", { sf: "styled", name: "sheet-4", css: chunk }));
+		styles = host.getSnapshot().surfaces[0]?.styles;
+		expect(styles?.size).toBe(4);
+		expect(styles?.has("sheet-4")).toBe(true);
+
+		// A single sheet over the per-sheet limit is dropped rather than
+		// truncated; the previous value (here: absence) stays.
+		host.accept(guest("s", { sf: "styled", name: "huge", css: "b".repeat(TSP_MAX_STYLESHEET_BYTES + 1) }));
+		expect(host.getSnapshot().surfaces[0]?.styles?.has("huge")).toBe(false);
+
+		// The limit counts UTF-8 bytes, not UTF-16 units.
+		host.accept(guest("o", { id: "unicode", mode: "inline" }));
+		host.accept(guest("s", { sf: "unicode", name: "fits", css: "界".repeat(20 * 1024) }));
+		host.accept(guest("s", { sf: "unicode", name: "wide", css: "界".repeat(22 * 1024) }));
+		const unicode = host.getSnapshot().surfaces.find(surface => surface.id === "unicode");
+		expect(unicode?.styles?.has("fits")).toBe(true);
+		expect(unicode?.styles?.has("wide")).toBe(false);
+		host.dispose();
+	});
+
+	it("keeps stylesheets on their own surface and rejects malformed names", () => {
+		const { host } = createHost();
+		hello(host);
+		host.accept(guest("o", { id: "first", mode: "inline" }));
+		host.accept(guest("o", { id: "second", mode: "screen" }));
+		host.accept(guest("s", { sf: "first", name: "theme", css: ".a{color:red}" }));
+		host.accept(guest("s", { sf: "second", name: "theme", css: ".a{color:blue}" }));
+		const surfaces = host.getSnapshot().surfaces;
+		expect(surfaces.find(surface => surface.id === "first")?.styles?.get("theme")).toBe(".a{color:red}");
+		expect(surfaces.find(surface => surface.id === "second")?.styles?.get("theme")).toBe(".a{color:blue}");
+
+		host.accept(guest("s", { sf: "first", name: "bad name", css: ".x{}" }));
+		host.accept(guest("s", { sf: "first", name: "x".repeat(65), css: ".x{}" }));
+		const first = host.getSnapshot().surfaces.find(surface => surface.id === "first");
+		expect(first?.styles?.size).toBe(1);
+		expect(first?.styles?.has("bad name")).toBe(false);
 		host.dispose();
 	});
 
