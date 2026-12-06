@@ -17,23 +17,16 @@ impl App {
 
         match key.code {
             crossterm::event::KeyCode::Esc | crossterm::event::KeyCode::Left => {
-                // Restore original theme on cancel
-                if let Some(original_name) = self.state.ui.theme_preview_original.take() {
-                    self.state.theme = Theme::get_by_name(&original_name);
-                }
                 // Close nested submenu, return to parent
                 self.state.close_nested_submenu();
             }
             crossterm::event::KeyCode::Up | crossterm::event::KeyCode::Down => {
+                // Navigation only moves the highlight. Applying a theme on every
+                // cursor move previews one theme after another, which flashes
+                // when the list crosses light and dark themes.
                 self.navigate_nested_submenu(key.code, theme_count);
-                // Live preview: apply theme on cursor move
-                if let Some(name) = theme_names.get(self.state.ui.nested_submenu.selected) {
-                    self.state.theme = Theme::get_by_name(name);
-                }
             }
             crossterm::event::KeyCode::Enter => {
-                // Clear preview state - theme is confirmed
-                self.state.ui.theme_preview_original = None;
                 // Apply selected theme and save preference
                 if let Some(name) = theme_names.get(self.state.ui.nested_submenu.selected) {
                     self.apply_theme(name)?;
@@ -42,10 +35,7 @@ impl App {
                 self.state.close_menu();
             }
             crossterm::event::KeyCode::Right => {
-                // Restore original theme and switch to next root menu
-                if let Some(original_name) = self.state.ui.theme_preview_original.take() {
-                    self.state.theme = Theme::get_by_name(&original_name);
-                }
+                // Switch to next root menu
                 self.switch_to_next_menu()?;
             }
             _ => {}

@@ -1,7 +1,7 @@
-//! Theme selection dropdown with live preview.
+//! Theme selection dropdown.
 //!
-//! Simple list of theme names. Live preview is handled by applying
-//! the theme on cursor navigation (see menu_actions.rs).
+//! Simple list of theme names. Navigation only moves the highlight; the
+//! selected theme is applied by Enter or a click.
 
 use ratatui::{
     buffer::Buffer,
@@ -19,7 +19,7 @@ use termide_ui::ScrollBar;
 
 use crate::dropdown::ListGeometry;
 
-/// Theme dropdown with live preview on cursor navigation
+/// Theme dropdown; navigation only moves the highlight
 pub struct ThemeDropdown<'a> {
     /// Theme names to display
     theme_names: &'a [String],

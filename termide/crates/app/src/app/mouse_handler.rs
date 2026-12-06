@@ -12,8 +12,6 @@ use termide_i18n as i18n;
 use crate::state::{ActiveModal, PendingAction};
 use termide_modal as modal;
 
-use termide_theme::Theme;
-
 impl App {
     /// Handle mouse event
     pub(super) fn handle_mouse_event(&mut self, mouse: crossterm::event::MouseEvent) -> Result<()> {
@@ -549,10 +547,6 @@ impl App {
             if x >= item_x && x < item_x + item_width {
                 // Toggle: if this menu item is already open, close it
                 if self.state.is_menu_open() && self.state.ui.selected_menu_item == Some(i) {
-                    // Restore theme if nested submenu was open
-                    if let Some(original_name) = self.state.ui.theme_preview_original.take() {
-                        self.state.theme = Theme::get_by_name(&original_name);
-                    }
                     self.state.close_menu();
                 } else {
                     // Open menu with the selected item
@@ -568,9 +562,6 @@ impl App {
         // A project button is held: released where it was pressed it
         // switches to its project, dragged along the bar it moves.
         if let Some(index) = bar.project_at(x) {
-            if let Some(original_name) = self.state.ui.theme_preview_original.take() {
-                self.state.theme = Theme::get_by_name(&original_name);
-            }
             self.begin_project_drag(ProjectDragSurface::Bar, index, x, 0);
             return Ok(());
         }
