@@ -489,16 +489,21 @@ describe("browser settle — lifecycle freeze via CDP", () => {
 			const first = await acquireTab("settle-book", browser, {
 				timeoutMs: 1_000,
 				ownerSessionId: "session-A",
+				ownerAgentKey: "key-A",
 				persist: true,
 			});
 			expect(first.tab.persist).toBe(true);
 			expect(first.tab.frozen).toBe(false);
 			expect(first.tab.lastActivityAt).toBeGreaterThanOrEqual(before);
-			// Backdate, then reuse under a different session without persist: the
+			// Backdate, then reuse from a subagent without persist: the
 			// creator's opt-out and ownership survive, the clock refreshes.
 			first.tab.lastActivityAt -= 60_000;
 			const stale = first.tab.lastActivityAt;
-			const second = await acquireTab("settle-book", browser, { timeoutMs: 1_000, ownerSessionId: "session-B" });
+			const second = await acquireTab("settle-book", browser, {
+				timeoutMs: 1_000,
+				ownerSessionId: "session-B",
+				ancestorAgentKeys: ["key-A"],
+			});
 			expect(second.tab).toBe(first.tab);
 			expect(second.created).toBe(false);
 			expect(second.tab.ownerSessionId).toBe("session-A");
@@ -628,7 +633,11 @@ describe("browser settle — lifecycle freeze via CDP", () => {
 		it("honors persist only on reuse by the owning session", async () => {
 			mockCmuxSocket();
 			const browser = await acquireBrowser(makeKind("settle-reuse-persist"), { cwd: "/tmp" });
-			const first = await acquireTab("settle-rp", browser, { timeoutMs: 1_000, ownerSessionId: "session-A" });
+			const first = await acquireTab("settle-rp", browser, {
+				timeoutMs: 1_000,
+				ownerSessionId: "session-A",
+				ownerAgentKey: "key-A",
+			});
 			expect(first.tab.persist).toBe(false);
 
 			const second = await acquireTab("settle-rp", browser, {
@@ -643,6 +652,7 @@ describe("browser settle — lifecycle freeze via CDP", () => {
 				timeoutMs: 1_000,
 				ownerSessionId: "session-B",
 				persist: false,
+				ancestorAgentKeys: ["key-A"],
 			});
 			expect(third.tab).toBe(first.tab);
 			expect(third.tab.ownerSessionId).toBe("session-A");

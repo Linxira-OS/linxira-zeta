@@ -1633,6 +1633,7 @@ fn read_script_line(
 		nchars:     None,
 		part:       0,
 		timeout_ns: None,
+		span_parts: false,
 	};
 	let answer = match probe::cached(&sc, &input).cloned() {
 		Some(answer) => answer,
@@ -1644,8 +1645,23 @@ fn read_script_line(
 			},
 		},
 	};
-	let ProbeResult::Input { data, eof, .. } = answer else {
-		return None;
+	let (data, eof) = match answer {
+		ProbeResult::Input { data, eof, .. } => (data, eof),
+		ProbeResult::Bytes(Err(msg)) => {
+			k.diag(cx, vp, 0, Diag::Usage { msg: msg.to_string().into() });
+			vp.status = 1;
+			if let FrameKind::Script { src, pos, aux, stdin, .. } = &mut top_frame(vp).kind {
+				// An input error is not EOF: don't let the parser finish a
+				// continued command or supply a partial here-document.
+				src.truncate(pos.0 as usize);
+				if let Some(aux) = aux {
+					aux.pending = None;
+				}
+				*stdin = false;
+			}
+			return None;
+		},
+		_ => return None,
 	};
 	let mut text = data;
 	if zhist && !text.is_empty() {

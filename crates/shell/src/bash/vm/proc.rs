@@ -1418,7 +1418,9 @@ pub enum Probe {
 	Access { path: BString, mode: u8 },
 	/// PATH search for a command name over `$PATH` = `path`.
 	Path { name: BString, path: BString },
-	/// Whole-file read (`source`).
+	/// Whole-file read (`source`); past
+	/// [`EngineConfig::input_limit`](crate::bash::EngineConfig::input_limit)
+	/// bytes it answers `Bytes(Err(_))`.
 	Read { path: BString },
 	/// Bounded prefix read (shebang and binary-header inspection): at most
 	/// `max` bytes from the start of `path`. An fd path (`/dev/stdin`,
@@ -1434,7 +1436,10 @@ pub enum Probe {
 	/// Nothing past the end is consumed: a regular file's read-ahead is given
 	/// back, other fds are read a byte at a time. `fd`
 	/// [`Probe::TERMINAL_FD`] reads the shell's terminal
-	/// ([`super::jobctl::open_key_terminal`]).
+	/// ([`super::jobctl::open_key_terminal`]). `span_parts` makes the parts of
+	/// one read share the bound on input: bash's `read` parts end at each
+	/// continuation line, and `mapfile` with a count or a callback reads its
+	/// lines in parts.
 	Input {
 		fd:         i32,
 		delim:      Option<u8>,
@@ -1442,6 +1447,7 @@ pub enum Probe {
 		nchars:     Option<usize>,
 		part:       u32,
 		timeout_ns: Option<u64>,
+		span_parts: bool,
 	},
 	/// Whether fd has input available, without reading it (`read -t 0`).
 	Ready { fd: i32 },
