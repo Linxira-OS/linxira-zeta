@@ -2392,7 +2392,15 @@ describe("RemoteAuthCredentialStore + AuthStorage integration", () => {
 				generatedAt: now,
 				serverNowMs: now,
 				refresher: { enabled: false, intervalMs: 0, skewMs: 0, nextSweepInMs: Number.MAX_SAFE_INTEGER },
-				credentials: [{ id: 1, provider: "anthropic", credential: rotated, identityKey: "email:a@example.com", rotatesInMs: null }],
+				credentials: [
+					{
+						id: 1,
+						provider: "anthropic",
+						credential: rotated,
+						identityKey: "email:a@example.com",
+						rotatesInMs: null,
+					},
+				],
 			},
 		});
 		const disable = vi.spyOn(client, "disableCredentialIfMatches").mockResolvedValue("disabled");

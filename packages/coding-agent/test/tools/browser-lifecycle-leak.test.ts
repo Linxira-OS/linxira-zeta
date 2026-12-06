@@ -43,11 +43,7 @@ function makeSession(ownerId?: string): ToolSession {
 	};
 }
 
-function makeOwnedSession(
-	kernelOwnerId: string,
-	agentId: string,
-	agentKey: string,
-): ToolSession {
+function makeOwnedSession(kernelOwnerId: string, agentId: string, agentKey: string): ToolSession {
 	return {
 		cwd: "/tmp",
 		hasUI: true,
@@ -321,7 +317,9 @@ describe("browser lifecycle — session-scoped teardown reaps owned tabs", () =>
 		);
 		expect(error).toBeInstanceOf(ToolError);
 		expect(error).toMatchObject({
-			message: expect.stringContaining("descends from (Main); reopen it with the app and options it was opened with"),
+			message: expect.stringContaining(
+				"descends from (Main); reopen it with the app and options it was opened with",
+			),
 		});
 	});
 

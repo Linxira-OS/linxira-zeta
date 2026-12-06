@@ -5669,6 +5669,7 @@ export class SessionMaintenance {
 				const entry = settled && mayHoldArchive(original) ? this.#archiveEntry(original, entries) : undefined;
 				const slot = entry && settled?.get(entry);
 				if (slot) wanted = (slot.message ??= this.#readerMessage(original, slot.view, reader, true));
+				if (slot) wanted = slot.message ??= this.#readerMessage(original, slot.view, reader, true);
 				else if (this.#redrawnCopies.has(message)) wanted = original;
 			}
 			if (wanted === message) return;
