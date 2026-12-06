@@ -18,9 +18,11 @@ import clsx from "clsx";
 import {
 	Fragment,
 	createContext,
+	createElement,
 	useCallback,
 	useContext,
 	useEffect,
+	useId,
 	useLayoutEffect,
 	useMemo,
 	useRef,
@@ -47,7 +49,9 @@ import {
 	type TspAnnotatorTarget,
 } from "./annotator";
 import { useImageSource } from "./image-source";
+import { TSP_EL_VOID_TAGS, elControl, sanitizeElAttrs, sanitizeElClass, sanitizeElTag } from "./el";
 import { encodeSurfaceKey, pasteClipboard, routablePaste, surfacePasteSelection } from "./surface-input";
+import { scopeStylesheets } from "./style-scope";
 import type {
 	TspBlobData,
 	TspDocument,
@@ -112,6 +116,8 @@ const EMPTY_BLOBS: ReadonlyMap<string, TspBlobData> = new Map();
 const EMPTY_FEATURES: readonly string[] = Object.freeze([]);
 
 const MAX_DEPTH = 256;
+/** Distinguishes surfaces mounted in different React roots, where `useId` may repeat. */
+let surfaceScopeSequence = 0;
 /** The surface's top-level regions; the host document root is their synthetic `col`. */
 const SURFACE_REGIONS: Readonly<Record<string, true>> = { main: true, dock: true, layer: true, side: true };
 const VALID_TONES: Readonly<Record<string, true>> = {
@@ -897,6 +903,66 @@ function TextNodeView({ node, ctx }: NodeProps) {
 			<RichText text={text} fallbackHref={fallbackHref} />
 		</div>
 	);
+}
+
+/**
+ * A plain HTML element from an allowed tag. The host class (`tsp-el`) and
+ * `domAttrs` identity stay on the element; guest classes and inert attributes
+ * are sanitized by `el.ts`. Text is a React child, never markup, and children
+ * render through the normal node dispatcher (which enforces depth).
+ */
+function ElView({ node, ctx, depth }: NodeProps) {
+	const props = node.props;
+	const tag = sanitizeElTag(props.tag);
+	const attrs = sanitizeElAttrs(props.attrs, tag);
+	const dom = domAttrs(node, ctx);
+	const text = typeof props.text === "string" ? props.text : "";
+	const el: Record<string, unknown> = {
+		...dom,
+		...attrs,
+		className: clsx(dom.className, "tsp-el", sanitizeElClass(props.class)),
+	};
+	const action = clickAction(props);
+	if (action && tag !== "button" && tag !== "input") {
+		// Native buttons and inputs already produce a click from Enter/Space.
+		// Other tags need the surface's keyboard activation hook and a role.
+		el["data-actions-click"] = action;
+		el.role = attrs.role ?? "button";
+		el.tabIndex = 0;
+	}
+	if (TSP_EL_VOID_TAGS[tag]) {
+		if (tag === "input") {
+			const control = elControl(props);
+			const label = attrs["aria-label"] ?? (text ? text.slice(0, 256) : undefined);
+			return createElement("input", {
+				...el,
+				type: control.type,
+				checked: control.checked,
+				disabled: control.disabled,
+				...(control.name ? { name: control.name } : {}),
+				...(control.value !== undefined ? { value: control.value } : {}),
+				...(label !== undefined ? { "aria-label": label } : {}),
+				onChange: (event: ChangeEvent<HTMLInputElement>) => {
+					event.stopPropagation();
+					ctx.emit({
+						ev: "change",
+						id: node.id,
+						checked: event.currentTarget.checked,
+						...(control.name ? { name: control.name } : {}),
+					});
+				},
+			});
+		}
+		return createElement(tag, el);
+	}
+	const content = createElement(Fragment, null, text, renderChildren(node, ctx, depth));
+	if (tag === "button") {
+		return createElement("button", { ...el, type: "button", disabled: props.disabled === true }, content);
+	}
+	if (tag === "form") {
+		return createElement("form", { ...el, onSubmit: (event: { preventDefault: () => void }) => event.preventDefault() }, content);
+	}
+	return createElement(tag, el, content);
 }
 
 function MdNodeView({ node, ctx }: NodeProps) {
@@ -6770,7 +6836,7 @@ const KIND_VIEWS: Readonly<Record<string, ComponentType<NodeProps>>> = {
 	chart: ChartView,
 	meter: MeterView,
 	effort: EffortView,
-	el: TextNodeView,
+	el: ElView,
 	select: PickerView,
 	switch: ButtonView,
 	slider: MeterView,
@@ -7195,6 +7261,12 @@ export function TspSurface({
 	onClose,
 }: TspSurfaceProps) {
 	const { t: tt } = useI18n();
+	// Guest CSS is document-global once mounted, so every sheet is rewritten
+	// against this surface's own attribute. `useId` alone is only unique within
+	// one React root, so a mount sequence keeps two roots from sharing a scope.
+	const [surfaceInstance] = useState(() => ++surfaceScopeSequence);
+	const scope = `${surfaceInstance}-${useId()}`;
+	const scopedStyles = useMemo(() => scopeStylesheets(styles, scope), [styles, scope]);
 	const state = conversation ? doc.nodes.get("dock/ambient")?.props : undefined;
 	const pageDrag = usePanelDrag(closable === true && !conversation);
 	const viewport = asNumber(state?.viewport);
@@ -7884,6 +7956,7 @@ export function TspSurface({
 			className={clsx("tsp-surface", font && `tsp-font-${font}`, className)}
 			style={{ ...sideStyle, ...pageDrag.style }}
 			data-tsp-surface=""
+			data-tsp-scope={scope}
 			data-tsp-foreground={foreground ? "true" : undefined}
 			data-tsp-palette={styles?.has("zeta-theme") || undefined}
 			data-tsp-started={state?.blank === false || undefined}
@@ -7902,9 +7975,11 @@ export function TspSurface({
 			onContextMenu={handleContextMenu}
 			onClickCapture={handleClickCapture}
 		>
-			{styles
-				? [...styles].map(([name, css]) => <style key={name} data-tsp-sheet={name}>{css}</style>)
-				: null}
+			{scopedStyles.map(sheet => (
+				<style key={sheet.name} data-tsp-sheet={sheet.name} data-tsp-scope={scope}>
+					{sheet.css}
+				</style>
+			))}
 			{interactive && !foreground && closable && onClose ? (
 				<>
 					<DragGrip drag={pageDrag} label={tt("tsp.movePanel")} hint={tt("tsp.movePanelHint")} />

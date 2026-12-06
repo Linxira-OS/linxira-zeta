@@ -106,6 +106,8 @@ export type TspSurfaceEvent =
     | { ev: "activate"; id: string; item: string }
     | { ev: "toggle"; id: string; open?: boolean; item?: string; collapsed?: boolean }
     | { ev: "change"; id: string; item: string; value: TspEventValue }
+    /** An `el` checkbox or radio flipped; `name` is its form-control group. */
+    | { ev: "change"; id: string; checked?: boolean; name?: string }
     /**
      * An `image` node's annotated picture, sent when the user finishes in the
      * annotator. Only these flattened bytes reach the guest: the original blob
