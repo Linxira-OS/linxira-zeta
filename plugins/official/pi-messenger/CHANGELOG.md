@@ -1,5 +1,9 @@
 ## [Unreleased]
 
+## [1.5.23] - 2026-12-06
+
+## [1.5.23] - 2026-12-06
+
 ### Changed
 
 - Kept plugin metadata and runtime contracts aligned with the Zetacode 1.5.23 release.

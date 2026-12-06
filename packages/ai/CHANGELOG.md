@@ -1,14 +1,10 @@
 ## [Unreleased]
 
+## [1.5.23] - 2026-12-06
+
 ### Changed
 
 - Codex OAuth login retries the registered fallback callback port, and rotated credentials are disabled only when the stored snapshot still matches.
-
-## [1.5.22] - 2026-12-05
-
-### Changed
-
-- Kept package metadata and runtime contracts aligned with the Zetacode 1.5.22 release.
 
 ## [19.3.0] - 2026-11-28
 
@@ -111,6 +107,12 @@
 - Classified zero-output Devin `invalid_argument` trailers as context overflow when the serialized message history is already large, routing cumulative tool-output payload failures through context maintenance—including artifact-backed shake rescue—instead of retrying the same rejected history.
 
 Older entries are archived in [packages/ai/CHANGELOG.md@de21c0ac454b](https://github.com/Linxira-OS/linxira-zeta/blob/de21c0ac454b1a66d8dfff32b0ed4751a08f809b/packages/ai/CHANGELOG.md).
+
+## [1.5.22] - 2026-12-05
+
+### Changed
+
+- Kept package metadata and runtime contracts aligned with the Zetacode 1.5.22 release.
 
 ## [1.5.21] - 2026-12-03
 

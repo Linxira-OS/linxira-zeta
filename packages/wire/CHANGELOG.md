@@ -1,14 +1,10 @@
 ## [Unreleased]
 
+## [1.5.23] - 2026-12-06
+
 ### Changed
 
 - Kept TSP wire contracts aligned with the Zetacode 1.5.23 release.
-
-## [1.5.22] - 2026-12-05
-
-### Changed
-
-- Kept package metadata and runtime contracts aligned with the Zetacode 1.5.22 release.
 
 ## [19.3.0] - 2026-11-28
 
@@ -48,6 +44,12 @@
 - Added tray state and interaction properties, including focus, peek, quiet, main status, item references, card status and actions, and event state.
 - Added layout transition properties to nodes for coordinating layout animations.
 - Added support for folding a dock composer into its compact row.
+
+## [1.5.22] - 2026-12-05
+
+### Changed
+
+- Kept package metadata and runtime contracts aligned with the Zetacode 1.5.22 release.
 
 ## [1.5.21] - 2026-12-03
 
