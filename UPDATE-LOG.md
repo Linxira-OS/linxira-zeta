@@ -2,19 +2,19 @@
 
 ## 下一版本（Unreleased）
 
-### Zeta 1.5.23 发布候选
-
-- `/cd` 只切换工作区/会话，TUI 与 headless/ACP 都不再迁移当前 transcript；`/move` 才是显式迁移命令。
-- TSP host 的 `el` 节点按白名单渲染，guest stylesheet 按 surface 隔离并执行 256 KiB 总量限制。
-- 补入 OMP 19.4 的 session、provider/auth/native 手动实时修正及回归测试。
-- 空状态下的 composer、fleet 与 working row 改进随 1.5.23 稳定补丁发布。
-
 ### Zeta 1.5.22 发布候选
 
 - 中文输入法把斜杠输入成 `、` 或 `／` 时，命令位上的已知斜杠指令仍可执行；未知文本保持原样。
 - 项目看板 `board` 默认只在 Team 模式启用，可通过 `--tools board` 或 `xd://enable board` 显式开启。
 - MCP 远程服务器重启后返回 502/503 时，下一次调用会先重建会话再重试；空 picker 不再吞掉导航键。
 - 1.5.22 为 1.5.x 稳定补丁版本；发布源码复用 1.5.21 之后的已验证 CI 代码提交。
+
+## [1.5.23] - 2026-12-06
+
+- `/cd` 只切换工作区/会话，TUI 与 headless/ACP 都不再迁移当前 transcript；`/move` 才是显式迁移命令。
+- TSP host 的 `el` 节点按白名单渲染，guest stylesheet 按 surface 隔离并执行 256 KiB 总量限制。
+- 补入 OMP 19.4 的 session、provider/auth/native 手动实时修正及回归测试。
+- 空状态下的 composer、fleet 与 working row 改进随 1.5.23 稳定补丁发布。
 
 ## [1.5.21] - 2026-12-03
 
